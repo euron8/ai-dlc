@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1279.0] - 2026-11-28
+
+### The adversarial-convergence check no longer starts the merge and the seal as separate programs (BL-1175)
+
+- `validate-adversarial-convergence.sh` now runs the shard merge (`merge-adversarial-shards.sh`) and the content seal (`content-seal.sh`) inside its own process at four places: the batched re-derivation merge, the attestation seal row, the attestation body-count merge, and arm L's map. Output, exit code and stderr are unchanged; the check only starts fewer programs.
+- Measured on the gate's counted fixtures: `adversarial-shard-merge-c` drops from 444 to 408 process starts (merge 22 to 0, content-seal 14 to 0), with smaller drops in `adversarial-shard-merge`, `adversarial-shard-merge-d`, `divergence-hard-block` and `remediator-shard-join`.
+- Action for consumers: none. The convergence check runs the same way with fewer process starts.
+
 ## [0.1278.0] - 2026-11-28
 
 ### Leads and subagents are no longer told to Read files over 16 KB in one call, and a shard close no longer hands out a `--mark` line with a placeholder path (BL-1212, BL-541)

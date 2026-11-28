@@ -733,15 +733,32 @@ ac_hdr_counts() {
     END { print (u == "" ? "-" : u), (r == "" ? "-" : r), ("r" in g) ? 1 : 0, s + 0 }' "$1"
 }
 
-# ONE START FOR A SERIES' RE-DERIVATIONS (BL-1175 item 15). Arms N and R each re-derive per pass through the merge, which cost
-# one merge start per candidate pass; `merge-adversarial-shards.sh --batch` answers every one in a single start, each pass's
-# own output and its own exit status. $1 the merge, then `derived-set:<pass>` / `repair-introduced:<pass>` arguments ->
-# $AC_T/batch.<n>.out and batch.<n>.rc for the n-th argument. A row the merge never wrote (it died mid-batch) has no .rc.
+# A SIBLING ASKED IN PROCESS (BL-1175 item 15). The merge and the seal are sourced in a subshell and their own entry
+# (merge_main, seal_main) answers, so no second program is started; the subshell keeps their functions, globals and `exit`
+# out of this shell, and its stdout, stderr and exit status are the program's. The isolation covers exactly this: shell
+# options (-u, -f, -e, -x, pipefail), IFS and OPTIND are reset, and ERA_TOKEN ERA_STATE ERA_STAMP ERA_ROOT NARROW_ERA_TOKEN
+# BLOCKING_MAJOR PREV_FILE PREV_CRIT are unset. Every other validator global and every validator function stays visible to
+# the sourced file. An absent file answers 127, as the missing-script start did. $1 the sibling, $2 its entry, the rest
+# its arguments.
+ac_inproc() {
+  [ -f "$1" ] || return 127
+  (
+    set +eufx +o pipefail; IFS=$' \t\n'; OPTIND=1; hash -r
+    unset ERA_TOKEN ERA_STATE ERA_STAMP ERA_ROOT NARROW_ERA_TOKEN BLOCKING_MAJOR PREV_FILE PREV_CRIT
+    . "$1" || exit 90
+    ent="$2"; shift 2
+    "$ent" "$@"
+  )
+}
+# ONE BATCH FOR A SERIES' RE-DERIVATIONS (BL-1175 item 15). Arms N and R each re-derive per pass through the merge;
+# `merge_main --batch` answers every candidate pass in one in-process call, each pass's own output and its own exit status.
+# $1 the merge, then `derived-set:<pass>` / `repair-introduced:<pass>` arguments -> $AC_T/batch.<n>.out and batch.<n>.rc
+# for the n-th argument. A row the merge never wrote (it died mid-batch) has no .rc.
 ac_batch() {
   local m="$1"
   shift
   rm -f "$AC_T"/batch.*.out "$AC_T"/batch.*.rc
-  bash "$m" --batch "$@" 2>/dev/null | awk -v d="$AC_T/batch" '
+  ac_inproc "$m" merge_main --batch "$@" 2>/dev/null | awk -v d="$AC_T/batch" '
     /^@@BATCH-END [0-9]+$/ { f = d "." k ".rc"; print $2 > f; close(f); close(d "." k ".out"); k = 0; next }
     /^@@BATCH [0-9]+$/ { k = $2; f = d "." k ".out"; printf "" > f; next }
     k > 0 { print > (d "." k ".out") }'
@@ -758,7 +775,7 @@ ac_batch_get() { # $1 argument number -> B_OUT, B_RC (exit 2 when the merge wrot
 #   differs    the pass HAS a row and its bytes are not the row's: `findings_major_underived:` and
 #              `findings_major_repair_introduced:` are NOT believed and read 0, so every MAJOR blocks (arms B and
 #              E), and `findings_critical:` / `findings_major:` read as the larger of the header and the body's own
-#              finding headings (`merge-adversarial-shards.sh --body-counts`, one start for the series), so lowering
+#              finding headings (`merge-adversarial-shards.sh --body-counts`, one in-process call for the series), so lowering
 #              a header count alone buys no exit. A finding deleted from the body together with its count is not seen.
 #              Where git history holds a version of the pass whose sha256 is the row's, those bytes are recovered
 #              (j2t_recover) and ALL their header counts are believed instead, CRITICAL and MAJOR as the larger of
@@ -778,7 +795,7 @@ att_st=""
 case "${SORTED[0]}" in */planning-artifacts/*) att_st="${SORTED[0]%%/planning-artifacts/*}" ;; esac
 if [ -n "$att_st" ] && [ -f "$att_st/planning-artifacts/.artifact-writes.jsonl" ]; then
   att_seal="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/content-seal.sh"
-  att_rc=0; att_out="$(bash "$att_seal" --program-row "$att_st" merge-adversarial-shards "${SORTED[@]}" 2>/dev/null)" || { att_rc=$?; att_out=""; }
+  att_rc=0; att_out="$(ac_inproc "$att_seal" seal_main --program-row "$att_st" merge-adversarial-shards "${SORTED[@]}" 2>/dev/null)" || { att_rc=$?; att_out=""; }
   [ "$att_rc" -ne 2 ] || echo "WARN (ATTESTATION): ledger $att_st/planning-artifacts/.artifact-writes.jsonl unreadable -- every pass read as unattested-none" >&2
   [ -n "$att_out" ] || [ "$att_rc" -eq 2 ] || [ "$CYCLE_STATE" -eq 1 ] || echo "NOTE (ATTESTATION): the write ledger under $att_st could not be read through $att_seal; no merged pass is attested"
   att_i=0; att_c=(); att_ci=()
@@ -790,7 +807,7 @@ if [ -n "$att_st" ] && [ -f "$att_st/planning-artifacts/.artifact-writes.jsonl" 
   done <<< "$att_out"
   if [ "${#att_c[@]}" -gt 0 ]; then
     att_merge="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/merge-adversarial-shards.sh"
-    att_bc="$(bash "$att_merge" --body-counts "${att_c[@]}" 2>/dev/null)" || att_bc=""
+    att_bc="$(ac_inproc "$att_merge" merge_main --body-counts "${att_c[@]}" 2>/dev/null)" || att_bc=""
     # THE ROW'S BYTES (BL-1175 item 13): the ledger row holds only a sha256, so the bytes the merge wrote are
     # recovered from git history by content (j2t_recover) and their header counts are the ones believed. Shallow or
     # absent history, or no version hashing to the row: no recovery, the disbelief below. One jq for the series, the
@@ -3273,7 +3290,7 @@ fi
 # are relative, the rest absolute) and every `<name>=` of `artifact_sha:` when that shard's `artifact:`
 # is this sprint's `s<N>/stories/` dir (a cross shard writes the dir and one `<name>=<sha>` per story);
 # another sprint's same-named file covers nothing (`l_insprint`). Both through `block_field`, the provenance-block reader this
-# file already owns. merge-adversarial-shards.sh's `field` reads the same keys but is not sourceable.
+# file already owns. merge-adversarial-shards.sh's `field` reads the same keys; the merge is sourced only inside ac_inproc's subshell, never into this shell.
 # Lines inside a ``` or ~~~ fence are not read, as the dispatch guard's grammar does not read them.
 # That PENDING is NOT era-gated: it prints whatever the stamp says, because the shape was right for the
 # subject the shards reviewed. Its acquittal set, stated: a dir complete for a recorded K LARGER than
@@ -3602,7 +3619,7 @@ if [ -n "$l_sd" ] && [ "$K_COUNT" -ge 1 ]; then
     else
       mkdir -p "$AC_T/l/s$l_n/shards/stories-p1" && ln -s "$l_sd/stories" "$AC_T/l/s$l_n/stories" || {
         echo "validate-adversarial-convergence.sh: arm L could not stage the ordinal map; no verdict" >&2; exit 2; }
-      bash "$l_merge" --map "$AC_T/l/s$l_n/shards/stories-p1" > "$AC_T/l-map" 2>&1; l_mrc=$?
+      ac_inproc "$l_merge" merge_main --map "$AC_T/l/s$l_n/shards/stories-p1" > "$AC_T/l-map" 2>&1; l_mrc=$?
       l_ords="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { printf "%s%d", s, $1 + 0; s = " " }' "$AC_T/l-map")"
       l_nord="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { n++ } END { print n + 0 }' "$AC_T/l-map")"
       if [ "$l_mrc" -ne 0 ] || [ "$l_nord" != "$l_k" ]; then
