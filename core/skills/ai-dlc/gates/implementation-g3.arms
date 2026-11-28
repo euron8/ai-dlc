@@ -5,8 +5,9 @@
 # kind `judgment` rows go to the one adjudicator seat (shard 1/1). Class per row = adjudication_by_gate[implementation], else adjudication.
 # Rows for 17 (one arm per bug-fix-oneshot slug) is absent: it does not fit one argv row. 2c, 5, 17 and 22 each run a second script or a script half in gate-transition.sh
 # (suppression-lifetime; check-stories and derive-stories --check; provenance; validate-spawn-ledger.sh): one row holds one arm, and gate-transition.sh runs those and no row's arm.
-# Checks 3, 7 and 19 stay judgment: their table proofs failed against the s322/s323 adjudicator verdicts.
-# Check 4 is a script row over validate-gate3-tables.sh (map class script at implementation). Rows 8 and 10 stay judgment: the flip is held for an operator decision (check 8's table cannot see a materially wrong deployment record; its proof and 10's cover the SKIP branch only).
+# Check 3 stays judgment by operator ruling (its weakening clause is semantic). Check 19 stays judgment (its scope is a judgment); 19m, its map half, is a script row
+# that FAILs or SKIPs, reading the gate-1 review gate-transition.sh resolves ({REVIEW}).
+# Checks 4 and 7 are script rows over validate-gate3-tables.sh (map class script at implementation); 7 also reads the lead checkout ({ROOT}). Rows 8 and 10 stay judgment: the flip is held for an operator decision (check 8's table cannot see a materially wrong deployment record; its proof and 10's cover the SKIP branch only).
 1	judgment	-	-
 2	judgment	-	-
 2a	script	validate-escalation-resolution.sh --escalations docs/escalations/pending.md --sprint {SPRINT} --transcript-dir {TRANSCRIPT_DIR}	legacy	skip=empty
@@ -15,7 +16,7 @@
 4	script	validate-gate3-tables.sh 4 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE}	native
 5	judgment	-	-
 6	judgment	-	-
-7	judgment	-	-
+7	script	validate-gate3-tables.sh 7 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE} --sprint {SPRINT} --lead-root {ROOT}	native
 8	judgment	-	-
 9	judgment	-	-
 10	judgment	-	-
@@ -27,6 +28,7 @@
 15	lead	-	-
 16	script	validate-stub-audit.sh --root {WORKTREE} --changed-from {BASE} {SHA}	legacy	skip=rc4
 19	judgment	-	-
+19m	script	validate-gate3-tables.sh 19m --review {REVIEW}	native	skip=no-review-file,no-map-heading,multi-index,map-not-applicable
 22	judgment	-	-
 25	script	validate-steering-budget.sh --count	legacy	skip=rc1
 26	script	@close	-

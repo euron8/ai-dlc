@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1280.0] - 2026-11-28
+
+### Implementation gate 3 checks artifact consistency with a script, and adds a fail-only check on the code review's Self-Discrimination Map (BL-1186)
+
+- Implementation gate 3 now checks artifact consistency (check 7) with a script instead of the adjudicator, and adds a fail-only script check (19m) that a code review's Self-Discrimination Map names all three failure patterns with a disposition; check 19 itself and check 3 stay with the adjudicator.
+- The planning, story and retro gates keep the adjudicator for check 7; the bug-investigation gate lists check 7 as checked by hand. The implementation adjudicator worklist is now 12 checks.
+- Partial: BL-1186 stays open; its outcome is read on graph's next complete sprint.
+
 ## [0.1279.0] - 2026-11-28
 
 ### The adversarial-convergence check no longer starts the merge and the seal as separate programs (BL-1175)

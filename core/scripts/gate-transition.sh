@@ -44,7 +44,7 @@
 #            wrote a manifest; pass M >= 2: the carried-findings list.
 #   gate 3   the script arms that no row of gates/implementation-g3.arms carries: Check 2's suppression lifetimes, 5
 #            (check-stories, derive-stories --check), 17's implementation fold arm and 22; then `gate-run.sh arms
-#            --gate implementation-g3` runs the arms file's script rows (2a, 2c, 4, 16, 25, H2), mints the
+#            --gate implementation-g3` runs the arms file's script rows (2a, 2c, 4, 7, 16, 19m, 25, H2), mints the
 #            nonce, runs gate-checkpoint.sh open and writes the adjudicator worklist, whose path the plan carries on
 #            a `worklist:` line. `open` runs at gate 3 ONLY: it writes the one global OPEN marker, and a gate 1 or 2
 #            that opened would overwrite a live gate 3. Check 26 needs the adjudicator's verdict and is not run
@@ -223,13 +223,14 @@ reviewed_sha() {
 # IDX with its first `.` made `-`, deduplicated. A form's gate-1 review files sit under docs/reviews/s<N>/ in $WT or
 # $ROOT: `<form>-code-review.md` (pass 1) and `<form>-code-review-p<P>.md` (P >= 2, no leading zero); no other name
 # counts, so `*.md.draft` never does. Sets G1FORMS (the forms carrying a file), G1NF (their count), G1IDX (the first
-# such form, else IDX), G1P (that form's highest pass, compared as a NUMBER, 0 when none) and G1REL (its name under
-# the root; the caller resolves it worktree first).
+# such form, else IDX), G1P (that form's highest pass, compared as a NUMBER, 0 when none), G1REL (its name under
+# the root) and G1F (that file, resolved worktree first; empty when G1P is 0). Gate 2's Rule A reads it, and gate 3
+# hands it to Check 19m as gate-run.sh's --review.
 g1_scan() {
   local f2="$IDX" f3="$IDX" fm d f b n_ fp_ frel_ seen=" "
   case "$IDX" in *-*) f2="${IDX%%-*}.${IDX#*-}" ;; esac
   case "$IDX" in *.*) f3="${IDX%%.*}-${IDX#*.}" ;; esac
-  G1FORMS=""; G1NF=0; G1IDX="$IDX"; G1P=0; G1REL=""
+  G1FORMS=""; G1NF=0; G1IDX="$IDX"; G1P=0; G1REL=""; G1F=""
   for fm in "$IDX" "$f2" "$f3"; do
     case "$seen" in *" $fm "*) continue ;; esac
     seen="$seen$fm "; fp_=0; frel_=""
@@ -249,6 +250,7 @@ g1_scan() {
     G1NF=$((G1NF + 1)); G1FORMS="${G1FORMS:+$G1FORMS, }$fm"
     if [ "$G1NF" = 1 ]; then G1IDX="$fm"; G1P="$fp_"; G1REL="$frel_"; fi
   done
+  [ -z "$G1REL" ] || { G1F="$WT/$G1REL"; [ -f "$G1F" ] || G1F="$ROOT/$G1REL"; }
 }
 # is_anc <a> <b>: ANC is yes when <a> is an ancestor of (or equal to) <b> in $WT, no when it is not, and err on any
 # other git answer, which the caller refuses and never reads as no.
@@ -470,7 +472,6 @@ case "$GATE" in
       input gate-log "Rule A: no gate-1 review file docs/reviews/s${SPRINT}/${G1IDX}-code-review[-p<P>].md in $WT or $ROOT; the base is the QA reviewed-sha"
     else
       NEXTP=$((G1P + 1))
-      G1F="$WT/$G1REL"; [ -f "$G1F" ] || G1F="$ROOT/$G1REL"
       G1SHA="$(reviewed_sha "$G1F")" || { refuse gate1-review "the latest gate-1 review $G1F carries $G1SHA" "$G1REM"; stop_if_refused; }
       # The lifted Check 1 reader, run from the project root as --record-partition is, so its role files resolve there.
       ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --read-verdict "$G1F" --gate code-review ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
@@ -565,7 +566,7 @@ case "$GATE" in
     [ "$RC" = 0 ] || refuse "check-$id" "$s $* exited $RC:
 $(tail_of)" "take Check $id through gate-validation.md Gate Failure now, while no adjudicator runs; then re-run gate-transition.sh $IDX 3"
   }
-  # The rows of gates/implementation-g3.arms (2a, 2c, 4, 16, 25, H2) run in gate-run.sh below; this block
+  # The rows of gates/implementation-g3.arms (2a, 2c, 4, 7, 16, 19m, 25, H2) run in gate-run.sh below; this block
   # holds only what no one row carries: the second script of 2c, the script halves of 5 and 22, and 17.
   arm 2 verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md
   arm 5 sprint-status.sh check-stories
@@ -630,8 +631,12 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   esac
   stop_if_refused
   # gate-run.sh arms runs the arms file's script rows, mints the nonce, runs `open`, records the ledger rows and
-  # writes the adjudicator worklist; it is the only place gate 3 mints a nonce.
-  ( cd "$ROOT" && bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  # writes the adjudicator worklist; it is the only place gate 3 mints a nonce. --review is Check 19m's input: the
+  # story's latest gate-1 review as g1_scan resolves it, `none` when there is none, `multi-index` when files sit
+  # under more than one index form (19m SKIPs both; the judge decides Check 19).
+  g1_scan
+  G3REV="$G1F"; [ "$G1P" != 0 ] || G3REV=none; [ "$G1NF" -le 1 ] || G3REV=multi-index
+  ( cd "$ROOT" && bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --review "$G3REV" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   case "$RC" in
     0) ;;
     1) while IFS= read -r l; do case "$l" in "REMEDY "*) l="${l#REMEDY }"; refuse "check-${l%% *}" "gate-run.sh arms: $(grep -m1 "^GATE-RESULT ${l%% *} " "$W.out")" "${l#* }; then re-run gate-transition.sh $IDX 3" ;; esac; done < "$W.out"

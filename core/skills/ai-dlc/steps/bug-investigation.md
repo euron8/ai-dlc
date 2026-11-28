@@ -271,8 +271,8 @@ the path is not derivable from the key.
 Run gate validation [implementation] (`gate-validation.md`) through the gate program, in this order:
 
 1. Run the script arms that no row of `gates/bug-investigation.arms` carries, each exactly as
-   `gate-validation.md` spells it: Check 4's placeholder scan, Check 16's stub audit, Check 2c's
-   `validate-suppression-lifetime`, Check 5's
+   `gate-validation.md` spells it: Check 4's placeholder scan, Check 7's artifact consistency,
+   Check 16's stub audit, Check 2c's `validate-suppression-lifetime`, Check 5's
    `sprint-status.sh check-stories` and `derive-stories --check`, Check 17's "Bug-fix story
    readiness gate (bug-investigation)" and "Fold architecture gate (bug-investigation)" bullets,
    and Check 22's `validate-spawn-ledger.sh` run. A result that check's text calls a FAIL is a

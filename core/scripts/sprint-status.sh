@@ -51,10 +51,15 @@
 #   sprint-status.sh derive-stories [--check] [--sprint <N>] [--root <dir>]
 #                                              # the WRITE half of that same join: rewrite each
 #                                              # derivable field's value from the story file
-#   sprint-status.sh list-stories [--root <dir>]
+#   sprint-status.sh list-stories [--resolved] [--root <dir>]
 #                                              # one line per IMPLEMENTATION-view entry, in yaml
 #                                              # order: `<key>\t<status>\t<file>`, `-` for an
-#                                              # absent field. The working tree, never a ref; the
+#                                              # absent field; --resolved adds a fourth column,
+#                                              # the root-relative file resolve_story_file picks
+#                                              # under the view's `sprint:` (`-` for none or
+#                                              # several; exit 2 when the view has no `sprint:`).
+#                                              # validate-gate3-tables.sh check 7 reads that
+#                                              # form. The working tree, never a ref; the
 #                                              # same root and canonical path check-stories reads,
 #                                              # through the same entry parser. The planning view
 #                                              # is never read. Exit 0 printed (empty allowed: no
@@ -231,13 +236,15 @@ case "${1:-}" in
   list-stories) MODE="list-stories"; shift ;;
   view-history) MODE="view-history"; shift ;;
   stem-names) MODE="stem-names"; shift ;;
-  "")         echo "usage: sprint-status.sh --render | --check <file> | sprint-id | roll --sprint <N> | close --evidence <text> | check-stories [--require-done] [--sprint <N>] | derive-stories [--check] [--sprint <N>] | list-stories | story-status --ref <sha> [--root <repo>] <story-file> | view-history --ref <sha> [--base <sha>] [--root <repo>] <story-file> | stem-names --sprint <N> --keys <keys> <idx>" >&2; exit 2 ;;
+  "")         echo "usage: sprint-status.sh --render | --check <file> | sprint-id | roll --sprint <N> | close --evidence <text> | check-stories [--require-done] [--sprint <N>] | derive-stories [--check] [--sprint <N>] | list-stories [--resolved] | story-status --ref <sha> [--root <repo>] <story-file> | view-history --ref <sha> [--base <sha>] [--root <repo>] <story-file> | stem-names --sprint <N> --keys <keys> <idx>" >&2; exit 2 ;;
   *)          echo "sprint-status: unknown command '$1'" >&2; exit 2 ;;
 esac
 
-DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""
+DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --resolved)  [ "$MODE" = "list-stories" ] || { echo "sprint-status: --resolved is a flag of list-stories" >&2; exit 2; }
+                 RESOLVED="1"; shift ;;
     --with-key)  [ "$MODE" = "view-history" ] || { echo "sprint-status: --with-key is a flag of view-history" >&2; exit 2; }
                  WITH_KEY="1"; shift ;;
     --keys)      [ "$MODE" = "stem-names" ] || { echo "sprint-status: --keys is a flag of stem-names" >&2; exit 2; }
@@ -305,7 +312,7 @@ done
 MODE="$MODE" FILE="$FILE" SCHEMA="$SCHEMA" PROJECT_ROOT="$PROJECT_ROOT" \
 SPRINT="$SPRINT" NAME="$NAME" VARIANT="$VARIANT" INTENSITY="$INTENSITY" \
 EVIDENCE="$EVIDENCE" CLOSED_AT="$CLOSED_AT" RETRO_DOC="$RETRO_DOC" \
-DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
+DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
 STORY_FIELDS_REL="${STORY_FIELDS_REL:-}" SELF_DIR="$SCRIPT_DIR" \
 GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts python3 -I - <<'PY'
 import json, os, re, sys
@@ -2045,8 +2052,20 @@ def list_stories():
     def cell(v):
         return "-" if v is None or v == "" else v.replace("\t", " ")
 
+    resolved = bool(os.environ.get("RESOLVED"))
+    if resolved:
+        vsprint, _ = parse(text)
+        if vsprint is None:
+            sys.stderr.write("sprint-status: list-stories UNEVALUABLE — %s carries no `sprint:`, so "
+                             "--resolved has no sprint to resolve under\n" % rel)
+            return 2
     for key, fields, _ in entries:
-        print("%s\t%s\t%s" % (key, cell(fields.get("status")), cell(fields.get("file"))))
+        row = (key, cell(fields.get("status")), cell(fields.get("file")))
+        if resolved:
+            r = resolve_story_file(lp, key, fields.get("file"), vsprint)
+            res = "-" if r is None or isinstance(r, list) else os.path.normpath(os.path.relpath(str(r), str(root)))
+            row = row + (cell(res),)
+        print("\t".join(row))
     return 0
 
 

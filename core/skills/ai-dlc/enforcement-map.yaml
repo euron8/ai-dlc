@@ -282,7 +282,9 @@ checks:
     title: Artifact consistency?
     gate_types: [universal]
     adjudication: llm
-    enforcer: []
+    adjudication_by_gate: {implementation: script}
+    enforcer:
+      - core/scripts/validate-gate3-tables.sh
     ci_workflow: ~
 
   - id: "8"
@@ -439,6 +441,20 @@ checks:
     gate_types: [implementation]
     adjudication: llm
     enforcer: []
+    ci_workflow: ~
+
+  - id: "19m"
+    title: Self-Discrimination Map names and dispositions the three failure patterns
+    gate_types: [implementation]
+    adjudication: script
+    enforcer:
+      - core/scripts/validate-gate3-tables.sh
+    call_sites:
+      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 19m, run by gate-run.sh arms from gate-transition.sh gate 3
+        posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; no review file, no map
+          heading, review files under several index forms and an all-N/A map each SKIP with a declared token
+        why: a review that carries a Self-Discrimination Map yet does not name Patterns 1-3 each with a
+          disposition is decided by text alone, so the adjudicator keeps only Check 19's scope and wiring halves
     ci_workflow: ~
 
   - id: "20"
