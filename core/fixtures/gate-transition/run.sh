@@ -191,7 +191,7 @@ mk_tree() {
   cp -R "${SCRX[@]}" "$d/core/scripts/" && cp -R "${SCRX[@]}" "$d/stub/core/scripts/" || return 1
   for s in $STUBS; do
     [ -f "$d/stub/core/scripts/$s" ] || return 1
-    printf '#!/usr/bin/env bash\n# gate-transition fixture stub for %s: PASS unless GT_FX_REFUSE names it.\n[ %s != validate-spawn-ledger.sh ] || [ -z "${GT_FX_RC22:-}" ] || { [ "$GT_FX_RC22" != 3 ] || { if [ "${GT_FX_MSG22:-}" = norole ]; then echo "NO ROLE-BOUND ROWS: EXAMINED NOTHING -- 2 S1 row(s) exist and NONE of them was judged"; else echo "PRE-LEDGER: 4 row(s) in ledger.jsonl, NONE of them S1."; fi; echo "COUNTS: examined 0 S1 spawn row(s) of 4 in ledger.jsonl;"; }; [ "$GT_FX_RC22" != 4 ] || { echo "VIOLATION\ttoolu_GTX1\tunread\t[S1-CHECK22-GT-OVERRIDE] fixture waiver"; echo "RECORDED: every one of the 1 violation(s) is named by a current-sprint OVERRIDDEN entry in docs/escalations/pending.md."; }; exit "$GT_FX_RC22"; }\n[ "${GT_FX_REFUSE:-}" != %s ] || { echo "stub %s: REFUSED by the fixture" >&2; exit 1; }\n[ %s != validate-h2-attestation.sh ] || echo "H2_ATTESTED v1 sprint=1 stub"\n[ %s != validate-steering-budget.sh ] || echo "steering-count 0"\n[ %s != validate-gate3-tables.sh ] || echo "GATE-ARM 4 PASS examined=1 ok stub"\nexit 0\n' \
+    printf '#!/usr/bin/env bash\n# gate-transition fixture stub for %s: PASS unless GT_FX_REFUSE names it.\n[ %s != validate-spawn-ledger.sh ] || [ -z "${GT_FX_RC22:-}" ] || { [ "$GT_FX_RC22" != 3 ] || { if [ "${GT_FX_MSG22:-}" = norole ]; then echo "NO ROLE-BOUND ROWS: EXAMINED NOTHING -- 2 S1 row(s) exist and NONE of them was judged"; else echo "PRE-LEDGER: 4 row(s) in ledger.jsonl, NONE of them S1."; fi; echo "COUNTS: examined 0 S1 spawn row(s) of 4 in ledger.jsonl;"; }; [ "$GT_FX_RC22" != 4 ] || { echo "VIOLATION\ttoolu_GTX1\tunread\t[S1-CHECK22-GT-OVERRIDE] fixture waiver"; echo "RECORDED: every one of the 1 violation(s) is named by a current-sprint OVERRIDDEN entry in docs/escalations/pending.md."; }; exit "$GT_FX_RC22"; }\n[ "${GT_FX_REFUSE:-}" != %s ] || { echo "stub %s: REFUSED by the fixture" >&2; exit 1; }\n[ %s != validate-h2-attestation.sh ] || echo "H2_ATTESTED v1 sprint=1 stub"\n[ %s != validate-steering-budget.sh ] || echo "steering-count 0"\n[ %s != validate-gate3-tables.sh ] || { [ -z "${GT_FX_G3ARGV:-}" ] || printf "%%s\\n" "$*" >> "$GT_FX_G3ARGV"; echo "GATE-ARM $1 PASS examined=1 ok stub"; }\nexit 0\n' \
       "$s" "$s" "$s" "$s" "$s" "$s" "$s" > "$d/stub/core/scripts/$s" || return 1
   done
 }
@@ -663,11 +663,19 @@ st_g3n() { # gate 3, the Check 22 arm exiting 3 from the NO ROLE-BOUND ROWS bran
   [ "$RC" = 0 ] && grep -qxF "gate-log: Check 22 exit 3: NO ROLE-BOUND ROWS: EXAMINED NOTHING -- 2 S1 row(s) exist and NONE of them was judged" "$P/1-1-g3-p1.plan" \
     && ! grep -q 'PRE-LEDGER' "$P/1-1-g3-p1.plan" && V_G3N=1
 }
-st_g3() { # gate 3, every arm passing: G3, and OPEN12's control
-  gtrun "$1" "$2" g3 2 - 1-1 3 --transcript-dir "$WD/td"
+st_g3() { # gate 3, every arm passing: G3, G3A (the argv gate 3 hands rows 7 and 19m), and OPEN12's control
+  : > "$WD/g3.argv"
+  GT_FX_G3ARGV="$WD/g3.argv" gtrun "$1" "$2" g3 2 - 1-1 3 --transcript-dir "$WD/td"
+  # The stub logs each call's argv, one line per call: 19m's --review must be the seeded gate-1 review (seed_priors,
+  # under the lead root; the frozen worktree has none), row 7's --sprint the bare sprint and --lead-root the lead root.
+  G3A_REV="$(awk '$1 == "19m" { for (i = 2; i < NF; i++) if ($i == "--review") print $(i + 1) }' "$WD/g3.argv")"
+  G3A_SPR="$(awk '$1 == "7" { for (i = 2; i < NF; i++) if ($i == "--sprint") print $(i + 1) }' "$WD/g3.argv")"
+  G3A_LR="$(awk '$1 == "7" { for (i = 2; i < NF; i++) if ($i == "--lead-root") print $(i + 1) }' "$WD/g3.argv")"
+  V_G3A=0
+  [ "$G3A_REV" = "$L/docs/reviews/s1/1-1-code-review.md" ] && [ -f "$G3A_REV" ] && [ "$G3A_SPR" = 1 ] && [ "$G3A_LR" = "$L" ] && V_G3A=1
   V_G3=0; X="$(sed -n 's/^nonce: //p' "$P/1-1-g3-p1.plan" 2> /dev/null)"
   [ "$RC" = 0 ] && [ -n "$X" ] && [ "$(head -1 "$OPEN")" = "$X" ] && [ "$X" != "$(head -1 "$WD/open.pre")" ] \
-    && WLP="$(sed -n 's/^worklist: //p' "$P/1-1-g3-p1.plan")" && [ "$(cut -f1 "$WLP" 2> /dev/null | tr '\n' ' ')" = "1 2 3 5 6 7 8 9 10 11 11a 19 22 " ] \
+    && WLP="$(sed -n 's/^worklist: //p' "$P/1-1-g3-p1.plan")" && [ "$(cut -f1 "$WLP" 2> /dev/null | tr '\n' ' ')" = "1 2 3 5 6 8 9 10 11 11a 19 22 " ] \
     && grep -q '^steering-count: ' "$P/1-1-g3-p1.plan" && V_G3=1
   V_OPENC=0; [ "$OPEN_SAME" = 0 ] && V_OPENC=1
 }
@@ -970,6 +978,8 @@ st_g3q g3q "$GT3"
 st_g3 g3 "$GT3"
 [ "$V_G3" = 1 ] && ok "G3 gate 3 passing: exit 0, the plan carries nonce: $X, and OPEN now reads it" \
   || bad "G3 rc=$RC nonce=[$X]: $(head -3 "$WD/g3.err" | tr '\n' ' ')"
+[ "$V_G3A" = 1 ] && ok "G3A gate 3 hands 19m --review the seeded review ($(printf '%s' "$G3A_REV" | sed "s#^$L/##")) and row 7 --sprint $G3A_SPR --lead-root the lead root" \
+  || bad "G3A 19m --review [$G3A_REV] (want $L/docs/reviews/s1/1-1-code-review.md), 7 --sprint [$G3A_SPR] --lead-root [$G3A_LR] (want $L); argv log: $(tr '\n' '|' < "$WD/g3.argv" 2> /dev/null | cut -c1-400)"
 [ "$V_OPENC" = 1 ] && ok "OPEN12 control: the gate-3 open moves OPEN" || bad "OPEN12 control: gate 3 left OPEN unchanged, so OPEN12 cannot discriminate"
 
 st_cx cx "$GTR"

@@ -2,8 +2,9 @@
 # check-id	kind	arm	count	skip
 # The bug-investigation gate rows (bug-investigation.md §6): a subset of the rendered implementation set, run by `gate-run.sh arms --gate bug-investigation`.
 # kind `judgment` rows go to the one adjudicator seat (shard 1/1). Class per row = adjudication_by_gate[implementation], else adjudication.
-# Rows 4, 16 and 17 are absent: 4 and 16 read a dev range ({BASE}, {SHA}, {WORKTREE}) this gate has not got, and 17's arms do not fit one argv row.
-# Checks 4 and 16, the second script of 2c, the script halves of 5 and 22, and 17 run by hand before `gate-run.sh arms`, as bug-investigation.md §6 lists them.
+# Rows 4, 7, 16, 17 and 19m are absent: 4, 7 and 16 read a dev range ({BASE}, {SHA}, {WORKTREE}) this gate has not got, 17's arms do not fit one argv row,
+# and 19m reads the story's gate-1 review ({REVIEW}), which only gate-transition.sh's gate 3 resolves; here the adjudicator decides Check 19 whole.
+# Checks 4, 7 and 16, the second script of 2c, the script halves of 5 and 22, and 17 run by hand before `gate-run.sh arms`, as bug-investigation.md §6 lists them.
 1	judgment	-	-
 2	judgment	-	-
 2a	script	validate-escalation-resolution.sh --escalations docs/escalations/pending.md --sprint {SPRINT} --transcript-dir {TRANSCRIPT_DIR}	legacy	skip=empty
@@ -11,7 +12,6 @@
 3	judgment	-	-
 5	judgment	-	-
 6	judgment	-	-
-7	judgment	-	-
 8	judgment	-	-
 9	judgment	-	-
 10	judgment	-	-

@@ -62,7 +62,7 @@ planning gate that edits `scripts/*.sh`.
 | universal      | 1, 2, 2a, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure  |
 | planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 32, 33, 34, 35, 36, 37             |
 | story          | 3a, 3b, 5, 17, 24, 30, 31                                       |
-| implementation | 2c, 5, 6, 8, 9, 10, 11, 11a, 17, 19, 22                         |
+| implementation | 2c, 5, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22                    |
 | sprint-review  | 18, 20, 21                                                      |
 | retro          | 8, 9, 17, core-layer-immutability                               |
 <!-- GATE_MANIFEST_END -->
@@ -1688,6 +1688,16 @@ holds; a PR adding no public function on a deliverable path is N/A.
 **Removal condition:** when a CI orphaned-function detector fails the
 build on any un-wired new public function, making the reviewer citation
 redundant.
+
+### 19m. Self-Discrimination Map patterns named and dispositioned? (implementation gate 3)
+<!-- CHECK_LOADED: 19m -->
+
+The script half of Check 19's map citation; Check 19 owns the rule and the adjudicator still decides it whole.
+At implementation gate 3 `gate-run.sh` runs `scripts/ai-dlc/validate-gate3-tables.sh 19m --review <file>` on the
+story's latest gate-1 code review as `gate-transition.sh` resolves it. When that review has a `Self-Discrimination
+Map` heading, Pattern 1, 2 and 3 must each be named, each with CLEAR, REVISED, N/A or not matched, in the map or
+elsewhere in the review; otherwise it FAILs. No review, no map heading, review files under several index forms, or
+a map that names no pattern and says N/A, SKIPs.
 
 ### 20. Validation-intensity compliance (all planning gates).
 <!-- CHECK_LOADED: 20 -->
