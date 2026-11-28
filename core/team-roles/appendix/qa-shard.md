@@ -13,7 +13,7 @@ each finding as you verify it. When you have finished, check your shard before y
 `<lead engine>/merge-review-shards.sh <shard dir> --gate <gate> --check-shard
 <shard file>`. Fix every REFUSED line and repeat until it prints SHARD-OK. Then,
 and only then, close the shard with ONE Bash call:
-`<lead engine>/wait-for-deliverable.sh --mark <shard path> implementation qa
+`<lead engine>/wait-for-deliverable.sh --mark`, then your shard path (your brief's `Deliverable:` line), then `implementation qa
 <shard> findings=<n>`, <shard> being the shard's own key (the file basename
 without `.md`: `03`, `cross-2`, `cross`) and <n> the number of `#### ` findings
 in your file. `--mark` runs the same check and refuses a shard that fails it.

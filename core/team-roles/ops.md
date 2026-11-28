@@ -20,7 +20,7 @@ at infrastructure it does not own or edits application source until the symptom 
 Both leave the real fault in place, and the second one adds a code change nobody needed.
 
 **Read the project's operations protocol before you act.** You are not given `CLAUDE.md`
-automatically. Read `docs/operator-runbooks/deploy-protocol.md` when it exists; otherwise
+automatically. Read `docs/operator-runbooks/deploy-protocol.md` (in `offset`/`limit` chunks of at most 16 KB) when it exists; otherwise
 Read `CLAUDE.md` and use its `## Project Operations Protocol` and `## Deployment Commands`
 sections. Its deploy, rollback, restart and approval rules bind every action you take.
 

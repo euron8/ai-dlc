@@ -19,6 +19,25 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1278.0] - 2026-11-28
+
+### Leads and subagents are no longer told to Read files over 16 KB in one call, and a shard close no longer hands out a `--mark` line with a placeholder path (BL-1212, BL-541)
+
+- Shipped step and role prose, and the round briefs `gen-round-briefs.sh` writes, now order large reads in `offset`/`limit` chunks of at most 16 KB, where context-mode denies a single whole-file Read. This covers the coding conventions, PRD and product brief, story files, `SPEC.md`, epic files, the deploy protocol, review and adversarial pass files, and the sprint's spawn-ledger rows. The resume row for the newest `gate-log.md` entry now finds that entry's header line with a `grep` and reads from there instead of reading the whole log. The upstream allowlist or size setting stays open.
+- The four shard-close instructions (implementation, code-reviewer and qa) no longer spell a `--mark <shard path>` line with a placeholder that could be pasted as written; they say the brief's closing `--mark` line is rendered by `render-brief.sh` with the shard path filled in.
+- Both entries are advanced, not closed.
+
+### The agent-definition renderer accepts only the role names the dispatch guard can bind, and the role-line checks gain their own tests (BL-1187)
+
+- `render-agent-definitions.sh` now accepts only role names made of lowercase letters and hyphens, the same names the dispatch guard and the acknowledge hook recognise. A settings role with a digit in its name (none ships) is skipped with a message instead of rendered.
+- `steps/_dispatch-protocol.md` now states that the round dispatcher's own brief carries no `role:` line.
+- New tests: a `role:` line that appears only inside a `Brief:` file binds no role; a lead's Explore dispatch whose prompt carries a `role:` line is refused by the acknowledge hook itself. Five round-brief repair tests now run in their own directory instead of probing the runner's absent `.claude/settings.json` path.
+- Action for consumers: none.
+
+### Backlog records only (BL-878, BL-1155, BL-583, BL-1005, BL-1255)
+
+- Backlog records advance BL-878, BL-1155, BL-583, BL-1005 and BL-1255; no code, fixture or declaration changes.
+
 ## [0.1277.0] - 2026-11-27
 
 ### The update engine's `pull.sh` can now be driven in process, so a gate fixture no longer starts it as a program (BL-878)

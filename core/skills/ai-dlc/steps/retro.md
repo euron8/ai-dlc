@@ -21,7 +21,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | sub_step | Section | Next action |
 |---|---|---|
 | `2` | 2. Party Mode Retro | join the party-mode deliverable named in the snapshot's teammate rows |
-| `3` | 3. Write Retro Document | open the retro document written so far and finish its missing sections |
+| `3` | 3. Write Retro Document | open the retro document written so far in `offset`/`limit` chunks of at most 16 KB and finish its missing sections |
 | `4` | 4. Apply Process Improvements | read Open Items for the improvements applied so far and apply the rest |
 | `4a` | 4a. Close-Out Sweep | read the sweep rows written so far and continue at the first unswept item |
 | `5c` | 5c. Pre-Commit Validation Gate | re-run the pre-commit validators named in that section before any commit |
@@ -1301,7 +1301,7 @@ dispatch. The lead derives the theme (7c) and authors the paste-able prompt (7d)
 retained retro findings** — the Step-3 improvements and Step-4 dispositions stay resident because the lead
 decided them. Read, do not summarize prematurely:
 
-1. **Current epic state.** Read the active epic file under
+1. **Current epic state.** Read the active epic file (in `offset`/`limit` chunks of at most 16 KB) under
    `_bmad-output/planning-artifacts/` (epic files are created by
    `/bmad-create-epics-and-stories` in `stories-test-strategy.md`).
    Determine:

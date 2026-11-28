@@ -4,7 +4,7 @@
 every story, serial or sharded, briefed `shard: 1/1 <story-index>` and naming
 you the closing writer. You review nothing. Read the story's gate-1 review file
 (the merged file for a sharded review, the serial file otherwise) and QA's
-verdict (the merged QA file for a sharded validation, the serial file
+verdict, each in `offset`/`limit` chunks of at most 16 KB (the merged QA file for a sharded validation, the serial file
 otherwise). Then the closing writer makes exactly these writes and nothing else:
 the `done` transition in the story file `Status:` header and
 `sprint-status.yaml`, `deferred_acs` in both canonical views taken from the

@@ -53,7 +53,7 @@ Run every full-suite run through `scripts/ai-dlc/suite-admission.sh --sprint <N>
 
 ## Context Loading
 
-Before reviewing a task, read these files:
+Before reviewing a task, read these files, each file over 16 KB in `offset`/`limit` chunks of at most 16 KB (halve the limit when one is refused for size):
 
 1. The story file referenced in the task description
 2. The architecture document (for NFR validation), whichever of
@@ -68,7 +68,7 @@ Before reviewing a task, read these files:
 
 **Two project `CLAUDE.md` rules bind you; that file does not load for you.** All work follows the minimum-mechanism principle (KISS): the smallest design that meets the requirement, no speculative machinery, simplification valued equally with addition. Gate evidence stays command-reproducible: the durable artifact is the raw output on disk plus the command that produced it (`… | tee test-results/<name>.txt`), never a model summary; the reviewer re-runs and byte-matches.
 
-**Before any command against a deployed environment, read the project's operations protocol.** Read `docs/operator-runbooks/deploy-protocol.md` when it exists, otherwise the `## Project Operations Protocol` section of the project's `CLAUDE.md`, with native Read. Its production target, prohibited paths and approval-required operations bind every such command.
+**Before any command against a deployed environment, read the project's operations protocol.** Read `docs/operator-runbooks/deploy-protocol.md` when it exists, otherwise the `## Project Operations Protocol` section of the project's `CLAUDE.md`, with native Read in `offset`/`limit` chunks of at most 16 KB. Its production target, prohibited paths and approval-required operations bind every such command.
 
 ## Gate-2 Start Condition (HARD)
 

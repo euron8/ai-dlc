@@ -79,7 +79,7 @@ Before reviewing any task, read:
 
 **Two project `CLAUDE.md` rules bind you; that file does not load for you.** All work follows the minimum-mechanism principle (KISS): the smallest design that meets the requirement, no speculative machinery, simplification valued equally with addition. Gate evidence stays command-reproducible: the durable artifact is the raw output on disk plus the command that produced it (`… | tee test-results/<name>.txt`), never a model summary; the reviewer re-runs and byte-matches.
 
-**Before any command against a deployed environment, read the project's operations protocol.** Read `docs/operator-runbooks/deploy-protocol.md` when it exists, otherwise the `## Project Operations Protocol` section of the project's `CLAUDE.md`, with native Read. Its production target, prohibited paths and approval-required operations bind every such command.
+**Before any command against a deployed environment, read the project's operations protocol.** Read `docs/operator-runbooks/deploy-protocol.md` when it exists, otherwise the `## Project Operations Protocol` section of the project's `CLAUDE.md`, with native Read in `offset`/`limit` chunks of at most 16 KB. Its production target, prohibited paths and approval-required operations bind every such command.
 
 ## Review Document Template
 
@@ -232,7 +232,7 @@ verify it. When you have finished, check your shard before you mark it. Run both
 `<lead engine>/merge-review-shards.sh <shard dir> --gate <gate> --check-shard
 <shard file>`. Fix every REFUSED line and repeat until it prints SHARD-OK. Then,
 and only then, close the shard with ONE Bash call:
-`<lead engine>/wait-for-deliverable.sh --mark <shard path> implementation
+`<lead engine>/wait-for-deliverable.sh --mark`, then your shard path (your brief's `Deliverable:` line), then `implementation
 code-reviewer <shard> findings=<n>`, <shard> being the shard's own key (the
 file basename without `.md`: `03`, `cross-2`, `cross`) and <n> the number of
 `#### ` findings in your file. `--mark` runs the same check and refuses a shard

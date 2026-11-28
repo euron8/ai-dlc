@@ -19,7 +19,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 |---|---|---|
 | `2` | 2. Epics and Stories | list the story files written so far and author only the missing ones |
 | `2a` | 2a. Propagate Locked Requirements to Stories | re-run the propagation over every story file and keep the stories already carrying their anchors |
-| `4` | 4. Story Validation Cycle | read the newest pass file of the cycle's series and continue at the next pass |
+| `4` | 4. Story Validation Cycle | read the newest pass file of the cycle's series in `offset`/`limit` chunks of at most 16 KB and continue at the next pass |
 | `5` | 5. Test Strategy | join the test-strategy deliverable named in the snapshot's teammate rows before authoring any |
 | `6` | 6. Commit Planning Artifacts | check `git status` for the planning files, then commit what is staged or unstaged |
 | `7` | 7. UI Detection and Routing | read `is_ui_epic` in Sprint Context, then route |

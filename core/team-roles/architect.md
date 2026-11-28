@@ -207,7 +207,7 @@ Your completion message may carry the same items as well.
 
 ## Context Loading
 
-Before starting any work, read these files in order:
+Before starting any work, read these files in order, each file over 16 KB in `offset`/`limit` chunks of at most 16 KB (halve the limit when one is refused for size):
 
 1. `_bmad-output/planning-artifacts/product-brief.md`
 2. `_bmad-output/planning-artifacts/prd.md`

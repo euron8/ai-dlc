@@ -260,8 +260,9 @@ dispatcher brief LISTS every brief path and states their count; the
 dispatcher never globs that directory, because a reused round name would
 spawn an earlier round's briefs. The dispatcher is spawned with no `name`
 and no `subagent_type`, and its own brief names no `team-roles/` path and
-carries no `shard:` line, since the dispatch guard binds a spawn to the
-first role file its prompt names. A convergence pass after the series'
+carries no `role:` line and no `shard:` line, since the dispatch guard binds
+a spawn to the first role file its prompt names or, when it names none, to
+its `role:` line. A convergence pass after the series'
 first lists only the briefs for the parts `merge-adversarial-shards.sh [--document | --subject] --derived-map` prints plus
 the cross agent (files mode prints the full map with a `full width:` reason; document and subject modes narrow by part digest and print the full map only with a `full width:` reason). Copy the block below, stable block
 first; only the tail varies per round.

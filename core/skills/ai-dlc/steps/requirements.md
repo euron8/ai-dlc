@@ -24,7 +24,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 |---|---|---|
 | `3` | 3. Locked Requirements | re-read the locked-requirements block this step has written so far and finish it |
 | `4` | 4. Authoring Dispatch | join the authoring deliverable named in the snapshot's teammate rows; dispatch only an author that has no row |
-| `5` | 5. Validation Cycle | read the newest pass file of the cycle's adversarial series and continue at the next pass |
+| `5` | 5. Validation Cycle | read the newest pass file of the cycle's adversarial series in `offset`/`limit` chunks of at most 16 KB and continue at the next pass |
 | `6` | 6. Gate Validation and Proceed | run the `Seam B` auto-handoff evaluation; on CONTINUE, on `feature` run gate validation [planning], and on `carry-over` run no gate here and read `architecture.md`, whose gate validates this step |
 
 ## EXECUTION SEQUENCE

@@ -244,7 +244,7 @@ if [ -n "$PLANF" ]; then
   {
     echo "CROSS NOTE of the AI/DLC $ART repair (sprint $SPRINT, $AXIS axis, pass $LPASS): append this text to the brief of every lane remediator and of the fan-in remediator whose plan lines carry a \`CROSS:\` item. The plan line owns each cross finding; no cross.md repair deliverable exists and no separate agent writes one (each token's source is the adversary pass's cross shard record, \`shards/<stem>-p<M>/cross.md\`, the token's directory)."
     echo
-    echo "Each \`CROSS:\` item's key is a finding token \`<file>#<id>\`; read its full text in its source file. These cross findings are listed in $FIND/cross.txt:"
+    echo "Each \`CROSS:\` item's key is a finding token \`<file>#<id>\`; read its full text in its source file (in \`offset\`/\`limit\` chunks of at most 16 KB, halving the limit when one is refused for size). These cross findings are listed in $FIND/cross.txt:"
     cat "$FIND/cross.txt"
     echo
     echo "The cross findings were written against $STALE_WHO. Before applying a CROSS item, run \`scripts/ai-dlc/validate-artifact-derivations.sh\` on each source file from the project root and re-derive every finding it reports STALE; re-read every finding's cited text in the current files before editing on it."
@@ -284,7 +284,7 @@ else
       echo "shard: $sv"
       echo "role: $ROLE_NAME"
       echo
-      echo "$sub Apply ALL of these findings; read each finding's full text in its source file (the token is \`<file>#<id>\`):"
+      echo "$sub Apply ALL of these findings; read each finding's full text in its source file, in \`offset\`/\`limit\` chunks of at most 16 KB (the token is \`<file>#<id>\`):"
       cat "$FIND/$o.txt"
       echo
       echo "Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path."

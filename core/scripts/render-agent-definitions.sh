@@ -97,7 +97,7 @@ while [ $# -gt 0 ]; do
     --root)  shift; PROJECT_ROOT="${1:-}" ;;
     --role)  shift; ONLY_ROLE="${1:-}"
              case "$ONLY_ROLE" in
-               ''|*[!a-z0-9-]*|[!a-z]*) echo "render-agent-definitions.sh: --role needs a role name matching [a-z][a-z0-9-]*" >&2; exit 2 ;;
+               ''|*[!a-z-]*|[!a-z]*) echo "render-agent-definitions.sh: --role needs a role name matching [a-z][a-z-]*" >&2; exit 2 ;;
              esac ;;
     -h|--help)
       echo "usage: render-agent-definitions.sh [--check] [--role <r>] [--root <dir>]"
@@ -266,7 +266,7 @@ render_one() {
 # return. The path is read from the tag alone, never inferred from a US inside the name.
 US="$(printf '\037')"
 ROLES="$(jq -r '. as $d | .aiDlcRoles | keys[] as $r
-  | if ($r | test("^[a-z][a-z0-9-]*$") | not) then "S\u001f" + $r else
+  | if ($r | test("^[a-z][a-z-]*$") | not) then "S\u001f" + $r else
       (try (
         def sc: if type == "string" then . elif type == "number" or type == "boolean" then tojson else error("slow") end;
         (($d.aiDlcRoles[$r].model // "") | sc) as $m
@@ -311,7 +311,7 @@ EOR
   # the role-file grammar the dispatch guard already derives (`[a-z][a-z-]*`) is refused rather
   # than turned into a filename -- `../../x` under `.claude/agents/` writes outside the tree.
   case "$role" in
-    *[!a-z0-9-]*|'' ) bad_name="$bad_name $role"; continue ;;
+    *[!a-z-]*|'' ) bad_name="$bad_name $role"; continue ;;
     [!a-z]*)          bad_name="$bad_name $role"; continue ;;
   esac
 
