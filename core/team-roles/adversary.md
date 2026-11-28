@@ -114,7 +114,7 @@ for your findings, and (d) a shared context block. You MUST:
 5. **As a shard** — your brief carries `shard: <ordinal>/<K> <basename>` or
    `shard: cross/<K> g1/1 <ordinals>` (Rule 28, "Split dispatch": files axis). Review only
    your story; as the cross shard, read EVERY story
-   and cite any story a finding rests on (Rule 28, "One cross-part agent, never one per group").
+   (a file over 16 KB in `offset`/`limit` chunks of at most 16 KB) and cite any story a finding rests on (Rule 28, "One cross-part agent, never one per group").
    Write the file's header first and append each finding as you verify it. When you have
    finished, and only then, close the shard with ONE Bash call,
    `scripts/ai-dlc/wait-for-deliverable.sh --mark <shard path> <step> adversary <shard> findings=<n>`,

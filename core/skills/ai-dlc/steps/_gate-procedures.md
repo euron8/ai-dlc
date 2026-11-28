@@ -193,7 +193,7 @@ only a non-shard teammate's result file: seat, shard, cross and repair-part file
   The In-Flight row's deliverable is your own claim: check it against the agent's description; never map seats to agents from memory.
   Under `--complete`, `UNFINISHED <path>` (present, last non-blank line is not `seat-complete:`, or its `sha=` no longer
   matches) and `UNSETTLED <path>` (marked with no `sha=`, still changing) are NOT absent, on a waiting beat or an
-  exhausted one: read the file before deciding, never re-dispatch over it unread — that discards the teammate's findings.
+  exhausted one: read the file (in `offset`/`limit` chunks of at most 16 KB) before deciding, never re-dispatch over it unread — that discards the teammate's findings.
 - **A waiting beat exits 0 on purpose.** A nonzero exit from a backgrounded command reaches you as `status: failed`,
   a false failure on every healthy join that buries the one exit code needing a decision. Nonzero means non-delivery
   (1) or a refused call that armed nothing (64).

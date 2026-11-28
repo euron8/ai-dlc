@@ -22,7 +22,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `3` | 3. Smoke Tests | re-run the smoke tests |
 | `4` | 4. Visual Verification | read the evidence directory and capture only the missing screens |
 | `4b` | 4b. Deferred-AC discharge verification | read the discharge rows written so far and verify the rest |
-| `5` | 5. Production Validation Checkpoint | read the checkpoint document written so far and finish it |
+| `5` | 5. Production Validation Checkpoint | read the checkpoint document written so far in `offset`/`limit` chunks of at most 16 KB and finish it |
 | `6` | 6. Wait for Human | re-read the checkpoint's Decisions for You block and wait; do not route |
 | `7` | 7. Post-Validation Routing | route from the operator's recorded decision |
 
@@ -64,7 +64,7 @@ rule applies UNIVERSALLY to all sprint-overall PRs.
 SKILL.md Rule 32 touchpoint I applies before the deploy.
 
 **Read the project's operations protocol before deploying.** Read
-`docs/operator-runbooks/deploy-protocol.md` when it exists; otherwise read the
+`docs/operator-runbooks/deploy-protocol.md` (in `offset`/`limit` chunks of at most 16 KB) when it exists; otherwise read the
 `## Project Operations Protocol` and `## Deployment Commands` sections of `CLAUDE.md`. Its
 pre-deployment checks, rollback procedure and approval-required operations bind this step
 and every ops dispatch it makes.

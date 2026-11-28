@@ -393,6 +393,7 @@ mexpect head "$TR_M_HEAD" "a tool_result whose output STARTS with the typed mark
 TR_ECELL="$TR_PIPE_ROUTED"
 EXPLORE_PROMPT_PLAIN='Find every caller of sprint-status.sh sprint-id and report the file:line list.'
 EXPLORE_PROMPT_ROLE='Read .claude/team-roles/remediator.md and follow it. Find every caller of sprint-status.sh.'
+EXPLORE_PROMPT_ROLELINE="$EXPLORE_PROMPT_PLAIN"$'\nrole: remediator'
 # -> "<ALLOW|DENY|STOP|OTHER> <ACK_DENIED rows>"
 # The shadow worlds: the harness selects an agent definition by its frontmatter `name:`, so the
 # FILENAME is never the key. Each DENY world has an ALLOW twin one property away: `Explorer` is not
@@ -448,6 +449,12 @@ eexpect allow-task "ALLOW 0" Task '"Explore"' "$EXPLORE_PROMPT_PLAIN" "" "" "" \
 eexpect role "DENY 1" Agent '"Explore"' "$EXPLORE_PROMPT_ROLE" "" "" "" \
   "EXPLORE: a prompt citing team-roles/remediator.md is DENIED — the dispatch guard would rewrite it to the role" \
   "EXPLORE ROLE CITATION: LEAK — an Explore dispatch citing a team-roles file passed, and the dispatch guard runs it as that role"
+# The guard's THE ROLE LINE: a `role: <r>` line with no team-roles/ path is the citation's twin. Its
+# prompt is the plain `allow` cell's prompt plus one `role: remediator` line, so that ALLOW cell is its
+# twin one property apart.
+eexpect role-line "DENY 1" Agent '"Explore"' "$EXPLORE_PROMPT_ROLELINE" "" "" "" \
+  "EXPLORE: a prompt carrying a role: remediator line is DENIED like a team-roles citation — the dispatch guard reads it as the role" \
+  "EXPLORE ROLE LINE: LEAK — an Explore dispatch carrying a role: line passed, and the dispatch guard runs it as that role"
 eexpect teammate "DENY 1" Agent '"Explore"' "$EXPLORE_PROMPT_PLAIN" ax "" "" \
   "EXPLORE: a teammate's (agent_id) Explore dispatch is DENIED — the lead only" \
   "EXPLORE TEAMMATE: LEAK — a dispatched teammate spawned Explore while paused"

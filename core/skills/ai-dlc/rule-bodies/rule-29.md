@@ -122,7 +122,7 @@ brief closes with the `--mark` line; `steps/_gate-procedures.md`, "Bounded-join 
               against the agent's description before resuming; never map
               seats to agents from memory.
               Under --complete, a path reported `UNFINISHED` or `UNSETTLED`
-              is NOT absent: the seat wrote a file. Read it before you decide;
+              is NOT absent: the seat wrote a file. Read it (in `offset`/`limit` chunks of at most 16 KB) before you decide;
               a re-dispatch over it discards its findings. Only `absent` is
               non-delivery.
               `DISPATCH FINISHED agent-<id>` (under `--complete-repair

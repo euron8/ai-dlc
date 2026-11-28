@@ -724,6 +724,7 @@ SN_SS="$(snapcell "$SS_W" "$CW_A")"
 #   rl2 same brief, session with no snapshot (the stale twin)      -> allow:defok:prompt:line:1
 #   rl3 unbound definition (frontmatter model drift), role line    -> deny, as the same role named by subagent_type is
 #   rl4 no role line (from the lead), and a role line in a fence   -> no decision, no row
+#   rl5 rl1's role line only inside the `Brief:` file              -> no decision, no row
 rlcell() { # rlcell <json> -> the score above
   local o d t v h n
   rm -f "$CONSUMER/_bmad-output/spawn-ledger.jsonl"
@@ -763,6 +764,16 @@ if [ "$RL_4" = "none:-:-:-:0" ] && [ "$RL_4F" = "none:-:-:-:0" ] && [ "$RL_S" = 
   ok "(rl4) no role line, and a role line inside a fence, derive no role: no decision and no ledger row (rl1 is the twin that does)"
 else
   bad "(rl4) no-line scored '$RL_4', fenced scored '$RL_4F', expected 'none:-:-:-:0' for both"
+fi
+mkdir -p "$CONSUMER/_bmad-output/planning-artifacts"
+printf 'role: defok\n' > "$CONSUMER/_bmad-output/planning-artifacts/b-roleline.md"
+RL_5="$(rlcell "$(jq -c '.tool_input.prompt |= sub("role: defok"; "Brief: _bmad-output/planning-artifacts/b-roleline.md")' <<<"$RL_1")")"
+RL_5B="$(grep -cxF 'role: defok' "$CONSUMER/_bmad-output/planning-artifacts/b-roleline.md")" || RL_5B=0
+rm -f "$CONSUMER/_bmad-output/planning-artifacts/b-roleline.md"
+if [ "$RL_5" = "none:-:-:-:0" ] && [ "$RL_5B" = 1 ] && [ "$RL_S" = "allow:defok:definition:brief:1" ]; then
+  ok "(rl5) rl1's role line present only in the Brief: file derives no role: no decision and no ledger row (rl1 is the twin that does)"
+else
+  bad "(rl5) scored '$RL_5' (brief role lines: $RL_5B), expected 'none:-:-:-:0' with the Brief: file carrying one role line"
 fi
 
 # --- THE SHARD LINE: AN INVENTED SERIAL EXCEPTION IS RECORDED, NEVER LAUNDERED TO NULL --------

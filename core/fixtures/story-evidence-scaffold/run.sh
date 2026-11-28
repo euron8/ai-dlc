@@ -1257,8 +1257,10 @@ if gsel rbriefs; then
     printf 'stories-p2/1.md#F-1 (MAJOR)\n' > "$RB_W/find/1.txt"
     printf 'stories-p2/3.md#F-2 (MINOR)\n' > "$RB_W/find/3.txt"
     printf 'stories-p2/cross.md#F-1 (MAJOR)\n' > "$RB_W/find/cross.txt"
+    # The default-role repair cells run with cwd = the world: gen-round-briefs.sh starts the sibling renderer with
+    # --root "$PWD", which would otherwise read the runner's own .claude/settings.json, a file no inputs.decl can key.
     rb_args() { printf '%s\n' --round repair --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --findings-dir "$RB_W/find"; }
-    rb_out="$(FXCELL="cli-rbriefs-par" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/par" 2>&1)"; rb_rc=$?
+    rb_out="$(cd "$RB_W" && FXCELL="cli-rbriefs-par" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/par" 2>&1)"; rb_rc=$?
     rb_join="$(cat "$RB_W/par/join.cmd" 2>/dev/null)"
     if [ "$rb_rc" -eq 0 ] && [ "$rb_join" = "scripts/ai-dlc/wait-for-deliverable.sh --complete $RB_S/1.md $RB_S/3.md" ] && [ ! -e "$RB_W/par/cross.brief" ] \
        && grep -qF "cross: $RB_W/find/cross.txt is routed through $RB_S/.findings-partition (1 row(s) added, files -); after this join prints PLAN-FILE, run again with --plan-file $RB_S/.join-plan" <<< "$rb_out" \
@@ -1268,7 +1270,7 @@ if gsel rbriefs; then
       bad "RBRIEFS: parallel rc=$rb_rc join=[$rb_join] cross.brief=$([ -e "$RB_W/par/cross.brief" ] && echo present || echo absent) out=[$rb_out]"
     fi
     printf 'JOINED: %s (2 parts, 2 writers)\nESCALATED-COUNT: 0\nLANE-ARTIFACT: stories-serial --pass 2\nLANE-ARTIFACT-PATH: _bmad-output/planning-artifacts/s9\nLANE-EDGES: files, by edit set\nLANE: 1 files: a.md parts: 1.md\nLANE-COUNT: 1\nFANIN-COUNT: 1\nFANIN: CROSS: stories-p2/cross.md#F-1 files: - (lanes out)\n' "$RB_W/stories-repair-p2.md" > "$RB_S/.join-plan"
-    rb_lout="$(FXCELL="cli-rbriefs-lane" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/lane-out" --plan-file "$RB_S/.join-plan" 2>&1)"; rb_lrc=$?
+    rb_lout="$(cd "$RB_W" && FXCELL="cli-rbriefs-lane" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/lane-out" --plan-file "$RB_S/.join-plan" 2>&1)"; rb_lrc=$?
     if [ "$rb_lrc" -eq 0 ] && grep -qxF 'stories-p2/cross.md#F-1 (MAJOR)' "$RB_W/lane-out/cross.brief" \
        && grep -qF 'two rounds of edits stale' "$RB_W/lane-out/cross.brief" \
        && ! grep -qE '^(Deliverable|shard):' "$RB_W/lane-out/cross.brief" && [ ! -e "$RB_W/lane-out/lane.cmd" ] \
@@ -1279,8 +1281,8 @@ if gsel rbriefs; then
     fi
     sed '/^FANIN: CROSS: /d' "$RB_S/.join-plan" > "$RB_W/plan-zero"
     { cat "$RB_S/.join-plan"; printf 'LANE-ITEM: 1 CROSS: cross.md#F-1 files: a.md\n'; } > "$RB_W/plan-two"
-    rb_z="$(FXCELL="cli-rbriefs-zero" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/zero-out" --plan-file "$RB_W/plan-zero" 2>&1)"; rb_zrc=$?
-    rb_t="$(FXCELL="cli-rbriefs-two" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/two-out" --plan-file "$RB_W/plan-two" 2>&1)"; rb_trc=$?
+    rb_z="$(cd "$RB_W" && FXCELL="cli-rbriefs-zero" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/zero-out" --plan-file "$RB_W/plan-zero" 2>&1)"; rb_zrc=$?
+    rb_t="$(cd "$RB_W" && FXCELL="cli-rbriefs-two" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/two-out" --plan-file "$RB_W/plan-two" 2>&1)"; rb_trc=$?
     if [ "$rb_zrc" -eq 3 ] && grep -qF 'stories-p2/cross.md#F-1 has 0 owner line(s)' <<< "$rb_z" && [ ! -e "$RB_W/zero-out/cross.brief" ] \
        && [ "$rb_trc" -eq 3 ] && grep -qF 'stories-p2/cross.md#F-1 has 2 owner line(s)' <<< "$rb_t" && [ ! -e "$RB_W/two-out/cross.brief" ]; then
       ok "RBRIEFS: a cross token with no CROSS item in the plan (the one-lane, no-fan-in shape) and one with two items (a route file plus a derived row) each refuse with exit 3 and write no note"
@@ -1288,7 +1290,7 @@ if gsel rbriefs; then
       bad "RBRIEFS: owner check zero rc=$rb_zrc [$rb_z] two rc=$rb_trc [$rb_t]"
     fi
     printf 'JOINED: %s (1 parts, 1 writers)\nESCALATED-COUNT: 0\n' "$RB_W/stories-serial-repair-p2.md" > "$RB_W/lane/shards/stories-serial-repair-p2/.join-plan"
-    rb_rout="$(FXCELL="cli-rbriefs-lanejoin" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/ref-out" --plan-file "$RB_W/lane/shards/stories-serial-repair-p2/.join-plan" 2>&1)"; rb_rrc=$?
+    rb_rout="$(cd "$RB_W" && FXCELL="cli-rbriefs-lanejoin" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/ref-out" --plan-file "$RB_W/lane/shards/stories-serial-repair-p2/.join-plan" 2>&1)"; rb_rrc=$?
     if [ "$rb_rrc" -eq 3 ] && [ ! -e "$RB_W/ref-out/cross.brief" ] && grep -qF "has no 'LANE-ARTIFACT: <name> --pass <M>' line" <<< "$rb_rout"; then
       ok "RBRIEFS: a lane round's own plan (no LANE-ARTIFACT line) refuses with exit 3 and writes no cross brief"
     else

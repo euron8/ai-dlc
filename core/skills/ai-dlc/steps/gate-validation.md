@@ -2874,7 +2874,7 @@ authoring step demonstrably has not run yet, and reports a token rather than
 silence. Where the spec directory exists and the named `SPEC.md` does not, that is
 a real absence and this arm does NOT apply.
 
-**Check.** Read `_bmad-output/specs/s<N>/<slug>/SPEC.md` and re-grade it against
+**Check.** Read `_bmad-output/specs/s<N>/<slug>/SPEC.md` in `offset`/`limit` chunks of at most 16 KB and re-grade it against
 BMAD's Spec Law in a fresh `gate-adjudicator` subagent (Rule 20). Read the
 `.memlog.md` verdict entries but do NOT adopt them: BMAD's Self-Validate is run by
 the agent that authored the spec, and a law graded by its own author is a law with

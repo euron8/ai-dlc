@@ -108,7 +108,7 @@ Read `.claude/team-roles/appendix/dev-local-model.md` when `aiDlcRoles.dev` name
 
 ## Context Loading
 
-Before starting any task, read these files in order:
+Before starting any task, read these files in order, each file over 16 KB in `offset`/`limit` chunks of at most 16 KB (halve the limit when one is refused for size):
 
 1. `docs/coding-conventions.md` (project coding standards)
 2. The architecture document: `docs/architecture.md`, or
@@ -130,7 +130,7 @@ Before starting any task, read these files in order:
 
 ## Workflow Per Task
 
-1. Read the story file completely. Its `architecture_refs` frontmatter names
+1. Read the story file completely, in `offset`/`limit` chunks of at most 16 KB through its last line. Its `architecture_refs` frontmatter names
    the exact `architecture.md` section(s) to slice-read (Context Loading step 2)
    — do not re-derive them by whole-reading the architecture doc.
 2. Identify all files you will create or modify.

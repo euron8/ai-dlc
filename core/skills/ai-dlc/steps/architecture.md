@@ -48,7 +48,7 @@ Grammar: `_gate-procedures.md`, "Every MAJOR the terminal MET pass leaves is clo
 
 ### 1. Context Loading
 
-Read the PRD and product brief from `_bmad-output/planning-artifacts/`.
+Read the PRD and product brief from `_bmad-output/planning-artifacts/`, each in `offset`/`limit` chunks of at most 16 KB (halve the limit when one is refused for size).
 
 ### 2. Architecture Creation or Update
 

@@ -63,7 +63,7 @@ routing, not the edit.
 
 ### 2. PRD Creation
 
-Read `_bmad-output/specs/s<N>/<slug>/SPEC.md` first — it is the
+Read `_bmad-output/specs/s<N>/<slug>/SPEC.md` first, in `offset`/`limit` chunks of at most 16 KB — it is the
 machine contract `bmad-prd` consumes, produced at `discovery.md` §4b.
 
 **Every functional requirement MUST cite the capability it realises**, in its own

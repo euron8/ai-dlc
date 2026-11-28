@@ -18,7 +18,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 |---|---|---|
 | `2` | 2. Create Agent Team | spawn only the teammates the snapshot's teammate rows does not list, then set `5` |
 | `5` | 5. Begin Implementation | message each teammate whose row shows no acknowledged instruction, then set `6` |
-| `6` | 6. Orchestrate | read `sprint-status.yaml` and the newest gate-log entry; join each pending deliverable, then dispatch the next unblocked story |
+| `6` | 6. Orchestrate | read `sprint-status.yaml` and the newest gate-log entry (`grep -n '^## Gate Log:' <gate-log path> | tail -1` gives its header line; Read from that `offset` in `offset`/`limit` chunks of at most 16 KB, never the whole file); join each pending deliverable, then dispatch the next unblocked story |
 | `7` | 7. All Gates Passed | re-check every story is `done` in both sprint-status views, then run this step's closing gate |
 
 ## EXECUTION SEQUENCE
@@ -188,7 +188,7 @@ boundaries (e.g., dev-frontend + dev-backend).
    the `close` plan that `gate-transition.sh <story> close <flags>` writes after verifying
    the story's last gate-3 ledger holds a `26 PASS` row.
 
-Read `_bmad-output/spawn-ledger.jsonl` once before the first gate: it holds
+Once before the first gate, query `_bmad-output/spawn-ledger.jsonl` with `grep '"sprint":<N>,' _bmad-output/spawn-ledger.jsonl | grep -E '"(role_contract_cited|role_file_readable)":false'`, never a whole Read (the file grows without bound): it holds
 one row per dispatch, written by `ai-dlc-dispatch-guard.sh` at PreToolUse, and
 Check 22 reads it. A row with `role_contract_cited: false` or
 `role_file_readable: false` is a Rule 19 violation you can still fix before the
@@ -198,7 +198,7 @@ for it.
 ### 5. Begin Implementation
 
 Instruct all teammates:
-- Read `docs/coding-conventions.md` before writing or reviewing code
+- Read `docs/coding-conventions.md` in `offset`/`limit` chunks of at most 16 KB (halve the limit when one is refused for size) before writing or reviewing code
 - Slice-read the architecture doc — only the section(s) named in the story's
   `architecture_refs` (Rule 25(b)), never whole — and read assigned story files
   before writing code
@@ -427,7 +427,7 @@ Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-d
 Every shard writes its header first, appends each finding as it is verified,
 checks itself with `<lead engine>/merge-review-shards.sh <shard dir> --gate code-review --check-shard <shard file>`
 until SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header:
-`<lead engine>/wait-for-deliverable.sh --mark <shard path> implementation code-reviewer <shard> findings=<n>`,
+`<lead engine>/wait-for-deliverable.sh --mark`, then the shard's own path, then `implementation code-reviewer <shard> findings=<n>` (`scripts/ai-dlc/render-brief.sh` renders the brief's closing `--mark` line with that same shard path filled in),
 <shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings, which runs the same check and appends
 `seat-complete: implementation code-reviewer <shard> key=<k> sha=<hex> findings=<n>`; the join beat is `wait-for-deliverable.sh --complete <path> [<path> ...]`,
 and the merge refuses a count that disagrees. Join with the LEAD checkout's
@@ -624,7 +624,7 @@ interaction findings only. Every shard writes its
 header first, appends each finding as it is verified, checks itself with
 `<lead engine>/merge-review-shards.sh <shard dir> --gate qa --check-shard <shard file>` until
 SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header (every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs both scripts from it, never from its worktree):
-`<lead engine>/wait-for-deliverable.sh --mark <shard path> implementation qa <shard> findings=<n>`,
+`<lead engine>/wait-for-deliverable.sh --mark`, then the shard's own path, then `implementation qa <shard> findings=<n>` (`scripts/ai-dlc/render-brief.sh` renders the brief's closing `--mark` line with that same shard path filled in),
 <shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings,
 which runs the same check and appends `seat-complete: implementation qa <shard> key=<k> sha=<hex> findings=<n>`; the join beat is
 `wait-for-deliverable.sh --complete <path> [<path> ...]`, and the merge refuses a count that disagrees.
