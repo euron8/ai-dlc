@@ -18,7 +18,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 | sub_step | Section | Next action |
 |---|---|---|
-| `2` | 2. Deploy | check the deploy state with the section's own evidence command before deploying again |
+| `2` | 2. Deploy | check the deploy state with the section's own evidence command before deploying again, and check that the `pre_roll:` lines (or `pre_roll: none`) were written before any deploy command ran |
 | `3` | 3. Smoke Tests | re-run the smoke tests |
 | `4` | 4. Visual Verification | read the evidence directory and capture only the missing screens |
 | `4b` | 4b. Deferred-AC discharge verification | read the discharge rows written so far and verify the rest |
@@ -68,6 +68,24 @@ SKILL.md Rule 32 touchpoint I applies before the deploy.
 `## Project Operations Protocol` and `## Deployment Commands` sections of `CLAUDE.md`. Its
 pre-deployment checks, rollback procedure and approval-required operations bind this step
 and every ops dispatch it makes.
+
+**Pre-roll reads run before the first deploy command.** Before
+`{deploy_command}` runs, the lead reads every owed predicate as §4b does
+(the story's `## Deferred ACs` entry, or the QA verdict for a pre-migration
+story). For each arm whose stated result needs a read or record that
+PRECEDES a roll — an arm marked `pre-roll:`, or any unmarked clause that
+compares a time against a roll, a task `startedAt` or a deploy start, or
+requires a record to exist before the roll — the `ops` seat runs that read
+now. It records one line per arm in this sprint's `## Gate Log: Sprint <N>`
+section, in a `deferred_ac_discharge` block that §4b later appends to:
+`pre_roll: <story> <AC id> unit=<deployable unit> at=<UTC ISO-8601 the read itself captured> epoch=<epoch> <command> -> <verbatim output, or path:line of the seat record holding it>`,
+or `pre_roll: none` when no owed arm needs one. When an arm's read does not
+meet its stated result, that unit's roll waits until a new read meets it,
+or the lead re-defers the arm by §4b item 2 before the roll; the arm's
+`pre_roll:` line ends `held` or `re-deferred <CO id>`. Other units' rolls are
+not held. Before any later roll of a unit in this step (fix-forward,
+redeploy), the arms whose predicate binds that roll are read again the same
+way.
 
 <!-- {deploy_command}: Your project's deployment command.
      Examples:
@@ -394,6 +412,23 @@ function.
   record; PASS needs that event. `bash scripts/ai-dlc/deploy-validate-run.sh quiet <attempts> <event-id|none>`
   prints the verdict and exits 1 on `none`.
 
+**A NOT_EVALUATED verdict has an owning story.** NOT_EVALUATED here means
+`quiet 0 <event-id|none>`: a window with zero attempts, whose `quiet` line
+reads NOT_EVALUATED; it is not the FAIL bullet above. Attempts with zero
+successes stay under that FAIL bullet and its HARD_BLOCK, whatever label
+the script prints. Each NOT_EVALUATED a function-verification read records,
+in §3b or in a function-verification read repeated after a checkpoint
+decision, goes on one line under
+`function_verification_evidence` (not `deferred_ac_discharge`) naming the
+owning story (the story whose diff changed the path, or the escalation id
+when no story owns it), the AC or `AC: none`, the predicate, and a CO id
+appended to the carry-over backlog as §4b item 2 appends one
+(`CO-S<N>-<descriptor>`, `**Status:** OPEN`); there is no `deferred_acs`
+id to remove. The checkpoint's Function verification line reads
+`NOT_EVALUATED — <CO id>`. NOT_EVALUATED alone is never a HARD_BLOCK. An
+owed deferred-AC arm read in §4b follows §4b's rules (GREEN, item 1, item 2,
+HARD_BLOCK), never this paragraph.
+
 **Config-gated feature activation check.** For every requirement
 whose behavior depends on a configuration or feature-flag value, the
 pipeline MUST trace that flag to its actual PRODUCTION value and
@@ -491,10 +526,29 @@ on any other ground. `sprint-status.sh close` (retro Close-Out Sweep) exits
 3 and writes neither view while any story still carries an id, or carries
 the field in any shape other than one single-line `[..]` list.
 
+**A scope ruling never clears an owed AC.** A lead ruling that narrows or
+interprets an owed AC is not a clearing ground; the id clears only through
+item 1, item 2, or both. The ruling either quotes the AC's own words that
+leave the part out (an interpretation), or is a narrowing whose excluded
+part goes through item 2 with its own CO id and predicate (the split form).
+The lead adds a dated line under the AC's `## Deferred ACs` entry,
+`scope_ruling <YYYY-MM-DD>: <retained scope> / excluded: <part> -> <quoted AC words | CO id>`,
+never opening with `- **<id>**` (an AC-form line mints a strategy id); the
+same line under `deferred_ac_discharge`; and one line in the checkpoint's
+`### For Your Information`. An AC that maps to a locked requirement is also
+marked under **Locked-requirement coverage** below, as its struck-or-reworded
+`(lead interpretation)` bullet rule states.
+
 **Read each owed predicate from the story file.** The lead reads each owed
 AC's predicate from the story file's `## Deferred ACs` section, which the
 closing writer writes at `done` (`.claude/team-roles/appendix/code-reviewer-closing-writer.md`): each entry
 opens with `- **<id>**` and cites the QA verdict it was copied from.
+
+**An entry matches its id with qualifiers after it.** An entry whose bold
+opens with the owed id followed by a qualifier inside the bold, such as
+`- **AC21 (EXISTENTIAL).**`, is that id's entry. The id ends at a space,
+`(`, `.`, `,` or the closing `**`, never at another id character, so an
+owed `AC2` does not match `- **AC21 (EXISTENTIAL).**`.
 
 **A story file with no `## Deferred ACs` section is a pre-migration story.**
 Fall back to the QA verdict for its predicate and record the fallback under `deferred_ac_discharge`.
@@ -511,6 +565,24 @@ and record the correction under `deferred_ac_discharge` as `old -> new`, or
 re-defer the AC by item 2 above. Never a silent substitution.
 
 `bash scripts/ai-dlc/deploy-validate-run.sh literals <deployed_sha> <literal>...` prints `PASS literal` or `FAIL literal` per literal, `git grep -F` at the deployed sha, and exits 1 on any `FAIL`. The predicate runs and the discharge or re-deferral stay the lead's.
+
+**A pre-roll arm is GREEN only on a read taken before the roll.** Its
+`pre_roll:` epoch is earlier than the rollout epoch on that unit's
+`PASS freshness <unit>` line (§2b), and its output meets the stated result.
+For a unit with no running-artifact digest, §2b's fallback writes no
+`PASS freshness` line; the comparison point is the rollout/publish timestamp
+that fallback asserted newer than the merge, recorded in the gate log beside
+its record that no digest was available, and a fallback record carrying no
+such timestamp leaves the arm not GREEN. When a unit rolled more than once in
+this step, the comparison is against the roll the predicate binds, which is
+the unit's first roll in this step unless the predicate names another; a read
+taken between rolls never discharges an arm bound to an earlier roll.
+A read taken after the roll never discharges it; an arm with no `pre_roll:`
+line takes the HARD_BLOCK-or-re-deferral path above. The comparison time is
+the time the read itself captured, never the gate-log write time. Where the
+predicate names a different comparison time, record the change as
+`old -> new` under the literal-correction rule above ("Never a silent
+substitution").
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: an AC deferred to
 "verify after deploy" that no step ever re-checks, so the sprint closes

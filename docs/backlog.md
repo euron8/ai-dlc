@@ -4342,3 +4342,29 @@ Provenance: batch 268, cluster M; re-homed from BL-583's `ledger-reverify` rebal
 verify: manual
 
 
+## BL-1260 — deploy-validate reads an owed predicate only after the roll, lets a scope ruling stand in for a clearing ground, and leaves a NOT_EVALUATED with no owner; QA never dry-runs a live deferred-AC clause against the deploy mechanism
+
+**DEFECT.** Filed 2026-11-29 (batch 273, cluster B). Owner: `core/skills/ai-dlc/steps/deploy-validate.md` (§2, §3b, §4b, the Resume table), `core/team-roles/qa.md` (Validation Checklist).
+
+Goal: every deferred-AC arm whose stated result needs a read taken before a roll is read before that roll and judged on that read, and every NOT_EVALUATED and every scope ruling on an owed AC leaves a record that names who owes what. One done condition: the four subjects below are stated in the two files, each as its own paragraph or checklist item, with no existing pinned paragraph changed.
+
+Record: four consumer push candidates from one sprint's deploy-validate. (1) An owed predicate comparing a time against a roll was read only after the roll, when the state it compared had already moved, so no read could discharge it. (2) A live deferred-AC clause identified the roll by a re-pointable pointer, which a redeploy leaves unchanged, and QA had no step that tried the clause against the deploy mechanism. (3) A lead ruling narrowing an owed AC was treated as clearing it. (4) A zero-activity function verification was recorded as NOT_EVALUATED with no story, AC or carry-over item owning it.
+
+Work list:
+
+1. Pre-roll capture of owed predicates: §2 orders the `ops` seat to run every owed `pre-roll:` arm (or any unmarked clause ordering a read against a roll) before `{deploy_command}`, recorded as `pre_roll:` lines under `deferred_ac_discharge`, and re-read before any later roll; an arm whose read does not meet its stated result holds that unit's roll or re-defers before it; §4b holds such an arm GREEN only when its `pre_roll:` epoch precedes the rollout epoch of the roll it binds (the unit's `PASS freshness` line, or the §2b no-digest fallback's rollout/publish timestamp); the Resume row for `2` checks the `pre_roll:` lines were written before any deploy command ran.
+2. Dry run of live deferred-AC clauses against the deploy mechanism: a new `qa.md` checklist item has QA mark pre-roll arms `pre-roll:` in the predicate text, and REJECT a clause keyed on a re-pointable pointer, re-keying it on the content digest or the task `startedAt`/rollout time with a `dry-run:` line in the verdict.
+3. A scope-narrowing ruling is not a clearing ground: §4b clears an owed id only through item 1 or item 2 there; the ruling quotes the AC's own words or splits the excluded part into its own CO item, recorded as a `scope_ruling` line in three places; a new `qa.md` item keeps a post-gate-2 narrowing's excluded part owing a predicate. §4b also matches an entry whose bold carries a qualifier after the id.
+4. NOT_EVALUATED gets an owning story and a CO id: §3b records each NOT_EVALUATED (a zero-attempt window) of a function-verification read under `function_verification_evidence` with its owning story (or escalation id), AC, predicate and a CO id, and the checkpoint reads `NOT_EVALUATED — <CO id>`; NOT_EVALUATED alone never blocks.
+
+BL-868: no test is added, so no test's verdict depends on load. Prose and records only: no `run.sh`, `seed.sh` or `lib.sh` invokes a receipt for this entry, so none is owed.
+
+**LANDED (vVERSION_PLACEHOLDER).** Batch 273, cluster B. Items 1 to 4 built as listed, as new paragraphs and checklist items only, plus the Resume table's `2` row; `core/scripts/deploy-validate-run.sh` is unchanged.
+
+Step: deploy-validate
+
+Provenance: batch 273, cluster B; id allocated by the lead.
+
+verify: sh f=core/skills/ai-dlc/steps/deploy-validate.md; q=core/team-roles/qa.md; [ -r "$f" ] && [ -r "$q" ] || exit 9; grep -qF '**Pre-roll reads run before the first deploy command.**' "$f" || exit 1; grep -qF '**A pre-roll arm is GREEN only on a read taken before the roll.**' "$f" || exit 1; grep -qF '**A scope ruling never clears an owed AC.**' "$f" || exit 1; grep -qF '**A NOT_EVALUATED verdict has an owning story.**' "$f" || exit 1; grep -qF '**Deferred-AC live clauses (HARD GATE).**' "$q" || exit 1; grep -qF '**A scope-narrowing ruling leaves its excluded part owed.**' "$q" || exit 1
+
+
