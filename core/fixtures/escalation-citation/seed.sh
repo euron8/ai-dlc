@@ -61,6 +61,27 @@ cat > "$ROOT/real.jsonl" <<'JSONL'
 {"type":"user","timestamp":"2026-07-12T03:00:00Z","message":{"content":"Reframe the AC as a class invariant, not a per-site fix."}}
 JSONL
 
+# QUEUED MESSAGES: the operator types while the lead is mid-turn and the harness writes a
+# `type:"attachment"` record, attachment `queued_command`, in the shape it emits. One world per
+# origin, each carrying the cited words at the cited time: only origin.kind "human" is the
+# operator. The peer prompt opens with the bare `<cross-session-message` tag the prefix list does
+# not exclude, so only the kind test refuses it; the task-notification and no-origin prompts are
+# the plain cited words, so nothing but the origin test can refuse them. The sidechain world is a human-origin record a
+# subagent transcript carries.
+qrec() {  # $1 file  $2 origin-json-member (or "")  $3 isSidechain  $4 prompt-json-string
+  local o=""; [ -n "$2" ] && o=",\"origin\":$2"
+  {
+    printf '%s\n' '{"type":"user","isSidechain":false,"timestamp":"2026-07-12T01:00:00Z","message":{"content":"/ai-dlc Sprint 50."}}'
+    printf '{"parentUuid":"7c0e0000-0000-4000-8000-000000000001","isSidechain":%s,"attachment":{"type":"queued_command","prompt":%s,"commandMode":"prompt"%s,"timestamp":"2026-07-12T03:00:00.000Z","humanTurn":true},"type":"attachment","uuid":"7c0e0000-0000-4000-8000-000000000002","timestamp":"2026-07-12T03:00:00.000Z"}\n' "$3" "$4" "$o"
+  } > "$ROOT/$1"
+}
+Q_TXT='"Reframe the AC as a class invariant, not a per-site fix."'
+qrec q-human.jsonl    '{"kind":"human"}'             false "$Q_TXT"
+qrec q-peer.jsonl     '{"kind":"peer"}'              false '"<cross-session-message from=\"uds:/tmp/cc-socks/1.sock\" from-name=\"ai-dlc-99\">\nReframe the AC as a class invariant, not a per-site fix.\n</cross-session-message>"'
+qrec q-task.jsonl     '{"kind":"task-notification"}' false "$Q_TXT"
+qrec q-noorigin.jsonl ''                             false "$Q_TXT"
+qrec q-side.jsonl     '{"kind":"human"}'             true  "$Q_TXT"
+
 cat > "$ROOT/silent.jsonl" <<'JSONL'
 {"type":"user","timestamp":"2026-07-12T01:00:00Z","message":{"content":"/ai-dlc Sprint 50."}}
 {"type":"assistant","timestamp":"2026-07-12T02:30:00Z","message":{"content":[{"type":"text","text":"Two HARD_BLOCKs open; pausing for your adjudication."}]}}

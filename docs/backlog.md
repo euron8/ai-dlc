@@ -4368,3 +4368,26 @@ Provenance: batch 273, cluster B; id allocated by the lead.
 verify: sh f=core/skills/ai-dlc/steps/deploy-validate.md; q=core/team-roles/qa.md; [ -r "$f" ] && [ -r "$q" ] || exit 9; grep -qF '**Pre-roll reads run before the first deploy command.**' "$f" || exit 1; grep -qF '**A pre-roll arm is GREEN only on a read taken before the roll.**' "$f" || exit 1; grep -qF '**A scope ruling never clears an owed AC.**' "$f" || exit 1; grep -qF '**A NOT_EVALUATED verdict has an owning story.**' "$f" || exit 1; grep -qF '**Deferred-AC live clauses (HARD GATE).**' "$q" || exit 1; grep -qF '**A scope-narrowing ruling leaves its excluded part owed.**' "$q" || exit 1
 
 
+## BL-1261 — `--cite` cannot verify a message the operator typed while the lead was mid-turn: the harness records it as a queued attachment, not a user turn
+
+**DEFECT.** Filed 2026-11-29 (batch 273, cluster C); id allocated by the lead. Owner: `core/scripts/validate-steering-budget.sh` (`citableOperatorText`), `core/fixtures/escalation-citation`.
+
+A message the operator types while the lead is mid-turn reaches the transcript as `{"type":"attachment","attachment":{"type":"queued_command","prompt":"<text>","origin":{"kind":"human"},"commandMode":"prompt","humanTurn":true,...},"timestamp":...}`, never as a `type:"user"` record. `validate-steering-budget.sh --cite` accepts only `genuineOperatorText` (type:"user"), AskUserQuestion answers and slash-command args, so a citation of such a message read NOMATCH (rc 2) on words the operator really typed. Measured on graph: "i have no comments for retro. Proceed." at 2026-11-29T19:32:38Z, session 666051b8 line 9621, reads NOMATCH.
+
+Census (the contract adversary's, every project's transcripts): 26,244 `queued_command` records; origin kinds `task-notification` 17,518, `peer` 6,755, `coordinator` 1,647, `human` 323 (0 of them sidechain), origin missing 1. `humanTurn:true` coincides with kind `human` on all 323, and `attachment.timestamp` equals the record's top-level `timestamp` on all 323.
+
+Goal: a `--cite` query verifies the words of a human-origin queued message, and nothing else of that record shape. One done condition: the `escalation-citation` fixture's queued-message cells read the human-origin record PASS and the peer, task-notification, no-origin and sidechain records FAIL naming the citation.
+
+Work list:
+
+1. `--cite` arm (built). `queuedOperatorText` accepts only `type:"attachment"`, attachment `queued_command`, an object `origin` whose `kind` is exactly `human`, and a string `prompt`; the prompt passes the same system-reminder strip, trim and prefix exclusions as `genuineOperatorText`, through one shared helper. It is added to `citableOperatorText` only. A peer record's prompt opens with a bare `<cross-session-message` tag that the prefix list does not exclude, so the kind test is its only protection. The `isSidechain` drop at the `--cite` reader stays ahead of every predicate, and the window reads the record's top-level `timestamp` as for every arm. No `humanTurn` test: it coincides with kind `human` on every measured record.
+2. Check B arm (NOT built; lead ruling). Measured on graph's 232 transcripts, adding the arm to Check B moved its candidates 555 -> 702 and its rows 3 -> 4, and the one new row is a false positive (the operator queued "handoff" and the lead did the handoff). Control: the shipped script reproduces its 3 rows. Check B keeps `genuineOperatorText` as its only predicate.
+3. Fixture: seed.sh writes one transcript per origin (`q-human`, `q-peer`, `q-task`, `q-noorigin`, `q-side`), each carrying the cited words at the cited time; run.sh adds one cell each.
+
+**LANDED (vVERSION_PLACEHOLDER).** batch 273, cluster C, filed and closed in one release. Items 1 and 3 built as listed; item 2 not built by lead ruling.
+
+Step: n/a
+
+Provenance: batch 273 cluster C (owner ai-dlc-30); id allocated by the lead.
+
+verify: sh f=core/fixtures/escalation-citation/run.sh; [ -r "$f" ] || exit 9; o=$(mktemp) || exit 9; bash "$f" > "$o" 2>&1 || exit 1; for l in 'queued message, origin human -> PASS' 'queued message, origin peer -> FAIL' 'queued message, origin task-notification -> FAIL' 'queued message, no origin -> FAIL' 'queued message, human origin in a sidechain -> FAIL'; do grep -F "($l)" "$o" | grep -q '^ *ok ' || exit 1; done
