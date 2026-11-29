@@ -112,7 +112,8 @@ if [ -n "$suite" ]; then
   nfail="$(grep -cE '^(not ok |FAIL|FAILED)' "$slog")" || nfail=0
   mkdir -p "$(dirname "$sumfile")" || exit 2
   # Collected into a file first: a clean log's grep exits 1 and an early-closing head SIGPIPEs it, and under
-  # pipefail either would turn into exit 2. Only an unreadable log (grep exit 2) or a failed summary write refuses.
+  # pipefail either would turn into exit 2. Only an unreadable log (grep exit 2) or a summary path that cannot be
+  # opened for writing refuses.
   grep -E '^(not ok |FAIL|FAILED)' "$slog" > "$tmp/failing"; grc=$?
   [ "$grc" -le 1 ] || exit 2
   { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"

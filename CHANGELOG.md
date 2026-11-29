@@ -19,6 +19,31 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1282.0] - 2026-11-29
+
+### The sprint integration check passes a green suite instead of refusing it (BL-1189, PC-S324-INTEGRATION-CHECK-SILENT-EXIT-2-ON-CLEAN-SUITE)
+
+- For every consumer running a sprint: `sprint-integration-check.sh --suite` no longer exits 2 with no `RESULT` line when the suite log has no failing lines. The failing-line grep ran inside the summary write under `set -o pipefail`, so a grep matching nothing (exit 1), or one killed by SIGPIPE when more than 40 failing lines were cut to 40, refused the run. The failing lines are now collected into a file first.
+- A clean suite ends `RESULT PASS` exit 0 and writes its summary; a failing one prints `SUITE-FAIL <rc>` and `RESULT FAIL` (exit 1) with the first 40 failing lines; only an unreadable suite log or a summary path that cannot be written refuses (exit 2). The implementation step's "re-run until `RESULT PASS`" can now be met.
+- `gate-transition` runs the shipped script on a clean suite, a 1000-failing-line suite and an unwritable summary path.
+- Reported by the consumer as `PC-S324-INTEGRATION-CHECK-SILENT-EXIT-2-ON-CLEAN-SUITE`. BL-1189 stays open; its outcome is read on graph's next complete sprint.
+
+### PC-S324-SMOKE-RETRY-NAMES needs no change (BL-1264)
+
+- Deploy-validate already requires the smoke record to name the test ids a retry cleared, and the run script already prints them. The unnamed capture came from the consumer's own smoke harness.
+
+### PC-S324-RETRY-HEADLINE needs no change (BL-1264)
+
+- Deploy-validate already requires first-run, retry-cleared and persistent failure counts, written even when zero, and forbids folding retried tests into a pass count. The consumer's checkpoint folded them anyway.
+
+### PC-S324-REPAIR-FENCE-REPLAY needs no change (BL-1264)
+
+- The remediator replays its derivations by default, the join refuses `not replayed`, and `--mark-repair` replays the record itself. The three records in question were joined without the `repair-complete:` step the repair procedure enforces.
+
+### PC-S324-DEFERRAL-DEFERRED-ACS needs no change (BL-1264)
+
+- By design, `deferred_acs` lists only ACs still owed to this sprint's deploy-validate 4b. A re-deferred AC leaves it only as a carry-over item with a fresh predicate, and `sprint-status.sh close` refuses (exit 3) while any id remains. The filing's search read the wrong file.
+
 ## [0.1281.0] - 2026-11-28
 
 ### Implementation gate 3 no longer fails a story for naming a record that is written later or committed by the lead (BL-1186)

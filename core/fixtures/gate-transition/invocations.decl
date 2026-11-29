@@ -1,8 +1,9 @@
 # Measured by two counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output), which agreed.
-1005 *
+1011 *
 53 core/scripts/gate-transition.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
 19 core/scripts/gate-run.sh
 2 core/scripts/validate-gate-manifest.sh
 21 core/scripts/validate-gate-adjudication.sh
 24 core/scripts/validate-gate3-tables.sh
+3 core/scripts/sprint-integration-check.sh
