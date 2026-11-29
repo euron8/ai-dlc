@@ -1193,5 +1193,44 @@ if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT 24 PASS .*ok series s7/good-p' "$GRW/
   ok "GRS 3 one --series s7/good-p: exit 0, GATE-RESULT 24 PASS names s7/good-p, 1 output"
 else bad "GRS 3 rc=$GRC outputs=$GRS_N: $(grep -E '^(GATE-RESULT 24|GATE-RUN)' "$GRW/grs3.out" | tr '\n' ' ')"; fi
 
+# --- C7A: check 7 arm A, a path the story names that is absent at its head (BL-1186) --------------------
+# One head repo (a base commit holding gone.md, a head commit deleting it) and one lead repo that commits lead-rec.md and
+# gone.md; story A names a deferred-AC deliverable and a lead-committed record, story B adds a non-deferred-AC path and
+# the base-deleted one. The REAL validate-gate3-tables.sh 7 runs once per story.
+C7P=_bmad-output/planning-artifacts; C7I=_bmad-output/implementation-artifacts
+C7A="$C7P/s1/stories/story-1-1-a.md"; C7B="$C7P/s1/stories/story-1-2-b.md"; C7C="$C7P/s1/stories/story-1-3-c.md"
+C7H="$T/c7h"; C7L="$T/c7l"
+mkdir -p "$C7H/$C7P/s1/stories" "$C7L/$C7P/s1/stories" "$C7L/$C7I"
+gitw "$C7H" init -q; gitw "$C7L" init -q
+printf 'x\n' > "$C7H/$C7P/s1/gone.md"; printf 'x\n' > "$C7H/$C7P/prd.md"
+gitw "$C7H" add -A && gitw "$C7H" commit -qm base; C7BASE="$(gitw "$C7H" rev-parse HEAD)"
+rm "$C7H/$C7P/s1/gone.md"; printf 'x\n' > "$C7H/$C7P/s1/architecture-s1.md"
+printf -- '---\ndeferred_acs: [AC4]\n---\n# A\n- **AC4 (EXISTENTIAL).** Record `%s/s1/produced-rec.md` is written later.\n- Lead input `%s/s1/lead-rec.md` read.\n- Output `%s/s1/x.md` (AC4, AC5) written at deploy.\n' "$C7P" "$C7P" "$C7P" > "$C7H/$C7A"
+printf -- '---\ndeferred_acs:\n  - AC4: deploy-pending\n  - AC9\nstatus: ready\n---\n# C\n- Reads `%s/s1/architecture-s1.md`.\n- **AC4 (EXISTENTIAL).** Record `%s/s1/block-rec.md` is written later.\n' "$C7P" "$C7P" > "$C7H/$C7C"
+printf -- '---\ndeferred_acs: [AC4]\n---\n# B\n- **AC4 (EXISTENTIAL).** Record `%s/s1/produced-rec.md` is written later.\n- **AC2 (UNIVERSAL).** Reads `%s/s1/nondeferred-rec.md` and `%s/s1/gone.md` and `%s/s1/lead-rec.md`.\n- Plain input `%s/s1/in.json`.\n- **AC4 (EXISTENTIAL).** Longer record `%s/s1/in.json.gz` is written later.\n- **AC4 (EXISTENTIAL).** Also `%s/s1/stories/y.md` and `%s/s10/z.md`.\n' "$C7P" "$C7P" "$C7P" "$C7P" "$C7P" "$C7P" "$C7P" "$C7P" > "$C7H/$C7B"
+gitw "$C7H" add -A && gitw "$C7H" commit -qm head; C7HEAD="$(gitw "$C7H" rev-parse HEAD)"
+cp "$C7H/$C7A" "$C7H/$C7B" "$C7H/$C7C" "$C7L/$C7P/s1/stories/"; printf 'x\n' > "$C7L/$C7P/s1/lead-rec.md"; printf 'x\n' > "$C7L/$C7P/s1/gone.md"
+printf 'sprint: 1\nstatus: in_progress\nstories:\n  story-1:\n    status: review\n    file: %s\n  story-2:\n    status: review\n    file: %s\n  story-3:\n    status: review\n    file: %s\n' "$C7A" "$C7B" "$C7C" > "$C7L/$C7I/sprint-status.yaml"
+gitw "$C7L" add -A && gitw "$C7L" commit -qm lead
+printf 'HERMETIC-CONSUMED core/scripts/validate-gate3-tables.sh\n'
+c7run() { # <cell> <story>: one start of the real check 7, output in $T/<cell>.out
+  ( cd "$C7H" && AI_DLC_PROJECT_ROOT="$C7H" FXCELL="$1" bash "$SCR/validate-gate3-tables.sh" 7 --story-file "$2" --base "$C7BASE" --sha "$C7HEAD" \
+      --root "$C7H" --sprint 1 --lead-root "$C7L" > "$T/$1.out" 2> "$T/$1.err" < /dev/null ); C7RC=$?
+}
+c7run c7a "$C7A"; C7RA="$C7RC"; c7run c7b "$C7B"; C7RB="$C7RC"; c7run c7c "$C7C"; C7RCC="$C7RC"
+if [ "$C7RA" = 0 ] && grep -qE "^GATE-ARM 7 PASS .* ok refs=1 architecture=1 entries=3 lead=1 produced=2\$" "$T/c7a.out"; then
+  ok "C7A story A: a deferred-AC deliverable and one named before a parenthetical naming a deferred AC (produced=2) and a lead-committed record (lead=1) are not missing inputs: exit 0, PASS refs=1"
+else bad "C7A story A rc=$C7RA: $(tr '\n' '|' < "$T/c7a.out") $(head -c 200 "$T/c7a.err")"; fi
+C7MISS=1; C7WANT=none
+for _m in s1/gone.md s1/in.json s1/nondeferred-rec.md s1/stories/y.md s10/z.md; do
+  grep -qE "^GATE-ARM 7 FAIL .* missing=([^ ]*,)?$C7P/$_m(,[^ ]*)?\$" "$T/c7b.out" || { C7MISS=0; C7WANT="$_m"; }
+done
+if [ "$C7RB" = 1 ] && [ "$C7MISS" = 1 ] && ! grep -qE "missing=[^ ]*(produced-rec|lead-rec)" "$T/c7b.out"; then
+  ok "C7B story B: a non-deferred-AC path, a base-deleted path, a path that a deferred bullet names only as the prefix of a longer one, one under stories/ and one under s10/ stay missing, while its produced and lead refs do not: exit 1"
+else bad "C7B story B rc=$C7RB (not in missing=: $C7WANT): $(tr '\n' '|' < "$T/c7b.out") $(head -c 200 "$T/c7b.err")"; fi
+if [ "$C7RCC" = 0 ] && grep -qE "^GATE-ARM 7 PASS .* ok refs=1 architecture=1 entries=3 produced=1\$" "$T/c7c.out"; then
+  ok "C7C story C: a deferred_acs block list (AC4 with trailing text, AC9) acquits its deferred-AC deliverable: exit 0, PASS produced=1"
+else bad "C7C story C rc=$C7RCC: $(tr '\n' '|' < "$T/c7c.out") $(head -c 200 "$T/c7c.err")"; fi
+
 echo
 report_end gate-transition

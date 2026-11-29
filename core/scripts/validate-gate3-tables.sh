@@ -197,7 +197,9 @@ case "$check" in
   verdict PASS "$n" "placeholders=0 empty_dev_record_fields=0"
   ;;
 7)
-  # Artifact consistency. A: every planning artifact the story names exists at the head. B: an architecture doc and
+  # Artifact consistency. A: every planning artifact the story names exists at the head; one absent there is missing if
+  # present at the base, else acquitted when committed at the lead root's HEAD (lead=), else when under the gated
+  # sprint dir outside stories/ and named on a deferred-AC bullet or before a "(...)" naming a deferred AC (produced=). B: an architecture doc and
   # the PRD exist; the architecture is stale only when older than the PRD AND the sprint has no architecture artifact
   # of its own. C (lead working tree, through sprint-status.sh's parser and resolver): the story and every sibling
   # story file of the sprint resolve from some entry. Entry-side defects (no entries, an entry naming no file) are
@@ -208,9 +210,58 @@ case "$check" in
   rs=""
   grep -oE "${pa_re}/[A-Za-z0-9_./-]+" "$tmp/story.head" | sed 's/[./]*$//' | awk '/\.[A-Za-z0-9]+$/' | sort -u > "$tmp/refs"
   S="$story" awk '$0 != ENVIRON["S"]' "$tmp/refs" > "$tmp/r"
-  nr="$(grep -c . "$tmp/r")" || nr=0
+  nall="$(grep -c . "$tmp/r")" || nall=0
   sed "s|^|${head_sha}:|" "$tmp/r" | G cat-file --batch-check > "$tmp/rc"
-  miss="$(awk '/ missing$/ { sub(/ missing$/, ""); sub(/^[^:]*:/, ""); printf "%s%s", s, $0; s="," }' "$tmp/rc")"
+  awk 'FILENAME == ARGV[1] { a[FNR] = $0; next } / missing$/ { print a[FNR] }' "$tmp/r" "$tmp/rc" > "$tmp/m0"
+  nm0="$(grep -c . "$tmp/m0")" || nm0=0
+  sed "s|^|${base_sha}:|" "$tmp/m0" | G cat-file --batch-check > "$tmp/bc"
+  awk 'FILENAME == ARGV[1] { a[FNR] = $0; next } !/ missing$/ { print a[FNR] }' "$tmp/m0" "$tmp/bc" > "$tmp/inbase"
+  awk 'FILENAME == ARGV[1] { b[$0] = 1; next } !($0 in b)' "$tmp/inbase" "$tmp/m0" > "$tmp/m1"
+  sed 's|^|HEAD:|' "$tmp/m1" > "$tmp/m1h"
+  if ! git -C "$lead_root" cat-file --batch-check < "$tmp/m1h" 2>/dev/null > "$tmp/lc"; then : > "$tmp/lc"; fi
+  awk 'FILENAME == ARGV[1] { a[FNR] = $0; next } !/ missing$/ { print a[FNR] }' "$tmp/m1" "$tmp/lc" > "$tmp/lead"
+  awk 'FILENAME == ARGV[1] { b[$0] = 1; next } !($0 in b)' "$tmp/lead" "$tmp/m1" > "$tmp/m2"
+  nlead="$(grep -c . "$tmp/lead")" || nlead=0
+  P="$pa/$sp/" PS="$pa/$sp/stories/" awk '
+    FILENAME == ARGV[1] { ref[++nref] = $0; next }
+    FNR == 1 { fm = ($0 == "---") }
+    fm && FNR > 1 && $0 == "---" { fm = 0; next }
+    fm && /^deferred_acs:/ { inda = 1; s = $0; while (match(s, /AC[0-9]+/)) { dac[substr(s, RSTART, RLENGTH)] = 1; s = substr(s, RSTART + RLENGTH) } next }
+    fm && inda && /^[ \t]+-[ \t]*AC[0-9]+/ { match($0, /AC[0-9]+/); dac[substr($0, RSTART, RLENGTH)] = 1 }
+    fm && /^[^ \t]/ { inda = 0 }
+    { line[++nl] = $0 }
+    END {
+      for (i = 1; i <= nref; i++) {
+        r = ref[i]
+        if (index(r, ENVIRON["P"]) != 1 || index(r, ENVIRON["PS"]) == 1) continue
+        ok = 0
+        for (j = 1; j <= nl && !ok; j++) {
+          t = line[j]; k = index(t, r); if (!k) continue
+          bul = 0
+          if (match(t, /^[ \t]*[-*][ \t]+\*\*AC[0-9]+ \(/)) {
+            s = substr(t, RSTART, RLENGTH); match(s, /AC[0-9]+/); if (substr(s, RSTART, RLENGTH) in dac) bul = 1
+          }
+          while (!ok && k) {
+            c = substr(t, k + length(r), 1); u = substr(t, k + length(r))
+            if (c !~ /[A-Za-z0-9_.\/-]/) {
+              if (bul) ok = 1
+              if (substr(u, 1, 1) == "`") u = substr(u, 2)
+              if (substr(u, 1, 2) == " (") {
+                u = substr(u, 3); e = index(u, ")"); if (e) u = substr(u, 1, e - 1)
+                while (match(u, /AC[0-9]+/)) { if (substr(u, RSTART, RLENGTH) in dac) ok = 1; u = substr(u, RSTART + RLENGTH) }
+              }
+            }
+            p = index(substr(t, k + 1), r); k = p ? k + p : 0
+          }
+        }
+        if (ok) print r
+      }
+    }' "$tmp/m2" "$tmp/story.head" > "$tmp/prod"
+  nprod="$(grep -c . "$tmp/prod")" || nprod=0
+  cat "$tmp/lead" "$tmp/prod" > "$tmp/ok"
+  awk 'FILENAME == ARGV[1] { b[$0] = 1; next } !($0 in b)' "$tmp/ok" "$tmp/m0" > "$tmp/m3"
+  nr=$((nall - nm0 + nlead))
+  miss="$(awk '{ printf "%s%s", s, $0; s = "," }' "$tmp/m3")"
   [ "$nr" -gt 0 ] || rs="$rs empty-referenced-set"
   [ -z "$miss" ] || rs="$rs missing=$miss"
   G ls-tree -r --name-only "$head_sha" -- docs/architecture.md "$pa/" \
@@ -241,7 +292,8 @@ case "$check" in
   [ -z "$unl" ] || rs="$rs story-files-without-entry=$unl"
   n=$((nr + na + ne))
   if [ -n "$rs" ]; then verdict FAIL "$n" "${rs# }"; fi
-  verdict PASS "$n" "refs=$nr architecture=$na entries=$ne"
+  xs=""; [ "$nlead" -eq 0 ] || xs="$xs lead=$nlead"; [ "$nprod" -eq 0 ] || xs="$xs produced=$nprod"
+  verdict PASS "$n" "refs=$nr architecture=$na entries=$ne$xs"
   ;;
 8)
   awk 'tolower($0) ~ /deployment (is )?complete|deployed (to|and|successfully)|deploy(ment)? (succeeded|done)/ && tolower($0) !~ /deploy-pending|not deployed|will be deployed|to be deployed|pending/' "$tmp/added" > "$tmp/claims"

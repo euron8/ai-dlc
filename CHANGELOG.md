@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1281.0] - 2026-11-28
+
+### Implementation gate 3 no longer fails a story for naming a record that is written later or committed by the lead (BL-1186)
+
+- Check 7 at implementation gate 3 (`validate-gate3-tables.sh 7`) no longer FAILs a planning-artifact path the story names that is absent at the story's head when the lead root's committed HEAD holds it, or when it lies under the gated sprint's own directory (outside `stories/`) and the story names it on a deferred-AC bullet or before a parenthetical naming a deferred AC. A path present at the base and deleted at the head still FAILs.
+- The PASS detail gains ` lead=<k>` and ` produced=<k>` only when nonzero; a story whose references are all produced or missing still reads `empty-referenced-set`.
+- Measured on graph's 23 s324 gate-3 plans: 8 FAIL before, 1 after (3-2, a true catch); the 40 s322 and s323 plans in the clone read byte-identical.
+- Partial: BL-1186 stays open; its outcome is read on graph's next complete sprint.
+
 ## [0.1280.0] - 2026-11-28
 
 ### Implementation gate 3 checks artifact consistency with a script, and adds a fail-only check on the code review's Self-Discrimination Map (BL-1186)
