@@ -111,13 +111,17 @@ if [ -n "$suite" ]; then
   npass="$(grep -cE '^(ok |PASS|[[:space:]]+ok )' "$slog")" || npass=0
   nfail="$(grep -cE '^(not ok |FAIL|FAILED)' "$slog")" || nfail=0
   mkdir -p "$(dirname "$sumfile")" || exit 2
+  # Collected into a file first: a clean log's grep exits 1 and an early-closing head SIGPIPEs it, and under
+  # pipefail either would turn into exit 2. Only an unreadable log (grep exit 2) or a failed summary write refuses.
+  grep -E '^(not ok |FAIL|FAILED)' "$slog" > "$tmp/failing"; grc=$?
+  [ "$grc" -le 1 ] || exit 2
   { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"
-    grep -E '^(not ok |FAIL|FAILED)' "$slog" | head -n 40 | cut -c1-200 | sed 's/^/failing: /'; } > "$sumfile" || exit 2
+    head -n 40 "$tmp/failing" | cut -c1-200 | sed 's/^/failing: /'; } > "$sumfile" || exit 2
   echo "SUITE-SUMMARY $sumfile"
   [ "$src" -eq 0 ] || finding "SUITE-FAIL $src"
 fi
 
-rm -f "$tmp/base" "$tmp/head" "$tmp/suite.log"; rmdir "$tmp" 2>/dev/null
+rm -f "$tmp/base" "$tmp/head" "$tmp/suite.log" "$tmp/failing"; rmdir "$tmp" 2>/dev/null
 ex="examined branches=${#branches[@]} story-files=${#stories[@]} logs=${#appends[@]} test-files=$ntests suites=$([ -n "$suite" ] && echo 1 || echo 0)"
 if [ "$nfind" -eq 0 ]; then echo "RESULT PASS $ex"; exit 0; fi
 echo "RESULT FAIL $nfind $ex"; exit 1

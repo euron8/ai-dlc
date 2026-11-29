@@ -1232,5 +1232,36 @@ if [ "$C7RCC" = 0 ] && grep -qE "^GATE-ARM 7 PASS .* ok refs=1 architecture=1 en
   ok "C7C story C: a deferred_acs block list (AC4 with trailing text, AC9) acquits its deferred-AC deliverable: exit 0, PASS produced=1"
 else bad "C7C story C rc=$C7RCC: $(tr '\n' '|' < "$T/c7c.out") $(head -c 200 "$T/c7c.err")"; fi
 
+# --- SIC: the implementation-close suite summary (sprint-integration-check.sh --suite) ---------------------
+# One committed tree with one story file; the REAL script runs three times: a clean suite (PASS), a suite printing
+# 1000 long failing lines (FAIL, 40 of them in the summary; the volume far exceeds a pipe buffer, so a reader that
+# stops at 40 lines leaves its writer blocked), and a summary path that is a directory (the one refusal).
+SICW="$T/sic"; mkdir -p "$SICW/repo" "$SICW/isdir"
+printf '# s\n## Dev Agent Record\n' > "$SICW/repo/s.md"
+gitw "$SICW/repo" init -q && gitw "$SICW/repo" add -A && gitw "$SICW/repo" commit -qm one
+printf 'HERMETIC-CONSUMED core/scripts/sprint-integration-check.sh\n'
+sicrun() { # <cell> <suite> <summary>: one start of the real script, output in $T/<cell>.out, exit in SICRC
+  ( cd "$SICW/repo" && FXCELL="$1" bash "$SCR/sprint-integration-check.sh" --story-file s.md --suite "$2" \
+      --suite-summary "$3" > "$T/$1.out" 2> "$T/$1.err" < /dev/null ); SICRC=$?
+}
+sicrun sic-pass 'printf "ok 1 a\nok 2 b\n"' "$SICW/pass/summary"; SICRP="$SICRC"
+sicrun sic-fail 'awk "BEGIN { s = sprintf(\"%1000s\", \"\"); gsub(/ /, \"x\", s); for (i = 1; i <= 1000; i++) print \"not ok \" i \" \" s; exit 1 }"' "$SICW/fail/summary"; SICRF="$SICRC"
+sicrun sic-dir 'printf "ok 1 a\n"' "$SICW/isdir"; SICRD="$SICRC"
+SICS="$SICW/pass/summary"
+if [ "$SICRP" = 0 ] && grep -qxF "SUITE-SUMMARY $SICS" "$T/sic-pass.out" && grep -qE '^RESULT PASS .* suites=1$' "$T/sic-pass.out" \
+   && [ "$(cat "$SICS" 2>/dev/null)" = "$(printf 'suite_exit: 0\npass_lines: 2\nfail_lines: 0')" ]; then
+  ok "SIC clean suite: RESULT PASS exit 0, the summary written with suite_exit 0, pass_lines 2, fail_lines 0 and no failing line"
+else bad "SIC clean suite rc=$SICRP: $(tr '\n' '|' < "$T/sic-pass.out") $(head -c 200 "$T/sic-pass.err") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+SICS="$SICW/fail/summary"
+SICN="$(grep -c '^failing: not ok ' "$SICS" 2>/dev/null)" || SICN=0
+SICL="$(awk 'length($0) > m { m = length($0) } END { print m + 0 }' "$SICS" 2>/dev/null)" || SICL=0
+if [ "$SICRF" = 1 ] && grep -qxF 'SUITE-FAIL 1' "$T/sic-fail.out" && grep -qE '^RESULT FAIL 1 .* suites=1$' "$T/sic-fail.out" \
+   && grep -qxF 'fail_lines: 1000' "$SICS" && grep -qx 'failing: not ok 40 x*' "$SICS" && [ "$SICN" = 40 ] && [ "$SICL" = 209 ]; then
+  ok "SIC 1000 failing lines: SUITE-FAIL 1, RESULT FAIL exit 1, fail_lines 1000, the first 40 failing lines cut to 200 columns"
+else bad "SIC 1000 failing lines rc=$SICRF failing=$SICN longest=$SICL: $(tr '\n' '|' < "$T/sic-fail.out" | cut -c1-300) $(head -c 200 "$T/sic-fail.err")"; fi
+if [ "$SICRD" = 2 ] && ! grep -q '^RESULT ' "$T/sic-dir.out"; then
+  ok "SIC unwritable summary: a directory as --suite-summary refuses, exit 2 and no RESULT line"
+else bad "SIC unwritable summary rc=$SICRD: $(tr '\n' '|' < "$T/sic-dir.out") $(head -c 200 "$T/sic-dir.err")"; fi
+
 echo
 report_end gate-transition

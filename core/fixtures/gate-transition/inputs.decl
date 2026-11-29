@@ -165,7 +165,7 @@ core/scripts/retro-close.sh
 core/scripts/retro-gate.sh
 core/scripts/retro-open.sh
 core/scripts/show-cites.sh
-core/scripts/sprint-integration-check.sh
+!core/scripts/sprint-integration-check.sh
 core/scripts/sprint-review-seats.sh
 core/scripts/standing-rulings.sh
 core/scripts/story-transition.sh

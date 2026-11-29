@@ -77,3 +77,6 @@ e2e core/scripts/validate-gate3-tables.sh c7a why=check 7 over a story naming a 
 e2e core/scripts/validate-gate3-tables.sh c7b why=check 7 over a story naming a non-deferred-AC path and a base-deleted path, the C7B arm
 nested core/scripts/gate-run.sh core/scripts/validate-gate3-tables.sh why=gate-run.sh runs the stubbed check-7 and 19m arms of each gate-3 cell that reaches the arms runner
 e2e core/scripts/validate-gate3-tables.sh c7c why=check 7 over a story whose deferred_acs is a block list, the C7C arm
+e2e core/scripts/sprint-integration-check.sh sic-pass why=a clean suite through --suite, the SIC PASS arm
+e2e core/scripts/sprint-integration-check.sh sic-fail why=1000 failing suite lines through --suite, the SIC FAIL arm
+e2e core/scripts/sprint-integration-check.sh sic-dir why=a directory as --suite-summary, the SIC refusal arm
