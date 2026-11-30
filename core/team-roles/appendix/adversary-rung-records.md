@@ -11,8 +11,7 @@ taste twice running — either way the rung is not discriminating.
 authorship. Fixing a finding means writing a NEW claim about the code into the
 artifact, and nothing checked it until the next pass, one cycle later — so repairs
 injected defects at roughly the rate review removed them and the MAJOR count could not
-reach zero. Measured: a cycle ran thirteen passes without converging, and **every**
-prior-scope finding across its last five passes was a false claim introduced by a repair. *False-positive cost:* a MAJOR on a claim that happens to be true but is
+reach zero. Verify every repair-authored claim by derivation before it enters the artifact. *False-positive cost:* a MAJOR on a claim that happens to be true but is
 written without its derivation — which is the point: the cost of deriving it is one
 command, and the cost of not deriving it is a full pass. *Removed when:* two consecutive
 sprints record zero repair-introduced false claims in prior scope.

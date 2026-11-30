@@ -2004,3 +2004,25 @@ entries rather than filing one per finding (no enforcer exists); and "there is n
 number'" for efficiency goals, which carry a baseline, the measured waste per fix and the outcome
 against the baseline (baseline and outcome held by `scripts/validate-backlog-receipts.sh` arms
 E1, E2 and E3b; the absence of a target number is not mechanized).
+
+## Figures moved out of seven shipped rule files (BL-1262)
+
+Each file below carries the direction only; the figure that used to sit beside it is here.
+
+- `core/skills/ai-dlc/steps/gate-validation.md`, "What this catches that nothing else did" (the LOCKED
+  coverage check): a sprint whose operator request named six identifiers produced a LOCKED block containing
+  none of them, planned three unrelated stories, and passed four consecutive gates.
+- `core/skills/ai-dlc/steps/handoff.md`, step 1 (stop in-flight teammates): a handoff that stopped a pass
+  already near delivery discarded it and the successor redid it from scratch. The rule is to wait out the
+  beat before any `TaskStop`.
+- `core/team-roles/appendix/adversary-rung-records.md`, Rule 26(c) record: a cycle ran thirteen passes
+  without converging, and every prior-scope finding across its last five passes was a false claim introduced
+  by a repair.
+- `core/team-roles/appendix/remediator-mechanism.md`, Rule 26(c) record: 13 passes, about 12 hours, no
+  convergence; 7 of 7 repair-authored claims were false.
+- `core/skills/ai-dlc-update/reconcile/predicate-sites.md`, membership rule: the reference consumer's
+  pre-push invoked ten `scripts/ai-dlc/*.sh`, and `validate-adversarial-convergence.sh` was not one of them.
+- `core/skills/ai-dlc-update/reconcile/self-update-refusals.md`, the `enforcement-map.yaml` coupling: the
+  `CHECK_LOADED` anchor mismatch was seen on checks 33, 34 and 35.
+- `.claude/rules/plan-shape.md`, the locked-worktree rule: all three locks seen named the session's own pid,
+  not a running hand. See `.claude/rules/plan-shape-measured.md`.

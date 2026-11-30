@@ -40,9 +40,9 @@ Execute this 5-step procedure in order:
    every one has returned. A row whose deliverable is DELIVERED in that beat is joined normally —
    apply the sub-step snapshot update's handling (`status:
    delivered-reachable`, or delete the row outright), never `stopped`. Only
-   rows still absent after the beat get `TaskStop`. Measured: a handoff
-   that stops a pass already near delivery discards it and the successor
-   redoes it from scratch.
+   rows still absent after the beat get `TaskStop`. Stopping a pass that is
+   already near delivery discards it and the successor redoes it from
+   scratch, so wait out the beat before any stop.
 
    Call `TaskStop` on every `in_progress` task still absent after the beat.
    Halt any Agent-spawned teammate not bound to a task. Wait until every

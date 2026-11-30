@@ -114,8 +114,8 @@ Read on demand from `SKILL.md` step 2: read it in consecutive bounded native Rea
    - **`enforcement-map.yaml` is machinery; its `CHECK_LOADED` anchors are rulebook.** A
      release that adds a check makes the incoming map reference an anchor that does not
      exist in the consumer's `steps/gate-validation.md` yet, so `validate-enforcement-map.sh`
-     fails on the consumer's own tree and every fixture driving it goes red. Measured:
-     checks 33, 34 and 35.
+     fails on the consumer's own tree and every fixture driving it goes red. Expect
+     this for every release that adds a check.
    - **Some fixtures assert on rulebook directly.** `postcompact-rulebook-recovery` runs
      `validate-reattach-budget.sh` against the SHIPPED `SKILL.md` and mutates its mandate.
      Its subject is rulebook, so it cannot be green while machinery is at theirs and

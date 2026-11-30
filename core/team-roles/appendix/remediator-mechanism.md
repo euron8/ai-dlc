@@ -4,8 +4,8 @@
 agent in the system. No role owned it, so it fell to the orchestrator by default, and
 `steps/discovery.md` explicitly forbade offloading it. Fixing a finding meant writing a NEW
 unchecked claim about the code into the artifact, so repairs injected defects at roughly the
-rate review removed them and the MAJOR count could not reach zero. Measured: 13 passes, ~12
-hours, no convergence; 7 of 7 repair-authored claims false.
+rate review removed them and the MAJOR count could not reach zero. Verify every repair-authored claim by derivation
+before it enters the artifact.
 
 *False-positive cost:* one extra subagent dispatch per adversarial pass (one per file set when sharded), and a repair record
 to read. Against a cycle that ran thirteen passes, this is not close.

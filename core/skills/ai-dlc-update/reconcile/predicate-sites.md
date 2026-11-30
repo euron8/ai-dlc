@@ -18,7 +18,7 @@ That is the whole membership rule, and it is narrower than "a script the pull ch
   data can change without any file in the pull's diff being wrong.
 
 `validate-adversarial-convergence.sh` is not invoked by the reference consumer's pre-push —
-measured: that hook invokes ten `scripts/ai-dlc/*.sh` and this is not one of them. So the
+derive that from the hook's own invocations of `scripts/ai-dlc/*.sh`; this is not one of them. So the
 existing gate's population structurally excludes it, which is why this file exists rather than
 one more arm there.
 

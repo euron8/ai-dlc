@@ -19,6 +19,13 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1284.0] - 2026-11-29
+
+### The rule-file audit no longer flags a heading mentioned mid-line, and seven rule sentences carry directions instead of figures (BL-1262)
+
+- `core/scripts/audit-rule-files.sh` Class 1b anchors its `Minimum mechanism` heading opener at line start (leading whitespace and list or quote markers allowed). A sentence that mentions the heading mid-line, such as `core/team-roles/adversary.md:198`, no longer reads as an incomplete 26(c) block. `retro-audit-scans` gains a mid-line near-miss cell beside its line-start twin. Discharges PC-S324-ADVERSARY-26C.
+- Seven "Measured:" sentences in rule prose become directions: `steps/gate-validation.md`, `steps/handoff.md`, `team-roles/appendix/adversary-rung-records.md`, `team-roles/appendix/remediator-mechanism.md`, `ai-dlc-update/reconcile/predicate-sites.md`, `ai-dlc-update/reconcile/self-update-refusals.md` and `.claude/rules/plan-shape.md`. Their figures move to `docs/context-hardening-notes.md` and `.claude/rules/plan-shape-measured.md`. The audit reads `NARRATIVE_DRIFT: CLEAN` and `INCOMPLETE_26C: CLEAN`. Discharges PC-S324-AUDIT-NARRATIVE-DRIFT.
+
 ## [0.1283.0] - 2026-11-29
 
 ### Deploy-validate reads time-sensitive deferred-AC checks before the deploy, and gives every unverified function check an owner (BL-1260)
