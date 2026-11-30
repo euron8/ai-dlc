@@ -218,9 +218,8 @@ already there, BEFORE section 4(c) or the validation cycle reads `SPEC.md`. Full
 this dispatch — the escalated-route reason, the dispatched-not-inline reason, the relocation
 mechanics, the returns handling, and why the spec is never a full-text anchor target — is
 `discovery.md` §4b; carry it unchanged. In particular:
-- Every capability's `success` field MUST be in EARS form (one of `THE <system> SHALL …`;
-  `WHILE <state>, THE <system> SHALL …`; `WHEN <trigger>, THE <system> SHALL …`;
-  `WHERE <feature>, THE <system> SHALL …`; `IF <trigger>, THEN THE <system> SHALL …`).
+- Every capability's `success` field MUST be in EARS form as gate-validation Check 29 clause 5
+  states it, per bullet and per capability.
 - On `{"status": "complete", ...}` proceed. On `{"status": "blocked", "error_code":
   "insufficient_intent" | "missing_slug"}` escalate as a Rule 12 HARD_BLOCK with the `reason`
   quoted verbatim.
@@ -240,6 +239,12 @@ can settle goes to the operator, and every such entry goes in the one ask this s
 the config, a chain or an API is settled by a read before the first ask and written into the entry's
 `Option reach, derived:` field. A derived reach that opens a further choice goes into the SAME ask as its parent D-n,
 never a later one.
+**The dispatch's last action on `SPEC.md` is the shape lint.** After every write to the filed `SPEC.md` in
+this dispatch, the premise settling above included, run
+`scripts/ai-dlc/validate-spec-shape.sh _bmad-output/specs/s<N>/<slug>/SPEC.md` and return only on exit 0. On
+any other exit, re-run `bmad-spec` with each printed finding as input, recasting the bullet or moving it to
+Constraints, then run the lint again on the re-derived file. Never hand-edit `SPEC.md`, and never replace a
+bullet with a pointer to another bullet.
 
 **(c) Update the PRD.** Per Rule 25(a) — integrate the new scope's requirements into the
 current-state sections and **move** superseded requirement versions and prior per-sprint scope

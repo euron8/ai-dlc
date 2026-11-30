@@ -454,6 +454,12 @@
       ]
     },
     {
+      "name": "specs",
+      "transient": false,
+      "producer": "core/scripts/validate-spec-shape.sh",
+      "reason": "Per-sprint spec kernels, specs/s<N>/<slug>/SPEC.md, written by bmad-spec. Committed artifacts the planning gate's Check 29a reads."
+    },
+    {
       "name": "spawn-ledger.jsonl",
       "transient": false,
       "producer": "core/hooks/ai-dlc-subagent-probe.sh",

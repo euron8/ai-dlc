@@ -19,8 +19,11 @@ Two judgments in that work are the reason, and both are judgment rather than
 transcription:
 
 - **Restating an intent as an observable behavior.** A capability's `success`
-  field must be in EARS form, which forbids naming a configuration value, a
-  flag, or a file edit in place of a response. Converting "flip these two
+  field must be in EARS form as gate-validation Check 29 clause 5 states it, per
+  bullet and per capability. Your last action on `SPEC.md` is
+  `scripts/ai-dlc/validate-spec-shape.sh <SPEC.md>`; return only on exit 0. On any
+  other exit, re-run `bmad-spec` with each printed finding as input, never a hand
+  edit and never a bullet replaced by a pointer. Converting "flip these two
   knobs" into "WHEN a rebalance leg executes, THE router SHALL be the venue"
   requires knowing what the knobs were supposed to *cause*. Get it wrong and
   the requirement passes every gate while the code does nothing — no

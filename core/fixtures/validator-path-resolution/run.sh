@@ -328,6 +328,9 @@ argv_for() {
     # backlog or snapshot under the resolved root its SKIPPED line names both paths, so the roots answer
     # differently. Same floor as the entries above: the root is CONSULTED.
     label-source-check.sh)          printf '%s' "--all" ;;
+    # specs/s1/ is absent under every root; each line on that path names the absolute specs dir it
+    # resolved, so the two roots answer differently. Same floor: the root is CONSULTED.
+    validate-spec-shape.sh)  printf '%s' "--sprint 1 --gate-step x.md" ;;
     gate-transition.sh)             printf '%s' "vpr-1 1 -C $WORK/vpr-no-worktree --base vpr-base --sprint 1 --story-file docs/stories/story-1.md" ;;
     *)                              printf '%s' "" ;;
   esac

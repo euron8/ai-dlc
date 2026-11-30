@@ -1,0 +1,10 @@
+# spec-shape-lint reads the subject, the sibling it sources for the opening steps (validate-request-coverage.sh,
+# vrc_opening_steps), the gate_run.py it imports for find_skill_dir, and the route table it copies into its world.
+# The libraries run.sh sources are plain reads.
+!core/scripts/validate-spec-shape.sh
+core/scripts/validate-request-coverage.sh
+core/scripts/gate_run.py
+core/skills/ai-dlc/steps/route-fresh-start.md
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh

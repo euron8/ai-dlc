@@ -185,6 +185,7 @@ core_manifest:
   - core/fixtures/snapshot-section-schema/**
   - core/fixtures/spec-adoption-floor/**
   - core/fixtures/spec-join-integrity/**
+  - core/fixtures/spec-shape-lint/**
   - core/fixtures/sprint-status-lifecycle/**
   - core/fixtures/story-provenance/**
   - core/fixtures/subagent-probe/**

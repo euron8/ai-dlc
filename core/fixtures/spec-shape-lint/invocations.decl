@@ -1,0 +1,6 @@
+# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The starts are run.sh
+# itself and the four cli cells of cells.decl. The inproc rows are one source of the subject plus one vss_main call per
+# state (nine).
+5 *
+4 core/scripts/validate-spec-shape.sh
+10 inproc:core/scripts/validate-spec-shape.sh

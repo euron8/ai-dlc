@@ -317,6 +317,7 @@ core_manifest:
   - fixtures/snapshot-section-schema/**
   - fixtures/spec-adoption-floor/**
   - fixtures/spec-join-integrity/**
+  - fixtures/spec-shape-lint/**
   - fixtures/sprint-status-lifecycle/**
   - fixtures/story-provenance/**
   - fixtures/subagent-probe/**
