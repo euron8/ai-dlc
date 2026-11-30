@@ -1276,6 +1276,77 @@ case "$st_theirs" in
   *)      bad "absorption downgraded out of HARD- — apply would silently delete the consumer's hook" ;;
 esac
 
+echo "== K. a COMMENT-BEARING core line is compared as the body is, in both directions (BL-1275) =="
+# The body side strips <!-- --> before comparing; a core side that does not can never match it.
+# Two consequences, one per direction: a core line carrying a trailing comment that the body
+# reproduces byte for byte reads UNADOPTED, and a superseded comment-bearing core line the body
+# still carries is never STALE. A `<!--` inside a backtick span names a required marker and is
+# rule text, so a renamed marker the body still teaches stays STALE.
+# One world, one base -> theirs edit: SN (superseded, trailing comment) goes, TC (added, trailing
+# comment) and NW come in, and the backticked marker BM is renamed to TM. Each body is one run.
+KW="$ROOT/k-comment"; mkdir -p "$KW/dist/core/skills/ai-dlc/steps" "$KW/ovr" \
+  || { echo "FIXTURE ERROR: cannot build the K world" >&2; exit 2; }
+kg() { git -C "$KW/dist" -c user.email=f@x -c user.name=f -c commit.gpgsign=false "$@"; }
+K_L0='This paragraph is the long unchanged opening of the domain sections rule text.'
+K_SN='A superseded rule line that upstream deleted in this release, kept here. <!-- maintainer note -->'
+K_NW='A replacement rule line that upstream added in place of the deleted one.'
+K_TC='A long rule line upstream added this release, carrying a maintainer note. <!-- added note -->'
+K_BM='Skip on the existing `<!-- retro-commentary-amendment s<N> -->` marker and append nothing else.'
+K_TM='Skip on the existing `<!-- operator-commentary-amendment s<N> -->` marker and append nothing else.'
+kf="$KW/dist/core/skills/ai-dlc/steps/retro.md"
+kg init -q >/dev/null 2>&1
+printf '# Retro\n\n## Domain sections\n\n%s\n%s\n%s\n\n## Other\n\nUnrelated text in another section.\n' "$K_L0" "$K_BM" "$K_SN" > "$kf"
+kg add -A >/dev/null 2>&1; kg commit -qm base >/dev/null 2>&1
+K_B="$(kg rev-parse --short HEAD)"
+printf '# Retro\n\n## Domain sections\n\n%s\n%s\n%s\n%s\n\n## Other\n\nUnrelated text in another section.\n' "$K_L0" "$K_TM" "$K_NW" "$K_TC" > "$kf"
+kg add -A >/dev/null 2>&1; kg commit -qm theirs >/dev/null 2>&1
+K_T="$(kg rev-parse --short HEAD)"
+[ -n "$K_B" ] && [ -n "$K_T" ] && [ "$K_B" != "$K_T" ] || { echo "FIXTURE ERROR: K world commits did not land ($K_B -> $K_T)" >&2; exit 2; }
+kmk() { # <name> <body line...>
+  local _o="$KW/ovr/$1.md"; shift
+  { printf -- '---\nshadows: steps/retro.md#Domain sections\nbase_sha: %s\nreason: fixture body\n---\n\n## Domain sections\n\n' "$K_B"
+    printf '%s\n' "$@"; } > "$_o"
+}
+kmk adopted "$K_L0" "$K_TM" "$K_NW" "$K_TC"
+kmk lacks   "$K_L0" "$K_TM" "$K_NW"
+kmk stale   "$K_L0" "$K_TM" "$K_NW" "$K_TC" "$K_SN"
+kmk marker  "$K_L0" "$K_BM" "$K_NW" "$K_TC"
+k_ok="$(ro "$KW/dist" "$K_T" "$CONS" "$KW/ovr/adopted.md" --check 2>&1)"; k_ok_rc=$?
+k_lk="$(ro "$KW/dist" "$K_T" "$CONS" "$KW/ovr/lacks.md" --check 2>&1)"
+k_st="$(ro "$KW/dist" "$K_T" "$CONS" "$KW/ovr/stale.md" --check 2>&1)"; k_st_rc=$?
+k_mk="$(ro "$KW/dist" "$K_T" "$CONS" "$KW/ovr/marker.md" --check 2>&1)"; k_mk_rc=$?
+
+if [ "$k_ok_rc" -eq 0 ] && grep -q '^OK  adopted.md' <<<"$k_ok"; then
+  ok "K CONTROL: a body carrying theirs' section verbatim (comment lines and the renamed marker included) is rc 0 OK"
+else
+  bad "K CONTROL: a faithful adoption of theirs did not read OK rc 0 (rc=$k_ok_rc)"
+  printf '%s\n' "$k_ok" | sed 's/^/    /'
+fi
+if grep -q '^OK  adopted.md' <<<"$k_ok" && ! grep -q 'UNADOPTED-CORE-TEXT' <<<"$k_ok"; then
+  ok "K Y: an added comment-bearing core line the body carries byte for byte is NOT reported unadopted"
+else
+  bad "K Y: the added core line with a trailing <!-- --> was reported UNADOPTED though the body carries it byte for byte -- the core side is not stripped as the body is"
+  printf '%s\n' "$k_ok" | sed 's/^/    /'
+fi
+if grep -q 'UNADOPTED-CORE-TEXT' <<<"$k_lk" && grep -q 'upstream added this release, carrying a maintainer note' <<<"$k_lk"; then
+  ok "K Y twin: the same line absent from the body IS reported unadopted, by its text"
+else
+  bad "K Y twin: a body lacking the added comment-bearing core line was not reported UNADOPTED naming it"
+  printf '%s\n' "$k_lk" | sed 's/^/    /'
+fi
+if [ "$k_st_rc" -eq 1 ] && grep -q 'STALE-CORE-TEXT  stale.md' <<<"$k_st" && grep -q 'A superseded rule line that upstream deleted' <<<"$k_st"; then
+  ok "K E: a superseded core line with a trailing <!-- --> that the body still carries is STALE, rc 1"
+else
+  bad "K E: a superseded comment-bearing core line the body still carries was not reported STALE (rc=$k_st_rc)"
+  printf '%s\n' "$k_st" | sed 's/^/    /'
+fi
+if [ "$k_mk_rc" -eq 1 ] && grep -q 'STALE-CORE-TEXT  marker.md' <<<"$k_mk" && grep -q 'retro-commentary-amendment' <<<"$k_mk"; then
+  ok "K X: a marker named inside a backtick span is rule text -- the body still teaching the renamed-away marker is STALE, rc 1"
+else
+  bad "K X: the body teaches core's renamed-away backticked <!-- --> marker and was not reported STALE naming it (rc=$k_mk_rc) -- a code-span marker was stripped as a comment"
+  printf '%s\n' "$k_mk" | sed 's/^/    /'
+fi
+
 fi
 if sg c3; then
 echo "== C3. an override that delegates INTO the section it shadows =="

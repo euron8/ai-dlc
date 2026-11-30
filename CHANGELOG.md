@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1307.0] - 2026-11-30
+
+### The readopt check no longer reports adopted text as unadopted when a core line carries an inline comment (BL-1275)
+
+- For a consumer running the readopt check (`--check` or `--stamp readopt`): the check already dropped inline `<!-- ... -->` comments from the override body but not from core, so a core line ending in a comment never matched the body line that carried it and was reported as UNADOPTED-CORE-TEXT. Core now gets the same strip, and that false report (report-only, exit 0) is gone. Source: `PC-S324-READOPT-UNADOPTED-CORE-TEXT-FALSE-POSITIVE-ON-INLINE-HTML-COMMENTS`.
+- A `<!--` inside a backtick code span closed on the same line is not a comment. Core names required markers that way (for example `<!-- retro-commentary-amendment s<N> -->`), so they are kept, and a body that teaches a marker upstream has renamed now reads STALE.
+- Three cases that used to read OK are now reported STALE, so `--check` and `--stamp readopt` refuse (exit 1): (a) the override body still carries a core line that ended in an inline comment and that upstream has since rewritten or removed; (b) the body still teaches a marker name written in a backtick code span (for example `<!-- retro-commentary-amendment s<N> -->`) that upstream has renamed; (c) the body contains a lone `<!--` inside a code span: it used to hide every body line after it up to the next `-->`, and those lines are now checked, so a stale one among them is reported. Comment-only core lines leave both reports. Measured against the graph consumer: its installed copy equals origin/main's, and all 8 of its overrides read OK, exit 0, before and after, so its next pull is not refused by this.
+
 ## [0.1306.0] - 2026-11-30
 
 ### An edit to look.sh or validate-spec-shape.sh now re-runs the fixtures that read them; batch 273 close records (BL-878, BL-1267..BL-1274)

@@ -316,25 +316,36 @@ THEIRS_SHA="$(git -C "$DIST" rev-parse --short "$THEIRS")"
 # of unrelated text in the same place that did not. `--check` prints the offending lines
 # verbatim, so the tool emits the exact text that silences it. Comment spans are removed
 # before flattening, in both directions — a line no lead reads is neither an adoption nor a
-# rule anybody is still obeying.
+# rule anybody is still obeying. Every core-side reader (section_lines, section_ordered,
+# section_flat) strips through the same function, or a comment-bearing core line can never
+# match the stripped body: a false UNADOPTED row, and a superseded line never reported stale.
+# A `<!--` inside a backtick code span closed on the same line opens no comment: core names
+# required markers that way, and the marker is the rule. Inside an already-open multi-line
+# comment backticks are ignored, so a pasted span cannot reopen the body.
+ro_uncomment() {
+  awk 'BEGIN{inc=0}
+       {
+         line=$0; out=""
+         while (1) {
+           if (inc) { i=index(line,"-->"); if (i==0) { line=""; break }
+                      line=substr(line,i+3); inc=0; continue }
+           c=index(line,"<!--"); if (c==0) break
+           q=index(line,"`")
+           if (q>0 && q<c) { rest=substr(line,q+1); e=index(rest,"`"); if (e==0) break
+                             out=out substr(line,1,q+e); line=substr(rest,e+1); continue }
+           rest=substr(line,c+4); j=index(rest,"-->")
+           if (j==0) { out=out substr(line,1,c-1); line=""; inc=1; break }
+           out=out substr(line,1,c-1) " "; line=substr(rest,j+3)
+         }
+         print out line
+       }'
+}
 BODY_FLAT="$(awk 'BEGIN{fm=0; started=0}
                   NR==1 && /^---$/ {fm=1; next}
                   fm && /^---$/    {fm=0; started=1; next}
                   fm               {next}
                   started          {print}' "$OVR" \
-             | awk 'BEGIN{inc=0}
-                    {
-                      line=$0
-                      while (1) {
-                        if (inc) { i=index(line,"-->"); if (i==0) { line=""; break }
-                                   line=substr(line,i+3); inc=0; continue }
-                        i=index(line,"<!--"); if (i==0) break
-                        rest=substr(line,i+4); j=index(rest,"-->")
-                        if (j==0) { line=substr(line,1,i-1); inc=1; break }
-                        line=substr(line,1,i-1) " " substr(rest,j+3)
-                      }
-                      print line
-                    }' \
+             | ro_uncomment \
              | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '\n' ' ' | tr -s ' ')"
 
 # carries <haystack> <needle> — is this core line's word sequence in the haystack at all?
@@ -356,9 +367,9 @@ body_carries() { carries "$BODY_FLAT" "$1"; }
 section_lines() { # section_lines <sha> <anchor> <site>
   local ps
   ro_section "$1" "$2" "$3" || return 3
-  sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$RO_T/$3.sec" | grep -vE '^.{0,24}$' | sort -u
+  ro_uncomment < "$RO_T/$3.sec" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -vE '^.{0,24}$' | sort -u
   ps="${PIPESTATUS[*]}"
-  case "$ps" in '0 0 0'|'0 1 0') return 0 ;; esac
+  case "$ps" in '0 0 0 0'|'0 0 1 0') return 0 ;; esac
   return 3
 }
 
@@ -367,7 +378,7 @@ section_lines() { # section_lines <sha> <anchor> <site>
 # against the body.
 section_flat() {
   git -C "$DIST" show "${1}:${CORE}" 2>/dev/null | section_of "$2" \
-    | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '\n' ' ' | tr -s ' '
+    | ro_uncomment | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '\n' ' ' | tr -s ' '
 }
 
 # section_ordered <sha> <anchor> — the section's non-blank lines in FILE ORDER, trimmed
@@ -376,9 +387,9 @@ section_flat() {
 section_ordered() { # section_ordered <sha> <anchor> <site>; returns 3 when a stage failed
   local ps
   ro_section "$1" "$2" "$3" || return 3
-  sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$RO_T/$3.sec" | grep -v '^$' | tr -s ' '
+  ro_uncomment < "$RO_T/$3.sec" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | tr -s ' '
   ps="${PIPESTATUS[*]}"
-  case "$ps" in '0 0 0'|'0 1 0') return 0 ;; esac
+  case "$ps" in '0 0 0 0'|'0 0 1 0') return 0 ;; esac
   return 3
 }
 

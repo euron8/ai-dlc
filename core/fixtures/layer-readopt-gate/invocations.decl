@@ -3,6 +3,6 @@
 4 core/skills/ai-dlc-update/reconcile/readopt-override.sh
 3 core/skills/ai-dlc-update/reconcile/register-drift.sh
 1 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
-26 inproc:core/skills/ai-dlc-update/reconcile/readopt-override.sh
+30 inproc:core/skills/ai-dlc-update/reconcile/readopt-override.sh
 5 inproc:core/skills/ai-dlc-update/reconcile/register-drift.sh
 6 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
