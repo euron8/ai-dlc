@@ -50790,3 +50790,21 @@ This release does not change `gate-slice.sh`'s `--done` span boundary: with `--d
 Step: pipeline
 
 verify: has core/scripts/gate-slice.sh "arm_error"
+## BL-1275 — the readopt check strips inline HTML comments from an override body but not from core, so it reports unadopted text that is adopted and misses stale text
+
+**DEFECT.** Filed 2026-11-30 (batch 274). Owner: `core/skills/ai-dlc-update/reconcile/readopt-override.sh`.
+
+Goal: the readopt report compares core and the override body after the same comment strip. One done condition: a core line with an inline comment that the body carries byte-for-byte is not reported UNADOPTED-CORE-TEXT, and a superseded comment-bearing core line the body still carries is reported STALE.
+
+Record: the body side already dropped inline `<!-- ... -->` comments; the core side did not, so a core line ending in a comment never matched the body line that carried it (false UNADOPTED-CORE-TEXT, report-only, rc 0), and a superseded comment-bearing core line the body still carried read OK instead of STALE. A `<!--` inside a backtick code span closed on the same line is a marker core names (for example `<!-- retro-commentary-amendment s<N> -->`, read by `core/scripts/retro-close.sh`), not a comment, so it is kept.
+
+Work list:
+
+1. Add `ro_uncomment` to `readopt-override.sh` and apply it to the core side as well as the body side, leaving a code-span `<!--` untouched. Built in this release.
+2. Consumer cost: a superseded comment-bearing core line that the body still carries now reads STALE, so `--check` and `--stamp readopt` refuse (rc 1) where they read OK before. Comment-only core lines leave both reports.
+
+**LANDED (v0.1307.0).** Batch 274, release R. Fixture `layer-readopt-gate`, new arms for the core-side strip.
+
+Step: pipeline
+
+verify: has core/skills/ai-dlc-update/reconcile/readopt-override.sh "ro_uncomment"
