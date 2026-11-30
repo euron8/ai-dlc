@@ -1,0 +1,33 @@
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+F=$D/s324.rows
+rng() { awk -v a="$1" -v b="$2" 'NR>=a && NR<=b {n++; s+=$4; m+=$3} END {printf "lines %d-%d n=%d usd=%.2f agentmin=%.1f\n", a, b, n, s, m}' "$F"; }
+echo "party seats+disp 15-91"; rng 15 91
+echo "party repair1 92-110"; rng 92 110
+echo "rerun seats 111-187"; rng 111 187
+echo "repair2 188-207"; rng 188 207
+echo "serial tail 208-225"; rng 208 225
+echo "lane11/fanin 226-227"; rng 226 227
+echo "lead rulings 228-231"; rng 228 231
+echo "elicit 232-250"; rng 232 250
+echo "elicit repair 251-268"; rng 251 268
+echo "elic serial 269-276"; rng 269 276
+echo "p1 277-295"; rng 277 295
+echo "p1 repair 296-313"; rng 296 313
+echo "p1 serial 314-334"; rng 314 334
+echo "p2 335-353"; rng 335 353
+echo "p2 repair 354-366"; rng 354 366
+echo "p2 serial 367-382"; rng 367 382
+echo "p3 383-401"; rng 383 401
+echo "p3 repair+serial 402-412"; rng 402 412
+echo "p4 413-419"; rng 413 419
+echo "p4 repair 420-424"; rng 420 424
+echo "p5 425-427"; rng 425 427
+echo "ts author 428"; rng 428 428
+echo "ts p1 429-437"; rng 429 437
+echo "ts repair p1 438-448"; rng 438 448
+echo "ts p2 449-457"; rng 449 457
+echo "ts repair p2 458-461"; rng 458 461
+echo "gate 462-468"; rng 462 468
+echo "5.9 p5/ts p3 469-481"; rng 469 481
+echo "after 482-488"; rng 482 488
+echo "epics+prep 1-14"; rng 1 14

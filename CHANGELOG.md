@@ -19,6 +19,26 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1285.0] - 2026-11-29
+
+### Deploy-validate's smoke recorder treats a test that passed on the harness's own in-run retry as transient, and a quiet window with zero attempts reads NOT_EVALUATED (BL-1263)
+
+- `deploy-validate-run.sh smoke <N> <first.xml> --in-run-retry <ids-file>` takes a file of the test ids the smoke harness reported passing on its own in-run retry, one per line (pytest nodeids such as `server/test_live_smoke.py::TestUnifiedAnalysis::test_x` are accepted; an id already spelled as in the junit file is taken as written). Each listed first-run failure is recorded transient with WHERE `in-run retry, same output` instead of persistent, so a failure the harness already cleared no longer sends the lead into the fix loop. An id that is not a first-run failure exits 2, and a `<retry.xml>` given together with `--in-run-retry` exits 2 (one retry source per record). With the flag absent the `smoke` output is byte-for-byte unchanged; only the printed usage text differs, in the lines describing the new option.
+- `deploy-validate-run.sh quiet <n> none` now splits on the attempt count. Zero attempts prints `NOT_EVALUATED function-verification: ...` (exit 1), where it printed `FAIL` before. One or more attempts with no controlled or injected event still prints `FAIL function-verification: <n> attempt(s) and no controlled or injected event observed; ...` (exit 1, a HARD_BLOCK). An event prints the unchanged PASS line (exit 0).
+- The deploy-validate step names the new option in the paragraph that describes the smoke command. `deploy-validate-smoke-classification` now drives the script in process and covers the in-run transient and partial cases, an unknown id, both retry sources, the old `<retry.xml>` path against bytes frozen from the previous script, and the three `quiet` outcomes.
+- Action for consumers: a harness that retries inside its own run (for example `scripts/test-aws-smoke.sh`) can pass the ids it cleared with `--in-run-retry`; nothing changes for a consumer that does not.
+
+### Serial-repair briefs now carry the `--mark-repair` close line, and the dispatch guard warns when a hand-typed one does not (BL-541)
+
+- `render-brief.sh` renders `--mark-repair <record> <N>` for a remediator brief whose deliverable is a serial repair record (`*-repair-p<N>.md` outside `shards/`). Before, it rendered `--mark ... findings=<n>` on every brief, which never seals the record with `repair-complete: serial`. `--shard` now accepts `none (<word>)`, the value a serial remediator's brief carries.
+- The dispatch guard WARNs (additionalContext, never a deny) when a hand-typed remediator brief renders `--mark` on such a record. The warning tells the lead to message the agent to close with `--mark-repair` and to join with `--complete-repair --dispatch`. It reaches the lead while the remediator is still running, before any join reports.
+- Measured on graph's corpus: 2155 candidate dispatches replayed through the shipping hook; the new hook warns on 17 = 16 true catches + 1 self-corrected (that agent ran `--mark-repair` anyway), and changes no permission decision and no ledger row.
+- Partial: BL-541 stays open; its outcome reading (item 3) is owed by another session.
+
+### Backlog records only (BL-1174, BL-1168, BL-1255, BL-1191, BL-1265)
+
+- Pipeline-efficiency analysis of graph sprint 324: outcome readings for 16 backlog entries; BL-1174, BL-1168, BL-1255 and BL-1191 close on their readings; the measuring-instrument defects are filed as BL-1265. Docs only.
+
 ## [0.1284.0] - 2026-11-29
 
 ### The rule-file audit no longer flags a heading mentioned mid-line, and seven rule sentences carry directions instead of figures (BL-1262)

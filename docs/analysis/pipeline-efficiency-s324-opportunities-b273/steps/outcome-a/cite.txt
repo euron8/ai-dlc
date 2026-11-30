@@ -1,0 +1,74 @@
+# that resolves with no qualifying line is VALUE-NULL; none resolving is NO-VALUE-CITATION. ARCHIVE
+# judges as before: any hit line that is a `Failure caught:` line or a table row.
+# THE LIMIT, stated because the arm header says a figure's VALUE is never judged: this checks the
+# SHAPE of the cited line, not the truth of its value. A made-up non-null cell under a catch header
+# still passes.
+# COST: ONE awk per citation ($EFFCITE), which replaced a sed, a grep and a second grep. The citation
+# goes in by ENVIRON, never -v (which strips one level of escaping), and the cited file is awk's MAIN
+# input, never `getline <`, so an unopenable file is an awk error exit, which reads as unresolved
+# beside the shell `[ -f ]`. Exit 0 qualifies; 4 resolved, null; 5 resolved, null live but an
+# old-rule hit (a row or a Failure caught: line), which --archive accepts; anything else unresolved.
+# FALSE-POSITIVE STORY: measured with this validator over the archive (32 in the close population,
+# 6 value citations) and the live ledger. The live ledger has no close population at this base, so
+# its FP set is 0. Over the archive the new predicate flips exactly ONE entry, BL-594: its phrase
+# "Keep as the convergence exit" hits TWO rows of docs/analysis/step-value-s317-s319.md, and the p1
+# row's catch cell, "no unique high-consequence catch", is null. It was filed and closed before
+# this arm existed, so it is the enumerated exception: an archive entry present at the merge-base
+# with origin/main keeps the old any-hit rule rather than being re-judged (see eff_close for the
+# scope; an archive entry ADDED since the merge-base takes the live rule).
+eff_cite_ok() {
+  local _c _p _r _res=1
+  while IFS= read -r _c; do
+    [ -n "$_c" ] || continue
+    _p="${_c%%:*}"
+    [ -f "$2/$_p" ] || continue
+    _r=0; EFF_CITE="$_c" awk -f "$EFFCITE" "$2/$_p" 2>/dev/null || _r=$?
+    case "$_r" in
+      0) return 0 ;;
+      5) [ "${3:-live}" = archive ] && return 0; _res=2 ;;
+      4) _res=2 ;;
+    esac
+  done <<EOF
+eff_close() {
+  [ "$1" = "1" ] || { echo NO-OUTCOME; return; }
+  if ! eff_names_sprint "$2"; then
+    eff_nostep_ok "$2" && return
+    echo NO-SPRINT; return
+  fi
+  eff_shape_ok "$2" || { echo SHAPE; return; }
+  eff_script_ok "$2" "$3" || { echo NO-SCRIPT; return; }
+  eff_figs_ok "$2" || { echo NO-FIGURES; return; }
+  if [ "$4" = live ]; then
+    [ "$8" = 1 ] || { echo NO-TOKENS; return; }
+    [ "$5" = 1 ] || { echo NO-STEP-BOUND; return; }
+    [ "$6" != - ] || { echo NO-DIRECTION; return; }
+    [ "$7" = 1 ] || { echo OFF-STEP; return; }
+    [ "$9" != 1 ] || { echo STEP-AT-CLOSE; return; }
+    [ "${10}" != 1 ] || { echo VERDICT-CONFLICT; return; }
+    if [ "$6" = dnf ]; then
+      eff_cite_ok "$2" "$3" live
+      case $? in 0) ;; 2) echo VALUE-NULL ;; *) echo NO-VALUE-CITATION ;; esac
+    else
+      eff_fell_ok "$2" "$3"
+      case $? in 0) ;; 1) echo FELL-ROSE ;; *) echo NO-VALUE-CITATION ;; esac
+    fi
+    return
+  fi
+  case "$6" in
+    dnf) eff_cite_ok "$2" "$3" archive || echo NO-VALUE-CITATION; return ;;
+    fell) return ;;
+  esac
+  case "$2" in
+    *"did not fall"*) eff_cite_ok "$2" "$3" archive || echo NO-VALUE-CITATION ;;
+    *fell*) ;;
+    *) echo NO-DIRECTION ;;
+  esac
+}
+# eff_corpus <ledger> <root> <live|archive> [<added-labels-file>] -> `CODE<TAB>LABEL` per finding;
+# counts to $WORK/eff.counts. F-BASELINE / F-STEP / F-MOVEMENT (BL-817 item 2) judge a TAGGED entry
+# (the population F-RULING reads; an untagged docs/analysis/ citer is F-UNTAGGED's) that is not on
+# the no-step branch and whose label is in <added-labels-file> -- the entries ADDED on this branch.
+# No file, or `--archive`, and they judge nothing: an entry filed before the arm is not re-filed.
+# Under `archive`, <added-labels-file> names the archive entries ADDED since the merge-base, and
+# each of those is closed by the LIVE rules (eff_close's `live`); the rest keep the archive rule.
+eff_corpus() {

@@ -1,0 +1,5 @@
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+grep -n -E '^#{1,4} |^\*\*[A-Z][^*]{3,60}\*\*$' $D/step-0.1235.0.md > $D/outline-1235.txt
+diff $D/step-0.1174.0.md $D/step-0.1235.0.md > $D/diff-1174-1235.txt
+diff $D/step-0.1235.0.md $D/step-0.1281.0.md > $D/diff-1235-1281.txt
+wc -l $D/outline-1235.txt $D/diff-1174-1235.txt $D/diff-1235-1281.txt

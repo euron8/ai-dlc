@@ -1,0 +1,19 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+mkdir -p $D/cr
+cp $W/docs/analysis/s323-outcomes-b261/bl397-bl398/bl397/cost_rows.py $D/cr/cost_rows.py
+sed -i '' \
+ -e 's/for n in (317, 318, 319, 320, 321, 322, 323):/for n in (317, 318, 319, 320, 321, 322, 323, 324):/' \
+ -e 's/^s = A\[323\]/s = A[324]/' \
+ -e 's/   s323 {lab}/   s324 {lab}/' \
+ -e 's/for n in (317, 320, 322, 323):/for n in (317, 320, 322, 323, 324):/' \
+ -e 's/g\["sprint"\] == 323/g["sprint"] == 324/' \
+ -e 's/t >= "2026-11-13T08:00:00Z"/t >= "2026-11-20T04:17:00Z"/' \
+ -e "s#^PIN = .*#PIN = '$W/docs/analysis/pipeline-efficiency-s317-s320/b244-snapshot/steps.csv'#" \
+ -e 's/^STORIES = dict(roll.STORIES); STORIES.update({314: 4, 315: 5})/STORIES = dict(roll.STORIES); STORIES.update({314: 4, 315: 5, 324: 19})/' \
+ $D/cr/cost_rows.py
+diff $W/docs/analysis/s323-outcomes-b261/bl397-bl398/bl397/cost_rows.py $D/cr/cost_rows.py > $D/cr/cost_rows.diff
+export AI_DLC_XDIR=$D/rollcopy
+python3 -I $D/cr/cost_rows.py $D/outcopy ; echo "exit $?"

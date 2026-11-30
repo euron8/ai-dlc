@@ -1,0 +1,28 @@
+bytes: F0*2.5 minus visible(tools+sys+tail0 all blocks) = residual (skills list, env, hooks, agents listing); s324 E2+ roles
+adversary                dis=-            n  217 residual    30138 B   Skill uses 39 Agent uses 0 of 217 spawns
+architect                dis=-            n   82 residual    31123 B   Skill uses 2 Agent uses 0 of 82 spawns
+dev                      dis=-            n  106 residual    30937 B   Skill uses 0 Agent uses 12 of 106 spawns
+dev-escalated            dis=-            n   17 residual    33332 B   Skill uses 0 Agent uses 12 of 17 spawns
+pm-escalated             dis=-            n    5 residual    31632 B   Skill uses 5 Agent uses 0 of 5 spawns
+remediator               dis=Agent        n  342 residual    30720 B   Skill uses 0 Agent uses 0 of 342 spawns
+tea                      dis=Agent        n   69 residual    32529 B   Skill uses 0 Agent uses 0 of 69 spawns
+pm                       dis=Agent        n   38 residual    32037 B   Skill uses 0 Agent uses 0 of 38 spawns
+analyst                  dis=Agent        n    9 residual    32496 B   Skill uses 0 Agent uses 0 of 9 spawns
+qa                       dis=Skill,Agent  n  135 residual     4356 B   Skill uses 0 Agent uses 0 of 135 spawns
+code-reviewer            dis=Skill,Agent  n   74 residual     5313 B   Skill uses 0 Agent uses 0 of 74 spawns
+code-reviewer-escalated  dis=Skill,Agent  n   20 residual     7192 B   Skill uses 0 Agent uses 0 of 20 spawns
+gate-adjudicator         dis=Skill,Agent  n   74 residual     6370 B   Skill uses 0 Agent uses 0 of 74 spawns
+sm                       dis=Skill,Agent  n   40 residual     6338 B   Skill uses 0 Agent uses 0 of 40 spawns
+ops                      dis=Skill,Agent  n   15 residual     5586 B   Skill uses 0 Agent uses 0 of 15 spawns
+pre-reviewer             dis=Skill,Agent  n   24 residual     6918 B   Skill uses 0 Agent uses 0 of 24 spawns
+reference residual of Skill-disallowing roles 6337.75
+  adversary              spawns  217 extra tokens/spawn    9520 $5m   43.6   (Skill uses 39)
+  architect              spawns   82 extra tokens/spawn    9914 $5m   18.1   (Skill uses 2)
+  dev                    spawns  106 extra tokens/spawn    9840 $5m    7.8   (Skill uses 0)
+  dev-escalated          spawns   17 extra tokens/spawn   10798 $5m   12.8   (Skill uses 0)
+  pm-escalated           spawns    5 extra tokens/spawn   10118 $5m    1.0   (Skill uses 5)
+  remediator             spawns  342 extra tokens/spawn    9753 $5m   24.4   (Skill uses 0)
+  tea                    spawns   69 extra tokens/spawn   10476 $5m   13.8   (Skill uses 0)
+  pm                     spawns   38 extra tokens/spawn   10280 $5m    2.6   (Skill uses 0)
+  analyst                spawns    9 extra tokens/spawn   10464 $5m    1.3   (Skill uses 0)
+total $5m 125.5

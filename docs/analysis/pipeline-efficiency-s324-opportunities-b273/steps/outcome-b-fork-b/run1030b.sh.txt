@@ -1,0 +1,21 @@
+#!/bin/bash
+# scratch copy of derive-g3.sh with ONLY the fixture-expectation refusal (line 76) turned into a printed note and the walk-up start fixed
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+A=/Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/bl844-gate2-route-seats
+G=/Users/n8/git/graph
+python3 -I - "$A/derive-g3.sh" "$D/derive-g3.copy.sh" <<'EOF'
+import sys
+s = open(sys.argv[1]).read()
+a = '[ "$fxn" -gt 0 ] || { echo "derive-g3.sh: the fixture no longer asserts the GATE1-RERUN form; the matcher control has no subject" >&2; exit 2; }'
+b = 'd="$(cd "$(dirname "$0")" && pwd)"; FX=""'
+assert s.count(a) == 1 and s.count(b) == 1
+s = s.replace(a, 'echo "SCRATCH COPY: fixture-expectation refusal disabled (fixture no longer asserts the GATE1-RERUN form)"')
+s = s.replace(b, 'd=/Users/n8/git/ai-dlc-wt-273-efficiency; FX=""')
+open(sys.argv[2], 'w').write(s)
+EOF
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+DERIVE_G3_SPRINTS="s321 s322 s323 s324" bash $D/derive-g3.copy.sh $G 4a66b7ce2 > $D/g3.out 2> $D/g3.err; echo "g3 s324 rc=$?"
+# control: default sprints at a9b015557 must equal committed out-g3.txt below line 1 (and beyond the 2 fixture lines)
+DERIVE_G3_SPRINTS="s321 s322" bash $D/derive-g3.copy.sh $G a9b015557 > $D/g3.ctl.out 2>/dev/null; echo "ctl rc=$?"
+diff <(tail -n +2 $D/g3.ctl.out) <(tail -n +2 $A/out-g3.txt)
+wc -l $D/g3.out $D/g3.err $D/g3.ctl.out

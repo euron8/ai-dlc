@@ -1,0 +1,6 @@
+class totals s324: {'A': (7, 479), 'B': (22, 644), 'C': (24, 1061), 'D': (13, 935), 'E': (3, 544)} n 69 min 3663
+pre-install asks 8 21.7 min; post 61 3641.5
+mech s324 {'some-REC-taken': (3, 9), 'all-REC-taken': (30, 1252), 'no-rec-marked': (30, 2337), 'rec-marked-not-taken': (6, 65)}
+mech s323 {'all-REC-taken': (16, 561), 'rec-marked-not-taken': (2, 5), 'no-rec-marked': (21, 649), 'some-REC-taken': (4, 218)}
+s323 asks 43 1433
+asks whose text says lane s324 (14, ['11-23T22:06', '11-24T04:33', '11-25T04:04', '11-25T04:23', '11-25T16:27', '11-25T18:57', '11-26T04:17', '11-26T05:01', '11-26T10:22', '11-27T02:40', '11-27T22:36', '11-28T20:19', '11-28T20:36', '11-28T22:37']) s323 0

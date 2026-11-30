@@ -1,0 +1,6 @@
+cd /Users/n8/git/graph/_bmad-output
+echo A; ls implementation-artifacts/s324/gate-adjudication | grep -v '^implementation-'
+echo B; ls gate-adjudication | sed 's/-20[0-9T]*Z.*//' | sort | uniq -c
+echo C; ls gate-adjudication | grep -v implementation | head -80
+echo D; grep -n '^## ' implementation-artifacts/gate-log.md | head -60
+echo E; ls gate-run | head -3; ls gate-run/$(ls gate-run | head -1)

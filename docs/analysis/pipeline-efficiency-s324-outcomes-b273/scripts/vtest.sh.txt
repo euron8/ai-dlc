@@ -1,0 +1,44 @@
+#!/bin/bash
+# vtest.sh : build ledger copies (stamp LANDED + append paragraph before the entry's verify line), run the efficiency arms on each copy.
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+V=$(mktemp -d "$D/vt.XXXXXX")
+echo "copies in $V"
+cat > $V/build.py <<'EOF'
+import sys, re
+src, label, para_file, out, mode = sys.argv[1:6]
+lines = open(src).read().split('\n')
+para = open(para_file).read().rstrip('\n').split('\n')
+# mutate the paragraph per mode
+txt = '\n'.join(para)
+if mode == 'nobefore':     # malformed: drops the words before/after -> NO-FIGURES
+    txt = re.sub(r'\b[Bb]efore\b', 'earlier', txt); txt = re.sub(r'\b[Aa]fter\b', 'later', txt)
+    txt = re.sub(r'\$?[0-9][0-9.,]*( ?[a-z%]{1,4})? to \$?[0-9]', 'N/A to N', txt) if False else txt
+elif mode == 'noscript':   # drops every script path -> NO-SCRIPT
+    txt = re.sub(r'`[^`]*\.(py|sh)`', '`x`', txt)
+elif mode == 'noseat':     # drops the subagent seat word -> SHAPE
+    txt = re.sub(r'[Ss]ubagents?', 'worker', txt)
+elif mode == 'noverdict':  # drops the Verdict line -> NO-DIRECTION
+    txt = re.sub(r'\nVerdict:.*$', '', txt, flags=re.M)
+elif mode == 'fellrose':   # Verdict says fell while the figures rose -> FELL-ROSE
+    txt = txt.replace('Verdict: implementation did not fall.', 'Verdict: implementation fell.')
+para = txt.split('\n')
+# find the entry
+start = next(i for i, l in enumerate(lines) if l.startswith('## ' + label + ' '))
+end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith('## ')), len(lines))
+ver = max(i for i in range(start, end) if lines[i].startswith('verify:'))
+ins = ['**LANDED (v0.1282.0).** scratch stamp for the validator test only.', ''] + para + ['']
+lines[ver:ver] = ins
+open(out, 'w').write('\n'.join(lines))
+EOF
+run() { # <label> <para> <mode>
+  local f="$V/$1.$3.md"
+  python3 -I $V/build.py $W/docs/backlog.md "$1" "$2" "$f" "$3" || { echo "build failed $1 $3"; return; }
+  ( cd $W && bash scripts/validate-backlog-receipts.sh "$f" --root "$W" --efficiency-only --base origin/main > "$V/$1.$3.out" 2> "$V/$1.$3.err"; echo "rc=$?" >> "$V/$1.$3.out" )
+  echo "--- $1 [$3]: $(tail -1 $V/$1.$3.out); stdout lines $(wc -l < $V/$1.$3.out) stderr lines $(wc -l < $V/$1.$3.err)"
+}
+for m in good nobefore noscript noseat noverdict fellrose; do
+  run BL-1030 $D/para1030.txt $m
+  run BL-1166 $D/para1166.txt $m
+done
+echo $V > $D/vt.dir

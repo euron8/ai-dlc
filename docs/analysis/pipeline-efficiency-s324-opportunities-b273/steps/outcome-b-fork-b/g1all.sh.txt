@@ -1,0 +1,11 @@
+#!/bin/bash
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+export TMPF=$D/g1.files
+{
+bash $D/g1passes.sh s322 f7e60625b3cbeed6cf2a7bf92e19777f59fb75ae
+bash $D/g1passes.sh s323 a9b015557bb089e05ef872270973201450b3e215
+bash $D/g1passes.sh s324 4a66b7ce2d3826cbf7e4709e8851d6550af49f2b
+echo "-- control: impossible sprint s999"
+bash $D/g1passes.sh s999 4a66b7ce2d3826cbf7e4709e8851d6550af49f2b
+} > $D/g1.out 2>&1
+echo done

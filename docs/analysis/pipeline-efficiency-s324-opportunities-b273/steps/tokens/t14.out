@@ -1,0 +1,11 @@
+s324 spawns whose system prompt carries an embedded role contract (>5 KB over base): 1369 of 1412 cost $5m 117.5
+  adversary                n  234 $  36.6  mean tokens  13831
+  remediator               n  387 $  30.5  mean tokens  12520
+  qa                       n  135 $  14.1  mean tokens  15371
+  dev                      n  114 $   9.2  mean tokens  12840
+  architect                n   90 $   6.8  mean tokens   6373
+  code-reviewer            n   74 $   5.6  mean tokens  13815
+  gate-adjudicator         n   74 $   4.6  mean tokens   6728
+  tea                      n   77 $   3.7  mean tokens   4552
+  pm                       n   46 $   1.6  mean tokens   6156
+  ops                      n   18 $   1.4  mean tokens   5020

@@ -1,0 +1,13 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+{
+echo "== REVIEW SEAT HUNG"; grep -n 'REVIEW SEAT HUNG' core/scripts/wait-for-deliverable.sh | head -4 | cut -c1-170
+echo "== shard-header repair refusal"; grep -n -i -E 'repair.*shard-header|shard-header.*repair' core/scripts/wait-for-deliverable.sh | head -4 | cut -c1-200
+echo "== kind-vocabulary"; grep -n -i 'kind-vocabulary\|kind vocab' core/scripts/strategy-self-check.sh | head -4 | cut -c1-160
+echo "== strategy-rows --bind/--check-strategy"; grep -n -E '^\s*--(bind|check-strategy|rows)\)' core/scripts/strategy-rows.sh | head -5 | cut -c1-140
+echo "== per-round commit refusal"; grep -rn -l 'uncommitted' core/scripts/partition-document.sh core/scripts/join-remediator-shards.sh 2>/dev/null | head; grep -n -i 'round M-1\|previous round.*uncommitted\|uncommitted' core/scripts/join-remediator-shards.sh | head -3 | cut -c1-170
+echo "== gen-round-briefs repair lanes path"; grep -n -E 'rounds/|shards/' core/scripts/gen-round-briefs.sh | head -6 | cut -c1-170
+echo "== derived-map vs full map in step text for later passes"; grep -n -i 'derived-map' core/skills/ai-dlc/steps/_gate-procedures.md | head -6 | cut -c1-200
+echo "== 25% rewrite rule"; grep -rn -i '25%' core/scripts/validate-adversarial-convergence.sh | head -4 | cut -c1-200
+echo "== BL ids status in backlog"; for b in BL-695 BL-811 BL-911 BL-398 BL-550 BL-1175 BL-1005; do echo "-- $b"; grep -n -m2 -E "^#+ .*$b|^- \*\*$b|^\*\*$b" docs/backlog.md | cut -c1-200; done
+} > $D/k2.out 2>&1

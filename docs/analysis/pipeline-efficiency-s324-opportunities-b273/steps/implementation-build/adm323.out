@@ -1,0 +1,36 @@
+sprint 323 files scanned 1157 REFUSED results 145 ADMITTED results 16 never-token control 0
+distinct (unit,predicate line) 139  units 31
+by day {'2026-11-18': 137, '2026-11-19': 8}
+by role {'dev-escalated': 40, 'qa': 58, 'code-reviewer-escalated': 16, 'dev': 17, 'lead': 9, 'code-reviewer': 1, 'adversary': 2, 'pm': 1, 'tea': 1}
+11-18T13:05 11-18T13:40 n=8 span_min=34 dev-escalated Re-dispatch 1.1 escalated life=70
+11-18T14:16 11-18T14:16 n=1 span_min=0 qa 4.1 serial QA life=5
+11-18T14:17 11-18T14:32 n=11 span_min=16 code-reviewer-escalated 1.1 g1 cross reviewer life=21
+11-18T14:33 11-18T14:44 n=5 span_min=12 dev 4.1 rework: wrapped run life=33
+11-18T14:44 11-18T17:26 n=19 span_min=162 dev-escalated 1.1 rework: 4 findings life=323
+11-18T14:45 11-18T19:27 n=44 span_min=282 qa 3.1 QA pass 2 life=290
+11-18T15:27 11-18T21:07 n=7 span_min=340 ?  
+11-18T20:18 11-18T20:18 n=2 span_min=0 qa 1-1 g2 cross life=13
+11-18T20:18 11-18T20:18 n=1 span_min=0 qa 1-1 g2 part 1 life=3
+11-18T20:18 11-18T20:18 n=1 span_min=0 qa 1-1 g2 part 2 life=9
+11-18T21:14 11-18T21:14 n=2 span_min=0 dev-escalated Story 1.4 dev life=90
+11-18T21:15 11-18T21:15 n=1 span_min=0 dev-escalated Story 1.2 dev life=41
+11-18T21:23 11-18T21:32 n=5 span_min=9 dev-escalated Story 5.2 dev life=209
+11-18T21:24 11-18T21:43 n=5 span_min=19 dev-escalated Story 1.3 dev life=88
+11-18T21:36 11-18T21:37 n=2 span_min=1 code-reviewer-escalated 1.3 gate-1 serial review life=13
+11-18T21:50 11-18T21:50 n=1 span_min=0 code-reviewer-escalated 5.2 g1 cross review life=8
+11-18T21:53 11-18T21:53 n=1 span_min=0 code-reviewer-escalated 1.4 g1 cross review life=21
+11-18T22:01 11-18T22:01 n=1 span_min=0 code-reviewer-escalated 1.2 g1 serial review life=12
+11-18T22:08 11-18T22:15 n=5 span_min=7 qa 1.3 gate 2 QA serial life=17
+11-18T22:10 11-18T22:25 n=11 span_min=15 dev 1.2 dev rework AC11d arms life=19
+11-18T22:11 11-18T22:11 n=1 span_min=0 code-reviewer 5.2 g1 p2 serial review life=3
+11-18T22:41 11-18T22:41 n=1 span_min=0 qa 5.2 QA cross life=21
+11-18T22:47 11-18T22:47 n=1 span_min=0 qa 1.4 QA cross life=10
+11-18T22:49 11-18T22:49 n=1 span_min=0 qa 1.2 QA cross life=18
+11-19T04:17 11-19T04:17 n=1 span_min=0 adversary Sprint adversarial pass 2 life=18
+11-19T13:12 11-19T13:12 n=1 span_min=0 qa Gate-2 QA story 2.1 life=8
+11-19T15:46 11-19T15:47 n=2 span_min=0 ?  
+11-19T16:08 11-19T16:08 n=1 span_min=0 adversary Sprint-level adversarial pass life=15
+11-19T17:24 11-19T17:24 n=1 span_min=0 pm pm 1 life=1
+11-19T17:28 11-19T17:28 n=1 span_min=0 dev dev 1 life=6
+11-19T17:50 11-19T17:50 n=1 span_min=0 tea tea 1 seat life=4
+sum first-to-last refused span (lower bound agent-min): 897

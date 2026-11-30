@@ -1,0 +1,39 @@
+adversary by binding; LONG = 45 min
+sprint | binding | spawns | median min | p90 min | min/call | sum h | $ | $/spawn | over LONG
+s322 | sonnet/high | 124 | 11.7 | 61.5 | 0.48 | 45.3 | 359 | 2.89 | 19
+s322 | opus/medium | 1 | 8.3 | 8.3 | 0.13 | 0.1 | 3 | 2.84 | 0
+s323 | opus/medium | 149 | 5.6 | 11.6 | 0.17 | 17.1 | 319 | 2.14 | 1
+s324 | opus/medium | 234 | 4.3 | 7.8 | 0.15 | 18.6 | 436 | 1.86 | 0
+
+adversary and remediator by pass kind (spawns, hours, $)
+s322 architecture: adversary:p1 n5 2.9h $21; adversary:p2 n5 2.8h $21; adversary:p3 n5 0.7h $8; remediator:other n4 0.6h $7; remediator:p1 n4 0.3h $3; remediator:p2 n9 0.3h $5; remediator:p3 n3 0.1h $2
+s322 bug-investigation: adversary:other n1 0.1h $2; remediator:other n2 0.1h $2; remediator:p2 n1 0.1h $1
+s322 carry-over-evaluation: adversary:p1 n8 5.6h $42; adversary:p2 n9 4.8h $43; adversary:p3 n7 1.3h $13; remediator:other n17 2.1h $24; remediator:p1 n8 0.5h $7; remediator:p2 n7 5.9h $5
+s322 gate-validation[architecture]: remediator:other n5 1.1h $10
+s322 gate-validation[bug-investigation]: adversary:other n1 0.1h $1
+s322 gate-validation[requirements]: remediator:other n1 0.1h $1
+s322 implementation: adversary:other n3 0.4h $4; remediator:other n1 0.1h $1; remediator:p1 n1 0.1h $2; remediator:p2 n1 0.0h $1
+s322 requirements: adversary:p1 n10 11.8h $65; adversary:p2 n10 2.5h $22; adversary:p3 n10 2.0h $19; adversary:p4 n10 1.5h $15; remediator:other n37 10.0h $44; remediator:p1 n1 0.4h $5; remediator:p2 n5 0.3h $5
+s322 sprint-review: adversary:other n1 0.1h $3; remediator:other n2 0.2h $3
+s322 stories-test-strategy: adversary:elicit n7 5.8h $44; adversary:other n6 0.9h $13; adversary:p1 n7 0.6h $6; adversary:p2 n13 1.3h $16; adversary:p3 n7 0.2h $4; remediator:elicit n6 0.3h $5; remediator:other n33 3.8h $40; remediator:p2 n12 0.4h $6
+s323 architecture: adversary:elicit n5 0.7h $12; adversary:p1 n5 1.0h $19; adversary:p2 n5 0.9h $14; remediator:elicit n5 0.4h $7; remediator:other n12 1.2h $19; remediator:p1 n5 0.2h $4; remediator:p2 n1 0.2h $2
+s323 carry-over-evaluation: adversary:elicit n5 0.7h $13; adversary:p1 n4 0.8h $18; adversary:p2 n5 0.7h $14; adversary:p3 n4 0.4h $7; remediator:elicit n4 0.3h $5; remediator:other n17 2.2h $42; remediator:p1 n4 0.6h $11; remediator:p2 n6 0.3h $5; remediator:p3 n1 0.1h $0
+s323 gate-validation[architecture]: remediator:p2 n1 0.0h $0
+s323 gate-validation[carry-over-evaluation]: remediator:other n1 0.0h $0
+s323 gate-validation[sprint-review]: remediator:other n1 0.0h $0
+s323 gate-validation[stories-test-strategy]: adversary:other n9 0.7h $15; remediator:other n3 0.4h $4
+s323 requirements: adversary:elicit n16 1.3h $25; adversary:p1 n15 1.6h $28; adversary:p2 n15 1.1h $22; remediator:elicit n16 0.9h $14; remediator:other n75 4.4h $76; remediator:p2 n2 0.4h $6; remediator:p3 n1 0.2h $4; remediator:p4 n1 0.1h $1; remediator:p5 n1 0.1h $1; remediator:p6 n1 0.1h $2
+s323 sprint-review: adversary:other n2 0.4h $10; adversary:p2 n1 0.3h $8; remediator:other n1 0.0h $0; remediator:p2 n1 0.1h $3
+s323 stories-test-strategy: adversary:elicit n19 1.9h $41; adversary:other n38 4.5h $69; adversary:p2 n1 0.1h $2; remediator:elicit n3 0.3h $4; remediator:other n79 4.5h $75; remediator:p2 n16 0.5h $9
+s324 architecture: adversary:elicit n7 1.4h $25; adversary:p1 n7 0.8h $19; adversary:p2 n7 0.6h $15; adversary:p3 n7 0.5h $13; adversary:p4 n7 0.5h $12; remediator:elicit n8 0.4h $6; remediator:other n34 2.1h $32; remediator:p2 n10 0.2h $4; remediator:p3 n4 0.1h $2; remediator:p5 n1 1.2h $2
+s324 carry-over-evaluation: adversary:elicit n8 0.5h $11; adversary:other n8 0.6h $12; adversary:p2 n1 0.1h $3; remediator:other n45 2.0h $29; remediator:p2 n1 0.0h $1
+s324 gate-validation[architecture]: remediator:other n1 0.1h $1; remediator:p2 n1 0.1h $2; remediator:p4 n1 0.1h $1
+s324 gate-validation[implementation]: adversary:elicit n2 0.2h $4; adversary:p2 n1 0.1h $2; adversary:p3 n5 0.5h $10; adversary:p4 n4 0.2h $7; adversary:p5 n5 0.2h $4; remediator:elicit n1 0.1h $1; remediator:other n17 1.7h $15; remediator:p1 n2 0.1h $2; remediator:p2 n2 0.0h $1; remediator:p3 n1 0.1h $1
+s324 gate-validation[requirements]: remediator:other n13 0.2h $4
+s324 gate-validation[sprint-review]: adversary:other n1 0.2h $5; remediator:other n3 0.1h $2
+s324 gate-validation[stories-test-strategy]: adversary:p3 n9 0.6h $13; adversary:p5 n4 0.2h $5; remediator:other n3 0.0h $1
+s324 implementation: adversary:other n14 1.0h $20; adversary:p1 n1 0.2h $3; adversary:p2 n1 0.2h $5; adversary:p5 n1 0.1h $2; remediator:other n12 0.7h $15
+s324 pre-step: adversary:elicit n10 0.9h $17
+s324 requirements: adversary:other n20 1.9h $38; remediator:elicit n1 0.1h $2; remediator:other n36 1.7h $26; remediator:p2 n2 0.1h $1
+s324 sprint-review: remediator:other n4 0.0h $1
+s324 stories-test-strategy: adversary:elicit n19 1.5h $38; adversary:other n19 1.7h $41; adversary:p1 n9 0.6h $18; adversary:p2 n28 1.8h $53; adversary:p3 n19 0.9h $25; adversary:p4 n7 0.4h $11; adversary:p5 n3 0.2h $5; remediator:other n128 5.5h $96; remediator:p1 n7 0.3h $4; remediator:p2 n33 0.5h $12; remediator:p3 n11 0.2h $4; remediator:p4 n5 0.4h $3

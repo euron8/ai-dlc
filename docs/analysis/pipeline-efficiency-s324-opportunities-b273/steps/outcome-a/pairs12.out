@@ -1,0 +1,57 @@
+===== 1-2-qa-validation.md 286 lines
+9: ## Verdict
+10: NEEDS_REWORK
+16: | 1 | NEEDS_REWORK |
+37: shard-verdict: NEEDS_REWORK
+54: ### Critical (must fix before PASS)
+58: ### Important (should fix, can be follow-up)
+60: #### Hand-authored external-read stubs carry no captured response shape or provenance
+61: Class: TEST
+64: Instances: `Chain.quote` default (`word(QUOTE) + "00" * 96`, a four-word return for a quoter that returns amountOut and gasEstimate, with QUOTE = 4 * 10**22 invented; the cited planning docs record the quoter address only, not a raw return); `Chain.slot0` default (`word(SQRT) + "00" * 96`: SQRT is the probe's captured sqrtPriceX
+100: ### Critical (must fix before PASS)
+104: ### Important (should fix, can be follow-up)
+110: #### AC21 `raises` arm has no committed mutation capture
+114: #### Early-exit-above-emission sweep and fixture-shape exemption (recorded, no defect)
+146: ### Critical (must fix before PASS)
+150: ### Important (should fix, can be follow-up)
+156: #### AC2 replacement comment over-claims sign-nothing coverage
+192: ### Critical (must fix before PASS)
+196: ### Important (should fix, can be follow-up)
+275: ### Critical (must fix before PASS)
+279: ### Important (should fix, can be follow-up)
+===== 1-2-qa-validation-p2.md 284 lines
+9: ## Verdict
+10: NEEDS_REWORK
+16: | 1 | NEEDS_REWORK |
+18: | 3 | NEEDS_REWORK |
+37: shard-verdict: NEEDS_REWORK
+65: ### Critical (must fix before PASS)
+69: ### Important (should fix, can be follow-up)
+71: #### Matic HODL control hand-authors three external-read stubs with no provenance or named exemption
+72: Class: TEST
+86: Instances: `quote = MagicMock(dst_amount=1, tx_to="0xrouter", tx_data="0xdead")` (line 315);
+120: ### Critical (must fix before PASS)
+124: ### Important (should fix, can be follow-up)
+138: shard-verdict: NEEDS_REWORK
+158: ### Critical (must fix before PASS)
+162: ### Important (should fix, can be follow-up)
+164: #### Re-scoped S324 fixtures stand in for the slot0 and V4 quoter reads with hand-authored words, no provenance or named exemption
+165: Class: TEST
+171: Instances: `rebalancer/tests/test_s321_offramp_native_sizing.py:334` (slot0 word), `:336` (quoter word); `rebalancer/tests/test_s318_1_2_offramp_hodl_sweep.py:316` (slot0 stand-in `2**96`). Pre-base, not in this story's diff and so not counted: `test_s321_offramp_native_sizing.py:201` (SQRT_WORD) and lines 441/448 (1inch MagicMo
+207: Scope: this shard scores the cross-owned items. Part 1 and part 3 each carry one Important finding (`1.md`, `3.md`: the hand-authored external-read stub defect class, carried from pass 1 and still open at sibling sites). Those findings stand as those parts' findings and are not re-scored here; the merge takes the worst shard ver
+273: ### Critical (must fix before PASS)
+277: ### Important (should fix, can be follow-up)
+===== 1-2-qa-validation-p3.md 322 lines
+9: ## Verdict
+57: ### Critical (must fix before PASS)
+61: ### Important (should fix, can be follow-up)
+67: #### Default presend delta is built by `delta()`, not captured
+124: ### Critical (must fix before PASS)
+128: ### Important (should fix, can be follow-up)
+134: #### Replay scripts need an undocumented backup-path argument
+163: ### Critical (must fix before PASS)
+167: ### Important (should fix, can be follow-up)
+198: ### Critical (must fix before PASS)
+202: ### Important (should fix, can be follow-up)
+310: ### Critical (must fix before PASS)
+314: ### Important (should fix, can be follow-up)

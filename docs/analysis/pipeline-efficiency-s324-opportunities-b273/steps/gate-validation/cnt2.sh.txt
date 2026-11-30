@@ -1,0 +1,7 @@
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-gate-validation.nYCs5I
+for s in 322 323 324; do
+f=$D/gcalls$s.out
+echo "sprint $s: checkpoint-record-calls=$(/usr/bin/grep -c 'gate-checkpoint.sh.* record' $f) snapshot-update=$(/usr/bin/grep -c 'snapshot-update' $f) verdict.sh=$(/usr/bin/grep -c 'verdict.sh' $f) validate-gate-adjudication=$(/usr/bin/grep -c 'validate-gate-adjudication' $f)"
+done
+# validators invoked per sprint: count Bash calls in gate windows naming validate-*.sh (from gatetab)
+for s in 321 322 323 324; do /usr/bin/awk -v s=$s '$1==s && $2!="handoff" {v+=$12; b+=$10} END {print "sprint",s,"bash=",b,"validate-calls=",v}' $D/gatetab.out; done

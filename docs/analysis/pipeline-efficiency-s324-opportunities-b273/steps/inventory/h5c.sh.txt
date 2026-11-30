@@ -1,0 +1,31 @@
+T=/Users/n8/git/ai-dlc-wt-273-efficiency
+cd $T
+echo "--route"; /usr/bin/grep -nE 'validation_intensity|[Ii]ntensity' core/skills/ai-dlc/steps/route.md | head -8 | cut -c1-160
+echo "--route 3 stories"; /usr/bin/grep -nE 'three|full' core/skills/ai-dlc/steps/route.md | head -6 | cut -c1-160
+echo "--era restart"; /usr/bin/grep -rnE 'era-restart' core/scripts | head -6 | cut -c1-140
+echo "--per-round commit"; /usr/bin/grep -rlE 'per-round|round-commit|one commit after' core/scripts | head -5
+echo "--fence"; ls core/scripts | /usr/bin/grep -E 'fence|record-mech|requirements-bookkeeping|gen-round|planning'
+echo "--kind vocab"; /usr/bin/grep -rlE 'Kind vocab|kind-vocab|KIND_VOC' core/scripts core/skills/ai-dlc/steps | head
+echo "--stories-p"; /usr/bin/grep -nE 'self-check|selfcheck' core/skills/ai-dlc/steps/stories-test-strategy.md | head -4 | cut -c1-140
+echo "--coe final pass"; /usr/bin/grep -nE 'one final|final adversary|final pass' core/skills/ai-dlc/steps/carry-over-evaluation.md | head -4 | cut -c1-140
+echo "--arch scripts"; ls core/scripts | /usr/bin/grep -E 'arch|spine|snapshot'
+echo "--j3 deferred ctrl"; /usr/bin/grep -c 'J3' core/scripts/validate-adversarial-convergence.sh
+echo "--sp check carry"; /usr/bin/grep -nE 'g1_after_g3|g2_after_g3' core/scripts/gate-transition.sh | head -6 | cut -c1-120
+echo "--route-g3"; /usr/bin/grep -nE 'route-g3|gate1-rerun' core/scripts/partition-review-diff.sh | head -5 | cut -c1-120
+echo "--GATE2-SKIP"; /usr/bin/grep -nE 'GATE2-SKIP|GATE1-SKIP' core/scripts/partition-review-diff.sh core/scripts/gate-transition.sh | head -6 | cut -c1-120
+echo "--prior_file"; /usr/bin/grep -nE 'prior_file\(\)|gate: skip' core/scripts/gate-transition.sh | head -5 | cut -c1-120
+echo "--impl gate2 para"; /usr/bin/grep -nE 'GATE2-SKIP' core/skills/ai-dlc/steps/implementation.md | head -3 | cut -c1-140
+echo "--prereviewer"; ls core/team-roles/pre-reviewer.md; /usr/bin/grep -nE 'pre-reviewer' core/team-roles/dev.md | head -3 | cut -c1-140; /usr/bin/grep -nE 'pre-reviewer' core/skills/ai-dlc/steps/implementation.md | head -2 | cut -c1-140
+echo "--template"; /usr/bin/grep -nA4 '"pre-reviewer"' templates/settings.json.template | head -8
+echo "--I22"; /usr/bin/grep -nE 'pre-reviewer' scripts/validate-enforcement-map.sh | head -3 | cut -c1-140
+echo "--settings-merge"; /usr/bin/grep -nE 'prior-template|replaced' core/skills/ai-dlc-update/reconcile/settings-merge.sh | head -4 | cut -c1-140
+echo "--HE strict"; /usr/bin/grep -nE 'HE_STRICT_TIER|head-missing' core/scripts/validate-handoff-evidence.sh | head -5 | cut -c1-120
+echo "--capture commit"; /usr/bin/grep -nE 'capture commit|capture-commit' core/scripts/validate-handoff-evidence.sh | head -3 | cut -c1-120
+echo "--step elapsed consumer"; /usr/bin/grep -cE 'step elapsed' core/git-hooks/pre-push; /usr/bin/grep -nE 'PRESUITE_UNITS' core/git-hooks/pre-push | head -2 | cut -c1-120
+echo "--consumer-presuite fixture"; ls core/fixtures/consumer-presuite-steps | head -3
+echo "--layer entries memo"; /usr/bin/grep -nE 'memo|ls-files' core/scripts/validate-layer-entries.sh | head -6 | cut -c1-120
+echo "--spawn ledger effjoin"; /usr/bin/grep -nE 'effjoin|pin_key_memo' core/scripts/validate-spawn-ledger.sh | head -5 | cut -c1-120
+echo "--probe_effort"; /usr/bin/grep -nE 'probe_effort' core/scripts/validate-spawn-ledger.sh | head -3 | cut -c1-120; /usr/bin/grep -c 'pin_key' core/scripts/validate-spawn-ledger.sh
+echo "--wait-for-deliv"; /usr/bin/grep -nE '\-\-check-part|\-\-mark-repair' core/scripts/wait-for-deliverable.sh | head -3 | cut -c1-120
+echo "--admission"; /usr/bin/grep -rlE 'pytest_admission|admission' core/skills/ai-dlc/steps | head -3
+echo "--PRESUITE hook count"; /usr/bin/grep -cE 'layer entries|layer-entries' core/git-hooks/pre-push

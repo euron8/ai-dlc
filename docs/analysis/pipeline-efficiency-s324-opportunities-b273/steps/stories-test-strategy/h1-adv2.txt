@@ -1,0 +1,43 @@
+1:== stories-adversarial-p1
+4:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+39:### F-1 — MAJOR — AC3/AC4 have the ADRs attribute the preflight-before-quote order to answer (b), and never cite answer (i) "Amend the order", which is the answer that decided it
+42:== stories-adversarial-p2
+45:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+76:findings_critical_prior_scope 0: no CRITICAL this pass, so no divergence. All five pass-1 findings are repaired, and the repair added no blocking defect. Two MINORs are recorded.
+79:## Repair verification (pass-1 findings, one by one)
+83:== stories-adversarial-p3
+86:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+117:findings_critical_prior_scope 0: no CRITICAL this pass, so there is no divergence. Both pass-2 MINORs and the fan-in's cross F-1 edit to AC6 are repaired, and the repair added no defect. The pass is clean.
+124:== stories-adversarial-p4
+127:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+156:findings_critical_prior_scope 0; no divergence. The p3 repair to this story is one inserted sentence in AC5, and it is repaired correctly. Verdict EXIT_CONDITION_MET: 0 CRITICAL, 0 MAJOR, 0 MINOR.
+163:- p3 held shard 05 F-1 (MINOR: AC5 did not name the sibling stale comment at `infra/bin/graph.ts:125`): **repaired**.
+165:== stories-adversarial-p5
+168:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+200:First line: 0 CRITICAL (0 prior-scope, so no divergence), 0 MAJOR, 2 MINOR. This is the verification pass named in `324-stories-resolution-p4.md` (REOPEN_AFTER_MET). The p4 repair to story 3.1 is three insertions into AC12 (li
+204:### F-1 — MINOR — AC12's new forward note says 3.2 AC15 removes the path "from the schema"; 3.2 AC12 does that, as 3.1's own AC4 already states
+206:== test-strategy-adversarial-p1
+209:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+234:## Probes run (not findings)
+247:== test-strategy-adversarial-p2
+250:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+272:findings_critical_prior_scope is 0: no divergence. Span reviewed: lines 114-254 of the real document (read-only), sha `ed1c8eec`. Review focus: correctness only (AC-to-case mapping, a command per case at its level, execution o
+281:- No pass-1 finding cited this span: pass-1 shards 2 (lines 114-140) and 3 (section 3) recorded zero findings, and cross F-1 to F-4 cite sections 4, 5, 7 and 8 only. Nothing here is owed a repair verdict.
+288:== test-strategy-adversarial-p3
+291:First line: 0 CRITICAL (0 prior-scope, so no divergence); 4 blocking MAJOR, above the ceiling of 3, so EXIT_CONDITION_NOT_MET. The next repair closes all four with two edits to `test-strategy.md`: schedule story 5.9 in section
+295:## Probes (not findings)
+303:### Pass-2 findings, repair status
+306:- p2 F-2 MINOR (2b/3/3b placement versus step 13's "(d) is the final act"): **repaired**. Line 289 places the gates "between steps 7 to 11 and step 13" and runs 3b "before step 13".
+308:- p2 F-2 MINOR (5.8-AC7 never checks the record-and-watch statement): **repaired**. The row now adds "states that absence closes it as record-and-watch (reviewer-read)".
+329:== test-strategy-adversarial-p4
+332:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+355:findings_critical_prior_scope is 0: no divergence. Verification pass after the capped p3 (NOT_MET), resolved by `test-strategy-resolution-p4.md` (CHANGE_APPROACH). Span reviewed: lines 1-152 of the real document, read-only, at
+359:### F-1 — MINOR — Line 7 explains the HEAD generator's 242 rows only by the Dev Agent Record bullets, but the HEAD run also drops 1.2's lettering, and line 3 says the 18 stories' tables are empty when all 18 are already bound
+366:- Why MINOR: no acceptance criterion loses a case, and the bound tables agree with section 6 row for row. It matters only to section 8 item 10's choice (out of this span): re-running `--rows` and rebinding would also unletter 
+369:## Repair review (pass-3 findings)
+370:== test-strategy-adversarial-p5
+373:Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+395:First line: 0 CRITICAL (0 prior-scope, so no divergence), 0 MAJOR, 0 MINOR on lines 295-350. The CUT_SCOPE resolution recorded in `test-strategy-resolution-p5.md` is honest. Inside this span it removed exactly the ` and 2.3 AC
+403:## Repair status of pass-4 findings in this span
+405:- **p4 shard 5 F-1 (CRITICAL): the section-4 part (line 320) is repaired.** Step 5 is "Pre-merge predicates and staged artifacts", and it no longer stages the 2.3 AC17 MonitoringStack `cdk diff`. It still stages the 2.1 AC5 Se
+406:- No other p4 finding cites section 4. The p4 shard for this span (lines 76-86 of `test-strategy-adversarial-p4.md`) reported 0 findings, so nothing else here was owed a repair.

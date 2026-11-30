@@ -1,0 +1,17 @@
+== s321 handoffs 12 (completed 12) minutes sum 196.6 median 8.2 | push-call minutes 22.9 | calls sum 278 median 18.5 | guard fires 1 | Agent calls 0 | TaskStop 16 | beats 4 | advisor 17 | snapshot-update 7 | compactions inside 2 | human turns 5
+== s322 handoffs 6 (completed 6) minutes sum 573.7 median 46.5 | push-call minutes 59.8 | calls sum 1242 median 47.0 | guard fires 21 | Agent calls 52 | TaskStop 12 | beats 57 | advisor 11 | snapshot-update 170 | compactions inside 8 | human turns 20
+== s323 handoffs 4 (completed 4) minutes sum 35.8 median 7.4 | push-call minutes 7.9 | calls sum 102 median 23.5 | guard fires 3 | Agent calls 0 | TaskStop 14 | beats 1 | advisor 4 | snapshot-update 18 | compactions inside 0 | human turns 0
+== s324 handoffs 13 (completed 13) minutes sum 144.1 median 9.6 | push-call minutes 32.5 | calls sum 384 median 23 | guard fires 15 | Agent calls 0 | TaskStop 5 | beats 3 | advisor 18 | snapshot-update 63 | compactions inside 3 | human turns 3
+    (324, '5ccc89cc', 12.0, True, 2.6, 1, {'calls': 20, 'beat': 1, 'TaskStop': 1, 'snap': 3, 'advisor': 1})
+    (324, '5eb61aa1', 10.6, True, 1.8, 1, {'calls': 12, 'snap': 2, 'advisor': 1})
+    (324, '02774920', 0.5, True, 0.0, 0, {'calls': 5, 'snap': 1})
+    (324, '6192971c', 32.3, True, 3.7, 4, {'calls': 50, 'snap': 5, 'beat': 1, 'advisor': 1, 'compaction': 1, 'guard_fire': 1})
+    (324, 'a8a5d24b', 10.1, True, 1.2, 3, {'calls': 50, 'snap': 7, 'advisor': 3, 'compaction': 1, 'guard_fire': 1})
+    (324, 'b650149b', 2.5, True, 0.0, 0, {'calls': 17, 'snap': 4, 'advisor': 1})
+    (324, '0b604ed6', 9.6, True, 1.4, 1, {'calls': 51, 'advisor': 2, 'snap': 6})
+    (324, 'aaafe3c2', 27.4, True, 7.2, 2, {'calls': 46, 'compaction': 1, 'TaskStop': 1, 'snap': 7, 'advisor': 1, 'guard_fire': 12, 'human': 3})
+    (324, 'd624a92f', 3.5, True, 1.3, 1, {'calls': 23, 'beat': 1, 'snap': 6, 'advisor': 1, 'TaskStop': 1})
+    (324, '07b5aa8d', 8.6, True, 7.0, 3, {'calls': 16, 'snap': 3, 'advisor': 1})
+    (324, '12199375', 7.1, True, 2.7, 2, {'calls': 15, 'snap': 2, 'advisor': 2, 'guard_fire': 1})
+    (324, 'e56cbcad', 7.6, True, 0.0, 1, {'calls': 28, 'snap': 7, 'advisor': 1})
+    (324, 'c0afdac6', 12.3, True, 3.6, 4, {'calls': 51, 'TaskStop': 2, 'snap': 10, 'advisor': 3})

@@ -1,0 +1,22 @@
+#!/bin/bash
+# val2.sh : build scratch ledger copies and run the E arms on each; results in val2.out (read the OK/FAIL lines)
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D="$S/outcome-b.Am5o9R"
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+mkdir -p "$D/copies"
+: > "$D/val2.out"
+run() { # run <label> <BL> <para> <rename> <step> <verdict> <mutation>
+  local c="$D/copies/$1.backlog.md"
+  python3 -I "$D/mk2.py" "$2" "$3" "$c" "$4" "$5" "$6" "$7" >> "$D/val2.out" 2>&1
+  { echo "=== $1 ($2, mutation $7) ledger=$c"
+    ( cd "$W" && bash scripts/validate-backlog-receipts.sh "$c" --efficiency-only --root "$W" --base origin/main > "$D/copies/$1.res" 2>&1; echo "validator-exit=$?" >> "$D/copies/$1.res" )
+    /usr/bin/grep -E '^(OK|FAIL|validate|.*FAIL: E|.*\bE\b.*(NO-|SHAPE|FELL|VALUE|OFF-STEP|STEP-AT|VERDICT)|validator-exit)' "$D/copies/$1.res" | cut -c1-420 | head -8
+  } >> "$D/val2.out" 2>&1
+}
+V512='Verdict: gate-validation[implementation] did not fall.'
+V541='-'
+V804='Verdict: stories-test-strategy fell.'
+for m in none no-script no-seat no-verdict no-cite no-tokens; do run "g512-$m" BL-512 "$D/p512.txt" 1 - "$V512" $m; done
+run g512-keepverdict BL-512 "$D/p512.txt" 0 - "$V512" none
+for m in none no-script no-seat no-cite no-tokens; do run "g541-$m" BL-541 "$D/p541.txt" 0 - "$V541" $m; done
+for m in none no-script no-seat no-verdict no-tokens bad-fell; do run "g804-$m" BL-804 "$D/p804.txt" 0 stories-test-strategy "$V804" $m; done

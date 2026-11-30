@@ -1,0 +1,29 @@
+mode pipeline
+== s321 compactions 54 | window A: n 53 median/mean/sum_s (13.1, 126.2, 6690.2) h=1.86 | calls median 3.0 mean 2.6 | window B: n 53 median/mean/sum_s (32.1, 166.7, 8834.0) h=2.45
+   postTokens median 32K mean 34K
+   window A read KB per compaction (mean): {'snapshot': 25.0, 'step': 39.3, 'digest': 20.6}
+   first-30-calls read KB per compaction (mean): {'snapshot': 26.6, 'step': 63.7, 'digest': 23.0, 'other': 11.9}
+   first-30 reads per compaction (mean count): {'snapshot': 1.04, 'step': 2.3, 'digest': 0.89, 'other': 1.26}
+   first call after reads: {'Bash': 45, 'ToolSearch': 4, 'advisor': 2, None: 1, 'Write': 1, 'ListAgents': 1}
+   advisor within first 30 calls: 49 of 54; median k 6
+== s322 compactions 72 | window A: n 71 median/mean/sum_s (34.3, 70.6, 5011.7) h=1.39 | calls median 4.5 mean 4.4 | window B: n 71 median/mean/sum_s (69.9, 126.8, 8999.6) h=2.50
+   postTokens median 23K mean 23K
+   window A read KB per compaction (mean): {'snapshot': 19.2, 'step': 13.0, 'digest': 5.9, 'other': 0.0}
+   first-30-calls read KB per compaction (mean): {'snapshot': 28.0, 'step': 37.8, 'digest': 13.7, 'other': 12.7}
+   first-30 reads per compaction (mean count): {'snapshot': 2.32, 'step': 4.32, 'digest': 1.61, 'other': 2.07}
+   first call after reads: {'Bash': 53, 'mcp__plugin_context-mode_context-mode__ctx_execute': 5, 'ToolSearch': 5, 'mcp__plugin_context-mode_context-mode__ctx_search': 4, 'mcp__advisor__consult': 2, 'Agent': 1}
+   advisor within first 30 calls: 12 of 72; median k 16.0
+== s323 compactions 134 | window A: n 134 median/mean/sum_s (50.6, 52.4, 7024.8) h=1.95 | calls median 4.0 mean 4.6 | window B: n 134 median/mean/sum_s (88.3, 115.3, 15452.3) h=4.29
+   postTokens median 45K mean 43K
+   window A read KB per compaction (mean): {'snapshot': 18.2, 'step': 16.3, 'digest': 8.4, 'other': 0.0}
+   first-30-calls read KB per compaction (mean): {'snapshot': 25.4, 'step': 48.6, 'digest': 15.5, 'other': 11.2}
+   first-30 reads per compaction (mean count): {'snapshot': 2.36, 'step': 4.47, 'digest': 1.76, 'other': 1.39}
+   first call after reads: {'Bash': 86, 'mcp__plugin_context-mode_context-mode__ctx_search': 23, 'mcp__plugin_context-mode_context-mode__ctx_execute': 15, 'mcp__advisor__consult': 4, 'ToolSearch': 4, 'TaskStop': 1}
+   advisor within first 30 calls: 98 of 134; median k 16
+== s324 compactions 89 | window A: n 88 median/mean/sum_s (54.2, 170.0, 14955.6) h=4.15 | calls median 6 mean 5.2 | window B: n 88 median/mean/sum_s (90.5, 232.3, 20442.1) h=5.68
+   postTokens median 54K mean 54K
+   window A read KB per compaction (mean): {'snapshot': 19.1, 'step': 21.4, 'digest': 14.9, 'other': 0.0}
+   first-30-calls read KB per compaction (mean): {'snapshot': 35.8, 'step': 52.7, 'digest': 21.4, 'other': 7.4, 'skill': 0.1}
+   first-30 reads per compaction (mean count): {'snapshot': 3.08, 'step': 5.36, 'digest': 1.98, 'other': 1.61, 'skill': 0.01}
+   first call after reads: {'Bash': 63, 'mcp__plugin_context-mode_context-mode__ctx_search': 12, 'mcp__advisor__consult': 6, 'mcp__plugin_context-mode_context-mode__ctx_execute': 2, 'ToolSearch': 2, None: 1}
+   advisor within first 30 calls: 80 of 89; median k 14

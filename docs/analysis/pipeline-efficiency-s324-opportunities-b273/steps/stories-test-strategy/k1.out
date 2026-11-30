@@ -1,0 +1,54 @@
+== guard: Brief: / pointer / shard-line handling
+133:#   deny arms here, THE SHARD DENY under THE SHARD LINE, THE COVER DENY beside it (a one-cross
+185:#   THE SHARD LINE -- THE ONE DEFINITION OF ITS GRAMMAR. Rule 28 splits a dispatch into one
+189:#     shard: <i>/<N> <part-key>      1 <= i <= N, both integers
+208:#   bytes), and that wins over every other shard line in the brief, so a repeated line cannot
+235:#   Nothing here corrects or annotates a shard line, and nothing judges whether a scope is ONE
+377:# BRIEF EXPANSION: a prompt line `Brief: <path>` names a brief file the lead rendered with render-brief.sh. The FIRST such line
+385:  l="$(printf '%s\n' "$p" | grep -m1 '^Brief:')" || return 0
+386:  f="${l#Brief:}"; f="$(printf '%s' "$f" | tr -d '`' | sed -E 's/^[[:blank:]]+//; s/[[:blank:]]+$//')"
+860:# THE SHARD LINE, parsed per the grammar in the CONTRACT header. The prompt goes in on a PIPE,
+870:# can print what was claimed. One such line wins over every other line in the brief: a second,
+976:# tool_use_id (or its dispatch name when that differs from its role). Read with THE SHARD LINE's
+983:# This is a record of INTENT written from the brief: validate-spawn-ledger.sh decides whether the
+1222:  # dispatched carries a valid shard line, so a set built only for an invalid CURRENT line would be
+1411:      _dg_msg="${_dg_msg:+$_dg_msg }Sprint ${SPAWN_SPRINT} has spawn-ledger rows recorded \`shard: invalid-exception\` that are neither remediated by a sharded re-dispatch nor named and remediated by an OVERRIDDEN e
+1419:# THE SHARD DENY (see THE SHARD LINE in the CONTRACT header). A SHARDABLE role dispatched under an invented serial exception is
+1434:      dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch, because its brief declares a serial exception that is not one of Rule 28's four: \"shard: ${SPAWN_SHARD_RAW}\". \`${ROLE}\` is a shardable role, 
+1550:        _dg_cm="$(dg_cover_missing "$SPAWN_SHARD" 2>/dev/null)" || _dg_cm=""
+1553:          dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch, because its brief declares the ONE cross agent of the dispatch (\"shard: ${SPAWN_SHARD}\") and its ordinal list omits part(s) ${_dg_cm} of 1.
+1562:# SUBJECT: `code-reviewer`, `code-reviewer-escalated` or `qa` with a parsed shard line, or a
+1566:# THE SHARD LINE awk.
+1596:# A SHARDED gate-adjudicator (`shard: <i>/<N> implementation`, _gate-procedures.md) is judged as
+1611:    none*) dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` gate dispatch at ${DG_GP_STEP}, because its brief declares \"shard: ${SPAWN_SHARD}\". An implementation gate dispatches a reviewer or QA as \`shard: 1
+1981:     # The brief shard line, canonicalised; null when absent, repeated or unparseable. The KEY
+== which core releases touched the guard since 0.1235
+821023247 0.1276.0: STORY-BIND and strategy ids fixed for graph; round briefs skip a bound role file (BL-1258, BL-1259, BL-1187, BL-1005, BL
+786978878 0.1270.0: every gate that runs gate validation closes through the gate program; Checks 12/14/15 lose the hand path (BL-819, BL-118
+03ad3135d 0.1205.0: after a compaction the lead re-reads only the step-file section it needs, efficiency scripts price cache writes by tier,
+809921d2b 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scr
+2e9d17262 0.1190.0 — batch 261: E7d — teammates start with their role contract in hand: role text in the agent definition, bound through a s
+08d9c6b3d 0.1189.0 — batch 261: bundle A — implementation stops waiting on suite admission, fixtures drive their subjects in process, the an
+976538ed9 0.1055.0 — batch b254: BL-976 PARTIAL, the dispatch guard refuses an adversary brief naming a shard directory the merge will refus
+643447869 0.1052.0 — batch b254: BL-819 PARTIAL, the dispatch guard refuses a lead brief with no Deliverable line so the In-Flight row is ho
+0443bfbfe 0.1006.0 — batch b250: BL-913 PARTIAL, gate-transition.sh runs one implementation gate's checks and writes its plan; the era-gated
+1809d8589 0.1000.0 — batch b249: BL-538 progress, a wide adversarial, elicitation or sharded party round is run by one foreground round-disp
+== party round in gen-round-briefs (round kinds)
+11:#   review       adversary briefs;  join flag `--shard-header convergence`
+12:#   elicitation  adversary briefs;  join flag `--shard-header elicitation`
+13:#   repair       remediator briefs; NO header flag (a repair record carries no provenance block, so the header check can
+0
+== --help in gen-round-briefs
+4:# Usage: gen-round-briefs.sh --round review|elicitation|repair --axis files|sections --sprint <N> --artifact <name>
+== wait-for-deliverable REVIEW SEAT HUNG and --shard-header refusal
+248:#                      the In-Flight row's `dispatched-at`. No single ledger row: exit 64.
+254:#   --mark-repair      the same for a repair record: `repair-complete: serial <pass> sha=<hex>`.
+257:#   --complete-repair  the same, keyed on `repair-complete: serial ` -- the serial
+444:# `repair-complete: serial ` and ONLY that. The serial remediator closes with `--mark-repair
+445:# <record> <pass>`, which seals `repair-complete: serial <pass> sha=<hex>` exactly as --mark seals
+446:# a seat file; a bare `repair-complete: serial <pass>` is a legacy marker and settles as before.
+485:# directory (core/scripts/, scripts/ai-dlc/). A MISSING SIBLING IS REFUSED AT ARMING (exit 64,
+568:# or `repair-complete: serial ` under --complete-repair), carries no carriage return, and is
+== _gate-procedures: pointer prompt / bytes of the brief
+13:`gate-validation.md` carries a one-line forwarding pointer at each procedure's
+1740:   Reply to any further messages with a pointer to the snapshot and the

@@ -1,0 +1,22 @@
+s323: later-sibling first calls (same role, start <240 s after previous same-role spawn): 829; cw beyond 6K tokens, premium over cache-read $61.9
+   remediator             n  258 call-1 cache-read share: after-recent-sibling 0.16 (n 184) | otherwise 0.0
+   gate-adjudicator       n  168 call-1 cache-read share: after-recent-sibling 0.28 (n 129) | otherwise 0.28
+   adversary              n  149 call-1 cache-read share: after-recent-sibling 0.28 (n 129) | otherwise 0.0
+   dev                    n  114 call-1 cache-read share: after-recent-sibling 0.16 (n 79) | otherwise 0.15
+   qa                     n   99 call-1 cache-read share: after-recent-sibling 0.17 (n 72) | otherwise 0.15
+   architect              n   76 call-1 cache-read share: after-recent-sibling 0.17 (n 66) | otherwise 0.0
+   tea                    n   66 call-1 cache-read share: after-recent-sibling 0.16 (n 58) | otherwise 0.15
+   code-reviewer          n   58 call-1 cache-read share: after-recent-sibling 0.17 (n 31) | otherwise 0.15
+   pm                     n   34 call-1 cache-read share: after-recent-sibling 0.17 (n 28) | otherwise 0.08
+   code-reviewer-escalated n   24 call-1 cache-read share: after-recent-sibling 0.17 (n 13) | otherwise 0.15
+s324: later-sibling first calls (same role, start <240 s after previous same-role spawn): 980; cw beyond 6K tokens, premium over cache-read $47.2
+   remediator             n  387 call-1 cache-read share: after-recent-sibling 0.51 (n 284) | otherwise 0.0
+   adversary              n  234 call-1 cache-read share: after-recent-sibling 0.51 (n 202) | otherwise 0.0
+   qa                     n  137 call-1 cache-read share: after-recent-sibling 0.18 (n 94) | otherwise 0.0
+   dev                    n  116 call-1 cache-read share: after-recent-sibling 0.38 (n 86) | otherwise 0.0
+   architect              n   90 call-1 cache-read share: after-recent-sibling 0.44 (n 78) | otherwise 0.0
+   tea                    n   77 call-1 cache-read share: after-recent-sibling 0.37 (n 68) | otherwise 0.0
+   code-reviewer          n   75 call-1 cache-read share: after-recent-sibling 0.0 (n 33) | otherwise 0.0
+   gate-adjudicator       n   74 call-1 cache-read share: after-recent-sibling 0.0 (n 28) | otherwise 0.0
+   pm                     n   46 call-1 cache-read share: after-recent-sibling 0.4 (n 37) | otherwise 0.0
+   sm                     n   40 call-1 cache-read share: after-recent-sibling 0.62 (n 36) | otherwise 0.16

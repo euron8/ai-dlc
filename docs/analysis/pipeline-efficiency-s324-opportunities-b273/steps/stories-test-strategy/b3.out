@@ -1,0 +1,16 @@
+{'sprint': '321', 'bucket': 'pipeline', 'step': 'gate-validation[stories-test-strategy]', 'active_h': '0.506', 'agent_wait_h': '0.0', 'op_wait_h': '0.0', 'elapsed_h': '0.506', 'compactions': '1.0', 'segments': '2.0', 'sub_active_h': '0.143', 'humans': '1.0', 'lead_tool_kb': '716.1', 'sub_hook_kb': '1.641'}
+   lead calls {'lead_sonnet_calls': '73.0'}
+{'sprint': '321', 'bucket': 'pipeline', 'step': 'stories-test-strategy', 'active_h': '8.41', 'agent_wait_h': '6.909', 'op_wait_h': '1.855', 'elapsed_h': '17.174', 'compactions': '10.0', 'segments': '5.0', 'sub_active_h': '60.516', 'humans': '12.0', 'lead_tool_kb': '3628.851', 'sub_hook_kb': '228.028'}
+   lead calls {'lead_qwen38flash-mlx_calls': '389.0', 'lead_sonnet_calls': '900.0'}
+{'sprint': '322', 'bucket': 'pipeline', 'step': 'gate-validation[stories-test-strategy]', 'active_h': '0.415', 'agent_wait_h': '0.0', 'op_wait_h': '0.0', 'elapsed_h': '0.415', 'compactions': '4.0', 'segments': '2.0', 'sub_active_h': '0.146', 'humans': '4.0', 'lead_tool_kb': '819.288', 'sub_hook_kb': '0.0'}
+   lead calls {'lead_qwen38flash_calls': '170.0'}
+{'sprint': '322', 'bucket': 'pipeline', 'step': 'stories-test-strategy', 'active_h': '3.83', 'agent_wait_h': '3.258', 'op_wait_h': '0.037', 'elapsed_h': '7.125', 'compactions': '8.0', 'segments': '2.0', 'sub_active_h': '15.829', 'humans': '9.0', 'lead_tool_kb': '2385.854', 'sub_hook_kb': '0.0'}
+   lead calls {'lead_qwen38flash_calls': '1158.0'}
+{'sprint': '323', 'bucket': 'pipeline', 'step': 'gate-validation[stories-test-strategy]', 'active_h': '1.288', 'agent_wait_h': '0.115', 'op_wait_h': '0.0', 'elapsed_h': '1.404', 'compactions': '8.0', 'segments': '1.0', 'sub_active_h': '1.417', 'humans': '8.0', 'lead_tool_kb': '1742.562', 'sub_hook_kb': '0.0'}
+   lead calls {'lead_qwen38flash_calls': '343.0'}
+{'sprint': '323', 'bucket': 'pipeline', 'step': 'stories-test-strategy', 'active_h': '5.92', 'agent_wait_h': '1.742', 'op_wait_h': '0.0', 'elapsed_h': '7.662', 'compactions': '11.0', 'segments': '1.0', 'sub_active_h': '18.475', 'humans': '11.0', 'lead_tool_kb': '2623.38', 'sub_hook_kb': '21.889'}
+   lead calls {'lead_qwen38flash_calls': '1255.0'}
+{'sprint': '324', 'bucket': 'pipeline', 'step': 'gate-validation[stories-test-strategy]', 'active_h': '1.226', 'agent_wait_h': '0.0', 'op_wait_h': '1.468', 'elapsed_h': '2.694', 'compactions': '5.0', 'segments': '5.0', 'sub_active_h': '2.055', 'humans': '6.0', 'lead_tool_kb': '1386.77', 'sub_hook_kb': '0.398'}
+   lead calls {'lead_deepseek41_calls': '171.0', 'lead_qwen38flash_calls': '269.0'}
+{'sprint': '324', 'bucket': 'pipeline', 'step': 'stories-test-strategy', 'active_h': '8.503', 'agent_wait_h': '0.576', 'op_wait_h': '10.217', 'elapsed_h': '19.296', 'compactions': '23.0', 'segments': '3.0', 'sub_active_h': '20.566', 'humans': '26.0', 'lead_tool_kb': '5154.217', 'sub_hook_kb': '12.83'}
+   lead calls {'lead_deepseek41_calls': '16.0', 'lead_qwen38flash_calls': '2378.0'}

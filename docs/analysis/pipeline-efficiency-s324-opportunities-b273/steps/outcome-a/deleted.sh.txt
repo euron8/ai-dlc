@@ -1,0 +1,13 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+c=$(git log --format='%H %s' origin/main | /usr/bin/grep -E '^[0-9a-f]+ 0\.1221\.0[: ]' | head -1 | cut -d' ' -f1)
+echo "release commit: $c"
+git diff --diff-filter=D --name-only -M "${c}^" "$c" -- 'core/fixtures/*/run.sh' | sed -E 's#core/fixtures/([^/]+)/run.sh#\1#' | sort -u > $D/deleted-families.txt
+wc -l < $D/deleted-families.txt
+# control: a kept family
+echo "control kept family adversarial-shard-merge in deleted list: $(/usr/bin/grep -c -x adversarial-shard-merge $D/deleted-families.txt)"
+# done lines in each push output file
+for f in $(cut -f1 /dev/null 2>/dev/null; cat $D/pushfiles.txt); do :; done
+python3 -I $D/delcount.py $D

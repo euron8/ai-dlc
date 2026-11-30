@@ -1,0 +1,60 @@
+ARCHITECTURE-SPINE-elicitation       {'MAJOR': 20, 'MINOR': 25, 'CRITICAL': 4} {}
+ARCHITECTURE-SPINE-elicitation-repair-p1 {'MAJOR': 17, 'MINOR': 23, 'CRITICAL': 4} {'repaired': 38, 'escalated': 6}
+ARCHITECTURE-SPINE-elicitation-serial-adjudicate-p1 {'CRITICAL': 2, 'MINOR': 1, 'MAJOR': 3} {}
+ARCHITECTURE-SPINE-elicitation-serial-repair-p1 {'CRITICAL': 2, 'MAJOR': 3, 'MINOR': 1} {'repaired': 6}
+architecture-party-repair-p1         {'MAJOR': 64, 'MINOR': 53} {'repaired': 85, 'APPLIED': 1, 'escalated': 31, 'skipped': 1}
+architecture-party-serial-adjudicate-p1 {'MAJOR': 22, 'MINOR': 9} {}
+architecture-party-serial-repair-p1  {'MINOR': 6, 'MAJOR': 20} {'repaired': 20, 'escalated': 6}
+carry-over-evaluation-party-repair-p1 {'MAJOR': 77, 'MINOR': 43} {'repaired': 102, 'escalated': 16, 'skipped': 2}
+carry-over-evaluation-party-serial-adjudicate-p1 {'MAJOR': 3} {}
+carry-over-evaluation-party-serial-repair-p1 {'MINOR': 17, 'MAJOR': 37} {'skipped': 17, 'repaired': 37}
+coe-elicitation                      {'MAJOR': 38, 'MINOR': 32} {}
+coe-elicitation-adjudicate-p1        {'MINOR': 1, 'MAJOR': 1} {}
+coe-elicitation-repair-p1            {'MAJOR': 31, 'MINOR': 25} {'repaired': 52, 'escalated': 4}
+coe-elicitation-serial-repair-p1     {'MAJOR': 16, 'MINOR': 4} {'skipped': 5, 'repaired': 15}
+requirements-elicitation             {'CRITICAL': 3, 'MINOR': 11, 'MAJOR': 12} {}
+requirements-elicitation-repair      {'CRITICAL': 2, 'MINOR': 7, 'MAJOR': 11} {'repaired': 18, 'escalated': 2}
+requirements-elicitation-serial-repair-p1 {'MINOR': 1} {'skipped': 1}
+requirements-party-repair            {'CRITICAL': 3, 'MAJOR': 57, 'MINOR': 54} {'repaired': 74, 'escalated': 39, 'skipped': 1}
+requirements-party-serial-repair-p1  {'MAJOR': 24, 'MINOR': 11, 'CRITICAL': 1} {'repaired': 23, 'escalated': 12, 'skipped': 1}
+stories-elicitation                  {'MAJOR': 38, 'MINOR': 39, 'CRITICAL': 3} {}
+stories-elicitation-delta-k19        {'MAJOR': 6, 'MINOR': 2} {}
+stories-elicitation-repair-p1        {'MAJOR': 39, 'MINOR': 37, 'CRITICAL': 2} {'repaired': 71, 'escalated': 5, 'skipped': 2}
+stories-elicitation-serial-adjudicate-p1 {'MAJOR': 2} {}
+stories-elicitation-serial-repair-p1 {'MINOR': 1, 'MAJOR': 2} {'repaired': 3}
+stories-p1                           {'MAJOR': 23, 'MINOR': 35, 'CRITICAL': 3} {}
+stories-p2                           {'MINOR': 15, 'MAJOR': 10} {}
+stories-p3                           {'MAJOR': 1, 'MINOR': 2} {}
+stories-p3-held                      {'MINOR': 3, 'CRITICAL': 1} {}
+stories-p4                           {'MAJOR': 4, 'MINOR': 1} {}
+stories-p5                           {'MINOR': 3} {}
+stories-party-repair-p1              {'MAJOR': 137, 'MINOR': 150, 'CRITICAL': 2} {'repaired': 259, 'escalated': 29, 'skipped': 1}
+stories-party-serial-adjudicate-p1   {'MAJOR': 9, 'MINOR': 5} {}
+stories-party-serial-repair-p1       {'MINOR': 12, 'MAJOR': 7} {'repaired': 18, 'escalated': 1}
+stories-repair-p1                    {'MAJOR': 19, 'MINOR': 31, 'CRITICAL': 3} {'repaired': 53, 'escalated': 1}
+stories-repair-p2                    {'MINOR': 11, 'MAJOR': 9} {'repaired': 19, 'skipped': 1}
+stories-repair-p3                    {'MINOR': 4, 'CRITICAL': 1, 'MAJOR': 1} {'repaired': 5, 'escalated': 1}
+stories-repair-p4                    {'MAJOR': 3, 'MINOR': 1} {'repaired': 4}
+stories-serial-repair-p1             {'MINOR': 9, 'MAJOR': 4, 'CRITICAL': 1} {'skipped': 12, 'repaired': 5}
+stories-serial-repair-p2             {'MINOR': 8, 'MAJOR': 9} {'skipped': 9, 'repaired': 8}
+stories-serial-repair-p3             {'MINOR': 4, 'CRITICAL': 1, 'MAJOR': 1} {'repaired': 6}
+stories-serial-repair-p4             {'MAJOR': 3, 'MINOR': 1} {'repaired': 4}
+story-1-2-repair-p1                  {'MAJOR': 1} {'repaired': 1}
+story-1-3-gate3-repair-p1            {'MAJOR': 1} {'repaired': 1}
+story-5-9-p3                         {'MAJOR': 2, 'MINOR': 5} {}
+story-5-9-p4                         {'MINOR': 1} {}
+story-5-9-p5                         {'MINOR': 1} {}
+story-5-9-telemetry-alert-fields-p5  {'MINOR': 1} {}
+story-5-9-telemetry-alert-fields-repair-p1 {'MAJOR': 5, 'MINOR': 2} {'repaired': 7}
+test-strategy-p1                     {'CRITICAL': 2, 'MAJOR': 7, 'MINOR': 8} {}
+test-strategy-p2                     {'MAJOR': 3, 'MINOR': 2} {}
+test-strategy-p3                     {'MAJOR': 12, 'MINOR': 5} {}
+test-strategy-p4                     {'MINOR': 1, 'CRITICAL': 1} {}
+test-strategy-p5                     {'MINOR': 2} {}
+test-strategy-repair-p1              {'CRITICAL': 1, 'MAJOR': 7, 'MINOR': 7} {'repaired': 12, 'escalated': 3}
+test-strategy-repair-p2              {'MAJOR': 2, 'MINOR': 2} {'repaired': 4}
+test-strategy-repair-p3              {'MINOR': 2, 'MAJOR': 4} {'repaired': 5, 'escalated': 1}
+test-strategy-serial-adjudicate-p1   {'MAJOR': 2} {}
+test-strategy-serial-repair-p1       {'MINOR': 5, 'MAJOR': 6, 'CRITICAL': 1} {'skipped': 2, 'repaired': 10}
+test-strategy-serial-repair-p2       {'MAJOR': 3, 'MINOR': 2} {'repaired': 5}
+test-strategy-serial-repair-p3       {'MAJOR': 8, 'MINOR': 2} {'repaired': 10}

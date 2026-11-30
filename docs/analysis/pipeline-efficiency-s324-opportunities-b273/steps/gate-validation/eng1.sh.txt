@@ -1,0 +1,9 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+echo "== writers of gate-run"
+/usr/bin/grep -rln 'gate-run' core/scripts core/skills 2>/dev/null | head -30
+echo "== core/scripts gate*"
+ls core/scripts | /usr/bin/grep -iE 'gate|adjud|checkpoint|verdict'
+echo "== control token present"
+/usr/bin/grep -c 'gate_nonce' core/scripts/gate-transition.sh
+echo "== wc"
+wc -l core/scripts/gate-transition.sh core/scripts/gate-checkpoint.sh core/scripts/gate-run*.sh 2>&1 | head

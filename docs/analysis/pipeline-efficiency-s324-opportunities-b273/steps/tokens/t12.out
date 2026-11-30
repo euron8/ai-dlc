@@ -1,0 +1,4 @@
+adversary pre 0.1276 spawns 215 role-file Reads 902
+adversary post 0.1276 spawns 2 role-file Reads 2
+remediator pre 0.1276 spawns 330 role-file Reads 567
+remediator post 0.1276 spawns 12 role-file Reads 1

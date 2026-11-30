@@ -19,3 +19,7 @@ id
 timeout
 rm
 cat
+paste
+sort
+mkdir
+basename

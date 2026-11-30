@@ -1,0 +1,10 @@
+#!/bin/bash
+# ent.sh <BL-id> : print line ranges and the key lines of an entry in the worktree backlog
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+id="$1"
+awk -v id="$id" '
+/^## BL-[0-9]+ — / { if (on) { print "END", NR-1; on=0 } if ($2==id) { on=1; print "START", NR } }
+on && /^(\*\*LANDED|\*\*PARTIAL|- \*\*LANDED|Step:|Baseline:|Expected movement:|Verdict:|Outcome measured:|- Outcome measured:|verify:|- verify:)/ { print NR": "substr($0,1,260) }
+on && /Outcome measured:/ { print NR": [contains Outcome measured] "length($0)" bytes" }
+END { if (on) print "END", NR }
+' docs/backlog.md

@@ -1,0 +1,6 @@
+self-probe: PASS (aDEAD by arm A with its open request as of the notice, resumed; aOLD failed before the window, at an in-window cut, stays out; aOPEN by arm B and channel R; aREP, reported then resumed with no notice, by channel R alone, with aREPx not matching it; aEND, open 60 s before the lead ends, is a CANDIDATE; aLIVE answered by an assistant line, aUSER by a user line, and aLATE out of window stay quiet; the symlinked aLINK is skipped; a non-agent failed task ignored)
+DEATH	5ccc89cc-af52-468f-bd53-15282f28615e	a862b47b8a19ec14b	A	-	2026-11-21T01:51:17.571Z	-	-	2026-11-21T01:51:59.129Z	42	10000
+DEATH	e56cbcad-482d-45f7-ac5a-bfc6cf945d98	aa75a51f5d884530c	A	-	2026-11-27T22:55:52.125Z	-	-	2026-11-27T22:56:11.515Z	19	8171
+SUMMARY	window 2026-11-20T04:17:36Z..2026-11-29T21:59:58Z	deaths 2	arm A 2	arm B 0	channel R 0	reported 0	candidates 0 (bound 1200 s)
+CONTROL	agent files scanned 8716 = listed 8716 (symlinked transcripts skipped: 1)	files ending in an open request (any time) 6
+CONTROL	absent token ZQX-BL975-NEVER-d759c6d1: 0 file(s)	known-present api-request: 7300 file(s)

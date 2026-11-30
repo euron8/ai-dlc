@@ -1,0 +1,8 @@
+#!/bin/bash
+# disc.sh : BL-512 count_discards.py over s317..s324 (graph read in place with git ls-tree/show; ref = s324 close)
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D="$S/outcome-b.Am5o9R"
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+python3 -I docs/analysis/step-value-b256/bl512/count_discards.py --graph /Users/n8/git/graph --ref 4a66b7ce2 --win-end 2026-11-29T22:00:00Z --sprints 317,318,319,320,321,322,323,324 --gates planning,story,implementation,sprint-review,retro > "$D/disc.out" 2> "$D/disc.err"
+echo "rc=$?"
+wc -l "$D/disc.out" "$D/disc.err"

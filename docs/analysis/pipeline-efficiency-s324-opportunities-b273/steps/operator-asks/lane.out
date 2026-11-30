@@ -1,0 +1,52 @@
+s323 11-13T08:19 0
+s323 11-13T09:33 0
+s323 11-13T12:04 0
+s323 11-13T12:07 0
+s323 11-13T12:10 0
+s323 11-13T12:32 0
+s323 11-14T14:10 0
+s323 11-14T15:59 0
+s323 11-15T22:46 0
+s323 11-16T15:40 0
+s323 11-16T16:14 0
+s323 11-16T17:59 0
+s323 11-16T18:30 0
+s323 11-17T01:22 0
+s323 11-17T03:43 0
+s323 11-17T07:36 0
+s323 11-17T13:03 0
+s323 11-17T13:43 0
+s323 11-17T14:26 0
+s323 11-17T16:20 0
+s323 11-17T16:43 0
+s323 11-17T18:41 0
+s323 11-18T01:11 0
+s323 11-18T17:58 0
+s323 11-19T04:29 0
+s323 11-19T08:50 0
+s323 11-19T09:24 0
+s323 11-19T11:34 0
+s323 11-19T13:24 0
+s323 11-19T18:23 0
+s323 11-19T19:12 0
+s323 11-19T21:40 0
+s323 11-19T21:42 0
+s323 11-19T21:44 0
+s323 11-19T21:50 0
+s323 11-19T21:51 0
+s323 11-19T22:17 0
+s323 11-19T23:19 0
+s324 11-23T22:06 46 | ts to — the substance is in the spec. Suppress the check now You dictate the final wording of the CAP-10 test-lane rule and the pointer's disposition; the repairer applies it verbatim and the gate re-runs
+s324 11-24T04:33 450 | The lane-join cannot run: the 11 lane writers' part records landed in `rounds/` (bad brief paths),
+s324 11-25T04:04 1 | tays REFUSED at Check 22 and is not armed; I continue the 5.9 adversarial chain (in flight) and the remaining lanes, leaving the waiver undecided so the block remains in force. Hold the gate, continue else
+s324 11-25T04:23 105 | ct: those stories stay 'review'; sprint close and the single MonitoringStack deploy wait; the 5.9 adversarial lane and remaining dev work continue. The push candidate PC-S324-CHECK22-WAIVER-IS-UNREACHABLE
+s324 11-25T16:27 84 | every sprint-324 gate; the 5.9 story gate cannot close and dispatch-story.sh story-324-19 stays blocked; only lanes that run no gates continue. Leave HARD_BLOCK
+s324 11-25T18:57 2 | a citing this answer, 3-gate window (the cap). Check 2 passes again and the 2-3 gate-3 plus the other held g3 lanes resume. The 5.9 story gate stays as recorded. Renew for 3 gates Remove the expired SUPPRE
+s324 11-26T04:17 1 |  recorded as unmet rather than silently dropped. Merge 5-2, carry AC6 to §4b Leave story 5-2 unmerged and its lane open. I continue with the remaining gate-3 lanes (5-1, 5-6, 1-1, 2-1). AC6 is untouched a
+s324 11-26T05:01 320 | three gate PASSes (2-3 pass 2, 5-2 pass 1, 5-2 pass 2) and is EXHAUSTED. From here, Check 2 refuses whichever lane arms next (5-1, 5-6, 1-1, 2-1 are all still ahead) until the suppression is renewed. Rene
+s324 11-26T10:22 2 | ry has consumed all three of its gates (2-3 pass 2, 5-2 pass 1, 5-2 pass 2) and Check 2 will refuse whichever lane arms next (5-1, 5-6, 1-1, 2-1 remain). It is a bounded licence, not perpetual. What lifet
+s324 11-27T02:40 16 | a different process to stop Leave memory as is and park story 1-3 at draft/blocked; I continue the other owed lanes (4-1 repair, 5-8 land-order, 5-9 repair) without a suite run on this host. The blocker st
+s324 11-27T22:36 15 | ive you the address 3-2 waits at ready-for-dev; the gate keeps skipping the lag scan on Matic as today; other lanes unaffected. Hold story 3-2
+s324 11-28T20:19 13 | n complete; admission stays unchanged. Free mlx-serve now (Recommended) Leave mlx-serve running and park both lanes until memory frees some other way. QA keeps its substantively-PASS file unmarked; 1.4 dev
+s324 11-28T20:36 43 | nonical command then passes the watchdog predicate on its own, the run actually fits in memory, and all three lanes (4-1 QA record, 1.4 gate-1/2 reviewers) proceed unmodified. No conventions change, no gat
+s324 11-28T22:37 26 | edo the dev work on escalated Leave 1.4 in review and skip its gate 3 until you decide differently; the other lanes (1.4 close record, 4-1 merge, deploy-validate) continue. Hold 1.4 gate 3

@@ -1,0 +1,10 @@
+== population pipeline
+321 {'help': 32, 'trim': 38, 'row': 359, 'set/line/open': 103, 'activity': 238, 'other': 19} total 789 is_error 7 consecutive 138 {'budget-gate': 115, 'check-owed': 29, 'conservation': 15}
+322 {'help': 96, 'other': 48, 'set/line/open': 197, 'row': 422, 'activity': 295, 'trim': 19} total 1077 is_error 84 consecutive 358 {'budget-gate': 50, 'conservation': 15, 'check-owed': 18, 'handwritten-trim': 2}
+323 {'help': 79, 'other': 52, 'set/line/open': 290, 'row': 164, 'activity': 326, 'trim': 58} total 969 is_error 37 consecutive 278 {'budget-gate': 119, 'check-owed': 12, 'handwritten-trim': 3, 'conservation': 47}
+324 {'help': 24, 'other': 55, 'set/line/open': 248, 'row': 235, 'activity': 296, 'trim': 330} total 1188 is_error 103 consecutive 324 {'resume-preflight': 16, 'check-owed': 32, 'conservation': 6, 'budget-gate': 31}
+== population all
+321 {'set/line/open': 115, 'other': 22, 'help': 35, 'trim': 38, 'row': 380, 'activity': 267} total 857 is_error 8 consecutive 150 {'budget-gate': 119, 'check-owed': 31, 'conservation': 17}
+322 {'help': 96, 'other': 50, 'set/line/open': 197, 'row': 422, 'activity': 295, 'trim': 19} total 1079 is_error 84 consecutive 358 {'budget-gate': 50, 'conservation': 15, 'check-owed': 22, 'handwritten-trim': 2}
+323 {'other': 54, 'help': 79, 'set/line/open': 290, 'row': 164, 'activity': 326, 'trim': 58} total 971 is_error 37 consecutive 278 {'budget-gate': 119, 'check-owed': 12, 'handwritten-trim': 3, 'conservation': 47}
+324 {'help': 24, 'other': 55, 'set/line/open': 249, 'row': 235, 'activity': 297, 'trim': 330} total 1190 is_error 103 consecutive 324 {'resume-preflight': 16, 'check-owed': 32, 'conservation': 6, 'budget-gate': 31}

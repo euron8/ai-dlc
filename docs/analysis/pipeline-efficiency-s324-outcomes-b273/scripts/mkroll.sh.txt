@@ -1,0 +1,19 @@
+#!/bin/bash
+# scratch copy of roll.py: STORIES gains 324:19, POPS gains s323 and s324, analyze.py path made absolute.
+set -u
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$S/outcome-c.aBEUe3
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+SRC=$W/docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py
+A=$W/docs/analysis/pipeline-efficiency-s317-s318/scripts/analyze.py
+sed -e 's/323: 18}/323: 18, 324: 19}/' \
+    -e "s/('s322', (322,))\]/('s322', (322,)), ('s323', (323,)), ('s324', (324,))]/" \
+    -e "s#os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pipeline-efficiency-s317-s318', 'scripts', 'analyze.py')#'$A'#" \
+    "$SRC" > "$D/roll_scratch.py"
+echo "diff lines: $(diff "$SRC" "$D/roll_scratch.py" | grep -c '^>')"
+cd "$W" || exit 2
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+python3 -I "$D/roll_scratch.py" "$S/out.efQCR6" --seats > "$D/seats324.txt" 2> "$D/seats324.err"
+echo "rc=$? lines=$(wc -l < "$D/seats324.txt") err=$(wc -c < "$D/seats324.err")"
+python3 -I "$D/roll_scratch.py" "$S/out.efQCR6" > "$D/roll324.txt" 2> "$D/roll324.err"
+echo "plain rc=$? cmp-to-extraction-roll: $(cmp -s "$D/roll324.txt" "$S/out.efQCR6/roll.txt" && echo IDENT || echo DIFF)"

@@ -1,0 +1,15 @@
+sum 107 n 28
+driver pulls act vs version-delta: intercept 29.7 slope 2.54 r 0.49
+driver pulls calls vs delta: intercept 148.7 slope 9.63 r 0.32
+delta 1-1 n=4 mean act 23.1 mean calls 104
+delta 2-3 n=13 mean act 34.8 mean calls 186
+delta 4-7 n=7 mean act 55.1 mean calls 221
+delta 8-99 n=1 mean act 42.6 mean calls 214
+total session-span wall min 2492 (41.5 h); median per pull 79
+humans typed turns sum 100
+op wait min (segs) 609 ; agent wait 556
+single-PR driver pulls n 18 mean act 32.6 calls 152 multi n 7 mean act 55.2 calls 266 per pull; per PR act 26.7
+P04-P12 mean act/pull 44.1 median 42.6 mean calls 233 asks 8 cmp 6
+P13-P20 mean act/pull 34.5 median 30.6 mean calls 179 asks 5 cmp 1
+P21-P28 mean act/pull 37.5 median 30.2 mean calls 133 asks 2 cmp 1
+total act min 1161 = 19.3 h

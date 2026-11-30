@@ -1,0 +1,79 @@
+#!/bin/bash
+# Runbook actions 6 and 11: copy each reader's recovered text and its scripts into the report directory.
+# Usage: bash assemble.sh      (idempotent: rebuilds findings/ and steps/ from the scratchpad)
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+R="$W/docs/analysis/pipeline-efficiency-s324-opportunities-b273"
+mkdir -p "$R/findings" "$R/steps" "$R/out" "$R/scripts" || exit 2
+
+# 1. findings: recovered/<name>--<agent id>.md -> findings/<name>.md (verbatim copy)
+python3 -I "$SP/recover.py" "$HOME/.claude/projects/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/subagents" "$SP/recovered" > "$SP/recover.index.txt"
+n=0
+for f in "$SP"/recovered/*.md; do
+  [ -s "$f" ] || { echo "EMPTY (skipped): ${f##*/}"; continue; }
+  b="${f##*/}"; name="${b%%--*}"
+  cp "$f" "$R/findings/$name.md"; n=$((n+1))
+done
+echo "findings copied: $n"
+
+# 2. reader scripts and small outputs: <reader>:<scratch dir>
+copy_dir() { # $1 reader name, $2 source dir
+  local d="$R/steps/$1" c=0 f sz
+  [ -d "$2" ] || { echo "MISSING scratch dir for $1: $2"; return; }
+  mkdir -p "$d"
+  while IFS= read -r f; do
+    sz=$(wc -c < "$f" | tr -d ' ')
+    case "$f" in
+      *.py|*.sh|*README*) : ;;
+      *.out|*.txt|*.tsv|*.csv)
+        # small result tables only; dumps of consumer text (timelines, human turns, file copies) are not committed
+        [ "$sz" -le 6000 ] || continue
+        case "${f##*/}" in hum*|*human*|tt*|tl_*|lead*|f_*|g_*|atext*|*ask*|*prompt*|bl[0-9]*) continue ;; esac ;;
+      *) continue ;;
+    esac
+    [ "$sz" -le 200000 ] || continue
+    rel="${f#$2/}"; mkdir -p "$d/$(dirname "$rel")"; cp "$f" "$d/$rel"; c=$((c+1))
+  done < <(/usr/bin/find "$2" -maxdepth 2 -type f \( -name '*.py' -o -name '*.sh' -o -name '*README*' -o -name '*.out' -o -name '*.txt' -o -name '*.tsv' -o -name '*.csv' \) | sort)
+  echo "$1: $c files"
+}
+copy_dir reconcile            "$SP/reconcile.1TwBiS"
+copy_dir timeline             "$SP/timeline.iWHwQE"
+copy_dir inventory            "$SP/inventory.A4HHzR"
+copy_dir route-handoff-session "$SP/step-route.LoGyrc"
+copy_dir carry-over-evaluation "$SP/step-carryover.OOiNzc"
+copy_dir requirements         "$SP/step-requirements.Ipklyn"
+copy_dir architecture         "$SP/step-architecture.Yfw4eH"
+copy_dir stories-test-strategy "$SP/step-stories.tF5UFy"
+copy_dir implementation-build "$SP/step-impl-build.xdj9Ov"
+copy_dir implementation-gates "$SP/step-impl-gates.Mkf44a"
+copy_dir gate-validation      "$SP/step-gate-validation.nYCs5I"
+copy_dir sprint-review        "$SP/step-review.fvNj6b"
+copy_dir deploy-validate      "$SP/step-deploy.5Zfyut"
+copy_dir retro                "$SP/step-retro.gjvGZL"
+copy_dir update-and-minor-steps "$SP/step-update-minor.d"
+copy_dir lead-time            "$SP/hand-lead.3t7qtF/lt"
+copy_dir operator-asks        "$SP/hand-asks.hxydSK"
+copy_dir tokens               "$SP/hand-tokens.kPVjzJ"
+copy_dir advisor              "$SP/advisor324"
+copy_dir tools                "$SP/hand-tools.CtxNI3"
+copy_dir outcome-a            "$SP/outcome-a.vkLjTl"
+copy_dir outcome-b            "$SP/outcome-b.Am5o9R"
+copy_dir outcome-b-fork-a     "$SP/ob-fork-a.1Yasu3"
+copy_dir outcome-b-fork-b     "$SP/outcome-b-fork-b.9TTVdB"
+copy_dir outcome-c            "$SP/outcome-c.aBEUe3"
+
+# 3. the extraction's committed outputs and the run scripts
+for f in roll.txt roll_cachewrite.txt edges.tsv steps.csv; do cp "$SP/out.efQCR6/$f" "$R/out/$f"; done
+cp "$SP/outoff.yzxEqK/roll.txt" "$R/out/roll.all-off.txt"
+cp "$SP/out0b.C8MPoG/roll.txt" "$R/out/roll.control-2026-11-20T0420Z.all-off.tier0.txt"
+cp "$SP/engine-timeline.txt" "$R/out/engine-timeline.txt"
+for f in extract-chain.sh control2.sh engine-timeline.sh recover.py assemble.sh PREAMBLE.md RETURN-FORMAT.md; do cp "$SP/$f" "$R/scripts/$f"; done
+
+# 4. privacy scan (runbook action 6): must print 0 for each sensitive pattern, with a control that prints > 0
+cd "$R" || exit 2
+echo "scan email: $(/usr/bin/grep -rIl -E '[A-Za-z0-9._%+-]+@(icloud|gmail|me|mac)\.com' . | wc -l | tr -d ' ') files"
+echo "scan key material: $(/usr/bin/grep -rIl --exclude=assemble.sh -E 'BEGIN [A-Z ]*PRIVATE KEY|sk-ant-|ghp_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|xox[baprs]-' . | wc -l | tr -d ' ') files"
+echo "scan control (token present): $(/usr/bin/grep -rIl -E 's324|sprint 324' . | wc -l | tr -d ' ') files"
+echo "files: $(/usr/bin/find . -type f | wc -l | tr -d ' ')  bytes: $(du -sk . | cut -f1) KB"
+echo "largest:"; /usr/bin/find . -type f -exec wc -c {} + | sort -n | tail -6

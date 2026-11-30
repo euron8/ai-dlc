@@ -1,0 +1,8 @@
+cd /Users/n8/git/graph
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+T=c3e9dadf0
+echo "--- planning commits during the stories window (EST 11-23 20:00 .. 11-25 12:00)"
+git log --format='%cI %h %s' --first-parent --since=2026-11-23T20:00:00-05:00 --until=2026-11-25T12:00:00-05:00 $T | cut -c1-200
+echo "--- adversarial pass headers"
+for p in 1 2 3 4 5; do echo "== stories-adversarial-p$p"; git show "${T}:_bmad-output/planning-artifacts/s324/stories-adversarial-p$p.md" | head -40 | cut -c1-240; done > $D/h1-adv.txt
+for p in 1 2 3 4 5; do echo "== test-strategy-adversarial-p$p"; git show "${T}:_bmad-output/planning-artifacts/s324/test-strategy-adversarial-p$p.md" | head -40 | cut -c1-240; done >> $D/h1-adv.txt

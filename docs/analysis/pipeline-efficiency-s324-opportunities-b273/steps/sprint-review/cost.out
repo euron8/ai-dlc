@@ -1,0 +1,52 @@
+== s321 spawns 169 missing-unit 0
+  adversary      n=  1 agent-min=     8 1h=$   2.0 5m=$   1.7 tiered=$   1.7
+  analyst        n=  1 agent-min=     3 1h=$   0.8 5m=$   0.7 tiered=$   0.7
+  architect      n= 26 agent-min=   249 1h=$  71.3 5m=$  61.0 tiered=$  61.0
+  code-reviewer  n= 11 agent-min=    81 1h=$  13.0 5m=$  11.2 tiered=$  11.2
+  dev            n= 35 agent-min=   196 1h=$  41.7 5m=$  35.1 tiered=$  35.1
+  gate-adjudicator n=  4 agent-min=    12 1h=$   2.8 5m=$   2.4 tiered=$   2.4
+  general-purpose n=  1 agent-min=    26 1h=$   6.2 5m=$   5.7 tiered=$   5.7
+  pm             n= 26 agent-min=    45 1h=$  17.0 5m=$  13.9 tiered=$  13.9
+  protected-path-editor n=  1 agent-min=     0 1h=$   0.3 5m=$   0.2 tiered=$   0.2
+  qa             n= 37 agent-min=   134 1h=$  31.2 5m=$  25.7 tiered=$  25.7
+  tea            n= 26 agent-min=    83 1h=$  22.8 5m=$  19.3 tiered=$  19.3
+  TOTAL n=169 min=838 1h=$209.1 5m=$176.8 tiered=$176.8
+== s322 spawns 65 missing-unit 0
+  adversary      n=  1 agent-min=     8 1h=$   2.8 5m=$   2.4 tiered=$   2.4
+  analyst        n=  1 agent-min=    11 1h=$   3.1 5m=$   2.8 tiered=$   2.8
+  architect      n=  9 agent-min=    51 1h=$  23.3 5m=$  19.7 tiered=$  19.7
+  dev            n= 15 agent-min=    46 1h=$   8.3 5m=$   6.4 tiered=$   6.4
+  gate-adjudicator n=  8 agent-min=    19 1h=$   5.1 5m=$   4.3 tiered=$   4.3
+  general-purpose n=  1 agent-min=    16 1h=$   2.7 5m=$   2.3 tiered=$   2.3
+  pm             n=  9 agent-min=    14 1h=$   6.5 5m=$   5.3 tiered=$   5.3
+  protected-path-editor n=  1 agent-min=     7 1h=$   1.2 5m=$   1.1 tiered=$   1.1
+  qa             n=  9 agent-min=     9 1h=$   5.0 5m=$   3.9 tiered=$   3.9
+  remediator     n=  2 agent-min=    10 1h=$   3.1 5m=$   2.7 tiered=$   2.7
+  tea            n=  9 agent-min=    50 1h=$  20.9 5m=$  17.7 tiered=$  17.7
+  TOTAL n=65 min=242 1h=$82.1 5m=$68.8 tiered=$68.8
+== s323 spawns 167 missing-unit 0
+  adversary      n=  3 agent-min=    45 1h=$  18.1 5m=$  16.1 tiered=$  16.1
+  architect      n= 28 agent-min=   182 1h=$  53.8 5m=$  44.1 tiered=$  44.1
+  code-reviewer  n=  5 agent-min=   105 1h=$  14.8 5m=$  12.0 tiered=$  12.0
+  dev            n= 38 agent-min=   243 1h=$  43.5 5m=$  36.3 tiered=$  36.3
+  gate-adjudicator n=  8 agent-min=    23 1h=$   5.2 5m=$   4.3 tiered=$   4.3
+  general-purpose n=  2 agent-min=    17 1h=$   1.7 5m=$   1.5 tiered=$   1.5
+  pm             n= 20 agent-min=    42 1h=$  12.1 5m=$   9.7 tiered=$   9.7
+  pre-reviewer   n=  1 agent-min=     1 1h=$   0.3 5m=$   0.2 tiered=$   0.2
+  qa             n= 26 agent-min=   196 1h=$  22.8 5m=$  18.9 tiered=$  18.9
+  remediator     n=  3 agent-min=     7 1h=$   3.5 5m=$   3.0 tiered=$   3.0
+  tea            n= 33 agent-min=   135 1h=$  39.0 5m=$  32.4 tiered=$  32.4
+  TOTAL n=167 min=994 1h=$214.7 5m=$178.5 tiered=$178.5
+== s324 spawns 140 missing-unit 0
+  adversary      n=  2 agent-min=    24 1h=$  10.7 5m=$   9.5 tiered=$   9.5
+  analyst        n=  2 agent-min=     4 1h=$   1.1 5m=$   0.9 tiered=$   0.9
+  architect      n= 20 agent-min=    83 1h=$  38.7 5m=$  32.5 tiered=$  32.5
+  code-reviewer  n=  6 agent-min=    28 1h=$   7.3 5m=$   6.2 tiered=$   6.2
+  dev            n= 31 agent-min=   118 1h=$  37.0 5m=$  32.0 tiered=$  32.0
+  gate-adjudicator n=  2 agent-min=    16 1h=$   2.9 5m=$   2.6 tiered=$   2.6
+  general-purpose n=  1 agent-min=    17 1h=$   3.1 5m=$   2.6 tiered=$   2.6
+  pm             n= 20 agent-min=    15 1h=$   8.1 5m=$   6.4 tiered=$   6.4
+  qa             n= 25 agent-min=    43 1h=$   7.6 5m=$   6.1 tiered=$   6.1
+  remediator     n= 11 agent-min=    30 1h=$  13.5 5m=$  12.1 tiered=$  12.1
+  tea            n= 20 agent-min=    69 1h=$  33.0 5m=$  27.3 tiered=$  27.3
+  TOTAL n=140 min=446 1h=$163.0 5m=$138.4 tiered=$138.4

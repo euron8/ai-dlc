@@ -1,0 +1,4 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+F=core/skills/ai-dlc/steps/carry-over-evaluation.md
+for c in afc999d21 809921d2b 511023dc3 db35fc43a 8ef9b6eb4; do git log -1 --format='%h %aI' $c; done
+for c in db35fc43a 8ef9b6eb4 511023dc3 809921d2b; do echo "######## $c"; git show $c --stat --format= -- $F | tail -1; git show $c -U0 --format= -- $F | cut -c1-400; done

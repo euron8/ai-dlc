@@ -1,0 +1,22 @@
+#!/bin/bash
+# usage: runall.sh -> for each entry: ok (valid), then malformed variants; prints validator verdict lines
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-c.aBEUe3
+R=$(cat "$SP/clone.path")
+run() { # id mode verdict
+  python3 -I "$SP/harness.py" "$1" "$2" "$3" || return
+  ( cd "$R" && AI_DLC_PROJECT_ROOT="$R" bash scripts/validate-backlog-receipts.sh docs/backlog.md --efficiency-only --root "$R" --base origin/main 2>&1 | grep -E '^(OK|FAIL|SKIP)|BL-[0-9]+' | cut -c1-330 | head -6; echo "exit ${PIPESTATUS[0]}  ledger md5 $(md5 -q docs/backlog.md)" )
+}
+for spec in "BL-1190|Verdict: pipeline did not fall" "BL-1175|Verdict: requirements did not fall"; do
+  id=${spec%%|*}; v=${spec#*|}
+  echo "######## $id  [$v]"
+  for mode in ok noscript shape nofigs; do echo "--- $mode"; run "$id" "$mode" "$v"; done
+done
+echo "######## control: no outcome line at all, stamped LANDED, BL-1174"
+python3 -I "$SP/harness.py" BL-1174 ok "-" >/dev/null
+( cd "$R" && python3 -I - <<'EOF'
+import re
+f="docs/backlog.md"; t=open(f).read()
+i=t.index("Outcome measured: graph s324 on the corrected extractor"); j=t.index("\n", i)
+open(f,"w").write(t[:i]+"No outcome here."+t[j:])
+EOF
+AI_DLC_PROJECT_ROOT="$R" bash scripts/validate-backlog-receipts.sh docs/backlog.md --efficiency-only --root "$R" --base origin/main 2>&1 | grep -E '^(OK|FAIL)|BL-[0-9]+' | cut -c1-300 | head -4 )

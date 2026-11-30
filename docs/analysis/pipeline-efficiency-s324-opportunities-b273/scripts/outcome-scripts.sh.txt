@@ -1,0 +1,25 @@
+#!/bin/bash
+# Commit the outcome readers' scripts at the path their backlog paragraphs cite, and list every script path
+# a drafted paragraph names with whether it resolves in the worktree. Usage: bash outcome-scripts.sh
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+O="$W/docs/analysis/pipeline-efficiency-s324-outcomes-b273"
+mkdir -p "$O/scripts" || exit 2
+n=0
+for d in "$SP/outcome-a.vkLjTl" "$SP/outcome-b.Am5o9R" "$SP/ob-fork-a.1Yasu3" "$SP/outcome-b-fork-b.9TTVdB" "$SP/outcome-c.aBEUe3"; do
+  while IFS= read -r f; do
+    b="${f##*/}"
+    if [ -e "$O/scripts/$b" ] && ! cmp -s "$f" "$O/scripts/$b"; then echo "NAME CLASH (kept first): $b from $d"; continue; fi
+    cp "$f" "$O/scripts/$b"; n=$((n+1))
+  done < <(/usr/bin/find "$d" -maxdepth 1 -type f \( -name '*.py' -o -name '*.sh' \) -size -200k | sort)
+done
+echo "scripts copied: $n"
+cd "$W" || exit 2
+miss=0
+for f in "$SP"/outcome-a.vkLjTl/outcome-BL-*.txt "$SP"/outcome-b.Am5o9R/outcome-BL-*.txt "$SP"/outcome-c.aBEUe3/outcome-BL-*.txt; do
+  for p in $(/usr/bin/grep -o -E '`[^` ]*/[^` ]*\.(py|sh)`' "$f" | tr -d '`' | sort -u); do
+    [ -f "$p" ] || { echo "MISSING ${f##*/}: $p"; miss=$((miss+1)); }
+  done
+done
+echo "paths named by drafts that do not resolve: $miss"

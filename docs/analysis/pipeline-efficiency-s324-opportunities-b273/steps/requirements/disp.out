@@ -1,0 +1,7 @@
+requirements-party-repair {('CRITICAL', 'repaired'): 1, ('CRITICAL', 'escalated'): 1, ('MAJOR', 'repaired'): 22, ('MAJOR', 'escalated'): 15, ('MINOR', 'repaired'): 31, ('MINOR', 'escalated'): 14, ('MINOR', 'skipped'): 1}
+requirements-party-serial-repair-p1 {('MAJOR', 'repaired'): 14, ('MINOR', 'repaired'): 10}
+requirements-elicitation-repair {('MINOR', 'repaired'): 6, ('MAJOR', 'repaired'): 8, ('CRITICAL', 'repaired'): 1, ('MAJOR', 'escalated'): 2}
+requirements-elicitation-serial-repair-p1 {}
+requirements-repair-p1 {('MAJOR', 'repaired'): 7, ('MAJOR', 'escalated'): 1, ('MINOR', 'skipped'): 1, ('MINOR', 'repaired'): 8, ('CRITICAL', 'escalated'): 1, ('MINOR', 'escalated'): 2}
+requirements-serial-repair-p1 {}
+requirements-repair-p2 {('MAJOR', 'repaired'): 4}

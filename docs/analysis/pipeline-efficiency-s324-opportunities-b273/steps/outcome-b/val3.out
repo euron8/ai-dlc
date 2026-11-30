@@ -1,0 +1,8 @@
+completeness check. The dev authors the record in the story file before submission (dev.md step 8); the copy never authors it. Failure caught: a QA reviewer dispatched against a
+phrase hits in implementation.md: 1
+== BL-1030 none: OK: validate-backlog-receipts --efficiency-only -- 36 entries in /private/tmp/claude-501/-Users-n8-git-ai-dlc/ 
+== BL-1030 no-cite: FAIL: E	BL-1030	NO-VALUE-CITATION 
+== BL-1030 no-script: FAIL: E	BL-1030	NO-SCRIPT 
+== BL-1166 none: OK: validate-backlog-receipts --efficiency-only -- 36 entries in /private/tmp/claude-501/-Users-n8-git-ai-dlc/ 
+== BL-1166 no-cite: FAIL: E	BL-1166	NO-VALUE-CITATION 
+== BL-1166 no-script: FAIL: E	BL-1166	NO-SCRIPT 

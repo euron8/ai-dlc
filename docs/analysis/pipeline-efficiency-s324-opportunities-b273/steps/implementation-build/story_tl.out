@@ -1,0 +1,20 @@
+645 agent calls ok; 120 errored
+1.1 {'dev-escalated': ('11-24T21:24', 1), 'code-reviewer': ('11-24T22:42', 2), 'qa': ('11-24T23:04', 1), 'gate-adjudicator': ('11-26T19:16', 1)}
+1.2 {'remediator': ('11-24T15:06', 2), 'dev-escalated': ('11-26T17:36', 1), 'code-reviewer': ('11-26T21:11', 17), 'qa': ('11-26T21:40', 15), 'gate-adjudicator': ('11-26T22:45', 2)}
+1.3 {'dev-escalated': ('11-27T02:17', 2), 'gate-adjudicator': ('11-27T16:38', 2), 'remediator': ('11-27T16:46', 2), 'code-reviewer': ('11-27T17:09', 1)}
+1.4 {'dev': ('11-28T20:05', 1), 'code-reviewer-escalated': ('11-28T21:22', 3), 'qa': ('11-28T21:22', 8), 'gate-adjudicator': ('11-28T23:29', 1), 'code-reviewer': ('11-28T23:47', 1)}
+2.1 {'dev-escalated': ('11-24T21:24', 1), 'code-reviewer': ('11-24T22:42', 2), 'qa': ('11-24T23:04', 1), 'gate-adjudicator': ('11-26T19:36', 1)}
+2.2 {'dev-escalated': ('11-26T17:36', 3), 'code-reviewer': ('11-26T20:28', 2), 'qa': ('11-26T20:32', 1), 'gate-adjudicator': ('11-26T20:53', 1)}
+2.3 {'dev-escalated': ('11-24T21:24', 1), 'code-reviewer': ('11-24T22:42', 2), 'qa': ('11-24T23:04', 1), 'remediator': ('11-25T14:24', 2), 'gate-adjudicator': ('11-25T20:03', 2)}
+3.1 {'dev-escalated': ('11-24T21:24', 1), 'code-reviewer': ('11-24T23:04', 7), 'qa': ('11-24T23:04', 11), 'gate-adjudicator': ('11-25T02:11', 2), 'remediator': ('11-25T02:25', 1)}
+3.2 {'ops': ('11-27T20:47', 1), 'dev': ('11-27T22:58', 3), 'code-reviewer-escalated': ('11-27T23:51', 3), 'qa': ('11-27T23:51', 5), 'code-reviewer': ('11-27T23:51', 3), 'gate-adjudicator': ('11-28T05:44', 1)}
+4.1 {'dev': ('11-24T21:24', 1), 'remediator': ('11-27T18:34', 3), 'code-reviewer': ('11-27T18:49', 3), 'qa': ('11-27T18:49', 2), 'gate-adjudicator': ('11-28T21:37', 2)}
+5.1 {'dev-escalated': ('11-24T21:24', 1), 'code-reviewer': ('11-24T22:42', 2), 'qa': ('11-24T23:04', 1), 'gate-adjudicator': ('11-26T18:47', 1)}
+5.2 {'dev': ('11-24T21:24', 2), 'code-reviewer': ('11-24T22:42', 3), 'qa': ('11-24T23:04', 3), 'remediator': ('11-25T02:45', 5), 'gate-adjudicator': ('11-26T04:04', 2)}
+5.3 {'dev': ('11-24T21:24', 4), 'code-reviewer': ('11-24T22:42', 9), 'qa': ('11-24T23:04', 18), 'gate-adjudicator': ('11-25T00:14', 2)}
+5.4 {'dev': ('11-24T21:24', 1), 'code-reviewer': ('11-24T22:42', 1), 'qa': ('11-24T23:04', 7), 'remediator': ('11-25T00:28', 1), 'gate-adjudicator': ('11-25T00:35', 1)}
+5.5 {'dev': ('11-24T21:24', 1), 'code-reviewer': ('11-24T21:36', 2), 'qa': ('11-24T21:36', 2), 'gate-adjudicator': ('11-24T23:44', 1), 'remediator': ('11-24T23:54', 1)}
+5.6 {'dev-escalated': ('11-24T21:24', 2), 'code-reviewer': ('11-24T22:42', 2), 'qa': ('11-24T23:04', 1), 'remediator': ('11-26T18:18', 1), 'gate-adjudicator': ('11-26T20:21', 1)}
+5.7 {'dev-escalated': ('11-24T21:24', 1), 'code-reviewer': ('11-24T21:36', 2), 'qa': ('11-24T21:36', 1), 'gate-adjudicator': ('11-24T22:42', 1)}
+5.8 {'remediator': ('11-24T20:55', 1), 'dev': ('11-24T21:24', 2), 'code-reviewer': ('11-24T21:36', 4), 'qa': ('11-24T21:36', 4), 'gate-adjudicator': ('11-27T17:38', 1)}
+5.9 {'sm': ('11-24T23:04', 2), 'dev': ('11-25T00:20', 2), 'tea': ('11-25T00:20', 1), 'architect': ('11-25T00:20', 1), 'remediator': ('11-25T00:31', 9), 'adversary': ('11-25T02:14', 21), 'code-reviewer-escalated': ('11-27T19:10', 2), 'qa': ('11-27T19:10', 2), 'gate-adjudicator': ('11-27T20:16', 1), 'code-reviewer': ('11-27T20:32', 1), 'ops': ('11-27T20:40', 1)}

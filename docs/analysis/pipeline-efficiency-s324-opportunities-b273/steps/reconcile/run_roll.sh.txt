@@ -1,0 +1,18 @@
+#!/bin/bash
+R=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+cp /Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py "$R/roll_orig.py"
+python3 -I - <<'EOF'
+R = '/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS/'
+s = open(R + 'roll_orig.py').read()
+a = 'FALLBACK = {314: 315, 322: 321, 323: 321}'
+b = 'STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18}'
+assert s.count(a) == 1 and s.count(b) == 1
+s = s.replace(a, 'FALLBACK = {314: 315, 322: 321, 323: 321, 324: 321}').replace(b, 'STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18, 324: 19}')
+open(R + 'roll_fb.py', 'w').write(s)
+EOF
+# control: unpatched roll.py on the same input must equal the committed roll.txt
+python3 -I "$R/roll_orig.py" "$S/out.efQCR6" > "$R/roll_orig.txt" 2>&1
+cmp "$R/roll_orig.txt" "$S/out.efQCR6/roll.txt" && echo "ORIG roll.py == committed roll.txt"
+python3 -I "$R/roll_fb.py" "$S/out.efQCR6" > "$R/roll_fb.txt" 2>&1
+diff "$R/roll_orig.txt" "$R/roll_fb.txt" | head -20

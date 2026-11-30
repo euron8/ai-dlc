@@ -1,0 +1,36 @@
+remediator by binding; LONG = 45 min
+sprint | binding | spawns | median min | p90 min | min/call | sum h | $ | $/spawn | over LONG
+s322 | sonnet/medium | 160 | 3.1 | 19.9 | 0.40 | 26.6 | 178 | 1.11 | 8
+s323 | sonnet/medium | 258 | 2.4 | 9.5 | 0.17 | 17.7 | 298 | 1.15 | 0
+s324 | sonnet/medium | 387 | 1.7 | 5.6 | 0.14 | 18.3 | 267 | 0.69 | 1
+
+remediator and remediator by pass kind (spawns, hours, $)
+s322 architecture: remediator:other n4 0.6h $7; remediator:p1 n4 0.3h $3; remediator:p2 n9 0.3h $5; remediator:p3 n3 0.1h $2
+s322 bug-investigation: remediator:other n2 0.1h $2; remediator:p2 n1 0.1h $1
+s322 carry-over-evaluation: remediator:other n17 2.1h $24; remediator:p1 n8 0.5h $7; remediator:p2 n7 5.9h $5
+s322 gate-validation[architecture]: remediator:other n5 1.1h $10
+s322 gate-validation[requirements]: remediator:other n1 0.1h $1
+s322 implementation: remediator:other n1 0.1h $1; remediator:p1 n1 0.1h $2; remediator:p2 n1 0.0h $1
+s322 requirements: remediator:other n37 10.0h $44; remediator:p1 n1 0.4h $5; remediator:p2 n5 0.3h $5
+s322 sprint-review: remediator:other n2 0.2h $3
+s322 stories-test-strategy: remediator:elicit n6 0.3h $5; remediator:other n33 3.8h $40; remediator:p2 n12 0.4h $6
+s323 architecture: remediator:elicit n5 0.4h $7; remediator:other n12 1.2h $19; remediator:p1 n5 0.2h $4; remediator:p2 n1 0.2h $2
+s323 carry-over-evaluation: remediator:elicit n4 0.3h $5; remediator:other n17 2.2h $42; remediator:p1 n4 0.6h $11; remediator:p2 n6 0.3h $5; remediator:p3 n1 0.1h $0
+s323 gate-validation[architecture]: remediator:p2 n1 0.0h $0
+s323 gate-validation[carry-over-evaluation]: remediator:other n1 0.0h $0
+s323 gate-validation[sprint-review]: remediator:other n1 0.0h $0
+s323 gate-validation[stories-test-strategy]: remediator:other n3 0.4h $4
+s323 requirements: remediator:elicit n16 0.9h $14; remediator:other n75 4.4h $76; remediator:p2 n2 0.4h $6; remediator:p3 n1 0.2h $4; remediator:p4 n1 0.1h $1; remediator:p5 n1 0.1h $1; remediator:p6 n1 0.1h $2
+s323 sprint-review: remediator:other n1 0.0h $0; remediator:p2 n1 0.1h $3
+s323 stories-test-strategy: remediator:elicit n3 0.3h $4; remediator:other n79 4.5h $75; remediator:p2 n16 0.5h $9
+s324 architecture: remediator:elicit n8 0.4h $6; remediator:other n34 2.1h $32; remediator:p2 n10 0.2h $4; remediator:p3 n4 0.1h $2; remediator:p5 n1 1.2h $2
+s324 carry-over-evaluation: remediator:other n45 2.0h $29; remediator:p2 n1 0.0h $1
+s324 gate-validation[architecture]: remediator:other n1 0.1h $1; remediator:p2 n1 0.1h $2; remediator:p4 n1 0.1h $1
+s324 gate-validation[implementation]: remediator:elicit n1 0.1h $1; remediator:other n17 1.7h $15; remediator:p1 n2 0.1h $2; remediator:p2 n2 0.0h $1; remediator:p3 n1 0.1h $1
+s324 gate-validation[requirements]: remediator:other n13 0.2h $4
+s324 gate-validation[sprint-review]: remediator:other n3 0.1h $2
+s324 gate-validation[stories-test-strategy]: remediator:other n3 0.0h $1
+s324 implementation: remediator:other n12 0.7h $15
+s324 requirements: remediator:elicit n1 0.1h $2; remediator:other n36 1.7h $26; remediator:p2 n2 0.1h $1
+s324 sprint-review: remediator:other n4 0.0h $1
+s324 stories-test-strategy: remediator:other n128 5.5h $96; remediator:p1 n7 0.3h $4; remediator:p2 n33 0.5h $12; remediator:p3 n11 0.2h $4; remediator:p4 n5 0.4h $3

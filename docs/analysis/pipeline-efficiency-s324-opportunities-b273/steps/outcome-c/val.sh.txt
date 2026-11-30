@@ -1,0 +1,11 @@
+#!/bin/bash
+# usage: val.sh <ledger-file-in-clone-at-docs/backlog.md> -- runs the efficiency arms in the scratch clone
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-c.aBEUe3
+R=$(cat "$SP/clone.path")
+cd "$R" || exit 2
+git update-ref refs/remotes/origin/main 70c7de7bb
+echo "root: $(pwd); HEAD $(git rev-parse --short HEAD); origin/main $(git rev-parse --short origin/main)"
+echo "ledger bytes: $(wc -c < docs/backlog.md); md5 $(md5 -q docs/backlog.md)"
+env -u AI_DLC_PROJECT_ROOT AI_DLC_PROJECT_ROOT="$R" bash scripts/validate-backlog-receipts.sh docs/backlog.md --efficiency-only --root "$R" --base origin/main 2>&1 | cut -c1-600 | head -60
+echo "validator exit: ${PIPESTATUS[0]}"

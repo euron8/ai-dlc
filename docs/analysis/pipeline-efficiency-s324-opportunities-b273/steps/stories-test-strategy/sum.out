@@ -1,0 +1,60 @@
+party seats+disp 15-91
+lines 15-91 n=77 usd=86.74 agentmin=234.7
+party repair1 92-110
+lines 92-110 n=19 usd=22.23 agentmin=86.0
+rerun seats 111-187
+lines 111-187 n=77 usd=27.69 agentmin=46.3
+repair2 188-207
+lines 188-207 n=20 usd=25.89 agentmin=94.3
+serial tail 208-225
+lines 208-225 n=18 usd=9.88 agentmin=44.1
+lane11/fanin 226-227
+lines 226-227 n=2 usd=3.60 agentmin=14.4
+lead rulings 228-231
+lines 228-231 n=4 usd=7.75 agentmin=24.5
+elicit 232-250
+lines 232-250 n=19 usd=37.64 agentmin=88.4
+elicit repair 251-268
+lines 251-268 n=18 usd=9.04 agentmin=24.8
+elic serial 269-276
+lines 269-276 n=8 usd=5.25 agentmin=20.2
+p1 277-295
+lines 277-295 n=19 usd=40.82 agentmin=100.3
+p1 repair 296-313
+lines 296-313 n=18 usd=7.48 agentmin=18.4
+p1 serial 314-334
+lines 314-334 n=21 usd=10.98 agentmin=37.2
+p2 335-353
+lines 335-353 n=19 usd=37.89 agentmin=76.8
+p2 repair 354-366
+lines 354-366 n=13 usd=4.63 agentmin=10.4
+p2 serial 367-382
+lines 367-382 n=16 usd=5.42 agentmin=16.0
+p3 383-401
+lines 383-401 n=19 usd=25.08 agentmin=54.3
+p3 repair+serial 402-412
+lines 402-412 n=11 usd=4.11 agentmin=12.2
+p4 413-419
+lines 413-419 n=7 usd=11.01 agentmin=25.0
+p4 repair 420-424
+lines 420-424 n=5 usd=3.37 agentmin=22.8
+p5 425-427
+lines 425-427 n=3 usd=5.06 agentmin=12.3
+ts author 428
+lines 428-428 n=1 usd=11.79 agentmin=22.6
+ts p1 429-437
+lines 429-437 n=9 usd=18.49 agentmin=36.4
+ts repair p1 438-448
+lines 438-448 n=11 usd=6.19 agentmin=23.8
+ts p2 449-457
+lines 449-457 n=9 usd=14.87 agentmin=29.9
+ts repair p2 458-461
+lines 458-461 n=4 usd=1.64 agentmin=5.4
+gate 462-468
+lines 462-468 n=7 usd=4.46 agentmin=18.0
+5.9 p5/ts p3 469-481
+lines 469-481 n=13 usd=17.76 agentmin=49.1
+after 482-488
+lines 482-488 n=7 usd=7.53 agentmin=103.4
+epics+prep 1-14
+lines 1-14 n=14 usd=22.01 agentmin=90.5

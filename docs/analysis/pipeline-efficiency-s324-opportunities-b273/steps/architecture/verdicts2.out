@@ -1,0 +1,7 @@
+### 20261123T203015Z 2026-11-23T20:36:41Z {'PASS': 10, 'FAIL': 1}
+   29 FAIL `validate-spec-adoption.sh --verdict 324` printed IN-FORCE (exit 0); _bmad-output/specs/s324/base-capital-path-close-out/SPEC.md exists, so neither skip nor NOT-YET-AUTHORED applies (the earlier gates' NOT-YET-AUTHORED PASS no longer holds). Re-graded SPEC.md without adopting .memlog self-validate (
+### 20261123T205655Z 2026-11-23T21:03:44Z {'PASS': 9, 'FAIL': 2}
+   3 FAIL Check 3 (gate-validation.md:487) covers, at the carry-over architecture planning gate, the requirements step's brief and PRD. PASS parts: the slot s324/locked-requirements.md:3-23 holds 17 LRs (`grep -c -e '^- LR-S324-' s324/locked-requirements.md` = 17); `sed -n '4,23p' s324/locked-requirements.md 
+   29 FAIL Check 28 IN-FORCE (gate-run 28.out: 'IN-FORCE s324 >= s299'); SPEC.md exists so neither skip arm applies. Re-graded the CURRENT SPEC.md (memlog self-validates not adopted). MET: clause 1 (CAP-1..CAP-17 each carry intent and success); clause 2 (intents SPEC.md:21,34,42,47,53,62,69,79,90,96,104,107,11
+### 20261123T215949Z 2026-11-23T22:06:17Z {'PASS': 10, 'FAIL': 1}
+   29 FAIL Check 28 IN-FORCE at this nonce (gate-run/20261123T215949-17931/28.out: 'IN-FORCE s324 >= s299 (declared 89b053ba2)'); SPEC.md exists at _bmad-output/specs/s324/base-capital-path-close-out/SPEC.md, sha256 by command = a3ed1eb7550b798f6c3d5c5765d4fe4de4bf45201de946453184940c1bc006ba (matches the brie

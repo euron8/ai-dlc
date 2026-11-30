@@ -1,0 +1,9 @@
+cd /Users/n8/git/graph
+B=ai-dlc/carry-over/base-capital-path
+for f in ARCHITECTURE-SPINE-adversarial-p1 ARCHITECTURE-SPINE-adversarial-p2 ARCHITECTURE-SPINE-adversarial-p3 ARCHITECTURE-SPINE-adversarial-p4 ARCHITECTURE-SPINE-elicitation-repair-p1; do
+  t=$(git show "${B}:_bmad-output/planning-artifacts/s324/${f}.md")
+  echo "== $f bytes=$(printf '%s' "$t" | wc -c) lines=$(printf '%s' "$t" | wc -l)"
+  printf '%s\n' "$t" | /usr/bin/grep -n -i -E '^(verdict|exit_condition|critical|major|minor|findings|total|ceiling|severity_counts|blocking)[a-z_ ]*:' | head -12
+  printf '%s\n' "$t" | /usr/bin/grep -c -E '^#{2,4} .*(F-|Finding)'
+  printf '%s\n' "$t" | /usr/bin/grep -o -i -E 'severity: *(critical|major|minor)' | sort | uniq -c
+done

@@ -1,0 +1,2 @@
+cd /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-impl-gates.Mkf44a/old
+for s in rework_delta tiers rework_time finding_mix pass1_pairs shard_yield; do echo "=== $s"; python3 -I $s.py 2>&1 | head -80; done

@@ -1,0 +1,51 @@
+== sprint 321 lead segs, step requirements
+10-30T00:35 10-30T05:56 act=8039s opw=5113s agw=6106s hum=5 comp=1 lines=2959 sess=2c84f6b7
+10-30T11:16 10-30T12:24 act=3679s opw=0s agw=404s hum=1 comp=0 lines=977 sess=59a855bd
+10-30T14:36 10-30T18:42 act=6539s opw=1513s agw=955s hum=4 comp=1 lines=2501 sess=d9d2b30c
+11-03T03:36 11-03T04:09 act=258s opw=126s agw=0s hum=5 comp=0 lines=231 sess=38d6a63b
+  cls idle-wait              active= 189.9m gap= 113.4m calls=0
+  cls merge                  active=  38.8m gap=  46.3m calls=204
+  cls other                  active=  33.6m gap=  54.8m calls=336
+  cls snapshot               active=  21.5m gap=  22.0m calls=87
+  cls dispatch               active=  10.2m gap=   0.0m calls=24
+  cls gate-run               active=   8.6m gap=   0.4m calls=32
+  cls repair                 active=   4.2m gap=   0.0m calls=11
+  cls step-reread            active=   1.3m gap=   0.0m calls=13
+  cls compaction-recovery    active=   0.4m gap=   0.0m calls=2
+== sprint 322 lead segs, step requirements
+11-09T14:00 11-09T19:37 act=8325s opw=1297s agw=10482s hum=6 comp=5 lines=2908 sess=6c14d949
+11-09T21:42 11-09T22:35 act=2412s opw=793s agw=0s hum=3 comp=1 lines=670 sess=80c96d42
+11-09T23:18 11-10T02:35 act=6452s opw=2100s agw=1845s hum=4 comp=3 lines=2460 sess=9a646a3b
+  cls idle-wait              active= 126.8m gap= 149.4m calls=0
+  cls other                  active=  90.7m gap= 125.8m calls=519
+  cls merge                  active=  26.3m gap=   0.0m calls=248
+  cls dispatch               active=  12.8m gap=   0.0m calls=35
+  cls snapshot               active=  12.6m gap=   0.0m calls=126
+  cls step-reread            active=   5.9m gap=   0.0m calls=45
+  cls compaction-recovery    active=   5.8m gap=   0.0m calls=51
+  cls repair                 active=   2.9m gap=   0.0m calls=7
+  cls gate-run               active=   2.7m gap=   0.0m calls=18
+== sprint 323 lead segs, step requirements
+11-17T03:02 11-17T15:19 act=6810s opw=33126s agw=4258s hum=5 comp=5 lines=3240 sess=68cf8de7
+11-17T16:02 11-17T20:28 act=9142s opw=2840s agw=3268s hum=6 comp=6 lines=3567 sess=4b34031d
+  cls other                  active=  92.9m gap= 399.5m calls=545
+  cls idle-wait              active=  58.4m gap= 125.4m calls=0
+  cls merge                  active=  42.6m gap= 200.0m calls=247
+  cls dispatch               active=  25.9m gap=   0.0m calls=48
+  cls snapshot               active=  13.0m gap=   0.0m calls=75
+  cls repair                 active=   9.7m gap=   0.0m calls=27
+  cls compaction-recovery    active=   9.2m gap=   0.0m calls=34
+  cls gate-run               active=   8.6m gap=   0.0m calls=38
+  cls step-reread            active=   5.6m gap=   0.0m calls=48
+== sprint 324 lead segs, step requirements
+11-23T02:00 11-23T14:11 act=8401s opw=29841s agw=3583s hum=3 comp=2 lines=3234 sess=02774920
+11-23T15:38 11-23T15:58 act=1195s opw=0s agw=0s hum=0 comp=0 lines=591 sess=6192971c
+  cls other                  active=  98.0m gap= 509.8m calls=421
+  cls idle-wait              active=  25.0m gap=  47.2m calls=0
+  cls merge                  active=  17.3m gap=   0.0m calls=159
+  cls snapshot               active=   9.0m gap=   0.0m calls=80
+  cls dispatch               active=   4.5m gap=   0.0m calls=27
+  cls step-reread            active=   2.5m gap=   0.0m calls=24
+  cls gate-run               active=   1.5m gap=   0.0m calls=15
+  cls repair                 active=   1.1m gap=   0.0m calls=10
+  cls compaction-recovery    active=   0.9m gap=   0.0m calls=3

@@ -1158,6 +1158,81 @@ for _c in $GF_WANT; do
 done
 IFS="$_old_ifs"
 
+# THE SERIAL-REPAIR SEAL WARN (BL-541). A remediator brief whose one rendered `--mark` file is a serial repair record
+# (`*-repair-p<N>.md`, no `shards/` segment, shard null or `none (...)`) carries a WARN in the hook's additionalContext:
+# on a dispatch it does not correct (no decision), inside emit()'s context on one it corrects, and with an unreadable
+# role file. Each cell is `<decision>:<where the WARN text sits>:<rows>:<ledger row key count>`; the where is C (in
+# additionalContext), X (elsewhere in the output only) or - (absent). The key count is the same on every cell, WARN
+# or not: the ledger row gains no field. Every near-miss is its own input. NOT REACHABLE: a WARN beside the gate-plan
+# note (DG_GP_NOTE is set only for code-reviewer, code-reviewer-escalated, qa and gate-adjudicator, never the remediator).
+SW_P='_bmad-output/implementation-artifacts/s9/x-serial-repair-p1.md'
+SW_MARK() { printf 'Run `scripts/ai-dlc/wait-for-deliverable.sh --mark %s step9 remediator none findings=0`.' "$1"; }
+SW_SH='shard: none (authoring-chain)'
+SW_T='WARN: this remediator brief seals the serial repair record'
+SW_NOROLE="$WORK/sw-norole"; mkdir -p "$SW_NOROLE/.claude"
+cp -R "$CONSUMER/.claude/team-roles" "$SW_NOROLE/.claude/"
+cp "$CONSUMER/.claude/.ai-dlc-version" "$CONSUMER/.claude/settings.json" "$SW_NOROLE/.claude/"
+rm -f "$SW_NOROLE/.claude/team-roles/remediator.md"
+mkdir -p "$CONSUMER/_bmad-output/planning-artifacts"
+printf '%s\n%s\n' "$SW_SH" "$(SW_MARK "$SW_P")" > "$CONSUMER/_bmad-output/planning-artifacts/b-sw.md"
+sw_cell() { # sw_cell <guard> <project> <role> <model|-> <brief lines> -> "<decision>:<where>:<rows>:<keys>"
+  local g="$1" pr="$2" role="$3" md="$4" body="$5" p o d c w n k
+  p="Your operating contract is \`.claude/team-roles/$role.md\`. Read it first."$'\n'"$body"$'\n'"Do the work."
+  rm -f "$LEDGER"
+  if [ "$md" = - ]; then p="$(jq -nc --arg p "$p" '{tool_name:"Agent",tool_input:{name:"sw",prompt:$p}}')"
+  else p="$(jq -nc --arg p "$p" --arg m "$md" --arg r "$role" '{tool_name:"Agent",tool_input:{name:"sw",model:$m,subagent_type:$r,prompt:$p}}')"; fi
+  o="$(printf '%s' "$p" | CLAUDE_PROJECT_DIR="$pr" dgrun "$g" 2>/dev/null)"
+  c="$(jq -r '(.hookSpecificOutput.permissionDecision // "none") + "|" + (.hookSpecificOutput.additionalContext // "")' <<<"$o" 2>/dev/null)"
+  d="${c%%|*}"; [ -n "$d" ] || d=none
+  w=-; case "$o" in *"$SW_T"*) w=X ;; esac
+  case "${c#*|}" in *"$SW_T"*) w=C ;; esac
+  n="$(wc -l < "$LEDGER" 2>/dev/null | tr -d ' ')"; n="${n:-0}"
+  if [ "$n" = 1 ]; then k="$(jq -r 'keys | length' "$LEDGER" 2>/dev/null)"; else k=-; fi
+  SW_OUT="$o"
+  printf '%s:%s:%s:%s' "$d" "$w" "$n" "$k"
+}
+SW_BODY_SER="$SW_SH"$'\n'"$(SW_MARK "$SW_P")"
+sw_vec() { # sw_vec <guard>
+  local g="$1" C="$CONSUMER" o
+  o="pos=$(sw_cell "$g" "$C" remediator opus "$SW_BODY_SER")"
+  o="$o;poscorr=$(sw_cell "$g" "$C" remediator - "$SW_BODY_SER")"
+  o="$o;posnull=$(sw_cell "$g" "$C" remediator opus "$(SW_MARK "$SW_P")")"
+  o="$o;posabs=$(sw_cell "$g" "$C" remediator opus "$SW_SH"$'\n'"$(SW_MARK "/w/sibling/$SW_P")")"
+  o="$o;posbrief=$(sw_cell "$g" "$C" remediator opus 'Brief: _bmad-output/planning-artifacts/b-sw.md')"
+  o="$o;posnorole=$(sw_cell "$g" "$SW_NOROLE" remediator opus "$SW_BODY_SER")"
+  o="$o;nmrepair=$(sw_cell "$g" "$C" remediator opus "$SW_SH"$'\n'"Run \`scripts/ai-dlc/wait-for-deliverable.sh --mark-repair $SW_P 1\` as your last act.")"
+  o="$o;nmlane=$(sw_cell "$g" "$C" remediator opus "$SW_SH"$'\n'"$(SW_MARK "_bmad-output/implementation-artifacts/s9/shards/x-repair-p1.md")")"
+  o="$o;nmshard=$(sw_cell "$g" "$C" remediator opus "shard: 3/5 key"$'\n'"$(SW_MARK "$SW_P")")"
+  o="$o;nmrole=$(sw_cell "$g" "$C" dev-escalated opus "$(SW_MARK "$SW_P")")"
+  o="$o;nmfile=$(sw_cell "$g" "$C" remediator opus "$SW_SH"$'\n'"$(SW_MARK "_bmad-output/implementation-artifacts/s9/x-serial-notes.md")")"
+  o="$o;nmtwo=$(sw_cell "$g" "$C" remediator opus "$SW_SH"$'\n'"$(SW_MARK "$SW_P")"$'\n'"$(SW_MARK "_bmad-output/implementation-artifacts/s9/y-serial-repair-p2.md")")"
+  o="$o;nmdeny=$(sw_cell "$g" "$C" remediator opus "$SW_SH"$'\n'"Run \`scripts/ai-dlc/wait-for-deliverable.sh --mark $SW_P step9 remediator none rows=34\`.")"
+  o="$o;nminv=$(sw_cell "$g" "$C" remediator opus "shard: none (serial cross-section remediator, after join)"$'\n'"$(SW_MARK "$SW_P")")"
+  printf '%s' "$o"
+}
+SW_WANT='pos=none:C:1:KEYS;poscorr=allow:C:1:KEYS;posnull=none:C:1:KEYS;posabs=none:C:1:KEYS;posbrief=none:C:1:KEYS;posnorole=none:C:0:-;nmrepair=none:-:1:KMARK;nmlane=none:-:1:KEYS;nmshard=none:-:1:KEYS;nmrole=none:-:1:KEYS;nmfile=none:-:1:KEYS;nmtwo=none:-:1:KTWO;nmdeny=deny:-:0:-;nminv=deny:-:0:-'
+SW_TIP="$(sw_vec "$HOOK")"
+# the baseline key count is the quiet shards/ cell's (a mark_file recorded, no WARN), taken from this same vector; it must
+# be a number. A row with no mark_file has one key fewer, a row with no mark two fewer.
+SW_KN="${SW_TIP#*nmlane=}"; SW_KN="${SW_KN%%;*}"; SW_KN="${SW_KN##*:}"
+case "$SW_KN" in ''|*[!0-9]*) bad "SERIAL-REPAIR WARN baseline: the quiet shards/ cell wrote no ledger row ('$SW_TIP')"; SW_KN=99 ;; esac
+_old_ifs="$IFS"; IFS=';'
+for _c in $SW_WANT; do
+  _c="${_c//KEYS/$SW_KN}"; _c="${_c//KMARK/$((SW_KN - 2))}"; _c="${_c//KTWO/$((SW_KN - 1))}"
+  case ";$SW_TIP;" in
+    *";$_c;"*) ok "SERIAL-REPAIR WARN ${_c%%=*}: '${_c#*=}' (decision:where:rows:keys)" ;;
+    *) bad "SERIAL-REPAIR WARN ${_c%%=*}: expected '${_c#*=}', got vector '$SW_TIP'" ;;
+  esac
+done
+IFS="$_old_ifs"
+# The WARN text carries the whole remedy: the --mark-repair line rendered from the brief and the --complete-repair join.
+sw_cell "$HOOK" "$CONSUMER" remediator opus "$SW_BODY_SER" >/dev/null
+case "$SW_OUT" in
+  *"--mark-repair $SW_P 1"*"--complete-repair --dispatch <agentId>"*) ok "SERIAL-REPAIR WARN text: names --mark-repair <record> 1 and the --complete-repair --dispatch join" ;;
+  *) bad "SERIAL-REPAIR WARN text lacks the --mark-repair line or the join: '$(printf '%s' "$SW_OUT" | cut -c1-300)'" ;;
+esac
+rm -f "$CONSUMER/_bmad-output/planning-artifacts/b-sw.md"
+
 # THE SAME LINE: every invocation on a line is scanned, not only the first. A refused invocation
 # after a good one on the same line withholds the field (or denies, for a `name=` last field), and an
 # invocation ends where the token carrying the next engine name begins, so an unfenced refused one
@@ -2365,6 +2440,31 @@ if [ -n "$DL_RB" ]; then
     && grep -qF "\`scripts/ai-dlc/wait-for-deliverable.sh --mark $ML_D/$ML_N.json.md planning gate-adjudicator none findings=<n>\`" "$ML_B" \
     && ok "MARK-LINE twin: a .json.md deliverable in the same directory keeps its exact --mark line" \
     || bad "MARK-LINE twin: the .json.md deliverable's brief (rc=$ML_RC) lost its --mark line, so render-brief drops more than JSON"
+  # SERIAL-REPAIR: a remediator brief whose deliverable is a serial repair record closes with `--mark-repair <deliverable> <N>`
+  # and takes `--shard 'none (authoring-chain)'`; a shards/ file and a non-repair file keep `--mark ... none findings=<n>`.
+  RR_D="$WORK/rr/_bmad-output/implementation-artifacts/s9"
+  rr_rb() { # rr_rb <cell> <deliverable> [--shard value] -> ML_RC, ML_B
+    local c="$1" d="$2"; shift 2
+    ML_B="$(FXCELL="$c" bash "$DL_RB" --role remediator --step repair --deliverable "$d" --mark-step repair --out "$WORK/rr/briefs-$c" "$@" </dev/null 2>/dev/null)"; ML_RC=$?
+  }
+  rr_rb cli-rb-repair "$RR_D/x-serial-repair-p2.md" --shard 'none (authoring-chain)'
+  [ "$ML_RC" = 0 ] && [ -f "$ML_B" ] \
+    && grep -qF "\`scripts/ai-dlc/wait-for-deliverable.sh --mark-repair $RR_D/x-serial-repair-p2.md 2\`" "$ML_B" \
+    && ! grep -q -- '--mark [^-]' "$ML_B" \
+    && ok "RENDER-BRIEF repair: a serial repair deliverable renders --mark-repair <deliverable> 2 and no --mark line, and --shard 'none (authoring-chain)' is accepted" \
+    || bad "RENDER-BRIEF repair: the serial repair brief (rc=$ML_RC) lacks the --mark-repair line, carries a --mark line, or refused --shard 'none (authoring-chain)'"
+  rr_rb cli-rb-lane "$RR_D/shards/x-repair-p2.md" --shard '1/2 core'
+  [ "$ML_RC" = 0 ] && [ -f "$ML_B" ] \
+    && grep -qF "wait-for-deliverable.sh --mark $RR_D/shards/x-repair-p2.md repair remediator 1/2 core findings=<n>" "$ML_B" \
+    && ! grep -q -- '--mark-repair' "$ML_B" \
+    && ok "RENDER-BRIEF lane: a shards/ repair file keeps its --mark line" \
+    || bad "RENDER-BRIEF lane: the shards/ repair file's brief (rc=$ML_RC) lost its --mark line or renders --mark-repair"
+  rr_rb cli-rb-plain "$RR_D/x-serial-notes.md" --shard 'none (authoring-chain)'
+  [ "$ML_RC" = 0 ] && [ -f "$ML_B" ] \
+    && grep -qF "wait-for-deliverable.sh --mark $RR_D/x-serial-notes.md repair remediator none findings=<n>" "$ML_B" \
+    && ! grep -q -- '--mark-repair' "$ML_B" \
+    && ok "RENDER-BRIEF plain: a non-repair deliverable keeps its --mark line, shard none" \
+    || bad "RENDER-BRIEF plain: the non-repair brief (rc=$ML_RC) lost its --mark line or renders --mark-repair"
 else printf '  SKIP  DELIVERABLE-LINE bind: render-brief.sh is not installed beside the hooks (the subject ships ahead of a consumer pull)\n'; fi
 be_fn() { awk '/^brief_expand\(\) \{/ { f = 1 } f { print } f && /^\}$/ { exit }' "$1"; }
 DL_BE_G="$(be_fn "$HOOK")"; DL_BE_I="$(be_fn "$DL_IFR")"

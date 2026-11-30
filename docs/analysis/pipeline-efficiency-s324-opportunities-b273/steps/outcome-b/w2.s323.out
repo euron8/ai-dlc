@@ -1,0 +1,60 @@
+0ef7ba46 joins 3 bg 2 wakes 2
+4b34031d joins 25 bg 23 wakes 21
+53b4296a joins 5 bg 5 wakes 5
+64926214 joins 4 bg 4 wakes 3
+68cf8de7 joins 17 bg 17 wakes 17
+TOTAL {'joins': 54, 'bg': 51, 'wakes': 48, 'wfd_calls': 567, 'mode:complete-repair+dispatch': 14, 'mode:complete+dispatch': 12, 'mode:since/plain': 28} distinct (session, record family) passes: 18
+0ef7ba46 09:18:58 carry-over-evaluation-party-repair complete-repair+dispatch bg 09:28:52
+0ef7ba46 09:30:39 carry-over-evaluation-party-repair complete-repair+dispatch bg 09:40:34
+0ef7ba46 12:02:16 carry-over-evaluation-party-repair complete-repair+dispatch fg -
+4b34031d 16:52:06 requirements-elicitation-serial-re complete-repair+dispatch bg 17:01:30
+4b34031d 17:03:58 requirements-elicitation-serial-re complete-repair+dispatch bg 17:08:11
+4b34031d 17:09:33 requirements-elicitation-serial-re complete-repair+dispatch bg 17:13:06
+4b34031d 18:06:55 requirements-serial-repair-p1.md complete+dispatch bg 18:16:51
+4b34031d 18:17:33 requirements-serial-repair-p1.md complete+dispatch bg 18:27:32
+4b34031d 18:27:51 requirements-serial-repair-p1.md complete+dispatch bg 18:37:47
+4b34031d 19:23:46 requirements-serial-repair-p1.md complete+dispatch bg -
+4b34031d 19:48:20 requirements-serial-repair-p1.md since/plain fg -
+4b34031d 19:49:20 requirements-serial-repair-p2.md since/plain bg 19:59:17
+4b34031d 19:59:23 requirements-serial-repair-p2.md since/plain bg 19:59:34
+4b34031d 19:59:45 requirements-serial-repair-p2.md since/plain bg 19:59:45
+4b34031d 19:59:50 requirements-serial-repair-p2.md since/plain bg 20:00:11
+4b34031d 20:00:15 requirements-serial-repair-p2.md since/plain bg 20:00:25
+4b34031d 20:00:29 requirements-serial-repair-p2.md since/plain bg 20:00:29
+4b34031d 20:00:37 requirements-serial-repair-p2.md since/plain bg 20:00:49
+4b34031d 20:04:28 requirements-serial-repair-p2.md since/plain bg 20:04:39
+4b34031d 20:04:49 requirements-serial-repair-p2.md since/plain bg 20:04:59
+4b34031d 21:10:00 architecture-readiness-repair-p1.m complete+dispatch bg -
+4b34031d 21:40:23 architecture-prd-wording-repair-p1 complete+dispatch bg 21:40:55
+4b34031d 22:22:36 architecture-party-serial-repair-p complete+dispatch bg 22:32:33
+4b34031d 23:02:48 ARCHITECTURE-SPINE-elicitation-rep since/plain bg 23:12:01
+4b34031d 23:04:04 ARCHITECTURE-SPINE-elicitation-rep complete+dispatch bg 23:14:02
+4b34031d 23:24:27 ARCHITECTURE-SPINE-elicitation-rep complete+dispatch bg 23:34:25
+4b34031d 00:06:45 ARCHITECTURE-SPINE-repair-p1.md since/plain fg -
+4b34031d 00:07:26 ARCHITECTURE-SPINE-repair-p1.md since/plain bg 00:09:27
+53b4296a 02:25:35 ARCHITECTURE-SPINE-repair-p2.md since/plain bg 02:35:28
+53b4296a 03:03:29 gate-planning-repair-p2.md complete-repair+dispatch bg 03:04:51
+53b4296a 11:48:38 gate-story-repair-p1.md complete-repair+dispatch bg 11:51:22
+53b4296a 11:54:33 gate-story-repair-p2.md complete-repair+dispatch bg 12:00:40
+53b4296a 12:06:46 gate-story-repair-p3.md complete-repair+dispatch bg 12:15:56
+64926214 16:15:51 sprint-review-repair-p1.md since/plain bg 16:25:57
+64926214 18:09:43 sprint-review-repair-p2.md since/plain bg 18:13:47
+64926214 19:50:14 gate-sprint-review-repair-p1.md complete+dispatch bg 19:50:15
+64926214 19:50:32 gate-sprint-review-repair-p1.md complete+dispatch bg -
+68cf8de7 23:22:28 carry-over-evaluation-party-repair complete-repair+dispatch bg 23:30:52
+68cf8de7 00:08:13 coe-elicitation-repair-p1.md complete-repair+dispatch bg 00:24:51
+68cf8de7 00:26:54 coe-elicitation-repair-p1.md complete-repair+dispatch bg 00:31:47
+68cf8de7 02:18:57 coe-repair-p2.md complete+dispatch bg 02:18:57
+68cf8de7 02:19:08 coe-repair-p2.md since/plain bg 02:19:08
+68cf8de7 02:34:50 coe-repair-p3.md since/plain bg 02:36:31
+68cf8de7 02:51:05 gate-planning-repair-p1.md since/plain bg 02:52:37
+68cf8de7 12:49:34 requirements-party-serial-repair-p complete-repair+dispatch bg 12:49:34
+68cf8de7 12:49:38 requirements-party-serial-repair-p since/plain bg 12:59:34
+68cf8de7 12:59:46 requirements-party-serial-repair-p since/plain bg 13:02:28
+68cf8de7 13:30:07 requirements-party-serial-repair-p since/plain bg 13:40:02
+68cf8de7 13:40:08 requirements-party-serial-repair-p since/plain bg 13:43:10
+68cf8de7 14:03:45 requirements-party-serial-repair-p since/plain bg 14:13:41
+68cf8de7 14:13:47 requirements-party-serial-repair-p since/plain bg 14:17:19
+68cf8de7 14:18:09 requirements-party-serial-repair-p since/plain bg 14:22:10
+68cf8de7 14:26:29 requirements-party-serial-repair-p since/plain bg 14:31:01
+68cf8de7 14:34:19 requirements-party-serial-repair-p since/plain bg 14:39:41

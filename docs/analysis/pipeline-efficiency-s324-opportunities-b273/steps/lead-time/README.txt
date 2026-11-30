@@ -1,0 +1,1 @@
+hand-lead scratch: lt/build.py+lib.py (rebuild rec.jsonl/lib.pkl), p1 sprint/step/model speed, p2 model per session, sp spawns/stories, q1/q2/q10/q11/q17/q19 call classes+growth, q4-q6 denials/Read, q5 install windows, q7/q8 context fill, q9 wake cost, q13 Yield, q14 compaction recovery, q15/q16 model compare, q20 thinking share, q21 gate calls.

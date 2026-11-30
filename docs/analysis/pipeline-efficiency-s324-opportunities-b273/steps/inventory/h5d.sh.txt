@@ -1,0 +1,28 @@
+T=/Users/n8/git/ai-dlc-wt-273-efficiency
+cd $T
+echo "--intensity where"; /usr/bin/grep -rnE 'validation_intensity' core/skills/ai-dlc/steps/route.md core/skills/ai-dlc/SKILL.md | head -5 | cut -c1-170
+echo "--tier text"; /usr/bin/grep -rnE 'carry-over-single' core/skills/ai-dlc/steps/route.md | head -4 | cut -c1-170
+echo "--3 stories rule"; /usr/bin/grep -rnE 'three or more|3 or more|>= ?3 ' core/skills/ai-dlc/steps/route.md core/skills/ai-dlc/SKILL.md | head -5 | cut -c1-170
+echo "--era restart in partition"; /usr/bin/grep -nE 'ERA_RESTART' core/scripts/partition-document.sh core/scripts/join-remediator-shards.sh core/scripts/validate-adversarial-convergence.sh | head -6 | cut -c1-150
+echo "--per-round commit refuse"; /usr/bin/grep -nE 'per-round|round-commit|commit.*after every|one commit' core/scripts/join-remediator-shards.sh core/scripts/era-token.sh | head -5 | cut -c1-150
+echo "--architecture-close"; head -12 core/scripts/architecture-close.sh | cut -c1-140
+echo "--arch-prenonce"; head -8 core/scripts/architecture-prenonce.sh | cut -c1-140
+echo "--snapshot trim refuse"; /usr/bin/grep -nE 'destroy|lines lost|trim' core/scripts/snapshot-update.sh | head -4 | cut -c1-150
+echo "--ctrl snapshot-update"; /usr/bin/grep -c 'snapshot' core/scripts/snapshot-update.sh
+echo "--kind vocab validator"; /usr/bin/grep -nE 'Kind' core/scripts/strategy-self-check.sh | head -4 | cut -c1-150
+echo "--strategy rows"; head -6 core/scripts/strategy-rows.sh | cut -c1-140
+echo "--sv-02 steps"; /usr/bin/grep -nE 'strategy-rows.sh|gen-round-briefs.sh' core/skills/ai-dlc/steps/stories-test-strategy.md | head -3 | cut -c1-140
+echo "--requirements-bookkeeping steps"; /usr/bin/grep -nE 'requirements-bookkeeping.sh' core/skills/ai-dlc/steps/requirements.md | head -3 | cut -c1-140
+echo "--coe key check"; /usr/bin/grep -nE 'check-keys' core/skills/ai-dlc/steps/carry-over-evaluation.md core/skills/ai-dlc/steps/_gate-procedures.md | head -3 | cut -c1-140
+echo "--carry-over unscoped analyst"; /usr/bin/grep -nE 'operator-scoped|unscoped' core/skills/ai-dlc/steps/carry-over-evaluation.md | head -3 | cut -c1-150
+echo "--install loop scripts"; /usr/bin/grep -cE 'strategy-self-check|architecture-close|requirements-bookkeeping|gen-round-briefs' scripts/install.sh
+echo "--snapshot 25pct"; /usr/bin/grep -nE '\b25\b|0\.25|NARROW' core/scripts/merge-adversarial-shards.sh | head -3 | cut -c1-140
+echo "--quotes mandatory adversary"; /usr/bin/grep -nE 'quote:' core/team-roles/adversary.md | head -3 | cut -c1-140
+echo "--LC_ALL"; /usr/bin/grep -nE 'LC_ALL=C' core/scripts/merge-adversarial-shards.sh | head -2 | cut -c1-120
+echo "--p1j chain"; /usr/bin/grep -nE 'part_sha' core/scripts/validate-adversarial-convergence.sh | head -2 | cut -c1-140
+echo "--CS1..11"; /usr/bin/grep -cE 'CS11|CS5' core/fixtures/remediator-shard-join/run.sh
+echo "--bl1175c receipt"; ls core/fixtures/check-24-adversarial-convergence | /usr/bin/grep -E 'bl1175|bl736|bl814'
+echo "--RI9 RI10"; /usr/bin/grep -lE 'RI10|RI9' core/fixtures/adversarial-shard-merge/*.sh | head -3
+echo "--A49"; /usr/bin/grep -lE 'A49' core/fixtures/document-partition/run.sh
+echo "--p1j-h"; /usr/bin/grep -lE 'p1j-hx' core/fixtures/check-24-adversarial-convergence/*
+echo "--j2t gsplit"; /usr/bin/grep -c 'gsplit' core/fixtures/check-24-adversarial-convergence/receipt-bl736.sh

@@ -1,0 +1,11 @@
+(a) s323 {'calls': 975, 'other-refused': 91, 'stamp-refused': 20}
+(a) s324 {'calls': 1198, 'other-refused': 114, 'budget-refused': 43, 'stamp-refused': 20, 'conservation-refused': 2}
+(b) implementation.md recoveries s323 all (whole-file mandates)   n  48  implementation.md KB/compaction mean 39.7 median 54.7  reads/compaction 3.06  all reads in first 30 calls 9.7
+(b) implementation.md recoveries s324 narrowed                    n  35  implementation.md KB/compaction mean 29.1 median 40.8  reads/compaction 2.66  all reads in first 30 calls 6.6
+(b) implementation.md recoveries s324 whole                       n   5  implementation.md KB/compaction mean 84.2 median 76.4  reads/compaction 5.40  all reads in first 30 calls 9.4
+(b2) s323 gate-validation.md MB 2.70 (166 reads); other step files MB 3.69 over 134 compactions
+(b2) s324 gate-validation.md MB 0.45 (28 reads); other step files MB 1.99 over 89 compactions
+(c) push-NOT-landed guard fires in s324 40; with a backgrounded git push (backgroundTaskId, no completion notice yet) open at the time: 0 []
+(d) s323 resume(pre-preflight) n 5 lead minutes (operator ask removed) sum 26.1 median 3.8 mean 5.2 | calls sum 161 median 32 | ask min removed 0.8
+(d) s324 fresh n 2 lead minutes (operator ask removed) sum 7.0 median 3.5 mean 3.5 | calls sum 64 median 32.0 | ask min removed 4.1
+(d) s324 resume n 13 lead minutes (operator ask removed) sum 48.6 median 3.6 mean 3.7 | calls sum 218 median 16 | ask min removed 0.0

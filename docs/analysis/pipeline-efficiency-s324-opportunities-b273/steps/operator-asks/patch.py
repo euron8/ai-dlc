@@ -1,0 +1,11 @@
+import re
+src=open("/Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/pipeline-efficiency-s317-s320/scripts/extract.py").read()
+old='''elif (typ == "user" and human_prompt(r) and not (OPWAIT and r.get("isCompactSummary"))) or ask or inpause: S["op_wait"] += gap'''
+new='''elif (typ == "user" and human_prompt(r) and not (OPWAIT and r.get("isCompactSummary"))) or ask or inpause:
+                    S["op_wait"] += gap
+                    _cls = "ask" if ask else ("pause" if inpause else "human")
+                    OPLOG.write(json.dumps(dict(sess=sess, unit=unit, cls=_cls, t0=prev_t, t1=tt, gap=gap, step=ST(), sprint=sprint_of(t), iso=t, ri=ri, asks=[v[0] for v in pend.values()])) + "\\n")'''
+assert src.count(old)==1
+src=src.replace(old,new)
+src=src.replace("OUT = sys.argv[1]\n","OUT = sys.argv[1]\nOPLOG = open(os.path.join(OUT, 'oplog.jsonl'), 'w')\n",1)
+open("extract_oplog.py","w").write(src)

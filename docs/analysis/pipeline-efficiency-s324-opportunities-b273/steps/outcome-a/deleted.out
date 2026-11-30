@@ -1,0 +1,4 @@
+release commit: ba8565a96fd3ce83e2d0e653bcd6c570a6b43653
+      64
+control kept family adversarial-shard-merge in deleted list: 0
+s324 before-cut {'pushes': 6, 'dispatched': 80, 'del': 3} | after-cut {'pushes': 34, 'dispatched': 258, 'del': 0} | control name adversarial-shard-merge dispatched (any): 0

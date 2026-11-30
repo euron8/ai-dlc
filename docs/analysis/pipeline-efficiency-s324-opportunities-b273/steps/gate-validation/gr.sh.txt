@@ -1,0 +1,17 @@
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-gate-validation.nYCs5I
+cd /Users/n8/git/graph/_bmad-output/gate-run
+echo "per-run summary from gate-adjudication/<nonce>.json run records?"
+ls /Users/n8/git/graph/_bmad-output/gate-adjudication/*.json 2>/dev/null | /usr/bin/grep -E '(planning|story|sprint-review|retro)-2026112[2-9]' | head -30
+echo
+for n in planning-20261123T012050Z planning-20261123T230026Z sprint-review-20261129T054028Z retro-20261129T201012Z story-20261125T175936Z; do
+ f=/Users/n8/git/graph/_bmad-output/gate-adjudication/$n.json
+ echo "== $n"; [ -f $f ] && python3 -I -c "
+import json,sys
+d=json.load(open('$f'))
+print({k:(v if not isinstance(v,(dict,list)) else '...') for k,v in d.items()})
+r=d.get('results',{})
+import collections
+print(collections.Counter(v.get('status') if isinstance(v,dict) else str(v)[:12] for v in r.values()))
+print({k:(v if not isinstance(v,dict) else {a:str(b)[:60] for a,b in v.items()}) for k,v in list(r.items())[:30]})
+" | cut -c1-1800
+done

@@ -1,0 +1,16 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+OUT=$D/valsummary.txt
+: > $OUT
+for pair in BL-538:p538 BL-583:p583 BL-846:p846 BL-397:p397; do
+  bl=${pair%%:*}; pf=$D/${pair##*:}.txt
+  for var in append append_stamp judged_stamp judged_cite mal_nofig mal_noscript mal_noseat mal_nosprint mal_notokens; do
+    d=$(mktemp -d $D/vc.XXXXXX)
+    python3 -I $D/build.py $D $bl $pf $var $d/backlog.md
+    cmp -s $d/backlog.md /Users/n8/git/ai-dlc-wt-273-efficiency/docs/backlog.md && echo "IDENTICAL-TO-BASE (bad build) $bl $var" >> $OUT
+    res=$(bash $D/val.sh $d/backlog.md 2>&1 | /usr/bin/grep -v '^CITE1-POPULATION' | tr '\n' ' ' | sed -E 's#/private/tmp/claude-501/[^ ]*/backlog.md#<copy>#g' | cut -c1-520)
+    echo "$bl $var :: $res" >> $OUT
+  done
+done
+echo finished >> $OUT

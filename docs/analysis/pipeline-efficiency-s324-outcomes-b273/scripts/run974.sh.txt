@@ -1,0 +1,15 @@
+#!/bin/bash
+# run974.sh: BL-974 resume count (resumes.py) and lead-side join refusals (scratch copy with s324 window) on s321/s323/s324
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+F="$S/ob-fork-a.1Yasu3"
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+cd "$W" || exit 1
+python3 -I docs/analysis/pipeline-efficiency-s317-s322/scripts/resumes.py "$S/out.efQCR6" 321,323,324 > "$F/resumes.out" 2>&1; echo "resumes rc=$?"
+# scratch copy of join_refusals_lead.py with the s324 window; s323 upper edge = derived s323 close 2026-11-20T04:17:36Z
+sed -e 's|def sp(t): return .*|def sp(t): return "s321" if "2026-10-30T00:10" <= t < "2026-11-09" else "s323" if "2026-11-13T08" <= t < "2026-11-20T04:17:36" else "s324" if t >= "2026-11-20T04:17:36" else "other"|' \
+  -e 's|if sp(u\[0\]) in ("s321", "s323")|if sp(u[0]) in ("s321", "s323", "s324")|' \
+  docs/analysis/s323-outcomes-b261/bl974-bl976/join_refusals_lead.py > "$F/join_refusals_lead_s324.py"
+diff docs/analysis/s323-outcomes-b261/bl974-bl976/join_refusals_lead.py "$F/join_refusals_lead_s324.py" | head -8 | cut -c1-120
+python3 -I "$F/join_refusals_lead_s324.py" > "$F/join_refusals.out" 2>&1; echo "lead scan rc=$?"
+tail -1 "$F/join_refusals.out"

@@ -1,0 +1,24 @@
+{
+  "schema_id": "GATE_ADJUDICATION_VERDICT v1",
+  "gate_type": "planning",
+  "gate_series_id": "planning-s324-20261123T012050Z",
+  "gate_nonce": "planning-20261123T012050Z",
+  "generated_at": "2026-11-23T01:36:23Z",
+  "adjudicator_agent_id": "a105fa2d85639014f, aa5408bf8de4e3c76, aa88556976fd7cc1e",
+  "catalog": "core",
+  "verdicts": [
+    {
+      "check_id": "1",
+      "verdict": "PASS",
+      "evidence": "Cycle on _bmad-output/planning-artifacts/s324/carry-over-evaluation.md (gate-validation.md:222-270; a planning artifact on variant carry-over, so the code-review/QA verdict-file arm does not apply). Party Mode done: records s324/carry-over-evaluation-party-repair-p1.md and carry-over-evaluation-party-serial-repair-p1.md exist, with s324/rounds/carry-over-evaluation-party.return and 32 party seat briefs. Elicitation done: s324/coe-elicitation-repair-p1.md (assembled sha b4f0e9b9...) and coe-elicitation-serial-repair-p1.md, with rounds/coe-elicitation.return. Adversarial converged: coe-adversarial-p2.md:18 'verdict: EXIT_CONDITION_MET' (p1 at coe-adversarial-p1.md:601 was EXIT_CONDITION_NOT_MET and was repaired by coe-repair-p1.md + coe-serial-repair-p1.md; p2 repaired by coe-repair-p2.md). _bmad-output/gate-run/20261123T012050-76178/24.out:9 reads 'PASS: the cycle converged -- last pass stamps EXIT_CONDITION_MET'. The p2 header '1 blocking MAJOR' does not change the grade: the check's bar is the terminal stamp, which Check 24 confirmed. All three validations ran with evide1	1:476	-
+2	1:476	-
+3	487:31	-
+4	618:12	-
+7	755:15	-
+16	952:705	-
+1c	1:476	-
+20	1767:56	-
+27	2778:208	-
+29	2778:208	-
+33	3193:458	-
+{"check_id":"1","verdict":"PASS","gate_nonce":"planning-20261123T012050Z","gate_series_id":"planning-s324-20261123T012050Z","catalog":"core","adjudicator_agent_id":"gate-adjudicator-shard-1of3","evidence":"Cycle on _bmad-output/planning-artifacts/s324/carry-over-evaluation.md (gate-validation.md:222-270; a planning artifact on variant carry-over, so the code-review/QA verdict-file arm does not apply). Party Mode done: records s324/carry-over-evaluation-party-repair-p1.md and carry-over-evaluation-party-serial-repair-p1.md exist, with s324/rounds/carry-over-evaluation-party.return and 32 party 

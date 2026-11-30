@@ -1,2 +1,6 @@
 core/skills/ai-dlc/steps/deploy-validate.md
+!core/scripts/deploy-validate-run.sh
 core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh

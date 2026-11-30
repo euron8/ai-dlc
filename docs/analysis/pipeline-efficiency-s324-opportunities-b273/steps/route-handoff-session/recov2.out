@@ -1,0 +1,2 @@
+323 compactions 134 with hook block 134 hook len median 10260.0 narrowed 0 | step-file read KB first30: narrowed-mandate mean 0.0 (n 0), whole-mandate mean 46.6 (n 134)
+324 compactions 89 with hook block 89 hook len median 10266 narrowed 66 | step-file read KB first30: narrowed-mandate mean 24.9 (n 66), whole-mandate mean 31.9 (n 23)

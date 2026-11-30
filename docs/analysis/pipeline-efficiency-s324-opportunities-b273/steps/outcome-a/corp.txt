@@ -1,0 +1,59 @@
+eff_corpus() {
+  local _l _t _a _r _n _ld _on _bs _st _mv _sok _vd _von _ntok _vcf _tg _mt _oc _code _sac _rule _chg="" _add="" _pop=0 _ns=0 _ent=0 _fadd=0 _alive=0 _mvc=""
+  [ -n "${4:-}" ] && [ -f "$4.mvchg" ] && _mvc="$(cat "$4.mvchg")"
+  # STEP-AT-CLOSE's set, read ONCE (no fork per entry): the labels eff_added_labels found whose
+  # step differs from, or is absent at, the merge-base. No added-labels file, no set: not evaluated.
+  [ -n "${4:-}" ] && [ -f "$4.stepchg" ] && _chg="$(cat "$4.stepchg")"
+  # The archive's added set, read ONCE for the same reason.
+  [ "$3" = archive ] && [ -n "${4:-}" ] && [ -f "$4" ] && _add="$(cat "$4")"
+  while IFS="$(printf '\t')" read -r _l _t _a _r _n _ld _on _bs _st _mv _sok _vd _von _ntok _vcf _tg _mt _oc; do
+    [ -n "$_l" ] || continue
+    _ent=$((_ent + 1))
+    if [ "$3" = "live" ]; then
+      [ "$_t" = "1" ] && [ "$_r" != "1" ] && printf 'F-RULING\t%s\n' "$_l"
+      [ "$_a" = "1" ] && [ "$_t" != "1" ] && [ "$_n" != "1" ] && printf 'F-UNTAGGED\t%s\n' "$_l"
+      if [ "$_t" = "1" ] && [ "$_n" != "1" ] && [ -n "${4:-}" ] && grep -qxF -- "$_l" "$4"; then
+        _fadd=$((_fadd + 1))
+        [ "$_bs" = "1" ] || printf 'F-BASELINE\t%s\n' "$_l"
+        eff_step_ok "$_sok" || printf 'F-STEP\t%s\n' "$_l"
+        [ "$_mv" = "1" ] || printf 'F-MOVEMENT\t%s\n' "$_l"
+      fi
+      if [ "$_t" = "1" ] && [ "$_n" != "1" ] && [ "$_tg" = "1" ]; then
+        case "
+$_mvc
+" in *"
+$_l
+"*) printf 'F-TARGET\t%s\n' "$_l" ;; esac
+      fi
+    fi
+    if [ "$_ld" = "1" ] && { [ "$_t" = "1" ] || [ "$_on" = "1" ]; }; then
+      _pop=$((_pop + 1))
+      _sac=0
+      case "
+$_chg
+" in *"
+$_l
+"*) _sac=1 ;; esac
+      _rule="$3"
+      case "
+$_add
+" in *"
+$_l
+"*) _rule=live; _alive=$((_alive + 1)) ;; esac
+      _code="$(eff_close "$_on" "$_oc" "$2" "$_rule" "$_sok" "$_vd" "$_von" "$_ntok" "$_sac" "$_vcf")"
+      if [ -n "$_code" ]; then printf '%s\t%s\n' "$_code" "$_l"
+      elif ! eff_names_sprint "$_oc"; then _ns=$((_ns + 1)); fi
+    fi
+  done <<EOF
+$(awk -f "$EFFAWK" "$1")
+EOF
+  printf '%s %s %s %s %s\n' "$_ent" "$_pop" "$_ns" "$_fadd" "$_alive" > "$WORK/eff.counts"
+}
+# eff_added_labels <ledger> <root> <out-file> -- the entry labels in <ledger> that its version at
+# the merge-base of HEAD with origin/main does not carry. Prints the base sha, or a SKIP reason
+# (origin/main absent, or the ledger not tracked at the base) and leaves <out-file> absent.
+# <step-base-name>, given under --archive as the live ledger's basename, adds that file beside the
+# ledger AT THE MERGE-BASE to the step map STEP-AT-CLOSE compares against (never to the added set):
+# an entry stamped and rotated in one commit had its Step line in the live ledger at the base.
+eff_added_labels() { # eff_added_labels <ledger> <root> <out-file> [<step-base-name>]
+  local _abs _rel _base _sb _x=""

@@ -1,0 +1,12 @@
+11-10 08:32 08:33 wall    0.6 n=  1 $   0.26 medend   0.6 tail   0.0 {'analy': 1} | Framework import inspection map
+11-10 08:40 09:07 wall   26.2 n= 25 $  32.13 medend   7.2 tail   0.1 {'gener': 1, 'sm': 6, 'dev': 6, 'archi': 6, 'tea': 6} | Round-dispatcher stories-party
+11-10 09:10 11:05 wall  115.3 n= 10 $  26.36 medend  40.6 tail  73.1 {'remed': 10} | Remediator shard 1
+11-10 11:12 12:57 wall  104.5 n=  6 $  40.18 medend  58.3 tail  15.6 {'adver': 6} | Elicitation shard 4 (story 1.4)
+11-10 15:38 16:01 wall   23.5 n= 11 $  10.07 medend  18.2 tail   1.6 {'adver': 1, 'remed': 10} | Elicitation cross shard re-run
+11-10 16:06 16:37 wall   31.7 n= 17 $  19.78 medend  22.1 tail   3.5 {'remed': 11, 'adver': 6} | Fan-in elicitation repair fan-in
+11-10 16:40 17:13 wall   33.2 n= 17 $  15.78 medend  30.2 tail   0.4 {'remed': 11, 'adver': 6} | Stories serial fan-in
+11-10 17:16 17:25 wall    9.0 n=  2 $   1.38 medend   9.0 tail   2.8 {'remed': 2} | Fan-in remediator p2
+11-10 17:30 18:02 wall   32.6 n= 21 $  16.06 medend  11.6 tail   3.5 {'adver': 14, 'remed': 7} | TS p1 shard 6
+11-10 18:30 18:32 wall    2.3 n=  7 $   4.04 medend   1.6 tail   0.6 {'adver': 7} | p3 shard 5 verification
+11-10 18:37 18:39 wall    2.5 n=  8 $   3.19 medend   0.8 tail   1.2 {'gate-': 8} | Story gate shard 4/8 (check 3a)
+total 169.2 125

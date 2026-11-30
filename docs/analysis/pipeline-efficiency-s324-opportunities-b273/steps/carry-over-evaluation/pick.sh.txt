@@ -1,0 +1,6 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+F=core/skills/ai-dlc/steps/carry-over-evaluation.md
+for p in 'Join the analyst on its COMPLETION' 'ONLY the items in the operator-confirmed scope' 'in the same message as the party round' 'BEFORE the elicitation round' 'is never re-decided by a repair' 'ONE final adversary pass' 'Pass 3 (capped' 'P1J' 'check-keys' 'label-source-check'; do
+ echo "== $p"
+ git log --format='%h %ad %s' --date=short -S"$p" -- $F | tail -2 | cut -c1-110
+done

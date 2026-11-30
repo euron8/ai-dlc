@@ -1,0 +1,65 @@
+## 04:38:19 Bash err {"command": "tail -20 /private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integr
+Exit code 1
+tail: /private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integration-check.txt: No such file or directory
+## 04:39:05 Bash  {"command": "f=/private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integration-c
+=== RESULT/findings lines ===
+=== ANCESTOR count ===
+0
+=== summary file ===
+suite_exit: 0
+pass_lines: 0
+fail_lines: 0
+## 04:39:11 Read  {"file_path": "/private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integration-c
+1	sprint-integration-check: the sprint tree has uncommitted changes
+2	
+## 04:41:02 Bash  {"command": "tail -6 /private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integra
+LOST-LINE _bmad-output/pipeline-snapshot-history.md - VETO LINES OWED (8): DISCHARGED 2026-11-19 (sprint-review AskUserQuestion, genuine operator turn): all eight registered no-objection (see Locked Decisions).
+LOST-LINE _bmad-output/pipeline-snapshot-history.md Deploy precondition (p2 F-5, deploy-validate): run scripts/ci-local.sh's ensure_venv (Playwright + chromium) in the checkout that runs the full-profile smoke BEFORE the smoke - the primary .venv-ci has no playwright and the strict gate (SMOKE_GATE_STRICT=1) would false-RED every browser id (3.2 AC10, 5.4 AC5, 5.5 AC7); 3.2's AC9 evidence came from the story worktree venv. Future full-suite captures get a 'git rev-parse HEAD' line at the top (p2 F-4).
+LOST-LINE _bmad-output/pipeline-snapshot-history.md Inter-sprint continuation-log archive: _bmad-output/implementation-artifacts/s322/pipeline-continuation-log-archive-2.md (2026-11-12..13, s322 retro close to s323 start) was rotated at route Step 1a so neither retro audited it; the next retro must read it alongside the live log.
+LOST-LINE _bmad-output/pipeline-snapshot-history.md Owed at retro: repair record s323/carry-over-evaluation-party-repair-p1.md carries 7 stale derivation fences in sealed earlier blocks; its own validator FAILs; no gate reads it; unrepaired debt to re-derive at retro.
+LOST-LINE _bmad-output/pipeline-snapshot-history.md Owed at retro: s323/stories-r
+## 04:41:33 Bash  {"command": "f=/private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integration-c
+ANCESTOR dev/sprint-324/story-3-2
+ANCESTOR dev/sprint-324/story-4-1
+ANCESTOR dev/sprint-324/story-5-1
+ANCESTOR dev/sprint-324/story-5-3
+ANCESTOR dev/sprint-324/story-5-4
+ANCESTOR dev/sprint-324/story-5-5
+ANCESTOR dev/sprint-324/story-5-7
+ANCESTOR dev/sprint-324/story-5-9
+LOST-LINE count: 13
+running:        2
+## 04:41:50 Bash  {"command": "sleep 0; f=/private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/inte
+SCRIPT_EXIT=2
+still running: 0
+## 04:44:47 Bash  {"command": "f=/private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integration-c
+findings:
+LOST-LINE docs/escalations/pending.md already resolved in place** (`Status: DECIDED_AUTONOMOUSLY`, Option (a), both filed as upstream push
+LOST-LINE docs/escalations/pending.md resolved in place** (`Status: DECIDED_AUTONOMOUSLY`, re-derived clean three times, most recently
+SCRIPT_EXIT=2
+ANCESTOR=13
+summary:
+suite_exit: 0
+pass_lines: 0
+fail_lines: 0
+suite exit line:
+pytest-exit-code: 0
+## 05:30:29 Bash  {"command": "f=/private/tmp/claude-501/-Users-n8-git-graph/666051b8-2c10-44a4-9995-92e2778e6991/scratchpad/integration-c
+lines=      14
+1:ANCESTOR dev/sprint-324/story-1-1
+2:ANCESTOR dev/sprint-324/story-1-3
+3:ANCESTOR dev/sprint-324/story-1-4
+4:ANCESTOR dev/sprint-324/story-2-1
+5:ANCESTOR dev/sprint-324/story-3-1
+6:ANCESTOR dev/sprint-324/story-3-2
+7:ANCESTOR dev/sprint-324/story-4-1
+8:ANCESTOR dev/sprint-324/story-5-1
+9:ANCESTOR dev/sprint-324/story-5-3
+10:ANCESTOR dev/sprint-324/story-5-4
+11:ANCESTOR dev/sprint-324/story-5-5
+12:ANCESTOR dev/sprint-324/story-5-7
+13:ANCESTOR dev/sprint-324/story-5-9
+=== summary ===
+suite_exit: 0
+pass_lines: 0
+fail_lines: 0

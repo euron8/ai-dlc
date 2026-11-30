@@ -1,0 +1,57 @@
+10178
+dict_keys(['unit', 'sess', 'kind', 'step', 'sprint', 'first', 'last', 'active', 'op_wait', 'agent_wait', 'reads', 'compactions', 'humans', 'tool_bytes', 'hook_bytes', 'lines', 'gap', 'tok'])
+(317, 'gate-validation[deploy-validate]') 1
+(317, 'gate-validation[implementation]') 6
+(317, 'gate-validation[sprint-review]') 1
+(317, 'gate-validation[stories-test-strategy]') 1
+(318, 'gate-validation[architecture]') 1
+(318, 'gate-validation[carry-over-evaluation]') 1
+(318, 'gate-validation[implementation]') 1
+(318, 'gate-validation[requirements]') 1
+(318, 'gate-validation[sprint-review]') 2
+(318, 'gate-validation[stories-test-strategy]') 2
+(319, 'gate-validation[architecture]') 1
+(319, 'gate-validation[carry-over-evaluation]') 1
+(319, 'gate-validation[implementation]') 3
+(319, 'gate-validation[requirements]') 1
+(319, 'gate-validation[sprint-review]') 1
+(319, 'gate-validation[stories-test-strategy]') 1
+(320, 'gate-validation[architecture]') 1
+(320, 'gate-validation[carry-over-evaluation]') 1
+(320, 'gate-validation[deploy-validate]') 1
+(320, 'gate-validation[implementation]') 5
+(320, 'gate-validation[requirements]') 1
+(320, 'gate-validation[stories-test-strategy]') 1
+(321, 'gate-validation[architecture]') 1
+(321, 'gate-validation[implementation]') 4
+(321, 'gate-validation[requirements]') 2
+(321, 'gate-validation[sprint-review]') 1
+(321, 'gate-validation[stories-test-strategy]') 2
+(322, 'gate-validation[architecture]') 1
+(322, 'gate-validation[bug-investigation]') 1
+(322, 'gate-validation[carry-over-evaluation]') 1
+(322, 'gate-validation[deploy-validate]') 1
+(322, 'gate-validation[implementation]') 4
+(322, 'gate-validation[requirements]') 1
+(322, 'gate-validation[retro]') 1
+(322, 'gate-validation[sprint-review]') 1
+(322, 'gate-validation[stories-test-strategy]') 2
+(323, 'gate-validation[architecture]') 2
+(323, 'gate-validation[carry-over-evaluation]') 1
+(323, 'gate-validation[deploy-validate]') 1
+(323, 'gate-validation[implementation]') 2
+(323, 'gate-validation[requirements]') 1
+(323, 'gate-validation[retro]') 1
+(323, 'gate-validation[route]') 1
+(323, 'gate-validation[sprint-review]') 1
+(323, 'gate-validation[stories-test-strategy]') 1
+(324, 'gate-validation[architecture]') 1
+(324, 'gate-validation[carry-over-evaluation]') 1
+(324, 'gate-validation[handoff]') 5
+(324, 'gate-validation[implementation]') 7
+(324, 'gate-validation[requirements]') 1
+(324, 'gate-validation[retro]') 1
+(324, 'gate-validation[sprint-review]') 2
+(324, 'gate-validation[stories-test-strategy]') 5
+{"unit": "02774920-7a5f-42fc-bc47-c4fc97db1c6f", "sess": "02774920-7a5f-42fc-bc47-c4fc97db1c6f", "kind": "lead", "step": "gate-validation[carry-over-evaluation]", "sprint": 324, "first": "2026-11-22T22:49:44.223Z", "last": "2026-11-23T01:58:49.304Z", "active": 3637.1199996471405, "op_wait": 7681.758000135422, "agent_wait": 0.0, "reads": 40, "compactions": 2, "humans": 2, "tool_bytes": 900650, "hook_bytes": 78834, "lines": 2058, "gap": 7681.758000135422, "tok": {"qwen38flash": [1460756, 0, 111995590, 211558, 432, 0, 0]}}
+{"unit": "02774920-7a5f-42fc-bc47-c4fc97db1c6f", "sess": "02774920-7a5f-42fc-bc47-c4fc97db1c6f", "kind": "lead", "step": "gate-validation[requirements]", "sprint": 324, "first": "2026-11-23T12:10:40.380Z", "last": "2026-11-23T12:44:20.763Z", "active": 956.4560000896454, "op_wait": 473.654000043869, "agent_wait": 590.4409999847412, "reads": 7, "compactions": 1, "humans": 2, "tool_bytes": 174112, "hook_bytes": 28761, "lines": 624, "gap": 1064.0950000286102, "tok": {"qwen38flash": [137169, 0, 37605788, 80283, 121, 0, 0]}}

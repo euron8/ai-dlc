@@ -1,0 +1,16 @@
+#!/bin/bash
+# second scratch copy: also restricts the story loop to $ONLY (to find which story crashes)
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+G=/Users/n8/git/graph
+python3 -I - "$D/derive-g3.copy.sh" "$D/derive-g3.copy2.sh" <<'EOF'
+import sys
+s = open(sys.argv[1]).read()
+a = '  for st in $stories; do'
+assert s.count(a) == 1
+s = s.replace(a, '  for st in ${ONLY:-$stories}; do')
+open(sys.argv[2], 'w').write(s)
+EOF
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+for st in 2-3 3-1 5-2 5-3; do
+  ONLY="$st" DERIVE_G3_SPRINTS="s322 s324" bash $D/derive-g3.copy2.sh $G 4a66b7ce2 > $D/g3.s324.$st.out 2> $D/g3.s324.$st.err; echo "story $st rc=$? err-lines=$(wc -l < $D/g3.s324.$st.err)"
+done

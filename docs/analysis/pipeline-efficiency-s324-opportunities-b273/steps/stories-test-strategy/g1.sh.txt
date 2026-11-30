@@ -1,0 +1,13 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+for p in core/scripts/strategy-rows.sh core/scripts/strategy-self-check.sh core/scripts/gen-round-briefs.sh core/scripts/render-brief.sh core/scripts/wait-for-deliverable.sh; do
+  echo "== $p"
+  git log --diff-filter=A --format='%h %s' origin/main -- "$p" | cut -c1-160
+  git log --format='%h %s' origin/main -- "$p" | cut -c1-110 | head -8
+done
+echo "== ls scripts like brief/round/strategy"
+ls core/scripts | grep -i -E 'brief|round|strategy|party|shard|fixture-story'
+echo "== CHANGELOG 0.1181 0.1192 0.1199 0.1216 0.1218 0.1240 0.1272 0.1276"
+for v in 0.1181.0 0.1192.0 0.1199.0 0.1216.0 0.1218.0 0.1240.0 0.1254.0 0.1272.0 0.1276.0; do
+  echo "--- $v"; awk -v v="$v" 'index($0,"## "v)==1 || index($0,"## ["v)==1 {p=1; next} p && /^## /{p=0} p' CHANGELOG.md | head -12 | cut -c1-600
+done

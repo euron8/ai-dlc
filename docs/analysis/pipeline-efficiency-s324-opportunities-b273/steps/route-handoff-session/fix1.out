@@ -1,0 +1,4 @@
+s323 snapshot-update calls 975 {'move+other': 21, 'move+other:own=ok': 14, 'move+other:own=other-refused': 3, 'move+other:own=warn-trim-soon': 4, 'move-only': 37, 'move-only:own=ok': 31, 'move-only:own=other-refused': 2, 'move-only:own=warn-trim-soon': 4}
+   previous call result before move calls {'move+other:prev=ok': 13, 'move+other:prev=other-refused': 5, 'move+other:prev=warn-trim-soon': 3, 'move-only:prev=ok': 26, 'move-only:prev=other-refused': 7, 'move-only:prev=warn-trim-soon': 4}
+s324 snapshot-update calls 1198 {'move+other': 292, 'move+other:own=budget-refused': 10, 'move+other:own=ok': 249, 'move+other:own=other-refused': 33, 'move-only': 54, 'move-only:own=ok': 49, 'move-only:own=other-refused': 5}
+   previous call result before move calls {'move+other:prev=budget-refused': 25, 'move+other:prev=ok': 230, 'move+other:prev=other-refused': 37, 'move-only:prev=budget-refused': 15, 'move-only:prev=ok': 32, 'move-only:prev=other-refused': 7}

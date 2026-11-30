@@ -1,0 +1,5 @@
+#!/bin/bash
+# val.sh <ledger copy> : run the receipts validator's efficiency arms on a ledger copy, rooted at the worktree
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 9
+bash scripts/validate-backlog-receipts.sh "$1" --efficiency-only --root /Users/n8/git/ai-dlc-wt-273-efficiency --base origin/main 2>&1
+echo "rc=$?"

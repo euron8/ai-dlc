@@ -1,0 +1,9 @@
+cbe6abee6 2026-11-26 0.1263.0: side records key mode state; layer-entries check does less work; read sets declared (BL-1
+809921d2b 2026-11-20 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, 
+d619fe62a 2026-11-15 0.1135.0 — batch 257: bundle B11, 41 + 2f + 28 + 2e + e9 + 1e + 57 + 74 + 95 + 61 + 58 + 13 + 31 + 
+--
+0727ad849 2026-11-19 0.1178.0 — batch 260: C3 — BL-1176 closed, six entries advance
+419f5473a 2026-09-12 0.557.0 — a role's configured effort reaches the API call (BL-240) (#725)
+0.1181.0 | reconcile@0.1189.0 2026-11-20T19:43Z f0e5ad0a4 #1345 ; self-update@0.1191.0 2026-11-20T21:01Z dbda214b9 #1348
+0.1269.0 | reconcile@0.1271.0 2026-11-27T04:23Z a5c4b0c47 #1392
+0.1270.0 | reconcile@0.1271.0 2026-11-27T04:23Z a5c4b0c47 #1392

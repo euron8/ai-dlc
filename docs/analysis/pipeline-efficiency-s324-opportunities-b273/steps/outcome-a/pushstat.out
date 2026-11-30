@@ -1,0 +1,7 @@
+s322 (2026-11-08T20:32Z..11-12T13:45Z) | push calls 42 foreground 25 background 17 is_error 6 | results naming read-set keys (gate output inline) 0 green 1 | foreground call dur s: n 25 median 9.518 mean 110 p90 285.191 sum h 0.76 | gated dur: n 0 median None mean None
+s323 (2026-11-12T13:45Z..11-20T04:17Z) | push calls 65 foreground 22 background 43 is_error 10 | results naming read-set keys (gate output inline) 0 green 1 | foreground call dur s: n 22 median 3.0 mean 74 p90 180.059 sum h 0.45 | gated dur: n 0 median None mean None
+s324 before 0.1221.0 in graph (..11-22T04:40Z) | push calls 34 foreground 6 background 28 is_error 5 | results naming read-set keys (gate output inline) 0 green 1 | foreground call dur s: n 6 median 2.337 mean 45 p90 153.097 sum h 0.07 | gated dur: n 0 median None mean None
+s324 after 0.1221.0 in graph (11-22T04:40Z..) | push calls 79 foreground 58 background 21 is_error 22 | results naming read-set keys (gate output inline) 0 green 1 | foreground call dur s: n 58 median 76.699 mean 84 p90 179.241 sum h 1.36 | gated dur: n 0 median None mean None
+s324 whole | push calls 113 foreground 64 background 49 is_error 27 | results naming read-set keys (gate output inline) 0 green 2 | foreground call dur s: n 64 median 75.303 mean 81 p90 158.563 sum h 1.43 | gated dur: n 0 median None mean None
+control: rows whose cmd contains ZZNOPE-8f3a1q = 0
+control: rows whose cmd contains git push = 359

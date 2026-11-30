@@ -1,0 +1,11 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+P=$HOME/.claude/projects/-Users-n8-git-graph
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+python3 -I $D/sess.py $S/out.efQCR6 > $D/s324sess.txt
+for s in $(cat $D/s324sess.txt); do
+ if [ -f $P/$s.jsonl ]; then
+  echo "$s $(wc -l < $P/$s.jsonl) $(python3 -I docs/analysis/pipeline-efficiency-s317-s322/scripts/idle_wakes_by_role.py --ledger $D/ledger.jsonl $P/$s.jsonl 2>&1 | head -1)"
+ else echo "$s MISSING"; fi
+done

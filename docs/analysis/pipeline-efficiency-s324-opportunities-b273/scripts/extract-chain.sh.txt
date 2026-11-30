@@ -1,0 +1,42 @@
+#!/bin/bash
+# Runbook action 3: control run (all corrections off, fixed observation point) and the
+# reading run (defaults, new pin). Usage: bash extract-chain.sh
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+cd "$W" || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+C=docs/analysis/pipeline-efficiency-s323-complete-b261/out
+NEWPIN=2026-11-29T22:00:00Z
+
+chain() { # $1 = out dir
+  python3 -I $B/extract.py "$1" > "$1/extract.log" 2>&1 || { echo "extract rc=$? ($1)"; return 1; }
+  python3 -I $A/spawns.py "$1" > "$1/spawns.log" 2>&1 || { echo "spawns rc=$? ($1)"; return 1; }
+  python3 -I $A/analyze.py "$1" > "$1/analyze.log" 2>&1 || { echo "analyze rc=$? ($1)"; return 1; }
+  python3 -I $B/roll.py "$1" > "$1/roll.txt" 2> "$1/roll.err" || { echo "roll rc=$? ($1)"; return 1; }
+}
+
+OUT0=$(mktemp -d "$SP/out0.XXXXXX")
+OUT=$(mktemp -d "$SP/out.XXXXXX")
+OUTOFF=$(mktemp -d "$SP/outoff.XXXXXX")
+echo "OUT0=$OUT0"; echo "OUT=$OUT"; echo "OUTOFF=$OUTOFF"
+
+( export EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 \
+    EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0; chain "$OUT0" ) &
+p0=$!
+( export EXTRACT_WIN_END=$NEWPIN; chain "$OUT" ) &
+p1=$!
+( export EXTRACT_WIN_END=$NEWPIN EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 \
+    EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0; chain "$OUTOFF" ) &
+p2=$!
+wait $p0; r0=$?; wait $p1; r1=$?; wait $p2; r2=$?
+echo "rc control=$r0 reading=$r1 alloff-newpin=$r2"
+
+if cmp -s "$OUT0/roll.txt" "$C/roll.monotone-clock.txt"; then echo "CONTROL-A identical to roll.monotone-clock.txt: PASS"; else echo "CONTROL-A: FAIL (differs from committed monotone roll)"; fi
+if cmp -s "$OUT0/roll.txt" "$C/roll.default-clock.txt"; then echo "CONTROL-B: FAIL (identical to default-clock roll)"; else echo "CONTROL-B differs from roll.default-clock.txt: PASS"; fi
+if cmp -s "$OUT/roll.txt" "$OUTOFF/roll.txt"; then echo "CONTROL-C: FAIL (defaults == all-off at new pin)"; else echo "CONTROL-C defaults differ from all-off at new pin: PASS"; fi
+wc -l "$OUT0/roll.txt" "$OUT/roll.txt" "$OUTOFF/roll.txt"
+ls "$OUT"
+[ -f "$OUT/edges.tsv" ] && cat "$OUT/edges.tsv"
+echo DONE

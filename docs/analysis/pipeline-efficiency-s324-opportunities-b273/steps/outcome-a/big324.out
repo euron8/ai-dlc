@@ -1,0 +1,27 @@
+CONTROL	all wakes idle 155 of 460	agent-exit idle 136 of 247
+remediator serial	idle 31 of 67
+adversary single	idle 29 of 54
+role qa	idle 28 of 32
+role ops+interim	idle 10 of 10
+role gate-adjudicator	idle 8 of 18
+role code-reviewer-escalated	idle 6 of 7
+role dev+interim	idle 4 of 8
+role ops	idle 4 of 6
+adversary sharded	idle 3 of 3
+role code-reviewer	idle 3 of 7
+no-ledger-row+interim	idle 2 of 3
+role pm	idle 2 of 5
+role qa+interim	idle 2 of 2
+remediator sharded	idle 1 of 1
+role dev	idle 1 of 3
+role dev-escalated	idle 1 of 1
+role dev-escalated+interim	idle 1 of 2
+adversary cross	idle 0 of 2
+no-ledger-row	idle 0 of 3
+role analyst	idle 0 of 3
+role gate-adjudicator+interim	idle 0 of 1
+role general-purpose	idle 0 of 3
+role general-purpose+interim	idle 0 of 1
+role tea	idle 0 of 1
+unresolved	idle 0 of 4
+rc=0

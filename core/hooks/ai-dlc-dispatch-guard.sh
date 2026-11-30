@@ -2007,6 +2007,37 @@ jq -nc \
 # A failed append is recorded in _sl_rc and never blocks a dispatch: nothing reads it, and the hook goes on.
 # --- end SPAWN LEDGER ---------------------------------------------------------
 
+# THE SERIAL-REPAIR SEAL WARN (BL-541). A remediator brief whose --mark file is a serial repair record seals with
+# --mark instead of --mark-repair, so the record never gets repair-complete: serial and a --complete-repair join
+# waits. WARN only (context, never a decision, never on a denied dispatch: every dg_deny exits before this line,
+# which also sits after the ledger append, so the row is unchanged). It joins DG_GP_NOTE, the one accumulator read by
+# dg_gp_note_only (no-correction path, unreadable role file) and by emit() (correcting path). Fail-open; case and
+# parameter expansion only, no fork or exec.
+# Predicate: ROLE remediator, SPAWN_MARK_FILE set (dg_mark_scan, exactly one well-formed --mark), SPAWN_SHARD null or
+# none (...) (invalid-exception excluded): the population of say_seat_seal_on_serial, wait-for-deliverable.sh:2455-2458.
+# Path rule COPIED from wait-for-deliverable.sh:2448-2452 (the hook cannot source df_norm_; a relative path gets a
+# leading / so a leading shards/ is caught; a .. segment, backslash or < never matches; */shards/* excluded; basename
+# *-repair-p<digits>.md). DIVERGENCE: the waiter makes an absolute path root-relative only under the project root
+# and drops one outside it; this hook applies NO root test, so an absolute mark_file in a sibling worktree is
+# judged. The two copies are not bound byte-for-byte; they may diverge.
+# NOT COVERED, not judged: several --mark invocations (no mark_file recorded); a brief with no --mark at all;
+# --mark <record> <pass> (the engine refuses it loudly); a wrong-arity --mark-repair; i/n-sharded remediators writing
+# outside shards/; nested spawns.
+if [ "$ROLE" = remediator ] && [ -n "$SPAWN_MARK_FILE" ]; then
+  case "$SPAWN_SHARD" in
+    ""|none*)
+      dg_sr_p="/$SPAWN_MARK_FILE"
+      dg_sr_b="${SPAWN_MARK_FILE##*/}"
+      case "$dg_sr_p" in */..|*/../*|*\\*|*"<"*|*/shards/*) dg_sr_b="" ;; esac
+      case "$dg_sr_b" in *-repair-p*.md)
+        dg_sr_n="${dg_sr_b##*-repair-p}"; dg_sr_n="${dg_sr_n%.md}"
+        case "$dg_sr_n" in ""|*[!0-9]*) ;; *)
+          DG_GP_NOTE="${DG_GP_NOTE:+$DG_GP_NOTE — }WARN: this remediator brief seals the serial repair record ${SPAWN_MARK_FILE} with --mark, so the record will not carry repair-complete: serial. When this call returns its agentId, message the agent to close with the engine path your brief names, wait-for-deliverable.sh --mark-repair ${SPAWN_MARK_FILE} ${dg_sr_n}, instead of --mark, and join ${SPAWN_MARK_FILE} with --complete-repair --dispatch <agentId> (a plain --complete beat waits for a seat-complete: line that never comes)." ;;
+        esac ;;
+      esac ;;
+  esac
+fi
+
 # THE GATE-PLAN NOTE (an EMPTY position) reaches the lead as context only, with no
 # decision, on a dispatch the guard does not otherwise correct; a correcting dispatch carries it
 # inside emit()'s context instead. A note that cannot be built is dropped: it never blocks.

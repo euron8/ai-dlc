@@ -1,0 +1,2 @@
+323 lead sessions 18 with transcripts 16 median first-call ctx 94031.0 median max ctx 228717.0 context drops(>50%, from >80K) 146 recorded compactions 154 shape tools/sys bytes median 32260 7198 n shapes 17
+324 lead sessions 57 with transcripts 50 median first-call ctx 60019.0 median max ctx 265895.0 context drops(>50%, from >80K) 95 recorded compactions 100 shape tools/sys bytes median 33828.0 7133.5 n shapes 52

@@ -1,0 +1,6 @@
+set -eu
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+T=$D/timeline.iWHwQE
+python3 -I $T/steps_engine.py $D/out.efQCR6 $D/engine-timeline.txt > $T/steps_engine.out
+python3 -I $T/sessions.py $D/out.efQCR6 $D/engine-timeline.txt > $T/sessions.out
+tail -3 $T/steps_engine.out; grep -E '^(sessions|active|compactions|op_wait)' $T/sessions.out

@@ -1,0 +1,9 @@
+retro                        64926214 2026-11-20T10:20 2026-11-20T10:32 active 0.11 opwait 6.04 agentwait 0.00 humans 2
+deploy-validate              422c8903 2026-11-21T00:09 2026-11-21T01:17 active 0.36 opwait 0.78 agentwait 0.00 humans 2
+retro                        d624a92f 2026-11-26T03:15 2026-11-26T03:21 active 0.10 opwait 0.00 agentwait 0.00 humans 0
+gate-validation[sprint-revie c0afdac6 2026-11-29T00:15 2026-11-29T00:39 active 0.39 opwait 0.00 agentwait 0.00 humans 1
+sprint-review                666051b8 2026-11-29T03:44 2026-11-29T05:39 active 0.55 opwait 0.00 agentwait 0.00 humans 0
+gate-validation[sprint-revie 666051b8 2026-11-29T05:39 2026-11-29T13:38 active 0.38 opwait 7.18 agentwait 0.41 humans 0
+deploy-validate              666051b8 2026-11-29T13:38 2026-11-29T18:38 active 0.84 opwait 3.75 agentwait 0.42 humans 17
+retro                        666051b8 2026-11-29T18:38 2026-11-29T21:59 active 1.24 opwait 1.40 agentwait 0.29 humans 7
+gate-validation[retro]       666051b8 2026-11-29T20:23 2026-11-29T20:49 active 0.37 opwait 0.06 agentwait 0.00 humans 0

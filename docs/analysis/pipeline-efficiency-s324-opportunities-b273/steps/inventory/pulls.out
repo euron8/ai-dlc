@@ -1,0 +1,40 @@
+releases >=0.1177.0: 98 P 25 C 39 I 34
+distinct pull targets: 37
+-> 0.1177.0 11-20T15:48Z carried 1 releases, P=0 [] C=0
+-> 0.1189.0 11-20T19:43Z carried 12 releases, P=4 ['1178', '1181', '1188', '1189'] C=2
+-> 0.1190.0 11-20T20:15Z carried 1 releases, P=1 ['1190'] C=0
+-> 0.1191.0 11-20T21:01Z carried 1 releases, P=1 ['1191'] C=0
+-> 0.1192.0 11-20T22:12Z carried 1 releases, P=1 ['1192'] C=0
+-> 0.1193.0 11-20T23:07Z carried 1 releases, P=0 [] C=1
+-> 0.1194.0 11-21T00:58Z carried 1 releases, P=1 ['1194'] C=0
+-> 0.1195.0 11-21T01:07Z carried 1 releases, P=1 ['1195'] C=0
+-> 0.1198.0 11-21T13:04Z carried 3 releases, P=0 [] C=3
+-> 0.1201.0 11-21T18:52Z carried 3 releases, P=2 ['1199', '1200'] C=1
+-> 0.1202.0 11-21T19:24Z carried 1 releases, P=0 [] C=1
+-> 0.1217.0 11-21T20:27Z carried 8 releases, P=2 ['1205', '1216'] C=2
+-> 0.1218.0 11-21T21:09Z carried 1 releases, P=1 ['1218'] C=0
+-> 0.1220.0 11-22T03:00Z carried 2 releases, P=1 ['1219'] C=0
+-> 0.1221.0 11-22T04:40Z carried 1 releases, P=0 [] C=0
+-> 0.1223.0 11-22T15:02Z carried 2 releases, P=0 [] C=1
+-> 0.1226.0 11-22T16:19Z carried 3 releases, P=0 [] C=1
+-> 0.1230.0 11-22T17:44Z carried 4 releases, P=0 [] C=3
+-> 0.1232.0 11-22T22:27Z carried 2 releases, P=0 [] C=2
+-> 0.1235.0 11-23T15:33Z carried 3 releases, P=1 ['1234'] C=1
+-> 0.1237.0 11-25T12:23Z carried 2 releases, P=0 [] C=2
+-> 0.1241.0 11-25T14:03Z carried 4 releases, P=0 [] C=4
+-> 0.1242.0 11-25T22:06Z carried 1 releases, P=0 [] C=1
+-> 0.1245.0 11-26T00:28Z carried 3 releases, P=0 [] C=2
+-> 0.1248.0 11-26T01:31Z carried 3 releases, P=1 ['1246'] C=1
+-> 0.1250.0 11-26T02:24Z carried 2 releases, P=0 [] C=2
+-> 0.1253.0 11-26T13:36Z carried 3 releases, P=0 [] C=1
+-> 0.1255.0 11-26T14:14Z carried 2 releases, P=0 [] C=1
+-> 0.1256.0 11-26T14:29Z carried 1 releases, P=0 [] C=1
+-> 0.1258.0 11-26T15:29Z carried 2 releases, P=0 [] C=1
+-> 0.1259.0 11-26T16:52Z carried 1 releases, P=0 [] C=0
+-> 0.1260.0 11-27T00:48Z carried 1 releases, P=0 [] C=1
+-> 0.1265.0 11-27T01:43Z carried 5 releases, P=1 ['1261'] C=2
+-> 0.1271.0 11-27T04:23Z carried 6 releases, P=2 ['1268', '1270'] C=0
+-> 0.1273.0 11-27T05:38Z carried 2 releases, P=1 ['1273'] C=1
+-> 0.1277.0 11-28T02:52Z carried 4 releases, P=2 ['1275', '1276'] C=0
+-> 0.1281.0 11-29T03:38Z carried 4 releases, P=2 ['1280', '1281'] C=1
+pulls carrying >=1 class P release: 17 of 37 ; carrying P or C: 34

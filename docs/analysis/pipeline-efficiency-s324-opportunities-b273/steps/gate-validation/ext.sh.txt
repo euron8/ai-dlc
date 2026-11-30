@@ -1,0 +1,15 @@
+G=/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks
+ls -l $G
+echo "== gate_types in extension files (graph)"; /usr/bin/grep -n 'gate_types' $G/*.md | head -20
+echo "== control: a token present"; /usr/bin/grep -c '^## ' $G/gate-validation-domain.md
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+echo "== engine gate_types handling"; /usr/bin/grep -rn 'gate_types' core/scripts/gate_run.py core/scripts/gate-slice.sh core/skills/ai-dlc/extensions 2>/dev/null | head -12
+python3 -I - <<'EOF'
+import json
+d=json.load(open('/Users/n8/git/graph/_bmad-output/gate-run/story-20261127T181107Z.json'))
+print(len(d['ext']), sorted(set(e[0] for e in d['ext'])), sorted(set(e[1] for e in d['ext'])))
+print(list(d.keys()))
+for n in ['planning-20261123T230026Z','sprint-review-20261129T132249Z','retro-20261129T201012Z']:
+    e=json.load(open('/Users/n8/git/graph/_bmad-output/gate-run/%s.json'%n))
+    print(n,len(e['ext']),[x[0] for x in e['ext']][:40], 'judgment',e.get('judgment'))
+EOF

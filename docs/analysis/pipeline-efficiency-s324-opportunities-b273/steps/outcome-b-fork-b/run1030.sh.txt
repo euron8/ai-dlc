@@ -1,0 +1,12 @@
+#!/bin/bash
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+A=/Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/bl844-gate2-route-seats
+G=/Users/n8/git/graph
+REF=4a66b7ce2
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+DERIVE_G3_SPRINTS="s321 s322 s323 s324" bash $A/derive-g3.sh $G $REF > $D/g3.out 2> $D/g3.err; echo "g3 rc=$?"
+for s in s323 s324; do bash $A/engine-at-pass.sh $G $REF $s > $D/engine.$s.out 2> $D/engine.$s.err; echo "engine $s rc=$?"; done
+# control: default-sprint run at a9b015557 equals committed out-g3.txt below line 1
+DERIVE_G3_SPRINTS="s321 s322" bash $A/derive-g3.sh $G a9b015557 > $D/g3.ctl.out 2>/dev/null
+diff <(tail -n +2 $D/g3.ctl.out) <(tail -n +2 $A/out-g3.txt) | wc -l
+wc -l $D/*.out $D/*.err

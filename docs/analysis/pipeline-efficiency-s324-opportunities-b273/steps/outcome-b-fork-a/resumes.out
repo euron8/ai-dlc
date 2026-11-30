@@ -1,0 +1,13 @@
+root /Users/n8/.claude/projects/-Users-n8-git-graph; subagent transcripts read 3793; window end 2026-11-29T22:00:00Z
+s321 gate-rework     37 resumes   13.1 agent-h idle    21 min each | dev 19, dev-escalated 16, qa 1
+s321 join-refusal    13 resumes    4.5 agent-h idle    21 min each | adversary 11, remediator 1, dev 1
+s321 other           27 resumes    4.4 agent-h idle    10 min each | dev 10, ops 5, code-reviewer-escalated 5
+s321 escalation       1 resumes    0.3 agent-h idle    17 min each | remediator 1
+s323 other           36 resumes   11.7 agent-h idle    19 min each | dev 13, dev-escalated 10, general-purpose 6
+s323 gate-rework     18 resumes   10.0 agent-h idle    33 min each | dev 8, dev-escalated 5, qa 3
+s323 escalation       6 resumes    2.6 agent-h idle    26 min each | dev-escalated 3, qa 1, code-reviewer-escalated 1
+s323 join-refusal     4 resumes    0.4 agent-h idle     7 min each | remediator 3, dev 1
+s324 gate-rework     21 resumes   16.9 agent-h idle    48 min each | dev 10, dev-escalated 7, remediator 2
+s324 other           18 resumes    5.2 agent-h idle    17 min each | dev 5, qa 4, ops 2
+s324 escalation       6 resumes    3.8 agent-h idle    38 min each | dev-escalated 3, remediator 2, ops 1
+s324 join-refusal     7 resumes    0.7 agent-h idle     6 min each | adversary 6, remediator 1

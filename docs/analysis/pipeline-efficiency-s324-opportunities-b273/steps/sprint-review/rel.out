@@ -1,0 +1,28 @@
+## seats script mention in step
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## seats script file added
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## integration-check in step
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## integration-check script file
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## integration at implementation close
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## one adversary pass per tree
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## no AskUserQuestion except scope
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts
+## pre-staging rule removed?
+0da0382ae 2026-04-27T09:53:09-04:00 feat(v0.3.0): absorb graph consumer Tier A mechanisms (#10)
+## sprint-review-next deleted
+1db544bcb 2026-03-22T22:01:15-04:00 Fix multi-sprint validation gap and add step adherence rules
+7410e3223 2026-04-17T18:36:37-04:00 feat(auto-handoff): Seams B, C, D and SKILL.md Rule 10 cross-reference
+20f2dc140 2026-05-04T14:32:36-04:00 feat(v0.4.0): pipeline integrity — step-load verification, dual-counter, gate hardening (#11)
+ab7b7a993 2026-05-04T18:56:36-04:00 feat(v0.4.1): absorb consumer innovations — step-skip prevention + smoke hardening
+9f1d57513 2026-05-13T09:24:47-04:00 feat(v0.4.2): absorb consumer innovations — intensity system, fidelity hardening, assertion removal (#13)
+fc1449b5d 2026-07-14T09:29:43-04:00 feat(v0.58.0): the gate counted a severity the skill it invoked was forbidden to produce (#117)
+## next file in 0.1174.0 tree?
+0
+## control: sprint-review.md present
+1
+## verdict grammar script

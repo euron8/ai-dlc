@@ -1,0 +1,9 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+python3 -I docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py $S/out.efQCR6 --seats > $D/seats.out 2> $D/seats.err
+echo "rc=$?" >> $D/seats.out
+grep -n 'STORIES\|324' docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py | head -20 > $D/roll324.grep
+ls -la $S/out.efQCR6/roll.txt >> $D/roll324.grep

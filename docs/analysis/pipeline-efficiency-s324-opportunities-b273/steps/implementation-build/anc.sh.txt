@@ -1,0 +1,19 @@
+#!/bin/bash
+cd /Users/n8/git/graph
+B=ai-dlc/carry-over/base-capital-path
+git log $B --first-parent --reverse --format='%H %aI' --since=2026-11-24T20:00:00Z > /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-impl-build.xdj9Ov/fp.txt
+F=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-impl-build.xdj9Ov/fp.txt
+n=$(wc -l < $F)
+for s in 1-1 1-3 1-4 2-1 3-1 3-2 4-1 5-1 5-3 5-4 5-5 5-7 5-9; do
+  br=dev/sprint-324/story-$s
+  tip=$(git rev-parse --verify -q $br) || { echo "$s no-branch"; continue; }
+  lo=1; hi=$n
+  # find first line whose commit has tip as ancestor
+  if ! git merge-base --is-ancestor $tip $(sed -n ${n}p $F | cut -d' ' -f1); then echo "$s never"; continue; fi
+  while [ $lo -lt $hi ]; do
+    mid=$(( (lo+hi)/2 ))
+    c=$(sed -n ${mid}p $F | cut -d' ' -f1)
+    if git merge-base --is-ancestor $tip $c; then hi=$mid; else lo=$((mid+1)); fi
+  done
+  echo "$s tip=${tip:0:9} first-in-sprint-branch: $(sed -n ${lo}p $F | cut -d' ' -f2) ($(git log -1 --format=%s $(sed -n ${lo}p $F | cut -d' ' -f1) | cut -c1-70))"
+done

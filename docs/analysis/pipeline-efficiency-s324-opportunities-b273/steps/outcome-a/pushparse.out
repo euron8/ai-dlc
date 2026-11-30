@@ -1,0 +1,17 @@
+73 push outputs with a read-set line of 74 files
+of 3 n 1 first 2026-10-24T22:21Z last 2026-10-24T22:21Z run median 3 done median 0 elapsed median 0 mean 0 green 0
+of 194 n 34 first 2026-11-23T14:15Z last 2026-11-29T20:52Z run median 5.0 done median 5.0 elapsed median 92.5 mean 127 green 34
+of 215 n 3 first 2026-10-10T19:28Z last 2026-10-10T22:01Z run median 2 done median 0 elapsed median 0 mean 0 green 3
+of 216 n 1 first 2026-10-14T12:16Z last 2026-10-14T12:16Z run median 15 done median 0 elapsed median 0 mean 0 green 1
+of 217 n 1 first 2026-10-16T12:31Z last 2026-10-16T12:31Z run median 36 done median 0 elapsed median 0 mean 0 green 1
+of 220 n 1 first 2026-10-16T22:20Z last 2026-10-16T22:20Z run median 24 done median 0 elapsed median 0 mean 0 green 1
+of 223 n 1 first 2026-10-18T01:57Z last 2026-10-18T01:57Z run median 23 done median 0 elapsed median 0 mean 0 green 1
+of 224 n 1 first 2026-10-18T15:07Z last 2026-10-18T15:07Z run median 26 done median 0 elapsed median 0 mean 0 green 1
+of 225 n 2 first 2026-10-29T11:35Z last 2026-10-30T12:54Z run median 6.0 done median 6.0 elapsed median 0.0 mean 0 green 2
+of 226 n 1 first 2026-11-05T22:39Z last 2026-11-05T22:39Z run median 5 done median 5 elapsed median 0 mean 0 green 1
+of 228 n 9 first 2026-10-23T09:46Z last 2026-11-12T12:25Z run median 6 done median 6 elapsed median 0 mean 0 green 9
+of 229 n 1 first 2026-10-24T11:51Z last 2026-10-24T11:51Z run median 14 done median 14 elapsed median 0 mean 0 green 1
+of 230 n 5 first 2026-10-28T03:27Z last 2026-11-13T13:17Z run median 6 done median 6 elapsed median 0 mean 0 green 5
+of 240 n 3 first 2026-11-17T15:35Z last 2026-11-19T08:41Z run median 5 done median 5 elapsed median 0 mean 0 green 2
+of 241 n 3 first 2026-11-20T03:52Z last 2026-11-20T04:03Z run median 5 done median 5 elapsed median 243 mean 303 green 3
+of 244 n 6 first 2026-11-21T02:57Z last 2026-11-22T00:18Z run median 6.0 done median 6.0 elapsed median 111.5 mean 157 green 5

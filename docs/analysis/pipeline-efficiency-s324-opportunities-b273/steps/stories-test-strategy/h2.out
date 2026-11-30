@@ -1,0 +1,36 @@
+== stories-adversarial-p1
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+== stories-adversarial-p2
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+findings_critical_prior_scope 0: no CRITICAL this pass, so no divergence. All five pass-1 findings are repaired, and the repair added no blocking defect. Two MINORs are recorded.
+== stories-adversarial-p3
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+findings_critical_prior_scope 0: no CRITICAL this pass, so there is no divergence. Both pass-2 MINORs and the fan-in's cross F-1 edit to AC6 are repaired, and the repair added no defect. The pass is c
+== stories-adversarial-p4
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+findings_critical_prior_scope 0; no divergence. The p3 repair to this story is one inserted sentence in AC5, and it is repaired correctly. Verdict EXIT_CONDITION_MET: 0 CRITICAL, 0 MAJOR, 0 MINOR.
+== stories-adversarial-p5
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+== test-strategy-adversarial-p1
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+Verdict: section 1 (lines 1-113) holds under the pass-1 focus (correctness only). No finding. The checks below are what I ran; the advisor was rate-limited at my first call, so this pass carries no ad
+== test-strategy-adversarial-p2
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+findings_critical_prior_scope is 0: no divergence. Span reviewed: lines 114-254 of the real document (read-only), sha `ed1c8eec`. Review focus: correctness only (AC-to-case mapping, a command per case
+== test-strategy-adversarial-p3
+== test-strategy-adversarial-p4
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+findings_critical_prior_scope is 0: no divergence. Verification pass after the capped p3 (NOT_MET), resolved by `test-strategy-resolution-p4.md` (CHANGE_APPROACH). Span reviewed: lines 1-152 of the re
+== test-strategy-adversarial-p5
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+== story-5-9-adversarial-p1
+== story-5-9-adversarial-p2
+== story-5-9-adversarial-p3
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+EXIT_CONDITION_NOT_MET for this shard: findings_critical_prior_scope 0, 0 CRITICAL, 1 MAJOR (F-1). The repair is expected to close F-1 only: the `_ok` call-site count at line 96, which is 50 at HEAD, 
+== story-5-9-adversarial-p4
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+EXIT_CONDITION_MET for this shard: findings_critical_prior_scope 0, 0 CRITICAL, 0 MAJOR, 0 MINOR. In this span, pass 3's `1.md#F-1` (the `_ok` count, line 98), `cross.md#F-1` (line 27, 2.3's code diff
+== story-5-9-adversarial-p5
+Verdict RECOMPUTED by merge-adversarial-shards.sh from the summed residue; shard verdicts are advisory.
+Verdict: the delta df993b66..b8d36119 is the appended provenance block only. Lines 106-112 (AC1-AC6) are byte-identical to the bytes pass 4 stamped MET. No finding is raised on this span.

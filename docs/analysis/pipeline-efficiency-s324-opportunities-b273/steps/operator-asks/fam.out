@@ -1,0 +1,8 @@
+entries 858 first 2026-08-05T11:55:03Z last 2026-11-29T20:35:19Z
+merge-pr {'<s324': 10, 's324': 9} top prior answers: [('Proceed: merge + deploy now', 1), ('Merge #1218 (Recommended)', 1), ('Squash-merge #1219 now (Recommended)', 1)]
+override-readopt {'<s324': 20, 's324': 6} top prior answers: [('Readopt (Recommended)', 8), ('Revert the file', 2), ('Yes, stamp readopt (Recommended)', 2)]
+conflict-hunk {'s324': 7} top prior answers: []
+3a-waiver-suppress {'<s324': 29, 's324': 4} top prior answers: [('Fresh SUPPRESSED, this gate only (Recomm', 2), ("Apply Check-22's disposition pattern (Re", 1), ('Confirmed, plan all six', 1)]
+check-22 {'<s324': 31, 's324': 3} top prior answers: [('Fresh SUPPRESSED, this gate only (Recomm', 2), ('Grant fresh SUPPRESSED (Recommended)', 2), ('Waive, output verified (Recommended)', 2)]
+mem-headroom {'<s324': 8, 's324': 6} top prior answers: [('Revert the file', 2), ('Commit the deletion', 1), ('Repair + measure + then cap (Recommended', 1)]
+push-ask {'<s324': 85, 's324': 13} top prior answers: [('Yes, still-additive (Recommended)', 6), ('still-additive (Recommended)', 5), ('Still-additive (Recommended)', 5)]
