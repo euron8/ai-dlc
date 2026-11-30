@@ -271,6 +271,7 @@ core_manifest:
   - fixtures/carried-findings/**
   - fixtures/transient-ignore-block/**
   - fixtures/trunk-push-bound/**
+  - fixtures/label-source-check/**
   - fixtures/resolve-cited-paths/**
   - fixtures/resume-preflight/**
   - fixtures/pause-hook-origin/**

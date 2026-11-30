@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1291.0] - 2026-11-30
+
+### The held-label check reads labels outside line-start Status lines (BL-1186)
+
+- For a consumer's lead at carry-over intake and implementation exit: `label-source-check.sh` now reads a `**Status:**` that sits after other text on its line (`**Filed:** ... **Status:** DEFERRED`), from `**Status:**` on. Text before it on that line labels the item only as an operator line does (below): `**Filed:** deferred-unfiled` does not, `**Filed:** s3, operator labelled for s9` does.
+- Any other line of a backlog item naming an operator hold, deferral, label or directive labels the item and must carry a resolvable operator source; an operator directive on a `**Filed:**` line is filing provenance and does not. The item stays one row under its id, so `--items` selection is unchanged.
+- A sub-heading inside an item (deeper, with no `CO-` id) no longer splits it into a pseudo-item.
+- Measured on graph's backlog: 38 mid-line Status items are now read (all unlabelled) and one pseudo-item is gone; the labelled set is unchanged at s323 close and at graph main. Output on a backlog with no new hits is byte-identical.
+- New shipping fixture `label-source-check`.
+- A standing ruling can never answer the held-label decision: `operator-standing-rulings.json` lists its header ("Operator source for held/deferred labels") as a forbidden match, so `standing-rulings.sh check` refuses such a row; each label still needs its own operator source.
+- Partial: BL-1186 stays open; its outcome is read on graph's next complete sprint.
+
 ## [0.1290.0] - 2026-11-30
 
 ### Planning steps stop re-deriving what the sprint already decided: stable strategy ids, a generated repair brief, an answered-decision precheck (BL-1175)

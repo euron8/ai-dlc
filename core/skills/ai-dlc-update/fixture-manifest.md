@@ -139,6 +139,7 @@ core_manifest:
   - core/fixtures/carried-findings/**
   - core/fixtures/transient-ignore-block/**
   - core/fixtures/trunk-push-bound/**
+  - core/fixtures/label-source-check/**
   - core/fixtures/resolve-cited-paths/**
   - core/fixtures/resume-preflight/**
   - core/fixtures/pause-hook-origin/**
