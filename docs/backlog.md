@@ -3014,6 +3014,16 @@ Done condition for these items: the hand seeding runs per release for grep-match
 - Item 6 still owes, derived by walking every item 6 mention of this entry to its discharge. Discharged: dispatch-model-guard (the 0.1259.0 paragraph); the 37 of the 0.1263.0 owed set, with `validator-arm-selection` read in the 0.1265.0 paragraph, `schema-install-fallback` and `ledger-status-vocabulary` read in BL-1155's `Batch 270, cluster J` paragraph, and `check-24-adversarial-convergence-f` decided at 0.1263.0 (PLUS 1, `core/scripts/content-seal.sh` declared, BL-1155's cluster I paragraph); the 0.1263.0 confirming retrace (the 0.1263.0 paragraph's last bullet and BL-1155's 0.1265.0 paragraph); trunk-audit-gate, layer-readopt-gate, `-b` and `-d` (the 0.1268.0 paragraph); `layer-readopt-gate-e` and `story-evidence-scaffold-c` (the batch 271 close reading above). Owed, derived from `git show --format= --name-only 736e6603a -- core/fixtures` (the fixtures whose files or decls that commit changed: consumer-suite-pool, readset-skip, readset-skip-b, -c, -d, story-evidence-receipts, story-evidence-scaffold-c, story-evidence-scaffold, wait-beat-liveness) plus the shards whose `run.sh` execs a changed directory's `run.sh` (`grep -ln 'story-evidence-scaffold/run.sh' core/fixtures/*/run.sh` hits story-evidence-scaffold-b, -c, -d and -g; control, the same grep for `layer-readopt-gate/run.sh` hits its shards b to e; readset-skip's shards are the changed ones): consumer-suite-pool, readset-skip, readset-skip-b, readset-skip-c, readset-skip-d, story-evidence-receipts, wait-beat-liveness, story-evidence-scaffold, story-evidence-scaffold-b, story-evidence-scaffold-d, story-evidence-scaffold-g and gate-transition (`core/fixtures/gate-transition/inputs.decl:28` declares `story-evidence-scaffold/he-inproc.sh`, which `736e6603a` changed). The criterion is a changed file in the fixture's own directory or in a file its `inputs.decl` declares, joined over every `core/fixtures/*/inputs.decl` (own directory, file row, `dir/` prefix, glob; control: gate-transition hits, a fixture name that does not exist does not). The join also hits enforcement-map-derivations, enforcement-map-sites and its `-b`, `-c`, `-d`, validator-arm-selection and `-b`, schema-install-fallback and validator-fork-budget through a whole `core/` row or the `core/fixtures/*/inputs.decl` glob, and backlog-rotate-fence-guard, plan-rotate, shell-portability, validator-fork-budget and vocabulary-index through the `VERSION` row; those are hit by every release and are not conversions, so they are not listed. The last line recording them is the 0.1269.0 paragraph's "Still standing: item 6 readings", and no `declared*.tsv` window under `~/.cache/ai-dlc/readset-windows` or the batch 272 trace directory is dated after that commit and names them (control: `layer-readopt-gate-e` is found in the batch 270 window). Not owed: `story-evidence-scaffold-c`, read at 9af5a1157 (2026-11-27 20:36, after `736e6603a` at 2026-11-26 21:58).
 - BL-868: no load-dependent test is added.
 
+**Reading (batch 273 close), item 6 for the thirteen owed fixtures.** The twelve the owed list above names were traced in the main checkout detached at `5d93dc40f`, with 0 agent worktrees registered, using `bash core/scripts/derive-fixture-readsets.sh --list "<12>" --tracer sandbox --declared-out <file>`, 11:30:38Z-11:52:51Z, rc 0: 12 of 12 recorded, 1056 paths, 0 `#omitted`, 0 `#lower`. Each was judged against its own `inputs.decl`: file rows by path, directory rows by prefix, globs by pattern. Directories, and each fixture's own directory, are counted as no finding. The controls were a planted undeclared path, which reads uncovered, and the first declared row, which reads covered, for all twelve. On the window itself, removing wait-beat-liveness's `core/scripts/wait-for-deliverable.sh` and planting `docs/backlog.archive.md` read MINUS 1 and PLUS 1. Every PLUS path called an artefact below is absent from `git ls-tree -r 5d93dc40f`. Window: `~/.cache/ai-dlc/readset-windows/batch-273/close/`.
+- PLUS 0 and MINUS 0 once artefacts are set aside: `story-evidence-receipts` (121 paths) and `wait-beat-liveness` (15) have no uncovered file; `story-evidence-scaffold` (134) has only the root-walk probes `core/.claude`, `core/.git` and `core/core/skills/ai-dlc` (`ai_dlc_resolve_root`, `core/scripts/sprint-status.sh:203`); `consumer-suite-pool` (24) has the layout walk's four absent `pre-push` probes (`core/fixtures/consumer-suite-pool/run.sh:80-81`), `devfs` and `map auto_home`, and `core/scripts/hermetic-run.sh`, which run.sh:80 and :88-89 read and `core/fixtures/consumer-suite-pool/spans.decl` declares (`HR_STORE`); `readset-skip-d` (31) has the 10 `file:/var/folders/.../vs.h{1,2}/A*` probes of `git clone "file://$A"` (`core/fixtures/readset-skip/run.sh:5641`).
+- `readset-skip`, `-b` and `-c` (20, 23, 20 paths): PLUS is the absent consumer-layout probe `scripts/ai-dlc/derive-fixture-readsets.sh` (`core/fixtures/readset-skip/run.sh:2263`) plus loader artefacts (`-b` four `@rpath/` frameworks, `-c` `libc.dylib`). MINUS 2 in each: `core/scripts/hermetic-run.sh` and `core/scripts/core-paths.sh`, read at `core/fixtures/readset-skip/run.sh:5565` and `:5771` inside unit `vs`, which `UNITS_d` (`:77`) deals to shard d alone; `readset-skip-d` reads both. The rows stay: the reader is live, and `core/fixtures/readset-skip/inputs.decl:1` keeps one declaration shape for all four shards.
+- `story-evidence-scaffold-b`, `-d` and `-g` (135 paths each): PLUS 2 real, `core/scripts/look.sh` and `core/scripts/validate-spec-shape.sh`. `mk_tree` copies every scripts entry except `hermetic-run.sh` (`core/fixtures/story-evidence-scaffold/world.sh:674-677`), and each shard execs that run.sh (its own `run.sh:18`). Each declaration lists the other 100 of the 103 entries. The third PLUS row, `core/scripts/.[!.]*`, is the unmatched glob literal of `world.sh:674`.
+- `gate-transition` (263 paths): PLUS 2 real, the same two scripts, read by `scr_list` (`core/fixtures/gate-transition/run.sh:182-183`, copied at `:201` and `:1200`). The other 12 are absent probes: two unmatched glob literals (`:182`, `:192`), four layout-walk paths (`:133-134`) and six root-walk paths (`core/scripts/gate-transition.sh:88`).
+- This discharges item 6 for consumer-suite-pool, readset-skip, readset-skip-b, readset-skip-c, readset-skip-d, story-evidence-receipts, wait-beat-liveness and story-evidence-scaffold by the trace. For story-evidence-scaffold-b, -c, -d, -g and gate-transition, this release declares `core/scripts/look.sh` and `core/scripts/validate-spec-shape.sh` in each `inputs.decl`, and a confirming retrace reads both scripts in each and leaves no tracked file uncovered by its `inputs.decl`: for -b, -d, -g and gate-transition on the main checkout detached at `0037f814e` (0 agent worktrees, `--declared-out`, `--tracer sandbox`, 12:19:31Z-12:27:21Z, rc 0, 4 of 4 recorded, 668 paths: story-evidence-scaffold-b, -d, -g 135 each, gate-transition 263; control: the same join with `core/scripts/look.sh` removed from gate-transition's declaration reports it uncovered), and for -c as the next bullet records. Each of the five declarations now names 102 of the 103 `core/scripts` entries. The 103rd, `core/scripts/hermetic-run.sh`, stays undeclared by design: the copy loops skip it (`core/fixtures/story-evidence-scaffold/world.sh:674-677`) and neither trace has a row for it in these five (it appears only under consumer-suite-pool and readset-skip-d). Item 6 is discharged for all thirteen. BL-878 stays open: the batch-259 done condition has a baseline and no outcome line, items 1 and 7 (the e2e cells' `why=` audit) are unverified, check-24-b and -c stay owed on the receipt route, and the BL-850 carried rows (the worklist, the b245-fx2 remainder, the self-update-gate W3 repeats, item 4's five build-once units) are not re-checked.
+- The tip review found `story-evidence-scaffold-c` owed the same two rows. A sandbox `--declared-out` trace of story-evidence-scaffold-c alone, in the main checkout detached at `64a54b0db` with 0 agent worktrees, 12:42:35Z-12:44:17Z, rc 0, 138 paths (`~/.cache/ai-dlc/readset-windows/batch-273/close/confirm-c/declared-c.tsv`), joined to -c's declaration at `64a54b0db`, leaves exactly two tracked files uncovered: `core/scripts/look.sh` and `core/scripts/validate-spec-shape.sh`. Control: the same join with `core/scripts/core-paths.sh` removed from the declaration reports it uncovered. The reader is `core/fixtures/story-evidence-scaffold/run.sh:430` (`mk_tree control`, outside the group filter), which calls `mk_tree` (`core/fixtures/story-evidence-scaffold/world.sh:670-677`). This release declares both in `core/fixtures/story-evidence-scaffold-c/inputs.decl`. The earlier "Not owed: `story-evidence-scaffold-c`, read at 9af5a1157" in the 0.1278.0 paragraph predates both scripts: `validate-spec-shape.sh` was added in 0.1299.0 and `look.sh` in 0.1301.0.
+
+**PARTIAL (v0.1306.0).** Batch 273, close. Item 6 is discharged for the thirteen fixtures the reading above names: eight by the trace, five (story-evidence-scaffold-b, -c, -d, -g and gate-transition) by declaring `core/scripts/look.sh` and `core/scripts/validate-spec-shape.sh` plus a confirming retrace. The entry stays PARTIAL, `verify: manual` unchanged, no LANDED line; what stays open is the reading's "BL-878 stays open" list.
+
 verify: manual
 
 ## BL-974 — a record-format error in a shard or repair part is found by the lead's join, so one malformed line costs a resume round trip
@@ -4284,6 +4294,8 @@ Work list:
 6. `route-fresh-start` is a step file missing from the step order (0.14 h folded into route); `gate-validation[handoff]` (1.17 h) is folded there too.
 7. A wait on a background command the lead itself started is booked as operator wait. Measured waste: s324 deploy-validate, 95 of 226 minutes. Fix: class it as tool wait.
 8. `human_prompt()` in `extract.py` accepts only `type: "user"` records, so operator text typed while the lead was mid-turn, written as a `type: "attachment"` record (`attachment.type` `queued_command`, `attachment.origin.kind` `human`, a string prompt), is not counted as a human prompt. Measured: 147 such records in the window to 2026-11-29T22:00:00Z, among them s324's last deploy-validate disposition ("validated", 2026-11-29T18:38:23Z, session `666051b8`) and s323's (2026-11-20T01:34:33Z, session `64926214`); with the fix on, 56 `steps.csv` rows of s317 to s324 move, every one in the `humans` column only (records per sprint s317 to s324: 27, 5, 15, 18, 14, 16, 19 and 33; 30 of the rows are in s321 to s324, e.g. s324 `ai-dlc-update`/`pre-step` 99 to 114 and `other`/`pre-step` 12 to 14), and no hour, wait or token column moves, because a message typed mid-turn follows no gap over 300 s. Fix: it uses the same kind test as `queuedOperatorText` in `core/scripts/validate-steering-budget.sh` (`origin.kind` exactly `human`, a string prompt), its prefix-exclusion list (the task-notification, teammate and cross-session prefixes) is shorter, and none of the 147 records found by the adversary's scan across all 8,949 graph transcripts is decided differently by the two, behind `EXTRACT_QUEUED_HUMAN`, on by default, `0` turns it off.
+9. (filed batch 273 close, E10 tip adversary N4) Item 7's 69.7 min: only a gap ending at a task-notification whose id is in the lead's own background-task set is reclassed. With `EXTRACT_PAUSE_IDLE_ONLY` on, the notice gaps of 300 s or less already go to active time without `EXTRACT_BG_WAIT`, so `EXTRACT_BG_WAIT`'s own share is only the gaps over 300 s. Record which switch state the 69.7 min was taken in, and the figure under the other.
+10. (filed batch 273 close, E10 tip adversary N5) `extract.py`'s bisect over the label timeline (`extract.py:855`) assumes record timestamps are monotone, which the transcripts do not guarantee; `EXTRACT_SET_QUOTED` would also drop a real declaration inside `bash -c '...'` (s324 has 0 quoted mentions); `EXTRACT_EDGE_CROSS` applies to the lead only.
 
 Decision rule: the step-value ruling, "A step with no measured value goes" (`.claude/rules/operator-rulings.md`), applies to each correction: one that moves no published row on s321 to s324 is recorded and not built. Related: BL-1174 (the clock, closed on the s324 reading), BL-1191 (the runbook), BL-819.
 
@@ -4296,6 +4308,188 @@ Provenance: batch 273, session ai-dlc-6c (the s324 efficiency analysis, operator
 **Progress (batch 273, ai-dlc-6c; records only; the entry stays open, `verify: manual` unchanged, no LANDED line).** The three report-local scripts that share item 8's defect are built: `docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/deploy-validate/ev.py`, `docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/deploy-validate/tx.py` and `docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/route-handoff-session/ev.py` now take a `type: "attachment"` record whose `attachment.type` is `queued_command`, whose `attachment.origin.kind` is `human` and whose prompt is a string as operator text, with the stop-hook and task-notification exclusion the route script already applies. Read before the change was committed, old against new on the same transcripts (`docs/analysis/pipeline-efficiency-s324-opportunities-b273/findings/midturn-reader.md`): no figure published in the s324 report moves; counts it does not publish move (a deploy script's human-record count 149 to 151 for the s324 deploy session, 216 to 223 for s323 and 131 to 133 for s322; the route hand-off script's human turns 5 to 6 for s321 and 20 to 39 for s322). The two deploy-validate scripts are also item 8 of the retro design's build list, `docs/analysis/pipeline-efficiency-s324-opportunities-b273/designs/Q3-5c.md:340 "read `queued_command` attachments"`, which is built by this change. Not done: the operator-asks reader's `extract_oplog.py` and `opan2.py`, which share the defect with nil effect on their figures by the same reading.
 
 Step: pipeline
+
+verify: manual
+
+## BL-1267 — one consumer extension check's defect decides other checks or the whole gate, and a carried PASS rests on unattested inputs
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/scripts/gate_run.py`, `core/scripts/gate-slice.sh`, `core/scripts/merge-review-shards.sh`, `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: a gate's result row for a check is decided only by that check's own inputs. One done condition: each item below either holds on a seeded probe world (proved once by hand to fail without the change) or is recorded as not built, with its reason.
+
+Work list:
+
+1. `gate_run.py:524-528`: a refused GATE_ARM line (`arm_error`) whose id equals a core row id overwrites that core row's verdict, with rc 1 and the wrong cause named. The armed path refuses the same collision at `:419-421`. Apply the same test to the refused path.
+2. `gate-slice.sh:345`, `:349`: an indented `<!-- GATE_TYPES` line does not match, so the GATE_ARM line under it is never read and the check becomes a PENDING lead row. Refuse it as `indented`, as `:356-357` already does for GATE_ARM.
+3. `gate_run.py:449-452` (pass 1) calls `script_cmd` for every extension row, and `:217-219` runs `die(2)` when one extension's script is missing, so the whole gate aborts. Make it a FAIL row for that check only.
+4. NOTE, premise unverified: `gate-slice --done 5`. Spans on main are 5 = `gate-validation.md` 631-753 and 5j = 754-766 (own anchor). Decide whether 5j needs section 5's text; if not, record it as not a defect.
+5. G tip NOTEs: (a) armed extension rows print before unarmed ones, whatever their order in the entry (`gate_run.py:531`: `order` lists `rows`, which holds the armed ones, before the unarmed extensions); (b) an armed id with a character outside `[A-Za-z0-9._-]` now dies at arms time, where before it was only lead-recorded (the id grammar of `gate-checkpoint.sh` record). (b) is unverified.
+6. N8 NOTEs: (3) an edit-and-revert through an unhooked write is cheaper than the seal: it is tamper evidence, not a trust root; (4) VERSION lookup order, VERSION then `.claude/.ai-dlc-version`; (5) a failed seal append leaves an unattested record file; (6) GM4 reads only a check's first gate type and does not reject 3a (3a is refused in code); (7) excluded derived operands are re-checked only at plan time, not at merge or close; (8) `_gate-procedures.md:299` tells the lead to run the shard commands "without `--nonce`" after a refusal, but the adjudicator runs them from `gate-adjudicator.md:51`, which always passes `--nonce`.
+7. N7 NOTEs, `merge-review-shards.sh`: (a) a merge GATE3-REFUSED prints no `next:` lines for other ready stories (remedy: `--next-gate3 N`, not stated in the prose); (b) GATE3-STARTED drops the other stories' lines until a close with `--transcript-dir`; (c) a nested repo under `docs/reviews` is committed as a gitlink, which freeze-check rejects; (d) persist runs before the busy check, so a re-run during an OPEN gate 3 can commit a record under the live gate; (e) `set -- $g3_l_` (`:969`) word-splits a path containing a space; (f) without `--transcript-dir`, only the usage text changed.
+
+Step: gate-validation
+
+Related: BL-1266, BL-819, BL-1186 (owes N7 D3/D5). BL-868: zero tests depend on load; no probe for this entry may.
+
+Provenance: batch 273, close filing (rulings.log :285-286, :295, :328, :357, :380, :432, :484; G tip adversary, N8 owner, N7 owner ai-dlc-2c in the lead transcript); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1268 — checks that cannot fire, derive their band two ways and disagree, or go silent on a shape they were meant to judge
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `scripts/validate-enforcement-map.sh`, `scripts/validate-fixture-invocations.sh`, `.claude/rules/fixture-ship-decl.md`, `core/scripts/strategy-rows.sh`, `core/scripts/validate-spec-shape.sh`.
+
+Goal: every arm named below fires on its own seeded subject, or is deleted. One done condition: each item's arm is shown once by hand to report a seeded offender and stay quiet on a seeded near-miss, or the arm is removed with its reader.
+
+Work list:
+
+1. I79, `validate-enforcement-map.sh:6322` vs `:6327-6330`: `head -c <cut> | grep -c` counts a `### Rule` heading that straddles the cut as resident, while the offset walk (end-of-line offset, awk `length` in characters) counts it in the band. The arm then refuses with "band derivation disagrees with itself". A heading cut mid-line leaves its body outside what a compacted lead holds, so the rule belongs in the band. Derive residency from heading start offsets in bytes, in one reading. Today it is green only because the 0.1300.0 text pushed Rule 18 past the cut.
+2. C1, `validate-fixture-invocations.sh:638`: a start whose path matches no subject row takes `next` and never reaches C1 at `:642`, so untagged starts of an unrowed subject hide behind J6. At E3 they were 104 C1 starts.
+3. `.claude/rules/fixture-ship-decl.md:39` says the C arms refuse a new out-of-process fixture. Pregate passed `core/fixtures/reconcile-pull-driver-b`, which has no `cells.decl`, as a shard of a parent with none. Either the arm reaches shards or the rule names the exception.
+4. `strategy-rows.sh:189-203`: `--check` reads PENDING when every id is of an older grammar, and a story with an empty table adds 0 to both counts, so that story is never judged.
+5. E6 D4: no arm for the snapshot payload pin. E6 NOTE: no arm drives `check-owed-derivations.sh --summary` exit 2, UNMEASURED=1, or a call with no record.
+6. N8 NOTE 1, the `comb != s` guard at merge is vacuous: give it a subject or delete it. N8 NOTE 2, 15 refusal paths have no arm. N5 NOTE, no validator binds A2's excluded paths.
+7. E5 tip N1: I109's batch extension (`i109_batch_ok`) misses three fills of `CB_ROWS` with no bound: `CB_ROWS+=`, `printf -v CB_ROWS`, and a second unbounded row appended on the writer line. Its line filter spells only `V=` and the writer regex is anchored only at its start. None exists in the tree today. `CB_ROWS` reads 0 in `validate-enforcement-map.sh` on main, so locate the arm's current home first.
+8. NOTE: `validate-spec-shape.sh:18-19`, a block runs to the next `#`/`##` heading, so a fenced `#` line ends the scan.
+
+Step: n/a
+
+Related: BL-878, BL-1266. BL-868: zero tests depend on load; no arm built here may.
+
+Provenance: batch 273, close filing (rulings.log :317, :329, :350, :357, :374, :409, :431, :436, :454, :476; E5 tip adversary); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1269 — a release that adds a PARTIAL paragraph to a long-lived entry must re-cite every older PARTIAL line in it
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `scripts/validate-backlog-receipts.sh` (CITE1).
+
+Goal: a release's records change only its own lines. One done condition: replayed over batch 273's commits, CITE1 forces no rewrite of a PARTIAL line the pushing release did not write, and it still fires on a stale citation in an entry that closes.
+
+Record: CITE1's population is per entry (`validate-backlog-receipts.sh:1765-1771`, narrowing (3) at `:1799-1802`, "EXPECTED FIRING" at `:1805-1806`). Appending one PARTIAL to BL-819, BL-1186, BL-1187 or BL-1189 puts every older PARTIAL citation in that entry under judgment at HEAD. In batch 273's landed diffs (70c7de7bb..5d93dc40f), 20 existing PARTIAL or LANDED lines were rewritten in digits only across 9 commits: BL-819 8, BL-1189 8, BL-1187 3, BL-1186 1.
+
+Work list:
+
+1. Proposal: judge a carried PARTIAL line's citations at HEAD only when its entry closes (gains a LANDED line); while the entry stays open, judge only lines new in the release. Show that narrowing (3)'s true positives are kept.
+2. Replay the proposal over batch 273's commits and the corpus named at `:1792-1793`; enumerate the false-positive set beside the arm.
+
+Step: n/a
+
+Related: BL-1217. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :433, :442, :452, :453, :457, :475); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1270 — a stacked release's landing checks are hand-rolled by the lead each slot, and the stacking hand's own report of its tree was wrong three times
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `scripts/pregate-self-check.sh` (builder step 5), CLAUDE.md "Build process" (lead step 2).
+
+Goal: what a stacked or re-parented release changes beyond its owner's commit is printed by one program, not by a hand's report. One done condition: the program, run on each batch 273 stack commit against its owner commit, reproduces the catches below and reads clean on the landed trees.
+
+Record: the builder claimed CITE1 backlog fixes that the tree did not carry (rulings :437); it claimed "exactly two added PARTIAL lines" against a tree with one deletion (:457); its E1/E3 conflict resolution dropped `--next-gate3 <N> |` from `merge-review-shards.sh` USAGE (:444, restored in dc899f6fe); it added text no owner asked for, as an I79 workaround (:475). The lead's per-slot checks (re-parent tree EQUAL, deletions classified, added lines missing against the owner, lost USAGE/uninstall tokens, placeholder count, verify/heading counts, CHANGELOG heading placement, subject length, fixture lists filtered by run.sh) exist only as scratch scripts.
+
+Work list:
+
+1. Read `pregate-self-check.sh` and `scripts/validate-release-version.sh` and list which of the checks above they already make.
+2. Add the missing ones inside builder step 5 (no new step): given an owner commit and a stacked commit, print every deleted line, every non-owner added line and every lost token, each classed by path.
+3. Prove it once by hand on the four catches above (each must print) and on a clean landed tree (must not).
+
+Step: n/a
+
+Related: BL-1269. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :437, :444, :457, :462, :475; handoff-common.md:124); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1271 — held-story findings with no remedy, two uncovered branches, an inert exit line, and a Land order no program reads
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/scripts/validate-held-stories.sh`, `core/scripts/story-transition.sh`, `core/fixtures/held-stories`, `core/fixtures/story-transition-worktree`, `core/skills/ai-dlc/steps/implementation.md`, `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: every held-story finding names its remedy, every branch the validator emits is held by a cell, and no shipped ordering instruction is unchecked or unreachable. One done condition: the items below are built or recorded as not built with a reason.
+
+Work list:
+
+1. HOLD-UNEVALUABLE for a dispatch record with no `deliverable:` line (`validate-held-stories.sh:312`; all 19 s324 records lack it) names no remedy; `_gate-procedures.md:58` says only "decide by hand". Name the remedy in the header and that paragraph.
+2. Missing cells: the gone-branch path (`validate-held-stories.sh:316`) and the ambiguous-id refusal (`story-transition.sh:108`).
+3. `implementation.md:778` ("An UNBLOCKED, a HOLD-UNEVALUABLE and a NEEDS-MERGE ... block the exit") cannot apply: `:766-768` requires every story done. Delete it.
+4. Nothing reads a wave plan's `## Land order` section (`stories-test-strategy.md:438`). s324 5-2 AC6 failed on 5.3 and 3.1 merging before 5.2. Decide a reader or the section's removal.
+5. E1 D1: a failed sync leaves the views dirty and the next call refuses (recoverable by checkout; the message does not say a view changed). E1 D3: legacy output is not byte-identical (UNACCOUNTED order, FAIL summary clauses); no program reader. E1 NOTEs: the CHANGELOG line "no longer waits for hours" states an unmeasured outcome (text owed: the phrase's line on main not checked); `merge-review-shards.sh`'s sole-writer header claim is stale (premise unverified).
+6. N1 NOTEs: (1) closing an UNDECLARED-HOLD on a multi-token line also closes the declared token; (2) MISSING-HOLD fires when the predecessor is already done; (3) a bare-basename yaml `file:` gives double findings; (5) one extra sprint-status/python exec per validator call, two when a MISSING-HOLD fires; (6) `list-edges` skips an ambiguous own-file, reads only the first `needs_tip` line, and a traceback surfaces as EDGE-INVALID; (7) `validate-held-stories.sh` header lines `:92` and `:97` are over-long.
+
+Step: implementation
+
+Related: BL-1186, BL-839. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :196, :282, :286, :294, :315, :361, :394, :492; E1 owner ai-dlc-6f and the N1 owner); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1272 — snapshot-update-stamps@consumer read rc 1 on a content key that had just read green
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/fixtures/snapshot-update-stamps`.
+
+Goal: the fixture's verdict is a function of its content key (BL-868). One done condition: the cause is named and a deterministic arm holds the shape, proved once by hand to fail on the seeded shape and pass without it.
+
+Record: the stack builder's seed of commit #2 (a backlog-only diff from #1) read `snapshot-update-stamps@consumer` rc 1 with every printed arm ok and a census "no record" line; #1 read green on the same content key (rulings :408, :422). The push skipped the suite on the whole-suite key, so no push re-judged it. No commit has touched the fixture since 4bc1b5440.
+
+Work list:
+
+1. Find the cause from the keep dir of a red run (`seed-verdict-store.sh --keep`) or from the code: which arm or census read can return non-zero with every arm ok.
+2. Replace that reading with one independent of timing and load.
+
+Step: n/a
+
+Related: BL-868, BL-1008, BL-1207.
+
+Provenance: batch 273, close filing (rulings.log :408, :422); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1273 — the update driver's lock, ignore test and put-back leave residual races, and two dispatch-probe gaps
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/skills/ai-dlc-update/reconcile/pull.sh`, `core/skills/ai-dlc-update/reconcile/settings-merge.sh`, `core/scripts/dispatch-story.sh`, `core/skills/ai-dlc/steps/_dispatch-protocol.md`.
+
+Goal: every residual named below is built or recorded as not built with a reason. One done condition: each built item holds on a seeded probe world, proved once by hand to fail without the change.
+
+Work list:
+
+1. N5 tip NOTEs: the driver lock is not taken in `deliver` or `record`; `check-ignore` honours a global `core.excludesFile`.
+2. `pull.sh:666`, `mv "$st" "$ld"`: the put-back can nest if a third taker re-creates `$ld` in that window (a three-way race), stranding the second taker's lock. Fix: on a failed or nested put-back, refuse without trusting the lock.
+3. E7 NOTEs: stale comments at `reconcile/pull.sh:845` and `reconcile/settings-merge.sh:86` (line numbers from E7's base; re-locate before editing).
+4. E9 NOTEs: (c) `_dispatch-protocol.md` step 1 lists what `dispatch-story.sh` does but omits the probe; (d) a sprint restarted under the same number keeps its records, so it skips the probe.
+
+Step: n/a
+
+Related: BL-1190 (efficiency; kept out by lead ruling), BL-1268 (item 6 carries N5's A2 binding). BL-868: zero tests depend on load; the race items need a forced interleaving, never a timed one.
+
+Provenance: batch 273, close filing (rulings.log :431, :454; N5 owner ai-dlc-6d and E7 owner ai-dlc-58 in the lead transcript, E9 owner's READY); id allocated by lead ai-dlc-40.
+
+verify: manual
+
+## BL-1274 — step, script and record prose that misstates what its program does
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/skills/ai-dlc/steps/` (deploy-validate.md, retro.md, gate-validation.md), `core/scripts/` (retro-open.sh, validate-spec-shape.sh, label-source-check.sh, gate_run.py, advisor-gate.sh), `core/hooks/ai-dlc-ask-shape.sh`, `core/fixtures/label-source-check/tools.decl`, `scripts/validate-adversarial-convergence.sh`.
+
+Goal: every sentence named below states what its program does. One done condition: each item is corrected, or recorded as accurate with the reading that shows it.
+
+Work list:
+
+1. B D5: `deploy-validate.md:626` "Function verification: PASSED / FAILED" lacks the `NOT_EVALUATED — <CO id>` form. B NOTE: `deploy-validate.md:424` names `quiet 0 <event-id|none>`; under E's split the exact form is `quiet 0 none`.
+2. N2 NOTEs: the spec-shape WARN echoes SPEC text; the authoring text cites clause 5.
+3. N3 NOTEs: `_bmad-output` hard-coded where `AI_DLC_STATE_DIR` applies; `retro.md:511` wording; unlayered analyst dispatch; no analyst brief shape; stale-record precedence.
+4. E2 NOTEs: the deny text says "exactly one" badge (`ai-dlc-ask-shape.sh:5`), but the predicate accepts one or more; the locator regex is quadratic on a single token of about 40k characters and fails open only through the hook timeout.
+5. E4 NOTEs: `advisor-gate.sh:401`, `:756` text; validator comments at E4's `:545-560`, `:653`; `gate-validation.md:609` stale.
+6. H tip NOTEs: report text says "(no operator locator on the Status line)" for body-labelled and Status-less items (`label-source-check.sh:152`), and its DECISION text sends the lead to a Status line an item may not have; snapshot rows are hard-wired to `ol=0`, so an operator-directive row is selected but counted unlabelled; `diff` is missing from `core/fixtures/label-source-check/tools.decl` (used in a failure-path message). Text owed: which 3 of the tip adversary's NOTEs the H owner filed (source: lead transcript, not located).
+7. E5 tip NOTEs: (N4) `retro-open.sh:14` and `retro.md:48` say it "writes no snapshot, gate-log or escalation record", but it can commit a dirty gate-log; (N5) when the landing at retro-open's `:69` fails after a bookkeeping commit, the commit stays on the sprint branch and the HARD_BLOCK text does not say so; (N2) the `gate_run.py` FAIL-line join has no line cap (a validator printing N FAIL lines makes one line of about N×160 characters; nothing breaks); (N3) the `^\s*(OVER|BLOCK…)` match also catches `OVERRIDDEN`/`BLOCKED-` lines (cosmetic).
+8. N6 tip NOTEs: (1) the CHANGELOG and BL-1187 "(2a) Consumer effect" wording omits that a consumer whose pre-reviewer model or effort drifted from the rendered definition is denied once per dispatch until a re-render; (3) the s324 comment block header in `validate-adversarial-convergence.sh` says "fired on 4 passes" but its rows are not those four.
+
+Step: n/a
+
+Related: BL-1189, BL-972, BL-819, BL-1187. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :94, :121, :137, :198, :343, :374, :436; B owner ai-dlc-fe in the lead transcript, H, E5 and N6 tip adversaries); id allocated by lead ai-dlc-40.
 
 verify: manual
 

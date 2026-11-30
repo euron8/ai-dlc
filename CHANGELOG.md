@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1306.0] - 2026-11-30
+
+### An edit to look.sh or validate-spec-shape.sh now re-runs the fixtures that read them; batch 273 close records (BL-878, BL-1267..BL-1274)
+
+- gate-transition now declares `core/scripts/look.sh` and `core/scripts/validate-spec-shape.sh` as inputs. It copies and reads both, so an edit to either now re-runs it; before, such an edit could skip it. The distribution-only shards story-evidence-scaffold-b, -c, -d and -g get the same fix: each declares both scripts.
+- Eight new backlog entries: BL-1267 (one consumer extension check deciding others), BL-1268 (checks that cannot fire or go silent), BL-1269 (re-citing older PARTIAL lines), BL-1270 (hand-rolled landing checks for stacked releases), BL-1271 (held-story findings with no remedy), BL-1272 (a stamp fixture reading red on a green key), BL-1273 (residual races in the update driver), BL-1274 (prose that misstates its program). BL-1265 gains work items 9-10.
+- hook-registration-join's read-set map gains `core/hooks/ai-dlc-ask-shape.sh`.
+- BL-878: item 6 is discharged for its thirteen owed fixtures, by trace and, for the five above, by the new declarations and a confirming retrace. BL-878 stays open on four items: its done condition's outcome line, items 1 and 7, check-24-b and -c, and the carried BL-850 rows.
+- The graph ledger drain plan's resume block is re-derived for batch 273: five fixes to its derive commands, and batch 271's and 272's records moved to the archive.
+- The efficiency runbook's release lookup matches both release subject forms.
+
 ## [0.1305.0] - 2026-11-30
 
 ### A pull asks the model for fewer decision rows, a refused round costs less, and a second apply cannot start unseen (BL-1190)

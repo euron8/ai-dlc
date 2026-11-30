@@ -87,6 +87,7 @@ core/scripts/gate-slice.sh
 core/scripts/gate_adjudication.py
 core/scripts/gen-architecture-index.js
 core/scripts/join-remediator-shards.sh
+core/scripts/look.sh
 core/scripts/merge-adversarial-shards.sh
 core/scripts/migrate-artifact-paths.sh
 core/scripts/partition-subject.sh
@@ -127,6 +128,7 @@ core/scripts/validate-scope-confirmation.sh
 core/scripts/validate-snapshot-conservation.sh
 core/scripts/validate-spec-adoption.sh
 core/scripts/validate-spec-join.sh
+core/scripts/validate-spec-shape.sh
 core/scripts/validate-suppression-lifetime.sh
 core/scripts/validate-trunk-audit-gate.sh
 core/scripts/validate-write-format-steering.sh
