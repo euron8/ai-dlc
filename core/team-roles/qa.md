@@ -232,6 +232,27 @@ For each completed task, verify:
   source); remove when deferred ACs carry a machine-checked discharge
   reference by convention and a predicate's literals are checked against
   their producer mechanically.
+- [ ] **Deferred-AC live clauses (HARD GATE).** QA writes each arm of a
+  deferred AC's predicate that must be read before a roll as
+  `pre-roll: <read> on <deployable unit>, stated result <result>` inside the
+  predicate text; the closing writer copies predicate text whole, so the
+  mark reaches deploy-validate §4b. QA dry-runs every live clause against
+  the deploy mechanism: a clause that identifies a roll, or orders a read
+  against one, by a pointer the deploy can re-point — a task-definition
+  revision, its creation time, an image tag, a release id, the class
+  deploy-validate §2b forbids for freshness ("never on a re-pointable
+  pointer") — is REJECT. QA re-keys it on the content digest or the task
+  `startedAt`/rollout time and records
+  `dry-run: <AC id> <clause> -> <re-keyed form>` in the verdict. False
+  positive is a clause whose pointer the project's deploy mechanism
+  genuinely cannot re-point (name that mechanism); remove when deploy-validate
+  captures pre-roll reads and checks roll identity mechanically.
+- [ ] **A scope-narrowing ruling leaves its excluded part owed.** A
+  scope-narrowing ruling on an AC, made after gate 2, leaves the excluded
+  part owing its own discharge predicate under "Deferred-AC discharge
+  predicate" above. False positive is a ruling that only quotes the AC's own
+  words leaving the part out; remove when deferred-AC scope rulings are
+  checked against the AC text mechanically.
 - [ ] Tests exist and pass for the new functionality
 - [ ] No regressions (full test suite passes)
 - [ ] **Honest-green canonical profile (HARD GATE).** QA's independent

@@ -168,6 +168,17 @@ gsx pending-real.md dir-empty "" 1 "no readable transcript was provided" "appear
 # still exits 1, but for the wrong reason, and the message is the only place that shows.
 gsx pending-real.md dir-empty silent.jsonl 1 "appears in NO genuine" "no readable transcript was provided" \
     "(n) empty dir + a silent file: the FILE was read, so the verdict is about the citation"; RC_N=$?
+
+echo
+echo "  -- a message the operator QUEUED while the lead was mid-turn --"
+# The same citation against one queued_command record per origin (seed.sh qrec). Only
+# origin.kind "human" verifies; each refusal is the human world one property apart, and names
+# the citation rather than an unread corpus.
+gx  pending-real.md 50 "" q-human.jsonl 0 "queued message, origin human -> PASS"
+gsx pending-real.md "" q-peer.jsonl     1 "appears in NO genuine" "no readable transcript was provided" "queued message, origin peer -> FAIL"
+gsx pending-real.md "" q-task.jsonl     1 "appears in NO genuine" "no readable transcript was provided" "queued message, origin task-notification -> FAIL"
+gsx pending-real.md "" q-noorigin.jsonl 1 "appears in NO genuine" "no readable transcript was provided" "queued message, no origin -> FAIL"
+gsx pending-real.md "" q-side.jsonl     1 "appears in NO genuine" "no readable transcript was provided" "queued message, human origin in a sidechain -> FAIL"
 # (o) a real corpus still adjudicates a fabrication. Without this, deleting the corpus arm
 # outright makes every arm above pass.
 gx pending-crossfake.md 50 corpus "" 1 "(o) a corpus with content still FAILs a fabrication (teeth intact)"

@@ -92,6 +92,11 @@
 #   class of error as the circular-acknowledgement draft above -- a machine event
 #   read as a human one. Do not reintroduce it.
 #
+#   A queued message (`type:"attachment"`, attachment `queued_command`) is never a
+#   Check B record, whatever its origin. --cite accepts only the origin.kind "human"
+#   ones; kinds `peer`, `task-notification` and `coordinator`, and a missing origin, are
+#   another session or the harness and are rejected by both. See queuedOperatorText.
+#
 # A BLOCKED ATTEMPT IS NOT A STEAMROLL (excluded from check B)
 #   When ai-dlc-acknowledge.sh DENIES an advancing call, the tool_use still appears
 #   in the transcript -- the deny lands on the tool_result (is_error:true, carrying
@@ -180,12 +185,18 @@
 #
 #       Its predicate is Check B's, plus AskUserQuestion ANSWERS -- and only the answer
 #       side, never the lead-authored question -- plus SLASH-COMMAND ARGUMENTS, and only
-#       the <command-args> side, never the harness-written command name. Check B
-#       deliberately accepts neither. The two checks ask different questions ("did the
-#       lead execute through a steer?" vs "did the operator say these words?"), and both
-#       additions are evidence for the second while being false positives for the first:
-#       an answer the lead solicited, and a /ai-dlc invocation whose whole purpose is to
-#       be executed straight through. See the notes on citableOperatorText.
+#       the <command-args> side, never the harness-written command name -- plus a message
+#       the operator typed while the lead was mid-turn, which the harness records as a
+#       `type:"attachment"` record whose attachment is `queued_command` with
+#       `origin.kind` exactly "human". The same shape under kind `peer`, `task-notification`
+#       or `coordinator`, or with no origin, is another session or the harness speaking and
+#       stays rejected. Check B deliberately accepts none of the three additions. The two
+#       checks ask different questions ("did the lead execute through a steer?" vs "did the
+#       operator say these words?"), and the additions are evidence for the second while
+#       being false positives for the first: an answer the lead solicited, a /ai-dlc
+#       invocation whose whole purpose is to be executed straight through, and a queued
+#       instruction the lead then carried out. See the notes on citableOperatorText and
+#       queuedOperatorText.
 #
 # ENV OVERRIDES
 #   AI_DLC_STEERING_BUDGET  max foreground block, seconds   (default 120)
@@ -468,14 +479,55 @@ const genuineOperatorText = (r) => {
   if (r.isMeta === true) return "";
   const c = r.message?.content;
   if (Array.isArray(c) && c.some(b => b.type === "tool_result")) return "";
-  let txt = typeof c === "string" ? c
+  const txt = typeof c === "string" ? c
     : Array.isArray(c) ? c.map(b => (b.type === "text" ? b.text : "")).join(" ") : "";
-  txt = (txt || "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
+  return operatorPromptText(txt);
+};
+
+// The text half of genuineOperatorText, shared with queuedOperatorText so the two cannot drift:
+// strip system-reminder blocks, trim, and refuse every harness/teammate injection by its prefix.
+function operatorPromptText(raw) {
+  const txt = (raw || "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
   if (!txt) return "";
   if (/^(<task-notification|<local-command|<command-|<agent-message|<teammate-message|Caveat:|\[Request interrupted|## Context Usage|Stop hook feedback|Base directory|Another Claude session sent a message)/.test(txt)) return "";
   if (/<teammate-message/.test(txt)) return "";
   if (/^This session is being continued from a previous conversation/.test(txt)) return "";
   return txt;
+}
+
+// ---------------------------------------------------------------------------
+// A message the operator typed WHILE THE LEAD WAS MID-TURN: citable, but NOT steamroll-relevant.
+//
+// WHY THIS EXISTS. Claude Code does not write such a message as a type:"user" record. It writes
+//
+//     {"type":"attachment","attachment":{"type":"queued_command","prompt":"<text>",
+//      "origin":{"kind":"human"},"commandMode":"prompt","humanTurn":true,...},"timestamp":...}
+//
+// so genuineOperatorText's `r.type !== "user"` test rejects it, and --cite read NOMATCH on words
+// the operator really typed ("i have no comments for retro. Proceed." on the reference consumer).
+//
+// THE ORIGIN IS A STRICT ALLOWLIST: `origin.kind === "human"` exactly. The same record shape
+// carries machine and teammate traffic under other kinds -- `task-notification` (a background
+// task's completion notice), `peer` (another session's SendMessage) and `coordinator` -- and a
+// record with no origin at all exists too. None of those is the operator speaking, so a missing
+// origin and every other kind return "". The kind test is the ONLY protection against a peer
+// record: its prompt opens with a bare `<cross-session-message` tag, which the shared prefix list
+// in operatorPromptText does not exclude. `humanTurn` is not tested: it coincides with
+// kind "human" on every queued record measured, so a guard on it would have no subject.
+//
+// Subagent records never reach this arm: the --cite reader drops `isSidechain` records before any
+// predicate runs. The record's top-level `timestamp` is what --cite windows on, as for every arm.
+//
+// WHY --cite ONLY. Check B keeps genuineOperatorText alone: measured on the reference consumer,
+// adding this arm there moved Check B's candidates 555 -> 702 and its rows 3 -> 4, and the one new
+// row was a false positive (a queued "handoff" the lead then carried out as asked).
+const queuedOperatorText = (r) => {
+  if (!r || r.type !== "attachment") return "";
+  const a = r.attachment;
+  if (!a || a.type !== "queued_command") return "";
+  if (!a.origin || typeof a.origin !== "object" || a.origin.kind !== "human") return "";
+  if (typeof a.prompt !== "string") return "";
+  return operatorPromptText(a.prompt);
 };
 
 // ---------------------------------------------------------------------------
@@ -590,11 +642,14 @@ const commandArgsText = (r) => {
 };
 
 // The --cite predicate. genuineOperatorText, plus an AskUserQuestion answer, plus the
-// arguments an operator typed to a slash command. Every OTHER tool_result shape stays
-// rejected -- a Bash result, a file read, a subagent return is not an operator message
-// however operator-sounding its bytes are.
+// arguments an operator typed to a slash command, plus a human-origin queued message
+// (queuedOperatorText: `queued_command` attachments of origin.kind "human" only; peer,
+// task-notification and coordinator kinds, and a missing origin, stay rejected). Every OTHER
+// tool_result shape stays rejected -- a Bash result, a file read, a subagent return is not an
+// operator message however operator-sounding its bytes are.
 const citableOperatorText = (r, askIds) =>
-  genuineOperatorText(r) || askUserQuestionAnswers(r, askIds) || commandArgsText(r);
+  genuineOperatorText(r) || askUserQuestionAnswers(r, askIds) || commandArgsText(r)
+    || queuedOperatorText(r);
 
 // A WRITE THE PAUSE HOOK ALLOWS IS NOT A STEAMROLL. Check B asks "did the lead execute straight
 // through an operator message?", and core/hooks/ai-dlc-acknowledge.sh is what decides that live:
