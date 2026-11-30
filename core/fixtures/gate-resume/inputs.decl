@@ -41,6 +41,7 @@ core/hooks/ai-dlc-precompact.sh
 core/hooks/ai-dlc-protect.sh
 core/hooks/ai-dlc-rules-floor.sh
 core/hooks/ai-dlc-snapshot-edit-deny.sh
+core/hooks/ai-dlc-ask-shape.sh
 core/hooks/ai-dlc-standing-rulings.sh
 core/hooks/ai-dlc-subagent-probe.sh
 core/hooks/ai-dlc-usage-tokens.sh

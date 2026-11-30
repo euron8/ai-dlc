@@ -3210,6 +3210,17 @@ Baseline and measured waste per fix, no target numbers. Population for all four:
 
 **PARTIAL (v0.1246.0).** ask_split.py route-A column and citation fix, batch 267, cluster Z; the close reading is OPEN.
 
+**Progress (batch 273, E2).** Three fixes, one hook and three prose routes. Baseline per fix, population and source; no target numbers.
+- (a) Asks with no recommendation: graph s324, 30 of 69 asks, 2,337 of 3,663 ask-minutes (`docs/analysis/pipeline-efficiency-s324-opportunities-b273/findings/hand-asks.md`, read only). Strict replay of the shipping `core/hooks/ai-dlc-ask-shape.sh` over the 107 asks of s324 (69) and s323 (38): 59/107 denied; the `path:line` reminder fires on all 48 allowed asks (0 of 107 silent), the baseline the outcome reading compares against. Fix: the hook refuses a question with no `(Recommended)` option and no `UNBADGED: <reason>`; Rule 11 and `SKILL.md` Rule 11(a) name the token; the step, escalation and hook texts that prescribe an ask state the form. Not edited: the update skill's prescribed asks (16 of 38 asks from update sessions would be denied once), owned by a separate release. The update skill's own prescriptions (the 5 `ask-families.tsv` families plus RE-APPROVAL OWED, `reconcile/apply.sh:672-675`) carry no badge, so each is denied once until a later release brings them into shape.
+- (b) Route A (proceed on a badged recommendation, `DP-<sprint>-<n>`): 0 DP blocks on 24 class-C asks. Cause: route A was written into `rule-bodies/rule-11.md` and left out of `SKILL.md` at 0.1200.0 (commit 34d544aa6), and there were 0 lead Reads of `rule-11.md` in the 1,470 transcript files of the s324 window. Eligible: 1 ask (21.1 minutes) plus 4 maybe, upper bound 483 minutes. Fix: `SKILL.md` Rule 11(a) names route A and the cheap-to-redo test beside the AskUserQuestion sentence.
+- (c) A refusal the lead cannot clear: `steps/sprint-review.md:21-25` already files `OPERATOR_DECISION`; no step routed any other refusal. Upper bound 66 minutes. Fix: one sentence in `steps/_gate-procedures.md` routes a script, gate or hook refusal the lead cannot clear, which no step routes elsewhere, to the operator under Rule 11's dispatch-then-ask; gate STOP adjudication and HARD_BLOCK are unchanged.
+
+Outcome reading owed on the next complete sprint, from graph's lead transcripts read only: the count of asks badged, asks carrying `UNBADGED:`, and asks denied by the hook; the `path:line` rate on later asks; and the `DP-` blocks written. The `Outcome measured:` line is not written; the entry stays open.
+
+The premise half of the ask-shape rule ships as an advisory reminder, never a deny: 32 of 103 historical refusals by a premise check were false positives, and a regex cannot tell a stated premise from none. A refusal the lead cannot clear is put to the operator under Rule 11's dispatch-then-ask (`rule-bodies/rule-11.md:202-214`) and is not also filed as `OPERATOR_DECISION`, which `escalations.md:67-69` defers to the checkpoint, so each decision has one resolution route. Stopping only the refused lane is carried by the same dispatch-then-ask; `steps/sprint-review.md:21-25` already filed and continued and is unchanged.
+
+**PARTIAL (v0.1295.0) — the ask-shape hook and the route A and refusal sentences ship; the outcome reading on the next complete sprint is owed.**
+
 verify: manual
 
 ## BL-1008 — `core/fixtures/enforcement-map-sites` reads FIXTURE BROKEN under box overload and ok solo, a verdict that moves with load (BL-868)

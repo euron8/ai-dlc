@@ -15,7 +15,7 @@
 #   `not SR-<n>: <reason>` for the matched row's number <n>.
 #
 #   ESCAPE. A question whose text carries `not SR-<n>: <non-blank reason>` for the row it matched is
-#   always allowed; the reason must open with a non-blank character on the same line.
+#   allowed by THIS hook (`ai-dlc-ask-shape.sh` separately requires a `(Recommended)` badge or `UNBADGED: <reason>`, and the escapes combine); the reason must open with a non-blank character on the same line.
 #
 #   MULTI-QUESTION CALL. A PreToolUse allow reason does not reach the model, so a call with one
 #   match cannot be allowed with a note. ANY matched question denies the WHOLE call; the reason lists
@@ -99,7 +99,7 @@ done <<<"$QS"
 
 REASON="AI/DLC standing ruling: ${N} question(s) in this AskUserQuestion call match an active, sourced operator standing ruling, so the whole call is held ONCE and nothing was asked.
 ${MATCHED}If the ruling decides the question: do not ask it. Record a Rule 12 Tier 2 DECIDED_AUTONOMOUSLY entry naming the row (SR-id and its source) as the entry's source, and proceed on the ruling.
-If the ruling does NOT decide a question: re-ask it with its question text carrying the escape line above, \`not SR-<n>: <one-line reason>\` with the row's own number; a question carrying that escape is always allowed.
+If the ruling does NOT decide a question: re-ask it with its question text carrying the escape line above, \`not SR-<n>: <one-line reason>\` with the row's own number; this hook then allows it. The re-ask must ALSO mark exactly one option \`(Recommended)\` or end its question text with \`UNBADGED: <reason>\`, or \`ai-dlc-ask-shape.sh\` denies it.
 A ruling never decides a question on the Rule 11(a) sort's Outside list (scope confirmation, gate STOP adjudication or waiver, operator relief, Rule 12 Tier 1, a locked-requirement boundary, a step-reserved decision): ask that question with the escape.
 Other questions in this call, held by no row (${UNMATCHED%, }): re-ask those ALONE in a fresh AskUserQuestion call; they are not withheld."
 

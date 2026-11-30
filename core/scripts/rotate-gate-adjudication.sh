@@ -690,7 +690,8 @@ if [ "$N_FILES" -eq 0 ]; then
     echo "" >&2
     echo "  THE REMEDY IS ONE --series MOVE PER ID. Run each command below as printed (a dry" >&2
     echo "  run), confirm its sprint, then add --apply. Run them in the order printed. A line" >&2
-    echo "  marked NO HINT names no sprint; ask the operator which sprint it belongs to:" >&2
+    echo "  marked NO HINT names no sprint; ask the operator which sprint it belongs to, the" >&2
+    echo "  question stating UNBADGED: <reason>:" >&2
     print_series_commands "$TMPD/unmatchable_fail"
     echo "  Then re-run this command. Report the writer that stamped these ids too: it will" >&2
     echo "  keep producing verdicts no --sprint can move." >&2

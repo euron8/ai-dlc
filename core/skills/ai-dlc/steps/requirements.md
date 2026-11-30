@@ -164,6 +164,7 @@ Removal condition: retire when each locked bullet's author is recorded by a mech
 **Every lead-interpretation bullet is put to the operator before the gate.** Once the block is written, and before section 4,
 ask one `AskUserQuestion` question per `(lead interpretation)` bullet, its text opening `LR-S<N>-<m> (lead interpretation): ` and then the clause, with the options `Confirm LR-S<N>-<m>`, `Strike LR-S<N>-<m>` and `Reword LR-S<N>-<m>`.
 Per Rule 11(a) the lead badges `Confirm LR-S<N>-<m>` `(Recommended)` when it believes the clause is the operator's intent; otherwise it badges nothing and the question says why.
+The statement is `UNBADGED: <reason>`, written at the end of the question text after the clause; the `LR-S<N>-<m> (lead interpretation): ` opening stays first and no other LR id is named.
 `ai-dlc-answer-capture.sh` records each answer in `_bmad-output/operator-answers-history.md`, the question on its unhashed `- Question` line and the answer in the hashed body; the lead writes no history file.
 The question names no other LR id: a question naming two ids answers neither, and a question naming only the parent `LR-S<N>-<k>` answers nothing labelled.
 This derives each bullet's state from the newest record whose question opens with its exact id and names no other:

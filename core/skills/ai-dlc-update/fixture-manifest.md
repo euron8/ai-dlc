@@ -123,6 +123,7 @@ core_manifest:
   - core/fixtures/implementation-join-yield/**
   - core/fixtures/fold-architect-ledger-join/**
   - core/fixtures/foreground-budget-deny/**
+  - core/fixtures/ask-shape-hook/**
   - core/fixtures/inflight-row-shape/**
   - core/fixtures/inflight-row-hook/**
   - core/fixtures/snapshot-edit-deny/**

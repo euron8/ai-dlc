@@ -675,6 +675,8 @@ SKILL_INVOCATION_PROVENANCE_END -->
 4. Append the step's changelog ("Where a changelog is written" below), then proceed to
    the step's next action.
 
+**A script, gate or hook refusal the lead cannot clear, which no step routes elsewhere, is put to the operator under Rule 11's dispatch-then-ask (`rule-bodies/rule-11.md` "Operator decisions: dispatch, then ask"); a gate STOP keeps its adjudication route.**
+
 ## Where a changelog is written (referenced by step files)
 
 **A changelog entry is a record of one sprint's passes over an artifact, so it is written
@@ -916,6 +918,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       `(Recommended)`, with the one reason.** A menu with no recommendation hands the judgment
       back and is a defect of the presentation, not a display of neutrality; the lead has read
       the artifact and the operator has not.
+      When an option touches a `LOCKED_REQUIREMENTS` entry, no option is marked `(Recommended)` and the question text states `UNBADGED: <reason>`.
       **When an option touches one** — the record's `locked_requirements_touched:` names an
       entry — **mark NO option `(Recommended)`.** State each option's effect on that entry
       instead, including the value it leaves in force (SKILL.md Rule 11(a)). The locked value is

@@ -190,6 +190,29 @@ logged a4 '^## .*-- ALLOWED_BY_PAUSE$' \
   && ok "A4 control: the hook ran and allowed the stop" \
   || bad "A4 HARNESS BROKEN — no ALLOWED_BY_PAUSE row"
 
+# --- A8: the ask was DENIED by a hook (is_error tool_result), then the question went out in prose -> must FIRE ------
+drive a8 "$ROOT/denied.jsonl" 1 0
+haskey a8 systemMessage \
+  && ok "A8 a denied AskUserQuestion followed by a prose question -> still fires (a hook-denied ask was never shown to the operator)" \
+  || bad "A8 did not fire: the predicate counts a tool_use whose result is a hook deny as an ask that was made"
+# --- A9: denied, then re-asked and answered -> must NOT fire (its twin, one property apart) ----------------------
+drive a9 "$ROOT/deniedthenanswered.jsonl" 1 0
+haskey a9 systemMessage \
+  && bad "A9 fired although the turn carries an ask that WAS answered after the denied one" \
+  || ok "A9 a denied ask then an answered ask -> no systemMessage"
+logged a9 '^## .*-- ALLOWED_BY_PAUSE$' \
+  && ok "A9 control: the hook ran and allowed the stop" \
+  || bad "A9 HARNESS BROKEN — no ALLOWED_BY_PAUSE row"
+
+# --- A10: the operator REJECTED the ask to clarify (is_error result, rejection text), then the lead wrote prose -> must NOT fire
+drive a10 "$ROOT/rejected.jsonl" 1 0
+haskey a10 systemMessage \
+  && bad "A10 fired on an ask the operator rejected to clarify: the question WAS put to them, but the predicate counted the is_error result as a hook deny" \
+  || ok "A10 a user-rejected AskUserQuestion then a prose clarify reply -> no systemMessage"
+logged a10 '^## .*-- ALLOWED_BY_PAUSE$' \
+  && ok "A10 control: the hook ran and allowed the stop" \
+  || bad "A10 HARNESS BROKEN — no ALLOWED_BY_PAUSE row"
+
 # --- A5: flag DOWN, firing text, NO snapshot -> Check 2 allows, nothing is emitted ---------
 # Check 1 is not reached, and neither is the default block. The predicate is computed either
 # way, so this asserts a computed fire does not leak an operator message onto an allow path

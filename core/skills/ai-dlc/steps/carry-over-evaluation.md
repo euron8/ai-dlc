@@ -260,6 +260,7 @@ is a Rule 12 HARD_BLOCK, not a `DEFERRAL_REQUEST`. File it with `**Status:** HAR
 put it to the operator with `AskUserQuestion` before this step proceeds, and record the
 answer on the entry with its `Operator authorization:` line. The item stays in the sprint
 until that answer exists.
+That question marks one option `(Recommended)` or states `UNBADGED: <reason>`.
 *Catches:* a confirmed item deferred mid-sprint and surfaced only after deploy — a scope
 cut the operator learns of after the sprint shipped without it.
 *Removed when:* a gate can key every deferral on an item id — Check 34's locked-scope arm
