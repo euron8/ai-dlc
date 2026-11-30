@@ -3323,7 +3323,7 @@ dd_placeholder_ignored() {
   _f="${_k%:*}"
   [ -n "$_f" ] && [ "$_f" != "$_k" ] || return 1
   # check-ignore without --no-index never reports a TRACKED path, so one call is both "ignored" and "untracked".
-  git -C "$CONSUMER" check-ignore -q -- "$_f" 2>/dev/null
+  git -C "$CONSUMER" -c core.excludesFile= check-ignore -q -- "$_f" 2>/dev/null
 }
 DD_FOLDED=0
 if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
@@ -3984,8 +3984,9 @@ fi
 # THE SHAPE OF THE DEFECT. A hook arrives on a consumer in two halves. The FILE is a pure
 # apply -- this program writes `.claude/hooks/ai-dlc-<x>.sh` from theirs, with a manifest row,
 # mechanically. The REGISTRATION is `reconcile/settings-merge.sh` rewriting
-# `.claude/settings.json`, and NOTHING CALLS IT: its only two invocation sites in the whole
-# distribution are prose, in `ai-dlc-update/SKILL.md`, and this file names it zero times.
+# `.claude/settings.json`, and no driver runs that write: this file calls it only on a staged
+# COPY (`tp_json_test`, to compare against the live file) and as `--check` (read-only, for the
+# settings-relay row's wording), and the wiring run is prose, in `ai-dlc-update/SKILL.md`.
 #
 # So the enforced half puts the file on disk and the prose half wires it up. Skip the prose and
 # the hook ships, sits there, looks installed, and never fires -- with no error, no log line,

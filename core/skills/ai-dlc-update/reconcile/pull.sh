@@ -55,7 +55,7 @@
 #   dry-run and apply, before any write: `REFUSED dry-run-already-applied rc=2` or
 #   `REFUSED apply-already-applied rc=2` when the stamp's `commit:` is <theirs>; otherwise
 #   `REFUSED dry-run-base-stale rc=2` or `REFUSED apply-base-stale rc=2` when it is not <base>.
-#   apply's first line is `APPLY-STARTED pid=<n>`, before the stamp gate and the render. apply, finish and merge hold
+#   apply's first line is `APPLY-STARTED pid=<n>`, before the stamp gate and the render. apply, finish, merge, deliver and record hold
 #   `<git-dir>/ai-dlc-pull/driver.lock` until exit: a second one while the recorded pid is alive prints
 #   `REFUSED apply-running pid=<n> lock=<dir> rc=2` (exit 2, nothing written); a lock whose pid is dead, or alive with another
 #   start time than the lock recorded (a reused pid), is taken over.
@@ -97,7 +97,7 @@ R="$(cd "$R" && pwd)"
 ASKS="$R/ask-families.tsv"
 TAB="$(printf '\t')"
 REPORT_REL="_bmad-output/ai-dlc-update/reconcile-report.md"
-DECISIONS_REL="_bmad-output/ai-dlc-update/pull-decisions.tsv"
+DECISIONS_REL="$PK_DECISIONS_REL"
 HIST_REL="_bmad-output/operator-answers-history.md"
 BMAD_DIGEST_REL="_bmad-output/ai-dlc-update/bmad-manifest-digest"
 
@@ -618,7 +618,7 @@ pl_writes_trap() {
   pl_lock_release
   exit "$rc"
 }
-# The driver lock, `<git-dir>/ai-dlc-pull/driver.lock/{pid,ident}`: apply, finish and merge each hold it from after pl_setup
+# The driver lock, `<git-dir>/ai-dlc-pull/driver.lock/{pid,ident}`: apply, finish, merge, deliver and record each hold it from after pl_setup
 # to exit. `ident` is the holder's process start time (`ps -o lstart=`), so a pid a later process reuses never matches it.
 # pl_lock_take refuses (`REFUSED apply-running pid=<n> rc=2`, exit 2) only while the recorded pid answers `kill -0` AND
 # its start time equals `ident` (an `ident` that is absent or empty, because `ps` gave none, falls back to `kill -0` alone);
@@ -629,13 +629,20 @@ pl_lock_ident() { env -i PATH=/usr/bin:/bin LC_ALL=C ps -o lstart= -p "$1" 2>/de
 pl_lock_clear() { rm -f "$1/pid" "$1/ident"; rmdir "$1" 2>/dev/null; return 0; }
 pl_lock_release() {
   [ -n "$PL_LOCK" ] || return 0
-  [ "$(cat "$PL_LOCK/pid" 2>/dev/null)" = "$$" ] && pl_lock_clear "$PL_LOCK"
+  local hp
+  hp="$(cat "$PL_LOCK/pid" 2>/dev/null)"
+  # Only our own lock is removed; one that another pid holds now is left to that pid, and the overlap is said.
+  if [ "$hp" = "$$" ]; then
+    pl_lock_clear "$PL_LOCK"
+  else
+    echo "pull: pid ${hp:-none} took this command's driver lock $PL_LOCK while it ran, and another driver step may have run at the same time. Check git status before the next step." >&2
+  fi
   PL_LOCK=""
   return 0
 }
 pl_lock_trap() { local rc=$?; pl_lock_release; exit "$rc"; }
 pl_lock_take() {
-  local ld="$GD/ai-dlc-pull/driver.lock" tmp="$GD/ai-dlc-pull/driver.lock.$$" st="$GD/ai-dlc-pull/driver.lock.stale.$$" op="" oi np n
+  local ld="$GD/ai-dlc-pull/driver.lock" tmp="$GD/ai-dlc-pull/driver.lock.$$" st="$GD/ai-dlc-pull/driver.lock.stale.$$" op="" oi np hp n
   for n in 1 2; do
     # The holder builds pid and ident inside its own directory and renames it into place: no reader ever sees a lock without a pid.
     pl_lock_clear "$tmp"
@@ -653,7 +660,7 @@ pl_lock_take() {
       *) if kill -0 "$op" 2>/dev/null; then
            oi="$(cat "$ld/ident" 2>/dev/null)"
            if [ -z "$oi" ] || [ "$oi" = "$(pl_lock_ident "$op")" ]; then
-             echo "pull: another pull.sh apply, finish or merge (pid $op) holds the driver lock $ld and is still running. Wait for it to exit, then re-run this command; do not start a second one. Nothing was written. If pid $op is not a pull.sh, remove the stale lock with: rm -f $ld/pid $ld/ident && rmdir $ld" >&2
+             echo "pull: another pull.sh apply, finish, merge, deliver or record (pid $op) holds the driver lock $ld and is still running. Wait for it to exit, then re-run this command; do not start a second one. Nothing was written. If pid $op is not a pull.sh, remove the stale lock with: rm -f $ld/pid $ld/ident && rmdir $ld" >&2
              echo "REFUSED apply-running pid=$op lock=$ld rc=2"; exit 2
            fi
          fi ;;
@@ -663,9 +670,14 @@ pl_lock_take() {
     np="$(cat "$st/pid" 2>/dev/null)"
     if [ "$np" != "$op" ]; then
       # What was renamed away is another taker's fresh lock, not the stale one read above: put it back and refuse.
-      mv "$st" "$ld" 2>/dev/null || pl_lock_clear "$st"
-      echo "pull: another pull.sh apply, finish or merge (pid $np) took the driver lock $ld while this one was reading it. Wait for it to exit, then re-run this command. Nothing was written." >&2
-      echo "REFUSED apply-running pid=$np lock=$ld rc=2"; exit 2
+      # The put-back is the same rename as a take: it worked only when it is not nested and the lock holds pid $np.
+      if mv "$st" "$ld" 2>/dev/null && [ ! -e "$ld/${st##*/}" ] && [ "$(cat "$ld/pid" 2>/dev/null)" = "$np" ]; then
+        echo "pull: another pull.sh apply, finish, merge, deliver or record (pid $np) took the driver lock $ld while this one was reading it. Wait for it to exit, then re-run this command. Nothing was written." >&2
+        echo "REFUSED apply-running pid=$np lock=$ld rc=2"; exit 2
+      fi
+      hp="$(cat "$ld/pid" 2>/dev/null)"; pl_lock_clear "$ld/${st##*/}"; pl_lock_clear "$st"
+      echo "pull: another pull.sh apply, finish, merge, deliver or record (pid $np) took the driver lock $ld while this one was reading it, and pid $np's lock could not be put back; pid ${hp:-none} holds $ld now, and pid $np and pid ${hp:-none} may both be running a driver step. Nothing was written by this one. Wait for both to exit, check git status, then re-run." >&2
+      echo "REFUSED apply-running pid=${hp:-$np} lock=$ld rc=2"; exit 2
     fi
     pl_lock_clear "$st"
   done
@@ -860,6 +872,7 @@ pl_record() {
   fi
   named="$named$nl"
   pl_setup "$1" "$2" "$3" "$4"
+  pl_lock_take
   [ ! -e "$CONSUMER/.claude/.ai-dlc-applying" ] && [ ! -L "$CONSUMER/.claude/.ai-dlc-applying" ] || refuse "record-pull-unfinished" 2
   f="$(pl_writes_file)"; th="$(pl_theirs_sha)"
   h1=""; h2=""; h3=""
@@ -921,7 +934,7 @@ pl_writes_unfinished() {
 }
 
 # --- dry-run ------------------------------------------------------------------------------------
-# A bare invocation's terminal dry run. Writes only the report (and the git-dir record a plain verify
+# The `dry-run` invocation's terminal report. Writes only the report (and the git-dir record a plain verify
 # keeps); asks nothing.
 pl_dry_run() {
   local vrc cc
@@ -1187,7 +1200,7 @@ pl_always_stage() {
   local pa="$GD/ai-dlc-pull/pull-artifacts"
   printf '%s\n' "$REPORT_REL" "$DECISIONS_REL" "_bmad-output/ai-dlc-update/push-candidate-ledger.md" ".claude/.ai-dlc-version" \
     "$HIST_REL" "_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md" "$BMAD_DIGEST_REL" \
-    "_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl"
+    "$PK_REGISTER_REL"
   [ -f "$pa" ] && [ "$(sed -n 1p "$pa")" = "ai-dlc-pull-artifacts 1 $1" ] && sed -n '2,$p' "$pa"
   return 0
 }
@@ -1497,7 +1510,7 @@ pl_adj_fallback() {
   echo "pull: FALLBACK: the layer-adjudication decisions rows were NOT rendered; append each layer or extension verdict's row to _bmad-output/ai-dlc-update/pull-decisions.tsv yourself (six tab-separated columns, decider model) before this deliver is re-run" >&2
 }
 pl_render_adjudications() {
-  local reg="$CONSUMER/_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl" t="$CONSUMER/$DECISIONS_REL" rc
+  local reg="$CONSUMER/$PK_REGISTER_REL" t="$CONSUMER/$DECISIONS_REL" rc
   [ -s "$reg" ] || return 0
   command -v jq >/dev/null 2>&1 || { echo "pull: jq is not on PATH, so the layer-adjudication register's decisions rows were not rendered" >&2; pl_adj_fallback; return 0; }
   bash "$R/layer-drift.sh" --list-adjudications "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$RUN/adj-list.out" 2> "$RUN/adj-list.err" < /dev/null
@@ -1522,6 +1535,7 @@ pl_deliver() {
   local br cut bv tv subj body p s n_notes rc url xy ix wt pair n dm nl prl npr prn pru hd
   nl="$(printf '\n_')"; nl="${nl%_}"
   pl_setup "$@"
+  pl_lock_take
   br="$(git -C "$CONSUMER" symbolic-ref -q --short HEAD 2>/dev/null)" || br=""
   case "$br" in ai-dlc-update/*) ;; *) refuse "deliver-not-on-update-branch" 2 ;; esac
   [ ! -e "$CONSUMER/.claude/.ai-dlc-applying" ] || refuse "deliver-pull-unfinished" 2

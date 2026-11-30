@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1309.0] - 2026-11-30
+
+### Update deliver and record can no longer run beside another pull step; a takeover race refuses truthfully (BL-1273, BL-1190)
+
+- For consumers running `/ai-dlc-update`: `pull.sh deliver` and `pull.sh record` now take the same driver lock as apply, finish and merge. Deliver holds it for its whole run, push included, and a second step started beside it refuses with `REFUSED apply-running pid=<n> lock=<dir> rc=2`. The cost: while `pull.sh deliver` runs, including its push and your pre-push suite, a `record` or `finish` started at the same time refuses with rc 2; wait for deliver to finish and re-run.
+- The ignore test for placeholder derivation carriers now ignores the machine's global git ignore file, so one machine's setting no longer decides a committed decisions row.
+- When two steps race to take over a stale lock, the loser now refuses when it cannot put the lock back or finds a third taker's lock, names the real holder and says both may be running a driver step, and removes the displaced lock's leftover directories instead of reporting a put-back that did not happen. The displaced process, and any command whose lock another process took while it ran, prints a warning on release. Full mutual exclusion through a takeover mutex is not built: it adds a trust root that a crash can leave stale and it would need its own remedy.
+- Stale comments in `pull.sh`, `settings-merge.sh` and `emit-report.sh` are corrected.
+- A test now covers a real adjudication round reusing detectors: the `reconcile-pull-driver-b` fixture's rr-clear world clears HARD-LAYER-ADJUDICATION-MISSING, starts 2 detectors, and its rows equal a full render's.
+- The refused-round detector reuse skips the layer-adjudication register and `pull-decisions.tsv` when it decides what changed, which is safe only because no detector other than layer-drift answers from the store by reading them. `pull.sh` now takes those two paths from one definition in `pull-key.sh`, and a new check in the `reconcile-pull-driver` test (pk-bind) fails if layer-drift reads the register at a different path, or if any `reconcile/*.sh` program other than layer-drift, pull-key, pull, apply or emit-report starts naming either file by its basename. The check scans only the `reconcile/*.sh` programs.
+- BL-1273 stays open on its item 4, which is cluster P2's in batch 274. BL-1190 stays open on the outcome reading from the first graph sprint that runs this release.
+
 ## [0.1308.0] - 2026-11-30
 
 ### standing-rulings.sh and render-brief.sh can be loaded in process; their behaviour as programs is unchanged (BL-878)

@@ -82,8 +82,10 @@
 #   --check   Report what would change and exit 0 WITHOUT writing. Prints one
 #             `enabledPlugins:` line when the context-mode retirement will fire. Prints
 #             `model_window_needed=yes` when the operator must be asked (no
-#             family window declared and the template wires the sensor). Use
-#             this to build the step-5 dry-run report.
+#             family window declared and the template wires the sensor). Its
+#             callers: SKILL.md step 7's settings-provisioning check (every full
+#             run, after `pull.sh apply`), and apply.sh's settings-relay row,
+#             which quotes its `enabledPlugins:` and `settings-merge: filled` lines.
 #
 # EXIT
 #   0  merged (or, with --check, reported)

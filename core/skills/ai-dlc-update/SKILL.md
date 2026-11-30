@@ -1115,7 +1115,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    discard its writes to those files yourself, then re-run apply. `NOTE pull-writes-unrecorded`
    (a pull begun under an engine that kept no record of its writes) refuses nothing.
 
-   **`pull.sh apply` prints `APPLY-STARTED pid=<n>` first, and `apply`, `finish` and `merge` hold one lock.**
+   **`pull.sh apply` prints `APPLY-STARTED pid=<n>` first, and `apply`, `finish`, `merge`, `deliver` (for its whole run, the push included) and `record` hold one lock.**
    `REFUSED apply-running pid=<n> lock=<dir> rc=2` means that pid is still running one of them: wait for it,
    never start a second. A lock whose pid is dead or was reused is taken over.
 

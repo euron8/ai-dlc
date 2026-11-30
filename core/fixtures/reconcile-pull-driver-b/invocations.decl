@@ -1,6 +1,7 @@
 # New shard (N5): the S2 deliver world, the F lock and start-line arms (F start, F lock, F reused pid, F takeover, F exit 3), E2, and the A2 rr world (four apply rounds); one counted run, scripts/seed-verdict-store.sh, the judge's J3 line.
 # 248 -> 255: arms S2-fallback and F takeover race (a listing-stub deliver world and an in-process lock probe) added after the first counted run; one counted run, scripts/seed-verdict-store.sh.
-255 *
+# 255 -> 276: the A2 rr world's rr-clear arm (rounds r5 and r6) added after the last counted run; the deliver/record lock take adds no start here; one counted run, scripts/seed-verdict-store.sh.
+276 *
 0 core/skills/ai-dlc-update/reconcile/apply.sh
 0 core/skills/ai-dlc-update/reconcile/emit-report.sh
 0 core/skills/ai-dlc-update/reconcile/pull-key.sh

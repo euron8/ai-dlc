@@ -762,8 +762,8 @@ render() {
   # HOOK REGISTRATION — the half of a hook delivery that no driver performs.
   #
   # `apply.sh` writes `.claude/hooks/ai-dlc-<x>.sh` mechanically; `settings-merge.sh` wires it
-  # up and NOTHING CALLS `settings-merge.sh` — its only two invocation sites are prose, in
-  # SKILL.md. A skipped prose step therefore ships a hook that is on disk, looks installed, and
+  # up and no driver runs that write: apply.sh calls it only as `--check` (read-only, for the
+  # settings-relay row's wording), and the wiring run is prose, in SKILL.md. A skipped prose step therefore ships a hook that is on disk, looks installed, and
   # never fires, and there is no absence anywhere for anyone to notice. Rendering the join here
   # puts it inside the --verify'd region for the same reason every other detector is here: a
   # finding the narrator can drop is a finding that gets dropped.

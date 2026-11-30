@@ -2160,4 +2160,28 @@ else
   bad "hr-k empty: rc $hre_a_rc/$hre_f_rc/$hre_d_rc notes $(hrk_notes hre) hrd notes $(hrk_notes hrd)"
 fi
 
-report_end reconcile-pull-driver 141
+# ================================ pk-bind: the partial key's two excluded paths ==============================
+# pull-key.sh PK_REGISTER_REL / PK_DECISIONS_REL are the only paths a seeded round does not key on. They are safe only
+# while (1) layer-drift.sh (never seeded) reads the register at the SAME path, and (2) no other reconcile program a
+# seeded render can answer from the store names either file. pull.sh takes both from pull-key.sh (single source).
+pkb_reg="$(sed -n 's/^PK_REGISTER_REL="\(.*\)"$/\1/p' "$REC_SRC/pull-key.sh")"
+pkb_dec="$(sed -n 's/^PK_DECISIONS_REL="\(.*\)"$/\1/p' "$REC_SRC/pull-key.sh")"
+pkb_ld="$(sed -n 's/^ADJ_REGISTER="\(.*\)"$/\1/p' "$REC_SRC/layer-drift.sh")"
+pkb_hits="$(grep -lE "${pkb_reg##*/}|${pkb_dec##*/}" "$REC_SRC"/*.sh 2>/dev/null | sed 's|.*/||' | tr '\n' ' ')"
+pkb_bad=""
+for pkb_f in $pkb_hits; do
+  case "$pkb_f" in layer-drift.sh|pull-key.sh|pull.sh|apply.sh|emit-report.sh) ;; *) pkb_bad="$pkb_bad $pkb_f" ;; esac
+done
+if [ -n "$pkb_reg" ] && [ -n "$pkb_dec" ] && [ "$pkb_ld" = "$pkb_reg" ]; then
+  ok "pk-bind: layer-drift.sh reads the register at the path pull-key.sh excludes ($pkb_reg)"
+else
+  bad "pk-bind: layer-drift.sh ADJ_REGISTER '$pkb_ld' vs pull-key.sh PK_REGISTER_REL '$pkb_reg' (decisions '$pkb_dec')"
+fi
+case " $pkb_hits " in *" layer-drift.sh "*) pkb_pos=1 ;; *) pkb_pos=0 ;; esac
+if [ "$pkb_pos" = 1 ] && [ -z "$pkb_bad" ]; then
+  ok "pk-bind: no seedable reconcile program names an excluded file (hits: $pkb_hits)"
+else
+  bad "pk-bind: seedable program(s) name an excluded file:${pkb_bad:- none, but layer-drift.sh was not found (control)} (hits: $pkb_hits)"
+fi
+
+report_end reconcile-pull-driver 143
