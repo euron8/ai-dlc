@@ -57,6 +57,47 @@ def hosted_mix(rows, pre):
 # write at P's cw again (a steps.csv with no cw5m or cw1h column does the same). The uniform P5 table is never tiered.
 TIER = os.environ.get("ROLL_CACHE_TIER") != "0"
 
+# ROLL_DERIVE_CONSTANTS=0 leaves STORIES and FALLBACK exactly as the hand constants above (output byte-for-byte the
+# pre-derivation output). Otherwise, for every sprint in steps.csv's pipeline bucket, with <OUT>/edges.tsv present
+# (EXTRACT_EDGES=derived, the default) and its close_sha not "-":
+#   STORIES[n]  = the count of distinct story-<n>-<k> keys in
+#                 _bmad-output/implementation-artifacts/sprint-status.yaml at close_sha of EXTRACT_GRAPH_REPO (read-only
+#                 `git show`; default /Users/n8/git/graph);
+#   FALLBACK[n] = the latest earlier sprint with hosted lead calls, set only for a sprint with local and no hosted lead calls.
+# A derived value replaces the constant; where a constant exists and differs, one "DERIVED-CONSTANTS DISAGREE" line is
+# printed. A sprint whose count cannot be read keeps its constant and prints a "DERIVED-CONSTANTS UNREAD" line.
+DERIVE = os.environ.get("ROLL_DERIVE_CONSTANTS") != "0"
+
+def derive_constants(out, rows):
+    if not DERIVE: return
+    import re, subprocess
+    try: edges = [l.rstrip('\n').split('\t') for l in open(os.path.join(out, 'edges.tsv'))][1:]
+    except OSError: return
+    repo = os.environ.get("EXTRACT_GRAPH_REPO") or "/Users/n8/git/graph"
+    pop = sorted({int(r['sprint']) for r in rows if r['bucket'] == 'pipeline'})
+    sha = {int(e[0]): e[2] for e in edges if len(e) >= 3 and e[2] != '-'}
+    for n in pop:
+        if n not in sha: continue
+        p = subprocess.run(["git", "-C", repo, "show", f"{sha[n]}:_bmad-output/implementation-artifacts/sprint-status.yaml"],
+                           capture_output=True, text=True)
+        keys = set(re.findall(rf"^\s*(story-{n}-\d+)[^:\s]*\s*:", p.stdout, re.M)) if p.returncode == 0 else set()
+        if not keys: print(f"DERIVED-CONSTANTS UNREAD: s{n} story count at {sha[n][:9]} (kept constant {STORIES.get(n)})"); continue
+        if n in STORIES and STORIES[n] != len(keys):
+            print(f"DERIVED-CONSTANTS DISAGREE: s{n} STORIES constant {STORIES[n]} derived {len(keys)} at {sha[n][:9]}; derived used")
+        STORIES[n] = len(keys)
+    for seat in ('lead',):
+        HM = hosted_mix(rows, seat)
+        loc = collections.defaultdict(float)
+        for r in rows:
+            if r['bucket'] == 'pipeline': loc[int(r['sprint'])] += lsum(r, seat, 'calls')
+        for n in pop:
+            if sum(HM[n].values()) > 0 or loc[n] <= 0: continue
+            prev = [m for m in pop if m < n and sum(HM[m].values()) > 0]
+            if not prev: continue
+            if n in FALLBACK and FALLBACK[n] != prev[-1]:
+                print(f"DERIVED-CONSTANTS DISAGREE: s{n} FALLBACK constant {FALLBACK[n]} derived {prev[-1]}; derived used")
+            FALLBACK[n] = prev[-1]
+
 def usd(r, pre, tokeq=False, mix=None, prices=P, tier=None):
     t = 0
     tier = (TIER and prices is P) if tier is None else tier
@@ -169,6 +210,7 @@ def classes(out):
     class-sum of tokens equals segs tok per (lead unit, step) and prints the active-h difference against segs."""
     RELABEL, fam = analyze_defs()
     rows = list(csv.DictReader(open(out + '/steps.csv')))
+    derive_constants(out, rows)
     HM = hosted_mix(rows, 'lead')
     units = [json.loads(l) for l in open(os.path.join(out, 'units.jsonl'))]
     bucket = {}
@@ -248,8 +290,10 @@ if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[2] == '--classes':
         classes(sys.argv[1]); sys.exit(0)
     if len(sys.argv) > 2 and sys.argv[2] == '--seats':
-        seats(list(csv.DictReader(open(sys.argv[1] + '/steps.csv')))); sys.exit(0)
+        _r = list(csv.DictReader(open(sys.argv[1] + '/steps.csv'))); derive_constants(sys.argv[1], _r)
+        seats(_r); sys.exit(0)
     rows = list(csv.DictReader(open(sys.argv[1] + '/steps.csv')))
+    derive_constants(sys.argv[1], rows)
     HM = {seat: hosted_mix(rows, seat) for seat in ('lead', 'sub')}
     PENDING = set(); FB = set()
     A = collections.defaultdict(lambda: collections.defaultdict(float))
