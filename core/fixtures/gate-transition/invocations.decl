@@ -1,11 +1,13 @@
 # Measured by two counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output), which agreed.
 # BL-1186 (stack build, 0.1296.0): re-counted on the stack, which carries E5's gate-run cells: * 1228 -> 1256, gate-run.sh 23 -> 29, validate-gate-adjudication.sh 25 -> 28. Measured by the counted seed on the stacked commit.
 # BL-1266: the GX worlds gxn, gxk, gxi, gxu1, gxu2 and gxm (each a distinct state) add 6 gate-run.sh starts and 2 validate-gate-adjudication.sh starts: * 1039 -> 1058, gate-run.sh 25 -> 31, validate-gate-adjudication.sh 24 -> 26, from the J3 output of the seed run.
-1275 *
+# BL-819 4b: `*` 1039 -> 1049 and validate-gate-manifest.sh 2 -> 4, the GM4X and GM4O arms (two validator starts) and the
+# gate-slice.sh starts GM4 makes (two per validator call).
+1285 *
 59 core/scripts/gate-transition.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
 35 core/scripts/gate-run.sh
-2 core/scripts/validate-gate-manifest.sh
+4 core/scripts/validate-gate-manifest.sh
 30 core/scripts/validate-gate-adjudication.sh
 36 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh

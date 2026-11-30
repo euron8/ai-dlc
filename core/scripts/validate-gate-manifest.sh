@@ -37,6 +37,10 @@ set -euo pipefail
 #       hand-remediated this same state twice, for Check 25 and Check 2a, each time
 #       by adding an integer to a row rather than by anything that would catch the
 #       next one.
+#   GM4 a `carry_by_gate:` or `read_roots:` declaration the carry-forward cannot act on: a gate type that
+#       is not planning, story or sprint-review, a check whose effective class there is not llm, a gate
+#       with no root list, a root that is not project-root-relative with only {sprint} as a token, or any
+#       key on Check 3.
 #   GM2 a `gate_types:` declaration no loader can act on — declared on an entry
 #       hooking another file, on an entry with no anchor to file, or naming a gate
 #       type the rendered manifest has no row for.
@@ -172,8 +176,8 @@ $(find "$SKILL_DIR/extensions" -name '*.md' ! -name 'README.md' 2>/dev/null | so
 EOF
 fi
 
-python3 - "$FILE" "$SKILL_DIR" "$LAYER_NOTE" "$EXT_HEADINGS" <<'PY'
-import os, re, sys
+AI_DLC_GM_SELF="$AI_DLC_SELF_DIR" AI_DLC_GM_ROOT="$AI_DLC_ROOT" python3 - "$FILE" "$SKILL_DIR" "$LAYER_NOTE" "$EXT_HEADINGS" <<'PY'
+import json, os, re, subprocess, sys
 
 path, skill_dir, layer_note = sys.argv[1], sys.argv[2], sys.argv[3]
 ext_headings_raw = sys.argv[4] if len(sys.argv) > 4 else ""
@@ -500,22 +504,41 @@ if missing or orphan or unloadable:
 # whole set; any other id (implementation-g3) declares a subset of it. Class agreement reads the
 # EFFECTIVE class: adjudication_by_gate[<gate_type>] when the map names the type, else adjudication.
 gm3 = []
+gm4 = []
+gm4_note = "no gates/ directory"
 gm3_note = "no gates/ directory"
 if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
     arms_files = sorted(f for f in os.listdir(os.path.join(skill_dir, "gates")) if f.endswith(".arms"))
     gm3_note = "%d .arms file(s)" % len(arms_files)
     mp = os.path.join(skill_dir, "enforcement-map.yaml")
     mapped = {}
+    roots = {}
+    excl = []
     if os.path.isfile(mp):
         cur = None
         in_nc = False
+        in_roots = False
         for line in read(mp).split("\n"):
+            m = re.match(r"^carry_exclude:\s*\[(.*)\]\s*$", line)
+            if m:
+                excl = [t.strip().strip("\"'") for t in m.group(1).split(",") if t.strip()]
+                continue
+            if re.match(r"^read_roots:\s*$", line):
+                in_roots = True
+                continue
+            if in_roots:
+                m = re.match(r"^  ([A-Za-z0-9_-]+):\s*\[(.*)\]\s*$", line)
+                if m:
+                    roots[m.group(1)] = [t.strip().strip("\"'") for t in m.group(2).split(",") if t.strip()]
+                    continue
+                if line.strip() and not line.startswith("#"):
+                    in_roots = False
             if re.match(r"^non_catalog_units:\s*$", line):
                 in_nc = True
             m = re.match(r'^  - id:\s*"?([^"\n]+?)"?\s*$', line)
             if m:
                 cur = m.group(1)
-                mapped[cur] = {"adj": None, "by": {}, "gts": [], "nc": in_nc}
+                mapped[cur] = {"adj": None, "by": {}, "gts": [], "nc": in_nc, "subj": None, "never": False}
                 continue
             if cur is None:
                 continue
@@ -528,6 +551,11 @@ if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
                     if ":" in kv:
                         k, v = kv.split(":", 1)
                         mapped[cur]["by"][k.strip().strip("\"'")] = v.strip().strip("\"'")
+            if re.match(r"^    carry:\s*never\s*$", line):
+                mapped[cur]["never"] = True
+            m = re.match(r"^    carry_by_gate:\s*\[(.*)\]\s*$", line)
+            if m:
+                mapped[cur]["subj"] = [t.strip() for t in m.group(1).split(",") if t.strip()]
             m = re.match(r"^    gate_types:\s*\[(.*)\]\s*$", line)
             if m:
                 mapped[cur]["gts"] = [t.strip() for t in m.group(1).split(",") if t.strip()]
@@ -586,11 +614,126 @@ if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
                 gm3.append("    %s: row %s is kind %s but its effective class at %s is %s (wants %s)" % (
                     fn, i, kind, gtype, eff, "|".join(want) if want else "?"))
         # extension-style ids that are not map ids never appear in .arms (they are lead rows at run time)
+    # --- GM4: a `carry_by_gate:` declaration and the `read_roots:` it hashes ---------------------------
+    # A check's PASS at an earlier pass of a non-implementation gate stands when the gate's read roots hash
+    # the same (gate_adjudication.py --carry-plan). `read_roots:` is one list per gate type, planning, story
+    # or sprint-review only, each root project-root-relative with no `..` and no token but {sprint}, and
+    # non-empty; core ships none and a consumer's extensions/gate-read-roots.json supplies them.
+    # `carry_by_gate:` names only where the check's effective class is llm, and never sits on Check 3, whose derivation moves on files no root names.
+    ovp = os.path.join(skill_dir, "extensions", "gate-read-roots.json")
+    if os.path.isfile(ovp):
+        try:
+            ov = json.loads(read(ovp))
+        except ValueError:
+            ov = None
+        if not isinstance(ov, dict) or not all(isinstance(v, list) and all(isinstance(t, str) and t for t in v) for v in ov.values()):
+            gm4.append("    extensions/gate-read-roots.json is not an object of string lists keyed by gate type")
+        else:
+            for gt, lst in ov.items():
+                roots[gt] = lst
+    for gt, lst in sorted(roots.items()):
+        if gt not in ("planning", "story", "sprint-review"):
+            gm4.append("    read_roots names %s; only planning, story and sprint-review carry" % gt)
+        if not lst:
+            gm4.append("    read_roots lists no root for %s" % gt)
+        for t in lst:
+            if t.startswith("/") or ".." in t.split("/") or re.search(r"\{(?!sprint\})", t) or t.replace("{sprint}", "").count("}"):
+                gm4.append("    read_roots root %r for %s is not project-root-relative with only {sprint} as a token" % (t, gt))
+            elif "**" in (t[:-3] if t.endswith("/**") else t):
+                gm4.append("    read_roots root %r for %s uses `**` other than as a trailing `/**`" % (t, gt))
+    for i in sorted(mapped):
+        sj = mapped[i]["subj"]
+        if sj is None:
+            continue
+        if i == "3":
+            gm4.append("    check 3 declares carry_by_gate: Check 3 is never carried")
+        if not sj:
+            gm4.append("    check %s: carry_by_gate names no gate type" % i)
+        for gt in sj:
+            eff = mapped[i]["by"].get(gt) or mapped[i]["adj"]
+            if eff != "llm":
+                gm4.append("    check %s: carry_by_gate names %s, where its effective class is %s, not llm" % (i, gt, eff))
+            if gt not in ("planning", "story", "sprint-review"):
+                gm4.append("    check %s: carry_by_gate names %s; only planning, story and sprint-review carry" % (i, gt))
+        if mapped[i]["never"]:
+            gm4.append("    check %s is marked `carry: never` and declares carry_by_gate" % i)
+    # A check whose BODY names the gate's own run-written state (carry_exclude) is never carried: its judgment
+    # reads what the subject hash leaves out. The body is the span gate-slice.sh plans for that one check
+    # (--done every other id), less the preamble span, so the span grammar stays gate-slice.sh's.
+    tokens = []
+    for e in excl:
+        if e.endswith("/**"):
+            tokens.append(e[:-3].rstrip("/").split("/")[-1] + "/")
+        else:
+            tokens.append(os.path.splitext(os.path.basename(e))[0])
+    gs = os.path.join(os.environ.get("AI_DLC_GM_SELF", ""), "gate-slice.sh")
+    decl = [i for i in sorted(mapped) if mapped[i]["subj"]]
+    if decl and excl and os.path.isfile(gs):
+        slines = src.split("\n")
+
+        def plan(gt, done):
+            cmd = ["bash", gs, "--type", gt, "--file", path, "--root", os.environ.get("AI_DLC_GM_ROOT", "."), "--format", "json"]
+            if done:
+                cmd += ["--done", ",".join(done)]
+            r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return json.loads(r.stdout) if r.returncode == 0 else None
+
+        def lines_of(win):
+            return set(range(win["offset"], win["offset"] + win["limit"]))
+
+        # One gate-slice.sh run per gate type: --done every mapped id that does not declare, so each window
+        # holds the declaring checks alone. A window naming exactly one check is that check's body; one that
+        # starts at line 1 has the preamble merged in, which one more run (--done every id) subtracts.
+        # Adjacent declarers share a window and fall back to a run per check.
+        by_gt = {}
+        for i in decl:
+            by_gt.setdefault(mapped[i]["subj"][0], []).append(i)
+        for gt, group in sorted(by_gt.items()):
+            batch = plan(gt, [c for c in sorted(mapped) if c not in group]) or {}
+            req = batch.get("required") or []
+            pre = None
+            for i in group:
+                if i not in req or not batch:
+                    gm4.append("    check %s: its body in gate-validation.md cannot be located through gate-slice.sh at %s" % (i, gt))
+                    continue
+                wins = [w for w in batch.get("reads", []) if i in w.get("checks", [])]
+                if len(wins) == 1 and wins[0]["checks"] == [i]:
+                    body = lines_of(wins[0])
+                    preamble = set()
+                    if wins[0]["offset"] == 1:
+                        if pre is None:
+                            pre = plan(gt, sorted(mapped)) or {}
+                        for w in pre.get("reads", []):
+                            preamble |= lines_of(w)
+                else:
+                    one = plan(gt, [c for c in req if c != i]) or {}
+                    if not one:
+                        gm4.append("    check %s: its body in gate-validation.md cannot be located through gate-slice.sh at %s" % (i, gt))
+                        continue
+                    if pre is None:
+                        pre = plan(gt, sorted(mapped)) or {}
+                    preamble = set()
+                    for w in pre.get("reads", []):
+                        preamble |= lines_of(w)
+                    body = set()
+                    for w in one.get("reads", []):
+                        if i in w.get("checks", []):
+                            body |= lines_of(w)
+                text = "\n".join(slines[n - 1] for n in sorted(body - preamble) if 0 < n <= len(slines))
+                for tk, e in zip(tokens, excl):
+                    if tk in text:
+                        gm4.append("    check %s declares carry_by_gate but its body names %s (carry_exclude %s)" % (i, tk, e))
+                        break
+    gm4_note = "%d declaring check(s), read_roots for %d gate type(s)" % (sum(1 for i in mapped if mapped[i]["subj"] is not None), len(roots))
 if gm3:
     sys.stderr.write("validate-gate-manifest: FAIL GM3 — a gates/*.arms file disagrees with the rendered set or the map:\n"
                      + "\n".join(gm3) + "\n")
     sys.exit(1)
+if gm4:
+    sys.stderr.write("validate-gate-manifest: FAIL GM4 — a carry_by_gate or read_roots declaration cannot carry:\n" + "\n".join(gm4) + "\n")
+    sys.exit(1)
 print("gates: GM3 ok (%s)" % gm3_note)
+print("gates: GM4 ok (%s)" % gm4_note)
 print("validate-gate-manifest: PASS — both directions resolve.")
 PY
 }

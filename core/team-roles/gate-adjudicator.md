@@ -32,7 +32,8 @@ source; do not infer either value from anywhere else.
 
 The lead's dispatch gives you (a) the `gate_type`, (b) the `gate_nonce`, (c) the verdict
 output path (`${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<gate_nonce>.verdict.json`),
-(d) the artifact roots you may read, and (e) the `gate_series_id`. You MUST:
+(d) the artifact roots you may read (the roots
+`scripts/ai-dlc/validate-gate-adjudication.sh --read-roots <gate_type> --sprint <N>` prints; `NONE` leaves them to the lead's brief), and (e) the `gate_series_id`. You MUST:
 
 1. **Derive your worklist — do not accept a hand-passed list.** Run
 
@@ -47,7 +48,7 @@ output path (`${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<gate_nonce>.v
    **As a shard** — your brief carries `shard: <i>/<N> <gate_type>` (Rule 28, "Split dispatch":
    worklist-items axis) — derive your own slice instead:
 
-       scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N>
+       scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N> --nonce <gate_nonce>
 
    Adjudicate exactly those ids. Write them, one JSON object per line, to
    `<gate_nonce>.part-<i>of<N>.jsonl` beside the verdict path, **with the Write or Edit tool,

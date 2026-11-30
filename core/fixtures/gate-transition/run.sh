@@ -1320,6 +1320,32 @@ cp "$GMA.orig" "$GMA"; gm_run gmo
 if [ "$GRC" = 0 ] && grep -q '^gates: GM3 ok' "$GRW/gmo.out"; then ok "GMO GM3 over the intact planning.arms: exit 0, GM3 ok"
 else bad "GMO rc=$GRC: $(tail -3 "$GRW/gmo.out" | tr '\n' ' ')"; fi
 
+# GM4: a carry_by_gate or read_roots declaration that cannot carry. Core ships no read_roots, so the roots under test come
+# from an extensions/gate-read-roots.json beside the map; the map is the tree's real one with one edit.
+#   GM4X  Check 3, a carry:never check and a check whose body names a carry_exclude path carry; the override names a `..` story root,
+#         an implementation list and a planning root with a mid-path `**`: exit 1, GM4 names all six. control: GM4O.
+#   GM4O  the override holds one story list of a trailing `/**` root with a {sprint} token and a single-`*` root: exit 0, GM4 ok over one gate type.
+GMM="$GMS/skills/ai-dlc/enforcement-map.yaml"; GMX="$GMS/skills/ai-dlc/extensions/gate-read-roots.json"; cp "$GMM" "$GMM.orig"
+mkdir -p "${GMX%/*}" || { echo "FIXTURE BROKEN: gm extensions dir" >&2; exit 2; }
+awk '{ print }
+     /^  - id: / { id = $3; gsub(/"/, "", id) }
+     /^    adjudication: llm( |$)/ && (id == "3" || id == "2" || id == "16") { print "    carry_by_gate: [planning]" }' "$GMM.orig" > "$GMM"
+printf '{"story": ["../x/s{sprint}/**"], "implementation": ["x/**"], "planning": ["docs/s{sprint}/**/*.md"]}\n' > "$GMX"
+gm_run gm4x
+if [ "$GRC" = 1 ] && ! cmp -s "$GMM" "$GMM.orig" && grep -q 'FAIL GM4' "$GRW/gm4x.out" && grep -q '^    check 3 declares carry_by_gate' "$GRW/gm4x.out" \
+   && grep -q '^    read_roots names implementation; only planning' "$GRW/gm4x.out" && grep -q "^    read_roots root '../x/s{sprint}/\*\*' for story is not project-root-relative" "$GRW/gm4x.out" \
+   && grep -q '^    check 2 is marked `carry: never` and declares carry_by_gate' "$GRW/gm4x.out" \
+   && grep -q '^    read_roots root .docs/s{sprint}/\*\*/\*.md. for planning uses `\*\*` other than as a trailing' "$GRW/gm4x.out" && grep -q '^    check 16 declares carry_by_gate but its body names ' "$GRW/gm4x.out"; then
+  ok "GM4X GM4 over a carry key on Check 3, on a carry:never check and on a check whose body names a carry_exclude path, an implementation root list, a '..' story root and a mid-path `**` planning root: exit 1, names all six (the maps differ)"
+else bad "GM4X rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4x.out" | head -4 | tr '\n' ' ')"; fi
+cp "$GMM.orig" "$GMM"
+printf '{"story": ["docs/s{sprint}/**", "docs/s{sprint}/*.md"]}\n' > "$GMX"
+gm_run gm4o
+if [ "$GRC" = 0 ] && [ -s "$GMX" ] && grep -q '^gates: GM4 ok ([0-9]* declaring check(s), read_roots for 1 gate type(s))' "$GRW/gm4o.out"; then
+  ok "GM4O GM4 over one ordinary story root with a {sprint} token and the real carry declarations: exit 0, GM4 ok over one gate type"
+else bad "GM4O rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4o.out" | head -4 | tr '\n' ' ')"; fi
+rm -f "$GMX"
+
 # GRP/GRQ: a row declaring skip=pre-adoption does not run below the spec-layer floor (Check 28's verdict, reported as that token)
 #   GRP  adopted_from_sprint 999, sprint 7: row 30 (a stub that would FAIL) is SKIP reason=pre-adoption, exit 0. control: GRQ.
 #   GRQ  adopted_from_sprint 1: the same row RUNS and FAILs, exit 1 (an IN-FORCE world runs it).

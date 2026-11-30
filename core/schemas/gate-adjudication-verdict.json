@@ -95,6 +95,12 @@
       "doc": "which check catalog the check_ids name (`core`, or an extension `id:`). A bare integer is not a referent across a merged catalog."
     },
     {
+      "name": "carried",
+      "required": false,
+      "type": "object",
+      "doc": "ENVELOPE only, written by `validate-gate-adjudication.sh --merge` and never by an adjudicator: {check_id: origin gate_nonce} for each check whose PASS at an earlier pass of this gate stands because its subject files hash the same. A carried check's row is a PASS whose evidence opens `carried from <origin nonce>, subjects unchanged: `."
+    },
+    {
       "name": "verdicts",
       "required": true,
       "type": "array",

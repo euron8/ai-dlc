@@ -40,6 +40,16 @@ and the owning reader resolves the file by name.
   adding a skill name to the core schema in place — which `/ai-dlc-update` flags as
   `HARD-UNREGISTERED-CORE-DRIFT` (schemas are drift-scanned).
 
+- **`gate-read-roots.json`** — a consumer's artifact roots per gate type: what an adjudicator may read, and the files a
+  carried PASS is judged over. Core ships none; a gate type with none carries nothing and its brief names its own roots:
+
+  ```json
+  { "planning": ["docs/plans/s{sprint}/**", "_bmad-output/specs/s{sprint}/**"] }
+  ```
+
+  `validate-gate-adjudication.sh --read-roots <gate_type>` prints the list in force, or NONE. A present-but-malformed
+  file refuses (exit 2), and `GM4` [LC-E22] reports it.
+
 - **`protected-paths.json`** — consumer paths that must load VERBATIM, i.e. that
   `ai-dlc-protect.sh` must stop context-mode from consolidating. Core protects the rulebook
   (skill, roles, schemas, `CLAUDE.md`, coding conventions) and the pipeline artifacts it
@@ -401,6 +411,10 @@ times on first contact gets disabled and then catches nothing.
 - **[LC-E21]** ERROR — a gate's `gates/<gate-id>.arms` file agrees with the rendered manifest and the
   enforcement map (a per-check `<!-- GATE_TYPES: ... -->` marker is read by the same resolve; a `non_catalog_units`
   map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `GM3`.
+- **[LC-E22]** ERROR — a check's `carry_by_gate:` declaration names only planning, story or sprint-review, only where
+  the check's effective class is `llm`; each root in `gate-read-roots.json` is project-root-relative, holds no
+  `..` and no token but `{sprint}`, and a list is never empty; none on Check 3, none on a check marked `carry: never`, and none on a check whose body names a
+  `carry_exclude` path, reported as `GM4`.
 - **GATE_ARM** — a consumer extension check may carry, after its `<!-- CHECK_LOADED: <id> -->` anchor and after its
   optional `<!-- GATE_TYPES: ... -->` line (never before it), one line `<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->`.
   `<arm>` is the `.arms` arm-column grammar: the bare script name first, then any `{PLACEHOLDER}` arguments. The script lives

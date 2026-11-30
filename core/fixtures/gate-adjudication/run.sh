@@ -1822,5 +1822,226 @@ if eqv cli-refuse "$WORK/gate-adjudication/does-not-exist.verdict.json" && [ "$(
 else bad "cli-refuse: the program and the in-process call differ, or the outcome is not exit 2 on stderr ($(eq_twin cli-refuse))"; fi
 restore
 
+# ============================================================================
+# CARRY: a non-implementation gate re-adjudication carries a PASS forward when its subject files are unchanged.
+# ============================================================================
+# One world, built once: a prior pass P1 (subjects record, one sealed part, merge) and a current pass P2 whose
+# plan, shard, merge and close are driven in order. Every DENY sits beside its ALLOW twin in the same world: the
+# plan over an unchanged subject carries (CARRY ... P1); the same plan over a tampered prior record, a late
+# record, a moved subject or an unsealed verdict names the refusal for the check. Nothing here reads the real
+# map's subject declarations: CMAP is the real map with a subject root of this world's own added to every llm
+# check except check 3, and CMAP_ALL is CMAP with the checks that cannot carry made script-class so every
+# escalated check is carryable. Records are restored by copy, never by reverse edit.
+CMW="$(mktemp -d "$WORK/carry-maps.XXXXXX")" || { echo "FIXTURE ERROR: carry maps dir" >&2; exit 2; }
+CMAP="$CMW/map.yaml"; CMAP_ALL="$CMW/map-all.yaml"
+# The planning roots and carry_exclude are this world's own, never the real map's: one root holds the subject and a
+# run-written file (excluded from the hash), and another file sits outside every root. The carry declarations are the
+# real map's (checks 1, 20, 27 and 29 at planning). CMAP_NONE is the real map with no roots block at all.
+CMAP_NONE="$CMW/none/map.yaml"; mkdir -p "$CMW/none" || { echo "FIXTURE ERROR: carry maps dir" >&2; exit 2; }
+awk '/^read_roots:/ { skip = 1; next } skip && /^  / { next } { skip = 0 } /^carry_exclude:/ { next } { print }' "$MAP" > "$CMAP_NONE"
+awk '/^checks:/ { print "read_roots:"; print "  planning: [fxsubj/s{sprint}/**]"; print "  story: [fxstory/s{sprint}/**]"; print "carry_exclude: [fxsubj/s{sprint}/run-log.md]"; print "" } { print }' "$CMAP_NONE" > "$CMAP"
+awk 'function keep(i) { return i == "1" || i == "20" || i == "27" || i == "29" }
+     NR == FNR { if ($0 ~ /^  - id: /) { id = $3; gsub(/"/, "", id) } if ($0 ~ /^    adjudication_by_gate: /) has[id] = 1; next }
+     /^  - id: /{id=$3; gsub(/"/,"",id)}
+     /^    adjudication_by_gate: \{implementation: script\}$/ && !keep(id) { print "    adjudication_by_gate: {implementation: script, planning: script}"; next }
+     {print} /^    adjudication: llm( |$)/ && !keep(id) && !has[id] {print "    adjudication_by_gate: {planning: script}"}' "$CMAP" "$CMAP" > "$CMAP_ALL"
+c_setw() { # c_setw -> a fresh world: the project root CW and its state directory CS
+  CW="$(mktemp -d "$WORK/carry.XXXXXX")" && CW="$(cd "$CW" && pwd -P)" || { echo "FIXTURE ERROR: carry world" >&2; exit 2; }
+  CS="$CW/_bmad-output"; CG="$CS/gate-adjudication"; CSUB="$CW/fxsubj/s1/a.md"; CLED="$CS/planning-artifacts/.artifact-writes.jsonl"
+  mkdir -p "$CS/gate-run" "$CG" "$CS/planning-artifacts" "$CW/fxsubj/s1" "$CW/fxout" "$CW/t/subagents" "$CW/save" || { echo "FIXTURE ERROR: carry world dirs" >&2; exit 2; }
+  echo alpha > "$CSUB"; echo log > "$CW/fxsubj/s1/run-log.md"; echo outside > "$CW/fxout/b.md"; : > "$CLED"
+  echo '{"toolUseId":"tu1"}' > "$CW/t/subagents/agent-a0123456789abcdef.meta.json"
+}
+cts() { python3 -c 'import sys,datetime as d; print((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=int(sys.argv[1]))).strftime(sys.argv[2]))' "$1" "$2"; }
+cv() { # cv <map> <args...> -> CVO (stdout and stderr), CVRC
+  CVO="$(AI_DLC_PROJECT_ROOT="$CW" AI_DLC_ENFORCEMENT_MAP="$1" AI_DLC_VERDICT_SCHEMA="$SCHEMA" vga "${@:2}" 2>&1)"; CVRC=$?
+}
+cvhas() { grep -qF -- "$1" <<<"$CVO"; }
+c_arms() { printf '{"gate":"planning","gate_type":"planning","sprint":"1","stories":[],"nonce":"%s"}\n' "$1" > "$CS/gate-run/$1.json"; }
+c_spawn() { printf '{"ts":"%s","role":"gate-adjudicator","tool_use_id":"tu1"}\n' "$1" >> "$CS/spawn-ledger.jsonl"; }
+c_part() { # c_part <nonce> <fail-id|-> <waived-id|-> <ids...> -> the sealed part, as a dispatched agent's Write
+  local n="$1" f="$2" w="$3"; shift 3
+  python3 - "$CG/$n.part-1of1.jsonl" "$n" "$f" "$w" "$CW" "$CLED" "$@" <<'PY'
+import sys, json, hashlib, os, datetime
+path, nonce, fail, waived, root, led = sys.argv[1:7]
+with open(path, "w") as fh:
+    for c in sys.argv[7:]:
+        row = {"gate_nonce": nonce, "gate_series_id": "planning-s1-20261101T000000Z", "catalog": "core",
+               "adjudicator_agent_id": "a0123456789abcdef", "check_id": c, "verdict": "PASS", "evidence": "judged " + c}
+        if c == fail:
+            row["verdict"] = "FAIL"
+        if c == waived:
+            row["verdict"] = "FAIL_WAIVED"; row["waiver_id"] = "W-1"
+        fh.write(json.dumps(row) + "\n")
+seal = {"v": 1, "kind": "content-seal", "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "path": "_bmad-output/gate-adjudication/" + os.path.basename(path), "actor": "agent", "agent_id": "a0123456789abcdef",
+        "session": "s", "tool": "Write", "tool_use_id": "w1", "transcript_path": root + "/t.jsonl", "root": root,
+        "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest()}
+with open(led, "a") as fh:
+    fh.write(json.dumps(seal, separators=(",", ":")) + "\n")
+PY
+}
+c_venv() { # c_venv <verdict> -> "<carried-1-origin>|<row 1 evidence>" read from the merged envelope
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(str((d.get("carried") or {}).get("1"))+"|"+[e for e in d["verdicts"] if e["check_id"]=="1"][0]["evidence"])' "$1"
+}
+CP1="planning-$(cts -120 %Y%m%dT%H%M%SZ)"; CP2="planning-$(cts -60 %Y%m%dT%H%M%SZ)"; CP3="planning-$(cts -30 %Y%m%dT%H%M%SZ)"
+c_prior() { # c_prior <map> <fail-id|-> <waived-id|-> -- the prior pass P1 in the current world: arms, subjects record,
+  # the dispatch, one sealed part (a FAIL and a FAIL_WAIVED row where named), merge. Sets CE and CARRY_OK.
+  CE="$(AI_DLC_ENFORCEMENT_MAP="$1" AI_DLC_VERDICT_SCHEMA="$SCHEMA" vga --expected planning)"
+  CE_N="$(printf '%s\n' "$CE" | wc -l | tr -d ' ')"
+  c_arms "$CP1"
+  cv "$1" --subjects planning "$CP1"
+  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CP1.subjects.tsv"; then
+    ok "CARRY-subjects${4:-}: --subjects writes the prior pass's subjects record (SUBJECTS, rc 0)"
+  else bad "CARRY-subjects${4:-}: --subjects did not write the record (rc=$CVRC): $CVO"; fi
+  c_spawn "$(cts 600 %Y-%m-%dT%H:%M:%SZ)"
+  c_part "$CP1" "$2" "$3" $CE
+  cv "$1" --merge planning "$CG/$CP1.verdict.json" "$CG/$CP1.part-1of1.jsonl"
+  if [ "$CVRC" -eq 0 ] && cvhas "MERGED ($CG/$CP1.verdict.json" && [ -f "$CG/$CP1.merge-subjects.tsv" ]; then
+    CARRY_OK=1; ok "CARRY-world${4:-}: the prior pass merges (MERGED, rc 0) and leaves its merge-subjects record beside the verdict"
+  else CARRY_OK=0; bad "CARRY-world${4:-}: the prior pass did not merge (rc=$CVRC), so no carry arm below ran: $CVO"; fi
+}
+c_setw
+c_prior "$CMAP" 20 27
+if [ "$CARRY_OK" -eq 1 ]; then
+  c_arms "$CP2"
+  cv "$CMAP" --subjects planning "$CP2"
+  cp "$CG/$CP1.subjects.tsv" "$CW/save/subjects.tsv"; cp "$CG/$CP1.verdict.json" "$CW/save/verdict.json"
+  cp "$CS/spawn-ledger.jsonl" "$CW/save/spawn-ledger.jsonl"; cp "$CSUB" "$CW/save/a.md"
+  # DENY: a hand-edited prior subjects record is not the file --subjects wrote.
+  echo "1	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.subjects.tsv"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECTS-UNATTESTED" && ! cvhas "CARRY 1 "; then
+    ok "CARRY-tsv-edited: a hand-edited subjects record is refused by the seal -- check 1 reads ADJUDICATE CARRY-SUBJECTS-UNATTESTED, none carried"
+  else bad "CARRY-tsv-edited: an edited subjects record did not read CARRY-SUBJECTS-UNATTESTED (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/subjects.tsv" "$CG/$CP1.subjects.tsv"
+  # DENY: a subjects record stamped after the first adjudicator spawn is late.
+  c_spawn "$(cts -119 %Y-%m-%dT%H:%M:%SZ)"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECTS-LATE" && ! cvhas "CARRY 1 "; then
+    ok "CARRY-tsv-late: a subjects record stamped after the first adjudicator spawn reads CARRY-SUBJECTS-LATE, none carried"
+  else bad "CARRY-tsv-late: a late subjects record did not read CARRY-SUBJECTS-LATE (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/spawn-ledger.jsonl" "$CS/spawn-ledger.jsonl"
+  # DENY: an edited prior verdict (the FAIL row of check 20 rewritten to PASS) is not attested, so nothing carries from it.
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); [e.__setitem__("verdict","PASS") for e in d["verdicts"] if e["check_id"]=="20"]; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP1.verdict.json"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 20 CARRY-PRIOR-UNATTESTED" && cvhas "ADJUDICATE 1 CARRY-PRIOR-UNATTESTED" && ! cvhas "CARRY 20 "; then
+    ok "CARRY-verdict-edited: an edited prior verdict (FAIL rewritten to PASS) is unattested -- check 20 does not carry as a PASS, check 1 reads CARRY-PRIOR-UNATTESTED"
+  else bad "CARRY-verdict-edited: an edited prior verdict was not refused (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/verdict.json" "$CG/$CP1.verdict.json"
+  # DENY: a moved subject is not carried.
+  echo beta >> "$CSUB"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECT-MOVED" && ! cvhas "CARRY 1 "; then
+    ok "CARRY-moved-plan: a subject file edited after the prior pass reads ADJUDICATE CARRY-SUBJECT-MOVED, none carried"
+  else bad "CARRY-moved-plan: a moved subject did not read CARRY-SUBJECT-MOVED (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/a.md" "$CSUB"
+  # ALLOW twin of the moved-subject arms: the same plan carries when the edits are to a run-written file inside the root
+  # that carry_exclude names (fxsubj/s1/run-log.md) and to a file outside every root (fxout/b.md).
+  echo changed >> "$CW/fxout/b.md"; echo changed >> "$CW/fxsubj/s1/run-log.md"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  CUNC="$(printf '%s\n' "$CVO" | awk '/^ADJUDICATE /{print $2}')"
+  if [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && cvhas "CARRY 29 $CP1" && [ -s "$CG/$CP2.carry.tsv" ] && grep -qx changed "$CW/fxout/b.md" && grep -qx changed "$CW/fxsubj/s1/run-log.md"; then
+    ok "CARRY-allow: with a carry_exclude file and a file outside every root edited, the plan still carries -- CARRY 1 and CARRY 29 from $CP1, and the carry record is written"
+  else bad "CARRY-allow: the unchanged world did not carry (rc=$CVRC): $CVO"; fi
+  if cvhas "ADJUDICATE 3 CARRY-REFUSED-CHECK"; then ok "CARRY-check3: check 3 is never carried -- ADJUDICATE 3 CARRY-REFUSED-CHECK"
+  else bad "CARRY-check3: check 3 was not named CARRY-REFUSED-CHECK: $CVO"; fi
+  if cvhas "ADJUDICATE 20 CARRY-NOT-PASS" && ! cvhas "CARRY 20 "; then ok "CARRY-fail: a prior FAIL row is not carried -- ADJUDICATE 20 CARRY-NOT-PASS"
+  else bad "CARRY-fail: the prior FAIL row of check 20 was not refused as CARRY-NOT-PASS: $CVO"; fi
+  if cvhas "ADJUDICATE 27 CARRY-PRIOR-ROW-MISMATCH" && ! cvhas "CARRY 27 "; then ok "CARRY-waived: a prior FAIL_WAIVED row (it carries a waiver_id) is not carried -- ADJUDICATE 27 CARRY-PRIOR-ROW-MISMATCH"
+  else bad "CARRY-waived: the prior FAIL_WAIVED row of check 27 was not refused: $CVO"; fi
+  # --- shard: the slice is the uncarried set, 3 20 27.
+  cv "$CMAP" --expected planning --shard 1/1 --nonce "$CP2"
+  if [ "$CVRC" -eq 0 ] && [ -n "$CUNC" ] && [ "$CVO" = "$CUNC" ]; then
+    ok "CARRY-shard: --shard 1/1 --nonce slices exactly the checks the plan left to adjudicate ($(printf "%s" "$CUNC" | tr "\n" " ")), not the whole escalated set of $CE_N"
+  else bad "CARRY-shard: the shard slice is not the uncarried set (rc=$CVRC): $CVO"; fi
+  c_spawn "$(cts 700 %Y-%m-%dT%H:%M:%SZ)"
+  c_part "$CP2" - - $CVO
+  # DENY: a carry whose subject moved between the plan and the merge is refused at the merge.
+  echo beta >> "$CSUB"
+  cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
+  if [ "$CVRC" -ne 0 ] && cvhas "CARRY-SUBJECT-MOVED" && [ ! -e "$CG/$CP2.verdict.json" ]; then
+    ok "CARRY-moved-merge: a subject edited between the plan and the merge refuses the merge (CARRY-SUBJECT-MOVED), no verdict written"
+  else bad "CARRY-moved-merge: the merge over a moved subject was not refused (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/a.md" "$CSUB"
+  cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
+  CENV="$(c_venv "$CG/$CP2.verdict.json" 2>&1)"
+  if [ "$CVRC" -eq 0 ] && cvhas "MERGED ($CG/$CP2.verdict.json" && [ "$CENV" = "$CP1|carried from $CP1, subjects unchanged: judged 1" ]; then
+    ok "CARRY-merge: the unchanged merge writes the envelope carried:{1:$CP1} and check 1's row from the sealed origin part, evidence 'carried from <origin>, subjects unchanged: judged 1'"
+  else bad "CARRY-merge: the unchanged merge did not carry the origin part's row (rc=$CVRC, envelope [$CENV]): $CVO"; fi
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  if [ "$CVRC" -eq 0 ] && cvhas "PASS"; then ok "CARRY-adjudicate: adjudicating the carried verdict passes (rc 0, PASS)"
+  else bad "CARRY-adjudicate: the carried verdict did not adjudicate (rc=$CVRC): $CVO"; fi
+  # DENY: the close re-hashes the carried subjects.
+  echo beta >> "$CSUB"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  if [ "$CVRC" -ne 0 ] && cvhas "CARRY-SUBJECT-MOVED"; then
+    ok "CARRY-moved-close: adjudicating the carried verdict after a subject moved is refused (CARRY-SUBJECT-MOVED)"
+  else bad "CARRY-moved-close: a carried verdict over a moved subject still adjudicated (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/a.md" "$CSUB"
+  # DENY: a hand-edited carry record is not the file --carry-plan wrote.
+  cp "$CG/$CP2.carry.tsv" "$CW/save/carry.tsv"
+  echo "7	$CP1	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP2.carry.tsv"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  if [ "$CVRC" -ne 0 ] && cvhas "CARRY-UNATTESTED"; then ok "CARRY-record-edited: a hand-edited carry record is refused (CARRY-UNATTESTED) at the close"
+  else bad "CARRY-record-edited: an edited carry record was not refused (rc=$CVRC): $CVO"; fi
+  cp "$CW/save/carry.tsv" "$CG/$CP2.carry.tsv"
+  # --- a third pass: what P2 carried is not carried again; what P2 judged is.
+  c_arms "$CP3"
+  cv "$CMAP" --carry-plan planning "$CP3"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-CHAINED" && cvhas "CARRY 20 $CP2"; then
+    ok "CARRY-chained: a check P2 carried is refused again (ADJUDICATE 1 CARRY-CHAINED); the twin P2 judged itself carries (CARRY 20 $CP2)"
+  else bad "CARRY-chained: a chained carry was not refused beside its judged twin (rc=$CVRC): $CVO"; fi
+  # ALLOW twin of CARRY-merge: the lead dispatched every check after a refusal, so the parts hold the whole escalated
+  # set at a nonce that has a carry record. The merge ignores the record and writes no `carried` envelope.
+  c_spawn "$(cts 800 %Y-%m-%dT%H:%M:%SZ)"
+  c_part "$CP3" - - $CE
+  cv "$CMAP" --merge planning "$CG/$CP3.verdict.json" "$CG/$CP3.part-1of1.jsonl"
+  CENV3="$(python3 -c 'import json,sys; print("carried" in json.load(open(sys.argv[1])))' "$CG/$CP3.verdict.json" 2>&1)"
+  if [ "$CVRC" -eq 0 ] && cvhas "MERGED ($CG/$CP3.verdict.json" && [ -s "$CG/$CP3.carry.tsv" ] && [ "$CENV3" = "False" ]; then
+    ok "CARRY-merge-full: whole-set parts at a nonce that holds a carry record merge (rc 0) and the verdict carries nothing -- the carry record is left unused"
+  else bad "CARRY-merge-full: whole-set parts at a carried nonce did not merge plainly (rc=$CVRC, carried-in-verdict [$CENV3]): $CVO"; fi
+  # The roots: the map's list is what --read-roots prints; an override file beside the map REPLACES that one gate's list.
+  cv "$CMAP" --read-roots planning --sprint 1
+  if [ "$CVRC" -eq 0 ] && [ "$CVO" = "fxsubj/s1/**" ]; then ok "CARRY-roots-core: with no override file, --read-roots planning prints the map's list with {sprint} filled (fxsubj/s1/**)"
+  else bad "CARRY-roots-core: --read-roots planning did not print the map's list (rc=$CVRC): $CVO"; fi
+  CSTORY0="fxstory/s1/**"
+  mkdir -p "$CMW/extensions" && printf '{"planning": ["fxout/**"]}\n' > "$CMW/extensions/gate-read-roots.json"
+  cv "$CMAP" --read-roots planning --sprint 1
+  if [ "$CVRC" -eq 0 ] && [ "$CVO" = "fxout/**" ]; then ok "CARRY-roots-override: extensions/gate-read-roots.json beside the map replaces planning's list (fxout/** only)"
+  else bad "CARRY-roots-override: the override did not replace planning's list (rc=$CVRC): $CVO"; fi
+  cv "$CMAP" --read-roots story --sprint 1
+  if [ "$CVRC" -eq 0 ] && [ -n "$CSTORY0" ] && [ "$CVO" = "$CSTORY0" ]; then ok "CARRY-roots-other: the override names planning only -- story keeps the map's list"
+  else bad "CARRY-roots-other: the planning override leaked into story (rc=$CVRC): $CVO"; fi
+  rm -f "$CMW/extensions/gate-read-roots.json"
+fi
+
+# DENY: a plan that would carry every escalated check degrades to carrying nothing. Check 3 is never carryable, so CMAP_ALL takes it (and
+# the two that cannot carry here) out of the planning escalated set, and a second world is built under that map -- the
+# map is a hashed input, so the prior has to be judged under it. Its ALLOW twin is CARRY-allow above, where the escalated
+# set holds checks that cannot carry and the same plan writes a record.
+c_setw
+c_prior "$CMAP_ALL" - - " (all-carryable world)"
+if [ "$CARRY_OK" -eq 1 ]; then
+  c_arms "$CP2"
+  # ALLOW/DENY twins on the roots: a map with no roots block carries nothing and --read-roots says NONE; the same map with
+  # an override file beside it prints the override (the roots come from the override file or the map, never from the core).
+  cv "$CMAP_NONE" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "CARRY none" && [ ! -e "$CG/$CP2.carry.tsv" ]; then ok "CARRY-no-roots: a map with no read_roots carries nothing (CARRY none, rc 0) and writes no carry record"
+  else bad "CARRY-no-roots: a map with no read_roots did not read CARRY none (rc=$CVRC): $CVO"; fi
+  cv "$CMAP_NONE" --read-roots planning --sprint 1
+  if [ "$CVRC" -eq 0 ] && [ "${CVO%%:*}" = "NONE" ]; then ok "CARRY-no-roots-print: --read-roots planning over a map with no roots prints NONE, rc 0"
+  else bad "CARRY-no-roots-print: --read-roots over a map with no roots did not print NONE (rc=$CVRC): $CVO"; fi
+  mkdir -p "$CMW/none/extensions" && printf '{"planning": ["fxout/**"]}\n' > "$CMW/none/extensions/gate-read-roots.json"
+  cv "$CMAP_NONE" --read-roots planning --sprint 1
+  if [ "$CVRC" -eq 0 ] && [ "$CVO" = "fxout/**" ]; then ok "CARRY-override-roots: the override file beside the same roots-less map supplies planning's roots (fxout/**)"
+  else bad "CARRY-override-roots: the override file did not supply the roots (rc=$CVRC): $CVO"; fi
+  rm -f "$CMW/none/extensions/gate-read-roots.json"
+  cv "$CMAP_ALL" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "CARRY-ALL" && cvhas "CARRY none" && [ ! -e "$CG/$CP2.carry.tsv" ]; then
+    ok "CARRY-all: a plan that would carry every escalated check degrades (CARRY-ALL noted, CARRY none, rc 0) and writes no carry record"
+  else bad "CARRY-all: carrying every escalated check did not degrade to CARRY none (rc=$CVRC): $CVO"; fi
+fi
+
 echo
 report_end gate-adjudication

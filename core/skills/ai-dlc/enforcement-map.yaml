@@ -106,11 +106,24 @@ empty_subject_verdict:
     - NOTHING VERIFIED
     - "VACUOUS:"
 
+# The artifact roots an adjudicator may read at a gate type are NOT declared here: core ships no list, because
+# the roots are a consumer's layout. A consumer supplies them per gate type (planning, story, sprint-review) in
+# extensions/gate-read-roots.json (`{"planning": [...]}`: project-root-relative, `{sprint}` the only token, a
+# file glob `dir/*` or a tree `dir/**`). `validate-gate-adjudication.sh --read-roots <gate_type> [--sprint <N>]`
+# prints them for the dispatch brief, or NONE; the carry-forward hashes them less `carry_exclude` and carries
+# nothing at a gate type with none.
+
+# The gate's own run-written state: left out of the subject hash a carried PASS is judged over, still in the
+# brief's roots. A check whose body in gate-validation.md names one of these (by file stem, or by directory
+# name for a `/**` entry) is never carried; the GM4 arm of validate-gate-manifest.sh enforces it.
+carry_exclude: [_bmad-output/gate-adjudication/**, _bmad-output/gate-run/**, _bmad-output/implementation-artifacts/gate-log.md, _bmad-output/implementation-artifacts/gate-metrics.jsonl, _bmad-output/pipeline-snapshot.md, _bmad-output/spawn-ledger.jsonl, _bmad-output/subagent-context.jsonl, _bmad-output/implementation-artifacts/sprint-status.yaml, _bmad-output/planning-artifacts/sprint-status.yaml, _bmad-output/planning-artifacts/.artifact-writes.jsonl]
+
 checks:
   - id: "1"
     title: Validation cycle complete?
     gate_types: [universal]
     adjudication: llm
+    carry_by_gate: [planning, story, sprint-review]
     enforcer: []
     ci_workflow: ~
 
@@ -118,6 +131,7 @@ checks:
     title: Research-invocation enforcement
     gate_types: [planning]
     adjudication: llm
+    carry: never
     enforcer: []
     ci_workflow: ~
     fixtures: []        # llm-adjudicated; no fixture can stand in for the judgement
@@ -126,6 +140,7 @@ checks:
     title: No unresolved HARD_BLOCKs?
     gate_types: [universal]
     adjudication: llm
+    carry: never
     hard_block: true
     enforcer:
       - core/scripts/validate-escalation-status-vocabulary.sh
@@ -235,6 +250,7 @@ checks:
     title: Template placeholder detection?
     gate_types: [universal]
     adjudication: llm
+    carry: never
     adjudication_by_gate: {implementation: script}
     enforcer:
       - core/scripts/validate-gate3-tables.sh
@@ -249,6 +265,7 @@ checks:
     gate_types: [story, implementation]
     adjudication: llm
     adjudication_by_gate: {implementation: script}
+    carry: never
     enforcer:
       - core/scripts/sprint-status.sh
     call_sites:
@@ -490,6 +507,7 @@ checks:
     title: Validation-intensity compliance
     gate_types: [planning, sprint-review]
     adjudication: llm
+    carry_by_gate: [planning, sprint-review]
     enforcer: []
     ci_workflow: ~
 
@@ -497,6 +515,7 @@ checks:
     title: Test-strategy deliverable presence
     gate_types: [sprint-review]
     adjudication: llm
+    carry: never
     enforcer: []
     ci_workflow: ~
     fixtures: [tests/fixtures/story-evidence-scaffold]
@@ -505,6 +524,7 @@ checks:
     title: Teammate-spawn role binding
     gate_types: [implementation]
     adjudication: script
+    carry: never
     enforcer:
       - core/scripts/validate-spawn-ledger.sh
       - core/scripts/validate-escalation-resolution.sh
@@ -719,6 +739,7 @@ checks:
     title: Routing sanity — a subordinated defect
     gate_types: [planning]
     adjudication: llm   # the gate-adjudicator re-derives signals from user_request_verbatim
+    carry_by_gate: [planning]
     hard_block: true
     enforcer: []        # teeth are Check 26 (fail-closed adoption of the escalated verdict)
     call_sites:
@@ -759,6 +780,7 @@ checks:
     title: Spec kernel integrity — Spec Law re-graded, EARS success fields
     gate_types: [planning]
     adjudication: llm   # a fresh gate-adjudicator re-grades; teeth are Check 26
+    carry_by_gate: [planning]
     hard_block: true
     enforcer: []        # no script can judge whether an intent describes WHAT or HOW
     call_sites:
