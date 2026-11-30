@@ -63,7 +63,7 @@ report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<ba
    A=docs/analysis/pipeline-efficiency-s317-s318/scripts; python3 -I $B/extract.py $OUT && python3 -I
    $A/spawns.py $OUT && python3 -I $A/analyze.py $OUT && python3 -I $B/roll.py $OUT > $OUT/roll.txt`, where
    `$OUT` is a fresh `mktemp -d` under the scratchpad. Control, run before the reading, at the fixed observation point `EXTRACT_WIN_END=2026-11-20T04:20:00Z`: run the
-   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0`. Its whole-file `roll.txt` must `cmp` identical to the
+   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0`. Its whole-file `roll.txt` must `cmp` identical to the
    committed `docs/analysis/pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt`, and a `cmp` against
    `roll.default-clock.txt` must report a difference; a pin later than that one adds the next sprint's rows and fails
    the whole-file `cmp`. Then take the reading from the run on the defaults at the new pin: its `roll.txt` must DIFFER
@@ -127,7 +127,7 @@ report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<ba
    spans) with a counted-read fallback (`EXTRACT_RELABEL`), operator wait over the whole span of every ask plus
    the pause flag to the next human prompt (`EXTRACT_OPWAIT`), forked sessions counted once
    (`EXTRACT_FORK_DEDUPE`), idle tails after a session's last tool call removed (`EXTRACT_IDLE_TAIL`), and
-   sprint edges derived from the consumer's sprint-close commits (`EXTRACT_EDGES`) and segments split at sprint edges (`EXTRACT_SPLIT_SEGS`). The reconcile pass prints
+   sprint edges derived from the consumer's sprint-close commits (`EXTRACT_EDGES`) and segments split at sprint edges (`EXTRACT_SPLIT_SEGS`), a gap that crosses a sprint edge not charged whole to the later sprint (`EXTRACT_EDGE_CROSS`), only the idle part of a pause span booked as operator wait (`EXTRACT_PAUSE_IDLE_ONLY`), the wait on a background command the lead started booked as tool wait (`EXTRACT_BG_WAIT`), a quoted `--set current_step_file` read as a mention and not a declaration (`EXTRACT_SET_QUOTED`), labels taken from the pointer in force at the record (`EXTRACT_LABEL_IN_FORCE`), operator text typed mid-turn (a `queued_command` attachment of origin `human`) counted as a human prompt (`EXTRACT_QUEUED_HUMAN`), and the story count and pricing sprint derived in `roll.py` instead of a hand constant per sprint (`ROLL_DERIVE_CONSTANTS`). The reconcile pass prints
    the old table (all switches off) against the corrected one (defaults) per step, plus the
    `boundary-source sprint=N declared=X inferred=Y` lines. Control: every corrected row's classes sum to its elapsed hours, and spawns
    and lead calls are unchanged by relabelling.

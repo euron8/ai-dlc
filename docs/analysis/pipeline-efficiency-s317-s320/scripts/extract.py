@@ -73,6 +73,33 @@ IDLE_TAIL = os.environ.get("EXTRACT_IDLE_TAIL") != "0"
 # row per sprint, tokens and class rows split alike. 0 keys by step alone: the row takes the sprint of its first record,
 # and a lead's tail after the edge stays in the sprint that segment opened in.
 SPLIT_SEGS = os.environ.get("EXTRACT_SPLIT_SEGS") != "0"
+# EXTRACT_QUEUED_HUMAN: operator text typed while the lead was mid-turn is written as a type "attachment" record
+# (attachment.type queued_command, attachment.origin.kind "human", a string prompt), not a type "user" one. ON (default)
+# it counts as a human prompt wherever human_prompt() is used (operator wait, human counts, pause spans), with the same
+# prefix exclusions (task-notification, peer and teammate text are not human). 0 keeps type "user" records alone;
+# append EXTRACT_QUEUED_HUMAN=0 to the all-off line above for the pre-correction output.
+QUEUED_HUMAN = os.environ.get("EXTRACT_QUEUED_HUMAN") != "0"
+# EXTRACT_EDGE_CROSS (not EXTRACT_EDGE_GAP, which is derive_edges()'s gap length): a lead record whose gap over 300 s starts
+# in an EARLIER sprint than the record's own (the gap crosses a sprint edge, outside an AskUserQuestion span) is an idle
+# tail, not charged, like EXTRACT_IDLE_TAIL; 0 charges the whole gap to the later sprint.
+EDGE_CROSS = os.environ.get("EXTRACT_EDGE_CROSS") != "0"
+# EXTRACT_PAUSE_IDLE_ONLY: inside a pause span (EXTRACT_OPWAIT) only the idle part is operator wait: a gap over 300 s as
+# before, a gap of 300 s or less is active time. 0 charges every gap inside the span as operator wait.
+PAUSE_IDLE_ONLY = os.environ.get("EXTRACT_PAUSE_IDLE_ONLY") != "0"
+# EXTRACT_BG_WAIT: the gap that ends at the completion notice of a background command the LEAD started (a Bash call whose
+# result carries backgroundTaskId, the notice's task id) is tool wait, not operator wait, even inside a pause span: a gap
+# of 300 s or less is active, a longer one agent wait. 0 books it as the pause span books any gap.
+BG_WAIT = os.environ.get("EXTRACT_BG_WAIT") != "0"
+# Step-label corrections (BL-1265 10a, 10e), each ON by default; `0` turns one off, both off is byte-identical
+# to the extractor before them. They act through Rel, so they need EXTRACT_RELABEL on.
+# EXTRACT_SET_QUOTED: a `--set current_step_file X` that sits inside an open quote of the command (an --activity or --note
+# text that quotes the flag) is a mention, not a declaration.
+SET_QUOTED = os.environ.get("EXTRACT_SET_QUOTED") != "0"
+# EXTRACT_LABEL_IN_FORCE: the label is the pointer in force. A lead enters the pipeline at its read of route.md or its
+# first declaration; in an /ai-dlc-update session (attributionSkill ai-dlc-update) a step-file read before that moves nothing; every other lead starts entered. After a
+# declaration, a read of an EARLIER step (a consult) does not move the label back. A spawn recorded by a subagent that
+# has no spawn chain (an elicitation dispatcher, no meta toolUseId) takes the label its lead carried at that instant, not pre-step.
+LABEL_IN_FORCE = os.environ.get("EXTRACT_LABEL_IN_FORCE") != "0"
 os.makedirs(OUT, exist_ok=True)
 
 STEP_RE = re.compile(r"skills/ai-dlc(?:-update)?/steps/([A-Za-z0-9_.-]+)\.md")
@@ -154,11 +181,26 @@ def gate_kind(cmd):
     if "open" in w: return "open"
     return None
 
+def _inq(s, pos):
+    """True when position pos of s lies inside an open '...' or "..." quote."""
+    q = None; i = 0
+    while i < pos:
+        ch = s[i]
+        if q is None:
+            if ch in "\"'": q = ch
+            elif ch == "\\": i += 1
+        else:
+            if ch == "\\" and q == '"': i += 1
+            elif ch == q: q = None
+        i += 1
+    return q is not None
+
 class Rel:
     """RELABEL state of one lead: the corrected main step `tm`, ahead of the read rule's main after a declaration."""
     def __init__(self):
         self.tm = "pre-step"; self.omn = "pre-step"; self.ahead = False; self.gp = None; self.gprefix = None
         self.gateM = None; self.closed = set()
+        self.dp = None; self.entered = False; self.upd = False   # LABEL_IN_FORCE: last declared step; the lead has entered the pipeline; upd = an /ai-dlc-update session, the only lead that starts un-entered
     def cur(self): return self.gp or self.tm
     def label(self, oldgate):
         return "gate-validation[" + self.cur() + "]" if (oldgate or self.gp is not None) else self.tm
@@ -168,14 +210,20 @@ class Rel:
         b = self.cur()
         if omn != self.omn:
             si, ti = STEP_ORDER.get(omn), STEP_ORDER.get(self.tm)
-            if self.ahead and si is not None and ti is not None and si < ti: pass
-            else: self.tm = omn; self.ahead = False
+            di = STEP_ORDER.get(self.dp)
+            if LABEL_IN_FORCE and self.upd and not self.entered and omn != "route": pass
+            elif self.ahead and si is not None and ti is not None and si < ti: pass
+            elif LABEL_IN_FORCE and si is not None and di is not None and si < di: pass
+            else:
+                self.tm = omn; self.ahead = False
+                if LABEL_IN_FORCE: self.entered = True; self.dp = None
             self.omn = omn
             if self.cur() != b: bs("inferred"); b = self.cur()
         oi, ti = STEP_ORDER.get(self.omn), STEP_ORDER.get(self.tm)
         if self.ahead and oi is not None and ti is not None and oi >= ti: self.ahead = False
         def declare(v):
             nonlocal b
+            if LABEL_IN_FORCE and v in STEP_ORDER: self.dp = v; self.entered = True
             if v in STEP_ORDER and v != self.tm:
                 self.tm = v; self.gp = None
                 oi = STEP_ORDER.get(self.omn); self.ahead = oi is not None and oi < STEP_ORDER[v]
@@ -186,7 +234,9 @@ class Rel:
                 continue
             s = strip_heredocs(text)
             if "snapshot-update.sh" in s:
-                for m in SET_RE.finditer(s): declare(step_name(m.group(1)))
+                for m in SET_RE.finditer(s):
+                    if SET_QUOTED and _inq(s, m.start()): continue
+                    declare(step_name(m.group(1)))
             gk = gate_kind(s)
             nn = re.search(r"--nonce\s+[\"']?(\w[\w-]*\d{8}T\d{6}Z)", s)
             if nn and nn.group(1) in self.closed: gk = None if gk != "close" else gk
@@ -253,7 +303,15 @@ def gate_event(cmd):
             if len(pos) > 1 and pos[1] == "3": ev = "open"
     return ev or ("terminal" if terminal else "verb" if verb else None)
 
+HUMAN_NOT = ("<task-notification", "<system-reminder", "<local-command", "Caveat:", "<teammate-message", "<cross-session")
+
 def human_prompt(r):
+    if QUEUED_HUMAN and r.get("type") == "attachment":
+        a = r.get("attachment")
+        if not isinstance(a, dict) or a.get("type") != "queued_command" or not isinstance(a.get("origin"), dict) \
+                or a["origin"].get("kind") != "human" or not isinstance(a.get("prompt"), str): return False
+        c = a["prompt"].lstrip()
+        return bool(c) and not c.startswith(HUMAN_NOT)
     if r.get("type") != "user" or r.get("toolUseResult") is not None or r.get("isMeta"):
         return False
     c = r.get("message", {}).get("content")
@@ -263,9 +321,7 @@ def human_prompt(r):
         c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
     if not isinstance(c, str): return False
     c = c.lstrip()
-    return not (c.startswith("<task-notification") or c.startswith("<system-reminder")
-                or c.startswith("<local-command") or c.startswith("Caveat:")
-                or c.startswith("<teammate-message") or c.startswith("<cross-session"))
+    return not c.startswith(HUMAN_NOT)
 
 def rbytes(c):
     if isinstance(c, str): return len(c.encode())
@@ -496,7 +552,19 @@ def tier_split(u, kind, t):
 
 GATE_EV = []   # (sprint, "open" | "closed" | "unclosed" | "left"), lead scans only
 
+LTL = {}       # lead session -> [(instant, label in force after it)], LABEL_IN_FORCE
+SUBFREE = set()  # tool_use ids of Agent/Task calls recorded by a subagent that carries no meta toolUseId (no spawn chain)
 BSRC = {}      # sprint -> {"declared": n, "inferred": n}: RELABEL label changes by source, lead scans only
+def bg_notice(r):
+    """The task id of a background-command completion notice: a queue-operation enqueue (the record the wait ends at) or a
+    user record whose text opens with <task-notification>. None for any other record."""
+    c = r.get("content") if (r.get("type") == "queue-operation" and r.get("operation") == "enqueue") else \
+        (r.get("message") or {}).get("content") if r.get("type") == "user" and isinstance(r.get("message"), dict) else None
+    if isinstance(c, list): c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+    if not isinstance(c, str) or not c.lstrip().startswith("<task-notification"): return None
+    m = re.search(r"<task-id>([^<\s]+)</task-id>", c)
+    return m.group(1) if m else None
+
 PRIOR = set()  # uuids of the lead transcripts scanned so far (FORK_DEDUPE)
 PRE = {}       # lead path -> prescan() result
 
@@ -511,7 +579,7 @@ def scan(path, kind, meta):
     whole = set()        # step files this transcript has read without offset/limit
     segs = {}            # step -> dict
     pend = {}            # tool_use_id -> (name, ts, step)
-    first = last = None; prev_t = None; prev_type = None
+    first = last = None; prev_t = None; prev_type = None; prev_str = None
     sess = os.path.basename(os.path.dirname(os.path.dirname(path))) if kind == "sub" else os.path.basename(path)[:-6]
     unit = os.path.basename(path)[:-6]
     compactions = 0; humans = 0; skills = {}
@@ -525,7 +593,7 @@ def scan(path, kind, meta):
     rlab = "pre-step"    # the corrected label the NEXT record is charged to (RELABEL)
     def ST():            # the label this record is charged to
         return rlab if rel is not None else step
-    ri = -1; mine = []
+    ri = -1; mine = []; bgids = set()
     for line in open(path, errors="replace"):
         try: r = json.loads(line)
         except Exception: continue
@@ -552,8 +620,10 @@ def scan(path, kind, meta):
             gap = max(0.0, tt - prev_t)
             ask = any(v[0] == "AskUserQuestion" for v in pend.values())
             inpause = OPWAIT and pre is not None and ri in pre["op"]
-            force = OPWAIT and (ask or inpause)
-            if dup or (IDLE_TAIL and pre is not None and ri > pre["lt"] and gap > 300 and not ask):
+            if inpause and BG_WAIT and lead and bg_notice(r) in bgids: inpause = False   # tool wait, not operator wait
+            force = OPWAIT and (ask or (inpause and (gap > 300 or not PAUSE_IDLE_ONLY)))
+            if dup or (IDLE_TAIL and pre is not None and ri > pre["lt"] and gap > 300 and not ask) \
+                    or (EDGE_CROSS and lead and gap > 300 and not ask and sprint_of(prev_str) != sprint_of(t)):
                 mode = "x"    # not charged
             else:
                 # "gap" is the time between consecutive records that exceeds 300 s, or any time inside an operator
@@ -566,8 +636,9 @@ def scan(path, kind, meta):
                     if gap <= 300: mode = "g"
                 if gap <= 300 and not force: pass
                 # EXTRACT_OPWAIT: a compaction summary is a user text record but not an operator prompt; its gap is agent wait.
-                elif (typ == "user" and human_prompt(r) and not (OPWAIT and r.get("isCompactSummary"))) or ask or inpause: S["op_wait"] += gap
+                elif (human_prompt(r) and not (OPWAIT and r.get("isCompactSummary"))) or ask or inpause: S["op_wait"] += gap
                 else: S["agent_wait"] += gap
+        if prev_t is None or tt >= prev_t or not MONOTONE_SEGS: prev_str = t
         prev_t = max(prev_t, tt) if (MONOTONE_SEGS and prev_t is not None) else tt
         if K: K.interval(kk, tt, mode)
         if r.get("isCompactSummary") and not dup:
@@ -579,6 +650,7 @@ def scan(path, kind, meta):
             m = r.get("message", {})
             a = r.get("attributionSkill")
             if a: skills[a] = skills.get(a, 0) + 1
+            if a == "ai-dlc-update" and rel is not None: rel.upd = True
             if m.get("usage") and m.get("id") and not dup:
                 usage[m["id"]] = (m.get("model"), m["usage"], t, kk)
             for c in m.get("content") or []:
@@ -587,6 +659,7 @@ def scan(path, kind, meta):
                 pend[c["id"]] = (c.get("name"), tt, ST())
                 if c.get("name") in ("Agent", "Task") and not dup:
                     owner[c["id"]] = (sess, ST(), t)
+                    if kind == "sub" and not (meta or {}).get("toolUseId"): SUBFREE.add(c["id"])
                     rec_by[c["id"]] = (meta or {}).get("toolUseId") if kind == "sub" else None
                 if rel is not None:
                     ci = c.get("input") or {}
@@ -631,6 +704,8 @@ def scan(path, kind, meta):
                                 if not dup: GATE_EV.append((sprint_of(t), "left"))
                             if gate is None: step = name
         elif typ == "user":
+            if lead and isinstance(r.get("toolUseResult"), dict) and r["toolUseResult"].get("backgroundTaskId"):
+                bgids.add(r["toolUseResult"]["backgroundTaskId"])   # a command the lead itself started in the background
             c = r.get("message", {}).get("content")
             if isinstance(c, list):
                 for x in c:
@@ -657,6 +732,7 @@ def scan(path, kind, meta):
                 if not dup: BSRC.setdefault(sp, {"declared": 0, "inferred": 0})[src] += 1
             rel.update(main, rcmds, bs)
             rlab = rel.label(step.startswith("gate-validation"))
+            if LABEL_IN_FORCE and lead and (not LTL.setdefault(sess, []) or LTL[sess][-1][1] != rlab): LTL[sess].append((tt, rlab))
         prev_type = typ
     if glabel is not None and first is not None: GATE_EV.append((sprint_of(gopen), "unclosed"))
     if lead and FORK_DEDUPE: PRIOR.update(mine)
@@ -839,6 +915,10 @@ for k in list(owner):
         cur = rec_by[cur]; seen.add(cur)
         owner[k] = (owner[k][0], owner[cur][1], owner[k][2])
         if rec_by.get(cur) is None: break
+    if LABEL_IN_FORCE and owner[k][1] == "pre-step" and k in SUBFREE and owner[k][0] in LTL:
+        # a subagent with no spawn chain (an elicitation dispatcher): its spawn takes the label its lead carried then
+        _i = bisect.bisect_right([e[0] for e in LTL[owner[k][0]]], ts(owner[k][2])) - 1
+        if _i >= 0: owner[k] = (owner[k][0], LTL[owner[k][0]][_i][1], owner[k][2])
 json.dump({k: list(v) for k, v in owner.items()}, open(os.path.join(OUT, "owner.json"), "w"))
 for f in fh.values(): f.close()
 cfh.close()
