@@ -59,10 +59,12 @@
 #       co-presence, not anchoring: a bullet matched text the citation does not
 #       name and the check reported the citation verified.
 #
-# Exit code 0 has TWO roads and they now print DIFFERENT lines. A story that
-# verified nothing (no resolvable citation of either form) is reported as
-# `EXAMINED NOTHING` (no PASS word). It is not failed: a block that claims nothing has
-# nothing to substantiate. It is no longer spelled like a verified story.
+# A story that verified nothing (no LOCKED_REQUIREMENTS block, or only blocks
+# with no resolvable citation of either form) FAILS: exit 1, first line
+# `VALIDATE-LOCKED-ANCHOR: FAIL (<path>) — EXAMINED NOTHING: ...` on stderr, no
+# PASS word. Every story carries its own LOCKED_REQUIREMENTS block
+# (steps/stories-test-strategy.md §2a), so a story with nothing to examine lacks
+# the block that step writes. Exit 0 has one road: a PASS line.
 #
 # AND THE POINTER ROAD REPORTS ITS BULLETS WITHOUT FAILING THEM. Where a
 # `requires_context:` pointer resolves to an anchor window, the PASS line also
@@ -83,9 +85,11 @@
 # shape durable artifact content to satisfy a tooling constraint.
 #
 # Exit codes:
-#   0  -- no full_text_source claims, or all claims resolve verbatim to the SoR
+#   0  -- at least one citation was examined, and every full_text_source claim
+#         resolves verbatim to the SoR and every requires_context pointer resolves
 #   1  -- a full_text_source cites a non-SoR / index artifact, a dangling
-#         anchor, or a bullet not byte-present at the SoR
+#         anchor, or a bullet not byte-present at the SoR; or EXAMINED NOTHING
+#         (no block, or no resolvable citation in any block)
 #   2  -- usage error
 #
 # Compatible with bash 3.2+ and Python 3 (standard on macOS).
@@ -742,19 +746,21 @@ if failures:
         print(f"  - {f}", file=sys.stderr)
     sys.exit(1)
 
-# THE TWO ROADS TO PASS NOW SAY WHICH ONE THEY TOOK. "Every claim verified" and "there
-# was nothing to check" still share exit code 0 -- a block that claims nothing has
-# nothing to substantiate, and failing it would red every legacy block in a consumer's
-# history for a defect it does not have. What was wrong was that they also shared one
-# REPORT LINE, so an operator reading a green gate could not tell a verified story from
-# an unverified one. They are separable now without moving the exit code.
+# A story that examined nothing FAILS with exit 1. The FAIL line is the first line
+# printed and carries the token; the remedy follows it. Exit 0 is the PASS line only.
 if claims_checked == 0 and pointers_checked == 0:
     print(
-        f"VALIDATE-LOCKED-ANCHOR: EXAMINED NOTHING ({story_path}, "
-        f"{len(blocks)} block(s) carried no resolvable citation). This is not a "
-        f"defect on its own; it is the absence of evidence, and it is reported "
-        f"rather than spelled the same as a verified story."
+        f"VALIDATE-LOCKED-ANCHOR: FAIL ({story_path}) — EXAMINED NOTHING: "
+        f"{len(blocks)} block(s), no resolvable citation",
+        file=sys.stderr,
     )
+    print(
+        "  - remedy: write this story's LOCKED_REQUIREMENTS block with a "
+        "full_text_source: or requires_context: citation, as "
+        "steps/stories-test-strategy.md §2a directs",
+        file=sys.stderr,
+    )
+    sys.exit(1)
 else:
     legacy_note = (
         f", {legacy_claims} of them still at the legacy '{LEGACY_SOR_BASENAME}'"

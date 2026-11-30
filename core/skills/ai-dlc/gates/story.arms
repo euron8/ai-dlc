@@ -19,7 +19,7 @@ H1	lead	-	-
 H2	script	validate-h2-attestation.sh --verify --sprint {SPRINT}	legacy
 failure	lead	-	-
 3a	judgment	-	-
-3b	script	validate-locked-anchor.sh {STORY}	legacy	skip=empty,no-stories
+3b	script	validate-locked-anchor.sh {STORY}	legacy	skip=no-stories
 5	judgment	-	-
 17	script	validate-provenance-block.sh --strays	legacy
 24	script	validate-adversarial-convergence.sh --series {SERIES} --transcript {TRANSCRIPT} --transcript-dir {TRANSCRIPT_DIR}	legacy

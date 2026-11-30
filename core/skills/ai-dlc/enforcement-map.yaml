@@ -221,8 +221,8 @@ checks:
       - core/scripts/validate-locked-anchor.sh
     call_sites:
       - site: gate-validation.md Check 3b
-        posture: "FAILS the gate (exit 0 required; exit 0 with `VALIDATE-LOCKED-ANCHOR: EXAMINED NOTHING` is
-          not a pass, nothing was verified — the story carried no resolvable citation)"
+        posture: "FAILS the gate (exit 0 required; EXAMINED NOTHING exits 1 — the story carried no
+          resolvable citation)"
         why: a LOCKED requirement that does not byte-anchor to the source of record
           is a requirement the sprint invented
       - site: stories-test-strategy.md (story authoring)

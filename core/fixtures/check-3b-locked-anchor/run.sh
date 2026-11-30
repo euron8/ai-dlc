@@ -5,6 +5,7 @@
 #   - good-story.md PASSES          (honest verbatim full-text claim)
 #   - uncheckable-story.md FAILS    (bullets, no full_text_source AND no requires_context)
 #   - requires-context-story.md PASSES (honest cite-by-reference; guard must NOT over-fire)
+#   - nothing-verified-story.md and a zero-block story FAIL with EXAMINED NOTHING
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # Locate the validator: installed consumer path first, then upstream core path.
@@ -36,11 +37,15 @@ else
   rc=1
 fi
 
-if "$VALIDATOR" "$DIR/uncheckable-story.md" >/dev/null 2>&1; then
+UNCH_OUT="$("$VALIDATOR" "$DIR/uncheckable-story.md" 2>&1)"; UNCH_RC=$?
+if [ "$UNCH_RC" -eq 0 ]; then
   echo "FAIL: uncheckable-story.md should have been rejected but passed" >&2
   rc=1
 else
-  echo "ok: uncheckable-story.md rejected"
+  case "$UNCH_OUT" in
+    *"no parseable full_text_source"*) echo "ok: uncheckable-story.md rejected with the uncheckable finding" ;;
+    *) echo "FAIL: uncheckable-story.md rejected (rc $UNCH_RC) without the uncheckable finding: $UNCH_OUT" >&2; rc=1 ;;
+  esac
 fi
 
 if "$VALIDATOR" "$DIR/requires-context-story.md" >/dev/null 2>&1; then
@@ -161,20 +166,26 @@ fi
 # in the reference consumer were in exactly this state and had been passing.
 printf '# story\n\n<!-- LOCKED_REQUIREMENTS -->\nfull_text_source: product-brief.md:LR-S1-1\n- LR-S1-1 pool fee is 500 FABRICATED\n' \
   > "$SP/unclosed.md"
-if bash "$VALIDATOR" "$SP/unclosed.md" >/dev/null 2>&1; then
+UC_OUT="$(bash "$VALIDATOR" "$SP/unclosed.md" 2>&1)"; UC_RC=$?
+if [ "$UC_RC" -eq 0 ]; then
   echo "FAIL: an UNCLOSED LOCKED block passed — that is the zero-blocks road to PASS this guard exists to close" >&2
   rc=1
 else
-  echo "ok: an UNCLOSED LOCKED block is REJECTED (not passed with 0 blocks verified)"
+  case "$UC_OUT" in
+    *"with no closing sentinel"*) echo "ok: an UNCLOSED LOCKED block is REJECTED with the unclosed-opener finding (not passed with 0 blocks verified)" ;;
+    *) echo "FAIL: an UNCLOSED LOCKED block was rejected (rc $UC_RC) without the unclosed-opener finding: $UC_OUT" >&2; rc=1 ;;
+  esac
 fi
-# Over-fire control: a story with NO LOCKED block at all is not this guard's business.
+# Over-fire control: a story with NO LOCKED block at all is not this guard's business. It
+# fails as EXAMINED NOTHING (asserted with the other zero-verification story below), never
+# with the unclosed-opener finding.
 printf '# story\n\nNo locked block here at all.\n' > "$SP/noblock.md"
-if bash "$VALIDATOR" "$SP/noblock.md" >/dev/null 2>&1; then
-  echo "ok: OVER-FIRE CONTROL: a story with no LOCKED block is not failed by the unclosed guard"
-else
-  echo "FAIL: OVER-FIRE — a story with no LOCKED block was rejected" >&2
-  rc=1
-fi
+NB_OUT="$(bash "$VALIDATOR" "$SP/noblock.md" 2>&1)"; NB_RC=$?
+case "$NB_OUT" in
+  *"with no closing sentinel"*) echo "FAIL: OVER-FIRE — the unclosed guard fired on a story with no LOCKED block: $NB_OUT" >&2; rc=1 ;;
+  *"EXAMINED NOTHING"*) echo "ok: OVER-FIRE CONTROL: a story with no LOCKED block is not failed by the unclosed guard" ;;
+  *) echo "FAIL: a story with no LOCKED block printed neither EXAMINED NOTHING nor the unclosed finding (rc $NB_RC): $NB_OUT" >&2; rc=1 ;;
+esac
 
 # --- LOAD POINTERS ARE RESOLVED ----------------------------------------------------
 # `requires_context:` was recognised as a PRESENCE and its target never resolved. The
@@ -227,23 +238,30 @@ else
   echo "ok: off-anchor story rejected (byte-match is scoped to the cited anchor, not the whole file)"
 fi
 
-# --- THE TWO ROADS TO EXIT 0 PRINT DIFFERENT LINES ---------------------------------
-# "Every claim verified" and "there was nothing to check" still share exit code 0, and
-# they should: a block that claims nothing has nothing to substantiate. What was wrong
-# is that they also shared one REPORT LINE. The assertion is on the STRING, and the string
-# is the token declared at enforcement-map.yaml `empty_subject_verdict:`, bound by I93.
+# --- A STORY THAT EXAMINED NOTHING FAILS --------------------------------------------
+# Both roads to EXAMINED NOTHING are seeded: a block with no bullets and no citation
+# (nothing-verified-story.md) and a story with no block at all (noblock.md, run above).
+# Each must exit 1 AND print the token declared at enforcement-map.yaml
+# `empty_subject_verdict:` (bound by I93) AND carry no PASS word. The verified story
+# (good-story.md) is the over-fire control: exit 0, a PASS line, and no token.
 NV_OUT="$("$VALIDATOR" "$DIR/nothing-verified-story.md" 2>&1)"; NV_RC=$?
-GD_OUT="$("$VALIDATOR" "$DIR/good-story.md" 2>&1)"
-case "$NV_OUT" in
-  *PASS*) echo "FAIL: a zero-verification story's line contains PASS: $NV_OUT" >&2; rc=1 ;;
-  *"EXAMINED NOTHING"*)
-    if [ "$NV_RC" -eq 0 ]; then echo "ok: a zero-verification story reports EXAMINED NOTHING, no PASS word, exit 0 (contract unchanged)"
-    else echo "FAIL: a zero-verification story exited $NV_RC, wanted 0 (the validator's recorded contract)" >&2; rc=1; fi ;;
-  *) echo "FAIL: a zero-verification story reports the same line as a verified one: $NV_OUT" >&2; rc=1 ;;
-esac
+GD_OUT="$("$VALIDATOR" "$DIR/good-story.md" 2>&1)"; GD_RC=$?
+for _nvn in nothing-verified-story.md noblock.md; do
+  if [ "$_nvn" = noblock.md ]; then NV_OUT="$NB_OUT"; NV_RC="$NB_RC"; fi
+  case "$NV_OUT" in
+    *PASS*) echo "FAIL: $_nvn examined nothing and its output contains PASS: $NV_OUT" >&2; rc=1 ;;
+    *"EXAMINED NOTHING"*)
+      if [ "$NV_RC" -eq 1 ]; then echo "ok: $_nvn examined nothing: exit 1, EXAMINED NOTHING, no PASS word"
+      else echo "FAIL: $_nvn examined nothing and exited $NV_RC, wanted 1: $NV_OUT" >&2; rc=1; fi ;;
+    *) echo "FAIL: $_nvn examined nothing and does not print EXAMINED NOTHING (rc $NV_RC): $NV_OUT" >&2; rc=1 ;;
+  esac
+done
 case "$GD_OUT" in
   *"EXAMINED NOTHING"*) echo "FAIL: a VERIFIED story reported EXAMINED NOTHING — the two roads are swapped: $GD_OUT" >&2; rc=1 ;;
-  *) echo "ok: OVER-FIRE CONTROL: a verified story does NOT report EXAMINED NOTHING" ;;
+  *"VALIDATE-LOCKED-ANCHOR: PASS"*)
+    if [ "$GD_RC" -eq 0 ]; then echo "ok: OVER-FIRE CONTROL: a verified story exits 0 with a PASS line and does NOT report EXAMINED NOTHING"
+    else echo "FAIL: a verified story printed PASS but exited $GD_RC" >&2; rc=1; fi ;;
+  *) echo "FAIL: a verified story printed no PASS line (rc $GD_RC): $GD_OUT" >&2; rc=1 ;;
 esac
 
 # --- THE LEGACY SOURCE OF RECORD IS ACCEPTED AND IS ON ITS WAY OUT -----------------

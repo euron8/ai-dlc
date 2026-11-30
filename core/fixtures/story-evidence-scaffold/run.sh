@@ -1131,7 +1131,10 @@ if gsel era; then
     for f in strategy-rows.sh strategy-self-check.sh; do echo "HERMETIC-CONSUMED core/scripts/$f"; done
     ER_W="$WORK/world-era"
     mkdir -p "$ER_W/stories" || bad "ERA: FIXTURE BROKEN -- cannot make the world"
-    printf -- '---\nid: S9-1.1\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (EXISTENTIAL).** one\n- **AC2 (UNIVERSAL).** two\n\n## Deferred ACs\n\n- **AC2** (live_ops). restated\n\n## Acceptance Criteria Evidence\n\n- **AC1 (U).** restated\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-1.md"
+    # story-1-1 is the one the self-check judges, and that check FAILs a story with no LOCKED_REQUIREMENTS block, which
+    # exits before INCOMPLETE can print: it carries the §2a block, a requires_context pointer to an anchor seeded here.
+    printf -- '# Locked requirements\n\n## LR-1\n\n- one\n' > "$ER_W/locked-requirements.md"
+    printf -- '---\nid: S9-1.1\nstatus: draft\n---\n# Story\n\n<!-- LOCKED_REQUIREMENTS — DO NOT MODIFY DURING VALIDATION -->\n<!-- Source: user input -->\nrequires_context: ../locked-requirements.md#LR-1\n- one\n<!-- END LOCKED_REQUIREMENTS -->\n\n## Acceptance Criteria\n\n- **AC1 (EXISTENTIAL).** one\n- **AC2 (UNIVERSAL).** two\n\n## Deferred ACs\n\n- **AC2** (live_ops). restated\n\n## Acceptance Criteria Evidence\n\n- **AC1 (U).** restated\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-1.md"
     # LETTER: the same --bind run letters a second story. AC1 cites another enumeration through a hyphenated id, AC2 through
     # the word answer; AC3 is the near-miss, its own (a)/(b) right after an id token ended by a colon.
     printf -- '---\nid: S9-1.2\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (EXISTENTIAL).** the venue holds FR-S9-2 (a) and FR-S9-2 (b) as read\n\n### Group\n\n- **AC2 (EXISTENTIAL).** each path follows the operator answer (a) or answer (b)\n- **AC3 (UNIVERSAL).** FR-S9-2: (a) refuses and (b) logs\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-2.md"
@@ -1166,15 +1169,16 @@ if gsel era; then
     ( cd "$ER_W" && FXCELL="cli-era-own" bash "$ER_D/strategy-self-check.sh" --handoff --story "$ER_W/test/story-1-1.md" > "$ER_W/own.out" 2>&1 )
     ( cd "$ER_W" && FXCELL="cli-era-dir" bash "$ER_D/strategy-self-check.sh" --handoff --stories-dir "$ER_W/test" > "$ER_W/dir.out" 2>&1 )
     if grep -q 'ok      kind-vocabulary (1 judged, 0 SKIP pre-era)' "$ER_W/own.out" && ! grep -q 'INCOMPLETE' "$ER_W/own.out" \
+       && grep -q '^STRATEGY-SELF-CHECK: PASS' "$ER_W/own.out" \
        && grep -q 'FAILED  kind-vocabulary' "$ER_W/dir.out" && grep -q 'story-2-1.md' "$ER_W/dir.out"; then
       ok "ERA: --handoff --story judges that story alone (a second stamped story with empty cells does not fail it; the dir-wide run does)"
     else
-      bad "ERA: --story scoping: own=[$(grep kind-vocabulary "$ER_W/own.out" | head -1)] dir=[$(grep kind-vocabulary "$ER_W/dir.out" | head -1)]"
+      bad "ERA: --story scoping: own=[$(grep -e kind-vocabulary -e '^STRATEGY-SELF-CHECK' "$ER_W/own.out" | tr '\n' ' ')] dir=[$(grep kind-vocabulary "$ER_W/dir.out" | head -1)]"
     fi
-    if grep -q 'ok      kind-vocabulary (1 judged, 0 SKIP pre-era)' "$ER_W/test.out"; then
-      ok "ERA: the same stamped table with Kind test is judged and passes the Kind arm"
+    if grep -q 'ok      kind-vocabulary (1 judged, 0 SKIP pre-era)' "$ER_W/test.out" && grep -q '^STRATEGY-SELF-CHECK: PASS' "$ER_W/test.out"; then
+      ok "ERA: the same stamped table with Kind test is judged, passes the Kind arm and the whole --handoff run PASSes"
     else
-      bad "ERA: Kind test in a stamped table: $(grep kind-vocabulary "$ER_W/test.out" | head -1)"
+      bad "ERA: Kind test in a stamped table: $(grep -e kind-vocabulary -e '^STRATEGY-SELF-CHECK' "$ER_W/test.out" | tr '\n' ' ')"
     fi
     # --- BL-1259: acceptance criteria are read only under the story's one Acceptance Criteria section heading ---------
     # RESTATEMENT / NEAR MISS: story-1-1 carries '## Deferred ACs' (AC2) and '## Acceptance Criteria Evidence' (AC1) beside
