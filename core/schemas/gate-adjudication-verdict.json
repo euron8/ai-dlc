@@ -179,9 +179,9 @@
     "catalog": "core",
     "verdicts": [
       {
-        "check_id": "5",
+        "check_id": "5j",
         "verdict": "PASS",
-        "evidence": "sprint-status.yaml S291-3 status 'done' matches story front-matter status 'done'; no drift (both read at 14:04Z)."
+        "evidence": "both sprint-status.yaml copies carry one S291-3 parent key; its previous entry read 'review', now 'done', matching the gate-2 PASS (read at 14:04Z)."
       },
       {
         "check_id": "6",

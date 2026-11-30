@@ -229,6 +229,8 @@ Instruct all teammates:
   validation check #4 will reject templates with `{{...}}`.
 - Update sprint-status.yaml in the same commit as story Status: change.
   Gate validation check #5 will reject mismatches.
+  - Update both canonical copies on the story branch. Gate 3 compares this
+    story's entries in both copies in the story worktree at the frozen sha.
   - If this project declares derivable story fields, run
     `scripts/ai-dlc/sprint-status.sh derive-stories` instead of hand-editing
     the entry: it rewrites each declared field's value from the story file into
@@ -518,6 +520,14 @@ section is a retro finding.
 `gate-transition.sh <story> 2` on the one frozen sha and dispatches the seats of both plans in one wave: no QA seat
 waits for the gate-1 verdict. When both gates return findings the lead sends the dev ONE rework list, the merge of the
 two review files' findings, and one rework follows.
+
+**Gate 3 once gates 1 and 2 have passed.** A `MERGED:` or `SERIAL-OK:` line of `merge-review-shards.sh` and a
+successful `gate-transition.sh <story> close` are followed by one `next: scripts/ai-dlc/gate-transition.sh <story> 3
+...` line for every story of the sprint whose newest gate-1 pass reads APPROVED or GATE1-SKIP, whose newest gate-2 pass
+reads PASS, and which has no gate-3 plan at or after both. The lead runs the printed `next:` gate-3 lines ONE AT A
+TIME, each with its `--transcript-dir` filled in and each only after the open gate 3 has closed: one gate 3 is open
+at a time, because `gate-checkpoint.sh open` overwrites the OPEN marker without checking it. `merge-review-shards.sh
+--next-gate3 <N>` prints the same lines for sprint N.
 
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file

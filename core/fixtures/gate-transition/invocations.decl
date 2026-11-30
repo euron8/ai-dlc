@@ -1,9 +1,13 @@
 # Measured by two counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output), which agreed.
-1039 *
-53 core/scripts/gate-transition.sh
+# BL-1186 (stack build, 0.1296.0): re-counted on the stack, which carries E5's gate-run cells: * 1228 -> 1256, gate-run.sh 23 -> 29, validate-gate-adjudication.sh 25 -> 28. Measured by the counted seed on the stacked commit.
+1256 *
+59 core/scripts/gate-transition.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
-25 core/scripts/gate-run.sh
+29 core/scripts/gate-run.sh
 2 core/scripts/validate-gate-manifest.sh
-24 core/scripts/validate-gate-adjudication.sh
-24 core/scripts/validate-gate3-tables.sh
+28 core/scripts/validate-gate-adjudication.sh
+36 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh
+101 core/scripts/sprint-status.sh
+111 core/scripts/validate-handoff-evidence.sh
+195 core/scripts/record-only-diff.sh

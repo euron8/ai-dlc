@@ -5,8 +5,13 @@
 # kind `judgment` rows go to the one adjudicator seat (shard 1/1). Class per row = adjudication_by_gate[implementation], else adjudication.
 # Rows for 17 (one arm per bug-fix-oneshot slug) is absent: it does not fit one argv row. 2c, 5, 17 and 22 each run a second script or a script half in gate-transition.sh
 # (suppression-lifetime; check-stories and derive-stories --check; provenance; validate-spawn-ledger.sh): one row holds one arm, and gate-transition.sh runs those and no row's arm.
-# Check 3 stays judgment by operator ruling (its weakening clause is semantic). Check 19 stays judgment (its scope is a judgment); 19m, its map half, is a script row
-# that FAILs or SKIPs, reading the gate-1 review gate-transition.sh resolves ({REVIEW}).
+# Row 22 is that block's: gate-transition.sh records its ledger row (PASS, SKIP pre-ledger or new-waiver, WAIVED for a standing waiver). 22r, its routing and new-waiver half, is a judgment row on every gate 3.
+# Row 5 is check-stories over the frozen worktree for the gated story only (--story {STORY}, matched by story file, never by key); gate-transition.sh runs
+# derive-stories --check with the same filter there, and both scripts unfiltered on the lead checkout. Exit 5 (skip=rc5,
+# printed `SKIPPED reason=story-absent`): the gated story's entry is absent from the story worktree and present on the lead checkout ({ROOT}), a SKIP; absent from both is exit 4. 5j, the judgment half, is Check 5's duplicate-parent-key and third-comparand clauses.
+# Check 3 stays judgment by operator ruling (its weakening clause is semantic). Check 19 has no row and is not on the adjudicator worklist, by operator ruling:
+# its scope is Gate 2 only and it SKIPS here (map class script at implementation). 19m is a script row that FAILs or SKIPs, reading the gate-1 review
+# gate-transition.sh resolves ({REVIEW}).
 # Checks 4 and 7 are script rows over validate-gate3-tables.sh (map class script at implementation); 7 also reads the lead checkout ({ROOT}). Rows 8 and 10 stay judgment: the flip is held for an operator decision (check 8's table cannot see a materially wrong deployment record; its proof and 10's cover the SKIP branch only).
 1	judgment	-	-
 2	judgment	-	-
@@ -14,7 +19,8 @@
 2c	script	verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md	legacy	skip=empty
 3	judgment	-	-
 4	script	validate-gate3-tables.sh 4 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE}	native
-5	judgment	-	-
+5	script	sprint-status.sh check-stories --root {WORKTREE} --sprint {SPRINT} --story {STORY} --lead-root {ROOT}	legacy	skip=rc5
+5j	judgment	-	-
 6	judgment	-	-
 7	script	validate-gate3-tables.sh 7 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE} --sprint {SPRINT} --lead-root {ROOT}	native
 8	judgment	-	-
@@ -27,9 +33,8 @@
 14	lead	-	-
 15	lead	-	-
 16	script	validate-stub-audit.sh --root {WORKTREE} --changed-from {BASE} {SHA}	legacy	skip=rc4
-19	judgment	-	-
 19m	script	validate-gate3-tables.sh 19m --review {REVIEW}	native	skip=no-review-file,no-map-heading,multi-index,map-not-applicable
-22	judgment	-	-
+22r	judgment	-	-
 25	script	validate-steering-budget.sh --count	legacy	skip=rc1
 26	script	@close	-
 H1	lead	-	-

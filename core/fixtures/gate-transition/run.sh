@@ -82,6 +82,16 @@
 #           carries the script's own first line as `gate-log: Check 22 exit 3: PRE-LEDGER: ...` and its COUNTS: line. control: G3Q.
 #   G3N     the same exit 3 from the other branch (NO ROLE-BOUND ROWS: EXAMINED NOTHING): exit 0, and the plan carries that
 #           message and no "PRE-LEDGER". control: G3P.
+#   G3W     gate 3 (1-4) with the Check 22 arm exiting 4 on a header new to the sprint: ledger row 22 SKIP
+#           reason=new-waiver and a `check22-waiver: <header> digest=<entry digest>` line. G3 and G3P read row 22 PASS
+#           and SKIP reason=pre-ledger. control: G3S.
+#   G3U     the same header and digest while 1-4 has not closed (1-1's close plan names another nonce): new-waiver.
+#   G3S     after 1-4 closed (CLOSEWW): row 22 WAIVED <header>, a WAIVED gate-log line, 22r still on the worklist.
+#   CLOSEWS close of G3S's story over a 22r PASS verdict: exit 0. CLOSEWP (the same over G3W's new waiver) refuses.
+#   G3D     the entry body edited after the closes: a new digest, so new-waiver. control: G3S.
+#   G3SA    the filtered check-stories (row 5) and derive-stories exit 5 (entry absent from the story worktree): the
+#           plan is written, a story-absent SKIP gate-log line, ledger row 5 SKIP (skip=rc5). control: G3SN.
+#   G3SN    the same runs exiting 3 (entry absent from both trees): exit 1, REFUSED check-5, no plan.
 #   CLOSEX  `close` over a gate-3 ledger whose 26 row is FAIL exits 1 and leaves no close plan.
 #           control: CLOSE.
 #   CLOSE   `close` once the ledger carries `26 PASS` exits 0 with `gate: close` and the g3 plan's nonce.
@@ -112,7 +122,7 @@
 # Exit:  0 = every arm passed, 1 = an arm failed, 2 = fixture broken.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
-unset GT_FX_REFUSE GT_FX_RC22 GT_FX_MSG22
+unset GT_FX_REFUSE GT_FX_RC22 GT_FX_MSG22 GT_FX_RC5
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -191,8 +201,8 @@ mk_tree() {
   cp -R "${SCRX[@]}" "$d/core/scripts/" && cp -R "${SCRX[@]}" "$d/stub/core/scripts/" || return 1
   for s in $STUBS; do
     [ -f "$d/stub/core/scripts/$s" ] || return 1
-    printf '#!/usr/bin/env bash\n# gate-transition fixture stub for %s: PASS unless GT_FX_REFUSE names it.\n[ %s != validate-spawn-ledger.sh ] || [ -z "${GT_FX_RC22:-}" ] || { [ "$GT_FX_RC22" != 3 ] || { if [ "${GT_FX_MSG22:-}" = norole ]; then echo "NO ROLE-BOUND ROWS: EXAMINED NOTHING -- 2 S1 row(s) exist and NONE of them was judged"; else echo "PRE-LEDGER: 4 row(s) in ledger.jsonl, NONE of them S1."; fi; echo "COUNTS: examined 0 S1 spawn row(s) of 4 in ledger.jsonl;"; }; [ "$GT_FX_RC22" != 4 ] || { echo "VIOLATION\ttoolu_GTX1\tunread\t[S1-CHECK22-GT-OVERRIDE] fixture waiver"; echo "RECORDED: every one of the 1 violation(s) is named by a current-sprint OVERRIDDEN entry in docs/escalations/pending.md."; }; exit "$GT_FX_RC22"; }\n[ "${GT_FX_REFUSE:-}" != %s ] || { echo "stub %s: REFUSED by the fixture" >&2; exit 1; }\n[ %s != validate-h2-attestation.sh ] || echo "H2_ATTESTED v1 sprint=1 stub"\n[ %s != validate-steering-budget.sh ] || echo "steering-count 0"\n[ %s != validate-gate3-tables.sh ] || { [ -z "${GT_FX_G3ARGV:-}" ] || printf "%%s\\n" "$*" >> "$GT_FX_G3ARGV"; echo "GATE-ARM $1 PASS examined=1 ok stub"; }\nexit 0\n' \
-      "$s" "$s" "$s" "$s" "$s" "$s" "$s" > "$d/stub/core/scripts/$s" || return 1
+    printf '#!/usr/bin/env bash\n# gate-transition fixture stub for %s: PASS unless GT_FX_REFUSE names it.\n[ %s != validate-spawn-ledger.sh ] || [ -z "${GT_FX_RC22:-}" ] || { [ "$GT_FX_RC22" != 3 ] || { if [ "${GT_FX_MSG22:-}" = norole ]; then echo "NO ROLE-BOUND ROWS: EXAMINED NOTHING -- 2 S1 row(s) exist and NONE of them was judged"; else echo "PRE-LEDGER: 4 row(s) in ledger.jsonl, NONE of them S1."; fi; echo "COUNTS: examined 0 S1 spawn row(s) of 4 in ledger.jsonl;"; }; [ "$GT_FX_RC22" != 4 ] || { echo "VIOLATION\ttoolu_GTX1\tunread\t[S1-CHECK22-GT-OVERRIDE] fixture waiver"; echo "RECORDED: every one of the 1 violation(s) is named by a current-sprint OVERRIDDEN entry in docs/escalations/pending.md."; }; exit "$GT_FX_RC22"; }\n[ "${GT_FX_REFUSE:-}" != %s ] || { echo "stub %s: REFUSED by the fixture" >&2; exit 1; }\n[ %s != validate-h2-attestation.sh ] || echo "H2_ATTESTED v1 sprint=1 stub"\n[ %s != validate-steering-budget.sh ] || echo "steering-count 0"\n[ %s != validate-gate3-tables.sh ] || { [ -z "${GT_FX_G3ARGV:-}" ] || printf "%%s\\n" "$*" >> "$GT_FX_G3ARGV"; echo "GATE-ARM $1 PASS examined=1 ok stub"; }\n[ %s != sprint-status.sh ] || [ -z "${GT_FX_G3ARGV:-}" ] || printf "sprint-status.sh %%s\\n" "$*" >> "$GT_FX_G3ARGV"\n[ %s != sprint-status.sh ] || [ -z "${GT_FX_RC5:-}" ] || case " $* " in *" --story "*) echo "sprint-status: stub --story exit $GT_FX_RC5"; exit "$GT_FX_RC5" ;; esac\nexit 0\n' \
+      "$s" "$s" "$s" "$s" "$s" "$s" "$s" "$s" "$s" > "$d/stub/core/scripts/$s" || return 1
   done
 }
 
@@ -217,7 +227,7 @@ new_world() {
   P="$L/_bmad-output/implementation-artifacts/s1/gate-transition"
   OPEN="$L/_bmad-output/.gate-checkpoint/OPEN"
   bash "$SCR/gate-checkpoint.sh" --nonce implementation-20260101T000000Z open > /dev/null 2>&1 && [ -s "$OPEN" ] || return 1
-  bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$WK" > "$WD/cap" 2> /dev/null || return 1
+  FXCELL=hecap bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$WK" > "$WD/cap" 2> /dev/null || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$WK" --exclude-captures "$WD/cap" > "$WD/sa2" 2> /dev/null || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=8 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$WK" --exclude-captures "$WD/cap" > "$WD/sa8" 2> /dev/null
   [ "$?" = 3 ] || return 1
@@ -346,7 +356,7 @@ seed_priors() {
   MID="$(gitw "$L" rev-parse "$WK^")" || return 1
   sd="$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)"
   mkdir -p "$r" || return 1
-  bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$MID" > "$WD/capm" 2> /dev/null || return 1
+  FXCELL=hecapm bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$MID" > "$WD/capm" 2> /dev/null || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$MID" --exclude-captures "$WD/capm" --shard-dir "$sd" > "$WD/mapm" 2> /dev/null || return 1
   for k in $(cut -f1 "$WD/mapm") cross; do
     { printf '# Code Review shard %s\n\nreviewed-sha: %s\nshard-verdict: APPROVED\nadvisor: called\n' "$k" "$MID"
@@ -655,7 +665,8 @@ st_g3p() { # gate 3, the Check 22 arm exiting 3 (PRE-LEDGER): G3P
   GT_FX_RC22=3 gtrun "$1" "$2" g3p 2 - 1-1 3 --transcript-dir "$WD/td"
   V_G3P=0; X2="$(sed -n 's/^nonce: //p' "$P/1-1-g3-p1.plan" 2> /dev/null)"
   [ "$RC" = 0 ] && grep -qxF "gate-log: Check 22 exit 3: PRE-LEDGER: 4 row(s) in ledger.jsonl, NONE of them S1." "$P/1-1-g3-p1.plan" \
-    && grep -qxF "gate-log: Check 22 COUNTS: examined 0 S1 spawn row(s) of 4 in ledger.jsonl;" "$P/1-1-g3-p1.plan" && V_G3P=1
+    && grep -qxF "gate-log: Check 22 COUNTS: examined 0 S1 spawn row(s) of 4 in ledger.jsonl;" "$P/1-1-g3-p1.plan" \
+    && [ "$(led22 "$X2")" = "SKIP reason=pre-ledger PRE-LEDGER: 4 row(s) in ledger.jsonl, NONE of them S1." ] && V_G3P=1
 }
 st_g3n() { # gate 3, the Check 22 arm exiting 3 from the NO ROLE-BOUND ROWS branch: G3N
   GT_FX_RC22=3 GT_FX_MSG22=norole gtrun "$1" "$2" g3n 2 - 1-1 3 --transcript-dir "$WD/td"
@@ -663,6 +674,8 @@ st_g3n() { # gate 3, the Check 22 arm exiting 3 from the NO ROLE-BOUND ROWS bran
   [ "$RC" = 0 ] && grep -qxF "gate-log: Check 22 exit 3: NO ROLE-BOUND ROWS: EXAMINED NOTHING -- 2 S1 row(s) exist and NONE of them was judged" "$P/1-1-g3-p1.plan" \
     && ! grep -q 'PRE-LEDGER' "$P/1-1-g3-p1.plan" && V_G3N=1
 }
+# led22 <nonce> : the ledger's row 22 at <nonce> as `<result> <note>`, read from the file gate-checkpoint.sh writes.
+led22() { awk -F'\t' '$1 == "22" { r = $2 " " $4 } END { print r }' "$L/_bmad-output/.gate-checkpoint/$1.tsv" 2> /dev/null; }
 st_g3() { # gate 3, every arm passing: G3, G3A (the argv gate 3 hands rows 7 and 19m), and OPEN12's control
   : > "$WD/g3.argv"
   GT_FX_G3ARGV="$WD/g3.argv" gtrun "$1" "$2" g3 2 - 1-1 3 --transcript-dir "$WD/td"
@@ -671,12 +684,16 @@ st_g3() { # gate 3, every arm passing: G3, G3A (the argv gate 3 hands rows 7 and
   G3A_REV="$(awk '$1 == "19m" { for (i = 2; i < NF; i++) if ($i == "--review") print $(i + 1) }' "$WD/g3.argv")"
   G3A_SPR="$(awk '$1 == "7" { for (i = 2; i < NF; i++) if ($i == "--sprint") print $(i + 1) }' "$WD/g3.argv")"
   G3A_LR="$(awk '$1 == "7" { for (i = 2; i < NF; i++) if ($i == "--lead-root") print $(i + 1) }' "$WD/g3.argv")"
+  # Row 5 (check-stories) and gate-transition.sh's derive half: --root the frozen worktree, --story the gated story file.
+  G3A_5="$(awk -v w="$WT" -v s="${STORY##*/}" '$1 == "sprint-status.sh" { r = ""; t = ""; for (i = 2; i < NF; i++) { if ($i == "--root") r = $(i + 1); if ($i == "--story") t = $(i + 1) }
+    sub(/.*\//, "", t); if (r == w && t == s) print $2 }' "$WD/g3.argv" | sort | tr '\n' ' ')"
   V_G3A=0
-  [ "$G3A_REV" = "$L/docs/reviews/s1/1-1-code-review.md" ] && [ -f "$G3A_REV" ] && [ "$G3A_SPR" = 1 ] && [ "$G3A_LR" = "$L" ] && V_G3A=1
+  [ "$G3A_REV" = "$L/docs/reviews/s1/1-1-code-review.md" ] && [ -f "$G3A_REV" ] && [ "$G3A_SPR" = 1 ] && [ "$G3A_LR" = "$L" ] \
+    && [ "$G3A_5" = "check-stories derive-stories " ] && V_G3A=1
   V_G3=0; X="$(sed -n 's/^nonce: //p' "$P/1-1-g3-p1.plan" 2> /dev/null)"
   [ "$RC" = 0 ] && [ -n "$X" ] && [ "$(head -1 "$OPEN")" = "$X" ] && [ "$X" != "$(head -1 "$WD/open.pre")" ] \
-    && WLP="$(sed -n 's/^worklist: //p' "$P/1-1-g3-p1.plan")" && [ "$(cut -f1 "$WLP" 2> /dev/null | tr '\n' ' ')" = "1 2 3 5 6 8 9 10 11 11a 19 22 " ] \
-    && grep -q '^steering-count: ' "$P/1-1-g3-p1.plan" && V_G3=1
+    && WLP="$(sed -n 's/^worklist: //p' "$P/1-1-g3-p1.plan")" && [ "$(cut -f1 "$WLP" 2> /dev/null | tr '\n' ' ')" = "1 2 3 5j 6 8 9 10 11 11a 22r " ] \
+    && grep -q '^steering-count: ' "$P/1-1-g3-p1.plan" && [ "$(led22 "$X")" = "PASS validate-spawn-ledger.sh --sprint 1 exit 0" ] && V_G3=1
   V_OPENC=0; [ "$OPEN_SAME" = 0 ] && V_OPENC=1
 }
 st_cx() { # close over a 26 FAIL ledger: CLOSEX
@@ -732,31 +749,87 @@ st_cp() { # close, story 3-1, its slugged verdict older than the storyless one: 
 # stub's GT_FX_RC22=4 output): admitted, a nonce minted into OPEN, the RECORDED gate-log line and the header's
 # check22-waiver line recorded. G3Q (rc 1, no lines) is its refusing twin.
 C22HDR='[S1-CHECK22-GT-OVERRIDE] fixture waiver'
+# The naming entry, seeded just before G3W: trailing blanks on one body line and a trailing blank line, which the
+# digest's normalisation drops. C22DG is that normalised entry's blob id, the digest gate 3 must record.
+c22_entry() {
+  mkdir -p "$L/docs/escalations" || return 1
+  { printf '# Escalations\n\n## %s\n**Status:** OVERRIDDEN\nNames toolu_GTX1.   \n%s\n\n' "$C22HDR" "${1:-}"
+    printf '## [S1-OTHER] another entry\n**Status:** OPEN\n'; } > "$L/docs/escalations/pending.md"
+}
+C22DG="$(printf '## %s\n**Status:** OVERRIDDEN\nNames toolu_GTX1.\n' "$C22HDR" | git hash-object --stdin)"
+[ -n "$C22DG" ] || { echo "FIXTURE BROKEN: git hash-object gave no digest" >&2; exit 2; }
 st_g3w() {
   GT_FX_RC22=4 gtrun "$1" "$2" g3w 2 - 1-4 3 --transcript-dir "$WD/td"
   V_G3W=0; Y="$(sed -n 's/^nonce: //p' "$P/1-4-g3-p1.plan" 2> /dev/null)"
   [ "$RC" = 0 ] && [ -n "$Y" ] && [ "$(head -1 "$OPEN")" = "$Y" ] \
     && grep -qxF "gate-log: Check 22 exit 4: RECORDED: every one of the 1 violation(s) is named by a current-sprint OVERRIDDEN entry in docs/escalations/pending.md." "$P/1-4-g3-p1.plan" \
-    && [ "$(grep -c '^check22-waiver: ' "$P/1-4-g3-p1.plan")" = 1 ] && grep -qxF "check22-waiver: $C22HDR" "$P/1-4-g3-p1.plan" && V_G3W=1
+    && [ "$(grep -c '^check22-waiver: ' "$P/1-4-g3-p1.plan")" = 1 ] && grep -qxF "check22-waiver: $C22HDR digest=$C22DG" "$P/1-4-g3-p1.plan" \
+    && [ "$(led22 "$Y")" = "SKIP reason=new-waiver $C22HDR" ] && V_G3W=1
 }
-# c22v <check-22 verdict> [waiver_id] : story 1-4's verdict at nonce Y, carrying one check 22 verdict.
+# g3x22 <cell> <tag> <idx> : one gate 3 with the Check 22 arm exiting 4 on C22HDR. Sets G (the nonce) and V22 (row 22).
+g3x22() {
+  GT_FX_RC22=4 gtrun "$1" "$GT3" "$2" 2 - "$3" 3 --transcript-dir "$WD/td"
+  G="$(sed -n 's/^nonce: //p' "$P/$3-g3-p1.plan" 2> /dev/null)"; V22="$(led22 "$G")"
+}
+st_g3u() { # 1-4 recorded the header with this digest but has not closed (1-1's close plan names another nonce): G3U
+  g3x22 "$1" g3u 1-5
+  V_G3U=0
+  [ "$RC" = 0 ] && [ -n "$G" ] && [ -f "$P/1-1-gclose-p1.plan" ] && grep -qxF "check22-waiver: $C22HDR digest=$C22DG" "$P/1-5-g3-p1.plan" \
+    && [ "$V22" = "SKIP reason=new-waiver $C22HDR" ] && V_G3U=1
+}
+# c22v <check id> <verdict> [waiver_id] : story 1-4's verdict at nonce Y (C22VN when set), carrying one check verdict.
 c22v() {
+  local n="${C22VN:-$Y}"
   mkdir -p "$L/_bmad-output/gate-adjudication"
-  jq -n --arg n "$Y" --arg v "$1" --arg w "${2:-}" '{schema_id: "GATE_ADJUDICATION_VERDICT v1", gate_type: "implementation",
+  jq -n --arg n "$n" --arg c "$1" --arg v "$2" --arg w "${3:-}" '{schema_id: "GATE_ADJUDICATION_VERDICT v1", gate_type: "implementation",
     gate_series_id: "implementation-story1x4-s1-20260301T000000Z", gate_nonce: $n,
-    verdicts: [{check_id: 22, verdict: $v} + (if $w == "" then {} else {waiver_id: $w} end)]}' \
-    > "$L/_bmad-output/gate-adjudication/$Y.verdict.json"
+    verdicts: [{check_id: $c, verdict: $v} + (if $w == "" then {} else {waiver_id: $w} end)]}' \
+    > "$L/_bmad-output/gate-adjudication/$n.verdict.json"
 }
-st_cwp() { # close after G3W over a check 22 PASS verdict: CLOSEWP
+st_g3s() { # 1-4 closed on the header with this digest: 1-6's row 22 is WAIVED and 22r stays on the worklist: G3S
+  g3x22 "$1" g3s 1-6; S="$G"
+  V_G3S=0
+  [ "$RC" = 0 ] && [ -n "$S" ] && grep -qxF "nonce: $Y" "$P/1-4-gclose-p1.plan" && [ "$V22" = "WAIVED $C22HDR" ] \
+    && grep -qxF "gate-log: Check 22 WAIVED: every header is standing (an earlier closed gate 3 of sprint 1 recorded it with the same entry digest): $C22HDR" "$P/1-6-g3-p1.plan" \
+    && [ "$(cut -f1 "$(sed -n 's/^worklist: //p' "$P/1-6-g3-p1.plan")" 2> /dev/null | grep -cx '22r')" = 1 ] && V_G3S=1
+}
+st_cws() { # close 1-6 over a 22r PASS verdict: row 22 WAIVED asks no waiver again: CLOSEWS (CLOSEWP is its refusing twin)
+  [ -z "$S" ] || bash "$SCR/gate-checkpoint.sh" --nonce "$S" record 26 PASS > /dev/null 2>&1
+  C22VN="$S" c22v 22r PASS
+  gtrun "$1" "$2" cws 2 - 1-6 close
+  V_CLOSEWS=0
+  [ "$RC" = 0 ] && [ -n "$S" ] && grep -qxF "nonce: $S" "$P/1-6-gclose-p1.plan" \
+    && grep -qxF "check22: row 22 WAIVED in the gate-3 ledger for nonce $S: a standing waiver, decided by script" "$P/1-6-gclose-p1.plan" && V_CLOSEWS=1
+}
+st_g3d() { # the entry body edited after 1-4 and 1-6 closed on it: a new digest, so a new waiver: G3D
+  V_G3D=0
+  c22_entry "Amended after the close." || return 1
+  g3x22 "$1" g3d 1-7
+  [ "$RC" = 0 ] && [ -n "$G" ] && grep -qF "check22-waiver: $C22HDR digest=" "$P/1-7-g3-p1.plan" \
+    && ! grep -qxF "check22-waiver: $C22HDR digest=$C22DG" "$P/1-7-g3-p1.plan" && [ "$V22" = "SKIP reason=new-waiver $C22HDR" ] && V_G3D=1
+}
+st_g3sn() { # G3SA's near-miss: the filtered runs exit 3 (the entry absent from both trees): REFUSED check-5, no plan: G3SN
+  GT_FX_RC5=3 gtrun "$1" "$2" g3sn 2 - 1-9 3 --transcript-dir "$WD/td"
+  V_G3SN=0
+  [ "$RC" = 1 ] && grep -q 'REFUSED check-5' "$WD/g3sn.err" && [ ! -e "$P/1-9-g3-p1.plan" ] && V_G3SN=1
+}
+st_g3sa() { # gate 3 for 1-9 with the filtered sprint-status.sh runs exiting 5 (entry absent from the story worktree): G3SA
+  GT_FX_RC5=5 gtrun "$1" "$2" g3sa 2 - 1-9 3 --transcript-dir "$WD/td"
+  V_G3SA=0; G="$(sed -n 's/^nonce: //p' "$P/1-9-g3-p1.plan" 2> /dev/null)"
+  [ "$RC" = 0 ] && [ -n "$G" ] \
+    && grep -qxF "gate-log: Check 5 derive-stories --check --story ${STORY##*/}: SKIP reason=story-absent (entry absent from the story worktree $WT)" "$P/1-9-g3-p1.plan" \
+    && [ "$(awk -F'\t' '$1 == "5" { print $2 }' "$L/_bmad-output/.gate-checkpoint/$G.tsv" 2> /dev/null)" = SKIP ] && V_G3SA=1
+}
+st_cwp() { # close after G3W over a check 22r PASS verdict: CLOSEWP
   [ -z "$Y" ] || bash "$SCR/gate-checkpoint.sh" --nonce "$Y" record 26 PASS > /dev/null 2>&1
-  c22v PASS
+  c22v 22r PASS
   gtrun "$1" "$2" cwp 2 - 1-4 close
   V_CLOSEWP=0
   [ "$RC" = 1 ] && grep -qF "REFUSED close: gate 3 recorded Check 22 exit 4" "$WD/cwp.err" && grep -qF "(read: 'PASS" "$WD/cwp.err" \
     && [ ! -e "$P/1-4-gclose-p1.plan" ] && V_CLOSEWP=1
 }
 st_cww() { # the same close over check 22 FAIL_WAIVED with the recorded header as waiver_id: CLOSEWW
-  c22v FAIL_WAIVED "$C22HDR"
+  c22v 22r FAIL_WAIVED "$C22HDR"
   gtrun "$1" "$2" cww 2 - 1-4 close
   V_CLOSEWW=0
   [ "$RC" = 0 ] && [ -n "$Y" ] && grep -qx 'gate: close' "$P/1-4-gclose-p1.plan" && grep -qxF "nonce: $Y" "$P/1-4-gclose-p1.plan" && V_CLOSEWW=1
@@ -788,6 +861,12 @@ g3pl() {
   local f="$P/$1-g3-p$2.plan" i="$1" p="$2" s="$3" n="$4" l; shift 4
   { printf 'story: %s\ngate: 3\npass: %s\nsha: %s\nworktree: %s\nmanifest: none\nroute: gate3 adjudicator\nnonce: %s\n' "$i" "$p" "$s" "$WT" "$n"
     for l in "$@"; do printf '%s\n' "$l"; done; } > "$f"
+}
+# ng_plan <plan dir> <idx> <gate> <pass> <sha> [gate value] : a gate-1 or gate-2 plan in write_plan's line order, its
+# worktree WT and its brief inputs base B and story-file STORY (BL-1186 3c, NGC and NGM).
+ng_plan() {
+  printf 'story: %s\ngate: %s\npass: %s\nsha: %s\nworktree: %s\nmanifest: none\nroute: serial fixture\nbase: %s\nstory-file: %s\n' \
+    "$2" "${6:-$3}" "$4" "$5" "$WT" "$B" "$STORY" > "$1/$2-g$3-p$4.plan"
 }
 NC2=implementation-20260310T000000Z; NC10=implementation-20260311T000000Z
 H2HDR='[S1-CHECK22-GT-P2] pass-2 waiver'; H10HDR='[S1-CHECK22-GT-P10] pass-10 waiver'
@@ -823,6 +902,7 @@ st_arule() { # a same-pass re-arm over a g3 plan naming G1, then gate 1 pass 2 o
 echo "gate-transition:"
 printf 'HERMETIC-CONSUMED %s\n' "$GT"
 printf 'HERMETIC-CONSUMED %s\n' "$HOOK"
+printf 'HERMETIC-CONSUMED core/scripts/validate-handoff-evidence.sh\nHERMETIC-CONSUMED core/scripts/record-only-diff.sh\n'
 printf '  subject %s\n' "$GT"
 
 
@@ -978,16 +1058,25 @@ st_g3q g3q "$GT3"
 st_g3 g3 "$GT3"
 [ "$V_G3" = 1 ] && ok "G3 gate 3 passing: exit 0, the plan carries nonce: $X, and OPEN now reads it" \
   || bad "G3 rc=$RC nonce=[$X]: $(head -3 "$WD/g3.err" | tr '\n' ' ')"
-[ "$V_G3A" = 1 ] && ok "G3A gate 3 hands 19m --review the seeded review ($(printf '%s' "$G3A_REV" | sed "s#^$L/##")) and row 7 --sprint $G3A_SPR --lead-root the lead root" \
-  || bad "G3A 19m --review [$G3A_REV] (want $L/docs/reviews/s1/1-1-code-review.md), 7 --sprint [$G3A_SPR] --lead-root [$G3A_LR] (want $L); argv log: $(tr '\n' '|' < "$WD/g3.argv" 2> /dev/null | cut -c1-400)"
+[ "$V_G3A" = 1 ] && ok "G3A gate 3 hands 19m --review the seeded review ($(printf '%s' "$G3A_REV" | sed "s#^$L/##")), row 7 --sprint $G3A_SPR --lead-root the lead root, and check 5's check-stories and derive-stories --root the worktree --story the gated story" \
+  || bad "G3A 19m --review [$G3A_REV] (want $L/docs/reviews/s1/1-1-code-review.md), 7 --sprint [$G3A_SPR] --lead-root [$G3A_LR] (want $L), check 5 on the worktree [$G3A_5] (want check-stories derive-stories); argv log: $(tr '\n' '|' < "$WD/g3.argv" 2> /dev/null | cut -c1-400)"
 [ "$V_OPENC" = 1 ] && ok "OPEN12 control: the gate-3 open moves OPEN" || bad "OPEN12 control: gate 3 left OPEN unchanged, so OPEN12 cannot discriminate"
 
+# NGC's story: 16-1 of sprint 1, gate 1 APPROVED and gate 2 PASS at WK, no g3 plan (BL-1186 3c).
+ng_plan "$P" 16-1 1 1 "$WK" && ng_plan "$P" 16-1 2 1 "$WK" && g1f "$RV/16-1-code-review.md" APPROVED "$WK" && qa_one "$RV/16-1-qa-validation.md" "$WK" PASS \
+  || { echo "FIXTURE BROKEN: NGC's story 16-1 did not seed" >&2; exit 2; }
+NGCL="next: scripts/ai-dlc/gate-transition.sh 16-1 3 -C $WT --base $B --sprint 1 --story-file $STORY --transcript-dir <transcript dir>"
 st_cx cx "$GTR"
 [ "$V_CLOSEX" = 1 ] && ok "CLOSEX close over a 26 FAIL ledger: exit 1, no '26 PASS' row refused, no close plan" \
   || bad "CLOSEX rc=$RC: $(head -2 "$WD/cx.err" | tr '\n' ' ')"
 
 st_c c "$GTR"
 [ "$V_CLOSE" = 1 ] && ok "CLOSE close with 26 PASS: exit 0, gate: close, nonce: $X" || bad "CLOSE rc=$RC: $(head -2 "$WD/c.err" | tr '\n' ' ')"
+[ "$RC" = 0 ] && [ "$(head -1 "$WD/c.out")" = "$P/1-1-gclose-p1.plan" ] && grep -qxF "$NGCL" "$WD/c.out" \
+  && ok "NGC a successful close prints its plan path, then the gate-3 next: line for story 16-1, whose gates 1 and 2 passed" \
+  || bad "NGC rc=$RC: the close's stdout is not its plan path then '$NGCL': $(tr '\n' '|' < "$WD/c.out" | cut -c1-400)"
+grep -q '^next: ' "$WD/cx.out" && bad "NGC control: the refused close (CLOSEX) printed a next: line: $(grep -m1 '^next: ' "$WD/cx.out")" \
+  || ok "NGC control: the refused close (CLOSEX) prints no next: line over the same plans"
 st_g3p g3p "$GT3"
 [ "$V_G3P" = 1 ] && ok "G3P gate 3 with the Check 22 arm exiting 3 (PRE-LEDGER): exit 0, g3 plan written, it carries the PRE-LEDGER gate-log line" \
   || bad "G3P rc=$RC: $(head -3 "$WD/g3p.err" | tr '\n' ' ')"
@@ -1003,15 +1092,34 @@ st_cm cm "$GTR"
 st_cp cp "$GTR"
 [ "$V_CLOSEP" = 1 ] && ok "CLOSEP a story-slug verdict ($NM3) wins over a newer storyless one ($NM2): no gate3-scope line" \
   || bad "CLOSEP rc=$RC: $(grep -E '^(nonce|gate3-scope):' "$P/3-1-gclose-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -2 "$WD/cp.err" | tr '\n' ' ')"
+c22_entry || { echo "FIXTURE BROKEN: cannot seed docs/escalations/pending.md" >&2; exit 2; }
 st_g3w g3w "$GT3"
-[ "$V_G3W" = 1 ] && ok "G3W gate 3 with the Check 22 arm exiting 4 (RECORDED, one named VIOLATION line): exit 0, nonce: $Y in the plan and OPEN, the RECORDED gate-log line and one 'check22-waiver: $C22HDR' line" \
-  || bad "G3W rc=$RC nonce=[$Y]: $(grep -E '^(gate-log: Check 22|check22-waiver)' "$P/1-4-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3w.err" | tr '\n' ' ')"
+[ "$V_G3W" = 1 ] && ok "G3W gate 3 with the Check 22 arm exiting 4 (RECORDED, one named VIOLATION line, the header new to the sprint): exit 0, nonce: $Y in the plan and OPEN, the RECORDED gate-log line, one 'check22-waiver: $C22HDR digest=<entry digest>' line, ledger row 22 SKIP reason=new-waiver" \
+  || bad "G3W rc=$RC nonce=[$Y] row22=[$(led22 "$Y")]: $(grep -E '^(gate-log: Check 22|check22-waiver)' "$P/1-4-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3w.err" | tr '\n' ' ')"
+st_g3u g3u
+[ "$V_G3U" = 1 ] && ok "G3U gate 3 on the header 1-4 recorded with the same digest while 1-4 has not closed (another story's close plan stands): row 22 SKIP reason=new-waiver, not WAIVED" \
+  || bad "G3U rc=$RC row22=[$V22]: $(grep '^check22-waiver' "$P/1-5-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3u.err" | tr '\n' ' ')"
 st_cwp cwp "$GTR"
-[ "$V_CLOSEWP" = 1 ] && ok "CLOSEWP close after G3W with 26 PASS and a check 22 PASS verdict: exit 1, REFUSED close naming the exit-4 record and reading 'PASS', no close plan" \
+[ "$V_CLOSEWP" = 1 ] && ok "CLOSEWP close after G3W with 26 PASS and a check 22r PASS verdict: exit 1, REFUSED close naming the exit-4 record and reading 'PASS', no close plan" \
   || bad "CLOSEWP rc=$RC: $(head -2 "$WD/cwp.err" | tr '\n' ' ')"
 st_cww cww "$GTR"
-[ "$V_CLOSEWW" = 1 ] && ok "CLOSEWW the same close over check 22 FAIL_WAIVED with waiver_id the recorded header: exit 0, gate: close, nonce: $Y" \
+[ "$V_CLOSEWW" = 1 ] && ok "CLOSEWW the same close over check 22r FAIL_WAIVED with waiver_id the recorded header (the plan line's digest suffix dropped): exit 0, gate: close, nonce: $Y" \
   || bad "CLOSEWW rc=$RC: $(head -2 "$WD/cww.err" | tr '\n' ' ')"
+st_g3s g3s
+[ "$V_G3S" = 1 ] && ok "G3S gate 3 on the header 1-4 closed on, digest unchanged: row 22 WAIVED $C22HDR, the WAIVED gate-log line, 22r still on the worklist" \
+  || bad "G3S rc=$RC row22=[$V22]: $(grep -E '^(gate-log: Check 22|check22-waiver|worklist)' "$P/1-6-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3s.err" | tr '\n' ' ')"
+st_cws cws "$GTR"
+[ "$V_CLOSEWS" = 1 ] && ok "CLOSEWS close of 1-6 over a 22r PASS verdict with row 22 WAIVED: exit 0, its nonce, the check22 WAIVED line" \
+  || bad "CLOSEWS rc=$RC: $(head -2 "$WD/cws.err" | tr '\n' ' ')"
+st_g3d g3d
+[ "$V_G3D" = 1 ] && ok "G3D gate 3 after the entry body changed: a new digest on the plan line, row 22 SKIP reason=new-waiver" \
+  || bad "G3D rc=$RC row22=[$V22]: $(grep '^check22-waiver' "$P/1-7-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3d.err" | tr '\n' ' ')"
+st_g3sn g3sn "$GT3"
+[ "$V_G3SN" = 1 ] && ok "G3SN gate 3 with the filtered derive-stories exiting 3 (entry absent from both trees): exit 1, REFUSED check-5, no g3 plan" \
+  || bad "G3SN rc=$RC: $(head -3 "$WD/g3sn.err" | tr '\n' ' ') plan $([ -e "$P/1-9-g3-p1.plan" ] && echo present || echo absent)"
+st_g3sa g3sa "$GT3"
+[ "$V_G3SA" = 1 ] && ok "G3SA gate 3 with the filtered check-stories and derive-stories exiting 5: exit 0, the g3 plan written with the story-absent SKIP gate-log line, ledger row 5 SKIP" \
+  || bad "G3SA rc=$RC: row5=[$(awk -F'\t' '$1 == "5"' "$L/_bmad-output/.gate-checkpoint/$G.tsv" 2> /dev/null | tr '\t' ' ')] $(grep '^gate-log: Check 5' "$P/1-9-g3-p1.plan" 2> /dev/null) $(head -3 "$WD/g3sa.err" | tr '\n' ' ')"
 st_aside
 [ "$V_ASIDE" = 1 ] && ok "ASIDE three gate-3 arms at 1-1 pass 1: the plan reads the newest nonce and each earlier nonce's plan stands at 1-1-g3-p1.plan.<nonce>" \
   || bad "ASIDE nonces [$X] [$X2] [$X3]: $(cd "$P" && ls 1-1-g3-p1.plan* 2> /dev/null | tr '\n' ' ')"
@@ -1026,6 +1134,41 @@ st_arule arule
 [ "$V_ARULE" = 1 ] && ok "ARULE gate 1 pass 2 after a same-pass gate-3 re-arm: Rule A reads the current plan's sha, not the set-aside plan's" \
   || bad "ARULE g3 rc=$V_ARULE3 g1 rc=$RC: $(cd "$P" && ls 13-1-* 2> /dev/null | tr '\n' ' ') $(grep -E '^(gate|gate-log: Rule A)' "$P/13-1-g1-p2.plan" 2> /dev/null | tr '\n' ' ' | cut -c1-300) $(head -2 "$WD/arule3.err" "$WD/arule1.err" | tr '\n' ' ' | cut -c1-300)"
 
+# --- NEXT-GATE3 (BL-1186 3c): the real merge-review-shards.sh merge, its MERGED: line followed by the gate-3 next: lines -----
+#   NGM  sprint 7, eight stories, one property apart: the merge writes story 1-1's gate-1 review (APPROVED, its gate 2
+#        PASS) from seed_priors' 1-1 shard set, whose directory name binds the index, and prints exactly the next: lines for 1-1, 21-6 (GATE1-SKIP plan, gate 2 PASS), 21-7 (a g3 plan at G1, gates 1 and 2
+#        re-passed at pass 2 on RSHA: `--pass 2`) and 21-8 (its gate-1 plan and review under the dot form 21.8), in that
+#        order, and none for 21-2 (QA NEEDS_REWORK), 21-3 (gate 1 NEEDS_REWORK), 21-4 (a g3 plan at RSHA, after both
+#        gates at G1) or 21-5 (its newest gate-2 plan a `gate: skip` GATE2-SKIP plan, with no QA file at its pass, which
+#        names its own next: line).
+#        control: NGC's refused close; the base program prints the MERGED: line alone.
+NGP="$L/_bmad-output/implementation-artifacts/s7/gate-transition"; NGR="$L/docs/reviews/s7"
+mkdir -p "$NGP" "$NGR" || { echo "FIXTURE BROKEN: NGM's sprint-7 directories" >&2; exit 2; }
+{ ng_plan "$NGP" 1-1 1 1 "$WK" && ng_plan "$NGP" 1-1 2 1 "$WK" && qa_one "$NGR/1-1-qa-validation.md" "$WK" PASS \
+  && ng_plan "$NGP" 21-2 1 1 "$WK" && ng_plan "$NGP" 21-2 2 1 "$WK" && g1f "$NGR/21-2-code-review.md" APPROVED "$WK" && qa_one "$NGR/21-2-qa-validation.md" "$WK" NEEDS_REWORK \
+  && ng_plan "$NGP" 21-3 1 1 "$WK" && ng_plan "$NGP" 21-3 2 1 "$WK" && g1f "$NGR/21-3-code-review.md" NEEDS_REWORK "$WK" && qa_one "$NGR/21-3-qa-validation.md" "$WK" PASS \
+  && ng_plan "$NGP" 21-4 1 1 "$G1" && ng_plan "$NGP" 21-4 2 1 "$G1" && g1f "$NGR/21-4-code-review.md" APPROVED "$G1" && qa_one "$NGR/21-4-qa-validation.md" "$G1" PASS \
+  && printf 'story: 21-4\ngate: 3\npass: 1\nsha: %s\n' "$RSHA" > "$NGP/21-4-g3-p1.plan" \
+  && ng_plan "$NGP" 21-5 1 1 "$WK" && ng_plan "$NGP" 21-5 2 1 "$WK" && g1f "$NGR/21-5-code-review.md" APPROVED "$WK" && qa_one "$NGR/21-5-qa-validation.md" "$WK" PASS \
+  && ng_plan "$NGP" 21-5 2 2 "$WK" skip \
+  && ng_plan "$NGP" 21-6 1 1 "$WK" skip && ng_plan "$NGP" 21-6 2 1 "$WK" && qa_one "$NGR/21-6-qa-validation.md" "$WK" PASS \
+  && ng_plan "$NGP" 21-7 1 1 "$G1" && ng_plan "$NGP" 21-7 2 1 "$G1" && g1f "$NGR/21-7-code-review.md" APPROVED "$G1" && qa_one "$NGR/21-7-qa-validation.md" "$G1" PASS \
+  && printf 'story: 21-7\ngate: 3\npass: 1\nsha: %s\n' "$G1" > "$NGP/21-7-g3-p1.plan" \
+  && ng_plan "$NGP" 21-7 1 2 "$RSHA" && ng_plan "$NGP" 21-7 2 2 "$RSHA" && g1f "$NGR/21-7-code-review-p2.md" APPROVED "$RSHA" && qa_one "$NGR/21-7-qa-validation-p2.md" "$RSHA" PASS \
+  && ng_plan "$NGP" 21.8 1 1 "$WK" && ng_plan "$NGP" 21-8 2 1 "$WK" && g1f "$NGR/21.8-code-review.md" APPROVED "$WK" && qa_one "$NGR/21-8-qa-validation.md" "$WK" PASS; } \
+  || { echo "FIXTURE BROKEN: NGM's sprint-7 plans and reviews did not seed" >&2; exit 2; }
+for _i in 1-1 21-6 '21-7 3 --pass 2' 21-8; do
+  case "$_i" in *' '*) _s="${_i%% *} 3 --pass 2" ;; *) _s="$_i 3" ;; esac
+  printf 'next: scripts/ai-dlc/gate-transition.sh %s -C %s --base %s --sprint 7 --story-file %s --transcript-dir <transcript dir>\n' "$_s" "$WT" "$B" "$STORY"
+done > "$WD/ngm.want"
+( cd "$L" && AI_DLC_PROJECT_ROOT="$L" bash "$SCR/merge-review-shards.sh" "$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)" \
+    --gate code-review --out "$NGR/1-1-code-review.md" ) > "$WD/ngm.out" 2>&1 < /dev/null
+NGRC=$?
+grep '^next: ' "$WD/ngm.out" > "$WD/ngm.got"
+[ "$NGRC" = 0 ] && grep -q "^MERGED: $NGR/1-1-code-review.md verdict=APPROVED " "$WD/ngm.out" && cmp -s "$WD/ngm.got" "$WD/ngm.want" \
+  && ok "NGM the merge's MERGED: line is followed by exactly the gate-3 next: lines for 1-1, 21-6, 21-7 (--pass 2) and 21-8 of sprint 7" \
+  || bad "NGM rc=$NGRC: $(head -1 "$WD/ngm.out" | cut -c1-200); next: lines got [$(tr '\n' '|' < "$WD/ngm.got" | cut -c1-700)] want [$(cut -d' ' -f3-5 "$WD/ngm.want" | tr '\n' '|')]"
+
 # --- GATE-RUN (BL-819): the real gate-run.sh over a toy world, and GM3's binding -----------------------------------
 # One toy root (a copy of the skill tree, schemas, a whole copy of the scripts directory plus three stub arms) and a
 # gate `toy` of gate_type planning: a legacy script row (2a) and the judgment row 1. Each arm names the opposite twin.
@@ -1038,6 +1181,12 @@ st_arule arule
 #   GRN  a native arm printing PASS with examined=0: exit 1, `examined-nothing`, no nonce. control: GRO (examined=4 passes).
 #   GRC1 close with no snapshot on disk: exit 1, no gate-log entry, OPEN still set. control: GRC2.
 #   GRC2 the same close once the snapshot exists: exit 0, exactly ONE `## Gate Log:` entry, OPEN cleared (D4). control: GRC1.
+#   GRW22 the ledger carries `22 WAIVED` (gate-transition.sh's row, on no arms row): GRC2 still exits 0, and the
+#        close writes one GATE_METRIC row 22 FAIL_WAIVED naming the first header, and a gate-log row. control: GRM.
+#   GRWT that close's GATE-RUN line counts row 22 WAIVED and judgment row 1's FAIL_WAIVED (its waiver verified
+#        against the transcript dir close is given) as waived=2, appended after pending=, apart from pass=4.
+#   GRFW that close keeps row 1's FAIL_WAIVED verdict FAIL_WAIVED with its waiver_id in GATE_METRIC and the gate log;
+#        the ledger records it PASS. control: GRM (26 PASS).
 #   GMX  validate-gate-manifest.sh over a skill tree whose planning.arms lost row 37: exit 1, GM3 names 37. control: GMO.
 #   GMO  the same tree with the row restored: exit 0.
 GRW="$T/gr"; GRR="$GRW/root"
@@ -1091,26 +1240,35 @@ gr_arms stub-ok.sh $'25\tscript\tstub-n4.sh\tnative\n26\tscript\t@close\t-\nH1\t
 gr_run gra arms "${GRX[@]}"
 GRN="$(grep -o 'nonce=[^ ]*' "$GRW/gra.out" | tail -1 | cut -d= -f2)"
 GRALL="$(AI_DLC_PROJECT_ROOT="$GRR" FXCELL="gr-all" bash "$GRW/core/scripts/validate-gate-adjudication.sh" --expected planning 2> /dev/null | tr '\n' ' ')"
-python3 - "$GRR" "$GRN" $GRALL <<'PYE'
-import json, sys, time
+# Judgment row 1 is FAIL_WAIVED under an OVERRIDDEN entry whose operator turn is in the transcript dir close is given.
+GRWV="[S7-GR-WAIVER] toy judgment waiver"; GRTD="$GRW/td"; mkdir -p "$GRTD" "$GRR/docs/escalations"
+printf '{"type":"user","timestamp":"2026-11-20T14:00:05Z","message":{"content":"proceed past this one, file a backlog item"}}\n' > "$GRTD/t.jsonl"
+printf '# Escalations\n\n## %s\n**Status:** OVERRIDDEN\n**Operator authorization:** 2026-11-20T14:00:00Z | "proceed past this one, file a backlog item"\n\nCheck 1 failed; the operator waived it.\n' "$GRWV" > "$GRR/docs/escalations/pending.md"
+GRWV="$GRWV" python3 - "$GRR" "$GRN" $GRALL <<'PYE'
+import json, os, sys, time
 r, n = sys.argv[1:3]
 ids = sys.argv[3:]
+w = os.environ["GRWV"]
 doc = {"schema_id": "GATE_ADJUDICATION_VERDICT v1", "gate_type": "planning", "gate_series_id": "planning-s7-" + n.split("-")[1],
        "gate_nonce": n, "generated_at": "2026-11-20T14:20:00Z", "adjudicator_agent_id": "probe", "catalog": "core",
-       "verdicts": [{"check_id": i, "verdict": "PASS", "evidence": "probe:1 seeded"} for i in ids]}
+       "verdicts": [({"check_id": i, "verdict": "FAIL_WAIVED", "waiver_id": w, "evidence": "probe:1 waived"} if i == "1" else
+                     {"check_id": i, "verdict": "PASS", "evidence": "probe:1 seeded"}) for i in ids]}
 d = r + "/_bmad-output/gate-adjudication/"
 json.dump(doc, open(d + n + ".verdict.json", "w"))
 open(d + ".verdict-writes.jsonl", "w").write(json.dumps({"v": 1, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "stem": n, "agent_id": "probe", "session": "t", "tool": "Write"}) + "\n")
 PYE
 bash "$GRW/core/scripts/gate-checkpoint.sh" --root "$GRR" --nonce "$GRN" record H1 PASS > /dev/null 2>&1
+# Row 22 as gate-transition.sh's gate 3 records it (no arms row carries it): two standing headers, the first the waiver.
+GR22="[S7-GR-STANDING] toy waiver"
+bash "$GRW/core/scripts/gate-checkpoint.sh" --root "$GRR" --nonce "$GRN" record 22 WAIVED "$GR22 ; [S7-GR-OTHER] second" > /dev/null 2>&1
 GRG="$GRR/_bmad-output/implementation-artifacts/gate-log.md"
 gr_entries() { [ -f "$GRG" ] && grep -c '^## Gate Log:' "$GRG" || echo 0; }
-gr_run grc1 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md
+gr_run grc1 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 1 ] && [ "$(gr_entries)" = 0 ] && [ -s "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -q '^REMEDY 14 ' "$GRW/grc1.out"; then
   ok "GRC1 close with no snapshot: exit 1, REMEDY 14, no gate-log entry, OPEN still set"
 else bad "GRC1 rc=$GRC entries=$(gr_entries): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc1.out" | head -2 | tr '\n' ' ')"; fi
 printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: old.md\n- last_gate_passed: none\n- branch: main\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n- 2026-10-25T20:00Z older entry\n' > "$GRR/_bmad-output/pipeline-snapshot.md"
-gr_run grc2 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md
+gr_run grc2 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ ! -e "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -qx -- '- current_step_file: requirements.md' "$GRR/_bmad-output/pipeline-snapshot.md"; then
   ok "GRC2 the retry once the snapshot exists: exit 0, exactly one gate-log entry, OPEN cleared, current_step_file=requirements.md (D4)"
 else bad "GRC2 rc=$GRC entries=$(gr_entries): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc2.out" | head -2 | tr '\n' ' ')"; fi
@@ -1119,10 +1277,32 @@ GRM="$GRR/_bmad-output/implementation-artifacts/gate-metrics.jsonl"
 if [ -s "$GRM" ] && grep -q '"check":"26".*"verdict":"PASS"' "$GRM" && grep -q '"check":"H1".*"verdict":"PASS"' "$GRM" && ! grep -q 'DEFERRED' "$GRM"; then
   ok "GRM the close's metrics carry Check 26 as PASS (a verdict was validated) and the ledger's H1 as PASS, and no row reads DEFERRED"
 else bad "GRM gate-metrics rows for 26/H1: $(grep -E '"check":"(26|H1)"' "$GRM" 2> /dev/null | cut -c1-200 | tr '\n' ' ')"; fi
+# GRW22: the ledger's row 22 WAIVED, which no arms row carries, reaches the gate log and GATE_METRIC (the row
+# validate-suppression-lifetime.sh reads as Check 22's latest verdict) as FAIL_WAIVED naming the first header.
+GRW22N="$(grep -c '"check":"22",' "$GRM" 2> /dev/null)" || GRW22N=0
+GRW22R="$(grep '"check":"22",' "$GRM" 2> /dev/null)"
+if [ "$GRW22N" = 1 ] && grep -qF '"verdict":"FAIL_WAIVED"' <<< "$GRW22R" \
+   && grep -qF "\"waiver_id\":\"$GR22\"" <<< "$GRW22R" && grep -q '^| \[core\] 22 — .* | WAIVED | ledger ' "$GRG"; then
+  ok "GRW22 the ledger's row 22 WAIVED reaches one GATE_METRIC row, FAIL_WAIVED with waiver_id its first header, and a gate-log row"
+else bad "GRW22 rows=$GRW22N: $(grep '"check":"22",' "$GRM" 2> /dev/null | cut -c1-300) log: $(grep '\] 22 ' "$GRG" 2> /dev/null | cut -c1-200)"; fi
+# GRWT: the same close's last line counts row 22 WAIVED and judgment row 1's FAIL_WAIVED in their own waived= field,
+# appended after pending=, never in pass= (GRC2's toy gate: 2a, 25, 26 and H1 pass).
+if grep -qE "^GATE-RUN toy close PASS nonce=$GRN pass=4 fail=0 skip=0 pending=0 waived=2\$" "$GRW/grc2.out" \
+   && grep -qF 'GATE-RESULT 22 WAIVED ' "$GRW/grc2.out" && grep -qF 'GATE-RESULT 1 FAIL_WAIVED ' "$GRW/grc2.out"; then
+  ok "GRWT the close line reads pass=4 ... pending=0 waived=2: row 22 WAIVED and row 1 FAIL_WAIVED counted apart from pass="
+else bad "GRWT: $(grep -E '^(GATE-RUN|GATE-RESULT (1|22) )' "$GRW/grc2.out" | tr '\n' ' ')"; fi
+# GRFW: the same close keeps judgment row 1's adopted FAIL_WAIVED verdict FAIL_WAIVED in GATE_METRIC, with the
+# verdict's own waiver_id, while the ledger records it PASS (its vocabulary has no FAIL_WAIVED). Near-miss: GRM's 26 PASS.
+GRFWR="$(grep '"check":"1",' "$GRM" 2> /dev/null)"
+GRFWL="$(awk -F'\t' '$1 == "1" { print $2 }' "$GRR/_bmad-output/.gate-checkpoint/$GRN.tsv" 2> /dev/null)"
+if grep -qF '"verdict":"FAIL_WAIVED"' <<< "$GRFWR" && grep -qF "\"waiver_id\":\"$GRWV\"" <<< "$GRFWR" && [ "$GRFWL" = PASS ] \
+   && grep -q '^| \[core\] 1 — .* | FAIL_WAIVED | verdict.json ' "$GRG"; then
+  ok "GRFW close keeps judgment row 1's FAIL_WAIVED verdict FAIL_WAIVED with its waiver_id in GATE_METRIC and the gate log; ledger row 1 PASS"
+else bad "GRFW metrics: $(cut -c1-300 <<< "$GRFWR") ledger=[$GRFWL]"; fi
 GRSN="$GRR/_bmad-output/pipeline-snapshot.md"
 gr_act() { grep -cF "(nonce $GRN)" "$GRSN"; }
 [ "$(gr_act)" = 1 ] || bad "GRC2 the op wrote $(gr_act) activity line(s) naming the nonce, not one"
-gr_run grc3 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md
+gr_run grc3 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ "$(gr_act)" = 1 ]; then
   ok "GRC3 a close retried after the snapshot op had succeeded: exit 0, still one gate-log entry and one activity line (the op is not called twice)"
 else bad "GRC3 rc=$GRC entries=$(gr_entries) activity=$(gr_act): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc3.out" | head -2 | tr '\n' ' ')"; fi
@@ -1321,6 +1501,73 @@ else bad "SIC 1000 failing lines rc=$SICRF failing=$SICN longest=$SICL: $(tr '\n
 if [ "$SICRD" = 2 ] && ! grep -q '^RESULT ' "$T/sic-dir.out"; then
   ok "SIC unwritable summary: a directory as --suite-summary refuses, exit 2 and no RESULT line"
 else bad "SIC unwritable summary rc=$SICRD: $(tr '\n' '|' < "$T/sic-dir.out") $(head -c 200 "$T/sic-dir.err")"; fi
+
+# --- C5: check 5's --story filter over a frozen tree (BL-1186) ---------------------------------------------
+# Two stories in both canonical copies; neither key spells its file's index (story-1-9 is story-1-2-b.md, the gated
+# one, entered FIRST; story-1-7 is story-1-1-a.md, the sibling, entered second). The REAL sprint-status.sh runs as
+# row 5 runs it: from another directory, --root the tree, --story the gated story file.
+#   C5F  the gated story's entries stale (draft vs review): exit 1, a STATUS MISMATCH naming story-1-9. control: C5P.
+#   C5P  every entry agrees: exit 0, PASS over exactly 2 comparisons (a run ignoring --story compares 4).
+#   C5S  the gated story clean, the sibling stale: check-stories and derive-stories --check exit 0 over the gated
+#        story alone (an unfiltered run FAILs on story-1-7; a key-matching filter compares nothing, exit 4).
+#   C5I  the same tree by gate index `1.2`: it resolves through story-1-2-b.md to story-1-9, exit 0.
+#   C5A  the gated story's file present, its entry in neither view and in --lead-root's: both modes exit 5,
+#        SKIPPED reason=story-absent. control: C5N (the entry absent from --lead-root too: exit 4 / 3, no SKIP).
+C5W="$T/c5"
+c5_tree() { # <dir> <gated entry status> <sibling entry status>: both views and both story files, all `review` on disk
+  mkdir -p "$1/$C7P/s1/stories" "$1/$C7I" || return 1
+  printf -- '---\nstatus: review\n---\n# A\n' > "$1/$C7P/s1/stories/story-1-1-a.md"
+  printf -- '---\nstatus: review\n---\n# B\n' > "$1/$C7P/s1/stories/story-1-2-b.md"
+  for _v in "$C7I" "$C7P"; do
+    printf 'sprint: 1\nstatus: in_progress\nstories:\n  story-1-9:\n    status: %s\n    file: %s/s1/stories/story-1-2-b.md\n  story-1-7:\n    status: %s\n    file: %s/s1/stories/story-1-1-a.md\n' \
+      "$2" "$C7P" "$3" "$C7P" > "$1/$_v/sprint-status.yaml" || return 1
+  done
+}
+c5_tree "$C5W/f" draft review && c5_tree "$C5W/p" review review && c5_tree "$C5W/s" review draft \
+  || { echo "FIXTURE BROKEN: check-5 trees" >&2; exit 2; }
+printf 'HERMETIC-CONSUMED core/scripts/sprint-status.sh\n'
+c5run() { # <cell> <tree> <--story value> <mode words...>: one start of the real sprint-status.sh, output in $T/<cell>.out; sets C5RC
+  local c="$1" r="$2" s="$3"; shift 3
+  ( unset AI_DLC_PROJECT_ROOT; cd "$T" && FXCELL="$c" bash "$SCR/sprint-status.sh" "$@" --root "$r" --sprint 1 \
+      --story "$s" > "$T/$c.out" 2>&1 < /dev/null ); C5RC=$?
+}
+C5G="$C7P/s1/stories/story-1-2-b.md"
+c5run c5f "$C5W/f" "$C5G" check-stories; C5RF="$C5RC"
+c5run c5p "$C5W/p" "$C5G" check-stories; C5RP="$C5RC"
+c5run c5s "$C5W/s" "$C5G" check-stories; C5RS="$C5RC"
+c5run c5d "$C5W/s" "$C5G" derive-stories --check; C5RD="$C5RC"
+c5run c5i "$C5W/s" 1.2 check-stories; C5RI="$C5RC"
+if [ "$C5RF" = 1 ] && grep -qF 'FINDING [implementation/story-1-9] STATUS MISMATCH' "$T/c5f.out" && ! grep -q 'story-1-7' "$T/c5f.out"; then
+  ok "C5F the gated story's entries stale: exit 1, a STATUS MISMATCH names story-1-9 and nothing names the sibling"
+else bad "C5F rc=$C5RF: $(tr '\n' '|' < "$T/c5f.out" | cut -c1-600)"; fi
+if [ "$C5RP" = 0 ] && grep -qF 'check-stories PASS — 2 comparison(s) over 2 entries, 0 finding(s)' "$T/c5p.out"; then
+  ok "C5P every entry agrees: exit 0, PASS over the gated story's 2 comparisons"
+else bad "C5P rc=$C5RP: $(tr '\n' '|' < "$T/c5p.out" | cut -c1-600)"; fi
+if [ "$C5RS" = 0 ] && grep -qF 'check-stories PASS — 2 comparison(s) over 2 entries, 0 finding(s)' "$T/c5s.out" \
+  && [ "$C5RD" = 0 ] && grep -qF 'derive-stories --check PASS — 0 drifted key(s) over 1 story, 1 entry declared' "$T/c5d.out"; then
+  ok "C5S the gated story clean, its sibling stale: check-stories and derive-stories --check exit 0 over the gated story alone"
+else bad "C5S check-stories rc=$C5RS derive rc=$C5RD: $(tr '\n' '|' < "$T/c5s.out" | cut -c1-400) $(tr '\n' '|' < "$T/c5d.out" | cut -c1-400)"; fi
+if [ "$C5RI" = 0 ] && grep -qF -- '--story 1.2 only (story-1-9)' "$T/c5i.out" && grep -qF 'check-stories PASS — 2 comparison(s) over 2 entries, 0 finding(s)' "$T/c5i.out"; then
+  ok "C5I the gate index 1.2 resolves through its story file to story-1-9, a key that does not spell it: exit 0 over 2 comparisons"
+else bad "C5I rc=$C5RI: $(tr '\n' '|' < "$T/c5i.out" | cut -c1-600)"; fi
+# C5A: the gated story's file is on disk but neither view carries its entry (a story added mid-sprint, its entry on
+# the lead checkout only): check-stories and derive-stories --check SKIP, exit 5, `SKIPPED reason=story-absent`.
+c5_tree "$C5W/a" review review && for _v in "$C7I" "$C7P"; do
+  printf 'sprint: 1\nstatus: in_progress\nstories:\n  story-1-7:\n    status: review\n    file: %s/s1/stories/story-1-1-a.md\n' "$C7P" > "$C5W/a/$_v/sprint-status.yaml"
+done || { echo "FIXTURE BROKEN: check-5 absent-entry tree" >&2; exit 2; }
+c5run c5a "$C5W/a" "$C5G" check-stories --lead-root "$C5W/p"; C5RA="$C5RC"
+c5run c5ad "$C5W/a" "$C5G" derive-stories --check --lead-root "$C5W/p"; C5RAD="$C5RC"
+if [ "$C5RA" = 5 ] && grep -qF 'check-stories SKIPPED reason=story-absent (exit 5)' "$T/c5a.out" \
+  && [ "$C5RAD" = 5 ] && grep -qF 'derive-stories --check SKIPPED reason=story-absent (exit 5)' "$T/c5ad.out"; then
+  ok "C5A the gated story's entry absent from the tree and present in --lead-root's: check-stories and derive-stories --check exit 5, SKIPPED reason=story-absent"
+else bad "C5A check-stories rc=$C5RA derive rc=$C5RAD: $(tr '\n' '|' < "$T/c5a.out" | cut -c1-400) $(tr '\n' '|' < "$T/c5ad.out" | cut -c1-400)"; fi
+# C5N, C5A's near-miss: the entry absent from the lead root too (--lead-root the same tree): no SKIP, the empty filter's 4 / 3.
+c5run c5n "$C5W/a" "$C5G" check-stories --lead-root "$C5W/a"; C5RN="$C5RC"
+c5run c5nd "$C5W/a" "$C5G" derive-stories --check --lead-root "$C5W/a"; C5RND="$C5RC"
+if [ "$C5RN" = 4 ] && grep -qF 'absent from both, which is no SKIP' "$T/c5n.out" && ! grep -q 'SKIPPED' "$T/c5n.out" \
+  && [ "$C5RND" = 3 ] && grep -qF 'absent from both, which is no SKIP' "$T/c5nd.out"; then
+  ok "C5N the gated story's entry absent from both trees: check-stories exit 4 and derive-stories --check exit 3, no SKIP"
+else bad "C5N check-stories rc=$C5RN derive rc=$C5RND: $(tr '\n' '|' < "$T/c5n.out" | cut -c1-400) $(tr '\n' '|' < "$T/c5nd.out" | cut -c1-400)"; fi
 
 echo
 report_end gate-transition

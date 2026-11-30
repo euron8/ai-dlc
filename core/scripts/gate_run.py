@@ -646,11 +646,12 @@ def cmd_close(argv, root):
 
     # ledger rows the lead recorded (13, H1)
     rc, led = run(["bash", gck, "--root", root, "--nonce", nonce, "list"], cwd=root)
-    ledger = {}
+    ledger, lnote = {}, {}
     for l in led.split("\n"):
         f = l.split("\t")
         if len(f) >= 2:
             ledger[f[0]] = f[1]
+            lnote[f[0]] = f[3] if len(f) >= 4 else ""
     lead_ids = [r["id"] for r in arms["rows"] if r["kind"] == "lead" and r["id"] not in ("12", "14", "15", "failure")]
     lead_ids += [c for c, _ in meta["ext"] if kinds.get(c) != "script"]
     for c in lead_ids:
@@ -696,15 +697,25 @@ def cmd_close(argv, root):
         print("GATE-RUN %s close FAIL nonce=%s pass=0 fail=%d skip=0 pending=0" % (o["gate"], nonce, len(refused)))
         return 1
     vrows = {v["check_id"]: v for v in (vdoc or {}).get("verdicts", [])}
+    waivers = {}
     for c in judg:
         v = vrows.get(c)
         if v:
-            fin = "PASS" if v.get("verdict") == "PASS" else "FAIL" if v.get("verdict") == "FAIL" else "PASS"
+            # FAIL_WAIVED stays FAIL_WAIVED (a FAIL the operator waived, never a PASS) in the gate log and GATE_METRIC.
+            fin = v.get("verdict") if v.get("verdict") in ("PASS", "FAIL", "FAIL_WAIVED") else "PASS"
+            if fin == "FAIL_WAIVED":
+                waivers[c] = str(v.get("waiver_id", "")).rstrip()
             results[c] = (fin, "-", "verdict.json", "%s: %s" % (v.get("verdict"), str(v.get("evidence", ""))[:300]))
     for c, _ in meta["ext"]:
         if kinds.get(c) == "script":
             continue
         results[c] = (ledger.get(c, "PASS"), "-", "ledger", "recorded by the lead")
+    # A ledger row no arms row carries (gate-transition.sh's row 22 at implementation gate 3: PASS, SKIP or WAIVED)
+    # joins the gate-log entry and the GATE_METRIC lines as a script row's result does, before its judgment half.
+    order = list(order)
+    for c in sorted(set(ledger) - set(order) - {"12", "13", "14", "15", "26", "H1", "failure"}):
+        results[c] = (ledger[c], "-", "ledger", lnote.get(c, ""))
+        order.insert(order.index(c + "r") if c + "r" in order else len(order), c)
     # snapshot op FIRST: a refusal changes nothing else
     snap = os.path.join(root, "_bmad-output/pipeline-snapshot.md")
     label = o["gate"]
@@ -741,17 +752,18 @@ def cmd_close(argv, root):
             print("REMEDY 15 the Check 14 row must carry the budget verdict line; re-run gate-run.sh close")
             print("GATE-RUN %s close FAIL nonce=%s pass=0 fail=1 skip=0 pending=0" % (o["gate"], nonce))
             return 1
-        write_metrics(root, meta, results, order, kinds, gm, arms, ledger, bool(judg))
+        write_metrics(root, meta, results, order, kinds, gm, arms, ledger, bool(judg), waivers)
         open(gl, "w").write(cand)
     for c in ("12", "14", "15", "26"):
         if c in kinds or c in ("12", "14", "15"):
             run(["bash", gck, "--root", root, "--nonce", nonce, "record", c, "PASS"], cwd=root)
     for c in judg:
-        run(["bash", gck, "--root", root, "--nonce", nonce, "record", c, results[c][0]], cwd=root)
+        # the ledger's closed vocabulary has no FAIL_WAIVED: an adopted waived verdict settles the row as before
+        run(["bash", gck, "--root", root, "--nonce", nonce, "record", c, "PASS" if results[c][0] == "FAIL_WAIVED" else results[c][0]], cwd=root)
     rc, out = run(["bash", gck, "--root", root, "--nonce", nonce, "close"], cwd=root)
     if rc != 0:
         die(2, "gate-run: gate-checkpoint.sh close failed: %s" % out.strip()[:200])
-    tally = {"PASS": 0, "FAIL": 0, "SKIP": 0, "PENDING": 0}
+    tally = {"PASS": 0, "FAIL": 0, "SKIP": 0, "PENDING": 0, "WAIVED": 0}
     for c in order:
         r = results[c]
         res = "PASS" if (r[0] == "PENDING" and c in ("12", "14", "15", "26")) else r[0]
@@ -759,9 +771,11 @@ def cmd_close(argv, root):
             res = ledger[c]
         elif r[0] == "PENDING" and kinds.get(c) == "lead":
             continue
-        tally[res if res in tally else "PASS"] += 1
+        # row 22 WAIVED and a judgment FAIL_WAIVED are counted apart, never as a pass
+        t = "WAIVED" if res in ("WAIVED", "FAIL_WAIVED") else res
+        tally[t if t in tally else "PASS"] += 1
         print("GATE-RESULT %s %s examined=%s evidence=%s %s" % (c, res, r[1], r[2], r[3]))
-    print("GATE-RUN %s close PASS nonce=%s pass=%d fail=0 skip=%d pending=0" % (o["gate"], nonce, tally["PASS"], tally["SKIP"]))
+    print("GATE-RUN %s close PASS nonce=%s pass=%d fail=0 skip=%d pending=0 waived=%d" % (o["gate"], nonce, tally["PASS"], tally["SKIP"], tally["WAIVED"]))
     return 0
 
 
@@ -842,7 +856,7 @@ def mkrow(label, res, ev):
     return "| %s | %s | %s |" % (label, word.get(res, res) + tag, ev.replace("|", "/"))
 
 
-def write_metrics(root, meta, results, order, kinds, gm, arms, ledger, validated):
+def write_metrics(root, meta, results, order, kinds, gm, arms, ledger, validated, waivers=None):
     existing = open(gm).read() if os.path.isfile(gm) else ""
     for l in existing.split("\n"):
         if '"ts":"%s"' % meta["ts"] in l and '"gate":"%s"' % meta["gate_type"] in l and '"sprint":%s,' % meta["sprint"] in l:
@@ -870,7 +884,7 @@ def write_metrics(root, meta, results, order, kinds, gm, arms, ledger, validated
             res = ledger["H1"]
         elif c == "failure" and res == "PENDING":
             continue
-        v = {"PASS": "PASS", "FAIL": "FAIL", "SKIP": "NA"}.get(res, "DEFERRED")
+        v = {"PASS": "PASS", "FAIL": "FAIL", "SKIP": "NA", "WAIVED": "FAIL_WAIVED", "FAIL_WAIVED": "FAIL_WAIVED"}.get(res, "DEFERRED")
         if c in ext:
             cat, tok = "extension:%s" % os.path.basename(ext[c]).rsplit(".", 1)[0], 1
             try:
@@ -879,10 +893,17 @@ def write_metrics(root, meta, results, order, kinds, gm, arms, ledger, validated
                 pass
         else:
             cat, tok = "core", max(1, spans.get(c, 1))
-        out.append(json.dumps({"v": 1, "sprint": int(meta["sprint"]), "gate": meta["gate_type"], "phase": meta["step"][:-3],
-                               "ts": meta["ts"], "sha": sha, "catalog": cat, "check": c,
-                               "title": titles.get(c, c)[:60], "verdict": v, "defect_class": None,
-                               "evidence": results[c][2], "tok_slice": tok}, separators=(",", ":")))
+        row = {"v": 1, "sprint": int(meta["sprint"]), "gate": meta["gate_type"], "phase": meta["step"][:-3],
+               "ts": meta["ts"], "sha": sha, "catalog": cat, "check": c,
+               "title": titles.get(c, c)[:60], "verdict": v, "defect_class": None,
+               "evidence": results[c][2], "tok_slice": tok}
+        if res == "FAIL_WAIVED":
+            # a judgment verdict FAIL_WAIVED: its own waiver_id
+            row["waiver_id"] = (waivers or {}).get(c, "")
+        elif v == "FAIL_WAIVED":
+            # row 22 WAIVED: its note is the standing headers, ` ; `-joined; the first is the waiver
+            row["waiver_id"] = results[c][3].split(" ; ")[0].rstrip()
+        out.append(json.dumps(row, separators=(",", ":")))
     with open(gm, "a") as fh:
         fh.write("\n".join(out) + "\n")
 

@@ -181,6 +181,21 @@
 #   ROWS, canonical-run, Class or backing rule (those bind the seat's own file, and a merged review
 #   carries one advisor line per shard, which --check-serial refuses), and it writes nothing. Its caller
 #   is gate-transition.sh's gate-2 Rule A, reading the latest gate-1 re-review's verdict.
+# NEXT-GATE3. `merge-review-shards.sh --next-gate3 <N>` prints, for every story of sprint <N> whose gates 1 and 2 have
+#   both passed, the gate-3 command the lead runs next, derived from the plan and review files only (no stored state):
+#       next: scripts/ai-dlc/gate-transition.sh <idx> 3 [--pass <K+1>] -C <worktree> --base <base> --sprint <N> --story-file <path> --transcript-dir <transcript dir>
+#   A story is one `<idx>-g2-p<M>.plan` under `<root>/_bmad-output/implementation-artifacts/s<N>/gate-transition/`. The
+#   QA file of its newest gate-2 plan (the highest M, as a number), `docs/reviews/s<N>/<idx>-qa-validation[-p<M>].md` (the
+#   plan's worktree first, else the root), reads PASS by Check 1's read (check1_read: at least one match, one distinct
+#   value). A GATE2-SKIP pass (`gate: skip`) dispatched no seat and has no QA file, so it names nothing here: its plan
+#   carries its own next: gate-3 line.
+#   Its newest gate-1 plan, under exactly one of gate-transition.sh g1_scan's index forms, is a `gate: skip` plan
+#   (GATE1-SKIP), or reads `gate: 1` with its review file `<form>-code-review[-p<P>].md` read APPROVED the same way.
+#   A newest g3 plan (pass K) whose sha both those plans' shas are ancestors of (or equal to), in the root's git,
+#   means gate 3 already ran there: nothing. An older one adds `--pass <K+1>`. Every unreadable value (a missing file,
+#   line or sha, an ancestry git cannot answer) prints nothing for that story. The same lines follow the `MERGED:`
+#   and `SERIAL-OK:` success lines, for the sprint the review path files under, and gate-transition.sh close prints
+#   them after a successful close; a failure there never changes the caller's exit or its other output.
 #   THE LEAD'S RE-RUN. `--check-serial <file> --gate qa [--story <f>] --lead-range <seat base> <go-signal>` is the
 #   same check run by the lead on its own inputs (implementation.md, "The lead re-runs a serial QA's check"), so a
 #   seat's SERIAL-OK binds nothing it chose. The base is the `dispatch:` line of the story's LEAD RECORD,
@@ -780,6 +795,103 @@ review_sprint() {
   rs_n_="${rs_d_#s}"
   case "$rs_n_" in *[!0-9]*) return 1 ;; esac
   printf '%s' "$rs_n_"
+}
+# ---- NEXT-GATE3 (header). ng3_get <file> <key>: NG3V, the first `<key>: ` line's value (builtins only); 1 when none.
+ng3_get() {
+  NG3V=""
+  while IFS= read -r ng3_l_; do case "$ng3_l_" in "$2: "*) NG3V="${ng3_l_#"$2: "}"; return 0 ;; esac; done < "$1"
+  return 1
+}
+# ng3_newest <plan dir> <idx> <gate key>: NG3K, the highest pass p<K> (as a number; 0 when none), and NG3P, its plan.
+ng3_newest() {
+  NG3K=0; NG3P=""
+  for ng3_f_ in "$1/$2-g$3-p"*.plan; do
+    [ -f "$ng3_f_" ] || continue
+    ng3_k_="${ng3_f_##*-g$3-p}"; ng3_k_="${ng3_k_%.plan}"
+    case "$ng3_k_" in '' | *[!0-9]* | 0*) continue ;; esac
+    [ "$ng3_k_" -gt "$NG3K" ] || continue
+    NG3K="$ng3_k_"; NG3P="$ng3_f_"
+  done
+}
+# ng3_reads <worktree> <rel> <verdict>: 0 when the review file at <rel> (worktree first, else the root) reads <verdict>.
+ng3_reads() {
+  ng3_r_="$1/$2"; [ -f "$ng3_r_" ] || ng3_r_="$ROOT/$2"
+  [ -f "$ng3_r_" ] || return 1
+  check1_read "$ng3_r_"
+  [ "$C1N" -ge 1 ] && [ "$C1D" = 1 ] && [ "$C1V" = "$3" ]
+}
+# ng3_anc <a> <b>: 0 when <a> is an ancestor of (or equal to) <b> in the root's git, 1 when not, 2 when git cannot say.
+ng3_anc() {
+  git --no-replace-objects -C "$ROOT" merge-base --is-ancestor "$1" "$2" > /dev/null 2>&1 < /dev/null
+  case "$?" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+}
+# next_gate3 <sprint>: the NEXT-GATE3 lines on stdout, one per story whose gates 1 and 2 have both passed.
+next_gate3() {
+  ng_n_="$1"; ng_d_="$ROOT/_bmad-output/implementation-artifacts/s$1/gate-transition"
+  [ -d "$ng_d_" ] || return 0
+  ng_seen_=" "
+  for ng_f_ in "$ng_d_"/*-g2-p*.plan; do
+    [ -f "$ng_f_" ] || continue
+    ng_i_="${ng_f_##*/}"; ng_i_="${ng_i_%-g2-p*.plan}"
+    case "$ng_seen_" in *" $ng_i_ "*) continue ;; esac
+    ng_seen_="$ng_seen_$ng_i_ "
+    ng3_newest "$ng_d_" "$ng_i_" 2; [ "$NG3K" -gt 0 ] || continue
+    ng_2p_="$NG3P"; ng_2k_="$NG3K"
+    ng3_get "$ng_2p_" sha && [ -n "$NG3V" ] || continue; ng_2s_="$NG3V"
+    ng3_get "$ng_2p_" worktree && [ -n "$NG3V" ] || continue; ng_wt_="$NG3V"
+    ng3_get "$ng_2p_" base && [ -n "$NG3V" ] || continue; ng_b_="$NG3V"
+    ng3_get "$ng_2p_" story-file && [ -n "$NG3V" ] || continue; ng_sf_="$NG3V"
+    ng_sx_=""; [ "$ng_2k_" -ge 2 ] && ng_sx_="-p$ng_2k_"
+    ng3_reads "$ng_wt_" "docs/reviews/s$ng_n_/$ng_i_-qa-validation$ng_sx_.md" PASS || continue
+    # Gate 1: the index forms gate-transition.sh's g1_scan reads, deduplicated; exactly one may carry g1 plans.
+    ng_f2_="$ng_i_"; ng_f3_="$ng_i_"
+    case "$ng_i_" in *-*) ng_f2_="${ng_i_%%-*}.${ng_i_#*-}" ;; esac
+    case "$ng_i_" in *.*) ng_f3_="${ng_i_%%.*}-${ng_i_#*.}" ;; esac
+    ng_nf_=0; ng_1p_=""; ng_1k_=0; ng_1i_=""; ng_fs_=" "
+    for ng_fm_ in "$ng_i_" "$ng_f2_" "$ng_f3_"; do
+      case "$ng_fs_" in *" $ng_fm_ "*) continue ;; esac
+      ng_fs_="$ng_fs_$ng_fm_ "
+      ng3_newest "$ng_d_" "$ng_fm_" 1; [ "$NG3K" -gt 0 ] || continue
+      ng_nf_=$((ng_nf_ + 1)); ng_1p_="$NG3P"; ng_1k_="$NG3K"; ng_1i_="$ng_fm_"
+    done
+    [ "$ng_nf_" = 1 ] || continue
+    ng3_get "$ng_1p_" sha && [ -n "$NG3V" ] || continue; ng_1s_="$NG3V"
+    ng3_get "$ng_1p_" gate || continue
+    case "$NG3V" in
+      skip) ;;
+      1) ng_sx_=""; [ "$ng_1k_" -ge 2 ] && ng_sx_="-p$ng_1k_"
+         ng3_reads "$ng_wt_" "docs/reviews/s$ng_n_/$ng_1i_-code-review$ng_sx_.md" APPROVED || continue ;;
+      *) continue ;;
+    esac
+    # Gate 3: a newest g3 plan at or after both shas already ran; an older one is re-armed at the next pass.
+    ng_px_=""
+    ng3_newest "$ng_d_" "$ng_i_" 3
+    if [ "$NG3K" -gt 0 ]; then
+      ng3_get "$NG3P" sha && [ -n "$NG3V" ] || continue
+      ng3_anc "$ng_2s_" "$NG3V"; ng_a2_=$?
+      ng3_anc "$ng_1s_" "$NG3V"; ng_a1_=$?
+      [ "$ng_a2_" != 2 ] && [ "$ng_a1_" != 2 ] || continue
+      [ "$ng_a2_" = 1 ] || [ "$ng_a1_" = 1 ] || continue
+      ng_px_="--pass $((NG3K + 1)) "
+    fi
+    printf 'next: scripts/ai-dlc/gate-transition.sh %s 3 %s-C %s --base %s --sprint %s --story-file %s --transcript-dir <transcript dir>\n' \
+      "$ng_i_" "$ng_px_" "$ng_wt_" "$ng_b_" "$ng_n_" "$ng_sf_"
+  done
+}
+# mrs_next_gate3 <review file>: after a MERGED: or SERIAL-OK: line, the NEXT-GATE3 lines for the sprint the review path
+# files under (its `s<N>` directory, review_sprint's grammar), and nothing else: the reader runs in a subshell whose
+# exit and REFUSED lines are dropped, so the caller's exit and output stand. No plan directory, no subshell.
+mrs_next_gate3() {
+  ng_s_="${1%/*}"; ng_s_="${ng_s_##*/}"
+  case "$ng_s_" in s[0-9]*) ;; *) return 0 ;; esac
+  ng_s_="${ng_s_#s}"
+  case "$ng_s_" in *[!0-9]*) return 0 ;; esac
+  [ -d "$ROOT/_bmad-output/implementation-artifacts/s$ng_s_/gate-transition" ] || return 0
+  ng_o_="$(next_gate3 "$ng_s_" 2> /dev/null < /dev/null)" || ng_o_=""
+  while IFS= read -r ng_l_; do case "$ng_l_" in 'next: '*) printf '%s\n' "$ng_l_" ;; esac; done <<EOF
+$ng_o_
+EOF
+  return 0
 }
 # rec_idx_ok <idx>: 0 when <idx> may key a lead record, its own grammar beside idx_ok: any story index the lead
 # dispatches under (`1-1`, `B1`, `B6-rebind`, `5-browser-smoke`), ASCII letters, digits, `_` and `-`, opening with a
@@ -1974,7 +2086,7 @@ CG_NOTE=""
 USAGE="usage: merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file> [--story <f>] | <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>] | --check-serial <file> --gate code-review|qa [--story <f> --range <base> <frozen>] | --check-serial <absolute file> --gate qa [--story <f>] --lead-range <seat base> <go-signal sha> | --read-verdict <file> --gate code-review|qa | --record-dispatch s<N>-<story-index> <sha> | --sprint-dispatched <N> | --record-partition <qa shard-dir> | --record-run <qa shard-dir> [--dir <subdir>] -- <invocation...> | --record-run <serial review file> --frozen <go-signal sha> [--dir <subdir>] -- <invocation...>"
 
 SDIR=""; GATE=""; OUT=""; CHECK=""; CHECK_N=""; CHECK_N_SET=0; SERIAL=""; STORY_F=""; R_BASE=""; R_FROZEN=""; LEAD=0
-SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""
+SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""; NG3=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) awk 'NR > 1 && /^set -u/ { exit } NR > 1' "$0"; exit 0 ;;
@@ -1983,6 +2095,7 @@ while [ "$#" -gt 0 ]; do
     --check-serial) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; SERIAL="$2"; shift 2 ;;
     --check-shard) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; CHECK="$2"; shift 2 ;;
     --read-verdict) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; RV="$2"; shift 2 ;;
+    --next-gate3) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; NG3="$2"; shift 2 ;;
     --findings) [ "$#" -ge 2 ] || refuse "$USAGE"; CHECK_N="$2"; CHECK_N_SET=1; shift 2 ;;
     --story) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; STORY_F="${2#./}"; shift 2 ;;
     --range) [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] && [ "$LEAD$R_BASE" = 0 ] || refuse "$USAGE"; R_BASE="$2"; R_FROZEN="$3"; shift 3 ;;
@@ -1996,7 +2109,7 @@ done
 # ---- --record-dispatch (header: CHECK-SERIAL, THE LEAD'S RE-RUN): the dispatch step writes the story's dispatch sha to
 # its lead record, once (a rework keeps the original), through the shared record helpers. Run from the lead checkout.
 if [ -n "$RD_NAME" ]; then
-  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV" ] && [ "$LEAD" = 0 ] || refuse "--record-dispatch takes no other argument; $USAGE"
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3" ] && [ "$LEAD" = 0 ] || refuse "--record-dispatch takes no other argument; $USAGE"
   rd_sha_="$(git --no-replace-objects rev-parse -q --verify "${RD_SHA}^{commit}" 2> /dev/null < /dev/null)" \
     || refuse "--record-dispatch: $RD_SHA is not a commit in $(pwd); pass the commit the dev worktree was cut from: the sprint-branch HEAD, or the predecessor story's dev-branch tip (a branch name or sha) when this story depends on its content"
   rd_f_="$(lead_record_path . "$RD_NAME")" || refuse "--record-dispatch: '$RD_NAME' is not s<N>-<story-index> (the index joins its parts with '-', never '.': story 3.1 of sprint 323 is s323-3-1), or $(pwd) is not in a git repository"
@@ -2010,7 +2123,7 @@ fi
 # The directory comes from lead_record_path and every key read from lead_record_get; a name those helpers refuse
 # (a leftover `.tmp.<pid>` file) is skipped, and no other key counts.
 if [ -n "$SD_N" ]; then
-  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$RD_NAME" ] && [ "$LEAD" = 0 ] || refuse "--sprint-dispatched takes no other argument; $USAGE"
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$RD_NAME$NG3" ] && [ "$LEAD" = 0 ] || refuse "--sprint-dispatched takes no other argument; $USAGE"
   case "$SD_N" in *[!0-9]*) refuse "--sprint-dispatched: '$SD_N' is not digits" ;; esac
   sd_p_="$(lead_record_path . "s$SD_N-x")" || refuse "--sprint-dispatched: $(pwd) is not in a git repository"
   sd_d_="${sd_p_%/*}"
@@ -2021,7 +2134,14 @@ if [ -n "$SD_N" ]; then
   done
   exit 1
 fi
-if [ -n "$RV" ]; then
+if [ -n "$NG3" ]; then
+  # NEXT-GATE3 (header): a read of the plan and review files. GATE is set only so the role-file lift below runs.
+  OWNER="lead"
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV" ] && [ "$CHECK_N_SET$LEAD" = 00 ] \
+    || refuse "--next-gate3 takes no other argument; $USAGE"
+  case "$NG3" in *[!0-9]*) refuse "--next-gate3 takes the sprint number, not '$NG3'; $USAGE" ;; esac
+  GATE=code-review
+elif [ -n "$RV" ]; then
   OWNER="serial"
   [ -z "$SERIAL$SDIR$OUT$CHECK$STORY_F$R_BASE$R_FROZEN" ] && [ "$CHECK_N_SET$LEAD" = 00 ] && [ -n "$GATE" ] \
     || refuse "--read-verdict takes only --gate; $USAGE"
@@ -2068,7 +2188,7 @@ one_sprint() {
     || refuse "STORY-BIND: the review path names two sprints: the logical directory $1 reads sprint ${os_l_:-<none>} and the physical directory $2 reads sprint ${os_p_:-<none>}; write the review at the path qa.md names, with no symlink choosing its sprint"
 }
 [ -z "$SERIAL" ] || [ "$GATE" != qa ] || one_sprint "$(cd "$(dirname "$SERIAL")" 2> /dev/null && pwd)" "$(cd "$(dirname "$SERIAL")" 2> /dev/null && pwd -P)"
-if [ -n "$SERIAL$RV" ]; then :
+if [ -n "$SERIAL$RV$NG3" ]; then :
 else
 SDIR="${SDIR%/}"
 [ -d "$SDIR" ] || refuse "shard directory $SDIR does not exist"
@@ -2132,6 +2252,7 @@ VSET="$(awk '/^## Verdict$/ { on = 1; next }
     | LC_ALL=C sort -u | tr '\n' ' ')"
 [ "$VSET" = "$WANT_VSET" ] \
   || refuse "$ROLE_NAME's ## Verdict template declares '${VSET% }', not exactly $RANKED; the worst-of ranking orders only those $NWORD"
+if [ -n "$NG3" ]; then next_gate3 "$NG3"; exit 0; fi
 # ---- --read-verdict (header: READ-VERDICT). check1_read and the lifted set, nothing else; before the severity lift,
 # so a qa read prints no container LEGACY line.
 if [ -n "$RV" ]; then
@@ -2303,6 +2424,7 @@ if [ -n "$SERIAL" ]; then
     fi
   fi
   printf 'SERIAL-OK: %s verdict=%s\n' "$SERIAL" "$C1V"
+  mrs_next_gate3 "$SERIAL"
   exit 0
 fi
 
@@ -2645,6 +2767,7 @@ if [ -e "$OUT" ]; then
 fi
 cp "$T/out" "$OUT.merge-tmp.$$" && mv "$OUT.merge-tmp.$$" "$OUT" || { rm -f "$OUT.merge-tmp.$$"; refuse "writing $OUT failed"; }
 printf 'MERGED: %s verdict=%s parts=%s findings=%s sha=%s\n' "$OUT" "$WORST" "$K" "$NFIND" "$M_SHA"
+mrs_next_gate3 "$OUT"
 exit 0
 }
 # The program runs only when executed; sourced (a fixture asking a decision in process), it defines

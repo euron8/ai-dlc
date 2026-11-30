@@ -33,7 +33,7 @@ set -euo pipefail
 #
 # usage:
 #   gate-checkpoint.sh --nonce <gate_nonce> open            # at nonce mint: THIS is the live gate
-#   gate-checkpoint.sh --nonce <gate_nonce> record <check-id> <PASS|FAIL|SKIP|PENDING> [note]
+#   gate-checkpoint.sh --nonce <gate_nonce> record <check-id> <PASS|FAIL|SKIP|PENDING|WAIVED> [note]
 #   gate-checkpoint.sh --nonce <gate_nonce> done            # comma list for gate-slice --done
 #   gate-checkpoint.sh --nonce <gate_nonce> list            # the rows, tab separated
 #   gate-checkpoint.sh --nonce <gate_nonce> close           # gate finished: no gate is live
@@ -166,6 +166,14 @@ if [ "$PROBE" = "1" ]; then
   bash "$_me" --root "$_pr" --nonce "$_n" record 9 SKIP "not a UI epic" >/dev/null 2>&1 || _fail=1
   _d="$(bash "$_me" --root "$_pr" --nonce "$_n" done 2>/dev/null || true)"
   [ "$_d" = "7,9" ] || { echo "gate-checkpoint SELF-PROBE FAIL: SKIP did not settle ('${_d}')." >&2; exit 2; }
+
+  # Direction 4w: WAIVED is accepted and settles -- Check 22's standing waiver, decided by
+  # gate-transition.sh at gate 3, is not re-judged on a resume. Its own nonce, so every
+  # direction below reads the ledger it always read.
+  bash "$_me" --root "$_pr" --nonce "planning-19700101T000003Z" record 9 SKIP "probe" >/dev/null 2>&1 || _fail=1
+  bash "$_me" --root "$_pr" --nonce "planning-19700101T000003Z" record 22 WAIVED "[S1-PROBE] waiver" >/dev/null 2>&1 || _fail=1
+  _d="$(bash "$_me" --root "$_pr" --nonce "planning-19700101T000003Z" done 2>/dev/null || true)"
+  [ "$_d" = "9,22" ] || { echo "gate-checkpoint SELF-PROBE FAIL: WAIVED was refused or did not settle ('${_d}')." >&2; exit 2; }
 
   # Direction 5: A FRESH NONCE READS EMPTY. This is the arm that makes the whole
   # mechanism safe, and it is the one a caller would never notice was broken.
@@ -516,9 +524,9 @@ case "$ACTION" in
       exit 2
     fi
     case "$_v" in
-      PASS|FAIL|SKIP|PENDING) : ;;
+      PASS|FAIL|SKIP|PENDING|WAIVED) : ;;
       *) echo "gate-checkpoint: FAIL -- unknown verdict '${_v}' for check ${_id}." >&2
-         echo "  The vocabulary is closed: PASS FAIL SKIP PENDING. An open vocabulary lets a" >&2
+         echo "  The vocabulary is closed: PASS FAIL SKIP PENDING WAIVED. An open vocabulary lets a" >&2
          echo "  row say something no reader can act on, and 'done' would have to guess." >&2
          exit 2 ;;
     esac
@@ -597,12 +605,13 @@ case "$ACTION" in
     ;;
 
   done)
-    # PASS and SKIP only. See the header: a FAIL routes to Gate Failure, which re-reads
+    # PASS, SKIP and WAIVED only (WAIVED: Check 22's standing waiver, decided by script at
+    # gate 3). See the header: a FAIL routes to Gate Failure, which re-reads
     # the check it failed, and a PENDING is unfinished. Emitting either would narrow a
     # resume past a check the gate still has to act on.
     _reopen_if_left
     if [ -f "$LEDGER" ]; then
-      awk -F'\t' '$2 == "PASS" || $2 == "SKIP" { printf "%s%s", (n++ ? "," : ""), $1 } END { if (n) printf "\n" }' "$LEDGER"
+      awk -F'\t' '$2 == "PASS" || $2 == "SKIP" || $2 == "WAIVED" { printf "%s%s", (n++ ? "," : ""), $1 } END { if (n) printf "\n" }' "$LEDGER"
     fi
     ;;
 

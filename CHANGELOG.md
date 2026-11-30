@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1296.0] - 2026-11-30
+
+### Implementation gate 3 decides check 5 and a standing check 22 waiver by script, drops check 19, and names the next gate-3 command; the dispatch guard admits a one-story QA brief (BL-1186)
+
+- The dispatch guard no longer refuses a QA or gate brief whose shard line reads `shard: 1/1 <story> — whole validation…`: a one-shard key is compared with the plan's story by its first word. Multi-shard and cross keys are matched as before.
+- Check 5 (story status consistency) is decided by `sprint-status.sh` on the frozen story worktree at the gate's sha, for the gated story only: `check-stories` and `derive-stories --check` gain `--story`, which takes an entry key, a story file or a gate index, and `--lead-root`. A stale sibling story no longer decides the gate; a gated story whose two sprint-status copies disagree in its own worktree refuses the gate-3 plan, and the remedy names the story worktree. A story added to the sprint after its worktree branched, whose entry is on the lead checkout only, SKIPs (exit 5, `SKIPPED reason=story-absent`) instead of refusing; an entry missing from both trees still refuses. Check 5's duplicate-parent-key and third-comparand clauses stay with the adjudicator as the new check 5j.
+- Check 22 is split. Row 22 is decided by script and reads PASS, SKIP (no ledger yet, or a new waiver) or the new ledger result `WAIVED <header>` when every violation is a standing waiver: an earlier, closed gate 3 of the sprint recorded the same header with the same entry body. The adjudicator's check 22r judges routing for the gated story, and re-checks the ledger only when row 22 is not PASS or WAIVED. Close no longer asks for a waiver id when row 22 reads WAIVED.
+- `gate-run.sh close` writes row 22 into the gate log and gate-metrics (WAIVED as FAIL_WAIVED with its header as waiver_id), so the suppression-lifetime check reads Check 22's current verdict; a judgment verdict FAIL_WAIVED is kept FAIL_WAIVED in gate-metrics instead of PASS; and the close's `GATE-RUN` line counts waived rows in a new `waived=` field, never in `pass=`.
+- Check 19 no longer runs at implementation gate 3 or at the bug-investigation gate, by operator ruling, as its own scope line says (it runs at gate 2 and skips elsewhere). Gate 2 keeps it; check 19m is unchanged. The enforcement-map check now requires a call site for every per-gate script class, and checks 4, 7 and 19 declare theirs.
+- After a successful review merge and after a successful `gate-transition.sh close`, a `next: gate-transition.sh <idx> 3 ...` line is printed for every story whose gates 1 and 2 passed and which has no gate-3 plan yet (`merge-review-shards.sh --next-gate3 <N>` prints the same set). The lead runs those lines one at a time, each after the open gate 3 closes. Gate 3 is not started automatically.
+- Measured on graph's 28 s324 gate-3 verdicts: check 5 reads 6 FAIL and 22 PASS with no false FAIL (one FAIL is a true catch the adjudicator missed); check 22 reads 8 PASS, 1 new waiver and 19 WAIVED, with no disagreement. Over s321 to s323's 66 gate-3 plans, check 5 reads 61 PASS, 3 FAIL and 2 story-absent SKIPs.
+- Partial: BL-1186 stays open; starting gate 3 automatically is owed, and the outcome is read on graph's next complete sprint.
+
 ## [0.1295.0] - 2026-11-30
 
 ### A question to the operator with no recommended option is denied with a one-edit fix; the proceed-on-recommendation route is named where leads read (BL-972)

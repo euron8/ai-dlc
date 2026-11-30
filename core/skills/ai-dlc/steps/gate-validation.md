@@ -62,7 +62,7 @@ planning gate that edits `scripts/*.sh`.
 | universal      | 1, 2, 2a, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure  |
 | planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 32, 33, 34, 35, 36, 37             |
 | story          | 3a, 3b, 5, 17, 24, 30, 31                                       |
-| implementation | 2c, 5, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22                    |
+| implementation | 2c, 5, 5j, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22, 22r           |
 | sprint-review  | 18, 20, 21                                                      |
 | retro          | 8, 9, 17, core-layer-immutability                               |
 <!-- GATE_MANIFEST_END -->
@@ -647,6 +647,23 @@ a story inlines — to satisfy a tooling constraint.
   - `3` — the two canonical copies disagree on `sprint:`. HARD_BLOCK.
   - `4` — **it compared NOTHING** (no canonical, or no `stories:` key). This
     is never a pass. Apply the non-vacuity sub-clause below.
+- **At implementation gate 3 the gated story is compared in the frozen worktree
+  at the gate's sha.** `gate-transition.sh <story> 3` runs `sprint-status.sh
+  check-stories` (row 5 of `gates/implementation-g3.arms`) and `derive-stories
+  --check` with `--root <the frozen worktree> --story <the gated story file>`,
+  which compare only the entries whose story file is that file, matched by file
+  and never by key; the sibling stories' entries in that worktree are as stale as
+  their branches left them and are not compared there. Both commands also run
+  unfiltered on the lead checkout. A non-zero exit of any of them refuses the gate-3
+  plan before the adjudicator is dispatched; exit 3 and 4 refuse as well. Exit 5 of
+  a filtered run is a SKIP, not a refusal: `SKIPPED reason=story-absent`, the gated
+  story's entry absent from the story worktree and present on the lead checkout (a
+  story added to the sprint after that worktree branched); the unfiltered runs on
+  the lead checkout compare it. An entry absent from both refuses (exit 4 / 3). The
+  repair is made in the story worktree: bring the story file and both canonical
+  copies to the story's status there, commit it, and re-run `gate-transition.sh
+  <story> 3` at the new sha. The adjudicator does not judge Check 5 at
+  implementation gate 3; it judges Check 5j.
 - **Gate FAILS** if any story has mismatched status between its story file and
   its `sprint-status.yaml` entry. Determine which of the two is wrong before
   changing either — the two remedies write in opposite directions:
@@ -737,6 +754,19 @@ a story inlines — to satisfy a tooling constraint.
   one recorded over a corpus the tool never read. Log the `story_status:`
   comparand separately: the previous entry's values, the current values, and
   the per-story verdict.
+
+### 5j. Duplicate parent keys and the previous gate's recorded status? (implementation gates)
+<!-- CHECK_LOADED: 5j -->
+
+At an implementation gate Check 5's two script comparisons are decided by
+`sprint-status.sh` (Check 5 above); Check 5j is the rest of Check 5, judged.
+Apply Check 5's **Duplicate parent-key drift check** and its **Third comparand**
+clauses exactly as Check 5 states them, in each canonical `sprint-status.yaml`
+of the lead checkout, and record their evidence as Check 5's **Evidence**
+clause states it. Gate FAILS on either clause's FAIL.
+
+Those two clauses live in section 5 above, not in this section: read them there,
+also on a resume pass whose slice omits section 5 (`gate-slice.sh --done 5`).
 
 ### 6. Production integrity tests exist? (Implementation gates only)
 <!-- CHECK_LOADED: 6 -->
@@ -1045,6 +1075,8 @@ cross-catalog confound). Per-line schema:
 ```
 
 `FAIL_WAIVED` is a FAIL the operator waived, never a PASS, and `waiver_id` is present only on a `FAIL_WAIVED` row. Check 12 copies both from the adopted adjudication verdict. This verdict vocabulary is not a rendered vocabulary-index row.
+
+At implementation gate 3, row 22 is a ledger row that `gate-transition.sh <idx> 3` records and no arms row carries; `gate-run.sh close` writes it into the gate-log entry and as a `GATE_METRIC` line like a script row's: `PASS` as `PASS`, `SKIP` as `NA`, and `WAIVED` as `FAIL_WAIVED` with `waiver_id` set to the first standing header.
 
 - **Emit validation checks only — NOT the procedural gate-mechanics checks
   12–15** (this log-append, 13 announce, 14 snapshot, 15 verify-snapshot).
@@ -2040,6 +2072,8 @@ A violation cleared by a verified `OVERRIDDEN` entry is recorded `FAIL_WAIVED`, 
 
 **Reaching the adjudicator with a recorded violation.** `gate-transition.sh <idx> 3` runs `validate-spawn-ledger.sh` with `--escalations docs/escalations/pending.md` when that file exists. The validator exits 4 (RECORDED, not a pass) when every violation it counts is named, as a whole token, by a current-sprint `OVERRIDDEN` entry: by its `tool_use_id`, by the agent id the subagent context joins to it, or by its dispatch `name` when that differs from the role and no other row of the sprint carries it. It prints one `VIOLATION<TAB><key><TAB><class><TAB><header>` line per violation. Gate 3 then records each naming header as a `check22-waiver:` plan line and goes on to the adjudicator, who still decides all four arms. `gate-transition.sh <idx> close` refuses unless check 22's verdict is `FAIL_WAIVED` with a `waiver_id` among those headers. A violation no such entry names keeps exit 1, and the refusal names its key: write the entry that names it (or, for a class that clears by repair, re-dispatch with `remediates:`), then re-run gate 3.
 
+**A standing waiver is decided by script (row 22).** At implementation gate 3 the ledger half of this check is row 22, and `gate-transition.sh <idx> 3` records it from that one validator run: exit 0 `22 PASS`; exit 3 `22 SKIP reason=pre-ledger`; exit 4 `22 WAIVED <header>` when every naming header is STANDING, else `22 SKIP reason=new-waiver`. Each exit-4 header is recorded as `check22-waiver: <header> digest=<id>`, the digest taken over that entry in `docs/escalations/pending.md` (its header line through the line before the next `## ` or `### ` header, trailing whitespace stripped, trailing blank lines dropped). A header is STANDING when an earlier gate-3 plan of the same sprint recorded it with the same digest AND a close plan of the sprint (`<idx>-gclose-p<M>.plan`) carries that earlier plan's nonce; a gate 3 that never closed confers no standing, and an edited entry is a new waiver. The adjudicator's verdict row for this check is `22r` (below). When row 22 reads `WAIVED`, `gate-transition.sh <idx> close` does not ask 22r for the waiver again; otherwise close reads 22r where the paragraph above says check 22.
+
 **`DECIDED_AUTONOMOUSLY` does NOT clear this**, and that exclusion is the point:
 it is the lead dispositioning its own recorded violation, whether under Rule 19
 or Rule 28. A repair is not that: it is a teammate that ran, joined by the
@@ -2126,6 +2160,11 @@ teammate stopped mid-flight leaves no row, and its `role` is unreliable when
 derived from the transcript. The dispatch guard already resolves role, pin and
 model at dispatch, so the ledger records that answer rather than reconstructing
 it afterwards. Cite the ledger.
+
+### 22r. Teammate-spawn routing and new-waiver disposition (implementation gates only).
+<!-- CHECK_LOADED: 22r -->
+
+The adjudicator's half of Check 22, on every implementation gate. Read Check 22 above. Read row 22 from the gate-3 ledger, `_bmad-output/.gate-checkpoint/<gate_nonce>.tsv` (`gate-checkpoint.sh --nonce <gate_nonce> list`): field 2 is its result, field 4 its note. Decide **story routing** for the gated story, always. Decide the ledger half (the four clearing arms, `FAIL_WAIVED` with `waiver_id` set to the naming entry's header) only when the gate-3 ledger's row 22 does not read `PASS` or `WAIVED`: on `SKIP reason=new-waiver`, on `SKIP reason=pre-ledger` (the gate log's spawn table), and at a gate that records no row 22 (bug investigation). A row 22 `WAIVED` is not re-judged: cite it. **PASS:** routing holds and the ledger half is PASS or not owed. **FAIL_WAIVED:** a violation or mis-route cleared by a verified `OVERRIDDEN` entry, `waiver_id` its header. **FAIL:** otherwise.
 
 ### 23. Per-sprint planning-artifact sprint stamps (all planning gates).
 <!-- CHECK_LOADED: 23 -->

@@ -30,6 +30,15 @@
 #                                              # would otherwise wedge. Measured on the reference
 #                                              # consumer's s316 at its HEAD 73b2943f: 17 of 17
 #                                              # entries `review`, each named in a gate-3 section.
+#                                              # --story <key|story-file|gate index> (check-stories
+#                                              # and derive-stories): only the entries it names, as
+#                                              # story_selector_keys resolves it (an entry key
+#                                              # verbatim; a story file by basename; `1-4`/`1.4`
+#                                              # through its story file, else stem-names). An index
+#                                              # is never matched against a key literally. A filter
+#                                              # that selects no entry compares nothing (exit 4 / 3),
+#                                              # except under --lead-root <dir> when <dir>'s views
+#                                              # carry the entry: SKIP (exit 5, story-absent).
 #   sprint-status.sh story-status --ref <sha> [--root <repo>] <story-file>
 #                                              # ONE story's status and its implementation-view
 #                                              # row's status, both read AT <sha> (git show),
@@ -155,6 +164,11 @@
 #        declared field, `status` included, was unreadable for it. Same distinction, one grain
 #        down, and it is separate from 3 because "found nothing to read" and "read nothing from
 #        what it found" have different remedies.
+#   5  — check-stories and derive-stories with --story and --lead-root only: the filter selects NO
+#        entry in --root's canonical copies and at least one in --lead-root's (`SKIPPED
+#        reason=story-absent`): the story's entry is absent from the story worktree, as in one
+#        branched before the story was added to the sprint. Its own code so a caller can SKIP it
+#        without skipping 3 or 4. An entry absent from both trees is the empty filter's 4 / 3.
 #
 # Compatible with bash 3.2+ and Python 3 stdlib (no PyYAML — hence JSON for the schema, and a line
 # parser for the flat YAML envelope, matching validate-audit-anchors.sh).
@@ -238,13 +252,19 @@ case "${1:-}" in
   list-stories) MODE="list-stories"; shift ;;
   view-history) MODE="view-history"; shift ;;
   stem-names) MODE="stem-names"; shift ;;
-  "")         echo "usage: sprint-status.sh --render | --check <file> | sprint-id | roll --sprint <N> | close --evidence <text> | check-stories [--require-done] [--sprint <N>] | derive-stories [--check] [--sprint <N>] | list-stories [--resolved] | story-status --ref <sha> [--root <repo>] <story-file> | view-history --ref <sha> [--base <sha>] [--root <repo>] <story-file> | stem-names --sprint <N> --keys <keys> <idx>" >&2; exit 2 ;;
+  "")         echo "usage: sprint-status.sh --render | --check <file> | sprint-id | roll --sprint <N> | close --evidence <text> | check-stories [--require-done] [--sprint <N>] [--story <key|story-file|idx> [--lead-root <dir>]] | derive-stories [--check] [--sprint <N>] [--story <key|story-file|idx> [--lead-root <dir>]] | list-stories [--resolved] | story-status --ref <sha> [--root <repo>] <story-file> | view-history --ref <sha> [--base <sha>] [--root <repo>] <story-file> | stem-names --sprint <N> --keys <keys> <idx>" >&2; exit 2 ;;
   *)          echo "sprint-status: unknown command '$1'" >&2; exit 2 ;;
 esac
 
-DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""; ONLY_STORY=""
+DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""; STORY_ONLY=""; LEAD_ROOT=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --story)     [ "$MODE" = "check-stories" ] || [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --story is a flag of check-stories and derive-stories" >&2; exit 2; }
+                 STORY_ONLY="${2:-}"; shift 2 2>/dev/null || shift
+                 [ -n "$STORY_ONLY" ] || { echo "sprint-status: --story takes an entry key, a story file or a gate index" >&2; exit 2; } ;;
+    --lead-root) [ "$MODE" = "check-stories" ] || [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --lead-root is a flag of check-stories and derive-stories" >&2; exit 2; }
+                 LEAD_ROOT="${2:-}"; shift 2 2>/dev/null || shift
+                 [ -n "$LEAD_ROOT" ] || { echo "sprint-status: --lead-root takes the lead checkout's root" >&2; exit 2; } ;;
     --resolved)  [ "$MODE" = "list-stories" ] || { echo "sprint-status: --resolved is a flag of list-stories" >&2; exit 2; }
                  RESOLVED="1"; shift ;;
     --with-key)  [ "$MODE" = "view-history" ] || { echo "sprint-status: --with-key is a flag of view-history" >&2; exit 2; }
@@ -259,9 +279,6 @@ while [ $# -gt 0 ]; do
                  REQUIRE_DONE="1"; shift ;;
     --check)     [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --check is a mode of its own, or a flag of derive-stories" >&2; exit 2; }
                  DRY="1"; shift ;;
-    --story)     [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --story is a flag of derive-stories" >&2; exit 2; }
-                 ONLY_STORY="${2:-}"; [ -n "$ONLY_STORY" ] || { echo "sprint-status: --story needs a yaml entry key" >&2; exit 2; }
-                 shift 2 ;;
     --root)      PROJECT_ROOT="${2:-}"; shift 2 ;;
     --sprint)    SPRINT="${2:-}"; shift 2 ;;
     --name)      NAME="${2:-}"; shift 2 ;;
@@ -317,7 +334,7 @@ done
 MODE="$MODE" FILE="$FILE" SCHEMA="$SCHEMA" PROJECT_ROOT="$PROJECT_ROOT" \
 SPRINT="$SPRINT" NAME="$NAME" VARIANT="$VARIANT" INTENSITY="$INTENSITY" \
 EVIDENCE="$EVIDENCE" CLOSED_AT="$CLOSED_AT" RETRO_DOC="$RETRO_DOC" \
-ONLY_STORY="$ONLY_STORY" DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
+DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_ONLY="$STORY_ONLY" LEAD_ROOT="$LEAD_ROOT" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
 STORY_FIELDS_REL="${STORY_FIELDS_REL:-}" SELF_DIR="$SCRIPT_DIR" \
 GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts python3 -I - <<'PY'
 import json, os, re, sys
@@ -1120,6 +1137,96 @@ def declared_sprint():
     return next(iter(sprints.values())) if sprints else None
 
 
+STORY_ONLY = os.environ.get("STORY_ONLY", "")
+
+
+def entry_file_name(view_path, key, fields, sprint):
+    """The basenames an entry names: the file it resolves to (every candidate when ambiguous), else the file its
+    `file:` declares; empty when it names none."""
+    r = resolve_story_file(view_path, key, fields.get("file"), sprint)
+    if isinstance(r, list):
+        return {x.name for x in r}
+    if r is not None:
+        return {r.name}
+    return {Path(fields["file"]).name} if fields.get("file") else set()
+
+
+def story_selector_keys(arg, sprint):
+    """THE --story RESOLVER, one for every mode that takes --story (check-stories, derive-stories): the set of entry
+    keys, over both canonical views, that <arg> names. <arg> is, in this order:
+      an entry key verbatim (`story-324-3`): that key, when some view carries it;
+      a story file (`<path>/story-1-4-slug.md`, any root): every entry whose story file has that basename;
+      a gate index (`1-4` or `1.4`): its story file in the sprint's stories directory, `story-<idx>.md`, or the one
+        `story-<idx>-<slug>.md` whose slug does not open with an all-digit component (`story-4-1-903b-w.md` is
+        index 4-1, never 4); then every entry naming that file. With no such file, the keys `stem-names` reads as
+        `story-<idx>` (story_key_index_stem) among the entries that name no story file.
+    The key is never matched literally against an index: `story-324-4` is story 1-4, not story 4. An empty set
+    compares nothing (the caller's exit 4 / 3, or 5 by story_absent); an index naming several files is a usage refusal (exit 2)."""
+    views = []
+    for v in VIEWS:
+        vp = VIEWS[v]
+        if not vp.is_file():
+            continue
+        st, ents = parse_story_entries(vp.read_text())
+        views.append((vp, ents if st not in ("no-block", "empty", "no-entries") else []))
+    keys = {k for _, ents in views for k, _, _ in ents}
+    if arg in keys:
+        return {arg}
+    if arg.endswith(".md"):
+        want = Path(arg).name
+    else:
+        idx = arg.replace(".", "-")
+        if not re.fullmatch(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*", idx):
+            fail("--story %r is neither an entry key, a story file nor a gate index" % arg, code=2)
+        sd = root / stories_dir(sprint)
+        names = sorted(f.name for f in sd.glob("story-*.md")) if sd.is_dir() else []
+        hits = []
+        for n in names:
+            if n == "story-%s.md" % idx:
+                hits.append(n)
+            elif n.startswith("story-%s-" % idx):
+                rest = n[len("story-%s-" % idx):-3]
+                if not re.fullmatch(r"[0-9]+", rest.split("-")[0]):
+                    hits.append(n)
+        if len(hits) > 1:
+            fail("--story %s names %d story files (%s) in %s; pass the story file" % (arg, len(hits), ", ".join(hits),
+                                                                                       stories_dir(sprint)), code=2)
+        if not hits:
+            # stem-names, only for an entry that names no story file: one that does is bound by its file alone.
+            return {k for vp, ents in views for k, f, _ in ents
+                    if story_key_index_stem(k, sprint) == "story-" + idx and not entry_file_name(vp, k, f, sprint)}
+        want = hits[0]
+    return {k for vp, ents in views for k, f, _ in ents if want in entry_file_name(vp, k, f, sprint)}
+
+
+LEAD_ROOT = os.environ.get("LEAD_ROOT", "")
+
+
+def story_absent(mode, sprint):
+    """--story selected no entry under --root. With --lead-root naming a checkout whose views DO carry the entry:
+    SKIP, exit 5, the declared token `reason=story-absent` (a story added to the sprint after this tree branched).
+    Otherwise None: the caller compares nothing and exits 4 / 3, as an empty filter always did."""
+    global root, VIEWS
+    if not LEAD_ROOT:
+        return None
+    here, views = root, VIEWS
+    root = Path(LEAD_ROOT)
+    VIEWS = {v: root / p.relative_to(here) for v, p in views.items()}
+    try:
+        there = story_selector_keys(STORY_ONLY, sprint)
+    finally:
+        root, VIEWS = here, views
+    if not there:
+        print("sprint-status: --story %s selects no entry in %s nor in the lead checkout %s: the entry is absent "
+              "from both, which is no SKIP." % (STORY_ONLY, here, LEAD_ROOT))
+        return None
+    print("sprint-status: %s SKIPPED reason=story-absent (exit 5) — --story %s selects no entry in %s, and %s in "
+          "the lead checkout %s: the entry is absent from the story worktree (a story added to the sprint after "
+          "this tree branched). Nothing was compared here; the unfiltered run on the lead checkout compares it."
+          % (mode, STORY_ONLY, here, ", ".join(sorted(there)), LEAD_ROOT))
+    return 5
+
+
 def check_stories():
     want = os.environ.get("SPRINT")
     target = int(want) if want else declared_sprint()     # exits 3 if the copies disagree
@@ -1141,7 +1248,13 @@ def check_stories():
     writer_forgot = {}     # key -> (count, file name): REPORT only, never moves the exit code
     defer_unlisted = {}    # key -> (AC ids, file name): J1, REPORT only, never moves the exit code
 
-    print("sprint-status check-stories: sprint %d" % target)
+    selected = story_selector_keys(STORY_ONLY, target) if STORY_ONLY else None
+    print("sprint-status check-stories: sprint %d%s" % (target, ", --story %s only (%s)" % (
+        STORY_ONLY, ", ".join(sorted(selected)) or "no entry") if STORY_ONLY else ""))
+    if STORY_ONLY and not selected:
+        sa = story_absent("check-stories", target)
+        if sa is not None:
+            return sa
 
     for view in VIEWS:
         p = VIEWS[view]
@@ -1171,6 +1284,9 @@ def check_stories():
             print("  %-15s `stories:` present, 0 entries parsed — FINDING" % (view + ":"))
             continue
 
+        # --story: the filter runs before every per-entry finding, so a sibling entry's state reaches no finding.
+        if STORY_ONLY:
+            entries = [e for e in entries if e[0] in selected]
         entries_total += len(entries)
         seen = {}
         view_compared = 0
@@ -1449,8 +1565,6 @@ def rewrite_field_value(line, new):
 
 def derive_stories():
     dry = bool(os.environ.get("DRY"))
-    only_story = os.environ.get("ONLY_STORY", "")
-    story_hit = False
     state, fields = declared_story_fields()
     rel = os.environ.get("STORY_FIELDS_REL") or "<undeclared>"
 
@@ -1478,8 +1592,14 @@ def derive_stories():
               "disk carries a `sprint:` key, so there is no sprint whose stories could be read.")
         return 3
 
-    print("sprint-status derive-stories: sprint %d, fields %s%s"
-          % (target, ", ".join(want), " (--check: nothing will be written)" if dry else ""))
+    selected = story_selector_keys(STORY_ONLY, target) if STORY_ONLY else None
+    print("sprint-status derive-stories: sprint %d, fields %s%s%s"
+          % (target, ", ".join(want), " (--check: nothing will be written)" if dry else "",
+             ", --story %s only (%s)" % (STORY_ONLY, ", ".join(sorted(selected)) or "no entry") if STORY_ONLY else ""))
+    if STORY_ONLY and not selected:
+        sa = story_absent("derive-stories --check" if dry else "derive-stories", target)
+        if sa is not None:
+            return sa
 
     drifted = []
     roundtrip = []
@@ -1536,9 +1656,8 @@ def derive_stories():
         view_entries = 0
         view_resolved = 0
         for key, flds, lineno in entries:
-            if only_story and key != only_story:
-                continue                  # --story: every other entry stays byte-identical
-            story_hit = True
+            if STORY_ONLY and key not in selected:
+                continue
             entries_total += 1
             view_entries += 1
             seen_entries.add(key)
@@ -1608,9 +1727,6 @@ def derive_stories():
         if changed and not dry:
             p.write_text("\n".join(lines))
 
-    if only_story and not story_hit:
-        sys.stderr.write("sprint-status: derive-stories --story %s matches no entry in any view (exit 3)\n" % only_story)
-        return 3
     # The breakdown is printed for EVERY view, including the ones that contributed nothing.
     # `check-stories` already does this and `derive-stories` did not: a view skipped in silence
     # reads exactly like a view that agreed, which is this repository's named defect and the
