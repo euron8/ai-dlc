@@ -145,6 +145,7 @@ core_manifest:
   - core/fixtures/resolve-cited-paths/**
   - core/fixtures/look-sh/**
   - core/fixtures/resume-preflight/**
+  - core/fixtures/handoff-run/**
   - core/fixtures/pause-hook-origin/**
   - core/fixtures/pause-question-in-prose/**
   - core/fixtures/postcompact-rulebook-recovery/**

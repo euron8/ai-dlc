@@ -37,3 +37,5 @@ core/fixtures/check-24-adversarial-convergence-d/.dist-only
 core/fixtures/check-24-adversarial-convergence-e/.dist-only
 core/scripts/era-token.sh
 core/scripts/content-seal.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

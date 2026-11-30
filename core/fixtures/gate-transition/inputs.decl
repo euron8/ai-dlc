@@ -243,3 +243,5 @@ core/skills/ai-dlc/templates/pr-classes.md
 core/skills/ai-dlc/templates/retro-finding-class-tracking.md
 core/skills/ai-dlc/templates/smoke-surface.txt
 core/skills/ai-dlc/templates/story-fields.md
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

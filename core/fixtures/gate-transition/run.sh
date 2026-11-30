@@ -1717,7 +1717,7 @@ for _c in code-reviewer.md qa.md; do
 done
 N7REC="$WD/n7.rec"; : > "$N7REC"; N7WT="$WT"; N7PD="$P"; export N7REC N7WT N7PD
 mkdir -p "$N7G3" && cp -R "$N7SC/." "$N7G3/" \
-  && printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$N7REC"\nprintf "story: %%s\\ngate: 3\\npass: 1\\nsha: %%s\\n" "$1" "$(git -C "$N7WT" rev-parse HEAD)" > "$N7PD/$1-g3-p1.plan"\necho "recorder: gate 3 for $1"\n' > "$N7G3/gate-transition.sh" \
+  && printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$N7REC"\nprintf "%%s\\n" "$@" > "$N7REC.argv"\nprintf "story: %%s\\ngate: 3\\npass: 1\\nsha: %%s\\n" "$1" "$(git -C "$N7WT" rev-parse HEAD)" > "$N7PD/$1-g3-p1.plan"\necho "recorder: gate 3 for $1"\n' > "$N7G3/gate-transition.sh" \
   || { echo "FIXTURE BROKEN: N7's recorder tree" >&2; exit 2; }
 cmp -s "$N7SC/gate-transition.sh" "$N7G3/gate-transition.sh" && { echo "FIXTURE BROKEN: N7's recorder is the real gate-transition.sh" >&2; exit 2; }
 cmp -s "$N7SC/merge-review-shards.sh" "$N7G3/merge-review-shards.sh" && cmp -s "$N7SC/gate-checkpoint.sh" "$N7G3/gate-checkpoint.sh" \
@@ -1969,27 +1969,63 @@ POPR2RC=$RC
   || bad "POPR twin rc=$POPR2RC: $(tr '\n' '|' < "$WD/n7popr2.out" | cut -c1-500) $(head -2 "$WD/n7popr2.err" | tr '\n' '|')"
 n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 53-1" >&2; exit 2; }
 
+# SPC 54-1 (BL-1267 7e): the story's plans name a frozen worktree whose path holds a space. The persisted start reaches
+# gate-transition.sh with `-C <wt one>` as ONE argument: the recorder's argv is 12 lines and one of them is the whole path.
+# Its twin is every start above, whose path has no space.
+N7SPW="$WD/wt one"; N7WT0="$WT"; N7RV0="$N7RV"
+gitw "$L" worktree add -q --detach "$N7SPW" "$(n7_head)" || { echo "FIXTURE BROKEN: N7's spaced worktree" >&2; exit 2; }
+WT="$N7SPW"; N7RV="$WT/docs/reviews/s1"
+n7_story 54-1 1 || { echo "FIXTURE BROKEN: N7's story 54-1 did not seed" >&2; exit 2; }
+: > "$N7REC.argv"; n7_ser spc "$N7MG" --transcript-dir "$WD/td"; SPCRC=$N7RC
+n7_has spc "GATE3-STARTED: 54-1" && grep -q '^PERSISTED: 54-1 ' "$WD/n7-spc.out" && [ "$(wc -l < "$N7REC.argv" | tr -d ' ')" = 12 ] \
+  && [ "$(head -1 "$N7REC.argv")" = 54-1 ] && grep -qxF -- "$N7SPW" "$N7REC.argv" \
+  && ok "SPC a story whose frozen worktree path holds a space: PERSISTED, GATE3-STARTED: 54-1, gate-transition.sh's argv 12 arguments with '-C <wt one>' one of them" \
+  || bad "SPC rc=$SPCRC argc=$(wc -l < "$N7REC.argv" | tr -d ' '): $(tr '\n' '|' < "$WD/n7-spc.out" | cut -c1-400) argv=$(tr '\n' '|' < "$N7REC.argv")"
+n7_reset || { echo "FIXTURE BROKEN: N7's spaced worktree did not return to idle after 54-1" >&2; exit 2; }
+WT="$N7WT0"; N7RV="$N7RV0"
+
 # FRZ: merge-review-shards.sh --freeze-check <worktree> <pinned sha>, in the frozen worktree at the pinned sha.
 #   HEAD = pinned: FREEZE-HELD. HEAD one commit past it carrying review records only: FREEZE-HELD records-only <HEAD>.
-#   the same one-commit step carrying ONE non-record path (app.py): FREEZE-VOID, exit 1. Two commits past: FREEZE-VOID.
-n7_fz() { n7_run fz "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$1"; cp "$WD/n7-fz.out" "$WD/n7-fz.last"; }
+#   the same one-commit step carrying ONE non-record path (app.py): FREEZE-VOID, exit 1.
+#   FZC two commits past, both review records of sprint 1: FREEZE-HELD records-only <HEAD>. twin FZA: app.py then a record: VOID naming app.py.
+#   FZS one commit past adding the FZR record under docs/reviews/s2/: VOID naming it, sprint 1. twin: FZR (docs/reviews/s1/).
+#   FZU a second worktree at FZR that no plan names: pinned FZP, VOID sprint unknown. twin: FZR's own worktree; pinned FZR, FREEZE-HELD.
+# The plans that name $WT all sit under s1 (ng_plan, g3pl), so sprint 1 is the worktree's sprint.
+n7_fz() { n7_run fz "$SCR/merge-review-shards.sh" --freeze-check "${2:-$WT}" "$1"; cp "$WD/n7-fz.out" "$WD/n7-fz.last"; }
+n7_fzc() { printf '# r\n' > "$WT/$1" && gitw "$WT" add -- "$1" && gitw "$WT" commit -qm "$2"; }
 FZP="$(n7_head)"
 n7_fz "$FZP"
 [ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-HELD" ] \
   && ok "FRZ HEAD is the pinned sha: FREEZE-HELD, exit 0" || bad "FRZ pinned rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
-printf '# r\n' > "$N7RV/frz-code-review.md" && gitw "$WT" add docs && gitw "$WT" commit -qm records || { echo "FIXTURE BROKEN: N7's records-only commit" >&2; exit 2; }
+n7_fzc docs/reviews/s1/frz-code-review.md records || { echo "FIXTURE BROKEN: N7's records-only commit" >&2; exit 2; }
 FZR="$(n7_head)"; n7_fz "$FZP"
 [ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-HELD records-only $FZR" ] && [ "$FZR" != "$FZP" ] \
   && ok "FRZ twin: HEAD one commit past the pinned sha adding a review record only: FREEZE-HELD records-only <HEAD>, exit 0" || bad "FRZ records-only rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+FZUW="$WD/frz-unnamed"; gitw "$L" worktree add -q --detach "$FZUW" "$FZR" || { echo "FIXTURE BROKEN: N7's unnamed worktree" >&2; exit 2; }
+FZUP="$(cd "$FZUW" && pwd -P)" || { echo "FIXTURE BROKEN: N7's unnamed worktree path" >&2; exit 2; }
+n7_fz "$FZP" "$FZUW"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-VOID: no gate-transition plan under $L/_bmad-output/implementation-artifacts names the worktree $FZUP, so its sprint is unknown" ] \
+  && ok "FZU a worktree no plan names, HEAD one record past the pin: FREEZE-VOID, its sprint unknown, exit 1" || bad "FZU rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+n7_fz "$FZR" "$FZUW"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-HELD" ] \
+  && ok "FZU twin: the same unnamed worktree with HEAD the pinned sha: FREEZE-HELD, exit 0, no plan read" || bad "FZU twin rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+n7_fzc docs/reviews/s1/frz-mark.md mark || { echo "FIXTURE BROKEN: N7's mark commit" >&2; exit 2; }
+FZC="$(n7_head)"; n7_fz "$FZP"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-HELD records-only $FZC" ] && [ "$(gitw "$WT" rev-parse HEAD~2)" = "$FZP" ] \
+  && ok "FZC two commits past the pinned sha, a review record then a mark record of sprint 1: FREEZE-HELD records-only <HEAD>, exit 0" || bad "FZC rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+gitw "$WT" reset -q --hard "$FZP" && mkdir -p "$WT/docs/reviews/s2" && n7_fzc docs/reviews/s2/frz-code-review.md other || { echo "FIXTURE BROKEN: N7's s2 commit" >&2; exit 2; }
+n7_fz "$FZP"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $FZP and docs/reviews/s2/frz-code-review.md (mode 100644) is no record of sprint 1" ] \
+  && ok "FZS HEAD one commit past the pinned sha adding the same record under docs/reviews/s2/: FREEZE-VOID naming it, not of sprint 1, exit 1" || bad "FZS rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
 gitw "$WT" reset -q --hard "$FZP" && printf 'def f():\n    return 1\n' > "$WT/app.py" && gitw "$WT" add app.py && gitw "$WT" commit -qm app || { echo "FIXTURE BROKEN: N7's app commit" >&2; exit 2; }
 [ "$(gitw "$WT" rev-parse HEAD^)" = "$FZP" ] || { echo "FIXTURE BROKEN: N7's app commit is not one past the pin" >&2; exit 2; }
 n7_fz "$FZP"
 [ "$N7RC" = 1 ] && grep -q '^FREEZE-VOID: ' "$WD/n7-fz.out" && grep -q 'app\.py' "$WD/n7-fz.out" && ! grep -q 'FREEZE-HELD' "$WD/n7-fz.out" \
   && ok "FRZ HEAD one commit past the pinned sha adding ONE non-record path (app.py): FREEZE-VOID naming it, exit 1" || bad "FRZ void rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
-printf '# r\n' > "$N7RV/frz2-code-review.md" && gitw "$WT" add docs && gitw "$WT" commit -qm records2 || { echo "FIXTURE BROKEN: N7's second commit" >&2; exit 2; }
+n7_fzc docs/reviews/s1/frz2-code-review.md records2 || { echo "FIXTURE BROKEN: N7's second commit" >&2; exit 2; }
 n7_fz "$FZP"
-[ "$N7RC" = 1 ] && grep -q '^FREEZE-VOID: ' "$WD/n7-fz.out" \
-  && ok "FRZ two commits past the pinned sha: FREEZE-VOID, exit 1" || bad "FRZ two past rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $FZP and app.py (mode 100644) is no record of sprint 1" ] \
+  && ok "FZA two commits past the pinned sha, app.py then a review record: FREEZE-VOID naming app.py, exit 1 (twin: FZC)" || bad "FZA rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
 
 echo
 report_end gate-transition

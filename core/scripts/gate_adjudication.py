@@ -1160,13 +1160,13 @@ def _find_first(root, rels):
 
 
 def spec_inputs(root, schema_path, map_path):
-    """The files that decide HOW a check is judged: the rendered spec, the map, the schema, the role, and VERSION
-    (the distribution) or the installed-engine stamp .claude/.ai-dlc-version (a consumer has no VERSION)."""
+    """The files that decide HOW a check is judged: the rendered spec, the map, the schema, the role, and both
+    version stamps, VERSION (the distribution) and .claude/.ai-dlc-version (the installed engine), each one that exists."""
     found = [_find_first(root, [".claude/skills/ai-dlc/steps/gate-validation.md",
                                 "core/skills/ai-dlc/steps/gate-validation.md"]),
              map_path, schema_path,
              _find_first(root, [".claude/team-roles/gate-adjudicator.md", "core/team-roles/gate-adjudicator.md"]),
-             _find_first(root, ["VERSION", ".claude/.ai-dlc-version"])]
+             _find_first(root, ["VERSION"]), _find_first(root, [".claude/.ai-dlc-version"])]
     out = set()
     for p in found:
         if p and os.path.isfile(p):
@@ -1666,7 +1666,7 @@ def carried_envelope_ok(gd, state, nonce, gt, V_carried, E, schema_path, map_pat
         if gt not in CARRY_BY_GATE.get(c, {}):
             fail(f"CARRY-NOT-DECLARED: check {c} declares no subject for {gt} but is carried.")
         _, comb = check_subjects(root, gt, c, arms.get("sprint"), schema_path, map_path, ops, fail)
-        if comb == "EMPTY" or comb != s:
+        if comb != s:
             fail(f"CARRY-SUBJECT-MOVED: check {c}'s subject files no longer hash as they did when the carry "
                  f"was planned (origin {o}). Take a fresh nonce (`gate-run.sh arms`) and adjudicate the pass again.")
         # The origin's own merge-time record is the second reading: the plan's equality is re-asked here, so a

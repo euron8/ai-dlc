@@ -51463,3 +51463,53 @@ Step: pipeline
 
 verify: manual
 
+## BL-1269 — a release that adds a PARTIAL paragraph to a long-lived entry must re-cite every older PARTIAL line in it
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `scripts/validate-backlog-receipts.sh` (CITE1).
+
+Goal: a release's records change only its own lines. One done condition: replayed over batch 273's commits, CITE1 forces no rewrite of a PARTIAL line the pushing release did not write, and it still fires on a stale citation in an entry that closes.
+
+Record: CITE1's population is per entry (`scripts/validate-backlog-receipts.sh:1765-1771` "POPULATION: the entries, by BL id", narrowing (3) at `scripts/validate-backlog-receipts.sh:1798-1799` "(3) Scope is per ENTRY for A and B", "EXPECTED FIRING" at `scripts/validate-backlog-receipts.sh:1813-1814` "EXPECTED FIRING (not a false positive)"). Appending one PARTIAL to BL-819, BL-1186, BL-1187 or BL-1189 puts every older PARTIAL citation in that entry under judgment at HEAD. In batch 273's landed diffs (70c7de7bb..5d93dc40f), 20 existing PARTIAL or LANDED lines were rewritten in digits only across 9 commits: BL-819 8, BL-1189 8, BL-1187 3, BL-1186 1.
+
+Work list:
+
+1. Proposal: judge a carried PARTIAL line's citations at HEAD only when its entry closes (gains a LANDED line); while the entry stays open, judge only lines new in the release. Show that narrowing (3)'s true positives are kept.
+2. Replay the proposal over batch 273's commits and the corpus named at `scripts/validate-backlog-receipts.sh:1792-1793` "replayed over the 40 first-parent commits"; enumerate the false-positive set beside the arm.
+
+Step: n/a
+
+Related: BL-1217. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :433, :442, :452, :453, :457, :475); id allocated by lead ai-dlc-40.
+
+**LANDED (v0.1311.0).** Batch 274, cluster V2, owner ai-dlc-f4.
+
+Result: CITE1 now judges a carried evidence line (present unchanged in the entry at the merge-base) only when the entry is closed at HEAD, which is a `**LANDED (v` line in either ledger; a line new in the range is judged as before (header narrowing (4), `scripts/validate-backlog-receipts.sh:1800-1810` "A CARRIED evidence line"). Replayed with the shipping validator over batch 273: with the digit-only carried-line rewrites of 9 landed commits reverted, the old arm fired 11 times over 6 commits and the new arm 0. The true positives of db35fc43a hold at 5 and 5 (BL-810 four, BL-1141 one, both closed in the archive). Over the 40-commit corpus the arm differs from the old one only on BL-841, a carried line of an entry open at the time, which is a deliberate deferral to its close. The false-positive set is empty. The change adds no exec (3 before, 3 after).
+
+verify: manual
+
+## BL-1271 — held-story findings with no remedy, two uncovered branches, an inert exit line, and a Land order no program reads
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/scripts/validate-held-stories.sh`, `core/scripts/story-transition.sh`, `core/fixtures/held-stories`, `core/fixtures/story-transition-worktree`, `core/skills/ai-dlc/steps/implementation.md`, `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: every held-story finding names its remedy, every branch the validator emits is held by a cell, and no shipped ordering instruction is unchecked or unreachable. One done condition: the items below are built or recorded as not built with a reason.
+
+Work list:
+
+1. HOLD-UNEVALUABLE for a dispatch record with no `deliverable:` line (`validate-held-stories.sh:312`; all 19 s324 records lack it) names no remedy; `_gate-procedures.md:58` says only "decide by hand". Name the remedy in the header and that paragraph.
+2. Missing cells: the gone-branch path (`validate-held-stories.sh:316`) and the ambiguous-id refusal (`story-transition.sh:108`).
+3. `implementation.md:778` ("An UNBLOCKED, a HOLD-UNEVALUABLE and a NEEDS-MERGE ... block the exit") cannot apply: `:766-768` requires every story done. Delete it.
+4. Nothing reads a wave plan's `## Land order` section (`stories-test-strategy.md:438`). s324 5-2 AC6 failed on 5.3 and 3.1 merging before 5.2. Decide a reader or the section's removal.
+5. E1 D1: a failed sync leaves the views dirty and the next call refuses (recoverable by checkout; the message does not say a view changed). E1 D3: legacy output is not byte-identical (UNACCOUNTED order, FAIL summary clauses); no program reader. E1 NOTEs: the CHANGELOG line "no longer waits for hours" states an unmeasured outcome (text owed: the phrase's line on main not checked); `merge-review-shards.sh`'s sole-writer header claim is stale (premise unverified).
+6. N1 NOTEs: (1) closing an UNDECLARED-HOLD on a multi-token line also closes the declared token; (2) MISSING-HOLD fires when the predecessor is already done; (3) a bare-basename yaml `file:` gives double findings; (5) one extra sprint-status/python exec per validator call, two when a MISSING-HOLD fires; (6) `list-edges` skips an ambiguous own-file, reads only the first `needs_tip` line, and a traceback surfaces as EDGE-INVALID; (7) `validate-held-stories.sh` header lines `:92` and `:97` are over-long.
+
+**LANDED (v0.1311.0).** Batch 274, release P2. All six items closed. Item 1: the remedy for a dispatch record with no `deliverable:` line is named in the validator's header and emitted reason (`core/scripts/validate-held-stories.sh:56 "Remedy: append"`), and `_gate-procedures.md` cites it by pointing the lead at the validator's header; no code. The producer hole (`dispatch-story.sh` failing after its record call leaves no `deliverable:` line, and `--record-dispatch` never writes it) is covered by that remedy text. Item 2: held-stories cell u11 holds the gone-branch HOLD-UNEVALUABLE finding and story-transition-worktree cell t11 (stt-id-amb) holds the ambiguous-id refusal. Item 3: the implementation.md exit line is deleted and the held-stories S1 cell is reduced to match. Item 4: the `## Land order` section is removed (lead ruling): `stories-test-strategy.md` now says MERGE-ORDER writes nothing and an ancestry check at a gate writes `needs_tip`; implementation's integration-check order is left free. Probe on a scratch file:// clone of graph, `sprint-integration-check.sh` over s324's 5-2 needs_tip edge (predecessor 5-2 tip 1854d8e27, successors 3-1 and 5-3), base 6950cd258: predecessor-first rc 0 MERGED x3 and successors-first rc 0 (5-2 an ANCESTOR no-op) give the same tree 4595c2fc8; from base 09fd8e0e7 both orders conflict on the same bookkeeping files (sprint-status.yaml x2, the 5-3 story file), from the base's state, not the order. Item 5: E1 D1 built (`core/scripts/story-transition.sh` failure messages say the views changed and the `git checkout --` that undoes it); E1 D3 accurate (no program reader; `snapshot-update.sh` keys on exit code only); the CHANGELOG "no longer waits for hours" line is corrected in this release's CHANGELOG entry, the 0.1293.0 entry untouched, and that entry's "implementation's exit blocks on all three" is withdrawn by item 3; the `merge-review-shards.sh` sole-writer comments are corrected. Item 6: N1(1) accurate (MISSING-HOLD re-prints on the next run); N1(2) accurate (matches the header); N1(3) NOT BUILT (needs a `list-stories --resolved` input contract); N1(5) NOT BUILT (needs a combined sprint-status mode); N1(6) header corrected to any non-zero exit; ambiguous own-file NOT BUILT (policy: it would turn a finding into EDGE-INVALID on every snapshot write); only-first-needs_tip-line NOT BUILT (a new refusal on consumer data, false-positive set unmeasured); N1(7) header reflowed.
+
+Step: implementation
+
+Related: BL-1186, BL-839. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :196, :282, :286, :294, :315, :361, :394, :492; E1 owner ai-dlc-6f and the N1 owner); id allocated by lead ai-dlc-40.
+
+verify: manual
+

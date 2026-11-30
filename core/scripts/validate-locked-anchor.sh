@@ -554,10 +554,6 @@ if dangling:
           f"discriminator is allowed (`<!-- END S<N> LOCKED_REQUIREMENTS -->`), and so is "
           f"the whole-block-in-one-comment form (`END LOCKED_REQUIREMENTS -->`).",
           file=sys.stderr)
-    print(f"    This is not a formatting nit. An unparsed block contributed NOTHING, and "
-          f"zero blocks reached the PASS line with zero claims verified — measured with a "
-          f"same-run control, a fabricated requirement passed this check on one word's "
-          f"difference in a comment.", file=sys.stderr)
     sys.exit(1)
 
 for bidx, block in enumerate(blocks, start=1):
@@ -650,7 +646,8 @@ for bidx, block in enumerate(blocks, start=1):
         # citation cannot fail this check. Failing it too would red every
         # cite-by-reference block in the repo, and a validator that always
         # fails is indistinguishable from one that works. A legacy block with
-        # no bullets and no citation is left to the LLM Check 3.
+        # no bullets and no citation examines nothing; a story made only of
+        # such blocks FAILs EXAMINED NOTHING (below).
         if bullets and not any(REQUIRES_CTX_RE.match(ln) for ln in lines):
             failures.append(
                 f"block #{bidx}: {len(bullets)} requirement bullet(s) but no parseable "

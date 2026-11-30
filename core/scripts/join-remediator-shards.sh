@@ -437,7 +437,12 @@ FP_ROWS=""; FP_PRESENT=0; FP_N=0
 # derivation-hygiene-repair-p4:11 and s315 gate-planning-repair-p2:7, :56 and :100. Folding case on
 # every line would read those as keys: a summary inside an entry overwrites its disposition. No
 # backslash may enter this value: `awk -v` strips one level of escaping.
-DISP_KEY_ERE='^([[:space:]-]*[*_`]*disposition|[[:space:]]*-[[:space:]]*[*_`]*[Dd][Ii][Ss][Pp][Oo][Ss][Ii][Tt][Ii][Oo][Nn])[*_`]*:'
+# CF_NOEDIT_AWK, on the SAME line as DISP_KEY_ERE because wait-for-deliverable.sh --mark evals exactly the
+# `^DISP_KEY_ERE=` line beside checks_field: the one text of val() (a field's value, `*_\`` stripped,
+# lowercased, trimmed), kw() (it leads with a keyword) and noedit() (an `edit:` value naming no write:
+# `n/a` or `none`, but never `n/a (insertion)` or `n/a (deletion)`). It is program text, prepended to
+# checks_field's awk and part_cites' awk, so the no-edit judgement has one copy.
+DISP_KEY_ERE='^([[:space:]-]*[*_`]*disposition|[[:space:]]*-[[:space:]]*[*_`]*[Dd][Ii][Ss][Pp][Oo][Ss][Ii][Tt][Ii][Oo][Nn])[*_`]*:'; CF_NOEDIT_AWK='function val(  v) { v = $0; sub(/^[^:]*:/, "", v); gsub(/[*_`\r]/, "", v); v = tolower(v); gsub(/^[ \t]+|[ \t]+$/, "", v); return v } function kw(v, re) { return v ~ ("^(" re ")[ \t]*($|[(;,]|--)") } function noedit(v) { return kw(v, "n/a|none") && v !~ /^n\/a[ \t]*\((insertion|deletion)\)/ }'
 
 # THE BATCH FORM (BL-877). A self-probe asks one shared grammar function many questions, and each question used to
 # be one awk start (about 33 starts per join invocation). Each of contract_check, checks_field, gap_section, src_check
@@ -1558,10 +1563,7 @@ checks_field() {
   if [ "$r_" = -b ]; then shift; r_=0; l_=0; e_=0; n_=$(($# / 2))
     while [ "$n_" -gt 0 ]; do g_=$((g_ + 1)); set -- "$@" "G_=$g_" "rec=$1" "$2"; shift 2; n_=$((n_ - 1)); done
   else set -- "$2"; fi
-  awk -v rec="$r_" -v dok="${CF_DEFER:-1}" -v nrl="$l_" -v ed="$e_" -v DK="$DISP_KEY_ERE" -v NG_="$g_" '
-    function val(  v) { v = $0; sub(/^[^:]*:/, "", v); gsub(/[*_`\r]/, "", v); v = tolower(v)
-                        gsub(/^[ \t]+|[ \t]+$/, "", v); return v }
-    function kw(v, re) { return v ~ ("^(" re ")[ \t]*($|[(;,]|--)") }
+  awk -v rec="$r_" -v dok="${CF_DEFER:-1}" -v nrl="$l_" -v ed="$e_" -v DK="$DISP_KEY_ERE" -v NG_="$g_" "$CF_NOEDIT_AWK"'
     # EVERY LINE LANDS IN A CHUNK, and segments are resolved in END: the serial block opens at a
     # triple that is known to be the serial one only once the LAST shard marker is known. A chunk
     # opens at line 1, at each shard marker (M), at each `- artifact:` triple line (T) and after each
@@ -1602,7 +1604,7 @@ checks_field() {
       nev = 0; edp = ""; esaw = 0 }
     ed == 1 && /^#+[ \t]/ { eflush() }
     ed == 1 && $0 ~ DK { edp = val() }
-    ed == 1 && /^[[:space:]-]*[*_`]*edit[*_`]*:/ { esaw = 1; v = val(); if (!kw(v, "n/a|none") || v ~ /^n\/a[ \t]*\((insertion|deletion)\)/) ev[++nev] = v; next }
+    ed == 1 && /^[[:space:]-]*[*_`]*edit[*_`]*:/ { esaw = 1; v = val(); if (!noedit(v)) ev[++nev] = v; next }
     rec == 1 && /^<!-- shard: [^ ]+ -->[ \t]*$/ { sawe = 0; brk("M"); cm[nk] = $0; sub(/^<!-- shard: /, "", cm[nk]); sub(/ -->.*$/, "", cm[nk]); next }
     rec == 1 && /^repair-complete:/ { tl[nk] = FNR; tx[nk] = $0; gsub(/[\t\r]/, " ", tx[nk]); sub(/[ ]+$/, "", tx[nk])
                                       split(tx[nk], tw, " "); ts[nk] = (tw[2] == "serial"); brk("E"); next }
@@ -2179,14 +2181,18 @@ src_kind() {  # <record> -> "PARTY", "PART" or "NONE" from its source: tokens, o
 # with no write (UNWRITTEN). So tokens are buffered per heading and dropped when the entry under it
 # is dispositioned escalated. Measured over graph's s317/s318 shard parts: 15 of 66 escalated
 # entries carry a path on `edit:`.
+# A NO-EDIT `edit:` LINE CITES NOTHING: `n/a (... part 01.md's edits)` names no write, so its tokens are
+# not claimed edits. The test is checks_field's own noedit(val()) (CF_NOEDIT_AWK); the tokens are still
+# cut from the RAW line, so case and `_` in a cited path survive.
 part_cites() {
   local _toks _t
-  _toks="$(awk -v DK="$DISP_KEY_ERE" '
+  _toks="$(awk -v DK="$DISP_KEY_ERE" "$CF_NOEDIT_AWK"'
     function emit(   i) { if (disp !~ /^escalat/) for (i = 1; i <= nt; i++) print tk[i]; nt = 0; disp = "" }
     /^#+[ \t]/ { emit(); next }
     $0 ~ DK {
       disp = tolower($0); sub(/^[^:]*:/, "", disp); gsub(/[*_`]/, "", disp); sub(/^[ \t]+/, "", disp); next }
     /^[[:space:]-]*[*_`]*edit[*_`]*:/ {
+      if (noedit(val())) next
       line = $0; sub(/^[^:]*:/, "", line)
       while (match(line, /[A-Za-z0-9_.\/-]+[.](md|json|jsonl|yaml|yml|txt|csv)/)) {
         tok = substr(line, RSTART, RLENGTH); gsub(/\/\/+/, "/", tok); tk[++nt] = tok

@@ -645,8 +645,8 @@ if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
         sj = mapped[i]["subj"]
         if sj is None:
             continue
-        if i == "3":
-            gm4.append("    check 3 declares carry_by_gate: Check 3 is never carried")
+        if i in ("3", "3a"):
+            gm4.append("    check %s declares carry_by_gate: Check %s is never carried" % (i, i))
         if not sj:
             gm4.append("    check %s: carry_by_gate names no gate type" % i)
         for gt in sj:

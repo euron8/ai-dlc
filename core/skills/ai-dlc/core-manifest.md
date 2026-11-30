@@ -277,6 +277,7 @@ core_manifest:
   - fixtures/resolve-cited-paths/**
   - fixtures/look-sh/**
   - fixtures/resume-preflight/**
+  - fixtures/handoff-run/**
   - fixtures/pause-hook-origin/**
   - fixtures/pause-question-in-prose/**
   - fixtures/postcompact-rulebook-recovery/**

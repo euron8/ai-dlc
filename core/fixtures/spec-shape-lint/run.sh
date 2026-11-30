@@ -113,10 +113,19 @@ cat > "$F/a.md" <<'EOF'
 
 ## Non-goals
 
+```sh
+# a shell comment, not a heading
+```
+
 - Cross-venue netting.
+- **CAP-9** under Non-goals opens no block.
 EOF
 cat > "$F/b.md" <<'EOF'
 # SPEC: S2
+
+```md
+## Capabilities
+```
 
 ## Capabilities
 
@@ -136,6 +145,31 @@ cat > "$F/b.md" <<'EOF'
     - WHERE a fallback venue is configured, THE router SHALL use it in order:
       - the primary venue first
       - the fallback venue second
+
+~~~sh
+# a column-0 shell comment between blocks
+- **CAP-7** a fenced opener opens no block
+~~~
+
+- **CAP-3** After the fence
+  - **intent:** hold the block after the fence.
+  - **success:**
+    - AFTER a fence, THE linter SHALL still read this block.
+- **CAP-4** Fenced field line
+  - **intent:** hold a fenced success label.
+```text
+  - **success:**
+```
+    - BEFORE a fenced label, THE router SHALL read this as intent text.
+  - **success:**
+    - WHEN a leg executes, THE router SHALL name the venue.
+- **CAP-5** Fenced bullet line
+  - **intent:** hold a fenced bullet.
+  - **success:**
+```text
+    - BEFORE a fenced bullet, THE router SHALL add no success item.
+```
+    - WHEN a leg executes, THE router SHALL name the venue.
 
 ## Non-goals
 
@@ -214,6 +248,25 @@ records every mature position it passes on the way.
 - Cross-venue netting.
 EOF
 
+cat > "$F/u.md" <<'EOF'
+# SPEC: an unclosed fence
+
+## Capabilities
+
+- **CAP-1** Venue resolution
+  - **intent:** resolve the venue.
+  - **success:**
+    - WHEN a leg executes, THE router SHALL name the venue.
+
+```sh
+# this fence never closes
+- **CAP-2** Swallowed
+
+## Non-goals
+
+- Cross-venue netting.
+EOF
+
 # The gate world: a root with the skill directory gate_run.py's find_skill_dir requires and the real route table.
 W="$WORK/root"
 mkdir -p "$W/core/skills/ai-dlc/gates" "$W/core/skills/ai-dlc/steps" "$W/_bmad-output/specs/s9/kernel" \
@@ -232,6 +285,7 @@ ip fa "$F/a.md"
 ip fb "$F/b.md"
 ip fc "$F/c.md"
 ip fd "$F/d.md"
+ip fu "$F/u.md"
 ip fn "$F/n.md"
 ip g9 --sprint 9 --gate-step "$OPENING"
 ip g7 --sprint 7 --gate-step "$LATER"
@@ -247,7 +301,7 @@ if [ "$(n_of fa "$F/a.md:$a3b S4 CAP-3 defined twice (first at line $a3)")" = 1 
   ok "S4 fires on the second CAP-3 only: CAP-3a is not CAP-3, and '- **CAP-2 calls ...**' opens no block"
 else bad "S4: want exactly one S4 line, CAP-3 at line $a3b naming line $a3 ($(show fa))"; fi
 if [ "$(n_of fa ' S3 ')" = 0 ] && [ "$(n_of fa "FAIL: validate-spec-shape: 2 finding(s) in $F/a.md")" = 1 ]; then
-  ok "S3 near-miss: a one-bullet Non-goals is no finding, and the count line reads exactly the two findings"
+  ok "S3 near-miss: a Non-goals with a fenced '#' line before its bullet is no finding, a '- **CAP-9**' bullet there opens no block, and the count line reads exactly the two findings"
 else bad "fa: want no S3 line and '2 finding(s)' ($(show fa))"; fi
 
 # fb: S2 on its two offenders and none of its three near-misses.
@@ -256,10 +310,10 @@ if [ "$(rc fb)" = 1 ] && [ "$(n_of fb "$F/b.md:$b1 S2 CAP-1 ")" = 1 ] && [ "$(n_
    && [ "$(n_of fb ' S2 CAP-2 ')" = 0 ]; then
   ok "S2 fires on the BEFORE bullet and the pointer bullet, and not on the backticked, wrapped or nested EARS bullets"
 else bad "S2: want exit 1 and S2 lines at lines $b1 and $b2, none on CAP-2 ($(show fb))"; fi
-if [ "$(n_of fb "$F/b.md:$b3 S2 CAP-1 ")" = 1 ] && [ "$(n_of fb ' S2 ')" = 3 ] \
-   && [ "$(n_of fb 'FAIL: validate-spec-shape: 3 finding(s)')" = 1 ]; then
+if [ "$(n_of fb "$F/b.md:$b3 S2 CAP-1 ")" = 1 ] && [ "$(n_of fb ' S2 ')" = 4 ] \
+   && [ "$(n_of fb 'FAIL: validate-spec-shape: 4 finding(s)')" = 1 ]; then
   ok "S2 strips a bold label only with a colon: '**WHEN** ...' fails and '**edge case:** WHEN ... SHALL' passes"
-else bad "S2 bold label: want an S2 line at line $b3 and exactly three S2 lines ($(show fb))"; fi
+else bad "S2 bold label: want an S2 line at line $b3 and exactly four S2 lines ($(show fb))"; fi
 
 # fc: S3.
 c1="$(lno "$F/c.md" '## Non-goals')"
@@ -267,6 +321,24 @@ if [ "$(rc fc)" = 1 ] && [ "$(n_of fc "$F/c.md:$c1 S3 - '## Non-goals' holds no 
    && [ "$(n_of fc 'FAIL: validate-spec-shape: 1 finding(s)')" = 1 ]; then
   ok "S3 fires on a Non-goals section holding prose and no bullet, and nothing else fires"
 else bad "S3: want exit 1 and exactly one S3 line at line $c1 ($(show fc))"; fi
+
+# fb: a fenced '#' line (tilde fence, column 0) between blocks does not end CAP-2: CAP-3 after it is still linted.
+b4="$(lno "$F/b.md" 'AFTER a fence')"
+if [ "$(n_of fb "$F/b.md:$b4 S2 CAP-3 ")" = 1 ]; then
+  ok "a fenced '#' line between blocks ends no block: the offender in the CAP-3 block after it reads S2"
+else bad "fence mask: want an S2 line on CAP-3 at line $b4 ($(show fb))"; fi
+# fb: a fenced '## Capabilities', a fenced '- **CAP-7**' opener, a fenced success label and a fenced bullet each change nothing.
+if [ "$(n_of fb ' S1 ')" = 0 ] && [ "$(n_of fb ' S2 CAP-4 ')" = 0 ] && [ "$(n_of fb ' S2 CAP-5 ')" = 0 ] && [ "$(n_of fb ' S2 CAP-7 ')" = 0 ] \
+   && [ "$(n_of fb "$F/b.md:$b1 S2 CAP-1 ")" = 1 ]; then
+  ok "fence mask: a fenced Capabilities heading, CAP opener, success label and bullet read as text (no S1, no S2 on CAP-4, CAP-5 or CAP-7)"
+else bad "fence mask: want no S1 and no S2 on CAP-4, CAP-5, CAP-7 ($(show fb))"; fi
+
+# fu: refusal, a fence never closed.
+u1="$(lno "$F/u.md" '```sh')"
+if [ "$(rc fu)" = 2 ] && [ "$(n_of fu "ERROR: validate-spec-shape: $F/u.md: the code fence opened at line $u1 is never closed")" = 1 ] \
+   && [ "$(n_of fu 'FAIL')" = 0 ]; then
+  ok "exit 2 on a fence still open at the end of the file, naming its opening line"
+else bad "unclosed fence: want exit 2 naming line $u1 ($(show fu))"; fi
 
 # fd: refusal, no Capabilities heading.
 if [ "$(rc fd)" = 2 ] && [ "$(n_of fd "ERROR: validate-spec-shape: $F/d.md has no '## Capabilities' heading")" = 1 ]; then
@@ -319,4 +391,4 @@ if cli cli-nya g8o --sprint 8 --gate-step "$OPENING" && [ "$(rc cli-nya)" = 3 ];
   ok "cli-nya: the program answers NOT-YET-AUTHORED exactly as the in-process call does (exit 3)"
 else bad "cli-nya: program and in-process differ ($(show cli-nya))"; fi
 
-report_end spec-shape-lint 17
+report_end spec-shape-lint 20

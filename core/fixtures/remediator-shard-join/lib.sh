@@ -1095,6 +1095,34 @@ p_cpfields() { # <join>
   AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
   [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:"
 }
+# CP6: a NO-EDIT `edit:` line cites nothing (BL-974, the s324 stories-serial lane-1 shape). One world, one
+# part: a repaired entry whose edit the ledger holds, then a skipped entry whose edit: line carries
+# `Ghost_Notes.md`, a file no ledger row names. a: `n/a (no edit; ...)` -> the join JOINS and --check-part
+# passes; b: the same token on a real edit: line -> the join refuses it UNWRITTEN, spelled as written
+# (mixed case and `_` kept); c: `n/a (insertion)` names a write -> --check-part still refuses the token.
+CP6_TOK='Ghost_Notes.md'
+cp6_write() { # <part> <edit: line of the skipped entry>
+  printf '### F-4 — MAJOR\n- disposition: repaired\n%s\n%s\n- derivation: n/a (no factual claim)\n- claim now asserted: the title reads loads on demand.\n\n### SC-1 — MINOR\n- disposition: skipped (nit)\n%s\n- derivation: n/a (no factual claim)\n\n%s\n' \
+    "$SIBW_EDIT" "$SIB_INS" "$2" "$CHK_LINES" > "$1"
+}
+p_cpnoedit() { # <join>
+  local j="$1" w p
+  w="$(new_world)" || return 1
+  drive "$w" Edit "$w/$REL/$S21" "$AG1"
+  p="$w/$SLOT/shards/stories-repair-p1/01.md"
+  cp6_write "$p" "- edit: n/a (no edit; the stale cite predates part $CP6_TOK edits)"
+  run_join "$j" "$w"
+  [ "$RC" -eq 0 ] && has "$JO" "JOINED:" || { echo "CP6 a: the join did not join a no-edit line's token (rc=$RC)" >> "$JO"; return 1; }
+  rm -f "$(out_of "$w")" "$w/$SLOT/shards/stories-repair-p1/.join-plan"
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:" || { echo "CP6 a: --check-part refused (rc=$RC)" >> "$JO"; return 1; }
+  cp6_write "$p" "- edit: $CP6_TOK:3 (the stale cite)"
+  run_join "$j" "$w"
+  [ "$RC" -eq 2 ] && has "$JO" "01.md cites $CP6_TOK, which no dispatched agent wrote" || { echo "CP6 b: the join did not refuse $CP6_TOK on a real edit: line (rc=$RC)" >> "$JO"; return 1; }
+  cp6_write "$p" "- edit: n/a (insertion) $CP6_TOK"
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && has "$JO" "REFUSED: 01.md cites $CP6_TOK on an edit: line" || { echo "CP6 c: --check-part did not refuse $CP6_TOK on n/a (insertion) (rc=$RC)" >> "$JO"; return 1; }
+}
 SB_RN="\$ grep -rn -F 'loads eagerly' $REL/$S21"
 SB_CTL="\$ grep -c -F 'loads on demand' $REL/$S21"
 p_escpath() { # the tip adversary's collision: 01 repairs story 2.1 and escalates a sibling in story 2.2,

@@ -11,6 +11,8 @@
 #             a plain `deferred` line do not label it; a line carrying `operator source:` is kept.
 #   SUBHEAD   a deeper heading with no CO- token stays inside its item; a `### [CO-Y]` heading starts a new item.
 #   NOCHANGE  a world with Status-line labels and a snapshot row prints its whole output literally.
+#   SNAPOL    every snapshot row the selector selects (`operator-directive`, `operator labelled`, `operator labeled`) is
+#             counted labelled; a line the selector does not select is no row.
 #   SRGRAMMAR the DECISION header is a forbidden standing-rulings match: `grammar` finds its anchor, and `check`
 #             refuses a row matching it but not a row whose match only starts with it.
 set -uo pipefail
@@ -153,26 +155,26 @@ else
   bad "world A summary differs: $(head -1 <<<"$OA")"
 fi
 # MIDLINE
-has "  unbacked  CO-M1  (no operator locator on the Status line)" \
+has "  unbacked  CO-M1  (no operator locator on the Status line or an operator line)" \
   && ok "MIDLINE: \`**Filed:** s1 **Status:** DEFERRED until s9\` is a labelled Status, unbacked" \
   || bad "MIDLINE: CO-M1 is not reported unbacked: [$(row CO-M1)]"
-[ -z "$(row CO-M2)" ] && has "  unbacked  CO-M1  (no operator locator on the Status line)" \
+[ -z "$(row CO-M2)" ] && has "  unbacked  CO-M1  (no operator locator on the Status line or an operator line)" \
   && ok "MIDLINE near-miss: \`**Filed:** deferred-unfiled **Status:** OPEN\` reads its Status from \`**Status:**\` on, unlabelled" \
   || bad "MIDLINE near-miss: CO-M2 is reported: [$(row CO-M2)]"
-has "  unbacked  CO-P4  (no operator locator on the Status line)" \
+has "  unbacked  CO-P4  (no operator locator on the Status line or an operator line)" \
   && ok "MIDLINE: \`operator labelled\` (no held, hold or deferred word) BEFORE a mid-line \`**Status:** OPEN\` labels the item, unbacked" \
   || bad "MIDLINE: CO-P4 is not reported unbacked: [$(row CO-P4)]"
-[ -z "$(row CO-P5)" ] && has "  unbacked  CO-P4  (no operator locator on the Status line)" \
+[ -z "$(row CO-P5)" ] && has "  unbacked  CO-P4  (no operator locator on the Status line or an operator line)" \
   && ok "MIDLINE near-miss: a \`**Filed:**\` operator directive before a mid-line \`**Status:** OPEN\` does not label" \
   || bad "MIDLINE near-miss: CO-P5 is reported: [$(row CO-P5)]"
 # BODY
-has "  unbacked  CO-B1  (no operator locator on the Status line)" \
+has "  unbacked  CO-B1  (no operator locator on the Status line or an operator line)" \
   && ok "BODY: an operator-held line under an unlabelled Status labels the item, unbacked" \
   || bad "BODY: CO-B1 is not reported unbacked: [$(row CO-B1)]"
 has "  backed    CO-B2" \
   && ok "BODY: the operator line's own locator and quote resolve, backed" \
   || bad "BODY: CO-B2 is not reported backed: [$(row CO-B2)]"
-[ -z "$(row CO-B3)" ] && has "  unbacked  CO-B6  (no operator locator on the Status line)" \
+[ -z "$(row CO-B3)" ] && has "  unbacked  CO-B6  (no operator locator on the Status line or an operator line)" \
   && ok "BODY near-miss: a \`**Filed:**\` operator directive does not label; a \`**Filed:**\` operator-held line does (CO-B6 unbacked)" \
   || bad "BODY near-miss: CO-B3 [$(row CO-B3)] / CO-B6 [$(row CO-B6)]"
 [ -z "$(row CO-B4)" ] && has "  backed    CO-B2" \
@@ -181,17 +183,17 @@ has "  backed    CO-B2" \
 has "  stale     CO-B5  (does not resolve: operator-answers-history.md:4)" \
   && ok "BODY: an operator line carrying \`operator source:\` is kept, and its non-resolving locator reads stale" \
   || bad "BODY: CO-B5 is not reported stale: [$(row CO-B5)]"
-has "  unbacked  CO-B7  (no operator locator on the Status line)" \
+has "  unbacked  CO-B7  (no operator locator on the Status line or an operator line)" \
   && ok "BODY: an item with no Status line and an operator line is a row, unbacked" \
   || bad "BODY: CO-B7 is not reported unbacked: [$(row CO-B7)]"
 # SUBHEAD
-[ -z "$(row Plain)" ] && has "  unbacked  CO-X  (no operator locator on the Status line)" \
+[ -z "$(row Plain)" ] && has "  unbacked  CO-X  (no operator locator on the Status line or an operator line)" \
   && ok "SUBHEAD (--all): the operator line under \`### Plain sub-heading\` labels CO-X; no item named Plain" \
   || bad "SUBHEAD (--all): CO-X [$(row CO-X)] / Plain [$(row Plain)]"
 OX="$(lsc_run "$A" --items CO-X,CO-Y)"
 EX="LABEL-SOURCE: checked=2 labelled=2 backed=0 stale=0 unbacked=2 unlabelled=0 notfound=0
-  unbacked  CO-X  (no operator locator on the Status line)
-  unbacked  CO-Y  (no operator locator on the Status line)"
+  unbacked  CO-X  (no operator locator on the Status line or an operator line)
+  unbacked  CO-Y  (no operator locator on the Status line or an operator line)"
 if [ "$(head -3 <<<"$OX")" = "$EX" ]; then
   ok "SUBHEAD (--items CO-X,CO-Y): CO-X is selected with its sub-heading's label; \`### [CO-Y]\` starts its own item"
 else
@@ -221,14 +223,14 @@ EB="$WORK/b.expected"
 cat > "$EB" <<'EOF'
 LABEL-SOURCE: checked=5 labelled=4 backed=1 stale=1 unbacked=2 unlabelled=1 notfound=0
   backed    CO-N1
-  unbacked  CO-N2  (no operator locator on the Status line)
+  unbacked  CO-N2  (no operator locator on the Status line or an operator line)
   stale     CO-N4  (does not resolve: operator-answers-history.md:4)
-  unbacked  pipeline-snapshot:3  (no operator locator on the Status line)
+  unbacked  pipeline-snapshot:3  (no operator locator on the Status line or an operator line)
 LABEL-SOURCE: DECISION to surface -- 1 stale and 2 unbacked label(s) listed above. This never blocks.
   1. Put them as ONE operator decision with the recommendation "keep it as labelled" (SKILL.md Rule 11(a): a
      DP-7-<n> pending decision, work dispatched under the recommendation; work under a kept hold is nothing).
      Header: "Operator source for held/deferred labels".
-  2. When the operator answers and the window closes, write onto each listed backlog item's Status line its
+  2. When the operator answers and the window closes, write onto each listed backlog item (its Status line, or the line carrying its operator label when it has none) its
      DP-7-<n> id, or: operator source: <history file>:<line of the reply's entry> "<verbatim quote>"
      (or its SHA256 locator). A listed pipeline-snapshot:<line> row has no Status line: write ONE record once,
      snapshot-update.sh --activity 'operator source: for "<verbatim text of the row, 12+ chars>" <history file>:<line> "<verbatim quote>"'
@@ -307,6 +309,22 @@ if grep -q '^SR-2: ' <<<"$OC" && ! grep -q '^SR-2: .*header a program reads back
   ok "SRGRAMMAR near-miss: a match with a suffix is judged (SR-2 has findings) but is not a forbidden header"
 else
   bad "SRGRAMMAR near-miss: SR-2 lines [$(grep '^SR-2: ' <<<"$OC" | tr '\n' '|')]"
+fi
+
+# SNAPOL: every snapshot row the selector selects is counted labelled, whatever its spelling (the selector's own
+# vocabulary); a line the selector does not select is no row.
+H="$WORK/h"; mkhist "$H"
+printf '%s\n' '# Pipeline snapshot' '' '- operator-directive: freeze the widget until s9.' '- operator labelled the gadget for s9.' \
+  '- operator labeled the gizmo for s9.' '- an operator directs the thing; nothing is held.' > "$H/_bmad-output/pipeline-snapshot.md" || exit 2
+HARGS="--backlog $H/none.md --snapshot $H/_bmad-output/pipeline-snapshot.md --history-dir $H/_bmad-output --all --sprint 7"
+# shellcheck disable=SC2086
+AI_DLC_PROJECT_ROOT="$H" inproc_run "$L" lsc_main $HARGS > "$WORK/h.out" 2> "$WORK/h.err"; echo "$?" > "$WORK/h.rc"
+if [ "$(cat "$WORK/h.rc")" = 0 ] && grep -qxF 'LABEL-SOURCE: checked=3 labelled=3 backed=0 stale=0 unbacked=3 unlabelled=0 notfound=0' "$WORK/h.out" \
+   && grep -qF '  unbacked  pipeline-snapshot:3 ' "$WORK/h.out" && grep -qF '  unbacked  pipeline-snapshot:4 ' "$WORK/h.out" \
+   && grep -qF '  unbacked  pipeline-snapshot:5 ' "$WORK/h.out" && ! grep -qF 'pipeline-snapshot:6' "$WORK/h.out"; then
+  ok "SNAPOL: operator-directive, operator labelled and operator labeled snapshot rows are counted labelled (3 of 3); the unselected near-miss is no row"
+else
+  bad "SNAPOL: rc $(cat "$WORK/h.rc"), output [$(head -6 "$WORK/h.out" | tr '\n' '|')]"
 fi
 
 echo

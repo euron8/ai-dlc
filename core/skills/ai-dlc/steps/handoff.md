@@ -19,8 +19,8 @@ Reading this file recorded `_bmad-output/.handoff-in-progress`
 (`ai-dlc-handoff-entry.sh`). You do not create it. A compaction can land on
 any turn of the five steps below, and that marker is what routes the
 post-compact Read back to THIS file rather than to the step the handoff
-interrupted — the snapshot still names that step, correctly, until step 3
-rewrites it. Step 5 removes the marker.
+interrupted — the snapshot still names that step, correctly, until step 2
+rewrites it. Step 5 removes the marker, through `handoff-run.sh finish`.
 
 Execute this 5-step procedure in order:
 
@@ -69,12 +69,16 @@ Execute this 5-step procedure in order:
    call, teammate or gate run starts from this step to the end of the handoff: a row still absent
    after the beat gets `TaskStop`, never a replacement dispatch. A push moved to the background is
    waited on by ending the turn, and nothing is dispatched while it runs.
-2. Commit any in-flight work (`git add` + `git commit`), including
-   work teammates left in the working tree.
-3. Finalize the pipeline snapshot — one last update capturing
+2. Finalize the pipeline snapshot — one last update capturing
    anything not yet reflected, including the stopped-teammate
-   record from Step 1. Commit the finalized snapshot if the project
-   tracks `_bmad-output/`, then push the current branch to origin
+   record from Step 1. Then commit any in-flight work, including
+   work teammates left in the working tree, and the finalized snapshot
+   in one call: `bash scripts/ai-dlc/handoff-run.sh commit`. It stages the
+   whole tree (`git add -A`, `_bmad-output/` included,
+   `.claude/settings.local.json` and `.claude/worktrees` excluded), makes one
+   commit with the pre-commit hooks running, and exits 1 naming every path
+   still dirty outside `_bmad-output/`; fix what it names and run it again.
+3. Push the current branch to origin
    (`git push -u origin HEAD`) so the Step 2 commit and the finalized
    state reach the remote and are not stranded on this machine.
    SKILL.md Rule 32 touchpoint I applies before the push.
@@ -96,8 +100,9 @@ Execute this 5-step procedure in order:
    turn and wait for its notification.
    If the push fails (no
    remote configured, offline, or a protected branch), report it to the
-   operator in one line and continue; the local commits still stand and
-   the handoff is not blocked. **Those three are ENVIRONMENTAL and are
+   operator in one line and continue with
+   `bash scripts/ai-dlc/handoff-run.sh finish --unpublished <no-remote|offline|protected>`;
+   the local commits still stand and the handoff is not blocked. **Those three are ENVIRONMENTAL and are
    the whole of what this fallback covers. A branch that cannot be
    published is not one of them** — routing it here is what discarded a
    sprint's planning artifacts and party-mode transcripts, leaving them
@@ -112,17 +117,25 @@ Execute this 5-step procedure in order:
    **If the PRE-PUSH HOOK REFUSED the push** (its output ends
    `pre-push: BLOCKED.`), do not retry, do not pass `--no-verify`, and do
    not fix the hook's findings inside the handoff: report it to the
-   operator in ONE line naming the failing gate, then
-   `touch _bmad-output/pipeline-paused.flag` and stop there, leaving
+   operator in ONE line naming the failing gate, then run
+   `bash scripts/ai-dlc/handoff-run.sh blocked` (it runs
+   `touch _bmad-output/pipeline-paused.flag` and nothing else) and stop there, leaving
    steps 4 and 5 undone. The operator decides whether the hook is fixed
    or bypassed; the entry marker stays, so the next session finishes
    this procedure.
-4. Emit the successor's entry line — exactly `/ai-dlc resume`, wrapped in
-   `----` delimiter lines (one before, one after) for copy-paste. Nothing
-   else: no narrated body. Then
+4. Run `bash scripts/ai-dlc/handoff-run.sh finish` (with
+   `--unpublished <no-remote|offline|protected>` after step 3's environmental
+   fallback, and only then). It exits 1 and touches nothing, first while
+   work outside `_bmad-output/` is uncommitted (naming the paths and
+   `handoff-run.sh commit`), then while the push has not landed, printing
+   the three ways on; `--unpublished` waives only the push test. Otherwise it runs
    `mkdir -p _bmad-output/.driver && touch _bmad-output/.driver/handoff` —
-   the driver's zero-content handoff signal. The continuation hook
-   refuses to let this session end without it.
+   the driver's zero-content handoff signal; the continuation hook
+   refuses to let this session end without it — and then step 5's two
+   commands. Then emit the successor's entry line, as `finish` prints it,
+   as the end of your final text — exactly `/ai-dlc resume`, wrapped in
+   `----` delimiter lines (one before, one after) for copy-paste. Nothing
+   else: no narrated body.
 
    **The `touch` is unconditional.** A session cannot tell from inside
    itself whether a driver is attached, so a conditional here is a
@@ -131,6 +144,7 @@ Execute this 5-step procedure in order:
 5. Create the pause flag so the continuation hook allows this session to
    end cleanly: `touch _bmad-output/pipeline-paused.flag`, and clear the
    entry marker from the preamble: `rm -f _bmad-output/.handoff-in-progress`.
+   `handoff-run.sh finish` runs both, in that order, after step 4's touch.
    Then end the session — do not continue the pipeline in this conversation.
 
    **The marker is cleared here and nowhere earlier.** It means "inside this

@@ -203,26 +203,38 @@
 #     PERSIST-DEFERRED: <idx> waiting for <gate>   one gate's record is absent: no commit, no start.
 #     PERSIST-REFUSED: <reason>                    a review file only under the root, a change in the worktree that is
 #                                                  no record under docs/reviews/s<N>/ (a *.draft or merge temp is not
-#                                                  counted), a symlink or collectable file, an index.lock, or a failed
+#                                                  counted), a directory (a nested repository), a symlink or collectable
+#                                                  file, an index.lock, or a failed
 #                                                  commit (the consumer's commit hooks run; the index is restored). The
 #                                                  `next:` lines print and gate 3 does not start.
-#     PERSISTED: <idx> sha=<new> parent=<frozen sha> paths=<n>
+#     PERSISTED: <idx> sha=<new> parent=<HEAD before the commit> paths=<n>
 #                                                  `git add` and `git commit --only` of the record paths in the frozen worktree.
+#   Before that commit it reads gate-checkpoint.sh `busy`: a marker whose nonce one of this story's g3 plans carries
+#   prints GATE3-QUEUED: <idx> (gate <nonce> in flight, OPEN|LEFT), and an unreadable ledger (or `OPEN unknown`)
+#   GATE3-QUEUED: <idx> (the gate ledger is unreadable); either commits nothing, starts nothing, and the `next:` lines follow.
 #   Nothing to commit continues. Then, when this story has a NEXT-GATE3 line and gate-checkpoint.sh `busy` names no OPEN
 #   or LEFT marker, it takes the lock file `gate3-start.lock` in the ledger directory (`ledger-dir`), runs the line
 #   from the root with `--transcript-dir` and prints GATE3-STARTED: <idx> or GATE3-REFUSED: <idx> rc=<n>, then the
-#   gate-transition.sh output. GATE3-QUEUED: <idx> (...) names a gate in flight (OPEN or LEFT, with its nonce) or a start
-#   in progress, and the `next:` lines follow. A gate-3 run begun by hand is not covered by the lock. Every line is output
+#   gate-transition.sh output. Its argv is next_gate3's own values, never the printed line re-split, so a path holding a
+#   space stays one argument. GATE3-QUEUED: <idx> (...) names a gate in flight (OPEN or LEFT, with its nonce) or a start
+#   in progress. Every other story's `next:` line follows, and this story's own line too unless it started. A gate-3 run
+#   begun by hand is not covered by the lock. Every line is output
 #   only: exits are unchanged. `--next-gate3 <N> --transcript-dir <dir>` starts the first line the same way (gate-transition.sh close).
-# FREEZE-CHECK. `--freeze-check <worktree> <pinned sha>`: exit 0 `FREEZE-HELD` when the worktree's HEAD is the pinned sha, or
-#   `FREEZE-HELD records-only <HEAD>` when HEAD's parent is the pinned sha and `record-only-diff.sh paths` over
-#   pinned..HEAD finds every path a record; otherwise exit 1 `FREEZE-VOID: <reason>`. Usage errors exit 2.
+# FREEZE-CHECK. `--freeze-check <worktree> <pinned sha>`: exit 0 `FREEZE-HELD` when the worktree's HEAD is the pinned sha (decided
+#   before the project root is resolved, so no root is needed), or
+#   `FREEZE-HELD records-only <HEAD>` when the pinned sha is an ancestor of HEAD and ONE `git diff --raw` pinned..HEAD
+#   (any number of commits) changes only fz_accepted's records of the story's sprint <N> (regular, non-collectable files
+#   under docs/reviews/s<N>/, test-results/s<N>/ or test-results/s<N>-<name>/, a flat test-results/s<N>-<name>, or a
+#   sprint-status.yaml): <N> is the one s<N> whose
+#   gate-transition plans' `worktree:` (resolved from the root) is this worktree, none or two is FREEZE-VOID. Otherwise exit 1
+#   `FREEZE-VOID: <reason>`, naming the first path outside the set or the failed condition. Usage errors exit 2.
 #   THE LEAD'S RE-RUN. `--check-serial <file> --gate qa [--story <f>] --lead-range <seat base> <go-signal>` is the
 #   same check run by the lead on its own inputs (implementation.md, "The lead re-runs a serial QA's check"), so a
 #   seat's SERIAL-OK binds nothing it chose. The base is the `dispatch:` line of the story's LEAD RECORD,
 #   `<git common dir>/ai-dlc/stories/s<N>-<story-index>` (<story-index> by rec_idx_ok: any index the lead dispatches
-#   under, letters and slugs included, never `/`, `.` or a leading `-`; one file per story, plain `key: value` lines, every reader
-#   and writer through lead_record_path / lead_record_put / lead_record_get), named from the review's own verified
+#   under, letters and slugs included, never `/`, `.` or a leading `-`; one file per story, plain `key: value` lines; path and format live in
+#   lead_record_path / lead_record_put / lead_record_get, dispatch-story.sh appends worktree:/deliverable: lines and
+#   validate-held-stories.sh reads the files directly), named from the review's own verified
 #   slot and index and written once at dev dispatch by `--record-dispatch s<N>-<story-index> <sha>` (a second call
 #   keeps the first value, `RECORD-KEPT:`). With a record, <seat base> is never read. With none (a story dispatched
 #   before the record existed, or a missed write), stdout carries exactly one
@@ -902,6 +914,9 @@ next_gate3() {
     fi
     printf 'next: scripts/ai-dlc/gate-transition.sh %s 3 %s-C %s --base %s --sprint %s --story-file %s --transcript-dir <transcript dir>\n' \
       "$ng_i_" "$ng_px_" "$ng_wt_" "$ng_b_" "$ng_n_" "$ng_sf_"
+    # g3_run's argv, as the values themselves (one tab-separated row per line; `-` for no --pass), never the line re-split.
+    ng_pk_=-; [ -z "$ng_px_" ] || ng_pk_="$((NG3K + 1))"
+    [ -z "${NG3_ROWS:-}" ] || printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$ng_i_" "$ng_pk_" "$ng_wt_" "$ng_b_" "$ng_n_" "$ng_sf_" >> "$NG3_ROWS"
   done
 }
 # mrs_next_gate3 <review file>: after a MERGED: or SERIAL-OK: line, the NEXT-GATE3 lines for the sprint the review path
@@ -956,6 +971,15 @@ g3_unlock() { # releases the start lock only when this process owns it
 g3_run() {
   g3_l_="${1#next: scripts/ai-dlc/gate-transition.sh }"; g3_l_="${g3_l_% --transcript-dir <transcript dir>}"
   g3_i_="${g3_l_%% *}"; G3O=queued
+  # The argv is next_gate3's own values (its NG3_ROWS row for this story), so a path holding a space stays one argument.
+  g3_v_=""
+  if [ -n "${NG3_ROWS:-}" ] && [ -f "$NG3_ROWS" ]; then
+    while IFS="$TAB" read -r g3_ri_ g3_rk_ g3_rw_ g3_rb_ g3_rn_ g3_rs_; do
+      [ "$g3_ri_" = "$g3_i_" ] || continue
+      g3_v_=1; break
+    done < "$NG3_ROWS"
+  fi
+  if [ -z "$g3_v_" ]; then printf 'GATE3-QUEUED: %s (no NEXT-GATE3 values for it)\n' "$g3_i_"; return 0; fi
   g3_ck_="$AI_DLC_SELF_DIR/gate-checkpoint.sh"; g3_ld_=""
   if [ -f "$g3_ck_" ]; then g3_ld_="$(bash "$g3_ck_" --root "$ROOT" ledger-dir 2> /dev/null < /dev/null)" || g3_ld_=""; fi
   if [ -z "$g3_ld_" ]; then printf 'GATE3-QUEUED: %s (the gate ledger is unreadable)\n' "$g3_i_"; return 0; fi
@@ -966,7 +990,9 @@ g3_run() {
   if [ -n "$g3_b_" ]; then
     printf 'GATE3-QUEUED: %s (gate %s in flight, %s)\n' "$g3_i_" "${g3_b_#* }" "${g3_b_%% *}"
   else
-    set -f; set -- $g3_l_; set +f
+    set -- "$g3_ri_" 3
+    [ "$g3_rk_" = - ] || set -- "$@" --pass "$g3_rk_"
+    set -- "$@" -C "$g3_rw_" --base "$g3_rb_" --sprint "$g3_rn_" --story-file "$g3_rs_"
     g3_o_="$(cd "$ROOT" && AI_DLC_PROJECT_ROOT="$ROOT" bash "$AI_DLC_SELF_DIR/gate-transition.sh" "$@" --transcript-dir "$TDIR" 2>&1 < /dev/null)"; g3_rc_=$?
     if [ "$g3_rc_" = 0 ]; then G3O=started; printf 'GATE3-STARTED: %s\n' "$g3_i_"
     else G3O=refused; printf 'GATE3-REFUSED: %s rc=%s\n' "$g3_i_" "$g3_rc_"; fi
@@ -978,6 +1004,7 @@ g3_run() {
 # g3_pop <sprint>: gate-transition.sh close and --next-gate3 with --transcript-dir. The first NEXT-GATE3 line is started
 # (g3_run) once mrs_persist_do lets it; the other lines follow, and every line follows a queued or unpersisted start.
 g3_pop() {
+  NG3_ROWS="$T/ng3-rows"; : > "$NG3_ROWS"
   g3_all_="$(next_gate3 "$1" 2> /dev/null < /dev/null)" || g3_all_=""
   g3_first_=""; g3_rest_=""
   while IFS= read -r g3_x_; do
@@ -995,7 +1022,7 @@ EOF
     return 0
   fi
   g3_run "$g3_first_"
-  if [ "$G3O" = queued ]; then printf '%s\n' "$g3_first_"; fi
+  if [ "$G3O" != started ]; then printf '%s\n' "$g3_first_"; fi
   [ -z "$g3_rest_" ] || printf '%s' "$g3_rest_"
   return 0
 }
@@ -1071,6 +1098,8 @@ EOF
       ps_p_="${ps_e_:3}"
       case "$ps_p_" in
         "docs/reviews/s$ps_n_/"*)
+          case "$ps_p_" in */) ps_bad_="$ps_bad_ $ps_p_"; continue ;; esac
+          [ ! -d "$ps_wt_/$ps_p_" ] || { ps_bad_="$ps_bad_ $ps_p_"; continue; }
           case "${ps_p_##*/}" in *.draft | *.merge-tmp.*) continue ;; esac
           case "${ps_p_##*/}" in *.py | *.sh | *.toml | *.cfg | conftest.py | pytest.ini) ps_bad_="$ps_bad_ $ps_p_"; continue ;; esac
           [ ! -L "$ps_wt_/$ps_p_" ] || { ps_bad_="$ps_bad_ $ps_p_"; continue; }
@@ -1082,95 +1111,17 @@ EOF
   fi
   if [ -n "$ps_why_" ]; then printf 'PERSIST-REFUSED: %s\n' "$ps_why_"; return 1; fi
   if [ "$#" -gt 0 ]; then
-    ps_pre_="$("${ps_git_[@]}" rev-parse HEAD 2> /dev/null < /dev/null)"
-    if ps_o_="$("${ps_git_[@]}" add -- "$@" 2>&1 < /dev/null && "${ps_git_[@]}" commit -q --only -m "records: story $ps_i_ gate 1 and gate 2 review records" -- "$@" 2>&1 < /dev/null)"; then :
-    else
-      "${ps_git_[@]}" reset -q -- "$@" > /dev/null 2>&1 < /dev/null
-      printf 'PERSIST-REFUSED: commit failed: %s\n' "$(printf '%s\n' "$ps_o_" | sed -n '1p')"
-      return 1
-    fi
-    ps_new_="$("${ps_git_[@]}" rev-parse HEAD 2> /dev/null < /dev/null)"
-    printf 'PERSISTED: %s sha=%s parent=%s paths=%s\n' "$ps_i_" "$ps_new_" "$ps_pre_" "$#"
-  fi
-  ps_d_="$ROOT/_bmad-output/implementation-artifacts/s$ps_n_/gate-transition"
-  [ -d "$ps_d_" ] || return 1
-  ps_i_=""
-  for ps_f_ in "$ps_d_"/*-g2-p*.plan; do
-    [ -f "$ps_f_" ] || continue
-    ps_c_="${ps_f_##*/}"; ps_c_="${ps_c_%-g2-p*.plan}"
-    ps_c2_="$ps_c_"; ps_c3_="$ps_c_"
-    case "$ps_c_" in *-*) ps_c2_="${ps_c_%%-*}.${ps_c_#*-}" ;; esac
-    case "$ps_c_" in *.*) ps_c3_="${ps_c_%%.*}-${ps_c_#*.}" ;; esac
-    case "$ps_st_" in "$ps_c_" | "$ps_c2_" | "$ps_c3_") ps_i_="$ps_c_"; break ;; esac
-  done
-  [ -n "$ps_i_" ] || { printf 'PERSIST-DEFERRED: %s waiting for qa\n' "$ps_st_"; return 1; }
-  ng3_newest "$ps_d_" "$ps_i_" 2
-  ps_2p_="$NG3P"; ps_2k_="$NG3K"
-  ng3_get "$ps_2p_" worktree && [ -n "$NG3V" ] || { printf 'PERSIST-REFUSED: %s names no worktree\n' "$ps_2p_"; return 1; }
-  ps_wt_="$NG3V"
-  ng3_get "$ps_2p_" gate || NG3V=""; ps_g2_="$NG3V"
-  ng3_g1 "$ps_d_" "$ps_i_"
-  if [ "$ng_nf_" -gt 1 ]; then printf 'PERSIST-REFUSED: gate-1 plans of %s sit under more than one index form\n' "$ps_i_"; return 1; fi
-  ps_g1_=""
-  if [ "$ng_nf_" = 1 ]; then ng3_get "$ng_1p_" gate || NG3V=""; ps_g1_="$NG3V"; fi
-  # Each gate's record is a `gate: skip` plan or its review file, worktree first, else the root (ng3_reads' order).
-  ps_rels_=""; ps_wait_=""
-  if [ "$ps_g2_" != skip ]; then
-    ps_sx_=""; [ "$ps_2k_" -ge 2 ] && ps_sx_="-p$ps_2k_"
-    ps_r_="docs/reviews/s$ps_n_/$ps_i_-qa-validation$ps_sx_.md"
-    if [ -f "$ps_wt_/$ps_r_" ] || [ -f "$ROOT/$ps_r_" ]; then ps_rels_="$ps_rels_$ps_r_
-"; else ps_wait_="qa"; fi
-  fi
-  if [ "$ps_g1_" != skip ]; then
-    ps_r_=""
-    if [ "$ng_nf_" = 1 ] && [ "$ps_g1_" = 1 ]; then
-      ps_sx_=""; [ "$ng_1k_" -ge 2 ] && ps_sx_="-p$ng_1k_"
-      ps_r_="docs/reviews/s$ps_n_/$ng_1i_-code-review$ps_sx_.md"
-    fi
-    if [ -n "$ps_r_" ] && { [ -f "$ps_wt_/$ps_r_" ] || [ -f "$ROOT/$ps_r_" ]; }; then ps_rels_="$ps_rels_$ps_r_
-"; else ps_wait_="${ps_wait_:+$ps_wait_ and }code-review"; fi
-  fi
-  [ -z "$ps_wait_" ] || { printf 'PERSIST-DEFERRED: %s waiting for %s\n' "$ps_i_" "$ps_wait_"; return 1; }
-  ps_why_=""
-  while IFS= read -r ps_r_; do
-    [ -n "$ps_r_" ] || continue
-    [ -f "$ps_wt_/$ps_r_" ] || { ps_why_="$ROOT/$ps_r_ is not in the frozen worktree $ps_wt_"; break; }
-  done <<EOF
-$ps_rels_
-EOF
-  ps_git_=(git --no-replace-objects -C "$ps_wt_")
-  if [ -z "$ps_why_" ]; then
-    "${ps_git_[@]}" rev-parse --git-dir > /dev/null 2>&1 < /dev/null || ps_why_="$ps_wt_ is not a git worktree"
-  fi
-  if [ -z "$ps_why_" ]; then
-    ps_lk_="$("${ps_git_[@]}" rev-parse --git-path index.lock 2> /dev/null < /dev/null)"
-    case "$ps_lk_" in /*) ;; *) ps_lk_="$ps_wt_/$ps_lk_" ;; esac
-    [ ! -e "$ps_lk_" ] || ps_why_="$ps_lk_ exists in the frozen worktree $ps_wt_"
-  fi
-  # The persist set: every changed or untracked record path under docs/reviews/s<N>/ (record-only-diff.sh's partition:
-  # a collectable *.py *.sh *.toml *.cfg conftest.py pytest.ini or a symlink is no record), without drafts and merge temps.
-  set --
-  if [ -z "$ps_why_" ]; then
-    "${ps_git_[@]}" status --porcelain=v1 -z --no-renames --untracked-files=all > "$T/ps-status" 2> /dev/null < /dev/null \
-      || ps_why_="git status failed in $ps_wt_"
-  fi
-  ps_bad_=""
-  if [ -z "$ps_why_" ]; then
-    while IFS= read -r -d '' ps_e_; do
-      ps_p_="${ps_e_:3}"
-      case "$ps_p_" in
-        "docs/reviews/s$ps_n_/"*)
-          case "${ps_p_##*/}" in *.draft | *.merge-tmp.*) continue ;; esac
-          case "${ps_p_##*/}" in *.py | *.sh | *.toml | *.cfg | conftest.py | pytest.ini) ps_bad_="$ps_bad_ $ps_p_"; continue ;; esac
-          [ ! -L "$ps_wt_/$ps_p_" ] || { ps_bad_="$ps_bad_ $ps_p_"; continue; }
-          set -- "$@" "$ps_p_" ;;
-        *) ps_bad_="$ps_bad_ $ps_p_" ;;
-      esac
-    done < "$T/ps-status"
-    [ -z "$ps_bad_" ] || ps_why_="the frozen worktree $ps_wt_ holds a change that is no review record:$ps_bad_"
-  fi
-  if [ -n "$ps_why_" ]; then printf 'PERSIST-REFUSED: %s\n' "$ps_why_"; return 1; fi
-  if [ "$#" -gt 0 ]; then
+    # A live gate of this story (busy's nonce on one of its g3 plans) or an unreadable ledger: no commit under it.
+    ps_ck_="$AI_DLC_SELF_DIR/gate-checkpoint.sh"; ps_bz_=""
+    if [ ! -f "$ps_ck_" ] || ! ps_bz_="$(bash "$ps_ck_" --root "$ROOT" busy 2> /dev/null < /dev/null)"; then ps_bz_="UNREADABLE"; fi
+    case "$ps_bz_" in
+      '') ;;
+      'OPEN unknown' | UNREADABLE) printf 'GATE3-QUEUED: %s (the gate ledger is unreadable)\n' "$ps_i_"; return 1 ;;
+      *) for ps_f_ in "$ps_d_/$ps_i_-g3-p"*.plan; do
+           [ -f "$ps_f_" ] && ng3_get "$ps_f_" nonce && [ "$NG3V" = "${ps_bz_#* }" ] || continue
+           printf 'GATE3-QUEUED: %s (gate %s in flight, %s)\n' "$ps_i_" "${ps_bz_#* }" "${ps_bz_%% *}"; return 1
+         done ;;
+    esac
     ps_pre_="$("${ps_git_[@]}" rev-parse HEAD 2> /dev/null < /dev/null)"
     if ps_o_="$("${ps_git_[@]}" add -- "$@" 2>&1 < /dev/null && "${ps_git_[@]}" commit -q --only -m "records: story $ps_i_ gate 1 and gate 2 review records" -- "$@" 2>&1 < /dev/null)"; then :
     else
@@ -1199,6 +1150,7 @@ mrs_persist_start() {
   esac
   mrs_persist_do "$ps_n_" "$ps_st_" || { mrs_next_gate3 "$ps_rf_"; return 0; }
   # START: the story's own NEXT-GATE3 line.
+  NG3_ROWS="$T/ng3-rows"; : > "$NG3_ROWS"
   ps_all_="$(next_gate3 "$ps_n_" 2> /dev/null < /dev/null)" || ps_all_=""
   ps_line_=""
   while IFS= read -r ps_x_; do
@@ -1213,11 +1165,14 @@ EOF
     return 0
   fi
   g3_run "$ps_line_"
-  if [ "$G3O" = queued ]; then
-    while IFS= read -r ps_x_; do case "$ps_x_" in 'next: '*) printf '%s\n' "$ps_x_" ;; esac; done <<EOF
+  # Every other story's line follows; this story's own line only when its start queued or refused.
+  while IFS= read -r ps_x_; do
+    case "$ps_x_" in
+      'next: '*) [ "$ps_x_" != "$ps_line_" ] || [ "$G3O" != started ] || continue; printf '%s\n' "$ps_x_" ;;
+    esac
+  done <<EOF
 $ps_all_
 EOF
-  fi
   return 0
 }
 # rec_idx_ok <idx>: 0 when <idx> may key a lead record, its own grammar beside idx_ok: any story index the lead
@@ -1228,8 +1183,8 @@ rec_idx_ok() {
   case "$1" in '' | -* | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]*) return 1 ;; esac
 }
 # THE LEAD RECORD (header: CHECK-SERIAL, THE LEAD'S RE-RUN): one file per story, `<git common dir>/ai-dlc/stories/<name>`,
-# <name> `s<N>-<story-index>`, plain `key: value` lines. Every writer and reader of the directory goes through these
-# three helpers, so its path and format live here once. lead_record_path <repo or dir> <name> -> the path (0), or 1
+# <name> `s<N>-<story-index>`, plain `key: value` lines. Its path and format live in these three helpers;
+# dispatch-story.sh appends worktree:/deliverable: lines and validate-held-stories.sh reads the files directly. lead_record_path <repo or dir> <name> -> the path (0), or 1
 # when <name> is not `s<digits>-<index>` (<index> by rec_idx_ok) or git names no common dir there.
 lead_record_path() {
   case "$2" in s[0-9]*-?*) ;; *) return 1 ;; esac
@@ -2413,7 +2368,7 @@ CG_NOTE=""
 USAGE="usage: merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file> [--story <f>] [--transcript-dir <dir>] | <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>] | --check-serial <file> --gate code-review|qa [--story <f> --range <base> <frozen>] [--transcript-dir <dir>] | --check-serial <absolute file> --gate qa [--story <f>] --lead-range <seat base> <go-signal sha> | --read-verdict <file> --gate code-review|qa | --next-gate3 <N> [--transcript-dir <dir>] | --freeze-check <worktree> <pinned sha> | --record-dispatch s<N>-<story-index> <sha> | --sprint-dispatched <N> | --record-partition <qa shard-dir> | --record-run <qa shard-dir> [--dir <subdir>] -- <invocation...> | --record-run <serial review file> --frozen <go-signal sha> [--dir <subdir>] -- <invocation...>"
 
 SDIR=""; GATE=""; OUT=""; CHECK=""; CHECK_N=""; CHECK_N_SET=0; SERIAL=""; STORY_F=""; R_BASE=""; R_FROZEN=""; LEAD=0
-SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""; NG3=""; TDIR=""; FZ_WT=""; FZ_SHA=""
+SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""; NG3=""; TDIR=""; FZ_WT=""; FZ_SHA=""; NG3_ROWS=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) awk 'NR > 1 && /^set -u/ { exit } NR > 1' "$0"; exit 0 ;;
@@ -2464,6 +2419,24 @@ if [ -n "$SD_N" ]; then
   exit 1
 fi
 # ---- --freeze-check (header: FREEZE-CHECK): is the worktree's HEAD still the commit both gates judged.
+# fz_accepted <sprint N> <new mode> <path>: 0 when one changed path is a record the freeze admits. The ONE case list:
+# a regular file or deletion (never mode 120000 or 160000) under docs/reviews/s<N>/, test-results/s<N>/ or
+# test-results/s<N>-<name>/ (<name> non-empty), or a flat test-results/s<N>-<name> with no `/` in <name>, that is not
+# collectable, or one of the two sprint-status.yaml paths.
+fz_accepted() {
+  case "$2" in 120000 | 160000) return 1 ;; esac
+  case "$3" in
+    _bmad-output/implementation-artifacts/sprint-status.yaml | _bmad-output/planning-artifacts/sprint-status.yaml) return 0 ;;
+    "test-results/s$1-"*)
+      case "${3#"test-results/s$1-"}" in '' | /*) return 1 ;; esac
+      case "${3##*/}" in '' | *.py | *.sh | *.toml | *.cfg | conftest.py | pytest.ini) return 1 ;; esac
+      return 0 ;;
+    "docs/reviews/s$1/"* | "test-results/s$1/"*)
+      case "${3##*/}" in '' | *.py | *.sh | *.toml | *.cfg | conftest.py | pytest.ini) return 1 ;; esac
+      return 0 ;;
+  esac
+  return 1
+}
 if [ -n "$FZ_WT" ]; then
   [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3$TDIR$RD_NAME" ] && [ "$LEAD" = 0 ] && [ "$CHECK_N_SET" = 0 ] \
     || refuse "--freeze-check takes no other argument; $USAGE"
@@ -2472,14 +2445,64 @@ if [ -n "$FZ_WT" ]; then
   fz_p_="$(git --no-replace-objects -C "$FZ_WT" rev-parse -q --verify "${FZ_SHA}^{commit}" 2> /dev/null < /dev/null)" \
     || { printf 'FREEZE-VOID: the pinned sha %s does not resolve in %s\n' "$FZ_SHA" "$FZ_WT"; exit 1; }
   if [ "$fz_h_" = "$fz_p_" ]; then printf 'FREEZE-HELD\n'; exit 0; fi
-  fz_q_="$(git --no-replace-objects -C "$FZ_WT" rev-parse -q --verify 'HEAD^' 2> /dev/null < /dev/null)" || fz_q_=""
-  [ "$fz_q_" = "$fz_p_" ] || { printf 'FREEZE-VOID: HEAD %s is not the pinned sha %s and its parent is not either\n' "$fz_h_" "$fz_p_"; exit 1; }
-  fz_ro_="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/record-only-diff.sh"
-  [ -f "$fz_ro_" ] || refuse "--freeze-check: record-only-diff.sh is not beside this script at $fz_ro_"
-  fz_o_="$(bash "$fz_ro_" paths -C "$FZ_WT" docs/reviews/.freeze-check-no-story "$fz_p_" "$fz_h_" 2> /dev/null < /dev/null)"; fz_rc_=$?
-  if [ "$fz_rc_" = 0 ]; then printf 'FREEZE-HELD records-only %s\n' "$fz_h_"; exit 0; fi
-  printf 'FREEZE-VOID: HEAD %s is one commit past the pinned sha %s and it is not records-only (%s)\n' "$fz_h_" "$fz_p_" "${fz_o_:-record-only-diff.sh paths exit $fz_rc_}"
-  exit 1
+fi
+AI_DLC_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
+[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$AI_DLC_SELF_DIR" || true)"
+[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="${CLAUDE_PROJECT_DIR:-}"
+[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$(pwd)" || true)"
+[ -n "$AI_DLC_ROOT" ] || {
+  echo "REFUSED: cannot resolve the project root from ${AI_DLC_SELF_DIR} (no .git or"
+  echo "  .claude/ marker in any parent). Set AI_DLC_PROJECT_ROOT to the repo root."
+  exit 2
+}
+# --- end AI_DLC_ROOT --------------------------------------------------------
+SELF_DIR="$AI_DLC_SELF_DIR"; ROOT="$AI_DLC_ROOT"
+if [ -n "$FZ_WT" ]; then
+  git --no-replace-objects -C "$FZ_WT" merge-base --is-ancestor "$fz_p_" "$fz_h_" > /dev/null 2>&1 < /dev/null; fz_rc_=$?
+  case "$fz_rc_" in
+    0) ;;
+    1) printf 'FREEZE-VOID: HEAD %s does not descend from the pinned sha %s\n' "$fz_h_" "$fz_p_"; exit 1 ;;
+    *) printf 'FREEZE-VOID: git cannot say whether HEAD %s descends from the pinned sha %s (exit %s)\n' "$fz_h_" "$fz_p_" "$fz_rc_"; exit 1 ;;
+  esac
+  # The story's sprint <N>: the one s<N> whose gate-transition plans' `worktree:` (resolved from the root) is this worktree.
+  fz_wp_="$(cd "$FZ_WT" 2> /dev/null && pwd -P)" || { printf 'FREEZE-VOID: %s is not enterable\n' "$FZ_WT"; exit 1; }
+  fz_nl_='
+'
+  fz_hit_="$fz_nl_"; fz_miss_="$fz_nl_"; fz_ns_=" "
+  for fz_f_ in "$ROOT"/_bmad-output/implementation-artifacts/s*/gate-transition/*.plan; do
+    [ -f "$fz_f_" ] || continue
+    fz_s_="${fz_f_%/gate-transition/*}"; fz_s_="${fz_s_##*/}"; fz_s_="${fz_s_#s}"
+    case "$fz_s_" in '' | *[!0-9]*) continue ;; esac
+    ng3_get "$fz_f_" worktree && [ -n "$NG3V" ] || continue
+    case "$fz_miss_" in *"$fz_nl_$NG3V$fz_nl_"*) continue ;; esac
+    case "$fz_hit_" in
+      *"$fz_nl_$NG3V$fz_nl_"*) ;;
+      *) fz_r_="$(cd "$ROOT" 2> /dev/null && cd "$NG3V" 2> /dev/null && pwd -P)" || fz_r_=""
+         if [ -n "$fz_r_" ] && [ "$fz_r_" = "$fz_wp_" ]; then fz_hit_="$fz_hit_$NG3V$fz_nl_"; else fz_miss_="$fz_miss_$NG3V$fz_nl_"; continue; fi ;;
+    esac
+    case "$fz_ns_" in *" $fz_s_ "*) ;; *) fz_ns_="$fz_ns_$fz_s_ " ;; esac
+  done
+  set -f; set -- $fz_ns_; set +f
+  case "$#" in
+    1) fz_n_="$1" ;;
+    0) printf 'FREEZE-VOID: no gate-transition plan under %s names the worktree %s, so its sprint is unknown\n' "$ROOT/_bmad-output/implementation-artifacts" "$fz_wp_"; exit 1 ;;
+    *) printf 'FREEZE-VOID: gate-transition plans of more than one sprint (%s) name the worktree %s\n' "$*" "$fz_wp_"; exit 1 ;;
+  esac
+  # ONE diff pinned..HEAD, whatever the chain length: every changed path inside fz_accepted's set.
+  fz_tab_=$'\t'
+  fz_o_="$(git --no-replace-objects -c core.quotePath=false -C "$FZ_WT" diff --raw --no-renames "$fz_p_" "$fz_h_" 2> /dev/null < /dev/null)" \
+    || { printf 'FREEZE-VOID: git diff %s %s failed in %s\n' "$fz_p_" "$fz_h_" "$FZ_WT"; exit 1; }
+  while IFS= read -r fz_l_; do
+    [ -n "$fz_l_" ] || continue
+    fz_m_="${fz_l_%%"$fz_tab_"*}"; fz_x_="${fz_l_#*"$fz_tab_"}";fz_m_="${fz_m_#:* }"; fz_m_="${fz_m_%% *}"
+    fz_accepted "$fz_n_" "$fz_m_" "$fz_x_" && continue
+    printf 'FREEZE-VOID: HEAD %s is past the pinned sha %s and %s (mode %s) is no record of sprint %s\n' "$fz_h_" "$fz_p_" "$fz_x_" "$fz_m_" "$fz_n_"
+    exit 1
+  done <<EOF
+$fz_o_
+EOF
+  printf 'FREEZE-HELD records-only %s\n' "$fz_h_"; exit 0
 fi
 [ -z "$TDIR" ] || [ -n "$NG3$SERIAL" ] || { [ -n "$SDIR" ] && [ -n "$OUT" ] && [ -z "$CHECK$RV" ]; } \
   || refuse "--transcript-dir is read only by the merge, --check-serial and --next-gate3; $USAGE"
@@ -2567,18 +2590,6 @@ TAB="$(printf '\t')"
 NL_='
 '
 
-AI_DLC_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
-[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$AI_DLC_SELF_DIR" || true)"
-[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="${CLAUDE_PROJECT_DIR:-}"
-[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$(pwd)" || true)"
-[ -n "$AI_DLC_ROOT" ] || {
-  echo "REFUSED: cannot resolve the project root from ${AI_DLC_SELF_DIR} (no .git or"
-  echo "  .claude/ marker in any parent). Set AI_DLC_PROJECT_ROOT to the repo root."
-  exit 2
-}
-# --- end AI_DLC_ROOT --------------------------------------------------------
-SELF_DIR="$AI_DLC_SELF_DIR"; ROOT="$AI_DLC_ROOT"
 GATE_MD=""
 for c in "$ROOT/.claude/skills/ai-dlc/steps/gate-validation.md" "$ROOT/core/skills/ai-dlc/steps/gate-validation.md"; do
   [ -r "$c" ] && { GATE_MD="$c"; break; }

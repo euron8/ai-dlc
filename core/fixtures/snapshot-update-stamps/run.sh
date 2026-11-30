@@ -21,6 +21,8 @@
 #              refuses what the validator refuses and nothing else
 #   OLDLINE    a FUTURE stamp already in the snapshot is not re-judged when an unrelated line is
 #              added -> exit 0 (only the added lines are the payload)
+#   PAYLOADDUP a second copy of the already-present future-stamped line is payload (counted per occurrence) -> exit 1, FUTURE, file unchanged;
+#              OLDLINE is its near-miss (an unrelated line leaves the old one unjudged)
 #   AMBIG      a target matching zero or two lines, a wrong cell count -> exit 2, file unchanged
 #              (three cells: AMBIG-zero, AMBIG-two, AMBIG-cells)
 #   NOVAL      the program copied without its sibling validator -> exit 2, file unchanged
@@ -319,6 +321,13 @@ cell() {
       drive "$pr" "$s" --activity "$T_OK unrelated"
       if [ "$RC" = 0 ] && grep -qF "$T_OK unrelated" "$s"; then return 0; fi
       CELL_MSG="rc=$RC $OUT"; return 1 ;;
+    PAYLOADDUP)
+      # The payload is counted per occurrence: a second copy of a line the old file holds once IS added. The seeded stale line is
+      # in the file once; adding it again is refused (FUTURE, exit 1, unchanged); adding a differently-worded line is the near-miss.
+      s="$(seed "$WORK/$t-payloaddup" 0)"; cs="$(cksum < "$s")"
+      drive "$pr" "$s" --activity "2026-10-25T23:59Z an old line already carrying a future stamp"
+      if [ "$RC" = 1 ] && grep -q '^FUTURE ' <<<"$OUT" && [ "$(cksum < "$s")" = "$cs" ]; then return 0; fi
+      CELL_MSG="rc=$RC,changed=$([ "$(cksum < "$s")" = "$cs" ] && echo no || echo yes)"; return 1 ;;
     ESTIMATED)
       # NOW is 21:33:20Z: (i) and (ii) read 1180 s ahead, (iii) 1200 s behind, (iv) 280 s ahead (inside the slack).
       s="$(seed "$WORK/$t-estimated" 0)"
@@ -854,6 +863,7 @@ if cell FUTUREROW "$PROG" ship; then ok "FUTUREROW: a future dispatched-at is re
 if cell MALFORMED "$PROG" ship; then ok "MALFORMED: \`T21:2xZ\` is refused, file unchanged"; else bad "MALFORMED: $CELL_MSG"; fi
 if cell NEARMISS "$PROG" ship; then ok "NEARMISS: the declared placeholder and a \`~\` approximation are written"; else bad "NEARMISS: $CELL_MSG"; fi
 if cell OLDLINE "$PROG" ship; then ok "OLDLINE: a future stamp already in the file is not re-judged"; else bad "OLDLINE: $CELL_MSG"; fi
+if cell PAYLOADDUP "$PROG" ship; then ok "PAYLOADDUP: a second copy of a line already in the file is part of the payload and is judged"; else bad "PAYLOADDUP: $CELL_MSG"; fi
 for c in zero two cells; do
   if cell "AMBIG-$c" "$PROG" ship; then ok "AMBIG/$c: refused with exit 2, file unchanged"; else bad "AMBIG/$c: $CELL_MSG"; fi
 done

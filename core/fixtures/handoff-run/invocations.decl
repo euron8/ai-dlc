@@ -1,0 +1,9 @@
+# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The subject's starts are
+# the 3 cli cells of cells.decl; every other drive is in process. The handoff-run.sh inproc row counts the fx_inproc
+# passes (one per inproc_run of handoff_run_main); the ai-dlc-continue.sh row counts the two guard drives (the W5
+# allow and its unpushed twin). `*` is run.sh and the 3 cli starts.
+4 *
+3 core/scripts/handoff-run.sh
+0 core/hooks/ai-dlc-continue.sh
+12 inproc:core/scripts/handoff-run.sh
+2 inproc:core/hooks/ai-dlc-continue.sh

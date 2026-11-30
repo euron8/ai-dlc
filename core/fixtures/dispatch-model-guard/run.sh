@@ -2698,6 +2698,73 @@ IFS="$_old_ifs"
 SD_OPEN="$(sd_cell "$(mk_hooks_copy sd-open)" sdbad)"
 [ "$SD_OPEN" = "allow:1:-" ] && ok "SHARD-DIR sdopen: no merge reachable -> '$SD_OPEN' (fail open; sdbad denies with one)" \
   || bad "SHARD-DIR sdopen: no merge reachable -> '$SD_OPEN', expected 'allow:1:-'"
+# --- THE PARTY SEAT DENY: A SEAT DISPATCH WHOSE LEDGER ROW THE PARTY JOIN WOULD REFUSE ---------------------------
+# Every cell is a NESTED dispatch (agent_id set) bound to the `defok` definition through subagent_type and session
+# s-dmg-1, so the role is derived with no `team-roles/` token. Each cell is `<decision>:<rows>:<shard>:<mark_file>`,
+# the decision read literally (`none` when the hook printed nothing); `-:-` when no row was written.
+#   psfire  a pointer prompt naming party-mode/s324/stories-defok-1.md mid-line, no Brief:, no mark, no shard -> deny, no row
+#   pscx    the same with the per-group cross seat stories-defok-cross-2.md -> deny, no row
+#   psrerun Brief: expanded to a brief carrying the seat's --mark line and `shard: 1` -> mark_file set, shard null, allowed
+#   psdisp  a round dispatcher (role defok) naming other seats' paths -> allowed;  psnorole  the same with no role -> allowed
+#   psrem   a remediator brief whose `revised-seats:` lists seat paths -> allowed
+#   psunsh  unsharded stories-5-9-defok.md and retro-defok.md tokens -> allowed
+#   psbig   Brief: naming a brief over 16384 bytes (expansion adds nothing) -> fail open, allowed
+#   psshard a valid `shard: 3/18 3` and no mark -> allowed
+PS_AID="a0fedcba987654321"
+PS_SEAT='/g/_bmad-output/party-mode/s324/stories-defok-1.md'
+mkdir -p "$CONSUMER/_bmad-output/planning-artifacts/rounds/stories-party"
+printf 'Your seat: defok.\nshard: 1\nRun `/g/scripts/ai-dlc/wait-for-deliverable.sh --mark %s stories defok 1 findings=0`.\n' "$PS_SEAT" \
+  > "$CONSUMER/_bmad-output/planning-artifacts/rounds/stories-party/defok-1.brief"
+{ printf 'Deliverable: %s\n' "$PS_SEAT"; awk 'BEGIN { for (i = 0; i < 400; i++) print "padding line of the oversized seat brief, x" }'; } \
+  > "$CONSUMER/_bmad-output/planning-artifacts/rounds/stories-party/big.brief"
+psj() { # psj <prompt> [no-role] -> a nested dispatch, bound to defok unless a second argument is given
+  if [ -n "${2-}" ]; then
+    jq -nc --arg p "$1" --arg a "$PS_AID" '{session_id:"s-dmg-1",agent_id:$a,tool_name:"Agent",tool_input:{name:"ps",prompt:$p}}'
+  else
+    jq -nc --arg p "$1" --arg a "$PS_AID" '{session_id:"s-dmg-1",agent_id:$a,tool_name:"Agent",tool_input:{name:"ps",subagent_type:"defok",prompt:$p}}'
+  fi
+}
+PSOUT=""
+pscell() { # pscell <json> -> "<decision>:<rows>:<shard>:<mark_file>"; sets PSOUT
+  local d n m
+  rm -f "$LEDGER"
+  PSOUT="$(printf '%s' "$1" | CLAUDE_PROJECT_DIR="$CONSUMER" dgrun "$HOOK" 2>/dev/null)"
+  d="$(jq -r '.hookSpecificOutput.permissionDecision // "none"' <<<"$PSOUT" 2>/dev/null)"; [ -n "$d" ] || d=none
+  n="$(wc -l < "$LEDGER" 2>/dev/null | tr -d ' ')"; n="${n:-0}"
+  if [ "$n" = 1 ]; then m="$(jq -r '"\(.shard):\(.mark_file)"' "$LEDGER" 2>/dev/null)"; else m="-:-"; fi
+  printf '%s' "$d:$n:$m"
+}
+PS_FIRE="Your complete brief is the file /g/_bmad-output/planning-artifacts/rounds/stories-party/defok-1.brief . Read it and do the work. Deliverable: $PS_SEAT"
+PS_CX="Your complete brief is the file /g/_bmad-output/planning-artifacts/rounds/stories-party/defok-cross-2.brief . Read it. Deliverable: /g/_bmad-output/party-mode/s324/stories-defok-cross-2.md"
+PS_RERUN='Brief: _bmad-output/planning-artifacts/rounds/stories-party/defok-1.brief'
+PS_DISP='You dispatch the stories round. Seats: /g/_bmad-output/party-mode/s324/stories-sm-1.md, /g/_bmad-output/party-mode/s324/stories-tea-1.md, /g/_bmad-output/party-mode/s324/stories-sm-cross.md'
+PS_REM="Your operating contract is \`.claude/team-roles/remediator.md\`. Read it first.
+revised-seats: /g/_bmad-output/party-mode/s324/stories-defok-1.md, /g/_bmad-output/party-mode/s324/stories-defok-2.md
+Do the work."
+PS_UNSH='Write /g/_bmad-output/party-mode/s324/stories-5-9-defok.md and then /g/_bmad-output/party-mode/s324/retro-defok.md.'
+PS_BIG="Brief: _bmad-output/planning-artifacts/rounds/stories-party/big.brief
+Deliverable: $PS_SEAT"
+PS_SHARD="Deliverable: $PS_SEAT
+shard: 3/18 3"
+# The fire cell runs outside any $( ), so PSOUT (the reason's carrier) survives; its value goes through a file.
+pscell "$(psj "$PS_FIRE")" > "$WORK/ps-fire.cell"; PS_FIRE_OUT="$PSOUT"
+PS_V_FIRE=""; read -r PS_V_FIRE < "$WORK/ps-fire.cell" || true
+PS_TIP="psfire=$PS_V_FIRE;pscx=$(pscell "$(psj "$PS_CX")");psrerun=$(pscell "$(psj "$PS_RERUN")");psdisp=$(pscell "$(psj "$PS_DISP")");psnorole=$(pscell "$(psj "$PS_DISP" x)");psrem=$(pscell "$(psj "$PS_REM" x)");psunsh=$(pscell "$(psj "$PS_UNSH")");psbig=$(pscell "$(psj "$PS_BIG")");psshard=$(pscell "$(psj "$PS_SHARD")")"
+PS_WANT='psfire=deny:0:-:-;pscx=deny:0:-:-;psrerun=allow:1:null:party-mode/s324/stories-defok-1.md;psdisp=allow:1:null:null;psnorole=none:1:null:null;psrem=allow:1:null:null;psunsh=allow:1:null:null;psbig=allow:1:null:null;psshard=allow:1:3/18 3:null'
+_old_ifs="$IFS"; IFS=';'
+for _c in $PS_WANT; do
+  case ";$PS_TIP;" in
+    *";$_c;"*) ok "PARTY SEAT ${_c%%=*}: '${_c#*=}' (decision:rows:shard:mark_file)" ;;
+    *) bad "PARTY SEAT ${_c%%=*}: expected '${_c#*=}', got vector '$PS_TIP'" ;;
+  esac
+done
+IFS="$_old_ifs"
+case "$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$PS_FIRE_OUT" 2>/dev/null)" in
+  *"party-mode/s324/stories-defok-1.md"*"refused by the party join after the repair runs"*"role: defok"*"Brief: <path>"*"gen-round-briefs.sh --round party"*)
+    ok "PARTY SEAT reason: names the seat, the join's refusal and the role: + Brief: remedy" ;;
+  *) bad "PARTY SEAT reason lacks the seat, the refusal or the remedy: '$(printf '%s' "$PS_FIRE_OUT" | cut -c1-300)'" ;;
+esac
+
 # --- EQUIVALENCE: the guard run as a program answers what the in-process call answers -----------------------------
 # One program start per distinct outcome: a correcting allow (updatedInput set), a deny, and no decision. Each compares
 # stdout, stderr and exit with dgrun's, over the same world with the ledger reset before each run.

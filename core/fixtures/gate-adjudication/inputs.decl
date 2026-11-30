@@ -22,3 +22,5 @@ core/scripts/era-token.sh
 core/scripts/content-seal.sh
 # the carry-forward arms run the subject-file derivations check (--carry-plan, B4(b)) over their own world.
 core/scripts/validate-artifact-derivations.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

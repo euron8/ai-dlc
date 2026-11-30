@@ -34,7 +34,9 @@ follow the worktree-explicit dispatch protocol:
    `dispatch-story.sh s323-3-1 dev/sprint-323/story-3-0` (the index joins its
    parts with `-`, never `.`). `<base>` is the sprint-branch HEAD, or the
    predecessor story's dev branch tip for a by-content dependent story.
-   It checks `gh auth status`, runs
+   It checks `gh auth status`, runs the suite-admission probe when
+   AI_DLC_SUITE_ADMISSION_PROBE is set and no `s<N>-*` record carries `dispatch:`
+   yet (a REFUSED exit 3 goes to the operator; `dispatch-story.sh` header step 1b), runs
    `git worktree add <repo>-s<N>-story-<X> -b dev/sprint-<N>/story-<X> <base>`,
    records that sha as the story's dispatch
    (`scripts/ai-dlc/merge-review-shards.sh --record-dispatch s<N>-<story-index> <base>`),
@@ -206,7 +208,7 @@ the gate on it.
 waits on a dev, NOT how MANY run at once. This is Rule 28's "Split
 dispatch" files axis applied to dev work. Waves follow REAL CONTENT
 DEPENDENCY only. Stories that write one source file run together, each in
-its own worktree, and merge at close in land order; a shared file is not a
+its own worktree, and merge at close; a shared file is not a
 reason to serialize them. A story that depends on a predecessor's content
 (its gate-1 reads the predecessor's output) starts from the predecessor's
 dev BRANCH tip, not after the predecessor merges and gates:
@@ -236,8 +238,7 @@ snapshot-update with --activity).
 
 The wave plan's holds for `needs_tip` edges are the lines printed by
 `scripts/ai-dlc/sprint-status.sh list-edges --holds`, run as printed (each line
-carries `bash scripts/ai-dlc/snapshot-update.sh ...`) and never retyped. Merge-order and gate-ancestry edges go in the wave plan's Land
-order section. Close a hand-written hold for an edge that has a rendered one.
+carries `bash scripts/ai-dlc/snapshot-update.sh ...`) and never retyped. Merge-order edges need no record; gate-ancestry edges are `needs_tip`. Close a hand-written hold for an edge that has a rendered one.
 `validate-held-stories.sh` reports MISSING-HOLD, UNDECLARED-HOLD and
 EDGE-INVALID against the grammar in its header; run the `run:` line it prints
 under the first two.
@@ -267,8 +268,8 @@ re-wording the shared block per dispatch defeats this and forces a
 cold write on each spawn.
 
 **Round-dispatcher brief.** A round that Rule 28 "A wide round is run by
-a round-dispatcher" names goes out through this brief. The lead writes
-each member's brief, verbatim as the step file renders it (its
+a round-dispatcher" names goes out through this brief. Outside a party
+round the lead writes each member's brief, verbatim as the step file renders it (its
 role-contract line when the brief carries one, its `role:` line, which
 the dispatch guard reads under THE ROLE LINE, its `shard:` line and its
 `--mark` line), to
@@ -286,8 +287,10 @@ first; only the tail varies per round.
 
     You are a round-dispatcher. Spawn every member below, the cross
     agent included, with the `Agent` tool, `run_in_background: true`, no `name`, the member's
-    role as `subagent_type` and the bytes of its brief file as
-    `prompt`, in waves exactly as Rule 28 "Waves" and "A rejected
+    role as `subagent_type` and, as `prompt`, the two lines
+    `role: <role>` and `Brief: <brief path>` for a seat brief
+    (`<seat>-<ordinal>.brief`, `<seat>-cross.brief`), otherwise the
+    bytes of its brief file, in waves exactly as Rule 28 "Waves" and "A rejected
     spawn is undelivered" say. Join them with FOREGROUND Bash calls,
     each `timeout: 600000`, never `run_in_background`:
     `AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/wait-for-deliverable.sh --complete [--shard-header <axis>] --since <epoch> --dispatch <agentId> --dispatch <agentId> ... <path>...`
@@ -326,6 +329,13 @@ first; only the tail varies per round.
     <role> <brief path> <deliverable path>
 
 The lead's beat over the return file carries `--dispatch <dispatcher agentId>` (Rule 28, "The round's epoch is written down before wave 1.").
+
+**A party round through this brief.** The lead writes no seat brief by
+hand: `scripts/ai-dlc/gen-round-briefs.sh --round party` with
+`--out-dir _bmad-output/planning-artifacts/s<N>/rounds/<round>` writes
+`<seat>-<ordinal>.brief` and `<seat>-cross.brief` there, in place of
+`<i>.brief`. Each Members line carries the three fields of one
+`members.tsv` row, space-separated, one row per line in its order.
 
 **A repair round through this brief.** A sharded repair round goes out
 through this brief with one remediator brief per part, `Axis: none`, and

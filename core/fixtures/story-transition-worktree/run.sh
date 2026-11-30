@@ -159,6 +159,16 @@ prep t5
 refuse_arm stt-noid t5 "unknown story id" "story-320-9"
 prep t10
 refuse_arm stt-id-none t10 "an id matching no entry (s320-1-3)" "s320-1-3"
+prep t11
+for v in "$IMPL" "$PLAN"; do
+  printf '  story-320-6:\n    status: draft\n    file: %s/story-1-6-a.md\n  story-320-7:\n    status: draft\n    file: %s/story-1-6-a-b.md\n' "$SP" "$SP" >> "$WORK/t11/wt/$v"
+done
+for f in story-1-6-a story-1-6-a-b; do printf -- '---\nstatus: draft\n---\n# Story 1.6\n' > "$WORK/t11/wt/$SP/$f.md"; done
+world_commit "$WORK/t11/wt" two-entries-for-1-6 || exit 2
+head_of "$WORK/t11" > "$WORK/t11/h0"
+refuse_arm stt-id-amb t11 "an id matching two entries (1.6)" "1.6"
+grep -qxF "story-transition.sh: story '1.6' matches more than one entry of the implementation view of $(cd "$WORK/t11/wt" && pwd)" "$WORK/t11/stt-id-amb.out" \
+  && ok "t11 the ambiguous-id refusal names the id and the worktree" || bad "t11 refusal text: $(head -c 300 "$WORK/t11/stt-id-amb.out")"
 
 # --- t6: no --worktree is today's behaviour ---
 W6="$WORK/t6"; world t6; H6="$(head_of "$W6")"

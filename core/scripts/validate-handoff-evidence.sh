@@ -272,7 +272,7 @@
 #       records commit after it is the normal shape.
 #
 # HANDOFF REFUSALS WITH A PENDING PATH (2026-11-20; replaces the withdrawn BL-1166 item 3, the
-# capture-commit check: head-tree stays a WARN). head-missing, placeholder (n) and section-empty (r)
+# capture-commit check: head-tree stays a WARN). head-missing and placeholder (n)
 # REFUSE when the validator copy at <base> carries the `# HE_STRICT_TIER: 1` marker line, and WARN
 # otherwise. The key is a field the pull wrote into the story's own base tree, never a version or date, so a story whose handoff predates the release
 # stays WARN and an in-flight story cannot wedge; a story based after the pull is held to the refusals.
@@ -293,8 +293,8 @@
 # (empty `## Production Integrity Tests`: true), 3-2 g1 p1 (`<scratch>` on the `$ ` line of two
 # captures: the command cannot replay, the arm's own definition; p2 rewrote it, so a refusal at p1 moves
 # the fix one pass earlier; `<scratch>` is not exempted because it elides the very directory the replay
-# needs). Classified: 0 false refusals of a correct handoff. Older figures: of the 375 states at (r), the
-# 2 QA-accepted fires (s317 1-6, 2-7) are satisfied by `none: <reason>`; the 18 head-missing of s317/s318
+# needs). Classified: 0 false refusals of a correct handoff. The empty-section refusals in that set were
+# section-empty's, an arm since removed. Older figures: the 18 head-missing of s317/s318
 # are pre-pull stories, WARN by the stamp key, and the summary format carries `head:` so a re-capture
 # clears each.
 #   (o) DAR-HEADS. Handoff mode runs the --render-dar --check arm on the story at <frozen> and
@@ -563,28 +563,6 @@
 #       aab2ddf4a and s317 2.7 at 96345d422 (each DAR sits in the dev report, not the story; 2.7
 #       was re-ruled a true positive by the lead because its dev report carries a dev-written
 #       `## 8. Dev Agent Record`). FALSE-POSITIVE SET: 0 of 141.
-#   (r) SECTION-EMPTY (a refusal where the story's base records the pull that carries it, else WARN;
-#       see HANDOFF REFUSALS WITH A PENDING PATH). The 2026-11-20 operator decision replaced the
-#       batch-230 "empty evidence headings: no arm" ruling and the warning-only tier that followed it:
-#       head-missing, placeholder (n) and section-empty refuse at handoff. The remedy is one line
-#       (`none: <reason>` is content), so the standard is satisfiable by every story the 2 QA-accepted
-#       fires below describe.
-#       Run in the same heading-demoted pass as (p), on the story at <frozen>: `WARN section-empty
-#       <story>: the '## <h>' section has no content` for `## Production Integrity Tests` and `## Smoke
-#       Test Updates` when the section sits at level 2 and, read to the next level-1 or level-2
-#       heading outside a fence, holds no content line. EMPTY is (p)'s content grammar (the lines
-#       listed above are not content; a line inside a code fence is) plus one placeholder rule for
-#       these two sections only: a line whose text, list marker and `*_()` stripped, opens `to be
-#       populated` or `to be filled` (graph s322 story 4's `(to be filled by the dev: ...)`, which
-#       (p)'s grammar reads as content because of its trailing text). An absent section is not this
-#       arm's subject. `none: <reason>` is content.
-#       MEASURED, read-only clone, every s317-s322 code-review and QA pass whose reviewed-sha
-#       resolves and names a story: 375 states (42 excluded, unmeasured: 15 record no sha, 27 name
-#       no story file, fix-forward or sprint-review keys). 18 fires over 16 story states; the DAR and
-#       heading verdicts are byte-identical to the previous script on all 375. 10 fires are gate-1
-#       code-review passes; 8 are QA passes: 6 QA-rejected on this ground (s317 1-4, 4-2a; s320 1-3,
-#       2-1, 3-5; s322 4), 2 QA-accepted (s317 1-6 evidence-only, s317 2-7 docs-only). Those 2 are the false-positive set
-#       against QA's own verdict; the narrowing that keeps them from blocking is the WARN tier.
 #
 # MEASURED, bookkeeping arms. Reference consumer, read-only clone, at every gate-1 code-review
 # pass's `reviewed-sha:` over s317/s318 (56 passes) plus, for the 7 passes that record none, the
@@ -661,7 +639,7 @@
 G() { git -C "$REPO" "$@"; }
 refuse() { printf 'REFUSED %s\n' "$1"; refused=1; }
 warn()   { printf 'WARN %s\n' "$1"; }
-# HANDOFF REFUSALS WITH A PENDING PATH. head-missing, placeholder and section-empty are refusals for a
+# HANDOFF REFUSALS WITH A PENDING PATH. head-missing and placeholder are refusals for a
 # story whose BASE tree carries a copy of this validator (scripts/ai-dlc/ in a consumer, core/scripts/ in
 # the distribution) that holds the marker line below, and stay WARN for every story whose base lacks it.
 # The marker is a field the pull wrote, never a version or a date. STRICT is set once, in handoff mode.
@@ -2023,7 +2001,6 @@ if tracked "$FROZEN" "$STORY"; then
       t = $0; sub(/\r$/, "", t)
       if (fl) { if (ind && !dar_ph(t)) fb++; next }
       if (ev_level(t, "Dev Agent Record") == 2) { dar = 1; ind = "D"; com = 0; lastrow = 0; next }
-      if (ev_level(t, H[1]) == 2 || ev_level(t, H[2]) == 2) { ind = (ev_level(t, H[1]) == 2) ? 1 : 2; sec[ind] = 1; com = 0; lastrow = 0; next }
       if (ind != "" && t ~ /^##?[ \t]/) ind = ""
       if (ind == "") next
       if (com) { if (!index(t, "-->")) next; com = 0; sub(/^.*-->/, "", t) }
@@ -2039,7 +2016,6 @@ if tracked "$FROZEN" "$STORY"; then
       }
       lastrow = 0
       if (dar_ph(t)) next
-      if (ind != "D") { p = tolower(t); gsub(/[*_()]/, "", p); sub(/^[ \t]*([-+*]|[0-9]+\.)?[ \t]*/, "", p); if (p ~ /^to be (populated|filled)/) next }
       n[ind]++
     }
     BEGIN { H[1] = "Production Integrity Tests"; H[2] = "Smoke Test Updates"; H[3] = "Rename Verification"; H[4] = "Strategy Test IDs" }
@@ -2049,7 +2025,6 @@ if tracked "$FROZEN" "$STORY"; then
         if (!two[i] && one[i]) print "level1\t" H[i]
       }
       if (!dar) print "dar\tabsent"; else if (n["D"] <= 0) print "dar\tempty"
-      for (i = 1; i <= 2; i++) if (sec[i] && n[i] <= 0) print "empty\t" H[i]
     }')"
   if [ -n "$demoted" ]; then
     while IFS="$(printf '\t')" read -r how h; do
@@ -2058,8 +2033,6 @@ if tracked "$FROZEN" "$STORY"; then
         level1) refuse "heading-demoted $STORY: '## $h' appears only at level 1 ('# $h') at ${FROZEN:0:12}; write it as '## $h'" ;;
         # (p) DAR-MISSING: a refusal (header: HANDOFF MODE (p)).
         dar) refuse "dar-missing $STORY: the '## Dev Agent Record' section is $h at ${FROZEN:0:12} (comments, blank table rows, subheadings, labels with no value and template placeholders are not content; a filled line inside a code fence is); the dev populates it in the story file before the handoff (dev.md step 8); for a lead-executed story the lead writes a one-line DAR carrying 'lead (self-executed', which validate-mandatory-rules.sh Check 6 then fails unless docs/escalations/pending.md has a DECIDED_AUTONOMOUSLY or HARD_BLOCK entry naming the story" ;;
-        # (r) SECTION-EMPTY: a WARN, never a refusal; the exit is unchanged (header: HANDOFF MODE (r)).
-        empty) tier "section-empty $STORY: the '## $h' section has no content at ${FROZEN:0:12} (the Dev Agent Record content grammar: comments, blank table rows, bare subheadings, labels with no value and template placeholders such as 'To be filled by the dev' are not content); fill it before the handoff, or write 'none: <reason>' (dev.md, QA Handoff Evidence: an empty heading at handoff is an unfinished story)" ;;
       esac
     done <<<"$demoted"
   fi

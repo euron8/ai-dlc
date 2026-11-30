@@ -195,7 +195,7 @@ paragraph and does not restate it.
 
 **A wide round is run by a round-dispatcher.** An adversarial-pass round of
 two or more members (file, section or subject-axis shards, with its cross
-agent) IS run by ONE round-dispatcher; a one-member adversarial pass is
+agent) IS run by ONE round-dispatcher, outside the requirements and carry-over-evaluation steps; a one-member adversarial pass is
 lead-dispatched. An elicitation round and a sharded party round (seats x
 parts, seats x sections, seats x subject-parts) may be run by ONE
 round-dispatcher. An unsharded party round
@@ -265,6 +265,8 @@ a notification for it reads `failed`, or its meta file reads
 transcript's last message before any re-dispatch, because its members may
 be live. Its In-Flight Teammates row carries the round epoch as
 `dispatched-at`.
+
+**Requirements and carry-over rounds are lead-dispatched.** In the requirements and carry-over-evaluation steps the lead spawns every round's members itself: a party round, an elicitation round, a sharded repair round, an adjudication round and an adversarial pass of any width. No round-dispatcher runs there and no round-return file is written; the lead spawns in waves as "Waves" says, records the round's epoch as below, joins each wave or refill with one beat over the paths it launched and runs the round's join program.
 
 **The round's epoch is written down before wave 1.** Before the first
 wave spawns, the lead records the round's start as an epoch in the

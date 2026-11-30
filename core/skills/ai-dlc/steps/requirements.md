@@ -326,7 +326,8 @@ spec kernel and the PRD as ONE subject. The product brief and `architecture-impa
 outside it: no part, shard or repair covers them.
 **The subject is sharded (Rule 28, "Split dispatch": subject axis), and every sub-pass is
 sharded** — the party round, its repair, elicitation, its repair, every adversarial pass and
-every repair. `_gate-procedures.md` carries the subject case at each of those sites.
+every repair. `_gate-procedures.md` carries the subject case at each of those sites. The lead
+spawns every one of those rounds' members itself, as Rule 28 "Requirements and carry-over rounds are lead-dispatched." says.
 - **The two subject files:** the spec kernel `_bmad-output/specs/s<N>/*/SPEC.md` (exactly one
   match; `partition-subject.sh` refuses zero or two) and `_bmad-output/planning-artifacts/prd.md`.
 - **The base:** `git merge-base <trunk> HEAD`, trunk from `AI_DLC_TRUNK` (default `main`).
@@ -387,6 +388,7 @@ every repair. `_gate-procedures.md` carries the subject case at each of those si
   seat challenges every `architecture_impact: none` line in `architecture-impact.md` (section 4). The round
   is seats x subject-parts (Rule 28, "Split dispatch"), and its seats record findings without
   editing; the party repair applies them (`_gate-procedures.md`, "Validation cycle" item 1).
+  The lead spawns the seats itself; this party round is never run by a round-dispatcher.
 - **source-fidelity check:** where features originate from carry-over items or user
   instructions with specific details, verify those details are preserved and flag any
   generalization (`discovery.md` §5's brief bullet); verify each requirement implements what

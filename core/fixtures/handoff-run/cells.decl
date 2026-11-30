@@ -1,0 +1,8 @@
+# handoff-run's starts of core/scripts/handoff-run.sh (BL-879 grammar). Every other drive is in process: run.sh
+# loads the script (inproc_load) and calls handoff_run_main through inproc_run. One cli cell per distinct CLI outcome,
+# each started as FXCELL=<id> bash "$HR" in eqv() and compared with the in-process call on the same world by stdout,
+# stderr and exit: usage (exit 2), a refused finish before the push (exit 1), blocked (exit 0).
+# ai-dlc-continue.sh is driven in process only (fx_inproc in cont_drive), so it carries no cell.
+cli core/scripts/handoff-run.sh cli-usage
+cli core/scripts/handoff-run.sh cli-refuse
+cli core/scripts/handoff-run.sh cli-blocked

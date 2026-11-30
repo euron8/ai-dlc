@@ -814,6 +814,52 @@ p_cs_docfb "$MERGE" && ok "CS13: a document-mode shard with its whole provenance
   || bad "CS13: (rc=$RC) $(head -3 "$MO")"
 p_cs_docfb_near "$MERGE" && ok "CS14: the same block-less shard beside UNSEALED siblings only, and in stories-fences-p1 beside a SEALED (admitted) sibling with no artifact: -> SKIP, exit 3, as before" \
   || bad "CS14: (rc=$RC) $(head -3 "$MO")"
+# CS15: A NON-REQUIREMENTS ELICITATION SHARD DIR (BL-974 class 1). s<N>/shards/<X>-elicitation/ is read by no merge;
+# --check-shard runs exactly the beat-join's header check on the elicitation axis there. Offender: an adversary-region
+# shard (adversary skill, a verdict) -> REFUSED with the beat-join's own line, exit 2. Near-miss in the SAME dir: a
+# correct elicitation shard -> exactly the one SKIP line naming the check that ran, exit 3. requirements-elicitation/
+# keeps its subject path: the correct shard there reads SHARD-OK or the subject SKIP, never this branch's SKIP.
+p_cs_elicit() {
+  local m="$1" w e r ok=1; w="$(subj_root "$(new_subj_world)")" || return 1
+  e="$w/$SUBJ_PA/s9/shards/ARCHITECTURE-SPINE-elicitation"; r="$w/$SUBJ_PA/s9/shards/requirements-elicitation"
+  mkdir -p "$e" "$r" || return 1
+  sshard "$e" 1 1 1 "" bmad-advanced-elicitation -
+  sshard "$e" 2 1 1 "" ai-dlc-adversary-review EXIT_CONDITION_MET
+  cs "$m" "$e/2.md" 1
+  [ "$RC" -eq 2 ] && [ "$(cat "$MO")" = "REFUSED: $e/2.md declares a verdict; an elicitation shard carries none" ] || ok=0
+  cs "$m" "$e/1.md" 1
+  [ "$RC" -eq 3 ] && [ "$(cat "$MO")" = "SKIP: ARCHITECTURE-SPINE-elicitation is an elicitation shard dir; no merge reads it -- the self-only checks ran and passed (check_header (elicitation axis)); only the subject-dependent artifact/artifact_sha check did not run" ] || ok=0
+  cp "$e/1.md" "$r/1.md" || return 1
+  cs "$m" "$r/1.md" 1
+  { { [ "$RC" -eq 0 ] && has "$MO" "SHARD-OK"; } || { [ "$RC" -eq 3 ] && has "$MO" "the self-only checks ran and passed (check_header, the marker count, the sections: cite-line check"; }; } \
+    && ! has "$MO" "is an elicitation shard dir" || ok=0
+  [ "$ok" = 1 ]
+}
+p_cs_elicit "$MERGE" && ok "CS15: in s9/shards/ARCHITECTURE-SPINE-elicitation/ an adversary-region shard (adversary skill, a verdict) -> --check-shard exit 2 with the beat-join's own elicitation-axis line; a correct elicitation shard beside it -> exit 3, the one SKIP line naming check_header (elicitation axis); requirements-elicitation/ keeps its subject path (SHARD-OK, or the SKIP naming the self-only checks), never this branch" \
+  || bad "CS15: (rc=$RC) $(head -3 "$MO")"
+# CS16/CS17: RESOLVES_DIVERGENCE AGREES BY RECORD (BL-974 class 2). The merge resolves each shard's value by the
+# convergence validator's own rule (resolve-record.sh): a bare name is the record beside the pass in s<N>/, an absolute
+# path is itself. CS16: shard 1 bare, shards 2 and 3 the same record spelled absolute -> merged, the pass carrying
+# shard 1's raw value. CS17 (the twin, one property apart): shard 2 names a DIFFERENT record -> today's refusal.
+rd_set() { awk -v v="$2" '/^SKILL_INVOCATION_PROVENANCE_END/ { print "resolves_divergence: " v } { print }' "$1" > "$1.t" && mv "$1.t" "$1"; }
+p_rd_spell() {
+  local m="$1" d s; d="$(doc_b3_world)" || return 1; s="$(dirname "$(dirname "$d")")"
+  printf 'record\n' > "$s/test-strategy-resolution-p1.md" || return 1
+  rd_set "$d/1.md" test-strategy-resolution-p1.md; rd_set "$d/2.md" "$s/test-strategy-resolution-p1.md"; rd_set "$d/3.md" "$s/test-strategy-resolution-p1.md"
+  run_doc_merge "$m" "$d"
+  [ "$RC" -eq 0 ] && ! has "$MO" "disagrees with another shard" && [ "$(grep '^resolves_divergence:' "$(doc_out_of "$d")")" = "resolves_divergence: test-strategy-resolution-p1.md" ]
+}
+p_rd_other() {
+  local m="$1" d s; d="$(doc_b3_world)" || return 1; s="$(dirname "$(dirname "$d")")"
+  printf 'record\n' > "$s/test-strategy-resolution-p1.md" && printf 'other\n' > "$s/other-resolution-p1.md" || return 1
+  rd_set "$d/1.md" test-strategy-resolution-p1.md; rd_set "$d/2.md" "$s/other-resolution-p1.md"; rd_set "$d/3.md" "$s/test-strategy-resolution-p1.md"
+  run_doc_merge "$m" "$d"
+  doc_refused_clean "REFUSED: $d/2.md resolves_divergence disagrees with another shard" "$d" && ! has "$MO" "$d/3.md resolves_divergence"
+}
+p_rd_spell "$MERGE" && ok "CS16: resolves_divergence spelled bare in shard 1 and absolute in shards 2-3, one record -> merged, the pass carrying shard 1's value" \
+  || bad "CS16: (rc=$RC) $(head -3 "$MO")"
+p_rd_other "$MERGE" && ok "CS17: shard 2's resolves_divergence names a different record -> REFUSED 'resolves_divergence disagrees with another shard' for 2.md only, no pass written" \
+  || bad "CS17: (rc=$RC) $(head -3 "$MO")"
 p_cs_flags() { # --check-shard-dir and --check-shard are two modes, told apart in both directions in one world.
   # (a) --check-shard-dir on a dir holding a shard --check-shard refuses (2.md, no verdict:): exactly the one
   #     `OK<TAB><dir>` line, rc 0, and none of --check-shard's lines (REFUSED:, SHARD-OK, SKIP:, its usage).

@@ -28,3 +28,5 @@ core/fixtures/check-24-adversarial-convergence/seed.sh
 core/hooks/ai-dlc-gate-remediation-guard.sh
 # The dist-only shards (d, e, f) are declared, and their drivers and markers checked, only by those shards: a consumer carries none of them, so this shipped shard declares none.
 core/scripts/era-token.sh
+# The resolves_divergence record rule both the validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

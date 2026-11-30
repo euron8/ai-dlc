@@ -2,8 +2,8 @@
 #
 # AI/DLC Ask Shape  (PreToolUse: AskUserQuestion)
 #
-# Rule 11 "one shape": every question an AskUserQuestion call puts to the operator badges exactly one
-# option `(Recommended)` or says why it badges none with `UNBADGED: <reason>` in the question text.
+# Rule 11 "one shape": every question an AskUserQuestion call puts to the operator badges one
+# option `(Recommended)` or says why it badges none with `UNBADGED: <reason>` in the question text. The hook tests for AT LEAST ONE badged option and never counts them: two or more pass.
 # This hook holds the call to that shape; it decides nothing about the content of an option.
 #
 # CONTRACT
@@ -59,7 +59,7 @@ if [ -n "$NOLOC" ]; then
 fi
 
 if [ -n "$REFUSED" ]; then
-  REASON="${REFUSED}Nothing was asked: AI/DLC ask shape (Rule 11, one shape) holds each question to a badge or a stated reason. Re-ask the call; the badge is exactly one option whose label ends in exactly \`(Recommended)\`, and \`UNBADGED: <reason>\` in the question text clears any question whatever its options say. Never edit an option label a program printed: end the question text with \`UNBADGED: <reason>\`.
+  REASON="${REFUSED}Nothing was asked: AI/DLC ask shape (Rule 11, one shape) holds each question to a badge or a stated reason. Re-ask the call; the badge is on an option whose label ends in exactly \`(Recommended)\`, and \`UNBADGED: <reason>\` in the question text clears any question whatever its options say. Never edit an option label a program printed: end the question text with \`UNBADGED: <reason>\`.
 The two escapes combine with the standing-rulings hook's \`not SR-<n>: <reason>\`. For an \`LR-S<N>-<m> (lead interpretation): \` question, put \`UNBADGED:\` after that opening and name no other LR id."
   [ -z "$REMIND" ] || REASON="${REASON}
 ${REMIND}"

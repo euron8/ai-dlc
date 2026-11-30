@@ -275,9 +275,11 @@
 #                      to check against the agent's description (header: "DISPATCH FAILED").
 #   --own-job          the sentinel is the caller's OWN background job, not another agent's
 #                      deliverable: no --since-without---dispatch WARN, and on exhaustion (exit 1)
-#                      the remedy is never to re-dispatch or re-run the job: stop it by its own
-#                      background task id (never by pattern), read the tail of its --progress-path
-#                      log, SendMessage BLOCKED with that tail to main, and end the turn.
+#                      the remedy is never to re-dispatch or re-run the job. A job that changes an
+#                      environment (a deploy, a migration) is never stopped; any other own job is
+#                      stopped by its own background task id (never by pattern). Then read the tail
+#                      of its --progress-path log, SendMessage BLOCKED with that tail to main, and
+#                      end the turn.
 #   (Each is documented in full below the `set -u` line.)
 #
 # EXIT CODES
@@ -3181,7 +3183,9 @@ if [ -n "$EXHAUSTED" ]; then
     echo "  --reset), and if it fails again, HARD_BLOCK."
   elif [ "$OWN_JOB" -eq 1 ]; then
     echo "  OWN JOB: this sentinel is your own background job's. Never re-dispatch or re-run it, and"
-    echo "  do not beat again: stop it by its own background task id (never by pattern), read the"
+    echo "  do not beat again. A job that changes an environment (a deploy, a migration) is never stopped:"
+    echo "  read the tail of its log, SendMessage BLOCKED with that tail to main, and end the turn. Any"
+    echo "  other own job: stop it by its own background task id (never by pattern), read the"
     echo "  tail of its log (${PROGRESS_PATHS:-the --progress-path log}), SendMessage BLOCKED with that"
     echo "  tail to main, then end the turn."
   elif [ "$COMPLETE" -eq 0 ] || [ "$EX_ABSENT" -eq 1 ]; then

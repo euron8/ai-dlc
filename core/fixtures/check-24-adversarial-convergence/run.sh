@@ -1232,7 +1232,8 @@ k2_silent k2-sharded "a merged pass carries shard_tool_use_ids: and is the dispa
 
 # THE PROGRAM ABSENT. A consumer may carry this validator before it carries the partitioner;
 # that must read PENDING, naming the program, never FAIL. The copy carries every OTHER sibling
-# the validator resolves, so the only thing it lacks is the program under test.
+# this run reaches, so the only thing it lacks is the program under test; resolve-record.sh is
+# not copied because the k2-shardable-post series declares no resolves_divergence: and never sources it.
 K2_NOPROG="$ROOT/k2-noprog"; mkdir -p "$K2_NOPROG"
 cp "$VALIDATOR" "$K2_NOPROG/validate-adversarial-convergence.sh"
 cp "$(dirname "$VALIDATOR")/validate-steering-budget.sh" "$K2_NOPROG/validate-steering-budget.sh"

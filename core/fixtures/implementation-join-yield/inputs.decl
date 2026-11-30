@@ -4,6 +4,8 @@
 !core/hooks/ai-dlc-handoff-pending.sh
 # arm 8 hands the pause-routing vocabulary to the hook through AI_DLC_PAUSE_ROUTING_SCHEMA.
 core/schemas/pause-routing.json
+# Check 2c resolves the task-notification prefix from the harness-origin declaration (I91).
+core/schemas/harness-origin.json
 core/fixtures/lib/report.sh
 # the in-process drive (inproc_load / inproc_run / fx_inproc) and the pre-wrap SKIP gate
 core/fixtures/lib/inproc.sh

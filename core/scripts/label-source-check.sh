@@ -110,7 +110,7 @@ rows="$(awk '
 # The pipeline snapshot carries sprint-state labels in prose (id pipeline-snapshot:<line>; selected by the
 # item token `pipeline-snapshot`): a line naming an operator hold, deferral or directive is one labelled row.
 if [ -f "$SNAP" ]; then
-  srows="$(awk 'tolower($0) !~ /operator source:/ && tolower($0) ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/ { s = $0; gsub(/[ \t]+/, " ", s); print "pipeline-snapshot:" NR "\t0\t" s }' "$SNAP")"
+  srows="$(awk 'tolower($0) !~ /operator source:/ && tolower($0) ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/ { s = $0; gsub(/[ \t]+/, " ", s); print "pipeline-snapshot:" NR "\t1\t" s }' "$SNAP")"
   [ -z "$srows" ] || rows="$rows${rows:+
 }$srows"
 fi
@@ -149,7 +149,7 @@ while IFS="$(printf '\t')" read -r id ol st; do
   esac
   locs="$(printf '%s\n' "$st" | grep -oE 'operator-(requests|answers)-history\.md(:[0-9]+| SHA256 [0-9a-f]{64})|DP-[0-9]+-[0-9]+' || true)"
   if [ -z "$locs" ]; then
-    unbacked=$((unbacked + 1)); report="${report}  unbacked  ${id}  (no operator locator on the Status line)
+    unbacked=$((unbacked + 1)); report="${report}  unbacked  ${id}  (no operator locator on the Status line or an operator line)
 "; continue
   fi
   quotes="$(printf '%s\n' "$st" | grep -oE '"[^"]{12,}"' | sed 's/^"//; s/"$//' | tr -s ' \t' ' ' || true)"
@@ -198,7 +198,7 @@ LABEL-SOURCE: DECISION to surface -- ${stale} stale and ${unbacked} unbacked lab
   1. Put them as ONE operator decision with the recommendation "keep it as labelled" (SKILL.md Rule 11(a): a
      DP-${SPRINT}-<n> pending decision, work dispatched under the recommendation; work under a kept hold is nothing).
      Header: "Operator source for held/deferred labels".
-  2. When the operator answers and the window closes, write onto each listed backlog item's Status line its
+  2. When the operator answers and the window closes, write onto each listed backlog item (its Status line, or the line carrying its operator label when it has none) its
      DP-${SPRINT}-<n> id, or: operator source: <history file>:<line of the reply's entry> "<verbatim quote>"
      (or its SHA256 locator). A listed pipeline-snapshot:<line> row has no Status line: write ONE record once,
      snapshot-update.sh --activity 'operator source: for "<verbatim text of the row, 12+ chars>" <history file>:<line> "<verbatim quote>"'

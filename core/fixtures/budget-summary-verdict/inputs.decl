@@ -19,3 +19,5 @@ core/scripts/era-token.sh
 core/hooks/ai-dlc-window.sh
 core/schemas/sprint-status.json
 core/scripts/sprint-status.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

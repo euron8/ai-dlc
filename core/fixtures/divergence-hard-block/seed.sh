@@ -48,6 +48,8 @@ ART="$WORK/_bmad-output/planning-artifacts/s${SPRINT}"
 mkdir -p "$ART" "$WORK/scripts/ai-dlc" "$WORK/.claude/schemas"
 touch "$WORK/_bmad-output/pipeline-snapshot.md"
 cp "$VALIDATOR" "$WORK/scripts/ai-dlc/validate-adversarial-convergence.sh"
+# The validator resolves a resolves_divergence record by the rule in this sibling, sourced beside itself (BL-974).
+cp "$(dirname "$VALIDATOR")/resolve-record.sh" "$WORK/scripts/ai-dlc/resolve-record.sh"
 cp "$SPRINT_STATUS" "$WORK/scripts/ai-dlc/sprint-status.sh"
 cp "$STATUS_SCHEMA" "$WORK/.claude/schemas/sprint-status.json"
 bash "$WORK/scripts/ai-dlc/sprint-status.sh" roll --sprint "$SPRINT" --intensity full --root "$WORK" >/dev/null 2>&1 \
