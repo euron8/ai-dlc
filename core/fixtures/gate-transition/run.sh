@@ -1029,7 +1029,8 @@ st_arule arule
 # --- GATE-RUN (BL-819): the real gate-run.sh over a toy world, and GM3's binding -----------------------------------
 # One toy root (a copy of the skill tree, schemas, a whole copy of the scripts directory plus three stub arms) and a
 # gate `toy` of gate_type planning: a legacy script row (2a) and the judgment row 1. Each arm names the opposite twin.
-#   GRF  a seeded legacy FAIL: exit 1, a REMEDY line naming 2a, no nonce, no OPEN marker, no worklist.
+#   GRF  a seeded legacy FAIL with two failing lines: exit 1, exactly one REMEDY line naming 2a and both offenders
+#        (x:3 and y:7), no nonce, no OPEN marker, no worklist.
 #        control: GRO.
 #   GRO  the clean near-miss: exit 0, an ADJUDICATE line naming the worklist, and the printed GATE-RESULT ids equal the
 #        arms file's ids; the ledger carries 2a PASS and 1 PENDING; row 2a's {STEP} is filled with the --step value.
@@ -1048,7 +1049,7 @@ skx_list
 mkdir -p "$GRR/.claude/skills/ai-dlc" || { echo "FIXTURE BROKEN: gate-run toy skills dir" >&2; exit 2; }
 scr_list; cp -R "${SCRX[@]}" "$GRW/core/scripts/" && cp -R "${SKX[@]}" "$GRR/.claude/skills/ai-dlc/" && cp -R "$GRSCH" "$GRR/.claude/schemas" || { echo "FIXTURE BROKEN: gate-run toy copies" >&2; exit 2; }
 world_repo "$GRR" > /dev/null 2>&1 || { echo "FIXTURE BROKEN: gate-run toy repo" >&2; exit 2; }
-printf '#!/usr/bin/env bash\necho "FAIL seeded offender at x:3"\nexit 1\n' > "$GRW/core/scripts/stub-fail.sh"
+printf '#!/usr/bin/env bash\necho "FAIL seeded offender at x:3"\necho "  context for x:3"\necho "FAIL second offender at y:7"\nexit 1\n' > "$GRW/core/scripts/stub-fail.sh"
 printf '#!/usr/bin/env bash\necho "ok fine $*"\n' > "$GRW/core/scripts/stub-ok.sh"
 printf '#!/usr/bin/env bash\necho "GATE-ARM 25 PASS examined=0 f:1 read nothing"\n' > "$GRW/core/scripts/stub-n0.sh"
 printf '#!/usr/bin/env bash\necho "GATE-ARM 25 PASS examined=4 f:1 read four"\n' > "$GRW/core/scripts/stub-n4.sh"
@@ -1064,9 +1065,10 @@ GRX=(--gate toy --sprint 7 --step requirements.md)
 
 gr_arms stub-fail.sh $'25\tscript\tstub-n4.sh\tnative'; rm -rf "$GRR/_bmad-output/.gate-checkpoint" "$GRR/_bmad-output/gate-adjudication"
 gr_run grf arms "${GRX[@]}"
-if [ "$GRC" = 1 ] && grep -q '^REMEDY 2a ' "$GRW/grf.out" && grep -q 'nonce=- ' "$GRW/grf.out" && [ "$(gr_ckpt)" = 0 ] && [ ! -e "$GRR/_bmad-output/gate-adjudication" ]; then
-  ok "GRF a seeded FAIL: exit 1, REMEDY 2a, nonce=-, no OPEN, no ledger, no worklist"
-else bad "GRF rc=$GRC: $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grf.out" | head -2 | tr '\n' ' ') checkpoint-files=$(gr_ckpt)"; fi
+GRF2="$(grep '^REMEDY 2a ' "$GRW/grf.out")"; GRF1="$(grep -c '^REMEDY 2a ' "$GRW/grf.out")" || GRF1=0
+if [ "$GRC" = 1 ] && [ "$GRF1" = 1 ] && case "$GRF2" in *'offender at x:3'*'offender at y:7'*) true ;; *) false ;; esac && grep -q 'nonce=- ' "$GRW/grf.out" && [ "$(gr_ckpt)" = 0 ] && [ ! -e "$GRR/_bmad-output/gate-adjudication" ]; then
+  ok "GRF a seeded FAIL with two failing lines: exit 1, one REMEDY 2a naming x:3 and y:7, nonce=-, no OPEN, no ledger, no worklist"
+else bad "GRF rc=$GRC remedy-2a-lines=$GRF1: $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grf.out" | head -3 | tr '\n' ' ') checkpoint-files=$(gr_ckpt)"; fi
 
 gr_arms 'stub-ok.sh --step {STEP}' $'25\tscript\tstub-n4.sh\tnative'
 gr_run gro arms "${GRX[@]}"

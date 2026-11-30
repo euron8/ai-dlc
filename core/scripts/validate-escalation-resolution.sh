@@ -591,6 +591,63 @@ if [ -z "$RECORDS" ]; then
   exit 0
 fi
 
+# ONE CITATION QUERY PER RUN, NOT ONE PER ENTRY. Each query parses the whole transcript corpus,
+# so the sibling is asked once, with --cite-batch, for every entry that carries a citation line,
+# the first time the loop below reaches its citation check (a run whose entries all stop earlier
+# asks nothing). Each row is `<CHECKED index><TAB><cite_ts><TAB><cite_quote>` of one RECORDS row,
+# read exactly as the loop reads it; the loop then takes each entry's rc and corpus report by its
+# index. Anything that leaves an entry without its own answer -- the batch exited non-zero, its
+# reply is not one well-formed frame per row ending in `END`, or the loop's corpus is not the one
+# the batch was asked over -- gives that entry rc 1, the `could not be verified` FAIL.
+# Bash 3.2 indexed arrays, read only as `${a[$i]:-}`, which is defined under `set -u`.
+CB_DONE=0; CB_OK=0; CB_BRC=0; CB_FLAG=""; CB_ARG=""; CB_ROWS=""
+CB_NL='
+'
+CB_TAB="$(printf '\t')"
+CB_RC=(); CB_ERR=(); CB_SENT=()
+cb_store() { # the frame just read -> CB_RC/CB_ERR at its index; 1 if it names no sent row or a second answer
+  while :; do case "$cb_acc" in *"$CB_NL") cb_acc="${cb_acc%"$CB_NL"}" ;; *) break ;; esac; done
+  [ "${CB_SENT[$cb_id]:-}" = 1 ] && [ -z "${CB_RC[$cb_id]:-}" ] || return 1
+  CB_RC[$cb_id]="$cb_rc"; CB_ERR[$cb_id]="$cb_acc"; cb_got=$((cb_got + 1))
+}
+er_cite_batch() {
+  CB_DONE=1; CB_FLAG="$STEER_FLAG"; CB_ARG="$STEER_ARG"
+  cb_i=0; cb_sent=0
+  while IFS="$CB_TAB" read -r cb_h _cb_s _cb_d cb_a; do
+    [ -n "$cb_h" ] || continue
+    cb_i=$((cb_i + 1))
+    { [ "$cb_a" = "__MISSING__" ] || [ -z "$cb_a" ]; } && continue
+    CB_ROWS="$CB_ROWS$(printf '%s\t%s\t%s' "$cb_i" "$(cite_ts "$cb_a")" "$(cite_quote "$cb_a")")$CB_NL"
+    CB_SENT[$cb_i]=1; cb_sent=$((cb_sent + 1))
+  done <<EOF
+$RECORDS
+EOF
+  CB_OUT="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite-batch "$CB_ROWS" --quiet 2>/dev/null)"
+  CB_BRC=$?
+  [ "$CB_BRC" -eq 0 ] || return 0
+  cb_got=0; cb_end=0; cb_lo=0; cb_le=0; cb_acc=""
+  while IFS= read -r cb_l; do
+    [ "$cb_end" -eq 0 ] || return 0
+    if [ "$cb_lo" -gt 0 ]; then cb_lo=$((cb_lo - 1)); continue; fi
+    if [ "$cb_le" -gt 0 ]; then
+      cb_acc="$cb_acc$cb_l$CB_NL"; cb_le=$((cb_le - 1))
+      [ "$cb_le" -gt 0 ] || cb_store || return 0
+      continue
+    fi
+    if [ "$cb_l" = END ]; then cb_end=1; continue; fi
+    IFS="$CB_TAB" read -r cb_id cb_rc cb_lo cb_le cb_x <<<"$cb_l"
+    case "$cb_id" in ''|0*|*[!0-9]*) return 0 ;; esac
+    case "$cb_rc:$cb_lo:$cb_le" in *[!0-9:]*|:*|*::*|*:) return 0 ;; esac
+    [ -z "$cb_x" ] || return 0
+    cb_acc=""
+    [ "$cb_le" -gt 0 ] || cb_store || return 0
+  done <<EOF
+$CB_OUT
+EOF
+  [ "$cb_end" -eq 1 ] && [ "$cb_lo" -eq 0 ] && [ "$cb_le" -eq 0 ] && [ "$cb_got" -eq "$cb_sent" ] && CB_OK=1
+  return 0
+}
+
 FAIL=0
 FAILN=0
 CHECKED=0
@@ -704,20 +761,22 @@ while IFS="$(printf '\t')" read -r header status dq authline; do
   # a transcript directory is LIVE -- measured, its listing digest moved four times across ten
   # runs while the session writing it was merely idle -- so two runs over a byte-identical
   # pending.md are two runs over two different corpora, and nothing in the output said so.
-  # `2>&1 >/dev/null` in THAT order sends the sibling's stderr to the capture and its stdout
-  # to the bin.
+  # The batch frame carries that stderr, and its stdout is not read.
   # BOUND THE SCAN TO WHEN THIS ENTRY SAYS THE OPERATOR SPOKE. Unbounded, the corpus is the
   # project's whole session history and any phrase the operator ever typed verifies a citation
   # filed today. `cite_ts` returns empty for a field carrying no parseable timestamp, and the
   # bound is then omitted -- see its own note.
-  # THE FLAG IS PASSED UNCONDITIONALLY, WITH AN EMPTY VALUE MEANING NO BOUND. A conditional
-  # expansion would put the literal `--authorized-at` on an assignment somewhere above rather
-  # than on the invocation, and a binding keyed on a whole file is satisfied by a comment --
-  # **I109** joins `--cite` to `--authorized-at` at the EMISSION SITE, which is the only place a
+  # THE BOUND RIDES IN EVERY ROW, WITH AN EMPTY VALUE MEANING NO BOUND. The row writer in
+  # er_cite_batch puts `cite_ts` of the same authline beside `cite_quote` on one line, and
+  # **I109** binds that line to the batch call -- the EMISSION SITE, which is the only place a
   # reader that quietly stopped passing the bound would show up.
   ts="$(cite_ts "$authline")"
-  CITE_REPORT="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$quote" --authorized-at "$ts" --quiet 2>&1 >/dev/null)"
-  rc=$?
+  [ "$CB_DONE" -eq 1 ] || er_cite_batch
+  rc=1; CITE_REPORT=""
+  case "$CB_BRC" in 0|2) ;; *) rc="$CB_BRC" ;; esac
+  if [ "$CB_OK" -eq 1 ] && [ "$STEER_FLAG" = "$CB_FLAG" ] && [ "$STEER_ARG" = "$CB_ARG" ] && [ -n "${CB_RC[$CHECKED]:-}" ]; then
+    rc="${CB_RC[$CHECKED]}"; CITE_REPORT="${CB_ERR[$CHECKED]:-}"
+  fi
   if [ "$rc" -eq 2 ]; then
     # NAME THE CORPUS THAT WAS SEARCHED. The sibling prints its own corpus identity and this
     # caller discards it, so this accusation is otherwise made over a corpus the reader cannot

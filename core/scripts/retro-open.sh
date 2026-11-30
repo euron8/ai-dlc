@@ -1,45 +1,91 @@
 #!/usr/bin/env bash
-# retro-open.sh <sprint-branch> <N> -- retro Step 1: land on the merged trunk, cut the retro branch
-# ai-dlc/retro/sprint-<N> from origin/main, and carry onto it every sprint commit made after the
-# sprint PR's head. Every outcome prints one `CARRY: ` line (steps/retro.md Step 1 states what each
-# outcome means and what to do on it).
+# retro-open.sh <sprint-branch> <N> -- retro Step 1: cut the retro branch ai-dlc/retro/sprint-<N>
+# from origin/main and carry onto it every sprint commit made after the sprint PR's head. Local
+# main is never moved. When HEAD is the sprint branch, tracked dirt under the state dir is first
+# committed on it as one bookkeeping commit (a `BOOKKEEPING <sha> <k> path(s)` line) and carried
+# with the rest; on any other HEAD, a detached one included, that dirt is refused like any other.
+# Every outcome prints one `CARRY: ` line (steps/retro.md Step 1 states what each outcome means and
+# what to do on it).
 #
-# exit: 0 the carry line is a count or `none`; 2 `HARD_BLOCK on-disk` (nothing moved, ON-DISK lines
-#       name the paths); 3 `HARD_BLOCK unresolved`, `underivable` or `conflict`; 64 bad usage.
+# exit: 0 the carry line is a count or `none`; 2 `HARD_BLOCK on-disk` or `HARD_BLOCK dirty` (nothing
+#       moved; ON-DISK then DIRTY lines name the paths) or `HARD_BLOCK landing` (the bookkeeping
+#       commit or the retro branch cut failed; no pick ran); 3 `HARD_BLOCK unresolved`,
+#       `underivable` or `conflict`; 64 bad usage.
 # It writes no snapshot, gate-log or escalation record: the retro step-entry snapshot write is the
 # step prose's first action, and the Tier 1 HARD_BLOCK escalation on a HARD_BLOCK line is the lead's.
 # Runs from inside the repository (cwd); it locates no sibling file.
 SPRINT_BRANCH="${1:-}"; SPRINT_N="${2:-}"
 case "$SPRINT_N" in ''|*[!0-9]*) echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64 ;; esac
 [ -n "$SPRINT_BRANCH" ] || { echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64; }
-OPEN_RC=0
+OPEN_RC=0; CL=""
+SD="${AI_DLC_STATE_DIR:-_bmad-output}"; SD="${SD%/}"
 # retro Step 1: cut the retro branch from the trunk, then carry the post-squash sprint commits
-SPRINT_TIP="$(git rev-parse --verify -q "${SPRINT_BRANCH}^{commit}")"
 git fetch origin main
-TRUNK_HOLD="$( cd "$(git rev-parse --show-toplevel)" || exit
-  { git rev-parse -q --verify refs/heads/main >/dev/null && git diff -z --name-only --no-renames HEAD main
-    git diff -z --name-only --no-renames HEAD origin/main; } | sort -zu |
+TOP="$(git rev-parse --show-toplevel)"
+HEAD_WAS="$(git symbolic-ref -q --short HEAD)"
+# The bookkeeping commit is made only on the sprint branch: SDX is the state-dir prefix the DIRTY
+# check skips, and on any other HEAD (a detached one included) it is empty, so no path is skipped.
+SDX=""; [ "$HEAD_WAS" = "$SPRINT_BRANCH" ] && SDX="$SD/"
+# Every path origin/main would write that HEAD does not hold and is on disk (ON-DISK), and every
+# path origin/main changes that holds a tracked change against HEAD in the working tree or the
+# index (DIRTY), outside the state dir when HEAD is the sprint branch. Nothing has moved yet.
+TRUNK_HOLD="$( cd "$TOP" || exit
+  DIRT="$( { git diff -z --name-only --no-renames --ignore-submodules HEAD
+             git diff -z --cached --name-only --no-renames --ignore-submodules HEAD; } | tr '\0' '\n' )"
+  git diff -z --name-only --no-renames HEAD origin/main | sort -zu |
   while IFS= read -r -d '' p; do
-    if ! git cat-file -e "HEAD:$p" 2>/dev/null && { [ -e "$p" ] || [ -L "$p" ]; }; then echo "ON-DISK $p"; fi
+    if ! git cat-file -e "HEAD:$p" 2>/dev/null && { [ -e "$p" ] || [ -L "$p" ]; }; then echo "ON-DISK $p"
+    elif { [ -z "$SDX" ] || [ "${p#"$SDX"}" = "$p" ]; } && grep -qxF -- "$p" <<<"$DIRT"; then echo "DIRTY $p"
+    fi
   done )"
 if [ -n "$TRUNK_HOLD" ]; then
-  echo "CARRY: HARD_BLOCK on-disk — main at origin/main tracks these paths, HEAD does not, and a file is on disk at each; move each aside and re-run the block"
-  printf '%s\n' "$TRUNK_HOLD"
-  OPEN_RC=2
-else
-git checkout main && git merge --ff-only origin/main
-git rev-list --count HEAD..origin/main   # MUST be 0
-git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main
+  if grep -q '^ON-DISK ' <<<"$TRUNK_HOLD"; then
+    echo "CARRY: HARD_BLOCK on-disk — origin/main tracks the ON-DISK paths, HEAD does not, and a file is on disk at each; move each ON-DISK path aside, commit each DIRTY path on the sprint branch (never stash: the carry takes that commit onto the retro branch), and re-run the block"
+  else
+    echo "CARRY: HARD_BLOCK dirty — each DIRTY path holds a tracked change and origin/main changes it; commit each DIRTY path on the sprint branch (never stash: the carry takes that commit onto the retro branch) and re-run the block"
+  fi
+  grep '^ON-DISK ' <<<"$TRUNK_HOLD"
+  grep '^DIRTY ' <<<"$TRUNK_HOLD"
+  exit 2
+fi
+SD_DIRT=""; BK_PRE=""
+[ -n "$SDX" ] && SD_DIRT="$( cd "$TOP" && { git diff --name-only --ignore-submodules HEAD -- "$SD/"
+                            git diff --cached --name-only --ignore-submodules HEAD -- "$SD/"; } | sort -u )"
+if [ -n "$SD_DIRT" ]; then
+  # A path whose change is staged only (working tree equal to HEAD) commits its staged bytes.
+  BK_PRE="$(git rev-parse HEAD)"
+  if ! ( cd "$TOP" || exit
+         while IFS= read -r p; do
+           if git diff --quiet HEAD -- "$p" 2>/dev/null; then git checkout -q -- "$p" || exit; fi
+         done <<<"$SD_DIRT"
+         git add -u -- "$SD/" && git commit -q -m "chore(s${SPRINT_N}): bookkeeping before retro carry" -- "$SD/" ); then
+    echo "CARRY: HARD_BLOCK landing — the bookkeeping commit of the tracked changes under $SD/ on $HEAD_WAS failed; no retro branch was cut and no pick ran"
+    exit 2
+  fi
+  BK="$(git rev-parse HEAD)"
+  echo "BOOKKEEPING $BK $(git diff --name-only "$BK^" "$BK" | grep -c '') path(s)"
+fi
+SPRINT_TIP="$(git rev-parse --verify -q "${SPRINT_BRANCH}^{commit}")"
+if ! git checkout -b "ai-dlc/retro/sprint-${SPRINT_N}" origin/main; then
+  echo "CARRY: HARD_BLOCK landing — git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main failed; HEAD is still $(git symbolic-ref -q --short HEAD || git rev-parse HEAD)"
+  exit 2
+fi
 if [ -z "$SPRINT_TIP" ]; then
-  echo "CARRY: HARD_BLOCK unresolved — the sprint branch does not resolve, so its post-squash commits cannot be located"
+  CL="CARRY: HARD_BLOCK unresolved — the sprint branch does not resolve, so its post-squash commits cannot be located"
   OPEN_RC=3
 elif git merge-base --is-ancestor "$SPRINT_TIP" origin/main; then
-  echo "CARRY: none — the sprint tip is already on origin/main"
+  CL="CARRY: none — the sprint tip is already on origin/main"
 else
   SPRINT_CHAIN="$(git rev-list --first-parent "$SPRINT_TIP")"
   FORK="$(while read -r c; do if git merge-base --is-ancestor "$c" origin/main; then echo "$c"; break; fi; done <<<"$SPRINT_CHAIN")"
-  PR_HEAD=""; REC_SRC=""; REC_WHY=""
-  REC="$(git show "${SPRINT_TIP}:${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
+  PR_HEAD=""; REC_SRC=""; REC_WHY=""; REC=""
+  # A sprint already on origin/main before the bookkeeping commit (landed by fast-forward): the
+  # carry's PR head is that pre-commit tip, so exactly the bookkeeping commit is carried.
+  if [ -n "$BK_PRE" ] && git merge-base --is-ancestor "$BK_PRE" origin/main; then
+    PR_HEAD="$BK_PRE"; REC_SRC=" (the sprint tip before the bookkeeping commit, already on origin/main)"
+  else
+    REC="$(git show "${SPRINT_TIP}:${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
+  fi
   if [ -n "$REC" ]; then
     if [ "$(grep -c '' <<<"$REC")" != 1 ] || grep -vqxE '[0-9]+ [0-9a-f]{40} [0-9a-f]{40}' <<<"$REC"; then
       REC_WHY="the record is not one line: PR number, head sha, squash sha"
@@ -57,7 +103,7 @@ else
       fi
     fi
   fi
-  if [ -z "$REC" ] && [ -n "$FORK" ]; then
+  if [ -z "$PR_HEAD" ] && [ -z "$REC" ] && [ -n "$FORK" ]; then
     TRUNK_TREES="$(git log --format=%T origin/main --not "$FORK")"
     SPRINT_ROWS="$(git log --first-parent --format='%T %H' "$SPRINT_TIP" --not "$FORK")"
     PR_HEAD="$(while read -r t h; do if grep -qxF "$t" <<<"$TRUNK_TREES"; then echo "$h"; break; fi; done <<<"$SPRINT_ROWS")"
@@ -96,21 +142,24 @@ else
     fi
   fi
   if [ -z "$PR_HEAD" ]; then
-    [ -n "$REC_WHY" ] && echo "CARRY: HARD_BLOCK underivable — the sprint-merge record at the sprint tip is refused: $REC_WHY"
-    [ -z "$REC_WHY" ] && echo "CARRY: HARD_BLOCK underivable — no sprint commit's tree equals a trunk commit's tree, so the squash's PR head is unknown${GH_WHY:+; gh fallback: $GH_WHY}"
+    if [ -n "$REC_WHY" ]; then
+      CL="CARRY: HARD_BLOCK underivable — the sprint-merge record at the sprint tip is refused: $REC_WHY"
+    else
+      CL="CARRY: HARD_BLOCK underivable — no sprint commit's tree equals a trunk commit's tree, so the squash's PR head is unknown${GH_WHY:+; gh fallback: $GH_WHY}"
+    fi
     OPEN_RC=3
   else
     CARRY_N="$(git rev-list --count --no-merges "$SPRINT_TIP" --not "$PR_HEAD" origin/main)"
     if [ "$CARRY_N" = 0 ]; then
-      echo "CARRY: none — no sprint commit follows PR head $PR_HEAD$PR_SRC"
+      CL="CARRY: none — no sprint commit follows PR head $PR_HEAD$PR_SRC"
     elif git cherry-pick --no-merges "$SPRINT_TIP" --not "$PR_HEAD" origin/main; then
-      echo "CARRY: $CARRY_N commit(s) past PR head $PR_HEAD$PR_SRC carried onto the retro branch"
+      CL="CARRY: $CARRY_N commit(s) past PR head $PR_HEAD$PR_SRC carried onto the retro branch"
     else
       git cherry-pick --abort
-      echo "CARRY: HARD_BLOCK conflict — a carried commit did not apply; the pick was aborted and the retro branch is back at origin/main"
+      CL="CARRY: HARD_BLOCK conflict — a carried commit did not apply; the pick was aborted and the retro branch is back at origin/main"
       OPEN_RC=3
     fi
   fi
 fi
-fi
+printf '%s\n' "$CL"
 exit "$OPEN_RC"

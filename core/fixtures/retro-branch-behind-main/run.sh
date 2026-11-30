@@ -525,7 +525,7 @@ fi
 #
 # TOKEN: <carry>/<behind>/<landed>/<evidence>/<picking>/<branch>/<gh>
 #   carry     n<k> carried k | none-tip | none-empty | HB-unresolved | HB-underivable |
-#             HB-conflict | NONE (no CARRY: line) | OTHER[<line>]
+#             HB-conflict | HB-dirty | HB-landing | NONE (no CARRY: line) | OTHER[<line>]
 #             a count or none-empty line sourced from gh carries `@gh#<n>` (the PR number it
 #             printed), and a gh-sourced count then `=head` (its PR head sha is that PR's row in the
 #             world's gh rows) or `!head`; an underivable line carries `@<reason>` from its `; gh fallback:` clause:
@@ -627,24 +627,30 @@ build() {
   git -C "$s" config commit.gpgsign false
   c() { git -C "$s" add -A && git -C "$s" commit -q -m "$1"; }
   mkdir -p "$s/$(dirname "$GL")" "$s/$(dirname "$ESC")" "$s/trunk"
-  printf 'REVISION 1\n' > "$s/$GL"; printf '# pending\n' > "$s/$ESC"; c C1
+  printf 'REVISION 1\n' > "$s/$GL"; printf '# pending\n' > "$s/$ESC"
+  [ "$w" = dirt ] && { printf 'same\n' > "$s/same.md"; printf '1\n' > "$s/docs/two.md"; }
+  c C1
   git -C "$s" checkout -q -b "$SB"
   printf 'REVISION 1\nREVISION 2\n' > "$s/$GL"; c "sprint work (the PR head)"
   git -C "$s" checkout -q main
   case "$w" in
     underivable) echo x > "$s/trunk/x.txt"; c "trunk moved before the squash" ;;
   esac
-  if [ "$w" = direct ]; then
+  if [ "$w" = direct ] || [ "$w" = ffdirt ]; then
     git -C "$s" merge -q --ff-only "$SB"
   else
     git -C "$s" merge -q --squash "$SB" >/dev/null 2>&1; c "sprint (squashed)"
   fi
   landed="$(git -C "$s" rev-parse HEAD)"
-  echo t1 > "$s/trunk/b.txt"; c "trunk after the squash"
+  echo t1 > "$s/trunk/b.txt"
+  [ "$w" = ffdirt ] && printf 'TRUNK\nREVISION 1\nREVISION 2\n' > "$s/$GL"
+  c "trunk after the squash"
   git -C "$s" checkout -q "$SB"
   case "$w" in
-    carry|synced|underivable|unresolved)
-      printf '# pending\nDV-1\n' > "$s/$ESC"; c "escalation after the squash"
+    carry|synced|underivable|unresolved|dirt)
+      printf '# pending\nDV-1\n' > "$s/$ESC"
+      [ "$w" = dirt ] && printf '2\n' > "$s/docs/two.md"
+      c "escalation after the squash"
       # synced: the sprint branch takes the trunk (squash and all) BETWEEN its two post-squash
       # commits. A merge taken before the first one would itself carry a trunk tree, become the
       # derived PR head, and make the plain range agree with the shipped one. The first commit
@@ -672,6 +678,8 @@ build() {
   # the PR head under the fork point, which no tree-match hit may ever ask for.
   if [ "$w" = underivable ]; then
     printf '5 %s %s\n' "$(git -C "$s" rev-parse "$SB~2")" "$landed" > "$P2/$w.rows"
+  elif [ "$w" = ffdirt ]; then
+    : > "$P2/$w.rows"
   else
     printf '41 %s %s\n' "$(git -C "$s" rev-parse "$SB")" "$(git -C "$s" merge-base "$SB" main)" > "$P2/$w.rows"
   fi
@@ -837,7 +845,7 @@ case "$P2MODE" in
             "the worlds underivable repointed repointed-nogh repointed-ghfail repointed-empty repointed-badrow wrong-pr reused-branch tree-mismatch head-absent head-fetched and the head-absent arm are not asserted" 1 ;;
   absent) W2ACT=""
           pending "part 2" "the Step 1 carry block (no '# retro Step 1:' comment and no CARRY: token)" \
-            "part 2's battery, and its head-absent arm are not asserted" 2
+            "part 2's battery, its head-absent arm and its nine working-tree arms are not asserted" 11
 esac
 NW2="$(wc -w <<<"$W2ACT")"
 if [ "$P2MODE" != absent ]; then
@@ -876,6 +884,7 @@ run_block() {
     pth="$d.gh:$PATH"
   fi
   out="$( cd "$d" && PATH="$pth" "$BASH" "$b" 2>&1 )"
+  printf '%s' "$?" > "$d.rc"
   printf '%s\n' "$out" > "$d.out"
   line="$(grep -m1 '^CARRY: ' <<<"$out")"
   gs="$(sed -n 's/.*(merged PR #\([0-9][0-9]*\), from gh).*/\1/p' <<<"$line")"
@@ -897,6 +906,8 @@ run_block() {
         *)                                                          cr=HB-underivable ;;
       esac ;;
     "CARRY: HARD_BLOCK conflict"*)     cr=HB-conflict ;;
+    "CARRY: HARD_BLOCK dirty"*)        cr=HB-dirty ;;
+    "CARRY: HARD_BLOCK landing"*)      cr=HB-landing ;;
     "CARRY: "[0-9]*" commit(s) past PR head "*) cr="n$(sed -n 's/^CARRY: \([0-9][0-9]*\) .*/\1/p' <<<"$line")${gs:+@gh#$gs}"
       # A gh-sourced carry names the PR head gh listed for that PR: =head when the line's sha is that
       # world's row for PR #<gs>, !head otherwise (the sha is part of the verdict, not only the PR number).
@@ -967,6 +978,152 @@ if [ "$_hac" = 0 ] && [ "$_hau" = 1 ]; then
 else
   bad "head-absent: ${_hac} HARD_BLOCK conflict line(s) (want 0) and ${_hau} not-local underivable line(s) (want 1) in $_ha"
 fi
+fi
+
+# WORKING-TREE WORLDS, each a copy of one `dirt` world (the carry shape plus a `same.md` that
+# origin/main never changes). $GL lies under the state dir and origin/main changes it; $ESC lies
+# outside the state dir and origin/main changes it. Each world records its refs before the run in
+# <world>.T (sprint tip), <world>.M (local main) and <world>.R (a pre-seeded retro ref).
+#   dw-log      unstaged change to $GL (hook dirt)       -> bookkeeping commit, carried; exit 0
+#   dw-staged   the same change staged, worktree at HEAD -> the same, with the staged bytes
+#   dw-out      unstaged $ESC and $GL changes, docs/two.md staged only (worktree at HEAD)
+#                                                        -> HARD_BLOCK dirty naming $ESC and docs/two.md; nothing moved
+#   dw-near     unstaged same.md, local main one behind  -> exit 0, dirt kept, local main unmoved
+#   dw-div      local main diverged from origin/main     -> exit 0, local main unmoved
+#   dw-rerun    ai-dlc/retro/sprint-900 already exists   -> HARD_BLOCK landing; no pick ran
+#   dw-wip      HEAD is a branch `wip` at the sprint tip, unstaged $GL change -> no bookkeeping
+#               commit off the sprint branch: HARD_BLOCK dirty naming $GL; no branch moved
+#   dw-det      HEAD detached at the sprint tip, the sprint argument that sha, unstaged $GL change
+#               -> no bookkeeping commit on a detached HEAD: HARD_BLOCK dirty naming $GL
+#   dw-ff      its own world (ffdirt, built below): the sprint landed by fast-forward
+build dirt
+_dclone() { # <world>: copy the dirt world and record its refs
+  mkdir -p "$P2/$1" && cp -R "$P2/dirt/clone" "$P2/$1/clone" \
+    || { echo "FIXTURE ERROR: could not copy the dirt world to $1" >&2; exit 2; }
+  cp "$P2/dirt.landed" "$P2/$1.landed"; cp "$P2/dirt.rows" "$P2/$1.rows"; cp "$P2/dirt.ghrc" "$P2/$1.ghrc"
+}
+_drefs() { # <world>: record the refs the arms compare after the run
+  local c="$P2/$1/clone"
+  git -C "$c" rev-parse "$SB" > "$P2/$1.T"; git -C "$c" rev-parse main > "$P2/$1.M"
+  git -C "$c" rev-parse -q --verify refs/heads/ai-dlc/retro/sprint-900 > "$P2/$1.R" || : > "$P2/$1.R"
+  git -C "$c" for-each-ref --format='%(refname) %(objectname)' refs/heads > "$P2/$1.H"
+}
+for _w in dw-log dw-staged dw-out dw-near dw-div dw-rerun dw-wip; do _dclone "$_w"; done
+printf 'DIRT-LOG\n' >> "$P2/dw-log/clone/$GL"
+( cd "$P2/dw-staged/clone" && printf 'DIRT-STAGED\n' >> "$GL" && git add "$GL" && git show "HEAD:$GL" > "$GL" ) \
+  || { echo "FIXTURE ERROR: dw-staged seed failed" >&2; exit 2; }
+printf 'DIRT-ESC\n' >> "$P2/dw-out/clone/$ESC"; printf 'DIRT-OUTLOG\n' >> "$P2/dw-out/clone/$GL"
+( cd "$P2/dw-out/clone" && printf 'DIRT-TWO\n' >> docs/two.md && git add docs/two.md && git show HEAD:docs/two.md > docs/two.md ) \
+  || { echo "FIXTURE ERROR: dw-out seed failed" >&2; exit 2; }
+printf 'DIRT-NEAR\n' >> "$P2/dw-near/clone/same.md"
+git -C "$P2/dw-near/clone" branch -q -f main origin/main~1
+( cd "$P2/dw-div/clone" && git checkout -q main && git reset -q --hard origin/main~1 && echo L > l.txt && git add l.txt \
+  && git commit -q -m "local main only" && git checkout -q "$SB" ) || { echo "FIXTURE ERROR: dw-div seed failed" >&2; exit 2; }
+git -C "$P2/dw-rerun/clone" branch -q ai-dlc/retro/sprint-900 origin/main
+git -C "$P2/dw-wip/clone" checkout -q -b wip; printf 'DIRT-WIP\n' >> "$P2/dw-wip/clone/$GL"
+for _w in dw-log dw-staged dw-out dw-near dw-div dw-rerun dw-wip; do _drefs "$_w"; done
+if [ -n "$(git -C "$P2/dw-staged/clone" diff --name-only HEAD)" ] || [ "$(git -C "$P2/dw-staged/clone" diff --cached --name-only HEAD)" != "$GL" ] \
+   || [ -z "$(git -C "$P2/dw-log/clone" diff --name-only HEAD origin/main -- "$GL")" ] \
+   || [ "$(git -C "$P2/dw-out/clone" diff --name-only HEAD origin/main -- "$ESC" docs/two.md | grep -c .)" != 2 ] \
+   || [ "$(git -C "$P2/dw-out/clone" diff --name-only HEAD -- docs)" != "$ESC" ] \
+   || [ "$(git -C "$P2/dw-out/clone" diff --cached --name-only HEAD -- docs)" != docs/two.md ] \
+   || [ -n "$(git -C "$P2/dw-near/clone" diff --name-only HEAD origin/main -- same.md)" ] \
+   || [ "$(git -C "$P2/dw-near/clone" rev-parse main)" = "$(git -C "$P2/dw-near/clone" rev-parse origin/main)" ] \
+   || git -C "$P2/dw-div/clone" merge-base --is-ancestor main origin/main \
+   || git -C "$P2/dw-div/clone" merge-base --is-ancestor origin/main main \
+   || [ "$(cat "$P2/dw-rerun.R")" != "$(git -C "$P2/dw-rerun/clone" rev-parse origin/main)" ] \
+   || [ "$(git -C "$P2/dw-wip/clone" symbolic-ref -q --short HEAD)" != wip ]; then
+  echo "FIXTURE ERROR: the working-tree worlds do not hold the relations their arms are written against." >&2
+  exit 2
+fi
+_dw() { # <world> -> "<rc> <token>"; the run's output is $P2/run-ship-<world>.out
+  local t; t="$(run_block "$P2/ship.sh" "$1")"; printf '%s %s' "$(cat "$P2/run-ship-$1.rc")" "$t"
+}
+_hd() { git -C "$P2/run-ship-$1" symbolic-ref -q --short HEAD || echo detached; }
+_rref() { git -C "$P2/run-ship-$1" rev-parse -q --verify refs/heads/ai-dlc/retro/sprint-900 || echo none; }
+_bk() { grep -cE '^BOOKKEEPING [0-9a-f]{40} 1 path\(s\)$' "$P2/run-ship-$1.out" || :; }
+for _w in dw-log dw-staged; do
+  _v="$(_dw "$_w")"; _m="DIRT-LOG"; [ "$_w" = dw-staged ] && _m="DIRT-STAGED"
+  _g="$(git -C "$P2/run-ship-$_w" show "HEAD:$GL" 2>/dev/null | grep -c "^$_m\$")" || _g=0
+  if [ "$_v" = "0 n3/0/y/2/n/y/-" ] && [ "$(_bk "$_w")" = 1 ] && [ "$_g" = 1 ] && [ "$(_hd "$_w")" = ai-dlc/retro/sprint-900 ]; then
+    ok "$_w: tracked dirt in the state dir at a path origin/main changes is committed as one BOOKKEEPING commit and carried: exit 0, 3 commits carried, the dirty bytes on the retro branch"
+  else
+    bad "$_w: want [0 n3/0/y/2/n/y/-], 1 BOOKKEEPING line, $_m on the retro branch's $GL, HEAD the retro branch; got [$_v], $(_bk "$_w") BOOKKEEPING, $_g marker, HEAD $(_hd "$_w"): $(tr '\n' ' ' < "$P2/run-ship-$_w.out" | head -c 600)"
+  fi
+done
+_v="$(_dw dw-out)"; _o="$P2/run-ship-dw-out.out"
+if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $ESC" "$_o" && grep -qxF "DIRTY docs/two.md" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 2 ] \
+   && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(_bk dw-out)" = 0 ] && [ "$(_rref dw-out)" = none ] && [ "$(_hd dw-out)" = "$SB" ] \
+   && [ "$(git -C "$P2/run-ship-dw-out" rev-parse "$SB")" = "$(cat "$P2/dw-out.T")" ] && grep -q '^DIRT-OUTLOG$' "$P2/run-ship-dw-out/$GL"; then
+  ok "dw-out: tracked dirt outside the state dir at a path origin/main changes is refused, unstaged or staged only: exit 2, one HARD_BLOCK dirty line, DIRTY $ESC and docs/two.md and no state-dir path, no bookkeeping commit, no retro branch, HEAD and the sprint tip unmoved"
+else
+  bad "dw-out: want exit 2 HB-dirty, DIRTY $ESC and docs/two.md only, no BOOKKEEPING, no retro ref, HEAD $SB at its tip; got [$_v], retro ref $(_rref dw-out), HEAD $(_hd dw-out): $(tr '\n' ' ' < "$_o" | head -c 600)"
+fi
+for _w in dw-near dw-div; do
+  _v="$(_dw "$_w")"; _k=y
+  [ "$_w" = dw-near ] && { grep -q '^DIRT-NEAR$' "$P2/run-ship-$_w/same.md" || _k=n; }
+  if [ "$_v" = "0 n2/0/y/2/n/y/-" ] && [ "$_k" = y ] && [ "$(git -C "$P2/run-ship-$_w" rev-parse main)" = "$(cat "$P2/$_w.M")" ]; then
+    ok "$_w: exit 0, the retro branch cut from origin/main carries 2 commits, local main is not moved, and any dirt at a path origin/main does not change is kept"
+  else
+    bad "$_w: want [0 n2/0/y/2/n/y/-], local main at $(cat "$P2/$_w.M"), dirt kept=$_k; got [$_v], main $(git -C "$P2/run-ship-$_w" rev-parse main): $(tr '\n' ' ' < "$P2/run-ship-$_w.out" | head -c 600)"
+  fi
+done
+_v="$(_dw dw-rerun)"
+if [ "${_v%%/*}" = "2 HB-landing" ] && [ "$(_hd dw-rerun)" = "$SB" ] && [ "$(_rref dw-rerun)" = "$(cat "$P2/dw-rerun.R")" ] \
+   && [ "$(git -C "$P2/run-ship-dw-rerun" rev-parse "$SB")" = "$(cat "$P2/dw-rerun.T")" ]; then
+  ok "dw-rerun: a retro branch that already exists stops the cut: exit 2, HARD_BLOCK landing, HEAD still the sprint branch, no pick ran"
+else
+  bad "dw-rerun: want exit 2 HB-landing with HEAD $SB and the retro ref unmoved; got [$_v], HEAD $(_hd dw-rerun), retro ref $(_rref dw-rerun): $(tr '\n' ' ' < "$P2/run-ship-dw-rerun.out" | head -c 600)"
+fi
+_v="$(_dw dw-wip)"; _o="$P2/run-ship-dw-wip.out"
+_hn="$(git -C "$P2/run-ship-dw-wip" for-each-ref --format='%(refname) %(objectname)' refs/heads)"
+if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $GL" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 1 ] \
+   && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(_bk dw-wip)" = 0 ] && [ "$_hn" = "$(cat "$P2/dw-wip.H")" ] \
+   && [ "$(_hd dw-wip)" = wip ] && grep -q '^DIRT-WIP$' "$P2/run-ship-dw-wip/$GL"; then
+  ok "dw-wip: on a HEAD that is not the sprint branch, state-dir dirt at a path origin/main changes is refused: exit 2, one HARD_BLOCK dirty line, DIRTY $GL, no bookkeeping commit, no branch moved or created"
+else
+  bad "dw-wip: want exit 2 HB-dirty, DIRTY $GL only, no BOOKKEEPING, every branch unmoved, HEAD wip; got [$_v], $(_bk dw-wip) BOOKKEEPING, HEAD $(_hd dw-wip), branches [$_hn] vs [$(cat "$P2/dw-wip.H")]: $(tr '\n' ' ' < "$_o" | head -c 600)"
+fi
+# dw-det: HEAD detached at the sprint tip and the sprint argument given as that sha.
+_dclone dw-det; git -C "$P2/dw-det/clone" checkout -q --detach; printf 'DIRT-DET\n' >> "$P2/dw-det/clone/$GL"
+_dt="$(git -C "$P2/dw-det/clone" rev-parse HEAD)"; _drefs dw-det
+sed "1s@'$SB'@'$_dt'@" "$P2/ship.sh" > "$P2/det.sh"
+if [ "$(sed -n 1p "$P2/det.sh")" != "set -- '$_dt' '900'" ] || [ "$_dt" != "$(cat "$P2/dw-det.T")" ] \
+   || git -C "$P2/dw-det/clone" symbolic-ref -q HEAD >/dev/null || [ "$(git -C "$P2/dw-det/clone" diff --name-only HEAD)" != "$GL" ] \
+   || [ -z "$(git -C "$P2/dw-det/clone" diff --name-only HEAD origin/main -- "$GL")" ]; then
+  echo "FIXTURE ERROR: the dw-det world does not hold the relations its arm is written against." >&2
+  exit 2
+fi
+_dk="$(run_block "$P2/det.sh" dw-det)"; _d="$P2/run-det-dw-det"; _o="$_d.out"; _v="$(cat "$_d.rc") $_dk"
+_hn="$(git -C "$_d" for-each-ref --format='%(refname) %(objectname)' refs/heads)"
+_nb="$(git -C "$_d" log --all --reflog --grep=bookkeeping --format=%H | grep -c .)" || _nb=0
+if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $GL" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 1 ] \
+   && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(grep -c '^BOOKKEEPING ' "$_o")" = 0 ] && [ "$_nb" = 0 ] \
+   && [ "$_hn" = "$(cat "$P2/dw-det.H")" ] && [ "$(git -C "$_d" rev-parse HEAD)" = "$_dt" ] \
+   && ! git -C "$_d" symbolic-ref -q HEAD >/dev/null && grep -q '^DIRT-DET$' "$_d/$GL"; then
+  ok "dw-det: on a detached HEAD named by its sha as the sprint argument, state-dir dirt at a path origin/main changes is refused: exit 2, one HARD_BLOCK dirty line, DIRTY $GL, no bookkeeping commit in any ref or reflog, no branch moved or created, HEAD still detached at the tip"
+else
+  bad "dw-det: want exit 2 HB-dirty, DIRTY $GL only, no BOOKKEEPING, 0 bookkeeping commits in refs and reflog, every branch unmoved, HEAD detached at $_dt; got [$_v], $_nb bookkeeping commit(s), HEAD $(git -C "$_d" rev-parse HEAD), branches [$_hn] vs [$(cat "$P2/dw-det.H")]: $(tr '\n' ' ' < "$_o" | head -c 600)"
+fi
+# dw-ff: the sprint landed by fast-forward (its tip is on origin/main, no sprint-merge record, gh
+# lists no merged PR) and origin/main then changed $GL; an unstaged $GL change on the sprint branch
+# -> the bookkeeping commit is the one commit carried, past the pre-commit tip as PR head; exit 0
+build ffdirt
+printf 'DIRT-FF\n' >> "$P2/ffdirt/clone/$GL"
+_ft="$(git -C "$P2/ffdirt/clone" rev-parse "$SB")"
+if ! git -C "$P2/ffdirt/clone" merge-base --is-ancestor "$SB" origin/main \
+   || [ -z "$(git -C "$P2/ffdirt/clone" diff --name-only HEAD origin/main -- "$GL")" ] \
+   || [ "$(git -C "$P2/ffdirt/clone" diff --name-only HEAD)" != "$GL" ]; then
+  echo "FIXTURE ERROR: the dw-ff world does not hold the relations its arm is written against." >&2
+  exit 2
+fi
+_v="$(_dw ffdirt)"; _o="$P2/run-ship-ffdirt.out"
+_g="$(git -C "$P2/run-ship-ffdirt" show "HEAD:$GL" 2>/dev/null | grep -cxE 'TRUNK|DIRT-FF')" || _g=0
+if [ "$_v" = "0 n1/0/y/0/n/y/-" ] && [ "$(_bk ffdirt)" = 1 ] && [ "$_g" = 2 ] \
+   && grep -qxF "CARRY: 1 commit(s) past PR head $_ft (the sprint tip before the bookkeeping commit, already on origin/main) carried onto the retro branch" "$_o"; then
+  ok "dw-ff: a sprint landed by fast-forward with state-dir dirt at a path origin/main changes carries exactly its bookkeeping commit past the pre-commit tip: exit 0, 1 commit carried, the dirty bytes on the retro branch"
+else
+  bad "dw-ff: want [0 n1/0/y/0/n/y/-], 1 BOOKKEEPING line, TRUNK and DIRT-FF in the retro branch's $GL, the CARRY line naming PR head $_ft as the pre-commit tip; got [$_v], $(_bk ffdirt) BOOKKEEPING, $_g markers: $(tr '\n' ' ' < "$_o" | head -c 600)"
 fi
 
 fi
@@ -1307,4 +1464,4 @@ echo
 if [ "$PENDN" -gt 0 ]; then
   echo "retro-branch-behind-main: $PENDN PENDING row(s) skipping $SKIPPED -- their subjects have not arrived in this retro.md"
 fi
-report_end retro-branch-behind-main "$((11 - SKIPPED + PENDBAD))"
+report_end retro-branch-behind-main "$((20 - SKIPPED + PENDBAD))"
