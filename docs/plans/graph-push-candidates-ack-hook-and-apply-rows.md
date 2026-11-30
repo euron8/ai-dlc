@@ -155,8 +155,8 @@ why this release ships a battery rather than a one-line patch.
 **`apply.sh` prints a completed-work row for work that did not happen.** Its catalog-relabel arm
 invokes `relabel-extension-checks.sh` with output discarded and branches on exit status, and
 that tool exits zero both on a successful relabel and on a tree with nothing to label. The row
-prints either way. Step 7 of `core/skills/ai-dlc-update/SKILL.md:1045` instructs the reader not
-to re-do a `RESOLVED` row by hand, and `core/skills/ai-dlc-update/SKILL.md:1032` names catalog
+prints either way. Step 7 of `core/skills/ai-dlc-update/SKILL.md:925` instructs the reader not
+to re-do a `RESOLVED` row by hand, and `core/skills/ai-dlc-update/SKILL.md:912` names catalog
 relabels in that legend specifically, so the row the reader is told to trust is the one that can
 be false.
 

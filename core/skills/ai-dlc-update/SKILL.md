@@ -270,36 +270,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      names this skill cuts (step 6's reconcile branch, step 2's self-update branch, untangle
      mode's isolate branch). This is the skill-branch grammar, defined here once and cited
      elsewhere; it reads the branch NAME only and needs no network. A branch that does not
-     match makes no `gh` call here and nothing in this bullet applies to it. On a match, run
-     this one command, `<b>` being the current branch, which prints one row per
-     same-repository PR from it:
-     `gh pr list --head <b> --state all --json number,state,baseRefName,headRefOid,isCrossRepository --jq '.[]|select(.isCrossRepository|not)|[.number,.state,.baseRefName,.headRefOid]|@tsv'`
-     Then four tests, in order. (1) Any row whose state is `OPEN`: STOP with "PR #N from
-     <branch> is still open: merge or close it, then re-invoke from this branch." Merging
-     it in the UI, or with the literal merge command, moves no checkout; on the re-invoke
-     from THIS branch the merged-PR return below makes the move. Never check out the base
-     yourself; to leave the branch unmerged, name step 8's RETURN PROCEDURE in its ABANDON
-     form instead.
-     (2) The `MERGED` rows' distinct `baseRefName` set is exactly one branch, and that branch
-     does not match the skill-branch grammar. (3) The local tip, `git rev-parse HEAD`, equals
-     the `headRefOid` of one `MERGED` row.
-     (4) When the reflog derivation below yields the branch this one was cut from, that
-     `MERGED` row's `baseRefName` equals it; otherwise STOP naming both, before any return,
-     and offer step 8's RETURN PROCEDURE to that `baseRefName` or its ABANDON form to the
-     branch it was cut from, running neither; re-invoking with the same arguments repeats this STOP, so the operator names one.
-     With no matching reflog line, (2) alone decides the base, as before.
-     When (2) and (3) both hold and (4) passed, run step 8's RETURN
-     PROCEDURE for that PR; when it succeeds, STOP this invocation and re-invoke
-     `/ai-dlc-update` with the operator's original arguments in full, under step 2's
-     re-invoke rule, because the stamp, `<dist>` and this SKILL.md were all read on the
-     skill branch. Anything else (no row, closed-unmerged rows only, more than one base, a
-     base that matches the grammar, a tip equal to no merged head, or `gh` unavailable or
-     failing) is a STOP that names the branch and every row's PR number and base, and
-     returns nowhere. That STOP also checks for `.claude/.ai-dlc-applying` and says whether
-     an apply is unfinished, then names the continuations and runs none of them:
-     `reconcile/pull.sh finish …` as step 7's finish text gives it, step-8 delivery of
-     this branch, or step 8's RETURN PROCEDURE in its ABANDON form to `<cut-from>` (the
-     branch it was cut from, derived as the next sentences state) to abandon it.
+     match makes no `gh` call here and nothing in this bullet applies to it. What to do on a
+     match lives in `reconcile/skill-branch.md`. Read it when the current branch matches this
+     grammar: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
      **The branch a skill branch was cut from is derived one way, here**, and steps 2 and 8
      cite it: it is `<cut-from>` in steps 1 and 8 and `<original-branch>` in step 2, and a
      remembered value is never used. Read it from HEAD's reflog, the record git wrote for
@@ -776,10 +749,11 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    that delivers this engine shows those rows in its own report unless the gate returned
    `SELF-UPDATE-DEFER`; then they first appear on the following pull, or at the
    `SELF-UPDATE-SAFE-STOP` ref:
-   - `CLOSE-CANDIDATE` → the innovation is now present upstream / the defect no longer
-     reproduces. **Report-only; never blocks `apply`** (a close touches no core and cannot
-     lose data). The operator confirms and annotates at step 8 — the tool never edits the
-     ledger, exactly as `HARD-CORE-DRIFT-ABSORBED` never reverts a file itself.
+   - Six statuses have their bullets in `reconcile/ledger-statuses.md`: `NAMED-UPSTREAM-DOCS-ONLY`,
+     `NAMED-UPSTREAM-OFF-SUBJECT`, `NAMED-UPSTREAM-SIBLING-ATTRIBUTED`, `NEEDS-REVIEW`,
+     `ENTRY-SWALLOWED` and `INPUT-UNRESOLVED`; `CLOSE-CANDIDATE` has its bullet in
+     `reconcile/ledger-close.md`. When `ledger-reverify.sh` prints one of them, read its
+     bullet there: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
    - `STILL-LIVE` → stays open, filtered from the report.
    - `NAMED-UPSTREAM` → upstream's own commit history NAMES this entry's id. Emitted **in
      addition to** the receipt's verdict, never instead of it: a receipt can be structurally
@@ -801,40 +775,6 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      honour different token sets.
      Read it as "upstream named it", not "upstream took it": a commit can name an id to record
      a rejection or a split. Confirm which, then re-anchor or drop the stale receipt.
-   - `NAMED-UPSTREAM-DOCS-ONLY` → upstream's history names this entry's id, and **none** of the
-     naming commits changes a path under `core/` or `templates/` — the two trees a consumer
-     installs — or cuts a release (changes `VERSION`). A plan, a review or a ledger drain that
-     cross-references an id matches the message search exactly as a fix does; this kind keeps
-     the row and its full sha list but says the naming is not evidence of an absorption. **Not
-     a close on its own** — read the commits for a withdrawal or a split, then read the entry's
-     subject at `theirs`, because a fix that never names the id is invisible to this search.
-     A release commit that names the id counts as reaching even when it changes only
-     `CHANGELOG.md` and `VERSION`: that is the release a consumer pulls, and its parent usually
-     carries the fix. The converse does not hold: a commit that touches `core/` can still merely
-     mention an id, so a plain `NAMED-UPSTREAM` remains "upstream named it", never "upstream
-     took it".
-   - `NAMED-UPSTREAM-OFF-SUBJECT` → upstream's history names this entry's id and the naming
-     commits change installed paths, but **none** of them changes any of the entry's own
-     `theirs_has` / `theirs_lacks` receipt paths, which the row names. A naming commit that
-     changes `VERSION` is judged over its whole release span — every commit after the previous
-     `VERSION` change up to it — so a release whose fix sits in an unnamed parent still counts
-     as touching. A consumer-layout receipt path is resolved by unique basename at `theirs`;
-     an entry with no path receipt, or with any path that does not resolve, keeps
-     `NAMED-UPSTREAM`. **Not a close and not a refusal**: the id may already have been
-     dispositioned by an earlier release with this naming a later mention, or the fix may sit
-     on a path the receipt does not name. Read the commits, then the entry's subject at
-     `theirs`. A plain `NAMED-UPSTREAM` with a path receipt means a naming commit changed the
-     receipt's FILE — never that it changed the receipt's substring.
-   - `NAMED-UPSTREAM-SIBLING-ATTRIBUTED` → a naming commit changes the entry's receipt file,
-     but on every changed block of that file **none** of the entry's own receipt substrings is
-     on a changed line, while a **sibling** entry the same commit names by its full slug has its
-     receipt substring there. The row names the sibling(s). Every naming commit is judged, a
-     release over its span, and the sibling must be an OPEN entry in the live ledger — a closed
-     or archived sibling attributes nothing, so this row reads the plain kind once the sibling
-     is annotated, and never depends on the archive. **Not a close
-     and not a refusal**: a release that fixed the sibling and cross-referenced this entry reads
-     this way, but so does a fix that left this entry's anchor stale. Read the commits and the
-     sibling's entry, then this entry's subject at `theirs`.
    - `NAMED-UPSTREAM-CITED-ONLY` → upstream's history names this entry's id, and **every**
      naming commit names it only on a body line reading exactly `Not-discharged: PC-S<n>` or
      `Not-discharged: PC-S<n>-<SLUG>` (SLUG in the id class `[A-Za-z0-9_.-]`) — the form a distribution release uses to cite an entry
@@ -857,57 +797,6 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    - `HAND-REVIEW` → the entry declares `verify: manual`. No mechanical predicate exists for
      it BY DESIGN; adjudicate the body against theirs. This is NOT an entry with no `verify:`
      line — that emits `NAMED-UPSTREAM` when upstream names its id, and no row otherwise.
-   - `NEEDS-REVIEW` → the receipt is at fault. The DETAIL field opens with the cause; report
-     them separately.
-     - *unresolved* — the `verify:` line is malformed, its path resolves neither as given
-       nor by unique basename at theirs, or an `sh` one-liner does not PARSE (the engine
-       reads ONE line, so a receipt written across two arrives cut inside its quote; the row
-       says MALFORMED and the receipt was never run). Correct the path or rewrite the receipt
-       on one line, then re-run.
-     - *vacuous predicate* — the STILL-LIVE side was never reachable: a `theirs_has`
-       substring absent at BOTH base and theirs, or a `theirs_lacks` substring present at
-       both. Read the body and check whether the verb is inverted. **Never drain on this
-       verdict.**
-     - *unfalsifiable predicate* — a `theirs_lacks` substring absent at base, at theirs, AND
-       from the consumer's own tracked tree, so no adoption can satisfy it and the entry
-       reports STILL-LIVE on every pull. Re-anchor it per the rule below, or declare
-       `verify: manual` if the entry is a proposal nobody has built yet. **Never drain on
-       this verdict.** A DETAIL reporting reachability NOT checked means unchecked, not
-       clean.
-     - *unreadable* — git could not READ the receipt's path or blob at theirs or at base and
-       could not confirm it absent (a missing object in the distribution checkout, or an
-       unresolvable ref). The predicate was not evaluated and no basename was guessed, because an
-       unread blob reads exactly like an empty one. Repair the distribution (`git fsck`, re-fetch)
-       and re-run; the entry is untouched. A `VERSION` at theirs that is unreadable refuses the
-       whole run instead, because every close row names that version.
-     - *mis-anchored predicate* — a `theirs_lacks` substring absent at base AND at theirs
-       while a near-miss spelling of it is absent at base and PRESENT at theirs: upstream
-       moved, and the receipt anchors on a token the fix was not written with. Re-anchor on
-       the reported spelling and re-run; the spelling is never adopted automatically.
-     - *mid-line receipt* — the entry has no line-anchored `verify:` line but its body carries
-       `verify: <verb>` mid-sentence. The anchored grammar cannot see it (deliberately: a prose
-       mention is not a receipt), so the receipt was never run and the entry emitted no row —
-       indistinguishable from one with no receipt. Move it to its own line, then re-run. A
-       mention inside backticks, inside a fence, inside a blockquote or inside an HTML comment
-       is a quotation and is not reported; nor is an entry that also carries a real anchored
-       receipt, which is not silent.
-   - `ENTRY-SWALLOWED` → a line-leading `- **…**` **annotation** inside an entry body. The
-     entry-boundary rule opens a new entry on any such line, so the annotation truncates the
-     entry it was annotating: everything below it — **including the `verify:` receipt** — is
-     attributed to the annotation, and the real entry stops emitting any row under its own id.
-     A silent disappearance, and it reads exactly like an entry with nothing to report. The
-     signal is the colon: an annotation is a lead-in (`- **The share:** …`) and its bold span
-     ends in one, while an entry title does not. The DETAIL names the nearest id-shaped entry
-     above it and says whether a receipt was captured. **Fix the ledger, not the entry** —
-     re-indent the annotation so it does not start a line, or drop the bold, then re-run and
-     confirm the id reappears. Report-only; it never blocks.
-     **Two more causes share the status.** An id-keyed entry line INSIDE a fenced code block
-     (the fence is unterminated, or it quotes an entry heading) still opens an entry, because
-     hiding an id is the worse failure, and is reported with the entry it truncated; close the
-     fence or indent the quoted line. A fence still open at the END of the ledger is reported
-     under the entry that opened it. A fenced line that is NOT id-keyed — recorded output such
-     as `## <timestamp> -- EVENT` inside a `derived` block — is simply not a boundary and
-     needs no report.
    - `RECEIPTS-UNDECIDED` → one row per run, emitted only when the count is non-zero: how many
      `theirs_has` receipts reported `STILL-LIVE` on a substring present at **base as well as
      theirs**. **The `sh` verb is counted here too, by a base control that re-runs the receipt
@@ -932,15 +821,6 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      is also the normal state of a genuinely live entry, so it cannot decide one. Re-anchor the
      receipts per the rule below, or read the code. **Do not read a zero `CLOSE-CANDIDATE` count
      from such a run as evidence that nothing was absorbed.**
-   - `INPUT-UNRESOLVED` → an ARGUMENT does not resolve, so **nothing was re-verified**. Run-
-     scoped rather than entry-scoped: the entry column carries the offending path. Two causes,
-     named in the DETAIL — the consumer root is not a directory, or an explicitly-supplied
-     arg-5 ledger path is not a readable file. This row exists because that state would otherwise be
-     spelled as **zero rows and exit 0**, which is exactly how a clean corpus is spelled, and
-     the argument order is the trap: this tool takes consumer THIRD and theirs FOURTH while
-     every sibling in `reconcile/` takes `<dist> <base> <theirs> <consumer>`. Fix the
-     invocation and re-run before reading any other verdict from that run. **Never drain on a
-     run that emitted this** — a zero close count from it means nothing was examined.
    **Anchor a `theirs_lacks` receipt on a token upstream MUST use, never on predicted
    prose.** The substring for a fix that does not exist yet is a guess at wording upstream
    has not written, so it closes only if upstream happens to pick the same words. Anchor on a
@@ -1182,26 +1062,14 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      eleven, and a reader checking whether their row "counted" against a two-member list is
      reading a restatement that stopped tracking its subject. The kinds are declared at their
      emitting sites in `reconcile/apply.sh`, which is the only place they are complete.
-   - **A row whose detail begins `<i>/<n> ATOMIC` is one step of an ORDERED SEQUENCE.** Do every
-     step of that subject in the printed order and commit them together. Do not reorder them, do
-     not land one without the others, and do not treat the last step as the whole item. The order
-     is a safety property, not a preference: an `override-retire` sequence writes the replacement
-     configuration BEFORE deleting the entry, because deleting first re-imposes the core
-     constraint the entry was widening onto a consumer whose artifacts already violate it, and
-     the next gate then fails on a tree you just repaired. Each step states its own consequence.
    - `DECISION …` — a call the apply could not make on its own: an unknown drift's
      refile-vs-revert, a deletion, a token with no default. Decide each and record it as a
      decisions row; a row in an ASK family (`reconcile/ask-families.tsv`) reaches you as an
      `ASK` row instead, and a deletion the script could not prove safe as `ASK deletion`.
-   - `DECISION <detector>-refused` (`unregistered-drift`, `retired-tokens`,
-     `retired-layer-passage`, `layer-drift`) — that detector refused, or could not write all of
-     its rows, so its section is **NOT a finding of "none"**. The detail carries its exit and its
-     own `REFUSED` line. Run the named script directly against this consumer, clear the cause
-     that line names, and re-run the apply. Never dispose of it as "no drift".
-   - `DECISION staging-refused` — the apply could not write one of its own staging files (a full
-     or read-only `TMPDIR`, or a file-size limit), so the section that file feeds is **UNKNOWN,
-     not clean**, and no row it would have produced was emitted. The detail names the section and
-     the remedy that clears it. Under `--finish` the same row is a `WORKLIST` and withholds.
+   - Three rarer rows have their bullets in `reconcile/apply-rows.md`: a row whose detail begins
+     `<i>/<n> ATOMIC` (an ordered sequence), a `DECISION <detector>-refused` row and a
+     `DECISION staging-refused` row. When `apply` or `finish` prints one, read its bullet there:
+     read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction. The template-json rows are under `TEMPLATE-JSON-MERGE` below.
    - `NOTE …` — never withholds the stamp, and is not counted with the handed-back rows. Read
      every `NOTE` row of an `apply.sh` run BEFORE you work that run's `WORKLIST` rows: a `NOTE`
      can cancel or subsume a `WORKLIST` row on the same path (`override-readopt-subsumed` against
@@ -1250,47 +1118,11 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    line) follow the apply: each names an escalation entry with no Status line. List them in the PR
    body, which the script already does; they never block and never withhold the stamp.
 
-   - `TEMPLATE-JSON-MERGE` (from the template pre-classification) → run
-     `t=$(mktemp); p=$(mktemp); git -C <dist> show "${theirs}:templates/settings.json.template" > "$t"; git -C <dist> show "${base}:templates/settings.json.template" > "$p"`
-     then `reconcile/settings-merge.sh --consumer .claude/settings.json --template
-     "$t" --prior-template "$p"`. `--template` is read with `-r` and
-     `theirs` is a git ref, so a ref-qualified template path fails the read guard.
-     **Do not hand-write the jq** — the script is the contract. It strips stale
-     `ai-dlc-*.sh` hook blocks + appends the template's, and preserves user
-     permissions/env/mcpServers/statusLine. It writes nothing into `env`: the
-     `AI_DLC_MODEL_<FAMILY>_WINDOW` declarations the `model_window_needed` decisions row names
-     are the operator's to add, and an existing value is never touched.
-     `enabledPlugins` is additive-only with one retirement: the script removes the
-     project's `context-mode@context-mode` entry when its value is exactly `true`
-     (context-mode is a user-level install, so every user of the project needs
-     `claude plugin install context-mode@context-mode --scope user`), never a
-     `false` and never any other plugin; the rest of the consumer's
-     `enabledPlugins` is preserved in full. `--check` prints one `enabledPlugins:`
-     line when the retirement will fire; it runs only when the template wires
-     hooks, so uninstall never retires.
-     `apply.sh` hands this back too, as a `WORKLIST template-json-merge` row that withholds
-     the re-stamp, after running `settings-merge.sh` on a copy of the file: a copy that
-     changes means the merge is owed, a copy that does not means it is done and no row is
-     printed. The same test runs on every pull, whether or not the range changed the
-     template, so any fill the merge owes reaches the file; the row then quotes the
-     `enabledPlugins:`, `settings-merge: filled` and `settings-merge: replaced` lines the merge prints, and
-     each `enabledPlugins:` and `settings-merge: replaced` line is recorded as a decisions row (kind
-     `settings-relay`, evidence the line). A file that is
-     owed is recorded on a `template:` line, and `--finish` re-checks it by running
-     `settings-merge.sh` on a copy again, which must change nothing, or it prints
-     `WORKLIST finish-template-json-unmerged` and withholds. The deliberate-no-op exit is
-     deleting that file's own `template:` line; while the copy still changes, the next
-     pull asks again. A fill is declined for good in the file itself: a role key by
-     declaring it in the consumer's role (a key held at the prior template's value is
-     replaced by the new template's, so decline that by giving it any other value, or
-     by deleting the file's `template:` line, which clears it for good because the next
-     pull's prior is the new value), a plugin by setting it `false`,
-     `bashOutputMaxChars` by declaring a number. These have no such opt-out, because
-     the merge always restores them: an edited or reordered ai-dlc hook block, a
-     template role or `aiDlcModels` key the consumer deleted, and the file's event-key
-     order and formatting. A file `settings-merge.sh` refuses (not a JSON object, a key
-     of the wrong type) raises no row, and no fill reaches it until it is fixed; a
-     refusal the engine causes still prints `DECISION template-json-refused`.
+   - `TEMPLATE-JSON-MERGE` (from the template pre-classification, and `apply.sh`'s
+     `WORKLIST template-json-merge` row) → its bullet, the settings merge, is in
+     `reconcile/apply-rows.md`, and so is the text for the `DECISION template-json-refused`
+     and `WORKLIST finish-template-json-unmerged` rows. When `apply` or `finish` prints any of
+     these rows, read it there: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction. Never hand-write the jq.
 
    **RUN THE POST-WRITE GATES THROUGH ONE SCRIPT, AND READ ITS VERDICT LINES — NEVER A GATE'S
    PROSE.** The five gates below (leftover tokens, setup-site drift, hook registration, taught
@@ -1453,28 +1285,8 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      disposition exits 141 with no line: report its `push-drain: REFUSED —` line where there is
      one and drain NOTHING from this run, because a partial or unread record re-proposes refused
      blocks exactly as the prose drain did.
-   - **Drain the defects this run found in UPSTREAM's own tooling** into the same ledger,
-     one entry each, with a `verify:` line. Every other drain here moves a CONSUMER
-     artifact; this is the other source, and it had no path. A pull is the best detector
-     of these defects — it is the only context that runs `reconcile/*` end-to-end against
-     real divergence — and what it finds otherwise lands in `reconcile-report.md` under a
-     follow-ups heading that nothing re-reads and the next pull sets aside (step 5: a new
-     pull restarts the report). A refusal, a status
-     with no actor, a remedy that cannot be executed, a check that passed vacuously: file
-     it. Filing it is not the same as fixing it, and this step never fixes upstream. A defect first
-     found at Push, Open a PR or Merge (the delivery push runs the consumer's pre-push) is
-     drained the same way and committed onto the same branch before the PR is merged.
-   - **Every filed defect CITES the command that found it.** One literal command and its
-     decisive output line — the discipline `steps/discovery.md` already imposes on the
-     prior-decision search, where a zero-hit pass is valid ONLY if the command is shown. A
-     claim about WHY a detector emitted a row is an INFERENCE, not a finding: label it as one,
-     or verify it and cite that. The mechanical region is rendered and `--verify`'d precisely
-     so detector output cannot be narrated; the prose AROUND it had no such rule, and that is
-     where the wrong headline finding of each of the last two pulls came from — one filed
-     against a checker that was correctly obeying an over-wide declaration, one calling a
-     token inside a historical anecdote a second live vocabulary. Both were grep hits rendered
-     as conclusions without reading the surrounding line. A third was a CORRECTION derived
-     from the three refs already loaded rather than from the history, and it was wrong too.
+   - **Filing the defects this run found in upstream's own tooling lives in
+     `reconcile/ledger-close.md`.** When this run found one, read it before the re-run below: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
    - **Re-run the re-verifier over what you just wrote, before the drain is done.**
      `reconcile/ledger-reverify.sh <dist> <base> <consumer> <theirs>` again, and read the rows
      for the entries this step added. Any of them landing `NEEDS-REVIEW` — unresolved, vacuous,
@@ -1502,12 +1314,9 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      Bash write, and never automatic. Close ONLY `CLOSE-CANDIDATE` rows, or an entry the
      push-drain bullet below finds all-refused; a `NEEDS-REVIEW` row is never a close, whatever
      its detail says.
-   - **An entry whose every live block reads `PUSH-REFUSED`** in this run's
-     `push-drain.sh` output can never close on its receipt, because upstream will never ship
-     what it declined. Annotate it by hand with `**CLOSED AS REJECTED — BY DESIGN, adjudicated
-     <date>**`, the same manual `Edit` and never automatic, as the close bullet above requires.
-     Do this only when every block of the entry's extension is refused; one `PUSH-CANDIDATE`
-     block leaves the entry open.
+   - **An entry whose every live block reads PUSH-REFUSED in the push-drain output above has its
+     bullet in `reconcile/ledger-close.md`.** When the push-drain shows one, read it before
+     `deliver`: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
    - **Every other status in the push-candidate heading has a disposition here, and none of
      them is a close.** `reconcile/emit-report.sh` renders the set the operator acts on and
      this is the step that acts, so a status named there and not here is a duty with no actor.

@@ -1,5 +1,5 @@
 # ledger-status-vocabulary copies the files `--arms I39` opens (run.sh LSV_FILES) and runs the validator over each
-# mutated copy: the validator, the arm-boundary renderer, the five manifests its preamble reads, and I39's three subjects.
+# mutated copy: the validator, the arm-boundary renderer, the five manifests its preamble reads, and I39's five subjects.
 # The validator under test, REQUIRED: the sentinel prints past run.sh's distribution-only SKIP.
 !scripts/validate-enforcement-map.sh
 scripts/render-invariant-index.sh
@@ -9,6 +9,8 @@ core/skills/ai-dlc/core-manifest.md
 core/skills/ai-dlc-update/reconcile/setup-sites.md
 core/skills/ai-dlc-update/fixture-manifest.md
 core/skills/ai-dlc-update/SKILL.md
+core/skills/ai-dlc-update/reconcile/ledger-statuses.md
+core/skills/ai-dlc-update/reconcile/ledger-close.md
 core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
 core/skills/ai-dlc-update/reconcile/emit-report.sh
 core/fixtures/lib/layout.sh

@@ -93,16 +93,16 @@ this pull; the other four sprint-318 entries were closed by graph's 0.786.0 pull
 
 3. **Run the `ai-dlc-update` skill, first without `apply`.** Let it resolve the ref. Do not
    hand-drive `preclassify.sh`, `apply.sh` or the self-update scripts. A run without `apply` ends at
-   its report (`core/skills/ai-dlc-update/SKILL.md:1586`). Expect the report render to take about
+   its report (`core/skills/ai-dlc-update/SKILL.md:1395`). Expect the report render to take about
    three and a half minutes.
 
 4. **EXPECT `SELF-UPDATE-DEFER`, and NO self-update branch, NO push and NO re-invocation.** The
    gate's `rulebook-coupled-fixtures` row names 5 rulebook files (`_gate-procedures.md`,
    `gate-validation.md`, `implementation.md`, `retro.md`, `gate-adjudicator.md`) and 73 fixtures,
    and its `SELF-UPDATE-SAFE-STOP -` row says no intermediate release self-updates cleanly. Follow
-   the DEFER bullet (`core/skills/ai-dlc-update/SKILL.md:428`): carry the slice into the gated
-   apply (`core/skills/ai-dlc-update/SKILL.md:433`), and commit the gate's own
-   `self-update-gate-<ts>.md` record there (`core/skills/ai-dlc-update/SKILL.md:437`).
+   the DEFER bullet (`core/skills/ai-dlc-update/SKILL.md:401`): carry the slice into the gated
+   apply (`core/skills/ai-dlc-update/SKILL.md:406`), and commit the gate's own
+   `self-update-gate-<ts>.md` record there (`core/skills/ai-dlc-update/SKILL.md:410`).
 
    If the gate returns `SELF-UPDATE-OK` instead, the range or the consumer has moved since this
    file was written. STOP and ping.
@@ -141,9 +141,9 @@ this pull; the other four sprint-318 entries were closed by graph's 0.786.0 pull
    branch. In step 8:
 
    - **The governing disposition is the `NAMED-UPSTREAM` bullet**
-     (`core/skills/ai-dlc-update/SKILL.md:1356`), which allows a hand annotation on absorption. The
+     (`core/skills/ai-dlc-update/SKILL.md:1188`), which allows a hand annotation on absorption. The
      "close ONLY `CLOSE-CANDIDATE` rows" sentence above it
-     (`core/skills/ai-dlc-update/SKILL.md:1343`) does not forbid this. The entry carries no
+     (`core/skills/ai-dlc-update/SKILL.md:1175`) does not forbid this. The entry carries no
      `verify:` receipt, so `NAMED-UPSTREAM` is the only mechanical signal it will ever get.
    - **The five sprint-318 ids, by id:**
 
@@ -168,14 +168,14 @@ this pull; the other four sprint-318 entries were closed by graph's 0.786.0 pull
    - **Take step 8's "before" row set AFTER the annotation.** Taken before it, the
      `NAMED-UPSTREAM` row vanishes and reads as a mismatch.
    - **Run `ledger-rotate.sh` the way step 8 prescribes
-     (`core/skills/ai-dlc-update/SKILL.md:1397`, usage at
+     (`core/skills/ai-dlc-update/SKILL.md:1229`, usage at
      `core/skills/ai-dlc-update/reconcile/ledger-rotate.sh:94`), and expect exactly one entry to
-     move.** Then step 8's acceptance test (`core/skills/ai-dlc-update/SKILL.md:1408`): the
+     move.** Then step 8's acceptance test (`core/skills/ai-dlc-update/SKILL.md:1240`): the
      re-verifier's `cut -f1,2 | sort` row set is identical before and after `--apply`.
    - **The `HAND-REVIEW` row for the sprint-319 implementation-push entry is not this pull's
      close.** Leave it; it is `verify: manual` and is adjudicated on its own.
    - **The PR merge needs the operator's explicit approval**
-     (`core/skills/ai-dlc-update/SKILL.md:1444`), separate from the `apply` argument.
+     (`core/skills/ai-dlc-update/SKILL.md:1276`), separate from the `apply` argument.
 
 7. **THE CHECK 22 WAIVER IS ALREADY LIVE IN GRAPH, NOT A CONSEQUENCE OF THIS PULL.** The dispatch
    guard that reads Check 22 waivers shipped at 0.784.0 and graph installed it with its 0.785.0
