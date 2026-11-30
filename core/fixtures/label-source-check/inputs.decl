@@ -1,0 +1,9 @@
+# The subject; every world is seeded under mktemp by run.sh.
+!core/scripts/label-source-check.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
+!core/scripts/standing-rulings.sh
+core/schemas/operator-standing-rulings.json

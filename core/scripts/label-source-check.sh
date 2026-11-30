@@ -10,13 +10,23 @@
 # decision with the recommendation "keep it as labelled", for the lead to put as a pending decision
 # (SKILL.md Rule 11(a), "proceed on the recommendation").
 #
-# ITEM    a markdown heading (## or ###) whose first CO-<token> (else first word) is its id, and the first
-#         `**Status:**` line after it. A file with no such item, or an absent file, is SKIPPED (exit 0).
-# LABEL   the Status line contains held, hold, deferred, operator-held, operator directive or
-#         operator-labelled (case-insensitive). Any other item is not checked.
-# SOURCE  on the Status line: `operator-requests-history.md:<N>` or `operator-answers-history.md:<N>` beside
+# ITEM    a markdown heading (## or ###) whose first CO-<token> (else first word) is its id, up to the next
+#         heading at its own level or above, or one carrying a CO-<token>; a deeper heading with no CO-<token>
+#         is part of the item. A file with no such item, or an absent file, is SKIPPED (exit 0).
+# STATUS  the item's first `**Status:**`, at the start of a line or after other text on it (`**Filed:** ...
+#         **Status:** ...`); its text runs from `**Status:**` to the end of that line, and the text before it on
+#         that line is tested as an operator line.
+# OPERATOR LINE  any other line of the item matching (case-insensitive) operator-held, operator-hold,
+#         operator-deferred, operator-labelled, operator directive (hyphen or space) or held by operator, except
+#         an operator directive on a line that opens with `**Filed:**`. A line carrying `operator source:` is not
+#         excluded.
+# ROW     one per item that has a Status or an operator line, keyed by the item id: the Status text, then its
+#         operator lines.
+# LABEL   the Status text contains held, hold, deferred, operator-held, operator directive or
+#         operator-labelled (case-insensitive), or the item has an operator line. Any other item is not checked.
+# SOURCE  in the row text: `operator-requests-history.md:<N>` or `operator-answers-history.md:<N>` beside
 #         a double-quoted quote of 12 or more characters, or `operator-answers-history.md SHA256 <64 hex>`.
-#         A line locator resolves when a quote on the Status line is found, whitespace collapsed, in line N
+#         A line locator resolves when a quote in the row text is found, whitespace collapsed, in line N
 #         of that file in the history dir (when line N is a `## ` heading: in that entry, up to the next
 #         `## `). The SHA locator resolves when the file holds `- SHA256: <hex>`.
 # SNAPSHOT  pass the item token `pipeline-snapshot` to also check every line of the pipeline snapshot that names an
@@ -32,6 +42,10 @@
 #
 # RECORDING THE ANSWER: the lead writes `operator source: <history file>:<line of the reply's entry>
 # "<verbatim quote>"` onto the item's Status line; this program resolves it, so the item is never asked again.
+#
+# Loadable: sourcing defines lsc_main and runs nothing; run as a program, it runs lsc_main.
+
+lsc_main() {
 set -u
 
 # --- AI_DLC_ROOT ------------------------------------------------------------
@@ -76,17 +90,27 @@ if [ "$ALL" -eq 0 ] && [ -z "$ITEMS" ]; then
 fi
 [ -f "$BACKLOG" ] || [ -f "$SNAP" ] || { echo "LABEL-SOURCE: SKIPPED -- no backlog at $BACKLOG and no snapshot at $SNAP"; exit 0; }
 
-# id <TAB> collapsed Status line, one row per item that has a Status line
+# id <TAB> 1 when the item has an operator line, else 0 <TAB> collapsed row text (Status text, then operator lines)
 rows="$(awk '
-  /^##+ / { h = $0; sub(/^##+ +/, "", h); id = ""
+  function flush() { if (id != "" && (have || ol != "")) print id "\t" (ol != "" ? 1 : 0) "\t" st ol }
+  /^##+ / { h = $0; match(h, /^#+/); lv = RLENGTH; sub(/^##+ +/, "", h)
+            if (id != "" && lv > ilv && h !~ /CO-[A-Za-z0-9_.-]+/) next
+            flush(); id = ""; ilv = lv; st = ""; ol = ""
             if (match(h, /CO-[A-Za-z0-9_.-]+/)) id = substr(h, RSTART, RLENGTH); else { split(h, w, " "); id = w[1] }
             have = 0; next }
-  id != "" && !have && /^\*\*Status:\*\*/ { s = $0; gsub(/[ \t]+/, " ", s); print id "\t" s; have = 1 }
+  id == "" { next }
+  !have && (p = index($0, "**Status:**")) > 0 { st = substr($0, p); gsub(/[ \t]+/, " ", st); have = 1
+    pre = tolower(substr($0, 1, p - 1)); if ($0 ~ /^\*\*Filed:\*\*/) gsub(/operator[- ]directive/, "", pre)
+    if (pre ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/) { s = substr($0, 1, p - 1); gsub(/[ \t]+/, " ", s); ol = ol " " s }
+    next }
+  { l = tolower($0); if ($0 ~ /^\*\*Filed:\*\*/) gsub(/operator[- ]directive/, "", l)
+    if (l ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/) { s = $0; gsub(/[ \t]+/, " ", s); ol = ol " " s } }
+  END { flush() }
 ' "$BACKLOG" 2>/dev/null)"
 # The pipeline snapshot carries sprint-state labels in prose (id pipeline-snapshot:<line>; selected by the
 # item token `pipeline-snapshot`): a line naming an operator hold, deferral or directive is one labelled row.
 if [ -f "$SNAP" ]; then
-  srows="$(awk 'tolower($0) !~ /operator source:/ && tolower($0) ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/ { s = $0; gsub(/[ \t]+/, " ", s); print "pipeline-snapshot:" NR "\t" s }' "$SNAP")"
+  srows="$(awk 'tolower($0) !~ /operator source:/ && tolower($0) ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/ { s = $0; gsub(/[ \t]+/, " ", s); print "pipeline-snapshot:" NR "\t0\t" s }' "$SNAP")"
   [ -z "$srows" ] || rows="$rows${rows:+
 }$srows"
 fi
@@ -103,7 +127,7 @@ hist_text() {
 checked=0; labelled=0; backed=0; stale=0; unbacked=0; unlabelled=0; bad_ids=""; found_ids=" "
 report=""
 LABEL_RE='(^|[^[:alnum:]])(held|hold|deferred|operator-held|operator directive|operator-labelled|operator-labeled)([^[:alnum:]]|$)'
-while IFS="$(printf '\t')" read -r id st; do
+while IFS="$(printf '\t')" read -r id ol st; do
   [ -n "$id" ] || continue
   key="$id"; case "$id" in pipeline-snapshot:*) key="pipeline-snapshot" ;; esac
   if [ "$ALL" -eq 0 ]; then
@@ -111,7 +135,7 @@ while IFS="$(printf '\t')" read -r id st; do
   fi
   found_ids="$found_ids$key "
   checked=$((checked + 1))
-  if ! printf '%s\n' "$st" | tr '[:upper:]' '[:lower:]' | grep -Eq "$LABEL_RE"; then unlabelled=$((unlabelled + 1)); continue; fi
+  if [ "$ol" != 1 ] && ! printf '%s\n' "$st" | tr '[:upper:]' '[:lower:]' | grep -Eq "$LABEL_RE"; then unlabelled=$((unlabelled + 1)); continue; fi
   labelled=$((labelled + 1))
   case "$id" in pipeline-snapshot:*)
     # A snapshot row has no Status line. Its record is a line the lead writes ONCE under Recent Activity,
@@ -184,3 +208,6 @@ LABEL-SOURCE: DECISION to surface -- ${stale} stale and ${unbacked} unbacked lab
 EOF
 fi
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+lsc_main "$@"

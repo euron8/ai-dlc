@@ -38,6 +38,12 @@
       "pattern": "[Ss]cope",
       "emitter": "core/skills/ai-dlc/steps/route-fresh-start.md",
       "anchor": "Confirm the resolved sprint scope"
+    },
+    {
+      "name": "label-source-decision",
+      "pattern": "^Operator source for held/deferred labels$",
+      "emitter": "core/scripts/label-source-check.sh",
+      "anchor": "Header: \"Operator source for held/deferred labels\""
     }
   ]
 }

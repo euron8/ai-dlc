@@ -1,0 +1,8 @@
+# label-source-check's starts of core/scripts/label-source-check.sh (BL-879 grammar). Every other drive is in process:
+# run.sh loads the script once and asks lsc_main through inproc_run. One cli cell, the NOCHANGE world, started as
+# FXCELL=cli-nochange bash and compared byte for byte with the in-process call on the same world.
+cli core/scripts/label-source-check.sh cli-nochange
+# standing-rulings.sh runs as a program in two e2e cells (it carries no source guard, so no in-process twin exists),
+# each started as FXCELL=<id> bash: `grammar` on world G and `check` on the two-row record.
+e2e core/scripts/standing-rulings.sh e2e-sr-grammar why=standing-rulings.sh is not loadable (no column-0 source guard), so its grammar and check answers are asked as the program
+e2e core/scripts/standing-rulings.sh e2e-sr-check why=standing-rulings.sh is not loadable (no column-0 source guard), so its grammar and check answers are asked as the program
