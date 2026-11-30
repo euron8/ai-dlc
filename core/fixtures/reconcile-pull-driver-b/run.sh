@@ -18,6 +18,8 @@
 #   S2-fallback  a render that fails (no jq on PATH, a present register) prints the append instruction and deliver still succeeds; a healthy render prints none.
 #   rr     a refused round's store seeds the next round: after a register and decisions-file edit that leaves layer-drift's rows unchanged only layer-drift starts,
 #          and the seeded round's region and HARD rows equal a full render of the same inputs.
+#   rr-clear  a register line that clears HARD-LAYER-ADJUDICATION-MISSING after a refused round: the seeded round re-runs
+#          hard-blockers on layer-drift's changed rows (2 starts), drops the row, and equals a full render of the same inputs.
 #
 # Usage: bash core/fixtures/reconcile-pull-driver-b/run.sh   (from the repository root)
 # Exit:  0 every assertion holds (or SKIP on a consumer whose engine predates the driver); 1 a regression; 2 fixture broken.
@@ -272,19 +274,40 @@ else
   bad "S2-fallback: rc=$s4_rc err: $(head -c 400 "$WORK/s4-deliver.err") healthy-fallback=$(grep -c FALLBACK "$WORK/s2-deliver.err")"
 fi
 
-# ================================ hr: three HARD rows (F exit 3), and rr: a refused round's store seeds the next ============
+# ================================ hr: HARD rows (F exit 3), and rr: a refused round's store seeds the next ============
 HR="$WORK/hr"; HRD="$HR/dist"; HRC="$HR/c"; HR_OVR=.claude/skills/ai-dlc/overrides
 hr_skill='# Rules\n\nSTATUS-OK is a status.\n\n## Rule 8 -- Depth\n\nLine A base.\n\n## Rule 9 -- Tail\n\nTail X base.\n'
 HR_ALPHA=.claude/skills/ai-dlc/steps/alpha.md
+# THE ADJUDICABLE EXTENSION (rr-clear): a contract with LC-E4 at ADJUDICATED and the register schema (shapes of
+# layer-adjudication-tier/seed.sh, written here), steps/gamma.md whose body moves base..t1, and a consumer extension that
+# hooks it -- so layer-drift writes one HARD-LAYER-ADJUDICATION-MISSING row until a register line clears it.
+HR_EXT=.claude/skills/ai-dlc/extensions/rr-ext.md
+HR_EXT_LINE='The consumer check this rr entry adds below its numbered heading.'
+HR_CORE_LINE='Gamma body at T1, rewritten upstream for the rr adjudication.'
+hr_adj_files() { # <skill dir> <schema dir>
+  mkdir -p "$1/steps" "$2" || return 1
+  printf '%s\n' '# LAYER_CONTRACT (seeded, reconcile-pull-driver-b)' 'contract_version: 7' '' 'clauses:' '' \
+    '  - id: LC-E4' '    subject: extension' '    level: ADJUDICATED' '    since: 1' '    normative: >-' \
+    '      Seeded stand-in for the re-read duty.' '    prose_home: core/skills/ai-dlc/extensions/README.md' \
+    '    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh' '    code: EXTENSION-HOOK-DRIFT' > "$1/layer-contract.yaml" || return 1
+  printf '%s\n' '{' '  "type": "object",' '  "required": ["clause", "entry", "subject_digest", "verdict", "recorded_utc", "reason"],' \
+    '  "properties": {' '    "verdict": {' '      "type": "string",' '      "enum": [' '        "still-additive",' \
+    '        "contradicts-core",' '        "retire"' '      ]' '    }' '  }' '}' > "$2/layer-adjudication-register.json" || return 1
+  printf '# gamma step\n\n## Gamma\n\nGamma body at base.\n' > "$1/steps/gamma.md"
+}
 mkdir -p "$HRD/core/skills/ai-dlc/steps" "$HRD/core/session-driver" && world_git init -q "$HRD" \
   && printf '1.0.0\n' > "$HRD/VERSION" && printf "$hr_skill" > "$HRD/core/skills/ai-dlc/SKILL.md" \
   && printf '# alpha step\n\n## Alpha\n\nDo alpha.\n\n## Beta\n\nDo beta.\n' > "$HRD/core/skills/ai-dlc/steps/alpha.md" \
   && printf '#!/usr/bin/env bash\n# driver v1\n' > "$HRD/core/session-driver/ai-dlc-session-driver.sh" \
+  && hr_adj_files "$HRD/core/skills/ai-dlc" "$HRD/core/schemas" \
   && HRB="$(prd_dist_commit "$HRD" base)" && printf '2.0.0\n' > "$HRD/VERSION" \
   && printf '#!/usr/bin/env bash\n# driver v2 UPSTREAM\n' > "$HRD/core/session-driver/ai-dlc-session-driver.sh" \
+  && printf '# gamma step\n\n## Gamma\n\n%s\n' "$HR_CORE_LINE" > "$HRD/core/skills/ai-dlc/steps/gamma.md" \
   && HRT1="$(prd_dist_commit "$HRD" t1)" \
   && mkdir -p "$HRC/.claude/skills/ai-dlc/steps" "$HRC/$HR_OVR" "$HRC/.claude/session-driver" "$HRC/.claude/schemas" \
   && cp "$SCHEMA_SRC" "$HRC/.claude/schemas/" && printf "$hr_skill" > "$HRC/.claude/skills/ai-dlc/SKILL.md" \
+  && hr_adj_files "$HRC/.claude/skills/ai-dlc" "$HRC/.claude/schemas" && mkdir -p "$HRC/.claude/skills/ai-dlc/extensions" \
+  && printf -- '---\nkind: check\nhooks: steps/gamma.md\nreason: rr entry whose hooked core file moves base..t1\n---\n\n### 901. [ext:rr-ext] Consumer entry.\n\n%s\n' "$HR_EXT_LINE" > "$HRC/$HR_EXT" \
   && printf '# alpha step\n\n## Alpha\n\nDo alpha.\n\n## Beta\n\nDo beta, CONSUMER WAY.\n' > "$HRC/$HR_ALPHA" \
   && printf '#!/usr/bin/env bash\n# driver v1\n' > "$HRC/.claude/session-driver/ai-dlc-session-driver.sh" \
   && printf 'version: 1.0.0\ncommit: %s\n' "$HRB" > "$HRC/.claude/.ai-dlc-version" \
@@ -302,7 +325,7 @@ else
 fi
 # ---- rr: a refused round's store seeds the next round (BL-1190, Q5-7d A2) ----------------------------------------------
 # World rr is a copy of hr before its T1, so every round below runs at rr's own paths (a detector's recorded argv holds them).
-# r1 is refused on the three HARD rows and keeps its store; the register and the decisions file are then edited and r2
+# r1 is refused on the override HARD rows and the adjudication row and keeps its store; the register and the decisions file are then edited and r2
 # runs: only layer-drift starts, the rest is answered from r1's store. r3 is the SAME inputs with the store deleted, a full
 # render, and r2's region and HARD rows must equal it. r4 adds one more file to the tree, so r1/r3's store no longer
 # matches and every detector starts.
@@ -321,6 +344,19 @@ mkdir -p "$RRC/_bmad-output/ai-dlc-update" && printf '{"r":1}\n' > "$RRC/_bmad-o
 rr_apply r2
 rm -rf "$RR_STORE"
 rr_apply r3
+# Edit B: one register line that CLEARS r3's HARD-LAYER-ADJUDICATION-MISSING row (its digest copied from the row, read
+# evidence quoted from the entry and the range diff). r5 runs on r3's store: layer-drift's rows change, so hard-blockers'
+# --ld-rows content moves and it starts again; the other override HARD rows remain (exit 3). r6 is the same inputs with
+# the store deleted, a full render.
+rr_d="$(grep '^HARD HARD-LAYER-ADJUDICATION-MISSING' "$WORK/rr-r3.out" | sed -n 's/.*subject_digest[= ]\([0-9a-f]\{40\}\).*/\1/p' | head -1)"
+if [ -n "$rr_d" ]; then
+  jq -nc --arg d "$rr_d" --arg e "$HR_EXT" --arg el "$HR_EXT_LINE" --arg cl "$HR_CORE_LINE" \
+    '{clause:"LC-E4",entry:$e,subject_digest:$d,verdict:"still-additive",recorded_utc:"2026-01-01T00:00:00Z",reason:"rr: read against the gamma rewrite",read:{entry_line:$el,core_line:$cl}}' \
+    >> "$RRC/_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl" || { echo "FIXTURE BROKEN: cannot append the rr register line" >&2; exit 2; }
+fi
+rr_apply r5
+rm -rf "$RR_STORE"
+rr_apply r6
 printf 'one more file in the tree\n' > "$RRC/rr-control.txt" || { echo "FIXTURE BROKEN: cannot write rr-control.txt" >&2; exit 2; }
 rr_apply r4
 rr_n1="$(pre_rows "$WORK/rr-r1.log" "")"; rr_n2="$(pre_rows "$WORK/rr-r2.log" "")"; rr_n3="$(pre_rows "$WORK/rr-r3.log" "")"; rr_n4="$(pre_rows "$WORK/rr-r4.log" "")"
@@ -340,6 +376,23 @@ if [ -s "$rr_reg2" ] && [ -s "$rr_reg3" ] && cmp -s "$rr_reg2" "$rr_reg3" && [ -
   ok "rr-rows: the seeded round's region and HARD rows equal a full render of the same inputs (empty diff, $(wc -l < "$rr_reg2" | tr -d ' ') region lines)"
 else
   bad "rr-rows: the seeded region differs from a full render: $(diff "$rr_reg2" "$rr_reg3" 2>&1 | head -c 400)"
+fi
+# rr-clear: the register line clears the row on the SEEDED round, so hard-blockers was re-run on the new layer-drift rows
+# (its --ld-rows content hash moved) rather than answered from r3's store, and the seeded round equals a full render.
+rr_hbk() { awk -F'\t' '$1 == "hard-blockers.sh" && $2 == "pre"' "$1" | sed -n 's/.*--ld-rows content:\([0-9a-f]\{40\}\).*/\1/p' | head -1; }
+rr_c3="$(grep -c '^HARD HARD-LAYER-ADJUDICATION-MISSING' "$WORK/rr-r3.out")" || rr_c3=0
+rr_c5="$(grep -c '^HARD HARD-LAYER-ADJUDICATION-MISSING' "$WORK/rr-r5.out")" || rr_c5=0
+rr_n5="$(pre_rows "$WORK/rr-r5.log" "")"; rr_l5="$(pre_rows "$WORK/rr-r5.log" layer-drift.sh)"; rr_b5="$(pre_rows "$WORK/rr-r5.log" hard-blockers.sh)"
+rr_k3="$(rr_hbk "$WORK/rr-r3.log")"; rr_k5="$(rr_hbk "$WORK/rr-r5.log")"
+rr_reg5="$(run_dir "$WORK/rr-r5.out")/region"; rr_reg6="$(run_dir "$WORK/rr-r6.out")/region"
+rr_h5="$(grep '^HARD ' "$WORK/rr-r5.out")"; rr_h6="$(grep '^HARD ' "$WORK/rr-r6.out")"
+if [ "$rr_c3" -ge 1 ] && [ "$rr_c5" = 0 ] && [ -n "$rr_d" ] && [ "${rr_r5_rc:-}" = 3 ] && [ "${rr_r6_rc:-}" = 3 ] \
+   && [ "$rr_n5" = 2 ] && [ "$rr_l5" = 1 ] && [ "$rr_b5" = 1 ] && [ -n "$rr_k3" ] && [ -n "$rr_k5" ] && [ "$rr_k3" != "$rr_k5" ] \
+   && grep -q '^PULL seed: reused [1-9][0-9]* detector call(s)$' "$WORK/rr-r5.out" \
+   && [ -s "$rr_reg5" ] && [ -s "$rr_reg6" ] && cmp -s "$rr_reg5" "$rr_reg6" && [ -n "$rr_h5" ] && [ "$rr_h5" = "$rr_h6" ]; then
+  ok "rr-clear: a register line clears HARD-LAYER-ADJUDICATION-MISSING on the seeded round ($rr_c3 row(s) at r3, 0 at r5, exit 3 on the other HARD rows); r5 starts layer-drift and hard-blockers only ($rr_n5 starts, --ld-rows content moved), and its region and HARD rows equal a full render"
+else
+  bad "rr-clear: rows r3/r5=$rr_c3/$rr_c5 digest=${rr_d:-none} rc r5/r6=${rr_r5_rc:-}/${rr_r6_rc:-} starts r5=$rr_n5 (layer-drift $rr_l5, hard-blockers $rr_b5) ld-rows r3/r5=${rr_k3:-none}/${rr_k5:-none} seed: $(grep '^PULL seed' "$WORK/rr-r5.out") region diff: $(diff "$rr_reg5" "$rr_reg6" 2>&1 | head -c 300)"
 fi
 
 report_end reconcile-pull-driver-b
