@@ -1,0 +1,12 @@
+# handoff-run drives core/scripts/handoff-run.sh in process, and the real Stop guard (ai-dlc-continue.sh, with
+# the predicate library and the pause-routing vocabulary it loads) on the tree that script leaves.
+!core/scripts/handoff-run.sh
+!core/hooks/ai-dlc-continue.sh
+core/hooks/ai-dlc-handoff-pending.sh
+core/schemas/pause-routing.json
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/world.sh

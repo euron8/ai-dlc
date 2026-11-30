@@ -841,6 +841,24 @@ resolve_artifact() {
   done
   return 0
 }
+# rd_same <value> <value>: two shards' `resolves_divergence:` values name ONE record. Each is resolved by the
+#   convergence validator's own rule (resolve_record, resolve-record.sh beside this script, sourced on first use;
+#   cwd-dependent exactly as the validator's), as the record of this merge's pass file $OUT, and compared as `pwd -P`
+#   physical paths (a directory that does not exist compares as resolved).
+rd_phys() {
+  local d
+  resolve_record "$1" "$OUT"; RD_PHYS="$RESOLVED_REC"
+  d="$(cd "$(dirname -- "$RESOLVED_REC")" 2>/dev/null && pwd -P)" && RD_PHYS="$d/$(basename -- "$RESOLVED_REC")"
+  return 0
+}
+rd_same() {
+  local a
+  declare -F resolve_record >/dev/null || . "$(dirname -- "$MERGE_SELF")/resolve-record.sh" \
+    || refuse "resolve-record.sh is missing beside $MERGE_SELF; reinstall ai-dlc"
+  rd_phys "$1"; a="$RD_PHYS"
+  rd_phys "$2"
+  [ "$a" = "$RD_PHYS" ]
+}
 # check_cite_lines <shard file> <finding line> <its count of $CITE: lines>: exactly one.
 check_cite_lines() {
   [ "$3" = "1" ] || { HDR_MSG="$1:$2 finding carries $3 $CITE: lines; each finding carries exactly one"; return 1; }
@@ -1010,6 +1028,17 @@ check_shard_main() {
   if [ "$SHARD_BASE" = "requirements-elicitation" ]; then
     ARTIFACT=requirements; ELICIT=1; AXIS=elicitation; SUBJECT="${SPRINT_DIR##*/s}"
   else
+    # AN ELICITATION SHARD DIR OTHER THAN requirements-elicitation (s<N>/shards/<X>-elicitation/): no merge reads it,
+    # so exactly the beat-join's own judgement runs (check_header on the elicitation axis, as `--check-header --axis
+    # elicitation` runs it) and nothing else. A refusal is that line, REFUSED (exit 2); a pass is a SKIP naming it.
+    case "$SHARD_BASE" in
+      *-elicitation)
+        CS_SKIP=0; CITE=stories; OTHER=""; ANY_DIVERGENT=0
+        parse_shard "$by" > "$T/cs.p" || { printf 'REFUSED: parsing %s did not run; no verdict\n' "$sf"; exit 4; }
+        check_header "$T/cs.p" "$by" elicitation || { printf 'REFUSED: %s\n' "${HDR_MSG//"$by"/$sf}"; exit 2; }
+        CS_SKIP=1; CS_RAN="check_header (elicitation axis)"
+        refuse "$SHARD_BASE is an elicitation shard dir; no merge reads it" ;;
+    esac
     ARTIFACT="$(printf '%s' "$SHARD_BASE" | sed -n 's/^\(.*[^-]\)-p\([0-9][0-9]*\)$/\1/p')"
     PASS="$(printf '%s' "$SHARD_BASE" | sed -n 's/^\(.*[^-]\)-p\([0-9][0-9]*\)$/\2/p')"
     [ -n "$ARTIFACT" ] && [ -n "$PASS" ] || refuse "shard directory name $SHARD_BASE is not <artifact>-p<M>; pass a shard dir named <artifact>-p<M> (e.g. stories-p2)"
@@ -2748,8 +2777,9 @@ for key in $ORDINALS $CROSS_KEYS; do
   LEAD_ROLE="$val"
   rd="$(field "$P" resolves_divergence)"
   if [ -n "$rd" ]; then
-    if [ "$RESOLVES_SET" -eq 1 ] && [ "$rd" != "$RESOLVES" ]; then { collect "$sf resolves_divergence disagrees with another shard"; continue; }; fi
-    RESOLVES="$rd"; RESOLVES_SET=1
+    # Agreement is on the RECORD the value names (rd_same), not its spelling; the merged pass keeps the first shard's value.
+    if [ "$RESOLVES_SET" -eq 1 ] && [ "$rd" != "$RESOLVES" ] && ! rd_same "$rd" "$RESOLVES"; then { collect "$sf resolves_divergence disagrees with another shard"; continue; }; fi
+    [ "$RESOLVES_SET" -eq 1 ] || RESOLVES="$rd"; RESOLVES_SET=1
   fi
 
   # The wrong-axis guard. It runs BEFORE the one-citation count below, and on purpose: a finding

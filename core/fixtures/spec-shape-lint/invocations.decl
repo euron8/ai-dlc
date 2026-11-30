@@ -3,4 +3,4 @@
 # state (nine).
 5 *
 4 core/scripts/validate-spec-shape.sh
-10 inproc:core/scripts/validate-spec-shape.sh
+11 inproc:core/scripts/validate-spec-shape.sh

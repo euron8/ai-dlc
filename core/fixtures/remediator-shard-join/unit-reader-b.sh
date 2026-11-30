@@ -434,6 +434,8 @@ if cp_ledger_build "$JOIN" && p_cpledger "$JOIN"; then ok "CP4: --check-part on 
 else bad "CP4: --check-part did not refuse an edit: token no ledger row names (rc=$RC): $(cat "$JO")"; fi
 if p_cpfields "$JOIN"; then ok "CP5: --check-part on a part with no derivation: field, one with no advisor: line, and one deferring derivations in a files-mode dir -> rc 2 with each of the join's own lines byte-for-byte; the deferring part in a dir carrying .subject -> rc 0, CHECK-PART:"
 else bad "CP5: --check-part did not judge the part fields as the join does (rc=$RC): $(cat "$JO")"; fi
+if p_cpnoedit "$JOIN"; then ok "CP6: an edit: n/a (no edit; ...) line carrying Ghost_Notes.md, which no ledger row names -> the join JOINS and --check-part rc 0; the same token on a real edit: line -> the join refuses Ghost_Notes.md UNWRITTEN, spelled as written; on edit: n/a (insertion) -> --check-part rc 2 naming it"
+else bad "CP6: a no-edit edit: line's token was not dropped, or a real or n/a (insertion) one was (rc=$RC): $(cat "$JO")"; fi
 # MKP: END TO END. CP3's and CP4's offenders, marked through the REAL wait-for-deliverable.sh --mark, whose sibling
 # is the REAL join (header terms 5 and 8), never a stand-in: exit 64, the part byte-unchanged (cmp), the join's own
 # refusal line relayed with the mark's remedy; each corrected near-miss MARKED. <wfd> is the mark to drive.

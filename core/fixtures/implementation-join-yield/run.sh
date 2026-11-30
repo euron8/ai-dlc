@@ -145,6 +145,10 @@ done
 #     completion is not yet recorded ALLOWS the stop (ALLOWED_BY_LIVE_AGENT); a completed one
 #     (task-notification or a non-launch result) and one past the age ceiling BLOCK.
 # =============================================================================
+# Queue-replay records (BL-819 item 7). qn: a task-notification body; qrec: one queue-operation record.
+qn() { printf '<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>%s</tool-use-id>\n<status>completed</status>\n</task-notification>' "$1" "$2"; }
+qrec() { jq -nc --arg t "$_ts" --arg o "$1" --arg c "$2" --argjson s "${3:-false}" \
+  '{type:"queue-operation",operation:$o,timestamp:$t,content:$c} + (if $s then {isSidechain:true} else {} end)'; }
 ag_tr() { # ag_tr <out> <age-seconds> <variant>
   # Record shapes are the consumer harness's own (graph lead transcript 666051b8): an Agent
   # launch with no run_in_background key acked `{isAsync:true,status:"async_launched",agentId}`
@@ -153,14 +157,44 @@ ag_tr() { # ag_tr <out> <age-seconds> <variant>
   # `backgroundTaskId` (line 117) whose enqueue names it as <task-id> (line 150); a TaskStop
   # tool_use with `input.task_id` (line 680). KillShell has no record on this box; its input
   # key is `shell_id`, the name TaskStop still accepts as a deprecated alias.
-  _ts="$(jq -nr --argjson e "$("$REAL_DATE" -u +%s)" --argjson a "$2" '$e - $a | strftime("%Y-%m-%dT%H:%M:%S.000Z")')"
+  _ts="$(jq -nr --argjson e "$AG_EPOCH" --argjson a "$2" '$e - $a | strftime("%Y-%m-%dT%H:%M:%S.000Z")')"
   {
     printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_SK","name":"Skill","input":{"skill":"ai-dlc"}}]}}\n' "$_ts"
     # sm-prior: the original launch's notification for a7r sits BEFORE the resume.
     case "$3" in
       sm-prior) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a7r</task-id>\\n<tool-use-id>toolu_A7</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
     esac
+    # q-*: a lead Bash launch that is NOT bounded (no b: item), acked with bq1, then the queue records.
     case "$3" in
+      q-*)
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG1","name":"Bash","input":{"command":"sleep 600","run_in_background":true}}]}}\n' "$_ts"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bq1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG1","content":"Command running in background with ID: bq1"}]}}\n' "$_ts"
+        case "$3" in
+          q-tid)
+            printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_AG1","name":"Agent","input":{"run_in_background":true,"prompt":"x"}}]}}\n' "$_ts"
+            printf '{"type":"user","timestamp":"%s","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","content":"launched"}]}}\n' "$_ts"
+            qrec enqueue "$(printf '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>')" ;;
+          q-foreign)   qrec enqueue "$(qn zz9 toolu_FOREIGN)" ;;
+          q-agentmsg)  qrec enqueue '<teammate-message teammate_id="w1">done</teammate-message>' ;;
+          q-typed)     qrec enqueue 'please also check the docs'; qrec remove 'please also check the docs' ;;
+          q-embedded)  qrec enqueue "note: $(qn bq1 toolu_BG1)" ;;
+          q-sidechain) qrec enqueue "$(qn bq1 toolu_BG1)" true ;;
+          q-two)       qrec enqueue "$(qn bq0 toolu_BG1)"; qrec enqueue "$(qn bq1 toolu_BG1)"; qrec remove "$(qn bq0 toolu_BG1)" ;;
+          *)           qrec enqueue "$(qn bq1 toolu_BG1)" ;;
+        esac
+        case "$3" in
+          q-removed)    qrec remove "$(qn bq1 toolu_BG1)" ;;
+          q-delivered)  jq -nc --arg t "$_ts" --arg c "$(qn bq1 toolu_BG1)" '{type:"user",timestamp:$t,message:{role:"user",content:[{type:"text",text:("prefix\n" + $c)}]}}' ;;
+          q-popall)     qrec popAll '' ;;
+          q-unknown-op) qrec flushAll '' ;;
+        esac ;;
+    esac
+    case "$3" in
+      bg-enq-before-ack)
+        # D1: the notification is enqueued BEFORE the tool result carrying the backgroundTaskId.
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG1","name":"Bash","input":{"command":"scripts/ai-dlc/gate-run.sh arms","run_in_background":true}}]}}\n' "$_ts"
+        qrec enqueue "$(qn bq1 toolu_BG1)"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bq1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG1","content":"Command running in background with ID: bq1"}]}}\n' "$_ts" ;;
       bg-watcher)
         printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG2","name":"Bash","input":{"command":"until grep -q DONE /tmp/x.log; do sleep 15; done; scripts/ai-dlc/gate-run.sh arms","run_in_background":true}}]}}\n' "$_ts"
         printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bw1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG2","content":"Command running in background with ID: bw1"}]}}\n' "$_ts" ;;
@@ -196,13 +230,31 @@ ag_tr() { # ag_tr <out> <age-seconds> <variant>
     # Every world ends on a text-only lead turn: the stop under test.
     printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"text","text":"Waiting."}]}}\n' "$_ts"
   } > "$1"
+  # The pre-queue-replay worlds enqueue a notification the lead then CONSUMES, as a real transcript
+  # does: one user record carrying each enqueued content, placed before the final text-only turn.
+  case "$3" in
+    notified|tid-notified|sm-notified|bg-notified|sm-prior|bg-enq-before-ack)
+      _d="$(jq -c 'select(.type == "queue-operation" and .operation == "enqueue") | {type: "user", timestamp: .timestamp, message: {role: "user", content: .content}}' "$1")"
+      { sed '$d' "$1"; printf '%s\n' "$_d"; tail -n 1 "$1"; } > "$1.n" && cat "$1.n" > "$1" && rm -f "$1.n" ;;
+  esac
 }
+# THE CLOCK IS PINNED for every Check 2c cell: the seed timestamps and the hook's `date +%s` both read AG_EPOCH, so no
+# verdict depends on elapsed time. ag_drive writes the world's `.bin/date` shim (tx_world's form) answering `+%s`
+# from `.now`; an in-process `date` function would be unset by inproc_run.
+AG_EPOCH=1800000000
 # One seeded world, copied per cell (fixture-mutants.md clause 4).
 AG_BASE="$(bash "$HERE/seed.sh" no-marker)"
+# Check 2c reads the harness-origin declaration from the project dir, as an installed consumer holds it.
+mkdir -p "$AG_BASE/.claude/schemas" && cp "${STOP_HOOK%/*}/../schemas/harness-origin.json" "$AG_BASE/.claude/schemas/" \
+  || { echo "FIXTURE BROKEN: cannot place schemas/harness-origin.json beside the hook" >&2; exit 2; }
 ag_drive() { # ag_drive <age> <variant> -> sets AG_OUT, AG_W (caller removes)
   AG_W="$JY_RUN/ag-$2-$1"; cp -R "$AG_BASE" "$AG_W" || { AG_OUT=""; return 0; }
+  [ -z "${AG_NOSCHEMA:-}" ] || rm -f "$AG_W/.claude/schemas/harness-origin.json"
   ag_tr "$AG_W/tr.jsonl" "$1" "$2"
-  AG_OUT="$(printf '{"session_id":"t","transcript_path":"%s"}' "$AG_W/tr.jsonl" | CLAUDE_PROJECT_DIR="$AG_W" inproc_run "${STOP_HOOK%/*}/ai-dlc-continue.sh" hkcont_main 2>/dev/null)"
+  mkdir -p "$AG_W/.bin"; echo "$AG_EPOCH" > "$AG_W/.now"
+  printf '#!/bin/bash\nif [ "${1:-}" = "+%%s" ]; then cat "%s/.now"; else exec "%s" "$@"; fi\n' "$AG_W" "$REAL_DATE" > "$AG_W/.bin/date"
+  chmod +x "$AG_W/.bin/date"; hash -r
+  AG_OUT="$(printf '{"session_id":"t","transcript_path":"%s"}' "$AG_W/tr.jsonl" | PATH="$AG_W/.bin:$PATH" CLAUDE_PROJECT_DIR="$AG_W" inproc_run "${STOP_HOOK%/*}/ai-dlc-continue.sh" hkcont_main 2>/dev/null)"
 }
 ag_fired() { grep -q '^## .* -- ALLOWED_BY_LIVE_AGENT' "$AG_W/$LOG" 2>/dev/null; }
 ag_named() { grep -q "^- Background agent $1 launched " "$AG_W/$LOG" 2>/dev/null; }
@@ -274,6 +326,31 @@ ag_drive 60 bg-killshell
 if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash task stopped by KillShell (input.shell_id), then a text-only stop: BLOCKED"
 else bad "background Bash task stopped by KillShell: allowed -- a stop with no notification coming"; fi
 rm -rf "$AG_W"
+# 3d. THE QUEUE REPLAY (item 7) and the D1 order fix. q-open is the ALLOW; each BLOCK twin is one record apart.
+q_named() { grep -q "^- Queued task-notification q:$1 " "$AG_W/$LOG" 2>/dev/null; }
+ag_drive 30 q-open
+if ! blocked "$AG_OUT" && q_named bq1 && ! ag_named bq1; then ok "lead task-notification queued, undelivered, 30 s: ALLOWED via Check 2c, logged as a queued item q:bq1"
+else bad "queued lead task-notification: not allowed -- the queue replay is missing"; fi
+rm -rf "$AG_W"
+ag_drive 30 q-tid
+if ! blocked "$AG_OUT" && q_named a1; then ok "queued notification carrying only a lead agentId <task-id>: ALLOWED, named q:a1"
+else bad "queued notification keyed on an agentId: not allowed -- ownership misses <task-id>"; fi
+rm -rf "$AG_W"
+ag_drive 30 q-two
+if ! blocked "$AG_OUT" && q_named bq1; then ok "two lead enqueues, the older removed, the survivor queued: ALLOWED, named q:bq1"
+else bad "two enqueues, one removed: not allowed -- a remove closed the wrong item or all"; fi
+rm -rf "$AG_W"
+AG_NOSCHEMA=1 ag_drive 30 q-open
+if blocked "$AG_OUT" && ! ag_fired; then ok "q-open with the harness-origin declaration absent: BLOCKED (nothing queued, never an allow)"
+else bad "q-open with no declaration: allowed -- an unreadable schema opened queue items"; fi
+rm -rf "$AG_W"
+for _qv in q-removed q-delivered q-popall q-stale q-foreign q-agentmsg q-typed q-sidechain q-embedded q-unknown-op bg-enq-before-ack; do
+  case "$_qv" in q-stale) _qa=600 ;; *) _qa=30 ;; esac
+  ag_drive "$_qa" "$_qv"
+  if blocked "$AG_OUT" && ! ag_fired; then ok "$_qv: BLOCKED"
+  else bad "$_qv: allowed -- an item the replay must not count was counted"; fi
+  rm -rf "$AG_W"
+done
 ag_drive 60 none
 if blocked "$AG_OUT" && ! ag_fired; then ok "nothing in flight (the necessary-event world): BLOCKED"
 else bad "nothing in flight: allowed -- Check 2c opened a yield with no wake coming"; fi

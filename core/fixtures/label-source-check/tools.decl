@@ -4,6 +4,7 @@ cat
 cmp
 cp
 cut
+diff
 dirname
 env
 grep

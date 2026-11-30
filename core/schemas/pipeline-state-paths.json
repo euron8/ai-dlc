@@ -411,6 +411,12 @@
       "reason": "Verbatim operator prose steers, the counterpart trail to the answers history."
     },
     {
+      "name": "party-mode",
+      "transient": false,
+      "producer": "core/scripts/gen-round-briefs.sh",
+      "reason": "Party seat findings, party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md. Committed records the party join and the repair source: tokens resolve against."
+    },
+    {
       "name": "party-mode-transcripts",
       "transient": false,
       "producer": "core/scripts/validate-retro-evidence.sh",

@@ -1230,46 +1230,13 @@ if gsel era; then
     else
       bad "BL-1259 cli-era-refuse: refusal world rc=$er_rr [$er_ro]"
     fi
-    # PENDING BEFORE REFUSAL: the same world under --check, where story 2-1 (no marker) carries a filled Kind cell, reads PENDING rc 0; the
-    # --rows run above is its control (the same story is refused there).
-    er_po="$(FXCELL="cli-era-pending" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_R" --check 2>&1)"; er_pr=$?
+    # PENDING BEFORE REFUSAL: the same world under --check-strategy, where story 2-1 (no marker) carries a filled Kind cell, reads PENDING rc 0
+    # ahead of the section refusal (the strategy document need not be read); the --rows run above is its control (the same story is refused there).
+    er_po="$(FXCELL="cli-era-pending" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_R" --check-strategy "$ER_W/pending-strategy.md" 2>&1)"; er_pr=$?
     if [ "$er_pr" -eq 0 ] && [ "$er_rr" -eq 2 ] && grep -qF 'strategy-rows: PENDING -- a Strategy Test IDs table already carries a filled Kind' <<<"$er_po"; then
-      ok "BL-1259 pending-before-refuse: --check reads PENDING (rc 0) on a story with no marker and a filled Strategy Test IDs table, where --rows refuses it"
+      ok "BL-1259 pending-before-refuse: --check-strategy reads PENDING (rc 0) on a story with no marker and a filled Strategy Test IDs table, where --rows refuses it"
     else
-      bad "BL-1259 pending-before-refuse: --check rc=$er_pr [$er_po]"
-    fi
-    # STABLE + MIXED (one --check run): copies of the bound stories 1-1, 1-2, 1-3; story 1-1 gains AC1a between AC1 and AC2,
-    # story 1-3's first row is rewritten to the sprint-wide ordinal ST9-6. Story 1-1 reads DIFFERENT (AC1a has no row), story
-    # 1-2's ids do not move (no DIFFERENT for it), and story 1-3 mixing an older id with a current one reads DIFFERENT, not PENDING.
-    ER_V="$ER_W/drift"; mkdir -p "$ER_V"
-    awk '{ print } $0 == "- **AC1 (EXISTENTIAL).** one" { print "- **AC1a (EXISTENTIAL).** added" }' "$ER_W/stories/story-1-1.md" > "$ER_V/story-1-1.md"
-    cp "$ER_W/stories/story-1-2.md" "$ER_V/story-1-2.md"
-    sed 's/^| ST9-1\.3-AC1 |/| ST9-6 |/' "$ER_W/stories/story-1-3.md" > "$ER_V/story-1-3.md"
-    er_vo="$(FXCELL="cli-era-drift" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_V" --check 2>&1)"; er_vr=$?
-    if [ "$er_vr" -eq 1 ] && grep -qxF -e "- **AC1a (EXISTENTIAL).** added" "$ER_V/story-1-1.md" \
-       && grep -qxF "strategy-rows: DIFFERENT $ER_V/story-1-1.md (id S9-1.1): '<' derived, '>' in the table:" <<<"$er_vo" \
-       && grep -qxF '< | ST9-1.1-AC1a | - |' <<<"$er_vo" && ! grep -qF 'story-1-2.md' <<<"$er_vo"; then
-      ok "8b stable: adding AC1a to story 1-1 reads DIFFERENT for story 1-1 only (row ST9-1.1-AC1a missing); story 1-2's ids do not move"
-    else
-      bad "8b stable: --check rc=$er_vr [$er_vo]"
-    fi
-    if [ "$er_vr" -eq 1 ] && grep -qxF "strategy-rows: DIFFERENT $ER_V/story-1-3.md (id S9-1.3): '<' derived, '>' in the table:" <<<"$er_vo" \
-       && grep -qxF '> | ST9-6 | - |' <<<"$er_vo" && ! grep -qF 'PENDING' <<<"$er_vo"; then
-      ok "8b mixed: a table holding the older ordinal ST9-6 beside current ids reads DIFFERENT, not PENDING (the allow twin of 8b older)"
-    else
-      bad "8b mixed: --check rc=$er_vr [$er_vo]"
-    fi
-    # OLDER: the bound stories 1-1 and 1-2 with every id rewritten to an older grammar (1-1 to the ordinal ST9-<k>, 1-2 to
-    # ST9-1.2-<k>), cells empty: --check reads PENDING rc 0 naming the six older ids.
-    ER_O="$ER_W/older"; mkdir -p "$ER_O"
-    sed 's/^| ST9-1\.1-AC/| ST9-/' "$ER_W/stories/story-1-1.md" > "$ER_O/story-1-1.md"
-    sed 's/^| ST9-1\.2-AC/| ST9-1.2-/' "$ER_W/stories/story-1-2.md" > "$ER_O/story-1-2.md"
-    er_oo="$(FXCELL="cli-era-older" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_O" --check 2>&1)"; er_or=$?
-    if [ "$er_or" -eq 0 ] && grep -qxF '| ST9-2 | - |  |  |' "$ER_O/story-1-1.md" && grep -qxF '| ST9-1.2-3 | b |  |  |' "$ER_O/story-1-2.md" \
-       && grep -qF 'strategy-rows: PENDING -- every Strategy Test IDs id (6) is of an older grammar' <<<"$er_oo"; then
-      ok "8b older: tables whose every id is ST9-<k> or ST9-1.2-<k> read PENDING rc 0 (6 older ids), never a difference"
-    else
-      bad "8b older: --check rc=$er_or [$er_oo]"
+      bad "BL-1259 pending-before-refuse: --check-strategy rc=$er_pr [$er_po]"
     fi
   fi
 fi
@@ -1355,6 +1322,74 @@ if gsel rbriefs; then
       ok "RBRIEFS-SINGLE: the single remediator brief closes with --mark-repair and carries the render-before-mark clause for its SPEC subject; the no-SPEC brief carries no render clause and the part brief neither"
     else
       bad "RBRIEFS-SINGLE: spec rc=$rb_grc out=[$rb_g] nospec rc=$rb_gnrc out=[$rb_gn] brief=[$(tail -n 4 "$rb_gb" 2>/dev/null | cut -c1-160 | tr '\n' ' ')]"
+    fi
+    # --round party writes a SHARDED party round's seat briefs: <seat>-<ordinal>.brief and <seat>-cross.brief, each with ONE
+    # shard: line the dispatch guard parses, its Deliverable under party-mode/s<N>/, and the --mark line the join accepts;
+    # members.tsv lists every cross member first; join.cmd is the --complete --since beat. One CLI run (2 seats x 3 ordinals),
+    # then each rc-3 refusal one property apart from it, in process: over-size brief, --out-dir outside planning-artifacts/,
+    # an ordinal gap. Each refusal writes no brief.
+    RB_PO="_bmad-output/planning-artifacts/s9/rounds/party"
+    printf 'cited-paths: 2 cited\nSUFFIX a.md docs/a.md\n' > "$RB_W/cited"; printf 'party focus\n' > "$RB_W/focus-p"
+    rb_pargs() { printf '%s\n' --round party --axis files --sprint 9 --step architecture --subject-dir "$RB_W/stories" --cited-paths "$RB_W/cited" --since 1700000000; }
+    rb_p="$(cd "$RB_W" && FXCELL="cli-rbriefs-party" bash "$RB_D/gen-round-briefs.sh" $(rb_pargs) --seats "dev tea" --map "$RB_W/map" --focus "$RB_W/focus-p" --out-dir "$RB_PO" 2>&1)"; rb_prc=$?
+    rb_pd="$RB_W/$RB_PO"; rb_pv="_bmad-output/party-mode/s9/architecture"
+    # The guard's shard grammar (ai-dlc-dispatch-guard.sh, THE SHARD LINE): per brief, the count of key lines outside a fence
+    # and the count that parse as <i>/<N> <key> (1 <= i <= N) or cross/<N> <key>; each brief must read `<file> 1 1 <value>`.
+    rb_psh="$(awk '
+      FNR == 1 { if (fn != "") print fn, keys, good, out; fn = FILENAME; sub(/.*\//, "", fn); keys = 0; good = 0; out = "-"; fence = 0 }
+      /^[ \t]*(```|~~~)/ { fence = !fence; next }
+      fence { next }
+      { line = $0; sub(/^[ \t]*([-*][ \t]+)?/, "", line)
+        if (match(tolower(line), /^[*_`]*shard[*_`]*:/)) line = "shard:" substr(line, RLENGTH + 1)
+        if (line !~ /^[*_`]*shard[*_`]*:/) next
+        keys++; sub(/^[*_`]*shard[*_`]*:[*_`]*[ \t]*/, "", line); sub(/[ \t]+$/, "", line); gsub(/[ \t]+/, " ", line)
+        if (line ~ /^[0-9]+\/[0-9]+ [^ ]/) { split(line, w, /[\/ ]/); if (w[1] + 0 >= 1 && w[1] + 0 <= w[2] + 0) { good++; out = line } }
+        else if (line ~ /^cross\/[0-9]+ [^ ]/) { good++; out = line } }
+      END { if (fn != "") print fn, keys, good, out }' "$rb_pd"/*.brief 2>/dev/null)"
+    rb_pshx="dev-1.brief 1 1 1/3 story-1-1.md
+dev-2.brief 1 1 2/3 story-1-2.md
+dev-3.brief 1 1 3/3 story-2-1.md
+dev-cross.brief 1 1 cross/3 g1/1 1,2,3
+tea-1.brief 1 1 1/3 story-1-1.md
+tea-2.brief 1 1 2/3 story-1-2.md
+tea-3.brief 1 1 3/3 story-2-1.md
+tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
+    rb_pmx="$(printf 'dev\t%s/dev-cross.brief\t%s-dev-cross.md\ntea\t%s/tea-cross.brief\t%s-tea-cross.md\n' "$RB_PO" "$rb_pv" "$RB_PO" "$rb_pv"
+      for s in dev tea; do for o in 1 2 3; do printf '%s\t%s/%s-%s.brief\t%s-%s-%s.md\n' "$s" "$RB_PO" "$s" "$o" "$rb_pv" "$s" "$o"; done; done)"
+    rb_pjx="scripts/ai-dlc/wait-for-deliverable.sh --complete --since 1700000000 $rb_pv-dev-cross.md $rb_pv-tea-cross.md $rb_pv-dev-1.md $rb_pv-dev-2.md $rb_pv-dev-3.md $rb_pv-tea-1.md $rb_pv-tea-2.md $rb_pv-tea-3.md"
+    if [ "$rb_prc" -eq 0 ] && [ "$rb_psh" = "$rb_pshx" ] && [ "$(cat "$rb_pd/members.tsv" 2>/dev/null)" = "$rb_pmx" ] && [ "$(cat "$rb_pd/join.cmd" 2>/dev/null)" = "$rb_pjx" ] \
+       && grep -qxF "Deliverable: $rb_pv-tea-2.md" "$rb_pd/tea-2.brief" && grep -qxF "Deliverable: $rb_pv-dev-cross.md" "$rb_pd/dev-cross.brief" \
+       && grep -qxF 'role: tea' "$rb_pd/tea-2.brief" && grep -qxF 'SUFFIX a.md docs/a.md' "$rb_pd/tea-2.brief" && grep -qxF 'party focus' "$rb_pd/dev-cross.brief" \
+       && grep -qF -- "\`scripts/ai-dlc/wait-for-deliverable.sh --mark $rb_pv-tea-2.md architecture tea 2 findings=<n>\`" "$rb_pd/tea-2.brief" \
+       && grep -qF -- "\`scripts/ai-dlc/wait-for-deliverable.sh --mark $rb_pv-dev-cross.md architecture dev cross findings=<n>\`" "$rb_pd/dev-cross.brief" \
+       && [ "$(grep -c -- '--mark ' "$rb_pd/tea-2.brief")" -eq 1 ] && grep -qF 'opens a `##` heading whose first token is the finding' "$rb_pd/tea-2.brief" \
+       && grep -qxF "Brief: $RB_PO/tea-cross.brief" <<< "$rb_p"; then
+      ok "RBRIEFS-PARTY: 2 seats x 3 ordinals give 8 briefs, each with ONE shard: line the guard's grammar parses (i/3 and cross/3 g1/1 1,2,3), its party-mode Deliverable and one --mark the join accepts; members.tsv cross first; join.cmd --complete --since"
+    else
+      bad "RBRIEFS-PARTY: rc=$rb_prc shards=[$rb_psh] members=[$(head -n 2 "$rb_pd/members.tsv" 2>/dev/null | tr '\t\n' '  ')] join=[$(cat "$rb_pd/join.cmd" 2>/dev/null)] out=[$(printf '%s' "$rb_p" | head -n 3)]"
+    fi
+    awk 'BEGIN { for (i = 0; i < 1100; i++) print "focus line padding the brief past the guard limit" }' > "$RB_W/focus-big"
+    printf '1\tstory-1-1.md\n3\tstory-2-1.md\n' > "$RB_W/map-gap"
+    rb_pref() { # <out-dir> <map> <focus> -> the refusal's rc and text, in process
+      ( cd "$RB_W" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && FXCELL="cli-rbriefs-party-refuse" grb_main $(rb_pargs) --seats dev --map "$2" --focus "$3" --out-dir "$1" ) 2>&1
+    }
+    rb_ps="$(rb_pref "$RB_PO-size" "$RB_W/map" "$RB_W/focus-big")"; rb_psrc=$?
+    rb_po="$(rb_pref "$RB_W/elsewhere/party" "$RB_W/map" "$RB_W/focus-p")"; rb_porc=$?
+    rb_pg="$(rb_pref "$RB_PO-gap" "$RB_W/map-gap" "$RB_W/focus-p")"; rb_pgrc=$?
+    if [ "$rb_psrc" -eq 3 ] && grep -qF 'bytes, over the 16384' <<< "$rb_ps" && [ ! -e "$RB_W/$RB_PO-size" ]; then
+      ok "RBRIEFS-PARTY: a brief over 16384 bytes refuses with exit 3 and writes no brief"
+    else
+      bad "RBRIEFS-PARTY: over-size refusal rc=$rb_psrc [$rb_ps]"
+    fi
+    if [ "$rb_porc" -eq 3 ] && grep -qF 'is outside _bmad-output/planning-artifacts/' <<< "$rb_po" && [ ! -e "$RB_W/elsewhere" ]; then
+      ok "RBRIEFS-PARTY: an --out-dir outside _bmad-output/planning-artifacts/ refuses with exit 3 and creates nothing"
+    else
+      bad "RBRIEFS-PARTY: out-dir refusal rc=$rb_porc [$rb_po]"
+    fi
+    if [ "$rb_pgrc" -eq 3 ] && grep -qF 'has an ordinal gap: 2 rows but no ordinal 2' <<< "$rb_pg" && [ ! -e "$RB_W/$RB_PO-gap" ]; then
+      ok "RBRIEFS-PARTY: a map with an ordinal gap (1, 3) refuses with exit 3 and writes no brief"
+    else
+      bad "RBRIEFS-PARTY: ordinal-gap refusal rc=$rb_pgrc [$rb_pg]"
     fi
     # An elicitation brief carries the procedures file's provenance-block/elicitation region (the sub-skill's skill:, no
     # verdict:) and names that skill as the shard's method; the adversary-pass region would be refused by the merge.

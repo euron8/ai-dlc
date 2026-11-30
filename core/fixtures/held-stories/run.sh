@@ -30,7 +30,7 @@
 #   s3n  the same write into the h1 world -> exit 0 and the OK line, no UNACCOUNTED
 #   u1-u9 content holds (BL-1186 1a), each named in the spec list below; u-worlds are git repositories
 #        whose dev worktrees and lead records are seeded in dispatch-story.sh's form
-#   S1   implementation.md section 7 carries the validator's invocation line and the exit-blocking line
+#   S1   implementation.md section 7 carries the validator's invocation line and its STALE-HOLD exit-block
 #   S2   ai-dlc-recover.sh's verification turn names every `held:` Open Item
 set -uo pipefail
 
@@ -273,7 +273,7 @@ arm() {
          [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 no dispatch record at ' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
     u4n) gworld "$w" && pred "$w" 1-3 && grep -v '^deliverable:' "$w/.git/ai-dlc/stories/s320-1-3" > "$w/rec.tmp" && mv "$w/rec.tmp" "$w/.git/ai-dlc/stories/s320-1-3" \
            && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
-         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* carries no deliverable: line' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* carries no deliverable: line; append deliverable: <path> copied from the predecessor brief' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
     e1)  cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'MISSING-HOLD story-320-4 story-320-3' \
            && has "  run: bash scripts/ai-dlc/snapshot-update.sh --open-item 'held: story-320-4 until $T13 since $NOW'" \
@@ -338,6 +338,10 @@ arm() {
            && snap "$w" "$(held_on story-320-4 dev/sprint-319/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'UNBLOCKED story-320-4 (2.1) dev/sprint-319/story-1-3' \
            && has '  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 dev/sprint-319/story-1-3' ;;
+    u11) gworld "$w" && pred "$w" 1-3 && world_git -C "$w" worktree remove --force "$w-s320-story-1-3" && world_git -C "$w" branch -D dev/sprint-320/story-1-3 > /dev/null \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the branch is gone and _bmad-output/implementation-artifacts/s320/dev-1-3.md is not in the lead checkout HEAD' \
+           && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
     *)   return 1 ;;
   esac
 }
@@ -388,7 +392,8 @@ for spec in \
   "e4|a free-text hold on a story without an edge is quiet beside a declared token hold on another" \
   "e4n|the same sprint with story 2.2 declaring needs_tip and no hold reports MISSING-HOLD story-320-5" \
   "e5|a block-sequence needs_tip key reports EDGE-INVALID last, under exit 1, never exit 2" \
-  "u10|a hold on another sprint's branch prints the dispatch name from the held story's own sprint (s320-2-1)"; do
+  "u10|a hold on another sprint's branch prints the dispatch name from the held story's own sprint (s320-2-1)" \
+  "u11|a content hold whose predecessor branch is gone and whose deliverable is not in the lead checkout HEAD is HOLD-UNEVALUABLE, never UNBLOCKED"; do
   n="${spec%%|*}"; msg="${spec#*|}"
   if arm "$VAL" "$n" ship; then ok "$n: $msg"; eval "A_$n=1"
   else bad "$n: $msg (rc=$RC: $(tr '\n' ' ' <<<"$OUT"))"; eval "A_$n=0"; fi
@@ -437,9 +442,8 @@ else
   printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$IMPL_MD" "$RECOVER"
   S7="$(awk '/^### 7\. All Gates Passed$/ { on = 1 } on && /^\*\*READ AND FOLLOW:\*\*/ { exit } on { print }' "$IMPL_MD")"
   if [ -z "$S7" ]; then bad "FIXTURE BROKEN: implementation.md has no '### 7. All Gates Passed' section"
-  elif grep -qxF 'Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.' <<<"$S7" \
-       && grep -qxF 'An UNBLOCKED, a HOLD-UNEVALUABLE and a NEEDS-MERGE from that run block the exit as a STALE-HOLD does.' <<<"$S7"; then
-    ok "S1: implementation.md section 7 runs validate-held-stories.sh before its exit, and its content-hold findings block it"
+  elif grep -qxF 'Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.' <<<"$S7"; then
+    ok "S1: implementation.md section 7 runs validate-held-stories.sh before its exit and a STALE-HOLD blocks it"
   else bad "S1: implementation.md section 7 no longer runs validate-held-stories.sh"; fi
   VT="$(awk '/^Before acting, emit a verification turn naming:/ { on = 1 } on && /^$/ { exit } on { print }' "$RECOVER" | tr '\n' ' ')"
   if [ -z "$VT" ]; then bad "FIXTURE BROKEN: ai-dlc-recover.sh has no verification-turn paragraph"

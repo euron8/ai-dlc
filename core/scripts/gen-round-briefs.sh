@@ -6,6 +6,7 @@
 #          [--gated <file>] [--subject-dir <dir>] [--doc <path>] [--findings-dir <dir>] [--step-label <step file>]
 #          [--procedures-file <path>] [--prior <path>]...
 #        gen-round-briefs.sh --round repair-single ... (the one serial remediator's brief; SINGLE REMEDIATOR below)
+#        gen-round-briefs.sh --round party ... (the seat briefs of a sharded party round; PARTY ROUND below)
 #
 # The lead used to write this program fresh every sprint; one hand-written line carried the wrong header flag into a
 # repair round and stalled it. The round KIND decides the flag, here, and nowhere else:
@@ -66,6 +67,26 @@
 # beside it adds the render clause: the remediator re-derives SPEC.md and appends its Render line before its --mark-repair
 # (_gate-procedures.md "Join"). Prints `Brief: <path>`. Exit 2 usage, 3 a deliverable that is not a serial repair record
 # of --pass, or render-brief.sh's own exit.
+#
+# PARTY ROUND (--round party): the member briefs of a SHARDED party round (_gate-procedures.md "Validation cycle" item 1),
+# one per (seat, ordinal) plus one cross per seat. Run from the project root.
+#   gen-round-briefs.sh --round party --axis files|sections|subject --sprint <N> --step <step-word> --seats "<seat> <seat>..."
+#     --map <file> --out-dir <dir> --cited-paths <file> --since <round epoch> [--focus <file>] [--subject-dir <dir> | --doc <path>]
+# INPUTS: --map is the axis's own map (files: merge-adversarial-shards.sh --map, part key column 2; sections:
+#   partition-document.sh --map, column 4; subject: partition-subject.sh --map, column 5); its ordinals must be exactly 1..K.
+#   --subject-dir is required on the files axis, --doc on the sections axis. --step is the deliverables' step prefix and the
+#   `--mark` step word. --cited-paths is resolve-cited-paths.sh's whole output and --focus the round's focus; both are pasted
+#   verbatim. Each seat's role file is `.claude/team-roles/<seat>.md`, and its read sentence follows --role-file's rule above.
+# OUTPUT (--out-dir, which must lie under _bmad-output/planning-artifacts/): `<seat>-<ordinal>.brief` per (seat, ordinal) and
+#   `<seat>-cross.brief` per seat, each carrying `Deliverable: _bmad-output/party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md`,
+#   ONE `shard:` line (`<i>/<K> <part-key>`, or `cross/<K> g1/1 1,...,K`), `role: <seat>`, the seat finding grammar, the focus,
+#   the cited paths, and the write-early instruction closing with `--mark <deliverable> <step> <seat> <ordinal|cross> findings=<n>`;
+#   `members.tsv`, one `<role>\t<brief>\t<deliverable>` row per member, every cross member first; `join.cmd`, the
+#   `--complete --since <epoch>` beat-join over every deliverable. Prints the join and one `role: <seat>` / `Brief: <brief>`
+#   dispatch prompt per member, in members.tsv order.
+# Exit: 0 written, 2 usage or an unreadable input, 3 a refusal with no brief written (an --out-dir outside
+#   _bmad-output/planning-artifacts/, an empty map, a repeated or non-numeric ordinal, an ordinal gap, a row with no part key,
+#   a brief over 16384 bytes).
 grb_single() {
   [ -n "$SPRINT" ] && [ -n "$ART" ] && [ -n "$PASS" ] && [ -n "$OUTD" ] || grb_die "--round repair-single needs --sprint, --artifact, --pass and --out-dir"
   case "$SPRINT$PASS" in *[!0-9]*) grb_die "--sprint and --pass are numeric" ;; esac
@@ -106,13 +127,154 @@ GRB_SUBJ
   echo "Brief: $gs_out"
 }
 
+grb_party() {
+  case "$AXIS" in files|sections|subject) ;; *) grb_die "--round party needs --axis files, sections or subject" ;; esac
+  case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac
+  case "$PSTEP" in ''|-*|*[!a-z0-9-]*) grb_die "--step <step-word> is required: lower-case letters, digits and '-', the step prefix of every deliverable" ;; esac
+  case "$PSEATS" in *[!a-z\ -]*|'') grb_die "--seats \"<seat> <seat>...\" is required: blank-separated seat names, each matching [a-z][a-z-]*" ;; esac
+  gp_seats=""
+  for gp_s in $PSEATS; do
+    case "$gp_s" in [a-z]*) ;; *) grb_die "--seats: seat '$gp_s' does not match [a-z][a-z-]*" ;; esac
+    case " $gp_seats " in *" $gp_s "*) grb_die "--seats names '$gp_s' twice" ;; esac
+    gp_seats="${gp_seats:+$gp_seats }$gp_s"
+  done
+  [ -n "$gp_seats" ] || grb_die "--seats names no seat"
+  [ -f "$MAP" ] || grb_die "--map '$MAP' is not a file; pass the map the axis's own --map printed (merge-adversarial-shards.sh, partition-document.sh or partition-subject.sh)"
+  [ -s "$PCITED" ] || grb_die "--cited-paths FILE is required and non-empty: the whole output of scripts/ai-dlc/resolve-cited-paths.sh <every subject file>, run once"
+  [ -z "$FOCUS" ] || [ -f "$FOCUS" ] || grb_die "--focus '$FOCUS' is not a file"
+  case "$PSINCE" in ''|*[[:space:]]*) grb_die "--since <round epoch> is required (one word, the epoch recorded before wave 1)" ;; esac
+  [ -n "$OUTD" ] || grb_die "--out-dir DIR is required"
+  case "$AXIS" in
+    files) [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis; pass the directory the map's basenames live in (stories/)" ;;
+    sections) [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis; pass the document the map was partitioned from" ;;
+  esac
+  # THE BRIEF AREA: the dispatch guard's brief_expand reads a `Brief:` file only under <root>/_bmad-output/planning-artifacts/
+  # and only up to 16384 bytes; any other brief leaves its shard, Deliverable and --mark readers blind. Judged on the path as
+  # given before anything is created, then on the created directory's physical path.
+  gp_r="$(pwd -P)"; gp_o="$OUTD"
+  gp_area="--out-dir '$OUTD' is outside _bmad-output/planning-artifacts/ of the project root $gp_r; the dispatch guard reads a brief nowhere else; run from the project root and pass _bmad-output/planning-artifacts/s$SPRINT/rounds/<round>"
+  case "$gp_o" in "$PWD"/*) gp_o="${gp_o#"$PWD"/}" ;; "$gp_r"/*) gp_o="${gp_o#"$gp_r"/}" ;; /*) grb_die "$gp_area" 3 ;; esac
+  while :; do case "$gp_o" in ./*) gp_o="${gp_o#./}" ;; *) break ;; esac; done
+  case "/$gp_o/" in */../*) grb_die "$gp_area" 3 ;; esac
+  case "$gp_o" in _bmad-output/planning-artifacts/?*) ;; *) grb_die "$gp_area" 3 ;; esac
+  # The map: ordinals unique and exactly 1..K (numerically; a padded spelling names the deliverable as printed).
+  gp_k=0; gp_set=","
+  while IFS="$(printf '\t')" read -r o a b c d; do
+    [ -n "$o" ] || continue
+    case "$o" in *[!0-9]*) grb_die "--map $MAP: ordinal '$o' is not a number; pass the map the axis's own --map printed" 3 ;; esac
+    gp_n=$((10#$o))
+    case "$gp_set" in *",$gp_n,"*) grb_die "--map $MAP repeats ordinal $o; regenerate it with the axis's own --map" 3 ;; esac
+    gp_set="$gp_set$gp_n,"; gp_k=$((gp_k + 1))
+  done < "$MAP"
+  [ "$gp_k" -gt 0 ] || grb_die "--map $MAP has no row; regenerate it with the axis's own --map" 3
+  gp_cov=""; i=1
+  while [ "$i" -le "$gp_k" ]; do
+    case "$gp_set" in *",$i,"*) ;; *) grb_die "--map $MAP has an ordinal gap: $gp_k rows but no ordinal $i; a party round covers 1..K, so regenerate the map with the axis's own --map" 3 ;; esac
+    gp_cov="${gp_cov:+$gp_cov,}$i"; i=$((i + 1))
+  done
+  gp_rd="in consecutive \`offset\`/\`limit\` Read chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit"
+  gp_cited="$(cat "$PCITED")"
+  gp_foc=""; [ -z "$FOCUS" ] || gp_foc="$(cat "$FOCUS")"
+  gp_map="$(cat "$MAP")"
+  case "$AXIS" in
+    files) gp_cs="Subject: EVERY story file under $SUBJ (the whole map below). Read them all ($gp_rd)." ;;
+    sections) gp_cs="Subject: the whole document $DOC (read it $gp_rd)." ;;
+    subject) gp_cs="Subject: every subject file the map below names, whole (read each $gp_rd)." ;;
+  esac
+  gp_cs="$gp_cs Raise cross-part defects only: every finding cites two or more of the map ordinals ($gp_cov) on its \`sections:\` line.
+The map ($gp_k parts):
+$gp_map"
+  gp_cnt=0
+  # gp_add <name> <seat> <deliverable> <shard value> <mark token> <role sentence> <subject text> <own ordinal or empty>
+  gp_add() {
+    gp_cite="citing the map ordinals it rests on"
+    [ -z "$8" ] || gp_cite="citing the map ordinals it rests on, your own ordinal ($8) among them"
+    gp_b="Deliverable: $3
+shard: $4
+role: $2
+
+$7
+
+You edit nothing: not the subject and not any other file; your one write is your deliverable, with Write or Edit, never Bash. Every finding in it opens a \`##\` heading whose first token is the finding's id (\`## F-1 (major) sections: 2\`), carrying one \`sections:\` line $gp_cite. Ids collide across seats, so a finding is named by your file and its id together. That \`##\` form is the seat grammar; never write a finding as a \`### \` heading."
+    [ -z "$gp_foc" ] || gp_b="$gp_b
+
+Review focus:
+$gp_foc"
+    gp_b="$gp_b
+
+The subject's cited paths, resolved. A path the subject cites that has no line below resolves as cited; a \`SUFFIX <cited> <path>\` line names the path to read in its place; an \`AMBIGUOUS\` path is listed with \`git ls-files\` before it is read; an \`ABSENT\` path does not exist and is not read.
+$gp_cited
+
+Write your deliverable EARLY: Write its header first (a title line naming the step, your seat and your part), then append each finding as soon as it is verified. When you have finished, and only then, close it with ONE Bash call, \`scripts/ai-dlc/wait-for-deliverable.sh --mark $3 $PSTEP $2 $5 findings=<n>\`, where <n> is the number of \`##\` findings in the file (0 when it carries none). Never write its closing line yourself and never edit the file after that call."
+    # The role-file sentence: kept unless the bound definition is current, and kept in a brief whose own text names a team-roles/ path.
+    gp_l1="You are the $2 seat of the AI/DLC party round of step $PSTEP (sprint $SPRINT, $AXIS axis)."
+    case "$gp_b" in *team-roles/*) gp_l1="$gp_l1$6" ;; *) [ "$gp_sent" -eq 0 ] || gp_l1="$gp_l1$6" ;; esac
+    gp_t="$gp_l1
+
+$gp_b"
+    gp_sz=$(( ${#gp_t} + 1 ))
+    [ "$gp_sz" -le 16384 ] || grb_die "brief $1 would be $gp_sz bytes, over the 16384 the dispatch guard's brief_expand reads, so its shard, Deliverable and --mark readers would read nothing; shorten the focus or the cited-paths text, or split the round" 3
+    GP_N[$gp_cnt]="$1"; GP_R[$gp_cnt]="$2"; GP_D[$gp_cnt]="$3"; GP_T[$gp_cnt]="$gp_t"; gp_cnt=$((gp_cnt + 1))
+  }
+  gp_pass() { # <seat> <pass: cross|parts>
+    gp_role=".claude/team-roles/$1.md"; gp_sent=1
+    case " $gp_bound " in *" $1 "*) gp_sent=0 ;; esac
+    gp_full=" FIRST read your full role contract: $gp_role (whole file, $gp_rd) and follow it."
+    if [ "$2" = cross ]; then
+      gp_add "$1-cross.brief" "$1" "_bmad-output/party-mode/s$SPRINT/$PSTEP-$1-cross.md" "cross/$gp_k g1/1 $gp_cov" cross "$gp_full" "You are this seat's ONE cross agent: you read the WHOLE subject.
+$gp_cs" ""
+      return 0
+    fi
+    while IFS="$(printf '\t')" read -r o a b c d; do
+      [ -n "$o" ] || continue
+      case "$AXIS" in
+        files) gp_key="$a"; gp_sub="Subject: ONE story file, $SUBJ/$a. Read it fully ($gp_rd)." ;;
+        sections) gp_key="$c"; gp_sub="Your span: lines $a-$b of the REAL document $DOC (read that range of the real file, read-only; you may read the whole document for context, $gp_rd, but raise findings only on your span)." ;;
+        subject) gp_key="$d"; gp_sub="Your span: lines $b-$c of $a, part $o of the subject (read that range read-only; you may read the whole file for context, $gp_rd, but raise findings only on your span)." ;;
+      esac
+      gp_key="${gp_key#"${gp_key%%[![:blank:]]*}"}"
+      [ -n "$gp_key" ] || grb_die "--map $MAP row $o has no part key in the $AXIS axis's column; regenerate it with the axis's own --map" 3
+      gp_add "$1-$o.brief" "$1" "_bmad-output/party-mode/s$SPRINT/$PSTEP-$1-$o.md" "$((10#$o))/$gp_k $gp_key" "$o" "$gp_full" "$gp_sub" "$((10#$o))"
+    done < "$MAP"
+  }
+  # The seats whose bound definition is current (render-agent-definitions.sh --check exits 0): decided once per seat.
+  gp_bound=""; gp_rad="$(dirname "${BASH_SOURCE[0]:-$0}")/render-agent-definitions.sh"
+  if [ -x "$gp_rad" ]; then
+    for gp_s in $gp_seats; do "$gp_rad" --check --role "$gp_s" --root "$PWD" >/dev/null 2>&1 && gp_bound="$gp_bound $gp_s"; done
+  fi
+  # Cross members first: they go out first in wave 1.
+  for gp_s in $gp_seats; do gp_pass "$gp_s" cross; done
+  for gp_s in $gp_seats; do gp_pass "$gp_s" parts; done
+  mkdir -p "$OUTD" || grb_die "cannot create $OUTD"
+  gp_c="$(cd "$OUTD" && pwd -P)" || grb_die "cannot enter $OUTD"
+  case "$gp_c" in "$gp_r/_bmad-output/planning-artifacts/"?*) ;; *) grb_die "$gp_area (it resolves to $gp_c)" 3 ;; esac
+  : > "$OUTD/members.tsv" || grb_die "cannot write $OUTD/members.tsv"
+  gp_join="scripts/ai-dlc/wait-for-deliverable.sh --complete --since $PSINCE"; gp_pr=""
+  i=0
+  while [ "$i" -lt "$gp_cnt" ]; do
+    printf '%s\n' "${GP_T[$i]}" > "$OUTD/${GP_N[$i]}"
+    printf '%s\t%s\t%s\n' "${GP_R[$i]}" "$OUTD/${GP_N[$i]}" "${GP_D[$i]}" >> "$OUTD/members.tsv"
+    gp_join="$gp_join ${GP_D[$i]}"
+    gp_pr="${gp_pr}role: ${GP_R[$i]}
+Brief: $OUTD/${GP_N[$i]}
+
+"
+    i=$((i + 1))
+  done
+  printf '%s\n' "$gp_join" > "$OUTD/join.cmd"
+  echo "gen-round-briefs: wrote $gp_cnt party brief(s), members.tsv and join.cmd under $OUTD"
+  echo "join: $gp_join"
+  echo "dispatch prompts, one per member in members.tsv order:"
+  printf '%s' "$gp_pr"
+}
+
 grb_main() {
 set -u
 LC_ALL=C; export LC_ALL
 
 ROUND=""; AXIS=""; SPRINT=""; ART=""; PASS=""; SDIR=""; MAP=""; OUTD=""; ROLE=""; FOCUS=""; GATED=""; SUBJ=""; DOC=""; FIND=""
 STEP="stories-test-strategy.md"; PRIOR=""; PLANF=""; PROCF=".claude/skills/ai-dlc/steps/_gate-procedures.md"
-SDELIV=""; SFIND=""; SSUBJ=""
+SDELIV=""; SFIND=""; SSUBJ=""; PSTEP=""; PSEATS=""; PCITED=""; PSINCE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --round) ROUND="${2:-}"; shift 2 ;;
@@ -138,13 +300,18 @@ ${2:-}"; shift 2 ;;
     --findings) SFIND="${2:-}"; shift 2 ;;
     --subject) SSUBJ="$SSUBJ
 ${2:-}"; shift 2 ;;
+    --step) PSTEP="${2:-}"; shift 2 ;;
+    --seats) PSEATS="${2:-}"; shift 2 ;;
+    --cited-paths) PCITED="${2:-}"; shift 2 ;;
+    --since) PSINCE="${2:-}"; shift 2 ;;
     -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]:-$0}"; exit 0 ;;
     *) echo "gen-round-briefs: unknown argument '$1' (see --help)" >&2; exit 2 ;;
   esac
 done
 grb_die() { echo "gen-round-briefs: $1" >&2; exit "${2:-2}"; }
 [ "$ROUND" != repair-single ] || { grb_single; exit $?; }
-case "$ROUND" in review|elicitation) KIND=adv ;; repair) KIND=rep ;; *) grb_die "--round must be review, elicitation or repair" ;; esac
+[ "$ROUND" != party ] || { grb_party; exit $?; }
+case "$ROUND" in review|elicitation) KIND=adv ;; repair) KIND=rep ;; *) grb_die "--round must be review, elicitation, repair, repair-single or party" ;; esac
 case "$AXIS" in files|sections) ;; *) grb_die "--axis must be files or sections" ;; esac
 case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac
 case "$PASS" in ''|*[!0-9]*) grb_die "--pass <M> is required and numeric" ;; esac

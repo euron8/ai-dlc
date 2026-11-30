@@ -753,7 +753,7 @@ if [ "${GRANT:-none}" = on ] && [ "${LAST_RES:--}" = U ]; then
 fi
 case "$KIND" in
   push) _what="git push" ;; merge) _what="PR merge" ;; close) _what="gate close" ;;
-  gatelog) _what="Check 12 gate-log append" ;; verdict) _what="verdict or repair-record write" ;; *) _what="$KIND" ;;
+  gatelog) _what="gate entry (gate-run.sh arms or Check 12 gate-log append)" ;; verdict) _what="verdict or repair-record write" ;; *) _what="$KIND" ;;
 esac
 if [ "${GRANT:-none}" != on ]; then
   deny "ai-dlc-advisor-gate: DENIED -- call mcp__advisor__consult in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent has no built-in advisor grant but holds mcp__advisor__consult, with no consult since its last ${_what}. Each kind (push, PR merge, gate close, gate-log append, verdict write) owes its own consult; one consult covers the next action of every kind. Any consult clears this, including one that errors. This is not a push or merge failure: do not record it as one."

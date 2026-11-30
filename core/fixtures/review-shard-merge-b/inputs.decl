@@ -28,3 +28,5 @@ core/fixtures/lib/layout.sh
 core/fixtures/lib/world.sh
 # The dist-only shards (e, f, g) are declared, and their drivers and markers checked, only by those shards: a consumer carries none of them, so this shipped shard declares none.
 core/scripts/era-token.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

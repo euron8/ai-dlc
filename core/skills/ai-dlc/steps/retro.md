@@ -515,8 +515,8 @@ joined per Rule 24's Dispatch contract into the one tables file). It writes its 
   TRIGGER `file:line`, EFFORT-BLOCKER + estimate, CONDITION + its LIVE
   result, recommended reclassification. Conditions are run LIVE against
   real source — a table that ASSERTS a condition's state without running
-  it is non-delivery (§4 invariant 5). TRIGGER `file:line` citations MUST
-  survive the hop for the lead to validate (§4 invariant 4).
+  it is non-delivery. TRIGGER `file:line` citations MUST
+  survive the hop for the lead to validate.
 - **Sweep match table.** Reads carry-over-backlog, escalations, and
   sprint-status and returns item → satisfying story → recommended status.
 - **Artifact-size audit.** Measures the live artifacts and returns
@@ -904,7 +904,7 @@ write-only, rotation is unconditional and per-sprint.
 **The retro scratch directory is removed once, after its last reader.** `_bmad-output/retro-artifacts/`
 holds this step's dispatch inputs (the analyst draft and gaps carrier, the close-out tables); the
 Step 4a tables and the analyst draft are read through Step 6. `retro-close.sh finish` (Step 7a-post)
-runs `rm -rf _bmad-output/retro-artifacts` on that literal path; nothing deletes it earlier, and no
+removes `${AI_DLC_STATE_DIR:-_bmad-output}/retro-artifacts`; nothing deletes it earlier, and no
 other step writes there.
 
 **Two more logs rotate at Step 7a-post, not here.** `gate-log.md` and

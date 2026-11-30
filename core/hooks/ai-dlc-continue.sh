@@ -300,21 +300,43 @@ PUSH_BG_ID=""; PUSH_BG_AGE=""
 # / `input.shell_id`. The stop
 # closure is required: a stopped background Bash task usually writes no enqueue. The newest
 # open item's age is what AGENT_BG_CEIL tests.
+# Order-independent closure: a bounded task that fails at once has its notification enqueued
+# BEFORE the tool result naming its backgroundTaskId, so the final selection drops every `b:`
+# item whose id is in the task-id set, wherever the enqueue fell; `r:` items stay order-sensitive.
+# QUEUED ITEMS (one more OPEN kind, same reduce): a non-sidechain queue-operation `enqueue` whose
+# string content STARTS WITH the task-notification prefix (resolved from schemas/harness-origin.json,
+# never spelled here, I91; no readable schema = nothing queued) and is LEAD-OWNED, decided at the end over the
+# whole transcript: a `<tool-use-id>` that is the id of a lead tool_use (any tool name), or a
+# `<task-id>` that is a lead agentId, backgroundTaskId or resumedAgentId (3045 of 19684 graph
+# enqueues are not the lead's). CLOSED by a `remove` whose content is byte-equal, a LATER
+# non-sidechain user record whose content (string or any text block) contains the item's content,
+# or `popAll` (closes all). `dequeue` carries no content and is not read. Any other operation
+# clears all queued items (to BLOCK, never allow). Own ceiling AGENT_BG_QCEIL (below), applied
+# inside jq so the call site's AGENT_BG_CEIL test is unchanged. LIMITS: harness-internal record
+# shape; a change of it reads as nothing queued.
 # -----------------------------------------------------------------------------
 AGENT_BG_ID=""; AGENT_BG_AGE=""
+AGENT_BG_QCEIL=120
 agent_bg_read() {
   AGENT_BG_ID=""; AGENT_BG_AGE=""
   [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
-  local _o
-  _o="$(jq -Rrn --argjson now "$NOW" --arg q "'" "$HK_CMD_JQ"'
-    reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r
-      ({l: {}, ack: {}, aid: {}, fin: {}, enq: {}, tenq: {}, bc: {}, o: {}};
+  local _o _ho="" _hc
+  for _hc in "${PROJECT_DIR}/.claude/schemas/harness-origin.json" \
+             "${PROJECT_DIR}/core/schemas/harness-origin.json"; do
+    [ -f "$_hc" ] && { _ho="$_hc"; break; }
+  done
+  _o="$(jq -Rrn --slurpfile ho "${_ho:-/dev/null}" --argjson now "$NOW" --argjson qceil "$AGENT_BG_QCEIL" --arg q "'" "$HK_CMD_JQ"'
+    ([$ho[0].prefixes? // [] | .[] | select(type == "string" and ltrimstr("<") == "task-notification")] | first // null) as $tn
+    | reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r
+      ({l: {}, ack: {}, aid: {}, fin: {}, enq: {}, tenq: {}, bc: {}, o: {}, tu: {}, own: {}, qi: []};
        ($r.message | if type == "object" then .content else null end) as $c
        | ($r.toolUseResult | if type == "object" then . else {} end) as $u
        | if ($c | type) == "array" then
            reduce $c[] as $b (.;
-             if ($b | type) != "object" then .
+             (if ($b | type) == "object" and $b.type == "tool_use" and (($b.id // "") | type == "string")
+                then .tu[$b.id // ""] = true else . end)
+             | if ($b | type) != "object" then .
              elif $b.type == "tool_use" and ($b.name == "Agent" or $b.name == "Task")
                   and (($b.id // "") | type == "string") and ($b.id // "") != ""
                then .l[$b.id] = ($r.timestamp // "")
@@ -338,17 +360,42 @@ agent_bg_read() {
                    then .o["b:" + $u.backgroundTaskId] = ($r.timestamp // "") else . end
              else . end)
          else . end
+       | reduce ([$u.agentId?, $u.resumedAgentId?, $u.backgroundTaskId?] | .[] | select(type == "string" and . != "")) as $k
+           (.; .own[$k] = true)
+       | if $r.type == "queue-operation" then
+           ($r.content? | if type == "string" then . else "" end) as $qc
+           | ($r.operation? // "") as $op
+           | if $op == "enqueue" then
+               if ($tn != null and $tn != "" and ($qc | startswith($tn)))
+                 then .qi += [{c: $qc, ts: ($r.timestamp // ""),
+                               ids: [($qc | scan("<task-id>([^<]+)</task-id>") | .[0]), ($qc | scan("<tool-use-id>([^<]+)</tool-use-id>") | .[0])]}]
+                 else . end
+             elif $op == "remove" then .qi |= map(select(.c != $qc))
+             elif $op == "dequeue" then .
+             elif $op == "popAll" then .qi = []
+             else .qi = [] end
+         else . end
+       | if $r.type == "user" then
+           ($c | if type == "string" then [.]
+                 elif type == "array" then [.[] | select(type == "object" and .type == "text") | .text | select(type == "string")]
+                 else [] end) as $tx
+           | .qi |= map(select(.c as $q | ($tx | any(.[]; contains($q))) | not))
+         else . end
        | if $r.type == "queue-operation" and $r.operation? == "enqueue" then
            reduce ($r.content? | select(type == "string") | scan("<tool-use-id>([^<]+)</tool-use-id>") | .[0]) as $k
              (.; .enq[$k] = true)
            | reduce ($r.content? | select(type == "string") | scan("<task-id>([^<]+)</task-id>") | .[0]) as $k
-             (.; .tenq[$k] = true | del(.o["r:" + $k]) | del(.o["b:" + $k]))
+             (.; .tenq[$k] = true | del(.o["r:" + $k]))
          else . end)
     | . as $s
     | [ ( $s.l | to_entries[]
           | select(($s.ack[.key] // false) and (($s.fin[.key] // false) | not) and (($s.enq[.key] // false) | not)
                    and (($s.tenq[$s.aid[.key] // ""] // false) | not)) ),
-        ( $s.o | to_entries[] | .key |= .[2:] )
+        ( $s.o | to_entries[] | select((.key | startswith("b:") and ($s.tenq[.[2:]] // false)) | not) | .key |= .[2:] ),
+        ( $s.qi[] | select(any(.ids[]; ($s.tu[.] // false) or ($s.own[.] // false)))
+          | {key: ("q:" + (.ids[0] // "queue")), value: .ts}
+          | select((.value | tostring | try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $q
+                   | $q != null and ($now - $q) <= $qceil) )
         | (.value | tostring | try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $e
         | select($e != null and $now >= $e)
         | {id: .key, age: ($now - $e | floor)} ]
@@ -366,6 +413,9 @@ agent_bg_read() {
 # allows the p95 with margin; past it the Stop falls through to BLOCK (too long costs one
 # forced continue, too short is the stall Check 2c exists to avoid).
 AGENT_BG_CEIL=3600
+# THE QUEUE CEILING AGENT_BG_QCEIL, seconds from the enqueue record's timestamp: over graph lead
+# transcripts the oldest open genuine queued item at an allowed stop has p99 42 s, max 97 s;
+# never-delivered items begin at 3437 s. 120 s sits between them.
 
 # -----------------------------------------------------------------------------
 # Seed log header if needed
@@ -2093,7 +2143,10 @@ if agent_bg_read && [ -n "$AGENT_BG_ID" ] && [ "${AGENT_BG_AGE:-0}" -le "$AGENT_
   {
     echo "## ${TIMESTAMP} -- ALLOWED_BY_LIVE_AGENT"
     echo "- Session: ${SESSION_ID}"
-    echo "- Background agent ${AGENT_BG_ID} launched ${AGENT_BG_AGE}s ago has no completion record (ceiling ${AGENT_BG_CEIL}s); its notification re-invokes the lead; yield allowed"
+    case "$AGENT_BG_ID" in
+      q:*) echo "- Queued task-notification ${AGENT_BG_ID} ${AGENT_BG_AGE}s old, not yet delivered (ceiling ${AGENT_BG_QCEIL}s); it re-invokes the lead; yield allowed" ;;
+      *) echo "- Background agent ${AGENT_BG_ID} launched ${AGENT_BG_AGE}s ago has no completion record (ceiling ${AGENT_BG_CEIL}s); its notification re-invokes the lead; yield allowed" ;;
+    esac
     echo ""
   } >> "$LOG_FILE"
   exit 0

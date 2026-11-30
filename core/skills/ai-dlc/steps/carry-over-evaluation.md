@@ -175,6 +175,9 @@ floor, not a target, and Party Mode dispatches per §3.
   section shards joined and assembled per its "Shard by section", or one remediator when the map
   reports the document SERIAL (exception 4); a pass 2 or pass 3 repair is one remediator. **The
   lead does not repair the artifact itself.**
+- **Dispatch:** the lead spawns the members of every round in this cycle itself, elicitation,
+  review, repair and adjudication included, as Rule 28 "Requirements and carry-over rounds are
+  lead-dispatched." says.
 
 - The series is `_bmad-output/planning-artifacts/s<N>/coe-adversarial-p<M>.md`, so in this
   step `<artifact>` in `_gate-procedures.md`'s review and repair dispatch paths is `coe`, never

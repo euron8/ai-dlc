@@ -126,6 +126,20 @@
       "note": "The provenance block a transcript carries is rendered from this schema into retro.md's generated region and byte-matched by validate-retro-evidence.sh. The transcript BODY has no declared shape."
     },
     {
+      "name": "party-mode",
+      "declared_in": "core/scripts/gen-round-briefs.sh",
+      "anchor": "form is the seat grammar",
+      "kind": "prose",
+      "note": "The seat finding grammar every generated party seat brief carries: a header line first, then one `##` heading per finding whose first token is its id, with one `sections:` line. Each seat writes its OWN file, party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md; no two writers append to one file. The closing line is declared separately below."
+    },
+    {
+      "name": "party-mode",
+      "declared_in": "core/scripts/wait-for-deliverable.sh",
+      "anchor": "seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>",
+      "kind": "code",
+      "note": "A SECOND declared format for this member: the one closing `seat-complete:` line that --mark writes and --complete requires as the last non-blank line of a seat file before it counts as delivered."
+    },
+    {
       "name": "ai-dlc-update",
       "declared_in": "core/skills/ai-dlc-update/reconcile/lib.sh",
       "anchor": "function ledger_entry_shape(",

@@ -421,7 +421,7 @@ function.
   prints the verdict and exits 1 on `none`.
 
 **A NOT_EVALUATED verdict has an owning story.** NOT_EVALUATED here means
-`quiet 0 <event-id|none>`: a window with zero attempts, whose `quiet` line
+`quiet 0 none`: a window with zero attempts and no event, whose `quiet` line
 reads NOT_EVALUATED; it is not the FAIL bullet above. Attempts with zero
 successes stay under that FAIL bullet and its HARD_BLOCK, whatever label
 the script prints. Each NOT_EVALUATED a function-verification read records,
@@ -623,7 +623,7 @@ Present to the human:
   - Transient, cleared on retry: [count; test ids or path; where the
     clearing retry is recorded]
   - Persistent: [persistent_failures, ids verbatim, or none]
-- Function verification: PASSED / FAILED
+- Function verification: PASSED / FAILED / NOT_EVALUATED — <CO id>
 - Visual verification: PASSED / N/A
 - Layer-entry audit: [the layer-entry-audit.txt lines, joined by " | ", exactly as `deploy-validate-run.sh pvc` prints them; "not run" when the record is absent]
 

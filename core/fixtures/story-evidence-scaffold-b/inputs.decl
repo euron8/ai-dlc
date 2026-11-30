@@ -124,3 +124,5 @@ core/scripts/strategy-rows.sh
 core/scripts/strategy-self-check.sh
 core/scripts/suite-admission.sh
 core/scripts/validate-gate3-tables.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+. "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "FIXTURE BROKEN: cannot source lib/preamble.sh" >&2; exit 2; }
+# handoff-run -- assert scripts/ai-dlc/handoff-run.sh, the mechanical arms of steps/handoff.md steps 2-5.
+#
+# Usage: run.sh
+# Exit:  0 = every assertion holds, 1 = a regression, 2 = fixture broken.
+#
+# Worlds, each a fresh repository with its own bare remote under this fixture's mktemp:
+#   W1 commit on a clean tree makes no commit and still prints the push as the next action.
+#   W2 commit stages the whole tree except .claude/settings.local.json and .claude/worktrees; the near-misses
+#      .claude/settings.json and .claude/worktrees-not/ are committed.
+#   W3 commit on a dirty tree (tracked edit, untracked file): exactly one commit, nothing dirty outside the root.
+#   W4 finish before the push: exit 1, and nothing touched (marker kept, no driver signal, no pause flag).
+#   W5 finish after the push: driver signal, pause flag, marker gone, the resume block printed last.
+#      Then the REAL Stop guard (ai-dlc-continue.sh, in process) is asked about that tree with a transcript ending
+#      on the resume block: it must allow. Its twin, the same tree one unpushed commit ahead, must block on the
+#      push arm with a HANDOFF_GUARD_BLOCK row, so the allow is the guard's and not a guard that never ran.
+#   W6 finish --unpublished: a reason outside the three is exit 2, a dirty tree is exit 1 (the commit test runs
+#      first, and --unpublished waives only the push test), a committed tree ahead of its upstream is exit 0.
+#   W7 blocked: pause flag set, marker kept, no driver signal.
+#   W8 finish pushed but dirty, W9 finish with no remote and dirty: exit 1, marker kept, no pause flag, no driver signal.
+# No assertion reads a clock, a sleep or a count that moves with load.
+set -uo pipefail
+for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
+unset CLAUDE_PROJECT_DIR CLAUDE_CODE_STOP_HOOK_BLOCK_CAP
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE 2>/dev/null || true
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$HERE/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "FIXTURE BROKEN: jq is required (the Stop guard reads its payload with it)" >&2; exit 2; }
+
+# Both layouts: core/scripts + core/hooks in the distribution, scripts/ai-dlc + .claude/hooks in a consumer.
+HR=""; FX_CONT=""
+for _c in "$HERE/../../scripts/handoff-run.sh" "$HERE/../../../scripts/ai-dlc/handoff-run.sh"; do
+  [ -f "$_c" ] && { HR="$(cd "$(dirname "$_c")" && pwd)/handoff-run.sh"; break; }
+done
+for _c in "$HERE/../../hooks/ai-dlc-continue.sh" "$HERE/../../../.claude/hooks/ai-dlc-continue.sh"; do
+  [ -f "$_c" ] && { FX_CONT="$(cd "$(dirname "$_c")" && pwd)/ai-dlc-continue.sh"; break; }
+done
+if [ -z "$HR" ]; then echo "SKIP: handoff-run.sh is not installed in either layout"; fx_skip_exit "$HERE"; fi
+[ -n "$FX_CONT" ] || { echo "FIXTURE BROKEN: ai-dlc-continue.sh not found in either layout" >&2; exit 2; }
+
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with neither its entry line nor the column-0 source guard
+# predates the in-process wrap and SKIPs through fx_skip_exit; exactly one half FAILs; an unreadable one is broken.
+hr_halves() { # <file> <entry> -> "<def><guard>"
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+hr_gate() { # <file> <entry> <halves>
+  case "$3" in
+    11) : ;;
+    00) echo "SKIP: $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    *) bad "$1 carries one half of the in-process wrap ($2 line, source guard: $3)"; report_end handoff-run ;;
+  esac
+}
+_h="$(hr_halves "$HR" handoff_run_main)" || exit 2
+hr_gate "$HR" handoff_run_main "$_h"
+_h="$(hr_halves "$FX_CONT" hkcont_main)" || exit 2
+hr_gate "$FX_CONT" hkcont_main "$_h"
+echo "HERMETIC-CONSUMED $HR"
+inproc_load "$HR" || { echo "FIXTURE BROKEN: sourcing $HR defined nothing" >&2; exit 2; }
+export FX_CONT
+
+WORK="$(mktemp -d)" || exit 2
+trap 'rm -rf "$WORK"' EXIT
+WORK="$(cd "$WORK" && pwd -P)"
+T="$WORK/out"; mkdir -p "$T"
+
+# mkworld <name> -> a repository pushed to its own bare remote, with a snapshot under _bmad-output/; path on stdout
+mkworld() {
+  local w="$WORK/$1"
+  world_git init -q --bare "$w.remote.git" || return 1
+  world_repo "$w" || return 1
+  world_git -C "$w" config user.name fixture && world_git -C "$w" config user.email fixture@invalid \
+    && world_git -C "$w" config commit.gpgsign false && world_git -C "$w" config core.hooksPath /dev/null \
+    && world_git -C "$w" config maintenance.auto false && world_git -C "$w" config gc.auto 0 \
+    && world_git -C "$w" config core.excludesFile /dev/null || return 1
+  mkdir -p "$w/_bmad-output" && echo seed > "$w/seed.txt" && printf '# Pipeline Snapshot\n' > "$w/_bmad-output/pipeline-snapshot.md"
+  world_commit "$w" base || return 1
+  world_git -C "$w" remote add origin "$w.remote.git" && world_git -C "$w" push -q -u origin main 2>/dev/null || return 1
+  printf '%s' "$w"
+}
+marker() { : > "$1/_bmad-output/.handoff-in-progress"; }
+
+# hr <world> <args...> -> $T/hr.{out,err}, RC. The subject runs in process with its root pinned to the world:
+# from core/scripts/ its own walk-up would resolve THIS repository.
+hr() {
+  local w="$1"; shift
+  case "$w" in "$WORK"/*) ;; *) echo "FIXTURE BROKEN: refusing to run the subject outside $WORK ($w)" >&2; exit 2 ;; esac
+  ( cd "$w" && export AI_DLC_PROJECT_ROOT="$w" CLAUDE_PROJECT_DIR="$w" && inproc_run "$HR" handoff_run_main "$@" ) \
+    > "$T/hr.out" 2> "$T/hr.err"
+  RC=$?
+}
+# eqv <cell-id> <world> <args...> -> the in-process answer in $T/hr.* and RC, compared with one FXCELL program start
+eqv() {
+  local id="$1" w="$2"; shift 2
+  hr "$w" "$@"
+  cp "$T/hr.out" "$T/$id.ip.out"; cp "$T/hr.err" "$T/$id.ip.err"; echo "$RC" > "$T/$id.ip.rc"
+  ( cd "$w" && AI_DLC_PROJECT_ROOT="$w" CLAUDE_PROJECT_DIR="$w" FXCELL="$id" bash "$HR" "$@" ) \
+    > "$T/$id.cl.out" 2> "$T/$id.cl.err"
+  echo "$?" > "$T/$id.cl.rc"
+  cmp -s "$T/$id.ip.out" "$T/$id.cl.out" && cmp -s "$T/$id.ip.err" "$T/$id.cl.err" && cmp -s "$T/$id.ip.rc" "$T/$id.cl.rc"
+}
+twin() { printf 'in-process rc=%s / program rc=%s err=[%s]' "$(cat "$T/$1.ip.rc")" "$(cat "$T/$1.cl.rc")" "$(cat "$T/$1.cl.err")"; }
+dirty_outside() { world_git -C "$1" status --porcelain -- ':/' ':(exclude)_bmad-output'; }
+head_of() { world_git -C "$1" rev-parse HEAD; }
+
+echo "handoff-run: $HR"
+
+# --- usage: one program start for the usage outcome ---------------------------------------------------------
+W0="$(mkworld w0)" || { echo "FIXTURE BROKEN: world w0 not built" >&2; exit 2; }
+if eqv cli-usage "$W0" bogus && [ "$RC" = 2 ] && grep -q '^usage: handoff-run.sh commit' "$T/hr.err"; then
+  ok "cli-usage: an unknown subcommand is exit 2 with the usage line, in process and as a program alike"
+else bad "cli-usage: $(twin cli-usage)"; fi
+
+# --- W1: commit on a clean tree ---------------------------------------------------------------------------
+W1="$(mkworld w1)" || { echo "FIXTURE BROKEN: world w1 not built" >&2; exit 2; }
+_b="$(head_of "$W1")"
+hr "$W1" commit
+if [ "$RC" = 0 ] && [ "$(head_of "$W1")" = "$_b" ] && grep -qxF 'handoff-run: commit: nothing to commit' "$T/hr.out" \
+   && grep -qxF 'NEXT: git push -u origin HEAD  (foreground, timeout 600000, nothing chained)' "$T/hr.out"; then
+  ok "W1: commit on a clean tree makes no commit, says so, and prints the push as the next action"
+else bad "W1: commit on a clean tree (rc=$RC, HEAD moved: $([ "$(head_of "$W1")" = "$_b" ] && echo no || echo yes)): $(cat "$T/hr.out" "$T/hr.err")"; fi
+
+# --- W2: the staging exclusions and their near-misses ------------------------------------------------------
+W2="$(mkworld w2)" || { echo "FIXTURE BROKEN: world w2 not built" >&2; exit 2; }
+mkdir -p "$W2/.claude/worktrees/agent-x" "$W2/.claude/worktrees-not"
+echo '{}' > "$W2/.claude/settings.local.json"; echo '{}' > "$W2/.claude/settings.json"
+echo x > "$W2/.claude/worktrees/agent-x/f"; echo y > "$W2/.claude/worktrees-not/f"
+# No ignore rule may hide the subject: with one, the exclusion arm below would hold with the exclusion deleted.
+if world_git -C "$W2" check-ignore -q .claude/settings.local.json .claude/worktrees/agent-x/f; then
+  echo "FIXTURE BROKEN: W2's .claude/settings.local.json or .claude/worktrees/ is ignored, so the staging exclusion is unobservable" >&2; exit 2
+fi
+hr "$W2" commit
+_tree="$(world_git -C "$W2" ls-tree -r --name-only HEAD)"
+if [ "$RC" = 0 ] && grep -qxF '.claude/settings.json' <<<"$_tree" && grep -qxF '.claude/worktrees-not/f' <<<"$_tree" \
+   && ! grep -qxF '.claude/settings.local.json' <<<"$_tree" && ! grep -q '^\.claude/worktrees/' <<<"$_tree"; then
+  ok "W2: commit leaves .claude/settings.local.json and .claude/worktrees/ out of the commit, and commits .claude/settings.json and .claude/worktrees-not/"
+else bad "W2: the staging exclusions are wrong (rc=$RC); HEAD carries: $(tr '\n' ' ' <<<"$_tree")"; fi
+
+# --- W3: commit on a dirty tree, then W4 and W5 on the same world --------------------------------------------
+W3="$(mkworld w3)" || { echo "FIXTURE BROKEN: world w3 not built" >&2; exit 2; }
+marker "$W3"; echo edited >> "$W3/seed.txt"; echo left > "$W3/left-behind.md"
+[ "$(dirty_outside "$W3" | wc -l | tr -d ' ')" = 2 ] || { echo "FIXTURE BROKEN: W3 does not carry its two dirty paths" >&2; exit 2; }
+_b="$(head_of "$W3")"
+hr "$W3" commit
+if [ "$RC" = 0 ] && [ -z "$(dirty_outside "$W3")" ] && [ "$(world_git -C "$W3" rev-list --count "$_b..HEAD")" = 1 ] \
+   && [ "$(world_git -C "$W3" log -1 --format=%s)" = "handoff: in-flight work and finalized snapshot" ]; then
+  ok "W3: commit on a tracked edit plus an untracked file makes exactly one commit with the fixed subject and leaves nothing dirty outside _bmad-output/"
+else bad "W3: commit on a dirty tree (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / dirty: $(dirty_outside "$W3" | tr '\n' ' ')"; fi
+
+# W4: committed, not pushed. The in-process side of the cli-refuse cell is the assertion's run.
+eqv cli-refuse "$W3" finish; _eq=$?
+if [ "$RC" = 1 ] && grep -qF 'the push has not landed: HEAD is 1 commit(s) ahead of origin/main' "$T/hr.err" \
+   && grep -qF 'handoff-run.sh finish --unpublished <no-remote|offline|protected>' "$T/hr.err" \
+   && grep -qF 'handoff-run.sh blocked' "$T/hr.err" && [ -f "$W3/_bmad-output/.handoff-in-progress" ] \
+   && [ ! -e "$W3/_bmad-output/.driver/handoff" ] && [ ! -e "$W3/_bmad-output/pipeline-paused.flag" ]; then
+  ok "W4: finish before the push is exit 1 naming the three ways on, and touches nothing (marker kept, no driver signal, no pause flag)"
+else bad "W4: finish before the push (rc=$RC): $(cat "$T/hr.err") / marker:$([ -f "$W3/_bmad-output/.handoff-in-progress" ] && echo y || echo n) driver:$([ -e "$W3/_bmad-output/.driver/handoff" ] && echo y || echo n) flag:$([ -e "$W3/_bmad-output/pipeline-paused.flag" ] && echo y || echo n)"; fi
+if [ "$_eq" = 0 ]; then ok "cli-refuse: the program refuses exactly as the in-process call does (stdout, stderr, exit)"
+else bad "cli-refuse: $(twin cli-refuse)"; fi
+
+# W5: pushed.
+world_git -C "$W3" push -q 2>/dev/null || { echo "FIXTURE BROKEN: W5 push to the bare remote failed" >&2; exit 2; }
+hr "$W3" finish
+_last3="$(tail -3 "$T/hr.out")"
+if [ "$RC" = 0 ] && [ -f "$W3/_bmad-output/.driver/handoff" ] \
+   && ! [ "$W3/_bmad-output/pipeline-snapshot.md" -nt "$W3/_bmad-output/.driver/handoff" ] \
+   && [ -f "$W3/_bmad-output/pipeline-paused.flag" ] && [ ! -e "$W3/_bmad-output/.handoff-in-progress" ] \
+   && [ "$_last3" = "$(printf '%s\n' '----' '/ai-dlc resume' '----')" ]; then
+  ok "W5: finish after the push touches the driver signal (not older than the snapshot), sets the pause flag, clears the marker and ends on the resume block"
+else bad "W5: finish after the push (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
+
+# The REAL Stop guard on that tree, in process: the shim body is handoff-completion-assertion's.
+SESS="sess-handoff-run-0001"
+jq -nc --arg u "hand off the sprint" '{message:{role:"user",content:$u}}' > "$T/t.jsonl"
+jq -nc --arg a "$(printf 'Snapshot finalized.\n\n```\n----\n/ai-dlc resume\n----\n```\n')" '{message:{role:"assistant",content:$a}}' >> "$T/t.jsonl"
+cont_drive() { # <world> -> the guard's stdout in $T/cont.out
+  jq -nc --arg t "$T/t.jsonl" --arg s "$SESS" '{transcript_path:$t,session_id:$s}' > "$T/stop.json"
+  ( export CLAUDE_PROJECT_DIR="$1"; _p="$FX_CONT"
+    _x=" $(compgen -e) "; _x="${_x//$'\n'/ }"
+    for _v in $(compgen -v); do
+      case "$_x" in *" $_v "*) continue ;; esac
+      case "$_v" in
+        _x|_v|_p) continue ;;
+        BASH|BASH_*|BASHOPTS|BASHPID|COMP_WORDBREAKS|DIRSTACK|EUID|FUNCNAME|GROUPS|HISTCMD|HOSTNAME|HOSTTYPE) continue ;;
+        IFS|LINENO|MACHTYPE|OPTERR|OPTIND|OSTYPE|PIPESTATUS|PPID|PS4|PWD|OLDPWD|RANDOM|SECONDS|SHELL|SHELLOPTS) continue ;;
+        SHLVL|TERM|UID|_) continue ;;
+      esac
+      unset "$_v" 2>/dev/null
+    done
+    for _f in $(compgen -A function); do [ "$_f" = fx_inproc ] || unset -f "$_f"; done
+    unset _f _x _v
+    OPTIND=1; set +eufx +o pipefail; hash -r
+    fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hkcont_main
+  ) < "$T/stop.json" > "$T/cont.out" 2>/dev/null
+}
+GLOG="$W3/_bmad-output/pipeline-continuation-log.md"
+echo "HERMETIC-CONSUMED $FX_CONT"
+cont_drive "$W3"
+if ! jq -e '.decision=="block"' "$T/cont.out" >/dev/null 2>&1 && ! grep -qF 'HANDOFF_GUARD_BLOCK' "$GLOG" 2>/dev/null; then
+  ok "guard: the real Stop guard allows the stop on the tree finish left, with the resume block as the last text"
+else bad "guard: the Stop guard blocked the tree finish left: $(jq -r '.reason // empty' "$T/cont.out" 2>/dev/null | cut -c1-300)"; fi
+# The twin: the same tree, the hook's own state cleared, one commit ahead of its upstream.
+rm -f "$GLOG" "$W3/_bmad-output/handoff-guard-state.txt" "$W3/_bmad-output/.handoff-guard-armed" "$W3/_bmad-output/.handoff-complete"
+echo ahead > "$W3/ahead.txt"; world_commit "$W3" ahead >/dev/null || { echo "FIXTURE BROKEN: twin commit failed" >&2; exit 2; }
+cont_drive "$W3"
+if jq -e '.decision=="block"' "$T/cont.out" >/dev/null 2>&1 \
+   && grep -qF "step 3's push has NOT landed" <<<"$(jq -r '.reason' "$T/cont.out")" && grep -qF -- '-- HANDOFF_GUARD_BLOCK (' "$GLOG" 2>/dev/null; then
+  ok "guard twin: the same tree one unpushed commit ahead blocks on the push arm with a HANDOFF_GUARD_BLOCK row"
+else bad "guard twin: the unpushed tree did not block on the push arm: $(cut -c1-300 "$T/cont.out")"; fi
+
+# --- W6: finish --unpublished ------------------------------------------------------------------------------
+W6="$(mkworld w6)" || { echo "FIXTURE BROKEN: world w6 not built" >&2; exit 2; }
+marker "$W6"; echo work > "$W6/work.txt"
+hr "$W6" finish --unpublished flaky
+if [ "$RC" = 2 ] && grep -qF "'flaky' is none of them" "$T/hr.err" && [ ! -e "$W6/_bmad-output/pipeline-paused.flag" ]; then
+  ok "W6: --unpublished with a reason outside no-remote, offline, protected is exit 2 and touches nothing"
+else bad "W6: a bad --unpublished reason (rc=$RC): $(cat "$T/hr.err")"; fi
+world_git -C "$W6" commit -q --allow-empty -m ahead || { echo "FIXTURE BROKEN: W6 commit failed" >&2; exit 2; }
+hr "$W6" finish --unpublished offline
+if [ "$RC" = 1 ] && grep -qF 'work.txt' "$T/hr.err" && [ ! -e "$W6/_bmad-output/pipeline-paused.flag" ] \
+   && [ -f "$W6/_bmad-output/.handoff-in-progress" ]; then
+  ok "W6: --unpublished offline over a dirty tree is exit 1 naming the dirty path, and touches nothing"
+else bad "W6: --unpublished offline over a dirty tree (rc=$RC): $(cat "$T/hr.err")"; fi
+world_commit "$W6" work >/dev/null || { echo "FIXTURE BROKEN: W6 commit failed" >&2; exit 2; }
+hr "$W6" finish --unpublished offline
+if [ "$RC" = 0 ] && grep -qF '(offline)' "$T/hr.out" && [ -f "$W6/_bmad-output/pipeline-paused.flag" ] \
+   && [ -f "$W6/_bmad-output/.driver/handoff" ] && [ ! -e "$W6/_bmad-output/.handoff-in-progress" ]; then
+  ok "W6: --unpublished offline with step 2 landed and the branch ahead is exit 0, names the reason and finishes"
+else bad "W6: --unpublished offline with step 2 landed (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
+
+# --- W7: blocked; the in-process side of the cli-blocked cell is the assertion's run -------------------------
+W7="$(mkworld w7)" || { echo "FIXTURE BROKEN: world w7 not built" >&2; exit 2; }
+marker "$W7"
+eqv cli-blocked "$W7" blocked; _eq=$?
+if [ "$RC" = 0 ] && grep -qF 'REPORT to the operator in ONE line' "$T/hr.out" && [ -f "$W7/_bmad-output/pipeline-paused.flag" ] \
+   && [ -f "$W7/_bmad-output/.handoff-in-progress" ] && [ ! -e "$W7/_bmad-output/.driver/handoff" ]; then
+  ok "W7: blocked sets the pause flag, keeps the marker, leaves the driver signal untouched and prints the operator report"
+else bad "W7: blocked (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
+if [ "$_eq" = 0 ]; then ok "cli-blocked: the program answers exactly as the in-process call does (stdout, stderr, exit)"
+else bad "cli-blocked: $(twin cli-blocked)"; fi
+
+# --- W8 and W9: finish on a dirty tree whose push arm is met, copies of W0 (clean, pushed, untouched by bogus) ----
+# W8 pushed but dirty; W9 the same with no remote. Each must refuse on the commit arm and touch nothing, or the
+# marker -- the Stop guard's only arming key in a lead-started handoff -- is cleared over a tree the guard blocks.
+cp -R "$W0" "$WORK/w8" && cp -R "$W0" "$WORK/w9" || { echo "FIXTURE BROKEN: W8/W9 not copied from W0" >&2; exit 2; }
+W8="$WORK/w8"; W9="$WORK/w9"
+world_git -C "$W9" remote remove origin || { echo "FIXTURE BROKEN: W9 remote not removed" >&2; exit 2; }
+for _w in "$W8" "$W9"; do marker "$_w"; echo left > "$_w/left-behind.md"; done
+[ -z "$(world_git -C "$W9" remote)" ] && [ "$(world_git -C "$W8" rev-list --count '@{u}..HEAD')" = 0 ] \
+  || { echo "FIXTURE BROKEN: W8 is not pushed or W9 still has a remote" >&2; exit 2; }
+for _n in 8 9; do
+  eval "_w=\$W$_n"
+  hr "$_w" finish
+  if [ "$RC" = 1 ] && grep -qF 'left-behind.md' "$T/hr.err" && grep -qF 'Run handoff-run.sh commit' "$T/hr.err" \
+     && [ -f "$_w/_bmad-output/.handoff-in-progress" ] && [ ! -e "$_w/_bmad-output/pipeline-paused.flag" ] \
+     && [ ! -e "$_w/_bmad-output/.driver/handoff" ]; then
+    ok "W$_n: finish on a dirty tree whose push arm is met ($([ "$_n" = 8 ] && echo pushed || echo no remote)) is exit 1 naming the path and handoff-run.sh commit, and touches nothing"
+  else bad "W$_n: finish on a dirty tree (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / marker:$([ -f "$_w/_bmad-output/.handoff-in-progress" ] && echo y || echo n) flag:$([ -e "$_w/_bmad-output/pipeline-paused.flag" ] && echo y || echo n) driver:$([ -e "$_w/_bmad-output/.driver/handoff" ] && echo y || echo n)"; fi
+done
+
+if [ "$(cat "$T/cli-usage.cl.rc")$(cat "$T/cli-refuse.cl.rc")$(cat "$T/cli-blocked.cl.rc")" = "210" ]; then
+  ok "cli cells discriminate: usage, refusal and blocked exit 2, 1 and 0"
+else bad "cli cells do not discriminate: $(cat "$T/cli-usage.cl.rc") $(cat "$T/cli-refuse.cl.rc") $(cat "$T/cli-blocked.cl.rc")"; fi
+
+report_end handoff-run

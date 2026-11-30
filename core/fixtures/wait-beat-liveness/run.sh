@@ -1875,6 +1875,10 @@ S19c_since_warn_fires_on_arming_only() {
         *"Re-dispatch the"*|*"Do NOT keep beating"*) bad "own-job: the exhaust text still carries the re-dispatch remedy: $W19C_10OUT" ;;
         *) [ "$W19C_10RC" -eq 1 ] && ok "own-job: exhaustion prints the own-job remedy, not the re-dispatch one (rc 1)" \
              || bad "own-job: exhaustion exited $W19C_10RC, want 1: $W19C_10OUT" ;;
+      esac
+      case "$W19C_10OUT" in
+        *"A job that changes an environment (a deploy, a migration) is never stopped:"*) ok "own-job: exhaustion says a job that changes an environment is never stopped" ;;
+        *) bad "own-job: exhaustion lacks the never-stop sentence for a job that changes an environment: $W19C_10OUT" ;;
       esac ;;
     *) bad "own-job: exhaustion did not print the own-job remedy (rc=$W19C_10RC): $W19C_10OUT" ;;
   esac

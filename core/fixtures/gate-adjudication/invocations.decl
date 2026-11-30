@@ -1,6 +1,6 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 # BL-819 4b: `*` 88 -> 181 and the inproc row 150 -> 177, the CARRY section's validator passes and their content-seal.sh starts;
 # one carried-nonce merge arm (CARRY-merge-full) added and the story-roots baseline pass dropped.
-181 *
+266 *
 3 core/scripts/validate-gate-adjudication.sh
-177 inproc:core/scripts/validate-gate-adjudication.sh
+209 inproc:core/scripts/validate-gate-adjudication.sh

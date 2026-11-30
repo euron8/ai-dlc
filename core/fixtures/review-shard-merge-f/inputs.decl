@@ -40,3 +40,5 @@ core/fixtures/lib/world.sh
 core/fixtures/review-shard-merge-e/.dist-only
 core/fixtures/review-shard-merge-g/.dist-only
 core/scripts/era-token.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

@@ -21,3 +21,5 @@ core/scripts/validate-adversarial-convergence.sh
 core/scripts/validate-snapshot-conservation.sh
 core/scripts/wait-for-deliverable.sh
 core/skills/ai-dlc/steps/route.md
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

@@ -50,6 +50,114 @@
 # same cut) in place of the resolved one, and the byte-identity refusal is not applied; sections c and d run as above.
 # It NEVER writes the pregate record, so its pass never stands in for the gate: the push still needs a run without
 # --member where the resolved hook equals the tree's.
+#
+# --stack-diff <owner-base> <owner-tip> <stacked>   (BL-1270; opt-in, read-only, its own exit code)
+# What a STACKED or re-parented release changes beyond its owner's range, printed by path instead of reported by the
+# hand that stacked it. <owner-base>..<owner-tip> is the owner's RANGE (not one commit); <stacked> is the stacking
+# commit, taken against its first parent. It runs none of sections a, c, d, never writes the pregate record, and the
+# default path above is unchanged. One tab row per path the owner range touched or a finding names, ZERO rows included
+# so an absence prints (`docs/backlog.md ... deleted=0`) instead of silence:
+#   ROW <path> owner-del=N owner-add=N stack-del=N deleted=N nonowner-add=N lost-tokens=N
+#   UNEXPECTED deleted <path>: <line>        a line <stacked> removes that the owner range did not remove
+#   UNEXPECTED nonowner-add <path>: <line>   a line <stacked> adds that the owner range did not add
+#   UNEXPECTED lost-token <path>: <token>    a token the owner range ADDED that <stacked>'s file no longer contains
+#   UNEXPECTED nonowner-add-word <path>: <word>   a word <stacked> adds to the uninstall.sh `for fixture_dir in` list that the owner range did not add
+#   UNEXPECTED deleted-word <path>: <word>        a word <stacked> removes from that list
+#   NORMALIZED <class> <path> N              counted, never UNEXPECTED
+# TOKENS: every `--flag` word on an owner-added USAGE line (one holding `usage:` in any case, or `USAGE=`) of a file
+# outside docs/ and CHANGELOG.md, and every word holding a `/` on an owner-added line of an uninstall.sh. A flag token
+# is lost when no USAGE line of the stacked file holds it (the same word in code does not count); a path token, when
+# the stacked file does not hold it. A token the owner-base file already held (same scope) is not owner-added.
+# Lines compare with VERSION_PLACEHOLDER and 0.NNNN.N version strings read as VER. NORMALIZED classes: version (the
+# VERSION file; CHANGELOG.md `## ` heading lines; a line <stacked> removes and adds back at the same path, equal after
+# that reading, once each: a status line stamped in place), changelog (CHANGELOG.md added lines: the stacked release's own entry), rotate (docs/backlog.md lines removed that docs/backlog.archive.md
+# gains, and the reverse; and archive lines <stacked> adds that the owner range added to docs/backlog.md, once per owner-added line: an entry rotated after the owner wrote it), decl (invocations.decl files), uninstall-list (the one-line `for fixture_dir in` list of an
+# uninstall.sh that <stacked> re-merges: judged by WORDS, not by line; every word <stacked> adds must be a word the
+# owner range added and <stacked> removes none; N = the words it adds).
+# CLEAN = exit 0 and no UNEXPECTED line. Exit: 0 clean, 1 at least one UNEXPECTED line, 2 cannot run.
+# --- STACK-DIFF MODE (BL-1270): see the header usage; defined before psc_main, dispatched at the foot --------------
+psc_stack_diff() {
+  set -uo pipefail
+  export LC_ALL=C
+  [ "$#" -eq 4 ] || { echo "usage: $(basename "${BASH_SOURCE[0]}") --stack-diff <owner-base> <owner-tip> <stacked>" >&2; return 2; }
+  local ob ot st sp d r W rc=0 p t
+  d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 2
+  r="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "pregate-self-check: not inside a git work tree" >&2; return 2; }
+  cd "$r" || return 2
+  ob="$(git rev-parse --verify --quiet "${2}^{commit}")" && ot="$(git rev-parse --verify --quiet "${3}^{commit}")" \
+    && st="$(git rev-parse --verify --quiet "${4}^{commit}")" && sp="$(git rev-parse --verify --quiet "${4}^1")" \
+    || { echo "pregate-self-check: an argument does not resolve to a commit (stacked needs a parent)" >&2; return 2; }
+  W="$(mktemp -d)" || return 2
+  psd_tsv() { git diff -U0 --no-color --no-renames "$1" "$2" | awk '/^diff --git/{p=$4; sub(/^b\//,"",p); h=1; next} /^@@/{h=0; next} h{next} /^[+-]/{print p "\t" substr($0,1,1) "\t" substr($0,2)}'; }
+  psd_tsv "$ob" "$ot" > "$W/O" || { rm -rf "$W"; return 2; }
+  psd_tsv "$sp" "$st" > "$W/S" || { rm -rf "$W"; return 2; }
+  # 1. lines: the owner file first, then the stacked's own diff; both read as VER-normalized text.
+  awk -F'\t' -v OFS='\t' -v OWNER="$W/O" '
+    function norm(t) { gsub(/VERSION_PLACEHOLDER/, "VER", t); gsub(/0[.][0-9][0-9][0-9][0-9][.][0-9]+/, "VER", t); return t }
+    function words(txt, out,   n, w, i) { n = split(txt, w, /[ \t;]+/); for (i = 1; i <= n; i++) if (w[i] != "" && w[i] !~ /^(for|fixture_dir|in|do)$/) out[w[i]] = 1 }
+    FILENAME == OWNER { if ($1 ~ /(^|\/)uninstall[.]sh$/ && $3 ~ /for fixture_dir in /) { if ($2 == "-") words($3, ownw_d); else words($3, ownw_a) }
+      t = norm($3); if ($2 == "-") { od[$1 SUBSEP t]++; ond[$1]++ } else { oa[$1 SUBSEP t]++; ona[$1]++ }; seen[$1] = 1; next }
+    { sl[++n] = $0
+      p = $1; t = norm($3)
+      if ($2 == "+") sa[p SUBSEP t]++
+      if (p == "docs/backlog.md" && $2 == "-") bl_del[t] = 1
+      if (p == "docs/backlog.archive.md" && $2 == "+") ar_add[t] = 1 }
+    END {
+      for (i = 1; i <= n; i++) {
+        split(sl[i], a, "\t"); p = a[1]; k = a[2]; txt = a[3]; t = norm(txt)
+        cls = ""
+        if (k == "-") sdel[p]++
+        if (p == "VERSION" || (p == "CHANGELOG.md" && txt ~ /^## /)) cls = "version"
+        else if (p == "CHANGELOG.md" && k == "+") cls = "changelog"
+        else if (p ~ /(^|\/)invocations[.]decl$/) cls = "decl"
+        else if (p == "docs/backlog.md" && k == "-" && (t in ar_add)) cls = "rotate"
+        else if (p == "docs/backlog.archive.md" && k == "+" && (t in bl_del)) cls = "rotate"
+        else if (p == "docs/backlog.archive.md" && k == "+" && (("docs/backlog.md" SUBSEP t) in oa) && (++rot_u[t] <= oa["docs/backlog.md" SUBSEP t])) cls = "rotate"
+        if (cls != "") { nm[cls SUBSEP p]++; continue }
+        if (p ~ /(^|\/)uninstall[.]sh$/ && txt ~ /for fixture_dir in /) { ulp = p; if (k == "-") words(txt, uw_d); else words(txt, uw_a); continue }
+        if (k == "-") {
+          if ((p SUBSEP t) in od) { odu[p SUBSEP t]++; if (odu[p SUBSEP t] <= od[p SUBSEP t]) continue }
+          if (((p SUBSEP t) in sa) && ++sv[p SUBSEP t] <= sa[p SUBSEP t]) { nm["version" SUBSEP p]++; continue }
+          dl[p]++; seen[p] = 1; print "UNEXPECTED", "deleted " p ": " txt
+        } else {
+          if ((p SUBSEP t) in oa) { oau[p SUBSEP t]++; if (oau[p SUBSEP t] <= oa[p SUBSEP t]) continue }
+          na[p]++; seen[p] = 1; print "UNEXPECTED", "nonowner-add " p ": " txt
+        }
+      }
+      for (w in uw_a) if (!(w in uw_d)) { if ((w in ownw_a) && !(w in ownw_d)) ulok++; else { na[ulp]++; seen[ulp] = 1; print "UNEXPECTED", "nonowner-add-word " ulp ": " w } }
+      for (w in uw_d) if (!(w in uw_a)) { dl[ulp]++; seen[ulp] = 1; print "UNEXPECTED", "deleted-word " ulp ": " w }
+      if (ulok > 0) nm["uninstall-list" SUBSEP ulp] = ulok
+      for (c in nm) { split(c, b, SUBSEP); print "NORMALIZED", b[1] " " b[2] " " nm[c] }
+      for (p in seen) print "ROW", p, "owner-del=" (ond[p] + 0), "owner-add=" (ona[p] + 0), "stack-del=" (sdel[p] + 0), "deleted=" (dl[p] + 0), "nonowner-add=" (na[p] + 0)
+    }' "$W/O" "$W/S" > "$W/out" || { rm -rf "$W"; return 2; }
+  # 2. lost tokens, per owner-touched path: tokens of owner-added lines absent from the owner-base file, then from the stacked file.
+  : > "$W/lost"
+  cut -f1 "$W/O" | sort -u > "$W/paths"
+  while IFS= read -r p; do
+    case "$p" in docs/*|CHANGELOG.md) continue ;; esac
+    awk -F'\t' -v P="$p" '$1 == P && $2 == "+" { n = split($3, w, /[ \t]+/); for (i = 1; i <= n; i++) {
+        if (w[i] ~ /^--[A-Za-z0-9_-]+/ && $3 ~ /[Uu][Ss][Aa][Gg][Ee]:|USAGE=/) { t = w[i]; sub(/[^A-Za-z0-9_-]+$/, "", t); print t }
+        else if (P ~ /(^|\/)uninstall[.]sh$/ && index(w[i], "/") > 0) print w[i] } }' "$W/O" | sort -u > "$W/tok"
+    [ -s "$W/tok" ] || continue
+    git show "${ob}:${p}" > "$W/obf" 2>/dev/null || : > "$W/obf"
+    git show "${st}:${p}" > "$W/stf" 2>/dev/null || : > "$W/stf"
+    while IFS= read -r t; do
+      case "$t" in --*) grep -iE 'usage:|USAGE=' "$W/obf" > "$W/obu"; grep -iE 'usage:|USAGE=' "$W/stf" > "$W/stu" ;; *) cp "$W/obf" "$W/obu"; cp "$W/stf" "$W/stu" ;; esac
+      grep -qF -- "$t" "$W/obu" && continue
+      grep -qF -- "$t" "$W/stu" || printf '%s\t%s\n' "$p" "$t" >> "$W/lost"
+    done < "$W/tok"
+  done < "$W/paths"
+  # 3. print: findings, then one row per path with the lost-token column joined in.
+  grep -E '^(UNEXPECTED|NORMALIZED)' "$W/out" | sort
+  awk -F'\t' '{ print "UNEXPECTED\tlost-token " $1 ": " $2 }' "$W/lost"
+  awk -F'\t' -v OFS='\t' -v LOST="$W/lost" '
+    FILENAME == LOST { lc[$1]++; seen[$1] = 1; next }
+    $1 == "ROW" { r[$2] = $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7; seen[$2] = 1 }
+    END { for (p in seen) print "ROW", p, (p in r ? r[p] : "owner-del=0\towner-add=0\tstack-del=0\tdeleted=0\tnonowner-add=0"), "lost-tokens=" (lc[p] + 0) }' "$W/lost" "$W/out" | sort
+  if grep -q '^UNEXPECTED' "$W/out" || [ -s "$W/lost" ]; then rc=1; fi
+  rm -rf "$W"
+  return "$rc"
+}
 psc_main() {
 set -uo pipefail
 export LC_ALL=C
@@ -656,4 +764,5 @@ exit 0
 }
 # Loadable: sourced, this file defines psc_main and runs nothing; executed, it runs it (core/fixtures/lib/inproc.sh).
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+case "${1:-}" in --stack-diff) psc_stack_diff "$@"; exit $? ;; esac
 psc_main "$@"

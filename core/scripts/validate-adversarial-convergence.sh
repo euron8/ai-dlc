@@ -159,6 +159,13 @@ done
 # and its --cite mode). Resolve it relative to $0 so this works in both the
 # distribution layout (core/scripts/) and the consumer layout (scripts/).
 STEER_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/validate-steering-budget.sh"
+# A `resolves_divergence:` record resolves by the ONE rule in resolve-record.sh beside this script (the merge's
+# cross-shard agreement asks it too), sourced on first use; sets RESOLVED_REC. Absent: no verdict.
+ac_resolve_record() {
+  declare -F resolve_record >/dev/null || . "${STEER_SCRIPT%/*}/resolve-record.sh" \
+    || { echo "ERROR: resolve-record.sh is missing beside this script (${STEER_SCRIPT%/*}); reinstall ai-dlc. No verdict." >&2; exit 2; }
+  resolve_record "$@"
+}
 
 # -----------------------------------------------------------------------------
 # --cycle-state: adjudicate a RUNNING cycle, for the hooks.
@@ -1716,7 +1723,7 @@ for ((i = 0; i < N; i++)); do
       continue
     fi
     # Resolve the record path relative to the artifact directory when it is bare.
-    [ -f "$rec" ] || [ -z "${rec##/*}" ] || rec="$(dirname "$ver_file")/$(basename "$rec")"
+    ac_resolve_record "$rec" "$ver_file"; rec="$RESOLVED_REC"
     if ! validate_record "$rec" "${P_FILE[$i]}" "$i"; then
       err "F -- RESOLUTION" "$(basename "$ver_file") claims to resolve
       $(basename "${P_FILE[$i]}"), but $F_WHY"
@@ -1765,7 +1772,7 @@ for ((ci = 0; ci < N; ci++)); do
     cdiv_ver="${P_FILE[$((ci + 1))]}"
     cdiv_rec="${P_RESOLVES[$((ci + 1))]}"
     if [ -n "$cdiv_rec" ]; then
-      [ -f "$cdiv_rec" ] || [ -z "${cdiv_rec##/*}" ] || cdiv_rec="$(dirname "$cdiv_ver")/$(basename "$cdiv_rec")"
+      ac_resolve_record "$cdiv_rec" "$cdiv_ver"; cdiv_rec="$RESOLVED_REC"
       if validate_record "$cdiv_rec" "${P_FILE[$ci]}" "$ci"; then
         continue
       fi
@@ -2054,7 +2061,7 @@ for ((i = 0; i + 1 < N; i++)); do
     # point back at THIS MET pass, anchor on the sha that pass notarized, agree with its own
     # kind (F5) and cite the operator (F6, F7).
     j_rec="${P_RESOLVES[$j]}"
-    [ -f "$j_rec" ] || [ -z "${j_rec##/*}" ] || j_rec="$(dirname "${P_FILE[$j]}")/$(basename "$j_rec")"
+    ac_resolve_record "$j_rec" "${P_FILE[$j]}"; j_rec="$RESOLVED_REC"
     if validate_record "$j_rec" "${P_FILE[$i]}" "$i"; then
       REOPEN_LIVE=0
     else
@@ -2107,7 +2114,7 @@ if [ "$cap_any" -eq 1 ]; then
         CAP_UNRESOLVED=1
         continue
       fi
-      [ -f "$cap_rec" ] || [ -z "${cap_rec##/*}" ] || cap_rec="$(dirname "$cap_ver")/$(basename "$cap_rec")"
+      ac_resolve_record "$cap_rec" "$cap_ver"; cap_rec="$RESOLVED_REC"
       if ! validate_record "$cap_rec" "${P_FILE[$i]}" "$i"; then
         err "M -- CAP" "$(basename "$cap_ver") follows $cap_name, which CAPS the series, and claims to
       resolve it, but $F_WHY"
@@ -3140,7 +3147,7 @@ fi
 #   s323 coe p1->p2                 16.5%   (53883 of 325556)
 #   s322 ARCHITECTURE-SPINE p1->p2  49.7%   (16998 of 34180)
 # so the ceiling passes the three ordinary repairs and trips on the spine rewrite.
-# s324 (fired on 4 passes, changed 0 verdicts; the threshold stays 25%):
+# s324 (four rows over the ceiling, one of them the coe counterfactual with no RI field, then the nearest row under it; changed 0 verdicts; the threshold stays 25%):
 #   s324 stories p2 (eight stems)   25.2-50.5%
 #   s324 ARCHITECTURE-SPINE p2      46.7%
 #   s324 coe p2                     26.2%   (counterfactual: its header has no RI field)

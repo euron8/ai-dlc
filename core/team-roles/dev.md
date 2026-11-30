@@ -305,11 +305,11 @@ project that replaces that section does not replace this one.
   worktree: the exact invocation and its working directory, or `none` with the
   reason. A part QA runs this setup before replaying any mutation. Write it as
   a column-0 `Dependency setup:` line, `none, <reason>` or the invocation.
-- **The four evidence sections filled**: `## Production Integrity Tests`,
-  `## Smoke Test Updates`, `## Rename Verification` (or `not a rename`), and
-  `## Strategy Test IDs`. The lead writes the empty headings at authoring
-  (`stories-test-strategy.md`, Pre-Flight Checklist item (c)). An empty
-  heading at handoff is an unfinished story.
+- **The four evidence sections at level 2**: `## Production Integrity Tests`,
+  `## Smoke Test Updates`, `## Rename Verification`, and
+  `## Strategy Test IDs`, each written as a `## ` heading, never `### ` or
+  `# `. The lead writes the headings at authoring
+  (`stories-test-strategy.md`, Pre-Flight Checklist item (c)).
 - **Every `## Strategy Test IDs` row resolved.** Fill `Kind` and
   `Resolves to` for every row, one per case letter. A `test` row names the
   collectable node id, and that node is on disk in this commit. A case letter

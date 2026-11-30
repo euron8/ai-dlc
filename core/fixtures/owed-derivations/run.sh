@@ -682,6 +682,24 @@ SMF2="$WORK/sm2.last"
 SMO2="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF2" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC2=$?
 ck "Sm2a near-miss: INFO rows only -> OPEN 0, INFO past-sprint 2" "owed-derivations: OPEN 0, INFO past-sprint 2, INFO history 0, UNMEASURED 0, exit 0, full output $SMF2" "$SMO2"
 rc_is "Sm2b near-miss: exit 0, no OPEN line and no INFO line on stdout, INFO lines in the file" 0 "$([ "$SMRC2" = 0 ] && ! grep -q "^OPEN${TAB}" <<<"$SMO2" && ! grep -q '^INFO' <<<"$SMO2" && [ "$(grep -c "^INFO${TAB}past-sprint" "$SMF2")" = 2 ] && echo 0 || echo 1)"
+# Sm3-Sm5: --summary on its three non-count outcomes. Sm3 the reader's exit 2 (sprint unresolvable with a row to judge) is
+# reported as `exit 2` and is the call's own exit; Sm4 a named record that is absent and Sm5 a call with NO record argument
+# (the default record, absent) each print UNMEASURED 1 and exit 0, and the file holds the UNMEASURED line. Sm2 is the control
+# for all three: a present record gives UNMEASURED 0.
+R5s="$WORK/rd5s"; mkroot "$R5s"; rm -f "$R5s/.sprint-id"; cp "$R/$STORY" "$R5s/$STORY"
+SMF3="$WORK/sm3.last"
+SMO3="$( cd / && AI_DLC_PROJECT_ROOT="$R5s" bash "$BIN/check-owed-derivations.sh" --summary "$SMF3" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC3=$?
+ck "Sm3a exit 2: the summary line reports exit 2 with no count" "owed-derivations: OPEN 0, INFO past-sprint 0, INFO history 0, UNMEASURED 0, exit 2, full output $SMF3" "$SMO3"
+rc_is "Sm3b exit 2: the call exits 2 with the file written" 0 "$([ "$SMRC3" = 2 ] && [ -e "$SMF3" ] && echo 0 || echo 1)"
+SMF4="$WORK/sm4.last"
+SMO4="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF4" "$WORK/no-such-record.tsv" 2>/dev/null )"; SMRC4=$?
+ck "Sm4a absent record: UNMEASURED 1, exit 0" "owed-derivations: OPEN 0, INFO past-sprint 0, INFO history 0, UNMEASURED 1, exit 0, full output $SMF4" "$SMO4"
+rc_is "Sm4b absent record: exit 0 and the file holds exactly one UNMEASURED line" 0 "$([ "$SMRC4" = 0 ] && [ "$(grep -c '^UNMEASURED:' "$SMF4")" = 1 ] && echo 0 || echo 1)"
+SMF5="$WORK/sm5.last"
+[ ! -e "$R/_bmad-output/ai-dlc-update/owed-derivations.tsv" ] || { echo "FIXTURE ERROR: Sm5 needs the default record absent under $R" >&2; exit 2; }
+SMO5="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF5" 2>/dev/null )"; SMRC5=$?
+ck "Sm5a a call with no record argument: UNMEASURED 1, exit 0" "owed-derivations: OPEN 0, INFO past-sprint 0, INFO history 0, UNMEASURED 1, exit 0, full output $SMF5" "$SMO5"
+rc_is "Sm5b a call with no record argument: exit 0 and the file names the default record" 0 "$([ "$SMRC5" = 0 ] && grep -qF '_bmad-output/ai-dlc-update/owed-derivations.tsv' "$SMF5" && echo 0 || echo 1)"
 # Sn: an unresolvable sprint is a refusal, never a guess and never PAST
 R5="$WORK/rd5"; mkroot "$R5"; rm -f "$R5/.sprint-id"; mkdir -p "$R5/_bmad-output/planning-artifacts/s1"; cp "$R/$STORY" "$R5/$STORY"
 rd "$R5" "$WORK/sp2.tsv"

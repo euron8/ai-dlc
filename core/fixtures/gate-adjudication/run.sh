@@ -1866,7 +1866,8 @@ import sys, json, hashlib, os, datetime
 path, nonce, fail, waived, root, led = sys.argv[1:7]
 with open(path, "w") as fh:
     for c in sys.argv[7:]:
-        row = {"gate_nonce": nonce, "gate_series_id": "planning-s1-20261101T000000Z", "catalog": "core",
+        row = {"gate_nonce": nonce, "gate_series_id": os.environ.get("C_SERIES", "planning-s1-20261101T000000Z"),
+               "catalog": os.environ.get("C_CATALOG", "core"),
                "adjudicator_agent_id": "a0123456789abcdef", "check_id": c, "verdict": "PASS", "evidence": "judged " + c}
         if c == fail:
             row["verdict"] = "FAIL"
@@ -1960,10 +1961,22 @@ if [ "$CARRY_OK" -eq 1 ]; then
   # DENY: a carry whose subject moved between the plan and the merge is refused at the merge.
   echo beta >> "$CSUB"
   cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
-  if [ "$CVRC" -ne 0 ] && cvhas "CARRY-SUBJECT-MOVED" && [ ! -e "$CG/$CP2.verdict.json" ]; then
-    ok "CARRY-moved-merge: a subject edited between the plan and the merge refuses the merge (CARRY-SUBJECT-MOVED), no verdict written"
+  if [ "$CVRC" -ne 0 ] && cvhas "when the carry was planned" && [ ! -e "$CG/$CP2.verdict.json" ]; then
+    ok "CARRY-moved-merge: a subject edited between the plan and the merge refuses the merge (CARRY-SUBJECT-MOVED ... when the carry was planned), no verdict written"
   else bad "CARRY-moved-merge: the merge over a moved subject was not refused (rc=$CVRC): $CVO"; fi
+  # DENY, the plan-time guard on its own subject: the origin is re-merged over the moved subject, so its merge-time record
+  # agrees with the moved subject and only the plan's own hash tells the carry's subject from the current one.
+  echo beta >> "$CSUB"
+  rm -f "$CG/$CP1.merge-subjects.tsv" "$CG/$CP1.verdict.json"
+  cv "$CMAP" --merge planning "$CG/$CP1.verdict.json" "$CG/$CP1.part-1of1.jsonl"; CREM=$CVRC
+  cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
+  if [ "$CREM" -eq 0 ] && [ "$CVRC" -eq 2 ] && cvhas "REFUSED: --merge: CARRY-SUBJECT-MOVED" && cvhas "when the carry was planned" && [ ! -e "$CG/$CP2.verdict.json" ]; then
+    ok "CARRY-moved-plan-hash: a carry planned over a subject that moved, with the origin re-merged over the moved subject, is refused by the plan's own hash (rc 2, REFUSED: --merge: CARRY-SUBJECT-MOVED ... when the carry was planned), no verdict written"
+  else bad "CARRY-moved-plan-hash: the merge over a re-merged origin was not refused by the plan's hash (origin re-merge rc=$CREM, rc=$CVRC): $CVO"; fi
   cp "$CW/save/a.md" "$CSUB"
+  rm -f "$CG/$CP1.merge-subjects.tsv" "$CG/$CP1.verdict.json"
+  cv "$CMAP" --merge planning "$CG/$CP1.verdict.json" "$CG/$CP1.part-1of1.jsonl"
+  if [ "$CVRC" -ne 0 ]; then bad "CARRY-moved-plan-hash: the origin did not re-merge over the restored subject (rc=$CVRC): $CVO"; fi
   cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
   CENV="$(c_venv "$CG/$CP2.verdict.json" 2>&1)"
   if [ "$CVRC" -eq 0 ] && cvhas "MERGED ($CG/$CP2.verdict.json" && [ "$CENV" = "$CP1|carried from $CP1, subjects unchanged: judged 1" ]; then
@@ -1975,7 +1988,7 @@ if [ "$CARRY_OK" -eq 1 ]; then
   # DENY: the close re-hashes the carried subjects.
   echo beta >> "$CSUB"
   cv "$CMAP" planning "$CG/$CP2.verdict.json"
-  if [ "$CVRC" -ne 0 ] && cvhas "CARRY-SUBJECT-MOVED"; then
+  if [ "$CVRC" -ne 0 ] && cvhas "when the carry was planned"; then
     ok "CARRY-moved-close: adjudicating the carried verdict after a subject moved is refused (CARRY-SUBJECT-MOVED)"
   else bad "CARRY-moved-close: a carried verdict over a moved subject still adjudicated (rc=$CVRC): $CVO"; fi
   cp "$CW/save/a.md" "$CSUB"
@@ -2014,6 +2027,137 @@ if [ "$CARRY_OK" -eq 1 ]; then
   if [ "$CVRC" -eq 0 ] && [ -n "$CSTORY0" ] && [ "$CVO" = "$CSTORY0" ]; then ok "CARRY-roots-other: the override names planning only -- story keeps the map's list"
   else bad "CARRY-roots-other: the planning override leaked into story (rc=$CVRC): $CVO"; fi
   rm -f "$CMW/extensions/gate-read-roots.json"
+  # --- REFUSALS (BL-1268 item 6): each refusal the carry code can reach, seeded and read by its own message and exit. The
+  # records a refusal needs (a carry record, an origin's merge-subjects record) are written by hand and sealed by the
+  # program's own seal helper (c_seal), so the refusal under test is the only thing wrong with them; CARRY-refuse-control
+  # is the same forged-and-sealed record with nothing wrong, and it merges.
+  cer() { # cer <label> <rc> <message-fragment> <why> -- the last cv refused with that rc and fragment
+    if [ "$CVRC" -eq "$2" ] && cvhas "$3" && { [ -z "${5:-}" ] || ! cvhas "$5"; }; then ok "CARRY-refuse-$1: $4 (rc $2, $3)"
+    else bad "CARRY-refuse-$1: $4 did not read rc $2 with [$3] (rc=$CVRC): $CVO"; fi
+  }
+  c_seal() { # c_seal <file> <actor> -> the program row for the file's current bytes
+    ( . "$(dirname "$VALIDATOR")/content-seal.sh" && seal_record_expect "$CS" "program:$2" "$(shasum -a 256 "$1" | awk '{print $1}')" "$1" ) >/dev/null 2>&1
+  }
+  CH="$(awk -F'\t' '$1 == "1" { print $3 }' "$CW/save/carry.tsv")"
+  CK="$(printf '%s\n' "$CE" | awk '$0 != "3" && $0 != "3a" && $0 != "1" && $0 != "20" && $0 != "27" && $0 != "29" { print; exit }')"
+  cm_merge() { # cm_merge <n> <carry-record-text> <carried ids> -> --merge over parts for every other escalated check
+    local n="planning-$(cts -$((3000 + 100 * $1)) %Y%m%dT%H%M%SZ)" tu
+    CMN="$n"
+    tu="$(printf '%s\n' "$CE" | awk -v s=" $3 " 'index(s, " " $0 " ") == 0')"
+    c_arms "$n"; c_part "$n" - - $tu
+    printf '%s' "$2" > "$CG/$n.carry.tsv"; c_seal "$CG/$n.carry.tsv" gate-adjudication-carry
+    cv "$CMAP" --merge planning "$CG/$n.verdict.json" "$CG/$n.part-1of1.jsonl"
+  }
+  TAB="$(printf '\t')"
+  cm_merge 1 "3${TAB}$CP1${TAB}$CH
+" "3"
+  cer merge-not-expected 2 "carry record names check(s) outside the escalated set" "a carry record naming check 3, which is never carried, is refused at the merge"
+  cm_merge 5 "20${TAB}$CP1${TAB}$CH
+" "20"
+  cer merge-origin-row 2 "--merge: CARRY-NOT-PASS: check 20 cannot be carried from $CP1" "a carry record over an origin row that is a FAIL is refused at the merge"
+  C_SERIES=planning-s1-20261102T000000Z cm_merge 6 "1${TAB}$CP1${TAB}$CH
+" "1"
+  cer series-moved 2 "CARRY-SERIES-MOVED: check 1 was judged in series" "parts of another series than the origin's are refused at the merge"
+  C_CATALOG=ext:gate-validation-domain cm_merge 7 "1${TAB}$CP1${TAB}$CH
+" "1"
+  cer catalog-moved 2 "CARRY-CATALOG-MOVED: check 1 was judged against catalog" "parts of another catalog than the origin's are refused at the merge"
+  # --- the close: CP2's verdict carries check 1; each edit below is restored by copy.
+  cc_close() { # cc_close <carry record text> <carried map: id origin ...> -> the close of CP2's verdict over a forged, sealed record
+    printf '%s' "$1" > "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
+    python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["carried"]=dict(zip(sys.argv[2::2], sys.argv[3::2])); json.dump(d,open(p,"w"),indent=2)' "$CG/$CP2.verdict.json" "${@:2}"
+    cv "$CMAP" planning "$CG/$CP2.verdict.json"
+    cp "$CW/save/v2.json" "$CG/$CP2.verdict.json"
+  }
+  cp "$CG/$CP2.verdict.json" "$CW/save/v2.json"
+  cc_close "1${TAB}$CP1${TAB}$CH
+29${TAB}$CP1${TAB}$CH
+" 1 "$CP1" 29 "$CP1"
+  if [ "$CVRC" -eq 0 ] && cvhas "PASS"; then
+    ok "CARRY-refuse-control: a carry record written by hand and sealed by the program's own helper, with the verdict's carried map to match, closes (rc 0, PASS), so the refusals below are each about their one altered field"
+  else bad "CARRY-refuse-control: the hand-written sealed carry record did not close (rc=$CVRC), so the refusal arms below prove nothing: $CVO"; fi
+  cc_close "1${TAB}$CP1${TAB}$CH
+$CK${TAB}$CP1${TAB}$CH
+" 1 "$CP1" "$CK" "$CP1"
+  cer not-declared 1 "CARRY-NOT-DECLARED: check $CK declares no subject" "a carry record naming check $CK, which declares no planning subject, is refused at the close"
+  cc_close "1${TAB}planning-20200101T000000Z${TAB}$CH
+" 1 planning-20200101T000000Z
+  cer merge-record-absent 1 "CARRY-MERGE-RECORD-UNATTESTED" "a carry record whose origin has no merge-subjects record is refused at the close"
+  CO5="planning-$(cts -2500 %Y%m%dT%H%M%SZ)"
+  awk -F'\t' -v OFS='\t' '$1 == "1" && $2 == "*" { $3 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" } { print }' "$CG/$CP1.merge-subjects.tsv" > "$CG/$CO5.merge-subjects.tsv"
+  c_seal "$CG/$CO5.merge-subjects.tsv" gate-adjudication-merge-subjects
+  cc_close "1${TAB}$CO5${TAB}$CH
+" 1 "$CO5"
+  cer merge-origin-moved 1 "do not hash as they did at origin $CO5" "an attested origin merge record whose combined hash differs from the carried one is refused at the close"
+  cp "$CW/save/carry.tsv" "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["carried"]={}; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP2.verdict.json"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer close-empty-carried 1 "CARRY-ENVELOPE-MISMATCH: \`carried\` is not a non-empty object" "a verdict whose carried object is empty is refused at the close"
+  cp "$CW/save/v2.json" "$CG/$CP2.verdict.json"
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["carried"]={"1":"planning-20200101T000000Z"}; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP2.verdict.json"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer close-envelope 1 "CARRY-ENVELOPE-MISMATCH: the verdict's" "a verdict whose carried map is not the carry record's is refused at the close"
+  cp "$CW/save/v2.json" "$CG/$CP2.verdict.json"
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); [e.__setitem__("evidence","judged 1") for e in d["verdicts"] if e["check_id"]=="1"]; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP2.verdict.json"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer close-row 1 "CARRY-ROW: check '1' is named carried" "a carried check whose evidence does not open with its origin is refused at the close"
+  cp "$CW/save/v2.json" "$CG/$CP2.verdict.json"
+  cp "$CS/gate-run/$CP2.json" "$CW/save/arms2.json"; rm -f "$CS/gate-run/$CP2.json"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer close-no-arms 1 "CARRY-NO-ARMS: gate-run/$CP2.json is absent" "a carried verdict whose pass has no arms record is refused at the close"
+  cp "$CW/save/arms2.json" "$CS/gate-run/$CP2.json"
+  printf '3\t%s\t%s\n' "$CP1" "$CH" > "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["carried"]={"3":sys.argv[2]}; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP2.verdict.json" "$CP1"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer close-not-expected 1 "are not escalated here, or are never carried" "a carry record naming check 3, which is never carried, is refused at the close"
+  cp "$CW/save/v2.json" "$CG/$CP2.verdict.json"; cp "$CW/save/carry.tsv" "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  if [ "$CVRC" -eq 0 ] && cvhas "PASS"; then ok "CARRY-refuse-close-allow: with the verdict, the arms record and the carry record restored the close passes again, so each close refusal above came from its own edit"
+  else bad "CARRY-refuse-close-allow: the restored carried verdict did not pass (rc=$CVRC): $CVO"; fi
+  # the plan re-run: an unedited record is re-printed (CARRY-RECORDED beside the carry lines); an edited one is refused.
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && cvhas "ADJUDICATE 20 CARRY-RECORDED"; then ok "CARRY-replan: a re-run of --carry-plan re-prints the recorded plan (CARRY 1 $CP1, ADJUDICATE 20 CARRY-RECORDED), rc 0"
+  else bad "CARRY-replan: a re-run over an unedited carry record did not re-print it (rc=$CVRC): $CVO"; fi
+  echo "7	$CP1	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP2.carry.tsv"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  cer replan-edited 2 "REFUSED: CARRY-UNATTESTED" "a re-run of --carry-plan over a hand-edited carry record is refused"
+  cp "$CW/save/carry.tsv" "$CG/$CP2.carry.tsv"
+  # --- --subjects: the three nonce refusals, an unreadable subject (a dangling link) beside its twin without the link.
+  cv "$CMAP" --subjects implementation "implementation-$(cts -2600 %Y%m%dT%H%M%SZ)"
+  cer subjects-implementation 2 "SUBJECTS-IMPLEMENTATION" "--subjects on an implementation gate is refused"
+  cv "$CMAP" --subjects planning "story-$(cts -2700 %Y%m%dT%H%M%SZ)"
+  cer subjects-nonce 2 "SUBJECTS-NONCE" "--subjects with another gate type's nonce is refused"
+  CSN="planning-$(cts -2800 %Y%m%dT%H%M%SZ)"
+  cv "$CMAP" --subjects planning "$CSN"
+  cer subjects-no-arms 2 "SUBJECTS-NO-ARMS" "--subjects for a pass with no arms record is refused"
+  c_arms "$CSN"; ln -s "$CW/fxsubj/s1/does-not-exist" "$CW/fxsubj/s1/dangling"
+  cv "$CMAP" --subjects planning "$CSN"
+  cer subjects-unreadable 2 "CARRY-UNREADABLE: subject fxsubj/s1/dangling" "a subject that cannot be read (a dangling link under a read root) is refused"
+  rm -f "$CW/fxsubj/s1/dangling"
+  cv "$CMAP" --subjects planning "$CSN"
+  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CSN.subjects.tsv"; then ok "CARRY-subjects-unreadable-allow: the same pass without the dangling link writes its subjects record (rc 0)"
+  else bad "CARRY-subjects-unreadable-allow: the pass without the link did not write its record (rc=$CVRC): $CVO"; fi
+  # --- a template the read refuses: carry_exclude with a mid-path `**` or a `..`, and a read root with a `..`.
+  awk '/^carry_exclude:/ { print "carry_exclude: [fxsubj/s{sprint}/**/run-log.md]"; next } { print }' "$CMAP" > "$CMW/map-glob.yaml"
+  awk '/^carry_exclude:/ { print "carry_exclude: [../x/run-log.md]"; next } { print }' "$CMAP" > "$CMW/map-dots.yaml"
+  CSN2="planning-$(cts -2900 %Y%m%dT%H%M%SZ)"; c_arms "$CSN2"
+  cv "$CMW/map-glob.yaml" --subjects planning "$CSN2"
+  cer template-glob 2 "CARRY-BAD-TEMPLATE: subject template 'fxsubj/s{sprint}/**/run-log.md' uses \`**\`" "a carry_exclude with a mid-path \`**\` is refused by --subjects"
+  cv "$CMW/map-dots.yaml" --subjects planning "$CSN2"
+  cer template-dots 2 "CARRY-BAD-TEMPLATE: subject template '../x/run-log.md' must be project-root-relative" "a carry_exclude with a '..' is refused by --subjects"
+  mkdir -p "$CMW/extensions" && printf '{"planning": ["../x/**"]}\n' > "$CMW/extensions/gate-read-roots.json"
+  cv "$CMAP" --read-roots planning --sprint 1
+  cer roots-dots 2 "CARRY-BAD-TEMPLATE: subject template '../x/**' must be project-root-relative" "a read root with a '..' is refused by --read-roots"
+  # --- a malformed roots override: named and read as no roots where the mode only plans, refused where it judges.
+  printf '{"planning": []}\n' > "$CMW/extensions/gate-read-roots.json"
+  cv "$CMAP" --read-roots planning --sprint 1
+  if [ "$CVRC" -eq 0 ] && cvhas "NOTE: READ-ROOTS-EXTENSION:" && cvhas "NONE: planning declares no read_roots"; then ok "CARRY-roots-ext-soft: --read-roots over a malformed override names READ-ROOTS-EXTENSION and reads as no roots (rc 0, NONE)"
+  else bad "CARRY-roots-ext-soft: a malformed override did not degrade to no roots with a NOTE (rc=$CVRC): $CVO"; fi
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer roots-ext 1 "READ-ROOTS-EXTENSION:" "a malformed roots override is refused at the close of a carried verdict" "NOTE: READ-ROOTS"
+  printf '{"planning": ["fxsubj/**/s1"]}\n' > "$CMW/extensions/gate-read-roots.json"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer roots-glob 1 "READ-ROOTS-GLOB: root 'fxsubj/**/s1' for planning" "a read root with a mid-path \`**\` is refused at the close of a carried verdict" "NOTE: READ-ROOTS"
+  rm -f "$CMW/extensions/gate-read-roots.json"
 fi
 
 # DENY: a plan that would carry every escalated check degrades to carrying nothing. Check 3 is never carryable, so CMAP_ALL takes it (and
@@ -2041,6 +2185,14 @@ if [ "$CARRY_OK" -eq 1 ]; then
   if [ "$CVRC" -eq 0 ] && cvhas "CARRY-ALL" && cvhas "CARRY none" && [ ! -e "$CG/$CP2.carry.tsv" ]; then
     ok "CARRY-all: a plan that would carry every escalated check degrades (CARRY-ALL noted, CARRY none, rc 0) and writes no carry record"
   else bad "CARRY-all: carrying every escalated check did not degrade to CARRY none (rc=$CVRC): $CVO"; fi
+  # The same state forged: a record naming every escalated check, refused by the merge and by the close of a verdict that carries them all.
+  CALL="$(printf '%s\n' "$CE" | awk -v t="$(printf '\t')" -v o="$CP1" '{ print $0 t o t "0000000000000000000000000000000000000000000000000000000000000000" }')"
+  printf '%s\n' "$CALL" > "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
+  cv "$CMAP_ALL" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP1.part-1of1.jsonl"
+  cer merge-all 2 "--merge: CARRY-ALL: the carry record covers every escalated check" "a carry record naming every escalated check is refused at the merge"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["gate_nonce"]=sys.argv[2]; d["carried"]={c:sys.argv[3] for c in sys.argv[5:]}; json.dump(d,open(sys.argv[4],"w"),indent=2)' "$CG/$CP1.verdict.json" "$CP2" "$CP1" "$CG/$CP2.verdict.json" $CE
+  cv "$CMAP_ALL" planning "$CG/$CP2.verdict.json"
+  cer close-all 1 "CARRY-ALL: every check of this pass is carried; nothing was adjudicated" "a verdict whose carry record covers every escalated check is refused at the close"
 fi
 
 echo

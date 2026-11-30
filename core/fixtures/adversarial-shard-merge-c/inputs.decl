@@ -43,3 +43,5 @@ core/fixtures/adversarial-shard-merge-d/run.sh
 # The dist-only shards (b) are declared, and their drivers and markers checked, only by those shards: a consumer carries none of them, so this shipped shard declares none.
 core/fixtures/lib/world.sh
 core/scripts/era-token.sh
+# The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
+core/scripts/resolve-record.sh

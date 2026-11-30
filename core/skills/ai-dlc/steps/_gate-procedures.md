@@ -55,8 +55,8 @@ When a step file says "run sub-step snapshot update", execute:
    close each STALE-HOLD.
 
    On an UNBLOCKED, run the commands printed under it, in order, in the same
-   turn. Decide each HOLD-UNEVALUABLE by hand and merge the branches of each
-   NEEDS-MERGE before dispatching. Content holds, MET and these findings are
+   turn. Act on each HOLD-UNEVALUABLE as the validator's header names and merge the
+   branches of each NEEDS-MERGE before dispatching. Content holds, MET and these findings are
    defined in the validator's header. Holds come only from the committed
    `held:` lines, never from story prose; dispatch each UNBLOCKED and run each
    `run:` line printed under a MISSING-HOLD or UNDECLARED-HOLD.
@@ -296,7 +296,7 @@ slice, is non-delivery handling; the shards dispatched at minting already carry 
 3. Each shard's command is `scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N> --nonce <gate_nonce>`.
 4. `--merge` picks up the carry record for the nonce and writes the carried rows into the one verdict; the join and Check 26 are unchanged, and the close re-hashes each carried subject, so a remediation that edits a root file takes a fresh nonce (`gate-run.sh arms`).
 
-A refusal or a missing record means carry nothing and dispatch every check, its shard commands without `--nonce`; parts that hold every check merge at that nonce and carry nothing. Check 3 is never carried. An implementation gate never carries.
+A refusal or a missing record means carry nothing and dispatch every check, its shard commands unchanged, `--nonce` included, as `gate-adjudicator.md` runs them; a CARRY-UNATTESTED refusal is acted on with that refusal's own remedy; parts that hold every check merge at that nonce and carry nothing. Check 3 is never carried. An implementation gate never carries.
 
 **Join** with the bounded-join beat (above): `scripts/ai-dlc/wait-for-deliverable.sh <verdict_path>`
 (sharded: every `<part>` path, then `--merge`).
@@ -442,6 +442,20 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    `scripts/ai-dlc/join-remediator-shards.sh --sources <that record> --sprint <N>`; a refusal
    re-dispatches that remediator.
 
+   **Every seat brief of a sharded round is generated, never written by hand.** The lead, or
+   the lead-written Members table of a round-dispatcher, takes every part and cross seat brief
+   from `scripts/ai-dlc/gen-round-briefs.sh --round party --axis files|sections|subject`, which
+   writes `<seat>-<ordinal>.brief`, `<seat>-cross.brief`, `members.tsv` and `join.cmd`; the
+   cited-paths block above is saved to a file and passed as `--cited-paths`. On every
+   axis (seats x parts, seats x sections, seats x subject-parts) a per-ordinal seat brief carries
+   the line `shard: <i>/<K> <part-key>` and a cross seat brief `shard: cross/<K> g1/1 <ordinals>`.
+   Each seat is dispatched with the prompt the generator prints for it: its `role: <seat>` line,
+   then its `Brief: <brief path>` line. A seat dispatch whose prompt names its own seat file
+   (`_bmad-output/party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md`) while it yields neither a
+   `--mark` file, through `Brief:`, nor a `<i>/<K>` or `cross/<K>` shard line is refused at
+   dispatch. A prompt that names only the brief path is not refused there; the party join
+   refuses that seat after the repair has run.
+
    **When the subject is two or more files** (`stories/`), the round is sharded (Rule 28,
    "Split dispatch": seats x parts axis). The lead or the round-dispatcher spawns one
    role-bound agent per (seat, story ordinal) plus ONE cross-story agent per seat that reads
@@ -468,9 +482,9 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    **When the subject is the requirements subject** (`steps/requirements.md` section 5: the
    brief, `SPEC.md`, `prd.md` and `architecture-impact.md` under one base), the round is
    sharded (Rule 28, "Split dispatch": seats x subject-parts axis) over the parts
-   `scripts/ai-dlc/partition-subject.sh --map <N> --base <base sha>` prints: the lead or the
-   round-dispatcher spawns one role-bound agent per (seat, part ordinal) plus one cross-part
-   agent per seat. This is the subject's first
+   `scripts/ai-dlc/partition-subject.sh --map <N> --base <base sha>` prints: the lead spawns
+   one role-bound agent per (seat, part ordinal) plus one cross-part agent per seat (Rule 28,
+   "Requirements and carry-over rounds are lead-dispatched."). This is the subject's first
    map: the lead resolves `<base sha>` as `steps/requirements.md` section 5 states, the map
    records it in the subject manifest, and every later sub-pass passes the manifest's sha. The
    seats edit nothing, as above, and the party repair below applies their findings. Before wave 1 the lead writes the sha256 of every subject file, one `<stem>=<sha>`
@@ -1678,12 +1692,13 @@ carry the no-human-present additions:
    `steps/handoff.md` step 1 owns why. Where `ai-dlc-continue.sh` Check 0 is armed it blocks the stop
    while any row still reads `in-flight`, deferring only while a beat's
    `.beat-inflight` lease is live.
-2. `git add` and `git commit` any in-flight work, including work
-   teammates left in the working tree.
-3. Finalize the pipeline snapshot — one last update capturing
+2. Finalize the pipeline snapshot — one last update capturing
    in-flight state, current sub-step, and the stopped-teammate
-   record from Step 1. Commit the finalized snapshot if the project
-   tracks `_bmad-output/`, then push the current branch to origin
+   record from Step 1. Then commit any in-flight work, including work
+   teammates left in the working tree, and the finalized snapshot in one
+   call: `bash scripts/ai-dlc/handoff-run.sh commit`. `steps/handoff.md`
+   step 2 states what it stages and refuses.
+3. Push the current branch to origin
    (`git push -u origin HEAD`) so the Step 2 commit and the finalized
    state reach the remote and are not stranded on this machine.
    SKILL.md Rule 32 touchpoint I applies before the push.
@@ -1719,14 +1734,26 @@ carry the no-human-present additions:
 
    If the push fails (no
    remote configured, offline, or a protected branch), note the reason
-   in the auto-handoff line and continue; the local commits still stand
+   in the auto-handoff line and continue with
+   `bash scripts/ai-dlc/handoff-run.sh finish --unpublished <no-remote|offline|protected>`
+   at step 4; the local commits still stand
    and the handoff is not blocked. **Those three are ENVIRONMENTAL and
    are the whole of what this fallback covers. A branch that cannot be
    published is not one of them**, and routing it here reports success
    over a sprint's output left in git nowhere. "The local commits still
    stand" is also false whenever Step 2 was skipped, so verify Step 2
    landed before relying on it.
-4. Output the distinguishing auto-handoff line (substitute mode,
+
+   If the push ends `pre-push: BLOCKED.`, or ends `pre-push: REFUSED.` twice,
+   `steps/handoff.md` step 3 applies: note the failing gate in the auto-handoff
+   line, run `bash scripts/ai-dlc/handoff-run.sh blocked`, and stop there.
+4. Run `bash scripts/ai-dlc/handoff-run.sh finish` (with
+   `--unpublished <no-remote|offline|protected>` after step 3's environmental
+   fallback, and only then); it exits 1 and touches nothing, first while
+   work outside `_bmad-output/` is uncommitted, then while the push has not
+   landed; `--unpublished` waives only the push test. Its output ends with the resume block, which ends your
+   final text; everything below goes before it.
+   Output the distinguishing auto-handoff line (substitute mode,
    seam label, and trigger basis), then output the resume prompt
    (SKILL.md Handoff Protocol template) wrapped in `----` delimiter
    lines. The trigger basis depends on mode: under `safe-seam` it is
@@ -1741,7 +1768,7 @@ carry the no-human-present additions:
    > user-shared /context."*
 
    The resume line is the bare `/ai-dlc resume` (the successor reads the
-   snapshot for all state). Then
+   snapshot for all state). `finish` has already run
    `mkdir -p _bmad-output/.driver && touch _bmad-output/.driver/handoff` —
    the driver's zero-content handoff signal. **The `touch` is
    unconditional**; `steps/handoff.md` step 4 owns why.
@@ -1750,6 +1777,7 @@ carry the no-human-present additions:
    auto-handoff to end the session (an autonomous handoff has no user
    message to set it): `touch _bmad-output/pipeline-paused.flag`, and clear the
    entry marker from the preamble: `rm -f _bmad-output/.handoff-in-progress`.
+   `handoff-run.sh finish` runs both, in that order, after step 4's touch.
    Then end the session — do not continue the pipeline in this conversation.
    Reply to any further messages with a pointer to the snapshot and the
    resume prompt. Resume itself is NOT automated: the user MUST open a

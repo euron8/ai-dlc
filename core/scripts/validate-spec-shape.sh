@@ -21,6 +21,10 @@
 #   A success bullet is the field's inline value, or a list item indented exactly 4 spaces under it.
 #   Deeper items join the item above; a non-blank line with no list marker is a wrapped continuation and
 #   joins the item above; a 2-space item with no bold field label ends the field.
+#   A fenced line is never structure: a line whose stripped text starts with 3 or more backticks or
+#   tildes opens a fence, which closes only on a line of the same character with nothing after it; the
+#   opener, the body and the closer match no heading, block, field or item pattern. A fence still open at
+#   the end of the file is a refusal (exit 2) naming its opening line.
 #
 # ARMS (only these)
 #   S1  each CAP block has a non-empty intent and at least one success bullet
@@ -36,7 +40,7 @@
 # EXIT
 #   0  clean (WARN lines may print)
 #   1  a finding; in the gate form also specs/s<N>/ absent at a non-opening step, or present with no SPEC
-#   2  refusal: unreadable file, no `## Capabilities` heading, no capability block, more than one SPEC in
+#   2  refusal: unreadable file, a code fence never closed, no `## Capabilities` heading, no capability block, more than one SPEC in
 #      the gate form, bad arguments, or an unresolvable root or route table
 #   3  NOT-YET-AUTHORED: gate form, --gate-step is an opening planning step and specs/s<N>/ is absent
 #
@@ -75,12 +79,33 @@ ITEM = re.compile(r"^( *)(?:[-*+]|[0-9]+[.)])\s+(.*)$")
 EARS = re.compile(r"^(THE|WHILE|WHEN|WHERE|IF)\b.*\bSHALL\b")
 LABEL = re.compile(r"^\*\*(?:[^*]+:\*\*|[^*]+\*\*:)\s*")
 
+FENCE_OPEN = re.compile(r"^(`{3,}|~{3,})")
+
+# The one fence mask: fenced[i] is True for a fence's opener, body and closer. Every structural pattern
+# below and S5 read it; none tracks a fence of its own.
+fenced = [False] * len(lines)
+fence_ch, fence_at = None, 0
+for i, l in enumerate(lines):
+    st = l.strip()
+    if fence_ch is None:
+        fo = FENCE_OPEN.match(st)
+        if fo:
+            fence_ch, fence_at = fo.group(1)[0], i + 1
+            fenced[i] = True
+    else:
+        fenced[i] = True
+        if len(st) >= 3 and st == fence_ch * len(st):
+            fence_ch = None
+if fence_ch is not None:
+    print("ERROR: validate-spec-shape: %s: the code fence opened at line %d is never closed" % (path, fence_at))
+    sys.exit(2)
+
 findings, warns = [], []
 
 def find(n, arm, cap, text):
     findings.append("%s:%d %s %s %s" % (path, n, arm, cap, text))
 
-cap_line = next((i for i, l in enumerate(lines) if CAP_HEAD.match(l)), None)
+cap_line = next((i for i, l in enumerate(lines) if not fenced[i] and CAP_HEAD.match(l)), None)
 if cap_line is None:
     print("ERROR: validate-spec-shape: %s has no '## Capabilities' heading" % path)
     sys.exit(2)
@@ -94,9 +119,9 @@ i = cap_line + 1
 while i < len(lines):
     l = lines[i]
     n = i + 1
-    if H2.match(l):
+    if not fenced[i] and H2.match(l):
         break
-    m = CAP_OPEN.match(l)
+    m = None if fenced[i] else CAP_OPEN.match(l)
     if m:
         cur = {"id": m.group(1), "line": n, "intent": "", "success": []}
         blocks.append(cur)
@@ -106,8 +131,8 @@ while i < len(lines):
     if cur is None or not l.strip():
         i += 1
         continue
-    fm = FIELD.match(l)
-    im = ITEM.match(l)
+    fm = None if fenced[i] else FIELD.match(l)
+    im = None if fenced[i] else ITEM.match(l)
     if fm:
         label = fm.group(1).strip()
         rest = fm.group(2)
@@ -175,13 +200,13 @@ for b in blocks:
             find(ln, "S2", b["id"], "success bullet is not '(THE|WHILE|WHEN|WHERE|IF) ... SHALL': %s" % text)
 
 # ---- S3: Non-goals ------------------------------------------------------------------------
-ng = next((i for i, l in enumerate(lines) if NONGOALS_HEAD.match(l)), None)
+ng = next((i for i, l in enumerate(lines) if not fenced[i] and NONGOALS_HEAD.match(l)), None)
 if ng is None:
     find(1, "S3", "-", "no '## Non-goals' section")
 else:
     j, has = ng + 1, False
-    while j < len(lines) and not H2.match(lines[j]):
-        if ITEM.match(lines[j]) and ITEM.match(lines[j]).group(2).strip():
+    while j < len(lines) and (fenced[j] or not H2.match(lines[j])):
+        if not fenced[j] and ITEM.match(lines[j]) and ITEM.match(lines[j]).group(2).strip():
             has = True
             break
         j += 1
@@ -197,14 +222,9 @@ def cap_at(n):
     return c
 
 units, u = [], None          # [first line, text]
-fence = False
 for i, l in enumerate(lines):
     s = l.strip()
-    if s.startswith("```"):
-        fence = not fence
-        u = None
-        continue
-    if fence or not s:
+    if fenced[i] or not s:
         u = None
         continue
     if l.startswith("#") or ITEM.match(l) or u is None:

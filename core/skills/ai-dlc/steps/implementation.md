@@ -531,7 +531,7 @@ at a time, because `gate-checkpoint.sh open` overwrites the OPEN marker without 
 
 The lead passes `--transcript-dir <transcript dir>` on the merge, on the serial re-check and on `gate-transition.sh
 <story> close`. With it, the call that completes a story's pair of gate records commits them in the frozen worktree
-(`PERSISTED: <story> sha=<new> parent=<frozen sha> paths=<n>`) and starts gate 3 on that commit
+(`PERSISTED: <story> sha=<new> parent=<HEAD before the commit> paths=<n>`) and starts gate 3 on that commit
 (`GATE3-STARTED: <story>`); the lead dispatches the adjudicator from that line. `GATE3-REFUSED: <story> rc=<n>` carries
 gate-transition.sh's own refusal, which the lead corrects. `GATE3-QUEUED: <story> (...)` means a gate is in flight or
 another start is running, and the printed `next:` lines are run by hand once it closes. `PERSIST-DEFERRED: <story>
@@ -722,8 +722,8 @@ gate pipeline pins reviews to an immutable content ref (a tag or a PR
 merge-commit) instead of a live worktree HEAD.
 
 The HEAD re-confirm is `scripts/ai-dlc/merge-review-shards.sh --freeze-check <worktree> <pinned sha>`, run before any
-gate verdict is recorded. `FREEZE-HELD` and `FREEZE-HELD records-only <HEAD>` (one records-only commit whose
-parent is the pinned sha) hold the freeze, and the lead re-pins to that `<HEAD>`; `FREEZE-VOID` voids the verdict.
+gate verdict is recorded. `FREEZE-HELD` and `FREEZE-HELD records-only <HEAD>` (HEAD descends from the pinned sha and
+every path changed since it is a record of the story's own sprint) hold the freeze, and the lead re-pins to that `<HEAD>`; `FREEZE-VOID` voids the verdict.
 
 **Per-story bookkeeping during implementation.** The lead MUST run
 `bash scripts/ai-dlc/story-transition.sh <story-id> <from-status> <to-status> <teammate> [-- <snapshot-update.sh op> ...]`
@@ -774,8 +774,6 @@ in a view: dispatch the closing writer now (section 3, item 4) and route only af
 the closing writer's closing commit lands. The lead does NOT make these writes
 itself.
 Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.
-
-An UNBLOCKED, a HOLD-UNEVALUABLE and a NEEDS-MERGE from that run block the exit as a STALE-HOLD does.
 
 Run `scripts/ai-dlc/sprint-integration-check.sh --onto <sprint branch> --base <sprint base> --append-only <each append-only log> --story-file <each story file> --registry <the test registry, ci-local> --suite <the sprint's suite command> --suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt <every story branch>` in the sprint tree: it refuses (exit 2) unless the tree is `--onto`, merges each story branch not yet an ancestor of the sprint branch, aborts and reports a conflicting one, and reports a lost append-only log line, a story file without exactly one `## Dev Agent Record`, a new test file the registry does not name, and a failing suite. It writes the suite's pass and fail counts and failing lines, never its log, to the summary file; commit that file. A `RESULT FAIL` blocks the exit: send each finding to a dev teammate, then re-run until `RESULT PASS`.
 

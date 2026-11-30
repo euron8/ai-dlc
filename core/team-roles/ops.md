@@ -201,6 +201,19 @@ production code has crossed the discriminator, and that is a hand-back, not an e
 - Do not re-run the deployment step yourself unless the lead dispatched you to. You repair;
   the lead re-drives the pipeline.
 
+## Communication
+
+**A job you need the result of runs in the foreground.** This binds a read-only job you need the result of (a status query, a log read, a describe call):
+Run it ITSELF in the foreground with the Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
+A MUTATING job (a deploy, a migration, anything that changes an environment) is started with `run_in_background: true` whatever its expected length, because the 600-second foreground timeout can kill it partway; so is a read-only job that can exceed 600 seconds.
+Start such a job as `<cmd> > <log> 2>&1; echo "rc=$?" > <sentinel>` (`<log>` and `<sentinel>` absolute paths in your scratchpad directory, `<epoch>` the `date +%s` you read just before starting it), and wait on it with
+`AI_DLC_WAIT_BEAT_SECS=540 bash scripts/ai-dlc/wait-for-deliverable.sh --own-job --since <epoch> --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`, re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`.
+You do not end your turn while a background job of yours is running.
+A Monitor event is a wake, not a result: do not end your turn on one while the job runs; re-call the wait.
+The `--complete` form is only for waiting on another agent's deliverable paths.
+If that wait exits 1, the job is your own, so never re-dispatch or re-run it. A MUTATING job is never stopped: read the tail of `<log>`, SendMessage BLOCKED with that tail to main, then end the turn. A read-only job you stop by its own background task id (never by pattern), then read the tail of `<log>`, SendMessage BLOCKED with that tail to main, and end the turn.
+That BLOCKED message is the `## Escalation` SendMessage to main: send one message, not two.
+
 ## Escalation
 
 Escalate to the lead (`SendMessage` `to: "main"`) — do not decide — when: the diagnosis lands on the code side of the

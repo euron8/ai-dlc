@@ -1796,14 +1796,22 @@ eff_added_labels() { # eff_added_labels <ledger> <root> <out-file> [<step-base-n
 # and BL-912's archive citations pass. (2) The phrase binds only across an optional backtick and blanks:
 # `path:N` "phrase" (20 in the ledgers) binds, while BL-976's `lib.sh:2622` (two `. "$1"` captured a
 # phrase under the old `[^"]{0,16}` grammar and binds none now. (3) Scope is per ENTRY for A and B (a
-# per-line scope lost every real stale citation: they sit on lines carried unchanged into the closing
-# release) and per LINE for C (so old bare consumer-path lines are never forced). The replay's hits are
-# enumerated in BL-1217; the historical stale citations (BL-810's four, BL-1141; BL-1217 lists the rest) stay
-# as they are and fire only if their entries are edited: whoever edits an entry inherits its citations.
+# per-line scope lost every real stale citation) and per LINE for C (so old bare consumer-path lines are
+# never forced). (4) A CARRIED evidence line (present unchanged in the entry at the merge-base) is judged
+# only when its entry is CLOSED AT HEAD: its HEAD body, in either ledger, has a line matching
+# `^(<br>)?\*\*LANDED \(v([0-9]|VERSION_PLACEHOLDER)` (backlog-rotate.sh's annotation form plus the
+# placeholder; never the evidence regex, which open entries quote in prose). A line NEW in the range is
+# judged whatever the entry state. Appending a PARTIAL paragraph to an open entry forces no rewrite of its
+# older PARTIAL lines. FALSE-POSITIVE SET of (4), replayed with the shipped arm: the 28 first-parent
+# ledger commits of 70c7de7bb..5d93dc40f fire on none, and with the digit-only carried-line rewrites of
+# batch 273 reverted the old arm fired on 6 commits and this one on none; the 40-commit window above
+# loses one hit, BL-841's carried line while that entry was open (deferred to its close); db35fc43a
+# keeps BL-810's four and BL-1141's one (both closed in the archive). A carried line of a closed entry
+# still fires. The hits are enumerated in BL-1217 and BL-1269.
 # LIMITS: a consumer-prefix path is not judged; a phrase-only citation into a file other than the two
 # moving ones is not a citation; the phrase is matched as text, so a stale VALUE on the right line passes.
 # EXPECTED FIRING (not a false positive): a rebase onto a main where a peer edited a cited file can make
-# a closing entry's citation stale in the pushed tree; re-cite.
+# a citation stale in the pushed tree (a new line, or a carried line of a closed entry); re-cite.
 # RUNS in the live-ledger invocations only (the default one pre-push makes at its "backlog receipts"
 # step, and --efficiency-only), never under --archive, and not on a re-entered run.
 # COST: fixed, never per citation or per entry: one `git show` (the base archive), one `git ls-files`,
@@ -1883,6 +1891,7 @@ FNR == 1 { cur = ""; inoc = 0 }
   if (cur == "") next
   isb = (FILENAME == BLF || FILENAME == BAF)
   if ($0 !~ /^[ \t]*$/) { if (isb) { BB[cur] = BB[cur] "\n" $0; BLN[cur SUBSEP $0] = 1 } else TB[cur] = TB[cur] "\n" $0 }
+  if (!isb && $0 ~ /^(<br>)?\*\*LANDED \(v([0-9]|VERSION_PLACEHOLDER)/) CL[cur] = 1
   if (isb) next
   if (inoc && $0 ~ /^[ \t]*$/) inoc = 0
   ev = inoc
@@ -1895,6 +1904,7 @@ END {
   for (i = 1; i <= ne; i++) {
     if (!(EL[i] in POP)) continue
     t = ET[i]; nw = !((EL[i] SUBSEP t) in BLN); s = t
+    if (!nw && !(EL[i] in CL)) continue
     while (match(s, LOC)) {
       tok = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); ph = ""
       if (match(s, TAIL)) { ph = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); sub(/^[^"]*"/, "", ph); sub(/"$/, "", ph) }
@@ -1960,7 +1970,7 @@ fi
 cite_report() { # prints the CITE1 failure on stderr; returns 1 when there is one
   [ "${CITE_NF:-0}" -gt 0 ] || return 0
   printf '%s' "$CITE_ROWS" >&2
-  echo "FAIL: CITE1: $CITE_NF evidence citation(s) in entries changed since the merge-base with origin/main (rows above: code, entry, citing line, detail). A LANDED, PARTIAL, Failure caught: or Outcome measured: line cites \`path:N \"phrase\"\` (or \`path:N-M \"phrase\"\`) and the phrase must be on line N of that tracked file. CITE-MOVING-LINE: CHANGELOG.md and docs/backlog.md move every release, so cite them as \`CHANGELOG.md \"phrase\"\` or \`docs/backlog.md \"phrase\"\` with no :N; that form resolves only where the phrase stands outside a quoted span (CITE-PHRASE-ABSENT otherwise). CITE-STALE-LINE: re-cite the line the phrase is on (the row names it) -- including after a rebase onto a main that edited the cited file. CITE-NO-PHRASE: a new citation carries the phrase it points at. CITE-NO-FILE: name a tracked path (a bare basename only when unique under core/ or scripts/); consumer paths under scripts/ai-dlc/, scripts/ai-dlc-local/, .claude/ and _bmad-output/ are not judged. Whoever edits an entry inherits its stale citations: BL-810 and BL-1141 carry known ones in the archive (BL-1217 lists the rest), so an edit to them re-cites those lines in the same change." >&2
+  echo "FAIL: CITE1: $CITE_NF evidence citation(s) in entries changed since the merge-base with origin/main (rows above: code, entry, citing line, detail). A LANDED, PARTIAL, Failure caught: or Outcome measured: line cites \`path:N \"phrase\"\` (or \`path:N-M \"phrase\"\`) and the phrase must be on line N of that tracked file. CITE-MOVING-LINE: CHANGELOG.md and docs/backlog.md move every release, so cite them as \`CHANGELOG.md \"phrase\"\` or \`docs/backlog.md \"phrase\"\` with no :N; that form resolves only where the phrase stands outside a quoted span (CITE-PHRASE-ABSENT otherwise). CITE-STALE-LINE: re-cite the line the phrase is on (the row names it) -- including after a rebase onto a main that edited the cited file. CITE-NO-PHRASE: a new citation carries the phrase it points at. CITE-NO-FILE: name a tracked path (a bare basename only when unique under core/ or scripts/); consumer paths under scripts/ai-dlc/, scripts/ai-dlc-local/, .claude/ and _bmad-output/ are not judged. A carried evidence line is judged only when its entry carries a LANDED annotation at HEAD: BL-810 and BL-1141 are closed in the archive and carry known stale citations (BL-1217 lists the rest), so an edit to them re-cites those lines in the same change." >&2
   return 1
 }
 EFF_OUT="$(eff_corpus "$LEDGER" "$SUBJECT_ROOT" "${EFF_MODE:-live}" "$EFF_ADDED")"

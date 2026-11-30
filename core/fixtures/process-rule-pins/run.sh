@@ -170,14 +170,15 @@
 #     states its type (rr-recon-*, req-recon-*). The two §4 one-shot rows are led by text unique
 #     to their own line, so one site losing its lens cannot be covered by the other. Keep each
 #     pinned phrase on ONE line.
-#   - an adversarial-pass round of two or more members IS run by ONE round-dispatcher, a one-member
-#     adversarial pass is lead-dispatched, and an elicitation round or a sharded party round may be
-#     (rule-28.md (a) and "A wide round is run by a round-dispatcher", _dispatch-protocol.md
-#     "Round-dispatcher brief"; r28-rd-scope-in, r28-rd-one-member, r28-rd-scope-may): code review and QA
-#     rounds stay lead-dispatched, each excluded in its own sentence so a scope inversion fails; a
-#     sharded repair round may be dispatcher-run, its members never folded into the dispatcher;
-#     the dispatcher joins in the FOREGROUND and ends in one return-file write; the lead joins that
-#     file alone. The r28-rd-* and dp-rd-* rows are para pins, read by the corpus arm below (--report).
+#   - outside the requirements and carry-over-evaluation steps, an adversarial-pass round of two or more
+#     members IS run by ONE round-dispatcher, a one-member pass is lead-dispatched, and an elicitation or
+#     sharded party round may be (rule-28.md "A wide round is run by a round-dispatcher", _dispatch-protocol.md
+#     "Round-dispatcher brief"; r28-rd-scope-in, r28-rd-one-member, r28-rd-scope-may); in those two steps the
+#     lead spawns every round itself (r28-rd-req-coe-*); code review and QA rounds stay lead-dispatched,
+#     each excluded in its own sentence so a scope inversion fails; a sharded repair round may be
+#     dispatcher-run, its members never folded into the dispatcher; the dispatcher joins in the FOREGROUND
+#     and ends in one return-file write; the lead joins that file alone. The r28-rd-* and dp-rd-* rows are
+#     para pins, read by the corpus arm below (--report).
 #   - a sharded party round is per-seat role-bound `Agent` spawns and an unsharded one stays on the
 #     Skill (_gate-procedures.md "Validation cycle" item 1, rule-20.md (i) and (v), rule-28.md's
 #     dispatcher scope, carry-over-evaluation.md §3, sprint-review.md §2); the record of a seat is
@@ -703,7 +704,7 @@ r28-epoch-outside-round|S|rule-bodies/rule-28.md|**Waves: the harness caps concu
 r28-epoch-recorded|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**A rejected spawn is undelivered, and holding it is not a retry.**|**The round's epoch is written down before wave 1.**|para|The `<epoch>` is the one recorded before wave 1, never one minted at the beat.
 r28-serial-join|S|rule-bodies/rule-28.md|**A notification the live beat already covers is not a turn's work.**|**The join names what is missing, never what it counted.**|**The serial remediator's join is armed on the record it appends to.**|para|`**Join**`, with `--complete-repair` and `--dispatch` alone
 r28-rd-carveout|S|rule-bodies/rule-28.md||**Everything else is delegated.**|- **(a) Orchestration** --|para|may be delegated to ONE round-dispatcher; the round's epoch, its join program, the Rule 20 re-dispatch decision and the disposition stay with the lead.
-r28-rd-scope-in|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|An adversarial-pass round of two or more members (file, section or subject-axis shards, with its cross agent) IS run by ONE round-dispatcher;
+r28-rd-scope-in|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|An adversarial-pass round of two or more members (file, section or subject-axis shards, with its cross agent) IS run by ONE round-dispatcher, outside the requirements and carry-over-evaluation steps;
 r28-rd-one-member|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|a one-member adversarial pass is lead-dispatched.
 r28-rd-scope-may|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|An elicitation round and a sharded party round (seats x parts, seats x sections, seats x subject-parts) may be run by ONE round-dispatcher.
 r28-rd-party-skill|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|An unsharded party round runs on the Skill and is not dispatcher-run.
@@ -721,6 +722,8 @@ r28-rd-rejected|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent su
 r28-rd-return-path|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|`_bmad-output/planning-artifacts/s<N>/rounds/<round>.return`, outside `shards/`
 r28-rd-reset|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|is re-armed with `--reset` only while the dispatcher is live
 r28-rd-stalled|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**A wide round is run by a round-dispatcher.**|para|A dispatcher silent past that threshold with no return file is STALLED: the lead reads its last message, runs the round's join program over the member files that exist and treats expected minus delivered as Rule 20 non-delivery
+r28-rd-req-coe-lead|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**Requirements and carry-over rounds are lead-dispatched.**|para|In the requirements and carry-over-evaluation steps the lead spawns every round's members itself
+r28-rd-req-coe-none|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**The round's epoch is written down before wave 1.**|**Requirements and carry-over rounds are lead-dispatched.**|para|No round-dispatcher runs there and no round-return file is written
 r28-rd-return-dispatch|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**A rejected spawn is undelivered, and holding it is not a retry.**|**The round's epoch is written down before wave 1.**|para|The lead's beat over a round-return file passes `--since <epoch> --dispatch <dispatcher agentId>`, a re-arm after a compaction included
 r28-rd-covered|S|rule-bodies/rule-28.md|**A wave that launched nothing still owes a beat.**|**The serial remediator's join is armed on the record it appends to.**|**A notification the live beat already covers is not a turn's work.**|para|While the lead's beat over a round-return file is live, every notification for that round's dispatcher, and for a member exiting after the return, is covered
 r28-rd-covered-failed|S|rule-bodies/rule-28.md|**A wave that launched nothing still owes a beat.**|**The serial remediator's join is armed on the record it appends to.**|**A notification the live beat already covers is not a turn's work.**|para|a dispatcher notification whose status is failed is not covered
@@ -743,6 +746,8 @@ cr-fg-run|R|code-reviewer.md|## Communication|## Relationship to QA|**A job you 
 cr-fg-noend|R|code-reviewer.md|## Communication|## Relationship to QA|**A job you need the result of runs in the foreground.**|para|You do not end your turn while a background job of yours is running.
 ppe-fg-run|R|protected-path-editor.md|## Communication|## Escalation|**A job you need the result of runs in the foreground.**|para|Run it ITSELF in the foreground with the Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
 ppe-fg-noend|R|protected-path-editor.md|## Communication|## Escalation|**A job you need the result of runs in the foreground.**|para|You do not end your turn while a background job of yours is running.
+ops-fg-run|R|ops.md|## Communication|## Escalation|**A job you need the result of runs in the foreground.**|para|Run it ITSELF in the foreground with the Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
+ops-fg-noend|R|ops.md|## Communication|## Escalation|**A job you need the result of runs in the foreground.**|para|You do not end your turn while a background job of yours is running.
 impl-cross-statedir|S|steps/implementation.md|### 6. Orchestrate|### 7.|**Gate-2 dispatch: the validation partitions by changed-file group too.**|para|a beat state directory of its own, given as an absolute path outside the shard directory, and never the lead's.
 adv-ls-files|R|adversary.md|## Constraints|## Escalation|- **List a code path your brief does not cite before you open it.**|para|list it with `git ls-files <dir-or-glob>` and read only what that returns.
 adv-grep-error|R|adversary.md|## Constraints|## Escalation|- **A search that errors found nothing, and nothing is not an absence.**|para|searched nothing, so its silence is not an absence

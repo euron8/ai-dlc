@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # strategy-rows.sh -- derive the test-strategy ids and lettered case rows from the stories' acceptance criteria.
 #
-# Usage: strategy-rows.sh --sprint <N> --stories-dir <dir> [--rows | --bind | --check | --check-strategy <test-strategy.md>]
+# Usage: strategy-rows.sh --sprint <N> --stories-dir <dir> [--rows | --bind | --check-strategy <test-strategy.md>]
 #
 # Stories-test-strategy §5. The strategy id of an acceptance criterion and the letters of its cases are
 # mechanical, so a script writes them and a seat does not:
@@ -28,15 +28,12 @@
 #   --bind              write each story's `## Strategy Test IDs` table: header, separator, one row per case with Kind and
 #                       Resolves-to EMPTY (the dev fills them). Refuses (exit 3) a table that already has a filled Kind or
 #                       Resolves-to cell; rewrites an empty or id-only table in place.
-#   --check             compare each story's table (ids and cases, not Kind or Resolves-to) with the derived rows; exit 1 on
-#                       any difference, naming it.
 #   --check-strategy F  compare the mapping rows in the strategy document F (lines of the form
 #                       `| ST<N>-<epic>.<story>-AC<label> | <case> | <story id> |`) with the derived rows; exit 1 on any
 #                       difference, naming it.
-# --check and --check-strategy read PENDING (exit 0) when a story table already has a filled Kind or Resolves-to cell;
-# --check when every id in the story tables is of an older grammar (`ST<N>-<k>`, or `ST<N>-<epic>.<story>-<k>`); and
-# --check-strategy when the strategy carries no mapping row of the grammar: such a series is past authoring or older than this
-# grammar and is never a difference. A table mixing an older id with a current one is a difference.
+# --check-strategy reads PENDING (exit 0) when a story table already has a filled Kind or Resolves-to cell, and when the
+# strategy carries no mapping row of the grammar: such a series is past authoring or older than this grammar and is never a
+# difference.
 # Exit: 0 ok or PENDING, 1 difference, 2 usage, an unreadable input, or a story with a frontmatter id that carries no
 # Acceptance Criteria section heading or bold label, more than one, no `- **AC<n>` line under it, or one AC label twice under it
 # (every such story is listed on stderr), 3 --bind refused.
@@ -56,7 +53,6 @@ while [ $# -gt 0 ]; do
     --stories-dir) DIR="${2:-}"; shift 2 ;;
     --rows) MODE=rows; shift ;;
     --bind) MODE=bind; shift ;;
-    --check) MODE=check; shift ;;
     --check-strategy) MODE=strategy; STRAT="${2:-}"; shift 2 ;;
     --letters) OVR="$OVR${2:-} "; shift 2 ;;
     *) echo "strategy-rows: unknown argument '$1'" >&2; exit 2 ;;
@@ -137,8 +133,8 @@ while IFS="$(printf '\t')" read -r _ id f; do
     END { flush(); print nsec, nac, (dups == "" ? "-" : substr(dups, 2)) >> sf }
   ' "$f" >> "$TMP/derived" || exit 2
 done < "$TMP/order.s"
-# A table with a filled Kind or Resolves-to cell is past authoring (the dev's work, ACs amended since): the two --check
-# modes read PENDING there, never a difference, and ahead of the section refusal below (--rows and --bind still refuse).
+# A table with a filled Kind or Resolves-to cell is past authoring (the dev's work, ACs amended since): --check-strategy
+# reads PENDING there, never a difference, and ahead of the section refusal below (--rows and --bind still refuse).
 FILLED_ANY=0
 while IFS="$(printf '\t')" read -r _ _ f; do
   r="$(awk -F'|' '
@@ -151,7 +147,7 @@ while IFS="$(printf '\t')" read -r _ _ f; do
 done < "$TMP/order.s"
 pending() { echo "strategy-rows: PENDING -- $1"; exit 0; }
 case "$MODE:$FILLED_ANY" in
-  check:1|strategy:1) pending "a Strategy Test IDs table already carries a filled Kind or Resolves-to cell; the story is past authoring and this mode judges authoring-time tables only" ;;
+  strategy:1) pending "a Strategy Test IDs table already carries a filled Kind or Resolves-to cell; the story is past authoring and this mode judges authoring-time tables only" ;;
 esac
 
 # Acceptance criteria are read only under the story's one Acceptance Criteria section (heading or bold label): judge every story, list every refusal.
@@ -182,26 +178,7 @@ case "$MODE" in
     diff "$TMP/want" "$TMP/have" >&2 || true
     exit 1
     ;;
-  check|bind)
-    if [ "$MODE" = check ]; then
-      # Every id in every story table is of an older grammar (the sprint-wide ordinal `ST<N>-<k>`, or `ST<N>-<epic>.<story>-<k>`):
-      # the tables were bound before this grammar, PENDING. One current id beside an older one falls through to a difference.
-      nall=0; nold=0
-      while IFS="$(printf '\t')" read -r _ _ f; do
-        r="$(awk -F'|' '
-          function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
-          /^## Strategy Test IDs[ \t]*$/ { sec = 1; next }
-          /^## / { sec = 0 }
-          sec && /^\|/ { c1 = trim($2); if (c1 == "Strategy id" || c1 ~ /^-+$/) next
-            a++; if (c1 ~ /^ST[0-9]+-[0-9]+$/ || c1 ~ /^ST[0-9]+-[0-9]+\.[0-9]+-[0-9]+$/) o++ }
-          END { print a + 0, o + 0 }
-        ' "$f")" || exit 2
-        nall=$((nall + ${r% *})); nold=$((nold + ${r#* }))
-      done < "$TMP/order.s"
-      if [ "$nall" -gt 0 ] && [ "$nold" -eq "$nall" ]; then
-        pending "every Strategy Test IDs id ($nall) is of an older grammar (\`ST<N>-<k>\` or \`ST<N>-<epic>.<story>-<k>\`), bound before the \`ST<N>-<epic>.<story>-AC<label>\` grammar"
-      fi
-    fi
+  bind)
     rc=0
     while IFS="$(printf '\t')" read -r _ id f; do
       awk -F'\t' -v sid="$id" '$1 == sid { printf "| %s | %s |\n", $2, $3 }' "$TMP/derived" > "$TMP/want.$$"
@@ -218,38 +195,27 @@ case "$MODE" in
           if (trim($4) != "" || trim($5) != "") filled = 1 }
         END { if (filled) print "FILLED" > "/dev/stderr" }
       ' "$TMP/have.raw.$$" > "$TMP/have.$$" 2> "$TMP/filled.$$"
-      if [ "$MODE" = check ]; then
-        if ! cmp -s "$TMP/want.$$" "$TMP/have.$$"; then
-          echo "strategy-rows: DIFFERENT $f (id $id): '<' derived, '>' in the table:" >&2
-          diff "$TMP/want.$$" "$TMP/have.$$" >&2 || true
-          rc=1
-        fi
-      else
-        if [ -s "$TMP/filled.$$" ]; then
-          echo "strategy-rows: REFUSED $f: the table has a filled Kind or Resolves-to cell; --bind never overwrites the dev's work" >&2
-          rc=3; continue
-        fi
-        awk -v want="$TMP/want.$$" -v tok="$ERA_TOKEN" '
-          function emit(   l) {
-            print tok; print ""
-            print "| Strategy id | Case | Kind | Resolves to |"; print "|---|---|---|---|"
-            while ((getline l < want) > 0) print substr(l, 1, length(l) - 2) " |  |  |"
-            close(want); done = 1
-          }
-          /^## Strategy Test IDs[[:space:]]*$/ { print; sec = 1; print ""; next }
-          sec && /^## / { if (!done) emit(); print ""; sec = 0 }
-          sec && $0 == tok { next }
-          sec && /^\|/ { if (!done) emit(); next }
-          sec && /^[[:space:]]*$/ { next }
-          { print }
-          END { if (sec && !done) emit() }
-        ' "$f" > "$TMP/new.$$" && cat "$TMP/new.$$" > "$f"
+      if [ -s "$TMP/filled.$$" ]; then
+        echo "strategy-rows: REFUSED $f: the table has a filled Kind or Resolves-to cell; --bind never overwrites the dev's work" >&2
+        rc=3; continue
       fi
+      awk -v want="$TMP/want.$$" -v tok="$ERA_TOKEN" '
+        function emit(   l) {
+          print tok; print ""
+          print "| Strategy id | Case | Kind | Resolves to |"; print "|---|---|---|---|"
+          while ((getline l < want) > 0) print substr(l, 1, length(l) - 2) " |  |  |"
+          close(want); done = 1
+        }
+        /^## Strategy Test IDs[[:space:]]*$/ { print; sec = 1; print ""; next }
+        sec && /^## / { if (!done) emit(); print ""; sec = 0 }
+        sec && $0 == tok { next }
+        sec && /^\|/ { if (!done) emit(); next }
+        sec && /^[[:space:]]*$/ { next }
+        { print }
+        END { if (sec && !done) emit() }
+      ' "$f" > "$TMP/new.$$" && cat "$TMP/new.$$" > "$f"
       rm -f "$TMP/want.$$" "$TMP/have.raw.$$" "$TMP/have.$$" "$TMP/filled.$$" "$TMP/new.$$"
     done < "$TMP/order.s"
-    if [ "$MODE" = check ] && [ "$rc" -eq 0 ]; then
-      echo "strategy-rows: ok -- every story's Strategy Test IDs ids and cases equal the derived rows"
-    fi
     exit "$rc"
     ;;
 esac

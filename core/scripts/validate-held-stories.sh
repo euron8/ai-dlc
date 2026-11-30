@@ -49,8 +49,13 @@
 #   - the branch no longer exists and the deliverable's path below the recorded worktree is in the
 #     lead checkout's HEAD tree (the work merged into the sprint branch).
 # A branch with no record, or a record with no `deliverable:` line, or a gone branch whose
-# deliverable is not in HEAD, is HOLD-UNEVALUABLE, never a silent not-met (the one carve-out is CHAINS). git runs only when at
-# least one content hold names a story that is still pre-dispatch.
+# deliverable is not in HEAD, is HOLD-UNEVALUABLE, never a silent not-met (the one carve-out is
+# CHAINS). git runs only when at least one content hold names a story that is still pre-dispatch.
+# A record has no `deliverable:` line when it was written before dispatch-story.sh wrote the line, or
+# by a dispatch that failed after its record call (a re-run is refused and `--record-dispatch` never
+# writes `deliverable:`). Remedy: append `deliverable: <path>` to that record, the path copied from
+# the predecessor's brief `Deliverable:` line (its In-Flight Teammates row), never derived from the
+# story index; with that path unknown, decide MET by hand on the criteria above.
 #
 # ACCOUNTED. A story is PRE-DISPATCH when its implementation-view status is `ready-for-dev`, or is
 # `draft` while the snapshot's `current_step_file:` is `implementation.md`. It is accounted when it
@@ -83,22 +88,26 @@
 #                                        leaves the lead checkout's branch. No story file
 #                                        `story-<e>-<i>-*.md` prints `  run: -` for the dispatch.
 #   HOLD-UNEVALUABLE <key> (<e>.<i>) <branch> <reason>
-#                                        a content hold's branch MET cannot be decided (see MET)
+#                                        a content hold's branch MET cannot be decided (see MET); for
+#                                        a record with no `deliverable:` line, the remedy is in MET
+#                                        above
 #   NEEDS-MERGE <key> (<e>.<i>) <branch>,<branch>...
 #                                        every branch is MET but no tip contains the others: merge
 #                                        them into one base, then dispatch; no command is printed
-#   MISSING-HOLD <key> <pred-key>        (then `  run: <the line `list-edges --holds` renders>`, as is) a story
-#                                        that is pre-dispatch, has no dispatch record and no
+#   MISSING-HOLD <key> <pred-key>        (then `  run: <the line `list-edges --holds` renders>`, as
+#                                        is) a story that is pre-dispatch, has no dispatch record and no
 #                                        In-Flight row, and declares `needs_tip: [<pred>]`, with no
 #                                        token hold carrying that predecessor's token: write the
 #                                        `list-edges --holds` line
-#   UNDECLARED-HOLD <key> <token>        (then `  run: bash scripts/ai-dlc/snapshot-update.sh --close-item
-#                                        'held: <id> until <action> since '`) a token hold on a story whose `needs_tip` does not give that
+#   UNDECLARED-HOLD <key> <token>        (then `  run: bash scripts/ai-dlc/snapshot-update.sh
+#                                        --close-item 'held: <id> until <action> since '`) a token
+#                                        hold on a story whose `needs_tip` does not give that
 #                                        token (a story of another sprint included): close the hold,
 #                                        or declare the edge in the story file
-#   EDGE-INVALID <reason>                `list-edges` exited 2 (an unresolved name, a self-edge, a
-#                                        cycle, a predecessor with no s<N>/stories/ file, a block
-#                                        list); reported last, under exit 1, never exit 2
+#   EDGE-INVALID <reason>                `list-edges` exited non-zero (2: an unresolved name, a
+#                                        self-edge, a cycle, a predecessor with no s<N>/stories/
+#                                        file, a block list; any other exit: its first stderr
+#                                        line); reported last, under exit 1, never exit 2
 #   edges: PENDING -- no story declares needs_tip
 #                                        printed (not a finding) when no story declares an edge; then
 #                                        neither MISSING-HOLD nor UNDECLARED-HOLD is evaluated
@@ -309,7 +318,7 @@ hs_met() {
       deliverable) [ -n "$dlv" ] || dlv="$v" ;;
     esac
   done < "$rf"
-  [ -n "$dlv" ] || { HM_WHY="the dispatch record $rf carries no deliverable: line"; return 2; }
+  [ -n "$dlv" ] || { HM_WHY="the dispatch record $rf carries no deliverable: line; append deliverable: <path> copied from the predecessor brief Deliverable: line, or decide MET by hand"; return 2; }
   case "$dlv" in "$wtr"/?*) [ -n "$wtr" ] && rel="${dlv#"$wtr"/}" ;; esac
   if ! hs_git rev-parse -q --verify "refs/heads/${b}^{commit}" > /dev/null 2>&1; then
     [ -n "$rel" ] && hs_git cat-file -e "HEAD:$rel" 2> /dev/null && return 0
@@ -456,7 +465,7 @@ fi
 nst="$(awk 'END { print NR }' "$TSV")"
 case "$rc" in
   0) printf 'held-stories: OK -- %s stories, every ready-for-dev story held or in flight\n' "$nst" ;;
-  1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, decide each HOLD-UNEVALUABLE by hand, merge the branches of each NEEDS-MERGE, write the `list-edges --holds` line of each MISSING-HOLD, close each UNDECLARED-HOLD or declare its edge, fix each EDGE-INVALID\n'
+  1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, act on each HOLD-UNEVALUABLE as this header MET remedy names, merge the branches of each NEEDS-MERGE, write the `list-edges --holds` line of each MISSING-HOLD, close each UNDECLARED-HOLD or declare its edge, fix each EDGE-INVALID\n'
      exit 1 ;;
   3) unevaluable "no '## Open Items' section in $SNAP" ;;
   *) unevaluable "the evaluator exited $rc" ;;

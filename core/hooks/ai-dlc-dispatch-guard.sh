@@ -127,13 +127,17 @@
 #   A false correction would silently mis-bind a teammate's model, so fail-open
 #   (exit 0, no change) is the safe direction; the teeth are precise and
 #   positive-match only. The MODEL/DEFINITION path only ever ADDS or CORRECTS --
-#   it never denies. Seven separate arms below DO deny, and only those seven: THE
-#   GATE-PLAN DENY (an implementation-step gate dispatch whose `gate-plan:` names no plan
-#   gate-transition.sh wrote, or one another program's record contradicts), the two
-#   deny arms here, THE SHARD DENY under THE SHARD LINE, THE COVER DENY beside it (a one-cross
-#   brief, `cross/<K> g1/1 <ordinals>`, whose ordinals omit part of 1..K), THE CITATION DENY (a
-#   declared aiDlcRoles role the Rule 19(b) line reached by neither carrier), and THE MARK LINE (a
-#   brief whose `wait-for-deliverable.sh --mark` line the engine would refuse; see `dg_mark_scan`).
+#   it never denies. Ten separate arms below DO deny, and only those ten, every one through
+#   `dg_deny`: THE GATE-PLAN DENY (an implementation-step gate dispatch whose `gate-plan:` names
+#   no plan gate-transition.sh wrote, or one another program's record contradicts), the two
+#   deny arms here, THE SHARD DENY under THE SHARD LINE, THE SHARD-DIR DENY (an `adversary`
+#   brief naming a shard directory merge-adversarial-shards.sh would refuse), THE COVER DENY
+#   (a one-cross brief, `cross/<K> g1/1 <ordinals>`, whose ordinals omit part of 1..K), THE
+#   CITATION DENY (a declared aiDlcRoles role the Rule 19(b) line reached by neither carrier),
+#   THE MARK LINE (a brief whose `wait-for-deliverable.sh --mark` line the engine would refuse;
+#   see `dg_mark_scan`), THE PARTY SEAT DENY (a seat dispatch whose ledger row the party join
+#   would refuse), and THE DELIVERABLE-LINE DENY (a lead dispatch, not run in the foreground,
+#   whose brief yields neither a `Deliverable:` path nor a `--mark` file for the In-Flight row).
 #
 #   THE TWO DENY ARMS. Each emits `permissionDecision: "deny"` with a reason naming the
 #   remedy, and NEVER `updatedInput`: a denied call is not corrected, it is refused. Both
@@ -252,6 +256,24 @@
 #   `row_in_scope`, byte-identical here and bound by the enforcement map: an undeclared agent type
 #   (general-purpose, fork, and the rest) is never denied. An unreadable settings.json or
 #   `aiDlcRoles` fails OPEN.
+#
+#   THE PARTY SEAT DENY. A dispatch, from the lead or from inside a subagent, is DENIED before any
+#   ledger row is written when ALL of these hold, the party join's own test
+#   (join-remediator-shards.sh, THE JOIN KEY):
+#
+#     1. ROLE, as derived above, is non-empty and carries no `-` (a seat segment never does);
+#     2. the expanded prompt carries, anywhere, a token
+#        `party-mode/s<N>/<step>-<ROLE>-<digits>.md` or `...-<ROLE>-cross[-<n>].md`, the seat
+#        segment being the dispatch's OWN role (step names carry hyphens);
+#     3. the row would record no `mark_file`;
+#     4. the row's `shard` is neither `<i>/<N> <part-key>` nor `cross/<N> <part-key>`.
+#
+#   That row is one the join refuses after the repair has run. The reason names the remedy: `role:
+#   <seat>` plus `Brief: <path>` to a brief carrying the seat's `--mark` line and a `shard:
+#   <i>/<K> <part-key>` (or `cross/<K> g1/1 <ordinals>`) line, as `gen-round-briefs.sh --round
+#   party` writes it. It fails OPEN when the raw prompt has a `Brief:` line whose expansion added
+#   nothing (a brief over 16384 bytes, a symlink, a path outside planning-artifacts), and on any
+#   read failure. A prompt with no `party-mode/s` text costs no fork.
 #
 # INSTALL: wired by templates/settings.json.template (PreToolUse matcher
 #   "Agent|Task"); upserted by reconcile/settings-merge.sh on pull.
@@ -1864,6 +1886,21 @@ case "$(printf '%s\n' "$DG_MARK_OUT" | sed -n 1p)" in
     dg_deny "AI/DLC dispatch guard: refused a dispatch whose brief tells the teammate to run a \`--mark\` that wait-for-deliverable.sh will refuse after the work is done: the last field must be findings=<n> (got '$(printf '%s\n' "$DG_MARK_OUT" | sed -n 2p)'). The line: $(printf '%s\n' "$DG_MARK_OUT" | sed -n 4p) -- Re-dispatch with the line rendered as: $(printf '%s\n' "$DG_MARK_OUT" | sed -n 3p) -- the grammar is <lead engine>/wait-for-deliverable.sh --mark <file> <step> <role> <shard> findings=<n>, with <n> the number of findings in the file (0 when it carries none). Any other count goes in the deliverable, not on the marker line." ;;
   rendered*) SPAWN_MARK=rendered
     case "$DG_MARK_OUT" in "rendered"$'\t'?*) SPAWN_MARK_FILE="${DG_MARK_OUT#*$'\t'}" ;; esac ;;
+esac
+
+# THE PARTY SEAT DENY (see THE PARTY SEAT DENY in the CONTRACT header). Bash pattern matching only:
+# the case prefilter keeps every non-party dispatch off it, and the arm itself forks nothing.
+case "$PROMPT_X" in
+  *party-mode/s*)
+    DG_PS=on
+    case "$ROLE" in ""|*-*) DG_PS="" ;; esac
+    [ -z "$SPAWN_MARK_FILE" ] || DG_PS=""
+    case "${SPAWN_SHARD:-}" in [0-9]*/[0-9]*" "*|cross/[0-9]*" "*) DG_PS="" ;; esac
+    case "$PROMPT" in "Brief:"*|*$'\n'"Brief:"*) [ "${#PROMPT_X}" -gt "${#PROMPT}" ] || DG_PS="" ;; esac
+    DG_PS_RE="party-mode/s[0-9]+/[^/[:space:]\"'\`]+-${ROLE}-([0-9]+|cross(-[0-9]+)?)\\.md"
+    if [ -n "$DG_PS" ] && [[ $PROMPT_X =~ $DG_PS_RE ]]; then
+      dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch, because its prompt names the party seat file ${BASH_REMATCH[0]} and its spawn-ledger row would carry neither a \`mark_file\` naming that seat (no well-formed \`wait-for-deliverable.sh --mark\` line) nor a \`shard: <i>/<K>\` or \`shard: cross/<K>\` value (recorded: ${SPAWN_SHARD:-null}). The party join (join-remediator-shards.sh) refuses a seat file whose row carries neither, so this seat would be refused by the party join after the repair runs. Nothing was launched. Re-dispatch the seat with \`role: ${ROLE}\` plus a \`Brief: <path>\` line naming a brief under _bmad-output/planning-artifacts/ that carries its \`<lead engine>/wait-for-deliverable.sh --mark <seat file> <step> ${ROLE} <shard> findings=<n>\` line and a \`shard: <i>/<K> <part-key>\` line (the one cross seat: \`shard: cross/<K> g1/1 <ordinals>\`), as \`gen-round-briefs.sh --round party\` writes them."
+    fi ;;
 esac
 
 # THE DELIVERABLE-LINE DENY (BL-819). ai-dlc-inflight-row.sh writes the lead's In-Flight row at
