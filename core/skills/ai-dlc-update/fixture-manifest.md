@@ -163,6 +163,7 @@ core_manifest:
   - core/fixtures/reconcile-emit-report-b/**
   - core/fixtures/reconcile-emit-report-c/**
   - core/fixtures/reconcile-pull-driver/**
+  - core/fixtures/reconcile-pull-driver-b/**
   - core/fixtures/emit-report-refusal/**
   - core/fixtures/relabel-theirs-collision/**
   - core/fixtures/relocation-preclassify/**

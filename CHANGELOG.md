@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1305.0] - 2026-11-30
+
+### A pull asks the model for fewer decision rows, a refused round costs less, and a second apply cannot start unseen (BL-1190)
+
+- Fewer model-written decision rows: during a pull, a placeholder derivation fence in a git-ignored file is now decided by the script, so the model no longer writes a row for each one (a live run on a clone of graph's tree found 82 such rows and the script decided all 82, with none wrongly decided). `deliver` also renders each layer verdict's decisions row from the register line itself and drops the model's duplicate of it.
+- A cheaper refused round: after an `apply` refused on hard rows, the next round that changes only the register or the decisions file reuses the first round's detector output and re-runs layer-drift and any detector keyed on its rows (hard-blockers, when the round changes layer-drift's rows). The fixture measured a register edit that leaves layer-drift's rows unchanged, where one detector of eight starts; a clearing round was not measured. Row-set equality with a full render was verified once, by the fixture's rr-rows arm.
+- No duplicate apply launch: `apply` prints `APPLY-STARTED pid=<n>` before it renders and holds a lock in the git directory, so a second apply is refused while the first runs; a lock left by a dead or recycled process is taken over.
+- Correct remedy text: the writes-moved remedy of an unfinished pull says to re-run `apply` and that `finish` and `merge` are not the remedy; the settings-merge remedy reads the prior template at the base.
+- `deliver` has no new refusal: when the decisions rows cannot be rendered it prints the instruction to append them by hand, and continues.
+- Partial: BL-1190 stays open; the outcome is read on the first graph sprint that runs this release.
+
 ## [0.1304.0] - 2026-11-30
 
 ### The review merge starts gate 3 on its own records commit (BL-1186, PARTIAL)

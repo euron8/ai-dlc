@@ -295,6 +295,7 @@ core_manifest:
   - fixtures/reconcile-emit-report-b/**
   - fixtures/reconcile-emit-report-c/**
   - fixtures/reconcile-pull-driver/**
+  - fixtures/reconcile-pull-driver-b/**
   - fixtures/emit-report-refusal/**
   - fixtures/relabel-theirs-collision/**
   - fixtures/relocation-preclassify/**

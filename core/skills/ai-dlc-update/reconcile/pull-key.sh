@@ -33,6 +33,8 @@ PK_SELF_DIR="${BASH_SOURCE[0]%/*}"
 PK_SELF_DIR="$(cd "$PK_SELF_DIR" 2>/dev/null && pwd)"
 PK_REPORT_REL="_bmad-output/ai-dlc-update/reconcile-report.md"
 PK_MARKER_REL=".claude/.ai-dlc-applying"
+PK_REGISTER_REL="_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl"
+PK_DECISIONS_REL="_bmad-output/ai-dlc-update/pull-decisions.tsv"
 
 # pk_sha256 -- sha256 of stdin as 64 hex; empty output and status 1 when no working tool exists.
 pk_sha256() {
@@ -67,13 +69,23 @@ pk_components() (
   trap 'rm -f "$tmpi"' EXIT
   if [ -f "$idx" ]; then cp "$idx" "$tmpi" 2>/dev/null || { echo "UNAVAILABLE index-copy"; exit 1; }
   else rm -f "$tmpi"; fi
-  GIT_INDEX_FILE="$tmpi" git -C "$cons" add -A -- . ":(exclude)$PK_REPORT_REL" ":(exclude)$PK_MARKER_REL" >/dev/null 2>&1 \
+  xa=(":(exclude)$PK_REPORT_REL" ":(exclude)$PK_MARKER_REL"); xr=("$PK_REPORT_REL" "$PK_MARKER_REL")
+  if [ "${PK_PARTIAL:-0}" = 1 ]; then
+    xa[${#xa[@]}]=":(exclude)$PK_REGISTER_REL"; xa[${#xa[@]}]=":(exclude)$PK_DECISIONS_REL"
+    xr[${#xr[@]}]="$PK_REGISTER_REL"; xr[${#xr[@]}]="$PK_DECISIONS_REL"
+    printf 'partial 1\n'
+  fi
+  GIT_INDEX_FILE="$tmpi" git -C "$cons" add -A -- . "${xa[@]}" >/dev/null 2>&1 \
     || { echo "UNAVAILABLE worktree-index"; exit 1; }
-  GIT_INDEX_FILE="$tmpi" git -C "$cons" rm -q --cached --ignore-unmatch -- "$PK_REPORT_REL" "$PK_MARKER_REL" >/dev/null 2>&1 \
+  GIT_INDEX_FILE="$tmpi" git -C "$cons" rm -q --cached --ignore-unmatch -- "${xr[@]}" >/dev/null 2>&1 \
     || { echo "UNAVAILABLE worktree-index-exclude"; exit 1; }
   tree="$(GIT_INDEX_FILE="$tmpi" git -C "$cons" write-tree 2>/dev/null)" || { echo "UNAVAILABLE worktree-tree"; exit 1; }
   printf 'consumer-tree %s\n' "$tree"
-  ls="$(git -C "$cons" ls-files -s 2>/dev/null | git hash-object --stdin 2>/dev/null)" || { echo "UNAVAILABLE ls-files"; exit 1; }
+  if [ "${PK_PARTIAL:-0}" = 1 ]; then
+    ls="$(git -C "$cons" ls-files -s 2>/dev/null | awk -F'\t' -v a="$PK_REGISTER_REL" -v b="$PK_DECISIONS_REL" '$2 != a && $2 != b' | git hash-object --stdin 2>/dev/null)" || { echo "UNAVAILABLE ls-files"; exit 1; }
+  else
+    ls="$(git -C "$cons" ls-files -s 2>/dev/null | git hash-object --stdin 2>/dev/null)" || { echo "UNAVAILABLE ls-files"; exit 1; }
+  fi
   printf 'index %s\n' "$ls"
   if [ -f "$cons/.claude/.ai-dlc-version" ]; then
     printf 'stamp %s\n' "$(git hash-object --no-filters -- "$cons/.claude/.ai-dlc-version" 2>/dev/null || echo unreadable)"
@@ -101,6 +113,28 @@ pk_fingerprint() {
   if d="$(printf '%s\n' "$c" | pk_sha256)"; then printf 'pull-key 1 %s\n' "$d"
   else printf 'pull-key UNAVAILABLE no-sha256-tool\n'; fi
   return 0
+}
+
+# pk_partial_fingerprint <dist> <base> <consumer> <theirs> -- F with the layer-adjudication register and the
+# pull-decisions file left out (worktree tree and staged listing both), prefixed `pull-key-partial 1`, or
+# `pull-key-partial UNAVAILABLE <why>`. The two files are the ones the model edits between a refused round
+# and the next; only layer-drift reads the register and only pull.sh reads the decisions. Always returns 0.
+pk_partial_fingerprint() {
+  local r
+  r="$(PK_PARTIAL=1 pk_fingerprint "$@")"
+  printf 'pull-key-partial %s\n' "${r#pull-key }"
+}
+
+# pk_partial_ok <seed-dir> <dist> <base> <consumer> <theirs> -- 0 when <seed-dir>/FP is a computed partial
+# fingerprint equal to the partial fingerprint now.
+pk_partial_ok() {
+  local raw="$1" now rec
+  shift
+  [ -f "$raw/FP" ] || return 1
+  rec="$(cat "$raw/FP" 2>/dev/null)"
+  case "$rec" in "pull-key-partial 1 "*) ;; *) return 1 ;; esac
+  now="$(pk_partial_fingerprint "$@")"
+  [ "$now" = "$rec" ]
 }
 
 # pk_canon <args...> -- the canonical argv (see the header).

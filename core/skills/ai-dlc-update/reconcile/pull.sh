@@ -55,6 +55,12 @@
 #   dry-run and apply, before any write: `REFUSED dry-run-already-applied rc=2` or
 #   `REFUSED apply-already-applied rc=2` when the stamp's `commit:` is <theirs>; otherwise
 #   `REFUSED dry-run-base-stale rc=2` or `REFUSED apply-base-stale rc=2` when it is not <base>.
+#   apply's first line is `APPLY-STARTED pid=<n>`, before the stamp gate and the render. apply, finish and merge hold
+#   `<git-dir>/ai-dlc-pull/driver.lock` until exit: a second one while the recorded pid is alive prints
+#   `REFUSED apply-running pid=<n> lock=<dir> rc=2` (exit 2, nothing written); a lock whose pid is dead, or alive with another
+#   start time than the lock recorded (a reused pid), is taken over.
+#   deliver renders one decisions row per layer-adjudication register line this pull's `layer-drift.sh --list-adjudications`
+#   keys, before its selection; a model-appended row with an equal digest is dropped.
 #   deliver also prints `DECIDE push-red <log>` (exit 3), `ASK base-confirm <branch> - <question>`
 #   (exit 3), one `DECIDE <status> <block> drain` per push-drain.sh row, and `DECIDE pr <url> opened` (`updated` when an open PR for the branch was edited), `DECIDE pr-failed <log>` (exit 3: the branch is pushed, the gh edit or create failed);
 #   with no dirty snapshot for this theirs, one `NOTE deliver-no-snapshot ...` line. A file dirty at
@@ -186,9 +192,21 @@ pl_gate() {
 # pl_render: one emit-report.sh render with --keep-raw into the run dir; the region is written into
 # the report; RENDERS counts it. A render that refused, or whose store was not kept, is never reused.
 RENDERS=0
+PL_SEED=""
+# pl_refused_persist: a refused round (exit 3 on HARD rows) keeps its store at `<git-dir>/ai-dlc-pull/refused-raw/`
+# with the partial fingerprint (pull-key.sh: F without the register and the decisions file) as FP, so the next
+# apply's render answers every detector but layer-drift from it while only those two files moved. Kept only while
+# the tree still carries the F the store was rendered at. pl_apply deletes it after an apply that is not refused.
+pl_refused_persist() {
+  local d="$GD/ai-dlc-pull/refused-raw" fp
+  pk_reuse_ok "$RUN/raw" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" || return 1
+  fp="$(pk_partial_fingerprint "$DIST" "$BASE" "$CONSUMER" "$THEIRS")"
+  case "$fp" in "pull-key-partial 1 "*) ;; *) return 1 ;; esac
+  rm -rf "$d.new" && cp -R "$RUN/raw" "$d.new" && printf '%s\n' "$fp" > "$d.new/FP" && rm -rf "$d" && mv "$d.new" "$d"
+}
 pl_render() {
   local kept rc
-  bash "$R/emit-report.sh" --keep-raw "$RUN/raw" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/region" 2> "$RUN/render.err"
+  bash "$R/emit-report.sh" --keep-raw "$RUN/raw" ${PL_SEED:+--seed "$PL_SEED"} "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/region" 2> "$RUN/render.err"
   rc=$?
   RENDERS=$((RENDERS + 1))
   [ "$rc" -eq 0 ] || refuse "emit-report" "$rc"
@@ -198,6 +216,7 @@ pl_render() {
   # a plain render does (the gate decides on it as it always has). Its store is not kept, so the
   # PULL line's key is empty and every later detector call in this invocation runs fresh.
   sed -n 's/^DETECTOR-REFUSED  \([^ ]*\)\(.*exited \([^ ]*\)\)\{0,1\}.*/REFUSED \1 rc=\3/p' "$RUN/region"
+  sed -n 's/^emit-report: seed: /PULL seed: /p' "$RUN/render.err"
   kept="$(grep -c '^emit-report: keep-raw: kept ' "$RUN/render.err")" || kept=0
   REUSED=0; [ "$kept" = 1 ] && REUSED=1
 }
@@ -596,7 +615,61 @@ pl_writes_trap() {
     PW_ON=0
     ( pl_writes_record ) > /dev/null 2>&1 || echo "pull: the record of this pull's own writes ($(pl_writes_file)) could not be written; the next retry or deliver compares against the previous one" >&2
   fi
+  pl_lock_release
   exit "$rc"
+}
+# The driver lock, `<git-dir>/ai-dlc-pull/driver.lock/{pid,ident}`: apply, finish and merge each hold it from after pl_setup
+# to exit. `ident` is the holder's process start time (`ps -o lstart=`), so a pid a later process reuses never matches it.
+# pl_lock_take refuses (`REFUSED apply-running pid=<n> rc=2`, exit 2) only while the recorded pid answers `kill -0` AND
+# its start time equals `ident` (an `ident` that is absent or empty, because `ps` gave none, falls back to `kill -0` alone);
+# a lock whose pid is dead, unreadable or reused is taken over. pl_lock_take's EXIT trap releases it on every
+# exit before pl_writes_arm; pl_writes_arm's trap (pl_writes_trap) releases it after the record is written.
+PL_LOCK=""
+pl_lock_ident() { env -i PATH=/usr/bin:/bin LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
+pl_lock_clear() { rm -f "$1/pid" "$1/ident"; rmdir "$1" 2>/dev/null; return 0; }
+pl_lock_release() {
+  [ -n "$PL_LOCK" ] || return 0
+  [ "$(cat "$PL_LOCK/pid" 2>/dev/null)" = "$$" ] && pl_lock_clear "$PL_LOCK"
+  PL_LOCK=""
+  return 0
+}
+pl_lock_trap() { local rc=$?; pl_lock_release; exit "$rc"; }
+pl_lock_take() {
+  local ld="$GD/ai-dlc-pull/driver.lock" tmp="$GD/ai-dlc-pull/driver.lock.$$" st="$GD/ai-dlc-pull/driver.lock.stale.$$" op="" oi np n
+  for n in 1 2; do
+    # The holder builds pid and ident inside its own directory and renames it into place: no reader ever sees a lock without a pid.
+    pl_lock_clear "$tmp"
+    { mkdir "$tmp" 2>/dev/null && pl_lock_ident "$$" > "$tmp/ident" && printf '%s\n' "$$" > "$tmp/pid"; } || { pl_lock_clear "$tmp"; refuse "driver-lock" 2; }
+    [ -e "$ld" ] || mv "$tmp" "$ld" 2>/dev/null
+    # A rename onto an existing lock moves the directory INSIDE it: the lock is ours only when it is not nested and holds our pid.
+    if [ ! -e "$ld/${tmp##*/}" ] && [ "$(cat "$ld/pid" 2>/dev/null)" = "$$" ]; then
+      PL_LOCK="$ld"; trap pl_lock_trap EXIT
+      return 0
+    fi
+    pl_lock_clear "$ld/${tmp##*/}"; pl_lock_clear "$tmp"
+    op="$(cat "$ld/pid" 2>/dev/null)"
+    case "$op" in
+      ''|*[!0-9]*) ;;
+      *) if kill -0 "$op" 2>/dev/null; then
+           oi="$(cat "$ld/ident" 2>/dev/null)"
+           if [ -z "$oi" ] || [ "$oi" = "$(pl_lock_ident "$op")" ]; then
+             echo "pull: another pull.sh apply, finish or merge (pid $op) holds the driver lock $ld and is still running. Wait for it to exit, then re-run this command; do not start a second one. Nothing was written. If pid $op is not a pull.sh, remove the stale lock with: rm -f $ld/pid $ld/ident && rmdir $ld" >&2
+             echo "REFUSED apply-running pid=$op lock=$ld rc=2"; exit 2
+           fi
+         fi ;;
+    esac
+    # A stale takeover renames the lock away first; only the taker whose rename succeeds goes on, and it removes its own literal path.
+    mv "$ld" "$st" 2>/dev/null || continue
+    np="$(cat "$st/pid" 2>/dev/null)"
+    if [ "$np" != "$op" ]; then
+      # What was renamed away is another taker's fresh lock, not the stale one read above: put it back and refuse.
+      mv "$st" "$ld" 2>/dev/null || pl_lock_clear "$st"
+      echo "pull: another pull.sh apply, finish or merge (pid $np) took the driver lock $ld while this one was reading it. Wait for it to exit, then re-run this command. Nothing was written." >&2
+      echo "REFUSED apply-running pid=$np lock=$ld rc=2"; exit 2
+    fi
+    pl_lock_clear "$st"
+  done
+  refuse "driver-lock" 2
 }
 # pl_writes_arm <apply|finish|merge> -- before the step's writer runs: when the record names this theirs, each
 # recorded path whose content moved and each path pl_writes_unrecorded names (`late`) is about to be re-recorded
@@ -752,7 +825,9 @@ pl_writes_check() {
   [ "$n" -eq 0 ] && return 0
   # deliver runs only on a finished pull, where finish refuses (finish-base-unverified on the stamped tree):
   # its remedy is `record`, which only rewrites the record. apply's retry is before the finish.
-  local step="\`pull.sh finish\` with the same arguments" ra="" rv
+  # An apply retry is on an UNFINISHED pull: `pull.sh finish` there ends `finish-unapplied` (apply.sh finish_verify_tree), and
+  # `pull.sh merge` absorbs every moved path, so neither is its remedy. Only the re-apply re-writes the pull's files.
+  local step="copy it out of the tree, undo the edit by hand until \`git hash-object --no-filters <path>\` prints the \`recorded\` blob on its NOTE line (\`git checkout -- <path>\` for a \`recorded none\` row), re-run \`pull.sh apply\` with the same arguments, redo the edit on the re-applied file, and run \`pull.sh finish\` only after that apply prints its \`NEXT\` line" ra="" rv
   # The four values single-quoted (an embedded quote as '\''), as apply.sh's rec_cmd_args prints them.
   if [ "$1" = deliver ]; then
     for rv in "$DIST" "$BASE" "$CONSUMER" "$THEIRS"; do
@@ -761,7 +836,11 @@ pl_writes_check() {
     done
   fi
   [ "$1" = deliver ] && step="ONE \`pull.sh record ${ra}-- <path>...\` naming every file above that the pull wrote, after moving your own edits to the files named above aside (the PR discloses each one)"
-  echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or a step-7 merge made after the last driver run. Nothing was written. If the pull wrote the change (a step-7 merge, or an edit a WORKLIST row sent you to make), run $step so the record takes it; if it is your own edit to a file named above, move that edit aside (stash it, or commit it on the working branch) and re-apply it after the PR merges. Pipeline-state files are never named here; do not revert them. Then re-run $1." >&2
+  if [ "$1" = apply ]; then
+    echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or an edit made after an apply that is not finished. Nothing was written. This apply is unfinished, so \`pull.sh finish\` is not its remedy (it ends finish-unapplied) and \`pull.sh merge\` is not either (it absorbs every moved path): for each file named above, $step. Your own edit, as against one the pull's step 7 made, is re-applied after the PR merges, not before finish. Pipeline-state files are never named here; do not revert them." >&2
+  else
+    echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or a step-7 merge made after the last driver run. Nothing was written. If the pull wrote the change (a step-7 merge, or an edit a WORKLIST row sent you to make), run $step so the record takes it; if it is your own edit to a file named above, move that edit aside (stash it, or commit it on the working branch) and re-apply it after the PR merges. Pipeline-state files are never named here; do not revert them. Then re-run $1." >&2
+  fi
   refuse "$1-pull-writes-moved" 2
 }
 # pl_record -- `pull.sh record <dist> <base> <consumer> <theirs> [-- <path>...]`: rewrites this theirs's
@@ -870,11 +949,14 @@ pl_apply() {
   # apply's own withheld row names the finish command with it.
   if [ "${1:-}" = --carried-machinery-slice ]; then flag="$1"; shift; fi
   [ $# -eq 4 ] || usage
+  echo "APPLY-STARTED pid=$$"
   pl_stamp_gate apply "$@"
   pl_setup "$@"
+  pl_lock_take
   # Before the first write this apply makes (the decisions epoch, the render, the region record).
   pl_dirty_snapshot || refuse "dirty-snapshot" 2
   pl_decisions_epoch || refuse "decisions-epoch" 2
+  PL_SEED=""; [ ! -d "$GD/ai-dlc-pull/refused-raw" ] || PL_SEED="$GD/ai-dlc-pull/refused-raw"
   pl_render
   # The driver's FIRST render of this apply replaces a bare-run or old-format approved-region record
   # (emit-report.sh --pull-record), before the union gate reads it; a record an earlier apply round
@@ -892,6 +974,7 @@ pl_apply() {
       && while IFS= read -r p; do printf '%s\n' "$p"; map_consumer "core/$p" || :; done < "$RUN/hard-remedies.raw" > "$RUN/hard-remedies.add" \
       && pl_hr_add "$RUN/hard-remedies.add" \
       || echo "pull: the hard-remedies record could not be written; a remedy made before a theirs change may be left out of deliver's commit" >&2
+    pl_refused_persist || :
   fi
   if [ "$ASK_N" -gt 0 ] || [ -n "$hard" ]; then exit 3; fi
   # THE BRANCH (SKILL.md step 6): every write lands on an `ai-dlc-update/*` branch cut off the
@@ -915,6 +998,7 @@ pl_apply() {
     exit 3
   fi
   [ "$arc" -eq 0 ] || refuse "apply" "$arc"
+  rm -rf "$GD/ai-dlc-pull/refused-raw"
   # THE LAST REUSE SITE HAS RUN: decision rows may now reach the tracked file.
   awk -F'\t' '$1 == "WORKLIST" && $2 == "semantic-merge" {print "WORK classify " $3}' "$RUN/apply.out"
   # A gated deletion is an ASK: its ledger row (first-wins, the committed blob as state) holds it open
@@ -986,6 +1070,7 @@ pl_finish() {
   if [ "${1:-}" = --carried-machinery-slice ]; then flag="$1"; shift; fi
   [ $# -eq 4 ] || usage
   pl_setup "$@"
+  pl_lock_take
   # Classify blocks written since the apply join the ledger. apply.sh --finish owns the ledger check
   # (every row pending or answered before the stamp, exit 3 otherwise), so a bare --finish runs it too.
   pl_classify_ledger
@@ -1020,6 +1105,7 @@ pl_merge() {
   local ovr="${5:-}" rel rc d
   [ -n "$ovr" ] || usage
   pl_setup "$1" "$2" "$3" "$4"
+  pl_lock_take
   case "$ovr" in /*) rel="${ovr#"$CONSUMER"/}" ;; *) rel="$ovr"; ovr="$CONSUMER/$ovr" ;; esac
   pl_writes_arm merge
   bash "$R/readopt-override.sh" "$DIST" "$THEIRS" "$CONSUMER" "$ovr" --merge > "$RUN/merge.out" 2> "$RUN/merge.err"
@@ -1358,7 +1444,7 @@ PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsu
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
 # core/fixtures/reconcile-pull-driver nr-bind fails on an emitted kind in neither.
-PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped "
+PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped derivation-placeholder-ignored "
 # pl_run_set <git-dir> -- the run directories this pull reads, one per line: from the run the dirty
 # snapshot names, whatever theirs it was written for (pl_deliver_select checks theirs; this does not), so
 # a snapshot left by an earlier pull makes this read from that pull's first run onward. With no
@@ -1397,6 +1483,41 @@ pl_restart_mark_delivered() {
   { printf '%s delivered\n' "$h"; sed -n '2,$p' "$rr"; } > "$rr.$$" && mv -f "$rr.$$" "$rr" \
     || { rm -f "$rr.$$"; echo "pull: $rr could not be marked delivered; a retry of this theirs may relay its report-restarted rows" >&2; }
 }
+# pl_render_adjudications -- the layer-adjudication register line is the ONE record of a verdict: one decisions row per
+# register line whose `subject_digest` `layer-drift.sh --list-adjudications` prints for THIS pull. Row: kind
+# `layer-adjudication`, the entry, the digest, decider `model` (the verdict is the model's), the verdict, and an evidence
+# cell built from the line's own fields (no clock); a tab or newline in any cell is a space. The rows join the tracked
+# file (pl_flush_decisions), and a model-appended row whose digest equals a rendered row's digest and whose line is not
+# itself a rendered row is dropped. A row of any other kind, a row with digest `-` and a row whose digest equals no rendered row's is never dropped. Called by pl_deliver
+# only, as its first write (after every refusal, before pl_bmad_probe): the rows are in the file before the real
+# pl_deliver_select that reads the file's column 2 for staging. pl_deliver_select is also reached from pl_writes_unrecorded,
+# so nothing here is called from it.
+# pl_adj_fallback -- a failed render keeps its stderr line and adds the instruction the model followed before the render existed.
+pl_adj_fallback() {
+  echo "pull: FALLBACK: the layer-adjudication decisions rows were NOT rendered; append each layer or extension verdict's row to _bmad-output/ai-dlc-update/pull-decisions.tsv yourself (six tab-separated columns, decider model) before this deliver is re-run" >&2
+}
+pl_render_adjudications() {
+  local reg="$CONSUMER/_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl" t="$CONSUMER/$DECISIONS_REL" rc
+  [ -s "$reg" ] || return 0
+  command -v jq >/dev/null 2>&1 || { echo "pull: jq is not on PATH, so the layer-adjudication register's decisions rows were not rendered" >&2; pl_adj_fallback; return 0; }
+  bash "$R/layer-drift.sh" --list-adjudications "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$RUN/adj-list.out" 2> "$RUN/adj-list.err" < /dev/null
+  rc=$?
+  if [ "$rc" -ne 0 ]; then echo "pull: layer-drift.sh --list-adjudications exited $rc, so the layer-adjudication register's decisions rows were not rendered (see $RUN/adj-list.err)" >&2; pl_adj_fallback; return 0; fi
+  awk -F'\t' '$1 == "ADJUDICABLE" && length($4) == 40 && $4 !~ /[^0-9a-f]/ { print $4 }' "$RUN/adj-list.out" > "$RUN/adj-list.digests" || return 0
+  [ -s "$RUN/adj-list.digests" ] || return 0
+  jq -R -r 'fromjson? | select(type == "object" and (.subject_digest | type) == "string")
+      | [.subject_digest, (.entry // ""), (.verdict // ""), (.clause // ""), (.reason // ""), (.read.entry_line // ""), (.read.core_line // ""), (.owed.id // "")]
+      | map(tostring | gsub("[\t\n\r]"; " ")) | join("\t")' "$reg" > "$RUN/adj-reg.rows" 2> "$RUN/adj-reg.err" || { echo "pull: the layer-adjudication register could not be read (see $RUN/adj-reg.err), so its decisions rows were not rendered" >&2; pl_adj_fallback; return 0; }
+  awk -F'\t' -v OFS='\t' 'FNR == NR { want[$1] = 1; next }
+    ($1 in want) { ev = "register " $4 ": " $5 " [read entry_line: " $6 " | core_line: " $7 "]"; if ($8 != "") ev = ev " [owed " $8 "]"
+      print "layer-adjudication", $2, $1, "model", $3, ev }' "$RUN/adj-list.digests" "$RUN/adj-reg.rows" > "$RUN/adj-rendered.tsv" || return 0
+  [ -s "$RUN/adj-rendered.tsv" ] || return 0
+  cat "$RUN/adj-rendered.tsv" >> "$RUN/decisions.tsv"
+  pl_flush_decisions || refuse "decisions-write" 2
+  awk -F'\t' 'FNR == NR { rend[$0] = 1; dg[$3] = 1; next }
+    FNR > 1 && $1 == "layer-adjudication" && $4 == "model" && ($3 in dg) && !($0 in rend) { next } { print }' "$RUN/adj-rendered.tsv" "$t" > "$RUN/decisions.dedup" \
+    && cat "$RUN/decisions.dedup" > "$t" || refuse "decisions-write" 2
+}
 pl_deliver() {
   local br cut bv tv subj body p s n_notes rc url xy ix wt pair n dm nl prl npr prn pru hd
   nl="$(printf '\n_')"; nl="${nl%_}"
@@ -1427,6 +1548,8 @@ pl_deliver() {
     1) IFS="$TAB" read -r prn pru <<< "$prl" ;;
     *) refuse "deliver-gh-pr-multiple" 2 ;;
   esac
+  # The first write of deliver: the decisions rows join the tracked file before the real selection's staging read.
+  pl_render_adjudications
   pl_bmad_probe
   # Step 8's drain reader: its rows are DECIDE rows for the model, which drains PUSH-CANDIDATE rows.
   bash "$R/push-drain.sh" "$DIST" "$THEIRS" "$CONSUMER" > "$RUN/push-drain.out" 2> "$RUN/push-drain.err"

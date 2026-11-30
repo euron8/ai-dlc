@@ -3,11 +3,13 @@
 # cell eq's two in-process answers); cell eq's cli-pass and cli-refuse are the only apply.sh starts (apply.sh 2); the 7 direct differential drives are in
 # process (inproc differential 7); the differential is started only by those 10 in-process applies (10), each under an #inproc parent marker the `*` row
 # does not count. The installed validator wrapper runs a copy, so the core validator path is not started. Values from one counted seed run.
-220 *
+# 220 to 252, 10 to 12 and 12 to 14, BL-1190 (S1): cell u runs one apply under a pull run (cells u and u2 read its rows) and cell u3 one without, so two more
+# in-process applies (inproc apply.sh 14), each starting the differential once (differential 12). Values from one counted seed run.
+252 *
 0 core/scripts/check-owed-derivations.sh
 0 core/scripts/core-paths.sh
 0 core/scripts/validate-artifact-derivations.sh
 2 core/skills/ai-dlc-update/reconcile/apply.sh
-10 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
-12 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
+12 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
+14 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
 7 inproc:core/skills/ai-dlc-update/reconcile/derivation-differential.sh

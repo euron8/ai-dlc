@@ -27,6 +27,7 @@ paste
 python3
 rev
 rm
+rmdir
 sed
 sort
 tail

@@ -120,18 +120,24 @@ set -f
 #                      before the render equals F after it and the region carries no DETECTOR-REFUSED.
 #   --reuse <dir>      a detector call whose exact argv <dir> recorded is answered from the record,
 #                      and only while <dir>/F equals F now; every other call runs.
+#   --seed <dir>       with --keep-raw only: a refused round's store. While <dir>/FP equals the partial
+#                      fingerprint now (pull-key.sh: F without the layer-adjudication register and the
+#                      decisions file), every detector call whose exact argv <dir> recorded is answered
+#                      from it EXCEPT layer-drift.sh, which reads the register. The store this render
+#                      keeps still carries the full F.
 #   --pull-record      plain --verify only: an exit-0 verify REPLACES a record written by a bare
 #                      run or carrying an old or unreadable format, and marks the one it writes as
 #                      the driver's; a record the driver already wrote for this key stays first-wins.
-ER_KEEP=""; ER_REUSE=""; ER_PULLREC=0
+ER_KEEP=""; ER_REUSE=""; ER_PULLREC=0; ER_SEED=""
 case " $* " in
-  *" --keep-raw "*|*" --reuse "*|*" --pull-record "*)
+  *" --keep-raw "*|*" --reuse "*|*" --pull-record "*|*" --seed "*)
     _er_argv=()
     while [ $# -gt 0 ]; do
       case "$1" in
         --keep-raw) ER_KEEP="${2:?usage: emit-report.sh --keep-raw <dir> <dist> <base> <consumer> <theirs>}"; shift 2 ;;
         --reuse) ER_REUSE="${2:?usage: emit-report.sh [--for-apply] --verify --reuse <dir> <report.md> <dist> <base> <consumer> <theirs>}"; shift 2 ;;
         --pull-record) ER_PULLREC=1; shift ;;
+        --seed) ER_SEED="${2:?usage: emit-report.sh --keep-raw <dir> --seed <dir> <dist> <base> <consumer> <theirs>}"; shift 2 ;;
         *) _er_argv[${#_er_argv[@]}]="$1"; shift ;;
       esac
     done
@@ -173,13 +179,15 @@ SELF="$(cd "$SELF" && pwd)"
 # Every consumer path this file reads goes through consumer-read.sh's door.
 . "$SELF/consumer-read.sh" || { echo "emit-report: cannot source $SELF/consumer-read.sh" >&2; exit 2; }
 # The pull driver's store and fingerprint, loaded only when one of its options was given.
-ER_REUSE_OK=0
-if [ -n "$ER_KEEP$ER_REUSE" ] || [ "$ER_PULLREC" = 1 ]; then
+ER_REUSE_OK=0; ER_SEED_OK=0
+if [ -n "$ER_KEEP$ER_REUSE$ER_SEED" ] || [ "$ER_PULLREC" = 1 ]; then
+  [ -z "$ER_SEED" ] || [ -n "$ER_KEEP" ] || { echo "emit-report: --seed needs --keep-raw" >&2; exit 2; }
   [ -z "$ER_KEEP" ] || [ "$MODE" = print ] || { echo "emit-report: --keep-raw is a print-mode option" >&2; exit 2; }
   [ "$ER_PULLREC" = 0 ] || { [ "$MODE" = verify ] && [ "$AR_APPLY" = 0 ] && [ -z "$REGION_FROM" ]; } \
     || { echo "emit-report: --pull-record is a plain --verify option" >&2; exit 2; }
   . "$SELF/pull-key.sh" || { echo "emit-report: cannot source $SELF/pull-key.sh" >&2; exit 2; }
   if [ -n "$ER_REUSE" ] && pk_reuse_ok "$ER_REUSE" "$DIST" "$BASE" "$CONSUMER" "$THEIRS"; then ER_REUSE_OK=1; fi
+  if [ -n "$ER_SEED" ] && pk_partial_ok "$ER_SEED" "$DIST" "$BASE" "$CONSUMER" "$THEIRS"; then ER_SEED_OK=1; fi
 fi
 # The shared library is deliberately NOT dot-sourced here: this file calls none of its
 # functions directly, only sets up the shared cache directory below and hands it to the
@@ -308,6 +316,9 @@ er_bash() {
   _e="$(mktemp "${TMPDIR:-/tmp}/er-raw-err.XXXXXX")" || { rm -f "$_o"; bash "$@"; return; }
   if [ "$ER_REUSE_OK" = 1 ] && pk_fetch "$ER_REUSE" "$_o" "$_e" "$@"; then
     _rc="$PK_RC"
+  elif [ "$ER_SEED_OK" = 1 ] && [ "${1##*/}" != layer-drift.sh ] && pk_fetch "$ER_SEED" "$_o" "$_e" "$@"; then
+    _rc="$PK_RC"
+    [ -z "$ER_KEEP_STAGE" ] || printf '%s\n' "${1##*/}" >> "$ER_KEEP_STAGE/seed-hits"
   else
     bash "$@" > "$_o" 2> "$_e" || _rc=$?
   fi
@@ -1091,6 +1102,10 @@ if [ "$MODE" = "print" ] && [ -n "$ER_KEEP" ]; then
   if [ -z "$_er_why" ] && printf '%s\n' "$_er_f0" > "$ER_KEEP_STAGE/F" \
      && mv "$ER_KEEP_STAGE" "$ER_KEEP" 2>/dev/null; then
     echo "emit-report: keep-raw: kept $ER_KEEP" >&2
+    if [ "$ER_SEED_OK" = 1 ]; then
+      _er_sn=0; [ ! -f "$ER_KEEP/seed-hits" ] || _er_sn="$(awk 'END { print NR }' "$ER_KEEP/seed-hits")"
+      echo "emit-report: seed: reused $_er_sn detector call(s)" >&2
+    fi
   else
     [ -n "$_er_why" ] || _er_why="the store could not be moved into place"
     [ -z "$ER_KEEP_STAGE" ] || rm -rf "$ER_KEEP_STAGE"

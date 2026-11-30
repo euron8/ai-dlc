@@ -27,6 +27,7 @@ core/skills/ai-dlc-update/reconcile/post-write-gates.sh
 core/skills/ai-dlc-update/reconcile/preclassify.sh
 core/skills/ai-dlc-update/reconcile/predicate-differential.sh
 core/skills/ai-dlc-update/reconcile/predicate-sites.md
+core/skills/ai-dlc-update/reconcile/pull-key.sh
 core/skills/ai-dlc-update/reconcile/push-drain.sh
 core/skills/ai-dlc-update/reconcile/push-refusals.tsv
 core/skills/ai-dlc-update/reconcile/readopt-override.sh

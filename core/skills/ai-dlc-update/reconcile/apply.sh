@@ -3314,6 +3314,17 @@ dd_log_shape() { # <name> -> 0 when it is reconcile-log-<ts>.md with the ts shap
   esac
   return 1
 }
+# dd_placeholder_ignored <file:line> <detail> -> 0 only when the detail is byte-equal to the placeholder fence row the role
+# files carry (`$ <the exact command>`, refused on both sides) AND the carrier file is git-ignored and untracked in the consumer.
+dd_placeholder_ignored() {
+  local _k="$1" _d="$2" _f
+  [ "$_d" = 'base=ALLOWLIST consumer=ALLOWLIST  $ <the exact command>' ] || return 1
+  case "${_k##*:}" in ""|*[!0-9]*) return 1 ;; esac
+  _f="${_k%:*}"
+  [ -n "$_f" ] && [ "$_f" != "$_k" ] || return 1
+  # check-ignore without --no-index never reports a TRACKED path, so one call is both "ignored" and "untracked".
+  git -C "$CONSUMER" check-ignore -q -- "$_f" 2>/dev/null
+}
 DD_FOLDED=0
 if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
   if [ ! -f "$DD_HELPER" ]; then
@@ -3350,7 +3361,17 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
         case "$_ddl" in
           "INFO${_T}"*)         say NOTE "derivation-info-${_ddk}" "_bmad-output/" "$_ddd" ;;
           "NOTE${_T}"*)         say NOTE derivation-note "$_ddk" "$_ddd" ;;
-          "UNASSESSABLE${_T}"*) say NOTE derivation-unassessable "$_ddk" "$_ddd" ;;
+          "UNASSESSABLE${_T}"*)
+            # A row whose detail is EXACTLY the role files' placeholder fence, in a carrier file the consumer ignores and
+            # does not track, is decided by this script. Any other row, and every row when no pull run records
+            # decisions, stays the model-adjudicated `derivation-unassessable` NOTE.
+            if [ -n "$PR_RUN" ] && dd_placeholder_ignored "$_ddk" "$_ddd"; then
+              say NOTE derivation-placeholder-ignored "$_ddk" "$_ddd"
+              _ddh="$(git hash-object --no-filters -- "$CONSUMER/${_ddk%:*}" 2>/dev/null)" || _ddh=""
+              pr_decide derivation-placeholder-ignored "$_ddk" "${_ddh:--}" script noop "the carrier file is git-ignored and untracked and its fence is the role files' placeholder command, refused by the allowlist on both sides"
+            else
+              say NOTE derivation-unassessable "$_ddk" "$_ddd"
+            fi ;;
           "SUMMARY${_T}"*)      say NOTE derivation-summary "_bmad-output/" "$_ddd" ;;
         esac
       done <<< "$dd_out"
@@ -4136,7 +4157,7 @@ for c in cmds:
     # caller that never ran the template scan (the fixture seam) keeps today's row.
     if [ -n "$hr_what" ] && [ "${TP_JSON_OWED:-0}" != 1 ]; then
       say WORKLIST settings-merge ".claude/settings.json" \
-        "${hr_what}Run the settings reconcile, which is the one program that owns this contract: \`t=\$(mktemp); p=\$(mktemp); git -C <dist> show \"${THEIRS}:templates/settings.json.template\" > \"\$t\"; git -C <dist> show \"${THEIRS}:templates/settings.json.template\" > \"\$p\"; reconcile/settings-merge.sh --consumer .claude/settings.json --template \"\$t\" --prior-template \"\$p\"\`. Re-run scripts/ai-dlc/validate-hook-registration.sh afterwards; it must exit 0 before delivery. A file this changes after the finish is recorded by moving your own edits aside, then ONE \`pull.sh record ${rec_cmd_args}-- <path>...\` naming every file this pull's rows had you edit (run it before deliver)."
+        "${hr_what}${tp_remedy_json}"
     fi
     if [ -n "$hr_dangle_local" ]; then
       say WORKLIST settings-local-dangling ".claude/settings.local.json" \
