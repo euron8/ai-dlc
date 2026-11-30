@@ -1,0 +1,8 @@
+# dispatch-story-probe: one end-to-end cell per distinct outcome. Each start is `FXCELL=<id> bash <subject>` in a fresh world; the subject ends the shell with exit and starts its siblings itself, so no in-process drive can stand for it.
+e2e core/scripts/dispatch-story.sh ds-rc3 why=the probe refusal ends the program with exit 3 after the sibling merge-review-shards.sh and suite-admission.sh starts, which a drive inside the fixture shell would end
+e2e core/scripts/dispatch-story.sh ds-rc0 why=the admitting probe continues into the worktree add, the record write and the transition start, all real processes the started program owns
+e2e core/scripts/dispatch-story.sh ds-second why=the second dispatch of a sprint with a record present skips the probe, observed only as a started program
+e2e core/scripts/dispatch-story.sh ds-unset why=the probe-unset control must be byte-compared as a started program against the empty-probe start
+e2e core/scripts/dispatch-story.sh ds-empty why=the empty-probe twin of ds-unset, a started program on the same input
+e2e core/scripts/dispatch-story.sh ds-partition why=a record with no dispatch key still probes, observed as a started program
+e2e core/scripts/dispatch-story.sh ds-stale-wt why=a standing worktree reaches the probe refusal before its own refusal, observed as a started program

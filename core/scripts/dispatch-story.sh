@@ -10,6 +10,10 @@
 #                         starts before the predecessor merges and gates.
 #
 # 1. `gh auth status` must succeed (HARD_BLOCK otherwise: exit 2, nothing created).
+# 1b. When AI_DLC_SUITE_ADMISSION_PROBE is non-empty and no `s<N>-*` lead record carries a `dispatch:` key yet
+#    (merge-review-shards.sh --sprint-dispatched <N> exits 1), `suite-admission.sh --probe-only` runs, its output on stderr:
+#    rc 3 refuses (exit 3, nothing created), any other non-zero rc is a PROBE-ERROR (exit 2). With the probe unset
+#    nothing runs and nothing is printed.
 # 2. `git worktree add <repo>-s<N>-story-<index> -b dev/sprint-<N>/story-<index> <base sha>`.
 # 3. `merge-review-shards.sh --record-dispatch <name> <base sha>` (a re-dispatch keeps the first value).
 # 4. The dispatch transition row, through story-transition.sh --no-seam: ready-for-dev->in-progress, one --activity line.
@@ -19,7 +23,8 @@
 # 5. The brief skeleton on stdout, opening with the `Deliverable: <path>` line the dispatch guard requires, then
 #    the worktree line and the standing lines. The lead appends the story's route and delta and sends it.
 #
-# exit 0 dispatched (the brief follows the `BRIEF:` line); 2 refused, nothing created past the failing step.
+# exit 0 dispatched (the brief follows the `BRIEF:` line); 2 refused for auth, usage or a probe error, nothing created past
+# the failing step; 3 capacity refused by the declared admission probe, nothing created.
 set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 refuse() { printf 'dispatch-story.sh: %s\n' "$*" >&2; exit 2; }
@@ -45,6 +50,23 @@ gh auth status > /dev/null 2>&1 < /dev/null || refuse "HARD_BLOCK: gh auth statu
 SHA="$(git --no-replace-objects rev-parse -q --verify "${BASE}^{commit}" 2> /dev/null < /dev/null)" \
   || refuse "<base> '$BASE' is not a commit in $(pwd); nothing created"
 TOP="$(git rev-parse --show-toplevel 2> /dev/null < /dev/null)" || refuse "$(pwd) is not in a git repository"
+# The admission probe runs only when the consumer declares one, and only on the sprint's first dispatch; it sits before the
+# existing-worktree refusal so a stale worktree cannot route the lead past it.
+if [ -n "${AI_DLC_SUITE_ADMISSION_PROBE:-}" ]; then
+  SA="$SELF_DIR/suite-admission.sh"
+  [ -f "$SA" ] || refuse "AI_DLC_SUITE_ADMISSION_PROBE is declared and suite-admission.sh is not beside this program ($SELF_DIR); nothing created"
+  bash "$MRS" --sprint-dispatched "$N" < /dev/null; SD_RC=$?
+  case "$SD_RC" in
+    0) ;;
+    1) bash "$SA" --probe-only >&2 < /dev/null; PR_RC=$?
+       case "$PR_RC" in
+         0) ;;
+         3) printf 'REFUSED: the declared admission probe refuses a suite run now; report this to the operator before any dev dispatch. Nothing was created.\n' >&2; exit 3 ;;
+         *) printf 'dispatch-story.sh: PROBE-ERROR rc=%s from the declared admission probe; nothing created\n' "$PR_RC" >&2; exit 2 ;;
+       esac ;;
+    *) refuse "--sprint-dispatched failed (rc $SD_RC); nothing created" ;;
+  esac
+fi
 WT="${TOP}-s${N}-story-${IDX}"
 BR="dev/sprint-${N}/story-${IDX}"
 [ ! -e "$WT" ] || refuse "$WT exists; a rework re-dispatch reuses it and runs only: bash $MRS --record-dispatch $NAME $SHA"

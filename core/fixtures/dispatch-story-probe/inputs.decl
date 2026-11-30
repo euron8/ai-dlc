@@ -1,0 +1,10 @@
+# dispatch-story-probe runs dispatch-story.sh and the siblings it starts, in the layout it finds.
+!core/scripts/dispatch-story.sh
+core/scripts/merge-review-shards.sh
+core/scripts/story-transition.sh
+core/scripts/suite-admission.sh
+core/scripts/snapshot-update.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/world.sh
