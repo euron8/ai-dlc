@@ -19,6 +19,25 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1294.0] - 2026-11-30
+
+### A retro no longer stops on a false HARD_BLOCK when hooks have left the state log dirty (BL-1189)
+
+- For every consumer running a retro: `retro-open.sh` (retro Step 1) no longer reads hook-written state-log dirt as a carry conflict. With HEAD on the sprint branch it commits the tracked dirt under the state dir as one `chore(s<N>): bookkeeping before retro carry` commit, prints a `BOOKKEEPING <sha> <k> path(s)` line, and carries that commit with the sprint.
+- It refuses only other tracked dirt at a path `origin/main` changes (and state-dir dirt when HEAD is not the sprint branch): one `CARRY: HARD_BLOCK dirty` line and a `DIRTY <path>` line per path, exit 2, with nothing committed, filed or moved. A retro branch that cannot be cut stops with `CARRY: HARD_BLOCK landing`, exit 2, before any pick.
+- Step 1 no longer checks out or fast-forwards local `main`; `retro-close.sh land` still fast-forwards it after the merge.
+- When the sprint landed by fast-forward, the bookkeeping commit alone is carried, and the CARRY line names the sprint tip from before that commit.
+
+### A gate's REMEDY line names every failing line of a legacy check (BL-1189)
+
+- For every lead running a gate through `gate-run.sh`: when a legacy check fails on several lines, its one REMEDY line now lists each failing line, in output order, joined with ` | `. Before, it named only the first, so a check failing two escalations surfaced the second only on the next gate run. The lead now fixes every failing escalation in one pass. The exit code and every other row are unchanged.
+
+### The escalation check reads the transcripts once per run, not once per escalation (BL-1189)
+
+- For every consumer whose gates run `validate-escalation-resolution.sh`: it used to start one `validate-steering-budget.sh --cite` per escalation entry, and each start parsed the whole transcript corpus. It now sends every citation in one `--cite-batch` call, so a run starts 1 bash and 1 node process instead of N of each. In sprint 324 the check had 18 entries against about 2.2 GB of transcripts.
+- Verdicts and output are unchanged: each answer is what the single `--cite` form prints for that quote, and an entry whose answer is missing or malformed fails as `could not be verified`.
+- Action for consumers: none.
+
 ## [0.1293.0] - 2026-11-30
 
 ### A held story is released to the lead the moment its predecessor's work exists, and the two sprint-status views stay in step (BL-1186)

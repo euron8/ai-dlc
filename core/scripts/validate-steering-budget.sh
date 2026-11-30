@@ -136,6 +136,11 @@
 #       Print ONLY the total violation count (A+B+C+D) as a bare integer, exit 0.
 #       gate-validation.md Check 25 needs an integer to compare against the count
 #       the previous gate recorded; it must not have to grep one out of prose.
+#   core/scripts/validate-steering-budget.sh (--transcript PATH | --dir PATH) --cite-batch ROWS [--since ISO]
+#       The --cite question for many quotes over ONE read of the corpus. ROWS is newline-separated
+#       `<index><TAB><authorized-at><TAB><quote>` rows; each pair is answered as the single form
+#       below answers it alone. Exit 0 with framed answers on stdout (see the batch arm of the
+#       --cite block), or 1 with nothing answered.
 #   core/scripts/validate-steering-budget.sh (--transcript PATH | --dir PATH) --cite "SUBSTR" [--since ISO] [--authorized-at ISO]
 #       PROVENANCE-CITATION query mode. Asks a different question from the checks
 #       above: not "did the lead mishandle operator messages?" but "did a GENUINE
@@ -239,6 +244,13 @@ AUTH_AT=""
 # to node as an explicit assignment on the invocation line so an inherited AI_DLC_ACC is
 # overwritten. See the NOMATCH-TRANSCRIPT-PRUNED note in the --cite block for what it accepts.
 ACC=0
+# --cite-batch ROWS: many --cite pairs over one corpus read. It sets CITE_SET, so every mode test
+# below that keys on --cite (the derived corpus directory, the corpus requirement) applies to it;
+# CITE_ONE and AUTH_SEEN say whether --cite or --authorized-at was ALSO passed, which it refuses.
+CITE_BATCH=0
+CITE_ROWS=""
+CITE_ONE=0
+AUTH_SEEN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -246,13 +258,22 @@ while [ $# -gt 0 ]; do
     --dir)        DIR="${2:-}"; shift 2 ;;
     --quiet)      QUIET=1; shift ;;
     --count)      COUNT=1; shift ;;
-    --cite)       CITE="${2:-}"; CITE_SET=1; shift 2 ;;
+    --cite)       CITE="${2:-}"; CITE_SET=1; CITE_ONE=1; shift 2 ;;
+    --cite-batch) CITE_ROWS="${2:-}"; CITE_SET=1; CITE_BATCH=1; shift 2 ;;
     --since)      SINCE="${2:-}"; shift 2 ;;
-    --authorized-at) AUTH_AT="${2:-}"; shift 2 ;;
+    --authorized-at) AUTH_AT="${2:-}"; AUTH_SEEN=1; shift 2 ;;
     --accept-captured) ACC=1; shift ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
   esac
 done
+
+# --cite-batch CARRIES EACH PAIR'S OWN BOUND IN ITS ROW, so a run-wide --authorized-at would be a
+# second bound on the same pair, and --accept-captured's window needs one. A --cite beside it is a
+# second question the batch would not answer. All three are refused, before anything is read.
+if [ "$CITE_BATCH" -eq 1 ] && { [ "$CITE_ONE" -eq 1 ] || [ "$AUTH_SEEN" -eq 1 ] || [ "$ACC" -eq 1 ]; }; then
+  echo "FAIL: --cite-batch carries each pair's authorized-at in its row, and takes no --cite, --authorized-at or --accept-captured beside it" >&2
+  exit 1
+fi
 
 say(){ [ "$QUIET" -eq 1 ] || printf '%s\n' "$*"; }
 
@@ -407,7 +428,7 @@ SB_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 SB_ROOT="${SB_ROOT:-/nonexistent}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 
-AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" node <<'NODE'
+AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" node <<'NODE'
 const fs = require("fs"), path = require("path");
 const TH = +process.env.AI_DLC_TH, BUDGET = +process.env.AI_DLC_B;
 const MAX_BEATS = +process.env.AI_DLC_MB;
@@ -418,6 +439,9 @@ const COUNT = process.env.AI_DLC_C === "1";
 // as MATCH. The block must be reached for every needle so the floor below can refuse it.
 const CITE = process.env.AI_DLC_CITE_SET === "1";
 const CITE_TEXT = process.env.AI_DLC_CITE || "";
+// --cite-batch: the rows, and whether the flag was passed. See the batch arm of the --cite block.
+const CITE_BATCH = process.env.AI_DLC_CITE_BATCH === "1";
+const CITE_ROWS = process.env.AI_DLC_CITE_ROWS || "";
 const SINCE = process.env.AI_DLC_SINCE || "";
 const AUTH_AT = process.env.AI_DLC_AUTH_AT || "";
 // Set only from argv: the bash side assigns AI_DLC_ACC on the node invocation line itself.
@@ -877,6 +901,47 @@ const files = one ? [one]
 // The machine notarizes provenance; the human owns meaning.
 if (CITE) {
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  // THE CORPUS, READ ONCE PER PROCESS AND ONLY WHEN A PAIR NEEDS IT. `files` is already [one] for
+  // --transcript and the since-bounded directory listing for --dir, so this needs no second
+  // assembly. A needle refused before any record is read (NOMATCH-SHORT, an unparseable
+  // --authorized-at) never triggers the read. askIds is built over EVERY record before any
+  // record's citable text is taken, and each record's citableOperatorText -- the one predicate,
+  // called here and nowhere else in this block -- is computed once; `cands` keeps the records it
+  // accepts, in corpus order. Nothing in the memo depends on a pair's needle or bound.
+  let citeMemo = null;
+  const citeCorpus = () => {
+    if (citeMemo) return citeMemo;
+    const recs = [];
+    for (const f of files) {
+      try {
+        const got = fs.readFileSync(f, "utf8").split("\n").filter(Boolean)
+          .map(l => { try { return JSON.parse(l); } catch { return null; } })
+          .filter(Boolean).filter(r => !r.isSidechain);
+        for (const r of got) recs.push(r);
+      } catch { /* an unreadable member is not a verdict; the count below shows the scan */ }
+    }
+    // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
+    // result text: any subagent can emit a string that looks like an answer block, and only the
+    // tool_use it replies to says what actually asked the operator.
+    const askIds = new Set();
+    for (const r of recs) {
+      const c = r.message?.content;
+      if (!Array.isArray(c)) continue;
+      for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") askIds.add(b.id);
+    }
+    const cands = [];
+    for (const r of recs) {
+      const txt = citableOperatorText(r, askIds);
+      if (txt) cands.push([r, txt]);
+    }
+    citeMemo = { count: recs.length, askIds, cands };
+    return citeMemo;
+  };
+  // ONE PAIR'S ANSWER. `console` and `process` are PARAMETERS: the single form passes the real
+  // ones, so every verdict below is printed and every exit taken exactly as before; --cite-batch
+  // passes a sink that buffers this pair's stdout and stderr and an `exit` that ends only this
+  // pair. The verdict literals stay on these lines, which is where I117 reads the set from.
+  const citePair = (CITE_TEXT, AUTH_AT, console, process) => {
   const needle = norm(CITE_TEXT);
   // NOMATCH-SHORT: A PROPERTY OF THE NEEDLE, SO IT IS DECIDED BEFORE ANY RECORD IS READ. It
   // pre-empts NOMATCH-NO-RECORDS and the pruned-transcript diagnosis, both of which are facts
@@ -921,17 +986,8 @@ if (CITE) {
   // S290 fabrication, while the operator said them a fortnight from the stated authorization is
   // a citation pointed at the wrong turn. Counted so the diagnostic can say which.
   let outsideWindow = 0;
-  // THE CORPUS, not one file. `files` is already [one] for --transcript and the
-  // since-bounded directory listing for --dir, so this needs no second assembly.
-  let recs = [];
-  for (const f of files) {
-    try {
-      recs = recs.concat(
-        fs.readFileSync(f, "utf8").split("\n").filter(Boolean)
-          .map(l => { try { return JSON.parse(l); } catch { return null; } })
-          .filter(Boolean).filter(r => !r.isSidechain));
-    } catch { /* an unreadable member is not a verdict; the count below shows the scan */ }
-  }
+  // THE CORPUS, not one file: citeCorpus() above, shared by every pair of one process.
+  const { count: nrecs, askIds, cands } = citeCorpus();
   // THE TWO NOMATCHES CARRY DIFFERENT STDOUT TOKENS AND THE SAME EXIT CODE, and the split is
   // load-bearing exactly once -- on the convergence gate's --cycle-state path.
   //
@@ -961,18 +1017,9 @@ if (CITE) {
   // stdout to /dev/null, so a new exit tier would change four programs' behaviour to give one
   // of them a distinction. The token is additive: a reader that does not look for it cannot
   // see it, and `NOMATCH` stays the prefix so a `case NOMATCH*` reader is unmoved.
-  if (!recs.length) {
+  if (!nrecs) {
     console.error(`NOMATCH (0 records across ${files.length} transcript(s) from ${CORPUS_ID})`);
     console.log(files.length ? "NOMATCH-NO-RECORDS" : "NOMATCH"); process.exit(2);
-  }
-  // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
-  // result text: any subagent can emit a string that looks like an answer block, and only the
-  // tool_use it replies to says what actually asked the operator.
-  const askIds = new Set();
-  for (const r of recs) {
-    const c = r.message?.content;
-    if (!Array.isArray(c)) continue;
-    for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") askIds.add(b.id);
   }
   // A DISPOSITION-SHAPED QUOTE VERIFIES ONLY AS ONE WHOLE AskUserQuestion ANSWER. A quote like
   // `Strike LR-S7-2` names an operator choice among options the LEAD wrote, so the substring test
@@ -989,9 +1036,7 @@ if (CITE) {
   const carriesQuote = (r, txt) => DISPOSITION
     ? askUserQuestionAnswerList(r, askIds).some(a => unbadge(norm(a)) === dispNeedle)
     : norm(txt).includes(needle);
-  for (const r of recs) {
-    const txt = citableOperatorText(r, askIds);
-    if (!txt) continue;
+  for (const [r, txt] of cands) {
     const ts = Date.parse(r.timestamp);
     if (!(ts >= sinceMs)) continue;
     const carries = carriesQuote(r, txt);
@@ -1092,6 +1137,66 @@ if (CITE) {
     }
   }
   console.log("NOMATCH"); process.exit(2);
+  };
+  if (!CITE_BATCH) {
+    citePair(CITE_TEXT, AUTH_AT, console, process);
+  } else {
+    // --cite-batch: N pairs, one corpus read. Each row is `<index><TAB><authorized-at><TAB><quote>`,
+    // the timestamp BEFORE the quote because a quote may itself hold a tab; an empty timestamp is
+    // "no bound", exactly as an empty --authorized-at is, and a row with no timestamp COLUMN is
+    // refused with the whole batch (exit 1, nothing answered), as is a repeated or non-decimal
+    // index. Every pair runs citePair with its own needle and bound, so one pair's refusal or
+    // verdict never touches another's and no pair stops the others.
+    //
+    // THE FRAMING, on stdout, one frame per row in row order and then the line `END`:
+    //   `<index><TAB><rc><TAB><o><TAB><e>` then <o> lines of that pair's stdout and <e> lines of
+    //   its stderr, byte for byte what the single form prints for that quote alone (each console
+    //   write ends in a newline, so a count of newlines is a count of lines).
+    // rc is the single form's exit: 0 MATCH, 2 NOMATCH, 1 a refusal or a crash of that pair.
+    const util = require("util");
+    const pairs = [];
+    const seen = new Set();
+    const rows = CITE_ROWS.split("\n");
+    if (rows.length && rows[rows.length - 1] === "") rows.pop();
+    for (const row of rows) {
+      const t1 = row.indexOf("\t");
+      const t2 = t1 < 0 ? -1 : row.indexOf("\t", t1 + 1);
+      const idx = t1 < 0 ? "" : row.slice(0, t1);
+      if (t2 < 0 || !/^[0-9]+$/.test(idx) || seen.has(idx)) {
+        console.error(`FAIL: --cite-batch row ${rows.indexOf(row) + 1} is not <index><TAB><authorized-at><TAB><quote> under a fresh decimal index; refusing the whole batch rather than answering a pair it cannot name`);
+        process.exit(1);
+      }
+      seen.add(idx);
+      pairs.push([idx, row.slice(t1 + 1, t2), row.slice(t2 + 1)]);
+    }
+    const PAIR_EXIT = Symbol("pair-exit");
+    const lines = (s) => s.split("\n").length - 1;
+    let frames = "";
+    for (const [idx, at, quote] of pairs) {
+      let out = "", err = "", rc = 1;
+      const sink = {
+        log: (...a) => { out += util.format(...a) + "\n"; },
+        error: (...a) => { err += util.format(...a) + "\n"; },
+      };
+      const pairProcess = { env: process.env, exit: (c) => { throw { [PAIR_EXIT]: c }; } };
+      try {
+        citePair(quote, at, sink, pairProcess);
+      } catch (e) {
+        if (e && Object.prototype.hasOwnProperty.call(e, PAIR_EXIT)) rc = e[PAIR_EXIT];
+        else err += `${(e && e.stack) || e}\n`;
+      }
+      frames += `${idx}\t${rc}\t${lines(out)}\t${lines(err)}\n` + out + err;
+    }
+    frames += "END\n";
+    // fd 1 directly, retried on EAGAIN, so a frame larger than the pipe buffer is never cut
+    // short by the exit below.
+    const buf = Buffer.from(frames, "utf8");
+    for (let o = 0; o < buf.length;) {
+      try { o += fs.writeSync(1, buf, o, buf.length - o); }
+      catch (e) { if (e.code !== "EAGAIN") throw e; }
+    }
+    process.exit(0);
+  }
 }
 
 const starv = [], steam = [], unbounded = [], wrongjoin = [];

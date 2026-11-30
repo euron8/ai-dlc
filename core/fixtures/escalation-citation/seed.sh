@@ -190,6 +190,15 @@ CITE_OFFSET='2026-07-11T20:00:00-07:00 | "reframe the AC as a class invariant"'
 : > "$ROOT/pending-space.md";    entry "$ROOT/pending-space.md"    S50-ITEM-13 RESOLVED "$CITE_SPACE"
 : > "$ROOT/pending-offset.md";   entry "$ROOT/pending-offset.md"   S50-ITEM-14 RESOLVED "$CITE_OFFSET"
 
+# --- one run, several citations: each entry gets its OWN answer (BL-1189 item 5b) -------------------
+# The validator asks every citation of a run in one batch query. MATCH first, then two NOMATCHes
+# whose sibling reports differ (nothing carried the words; the words were said outside the window),
+# so an answer taken from another entry's row reads as a wrong verdict or a wrong report.
+: > "$ROOT/batch-order.md"
+entry "$ROOT/batch-order.md" S50-BATCH-1 RESOLVED "$CITE_REAL"
+entry "$ROOT/batch-order.md" S50-BATCH-2 RESOLVED "$CITE_FAKE"
+entry "$ROOT/batch-order.md" S50-BATCH-3 RESOLVED "$CITE_BEFORE"
+
 # --- the citation FLOOR is a property of the NORMALISED needle ---------------------------------
 # Every caller measured the raw bash `${#quote}` against 12 while the predicate collapses
 # whitespace and trims before matching. So `"          yes"` (13 raw, 3 normalised) and twelve

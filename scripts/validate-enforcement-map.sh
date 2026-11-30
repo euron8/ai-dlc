@@ -4428,33 +4428,72 @@ i109_join() { # <file> -> the file with backslash-continuations folded onto one 
 # USAGE block writes `--cite "SUBSTR"` in a comment, so the `bash` conjunct is what separates
 # a command from a description of one.
 i109_re='bash .*--cite'
+# THE BATCH FORM CARRIES THE BOUND IN ITS ROWS, NOT ON ITS COMMAND LINE. `--cite-batch "$V"` asks
+# the --cite question once per row of V, each row `<index><TAB><authorized-at><TAB><quote>`, and
+# refuses a run-wide --authorized-at -- so for a call line carrying `--cite-batch` the emission
+# site is the line that WRITES each row. The batch call is bound when every assignment to V in
+# its file is either the empty initialiser `V=""` or the row writer
+#     V="$V$(printf '%s\t%s\t%s' "<index>" "$(cite_ts "$X")" "$(cite_quote "$X")")..."
+# with ONE variable X in both, and at least one writer exists. A writer that passes `""` or any
+# other value for the bound, a quote taken from a different field than its timestamp, or a
+# second way of filling V, is unbound. A line carrying a plain `--cite` beside `--cite-batch`
+# still faces the `--authorized-at` test above.
+i109_batch_ok() { # <call line> <joined file text> -> 0 when the call's rows are written as above
+  local v l n=0 init wre
+  [[ "$1" =~ --cite-batch[[:space:]]+\"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\" ]] || return 1
+  v="${BASH_REMATCH[1]}"
+  init='(^|[;[:space:]])'"$v"'=""([;[:space:]]|$)'
+  wre='^[[:space:]]*'"$v"'="\$'"$v"'\$\(printf '"'"'%s\\t%s\\t%s'"'"' "[^"]*" "\$\(cite_ts "\$([A-Za-z_][A-Za-z0-9_]*)"\)" "\$\(cite_quote "\$([A-Za-z_][A-Za-z0-9_]*)"\)"\)'
+  while IFS= read -r l; do
+    [[ "$l" =~ (^|[;[:space:]])$v= ]] || continue
+    case "${l#"${l%%[![:space:]]*}"}" in '#'*) continue ;; esac
+    if [[ "$l" =~ $wre ]]; then
+      [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || return 1
+      n=$((n + 1)); continue
+    fi
+    [[ "$l" =~ $init ]] || return 1
+    # The initialiser line must not ALSO fill V another way.
+    [ "$(printf '%s\n' "$l" | grep -oE "(^|[;[:space:]])$v=" | wc -l)" -eq 1 ] || return 1
+  done <<EOF
+$2
+EOF
+  [ "$n" -ge 1 ]
+}
 
 # THE CORPUS. A POSITIVE CONTROL FIRST: an arm that found no call sites at all reports no
 # unbound ones, and that silence is what a renamed flag or a moved caller looks like.
 i109_sites=''
 i109_unbound=''
+i109_unrowed=''
 # NO `--` BEFORE THE PATTERN. It terminates option parsing, so the `--exclude-dir` that
 # follows the path is read as a FILE to search and the fixtures come back in the corpus --
 # measured, on this arm's own first run: fifteen deliberately-unbound calls inside the
 # batteries, reported as offenders.
 for i109_f in $(grep -rlE "$i109_re" "$REPO_ROOT/core" 2>/dev/null --exclude-dir=fixtures); do
+  i109_txt="$(i109_join "$i109_f")"
   while IFS= read -r i109_line; do
     case "$i109_line" in *--cite*) : ;; *) continue ;; esac
     case "$i109_line" in *bash*) : ;; *) continue ;; esac
     i109_rel="${i109_f#"$REPO_ROOT"/}"
     i109_sites="$i109_sites $i109_rel"
+    i109_one="${i109_line//--cite-batch/}"
+    if [ "$i109_one" != "$i109_line" ]; then
+      i109_batch_ok "$i109_line" "$i109_txt" || i109_unrowed="$i109_unrowed $i109_rel"
+    fi
+    case "$i109_one" in *--cite*) : ;; *) continue ;; esac
     case "$i109_line" in
       *--authorized-at*) : ;;
       *) i109_unbound="$i109_unbound $i109_rel" ;;
     esac
   done <<EOF
-$(i109_join "$i109_f")
+$i109_txt
 EOF
 done
 if [ -z "${i109_sites// /}" ]; then
   err "I109 found ZERO \`--cite\` call sites under core/. Four programs ask that question and the arm located none of them, so its clean line is about a corpus it never read -- the flag was renamed, the callers moved, or this grammar stopped spelling a call."
 fi
 [ -z "${i109_unbound// /}" ] || err "I109 call site(s) ask \`validate-steering-budget.sh --cite\` without passing \`--authorized-at\`:${i109_unbound}. An unbounded citation query scans the project's ENTIRE session history, so any twelve-character phrase the operator ever typed verifies a record filed at any moment -- with the same exit codes, the same output and no second piece of evidence anywhere. Pass the flag on every call, with an empty value where the record carries no parseable timestamp; \`cite_ts()\` beside \`cite_quote()\` is what derives it."
+[ -z "${i109_unrowed// /}" ] || err "I109 call site(s) ask \`validate-steering-budget.sh --cite-batch \"\$V\"\` where V is not filled only by the row writer \`V=\"\$V\$(printf '%s\\t%s\\t%s' \"<index>\" \"\$(cite_ts \"\$X\")\" \"\$(cite_quote \"\$X\")\")...\"\` (and the empty initialiser \`V=\"\"\`):${i109_unrowed}. The batch form carries each citation's bound in its row, so a row written with an empty or foreign timestamp is an unbounded citation query with the same exit codes and the same silence as a bounded one. Write every row with \`cite_ts\` of the same authline the quote comes from."
 
 # --- I50: every scripts/ai-dlc/<script> a shipped file names is one core actually ships ---
 #

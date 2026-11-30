@@ -233,10 +233,13 @@ def first_line(out, pats):
     return 1, ""
 
 
+LEGACY_BAD = r"FAIL|ERROR|REFUSED|OVER|BLOCK|VIOLATION"
+
+
 def classify_legacy(out, rc, row, token):
     """-> (res, reason, line, msg). SKIP only for a reason this row declared."""
     ok = r"ok|OK|PASS|WARN|warn"
-    bad = r"FAIL|ERROR|REFUSED|OVER|BLOCK|VIOLATION"
+    bad = LEGACY_BAD
     if rc == 0:
         reason = None
         if token in out:
@@ -477,6 +480,11 @@ def cmd_arms(argv, root):
                     res, reason, n, msg = classify_legacy(out, rc, r, token)
                     ev = "reason=" + reason if res == "SKIP" else cite(of, n)
                     m = msg[:140] if res != "FAIL" or not reason else ("%s %s" % (reason, msg))[:160]
+                    if res == "FAIL" and reason.startswith("rc="):
+                        # every failing line, in output order, each capped; one REMEDY line still carries them all
+                        bl = [l.strip() for l in out.split("\n") if re.match(r"^\s*(%s)" % LEGACY_BAD, l)]
+                        if bl:
+                            m = " | ".join(("%s %s" % (reason, l))[:160] if i == 0 else l[:160] for i, l in enumerate(bl))
                     sub.append((res, "-", ev, m))
             if r["count"] == "native":
                 declared = [rid] + [x["id"] for x in rows if x["kind"] == "multi" and x["arm"] == "@" + rid]

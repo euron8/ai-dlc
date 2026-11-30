@@ -39,9 +39,9 @@ committed to) and `<N>` with the sprint number, and run, from the repository roo
 bash scripts/ai-dlc/retro-open.sh <sprint-branch> <N>
 ```
 
-`retro-open.sh` lands on the merged trunk, cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
-(the name MUST contain `sprint-<N>`; `scripts/ai-dlc/validate-mandatory-rules.sh` expects it), and
-carries onto it every sprint commit made after the sprint PR's head. The PR head comes from the
+`retro-open.sh` cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
+(the name MUST contain `sprint-<N>`; `scripts/ai-dlc/validate-mandatory-rules.sh` expects it) and
+carries onto it every sprint commit made after the sprint PR's head; it never moves local `main`. The PR head comes from the
 sprint-merge record `${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s<N>/sprint-pr-merge.txt`
 that deploy-validate Step 2 commits (`<PR number> <PR head sha> <squash sha>`); a sprint with no record
 derives it by tree match, then by one `gh pr list`. The script owns every refusal and prints one
@@ -53,9 +53,20 @@ at a path that `main` or `origin/main` tracks and `HEAD` does not, and exits 0. 
 `retro-close.sh land` therefore print an `ON-DISK <path>` line for each such path under a
 `HARD_BLOCK on-disk` line and move nothing.
 
-**Every `CARRY:` line is one of five outcomes, and four of them STOP.** Exit 0 (a count or `none`)
-continues to the next paragraph. Exit 2, `HARD_BLOCK on-disk`, STOPs before anything moved and
-files nothing: move each `ON-DISK` path aside and re-run the script. Exit 3 is
+**Tracked dirt under the state dir is committed on the sprint branch, and other tracked dirt that
+the trunk changes is refused.** First, any tracked change (working tree or index) at a path `origin/main`
+changes prints a `DIRTY <path>` line under a `HARD_BLOCK dirty` line, and nothing moves; a path under
+`${AI_DLC_STATE_DIR:-_bmad-output}/` is exempt only when HEAD is the sprint branch. Then, with HEAD
+on the sprint branch, `retro-open.sh` commits every tracked change under the state dir as one commit
+`chore(s<N>): bookkeeping before retro carry`, prints `BOOKKEEPING <sha> <k> path(s)`, and the carry
+takes that commit onto the retro branch.
+
+**Every `CARRY:` line is one of seven outcomes, and six of them STOP.** Exit 0 (a count or `none`)
+continues to the next paragraph. Exit 2 STOPs and files nothing: on `HARD_BLOCK on-disk` or
+`HARD_BLOCK dirty` nothing moved; move each `ON-DISK` path aside, commit each `DIRTY` path on the
+sprint branch (never stash), and re-run the script; on `HARD_BLOCK landing` the bookkeeping commit or
+the retro branch cut failed and no pick ran; resolve the git error the line names and re-run the
+script. Exit 3 is
 `HARD_BLOCK unresolved`, `HARD_BLOCK underivable` or `HARD_BLOCK conflict`: each files a Tier 1
 `HARD_BLOCK` in `docs/escalations/pending.md` carrying the line verbatim, and the retro STOPS. On
 `underivable` the operator supplies the sprint PR's head and merge commit
@@ -65,8 +76,7 @@ sprint tip that is on `origin/main` (the re-pointed state), and then runs
 `git cherry-pick --no-merges <sprint-tip> --not <pr-head> origin/main` on the retro branch. Never
 continue past a HARD_BLOCK line on a branch that holds only the trunk.
 
-If the fast-forward refuses because local `main` holds commits `origin/main` lacks, STOP and resolve
-that before branching.
+Step 1 leaves local `main` where it was; `retro-close.sh land` fast-forwards it in 7a-post.
 
 **Analyst dispatch binding — read once, applies to every dispatch in this
 file.** Where a step below says "dispatch an `analyst`", it means: the Agent

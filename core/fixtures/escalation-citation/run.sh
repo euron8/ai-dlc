@@ -748,6 +748,34 @@ else
   done
 fi
 
+# --- one run, three citations: every entry is judged on its OWN answer (BL-1189 item 5b) ---------
+# The citation queries of a run go out as one batch, and each entry takes its answer by index.
+# batch-order.md holds MATCH, then a fabrication, then a genuine quote cited three weeks off, in
+# that order. One run; the assertions read it:
+#   bo-verdicts  rc 1, `FAIL: 2 of 3 S50`, and no FAIL line names S50-BATCH-1 (an answer copied from
+#                the first row passes all three; one shifted by a row fails S50-BATCH-1)
+#   bo-order     the S50-BATCH-2 accusation, then the S50-BATCH-3 one, then the summary
+#   bo-report    each accusation carries its OWN sibling report: the window note follows the
+#                S50-BATCH-3 accusation and not the S50-BATCH-2 one
+echo
+echo "  -- one run, several citations: each entry is judged on its own answer --"
+BO_O="$(inproc_run "$VALIDATOR" ver_main --escalations "$ROOT/batch-order.md" --sprint 50 --transcript "$ROOT/real.jsonl" 2>&1)"; BO_RC=$?
+BO_FAILS="$(grep -E '^FAIL: ' <<<"$BO_O" | sed -E 's/^FAIL: \[(S50-BATCH-[0-9]+) .*/\1/; s/^FAIL: ([0-9]+ of [0-9]+ S50) .*/\1/')"
+BO_WANT="S50-BATCH-2
+S50-BATCH-3
+2 of 3 S50"
+if [ "$BO_RC" -eq 1 ] && grep -qF "FAIL: 2 of 3 S50" <<<"$BO_O" && ! grep -qF "S50-BATCH-1" <<<"$BO_O"; then
+  okf '%-30s MATCH, NOMATCH, NOMATCH in one run: rc 1, 2 of 3, the MATCH entry named nowhere' "batch-order.md (bo-verdicts)"
+else badf '%-30s rc=%s, want 1 with `FAIL: 2 of 3 S50` and S50-BATCH-1 unnamed:\n%s' "batch-order.md (bo-verdicts)" "$BO_RC" "$BO_O"; fi
+if [ "$BO_FAILS" = "$BO_WANT" ]; then
+  okf '%-30s the FAIL lines come in entry order, the summary last' "batch-order.md (bo-order)"
+else badf '%-30s FAIL lines were:\n%s\nwant:\n%s' "batch-order.md (bo-order)" "$BO_FAILS" "$BO_WANT"; fi
+BO_REP="$(awk '/^FAIL: \[S50-BATCH-2/ { s = 2 } /^FAIL: \[S50-BATCH-3/ { s = 3 } /^FAIL: [0-9]/ { s = 0 }
+  /cite: scanned/ { print s (index($0, "outside the +/-") ? "w" : "n") }' <<<"$BO_O" | tr -d '\n')"
+if [ "$BO_REP" = "2n3w" ]; then
+  okf '%-30s each accusation carries its own sibling report (window note on S50-BATCH-3 only)' "batch-order.md (bo-report)"
+else badf '%-30s sibling reports per accusation read %s, want 2n3w' "batch-order.md (bo-report)" "$BO_REP"; fi
+
 # --- the cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome ---------------------
 # The outcomes this fixture reaches are exit 0 (a verified citation), exit 1 (a finding) and exit 2 (a refusal). One
 # `FXCELL=<id> bash "$VALIDATOR"` start per outcome, each compared with the in-process call on the same input: stdout,
