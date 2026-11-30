@@ -1382,8 +1382,9 @@ else bad "GRS 3 rc=$GRC outputs=$GRS_N: $(grep -E '^(GATE-RESULT 24|GATE-RUN)' "
 #   GXA  armed ZA + unarmed ZU: exit 0, ZA is a script PASS with the script's examined count and evidence, ZU is exactly
 #        PENDING examined=- evidence=- lead (extension extensions/zx.md). control: GXO (the same ZA with no GATE_ARM).
 #   GXO  the same anchors with no GATE_ARM line: ZA reads PENDING lead, the script never runs.
-#   GXT  GATE_ARM placed before GATE_TYPES: exit 2, gate-slice names the order. control: GXA (GATE_TYPES first would pass).
-#   GXC  an armed id equal to the core row id 1: exit 2, names the core row. control: GXA.
+#   GXT/GXN/GXK/GXI  a refused GATE_ARM (order, no-match, count, indented) is a FAIL row for ZA citing the entry line, exit 1,
+#        never PENDING lead. GXU  the same line on a check the gate type does not select changes nothing. GXM  a well-formed
+#        armed check in a second entry still runs beside a refused one.#   GXC  an armed id equal to the core row id 1: exit 2, names the core row. control: GXA.
 GXL="$GRR/scripts/ai-dlc-local"; GXE="$GRR/.claude/skills/ai-dlc/extensions/zx.md"
 mkdir -p "$GXL" "$GRR/.claude/skills/ai-dlc/extensions" || { echo "FIXTURE BROKEN: gx extension dirs" >&2; exit 2; }
 printf '#!/usr/bin/env bash\necho "GATE-ARM ZA PASS examined=3 za:1 read three"\n' > "$GXL/za.sh"
@@ -1404,10 +1405,38 @@ if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT ZA PENDING examined=- evidence=- lead
   ok "GXO the same ZA with no GATE_ARM line stays a PENDING lead row (GXA's output differs)"
 else bad "GXO rc=$GRC: $(grep -E '^GATE-RESULT ZA' "$GRW/gxo.out" | tr '\n' ' ')"; fi
 
-gx_ext $'<!-- GATE_ARM: za.sh | native -->\n<!-- GATE_TYPES: planning -->'; gx_run gxt
-if [ "$GRC" = 2 ] && grep -q 'GATE_TYPES' "$GRW/gxt.out" && ! grep -q '^GATE-RESULT' "$GRW/gxt.out"; then
-  ok "GXT GATE_ARM before GATE_TYPES: exit 2, gate-slice names GATE_TYPES, no GATE-RESULT line"
-else bad "GXT rc=$GRC: $(head -3 "$GRW/gxt.out" | tr '\n' ' ' | cut -c1-300)"; fi
+gx_ref() { # <label> <reason> <za's extra lines>: a refused GATE_ARM is a FAIL row for ZA citing the entry line, never PENDING lead
+  gx_ext "$3"; gx_run "$1"
+  if [ "$GRC" = 1 ] && grep -q "^GATE-RESULT ZA FAIL examined=- evidence=extensions/zx.md:9 GATE_ARM line refused ($2); expected <!-- GATE_ARM: <arm> | native" "$GRW/$1.out" \
+     && ! grep -q '^GATE-RESULT ZA PENDING' "$GRW/$1.out" && grep -q '^GATE-RESULT ZU PENDING' "$GRW/$1.out" && grep -q '^GATE-RUN toy3 arms FAIL' "$GRW/$1.out"; then
+    ok "$1 refused GATE_ARM ($2): exit 1, ZA is a FAIL row citing extensions/zx.md:9 (not PENDING lead), ZU still runs, GATE-RUN FAIL"
+  else bad "$1 rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZU)|GATE-RUN)' "$GRW/$1.out" | tr '\n' ' ' | cut -c1-400)"; fi
+}
+gx_ref gxt order $'<!-- GATE_ARM: za.sh | native -->\n<!-- GATE_TYPES: planning -->'
+gx_ref gxn no-match '<!-- GATE_ARM za.sh | native -->'
+gx_ref gxk count '<!-- GATE_ARM: za.sh | lead -->'
+gx_ref gxi indented '  <!-- GATE_ARM: za.sh | native -->'
+
+# GXU: the same malformed line on a check the gate type does not select changes nothing: ZA carries GATE_TYPES: other, so toy3
+# (planning) plans it exactly as with no GATE_ARM line (control: the same entry without the line, byte-identical output).
+gx_ext $'<!-- GATE_TYPES: other -->\n<!-- GATE_ARM za.sh | native -->'; gx_run gxu1; GXU1C="$GRC"
+gx_ext '<!-- GATE_TYPES: other -->'; gx_run gxu2; GXU2C="$GRC"
+if [ "$GXU1C" = 0 ] && [ "$GXU2C" = 0 ] && grep -q '^GATE-RESULT ZU PENDING' "$GRW/gxu1.out" && ! grep -q 'GATE-RESULT ZA' "$GRW/gxu1.out" \
+   && ! cmp -s "$GRW/gxu1.out" "$GRW/gxa.out" && [ "$(grep '^GATE-RESULT' "$GRW/gxu1.out")" = "$(grep '^GATE-RESULT' "$GRW/gxu2.out")" ] \
+   && [ -n "$(grep '^GATE-RESULT' "$GRW/gxu1.out")" ]; then
+  ok "GXU a malformed GATE_ARM on a check toy3 does not select: exit 0, output identical to the same entry without the line"
+else bad "GXU rc1=$GXU1C rc2=$GXU2C: $(grep -E '^(GATE-RESULT|GATE-RUN)' "$GRW/gxu1.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXM: a refused check in one entry beside a well-formed armed check in a second entry: ZB still runs (PASS from its script).
+printf '#!/usr/bin/env bash\necho "GATE-ARM ZB PASS examined=2 zb:1 read two"\n' > "$GXL/zb.sh"
+GXE2="$GRR/.claude/skills/ai-dlc/extensions/zy.md"
+printf -- '---\nname: zy\nhooks: steps/gate-validation.md\ngate_types: [planning]\n---\n# zy\n\n<!-- CHECK_LOADED: ZB -->\n<!-- GATE_ARM: zb.sh | native -->\nZB text.\n' > "$GXE2"
+gx_ext '<!-- GATE_ARM za.sh | native -->'; gx_run gxm
+if [ "$GRC" = 1 ] && grep -q '^GATE-RESULT ZA FAIL examined=- evidence=extensions/zx.md:9 GATE_ARM line refused (no-match)' "$GRW/gxm.out" \
+   && grep -q '^GATE-RESULT ZB PASS examined=2 .*zb:1' "$GRW/gxm.out"; then
+  ok "GXM a refused ZA (zx.md) beside a well-formed armed ZB (zy.md): ZA FAIL, ZB a script PASS, exit 1"
+else bad "GXM rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZB)|GATE-RUN)' "$GRW/gxm.out" | tr '\n' ' ' | cut -c1-300)"; fi
+rm -f "$GXE2"
 
 gx_ext '<!-- GATE_ARM: za.sh | native -->' 1; gx_run gxc
 if [ "$GRC" = 2 ] && grep -q 'is a core row of toy3' "$GRW/gxc.out"; then
