@@ -184,7 +184,9 @@ not an AC that passed, and Check 31 will not silently score it clean.
 Every acceptance criterion MUST open with a header of
 the form `- **AC<n> (<tags>).**` or `- **AC<n> — <title>.**`, where `<n>` is
 a decimal ordinal optionally suffixed with one lowercase letter (`AC1`,
-`AC4a`). One AC per header. The header carries the AC; every following
+`AC4a`). One AC per header, and each label once per story. The AC's strategy
+id is `ST<N>-<epic>.<story>-AC<label>` (`ST324-1.3-AC2`, `ST324-1.3-AC3a`),
+named by its story and its own label. The header carries the AC; every following
 line up to the next AC header or the next markdown heading belongs to it.
 
 Each story file carries exactly one Acceptance Criteria section, opened by
@@ -204,8 +206,8 @@ at the next heading of any level); a deeper heading stays inside the section. An
 AC-form line anywhere else (`## Deferred ACs`, `## Dev Agent Record`, a
 restatement) is a record and mints no strategy id.
 `scripts/ai-dlc/strategy-rows.sh` refuses (exit 2) a story with no such section,
-with two (a heading and a label count as two), or with no acceptance criterion
-under it.
+with two (a heading and a label count as two), with no acceptance criterion
+under it, or with one AC label twice under it.
 
 A single declared form is what lets Check 31 read acceptance criteria
 without guessing. A story that declares acceptance criteria and presents
@@ -720,7 +722,7 @@ strategy.
 1. `/bmad-testarch-test-design` then select test strategy — risk-based test
    strategy for the sprint.
 
-   **The strategy's ids and its mapping table are script output.** Produce the section 1 id grammar's ids and the
+   **The strategy's ids and its mapping table are script output.** Produce the ids `ST<N>-<epic>.<story>-AC<label>` and the
    `| Strategy id | Case | Story id |` rows with
    `bash scripts/ai-dlc/strategy-rows.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --rows`
    and paste them verbatim; never type an id or a case letter.
@@ -793,8 +795,8 @@ strategy.
 
    **Bind every strategy case to a story row.** Run
    `bash scripts/ai-dlc/strategy-rows.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --bind`,
-   adding `--letters <story id>:AC<n>=<k>` for an acceptance criterion whose text names a case it does not letter. It writes each story's
-   `## Strategy Test IDs` table (Pre-Flight Checklist item (c)) from the acceptance criteria: the id, and
+   adding `--letters <story id>:AC<label>=<k>` for an acceptance criterion whose text names a case it does not letter. It writes each story's
+   `## Strategy Test IDs` table (Pre-Flight Checklist item (c)) from the acceptance criteria: the id `ST<N>-<epic>.<story>-AC<label>`, and
    one row per lettered case, `Kind` and `Resolves to` left empty for the dev, who fills them before QA handoff; an
    empty cell or a `test` node that does not resolve is refused by
    `scripts/ai-dlc/validate-handoff-evidence.sh --strategy` before gate 1

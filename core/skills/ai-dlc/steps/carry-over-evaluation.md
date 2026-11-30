@@ -236,6 +236,10 @@ the parts holding lines pass 2's repair changed, which the adversary reads first
 it needs. Every pass-1 CRITICAL and MAJOR must be named by a `source:` token of
 pass 1's repair record (`coe-repair-p1.md`); arm `P1J` refuses an unnamed one.
 
+A pass that stamps `EXIT_CONDITION_MET` with a MAJOR still open is not closed by the stamp: that MAJOR is closed on a
+record before Check 24 (`_gate-procedures.md`, "Every MAJOR the terminal MET pass leaves is closed on a record"; arm J3),
+by a repair, a deferral to requirements, or another pass.
+
 Before you stamp pass 2 or pass 3, or any pass one adversary wrote itself because the map reports the document SERIAL, run
 `scripts/ai-dlc/merge-adversarial-shards.sh --check-keys <pass file>`: stamp it on `KEYS-OK` or `KEYS-SKIP`; on `REFUSED`, have the
 adversary apply the remedy the refusal prints and run the check again.

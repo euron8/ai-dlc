@@ -53,6 +53,8 @@
 #       fence and run over a history the shipped capture hook wrote.
 #   (p) requirements-bookkeeping.sh --precheck class QUOTE over that same hook-written history: an attached quote
 #       whose cite lands on the next entry is reported; the cite on its own entry (split, quote-before-cite) is clean.
+#       In the same two runs, class ANSWERED: an open D-n heading an LR bullet names fires; the heading marked
+#       ANSWERED, a name failing a word bound (D-20, CD-2), and a D-n no heading carries are quiet.
 #
 # Usage: run.sh
 # Exit:  0 = every assertion holds (or subject not installed), 1 = a regression,
@@ -1067,10 +1069,15 @@ else
     echo "FIXTURE BROKEN: (p) the hook-written history lacks an answer line the worlds cite (18=$P18 next=$P18N 21=$P21 22=$P22)" >&2; exit 2
   fi
   P18E=$((P18N - 1)); P_CITE='_bmad-output/operator-answers-history.md'
-  p_world() { # <dir> <LR-S42-18 cite line> [<extra slot bullet>]
+  # ANSWERED (graph s324's pre-party shape): the PRD carries decision headings, the slot the answer-minted bullets.
+  # D-5's heading is ANSWERED in the near world and open in the offender world (the one ANSWERED line there); D-2 is
+  # open in both and named only as D-20 and CD-2 (word bounds); D-26 is named by a bullet but is no heading.
+  p_world() { # <dir> <LR-S42-18 cite line> <D-5 heading marker> [<extra slot bullet>]
     mkdir -p "$1/_bmad-output/planning-artifacts/s42" || { echo "FIXTURE ERROR: cannot create $1" >&2; exit 2; }
     cp "$O_H" "$1/$P_CITE"
-    printf '%s\n' '# PRD' '' 'Sprint 42 carries no locked bullet here.' > "$1/_bmad-output/planning-artifacts/prd.md"
+    printf '%s\n' '# PRD' '' 'Sprint 42 carries no locked bullet here.' '' \
+      '- **D-2 (LR-S42-21) — Which rows the select reads.** Question: organic rows only?' \
+      "- **D-5 (LR-S42-22) — Which keys move.$3** Question: migrate all seven keys?" > "$1/_bmad-output/planning-artifacts/prd.md"
     printf '%s\n' '<!-- LOCKED_REQUIREMENTS — DO NOT MODIFY DURING VALIDATION -->' \
       "- LR-S42-18 (lead interpretation): the cache is per tenant. Operator answer, \`$P_CITE:$2\` — \"Confirm LR-S42-18 (Recommended)\"." \
       "- LR-S42-21 (lead interpretation): both chains run. Operator answer, \`$P_CITE:$P21\` — \"Confirm LR-S42-21 … but only on Matic\"." \
@@ -1079,18 +1086,21 @@ else
     # ATTRIB (uncited attributions): the requests record is seeded by hand here -- the match is by content, so only the
     # words matter -- holding one phrase that is in NEITHER the answers history nor the slot's cites.
     printf '%s\n' '## 2026-01-01T00:00:00Z' '' 'please keep the retry budget at three attempts' > "$1/_bmad-output/operator-requests-history.md"
-    if [ -n "${3:-}" ]; then printf '%s\n' "$3" >> "$1/_bmad-output/planning-artifacts/s42/locked-requirements.md"
+    if [ -n "${4:-}" ]; then printf '%s\n' "$4" >> "$1/_bmad-output/planning-artifacts/s42/locked-requirements.md"
     else
       printf '%s\n' '- LR-S42-26 (lead interpretation): retries. Operator typed "keep the retry budget at three attempts".' \
         '- LR-S42-27 (lead interpretation): reserve. Operator answer: "Confirm LR-S42-23".' \
         '- LR-S42-28 (lead interpretation): note. A lead remark "zz unrecorded aside" with no attribution.' >> "$1/_bmad-output/planning-artifacts/s42/locked-requirements.md"
     fi
+    printf '%s\n' '- LR-S42-30 (item 3, D-5 key migration): operator answer, migrate all seven keys.' \
+      '- LR-S42-31 (D-20 follow-up): the CD-2 select filters organic rows.' \
+      '- LR-S42-32 (item 3, D-26 reach): operator answer, keep the reserve.' >> "$1/_bmad-output/planning-artifacts/s42/locked-requirements.md"
   }
-  p_world "$PROBE/p-near" "$P18E"
-  p_world "$PROBE/p-off" "$P18N" '- LR-S42-29 (lead interpretation): cap. Operator answer: "zz never recorded phrase".'
+  p_world "$PROBE/p-near" "$P18E" ' ANSWERED: migrate all seven.'
+  p_world "$PROBE/p-off" "$P18N" '' '- LR-S42-29 (lead interpretation): cap. Operator answer: "zz never recorded phrase".'
   p_out="$(AI_DLC_PROJECT_ROOT="$PROBE/p-near" FXCELL=p-quote-near bash "$P_RB" --precheck 42 2>&1)"; p_rc=$?
-  if [ "$p_rc" -eq 0 ] && grep -qxF 'PRECHECK clean' <<<"$p_out" && ! grep -q '^PRECHECK QUOTE\|^PRECHECK ATTRIB' <<<"$p_out"; then
-    ok "(p) QUOTE near-miss: an entry-end cite, a split quote and a quote-before-cite, each on its own entry, read PRECHECK clean; ATTRIB near-misses (requests-history-only quote, answers-history quote, unattributed quote) too"
+  if [ "$p_rc" -eq 0 ] && grep -qxF 'PRECHECK clean' <<<"$p_out" && ! grep -q '^PRECHECK QUOTE\|^PRECHECK ATTRIB\|^PRECHECK ANSWERED' <<<"$p_out"; then
+    ok "(p) QUOTE near-miss: an entry-end cite, a split quote and a quote-before-cite, each on its own entry, read PRECHECK clean; ATTRIB near-misses (requests-history-only quote, answers-history quote, unattributed quote) too; ANSWERED near-misses (D-5 heading ANSWERED, open D-2 named only as D-20 and CD-2, foreign D-26) too"
   else bad "(p) QUOTE near-miss: want rc 0 and PRECHECK clean with no QUOTE line; got rc $p_rc: $(tr '\n' ' ' <<<"$p_out")"; fi
   p_out="$(AI_DLC_PROJECT_ROOT="$PROBE/p-off" FXCELL=p-quote-off bash "$P_RB" --precheck 42 2>&1)"; p_rc=$?
   p_want="PRECHECK QUOTE _bmad-output/planning-artifacts/s42/locked-requirements.md:2 \"Confirm LR-S42-18 (Recommended)\" is not in the operator-answers-history.md entry holding :$P18N"
@@ -1103,6 +1113,11 @@ else
   if grep -qxF -- "$p_wa" <<<"$p_out" && [ "$p_na" -eq 1 ]; then
     ok "(p) ATTRIB offender: an uncited operator-answer quote in neither record is reported, and only it"
   else bad "(p) ATTRIB offender: want exactly '$p_wa'; got $p_na ATTRIB line(s): $(tr '\n' ' ' <<<"$p_out")"; fi
+  p_wn="PRECHECK ANSWERED _bmad-output/planning-artifacts/prd.md:6 D-5 is named by LR-S42-30 (_bmad-output/planning-artifacts/s42/locked-requirements.md:7) and its heading carries no ANSWERED"
+  p_nn="$(grep -c '^PRECHECK ANSWERED' <<<"$p_out")" || p_nn=0
+  if grep -qxF -- "$p_wn" <<<"$p_out" && [ "$p_nn" -eq 1 ]; then
+    ok "(p) ANSWERED offender: an open D-5 heading whose D-5 an LR bullet names is reported, and only it"
+  else bad "(p) ANSWERED offender: want exactly '$p_wn'; got $p_nn ANSWERED line(s): $(tr '\n' ' ' <<<"$p_out")"; fi
 fi
 
 

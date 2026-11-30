@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1290.0] - 2026-11-30
+
+### Planning steps stop re-deriving what the sprint already decided: stable strategy ids, a generated repair brief, an answered-decision precheck (BL-1175)
+
+- Strategy ids are now `ST<N>-<epic>.<story>-AC<label>`, so adding or removing an acceptance criterion no longer renumbers other stories' ids; `strategy-rows.sh` refuses a story that repeats an AC label, and `--check` reads PENDING on tables bound under the older numbering. (BL-1175)
+- A MET pass with an open MAJOR closes it on a record before Check 24, and a single-remediator SPEC repair renders before `--mark-repair`. (BL-1175)
+- The lead generates a single repair remediator's brief with `gen-round-briefs.sh --round repair-single`; it closes with `--mark-repair` and, for a SPEC subject, tells the remediator to re-render SPEC.md before marking. (BL-1175)
+- The requirements precheck reports a decision heading still open after its answer was locked as a requirement (PRECHECK ANSWERED), and runs once more between authoring and the review round; decision entries record each option's derived reach. (BL-1175)
+- Partial: BL-1175 stays open; plan items 8a, 8c and 8f are not in this release.
+
 ## [0.1289.0] - 2026-11-29
 
 ### The snapshot trims itself to its budget at write, and the owed-derivations check no longer holds up a resume (BL-819)

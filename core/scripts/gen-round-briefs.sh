@@ -5,6 +5,7 @@
 #          --pass <M> --shard-dir <dir> --map <file> --out-dir <dir> [--role-file <path>] [--focus <file>]
 #          [--gated <file>] [--subject-dir <dir>] [--doc <path>] [--findings-dir <dir>] [--step-label <step file>]
 #          [--procedures-file <path>] [--prior <path>]...
+#        gen-round-briefs.sh --round repair-single ... (the one serial remediator's brief; SINGLE REMEDIATOR below)
 #
 # The lead used to write this program fresh every sprint; one hand-written line carried the wrong header flag into a
 # repair round and stalled it. The round KIND decides the flag, here, and nowhere else:
@@ -56,12 +57,62 @@
 # Exit: 0 written, 2 usage or an unreadable input, 3 a refusal (empty map, ordinal gap, provenance region absent or naming no skill; a repair
 # run whose cross.txt token is also listed in a part's <ordinal>.txt; with --plan-file: no LANE-ARTIFACT line in the plan,
 # no cross.txt findings, or a cross.txt token with no or two CROSS items in the plan).
+#
+# SINGLE REMEDIATOR (--round repair-single): the brief of the ONE remediator of a serial, unsharded or J3 repair, rendered by
+# the sibling render-brief.sh so it closes with `--mark-repair <record> <pass>`, never `--mark`.
+#   gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M> --deliverable <dir>/<name>-repair-p<M>.md
+#     --findings <file> --subject <path>... --out-dir <dir> [--role-file <path>]
+# --findings holds one finding token per line; --subject is repeatable. A subject `<dir>/SPEC.md` with a `<dir>/.memlog.md`
+# beside it adds the render clause: the remediator re-derives SPEC.md and appends its Render line before its --mark-repair
+# (_gate-procedures.md "Join"). Prints `Brief: <path>`. Exit 2 usage, 3 a deliverable that is not a serial repair record
+# of --pass, or render-brief.sh's own exit.
+grb_single() {
+  [ -n "$SPRINT" ] && [ -n "$ART" ] && [ -n "$PASS" ] && [ -n "$OUTD" ] || grb_die "--round repair-single needs --sprint, --artifact, --pass and --out-dir"
+  case "$SPRINT$PASS" in *[!0-9]*) grb_die "--sprint and --pass are numeric" ;; esac
+  case "/$SDELIV" in
+    */shards/*) grb_die "--deliverable '$SDELIV' is a shard part, not the serial repair record" 3 ;;
+    *-repair-p"$PASS".md) ;;
+    *) grb_die "--deliverable '$SDELIV' is not a serial repair record <dir>/<artifact>-repair-p$PASS.md" 3 ;;
+  esac
+  [ -s "$SFIND" ] || grb_die "--findings FILE (one finding token per line) is required and non-empty"
+  [ -n "$SSUBJ" ] || grb_die "--subject PATH is required"
+  [ -n "$ROLE" ] || ROLE=".claude/team-roles/remediator.md"
+  gs_rn="${ROLE##*/}"; gs_rn="${gs_rn%.md}"
+  gs_rb="$(dirname "${BASH_SOURCE[0]:-$0}")/render-brief.sh"
+  [ -f "$gs_rb" ] || grb_die "render-brief.sh is not installed beside gen-round-briefs.sh ($gs_rb)"
+  gs_sl=""; gs_rc=""
+  while IFS= read -r gs_s; do
+    [ -n "$gs_s" ] || continue
+    gs_sl="${gs_sl:+$gs_sl, }$gs_s"
+    case "/$gs_s" in
+      */SPEC.md)
+        gs_d="${gs_s%SPEC.md}"; gs_d="${gs_d%/}"; [ -n "$gs_d" ] || gs_d=.
+        [ -f "$gs_d/.memlog.md" ] || continue
+        gs_rc="${gs_rc:+$gs_rc }Render before you mark: a finding whose fix lies in \`$gs_d/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$gs_d/.memlog.md\`, never by an Edit to SPEC.md. When your repair appended one, re-derive \`$gs_d/SPEC.md\` WHOLE from \`$gs_d/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $PASS: re-derived from memlog through <last decision>\` to \`$gs_d/.memlog.md\`, both BEFORE your --mark-repair; the lead dispatches no render agent and does not re-render after you." ;;
+    esac
+  done <<GRB_SUBJ
+$SSUBJ
+GRB_SUBJ
+  gs_fl=""
+  while IFS= read -r gs_t; do [ -z "$gs_t" ] || gs_fl="${gs_fl:+$gs_fl; }$gs_t"; done < "$SFIND"
+  set -- --role remediator --step "$ART-p$PASS" --shard "none (serial-document)" --deliverable "$SDELIV" --mark-step repair \
+    --field "role=$gs_rn" \
+    --field "task=You are the single remediator of the AI/DLC $ART repair (sprint $SPRINT, pass $PASS). FIRST action: Read $ROLE (whole file, consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it exactly." \
+    --field "subject=$gs_sl" \
+    --field "findings=$gs_fl (apply ALL; read each finding's full text in its source file, the token is \`<file>#<id>\`)"
+  [ -z "$gs_rc" ] || set -- "$@" --field "render=$gs_rc"
+  set -- "$@" --field "edit=Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path." --out "$OUTD"
+  gs_out="$(bash "$gs_rb" "$@")" || { gs_x=$?; grb_die "render-brief.sh refused the single brief (exit $gs_x)" "$gs_x"; }
+  echo "Brief: $gs_out"
+}
+
 grb_main() {
 set -u
 LC_ALL=C; export LC_ALL
 
 ROUND=""; AXIS=""; SPRINT=""; ART=""; PASS=""; SDIR=""; MAP=""; OUTD=""; ROLE=""; FOCUS=""; GATED=""; SUBJ=""; DOC=""; FIND=""
 STEP="stories-test-strategy.md"; PRIOR=""; PLANF=""; PROCF=".claude/skills/ai-dlc/steps/_gate-procedures.md"
+SDELIV=""; SFIND=""; SSUBJ=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --round) ROUND="${2:-}"; shift 2 ;;
@@ -83,10 +134,15 @@ while [ $# -gt 0 ]; do
     --procedures-file) PROCF="${2:-}"; shift 2 ;;
     --prior) PRIOR="$PRIOR
 ${2:-}"; shift 2 ;;
+    --deliverable) SDELIV="${2:-}"; shift 2 ;;
+    --findings) SFIND="${2:-}"; shift 2 ;;
+    --subject) SSUBJ="$SSUBJ
+${2:-}"; shift 2 ;;
     *) echo "gen-round-briefs: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
 grb_die() { echo "gen-round-briefs: $1" >&2; exit "${2:-2}"; }
+[ "$ROUND" != repair-single ] || { grb_single; exit $?; }
 case "$ROUND" in review|elicitation) KIND=adv ;; repair) KIND=rep ;; *) grb_die "--round must be review, elicitation or repair" ;; esac
 case "$AXIS" in files|sections) ;; *) grb_die "--axis must be files or sections" ;; esac
 case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac

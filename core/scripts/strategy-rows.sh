@@ -9,7 +9,9 @@
 #   - every `- **AC<n>` line under a story's one Acceptance Criteria section heading (any level 1-6, any case, optional bold
 #     and trailing colon, the whole heading; or the bold label `**Acceptance Criteria:**` alone on its line, which takes the
 #     level of the nearest heading above it: both forms are the ones Check 31 in validate-ac-falsifiability.sh accepts) opens
-#     one acceptance criterion, which gets the next id `ST<N>-<k>`, `k` running over the whole sprint from 1; the section
+#     one acceptance criterion, whose id is `ST<N>-<epic>.<story>-AC<label>` (`ST324-1.3-AC2`, `ST324-1.3-AC3a`), the
+#     label `[0-9]+[a-z]?` read from that line, so adding or removing an AC moves no other AC's id; a story whose section
+#     repeats a label is refused (exit 2, the label named); the section
 #     ends at the next heading of the same or a shallower level (a label with no heading above it, at any heading), a deeper heading ends the criterion open at it and not the section, and an AC-form line
 #     outside the section (`## Deferred ACs`, `## Dev Agent Record`) is ignored;
 #   - an AC gets lettered cases exactly when its own text enumerates its own sub-items as parenthesized lowercase letters
@@ -18,7 +20,7 @@
 #     or as an id with hyphenated segments (`FR-S324-2 (a)`, `AD-12 (b)`), or after the word answer, is a citation and is
 #     not counted. Every other AC is one row with Case `-`.
 #
-#   --letters <story id>:AC<n>=<k>   (repeatable) force k lettered cases on one AC whose text names a case it does not
+#   --letters <story id>:AC<label>=<k>   (repeatable) force k lettered cases on one AC whose text names a case it does not
 #                       letter (`S323-5.4:AC2=3`: "(a), (b) and the security-critical case"); the strategy says so where it uses it.
 #
 # MODES (exactly one; default --rows)
@@ -28,13 +30,16 @@
 #                       Resolves-to cell; rewrites an empty or id-only table in place.
 #   --check             compare each story's table (ids and cases, not Kind or Resolves-to) with the derived rows; exit 1 on
 #                       any difference, naming it.
-#   --check-strategy F  compare the mapping rows in the strategy document F (lines of the form `| ST<N>-<k> | <case> | <story id> |`)
-#                       with the derived rows; exit 1 on any difference, naming it.
-# --check and --check-strategy read PENDING (exit 0) when a story table already has a filled Kind or Resolves-to cell, and
+#   --check-strategy F  compare the mapping rows in the strategy document F (lines of the form
+#                       `| ST<N>-<epic>.<story>-AC<label> | <case> | <story id> |`) with the derived rows; exit 1 on any
+#                       difference, naming it.
+# --check and --check-strategy read PENDING (exit 0) when a story table already has a filled Kind or Resolves-to cell;
+# --check when every id in the story tables is of an older grammar (`ST<N>-<k>`, or `ST<N>-<epic>.<story>-<k>`); and
 # --check-strategy when the strategy carries no mapping row of the grammar: such a series is past authoring or older than this
-# grammar and is never a difference.
+# grammar and is never a difference. A table mixing an older id with a current one is a difference.
 # Exit: 0 ok or PENDING, 1 difference, 2 usage, an unreadable input, or a story with a frontmatter id that carries no
-# Acceptance Criteria section heading or bold label, more than one, or no `- **AC<n>` line under it (every such story is listed on stderr), 3 --bind refused.
+# Acceptance Criteria section heading or bold label, more than one, no `- **AC<n>` line under it, or one AC label twice under it
+# (every such story is listed on stderr), 3 --bind refused.
 sr_main() {
 set -u
 LC_ALL=C; export LC_ALL
@@ -81,12 +86,10 @@ sort "$TMP/order" > "$TMP/order.s"
 
 # Derive: story-id <TAB> ST id <TAB> case, from the ACs.
 : > "$TMP/derived"
-k=0
 while IFS="$(printf '\t')" read -r _ id f; do
-  awk -v sp="$SPRINT" -v sid="$id" -v k0="$k" -v ovr="$OVR" -v sf="$TMP/secs.$id" '
-    function flush(   s, tok, pre, nl, cnt) {
+  awk -v sp="$SPRINT" -v sid="$id" -v ovr="$OVR" -v sf="$TMP/secs.$id" '
+    function flush(   s, tok, pre, nl, cnt, lab, sti) {
       if (!inac) return
-      k++
       s = blk; nl = 1; cnt = 0; delete seen
       while (match(s, /\([a-z]\)/)) {
         tok = substr(s, RSTART + 1, 1); pre = substr(s, 1, RSTART - 1)
@@ -98,12 +101,13 @@ while IFS="$(printf '\t')" read -r _ id f; do
         seen[index("abcdefghijklmnopqrstuvwxyz", tok)] = 1
       }
       while (nl in seen) { nl++; cnt++ }
-      if (match(blk, /AC[0-9]+/)) {
-        lab = sid ":" substr(blk, RSTART, RLENGTH) "="
-        if (i = index(ovr, " " lab)) { cnt = substr(ovr, i + 1 + length(lab)) + 0 }
-      }
-      if (cnt >= 2) { for (i = 1; i <= cnt; i++) printf "%s\tST%s-%d\t%s\n", sid, sp, k, substr("abcdefghijklmnopqrstuvwxyz", i, 1) }
-      else printf "%s\tST%s-%d\t-\n", sid, sp, k
+      match(blk, /AC[0-9]+[a-z]?/); lab = substr(blk, RSTART, RLENGTH)
+      if (lab in labs) dups = dups " " lab
+      labs[lab] = 1
+      if (i = index(ovr, " " sid ":" lab "=")) { cnt = substr(ovr, i + 2 + length(sid ":" lab)) + 0 }
+      sti = "ST" sp "-" es "-" lab
+      if (cnt >= 2) { for (i = 1; i <= cnt; i++) printf "%s\t%s\t%s\n", sid, sti, substr("abcdefghijklmnopqrstuvwxyz", i, 1) }
+      else printf "%s\t%s\t-\n", sid, sti
       inac = 0; blk = ""
     }
     # The heading form is the one validate-ac-falsifiability.sh Check 31 DISARM trigger (grep -qiE on
@@ -120,7 +124,7 @@ while IFS="$(printf '\t')" read -r _ id f; do
       r = tolower(r)
       return r ~ /^[ \t]*\*\*[ \t]*acceptance[ \t]+criteria[ \t]*:?[ \t]*\*\*[ \t]*:?[ \t]*$/
     }
-    BEGIN { k = k0; sec = 0; secl = 0; curh = 0; nsec = 0; nac = 0 }
+    BEGIN { es = sid; sub(/^[^-]*-/, "", es); sec = 0; secl = 0; curh = 0; nsec = 0; nac = 0; dups = "" }
     /^#/ {
       flush(); l = match($0, /^#+/) ? RLENGTH : 0; curh = l
       if (l <= 6 && isac(substr($0, l + 1))) { sec = 1; secl = l; nsec++; next }
@@ -130,9 +134,8 @@ while IFS="$(printf '\t')" read -r _ id f; do
     isl($0) { flush(); sec = 1; secl = curh ? curh : 7; nsec++; next }
     sec && /^- \*\*AC[0-9]+/ { flush(); inac = 1; nac++; blk = $0; next }
     { if (inac) blk = blk "\n" $0 }
-    END { flush(); print k > "/dev/stderr"; print nsec, nac >> sf }
-  ' "$f" >> "$TMP/derived" 2> "$TMP/k" || exit 2
-  k="$(tail -1 "$TMP/k")"
+    END { flush(); print nsec, nac, (dups == "" ? "-" : substr(dups, 2)) >> sf }
+  ' "$f" >> "$TMP/derived" || exit 2
 done < "$TMP/order.s"
 # A table with a filled Kind or Resolves-to cell is past authoring (the dev's work, ACs amended since): the two --check
 # modes read PENDING there, never a difference, and ahead of the section refusal below (--rows and --bind still refuse).
@@ -154,7 +157,8 @@ esac
 # Acceptance criteria are read only under the story's one Acceptance Criteria section (heading or bold label): judge every story, list every refusal.
 BAD=0
 while IFS="$(printf '\t')" read -r _ id f; do
-  read -r ns na < "$TMP/secs.$id" || { echo "strategy-rows: $f: section count unreadable" >&2; BAD=1; continue; }
+  read -r ns na dl < "$TMP/secs.$id" || { echo "strategy-rows: $f: section count unreadable" >&2; BAD=1; continue; }
+  [ "$dl" = "-" ] || { echo "strategy-rows: $f: AC label(s) $dl appear more than once under its Acceptance Criteria section; each AC label names one strategy id, so a story carries each label once" >&2; BAD=1; }
   if [ "$ns" -eq 0 ]; then echo "strategy-rows: $f: no Acceptance Criteria section heading or bold label; add a '## Acceptance Criteria' heading or the bold label '**Acceptance Criteria:**' over the story's AC lines" >&2; BAD=1
   elif [ "$ns" -gt 1 ]; then echo "strategy-rows: $f: $ns Acceptance Criteria sections; a story carries exactly one" >&2; BAD=1
   elif [ "$na" -eq 0 ]; then echo "strategy-rows: $f: no '- **AC<n>' line under its Acceptance Criteria section" >&2; BAD=1; fi
@@ -169,8 +173,8 @@ case "$MODE" in
   strategy)
     [ -f "$STRAT" ] || { echo "strategy-rows: --check-strategy '$STRAT' is not a file" >&2; exit 2; }
     awk -F'\t' '{ printf "| %s | %s | %s |\n", $2, $3, $1 }' "$TMP/derived" | sort > "$TMP/want"
-    grep -E "^\| ST${SPRINT}-[0-9]+ \| ([a-z]|-) \| S${SPRINT}-[0-9]+\.[0-9]+ \|\$" "$STRAT" | sort > "$TMP/have"
-    [ -s "$TMP/have" ] || pending "$STRAT carries no mapping row of the \`| ST${SPRINT}-<k> | <case> | <story id> |\` grammar (a strategy written before this grammar)"
+    grep -E "^\| ST${SPRINT}-[0-9]+\.[0-9]+-AC[0-9]+[a-z]? \| ([a-z]|-) \| S${SPRINT}-[0-9]+\.[0-9]+ \|\$" "$STRAT" | sort > "$TMP/have"
+    [ -s "$TMP/have" ] || pending "$STRAT carries no mapping row of the \`| ST${SPRINT}-<epic>.<story>-AC<label> | <case> | <story id> |\` grammar (a strategy written before this grammar)"
     if cmp -s "$TMP/want" "$TMP/have"; then
       echo "strategy-rows: ok -- $(wc -l < "$TMP/want" | tr -d ' ') mapping row(s) in $STRAT equal the derived rows"; exit 0
     fi
@@ -179,6 +183,25 @@ case "$MODE" in
     exit 1
     ;;
   check|bind)
+    if [ "$MODE" = check ]; then
+      # Every id in every story table is of an older grammar (the sprint-wide ordinal `ST<N>-<k>`, or `ST<N>-<epic>.<story>-<k>`):
+      # the tables were bound before this grammar, PENDING. One current id beside an older one falls through to a difference.
+      nall=0; nold=0
+      while IFS="$(printf '\t')" read -r _ _ f; do
+        r="$(awk -F'|' '
+          function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+          /^## Strategy Test IDs[ \t]*$/ { sec = 1; next }
+          /^## / { sec = 0 }
+          sec && /^\|/ { c1 = trim($2); if (c1 == "Strategy id" || c1 ~ /^-+$/) next
+            a++; if (c1 ~ /^ST[0-9]+-[0-9]+$/ || c1 ~ /^ST[0-9]+-[0-9]+\.[0-9]+-[0-9]+$/) o++ }
+          END { print a + 0, o + 0 }
+        ' "$f")" || exit 2
+        nall=$((nall + ${r% *})); nold=$((nold + ${r#* }))
+      done < "$TMP/order.s"
+      if [ "$nall" -gt 0 ] && [ "$nold" -eq "$nall" ]; then
+        pending "every Strategy Test IDs id ($nall) is of an older grammar (\`ST<N>-<k>\` or \`ST<N>-<epic>.<story>-<k>\`), bound before the \`ST<N>-<epic>.<story>-AC<label>\` grammar"
+      fi
+    fi
     rc=0
     while IFS="$(printf '\t')" read -r _ id f; do
       awk -F'\t' -v sid="$id" '$1 == sid { printf "| %s | %s |\n", $2, $3 }' "$TMP/derived" > "$TMP/want.$$"
