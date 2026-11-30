@@ -20157,3 +20157,131 @@ wc -l < "$T"/live_main.txt                          # main's live ids. 0 is LEGI
 - **Action 7 and 7a at `059e555b8` (detection only; no runbook, no pull):** graph's stamp 0.1259.0 / 1ceb8a0e on all four fields (`commit:` and `skill_commit:` the same sha) against shipped 0.1265.0: 6 behind, WIDE. PENDING 1: PC-S325-DELIVER-REFUSES-GH-PR-CREATE-AFTER-PUSH, named by 0.1264.0 on a `Closes` line (`git log 1ceb8a0e..059e555b8 -F --grep`; control PC-ZZZ-NOPE-0 0); CONTEXT-MODE is named by 0.1260.0 on a `Not-discharged:` line only. Bootstrapping step in the range: YES (`git diff --name-only 1ceb8a0e..059e555b8 -- core/skills/ai-dlc-update/` = `SKILL.md`, `reconcile/pull.sh`, against 56 files under `core/`). 7a for the one changed engine, `pull.sh` (old and new copies DIFFER by `cmp -s`; `self-update-gate.sh`, `apply.sh`, `post-write-gates.sh` byte-identical): `gate` IDENTICAL (rc 0/0, 2457/2457 bytes, `GATE DEFER` with a `SELF-UPDATE-SAFE-STOP` row to 0.1260.0 first); `dry-run` DIFFER on the `PULL ... key=` token only (rc 0/0, 512/512 bytes; raw and `run=`-normalized both differ, the NOTE line's clone path left unnormalized; the key is `pull-key.sh`'s fingerprint F, which hashes every `reconcile/` file by blob, so the changed `pull.sh` moves it by construction). Controls in the same invocation: old `gate`, `dry-run` and `self-update-gate.sh` with theirs=base each differ from the real-argument run. Reading: owed, not shown required by a differential; BANK IT. Not measured: the 0.1264.0 fix lives in `deliver`, which 7a must not run; graph's uncommitted files; the `SKILL.md` change's effect. Graph's own session moved its HEAD from `7608cda85` to `b76ae529b` during the run (stamp unchanged; porcelain 31, then 23). Sprint 324 not closed (0; controls 323 = 1, 999 = 0).
 - **Branch and worktree record:** every owner reported its cleanup after a content check (containment under a scratch index, or a per-file blob compare where later edits made containment undiscriminating); superseded drafts deleted with their shas kept in the lead's rulings log. The lead deleted `269-bundle-1` to `269-bundle-4`, `269-A` and `269-I2` on the remote (`--no-verify`), each tip tree equal to a landed main tree (control: the batch-start tree, 0). Live agent worktrees under `.claude/worktrees/` at close: 0. Kept: `~/.cache/ai-dlc/readset-windows/batch-269/` (BL-1155 and BL-878 cite its judge outputs) and, carried from batch 268, `~/.cache/ai-dlc/readset-windows/batch-268/` (BL-878 item 9 cites it), the local refs `267-U-fix` `b85e52cdc`, `267-U-fixture` `ba93fb226` and `267-U-docs` `14e40888f` (superseded inside 0.1249.0) and `rescue/b264-a2dd2a-pull-sh` `137739bfc`.
 
+**BATCH 271 — CLOSED.** Lead `ai-dlc-c3`.
+
+Four releases landed (`git log --format='%h %s' 2f3ea52f2..9af5a1157`; PR numbers and merge shas from `gh pr view <n> --json mergeCommit`):
+- 0.1274.0 = PR #1691 -> `1220f80ed`
+- 0.1275.0 = PR #1692 -> `d880ebf4a`
+- 0.1276.0 = PR #1693 -> `821023247`
+- 0.1277.0 = PR #1694 -> `9af5a1157`
+
+Then came the batch-close docs commit that adds this record. Each landing was verified by tree: the origin/main tree equals the pushed tree, with the previous main tree reading DIFF as the control.
+
+Owners: A `ai-dlc-9c`, B `ai-dlc-1d`, C `ai-dlc-84`, D `ai-dlc-df`, E `ai-dlc-01`, F `ai-dlc-17`, G `ai-dlc-cf`, H `ai-dlc-f0`, I `ai-dlc-da`. All are CLOSABLE.
+
+0.1276.0 bundled six owners' releases, assembled by the lead. 0.1277.0 shipped alone because it changes the bootstrapping `pull.sh`.
+- **What the batch delivered, in plain words:**
+  - The installer's version stamp is tested from a source that carries a VERSION and a commit. A stale `git.decl` row is gone, and two fixture comments now match their code (0.1274.0 = G; BL-878, BL-1155).
+  - The compaction-resume backstop closes every gate a lead walked out of, including gates opened and closed through `gate-run.sh`. BL-1221 is closed on its 268-bundle-8 push evidence (0.1275.0 = C; BL-819, BL-1221, BL-1155).
+  - Both of graph's sprint-324 candidates are fixed and closed here:
+    - Review binding works for a story whose slug starts with a digit (BL-1258, discharges `PC-S324-STORY-BIND-UNSATISFIABLE-WHEN-REVIEW-INDEX-AND-FILE-INDEX-AND-KEY-DIVERGE`).
+    - Acceptance-criteria ids are minted only inside the story's one Acceptance Criteria section (BL-1259, discharges `PC-S324-STRATEGY-ROWS-COUNTS-AC-RESTATEMENTS-OUTSIDE-THE-ACCEPTANCE-CRITERIA-SECTION`).
+
+    The same release also carries:
+    - Round briefs drop the role-file Read for a bound, current agent definition.
+    - A gate-3 re-arm at the same pass keeps the earlier plan.
+    - The dispatch guard records no placeholder mark.
+    - A later stories pass reviews an unchanged story whole.
+    - The s323 gate-pass value analysis: 4 of 10 FAILs were caught by no other round, so the pass stays.
+
+    (0.1276.0 = A + B + D + E + F + H; BL-1258, BL-1259, BL-1187, BL-1005, BL-1186, BL-541, BL-512.)
+  - The update engine's `pull.sh` runs in process for gate fixtures, so `layer-readopt-gate-e` starts two fewer programs (0.1277.0 = I, bootstrapping, shipped alone; BL-878).
+- **Rulings that bind later batches:** none added to action 1r.
+- **Close notes (NOTE tier):**
+  - The action-5 receipt histogram has nothing to run. Every live entry declares `verify: manual` at both `2f3ea52f2` and `9af5a1157` (37 HAND-REVIEW at the end; the extraction emits 2 rows on a seeded two-receipt file).
+  - Read-set traces in the lead's window after the last merge (main checkout detached at `9af5a1157`, 0 agent worktrees). Their readings are in BL-878 and BL-1155:
+    - `story-evidence-scaffold-c` and `layer-readopt-gate-e` were traced with `--declared-out`. The `layer-readopt-gate-e` reading is PLUS 3 / MINUS 1, decision owed.
+    - `retro-compliance-workflow` was traced with plain `--list`, and the map came out byte-identical to the committed one, so there is nothing to commit.
+  - Graph's `pending.md` carries 15 entries with no status, which its next Check 2 will refuse. That is graph's own state. It was measured earlier in the batch and reported to the operator; it was not re-derived at close.
+  - `CITE1` of `scripts/validate-backlog-receipts.sh` does not cover a citation that goes stale because its TARGET file moved. Its population is only entries whose body changed since the merge-base (header at `scripts/validate-backlog-receipts.sh:1765` "POPULATION: the entries, by BL id, whose body"). On this close's first tree (eadfbc0d7), BL-512 cited this plan at line 982 for action 1o's heading while that heading sat at line 1034, and both the validator and pregate read rc 0. The lead re-pointed it by hand. Recommend filing next batch: a plan edit or rotation should re-judge every live citation into the edited file.
+  - 33 worktrees from earlier batches remain registered under `/private/var/folders/.../T/tmp.*/`, plus one, `rot-v1`, under another session's scratchpad. None is attributed to this batch and none was removed.
+- **Owed, as facts:**
+  - BL-878: item 6 for the remaining fixtures, and the `layer-readopt-gate-e` PLUS/MINUS decision.
+  - BL-1155: its latent items.
+  - BL-1187 and BL-1186: their NOTEs.
+  - BL-541: rendering the shard-close line of `core/skills/ai-dlc/steps/implementation.md:430`.
+  - BL-1005 and BL-512: outcome readings at the next measured graph sprint.
+  - BL-1212 item 3.
+  - BL-583, BL-1167 and BL-1255: outcome readings. Graph's sprint 324 is not closed (`sprint 324 closed` reads 0; controls 323 = 1, 999 = 0).
+  - BL-806: open items.
+  - Batch 265's owed list: BL-1221 item 3, BL-1207, BL-1187 item 3.
+- **Live entries:** 37 `^## BL-` headings in `docs/backlog.md` at `9af5a1157`. Derive with `grep -oE '^## BL-[0-9]+' docs/backlog.md`.
+- **NET:** -1, over `2f3ea52f2`..`9af5a1157`, comparing the heading sets of `docs/backlog.md` and `docs/backlog.archive.md` at both ends by id. Closed 3: BL-1221 from an earlier batch, plus BL-1258 and BL-1259, which were filed and closed in this batch. Filed 2: BL-1258 and BL-1259. Vanished 0. Live went 38->37 and the archive 1180->1183. Controls: BL-1005 is live at both ends; BL-99977 appears at neither.
+- **Derive block at `9af5a1157`:** one fence at a time, from a detached worktree, with graph read-only (graph porcelain 4 before and after).
+  - VERSION `0.1277.0`. `docs/backlog.md` has 37 headings; `docs/backlog.archive.md` has 1183.
+  - Receipt histogram: 37 HAND-REVIEW, 0 CLOSE-CANDIDATE.
+  - Qualifying refs 56. Filings ahead of main 3: STORY-BIND, STRATEGY-ROWS, SUPPRESSION-LIFETIME-CAP. Uncommitted filings 0.
+  - Live ledger 4, archived 458, TERMINAL 299.
+  - Discharged and still live upstream: 3 (the three S324 ids). In flight: 1 (CONTEXT-MODE). Untouched 0, discharged but unnamed 0, overlap 0.
+  - Worklist: 1 (BL-1212, citing PC-S323-CONTEXT-MODE). 2 entries cite a PC id.
+  - Oldest release naming each live id:
+
+    | Live id | Oldest release |
+    |---|---|
+    | CONTEXT-MODE | `0.1184.0` (on `Not-discharged:` lines only) |
+    | SUPPRESSION-LIFETIME-CAP | `0.1251.0` |
+    | STORY-BIND | `0.1276.0` |
+    | STRATEGY-ROWS | `0.1276.0` |
+
+  - Graph's stamp is 0.1273.0 / 2f3ea52f on all four fields, on its checked-out branch and on `ai-dlc/carry-over/base-capital-path` (local and `origin/`). Graph's `main` is 0.1195.0 / 91090ef5.
+  - Controls:
+    - floor 1, live 4;
+    - main ledger headings 60, main live ids 11;
+    - assertion 0;
+    - presence controls 1 each (7), impossible 0;
+    - delivery-gap impossible ids UNNAMED (both).
+- **Action 7 and 7a at `9af5a1157`:** detection only; no runbook, no pull.
+  - **Stamp and gap:** graph's stamp, 0.1273.0 / 2f3ea52f on all four fields, against shipped 0.1277.0, so graph is 4 behind.
+  - **PENDING 2:** the two S324 ids named by 0.1276.0. Both are live headings in graph's ledger. Controls: PC-ZZZ-NOPE-0 reads 0 in the range; the present control PC-S325-DELIVER-REFUSES reads 1 over all of origin/main.
+  - **Bootstrapping step in the range: YES.** `core/skills/ai-dlc-update/reconcile/pull.sh` changed, in 0.1277.0 only. It is the one changed file under `core/skills/ai-dlc-update/`, out of 46 changed `core/` files. Mode-only changes: 0 of 46 (blob-equal test only; no seeded positive control was run for it).
+  - **7a differential.** Old engine = `git archive 2f3ea52f`; new = `git archive origin/main`. Each ran under `env -i` against its own fresh `file://` clone of graph's sprint branch, with `origin` removed. A `cmp -s` control confirms the two `pull.sh` copies differ.
+    - `pull.sh gate` exits 0 on both sides; raw output is IDENTICAL (`GATE DEFER`).
+    - `pull.sh dry-run` exits 0 on both sides, with the same finding rows: 7 `HARD-LAYER-ADJUDICATION-MISSING` and 1 `DECIDE setup-site-merge`. Raw: DIFFER. With only the `run=` path normalized: DIFFER (the `NOTE report-restarted` row embeds the clone path and a utc stamp). After normalizing clone path, utc stamp and pid, the only difference is the `PULL key=` field. From the code (`core/skills/ai-dlc-update/reconcile/pull-key.sh:83-86`, not traced in this run), that key hashes the engine's `reconcile/` files, which is expected to differ. With that masked, the outputs are IDENTICAL.
+  - **Reading: BANK IT.** The null does not cover:
+    - the sourced in-process branch of the wrap;
+    - the `apply`/`finish`/`deliver` forms;
+    - graph's uncommitted `_bmad-output/` state.
+- **Branch and worktree record:**
+  - Every owner reported its cleanup after a content check: containment under a scratch index, or a per-file compare where version stamping makes containment undiscriminating. Superseded drafts were deleted on the lead's ruling, recorded in the batch's rulings log.
+  - The lead deleted `271-bundle-1` to `271-bundle-4` on the remote (`--no-verify`, exact names). Each tip tree equals a landed main tree. After the delete, 0 `271-*` heads remain (control: `main` 1).
+  - Kept: `~/.cache/ai-dlc/readset-windows/batch-269/` and `batch-268/`, and the local refs `267-U-fix` `b85e52cdc`, `267-U-fixture` `ba93fb226`, `267-U-docs` `14e40888f` and `rescue/b264-a2dd2a-pull-sh` `137739bfc`.
+
+**BATCH 272 — CLOSED.** Lead `ai-dlc-7e`.
+
+Four releases shipped and all four are verified by tree (`git log --format='%h %s' 466b2fa3d..3adf6453e`): the origin/main tree equals the pushed tree, with the previous main tree reading DIFF as the control.
+- 0.1278.0 = PR #1696 -> `2e14947e1` (A + B + C + the lead's records)
+- 0.1279.0 = PR #1697 -> `9fbf82219` (D)
+- 0.1280.0 = PR #1698 -> `3cd05bf88` (E)
+- 0.1281.0 = PR #1699 -> `3adf6453e` (F + the lead's records), a BLOCKER fix-forward for 0.1280.0's check 7 (BL-1186, operator ruling).
+
+Owners: A `ai-dlc-f9`, B `ai-dlc-bc`, C `ai-dlc-3b`, D `ai-dlc-6a`, E `ai-dlc-88`, F `ai-dlc-c7` are all CLOSABLE.
+- **What the batch delivered, in plain words:**
+  - Consumer agents never Read a file over 16 KiB whole: every shipped step and role read of such a file is ranged, sectioned or rendered. Shard-close lines render the `--mark` path. Agent-definition role names match the dispatch guard. (0.1278.0 = A + B + C; BL-1212, BL-541, BL-1187, BL-878, BL-1155.)
+  - The adversarial-convergence validator runs the shard merge and the content seal in process instead of starting separate programs (0.1279.0 = D; BL-1175).
+  - Implementation gate 3 decides artifact consistency (check 7) by script. It also fails a code review whose Self-Discrimination Map is incomplete (check 19m). (0.1280.0 = E; BL-1186.)
+  - Check 7 no longer fails a story over a record that the story itself (under a deferred acceptance criterion) or the lead produces later, while a missing input still fails. (0.1281.0 = F; BL-1186.)
+  - BL-1155 was closed in 0.1281.0: both of its subjects are decided, and schema-install-fallback has a lossless window at 3cd05bf88.
+- **Rulings that bind later batches:** none added to action 1r.
+- **BLOCKER found at close:** 0.1280.0's check 7 FAILs 8 of graph's 23 s324 gate-3 plans, all on arm A. Arm A requires every planning-artifact path a story mentions to exist at the story head. 7 FAILs, on 5 stories, are false: each is a lead-side write not yet at the story head, or a record the story produces under a deferred AC. Story 3-2 is a true catch, by F's reading (AC18). BL-1186's batch 272 reading has the figures; F fixed it in 0.1281.0 (graph s324 gate-3 plans: 8 FAIL before, 1 after; 3-2 is the true catch).
+- **NET:** -1, over `466b2fa3d..3adf6453e`. Closed 1 (BL-1155), filed 0. Live went 37->36 and the archive 1183->1184.
+- **Action 5:** 0 live `verify: sh` receipts at both `466b2fa3d` and `3cd05bf88` (37 entries; the extractor control fired on a seeded entry), so there are no incidental closes.
+- **Derive block at `3adf6453e`, after the last release,** derived by the fresh-resume fence run at 3adf6453e: one fence at a time, graph read-only.
+  - VERSION `0.1281.0`. `docs/backlog.md` has 36 headings and `docs/backlog.archive.md` has 1184.
+  - Receipt histogram: 36 HAND-REVIEW, 0 CLOSE-CANDIDATE.
+  - Qualifying refs 62. Filings ahead of main 2: SUPPRESSION-LIFETIME-CAP and `PC-S324-INTEGRATION-CHECK-SILENT-EXIT-2-ON-CLEAN-SUITE` (graph filed the second at its commit 85a21ea39 during this batch). Uncommitted filings 0.
+  - Live ledger 3, archived 460, TERMINAL 301.
+  - Discharged and still live upstream: 1 (SUPPRESSION-LIFETIME-CAP). In flight: 1 (CONTEXT-MODE). Untouched 1 (the INTEGRATION id: in no backlog entry, no archive line, unfiled in ai-dlc), discharged but unnamed 0, overlap 0.
+  - The INTEGRATION id is unfiled and is the next batch's to triage through action 1's normal sweep.
+  - Worklist: 1 (BL-1212, citing PC-S323-CONTEXT-MODE). 2 entries cite a PC id.
+  - Oldest release naming each live id: CONTEXT-MODE `0.1184.0` (on `Not-discharged:` lines only), SUPPRESSION-LIFETIME-CAP `0.1251.0`, INTEGRATION UNNAMED.
+  - Graph's stamp is 0.1277.0 / 466b2fa3 on all four fields, on its checked-out branch (`ai-dlc/carry-over/base-capital-path`) and on that branch's `origin/` copy. Graph's `main` is 0.1195.0 / 91090ef5.
+  - Controls: floor 1, live 3; main ledger headings 60, main live ids 11; assertion 0; presence controls 1 each (7), impossible 0; delivery-gap impossible ids UNNAMED (both).
+- **Action 7 and 7a at `3cd05bf88`:** detection only. There is no runbook (7b) and no pull. The pull is BANKED and was never dispatched.
+  - **Stamp and gap:** graph is at 0.1277.0 against shipped 0.1281.0, so graph is 4 behind (derived by the fresh-resume fence run at 3adf6453e).
+  - **Bootstrapping step in the range: NO.** 0 files changed under `core/skills/ai-dlc-update/` in `466b2fa3d..3adf6453e` (control: 57 changed under `core/`).
+  - **7a:** 0 engines changed. The action-7 differential hand ran on a `file://` clone of graph at 9b732aa78 with `origin` removed, old engine `466b2fa3d` against new `3cd05bf88`, with a `cmp`-differ control on each run.
+    - IDENTICAL: the convergence validator 11/11, sprint-status 4/4, and gate-3 checks 4, 8 and 10 23/23.
+    - DIVERGED on check 7: the BLOCKER above. The old engine has no row 7 (REFUSED usage).
+    - Check 19m: 0 FAIL (21 SKIP no-map-heading, 2 SKIP no-review-file).
+- **Branch and worktree record:** every owner reported its cleanup after a content check. The lead deleted `272-bundle-1` to `272-bundle-3` on the remote. The rulings log is `~/.cache/ai-dlc/handoffs/batch-272/rulings.log`.
+

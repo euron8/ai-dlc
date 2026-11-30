@@ -49,7 +49,7 @@ report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<ba
 
 2. Fix the scope. The step list is the union of (a) every file under `core/skills/ai-dlc/steps/` at each
    engine version from action 1 (this repo has no version tags; a release is the commit whose subject starts
-   `<version> —`. Find it with `git log --format='%H %s' origin/main | grep -E '^[0-9a-f]+ <version> '`, then run
+   `<version> —` or `<version>:`. Find it with `git log --format='%H %s' origin/main | grep -E '^[0-9a-f]+ <version>[ :]'`, then run
    `git ls-tree --name-only "<sha>:core/skills/ai-dlc/steps"`; never a glob against the
    manifest, which declares `steps/*.md` as one wildcard), (b) the current tree's
    `core/skills/ai-dlc/steps/`, (c) `core/skills/ai-dlc-update/` (the update skill), and (d) the consumer's
