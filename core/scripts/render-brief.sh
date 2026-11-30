@@ -14,6 +14,7 @@
 # closes with `--mark-repair <deliverable> <digits>` instead of the --mark line: the form _gate-procedures.md requires
 # and the only one that seals the record with repair-complete: serial. --shard also takes `none (<word>)`, the value
 # a serial remediator carries (remediator-serial.md); the --mark line then still names shard none.
+rbf_main() {
 set -uo pipefail
 
 # deliverable_of: byte-identical to the copies in ai-dlc-dispatch-guard.sh and ai-dlc-inflight-row.sh (I33 forbids
@@ -111,3 +112,7 @@ if [ "$SZ" -gt 16384 ]; then
   die "the brief is $SZ bytes, over the 16384-byte Read ceiling; shorten the fields or the plan"
 fi
 printf '%s\n' "$F"
+}
+# Loadable: sourcing defines rbf_main and runs nothing; run as a program, it runs rbf_main.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+rbf_main "$@"

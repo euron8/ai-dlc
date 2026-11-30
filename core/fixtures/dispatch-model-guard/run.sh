@@ -52,6 +52,8 @@ VGA=""; for _c in "$REM_ROOT/core/scripts/validate-gate-adjudication.sh" "$REM_R
   [ -f "$_c" ] && { VGA="$_c"; break; }; done
 MRG=""; for _c in "$REM_ROOT/core/scripts/merge-adversarial-shards.sh" "$REM_ROOT/scripts/ai-dlc/merge-adversarial-shards.sh"; do
   [ -f "$_c" ] && { MRG="$_c"; break; }; done
+DL_RB=""; for _c in "$REM_ROOT/core/scripts/render-brief.sh" "$REM_ROOT/scripts/ai-dlc/render-brief.sh" "$REM_ROOT/.claude/scripts/ai-dlc/render-brief.sh"; do
+  [ -f "$_c" ] && { DL_RB="$_c"; break; }; done
 dm_halves() { # dm_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
   grep -qxF "$2() {" "$1"; x=$?
@@ -77,6 +79,7 @@ dm_check "$HOOK" dg_main
 dm_check "$VSL" vsl_main
 dm_check "$VGA" vga_main
 dm_check "$MRG" merge_main
+dm_check "$DL_RB" rbf_main
 if [ -n "$_dm_pre" ]; then echo "SKIP: dispatch-model-guard:$_dm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 vsl_f() { # vsl_f <file> [args...] -> vsl_main's stdout, stderr and exit, logged as a pass of $VSL
   local _f="$1"; shift
@@ -87,6 +90,11 @@ vga_f() { # vga_f <file> [args...] -> vga_main's stdout, stderr and exit, logged
   local _f="$1"; shift
   case "$_f" in */validate-gate-adjudication.sh) ;; *) echo "FIXTURE BROKEN: vga_f was handed $_f, not a validate-gate-adjudication.sh" >&2; return 125 ;; esac
   ( [ "$_f" = "$VGA" ] || INPROC_LOADED="$VGA"; inproc_run "${_f%/*}/validate-gate-adjudication.sh" vga_main "$@" )
+}
+rbf_f() { # rbf_f <file> [args...] -> rbf_main's stdout, stderr and exit, logged as a pass of $DL_RB
+  local _f="$1"; shift
+  case "$_f" in */render-brief.sh) ;; *) echo "FIXTURE BROKEN: rbf_f was handed $_f, not a render-brief.sh" >&2; return 125 ;; esac
+  ( [ "$_f" = "$DL_RB" ] || INPROC_LOADED="$DL_RB"; inproc_run "${_f%/*}/render-brief.sh" rbf_main "$@" )
 }
 dg_fresh() { # unset every unexported variable a fresh bash does not start with (the loaded-subject discipline of lib/inproc.sh)
   local _x _v
@@ -2397,8 +2405,6 @@ dl_same() { # dl_same <text a> <text b> -> SAME | DIFFER, compared byte for byte
   if cmp -s <(printf '%s\n' "$1") <(printf '%s\n' "$2"); then echo SAME; else echo DIFFER; fi
 }
 DL_IFR="$(dirname "$HOOK")/ai-dlc-inflight-row.sh"
-DL_RB=""; for _c in "$REM_ROOT/core/scripts/render-brief.sh" "$REM_ROOT/scripts/ai-dlc/render-brief.sh" "$REM_ROOT/.claude/scripts/ai-dlc/render-brief.sh"; do
-  [ -f "$_c" ] && { DL_RB="$_c"; break; }; done
 DL_FN_G="$(dl_fn "$HOOK")"; DL_FN_I="$(dl_fn "$DL_IFR")"
 # the probe: two copies one byte apart (the sides are asserted to differ first), and a doubled/absent definition
 DL_FN_P="${DL_FN_I/LC_ALL=C awk/LC_ALL=C awx}"
@@ -2420,12 +2426,13 @@ if [ -n "$DL_RB" ]; then
     && ok "DELIVERABLE-LINE bind: render-brief.sh's deliverable_of is byte-identical to the guard's" \
     || bad "DELIVERABLE-LINE bind: render-brief.sh's deliverable_of DIFFERS from the guard's, so it renders a line the guard reads differently"
   # MARK-LINE: a JSON or JSONL deliverable's brief carries no closing --mark line; the .md twin in the same
-  # directory, with json in its name, carries the exact one. One start per seed shape.
+  # directory, with json in its name, carries the exact one. One in-process pass (rbf_f -> rbf_main) per seed shape;
+  # the program starts are the cli cells cli-rb-md and cli-rb-refuse below, one per distinct outcome.
   echo "HERMETIC-CONSUMED $DL_RB"
   ML_D="$WORK/mark-line/_bmad-output/gate-adjudication"; ML_N=planning-20261123T100000Z
-  ml_rb() { # ml_rb <cell> <deliverable> [render-brief args...] -> ML_RC, ML_B (the printed path)
+  ml_rb() { # ml_rb <shape> <deliverable> [render-brief args...] -> ML_RC, ML_B (the printed path)
     local c="$1" d="$2"; shift 2
-    ML_B="$(FXCELL="$c" bash "$DL_RB" --role gate-adjudicator --step planning --deliverable "$d" --mark-step planning --out "$WORK/mark-line/briefs-$c" "$@" </dev/null 2>/dev/null)"; ML_RC=$?
+    ML_B="$(rbf_f "$DL_RB" --role gate-adjudicator --step planning --deliverable "$d" --mark-step planning --out "$WORK/mark-line/briefs-$c" "$@" </dev/null 2>/dev/null)"; ML_RC=$?
   }
   ml_nomark() { # ml_nomark <deliverable>: rendered, Deliverable line present, no --mark line
     [ "$ML_RC" = 0 ] && [ -f "$ML_B" ] && grep -qxF "Deliverable: $1" "$ML_B" && ! grep -q -- '--mark' "$ML_B"
@@ -2446,9 +2453,9 @@ if [ -n "$DL_RB" ]; then
   # SERIAL-REPAIR: a remediator brief whose deliverable is a serial repair record closes with `--mark-repair <deliverable> <N>`
   # and takes `--shard 'none (authoring-chain)'`; a shards/ file and a non-repair file keep `--mark ... none findings=<n>`.
   RR_D="$WORK/rr/_bmad-output/implementation-artifacts/s9"
-  rr_rb() { # rr_rb <cell> <deliverable> [--shard value] -> ML_RC, ML_B
+  rr_rb() { # rr_rb <shape> <deliverable> [--shard value] -> ML_RC, ML_B
     local c="$1" d="$2"; shift 2
-    ML_B="$(FXCELL="$c" bash "$DL_RB" --role remediator --step repair --deliverable "$d" --mark-step repair --out "$WORK/rr/briefs-$c" "$@" </dev/null 2>/dev/null)"; ML_RC=$?
+    ML_B="$(rbf_f "$DL_RB" --role remediator --step repair --deliverable "$d" --mark-step repair --out "$WORK/rr/briefs-$c" "$@" </dev/null 2>/dev/null)"; ML_RC=$?
   }
   rr_rb cli-rb-repair "$RR_D/x-serial-repair-p2.md" --shard 'none (authoring-chain)'
   [ "$ML_RC" = 0 ] && [ -f "$ML_B" ] \
@@ -2468,6 +2475,17 @@ if [ -n "$DL_RB" ]; then
     && ! grep -q -- '--mark-repair' "$ML_B" \
     && ok "RENDER-BRIEF plain: a non-repair deliverable keeps its --mark line, shard none" \
     || bad "RENDER-BRIEF plain: the non-repair brief (rc=$ML_RC) lost its --mark line or renders --mark-repair"
+  # EQUIVALENCE: render-brief.sh run as a program answers what rbf_main answers, one start per distinct outcome:
+  # a rendered brief (exit 0, its path on stdout) and a refusal (exit 2, the reason on stderr).
+  rbf() { rbf_f "$DL_RB" "$@"; }
+  eqv cli-rb-md "$DL_RB" rbf --role gate-adjudicator --step planning --deliverable "$ML_D/$ML_N.json.md" --mark-step planning --out "$WORK/mark-line/briefs-eqv" </dev/null; _e=$?
+  [ "$_e" = 0 ] && [ "$(cat "$EQ/cli-rb-md.cl.rc")" = 0 ] && [ "$(cat "$EQ/cli-rb-md.cl.out")" = "$WORK/mark-line/briefs-eqv/gate-adjudicator-planning.md" ] \
+    && ok "  cli-rb-md: the program's stdout, stderr and exit equal rbf_main's, and both print the rendered brief's path" \
+    || bad "  cli-rb-md: the program and rbf_main differ, or the program did not print the rendered brief's path (rc $(cat "$EQ/cli-rb-md.cl.rc"))"
+  eqv cli-rb-refuse "$DL_RB" rbf --role gate-adjudicator --rb-unknown </dev/null; _e=$?
+  [ "$_e" = 0 ] && [ "$(cat "$EQ/cli-rb-refuse.cl.rc")" = 2 ] && grep -qxF "render-brief: unknown argument '--rb-unknown'" "$EQ/cli-rb-refuse.cl.err" \
+    && ok "  cli-rb-refuse: the program's stdout, stderr and exit equal rbf_main's, and both refuse the unknown argument (exit 2)" \
+    || bad "  cli-rb-refuse: the program and rbf_main differ, or the program did not refuse the unknown argument (rc $(cat "$EQ/cli-rb-refuse.cl.rc"))"
 else printf '  SKIP  DELIVERABLE-LINE bind: render-brief.sh is not installed beside the hooks (the subject ships ahead of a consumer pull)\n'; fi
 be_fn() { awk '/^brief_expand\(\) \{/ { f = 1 } f { print } f && /^\}$/ { exit }' "$1"; }
 DL_BE_G="$(be_fn "$HOOK")"; DL_BE_I="$(be_fn "$DL_IFR")"

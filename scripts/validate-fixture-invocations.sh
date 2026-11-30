@@ -1395,12 +1395,13 @@ EOF
       fi
     done < "$w/rows"
     # J6: every `!` bash subject carries a row; `0 <path>` satisfies it. The row to add is this run's measured count.
+    # A G subject (no row) is appended to the targets the C judge reads below, so its untagged starts reach C1 beside J6.
     fxc_b2 "$root" "$w/req" "$w/tgts" > "$w/b2"
     nb=0; nd=0; ns=0
     while IFS="$T" read -r kind p; do
       case "$kind" in
         B) nb=$((nb + 1)) ;; D) nd=$((nd + 1)) ;; S) ns=$((ns + 1)) ;;
-        G) printf '%s: FAIL (J6): %s is a `!` bash subject with no invocations.decl row -- row to add, measured on this run: %s %s\n' "$fx" "$p" "$(fxc_count "$jl" "$p")" "$p"; rc=1 ;;
+        G) printf '%s: FAIL (J6): %s is a `!` bash subject with no invocations.decl row -- row to add, measured on this run: %s %s\n' "$fx" "$p" "$(fxc_count "$jl" "$p")" "$p"; rc=1; printf '%s\n' "$p" >> "$w/tgts" ;;
       esac
     done < "$w/b2"
     printf 'J6: %s: %s bash subject(s) rowed; outside the population: %s data file(s), %s non-shell script(s)\n' "$fx" "$nb" "$nd" "$ns"
@@ -2026,3 +2027,4 @@ fiv_main "$@"
 # FXC-IDENTITY 1 736ce02f923b7615282844c8d2a9592dd951298ad356dfaed73e4191602bb233 the command-line body is wrapped as fiv_main behind a column-0 source guard so a fixture can ask this judge in process (BL-878); the dispatch, the usage lines (now read from BASH_SOURCE) and every judgement are unchanged, so no counted fixture's judgement moves
 # FXC-IDENTITY 1 17a359540cd196b6ce314909831e12f242f41864336963fe337cae7591930a57 remedy text only: FXC_CELLS_REMEDY no longer names the deleted push-drain-refusals (BL-583); no fixture's judgement moves
 # FXC-IDENTITY 1 a804b71737686f09f6522cbe465f3e176cc4211644a2af878cbae36b705f91af the #inproc parent marker (BL-878 (a)): fxc_cells_judge reads it as a parent id and the `*` count skips it; a log with no marker judges byte-identically
+# FXC-IDENTITY 1 d91b30051e8486048545c43bd8dd34c117456e80c994a7dd54c7de811cbb9eb4 C1 also judges the starts of a `!` bash subject with no invocations.decl row (BL-1268 item 2); that fixture already FAILs J6, so no passing fixture's judgement moves (--b2-census: 0 gaps over 239 fixtures)

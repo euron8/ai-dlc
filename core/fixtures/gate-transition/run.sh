@@ -1469,6 +1469,47 @@ gx_ext '<!-- GATE_ARM: za.sh | native -->' 1; gx_run gxc
 if [ "$GRC" = 2 ] && grep -q 'is a core row of toy3' "$GRW/gxc.out"; then
   ok "GXC an armed extension id equal to core row 1: exit 2, names the core row"
 else bad "GXC rc=$GRC: $(head -3 "$GRW/gxc.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXR: a REFUSED GATE_ARM on the core id 1 is exit 2 too (control: GXC), not a FAIL row overwriting the core row.
+gx_ext '<!-- GATE_ARM za.sh | native -->' 1; gx_run gxr
+if [ "$GRC" = 2 ] && grep -q 'is a core row of toy3' "$GRW/gxr.out"; then
+  ok "GXR a refused GATE_ARM on core row id 1: exit 2, names the core row"
+else bad "GXR rc=$GRC: $(head -3 "$GRW/gxr.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXD: an indented GATE_TYPES line is refused whether or not a GATE_ARM follows; its types still select (planning -> ZA FAIL;
+# other -> ZA absent, output identical to GXU2).
+gx_ext $'  <!-- GATE_TYPES: planning -->\n<!-- GATE_ARM: za.sh | native -->'; gx_run gxd1
+if [ "$GRC" = 1 ] && grep -q '^GATE-RESULT ZA FAIL examined=- evidence=extensions/zx.md:9 GATE_TYPES line refused (types-indented); expected <!-- GATE_TYPES:' "$GRW/gxd1.out" \
+   && ! grep -q '^GATE-RESULT ZA PASS' "$GRW/gxd1.out" && grep -q '^GATE-RESULT ZU PENDING' "$GRW/gxd1.out"; then
+  ok "GXD1 indented GATE_TYPES: planning above a GATE_ARM: exit 1, ZA FAIL (types-indented) citing extensions/zx.md:9, the arm never runs"
+else bad "GXD1 rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZU)|GATE-RUN)' "$GRW/gxd1.out" | tr '\n' ' ' | cut -c1-400)"; fi
+gx_ext $'  <!-- GATE_TYPES: other -->\n<!-- GATE_ARM: za.sh | native -->'; gx_run gxd2
+if [ "$GRC" = 0 ] && ! grep -q 'GATE-RESULT ZA' "$GRW/gxd2.out" && [ -n "$(grep '^GATE-RESULT' "$GRW/gxd2.out")" ] \
+   && [ "$(grep '^GATE-RESULT' "$GRW/gxd2.out")" = "$(grep '^GATE-RESULT' "$GRW/gxu2.out")" ]; then
+  ok "GXD2 indented GATE_TYPES: other: toy3 does not select ZA, GATE-RESULT lines identical to GXU2"
+else bad "GXD2 rc=$GRC: $(grep -E '^(GATE-RESULT|GATE-RUN)' "$GRW/gxd2.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXE: an armed extension check whose script is absent from an EXISTING machinery home FAILs only its own row; ZB (zy.md) still
+# runs, unarmed ZU stays PENDING. Near-misses: a toy.arms script row naming an absent CORE script stays exit 2; a missing
+# machinery home stays exit 2.
+GXE2="$GRR/.claude/skills/ai-dlc/extensions/zy.md"
+printf -- '---\nname: zy\nhooks: steps/gate-validation.md\ngate_types: [planning]\n---\n# zy\n\n<!-- CHECK_LOADED: ZB -->\n<!-- GATE_ARM: zb.sh | native -->\nZB text.\n' > "$GXE2"
+gx_ext '<!-- GATE_ARM: zm.sh | native -->'; gx_run gxe1
+if [ "$GRC" = 1 ] && grep -q '^GATE-RESULT ZA FAIL examined=- evidence=extensions/zx.md:9 .*zm.sh.*scripts/ai-dlc-local/' "$GRW/gxe1.out" \
+   && grep -q '^GATE-RESULT ZB PASS examined=2 .*zb:1' "$GRW/gxe1.out" && grep -q '^GATE-RESULT ZU PENDING' "$GRW/gxe1.out"; then
+  ok "GXE1 a GATE_ARM naming an absent zm.sh: exit 1, ZA FAIL naming zm.sh and the machinery home, ZB PASS, ZU PENDING"
+else bad "GXE1 rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZB|ZU)|GATE-RUN)' "$GRW/gxe1.out" | tr '\n' ' ' | cut -c1-400)"; fi
+rm -f "$GXE2"
+mv "$GXL" "$GXL.away"; gx_ext '<!-- GATE_ARM: za.sh | native -->'; gx_run gxe2; mv "$GXL.away" "$GXL"
+if [ "$GRC" = 2 ] && grep -q 'not in the consumer machinery home' "$GRW/gxe2.out"; then
+  ok "GXE2 a missing machinery home directory stays exit 2"
+else bad "GXE2 rc=$GRC: $(head -3 "$GRW/gxe2.out" | tr '\n' ' ' | cut -c1-300)"; fi
+printf '# gate_type: planning\n1\tjudgment\t-\t-\n2\tscript\tnosuch-core.sh\tnative\n' > "$GRR/.claude/skills/ai-dlc/gates/toy3.arms"
+gx_ext ''; gx_run gxe3
+printf '# gate_type: planning\n1\tjudgment\t-\t-\n' > "$GRR/.claude/skills/ai-dlc/gates/toy3.arms"
+if [ "$GRC" = 2 ] && grep -q 'nosuch-core.sh is not beside gate-run.sh' "$GRW/gxe3.out"; then
+  ok "GXE3 a core arms row naming an absent core script stays exit 2, not beside gate-run.sh"
+else bad "GXE3 rc=$GRC: $(head -3 "$GRW/gxe3.out" | tr '\n' ' ' | cut -c1-300)"; fi
 rm -f "$GXE"
 
 # --- GXS: an armed check run once per story is judged on EVERY story, any FAIL wins (BL-819) -------------------------

@@ -414,13 +414,14 @@ def cmd_arms(argv, root):
     rows = list(arms["rows"])
     core_ids = {r["id"] for r in rows}
     for c in plan.get("extension_checks", []):
-        if "arm" not in c:
-            continue
-        if c["id"] in core_ids:
+        if ("arm" in c or "arm_error" in c) and c["id"] in core_ids:
             die(2, "gate-run: extension check %s (%s) carries a GATE_ARM line but its id is a core row of %s" % (
                 c["id"], c["entry"], o["gate"]))
+        if "arm" not in c:
+            continue
         rows.append({"id": c["id"], "kind": "script", "arm": c["arm"], "count": "native",
-                     "skip": c.get("skip", []), "line": 0, "ext_entry": c["entry"]})
+                     "skip": c.get("skip", []), "line": 0, "ext_entry": c["entry"],
+                     "arm_line": c.get("arm_line", 0)})
     skips = {r["id"]: r["skip"] for r in rows}
     results = {}
     script_out = {}
@@ -446,9 +447,15 @@ def cmd_arms(argv, root):
                 plans[r["id"]] = []
             else:
                 plans[r["id"]] = [build_argv(r, ctx)]
+    ext_missing = {}  # extension row id -> (script, machinery home) for a script absent from an existing home
     for r in rows:
         if r["kind"] == "script" and r["arm"] != "@close" and plans[r["id"]] is not None:
             for a in plans[r["id"]]:
+                if r.get("ext_entry"):
+                    home = os.path.join(root, machinery_home(root))
+                    if os.path.isdir(home) and not os.path.isfile(os.path.join(home, a[0])):
+                        ext_missing[r["id"]] = (a[0], home)
+                        break
                 script_cmd(a, root if r.get("ext_entry") else None)
     # pass 2: run
     for r in rows:
@@ -463,6 +470,9 @@ def cmd_arms(argv, root):
             results[rid] = eval_rule(root, r)
         elif r["kind"] == "script" and "pre-adoption" in r["skip"] and not r["arm"].startswith("validate-spec-adoption.sh") and pre_adoption(root, o["sprint"], preado):
             results[rid] = ("SKIP", "-", "reason=pre-adoption", preado["line"])
+        elif r["kind"] == "script" and rid in ext_missing:
+            results[rid] = ("FAIL", "-", "%s:%d" % (r["ext_entry"], r["arm_line"]),
+                            "GATE_ARM script %s is not in the consumer machinery home at %s" % ext_missing[rid])
         elif r["kind"] == "script":
             if (uses_story(r) or uses_stories(r)) and not stories:
                 results[rid] = ("SKIP", "0", "reason=no-stories", "no story files")
@@ -483,7 +493,7 @@ def cmd_arms(argv, root):
                     m = msg[:140] if res != "FAIL" or not reason else ("%s %s" % (reason, msg))[:160]
                     if res == "FAIL" and reason.startswith("rc="):
                         # every failing line, in output order, each capped; one REMEDY line still carries them all
-                        bl = [l.strip() for l in out.split("\n") if re.match(r"^\s*(%s)" % LEGACY_BAD, l)]
+                        bl = [l.strip() for l in out.split("\n") if re.match(r"^\s*(?!OVERRIDDEN|BLOCKED-)(%s)" % LEGACY_BAD, l)]
                         if bl:
                             m = " | ".join(("%s %s" % (reason, l))[:160] if i == 0 else l[:160] for i, l in enumerate(bl))
                     sub.append((res, "-", ev, m))
@@ -525,6 +535,8 @@ def cmd_arms(argv, root):
     for c in plan.get("extension_checks", []):
         if "arm_error" in c:
             results[c["id"]] = ("FAIL", "-", "%s:%d" % (c["entry"], c["arm_line"]),
+                                ("GATE_TYPES line refused (%s); expected <!-- GATE_TYPES: <type>[, <type>] --> at column 0" % c["arm_error"])
+                                if c["arm_error"] == "types-indented" else
                                 "GATE_ARM line refused (%s); expected <!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->" % c["arm_error"])
     for cid, entry in ext:
         results.setdefault(cid, ("PENDING", "-", "-", "lead (extension %s)" % entry))

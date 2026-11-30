@@ -3,11 +3,12 @@
 # and lvleft) start 15: the guard once per cell, the handoff-entry hook and the close it runs once per
 # leave, and the re-opening `record` once per lvback.
 # 22 -> 25: the MARK-LINE arms start render-brief.sh three times (cells cli-rb-jsonl, cli-rb-json, cli-rb-md).
-28 *
+# 28 -> 24 (BL-878 item 7): render-brief.sh's six seed shapes run in process (rbf_f); its starts are the two cli cells.
+24 *
 2 core/scripts/validate-gate-adjudication.sh
 3 core/scripts/validate-spawn-ledger.sh
 0 core/scripts/merge-adversarial-shards.sh
-6 core/scripts/render-brief.sh
+2 core/scripts/render-brief.sh
 # The checkpoint script runs only as a copy installed into each world, never at its sandbox path.
 0 core/scripts/gate-checkpoint.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
@@ -16,3 +17,5 @@
 17 inproc:core/scripts/validate-spawn-ledger.sh
 2 inproc:core/scripts/validate-gate-adjudication.sh
 6 inproc:core/scripts/merge-adversarial-shards.sh
+# six seed shapes plus the two cli cells' in-process twins
+8 inproc:core/scripts/render-brief.sh

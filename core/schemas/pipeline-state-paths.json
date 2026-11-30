@@ -295,7 +295,7 @@
       "transient": true,
       "producer": "core/hooks/ai-dlc-recover-gate.sh",
       "ignore": "_bmad-output/.read-intent/",
-      "reason": "Per-session, per-agent whole-read intent records: <session>__<agent|lead>__<path>, armed by the recover gate's PreToolUse read-intent arm on a whole Read of a protected path, holding the line ranges read since, and removed by ai-dlc-handoff-entry.sh (PostToolUse Read) once the file is covered to its end; the arm removes other sessions' records. Also the arm's cached copy of the extensions layer file (.pset-ext.raw, .pset-ext.lists). A committed copy would hint another checkout's reader about reads it never attempted."
+      "reason": "Per-session, per-agent whole-read intent records: <session>__<agent|lead>__<path>, armed by the recover gate's PreToolUse read-intent arm on a whole Read of a protected path (core/hooks/ai-dlc-recover-gate.sh) or by ai-dlc-handoff-entry.sh on a lead's executed chunk of a non-excluded step file starting at line 1 (not armed while a recovery marker names the file; marked armed=chunk), holding the line ranges read since, and removed by ai-dlc-handoff-entry.sh (PostToolUse Read) once the file is covered to its end; the arm removes other sessions' records. Also the arm's cached copy of the extensions layer file (.pset-ext.raw, .pset-ext.lists). A committed copy would hint another checkout's reader about reads it never attempted."
     },
     {
       "name": ".handoff-complete",

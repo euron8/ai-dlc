@@ -52,8 +52,22 @@ fi
 case "$_wd$_wg" in
   00) ;;
   11) echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE" ;;
-  10) echo "  FAIL $L defines \`lsc_main() {\` but carries no column-0 source guard -- a respelled subject"; echo "label-source-check: FAIL (1 assertion(s))"; exit 1 ;;
+  01) echo "  FAIL $L defines \`lsc_main() {\` but carries no column-0 source guard -- a respelled subject"; echo "label-source-check: FAIL (1 assertion(s))"; exit 1 ;;
   *) echo "  FAIL $L carries the column-0 source guard but no \`lsc_main() {\` line -- a respelled subject this fixture cannot drive"; echo "label-source-check: FAIL (1 assertion(s))"; exit 1 ;;
+esac
+# standing-rulings.sh, the second subject, beside $L in both layouts: the same wrap gate on `srul_main() {`.
+SR="$(dirname "$L")/standing-rulings.sh"
+[ -f "$SR" ] || { echo "FIXTURE ERROR: standing-rulings.sh is not beside $L" >&2; exit 2; }
+grep -q '^srul_main() {$' "$SR"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SR"; _wg=$?
+if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then
+  echo "FIXTURE ERROR: cannot read $SR (grep exit $_wd/$_wg), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2
+fi
+case "$_wd$_wg" in
+  00) ;;
+  11) echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  01) echo "  FAIL $SR defines \`srul_main() {\` but carries no column-0 source guard -- a respelled subject"; echo "label-source-check: FAIL (1 assertion(s))"; exit 1 ;;
+  *) echo "  FAIL $SR carries the column-0 source guard but no \`srul_main() {\` line -- a respelled subject this fixture cannot drive"; echo "label-source-check: FAIL (1 assertion(s))"; exit 1 ;;
 esac
 inproc_load "$L" || { echo "FIXTURE BROKEN: sourcing $L defined nothing" >&2; exit 2; }
 
@@ -239,14 +253,24 @@ else
 fi
 
 # SRGRAMMAR: the DECISION header is a forbidden standing-rulings match, so no row can decide it. standing-rulings.sh
-# runs as a program in the two cli cells (cells.decl). Its root is world G, which holds a byte copy of the resolved
-# subject at core/scripts/, so `grammar` reads the same emitter in both layouts and every other emitter reads SKIP.
-SR="$(dirname "$L")/standing-rulings.sh"
-[ -f "$SR" ] || { echo "FIXTURE ERROR: standing-rulings.sh is not beside $L" >&2; exit 2; }
+# is asked in process (sr_ip: srul_main through inproc_run, a pass of $SR); each of its two outcomes (grammar exit 0,
+# check exit 1) keeps one program start, a cli cell of cells.decl compared byte for byte with the in-process call. Its
+# root is world G, which holds a byte copy of the resolved subject at core/scripts/, so `grammar` reads the same
+# emitter in both layouts and every other emitter reads SKIP.
 echo "HERMETIC-CONSUMED $SR"
 G="$WORK/g"; mkdir -p "$G/core/scripts" || exit 2
 cp "$L" "$G/core/scripts/label-source-check.sh" || exit 2
-OG="$(AI_DLC_PROJECT_ROOT="$G" FXCELL=e2e-sr-grammar bash "$SR" grammar 2>&1)"; RG=$?
+sr_ip() { ( INPROC_LOADED=""; AI_DLC_PROJECT_ROOT="$G" inproc_run "$SR" srul_main "$@" ); }
+sr_eqv() { # sr_eqv <cell-id> [args...] -> $WORK/<id>.{ip,cl}.{out,err,rc}; 0 when stdout, stderr and exit all agree
+  local id="$1"; shift
+  sr_ip "$@" > "$WORK/$id.ip.out" 2> "$WORK/$id.ip.err"; echo "$?" > "$WORK/$id.ip.rc"
+  AI_DLC_PROJECT_ROOT="$G" FXCELL="$id" bash "$SR" "$@" > "$WORK/$id.cl.out" 2> "$WORK/$id.cl.err"; echo "$?" > "$WORK/$id.cl.rc"
+  cmp -s "$WORK/$id.ip.out" "$WORK/$id.cl.out" && cmp -s "$WORK/$id.ip.err" "$WORK/$id.cl.err" && cmp -s "$WORK/$id.ip.rc" "$WORK/$id.cl.rc"
+}
+sr_eqv cli-sr-grammar grammar \
+  && ok "cli-sr-grammar: the program and srul_main agree byte for byte (stdout, stderr, exit $(cat "$WORK/cli-sr-grammar.cl.rc"))" \
+  || bad "cli-sr-grammar: the program and srul_main differ (rc ip=$(cat "$WORK/cli-sr-grammar.ip.rc") cl=$(cat "$WORK/cli-sr-grammar.cl.rc"))"
+OG="$(cat "$WORK/cli-sr-grammar.ip.out" "$WORK/cli-sr-grammar.ip.err")"; RG="$(cat "$WORK/cli-sr-grammar.ip.rc")"
 if [ "$RG" = 0 ] && grep -qxF 'ok   label-source-decision' <<<"$OG"; then
   ok "SRGRAMMAR grammar: the label-source-decision anchor is found in label-source-check.sh (exit 0)"
 else
@@ -270,7 +294,10 @@ cat > "$G/rec.md" <<'EOF'
 - scope: pipeline
 - status: active
 EOF
-OC="$(AI_DLC_PROJECT_ROOT="$G" FXCELL=e2e-sr-check bash "$SR" check "$G/rec.md" 2>&1)"; RC=$?
+sr_eqv cli-sr-check check "$G/rec.md" \
+  && ok "cli-sr-check: the program and srul_main agree byte for byte (stdout, stderr, exit $(cat "$WORK/cli-sr-check.cl.rc"))" \
+  || bad "cli-sr-check: the program and srul_main differ (rc ip=$(cat "$WORK/cli-sr-check.ip.rc") cl=$(cat "$WORK/cli-sr-check.cl.rc"))"
+OC="$(cat "$WORK/cli-sr-check.ip.out" "$WORK/cli-sr-check.ip.err")"; RC="$(cat "$WORK/cli-sr-check.ip.rc")"
 if [ "$RC" = 1 ] && grep -qxF "SR-1: match 'Operator source for held/deferred labels' is a header a program reads back (label-source-decision); a row may not decide it" <<<"$OC"; then
   ok "SRGRAMMAR check: a row whose match is the DECISION header is refused (header a program reads back (label-source-decision), exit 1)"
 else
