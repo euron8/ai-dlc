@@ -1995,6 +1995,7 @@ while IFS="$(printf '\t')" read -r kind path cons bucket; do
       # the hand-back rows below, unchanged.
       if [ "$rt_rc" -eq 0 ] && [ -z "$rt" ] \
          && setup_site_merge "$path" "$rel" "$cons"; then
+        pr_decide setup-site-merge "$cons" "$(git hash-object --no-filters -- "$CONSUMER/$cons" 2>/dev/null)" script merged "setup-site-merge: acceptance conditions held; theirs taken outside declared setup spans"
         say RESOLVED setup-site-merge "$rel"
         continue
       fi

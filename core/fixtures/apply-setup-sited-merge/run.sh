@@ -81,7 +81,9 @@ grep -q 'reconcile-mechanical' "$WORK/tip-clean/cons/_bmad-output/ai-dlc-update/
   || broken "the rendered report carries no reconcile-mechanical region"
 
 # --- phase 1 drives ----------------------------------------------------------------------------
-launch tip-clean "$REC" "$WORK/tip-clean"
+mkdir -p "$WORK/pr-clean" || broken "could not make the driver run dir"
+git -C "$WORK/tip-clean/cons" init -q || broken "could not give the driver world a git-dir"
+AI_DLC_PULL_RUN="$WORK/pr-clean" launch tip-clean "$REC" "$WORK/tip-clean"
 launch tip-cwd   "$REC" "$WORK/tip-cwd" /
 for v in mode fence spanFar blkLen qdctl d6a d6b $FALLBACKS $RESOLVES; do launch "tip-$v" "$REC" "$WORK/tip-$v"; done
 wait; njobs=0
@@ -119,6 +121,9 @@ done
 W="$WORK/tip-clean"; expect_dv "$W" || broken "could not build the expected clean file"
 if has_resolved tip-clean "$DV"; then ok "C1 the clean target emits RESOLVED${TAB}setup-site-merge${TAB}$DV"
 else bad "C1 the clean target did not resolve: $(cut -f1-3 "$WORK/out/tip-clean.out" | tr '\t\n' ' |')"; fi
+if awk -F'\t' -v p=".claude/$DV" '$1=="setup-site-merge" && $2==p && NF==6 && $3 ~ /^[0-9a-f]+$/ && $4=="script" && $5=="merged" {f=1} END {exit !f}' "$WORK/pr-clean/decisions.tsv" 2>/dev/null; then
+  ok "C1b a driver run records the merge as a decisions row: setup-site-merge${TAB}.claude/$DV${TAB}<blob>${TAB}script${TAB}merged"
+else bad "C1b a driver run wrote no setup-site-merge decisions row for .claude/$DV: $(tr '\t\n' ' |' < "$WORK/pr-clean/decisions.tsv" 2>/dev/null)"; fi
 if has_today tip-clean "$DV"; then bad "C1 and the same run ALSO printed today's semantic-merge row for it"; fi
 if cmp -s "$W/want" "$W/after1"; then
   ok "C2 the written file is theirs byte-for-byte outside the two sites, and carries the consumer's values inside them"

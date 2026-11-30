@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1292.0] - 2026-11-30
+
+### A bare /ai-dlc-update no longer asks "Merge PR #n?", and driver pulls run no dry-run (BL-1190)
+
+- The update flow never asks whether to merge its PR. A merge proceeds on an operator-typed approval, which covers the tip of the first `pull.sh deliver` completed at or after it (a later push needs a new approval), or on the operator's own merge. (BL-1190)
+- A bare `/ai-dlc-update` (and `<ref>`) runs the full pull; `apply` stays a synonym; `dry-run` gives the terminal report only. The settings-provisioning check runs in every full run, and a refused full run still gives the dry-run report. (BL-1190)
+- A full pull records each script-applied setup-site merge as a `setup-site-merge` decisions row, reaching stdout and the PR body, so dropping the dry-run loses no finding. (BL-1190)
+- Partial: BL-1190 stays open; items 7b, 7d and 7e are not in this release.
+
 ## [0.1291.0] - 2026-11-30
 
 ### The held-label check reads labels outside line-start Status lines (BL-1186)

@@ -58,8 +58,8 @@ dry-run, every time, no exceptions. **This includes conflict adjudication
 given in conversation** — if the operator resolves the one conflict, or asks
 for a specific fix, while reviewing this report, record their answer in the
 plan for the `apply` run to act on; do NOT edit any file now (see step 5's
-"Adjudication is not authorization to write" — the same rule, no exception for
-untangle).
+"A `dry-run` invocation never writes" paragraph — the same rule, no exception for
+untangle, whose bare form stays a dry run).
 
 **6. Isolate branch.** Reused as-is (`git checkout -b
 ai-dlc-update/untangle-<ts>` off the current branch).

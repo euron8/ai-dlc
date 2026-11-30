@@ -109,7 +109,7 @@ and re-run `--finish`.
 it is the contract, and prose that an agent retypes as jq drifts:
 
 ```bash
-# step 5 (dry-run report): what would change, and must the operator be asked?
+# full run, after the first pull.sh apply (dry-run invocation: report only): what would change, and must the operator be asked?
 .claude/skills/ai-dlc-update/reconcile/settings-merge.sh \
   --consumer .claude/settings.json \
   --template <theirs>/templates/settings.json.template \
@@ -192,7 +192,7 @@ rest of `env`, and the values are the consumer's own facts about their models.
 family is declared AND the template being applied wires
 `ai-dlc-context-sensor.sh`, and prints an `ask:` block naming the vars.
 
-When `--check` says yes, put the `ask:` lines in the step-5 dry-run report
+When `--check` says yes, put the `ask:` lines in the step-7 decisions rows
 verbatim; do not improvise them. The operator adds the declarations to `env`
 themselves; there is nothing to pass at step 7. Leaving them unset is safe but
 noisy on a large-window model, and the `imminent` band stays off until a
