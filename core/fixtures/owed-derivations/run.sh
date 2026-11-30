@@ -670,6 +670,18 @@ printf '1\n' > "$R/.sprint-id"
 row "$K_S19" "$CMD" > "$WORK/sp7.tsv"
 rd "$R" "$WORK/sp7.tsv"
 rc_is "Sp7 an s19 stale row with current sprint 1 -> exit 0, INFO, no OPEN" 0 "$([ "$RC" = 0 ] && [ "$(info_count)" = 1 ] && [ "$(open_count)" = 0 ] && echo 0 || echo 1)"
+# Sm1/Sm2: --summary prints the count line and every OPEN line, writes the full output (INFO lines too) to the file.
+row "$K_STORY" "$CMD" > "$WORK/sm1.tsv"; row "$K_PAST" "$CMD" >> "$WORK/sm1.tsv"; row "$K_S19" "$CMD" >> "$WORK/sm1.tsv"
+SMF="$WORK/sm/deep/owed.last"
+SMO="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF" "$WORK/sm1.tsv" 2>/dev/null )"; SMRC=$?
+ck "Sm1a offender: the summary line counts one OPEN and two past-sprint rows" "owed-derivations: OPEN 1, INFO past-sprint 2, INFO history 0, UNMEASURED 0, exit 1, full output $SMF" "$SMO"
+rc_is "Sm1b offender: exit 1, one OPEN line on stdout, no INFO line on stdout" 0 "$([ "$SMRC" = 1 ] && [ "$(grep -c "^OPEN${TAB}" <<<"$SMO")" = 1 ] && ! grep -q '^INFO' <<<"$SMO" && echo 0 || echo 1)"
+rc_is "Sm1c offender: the file holds the OPEN line and both INFO past-sprint lines" 0 "$([ "$(grep -c "^OPEN${TAB}" "$SMF")" = 1 ] && [ "$(grep -c "^INFO${TAB}past-sprint" "$SMF")" = 2 ] && echo 0 || echo 1)"
+row "$K_PAST" "$CMD" > "$WORK/sm2.tsv"; row "$K_S19" "$CMD" >> "$WORK/sm2.tsv"
+SMF2="$WORK/sm2.last"
+SMO2="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF2" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC2=$?
+ck "Sm2a near-miss: INFO rows only -> OPEN 0, INFO past-sprint 2" "owed-derivations: OPEN 0, INFO past-sprint 2, INFO history 0, UNMEASURED 0, exit 0, full output $SMF2" "$SMO2"
+rc_is "Sm2b near-miss: exit 0, no OPEN line and no INFO line on stdout, INFO lines in the file" 0 "$([ "$SMRC2" = 0 ] && ! grep -q "^OPEN${TAB}" <<<"$SMO2" && ! grep -q '^INFO' <<<"$SMO2" && [ "$(grep -c "^INFO${TAB}past-sprint" "$SMF2")" = 2 ] && echo 0 || echo 1)"
 # Sn: an unresolvable sprint is a refusal, never a guess and never PAST
 R5="$WORK/rd5"; mkroot "$R5"; rm -f "$R5/.sprint-id"; mkdir -p "$R5/_bmad-output/planning-artifacts/s1"; cp "$R/$STORY" "$R5/$STORY"
 rd "$R5" "$WORK/sp2.tsv"

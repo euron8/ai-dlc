@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1289.0] - 2026-11-29
+
+### The snapshot trims itself to its budget at write, and the owed-derivations check no longer holds up a resume (BL-819)
+
+- `snapshot-update.sh` now brings a snapshot that a write would leave over its budget back to the budget by moving the oldest-stamped Recent Activity entries to history itself, so a lead no longer spends a call per entry. It orders by the entry's UTC stamp, not its position, and never moves a handoff record line (one the handoff guard's `AI_DLC_HANDOFF_RECORD_RE` matches), an `operator source:` line, the call's own additions, an unstamped entry or anything outside Recent Activity. It refuses, as before, only when no movable entry is left and the file is still over. `validate-artifact-budget.sh --measure` gains a `bpt=` field before `ceiling=`.
+- `check-owed-derivations.sh --summary <file>` writes its full output to the file and prints the counts, every OPEN line, the exit-2 line and any REFUSED line, instead of the whole INFO listing. `route.md` runs it as a background call beside the snapshot read, with `_bmad-output/.driver/owed-derivations.last` as the file, so a resume no longer waits on a check that took a median 52 s and was cut at 120 s eight times in 37 calls.
+- Partial: BL-819 stays open; items 6b, 6c and 6e are deferred to a later batch, and the outcome is read on graph's next complete sprint.
+
 ## [0.1288.0] - 2026-11-29
 
 ### Dev and analyst subagents no longer load the Skill tool, and the capacity probe runs inside the dispatch script (BL-1187)

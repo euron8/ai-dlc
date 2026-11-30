@@ -139,6 +139,15 @@
 # the readers fallback arms and Check 8 read it) or a sprint_id line is refused unless it is the --set/--init of
 # its own section; --set-block refuses content lines that read as either or begin `#`.
 #
+# THE BUDGET MOVE. A candidate over the snapshot ceiling and larger than the old file is not refused
+# while Recent Activity holds entries it may move: entries whose first line begins `- <UTC stamp>` go to
+# the history file, oldest stamp first (ties: top first), until the file is at most budget x bytes per
+# token. Never moved: an entry holding a handoff record line (AI_DLC_HANDOFF_RECORD_RE, from
+# ai-dlc-handoff-pending.sh under <root>/.claude/hooks/ or <root>/core/hooks/), an `operator source:`
+# line, or a line this call added; an entry with no stamp; anything outside Recent Activity. With the hook
+# file absent, or the movable set exhausted and the file still over the ceiling and larger, the call is
+# refused as before and nothing is written.
+#
 # A LOCK serializes writers: `mkdir <state dir>/.pipeline-snapshot.md.lock` (pid inside) before the
 # checksum is read, released on exit; a dead holder's lock is broken. Under the lock a checksum
 # change means an UNLOCKED Edit or Write landed, so the candidate is rebuilt from the new file, up
@@ -149,7 +158,7 @@
 #      the held-stories run above printed)
 #   1  the stamp check refused the candidate (its FUTURE/MALFORMED/BACKDATED/LATE lines are printed);
 #      the snapshot is unchanged; also the budget at write: the candidate is over the snapshot
-#      ceiling and larger than the old file
+#      ceiling and larger than the old file even after every movable entry has been moved (below)
 #   2  a refusal: bad usage, an op matching zero or several targets, a block scalar, a refused
 #      create/delete/shape, a non-member status, a non-empty --init target, no validator, the
 #      snapshot moved under all 3 attempts; the snapshot is unchanged
@@ -263,7 +272,7 @@ LOCK=""; HELD=0
 CAND=""; PAY=""; HISTP=""
 cleanup() {
   rm -f "$OPS"
-  [ -z "$CAND" ] || rm -f "$CAND" "$CAND.next"
+  [ -z "$CAND" ] || rm -f "$CAND" "$CAND.next" "$CAND.bud" "$CAND.pin" "$CAND.bhist" "$CAND.bsum"
   [ -z "$PAY" ] || rm -f "$PAY"
   [ -z "$HISTP" ] || rm -f "$HISTP"
   if [ "$HELD" = 1 ]; then rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; fi
@@ -863,24 +872,87 @@ while IFS= read -r _vl; do case "$_vl" in "WARN "*) SU_WARN="$SU_WARN${_vl/$_cn/
 done
 [ -z "$SU_WARN" ] || printf '%s' "$SU_WARN" >&2
 
-# THE BUDGET AT WRITE (header: exit 1). A candidate over the snapshot ceiling (budget plus grace,
-# the validator's own figures from --measure) AND larger than the file it replaces is refused before
-# anything is written, history included; a write that keeps or shrinks the size always goes through,
-# so an over-ceiling snapshot can still be trimmed.
+# THE BUDGET AT WRITE (header: exit 1, THE BUDGET MOVE). A candidate over the snapshot ceiling (budget plus
+# grace, the validator's own figures from --measure) AND larger than the file it replaces first gives up
+# its oldest stamped Recent Activity entries to history; it is refused, before anything is written, history
+# included, only when that leaves it over the ceiling and still larger. A write that keeps or shrinks the
+# size always goes through, so an over-ceiling snapshot can still be trimmed.
 # The measure is bytes / BPT, monotone in bytes: a candidate that is not larger than the file it
 # replaces can never be refused, so the byte compare runs first and the measure only when it grows.
 BM_NEW="$(wc -c < "$CAND" | tr -d ' ')"; BM_OLD="$(wc -c < "$OLD" | tr -d ' ')"
-BM_TOK=0; BM_CEIL=1
+BM_TOK=0; BM_CEIL=1; BM_BPT=1; BM_BUD=0; BM_MOVED=0
 if [ "$BM_NEW" -gt "$BM_OLD" ]; then
   BM="$(AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$VALIDATOR" --measure "$CAND" 2>&1)" || refuse "the budget measure could not run: $BM"
   BM_TOK="${BM#tokens=}"; BM_TOK="${BM_TOK%% *}"; BM_CEIL="${BM##*ceiling=}"
-  case "$BM_TOK$BM_CEIL" in ''|*[!0-9]*) refuse "the budget measure printed an unreadable figure: $BM" ;; esac
+  BM_BUD="${BM#*budget=}"; BM_BUD="${BM_BUD%% *}"; BM_BPT="${BM#*bpt=}"; BM_BPT="${BM_BPT%% *}"
+  case "$BM_TOK$BM_CEIL$BM_BUD$BM_BPT" in ''|*[!0-9]*) refuse "the budget measure printed an unreadable figure: $BM" ;; esac
 fi
 if [ "$BM_TOK" -gt "$BM_CEIL" ] && [ "$BM_NEW" -gt "$BM_OLD" ]; then
-  printf 'snapshot-update: REFUSED by the budget: the candidate is %s tok, past the %s tok ceiling, and %s bytes against %s. %s is unchanged.\n' \
-    "$BM_TOK" "$BM_CEIL" "$BM_NEW" "$BM_OLD" "$SNAP" >&2
-  printf 'snapshot-update: move superseded entries out with --move-to-history in this call (a call that does not grow the file is allowed), then re-run.\n' >&2
-  exit 1
+  BM_HOOK=""
+  for _bh in "$SU_ROOT/.claude/hooks/ai-dlc-handoff-pending.sh" "$SU_ROOT/core/hooks/ai-dlc-handoff-pending.sh"; do
+    [ -f "$_bh" ] && { BM_HOOK="$_bh"; break; }
+  done
+  BM_RE=""
+  [ -z "$BM_HOOK" ] || BM_RE="$( . "$BM_HOOK" >/dev/null 2>&1; printf '%s' "${AI_DLC_HANDOFF_RECORD_RE:-}" )"
+  BM_OK=0
+  if [ -n "$BM_RE" ]; then
+    # Line numbers pinned by the handoff grammar: the very expression the hook greps with.
+    grep -inE -- "$BM_RE" "$CAND" 2>/dev/null | cut -d: -f1 > "$CAND.pin"
+    BM_RES="$(SU_NOW="$NOW_UTC" LC_ALL=C awk -v pin="$CAND.pin" -v pay="$PAY" -v cur="$BM_NEW" -v tgt="$(( BM_BUD * BM_BPT ))" \
+      -v out="$CAND.bud" -v hist="$CAND.bhist" -v sm="$CAND.bsum" '
+      function ind(x) { match(x, /^[ \t]*/); return RLENGTH }
+      FILENAME == pin { P[$1 + 0] = 1; next }
+      FILENAME == pay { Y[$0] = 1; next }
+      { L[++n] = $0 }
+      END {
+        ra = 0
+        for (i = 1; i <= n; i++) { if (L[i] ~ /^## /) { t = L[i]; sub(/^##[ \t]*/, "", t); ra = (substr(t, 1, 15) == "Recent Activity") } SEC[i] = ra }
+        for (i = 1; i <= n; i++) {
+          if (!SEC[i] || L[i] !~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?Z/) continue
+          match(L[i], /Z/); k = substr(L[i], 3, RSTART - 3)
+          if (length(k) == 16) k = k ":00"
+          e = i
+          for (j = i + 1; j <= n; j++) { if (L[j] ~ /^[ \t]*$/) continue; if (ind(L[j]) > 0) e = j; else break }
+          pinned = 0; sz = 0
+          for (j = i; j <= e; j++) { sz += length(L[j]) + 1; if ((j in P) || index(L[j], "operator source:") || (L[j] in Y)) pinned = 1 }
+          if (!pinned) { m++; S[m] = i; E[m] = e; K[m] = k; Z[m] = sz }
+          i = e
+        }
+        nm = 0
+        while (cur > tgt) {
+          b = 0
+          for (x = 1; x <= m; x++) if (!(x in DONE) && (b == 0 || K[x] < K[b])) b = x
+          if (!b) break
+          DONE[b] = 1; cur -= Z[b]; nm++
+          for (j = S[b]; j <= E[b]; j++) GONE[j] = 1
+        }
+        if (nm) {
+          print "## [MOVED " ENVIRON["SU_NOW"] " from pipeline-snapshot.md -- Recent Activity via snapshot-update budget]" > hist
+          print "" > hist
+          for (i = 1; i <= n; i++) if (i in GONE) { print L[i] > hist; if (L[i] ~ /^- /) print "moved to history (budget): Recent Activity: " substr(L[i], 1, 80) > sm }
+          print "" > hist
+        }
+        for (i = 1; i <= n; i++) if (!(i in GONE)) print L[i] > out
+        print nm, cur
+      }' "$CAND.pin" "$PAY" "$CAND")" && BM_OK=1
+  fi
+  BM_AFTER=0
+  if [ "$BM_OK" = 1 ]; then
+    BM_MOVED="${BM_RES%% *}"
+    BM_AFTER="$(wc -c < "$CAND.bud" | tr -d ' ')"
+    case "$BM_MOVED$BM_AFTER" in ''|*[!0-9]*) BM_OK=0 ;; esac
+  fi
+  if [ "$BM_OK" = 1 ] && [ "$BM_MOVED" -gt 0 ] && { [ "$(( BM_AFTER / BM_BPT ))" -le "$BM_CEIL" ] || [ "$BM_AFTER" -le "$BM_OLD" ]; }; then
+    mv "$CAND.bud" "$CAND" || refuse "cannot move the budget candidate over $CAND"
+    cat "$CAND.bhist" >> "$HISTP" || refuse "cannot stage the moved entries"
+    cat "$CAND.bsum"
+    printf 'snapshot-update: %s entr(ies) moved to history by the budget\n' "$BM_MOVED"
+  else
+    printf 'snapshot-update: REFUSED by the budget: the candidate is %s tok, past the %s tok ceiling, and %s bytes against %s. %s is unchanged.\n' \
+      "$BM_TOK" "$BM_CEIL" "$BM_NEW" "$BM_OLD" "$SNAP" >&2
+    printf 'snapshot-update: move superseded entries out with --move-to-history in this call (a call that does not grow the file is allowed), then re-run.\n' >&2
+    exit 1
+  fi
 fi
 
 # History FIRST (a crash between the two leaves a duplicate, never a loss), then the snapshot.

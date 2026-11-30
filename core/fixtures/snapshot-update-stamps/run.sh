@@ -800,13 +800,33 @@ cell() {
       CELL_MSG="$miss"; return 1 ;;
     BUDGET)
       # BL-819 item 5. The budget is enforced at write: a candidate past budget + grace (6000 + 10% tokens)
-      # AND larger than the file it replaces is exit 1 with the file byte-identical; the same call that
+      # AND larger than the file it replaces first moves its oldest-stamped Recent Activity entries to
+      # history down to budget x 4 bytes (never a handoff record, an operator-source line or the bottom
+      # line); with no movable entry left it is exit 1 with the file byte-identical and no history; the same call that
       # also moves a line to history (net shrink) is written; a candidate that grows inside the grace band
       # is written; --gate-passed writes the gate facts from its arguments and never current_step_file.
       local w="$WORK/$t-budget" miss="" n pad
+      local hk; hk="$(hookpick ai-dlc-handoff-pending.sh)" || { echo "FIXTURE BROKEN: no ai-dlc-handoff-pending.sh to copy" >&2; exit 2; }
       s="$(seed "$w-over" 0)"; padsnap "$s" 28000; cs="$(cksum < "$s")"
+      mkdir -p "$w-over/.claude/hooks"; cp "$hk" "$w-over/.claude/hooks/ai-dlc-handoff-pending.sh"
+      drive "$pr" "$s" --activity "$T_OK grow gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+      { [ "$RC" = 1 ] && grep -qF 'REFUSED by the budget' <<<"$OUT" && [ "$(cksum < "$s")" = "$cs" ] \
+        && [ ! -e "$w-over/_bmad-output/pipeline-snapshot-history.md" ]; } || miss="$miss over-grow rc=$RC $OUT"
+      # The offender: Recent Activity is the weight. A handoff record and an operator-source line sit at the
+      # OLDEST stamps; the padding runs newest-first so its oldest entries are at the bottom of the padding;
+      # one stamped line sits last, newest of all. The oldest padding entries go, not the bottom line.
+      local ov="$s"; s="$(seed "$w-mv" 0)"; mkdir -p "$w-mv/.claude/hooks"; cp "$hk" "$w-mv/.claude/hooks/ai-dlc-handoff-pending.sh"
+      local hist="$w-mv/_bmad-output/pipeline-snapshot-history.md" hp='  - **HANDOFF POINT 2026-10-01T00:00Z** sess old' os='- 2026-10-01T00:01Z operator source: for "row x" held by the operator'
+      awk -v hp="$hp" -v os="$os" '{ print } /^## Recent Activity/ { print "- 2026-10-01T00:00Z session handoff note"; print hp; print os
+        for (i = 299; i >= 1; i--) printf "- 2026-10-02T%02d:%02dZ pad%03d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", int(i / 60), i % 60, i
+        print "- 2026-10-25T21:00Z newest line sitting last" }' "$s" > "$s.new" && mv "$s.new" "$s"
       drive "$pr" "$s" --activity "$T_OK grow"
-      { [ "$RC" = 1 ] && grep -qF 'REFUSED by the budget' <<<"$OUT" && [ "$(cksum < "$s")" = "$cs" ]; } || miss="$miss over-grow rc=$RC $OUT"
+      { [ "$RC" = 0 ] && [ "$(wc -c < "$s" | tr -d ' ')" -le 24000 ] && grep -qxF -- "$hp" "$s" && grep -qxF -- "$os" "$s" \
+        && grep -qF -- 'newest line sitting last' "$s" && grep -qF -- "$T_OK grow" "$s" && grep -qF 'pad299 ' "$s" \
+        && ! grep -qF 'pad001 ' "$s" && grep -qF 'pad001 ' "$hist" && ! grep -qF 'newest line sitting last' "$hist" \
+        && grep -qF 'moved to history (budget): Recent Activity: - 2026-10-02T00:01Z pad001' <<<"$OUT" \
+        && grep -qE 'snapshot-update: [0-9]+ entr\(ies\) moved to history by the budget' <<<"$OUT"; } || miss="$miss over-move rc=$RC $OUT"
+      s="$ov"
       drive "$pr" "$s" --activity "$T_OK trim" --move-to-history 'Locked Decisions' 'locked 001 '
       { [ "$RC" = 0 ] && grep -qF -- "$T_OK trim" "$s" && ! grep -qF 'locked 001 ' "$s"; } || miss="$miss over-shrink rc=$RC $OUT"
       s="$(seed "$w-grace" 0)"; padsnap "$s" 25200

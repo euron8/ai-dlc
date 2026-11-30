@@ -4,6 +4,7 @@
 # Usage: check-owed-derivations.sh [<record>]
 #        check-owed-derivations.sh --scope <rel-path>        (prints CURRENT | LIVING | PAST | HISTORY)
 #        check-owed-derivations.sh --scope-batch < paths     (one `<TOKEN><TAB><path>` per input line)
+#        check-owed-derivations.sh --summary <file> [<record>]  (full stdout to <file>; prints one count line + every OPEN line)
 #   <record> defaults to `_bmad-output/ai-dlc-update/owed-derivations.tsv` under the project root,
 #   which is the file `reconcile/derivation-differential.sh --record-owed` appends to.
 #
@@ -857,4 +858,27 @@ done < "$TMP/targets"
 sweep_and_exit "$nopen"
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
+# --summary <file> [<record>]: run the reader once, write its FULL stdout to <file> (a temp file in the
+# same directory, then mv, so a reader never sees a half-written file), and print one summary line plus
+# every OPEN line verbatim. The exit code is the reader's own. A refusal (exit 2) prints on stderr, which
+# is not captured, so it reaches the caller verbatim.
+cod_summary() {
+  local f="$2" d t rc co ip ih um
+  [ "$#" -ge 2 ] && [ -n "$f" ] || { echo "usage: check-owed-derivations.sh --summary <file> [<record>]" >&2; return 2; }
+  d="${f%/*}"; [ "$d" = "$f" ] && d="."
+  mkdir -p "$d" || { echo "REFUSED: could not create the directory of the --summary file $f." >&2; return 2; }
+  t="$(mktemp "$d/.owed-summary.XXXXXX")" || { echo "REFUSED: could not create a temp file beside $f." >&2; return 2; }
+  bash "${BASH_SOURCE[0]:-$0}" "${@:3}" > "$t"; rc=$?
+  mv -f "$t" "$f" || { echo "REFUSED: could not write the --summary file $f." >&2; return 2; }
+  co="$(grep -c "^OPEN	" "$f")" || co=0
+  ip="$(grep -c "^INFO	past-sprint	" "$f")" || ip=0
+  ih="$(grep -c "^INFO	history	" "$f")" || ih=0
+  um="$(grep -c "^UNMEASURED:" "$f")" || um=0
+  [ "$um" -gt 0 ] && um=1
+  echo "owed-derivations: OPEN $co, INFO past-sprint $ip, INFO history $ih, UNMEASURED $um, exit $rc, full output $f"
+  grep "^OPEN	" "$f"
+  return "$rc"
+}
+if [ "${1:-}" = "--summary" ]; then cod_summary "$@"; exit $?; fi
 cod_main "$@"
