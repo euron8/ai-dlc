@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1288.0] - 2026-11-29
+
+### Dev and analyst subagents no longer load the Skill tool, and the capacity probe runs inside the dispatch script (BL-1187)
+
+- The analyst, dev and dev-escalated subagents no longer carry the Skill tool: analyst's denied tools go from `Agent` to `Skill, Agent`, and dev and dev-escalated gain `Skill`. None of the three executed a Skill call in graph's s320 to s324 transcripts. Agent stays allowed for dev and dev-escalated, which used it. The settings reconcile delivers both changes on the next pull.
+- `dispatch-story.sh` now runs `suite-admission.sh --probe-only` on a sprint's first dispatch when the project declares `AI_DLC_SUITE_ADMISSION_PROBE`. A refusal (exit 3) stops the dispatch before anything is created; a probe error (exit 2) stops it too. With no probe declared, nothing changes. The lead no longer runs the probe by hand before wave 1.
+- `merge-review-shards.sh --sprint-dispatched <N>` is new: exit 0 when any lead record of that sprint carries a dispatch, 1 when none does.
+- The new `dispatch-story-probe` fixture ships to consumers.
+- Partial: BL-1187 stays open; its outcome is read on graph's next complete sprint.
+
 ## [0.1287.0] - 2026-11-29
 
 ### A story with no locked-requirements citation now fails the story gate instead of being skipped (BL-819)
@@ -29,6 +39,7 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
 - Unchanged: the advisor deny before a gate opens (`gate-run.sh arms`) and before it closes stays. The reading is recorded in BL-819: every deny arm is kept.
 - Designed, not built: on a re-adjudication, carrying forward checks that already passed and whose inputs have not changed. It is built next batch.
 - Partial: BL-819 stays open.
+
 
 ## [0.1286.0] - 2026-11-29
 

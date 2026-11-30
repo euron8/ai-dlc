@@ -92,6 +92,7 @@ core_manifest:
   - core/fixtures/core-script-boundary/**
   - core/fixtures/core-write-guard/**
   - core/fixtures/dispatch-model-guard/**
+  - core/fixtures/dispatch-story-probe/**
   - core/fixtures/divergence-hard-block/**
   - core/fixtures/escalation-citation/**
   - core/fixtures/extension-check-adoption/**

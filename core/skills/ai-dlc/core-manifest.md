@@ -224,6 +224,7 @@ core_manifest:
   - fixtures/core-script-boundary/**
   - fixtures/core-write-guard/**
   - fixtures/dispatch-model-guard/**
+  - fixtures/dispatch-story-probe/**
   - fixtures/divergence-hard-block/**
   - fixtures/escalation-citation/**
   - fixtures/extension-check-adoption/**

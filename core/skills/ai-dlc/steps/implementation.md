@@ -127,7 +127,7 @@ detection at the implementation gate.
 `gh auth status` before it creates anything; a failure is HARD_BLOCK
 (environment not authenticated) and the call exits 2.
 
-**Pre-dispatch capacity check.** Before wave 1, run `scripts/ai-dlc/suite-admission.sh --probe-only`. Exit 3 (REFUSED) is reported to the operator before any dev dispatch; exit 0 (ADMIT, or NO-PROBE when the consumer declares none) proceeds.
+**Pre-dispatch capacity check.** When the consumer declares `AI_DLC_SUITE_ADMISSION_PROBE`, `scripts/ai-dlc/dispatch-story.sh` runs `suite-admission.sh --probe-only` on the sprint's first dispatch, before it creates anything. Its exit 3 (REFUSED) is reported to the operator before any dev dispatch.
 
 **The dispatch protocol — READ AND FOLLOW `_dispatch-protocol.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before
 issuing the first `Agent` call of this step.** That file carries the full,

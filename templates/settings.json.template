@@ -15,7 +15,7 @@
       "model": "sonnet",
       "effort": "medium",
       "omitClaudeMd": true,
-      "disallowedTools": "Agent"
+      "disallowedTools": "Skill, Agent"
     },
     "architect": {
       "model": "opus",
@@ -36,11 +36,13 @@
     },
     "dev": {
       "model": "sonnet",
-      "effort": "medium"
+      "effort": "medium",
+      "disallowedTools": "Skill"
     },
     "dev-escalated": {
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "disallowedTools": "Skill"
     },
     "gate-adjudicator": {
       "model": "sonnet",

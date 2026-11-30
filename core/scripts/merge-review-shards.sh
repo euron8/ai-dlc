@@ -6,6 +6,11 @@
 #   merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file>
 #   merge-review-shards.sh <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>]
 #   merge-review-shards.sh --read-verdict <file> --gate code-review|qa
+#   merge-review-shards.sh --sprint-dispatched <N>
+#
+#   --sprint-dispatched <N> exits 0 when any lead record `s<N>-*` carries a `dispatch:` key (read through
+#   lead_record_get, so a record holding only partition-*, qa-era, run-era or run.* keys does not count), 1 when
+#   none does, 2 on a usage or path error. Run from the lead checkout; dispatch-story.sh calls it to find a sprint's first dispatch.
 #
 #   --check-shard runs the merge's OWN per-shard check (one function, `check_shard`, which the
 #   merge calls for every shard) over ONE shard, after the same manifest/map re-derivation and
@@ -1966,10 +1971,10 @@ OWNER="lead"
 # --check-shard target), so one pass names every duplicate (header: OWNER TAILS).
 DUP_N=0
 CG_NOTE=""
-USAGE="usage: merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file> [--story <f>] | <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>] | --check-serial <file> --gate code-review|qa [--story <f> --range <base> <frozen>] | --check-serial <absolute file> --gate qa [--story <f>] --lead-range <seat base> <go-signal sha> | --read-verdict <file> --gate code-review|qa | --record-dispatch s<N>-<story-index> <sha> | --record-partition <qa shard-dir> | --record-run <qa shard-dir> [--dir <subdir>] -- <invocation...> | --record-run <serial review file> --frozen <go-signal sha> [--dir <subdir>] -- <invocation...>"
+USAGE="usage: merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file> [--story <f>] | <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>] | --check-serial <file> --gate code-review|qa [--story <f> --range <base> <frozen>] | --check-serial <absolute file> --gate qa [--story <f>] --lead-range <seat base> <go-signal sha> | --read-verdict <file> --gate code-review|qa | --record-dispatch s<N>-<story-index> <sha> | --sprint-dispatched <N> | --record-partition <qa shard-dir> | --record-run <qa shard-dir> [--dir <subdir>] -- <invocation...> | --record-run <serial review file> --frozen <go-signal sha> [--dir <subdir>] -- <invocation...>"
 
 SDIR=""; GATE=""; OUT=""; CHECK=""; CHECK_N=""; CHECK_N_SET=0; SERIAL=""; STORY_F=""; R_BASE=""; R_FROZEN=""; LEAD=0
-SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""
+SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) awk 'NR > 1 && /^set -u/ { exit } NR > 1' "$0"; exit 0 ;;
@@ -1983,6 +1988,7 @@ while [ "$#" -gt 0 ]; do
     --range) [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] && [ "$LEAD$R_BASE" = 0 ] || refuse "$USAGE"; R_BASE="$2"; R_FROZEN="$3"; shift 3 ;;
     --lead-range) [ "$#" -ge 3 ] && [ -n "$3" ] && [ "$LEAD$R_BASE" = 0 ] || refuse "$USAGE"; LEAD=1; SEAT_B="$2"; R_FROZEN="$3"; shift 3 ;;
     --record-dispatch) [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || refuse "$USAGE"; RD_NAME="$2"; RD_SHA="$3"; shift 3 ;;
+    --sprint-dispatched) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; SD_N="$2"; shift 2 ;;
     --*) refuse "unknown flag $1; $USAGE" ;;
     *) [ -z "$SDIR" ] || refuse "unexpected argument $1; $USAGE"; SDIR="$1"; shift ;;
   esac
@@ -1999,6 +2005,21 @@ if [ -n "$RD_NAME" ]; then
   fi
   lead_record_put . "$RD_NAME" dispatch "$rd_sha_" || refuse "--record-dispatch: cannot write $rd_f_"
   printf 'RECORDED: %s dispatch: %s\n' "$rd_f_" "$rd_sha_"; exit 0
+fi
+# ---- --sprint-dispatched <N>: 0 when any `s<N>-*` lead record carries a `dispatch:` key, 1 when none does, 2 on error.
+# The directory comes from lead_record_path and every key read from lead_record_get; a name those helpers refuse
+# (a leftover `.tmp.<pid>` file) is skipped, and no other key counts.
+if [ -n "$SD_N" ]; then
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$RD_NAME" ] && [ "$LEAD" = 0 ] || refuse "--sprint-dispatched takes no other argument; $USAGE"
+  case "$SD_N" in *[!0-9]*) refuse "--sprint-dispatched: '$SD_N' is not digits" ;; esac
+  sd_p_="$(lead_record_path . "s$SD_N-x")" || refuse "--sprint-dispatched: $(pwd) is not in a git repository"
+  sd_d_="${sd_p_%/*}"
+  [ -d "$sd_d_" ] || exit 1
+  for sd_f_ in "$sd_d_"/s"$SD_N"-*; do
+    [ -f "$sd_f_" ] || continue
+    lead_record_get . "${sd_f_##*/}" dispatch > /dev/null 2>&1 && exit 0
+  done
+  exit 1
 fi
 if [ -n "$RV" ]; then
   OWNER="serial"
