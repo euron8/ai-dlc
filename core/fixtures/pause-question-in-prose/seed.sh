@@ -20,6 +20,10 @@ u_text()   { jq -nc --arg t "$1" '{message:{role:"user",content:$t}}'; }
 a_text()   { jq -nc --arg t "$1" '{message:{role:"assistant",content:[{type:"text",text:$t}]}}'; }
 a_auq()    { jq -nc --arg i "$1" '{message:{role:"assistant",content:[{type:"tool_use",id:$i,name:"AskUserQuestion",input:{questions:[]}}]}}'; }
 u_result() { jq -nc --arg i "$1" --arg c "$2" '{message:{role:"user",content:[{type:"tool_result",tool_use_id:$i,content:$c}]}}'; }
+# The shape of a REAL PreToolUse deny result, copied from /Users/n8/.claude/projects/-Users-n8-git-graph/02774920-7a5f-42fc-bc47-c4fc97db1c6f.jsonl
+# line 330 (an Agent dispatch refused by ai-dlc-dispatch-guard.sh): {"type":"tool_result","content":"PreToolUse:Agent hook error: <reason>",
+# "is_error":true,"tool_use_id":...}; only the tool name differs here.
+u_denied() { jq -nc --arg i "$1" --arg c "PreToolUse:AskUserQuestion hook error: $2" '{message:{role:"user",content:[{type:"tool_result",content:$c,is_error:true,tool_use_id:$i}]}}'; }
 a_bash()   { jq -nc --arg i "$1" --arg c "$2" '{message:{role:"assistant",content:[{type:"tool_use",id:$i,name:"Bash",input:{command:$c}}]}}'; }
 
 # The BURIAL shape, as it happened: a long recap whose closing line is the decision.
@@ -70,6 +74,42 @@ ASK="gate 3 is showing an injection pattern in two checks"
   a_auq "tu_a4"
   u_result "tu_a4" "Pause here"
   a_text "$QTEXT"; } > "$ROOT/answered.jsonl"
+
+# (A8) a DENIED ask: the AskUserQuestion tool_use is answered by an `is_error` tool_result (a PreToolUse deny,
+#      ai-dlc-ask-shape.sh), then the lead asks the same question in prose -> the denied ask never reached the operator: must FIRE.
+{ u_text "$ASK"
+  a_auq "tu_a8"
+  u_denied "tu_a8" "AI/DLC ask shape: this AskUserQuestion call was NOT asked"
+  a_text "$QTEXT"; } > "$ROOT/denied.jsonl"
+# (A10) a REJECTED ask: the operator declined the tool use to clarify. The tool_result is `is_error` like a hook deny,
+#       but its content is the harness's rejection text, so the question WAS put to the operator -> must stay SILENT.
+#       The content is copied verbatim from a real transcript, ~/.claude/projects/-Users-n8-git-ai-dlc/
+#       1dd0c9e9-9bb6-44f3-9bb4-82440a234911.jsonl line 632 (tool_use_id there toolu_015TY7y3wttTArYSDhFrMKu8).
+cat > "$ROOT/rejection.txt" <<'REJEOF'
+The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:
+The user wants to clarify these questions.
+    This means they may have additional information, context or questions for you.
+    Take their response into account and then reformulate the questions if appropriate.
+    Start by asking them what they would like to clarify.
+
+    Questions asked:
+- "Item 9 (strip the rationale from the always-loaded rules) is set up as cluster F13 with backlog id BL-1042, and its brief is written. It covers CLAUDE.md and the six rule files without a paths: key, 75,420 bytes in total. As lead I don't build, and no free session holds it. Who builds F13?"
+  (No answer provided)
+
+Note: The user's next message may contain a correction or preference. Pay close attention — if they explain what went wrong or how they'd prefer you to work, consider saving that to memory for future sessions.
+REJEOF
+REJ_TEXT="$(cat "$ROOT/rejection.txt")"
+{ u_text "$ASK"
+  a_auq "tu_a10"
+  jq -nc --arg i "tu_a10" --arg c "$REJ_TEXT" '{message:{role:"user",content:[{type:"tool_result",content:$c,is_error:true,tool_use_id:$i}]}}'
+  a_text "$QTEXT"; } > "$ROOT/rejected.jsonl"
+# (A9) a denied ask, then the ask re-issued and ANSWERED, then the closing text -> one ask went through: must not fire.
+{ u_text "$ASK"
+  a_auq "tu_a9a"
+  u_denied "tu_a9a" "AI/DLC ask shape: this AskUserQuestion call was NOT asked"
+  a_auq "tu_a9b"
+  u_result "tu_a9b" "Pause here"
+  a_text "$QTEXT"; } > "$ROOT/deniedthenanswered.jsonl"
 
 # (F3) THE ORDINARY TURN. Same closing question, but the turn does real work first: a `Bash`
 #      tool_use and the tool_result it returns. This is what almost every real turn looks like,

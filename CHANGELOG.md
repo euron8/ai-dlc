@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1295.0] - 2026-11-30
+
+### A question to the operator with no recommended option is denied with a one-edit fix; the proceed-on-recommendation route is named where leads read (BL-972)
+
+- For every consumer lead: a new PreToolUse hook, `ai-dlc-ask-shape.sh`, denies an `AskUserQuestion` when a question has no option whose label ends in `(Recommended)` and its question text carries no `UNBADGED: <reason>`. The denial names each refused question by index and header and states the fix: badge one option, or write the `UNBADGED:` reason in the question text. A label a program printed is never edited; end the question text with `UNBADGED: <reason>`. The hook fails open when `jq` is missing or the payload cannot be parsed.
+- A question whose text carries no `path:line` locator for the facts it states gets a one-line reminder of Rule 11's evidence rule on an allowed call; it is never denied for that.
+- `SKILL.md` Rule 11(a) names the `UNBADGED:` token and, beside the AskUserQuestion sentence, the proceed-on-the-recommendation route (`DP-<sprint>-<n>`) for a badged decision that is cheap to redo, which leads never reached because they do not read `rule-bodies/rule-11.md`. The step, escalation and hook texts that prescribe an ask now state the badge or `UNBADGED:` form, and `_gate-procedures.md` routes a script, gate or hook refusal the lead cannot clear to the operator under Rule 11's dispatch-then-ask. The Stop hook no longer counts a denied ask as the turn's question.
+- Cost: each lead pays one denied call per unbadged ask until it adopts the form. The update skill's own prescriptions (the 5 `ask-families.tsv` families plus RE-APPROVAL OWED, `reconcile/apply.sh:672-675`) carry no badge, so each is denied once until a later release brings them into shape (16 of 38 asks from update sessions would be denied once); they are a separate release. Whether a session picks up a hook installed by apply mid-session is unverified.
+- Measured on graph's 107 s323 and s324 asks, strict replay of the shipping hook: 59 would be denied and the reminder fires on all 48 allowed asks (0 of 107 silent), the baseline the outcome reading compares against. Partial: BL-972 stays open; its outcome is read on graph's next complete sprint.
+
 ## [0.1294.0] - 2026-11-30
 
 ### A retro no longer stops on a false HARD_BLOCK when hooks have left the state log dirty (BL-1189)

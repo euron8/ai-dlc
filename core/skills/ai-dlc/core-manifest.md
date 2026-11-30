@@ -255,6 +255,7 @@ core_manifest:
   - fixtures/implementation-join-yield/**
   - fixtures/fold-architect-ledger-join/**
   - fixtures/foreground-budget-deny/**
+  - fixtures/ask-shape-hook/**
   - fixtures/inflight-row-shape/**
   - fixtures/inflight-row-hook/**
   - fixtures/snapshot-edit-deny/**

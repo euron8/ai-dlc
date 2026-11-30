@@ -350,6 +350,7 @@ freeze live state.
 Before initializing the snapshot, and before any planning step loads, ask the
 operator ONE `AskUserQuestion` that puts the scope you resolved in front of
 them to confirm or correct.
+The scope question carries no `(Recommended)` option; its text states `UNBADGED: <reason>`.
 The 2-4 option constraint on every `AskUserQuestion` is stated in `SKILL.md`'s
 Rule 3 pause-point section and is not restated here.
 
@@ -431,7 +432,7 @@ answered in `operator-answers-history.md`, the requests history or the
 LOCKED block is applied with its citation; a value the tree or config can
 give is derived and offered for veto, UNBADGED when it is a config leaf, a
 money threshold or literal, an address, or an `LR-` or `D-<n>` value (a value no operator words fix); every check number, band or `LR-`,
-`D-<n>` id in the question carries a plain-language gloss.
+`D-<n>` id in the question carries a plain-language gloss. The veto question badges one option `(Recommended)` or ends its text with `UNBADGED: <reason>`.
 
 **No pause flag here.** Rule 3 tells you to `touch
 _bmad-output/pipeline-paused.flag` at a pause point; pause point (d) is one

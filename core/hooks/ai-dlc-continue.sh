@@ -1677,9 +1677,10 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 2. ADJUDICATE. Put this to the operator now. Present: (a) the finding and the repair that
    caused it; (b) whether that repair deleted or weakened something LOAD-BEARING -- an AC,
    a predicate, a guard, a LOCKED_REQUIREMENTS entry. A repair that makes a check
-   unfalsifiable is the defect, not the fix; (c) your recommended resolution KIND, unless
-   an option touches a LOCKED_REQUIREMENTS entry -- then no recommendation: each option's
-   effect on that entry, including the value it leaves in force.
+   unfalsifiable is the defect, not the fix; (c) your recommended resolution KIND, badged
+   `(Recommended)` on exactly one option, unless an option touches a LOCKED_REQUIREMENTS
+   entry -- then mark no option (Recommended) and write `UNBADGED: <reason>` in the question
+   text: each option's effect on that entry, including the value it leaves in force.
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope -- that is
    what diverged, and doing it again is not a resolution. A resolution changes WHAT IS
    UNDER REVIEW:
@@ -1763,6 +1764,11 @@ fi
 # The transcript's record shape, and why assistant text is rebuilt with join("") rather than
 # join(" "), are stated at :253-306 and are not restated here.
 #
+# A DENIED ASK IS NOT AN ASK. An AskUserQuestion tool_use is paired by id with its tool_result; one whose result is
+# `is_error` (a hook deny, `ai-dlc-ask-shape.sh`) is not counted, so a denied ask followed by a prose question still warns.
+# An `is_error` result whose content opens `The user doesn.t want to proceed with this tool use` (a regex; `.` is the apostrophe) is the operator's
+# REJECTION (clarify): the question was put to them, so it still counts as asked.
+#
 # FAIL-OPEN IN EVERY DIRECTION. No transcript path, no file, unparseable JSON, or any jq
 # failure leaves the verdict at 0, and both branches then behave byte-identically to what they
 # did before this predicate existed. A Stop guard that cannot read a transcript must not start
@@ -1779,15 +1785,19 @@ def txt: if (.message.content|type)=="string" then (.message.content // "")
          else ((.message.content // []) | map(select(.type=="text") | (.text // "")) | join("")) end;
 def blank: (test("\\S") | not);
 def genuine: (.message.role=="user") and ((txt|blank)|not);
-def auq: if (.message.content|type)=="array"
-         then ((.message.content // []) | map(select(.type=="tool_use" and .name=="AskUserQuestion")) | length)
-         else 0 end;
+def auqids: if (.message.content|type)=="array"
+         then [(.message.content // [])[] | select(.type=="tool_use" and .name=="AskUserQuestion") | (.id // "")]
+         else [] end;
+def errids: if (.message.content|type)=="array"
+         then [(.message.content // [])[] | select(.type=="tool_result" and .is_error==true and ((.content|type)=="string" and (.content|test("^The user doesn.t want to proceed with this tool use"))|not)) | (.tool_use_id // "")]
+         else [] end;
 . as $r
 | ([ range(0; ($r|length)) | select($r[.]|genuine) ] | last) as $i
 | (if $i == null then $r else $r[($i+1):] end) as $turn
 | ([ $turn[] | select(.message.role=="assistant") ]) as $a
 | ([ $a[] | txt ] | map(select(blank|not)) | last // "") as $last
-| (($a | map(auq) | add) // 0) as $n
+| ([ $turn[] | errids[] ]) as $denied
+| ([ $a[] | auqids[] | . as $x | select($x == "" or (($denied | map(select(. == $x)) | length) == 0)) ] | length) as $n
 | (($last | split("\n") | map(select(blank|not)) | last) // "") as $final_line
 '
 PQ_PROG="${PQ_PRE}"'| if (($final_line | index("?")) != null) and $n == 0 then "1" else "0" end
@@ -2174,7 +2184,7 @@ FIDELITY CHECK: Do NOT pattern-match on prior sprint execution. Re-read the curr
 if pq_fire; then
   REASON="RULE 11(a) -- THE LAST LINE OF YOUR REPLY IS A QUESTION AND THIS TURN CARRIES NO AskUserQuestion. A question left in prose with no pause flag is not a pause: the pipeline blocks, you are told to create the flag, and a flag on its own does not make the question visible. Take whichever of the two readings you are in.
 
-(i) A Rule 11(a) AMBIGUITY QUESTION: put it with AskUserQuestion, every option stating its effect and the value it leaves in force, recommended option first unless an option sets or leaves in force an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) -- then no option is badged; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked unbadged -- and set NO pause flag -- the tool holds the turn open, so a flag there is a pause nobody clears.
+(i) A Rule 11(a) AMBIGUITY QUESTION: put it with AskUserQuestion, every option stating its effect and the value it leaves in force, recommended option first unless an option sets or leaves in force an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) -- then no option is badged; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked unbadged -- and set NO pause flag -- the tool holds the turn open, so a flag there is a pause nobody clears. Every question badges exactly one option `(Recommended)` or carries `UNBADGED: <reason>` in its question text; `ai-dlc-ask-shape.sh` denies a question carrying neither.
 
 (ii) The PRODUCTION VALIDATION CHECKPOINT or the RETRO COMMENTARY PROMPT: those are asked in prose, so touch _bmad-output/pipeline-paused.flag and end the turn again (Rule 3).
 

@@ -180,6 +180,7 @@ badge -- an UNBADGED question (Rule 11(a)), or the sprint-scope confirmation
 (`steps/route-fresh-start.md` Step 6) --
 says so in its own text, with the reason,
 so the missing badge does not read as an omission.
+The statement is written `UNBADGED: <reason>` at the end of the question text, and `ai-dlc-ask-shape.sh` denies a question that carries neither a `(Recommended)` label ending nor `UNBADGED:`.
 Each premise the question states as fact carries one `path:line`
 evidence locator.
 
@@ -215,3 +216,5 @@ fold it into a later one, to suit the lanes.
 #### Operator decisions: proceed on the recommendation (Rule 11(a))
 
 **A decision whose work is cheap to redo may be put as a pending decision instead of a question.** Number it `DP-<sprint>-<n>`, file a Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, and `**Veto window:** open — DP-<sprint>-<n>`, dispatch the work under the `(Recommended)` option, then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) unless you veto`, followed only by the option lines. The Stop hook then does not raise the Rule 11(a) warning for that turn. The window stays open until you close it: read the operator's reply, clear the pause flag, record the answer, and set the window to `closed — DP-<sprint>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`. The window has no age limit and survives a resume; a resumed lead may re-ask an open decision with `AskUserQuestion`, and that answer closes it. A decision whose work is not cheap to redo is asked with `AskUserQuestion`.
+
+Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), a value Rule 11(a)'s UNBADGED trigger names, a fact only the operator holds, a question marked UNBADGED, or a change that touches a live system, a money path, a locked requirement or sprint scope; those are asked with `AskUserQuestion`.

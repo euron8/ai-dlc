@@ -142,6 +142,7 @@ core/skills/ai-dlc/gates/story.arms
 core/skills/ai-dlc/gates/sprint-review.arms
 core/skills/ai-dlc/gates/retro.arms
 core/schemas/gate-adjudication-verdict.json
+core/hooks/ai-dlc-ask-shape.sh
 core/hooks/ai-dlc-standing-rulings.sh
 core/schemas/audit-anchors.json
 core/schemas/harness-origin.json

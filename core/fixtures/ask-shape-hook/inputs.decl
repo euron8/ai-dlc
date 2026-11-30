@@ -1,0 +1,8 @@
+!core/hooks/ai-dlc-ask-shape.sh
+!core/hooks/ai-dlc-standing-rulings.sh
+!core/hooks/ai-dlc-context-provenance.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh

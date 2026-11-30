@@ -1,0 +1,11 @@
+# ask-shape-hook's starts of core/hooks/ai-dlc-ask-shape.sh (BL-879 grammar). Every other drive is in process: run.sh
+# loads the hook once and calls ashape_main through inproc_run (lib/inproc.sh). One cli cell per distinct output class
+# (a deny, a path:line warning, silence), each started as FXCELL=<id> bash "$HOOK" in eqv() and compared byte for byte
+# with the in-process call on the same payload.
+cli core/hooks/ai-dlc-ask-shape.sh cli-deny
+cli core/hooks/ai-dlc-ask-shape.sh cli-warn
+cli core/hooks/ai-dlc-ask-shape.sh cli-silent
+e2e core/hooks/ai-dlc-standing-rulings.sh sr-deny why=the standing-rulings deny is the text whose prescription the round trip follows; the hook is a top-level-exit program, not in-process drivable
+e2e core/hooks/ai-dlc-standing-rulings.sh sr-reask-unbadged why=the prescribed re-ask plus UNBADGED: must pass the standing-rulings hook end to end
+e2e core/hooks/ai-dlc-standing-rulings.sh sr-reask-badged why=the prescribed re-ask plus a badge must pass the standing-rulings hook end to end
+e2e core/hooks/ai-dlc-standing-rulings.sh sr-reask-bare why=the control that the escape alone clears only the standing-rulings hook
