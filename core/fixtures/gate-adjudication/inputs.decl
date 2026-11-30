@@ -20,3 +20,5 @@ core/fixtures/lib/mutant.sh
 core/fixtures/lib/layout.sh
 core/scripts/era-token.sh
 core/scripts/content-seal.sh
+# the carry-forward arms run the subject-file derivations check (--carry-plan, B4(b)) over their own world.
+core/scripts/validate-artifact-derivations.sh

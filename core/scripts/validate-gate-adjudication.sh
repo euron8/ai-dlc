@@ -11,6 +11,16 @@
 #        → shard i of N of that same list: a contiguous, balanced slice, disjoint from every
 #          other shard, the N slices concatenating to the bare output. Refuses (exit 2,
 #          `REFUSED:`) a malformed i/N, i > N, or N above the list's length. See "SHARDING".
+#   ./scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N> --nonce <n>
+#        → the same slice taken over the checks <n>'s carry record leaves to adjudicate (see "CARRY-FORWARD").
+#   ./scripts/ai-dlc/validate-gate-adjudication.sh --subjects <gate_type> <nonce>
+#        → writes gate-adjudication/<nonce>.subjects.tsv: the hashes of every declared check's subject files.
+#   ./scripts/ai-dlc/validate-gate-adjudication.sh --carry-plan <gate_type> <nonce>
+#        → names the checks of that pass whose PASS at the prior pass stands, and writes <nonce>.carry.tsv.
+#   ./scripts/ai-dlc/validate-gate-adjudication.sh --read-roots <gate_type> [--sprint <N>]
+#        → prints the artifact roots an adjudicator at that gate type may read, one per line: enforcement-map.yaml's
+#          `read_roots:` list (a consumer's extensions/gate-read-roots.json entry replaces a gate's list). The
+#          dispatch brief carries this output, and the carry-forward hashes the same list.
 #   ./scripts/ai-dlc/validate-gate-adjudication.sh --merge <gate_type> <verdict_path> <part>...
 #        → joins the shards' parts into the ONE verdict at <verdict_path>, then runs the
 #          --coverage arms on it and returns their exit. Refuses (exit 2, `REFUSED:`, nothing
@@ -271,24 +281,60 @@ SERIES_PATHS=()
 GA_SERIES_SPRINT=""
 MERGE_PARTS=()
 GA_SHARD=""
+GA_NONCE=""
+GA_SPRINT=""
 
 case "${1:-}" in
     --expected)
         MODE="expected"
         GATE_TYPE="${2:-}"
         if [ -z "$GATE_TYPE" ]; then
-            echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N>]" >&2
+            echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N> [--nonce <n>]]" >&2
             exit 2
         fi
         if [ "$#" -gt 2 ]; then
-            # `--shard` is the ONLY word accepted after the gate type. An unknown one used to be
-            # ignored, and a mistyped shard flag then printed the WHOLE worklist to every shard.
-            if [ "${3:-}" != "--shard" ] || [ "$#" -ne 4 ] || [ -z "${4:-}" ]; then
-                echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N>]" >&2
+            # `--shard` and, with it, `--nonce` are the ONLY words accepted after the gate type. An
+            # unknown one used to be ignored, and a mistyped shard flag then printed the WHOLE
+            # worklist to every shard. `--nonce` names the gate pass whose carry record narrows the
+            # slice, so it means nothing without a shard.
+            shift 2
+            while [ "$#" -gt 0 ]; do
+                case "$1" in
+                    --shard) [ -n "${2:-}" ] && [ -z "$GA_SHARD" ] || { echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N> [--nonce <n>]]" >&2; exit 2; }
+                             GA_SHARD="$2"; shift 2 ;;
+                    --nonce) [ -n "${2:-}" ] && [ -z "$GA_NONCE" ] || { echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N> [--nonce <n>]]" >&2; exit 2; }
+                             GA_NONCE="$2"; shift 2 ;;
+                    *) echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N> [--nonce <n>]]" >&2; exit 2 ;;
+                esac
+            done
+            if [ -n "$GA_NONCE" ] && [ -z "$GA_SHARD" ]; then
+                echo "usage: ${BASH_SOURCE[0]} --expected <gate_type> [--shard <i>/<N> [--nonce <n>]]" >&2
                 exit 2
             fi
-            GA_SHARD="$4"
         fi
+        ;;
+    --subjects|--carry-plan)
+        # The verdict path is derived below, once the root is resolved: both modes work from the
+        # gate pass's nonce and never take a path from the caller.
+        MODE="${1#--}"
+        GATE_TYPE="${2:-}"
+        GA_NONCE="${3:-}"
+        if [ -z "$GATE_TYPE" ] || [ -z "$GA_NONCE" ] || [ "$#" -ne 3 ]; then
+            echo "usage: ${BASH_SOURCE[0]} $1 <gate_type> <nonce>" >&2
+            exit 2
+        fi
+        ;;
+    --read-roots)
+        # The artifact roots an adjudicator may read at <gate_type>, one per line, from enforcement-map.yaml's
+        # `read_roots:` (a consumer's extensions/gate-read-roots.json entry replaces a gate's list).
+        MODE="read-roots"
+        GATE_TYPE="${2:-}"
+        VERDICT_PATH=""
+        if [ -z "$GATE_TYPE" ] || { [ "$#" -ne 2 ] && { [ "$#" -ne 4 ] || [ "${3:-}" != "--sprint" ] || [ -z "${4:-}" ]; }; }; then
+            echo "usage: ${BASH_SOURCE[0]} --read-roots <gate_type> [--sprint <N>]" >&2
+            exit 2
+        fi
+        GA_SPRINT="${4:-}"
         ;;
     --merge)
         MODE="merge"
@@ -352,7 +398,8 @@ case "${1:-}" in
         ;;
     "" )
         echo "usage: ${BASH_SOURCE[0]} --expected <gate_type>   |   ${BASH_SOURCE[0]} <gate_type> <verdict_path>" >&2
-        echo "       ${BASH_SOURCE[0]} --expected <gate_type> --shard <i>/<N>" >&2
+        echo "       ${BASH_SOURCE[0]} --expected <gate_type> --shard <i>/<N> [--nonce <n>]" >&2
+        echo "       ${BASH_SOURCE[0]} --subjects <gate_type> <nonce>   |   ${BASH_SOURCE[0]} --carry-plan <gate_type> <nonce>" >&2
         echo "       ${BASH_SOURCE[0]} --merge <gate_type> <verdict_path> <part>..." >&2
         echo "       ${BASH_SOURCE[0]} --check-part <part>" >&2
         echo "       ${BASH_SOURCE[0]} --coverage <gate_type> <verdict_path>" >&2
@@ -430,6 +477,16 @@ GA_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 [ -n "$GA_ROOT" ] || GA_ROOT="$(ai_dlc_resolve_root "$(pwd)" || true)"
 GA_ROOT="${GA_ROOT:-/nonexistent}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
+
+# --subjects and --carry-plan address a gate pass by its nonce: the verdict path the program derives its
+# state directory from is the one `gate-run.sh arms` documents, under the same state directory it uses.
+if [ "$MODE" = "subjects" ] || [ "$MODE" = "carry-plan" ]; then
+    case "${AI_DLC_STATE_DIR:-_bmad-output}" in
+        /*) GA_STATE_DIR="${AI_DLC_STATE_DIR}" ;;
+        *)  GA_STATE_DIR="$GA_ROOT/${AI_DLC_STATE_DIR:-_bmad-output}" ;;
+    esac
+    VERDICT_PATH="$GA_STATE_DIR/gate-adjudication/$GA_NONCE.verdict.json"
+fi
 
 # The INSTALL root, walked up from this script's own directory, is the LAST candidate for both
 # the schema and enforcement-map.yaml: in the consumer layout the script-relative ones sit under
@@ -846,7 +903,9 @@ export GA_SERIES_SPRINT
 GA_WAIVERS="$(printf '%s\n' "$GA_IN_FORCE" | sed -n 's/^waiver://p')"
 GA_IN_FORCE="$(printf '%s\n' "$GA_IN_FORCE" | grep -v '^waiver:')"
 export GA_IN_FORCE GA_IN_FORCE_STATUS GA_UNVERIFIED_CITES GA_VERIFIER_ERRORS GA_UNBOUNDED_CITES GA_WAIVERS
-export GA_SHARD
+export GA_SHARD GA_NONCE GA_SPRINT
+GA_PROJECT_ROOT="$GA_ROOT"
+export GA_PROJECT_ROOT
 # The content seal (--merge only): the sibling that owns the sealed set and the comparison. Empty when absent; the merge then refuses
 # only a ledger that carries seal rows it cannot compare.
 GA_SEAL=""

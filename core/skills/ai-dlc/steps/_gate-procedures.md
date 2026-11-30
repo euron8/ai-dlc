@@ -247,7 +247,7 @@ closes the "absent verdict reads as pass" hole.
 **Dispatch** ONE `gate-adjudicator` (or N worklist shards, "Shard the worklist" below), `Agent` tool, `run_in_background: true` (Rule 29 — it must
 not block the operator), bound to `.claude/team-roles/gate-adjudicator.md` per SKILL.md Rule 19
 (both bindings: `model` and the standing role-contract Read line). Give it: the `gate_type`, the
-`gate_nonce`, the `gate_series_id` decided by the same-series rule in `gate-validation.md` "At gate entry", the verdict output path, and the artifact roots it may read. When the gate is dispatched for exactly one story, the brief also carries a `story: <story-index>` line naming it, the only source of the series id's slug; a gate dispatched over several stories, or over none, carries no `story:` line. At an implementation gate 3 the brief also carries `gate-plan: <the g3 plan path>`; the dispatch guard denies it without one. It derives its own
+`gate_nonce`, the `gate_series_id` decided by the same-series rule in `gate-validation.md` "At gate entry", the verdict output path, and the artifact roots it may read: at planning, story and sprint-review the output of `scripts/ai-dlc/validate-gate-adjudication.sh --read-roots <gate_type> --sprint <N>`, pasted verbatim, or the lead's own choice when it prints NONE; at implementation and retro the lead's own choice. When the gate is dispatched for exactly one story, the brief also carries a `story: <story-index>` line naming it, the only source of the series id's slug; a gate dispatched over several stories, or over none, carries no `story:` line. At an implementation gate 3 the brief also carries `gate-plan: <the g3 plan path>`; the dispatch guard denies it without one. It derives its own
 worklist with `scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type>` (the SAME derivation
 Check 26 uses), reads each escalated check's body in `gate-validation.md` as the spec, and writes
 one `GATE_ADJUDICATION_VERDICT v1` JSON to the verdict path. No Skill, no provenance block — it is
@@ -279,16 +279,22 @@ verdict and runs the coverage arms on it. Check 26 reads that file as it reads a
 
 **A re-dispatch is a whole new dispatch.** The escalation preamble at the top of
 `gate-validation.md` governs: a fresh `gate_nonce`, every escalated check re-derived from current
-state, and no verdict carried forward, cited or merged from a superseded dispatch. The
-`gate_series_id` is exempt: the same-series rule decides it at dispatch, never `close`. There is no
-partial or targeted re-adjudication, and a verdict file assembled by hand is not a dispatch's
-verdict. `scripts/ai-dlc/validate-gate-adjudication.sh` is what makes that binding rather than
-advisory: it refuses any verdict whose covered set differs from the escalated set (the schema's
+state, and no verdict cited or reconciled from a superseded dispatch. The
+`gate_series_id` is exempt: the same-series rule decides it at dispatch, never `close`. A verdict file
+assembled by hand is not a dispatch's verdict. `scripts/ai-dlc/validate-gate-adjudication.sh` makes that
+binding: it refuses any verdict whose covered set differs from the escalated set (the schema's
 `coverage_exact` rule), so a verdict covering only the checks that failed cannot be adopted.
-`--merge` joins the parts of ONE dispatch under ONE nonce, and it is not a carry-forward. Re-dispatching a
-single shard that did not deliver, under the same nonce, same `<i>/<N>` and same slice, is
-non-delivery handling and not re-adjudication; the shards dispatched at minting already carry
-the binding.
+Re-dispatching a single shard that did not deliver, under the same nonce, same `<i>/<N>` and same
+slice, is non-delivery handling; the shards dispatched at minting already carry the binding.
+
+**Carry at a non-implementation gate.** At every nonce run `scripts/ai-dlc/validate-gate-adjudication.sh --subjects <gate_type> <gate_nonce>` right after `gate-run.sh arms`. On a re-adjudication:
+
+1. Run `scripts/ai-dlc/validate-gate-adjudication.sh --carry-plan <gate_type> <gate_nonce>`; it prints a `CARRY` or `ADJUDICATE` line per check and `UNCARRIED-COUNT <n>`.
+2. Size the shard count N from `UNCARRIED-COUNT`, no greater than it, and dispatch only the `ADJUDICATE` checks as `shard: <i>/<N> <gate_type>` parts, `1/1` included; never one unsharded adjudicator when a carry exists.
+3. Each shard's command is `scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N> --nonce <gate_nonce>`.
+4. `--merge` picks up the carry record for the nonce and writes the carried rows into the one verdict; the join and Check 26 are unchanged, and the close re-hashes each carried subject, so a remediation that edits a root file takes a fresh nonce (`gate-run.sh arms`).
+
+A refusal or a missing record means carry nothing and dispatch every check, its shard commands without `--nonce`; parts that hold every check merge at that nonce and carry nothing. Check 3 is never carried. An implementation gate never carries.
 
 **Join** with the bounded-join beat (above): `scripts/ai-dlc/wait-for-deliverable.sh <verdict_path>`
 (sharded: every `<part>` path, then `--merge`).

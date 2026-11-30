@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1302.0] - 2026-11-30
+
+### A gate re-adjudication judges again only the checks whose inputs changed (BL-819)
+
+- At a planning, story or sprint-review gate, when the lead re-adjudicates after a FAIL, a check that PASSed last time and whose subject files are unchanged is carried forward with its row marked `carried from <nonce>, subjects unchanged`, and only the other checks are dispatched to adjudicators. `validate-gate-adjudication.sh` gains `--subjects` (run after every `arms`), `--carry-plan` and `--nonce` on `--expected --shard`; `--merge` writes the carried rows.
+- For a consumer's lead: new steps in `gate-validation.md` and `_gate-procedures.md` replace the ban on a targeted re-adjudication. A gate with a carry is always dispatched sharded, `1/1` included. A refusal or a missing record carries nothing and every check is dispatched.
+- Check 3 is never carried, and an implementation gate never carries. A carry is refused when a subject file moved, when the derivations no longer pass, or when it would cover every check. Nothing changes for a consumer until it writes `.claude/skills/ai-dlc/extensions/gate-read-roots.json`: core ships no default `read_roots:`, so with no override nothing carries and the brief keeps the lead's choice of roots. With the override, one per-gate `read_roots:` list feeds both the adjudicator brief (via `--read-roots`) and the subject hash, so the two cannot disagree. Core ships `carry_exclude:` (ai-dlc's own run-written state, left out of the change hash), the `carry: never` marks and the `carry_by_gate:` opt-ins. Checks marked `carry: never`, and checks whose spec names an excluded file, never carry; checks 3 and 3a never carry. Carryable once roots are supplied: planning checks 1, 20, 27 and 29, story check 1, sprint-review checks 1 and 20.
+- On the s324 record this would have saved 0 adjudicator spawns, because every re-adjudication followed edits to the gate's own artifacts.
+- Operator ruling: core ships no default `read_roots:`, the run-state `carry_exclude:` and the `carry: never` set; per-check subject narrowing and a whole-gate key were not built. The gain depends on a re-dispatch window leaving the gate's roots unchanged.
+- Partial: BL-819 stays open; the outcome is read on a later graph sprint.
+
 ## [0.1301.0] - 2026-11-30
 
 ### The pipeline lead stops less often for nothing, is steered to native Bash for state look-ups, and gets usable help and refusals from five engine scripts (BL-819)

@@ -918,6 +918,24 @@ clauses:
     code: GM3
     fixture: gate-transition
 
+  - id: LC-E22
+    subject: extension
+    level: ERROR
+    since: 20
+    normative: >-
+      A check's `carry_by_gate: [<gate_type>, ...]` opts it into carrying its PASS from an earlier
+      pass of the same gate when none of the gate's `read_roots` files moved. It names only planning,
+      story or sprint-review, only where the check's effective class is `llm`; the roots it hashes
+      are the consumer's (`extensions/gate-read-roots.json`), each project-root-relative, holding no
+      `..` and no token but `{sprint}`, and a gate with none carries nothing; Check 3 carries none. A check marked `carry: never`
+      declares no `carry_by_gate`, and neither does a check whose body in gate-validation.md names
+      a `carry_exclude` path (the gate's own run-written state, left out of the hash). A declaration
+      outside that reads as a carry the program refuses.
+    prose_home: core/skills/ai-dlc/extensions/README.md
+    enforcer: core/scripts/validate-gate-manifest.sh
+    code: GM4
+    fixture: gate-transition
+
   # --- extensions/: additivity and retirement ------------------------------------------
   - id: LC-E5
     subject: extension

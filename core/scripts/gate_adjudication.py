@@ -4,9 +4,11 @@
 # top-level flow is main(), and the functions are module attributes.
 import calendar
 import glob
+import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -28,6 +30,10 @@ def parse_map(path):
     cur_adj = None
     cur_gts = None
     BY_GATE.clear()
+    CARRY_BY_GATE.clear()
+    READ_ROOTS.clear()
+    CARRY_EXCLUDE[:] = []
+    in_roots = False
 
     def flush():
         if cur_id is not None:
@@ -44,6 +50,21 @@ def parse_map(path):
                 in_checks = False
                 cur_id = None
                 break
+            m = re.match(r"^carry_exclude:\s*\[(.*)\]\s*$", line)
+            if m:
+                CARRY_EXCLUDE[:] = [t.strip().strip("\"'") for t in m.group(1).split(",") if t.strip()]
+                in_roots = False
+                continue
+            if re.match(r"^read_roots:\s*$", line):
+                in_roots = True
+                continue
+            if in_roots:
+                m = re.match(r"^  ([A-Za-z0-9_-]+):\s*\[(.*)\]\s*$", line)
+                if m:
+                    READ_ROOTS[m.group(1)] = [t.strip().strip("\"'") for t in m.group(2).split(",") if t.strip()]
+                    continue
+                if line.strip() and not line.startswith("#"):
+                    in_roots = False
             if not in_checks:
                 continue
             m = re.match(r'^  - id:\s*"?([^"\n]+?)"?\s*$', line)
@@ -61,6 +82,10 @@ def parse_map(path):
             if m and cur_id is not None:
                 BY_GATE[cur_id] = [tuple(x.strip().strip("\"'") for x in kv.split(":", 1))
                                    for kv in m.group(1).split(",") if kv.strip()]
+                continue
+            m = re.match(r"^    carry_by_gate:\s*\[(.*)\]\s*$", line)
+            if m and cur_id is not None:
+                CARRY_BY_GATE[cur_id] = [t.strip() for t in m.group(1).split(",") if t.strip()]
                 continue
             m = re.match(r"^    gate_types:\s*\[(.*)\]\s*$", line)
             if m and cur_id is not None:
@@ -875,6 +900,9 @@ def part_row(p, n, raw, nonce, label, aid_derived, shared=None):
         refuse(f"{label}: {p}:{n} is not a JSON object ({exc}).")
     if not isinstance(row, dict):
         refuse(f"{label}: {p}:{n} is not a JSON object.")
+    if "carried" in row or "carried_from" in row:
+        refuse(f"{label}: {p}:{n} carries a `carried` field. CARRY-PART-FIELD: a carried check is recorded "
+               f"in the merged verdict's envelope by --merge alone, never by a part.")
     if set(row) - PART_OPT_KEYS != PART_LINE_KEYS:
         refuse(f"{label}: {p}:{n} carries fields {sorted(row)}, not exactly "
                f"{sorted(PART_LINE_KEYS)} (plus {sorted(PART_OPT_KEYS)} where rules.waiver_id requires it).")
@@ -1017,6 +1045,664 @@ def dispatch_binding(stem, gate_dir, window_s):
     return "unbound"
 
 
+PART_NAME_RE = re.compile(r"^(.*)\.part-([1-9][0-9]*)of([1-9][0-9]*)\.jsonl$")
+SEAL_LIB = ""
+
+
+# ---------------------------------------------------------------- carry-forward (BL-819 4b)
+# A re-adjudication of a non-implementation gate re-judges only the checks whose subject moved. A check's
+# PASS at the prior pass of the same gate is carried when every file the check was judged over, every file
+# a `derived` block in them names, and the spec that judged it hash the same at the prior nonce, at the
+# prior merge and now. Each file below is written once (O_EXCL) by this program and attested by the
+# content seal's program rows; the seal is tamper evidence against an edit through Bash, not a trust root
+# against the lead. A check with no `carry_by_gate` declaration is never carried, and Check 3 never is.
+# The files a check is judged over are the gate's `read_roots` (enforcement-map.yaml, one list per gate type,
+# the same list the adjudicator brief is rendered from by `--read-roots`) and what their derived blocks name.
+CARRY_BY_GATE = {}
+READ_ROOTS = {}
+CARRY_EXCLUDE = []
+ROOTS_EXT = "gate-read-roots.json"
+NEVER_CARRY = {"3", "3a"}
+CARRY_GATES = ("planning", "story", "sprint-review")
+ACT_SUBJECTS = "gate-adjudication-subjects"
+ACT_MERGE_SUBJECTS = "gate-adjudication-merge-subjects"
+ACT_CARRY = "gate-adjudication-carry"
+ACT_VERDICT = "validate-gate-adjudication"
+CARRY_EVIDENCE = "carried from %s, subjects unchanged: "
+
+
+def _sha_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _seal(*args):
+    return subprocess.run(["bash", SEAL_LIB] + list(args), capture_output=True, text=True)
+
+
+def seal_attested(state, name, path):
+    """True when the newest `program:<name>` row for `path` records the bytes on disk."""
+    if not SEAL_LIB or not os.path.isfile(path):
+        return False
+    r = _seal("--program-row", state, name, path)
+    lines = r.stdout.splitlines()
+    return r.returncode == 0 and bool(lines) and lines[-1].split("\t")[-1] == "attested"
+
+
+def seal_parts_ok(state, parts):
+    """The parts' bytes equal their newest seal row AND each part carries one (a part with no row is
+    unattested here, however the merge treats a gate older than the recorder)."""
+    if not SEAL_LIB or not parts:
+        return False
+    if _seal("--check", state, *parts).returncode != 0:
+        return False
+    r = _seal("--row", state, *parts)
+    rows = r.stdout.splitlines()
+    return r.returncode == 0 and len(rows) == len(parts) and all(x.strip() not in ("", "null") for x in rows)
+
+
+def program_row_ts(state, actor_name, rel_suffix):
+    last = None
+    for r in _rows(os.path.join(state, "planning-artifacts", ".artifact-writes.jsonl")):
+        if (r.get("kind") == "content-seal" and r.get("actor") == "program:" + actor_name
+                and str(r.get("path", "")).endswith("/" + rel_suffix)):
+            last = r
+    return str(last.get("ts")) if last else None
+
+
+def _nonce_iso(nonce):
+    t = _ep(nonce[-16:], "%Y%m%dT%H%M%SZ")
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) if t is not None else None
+
+
+def _root():
+    return os.path.abspath(os.environ.get("GA_PROJECT_ROOT") or os.getcwd())
+
+
+def load_arms(state, nonce):
+    try:
+        with open(os.path.join(state, "gate-run", nonce + ".json"), "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def expand_template(root, tmpl, sprint, fail):
+    if (os.path.isabs(tmpl) or ".." in tmpl.split("/") or "{" in tmpl.replace("{sprint}", "")
+            or "}" in tmpl.replace("{sprint}", "")):
+        fail(f"CARRY-BAD-TEMPLATE: subject template {tmpl!r} must be project-root-relative, hold no '..' "
+             f"and use no token but {{sprint}}.")
+    if "**" in (tmpl[:-3] if tmpl.endswith("/**") else tmpl):
+        fail(f"CARRY-BAD-TEMPLATE: subject template {tmpl!r} uses `**` other than as a trailing `/**`, which "
+             f"the read walks recursively and a glob does not.")
+    t = tmpl.replace("{sprint}", str(sprint))
+    out = set()
+    if t.endswith("/**"):
+        for dp, _dn, fns in os.walk(os.path.join(root, t[:-3])):
+            for fn in fns:
+                out.add(os.path.relpath(os.path.join(dp, fn), root))
+    else:
+        for p in glob.glob(os.path.join(root, t)):
+            if os.path.isfile(p):
+                out.add(os.path.relpath(p, root))
+    return out
+
+
+def _find_first(root, rels):
+    for r in rels:
+        if os.path.isfile(os.path.join(root, r)):
+            return os.path.join(root, r)
+    return None
+
+
+def spec_inputs(root, schema_path, map_path):
+    """The files that decide HOW a check is judged: the rendered spec, the map, the schema, the role, and VERSION
+    (the distribution) or the installed-engine stamp .claude/.ai-dlc-version (a consumer has no VERSION)."""
+    found = [_find_first(root, [".claude/skills/ai-dlc/steps/gate-validation.md",
+                                "core/skills/ai-dlc/steps/gate-validation.md"]),
+             map_path, schema_path,
+             _find_first(root, [".claude/team-roles/gate-adjudicator.md", "core/team-roles/gate-adjudicator.md"]),
+             _find_first(root, ["VERSION", ".claude/.ai-dlc-version"])]
+    out = set()
+    for p in found:
+        if p and os.path.isfile(p):
+            ap = os.path.abspath(p)
+            out.add(os.path.relpath(ap, root) if ap.startswith(root + os.sep) else ap)
+    return out
+
+
+def _deriv_script():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for c in (os.path.join(here, "validate-artifact-derivations.sh"),
+              os.path.join(_root(), "scripts", "ai-dlc", "validate-artifact-derivations.sh")):
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+_OPS_MEMO = {}
+
+
+def derived_operands(root, md_files, fail):
+    """{file: {path operands of its `derived` commands}} from `validate-artifact-derivations.sh --list`,
+    asked once per file set in a run."""
+    key = (root, tuple(sorted(md_files)))
+    if key not in _OPS_MEMO:
+        _OPS_MEMO[key] = _derived_operands(root, md_files, fail)
+    return _OPS_MEMO[key]
+
+
+def _derived_operands(root, md_files, fail):
+    ops = {}
+    if not md_files:
+        return ops
+    sc = _deriv_script()
+    if not sc:
+        fail("CARRY-NO-DERIVATION-VALIDATOR: validate-artifact-derivations.sh is not beside this script, so "
+             "the files a subject's `derived` blocks name cannot be hashed.")
+    r = subprocess.run(["bash", sc, "--list"] + sorted(md_files), capture_output=True, text=True, cwd=root,
+                       env=dict(os.environ, AI_DLC_PROJECT_ROOT=root), stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        fail(f"CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited {r.returncode}; the "
+             f"files the subjects' derivations name cannot be derived.")
+    for line in r.stdout.splitlines():
+        m = re.match(r"^  (.*?):([0-9]+)  (.*)$", line)
+        if not m:
+            continue
+        f, cmd = m.group(1), m.group(3)
+        try:
+            toks = shlex.split(cmd)
+        except ValueError:
+            toks = cmd.split()
+        for tk in toks:
+            if tk.startswith("-") or os.path.isabs(tk) or ".." in tk.split("/"):
+                continue
+            ap = os.path.join(root, tk)
+            if os.path.isfile(ap):
+                ops.setdefault(f, set()).add(os.path.relpath(ap, root))
+            elif os.path.isdir(ap):
+                for dp, _dn, fns in os.walk(ap):
+                    for fn in fns:
+                        ops.setdefault(f, set()).add(os.path.relpath(os.path.join(dp, fn), root))
+    return ops
+
+
+ROOTS_SOFT = False
+_ROOTS_MEMO = {}
+
+
+def _soft_roots():
+    """--read-roots, --subjects and --carry-plan degrade on a malformed root declaration; merge and close refuse."""
+    global ROOTS_SOFT
+    ROOTS_SOFT = True
+
+
+def gate_roots(gt, map_path, fail):
+    """The gate type's read_roots: a consumer's extensions/gate-read-roots.json entry for it, else the map's
+    list (core ships none), else []: the brief names its own roots and nothing carries. A malformed
+    extension file, or a root with a `**` other than a trailing `/**`, refuses (merge, close) or, in the
+    modes that only plan, is named on stderr and reads as no roots."""
+    key = (gt, os.path.abspath(map_path))
+    if key in _ROOTS_MEMO:
+        return _ROOTS_MEMO[key]
+    ext = os.path.join(os.path.dirname(os.path.abspath(map_path)), "extensions", ROOTS_EXT)
+    roots = READ_ROOTS.get(gt)
+    bad = ""
+    if os.path.isfile(ext):
+        try:
+            with open(ext, "r", encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            d = None
+        ok = isinstance(d, dict) and all(isinstance(v, list) and v and all(isinstance(t, str) and t for t in v)
+                                         for v in d.values())
+        if not ok:
+            bad = f"READ-ROOTS-EXTENSION: {ext} is not an object of non-empty string lists keyed by gate type."
+        elif gt in d:
+            roots = d[gt]
+    if not bad:
+        for t in roots or []:
+            if "**" in (t[:-3] if t.endswith("/**") else t):
+                bad = (f"READ-ROOTS-GLOB: root {t!r} for {gt} uses `**` other than as a trailing `/**`; "
+                       f"the adjudicator reads a root recursively and a glob does not.")
+                break
+    if bad:
+        if not ROOTS_SOFT:
+            fail(bad)
+        sys.stderr.write(f"NOTE: {bad} It reads as no read_roots here.\n")
+        roots = []
+    _ROOTS_MEMO[key] = roots or []
+    return _ROOTS_MEMO[key]
+
+
+def roots_files(root, gt, sprint, map_path, fail):
+    """The files under the gate's read_roots (the excluded ones included; check_subjects drops them)."""
+    files = set()
+    for t in gate_roots(gt, map_path, fail):
+        files |= expand_template(root, t, sprint, fail)
+    return files
+
+
+def carry_excluded(root, sprint, fail):
+    out = set()
+    for t in CARRY_EXCLUDE:
+        out |= expand_template(root, t, sprint, fail)
+    return out
+
+
+_SUBJ_MEMO = {}
+
+
+def check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail):
+    """(rows, combined) for check `c`: rows are sorted (path, sha256); combined is the sha256 of
+    `path NUL sha256 LF` lines, or the word EMPTY when the declared templates expand to no file. The file set
+    is the gate's, not the check's, so one pass computes it once."""
+    key = (root, gt, str(sprint), schema_path, map_path, tuple(sorted((k, tuple(sorted(v))) for k, v in ops.items())))
+    if key not in _SUBJ_MEMO:
+        _SUBJ_MEMO[key] = _check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail)
+    return _SUBJ_MEMO[key]
+
+
+def _check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail):
+    # The hash covers the read_roots less `carry_exclude`, the gate's own run-written state (the brief's roots,
+    # `--read-roots`, keep the excluded ones); the derived-block operands are dropped the same way.
+    files = roots_files(root, gt, sprint, map_path, fail)
+    for f in list(files):
+        files |= ops.get(f, set())
+    files -= carry_excluded(root, sprint, fail)
+    if not files:
+        return [], "EMPTY"
+    rows = []
+    for p in sorted(files | spec_inputs(root, schema_path, map_path)):
+        ap = p if os.path.isabs(p) else os.path.join(root, p)
+        try:
+            rows.append((p, _sha_file(ap)))
+        except OSError:
+            fail(f"CARRY-UNREADABLE: subject {p} of check {c} cannot be read.")
+    blob = "".join(f"{p}\0{s}\n" for p, s in rows)
+    return rows, hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def subject_md_files(root, gt, cids, sprint, map_path, fail):
+    if not cids:
+        return set()
+    return {f for f in roots_files(root, gt, sprint, map_path, fail) if f.endswith(".md")}
+
+
+def read_tsv(path):
+    """{check: {path: sha}} from a subjects tsv; `*` is the combined row."""
+    out = {}
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh.read().split("\n"):
+            f = line.split("\t")
+            if len(f) == 3:
+                out.setdefault(f[0], {})[f[1]] = f[2]
+    return out
+
+
+def write_once(path, text, state, actor_name, fail, code):
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except OSError as exc:
+        fail(f"{code}: {path} cannot be created ({exc}).")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    if SEAL_LIB:
+        r = _seal("--record-expect", state, "program:" + actor_name,
+                  hashlib.sha256(text.encode("utf-8")).hexdigest(), path)
+        if r.returncode != 0:
+            sys.stderr.write(f"NOTE: the program seal row for {path} was not appended "
+                             f"({(r.stderr.strip().splitlines() or [''])[0]}); it will not read as attested\n")
+
+
+def tsv_text(per_check):
+    """per_check: {check: (rows, combined)} -> the file text."""
+    order = sorted(per_check, key=lambda x: (len(x), x))
+    lines = [f"{c}\t{p}\t{s}" for c in order for p, s in per_check[c][0]]
+    lines += [f"{c}\t*\t{per_check[c][1]}" for c in order]
+    return "".join(l + "\n" for l in lines)
+
+
+_CARRY_MEMO = {}
+
+
+def load_carry(gd, state, nonce, fail):
+    """{check: (origin, combined)} from <nonce>.carry.tsv, or None when there is no record. A record that
+    is present and not attested refuses: a hand-written one is exactly what the attestation is for."""
+    p = os.path.join(gd, nonce + ".carry.tsv")
+    if not os.path.lexists(p):
+        return None
+    if p in _CARRY_MEMO:
+        return _CARRY_MEMO[p]
+    if not seal_attested(state, ACT_CARRY, p):
+        fail(f"CARRY-UNATTESTED: {p} is not the file `--carry-plan` wrote (its program row is absent or "
+             f"records other bytes). Delete it and adjudicate every check of this pass.")
+    out = {}
+    with open(p, "r", encoding="utf-8") as fh:
+        for line in fh.read().split("\n"):
+            f = line.split("\t")
+            if len(f) == 3:
+                out[f[0]] = (f[1], f[2])
+    _CARRY_MEMO[p] = out
+    return out
+
+
+def origin_parts(gd, origin):
+    """The origin pass's part files when they are exactly 1..N of one N, else []."""
+    ps = sorted(glob.glob(os.path.join(gd, origin + ".part-*of*.jsonl")))
+    idx, cnt = [], set()
+    for p in ps:
+        m = PART_NAME_RE.match(os.path.basename(p))
+        if m and m.group(1) == origin:
+            idx.append(int(m.group(2)))
+            cnt.add(int(m.group(3)))
+    if not ps or len(cnt) != 1 or sorted(idx) != list(range(1, cnt.copy().pop() + 1)):
+        return []
+    return ps
+
+
+_ORIGIN_MEMO = {}
+
+
+def _origin_load(gd, state, gt, origin):
+    """What an origin pass says, read once per run: `pre` is the refusal that holds for every check, `post` the
+    one that holds for every check not named carried, and `rows` the origin's sealed part rows by check id."""
+    k = (gd, gt, origin)
+    if k in _ORIGIN_MEMO:
+        return _ORIGIN_MEMO[k]
+    o = {"pre": "", "ov": None, "post": "", "series": set(), "rows": {}}
+    vp = os.path.join(gd, origin + ".verdict.json")
+    try:
+        with open(vp, "r", encoding="utf-8") as fh:
+            ov = json.load(fh)
+    except (OSError, ValueError):
+        o["pre"] = "CARRY-PRIOR-NO-VERDICT"
+        ov = None
+    if not o["pre"]:
+        if not isinstance(ov, dict) or ov.get("gate_type") != gt or ov.get("gate_nonce") != origin:
+            o["pre"] = "CARRY-PRIOR-MISMATCH"
+        elif not seal_attested(state, ACT_VERDICT, vp):
+            o["pre"] = "CARRY-PRIOR-UNATTESTED"
+    o["ov"] = ov
+    if not o["pre"]:
+        ps = origin_parts(gd, origin)
+        if not ps:
+            o["post"] = "CARRY-PRIOR-UNSHARDED"
+        elif not seal_parts_ok(state, ps):
+            o["post"] = "CARRY-PART-UNSEALED"
+        else:
+            o["series"] = {str(r.get("gate_series_id")) for p in ps for r in map(json_line, part_raw(p))}
+            for p in ps:
+                for r in map(json_line, part_raw(p)):
+                    if isinstance(r.get("check_id"), str):
+                        o["rows"][r["check_id"]] = r
+    _ORIGIN_MEMO[k] = o
+    return o
+
+
+def origin_row(gd, state, gt, origin, c):
+    """(row, series, catalog, reason): check c's row from the origin pass's SEALED part. The merged
+    verdict is RECORD-ONLY, so a row is never read from it."""
+    o = _origin_load(gd, state, gt, origin)
+    if o["pre"]:
+        return None, None, None, o["pre"]
+    ov = o["ov"]
+    if isinstance(ov.get("carried"), dict) and c in ov["carried"]:
+        return None, None, None, "CARRY-CHAINED"
+    if o["post"]:
+        return None, None, None, o["post"]
+    series = o["series"]
+    row = o["rows"].get(c)
+    if row is None:
+        return None, None, None, "CARRY-NOT-IN-PRIOR"
+    if row.get("gate_nonce") != origin or len(series) != 1 or str(ov.get("gate_series_id")) not in series:
+        return None, None, None, "CARRY-SERIES-MOVED"
+    vrow = next((e for e in ov.get("verdicts", []) if isinstance(e, dict) and str(e.get("check_id")) == c), None)
+    if (vrow is None or vrow.get("verdict") != row.get("verdict") or vrow.get("evidence") != row.get("evidence")
+            or "waiver_id" in row or "carried" in row or "carried_from" in row):
+        return None, None, None, "CARRY-PRIOR-ROW-MISMATCH"
+    if row.get("verdict") != "PASS":
+        return None, None, None, "CARRY-NOT-PASS"
+    return row, str(ov.get("gate_series_id")), str(row.get("catalog")), ""
+
+
+def part_raw(p):
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            return [l for l in fh.read().splitlines() if l.strip()]
+    except OSError:
+        return []
+
+
+def json_line(raw):
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def find_prior(state, gd, gt, nonce, cur):
+    """The newest earlier arms record of the same gate, gate type, sprint and stories, or None. When that
+    pass has no verdict nothing is carried: an older pass is not the one the lead just re-ran."""
+    d = os.path.join(state, "gate-run")
+    best = None
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        n = fn[:-5] if fn.endswith(".json") else None
+        if not n or not re.match(PATTERNS["gate_nonce"], n) or n.rsplit("-", 1)[0] != gt or n[-16:] >= nonce[-16:]:
+            continue
+        a = load_arms(state, n)
+        if (a and a.get("gate_type") == gt and a.get("gate") == cur.get("gate") and a.get("sprint") == cur.get("sprint")
+                and a.get("stories") == cur.get("stories")):
+            best = n
+    return best
+
+
+def mode_subjects(gt, nonce, verdict_path, schema_path, map_path, E, fail):
+    _soft_roots()
+    state = _merge_state_dir(verdict_path)
+    gd = os.path.dirname(os.path.abspath(verdict_path))
+    if gt == "implementation":
+        fail("SUBJECTS-IMPLEMENTATION: an implementation gate's subject moves on every remediation and "
+             "carries nothing.")
+    if not re.match(PATTERNS["gate_nonce"], nonce) or nonce.rsplit("-", 1)[0] != gt:
+        fail(f"SUBJECTS-NONCE: {nonce!r} is not a {gt} gate_nonce.")
+    arms = load_arms(state, nonce)
+    if arms is None or arms.get("gate_type") != gt:
+        fail(f"SUBJECTS-NO-ARMS: {os.path.join(state, 'gate-run', nonce + '.json')} is absent or names another "
+             f"gate type; run `gate-run.sh arms` first.")
+    out = os.path.join(gd, nonce + ".subjects.tsv")
+    if os.path.lexists(out):
+        # A re-run after a lead compaction or resume: the record is written once and left as it is.
+        print(f"VALIDATE-GATE-ADJUDICATION: SUBJECTS ({out}, already recorded; left as is, "
+              f"{'attested' if seal_attested(state, ACT_SUBJECTS, out) else 'NOT attested, so it will not serve as a prior'})")
+        sys.exit(0)
+    if not SEAL_LIB:
+        fail("SUBJECTS-NO-SEAL: content-seal.sh is not beside this script, so the record cannot be attested.")
+    root = _root()
+    decl = [c for c in E if gt in CARRY_BY_GATE.get(c, {})]
+    ops = derived_operands(root, subject_md_files(root, gt, decl, arms.get("sprint"), map_path, fail), fail)
+    per = {c: check_subjects(root, gt, c, arms.get("sprint"), schema_path, map_path, ops, fail) for c in decl}
+    os.makedirs(gd, exist_ok=True)
+    write_once(out, tsv_text(per), state, ACT_SUBJECTS, fail, "SUBJECTS-EXISTS")
+    print(f"VALIDATE-GATE-ADJUDICATION: SUBJECTS ({out}, {len(per)} declared check(s) for {gt}, "
+          f"{sum(1 for v in per.values() if v[1] == 'EMPTY')} empty)")
+    sys.exit(0)
+
+
+def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
+    _soft_roots()
+    state = _merge_state_dir(verdict_path)
+    gd = os.path.dirname(os.path.abspath(verdict_path))
+    # EVERY STATE THE PLAN CANNOT ACT ON DEGRADES TO "CARRY NOTHING, ADJUDICATE EVERYTHING". A lead that
+    # compacts and re-runs, skips a step, or runs this on a gate that cannot carry loses the saving and
+    # never the gate.
+    def none(why):
+        sys.stderr.write(f"NOTE: {why}; nothing is carried and every check is adjudicated.\n")
+        print("CARRY none")
+        print(f"UNCARRIED-COUNT {len(E)}")
+        sys.exit(0)
+    if gt not in CARRY_GATES:
+        none(f"CARRY-GATE: {gt} is not one of {list(CARRY_GATES)}")
+    if not gate_roots(gt, map_path, fail):
+        none(f"CARRY-NO-ROOTS: {gt} declares no read_roots (no core list, no extensions/{ROOTS_EXT} entry)")
+    if not re.match(PATTERNS["gate_nonce"], nonce) or nonce.rsplit("-", 1)[0] != gt:
+        none(f"CARRY-NONCE: {nonce!r} is not a {gt} gate_nonce")
+    cur = load_arms(state, nonce)
+    if cur is None or cur.get("gate_type") != gt:
+        none(f"CARRY-NO-ARMS: gate-run/{nonce}.json is absent or names another gate type")
+    out = os.path.join(gd, nonce + ".carry.tsv")
+    if os.path.lexists(out):
+        # A re-run: the record the first run wrote is the plan, re-printed. An unattested one is a hand-written
+        # record; `--expected --nonce` and `--merge` refuse it by name, with the remedy.
+        rec = load_carry(gd, state, nonce, fail)
+        for c in E:
+            print(f"CARRY {c} {rec[c][0]}" if c in rec else f"ADJUDICATE {c} CARRY-RECORDED")
+        print(f"UNCARRIED-COUNT {len([c for c in E if c not in rec])}")
+        sys.exit(0)
+    if os.path.lexists(verdict_path) or glob.glob(os.path.join(gd, nonce + ".part-*")):
+        none(f"CARRY-LATE: pass {nonce} already has a verdict or a part and no carry record, so none can be written now")
+    if not SEAL_LIB:
+        none("CARRY-NO-SEAL: content-seal.sh is not beside this script, so no record can be attested")
+    prior = find_prior(state, gd, gt, nonce, cur)
+    if prior is None or not os.path.isfile(os.path.join(gd, prior + ".verdict.json")):
+        print("CARRY none")
+        print(f"UNCARRIED-COUNT {len(E)}")
+        sys.exit(0)
+    root = _root()
+    sprint = cur.get("sprint")
+    reasons = {}
+    for c in E:
+        if c in NEVER_CARRY:
+            reasons[c] = "CARRY-REFUSED-CHECK"
+        elif gt not in CARRY_BY_GATE.get(c, {}):
+            reasons[c] = "NOT-DECLARED"
+    cand = [c for c in E if c not in reasons]
+    carried = {}
+    plevel = ""
+    pv = os.path.join(gd, prior + ".verdict.json")
+    ptsv = os.path.join(gd, prior + ".subjects.tsv")
+    pmerge = os.path.join(gd, prior + ".merge-subjects.tsv")
+    if cand:
+        if not seal_attested(state, ACT_SUBJECTS, ptsv) or not os.path.isfile(ptsv):
+            plevel = "CARRY-SUBJECTS-UNATTESTED"
+        elif not seal_attested(state, ACT_MERGE_SUBJECTS, pmerge) or not os.path.isfile(pmerge):
+            plevel = "CARRY-MERGE-RECORD-UNATTESTED"
+    spawn_min = None
+    if cand and not plevel:
+        t0 = _ep(prior[-16:], "%Y%m%dT%H%M%SZ")
+        ts_sp = [t for t in (_ep(r.get("ts"), "%Y-%m-%dT%H:%M:%SZ") for r in _rows(os.path.join(state, "spawn-ledger.jsonl"))
+                             if (r.get("role") or "") == "gate-adjudicator") if t is not None and t0 is not None
+                 and t0 <= t <= t0 + 900]
+        rts = program_row_ts(state, ACT_SUBJECTS, "gate-adjudication/" + prior + ".subjects.tsv")
+        rt = _ep(rts, "%Y-%m-%dT%H:%M:%SZ") if rts else None
+        if not ts_sp or rt is None:
+            plevel = "CARRY-NO-DISPATCH-WINDOW"
+        elif rt > min(ts_sp):
+            plevel = "CARRY-SUBJECTS-LATE"
+    if cand and not plevel:
+        mdset = subject_md_files(root, gt, cand, sprint, map_path, fail)
+        ops = derived_operands(root, mdset, fail)
+        md = sorted(mdset)
+        dr = subprocess.run(["bash", _deriv_script()] + md, capture_output=True, text=True, cwd=root,
+                            env=dict(os.environ, AI_DLC_PROJECT_ROOT=root), stdin=subprocess.DEVNULL) if md else None
+        if dr is not None and dr.returncode != 0:
+            plevel = "CARRY-DERIVATIONS-FAIL"
+    if plevel:
+        for c in cand:
+            reasons[c] = plevel
+        cand = []
+    pt, pm = (read_tsv(ptsv), read_tsv(pmerge)) if cand else ({}, {})
+    ledger = _rows(os.path.join(state, "planning-artifacts", ".artifact-writes.jsonl"))
+    v = json.load(open(pv, "r", encoding="utf-8"))
+    win_lo, win_hi = _nonce_iso(prior), str(v.get("generated_at"))
+    for c in cand:
+        row, series, catalog, why = origin_row(gd, state, gt, prior, c)
+        if why:
+            reasons[c] = why
+            continue
+        rows, comb = check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail)
+        if comb == "EMPTY":
+            reasons[c] = "CARRY-EMPTY-SUBJECT"
+        elif not (pt.get(c, {}).get("*") == comb == pm.get(c, {}).get("*")):
+            reasons[c] = "CARRY-SUBJECT-MOVED"
+        elif any(r.get("kind") == "artifact-write" and r.get("path") in {p for p, _ in rows}
+                 and win_lo <= str(r.get("ts")) <= win_hi for r in ledger):
+            reasons[c] = "CARRY-WRITTEN-IN-WINDOW"
+        else:
+            carried[c] = (prior, comb)
+    if carried and len(carried) == len(E):
+        none("CARRY-ALL: every check of this pass is carryable, which leaves nothing to adjudicate")
+    if carried:
+        text = "".join(f"{c}\t{o}\t{s}\n" for c, (o, s) in sorted(carried.items(), key=lambda kv: (len(kv[0]), kv[0])))
+        write_once(out, text, state, ACT_CARRY, fail, "CARRY-EXISTS")
+    for c in E:
+        print(f"CARRY {c} {carried[c][0]}" if c in carried else f"ADJUDICATE {c} {reasons.get(c, 'CARRY-UNKNOWN')}")
+    print(f"UNCARRIED-COUNT {len(E) - len(carried)}")
+    sys.exit(0)
+
+
+def carried_envelope_ok(gd, state, nonce, gt, V_carried, E, schema_path, map_path, fail):
+    """Re-hash every carried check now; returns {check: origin}. Used by --merge and by the adjudicate mode."""
+    carry = load_carry(gd, state, nonce, fail)
+    if carry is None:
+        fail(f"CARRY-UNATTESTED: the verdict names carried checks and {nonce}.carry.tsv is absent.")
+    arms = load_arms(state, nonce)
+    if arms is None:
+        fail(f"CARRY-NO-ARMS: gate-run/{nonce}.json is absent; the carried subjects cannot be re-hashed.")
+    root = _root()
+    if V_carried is not None and {c: o for c, (o, _) in carry.items()} != V_carried:
+        fail("CARRY-ENVELOPE-MISMATCH: the verdict's `carried` map is not the one the attested carry record holds.")
+    if not set(carry) <= set(E) or set(carry) & NEVER_CARRY:
+        fail(f"CARRY-NOT-EXPECTED: carried check(s) {sorted(set(carry) - set(E))} are not escalated here, or are never carried.")
+    if set(carry) >= set(E):
+        fail("CARRY-ALL: every check of this pass is carried; nothing was adjudicated.")
+    ops = derived_operands(root, subject_md_files(root, gt, list(carry), arms.get("sprint"), map_path, fail), fail)
+    for c, (o, s) in sorted(carry.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        if gt not in CARRY_BY_GATE.get(c, {}):
+            fail(f"CARRY-NOT-DECLARED: check {c} declares no subject for {gt} but is carried.")
+        _, comb = check_subjects(root, gt, c, arms.get("sprint"), schema_path, map_path, ops, fail)
+        if comb == "EMPTY" or comb != s:
+            fail(f"CARRY-SUBJECT-MOVED: check {c}'s subject files no longer hash as they did when the carry "
+                 f"was planned (origin {o}). Take a fresh nonce (`gate-run.sh arms`) and adjudicate the pass again.")
+        # The origin's own merge-time record is the second reading: the plan's equality is re-asked here, so a
+        # plan that carried over a moved subject is refused at the merge and again at the close.
+        om = os.path.join(gd, o + ".merge-subjects.tsv")
+        if not os.path.isfile(om) or not seal_attested(state, ACT_MERGE_SUBJECTS, om):
+            fail(f"CARRY-MERGE-RECORD-UNATTESTED: {om} is absent or not the file the origin's merge wrote.")
+        if read_tsv(om).get(c, {}).get("*") != comb:
+            fail(f"CARRY-SUBJECT-MOVED: check {c}'s subject files do not hash as they did at origin {o}'s merge; "
+                 f"take a fresh nonce (`gate-run.sh arms`) and adjudicate the pass again.")
+    return carry
+
+
+def write_merge_subjects(gd, state, nonce, gt, E, schema_path, map_path):
+    """<nonce>.merge-subjects.tsv: every declared check's combined hash at merge time. A merge with no arms
+    record to read the sprint from, or with no declared check, writes none."""
+    decl = [c for c in E if gt in CARRY_BY_GATE.get(c, {})]
+    arms = load_arms(state, nonce)
+    if gt == "implementation" or not decl or arms is None:
+        return
+    root = _root()
+    out = os.path.join(gd, nonce + ".merge-subjects.tsv")
+    if os.path.lexists(out):
+        return    # a re-merge after the verdict was removed: the first record stands, and a stale one only ever fails safe
+
+    def fail(m):
+        sys.stderr.write(f"NOTE: no merge-subjects record written: {m}\n")
+        raise ValueError(m)
+    try:
+        ops = derived_operands(root, subject_md_files(root, gt, decl, arms.get("sprint"), map_path, fail), fail)
+        per = {c: check_subjects(root, gt, c, arms.get("sprint"), schema_path, map_path, ops, fail) for c in decl}
+        write_once(out, tsv_text(per), state, ACT_MERGE_SUBJECTS, fail, "MERGE-SUBJECTS-EXISTS")
+    except Exception as exc:    # the verdict is already written; this record is never a reason to fail the merge
+        sys.stderr.write(f"NOTE: no merge-subjects record written ({exc})\n")
+
+
 def main():
     global BINDING_STATUSES, CLASSES, DERIV, E, ESCALATED_CLASS, MARKER, PART_ENV_KEYS, \
         PART_ITEM_FIELDS, PART_LINE_KEYS, PART_NAME_RE, PART_OPT_KEYS, PATTERNS, S, SEAL_AGENT_RE, \
@@ -1078,9 +1764,27 @@ def main():
     if mode == "series":
         run_series()
 
+    if mode == "read-roots":
+        # The adjudicator brief's artifact roots, one per line: the gate type's `read_roots` (or a consumer's
+        # extensions/gate-read-roots.json entry) with {sprint} filled when a sprint is given.
+        sp = os.environ.get("GA_SPRINT", "")
+        _soft_roots()
+        rts = gate_roots(gate_type, map_path, refuse)
+        if not rts:
+            print(f"NONE: {gate_type} declares no read_roots; the brief names the artifact roots by the lead's choice")
+        for t in rts:
+            expand_template(os.getcwd(), t, sp or "0", refuse)
+            print(t.replace("{sprint}", sp) if sp else t)
+        sys.exit(0)
+
 
     E = escalated_for(gate_type)
+    SEAL_LIB = os.environ.get("GA_SEAL", "")
 
+    if mode == "subjects":
+        mode_subjects(gate_type, os.environ.get("GA_NONCE", ""), verdict_path, schema_path, map_path, E, refuse)
+    if mode == "carry-plan":
+        mode_carry_plan(gate_type, os.environ.get("GA_NONCE", ""), verdict_path, schema_path, map_path, E, refuse)
 
     # --------------------------------------------------------------- one shard of the worklist
     # A CONTIGUOUS, BALANCED SLICE of the list the bare mode prints, in that list's order: shard i
@@ -1097,10 +1801,26 @@ def main():
         si, sn = int(m.group(1)), int(m.group(2))
         if si > sn:
             refuse(f"--shard {spec!r}: index {si} is above the shard count {sn}.")
-        if sn > len(E):
-            refuse(f"--shard {spec!r}: {sn} shard(s) over {len(E)} escalated check(s) for "
-                   f"{gate_type} leaves a shard with nothing to judge. Use N <= {len(E)}.")
-        for cid in E[(si - 1) * len(E) // sn: si * len(E) // sn]:
+        # WITH --nonce, THE SLICE IS OVER THE CHECKS THE PASS'S CARRY RECORD LEAVES TO JUDGE. The record is
+        # read only when it exists and only when it is attested; a pass with none slices E as ever.
+        W = E
+        if os.environ.get("GA_NONCE", ""):
+            _nn = os.environ["GA_NONCE"]
+            if not re.match(PATTERNS["gate_nonce"], _nn) or _nn.rsplit("-", 1)[0] != gate_type:
+                refuse(f"--nonce {_nn!r} is not a {gate_type} gate_nonce.")
+            _st = os.environ.get("AI_DLC_STATE_DIR", "_bmad-output")
+            _st = _st if os.path.isabs(_st) else os.path.join(_root(), _st)
+            _carry = load_carry(os.path.join(_st, "gate-adjudication"), _st, _nn, refuse)
+            if _carry:
+                if not set(_carry) <= set(E) or set(_carry) & NEVER_CARRY:
+                    refuse(f"CARRY-NOT-EXPECTED: {_nn}.carry.tsv names check(s) outside the escalated set or never carried.")
+                W = [c for c in E if c not in _carry]
+                if not W:
+                    refuse("CARRY-ALL: the carry record leaves nothing to adjudicate.")
+        if sn > len(W):
+            refuse(f"--shard {spec!r}: {sn} shard(s) over {len(W)} check(s) to judge for "
+                   f"{gate_type} leaves a shard with nothing to judge. Use N <= {len(W)}.")
+        for cid in W[(si - 1) * len(W) // sn: si * len(W) // sn]:
             print(cid)
         sys.exit(0)
 
@@ -1219,6 +1939,14 @@ def main():
                    f"never overwrites one.")
         if not os.path.isdir(os.path.dirname(os.path.abspath(verdict_path))):
             refuse(f"--merge: the directory of {verdict_path} does not exist.")
+        gdm = os.path.dirname(os.path.abspath(verdict_path))
+        stm = _merge_state_dir(verdict_path)
+        carry = load_carry(gdm, stm, mnonce, lambda m: refuse(f"--merge: {m}")) or {}
+        if carry and (not set(carry) <= set(E) or set(carry) & NEVER_CARRY):
+            refuse("--merge: CARRY-NOT-EXPECTED: carry record names check(s) outside the escalated set, or never carried.")
+        if carry and set(carry) >= set(E):
+            refuse("--merge: CARRY-ALL: the carry record covers every escalated check.")
+        TU = [c for c in E if c not in carry]
         counts, indices = set(), []
         for p in merge_parts:
             _, pi, pcount = part_name(p, "--merge", mnonce)
@@ -1230,8 +1958,8 @@ def main():
         if sorted(indices) != list(range(1, pn + 1)):
             refuse(f"--merge: part indices {sorted(indices)} are not exactly 1..{pn} — a slice is "
                    f"missing or named twice.")
-        if pn > len(E):
-            refuse(f"--merge: {pn} part(s) over {len(E)} escalated check(s) for {gate_type}; "
+        if pn > (len(E) if carry else len(TU)):
+            refuse(f"--merge: {pn} part(s) over {len(E) if carry else len(TU)} check(s) to judge for {gate_type}; "
                    f"--expected --shard refuses that count, so no shard derived its worklist.")
         seal_ids = merge_seal(merge_parts, verdict_path)
         rows, agents, shared = [], [], {}
@@ -1259,12 +1987,32 @@ def main():
         if twice:
             refuse(f"--merge: check_id(s) {twice} appear more than once across the parts "
                    f"({', '.join(f'{c}: {seen_at[c]}' for c in twice)}).")
-        got, want = set(seen_at), set(E)
+        got, want = set(seen_at), set(TU)
+        if carry and got == set(E):
+            # Every check was judged (the lead dispatched the whole set after a refusal): the carry record is
+            # not acted on, and the verdict carries nothing.
+            carry, TU, want = {}, list(E), set(E)
+        elif carry and pn > len(TU):
+            refuse(f"--merge: {pn} part(s) over {len(TU)} check(s) to judge for {gate_type}; "
+                   f"--expected --shard refuses that count, so no shard derived its worklist.")
         if got != want:
             refuse(f"--merge: the parts' union is not --expected {gate_type}: missing "
                    f"{sorted(want - got, key=lambda x: (len(x), x))}, unexpected "
                    f"{sorted(got - want, key=lambda x: (len(x), x))}.")
         by_id = {cid: entry for cid, _, entry in rows}
+        if carry:
+            carried_envelope_ok(gdm, stm, mnonce, gate_type, None, E, schema_path, map_path,
+                                lambda m: refuse(f"--merge: {m}"))
+            for c, (o, _s) in carry.items():
+                orow, oseries, ocatalog, why = origin_row(gdm, stm, gate_type, o, c)
+                if why:
+                    refuse(f"--merge: {why}: check {c} cannot be carried from {o}.")
+                if oseries != shared["gate_series_id"]:
+                    refuse(f"--merge: CARRY-SERIES-MOVED: check {c} was judged in series {oseries!r}, these parts are {shared['gate_series_id']!r}.")
+                if ocatalog != shared["catalog"]:
+                    refuse(f"--merge: CARRY-CATALOG-MOVED: check {c} was judged against catalog {ocatalog!r}, these parts carry {shared['catalog']!r}.")
+                by_id[c] = {f["name"]: orow[f["name"]] for f in PART_ITEM_FIELDS if f["name"] in orow}
+                by_id[c]["evidence"] = (CARRY_EVIDENCE % o) + str(orow["evidence"])
         merged = {
             "schema_id": MARKER,
             "gate_type": gate_type,
@@ -1275,6 +2023,8 @@ def main():
             "catalog": shared["catalog"],
             "verdicts": [by_id[cid] for cid in E],
         }
+        if carry:
+            merged["carried"] = {c: o for c, (o, _s) in sorted(carry.items(), key=lambda kv: (len(kv[0]), kv[0]))}
         try:
             fd = os.open(verdict_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except OSError as exc:
@@ -1289,6 +2039,7 @@ def main():
                                "program:validate-gate-adjudication", verdict_path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
                 sys.stderr.write(f"NOTE: the program seal row for {verdict_path} was not appended\n")
+        write_merge_subjects(gdm, stm, mnonce, gate_type, E, schema_path, map_path)
         print(f"VALIDATE-GATE-ADJUDICATION: MERGED ({verdict_path}, {pn} part(s), "
               f"{len(E)} escalated check(s) for {gate_type})")
         mode = "coverage"
@@ -1495,6 +2246,19 @@ def main():
     # --- verdicts (exit 1 on any coverage/shape/FAIL defect) ---
     # The shape and coverage half is `coverage_arms()` above, which `--coverage` also calls; the
     # FAIL half is below, and is the half that mode does not run.
+    if "carried" in V:
+        _cr = V["carried"]
+        if not isinstance(_cr, dict) or not _cr:
+            block(1, "CARRY-ENVELOPE-MISMATCH: `carried` is not a non-empty object of check_id -> origin nonce.")
+        carried_envelope_ok(os.path.dirname(os.path.abspath(verdict_path)), _merge_state_dir(verdict_path), stem,
+                            gate_type, {str(k): str(v) for k, v in _cr.items()}, E, schema_path, map_path,
+                            lambda m: block(1, m))
+        for _e in V.get("verdicts", []):
+            if isinstance(_e, dict) and str(_e.get("check_id")) in _cr and not (
+                    _e.get("verdict") == "PASS" and str(_e.get("evidence", "")).startswith(
+                        CARRY_EVIDENCE % _cr[str(_e.get("check_id"))])):
+                block(1, f"CARRY-ROW: check {_e.get('check_id')!r} is named carried and is not a PASS whose evidence "
+                         f"opens with its origin.")
     fails = coverage_arms()
 
     if not E:
