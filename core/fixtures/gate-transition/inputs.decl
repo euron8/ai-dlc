@@ -7,7 +7,7 @@ core/scripts/artifact-path-config.sh
 core/scripts/content-seal.sh
 core/scripts/core-paths.sh
 core/scripts/gate-checkpoint.sh
-core/scripts/merge-review-shards.sh
+!core/scripts/merge-review-shards.sh
 core/scripts/partition-document.sh
 core/scripts/partition-review-diff.sh
 !core/scripts/record-only-diff.sh
@@ -44,6 +44,8 @@ core/fixtures/gate-transition/receipt-bl931.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh
 core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
 core/hooks/ai-dlc-acknowledge.sh
 core/hooks/ai-dlc-advisor-detect.sh
 core/hooks/ai-dlc-advisor-gate.sh

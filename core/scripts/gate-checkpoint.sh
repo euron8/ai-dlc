@@ -39,6 +39,8 @@ set -euo pipefail
 #   gate-checkpoint.sh --nonce <gate_nonce> close           # gate finished: no gate is live
 #   gate-checkpoint.sh --nonce <gate_nonce> clear           # drop this nonce's ledger
 #   gate-checkpoint.sh current                              # the OPEN nonce, or nothing
+#   gate-checkpoint.sh busy                                 # `OPEN <nonce>` or `LEFT <nonce>` when a gate is in flight, else nothing
+#   gate-checkpoint.sh ledger-dir                           # the ledger directory (merge-review-shards.sh locks a gate-3 start in it)
 #   gate-checkpoint.sh --self-probe
 #   [--root PATH]  project root (default: walked up)
 #
@@ -126,7 +128,7 @@ while [ $# -gt 0 ]; do
     --root)  ROOT="${2:-}"; shift 2 ;;
     --self-probe) PROBE=1; shift ;;
     -h|--help) sed -n '/^# usage:/,/^#      a caller could confuse/p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
-    open|close|record|done|list|clear|current)
+    open|close|record|done|list|clear|current|busy|ledger-dir)
       ACTION="$1"; shift
       while [ $# -gt 0 ]; do ARGS="${ARGS}${ARGS:+$(printf '\037')}$1"; shift; done
       ;;
@@ -352,6 +354,21 @@ if [ "$PROBE" = "1" ]; then
   [ ! -f "${_lw}/_bmad-output/.gate-checkpoint/LEFT" ] && [ ! -f "${_lw}/_bmad-output/.gate-checkpoint/OPEN" ] \
     || { echo "gate-checkpoint SELF-PROBE FAIL: close of the open marker kept LEFT at its nonce." >&2; exit 2; }
 
+  # Direction 17: busy reads OPEN, else LEFT, else nothing, and writes nothing.
+  _left_world
+  _bz="$(bash "$_me" --root "$_lw" busy 2>/dev/null || true)"
+  [ "$_bz" = "LEFT ${_ln}" ] && [ -f "${_lw}/_bmad-output/.gate-checkpoint/LEFT" ] && [ ! -f "${_lw}/_bmad-output/.gate-checkpoint/OPEN" ] \
+    || { echo "gate-checkpoint SELF-PROBE FAIL: busy at a LEFT-only ledger read '${_bz}', or wrote a marker." >&2; exit 2; }
+  printf '%s\n' "$_lo" > "${_lw}/_bmad-output/.gate-checkpoint/OPEN"
+  _bz="$(bash "$_me" --root "$_lw" busy 2>/dev/null || true)"
+  [ "$_bz" = "OPEN ${_lo}" ] \
+    || { echo "gate-checkpoint SELF-PROBE FAIL: busy with OPEN set read '${_bz}', not OPEN ${_lo}." >&2; exit 2; }
+  _left_world
+  rm -f "${_lw}/_bmad-output/.gate-checkpoint/LEFT"
+  _bz="$(bash "$_me" --root "$_lw" busy 2>/dev/null || true)"
+  [ -z "$_bz" ] \
+    || { echo "gate-checkpoint SELF-PROBE FAIL: busy with no marker read '${_bz}'." >&2; exit 2; }
+
   [ "$_fail" = "0" ] || { echo "gate-checkpoint SELF-PROBE FAIL: a well-formed record returned non-zero." >&2; exit 2; }
   echo "gate-checkpoint SELF-PROBE PASS: PASS/SKIP settle, FAIL/PENDING do not, a fresh nonce reads empty, bad verdicts and verdictless rows refuse, re-records replace, current reads the OPEN marker (not mtime) and open/close move it, open refuses a non-canonical nonce, a forced read-rename interleaving keeps both rows, 20 concurrent records land 20 rows, an unseamed writer keeps the shipped 200-try refusal, a LEFT gate re-opens on record and done at its nonce and not at another nonce or on list, the re-open restores STEP to the gate's own step (and invents none), open and close clear LEFT."
   exit 0
@@ -428,6 +445,23 @@ if [ "$ACTION" = "current" ]; then
   if [ -f "$OPEN_MARKER" ]; then
     _o="$(head -1 "$OPEN_MARKER" 2>/dev/null | tr -d '[:space:]')"
     [ -n "$_o" ] && printf '%s\n' "$_o"
+  fi
+  exit 0
+fi
+
+if [ "$ACTION" = "ledger-dir" ]; then
+  printf '%s\n' "$LEDGER_DIR"
+  exit 0
+fi
+
+# `busy` is a gate in flight: the OPEN marker, else a LEFT marker (a left gate may re-open on its next record).
+# Read only; it never re-opens and never writes.
+if [ "$ACTION" = "busy" ]; then
+  if [ -f "$OPEN_MARKER" ]; then
+    _o="$(head -1 "$OPEN_MARKER" 2>/dev/null | tr -d '[:space:]')"
+    printf 'OPEN %s\n' "${_o:-unknown}"
+  elif [ -f "$LEFT_MARKER" ]; then
+    printf 'LEFT %s\n' "$(_left_nonce)"
   fi
   exit 0
 fi
