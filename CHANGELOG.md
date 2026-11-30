@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1300.0] - 2026-11-30
+
+### A retro no longer waits for commentary, and deploy-validate runs the layer-entry audit before the checkpoint (BL-1189)
+
+- For every consumer running a retro: the commentary prompt in retro §5 no longer pauses the pipeline. The retro PR announcement carries the prompt and the merge gate runs in the same response. A reply that arrives before `retro-close.sh finish` still goes in through `--commentary-file`; a reply that arrives after it, in the same session or the next, is appended under `## Operator Commentary` with finish's `<!-- retro-commentary-amendment s<N> -->` marker (skipped when already present), committed on its own and pushed to `main` (`route-fresh-start.md` Step 2; `retro.md` §5 for the same session). Rule 3 now lists three pause points (the consumer `QUICKSTART.md` too), and the forced-continuation text in `ai-dlc-continue.sh` no longer names the commentary prompt.
+- Action for graph: its own override `overrides/steps__retro__domain-sections.md` §5 must be edited on its side for the no-wait change to take effect there, and `extensions/steps-domain/retro-domain-close-out-sweep.md` needs review. Without the override edit graph's retro keeps pausing.
+- Deploy-validate now dispatches the layer-entry audit at the green smoke exit of §3, beside its read-only work, and joins it before the production-validation checkpoint; `deploy-validate-run.sh pvc` prints the record as a `Layer-entry audit:` line on the Deployment block (`not run` when the record is absent). The result is recorded at `_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. Retro's close-out gather reads that record and runs the audit itself only when the record is missing; retro §4 keeps its own audit run because retro may add layer files.
+- Measured on graph's s324 gather transcript: the movable part is about 0.6 to 0.8 minutes, all of it the layer-entry audit.
+- Partial: BL-1189 stays open.
+
 ## [0.1299.0] - 2026-11-30
 
 ### A SPEC's success bullets are checked by a script before the planning gate grades them, and the grading rule is stated per bullet (BL-819)

@@ -20,7 +20,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 | sub_step | Section | Next action |
 |---|---|---|
-| `2` | 2. Party Mode Retro | join the party-mode deliverable named in the snapshot's teammate rows |
+| `2` | 2. Party Mode Retro | join the party-mode deliverable named in the snapshot's teammate rows; the close-out gather (§4a) is dispatched beside the party seats, after the last PVC disposition, and reads the layer-entry audit from deploy-validate's record |
 | `3` | 3. Write Retro Document | open the retro document written so far in `offset`/`limit` chunks of at most 16 KB and finish its missing sections |
 | `4` | 4. Apply Process Improvements | read Open Items for the improvements applied so far and apply the rest |
 | `4a` | 4a. Close-Out Sweep | read the sweep rows written so far and continue at the first unswept item |
@@ -517,12 +517,16 @@ joined per Rule 24's Dispatch contract into the one tables file). It writes its 
   sprint-status and returns item → satisfying story → recommended status.
 - **Artifact-size audit.** Measures the live artifacts and returns
   sizes-vs-thresholds.
-- **Layer-entry audit (Rule 27, layered consumers only).** Runs
-  `scripts/ai-dlc/validate-layer-entries.sh` and returns its errors/warnings. Skip on a
-  consumer with no `extensions/`/`overrides/` directories (it exits clean anyway).
 
-The lead **dispositions** every row before the PVC — "the lead is the
-detector" is catch-before-PVC, satisfied when the lead decides the
+The layer-entry audit (Rule 27) is not a surface of this gather: deploy-validate ran it
+before the PVC and recorded its result at
+`_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. Read that record and
+carry its errors and warnings into the sweep. When that record is missing, run
+`scripts/ai-dlc/validate-layer-entries.sh` in the gather and never read the absence as clean:
+a missing lead-held value degrades to the prior behaviour and never refuses.
+
+The lead **dispositions** every row after the last PVC disposition — "the lead is the
+detector" is satisfied when the lead decides the
 reclassification from the analyst's live evidence, not
 lead-hands-on-keyboard. **Locked-requirement deferral disposition is
 NEVER delegated** — it is a Rule 13 / Rule 12 Tier-1 HARD_BLOCK
@@ -535,7 +539,8 @@ batch is large.
 **Deferral-justification triple (MANDATORY).** Every carry-over deferral,
 re-affirmed deferral, passive monitor, and sprint-cut deferral surfaced at
 close-out MUST fill all three slots. Any unfillable slot reclassifies the item
-BEFORE the production validation checkpoint (PVC) — close it, or do it now.
+at close-out, after the last production validation checkpoint (PVC) disposition —
+close it, or do it now.
 The lead is the detector, not the operator:
 
 - **TRIGGER** — the specific in-sprint diff or path that creates the need,
@@ -554,9 +559,9 @@ The lead is the detector, not the operator:
 
 A deferral whose target is already delivered, or whose premise was never
 triggered, or that conceals trivially-doable work, is a vacuous deferral.
-Surfacing one at the PVC, where the operator rather than the lead discovers
-it, is a close-out failure. A deferral surviving all three slots is presented
-at the PVC with its triple as evidence — a stress-tested deferral the operator
+Surfacing one to the operator, rather than the lead catching it at close-out,
+is a close-out failure. A deferral surviving all three slots is presented
+with its triple as evidence — a stress-tested deferral the operator
 reviews, not one the operator must detect.
 
 Record each item's triple (item, trigger, effort-blocker, condition + LIVE
@@ -1147,14 +1152,21 @@ The pipeline's only terminal announcement is Step 7d's handoff block.
 ### 5. Human Commentary
 
 Runs after the retro PR is pushed (Step 6b); the commit, push and PR hooks have already run, so nothing
-upstream waits on it. This is the Rule 3 (c) retro-commentary pause point: announce the PR with "Retro PR
-pushed. Any comments or questions? Your reply is added to the retro.", run `touch _bmad-output/pipeline-paused.flag`
-and end the turn. The operator's reply resumes the pipeline at the merge gate (7a).
+upstream waits on it. This is not a pause point: announce the PR with "Retro PR pushed. Any comments or
+questions? Your reply is added to the retro." and proceed to the merge gate (7a) in the same response.
 
 If the operator replies before `retro-close.sh finish` runs, write the reply to a file and pass it as
 `--commentary-file <file>`: `finish` appends it to `docs/retro/s<N>/retro.md` under
 `## Operator Commentary` in its own commit, inside the post-merge push. Apply any process change the
 operator requests as an ordinary commit on `main` before `finish`; it never delays the merge.
+
+A reply that arrives after `finish` is committed by the next session's route (`route-fresh-start.md`, Step 2,
+"Late retro commentary").
+
+A reply that arrives in this same session, after `retro-close.sh finish` or after Step 7d, is committed by the lead
+at once the way that route paragraph says: skip on the existing `<!-- retro-commentary-amendment s<N> -->`
+marker, else append the marker, `## Operator Commentary` and the reply, commit it as
+`docs(retro): s<N> operator commentary` and push `main`.
 
 ### 7. Merge and Next-Sprint Handoff
 

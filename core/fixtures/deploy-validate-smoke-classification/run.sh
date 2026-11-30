@@ -554,6 +554,16 @@ q1="$(AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" d
 if [ "$q1rc" = 0 ] && grep -q '^PASS function-verification:' <<<"$q1"; then
   okf '%-18s a controlled event prints PASS function-verification, exit 0' "e-quiet-pass"
 else badf '%-18s a controlled event did not read PASS with exit 0 (rc=%s: %s)' "e-quiet-pass" "$q1rc" "$q1"; fi
+# --- arm f: `pvc` renders the layer-entry audit record into the Deployment block; twins one property apart ---
+mkdir -p "$W/_bmad-output/implementation-artifacts/s11"
+printf '%s\n' "exit 1" "validate-layer-entries: 1 error, 0 warnings" "ERROR extensions/x.md: bad entry" > "$W/_bmad-output/implementation-artifacts/s11/layer-entry-audit.txt"
+AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main pvc 11 > "$EQ/f-present.out" 2> "$EQ/f-present.err" </dev/null
+AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main pvc 12 > "$EQ/f-absent.out" 2> "$EQ/f-absent.err" </dev/null
+if grep -qxF -- "- Layer-entry audit: exit 1 | validate-layer-entries: 1 error, 0 warnings | ERROR extensions/x.md: bad entry" "$EQ/f-present.out" \
+   && ! grep -qF -- "Layer-entry audit: not run" "$EQ/f-present.out" \
+   && grep -qxF -- "- Layer-entry audit: not run" "$EQ/f-absent.out"; then
+  okf '%-18s pvc prints the layer-entry audit record on the Deployment block, and "not run" when the record is absent' "f-pvc-layer"
+else badf '%-18s pvc did not render the layer-entry audit line (present: %s; absent: %s)' "f-pvc-layer" "$(cat "$EQ/f-present.out")" "$(cat "$EQ/f-absent.out")"; fi
 fi
 
 echo

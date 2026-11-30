@@ -1609,7 +1609,7 @@ effects, the step resumes.**
 
 7. **Not at any Rule 3 pause point.** Verify the lead is not
    currently in ambiguity resolution, the Production Validation
-   Checkpoint, the retro commentary prompt, sprint-scope
+   Checkpoint, sprint-scope
    confirmation, or the post-compact verification turn. If any
    pause point is active, return CONTINUE.
 

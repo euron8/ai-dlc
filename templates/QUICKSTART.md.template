@@ -49,7 +49,7 @@ conversation, from the user's initial request through production deployment.
   Context is maintained through artifacts on disk, not conversation history.
 - **Autonomous gates.** Phase transitions run the gate validation protocol
   automatically. No human approval is needed between phases.
-- **Four pause points.** These are the only four points where the
+- **Three pause points.** These are the only three points where the
   pipeline pauses for human input (SKILL.md Rule 3):
   1. **Ambiguity resolution and operator-only decisions.** Whenever
      the router or a pipeline step detects genuine ambiguity in the
@@ -61,10 +61,7 @@ conversation, from the user's initial request through production deployment.
   2. **Production Validation Checkpoint.** After deployment and
      smoke tests, the pipeline stops and waits for the human to
      validate the deployed production instance.
-  3. **Retro commentary prompt.** After the retrospective writes
-     lessons and process improvements, the human gets a chance to
-     comment before the sprint closes.
-  4. **Sprint-scope confirmation.** Before planning, the router asks
+  3. **Sprint-scope confirmation.** Before planning, the router asks
      the human to confirm or correct the sprint scope it resolved
      (`route.md` Step 6).
 

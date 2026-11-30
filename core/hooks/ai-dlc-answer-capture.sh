@@ -295,8 +295,7 @@ Event types:
   allowed either way; the operator got one pointer line. A Rule 11(a) ambiguity
   question belongs in the tool, so a nonzero count is decisions the operator was
   asked for in prose and may never have seen — but the Production Validation
-  Checkpoint and the retro commentary prompt are asked in prose by design and
-  land here too. Read each one before counting it as a miss.
+  Checkpoint is asked in prose by design and lands here too. Read each one before counting it as a miss.
   The same predicate on the flag-DOWN side does NOT raise its own event: the
   verdict there is `BLOCKED`, and those rows carry `- Question in prose: yes`
 - `ACK_DENIED`: a pipeline-advancing tool call was DENIED because an operator
