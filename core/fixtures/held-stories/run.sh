@@ -28,7 +28,9 @@
 #        h2 world -> the line is written, exit 0, and its output carries UNACCOUNTED story-320-4 (2.1)
 #        and the WAS-written line
 #   s3n  the same write into the h1 world -> exit 0 and the OK line, no UNACCOUNTED
-#   S1   implementation.md section 7 carries the validator's invocation line
+#   u1-u9 content holds (BL-1186 1a), each named in the spec list below; u-worlds are git repositories
+#        whose dev worktrees and lead records are seeded in dispatch-story.sh's form
+#   S1   implementation.md section 7 carries the validator's invocation line and the exit-blocking line
 #   S2   ai-dlc-recover.sh's verification turn names every `held:` Open Item
 set -uo pipefail
 
@@ -57,6 +59,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
 
 # IN PROCESS (BL-878). validate-held-stories.sh and snapshot-update.sh are the two top-level subjects, loaded once each and
 # asked through inproc_run (vhs_drive, snu_drive). Every nested start they make (snapshot-update.sh starts the budget
@@ -154,10 +157,10 @@ world() {
     [ "${3:-}" = with22 ] && printf '  story-320-5:\n    status: ready-for-dev\n    file: %s/story-2-2-correct-the-aggregator.md\n' "$SP"
   } > "$w/_bmad-output/implementation-artifacts/sprint-status.yaml"
 }
-# snap <dir> <open-items lines (\n-separated, may be empty)> <in-flight rows (may be empty)>
+# snap <dir> <open-items lines (\n-separated, may be empty)> <in-flight rows (may be empty)> [<current_step_file>]
 snap() {
   {
-    printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: implementation.md\n\n'
+    printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: %s\n\n' "${4:-implementation.md}"
     printf '## Recent Activity\n\n'
     printf '## Open Items\n- fan-out round story-320-3 since 2026-10-27T21:14Z\n'
     [ -n "$2" ] && printf '%s\n' "$2"
@@ -166,6 +169,23 @@ snap() {
     printf '\n## Context Reminders\n- context_reminders_sent: none\n'
   } > "$1/_bmad-output/pipeline-snapshot.md"
 }
+# CONTENT HOLDS (BL-1186 1a). gworld <dir> [<2.1 status>] -> world() as a git repository, every file committed: the lead
+# checkout. pred <dir> <index> [<base ref>] -> the dev worktree <dir>-s320-story-<index> on dev/sprint-320/story-<index>,
+# one code commit past its dispatch sha, its deliverable on disk and UNTRACKED (the shape a dev leaves), and the lead
+# record carrying dispatch, worktree and deliverable in dispatch-story.sh's `key: value` form.
+gworld() { world "$1" "${2:-ready-for-dev}"; world_repo "$1" && world_commit "$1" seed; } # world's status is its last test's
+pred() {
+  local w="$1" i="$2" wt="$1-s320-story-$2" d dl
+  d="$(world_git -C "$w" rev-parse "${3:-main}")" || return 1
+  world_git -C "$w" worktree add -q "$wt" -b "dev/sprint-320/story-$i" "$d" || return 1
+  wt="$(cd "$wt" && pwd -P)"; dl="$wt/_bmad-output/implementation-artifacts/s320/dev-$i.md"
+  printf 'code %s\n' "$i" > "$wt/code-$i.txt"; world_commit "$wt" "story $i code" || return 1
+  mkdir -p "${dl%/*}" "$w/.git/ai-dlc/stories"; printf 'report %s\n' "$i" > "$dl"
+  printf 'dispatch: %s\nworktree: %s\ndeliverable: %s\n' "$d" "$wt" "$dl" > "$w/.git/ai-dlc/stories/s320-$i"
+}
+held_on() { printf -- '- held: %s until %s since %s' "$1" "$2" "$((NOW - 600))"; } # <id> <action> -> a hold line
+U13='UNBLOCKED story-320-4 (2.1) dev/sprint-320/story-1-3'
+D13='  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 dev/sprint-320/story-1-3'
 ROW_DELIV='a18da3c11dffb05ab | ops reads (AC1/2/3) | /w/graph-s320-story-1-3/_bmad-output/implementation-artifacts/s320/dev-report-story-1-3.md | 2026-10-27T19:54:23Z | delivered-reachable'
 ROW_ROLE='ae0266c9c421f266a | code-reviewer gate 1 story 1.3 part 1/4 | /w/shards/1.md | 2026-10-27T21:14:47Z | in-flight'
 ROW_130='ae0266c9c421f266a | code-reviewer gate 1 story 1.30 part 1/4 | /w/shards/1.md | 2026-10-27T21:14:47Z | in-flight'
@@ -220,6 +240,50 @@ arm() {
            && grep -q '^snapshot-update: the snapshot WAS written; do not re-run this call' <<<"$OUT" ;;
     s3n) world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV"; su_drive "$pr" "$w" \
            && [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q 'UNACCOUNTED' <<<"$OUT" ;;
+    u1)  gworld "$w" && pred "$w" 1-3 && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has "$U13" && has "$D13" \
+           && has "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item 'held: story-320-4 until dev/sprint-320/story-1-3 since '" ;;
+    u2)  gworld "$w" && pred "$w" 1-3 && world_commit "$w-s320-story-1-3" report && world_git -C "$w" worktree remove "$w-s320-story-1-3" \
+           && snap "$w" "$(held_on s320-2-1 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has "$U13" && has "$D13" \
+           && has "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item 'held: s320-2-1 until dev/sprint-320/story-1-3 since '" ;;
+    u3)  gworld "$w" && pred "$w" 1-3 \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)"$'\n'"$(held_on 2.1 'the gas probe passes')" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u4)  gworld "$w" && pred "$w" 1-3 && rm "$w/.git/ai-dlc/stories/s320-1-3" \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 no dispatch record at ' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u5)  gworld "$w" && pred "$w" 1-3 && pred "$w" 1-1 \
+           && snap "$w" "$(held_on 2.1 'dev/sprint-320/story-1-3, dev/sprint-320/story-1-1')" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'NEEDS-MERGE story-320-4 (2.1) dev/sprint-320/story-1-3,dev/sprint-320/story-1-1' && ! grep -q 'dispatch-story' <<<"$OUT" ;;
+    u5n) gworld "$w" && pred "$w" 1-3 && pred "$w" 1-1 dev/sprint-320/story-1-3 \
+           && snap "$w" "$(held_on 2.1 'dev/sprint-320/story-1-3, dev/sprint-320/story-1-1')" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNBLOCKED story-320-4 (2.1) dev/sprint-320/story-1-3,dev/sprint-320/story-1-1' \
+           && has '  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 dev/sprint-320/story-1-1' ;;
+    u6)  world "$w" draft; snap "$w" "" "$ROW_DELIV"; drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNACCOUNTED story-320-4 (2.1)' ;;
+    u6r) gworld "$w" draft && mkdir -p "$w/.git/ai-dlc/stories" && printf 'dispatch: %s\n' "$(world_git -C "$w" rev-parse main)" > "$w/.git/ai-dlc/stories/s320-2-1" \
+           && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
+    u6g) gworld "$w" draft && mkdir -p "$w/.git/ai-dlc/stories" && printf 'dispatch: %s\n' "$(world_git -C "$w" rev-parse main)" > "$w/.git/ai-dlc/stories/s321-2-1" \
+           && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNACCOUNTED story-320-4 (2.1)' ;;
+    u6n) world "$w" draft; snap "$w" "" "$ROW_DELIV" stories-test-strategy.md; drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
+    u7)  gworld "$w" && pred "$w" 1-10 && world_git -C "$w" branch dev/sprint-320/story-1-1 main \
+           && printf 'dispatch: %s\nworktree: %s\ndeliverable: %s\n' "$(world_git -C "$w" rev-parse main)" "$w-s320-story-1-1" "$w-s320-story-1-1/_bmad-output/implementation-artifacts/s320/dev-1-1.md" > "$w/.git/ai-dlc/stories/s320-1-1" \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-1)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u8)  gworld "$w" && pred "$w" 1-3 && printf 'edited\n' >> "$w-s320-story-1-3/code-1-3.txt" \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u9)  world "$w" ready-for-dev; snap "$w" "$HOLD_KEY"$'\n'"$(held_on 9.9 'the 9.9 amendment')" "$ROW_DELIV"; drive "$pr" "$w"
+         [ "$RC" = 1 ] && has "MALFORMED-HOLD $(held_on 9.9 'the 9.9 amendment')" ;;
+    u10) gworld "$w" && pred "$w" 1-3 && world_commit "$w-s320-story-1-3" report && world_git -C "$w" worktree remove "$w-s320-story-1-3" \
+           && world_git -C "$w" branch dev/sprint-319/story-1-3 dev/sprint-320/story-1-3 && cp "$w/.git/ai-dlc/stories/s320-1-3" "$w/.git/ai-dlc/stories/s319-1-3" \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-319/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNBLOCKED story-320-4 (2.1) dev/sprint-319/story-1-3' \
+           && has '  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 dev/sprint-319/story-1-3' ;;
     *)   return 1 ;;
   esac
 }
@@ -241,7 +305,21 @@ for spec in \
   "h9|held: 2.1 matches yaml key story-320-4 through its file stem" \
   "h0|a sprint with no story entries (list-stories exit 0, empty) is clean with 0 stories" \
   "s3|snapshot-update.sh --activity on the h2 world writes the line, exits 0 and prints UNACCOUNTED story-320-4 (2.1)" \
-  "s3n|snapshot-update.sh --activity on the h1 world writes the line and prints the OK line, no UNACCOUNTED"; do
+  "s3n|snapshot-update.sh --activity on the h1 world writes the line and prints the OK line, no UNACCOUNTED" \
+  "u1|a content hold whose predecessor's deliverable is on disk only, untracked, prints UNBLOCKED and its two commands" \
+  "u2|a content hold (s<N>-<e>-<i> id) whose deliverable is committed at the tip, worktree removed, prints UNBLOCKED" \
+  "u3|the u1 world with a second, free-text hold on the story is not UNBLOCKED" \
+  "u4|a content hold whose predecessor has no dispatch record is HOLD-UNEVALUABLE" \
+  "u5|two met predecessors with non-nested tips print NEEDS-MERGE and no dispatch command" \
+  "u5n|two met predecessors, one tip containing the other, print UNBLOCKED based on the containing tip" \
+  "u6|a draft story at implementation.md with no hold and no row is UNACCOUNTED" \
+  "u6r|the same draft story in a git root with its dispatch record s320-2-1 and no row is accounted" \
+  "u6g|the same git root whose only record is another sprint's s321-2-1 reads UNACCOUNTED" \
+  "u6n|the same draft story at stories-test-strategy.md is not counted" \
+  "u7|a hold on story-1-1 is not met by a met story-1-10 beside an unmet story-1-1" \
+  "u8|a predecessor worktree with a tracked modification is not met" \
+  "u9|a hold whose id resolves to no story is MALFORMED-HOLD" \
+  "u10|a hold on another sprint's branch prints the dispatch name from the held story's own sprint (s320-2-1)"; do
   n="${spec%%|*}"; msg="${spec#*|}"
   if arm "$VAL" "$n" ship; then ok "$n: $msg"; eval "A_$n=1"
   else bad "$n: $msg (rc=$RC: $(tr '\n' ' ' <<<"$OUT"))"; eval "A_$n=0"; fi
@@ -271,8 +349,9 @@ else
   printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$IMPL_MD" "$RECOVER"
   S7="$(awk '/^### 7\. All Gates Passed$/ { on = 1 } on && /^\*\*READ AND FOLLOW:\*\*/ { exit } on { print }' "$IMPL_MD")"
   if [ -z "$S7" ]; then bad "FIXTURE BROKEN: implementation.md has no '### 7. All Gates Passed' section"
-  elif grep -qxF 'Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.' <<<"$S7"; then
-    ok "S1: implementation.md section 7 runs validate-held-stories.sh before its exit"
+  elif grep -qxF 'Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.' <<<"$S7" \
+       && grep -qxF 'An UNBLOCKED, a HOLD-UNEVALUABLE and a NEEDS-MERGE from that run block the exit as a STALE-HOLD does.' <<<"$S7"; then
+    ok "S1: implementation.md section 7 runs validate-held-stories.sh before its exit, and its content-hold findings block it"
   else bad "S1: implementation.md section 7 no longer runs validate-held-stories.sh"; fi
   VT="$(awk '/^Before acting, emit a verification turn naming:/ { on = 1 } on && /^$/ { exit } on { print }' "$RECOVER" | tr '\n' ' ')"
   if [ -z "$VT" ]; then bad "FIXTURE BROKEN: ai-dlc-recover.sh has no verification-turn paragraph"

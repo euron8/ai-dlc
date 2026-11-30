@@ -713,6 +713,13 @@ dispatch-time call itself with `--no-seam`, so it prints no `SEAM-C:` line: the
 lead runs the per-transition Seam C check (`story-transition.sh` without
 `--no-seam`) after the `Agent` call returns, never before it.
 
+**The in-progress → review transition syncs the story worktree's views.** The
+lead passes `--worktree <story worktree>` to `story-transition.sh` on that
+transition, and runs it before gate 1 freezes its sha. The program runs
+`sprint-status.sh derive-stories` in that worktree and commits only the changed
+sprint-status view files (a record-only change); the flag's refusals are in the
+script header. Gate 3 check #5 keeps running `--check` only.
+
 **The In-Flight Teammates row at dispatch.** `ai-dlc-inflight-row.sh` writes
 the row, one per teammate a wave launched, from the brief's
 `Deliverable: <path>` line in the same turn as the `Agent` call. A
@@ -741,6 +748,8 @@ in a view: dispatch the closing writer now (section 3, item 4) and route only af
 the closing writer's closing commit lands. The lead does NOT make these writes
 itself.
 Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.
+
+An UNBLOCKED, a HOLD-UNEVALUABLE and a NEEDS-MERGE from that run block the exit as a STALE-HOLD does.
 
 Run `scripts/ai-dlc/sprint-integration-check.sh --onto <sprint branch> --base <sprint base> --append-only <each append-only log> --story-file <each story file> --registry <the test registry, ci-local> --suite <the sprint's suite command> --suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt <every story branch>` in the sprint tree: it refuses (exit 2) unless the tree is `--onto`, merges each story branch not yet an ancestor of the sprint branch, aborts and reports a conflicting one, and reports a lost append-only log line, a story file without exactly one `## Dev Agent Record`, a new test file the registry does not name, and a failing suite. It writes the suite's pass and fail counts and failing lines, never its log, to the summary file; commit that file. A `RESULT FAIL` blocks the exit: send each finding to a dev teammate, then re-run until `RESULT PASS`.
 

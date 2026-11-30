@@ -45,16 +45,19 @@ When a step file says "run sub-step snapshot update", execute:
    `fan-out round <subject> since <epoch>` line until that round's join has
    completed (Rule 28, "Split dispatch").
 
-   A story the lead holds is one Open Items line, written with
-   `snapshot-update.sh --open-item 'held: <story-id> until <unblock action> since <epoch>'`
-   and removed on dispatch with `snapshot-update.sh --close-item 'held: <story-id> '`
-   (keep the trailing space inside the quotes). The grammar is:
-
-       - held: <story-id> until <unblock action> since <epoch>
+   A story the lead holds is one Open Items line per prerequisite, written with
+   `snapshot-update.sh --open-item` and removed on dispatch with
+   `snapshot-update.sh --close-item`, in the grammar and close form of the
+   `scripts/ai-dlc/validate-held-stories.sh` header.
 
    Run `scripts/ai-dlc/validate-held-stories.sh`. On exit 1, dispatch or hold
    each UNACCOUNTED story before the next wave, re-act on each AGED-HOLD, and
    close each STALE-HOLD.
+
+   On an UNBLOCKED, run the commands printed under it, in order, in the same
+   turn. Decide each HOLD-UNEVALUABLE by hand and merge the branches of each
+   NEEDS-MERGE before dispatching. Content holds, MET and these findings are
+   defined in the validator's header.
 3. Reconcile **In-Flight Teammates** (`agent name | role | deliverable
    path | dispatched-at | status`).
    In-Flight Teammates rows are written by the ai-dlc-inflight-row hook; the lead never adds one by Edit or Write.

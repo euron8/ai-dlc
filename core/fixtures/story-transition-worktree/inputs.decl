@@ -1,0 +1,12 @@
+# story-transition-worktree drives story-transition.sh and the siblings it starts: sprint-status.sh (list-stories,
+# derive-stories, check-stories; reads the schema), snapshot-update.sh (starts the budget and held-stories validators).
+!core/scripts/story-transition.sh
+!core/scripts/sprint-status.sh
+!core/schemas/sprint-status.json
+!core/scripts/snapshot-update.sh
+!core/scripts/validate-artifact-budget.sh
+!core/scripts/validate-held-stories.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/world.sh

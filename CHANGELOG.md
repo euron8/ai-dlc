@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1293.0] - 2026-11-30
+
+### A held story is released to the lead the moment its predecessor's work exists, and the two sprint-status views stay in step (BL-1186)
+
+- A sprint's held stories are written to the snapshot as hold lines naming the predecessor dev branches. `validate-held-stories.sh` now prints `UNBLOCKED` for a story whose predecessors have delivered, with the dispatch and close commands to run; it prints `HOLD-UNEVALUABLE` or `NEEDS-MERGE` where it cannot decide, and implementation's exit blocks on all three. Draft stories are counted before dispatch at the implementation step, and a story with a dispatch record counts as accounted. For the lead of a consumer sprint: a held story no longer waits for hours after its predecessor is done.
+- `story-transition.sh --worktree <dir>` brings the transitioning story's row in both sprint-status views into step and commits only those files, before gate 1 freezes its sha. For the lead: gate-3 Check 5 stops failing on a planning view left at `draft`, and the hand fix-up commits stop.
+- Action for consumers: engine scripts and step prose change; no setting is required.
+
 ## [0.1292.0] - 2026-11-30
 
 ### A bare /ai-dlc-update no longer asks "Merge PR #n?", and driver pulls run no dry-run (BL-1190)

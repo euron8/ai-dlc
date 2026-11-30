@@ -48,9 +48,11 @@
 #                                              # on any git error, a shallow repository, a story
 #                                              # outside that directory, or a `sprint:` that differs
 #                                              # at --base. merge-review-shards.sh STORY-BIND reads it.
-#   sprint-status.sh derive-stories [--check] [--sprint <N>] [--root <dir>]
+#   sprint-status.sh derive-stories [--check] [--story <yaml key>] [--sprint <N>] [--root <dir>]
 #                                              # the WRITE half of that same join: rewrite each
-#                                              # derivable field's value from the story file
+#                                              # derivable field's value from the story file;
+#                                              # --story limits it to that one entry in each view
+#                                              # (no entry of that key: exit 3, nothing written)
 #   sprint-status.sh list-stories [--resolved] [--root <dir>]
 #                                              # one line per IMPLEMENTATION-view entry, in yaml
 #                                              # order: `<key>\t<status>\t<file>`, `-` for an
@@ -240,7 +242,7 @@ case "${1:-}" in
   *)          echo "sprint-status: unknown command '$1'" >&2; exit 2 ;;
 esac
 
-DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""
+DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""; ONLY_STORY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --resolved)  [ "$MODE" = "list-stories" ] || { echo "sprint-status: --resolved is a flag of list-stories" >&2; exit 2; }
@@ -257,6 +259,9 @@ while [ $# -gt 0 ]; do
                  REQUIRE_DONE="1"; shift ;;
     --check)     [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --check is a mode of its own, or a flag of derive-stories" >&2; exit 2; }
                  DRY="1"; shift ;;
+    --story)     [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --story is a flag of derive-stories" >&2; exit 2; }
+                 ONLY_STORY="${2:-}"; [ -n "$ONLY_STORY" ] || { echo "sprint-status: --story needs a yaml entry key" >&2; exit 2; }
+                 shift 2 ;;
     --root)      PROJECT_ROOT="${2:-}"; shift 2 ;;
     --sprint)    SPRINT="${2:-}"; shift 2 ;;
     --name)      NAME="${2:-}"; shift 2 ;;
@@ -312,7 +317,7 @@ done
 MODE="$MODE" FILE="$FILE" SCHEMA="$SCHEMA" PROJECT_ROOT="$PROJECT_ROOT" \
 SPRINT="$SPRINT" NAME="$NAME" VARIANT="$VARIANT" INTENSITY="$INTENSITY" \
 EVIDENCE="$EVIDENCE" CLOSED_AT="$CLOSED_AT" RETRO_DOC="$RETRO_DOC" \
-DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
+ONLY_STORY="$ONLY_STORY" DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
 STORY_FIELDS_REL="${STORY_FIELDS_REL:-}" SELF_DIR="$SCRIPT_DIR" \
 GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts python3 -I - <<'PY'
 import json, os, re, sys
@@ -1444,6 +1449,8 @@ def rewrite_field_value(line, new):
 
 def derive_stories():
     dry = bool(os.environ.get("DRY"))
+    only_story = os.environ.get("ONLY_STORY", "")
+    story_hit = False
     state, fields = declared_story_fields()
     rel = os.environ.get("STORY_FIELDS_REL") or "<undeclared>"
 
@@ -1529,6 +1536,9 @@ def derive_stories():
         view_entries = 0
         view_resolved = 0
         for key, flds, lineno in entries:
+            if only_story and key != only_story:
+                continue                  # --story: every other entry stays byte-identical
+            story_hit = True
             entries_total += 1
             view_entries += 1
             seen_entries.add(key)
@@ -1598,6 +1608,9 @@ def derive_stories():
         if changed and not dry:
             p.write_text("\n".join(lines))
 
+    if only_story and not story_hit:
+        sys.stderr.write("sprint-status: derive-stories --story %s matches no entry in any view (exit 3)\n" % only_story)
+        return 3
     # The breakdown is printed for EVERY view, including the ones that contributed nothing.
     # `check-stories` already does this and `derive-stories` did not: a view skipped in silence
     # reads exactly like a view that agreed, which is this repository's named defect and the

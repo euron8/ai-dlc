@@ -40,6 +40,7 @@ core_manifest:
   - core/fixtures/snapshot-conservation/**
   - core/fixtures/snapshot-update-stamps/**
   - core/fixtures/held-stories/**
+  - core/fixtures/story-transition-worktree/**
   - core/fixtures/trunk-audit-gate/**
   - core/fixtures/suppression-lifetime/**
   - core/fixtures/self-update-fixture-log/**

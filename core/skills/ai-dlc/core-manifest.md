@@ -180,6 +180,7 @@ core_manifest:
   - fixtures/snapshot-conservation/**
   - fixtures/snapshot-update-stamps/**
   - fixtures/held-stories/**
+  - fixtures/story-transition-worktree/**
   - fixtures/trunk-audit-gate/**
   - fixtures/suppression-lifetime/**
   - fixtures/self-update-fixture-log/**

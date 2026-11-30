@@ -13,17 +13,43 @@
 #   - held: <story-id> until <unblock action> since <epoch>
 #
 #   <story-id>       one word: the sprint-status yaml key (`story-320-4`), the `<epic>.<index>` form
-#                    (`2.1`) or the `story-<epic>-<index>` stem (`story-2-1`), the last two derived
-#                    from the entry's `file:` basename
+#                    (`2.1`), the `story-<epic>-<index>` stem (`story-2-1`) or the dispatch name
+#                    `s<N>-<epic>-<index>` (`s320-2-1`), the last three derived from the entry's
+#                    `file:` basename. An id that resolves to no story is a MALFORMED-HOLD.
 #   <unblock action> free text, non-empty, with no ` since ` inside it
 #   <epoch>          integer seconds (`date +%s`) at which the hold was written or last re-confirmed
 #
-# The lead writes it with `snapshot-update.sh --open-item 'held: <id> until <action> since <epoch>'`
-# when it holds a story, and removes it with `snapshot-update.sh --close-item 'held: <id> '` when it
-# dispatches the story. The TRAILING SPACE in the close-item substring is required: it is what
-# keeps `held: story-320-1 ` from also matching `held: story-320-10 ...`.
+# A CONTENT hold is one whose <unblock action> is only predecessor dev-branch tokens
+# `dev/sprint-<N>/story-<index>`, comma-separated (`until dev/sprint-324/story-1-1` or
+# `until dev/sprint-324/story-1-1,dev/sprint-324/story-2-1`): the story waits on that work existing.
+# Any other prerequisite (a probe, an amendment, an operator action) is its OWN hold line for the
+# same story, in free text, closed by hand. An ordering-only edge (land after, no content read)
+# writes no hold line.
 #
-# ACCOUNTED. A story is accounted when its implementation-view status is not `ready-for-dev`, or it
+# The lead writes a hold with `snapshot-update.sh --open-item 'held: <id> until <action> since <epoch>'`
+# when it holds a story, and removes it when it dispatches the story with
+# `snapshot-update.sh --close-item 'held: <id> until <action> since '`: the whole action and the
+# trailing ` since ` keep two hold lines for one story, and `held: story-320-1` against
+# `held: story-320-10`, apart.
+#
+# MET (a content hold's branch). The predecessor's lead record `<git common dir>/ai-dlc/stories/
+# s<N>-<index>` (written by dispatch-story.sh) carries `dispatch:`, `worktree:` and `deliverable:`;
+# MET reads those recorded values and never recomputes a path. A branch is met when
+#   - the branch exists, carries a commit past the recorded dispatch sha (`git rev-list
+#     <dispatch>..<branch>` non-empty), the worktree `git worktree list` shows on it has no tracked
+#     modification (`git status --porcelain --untracked-files=no` empty), and the recorded
+#     deliverable is non-empty on disk in that worktree or committed at the branch tip; or
+#   - the branch no longer exists and the deliverable's path below the recorded worktree is in the
+#     lead checkout's HEAD tree (the work merged into the sprint branch).
+# A branch with no record, or a record with no `deliverable:` line, or a gone branch whose
+# deliverable is not in HEAD, is HOLD-UNEVALUABLE, never a silent not-met. git runs only when at
+# least one content hold names a story that is still pre-dispatch.
+#
+# ACCOUNTED. A story is PRE-DISPATCH when its implementation-view status is `ready-for-dev`, or is
+# `draft` while the snapshot's `current_step_file:` is `implementation.md`. It is accounted when it
+# is not pre-dispatch, or it has a dispatch record `<git common dir>/ai-dlc/stories/s<N>-<e>-<i>`
+# (<N> from the story file's `s<N>/stories/` directory; a file elsewhere has no record name, and git
+# runs only for a story that would otherwise read UNACCOUNTED, in a root carrying `.git`), or it
 # has a hold line, or an In-Flight Teammates row of ANY status names it in its role or deliverable
 # cell. A cell names a story when it carries the yaml key, `story <epic>.<index>` or
 # `story-<epic>-<index>` (the file stem carries the last), bounded so `1.3` is not `1.30` and
@@ -33,11 +59,27 @@
 #
 # FINDINGS (stdout, one per line; the second form in parentheses is `-` when the file is not a
 # `story-<e>-<i>-*.md`):
-#   UNACCOUNTED <key> (<e>.<i>)          ready-for-dev, no hold, no row
-#   STALE-HOLD <key> (<e>.<i>)           a hold on a story already past ready-for-dev: close it
+#   UNACCOUNTED <key> (<e>.<i>)          pre-dispatch, no hold, no row
+#   STALE-HOLD <key> (<e>.<i>)           a hold on a story no longer pre-dispatch: close it
 #   AGED-HOLD <key> (<e>.<i>) <hours>h   now - since exceeds AI_DLC_HOLD_MAX_HOURS (default 4):
 #                                        take the unblock action, or re-confirm and re-stamp `since`
-#   MALFORMED-HOLD <line>                an Open Items line opening `- held:` that does not parse
+#   MALFORMED-HOLD <line>                an Open Items line opening `- held:` that does not parse,
+#                                        or whose <story-id> resolves to no story
+#   UNBLOCKED <key> (<e>.<i>) <branch>[,<branch>...]
+#                                        every hold line on a pre-dispatch story is a content hold
+#                                        and every branch it names is MET; followed by the commands
+#                                        to run, in order, in the same turn:
+#                                          `  run: bash scripts/ai-dlc/dispatch-story.sh s<N>-<e>-<i> <base>`
+#                                          `  run: bash scripts/ai-dlc/snapshot-update.sh --close-item '<close>'`
+#                                        (one close per hold line). <base> is the one branch, or the
+#                                        branch tip that contains every other; a gone (merged) branch
+#                                        leaves the lead checkout's branch. No story file
+#                                        `story-<e>-<i>-*.md` prints `  run: -` for the dispatch.
+#   HOLD-UNEVALUABLE <key> (<e>.<i>) <branch> <reason>
+#                                        a content hold's branch MET cannot be decided (see MET)
+#   NEEDS-MERGE <key> (<e>.<i>) <branch>,<branch>...
+#                                        every branch is MET but no tip contains the others: merge
+#                                        them into one base, then dispatch; no command is printed
 #
 # usage: validate-held-stories.sh [--root <dir>] [--snapshot <path>]
 #   --root defaults to the project root found by walking up for a marker (never by counting `..`);
@@ -85,7 +127,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --root)     [ $# -ge 2 ] && [ -n "$2" ] || unevaluable "--root needs a directory"; ROOT="$2"; shift 2 ;;
     --snapshot) [ $# -ge 2 ] && [ -n "$2" ] || unevaluable "--snapshot needs a path"; SNAP="$2"; shift 2 ;;
-    -h|--help)  awk 'NR >= 2 && NR <= 59 && $0 != "vhs_main() {"' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help)  awk '$0 == "vhs_main() {" { exit } NR >= 2' "${BASH_SOURCE[0]}"; exit 0 ;;
     *)          unevaluable "unknown argument '$1'" ;;
   esac
 done
@@ -101,7 +143,7 @@ case "$MAXH" in ''|*[!0-9]*) unevaluable "AI_DLC_HOLD_MAX_HOURS '$MAXH' is not a
 
 # evaluate <stories.tsv> <snapshot> -> findings on stdout; awk exit 0 clean, 1 findings, 3 no Open Items
 evaluate() {
-  awk -F '\t' -v now="$NOW" -v maxs="$((MAXH * 3600))" '
+  awk -F '\t' -v now="$NOW" -v maxs="$((MAXH * 3600))" -v candf="$3" '
     function has_lit(t, needle,    s, p, off, a, pre, post) {
       if (needle == "") return 0
       s = t; off = 0
@@ -117,24 +159,32 @@ evaluate() {
     function row_names(t, k) {
       return has_lit(t, tolower(key[k])) || has_lit(t, stem[k]) || (ei[k] != "" && has_lit(t, "story " ei[k]))
     }
-    function hold_story(id,    k) {
-      for (k = 1; k <= n; k++)
+    function hold_story(id,    k, x) {
+      for (k = 1; k <= n; k++) {
         if (id == key[k] || id == ei[k] || id == stem[k]) return k
+        if (ei[k] != "") { x = ei[k]; sub(/\./, "-", x); if (id ~ ("^s[0-9]+-" x "$")) return k }
+      }
       return 0
     }
+    function pre(k) { return st[k] == "ready-for-dev" || (impl && st[k] == "draft") }
     function label(k) { return key[k] " (" (ei[k] == "" ? "-" : ei[k]) ")" }
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     # Keyed on the file NAME, never `FNR == NR`: an EMPTY stories answer (a sprint with no
     # entries) would otherwise make the snapshot read as the stories file.
     FILENAME == ARGV[1] {
       n++; key[n] = $1; st[n] = $2; b = $3; sub(/.*\//, "", b)
-      ei[n] = ""; stem[n] = ""
+      ei[n] = ""; stem[n] = ""; rec[n] = ""
       if (match(b, /^story-[0-9]+-[0-9]+/)) {
         stem[n] = substr(b, 1, RLENGTH); x = substr(b, 7, RLENGTH - 6); split(x, q, "-"); ei[n] = q[1] "." q[2]
+        if (match($3, /(^|\/)s[0-9]+\/stories\//)) { y = substr($3, RSTART, RLENGTH); sub(/^\//, "", y); sub(/\/.*/, "", y); rec[n] = y "-" q[1] "-" q[2] }
       }
       next
     }
     { sub(/\r$/, "") }
+    !csf && /^-[ \t]*current_step_file:/ {
+      csf = 1; v = $0; sub(/^-[ \t]*current_step_file:/, "", v); v = trim(v); sub(/.*\//, "", v)
+      impl = (v == "implementation.md")
+    }
     /^## / { sec = trim(substr($0, 4)); if (sec == "Open Items") oi = 1; hdr = 0; next }
     sec == "Open Items" && /^-[ \t]*held:/ {
       L = $0; sub(/[ \t]+$/, "", L)
@@ -146,7 +196,7 @@ evaluate() {
         if (index(act, " since ") > 0 || trim(act) == "") ok = 0
       }
       if (!ok) { print "MALFORMED-HOLD " L; f++; next }
-      nh++; hid[nh] = id; hs[nh] = since + 0
+      nh++; hid[nh] = id; hs[nh] = since + 0; hl[nh] = L; ha[nh] = trim(act)
       next
     }
     sec == "In-Flight Teammates" && /\|/ {
@@ -164,23 +214,145 @@ evaluate() {
     END {
       if (!oi) exit 3
       for (h = 1; h <= nh; h++) {
-        k = hold_story(hid[h]); if (!k) continue
+        k = hold_story(hid[h]); if (!k) { print "MALFORMED-HOLD " hl[h]; f++; continue }
+        if (!pre(k)) { print "STALE-HOLD " label(k); f++; continue }
+        if (!held[k]) { ord[++no] = k; allc[k] = 1; brs[k] = ""; cls[k] = "" }
         held[k] = 1
-        if (st[k] != "ready-for-dev") { print "STALE-HOLD " label(k); f++; continue }
         if (now - hs[h] > maxs) { printf "AGED-HOLD %s %dh\n", label(k), int((now - hs[h]) / 3600); f++ }
+        # a CONTENT hold (header: THE GRAMMAR): only dev-branch tokens, comma-separated
+        a = ha[h]; gsub(/[ \t]*,[ \t]*/, ",", a)
+        if (a !~ /^dev\/sprint-[0-9]+\/story-[A-Za-z0-9_][A-Za-z0-9_-]*(,dev\/sprint-[0-9]+\/story-[A-Za-z0-9_][A-Za-z0-9_-]*)*$/) { allc[k] = 0; continue }
+        nb = split(a, bb, ",")
+        for (j = 1; j <= nb; j++) if (index("," brs[k] ",", "," bb[j] ",") == 0) brs[k] = brs[k] (brs[k] == "" ? "" : ",") bb[j]
+        cls[k] = cls[k] "\t" "held: " hid[h] " until " ha[h] " since "
+      }
+      for (o = 1; o <= no; o++) {
+        k = ord[o]; if (!allc[k] || brs[k] == "") continue
+        dn = "-"
+        if (rec[k] != "") dn = rec[k]
+        else if (ei[k] != "") { x = ei[k]; sub(/\./, "-", x); s = brs[k]; sub(/^dev\/sprint-/, "", s); sub(/\/.*/, "", s); dn = "s" s "-" x }
+        print "C\t" label(k) "\t" dn "\t" brs[k] cls[k] > candf
       }
       for (k = 1; k <= n; k++) {
-        if (st[k] != "ready-for-dev" || held[k]) continue
+        if (!pre(k) || held[k]) continue
         if (row_names(rows, k)) continue
-        print "UNACCOUNTED " label(k); f++
+        # the dispatch record decides in the shell (header: ACCOUNTED); no record name, no lookup
+        if (rec[k] != "") print "U\t" label(k) "\t" rec[k] > candf
+        else { print "UNACCOUNTED " label(k); f++ }
       }
       exit (f > 0) ? 1 : 0
     }
   ' "$1" "$2"
 }
 
+# --- content holds (header: MET) --------------------------------------------
+# hs_git <git args...>: git in the lead checkout with no leaked GIT_* location, stdin closed.
+hs_git() { ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$ROOT" && git "$@" < /dev/null ); }
+# hs_phys <dir> -> its physical path, or empty
+hs_phys() { ( cd "$1" 2> /dev/null && pwd -P ); }
+# hs_met <branch> -> 0 met, 1 not met, 2 unevaluable (HM_WHY says why); reads HS_GCD, HS_WTL
+hs_met() {
+  local b="$1" rn rf k v dsp="" wtr="" dlv="" rel="" wtl="" ln
+  rn="${b#dev/sprint-}"; rn="s${rn%%/*}-${b#dev/sprint-*/story-}"
+  rf="$HS_GCD/ai-dlc/stories/$rn"
+  [ -f "$rf" ] || { HM_WHY="no dispatch record at $rf"; return 2; }
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    k="${ln%%: *}"; v="${ln#*: }"
+    case "$k" in
+      dispatch) [ -n "$dsp" ] || dsp="$v" ;;
+      worktree) [ -n "$wtr" ] || wtr="$v" ;;
+      deliverable) [ -n "$dlv" ] || dlv="$v" ;;
+    esac
+  done < "$rf"
+  [ -n "$dlv" ] || { HM_WHY="the dispatch record $rf carries no deliverable: line"; return 2; }
+  case "$dlv" in "$wtr"/?*) [ -n "$wtr" ] && rel="${dlv#"$wtr"/}" ;; esac
+  if ! hs_git rev-parse -q --verify "refs/heads/${b}^{commit}" > /dev/null 2>&1; then
+    [ -n "$rel" ] && hs_git cat-file -e "HEAD:$rel" 2> /dev/null && return 0
+    HM_WHY="the branch is gone and ${rel:-$dlv} is not in the lead checkout HEAD"; return 2
+  fi
+  [ -n "$dsp" ] || { HM_WHY="the dispatch record $rf carries no dispatch: line"; return 2; }
+  v="$(hs_git rev-list --max-count=1 "$dsp..refs/heads/$b" 2> /dev/null)" || { HM_WHY="git rev-list $dsp..$b failed"; return 2; }
+  [ -n "$v" ] || return 1
+  while IFS= read -r ln; do
+    case "$ln" in "$b"$'\t'*) wtl="${ln#*$'\t'}"; break ;; esac
+  done <<< "$HS_WTL"
+  if [ -n "$wtl" ] && [ -d "$wtl" ]; then
+    v="$( ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$wtl" && git status --porcelain --untracked-files=no < /dev/null ) 2> /dev/null )" \
+      || { HM_WHY="git status failed in $wtl"; return 2; }
+    [ -z "$v" ] || return 1
+    if [ -n "$wtr" ] && [ "$(hs_phys "$wtl")" = "$(hs_phys "$wtr")" ] && [ -s "$dlv" ]; then return 0; fi
+  fi
+  [ -n "$rel" ] || return 1
+  v="$(hs_git cat-file -s "refs/heads/$b:$rel" 2> /dev/null)" || return 1
+  [ "${v:-0}" -gt 0 ]
+}
+# hs_content <candidates file>: one line per pre-dispatch story whose every hold is a content hold,
+# `<label>TAB<dispatch name>TAB<branch,...>TAB<close>...`; prints UNBLOCKED, HOLD-UNEVALUABLE or
+# NEEDS-MERGE. Returns 1 when it printed a finding.
+HS_GCD=""; HS_GCD_DONE=0
+# hs_gcd -> HS_GCD, the root's physical git common dir, resolved once; empty when <root> has no .git
+hs_gcd() {
+  [ "$HS_GCD_DONE" = 0 ] || return 0
+  HS_GCD_DONE=1
+  [ -e "$ROOT/.git" ] || return 0
+  HS_GCD="$(hs_git rev-parse --git-common-dir 2> /dev/null)" || HS_GCD=""
+  case "$HS_GCD" in "") ;; /*) ;; *) HS_GCD="$(hs_phys "$ROOT/$HS_GCD")" ;; esac
+}
+# hs_unacc <candidates file>: its `U<TAB><label><TAB>s<N>-<e>-<i>` lines, pre-dispatch stories with
+# no hold and no row; prints UNACCOUNTED for each with no dispatch record. Returns 1 when it printed one.
+hs_unacc() {
+  local t lab rn uf=0
+  while IFS=$'\t' read -r t lab rn; do
+    [ "$t" = U ] || continue
+    hs_gcd
+    [ -n "$HS_GCD" ] && [ -f "$HS_GCD/ai-dlc/stories/$rn" ] && continue
+    printf 'UNACCOUNTED %s\n' "$lab"; uf=1
+  done < "$1"
+  return "$uf"
+}
+hs_content() {
+  local t lab dn brs rest b o met unev live base hf=0 hw=0
+  while IFS=$'\t' read -r t lab dn brs rest; do
+    [ "$t" = C ] || continue
+    if [ "$hw" = 0 ]; then
+      hw=1; hs_gcd
+      HS_WTL="$(hs_git worktree list --porcelain 2> /dev/null | awk '/^worktree / { w = substr($0, 10) } /^branch refs\/heads\// { print substr($0, 19) "\t" w }')"
+    fi
+    met=1; unev=0; live=""
+    for b in ${brs//,/ }; do
+      if [ -z "$HS_GCD" ]; then HM_WHY="$ROOT is not a git checkout"; o=2; else hs_met "$b"; o=$?; fi
+      case "$o" in
+        0) hs_git rev-parse -q --verify "refs/heads/${b}^{commit}" > /dev/null 2>&1 && live="$live $b" ;;
+        1) met=0 ;;
+        *) unev=1; printf 'HOLD-UNEVALUABLE %s %s %s\n' "$lab" "$b" "$HM_WHY"; hf=1 ;;
+      esac
+    done
+    [ "$met" = 1 ] && [ "$unev" = 0 ] || continue
+    base=""
+    for b in $live; do
+      base="$b"
+      for o in $live; do
+        [ "$o" = "$b" ] || hs_git merge-base --is-ancestor "refs/heads/$o" "refs/heads/$b" 2> /dev/null || { base=""; break; }
+      done
+      [ -z "$base" ] || break
+    done
+    if [ -z "$live" ]; then
+      base="$(hs_git symbolic-ref -q --short HEAD 2> /dev/null)" || base="$(hs_git rev-parse HEAD 2> /dev/null)"
+    fi
+    hf=1
+    if [ -z "$base" ]; then printf 'NEEDS-MERGE %s %s\n' "$lab" "$brs"; continue; fi
+    printf 'UNBLOCKED %s %s\n' "$lab" "$brs"
+    if [ "$dn" = "-" ]; then printf '  run: -\n'; else printf '  run: bash scripts/ai-dlc/dispatch-story.sh %s %s\n' "$dn" "$base"; fi
+    while [ -n "$rest" ]; do
+      o="${rest%%$'\t'*}"; printf "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item '%s'\n" "$o"
+      case "$rest" in *$'\t'*) rest="${rest#*$'\t'}" ;; *) rest="" ;; esac
+    done
+  done < "$1"
+  return "$hf"
+}
+
 TSV="$(mktemp "${TMPDIR:-/tmp}/held-stories-tsv.XXXXXX")" || unevaluable "no temp file"
-trap 'rm -f "$TSV"' EXIT
+trap 'rm -f "$TSV" "$TSV.cand"' EXIT
 
 # --- the real read ----------------------------------------------------------
 [ -f "$SNAP" ] || unevaluable "no snapshot at $SNAP"
@@ -191,11 +363,16 @@ AI_DLC_PROJECT_ROOT="$ROOT" bash "$LS" list-stories --root "$ROOT" > "$TSV"; lrc
 bad="$(awk -F '\t' 'NF != 3 { print NR; exit }' "$TSV")"
 [ -z "$bad" ] || unevaluable "sprint-status.sh list-stories line $bad is not <key>TAB<status>TAB<file>"
 
-evaluate "$TSV" "$SNAP"; rc=$?
+: > "$TSV.cand" || unevaluable "cannot write $TSV.cand"
+evaluate "$TSV" "$SNAP" "$TSV.cand"; rc=$?
+if [ "$rc" -le 1 ] && [ -s "$TSV.cand" ]; then
+  hs_unacc "$TSV.cand" || rc=1
+  hs_content "$TSV.cand" || rc=1
+fi
 nst="$(awk 'END { print NR }' "$TSV")"
 case "$rc" in
   0) printf 'held-stories: OK -- %s stories, every ready-for-dev story held or in flight\n' "$nst" ;;
-  1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header\n'
+  1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, decide each HOLD-UNEVALUABLE by hand, merge the branches of each NEEDS-MERGE\n'
      exit 1 ;;
   3) unevaluable "no '## Open Items' section in $SNAP" ;;
   *) unevaluable "the evaluator exited $rc" ;;
