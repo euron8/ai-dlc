@@ -235,6 +235,11 @@ confirmation is settled here when one fetch, grep or read can settle it: run it,
 SPEC and PRD with its derivation, and record the entry as closed. Only an entry that no fetch, grep or read
 can settle goes to the operator, and every such entry goes in the one ask this step opens with.
 
+**Option reach is a cheaply checkable premise.** For each option a D-n entry offers, what it reaches in the tree,
+the config, a chain or an API is settled by a read before the first ask and written into the entry's
+`Option reach, derived:` field. A derived reach that opens a further choice goes into the SAME ask as its parent D-n,
+never a later one.
+
 **(c) Update the PRD.** Per Rule 25(a) — integrate the new scope's requirements into the
 current-state sections and **move** superseded requirement versions and prior per-sprint scope
 narrative to `prd-history.md` (cut-and-paste, verbatim). Never drop a requirement. Rule 13
@@ -268,7 +273,12 @@ the lead puts any of them to the operator (SKILL.md Rule 11(a)):
 - **D-<n> (<LR-id>) — <plain-language title>.** Question: <the question, every check number, band, gap or requirement id glossed in plain words where it appears>.
   Prior answer searched: <the LOCKED_REQUIREMENTS block, operator-requests-history.md and operator-answers-history.md — what each held for this item, or none>.
   Not derivable because: <why no read of the tree, the config, a chain or an API gives this value>.
+  Option reach, derived: <per option, what it reaches in the tree, the config, a chain or an API, with the read that derived it (rule-bodies/rule-11.md, Rule 11(a))>.
 ```
+
+**An answered decision is marked on its heading.** Once the operator answers a D-n, its heading line carries
+`ANSWERED: <the answer>`. A locked bullet minted from that answer names the decision in its label, right after its id:
+`- LR-S<N>-<m> (D-<n> <subject>): operator answer ...`.
 
 A search that finds the value closes the item: apply it with its citation and list it under
 the answered decisions. A value the tree, the config, a chain or an API gives is derived in this
@@ -328,8 +338,14 @@ every repair. `_gate-procedures.md` carries the subject case at each of those si
   maps to one part is `shard: none (serial-document)` (Rule 28 exception 4).
 - **The SPEC is repaired through its own render path, never by a direct edit, and rendered ONCE
   per repair.** A finding whose fix lies in `SPEC.md` goes to that part's one remediator, which
-  appends a `(decision)` entry to the spec's `.memlog.md` and does not render. After the repair's
-  serial tail, ONE `bmad-spec` dispatch re-renders `SPEC.md` — the amendment procedure's item 2
+  appends a `(decision)` entry to the spec's `.memlog.md`. Only a sharded round's PART remediator
+  does not render; the round's serial tail renders `SPEC.md` once. A serial, unsharded or
+  single-remediator repair (including a repair after the MET stamp) renders `SPEC.md` and appends
+  its Render line before its `--mark-repair`, as `_gate-procedures.md` states, and the lead
+  dispatches no separate render agent. The lead writes that single remediator's brief with
+  `scripts/ai-dlc/gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M>
+  --deliverable <record> --findings <file> --subject <path>... --out-dir <dir>`, naming the `SPEC.md` among the
+  subjects, and dispatches the `Brief: <path>` it prints; it never writes that brief by hand. The render is the amendment procedure's item 2
   path in `_gate-procedures.md`, "Divergence resolution dispatch". Invoking the `bmad-spec` Skill
   loads its instructions and renders nothing, and no render script exists, so the render IS that
   dispatch re-deriving `SPEC.md` WHOLE from `.memlog.md` under those instructions, never by Edits
@@ -338,12 +354,13 @@ every repair. `_gate-procedures.md` carries the subject case at each of those si
   a change applied with Edit is recorded as `- (event) Hand-edit <pass>`, never as Render. A
   `(decision)` entry after the last such Render line is a stale SPEC; the join checks it after the
   serial tail, not mid-round.
-- **Bookkeeping is a script, never a remediator pass.** Before the first adversarial pass, and
-  after each serial tail and its SPEC render, run
+- **Bookkeeping is a script, never a remediator pass.** After the section 4 dispatch returns and
+  before the party seats, before the first adversarial pass, and after each serial tail and its SPEC
+  render, run
   `scripts/ai-dlc/requirements-bookkeeping.sh --precheck <N>`: it lists stale `derived` fences,
   slot bullets missing or different in the PRD's `LOCKED_REQUIREMENTS` block, FRs with no or an
   unknown `(CAP-m)`, cites past a file's end, and quotes attached to an
-  `operator-answers-history.md:<line>` cite that the entry holding that line does not carry, and quotes the slot attributes to an operator answer that neither hook-written history carries. The
+  `operator-answers-history.md:<line>` cite that the entry holding that line does not carry, and quotes the slot attributes to an operator answer that neither hook-written history carries, and D-n headings with no `ANSWERED:` whose `D-<n>` an `- LR-S<N>-<m>` bullet's label names. The
   script closes two classes: `--rederive <file>...` rewrites stale fence outputs (`PRECHECK FENCE`)
   and `--mirror-lr <N>` copies the slot's bullets into the PRD block (`PRECHECK MIRROR`), then
   `--seal <file>...` runs on every file the script rewrote and `--precheck` re-runs until it
@@ -351,6 +368,8 @@ every repair. `_gate-procedures.md` carries the subject case at each of those si
   on an `- LR-S<N>-` bullet of the PRD's block, is the lead's: the lead corrects the slot bullet
   and runs `--mirror-lr <N>`. Every other `PRECHECK CAP`, `PRECHECK LOCATOR`, `PRECHECK QUOTE` and `PRECHECK ATTRIB`
   line goes to one `remediator`; a SPEC line is fixed through its `.memlog.md` and the one render.
+  A `PRECHECK ANSWERED` line is the lead's, and no script rewrites it: the lead marks the heading
+  `ANSWERED:` with the answer, or applies the answer to the entry.
   `--precheck` runs again after that, and the loop ends at `PRECHECK clean`. The adversary reviews
   substance, not these.
 - **The adversarial series is named `s<N>/requirements-adversarial-p<M>`.** A sharded pass is
@@ -375,7 +394,9 @@ every repair. `_gate-procedures.md` carries the subject case at each of those si
   over the four subject files as one subject satisfies the per-artifact minimum (Check 20).
 - **`Seam D` label:** `requirements adversarial pass <N>`.
 - **after convergence:** a MINOR the terminal MET pass leaves is recorded in the changelog and
-  not repaired; no repair dispatch runs after the series ends.
+  not repaired; no repair dispatch runs for a MINOR after the series ends. A MAJOR the terminal
+  MET pass leaves is closed on a record (`_gate-procedures.md`, "Every MAJOR the terminal MET
+  pass leaves is closed on a record").
 - **on convergence:** append a changelog to
   `_bmad-output/planning-artifacts/s<N>/changelog-requirements.md` (`_gate-procedures.md` —
   "Where a changelog is written"; NOT the artifacts themselves), then proceed to section 6.

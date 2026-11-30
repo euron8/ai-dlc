@@ -13,8 +13,11 @@
 #          ATTRIB   a quote after `operator answer(s)` or `operator typed/wrote/said/ruled` in the sprint's slot
 #                   (never the cumulative PRD) with no cite, whose pieces are in neither hook-written record
 #                   (operator-answers-history.md, operator-requests-history.md); a quote a cite is attached to is QUOTE's
+#          ANSWERED a PRD decision heading `- **D-<n> ...` with no `ANSWERED` whose D-<n> an `- LR-S<N>-<m>` bullet
+#                   of the PRD or slot names: an answer minted as a locked bullet while its heading is still open
 #        A cite to a file that does not exist is not reported (it may name a tree this checkout lacks).
-#        The script closes FENCE (--rederive) and MIRROR (--mirror-lr); steps/requirements.md routes the rest.
+#        The script closes FENCE (--rederive) and MIRROR (--mirror-lr); steps/requirements.md routes the rest
+#        (ANSWERED is report-only: the lead marks the heading ANSWERED or applies the answer, never this script).
 #   requirements-bookkeeping.sh --rederive <file>...  rewrite each stale `derived` fence's recorded output with its
 #        command's current output, then re-validate the file. The command is run only when the validator's own
 #        `--explain-cmd` allowlist answers OK, from the project root, COLUMNS=80. Prints `REDERIVED <file>:<line>`
@@ -206,6 +209,31 @@ EOF
     [ -s "${TMPDIR:-/tmp}/rb.quote.$$" ] && { cat "${TMPDIR:-/tmp}/rb.quote.$$"; found=1; }
     rm -f "${TMPDIR:-/tmp}/rb.quote.$$"
   fi
+  # ANSWERED: a decision heading in the PRD (`- **D-<n> ...` or `#... D-<n>`) carrying no word ANSWERED, whose D-<n>
+  # is named, word-bounded, by an `- LR-S<N>-<m>` bullet of the PRD or the slot (the slot is read too: the precheck
+  # can run before --mirror-lr). A D-<n> no PRD heading carries is another series' and is not read. FP set measured
+  # on graph s320-s324 PRD release states: 0, with no narrowing; the s320 bullets naming D-2 and D-6 meet headings
+  # already marked ANSWERED.
+  awk -v n="$n" -v prd="$PRD" -v rel="${PRD#"$ROOT"/}" -v root="$ROOT/" '
+    FILENAME == prd && ($0 ~ /^(- )?\*\*D-[0-9]+([^0-9]|$)/ || $0 ~ /^#+[ ]+D-[0-9]+([^0-9]|$)/) {
+      match($0, /D-[0-9]+/); hn++; HD[hn] = substr($0, RSTART, RLENGTH); HL[hn] = FNR
+      HA[hn] = ($0 ~ /(^|[^A-Za-z])ANSWERED([^A-Za-z]|$)/)
+    }
+    $0 ~ ("^- LR-S" n "-[0-9]+([^0-9]|$)") {
+      id = $2; sub(/:$/, "", id); lab = $0
+      t = lab; off = 0
+      while (match(t, /D-[0-9]+/)) {
+        b = (off + RSTART > 1) ? substr(lab, off + RSTART - 1, 1) : ""
+        if (b !~ /[A-Za-z0-9_-]/) { d = substr(t, RSTART, RLENGTH)
+          if (!(d in BY)) { f = FILENAME; if (index(f, root) == 1) f = substr(f, length(root) + 1); BY[d] = id " (" f ":" FNR ")" } }
+        off += RSTART + RLENGTH - 1; t = substr(lab, off + 1)
+      }
+    }
+    END { for (i = 1; i <= hn; i++) if (!HA[i] && (HD[i] in BY))
+            printf "PRECHECK ANSWERED %s:%d %s is named by %s and its heading carries no ANSWERED\n", rel, HL[i], HD[i], BY[HD[i]] }
+  ' "$PRD" "$SLOT" > "${TMPDIR:-/tmp}/rb.ans.$$"
+  [ -s "${TMPDIR:-/tmp}/rb.ans.$$" ] && { cat "${TMPDIR:-/tmp}/rb.ans.$$"; found=1; }
+  rm -f "${TMPDIR:-/tmp}/rb.ans.$$"
   [ "$found" -eq 0 ] && echo "PRECHECK clean"
   exit "$found"
 }

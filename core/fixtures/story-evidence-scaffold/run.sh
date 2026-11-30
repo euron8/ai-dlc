@@ -1139,21 +1139,21 @@ if gsel era; then
     # the word answer; AC3 is the near-miss, its own (a)/(b) right after an id token ended by a colon.
     printf -- '---\nid: S9-1.2\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (EXISTENTIAL).** the venue holds FR-S9-2 (a) and FR-S9-2 (b) as read\n\n### Group\n\n- **AC2 (EXISTENTIAL).** each path follows the operator answer (a) or answer (b)\n- **AC3 (UNIVERSAL).** FR-S9-2: (a) refuses and (b) logs\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-2.md"
     printf -- '---\nid: S9-1.3\nstatus: draft\n---\n# Story\n\n#### acceptance criteria\n\n- **AC1 (U).** one\n\n##### Notes\n\n- **AC2 (U).** under a deeper child\n\n#### Dev Notes\n\n- **AC3 (U).** restated in a sibling\n\n## Acceptance Criteria (cont.)\n\n- **AC4 (U).** restated\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-3.md"
-    printf -- '---\nid: S9-1.4\nstatus: draft\n---\n# Story\n\n### Scope\n\n**Acceptance criteria**:\n\n- **AC1 (U).** label one\n\n#### Detail\n\n- **AC2 (U).** under a deeper child\n\n### Next\n\n**Acceptance Criteria Evidence:**\n\n- **AC3 (U).** restated after the same-level heading\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-4.md"
+    printf -- '---\nid: S9-1.4\nstatus: draft\n---\n# Story\n\n### Scope\n\n**Acceptance criteria**:\n\n- **AC1 (U).** label one\n\n#### Detail\n\n- **AC2 (U).** under a deeper child\n- **AC2a (U).** a suffixed label\n\n### Next\n\n**Acceptance Criteria Evidence:**\n\n- **AC3 (U).** restated after the same-level heading\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-4.md"
     er_out="$(FXCELL="cli-era-bind" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_W/stories" --bind 2>&1)"; er_rc=$?
     er_n="$(grep -cx 'ai-dlc-era: e4-forward-1' "$ER_W/stories/story-1-1.md")"
-    if [ "$er_rc" -eq 0 ] && [ "$er_n" = 1 ] && grep -qxF '| ST9-1 | - |  |  |' "$ER_W/stories/story-1-1.md" && grep -qxF '| ST9-2 | - |  |  |' "$ER_W/stories/story-1-1.md"; then
+    if [ "$er_rc" -eq 0 ] && [ "$er_n" = 1 ] && grep -qxF '| ST9-1.1-AC1 | - |  |  |' "$ER_W/stories/story-1-1.md" && grep -qxF '| ST9-1.1-AC2 | - |  |  |' "$ER_W/stories/story-1-1.md"; then
       ok "ERA: strategy-rows.sh --bind wrote the ai-dlc-era: e4-forward-1 line once, as its own line, and one empty row per AC"
     else
       bad "ERA: --bind rc=$er_rc, token lines=$er_n [$er_out]"
     fi
-    er_l="$(grep -E '^\| ST9-[345] \|' "$ER_W/stories/story-1-2.md" | tr '\n' ' ')"
-    if [ "$er_l" = "| ST9-3 | - |  |  | | ST9-4 | - |  |  | | ST9-5 | a |  |  | | ST9-5 | b |  |  | " ]; then
+    er_l="$(grep -E '^\| ST9-' "$ER_W/stories/story-1-2.md" | tr '\n' ' ')"
+    if [ "$er_l" = "| ST9-1.2-AC1 | - |  |  | | ST9-1.2-AC2 | - |  |  | | ST9-1.2-AC3 | a |  |  | | ST9-1.2-AC3 | b |  |  | " ]; then
       ok "LETTER: a (a)/(b) after FR-S9-2 or after answer is a citation (one row, Case -); an AC's own (a)/(b) after 'FR-S9-2:' is lettered a, b"
     else
       bad "LETTER: bound rows [$er_l]"
     fi
-    er_set() { awk -v k="$1" '{ if ($0 == "| ST9-1 | - |  |  |") print "| ST9-1 | - | " k " | x.py::t |"; else if ($0 == "| ST9-2 | - |  |  |") print "| ST9-2 | - | test | y.py::t |"; else print }' "$ER_W/stories/story-1-1.md" > "$2"; }
+    er_set() { awk -v k="$1" '{ if ($0 == "| ST9-1.1-AC1 | - |  |  |") print "| ST9-1.1-AC1 | - | " k " | x.py::t |"; else if ($0 == "| ST9-1.1-AC2 | - |  |  |") print "| ST9-1.1-AC2 | - | test | y.py::t |"; else print }' "$ER_W/stories/story-1-1.md" > "$2"; }
     for er_k in unit test; do
       mkdir -p "$ER_W/$er_k" && er_set "$er_k" "$ER_W/$er_k/story-1-1.md"
       ( cd "$ER_W" && FXCELL="cli-era-$er_k" bash "$ER_D/strategy-self-check.sh" --sprint 9 --stories-dir "$ER_W/$er_k" --handoff > "$ER_W/$er_k.out" 2>&1 )
@@ -1182,17 +1182,17 @@ if gsel era; then
     fi
     # --- BL-1259: acceptance criteria are read only under the story's one Acceptance Criteria section heading ---------
     # RESTATEMENT / NEAR MISS: story-1-1 carries '## Deferred ACs' (AC2) and '## Acceptance Criteria Evidence' (AC1) beside
-    # its two section ACs; only the two section ACs mint rows, so its table has exactly ST9-1 and ST9-2 and LETTER's ids hold.
+    # its two section ACs; only the two section ACs mint rows, so its table has exactly ST9-1.1-AC1 and ST9-1.1-AC2.
     # SUBHEADING: story-1-2 carries a '### Group' line inside the section, before AC2; its rows still derive in full.
     er_f11="$ER_W/stories/story-1-1.md"
     er_n11="$(grep -c '^| ST9-' "$er_f11")"
-    if [ "$er_n11" = 2 ] && grep -qxF '## Deferred ACs' "$er_f11" && grep -qxF '| ST9-2 | - |  |  |' "$er_f11" && ! grep -qE '^\| ST9-[3-9] ' "$er_f11"; then
-      ok "BL-1259 restatement: an AC line under '## Deferred ACs' mints no row (story 1-1 binds exactly ST9-1 and ST9-2, and story 1-2 starts at ST9-3)"
+    if [ "$er_n11" = 2 ] && grep -qxF '## Deferred ACs' "$er_f11" && grep -qxF '| ST9-1.1-AC1 | - |  |  |' "$er_f11" && grep -qxF '| ST9-1.1-AC2 | - |  |  |' "$er_f11"; then
+      ok "BL-1259 restatement: an AC line under '## Deferred ACs' mints no row (story 1-1 binds exactly ST9-1.1-AC1 and ST9-1.1-AC2)"
     else
       bad "BL-1259 restatement: story-1-1 bound $er_n11 rows (want 2): $(grep '^| ST9-' "$er_f11" | tr '\n' ' ')"
     fi
-    if grep -qxF '### Group' "$ER_W/stories/story-1-2.md" && [ "$er_l" = "| ST9-3 | - |  |  | | ST9-4 | - |  |  | | ST9-5 | a |  |  | | ST9-5 | b |  |  | " ]; then
-      ok "BL-1259 subheading: a '### Group' line inside the section keeps the ACs after it (story 1-2 binds ST9-3 to ST9-5 as before)"
+    if grep -qxF '### Group' "$ER_W/stories/story-1-2.md" && [ "$er_l" = "| ST9-1.2-AC1 | - |  |  | | ST9-1.2-AC2 | - |  |  | | ST9-1.2-AC3 | a |  |  | | ST9-1.2-AC3 | b |  |  | " ]; then
+      ok "BL-1259 subheading: a '### Group' line inside the section keeps the ACs after it (story 1-2 binds ST9-1.2-AC1 to ST9-1.2-AC3)"
     else
       bad "BL-1259 subheading: story-1-2 rows [$er_l]"
     fi
@@ -1204,25 +1204,29 @@ if gsel era; then
     # LABEL (story-1-4): '**Acceptance criteria**:' under '### Scope' opens the section at level 3; '#### Detail' stays in it, '### Next' closes it, so
     # the AC after '**Acceptance Criteria Evidence:**' (a bold label with trailing text) mints nothing.
     # HEADING TOLERANCE: story-1-3 carries '#### acceptance criteria' (level 4, lower case) with an AC under a '#####' child, then a
-    # '#### Dev Notes' sibling and '## Acceptance Criteria (cont.)' restating ACs; only the two in-section ACs mint rows (ST9-6, ST9-7).
-    er_l3="$(grep -E '^\| ST9-[0-9]+ \|' "$ER_W/stories/story-1-3.md" | tr '\n' ' ')"
-    er_l4="$(grep -E '^\| ST9-[0-9]+ \|' "$ER_W/stories/story-1-4.md" | tr '\n' ' ')"
-    if [ "$er_rc" -eq 0 ] && [ "$er_l3" = "| ST9-6 | - |  |  | | ST9-7 | - |  |  | " ] && [ "$er_l4" = "| ST9-8 | - |  |  | | ST9-9 | - |  |  | " ]; then
-      ok "BL-1259 heading-tolerance: '#### acceptance criteria' is the section, a '#####' child stays in it, a '#### Dev Notes' sibling and '(cont.)' close it (story 1-3 binds ST9-6, ST9-7); a bold label under '### Scope' opens one that a '### Next' closes (story 1-4 binds ST9-8, ST9-9)"
+    # '#### Dev Notes' sibling and '## Acceptance Criteria (cont.)' restating ACs; only the two in-section ACs mint rows (AC1, AC2).
+    # SUFFIX: story-1-4's AC2a mints its own id, ST9-1.4-AC2a, beside AC2's.
+    er_l3="$(grep -E '^\| ST9-' "$ER_W/stories/story-1-3.md" | tr '\n' ' ')"
+    er_l4="$(grep -E '^\| ST9-' "$ER_W/stories/story-1-4.md" | tr '\n' ' ')"
+    if [ "$er_rc" -eq 0 ] && [ "$er_l3" = "| ST9-1.3-AC1 | - |  |  | | ST9-1.3-AC2 | - |  |  | " ] && [ "$er_l4" = "| ST9-1.4-AC1 | - |  |  | | ST9-1.4-AC2 | - |  |  | | ST9-1.4-AC2a | - |  |  | " ]; then
+      ok "BL-1259 heading-tolerance: '#### acceptance criteria' is the section, a '#####' child stays in it, a '#### Dev Notes' sibling and '(cont.)' close it (story 1-3 binds ST9-1.3-AC1, ST9-1.3-AC2); a bold label under '### Scope' opens one that a '### Next' closes (story 1-4 binds AC1, AC2 and the suffixed ST9-1.4-AC2a)"
     else
       bad "BL-1259 heading-tolerance: story-1-3 rows [$er_l3] story-1-4 rows [$er_l4]"
     fi
     # REFUSAL: a story with no heading, one with two, one with the heading and no AC under it: rc 2 and one line each.
     ER_R="$ER_W/refuse"; mkdir -p "$ER_R"
-    printf -- '---\nid: S9-2.1\n---\n# Story\n\n- **AC1 (U).** no heading and no label\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n| ST9-1 | - | test | x.py::t |\n' > "$ER_R/story-2-1.md"
+    printf -- '---\nid: S9-2.1\n---\n# Story\n\n- **AC1 (U).** no heading and no label\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n| ST9-2.1-AC1 | - | test | x.py::t |\n' > "$ER_R/story-2-1.md"
     printf -- '---\nid: S9-2.2\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** one\n\n## More\n\n**Acceptance Criteria:**\n\n- **AC2 (U).** two\n' > "$ER_R/story-2-2.md"
     printf -- '---\nid: S9-2.3\n---\n# Story\n\n## Acceptance Criteria\n\nprose only\n' > "$ER_R/story-2-3.md"
+    # DUPLICATE LABEL: AC1 twice under the section is refused naming AC1 alone; AC1a beside it is a distinct label (near miss).
+    printf -- '---\nid: S9-2.4\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** one\n- **AC1a (U).** suffixed\n- **AC1 (U).** one again\n' > "$ER_R/story-2-4.md"
     er_ro="$(FXCELL="cli-era-refuse" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_R" --rows 2>&1)"; er_rr=$?
     if [ "$er_rr" -eq 2 ] \
        && grep -qxF "strategy-rows: $ER_R/story-2-1.md: no Acceptance Criteria section heading or bold label; add a '## Acceptance Criteria' heading or the bold label '**Acceptance Criteria:**' over the story's AC lines" <<<"$er_ro" \
        && grep -qxF "strategy-rows: $ER_R/story-2-2.md: 2 Acceptance Criteria sections; a story carries exactly one" <<<"$er_ro" \
-       && grep -qxF "strategy-rows: $ER_R/story-2-3.md: no '- **AC<n>' line under its Acceptance Criteria section" <<<"$er_ro"; then
-      ok "BL-1259 cli-era-refuse: --rows exits 2 listing the story with no heading, the one with two, and the one with no AC under its heading"
+       && grep -qxF "strategy-rows: $ER_R/story-2-3.md: no '- **AC<n>' line under its Acceptance Criteria section" <<<"$er_ro" \
+       && grep -qxF "strategy-rows: $ER_R/story-2-4.md: AC label(s) AC1 appear more than once under its Acceptance Criteria section; each AC label names one strategy id, so a story carries each label once" <<<"$er_ro"; then
+      ok "BL-1259 cli-era-refuse: --rows exits 2 listing the story with no heading, the one with two, the one with no AC under its heading, and the one repeating label AC1 (AC1a beside it not named)"
     else
       bad "BL-1259 cli-era-refuse: refusal world rc=$er_rr [$er_ro]"
     fi
@@ -1233,6 +1237,39 @@ if gsel era; then
       ok "BL-1259 pending-before-refuse: --check reads PENDING (rc 0) on a story with no marker and a filled Strategy Test IDs table, where --rows refuses it"
     else
       bad "BL-1259 pending-before-refuse: --check rc=$er_pr [$er_po]"
+    fi
+    # STABLE + MIXED (one --check run): copies of the bound stories 1-1, 1-2, 1-3; story 1-1 gains AC1a between AC1 and AC2,
+    # story 1-3's first row is rewritten to the sprint-wide ordinal ST9-6. Story 1-1 reads DIFFERENT (AC1a has no row), story
+    # 1-2's ids do not move (no DIFFERENT for it), and story 1-3 mixing an older id with a current one reads DIFFERENT, not PENDING.
+    ER_V="$ER_W/drift"; mkdir -p "$ER_V"
+    awk '{ print } $0 == "- **AC1 (EXISTENTIAL).** one" { print "- **AC1a (EXISTENTIAL).** added" }' "$ER_W/stories/story-1-1.md" > "$ER_V/story-1-1.md"
+    cp "$ER_W/stories/story-1-2.md" "$ER_V/story-1-2.md"
+    sed 's/^| ST9-1\.3-AC1 |/| ST9-6 |/' "$ER_W/stories/story-1-3.md" > "$ER_V/story-1-3.md"
+    er_vo="$(FXCELL="cli-era-drift" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_V" --check 2>&1)"; er_vr=$?
+    if [ "$er_vr" -eq 1 ] && grep -qxF -e "- **AC1a (EXISTENTIAL).** added" "$ER_V/story-1-1.md" \
+       && grep -qxF "strategy-rows: DIFFERENT $ER_V/story-1-1.md (id S9-1.1): '<' derived, '>' in the table:" <<<"$er_vo" \
+       && grep -qxF '< | ST9-1.1-AC1a | - |' <<<"$er_vo" && ! grep -qF 'story-1-2.md' <<<"$er_vo"; then
+      ok "8b stable: adding AC1a to story 1-1 reads DIFFERENT for story 1-1 only (row ST9-1.1-AC1a missing); story 1-2's ids do not move"
+    else
+      bad "8b stable: --check rc=$er_vr [$er_vo]"
+    fi
+    if [ "$er_vr" -eq 1 ] && grep -qxF "strategy-rows: DIFFERENT $ER_V/story-1-3.md (id S9-1.3): '<' derived, '>' in the table:" <<<"$er_vo" \
+       && grep -qxF '> | ST9-6 | - |' <<<"$er_vo" && ! grep -qF 'PENDING' <<<"$er_vo"; then
+      ok "8b mixed: a table holding the older ordinal ST9-6 beside current ids reads DIFFERENT, not PENDING (the allow twin of 8b older)"
+    else
+      bad "8b mixed: --check rc=$er_vr [$er_vo]"
+    fi
+    # OLDER: the bound stories 1-1 and 1-2 with every id rewritten to an older grammar (1-1 to the ordinal ST9-<k>, 1-2 to
+    # ST9-1.2-<k>), cells empty: --check reads PENDING rc 0 naming the six older ids.
+    ER_O="$ER_W/older"; mkdir -p "$ER_O"
+    sed 's/^| ST9-1\.1-AC/| ST9-/' "$ER_W/stories/story-1-1.md" > "$ER_O/story-1-1.md"
+    sed 's/^| ST9-1\.2-AC/| ST9-1.2-/' "$ER_W/stories/story-1-2.md" > "$ER_O/story-1-2.md"
+    er_oo="$(FXCELL="cli-era-older" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_O" --check 2>&1)"; er_or=$?
+    if [ "$er_or" -eq 0 ] && grep -qxF '| ST9-2 | - |  |  |' "$ER_O/story-1-1.md" && grep -qxF '| ST9-1.2-3 | b |  |  |' "$ER_O/story-1-2.md" \
+       && grep -qF 'strategy-rows: PENDING -- every Strategy Test IDs id (6) is of an older grammar' <<<"$er_oo"; then
+      ok "8b older: tables whose every id is ST9-<k> or ST9-1.2-<k> read PENDING rc 0 (6 older ids), never a difference"
+    else
+      bad "8b older: --check rc=$er_or [$er_oo]"
     fi
   fi
 fi
@@ -1299,6 +1336,25 @@ if gsel rbriefs; then
       ok "RBRIEFS: a lane round's own plan (no LANE-ARTIFACT line) refuses with exit 3 and writes no cross brief"
     else
       bad "RBRIEFS: lane-join plan rc=$rb_rrc cross.brief=$([ -e "$RB_W/ref-out/cross.brief" ] && echo present || echo absent) out=[$rb_rout]"
+    fi
+    # --round repair-single renders the ONE serial remediator's brief through render-brief.sh: it closes with --mark-repair,
+    # and a SPEC.md subject with a .memlog.md beside it adds the render-before-mark clause. Twins: a subject with no SPEC
+    # carries no render clause; the parallel part brief above names neither.
+    mkdir -p "$RB_W/spec/feat" "$RB_W/pa" || bad "RBRIEFS-SINGLE: FIXTURE BROKEN -- cannot make the spec world"
+    printf 'spec\n' > "$RB_W/spec/feat/SPEC.md"; printf -- '- (decision) d1\n' > "$RB_W/spec/feat/.memlog.md"
+    printf 'requirements-p2/2.md#F-3 (MAJOR)\n' > "$RB_W/find/single.txt"
+    rb_g="$(FXCELL="cli-rbriefs-single" bash "$RB_D/gen-round-briefs.sh" --round repair-single --sprint 9 --artifact requirements --pass 2 --deliverable "$RB_W/pa/requirements-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/spec/feat/SPEC.md" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-out" 2>&1)"; rb_grc=$?
+    rb_gn="$(FXCELL="cli-rbriefs-single-nospec" bash "$RB_D/gen-round-briefs.sh" --round repair-single --sprint 9 --artifact prd --pass 2 --deliverable "$RB_W/pa/prd-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-nospec" 2>&1)"; rb_gnrc=$?
+    rb_gb="${rb_g#Brief: }"; rb_gnb="${rb_gn#Brief: }"
+    rb_rcl="Render before you mark: a finding whose fix lies in \`$RB_W/spec/feat/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$RB_W/spec/feat/.memlog.md\`"
+    if [ "$rb_grc" -eq 0 ] && [ -f "$rb_gb" ] && grep -qF -- "--mark-repair $RB_W/pa/requirements-repair-p2.md 2\` as your last act." "$rb_gb" \
+       && ! grep -qF -- '--mark ' "$rb_gb" && grep -qF -- "$rb_rcl" "$rb_gb" && grep -qF -- '- (event) Render 2: re-derived from memlog through <last decision>' "$rb_gb" \
+       && grep -qxF 'shard: none (serial-document)' "$rb_gb" \
+       && [ "$rb_gnrc" -eq 0 ] && [ -f "$rb_gnb" ] && grep -qF -- "--mark-repair $RB_W/pa/prd-repair-p2.md 2\`" "$rb_gnb" && ! grep -qF 'Render before you mark' "$rb_gnb" \
+       && [ -f "$RB_W/par/1.brief" ] && ! grep -qF -- '--mark-repair' "$RB_W/par/1.brief" && ! grep -qF 'Render before you mark' "$RB_W/par/1.brief"; then
+      ok "RBRIEFS-SINGLE: the single remediator brief closes with --mark-repair and carries the render-before-mark clause for its SPEC subject; the no-SPEC brief carries no render clause and the part brief neither"
+    else
+      bad "RBRIEFS-SINGLE: spec rc=$rb_grc out=[$rb_g] nospec rc=$rb_gnrc out=[$rb_gn] brief=[$(tail -n 4 "$rb_gb" 2>/dev/null | cut -c1-160 | tr '\n' ' ')]"
     fi
     # An elicitation brief carries the procedures file's provenance-block/elicitation region (the sub-skill's skill:, no
     # verdict:) and names that skill as the shard's method; the adversary-pass region would be refused by the merge.
