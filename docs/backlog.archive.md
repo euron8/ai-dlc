@@ -50777,3 +50777,16 @@ Provenance: batch 273, release E (ai-dlc-16); id allocated by the lead ai-dlc-40
 
 verify: has core/scripts/deploy-validate-run.sh "--in-run-retry"
 
+## BL-1266 — one malformed GATE_ARM line in a consumer extension fails the whole gate slice, for every gate type, including ones that never select that check
+
+**DEFECT.** Filed 2026-11-29 (batch 273, cluster S1; owner: this session, the ai-dlc S1 owner). Subject: `core/scripts/gate-slice.sh` (the extension scan), `core/scripts/gate_run.py` (`cmd_arms`, `script_cmd`).
+
+Contract, so the lead can object: (1) a malformed `<!-- GATE_ARM ... -->` line no longer dies; `gate-slice.sh` records `arm_error` (`no-match`, `count`, `order`, `indented`) and `arm_line` on that one check, and a gate type that does not select the check plans exactly as if the line were absent. (2) `gate-run.sh arms` turns the refusal into a `FAIL` row for that check only (the four status tokens are unchanged), evidence `<entry>:<line>`; the refused check is never a `PENDING` lead row, and `arms` returns 1 before it writes the nonce record, so no lead `record <id> PASS` can reach `close`. (3) An indented GATE_ARM line is refused through the same row; GATE_TYPES acceptance is unchanged. (4) `script_cmd`'s message names the consumer machinery home for an extension script. Measured over every `.md` under `core/` (216 files, 48 anchors) and graph's 47 extension and override entries (22 anchors, read from `main`): 0 lines would refuse.
+
+This release does not change `gate-slice.sh`'s `--done` span boundary: with `--done 5` the plan still starts at the 5j heading and drops the rest of section 5; the lead files that at close.
+
+**LANDED (v0.1297.0).** Batch 273, cluster S1, owner the ai-dlc S1 session. `gate-transition` fixture, section GX: GXT rewritten (exit 1, FAIL row with reason `order`), GXN, GXK, GXI, GXU, GXM, GXW added.
+
+Step: pipeline
+
+verify: has core/scripts/gate-slice.sh "arm_error"

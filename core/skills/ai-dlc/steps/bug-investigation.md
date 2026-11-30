@@ -284,7 +284,7 @@ Run gate validation [implementation] (`gate-validation.md`) through the gate pro
    **Gate Failure**.
 3. Dispatch the `gate-adjudicator` against that worklist through `_gate-procedures.md`
    "Gate-adjudication dispatch", with a brief that carries no `story:` line, and join its verdict.
-4. Record the lead rows (13, H1 and every extension check) with
+4. Record the lead rows (13, H1 and every extension check without a `GATE_ARM` line) with
    `scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <check-id> <PASS|FAIL|SKIP>`.
 5. Run `scripts/ai-dlc/gate-run.sh close --gate bug-investigation --nonce <gate_nonce> --sprint <N> --step bug-investigation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`.
    It does Checks 26, 14, 12 and 15 and the checkpoint close.

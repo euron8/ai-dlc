@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1297.0] - 2026-11-30
+
+### A malformed GATE_ARM line in a consumer extension now fails that one check, not every gate (BL-1266)
+
+- Before this release one malformed `<!-- GATE_ARM ... -->` line after a `CHECK_LOADED` anchor stopped `gate-slice.sh` with exit 2 for every gate whose step file the extension hooks, including gate types that never select that check. Now only a gate type that selects the check sees the problem.
+- For a consumer's lead: `gate-run.sh arms` prints a `FAIL` row for that check, citing `<entry>:<line>` and the reason (`no-match`, `count`, `order` or `indented`), and exits 1; the other rows still run. The check is never a lead row the lead could record PASS on.
+- An indented GATE_ARM line is now refused through the same row; before, it was silently read as no line and the check became a lead row.
+- Not changed: the `--done` span boundary of `gate-slice.sh`; with `--done 5` the plan still starts at the 5j heading and drops the rest of section 5.
+- The message for a missing extension script now names the consumer machinery home instead of "beside gate-run.sh".
+
 ## [0.1296.0] - 2026-11-30
 
 ### Implementation gate 3 decides check 5 and a standing check 22 waiver by script, drops check 19, and names the next gate-3 command; the dispatch guard admits a one-story QA brief (BL-1186)

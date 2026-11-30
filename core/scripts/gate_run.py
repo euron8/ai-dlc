@@ -215,7 +215,8 @@ def script_cmd(argv, ext_root=None):
     base = os.path.join(ext_root, machinery_home(ext_root)) if ext_root else SELF
     path = os.path.join(base, name)
     if not os.path.isfile(path):
-        die(2, "gate-run: %s is not beside gate-run.sh at %s" % (name, base))
+        die(2, ("gate-run: %s is not in the consumer machinery home at %s" if ext_root else
+                "gate-run: %s is not beside gate-run.sh at %s") % (name, base))
     if name.endswith(".py"):
         return ["python3", path] + argv[1:]
     return ["bash", path] + argv[1:]
@@ -517,14 +518,20 @@ def cmd_arms(argv, root):
     for r in rows:
         if r["kind"] == "multi" and r["id"] not in results:
             results[r["id"]] = ("FAIL", "-", "-", "no-verdict")
-    # unarmed extension checks are lead rows; an armed one ran above as a script row
+    # unarmed extension checks are lead rows; an armed one ran above as a script row; a refused
+    # GATE_ARM line is a FAIL row, never a lead row
     ext = ext_checks(plan)
+    refused_ext = {c["id"] for c in plan.get("extension_checks", []) if "arm_error" in c}
+    for c in plan.get("extension_checks", []):
+        if "arm_error" in c:
+            results[c["id"]] = ("FAIL", "-", "%s:%d" % (c["entry"], c["arm_line"]),
+                                "GATE_ARM line refused (%s); expected <!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->" % c["arm_error"])
     for cid, entry in ext:
         results.setdefault(cid, ("PENDING", "-", "-", "lead (extension %s)" % entry))
     order = [r["id"] for r in rows] + [c for c, _ in ext if c not in {r["id"] for r in rows}]
     kind_of = {r["id"]: r["kind"] for r in rows}
     for c, _ in ext:
-        kind_of.setdefault(c, "lead")
+        kind_of.setdefault(c, "script" if c in refused_ext else "lead")
     tally = {"PASS": 0, "FAIL": 0, "SKIP": 0, "PENDING": 0}
     for cid in order:
         res, ex, ev, msg = results[cid]

@@ -335,30 +335,37 @@ if os.path.isdir(ext_dir):
             cid = am.group(1)
             per[cid] = gts
             nb = []
-            for nl in blines[bi + 1:]:
+            for ni in range(bi + 1, len(blines)):
+                nl = blines[ni]
                 if nl.strip():
-                    nb.append(nl)
+                    nb.append((ni + 1, nl))
                     if len(nb) == 3:
                         break
             k = 0
-            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nb[0]) if nb else None
+            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nb[0][1]) if nb else None
             if mm:
                 per[cid] = [t.strip() for t in mm.group(1).split(",") if t.strip()]
                 k = 1
-            if len(nb) > k and nb[k].startswith("<!-- GATE_ARM"):
+            if len(nb) > k and nb[k][1].lstrip().startswith("<!-- GATE_ARM"):
+                # A malformed line refuses THIS check only; gate_run.py turns the refusal into a
+                # FAIL row at a gate type that selects it. Other gate types never see it.
+                ln, txt = nb[k]
                 am2 = re.match(r"^<!-- GATE_ARM:[ \t]*([^|]*?)[ \t]*\|[ \t]*(\S+)[ \t]*"
-                               r"(?:\|[ \t]*skip=([A-Za-z0-9_,-]+)[ \t]*)?-->[ \t]*$", nb[k])
-                if not am2 or not am2.group(1):
-                    die("gate-slice: FAIL -- %s: the GATE_ARM line after anchor %s does not match\n"
-                        "  '<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->'." % (f, cid))
-                if am2.group(2) != "native":
-                    die("gate-slice: FAIL -- %s: the GATE_ARM line after anchor %s declares count %r;\n"
-                        "  an extension arm is 'native' only." % (f, cid, am2.group(2)))
-                if len(nb) > k + 1 and nb[k + 1].startswith("<!-- GATE_TYPES"):
-                    die("gate-slice: FAIL -- %s: a GATE_TYPES line follows the GATE_ARM line of anchor %s;\n"
-                        "  GATE_TYPES comes first." % (f, cid))
-                ext_arm.setdefault(f, {})[cid] = {"arm": am2.group(1), "count": "native",
-                                                  "skip": am2.group(3).split(",") if am2.group(3) else []}
+                               r"(?:\|[ \t]*skip=([A-Za-z0-9_,-]+)[ \t]*)?-->[ \t]*$", txt)
+                why = None
+                if txt != txt.lstrip():
+                    why = "indented"
+                elif not am2 or not am2.group(1):
+                    why = "no-match"
+                elif am2.group(2) != "native":
+                    why = "count"
+                elif len(nb) > k + 1 and nb[k + 1][1].startswith("<!-- GATE_TYPES"):
+                    why = "order"
+                if why:
+                    ext_arm.setdefault(f, {})[cid] = {"arm_error": why, "arm_line": ln}
+                else:
+                    ext_arm.setdefault(f, {})[cid] = {"arm": am2.group(1), "count": "native",
+                                                      "skip": am2.group(3).split(",") if am2.group(3) else []}
         ids = set(per)
         if ids and any(per.values()):
             ext_gt[f] = sorted({t for v in per.values() for t in v})

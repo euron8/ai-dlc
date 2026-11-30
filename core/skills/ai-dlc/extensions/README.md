@@ -406,8 +406,10 @@ times on first contact gets disabled and then catches nothing.
   `<arm>` is the `.arms` arm-column grammar: the bare script name first, then any `{PLACEHOLDER}` arguments. The script lives
   in the consumer's machinery home (`scripts/ai-dlc-local/`) and prints native `GATE-ARM <id> PASS|FAIL|SKIP examined=N ...`
   lines; PASS with `examined=0` is FAIL and a `legacy` count is refused. `gate-run.sh arms` runs the check as a `script` row and
-  `close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, or one
-  placed before `GATE_TYPES`, fails `gate-slice.sh`; an armed id equal to a core row id exits 2.
+  `close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, one
+  placed before `GATE_TYPES`, one with a count other than `native` and an indented one each make that check alone a
+  `FAIL` row of `gate-run.sh arms` at a gate type that selects it, citing `<entry>:<line>`; no other check and no other gate type is
+  affected. An armed id equal to a core row id exits 2.
 - **[LC-E20]** WARN — an entry whose body carries **no markdown heading at all** is reported as
   `EXTENSION-NO-HEADINGS`. Both absorption joins key on a heading — **[LC-E5]**/**[LC-E6]** on a
   numbered anchor, **[LC-E19]** on a prose title — so an entry carrying no heading this row can
