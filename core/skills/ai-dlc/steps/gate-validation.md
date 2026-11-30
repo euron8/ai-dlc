@@ -3205,9 +3205,9 @@ pipeline terminates at the LOCKED blocks — Check 3b anchors stories to them, C
 30 joins capabilities through them. They are the LEAD's restatement of the ask,
 authored across a hop with no mechanical join at all. So a plan can be perfectly
 self-consistent from the brief forward while sharing nothing with what was asked
-for, and every downstream check reads green. Measured: a sprint whose operator
-request named six identifiers produced a LOCKED block containing none of them,
-planned three unrelated stories, and passed four consecutive gates.
+for, and every downstream check reads green. Judge a LOCKED block by the
+identifiers the operator's request names, never by the plan's own consistency:
+a block that omits any of them without a NOT-IN-SCOPE disposition fails, whatever the downstream checks say.
 
 **A mention is not a commitment.** Briefs accumulate one LOCKED block per sprint
 and blocks cite each other constantly. Coverage is measured only against bullets

@@ -147,8 +147,8 @@ it was handed off:
   the DIRECTORY and never the branch, so nothing committed is at risk and the rescue is only
   ever the uncommitted files. Two of those 39 held uncommitted work, one of them a complete
   unlanded fixture; snapshot those before removing. **A locked worktree needs `-f -f`, and the
-  lock names a pid — CHECK IT IS NOT A LIVE AGENT before forcing.** Measured: all three locks
-  named the SESSION's own pid, not a running hand.
+  lock names a pid — CHECK IT IS NOT A LIVE AGENT before forcing.** A lock naming the
+  SESSION's own pid is not a running hand.
   Accumulation is not merely disk: `.claude/worktrees/` is gitignored, so a read-set derivation
   taken while they exist records them into a TRACKED map (`BL-264` — 8512 of 32107 rows), and
   any count over the shipped `.sh` set moves with how many agents happen to be live.

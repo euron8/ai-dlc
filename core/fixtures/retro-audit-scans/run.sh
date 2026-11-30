@@ -205,6 +205,7 @@ and a stale outcome re-read. False-positive cost: one redundant line per step.
 Removal condition: retire once the outcome is written structurally.
 EOF
   printf 'Failures caught: an unrecorded outcome reaching the gate.\n' > "$WORK/t/$SD/s6b.md"
+  printf 'Read the appendix before you rule on a rung; see the **Minimum mechanism** block there.\n' > "$WORK/t/$SD/s6c.md"
   cat > "$WORK/t/$SD/s12j.md" <<'EOF'
 ## Minimum mechanism (Rule 26(c))
 
@@ -244,6 +245,9 @@ has "$SD/s5.md:[0-9]*  INCOMPLETE_26C" "$out" \
 has "$SD/s6b.md:[0-9]*  INCOMPLETE_26C" "$out" \
   && ok "a headless plural 'Failures caught:' with no other two fields -> FLAGGED" \
   || bad "a headless plural-opened incomplete block went undetected — FIELD_OPENER is singular-only"
+{ ! has "$SD/s6c.md:[0-9]*  INCOMPLETE_26C" "$out"; } && has "$SD/s5.md:[0-9]*  INCOMPLETE_26C" "$out" \
+  && ok "a mid-line '**Minimum mechanism**' mention -> CLEAN (opener is line-start); line-start twin FLAGGED" \
+  || bad "a mid-line heading mention opened a 26(c) block — HEAD_OPENER is not line-anchored"
 has "$SD/s12j.md:[0-9]*  INCOMPLETE_26C" "$out" \
   && ok "a 26(c) block supplying none of the three fields -> FLAGGED" \
   || bad "a fieldless 26(c) block went undetected — Class 1b still anchors on a field it may lack"

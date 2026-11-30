@@ -50468,3 +50468,27 @@ Step: n/a
 Provenance: batch 273 cluster C (owner ai-dlc-30); id allocated by the lead.
 
 verify: sh f=core/fixtures/escalation-citation/run.sh; [ -r "$f" ] || exit 9; o=$(mktemp) || exit 9; bash "$f" > "$o" 2>&1 || exit 1; for l in 'queued message, origin human -> PASS' 'queued message, origin peer -> FAIL' 'queued message, origin task-notification -> FAIL' 'queued message, no origin -> FAIL' 'queued message, human origin in a sidechain -> FAIL'; do grep -F "($l)" "$o" | grep -q '^ *ok ' || exit 1; done
+## BL-1262 — the rule-file audit reports a false incomplete-26(c) row on a line that mentions the heading mid-line, and seven shipped or rule files carried figures ("Measured:") in rule prose
+
+**DEFECT.** Filed 2026-11-29 (batch 273, cluster D). Owner: `core/scripts/audit-rule-files.sh`, `core/fixtures/retro-audit-scans/run.sh`, `core/skills/ai-dlc/steps/gate-validation.md`, `core/skills/ai-dlc/steps/handoff.md`, `core/team-roles/appendix/adversary-rung-records.md`, `core/team-roles/appendix/remediator-mechanism.md`, `core/skills/ai-dlc-update/reconcile/predicate-sites.md`, `core/skills/ai-dlc-update/reconcile/self-update-refusals.md`, `.claude/rules/plan-shape.md`, `.claude/rules/plan-shape-measured.md`, `docs/context-hardening-notes.md`.
+
+Goal: `audit-rule-files.sh` reads 0 `NARRATIVE_DRIFT` rows and 0 `INCOMPLETE_26C` rows on the repo's own rule files. One done condition: both verdict lines read CLEAN on the edited files.
+
+Record: at 70c7de7bb, `bash core/scripts/audit-rule-files.sh` from the repo root printed 7 `NARRATIVE_DRIFT` rows (each a "Measured:" sentence in rule prose, at the seven locations in item 2 and 3) and 1 `INCOMPLETE_26C` row, `core/team-roles/adversary.md:198`. That row is false: the line is one sentence that mentions the bold heading mid-line ("it holds each rung's **Minimum mechanism (Rule 26(c))** record"), and Class 1b's `HEAD_OPENER` matched it anywhere on a line, so it opened a block no field follows. The opener set was 66 lines unanchored and is 65 anchored; only `adversary.md:198` dropped.
+
+Work list:
+
+1. Anchor `HEAD_OPENER` at line start in `core/scripts/audit-rule-files.sh` (leading whitespace and list or quote markers allowed), reword the stale `measured:` comment, and add a mid-line near-miss cell (`s6c.md`) to `core/fixtures/retro-audit-scans/run.sh`, which also asserts the line-start twin (`s5.md`) stays FLAGGED.
+2. Rewrite six "Measured:" sentences as directions and move their figures to `docs/context-hardening-notes.md`: `core/skills/ai-dlc/steps/gate-validation.md:3208`, `core/skills/ai-dlc/steps/handoff.md:43`, `core/team-roles/appendix/adversary-rung-records.md:14`, `core/team-roles/appendix/remediator-mechanism.md:7`, `core/skills/ai-dlc-update/reconcile/predicate-sites.md:21`, `core/skills/ai-dlc-update/reconcile/self-update-refusals.md:117`. The parsed site set of `predicate-differential.sh` is byte-identical before and after (md5 3e6ce4977d4227f59781b4d5c59368ae, 5 rows).
+3. `.claude/rules/plan-shape.md:150` likewise, its figure moved to `.claude/rules/plan-shape-measured.md` (folded in by lead ai-dlc-40).
+
+Done condition: `audit-rule-files.sh` reads `NARRATIVE_DRIFT: CLEAN` and `INCOMPLETE_26C: CLEAN` on the edited files.
+
+**LANDED (v0.1284.0).** Batch 273, cluster D. Items 1 to 3 built as one unit. Derived at the tip with the shipping scanner (`bash core/scripts/audit-rule-files.sh`, repo root, 148 files scanned): `NARRATIVE_DRIFT: CLEAN n=[]` and `INCOMPLETE_26C: CLEAN n=[]`; the same run at 70c7de7bb printed `NARRATIVE_DRIFT: FLAGGED` with 7 rows and `INCOMPLETE_26C: FLAGGED` with one row, the adversary role file line that mentions the heading mid-line. The receipt below fails on 70c7de7bb and passes at the tip. The scanner still exits 1 on other tier findings; the receipt reads the two verdict lines, not the exit.
+
+Step: n/a
+
+Provenance: batch 273, cluster D; id allocated by the lead.
+
+verify: sh grep -q 'HEAD_OPENER' core/scripts/audit-rule-files.sh || exit 9; o=$(bash core/scripts/audit-rule-files.sh 2>&1); case "$o" in *"NARRATIVE_DRIFT:"*"INCOMPLETE_26C:"*) ;; *) exit 9;; esac; case "$o" in *"NARRATIVE_DRIFT: CLEAN"*"INCOMPLETE_26C: CLEAN"*) exit 0;; *) exit 1;; esac
+

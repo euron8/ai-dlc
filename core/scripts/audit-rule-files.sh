@@ -806,7 +806,8 @@ print("--- Class 1: Narrative Drift (tier 2) ---")
 # `the reason is (that|we|because)` matches 0 corpus lines, so it would be an
 # alternative with no subject; the token is dropped, not narrowed. BL-193's
 # attribution is the earlier measurement (`the reason is` taking 3 of 61
-# findings). `measured:` stays: the measurement behind a rule stays with it.
+# findings). `measured:` stays in NARRATIVE: it catches figures in rule prose, which
+# belong in the project notes, not in the rule.
 NARRATIVE = re.compile(
     r"(because we\b|got burned|after the .{0,40}incident|when we found|learned that\b"
     r"|measured:|it turned out\b|historically\b"
@@ -831,7 +832,9 @@ emit("NARRATIVE_DRIFT", hits, 2)
 # supplies NONE of the three has no "Failure caught:" to anchor on, and anchoring
 # there made the emptiest blocks the only ones the scan could not see.
 print("--- Class 1b: Incomplete Rule 26(c) Triple (tier 2) ---")
-HEAD_OPENER = re.compile(r"(\*\*|#+\s*)Minimum mechanism\b", re.I)
+# Line-start only (leading whitespace and list/quote markers allowed): a sentence that
+# mentions the heading mid-line is not a block.
+HEAD_OPENER = re.compile(r"^\s*(?:[-*>]\s+)*(\*\*|#+\s*)Minimum mechanism\b", re.I)
 # `Failure caught:` (or the plural) opens a block only when none is open. A block whose heading is
 # on one line and whose first field is on the next is ONE block; treating the field
 # as a second opener left the heading alone in a block of its own and reported a

@@ -55,3 +55,6 @@ of the file's text, and an arm claiming to check it would be a check that cannot
 
 The opt-out rule's own measurement stays in `CLAUDE.md` beside the rule, for the reason
 given in [[plan-shape]].
+
+Locked worktrees: the rule in [[plan-shape]] says check the pid in a worktree lock is not a live agent before
+forcing. Measured at collection: all three locks seen named the SESSION's own pid, not a running hand.
