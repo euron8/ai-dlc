@@ -187,4 +187,69 @@ OUT="$(scs_ip 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && grep -qF 'usage: show-cites.sh' <<<"$OUT"; then ok "show-cites with no argument is refused with the usage line and exit 2"
 else bad "show-cites usage: rc=$RC out=[$OUT]"; fi
 
-report_end resolve-cited-paths 9
+# --- look.sh cites (BL-819 N4): show-cites.sh sourced and run unchanged, --cite for several spans in one call, and a
+# cite into a protected file withheld as a Read plan. The same world, given the protected-set library at its root and
+# a protected file (docs/escalations/pending.md) the plain show-cites run would print.
+LKS=""
+for c in "$HERE/../../scripts/look.sh" "$HERE/../../../scripts/ai-dlc/look.sh"; do
+  [ -f "$c" ] && { LKS="$c"; break; }
+done
+[ -n "$LKS" ] || { echo "FIXTURE ERROR: cannot locate look.sh in either layout" >&2; exit 2; }
+LKS="$(cd "$(dirname "$LKS")" && pwd)/$(basename "$LKS")"
+echo "HERMETIC-CONSUMED $LKS"
+PSET=""
+for c in "$HERE/../../hooks/ai-dlc-protected-set.sh" "$HERE/../../../.claude/hooks/ai-dlc-protected-set.sh"; do
+  [ -f "$c" ] && { PSET="$c"; break; }
+done
+[ -n "$PSET" ] || { echo "FIXTURE BROKEN: cannot locate ai-dlc-protected-set.sh in either layout" >&2; exit 2; }
+grep -qxF 'lk_main() {' "$LKS"; g1=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$LKS"; g2=$?
+[ "$g1" -le 1 ] && [ "$g2" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $LKS" >&2; exit 2; }
+if [ "$g1$g2" != 00 ]; then
+  bad "$LKS lacks the in-process wrap (lk_main line: rc $g1, column-0 source guard: rc $g2)"
+  report_end resolve-cited-paths
+fi
+fx_inproc "$LKS"
+. "$LKS" || { echo "FIXTURE BROKEN: sourcing $LKS failed" >&2; exit 2; }
+declare -F lk_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $LKS defined no lk_main" >&2; exit 2; }
+lkc_ip() { fx_inproc "$LKS"; ( lk_main "$@" ); }
+mkdir -p "$SC/.claude/hooks" "$SC/docs/escalations" && cp "$PSET" "$SC/.claude/hooks/ai-dlc-protected-set.sh" \
+  && printf 'protected line one\nprotected line two\n' > "$SC/docs/escalations/pending.md" \
+  || { echo "FIXTURE BROKEN: cannot seed the protected file" >&2; exit 2; }
+OUT="$(lkc_ip --root "$SC" cites "$SC/f.md" --finding F-3 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$SC_EXPECT
+look: 7 rows, 1 unresolved" ]; then
+  ok "look.sh cites F-3: show-cites.sh's own output, unchanged, then the closing count line"
+else bad "look.sh cites F-3: rc=$RC out=[$OUT]"; fi
+OUT="$(cd "$WORK" && lkc_ip --root "$SC" cites --cite a.md:4-5,gone.md:3,docs/escalations/pending.md:1-2 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "CITE a.md:4-5
+4: line 4
+5: line 5
+UNRESOLVED gone.md:3 absent
+UNRESOLVED docs/escalations/pending.md:1-2 protected
+PLAN docs/escalations/pending.md offset=1 limit=2
+show-cites: 3 examined, 2 printed, 1 unresolved (1 withheld as protected)
+look: 7 rows, 2 unresolved" ]; then
+  ok "look.sh cites --cite: three spans in one call; the absent file is UNRESOLVED, the protected one is a Read plan and none of its lines print"
+else bad "look.sh cites --cite: rc=$RC out=[$OUT]"; fi
+# A quote cite into a protected story file: show-cites.sh prints subj/stories/1-2-x.md (found by name under the subject
+# dir); in the decoy world an unprotected 1-2-x.md sits at the root's top level. Both worlds withhold the story's line.
+for w in qdecoy qctl; do
+  mkdir -p "$WORK/$w/.claude/hooks" "$WORK/$w/subj/stories" && cp "$PSET" "$WORK/$w/.claude/hooks/ai-dlc-protected-set.sh" \
+    && printf 'story secret line\n' > "$WORK/$w/subj/stories/1-2-x.md" \
+    && printf '### F-1 — MAJOR — q\n- quote: 1-2-x: story secret line\n' > "$WORK/$w/f.md" \
+    || { echo "FIXTURE BROKEN: cannot seed the $w world" >&2; exit 2; }
+done
+printf 'story secret line\n' > "$WORK/qdecoy/1-2-x.md" || { echo "FIXTURE BROKEN: cannot seed the decoy" >&2; exit 2; }
+Q_EXPECT='UNRESOLVED 1-2-x.md:1 protected
+PLAN subj/stories/1-2-x.md offset=1 limit=1
+show-cites: 1 examined, 1 printed, 0 unresolved (1 withheld as protected)
+look: 3 rows, 1 unresolved'
+for w in qdecoy qctl; do
+  OUT="$(lkc_ip --root "$WORK/$w" cites "$WORK/$w/f.md" --subject-dir "$WORK/$w/subj" 2>&1)"; RC=$?
+  if [ "$RC" -eq 0 ] && [ "$OUT" = "$Q_EXPECT" ]; then
+    ok "look.sh cites quote ($w): the stem file show-cites printed is the one checked; the protected story line is withheld"
+  else bad "look.sh cites quote ($w): rc=$RC out=[$OUT]"; fi
+done
+
+report_end resolve-cited-paths 13

@@ -242,6 +242,9 @@ argv_for() {
     # A bare run stops at its usage line from every root. `check` with no record is zero rows, exit 0,
     # and its ok line names the record path it resolved under the root, so a wrong root answers differently.
     standing-rulings.sh)            printf '%s' "check" ;;
+    # A bare run stops at its usage line from every root. `rule <step>` prints the Read plan of the world's
+    # .claude/skills/ai-dlc/steps/stories-test-strategy.md, and from a wrong root an ABSENT row naming that root.
+    look.sh)                        printf '%s' "rule stories-test-strategy" ;;
     # with no op it refuses "no op given" before it resolves a path; this op reaches "no snapshot at <root>/...", which names the root
     snapshot-update.sh)             printf '%s' "--activity vpr-probe" ;;
     # four args reach "no snapshot at <root>/...", which names the root (the usage refusal comes before it)

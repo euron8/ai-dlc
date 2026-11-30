@@ -143,6 +143,7 @@ core_manifest:
   - core/fixtures/trunk-push-bound/**
   - core/fixtures/label-source-check/**
   - core/fixtures/resolve-cited-paths/**
+  - core/fixtures/look-sh/**
   - core/fixtures/resume-preflight/**
   - core/fixtures/pause-hook-origin/**
   - core/fixtures/pause-question-in-prose/**

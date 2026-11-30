@@ -145,23 +145,67 @@ done
 #     completion is not yet recorded ALLOWS the stop (ALLOWED_BY_LIVE_AGENT); a completed one
 #     (task-notification or a non-launch result) and one past the age ceiling BLOCK.
 # =============================================================================
-ag_tr() { # ag_tr <out> <age-seconds> <variant: open|notified|resulted>
+ag_tr() { # ag_tr <out> <age-seconds> <variant>
+  # Record shapes are the consumer harness's own (graph lead transcript 666051b8): an Agent
+  # launch with no run_in_background key acked `{isAsync:true,status:"async_launched",agentId}`
+  # (line 461); a SendMessage result `{success,message,resumedAgentId,...}` (line 3231) whose
+  # completion enqueue names it as <task-id> (line 3266); a Bash result carrying
+  # `backgroundTaskId` (line 117) whose enqueue names it as <task-id> (line 150); a TaskStop
+  # tool_use with `input.task_id` (line 680). KillShell has no record on this box; its input
+  # key is `shell_id`, the name TaskStop still accepts as a deprecated alias.
   _ts="$(jq -nr --argjson e "$("$REAL_DATE" -u +%s)" --argjson a "$2" '$e - $a | strftime("%Y-%m-%dT%H:%M:%S.000Z")')"
   {
     printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_SK","name":"Skill","input":{"skill":"ai-dlc"}}]}}\n' "$_ts"
-    printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_AG1","name":"Agent","input":{"run_in_background":true,"prompt":"x"}}]}}\n' "$_ts"
-    printf '{"type":"user","timestamp":"%s","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","content":"launched"}]}}\n' "$_ts"
+    # sm-prior: the original launch's notification for a7r sits BEFORE the resume.
     case "$3" in
-      notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a1</task-id>\\n<tool-use-id>toolu_AG1</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
-      resulted) printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","is_error":true,"content":"stopped"}]}}\n' "$_ts" ;;
+      sm-prior) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a7r</task-id>\\n<tool-use-id>toolu_A7</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
     esac
+    case "$3" in
+      bg-watcher)
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG2","name":"Bash","input":{"command":"until grep -q DONE /tmp/x.log; do sleep 15; done; scripts/ai-dlc/gate-run.sh arms","run_in_background":true}}]}}\n' "$_ts"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bw1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG2","content":"Command running in background with ID: bw1"}]}}\n' "$_ts" ;;
+      open|notified|resulted|tid-notified)
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_AG1","name":"Agent","input":{"run_in_background":true,"prompt":"x"}}]}}\n' "$_ts"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","content":"launched"}]}}\n' "$_ts" ;;
+      noflag-*)
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_AG2","name":"Agent","input":{"description":"d","subagent_type":"general-purpose","prompt":"x"}}]}}\n' "$_ts" ;;
+      sm-*)
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_SM1","name":"SendMessage","input":{"to":"a7","message":"x"}}]}}\n' "$_ts"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"success":true,"message":"Resuming agent a7","resumedAgentId":"a7r"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_SM1","content":"resumed"}]}}\n' "$_ts" ;;
+      bg-*)
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG1","name":"Bash","input":{"command":"scripts/ai-dlc/gate-run.sh arms","run_in_background":true}}]}}\n' "$_ts"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bq1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG1","content":"Command running in background with ID: bq1"}]}}\n' "$_ts" ;;
+    esac
+    case "$3" in
+      notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a1x</task-id>\\n<tool-use-id>toolu_AG1</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
+      tid-notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a1</task-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
+      resulted) printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","is_error":true,"content":"stopped"}]}}\n' "$_ts" ;;
+      noflag-open) printf '{"type":"user","timestamp":"%s","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a2"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG2","content":"launched"}]}}\n' "$_ts" ;;
+      noflag-done) printf '{"type":"user","timestamp":"%s","toolUseResult":{"status":"completed","agentId":"a2"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG2","content":"done"}]}}\n' "$_ts" ;;
+      sm-notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a7r</task-id>\\n<tool-use-id>toolu_X9</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
+      bg-notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>bq1</task-id>\\n<tool-use-id>toolu_BG1</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
+      bg-taskstop|bg-killshell)
+        case "$3" in
+          bg-taskstop)  _st='{"type":"tool_use","id":"toolu_ST1","name":"TaskStop","input":{"task_id":"bq1"}}' ;;
+          *)            _st='{"type":"tool_use","id":"toolu_ST1","name":"KillShell","input":{"shell_id":"bq1"}}' ;;
+        esac
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[%s]}}\n' "$_ts" "$_st"
+        printf '{"type":"user","timestamp":"%s","toolUseResult":{"message":"Successfully stopped task: bq1","task_id":"bq1","task_type":"local_bash"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ST1","content":"stopped"}]}}\n' "$_ts"
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"text","text":"Stopped the gate run."}]}}\n' "$_ts" ;;
+    esac
+    # Every world ends on a text-only lead turn: the stop under test.
+    printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"text","text":"Waiting."}]}}\n' "$_ts"
   } > "$1"
 }
+# One seeded world, copied per cell (fixture-mutants.md clause 4).
+AG_BASE="$(bash "$HERE/seed.sh" no-marker)"
 ag_drive() { # ag_drive <age> <variant> -> sets AG_OUT, AG_W (caller removes)
-  AG_W="$(bash "$HERE/seed.sh" no-marker)"; ag_tr "$AG_W/tr.jsonl" "$1" "$2"
+  AG_W="$JY_RUN/ag-$2-$1"; cp -R "$AG_BASE" "$AG_W" || { AG_OUT=""; return 0; }
+  ag_tr "$AG_W/tr.jsonl" "$1" "$2"
   AG_OUT="$(printf '{"session_id":"t","transcript_path":"%s"}' "$AG_W/tr.jsonl" | CLAUDE_PROJECT_DIR="$AG_W" inproc_run "${STOP_HOOK%/*}/ai-dlc-continue.sh" hkcont_main 2>/dev/null)"
 }
 ag_fired() { grep -q '^## .* -- ALLOWED_BY_LIVE_AGENT' "$AG_W/$LOG" 2>/dev/null; }
+ag_named() { grep -q "^- Background agent $1 launched " "$AG_W/$LOG" 2>/dev/null; }
 ag_drive 60 open
 if ! blocked "$AG_OUT" && ag_fired; then ok "open background agent (launch ack, no notification): the stop is ALLOWED via Check 2c (ALLOWED_BY_LIVE_AGENT logged)"
 else bad "open background agent: not allowed by Check 2c -- the lead is forced to burn turns while its agent runs"; fi
@@ -178,6 +222,62 @@ ag_drive 4000 open
 if blocked "$AG_OUT" && ! ag_fired; then ok "open background agent past the 3600 s ceiling: falls through to BLOCK"
 else bad "open background agent past the ceiling: allowed -- an agent that never reports silences the guard for good"; fi
 rm -rf "$AG_W"
+# 3c. CHECK 2c's wider set: an async Agent launched with no run_in_background key (a); an agent
+#     resumed by SendMessage (b); a background Bash task (c). Each ALLOW names its item; each
+#     BLOCK twin is one record apart. A stopped background Bash task usually writes no enqueue,
+#     so a TaskStop or KillShell naming it closes it, and the text-only stop after it BLOCKS.
+ag_drive 60 noflag-open
+if ! blocked "$AG_OUT" && ag_named toolu_AG2; then ok "async agent with no run_in_background key (ack async_launched): ALLOWED via Check 2c, named toolu_AG2"
+else bad "async agent with no run_in_background key: not allowed -- Check 2c still requires the input flag"; fi
+rm -rf "$AG_W"
+ag_drive 60 noflag-done
+if blocked "$AG_OUT" && ! ag_fired; then ok "foreground agent with no run_in_background key and a completed result: BLOCKED (no ack, no launch)"
+else bad "foreground agent with a completed result: allowed -- a launch counted without its async_launched ack"; fi
+rm -rf "$AG_W"
+ag_drive 60 sm-open
+if ! blocked "$AG_OUT" && ag_named a7r; then ok "agent resumed by SendMessage (resumedAgentId), no notification: ALLOWED via Check 2c, named a7r"
+else bad "agent resumed by SendMessage: not allowed -- Check 2c does not read resumedAgentId"; fi
+rm -rf "$AG_W"
+ag_drive 60 sm-notified
+if blocked "$AG_OUT" && ! ag_fired; then ok "resumed agent whose task-notification names it: BLOCKED"
+else bad "resumed agent with a task-notification: allowed -- its <task-id> does not close it"; fi
+rm -rf "$AG_W"
+ag_drive 60 sm-prior
+if ! blocked "$AG_OUT" && ag_named a7r; then ok "resume AFTER the agent's earlier notification, then a text stop: ALLOWED via Check 2c, named a7r (the closure is order-sensitive)"
+else bad "resume after an earlier notification: not allowed -- the original launch's notification closed the resume"; fi
+rm -rf "$AG_W"
+ag_drive 60 tid-notified
+if blocked "$AG_OUT" && ! ag_fired; then ok "background agent whose notification carries only <task-id> (its agentId): BLOCKED"
+else bad "notification with no <tool-use-id>: allowed -- the ack is not closed by its agentId"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-watcher
+if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash 'until grep' watcher, then a text stop: BLOCKED (an until loop opens it, though it ends in a listed engine program)"
+else bad "background until-grep watcher: allowed -- an unbounded watcher counts as in flight"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-open
+if ! blocked "$AG_OUT" && ag_named bq1; then ok "background Bash task (backgroundTaskId), no enqueue: ALLOWED via Check 2c, named bq1"
+else bad "background Bash task: not allowed -- Check 2c does not read backgroundTaskId"; fi
+rm -rf "$AG_W"
+ag_drive 4000 bg-open
+if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash task past the 3600 s ceiling: falls through to BLOCK"
+else bad "background Bash task past the ceiling: allowed"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-notified
+if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash task whose enqueue names it: BLOCKED"
+else bad "background Bash task with an enqueue: allowed -- its <task-id> does not close it"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-taskstop
+if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash task stopped by TaskStop (input.task_id), then a text-only stop: BLOCKED (no wake is coming)"
+else bad "background Bash task stopped by TaskStop: allowed -- a stop with no notification coming"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-killshell
+if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash task stopped by KillShell (input.shell_id), then a text-only stop: BLOCKED"
+else bad "background Bash task stopped by KillShell: allowed -- a stop with no notification coming"; fi
+rm -rf "$AG_W"
+ag_drive 60 none
+if blocked "$AG_OUT" && ! ag_fired; then ok "nothing in flight (the necessary-event world): BLOCKED"
+else bad "nothing in flight: allowed -- Check 2c opened a yield with no wake coming"; fi
+rm -rf "$AG_W" "$AG_BASE"
 
 # =============================================================================
 # 4. PRECEDENCE — the operator pause (Check 1) still wins, even with a live beat.

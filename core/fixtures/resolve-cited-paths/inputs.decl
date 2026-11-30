@@ -5,3 +5,5 @@ core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh
 core/fixtures/lib/mutant.sh
 !core/scripts/show-cites.sh
+!core/scripts/look.sh
+core/hooks/ai-dlc-protected-set.sh

@@ -275,6 +275,7 @@ core_manifest:
   - fixtures/trunk-push-bound/**
   - fixtures/label-source-check/**
   - fixtures/resolve-cited-paths/**
+  - fixtures/look-sh/**
   - fixtures/resume-preflight/**
   - fixtures/pause-hook-origin/**
   - fixtures/pause-question-in-prose/**

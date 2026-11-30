@@ -29,6 +29,6 @@ output, `git log`/`diff`/`status`, log scans) MUST go through `ctx_batch` /
 changes and silently no-ops the mutation; and verbatim-load files (rule, step and role
 files, schemas, snapshot, `gate-log.md`, escalations, story files) are never read through
 any `ctx_*` tool, which drops directives. `ai-dlc-protect.sh` blocks the file, path and
-batch-command forms only.
+batch-command forms, and any `ctx_*` code or command naming `look.sh`.
 
 Full text and exemptions: `.claude/skills/ai-dlc/SKILL.md`, Rule 23.

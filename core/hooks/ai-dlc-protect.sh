@@ -136,7 +136,7 @@ done
 
 case "$CTX_TOOL" in
   ctx_execute)
-    # `code` is not scanned: a command line naming a path is the batch arm's subject, and
+    # `code` is not scanned for paths (only for a look.sh invocation, below): a command line naming a path is the batch arm's subject, and
     # scanning free code denies ordinary pull and reconcile work.
     FILE_PATHS=$(echo "$INPUT" | jq -r '.tool_input.file // empty')
     ;;
@@ -165,6 +165,30 @@ if [ -n "$LIB_BAD" ]; then
   esac
 fi
 
+# -----------------------------------------------------------------------------
+# A PROTECTED READER invoked through ctx_*. look.sh, the installed ai-dlc front-end, prints story files,
+# gate-log.md, sprint-status.yaml and docs/escalations/pending.md, so a ctx_* call that runs it
+# consolidates protected content while naming no protected path. Its invocation is one more hit in
+# PROTECTED_HITS below: the same deny, with a native-Bash remedy. Scanned: the code a ctx_execute or
+# ctx_execute_file RUNS, and every batch command. Not scanned: `file`/`path` (the script's own
+# source, never its output), labels and queries.
+# Narrowing: look.sh must stand as its own token, the neighbour on each side outside
+# [A-Za-z0-9_.-], so outlook.sh, my-look.sh, look.sh.bak and look.shx stay allowed. A MENTION
+# (grep look.sh, echo "look.sh", cat <dir>/look.sh) is denied too: telling an invocation
+# from a mention in free code needs a shell parser, and the miss leaks while the over-deny costs one
+# native Bash or Read call.
+# -----------------------------------------------------------------------------
+PROTECTED_READER_RE='(^|[^A-Za-z0-9_.-])look\.sh([^A-Za-z0-9_.-]|$)'
+LOOK_HIT=""
+case "$CTX_TOOL" in
+  ctx_execute | ctx_execute_file)
+    _lk=$(echo "$INPUT" | jq -r '.tool_input.code // empty' 2>/dev/null || true) ;;
+  ctx_batch | ctx_batch_execute)
+    _lk=$(echo "$INPUT" | jq -r '.tool_input.commands[]? | if type == "string" then . else (.command // empty | tostring) end' 2>/dev/null || true) ;;
+  *) _lk="" ;;
+esac
+if [ -n "$_lk" ] && grep -qE "$PROTECTED_READER_RE" <<< "$_lk"; then LOOK_HIT=1; fi
+
 
 # -----------------------------------------------------------------------------
 # Evaluate paths
@@ -183,6 +207,7 @@ if [ -n "$FILE_PATHS" ]; then
     fi
   done <<< "$FILE_PATHS"
 fi
+[ -n "$LOOK_HIT" ] && PROTECTED_HITS+=("look.sh")
 
 # -----------------------------------------------------------------------------
 # Offending commands of a batch — REASON and log ONLY, never the decision.
@@ -218,6 +243,8 @@ if { [ "$CTX_TOOL" = ctx_batch ] || [ "$CTX_TOOL" = ctx_batch_execute ]; } && [ 
     [ -z "$_oi" ] && continue
     OFF_TOTAL=$((OFF_TOTAL + 1))
     _ohit=1
+    # The element is tojson text here, so a newline before look.sh reads as the two bytes \n.
+    if [ -n "$LOOK_HIT" ] && grep -qE '(^|[^A-Za-z0-9_.-]|\\[nt])look\.sh([^A-Za-z0-9_.-]|$)' <<< "$_oel"; then _ohit=0; fi
     _ops="$(printf '%s' "$_oel" | grep -oE "$PATH_RE")" || _ops=""
     while IFS= read -r _op; do
       [ -z "$_op" ] && continue
@@ -279,6 +306,14 @@ if [ ${#PROTECTED_HITS[@]} -gt 0 ]; then
   else
     REASON="AI/DLC protected path(s) detected: $(printf '%s, ' "${PROTECTED_HITS[@]}" | sed 's/, $//'). Use native Read (in offset/limit chunks) for verbatim content."
     CONTEXT="This path is protected by AI/DLC integrity rules. Use the native Read tool (in offset/limit chunks) for verbatim file content. Protected categories: rule files, schemas, pipeline snapshot, gate log, escalations, audit anchors, sprint status, story files."
+  fi
+  if [ -n "$LOOK_HIT" ] && [ -z "$LIB_BAD" ] && [ -z "$EXT_BAD" ]; then
+    LOOK_MSG="look.sh prints protected files (story files, gate log, sprint status, escalations) and is never run through a ctx_* tool: run it via native Bash."
+    if [ ${#PROTECTED_HITS[@]} -eq 1 ]; then
+      REASON="AI/DLC protected reader invoked: look.sh.${OFF_DESC:+ Offending: ${OFF_DESC}.} ${LOOK_MSG}"
+    else
+      REASON="${REASON} ${LOOK_MSG}"
+    fi
   fi
 
   # PROVENANCE MARKER -- PC-S306-UNSOLICITED-CONTEXT-HAS-NO-PROVENANCE-SIGNAL. The

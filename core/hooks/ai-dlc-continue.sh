@@ -209,16 +209,35 @@ beat_lease_live() {
 #    `bash -c '...'` (its quotes are blanked), and a push hidden in a script file. A heredoc
 #    body line that begins `git push` WOULD match -- a backgrounded command carrying one is
 #    deferred until its own enqueue, bounded by the ceiling.
+# THE COMMAND GRAMMAR, ONE COPY, read by push_bg_read and agent_bg_read: quoted spans blanked,
+# then a program at command position as described above. The single quote reaches jq as $q: it
+# cannot be spelled inside this single-quoted program.
+# bounded_cmd: the background Bash commands Check 2c counts as in flight. A command qualifies
+# when it runs, at command position, an engine program that ends by itself and no `until` or
+# `while` loop opens a command (an unbounded watcher is stopped by the lead, and a stopped
+# task writes no notification). The set: every engine script (core/scripts/ or the
+# ai-dlc-update reconcile/ directory) whose first program a graph lead backgrounded
+# (backgroundTaskId results over all graph lead transcripts, by first command-position program),
+# plus gate-checkpoint.sh and `git push`. A command outside the set is not counted. LIMITS: a
+# loop opened after `do`, `then` or `{` is not at command position and is not seen; a listed
+# script name matches at any path, so a consumer script of the same name counts.
+HK_CMD_JQ='
+    def blank_quotes:
+      gsub($q + "[^" + $q + "]*" + $q; $q + $q) | gsub("\"([^\"\\\\]|\\\\.)*\""; "\"\"");
+    def at_command(p):
+      test("(^|[;&|(\n])[ \t]*(env[ \t]+)?([A-Za-z_][A-Za-z0-9_]*=[^ \t;&|]*[ \t]+)*(" + p + ")([ \t;&|)]|$)");
+    def push_cmd: blank_quotes | at_command("git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push");
+    def bounded_cmd:
+      blank_quotes
+      | (at_command("until|while") | not)
+        and at_command("((bash|sh)[ \t]+)?([^ \t;&|()]*/)?(wait-for-deliverable|gate-run|gate-checkpoint|gate-transition|snapshot-update|join-remediator-shards|pull|apply|emit-report|preclassify|self-update-gate|self-update-fixtures|self-update-push|post-write-gates|derivation-differential|dist-clone|hard-blockers|push-drain|layer-drift)\\.sh|git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push");
+'
 push_bg_read() {
   PUSH_BG_ID=""; PUSH_BG_AGE=""
   [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   local _o
-  # The single quote reaches jq as $q: it cannot be spelled inside this single-quoted program.
-  _o="$(jq -Rrn --argjson now "$NOW" --arg q "'" '
-    def push_cmd:
-      gsub($q + "[^" + $q + "]*" + $q; $q + $q) | gsub("\"([^\"\\\\]|\\\\.)*\""; "\"\"")
-      | test("(^|[;&|(\n])[ \t]*(env[ \t]+)?([A-Za-z_][A-Za-z0-9_]*=[^ \t;&|]*[ \t]+)*git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push([ \t;&|)]|$)");
+  _o="$(jq -Rrn --argjson now "$NOW" --arg q "'" "$HK_CMD_JQ"'
     reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r
       ({push: {}, bg: [], enq: {}};
        ($r.message | if type == "object" then .content else null end) as $c
@@ -268,9 +287,19 @@ PUSH_BG_ID=""; PUSH_BG_AGE=""
 # OPEN = the launch acknowledgement is in the transcript (a tool_result whose toolUseResult is
 # `isAsync` / `async_launched`; the harness writes it at once, so "no tool_result" would never
 # hold) AND no other tool_result for that id AND no task-notification for that id (a
-# queue-operation enqueue carrying `<tool-use-id>ID</tool-use-id>`). Sets AGENT_BG_ID and
+# queue-operation enqueue carrying `<tool-use-id>ID</tool-use-id>`, or `<task-id>` equal to the
+# ack's `toolUseResult.agentId`: some notifications carry no tool-use-id). Sets AGENT_BG_ID and
 # AGENT_BG_AGE (seconds since the launch record); both empty when none is open. Sidechain
 # records are not the lead's. Fails open to "none open": no jq, no transcript, no timestamp.
+# The launch counts whatever its input's `run_in_background`: the ack decides. Two more items
+# are OPEN, each in record order: a tool result whose toolUseResult carries `resumedAgentId`
+# (a SendMessage resume) until a LATER enqueue names it as `<task-id>` (the original launch's
+# notification precedes the resume and must not close it); a tool result carrying
+# `toolUseResult.backgroundTaskId` for a Bash command that is bounded_cmd (above) until an
+# enqueue names it as `<task-id>` or a TaskStop/KillShell tool_use names it as `input.task_id`
+# / `input.shell_id`. The stop
+# closure is required: a stopped background Bash task usually writes no enqueue. The newest
+# open item's age is what AGENT_BG_CEIL tests.
 # -----------------------------------------------------------------------------
 AGENT_BG_ID=""; AGENT_BG_AGE=""
 agent_bg_read() {
@@ -278,29 +307,48 @@ agent_bg_read() {
   [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   local _o
-  _o="$(jq -Rrn --argjson now "$NOW" '
+  _o="$(jq -Rrn --argjson now "$NOW" --arg q "'" "$HK_CMD_JQ"'
     reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r
-      ({l: {}, ack: {}, fin: {}, enq: {}};
+      ({l: {}, ack: {}, aid: {}, fin: {}, enq: {}, tenq: {}, bc: {}, o: {}};
        ($r.message | if type == "object" then .content else null end) as $c
+       | ($r.toolUseResult | if type == "object" then . else {} end) as $u
        | if ($c | type) == "array" then
            reduce $c[] as $b (.;
              if ($b | type) != "object" then .
              elif $b.type == "tool_use" and ($b.name == "Agent" or $b.name == "Task")
-                  and ($b.input.run_in_background == true) and (($b.id // "") | type == "string") and ($b.id // "") != ""
+                  and (($b.id // "") | type == "string") and ($b.id // "") != ""
                then .l[$b.id] = ($r.timestamp // "")
+             elif $b.type == "tool_use" and $b.name == "Bash" and (($b.id // "") | type == "string") and ($b.id // "") != ""
+                  and (($b.input | if type == "object" then .command else null end) // "" | type == "string")
+                  and ($b.input.command // "" | bounded_cmd)
+               then .bc[$b.id] = true
+             elif $b.type == "tool_use" and ($b.name == "TaskStop" or $b.name == "KillShell") then
+               ((($b.input | if type == "object" then . else {} end) | .task_id // .shell_id // "")) as $k
+               | if ($k | type) == "string" and $k != "" then del(.o["b:" + $k]) else . end
              elif $b.type == "tool_result" and (($b.tool_use_id // "") | type == "string") and ($b.tool_use_id // "") != "" then
-               if ($r.toolUseResult | type) == "object" and ($r.toolUseResult.isAsync == true) and ($r.toolUseResult.status == "async_launched")
-                 then .ack[$b.tool_use_id] = true
-                 else .fin[$b.tool_use_id] = true end
+               (if ($u.isAsync == true) and ($u.status == "async_launched")
+                  then .ack[$b.tool_use_id] = true
+                       | if (($u.agentId // "") | type == "string") and ($u.agentId // "") != ""
+                           then .aid[$b.tool_use_id] = $u.agentId else . end
+                  else .fin[$b.tool_use_id] = true end)
+               | if (($u.resumedAgentId // "") | type == "string") and ($u.resumedAgentId // "") != ""
+                   then .o["r:" + $u.resumedAgentId] = ($r.timestamp // "") else . end
+               | if (($u.backgroundTaskId // "") | type == "string") and ($u.backgroundTaskId // "") != ""
+                    and (.bc[$b.tool_use_id] // false)
+                   then .o["b:" + $u.backgroundTaskId] = ($r.timestamp // "") else . end
              else . end)
          else . end
        | if $r.type == "queue-operation" and $r.operation? == "enqueue" then
            reduce ($r.content? | select(type == "string") | scan("<tool-use-id>([^<]+)</tool-use-id>") | .[0]) as $k
              (.; .enq[$k] = true)
+           | reduce ($r.content? | select(type == "string") | scan("<task-id>([^<]+)</task-id>") | .[0]) as $k
+             (.; .tenq[$k] = true | del(.o["r:" + $k]) | del(.o["b:" + $k]))
          else . end)
     | . as $s
-    | [ $s.l | to_entries[]
-        | select(($s.ack[.key] // false) and (($s.fin[.key] // false) | not) and (($s.enq[.key] // false) | not))
+    | [ ( $s.l | to_entries[]
+          | select(($s.ack[.key] // false) and (($s.fin[.key] // false) | not) and (($s.enq[.key] // false) | not)
+                   and (($s.tenq[$s.aid[.key] // ""] // false) | not)) ),
+        ( $s.o | to_entries[] | .key |= .[2:] )
         | (.value | tostring | try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $e
         | select($e != null and $now >= $e)
         | {id: .key, age: ($now - $e | floor)} ]
@@ -2032,9 +2080,11 @@ fi
 # -----------------------------------------------------------------------------
 # Check 2c: a background Agent of this session is still running
 # -----------------------------------------------------------------------------
-# A background Agent|Task launch with its acknowledgement and no completion record: its
-# task-notification arrives as a NEW TURN and re-invokes the lead, exactly as a live beat's exit
-# does. Keyed on the session's own transcript (see agent_bg_read), never on snapshot In-Flight
+# A background Agent|Task launch with its acknowledgement, a SendMessage-resumed agent, or a
+# self-bounded background Bash task, with no completion record: its task-notification arrives
+# as a NEW TURN and re-invokes the lead, exactly as a live beat's exit does. The log line names
+# the agent or task id. Keyed on the session's own transcript (see agent_bg_read), never on
+# snapshot In-Flight
 # rows or the `<summary>Agent "` name join. Older than AGENT_BG_CEIL falls through to the
 # block below. The block state is not touched, as in Check 2b. The log token is
 # `ALLOWED_BY_LIVE_AGENT`; it is not in the seeded legend, which the five hooks carry
