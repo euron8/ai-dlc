@@ -978,14 +978,14 @@ check_shard_main() {
   [ $# -eq 4 ] && [ "$3" = "--findings" ] \
     || { printf '%s\n' "usage: merge-adversarial-shards.sh --check-shard <shard-file> --findings <n>"; exit 64; }
   [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] \
-    || { printf '%s\n' "usage: --check-shard reads one shard; --rerun and --dry-run belong to a merge"; exit 64; }
+    || { printf '%s\n' "usage: --check-shard reads one shard; --rerun and --dry-run belong to a merge; drop them"; exit 64; }
   sf="$2"; n="$4"
   case "$n" in ""|*[!0-9]*) printf 'usage: --findings takes a count (got %s)\n' "$n"; exit 64 ;; esac
-  [ -f "$sf" ] && [ -r "$sf" ] || { printf 'usage: %s is not a readable file\n' "$sf"; exit 64; }
+  [ -f "$sf" ] && [ -r "$sf" ] || { printf 'usage: %s is not a readable file; pass an existing shard file\n' "$sf"; exit 64; }
   by="$sf"
   if [ -n "${AI_DLC_CHECK_BYTES:-}" ]; then
     [ -f "$AI_DLC_CHECK_BYTES" ] && [ -r "$AI_DLC_CHECK_BYTES" ] \
-      || { printf 'usage: AI_DLC_CHECK_BYTES=%s is not a readable file\n' "$AI_DLC_CHECK_BYTES"; exit 64; }
+      || { printf 'usage: AI_DLC_CHECK_BYTES=%s is not a readable file; unset it, or point it at a readable file\n' "$AI_DLC_CHECK_BYTES"; exit 64; }
     by="$AI_DLC_CHECK_BYTES"
   fi
   T="$(mktemp -d "${TMPDIR:-/tmp}/merge-adversarial-shards.cs.XXXXXX")" || { printf '%s\n' "SKIP: mktemp failed"; exit 3; }
@@ -1012,7 +1012,7 @@ check_shard_main() {
   else
     ARTIFACT="$(printf '%s' "$SHARD_BASE" | sed -n 's/^\(.*[^-]\)-p\([0-9][0-9]*\)$/\1/p')"
     PASS="$(printf '%s' "$SHARD_BASE" | sed -n 's/^\(.*[^-]\)-p\([0-9][0-9]*\)$/\2/p')"
-    [ -n "$ARTIFACT" ] && [ -n "$PASS" ] || refuse "shard directory name $SHARD_BASE is not <artifact>-p<M>"
+    [ -n "$ARTIFACT" ] && [ -n "$PASS" ] || refuse "shard directory name $SHARD_BASE is not <artifact>-p<M>; pass a shard dir named <artifact>-p<M> (e.g. stories-p2)"
     case "$ARTIFACT" in *-adversarial) refuse "shard directory $SHARD_BASE names the series, not the artifact" ;; esac
     # The convergence validator's series exclusions, restated as the summed-divergence walk restates them.
     for v in "$SHARD_BASE" "$ARTIFACT-adversarial-p$PASS.md"; do
@@ -1720,7 +1720,7 @@ repair_introduced_main() {
 # the lines that stood at its call site below; the call sites run them in the same order.
 merge_locate() {
 SHARD_DIR="${1%/}"
-[ -d "$SHARD_DIR" ] || refuse "shard directory $SHARD_DIR does not exist"
+[ -d "$SHARD_DIR" ] || refuse "shard directory $SHARD_DIR does not exist; pass the directory partition-document.sh --shard-dir printed (s<N>/shards/<artifact>-p<M>)"
 # A RELATIVE operand is entered as ./<dir>: a bare `cd -x/...` reads `-x` as an option, `cd -- -` goes to
 # OLDPWD, and an exported CDPATH redirects both a bare and a `--` operand. `./` is immune to all three, so the
 # cd enters the very directory `[ -d ]` tested; with CDPATH unset the resolved SHARD_DIR string is unchanged.
@@ -1738,7 +1738,7 @@ SHARDS_PARENT="$(dirname -- "$SHARD_DIR")"
 SPRINT_DIR="$(dirname -- "$SHARDS_PARENT")"
 case "$(basename -- "$SPRINT_DIR")" in
   s[0-9]*) ;;
-  *) refuse "$SPRINT_DIR is not a sprint directory s<N>" ;;
+  *) refuse "$SPRINT_DIR is not a sprint directory s<N>; pass a shard dir at <state>/planning-artifacts/s<N>/shards/<artifact>-p<M>/" ;;
 esac
 }
 merge_rec_paths() {
@@ -1759,7 +1759,7 @@ ARTIFACT="$(printf '%s' "$SHARD_BASE" | sed -n 's/^\(.*[^-]\)-p\([0-9][0-9]*\)$/
 PASS="$(printf '%s' "$SHARD_BASE" | sed -n 's/^\(.*[^-]\)-p\([0-9][0-9]*\)$/\2/p')"
 }
 merge_name() {
-[ -n "$ARTIFACT" ] && [ -n "$PASS" ] || refuse "shard directory name $SHARD_BASE is not <artifact>-p<M>"
+[ -n "$ARTIFACT" ] && [ -n "$PASS" ] || refuse "shard directory name $SHARD_BASE is not <artifact>-p<M>; pass a shard dir named <artifact>-p<M> (e.g. stories-p2)"
 PASS=$((10#$PASS))
 case "$ARTIFACT" in *-adversarial) refuse "shard directory $SHARD_BASE names the series, not the artifact: the dir is s<N>/shards/<artifact>-p<M>/ and this would write ${ARTIFACT}-adversarial-p$PASS.md (carry-over-evaluation.md: s<N>/shards/coe-p<M>/)" ;; esac
 }
@@ -1922,16 +1922,16 @@ AI_DLC_ERA_TOKEN=""; . "$(dirname "${BASH_SOURCE[0]}")/era-token.sh" 2>/dev/null
 case "${1:-}" in
   -h|--help) awk 'NR > 1 && /^set -u/ { exit } NR > 1' "$MERGE_SELF"; exit 0 ;;
   --pair-sep)
-    [ $# -eq 1 ] && [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] || { printf '%s\n' "REFUSED: --pair-sep takes no other argument"; exit 2; }
+    [ $# -eq 1 ] && [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] || { printf '%s\n' "REFUSED: --pair-sep takes no other argument; pass it alone"; exit 2; }
     pair_sep; exit 0 ;;
   --check-header)
     # One shard, one header; exits here, before any sibling, VALIDATOR, subject or base is read.
     [ $# -eq 4 ] && [ "$3" = "--axis" ] || { printf '%s\n' "usage: merge-adversarial-shards.sh --check-header <shard-file> --axis convergence|elicitation"; exit 2; }
-    [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] || { printf '%s\n' "REFUSED: --check-header reads one shard; --rerun and --dry-run belong to a merge"; exit 2; }
+    [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] || { printf '%s\n' "REFUSED: --check-header reads one shard; --rerun and --dry-run belong to a merge; drop them"; exit 2; }
     case "$4" in convergence|elicitation) ;; *) printf 'REFUSED: --axis takes convergence or elicitation (got %s)\n' "$4"; exit 2 ;; esac
-    [ -f "$2" ] && [ -r "$2" ] || { printf 'REFUSED: %s is not a readable file\n' "$2"; exit 2; }
+    [ -f "$2" ] && [ -r "$2" ] || { printf 'REFUSED: %s is not a readable file; pass an existing shard or pass file\n' "$2"; exit 2; }
     CITE=stories; OTHER=""; ANY_DIVERGENT=0
-    CH_P="$(mktemp "${TMPDIR:-/tmp}/merge-adversarial-shards.ch.XXXXXX")" || { printf '%s\n' "REFUSED: mktemp failed"; exit 2; }
+    CH_P="$(mktemp "${TMPDIR:-/tmp}/merge-adversarial-shards.ch.XXXXXX")" || { printf '%s\n' "REFUSED: mktemp failed; make ${TMPDIR:-/tmp} writable (or set TMPDIR) and rerun"; exit 2; }
     parse_shard "$2" > "$CH_P" || { rm -f "$CH_P"; printf 'REFUSED: parsing %s did not run\n' "$2"; exit 2; }
     if check_header "$CH_P" "$2" "$4"; then rm -f "$CH_P"; exit 0; fi
     rm -f "$CH_P"; printf 'REFUSED: %s\n' "$HDR_MSG"; exit 1 ;;
@@ -1940,9 +1940,9 @@ case "${1:-}" in
     # the same reservation and key rules, on the convergence axis. Prints KEYS-OK on success, so a run that checked
     # nothing never reads as one that passed.
     [ $# -eq 2 ] && [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] || { printf '%s\n' "usage: merge-adversarial-shards.sh --check-keys <pass-file>"; exit 2; }
-    [ -f "$2" ] && [ -r "$2" ] || { printf 'REFUSED: %s is not a readable file\n' "$2"; exit 2; }
+    [ -f "$2" ] && [ -r "$2" ] || { printf 'REFUSED: %s is not a readable file; pass an existing shard or pass file\n' "$2"; exit 2; }
     CITE=stories; OTHER=""; ANY_DIVERGENT=0
-    CK_P="$(mktemp "${TMPDIR:-/tmp}/merge-adversarial-shards.ck.XXXXXX")" || { printf '%s\n' "REFUSED: mktemp failed"; exit 2; }
+    CK_P="$(mktemp "${TMPDIR:-/tmp}/merge-adversarial-shards.ck.XXXXXX")" || { printf '%s\n' "REFUSED: mktemp failed; make ${TMPDIR:-/tmp} writable (or set TMPDIR) and rerun"; exit 2; }
     parse_shard "$2" > "$CK_P" || { rm -f "$CK_P"; printf 'REFUSED: parsing %s did not run\n' "$2"; exit 2; }
     # A MERGED pass carries the merge-written `shard_tool_use_ids: <key>=<id> ...` provenance field (the field arm N
     # reads; a `## Shard: ` line is typed text anyone can write and keys nothing), and its ids repeat across shards by
@@ -1984,7 +1984,7 @@ case "${1:-}" in
     [ $# -ge 2 ] && [ -z "$RERUN" ] && [ "$DRY" -eq 0 ] || { printf '%s\n' "usage: merge-adversarial-shards.sh --body-counts <pass file>..."; exit 2; }
     shift; CITE=stories; OTHER=""
     for _bf in "$@"; do
-      [ -f "$_bf" ] && [ -r "$_bf" ] || { printf 'REFUSED: %s is not a readable file\n' "$_bf"; exit 2; }
+      [ -f "$_bf" ] && [ -r "$_bf" ] || { printf 'REFUSED: %s is not a readable file; pass existing pass files\n' "$_bf"; exit 2; }
       parse_shard "$_bf" | awk -v f="$_bf" '$1 == "X" && $3 == "CRITICAL" { c++ } $1 == "X" && $3 == "MAJOR" { m++ }
         END { printf "%s\t%d\t%d\n", f, c, m }' || exit 2
     done
@@ -2027,7 +2027,7 @@ case "${1:-}" in
   --document)
     [ $# -ge 2 ] || refuse "$USAGE"
     DOCUMENT="$2"; shift 2
-    [ -n "$DOCUMENT" ] && [ -f "$DOCUMENT" ] && [ -r "$DOCUMENT" ] || refuse "--document ${DOCUMENT:-<empty>} is not a readable file"
+    [ -n "$DOCUMENT" ] && [ -f "$DOCUMENT" ] && [ -r "$DOCUMENT" ] || refuse "--document ${DOCUMENT:-<empty>} is not a readable file; pass the path of the document the shards were split from"
     # A RELATIVE operand may begin with `-`: dirname/basename take `--` and the dir is entered as ./<dir>.
     DOC_DIR="$(dirname -- "$DOCUMENT")"; case "$DOC_DIR" in /*) ;; *) DOC_DIR="./$DOC_DIR" ;; esac
     DOCUMENT="$(cd "$DOC_DIR" && pwd -P)/$(basename -- "$DOCUMENT")" || refuse "--document's directory is not enterable" ;;
@@ -2051,7 +2051,7 @@ if [ "$ELICIT" -eq 1 ]; then AXIS=elicitation; else AXIS=convergence; fi
 merge_locate "$1"
 if [ -n "$SUBJECT" ] && [ "$ELICIT" -eq 1 ]; then
   [ "$SHARD_BASE" = "requirements-elicitation" ] \
-    || refuse "an elicitation merge reads s<N>/shards/requirements-elicitation/, not $SHARD_BASE"
+    || refuse "an elicitation merge reads s<N>/shards/requirements-elicitation/, not $SHARD_BASE; pass that directory, or drop --elicitation"
   ARTIFACT="requirements"; PASS=""
   OUT="$SPRINT_DIR/requirements-elicitation.md"
 else

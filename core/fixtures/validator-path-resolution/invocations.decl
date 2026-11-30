@@ -5,4 +5,5 @@
 # the clean and poisoned wrong-repo runs). Measured by the push gate's counted run.
 # Re-measured after label-source-check.sh joined the argv table: +5, all of them that script (same five runs as gate-transition.sh). Measured by the push gate counted run.
 # BL-819 4e: validate-spec-shape.sh joined core/scripts/: 414 -> 419, the same five runs. Measured by scripts/seed-verdict-store.sh's counted run.
-419 *
+# 419 -> 424, BL-819 N4: look.sh joined the argv table (`rule stories-test-strategy`): +5, the same five runs as gate-transition.sh. Measured by one counted run (scripts/seed-verdict-store.sh).
+424 *

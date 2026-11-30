@@ -1,0 +1,7 @@
+# Measured by a counted run through core/scripts/hermetic-run.sh (scripts/seed-verdict-store.sh, the judge's own J3
+# output), BL-819 N4. The starts are run.sh itself and the readers look.sh runs as programs (sprint-status.sh
+# list-stories and story-status, wait-for-deliverable.sh --status, gate-slice.sh); look.sh itself is never started as
+# a program. inproc rows (fx_inproc, one per pass): the source once and each of the 21 lk_main calls.
+8 *
+0 core/scripts/look.sh
+22 inproc:core/scripts/look.sh

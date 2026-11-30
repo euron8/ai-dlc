@@ -7,3 +7,7 @@
 6 inproc:core/scripts/resolve-cited-paths.sh
 0 core/scripts/show-cites.sh
 5 inproc:core/scripts/show-cites.sh
+# 0 -> 3 inproc:core/scripts/look.sh, BL-819 N4: the look.sh source and its two cites calls (lkc_ip).
+0 core/scripts/look.sh
+# 3 -> 5 inproc:core/scripts/look.sh, BL-819 N4 tip fold: the quote-cite cells qdecoy and qctl (one lkc_ip each).
+5 inproc:core/scripts/look.sh

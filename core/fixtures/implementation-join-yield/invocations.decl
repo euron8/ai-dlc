@@ -1,5 +1,7 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-181 *
+# 181 -> 178 *, BL-819 N4: the Check 2c cells copy one seeded world instead of seeding four (4 seed.sh starts become 1).
+# 116 -> 129 inproc, BL-819 N4: 13 new Check 2c cells (async agent with no run_in_background, SendMessage resume, background Bash, TaskStop/KillShell, watcher, task-id-only notification, nothing in flight).
+178 *
 2 core/hooks/ai-dlc-continue.sh
 0 core/hooks/ai-dlc-handoff-pending.sh
-116 inproc:core/hooks/ai-dlc-continue.sh
+129 inproc:core/hooks/ai-dlc-continue.sh

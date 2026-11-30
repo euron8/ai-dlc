@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1301.0] - 2026-11-30
+
+### The pipeline lead stops less often for nothing, is steered to native Bash for state look-ups, and gets usable help and refusals from five engine scripts (BL-819)
+
+- For a consumer's pipeline lead: the stop hook's Check 2c now lets the lead stop while work it started is still running, instead of forcing a continuation. It counts an agent launched in the background whether or not the call set `run_in_background`, an agent resumed by SendMessage until a notification arrives after the resume, and a background Bash task running a self-bounded engine script (one of the engine scripts listed in the hook's `bounded_cmd`, such as `wait-for-deliverable.sh`, `gate-run.sh` or a reconcile script, or `git push`) until a notification names it or TaskStop or KillShell stops it. A watcher loop (`until grep ...`) is not counted, because it never wakes the lead.
+- Fixed: a background agent whose completion notification carries only its task id (no tool-use id) was never seen as finished; it now closes on that id.
+- The protect hook now denies a `ctx_execute`, `ctx_execute_file`, `ctx_batch` or `ctx_batch_execute` call whose code or command names `look.sh`, the same way it denies one naming a story file or gate log, and tells the lead to run it in native Bash. Rule 23 and the resident discipline rule say so. It guards against running `look.sh` through `ctx_*` by accident and is not a seal: it matches the literal token `look.sh` only, so a spelling such as `$v.sh` or `'look'.sh` gets through, and a `ctx_*` call running `sprint-status.sh` or `show-cites.sh` directly is not denied.
+- `gen-round-briefs.sh` now answers `--help` (it refused it), and `validate-adversarial-convergence.sh --help` prints its whole header. The usage refusals of `gen-round-briefs.sh`, `join-remediator-shards.sh`, `merge-adversarial-shards.sh`, `snapshot-update.sh` and `validate-adversarial-convergence.sh` now say what to pass, run or fix. The existing message text is kept; the one exit code that changes is `gen-round-briefs.sh --help`, from 2 to 0.
+- New for the lead: `scripts/ai-dlc/look.sh` answers the lead's common state look-ups in one call, run in native Bash: `story` (its sprint row and story status read at HEAD, then the story file's own status lines from the working tree, with `DIRTY` when that file differs from HEAD), `round` (the newest pass's seats, joins and what it is still waiting for), `script` (a script's header contract), `gate`, `task` (a background task's completion and result lines), `cites` (the finding citations `show-cites.sh` prints, plus `--cite path:a-b`; a cite whose path is in the protected set is withheld with a Read plan, except a symlink at an unprotected path pointing to a protected file, whose lines still print because the path is tested and not the target; and a quote-form cite is checked against the file `show-cites.sh` printed it from as well as the one found from the root, so it can be withheld when an unrelated protected file of the same name exists) and `rule` (the Read offsets of a step, check or gate section, never its text). Every answer is keyed by `path:line`, says `ABSENT` for a missing input, is capped at about 4 KiB and ends with a count line. The gate procedures now point at `look.sh cites`.
+- The new `look-sh` fixture ships to consumers.
+- Partial: BL-819 stays open; its outcome is read on graph's next sprint that runs this release.
+
 ## [0.1300.0] - 2026-11-30
 
 ### A retro no longer waits for commentary, and deploy-validate runs the layer-entry audit before the checkpoint (BL-1189)

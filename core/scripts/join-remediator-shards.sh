@@ -1887,7 +1887,7 @@ if [ "$AGENTMODE" = 1 ]; then
     || die "--agent-writes prints one agent's ledger writes and takes only --since <ISO>"
   case "$AGENT_ID" in ''|*[!A-Za-z0-9_-]*) die "--agent-writes needs an agent id of letters, digits, _ and - (got '${AGENT_ID}')" ;; esac
   case "$SINCE" in ''|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;; *) die "--since must be YYYY-MM-DDTHH:MM:SSZ (got '${SINCE}')" ;; esac
-  command -v jq >/dev/null 2>&1 || die "jq is not on PATH; the ledger cannot be read"
+  command -v jq >/dev/null 2>&1 || die "jq is not on PATH; the ledger cannot be read; install jq and rerun"
 fi
 if [ "$PARTMODE" = 1 ]; then
   [ "$DOCMODE$SUBJMODE$SRCMODE" = 000 ] && [ -z "$SPRINT$ARTIFACT$PASS$APATH$SINCE$UNTIL$REPDIR$SRC_REC$SUBJ_BASE$RERUN$DOCUMENT" ] \
@@ -1914,7 +1914,7 @@ if [ "$PARTMODE" = 1 ]; then
     esac
   fi
   if [ -n "${AI_DLC_CHECK_BYTES:-}" ]; then
-    [ -f "$AI_DLC_CHECK_BYTES" ] && [ -r "$AI_DLC_CHECK_BYTES" ] || die "AI_DLC_CHECK_BYTES names no readable file (got '${AI_DLC_CHECK_BYTES}')"
+    [ -f "$AI_DLC_CHECK_BYTES" ] && [ -r "$AI_DLC_CHECK_BYTES" ] || die "AI_DLC_CHECK_BYTES names no readable file (got '${AI_DLC_CHECK_BYTES}'); unset it, or point it at a readable file"
     CHKPART="$AI_DLC_CHECK_BYTES"
   fi
 fi
@@ -1978,7 +1978,7 @@ fi
 # Document mode may name the repair dir instead of the three flags: `.../s<N>/shards/<artifact>-repair-p<M>`.
 if [ "$DOCMODE" = 1 ] && [ -n "$REPDIR" ]; then
   _rb="$(basename "${REPDIR%/}")"; _rs="$(basename "$(dirname "$(dirname "${REPDIR%/}")")")"
-  case "$_rb" in *-repair-p*) ;; *) die "the repair dir ${REPDIR} is not named <artifact>-repair-p<M>" ;; esac
+  case "$_rb" in *-repair-p*) ;; *) die "the repair dir ${REPDIR} is not named <artifact>-repair-p<M>; pass the shard dir the repair round was split into" ;; esac
   [ -n "$ARTIFACT" ] || ARTIFACT="${_rb%-repair-p*}"
   [ -n "$PASS" ] || PASS="${_rb##*-repair-p}"
   [ -n "$SPRINT" ] || SPRINT="$_rs"
@@ -2008,15 +2008,15 @@ elif [ "$DOCMODE" = 1 ]; then
   [ -n "$DOCUMENT" ] || die "--document needs a path"
   [ -z "$APATH" ] || die "--artifact-path does not apply with --document; the file set is the repair dir's sections/"
 else
-  [ -n "$APATH" ] || die "--artifact-path is required"
+  [ -n "$APATH" ] || die "--artifact-path is required; pass the path of the artifact the remediators repaired"
 fi
 APATH="${APATH%/}"
 # shellcheck disable=SC2254
 case "$SINCE" in $ISO) ;; *) die "--since must be YYYY-MM-DDTHH:MM:SSZ (got '${SINCE}')" ;; esac
 # shellcheck disable=SC2254
 case "$UNTIL" in $ISO) ;; *) die "--until must be YYYY-MM-DDTHH:MM:SSZ (got '${UNTIL}')" ;; esac
-[ "$SINCE" \> "$UNTIL" ] && die "--since ${SINCE} is after --until ${UNTIL}"
-command -v jq >/dev/null 2>&1 || die "jq is not on PATH; the ledger cannot be read"
+[ "$SINCE" \> "$UNTIL" ] && die "--since ${SINCE} is after --until ${UNTIL}; pass the repair window's start as --since and its end as --until"
+command -v jq >/dev/null 2>&1 || die "jq is not on PATH; the ledger cannot be read; install jq and rerun"
 # A FUTURE --until (BL-807). The window's upper bound is a time the lanes have already reported by, so
 # one later than this join's own clock is an estimate used as fact. 120s of slack absorbs clock skew.
 # The answer is read as the literal `true`/`false`: a jq that cannot evaluate refuses, never acquits.
@@ -2355,8 +2355,8 @@ SUBJ_SET=""; SUBJ_SECTIONED=""; SUBJ_OUTSIDE=""
 if [ "$SUBJMODE" = 1 ]; then
   SUBJ_REC="${SHARD_DIR}/.subject"
   if [ -n "$REPDIR" ]; then
-    _rd="$(phys "$REPDIR")" || die "the repair dir ${REPDIR} does not exist"
-    _sd="$(phys "$SHARD_DIR")" || die "the repair dir ${SHARD_DIR} does not exist"
+    _rd="$(phys "$REPDIR")" || die "the repair dir ${REPDIR} does not exist; pass the shard dir the repair round was split into"
+    _sd="$(phys "$SHARD_DIR")" || die "the repair dir ${SHARD_DIR} does not exist; check --sprint, --artifact and --pass name the round that was split"
     [ "$_rd" = "$_sd" ] || die "the repair dir ${REPDIR} is not ${SHARD_DIR}, the one --subject/--pass name"
   fi
   [ -f "$SUBJ_REC" ] || die "no subject split record at ${SUBJ_REC}; run partition-subject.sh --split ${SPRINT} ${SHARD_DIR} before dispatching the remediators"
@@ -2367,7 +2367,7 @@ if [ "$SUBJMODE" = 1 ]; then
   # computed exactly as below; the ledger spells the same paths from the state dir's BASENAME. The
   # two differ for a nested state dir, so the recorded spelling is compared as recorded and every
   # path that meets the ledger is converted once, by to_ledger.
-  _rootp="$(cd "$JR_ROOT" 2>/dev/null && pwd -P)" || die "the project root ${JR_ROOT} does not exist"
+  _rootp="$(cd "$JR_ROOT" 2>/dev/null && pwd -P)" || die "the project root ${JR_ROOT} does not exist; set AI_DLC_PROJECT_ROOT to the repo root"
   case "$_STATE_DIR" in
     /*) _sdp="$(cd "$_STATE_DIR" 2>/dev/null && pwd -P)" || die "the state dir ${_STATE_DIR} does not exist"
         case "$_sdp" in "$_rootp"/*) SREL="${_sdp#"$_rootp"/}" ;; *) die "the state dir ${_STATE_DIR} is not under the project root ${_rootp}" ;; esac ;;
@@ -2395,7 +2395,7 @@ if [ "$SUBJMODE" = 1 ]; then
   SUBJ_OUTSIDE="$(awk 'FILENAME == ARGV[1] { split($0, c, "\t"); if (c[1] == "part") h[c[4]] = 1; next }
     /REQUIREMENTS_SUBJECT v1/ { inb = 1; next } /REQUIREMENTS_SUBJECT_END/ { inb = 0 }
     inb && /^file: / && !($3 in h) { print $3 }' "$SUBJ_REC" "${JR_ROOT}/${_srm}" | to_ledger)"
-  [ -n "$SUBJ_SET" ] || die "${SUBJ_REC} lists no part"
+  [ -n "$SUBJ_SET" ] || die "${SUBJ_REC} lists no part; run partition-subject.sh --split ${SPRINT} ${SHARD_DIR} again before dispatching the remediators"
   APATH="${STATE_NAME}"
 elif [ "$DOCMODE" = 1 ]; then
   # The section copies are the file set, in the ledger's spelling.
@@ -2404,13 +2404,13 @@ elif [ "$DOCMODE" = 1 ]; then
   [ -f "$PARTITION" ] || die "partition-document.sh is not beside this script (${PARTITION}); reinstall ai-dlc"
   [ -f "$MANIFEST" ] || die "no split manifest at ${MANIFEST}; run partition-document.sh --split <doc> ${SHARD_DIR} before dispatching the section remediators"
   case "$DOCUMENT" in /*) ;; *) DOCUMENT="${JR_ROOT}/${DOCUMENT}" ;; esac
-  [ -f "$DOCUMENT" ] || die "--document ${DOCUMENT} is not a file"
+  [ -f "$DOCUMENT" ] || die "--document ${DOCUMENT} is not a file; pass the document partition-document.sh --split was given"
   DOC_ABS="$(phys "$DOCUMENT")" || die "cannot resolve --document ${DOCUMENT}"
   MF_DOC="$(awk -F'\t' '$1 == "document" { print $2; exit }' "$MANIFEST")"
   [ "$DOC_ABS" = "$MF_DOC" ] || die "--document ${DOC_ABS} is not the document ${MANIFEST} was split from (${MF_DOC:-none recorded})"
   if [ -n "$REPDIR" ]; then
-    _rd="$(phys "$REPDIR")" || die "the repair dir ${REPDIR} does not exist"
-    _sd="$(phys "$SHARD_DIR")" || die "the repair dir ${SHARD_DIR} does not exist"
+    _rd="$(phys "$REPDIR")" || die "the repair dir ${REPDIR} does not exist; pass the shard dir the repair round was split into"
+    _sd="$(phys "$SHARD_DIR")" || die "the repair dir ${SHARD_DIR} does not exist; check --sprint, --artifact and --pass name the round that was split"
     [ "$_rd" = "$_sd" ] || die "the repair dir ${REPDIR} is not ${SHARD_DIR}, the one --sprint/--artifact/--pass name"
   fi
 else
@@ -2427,7 +2427,7 @@ for p in "$SHARD_DIR"/*.md; do
 "
 done
 PARTS="$(printf '%s' "$PARTS" | sort)"
-[ -n "$PARTS" ] || die "no shard records at ${SHARD_DIR}/*.md"
+[ -n "$PARTS" ] || die "no shard records at ${SHARD_DIR}/*.md; check --sprint, --artifact and --pass name the round the remediators wrote to"
 
 # --- THE CONTENT SEAL (BL-530): a part record or section copy amended after its last sealed write is
 # refused. `content-seal.sh`, beside this script, owns the sealed set, the row and the comparison; this

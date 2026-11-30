@@ -244,6 +244,24 @@ expect deny  "$PLAIN" "$(jx mcp__context-mode__ctx_execute .claude/team-roles/re
 expect allow "$PLAIN" "$(jx mcp__other__ctx_execute .claude/team-roles/remediator.md)" \
   "mcp__other__ctx_execute (another server) with file= a role file → allow"
 
+# --- Assertion 9f: a ctx_* call RUNNING look.sh is a protected read ----------
+# look.sh prints story files and the gate log while naming no protected path. A ctx_execute whose
+# code runs it is denied with a native-Bash remedy; its twin one token apart (outlook.sh) is
+# allowed; native Bash running look.sh is allowed; the batch arm finds it in a newline-led command.
+jxc() { jq -nc --arg t "$1" --arg c "$2" '{tool_name:$t, tool_input:{language:"shell", code:$c}}'; }
+OUTL="$(raw "$PLAIN" "$(jxc mcp__plugin_context-mode_context-mode__ctx_execute 'bash scripts/ai-dlc/look.sh story s1-x')")"
+if grep -q '"permissionDecision": *"deny"' <<<"$OUTL" && grep -q 'run it via native Bash' <<<"$OUTL"; then
+  ok "ctx_execute code running look.sh → deny, remedy names native Bash"
+else
+  bad "ctx_execute code running look.sh was not denied with the native-Bash remedy: ${OUTL:-<allow>}"
+fi
+expect allow "$PLAIN" "$(jxc mcp__plugin_context-mode_context-mode__ctx_execute 'bash scripts/ai-dlc/outlook.sh story s1-x')" \
+  "ctx_execute code running outlook.sh (look.sh is not its own token) → allow"
+expect allow "$PLAIN" "$(jq -nc '{tool_name:"Bash", tool_input:{command:"bash scripts/ai-dlc/look.sh story s1-x"}}')" \
+  "native Bash running look.sh → allow"
+expect deny  "$PLAIN" "$(jb "$(printf 'cd x\nbash scripts/ai-dlc/look.sh gate s1-x')")" \
+  "ctx_batch_execute command running look.sh after a newline → deny"
+
 # --- Assertion 10: a MALFORMED layer file fails CLOSED ----------------------
 expect deny "$BROKEN" "$(jf _bmad-output/planning-artifacts/prd.md)" \
   "malformed layer file → deny even an unprotected path (fail closed)"

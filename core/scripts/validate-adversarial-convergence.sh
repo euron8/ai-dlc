@@ -148,8 +148,8 @@ while [ $# -gt 0 ]; do
         case "$_ac_a" in K|K2|K3|L|H|J2|J3|P1J) ;; *) echo "--arms: unknown arm '$_ac_a' (known: K,K2,K3,L,H,J2,J3)" >&2; exit 1 ;; esac
       done
       shift 2 ;;
-    -h|--help) sed -n '2,80p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    -*) echo "unknown argument: $1" >&2; exit 1 ;;
+    -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -*) echo "unknown argument: $1 (see --help)" >&2; exit 1 ;;
     *) FILES+=("$1"); shift ;;
   esac
 done
@@ -223,7 +223,8 @@ if [ "${#FILES[@]}" -eq 0 ]; then
   fi
   echo "FAIL: no adversarial pass artifacts resolved."
   if [ -n "$SERIES_PREFIX" ]; then
-    echo "      --series '$SERIES_PREFIX' matched nothing."
+    echo "      --series '$SERIES_PREFIX' matched nothing; pass the path prefix the pass files share, ending"
+    echo "      before the pass number (see --help), or list the pass files themselves."
   else
     echo "      pass --series <path-prefix> or an explicit file list."
   fi

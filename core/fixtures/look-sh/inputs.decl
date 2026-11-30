@@ -1,0 +1,14 @@
+!core/scripts/look.sh
+# The libraries run.sh sources: plain reads, not `!` rows (P1 would read a `!` .sh as an unpaired in-process pass).
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/world.sh
+core/fixtures/lib/mutant.sh
+# The readers look.sh calls as programs, the way it ships, and the files they load; the protected-set library the
+# world copies; show-cites.sh, which the `script` cell reads.
+core/scripts/sprint-status.sh
+core/schemas/sprint-status.json
+core/scripts/wait-for-deliverable.sh
+core/scripts/gate-slice.sh
+core/scripts/show-cites.sh
+core/hooks/ai-dlc-protected-set.sh

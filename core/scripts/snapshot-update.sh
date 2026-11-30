@@ -351,10 +351,10 @@ while [ $# -gt 0 ]; do
     *)              refuse "unknown argument '$1'; the ops are: $(sed -n 's/^#   \(--[a-z-]*\).*/\1/p' "${BASH_SOURCE[0]}" | tr '\n' ' ')" ;;
   esac
 done
-[ "$nops" -gt 0 ] || refuse "no op given"
+[ "$nops" -gt 0 ] || refuse "no op given; pass at least one op (see --help)"
 [ -n "$SNAP" ] || SNAP="${SU_ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md"
 if [ ! -f "$SNAP" ]; then
-  [ "$FIRSTOP" = init ] || refuse "no snapshot at $SNAP"
+  [ "$FIRSTOP" = init ] || refuse "no snapshot at $SNAP; pass --snapshot <path> naming the existing snapshot, or make --init the first op to create it"
 fi
 
 # The seven names, their order, the In-Flight header and the allowlist's first half come from the
@@ -362,7 +362,7 @@ fi
 [ "$NEEDSKEL" = 0 ] || SU_SKEL="$(render_skeleton x 0)"
 
 VALIDATOR="$SU_SELF_DIR/validate-artifact-budget.sh"
-[ -f "$VALIDATOR" ] || refuse "validate-artifact-budget.sh is not beside this program ($SU_SELF_DIR), so the stamp check cannot run"
+[ -f "$VALIDATOR" ] || refuse "validate-artifact-budget.sh is not beside this program ($SU_SELF_DIR), so the stamp check cannot run; reinstall ai-dlc"
 
 SDIR="$(cd "$(dirname "$SNAP")" && pwd)" || refuse "cannot enter $(dirname "$SNAP")"
 CAND="$SDIR/.pipeline-snapshot.md.candidate.$$"
@@ -805,11 +805,11 @@ while IFS="$US" read -r op a b c; do
   rc=$?
   case "$rc" in
     0) mv "$CAND.next" "$CAND" ;;
-    3) rm -f "$CAND.next"; refuse "--$op '$a': no line matches" ;;
+    3) rm -f "$CAND.next"; refuse "--$op '$a': no line matches; pass a substring of the target line (a bullet is matched on its first line only)" ;;
     4) rm -f "$CAND.next"; refuse "--$op '$a': more than one line matches; name it exactly" ;;
-    5) rm -f "$CAND.next"; refuse "--$op: cell count differs from the In-Flight Teammates header" ;;
+    5) rm -f "$CAND.next"; refuse "--$op: cell count differs from the In-Flight Teammates header; pass one cell per header column, separated by |" ;;
     7) rm -f "$CAND.next"; refuse "--$op: the shape above is refused" ;;
-    *) rm -f "$CAND.next"; refuse "--$op: the snapshot has no section for it (rc $rc)" ;;
+    *) rm -f "$CAND.next"; refuse "--$op: the snapshot has no section for it (rc $rc); check the heading named, or add the section first with --section-add <heading>" ;;
   esac
 done < "$OPS"
 

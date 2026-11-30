@@ -138,7 +138,8 @@ ${2:-}"; shift 2 ;;
     --findings) SFIND="${2:-}"; shift 2 ;;
     --subject) SSUBJ="$SSUBJ
 ${2:-}"; shift 2 ;;
-    *) echo "gen-round-briefs: unknown argument '$1'" >&2; exit 2 ;;
+    -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]:-$0}"; exit 0 ;;
+    *) echo "gen-round-briefs: unknown argument '$1' (see --help)" >&2; exit 2 ;;
   esac
 done
 grb_die() { echo "gen-round-briefs: $1" >&2; exit "${2:-2}"; }
@@ -148,18 +149,18 @@ case "$AXIS" in files|sections) ;; *) grb_die "--axis must be files or sections"
 case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac
 case "$PASS" in ''|*[!0-9]*) grb_die "--pass <M> is required and numeric" ;; esac
 [ -n "$ART" ] && [ -n "$SDIR" ] && [ -n "$OUTD" ] || grb_die "--artifact, --shard-dir and --out-dir are required"
-[ -f "$MAP" ] || grb_die "--map '$MAP' is not a file"
+[ -f "$MAP" ] || grb_die "--map '$MAP' is not a file; pass the map merge-adversarial-shards.sh --map <shard dir> (files axis) or partition-document.sh --map (sections axis) printed"
 [ -n "$ROLE" ] || { [ "$KIND" = adv ] && ROLE=".claude/team-roles/adversary.md" || ROLE=".claude/team-roles/remediator.md"; }
 if [ "$KIND" = adv ]; then
-  [ -f "$FOCUS" ] || grb_die "--focus FILE is required for a $ROUND round"
-  [ -f "$ROLE" ] || grb_die "--role-file '$ROLE' is not a file"
-  [ "$ROUND" != elicitation ] || [ -f "$PROCF" ] || grb_die "--procedures-file '$PROCF' is not a file"
+  [ -f "$FOCUS" ] || grb_die "--focus FILE is required for a $ROUND round; write the round's declared focus to a file and pass it"
+  [ -f "$ROLE" ] || grb_die "--role-file '$ROLE' is not a file; run from the project root, where .claude/team-roles/ resolves, or pass --role-file <path>"
+  [ "$ROUND" != elicitation ] || [ -f "$PROCF" ] || grb_die "--procedures-file '$PROCF' is not a file; run from the project root, where .claude/skills/ai-dlc/steps/ resolves, or pass --procedures-file <path>"
 else
-  [ -d "$FIND" ] || grb_die "--findings-dir DIR is required for a repair round"
+  [ -d "$FIND" ] || grb_die "--findings-dir DIR is required for a repair round; pass the directory holding <ordinal>.txt finding tokens per shard"
 fi
-[ -z "$PLANF" ] || [ "$KIND" = rep ] || grb_die "--plan-file belongs to a repair round"
-if [ "$AXIS" = files ]; then [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis"; else [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis"; fi
-mkdir -p "$OUTD" || grb_die "cannot create $OUTD"
+[ -z "$PLANF" ] || [ "$KIND" = rep ] || grb_die "--plan-file belongs to a repair round; drop it, or pass --round repair"
+if [ "$AXIS" = files ]; then [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis; pass the directory the map's basenames live in (stories/)"; else [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis; pass the document the map was partitioned from"; fi
+mkdir -p "$OUTD" || grb_die "cannot create $OUTD; pass an --out-dir under a writable directory"
 ROLE_NAME="${ROLE##*/}"; ROLE_NAME="${ROLE_NAME%.md}"
 ROLE_SENT=1
 if [ "$ROLE" = ".claude/team-roles/$ROLE_NAME.md" ]; then
@@ -182,9 +183,9 @@ grb_keep_sent() { # $1 brief file, $2 the sentence
 # The map: ordinals in file order, K = their count; ordinals must be unique.
 ORD="$(awk -F'\t' 'NF >= 2 && $1 != "" { print $1 }' "$MAP")"
 K="$(printf '%s\n' "$ORD" | grep -c .)" || K=0
-[ "$K" -gt 0 ] || grb_die "--map $MAP has no row" 3
+[ "$K" -gt 0 ] || grb_die "--map $MAP has no row; regenerate it with merge-adversarial-shards.sh --map <shard dir> or partition-document.sh --map" 3
 dup="$(printf '%s\n' "$ORD" | sort | uniq -d | head -1)"
-[ -z "$dup" ] || grb_die "--map $MAP repeats ordinal $dup" 3
+[ -z "$dup" ] || grb_die "--map $MAP repeats ordinal $dup; regenerate it with merge-adversarial-shards.sh --map <shard dir> or partition-document.sh --map" 3
 ALLORD="$(printf '%s\n' "$ORD" | paste -sd, - | sed 's/,/, /g')"
 # The cross shard line's cover is POSITIONAL, 1..K (rule-28 <ordinals>); a derived map's own ordinals are not.
 COVER=""; i=1
@@ -194,10 +195,10 @@ PROV=""; METHOD=""
 if [ "$KIND" = adv ]; then
   if [ "$ROUND" = elicitation ]; then PREG="elicitation"; PSRC="$PROCF"; else PREG="adversary-pass"; PSRC="$ROLE"; fi
   PROV="$(awk -v r="<!-- BEGIN GENERATED: provenance-block/$PREG " 'index($0, r) == 1 { on = 1 } on { print } /<!-- END GENERATED: provenance-block/ { if (on) exit }' "$PSRC")"
-  case "$PROV" in *"SKILL_INVOCATION_PROVENANCE v1"*"<!-- END GENERATED"*) ;; *) grb_die "no generated provenance-block/$PREG region in $PSRC" 3 ;; esac
+  case "$PROV" in *"SKILL_INVOCATION_PROVENANCE v1"*"<!-- END GENERATED"*) ;; *) grb_die "no generated provenance-block/$PREG region in $PSRC; reinstall ai-dlc, or render it with sync-taught-schema.sh" 3 ;; esac
   if [ "$ROUND" = elicitation ]; then
     ESKILL="$(printf '%s\n' "$PROV" | sed -n 's/^skill:[[:space:]]*\([^[:space:]#]*\).*/\1/p' | head -1)"
-    [ -n "$ESKILL" ] || grb_die "the provenance-block/elicitation region in $PSRC names no skill" 3
+    [ -n "$ESKILL" ] || grb_die "the provenance-block/elicitation region in $PSRC names no skill; reinstall ai-dlc, or render it with sync-taught-schema.sh" 3
     METHOD="Method: invoke \`/$ESKILL\` with the Skill tool, scoped to your part; it supplies the method. Record findings and edit nothing."
   fi
   FOCUS_TXT="$(cat "$FOCUS")"
@@ -276,13 +277,13 @@ fi
 
 if [ -n "$PLANF" ]; then
   # The CROSS NOTE for the lane and fan-in briefs: name, pass and path copied from the parallel join's plan, never inferred.
-  [ -f "$PLANF" ] || grb_die "--plan-file '$PLANF' is not a file"
+  [ -f "$PLANF" ] || grb_die "--plan-file '$PLANF' is not a file; pass the PLAN-FILE: path the parallel join printed (<shard dir>/.join-plan)"
   LA="$(awk '$1 == "LANE-ARTIFACT:" && $3 == "--pass" && NF == 4 { print $2 " " $4; exit }' "$PLANF")"
   [ -n "$LA" ] || grb_die "--plan-file $PLANF has no 'LANE-ARTIFACT: <name> --pass <M>' line (a lane round's own join or a record-mode join opens no lane round)" 3
   LNAME="${LA% *}"; LPASS="${LA#* }"
-  case "$LPASS" in ''|*[!0-9]*) grb_die "--plan-file $PLANF: LANE-ARTIFACT pass '$LPASS' is not numeric" 3 ;; esac
+  case "$LPASS" in ''|*[!0-9]*) grb_die "--plan-file $PLANF: LANE-ARTIFACT pass '$LPASS' is not numeric; pass the .join-plan the parallel join wrote, unedited" 3 ;; esac
   LPATH="$(awk '$1 == "LANE-ARTIFACT-PATH:" { print $2; exit }' "$PLANF")"
-  [ -s "$FIND/cross.txt" ] || grb_die "no cross shard findings: $FIND/cross.txt is absent or empty" 3
+  [ -s "$FIND/cross.txt" ] || grb_die "no cross shard findings: $FIND/cross.txt is absent or empty; a round with no cross findings needs no --plan-file run" 3
   # EXACTLY ONE OWNER: every cross.txt token must be the key of exactly one CROSS item of the plan (a LANE-ITEM or a FANIN line),
   # compared by `<file>.md#<id>` so a bare route key and a path-qualified token are one finding.
   OWN="$(awk '$1 == "LANE-ITEM:" && $3 == "CROSS:" { print $4 } $1 == "FANIN:" && $2 == "CROSS:" { print $3 }' "$PLANF" | sed 's@.*/@@')"
@@ -348,15 +349,15 @@ else
     grb_keep_sent "$OUTD/$o.brief" "$REP_FULL"
     PATHS="$PATHS $SDIR/$o.md"; n=$((n + 1))
   done < "$MAP"
-  [ "$n" -gt 0 ] || grb_die "no shard has a findings file under $FIND" 3
+  [ "$n" -gt 0 ] || grb_die "no shard has a findings file under $FIND; write <ordinal>.txt for each shard with findings, then rerun" 3
   FLAG=""
   if [ -s "$FIND/cross.txt" ]; then
     # The cross findings are never a part of this join: each becomes a `serial` row of the route file (join header 4d) with files `-`
     # unless the lead's own row already names the finding, so the join deals it to exactly one lane or to the fan-in.
     RF="$SDIR/.findings-partition"; RADD=0
-    mkdir -p "$SDIR" || grb_die "cannot create $SDIR" 2
-    if [ -f "$RF" ]; then [ "$(sed -n 1p "$RF")" = "# findings-partition v1" ] || grb_die "$RF exists and is not a findings-partition v1 file" 3
-    else printf '# findings-partition v1\n' > "$RF" || grb_die "cannot write $RF" 2; fi
+    mkdir -p "$SDIR" || grb_die "cannot create $SDIR; pass a --shard-dir under a writable directory" 2
+    if [ -f "$RF" ]; then [ "$(sed -n 1p "$RF")" = "# findings-partition v1" ] || grb_die "$RF exists and is not a findings-partition v1 file; its first line must read '# findings-partition v1'; fix the route file's header, or move it aside and rerun" 3
+    else printf '# findings-partition v1\n' > "$RF" || grb_die "cannot write $RF; make --shard-dir writable and rerun" 2; fi
     while IFS= read -r ln; do
       tok="${ln%% *}"; [ -n "$tok" ] || continue
       tb="${tok##*/}"
