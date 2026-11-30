@@ -316,7 +316,7 @@ def check_types(text, gts):
         for nl in lines[i + 1:]:
             if not nl.strip():
                 continue
-            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nl)
+            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nl.lstrip())
             if mm:
                 out[m.group(1)] = [t.strip() for t in mm.group(1).split(",") if t.strip()]
             break

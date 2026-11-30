@@ -701,6 +701,19 @@ fi
 #                    the state dir, arms, and writes the breadcrumb there (and none under _bmad-output);
 #                    the compelled Read keeps N and consumes it; a whole Read of code-review closes N
 #   sub-forced       as forced, a teammate's PostToolUse on the forced Read lands before the lead's
+#   chunk-close      recover-gate arms S's read-intent record on a whole Read of dev-story (the denied
+#                    attempt), then S's executed chunks 1-2 and 3 complete it -> closed, LEFT, one note
+#   chunk-forced     as chunk-close, with `.recover-satisfied` naming dev-story before the first chunk (the
+#                    producer's form; a narrowed mandate needs a Resume table, so it is seeded) -> the
+#                    forced chunk drops the record, and the last chunk keeps N
+#   chunk-only       no whole-Read attempt: S's executed chunks 1-2 and 3 of dev-story -> the first arms
+#                    the record (no hint), the last closes N, LEFT, one note
+#   snapchunk        the recover hook (compact, marker naming dev-story), recover-gate PreToolUse on S's
+#                    chunk 1-3 of dev-story at stage snapshot (allowed, no breadcrumb), then that chunk's
+#                    PostToolUse -> no record armed, N kept
+#   stale            N closed; recover-gate arms dev-story's record, S reads chunk 1-2, whole-reads
+#                    create-story (STEP, which drops the dev-story record), `open` N, then one tail
+#                    chunk of dev-story -> kept
 #   new-session      session T whole-reads dev-story -> kept (STEP is bound to S)
 #   rebind           T whole-reads create-story (rebinds), then dev-story -> closed
 #   return-own       TL, `record` at N, then a whole Read of create-story (the gate's own step) keeps N
@@ -762,6 +775,16 @@ if [ -z "$_G3_SKIP" ]; then
       "$3" "$1" "$2" "${4:-}" "$a" \
       | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
   }
+  g3_ch() { # g3_ch <dir> <step> <start> <num> -> session S's executed chunk (totalLines 4: the 3-line file plus one trailing empty line)
+    printf '{"session_id":"S","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md","offset":%s,"limit":%s},"tool_response":{"type":"text","file":{"filePath":"x","content":"x","startLine":%s,"numLines":%s,"totalLines":4}}}' \
+      "$1" "$2" "$3" "$4" "$3" "$4" \
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
+  }
+  g3_ri() { # g3_ri <dir> -> y when session S's lead read-intent record of a step file stands
+    local f v=n
+    for f in "$1/_bmad-output/.read-intent/S__lead__"*steps_*; do [ -f "$f" ] && v=y; done
+    printf '%s' "$v"
+  }
   g3_pre() { # g3_pre <dir> <abs path> [extra tool_input] -- recover-gate's PreToolUse on session S's Read
     printf '{"session_id":"S","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"%s"%s}}' "$2" "${3:-}" \
       | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-recover-gate.sh" >/dev/null 2>&1
@@ -819,7 +842,7 @@ if [ -z "$_G3_SKIP" ]; then
     bad "g3-seed: templates read [$_g3_t0 -> $_g3_tl], expected [OyLnJ0Screate-story.S -> OnLyJ1Sdev-story.S] -- every world below copies them"
   fi
 
-  G3_WORLDS="leave left-compact-twice own gv route handoff under slice sub nostep nodir forced forced-offset1 forced-noopen forced-statedir backstop-left sub-forced new-session rebind return return-own return-done other transition-close close-clears"
+  G3_WORLDS="leave left-compact-twice own gv route handoff under slice sub nostep nodir forced forced-offset1 forced-noopen forced-statedir backstop-left sub-forced chunk-close chunk-forced chunk-only snapchunk stale new-session rebind return return-own return-done other transition-close close-clears"
   g3_battery() { # g3_battery <hed> <ckpt> <recover> <tag> <world...> -> "<world>=<token> ..."
     local hed="$1" ck="$2" rec="$3" tag="$4" w d o t ex out=""; shift 4
     for w in "$@"; do
@@ -886,6 +909,34 @@ if [ -z "$_G3_SKIP" ]; then
           t="$t/B$([ -f "$d/state/.recover-satisfied" ] && echo y || echo n)$([ -f "$d/_bmad-output/.recover-satisfied" ] && echo y || echo n)"
           t="$t/$(g3_st "$d" "$(g3_rd "$d" dev-story S)")/b$(g3_bc "$d")"
           t="$t/$(g3_st "$d" "$(g3_rd "$d" code-review S)" code-review)" ;;
+        chunk-close|chunk-forced)
+          cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
+          g3_pre "$d" "$d/.claude/skills/ai-dlc/steps/dev-story.md"
+          t="R$(g3_ri "$d")"
+          [ "$w" = chunk-forced ] && printf 'step_file=.claude/skills/ai-dlc/steps/dev-story.md\n' > "$d/_bmad-output/.recover-satisfied"
+          g3_ch "$d" dev-story 1 2 >/dev/null
+          t="$t/$(g3_ol "$d")R$(g3_ri "$d")b$(g3_bc "$d")"
+          t="$t/$(g3_st "$d" "$(g3_ch "$d" dev-story 3 1)")" ;;
+        chunk-only)
+          cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
+          t="$(g3_st "$d" "$(g3_ch "$d" dev-story 1 2)")R$(g3_ri "$d")"
+          t="$t/$(g3_st "$d" "$(g3_ch "$d" dev-story 3 1)")" ;;
+        snapchunk)
+          cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
+          t="$(g3_fire "$d")"
+          g3_pre "$d" "$d/.claude/skills/ai-dlc/steps/dev-story.md" ',"offset":1,"limit":3'
+          t="$t/B$(g3_bc "$d")"
+          t="$t/$(g3_st "$d" "$(g3_ch "$d" dev-story 1 3)")R$(g3_ri "$d")" ;;
+        stale)
+          cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
+          g3_ck "$d" --nonce "$_g3N" close
+          g3_pre "$d" "$d/.claude/skills/ai-dlc/steps/dev-story.md"
+          g3_ch "$d" dev-story 1 2 >/dev/null
+          t="R$(g3_ri "$d")"
+          g3_rd "$d" create-story S >/dev/null
+          t="$t/R$(g3_ri "$d")"
+          g3_ck "$d" --nonce "$_g3N" open
+          t="$t/$(g3_st "$d" "$(g3_ch "$d" dev-story 3 1)")" ;;
         new-session) t="$(g3_st "$d" "$(g3_rd "$d" dev-story T)")" ;;
         rebind)
           t="$(g3_st "$d" "$(g3_rd "$d" create-story T)")"
@@ -929,6 +980,11 @@ if [ -z "$_G3_SKIP" ]; then
       backstop-left) echo "NyRn/Lcreate-storynoted/NnRn/OyLn|the recover hook's transcript backstop closed a gate the lead left, wrote LEFT already noted, a second recovery emits no note, and a record at N re-opens N" ;;
       forced-statedir) echo "NnRy/Byn/OyLnJ0Screate-story.S/bn/OnLyJ1Scode-review.S|under AI_DLC_STATE_DIR recover-gate arms on the marker under the state dir and writes the breadcrumb there, the entry hook keeps N on the compelled Read and consumes it, and a whole Read of code-review closes N" ;;
       sub-forced) echo "NnRy/By/OyLnJ0Screate-story.S/by/OyLnJ0Screate-story.S/bn|a teammate's Read leaves the breadcrumb and N in place for the lead's compelled Read, which then consumes it" ;;
+      chunk-close) echo "Ry/OyLnRybn/OnLyJ1Sdev-story.S|after recover-gate armed S's read-intent record on a whole Read of dev-story, S's executed chunks to the end close N, write LEFT and print one note" ;;
+      chunk-forced) echo "Ry/OyLnRnbn/OyLnJ0Screate-story.S|a forced chunk of dev-story consumes the breadcrumb and drops S's read-intent record, so S's later chunks to the end keep N open" ;;
+      chunk-only) echo "OyLnJ0Screate-story.SRy/OnLyJ1Sdev-story.S|with no whole-Read attempt, S's executed chunk of dev-story from line 1 arms a read-intent record and prints no hint, and S's chunk to the end closes N, writes LEFT and prints one note" ;;
+      snapchunk) echo "NnRy/Bn/OyLnJ0Screate-story.SRn|after a compaction whose marker names dev-story, S's chunk 1-3 of dev-story at stage snapshot (allowed, no breadcrumb) arms no read-intent record and keeps N open" ;;
+      stale) echo "Ry/Rn/OyLnJ0Screate-story.S|a read-intent record of dev-story left partly read is dropped when S's whole Read of create-story records STEP, so after N opens one tail chunk of dev-story keeps N" ;;
       new-session) echo "OyLnJ0Screate-story.S|another session's whole Read of another step keeps N open" ;;
       rebind) echo "OyLnJ0Screate-story.T/OnLyJ1Sdev-story.T|session T's whole Read of the gate's step rebinds STEP to T, and T's whole Read of dev-story then closes N" ;;
       return-own) echo "OyLnJ0Screate-story.S/OnLyJ1Scode-review.S|after the leave and a record at N, STEP is back on the gate's own step: a whole re-read of create-story keeps N, and a whole Read of code-review closes it" ;;
@@ -949,10 +1005,10 @@ if [ -z "$_G3_SKIP" ]; then
       bad "g3-$_w: expected [${_wv%%|*}], got [$_wt]"
     fi
   done
-  if [ "$_g3_okn" -eq "$_g3_wn" ] && [ "$_g3_wn" -eq 25 ]; then
+  if [ "$_g3_okn" -eq "$_g3_wn" ] && [ "$_g3_wn" -eq 30 ]; then
     ok "g3-battery: all $_g3_wn worlds held under the shipped subjects"
   else
-    bad "g3-battery: $_g3_okn of $_g3_wn worlds held (25 declared)"
+    bad "g3-battery: $_g3_okn of $_g3_wn worlds held (30 declared)"
   fi
 else
   skip "g3: the next step's entry closes a gate the lead left, and a return re-opens it (BL-1009)" "$_G3_SKIP"

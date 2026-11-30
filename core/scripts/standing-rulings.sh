@@ -16,6 +16,7 @@
 # line follows `- ruling: `, further lines are indented two spaces (a blank line is two spaces).
 # The hash matches ai-dlc-answer-capture.sh exactly: printf '%s' of the answer with trailing newlines
 # stripped, sha256 hex.
+srul_main() {
 set -u
 
 # --- AI_DLC_ROOT ------------------------------------------------------------
@@ -301,3 +302,7 @@ case "$cmd" in
   *)
     echo "usage: standing-rulings.sh lookup <header> | check [record [history]] | grammar" >&2; exit 2 ;;
 esac
+}
+# Loadable: sourcing defines srul_main and runs nothing; run as a program, it runs srul_main.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+srul_main "$@"

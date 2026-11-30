@@ -423,7 +423,10 @@ times on first contact gets disabled and then catches nothing.
   `close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, one
   placed before `GATE_TYPES`, one with a count other than `native` and an indented one each make that check alone a
   `FAIL` row of `gate-run.sh arms` at a gate type that selects it, citing `<entry>:<line>`; no other check and no other gate type is
-  affected. An armed id equal to a core row id exits 2.
+  affected. The exception: a `GATE_ARM` line, refused or armed, whose id equals a core row id exits 2. An indented
+  `<!-- GATE_TYPES` line is refused as `types-indented`, a `FAIL` row for that check at the gate types written on that line. An
+  extension script missing from an existing machinery home makes that check alone a `FAIL` row; a missing machinery home or a
+  missing core script exits 2.
 - **[LC-E20]** WARN — an entry whose body carries **no markdown heading at all** is reported as
   `EXTENSION-NO-HEADINGS`. Both absorption joins key on a heading — **[LC-E5]**/**[LC-E6]** on a
   numbered anchor, **[LC-E19]** on a prose title — so an entry carrying no heading this row can

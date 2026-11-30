@@ -5,3 +5,5 @@
 1 core/scripts/label-source-check.sh
 2 core/scripts/standing-rulings.sh
 3 inproc:core/scripts/label-source-check.sh
+# BL-878 item 7: standing-rulings.sh is asked in process too (sr_ip), once per cli cell's twin: grammar and check.
+2 inproc:core/scripts/standing-rulings.sh

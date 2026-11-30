@@ -19,6 +19,64 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1308.0] - 2026-11-30
+
+### standing-rulings.sh and render-brief.sh can be loaded in process; their behaviour as programs is unchanged (BL-878)
+
+- Both scripts now define `srul_main` and `rbf_main` and run them only when started as programs, so a consumer's tests can load them in process. Run as programs they behave byte for byte as before (a 23-case before/after differential matched in output, exit and rendered files). Their end-to-end test cells in dispatch-model-guard and label-source-check become two program-start cells each plus in-process cases.
+- Partial: BL-878 stays open; item 7 is done for these two scripts only.
+
+### One broken extension check no longer decides another check's gate result, or the whole gate (BL-1267 items 1-5, BL-1274)
+
+- A GATE_ARM line that is refused, with an id that is also a core row id, now stops the run with exit 2 and the core-row message, as an armed one already did. Before, it overwrote that core row's verdict with a FAIL and the wrong cause.
+- An indented `<!-- GATE_TYPES` line is now refused as `types-indented`: that check alone gets a FAIL row at the gate types written on the line. Before, the line was silently ignored and the check fell back to a lead row.
+- `validate-layer-entries.sh` check E14 now also sees an indented `<!-- GATE_TYPES` marker and reports it as a malformed marker (and, on a non-check entry, as a marker nothing reads). Before, E14 looked at column 0 only and an indented marker passed it.
+- `validate-gate-manifest.sh` now reads an indented `<!-- GATE_TYPES` marker by its own types, as `gate-slice.sh` does, so GM2 rejects a type with no manifest row there instead of the entry falling back to its `gate_types:`.
+- An extension script missing from an existing machinery home now makes that check alone a FAIL row. Before, it aborted the whole gate. A missing machinery home or a missing core script still stops the run with exit 2.
+- The extensions README names these cases beside the GATE_ARM rules.
+- The failing-line join in `gate_run.py` no longer collects `OVERRIDDEN` and `BLOCKED-` lines as failures.
+- BL-1267 items 4 and 5 are recorded, not built: Check 5j reads section 5 through its own pointer, so it is not a defect; armed extension rows printing first is presentation only; an armed id with a character outside `[A-Za-z0-9._-]` dies at arms time, loudly, and a re-run dies again. BL-1267 stays open on item 6 (the N8 NOTEs) and item 7 (the N7 NOTEs), on three missing fixture arms (an item-1 near-miss; a pin for an indented GATE_TYPES line with no GATE_ARM; a fixture arm for the E14 and manifest changes), and on two remaining whole-gate aborts (`build_argv` on a bad placeholder, `parse_native` on an undeclared GATE-ARM id); BL-1274 stays open on its other items.
+
+### Three checks that went silent or disagreed with themselves now judge their subject (BL-1268, items 1, 2, 3, 7)
+
+- The I79 resident-band check derives its band once, from byte offsets. A `### Rule` heading that straddles the cut counts in the band, and the band derivation runs once, so a straddling heading no longer makes the arm refuse with "band derivation disagrees with itself".
+- The I109 batch-fill check reads `+=`, `printf -v`, attached `printf -vNAME` and quoted `printf -v "NAME"` fills of a row variable, pins the row writer's tail to one newline variable that the file initialises, and requires whitespace before a trailing comment, so a second unbounded row or a command tail on the writer line is no longer missed. The entry's claim that `CB_ROWS` lives in `validate-enforcement-map.sh` was wrong; it is `core/scripts/validate-escalation-resolution.sh:620 "CB_ROWS"`, which still reads ok.
+- Check C1 of the fixture-invocations validator now judges the untagged starts of a bash subject that has no row (a `!` subject); before, such starts were skipped before reaching C1 and hid behind J6.
+- `fixture-ship-decl.md` now names `reconcile-pull-driver` and `reconcile-pull-driver-b` as known offenders owed conversion to in-process cells: they run `pull.sh` from a `cp -R` copy that the C arms' path match does not see, so they carry no `cells.decl` and no allowlist row. The arm that sees a subject started from a copy is not built; it would turn both fixtures red until they are converted.
+- BL-1268 stays open on items 4, 5, 6 and 8 and on that arm.
+
+### Retro Step 1's script and step text now say what the script writes; a failed retro-branch cut names the bookkeeping commit it left (BL-1274 item 7, BL-1189)
+
+- `retro-open.sh` and `steps/retro.md` Step 1 no longer claim the script writes no gate-log or escalation record. They now say what it does: it writes no snapshot, files no escalation (the Tier 1 filing on a `HARD_BLOCK` line is the lead's), writes state-dir files only through the bookkeeping commit (which commits every tracked change under the state dir, a gate-log change included), and carries sprint commits as they are, whatever files they touch.
+- When the retro branch cut fails after a bookkeeping commit was made, the `CARRY: HARD_BLOCK landing` line now names that commit and says it stays on the sprint branch; `steps/retro.md` says the same. The line prefix and exit code are unchanged.
+- No change was needed for graph's s324 retro carry refusal (`HARD_BLOCK conflict`): the current `retro-open.sh` already handles that case when the dirt is under the state dir, by committing it as one bookkeeping commit and carrying on (dirt outside the state dir still stops with `HARD_BLOCK dirty`); the refusal came from the unguarded checkout that 0.1294.0 removed. Which file was dirty at the s324 run cannot be recovered from graph's record.
+- Records: BL-1189's two stale "Owed: the Outcome measured: line" sentences are struck; BL-1274 records N4 and N5 corrected and N2 as accurate.
+
+### A lead that leaves a gate for a step file over 16 KiB now closes it, though context-mode denies the whole Read (BL-1212, partial)
+
+- For every consumer whose lead walks out of a gate. When a lead leaves a gate and then reads the next step file to its end in `offset`/`limit` chunks (context-mode refuses a whole Read of a file over 16 KiB, which is 13 of the 23 step files), the walked-out gate is now closed automatically, exactly as a whole Read would close it. This holds whether the lead first tried a whole Read or chunked from line 1, as `SKILL.md` and `route.md` instruct. Before this, a chunked read never closed the gate, so the gate stayed open.
+- Only chunks that actually executed are credited: a denied Read or an error-shaped result counts for nothing. A chunked read made while a post-compaction recovery is reading that same file arms nothing. A Read forced by post-compaction recovery never closes a gate, and a teammate's chunks still do nothing.
+- A read-intent record left over from an earlier partial read of a step cannot close a later gate: it is dropped when the lead moves on to another step.
+- The step-entry log now also records a chunked read of a step to its end, so the 13 large steps are logged when the lead enters them.
+- Not changed: a record armed before a compaction and then completed by a step chunk at recover-gate stage `snapshot` can still close the gate, the same as a whole small-file Read in that position before this release.
+- For ai-dlc maintainers: `gate-resume` gains five worlds: chunk-close, chunk-forced, chunk-only, stale, snapchunk.
+
+Not-discharged: PC-S323-CONTEXT-MODE-ONE-READ-CAP-DENIES-VERBATIM-LOAD-READS-OVER-16KIB-NO-ALLOWLIST-KNOB (mitigated, not discharged: context-mode still denies a whole Read over 16 KiB and needs an upstream allowlist or size setting)
+
+### The consumer pre-push's per-push cost roughly halved over s324; two follow-ups filed (BL-1167, BL-1276, BL-1277)
+
+- The consumer pre-push's per-push cost on graph roughly halved over s324 (median 163 s to 81 s), though the sprint's total push time rose with the number of pushes. On update pushes the fixture suite's time is real work on files each pull rewrites, so no skip on unchanged inputs was added. Two follow-ups are filed: five held-stale fixtures that re-run on every consumer push, and one fixture that goes red only under the pool. (BL-1167 landed; BL-1276, BL-1277 filed.)
+
+### Five efficiency entries close on their graph s324 outcome readings; eight more carry their s324 readings (BL-1166, BL-541, BL-512, BL-583, BL-1030; BL-804, BL-1005, BL-1175, BL-716, BL-819, BL-972, BL-847, BL-1186, BL-1265)
+
+Records only: `docs/backlog.md` and one committed analysis output. No code, step, role or fixture changes, so nothing a consumer installs moves.
+
+- Closed on the s324 reading each one owed: the dev's pre-reviewer before gate 1 (BL-1166: gate-1 passes per story 2.50 to 1.84); the serial remediator's completion join (BL-541: wakes per repair record 4.1 to 1.4); gate passes discarded for lead paperwork (BL-512: 0 lead-caused discards in 42 s324 verdicts, against 6 of 38 before; its counter output is committed as `docs/analysis/step-value-b256/bl512/count_discards.b273.out.txt`); the push suite's pole judgment and per-gate figures (BL-583, now read as a push-gate cost with no graph pipeline step); and the zero-seat gate-1 answer after a gate-3 rework (BL-1030, with its seat dollars and hours now measured per spawn).
+- BL-804's re-dispatch count meets its close condition (0 re-dispatches in 24 refusals where the before-rate predicts 4.8), but the entry carries no `Step:` field, so it gains one here and closes in a later release.
+- Progress readings on s324: BL-1005 (the five held p3 shards cost $6.73 and carried the one CRITICAL), BL-1175 (items 27 and 15 closed, item 6 read), BL-716 (the width-1 remediator tail fell, 8.55 h to 4.59 h; items 4 and 5 were not exercised), BL-819 (snapshot calls follow lead volume), BL-972 (one reserved decision decided instead of asked), BL-847 (the gate-2 mapping is adopted on 19 of 19 stories and the smoke leg is still blocked), BL-1186 (graph declares no suite-admission probe, so items 1 to 3 cannot be read there) and BL-1265 (items 9 and 10 read; no script changed).
+- BL-512's batch 261 verdict paragraph no longer opens with `Verdict:`, which the efficiency arms read as the entry's field; stale `path:N` citations in the changed entries are re-pointed to the lines that hold their phrases.
+- One new backlog entry: BL-1278 (the efficiency receipts check reads a date range as a before-and-after figure pair, and judges only the first pair it finds).
+
 ## [0.1307.0] - 2026-11-30
 
 ### The readopt check no longer reports adopted text as unadopted when a core line carries an inline comment (BL-1275)
@@ -26,7 +84,6 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
 - For a consumer running the readopt check (`--check` or `--stamp readopt`): the check already dropped inline `<!-- ... -->` comments from the override body but not from core, so a core line ending in a comment never matched the body line that carried it and was reported as UNADOPTED-CORE-TEXT. Core now gets the same strip, and that false report (report-only, exit 0) is gone. Source: `PC-S324-READOPT-UNADOPTED-CORE-TEXT-FALSE-POSITIVE-ON-INLINE-HTML-COMMENTS`.
 - A `<!--` inside a backtick code span closed on the same line is not a comment. Core names required markers that way (for example `<!-- retro-commentary-amendment s<N> -->`), so they are kept, and a body that teaches a marker upstream has renamed now reads STALE.
 - Three cases that used to read OK are now reported STALE, so `--check` and `--stamp readopt` refuse (exit 1): (a) the override body still carries a core line that ended in an inline comment and that upstream has since rewritten or removed; (b) the body still teaches a marker name written in a backtick code span (for example `<!-- retro-commentary-amendment s<N> -->`) that upstream has renamed; (c) the body contains a lone `<!--` inside a code span: it used to hide every body line after it up to the next `-->`, and those lines are now checked, so a stale one among them is reported. Comment-only core lines leave both reports. Measured against the graph consumer: its installed copy equals origin/main's, and all 8 of its overrides read OK, exit 0, before and after, so its next pull is not refused by this.
-
 ## [0.1306.0] - 2026-11-30
 
 ### An edit to look.sh or validate-spec-shape.sh now re-runs the fixtures that read them; batch 273 close records (BL-878, BL-1267..BL-1274)

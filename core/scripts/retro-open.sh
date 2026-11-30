@@ -11,8 +11,11 @@
 #       moved; ON-DISK then DIRTY lines name the paths) or `HARD_BLOCK landing` (the bookkeeping
 #       commit or the retro branch cut failed; no pick ran); 3 `HARD_BLOCK unresolved`,
 #       `underivable` or `conflict`; 64 bad usage.
-# It writes no snapshot, gate-log or escalation record: the retro step-entry snapshot write is the
-# step prose's first action, and the Tier 1 HARD_BLOCK escalation on a HARD_BLOCK line is the lead's.
+# It writes no snapshot (the retro step-entry snapshot write is the step prose's first action) and
+# files no escalation (the Tier 1 HARD_BLOCK filing on a HARD_BLOCK line is the lead's). It writes
+# state-dir files only through the BOOKKEEPING commit, which commits every tracked change under the
+# state dir, a gate-log change included. The carry moves sprint commits as they are, whatever files
+# they touch.
 # Runs from inside the repository (cwd); it locates no sibling file.
 SPRINT_BRANCH="${1:-}"; SPRINT_N="${2:-}"
 case "$SPRINT_N" in ''|*[!0-9]*) echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64 ;; esac
@@ -48,7 +51,7 @@ if [ -n "$TRUNK_HOLD" ]; then
   grep '^DIRTY ' <<<"$TRUNK_HOLD"
   exit 2
 fi
-SD_DIRT=""; BK_PRE=""
+SD_DIRT=""; BK_PRE=""; BK=""
 [ -n "$SDX" ] && SD_DIRT="$( cd "$TOP" && { git diff --name-only --ignore-submodules HEAD -- "$SD/"
                             git diff --cached --name-only --ignore-submodules HEAD -- "$SD/"; } | sort -u )"
 if [ -n "$SD_DIRT" ]; then
@@ -67,7 +70,8 @@ if [ -n "$SD_DIRT" ]; then
 fi
 SPRINT_TIP="$(git rev-parse --verify -q "${SPRINT_BRANCH}^{commit}")"
 if ! git checkout -b "ai-dlc/retro/sprint-${SPRINT_N}" origin/main; then
-  echo "CARRY: HARD_BLOCK landing — git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main failed; HEAD is still $(git symbolic-ref -q --short HEAD || git rev-parse HEAD)"
+  BK_NOTE=""; [ -n "${BK:-}" ] && BK_NOTE="; the bookkeeping commit $BK stays on $HEAD_WAS"
+  echo "CARRY: HARD_BLOCK landing — git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main failed; HEAD is still $(git symbolic-ref -q --short HEAD || git rev-parse HEAD)${BK_NOTE}"
   exit 2
 fi
 if [ -z "$SPRINT_TIP" ]; then

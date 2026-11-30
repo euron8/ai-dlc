@@ -45,7 +45,10 @@ carries onto it every sprint commit made after the sprint PR's head; it never mo
 sprint-merge record `${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s<N>/sprint-pr-merge.txt`
 that deploy-validate Step 2 commits (`<PR number> <PR head sha> <squash sha>`); a sprint with no record
 derives it by tree match, then by one `gh pr list`. The script owns every refusal and prints one
-`CARRY:` line. It writes no snapshot, gate-log or escalation record.
+`CARRY:` line. It writes no snapshot and files no escalation (the Tier 1 filing on a
+`HARD_BLOCK` line is the lead's). It writes state-dir files only through the bookkeeping commit, which
+commits every tracked change under the state dir, a gate-log change included. The carry moves sprint
+commits as they are, whatever files they touch.
 
 **Both landing scripts refuse before the checkout when a file sits on disk at a path the trunk
 would write.** `git checkout main && git merge --ff-only origin/main` overwrites an IGNORED file
@@ -65,7 +68,8 @@ takes that commit onto the retro branch.
 continues to the next paragraph. Exit 2 STOPs and files nothing: on `HARD_BLOCK on-disk` or
 `HARD_BLOCK dirty` nothing moved; move each `ON-DISK` path aside, commit each `DIRTY` path on the
 sprint branch (never stash), and re-run the script; on `HARD_BLOCK landing` the bookkeeping commit or
-the retro branch cut failed and no pick ran; resolve the git error the line names and re-run the
+the retro branch cut failed and no pick ran, and a bookkeeping commit already made stays on the
+sprint branch, named in the line; resolve the git error the line names and re-run the
 script. Exit 3 is
 `HARD_BLOCK unresolved`, `HARD_BLOCK underivable` or `HARD_BLOCK conflict`: each files a Tier 1
 `HARD_BLOCK` in `docs/escalations/pending.md` carrying the line verbatim, and the retro STOPS. On

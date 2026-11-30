@@ -4444,24 +4444,35 @@ i109_re='bash .*--cite'
 # second way of filling V, is unbound. A line carrying a plain `--cite` beside `--cite-batch`
 # still faces the `--authorized-at` test above.
 i109_batch_ok() { # <call line> <joined file text> -> 0 when the call's rows are written as above
-  local v l n=0 init wre
+  local v l n=0 init wre fre nlre nls="" used="" u
   [[ "$1" =~ --cite-batch[[:space:]]+\"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\" ]] || return 1
   v="${BASH_REMATCH[1]}"
   init='(^|[;[:space:]])'"$v"'=""([;[:space:]]|$)'
-  wre='^[[:space:]]*'"$v"'="\$'"$v"'\$\(printf '"'"'%s\\t%s\\t%s'"'"' "[^"]*" "\$\(cite_ts "\$([A-Za-z_][A-Za-z0-9_]*)"\)" "\$\(cite_quote "\$([A-Za-z_][A-Za-z0-9_]*)"\)"\)'
+  # The writer line ends at the closing quote of the assignment, after ONE newline variable, so a second
+  # row (`")$CB_EXTRA"`) or a command tail (`")"#x`) cannot ride on it; that variable must be a
+  # newline initialiser (`NAME='` opening a quote that spans a line) in the same file text.
+  wre='^[[:space:]]*'"$v"'="\$'"$v"'\$\(printf '"'"'%s\\t%s\\t%s'"'"' "[^"]*" "\$\(cite_ts "\$([A-Za-z_][A-Za-z0-9_]*)"\)" "\$\(cite_quote "\$([A-Za-z_][A-Za-z0-9_]*)"\)"\)(\$([A-Za-z_][A-Za-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\})"([[:space:]]+#.*)?[[:space:]]*$'
+  nlre="^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)='\$"
+  # EVERY WAY OF FILLING V: `V=`, `V+=`, `printf -v V`, `printf -vV`, `printf -v "V"`, `printf -v 'V'`.
+  fre='(^|[;[:space:]])'"$v"'\+?=|printf[[:space:]]+-v[[:space:]]*["'"'"']?'"$v"'([^A-Za-z0-9_]|$)'
   while IFS= read -r l; do
-    [[ "$l" =~ (^|[;[:space:]])$v= ]] || continue
+    if [[ "$l" =~ $nlre ]]; then nls="$nls ${BASH_REMATCH[1]} "; fi
+    [[ "$l" =~ $fre ]] || continue
     case "${l#"${l%%[![:space:]]*}"}" in '#'*) continue ;; esac
     if [[ "$l" =~ $wre ]]; then
       [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || return 1
+      used="$used ${BASH_REMATCH[4]}${BASH_REMATCH[5]}"
       n=$((n + 1)); continue
     fi
     [[ "$l" =~ $init ]] || return 1
     # The initialiser line must not ALSO fill V another way.
-    [ "$(printf '%s\n' "$l" | grep -oE "(^|[;[:space:]])$v=" | wc -l)" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$l" | grep -oE "$fre" | wc -l)" -eq 1 ] || return 1
   done <<EOF
 $2
 EOF
+  for u in $used; do
+    case "$nls" in *" $u "*) ;; *) return 1 ;; esac
+  done
   [ "$n" -ge 1 ]
 }
 
@@ -6319,20 +6330,19 @@ if [ -z "$i79_budget" ] || [ -z "$i79_bpt" ] || [ ! -f "$i79_skill" ]; then
 else
   i79_cut=$(( i79_budget * i79_bpt ))
   i79_total="$(grep -c '^### Rule [0-9]' "$i79_skill")"
-  i79_resident="$(head -c "$i79_cut" "$i79_skill" | grep -c '^### Rule [0-9]')"
+  # ONE reading of residency: a heading is resident only when its whole line, newline included,
+  # ends at or before the cut. A heading that STARTS before the cut and ends past it is cut
+  # mid-line, its body is outside what a compacted lead holds, so it belongs in the band.
+  # Offsets are BYTES (LC_ALL=C awk: `length` counts bytes, not characters).
+  i79_band="$(LC_ALL=C awk -v cut="$i79_cut" '
+    /^### Rule [0-9]/ { if (off + length($0) + 1 > cut) print $3 }
+    { off += length($0) + 1 }
+  ' "$i79_skill")"
+  i79_band_n="$(printf '%s\n' "$i79_band" | grep -c .)" || i79_band_n=0
+  i79_resident=$(( i79_total - i79_band_n ))
   if [ "$i79_resident" -lt 1 ] || [ "$i79_resident" -ge "$i79_total" ]; then
     err "I79 derived a degenerate band: $i79_resident resident of $i79_total at a ${i79_cut}-byte cut. Either every rule is resident or none is, so the invariant has no subject and would pass vacuously."
   else
-    # The band is every rule heading at or past the cut.
-    i79_band="$(awk -v cut="$i79_cut" '
-      { off += length($0) + 1 }
-      /^### Rule [0-9]/ { if (off > cut) { n=$3; print n } }
-    ' "$i79_skill")"
-    i79_band_n="$(printf '%s\n' "$i79_band" | grep -c .)"
-    i79_expect=$(( i79_total - i79_resident ))
-    if [ "$i79_band_n" -ne "$i79_expect" ]; then
-      err "I79 band derivation disagrees with itself: offset walk found $i79_band_n rules past the ${i79_cut}-byte cut, head -c found $i79_expect. One of the two readings is wrong and the invariant cannot say which."
-    fi
     i79_gaps=0
     for i79_n in $i79_band; do
       # the rule's own body span, so a Carrier line cannot be borrowed from a neighbour;

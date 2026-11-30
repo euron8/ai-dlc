@@ -342,10 +342,15 @@ if os.path.isdir(ext_dir):
                     if len(nb) == 3:
                         break
             k = 0
-            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nb[0][1]) if nb else None
+            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nb[0][1].lstrip()) if nb else None
             if mm:
                 per[cid] = [t.strip() for t in mm.group(1).split(",") if t.strip()]
                 k = 1
+                if nb[0][1] != nb[0][1].lstrip():
+                    # an indented GATE_TYPES line selects by its own types and is refused, whether or
+                    # not a GATE_ARM follows; the GATE_ARM under it is not parsed
+                    ext_arm.setdefault(f, {})[cid] = {"arm_error": "types-indented", "arm_line": nb[0][0]}
+                    continue
             if len(nb) > k and nb[k][1].lstrip().startswith("<!-- GATE_ARM"):
                 # A malformed line refuses THIS check only; gate_run.py turns the refusal into a
                 # FAIL row at a gate type that selects it. Other gate types never see it.
@@ -365,7 +370,8 @@ if os.path.isdir(ext_dir):
                     ext_arm.setdefault(f, {})[cid] = {"arm_error": why, "arm_line": ln}
                 else:
                     ext_arm.setdefault(f, {})[cid] = {"arm": am2.group(1), "count": "native",
-                                                      "skip": am2.group(3).split(",") if am2.group(3) else []}
+                                                      "skip": am2.group(3).split(",") if am2.group(3) else [],
+                                                      "arm_line": ln}
         ids = set(per)
         if ids and any(per.values()):
             ext_gt[f] = sorted({t for v in per.values() for t in v})

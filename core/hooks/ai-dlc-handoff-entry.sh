@@ -62,7 +62,14 @@
 #     procedure, taken mid-gate (2 of the 7 measured leaves went to it, and one of those gates was
 #     recorded in later in the same session and closed deliberately by a later session).
 #   - WHOLE means no `offset` and no `limit` key, the rule ai-dlc-recover.sh's transcript reading
-#     uses. It is NOT recover-gate's `is_full_read`, which also accepts offset 0 or 1.
+#     uses. It is NOT recover-gate's `is_full_read`, which also accepts offset 0 or 1. A chunk is
+#     WHOLE too when it completes this session's read-intent record for the path (the guard above):
+#     the record is armed by a whole Read attempt or by the lead's executed chunk of the step starting
+#     at line 1 (THE CHUNK ARM below), and only EXECUTED Reads are credited into it,
+#     since a denied Read never reaches PostToolUse and a tool_response without numeric
+#     startLine/numLines/totalLines (an error) is skipped. A teammate's record never counts (LEAD ONLY).
+#     Every write of STEP removes the session's lead records of the OTHER step files, so only a
+#     record armed since the lead's last recorded position can complete.
 #   - With no gate open, a Read of a non-excluded step records `.gate-checkpoint/STEP` =
 #     `<x><TAB><session_id>` -- the step entered, and the session that entered it -- but only when
 #     `.gate-checkpoint/` already exists: a plain Read never creates pipeline state. So a tree's
@@ -86,7 +93,10 @@
 #     older step would turn the next gate's re-read of its own step into a leave. For a non-handoff
 #     `x` it consumes the breadcrumb so
 #     a later genuine Read of `x` is a real entry (for handoff.md the block further down stays the
-#     one consumer). The breadcrumb is read where its one writer puts it, under the state dir
+#     one consumer). It also removes this session's read-intent record of `x`:
+#     a Resume table can narrow the mandate, so the breadcrumb can fall on a chunk before the end,
+#     and the lead's later chunks must not complete that record into a leave. A later whole Read
+#     attempt of `x` re-arms it. The breadcrumb is read where its one writer puts it, under the state dir
 #     (recover-gate resolves AI_DLC_STATE_DIR as this hook does).
 #     A breadcrumb naming another step stays until the next recovery clears it; after a forced
 #     exemption a forgotten close stands until the lead's next genuine whole Read of another step.
@@ -144,6 +154,51 @@ _ri_lib() {
 
 # PostToolUse: the hint, computed here and printed with any gate-close note as ONE object below.
 _ri_hint=""
+# _ri_done: this call's executed chunk completed a read-intent record (the gate-leave block reads it as WHOLE).
+_ri_done=0
+# THE CHUNK ARM. The lead's executed bounded Read of a non-excluded step file (header: the rule) that
+# starts at line 1 arms the same record recover-gate's arm writes, marked `armed=chunk`, so a lead
+# that only ever reads a step in chunks completes a record too. A chunk-armed record carries no hint.
+# The arm runs before the merge below, so its own range is merged, and before the gate-leave block, so
+# a forced Read still removes it. It forks only on such a step chunk. Not armed while a recovery's
+# marker names the file: that stage owns its coverage, as at recover-gate's arm.
+case "$FPATH" in
+  *skills/ai-dlc/steps/*.md|*skills/ai-dlc-update/steps/*.md)
+    _ri_x="${FPATH##*/steps/}"; _ri_x="${_ri_x%.md}"
+    case "$_ri_x" in
+      */*|gate-validation|route|handoff|_*) ;;
+      *)
+        if [ -n "$_ri_sid" ] && [ -z "$_ri_aid" ] && [ -d "$STATE_DIR" ]; then
+          case "$INPUT" in
+            *'"offset"'*|*'"limit"'*)
+              _ri_s1="$(printf '%s' "$INPUT" | jq -r '(.tool_response.file // .tool_response) as $f
+                | if ($f | type) == "object" and ([$f.startLine, $f.numLines, $f.totalLines] | map(type == "number") | all)
+                  then ($f.startLine | floor) else "" end' 2>/dev/null)"
+              if [ "$_ri_s1" = 1 ] && _ri_lib; then
+                _ri_n="$(normalize "$FPATH")"
+                _ri_rec="${_ri_dir}/${_ri_pfx}${_ri_n//[^A-Za-z0-9._-]/_}"
+                # Not armed while a recovery is in flight for this file: the marker's step_file or
+                # snapshot_path names it (recover-gate's READ-INTENT ARM, same comparison).
+                _ri_inf=0
+                if [ -f "${STATE_DIR}/.recover-fired" ] && declare -F normalize_to >/dev/null; then
+                  while IFS= read -r _ri_l; do
+                    case "$_ri_l" in
+                      snapshot_path=?*|step_file=?*)
+                        normalize_to "${_ri_l#*=}"; _ri_v="$_PS_N"
+                        case "$_ri_n" in "$_ri_v"|*/"$_ri_v") _ri_inf=1 ;; esac
+                        case "$_ri_v" in */"$_ri_n") _ri_inf=1 ;; esac ;;
+                    esac
+                  done < "${STATE_DIR}/.recover-fired"
+                fi
+                if [ "$_ri_inf" = 0 ] && [ -n "$_ri_n" ] && [ ! -f "$_ri_rec" ]; then
+                  { [ -d "$_ri_dir" ] || mkdir -p "$_ri_dir"; } 2>/dev/null \
+                    && printf 'path=%s\narmed=chunk\n' "$_ri_n" > "$_ri_rec" 2>/dev/null
+                fi
+              fi ;;
+          esac
+        fi ;;
+    esac ;;
+esac
 if [ -n "$_ri_sid" ] && [ -d "$_ri_dir" ]; then
   for _ri_f in "$_ri_dir/${_ri_pfx}"*; do
     [ -f "$_ri_f" ] || continue
@@ -157,8 +212,9 @@ if [ -n "$_ri_sid" ] && [ -d "$_ri_dir" ]; then
     _ri_s=""; _ri_c=""; _ri_t=""
     read -r _ri_s _ri_c _ri_t <<<"$_ri_rr"
     [ -n "$_ri_t" ] || break
-    _ri_rg=""
+    _ri_rg=""; _ri_ck=0
     while IFS=' ' read -r _ri_a _ri_b; do
+      [ "$_ri_a" = armed=chunk ] && _ri_ck=1
       case "$_ri_a$_ri_b" in ''|*[!0-9]*) continue ;; esac
       _ri_rg="${_ri_rg} ${_ri_a}-${_ri_b}"
     done < "$_ri_rec"
@@ -173,11 +229,14 @@ if [ -n "$_ri_sid" ] && [ -d "$_ri_dir" ]; then
       done
     done
     if [ "$_ri_cov" -ge $((_ri_t - 1)) ]; then
+      _ri_done=1
       rm -f "$_ri_rec" 2>/dev/null || true
       break
     fi
-    { printf 'path=%s\n' "$_ri_n"; for _ri_x in $_ri_rg; do printf '%s %s\n' "${_ri_x%-*}" "${_ri_x#*-}"; done; } \
+    { printf 'path=%s\n' "$_ri_n"; [ "$_ri_ck" = 1 ] && printf 'armed=chunk\n'
+      for _ri_x in $_ri_rg; do printf '%s %s\n' "${_ri_x%-*}" "${_ri_x#*-}"; done; } \
       > "${_ri_rec}.$$" 2>/dev/null && mv "${_ri_rec}.$$" "$_ri_rec" 2>/dev/null || rm -f "${_ri_rec}.$$" 2>/dev/null || true
+    [ "$_ri_ck" = 1 ] && break
     # The limit fits one chunk of the file from the first uncovered line: chunk_of and CHUNK_CAP are
     # recover-gate's CHUNK_OF span, read with builtins (the one fork is chunk_of's awk). Unreadable:
     # the lines left, at most 2000.
@@ -223,6 +282,8 @@ case "$FPATH" in
       ([(.tool_input.file_path // "") | tostring | capture("skills/ai-dlc(-update)?/steps/(?<s>[A-Za-z0-9_.-]+)\\.md$")][0].s // "")' 2>/dev/null)"
     _m1_aid=""; _m1_sid=""; _m1_shape=""; _m1_x=""
     { IFS= read -r _m1_aid; IFS= read -r _m1_sid; IFS= read -r _m1_shape; IFS= read -r _m1_x; } <<<"$_m1"
+    # A chunk that completed this session's read-intent record is a WHOLE Read (header: WHOLE).
+    [ "$_ri_done" = 1 ] && _m1_shape=W
     # LEAD ONLY, for the reason the exit further down gives: a teammate's Read is not the lead
     # entering a step, and must not consume the breadcrumb the lead's compelled Read still needs.
     # It empties the step rather than exiting, so for handoff.md the exit further down stays the
@@ -253,6 +314,9 @@ case "$FPATH" in
     if [ -z "$_m1_x" ] || [ -z "$_m1_sid" ] || [ ! -d "$_m1_dir" ]; then
       :
     elif [ "$_m1_forced" = 1 ]; then
+      # The forced Read drops this path's read-intent record (header: A FORCED READ), so the lead's
+      # later chunks of a narrowed mandate complete nothing.
+      [ -n "${_ri_rec:-}" ] && [ -f "$_ri_rec" ] && { rm -f "$_ri_rec" 2>/dev/null || true; }
       # With a gate open: rebind only -- keep the step, take the session. With none open the forced
       # Read IS the lead's position, so it records STEP exactly as a genuine entry does (excluded
       # steps record nothing); a stale STEP would make the next gate's re-read of its own step a leave.
@@ -296,6 +360,13 @@ case "$FPATH" in
     if [ -n "$_m1_w" ]; then
       printf '%s\t%s\n' "$_m1_w" "$_m1_sid" > "${_m1_dir}/STEP.$$" 2>/dev/null \
         && mv "${_m1_dir}/STEP.$$" "${_m1_dir}/STEP" 2>/dev/null || rm -f "${_m1_dir}/STEP.$$" 2>/dev/null || true
+      # A step position written drops this session's lead read-intent records of every OTHER step file
+      # (header: WHOLE), so a record left from an earlier step never completes into a leave later.
+      for _m1_rf in "$_ri_dir/${_ri_sid}__lead__"*steps_*.md; do
+        [ -f "$_m1_rf" ] || continue
+        case "$_m1_rf" in *steps_"$_m1_x".md) continue ;; esac
+        rm -f "$_m1_rf" 2>/dev/null || true
+      done
     fi
     # THE STEP-ENTRY LOG (log only, never denies, never prints). A step file whose first action is
     # `snapshot-update.sh --set current_step_file <its basename>` is DECLARED by that text, read from the
