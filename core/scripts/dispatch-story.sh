@@ -15,7 +15,8 @@
 #    rc 3 refuses (exit 3, nothing created), any other non-zero rc is a PROBE-ERROR (exit 2). With the probe unset
 #    nothing runs and nothing is printed.
 # 2. `git worktree add <repo>-s<N>-story-<index> -b dev/sprint-<N>/story-<index> <base sha>`.
-# 3. `merge-review-shards.sh --record-dispatch <name> <base sha>` (a re-dispatch keeps the first value).
+# 3. `merge-review-shards.sh --record-dispatch <name> <base sha>` (a re-dispatch keeps the first value), then the
+#    record's `worktree: <worktree>` and `deliverable: <the Deliverable: path below>` lines, each kept at its first value.
 # 4. The dispatch transition row, through story-transition.sh --no-seam: ready-for-dev->in-progress, one --activity line.
 #    No SEAM-C line is printed: the lead's per-transition Seam C check runs after the Agent call.
 #    The In-Flight Teammates ROW is not written here: its agent cell needs the agentId the Agent call returns,
@@ -72,12 +73,23 @@ BR="dev/sprint-${N}/story-${IDX}"
 [ ! -e "$WT" ] || refuse "$WT exists; a rework re-dispatch reuses it and runs only: bash $MRS --record-dispatch $NAME $SHA"
 
 git worktree add "$WT" -b "$BR" "$SHA" > /dev/null 2>&1 < /dev/null || refuse "git worktree add $WT -b $BR $SHA failed"
-bash "$MRS" --record-dispatch "$NAME" "$SHA" || refuse "--record-dispatch failed; the worktree $WT stands"
+RD_OUT="$(bash "$MRS" --record-dispatch "$NAME" "$SHA")" || refuse "--record-dispatch failed; the worktree $WT stands"
+printf '%s\n' "$RD_OUT"
+# The record's `worktree:` and `deliverable:` lines (validate-held-stories.sh header: MET reads them). The record path is
+# the one merge-review-shards.sh's lead_record_path wrote, read off its RECORDED / RECORD-KEPT line; a key already in the
+# record keeps its first value, as the dispatch sha does.
+RD_F="${RD_OUT#RECORDED: }"; RD_F="${RD_F#RECORD-KEPT: }"; RD_F="${RD_F%% dispatch: *}"
+[ -f "$RD_F" ] || refuse "--record-dispatch printed no record path ('$RD_OUT'); the worktree $WT stands"
+RD_HAS=" "
+while IFS= read -r RD_L || [ -n "$RD_L" ]; do RD_HAS="$RD_HAS${RD_L%%: *} "; done < "$RD_F"
+DELIV="${WT}/_bmad-output/implementation-artifacts/s${N}/dev-${IDX}.md"
+case "$RD_HAS" in *" worktree "*) ;; *) printf 'worktree: %s\n' "$WT" >> "$RD_F" || refuse "cannot write $RD_F" ;; esac
+case "$RD_HAS" in *" deliverable "*) ;; *) printf 'deliverable: %s\n' "$DELIV" >> "$RD_F" || refuse "cannot write $RD_F" ;; esac
 bash "$ST" "$NAME" ready-for-dev in-progress "$TEAMMATE" --no-seam || refuse "story-transition.sh failed; the worktree and record stand"
 
 cat <<EOF
 BRIEF:
-Deliverable: ${WT}/_bmad-output/implementation-artifacts/s${N}/dev-${IDX}.md
+Deliverable: ${DELIV}
 Worktree: ${WT} (branch ${BR}, cut from ${SHA}). Every absolute path in this brief is that worktree or inside it.
 Every git command is \`git -C ${WT} <cmd>\`, or \`cd\` into the worktree on EVERY Bash call.
 Never run \`git stash\` or \`git stash pop\` inside this worktree; for a before/after base compare use \`git worktree add --detach <base>\`.

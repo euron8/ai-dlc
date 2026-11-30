@@ -225,6 +225,15 @@ never computed by hand. A default-to-serial dispatch the operator must
 challenge to parallelize, or a missing / after-the-fact wave-DAG, is a
 lead-conduct retro finding.
 
+Each held story's hold is written to the snapshot in the grammar of the
+`scripts/ai-dlc/validate-held-stories.sh` header when the wave plan is
+written. A content hold names only predecessor dev branches
+(`dev/sprint-<N>/story-<index>`); any other prerequisite is its own hold
+line; an ordering-only edge writes no hold. The validator reports a story
+whose every predecessor is met as UNBLOCKED, with its dispatch and close
+commands, at the next `--activity` call (every story-transition /
+snapshot-update with --activity).
+
 **Minimum mechanism (Rule 26(c)) — the wave-DAG planning output.**
 Failure caught: silent over-serialization — stories queued behind a chain
 they share no content dependency with, or behind a predecessor's merge and

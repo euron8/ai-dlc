@@ -1,0 +1,18 @@
+# story-transition-worktree starts story-transition.sh as a program once per distinct outcome; the program has no in-process
+# entry, and the option under test is its own command line.
+e2e core/scripts/story-transition.sh stt-sync why=the --worktree sync is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-dirty-story why=the dirty-story refusal is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-dirty-view why=the dirty-view refusal is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-lock why=the index.lock refusal is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-noid why=the unknown-id refusal is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-plain why=the no-flag path is the program's own command-line path; no in-process entry exists
+e2e core/scripts/sprint-status.sh stt-check why=the check-stories verdict over the synced worktree is asked of the program the gate runs; no in-process entry is loaded here
+e2e core/scripts/story-transition.sh stt-id-sn why=the s<N>-<e>-<i> id spelling is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-id-dot why=the <e>.<i> id spelling is the program's own command-line path; no in-process entry exists
+e2e core/scripts/story-transition.sh stt-id-none why=the unmatched-id refusal is the program's own command-line path; no in-process entry exists
+nested core/scripts/story-transition.sh core/scripts/sprint-status.sh why=story-transition.sh starts sprint-status.sh as a program for list-stories and derive-stories
+nested core/scripts/story-transition.sh core/scripts/snapshot-update.sh why=story-transition.sh starts snapshot-update.sh as a program for the snapshot write
+nested core/scripts/snapshot-update.sh core/scripts/validate-artifact-budget.sh why=snapshot-update.sh starts the budget validator as a program
+nested core/scripts/snapshot-update.sh core/scripts/validate-held-stories.sh why=snapshot-update.sh starts the held-stories validator as a program
+nested core/scripts/validate-held-stories.sh core/scripts/sprint-status.sh why=the held-stories validator starts sprint-status.sh as a program
+e2e core/scripts/story-transition.sh stt-sibling why=the sibling-row case is the program's own command-line path; no in-process entry exists

@@ -11,6 +11,7 @@ date
 dirname
 env
 find
+git
 grep
 head
 mkdir
