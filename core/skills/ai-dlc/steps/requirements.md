@@ -194,7 +194,7 @@ The stop blocks by operator ruling: a question asked while the build proceeds is
 False-positive cost: one operator stop per sprint that has a lead clause, one question per labelled bullet, up to four in one `AskUserQuestion` call; a sprint with no labelled bullet asks nothing.
 Removal condition: retire when a mechanism records each bullet's author and the operator's confirmation and the gate reads it, so no question text has to carry the id.
 
-**Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `bash scripts/ai-dlc/verdict.sh validate-locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0 whose output carries no `EXAMINED NOTHING` line for a story that cites a `full_text_source:`, because that token means no citation was read and is not a pass. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
+**Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `bash scripts/ai-dlc/verdict.sh validate-locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0; a story with no resolvable citation exits 1 with `EXAMINED NOTHING`. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
 
 ### 4. Authoring Dispatch
 

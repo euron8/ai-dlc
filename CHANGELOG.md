@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1287.0] - 2026-11-29
+
+### A story with no locked-requirements citation now fails the story gate instead of being skipped (BL-819)
+
+- `validate-locked-anchor.sh` now FAILs (exit 1) a story it examined nothing in: one with no LOCKED_REQUIREMENTS block, or only blocks with no bullets and no citation. It prints `VALIDATE-LOCKED-ANCHOR: FAIL (<path>) — EXAMINED NOTHING`. Before this release it printed `EXAMINED NOTHING` and exited 0.
+- For a consumer's lead: the story gate's locked-anchor row (3b) FAILs such a story where it read SKIP, and the stories self-check (`strategy-self-check.sh`) fails it where it read ok.
+- Measured on a scratch copy of graph's stories: s323 (18/18) and s324 (19/19) still PASS, 0 newly failing. 188 of graph's 1,202 story files read EXAMINED NOTHING, the latest from s316. None of them is re-gated, because row 3b checks only the current sprint's stories.
+- Unchanged: the advisor deny before a gate opens (`gate-run.sh arms`) and before it closes stays. The reading is recorded in BL-819: every deny arm is kept.
+- Designed, not built: on a re-adjudication, carrying forward checks that already passed and whose inputs have not changed. It is built next batch.
+- Partial: BL-819 stays open.
+
 ## [0.1286.0] - 2026-11-29
 
 ### A consumer extension check marked with a GATE_ARM line is decided by the consumer's own script (BL-819)

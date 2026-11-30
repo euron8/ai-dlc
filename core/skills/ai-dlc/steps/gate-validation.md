@@ -606,15 +606,13 @@ the artifact and anchor resolve, and byte-matches nothing.
 **PASS:** the script exits 0. **FAIL:** a `full_text_source` cites a
 non-source-of-record / index artifact, a dangling anchor, or a bullet
 not byte-present at the cited anchor; or a `requires_context` names an
-artifact or anchor that is not there.
+artifact or anchor that is not there; or the story examined nothing.
 
 **Read the verdict line, not just the exit code.** The line
-`VALIDATE-LOCKED-ANCHOR: EXAMINED NOTHING (...)` (it carries no PASS word) means the story carried no resolvable
-citation of either form: a legal state for a block that claims nothing,
-and the absence of evidence rather than evidence of correctness. It is
-reported separately because the two roads to exit 0 are otherwise spelled
-identically — measured on a reference consumer, 196 of 998 stories took
-that road, 0 had ever taken the other, and every gate had read green.
+`VALIDATE-LOCKED-ANCHOR: FAIL (...) — EXAMINED NOTHING: ...` (it carries no PASS word) means the story carried no
+`LOCKED_REQUIREMENTS` block, or no resolvable citation of either form in any block.
+It exits 1 and FAILS this check: stories-test-strategy.md §2a gives every story its own block.
+Exit 0 has one road, the PASS line.
 
 **Category-error rider.** Context/tool thresholds (e.g. the ctx
 `INTENT_SEARCH_THRESHOLD`) gate what re-enters the conversation on an
