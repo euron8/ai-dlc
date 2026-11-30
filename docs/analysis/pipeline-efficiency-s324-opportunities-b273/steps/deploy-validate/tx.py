@@ -32,6 +32,10 @@ for d in recs:
     ts = d.get("timestamp", "")
     if not (t0 <= ts <= t1 + "z"):
         continue
+    at = d.get("attachment")
+    if d.get("type") == "attachment" and isinstance(at, dict) and at.get("type") == "queued_command" and (at.get("origin") or {}).get("kind") == "human" and isinstance(at.get("prompt"), str):
+        f.write("%s %s %s\n" % (ts[:19], "u", at["prompt"].replace("\n", " ")[:int(sys.argv[5]) if len(sys.argv) > 5 else 300]))
+        continue
     m = d.get("message") or {}
     role = m.get("role") or d.get("type")
     c = m.get("content")

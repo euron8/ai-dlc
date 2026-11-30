@@ -83,6 +83,9 @@ every tracked `*.sh`. A script that calls a sibling names it without the `.txt`.
 - Three readers computed some counts inline; their texts say which (the route reader, the requirements reader, and the
   inventory reader's per-entry counts, which were consolidated by hand).
 - The token reader's per-story figures use a wrong story count (14); the report's section 11 corrects them to 19.
-- `midturn-reader.md` is the reader's final reply with one operator sentence replaced by a description; its corrected
-  copies of other readers' scripts stayed in scratch, and `steps/midturn/` holds the scripts it wrote.
+- `midturn-reader.md` is the reader's final reply with one operator sentence replaced by a description. Three of its
+  corrected copies are now the committed scripts (`steps/deploy-validate/ev.py` and `tx.py`,
+  `steps/route-handoff-session/ev.py`): they count operator text typed mid-turn, so a rerun of those three prints
+  the unpublished counts the reader lists as moved, and every published figure as before. `steps/midturn/` holds
+  the scripts the reader wrote.
 - Trimmed: no operator message is quoted beyond a few words; consumer-text dumps the readers kept in scratch are not here.
