@@ -50792,7 +50792,7 @@ Step: pipeline
 verify: has core/scripts/gate-slice.sh "arm_error"
 ## BL-1275 — the readopt check strips inline HTML comments from an override body but not from core, so it reports unadopted text that is adopted and misses stale text
 
-**DEFECT.** Filed 2026-11-30 (batch 274). Owner: `core/skills/ai-dlc-update/reconcile/readopt-override.sh`.
+**DEFECT.** Discharges `PC-S324-READOPT-UNADOPTED-CORE-TEXT-FALSE-POSITIVE-ON-INLINE-HTML-COMMENTS` (named in the 0.1307.0 release message; this line added at the batch 274 close). Filed 2026-11-30 (batch 274). Owner: `core/skills/ai-dlc-update/reconcile/readopt-override.sh`.
 
 Goal: the readopt report compares core and the override body after the same comment strip. One done condition: a core line with an inline comment that the body carries byte-for-byte is not reported UNADOPTED-CORE-TEXT, and a superseded comment-bearing core line the body still carries is reported STALE.
 
