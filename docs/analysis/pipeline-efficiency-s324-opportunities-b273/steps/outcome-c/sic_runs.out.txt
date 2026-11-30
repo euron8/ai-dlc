@@ -1,0 +1,53 @@
+transcripts scanned: 1689
+control, paired in-window Bash calls NAMING the script (mentions): 58
+--help calls: 2
+runs: 20 | with --suite: 17 | without: 3 | backgrounded: 14 | errored: 1
+  --suite: 17 runs; own output holds a `RESULT PASS` line: 0; `RESULT FAIL`: 1
+  no --suite: 3 runs; own output holds a `RESULT PASS` line: 2; `RESULT FAIL`: 0
+2026-11-28T23:52:11 c0afdac6 suite bg   -
+2026-11-28T23:52:54 c0afdac6 suite bg   -
+2026-11-28T23:57:15 agent-a3 nosuite fg   -
+2026-11-28T23:57:21 agent-a3 nosuite fg   PASS
+2026-11-28T23:58:57 c0afdac6 suite bg   -
+2026-11-29T00:01:30 c0afdac6 suite fg   -
+2026-11-29T00:02:15 c0afdac6 suite fg E -
+2026-11-29T00:02:29 c0afdac6 suite bg   -
+2026-11-29T00:02:48 c0afdac6 suite bg   -
+2026-11-29T00:05:46 c0afdac6 suite bg   -
+2026-11-29T00:06:16 c0afdac6 suite bg   -
+2026-11-29T00:09:22 c0afdac6 suite bg   -
+2026-11-29T00:13:52 c0afdac6 suite fg   FAIL
+2026-11-29T00:16:25 c0afdac6 suite bg   -
+2026-11-29T04:38:14 666051b8 suite bg   -
+2026-11-29T04:38:58 666051b8 suite bg   -
+2026-11-29T04:39:33 666051b8 suite bg   -
+2026-11-29T04:42:31 666051b8 suite bg   -
+2026-11-29T04:48:37 666051b8 nosuite fg   PASS
+2026-11-29T05:28:20 666051b8 suite bg   -
+later reads of run outputs (lines with RESULT / SCRIPT_EXIT / suite_exit):
+  2026-11-20T23:29:41 agent-a8 []
+  2026-11-24T16:07:06 agent-ac []
+  2026-11-24T16:53:24 agent-af []
+  2026-11-28T23:55:37 c0afdac6 ['suite_exit: 0']
+  2026-11-29T00:01:40 c0afdac6 ['suite_exit: 0']
+  2026-11-29T00:01:50 c0afdac6 ['  { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"']
+  2026-11-29T00:02:35 c0afdac6 ['suite_exit: 0']
+  2026-11-29T00:04:55 c0afdac6 ['suite_exit: 0']
+  2026-11-29T00:05:12 c0afdac6 ['suite_exit: 0']
+  2026-11-29T00:05:51 c0afdac6 ['SCRIPT_EXIT=2']
+  2026-11-29T00:08:23 c0afdac6 ['SCRIPT_EXIT=2', 'suite_exit: 0']
+  2026-11-29T00:08:27 c0afdac6 ['SCRIPT_EXIT=2']
+  2026-11-29T00:11:48 c0afdac6 ['SCRIPT_EXIT=2', 'suite_exit: 0']
+  2026-11-29T00:11:55 c0afdac6 ['SCRIPT_EXIT=2']
+  2026-11-29T00:12:20 c0afdac6 ['  { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"']
+  2026-11-29T00:13:22 c0afdac6 ['  { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"']
+  2026-11-29T00:18:43 c0afdac6 ['SCRIPT_EXIT=2', 'suite_exit: 0']
+  2026-11-29T03:46:01 666051b8 []
+  2026-11-29T04:39:05 666051b8 ['suite_exit: 0']
+  2026-11-29T04:41:02 666051b8 ['29307   01:29 /bin/bash -c source /Users/n8/.claude/shell-snapshots/snapshot-bash-1795923685980-1jt9dk.sh 2>/dev/null ||']
+  2026-11-29T04:41:50 666051b8 ['SCRIPT_EXIT=2']
+  2026-11-29T04:41:59 666051b8 ['suite_exit: 0']
+  2026-11-29T04:44:47 666051b8 ['SCRIPT_EXIT=2', 'suite_exit: 0']
+  2026-11-29T05:30:29 666051b8 ['suite_exit: 0']
+  2026-11-29T05:30:41 666051b8 ['9ce429959 chore(s324): integration-suite summary + post-merge capital capture (p2 merges; structural PASS 13 ANC, suite_']
+  2026-11-29T05:31:15 666051b8 ['114:  { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"']
