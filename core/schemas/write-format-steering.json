@@ -131,6 +131,13 @@
       "anchor": "function ledger_entry_shape(",
       "kind": "code",
       "note": "A SECOND declared format for this member -- the push-candidate ledger's entry grammar, distinct from the layer-adjudication-register.json format declared above under the same name. ledger_entry_shape() (lib.sh, inside the ledger_entry_awk() emitter) is the ONE shared boundary rule ledger-reverify.sh and ledger-rotate.sh both call; it accepts exactly THREE shapes (bullet, heading, or unrecognised), re-derived by enumerating every value the function returns -- not the five record FORMS a form-level reading of the ledger sees, which is a different count over a different population (the bullet/heading distinction this function draws, crossed with whether an entry is id-keyed). The function also exposes __lef_idl, the bare id of a column-0 backticked PC id followed by an em dash at end of line -- a relabel, not a boundary. declared_in points into core/skills/, the first entry in this file to do so; a consumer between the schemas pull and the skills pull has the declaring schema without yet having this file, which the reader's per-declaration SKIP (validate-write-format-steering.sh) reports rather than fails, generalising the existing whole-schemas-directory narrowing to any pull-class component."
+    },
+    {
+      "name": "specs",
+      "declared_in": "core/scripts/validate-spec-shape.sh",
+      "anchor": "A capability block opens at",
+      "kind": "code",
+      "note": "SPEC.md capability/field grammar, the GRAMMAR header of the shape lint that reads it."
     }
   ]
 }

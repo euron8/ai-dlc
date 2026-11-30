@@ -243,14 +243,17 @@ Relocate BEFORE the PRD step reads `SPEC.md` (`research-requirements.md`
 §2) — a citation written against the pre-move path is a citation that stops
 resolving the moment the package is filed.
 
-**Every capability's `success` field MUST be in EARS form** — one of
-`THE <system> SHALL <response>`; `WHILE <state>, THE <system> SHALL …`;
-`WHEN <trigger>, THE <system> SHALL …`; `WHERE <feature>, THE <system>
-SHALL …`; `IF <trigger>, THEN THE <system> SHALL …`. A `success` field
-naming a configuration value, a flag, or a file edit instead of an
-observable response is a mechanism, not a behavior, and no gate downstream
-can catch a mechanism that was set and did nothing. `intent` stays free
-prose. Gate-validation Check 29 re-grades this in a fresh adjudicator.
+**Every capability's `success` field MUST be in EARS form** as gate-validation
+Check 29 clause 5 states it, per bullet and per capability; Check 29 re-grades
+it in a fresh adjudicator. `intent` stays free prose.
+
+**The author's last action is the shape lint.** After the package is filed
+under `_bmad-output/specs/s<N>/<slug>/`, run
+`scripts/ai-dlc/validate-spec-shape.sh _bmad-output/specs/s<N>/<slug>/SPEC.md`
+and return only on exit 0. On any other exit, re-run `bmad-spec` with each
+printed finding as input, recasting the bullet or moving it to Constraints,
+then run the lint again on the re-derived file. Never hand-edit `SPEC.md`, and
+never replace a bullet with a pointer to another bullet.
 
 **The spec does not become an anchor target.** Story `full_text_source:`
 citations point at `s<N>/locked-requirements.md`, which §4a made the byte-verbatim

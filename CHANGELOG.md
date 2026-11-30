@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1299.0] - 2026-11-30
+
+### A SPEC's success bullets are checked by a script before the planning gate grades them, and the grading rule is stated per bullet (BL-819)
+
+- New script `validate-spec-shape.sh` (installs as `scripts/ai-dlc/validate-spec-shape.sh`). On a `SPEC.md` it checks that every capability has `intent` and `success`, that every success bullet starts with `THE`, `WHILE`, `WHEN`, `WHERE` or `IF` and contains `SHALL`, that there is a non-goal and that `CAP-<n>` ids are unique, and it warns on a sentence repeated verbatim. Exits: 0 clean, 1 finding, 2 refusal, 3 not yet authored.
+- For a consumer's lead: the planning gate gains a script row, Check 29a, which runs that script on this sprint's SPEC. Exit 1 or 2 FAILs the gate; a pre-adoption project or an opening step with no specs directory yet reads SKIP.
+- For the SPEC author (`pm-escalated`, via `discovery.md` §4b and `requirements.md` §4): the last action is the file form of the script on the filed `SPEC.md`, returning only on exit 0. A finding is fixed by re-running `bmad-spec` with it as input, never by hand.
+- For the planning-gate adjudicator: Check 29 clause 5 is now graded per bullet. The adjudicator reads the script's output for shape, and judges substance by what decides each `SHALL` response (a test, a program's output, or a read of the system's own output). A response decided only by a person's act or by a record of work moves to Constraints. Clause 8 FAILs only a requirement stated twice on one subject with no citation; length alone is a NOTE. A FAIL lists every site at once.
+- New shipping fixture `spec-shape-lint`, and a new durable `specs` entry in `core/schemas/pipeline-state-paths.json`.
+- Measured over graph's 65 committed SPEC versions: 5 shape hits, all real defects (s324's pass-5 bullet and one s322 bullet in four versions), 12 duplicate-sentence warnings, 0 on the other arms, and the version the graders passed reads clean.
+- Partial: BL-819 stays open until the next graph sprint with a SPEC records its Check 29 rows.
+
 ## [0.1298.0] - 2026-11-30
 
 ### A dev pre-reviewer dispatch no longer repeats the role-file instruction the rendered definition already carries (BL-1187)

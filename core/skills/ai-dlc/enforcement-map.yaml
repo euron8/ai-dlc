@@ -771,8 +771,33 @@ checks:
           success signal naming a config value instead of an observable response is
           how a config-delta requirement passed discovery, research, architecture
           and three gates with no acceptance criterion able to catch its inertness.
+          Its shape half (EARS keyword and SHALL per success bullet) is decided by
+          Check 29a's script, whose output the adjudicator reads.
     ci_workflow: ~
     fixtures: []        # llm-adjudicated; no fixture can stand in for the judgement
+
+  - id: "29a"
+    title: Spec kernel shape lint — EARS keyword and SHALL per success bullet
+    gate_types: [planning]
+    adjudication: script
+    hard_block: true
+    enforcer:
+      - core/scripts/validate-spec-shape.sh
+    call_sites:
+      - site: gate-validation.md Check 29a
+        posture: "FAILS the gate (exit 0 required; exit 1 or 2 is a FAIL; exit 3
+          `NOT-YET-AUTHORED` at an opening planning step named by --gate-step is SKIP
+          reason=rc3)"
+        why: >-
+          Check 29's adjudicators graded the success-bullet shape one site per pass,
+          and repairs introduced new shape defects that only the next pass found. A
+          script decides the shape on every bullet at once, so a repair is checked
+          before the gate re-runs and the adjudicator grades substance only.
+      - site: discovery.md §4b (SPEC authoring)
+        posture: advisory — the author runs the file form last and returns only on exit 0
+        why: the lint runs where the SPEC is written, before any gate reads it
+    ci_workflow: ~
+    fixtures: [tests/fixtures/spec-shape-lint]
 
   - id: "30"
     title: Spec join integrity — LR -> CAP -> FR -> story

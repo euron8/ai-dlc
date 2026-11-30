@@ -1,0 +1,14 @@
+bash
+env
+sed
+dirname
+basename
+mktemp
+rm
+mkdir
+cat
+cp
+cmp
+grep
+awk
+python3

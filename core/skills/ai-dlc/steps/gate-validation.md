@@ -60,7 +60,7 @@ planning gate that edits `scripts/*.sh`.
 | Gate type      | Required checks                                                 |
 |----------------|-----------------------------------------------------------------|
 | universal      | 1, 2, 2a, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure  |
-| planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 32, 33, 34, 35, 36, 37             |
+| planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 29a, 32, 33, 34, 35, 36, 37        |
 | story          | 3a, 3b, 5, 17, 24, 30, 31                                       |
 | implementation | 2c, 5, 5j, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22, 22r           |
 | sprint-review  | 18, 20, 21                                                      |
@@ -2908,7 +2908,9 @@ that a validator RAN and resolved no subject, which is a legal terminal state fo
 subject that claims nothing. This one reports that the check must not run yet,
 because the step that authors its subject has not executed — a statement about
 pipeline ORDERING, not about an empty subject. Recording the distinction here
-because I93's arm scans EMITTERS and this token has none, so nothing mechanical
+because I93's arm scans only the declared emitters of `EXAMINED NOTHING`, while
+`NOT-YET-AUTHORED` is printed by `validate-request-coverage.sh` and
+`validate-spec-shape.sh` and no arm binds its spelling, so nothing mechanical
 would catch a fourth spelling of either state. Check 28 resolves a DECLARATION, not an
 artifact, so an adopted project reports `IN-FORCE` at a gate that runs BEFORE
 `discovery.md` §4b authors the kernel (or, for `feature` and `carry-over`,
@@ -2933,21 +2935,40 @@ no enforcer. Re-grade:
 3. Constraints actually bend a design decision. A constraint that rules nothing out
    is decoration.
 4. At least one explicit non-goal.
-5. Every capability's `success` field is in EARS form — one of
-   `THE <system> SHALL <response>`; `WHILE <state>, THE <system> SHALL …`;
-   `WHEN <trigger>, THE <system> SHALL …`; `WHERE <feature>, THE <system> SHALL …`;
-   `IF <trigger>, THEN THE <system> SHALL …`. A `success` field that names a
-   configuration value, a flag, or a file edit instead of an observable response
-   FAILS: it states a mechanism, and no gate downstream can catch a mechanism that
-   was set and did nothing.
+5. EARS success fields, graded per bullet and per capability:
+   - **Shape, per bullet.** Every bullet of every `success` field starts with one of `THE`, `WHILE`, `WHEN`,
+     `WHERE`, `IF` and contains `SHALL`. A single-line `success:` value is one bullet. The adjudicator runs
+     `scripts/ai-dlc/validate-spec-shape.sh <SPEC.md>` itself (a read-only Bash call) and reads its output for
+     this half; it does not re-derive the shape.
+   - **Substance, per bullet: name the decider of each SHALL response.** The grader judges what each `SHALL`
+     asserts. Each response is decided by a test outcome; a program's output; or a read of the system's own
+     built or deployed state or output (a response, refusal, log line, alarm, API reply, built default or
+     stored config). A response decided only by a person's act is an obligation: an operator firing, a story
+     editing, a read being taken, something being built. So is a response decided only by a record that
+     evidences work: a diff read, close record, enumeration, disposition list, re-derivation, or backlog or
+     ledger entry. An obligation response FAILs and moves to Constraints. A qualifier clause around an
+     observable response is a NOTE, never a FAIL. A qualifier says how the response is evidenced ("with a
+     recorded mutation-RED"), what ordering applies ("the test lands before …"), or what is recorded if the
+     observation never comes ("recorded as an unresolved risk").
+   - **Substance, per capability.** At least one bullet states the system's response to a trigger, so a
+     setting that does nothing fails some bullet. A capability whose bullets only state setting values FAILs.
+     This is the config-delta case the clause exists for.
 6. Capability IDs are stable — no `CAP-<n>` reused or renumbered against the
    memlog.
-8. Lean prose.
+8. Lean prose. A requirement stated twice FAILs. That means two `SHALL` responses, or a `SHALL` response and a
+   Constraints item, or two Constraints items, that state the same requirement on the same subject with neither
+   citing the other. The grader names both sites, and the repair keeps one home. A second mention that cites its
+   home ("the ordering is the Order constraint's") is a reference. A qualifier clause that repeats a Constraint
+   is a NOTE. Length and density alone are a NOTE, never a FAIL.
+
+**Complete list.** A FAIL lists every unmet site in the whole SPEC, per clause, with its line. A later pass that
+FAILs a line unchanged since an earlier pass of the same series graded it cites that earlier row.
 
 **Gate FAILS** on any unmet clause. Remediation: re-run `bmad-spec` with the
 correction as input so the kernel is re-derived from the memlog. Do NOT hand-edit
 `SPEC.md` — bmad-spec is its single writer and overwrites external edits on the
-next derive.
+next derive. The correction recasts the failing bullet or moves it to Constraints, and it never replaces a
+bullet with a pointer to another bullet. The shape lint of Check 29a then runs on the re-derived `SPEC.md`.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a capability whose success
 signal cannot be tested, graded acceptable by the agent that wrote it — the shape
@@ -2956,6 +2977,34 @@ three gates with no acceptance criterion able to catch its inertness.
 False-positive cost: one adjudicator round-trip per planning gate. Removal
 condition: retire when BMAD's Self-Validate runs in a process the authoring agent
 does not control.
+
+### 29a. Spec kernel shape lint (planning gates, spec layer in force).
+<!-- CHECK_LOADED: 29a -->
+
+**Scope.** Skip unless Check 28 reported `IN-FORCE`; on `SKIPPED-PRE-ADOPTION` the
+gate records SKIP `reason=pre-adoption`. At a variant's opening planning step with
+this sprint's `_bmad-output/specs/s<N>/` absent, the script prints
+`NOT-YET-AUTHORED` and exits 3, which the gate records as SKIP `reason=rc3`.
+
+**Check.** Run `scripts/ai-dlc/validate-spec-shape.sh --sprint <n> --gate-step
+<step.md>`; exit 0 required, exit 1 (a finding) or exit 2 (a refusal) FAILS the
+gate, and exit 3 (NOT-YET-AUTHORED, above) is SKIP `reason=rc3`. The script lints
+the one `SPEC.md` under `_bmad-output/specs/s<N>/` for Check 29 clause 5's shape
+half and for the presence of `intent`, `success`, a non-goal and unique `CAP-<n>`
+ids. Each finding prints `<file>:<line> <arm> <CAP-id> <text>`; a WARN prints
+with exit 0.
+
+**Remediation.** Re-run `bmad-spec` with the finding as input: the correction
+recasts the failing bullet or moves it to Constraints, and it never replaces a
+bullet with a pointer to another bullet. Do NOT hand-edit `SPEC.md`. The lint
+then runs on the re-derived file.
+
+**Minimum mechanism (Rule 26(c)).** Failure caught: a `success` bullet with no
+EARS keyword or no `SHALL`, or a bullet replaced by a pointer, reaching the
+adjudicator and failing Check 29 one pass at a time. False-positive cost: none
+measured on the committed SPEC versions it was run over; a hit is one `bmad-spec`
+re-derive. Removal condition: retire when `bmad-spec` refuses to write a
+`success` bullet that fails this shape.
 
 ### 30. Spec join integrity (story gates, spec layer in force).
 <!-- CHECK_LOADED: 30 -->

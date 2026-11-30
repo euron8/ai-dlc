@@ -1,0 +1,8 @@
+# spec-shape-lint's starts of core/scripts/validate-spec-shape.sh (BL-879 grammar). Every other drive is in process:
+# run.sh sources the subject once and calls vss_main in a subshell, one call per state. One cli cell per exit class
+# (0 clean, 1 finding, 2 refusal, 3 NOT-YET-AUTHORED), each started as FXCELL=<id> bash "$V" in cli() and compared
+# byte for byte (stdout, stderr, exit) with the in-process state on the same input.
+cli core/scripts/validate-spec-shape.sh cli-clean
+cli core/scripts/validate-spec-shape.sh cli-finding
+cli core/scripts/validate-spec-shape.sh cli-refuse
+cli core/scripts/validate-spec-shape.sh cli-nya
