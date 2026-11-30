@@ -19,6 +19,24 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1283.0] - 2026-11-29
+
+### Deploy-validate reads time-sensitive deferred-AC checks before the deploy, and gives every unverified function check an owner (BL-1260)
+
+- Before the first deploy command, the ops seat runs every deferred-AC check that needs a reading taken before the deploy and records it as a `pre_roll:` line. A unit whose reading misses its stated result waits, or its check is re-deferred through a carry-over item before its deploy. Discharges `PC-S324-PRE-ROLL-CAPTURE`.
+- Such a check is GREEN only on a reading taken before the roll it binds: the digest freshness line, or, for a unit with no digest, the rollout timestamp the fallback asserted; after a fix-forward, the first roll unless the predicate names another. QA rejects a live deferred-AC clause keyed on a deploy pointer that can be re-pointed and has it rewritten against the digest or `startedAt`. Discharges `PC-S324-LIVE-PREDICATE-DRY-RUN`.
+- A lead ruling that narrows an owed AC never clears it: the ruling is written back to the story and the excluded part stays owed through a carry-over item. Discharges `PC-S324-AC-SCOPE-NARROWING`.
+- A zero-attempt `NOT_EVALUATED` function check names its owning story, AC, predicate and a carry-over id; attempts with zero successes stay FAIL and HARD_BLOCK. Discharges `PC-S324-NOT-EVALUATED-OWNER`.
+- Action for consumers: none. Wording only, in `steps/deploy-validate.md` and `team-roles/qa.md`; no script changes.
+
+### `--cite` verifies a message the operator typed while the lead was mid-turn (BL-1261)
+
+- `validate-steering-budget.sh --cite` now verifies words the operator typed while the lead was mid-turn. Claude Code records such a message as a `type:"attachment"` record (attachment `queued_command`, `origin.kind` `"human"`), not a `type:"user"` turn, so a citation of it used to read NOMATCH (rc 2). The new `queuedOperatorText` accepts only that shape, applies the same system-reminder strip, trim and prefix exclusions as `genuineOperatorText`, and is added to `citableOperatorText` only.
+- Queued records from another session or the harness stay rejected: origin kind `peer`, `task-notification` or `coordinator`, a missing origin, and any record in a sidechain.
+- Check B (the steamroll check) is unchanged: adding the arm there would have added one row on graph's 232 transcripts, a false positive.
+- The `escalation-citation` fixture gains one cell per origin: human-origin PASS; peer, task-notification, no-origin and sidechain FAIL.
+- Discharges `PC-S324-QUEUED-MESSAGE-NOT-GENUINE-OPERATOR-TEXT`.
+
 ## [0.1282.0] - 2026-11-29
 
 ### The sprint integration check passes a green suite instead of refusing it (BL-1189, PC-S324-INTEGRATION-CHECK-SILENT-EXIT-2-ON-CLEAN-SUITE)
