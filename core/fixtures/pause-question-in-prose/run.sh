@@ -107,7 +107,7 @@ else
   bad "F1 the arm did not fire on its own subject — flag up, the reply's last line is a question, and no AskUserQuestion in the turn. Output: $(cat "$ROOT/out-f1.json")"
 fi
 if haskey f1 decision; then
-  bad "F1 the JSON carries a \`decision\` key. This branch must not touch the stop verdict — an operator warning that also blocks turns every (b)/(c) pause into a wedged pipeline"
+  bad "F1 the JSON carries a \`decision\` key. This branch must not touch the stop verdict — an operator warning that also blocks turns every (b) pause into a wedged pipeline"
 else
   ok "F1 no \`decision\` key — the stop stays allowed"
 fi
@@ -136,9 +136,9 @@ case "$(reason f2)" in
   *) bad "F2 the paragraph does not name AskUserQuestion with each option's effect, the recommended option first, and no badge on an operator-owned value — the lead is told it is wrong and not what to do instead" ;;
 esac
 case "$(reason f2)" in
-  *"PRODUCTION VALIDATION CHECKPOINT or the RETRO COMMENTARY PROMPT"*)
-    ok "F2 the paragraph carries the (b)/(c) reading too — a prose question at those pause points is correct, and a message that only names Rule 11(a) is false there" ;;
-  *) bad "F2 the paragraph names only the Rule 11(a) reading. At the PVC and the retro prompt a prose question is the mandated form, so a one-reading message instructs the lead to break Rule 3" ;;
+  *"PRODUCTION VALIDATION CHECKPOINT: that is asked in prose"*)
+    ok "F2 the paragraph carries the (b) reading too — a prose question at that pause point is correct, and a message that only names Rule 11(a) is false there" ;;
+  *) bad "F2 the paragraph names only the Rule 11(a) reading. At the PVC a prose question is the mandated form, so a one-reading message instructs the lead to break Rule 3" ;;
 esac
 logged f2 '^- Question in prose: yes$' \
   && ok "F2 the BLOCKED row records the prose question" \

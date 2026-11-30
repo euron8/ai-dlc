@@ -117,6 +117,14 @@ Classify the user's request:
 - **Greenfield signal**: No trusted artifacts exist AND input describes
   something to build.
 
+**Late retro commentary.** When the input is the operator's reply to the previous sprint's retro
+commentary prompt and `retro-close.sh finish` has already run, this step commits it. On `main`, current
+with `origin/main`: skip when `docs/retro/s<N>/retro.md` already contains
+`<!-- retro-commentary-amendment s<N> -->`; otherwise append `<!-- retro-commentary-amendment s<N> -->`,
+then `## Operator Commentary`, then the reply, to that file, commit it as
+`docs(retro): s<N> operator commentary` and push `main`. The marker and heading are the ones
+`retro-close.sh finish` writes. Then classify any remaining request in the input.
+
 ### Step 3: Route to Pipeline Variant
 
 Apply the following decision tree:

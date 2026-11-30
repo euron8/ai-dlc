@@ -3,13 +3,12 @@
 This file is the full text of Rule 3 of `SKILL.md`; the stub in that file is the load pointer. It ships with the skill and is audited as rule prose under the same standard as the stub.
 
 The pipeline runs as a continuous, uninterrupted flow. Exactly
-FOUR pause points exist where you stop and wait for human input:
+THREE pause points exist where you stop and wait for human input:
 
 - (a) **Ambiguity resolution and operator-only decisions** (Rule 11).
 - (b) **Production Validation Checkpoint** (Rule 10), including the
   stop before it while a locked requirement awaits its recorded
   disposition (`steps/deploy-validate.md` §5).
-- (c) **Retro commentary prompt**.
 - (d) **Sprint-scope confirmation** (`route-fresh-start.md` Step 6) -- the only
   pause point upstream of planning. Confirm or correct the scope you
   already resolved; it is never a question about what to build.
@@ -23,8 +22,8 @@ call, pushing you past the very checkpoint you stopped at.
 
 (a) and (d) are the exceptions and set NO flag: each is solicited with
 `AskUserQuestion`, so the turn never ends and the Stop hook never runs.
-A flag set there is a pause nobody clears. (b) and (c) set the flag and
-end the turn.
+A flag set there is a pause nobody clears. (b) sets the flag and
+ends the turn.
 
 **EVERY `AskUserQuestion` CARRIES 2-4 OPTIONS PER QUESTION. A question with one
 option is REJECTED BY THE HARNESS**, not by this rule -- `InputValidationError`,
@@ -36,7 +35,7 @@ do not have a question; state it and act, or find the real alternative. This is
 the single statement of that constraint; `steps/route.md` and
 `steps/_gate-procedures.md` cite it rather than restating it.
 
-If you are not at one of these four pause points, you are not done.
+If you are not at one of these three pause points, you are not done.
 Keep working. A phase transition is not a pause point: run its gate
 (`gate-validation.md`) and proceed without waiting for approval. Do not ask if you should continue -- that is about
 continuing, never about an action only the operator can take.

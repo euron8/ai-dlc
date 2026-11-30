@@ -114,9 +114,9 @@ Run the entire pipeline in this conversation unless a sanctioned handoff excepti
 
 ### Rule 3 -- Never stall the pipeline
 
-The pipeline runs as a continuous, uninterrupted flow. Exactly FOUR pause points exist where you stop and wait for human input: (a) ambiguity resolution and operator-only decisions (Rule 11), (b) the Production Validation Checkpoint (Rule 10), (c) the retro commentary prompt, (d) sprint-scope confirmation. At (b), (c) and any terminal STOP that awaits a human, `touch _bmad-output/pipeline-paused.flag` before ending the turn; (a) and (d) set NO flag. Every `AskUserQuestion` carries 2-4 options per question.
+The pipeline runs as a continuous, uninterrupted flow. Exactly THREE pause points exist (the retro commentary prompt is not one) where you stop and wait for human input: (a) ambiguity resolution and operator-only decisions (Rule 11), (b) the Production Validation Checkpoint (Rule 10), (d) sprint-scope confirmation. At (b) and any terminal STOP that awaits a human, `touch _bmad-output/pipeline-paused.flag` before ending the turn; (a) and (d) set NO flag. Every `AskUserQuestion` carries 2-4 options per question.
 
-If you are not at one of these four pause points, you are not done: keep working, and pair every status recap with the next tool call in the same response. READ AND FOLLOW `rule-bodies/rule-3.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
+If you are not at one of these three pause points, you are not done: keep working, and pair every status recap with the next tool call in the same response. READ AND FOLLOW `rule-bodies/rule-3.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 ### Rule 4 -- No step may be skipped regardless of perceived simplicity
 

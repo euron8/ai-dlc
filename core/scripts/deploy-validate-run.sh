@@ -324,7 +324,7 @@ cmd_coverage() {
 }
 
 cmd_pvc() {
-  num "${1:-}"; local n="$1" rec="$STATE/implementation-artifacts/s$1/smoke-record.txt"
+  num "${1:-}"; local n="$1" rec="$STATE/implementation-artifacts/s$1/smoke-record.txt" lea="$STATE/implementation-artifacts/s$1/layer-entry-audit.txt"
   echo "## Production Validation Checkpoint"
   echo
   echo "### What Was Built"
@@ -332,6 +332,7 @@ cmd_pvc() {
   echo
   echo "### Deployment"
   if [ -r "$rec" ]; then sed 's/^/- /' "$rec"; else echo "- smoke record absent: run the smoke subcommand"; fi
+  if [ -s "$lea" ]; then awk 'NR==1{printf "- Layer-entry audit: "} NR>1{printf " | "} {printf "%s",$0} END{print ""}' "$lea"; else echo "- Layer-entry audit: not run"; fi
   echo
   echo "### Fix-Forward Cluster"
   cmd_cluster "$n"

@@ -62,7 +62,7 @@
 #   1. ai-dlc-pause.sh on any user message during an active pipeline, OR
 #   2. The lead itself when it has a legitimate intentional pause that
 #      ENDS THE TURN -- handoff per Rule 2, gate failure, Production
-#      Validation Checkpoint, retro commentary.
+#      Validation Checkpoint.
 #      NOT a Rule 11(a) ambiguity question. That one is put with
 #      AskUserQuestion and sets NO flag: the tool holds the turn open, so
 #      this hook never runs and a flag left there is a pause nobody
@@ -353,8 +353,7 @@ Event types:
   allowed either way; the operator got one pointer line. A Rule 11(a) ambiguity
   question belongs in the tool, so a nonzero count is decisions the operator was
   asked for in prose and may never have seen — but the Production Validation
-  Checkpoint and the retro commentary prompt are asked in prose by design and
-  land here too. Read each one before counting it as a miss.
+  Checkpoint is asked in prose by design and lands here too. Read each one before counting it as a miss.
   The same predicate on the flag-DOWN side does NOT raise its own event: the
   verdict there is `BLOCKED`, and those rows carry `- Question in prose: yes`
 - `ACK_DENIED`: a pipeline-advancing tool call was DENIED because an operator
@@ -1721,15 +1720,15 @@ fi
 #     that motivated it, and the block reason was steering the lead toward the FLAG where the
 #     rule wanted the TOOL -- that reason text was the defect's other half. Roughly a third of
 #     the fires on that corpus are flag-DOWN.
-#   Why the allow path WARNS and never blocks: pause points (b) and (c) -- the Production
-#     Validation Checkpoint and the retro commentary prompt -- legitimately end the turn
-#     carrying a prose question, and a block would wedge the two pauses the pipeline is built
+#   Why the allow path WARNS and never blocks: pause point (b) -- the Production
+#     Validation Checkpoint -- legitimately ends the turn
+#     carrying a prose question, and a block would wedge the pause the pipeline is built
 #     around. `systemMessage` is a universal hook field shown to the user; the JSON carries NO
 #     `decision` and NO `hookSpecificOutput.additionalContext`, either of which would change
 #     what happens to the turn. On the block path the verdict is ALREADY block and is
 #     unchanged -- only the reason text grows a paragraph.
 #   BOTH MESSAGES ARE TRUE AT EVERY PAUSE POINT, and that is a constraint, not a courtesy. A
-#     message reading "Rule 11(a) requires the tool, ask it again" is FALSE at (b) and (c),
+#     message reading "Rule 11(a) requires the tool, ask it again" is FALSE at (b),
 #     where a prose question is the mandated form. The operator-facing line therefore POINTS
 #     and does not accuse; the lead-facing paragraph names both readings and lets the lead
 #     take the one it is in.
@@ -1900,7 +1899,7 @@ if [ -f "$PAUSE_FLAG" ]; then
       echo "- Pause allowed; the reply's final line is a question and the turn carries no AskUserQuestion"
       echo ""
     } >> "$LOG_FILE"
-    jq -n --arg m "AI/DLC: the pipeline is PAUSED and the last line of the reply above is a question. If it is a decision for you, it is in that final paragraph -- it sits inside the recap and is easy to read past. A Rule 11(a) ambiguity question is put with AskUserQuestion; the Production Validation Checkpoint and the retro commentary prompt are asked in prose." \
+    jq -n --arg m "AI/DLC: the pipeline is PAUSED and the last line of the reply above is a question. If it is a decision for you, it is in that final paragraph -- it sits inside the recap and is easy to read past. A Rule 11(a) ambiguity question is put with AskUserQuestion; the Production Validation Checkpoint is asked in prose." \
       '{systemMessage:$m}'
   fi
   exit 0
@@ -2167,7 +2166,7 @@ REASON="Pipeline is active. You ended your turn without a tool call. This may be
 
 CHECK BEFORE ACTING: Did you just complete a sub-skill and need to present its output before invoking the next one? If so, this is a FALSE POSITIVE — combine the presentation with the next tool call in your next response. Do NOT skip steps to avoid this hook.
 
-If you genuinely have no next action: create the pause flag (touch _bmad-output/pipeline-paused.flag). PVC, handoff, retro commentary and a gate failure awaiting a human are EXAMPLES, not the closed set. A Rule 11(a) AMBIGUITY QUESTION IS NOT ON THIS LIST at any severity: it is put with AskUserQuestion, which holds the turn open, and it sets no flag. An UNATTENDED SESSION is one too: no genuine operator turn has occurred at all, every user-role turn having been raised by the harness rather than typed by a human. DERIVE that, never feel it — scripts/ai-dlc/validate-steering-budget.sh already classifies harness-raised turns against the declaration in schemas/harness-origin.json, and _bmad-output/operator-requests-history.md records the genuine ones keyed by session. A quiet stretch is not evidence. Having no next action is the condition; not wanting to take one is not.
+If you genuinely have no next action: create the pause flag (touch _bmad-output/pipeline-paused.flag). PVC, handoff and a gate failure awaiting a human are EXAMPLES, not the closed set. A Rule 11(a) AMBIGUITY QUESTION IS NOT ON THIS LIST at any severity: it is put with AskUserQuestion, which holds the turn open, and it sets no flag. An UNATTENDED SESSION is one too: no genuine operator turn has occurred at all, every user-role turn having been raised by the harness rather than typed by a human. DERIVE that, never feel it — scripts/ai-dlc/validate-steering-budget.sh already classifies harness-raised turns against the declaration in schemas/harness-origin.json, and _bmad-output/operator-requests-history.md records the genuine ones keyed by session. A quiet stretch is not evidence. Having no next action is the condition; not wanting to take one is not.
 
 IF YOU ARE WAITING ON A TEAMMATE, this block means NO LIVE WAIT-BEAT IS ARMED. Your turn may end during a join only while _bmad-output/.beat-inflight holds a future epoch, and the ONLY thing that writes it is scripts/ai-dlc/wait-for-deliverable.sh, on its sleeping path. Four ways you can believe you have a beat and not have one: (1) a hand-rolled sleep/stat/until loop — it writes no marker, and is the Rule 29 Check A violation gate Check 25 counts; (2) a foreground call — its exit trap clears the marker before your turn ends; (3) a call that RETURNED INSTANTLY because every target was already on disk; (4) a second beat chained into the same Bash call as another. Do NOT emit filler tool calls to get past this block. Re-arm the real beat and end your turn in the SAME response: Bash(run_in_background: true) scripts/ai-dlc/wait-for-deliverable.sh <path> [<path>...] -- that is the bare beat; a teammate's markdown result file whose dispatch's spawn-ledger row carries mark rendered is re-armed with --complete --dispatch <agentId>, exactly as _gate-procedures.md, Bounded-join beat, renders it.
 
@@ -2186,7 +2185,7 @@ if pq_fire; then
 
 (i) A Rule 11(a) AMBIGUITY QUESTION: put it with AskUserQuestion, every option stating its effect and the value it leaves in force, recommended option first unless an option sets or leaves in force an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) -- then no option is badged; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked unbadged -- and set NO pause flag -- the tool holds the turn open, so a flag there is a pause nobody clears. Every question badges exactly one option `(Recommended)` or carries `UNBADGED: <reason>` in its question text; `ai-dlc-ask-shape.sh` denies a question carrying neither.
 
-(ii) The PRODUCTION VALIDATION CHECKPOINT or the RETRO COMMENTARY PROMPT: those are asked in prose, so touch _bmad-output/pipeline-paused.flag and end the turn again (Rule 3).
+(ii) The PRODUCTION VALIDATION CHECKPOINT: that is asked in prose, so touch _bmad-output/pipeline-paused.flag and end the turn again (Rule 3).
 
 ${REASON}"
 fi
