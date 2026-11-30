@@ -11,7 +11,8 @@
 # The checkpoint script runs only as a copy installed into each world, never at its sandbox path.
 0 core/scripts/gate-checkpoint.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
-395 inproc:core/hooks/ai-dlc-dispatch-guard.sh
+# BL-1186 (stack build, 0.1296.0): E3's dispatch-guard 1/1 brief cells: 395 -> 398. Measured by the counted seed on the stacked commit.
+398 inproc:core/hooks/ai-dlc-dispatch-guard.sh
 17 inproc:core/scripts/validate-spawn-ledger.sh
 2 inproc:core/scripts/validate-gate-adjudication.sh
 6 inproc:core/scripts/merge-adversarial-shards.sh

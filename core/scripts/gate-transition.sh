@@ -43,8 +43,9 @@
 #            --map; merge-review-shards.sh --record-partition, AFTER --map and only when --map
 #            wrote a manifest; pass M >= 2: the carried-findings list.
 #   gate 3   the script arms that no row of gates/implementation-g3.arms carries: Check 2's suppression lifetimes, 5
-#            (check-stories, derive-stories --check), 17's implementation fold arm and 22; then `gate-run.sh arms
-#            --gate implementation-g3` runs the arms file's script rows (2a, 2c, 4, 7, 16, 19m, 25, H2), mints the
+#            (check-stories, derive-stories --check on the lead checkout; derive-stories --check --story on the frozen
+#            worktree), 17's implementation fold arm and 22; then `gate-run.sh arms
+#            --gate implementation-g3` runs the arms file's script rows (2a, 2c, 4, 5, 7, 16, 19m, 25, H2), mints the
 #            nonce, runs gate-checkpoint.sh open and writes the adjudicator worklist, whose path the plan carries on
 #            a `worklist:` line. `open` runs at gate 3 ONLY: it writes the one global OPEN marker, and a gate 1 or 2
 #            that opened would overwrite a live gate 3. Check 26 needs the adjudicator's verdict and is not run
@@ -566,11 +567,21 @@ case "$GATE" in
     [ "$RC" = 0 ] || refuse "check-$id" "$s $* exited $RC:
 $(tail_of)" "take Check $id through gate-validation.md Gate Failure now, while no adjudicator runs; then re-run gate-transition.sh $IDX 3"
   }
-  # The rows of gates/implementation-g3.arms (2a, 2c, 4, 7, 16, 19m, 25, H2) run in gate-run.sh below; this block
+  # The rows of gates/implementation-g3.arms (2a, 2c, 4, 5, 7, 16, 19m, 25, H2) run in gate-run.sh below; this block
   # holds only what no one row carries: the second script of 2c, the script halves of 5 and 22, and 17.
   arm 2 verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md
   arm 5 sprint-status.sh check-stories
   arm 5 sprint-status.sh derive-stories --check
+  # Check 5's derive half on the frozen worktree, the gated story only (row 5 is its check-stories half). Exit 5:
+  # the story's entry is absent from the story worktree and present on the lead checkout (a story added mid-sprint):
+  # SKIP reason=story-absent, recorded on a gate-log line; the unfiltered arms above compared it there. An entry
+  # absent from both trees is exit 3, a refusal.
+  ( cd "$ROOT" && bash "$SELF/sprint-status.sh" derive-stories --check --root "$WT" --sprint "$SPRINT" --story "$STORY" --lead-root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  if [ "$RC" = 5 ]; then
+    input gate-log "Check 5 derive-stories --check --story ${STORY##*/}: SKIP reason=story-absent (entry absent from the story worktree $WT)"
+  elif [ "$RC" != 0 ]; then refuse check-5 "sprint-status.sh derive-stories --check --root $WT --story ${STORY##*/} exited $RC:
+$(tail_of)" "repair the story's status in the story worktree $WT (its story file and both sprint-status.yaml copies), commit it, then re-run gate-transition.sh $IDX 3 at the new sha"
+  fi
   SLOT="_bmad-output/planning-artifacts/s${SPRINT}"
   for os in "$ROOT/$SLOT"/bug-fix-oneshot-*.md; do
     [ -f "$os" ] || continue
@@ -591,8 +602,56 @@ $(tail_of)" "take Check $id through gate-validation.md Gate Failure now, while n
   # --escalations docs/escalations/pending.md is passed when that file exists. Exit 4 (RECORDED: every violation is
   # named by a current-sprint OVERRIDDEN entry) records `gate-log: Check 22 exit 4 ...` and one `check22-waiver:
   # <header>` per distinct header of its VIOLATION lines, and the gate goes on to the adjudicator; `close` then
-  # refuses unless the verdict's check 22 is FAIL_WAIVED with a waiver_id in that set. Exit 1 refuses, naming the
+  # refuses unless row 22 reads WAIVED or the verdict's check 22r is FAIL_WAIVED with a waiver_id in that set. Exit 1 refuses, naming the
   # unnamed keys; any other non-zero exit refuses, as Check 16's does.
+  # ROW 22 (the script half; 22r is the adjudicator's judgment row). This one validator run decides it, and gate 3
+  # records it in the ledger once gate-run.sh has minted the nonce: exit 0 `22 PASS`; exit 3 `22 SKIP reason=pre-ledger`;
+  # exit 4 `22 WAIVED <header>` when EVERY header is STANDING (c22_standing), else `22 SKIP reason=new-waiver`. Each
+  # exit-4 header is recorded as `check22-waiver: <header> digest=<c22_digest>` (the bare header when no digest
+  # resolves, which is never standing). It is not an arms-file row: gate-run.sh runs one argv per row and classifies
+  # its output, while this run also feeds the exit-1 refusal's remedy, the plan's check22-waiver lines, and a join
+  # over this sprint's plan directory, which gate-run.sh does not read.
+  # c22_digest <header>: THE one extent and normalisation of a Check 22 waiver entry. The extent is
+  # validate-spawn-ledger.sh's --escalations grammar: in docs/escalations/pending.md, the `## ` or `### ` line whose
+  # text after that prefix, trailing whitespace stripped, equals <header>, through the line before the next `## ` or
+  # `### ` line, or the end of the file. Normalised: each line's trailing whitespace (a CR included) stripped, the
+  # trailing empty lines dropped. Printed as `git hash-object --stdin` of those lines; nothing when the file is absent
+  # or the header heads no entry or more than one.
+  c22_digest() {
+    local b
+    [ -f "$ROOT/docs/escalations/pending.md" ] || return 0
+    b="$(C22_HDR="$1" LC_ALL=C awk '
+      BEGIN { h = ENVIRON["C22_HDR"] }
+      /^#{2,3} / { k = $0; if (!sub(/^### /, "", k)) sub(/^## /, "", k); sub(/[[:space:]]+$/, "", k)
+                   on = (k == h); if (on) { n++; nl = 0; last = 0 } }
+      on { l = $0; sub(/[[:space:]]+$/, "", l); line[++nl] = l; if (l != "") last = nl }
+      END { if (n == 1) for (i = 1; i <= last; i++) print line[i] }' "$ROOT/docs/escalations/pending.md")" || return 0
+    [ -n "$b" ] || return 0
+    printf '%s\n' "$b" | git hash-object --stdin 2> /dev/null
+  }
+  # c22_standing <header> <digest>: 0 when a gate-3 plan of this sprint already on disk (a `.plan`, or a set-aside
+  # `.plan.<nonce>`) records `check22-waiver: <header> digest=<digest>` and a close plan of this sprint
+  # (`<idx>-gclose-p<M>.plan`) carries that plan's nonce: a gate 3 that never closed confers no standing.
+  c22_standing() {
+    local h="$1" d="$2" p n l hit c
+    [ -n "$d" ] || return 1
+    for p in "$PDIR"/*-g3-p*.plan "$PDIR"/*-g3-p*.plan.implementation-*; do
+      [ -f "$p" ] || continue
+      n=""; hit=0
+      while IFS= read -r l; do
+        l="${l%"${l##*[![:space:]]}"}"
+        case "$l" in
+          'nonce: '*) [ -n "$n" ] || n="${l#nonce: }" ;;
+          "check22-waiver: $h digest=$d") hit=1 ;;
+        esac
+      done < "$p"
+      [ "$hit" = 1 ] && [ -n "$n" ] || continue
+      for c in "$PDIR"/*-gclose-p*.plan; do
+        [ -f "$c" ] && grep -qxF "nonce: $n" "$c" && return 0
+      done
+    done
+    return 1
+  }
   ESCF=""; [ ! -f "$ROOT/docs/escalations/pending.md" ] || ESCF=docs/escalations/pending.md
   ( cd "$ROOT" && bash "$SELF/validate-spawn-ledger.sh" --ledger _bmad-output/spawn-ledger.jsonl --sprint "$SPRINT" --probe _bmad-output/subagent-context.jsonl --settings .claude/settings.json ${ESCF:+--escalations "$ESCF"} ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   CL="$(grep -m1 '^COUNTS:' "$W.out")" || CL=""
@@ -612,17 +671,31 @@ ${l}
     done < "$W.out"
   fi
   C22U="${C22U# }"; [ -n "$C22U" ] || C22U="the tool_use_id of each violation the FAIL lines above print"
+  C22RES=""; C22NOTE=""
   case "$RC" in
-    0) ;;
-    3) input gate-log "Check 22 exit 3: $(first_line "$W.out")"; [ -z "$CL" ] || input gate-log "Check 22 $CL" ;;
+    0) C22RES=PASS; C22NOTE="validate-spawn-ledger.sh --sprint $SPRINT exit 0" ;;
+    3) input gate-log "Check 22 exit 3: $(first_line "$W.out")"; [ -z "$CL" ] || input gate-log "Check 22 $CL"
+       C22RES=SKIP; C22NOTE="reason=pre-ledger $(first_line "$W.out")" ;;
     4) if [ -z "$C22R" ] || [ -z "$C22H" ]; then
          refuse check-22 "validate-spawn-ledger.sh --sprint $SPRINT exited 4 and printed no RECORDED line or no named VIOLATION header:
 $(tail_of)" "repair the validator install, then re-run gate-transition.sh $IDX 3"
        else
          input gate-log "Check 22 exit 4: $C22R"; [ -z "$CL" ] || input gate-log "Check 22 $CL"
-         while IFS= read -r l; do [ -z "$l" ] || input check22-waiver "$l"; done <<EOF
+         C22ST=1; C22W=""; C22N=""
+         while IFS= read -r l; do
+           [ -n "$l" ] || continue
+           C22D="$(c22_digest "$l")"
+           input check22-waiver "$l${C22D:+ digest=$C22D}"
+           if c22_standing "$l" "$C22D"; then C22W="${C22W:+$C22W ; }$l"; else C22ST=0; C22N="${C22N:+$C22N ; }$l"; fi
+         done <<EOF
 $C22H
 EOF
+         if [ "$C22ST" = 1 ]; then
+           C22RES=WAIVED; C22NOTE="$C22W"
+           input gate-log "Check 22 WAIVED: every header is standing (an earlier closed gate 3 of sprint $SPRINT recorded it with the same entry digest): $C22W"
+         else
+           C22RES=SKIP; C22NOTE="reason=new-waiver $C22N"
+         fi
        fi ;;
     1) refuse check-22 "validate-spawn-ledger.sh --sprint $SPRINT exited 1:
 $(tail_of)" "write a current-sprint OVERRIDDEN entry naming ${C22U} in docs/escalations/pending.md per gate-validation.md Check 22's four arms (or, for cite/shard/cover, re-dispatch with \`remediates:\`), then re-run gate-transition.sh $IDX 3" ;;
@@ -633,7 +706,7 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   # gate-run.sh arms runs the arms file's script rows, mints the nonce, runs `open`, records the ledger rows and
   # writes the adjudicator worklist; it is the only place gate 3 mints a nonce. --review is Check 19m's input: the
   # story's latest gate-1 review as g1_scan resolves it, `none` when there is none, `multi-index` when files sit
-  # under more than one index form (19m SKIPs both; the judge decides Check 19).
+  # under more than one index form (19m SKIPs both; Check 19 itself is Gate 2 only and SKIPS here).
   g1_scan
   G3REV="$G1F"; [ "$G1P" != 0 ] || G3REV=none; [ "$G1NF" -le 1 ] || G3REV=multi-index
   ( cd "$ROOT" && bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --review "$G3REV" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
@@ -646,6 +719,9 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   esac
   NONCE="$(sed -n 's/^GATE-RUN implementation-g3 arms [A-Z]* nonce=\([^ ]*\) .*/\1/p' "$W.out")"
   [ -n "$NONCE" ] || { refuse gate-run "gate-run.sh arms exited 0 and printed no nonce" "re-run gate-transition.sh $IDX 3"; stop_if_refused; }
+  # Row 22's result, decided above, goes into the ledger gate-run.sh just opened.
+  bash "$SELF/gate-checkpoint.sh" --root "$ROOT" --nonce "$NONCE" record 22 "$C22RES" "$C22NOTE" > /dev/null 2> "$W.err" < /dev/null \
+    || { refuse check-22 "gate-checkpoint.sh record 22 $C22RES at nonce $NONCE failed: $(first_line "$W.err")" "repair the ledger directory, then re-run gate-transition.sh $IDX 3"; stop_if_refused; }
   while IFS= read -r l; do
     case "$l" in
       "ADJUDICATE "*) input worklist "$(printf '%s' "$l" | sed 's/^ADJUDICATE \([^ ]*\) .*/\1/')" ;;
@@ -692,37 +768,49 @@ close)
   elif ! awk -F'\t' '$1 == "26" && $2 == "PASS" { f = 1 } END { exit !f }' "$W.out"; then
     refuse close "the gate-3 ledger for nonce $NONCE has no '26 PASS' row" "gate 3 has not passed; finish it through Check 26"
   fi
+  C22L="$(awk -F'\t' '$1 == "22" { r = $2 } END { print r }' "$W.out")" || C22L=""
   stop_if_refused
-  # A gate 3 that recorded `Check 22 exit 4` closes only on a verdict whose check 22 is FAIL_WAIVED with a
-  # waiver_id (trailing whitespace stripped) among that plan's `check22-waiver:` headers; never on a PASS.
+  # A gate 3 that recorded `Check 22 exit 4` closes only on a verdict whose check 22r (check 22 on a verdict written
+  # before the split) is FAIL_WAIVED with a waiver_id (trailing whitespace stripped) among that plan's
+  # `check22-waiver:` headers (a ` digest=<id>` suffix dropped); never on a PASS. When the ledger's row 22 reads
+  # WAIVED, the waiver was standing and decided by script at gate 3: close does not ask for it again, and 22r's
+  # own verdict is validate-gate-adjudication.sh's (gate-run.sh close) to judge.
   C22X=0; C22H=""
   if [ -n "$NPLAN" ]; then
     while IFS= read -r l; do
       case "$l" in
         'gate-log: Check 22 exit 4'*) C22X=1 ;;
-        'check22-waiver: '*) l="${l#check22-waiver: }"; l="${l%"${l##*[![:space:]]}"}"; C22H="${C22H}
+        'check22-waiver: '*) l="${l#check22-waiver: }"; l="${l%"${l##*[![:space:]]}"}"
+           case "$l" in *' digest='*) l="${l% digest=*}" ;; esac
+           C22H="${C22H}
 ${l}
 " ;;
       esac
     done < "$NPLAN"
   fi
-  if [ "$C22X" = 1 ]; then
+  if [ "$C22X" = 1 ] && [ "$C22L" = WAIVED ]; then
+    input check22 "row 22 WAIVED in the gate-3 ledger for nonce $NONCE: a standing waiver, decided by script"
+  elif [ "$C22X" = 1 ]; then
     VF="$STATE_DIR/gate-adjudication/${NONCE}.verdict.json"
-    C22V="$(jq -r '[.verdicts[]? | select((.check_id | tostring) == "22")] | if length == 1 then (.[0].verdict // "" | tostring) + "\t" + (.[0].waiver_id // "" | tostring | sub("[[:space:]]+$"; "")) else "" end' "$VF" 2> /dev/null)" || C22V=""
+    C22V="$(jq -r '[.verdicts[]? | select((.check_id | tostring) == "22r")] as $r | (if ($r | length) > 0 then $r else [.verdicts[]? | select((.check_id | tostring) == "22")] end) | if length == 1 then (.[0].verdict // "" | tostring) + "\t" + (.[0].waiver_id // "" | tostring | sub("[[:space:]]+$"; "")) else "" end' "$VF" 2> /dev/null)" || C22V=""
     C22W="${C22V#*	}"
     if [ "${C22V%%	*}" != FAIL_WAIVED ] || [ -z "$C22W" ]; then
-      refuse close "gate 3 recorded Check 22 exit 4 ($NPLAN), and $VF does not carry one check 22 verdict FAIL_WAIVED with a waiver_id (read: '${C22V:-none}')" "record check 22 FAIL_WAIVED with waiver_id set to the naming entry's header, then re-run gate-transition.sh $IDX close"
+      refuse close "gate 3 recorded Check 22 exit 4 ($NPLAN), and $VF does not carry one check 22r verdict FAIL_WAIVED with a waiver_id (read: '${C22V:-none}')" "record check 22r FAIL_WAIVED with waiver_id set to the naming entry's header, then re-run gate-transition.sh $IDX close"
     else
       case "$C22H" in
         *"
 ${C22W}
 "*) ;;
-        *) refuse close "check 22 is FAIL_WAIVED with waiver_id '$C22W', which is not a header gate 3 recorded as naming the violations ($NPLAN check22-waiver lines)" "set waiver_id to one of the recorded check22-waiver headers, then re-run gate-transition.sh $IDX close" ;;
+        *) refuse close "check 22r is FAIL_WAIVED with waiver_id '$C22W', which is not a header gate 3 recorded as naming the violations ($NPLAN check22-waiver lines)" "set waiver_id to one of the recorded check22-waiver headers, then re-run gate-transition.sh $IDX close" ;;
       esac
     fi
   fi
   stop_if_refused
   MANIFEST=none; ROUTE="close 26 PASS"
-  write_plan close
+  ( write_plan close ) || exit "$?"
+  # After the close plan, the gate-3 command for every story of the sprint whose gates 1 and 2 have both passed
+  # (merge-review-shards.sh, header NEXT-GATE3); only its `next:` lines are printed, and its exit is never this one.
+  ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --next-gate3 "$SPRINT" ) 2> /dev/null < /dev/null | grep '^next: '
+  exit 0
   ;;
 esac

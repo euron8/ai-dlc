@@ -124,6 +124,11 @@ output path (`${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<gate_nonce>.v
    A FAIL on a check you could evaluate is complete only when that check's comparison surface
    is exhausted, not when the first deviation settles it.
 
+   At implementation gate 3 Check 22 reaches you as `22r`. Read row 22 of `_bmad-output/.gate-checkpoint/<gate_nonce>.tsv`
+   (`gate-checkpoint.sh --nonce <gate_nonce> list`). A row `22 WAIVED <header>` is a standing
+   waiver the script decided: cite that row and do not re-check its four arms. You still decide the gated story's
+   routing, and the four arms only when row 22 reads `SKIP` or is absent (gate-validation.md `### 22r.`).
+
 5. **A check you cannot evaluate is `FAIL`, with the reason as evidence.** If an artifact you
    need is missing, unreadable, or the check is ambiguous against what you were given, you
    FAIL it and say why. You never omit a check (that leaves it unadjudicated, which reads as
@@ -190,9 +195,9 @@ extra, no duplicate.
   "catalog": "core",
   "verdicts": [
     {
-      "check_id": "5",
+      "check_id": "5j",
       "verdict": "PASS",
-      "evidence": "sprint-status.yaml S291-3 status 'done' matches story front-matter status 'done'; no drift (both read at 14:04Z)."
+      "evidence": "both sprint-status.yaml copies carry one S291-3 parent key; its previous entry read 'review', now 'done', matching the gate-2 PASS (read at 14:04Z)."
     },
     {
       "check_id": "6",

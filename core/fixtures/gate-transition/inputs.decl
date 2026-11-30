@@ -10,12 +10,12 @@ core/scripts/gate-checkpoint.sh
 core/scripts/merge-review-shards.sh
 core/scripts/partition-document.sh
 core/scripts/partition-review-diff.sh
-core/scripts/record-only-diff.sh
-core/scripts/sprint-status.sh
+!core/scripts/record-only-diff.sh
+!core/scripts/sprint-status.sh
 core/scripts/validate-carried-findings.sh
 core/scripts/validate-escalation-resolution.sh
 core/scripts/validate-h2-attestation.sh
-core/scripts/validate-handoff-evidence.sh
+!core/scripts/validate-handoff-evidence.sh
 core/scripts/validate-mutation-red.sh
 core/scripts/validate-provenance-block.sh
 core/scripts/validate-spawn-ledger.sh

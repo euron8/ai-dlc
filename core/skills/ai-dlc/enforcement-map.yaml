@@ -238,15 +238,28 @@ checks:
     adjudication_by_gate: {implementation: script}
     enforcer:
       - core/scripts/validate-gate3-tables.sh
+    call_sites:
+      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 4, run by gate-run.sh arms at gate-transition.sh gate 3
+        posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; at every other gate the
+          adjudicator judges Check 4
     ci_workflow: ~
 
   - id: "5"
     title: Story status consistency?
     gate_types: [story, implementation]
     adjudication: llm
+    adjudication_by_gate: {implementation: script}
     enforcer:
       - core/scripts/sprint-status.sh
     call_sites:
+      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 5 and core/scripts/gate-transition.sh gate 3, run by gate-transition.sh gate 3
+        posture: check-stories (row 5) and derive-stories --check (gate-transition.sh), each --root the frozen
+          worktree --story the gated story file; a non-zero exit of either refuses the gate-3 plan before the
+          adjudicator is dispatched, and exit 3 and 4 are refusals (non-vacuity), never a pass; exit 5 (the
+          gated story's entry absent from the story worktree and present on the lead checkout, --lead-root)
+          SKIPs with reason story-absent; absent from both is exit 4 / 3, a refusal
+        why: the frozen worktree carries every sibling story at whatever status its branch last saw, so only the
+          gated story's entries are compared there; the filter binds an entry by its story file, never by key
       - site: gate-validation.md Check 5
         posture: FAILS the gate on exit 1; exit 4 is the non-vacuity sub-clause;
           FAILS independently of the script on a story whose status moved BACKWARD
@@ -271,6 +284,13 @@ checks:
           the absence as evidence rather than failing."
     ci_workflow: ~
 
+  - id: "5j"
+    title: Story status consistency, the duplicate parent keys and the previous gate's recorded status
+    gate_types: [implementation]
+    adjudication: llm
+    enforcer: []
+    ci_workflow: ~
+
   - id: "6"
     title: Production integrity tests exist?
     gate_types: [implementation]
@@ -285,6 +305,10 @@ checks:
     adjudication_by_gate: {implementation: script}
     enforcer:
       - core/scripts/validate-gate3-tables.sh
+    call_sites:
+      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 7, run by gate-run.sh arms at gate-transition.sh gate 3
+        posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; at every other gate the
+          adjudicator judges Check 7
     ci_workflow: ~
 
   - id: "8"
@@ -440,7 +464,12 @@ checks:
     title: Self-reflexive Gate 2 self-discrimination map application
     gate_types: [implementation]
     adjudication: llm
+    adjudication_by_gate: {implementation: script}
     enforcer: []
+    call_sites:
+      - site: core/skills/ai-dlc/gates/implementation-g3.arms and gates/bug-investigation.arms, no row
+        posture: SKIPS at the implementation-type gates (implementation gate 3 and bug-investigation) with no
+          script, by operator ruling in batch 273; its scope is Gate 2 only, where the code reviewer applies it
     ci_workflow: ~
 
   - id: "19m"
@@ -454,7 +483,7 @@ checks:
         posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; no review file, no map
           heading, review files under several index forms and an all-N/A map each SKIP with a declared token
         why: a review that carries a Self-Discrimination Map yet does not name Patterns 1-3 each with a
-          disposition is decided by text alone, so the adjudicator keeps only Check 19's scope and wiring halves
+          disposition is decided by text alone; Check 19 itself is Gate 2 only and is no adjudicator's at gate 3
     ci_workflow: ~
 
   - id: "20"
@@ -475,11 +504,19 @@ checks:
   - id: "22"
     title: Teammate-spawn role binding
     gate_types: [implementation]
-    adjudication: llm
+    adjudication: script
     enforcer:
       - core/scripts/validate-spawn-ledger.sh
       - core/scripts/validate-escalation-resolution.sh
     call_sites:
+      - site: core/scripts/gate-transition.sh gate 3 (row 22)
+        posture: "records ledger row 22 from the one validate-spawn-ledger.sh run: exit 0 PASS; exit 3 SKIP
+          reason=pre-ledger; exit 4 WAIVED <header> when every VIOLATION header is standing (an earlier gate-3
+          plan of the sprint recorded it with the same entry digest and a close plan carries that plan's
+          nonce), else SKIP reason=new-waiver; exit 1 and any other exit refuse the gate-3 plan"
+        why: a standing OVERRIDDEN waiver whose entry is unchanged was re-judged by the adjudicator at every
+          later gate 3 of the sprint with the same answer; a script decides it, and the adjudicator keeps
+          routing and every new waiver (22r)
       - site: gate-validation.md Check 22 (spawn rows)
         posture: "FAILS the gate on exit 1 and on exit 2; exit 3 says nothing was
           compared -- either PRE-LEDGER or every in-sprint row outside Rule 19 scope
@@ -496,7 +533,7 @@ checks:
           comparison was already programmed in ai-dlc-dispatch-guard.sh, which is
           where model_bound gets its value, but a PreToolUse hook cannot run at a
           gate; pin_key() and matches_pin() are now shared byte-identically and I56
-          binds them. The adjudication stays llm because the four-arm disposition of
+          binds them. The judgment half, 22r, stays llm because the four-arm disposition of
           a recorded violation -- of any class that reaches exit 1, a tier
           mismatch, a missing 19(b) citation, an unreadable role file, an effort
           mismatch, an invalid Rule 28 serial exception (arm S3) or a one-cross
@@ -529,6 +566,13 @@ checks:
       - docs/escalations/pending.md       # OVERRIDDEN entry dispositioning a recorded violation of any of the five classes
     ci_workflow: ~
     fixtures: [tests/fixtures/check-22-spawn-ledger, tests/fixtures/dispatch-model-guard, tests/fixtures/subagent-probe]
+
+  - id: "22r"
+    title: Teammate-spawn routing and new-waiver disposition
+    gate_types: [implementation]
+    adjudication: llm
+    enforcer: []
+    ci_workflow: ~
 
   - id: "23"
     title: Per-sprint planning-artifact sprint stamps (Rule 24)

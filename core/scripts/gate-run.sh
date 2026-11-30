@@ -23,6 +23,8 @@
 #   ADJUDICATE <worklist-path> nonce=<n>    (judgment rows remain)   or   ADJUDICATE none
 # and last
 #   GATE-RUN <gate-id> <arms|close> <PASS|FAIL|ADJUDICATE> nonce=<n|-> pass=a fail=b skip=c pending=d
+# (a passing close appends waived=w: row 22 WAIVED and judgment FAIL_WAIVED verdicts, never counted in pass=; its
+# GATE-RESULT lines for those rows read WAIVED and FAIL_WAIVED)
 # A native arm prints, per id it declares:
 #   GATE-ARM <check-id> <PASS|FAIL|SKIP> examined=<n> <path:line|reason=tok> <message>
 #

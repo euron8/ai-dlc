@@ -2253,6 +2253,9 @@ gp_cell() { # gp_cell <guard> <cell>
     absent)  gp_run "$1" "$GW" code-reviewer 'shard: 1/1 7-2' "gate-plan: $P/7-2-g2-p2.plan" ;;
     story)   gp_run "$1" "$GW" code-reviewer 'shard: 1/1 7-9' "gate-plan: $P/7-2-g1-p1.plan" ;;
     match)   gp_run "$1" "$GW" code-reviewer 'shard: 1/1 7-2' "gate-plan: \`$P/7-2-g1-p1.plan\`" ;;
+    matchtail) gp_run "$1" "$GW" qa 'shard: 1/1 7-2 — whole validation, canonical run' "gate-plan: $P/7-2-g2-p3.plan" ;;
+    storytail) gp_run "$1" "$GW" code-reviewer 'shard: 1/1 7-22 — whole validation' "gate-plan: $P/7-2-g1-p1.plan" ;;
+    tailother) gp_run "$1" "$GW" code-reviewer 'shard: 1/1 7-3 — re-run of 7-2' "gate-plan: $P/7-2-g1-p1.plan" ;;
     part)    gp_run "$1" "$GW" code-reviewer 'shard: 2/2 docs' "gate-plan: $P/7-3-g1-p1.plan" ;;
     partx)   gp_run "$1" "$GW" code-reviewer 'shard: 2/2 core' "gate-plan: $P/7-3-g1-p1.plan" ;;
     sha)     gp_run "$1" "$GW" code-reviewer 'shard: 1/2 core' "gate-plan: $P/7-4-g1-p1.plan" ;;
@@ -2292,8 +2295,8 @@ gp_cell() { # gp_cell <guard> <cell>
     empty)   gp_run "$1" "$GE" code-reviewer 'shard: 1/1 7-2' ;;
   esac
 }
-ALL_GP=nogp,absent,story,match,part,partx,sha,mnone,esc,escok,cw,cwword,cwnoled,close,close26,g3sh,adj,adjno,adjsh,legacy,near,deploy,gv,empty,rerunqa,rerunrv,qag1,rvg2,qag2,qamnone,packed,packedx,cross,crossx,nonex,noshard,multi,adjnp,adjsl,adjslsh,adjaside
-GP_WANT='nogp=deny:-:a;absent=deny:-:b;story=deny:-:c;match=none:-:-;part=none:-:-;partx=deny:-:c5;sha=deny:-:d;mnone=deny:-:f1;esc=deny:-:a;escok=none:-:-;cw=none:-:-;cwword=deny:-:a;cwnoled=deny:-:f2;close=none:-:-;close26=deny:-:f26;g3sh=deny:-:g;adj=allow:-:-;adjno=deny:-:e;adjsh=deny:-:a;legacy=none:-:-;near=none:-:-;deploy=none:-:-;gv=deny:-:a;empty=none:E:-;rerunqa=deny:-:g;rerunrv=deny:-:g;qag1=deny:-:g;rvg2=deny:-:g;qag2=none:-:-;qamnone=deny:-:f1;packed=none:-:-;packedx=deny:-:c5;cross=none:-:-;crossx=deny:-:cx;nonex=deny:-:nx;noshard=none:-:-;multi=deny:-:m;adjnp=deny:-:a;adjsl=allow:-:-;adjslsh=allow:-:-;adjaside=deny:-:b'
+ALL_GP=nogp,absent,story,match,matchtail,storytail,tailother,part,partx,sha,mnone,esc,escok,cw,cwword,cwnoled,close,close26,g3sh,adj,adjno,adjsh,legacy,near,deploy,gv,empty,rerunqa,rerunrv,qag1,rvg2,qag2,qamnone,packed,packedx,cross,crossx,nonex,noshard,multi,adjnp,adjsl,adjslsh,adjaside
+GP_WANT='nogp=deny:-:a;absent=deny:-:b;story=deny:-:c;match=none:-:-;matchtail=none:-:-;storytail=deny:-:c;tailother=deny:-:c;part=none:-:-;partx=deny:-:c5;sha=deny:-:d;mnone=deny:-:f1;esc=deny:-:a;escok=none:-:-;cw=none:-:-;cwword=deny:-:a;cwnoled=deny:-:f2;close=none:-:-;close26=deny:-:f26;g3sh=deny:-:g;adj=allow:-:-;adjno=deny:-:e;adjsh=deny:-:a;legacy=none:-:-;near=none:-:-;deploy=none:-:-;gv=deny:-:a;empty=none:E:-;rerunqa=deny:-:g;rerunrv=deny:-:g;qag1=deny:-:g;rvg2=deny:-:g;qag2=none:-:-;qamnone=deny:-:f1;packed=none:-:-;packedx=deny:-:c5;cross=none:-:-;crossx=deny:-:cx;nonex=deny:-:nx;noshard=none:-:-;multi=deny:-:m;adjnp=deny:-:a;adjsl=allow:-:-;adjslsh=allow:-:-;adjaside=deny:-:b'
 GP_TIP="$(for _c in ${ALL_GP//,/ }; do printf '%s=%s;' "$_c" "$(gp_cell "$HOOK" "$_c")"; done)"
 _old_ifs="$IFS"; IFS=';'
 for _c in $GP_WANT; do

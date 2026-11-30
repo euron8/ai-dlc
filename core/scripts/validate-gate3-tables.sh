@@ -29,8 +29,8 @@
 # the whole text stays with the adjudicator (the map row says which: adjudication_by_gate).
 # Wired: gates/implementation-g3.arms rows 4, 7 and 19m call this through gate-run.sh (gate-transition.sh <story> 3). Checks 8 and 10 are proven
 # here but held with the adjudicator pending an operator decision. Check 3 stays judgment by operator ruling (its
-# weakening clause is semantic); check 19 stays judgment (its scope is a judgment), and 19m decides its map half:
-# a FAIL-only companion that SKIPs wherever the judge must decide.
+# weakening clause is semantic). Check 19 is Gate 2 only and SKIPS at gate 3, so no adjudicator judges it there (operator
+# ruling); 19m decides its map half: a FAIL-only companion that SKIPs where no map can be read.
 set -u
 
 check="${1:-}"; shift || true
@@ -77,8 +77,8 @@ if [ "$check" = 19m ]; then
   [ -z "$plan" ] || { echo "REFUSED: check 19m takes --review from gate-transition.sh (gate-run.sh {REVIEW}); a --plan cannot supply it" >&2; exit 2; }
   case "$a_review" in
     '') echo "REFUSED: check 19m needs --review <file|none|multi-index>" >&2; exit 2 ;;
-    none) verdict SKIP 0 "no gate-1 code-review file under the story's index form; check 19 is the judge's" no-review-file ;;
-    multi-index) verdict SKIP 0 "gate-1 code-review files under more than one index form; check 19 is the judge's" multi-index ;;
+    none) verdict SKIP 0 "no gate-1 code-review file under the story's index form; check 19 SKIPS at gate 3 (Gate 2 only)" no-review-file ;;
+    multi-index) verdict SKIP 0 "gate-1 code-review files under more than one index form; check 19 SKIPS at gate 3 (Gate 2 only)" multi-index ;;
   esac
   [ -f "$a_review" ] && [ -r "$a_review" ] || { echo "REFUSED: check 19m: review file unreadable: $a_review" >&2; exit 2; }
   res="$(awk '
@@ -141,7 +141,7 @@ if [ "$check" = 19m ]; then
   set -f; set -- $res; set +f
   case "${1:-}" in
     PASS) verdict PASS 1 "Self-Discrimination Map at line $2: Patterns 1-3 named and dispositioned ($3)" ;;
-    SKIP) verdict SKIP 1 "no Self-Discrimination Map heading in $a_review; check 19 is the judge's" no-map-heading ;;
+    SKIP) verdict SKIP 1 "no Self-Discrimination Map heading in $a_review; check 19 SKIPS at gate 3 (Gate 2 only)" no-map-heading ;;
     NA) verdict SKIP 1 "every Self-Discrimination Map section names no pattern and says N/A" map-not-applicable ;;
     FAIL) verdict FAIL 1 "Self-Discrimination Map present, Patterns 1-3 incomplete in every map section and in the whole review: $3 (each of Pattern 1, 2, 3 must be named with CLEAR, REVISED, N/A or not matched)" "$a_review:$2" ;;
     *) echo "REFUSED: check 19m: no reading from $a_review: '$res'" >&2; exit 2 ;;

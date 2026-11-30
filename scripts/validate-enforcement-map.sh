@@ -52,7 +52,8 @@
 #                         (v0.52.0, v0.54.2); v0.90.0 collapsed the three copies but
 #                         nothing stopped a fourth. The helper set is derived from
 #                         lib.sh, never hand-listed.
-#   I9  enforcer ⇒ call site — every `adjudication: script` entry declares
+#   I9  enforcer ⇒ call site — every entry whose effective class is script (`adjudication:
+#                         script`, or a `script` value in `adjudication_by_gate`) declares
 #                         `call_sites:` with a posture (W1), and no declared site
 #                         is fictional — the file it names must at least know the
 #                         enforcer exists (W2). W2 canNOT tell an invocation from a
@@ -3708,7 +3709,7 @@ for d in $fixtures; do
   [ -d "$REPO_ROOT/core/fixtures/$d" ] || err "fixture '$d' named in map but missing under core/fixtures/"
 done
 
-# --- I9: every script enforcer declares WHERE it is invoked -------------------
+# --- I9: every script class, top-level or per gate, declares WHERE it is invoked ---
 # The map recorded `enforcer:` (WHO enforces a rule) on every entry and
 # `call_sites:` (WHERE the enforcer is actually invoked) on ONE of them. So
 # "Enforced by validate-X.sh" was a CLAIM, and nothing could tell a claim from a
@@ -3723,7 +3724,9 @@ done
 # enforcer is called from nowhere is indistinguishable, in this file, from one
 # called everywhere. I9 makes the difference representable and then required.
 #
-# Scope: `adjudication: script` only. An `llm` check is adjudicated by the lead
+# Scope: the EFFECTIVE class: `adjudication: script`, or any `adjudication_by_gate` value of
+# `script` (tag G below), so a per-gate script class nothing runs is a W1 finding too. An `llm`
+# check is adjudicated by the lead
 # READING gate-validation.md, so that file is inherently its call site; demanding
 # a call_sites list there would be ceremony.
 # ONE pass over the map, emitting a tagged stream, instead of re-awking the whole file
@@ -3750,6 +3753,7 @@ map_stream="$(awk '
   /^    adjudication: [a-z]/ {
     if (adj == "") { a = $0; sub(/^    adjudication: /, "", a); sub(/[^a-z].*$/, "", a); adj = a; print "A\t" id "\t" adj }
   }
+  /^    adjudication_by_gate:.*:[ ]*script[ ,}]/ { print "G\t" id "\tscript" }
   match($0, /^      - core\/(scripts|hooks)\/[A-Za-z0-9._-]+/) {
     e = substr($0, RSTART, RLENGTH); sub(/^      - /, "", e); print "E\t" id "\t" e
   }
@@ -3774,7 +3778,7 @@ i9_entry() { # i9_entry <id> <adjudication> ; reads $sites and $enfs
 
   # W1 -- a script enforcer with no declared call site.
   if [ -z "$sites" ]; then
-    err "enforcement-map entry '$blk_id' is adjudication:script but declares NO call_sites. Its enforcer may be invoked from nowhere and nothing would notice — this is exactly how validate-steering-budget.sh came to guard 11 live violations from zero gates. Declare where it runs, with a posture."
+    err "enforcement-map entry '$blk_id' is adjudication:script but declares NO call_sites (its class is script top-level or in adjudication_by_gate). Its enforcer may be invoked from nowhere and nothing would notice — this is exactly how validate-steering-budget.sh came to guard 11 live violations from zero gates. Declare where it runs, with a posture."
     return 0
   fi
 
@@ -3831,15 +3835,16 @@ SITES
 }
 
 # Walk the tagged stream once, flushing each id's accumulated block when the id changes.
-cur=""; cur_adj=""; sites=""; enfs=""
+cur=""; cur_adj=""; cur_byg=""; sites=""; enfs=""
 while IFS="$(printf '\t')" read -r i9_tag i9_id i9_val; do
   [ -n "$i9_tag" ] || continue
   if [ "$i9_id" != "$cur" ]; then
-    [ -n "$cur" ] && i9_entry "$cur" "$cur_adj"
-    cur="$i9_id"; cur_adj=""; sites=""; enfs=""
+    [ -n "$cur" ] && i9_entry "$cur" "${cur_byg:-$cur_adj}"
+    cur="$i9_id"; cur_adj=""; cur_byg=""; sites=""; enfs=""
   fi
   case "$i9_tag" in
     A) cur_adj="$i9_val" ;;
+    G) cur_byg="$i9_val" ;;
     S) sites="${sites:+$sites
 }$i9_val" ;;
     E) enfs="${enfs:+$enfs
@@ -3848,7 +3853,7 @@ while IFS="$(printf '\t')" read -r i9_tag i9_id i9_val; do
 done <<STREAM
 $map_stream
 STREAM
-[ -n "$cur" ] && i9_entry "$cur" "$cur_adj"
+[ -n "$cur" ] && i9_entry "$cur" "${cur_byg:-$cur_adj}"
 
 # --- I5: core_manifest copies in sync (prefix-normalized) --------------------
 # norm_core_manifest() is defined above I8, which needs it too. One definition.

@@ -197,6 +197,7 @@
 #
 #   <part-key> is the rest of the line, non-empty: a story ordinal, a basename, a gate type, a
 #   surface, or the file paths a remediator shard edits, so it may carry `/`, `,` and blanks.
+#   A 1/1 part-key is read as its first blank-delimited token; the rest is free text.
 #   The KEY may carry leading blanks, a `-`/`*` bullet and emphasis or backticks around
 #   `shard:`; the VALUE is strict. Lines inside a ``` or ~~~ fence are not read, so a brief
 #   may quote the grammar. Recorded in the spawn ledger as `shard`, canonicalised (blank runs
@@ -1660,13 +1661,14 @@ dg_gp_check() {
     *) case "$ROLE" in qa) g_want=2 ;; *) g_want=1 ;; esac
        dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch, because its plan ${DG_GP} carries \`gate: ${p_gate:-<none>}\`, which is not a gate this role is dispatched at (a ${ROLE} takes only a gate-${g_want} plan). Remedy: run \`scripts/ai-dlc/gate-transition.sh <story> ${g_want}\` for the gate this seat runs at, then cite the plan it prints. ${rem}" ;;
   esac
-  # (c) story / part key. N>1 and cross match against the plan's own --map lines (F5).
+  # (c) story / part key. A 1/1 key is its first blank-delimited token, the plan's story.
+  # N>1 and cross match the whole key against the plan's own --map lines (F5).
   if [ "$ROLE" != gate-adjudicator ]; then
     if [ "$s_i" = cross ]; then
       [ "$nmap" -ge 2 ] && [ "$nmap" = "$s_n" ] \
         || dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` cross dispatch (\"shard: ${SPAWN_SHARD}\"), because its plan ${DG_GP} carries ${nmap} map line(s) where the brief declares ${s_n} parts. ${rem}"
     elif [ "$s_n" = 1 ]; then
-      [ "$s_k" = "$p_story" ] \
+      [ "${s_k%% *}" = "$p_story" ] \
         || dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch (\"shard: ${SPAWN_SHARD}\"), because its plan ${DG_GP} is for story \`${p_story:-<none>}\`, not \`${s_k}\`. ${rem}"
     else
       [ "$hit" = 1 ] && [ "$nmap" = "$s_n" ] \
