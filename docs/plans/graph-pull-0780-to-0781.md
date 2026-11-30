@@ -91,7 +91,7 @@ reports **12 `HARD-*` blocking-layer rows**, where the previous pull had none, a
 
 3. **Run the `ai-dlc-update` skill, first without `apply`.** Let it resolve the ref. Do not
    hand-drive `preclassify.sh`, `apply.sh` or the self-update scripts. A run without `apply` ends at
-   its report (`core/skills/ai-dlc-update/SKILL.md:1586`).
+   its report (`core/skills/ai-dlc-update/SKILL.md:1395`).
 
 4. **EXPECT `SELF-UPDATE-DEFER`, and NO self-update branch, NO push and NO re-invocation.** The
    bootstrapping file set in the range is `reconcile/setup-sites.md` alone (prose about party
@@ -100,10 +100,10 @@ reports **12 `HARD-*` blocking-layer rows**, where the previous pull had none, a
    `rulebook-coupled-fixtures` row names 11 of them and 62 fixtures that assert against rulebook
    (the range's twelfth rulebook file, `rule-bodies/rule-28.md`, is not in that row), so it returns
    `SELF-UPDATE-DEFER` with a `SELF-UPDATE-SAFE-STOP -` row saying no intermediate release exists
-   to split on. Follow the DEFER bullet (`core/skills/ai-dlc-update/SKILL.md:428`): carry the slice
+   to split on. Follow the DEFER bullet (`core/skills/ai-dlc-update/SKILL.md:401`): carry the slice
    into the gated apply, which runs `apply.sh --carried-machinery-slice`
-   (`core/skills/ai-dlc-update/SKILL.md:433`), and commit the gate's own
-   `self-update-gate-<ts>.md` record there (`core/skills/ai-dlc-update/SKILL.md:437`).
+   (`core/skills/ai-dlc-update/SKILL.md:406`), and commit the gate's own
+   `self-update-gate-<ts>.md` record there (`core/skills/ai-dlc-update/SKILL.md:410`).
 
    **The DEFER costs nothing for the report.** The installed reconcile engine is byte-identical to
    0.781.0's for every file the dry run executes, so the report the installed engine writes is the
@@ -119,11 +119,11 @@ reports **12 `HARD-*` blocking-layer rows**, where the previous pull had none, a
    before `apply` can run, each named by the report:
 
    - **10 `HARD-LAYER-ADJUDICATION-MISSING` rows** (LC-A1,
-     `core/skills/ai-dlc-update/SKILL.md:1019`): one per extension whose hook target this range
+     `core/skills/ai-dlc-update/SKILL.md:899`): one per extension whose hook target this range
      changed. Each needs a verdict recorded in the consumer's existing
      `_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl` under the `clause` and
      `subject_digest` copied from the row. Step 7 has the record shape.
-   - **2 `HARD-OVERRIDE-DRIFT-SECTION` rows** (`core/skills/ai-dlc-update/SKILL.md:919`), on the
+   - **2 `HARD-OVERRIDE-DRIFT-SECTION` rows** (`core/skills/ai-dlc-update/SKILL.md:808`), on the
      `team-roles__dev__bug-class-sweep` and `team-roles__tea__consumer-drift` overrides. The
      report's `RETIRED-LAYER-PASSAGE` rows name the exact override lines carrying retired core text:
      line 157 of the dev override (the old exit-2 sentence of `validate-mutation-red.sh`) and lines
@@ -144,9 +144,9 @@ reports **12 `HARD-*` blocking-layer rows**, where the previous pull had none, a
    touch the live carry-over ledger. In step 8:
 
    - **The governing disposition is the `NAMED-UPSTREAM` bullet**
-     (`core/skills/ai-dlc-update/SKILL.md:1356`), which allows a hand annotation on absorption. The
+     (`core/skills/ai-dlc-update/SKILL.md:1188`), which allows a hand annotation on absorption. The
      "close ONLY `CLOSE-CANDIDATE` rows" sentence above it
-     (`core/skills/ai-dlc-update/SKILL.md:1343`) does not forbid this. Neither entry carries a
+     (`core/skills/ai-dlc-update/SKILL.md:1175`) does not forbid this. Neither entry carries a
      `verify:` receipt, so `NAMED-UPSTREAM` is the only mechanical signal either will ever get.
    - **The two ids, closed by these exact ids:**
      - `PC-S318-VALIDATE-MUTATION-RED-PRINTS-BASELINE-GREEN-FOR-AN-ALL-SKIPPED-RUN-AND-SCORES-IT-UNPROVEN-NOT-UNEVALUABLE`
@@ -166,12 +166,12 @@ reports **12 `HARD-*` blocking-layer rows**, where the previous pull had none, a
    - **Take step 8's "before" row set AFTER the annotations.** Taken before them, the two
      `NAMED-UPSTREAM` rows vanish and read as a mismatch.
    - **Run `ledger-rotate.sh` the way step 8 prescribes
-     (`core/skills/ai-dlc-update/SKILL.md:1397`, usage at
+     (`core/skills/ai-dlc-update/SKILL.md:1229`, usage at
      `core/skills/ai-dlc-update/reconcile/ledger-rotate.sh:94`), and expect exactly two entries to
-     move.** Then step 8's acceptance test (`core/skills/ai-dlc-update/SKILL.md:1408`): the
+     move.** Then step 8's acceptance test (`core/skills/ai-dlc-update/SKILL.md:1240`): the
      re-verifier's `cut -f1,2 | sort` row set is identical before and after `--apply`.
    - **The PR merge needs the operator's explicit approval**
-     (`core/skills/ai-dlc-update/SKILL.md:1444`), separate from the `apply` argument.
+     (`core/skills/ai-dlc-update/SKILL.md:1276`), separate from the `apply` argument.
 
 7. **A `CLOSE-CANDIDATE` row is a hypothesis, not a verdict.** For any other id, run that entry's
    receipt directly, read the raw exit code, and ask what ELSE satisfies it before rotating

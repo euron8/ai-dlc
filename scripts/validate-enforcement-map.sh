@@ -2790,7 +2790,7 @@ fi
 # vocabulary-invariant: I39
 # vocabulary-owner: core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
 # vocabulary-extract: ledger-statuses
-# vocabulary-readers: core/skills/ai-dlc-update/SKILL.md, core/skills/ai-dlc-update/reconcile/emit-report.sh
+# vocabulary-readers: core/skills/ai-dlc-update/SKILL.md, core/skills/ai-dlc-update/reconcile/ledger-statuses.md, core/skills/ai-dlc-update/reconcile/ledger-close.md, core/skills/ai-dlc-update/reconcile/emit-report.sh
 # THE STATE THIS MAKES UNREPRESENTABLE. `ledger-reverify.sh`'s statuses are a contract with
 # three readers that do not check each other: the operator following SKILL.md step 3f, the
 # report heading in emit-report.sh, and any consumer script grepping the TSV. Nothing joined
@@ -2807,6 +2807,15 @@ fi
 # finding. One script, one uniform `emit <LITERAL>` style, both directions.
 lr_file="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/ledger-reverify.sh"
 lr_skill="$REPO_ROOT/core/skills/ai-dlc-update/SKILL.md"
+# Step 3f's rarer status bullets live in reconcile/ledger-statuses.md, and its CLOSE-CANDIDATE
+# bullet plus step 8's close bullet live in reconcile/ledger-close.md. Each span below reads
+# SKILL.md's own step plus those files in ONE awk, so the population is the step as it was before
+# the split, and the awk's last line counts what it scanned: awk reads an unopenable or empty file
+# as nothing at all, so a missing file is caught by that count.
+lr_status="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/ledger-statuses.md"
+lr_close="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/ledger-close.md"
+lr_nl='
+'
 if [ ! -f "$lr_file" ] || [ ! -f "$lr_skill" ]; then
   err "I39 cannot find ledger-reverify.sh or its ai-dlc-update/SKILL.md. A scan over a missing file reads exactly like agreement; both are core_manifest machinery and must exist."
 else
@@ -2817,14 +2826,22 @@ else
   # step 3g (the predicate differential) landed: three PREDICATE-* tokens were reported as
   # documented-but-never-emitted against an emitter that has nothing to do with them. The arm was
   # right that the tokens had no emitter in ITS subject; it was wrong about whose step they were.
-  lr_documented="$(awk '/^3f\. \*\*/{on=1} on && /^[0-9]+[a-z]?\. \*\*/ && !/^3f\. \*\*/{exit} on' "$lr_skill" \
-    | grep -oE '^[[:space:]]*- `[A-Z][A-Z0-9-]+` →' | grep -oE '[A-Z][A-Z0-9-]+' | sort -u)"
+  lr_doc_raw="$(awk -v sf="$lr_status" -v cf="$lr_close" '
+    FNR == 1 { nf++ }
+    FILENAME == sf || FILENAME == cf { print; next }
+    /^3f\. \*\*/ { on = 1; h = 1 }
+    on && /^[0-9]+[a-z]?\. \*\*/ && !/^3f\. \*\*/ { on = 0 }
+    on { print }
+    END { print "#I39-SCANNED " nf + 0 " " h + 0 }' "$lr_skill" "$lr_status" "$lr_close" 2>/dev/null)"
+  lr_documented="$(grep -oE '^[[:space:]]*- `[A-Z][A-Z0-9-]+` →' <<<"$lr_doc_raw" | grep -oE '[A-Z][A-Z0-9-]+' | sort -u)"
   # Either side coming back empty is the failure this check exists to prevent, not a pass:
   # an extraction that has stopped matching reports agreement between two empty sets.
   if [ -z "$lr_emitted" ]; then
     err "I39 found NO statuses in ledger-reverify.sh. Either the emitter no longer uses 'emit <STATUS>' or the script changed shape; a zero here silently retires the whole check."
+  elif [ "${lr_doc_raw##*$lr_nl}" != "#I39-SCANNED 3 1" ]; then
+    err "I39 found NO documented statuses in ai-dlc-update/SKILL.md step 3f: the scan of SKILL.md, reconcile/ledger-statuses.md and reconcile/ledger-close.md read '${lr_doc_raw##*$lr_nl}' (want 3 files and the 3f heading). A missing, unreadable or empty file, or a renumbered step, silently retires the whole check."
   elif [ -z "$lr_documented" ]; then
-    err "I39 found NO documented statuses in ai-dlc-update/SKILL.md step 3f. Either the step was renumbered or its bullet grammar changed; a zero here silently retires the whole check."
+    err "I39 found NO documented statuses in ai-dlc-update/SKILL.md step 3f, reconcile/ledger-statuses.md or reconcile/ledger-close.md. Either the step was renumbered or its bullet grammar changed; a zero here silently retires the whole check."
   else
     for st in $lr_emitted; do
       grep -qxF -- "$st" <<<"$lr_documented" || \
@@ -2866,11 +2883,22 @@ else
       # imposed on it. Measured over the acting region with the delimiters: the eight statuses
       # that owe an action all resolve, and `STILL-LIVE` -- filtered from the report and owed no
       # action -- resolves 0, so the predicate discriminates rather than flagging everything.
-      s8="$(awk '/^8\. \*\*Deliver/{on=1} on && /^9\. \*\*Safety/{exit} on' "$lr_skill")"
+      # The region is step 8 of SKILL.md plus step 8's part of reconcile/ledger-close.md: its bold-led
+      # bullets, from the first one on. The file opens with step 3f's CLOSE-CANDIDATE bullet, which
+      # names that status without disposing of it, so it is left out. The scan count keys on
+      # SKILL.md's own heading, which the file never carries.
+      s8="$(awk -v cf="$lr_close" '
+        FNR == 1 { nf++ }
+        FILENAME == cf && /^   - \*\*/ { s8f = 1 }
+        FILENAME == cf { if (s8f) print; next }
+        /^8\. \*\*Deliver/ { on = 1; h = 1 }
+        on && /^9\. \*\*Safety/ { on = 0 }
+        on { print }
+        END { print "#I39-SCANNED " nf + 0 " " h + 0 }' "$lr_skill" "$lr_close" 2>/dev/null)"
       if [ -z "$er_sts" ]; then
         err "I39: emit-report.sh's push-candidate heading yielded NO statuses. The two arms above just went vacuous over an empty set, which reads exactly like agreement."
-      elif [ -z "$s8" ]; then
-        err "I39 could not locate SKILL.md's step 8 acting region. Either the step was renumbered or its heading grammar changed; a zero here retires the acting-reader check while the arms above still pass."
+      elif [ "${s8##*$lr_nl}" != "#I39-SCANNED 2 1" ]; then
+        err "I39 could not locate SKILL.md's step 8 acting region: the scan of SKILL.md and reconcile/ledger-close.md read '${s8##*$lr_nl}' (want 2 files and the step 8 heading). Either the step was renumbered or its heading grammar changed; a zero here retires the acting-reader check while the arms above still pass."
       else
         # SCOPED TO THE HEADING STATUSES THE EMITTER ACTUALLY PRODUCES, and that intersection is
         # the difference between one finding per defect and two. A heading naming a PHANTOM status

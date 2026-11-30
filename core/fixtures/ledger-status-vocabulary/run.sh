@@ -68,7 +68,7 @@ BASE="$TMP/base"
 mkdir -p "$BASE"
 # THE SET IS THE FILES `--arms I39` OPENS, NOT A TREE. The validator's preamble reads the five core/skills manifests
 # (gate-validation.md, enforcement-map.yaml, core-manifest.md, setup-sites.md, fixture-manifest.md) and, for the arm
-# selection, scripts/render-invariant-index.sh; the I39 span (scripts/validate-enforcement-map.sh) reads the three
+# selection, scripts/render-invariant-index.sh; the I39 span (scripts/validate-enforcement-map.sh) reads the five
 # ai-dlc-update files named below. Every run is `--arms I39` (:279), so no other file is opened. The copy lives in
 # $BASE, so the validator resolves its root there and never the distribution. A file added to this list is a file
 # the validator newly reads; the COPIED check below holds the list to the tree.
@@ -80,6 +80,8 @@ core/skills/ai-dlc/core-manifest.md
 core/skills/ai-dlc-update/reconcile/setup-sites.md
 core/skills/ai-dlc-update/fixture-manifest.md
 core/skills/ai-dlc-update/SKILL.md
+core/skills/ai-dlc-update/reconcile/ledger-statuses.md
+core/skills/ai-dlc-update/reconcile/ledger-close.md
 core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
 core/skills/ai-dlc-update/reconcile/emit-report.sh"
 LSV_NFILES="$(printf '%s\n' "$LSV_FILES" | grep -c .)"
@@ -96,6 +98,10 @@ fi
 
 LR="core/skills/ai-dlc-update/reconcile/ledger-reverify.sh"
 SK="core/skills/ai-dlc-update/SKILL.md"
+# I39 reads step 3f and step 8 of SKILL.md together with their on-need files, reconcile/ledger-statuses.md and
+# reconcile/ledger-close.md (copied above). Every mutation below hits a bullet still resident in SKILL.md, and the
+# near-miss precondition reads the acting region the way I39 does: SKILL.md's step 8 plus ledger-close.md.
+LC="core/skills/ai-dlc-update/reconcile/ledger-close.md"
 ER="core/skills/ai-dlc-update/reconcile/emit-report.sh"
 
 BROKEN=0
@@ -387,7 +393,7 @@ while IFS=$'\t' read -r kind label file want want_n why; do
       # NOT contain it backtick-delimited; that pair is the only thing separating this mutant
       # from step8-undisposed, and neither the validator's output nor `cmp -s` can see it.
       m8="$(sed -f "$MUTD/near-miss.sed" "$BASE/$SK" \
-            | awk '/^8\. \*\*Deliver/{on=1} on && /^9\. \*\*Safety/{exit} on')"
+            | awk '/^8\. \*\*Deliver/{on=1} on && /^9\. \*\*Safety/{exit} on'; cat "$BASE/$LC")"
       bare=0; delim=0
       grep -qF 'NAMED-UPSTREAM'   <<<"$m8" && bare=1
       grep -qF '`NAMED-UPSTREAM`' <<<"$m8" && delim=1

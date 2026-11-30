@@ -98,7 +98,7 @@ filed by hand (action 8).
 
 3. **Run the `ai-dlc-update` skill, first without `apply`.** Let it resolve the ref. Do not
    hand-drive `preclassify.sh`, `apply.sh` or the self-update scripts. A run without `apply` ends at
-   its report (`core/skills/ai-dlc-update/SKILL.md:1586`). Expect the report render to take about
+   its report (`core/skills/ai-dlc-update/SKILL.md:1395`). Expect the report render to take about
    twelve minutes; it is not hung.
 
 4. **EXPECT `SELF-UPDATE-DEFER`, and NO self-update branch, NO push and NO re-invocation.** The
@@ -106,9 +106,9 @@ filed by hand (action 8).
    `preclassify.sh`, `apply.sh` or `ledger-reverify.sh` change, and no file changes mode. The gate's
    `rulebook-coupled-fixtures` row names 20 rulebook files and 63 fixtures that assert against
    rulebook, and its `SELF-UPDATE-SAFE-STOP -` row says no intermediate release self-updates
-   cleanly. Follow the DEFER bullet (`core/skills/ai-dlc-update/SKILL.md:428`): carry the slice into
-   the gated apply (`core/skills/ai-dlc-update/SKILL.md:433`), and commit the gate's own
-   `self-update-gate-<ts>.md` record there (`core/skills/ai-dlc-update/SKILL.md:437`).
+   cleanly. Follow the DEFER bullet (`core/skills/ai-dlc-update/SKILL.md:401`): carry the slice into
+   the gated apply (`core/skills/ai-dlc-update/SKILL.md:406`), and commit the gate's own
+   `self-update-gate-<ts>.md` record there (`core/skills/ai-dlc-update/SKILL.md:410`).
 
    If the gate returns `SELF-UPDATE-OK` instead, the range or the consumer has moved since this
    file was written. STOP and ping.
@@ -142,9 +142,9 @@ filed by hand (action 8).
    step 8:
 
    - **The governing disposition is the `NAMED-UPSTREAM` bullet**
-     (`core/skills/ai-dlc-update/SKILL.md:1356`), which allows a hand annotation on absorption. The
+     (`core/skills/ai-dlc-update/SKILL.md:1188`), which allows a hand annotation on absorption. The
      "close ONLY `CLOSE-CANDIDATE` rows" sentence above it
-     (`core/skills/ai-dlc-update/SKILL.md:1343`) does not forbid this. None of the five entries
+     (`core/skills/ai-dlc-update/SKILL.md:1175`) does not forbid this. None of the five entries
      carries a `verify:` receipt, so `NAMED-UPSTREAM` is the only mechanical signal any of them will
      ever get.
    - **The rehearsal could NOT show the five `NAMED-UPSTREAM` rows.** At rehearsal no distribution
@@ -175,12 +175,12 @@ filed by hand (action 8).
    - **Take step 8's "before" row set AFTER the annotations.** Taken before them, the five
      `NAMED-UPSTREAM` rows vanish and read as a mismatch.
    - **Run `ledger-rotate.sh` the way step 8 prescribes
-     (`core/skills/ai-dlc-update/SKILL.md:1397`, usage at
+     (`core/skills/ai-dlc-update/SKILL.md:1229`, usage at
      `core/skills/ai-dlc-update/reconcile/ledger-rotate.sh:94`), and expect exactly five entries to
-     move.** Then step 8's acceptance test (`core/skills/ai-dlc-update/SKILL.md:1408`): the
+     move.** Then step 8's acceptance test (`core/skills/ai-dlc-update/SKILL.md:1240`): the
      re-verifier's `cut -f1,2 | sort` row set is identical before and after `--apply`.
    - **The PR merge needs the operator's explicit approval**
-     (`core/skills/ai-dlc-update/SKILL.md:1444`), separate from the `apply` argument.
+     (`core/skills/ai-dlc-update/SKILL.md:1276`), separate from the `apply` argument.
 
 7. **IF the next implementation-gate adjudicator dispatch is REFUSED by the dispatch guard, write
    the Check 22 waiver it names; otherwise do nothing.** This is a consequence of 0.784.0, which

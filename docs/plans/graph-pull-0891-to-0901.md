@@ -164,7 +164,7 @@ leg B owes; the rehearsal reproduced all four and found a fifth. **No ledger ent
    carry-over's, and that is expected too. Re-read `.claude/.ai-dlc-version` in the working tree: it
    must agree with the carry-over branch's stamp. Step 1 auto-pushes an ahead branch; a failed push makes the
    invocation UN-SYNCED (`core/skills/ai-dlc-update/SKILL.md:230`) and step 2 defers on it
-   (`core/skills/ai-dlc-update/SKILL.md:434`). BEHIND (`core/skills/ai-dlc-update/SKILL.md:235`): fast-forward with
+   (`core/skills/ai-dlc-update/SKILL.md:407`). BEHIND (`core/skills/ai-dlc-update/SKILL.md:235`): fast-forward with
    `git pull --ff-only` and re-invoke. DIVERGED (`core/skills/ai-dlc-update/SKILL.md:238`): STOP and ping.
 
 3. **Run the `ai-dlc-update` skill, first without `apply`.** Let it resolve the ref. Do not hand-drive
@@ -175,7 +175,7 @@ leg B owes; the rehearsal reproduced all four and found a fifth. **No ledger ent
    files (`_dispatch-protocol.md`, `_gate-procedures.md`, `gate-validation.md`, `implementation.md`, `adversary.md`,
    `code-reviewer.md`, `dev.md`, `qa.md`, `remediator.md`), a second `SELF-UPDATE-DEFER -` row follows, and the
    `SELF-UPDATE-SAFE-STOP -` row says no intermediate release self-updates cleanly. Follow the DEFER bullet
-   (`core/skills/ai-dlc-update/SKILL.md:456`): no self-update branch, no push, carry the slice into the gated apply.
+   (`core/skills/ai-dlc-update/SKILL.md:429`): no self-update branch, no push, carry the slice into the gated apply.
    The STOP CLASS, which decides every case the expectation does not name:
    - **Any `SELF-UPDATE-SAFE-STOP` row that names a ref** (not `-`): STOP and ping. The range or the consumer has moved.
    - **`SELF-UPDATE-OK`, or any verdict other than the expected one**: STOP and ping.
@@ -185,7 +185,7 @@ leg B owes; the rehearsal reproduced all four and found a fifth. **No ledger ent
    the rendered report, not raw engine output: each `HARD-*` row and the `UPSTREAM-DELETED` row print twice in it; compare distinct paths, not line counts. If it disagrees on any bucket, any
    `HARD-*` row or any ledger row, STOP and ping. Each item below is the operator's decision, recorded the way the
    skill's adjudication loop prescribes (`core/skills/ai-dlc-update/SKILL.md:176`, record at
-   `core/skills/ai-dlc-update/SKILL.md:1584`; layer verdicts in the register at
+   `core/skills/ai-dlc-update/SKILL.md:1393`; layer verdicts in the register at
    `core/skills/ai-dlc-update/reconcile/detector-rows.md:689`). The five leg-B items graph has to settle are marked (a) to (e).
    - **2 `BOTH-CHANGED->CLASSIFY` files, `core/team-roles/dev.md` and `core/team-roles/qa.md`**, the semantic
      worklist. Both are `CORE-TEMPLATE-SUBSTITUTED` in graph and both change in leg B. This file's rule, not the
@@ -220,14 +220,14 @@ leg B owes; the rehearsal reproduced all four and found a fifth. **No ledger ent
    must still confirm two things, from the consumer root, with absolute paths and both ref arguments being
    DISTRIBUTION refs (usage `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:117`): no new ledger entry appears,
    and the re-verifier's `cut -f1,2 | sort` row set is identical before and after `ledger-rotate.sh --apply`
-   (`core/skills/ai-dlc-update/SKILL.md:1401`). Expect the rotate to report "0 closed entries — nothing to rotate".
+   (`core/skills/ai-dlc-update/SKILL.md:1233`). Expect the rotate to report "0 closed entries — nothing to rotate".
    Any change is a STOP. A `CLOSE-CANDIDATE` row is a hypothesis, not a verdict: for any such id, run that entry's
    receipt directly, read the raw exit code, and ask what ELSE satisfies it.
 
 8. **Open the PR into the carry-over branch, and merge it only on the operator's explicit approval.** The PR targets
-   the working branch (`core/skills/ai-dlc-update/SKILL.md:1424`), which action 2 established is
+   the working branch (`core/skills/ai-dlc-update/SKILL.md:1256`), which action 2 established is
    `ai-dlc/carry-over/offramp-config-and-rewards`, never `main`. The merge needs separate explicit approval
-   (`core/skills/ai-dlc-update/SKILL.md:1426`).
+   (`core/skills/ai-dlc-update/SKILL.md:1258`).
 
 9. **Tell the operator about the BL-740 expected post-pull refusal; do nothing about it inside the pull.** See
    `## Hazards`. It is graph's sprint work, it bites at the next `--gate qa` merge of graph's s319 story 3.1, and

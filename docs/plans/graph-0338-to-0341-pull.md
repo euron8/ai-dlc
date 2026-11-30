@@ -143,13 +143,13 @@ core/skills/ai-dlc/steps/route.md          ->  .claude/skills/ai-dlc/steps/route
 
 The slice is `git diff base→theirs` with `base` the stamp's `commit` — `5e49f08`, **not** your
 `skill_commit`. So the raw slice re-proposes all nine files you already have.
-`core/skills/ai-dlc-update/SKILL.md:291` is the line that resolves it: *"The slice is the sliced
+`core/skills/ai-dlc-update/reconcile/skill-branch.md:23` is the line that resolves it: *"The slice is the sliced
 paths MINUS those"*, bucketed by `reconcile/preclassify.sh` as `ALREADY-AT-THEIRS`. **Do not
 hand-roll that subtraction and do not edit your stamp to paper over the split.**
 
 ### This range puts `core/scripts/` in the machinery slice, which is the case the skill warns about
 
-`core/skills/ai-dlc-update/SKILL.md:296` records `PC-S308`: the machinery slice includes
+`core/skills/ai-dlc-update/reconcile/skill-branch.md:28` records `PC-S308`: the machinery slice includes
 `core/scripts/*`, your `.githooks/pre-push` invokes several of those, and a cycle can install a check
 that fails the very push it is making — stranding a local branch and a `skill_version` on a commit
 that never merges. **Run `reconcile/self-update-gate.sh` as step 2 mandates and read its verdict.**

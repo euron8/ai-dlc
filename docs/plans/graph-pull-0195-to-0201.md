@@ -122,7 +122,7 @@ here is what is SPECIAL about this range.
    `DIST-ONLY-SKIP`, 4 template rows `TEMPLATE-UNCHANGED-NOOP`, 0 HARD rows, 36 `EXTENSION-OK`, 9 `OVERRIDE-OK`. The
    apply manifest should read 17 `RESOLVED pure-apply`, 1 `WORKLIST agent-definitions`, `DECISION restamp-withheld`,
    `DECISION artifact-derivations-differential`. Let the skill's self-update PR and reconcile PR run as it prescribes;
-   each merges only on the operator's explicit approval (`core/skills/ai-dlc-update/SKILL.md:1426`).
+   each merges only on the operator's explicit approval (`core/skills/ai-dlc-update/SKILL.md:1258`).
 
 5. **Leg B, report only, then put each decision to the operator.** Start from the tree after leg A. Compare the
    RENDERED report against `## Rehearsal`; compare distinct paths, not line counts. Any disagreement on a bucket,

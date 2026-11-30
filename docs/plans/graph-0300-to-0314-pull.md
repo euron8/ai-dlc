@@ -60,7 +60,7 @@ Landing the validator is the point; the other 13 releases come along with it.
    problem — commit or stash it, but say which you did. **Any OTHER dirty file: stop and ping.**
    A pull that starts on unexplained local edits cannot tell your edits from upstream's.
 2. **Take the DRY RUN.** `/ai-dlc-update` — **bare is a dry run.** It stops unconditionally at
-   step 5 (`core/skills/ai-dlc-update/SKILL.md:800`) and writes nothing. **`apply` is the word
+   step 5 (`core/skills/ai-dlc-update/SKILL.md:774`) and writes nothing. **`apply` is the word
    that makes it act**; a previous session got this backwards and told the operator to run the
    bare form expecting it to apply.
 3. **Read what the gate says about hops — do not compute it yourself.** See §*How many hops*.
@@ -69,7 +69,7 @@ Landing the validator is the point; the other 13 releases come along with it.
    the PREFIX (`core/skills/ai-dlc-update/reconcile/hard-blockers.sh:48`), so the list is whatever
    is prefixed `HARD-`, not a set of names anyone remembers. **One of them is expected and is not
    a regression** — see §*The one blocker this pull raises on purpose*.
-5. **Apply.** `/ai-dlc-update apply`. Step 7 is `core/skills/ai-dlc-update/SKILL.md:967`. It
+5. **Apply.** `/ai-dlc-update apply`. Step 7 is `core/skills/ai-dlc-update/SKILL.md:847`. It
    branches before any write; do not pre-create a branch for it.
 6. **Dispose of every `WORKLIST` and `DECISION` row.** The run is not done while one is
    outstanding. **Read the third and fourth fields** — see §*Worklist rows now carry an

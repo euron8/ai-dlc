@@ -45,6 +45,10 @@ core/skills/ai-dlc-update/reconcile/template-sites.md
 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
 core/skills/ai-dlc-update/reconcile/untangle.md
 core/skills/ai-dlc-update/reconcile/warn-shadowed-local-validators.sh
+core/skills/ai-dlc-update/reconcile/apply-rows.md
+core/skills/ai-dlc-update/reconcile/ledger-close.md
+core/skills/ai-dlc-update/reconcile/ledger-statuses.md
+core/skills/ai-dlc-update/reconcile/skill-branch.md
 core/fixtures/lib/preamble.sh
 core/scripts/check-owed-derivations.sh
 core/scripts/sprint-status.sh

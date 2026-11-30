@@ -58,3 +58,7 @@ core/skills/ai-dlc-update/reconcile/pull-key.sh
 core/skills/ai-dlc-update/reconcile/pull.sh
 core/skills/ai-dlc-update/reconcile/self-update-refusals.md
 core/skills/ai-dlc-update/reconcile/untangle.md
+core/skills/ai-dlc-update/reconcile/apply-rows.md
+core/skills/ai-dlc-update/reconcile/ledger-close.md
+core/skills/ai-dlc-update/reconcile/ledger-statuses.md
+core/skills/ai-dlc-update/reconcile/skill-branch.md

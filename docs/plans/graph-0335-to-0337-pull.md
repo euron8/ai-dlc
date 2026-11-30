@@ -251,7 +251,7 @@ ones rather than reporting everything. The 5:
 |---|---|
 | `core/skills/ai-dlc-update/reconcile/ledger-rotate.sh` | the strict close predicate (v0.336.0) |
 | `core/skills/ai-dlc-update/reconcile/apply.sh` | says on every successful run that it does NOT write the reconcile log (v0.337.0) |
-| `core/skills/ai-dlc-update/SKILL.md` | step 7 gains its own bullet for the log, `core/skills/ai-dlc-update/SKILL.md:1478` |
+| `core/skills/ai-dlc-update/SKILL.md` | step 7 gains its own bullet for the log, `core/skills/ai-dlc-update/SKILL.md:1290` |
 | `core/fixtures/ledger-rotate/run.sh` | the mutation arm for the version digit |
 | `core/fixtures/apply-restamp-theirs/run.sh` | two arms: the run must NAME the log and must not report it as written |
 
@@ -261,9 +261,9 @@ ones rather than reporting everything. The 5:
 
 **EXPECT THE WHOLE RANGE TO LAND IN STEP 2's SELF-UPDATE.** Every shipped path is `ai-dlc-update`'s
 own machinery or a fixture covering it, and nothing in it is under `core/scripts/`, which is the
-slice `core/skills/ai-dlc-update/SKILL.md:296` warns can install a check that fails its own push.
+slice `core/skills/ai-dlc-update/reconcile/skill-branch.md:28` warns can install a check that fails its own push.
 **But run the dry run and read what the gate says** rather than believing this paragraph. If the gate
-returns `SELF-UPDATE-DEFER` or `SELF-UPDATE-UNDECIDED`, follow `core/skills/ai-dlc-update/SKILL.md:305`
+returns `SELF-UPDATE-DEFER` or `SELF-UPDATE-UNDECIDED`, follow `core/skills/ai-dlc-update/SKILL.md:278`
 — carry the machinery slice into the step-7 apply and pass `--carried-machinery-slice`. Do not set
 the two skill fields by hand.
 

@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1310.0] - 2026-11-30
+
+### The update skill a consumer's lead loads on every pull is about 16 KB smaller (BL-1190, partial)
+
+- For every consumer that pulls engine updates. `ai-dlc-update`'s `SKILL.md`, which the lead loads at the start of every pull, drops from 147,557 B to 131,640 B. Remedy text that few pulls need moved into four files the lead reads only when its trigger prints: `reconcile/skill-branch.md` (on a skill branch), `reconcile/ledger-statuses.md` (a rare ledger re-verify status: NEEDS-REVIEW, ENTRY-SWALLOWED, INPUT-UNRESOLVED or one of three NAMED-UPSTREAM variants), `reconcile/apply-rows.md` (an ATOMIC, detector-refused, staging-refused, TEMPLATE-JSON-MERGE, template-json-refused or finish-template-json-unmerged row) and `reconcile/ledger-close.md` (a CLOSE-CANDIDATE row, a defect found in upstream's own tooling, or an entry whose every live block reads PUSH-REFUSED). A short stub in `SKILL.md` names each file and its trigger; each file is under 16 KB, so it is read in one bounded chunk, and re-read on need after a compaction.
+- The moved text is unchanged, byte for byte, except one line: the skill-branch bullet's line that ends "On a match, run" is split between its stub and `skill-branch.md`.
+- The text a typical pull acts on stays in `SKILL.md`, including the receipt-writing rules, step 8's re-run, close and rotate steps, and 0.1309.0's driver-lock sentence: the move set was chosen from how often each status and row printed across graph's pulls since 2026-11-20.
+- For ai-dlc maintainers: invariant I39 (`scripts/validate-enforcement-map.sh`) reads step 3f and step 8 together with the files their text now lives in; `ledger-status-vocabulary` copies `ledger-statuses.md` and `ledger-close.md` into its world and reads step 8 with `ledger-close.md`, and six fixtures (`apply-drift-refile-b`, `apply-drift-refile-c`, `fixture-git-env-seam`, `ledger-status-vocabulary`, `reconcile-pull-driver`, `reconcile-pull-driver-b`) declare the new files they read as inputs.
+- Owed: the outcome reading, as `SKILL.md` bytes loaded per update session and on-need file reads per pull on graph's first complete sprint that runs this release.
+
 ## [0.1309.0] - 2026-11-30
 
 ### Update deliver and record can no longer run beside another pull step; a takeover race refuses truthfully (BL-1273, BL-1190)
