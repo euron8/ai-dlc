@@ -112,8 +112,8 @@ nothing else in the consumer, leaves the version stamp intact):
 ./scripts/bootstrap-update-skill.sh /path/to/your-project
 ```
 
-Then run `/ai-dlc-update` in the consumer (bare = dry-run report; add `apply`
-to land). The skill self-updates thereafter, so this is a one-time step. Fresh
+Then run `/ai-dlc-update` in the consumer (bare = the full pull and update PR; add
+`dry-run` for the report only). The skill self-updates thereafter, so this is a one-time step. Fresh
 installs already include the skill and skip this.
 
 If your project already has `CLAUDE.md`, team roles, or coding

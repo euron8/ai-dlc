@@ -140,7 +140,7 @@ Read on demand from `SKILL.md` step 2: read it in consecutive bounded native Rea
    **EMPTY is a CONTENT question, not a diff question — or this step never terminates.**
    The slice is `git diff base→theirs`, and `base` is the stamp's `commit`, which advances
    only under a gated `apply` at step 7. So once a self-update has written every machinery
-   path, the diff STILL lists them on the next bare invocation: the cycle re-runs, re-invokes,
+   path, the diff STILL lists them on the next invocation: the cycle re-runs, re-invokes,
    and re-runs again. Measured on the reference consumer after both its self-update PRs
    merged — the diff still yielded every machinery path while a per-path content check
    reported all of them already at `theirs`.

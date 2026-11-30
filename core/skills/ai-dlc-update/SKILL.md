@@ -1,6 +1,6 @@
 ---
 name: ai-dlc-update
-description: "Reconcile upstream AI/DLC distribution changes into a diverged consumer project via a base-aware semantic three-way merge (the distribution→consumer pull path). Run bare for a dry-run report, or with `apply` to reconcile and open the update PR, which the operator merges. Prefix either with a distribution ref (`<ref>`, `<ref> apply`) to stop short of upstream HEAD — needed when the self-update gate reports SELF-UPDATE-DEFER and names a SELF-UPDATE-SAFE-STOP ref, because a deferred machinery slice lands after the classify that would have used it. Run with `untangle` (or `untangle apply`) for the one-time Phase-2 core/extensions/overrides migration on a still-tangled consumer. Use when the user says \"ai-dlc-update\", \"pull upstream\", \"update ai-dlc\", \"reconcile with distribution\", or \"untangle\"."
+description: "Reconcile upstream AI/DLC distribution changes into a diverged consumer project via a base-aware semantic three-way merge (the distribution→consumer pull path). Run bare to reconcile and open the update PR, which the operator merges, or with `dry-run` for the report only. Prefix either with a distribution ref (`<ref>`, `<ref> dry-run`) to stop short of upstream HEAD — needed when the self-update gate reports SELF-UPDATE-DEFER and names a SELF-UPDATE-SAFE-STOP ref, because a deferred machinery slice lands after the classify that would have used it. Run with `untangle` (or `untangle apply`) for the one-time Phase-2 core/extensions/overrides migration on a still-tangled consumer. Use when the user says \"ai-dlc-update\", \"pull upstream\", \"update ai-dlc\", \"reconcile with distribution\", or \"untangle\"."
 ---
 
 # AI/DLC Update — the distribution→consumer pull path
@@ -66,19 +66,22 @@ STOP — you don't; you diff text and classify it.
 ## Invocation
 
 ```
-ai-dlc-update                     dry-run report to upstream HEAD
-ai-dlc-update apply               reconcile to upstream HEAD
-ai-dlc-update <ref>               dry-run report to <ref>
-ai-dlc-update <ref> apply         reconcile to <ref>
+ai-dlc-update                     reconcile to upstream HEAD
+ai-dlc-update dry-run             report only, to upstream HEAD
+ai-dlc-update <ref>               reconcile to <ref>
+ai-dlc-update <ref> dry-run       report only, to <ref>
+ai-dlc-update [<ref>] apply       the same run as without `apply`
 ai-dlc-update untangle [apply]    one-time Phase-2 migration (unaffected by <ref>)
 ```
 
 `<ref>` is anything the DISTRIBUTION repo resolves — a sha, a tag, a branch, a full 40-hex
 sha. It sets `theirs` and nothing else; `base` still comes from the stamp.
 
-A bare invocation is a TERMINAL dry run: steps 1-2 run as written, then `reconcile/pull.sh
-dry-run` writes the report and the run ends. It asks nothing and writes nothing else. `apply`
-is the full run: steps 1-2, the step-6 checks, then ONE `reconcile/pull.sh apply`, the rows it
+A bare invocation is the full run; `dry-run` gives the report only.
+
+A `dry-run` invocation is TERMINAL: steps 1-2 run as written, then `reconcile/pull.sh
+dry-run` writes the report and the run ends. It asks nothing and writes nothing else. The full run is
+steps 1-2, the step-6 checks, then ONE `reconcile/pull.sh apply`, the rows it
 hands back, `pull.sh finish` and `pull.sh deliver`. There is no approval stop between the dry run
 and the apply: the operator's merge of the update PR approves everything the pull decided.
 
@@ -159,7 +162,7 @@ and work only what it hands back. Its header is the contract; the subcommands ar
   base=<sha> theirs=<sha>` (exit 0), `REFUSED resolve <check> rc=2`, or `ASK upstream-url …` (exit 3).
 - `pull.sh gate <dist> <base> <consumer> <theirs>` — step 2's gate: `GATE OK|DEFER|UNDECIDED`, then
   the gate's `SELF-UPDATE-SAFE-STOP`, `SELF-UPDATE-CARRY`, `SELF-UPDATE-UNDECIDED` and `SELF-UPDATE-DEFER` rows verbatim.
-- `pull.sh dry-run <dist> <base> <consumer> <theirs>` — the bare invocation's report; asks nothing.
+- `pull.sh dry-run <dist> <base> <consumer> <theirs>` — the `dry-run` invocation's report; asks nothing.
 - `pull.sh apply [--carried-machinery-slice] <dist> <base> <consumer> <theirs>` — the whole apply (step 7).
   It never stamps.
 - `pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>` — the stamp, the
@@ -209,7 +212,7 @@ could NOT verify. A claim about WHY a detector emitted a row
 is an INFERENCE — label it or verify it. A resolution command written there is given with every placeholder resolved: a literal
 `<dist>` is a path nobody can walk without guessing. Treat every recommendation as a hypothesis
 and run the command that would falsify it. A decisions row records a decision; it is never an
-operator answer, and it NEVER authorizes a write on its own: only `apply` on this invocation does.
+operator answer, and it NEVER authorizes a write on its own: only a full-run invocation does.
 
 1. **Resolve inputs.** Read the stamp: `base` = the `commit` field (rulebook
    merge-base), per the schema above; fall back to legacy single-line parsing if
@@ -242,7 +245,7 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    **Git preflight — the consumer branch must be in a reconcilable state.**
    Shell to git in the consumer tree and check the current branch BEFORE the
    self-update (step 2) or any apply. This runs on EVERY invocation: step 2's
-   autonomous push→auto-merge writes to `origin` even on a bare dry-run, and
+   autonomous push→auto-merge writes to `origin` even on a `dry-run` invocation, and
    steps 6–7 cut the reconcile branch off the current branch. If the current
    branch does not match `origin`, cutting a reconcile/self-update branch off it
    and merging that to `origin` diverges local from `origin` the instant it
@@ -281,7 +284,7 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
      (4) When the reflog derivation below yields the branch this one was cut from, that
      `MERGED` row's `baseRefName` equals it; otherwise STOP naming both, before any return,
      and offer step 8's RETURN PROCEDURE to that `baseRefName` or its ABANDON form to the
-     branch it was cut from, running neither; a bare re-invoke repeats this STOP, so the operator names one.
+     branch it was cut from, running neither; re-invoking with the same arguments repeats this STOP, so the operator names one.
      With no matching reflog line, (2) alone decides the base, as before.
      When (2) and (3) both hold and (4) passed, run step 8's RETURN
      PROCEDURE for that PR; when it succeeds, STOP this invocation and re-invoke
@@ -339,9 +342,9 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    ahead/behind counts and the `git pull`/rebase remedy in the STOP so the
    operator knows what to run, then re-invoke. A branch in sync with its
    upstream — reached directly or via the auto-push — is the only state that
-   proceeds to step 2's push or to `apply`. **Step 1 does not check the working
-   tree**, because it runs on every bare dry-run and a dirty tree does not make a
-   read-only report wrong. A dirty tree is refused for `apply` at step 6, and step 2
+   proceeds to step 2's push or to the full run. **Step 1 does not check the working
+   tree**, because it runs on every `dry-run` invocation and a dirty tree does not make a
+   read-only report wrong. A dirty tree is refused for a full run at step 6, and step 2
    never commits a path it did not write: it stages by explicit pathspec, so an
    uncommitted consumer edit is never swept into the self-update commit.
    On a skill branch, step 1's return runs the RETURN PROCEDURE, and that procedure's
@@ -353,12 +356,11 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    having no upstream, and the AUTO-PUSH would publish the deleted branch back to `origin`.
 
    **An UN-SYNCED branch, one whose step-1 auto-push failed on THIS invocation,
-   proceeds to the dry-run only.** Step 2 DEFERS on it: it cuts no self-update
+   is refused as a full run.** Step 2 DEFERS on it: it cuts no self-update
    branch, writes no slice, leaves `skill_version`/`skill_commit` where they are, and
-   reports that it deferred because step 1 could not sync. Steps 3–5 run and write the
-   report; `apply` is refused at step 6's re-confirm bullet, which is the one place
-   this state refuses anything. A failed push wrote nothing and a deferred step 2
-   writes nothing, so nothing is stranded by continuing to the report; the hazard is a
+   reports that it deferred because step 1 could not sync. A full run is refused at step 6, which is the one place
+   this state refuses anything, and step 6's refusal sentence is the only report route. A failed push wrote nothing and a deferred step 2
+   writes nothing, so nothing is stranded by the refusal; the hazard is a
    branch cut on top of it, and steps 2 and 6 are where such a branch would be cut.
 2. **Self-update — an AUTONOMOUS, self-contained commit→merge cycle (before any
    rulebook classify/apply).** You run FROM a copy of this skill inside the
@@ -696,8 +698,9 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
      the self-update landed (merged PR ref) + what changed (`reconcile/` — the
      engine — vs prose/docs), then **immediately re-invoke the `ai-dlc-update`
      skill (Skill tool), carrying the operator's original arguments IN FULL** — a
-     bare run re-invokes bare (fresh dry-run), an `apply` run re-invokes `apply`,
-     and **a run that named a `<ref>` re-invokes with that same `<ref>`**. The
+     `dry-run` run re-invokes `<sha> dry-run`, an `untangle` or `untangle apply` run re-invokes
+     `<sha> untangle` or `<sha> untangle apply`, and every other run re-invokes `<sha>` (the full
+     run; `apply` is the same run). The
      fresh invocation loads the updated logic and runs the reconcile on it.
 
      **The `<ref>` the re-invocation carries is the resolved FULL 40-hex `theirs` sha
@@ -721,7 +724,8 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
      proceeding on stale logic is the exact defect this stop prevents). The one
      case that returns control to the operator: if the re-invocation cannot be
      issued automatically in this harness, say so in one line and tell the
-     operator to run `/ai-dlc-update` themselves — never fall through to stale
+     operator to run `/ai-dlc-update` with the arguments the re-invocation would carry
+     (`<sha> dry-run`, `<sha> untangle [apply]` or `<sha>`) — never fall through to stale
      logic. This applies even when the following reconcile would be empty.
 3. **Detect — the driver runs every detector once; you never chain them by hand.** One render
    of `reconcile/emit-report.sh` inside `pull.sh dry-run` or `pull.sh apply` runs, on one
@@ -1009,7 +1013,9 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    returned blocks into the report OUTSIDE the generated region, under a `FILE: <core path>` line.
    A block in `bucket: conflict` or with `confirmation_kind: blend` is an ASK family: the driver's
    next run prints its `ASK` row. A `confirmation_kind: judgment` block is yours: decide it and
-   it becomes a `DECIDE judgment` row.
+   it becomes a `DECIDE judgment` row. A full run records each script-applied setup-site merge as a
+   `setup-site-merge` decisions row, printed as `DECIDE setup-site-merge <path> merged` and rendered in the PR
+   body; `dry-run` lists each as `DECIDE setup-site-merge <path> script`.
 
    **Every ours/theirs claim is DERIVED, never recalled.** Take each side from the report's
    **Semantic worklist orientation** block, which labels both sides and shows their exclusive
@@ -1017,7 +1023,7 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    `DETECTOR-REFUSED  orientation …` line means that sample was never computed, not that the side
    is empty: derive that file's sides yourself.
 
-5. **The dry run — a bare invocation only.** Run `reconcile/pull.sh dry-run <dist> <base>
+5. **The report — the `dry-run` invocation only.** Run `reconcile/pull.sh dry-run <dist> <base>
    <consumer> <theirs>`. It renders the region into
    `_bmad-output/ai-dlc-update/reconcile-report.md` once, verifies it, records the verified
    region at `<consumer git-dir>/ai-dlc-approved-region`, and prints the `HARD`, `WORK classify`
@@ -1028,29 +1034,13 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    pull restarts the report, sets the old one aside at `<run dir>/report.previous.md` and prints
    `NOTE report-restarted <old pair> -> <new pair>`, which deliver's PR body relays.
 
-   **A bare invocation never writes, and nothing said during it authorizes a write.** An operator
+   **A `dry-run` invocation never writes, and nothing said during it authorizes a write.** An operator
    who resolves a conflict or asks for a specific fix while reading a dry run is giving an
-   answer for the `apply` run, not an instruction to edit a file now. Say "recorded — will apply
-   on `apply`", and touch nothing: every write happens on step 6's branch, inside an invocation
-   that carried `apply`. When unsure whether `apply` was given, treat it as ABSENT.
+   answer for the full run, not an instruction to edit a file now. Say "recorded — will apply
+   on the full run", and touch nothing: every write happens on step 6's branch, inside a
+   full-run invocation. When unsure whether `dry-run` was given, treat it as PRESENT.
 
-   The settings-provisioning check is part of the apply's decisions, and a dry run may show it
-   (no writes; `--template` needs a FILESYSTEM path, and `theirs` is a ref, so materialize it
-   first — the bare `--check` form exits 1 with usage):
-   `t=$(mktemp); p=$(mktemp); git -C <dist> show "${theirs}:templates/settings.json.template" > "$t";`
-   `git -C <dist> show "${base}:templates/settings.json.template" > "$p";`
-   `reconcile/settings-merge.sh --consumer .claude/settings.json --template "$t" --prior-template "$p" --check`
-   — a `model_window_needed=yes` line is a MODEL decision: record it as a decisions row quoting
-   its `ask:` lines, so the PR body carries them to the operator (the reconcile never writes
-   `env`). A `suite_admission_probe=none` line is likewise a MODEL decision: record it as a
-   decisions row quoting its `optional:` lines verbatim, an optional setting the operator may add
-   themselves (never required, never written by the reconcile). Record each `enabledPlugins:` line
-   it prints as a decisions row (kind `settings-relay`, evidence the line), as for `model_window_needed`:
-   the project's context-mode enable will be retired and every user needs the user-level install.
-   Record every `settings-merge: replaced` line the same way: a role value equal to the
-   prior template's value will be overwritten with the new template's.
-
-6. **Isolate — branch before ANY write (apply only, MANDATORY).** The reconcile
+6. **Isolate — branch before ANY write (full run only, MANDATORY).** The reconcile
    MUST NOT mutate the consumer's live branch in place. Before the first write
    in step 7:
    - Shell to git in the consumer tree. If it is not a git repo, STOP and tell
@@ -1065,12 +1055,12 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
      diverged. **Fetch first**: `git fetch <remote>` for the remote the upstream
      names, then recompute the ahead/behind counts with step 1's detect commands.
      An upstream-less branch has nothing to fetch and is refused below as
-     upstream-less; a fetch that fails STOPs `apply` with the fetch error. If the
+     upstream-less; a fetch that fails STOPs the full run with the fetch error. If the
      branch is not in sync with its upstream — ahead, behind, diverged or
      upstream-less — or step 1 or step 2 left it UN-SYNCED on this invocation, **STOP
-     `apply`** and report the ahead/behind counts and the remedy: the push step 1
+     the full run** and report the ahead/behind counts and the remedy: the push step 1
      names for ahead-only or upstream-less, `git pull`/rebase for behind or
-     diverged; then re-invoke with `apply`. This is the ONE place a failed step-1
+     diverged; then re-invoke. This is the ONE place a failed step-1
      push refuses anything. A consumer with no remote configured has no upstream
      to match and is not refused here, exactly as step 1 lets it proceed. The
      reconcile branch cut here must sit on a base that matches `origin`.
@@ -1081,7 +1071,9 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    This is a hard requirement, symmetric with the pipeline's own branch-per-unit
    discipline; the `_divergence/` archive (step 9) is a backstop, not a
    substitute for the branch.
-7. **Apply — reached ONLY when the invocation carried `apply`, after the step-6 checks.** Run
+
+   When step 6 refuses a full run, whether for the dirty tree or the re-confirm, run `pull.sh dry-run` for the report, relay it with the refusal, and end.
+7. **Apply — reached ONLY on a full-run invocation (not `dry-run`), after the step-6 checks.** Run
    ONE `reconcile/pull.sh apply [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`. In order, it renders the
    region once, records the approved region, prints every `ASK` and `HARD` row and exits 3 before
    any write if there is one, cuts the step-6 branch, runs `reconcile/apply.sh` (every MECHANICAL
@@ -1090,6 +1082,23 @@ operator answer, and it NEVER authorizes a write on its own: only `apply` on thi
    stamp still reads `<base>` after it and the in-flight marker stays. Work what it hands back,
    then run `pull.sh finish` with the same four arguments and flag, `<base>` included (the
    `NEXT pull.sh finish …` line prints that command when nothing it ran is outstanding).
+
+   The settings-provisioning check runs in every full run, after the first `pull.sh apply` exits 0
+   and before `pull.sh deliver` (`--template` needs a FILESYSTEM path, and `theirs` is a ref, so
+   materialize it first — the bare `--check` form exits 1 with usage):
+   `t=$(mktemp); p=$(mktemp); git -C <dist> show "${theirs}:templates/settings.json.template" > "$t";`
+   `git -C <dist> show "${base}:templates/settings.json.template" > "$p";`
+   `reconcile/settings-merge.sh --consumer .claude/settings.json --template "$t" --prior-template "$p" --check`
+   — a `model_window_needed=yes` line is a MODEL decision: record it as a decisions row quoting
+   its `ask:` lines, so the PR body carries them to the operator (the reconcile never writes
+   `env`). A `suite_admission_probe=none` line is likewise a MODEL decision: record it as a
+   decisions row quoting its `optional:` lines verbatim, an optional setting the operator may add
+   themselves (never required, never written by the reconcile). Record each `enabledPlugins:` line
+   it prints as a decisions row (kind `settings-relay`, evidence the line), as for `model_window_needed`:
+   the project's context-mode enable will be retired and every user needs the user-level install.
+   Record every `settings-merge: replaced` line the same way: a role value equal to the
+   prior template's value will be overwritten with the new template's.
+   A `dry-run` invocation shows these lines and records nothing.
 
    **Two refusals stop `pull.sh apply` before its first write (exit 2).** `REFUSED
    apply-pull-writes-moved`, on a retry of the same `<theirs>` off an `ai-dlc-update/*` branch,
@@ -1592,23 +1601,30 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      no reflog line matches (the reflog expired or is disabled), the prior behaviour applies:
      state the base in the PR presentation for the operator to confirm; nothing refuses on
      that account.
-   - **Merge ONLY on explicit operator approval of the PR.** This is a second,
-     independent gate — separate from the `apply` arg that authorized the write.
-     The skill does NOT auto-merge. None of the following authorize a merge: zero
-     conflicts, a clean diff, the `apply` arg already given, or inferred intent.
-     Present the PR and wait for the operator to approve it.
-     If you hold the advisor tool, call it in a message of its own before `gh pr merge`.
-     Only then merge
-     (squash, delete branch). On merge, the re-stamp + log + changes reach the
-     working branch.
-     The literal merge command is the next bullet.
+   - **The merge is never asked.** No AskUserQuestion and no merge question. It proceeds
+     only on an operator-typed message in this session that approves merging this pull's
+     update PR. The message may come before or after the PR opens, but after this invocation
+     started.
+     When a tip is already pushed when the message arrives, it covers that tip only; otherwise it
+     covers the tip of the first `pull.sh deliver` that completes after it. A push after that tip needs a new approval typed after it. The approval is
+     a message of its own, never an invocation argument such as `/ai-dlc-update merge approved`.
+     With no such message, report the PR URL and end the turn; an operator merge in the UI is
+     then handled by the RETURN PROCEDURE on the next invocation. None of the following
+     authorize a merge: zero conflicts, a clean diff, the full-run invocation itself, or
+     inferred intent. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
+     equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers. The
+     merge is not an ASK family: `reconcile/ask-families.tsv` names none, nothing records it,
+     and the ASK-answer rule above governs ASK rows only. If you hold the advisor tool, call
+     it in a message of its own before `gh pr merge`. On merge, the re-stamp + log + changes
+     reach the working branch. The literal merge command is the next bullet.
    - **The merge command is literal:**
      `gh pr merge <n> --squash --delete-branch=false --match-head-commit <sha>`, where `<sha>` is
-     `git rev-parse <reconcile-branch>` taken
-     when the operator approves, so the merge takes exactly the commit that was approved
+     the tip checked above, so the merge takes exactly the commit that was approved
      and the RETURN PROCEDURE's tip gate below holds by construction. It passes
      `--delete-branch=false`, so gh moves no checkout and asks nothing; the RETURN PROCEDURE
      below makes the move and deletes the branch.
+   - **After a merge, report the PR URL and every operator-owned row** (the settings `ask:` and
+     `optional:` lines, the settings-relay rows and the NOTE rows relayed whole) in the turn's text.
    - **RETURN PROCEDURE — after every merge, return the checkout to the working branch.**
      Defined here once; step 1's skill-branch bullet, step 2's return bullet and untangle
      mode cite it. Every clause reads state before it acts, so a run after the merge tool

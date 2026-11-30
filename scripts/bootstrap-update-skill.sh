@@ -132,6 +132,6 @@ fi
 echo ""
 echo "Bootstrap complete. Next:"
 echo "  1. Open Claude Code in $PROJECT_ROOT"
-echo "  2. Run /ai-dlc-update    (bare = dry-run report; add 'apply' to land)"
+echo "  2. Run /ai-dlc-update    (bare = full pull and update PR; add 'dry-run' for the report only)"
 echo ""
 echo "Runtime deps the skill shells out to: git, jq. Ensure both are on PATH."
