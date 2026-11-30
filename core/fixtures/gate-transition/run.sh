@@ -1193,6 +1193,63 @@ if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT 24 PASS .*ok series s7/good-p' "$GRW/
   ok "GRS 3 one --series s7/good-p: exit 0, GATE-RESULT 24 PASS names s7/good-p, 1 output"
 else bad "GRS 3 rc=$GRC outputs=$GRS_N: $(grep -E '^(GATE-RESULT 24|GATE-RUN)' "$GRW/grs3.out" | tr '\n' ' ')"; fi
 
+# --- GX: a consumer extension check with a GATE_ARM line is a script row (BL-819) ---------------------------------
+# A gate `toy3` of gate_type planning (judgment row 1) and one extension entry hooking steps/gate-validation.md. The armed
+# check ZA runs a native script in the consumer machinery home (scripts/ai-dlc-local/, the declared default); the unarmed
+# ZU stays a lead row.
+#   GXA  armed ZA + unarmed ZU: exit 0, ZA is a script PASS with the script's examined count and evidence, ZU is exactly
+#        PENDING examined=- evidence=- lead (extension extensions/zx.md). control: GXO (the same ZA with no GATE_ARM).
+#   GXO  the same anchors with no GATE_ARM line: ZA reads PENDING lead, the script never runs.
+#   GXT  GATE_ARM placed before GATE_TYPES: exit 2, gate-slice names the order. control: GXA (GATE_TYPES first would pass).
+#   GXC  an armed id equal to the core row id 1: exit 2, names the core row. control: GXA.
+GXL="$GRR/scripts/ai-dlc-local"; GXE="$GRR/.claude/skills/ai-dlc/extensions/zx.md"
+mkdir -p "$GXL" "$GRR/.claude/skills/ai-dlc/extensions" || { echo "FIXTURE BROKEN: gx extension dirs" >&2; exit 2; }
+printf '#!/usr/bin/env bash\necho "GATE-ARM ZA PASS examined=3 za:1 read three"\n' > "$GXL/za.sh"
+printf '# gate_type: planning\n1\tjudgment\t-\t-\n' > "$GRR/.claude/skills/ai-dlc/gates/toy3.arms"
+gx_ext() { # <za's extra lines>: the entry, ZA's anchor first, then ZU's
+  printf -- '---\nname: zx\nhooks: steps/gate-validation.md\ngate_types: [planning]\n---\n# zx\n\n<!-- CHECK_LOADED: %s -->\n%s\nZA text.\n\n<!-- CHECK_LOADED: ZU -->\nZU text.\n' "${2:-ZA}" "$1" > "$GXE"
+}
+gx_run() { rm -rf "$GRR/_bmad-output/.gate-checkpoint" "$GRR/_bmad-output/gate-adjudication"; gr_run "$1" arms --gate toy3 --sprint 7 --step requirements.md; }
+
+gx_ext '<!-- GATE_ARM: za.sh | native -->'; gx_run gxa
+if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT ZA PASS examined=3 .*za:1' "$GRW/gxa.out" \
+   && grep -qxF 'GATE-RESULT ZU PENDING examined=- evidence=- lead (extension extensions/zx.md)' "$GRW/gxa.out"; then
+  ok "GXA armed ZA is a script PASS (examined=3, evidence za:1) and unarmed ZU is the exact PENDING lead line, exit 0"
+else bad "GXA rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZU)|GATE-RUN)' "$GRW/gxa.out" | tr '\n' ' ')"; fi
+
+gx_ext ''; gx_run gxo
+if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT ZA PENDING examined=- evidence=- lead (extension extensions/zx.md)$' "$GRW/gxo.out" && ! cmp -s "$GRW/gxa.out" "$GRW/gxo.out"; then
+  ok "GXO the same ZA with no GATE_ARM line stays a PENDING lead row (GXA's output differs)"
+else bad "GXO rc=$GRC: $(grep -E '^GATE-RESULT ZA' "$GRW/gxo.out" | tr '\n' ' ')"; fi
+
+gx_ext $'<!-- GATE_ARM: za.sh | native -->\n<!-- GATE_TYPES: planning -->'; gx_run gxt
+if [ "$GRC" = 2 ] && grep -q 'GATE_TYPES' "$GRW/gxt.out" && ! grep -q '^GATE-RESULT' "$GRW/gxt.out"; then
+  ok "GXT GATE_ARM before GATE_TYPES: exit 2, gate-slice names GATE_TYPES, no GATE-RESULT line"
+else bad "GXT rc=$GRC: $(head -3 "$GRW/gxt.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+gx_ext '<!-- GATE_ARM: za.sh | native -->' 1; gx_run gxc
+if [ "$GRC" = 2 ] && grep -q 'is a core row of toy3' "$GRW/gxc.out"; then
+  ok "GXC an armed extension id equal to core row 1: exit 2, names the core row"
+else bad "GXC rc=$GRC: $(head -3 "$GRW/gxc.out" | tr '\n' ' ' | cut -c1-300)"; fi
+rm -f "$GXE"
+
+# --- GXS: an armed check run once per story is judged on EVERY story, any FAIL wins (BL-819) -------------------------
+# ZS takes {STORY}; the stories are a-fail.md (sorted FIRST, its text carries the word seeded) and b-ok.md (sorted last).
+#   GXS1 the arm FAILs a-fail.md and PASSes b-ok.md: GATE-RESULT ZS FAIL naming a-fail.md, exit 1. control: GXS2.
+#   GXS2 the same arm over two clean stories: GATE-RESULT ZS PASS examined=2 (the sum), exit 0.
+GXD="$GRR/_bmad-output/planning-artifacts/s7/stories"
+mkdir -p "$GXD" || { echo "FIXTURE BROKEN: gxs stories dir" >&2; exit 2; }
+printf '#!/usr/bin/env bash\nif grep -q seeded "$1"; then echo "GATE-ARM ZS FAIL examined=1 $1:1 seeded offender"; else echo "GATE-ARM ZS PASS examined=1 $1:1 clean"; fi\n' > "$GXL/zs.sh"
+printf '# b\nclean\n' > "$GXD/b-ok.md"
+gx_ext '<!-- GATE_ARM: zs.sh {STORY} | native -->' ZS
+printf '# a\nseeded\n' > "$GXD/a-fail.md"; gx_run gxs1; GXS1C="$GRC"
+printf '# a\nclean\n' > "$GXD/a-fail.md"; gx_run gxs2; GXS2C="$GRC"
+if [ "$GXS1C" = 1 ] && grep -q '^GATE-RESULT ZS FAIL .*a-fail\.md:1 seeded offender$' "$GRW/gxs1.out" && ! grep -q '^GATE-RESULT ZS PASS' "$GRW/gxs1.out" \
+   && [ "$GXS2C" = 0 ] && grep -q '^GATE-RESULT ZS PASS examined=2 ' "$GRW/gxs2.out" && ! cmp -s "$GRW/gxs1.out" "$GRW/gxs2.out"; then
+  ok "GXS an armed {STORY} check over a-fail.md (FAIL) and b-ok.md (PASS) reads FAIL naming a-fail.md, exit 1; the same over two clean stories reads PASS examined=2, exit 0"
+else bad "GXS rc1=$GXS1C rc2=$GXS2C: $(grep -E '^GATE-RESULT ZS' "$GRW/gxs1.out" "$GRW/gxs2.out" | tr '\n' ' ')"; fi
+rm -f "$GXE" "$GXD/a-fail.md" "$GXD/b-ok.md"
+
 # --- C7A: check 7 arm A, a path the story names that is absent at its head (BL-1186) --------------------
 # One head repo (a base commit holding gone.md, a head commit deleting it) and one lead repo that commits lead-rec.md and
 # gone.md; story A names a deferred-AC deliverable and a lead-committed record, story B adds a non-deferred-AC path and

@@ -401,6 +401,13 @@ times on first contact gets disabled and then catches nothing.
 - **[LC-E21]** ERROR — a gate's `gates/<gate-id>.arms` file agrees with the rendered manifest and the
   enforcement map (a per-check `<!-- GATE_TYPES: ... -->` marker is read by the same resolve; a `non_catalog_units`
   map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `GM3`.
+- **GATE_ARM** — a consumer extension check may carry, after its `<!-- CHECK_LOADED: <id> -->` anchor and after its
+  optional `<!-- GATE_TYPES: ... -->` line (never before it), one line `<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->`.
+  `<arm>` is the `.arms` arm-column grammar: the bare script name first, then any `{PLACEHOLDER}` arguments. The script lives
+  in the consumer's machinery home (`scripts/ai-dlc-local/`) and prints native `GATE-ARM <id> PASS|FAIL|SKIP examined=N ...`
+  lines; PASS with `examined=0` is FAIL and a `legacy` count is refused. `gate-run.sh arms` runs the check as a `script` row and
+  `close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, or one
+  placed before `GATE_TYPES`, fails `gate-slice.sh`; an armed id equal to a core row id exits 2.
 - **[LC-E20]** WARN — an entry whose body carries **no markdown heading at all** is reported as
   `EXTENSION-NO-HEADINGS`. Both absorption joins key on a heading — **[LC-E5]**/**[LC-E6]** on a
   numbered anchor, **[LC-E19]** on a prose title — so an entry carrying no heading this row can
