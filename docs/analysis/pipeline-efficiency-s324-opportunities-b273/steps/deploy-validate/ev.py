@@ -13,6 +13,10 @@ for l in open(src):
     except Exception:
         continue
     ts = d.get("timestamp", "")
+    at = d.get("attachment")
+    if d.get("type") == "attachment" and isinstance(at, dict) and at.get("type") == "queued_command" and (at.get("origin") or {}).get("kind") == "human" and isinstance(at.get("prompt"), str) and ts:
+        humans.append((ts, at["prompt"]))
+        continue
     m = d.get("message") or {}
     c = m.get("content")
     if not isinstance(c, list):

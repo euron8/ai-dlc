@@ -31,6 +31,11 @@ for sid, u in seen.items():
         t = T(ts)
         if r.get('subtype') == 'compact_boundary':
             ev.append([t, 'cb', '', str((r.get('compactMetadata') or {}).get('postTokens')), 0, 0]); continue
+        a = r.get('attachment')
+        if r.get('type') == 'attachment' and isinstance(a, dict) and a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') == 'human' and isinstance(a.get('prompt'), str):
+            s = a['prompt']
+            if not s.startswith('Stop hook feedback:') and not s.startswith('<task-notif'): ev.append([t, 'hu', '', s[:80], len(s), 0])
+            continue
         m = r.get('message', {}); c = m.get('content') if isinstance(m, dict) else None
         if r.get('isCompactSummary'):
             ev.append([t, 'cs', '', '', 0, 0]); continue
