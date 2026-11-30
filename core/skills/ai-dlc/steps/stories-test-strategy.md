@@ -433,7 +433,13 @@ your brief carries when you run in a worktree, where a relative `scripts/ai-dlc`
 - For **carry-over**: create stories from the carry-over items that
   passed evaluation. The carry-over-evaluation step scoped and validated
   the items; this step creates the actual story files with full ACs.
-- Order dependencies explicitly. Reference existing stories by ID.
+- Order dependencies explicitly, by kind. Reference existing stories by ID.
+  - CONTENT (gate 1 reads the predecessor's output): write `needs_tip: [<story>, ...]` in the story's frontmatter.
+  - MERGE-ORDER: write a line in the wave plan's `## Land order (merge at close)` section.
+  - ANCESTRY CHECKED AT A GATE (an AC requires a predecessor's merge to be an ancestor of the branch): write a Land
+    order line; the successor's gate waits for that merge.
+  - NONE (a shared file, an either-order chain, an order left to the lead): write nothing.
+  The land-order and tip rules are in `_dispatch-protocol.md`.
 
 ### 2a. Propagate Locked Requirements to Stories (Rule 13)
 

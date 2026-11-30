@@ -78,6 +78,18 @@
 #                                              # stderr line when unevaluable — no canonical on
 #                                              # disk, unreadable, or a `stories:` block that
 #                                              # yields no entry key (the LIST form).
+#   sprint-status.sh list-edges [--holds] [--root <dir>]
+#                                              # one line per `needs_tip` edge (a story file's
+#                                              # frontmatter key: ONE inline list of story names):
+#                                              # `<key>\t<pred key>\t<pred token>`, the token
+#                                              # `dev/sprint-<N>/story-<e>-<i>` from the predecessor's
+#                                              # FILE name and `s<N>/stories/` directory; --holds
+#                                              # prints per edge the exact `bash scripts/ai-dlc/snapshot-update.sh
+#                                              # --open-item 'held: <key> until <token> since <epoch>'`
+#                                              # (epoch: AI_DLC_NOW, else now). Exit 0 (empty: no key),
+#                                              # 2 with ONE stderr line: a name resolving to no story,
+#                                              # a self-edge, a cycle, a predecessor with no
+#                                              # s<N>/stories/story-<e>-<i>-*.md file, a block list.
 #
 # DERIVE-STORIES, AND WHY THE FIELD SET IS DECLARED RATHER THAN CONSTANT. `check-stories` reads
 # the entry-to-story-file join and reports drift; nothing in core could write the derived value
@@ -250,13 +262,14 @@ case "${1:-}" in
   derive-stories) MODE="derive-stories"; shift ;;
   story-status) MODE="story-status"; shift ;;
   list-stories) MODE="list-stories"; shift ;;
+  list-edges) MODE="list-edges"; shift ;;
   view-history) MODE="view-history"; shift ;;
   stem-names) MODE="stem-names"; shift ;;
   "")         echo "usage: sprint-status.sh --render | --check <file> | sprint-id | roll --sprint <N> | close --evidence <text> | check-stories [--require-done] [--sprint <N>] [--story <key|story-file|idx> [--lead-root <dir>]] | derive-stories [--check] [--sprint <N>] [--story <key|story-file|idx> [--lead-root <dir>]] | list-stories [--resolved] | story-status --ref <sha> [--root <repo>] <story-file> | view-history --ref <sha> [--base <sha>] [--root <repo>] <story-file> | stem-names --sprint <N> --keys <keys> <idx>" >&2; exit 2 ;;
   *)          echo "sprint-status: unknown command '$1'" >&2; exit 2 ;;
 esac
 
-DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""; STORY_ONLY=""; LEAD_ROOT=""
+DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""; STORY_ONLY=""; LEAD_ROOT=""; HOLDS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --story)     [ "$MODE" = "check-stories" ] || [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --story is a flag of check-stories and derive-stories" >&2; exit 2; }
@@ -267,6 +280,8 @@ while [ $# -gt 0 ]; do
                  [ -n "$LEAD_ROOT" ] || { echo "sprint-status: --lead-root takes the lead checkout's root" >&2; exit 2; } ;;
     --resolved)  [ "$MODE" = "list-stories" ] || { echo "sprint-status: --resolved is a flag of list-stories" >&2; exit 2; }
                  RESOLVED="1"; shift ;;
+    --holds)     [ "$MODE" = "list-edges" ] || { echo "sprint-status: --holds is a flag of list-edges" >&2; exit 2; }
+                 HOLDS="1"; shift ;;
     --with-key)  [ "$MODE" = "view-history" ] || { echo "sprint-status: --with-key is a flag of view-history" >&2; exit 2; }
                  WITH_KEY="1"; shift ;;
     --keys)      [ "$MODE" = "stem-names" ] || { echo "sprint-status: --keys is a flag of stem-names" >&2; exit 2; }
@@ -334,7 +349,7 @@ done
 MODE="$MODE" FILE="$FILE" SCHEMA="$SCHEMA" PROJECT_ROOT="$PROJECT_ROOT" \
 SPRINT="$SPRINT" NAME="$NAME" VARIANT="$VARIANT" INTENSITY="$INTENSITY" \
 EVIDENCE="$EVIDENCE" CLOSED_AT="$CLOSED_AT" RETRO_DOC="$RETRO_DOC" \
-DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_ONLY="$STORY_ONLY" LEAD_ROOT="$LEAD_ROOT" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
+DRY="$DRY" REQUIRE_DONE="$REQUIRE_DONE" REF="$REF" BASE="$BASE" WITH_KEY="$WITH_KEY" KEYS="$KEYS" RESOLVED="$RESOLVED" STORY_ONLY="$STORY_ONLY" LEAD_ROOT="$LEAD_ROOT" HOLDS="$HOLDS" STORY_FIELDS_FILE="${STORY_FIELDS_FILE:-}" \
 STORY_FIELDS_REL="${STORY_FIELDS_REL:-}" SELF_DIR="$SCRIPT_DIR" \
 GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts python3 -I - <<'PY'
 import json, os, re, sys
@@ -2198,6 +2213,140 @@ def list_stories():
     return 0
 
 
+def story_needs_tip(path):
+    """(state, names-or-why) for a story file's frontmatter `needs_tip`. state: absent, ok, malformed.
+    ONE single-line inline list of bare words, like `deferred_acs`; a block sequence, a bare value or
+    a wrapped flow list is malformed, never read as no edge."""
+    try:
+        text = Path(path).read_text(errors="replace")
+    except OSError:
+        return ("absent", [])
+    if not (text.startswith("---\n") or text.startswith("---\r\n")):
+        return ("absent", [])
+    end = text.find("\n---", 3)
+    if end == -1:
+        return ("absent", [])
+    for ln in text[4:end].split("\n"):
+        m = re.match(r"^needs_tip:[ \t]*(.*?)[ \t]*$", ln.rstrip("\r"))
+        if not m:
+            continue
+        v = m.group(1)
+        if not (v.startswith("[") and v.endswith("]")):
+            return ("malformed", "needs_tip in %s is not one single-line `[..]` list (a block sequence "
+                                 "is refused, never read as no edge): `%s`" % (Path(path).name, v or "(empty value)"))
+        inner = v[1:-1].strip()
+        if inner == "":
+            return ("ok", [])
+        names = [t.strip() for t in inner.split(",")]
+        bad = [t for t in names if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", t)]
+        if bad:
+            return ("malformed", "needs_tip in %s carries a token that is not a bare story name: %s"
+                                 % (Path(path).name, ", ".join("`%s`" % b for b in bad)))
+        return ("ok", names)
+    return ("absent", [])
+
+
+def list_edges():
+    """`list-edges [--holds]`: the declared `needs_tip` edges of the implementation view, one line each
+    `<key>\\t<pred key>\\t<pred token>`, yaml order then list order. The token is
+    `dev/sprint-<N>/story-<e>-<i>` from the predecessor's FILE basename and `s<N>/stories/` directory,
+    never from its yaml key. `--holds` prints per edge the `snapshot-update.sh --open-item` line instead.
+    Exit 0 (empty included: no key anywhere); exit 2 with ONE stderr line naming the offence."""
+    def die(msg):
+        sys.stderr.write("sprint-status: list-edges UNEVALUABLE — %s\n" % msg)
+        return 2
+    lp = VIEWS[PRIMARY]
+    rel = os.path.relpath(str(lp), str(root))
+    if not lp.is_file():
+        return die("no %s canonical at %s" % (PRIMARY, rel))
+    try:
+        text = lp.read_text(errors="replace")
+    except OSError as e:
+        return die("cannot read %s: %s" % (rel, e))
+    state, entries = parse_story_entries(text)
+    if state == "no-entries":
+        return die("%s `stories:` block yields no entry key (a LIST form, or misindented)" % rel)
+    vsprint, _ = parse(text)
+    now = os.environ.get("AI_DLC_NOW", "")
+    if now == "":
+        import time
+        now = str(int(time.time()))
+    if not now.isdigit():
+        return die("AI_DLC_NOW '%s' is not integer seconds" % now)
+    info = []          # (key, resolved path or None, basename)
+    for key, fields, _ in entries:
+        r = resolve_story_file(lp, key, fields.get("file"), vsprint) if vsprint is not None else None
+        p = None if r is None or isinstance(r, list) else r
+        decl = fields.get("file")
+        base = (p.name if p is not None else (os.path.basename(decl) if decl and decl != "-" else ""))
+        info.append((key, p, base))
+    ids = []           # per entry: the names it answers to
+    for key, p, base in info:
+        s = {key}
+        m = re.match(r"^story-([0-9]+)-([0-9]+)", base)
+        if m:
+            e, i = m.group(1), m.group(2)
+            s.update(["%s.%s" % (e, i), "story-%s-%s" % (e, i)])
+            if p is not None:
+                sm = re.search(r"(?:^|/)s([0-9]+)/stories/", str(p).replace(os.sep, "/"))
+                if sm:
+                    s.add("s%s-%s-%s" % (sm.group(1), e, i))
+        ids.append(s)
+    edges = []         # (key index, pred index)
+    for ix, (key, p, base) in enumerate(info):
+        if p is None:
+            continue
+        st, val = story_needs_tip(p)
+        if st == "malformed":
+            return die("%s: %s" % (key, val))
+        for name in val:
+            hit = [j for j, s in enumerate(ids) if name in s]
+            if len(hit) != 1:
+                return die("%s: needs_tip names '%s', which resolves to %s story of the sprint"
+                           % (key, name, "no" if not hit else "more than one"))
+            if hit[0] == ix:
+                return die("%s: needs_tip names itself ('%s')" % (key, name))
+            if (ix, hit[0]) not in edges:
+                edges.append((ix, hit[0]))
+    out = []
+    for a, b in edges:
+        pk, pp, pb = info[b]
+        pm = re.match(r"^story-([0-9]+)-([0-9]+)-.*\.md$", pb)
+        sm = re.search(r"(?:^|/)s([0-9]+)/stories/[^/]+$", str(pp).replace(os.sep, "/")) if pp is not None else None
+        if pm is None or sm is None:
+            return die("%s: predecessor %s has no file shaped s<N>/stories/story-<e>-<i>-*.md "
+                       "(resolved: %s)" % (info[a][0], pk, pp if pp is not None else "none"))
+        out.append((info[a][0], pk, "dev/sprint-%s/story-%s-%s" % (sm.group(1), pm.group(1), pm.group(2))))
+    # a cycle among the declared edges
+    adj = {}
+    for a, b in edges:
+        adj.setdefault(a, []).append(b)
+    color = {}
+    def dfs(u, path):
+        color[u] = 1
+        for v in adj.get(u, []):
+            if color.get(v) == 1:
+                return path + [u, v]
+            if v not in color:
+                c = dfs(v, path + [u])
+                if c:
+                    return c
+        color[u] = 2
+        return None
+    for u in list(adj):
+        if u not in color:
+            c = dfs(u, [])
+            if c:
+                return die("needs_tip edges form a cycle: %s" % " -> ".join(info[x][0] for x in c[c.index(c[-1]):]))
+    holds = bool(os.environ.get("HOLDS"))
+    for k, pk, tok in out:
+        if holds:
+            print("bash scripts/ai-dlc/snapshot-update.sh --open-item 'held: %s until %s since %s'" % (k, tok, now))
+        else:
+            print("%s\t%s\t%s" % (k, pk, tok))
+    return 0
+
+
 if mode == "render":
     print(render_header())
     sys.exit(0)
@@ -2218,6 +2367,8 @@ elif mode == "story-status":
     sys.exit(story_status_at_ref())
 elif mode == "list-stories":
     sys.exit(story_status_at_ref() if os.environ.get("REF") else list_stories())
+elif mode == "list-edges":
+    sys.exit(list_edges())
 elif mode == "view-history":
     sys.exit(view_history())
 elif mode == "stem-names":

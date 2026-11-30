@@ -26,6 +26,13 @@
 # same story, in free text, closed by hand. An ordering-only edge (land after, no content read)
 # writes no hold line.
 #
+# A story FILE declares a content edge with the frontmatter key `needs_tip: [<story>, ...]` (one
+# single-line inline list of story names, spelled as a <story-id>); `sprint-status.sh list-edges`
+# reads it and `list-edges --holds` prints the hold lines for it. A TOKEN HOLD is a hold line that
+# is a content hold, judged one line at a time, whether or not the story also carries a free-text
+# hold; the whole token is compared, sprint number included. This program compares tokens against
+# the third field of `list-edges` and never derives one itself.
+#
 # The lead writes a hold with `snapshot-update.sh --open-item 'held: <id> until <action> since <epoch>'`
 # when it holds a story, and removes it when it dispatches the story with
 # `snapshot-update.sh --close-item 'held: <id> until <action> since '`: the whole action and the
@@ -42,7 +49,7 @@
 #   - the branch no longer exists and the deliverable's path below the recorded worktree is in the
 #     lead checkout's HEAD tree (the work merged into the sprint branch).
 # A branch with no record, or a record with no `deliverable:` line, or a gone branch whose
-# deliverable is not in HEAD, is HOLD-UNEVALUABLE, never a silent not-met. git runs only when at
+# deliverable is not in HEAD, is HOLD-UNEVALUABLE, never a silent not-met (the one carve-out is CHAINS). git runs only when at
 # least one content hold names a story that is still pre-dispatch.
 #
 # ACCOUNTED. A story is PRE-DISPATCH when its implementation-view status is `ready-for-dev`, or is
@@ -80,12 +87,30 @@
 #   NEEDS-MERGE <key> (<e>.<i>) <branch>,<branch>...
 #                                        every branch is MET but no tip contains the others: merge
 #                                        them into one base, then dispatch; no command is printed
+#   MISSING-HOLD <key> <pred-key>        (then `  run: <the line `list-edges --holds` renders>`, as is) a story
+#                                        that is pre-dispatch, has no dispatch record and no
+#                                        In-Flight row, and declares `needs_tip: [<pred>]`, with no
+#                                        token hold carrying that predecessor's token: write the
+#                                        `list-edges --holds` line
+#   UNDECLARED-HOLD <key> <token>        (then `  run: bash scripts/ai-dlc/snapshot-update.sh --close-item
+#                                        'held: <id> until <action> since '`) a token hold on a story whose `needs_tip` does not give that
+#                                        token (a story of another sprint included): close the hold,
+#                                        or declare the edge in the story file
+#   EDGE-INVALID <reason>                `list-edges` exited 2 (an unresolved name, a self-edge, a
+#                                        cycle, a predecessor with no s<N>/stories/ file, a block
+#                                        list); reported last, under exit 1, never exit 2
+#   edges: PENDING -- no story declares needs_tip
+#                                        printed (not a finding) when no story declares an edge; then
+#                                        neither MISSING-HOLD nor UNDECLARED-HOLD is evaluated
+# CHAINS. A content hold whose predecessor is itself pre-dispatch with no dispatch record AND no
+# In-Flight Teammates row naming it reads as not met, silently, never HOLD-UNEVALUABLE. A predecessor
+# a row names was dispatched, so its missing record stays HOLD-UNEVALUABLE.
 #
 # usage: validate-held-stories.sh [--root <dir>] [--snapshot <path>]
 #   --root defaults to the project root found by walking up for a marker (never by counting `..`);
 #   --snapshot defaults to <root>/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md.
-#   The stories come from the sibling `sprint-status.sh list-stories --root <root>`; this program
-#   never parses the yaml itself. AI_DLC_NOW (integer seconds) overrides the clock.
+#   The stories come from the sibling `sprint-status.sh list-stories --root <root>` and `list-edges`; this
+#   program never parses the yaml itself. AI_DLC_NOW (integer seconds) overrides the clock.
 #
 # exit: 0 clean; 1 any finding; 2 unevaluable -- no snapshot, no `## Open Items` section, the sibling
 #   absent or exiting non-zero or printing a line that is not three tab-separated fields, a bad
@@ -143,7 +168,7 @@ case "$MAXH" in ''|*[!0-9]*) unevaluable "AI_DLC_HOLD_MAX_HOURS '$MAXH' is not a
 
 # evaluate <stories.tsv> <snapshot> -> findings on stdout; awk exit 0 clean, 1 findings, 3 no Open Items
 evaluate() {
-  awk -F '\t' -v now="$NOW" -v maxs="$((MAXH * 3600))" -v candf="$3" '
+  awk -F '\t' -v now="$NOW" -v maxs="$((MAXH * 3600))" -v candf="$3" -v edgeon="$5" '
     function has_lit(t, needle,    s, p, off, a, pre, post) {
       if (needle == "") return 0
       s = t; off = 0
@@ -166,6 +191,10 @@ evaluate() {
       }
       return 0
     }
+    function declared(k, t,    e) {
+      for (e = 1; e <= ne; e++) if (ek[e] == key[k] && et[e] == t) return 1
+      return 0
+    }
     function pre(k) { return st[k] == "ready-for-dev" || (impl && st[k] == "draft") }
     function label(k) { return key[k] " (" (ei[k] == "" ? "-" : ei[k]) ")" }
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -180,6 +209,7 @@ evaluate() {
       }
       next
     }
+    FILENAME == ARGV[3] { ne++; ek[ne] = $1; ep[ne] = $2; et[ne] = $3; next }
     { sub(/\r$/, "") }
     !csf && /^-[ \t]*current_step_file:/ {
       csf = 1; v = $0; sub(/^-[ \t]*current_step_file:/, "", v); v = trim(v); sub(/.*\//, "", v)
@@ -224,14 +254,29 @@ evaluate() {
         if (a !~ /^dev\/sprint-[0-9]+\/story-[A-Za-z0-9_][A-Za-z0-9_-]*(,dev\/sprint-[0-9]+\/story-[A-Za-z0-9_][A-Za-z0-9_-]*)*$/) { allc[k] = 0; continue }
         nb = split(a, bb, ",")
         for (j = 1; j <= nb; j++) if (index("," brs[k] ",", "," bb[j] ",") == 0) brs[k] = brs[k] (brs[k] == "" ? "" : ",") bb[j]
+        if (edgeon) for (j = 1; j <= nb; j++) {
+          tk[k] = tk[k] "," bb[j] ","
+          if (!declared(k, bb[j])) { print "UNDECLARED-HOLD " key[k] " " bb[j]; print "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item \047held: " hid[h] " until " ha[h] " since \047"; f++ }
+        }
         cls[k] = cls[k] "\t" "held: " hid[h] " until " ha[h] " since "
       }
       for (o = 1; o <= no; o++) {
         k = ord[o]; if (!allc[k] || brs[k] == "") continue
         dn = "-"
+        nb = split(brs[k], bb, ",")
+        for (j = 1; j <= nb; j++) for (k2 = 1; k2 <= n; k2++) {
+          if (!pre(k2) || rec[k2] == "" || row_names(rows, k2)) continue
+          r = rec[k2]; i = index(r, "-")
+          if (bb[j] == "dev/sprint-" substr(r, 2, i - 2) "/story-" substr(r, i + 1)) print "P\t" bb[j] > candf
+        }
         if (rec[k] != "") dn = rec[k]
         else if (ei[k] != "") { x = ei[k]; sub(/\./, "-", x); s = brs[k]; sub(/^dev\/sprint-/, "", s); sub(/\/.*/, "", s); dn = "s" s "-" x }
         print "C\t" label(k) "\t" dn "\t" brs[k] cls[k] > candf
+      }
+      if (edgeon) for (k = 1; k <= n; k++) {
+        if (!pre(k) || row_names(rows, k)) continue
+        for (e = 1; e <= ne; e++)
+          if (ek[e] == key[k] && index(tk[k], "," et[e] ",") == 0) print "M\t" key[k] "\t" (rec[k] == "" ? "-" : rec[k]) "\t" ep[e] "\t" e > candf
       }
       for (k = 1; k <= n; k++) {
         if (!pre(k) || held[k]) continue
@@ -242,7 +287,7 @@ evaluate() {
       }
       exit (f > 0) ? 1 : 0
     }
-  ' "$1" "$2"
+  ' "$1" "$2" "$4"
 }
 
 # --- content holds (header: MET) --------------------------------------------
@@ -310,8 +355,30 @@ hs_unacc() {
   done < "$1"
   return "$uf"
 }
+# hs_missing <candidates file>: its `M<TAB><key><TAB><dispatch name or -><TAB><pred key>` lines; prints
+# MISSING-HOLD for each whose story has no dispatch record. Returns 1 when it printed one.
+hs_missing() {
+  local t k rn pk ei mf=0 n hl
+  while IFS=$'\t' read -r t k rn pk ei; do
+    [ "$t" = M ] || continue
+    hs_gcd
+    [ "$rn" != - ] && [ -n "$HS_GCD" ] && [ -f "$HS_GCD/ai-dlc/stories/$rn" ] && continue
+    printf 'MISSING-HOLD %s %s\n' "$k" "$pk"; mf=1
+    # the remedy is `list-edges --holds`' own line for this edge (one renderer), run once and read by edge number
+    if [ ! -f "$TSV.holds" ]; then
+      if ! AI_DLC_PROJECT_ROOT="$ROOT" bash "$LS" list-edges --holds --root "$ROOT" > "$TSV.holds" 2> /dev/null; then : > "$TSV.holds"; fi
+    fi
+    n=0
+    while IFS= read -r hl; do
+      n=$((n + 1))
+      [ "$n" = "$ei" ] && { printf '  run: %s\n' "$hl"; break; }
+    done < "$TSV.holds"
+  done < "$1"
+  return "$mf"
+}
 hs_content() {
-  local t lab dn brs rest b o met unev live base hf=0 hw=0
+  local t lab dn brs rest b o met unev live base hf=0 hw=0 pend="," rn
+  while IFS=$'\t' read -r t lab dn; do [ "$t" = P ] && pend="$pend$lab,"; done < "$1"
   while IFS=$'\t' read -r t lab dn brs rest; do
     [ "$t" = C ] || continue
     if [ "$hw" = 0 ]; then
@@ -320,6 +387,10 @@ hs_content() {
     fi
     met=1; unev=0; live=""
     for b in ${brs//,/ }; do
+      case "$pend" in *",$b,"*)
+        rn="${b#dev/sprint-}"; rn="s${rn%%/*}-${b#dev/sprint-*/story-}"
+        if [ -n "$HS_GCD" ] && [ ! -f "$HS_GCD/ai-dlc/stories/$rn" ]; then met=0; continue; fi ;;
+      esac
       if [ -z "$HS_GCD" ]; then HM_WHY="$ROOT is not a git checkout"; o=2; else hs_met "$b"; o=$?; fi
       case "$o" in
         0) hs_git rev-parse -q --verify "refs/heads/${b}^{commit}" > /dev/null 2>&1 && live="$live $b" ;;
@@ -352,7 +423,7 @@ hs_content() {
 }
 
 TSV="$(mktemp "${TMPDIR:-/tmp}/held-stories-tsv.XXXXXX")" || unevaluable "no temp file"
-trap 'rm -f "$TSV" "$TSV.cand"' EXIT
+trap 'rm -f "$TSV" "$TSV.cand" "$TSV.edges" "$TSV.edgeerr" "$TSV.holds"' EXIT
 
 # --- the real read ----------------------------------------------------------
 [ -f "$SNAP" ] || unevaluable "no snapshot at $SNAP"
@@ -364,15 +435,28 @@ bad="$(awk -F '\t' 'NF != 3 { print NR; exit }' "$TSV")"
 [ -z "$bad" ] || unevaluable "sprint-status.sh list-stories line $bad is not <key>TAB<status>TAB<file>"
 
 : > "$TSV.cand" || unevaluable "cannot write $TSV.cand"
-evaluate "$TSV" "$SNAP" "$TSV.cand"; rc=$?
+AI_DLC_PROJECT_ROOT="$ROOT" bash "$LS" list-edges --root "$ROOT" > "$TSV.edges" 2> "$TSV.edgeerr"; erc=$?
+edgeon=""
+if [ "$erc" -ne 0 ]; then : > "$TSV.edges"
+elif [ -s "$TSV.edges" ]; then edgeon=1; fi
+evaluate "$TSV" "$SNAP" "$TSV.cand" "$TSV.edges" "$edgeon"; rc=$?
 if [ "$rc" -le 1 ] && [ -s "$TSV.cand" ]; then
   hs_unacc "$TSV.cand" || rc=1
+  hs_missing "$TSV.cand" || rc=1
   hs_content "$TSV.cand" || rc=1
+fi
+if [ "$rc" -le 1 ]; then
+  if [ "$erc" -ne 0 ]; then
+    eln=""; IFS= read -r eln < "$TSV.edgeerr" || true
+    printf 'EDGE-INVALID %s\n' "${eln#*UNEVALUABLE — }"; rc=1
+  elif [ -z "$edgeon" ]; then
+    printf 'edges: PENDING -- no story declares needs_tip\n'
+  fi
 fi
 nst="$(awk 'END { print NR }' "$TSV")"
 case "$rc" in
   0) printf 'held-stories: OK -- %s stories, every ready-for-dev story held or in flight\n' "$nst" ;;
-  1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, decide each HOLD-UNEVALUABLE by hand, merge the branches of each NEEDS-MERGE\n'
+  1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, decide each HOLD-UNEVALUABLE by hand, merge the branches of each NEEDS-MERGE, write the `list-edges --holds` line of each MISSING-HOLD, close each UNDECLARED-HOLD or declare its edge, fix each EDGE-INVALID\n'
      exit 1 ;;
   3) unevaluable "no '## Open Items' section in $SNAP" ;;
   *) unevaluable "the evaluator exited $rc" ;;
