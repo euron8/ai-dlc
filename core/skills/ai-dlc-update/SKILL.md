@@ -175,7 +175,7 @@ and work only what it hands back. Its header is the contract; the subcommands ar
 - `pull.sh pr-body <consumer>` — the rendered PR body.
 - `pull.sh cut-from <consumer> <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing.
 
-**Its lines.** `PULL run=<dir> key=<12> renders=<n>`; `REFUSED <what> rc=<n>`;
+**Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir> key=<12> renders=<n>`; `PULL seed: reused <n> detector call(s)` (a refused round's store answered the next round); `REFUSED <what> rc=<n>`;
 `ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <path>`;
 `NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`
 (apply's last line when nothing it ran is outstanding: the next step, not a decision). **Exit** 0
@@ -199,10 +199,12 @@ that answer, and neither is a decisions row.
 override drift with a clean merge, extension additivity, an in-place edit of an engine-owned file,
 a red push, a ledger close-candidate, a derivation-unassessable row, a setup token given its
 nearest-equivalent value, `gate_types`, a retired-fixture orphan, a check-number collision,
-`model_window_needed`, and every `HARD` row's disposition. The script appends its own rows to
+`model_window_needed`, and every `HARD` row's disposition (a layer or extension verdict's disposition is its register line, below). The script appends its own rows to
 `_bmad-output/ai-dlc-update/pull-decisions.tsv`. Append each of yours to the same file: one line,
 real tabs, six columns `kind  path  digest  decider  verdict  evidence`, `decider` = `model`; when
-the file is absent write its header line first, because the PR-body renderer skips line 1.
+the file is absent write its header line first, because the PR-body renderer skips line 1. A layer
+or extension verdict is the exception: its register line is its one record, and `pull.sh deliver`
+renders its decisions row from that line, so append none; when deliver prints a `FALLBACK` line the render failed, so append them as before.
 `pull.sh deliver` renders the file into the update PR body, and the operator's merge of that PR
 is the approval of every row in it.
 
@@ -1103,13 +1105,19 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    **Two refusals stop `pull.sh apply` before its first write (exit 2).** `REFUSED
    apply-pull-writes-moved`, on a retry of the same `<theirs>` off an `ai-dlc-update/*` branch,
    follows one `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per file the pull wrote
-   whose content changed since its last driver step: move your own edit out of each named file (pipeline-state files are never named, and are never reverted)
-   (re-apply it after the PR merges), or, for a step-7 merge, re-run `pull.sh finish` so the record
-   takes it, then re-run apply. (`pull.sh record` is deliver's remedy; it refuses an apply that is not finished.) `REFUSED apply-pull-unfinished`, on a new `<theirs>`, follows one
+   whose content changed since its last driver step: copy each named file out (pipeline-state files are never named, and are never reverted), undo the edit until
+   `git hash-object --no-filters <path>` prints the NOTE's `recorded` blob (`git checkout -- <path>` for
+   a `recorded none` row), then re-run `pull.sh apply`. Redo an edit the pull made and run `pull.sh finish` after that apply's
+   `NEXT` line; re-apply your own edit after the PR merges.
+   (`pull.sh finish` on this unfinished apply ends `finish-unapplied`; `pull.sh merge` absorbs every moved path; `pull.sh record` is deliver's remedy and refuses an apply that is not finished.) `REFUSED apply-pull-unfinished`, on a new `<theirs>`, follows one
    `NOTE pull-writes-unfinished <path> theirs <sha>` per file another pull wrote and left
    uncommitted at its written content: finish and deliver that pull with its own `<theirs>`, or
    discard its writes to those files yourself, then re-run apply. `NOTE pull-writes-unrecorded`
    (a pull begun under an engine that kept no record of its writes) refuses nothing.
+
+   **`pull.sh apply` prints `APPLY-STARTED pid=<n>` first, and `apply`, `finish` and `merge` hold one lock.**
+   `REFUSED apply-running pid=<n> lock=<dir> rc=2` means that pid is still running one of them: wait for it,
+   never start a second. A lock whose pid is dead or was reused is taken over.
 
    **`pull.sh dry-run` and `pull.sh apply` refuse before any write (exit 2) on the stamp.**
    `REFUSED dry-run-already-applied` and `REFUSED apply-already-applied`: the stamp's `commit:` is
@@ -1123,8 +1131,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    and act on the answer. For each `HARD` row, resolve it as `reconcile/detector-rows.md` gives
    that code — a `HARD-*` row is a condition the tool cannot DECIDE, so the write waits for its
    resolution, never for a guess — and record your disposition as a decisions row with its
-   evidence. Then run `pull.sh apply` again with the same four arguments: each resolution round
-   costs exactly one more render. A HARD row you resolved by `--stamp readopt` or a register
+   evidence (a `HARD-LAYER-ADJUDICATION-MISSING` [LC-A1] row's disposition is its register line: append no decisions row for it; every other `HARD` code keeps its row). Then run `pull.sh apply` again with the same four arguments: each resolution round
+   is exactly one more render, and a round whose only edits are the register and the decisions
+   file re-runs layer-drift and any detector keyed on its rows (hard-blockers, when the round changes layer-drift's rows), and the adjudication rows. A HARD row you resolved by `--stamp readopt` or a register
    record no longer renders, and the driver's union gate accepts that on its own; an `ASK-UNANSWERED`
    refusal means a conflict reached the tree without an operator answer, so ask it.
 
@@ -1203,7 +1212,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      (step 8): give each kind once, with its row count and paths, and quote the full detail only
      for a row whose detail, or this step, prescribes an act, saying whether that act was done.
      `derivation-unassessable` is one such row: this step has you adjudicate each one by hand and
-     relay each one in full. **Do not read this bullet as the list of kinds.** The kinds are
+     relay each one in full (`derivation-placeholder-ignored` is script-decided and needs no model row). **Do not read this bullet as the list of kinds.** The kinds are
      declared at their emitting `say NOTE` sites in `reconcile/apply.sh`, except that the
      `<kind>` of a `derivation-info-<kind>` row is field 2 of the `INFO` row
      `derivation-differential.sh` printed.
@@ -1223,7 +1232,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    mints the reconcile log's name once per pull and prints it as a `NOTE reconcile-log-name` row;
    write your log at exactly that path. Each `NOTE derivation-unassessable` row is a derivation the
    validator refused on either side: adjudicate it by hand, record it as a decisions row, and relay
-   it IN FULL in the PR body. To close an owed row, append `REPOINTED<TAB><old file:line><TAB><new
+   it IN FULL in the PR body. A placeholder fence in a git-ignored, untracked file is script-decided
+   (`NOTE derivation-placeholder-ignored`, its decisions row written by the script): it needs no model row. To close an owed row, append `REPOINTED<TAB><old file:line><TAB><new
    file:line><TAB>$ <new command>` to the record; the reader re-derives it on every read. The
    record's full contract is `reconcile/detector-rows.md`'s.
 

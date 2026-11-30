@@ -7303,6 +7303,7 @@ A bare inputs.decl line under an excluded top has no key row in the hook and no 
 apply-drift-refile-b|${i55_pfx_rec}
 apply-drift-refile-c|${i55_pfx_rec}
 reconcile-pull-driver|${i55_pfx_rec}
+reconcile-pull-driver-b|${i55_pfx_rec}
 fixture-git-env-seam|${i55_pfx_rec}"
     i55_dsub="$(grep -l '^+docs/.*\.sh$' "$REPO_ROOT"/core/fixtures/*/inputs.decl 2>/dev/null)"
     i55_dtr=""; i55_ltr=""; i55_rtr=""

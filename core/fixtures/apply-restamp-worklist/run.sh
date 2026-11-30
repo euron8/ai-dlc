@@ -2248,6 +2248,9 @@ hk_seam() {
 "
   done
   st="$(mktemp -d "$WORK/hk-seam.XXXXXX")" || return 1
+  # tp_remedy_json is apply.sh top-level state the settings-merge row reads; its one assignment line is sourced by the seam.
+  [ "$(grep -c '^tp_remedy_json="' "$1")" = 1 ] || { echo "$NAME: FIXTURE BROKEN — tp_remedy_json has not exactly one assignment line in $1" >&2; exit 2; }
+  grep '^tp_remedy_json="' "$1" > "$st/tpr.sh"
   # rec_cmd_args is apply.sh top-level state (the four positionals single-quoted) the row's remedy prints; the
   # worlds' paths carry no quote, so its value is the four values each in single quotes.
   BASE="$BASE" CONSUMER="$2" DIST="$3" THEIRS="$4" AP_TMP="$st" rec_cmd_args="'$3' '$BASE' '$2' '$4' " bash -c '
@@ -2255,6 +2258,7 @@ hk_seam() {
     FINISH=1; ap_stage_dead=0; APPLYING="$AP_TMP/applying"
     NL_CH="
 "
+    . "$AP_TMP/tpr.sh" || exit 3
     '"$fn"'
     type hook_registration_row >/dev/null 2>&1 || exit 3
     hook_registration_row
@@ -2500,6 +2504,16 @@ else
   bad "HR-SEAM the seam and the full --finish disagree over the same tree (e2e D rows=$(hk_any "$HR_R/e2e.D"), seam D rows=$(hk_any "$HR_R/sub.D"); e2e [] rows=$(hk_any "$HR_R/e2e.E"), seam [] rows=$(hk_any "$HR_R/sub.E")) — the row cells below would score a function the program does not run"
 fi
 
+hr_pd="$(hk_det "$HR_R/sub.D" WORKLIST settings-merge)"
+hr_pw=1
+case "$hr_pd" in
+  *"show \"${THEIRS}:templates/settings.json.template\" > \"\$t\"; git -C <dist> show \"${BASE}:templates/settings.json.template\" > \"\$p\""*) hr_pw=0 ;;
+esac
+if [ "$hr_pw" = 0 ] && [ "$BASE" != "$THEIRS" ]; then
+  ok "HR-prior the settings-merge row reads the PRIOR template from \${BASE}:templates/settings.json.template and the new one from \${THEIRS}, so the replacement of an untouched role value can fire"
+else
+  bad "HR-prior the settings-merge row does not read the prior template at BASE ${BASE} (and the new one at THEIRS): a role key holding the base value could never be replaced"
+fi
 if hr_arm_a "$HR_R/sub.D"; then
   ok "HR-a a dangling-only tree draws ONE WORKLIST settings-merge row whose DANGLING list is exactly ai-dlc-hra-beta.sh — and not the validator's FIX line that follows the list at the same indent"
 else

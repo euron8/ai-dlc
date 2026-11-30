@@ -1253,7 +1253,7 @@ fi  # end of the wrapped-writer branch
 fi  # ---- end of unit wr
 
 # ---- B7: BL-706 -- the shipping apply.sh runs the differential on EVERY ordinary pull ------------------------
-# receipt-bl706.sh drives the shipping apply.sh and the helper beside it over seeded worlds (cells a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k eq,
+# receipt-bl706.sh drives the shipping apply.sh and the helper beside it over seeded worlds (cells a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k u u2 u3 eq,
 # its header names each) and prints one `CELL <id> ok|FAIL` line per cell. It runs once here and every cell is asserted.
 b7_state() { awk -v c="$2" '$1 == "CELL" && $2 == c { print $3; f = 1; exit } END { if (!f) print "MISSING" }' <<<"$1"; }
 b7_text() { awk -v c="$2" '$1 == "CELL" && $2 == c { sub(/^CELL [^ ]+ [^ ]+ /, ""); print; exit }' <<<"$1"; }
@@ -1263,7 +1263,7 @@ b7_real() {
   B7_RCPT="$HERE/receipt-bl706.sh"
   [ -f "$B7_RCPT" ] && [ -f "$B7_RECON/apply.sh" ] || { echo "FIXTURE ERROR: receipt-bl706.sh or the reconcile/ directory is missing" >&2; exit 2; }
   B7_REAL="$(TMPDIR="$WORK" bash "$B7_RCPT" "$B7_RECON" "$READER" 2>&1)"; B7_RC=$?
-  for _c in a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k eq; do
+  for _c in a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k u u2 u3 eq; do
     if [ "$(b7_state "$B7_REAL" "$_c")" = ok ]; then
       ok "B7$_c $(b7_text "$B7_REAL" "$_c" | cut -c1-200)"
     else bad "B7$_c the shipping apply.sh/helper did not hold cell $_c: $(b7_text "$B7_REAL" "$_c" | cut -c1-300) (state $(b7_state "$B7_REAL" "$_c"))"; fi

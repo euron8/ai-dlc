@@ -506,7 +506,7 @@ printf 'appended after apply\n' >> "$A/c/notes/op-append.txt"
 world_git -C "$A/c" mv tests/fixtures/synthetic-fx/run.sh tests/fixtures/synthetic-fx/run-renamed.sh || { echo "FIXTURE BROKEN: cannot stage the rename" >&2; exit 2; }
 dl_br="$(world_git -C "$A/c" symbolic-ref -q --short HEAD)"
 deliver_run a "$A/dist" "$AB" "$A/c" "$AT"; dl_rc=$?
-if [ "$ud_rc" = 2 ] && [ "$(cat "$WORK/a-ud-apply.out")" = "REFUSED apply-already-applied rc=2" ] \
+if [ "$ud_rc" = 2 ] && [ "$(grep -v "^APPLY-STARTED pid=" "$WORK/a-ud-apply.out")" = "REFUSED apply-already-applied rc=2" ] \
    && grep -qF 'so run `pull.sh deliver` with this pull'"'"'s arguments' "$WORK/a-ud-apply.err" && [ -s "$WORK/a-ud.s0" ] && cmp -s "$WORK/a-ud.s0" "$WORK/a-ud.s1" \
    && [ "$dl_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/a-deliver.out" \
    && [ "$(cat "$A/c/.git/ai-dlc-pull/pull-writes.delivered" 2>/dev/null)" = "$(world_git -C "$A/dist" rev-parse "$AT")" ]; then
@@ -669,7 +669,7 @@ nx_dl="$(cat "$NX/c/.git/ai-dlc-pull/pull-writes.delivered" 2>/dev/null)"
 pull_state "$NX/c" > "$WORK/a-nb.s0" 2>&1
 bash "$REC/pull.sh" apply "$NX/dist" "$AB" "$NX/c" "$NX_T" > "$WORK/a-nb.out" 2> "$WORK/a-nb.err" < /dev/null; nb_rc=$?
 pull_state "$NX/c" > "$WORK/a-nb.s1" 2>&1
-if [ "$nb_rc" = 2 ] && [ "$(cat "$WORK/a-nb.out")" = "REFUSED apply-base-stale rc=2" ] && grep -q "re-run with $(world_git -C "$NX/dist" rev-parse "$AT") as <base>" "$WORK/a-nb.err" \
+if [ "$nb_rc" = 2 ] && [ "$(grep -v "^APPLY-STARTED pid=" "$WORK/a-nb.out")" = "REFUSED apply-base-stale rc=2" ] && grep -q "re-run with $(world_git -C "$NX/dist" rev-parse "$AT") as <base>" "$WORK/a-nb.err" \
    && [ -s "$WORK/a-nb.s0" ] && cmp -s "$WORK/a-nb.s0" "$WORK/a-nb.s1"; then
   ok "base-stale: a new theirs with <base> not the stamp's commit: REFUSED apply-base-stale rc=2 naming the stamp's commit, nothing written"
 else
@@ -736,7 +736,7 @@ for _ab in "dry-run $AB b" "apply $aa_sc s"; do
   read -r _c _b _t <<<"$_ab"
   bash "$REC/pull.sh" "$_c" "$AA/dist" "$_b" "$AA/c" "$AT" > "$WORK/a-aa-$_c-$_t.out" 2> "$WORK/a-aa-$_c-$_t.err" < /dev/null; _rc=$?
   pull_state "$AA/c" > "$WORK/a-aa.s1" 2>&1
-  [ "$_rc" = 2 ] && [ "$(cat "$WORK/a-aa-$_c-$_t.out")" = "REFUSED $_c-already-applied rc=2" ] && grep -q 'there is nothing to do here' "$WORK/a-aa-$_c-$_t.err" \
+  [ "$_rc" = 2 ] && [ "$(grep -v "^APPLY-STARTED pid=" "$WORK/a-aa-$_c-$_t.out")" = "REFUSED $_c-already-applied rc=2" ] && grep -q 'there is nothing to do here' "$WORK/a-aa-$_c-$_t.err" \
     && cmp -s "$WORK/a-aa.s0" "$WORK/a-aa.s1" || aa_bad="$aa_bad [$_c base=$_t rc=$_rc out=$(tr '\n' '|' < "$WORK/a-aa-$_c-$_t.out" | cut -c1-120) state: $(diff "$WORK/a-aa.s0" "$WORK/a-aa.s1" | head -3 | tr '\n' '|')]"
 done
 if [ -z "$aa_bad" ] && [ -s "$WORK/a-aa.s0" ]; then

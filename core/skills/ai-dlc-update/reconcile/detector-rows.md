@@ -734,6 +734,8 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
    none; `core-text-unread` when the core text could not be read) and in `--list-adjudications`
    (`recorded, not clearing: <which half>`): append a NEW record with `read`, never edit the old
    one. Re-read with `layer-drift.sh --list-adjudications` after a verdict clears the row.
+   **The register line is the ONE record of an extension or layer verdict**: `pull.sh deliver`
+   renders its decisions row from it, so append no decisions row for it.
 
    **If the verdict leaves work OWED, declare it — do not write it into `reason`.** A
    `still-additive` that is only true because somebody intends to fix something has recorded a

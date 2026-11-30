@@ -1285,7 +1285,7 @@ adj_lookup() { # $1 digest, $2 status, $3 entry, $4 target
     no-read) ADJ_READ_HALF="no read evidence"; ADJ_READ_TOK="no-read-evidence"
              ADJ_READ_WHY="the record carries no \`read\` evidence" ;;
     entry)   ADJ_READ_HALF="read.entry_line not in the entry"; ADJ_READ_TOK="entry-line-absent"
-             ADJ_READ_WHY="its read.entry_line is not a line of this entry's body (verbatim, at least 20 characters, 10 letters or digits, not a heading)" ;;
+             ADJ_READ_WHY="its read.entry_line is not a line of this entry's body: a substring is not a line; record one whole verbatim line of the entry body (at least 20 characters, 10 letters or digits, not a heading)" ;;
     core-unread)
              ADJ_READ_TOK="core-text-unread"
              ADJ_READ_HALF="the $(adj_clause_of "${2:-}") core text could not be read"

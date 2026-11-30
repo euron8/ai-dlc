@@ -5,7 +5,7 @@
 #   exit 0   every cell run holds
 #   exit 1   a cell failed
 #   exit 9   the receipt cannot measure: a subject is missing, or a world could not be built
-#   <cell groups> is a space-separated subset of: a bd c e f g h i j k   (default: all).
+#   <cell groups> is a space-separated subset of: a bd c e f g h i j k u   (default: all).
 #   Cells: a  core paths changed, no fence names them -> record present with 0 OWED rows (the reader prints it)
 #          b  a derivation reading a changed file its command line never names -> NEWLY-FAILING, recorded
 #          c  no fence in scope -> record created
@@ -32,7 +32,7 @@ pick() { for c in "$@"; do [ -n "$c" ] && [ -e "$c" ] && { printf '%s' "$c"; ret
 RECON="$(pick "${1:-}" "$H/../../skills/ai-dlc-update/reconcile" "$H/../../../.claude/skills/ai-dlc-update/reconcile")"
 RD="$(pick "${2:-}" "$H/../../scripts/check-owed-derivations.sh" "$H/../../../scripts/ai-dlc/check-owed-derivations.sh")"
 VAL="$(pick "$H/../../scripts/validate-artifact-derivations.sh" "$H/../../../scripts/ai-dlc/validate-artifact-derivations.sh")"
-GROUPS_RUN="${3:-a bd c e f g h i j k eq}"
+GROUPS_RUN="${3:-a bd c e f g h i j k u eq}"
 [ -n "$RECON" ] && [ -f "$RECON/apply.sh" ] && [ -f "$RECON/derivation-differential.sh" ] && [ -n "$RD" ] && [ -n "$VAL" ] || exit 9
 RECON="$(cd "$RECON" && pwd)"; RD="$(cd "$(dirname "$RD")" && pwd)/$(basename "$RD")"; VAL="$(cd "$(dirname "$VAL")" && pwd)/$(basename "$VAL")"
 D="$(mktemp -d "${TMPDIR:-/tmp}/bl706rcpt.XXXXXX")" || exit 9
@@ -260,6 +260,37 @@ cell_j() {
   local named=1; case "$(awk -F'\t' '$1 == "WORKLIST" && $2 == "artifact-derivations" { print $4; exit }' <<<"$APPLY_OUT")" in *"story.md:"*) named=0 ;; esac
   cell j "$([ "$wl" = 1 ] && [ "$ow" = 0 ] && [ "$n" = 1 ] && [ "$named" = 0 ] && echo 0 || echo 1)" "a fence naming a moved path that newly fails draws $wl WORKLIST artifact-derivations row (want 1) naming the key ($named, want 0), $ow -owed row(s) (want 0), and records $n OWED row(s) (want 1)"
 }
+# u: the role files' placeholder fence (`$ <the exact command>`, refused on both sides) in an IGNORED UNTRACKED carrier is decided by the
+# script (NOTE derivation-placeholder-ignored plus one `script` decisions row) when a pull run records decisions; three near-misses stay model
+# rows (derivation-unassessable): the same placeholder in a TRACKED file, an ignored file holding a real refused command (curl), and an
+# ignored file whose command merely CONTAINS the placeholder. With no pull run every row stays derivation-unassessable.
+cell_u() {
+  local w="$D/wu" PH='$ <the exact command>' run="$D/wu/run" o1 o2 s_n s_dec near=0 lone=0 f
+  mkdir -p "$w" "$run"; mkc "$w/c" nofence || exit 9
+  printf '_bmad-output/ign-*.md\n' > "$w/c/.gitignore"
+  printf '\n```derived\n%s\n1\n```\n' "$PH" > "$w/c/_bmad-output/trk-ph.md"
+  printf '\n```derived\n%s\n1\n```\n' "$PH" > "$w/c/_bmad-output/ign-trk.md"; g "$w/c" add -A; g "$w/c" add -f _bmad-output/ign-trk.md; g "$w/c" commit -qm placeholder || exit 9
+  printf '\n```derived\n%s\n1\n```\n' "$PH" > "$w/c/_bmad-output/plain-ph.md"
+  printf '\n```derived\n%s\n1\n```\n' "$PH" > "$w/c/_bmad-output/ign-ph.md"
+  printf '\n```derived\n$ curl scripts/ai-dlc/stable.sh\n1\n```\n' > "$w/c/_bmad-output/ign-curl.md"
+  printf '\n```derived\n%s extra\n1\n```\n' "$PH" > "$w/c/_bmad-output/ign-ph-extra.md"
+  cp -R "$w/c" "$w/c2" || exit 9
+  AI_DLC_PULL_RUN="$run" apply "$w/c"; o1="$APPLY_OUT"
+  apply "$w/c2"; o2="$APPLY_OUT"
+  s_n="$(awk -F'\t' '$1 == "NOTE" && $2 == "derivation-placeholder-ignored" && $3 ~ /^_bmad-output\/ign-ph[.]md:[0-9]+$/ && $4 == "base=ALLOWLIST consumer=ALLOWLIST  $ <the exact command>" && NF == 4 { n++ } END { print n + 0 }' <<<"$o1")"
+  s_dec="$(awk -F'\t' '$1 == "derivation-placeholder-ignored" && $2 ~ /^_bmad-output\/ign-ph[.]md:[0-9]+$/ && $4 == "script" && $5 == "noop" && NF == 6 { n++ } END { print n + 0 }' "$run/decisions.tsv" 2>/dev/null)"
+  cell u "$([ "$s_n" = 1 ] && [ "$s_dec" = 1 ] && [ "$(awk 'END { print NR + 0 }' "$run/decisions.tsv" 2>/dev/null)" = 1 ] && echo 0 || echo 1)" "an ignored untracked placeholder fence under a pull run is ONE NOTE derivation-placeholder-ignored row ($s_n, want 1) and ONE script/noop decisions row ($s_dec, want 1), the only decisions row"
+  for f in trk-ph ign-trk plain-ph ign-curl ign-ph-extra; do
+    [ "$(awk -F'\t' -v f="_bmad-output/$f.md" '$1 == "NOTE" && $2 == "derivation-unassessable" && index($3, f ":") == 1 && NF == 4 { n++ } END { print n + 0 }' <<<"$o1")" = 1 ] || near=1
+  done
+  [ "$(rows "$o1" NOTE derivation-placeholder-ignored)" = 1 ] || near=1
+  cell u2 "$near" "the near-misses (tracked placeholder, ignored curl, ignored placeholder-plus-text) each stay ONE NOTE derivation-unassessable row under a pull run, and only the ignored placeholder left that kind ($near, want 0)"
+  for f in ign-ph trk-ph ign-trk plain-ph ign-curl ign-ph-extra; do
+    [ "$(awk -F'\t' -v f="_bmad-output/$f.md" '$1 == "NOTE" && $2 == "derivation-unassessable" && index($3, f ":") == 1 && NF == 4 { n++ } END { print n + 0 }' <<<"$o2")" = 1 ] || lone=1
+  done
+  [ "$(rows "$o2" NOTE derivation-placeholder-ignored)" = 0 ] || lone=1
+  cell u3 "$lone" "with no pull run every one of the four rows stays ONE NOTE derivation-unassessable row and none is script-decided ($lone, want 0)"
+}
 cell_k() {
   local w="$D/wk" un df
   mkdir -p "$w"; mkc "$w/c" named || exit 9
@@ -293,7 +324,7 @@ cell_eq() {
 
 for grp in $GROUPS_RUN; do
   case "$grp" in
-    a) cell_a ;; bd) cell_bd ;; c) cell_c ;; e) cell_e ;; f) cell_f ;; g) cell_g ;; h) cell_h ;; i) cell_i ;; j) cell_j ;; k) cell_k ;; eq) cell_eq ;;
+    a) cell_a ;; bd) cell_bd ;; c) cell_c ;; e) cell_e ;; f) cell_f ;; g) cell_g ;; h) cell_h ;; i) cell_i ;; j) cell_j ;; k) cell_k ;; u) cell_u ;; eq) cell_eq ;;
     *) printf 'receipt-bl706: unknown cell group %s\n' "$grp" >&2; exit 9 ;;
   esac
 done

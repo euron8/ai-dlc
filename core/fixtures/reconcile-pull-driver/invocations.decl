@@ -1,4 +1,5 @@
-942 *
+# 942 -> 955 (N5): the 13 added bash starts are N5's own F work (the apply start line plus driver.lock) running inside the existing apply arms, accepted by the lead; the new arms live in reconcile-pull-driver-b. Measured by scripts/seed-verdict-store.sh, the judge's J3 line.
+955 *
 0 core/skills/ai-dlc-update/reconcile/apply.sh
 0 core/skills/ai-dlc-update/reconcile/emit-report.sh
 0 core/skills/ai-dlc-update/reconcile/pull-key.sh
