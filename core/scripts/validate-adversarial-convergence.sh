@@ -3139,6 +3139,12 @@ fi
 #   s323 coe p1->p2                 16.5%   (53883 of 325556)
 #   s322 ARCHITECTURE-SPINE p1->p2  49.7%   (16998 of 34180)
 # so the ceiling passes the three ordinary repairs and trips on the spine rewrite.
+# s324 (fired on 4 passes, changed 0 verdicts; the threshold stays 25%):
+#   s324 stories p2 (eight stems)   25.2-50.5%
+#   s324 ARCHITECTURE-SPINE p2      46.7%
+#   s324 coe p2                     26.2%   (counterfactual: its header has no RI field)
+#   s324 story-5-9 p4               40.2%
+#   s324 requirements p2 SPEC       22.4%   (nearest under the ceiling)
 if [ -n "$r_cand" ]; then
   for i in $r_cand; do
     r_f="${P_FILE[$i]}"; r_b="$(basename "$r_f")"

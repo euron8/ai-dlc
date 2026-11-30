@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1298.0] - 2026-11-30
+
+### A dev pre-reviewer dispatch no longer repeats the role-file instruction the rendered definition already carries (BL-1187)
+
+- Dev's dispatch of the pre-reviewer no longer includes the "Your operating contract is `.claude/team-roles/pre-reviewer.md`. Read it and follow it as your FIRST action" line. The dispatch selects the rendered pre-reviewer definition, which carries the contract, so the line made each pre-reviewer read a file it already held. Measured on graph's s324: 23 dispatches, 22 such Reads, about $0.15 a sprint.
+- For a consumer: a pre-reviewer dispatch is now carried by the rendered definition alone. If the consumer has no bound pre-reviewer definition, or the definition's body names another role's contract, the dispatch guard refuses the dispatch with its usual re-send/re-render message, as it already does for every other definition-selected dispatch. In s324 that refusal fired 0 times against 663 such dispatches.
+- Not changed: the guard still injects the standing line when the session's definition snapshot is stale. Stripping the line from other dispatches was sized at about $4.5 a sprint ($1.9 after 0.1276.0) and not built.
+
+### The ceiling on how much of a document a repair may rewrite stays at 25% (BL-1175)
+
+- `validate-adversarial-convergence.sh`'s calibration comment now lists s324's measured shares of changed lines between passes. The threshold stays 25%: in s324 it fired 4 times and changed 0 verdicts. No behaviour change.
+
 ## [0.1297.0] - 2026-11-30
 
 ### A malformed GATE_ARM line in a consumer extension now fails that one check, not every gate (BL-1266)
