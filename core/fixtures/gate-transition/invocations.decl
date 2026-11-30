@@ -3,14 +3,23 @@
 # BL-1266: the GX worlds gxn, gxk, gxi, gxu1, gxu2 and gxm (each a distinct state) add 6 gate-run.sh starts and 2 validate-gate-adjudication.sh starts: * 1039 -> 1058, gate-run.sh 25 -> 31, validate-gate-adjudication.sh 24 -> 26, from the J3 output of the seed run.
 # BL-819 4b: `*` 1039 -> 1049 and validate-gate-manifest.sh 2 -> 4, the GM4X and GM4O arms (two validator starts) and the
 # gate-slice.sh starts GM4 makes (two per validator call).
-1285 *
-59 core/scripts/gate-transition.sh
+# BL-1186 3c D4 fold (the LCK cell: one dead-pid start over a fresh story): `*` 1434 -> 1438, gate-transition.sh 74 -> 75 (the recorder start), inproc:merge-review-shards.sh 23 -> 24;
+# measured on the one counted seed of the D4 tree.
+# BL-1186 3c tip fold (the POPR cells: a refused close pop and its twin, two gate-transition.sh closes): `*` 1386 -> 1434, gate-transition.sh 71 -> 74,
+# gate-run.sh 26 -> 27, validate-gate-adjudication.sh 27 -> 28, validate-gate3-tables.sh 45 -> 48, merge-review-shards.sh 43 -> 45; measured on the one counted seed of the fold tree.
+# BL-1186 3c (N7 cells): `*` 1011 -> 1386 (E3's base 33b6d0aec measures 1228 on the same seed; N7's cells add 158: merge-review-shards.sh runs in
+# process, so the starts are the real gate 3 of STA, REF and POP, the two closes, the recorder starts of the other cells, and their gate-checkpoint reads).
+1495 *
+75 core/scripts/gate-transition.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
-35 core/scripts/gate-run.sh
+39 core/scripts/gate-run.sh
 4 core/scripts/validate-gate-manifest.sh
-30 core/scripts/validate-gate-adjudication.sh
-36 core/scripts/validate-gate3-tables.sh
+33 core/scripts/validate-gate-adjudication.sh
+48 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh
-101 core/scripts/sprint-status.sh
-111 core/scripts/validate-handoff-evidence.sh
-195 core/scripts/record-only-diff.sh
+# BL-1186 3c (stack build, 0.1304.0): re-counted on the stack, whose sprint-status.sh runs (E3's filtered check 5) the N7 cells also reach: sprint-status.sh 101 -> 117, validate-handoff-evidence.sh 111 -> 113, record-only-diff.sh 195 -> 197. Measured by the counted seed on the stacked commit.
+117 core/scripts/sprint-status.sh
+113 core/scripts/validate-handoff-evidence.sh
+197 core/scripts/record-only-diff.sh
+45 core/scripts/merge-review-shards.sh
+24 inproc:core/scripts/merge-review-shards.sh

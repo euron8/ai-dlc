@@ -434,7 +434,7 @@ until SHARD-OK, and, once finished, closes it with ONE Bash call, never with its
 <shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings, which runs the same check and appends
 `seat-complete: implementation code-reviewer <shard> key=<k> sha=<hex> findings=<n>`; the join beat is `wait-for-deliverable.sh --complete <path> [<path> ...]`,
 and the merge refuses a count that disagrees. Join with the LEAD checkout's
-`scripts/ai-dlc/merge-review-shards.sh <shard-dir> --gate code-review --out docs/reviews/s<N>/<story-index>-code-review.md`,
+`scripts/ai-dlc/merge-review-shards.sh <shard-dir> --gate code-review --out <frozen worktree>/docs/reviews/s<N>/<story-index>-code-review.md --transcript-dir <transcript dir>`,
 run against the shard directory in the frozen worktree,
 passing the pass-specific name on a later pass (`-p2`, ...). After a refused
 merge, re-dispatch each seat that every REFUSED line's `[owner: <key>]` names, in one wave,
@@ -450,8 +450,8 @@ shard verdict and raised to at least `NEEDS_REWORK` by a replay that is not
 serial or shard, does NOT make the `done` transition, `deferred_acs` or the
 closing commit; the closing writer does, after gate 3. Persisting the gate-1
 review file is unchanged: a serial reviewer commits it to its Git-tracked path
-before the verdict is recorded, as Check 1 requires. The lead persists
-the shard directory together with the merged file. A serial review writes its findings the way a
+before the verdict is recorded, as Check 1 requires. With `--transcript-dir` the merge
+persists the shard directory together with the merged file, in the frozen worktree, once both gates' records exist. A serial review writes its findings the way a
 shard does, each a `#### ` heading under its container, never a bullet, and carries one column-0
 `reviewed-sha: <full frozen sha>` line, because the next pass carries by that heading and
 partitions from that sha.
@@ -528,6 +528,17 @@ reads PASS, and which has no gate-3 plan at or after both. The lead runs the pri
 TIME, each with its `--transcript-dir` filled in and each only after the open gate 3 has closed: one gate 3 is open
 at a time, because `gate-checkpoint.sh open` overwrites the OPEN marker without checking it. `merge-review-shards.sh
 --next-gate3 <N>` prints the same lines for sprint N.
+
+The lead passes `--transcript-dir <transcript dir>` on the merge, on the serial re-check and on `gate-transition.sh
+<story> close`. With it, the call that completes a story's pair of gate records commits them in the frozen worktree
+(`PERSISTED: <story> sha=<new> parent=<frozen sha> paths=<n>`) and starts gate 3 on that commit
+(`GATE3-STARTED: <story>`); the lead dispatches the adjudicator from that line. `GATE3-REFUSED: <story> rc=<n>` carries
+gate-transition.sh's own refusal, which the lead corrects. `GATE3-QUEUED: <story> (...)` means a gate is in flight or
+another start is running, and the printed `next:` lines are run by hand once it closes. `PERSIST-DEFERRED: <story>
+waiting for <gate>` means the other gate's record is not written yet: nothing is committed. `PERSIST-REFUSED: <reason>`
+names a review file outside the frozen worktree, a change that is no review record, an `index.lock` or a failed commit:
+the lead corrects the named cause, re-runs the same call, and runs a printed `next:` line by hand only when the program
+printed it instead of starting.
 
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file
@@ -695,11 +706,11 @@ the verdict: the QA's own `SERIAL-OK` is not evidence.
 reviewer (gate-1 code review or gate-2 QA) against a dev worktree, that
 worktree is FROZEN: the dev MUST NOT push further commits to it until
 the verdict lands. At reviewer dispatch the lead MUST record the exact
-`git -C <worktree> rev-parse HEAD` SHA, and before recording any gate
-verdict MUST re-confirm `HEAD` still equals that SHA. A HEAD advance
-between dispatch and verdict VOIDS the verdict — the lead re-pins the
-SHA and re-dispatches / re-verifies. The freeze is the fix (it prevents
-the drift); the HEAD-confirm is the tripwire proving the freeze held.
+`git -C <worktree> rev-parse HEAD` SHA. Before recording any gate
+verdict the lead MUST run `scripts/ai-dlc/merge-review-shards.sh --freeze-check <worktree> <pinned sha>`.
+`FREEZE-VOID` VOIDS the verdict — the lead re-pins the
+SHA and re-dispatches / re-verifies. That command alone decides whether the freeze held; the lead never decides it by comparing a printed `PERSISTED:` line or its `parent=` field. The freeze is the fix (it prevents
+the drift); the `--freeze-check` is the tripwire proving the freeze held.
 Violation: gate verdict void + retro finding. Failure caught: a
 reviewer's SHA-labeled verdict desyncing from the worktree file-state —
 a mid-review commit (even a benign dead-code removal) breaks the
@@ -709,6 +720,10 @@ plus one equality re-check at verdict — two cheap reads, no dev-side
 work when the freeze is honored. Removal condition: retire once the
 gate pipeline pins reviews to an immutable content ref (a tag or a PR
 merge-commit) instead of a live worktree HEAD.
+
+The HEAD re-confirm is `scripts/ai-dlc/merge-review-shards.sh --freeze-check <worktree> <pinned sha>`, run before any
+gate verdict is recorded. `FREEZE-HELD` and `FREEZE-HELD records-only <HEAD>` (one records-only commit whose
+parent is the pinned sha) hold the freeze, and the lead re-pins to that `<HEAD>`; `FREEZE-VOID` voids the verdict.
 
 **Per-story bookkeeping during implementation.** The lead MUST run
 `bash scripts/ai-dlc/story-transition.sh <story-id> <from-status> <to-status> <teammate> [-- <snapshot-update.sh op> ...]`

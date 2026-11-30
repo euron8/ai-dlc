@@ -227,7 +227,7 @@ new_world() {
   P="$L/_bmad-output/implementation-artifacts/s1/gate-transition"
   OPEN="$L/_bmad-output/.gate-checkpoint/OPEN"
   bash "$SCR/gate-checkpoint.sh" --nonce implementation-20260101T000000Z open > /dev/null 2>&1 && [ -s "$OPEN" ] || return 1
-  FXCELL=hecap bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$WK" > "$WD/cap" 2> /dev/null || return 1
+  FXCELL="${HECAP_CELL:-hecap}" bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$WK" > "$WD/cap" 2> /dev/null || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$WK" --exclude-captures "$WD/cap" > "$WD/sa2" 2> /dev/null || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=8 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$WK" --exclude-captures "$WD/cap" > "$WD/sa8" 2> /dev/null
   [ "$?" = 3 ] || return 1
@@ -365,7 +365,7 @@ seed_priors() {
     } > "$sd/$k.md" || return 1
   done
   o="$r/1-1-code-review.md"
-  ( cd "$L" && AI_DLC_PROJECT_ROOT="$_d" bash "$SCR/merge-review-shards.sh" "$sd" --gate code-review --out "$o" ) > "$WD/merge.out" 2>&1 || return 1
+  ( cd "$L" && AI_DLC_PROJECT_ROOT="$_d" FXCELL=m-seed bash "$SCR/merge-review-shards.sh" "$sd" --gate code-review --out "$o" ) > "$WD/merge.out" 2>&1 || return 1
   grep -q '^MERGED: ' "$WD/merge.out" || return 1
   awk -v b="$B" '/^reviewed-sha:/ && ++n == 3 { print "reviewed-sha: " b; next } { print }' "$o" > "$r/1-2-code-review.md"
   awk -v b="$B" '{ print } NR == 1 { print ""; print "```"; print "reviewed-sha: " b; print "```" }' "$o" > "$r/1-3-code-review.md"
@@ -903,6 +903,7 @@ echo "gate-transition:"
 printf 'HERMETIC-CONSUMED %s\n' "$GT"
 printf 'HERMETIC-CONSUMED %s\n' "$HOOK"
 printf 'HERMETIC-CONSUMED core/scripts/validate-handoff-evidence.sh\nHERMETIC-CONSUMED core/scripts/record-only-diff.sh\n'
+printf 'HERMETIC-CONSUMED %s\n' "$SCR/merge-review-shards.sh"
 printf '  subject %s\n' "$GT"
 
 
@@ -953,7 +954,7 @@ st_g2 g2 "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
 [ "$V_RECP" = 1 ] && ok "RECP the lead record's partition-sha equals the manifest's sha line ($WK)" \
   || bad "RECP the lead record's partition-sha does not equal the manifest sha (rc=$RC)"
 mkdir -p "$WT/docs/reviews/s1/shards/1-1-qa-validation-000000000000"
-( cd "$L" && bash "$SCR/merge-review-shards.sh" --record-partition "$WT/docs/reviews/s1/shards/1-1-qa-validation-000000000000" ) > "$WD/neg.err" 2>&1
+( cd "$L" && FXCELL=m-recp bash "$SCR/merge-review-shards.sh" --record-partition "$WT/docs/reviews/s1/shards/1-1-qa-validation-000000000000" ) > "$WD/neg.err" 2>&1
 nrc=$?
 [ "$nrc" != 0 ] && grep -q 'no manifest' "$WD/neg.err" && ok "RECP control: --record-partition on a shard dir --map never wrote refuses 'no manifest' (rc=$nrc)" \
   || bad "RECP control: --record-partition without a manifest did not refuse (rc=$nrc)"
@@ -1161,7 +1162,7 @@ for _i in 1-1 21-6 '21-7 3 --pass 2' 21-8; do
   case "$_i" in *' '*) _s="${_i%% *} 3 --pass 2" ;; *) _s="$_i 3" ;; esac
   printf 'next: scripts/ai-dlc/gate-transition.sh %s -C %s --base %s --sprint 7 --story-file %s --transcript-dir <transcript dir>\n' "$_s" "$WT" "$B" "$STORY"
 done > "$WD/ngm.want"
-( cd "$L" && AI_DLC_PROJECT_ROOT="$L" bash "$SCR/merge-review-shards.sh" "$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)" \
+( cd "$L" && AI_DLC_PROJECT_ROOT="$L" FXCELL=m-ngm bash "$SCR/merge-review-shards.sh" "$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)" \
     --gate code-review --out "$NGR/1-1-code-review.md" ) > "$WD/ngm.out" 2>&1 < /dev/null
 NGRC=$?
 grep '^next: ' "$WD/ngm.out" > "$WD/ngm.got"
@@ -1623,6 +1624,331 @@ if [ "$C5RN" = 4 ] && grep -qF 'absent from both, which is no SKIP' "$T/c5n.out"
   && [ "$C5RND" = 3 ] && grep -qF 'absent from both, which is no SKIP' "$T/c5nd.out"; then
   ok "C5N the gated story's entry absent from both trees: check-stories exit 4 and derive-stories --check exit 3, no SKIP"
 else bad "C5N check-stories rc=$C5RN derive rc=$C5RND: $(tr '\n' '|' < "$T/c5n.out" | cut -c1-400) $(tr '\n' '|' < "$T/c5nd.out" | cut -c1-400)"; fi
+
+
+# --- PERSIST-START and FREEZE-CHECK (BL-1186 3c): the lead's merge commits both gates' review records in the frozen worktree, then starts gate 3 ---
+# One world (N7). merge-review-shards.sh runs IN PROCESS (inproc_run of mrs_main, a start of no bash) from one of two trees:
+# N7SC, whose gate-transition.sh is the real one (eight check siblings stubbed, as G3), for the cells whose outcome is a real
+# start: STA, REF, POP and ORDER; and N7G3, the same scripts with ONLY gate-transition.sh replaced by a recorder, for every
+# other cell. gate-checkpoint.sh (busy, ledger-dir) and the lock are real in both. Each in-process pass logs an #inproc
+# parent marker (n7_mark), so the gate-transition.sh the pass starts is covered by the nested rows of cells.decl.
+#   KEY   the merge without --transcript-dir: MERGED: and the E3 next: line alone, no commit, no start. twin: PST.
+#   PST   the re-run with --transcript-dir (UNCHANGED:): PERSISTED:, HEAD^ the judged sha, the commit's paths exactly the untracked
+#         records, a *.draft left out. twin: a re-run makes no second commit and no second start.
+#   STA   the real gate 3 starts and its g3 plan's sha: is the PERSISTED sha. twin: KEY's call leaves no plan.
+#   DEF   QA absent: PERSIST-DEFERRED, no commit, no start. twin: QA written, persists and starts.
+#   DRT   an unrelated untracked file: PERSIST-REFUSED naming it, nothing staged, no start. twin: removed, persists.
+#   ROOT  the review only under the root: PERSIST-REFUSED. twin: in the worktree.
+#   HOOK  a pre-commit hook exiting 1: PERSIST-REFUSED: commit failed, index restored. twin: hook removed.
+#   SER   --check-serial with --transcript-dir commits an uncommitted serial review. twin: without it commits nothing.
+#   IDX   plans under 31.4 and 31-4: starts as 31-4.
+#   BSY   OPEN, LEFT alone, the lock held by a live pid: GATE3-QUEUED each. twin: all clear, started.
+#   LCK   the lock owned by a dead pid: taken over, started, lock gone. twin: BSY's live-owner lock.
+#   REF   a real gate 3 whose check refuses: GATE3-REFUSED with its stderr. twin: BSY's clear start.
+#   ORDER close with OPEN still at the closing nonce: GATE3-QUEUED, no plan. POP: the checkpoint closed first, the close starts the story.
+#   POPR  the close pop over a story with unpersisted records and a stray file: PERSIST-REFUSED, no start. twin: stray removed, persists and starts.
+#   FRZ   --freeze-check. twins: records-only commit, HEAD = pinned.
+# The wrapped subject: merge-review-shards.sh carries its `mrs_main() {` line and its column-0 source guard, or neither (a copy that predates the
+# in-process wrap SKIPs this block); exactly one half is FIXTURE BROKEN. The first in-process load of this block is below.
+n7_halves() { # n7_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+_n7h="$(n7_halves "$SCR/merge-review-shards.sh" mrs_main)" || exit 2
+case "$_n7h" in
+  11) : ;;
+  00) echo "SKIP: gate-transition: $SCR/merge-review-shards.sh predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) echo "FIXTURE BROKEN: $SCR/merge-review-shards.sh carries one half of the in-process wrap (mrs_main line, column-0 source guard: $_n7h)" >&2; exit 2 ;;
+esac
+HECAP_CELL=hecap-n7 new_world "$T/n7" || { echo "FIXTURE BROKEN: N7's world did not build" >&2; exit 2; }
+N7SC="$T/real/stub/core/scripts"
+N7G3="$T/n7g3/core/scripts"
+for _c in code-reviewer.md qa.md; do
+  for _p in "$_d/core/team-roles/$_c" "$_d/.claude/team-roles/$_c"; do [ -f "$_p" ] && { cp "$_p" "$L/.claude/team-roles/$_c" && break; }; done
+  [ -f "$L/.claude/team-roles/$_c" ] || { echo "FIXTURE BROKEN: N7's role file $_c is in neither layout under $_d" >&2; exit 2; }
+done
+N7REC="$WD/n7.rec"; : > "$N7REC"; N7WT="$WT"; N7PD="$P"; export N7REC N7WT N7PD
+mkdir -p "$N7G3" && cp -R "$N7SC/." "$N7G3/" \
+  && printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$N7REC"\nprintf "story: %%s\\ngate: 3\\npass: 1\\nsha: %%s\\n" "$1" "$(git -C "$N7WT" rev-parse HEAD)" > "$N7PD/$1-g3-p1.plan"\necho "recorder: gate 3 for $1"\n' > "$N7G3/gate-transition.sh" \
+  || { echo "FIXTURE BROKEN: N7's recorder tree" >&2; exit 2; }
+cmp -s "$N7SC/gate-transition.sh" "$N7G3/gate-transition.sh" && { echo "FIXTURE BROKEN: N7's recorder is the real gate-transition.sh" >&2; exit 2; }
+cmp -s "$N7SC/merge-review-shards.sh" "$N7G3/merge-review-shards.sh" && cmp -s "$N7SC/gate-checkpoint.sh" "$N7G3/gate-checkpoint.sh" \
+  || { echo "FIXTURE BROKEN: N7's trees differ beyond gate-transition.sh" >&2; exit 2; }
+N7MG="$N7G3/merge-review-shards.sh"
+N7CK="$L/_bmad-output/.gate-checkpoint"
+N7RV="$WT/docs/reviews/s1"
+N7MID="$(gitw "$L" rev-parse "$WK^")" || { echo "FIXTURE BROKEN: N7's mid commit" >&2; exit 2; }
+bash "$SCR/gate-checkpoint.sh" --nonce implementation-20260101T000000Z close > /dev/null 2>&1
+[ -z "$(bash "$SCR/gate-checkpoint.sh" --root "$L" busy 2> /dev/null)" ] && [ -z "$(gitw "$WT" status --porcelain)" ] \
+  || { echo "FIXTURE BROKEN: N7's world is not idle (a marker or a change in the worktree)" >&2; exit 2; }
+# n7_run <tag> <merge copy> <args>: one in-process pass of mrs_main from the lead root, its output in $WD/n7-<tag>.out, its exit N7RC.
+N7DPN=0
+n7_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$N7DPN" "${FXCOUNT_PARENT:-}" "$N7SUBJ" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$N7DPN"
+}
+n7_run() {
+  local t="$1" m="$2"; shift 2
+  N7DPN=$((N7DPN + 1)); N7SUBJ="$m"
+  ( cd "$L" && n7_mark && AI_DLC_PROJECT_ROOT="$L" GIT_AUTHOR_NAME=fx GIT_AUTHOR_EMAIL=fx@example.invalid GIT_COMMITTER_NAME=fx GIT_COMMITTER_EMAIL=fx@example.invalid \
+      inproc_run "$m" mrs_main "$@" ) > "$WD/n7-$t.out" 2>&1 < /dev/null
+  N7RC=$?
+}
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+n7_head() { gitw "$WT" rev-parse HEAD; }
+n7_nrec() { wc -l < "$N7REC" | tr -d ' '; }
+n7_reset() { # idle again: no marker, no lock, nothing untracked under docs, the index clean
+  rm -f "$N7CK/OPEN" "$N7CK/LEFT"; rm -f "$N7CK/gate3-start.lock" 2> /dev/null
+  gitw "$WT" reset -q; gitw "$WT" clean -fdq -- docs
+  [ -z "$(gitw "$WT" status --porcelain)" ]
+}
+n7_has() { grep -qxF -- "$2" "$WD/n7-$1.out"; }
+N7NX() { printf 'next: scripts/ai-dlc/gate-transition.sh %s 3 -C %s --base %s --sprint 1 --story-file %s --transcript-dir <transcript dir>' "$1" "$WT" "$B" "$STORY"; }
+n7_srv() { # <name> <file>: a serial code review at WK
+  printf '# Code Review: %s\n\nreviewed-sha: %s\nadvisor: called\nhandovers: 0\n\n## Verdict\n\nAPPROVED\n\n## Summary\nRead.\n\n## Findings\n\n### Critical (must fix before merge)\n\nNone.\n\n### Important (should fix, can be follow-up)\n\nNone.\n\n### Suggestions (optional improvements)\n\nNone.\n' "$1" "$WK" > "$2"
+}
+n7_story() { # <idx> <qa 1|0> [gate-1 form] [review dir]: both gates' plans at WK, a serial review (N7SR) and, with qa 1, the QA file
+  local i="$1" f="${3:-$1}" d="${4:-$N7RV}"
+  mkdir -p "$P" "$N7RV" "$d" && ng_plan "$P" "$f" 1 1 "$WK" && ng_plan "$P" "$i" 2 1 "$WK" && n7_srv "$f" "$d/$f-code-review.md" || return 1
+  N7SR="$d/$f-code-review.md"
+  [ "$2" = 0 ] || qa_one "$N7RV/$i-qa-validation.md" "$WK" PASS
+}
+n7_ser() { # <tag> <merge copy> [args]: --check-serial over N7SR
+  local t="$1" m="$2"; shift 2
+  n7_run "$t" "$m" --check-serial "$N7SR" --gate code-review "$@"
+}
+n7_commit() { gitw "$WT" add docs && gitw "$WT" commit -qm "records" ; }
+FXCELL=hecap-n7m bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$N7MID" > "$WD/n7cap" 2> /dev/null \
+  || { echo "FIXTURE BROKEN: N7's capture list" >&2; exit 2; }
+
+# DEF 42-1: QA absent. twin: the QA file written, the same call persists and starts.
+n7_story 42-1 0 || { echo "FIXTURE BROKEN: N7's story 42-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser def "$N7MG" --transcript-dir "$WD/td"; DEFRC=$N7RC
+[ "$DEFRC" = 0 ] && n7_has def "PERSIST-DEFERRED: 42-1 waiting for qa" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-def.out" \
+  && ok "DEF the review written and QA absent: PERSIST-DEFERRED: 42-1 waiting for qa, exit 0, no commit, no start" \
+  || bad "DEF rc=$DEFRC: $(tr '\n' '|' < "$WD/n7-def.out" | cut -c1-400)"
+qa_one "$N7RV/42-1-qa-validation.md" "$WK" PASS; n7_ser def2 "$N7MG" --transcript-dir "$WD/td"
+n7_has def2 "GATE3-STARTED: 42-1" && grep -q '^PERSISTED: 42-1 ' "$WD/n7-def2.out" && [ "$(n7_head)" != "$H0" ] && [ "$(n7_nrec)" = "$((R0 + 1))" ] && grep -q '^42-1 3 ' <<< "$(tail -1 "$N7REC")" \
+  && ok "DEF twin: with the QA file written the same call persists both records and starts gate 3" \
+  || bad "DEF twin rc=$N7RC: $(tr '\n' '|' < "$WD/n7-def2.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 42-1" >&2; exit 2; }
+
+# DRT 43-1: an unrelated untracked file in the frozen worktree. twin: the file removed, the same call persists.
+n7_story 43-1 1 || { echo "FIXTURE BROKEN: N7's story 43-1 did not seed" >&2; exit 2; }
+printf 'x\n' > "$WT/stray.txt"; H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser drt "$N7MG" --transcript-dir "$WD/td"; DRTRC=$N7RC
+[ "$DRTRC" = 0 ] && grep -q '^PERSIST-REFUSED: .*stray\.txt' "$WD/n7-drt.out" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-drt.out" \
+  && n7_has drt "$(N7NX 43-1)" && [ -z "$(gitw "$WT" diff --cached --name-only)" ] \
+  && ok "DRT an unrelated untracked file: PERSIST-REFUSED naming stray.txt, exit 0, no commit, nothing staged, no start, the next: line printed" \
+  || bad "DRT rc=$DRTRC: $(tr '\n' '|' < "$WD/n7-drt.out" | cut -c1-400)"
+rm -f "$WT/stray.txt"; n7_ser drt2 "$N7MG" --transcript-dir "$WD/td"
+n7_has drt2 "GATE3-STARTED: 43-1" && grep -q '^PERSISTED: 43-1 ' "$WD/n7-drt2.out" \
+  && ok "DRT twin: with the stray file gone the same call persists and starts" \
+  || bad "DRT twin rc=$N7RC: $(tr '\n' '|' < "$WD/n7-drt2.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 43-1" >&2; exit 2; }
+
+# ROOT 44-1: the review only under the lead root. twin: the same review in the frozen worktree.
+mkdir -p "$L/docs/reviews/s1" || exit 2
+n7_story 44-1 1 44-1 "$L/docs/reviews/s1" || { echo "FIXTURE BROKEN: N7's story 44-1 did not seed" >&2; exit 2; }
+N7RT="$N7SR"; H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser root "$N7MG" --transcript-dir "$WD/td"; ROOTRC=$N7RC
+[ "$ROOTRC" = 0 ] && grep -qF "PERSIST-REFUSED: $N7RT is not in the frozen worktree $WT" "$WD/n7-root.out" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-root.out" \
+  && ok "ROOT the review only under the lead root: PERSIST-REFUSED naming it as not in the frozen worktree, exit 0, no commit, no start" \
+  || bad "ROOT rc=$ROOTRC: $(tr '\n' '|' < "$WD/n7-root.out" | cut -c1-400)"
+cp "$N7RT" "$N7RV/44-1-code-review.md" && rm -f "$N7RT"; N7SR="$N7RV/44-1-code-review.md"; n7_ser root2 "$N7MG" --transcript-dir "$WD/td"
+n7_has root2 "GATE3-STARTED: 44-1" && grep -q '^PERSISTED: 44-1 ' "$WD/n7-root2.out" \
+  && ok "ROOT twin: the same review written under the frozen worktree persists and starts" \
+  || bad "ROOT twin rc=$N7RC: $(tr '\n' '|' < "$WD/n7-root2.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 44-1" >&2; exit 2; }
+
+# HOOK 45-1: a pre-commit hook exiting 1. twin: the hook removed, the same call persists.
+n7_story 45-1 1 || { echo "FIXTURE BROKEN: N7's story 45-1 did not seed" >&2; exit 2; }
+N7HK="$(gitw "$WT" rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit" || exit 2
+mkdir -p "${N7HK%/*}" && printf '#!/bin/sh\necho "fixture hook: refused" >&2\nexit 1\n' > "$N7HK" && chmod +x "$N7HK" || { echo "FIXTURE BROKEN: N7's pre-commit hook" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser hook "$N7MG" --transcript-dir "$WD/td"; HOOKRC=$N7RC
+[ "$HOOKRC" = 0 ] && grep -q '^PERSIST-REFUSED: commit failed: ' "$WD/n7-hook.out" && [ "$(n7_head)" = "$H0" ] && [ -z "$(gitw "$WT" diff --cached --name-only)" ] && [ "$(n7_nrec)" = "$R0" ] \
+  && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-hook.out" && n7_has hook "$(N7NX 45-1)" \
+  && ok "HOOK a pre-commit hook exiting 1: PERSIST-REFUSED: commit failed, exit 0, HEAD unchanged, the index restored, the next: line printed, no start" \
+  || bad "HOOK rc=$HOOKRC: $(tr '\n' '|' < "$WD/n7-hook.out" | cut -c1-400)"
+rm -f "$N7HK"; n7_ser hook2 "$N7MG" --transcript-dir "$WD/td"
+n7_has hook2 "GATE3-STARTED: 45-1" && grep -q '^PERSISTED: 45-1 ' "$WD/n7-hook2.out" \
+  && ok "HOOK twin: with the hook removed the same call persists and starts" \
+  || bad "HOOK twin rc=$N7RC: $(tr '\n' '|' < "$WD/n7-hook2.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 45-1" >&2; exit 2; }
+
+# SER 46-1: --check-serial over an uncommitted serial review (a serial QA check needs a recorded canonical run). twin: without --transcript-dir.
+n7_story 46-1 1 || { echo "FIXTURE BROKEN: N7's story 46-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser ser0 "$N7MG"; SER0RC=$N7RC
+[ "$SER0RC" = 0 ] && [ "$(wc -l < "$WD/n7-ser0.out" | tr -d ' ')" = 2 ] && grep -q "^SERIAL-OK: $N7SR verdict=APPROVED\$" "$WD/n7-ser0.out" && n7_has ser0 "$(N7NX 46-1)" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] \
+  && ok "SER twin: --check-serial without --transcript-dir prints SERIAL-OK: and the next: line alone: no commit, no start" \
+  || bad "SER twin rc=$SER0RC: $(tr '\n' '|' < "$WD/n7-ser0.out" | cut -c1-400)"
+n7_ser ser "$N7MG" --transcript-dir "$WD/td"; SERRC=$N7RC; H1="$(n7_head)"
+gitw "$WT" show --name-only --format= HEAD | LC_ALL=C sort > "$WD/n7-ser.paths"
+[ "$SERRC" = 0 ] && grep -q '^SERIAL-OK: ' "$WD/n7-ser.out" && [ "$H1" != "$H0" ] && [ "$(gitw "$WT" rev-parse HEAD^)" = "$H0" ] && grep -qx "docs/reviews/s1/46-1-code-review.md" "$WD/n7-ser.paths" && grep -qx "docs/reviews/s1/46-1-qa-validation.md" "$WD/n7-ser.paths" \
+  && n7_has ser "GATE3-STARTED: 46-1" && grep -q "^PERSISTED: 46-1 sha=$H1 parent=$H0 " "$WD/n7-ser.out" && [ "$(n7_nrec)" = "$((R0 + 1))" ] \
+  && ok "SER --check-serial with --transcript-dir over an uncommitted serial review: SERIAL-OK:, the review and the QA file committed on the judged sha, gate 3 started" \
+  || bad "SER rc=$SERRC: $(tr '\n' '|' < "$WD/n7-ser.out" | cut -c1-500)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 46-1" >&2; exit 2; }
+
+# IDX 31.4: gate-1 plan and review under the dot form, gate-2 plan and QA file under the hyphen form.
+n7_story 31-4 1 31.4 || { echo "FIXTURE BROKEN: N7's story 31-4 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser idx "$N7MG" --transcript-dir "$WD/td"; IDXRC=$N7RC
+[ "$IDXRC" = 0 ] && grep -q "^PERSISTED: 31-4 sha=$(n7_head) parent=$H0 " "$WD/n7-idx.out" && n7_has idx "GATE3-STARTED: 31-4" && [ "$(n7_nrec)" = "$((R0 + 1))" ] && grep -q '^31-4 3 ' <<< "$(tail -1 "$N7REC")" \
+  && grep -qx 'docs/reviews/s1/31.4-code-review.md' <<< "$(gitw "$WT" show --name-only --format= HEAD)" \
+  && ok "IDX gate-1 plan and review under 31.4, gate-2 plan and QA under 31-4: persisted and started as story 31-4" \
+  || bad "IDX rc=$IDXRC: $(tr '\n' '|' < "$WD/n7-idx.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 31-4" >&2; exit 2; }
+
+# BSY 47-1: records already committed, so the call evaluates the start alone. OPEN, LEFT alone and the lock each queue it; twin: all clear starts it.
+n7_story 47-1 1 && n7_commit || { echo "FIXTURE BROKEN: N7's story 47-1 did not seed" >&2; exit 2; }
+NB1=implementation-20260102T000000Z; NB2=story-20260103T000000Z
+bash "$SCR/gate-checkpoint.sh" --root "$L" --nonce "$NB1" open > /dev/null 2>&1 || { echo "FIXTURE BROKEN: N7's OPEN marker" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser bsyo "$N7MG" --transcript-dir "$WD/td"; BSYORC=$N7RC
+[ "$BSYORC" = 0 ] && n7_has bsyo "GATE3-QUEUED: 47-1 (gate $NB1 in flight, OPEN)" && n7_has bsyo "$(N7NX 47-1)" && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: ' "$WD/n7-bsyo.out" && [ "$(n7_head)" = "$H0" ] \
+  && ok "BSY OPEN set: GATE3-QUEUED: 47-1 naming the nonce and OPEN, the next: line printed, no start, nothing to commit" \
+  || bad "BSY OPEN rc=$BSYORC: $(tr '\n' '|' < "$WD/n7-bsyo.out" | cut -c1-400)"
+rm -f "$N7CK/OPEN"; printf '%s\t%s\t%s\n' "$NB2" dev-story create-story > "$N7CK/LEFT"
+n7_ser bsyl "$N7MG" --transcript-dir "$WD/td"; BSYLRC=$N7RC
+[ "$BSYLRC" = 0 ] && n7_has bsyl "GATE3-QUEUED: 47-1 (gate $NB2 in flight, LEFT)" && n7_has bsyl "$(N7NX 47-1)" && [ "$(n7_nrec)" = "$R0" ] \
+  && ok "BSY LEFT alone: GATE3-QUEUED: 47-1 naming the left gate's nonce and LEFT, no start" \
+  || bad "BSY LEFT rc=$BSYLRC: $(tr '\n' '|' < "$WD/n7-bsyl.out" | cut -c1-400)"
+rm -f "$N7CK/LEFT"; printf '%s\n' "$$" > "$N7CK/gate3-start.lock" || { echo "FIXTURE BROKEN: N7's lock file" >&2; exit 2; }
+n7_ser bsyk "$N7MG" --transcript-dir "$WD/td"; BSYKRC=$N7RC
+[ "$BSYKRC" = 0 ] && n7_has bsyk "GATE3-QUEUED: 47-1 (start in progress, lock $N7CK/gate3-start.lock pid $$)" && n7_has bsyk "$(N7NX 47-1)" && [ "$(n7_nrec)" = "$R0" ] && [ ! -e "$P/47-1-g3-p1.plan" ] && [ "$(cat "$N7CK/gate3-start.lock")" = "$$" ] \
+  && ok "BSY lock held by a live pid (LCK's twin): GATE3-QUEUED: 47-1 naming the lock path and that pid, no start, no g3 plan, the held lock left alone" \
+  || bad "BSY lock rc=$BSYKRC: $(tr '\n' '|' < "$WD/n7-bsyk.out" | cut -c1-400)"
+rm -f "$N7CK/gate3-start.lock"; n7_ser bsyc "$N7MG" --transcript-dir "$WD/td"; BSYCRC=$N7RC
+[ "$BSYCRC" = 0 ] && n7_has bsyc "GATE3-STARTED: 47-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] && [ ! -e "$N7CK/gate3-start.lock" ] && ! grep -q '^PERSISTED: ' "$WD/n7-bsyc.out" \
+  && ok "BSY twin: no marker and no lock, the same call starts gate 3 (GATE3-STARTED: 47-1, no commit) and releases its lock" \
+  || bad "BSY twin rc=$BSYCRC: $(tr '\n' '|' < "$WD/n7-bsyc.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 47-1" >&2; exit 2; }
+
+# LCK 48-1: a start lock owned by a dead pid (a background `exit 0`, reaped by wait) is taken over: the call starts gate 3 and releases the lock. twin: BSY's lock held by a live pid.
+n7_story 48-1 1 && n7_commit || { echo "FIXTURE BROKEN: N7's story 48-1 did not seed" >&2; exit 2; }
+bash -c 'exit 0' & LCKDEAD=$!; wait "$LCKDEAD"
+[ "$LCKDEAD" != "$$" ] && ! kill -0 "$LCKDEAD" 2> /dev/null && printf '%s\n' "$LCKDEAD" > "$N7CK/gate3-start.lock" || { echo "FIXTURE BROKEN: N7's dead-pid lock" >&2; exit 2; }
+R0="$(n7_nrec)"; n7_ser lck "$N7MG" --transcript-dir "$WD/td"; LCKRC=$N7RC
+[ "$LCKRC" = 0 ] && n7_has lck "GATE3-STARTED: 48-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] && [ ! -e "$N7CK/gate3-start.lock" ] && ! grep -q 'start in progress' "$WD/n7-lck.out" \
+  && ok "LCK lock owned by dead pid $LCKDEAD: taken over, GATE3-STARTED: 48-1, the lock gone afterwards" \
+  || bad "LCK rc=$LCKRC: $(tr '\n' '|' < "$WD/n7-lck.out" | cut -c1-400)"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 48-1" >&2; exit 2; }
+
+# REF 52-1: the real gate 3 whose own check refuses (the H2 arm). twin: BSY's clear start.
+n7_story 52-1 1 && n7_commit || { echo "FIXTURE BROKEN: N7's story 52-1 did not seed" >&2; exit 2; }
+GT_FX_REFUSE=validate-h2-attestation.sh n7_ser ref "$N7SC/merge-review-shards.sh" --transcript-dir "$WD/td"; REFRC=$N7RC
+[ "$REFRC" = 0 ] && n7_has ref "GATE3-REFUSED: 52-1 rc=1" && grep -q 'REFUSED check-H2' "$WD/n7-ref.out" && [ ! -e "$P/52-1-g3-p1.plan" ] && ! grep -q '^GATE3-STARTED' "$WD/n7-ref.out" \
+  && ok "REF a real gate 3 that refuses: GATE3-REFUSED: 52-1 rc=1 with gate-transition.sh's REFUSED check-H2 text, exit 0, no gate-3 plan" \
+  || bad "REF rc=$REFRC: $(tr '\n' '|' < "$WD/n7-ref.out" | cut -c1-400)"
+rm -f "$P/52-1-g1-p1.plan" "$P/52-1-g2-p1.plan"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 52-1" >&2; exit 2; }
+
+# KEY, PST, STA: story 41-1 over a real shard set, both records present, a *.draft beside them; PST and STA on the REAL gate 3.
+n7_story 41-1 1 && N7SD="$N7RV/shards/41-1-code-review-$(printf '%s' "$N7MID" | cut -c1-12)" && N7OUT="$N7RV/41-1-code-review.md" \
+  && AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$N7MID" --exclude-captures "$WD/n7cap" --shard-dir "$N7SD" > "$WD/n7map.tsv" 2> /dev/null \
+  && [ -s "$WD/n7map.tsv" ] || { echo "FIXTURE BROKEN: N7's story 41-1 shard map" >&2; exit 2; }
+rm -f "$N7SR"
+for k in $(cut -f1 "$WD/n7map.tsv") cross; do
+  { printf '# Code Review shard %s\n\nreviewed-sha: %s\nshard-verdict: APPROVED\nadvisor: called\n' "$k" "$N7MID"
+    [ "$k" = cross ] || printf 'handovers: 0\n'
+    printf '\n## Summary\nRead.\n\n## Findings\n\n### Critical (must fix before merge)\n\nNone.\n\n### Important (should fix, can be follow-up)\n\nNone.\n\n### Suggestions (optional improvements)\n\nNone.\n'
+  } > "$N7SD/$k.md" || { echo "FIXTURE BROKEN: N7's shard $k" >&2; exit 2; }
+done
+printf 'scratch\n' > "$N7OUT.draft"
+H0="$(n7_head)"
+n7_run key "$N7MG" "$N7SD" --gate code-review --out "$N7OUT"
+KEYRC=$N7RC
+[ "$KEYRC" = 0 ] && [ "$(wc -l < "$WD/n7-key.out" | tr -d ' ')" = 2 ] && [ "$(sed -n 1p "$WD/n7-key.out" | cut -c1-"$(printf '%s' "MERGED: $N7OUT verdict=APPROVED " | wc -c | tr -d ' ')")" = "MERGED: $N7OUT verdict=APPROVED " ] \
+  && [ "$(sed -n 2p "$WD/n7-key.out")" = "$(N7NX 41-1)" ] && [ "$(n7_head)" = "$H0" ] && [ ! -e "$P/41-1-g3-p1.plan" ] \
+  && ok "KEY the merge without --transcript-dir prints the MERGED: line and the E3 next: line alone: exit 0, no commit, no gate-3 plan" \
+  || bad "KEY rc=$KEYRC: $(tr '\n' '|' < "$WD/n7-key.out" | cut -c1-500)"
+gitw "$WT" status --porcelain -uall -- docs/reviews/s1 | sed 's/^?? //' | grep -v '\.draft$' | LC_ALL=C sort > "$WD/n7-want.paths"
+n7_run pst "$N7SC/merge-review-shards.sh" "$N7SD" --gate code-review --out "$N7OUT" --transcript-dir "$WD/td"
+PSTRC=$N7RC; H1="$(n7_head)"
+gitw "$WT" show --name-only --format= HEAD | LC_ALL=C sort > "$WD/n7-got.paths"
+PSTL="$(grep '^PERSISTED: ' "$WD/n7-pst.out")"
+[ "$PSTRC" = 0 ] && [ "$H1" != "$H0" ] && [ "$(gitw "$WT" rev-parse HEAD^)" = "$H0" ] && [ -s "$WD/n7-want.paths" ] && cmp -s "$WD/n7-want.paths" "$WD/n7-got.paths" \
+  && grep -qx "docs/reviews/s1/41-1-code-review.md" "$WD/n7-got.paths" && grep -qx "docs/reviews/s1/41-1-qa-validation.md" "$WD/n7-got.paths" && ! grep -q '\.draft$' "$WD/n7-got.paths" \
+  && [ "$PSTL" = "PERSISTED: 41-1 sha=$H1 parent=$H0 paths=$(wc -l < "$WD/n7-got.paths" | tr -d ' ')" ] && grep -q '^UNCHANGED: ' "$WD/n7-pst.out" \
+  && [ "$(gitw "$WT" status --porcelain -uall | tr -d '\n')" = "?? docs/reviews/s1/41-1-code-review.md.draft" ] \
+  && ok "PST the re-run with --transcript-dir commits both records and the shard set on the judged sha: HEAD^ is the sha both gates judged, the commit's paths are exactly the untracked records, and the *.draft stays untracked" \
+  || bad "PST rc=$PSTRC H0=$H0 H1=$H1: $(tr '\n' '|' < "$WD/n7-pst.out" | cut -c1-500); want [$(tr '\n' ' ' < "$WD/n7-want.paths")] got [$(tr '\n' ' ' < "$WD/n7-got.paths")]"
+G3P1="$P/41-1-g3-p1.plan"
+[ "$PSTRC" = 0 ] && n7_has pst "GATE3-STARTED: 41-1" && [ "$(sed -n 's/^sha: //p' "$G3P1" 2> /dev/null)" = "$H1" ] && [ "$H1" != "$WK" ] \
+  && ok "STA the real gate 3 starts on that commit: GATE3-STARTED: 41-1, and the g3 plan's sha: is the PERSISTED sha, not the judged one" \
+  || bad "STA rc=$PSTRC plan sha=[$(sed -n 's/^sha: //p' "$G3P1" 2> /dev/null)] want $H1: $(tr '\n' '|' < "$WD/n7-pst.out" | cut -c1-500)"
+cp "$G3P1" "$WD/n7-g3p1.before"
+n7_run pst2 "$N7MG" "$N7SD" --gate code-review --out "$N7OUT" --transcript-dir "$WD/td"
+PST2RC=$N7RC
+[ "$PST2RC" = 0 ] && [ "$(n7_head)" = "$H1" ] && [ "$(wc -l < "$WD/n7-pst2.out" | tr -d ' ')" = 1 ] && grep -q '^UNCHANGED: ' "$WD/n7-pst2.out" && cmp -s "$G3P1" "$WD/n7-g3p1.before" \
+  && ok "PST twin: a re-run after the persist prints UNCHANGED: alone: no new commit, no second PERSISTED:, no second start (the story has its g3 plan)" \
+  || bad "PST twin rc=$PST2RC: $(tr '\n' '|' < "$WD/n7-pst2.out" | cut -c1-400)"
+
+# POP 50-1 and ORDER: story 41-1's gate 3 is open (OPEN names its nonce) and passed; story 50-1's records are committed and its gate 3 not started.
+# ORDER: gate-transition.sh close with --transcript-dir while OPEN still names 41-1's nonce queues 50-1 and starts nothing.
+# POP (its twin): the checkpoint closed first, the same close starts 50-1.
+gitw "$WT" clean -fdq -- docs; rm -f "$N7OUT.draft"
+n7_story 50-1 1 && n7_commit || { echo "FIXTURE BROKEN: N7's story 50-1 did not seed" >&2; exit 2; }
+NX1="$(sed -n 's/^nonce: //p' "$G3P1" 2> /dev/null)"
+{ [ -n "$NX1" ] && [ ! -e "$P/50-1-g3-p1.plan" ] && bash "$SCR/gate-checkpoint.sh" --root "$L" --nonce "$NX1" record 26 PASS > /dev/null 2>&1; } \
+  || { echo "FIXTURE BROKEN: N7's story 41-1 has no nonce for the close" >&2; exit 2; }
+gtrun n7-ord "$N7SC/gate-transition.sh" n7ord 2 - 41-1 close --transcript-dir "$WD/td"
+ORDRC=$RC
+[ "$ORDRC" = 0 ] && [ "$(head -1 "$WD/n7ord.out")" = "$P/41-1-gclose-p1.plan" ] && grep -qxF "GATE3-QUEUED: 50-1 (gate $NX1 in flight, OPEN)" "$WD/n7ord.out" && grep -qxF "$(N7NX 50-1)" "$WD/n7ord.out" && [ ! -e "$P/50-1-g3-p1.plan" ] \
+  && ok "ORDER close with --transcript-dir while OPEN still names the closing nonce: the close plan, then GATE3-QUEUED: 50-1 (in flight, OPEN) and its next: line, no gate-3 plan for 50-1" \
+  || bad "ORDER rc=$ORDRC: $(tr '\n' '|' < "$WD/n7ord.out" | cut -c1-500) $(head -2 "$WD/n7ord.err" | tr '\n' '|')"
+bash "$SCR/gate-checkpoint.sh" --root "$L" --nonce "$NX1" close > /dev/null 2>&1; rm -f "$P/41-1-gclose-p1.plan"
+gtrun n7-pop "$N7SC/gate-transition.sh" n7pop 2 - 41-1 close --transcript-dir "$WD/td"
+POPRC=$RC
+[ "$POPRC" = 0 ] && [ "$(head -1 "$WD/n7pop.out")" = "$P/41-1-gclose-p1.plan" ] && grep -qxF "GATE3-STARTED: 50-1" "$WD/n7pop.out" && [ -f "$P/50-1-g3-p1.plan" ] && ! grep -q '^GATE3-QUEUED' "$WD/n7pop.out" \
+  && ok "POP the same close once the checkpoint is closed: the close plan, then GATE3-STARTED: 50-1 and its gate-3 plan" \
+  || bad "POP rc=$POPRC: $(tr '\n' '|' < "$WD/n7pop.out" | cut -c1-500) $(head -2 "$WD/n7pop.err" | tr '\n' '|')"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 50-1" >&2; exit 2; }
+
+# POPR 53-1: the close pop persists before it starts. 53-1's records are untracked and a stray file sits in its frozen worktree:
+# the close prints PERSIST-REFUSED naming it, exit 0, starts nothing. twin: the stray file removed, the same close persists and starts.
+n7_story 53-1 1 || { echo "FIXTURE BROKEN: N7's story 53-1 did not seed" >&2; exit 2; }
+printf 'x\n' > "$WT/stray.txt"; rm -f "$P/41-1-gclose-p1.plan"; H0="$(n7_head)"
+gtrun n7-popr "$N7SC/gate-transition.sh" n7popr 2 - 41-1 close --transcript-dir "$WD/td"
+POPRRC=$RC
+[ "$POPRRC" = 0 ] && [ "$(head -1 "$WD/n7popr.out")" = "$P/41-1-gclose-p1.plan" ] && grep -q '^PERSIST-REFUSED: .*stray\.txt' "$WD/n7popr.out" && grep -qxF "$(N7NX 53-1)" "$WD/n7popr.out" \
+  && [ ! -e "$P/53-1-g3-p1.plan" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7popr.out" && [ "$(n7_head)" = "$H0" ] && [ -z "$(gitw "$WT" diff --cached --name-only)" ] \
+  && ok "POPR the close pop with an unpersisted story and a stray file: PERSIST-REFUSED naming stray.txt, the next: line, no gate-3 plan, no commit, exit 0" \
+  || bad "POPR rc=$POPRRC: $(tr '\n' '|' < "$WD/n7popr.out" | cut -c1-500) $(head -2 "$WD/n7popr.err" | tr '\n' '|')"
+rm -f "$WT/stray.txt" "$P/41-1-gclose-p1.plan"
+gtrun n7-popr2 "$N7SC/gate-transition.sh" n7popr2 2 - 41-1 close --transcript-dir "$WD/td"
+POPR2RC=$RC
+[ "$POPR2RC" = 0 ] && grep -q '^PERSISTED: 53-1 ' "$WD/n7popr2.out" && grep -qxF "GATE3-STARTED: 53-1" "$WD/n7popr2.out" && [ -f "$P/53-1-g3-p1.plan" ] \
+  && ok "POPR twin: with the stray file gone the same close persists 53-1's records and starts its gate 3" \
+  || bad "POPR twin rc=$POPR2RC: $(tr '\n' '|' < "$WD/n7popr2.out" | cut -c1-500) $(head -2 "$WD/n7popr2.err" | tr '\n' '|')"
+n7_reset || { echo "FIXTURE BROKEN: N7's world did not return to idle after 53-1" >&2; exit 2; }
+
+# FRZ: merge-review-shards.sh --freeze-check <worktree> <pinned sha>, in the frozen worktree at the pinned sha.
+#   HEAD = pinned: FREEZE-HELD. HEAD one commit past it carrying review records only: FREEZE-HELD records-only <HEAD>.
+#   the same one-commit step carrying ONE non-record path (app.py): FREEZE-VOID, exit 1. Two commits past: FREEZE-VOID.
+n7_fz() { n7_run fz "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$1"; cp "$WD/n7-fz.out" "$WD/n7-fz.last"; }
+FZP="$(n7_head)"
+n7_fz "$FZP"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-HELD" ] \
+  && ok "FRZ HEAD is the pinned sha: FREEZE-HELD, exit 0" || bad "FRZ pinned rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+printf '# r\n' > "$N7RV/frz-code-review.md" && gitw "$WT" add docs && gitw "$WT" commit -qm records || { echo "FIXTURE BROKEN: N7's records-only commit" >&2; exit 2; }
+FZR="$(n7_head)"; n7_fz "$FZP"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-fz.out")" = "FREEZE-HELD records-only $FZR" ] && [ "$FZR" != "$FZP" ] \
+  && ok "FRZ twin: HEAD one commit past the pinned sha adding a review record only: FREEZE-HELD records-only <HEAD>, exit 0" || bad "FRZ records-only rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+gitw "$WT" reset -q --hard "$FZP" && printf 'def f():\n    return 1\n' > "$WT/app.py" && gitw "$WT" add app.py && gitw "$WT" commit -qm app || { echo "FIXTURE BROKEN: N7's app commit" >&2; exit 2; }
+[ "$(gitw "$WT" rev-parse HEAD^)" = "$FZP" ] || { echo "FIXTURE BROKEN: N7's app commit is not one past the pin" >&2; exit 2; }
+n7_fz "$FZP"
+[ "$N7RC" = 1 ] && grep -q '^FREEZE-VOID: ' "$WD/n7-fz.out" && grep -q 'app\.py' "$WD/n7-fz.out" && ! grep -q 'FREEZE-HELD' "$WD/n7-fz.out" \
+  && ok "FRZ HEAD one commit past the pinned sha adding ONE non-record path (app.py): FREEZE-VOID naming it, exit 1" || bad "FRZ void rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
+printf '# r\n' > "$N7RV/frz2-code-review.md" && gitw "$WT" add docs && gitw "$WT" commit -qm records2 || { echo "FIXTURE BROKEN: N7's second commit" >&2; exit 2; }
+n7_fz "$FZP"
+[ "$N7RC" = 1 ] && grep -q '^FREEZE-VOID: ' "$WD/n7-fz.out" \
+  && ok "FRZ two commits past the pinned sha: FREEZE-VOID, exit 1" || bad "FRZ two past rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
 
 echo
 report_end gate-transition

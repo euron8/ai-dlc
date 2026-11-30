@@ -17,7 +17,9 @@
 #                   three copies by invariant I104, and this script does not grow a fourth.
 #   --story-file    the story file, relative to the worktree top. The same path under the
 #                   project root is the canonical sprint-branch copy the DAR-fold preflight reads.
-#   --transcript-dir  gate 3 only: the directory this session's transcript sits in (Check 2a).
+#   --transcript-dir  gate 3: the directory this session's transcript sits in (Check 2a). On `close` it also starts the
+#                   first story whose gates 1 and 2 have both passed, in place of printing its `next:` line
+#                   (merge-review-shards.sh, header PERSIST-START).
 #
 # WHAT IT RUNS, PER GATE, IN THE STEP FILES' ORDER (steps/implementation.md, gate-validation.md):
 #   gate 1   commit presence (base..sha has a non-merge commit); validate-handoff-evidence.sh
@@ -810,7 +812,13 @@ ${C22W}
   ( write_plan close ) || exit "$?"
   # After the close plan, the gate-3 command for every story of the sprint whose gates 1 and 2 have both passed
   # (merge-review-shards.sh, header NEXT-GATE3); only its `next:` lines are printed, and its exit is never this one.
-  ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --next-gate3 "$SPRINT" ) 2> /dev/null < /dev/null | grep '^next: '
+  # With this close's own --transcript-dir the first of them is started instead (merge-review-shards.sh, header
+  # PERSIST-START): its GATE3-STARTED, GATE3-REFUSED or GATE3-QUEUED line and the remaining `next:` lines print.
+  if [ -n "$TDIR" ]; then
+    ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --next-gate3 "$SPRINT" --transcript-dir "$TDIR" ) 2> /dev/null < /dev/null || true
+  else
+    ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --next-gate3 "$SPRINT" ) 2> /dev/null < /dev/null | grep '^next: '
+  fi
   exit 0
   ;;
 esac

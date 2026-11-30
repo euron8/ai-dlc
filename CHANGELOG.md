@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1304.0] - 2026-11-30
+
+### The review merge starts gate 3 on its own records commit (BL-1186, PARTIAL)
+
+- When the lead's review merge, serial re-check or gate close passes `--transcript-dir`, the program now commits the story's review and QA records once both gates' records exist, and starts gate 3's script half on that commit. The lead still dispatches the adjudicator. A refused commit starts nothing and prints the existing `next:` line (BL-1186, PARTIAL).
+- The review-freeze tripwire is a program, `merge-review-shards.sh --freeze-check <worktree> <pinned sha>`: it holds for the pinned sha or one records-only commit on it, and voids otherwise.
+- This depends on the planning-copy sync ordering of BL-1186 1c.
+- A start lock left by a killed start no longer queues every later start: the lock names its owner, and a dead owner's lock is taken over.
+
 ## [0.1303.0] - 2026-11-30
 
 ### A story can declare that it reads a predecessor's output, and the held-story check prints and verifies the matching hold (BL-1186, item 1b)
