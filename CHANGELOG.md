@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1286.0] - 2026-11-29
+
+### A consumer extension check marked with a GATE_ARM line is decided by the consumer's own script (BL-819)
+
+- An extension check may follow its `CHECK_LOADED` anchor (and its optional `GATE_TYPES` line) with `<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->`. `gate-run.sh arms` runs it as a script row from the consumer machinery home (`scripts/ai-dlc-local/`), and `gate-run.sh close` records the script's verdict, evidence and examined count. A check with no GATE_ARM line is unchanged and stays a lead row. An armed check that runs once per story is judged on every story: any FAIL wins and examined counts are summed.
+- `gate-slice.sh` dies (rc 2) on a malformed line, a count other than `native`, or a GATE_ARM line before GATE_TYPES; an armed id equal to a core row id exits 2.
+- Graph's extension checks gain nothing until graph adds a native wrapper: of its 20, only check 927 (`check-config-integrity-snapshot.sh`) is decided wholly by one script, and that script takes a story id and prints no GATE-ARM lines.
+- Partial: BL-819 stays open; item 3's closing graph sprint and the outcome reading on the next graph sprint are still owed.
+
 ## [0.1285.0] - 2026-11-29
 
 ### Deploy-validate's smoke recorder treats a test that passed on the harness's own in-run retry as transient, and a quiet window with zero attempts reads NOT_EVALUATED (BL-1263)

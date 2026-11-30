@@ -200,7 +200,7 @@ adjudicator `run_in_background`, join its verdict. While it runs, evaluate ONLY 
 `project` / `lead` checks below — the script checks are already done;
 inline-evaluating an `llm` check is a Rule 20 solo violation.
 
-**Record every verdict the moment it is reached.** At every gate, `gate-run.sh arms` (at implementation gate 3, called by `gate-transition.sh <story> 3`) has already recorded every script and judgment row; the lead records only the rows it owns, the `lead` rows of the gate's `.arms` file that `close` does not execute (13, H1, and every extension check), and every consumer-extension check. After each such check, run
+**Record every verdict the moment it is reached.** At every gate, `gate-run.sh arms` (at implementation gate 3, called by `gate-transition.sh <story> 3`) has already recorded every script and judgment row; the lead records only the rows it owns, the `lead` rows of the gate's `.arms` file that `close` does not execute (13, H1, and every extension check without a `GATE_ARM` line), and every consumer-extension check without a `GATE_ARM` line. After each such check, run
 `scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <check-id> <PASS|FAIL|SKIP|PENDING>`.
 A post-compaction resume reads this ledger to skip settled checks (Rule 21). Record a
 `FAIL` too. A `FAIL_WAIVED` check is checkpointed `PASS`: the checkpoint records gate progress,

@@ -908,7 +908,11 @@ clauses:
       `<!-- GATE_TYPES: ... -->` marker is read by the same resolve. A `non_catalog_units` map entry
       that names the gate type is a row of that gate though it is outside the rendered set, and one
       with no row is reported. A file that disagrees runs a gate other than the one the manifest
-      declares.
+      declares. A check may also carry,
+      after its `CHECK_LOADED` anchor and after its optional `GATE_TYPES` line (never before it), one line
+      `<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->`; `<arm>` is the `.arms` arm-column grammar, the script
+      lives in the consumer's machinery home, prints native `GATE-ARM <id> PASS|FAIL|SKIP examined=N` lines, and the
+      check then runs as a `script` row; without the line it stays a `lead` row.
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/validate-gate-manifest.sh
     code: GM3

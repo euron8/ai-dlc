@@ -198,11 +198,24 @@ def uses_stories(row):
     return "{STORIES" in row["arm"]
 
 
-def script_cmd(argv):
+def machinery_home(root):
+    """consumer_machinery_home from core-manifest.md, the key validate-layer-entries.sh E18 reads; the
+    declared default is scripts/ai-dlc-local/."""
+    for d in skill_dirs(root):
+        p = os.path.join(d, "core-manifest.md")
+        if os.path.isfile(p):
+            m = re.search(r"^consumer_machinery_home:[ \t]*(\S+)[ \t]*$", open(p, encoding="utf-8").read(), re.M)
+            if m:
+                return m.group(1)
+    return "scripts/ai-dlc-local/"
+
+
+def script_cmd(argv, ext_root=None):
     name = argv[0]
-    path = os.path.join(SELF, name)
+    base = os.path.join(ext_root, machinery_home(ext_root)) if ext_root else SELF
+    path = os.path.join(base, name)
     if not os.path.isfile(path):
-        die(2, "gate-run: %s is not beside gate-run.sh at %s" % (name, SELF))
+        die(2, "gate-run: %s is not beside gate-run.sh at %s" % (name, base))
     if name.endswith(".py"):
         return ["python3", path] + argv[1:]
     return ["bash", path] + argv[1:]
@@ -394,7 +407,16 @@ def cmd_arms(argv, root):
            "REVIEW": o["review"]}
     stories = stories_for(root, o["sprint"], o["story"])
     ctx["STORIES"] = [os.path.relpath(x, root) for x in stories]
-    rows = arms["rows"]
+    rows = list(arms["rows"])
+    core_ids = {r["id"] for r in rows}
+    for c in plan.get("extension_checks", []):
+        if "arm" not in c:
+            continue
+        if c["id"] in core_ids:
+            die(2, "gate-run: extension check %s (%s) carries a GATE_ARM line but its id is a core row of %s" % (
+                c["id"], c["entry"], o["gate"]))
+        rows.append({"id": c["id"], "kind": "script", "arm": c["arm"], "count": "native",
+                     "skip": c.get("skip", []), "line": 0, "ext_entry": c["entry"]})
     skips = {r["id"]: r["skip"] for r in rows}
     results = {}
     script_out = {}
@@ -423,7 +445,7 @@ def cmd_arms(argv, root):
     for r in rows:
         if r["kind"] == "script" and r["arm"] != "@close" and plans[r["id"]] is not None:
             for a in plans[r["id"]]:
-                script_cmd(a)
+                script_cmd(a, root if r.get("ext_entry") else None)
     # pass 2: run
     for r in rows:
         rid = r["id"]
@@ -445,7 +467,7 @@ def cmd_arms(argv, root):
                 continue
             sub = []
             for k, a in enumerate(plans[rid]):
-                rc, out = run(script_cmd(a), cwd=root, env={"AI_DLC_PROJECT_ROOT": root})
+                rc, out = run(script_cmd(a, root if r.get("ext_entry") else None), cwd=root, env={"AI_DLC_PROJECT_ROOT": root})
                 of = outfile(rid, "" if len(plans[rid]) == 1 else ".%d" % k)
                 open(of, "w").write(out)
                 if r["count"] == "native":
@@ -457,14 +479,23 @@ def cmd_arms(argv, root):
                     m = msg[:140] if res != "FAIL" or not reason else ("%s %s" % (reason, msg))[:160]
                     sub.append((res, "-", ev, m))
             if r["count"] == "native":
-                rc, out, of = script_out[rid]
                 declared = [rid] + [x["id"] for x in rows if x["kind"] == "multi" and x["arm"] == "@" + rid]
-                got = parse_native(out, rc, r, declared, skips)
-                for cid, v in got.items():
-                    ev = v[2]
-                    if v[0] == "FAIL" and ev == "-":
-                        ev = cite(of, 1)
-                    results[cid] = (v[0], v[1], ev, v[3])
+                per = {}  # check id -> one (res, examined, evidence, msg) per plan, the FAIL cite resolved against that plan's own output
+                for _, prc, pout, pof in sub:
+                    for cid, v in parse_native(pout, prc, r, declared, skips).items():
+                        ev = cite(pof, 1) if v[0] == "FAIL" and v[2] == "-" else v[2]
+                        per.setdefault(cid, []).append((v[0], v[1], ev, v[3]))
+                for cid, vs in per.items():
+                    fails = [v for v in vs if v[0] == "FAIL"]
+                    if len(vs) == 1:
+                        results[cid] = vs[0]
+                    elif fails:
+                        results[cid] = fails[0]
+                    elif all(v[0] == "SKIP" for v in vs):
+                        results[cid] = vs[0]
+                    else:
+                        ps = [v for v in vs if v[0] == "PASS"]
+                        results[cid] = ("PASS", str(sum(int(v[1]) for v in ps)), ps[0][2], ps[0][3])
             else:
                 fails = [s for s in sub if s[0] == "FAIL"]
                 if len(fails) == 1:
@@ -478,7 +509,7 @@ def cmd_arms(argv, root):
     for r in rows:
         if r["kind"] == "multi" and r["id"] not in results:
             results[r["id"]] = ("FAIL", "-", "-", "no-verdict")
-    # extension checks: judgment rows, never a script row
+    # unarmed extension checks are lead rows; an armed one ran above as a script row
     ext = ext_checks(plan)
     for cid, entry in ext:
         results.setdefault(cid, ("PENDING", "-", "-", "lead (extension %s)" % entry))
@@ -613,7 +644,7 @@ def cmd_close(argv, root):
         if len(f) >= 2:
             ledger[f[0]] = f[1]
     lead_ids = [r["id"] for r in arms["rows"] if r["kind"] == "lead" and r["id"] not in ("12", "14", "15", "failure")]
-    lead_ids += [c for c, _ in meta["ext"]]
+    lead_ids += [c for c, _ in meta["ext"] if kinds.get(c) != "script"]
     for c in lead_ids:
         if ledger.get(c) not in ("PASS", "SKIP"):
             refused.append((c, "the lead has not recorded %s PASS or SKIP at this nonce" % c))
@@ -663,6 +694,8 @@ def cmd_close(argv, root):
             fin = "PASS" if v.get("verdict") == "PASS" else "FAIL" if v.get("verdict") == "FAIL" else "PASS"
             results[c] = (fin, "-", "verdict.json", "%s: %s" % (v.get("verdict"), str(v.get("evidence", ""))[:300]))
     for c, _ in meta["ext"]:
+        if kinds.get(c) == "script":
+            continue
         results[c] = (ledger.get(c, "PASS"), "-", "ledger", "recorded by the lead")
     # snapshot op FIRST: a refusal changes nothing else
     snap = os.path.join(root, "_bmad-output/pipeline-snapshot.md")
@@ -780,7 +813,7 @@ def compose_entry(root, meta, o, results, order, titles, bline, ledger):
             res, ev = "PASS", "validate-gate-adjudication.sh %s %s.verdict.json: exit 0" % (meta["gate_type"], nonce)
         elif c == "failure" and c not in ledger:
             res, ev = "SKIP", "no Gate Failure was recorded at this nonce"
-        elif c in ("13", "H1", "failure") or c in ext:
+        elif c in ("13", "H1", "failure") or (c in ext and meta["kinds"].get(c) != "script"):
             res = ledger.get(c, "PASS")
             ev = "recorded by the lead at this nonce"
         else:

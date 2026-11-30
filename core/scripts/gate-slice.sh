@@ -314,7 +314,7 @@ this_file = "steps/" + os.path.basename(path)
 ovr_dir = os.path.join(skill_dir, "overrides")
 ext_dir = os.path.join(skill_dir, "extensions")
 
-bearing, ext_gt, ext_anchor_ids, ext_per = [], {}, {}, {}
+bearing, ext_gt, ext_anchor_ids, ext_per, ext_arm = [], {}, {}, {}, {}
 
 if os.path.isdir(ext_dir):
     for f in layer_entries(ext_dir):
@@ -324,20 +324,41 @@ if os.path.isdir(ext_dir):
         gts = gate_types_of(body)
         # A per-check `<!-- GATE_TYPES: a, b -->` line directly after the anchor (blank lines
         # allowed) selects that check alone; an anchor without one takes the entry's gate_types.
+        # An optional `<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->` line follows the
+        # anchor, or the GATE_TYPES line when there is one, and makes the check a script row.
         per = {}
         blines = body.split("\n")
         for bi, bl in enumerate(blines):
             am = ANCHOR_LINE.match(bl)
             if not am:
                 continue
-            per[am.group(1)] = gts
+            cid = am.group(1)
+            per[cid] = gts
+            nb = []
             for nl in blines[bi + 1:]:
-                if not nl.strip():
-                    continue
-                mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nl)
-                if mm:
-                    per[am.group(1)] = [t.strip() for t in mm.group(1).split(",") if t.strip()]
-                break
+                if nl.strip():
+                    nb.append(nl)
+                    if len(nb) == 3:
+                        break
+            k = 0
+            mm = re.match(r"^<!-- GATE_TYPES:([^>]*)-->[ \t]*$", nb[0]) if nb else None
+            if mm:
+                per[cid] = [t.strip() for t in mm.group(1).split(",") if t.strip()]
+                k = 1
+            if len(nb) > k and nb[k].startswith("<!-- GATE_ARM"):
+                am2 = re.match(r"^<!-- GATE_ARM:[ \t]*([^|]*?)[ \t]*\|[ \t]*(\S+)[ \t]*"
+                               r"(?:\|[ \t]*skip=([A-Za-z0-9_,-]+)[ \t]*)?-->[ \t]*$", nb[k])
+                if not am2 or not am2.group(1):
+                    die("gate-slice: FAIL -- %s: the GATE_ARM line after anchor %s does not match\n"
+                        "  '<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->'." % (f, cid))
+                if am2.group(2) != "native":
+                    die("gate-slice: FAIL -- %s: the GATE_ARM line after anchor %s declares count %r;\n"
+                        "  an extension arm is 'native' only." % (f, cid, am2.group(2)))
+                if len(nb) > k + 1 and nb[k + 1].startswith("<!-- GATE_TYPES"):
+                    die("gate-slice: FAIL -- %s: a GATE_TYPES line follows the GATE_ARM line of anchor %s;\n"
+                        "  GATE_TYPES comes first." % (f, cid))
+                ext_arm.setdefault(f, {})[cid] = {"arm": am2.group(1), "count": "native",
+                                                  "skip": am2.group(3).split(",") if am2.group(3) else []}
         ids = set(per)
         if ids and any(per.values()):
             ext_gt[f] = sorted({t for v in per.values() for t in v})
@@ -397,7 +418,10 @@ for f, gts in sorted(ext_gt.items()):
     sel = sorted(c for c, v in ext_per[f].items() if gtype in v or "universal" in v)
     if sel:
         ext_loads.append((os.path.relpath(f, skill_dir), sel))
-        ext_checks.extend({"id": c, "entry": os.path.relpath(f, skill_dir)} for c in sel)
+        for c in sel:
+            el = {"id": c, "entry": os.path.relpath(f, skill_dir)}
+            el.update(ext_arm.get(f, {}).get(c, {}))
+            ext_checks.append(el)
 
 done = [d.strip() for d in done_raw.split(",") if d.strip()]
 unknown_done = [d for d in done if d not in required]
