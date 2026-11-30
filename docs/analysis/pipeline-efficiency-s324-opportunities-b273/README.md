@@ -44,6 +44,8 @@ run was taken.
 | Outcome readings: BL-538, 583, 846, 397 | `outcome-a.md` | `outcome-a/` | 5 |
 | Outcome readings: BL-512, 541, 804, 972, 974, 1030, 1166 | `outcome-b.md`, `Outcome-readings-*.md` | `outcome-b/`, `outcome-b-fork-a/`, `outcome-b-fork-b/` | 5 |
 | Outcome readings: BL-1167, 1168, 1174, 1175, 1189, 1190, 1255 | `outcome-c.md` | `outcome-c/` | 5 |
+| Integration-check runs by mode, re-derived after the report (BL-1189) | — | `outcome-c/sic_runs.out.txt`; script `sic_runs.py` in the outcomes directory | 5, 6.9, 11 |
+| Mid-turn operator text (does counting queued operator messages move a figure) | `midturn-reader.md` | `midturn/` | 11 |
 
 ## `out/`
 
@@ -81,4 +83,6 @@ every tracked `*.sh`. A script that calls a sibling names it without the `.txt`.
 - Three readers computed some counts inline; their texts say which (the route reader, the requirements reader, and the
   inventory reader's per-entry counts, which were consolidated by hand).
 - The token reader's per-story figures use a wrong story count (14); the report's section 11 corrects them to 19.
+- `midturn-reader.md` is the reader's final reply with one operator sentence replaced by a description; its corrected
+  copies of other readers' scripts stayed in scratch, and `steps/midturn/` holds the scripts it wrote.
 - Trimmed: no operator message is quoted beyond a few words; consumer-text dumps the readers kept in scratch are not here.

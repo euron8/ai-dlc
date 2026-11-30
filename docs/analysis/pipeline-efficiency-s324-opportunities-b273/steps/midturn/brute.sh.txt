@@ -1,0 +1,7 @@
+W=$1; S=$2; P=$3
+try() { # name sess t0 t1 stored
+  for w in 300 350 400 450 500 1000 1500 2000; do
+    python3 -I $W/deploy-old/tx.py $P/$2.jsonl $W/deploy-old/tmp.txt $3 $4 $w
+    if cmp -s $W/deploy-old/tmp.txt $S/$5; then echo "$1 reproduced: t0=$3 t1=$4 w=$w"; cp $W/deploy-old/tmp.txt $W/deploy-old/$5; return; fi
+  done; echo "$1 NOT reproduced"
+}

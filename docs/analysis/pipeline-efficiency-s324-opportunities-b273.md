@@ -211,7 +211,7 @@ approximate. The outcome readings are `findings/outcome-a.md`, `outcome-b.md` an
 | Change | Entry | s324 measured |
 |---|---|---|
 | Retro as scripts, about 60 to 75 min of wall forecast | BL-1189 | 201.2 min against 161.6. 87.9 min is operator wait; 113.3 min without it. `retro-open.sh` raised a false HARD_BLOCK (21.4 min); one validator reported one escalation a run (44.6 min) |
-| Late steps as a group | BL-1189 | Lead calls 2,770 to 1,251; subagent $214.5 to $141.0; operator wait inside the steps 5.45 h to 12.4 h. The integration script exited 2 silently on a clean suite: 19 runs in s324, 0 `RESULT PASS` |
+| Late steps as a group | BL-1189 | Lead calls 2,770 to 1,251; subagent $214.5 to $141.0; operator wait inside the steps 5.45 h to 12.4 h. The integration script exited 2 silently on a clean suite: 20 runs in s324, 17 of them with `--suite`; none of the 17 has a `RESULT PASS` on record, and 2 of the 3 runs without `--suite` passed |
 | Gates 1 and 2 dispatched together | BL-1186 | One wave for 9 of 19 stories. For 9 more the dispatch guard refused the QA brief and QA started 21.7 min late |
 | Pre-reviewer before gate 1 | BL-1166 | Gate-1 passes a story 2.50 (s322) to 1.84; 0.09 of the fall is attributable |
 | Lead push | BL-1167 | Median hook-running push 163 s to 81 s; 35 such pushes against 8, total 1.10 h. All lead pushes: 127 calls and 1.44 h against 71 and 0.47 h |
@@ -250,6 +250,8 @@ approximate. The outcome readings are `findings/outcome-a.md`, `outcome-b.md` an
 ### Decided in the s323 report and not built
 
 - Gate-3 checks 19, 5 and 22 as scripts (16, 2c, 4, 7 and 19m are built; 3, 8 and 10 were withdrawn by operator ruling).
+  Operator ruling after this report was written: Check 19 is dropped from gate 3 and from the bug-investigation gate,
+  so the build covers checks 5 and 22.
 - One adjudicator for judgment checks only: `gates/planning.arms` still sends 1, 2, 3, 4, 7, 16, 1c, 20, 27 and 29.
 - Validators run as the producing step's last action; `gate_types` per consumer extension check.
 - Consumer extension checks as rows the gate program decides (`gate_run.py:371` gives each a pending `lead` row).
@@ -478,8 +480,12 @@ Step files: `sprint-review.md`
   minutes in s323); seat dollars a story $5.1 against $7.8. One adversary pass per composed tree gave two passes against
   three, and pass 2 earned its place: it found a CRITICAL the pass-1 fix had introduced.
 - **What did not:**
-  - `sprint-integration-check.sh` exits 2 silently on a clean suite: 19 runs in s324 and 0 `RESULT PASS`. Another owner
-    fixes it this batch (BL-1189).
+  - `sprint-integration-check.sh` exits 2 silently on a clean suite: 20 runs in s324, 17 of them with `--suite`. None of the 17 has a `RESULT PASS` on
+    record: 3 ran in the foreground (1 `RESULT FAIL`, 1 errored, 1 with no result line) and 14 in the background,
+    where the lead later read `SCRIPT_EXIT=2` eight times, four of them beside `suite_exit: 0` in the same read.
+    2 of the 3 runs without `--suite` printed `RESULT PASS`
+    (`docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/sic_runs.py`).
+    Another owner's fix shipped this batch in 0.1282.0; BL-1189 stays open at PARTIAL.
   - `check-sprint-review-verdicts.sh` was never run; nothing forces it, and its check then failed at adjudication.
   - The rule that sends non-scope decisions to the deploy-validate list (`sprint-review.md:21-25`) does not cover the gate:
     a waiver ask for graph's own Check 915 waited 7.18 h with no marked recommendation, and mechanical repairs for three
@@ -738,7 +744,7 @@ only for item 10.
 |--:|---|---|---|---|
 | 1 | A story is dispatched when its predecessor's branch exists, by program | 1a the join beat prints the unblocked stories and dispatches them before gate-lane work; 1b ordering edges are declared apart from content edges; 1c the bookkeeping script syncs the planning copy | 35 to 51 calendar h; at most about 12 h in-session (an assumption) | BL-1186 |
 | 2 | The operator-wait mechanisms engage | 2a a recommendation and a `path:line` premise on every ask, enforced; 2b a standing ruling proposed when an ask repeats a decision; 2c a reading of why no ask proceeded on its recommendation; 2d a refusal the lead cannot clear stops only its own lane | The sprint's 68.6 h is the ceiling: 2,337 min carry no recommendation, 644 min repeat a decision, 1,061 min took the recommendation | BL-972 |
-| 3 | The final story gate as a program | 3a the dispatch-guard parse fix; 3b checks 19, 5 and 22 as arms, a standing waiver not re-judged; 3c gate 3 started by program | The 44 h queue of four stories; 195 story-minutes of late QA; part of 19.8 h of lead gate time | BL-1186 |
+| 3 | The final story gate as a program | 3a the dispatch-guard parse fix; 3b checks 5 and 22 as arms (Check 19 dropped from gate 3 and the bug-investigation gate by operator ruling), a standing waiver not re-judged; 3c gate 3 started by program | The 44 h queue of four stories; 195 story-minutes of late QA; part of 19.8 h of lead gate time | BL-1186 |
 | 4 | Step-closing gates | 4a judgment checks only to the adjudicator; 4b re-adjudicate only what failed; 4c extension rows with no scope recorded by the program; 4d a reading of the consults that followed the gate hook's denials, a deny arm removed only where it guards an action the program now owns and its consults caught nothing; 4e a Check 29 lint at SPEC authoring; 4f the locked-anchor validator's empty pass | About 2 h (the architecture gate 174 to about 50 min; about 34 min of refusals) | BL-819 |
 | 5 | Late steps | 5a `retro-open.sh` guards; 5b the escalation check reports everything at once and runs fast again; 5c the retro beside deploy-validate's decision loop; 5d deploy's read-only checks in one block; 5e a decision shape check; 5f the consumer extension's required steps printed at entry | About 3 h (1.4 + 0.75 + 0.8 + 0.35 + 0.75, overlapping) | BL-1189 |
 | 6 | The lead's own time | 6a snapshot budget met by an automatic move; 6b a handoff script; 6c one look-up command; 6d the slow start-up script; 6e forced continuations | About 4 to 5 h (snapshot class 4.73 h, look-ups 4.8 h, handoffs 2.4 h are the classes, not the savings) | BL-819 |
@@ -839,6 +845,24 @@ The runbook's control command omitted `ROLL_CACHE_TIER=0` and is corrected in th
   s324 "planned on 0.1259.0"; planning ran on 0.1232.0 to 0.1241.0. The stories reader's "pass 2 failed on the
   25%-rewrite rule and forced passes 3 to 5, $48.7" is corrected in section 6.5 (the rule changed no verdict), and the
   token reader's $117.5 for the embedded contract is an upper bound (section 7.4); both from ai-dlc-77's later reading.
+  The timeline reader's "31 engine versions" is 29 (its count included header lines). The build reader's "six late
+  stories" is five. The sprint-review reader's "19 runs of the integration check, 0 `RESULT PASS`" did not separate
+  the two modes: re-derived from paired calls it is
+  20 runs in s324, 17 of them with `--suite`. None of the 17 has a `RESULT PASS` on
+  record: 3 ran in the foreground (1 `RESULT FAIL`, 1 errored, 1 with no result line) and 14 in the background,
+  where the lead later read `SCRIPT_EXIT=2` eight times, four of them beside `suite_exit: 0` in the same read.
+  2 of the 3 runs without `--suite` printed `RESULT PASS`.
+  A background run that was never read back is unknown, not a pass or a fail.
+- **Operator text typed while the lead was working.** The extraction and the asks reader take operator turns from
+  `user` records; text typed mid-turn is stored as a queued-command attachment instead, and neither reads it. s323 holds
+  19 such human records and s324 holds 33 (1,296 and 1,700 non-human ones excluded). Re-run with them counted, no
+  figure published in this report moves: the deploy-validate split in 6.10, the handoff figures in 6.12 and the asks
+  figures in 7.2 are unchanged, because every one of the 52 was typed while the lead was working and none sits inside
+  a wait. Counts the report does not publish move (a route script's human turns for s321 and s322, a deploy script's
+  human-record counts). The extraction's per-unit count of human turns would rise (236 to 288 for s323, 266 to 299
+  for s324, from the code; not run), which BL-1265 owns. Not read: the update-flow reader's human-turn counts in
+  6.13. Findings:
+  `pipeline-efficiency-s324-opportunities-b273/findings/midturn-reader.md`.
 
 ## 12. Not established and not measured
 
@@ -874,5 +898,6 @@ python3 -I $B/extract.py $OUT && python3 -I $A/spawns.py $OUT && python3 -I $A/a
 # its roll.txt must be cmp-identical to pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt
 ```
 
-`scripts/extract-chain.sh` and `scripts/control2.sh.txt` in the report directory are the two commands as run; the paths inside
-them name this run's scratch directory.
+`scripts/extract-chain.sh.txt` and `scripts/control2.sh.txt` in the report directory are the two commands as run; the paths
+inside them name this run's scratch directory. Shell scripts are committed as `<name>.sh.txt`: run one with
+`bash <name>.sh.txt`, and where it calls a sibling, copy the directory and strip the `.txt` first.
