@@ -184,15 +184,31 @@ pred() {
   printf 'dispatch: %s\nworktree: %s\ndeliverable: %s\n' "$d" "$wt" "$dl" > "$w/.git/ai-dlc/stories/s320-$i"
 }
 held_on() { printf -- '- held: %s until %s since %s' "$1" "$2" "$((NOW - 600))"; } # <id> <action> -> a hold line
+# EDGE WORLDS (BL-1186 N1). ewld <dir> [<2.1 needs_tip text>] [<2.2 needs_tip text>] -> gworld's shape with the story files on
+# disk under s320/stories/; a third argument adds story 2.2 (key story-320-5). Each text is the raw `needs_tip:` frontmatter the
+# story file carries, empty for no key.
+ewld() {
+  local w="$1" d="$1/$SP" f
+  if [ "$#" -ge 3 ]; then world "$w" ready-for-dev with22; else world "$w" ready-for-dev; fi
+  mkdir -p "$d"
+  for f in story-1-1-a-sweep-row story-1-3-each-dated-monitor; do printf -- '---\ntitle: t\n---\nbody\n' > "$d/$f.md"; done
+  { printf -- '---\ntitle: t\n'; [ -z "${2:-}" ] || printf '%s\n' "$2"; printf -- '---\nbody\n'; } > "$d/story-2-1-read-one-active-position.md"
+  [ "$#" -lt 3 ] || { printf -- '---\ntitle: t\n'; [ -z "$3" ] || printf '%s\n' "$3"; printf -- '---\nbody\n'; } > "$d/story-2-2-correct-the-aggregator.md"
+  world_repo "$w" && world_commit "$w" seed
+}
+T13='dev/sprint-320/story-1-3'
+last_finding() { local l r=""; while IFS= read -r l; do case "$l" in 'held-stories: '*) ;; *) r="$l" ;; esac; done <<<"$OUT"; printf '%s' "$r"; } # the last line before the banner
 U13='UNBLOCKED story-320-4 (2.1) dev/sprint-320/story-1-3'
 D13='  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 dev/sprint-320/story-1-3'
 ROW_DELIV='a18da3c11dffb05ab | ops reads (AC1/2/3) | /w/graph-s320-story-1-3/_bmad-output/implementation-artifacts/s320/dev-report-story-1-3.md | 2026-10-27T19:54:23Z | delivered-reachable'
+ROW_21='a2bb3c4d5e6f70811 | ops reads | /w/graph-s320-story-2-1/_bmad-output/implementation-artifacts/s320/dev-report-story-2-1.md | 2026-10-27T19:54:23Z | in-flight'
 ROW_ROLE='ae0266c9c421f266a | code-reviewer gate 1 story 1.3 part 1/4 | /w/shards/1.md | 2026-10-27T21:14:47Z | in-flight'
 ROW_130='ae0266c9c421f266a | code-reviewer gate 1 story 1.30 part 1/4 | /w/shards/1.md | 2026-10-27T21:14:47Z | in-flight'
 HOLD_KEY="- held: story-320-4 until the 2.1 tolerance amendment lands since $((NOW - 600))"
 
 RC=""; OUT=""
 drive() { OUT="$(AI_DLC_PROJECT_ROOT="$2" vhs_drive --root "$2" 2>&1)"; RC=$?; }
+le() { OUT="$(AI_DLC_PROJECT_ROOT="$1" bash "$SS" list-edges "${@:2}" --root "$1" 2>&1)"; RC=$?; }
 has() { grep -qxF -- "$1" <<<"$OUT"; }
 # su_drive <validator path> <world>: snapshot-update.sh (in process) writes one
 # --activity line into the world's snapshot (the sub-step site's story-transition write)
@@ -250,9 +266,47 @@ arm() {
     u3)  gworld "$w" && pred "$w" 1-3 \
            && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)"$'\n'"$(held_on 2.1 'the gas probe passes')" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
-    u4)  gworld "$w" && pred "$w" 1-3 && rm "$w/.git/ai-dlc/stories/s320-1-3" \
-           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+    u4)  gworld "$w" && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)"$'\n'"$(held_on story-320-3 'the gas probe passes')" "" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && has 'edges: PENDING -- no story declares needs_tip' && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" \
+           && ! grep -q 'HOLD-UNEVALUABLE\|^UNBLOCKED' <<<"$OUT" ;;
+    u4r) gworld "$w" && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)"$'\n'"$(held_on story-320-3 'the gas probe passes')" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 no dispatch record at ' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u4n) gworld "$w" && pred "$w" 1-3 && grep -v '^deliverable:' "$w/.git/ai-dlc/stories/s320-1-3" > "$w/rec.tmp" && mv "$w/rec.tmp" "$w/.git/ai-dlc/stories/s320-1-3" \
+           && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* carries no deliverable: line' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    e1)  cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'MISSING-HOLD story-320-4 story-320-3' \
+           && has "  run: bash scripts/ai-dlc/snapshot-update.sh --open-item 'held: story-320-4 until $T13 since $NOW'" \
+           && ! has 'edges: PENDING -- no story declares needs_tip' ;;
+    e1n) cp -R "$WORK/ew-base" "$w" && mkdir -p "$w/.git/ai-dlc/stories" && printf 'dispatch: %s\n' "$(world_git -C "$w" rev-parse main)" > "$w/.git/ai-dlc/stories/s320-2-1" \
+           && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' && ! grep -q 'MISSING-HOLD' <<<"$OUT" ;;
+    e1r) cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV"$'\n'"$ROW_21" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' && ! grep -q 'MISSING-HOLD' <<<"$OUT" ;;
+    e1h) cp -R "$WORK/ew-base" "$w" && snap "$w" "$(held_on story-320-4 "$T13")"$'\n'"$(held_on story-320-3 'the gas probe passes')" "" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' \
+           && ! grep -q 'MISSING-HOLD\|UNDECLARED-HOLD\|HOLD-UNEVALUABLE' <<<"$OUT" ;;
+    e6)  OUT=""; RC=1; cp -R "$WORK/ew-base" "$w" && mkdir -p "$w/scripts/ai-dlc" && cp "${SU%/*}"/*.sh "$w/scripts/ai-dlc/" && snap "$w" "$(held_on story-320-3 'the gas probe passes')" "" && le "$w" --holds && [ "$RC" = 0 ] \
+           && ( cd "$w" && AI_DLC_PROJECT_ROOT="$w" eval "$OUT" ) > "$WORK/e6.run" 2>&1 \
+           && grep -qxF -- "- held: story-320-4 until $T13 since $NOW" "$w/_bmad-output/pipeline-snapshot.md" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && ! grep -q 'MISSING-HOLD' <<<"$OUT" && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
+    e2)  cp -R "$WORK/ew-base" "$w" && snap "$w" "$(held_on story-320-4 "$T13")"$'\n'"$(held_on story-320-4 dev/sprint-320/story-1-1)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNDECLARED-HOLD story-320-4 dev/sprint-320/story-1-1' \
+           && has "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item 'held: story-320-4 until dev/sprint-320/story-1-1 since '" \
+           && ! grep -q 'UNDECLARED-HOLD story-320-4 dev/sprint-320/story-1-3' <<<"$OUT" ;;
+    e2x) cp -R "$WORK/ew-base" "$w" && snap "$w" "$(held_on story-320-4 "$T13")"$'\n'"$(held_on story-320-4 dev/sprint-319/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNDECLARED-HOLD story-320-4 dev/sprint-319/story-1-3' \
+           && has "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item 'held: story-320-4 until dev/sprint-319/story-1-3 since '" ;;
+    e3)  cp -R "$WORK/ew-none" "$w" && snap "$w" "$HOLD_KEY" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && has 'edges: PENDING -- no story declares needs_tip' && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
+    e4)  cp -R "$WORK/ew-two" "$w" && snap "$w" "$(held_on story-320-4 'the gas probe passes')"$'\n'"$(held_on story-320-5 "$T13")"$'\n'"$(held_on story-320-3 'the gas probe passes')" "" && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 4 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' \
+           && ! grep -q 'MISSING-HOLD\|UNDECLARED-HOLD' <<<"$OUT" ;;
+    e4n) cp -R "$WORK/ew-two" "$w" && snap "$w" "$(held_on story-320-4 'the gas probe passes')" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'MISSING-HOLD story-320-5 story-320-3' ;;
+    e5)  ewld "$w" $'needs_tip:\n  - 1.3' && snap "$w" "$HOLD_KEY" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && [[ "$(last_finding)" == 'EDGE-INVALID story-320-4: needs_tip in story-2-1-read-one-active-position.md is not one single-line'* ]] \
+           && grep -q '^held-stories: FAIL' <<<"$OUT" ;;
     u5)  gworld "$w" && pred "$w" 1-3 && pred "$w" 1-1 \
            && snap "$w" "$(held_on 2.1 'dev/sprint-320/story-1-3, dev/sprint-320/story-1-1')" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'NEEDS-MERGE story-320-4 (2.1) dev/sprint-320/story-1-3,dev/sprint-320/story-1-1' && ! grep -q 'dispatch-story' <<<"$OUT" ;;
@@ -288,6 +342,8 @@ arm() {
   esac
 }
 
+ewld "$WORK/ew-base" 'needs_tip: [1.3]' && ewld "$WORK/ew-none" '' && ewld "$WORK/ew-two" '' 'needs_tip: [story-320-3]' \
+  || { echo "FIXTURE BROKEN: cannot build the edge worlds" >&2; exit 2; }
 echo "held-stories:"
 echo "  subject: $VAL"
 
@@ -309,7 +365,9 @@ for spec in \
   "u1|a content hold whose predecessor's deliverable is on disk only, untracked, prints UNBLOCKED and its two commands" \
   "u2|a content hold (s<N>-<e>-<i> id) whose deliverable is committed at the tip, worktree removed, prints UNBLOCKED" \
   "u3|the u1 world with a second, free-text hold on the story is not UNBLOCKED" \
-  "u4|a content hold whose predecessor has no dispatch record is HOLD-UNEVALUABLE" \
+  "u4|a content hold on a predecessor that is itself held, pre-dispatch, with no row and no record reads not met, silently: PENDING and OK, no HOLD-UNEVALUABLE" \
+  "u4r|the same predecessor named by an In-Flight row and still without a record is HOLD-UNEVALUABLE no dispatch record" \
+  "u4n|a content hold whose predecessor is dispatched but whose record has no deliverable line is still HOLD-UNEVALUABLE" \
   "u5|two met predecessors with non-nested tips print NEEDS-MERGE and no dispatch command" \
   "u5n|two met predecessors, one tip containing the other, print UNBLOCKED based on the containing tip" \
   "u6|a draft story at implementation.md with no hold and no row is UNACCOUNTED" \
@@ -319,6 +377,17 @@ for spec in \
   "u7|a hold on story-1-1 is not met by a met story-1-10 beside an unmet story-1-1" \
   "u8|a predecessor worktree with a tracked modification is not met" \
   "u9|a hold whose id resolves to no story is MALFORMED-HOLD" \
+  "e1|a story declaring needs_tip [1.3] with no dispatch record and no hold reports MISSING-HOLD and the list-edges --holds line as its run: remedy" \
+  "e1n|the same story with a dispatch record is quiet" \
+  "e1r|the same story named by an In-Flight row is quiet" \
+  "e1h|the same story with the matching token hold is quiet" \
+  "e6|in a consumer-layout world (engine at scripts/ai-dlc/) the --holds line runs as printed from the root, lands its hold in Open Items and clears MISSING-HOLD" \
+  "e2|a token hold naming a predecessor the story does not declare reports UNDECLARED-HOLD with its --close-item remedy; the declared token beside it does not" \
+  "e2x|a token hold on another sprint's branch (dev/sprint-319/story-1-3) reports UNDECLARED-HOLD" \
+  "e3|a sprint where no story declares needs_tip prints the PENDING line and the OK banner" \
+  "e4|a free-text hold on a story without an edge is quiet beside a declared token hold on another" \
+  "e4n|the same sprint with story 2.2 declaring needs_tip and no hold reports MISSING-HOLD story-320-5" \
+  "e5|a block-sequence needs_tip key reports EDGE-INVALID last, under exit 1, never exit 2" \
   "u10|a hold on another sprint's branch prints the dispatch name from the held story's own sprint (s320-2-1)"; do
   n="${spec%%|*}"; msg="${spec#*|}"
   if arm "$VAL" "$n" ship; then ok "$n: $msg"; eval "A_$n=1"
@@ -336,6 +405,25 @@ w="$WORK/h5-noyaml"; world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV
 rm "$w/_bmad-output/implementation-artifacts/sprint-status.yaml"
 drive "$VAL" "$w"
 [ "$RC" = 2 ] && grep -q 'list-stories exited 2' <<<"$OUT" && ok "h5: list-stories unevaluable (no yaml) is exit 2" || bad "h5: no yaml rc=$RC $OUT"
+
+# l-arms: sprint-status.sh list-edges, through the shim's in-process entry. Each refusal is exit 2 with ONE stderr line naming its
+# reason; the allow twin is the declared edge, which prints its line and exits 0.
+refuse() { # <id> <world> <reason text after the UNEVALUABLE prefix>
+  le "$2"
+  if [ "$RC" = 2 ] && [ "$OUT" = "sprint-status: list-edges UNEVALUABLE — $3" ]; then ok "$1: list-edges refuses with exit 2 and its reason"
+  else bad "$1: list-edges rc=$RC out=$OUT"; fi
+}
+SF=story-2-1-read-one-active-position.md
+ewld "$WORK/l-unres" 'needs_tip: [9.9]'; refuse l1 "$WORK/l-unres" "story-320-4: needs_tip names '9.9', which resolves to no story of the sprint"
+ewld "$WORK/l-self" 'needs_tip: [2.1]'; refuse l2 "$WORK/l-self" "story-320-4: needs_tip names itself ('2.1')"
+ewld "$WORK/l-cyc" 'needs_tip: [2.2]' 'needs_tip: [2.1]'; refuse l3 "$WORK/l-cyc" "needs_tip edges form a cycle: story-320-4 -> story-320-5 -> story-320-4"
+ewld "$WORK/l-blk" $'needs_tip:\n  - 1.3'; refuse l4 "$WORK/l-blk" "story-320-4: needs_tip in $SF is not one single-line \`[..]\` list (a block sequence is refused, never read as no edge): \`(empty value)\`"
+le "$WORK/ew-base"; EV="$(printf 'story-320-4\tstory-320-3\t%s' "$T13")"
+[ "$RC" = 0 ] && [ "$OUT" = "$EV" ] && ok "l5: list-edges prints <key> TAB <pred key> TAB <token> for the declared edge" || bad "l5: list-edges rc=$RC out=$OUT"
+le "$WORK/ew-base" --holds
+[ "$RC" = 0 ] && [ "$OUT" = "bash scripts/ai-dlc/snapshot-update.sh --open-item 'held: story-320-4 until $T13 since $NOW'" ] && ok "l6: list-edges --holds prints the exact open-item line stamped with AI_DLC_NOW" || bad "l6: list-edges --holds rc=$RC out=$OUT"
+le "$WORK/ew-none"
+[ "$RC" = 0 ] && [ -z "$OUT" ] && ! [ "$(le "$WORK/l-unres"; echo "$RC")" = 0 ] && ok "l7: a sprint with no needs_tip key lists nothing and exits 0, where l1 exits 2" || bad "l7: list-edges rc=$RC out=$OUT"
 
 # --- S-arms: the two prose carriers this validator relies on ----------------
 # Each resolves its subject in both layouts and first proves its section was found, so a moved
@@ -358,6 +446,17 @@ else
   elif grep -qF 'state below, \`held:\`, and' <<<"$VT"; then
     ok "S2: ai-dlc-recover.sh's verification turn names every held: Open Item"
   else bad "S2: ai-dlc-recover.sh's verification turn no longer names the held: Open Items"; fi
+fi
+ROUTE_MD=""
+for f in "$ROOT/core/skills/ai-dlc/steps/route.md" "$ROOT/.claude/skills/ai-dlc/steps/route.md"; do [ -f "$f" ] && { ROUTE_MD="$f"; break; }; done
+if [ -z "$ROUTE_MD" ]; then bad "FIXTURE BROKEN: route.md not found in either layout"
+else
+  printf 'HERMETIC-CONSUMED %s\n' "$ROUTE_MD"
+  RB="$(awk '/^   - Holds come only/ { on = 1; print; next } on && /^   - / { exit } on { print }' "$ROUTE_MD" | tr -s ' \n' '  ')"
+  if [ -z "$RB" ]; then bad "FIXTURE BROKEN: route.md has no 'Holds come only' resume bullet"
+  elif grep -qF 'Holds come only from the committed `held:` Open Items, never from story prose; run `scripts/ai-dlc/validate-held-stories.sh`, dispatch each UNBLOCKED story it prints and run each `run:` line it prints.' <<<"$RB"; then
+    ok "S3: route.md's resume step runs validate-held-stories.sh, dispatches each UNBLOCKED story and runs each printed run: line"
+  else bad "S3: route.md's resume bullet no longer carries the held-stories sentence: $RB"; fi
 fi
 
 # --- the cli cells (cells.decl): each program run as a PROGRAM once per distinct CLI outcome ----------------------

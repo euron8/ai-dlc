@@ -57,7 +57,9 @@ When a step file says "run sub-step snapshot update", execute:
    On an UNBLOCKED, run the commands printed under it, in order, in the same
    turn. Decide each HOLD-UNEVALUABLE by hand and merge the branches of each
    NEEDS-MERGE before dispatching. Content holds, MET and these findings are
-   defined in the validator's header.
+   defined in the validator's header. Holds come only from the committed
+   `held:` lines, never from story prose; dispatch each UNBLOCKED and run each
+   `run:` line printed under a MISSING-HOLD or UNDECLARED-HOLD.
 3. Reconcile **In-Flight Teammates** (`agent name | role | deliverable
    path | dispatched-at | status`).
    In-Flight Teammates rows are written by the ai-dlc-inflight-row hook; the lead never adds one by Edit or Write.

@@ -234,6 +234,14 @@ whose every predecessor is met as UNBLOCKED, with its dispatch and close
 commands, at the next `--activity` call (every story-transition /
 snapshot-update with --activity).
 
+The wave plan's holds for `needs_tip` edges are the lines printed by
+`scripts/ai-dlc/sprint-status.sh list-edges --holds`, run as printed (each line
+carries `bash scripts/ai-dlc/snapshot-update.sh ...`) and never retyped. Merge-order and gate-ancestry edges go in the wave plan's Land
+order section. Close a hand-written hold for an edge that has a rendered one.
+`validate-held-stories.sh` reports MISSING-HOLD, UNDECLARED-HOLD and
+EDGE-INVALID against the grammar in its header; run the `run:` line it prints
+under the first two.
+
 **Minimum mechanism (Rule 26(c)) — the wave-DAG planning output.**
 Failure caught: silent over-serialization — stories queued behind a chain
 they share no content dependency with, or behind a predecessor's merge and

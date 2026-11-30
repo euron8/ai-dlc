@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1303.0] - 2026-11-30
+
+### A story can declare that it reads a predecessor's output, and the held-story check prints and verifies the matching hold (BL-1186, item 1b)
+
+- A story's frontmatter takes an optional `needs_tip: [<story>, ...]` for a content edge: its gate 1 reads the named story's output, so it is dispatched from that story's dev-branch tip. `sprint-status.sh list-edges` prints each declared edge with the predecessor's branch token and refuses a name that resolves to no story, a self-edge, a cycle or a block-list key; `list-edges --holds` prints the exact `snapshot-update.sh --open-item` hold lines, which the lead runs and never retypes.
+- `validate-held-stories.sh` adds `MISSING-HOLD` (a declared edge with no token hold on a story not yet dispatched), `UNDECLARED-HOLD` (a token hold with no declared edge) and `EDGE-INVALID`, each with its remedy `run:` line. A sprint that declares nothing reads `edges: PENDING -- no story declares needs_tip`. The FAIL banner line the validator prints on every FAIL is extended to name the new findings. A content hold whose predecessor is itself not yet dispatched, with no dispatch record and no In-Flight row, now reads as not met, silently, where it printed `HOLD-UNEVALUABLE`; a predecessor an In-Flight row names keeps `HOLD-UNEVALUABLE`. For the lead: a content edge the plan only wrote as prose can no longer be carried out of planning without its hold.
+- The stories step names the kinds of edge (content writes `needs_tip`; merge-order and ancestry checked at a gate go in the wave plan's Land order; none writes nothing), the wave-plan rule says holds are the rendered lines, and the resume rule (holds come only from the committed `held:` lines; dispatch each UNBLOCKED) is in the route step and the gate-procedures join paragraph.
+- Action for consumers: engine scripts and step prose change; no setting is required. A sprint that adopts no `needs_tip` sees one new PENDING line; every FAIL also prints the extended banner line, and the chain rule above changes one HOLD-UNEVALUABLE case to silent.
+- Partial: BL-1186 stays open; its outcome line is read on the first complete sprint that runs this release.
+- Not built: exit-set lines, inert (implementation.md:741-742); enforced at --activity.
+- The resume rule is carried in the route step's resume branch and the gate-procedures join paragraph, with a pointer sentence in `ai-dlc-recover.sh`.
+
 ## [0.1302.0] - 2026-11-30
 
 ### A gate re-adjudication judges again only the checks whose inputs changed (BL-819)

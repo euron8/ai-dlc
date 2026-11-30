@@ -20,3 +20,4 @@ core/hooks/ai-dlc-window.sh
 core/scripts/validate-adversarial-convergence.sh
 core/scripts/validate-snapshot-conservation.sh
 core/scripts/wait-for-deliverable.sh
+core/skills/ai-dlc/steps/route.md

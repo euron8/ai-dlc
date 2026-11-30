@@ -93,6 +93,9 @@ previous session.
      --row-delete <agent>` per row, having carried anything they tell you
      into Recent Activity or Open Items with `--activity` or `--open-item`. They are a handoff RECORD with a
      reader, not permanent history, and nothing else ever removes them.)
+   - Holds come only from the committed `held:` Open Items, never from story
+     prose; run `scripts/ai-dlc/validate-held-stories.sh`, dispatch each
+     UNBLOCKED story it prints and run each `run:` line it prints.
    - Skip the rest of this routing sequence. Steps 1–6 are for fresh
      pipeline starts; on resume they would misclassify the input and
      overwrite the snapshot.

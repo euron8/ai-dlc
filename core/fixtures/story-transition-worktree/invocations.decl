@@ -1,7 +1,7 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3/J6 output).
-49 *
+54 *
 10 core/scripts/story-transition.sh
-18 core/scripts/sprint-status.sh
+23 core/scripts/sprint-status.sh
 5 core/scripts/snapshot-update.sh
 10 core/scripts/validate-artifact-budget.sh
 5 core/scripts/validate-held-stories.sh
