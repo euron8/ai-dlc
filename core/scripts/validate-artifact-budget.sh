@@ -197,8 +197,8 @@ while [ $# -gt 0 ]; do
     --stamps-only)    STAMPS_ONLY="${2:-}"; shift 2 ;;
     --payload)        PAYLOAD_FILE="${2:-}"; shift 2 ;;
     # --measure <file>: print this validator's own token figure for <file> and the snapshot
-    # budget and ceiling, as one line `tokens=N budget=B ceiling=C`; snapshot-update.sh
-    # enforces the ceiling at write from it. Exit 0, or 2 on an unreadable file.
+    # budget, bytes-per-token and ceiling, as one line `tokens=N budget=B bpt=P ceiling=C` (ceiling last); snapshot-update.sh
+    # enforces the budget at write from it. Exit 0, or 2 on an unreadable file.
     --measure)        MEASURE="${2:-}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -1486,7 +1486,7 @@ if [ -n "$MEASURE" ]; then
   [ -f "$MEASURE" ] && [ -r "$MEASURE" ] || { echo "FAIL: --measure: '$MEASURE' is not a readable file" >&2; exit 2; }
   _mb="$(printf '%s\n' "$BUDGETS" | grep '^pipeline-snapshot.md|' | cut -d'|' -f2)"
   _mo="$(env_override pipeline-snapshot.md)"; [ -z "$_mo" ] || _mb="$_mo"
-  printf 'tokens=%s budget=%s ceiling=%s\n' "$(( $(wc -c < "$MEASURE" | tr -d ' ') / BPT ))" "$_mb" "$(( _mb + (_mb * GRACE_PCT / 100) ))"
+  printf 'tokens=%s budget=%s bpt=%s ceiling=%s\n' "$(( $(wc -c < "$MEASURE" | tr -d ' ') / BPT ))" "$_mb" "$BPT" "$(( _mb + (_mb * GRACE_PCT / 100) ))"
   exit 0
 fi
 

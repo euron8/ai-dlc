@@ -606,7 +606,7 @@ def snapshot_apply(root, snapshot, gate_label, ts, step, nonce):
     rc, out = run(["bash", su, "--snapshot", snapshot, "--gate-passed", gate_label, nonce, ts, step], cwd=root)
     msg = out.strip()[:300]
     if rc != 0 and "REFUSED by the budget" in out:
-        msg += " -- trim the snapshot with snapshot-update.sh --move-to-history, then re-run close"
+        msg += " -- moving every movable stamped Recent Activity entry would not bring the snapshot under the ceiling, and nothing was written; trim other sections with --move-to-history, then re-run close"
     return rc, msg
 
 
