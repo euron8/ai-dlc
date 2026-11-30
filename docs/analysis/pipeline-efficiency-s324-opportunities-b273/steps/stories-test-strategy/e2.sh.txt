@@ -1,0 +1,4 @@
+cd /Users/n8/git/graph
+git ls-tree -r --name-only c3e9dadf0 | grep -i -E 's324|sprint-324' | grep -i -E 'stor|strateg|round|test-strat' | grep -v -E '^_bmad-output/implementation-artifacts/s324/(dev|closing|gate)' | head -150 > /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy/e2.out
+git ls-tree -r --name-only c3e9dadf0 | grep -c -i s324
+git ls-tree -d --name-only c3e9dadf0:_bmad-output/planning-artifacts | head -40

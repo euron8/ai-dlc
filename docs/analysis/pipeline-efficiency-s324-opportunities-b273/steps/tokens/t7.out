@@ -1,0 +1,6 @@
+s323: calls that rewrote ~whole context after a >300 s gap: 63, 11.3M cw tokens, excess over a cache read $38.7 (5m rate); premium if ALL writes were 1h-tier: +$249.8; net of 1h tier = $+211.1  roles [('dev', 22), ('dev-escalated', 18), ('qa', 7), ('general-purpose', 6)]
+   same role+description started <10 min after another: 3 spawns $1.4; examples [('qa', 'qa 14 seat'), ('qa', 'qa 12 seat'), ('qa', 'qa 13 seat')]
+   spawns with <=3 calls: 21 $0.7; by role [('tea', 14), ('dev', 2), ('web-fetch', 2), ('qa', 1)]
+s324: calls that rewrote ~whole context after a >300 s gap: 50, 7.6M cw tokens, excess over a cache read $27.5 (5m rate); premium if ALL writes were 1h-tier: +$264.3; net of 1h tier = $+236.8  roles [('dev', 15), ('dev-escalated', 12), ('adversary', 7), ('remediator', 4)]
+   same role+description started <10 min after another: 0 spawns $0.0; examples []
+   spawns with <=3 calls: 7 $0.9; by role [('qa', 2), ('remediator', 2), ('pm', 1), ('dev', 1)]

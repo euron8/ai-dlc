@@ -1,0 +1,46 @@
+== ARCHITECTURE-SPINE-adversarial-p1 bytes=   73508 lines=     641
+24:Verdict basis: 0 CRITICAL, 1 derived (blocking) MAJOR, which is under the ceiling of 3. F-1 is a one-sentence correction the lead can make outside the cycle, and I cannot name anything a further pass would close that this one did not. So the verdict is MET. My span is lines 1-59: the frontmatter, the mapping paragraph, `## Design Paradigm` with its flowchart, `## Inherited Invariants`, and the `## Invariants & Rules` heading.
+329:Verdict basis: 0 CRITICAL, 2 MAJOR of which 1 is underived only, so 1 blocking MAJOR, under the ceiling of 3. F-1 is a defect in the elicitation's repair of its own F-1 (the opposite window that repair opens). It is not a re-opening of that CRITICAL: the silent no-op revocation it closed stays closed.
+461:Verdict basis: 0 CRITICAL, 1 blocking MAJOR (shown false, not underived), at or below the exit ceiling of 3. F-1 is a one-sentence derivation repair the lead can make out of band; another pass is not needed to close it. Span reviewed: `ARCHITECTURE-SPINE.md` lines 218-515 (`## Evidence`), against the whole document for context.
+533:Blocking status: this does not block this shard's verdict, and it is not counted in any field. It does need a lead decision before FR-S324-9's deletion gate is relied on. Either the stored-file gate tells an operator-written value from a written-back default (for example, the Base gate requires the three leaves to differ from the Polygon `_DEFAULTS` values), or the spine records the limitation. This shard raises no finding on it because the text is outside its span.
+636:findings_critical: 2
+637:findings_critical_prior_scope: 0
+638:findings_major: 9
+639:findings_major_underived: 1
+640:findings_minor: 14
+641:verdict: EXIT_CONDITION_NOT_MET
+32
+== ARCHITECTURE-SPINE-adversarial-p2 bytes=   68441 lines=     596
+23:Verdict basis: 0 CRITICAL (0 in prior scope, so no divergence) and 1 derived, blocking MAJOR, which is under the ceiling of 3. F-1 is a flowchart-label correction that the lead can make outside the cycle. No further pass is needed to close it, so the verdict is MET. All four pass-1 findings in this span are repaired (see "Pass-1 repair verification").
+588:findings_critical: 3
+589:findings_critical_prior_scope: 0
+590:findings_major: 6
+591:findings_major_underived: 0
+592:findings_major_repair_introduced: 0
+593:findings_major_unjoined: 6
+594:findings_minor: 5
+596:verdict: EXIT_CONDITION_NOT_MET
+21
+== ARCHITECTURE-SPINE-adversarial-p3 bytes=   57202 lines=     512
+23:Verdict basis: 0 CRITICAL (0 of them in prior scope, so there is no divergence), 0 MAJOR and 0 MINOR. The one pass-2 finding in this span (p2 1.md#F-1) is repaired, and the repair introduced no new defect in lines 1-60. The verdict is MET.
+503:findings_critical: 2
+504:findings_critical_prior_scope: 2
+505:findings_major: 2
+506:findings_major_underived: 1
+507:findings_major_repair_introduced: 2
+508:findings_major_unjoined: 0
+510:findings_minor: 1
+512:verdict: EXIT_CONDITION_NOT_MET
+12
+== ARCHITECTURE-SPINE-adversarial-p4 bytes=   44440 lines=     401
+392:findings_critical: 0
+393:findings_critical_prior_scope: 0
+394:findings_major: 0
+395:findings_major_underived: 0
+396:findings_major_repair_introduced: 0
+397:findings_major_unjoined: 0
+398:findings_minor: 0
+401:verdict: EXIT_CONDITION_MET
+5
+== ARCHITECTURE-SPINE-elicitation-repair-p1 bytes=   40423 lines=     625
+44

@@ -1,0 +1,12 @@
+1 retro-open + HARD_BLOCK + manual carry             wall  22.2 min calls  15 err  1 advisor 0 reread 2 tooldur 1.8
+2 gather+party seats (3) in parallel                 wall   9.4 min calls  14 err  3 advisor 0 reread 2 tooldur 1.1
+3 draft shard + retro doc write                      wall  10.2 min calls   9 err  0 advisor 0 reread 0 tooldur 1.4
+4 dispositions, improvements, rule audit, commits    wall   3.2 min calls  26 err  0 advisor 0 reread 0 tooldur 0.3
+5 5c prep: advisor, validators, sprint-status close  wall   5.4 min calls  27 err  0 advisor 2 reread 1 tooldur 1.3
+6 5c arms loop (citation repair) until adjudicator   wall  44.6 min calls  67 err  3 advisor 3 reread 3 tooldur 10.9
+7 adjudicator x4 + Check 9 operator ask              wall  23.4 min calls  39 err  2 advisor 1 reread 9 tooldur 5.6
+8 lead gate checks + gate entry + close              wall   9.4 min calls  40 err  2 advisor 3 reread 6 tooldur 4.7
+9 6a commit + push1 + PR + push2                     wall   6.1 min calls  23 err  1 advisor 4 reread 1 tooldur 4.0
+10 commentary pause (operator)                       wall  56.8 min calls   1 err  0 advisor 0 reread 0 tooldur 0.0
+11 merge + land + finish + 7b/7d                     wall  10.4 min calls  65 err  3 advisor 1 reread 8 tooldur 1.9
+TOTAL wall 201.2 min calls 326

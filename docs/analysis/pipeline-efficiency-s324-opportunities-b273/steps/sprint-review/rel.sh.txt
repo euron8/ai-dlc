@@ -1,0 +1,20 @@
+#!/bin/bash
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 2
+S=core/skills/ai-dlc/steps/sprint-review.md
+q() { # label, pickaxe string, path
+  echo "## $1"
+  git log --format='%h %cI %s' -S"$2" --reverse origin/main -- $3 | cut -c1-170 | head -6
+}
+q "seats script mention in step" "sprint-review-seats.sh" "$S"
+q "seats script file added" "REDISPATCH" "core/scripts"
+q "integration-check in step" "sprint-integration-check" "$S"
+q "integration-check script file" "LOST-LINE" "core/scripts"
+q "integration at implementation close" "sprint-integration-check" "core/skills/ai-dlc/steps/implementation.md"
+q "one adversary pass per tree" "One adversary pass runs per composed tree" "$S"
+q "no AskUserQuestion except scope" "issues no" "$S"
+q "pre-staging rule removed?" "Sprint-Overall PR Incremental" "$S"
+q "sprint-review-next deleted" "sprint-review-next" "core/skills/ai-dlc/steps"
+echo "## next file in 0.1174.0 tree?"; git ls-tree -r --name-only origin/main -- core/skills/ai-dlc/steps | grep -c 'sprint-review-next'
+echo "## control: sprint-review.md present"; git ls-tree -r --name-only origin/main -- core/skills/ai-dlc/steps | grep -c 'steps/sprint-review.md'
+echo "## verdict grammar script"
+git log --format='%h %cI %s' --reverse origin/main -i --grep='verdict-line' | cut -c1-170 | head -8

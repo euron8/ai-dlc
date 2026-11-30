@@ -1,0 +1,6 @@
+core/skills/ai-dlc/rule-bodies/rule-8.md:15:| `full` | ≥3 stories touching service code paths | Party Mode → Advanced Elicitation → Adversarial Review |
+core/skills/ai-dlc/rule-bodies/rule-8.md:16:| `standard` | 1-2 stories touching service code paths | Party Mode → Adversarial Review |
+core/skills/ai-dlc/rule-bodies/rule-8.md:17:| `carry-over-single` | carry-over variant with ≤2 stories touching service code paths | Party Mode → Adversarial Review |
+core/skills/ai-dlc/steps/route-fresh-start.md:273:- `full` — ≥3 stories touching service code paths
+core/skills/ai-dlc/steps/route-fresh-start.md:274:- `standard` — 1-2 stories touching service code paths
+1

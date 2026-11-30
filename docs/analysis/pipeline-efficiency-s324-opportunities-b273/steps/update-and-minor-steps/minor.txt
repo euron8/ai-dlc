@@ -1,0 +1,9 @@
+317 {'implementation': (69, 17), 'discovery': (1, 1)}
+318 {'implementation': (95, 9), 'artifact-consolidation': (9, 2), 'discovery': (2, 1), 'bug-investigation': (1, 1)}
+319 {'implementation': (101, 16), 'discovery': (4, 3), 'bug-investigation': (8, 3)}
+320 {'implementation': (220, 18), 'discovery': (1, 1), 'doc-reconciliation': (2, 1)}
+321 {'implementation': (95, 17), 'discovery': (4, 2), 'bug-investigation': (2, 1)}
+322 {'implementation': (107, 9), 'bug-investigation': (28, 4), 'discovery': (2, 1)}
+323 {'implementation': (181, 7), 'discovery': (6, 3), 'bug-investigation': (3, 1)}
+324 {'discovery': (7, 4), 'implementation': (415, 22), 'bug-investigation': (3, 3), 'artifact-consolidation': (1, 1)}
+sprints with no hits at all: []

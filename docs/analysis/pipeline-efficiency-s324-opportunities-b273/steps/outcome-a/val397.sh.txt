@@ -1,0 +1,12 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+W=/Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/s323-outcomes-b261/bl397-bl398
+G=/Users/n8/git/graph
+X=4a66b7ce2
+IA=_bmad-output/implementation-artifacts
+{
+ echo "## story_count"; python3 -I $W/bl397/story_count.py $G $X 324=$IA/sprint-status.yaml 323=$IA/s323/sprint-status.yaml 322=$IA/s322/sprint-status.yaml; echo "exit $?"
+ echo "## precondition_rejects"; python3 -I $W/bl397/precondition_rejects.py $G $X 321 322 323 324; echo "exit $?"
+ echo "## handoff_runs"; python3 -I $W/bl397/handoff_runs.py $G $X; echo "exit $?"
+} > $D/val397.out 2>&1

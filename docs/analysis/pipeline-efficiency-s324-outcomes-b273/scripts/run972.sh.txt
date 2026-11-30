@@ -1,0 +1,9 @@
+#!/bin/bash
+# run972.sh: ask_split.py over the s324 reading extraction (controls print in the same invocation); also a plain-copy run on the old pin for s323 control
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+F="$S/ob-fork-a.1Yasu3"
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+python3 -I docs/analysis/pipeline-efficiency-s317-s322/scripts/ask_split.py "$S/out.efQCR6" > "$F/ask_split.s324.out" 2> "$F/ask_split.s324.err"
+echo "rc=$?"
+wc -l "$F/ask_split.s324.out" "$F/ask_split.s324.err"

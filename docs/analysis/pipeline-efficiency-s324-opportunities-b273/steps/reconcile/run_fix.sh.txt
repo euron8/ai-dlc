@@ -1,0 +1,32 @@
+#!/bin/bash
+# Counterfactual: SET_RE matches inside a quoted argument (a mention in --activity text) are not declarations.
+set -u
+R=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS
+cd "$R" || exit 2
+python3 -I - <<'EOF'
+R = '/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS/'
+s = open(R + 'extract_dump.py').read()
+old = '                for m in SET_RE.finditer(s): declare(step_name(m.group(1)))\n'
+assert s.count(old) == 1
+new = '                for m in SET_RE.finditer(s):\n                    if not _inq(s, m.start()): declare(step_name(m.group(1)))\n'
+fn = '''def _inq(s, pos):
+    q = None; i = 0
+    while i < pos:
+        ch = s[i]
+        if q is None:
+            if ch in "\\"'": q = ch
+            elif ch == "\\\\": i += 1
+        else:
+            if ch == "\\\\" and q == '"': i += 1
+            elif ch == q: q = None
+        i += 1
+    return q is not None
+
+class Rel:'''
+assert s.count('class Rel:') == 1
+s = s.replace(old, new).replace('class Rel:', fn, 1)
+open(R + 'extract_fix.py', 'w').write(s)
+EOF
+python3 -I -c "import ast,sys;ast.parse(open('$R/extract_fix.py').read())" || exit 3
+DN=$(mktemp -d "$R/dump_fix.XXXXXX"); echo "$DN" > "$R/dump_fix.path"
+EXTRACT_WIN_END=2026-11-29T22:00:00Z python3 -I "$R/extract_fix.py" "$DN" > "$DN/extract.log" 2>&1; echo "rc=$?" > "$DN/rc"

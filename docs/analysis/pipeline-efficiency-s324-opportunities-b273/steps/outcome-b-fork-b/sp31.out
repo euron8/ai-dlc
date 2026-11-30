@@ -1,0 +1,24 @@
+adversary 17 29.67 88.8
+analyst 2 1.08 3.8
+code-reviewer 17 6.19 26.6
+code-reviewer-escalated 12 38.8 128.3
+dev 17 33.01 555.0
+dev-escalated 13 155.29 865.8
+gate-adjudicator 3 1.56 7.9
+general-purpose 3 2.6 17.4
+ops 1 6.0 28.0
+pre-reviewer 19 3.78 8.0
+qa 38 24.12 142.1
+remediator 12 15.15 43.1
+--- story 3-1 spawns
+('2026-11-24T21:24:03.122Z', 'dev-escalated', 'opus', 16.38, 126.8, 'Dev story 3.1 editor')
+('2026-11-24T21:36:08.753Z', 'pre-reviewer', 'sonnet', 0.32, 0.7, 'Pre-review S324-3.1 diff')
+('2026-11-24T23:13:59.235Z', 'qa', 'sonnet', 0.35, 1.6, 'QA part 1 story 3-1')
+('2026-11-24T23:13:59.261Z', 'qa', 'sonnet', 0.44, 2.0, 'QA part 4 story 3-1')
+('2026-11-24T23:13:59.275Z', 'qa', 'sonnet', 0.34, 5.9, 'QA part 2 story 3-1')
+('2026-11-24T23:13:59.287Z', 'qa', 'sonnet', 0.2, 0.9, 'QA part 3 story 3-1')
+('2026-11-24T23:13:59.299Z', 'code-reviewer', 'sonnet', 0.2, 1.2, 'Gate-1 part 3 story 3-1')
+('2026-11-24T23:13:59.310Z', 'code-reviewer', 'sonnet', 0.32, 2.3, 'Gate-1 part 2 story 3-1')
+('2026-11-24T23:13:59.322Z', 'code-reviewer', 'sonnet', 0.41, 1.5, 'Gate-1 part 4 story 3-1')
+('2026-11-24T23:13:59.333Z', 'code-reviewer', 'sonnet', 0.32, 1.5, 'Gate-1 part 1 story 3-1')
+('2026-11-25T03:58:28.927Z', 'code-reviewer', 'sonnet', 0.2, 0.3, '3-1 closing writer')

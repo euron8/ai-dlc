@@ -1,0 +1,25 @@
+323 264 348.3
+    remediator       101 92.5
+    tea              20 49.2
+    sm               19 11.0
+    dev              19 11.3
+    adversary        67 127.3
+    general-purpose  10 20.3
+    architect        19 33.1
+    gate-adjudicator 8 2.8
+    analyst          1 0.7
+   by model {'sonnet': 138.7, 'opus': 209.7}
+324 488 496.3
+    dev              39 24.9
+    remediator       187 119.7
+    sm               38 9.7
+    architect        41 50.9
+    tea              39 50.9
+    general-purpose  5 7.1
+    pm               8 13.8
+    analyst          3 4.2
+    ops              1 0.7
+    adversary        117 208.7
+    gate-adjudicator 9 5.6
+    pre-reviewer     1 0.1
+   by model {'sonnet': 185.1, 'opus': 311.1}

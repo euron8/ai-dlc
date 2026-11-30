@@ -1,0 +1,10 @@
+#!/bin/bash
+# wakes2.sh : same counter, broadened target (any *repair*.md outside shards/), s319 vs s323 vs s324 in one invocation
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b.Am5o9R
+export WAKES_TGT='(?<![\w/-])((?:[\w./-]*/)?[\w.-]*repair[\w.-]*\.md)'
+for w in "s319 2026-10-14T22:21:28Z 2026-10-23T10:01:54Z" "s323 2026-11-12T13:45:38Z 2026-11-20T04:17:36Z" "s324 2026-11-20T04:17:36Z 2026-11-29T21:59:58Z"; do
+  set -- $w
+  echo "== $1"
+  python3 -I "$D/wakes.py" "$D/wakes.files" "$2" "$3" detail > "$D/w2.$1.out" 2>&1
+  /usr/bin/grep -E '^(TOTAL|[0-9a-f]{8} joins)' "$D/w2.$1.out" | tail -14
+done

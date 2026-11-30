@@ -1,0 +1,14 @@
+6c14d949 11-09T00:00 11-09T20:20 act389 calls 1540 mc 1618 cmp 13 asks 4 aw370 sp 121 push 4 pr 0 0 pull {} [] {'route': 9.4, 'carry-over-evaluation': 211.4, 'gate-validation[carry-over-evaluation]': 19.6, 'requirements': 138.7, 'handoff': 8.1}
+cc52f106 11-09T20:25 11-09T21:33 act51 calls 221 mc 219 cmp 2 asks 0 aw0 sp 2 push 4 pr 2 1 pull {} ['0.1036.0-reconcile'] {}
+80c96d42 11-09T21:36 11-09T22:42 act52 calls 187 mc 192 cmp 1 asks 2 aw10 sp 2 push 1 pr 0 0 pull {} [] {'route': 4.4, 'requirements': 40.2, 'handoff': 6.5}
+9a646a3b 11-09T23:17 11-10T13:00 act405 calls 1576 mc 1693 cmp 14 asks 3 aw42 sp 135 push 1 pr 0 0 pull {} [] {'route': 1.1, 'requirements': 107.5, 'gate-validation[requirements]': 24.2, 'gate-validation[architecture]': 53.8, 'architecture': 117.4, 'gate-validation[stories-test-strategy]': 3.4, 'stories-test-strategy': 89.6, 'handoff': 7.9}
+21371593 11-10T14:05 11-10T14:55 act29 calls 65 mc 73 cmp 0 asks 0 aw0 sp 0 push 3 pr 1 1 pull {} ['0.1044.0-reconcile'] {}
+fdc4249a 11-10T15:31 11-10T18:50 act174 calls 999 mc 1046 cmp 9 asks 1 aw2 sp 88 push 0 pr 0 0 pull {} [] {'route': 5.5, 'stories-test-strategy': 140.2, 'gate-validation[stories-test-strategy]': 21.5, 'gate-validation[implementation]': 1.2, 'implementation': 4.7}
+70fd1d6d 11-10T22:25 11-11T04:26 act227 calls 991 mc 1055 cmp 7 asks 3 aw97 sp 40 push 0 pr 0 0 pull {} [] {'route': 1.8, 'implementation': 158.8, 'bug-investigation': 8.6, 'gate-validation[implementation]': 55.9}
+6249c621 11-11T06:05 11-11T12:41 act295 calls 923 mc 1031 cmp 7 asks 5 aw13 sp 44 push 8 pr 0 0 pull {} [] {'route': 7.8, 'implementation': 127.4, 'bug-investigation': 57.5, 'handoff': 59.0, 'gate-validation[implementation]': 36.4, 'gate-validation[bug-investigation]': 6.1}
+9814c95c 11-11T12:47 11-11T15:07 act45 calls 154 mc 149 cmp 1 asks 2 aw23 sp 0 push 6 pr 1 1 pull {} ['0.1049.0-reconcile'] {}
+a63aa949 11-11T18:43 11-11T21:19 act35 calls 124 mc 130 cmp 1 asks 3 aw13 sp 0 push 7 pr 3 3 pull {} ['0.1049.0-reconcile', '0.1056.0-reconcile'] {}
+86e2b242 11-11T21:20 11-11T22:17 act21 calls 85 mc 94 cmp 1 asks 1 aw3 sp 0 push 3 pr 1 1 pull {} ['0.1058.0-reconcile', '0.1049.0-reconcile'] {}
+33355694 11-11T22:18 11-11T22:20 act3 calls 9 mc 10 cmp 0 asks 0 aw0 sp 0 push 0 pr 0 0 pull {} [] {}
+030d3ef9 11-11T22:20 11-11T23:11 act35 calls 140 mc 149 cmp 1 asks 0 aw0 sp 0 push 5 pr 1 1 pull {} ['0.1061.0-reconcile'] {}
+e444bf13 11-11T23:19 11-12T14:40 act595 calls 2531 mc 2669 cmp 21 asks 1 aw24 sp 90 push 19 pr 13 12 pull {} [] {'route': 18.3, 'implementation': 61.7, 'gate-validation[implementation]': 117.6, 'sprint-review': 68.0, 'gate-validation[sprint-review]': 18.4, 'gate-validation[deploy-validate]': 13.6, 'deploy-validate': 90.7, 'retro': 0.0, 'gate-validation[retro]': 26.9}

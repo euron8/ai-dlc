@@ -1,0 +1,25 @@
+#!/bin/bash
+# roll_seats.sh : roll.py patched for s324 (STORIES 324: 19, FALLBACK 324: 321) --seats over out.efQCR6; output in this dir
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D="$S/outcome-b.Am5o9R"
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+cp docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py "$D/roll_orig.py"
+python3 -I - "$D" <<'EOF'
+import sys
+D = sys.argv[1] + '/'
+s = open(D + 'roll_orig.py').read()
+a = 'FALLBACK = {314: 315, 322: 321, 323: 321}'
+b = 'STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18}'
+assert s.count(a) == 1 and s.count(b) == 1
+s = s.replace(a, 'FALLBACK = {314: 315, 322: 321, 323: 321, 324: 321}').replace(b, 'STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18, 324: 19}')
+open(D + 'roll_fb.py', 'w').write(s)
+EOF
+cp docs/analysis/pipeline-efficiency-s317-s320/scripts/*.py "$D/" 2>/dev/null
+cp "$D/roll_fb.py" "$D/roll.py"
+python3 -I "$D/roll.py" "$S/out.efQCR6" --seats > "$D/roll.seats.txt" 2> "$D/roll.seats.err"
+echo "rc=$?"
+python3 -I "$D/roll.py" "$S/out.efQCR6" > "$D/roll.plain.txt" 2>&1
+wc -l "$D/roll.seats.txt" "$D/roll.seats.err" "$D/roll.plain.txt"
+cmp "$D/roll.plain.txt" "$S/out.efQCR6/roll.txt" || echo "plain differs from roll.txt (expected: s324 token-eq now derived)"
+grep -c 's324' "$D/roll.seats.txt"

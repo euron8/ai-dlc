@@ -1,0 +1,5 @@
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-gate-validation.nYCs5I
+for s in 323 324; do
+echo "=== $s: gate-run/checkpoint/transition/gate-adjudication calls that were refused/denied/FAIL"
+/usr/bin/grep -E '^####|(ERR |REFUSED|FAIL|DENIED|HARD_BLOCK|rc=1|Exit code [12])' $D/gcalls$s.out | /usr/bin/grep -E '^####|gate-run\.sh|gate-checkpoint|gate-transition|gate-adjudication|verdict\.sh|gate-slice' | cut -c1-330
+done

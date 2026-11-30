@@ -1,0 +1,12 @@
+#!/bin/bash
+# tier2.sh: count `source: recommendation` Tier 2 entries in graph escalation files at the s324 close (read-only git show)
+F=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3
+G=/Users/n8/git/graph
+R=4a66b7ce2
+for f in docs/escalations/pending.md docs/escalations/pending-archive.md; do
+  git -C "$G" show "${R}:${f}" > "$F/$(basename $f).s324" 2> "$F/err.txt" || { echo "ABSENT $f"; continue; }
+  echo "$f bytes $(wc -c < $F/$(basename $f).s324) DECIDED_AUTONOMOUSLY=$(grep -c 'DECIDED_AUTONOMOUSLY' $F/$(basename $f).s324) source-recommendation=$(grep -c 'source: recommendation' $F/$(basename $f).s324) S324-lines=$(grep -c 'S324' $F/$(basename $f).s324)"
+done
+# control: the token must exist in the SKILL.md at that ref (the rule that tags them)
+git -C "$G" show "${R}:.claude/skills/ai-dlc/SKILL.md" 2>/dev/null | grep -c 'source: recommendation' | sed 's/^/SKILL.md source: recommendation occurrences: /'
+git -C "$G" ls-tree -r --name-only "$R" | grep -E 'SKILL.md$' | head -3

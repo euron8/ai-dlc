@@ -1,0 +1,16 @@
+LEAD pipeline s323: calls 11744 tokens 1.84B tokens/call 157K
+LEAD pipeline s324: calls 15372 tokens 3.35B tokens/call 218K
+HOOKS lead 323 KB 5941 [('UserPromptSubmit', 1858, 3727), ('SessionStart', 173, 1587), ('PostToolBatch', 599, 477), ('PreToolUse:Agent', 190, 61)]
+HOOKS lead 324 KB 5711 [('UserPromptSubmit', 1861, 3696), ('SessionStart', 157, 1142), ('PostToolBatch', 712, 600), ('PreToolUse:Bash', 109, 76)]
+HOOKS sub 323 KB 45 [('SessionStart', 4, 45), ('PostToolUse:Edit', 1, 0)]
+HOOKS sub 324 KB 142 [('SessionStart', 6, 71), ('PostToolUse:Read', 134, 55), ('PreToolUse:mcp__plugin_context-mode_context-mode__ctx_execute', 42, 16)]
+OPUS calls ('gate-validation', 'adversary') 287 923
+OPUS calls ('gate-validation', 'architect') 0 832
+OPUS calls ('gate-validation', 'code-reviewer-escalated') 988 481
+OPUS calls ('gate-validation', 'dev-escalated') 185 312
+OPUS calls ('gate-validation', 'ops') 0 252
+OPUS calls ('gate-validation', 'tea') 0 715
+OPUS calls ('implementation', 'adversary') 0 497
+OPUS calls ('implementation', 'code-reviewer-escalated') 171 765
+OPUS calls ('implementation', 'dev-escalated') 919 1903
+OPUS calls ('implementation', 'ops') 118 98

@@ -1,0 +1,145 @@
+--- engine versions over 11-09..11-20 on main
+2026-11-20T20:17:05-05:00 66cc68837 version: 0.1195.0
+2026-11-20T20:07:28-05:00 a0b2b1b8b version: 0.1194.0
+2026-11-20T19:58:34-05:00 63c4a2607 version: 0.1194.0
+2026-11-20T18:23:34-05:00 105ee8ae0 version: 0.1193.0
+2026-11-20T18:07:51-05:00 d476acf3c version: 0.1192.0
+2026-11-20T17:12:51-05:00 17731320e version: 0.1192.0
+2026-11-20T16:18:45-05:00 c8cc0464a version: 0.1191.0
+2026-11-20T16:01:11-05:00 dbda214b9 version: 0.1190.0
+2026-11-20T15:15:36-05:00 b54c9bde5 version: 0.1190.0
+2026-11-20T14:43:56-05:00 f0e5ad0a4 version: 0.1189.0
+2026-11-20T11:17:14-05:00 aef6f38d7 version: 0.1177.0
+2026-11-20T10:48:31-05:00 6baffe24a version: 0.1174.0
+2026-11-19T15:46:14-05:00 eabdc576e version: 0.1174.0
+2026-11-13T01:57:22-05:00 c8ab65397 version: 0.1101.0
+2026-11-12T23:37:51-05:00 c915745e6 version: 0.1096.0
+2026-11-12T20:18:22-05:00 f97d3ae80 version: 0.1066.0
+2026-11-12T20:01:13-05:00 b3dd21c94 version: 0.1061.0
+2026-11-12T02:39:38-05:00 e0ebaf019 version: 0.1061.0
+--- s324 planning artifacts
+_bmad-output/planning-artifacts/.artifact-writes.jsonl
+_bmad-output/planning-artifacts/.memlog.md
+_bmad-output/planning-artifacts/active-epics.md
+_bmad-output/planning-artifacts/architecture/architecture-graph-2026-08-19/.memlog.md
+_bmad-output/planning-artifacts/architecture/architecture-graph-2026-08-19/ARCHITECTURE-SPINE.md
+  ai-dlc/carry-over/base-capital-path
+  ai-dlc/carry-over/epic5-closeout
+  ai-dlc/carry-over/offramp-config-and-rewards
+  ai-dlc/carry-over/phase-316-rebalancer-repoint
+  ai-dlc/carry-over/s318-artifact-consolidation
+  ai-dlc/carry-over/s319-closeout-smoke-green
+  ai-dlc/carry-over/s323-per-chain-consolidation
+  ai-dlc/carry-over/telv3-base-completion-ff1-root-cause
+  ai-dlc/feature/per-chain-rebalancer-instances
+  ai-dlc/retro/sprint-315
+  ai-dlc/retro/sprint-316
+  ai-dlc/retro/sprint-317
+  ai-dlc/retro/sprint-318
+  ai-dlc/retro/sprint-324
+  ai-dlc/s318-sprint-review-fix
+  ai-dlc/s319/party-fix-a
+  ai-dlc/s319/party-fix-b
+  ai-dlc/s319/party-fix-c
+  chore/drop-project-context-mode-enable-20261120
+  dev/sprint-315/sprint-review-fix
+base-put-fired.md
+base-put-gaskeys-removed.md
+closing-1-1.md
+closing-1-2.md
+closing-1-4.md
+closing-2-1.md
+closing-2-2.md
+closing-3-2.md
+closing-4-1.md
+closing-5-1.md
+closing-5-6.md
+closing-5-9.md
+compaction-log-archive.md
+deferred-ac-discharge-2.md
+deferred-ac-discharge.md
+deploy-range.txt
+dev-1-2.md
+dev-1-3-rework-p1.md
+dev-1-3.md
+dev-1-3.md.draft
+dev-2-1.md
+dev-2-2-rework.md
+dev-2-2-stub16-rework.md
+dev-2-2.md
+dev-2-3.md
+dev-2-3.md.draft
+dev-3-1.md
+dev-3-2-rework-p1.md
+dev-3-2-rework-p2.md
+dev-3-2.md
+dev-4-1.md
+dev-5-1.md
+dev-5-2.md
+dev-5-5.md
+dev-5-6-stub16-rework.md
+dev-5-6.md
+dev-5-7.md
+dev-5-8-recapture.md
+dev-5-8.md
+dev-5-9-captures
+dev-5-9.md
+dev-f2-fix.md
+dev-pytest-admission-constraint.md
+dev-story-5-3.md
+gate-adjudication
+gate-log-archive.md
+gate-sprint-review-repair-p1.md
+gate-transition
+integration-suite-summary.txt
+ops-3-2-ac1.md
+active-epics.md
+architecture
+archive
+aws-cost-analysis.md
+brainstorm-perf-sprint.md
+brainstorm-rewards-safety-ui.md
+brainstorm-swap-router.md
+brainstorming
+briefs
+brownfield-inventory.md
+bug-analysis-adversarial.md
+bug-analysis-adversarial.md.draft
+bug-analysis-xdist-runtime-footprint-crash-guard.md
+bug-analysis.md
+carry-over-backlog-archive.md
+carry-over-backlog.md
+closure-audit-draft-prd-history-append.md
+closure-audit-draft-prd-live.md
+closure-audit-draft-product-brief-history-append.md
+closure-audit-draft-product-brief-live.md
+closure-audit-manifest-prd.md
+closure-audit-manifest-product-brief-batch1.md
+closure-audit-manifest-product-brief-batch2.md
+closure-audit-validation-prd.md
+closure-audit-validation-product-brief.md
+consolidation
+consolidation-reconstruction-diff-prd.txt
+epic-core-completion-declaration.md
+epics.md
+fixtures
+hotfix-l2-cascade-dev-report-2.md
+hotfix-l2-cascade-dev-report.md
+implementation-readiness-report-2026-02-27.md
+implementation-readiness-report-2026-03-14.md
+implementation-readiness-report-2026-03-15.md
+implementation-readiness-report-2026-07-10.md
+implementation-readiness-report-2026-07-15.md
+implementation-readiness-report-2026-07-17.md
+implementation-readiness-report-2026-07-21.md
+implementation-readiness-report-2026-07-22.md
+implementation-readiness-report-2026-07-24.md
+implementation-readiness-report-2026-08-04.md
+implementation-readiness-report-2026-08-15.md
+implementation-readiness-report-2026-08-17.md
+implementation-readiness-report-2026-08-30.md
+implementation-readiness-report-2026-09-04.md
+implementation-readiness-report-2026-09-08.md
+implementation-readiness-report-2026-09-15.md
+implementation-readiness-report-2026-09-23.md
+implementation-readiness-report-2026-09-26.md

@@ -1,0 +1,29 @@
+total 184
+-rw-r--r--  1 n8  staff  75891 Nov 29 16:51 gate-validation-domain.md
+-rw-r--r--@ 1 n8  staff   1927 Sep  6 21:54 gate-validation-push-914.md
+-rw-r--r--@ 1 n8  staff   6212 Oct  5 09:28 gate-validation-push.md
+-rw-r--r--@ 1 n8  staff   2556 Oct 14 17:33 validator-honesty.md
+== gate_types in extension files (graph)
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/gate-validation-domain.md:4:gate_types: [planning, story, implementation, retro, sprint-review]
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/gate-validation-push-914.md:4:gate_types: [planning, story, implementation, sprint-review, retro]
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/gate-validation-push-914.md:10:declare `retro` without dragging 902s, 903a, 918 and 921 there: `gate_types:` is entry
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/gate-validation-push-914.md:29:`gate-validation-push.md` for exactly that: `retro` on that entry's `gate_types:` made
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/gate-validation-push.md:4:gate_types: [planning, story, implementation, sprint-review]
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/validator-honesty.md:4:gate_types: [implementation]
+/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/checks/validator-honesty.md:13:At the `[implementation]` gate (gate 3, which loads this check per `gate_types`) that runs one or more story-validation scripts across the
+== control: a token present
+15
+== engine gate_types handling
+core/scripts/gate-slice.sh:254:def gate_types_of(text):
+core/scripts/gate-slice.sh:255:    v = unquote(frontmatter(text, "gate_types"))
+core/scripts/gate-slice.sh:324:        gts = gate_types_of(body)
+core/scripts/gate-slice.sh:326:        # allowed) selects that check alone; an anchor without one takes the entry's gate_types.
+core/scripts/gate-slice.sh:389:# An extension declaring `gate_types:` adds its checks at those types exactly as if its
+core/skills/ai-dlc/extensions/README.md:387:- **[LC-E16]** ERROR — `gate_types:` is declared only on a `kind: check` entry. Only a check is
+core/skills/ai-dlc/extensions/README.md:392:  this entry's `gate_types:`. A check with neither an anchor nor a claim is not MISSING (that
+core/skills/ai-dlc/extensions/README.md:397:- **[LC-E18]** ERROR — a `gate_types:` declaration resolves. The entry hooks the file carrying the
+19 ['902s', '903a', '914', '915', '917', '918', '919b', '920', '922', '923', '924', '926', '927', '928', '929', '930', '931', '932', 'XH1'] ['extensions/checks/gate-validation-domain.md', 'extensions/checks/gate-validation-push-914.md', 'extensions/checks/gate-validation-push.md']
+['gate', 'gate_type', 'sprint', 'step', 'nonce', 'ts', 'judgment', 'stories', 'ext', 'results', 'order', 'kinds', 'arms']
+planning-20261123T230026Z 19 ['915', '917', '919b', '920', '922', '923', '924', '926', '927', '928', '929', '930', '931', '932', 'XH1', '914', '902s', '903a', '918'] judgment ['1', '2', '3', '4', '7', '16', '1c', '20', '27', '29', '33']
+sprint-review-20261129T132249Z 19 ['915', '917', '919b', '920', '922', '923', '924', '926', '927', '928', '929', '930', '931', '932', 'XH1', '914', '902s', '903a', '918'] judgment ['1', '2', '3', '4', '7', '16', '20', '21']
+retro-20261129T201012Z 16 ['915', '917', '919b', '920', '922', '923', '924', '926', '927', '928', '929', '930', '931', '932', 'XH1', '914'] judgment ['1', '2', '3', '4', '7', '16', '8', '9', 'core-layer-immutability']

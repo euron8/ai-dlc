@@ -1,0 +1,14 @@
+readiness+epics                  274 {'Bash': 192, 'other': 10, 'Read': 46, 'Agent': 14, 'Edit': 11, 'Write': 1}
+party seats                      30 {'Read': 2, 'Agent': 1, 'Bash': 26, 'other': 1}
+party repair1+rerun+repair2      171 {'Bash': 125, 'Agent': 4, 'Read': 30, 'other': 12}
+party serial tail                103 {'Bash': 63, 'Agent': 1, 'other': 4, 'Read': 35}
+lane11 + fan-in + rulings        313 {'Bash': 212, 'other': 25, 'Read': 63, 'Write': 4, 'Edit': 3, 'Agent': 6}
+elicitation + repair + serial    286 {'Agent': 45, 'Bash': 138, 'other': 36, 'Read': 52, 'Write': 11, 'Edit': 4}
+p1 + repair + serial             237 {'Agent': 58, 'Bash': 108, 'Read': 44, 'other': 20, 'Write': 3, 'Edit': 4}
+p2 + repair + serial             240 {'Bash': 107, 'Read': 47, 'other': 20, 'Agent': 48, 'Edit': 17, 'Write': 1}
+p3 + repair                      156 {'Bash': 78, 'Agent': 30, 'other': 36, 'Read': 12}
+p4 + repair                      267 {'Bash': 140, 'Edit': 21, 'Write': 1, 'Agent': 12, 'other': 41, 'Read': 52}
+p5                               31 {'Agent': 4, 'Bash': 21, 'other': 3, 'Read': 2, 'Edit': 1}
+strategy author+bind             67 {'Bash': 40, 'other': 10, 'Read': 15, 'Write': 2}
+strategy p1,p2 + repairs         404 {'Bash': 219, 'Agent': 33, 'Write': 8, 'other': 49, 'Read': 90, 'Edit': 5}
+story gate                       199 {'Bash': 113, 'Agent': 8, 'Read': 50, 'other': 26, 'Edit': 1, 'Write': 1}

@@ -1,0 +1,21 @@
+graph /Users/n8/git/graph ref 4a66b7ce2 = 4a66b7ce2d3826cbf7e4709e8851d6550af49f2b; order = committer time of each plan's sha:, ties by remedy citation
+fixture expectation core/fixtures/gate-transition/run.sh: 0 line(s) asserting '^route: rerun GATE1-RERUN: ' (must be > 0)
+SCRATCH COPY: fixture-expectation refusal disabled (fixture no longer asserts the GATE1-RERUN form)
+matcher control: seeded rerun plan -> [gate:rerun GATE1-RERUN] (must carry GATE1-RERUN and gate:rerun); seeded record-only plan -> [-] (must be -)
+remedy matcher control: seeded remedy -> 1 (must be 1); citation after the verdict -> 0 (must be 0); verdict reader -> NEEDS_REWORK / PASS (must be NEEDS_REWORK / PASS)
+s322 plans carrying GATE1-RERUN: 0
+s322 plans carrying GATE1-SKIP: 6
+s324 plans carrying GATE1-RERUN: 14
+s324 plans carrying GATE1-SKIP: 14
+negative control: plans for impossible story ZZNOPE-8f3a1q: 0 (must be 0)
+== s324 5-3: gate-3 passes 1..2
+  gate-3 rework -> g3 p2 @ 226d877a1f (2026-11-24T21:58:41-05:00)
+    g1 p3 @ 29b181c1a2 (2026-11-24T19:35:17-05:00) route=partitioned seats=5 gate1-marks=[GATE1-RERUN] review=5-3-code-review-p3.md verdict=NEEDS_REWORK class=a non-record-paths-since-p2=2
+    g2 p4 @ 29b181c1a2 (2026-11-24T19:35:17-05:00) route=partitioned seats=5 gate1-marks=[GATE1-RERUN] review=5-3-qa-validation-p4.md verdict=NEEDS_REWORK class=a non-record-paths-since-p3=2
+    g1 p4 @ 2abf46f7bc (2026-11-24T21:14:50-05:00) route=serial(1_reviewable) seats=1 gate1-marks=[-] review=5-3-code-review-p4.md verdict=APPROVED class=b non-record-paths-since-p3=1
+    g2 p5 @ 2abf46f7bc (2026-11-24T21:14:50-05:00) route=partitioned seats=5 gate1-marks=[GATE1-RERUN] review=5-3-qa-validation-p5.md verdict=NEEDS_REWORK class=b non-record-paths-since-p4=1
+    g2 p6 @ 87f9dd9b2f (2026-11-24T21:47:06-05:00) route=record-only seats=1 gate1-marks=[GATE1-SKIP] review=5-3-qa-validation-p6.md verdict=PASS class=b non-record-paths-since-p5=0
+== 1 gate-3 reworks; 0 followed by no gate-1 or gate-2 plan
+== seats after a gate-3 rework: (a) re-run 10 seats in 2 plans; (b) same-gate re-review 7 seats in 3 plans; (c) gate-3 remedy 0 seats in 0 plans; total 17
+== class (a) seats over a records-only delta (0 non-record paths since the same gate's previous pass): 0
+positive controls: s322 1 g1 p2 classified (c): 0 (must be 1); s322 3 g1 p2 classified (a): 0 (must be 1)

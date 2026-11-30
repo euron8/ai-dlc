@@ -1,0 +1,18 @@
+16
+planning-20261123T012050Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T014039Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T203015Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T205655Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T211836Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T213658Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T215949Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+planning-20261123T230026Z.json  {"['PENDING'": 37, "['PASS', '": 12}
+retro-20261129T201012Z.json  {"['PENDING'": 32, "['PASS', '": 9}
+sprint-review-20261129T054028Z.json  {"['PENDING'": 34, "['PASS', '": 4}
+sprint-review-20261129T132249Z.json  {"['PENDING'": 34, "['PASS', '": 4}
+story-20261124T204109Z.json  {"['PENDING'": 34, "['PASS', '": 8}
+story-20261124T205625Z.json  {"['PENDING'": 34, "['PASS', '": 8}
+story-20261125T162034Z.json  {"['PENDING'": 34, "['PASS', '": 8}
+story-20261125T175936Z.json  {"['PENDING'": 34, "['PASS', '": 8}
+story-20261127T181107Z.json  {"['PENDING'": 34, "['PASS', '": 8}
+{"gate": "story", "gate_type": "story", "sprint": "324", "step": "stories-test-strategy.md", "nonce": "story-20261127T181107Z", "ts": "2026-11-27T18:11:07Z", "judgment": ["1", "2", "3", "4", "7", "16", "3a", "5"], "stories": ["/Users/n8/git/graph/_bmad-output/planning-artifacts/s324/stories/story-5-9-telemetry-alert-fields.md"], "ext": [["915", "extensions/checks/gate-validation-domain.md"], ["917", "extensions/checks/gate-validation-domain.md"], ["919b", "extensions/checks/gate-validation-domain.md"], ["920", "extensions/checks/gate-validation-domain.md"], ["922", "extensions/checks/gate-validation-domain.md"], ["923", "extensions/checks/gate-validation-domain.md"], ["924", "extensions/chec

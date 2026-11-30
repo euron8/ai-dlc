@@ -1,0 +1,12 @@
+668:# HE_STRICT_TIER: 1
+680:tier() { if [ "$STRICT" = 1 ]; then refuse "$1"; else warn "$1"; fi; } # refuse where he_strict says so, e
+1644:        tier "placeholder $cap: line $pn carries $pp on its '\$ ' line, a placeholder the command cannot 
+1661:        tier "head-missing $cap: no 'head: <sha>' line in its first 25 lines (the capture header is '\$ <
+2062:        empty) tier "section-empty $STORY: the '## $h' section has no content at ${FROZEN:0:12} (the Dev 
+--snap
+868:# anything is written, history included; a write that keeps or shrinks the size always goes through,
+--git-hook-ctrl
+276:    printf '   ..    step elapsed %ss\n' "$(cat "$PS_W/$n.sec" 2>/dev/null || echo 0)"
+301:  printf '   ..    step elapsed %ss\n' "$((SECONDS - st_s))"
+--ac-ver
+0.1281.0

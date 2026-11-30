@@ -1,0 +1,4 @@
+story5.9 planning family outside step label 30 usd 39.71 agentmin 125.8 2026-11-24T23:04:10.937Z 2026-11-25T08:31:34.980Z
+   roles {'sm': 2, 'architect': 1, 'tea': 1, 'dev': 1, 'remediator': 8, 'adversary': 17}
+strategy p3-p5 + fixes outside step label 24 usd 34.16 agentmin 137.8 2026-11-25T08:22:56.875Z 2026-11-27T19:25:54.958Z
+   roles {'adversary': 16, 'remediator': 5, 'general-purpose': 3}

@@ -1,0 +1,4 @@
+gate-transition calls by gate arg {'3': 50, '2': 45, '2>/dev/null': 2, '3"': 1, 'grep': 1, '1': 21, '$g': 1, '"$2"': 1, '"$g"': 1, 'head': 3, '3,': 2, 'close': 8, 'a': 1, '2>/dev/null;': 1, ';': 1}
+with REFUSED in first 400 chars {'2': 5, '1': 2, '"$g"': 1, '3': 1}
+[(('2', 'the'), 6), (('1', 'the'), 1), (('"$g"', 'the'), 1), (('"$g"', 'r'), 1), (('1', 'no'), 1), (('3', 'the'), 1)]
+{324: {'handoff-validator calls': 209, 'seats': 41}, 323: {'handoff-validator calls': 167, 'seats': 32}}

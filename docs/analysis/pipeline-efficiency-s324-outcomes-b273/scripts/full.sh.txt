@@ -1,0 +1,31 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+d=$(mktemp -d $D/vfull.XXXXXX)
+cp $W/docs/backlog.md $d/backlog.md
+# append all four paragraphs in sequence (each build reads the previous output as its source via a temp swap)
+for pair in BL-538:p538 BL-583:p583 BL-846:p846 BL-397:p397; do
+  bl=${pair%%:*}; pf=$D/${pair##*:}.txt
+  python3 -I - "$d/backlog.md" "$bl" "$pf" <<'EOF'
+import sys
+f, bl, pf = sys.argv[1:4]
+lines = open(f).read().split('\n')
+s = next(i for i, l in enumerate(lines) if l.startswith('## %s — ' % bl))
+e = next((i for i in range(s + 1, len(lines)) if lines[i].startswith('## BL-')), len(lines))
+ent = lines[s:e]
+while ent and ent[-1].strip() == '': ent.pop()
+para = open(pf).read().rstrip('\n').split('\n')
+open(f, 'w').write('\n'.join(lines[:s] + ent + [''] + para + [''] + lines[e:]))
+EOF
+done
+echo "copy: $d/backlog.md ; lines base $(wc -l < $W/docs/backlog.md) copy $(wc -l < $d/backlog.md)" > $D/full.out
+cd $W || exit 1
+for b in BL-538 BL-583 BL-846 BL-397; do echo "$b Outcome-measured anchored lines in copy: $(/usr/bin/grep -c -E '^(<br>)?(\*\*)?Outcome measured:' $d/backlog.md) total" >> $D/full.out; done
+{ time bash scripts/validate-backlog-receipts.sh $d/backlog.md --root $W \
+    --max-prose-closable 1 --max-unscorable 28 --max-out-of-population 1 \
+    --max-unstable 0 --min-entries 1 --traced-removal --base origin/main ; echo "rc=$?"; } >> $D/full.out 2>&1
+echo "== base ledger, same invocation (control)" >> $D/full.out
+{ bash scripts/validate-backlog-receipts.sh $D/vcopy0/backlog.md --root $W \
+    --max-prose-closable 1 --max-unscorable 28 --max-out-of-population 1 \
+    --max-unstable 0 --min-entries 1 --traced-removal --base origin/main ; echo "rc=$?"; } >> $D/full.out 2>&1

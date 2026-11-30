@@ -1,0 +1,10 @@
+cd /Users/n8/git/graph/_bmad-output/implementation-artifacts
+ls | grep -v '^s3' | head -30
+echo ---
+ls ../gate-run | head -5; ls ../gate-run | wc -l
+echo --- gate-log
+ls | grep -i gate
+echo --- headings
+grep -n '^#' s324/gate-log-archive.md | head -100
+echo --- gate-log.md heads
+grep -n '^#' gate-log.md 2>/dev/null | tail -40

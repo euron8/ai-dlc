@@ -1,0 +1,11 @@
+header cols 21 ['sprint', 'ask_start', 'wait_min', 'lane_idle_min', 'bucket', 'active_at_ask', 'finished_inside', 'enq_inside', 'enq_agent_inside', 'rmv_inside', 'dlv_inside', 'act_inside', 'step', 'header', 'held_at_ask', 'lanes_running_at_ask', 'dispatched_at_ask', 'adj_dispatch', 'adj_dispatch_input_flag', 'held_anchor', 'drained_at_ask']
+s320 all      asks  63 wait  50.8 h  held>0 0  dispatched 16  ADJ 6 (9.5%)  FINISHED-INSIDE 13 asks 791 min (26%)
+s320 pipeline asks  38 wait  48.0 h  held>0 0  dispatched 15  ADJ 5 (13.2%)  FINISHED-INSIDE 12 asks 728 min (25%)
+s321 all      asks  56 wait  25.9 h  held>0 0  dispatched 16  ADJ 4 (7.1%)  FINISHED-INSIDE 10 asks 164 min (11%)
+s321 pipeline asks  45 wait  23.8 h  held>0 0  dispatched 16  ADJ 4 (8.9%)  FINISHED-INSIDE 10 asks 164 min (12%)
+s322 all      asks  30 wait  11.3 h  held>0 0  dispatched 8  ADJ 0 (0.0%)  FINISHED-INSIDE 3 asks 44 min (6%)
+s322 pipeline asks  19 wait   9.4 h  held>0 0  dispatched 8  ADJ 0 (0.0%)  FINISHED-INSIDE 3 asks 44 min (8%)
+s323 all      asks  38 wait  22.7 h  held>0 0  dispatched 13  ADJ 2 (5.3%)  FINISHED-INSIDE 10 asks 911 min (67%)
+s323 pipeline asks  27 wait  19.5 h  held>0 0  dispatched 13  ADJ 2 (7.4%)  FINISHED-INSIDE 10 asks 911 min (78%)
+s324 all      asks  69 wait  61.0 h  held>0 0  dispatched 14  ADJ 1 (1.4%)  FINISHED-INSIDE 7 asks 618 min (17%)
+s324 pipeline asks  49 wait  56.7 h  held>0 0  dispatched 14  ADJ 1 (2.0%)  FINISHED-INSIDE 7 asks 618 min (18%)

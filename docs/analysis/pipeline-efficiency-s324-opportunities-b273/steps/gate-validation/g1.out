@@ -1,0 +1,11 @@
+1589:   EXAMINED NOTHING); prove each arm against a seeded failure and a near-miss; diff the program's output against s323's
+1650:### 6.8 Gate validation as a procedure
+1726:validator printed PASS EXAMINED NOTHING on a story whose frontmatter declares an LR with no block), 1 a verdict-line
+1805:  `validate-locked-anchor.sh` prints PASS EXAMINED NOTHING (story 1-8, s322 sprint-review Check 3). Fix the validators; the
+1842:4. **gate_types on consumer extension checks** (the Rule 27 `gate_types:` mechanism already exists), so graph's 73 KB
+2683:## 8. Ranked levers on wall clock
+2711:(`validate-escalation-status-vocabulary` skips entries with no Status line; `validate-locked-anchor` PASS EXAMINED NOTHING)
+2765:   with the three build conditions of section 8.
+2768:   a pull. It fixes the measurement shape of the next sprint (section 8).
+2771:### 9b. Decided from evidence under the standing rule (reported, not asked)
+2781:| Gate validation | One program per gate plus one adjudicator for judgment checks (3, 27, 29, core-layer); validators move to the producing step's last action; `gate_types` on consumer extension 

@@ -1,0 +1,28 @@
+inserted at line 3147 entry 2998 - 3148
+=== g972 (BL-972, mutation none) ledger=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972.backlog.md
+CITE1-POPULATION: not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972.backlog.md, 1 in the efficiency close population, every one carrying a valid outcome line (0 on the no-graph-pipeline-step branch; STEP-AT-CLOSE not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency); filing shape: 0 added entr(y/ies) judged, not evaluated -- /privat
+rc=0
+inserted at line 3147 entry 2998 - 3148
+=== g972-noscript (BL-972, mutation no-script) ledger=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-noscript.backlog.md
+CITE1-POPULATION: not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-noscript.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency
+FAIL: E	BL-972	NO-SCRIPT
+FAIL: E: 1 efficiency finding(s) in /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-noscript.backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer sprint, the token-equivalent $ with API $ beside, gap-inclusive hours, a lead figure and a subagent figure reported separately (each seat word -- lead, subagent(s) -- followed first by '<n> h' or '$<n>', not a percentage or a count, and not one figure shared by both seats),
+rc=0
+inserted at line 3147 entry 2998 - 3148
+=== g972-noverdict (BL-972, mutation no-verdict) ledger=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-noverdict.backlog.md
+CITE1-POPULATION: not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-noverdict.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency
+FAIL: E	BL-972	NO-DIRECTION
+FAIL: E: 1 efficiency finding(s) in /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-noverdict.backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer sprint, the token-equivalent $ with API $ beside, gap-inclusive hours, a lead figure and a subagent figure reported separately (each seat word -- lead, subagent(s) -- followed first by '<n> h' or '$<n>', not a percentage or a count, and not one figure shared by both seats)
+rc=0
+inserted at line 3147 entry 2998 - 3148
+=== g972-badcite (BL-972, mutation none) ledger=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-badcite.backlog.md
+CITE1-POPULATION: not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-badcite.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency
+FAIL: E	BL-972	NO-VALUE-CITATION
+FAIL: E: 1 efficiency finding(s) in /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-badcite.backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer sprint, the token-equivalent $ with API $ beside, gap-inclusive hours, a lead figure and a subagent figure reported separately (each seat word -- lead, subagent(s) -- followed first by '<n> h' or '$<n>', not a percentage or a count, and not one figure shared by both seats), 
+rc=0
+inserted at line 3147 entry 2998 - 3148
+=== g972-fell-on-dnf (BL-972, mutation none) ledger=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-fell-on-dnf.backlog.md
+CITE1-POPULATION: not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-fell-on-dnf.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-fell-on-dnf.backlog.md, 1 in the efficiency close population, every one carrying a valid outcome line (0 on the no-graph-pipeline-step branch; STEP-AT-CLOSE not evaluated -- /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/ob-fork-a.1Yasu3/copies/g972-fell-on-dnf.backlog.md is outside /Users/n8/git/ai-dlc-wt-273-efficiency); filing shape: 0 added entr(y/ies) judged, 
+rc=0

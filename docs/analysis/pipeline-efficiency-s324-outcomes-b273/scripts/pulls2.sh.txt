@@ -1,0 +1,11 @@
+#!/bin/bash
+cd /Users/n8/git/graph || exit 2
+cnt() {
+  git log --all --since="$2" --until="$3" --format='%s' --grep='ai-dlc-update): reconcile distribution' | grep -c ' (#[0-9]*)$'
+}
+echo "s321 PR-merge commits: $(cnt s321 2026-11-02T00:00:00Z 2026-11-08T20:32:04Z)"
+echo "s322 PR-merge commits: $(cnt s322 2026-11-08T20:32:04Z 2026-11-12T13:45:38Z)"
+echo "s323 PR-merge commits: $(cnt s323 2026-11-12T13:45:38Z 2026-11-20T04:17:36Z)"
+echo "s324 PR-merge commits: $(cnt s324 2026-11-20T04:17:36Z 2026-11-29T21:59:58Z)"
+echo "negative control: $(git log --all --format='%s' --grep='zzq-no-such-subject-9' | grep -c ' (#[0-9]*)$')"
+echo "distinct reconcile branches/PR numbers s324: $(git log --all --since=2026-11-20T04:17:36Z --until=2026-11-29T21:59:58Z --format='%s' --grep='ai-dlc-update): reconcile distribution' | grep -o '(#[0-9]*)$' | sort -u | wc -l | tr -d ' ')"

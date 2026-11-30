@@ -1,0 +1,13 @@
+(323, 'architecture') 5 calls 3.6 min fg, errors 0
+(323, 'carry-over-evaluation') 2 calls 1.4 min fg, errors 0
+(323, 'deploy-validate') 1 calls 0.5 min fg, errors 0
+(323, 'requirements') 3 calls 2.1 min fg, errors 0
+(323, 'retro') 3 calls 1.5 min fg, errors 0
+(323, 'sprint-review') 16 calls 8.2 min fg, errors 0
+(323, 'stories-test-strategy') 9 calls 5.0 min fg, errors 0
+(324, 'architecture') 22 calls 8.1 min fg, errors 1
+(324, 'carry-over-evaluation') 6 calls 2.9 min fg, errors 0
+(324, 'retro') 6 calls 2.5 min fg, errors 0
+(324, 'sprint-review') 3 calls 1.4 min fg, errors 0
+(324, 'stories-test-strategy') 11 calls 4.1 min fg, errors 0
+{323: (39, 22.1), 324: (48, 18.9)}

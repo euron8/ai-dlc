@@ -1,0 +1,18 @@
+629f04b7 11-13T00:16 11-13T04:38 act96 calls 383 mc 409 cmp 4 asks 4 aw62 sp 9 push 12 pr 5 4 pull {} ['0.1066.0-reconcile', '0.1096.0-reconcile'] {}
+4957633f 11-13T05:55 11-13T06:57 act30 calls 79 mc 94 cmp 0 asks 1 aw3 sp 0 push 4 pr 1 1 pull {} ['0.1101.0-reconcile'] {}
+0ef7ba46 11-13T08:16 11-13T13:17 act99 calls 273 mc 299 cmp 2 asks 6 aw173 sp 12 push 3 pr 0 0 pull {} [] {'route': 2.4, 'carry-over-evaluation': 81.5, 'handoff': 14.4}
+1707a60b 11-14T13:44 11-14T13:48 act3 calls 0 mc 4 cmp 0 asks 0 aw0 sp 0 push 0 pr 0 0 pull {} [] {}
+0e678bad 11-14T13:51 11-14T16:51 act48 calls 129 mc 148 cmp 1 asks 1 aw0 sp 0 push 5 pr 2 2 pull {} ['0.1128.0-reconcile'] {}
+f7ff0ac0 11-15T22:14 11-16T00:13 act63 calls 213 mc 220 cmp 2 asks 1 aw9 sp 3 push 8 pr 2 3 pull {} ['0.1142.0-reconcile'] {}
+4104f33b 11-16T13:07 11-16T14:32 act66 calls 181 mc 188 cmp 1 asks 0 aw0 sp 1 push 10 pr 2 2 pull {} ['0.1143.0-reconcile'] {}
+cd192a5a 11-16T14:50 11-16T16:17 act46 calls 178 mc 178 cmp 2 asks 2 aw12 sp 0 push 2 pr 0 0 pull {} ['0.1152.0-reconcile'] {}
+0604f29f 11-16T17:24 11-16T19:09 act53 calls 232 mc 241 cmp 2 asks 2 aw7 sp 2 push 6 pr 1 1 pull {} ['0.1157.0-reconcile'] {}
+f8934707 11-16T22:06 11-16T23:03 act36 calls 103 mc 108 cmp 2 asks 0 aw0 sp 0 push 7 pr 2 2 pull {} ['0.1160.0-reconcile'] {}
+68cf8de7 11-16T23:16 11-17T15:36 act289 calls 1156 mc 1061 cmp 11 asks 6 aw352 sp 157 push 1 pr 0 0 pull {} [] {'route': 2.6, 'carry-over-evaluation': 145.1, 'gate-validation[carry-over-evaluation]': 19.3, 'requirements': 113.5, 'handoff': 7.5}
+4b34031d 11-17T15:55 11-18T00:38 act345 calls 1332 mc 1423 cmp 15 asks 3 aw47 sp 129 push 2 pr 0 0 pull {} [] {'route': 5.5, 'requirements': 152.4, 'gate-validation[requirements]': 22.6, 'gate-validation[architecture]': 2.7, 'architecture': 156.1, 'handoff': 4.9}
+1f507f07 11-17T15:56 11-17T15:56 act1 calls 0 mc 0 cmp 0 asks 0 aw0 sp 0 push 0 pr 0 0 pull {} [] {}
+17d27721 11-18T00:41 11-18T02:06 act75 calls 229 mc 246 cmp 2 asks 1 aw9 sp 0 push 9 pr 1 1 pull {} ['0.1164.0-reconcile'] {}
+53b4296a 11-18T02:07 11-19T07:54 act1338 calls 5647 mc 5890 cmp 76 asks 2 aw283 sp 375 push 2 pr 0 0 pull {} [] {'route': 9.3, 'gate-validation[route]': 1.8, 'architecture': 17.7, 'gate-validation[architecture]': 51.4, 'stories-test-strategy': 355.2, 'gate-validation[stories-test-strategy]': 77.3, 'ui-direction': 7.5, 'implementation': 228.0, 'gate-validation[implementation]': 508.9, 'sprint-review': 71.9, 'handoff': 8.8}
+a12082e9 11-18T14:45 11-18T14:47 act2 calls 11 mc 13 cmp 0 asks 0 aw0 sp 0 push 0 pr 0 0 pull {} [] {}
+70834da1 11-19T07:58 11-19T12:25 act95 calls 394 mc 422 cmp 4 asks 3 aw138 sp 2 push 20 pr 2 2 pull {} ['0.1167.0-self-update', '0.1167.0-reconcile', '0.1174.0-reconcile'] {}
+64926214 11-19T12:44 11-20T10:32 act705 calls 3000 mc 3088 cmp 30 asks 8 aw102 sp 141 push 25 pr 3 6 pull {} [] {'route': 3.5, 'sprint-review': 173.1, 'implementation': 27.3, 'gate-validation[implementation]': 74.2, 'gate-validation[sprint-review]': 35.4, 'gate-validation[deploy-validate]': 9.3, 'deploy-validate': 211.0, 'retro': 6.7, 'gate-validation[retro]': 38.4}

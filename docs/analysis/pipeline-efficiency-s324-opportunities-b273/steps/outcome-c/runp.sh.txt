@@ -1,0 +1,7 @@
+#!/bin/bash
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-c.aBEUe3
+R=$(cat "$SP/clone.path")
+for id in BL-1167 BL-1168 BL-1174 BL-1175 BL-1189 BL-1190 BL-1255; do
+  python3 -I "$SP/harness_p.py" $id partial - | cut -c1-90
+  ( cd "$R" && AI_DLC_PROJECT_ROOT="$R" bash scripts/validate-backlog-receipts.sh docs/backlog.md --efficiency-only --root "$R" --base origin/main 2>&1 | grep -E '^(OK|FAIL: [A-Z]|SKIP)' | cut -c1-150 | head -3; echo "exit ${PIPESTATUS[0]}" )
+done

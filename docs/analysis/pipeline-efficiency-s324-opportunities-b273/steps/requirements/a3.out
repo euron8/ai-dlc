@@ -1,0 +1,26 @@
+spawns.jsonl in window 12:08-12:36: 11
+12:22 pre-step adversary Elicitation shard 5 5.0
+12:24 pre-step adversary Elicitation shard 9 3.0
+12:24 pre-step adversary Elicitation cross shard 8.1
+12:23 pre-step adversary Elicitation shard 7 7.7
+12:16 pre-step adversary Elicitation shard 1 5.4
+12:22 pre-step adversary Elicitation shard 3 4.4
+12:23 pre-step adversary Elicitation shard 8 4.2
+12:22 pre-step adversary Elicitation shard 4 4.9
+12:23 pre-step adversary Elicitation shard 6 7.6
+12:21 pre-step adversary Elicitation shard 2 3.9
+12:14 unjoined elicitation-dispatcher Elicitation round dispatcher 17.9
+subagent files 122
+agent-a0d8d72044a2dc95f. 12:22:48 1040510
+agent-a1875aaece2a3803e. 12:24:01 860058
+agent-a308cef234888c103. 12:24:24 1257637
+agent-a4f8a6354b9246175. 12:23:23 1406494
+agent-a6da2e89ce65ab465. 12:16:13 1041831
+agent-a76cab6a7f10534a8. 12:22:14 819943
+agent-a8c2d9aacb65e0dab. 12:23:41 893891
+agent-ab61ae64cc7af3538. 12:22:31 1019361
+agent-abe2f8d6ed98bacbe. 12:23:06 1382227
+agent-ae3435610caae85cf. 12:21:56 808085
+agent-aelicitation-dispa 12:14:57 1048904
+files first-ts in window 11
+subagent files not in spawns.jsonl: 0 []

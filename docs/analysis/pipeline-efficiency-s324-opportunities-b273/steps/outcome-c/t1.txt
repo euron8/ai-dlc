@@ -1,0 +1,45 @@
+      67 out.efQCR6/roll.txt
+sprint	edge	close_sha	rule
+314	2026-09-28T19:07:38Z	36f74d63cbe47874d0cde6a9234b783924dc5d17	close
+315	2026-09-30T20:14:44Z	f41dcc16b86b7748811aa6df83bf64dc157e7f41	close
+316	2026-10-05T13:58:26Z	bea3f65aeb712f93558bb5338877936f40bed01b	close
+317	2026-10-12T02:28:00.058Z	fad6ec99f6389e38b54bbd7f95a2a89509434964	active-lead-last
+318	2026-10-14T22:21:28.395Z	cc9fa15eaa732827fe221e2b6aaea062d221ed61	active-lead-last
+319	2026-10-23T10:01:54.119Z	ae97d950169ebc2574fb21d1ff67a61d81679b43	active-lead-last
+320	2026-10-29T23:39:19.012Z	4805862825a5293b440fcab9ef51e558031bbd0f	active-lead-last
+321	2026-11-08T20:32:04.358Z	5596361ce423a089b36a9a71c2e57aa0c6d1f726	gap
+322	2026-11-12T13:45:38.211Z	f7e60625b3cbeed6cf2a7bf92e19777f59fb75ae	gap
+323	2026-11-20T04:17:36.019Z	a9b015557bb089e05ef872270973201450b3e215	gap
+324	2026-11-29T21:59:58.036Z	4a66b7ce2d3826cbf7e4709e8851d6550af49f2b	active-lead-last
+325	2099-01-01T00:00:00Z	-	open-sprint
+#!/bin/bash
+# Runbook action 3: control run (all corrections off, fixed observation point) and the
+# reading run (defaults, new pin). Usage: bash extract-chain.sh
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+cd "$W" || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+C=docs/analysis/pipeline-efficiency-s323-complete-b261/out
+NEWPIN=2026-11-29T22:00:00Z
+
+chain() { # $1 = out dir
+  python3 -I $B/extract.py "$1" > "$1/extract.log" 2>&1 || { echo "extract rc=$? ($1)"; return 1; }
+  python3 -I $A/spawns.py "$1" > "$1/spawns.log" 2>&1 || { echo "spawns rc=$? ($1)"; return 1; }
+  python3 -I $A/analyze.py "$1" > "$1/analyze.log" 2>&1 || { echo "analyze rc=$? ($1)"; return 1; }
+  python3 -I $B/roll.py "$1" > "$1/roll.txt" 2> "$1/roll.err" || { echo "roll rc=$? ($1)"; return 1; }
+}
+
+OUT0=$(mktemp -d "$SP/out0.XXXXXX")
+OUT=$(mktemp -d "$SP/out.XXXXXX")
+OUTOFF=$(mktemp -d "$SP/outoff.XXXXXX")
+echo "OUT0=$OUT0"; echo "OUT=$OUT"; echo "OUTOFF=$OUTOFF"
+
+( export EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 \
+    EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0; chain "$OUT0" ) &
+p0=$!
+( export EXTRACT_WIN_END=$NEWPIN; chain "$OUT" ) &
+p1=$!
+( export EXTRACT_WIN_END=$NEWPIN EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 \
+    EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAI

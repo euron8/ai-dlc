@@ -1,0 +1,17 @@
+CONTROL	all wakes idle 54 of 129	agent-exit idle 52 of 75
+unresolved	idle 32 of 32
+role gate-adjudicator	idle 5 of 10
+role analyst	idle 3 of 6
+role dev	idle 3 of 3
+role qa	idle 3 of 6
+no-ledger-row+interim	idle 1 of 3
+role code-reviewer	idle 1 of 1
+role code-reviewer-escalated+interim	idle 1 of 1
+role pm	idle 1 of 1
+role qa+interim	idle 1 of 1
+role tea	idle 1 of 1
+no-ledger-row	idle 0 of 6
+role architect	idle 0 of 1
+role dev+interim	idle 0 of 1
+role dev-escalated	idle 0 of 2
+rc=0

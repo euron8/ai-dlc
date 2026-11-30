@@ -1,0 +1,5 @@
+#!/bin/bash
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/hand-asks.hxydSK
+python3 -I $D/extract_oplog.py $D/ex > $D/ex/extract.log 2>&1
+echo rc=$? > $D/ex/done

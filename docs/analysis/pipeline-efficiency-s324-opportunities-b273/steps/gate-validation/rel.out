@@ -1,0 +1,31 @@
+3adf6453e 2026-11-28 0.1281.0: check 7 no longer fails a story path that is a lead record or a deferred deliverable of its sprint (BL-1186)
+3cd05bf88 2026-11-28 0.1280.0: implementation gate 3 decides artifact consistency (check 7) by script and fails a code review whose Self-Discrimination Map is incomplete (BL-1186)
+9fbf82219 2026-11-28 0.1279.0: the adversarial-convergence validator runs the shard merge and the content seal in process, not as separate programs (BL-1175)
+9af5a1157 2026-11-27 0.1277.0: the update engine's pull.sh runs in process for gate fixtures; layer-readopt-gate-e drops two program starts (BL-878)
+d880ebf4a 2026-11-27 0.1275.0: the compaction-resume backstop closes every gate a lead walked out of; BL-1221 closed (BL-819, BL-1221, BL-1155)
+88aa59ea3 2026-11-26 0.1271.0: pre-suite steps rerun on a file-mode change; two gate fixtures copy only what they read (BL-1155)
+786978878 2026-11-26 0.1270.0: every gate that runs gate validation closes through the gate program; Checks 12/14/15 lose the hand path (BL-819, BL-1186)
+84bf5a7fb 2026-11-26 0.1267.0: two gate fixtures run their subjects in process, so their suites start fewer programs (BL-878)
+a1a2fe0b6 2026-11-26 0.1262.0: an estimated ~HH:MMZ time ahead of the clock warns at snapshot write (#1677)
+f7b952d0d 2026-11-26 0.1261.0: repair rounds stop dealing read-only adjudicator batches; one writer decides every item (#1676)
+bd0d090c7 2026-11-26 0.1255.0: the self-update-gate-d fixture re-runs only when a reconcile file it reads changes
+ddf789007 2026-11-26 0.1251.0: the suppression-lifetime window is stated as the validator counts it, per check
+b3df67760 2026-11-25 0.1250.0: a missing-adjudication blocking row prints the clause and subject digest the register record must copy
+c24e3d720 2026-11-25 0.1248.0: Check 15 stops listing a direct-to-main audit nothing performs, and I82 reads script heredoc briefs
+36673f7d5 2026-11-25 0.1247.0: a file whose mode or type changes re-runs the fixtures that key it, in the push gate and a consumer's pre-push hook
+0fd89c8fd 2026-11-25 0.1243.0: a suppression expires only on gates that ran its check; brownfield-c's backfill gate passes before discovery
+c6b760edd 2026-11-25 0.1238.0: a waived Check 22 violation reaches the adjudicator, Check 33 stops failing a variant's opening planning gate, and gate-part briefs stop marking JSON files
+e3e896e83 2026-11-22 0.1234.0: six role files hand situational text to appendix files and gate-adjudicator drops under 16 KiB; the fixture-hygiene world check reads more executed heredocs and stops firing on data ones; a TaskStop cleanup rule
+18c401e9c 2026-11-22 0.1233.0: a push fails when the update skill's pull.sh subcommand list drifts from pull.sh, the gate reads only the open escalations that need action, a push names the consumer units it skipped, a readset-skip slot-kill red keeps its evidence, and stale backlog records are corrected
+38d6964d4 2026-11-22 0.1232.0: an update pull retried after its delivery takes a fresh snapshot instead of blaming the operator, deliver refuses a tracked file the pull never recorded and names how to record it, and a finish over an already-stamped tree says to deliver (BL-1215 advances)
+784fce245 2026-11-22 0.1227.0: the distribution says one thing about which Rule 8 text binds: the SKILL.md stub owns the intensity table, rule-bodies/rule-8.md carries a bound copy, and a third copy in any rule body now fails the gate (BL-1213 and BL-1124 closed)
+4bf4bc116 2026-11-21 0.1222.0: read-set traces no longer fail when a worktree is removed or a branch deleted mid-copy, gate-transition no longer reads hermetic-run.sh or the two research-citations files, two procsub shards declare file-level inputs, and hook-registration-join's map row is refreshed (BL-1211 closed, BL-1155 advan
+ba8565a96 2026-11-21 0.1221.0: 64 test fixtures with no recorded catch, carrier or enforcer claim are deleted (50 shipped, so consumers' copies retire on the next pull); BL-912 closes on its catches with both snapshot hooks kept (BL-583 item 6, BL-912)
+515532ee3 2026-11-21 0.1220.0: the shell-hygiene gate counts a heredoc only when it feeds a shell, two fixtures capture output to a file, a post-pool override of a read-only name is flagged, and the adversarial-convergence fixture drives its validator in process (BL-1162, BL-1008, BL-1161, BL-878)
+db35fc43a 2026-11-21 0.1218.0: carry-over sprints run without the requirements gate, the party dispatcher and a sharded pass 3; a gate checks every --series it is given (BL-812, BL-1209)
+6da5d0a66 2026-11-21 0.1214.0: the pool-override check catches seven more override forms, the hygiene check sees more hand-built git worlds, the gate close records its metric rows, and a bytecode file no longer reads as pipeline state (BL-1161, BL-1162, BL-1008, BL-910)
+cfa7e7264 2026-11-21 0.1213.0: the self-update gate holds a pull that changes a script the pre-push hook runs in a shape it cannot follow or syntax-checks through a glob (BL-1195)
+03ad3135d 2026-11-21 0.1205.0: after a compaction the lead re-reads only the step-file section it needs, efficiency scripts price cache writes by tier, a plain gloss never replaces an item id (BL-819, BL-1174, BL-1205)
+34d544aa6 2026-11-21 0.1200.0: a compacted lead keeps every rule's operative text, and the skill file is a third smaller (BL-819 advances)
+----control
+1

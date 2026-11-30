@@ -1,0 +1,8 @@
+cd /Users/n8/git/graph
+echo "--- engine versions over 11-09..11-20 on main"
+git log --format='%cI %h' -n 400 --since=2026-11-08 --until=2026-11-21 main -- .claude/.ai-dlc-version | while read t h; do echo "$t $h $(git show "${h}:.claude/.ai-dlc-version" | head -1)"; done
+echo "--- s324 planning artifacts"
+git ls-tree --name-only -r 4a66b7ce2 -- _bmad-output/planning-artifacts | head -5
+git branch -a | head -20
+ls /Users/n8/git/graph/_bmad-output/implementation-artifacts/s324 | head -50
+ls /Users/n8/git/graph/_bmad-output/planning-artifacts | head -50

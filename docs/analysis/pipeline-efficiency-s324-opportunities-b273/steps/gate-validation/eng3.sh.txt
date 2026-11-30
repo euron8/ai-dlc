@@ -1,0 +1,5 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+for g in story sprint-review retro; do echo "== $g.arms"; /usr/bin/grep -v '^#' core/skills/ai-dlc/gates/$g.arms | cut -c1-170; done
+echo "== COMMIT 0.1194.0"; git show -s --format=%B 809921d2b | head -60 | cut -c1-600
+echo "== COMMIT 0.1270.0"; git show -s --format=%B 786978878 | head -40 | cut -c1-600
+echo "== COMMIT 0.1233.0 (escal)"; git show -s --format=%B 18c401e9c | head -12 | cut -c1-500

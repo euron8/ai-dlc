@@ -1,0 +1,43 @@
+== writers of gate-run
+core/scripts/validate-gate3-tables.sh
+core/scripts/gate-transition.sh
+core/scripts/retro-gate.sh
+core/scripts/gate_run.py
+core/scripts/gate-run.sh
+core/skills/ai-dlc/gates/retro.arms
+core/skills/ai-dlc/gates/implementation-g3.arms
+core/skills/ai-dlc/gates/planning.arms
+core/skills/ai-dlc/gates/bug-investigation.arms
+core/skills/ai-dlc/gates/story.arms
+core/skills/ai-dlc/gates/sprint-review.arms
+core/skills/ai-dlc/steps/implementation.md
+core/skills/ai-dlc/steps/architecture.md
+core/skills/ai-dlc/steps/sprint-review.md
+core/skills/ai-dlc/steps/retro.md
+core/skills/ai-dlc/steps/gate-validation.md
+core/skills/ai-dlc/steps/bug-investigation.md
+core/skills/ai-dlc/steps/_gate-procedures.md
+core/skills/ai-dlc/enforcement-map.yaml
+== core/scripts gate*
+check-sprint-review-verdicts.sh
+gate_adjudication.py
+gate_run.py
+gate-checkpoint.sh
+gate-run.sh
+gate-slice.sh
+gate-transition.sh
+retro-gate.sh
+rotate-gate-adjudication.sh
+validate-ci-gates.sh
+validate-gate-adjudication.sh
+validate-gate-manifest.sh
+validate-gate3-tables.sh
+validate-trunk-audit-gate.sh
+verdict.sh
+== control token present
+1
+== wc
+     728 core/scripts/gate-transition.sh
+     622 core/scripts/gate-checkpoint.sh
+      68 core/scripts/gate-run.sh
+    1418 total

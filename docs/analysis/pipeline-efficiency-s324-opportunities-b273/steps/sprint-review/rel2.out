@@ -1,0 +1,29 @@
+## deletion of sprint-review-next
+809921d2b 2026-11-20T17:44:03-05:00 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts (BL-972, BL-819, BL-1189 adva
+## 0.1194.0 touched files (core/ only, names)
+ .../implementation-join-yield/invocations.decl     |   4 +-
+ core/fixtures/implementation-join-yield/run.sh     |  39 +
+ core/scripts/check-sprint-review-verdicts.sh       | 128 +++
+ core/scripts/sprint-integration-check.sh           | 123 +++
+ core/scripts/sprint-review-seats.sh                |  32 +
+ core/skills/ai-dlc/gates/sprint-review.arms        |  23 +
+ core/skills/ai-dlc/steps/gate-validation.md        | 163 ++--
+ core/skills/ai-dlc/steps/implementation.md         |   3 +
+ core/skills/ai-dlc/steps/sprint-review-next.md     |  76 --
+ core/skills/ai-dlc/steps/sprint-review.md          |  34 +-
+## step-loc in sprint-review.md at 809921d2b^ vs now
+     186   10167
+     221   12988 core/skills/ai-dlc/steps/sprint-review.md
+## implementation.md integration mention lines now
+745:Run `scripts/ai-dlc/sprint-integration-check.sh --onto <sprint branch> --base <sprint base> --append-only <each append-only log> --story-file <each story file> --registry <the test registry, ci-lo
+## BL-1189
+1530:   MOVED, 2026-11-20: the late-step scripts (sprint review, deploy-validate, retro, including the retro gate script) are built under BL-1189; the program that runs a step-closing gate's checks stays in this entry (the item that replaces item 6).
+1565:- Item 8 (1e), SPLIT: the gate-arms runner is E1's `gate-run.sh`, which BL-1186 (E2) wires gate 3 onto and E5 calls; the retro-close runner (late-step scripts) is BL-1189's (E5). E1 does not deliver the retro-close runner and BL-1189 does not deliver the gate-arms runner.
+1579:Owed: item 6 is replaced by item 11 (operator ruling). Items 1 to 3: item 3's closing graph sprint is owed. The escalation fix's pre-gate repair WORKLIST row is carried by BL-1190 (E6). The retro-close runner is carried by BL-1189 (E5). The outcome reading is the next graph sprint, which measures all eight goals together; per-step tables attribute an effect to a step, not to one change inside it. The Check 12, 14 and 15 trim (the NOT DONE / PARTIAL line above) is started (batch 267, 267-Q, below): the one passage that both `gate-run.sh close` and the lead's hand path leave to a validator is cut. The rest is blocked, not unstarted: implementation gates 1 and 2, and a gate 3 whose adjudicator brief carries no single `story:` line, still run Checks 12, 14 and 15 by hand, so their format, snapshot and re-read prose stays until those gates close through `gate-run.sh close` (cut whole paragraphs only; Check 14's rationale paragraphs stay, many readers cite them). The extension checks stay `lead` rows: `core/scripts/gate_run.py` gives each extension check from the plan's `extension_checks` a PENDING row of kind `lead` and refuses the gate until the lead records PASS or SKIP for it at the nonce, so converting one needs a script id and an arm row of kind `script` or `rule` for it, which this entry does not define.
+## section 8 row 9 + 9b sprint review row
+1482:| 9 | 65 / 3 (s321 only) | The adjudicator failed closed on whether visual verification applied (is_ui_epic true, a UI story needs a rendered deployed URL); no code changed |
+1912:### 6.9 Sprint review
+2496:| 7.1e | Sprint review, deploy-validate and retro are prose the lead re-derives | Scripted spines (sections 6.9 to 6.11) | per step in section 6 |
+2699:| 9 | Sprint review: integration script at implementation close, retry of errored seats, verdict grammar as a script, no ask for non-scope decisions | sprint review | about 120 min of 361 | the integration script's own cost is counted | BL-1189 |
+2785:| Sprint review | Keep the five-role panel, one adversary pass per composed tree, fix re-review; add the integration script at implementation close; retry errored seats; script the gate's verdict-line grammar; operator decisions raised in the step go to the deploy-validate list except scope; cu
+## graph installed 0.1194 hooks

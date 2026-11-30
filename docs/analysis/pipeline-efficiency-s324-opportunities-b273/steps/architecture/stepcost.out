@@ -1,0 +1,12 @@
+sprint step elapsed active agent_wait op_wait comp seg sub_active_h sub$1h sub$5m sub_calls lead_calls(local) humans
+321 architecture                 9.66 3.81 5.85 0.0 4 27.43 260.2 235.2 3223 513 9
+321 gate-validation[architecture 0.24 0.24 0.0 0.0 0 0.18 2.4 2.0 67 38 0
+321 ui-direction                 0.06 0.06 0.0 0.0 0 0.06 0.9 0.7 14 5 0
+322 architecture                 4.5 1.96 2.54 0.0 4 7.88 69.6 64.1 1221 486 4
+322 gate-validation[architecture 1.22 0.9 0.32 0.0 2 3.5 40.3 35.7 809 191 2
+323 architecture                 4.3 2.9 1.4 0.0 7 7.21 125.4 108.3 2291 748 8
+323 gate-validation[architecture 0.9 0.9 0.0 0.0 6 0.34 4.6 3.8 143 284 6
+323 ui-direction                 0.12 0.12 0.0 0.0 0 0.11 1.3 1.1 24 25 0
+324 architecture                 6.61 4.63 0.88 1.1 5 10.21 216.4 183.1 4403 1192 6
+324 gate-validation[architecture 0.68 0.68 0.0 0.01 1 0.47 5.4 4.7 175 153 1
+324 ui-direction                 0.17 0.04 0.13 0.0 1 0.14 1.7 1.5 42 25 1

@@ -1,0 +1,9 @@
+window 11-21T22:26:16 -> 11-21T22:36:13 active_min 9.3 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 255
+window 11-21T22:36:13 -> 11-21T22:54:04 active_min 17.7 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 530
+window 11-21T22:54:04 -> 11-21T23:04:20 active_min 10.1 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 146
+window 11-21T23:04:20 -> 11-21T23:11:40 active_min 7.2 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 201
+window 11-21T23:11:40 -> 11-21T23:36:18 active_min 24.5 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 655
+window 11-21T23:36:18 -> 11-21T23:47:27 active_min 11.0 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 145
+window 11-21T23:47:27 -> 11-22T00:02:37 active_min 15.1 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 350
+window 11-22T00:02:37 -> 11-22T00:07:44 active_min 5.0 operator_wait_min 0.0 other_gap_min(agent wait/idle) 0.0 records 230
+window 11-22T00:07:44 -> 11-22T00:19:12 active_min 4.8 operator_wait_min 0.0 other_gap_min(agent wait/idle) 6.6 records 89

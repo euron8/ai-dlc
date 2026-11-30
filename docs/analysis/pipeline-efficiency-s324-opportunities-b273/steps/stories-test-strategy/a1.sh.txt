@@ -1,0 +1,6 @@
+cd /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/out.efQCR6
+ls -la
+head -3 steps.csv
+head -c 1500 spawns.jsonl; echo
+head -c 800 segs.jsonl; echo
+cat edges.tsv | head -40

@@ -1,0 +1,17 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+{
+echo "== guard: Brief: / pointer / shard-line handling"
+grep -n -i -E 'pointer|Brief:|brief expansion|shard: <i>|no shard line|missing.*shard|SHARD LINE' core/hooks/ai-dlc-dispatch-guard.sh | cut -c1-220 | head -30
+echo "== which core releases touched the guard since 0.1235"
+git log --format='%h %s' origin/main -- core/hooks/ai-dlc-dispatch-guard.sh | cut -c1-140 | head -10
+echo "== party round in gen-round-briefs (round kinds)"
+grep -n -E '^#   (review|elicitation|repair|party)' core/scripts/gen-round-briefs.sh | cut -c1-200
+grep -n -c 'party' core/scripts/gen-round-briefs.sh
+echo "== --help in gen-round-briefs"
+grep -n -E '\-\-help|usage\(\)|Usage' core/scripts/gen-round-briefs.sh | head -5 | cut -c1-160
+echo "== wait-for-deliverable REVIEW SEAT HUNG and --shard-header refusal"
+grep -n -E 'REVIEW SEAT HUNG|exit 64|repair-' core/scripts/wait-for-deliverable.sh | head -8 | cut -c1-200
+echo "== _gate-procedures: pointer prompt / bytes of the brief"
+grep -n -i -E 'pointer|bytes of its brief|bytes of the brief|exact text' core/skills/ai-dlc/steps/_gate-procedures.md | head -8 | cut -c1-220
+} > $D/k1.out 2>&1

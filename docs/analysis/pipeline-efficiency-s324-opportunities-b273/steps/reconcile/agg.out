@@ -1,0 +1,12 @@
+DIFF (317, 'pipeline', 'implementation') [1.735, 0.0005, 0.259, 97.0, 1.0]
+DIFF (317, 'pipeline', 'stories-test-strategy') [1.7352, 0.0004, 0.2594, 97.0, 1.0]
+DIFF (318, 'pipeline', 'requirements') [0.9831, 0.0005, 0.5971, 133.0, 0.0]
+DIFF (318, 'pipeline', 'retro') [0.9831, 0.0004, 0.5972, 133.0, 0.0]
+control(a): dump_on.YfkhTw steps.csv rows 168 rows differing 4 dump rows absent from steps.csv 0 []
+records 562805 usage 78379 Counter({'a': 554878, 'o': 6472, 'g': 1074, 'x': 381})
+DIFF (317, 'pipeline', 'implementation') [1.7349, 0.0004, 0.259, 97.0, 1.0]
+DIFF (317, 'pipeline', 'stories-test-strategy') [1.7348, 0.0001, 0.2594, 97.0, 1.0]
+DIFF (318, 'pipeline', 'requirements') [0.9837, 0.0, 0.5971, 133.0, 0.0]
+DIFF (318, 'pipeline', 'retro') [0.9832, 0.0001, 0.5978, 133.0, 0.0]
+control(a): dump_off.8Xgz9t steps.csv rows 163 rows differing 4 dump rows absent from steps.csv 0 []
+records 562805 usage 78424 Counter({'a': 561359, 'g': 1116, 'o': 330})

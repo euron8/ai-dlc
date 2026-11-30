@@ -1,0 +1,24 @@
+#!/bin/bash
+# val3.sh : fork-b paragraphs for BL-1030 / BL-1166 with an added step-file value citation; BL-512 etc. unchanged
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D="$S/outcome-b.Am5o9R"; F="$S/outcome-b-fork-b.9TTVdB"; W=/Users/n8/git/ai-dlc-wt-273-efficiency
+sed -n '507p' "$W/core/skills/ai-dlc/steps/implementation.md" | cut -c1-400
+echo "phrase hits in implementation.md: $(/usr/bin/grep -cF 'Failure caught: a QA reviewer dispatched against a' "$W/core/skills/ai-dlc/steps/implementation.md")"
+python3 -I - "$D" "$F" <<'EOF'
+import sys
+D, F = sys.argv[1] + "/", sys.argv[2] + "/"
+CITE = ' Value citation for the step, the review catch the implementation step owns: `core/skills/ai-dlc/steps/implementation.md:507 "Failure caught: a QA reviewer dispatched against a"`.'
+for n in ("1030", "1166"):
+    t = open(F + "para%s.txt" % n).read().strip().split("\n")
+    body = [l for l in t if l.startswith("Outcome measured:")][0]
+    assert body.endswith("."), body[-60:]
+    open(D + "p%s.txt" % n, "w").write(body + CITE + "\n")
+EOF
+for n in 1030 1166; do
+  for m in none no-cite no-script; do
+    c="$D/copies/g$n-$m.backlog.md"
+    python3 -I "$D/mk2.py" BL-$n "$D/p$n.txt" "$c" 0 - 'Verdict: implementation did not fall.' $m > /dev/null
+    ( cd "$W" && bash scripts/validate-backlog-receipts.sh "$c" --efficiency-only --root "$W" --base origin/main > "$D/copies/g$n-$m.res" 2>&1 )
+    echo "== BL-$n $m: $(/usr/bin/grep -E '^(OK|FAIL: E	)' "$D/copies/g$n-$m.res" | cut -c1-110 | head -2 | tr '\n' ' ')"
+  done
+done

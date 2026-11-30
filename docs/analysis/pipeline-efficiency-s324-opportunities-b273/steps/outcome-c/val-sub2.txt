@@ -1,0 +1,66 @@
+######## BL-1174  [Verdict: pipeline fell]
+--- ok
+entry BL-1174 lines 3500-3629; Step line moved to 3632; mode ok; verdict Verdict: pipeline fell; paragraph bytes 1697
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 1 in the efficiency close population, every one carrying a valid outcome line (0 on the no-graph-pipeline-step branch;
+exit 0  ledger md5 8405518e8ff8c2d60d5b053e03e99f1c
+--- noscript
+entry BL-1174 lines 3500-3629; Step line moved to 3632; mode noscript; verdict Verdict: pipeline fell; paragraph bytes 1633
+FAIL: E	BL-1174	NO-SCRIPT
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 b533249f6f926b2c53d2a18a924fa172
+--- shape
+entry BL-1174 lines 3500-3629; Step line moved to 3632; mode shape; verdict Verdict: pipeline fell; paragraph bytes 1698
+FAIL: E	BL-1174	SHAPE
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 a2392487bdcfa6f1e92d9bd8929f831f
+--- nofigs
+entry BL-1174 lines 3500-3629; Step line moved to 3632; mode nofigs; verdict Verdict: pipeline fell; paragraph bytes 1700
+FAIL: E	BL-1174	NO-FIGURES
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 8bb0a3fb89be0735f5d7569fea1193f2
+######## BL-1190  [Verdict: pipeline did not fall]
+--- ok
+entry BL-1190 lines 4158-4206; Step line moved to 4209; mode ok; verdict Verdict: pipeline did not fall; paragraph bytes 2464
+FAIL: E	BL-1190	NO-TOKENS
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 2a8f525f4ed877b2eee8702596e28fbe
+--- noscript
+entry BL-1190 lines 4158-4206; Step line moved to 4209; mode noscript; verdict Verdict: pipeline did not fall; paragraph bytes 2336
+FAIL: E	BL-1190	NO-SCRIPT
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 94da0766d200499e9a0076515da8032d
+--- shape
+entry BL-1190 lines 4158-4206; Step line moved to 4209; mode shape; verdict Verdict: pipeline did not fall; paragraph bytes 2466
+FAIL: E	BL-1190	SHAPE
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 f9e0858631b3e51898d45ddf30958869
+--- nofigs
+entry BL-1190 lines 4158-4206; Step line moved to 4209; mode nofigs; verdict Verdict: pipeline did not fall; paragraph bytes 2475
+FAIL: E	BL-1190	NO-FIGURES
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 4a1c8c7e25706e176227882b7c4b5889
+######## BL-1175  [Verdict: requirements did not fall]
+--- ok
+entry BL-1175 lines 3630-3940; Step line moved to 3942; mode ok; verdict Verdict: requirements did not fall; paragraph bytes 2731
+FAIL: E	BL-1175	NO-TOKENS
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 15f120231e5bc6304d4e283610895de4
+--- noscript
+entry BL-1175 lines 3630-3940; Step line moved to 3942; mode noscript; verdict Verdict: requirements did not fall; paragraph bytes 2617
+FAIL: E	BL-1175	NO-SCRIPT
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 03c9248093c56315475cf996196dab6f
+--- shape
+entry BL-1175 lines 3630-3940; Step line moved to 3942; mode shape; verdict Verdict: requirements did not fall; paragraph bytes 2732
+FAIL: E	BL-1175	SHAPE
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 9f8a567ce7fadd208d41da2fb0887da2
+--- nofigs
+entry BL-1175 lines 3630-3940; Step line moved to 3942; mode nofigs; verdict Verdict: requirements did not fall; paragraph bytes 2738
+FAIL: E	BL-1175	NO-FIGURES
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+exit 1  ledger md5 e48917ca880ab787c5f7fb75fd993686
+######## control: no outcome line at all, stamped LANDED, BL-1174
+FAIL: E	BL-1174	NO-OUTCOME
+FAIL: E: 1 efficiency finding(s) in docs/backlog.md (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer 
+rc=0

@@ -1,0 +1,6 @@
+sprint 321: calls=466  advisor-gate-DENIED=1  steering-budget=0  post-compact-deny=0  sleep-blocked=0  merge-REFUSED=0  snapshot-REFUSED=10  gate-run-calls=0 gate-transition=58
+sprint 322: calls=348  advisor-gate-DENIED=0  steering-budget=1  post-compact-deny=4  sleep-blocked=0  merge-REFUSED=0  snapshot-REFUSED=13  gate-run-calls=0 gate-transition=0
+sprint 323: calls=412  advisor-gate-DENIED=0  steering-budget=0  post-compact-deny=9  sleep-blocked=0  merge-REFUSED=1  snapshot-REFUSED=6  gate-run-calls=0 gate-transition=5
+sprint 324: calls=498  advisor-gate-DENIED=11  steering-budget=4  post-compact-deny=5  sleep-blocked=2  merge-REFUSED=1  snapshot-REFUSED=8  gate-run-calls=86 gate-transition=1
+control-absent-token: 0
+control-present-token: 86

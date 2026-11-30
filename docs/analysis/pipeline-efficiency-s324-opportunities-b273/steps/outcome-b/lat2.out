@@ -1,0 +1,15 @@
+--- s319
+complete+dispatch {'fg': 3, '<=2s': 1, 'n': 5, 'cap580-620s': 4, 'no-wake': 1}
+complete-repair+dispatch {'300-579s': 5, 'n': 38, '3-299s': 8, 'cap580-620s': 22, '<=2s': 3}
+since/plain {'300-579s': 5, 'n': 56, 'cap580-620s': 23, '3-299s': 14, '<=2s': 13, 'fg': 6, '>620s': 1, 'no-wake': 1}
+distinct records with a join: 24
+--- s323
+complete+dispatch {'cap580-620s': 6, 'n': 9, 'no-wake': 3, '3-299s': 1, '<=2s': 2}
+complete-repair+dispatch {'cap580-620s': 2, 'n': 13, 'fg': 1, '300-579s': 4, '3-299s': 5, '>620s': 1, '<=2s': 1}
+since/plain {'fg': 2, 'cap580-620s': 6, 'n': 26, '3-299s': 15, '<=2s': 3, '300-579s': 2}
+distinct records with a join: 23
+--- s324
+complete+dispatch {'fg': 1, '<=2s': 5, 'n': 26, '3-299s': 15, '300-579s': 1, 'cap580-620s': 5, 'no-wake': 2}
+complete-repair+dispatch {'3-299s': 12, 'n': 18, '300-579s': 3, 'no-wake': 1, '<=2s': 3}
+since/plain {'cap580-620s': 12, 'n': 40, '3-299s': 20, '<=2s': 5, '300-579s': 3, 'fg': 3, 'no-wake': 2}
+distinct records with a join: 58

@@ -1,0 +1,7 @@
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-gate-validation.nYCs5I
+for s in 321 322; do python3 -I $D/gcalls.py $s > $D/gcalls$s.out 2>&1; done
+for s in 321 322 323 324; do
+f=$D/gcalls$s.out
+echo "sprint $s: calls=$(/usr/bin/grep -vc '^####' $f)  advisor-gate-DENIED=$(/usr/bin/grep -c 'ai-dlc-advisor-gate: DENIED' $f)  steering-budget=$(/usr/bin/grep -c 'steering budget' $f)  post-compact-deny=$(/usr/bin/grep -c 'post-compact recovery' $f)  sleep-blocked=$(/usr/bin/grep -c 'Blocked: sleep' $f)  merge-REFUSED=$(/usr/bin/grep -c 'REFUSED: --merge' $f)  snapshot-REFUSED=$(/usr/bin/grep -c 'snapshot-update: REFUSED' $f)  gate-run-calls=$(/usr/bin/grep -c 'gate-run.sh' $f) gate-transition=$(/usr/bin/grep -c 'gate-transition' $f)"
+done
+echo control-absent-token: $(/usr/bin/grep -c 'zzqxnotpresent9' $D/gcalls324.out) ; echo control-present-token: $(/usr/bin/grep -c 'gate-run.sh' $D/gcalls324.out)

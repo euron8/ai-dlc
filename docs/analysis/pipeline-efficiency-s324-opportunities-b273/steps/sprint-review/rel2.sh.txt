@@ -1,0 +1,16 @@
+#!/bin/bash
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 2
+echo "## deletion of sprint-review-next"
+git log --diff-filter=D --format='%h %cI %s' origin/main -- core/skills/ai-dlc/steps/sprint-review-next.md | cut -c1-200
+echo "## 0.1194.0 touched files (core/ only, names)"
+git show --stat --format= 809921d2b -- core | grep -E 'sprint|seat|integration|gate-validation|implementation' | head -20
+echo "## step-loc in sprint-review.md at 809921d2b^ vs now"
+git show "809921d2b^:core/skills/ai-dlc/steps/sprint-review.md" | wc -lc
+wc -lc core/skills/ai-dlc/steps/sprint-review.md
+echo "## implementation.md integration mention lines now"
+grep -n 'sprint-integration-check' core/skills/ai-dlc/steps/implementation.md | cut -c1-200
+echo "## BL-1189"
+grep -n 'BL-1189' docs/backlog.md | head -3
+echo "## section 8 row 9 + 9b sprint review row"
+grep -n -E '^\| 9 \||Sprint review' docs/analysis/pipeline-efficiency-s323-opportunities-b261.md | head -10 | cut -c1-300
+echo "## graph installed 0.1194 hooks"

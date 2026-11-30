@@ -1,0 +1,12 @@
+#!/bin/bash
+# g1passes.sh : gate-1 passes per story per sprint, counted the way the BL-1166 s323 reading did:
+# highest pass per story among docs/reviews/<sprint>/<story>-code-review[-pN].md at the sprint's close sha (shards/ and sprint-review files excluded).
+# usage: g1passes.sh <sprint> <ref>
+G=/Users/n8/git/graph
+SPR="$1"; REF="$2"
+git -C "$G" rev-parse --verify -q "${REF}^{commit}" >/dev/null || { echo "bad ref $REF"; exit 2; }
+git -C "$G" ls-tree -r --name-only "$REF" -- "docs/reviews/$SPR" | /usr/bin/grep -E "^docs/reviews/$SPR/[^/]*-code-review(-p[0-9]+)?\.md$" | /usr/bin/grep -v 'sprint-review' > "${TMPF:?}"
+n=$(wc -l < "$TMPF")
+echo "== $SPR @ $REF: $n code-review files"
+awk '{ f=$0; sub(/^.*\//,"",f); st=f; sub(/-code-review.*$/,"",st); p=1; if (match(f,/-p[0-9]+\.md$/)) { p=substr(f,RSTART+2,RLENGTH-5)+0 } if (!(st in mx) || p>mx[st]) mx[st]=p }
+ END { ns=0; sum=0; cl=0; for (s in mx) { ns++; sum+=mx[s]; if (mx[s]==1) cl++; printf "  story %s highest pass %d\n", s, mx[s] | "sort -V" } close("sort -V"); printf "STORIES %d PASSES %d MEAN %.2f CLEAN %d\n", ns, sum, sum/ns, cl }' "$TMPF"

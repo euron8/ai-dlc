@@ -1,0 +1,9 @@
+cd /Users/n8/git/graph/_bmad-output/gate-run
+for d in $(ls | awk '$0>="20261122"'); do
+  n=$(ls $d | wc -l | tr -d ' ')
+  first=$(ls -tr $d | head -1); last=$(ls -tr $d | tail -1)
+  t1=$(stat -f %m $d/$first); t2=$(stat -f %m $d/$last)
+  echo "$d files=$n span=$((t2-t1))s first=$first last=$last"
+done
+echo ---- listing newest
+d=$(ls | tail -1); ls -l $d | head -60

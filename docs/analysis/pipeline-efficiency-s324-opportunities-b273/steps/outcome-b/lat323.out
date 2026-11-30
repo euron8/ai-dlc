@@ -1,0 +1,4 @@
+complete+dispatch {'cap580-620s': 5, 'n': 8, 'no-wake': 3, '3-299s': 1, '<=2s': 2}
+complete-repair+dispatch {'cap580-620s': 2, 'n': 13, 'fg': 1, '300-579s': 4, '3-299s': 5, '>620s': 1, '<=2s': 1}
+since/plain {'fg': 2, 'cap580-620s': 6, 'n': 26, '3-299s': 15, '<=2s': 3, '300-579s': 2}
+distinct records with a join: 23

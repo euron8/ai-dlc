@@ -24,7 +24,8 @@ first reader's brief are the only state that changes between runs.
 
 ## Current state
 
-The s323 analysis is landed at the path above. The next run covers the sprints after s323 and writes a new
+The s324 analysis is landed at `docs/analysis/pipeline-efficiency-s324-opportunities-b273.md`, with its directory. The
+instrument defects that run found are BL-1265. The next run covers the sprints after s324 and writes a new
 report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<batch>.md`, with its directory.
 
 ## Next actions
@@ -62,7 +63,7 @@ report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<ba
    A=docs/analysis/pipeline-efficiency-s317-s318/scripts; python3 -I $B/extract.py $OUT && python3 -I
    $A/spawns.py $OUT && python3 -I $A/analyze.py $OUT && python3 -I $B/roll.py $OUT > $OUT/roll.txt`, where
    `$OUT` is a fresh `mktemp -d` under the scratchpad. Control, run before the reading, at the fixed observation point `EXTRACT_WIN_END=2026-11-20T04:20:00Z`: run the
-   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0`. Its whole-file `roll.txt` must `cmp` identical to the
+   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0`. Its whole-file `roll.txt` must `cmp` identical to the
    committed `docs/analysis/pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt`, and a `cmp` against
    `roll.default-clock.txt` must report a difference; a pin later than that one adds the next sprint's rows and fails
    the whole-file `cmp`. Then take the reading from the run on the defaults at the new pin: its `roll.txt` must DIFFER

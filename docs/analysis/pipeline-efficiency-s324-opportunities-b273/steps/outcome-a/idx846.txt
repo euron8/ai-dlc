@@ -1,0 +1,28 @@
+entry 846 lines 1677-1703
+   12445 /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-a.vkLjTl/e846.txt
+1: 112 ## BL-846 — QA reports one instance of a defect class per pass, so a class with two instances costs two passes
+2: 0 
+3: 391 **DEFECT (efficiency).** s320 4.2 QA p5 failed because one Playwright replay could not be reproduced from its capture (no `webServer`, no start command). p6 the
+4: 0 
+5: 245 Owed: QA's checklist requires that a finding sweep its class across the story's whole evidence set and list every instance, and the rework brief carries that li
+6: 0 
+7: 113 Decision rule: the step-value ruling, "A step with no measured value goes" (`.claude/rules/operator-rulings.md`).
+8: 0 
+9: 569 **PARTIAL (v0.968.0).** `qa.md` gains a class-sweep section beside the findings rules, an `Instances:` line in the findings format and the duty in `## As a Shar
+10: 0 
+11: 4066 **Reading on s321 and s322 complete (batch 256; not an `Outcome measured:` line).** Population: graph main 1449b5c72 (committed 2026-11-12T13:25Z, after the s32
+12: 0 
+13: 255 **Progress (batch 257).** No change. The remainder is consumer-side: the `Outcome measured:` line on a graph sprint after s322. No later sprint has review files
+14: 0 
+15: 4389 **Reading on s323 complete (batch 261, C6; not an `Outcome measured:` line).** Population: graph commit 16fd227d9 ("finalize snapshot — sprint 323 closed", 20
+16: 0 
+17: 1751 Outcome measured: graph s323 against the s320 baseline (the last sprint before the class sweep shipped), step group implementation plus gate-validation[implemen
+18: 0 
+19: 73 Verdict: implementation plus gate-validation[implementation] did not fall
+20: 0 
+21: 421 **PARTIAL (batch 264, cluster D; no LANDED line).** Records only, no code. The E2 figures the batch 261 reading owed are the `Outcome measured:` line above, on 
+22: 0 
+23: 20 Step: implementation
+24: 0 
+25: 14 verify: manual
+26: 0 

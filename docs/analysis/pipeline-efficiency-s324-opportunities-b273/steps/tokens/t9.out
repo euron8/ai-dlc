@@ -1,0 +1,8 @@
+grp n  reads/spawn  denied-reads/spawn(Read is_error)  denied-ctx_execute?  Read calls with limit share  >16K-char whole results/spawn  role-file reads/spawn  denied role-file/spawn  Read results total MB/spawn
+S323   1147  6.71  1.04 lim   61% wh  0.17 rf 2.03 rfden 0.69 MB/sp 0.056  calls/sp  28.1
+E0       20  4.50  0.25 lim   33% wh  0.00 rf 0.25 rfden 0.15 MB/sp 0.016  calls/sp  11.9
+E1      106  6.21  0.72 lim   61% wh  0.01 rf 1.46 rfden 0.42 MB/sp 0.037  calls/sp  19.4
+E2     1013  7.37  0.36 lim   60% wh  0.08 rf 1.77 rfden 0.00 MB/sp 0.057  calls/sp  25.4
+E3       64  9.17  0.45 lim   71% wh  0.02 rf 2.52 rfden 0.00 MB/sp 0.074  calls/sp  36.9
+E4      155  6.03  0.75 lim   54% wh  0.03 rf 0.57 rfden 0.00 MB/sp 0.059  calls/sp  28.1
+E5       54  6.87  0.31 lim   66% wh  0.00 rf 0.33 rfden 0.00 MB/sp 0.042  calls/sp  40.9

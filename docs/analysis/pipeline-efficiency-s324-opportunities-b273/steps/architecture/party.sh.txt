@@ -1,0 +1,5 @@
+cd /Users/n8/git/graph
+B=ai-dlc/carry-over/base-capital-path
+git ls-tree -r --name-only $B | /usr/bin/grep 'party-mode/s324' | /usr/bin/grep -i 'architect' | head -50 > /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-architecture.Yfw4eH/party_files.txt
+wc -l < /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-architecture.Yfw4eH/party_files.txt
+head -4 /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-architecture.Yfw4eH/party_files.txt

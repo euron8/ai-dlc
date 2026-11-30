@@ -1,0 +1,11 @@
+s323 window (11-12T13:45Z..11-20T04:17Z) any N: n 9 (green 8); fixtures run median 6 mean 15.7; done-lines median 6; step-elapsed sum s: median 0 mean 101 max 527 min 0; total over pushes 910 s = 0.25 h; longest single step median 0 s; sessions 5
+s324 before 0.1221.0 reached graph (N=241/244): n 6 (green 5); fixtures run median 6.0 mean 13.5; done-lines median 6.0; step-elapsed sum s: median 111.5 mean 157 max 415 min 47; total over pushes 941 s = 0.26 h; longest single step median 61.0 s; sessions 4
+s324 after (N=194): n 34 (green 34); fixtures run median 5.0 mean 7.6; done-lines median 5.0; step-elapsed sum s: median 92.5 mean 127 max 359 min 74; total over pushes 4305 s = 1.20 h; longest single step median 49.0 s; sessions 13
+s324 all: n 40 (green 39); fixtures run median 5.0 mean 8.5; done-lines median 5.0; step-elapsed sum s: median 94.0 mean 131 max 415 min 47; total over pushes 5246 s = 1.46 h; longest single step median 50.0 s; sessions 17
+control: of 999 -> 0 ; N=194 rows -> 34 ; N=244 rows -> 6
+  pre-row 2026-11-21T02:57Z 244 run 5 done 5 el 170 max 77 green True
+  pre-row 2026-11-21T19:23Z 244 run 46 done 46 el 415 max 332 green True
+  pre-row 2026-11-21T19:40Z 244 run 5 done 5 el 103 max 55 green True
+  pre-row 2026-11-21T20:37Z 244 run 13 done 12 el 47 max 32 green False
+  pre-row 2026-11-21T21:09Z 244 run 6 done 6 el 86 max 41 green True
+  pre-row 2026-11-22T00:18Z 244 run 6 done 6 el 120 max 67 green True

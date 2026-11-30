@@ -1,0 +1,15 @@
+#!/bin/bash
+# read-only: count reconcile-distribution commits per sprint window in graph (all refs), unique by subject
+cd /Users/n8/git/graph || exit 2
+win() { # name from until
+  local n; n=$(git log --all --since="$2" --until="$3" --format='%s' --grep='ai-dlc-update): reconcile distribution' | sort -u | wc -l | tr -d ' ')
+  local t; t=$(git log --all --since="$2" --until="$3" --format='%s' --grep='ai-dlc-update): reconcile distribution' | wc -l | tr -d ' ')
+  echo "$1 [$2 .. $3] unique-subjects=$n commits=$t"
+}
+win s321 2026-11-02T00:00:00Z 2026-11-08T20:32:04Z
+win s322 2026-11-08T20:32:04Z 2026-11-12T13:45:38Z
+win s323 2026-11-12T13:45:38Z 2026-11-20T04:17:36Z
+win s324 2026-11-20T04:17:36Z 2026-11-29T21:59:58Z
+echo "control: token present in corpus (any window): $(git log --all --format='%s' --grep='ai-dlc-update): reconcile distribution' | wc -l | tr -d ' ')"
+echo "negative control (absent token): $(git log --all --format='%s' --grep='zzq-no-such-subject-9' | wc -l | tr -d ' ')"
+git log --all --since=2026-11-20T04:17:36Z --until=2026-11-29T21:59:58Z --format='%cI %s' --grep='ai-dlc-update): reconcile distribution' | sort | cut -c1-120

@@ -1,0 +1,13 @@
+#!/bin/bash
+# bl804.sh : file list (grep -F -l of the refusal text over graph transcripts) then bl804_scan.py over three windows + controls
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D="$S/outcome-b.Am5o9R"
+P=~/.claude/projects/-Users-n8-git-graph
+/usr/bin/grep -rlF 'derivations: not replayed' "$P" > "$D/bl804.files" 2>/dev/null
+echo "candidate files: $(wc -l < "$D/bl804.files")"
+echo "total jsonl files: $(/usr/bin/find "$P" -name '*.jsonl' | wc -l)"
+echo "CONTROL impossible token files: $(/usr/bin/grep -rlF 'ZNEG-dc2a975786cb-q9-b71' "$P" 2>/dev/null | wc -l)"
+python3 -I "$D/bl804_scan.py" "$D/bl804.files" 2026-10-28T01:36:45Z 2026-11-20T04:20:00Z > "$D/bl804.pre.out"
+python3 -I "$D/bl804_scan.py" "$D/bl804.files" 2026-10-26T05:00:00Z 2026-10-26T06:00:00Z > "$D/bl804.ctl.out"
+python3 -I "$D/bl804_scan.py" "$D/bl804.files" 2026-11-20T04:20:00Z 2026-11-29T22:00:00Z > "$D/bl804.s324.out"
+head -3 "$D/bl804.pre.out"; head -3 "$D/bl804.ctl.out"; cat "$D/bl804.s324.out" | tail -50

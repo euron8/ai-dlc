@@ -12,11 +12,13 @@
 #                               audit: carry-over artifacts of s<N> committed before the tip commit)
 #   freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>
 #                               step 2b: PASS only when the digests are equal and the rollout is after the merge
-#   smoke <N> <first.xml> [<retry.xml>] [--no-action] [--attribution <text>]
+#   smoke <N> <first.xml> [<retry.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]
 #                               step 3: writes the four smoke_run_evidence fields from junit XML to
 #                               <state>/implementation-artifacts/s<N>/smoke-record.txt and prints them.
 #                               A first-run failure is transient only with <retry.xml> passing it AND
-#                               --no-action (no action by the lead between the runs); else persistent.
+#                               --no-action (no action by the lead between the runs), or when its id is a line
+#                               of <ids-file> (the ids the harness reported passing on its own in-run retry;
+#                               pytest nodeids accepted); else persistent. Both sources at once exit 2.
 #   quiet <attempts> <event-id|none>   step 3b: a zero-activity window never PASSes; PASS needs a controlled event
 #   literals <deployed-sha> <literal>...   step 4b: PASS|FAIL per literal, git grep -F at that sha
 #   cluster <N>                 step 5: the fix-forward enumeration after the sprint-PR squash, by subject, and its count
@@ -35,13 +37,10 @@
 #   record-merge <state>/implementation-artifacts/s<N>/sprint-pr-merge.txt, committed on the current branch
 # It writes no gate-log entry and no GATE_METRIC row; the gate-log entry stays Check 12's write.
 #
-# Exit: 0 every printed verdict is PASS or a record; 1 a FAIL verdict; 2 usage or an unreadable input.
-set -u
+# Exit: 0 every printed verdict is PASS or a record; 1 a FAIL or NOT_EVALUATED verdict; 2 usage or an unreadable input.
 
-# --- AI_DLC_ROOT ------------------------------------------------------------
-# Resolve the project root by walking UP for a marker, never by a fixed number of
-# `..` hops. Inline on purpose: a shared lib cannot fix this, because locating the lib is the
-# same unsolved problem. core/fixtures/validator-path-resolution asserts the layouts agree.
+# Loadable: the top level defines functions only; dvr_main runs when the file is executed (the guard at the end).
+# dvr_init is the root resolution and the cwd/state setup the program ran at its top level before.
 ai_dlc_resolve_root() {
   local d="$1"
   while [ -n "$d" ] && [ "$d" != "/" ] && [ "$d" != "." ]; do
@@ -52,21 +51,27 @@ ai_dlc_resolve_root() {
   done
   return 1
 }
-AI_DLC_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
-[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$AI_DLC_SELF_DIR" || true)"
-[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="${CLAUDE_PROJECT_DIR:-}"
-[ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$(pwd)" || true)"
-[ -n "$AI_DLC_ROOT" ] || {
-  echo "deploy-validate-run: cannot resolve the project root from ${AI_DLC_SELF_DIR}; set AI_DLC_PROJECT_ROOT" >&2
-  exit 2
-}
+dvr_init() {
+# --- AI_DLC_ROOT ------------------------------------------------------------
+# Resolve the project root by walking UP for a marker, never by a fixed number of
+# `..` hops. Inline on purpose: a shared lib cannot fix this, because locating the lib is the
+# same unsolved problem. core/fixtures/validator-path-resolution asserts the layouts agree.
+  AI_DLC_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
+  [ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$AI_DLC_SELF_DIR" || true)"
+  [ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="${CLAUDE_PROJECT_DIR:-}"
+  [ -n "$AI_DLC_ROOT" ] || AI_DLC_ROOT="$(ai_dlc_resolve_root "$(pwd)" || true)"
+  [ -n "$AI_DLC_ROOT" ] || {
+    echo "deploy-validate-run: cannot resolve the project root from ${AI_DLC_SELF_DIR}; set AI_DLC_PROJECT_ROOT" >&2
+    exit 2
+  }
 # --- end AI_DLC_ROOT --------------------------------------------------------
-SELF_DIR="$AI_DLC_SELF_DIR"
-cd "$AI_DLC_ROOT" || exit 2
-STATE="${AI_DLC_STATE_DIR:-_bmad-output}"
-SNAP="$SELF_DIR/snapshot-update.sh"
-SSTATUS="$SELF_DIR/sprint-status.sh"
+  SELF_DIR="$AI_DLC_SELF_DIR"
+  cd "$AI_DLC_ROOT" || exit 2
+  STATE="${AI_DLC_STATE_DIR:-_bmad-output}"
+  SNAP="$SELF_DIR/snapshot-update.sh"
+  SSTATUS="$SELF_DIR/sprint-status.sh"
+}
 
 die() { echo "deploy-validate-run: $*" >&2; exit 2; }
 num() { case "${1:-}" in ''|*[!0-9]*) die "'${1:-}' is not a sprint number" ;; esac; }
@@ -176,27 +181,56 @@ cmd_freshness() {
   fi
 }
 
+# dvr_junit_id <harness id>: a pytest nodeid in the junit form (pytest's own mangle: the path part's `/` becomes `.` and its
+# `.py` goes, the `::` between a class chain and its parts become `.`, the last `::` stays, `[params]` stay verbatim).
+dvr_junit_id() {
+  local s="$1" params="" first rest out
+  case "$s" in *\[*) params="[${s#*\[}"; s="${s%%\[*}" ;; esac
+  case "$s" in *::*) ;; *) printf '%s%s' "$s" "$params"; return 0 ;; esac
+  first="${s%%::*}"; rest="${s#*::}"
+  first="${first%.py}"; out="${first//\//.}"
+  while case "$rest" in *::*) true ;; *) false ;; esac; do
+    out="$out.${rest%%::*}"; rest="${rest#*::}"
+  done
+  printf '%s::%s%s' "$out" "$rest" "$params"
+}
+
 cmd_smoke() {
-  num "${1:-}"; local n="$1" first="${2:-}" retry="" noact=0 attr=none a
-  shift 2 2>/dev/null || die "smoke <N> <first.xml> [<retry.xml>] [--no-action] [--attribution <text>]"
+  num "${1:-}"; local n="$1" first="${2:-}" retry="" noact=0 attr=none a irr=""
+  shift 2 2>/dev/null || die "smoke <N> <first.xml> [<retry.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]"
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-action) noact=1 ;;
       --attribution) shift; attr="${1:-none}" ;;
+      --in-run-retry) shift; irr="${1:-}"; [ -n "$irr" ] || die "--in-run-retry needs an ids file" ;;
       *) [ -z "$retry" ] && retry="$1" || die "unexpected argument '$1'" ;;
     esac
     shift
   done
   [ -r "$first" ] || die "first-run junit '$first' is not readable"
   [ -z "$retry" ] || [ -r "$retry" ] || die "retry junit '$retry' is not readable"
-  local ff rf="" transient="" persistent="" id nf nt np out ntc
+  [ -z "$irr" ] || [ -z "$retry" ] || die "--in-run-retry and a <retry.xml> are two retry sources for one record: one retry source per record, the rest are persistent; record a second run as its own smoke record"
+  [ -z "$irr" ] || [ -r "$irr" ] || die "in-run-retry ids file '$irr' is not readable"
+  local ff rf="" transient="" persistent="" id nf nt np out ntc irids="" line jid
   ntc="$(grep -o '<testcase' "$first" | grep -c .)" || ntc=0
   [ "$ntc" -gt 0 ] || die "first-run junit '$first' holds 0 <testcase> elements: an empty or wrong file is not a smoke run (examined 0)"
   ff="$(junit_fail_ids "$first")"
   [ -z "$retry" ] || rf="$(junit_fail_ids "$retry")"
+  if [ -n "$irr" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      [ -n "$line" ] || continue
+      jid="$line"
+      grep -qxF -- "$jid" <<<"$ff" || jid="$(dvr_junit_id "$line")"
+      grep -qxF -- "$jid" <<<"$ff" || die "in-run-retry id '$line' is not a first-run failure of $first"
+      irids="$irids$jid
+"
+    done < "$irr"
+  fi
   while IFS= read -r id; do
     [ -n "$id" ] || continue
-    if [ "$noact" = 1 ] && [ -n "$retry" ] && ! grep -qxF -- "$id" <<<"$rf"; then
+    if { [ "$noact" = 1 ] && [ -n "$retry" ] && ! grep -qxF -- "$id" <<<"$rf"; } \
+       || { [ -n "$irr" ] && grep -qxF -- "$id" <<<"$irids"; }; then
       transient="$transient$id
 "
     else
@@ -213,6 +247,7 @@ cmd_smoke() {
   {
     echo "first_run_failures: $nf"
     if [ "$nt" = 0 ]; then echo "transient_failures_cleared_on_retry: 0 none ${retry:-none}"
+    elif [ -n "$irr" ]; then echo "transient_failures_cleared_on_retry: $nt $(printf '%s' "$transient" | paste -sd, -) cleared in in-run retry, same output"
     else echo "transient_failures_cleared_on_retry: $nt $(printf '%s' "$transient" | paste -sd, -) cleared in ${retry}"; fi
     if [ "$np" = 0 ]; then echo "persistent_failures: none"
     else echo "persistent_failures: $(printf '%s' "$persistent" | paste -sd, -)"; fi
@@ -228,7 +263,11 @@ cmd_quiet() {
   [ "$#" = 2 ] || die "quiet <attempts> <event-id|none>"
   case "$1" in ''|*[!0-9]*) die "attempts is a count" ;; esac
   if [ "$2" = none ] || [ -z "$2" ]; then
-    echo "FAIL function-verification: no controlled or injected event; a zero-activity window is NOT_EVALUATED, never PASS"
+    if [ "$((10#$1))" = 0 ]; then
+      echo "NOT_EVALUATED function-verification: no controlled or injected event; a zero-activity window is NOT_EVALUATED, never PASS"
+    else
+      echo "FAIL function-verification: $1 attempt(s) and no controlled or injected event observed; attempts present with zero successes is FAIL (HARD_BLOCK)"
+    fi
     exit 1
   fi
   echo "PASS function-verification: controlled event $2 observed ($1 attempts in window)"
@@ -307,19 +346,26 @@ cmd_pvc() {
   echo "<<LEAD WRITES>>"
 }
 
-sub="${1:-}"; [ $# -gt 0 ] && shift
-case "$sub" in
-  enter) cmd_enter ;;
-  record-merge) cmd_record_merge "$@" ;;
-  route) cmd_route "$@" ;;
-  precheck) cmd_precheck "$@" ;;
-  freshness) cmd_freshness "$@" ;;
-  smoke) cmd_smoke "$@" ;;
-  quiet) cmd_quiet "$@" ;;
-  literals) cmd_literals "$@" ;;
-  cluster) cmd_cluster "$@" ;;
-  escalations) cmd_escalations ;;
-  coverage) cmd_coverage "$@" ;;
-  pvc) cmd_pvc "$@" ;;
-  *) sed -n '2,24p' "$0" >&2; exit 2 ;;
-esac
+dvr_main() {
+  set -u
+  dvr_init
+  local sub="${1:-}"; [ $# -gt 0 ] && shift
+  case "$sub" in
+    enter) cmd_enter ;;
+    record-merge) cmd_record_merge "$@" ;;
+    route) cmd_route "$@" ;;
+    precheck) cmd_precheck "$@" ;;
+    freshness) cmd_freshness "$@" ;;
+    smoke) cmd_smoke "$@" ;;
+    quiet) cmd_quiet "$@" ;;
+    literals) cmd_literals "$@" ;;
+    cluster) cmd_cluster "$@" ;;
+    escalations) cmd_escalations ;;
+    coverage) cmd_coverage "$@" ;;
+    pvc) cmd_pvc "$@" ;;
+    *) sed -n '2,26p' "$0" >&2; exit 2 ;;
+  esac
+}
+
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+dvr_main "$@"

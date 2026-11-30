@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-retro.gjvGZL/phases_s323.py", line 28, in <module>
+    p = max(i for i, b in enumerate(B) if sec(b[1]) <= t)
+ValueError: max() iterable argument is empty

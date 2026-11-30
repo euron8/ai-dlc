@@ -1,0 +1,72 @@
+== 0.1137.0
+d24ba3347 0.1137.0 — batch 257: bundle B13, 15 + f0 + bf + b9 + e1 + 21 + eb + 75 — BL-1059, BL-1120, BL-1121, BL-1123, BL-1127 and BL-1128 closed; BL
+1940:## [0.1137.0] - 2026-11-15
+0.1137.0 | self-update@0.1177.0 2026-11-20T15:48Z 6baffe24a #1343 ; reconcile@0.1177.0 2026-11-20T16:17Z aef6f38d7 #1344
+== 0.1168.0
+3976cd8ec 0.1168.0 — batch 259: C6 — BL-1168, BL-1166 and BL-1030 advance
+1419:## [0.1168.0] - 2026-11-18
+0.1168.0 | self-update@0.1177.0 2026-11-20T15:48Z 6baffe24a #1343 ; reconcile@0.1177.0 2026-11-20T16:17Z aef6f38d7 #1344
+== 0.1169.0
+50b367a24 0.1169.0 — batch 259: C5a — BL-1169, BL-1170 and BL-1171 closed; BL-1175 and BL-1173 advance
+1400:## [0.1169.0] - 2026-11-18
+0.1169.0 | self-update@0.1177.0 2026-11-20T15:48Z 6baffe24a #1343 ; reconcile@0.1177.0 2026-11-20T16:17Z aef6f38d7 #1344
+== 0.1170.0
+6b00db863 0.1170.0 — batch 259: C7 — BL-1167 advances
+1390:## [0.1170.0] - 2026-11-18
+0.1170.0 | self-update@0.1177.0 2026-11-20T15:48Z 6baffe24a #1343 ; reconcile@0.1177.0 2026-11-20T16:17Z aef6f38d7 #1344
+== 0.1174.0
+dd7f349e7 0.1174.0 — batch 259: C5b — BL-1175 advances
+1342:## [0.1174.0] - 2026-11-18
+0.1174.0 | self-update@0.1177.0 2026-11-20T15:48Z 6baffe24a #1343 ; reconcile@0.1177.0 2026-11-20T16:17Z aef6f38d7 #1344
+== 0.1181.0
+3147ee648 0.1181.0 — batch 260: C4 — BL-1175 and BL-538 advance
+1255:## [0.1181.0] - 2026-11-19
+0.1181.0 | reconcile@0.1189.0 2026-11-20T19:43Z f0e5ad0a4 #1345 ; self-update@0.1191.0 2026-11-20T21:01Z dbda214b9 #1348
+== 0.1185.0
+5e13908d8 0.1185.0 — batch 261: s323 outcome readings on the corrected clock — BL-838, BL-976, BL-842, BL-840 and BL-584 closed
+1183:## [0.1185.0] - 2026-11-20
+0.1185.0 | reconcile@0.1189.0 2026-11-20T19:43Z f0e5ad0a4 #1345 ; self-update@0.1191.0 2026-11-20T21:01Z dbda214b9 #1348
+== 0.1189.0
+08d9c6b3d 0.1189.0 — batch 261: bundle A — implementation stops waiting on suite admission, fixtures drive their subjects in process, the analyst read
+1129:## [0.1189.0] - 2026-11-20
+0.1189.0 | reconcile@0.1189.0 2026-11-20T19:43Z f0e5ad0a4 #1345 ; self-update@0.1191.0 2026-11-20T21:01Z dbda214b9 #1348
+== 0.1192.0
+afc999d21 0.1192.0 — batch 261, E4: planning rounds cost less — BL-1175, BL-716, BL-975 advance
+1091:## [0.1192.0] - 2026-11-20
+0.1192.0 | reconcile@0.1192.0 2026-11-20T22:12Z 17731320e #1350 ; self-update@0.1193.0 2026-11-20T23:07Z d476acf3c #1352
+== 0.1198.0
+73200bcd7 0.1198.0: batch 262, A and H — an update pull's PR commits only the pull's own writes, delivers cleanly past a staged deletion or rename, ke
+992:## [0.1198.0] - 2026-11-20
+0.1198.0 | self-update@0.1198.0 2026-11-21T13:04Z adcb76af4 #1357 ; reconcile@0.1198.0 2026-11-21T13:58Z d7396b428 #1358
+== 0.1199.0
+511023dc3 0.1199.0 — batch 262, D+E+F+J: the retro handoff prompt keeps each item's id beside its gloss and two unused checks go; planning rounds catc
+931:## [0.1199.0] - 2026-11-21
+0.1199.0 | reconcile@0.1201.0 2026-11-21T18:52Z 962a399a3 #1359 ; self-update@0.1202.0 2026-11-21T19:24Z 9d4a3d442 #1360
+== 0.1216.0
+424f478ac 0.1216.0: the planning review checks accept a carry-over pass 2 written as one final adversary after a sharded or serial pass 1, keep the co
+794:## [0.1216.0] - 2026-11-21
+0.1216.0 | reconcile@0.1217.0 2026-11-21T20:27Z abd04cd57 #1362 ; self-update@0.1220.0 2026-11-22T03:00Z 33cbfaf2b #1365
+== 0.1219.0
+d097c9834 0.1219.0: a carry-over evaluation is not failed on repairs its records mark repaired (BL-1175 advances)
+764:## [0.1219.0] - 2026-11-21
+0.1219.0 | self-update@0.1220.0 2026-11-22T03:00Z 33cbfaf2b #1365 ; reconcile@0.1220.0 2026-11-22T03:30Z 6c74ae340 #1366
+== 0.1229.0
+8ef9b6eb4 0.1229.0: the context-mode file guard follows context-mode 2.x's tool names, subagent and stall-block Reads chunk at 16 KB, and a carry-over
+664:## [0.1229.0] - 2026-11-22
+0.1229.0 | reconcile@0.1230.0 2026-11-22T17:44Z d42a09a93 #1371 ; self-update@0.1237.0 2026-11-25T12:23Z 4f57602f9 #1374
+== 0.1246.0
+8cc2830da 0.1246.0: a repair round runs no serial remediator for sibling checks, and a forged part cannot close a carry-over finding
+469:## [0.1246.0] - 2026-11-25
+0.1246.0 | reconcile@0.1248.0 2026-11-26T01:31Z 19a1a338d #1379 ; self-update@0.1250.0 2026-11-26T02:24Z a8fce3952 #1381
+== 0.1260.0
+b805214c5 0.1260.0: SKILL.md read in bounded chunks after a compact; forged in-process markers refused (#1675)
+306:## [0.1260.0] - 2026-11-26
+0.1260.0 | self-update@0.1260.0 2026-11-27T00:48Z 3e6964c69 #1389 ; reconcile@0.1260.0 2026-11-27T01:08Z 2f61139e9 #1390
+== 0.1266.0
+461d79d09 0.1266.0: pre-push self-check runs any fixture whose own files changed; shard-merge fixtures ask the merge less (BL-1155, BL-1175)
+222:## [0.1266.0] - 2026-11-26
+0.1266.0 | reconcile@0.1271.0 2026-11-27T04:23Z a5c4b0c47 #1392
+== 0.1279.0
+9fbf82219 0.1279.0: the adversarial-convergence validator runs the shard merge and the content seal in process, not as separate programs (BL-1175)
+39:## [0.1279.0] - 2026-11-28
+0.1279.0 | reconcile@0.1281.0 2026-11-29T03:38Z 56f2578bc #1395

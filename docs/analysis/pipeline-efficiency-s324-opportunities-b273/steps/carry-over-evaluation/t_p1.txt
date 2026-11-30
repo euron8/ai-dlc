@@ -1,0 +1,14 @@
+1.md F-1 MAJ The `CO-S323-` hits counted in the PRD and the brief are Item 1 and Item 2 ids inside locked requirements, not Item 5 term hits that govern no verdict
+2.md F-1 MAJ The operator-scope locator for the item-4 smoke points to a different operator answer
+2.md F-2 MAJ The Evaluation says AC4's abort leg does not meet the close signal, and then says it is discharged
+3.md F-1 MAJ A2's gas-refusal enumeration is keyed on catch sites, so an uncaught refusal that exits through a generic handler (including the Base Merkl claim's ow
+4.md F-1 MAJ The section's model of what a PUT does is wrong in three places: a PUT writes the whole defaults-merged config to the YAML, it can delete a nested key
+5.md F-1 MAJ The operator's verbatim kickoff line is cited as "the lead's snapshot restatement"
+5.md F-2 MAJ The section gives two different startability claims for stories (1)-(2)
+6.md F-1 MAJ The Item 5 count says all 18 `CO-S323-` items are OPEN. The document's own fence and the live backlog say otherwise.
+7.md F-1 MAJ Point 5 says Item 1 stories (1) and (2) start now, but Item 1's own body says neither can start until the two open values are recorded
+7.md F-2 MAJ Point 8 credits the S324-roll restart of the 30-day ceilings to "the lead's interpretation", but no lead record exists, and row 331 states the restart
+7.md F-3 MAJ The context-size count of 785,558 bytes has no derivation and does not reproduce against the current tree
+cross F-1 MAJ Item 5 says all 18 CO-S323 items read OPEN, but section 1's own fence and the live backlog contradict it
+cross F-2 MAJ Gaps names `**Status:** OPEN` lines as section 1b's canonical unit, but 1b names OPEN-or-IN-SPRINT (223)
+cross F-3 MAJ Sequencing says Item 1 story (1) starts now; Item 1 says nothing in (1)-(2) can start until the operator records the two open values

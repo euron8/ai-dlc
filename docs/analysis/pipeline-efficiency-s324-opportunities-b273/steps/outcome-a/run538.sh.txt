@@ -1,0 +1,10 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+P=$HOME/.claude/projects/-Users-n8-git-graph
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+f(){ for p in "$@"; do ls $P/$p*.jsonl; done; }
+echo "== s323 control (5 named)"
+python3 -I docs/analysis/pipeline-efficiency-s317-s322/scripts/idle_wakes_by_role.py --ledger $D/ledger.jsonl --bound 64926214=28269 $(f 0ef7ba46 68cf8de7 4b34031d 53b4296a 64926214) 2>&1 | head -40
+echo "== s322 control (7)"
+python3 -I docs/analysis/pipeline-efficiency-s317-s322/scripts/idle_wakes_by_role.py --ledger $D/ledger.jsonl --bound e444bf13=20963 $(f 6249c621 6c14d949 70fd1d6d 80c96d42 9a646a3b e444bf13 fdc4249a) 2>&1 | head -40

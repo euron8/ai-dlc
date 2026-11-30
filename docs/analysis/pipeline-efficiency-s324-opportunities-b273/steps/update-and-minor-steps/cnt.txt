@@ -1,0 +1,3 @@
+driver pulls 25 {'resolve': 64, 'apply': 52, 'deliver': 43, 'gate': 50, 'finish': 42, 'merge': 12, 'pr-body': 3, 'dry-run': 12, 'record': 8}
+apply>=2 in pulls: 15
+dry-run pulls: 12

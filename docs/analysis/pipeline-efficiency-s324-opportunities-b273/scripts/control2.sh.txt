@@ -1,0 +1,22 @@
+#!/bin/bash
+# Runbook action 3 control, with the cache-tier switch off as well (b265 README).
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+cd "$W" || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+C=docs/analysis/pipeline-efficiency-s323-complete-b261/out
+O=$(mktemp -d "$SP/out0b.XXXXXX"); echo "OUT0B=$O"
+export EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 \
+  EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0
+python3 -I $B/extract.py "$O" > "$O/extract.log" 2>&1 || echo "extract rc=$?"
+python3 -I $A/spawns.py "$O" > "$O/spawns.log" 2>&1 || echo "spawns rc=$?"
+python3 -I $A/analyze.py "$O" > "$O/analyze.log" 2>&1 || echo "analyze rc=$?"
+python3 -I $B/roll.py "$O" > "$O/roll.txt" 2> "$O/roll.err" || echo "roll rc=$?"
+if cmp -s "$O/roll.txt" "$C/roll.monotone-clock.txt"; then echo "CONTROL-A PASS: identical to roll.monotone-clock.txt"; else echo "CONTROL-A FAIL: $(diff "$O/roll.txt" "$C/roll.monotone-clock.txt" | grep -c '^[<>]') differing lines"; diff "$O/roll.txt" "$C/roll.monotone-clock.txt" | head -6 | cut -c1-240; fi
+if cmp -s "$O/roll.txt" "$C/roll.default-clock.txt"; then echo "CONTROL-B FAIL"; else echo "CONTROL-B PASS: differs from roll.default-clock.txt"; fi
+# quick variant: roll.py alone with the tier switch off over the first control's extraction
+ROLL_CACHE_TIER=0 python3 -I $B/roll.py "$SP/out0.wNKpUF" > "$SP/out0.wNKpUF/roll.tier0.txt" 2>/dev/null
+cmp -s "$SP/out0.wNKpUF/roll.tier0.txt" "$C/roll.monotone-clock.txt" && echo "roll-only tier0 over first control: identical" || echo "roll-only tier0 over first control: differs"
+echo DONE

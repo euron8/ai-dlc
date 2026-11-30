@@ -1,0 +1,28 @@
+######## BL-1190  [Verdict: pipeline did not fall]
+--- ok
+FAIL: E	BL-1190	NO-VALUE-CITATION
+exit 1  ledger md5 461531db095096566e406080da9de7fe
+--- noscript
+FAIL: E	BL-1190	NO-SCRIPT
+exit 1  ledger md5 ce6631e90cf1101950bfdfab9650efa5
+--- shape
+FAIL: E	BL-1190	SHAPE
+exit 1  ledger md5 366463066ba5e4660bc00854a503ff39
+--- nofigs
+FAIL: E	BL-1190	NO-FIGURES
+exit 1  ledger md5 af833ba39fd7565c682ef34867cca363
+######## BL-1175  [Verdict: requirements did not fall]
+--- ok
+FAIL: E	BL-1175	NO-VALUE-CITATION
+exit 1  ledger md5 dc1625a527f7aa37d32de2720a767a5b
+--- noscript
+FAIL: E	BL-1175	NO-SCRIPT
+exit 1  ledger md5 21a2571e59d50d67d1e934355752eba6
+--- shape
+FAIL: E	BL-1175	SHAPE
+exit 1  ledger md5 11164a1f3553083fc414dc7d320839fe
+--- nofigs
+FAIL: E	BL-1175	NO-FIGURES
+exit 1  ledger md5 adc443f5afa6ec62075d926fba88e0bf
+######## control: no outcome line at all, stamped LANDED, BL-1174
+FAIL: E	BL-1174	NO-OUTCOME

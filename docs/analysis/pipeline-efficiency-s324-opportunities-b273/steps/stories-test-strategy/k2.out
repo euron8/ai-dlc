@@ -1,0 +1,40 @@
+== REVIEW SEAT HUNG
+2682:      echo "REVIEW SEAT HUNG agent-${rs_id_} ($rs_t_) -- its transcript ends in a ${rs_nm_} tool_use with no result for $(human_age "$rs_a_") (bound ${HUNG_TOOL_SECS
+== shard-header repair refusal
+1148:# --shard-header checks the header of an ADVERSARIAL review shard. A target inside a `*-repair` or
+1158:        echo "FAIL: --shard-header $SHARD_AXIS was given target '$sh_t_', which sits in the repair shard directory '$sh_d_'." >&2
+== kind-vocabulary
+135:# 6. Kind vocabulary, FORWARD-ONLY by era token. strategy-rows.sh --bind stamps every table it writes with the comment line
+169:  echo "  FAILED  kind-vocabulary"; head -n 12 "$OUT.kind" | sed 's/^/            /'; FAILS="$FAILS kind-vocabulary"
+171:  echo "  SKIP pre-era  kind-vocabulary ($kind_skipped story file(s) carry no '$ERA_TOKEN' line)"
+173:  echo "  ok      kind-vocabulary ($kind_judged judged, $kind_skipped SKIP pre-era)"
+== strategy-rows --bind/--check-strategy
+52:    --rows) MODE=rows; shift ;;
+53:    --bind) MODE=bind; shift ;;
+55:    --check-strategy) MODE=strategy; STRAT="${2:-}"; shift 2 ;;
+== per-round commit refusal
+core/scripts/partition-document.sh
+core/scripts/join-remediator-shards.sh
+264:# THE PER-ROUND COMMIT. A join of round M >= 2 refuses while round M-1's joined record is uncommitted
+2314:# THE PER-ROUND COMMIT. Round M joins only when round M-1's accepted repair record is committed: one commit per
+2327:        [ -z "$_pd" ] || refuse "round ${PASS} cannot join: round $((PASS - 1))'s accepted repair record ${_pr##*/} is uncommitted (${_pd}); commit the round first (
+== gen-round-briefs repair lanes path
+245:    echo "CROSS NOTE of the AI/DLC $ART repair (sprint $SPRINT, $AXIS axis, pass $LPASS): append this text to the brief of every lane remediator and of the fan-in rem
+== derived-map vs full map in step text for later passes
+736:`scripts/ai-dlc/merge-adversarial-shards.sh [--document <artifact path> | --subject <N> --base <base sha>] --derived-map <that dir>`
+797:`scripts/ai-dlc/merge-adversarial-shards.sh --derived-map <that dir>` for every pass after it, which prints
+819:rows `scripts/ai-dlc/merge-adversarial-shards.sh --document <artifact path> --derived-map <that dir>` prints, plus the cross shard; document mode narrows by part content: the merge notarizes each 
+849:rows `scripts/ai-dlc/merge-adversarial-shards.sh --subject <N> --base <base sha> --derived-map <that dir>` prints, plus the cross shard; subject mode narrows by part content as document mode does,
+889:`scripts/ai-dlc/merge-adversarial-shards.sh [--document <artifact path> | --subject <N> --base <base sha>] --derived-map <that dir>` prints (files mode prints the full map; document and subject mo
+== 25% rewrite rule
+core/scripts/validate-adversarial-convergence.sh:3135:# CALIBRATION of the merge's 25% changed-byte ceiling, measured by `--repair-introduced` itself (its `H` rows)
+== BL ids status in backlog
+-- BL-695
+-- BL-811
+-- BL-911
+-- BL-398
+-- BL-550
+-- BL-1175
+3630:## BL-1175 — PLANNING, the one entry: planning costs about 40 hours and $900 to $1,300 whatever the sprint is, and every planning-cycle fix is a work item here
+-- BL-1005
+3185:## BL-1005 — stories adversarial passes after p1 dispatch the full shard map again: narrowing them by changed story bytes dropped a confirmed CRITICAL on an unchanged story (s324 p3 shard 08)

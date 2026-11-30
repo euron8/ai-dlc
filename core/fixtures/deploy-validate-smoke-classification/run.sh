@@ -366,5 +366,195 @@ else
   bad "CWD: run from / the fixture could not resolve or pass its subject"
 fi
 
+# === the script: `smoke` classifies a first-run failure from the retry source the record names ====================
+# IN PROCESS: deploy-validate-run.sh is loaded once (inproc_load; its column-0 guard returns after defining dvr_main) and
+# every drive is inproc_run of dvr_main. The program itself starts only in the cells of cells.decl, one cli cell per
+# distinct CLI outcome, each compared byte for byte with the in-process call on the same input. Every cell sets
+# AI_DLC_PROJECT_ROOT and AI_DLC_STATE_DIR to this fixture's own world and asserts the printed RECORD: path is inside it.
+# The expected bytes of the retry.xml path (arm d) are frozen text produced by the BASE script (origin/main before the
+# --in-run-retry change) and are never produced by the script under test.
+DVR=""
+for cand in \
+  "$DIR/../../scripts/deploy-validate-run.sh" \
+  "$DIR/../../../scripts/ai-dlc/deploy-validate-run.sh"; do
+  [ -f "$cand" ] && DVR="$cand" && break
+done
+if [ -z "$DVR" ]; then
+  echo "deploy-validate-smoke-classification: SKIP the smoke script arms: deploy-validate-run.sh not found in either layout"
+  . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+  fx_dist_layout "$DIR" && { echo "FIXTURE BROKEN: deploy-validate-run.sh absent in the distribution layout" >&2; exit 2; }
+else
+DVR="$(cd "$(dirname "$DVR")" && pwd)/$(basename "$DVR")"
+echo "HERMETIC-CONSUMED $DVR"
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a script with neither its `dvr_main() {` line nor the column-0 source guard
+# predates the in-process wrap and reads SKIP through fx_skip_exit; exactly one half FAILs.
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+grep -q '^dvr_main() {$' "$DVR"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$DVR"; _wg=$?
+if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then
+  echo "FIXTURE ERROR: cannot read $DVR (grep exit $_wd/$_wg), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2
+fi
+case "$_wd$_wg" in
+  00) ;;
+  11) echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+  10) echo "  FAIL $DVR defines \`dvr_main() {\` but carries no column-0 source guard -- sourcing it would run dvr_main in this shell"; echo "FAIL: 1 of 1 assertions wrong."; exit 1 ;;
+  *) echo "  FAIL $DVR carries the column-0 source guard but no \`dvr_main() {\` line -- a respelled subject this fixture cannot drive"; echo "FAIL: 1 of 1 assertions wrong."; exit 1 ;;
+esac
+. "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+inproc_load "$DVR" || { echo "FIXTURE BROKEN: sourcing $DVR defined nothing" >&2; exit 2; }
+declare -F dvr_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $DVR defined no dvr_main (the subject must be loadable)" >&2; exit 2; }
+declare -F dvr_junit_id >/dev/null || { echo "FIXTURE BROKEN: sourcing $DVR defined no dvr_junit_id" >&2; exit 2; }
+
+okf()  { local _m; printf -v _m "$@"; ok "$_m"; }
+badf() { local _m; printf -v _m "$@"; bad "$_m"; }
+
+W="$WORK/dvworld"; mkdir -p "$W" || { echo "FIXTURE BROKEN: cannot create $W" >&2; exit 2; }
+EQ="$WORK/eq"; mkdir -p "$EQ"
+HX='<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="F" skipped="0" tests="T">'
+tc_ok()   { printf '<testcase classname="%s" name="%s" time="0.1" />' "$1" "$2"; }
+tc_fail() { printf '<testcase classname="%s" name="%s" time="0.1"><failure message="boom">assert 0</failure></testcase>' "$1" "$2"; }
+UA=server.test_live_smoke.TestUnifiedAnalysis
+N200=test_unified_analysis_200_response
+N4F=test_unified_analysis_diagnosis_has_four_factors
+NSH=test_unified_analysis_response_shape
+# first-a.xml: the graph shape, three failing TestUnifiedAnalysis testcases and one passing.
+{ printf '%s' "$HX"; tc_ok server.test_live_smoke.TestHealth test_health; tc_fail "$UA" "$N200"; tc_fail "$UA" "$N4F"; tc_fail "$UA" "$NSH"
+  printf '%s\n' '</testsuite></testsuites>'; } > "$W/first-a.xml"
+PY="server/test_live_smoke.py::TestUnifiedAnalysis"
+printf '%s\n' "$PY::$N200" "$PY::$N4F" "$PY::$NSH" "$PY::$N4F" > "$W/ids-all.txt"
+printf '%s\n' "$PY::$N200" "$PY::$NSH" > "$W/ids-two.txt"
+printf '%s\n' "$PY::test_not_run" > "$W/ids-unknown.txt"
+printf '%s\n' "server/test_live_smoke.py::TestHealth::test_health" > "$W/ids-passing.txt"
+# first2.xml, retry2.xml, retry3.xml: the retry.xml path (arm d) and the exact-id case.
+{ printf '%s' "$HX"; tc_ok svc.TestA t_a; tc_fail svc.TestA t_b; tc_fail svc.TestA t_c; printf '%s\n' '</testsuite></testsuites>'; } > "$W/first2.xml"
+{ printf '%s' "$HX"; tc_ok svc.TestA t_b; tc_fail svc.TestA t_c; printf '%s\n' '</testsuite></testsuites>'; } > "$W/retry2.xml"
+{ printf '%s' "$HX"; tc_ok svc.TestA t_b; tc_ok svc.TestA t_c; printf '%s\n' '</testsuite></testsuites>'; } > "$W/retry3.xml"
+printf '%s\n' "svc.TestA::t_b" > "$W/ids-exact.txt"
+
+smk() { # <id> <args...>: the in-process answer -> $EQ/<id>.ip.{out,err,rc}
+  local id="$1"; shift
+  AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main smoke "$@" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err" </dev/null; echo "$?" > "$EQ/$id.ip.rc"
+}
+eqv() { # <id> <args...>: smk, then the program as a FXCELL=<id> start; true when stdout, stderr and exit agree byte for byte
+  local id="$1"; shift
+  smk "$id" "$@"
+  AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output FXCELL="$id" bash "$DVR" smoke "$@" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err" </dev/null; echo "$?" > "$EQ/$id.cl.rc"
+  cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
+}
+rc_of() { cat "$EQ/$1.ip.rc"; }
+rec_inside() { # <id>: the printed RECORD: path is relative, climbs nowhere and names a file inside the world
+  local p
+  p="$(sed -n 's/^RECORD: //p' "$EQ/$1.ip.out")"
+  [ -n "$p" ] || return 1
+  case "$p" in /*|*..*) return 1 ;; esac
+  [ -f "$W/$p" ]
+}
+rec_line() { grep -qxF -- "$2" "$EQ/$1.ip.out"; }
+
+# --- arm a: in-run transient ---
+TJ="$UA::$N200,$UA::$N4F,$UA::$NSH"
+if eqv cli-transient 1 first-a.xml --in-run-retry ids-all.txt \
+   && [ "$(rc_of cli-transient)" = 0 ] && rec_inside cli-transient \
+   && rec_line cli-transient "first_run_failures: 3" \
+   && rec_line cli-transient "transient_failures_cleared_on_retry: 3 $TJ cleared in in-run retry, same output" \
+   && rec_line cli-transient "persistent_failures: none" && rec_line cli-transient "per_action_attribution: none"; then
+  okf '%-18s three pytest nodeids (class included, one listed twice) are 3 transient in-run, no persistent, exit 0; the program answers as in process' "a-transient"
+else badf '%-18s the in-run transient record is wrong or the program differs from the in-process call (rc=%s: %s)' "a-transient" "$(rc_of cli-transient)" "$(cat "$EQ/cli-transient.ip.out" "$EQ/cli-transient.ip.err")"; fi
+if eqv cli-partial 2 first-a.xml --in-run-retry ids-two.txt \
+   && [ "$(rc_of cli-partial)" = 1 ] && rec_inside cli-partial \
+   && rec_line cli-partial "first_run_failures: 3" \
+   && rec_line cli-partial "transient_failures_cleared_on_retry: 2 $UA::$N200,$UA::$NSH cleared in in-run retry, same output" \
+   && rec_line cli-partial "persistent_failures: $UA::$N4F" && grep -qxF "RED smoke: 1 persistent failure(s) enter the fix loop" "$EQ/cli-partial.ip.out"; then
+  okf '%-18s two listed ids are transient, the unlisted failure stays persistent, exit 1; the program answers as in process' "a-partial"
+else badf '%-18s the partial in-run record is wrong or the program differs from the in-process call (rc=%s: %s)' "a-partial" "$(rc_of cli-partial)" "$(cat "$EQ/cli-partial.ip.out" "$EQ/cli-partial.ip.err")"; fi
+smk a-exact 3 first2.xml --in-run-retry ids-exact.txt
+if [ "$(rc_of a-exact)" = 1 ] && rec_inside a-exact \
+   && rec_line a-exact "transient_failures_cleared_on_retry: 1 svc.TestA::t_b cleared in in-run retry, same output" \
+   && rec_line a-exact "persistent_failures: svc.TestA::t_c"; then
+  okf '%-18s an id already in junit form is accepted as written' "a-exact"
+else badf '%-18s a junit-form id was not accepted as written (rc=%s: %s)' "a-exact" "$(rc_of a-exact)" "$(cat "$EQ/a-exact.ip.out" "$EQ/a-exact.ip.err")"; fi
+mj="$(inproc_run "$DVR" dvr_junit_id 'pkg/test_m.py::Outer::Inner::test_z[a/b-1]')"
+mj2="$(inproc_run "$DVR" dvr_junit_id 'server/test_live_smoke.py::TestUnifiedAnalysis::test_x')"
+if [ "$mj" = 'pkg.test_m.Outer.Inner::test_z[a/b-1]' ] && [ "$mj2" = 'server.test_live_smoke.TestUnifiedAnalysis::test_x' ]; then
+  okf '%-18s the nodeid mangle: nested classes join with a dot, parameters stay verbatim' "a-mangle"
+else badf '%-18s the nodeid mangle answered [%s] and [%s]' "a-mangle" "$mj" "$mj2"; fi
+
+# --- arm b: an id that is not a first-run failure ---
+if eqv cli-unknown 4 first-a.xml --in-run-retry ids-unknown.txt \
+   && [ "$(rc_of cli-unknown)" = 2 ] \
+   && grep -qF "in-run-retry id '$PY::test_not_run' is not a first-run failure" "$EQ/cli-unknown.ip.err" \
+   && [ ! -e "$W/_bmad-output/implementation-artifacts/s4/smoke-record.txt" ] && [ -f "$W/_bmad-output/implementation-artifacts/s1/smoke-record.txt" ]; then
+  okf '%-18s an id outside the first-run failures exits 2 naming it and writes no record; the program answers as in process' "b-unknown"
+else badf '%-18s the unknown id was not refused with exit 2 naming it (rc=%s: %s)' "b-unknown" "$(rc_of cli-unknown)" "$(cat "$EQ/cli-unknown.ip.err")"; fi
+smk b-passing 5 first-a.xml --in-run-retry ids-passing.txt
+if [ "$(rc_of b-passing)" = 2 ] && grep -qF "is not a first-run failure" "$EQ/b-passing.ip.err"; then
+  okf '%-18s the id of a testcase that passed in the first run exits 2' "b-passing"
+else badf '%-18s a passing testcase id was not refused (rc=%s)' "b-passing" "$(rc_of b-passing)"; fi
+
+# --- arm c: two retry sources ---
+if eqv cli-both 6 first-a.xml retry2.xml --in-run-retry ids-all.txt --no-action \
+   && [ "$(rc_of cli-both)" = 2 ] && grep -qF "two retry sources for one record" "$EQ/cli-both.ip.err" \
+   && [ ! -e "$W/_bmad-output/implementation-artifacts/s6/smoke-record.txt" ]; then
+  okf '%-18s a <retry.xml> and --in-run-retry together exit 2 and write no record; the program answers as in process' "c-both"
+else badf '%-18s both retry sources were not refused with exit 2 (rc=%s: %s)' "c-both" "$(rc_of cli-both)" "$(cat "$EQ/cli-both.ip.err")"; fi
+
+# --- arm d: the old path, expected bytes frozen from the base script ---
+cat > "$EQ/d1.exp" <<'EOF'
+first_run_failures: 2
+transient_failures_cleared_on_retry: 1 svc.TestA::t_b cleared in retry2.xml
+persistent_failures: svc.TestA::t_c
+per_action_attribution: none
+RECORD: _bmad-output/implementation-artifacts/s7/smoke-record.txt
+SMOKE: examined 3 testcase(s) in first2.xml
+RED smoke: 1 persistent failure(s) enter the fix loop
+EOF
+cat > "$EQ/d2.exp" <<'EOF'
+first_run_failures: 2
+transient_failures_cleared_on_retry: 0 none none
+persistent_failures: svc.TestA::t_b,svc.TestA::t_c
+per_action_attribution: none
+RECORD: _bmad-output/implementation-artifacts/s7/smoke-record.txt
+SMOKE: examined 3 testcase(s) in first2.xml
+RED smoke: 2 persistent failure(s) enter the fix loop
+EOF
+cat > "$EQ/d3.exp" <<'EOF'
+first_run_failures: 2
+transient_failures_cleared_on_retry: 2 svc.TestA::t_b,svc.TestA::t_c cleared in retry3.xml
+persistent_failures: none
+per_action_attribution: none
+RECORD: _bmad-output/implementation-artifacts/s7/smoke-record.txt
+SMOKE: examined 3 testcase(s) in first2.xml
+EOF
+if eqv cli-old 7 first2.xml retry2.xml --no-action \
+   && [ "$(rc_of cli-old)" = 1 ] && cmp -s "$EQ/cli-old.ip.out" "$EQ/d1.exp" && [ ! -s "$EQ/cli-old.ip.err" ] && rec_inside cli-old; then
+  okf '%-18s retry.xml plus --no-action: one transient, one persistent, byte-identical to the base script (exit 1); the program answers as in process' "d-retry-xml"
+else badf '%-18s the retry.xml record differs from the base bytes (rc=%s: %s)' "d-retry-xml" "$(rc_of cli-old)" "$(cat "$EQ/cli-old.ip.out" "$EQ/cli-old.ip.err")"; fi
+smk d-none 7 first2.xml
+if [ "$(rc_of d-none)" = 1 ] && cmp -s "$EQ/d-none.ip.out" "$EQ/d2.exp" && [ ! -s "$EQ/d-none.ip.err" ] && rec_inside d-none; then
+  okf '%-18s no retry source: both failures persistent, byte-identical to the base script (exit 1)' "d-none"
+else badf '%-18s the no-retry record differs from the base bytes (rc=%s: %s)' "d-none" "$(rc_of d-none)" "$(cat "$EQ/d-none.ip.out" "$EQ/d-none.ip.err")"; fi
+smk d-allclear 7 first2.xml retry3.xml --no-action
+if [ "$(rc_of d-allclear)" = 0 ] && cmp -s "$EQ/d-allclear.ip.out" "$EQ/d3.exp" && [ ! -s "$EQ/d-allclear.ip.err" ] && rec_inside d-allclear; then
+  okf '%-18s retry.xml clearing every failure: two transient, none persistent, byte-identical to the base script (exit 0)' "d-allclear"
+else badf '%-18s the all-cleared record differs from the base bytes (rc=%s: %s)' "d-allclear" "$(rc_of d-allclear)" "$(cat "$EQ/d-allclear.ip.out" "$EQ/d-allclear.ip.err")"; fi
+
+# --- arm e: `quiet` reads zero attempts as NOT_EVALUATED, attempts with no event as FAIL, an event as PASS ---
+AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main quiet 0 none > "$EQ/q0.ip.out" 2> "$EQ/q0.ip.err" </dev/null; echo "$?" > "$EQ/q0.ip.rc"
+AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output FXCELL=cli-quiet bash "$DVR" quiet 0 none > "$EQ/q0.cl.out" 2> "$EQ/q0.cl.err" </dev/null; echo "$?" > "$EQ/q0.cl.rc"
+if [ "$(cat "$EQ/q0.ip.rc")" = 1 ] && grep -q '^NOT_EVALUATED function-verification:' "$EQ/q0.ip.out" && ! grep -q '^FAIL' "$EQ/q0.ip.out" \
+   && cmp -s "$EQ/q0.ip.out" "$EQ/q0.cl.out" && cmp -s "$EQ/q0.ip.err" "$EQ/q0.cl.err" && cmp -s "$EQ/q0.ip.rc" "$EQ/q0.cl.rc"; then
+  okf '%-18s zero attempts and no event print NOT_EVALUATED function-verification and no FAIL line, exit 1; the program answers as in process' "e-quiet-zero"
+else badf '%-18s the zero-attempt window did not read NOT_EVALUATED with exit 1 (rc=%s: %s)' "e-quiet-zero" "$(cat "$EQ/q0.ip.rc")" "$(cat "$EQ/q0.ip.out")"; fi
+q3="$(AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main quiet 3 none 2>&1)"; q3rc=$?
+if [ "$q3rc" = 1 ] && grep -q '^FAIL function-verification: 3 attempt(s)' <<<"$q3" && ! grep -q '^NOT_EVALUATED' <<<"$q3"; then
+  okf '%-18s attempts with no controlled event print FAIL function-verification naming the count, exit 1' "e-quiet-fail"
+else badf '%-18s attempts with no event did not read FAIL with exit 1 (rc=%s: %s)' "e-quiet-fail" "$q3rc" "$q3"; fi
+q1="$(AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main quiet 3 ev-1 2>&1)"; q1rc=$?
+if [ "$q1rc" = 0 ] && grep -q '^PASS function-verification:' <<<"$q1"; then
+  okf '%-18s a controlled event prints PASS function-verification, exit 0' "e-quiet-pass"
+else badf '%-18s a controlled event did not read PASS with exit 0 (rc=%s: %s)' "e-quiet-pass" "$q1rc" "$q1"; fi
+fi
+
 echo
 report_end deploy-validate-smoke-classification

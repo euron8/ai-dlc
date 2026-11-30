@@ -1,0 +1,16 @@
+#!/bin/bash
+# one extra extraction at the reading pin with ONLY the monotone segment clock off (EXTRACT_MONOTONE_SEGS=0): s324 and s323 on the pre-BL-1174 clock
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+cd "$W" || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+OUT=$(mktemp -d "$SP/outcome-c.aBEUe3/oldclock-out.XXXXXX")
+echo "OUT=$OUT"
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z EXTRACT_MONOTONE_SEGS=0
+python3 -I $B/extract.py "$OUT" > "$OUT/extract.log" 2>&1 || { echo "extract rc=$?"; exit 1; }
+python3 -I $A/spawns.py "$OUT" > "$OUT/spawns.log" 2>&1 || { echo "spawns rc=$?"; exit 1; }
+python3 -I $A/analyze.py "$OUT" > "$OUT/analyze.log" 2>&1 || { echo "analyze rc=$?"; exit 1; }
+python3 -I $B/roll.py "$OUT" > "$OUT/roll.txt" 2> "$OUT/roll.err" || { echo "roll rc=$?"; exit 1; }
+echo done

@@ -1,0 +1,18 @@
+#!/bin/bash
+cd /Users/n8/git/graph || exit 2
+for pair in "323 16fd227d9" "324 c3e9dadf0"; do
+  set -- $pair; s=$1; REF=$2
+  P="_bmad-output/planning-artifacts/s$s"
+  n=0; era=0; riline=0; majsum=0; risum=0; blk=0
+  for f in $(git ls-tree -r --name-only "$REF" -- "$P" | /usr/bin/grep 'adversarial-p[0-9]*\.md$'); do
+    t=$(git show "${REF}:${f}")
+    n=$((n+1))
+    /usr/bin/grep -q '^ai-dlc-era:' <<<"$t" && era=$((era+1))
+    c=$(/usr/bin/grep -cE 'repair_introduced|repair-introduced' <<<"$t") || c=0
+    [ "$c" -gt 0 ] && riline=$((riline+1))
+    /usr/bin/grep -E '^(findings_major_repair_introduced|repair_introduced_keys|findings_major_blocking):' <<<"$t" | head -3 | sed "s#^#  ${f##*/}: #" >> /dev/stderr
+  done
+  echo "s$s: pass files $n; carrying ai-dlc-era token $era; mentioning repair_introduced $riline"
+done
+echo "control: token ai-dlc-era in s324 coe-adversarial-p1 = $(git show c3e9dadf0:_bmad-output/planning-artifacts/s324/coe-adversarial-p1.md | /usr/bin/grep -c '^ai-dlc-era:')"
+echo "negative control: zzq in same file = $(git show c3e9dadf0:_bmad-output/planning-artifacts/s324/coe-adversarial-p1.md | /usr/bin/grep -c 'zzq-no-such-9')"

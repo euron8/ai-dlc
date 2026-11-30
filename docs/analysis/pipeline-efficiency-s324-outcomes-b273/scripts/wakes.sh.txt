@@ -1,0 +1,18 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D="$S/outcome-b.Am5o9R"
+P=~/.claude/projects/-Users-n8-git-graph
+/usr/bin/grep -lF 'wait-for-deliverable' "$P"/*.jsonl > "$D/wakes.files"   # top-level lead transcripts only
+echo "lead files with wfd: $(wc -l < "$D/wakes.files")"
+echo "== CONTROL s323 lead 68cf8de7 (recorded: 87 wfd calls, 17 repair joins, 17 bg, 17 wakes)"
+/usr/bin/grep -F 68cf8de7 "$D/wakes.files" > "$D/wakes.ctl.files"
+python3 -I "$D/wakes.py" "$D/wakes.ctl.files" 2026-11-16T00:00:00Z 2026-11-20T04:20:00Z
+echo "== CONTROL s319 lead 62eadbbe (recorded 20 executed calls)"
+/usr/bin/grep -F 62eadbbe "$D/wakes.files" > "$D/wakes.ctl2.files"
+python3 -I "$D/wakes.py" "$D/wakes.ctl2.files" 2026-10-15T23:54:00Z 2026-10-16T00:05:00Z
+echo "== s323"
+python3 -I "$D/wakes.py" "$D/wakes.files" 2026-11-13T00:00:00Z 2026-11-20T04:20:00Z detail
+echo "== s324"
+python3 -I "$D/wakes.py" "$D/wakes.files" 2026-11-20T04:20:00Z 2026-11-29T22:00:00Z detail
+echo "== impossible token control (files naming it)"
+/usr/bin/grep -lF 'ZQV-b71-nevertoken-outcome-b' "$P"/*.jsonl | wc -l

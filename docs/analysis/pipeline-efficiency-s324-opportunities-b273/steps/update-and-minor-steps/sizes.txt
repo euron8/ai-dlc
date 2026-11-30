@@ -1,0 +1,16 @@
+   18484 bug-investigation.md
+   11013 artifact-consolidation.md
+    3444 codebase-inventory.md
+    3674 deep-codebase-analysis.md
+   16259 discovery.md
+    2860 doc-reconciliation.md
+    3033 doc-repair-backfill.md
+   58767 total
+     313 bug-investigation.md
+     188 artifact-consolidation.md
+      69 codebase-inventory.md
+      81 deep-codebase-analysis.md
+     296 discovery.md
+      65 doc-reconciliation.md
+      59 doc-repair-backfill.md
+    1071 total

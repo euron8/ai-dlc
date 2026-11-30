@@ -1,0 +1,10 @@
+109:**The root-cause claim gets an adversarial pass before section 3.** Dispatch ONE
+111:Rule 19) to run `/bmad-review lenses=adversarial` on
+122:It writes findings to `_bmad-output/planning-artifacts/bug-analysis-adversarial.md`.
+124:`skill: bmad-review` plus `lens: adversarial`, `mode: subagent`, `artifact:` naming
+154:per SKILL.md Rule 19) to run `/bmad-review lenses=adversarial` on the fix story, which is
+172:`skill: bmad-review` plus `lens: adversarial`, `mode: subagent`, `artifact:` naming
+175:17's bug-fix arm. The path must not carry an `-adversarial-p<M>` suffix: Check 24
+196:1. Runs `/bmad-review lenses=adversarial` on the fix story, scoped to
+207:   - `skill: bmad-review` plus `lens: adversarial`, the skill and lens step 1 ran;
+9

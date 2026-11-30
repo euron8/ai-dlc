@@ -1,0 +1,17 @@
+#!/bin/bash
+# third scratch copy: a `skip` route (GATE1-SKIP / GATE2-SKIP plan) counts 0 seats instead of "?" (the "?" crashed the seat arithmetic at line 174)
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+G=/Users/n8/git/graph
+python3 -I - "$D/derive-g3.copy.sh" "$D/derive-g3.copy3.sh" <<'EOF'
+import sys
+s = open(sys.argv[1]).read()
+a = '        gate3*) se=-; rs="gate3" ;;'
+assert s.count(a) == 1
+s = s.replace(a, a + '\n        skip*) se=0; rs="skip" ;;')
+open(sys.argv[2], 'w').write(s)
+EOF
+cd /Users/n8/git/ai-dlc-wt-273-efficiency || exit 1
+DERIVE_G3_SPRINTS="s321 s322 s323 s324" bash $D/derive-g3.copy3.sh $G 4a66b7ce2 > $D/g3.full.out 2> $D/g3.full.err; echo "rc=$? err=$(wc -l < $D/g3.full.err)"
+DERIVE_G3_SPRINTS="s321 s322" bash $D/derive-g3.copy3.sh $G a9b015557 > $D/g3.ctl3.out 2>/dev/null
+diff <(tail -n +4 $D/g3.ctl3.out) <(tail -n +2 $A/out-g3.txt) >/dev/null; diff <(tail -n +4 $D/g3.ctl3.out) <(tail -n +3 /Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/bl844-gate2-route-seats/out-g3.txt) | wc -l
+grep -n '^== ' $D/g3.full.out | tail -12 | cut -c1-260

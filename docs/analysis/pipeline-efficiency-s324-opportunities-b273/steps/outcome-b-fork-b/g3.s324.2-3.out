@@ -1,0 +1,17 @@
+graph /Users/n8/git/graph ref 4a66b7ce2 = 4a66b7ce2d3826cbf7e4709e8851d6550af49f2b; order = committer time of each plan's sha:, ties by remedy citation
+fixture expectation core/fixtures/gate-transition/run.sh: 0 line(s) asserting '^route: rerun GATE1-RERUN: ' (must be > 0)
+SCRATCH COPY: fixture-expectation refusal disabled (fixture no longer asserts the GATE1-RERUN form)
+matcher control: seeded rerun plan -> [gate:rerun GATE1-RERUN] (must carry GATE1-RERUN and gate:rerun); seeded record-only plan -> [-] (must be -)
+remedy matcher control: seeded remedy -> 1 (must be 1); citation after the verdict -> 0 (must be 0); verdict reader -> NEEDS_REWORK / PASS (must be NEEDS_REWORK / PASS)
+s322 plans carrying GATE1-RERUN: 0
+s322 plans carrying GATE1-SKIP: 6
+s324 plans carrying GATE1-RERUN: 14
+s324 plans carrying GATE1-SKIP: 14
+negative control: plans for impossible story ZZNOPE-8f3a1q: 0 (must be 0)
+== s324 2-3: gate-3 passes 1..2
+  gate-3 rework -> g3 p2 @ d13429e04e (2026-11-25T22:29:24-05:00)
+    no gate-1 or gate-2 plan between g3 p1 and g3 p2
+== 1 gate-3 reworks; 1 followed by no gate-1 or gate-2 plan
+== seats after a gate-3 rework: (a) re-run 0 seats in 0 plans; (b) same-gate re-review 0 seats in 0 plans; (c) gate-3 remedy 0 seats in 0 plans; total 0
+== class (a) seats over a records-only delta (0 non-record paths since the same gate's previous pass): 0
+positive controls: s322 1 g1 p2 classified (c): 0 (must be 1); s322 3 g1 p2 classified (a): 0 (must be 1)

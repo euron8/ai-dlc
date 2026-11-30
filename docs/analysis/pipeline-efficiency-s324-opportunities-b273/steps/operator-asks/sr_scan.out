@@ -1,0 +1,4 @@
+answers_hist {('lead', 'post', 'Bash', 'ok'): 187, ('lead', 'post', 'Edit', 'ok'): 39, ('lead', 'post', 'Write', 'ok'): 12, ('lead', 'post', 'Bash', 'err'): 5, ('lead', 'pre', 'Bash', 'ok'): 13, ('lead', 'pre', 'Write', 'ok'): 1, ('lead', 'post', 'Edit', 'err'): 3, ('lead', 'pre', 'Edit', 'ok'): 1, ('lead', 'post', 'AskUserQuestion', 'ok'): 1, ('sub', 'post', 'Edit', 'ok'): 130, ('sub', 'post', 'Bash', 'ok'): 283, ('sub', 'post', 'Write', 'ok'): 174, ('sub', 'post', 'Write', 'err'): 35, ('sub', 'pre', 'Bash', 'ok'): 5, ('sub', 'post', 'Bash', 'err'): 3, ('sub', 'post', 'Edit', 'err'): 1}
+decpend {('lead', 'post', 'Bash', 'ok'): 3}
+proposal_inresult {('sub', 'pre', 'Read', 'ok'): 1}
+EX ('decpend', ('lead', 'post', 'Bash', 'ok')) ('2026-11-24T17:41:07.833Z', '{"command": "cd /Users/n8/git/graph; bash scripts/ai-dlc/snapshot-update.sh --activity \'cont170 (p3 MERGED verdict=EXIT_CONDITION_MET 0C/1M-underived blocking=0; held out-of-set shards adjudicating): ')

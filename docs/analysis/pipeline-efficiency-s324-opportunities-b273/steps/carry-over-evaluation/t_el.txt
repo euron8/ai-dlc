@@ -1,0 +1,38 @@
+1.md F-1 MAJ Three backlog-health derivations in scope are stale; the OPEN-status partition and the hygiene item's "OPEN" status no longer hold
+1.md F-2 MAJ Item 2 AC recommendation cannot be carried out for 2 of the 6 Matic filters
+1.md F-3 MAJ "Unchecked against the spine" marking is asserted complete with no derivation, after the text says the basis cannot be recovered
+2.md F-1 MAJ The code-roll status of the window start is stated as both unproven and proven
+2.md F-2 MAJ The section's counts depend on when the read ran, and they now differ from the read of record without saying which one governs
+2.md F-3 MAJ AC4 (b) DISCHARGED rests on unit tests that nobody ran, and the positive control the section called missing has since read 0
+3.md F-1 MAJ the "Lift, schedule next sprint" derivation is stale; the operator attribution has lost its locator
+3.md F-2 MAJ the gas-abort log-line change is attributed to the operator in one place and to the lead's dispatch in another
+3.md F-3 MAJ `execution.py:11870` is the shared `_estimate_gas` helper, not a rebalance-path-only site, so the case that A2 needs a rebalancer log-line change is n
+4.md F-1 MAJ The Base allowlist append is made to wait on the editor story, but it does not need the editor
+4.md F-2 MAJ Story 2's entry gate requires "absences" that line 259 says PUTs cannot produce
+5.md F-1 MAJ "Startable now" contradicts story (1)'s own entry conditions
+5.md F-2 MAJ The swap direction is called open, yet the decision is "treated as decided" and the story (2) ACs assume native input
+5.md F-3 MAJ Option 1 says no quoter is needed, but ACs (c) and (d) require one
+5.md F-4 MAJ A sqrtPriceLimit is offered as the min-out enforcement point, but it does not bound the total output
+5.md F-5 MAJ The fail-closed allowlist pin does not say whether it changes the shared same-pool swap check
+6.md F-1 MAJ The Matic zero-address trio row is placed in two different stories that conflict
+6.md F-2 MAJ The hygiene row restamps the header "Item count" from a count of OPEN items
+6.md F-3 MAJ The close-time re-derivation of which items "left OPEN" cannot tell IN SPRINT from closed
+6.md F-4 MAJ Closer option (A) offers the Item 1 fold that row 312 rules out
+6.md F-5 MAJ An operator attribution with no locator, and a quote that is not verbatim
+7.md F-1 MAJ Item 4 gap reopens the SSM "clean" definition that the SSM gap already fixes
+7.md F-2 MAJ Two gaps give Item 2 opposite blocking statuses, and the blocking one has no exit condition
+7.md F-3 MAJ Roll 1 couples the zero-address refusal to the Item 1 venue build, which is still blocked
+7.md F-4 MAJ The roll plan has no slot for Item 1 story (3)'s validator, which must deploy before the PUT it guards
+7.md F-5 MAJ Point 8 says a roll "restarts" a date-anchored clock without derivation, and it duplicates the closer decision for NATIVE-LEG1
+7.md F-6 MAJ "A filter on it could never fire" is false on the Merkl-claim path, and the document says so itself at line 185
+7.md F-7 MAJ The Item 1 route gap prescribes both slippage mechanisms while calling the choice an open design point, contradicting Item 1 AC (c)
+7.md F-8 MAJ The S324 window maturity rule is a pending decision that appears in neither point 4 nor Gaps
+cross F-1 MAJ Item 4 says the code roll is unproven in two places and proven in a third, and Gaps binds the close to the build that line 137 excludes
+cross F-2 MAJ "Item 4 closes" and "Item 4 is not done until the smoke runs" refer to two different things, and the document does not separate them
+cross F-3 MAJ Four sections give four different definitions of a "clean" smoke run for the SSM-session check
+cross F-4 MAJ The slippage enforcement for the Item 1 venue is "either/or" in the AC, "both" in Gaps, and "no quoter-derived bound" in Option 1
+cross F-5 MAJ The empty-value precedence on `chains.matic` is pinned as current behaviour in Item 3 and made an open architect choice in Gaps
+cross F-6 MAJ Item 3's escalated decisions are undercounted by its own option check and missing from Gaps, although Gaps calls itself the decision list
+cross F-7 MAJ Three sections give three different sources for restamping the backlog header count
+cross F-8 MAJ Four `derived` fences are stale against the backlog, which breaks the close-time recipe and the locator for the Item 2 operator lift
+cross F-9 MAJ Item 2's gate on story creation is "no" in one Gaps entry, "yes" in another, and needs an architect pass in section 3

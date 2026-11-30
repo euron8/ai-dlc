@@ -1,0 +1,22 @@
+s323: fixed first-request $5m 370.8 of 1335.2 = 28% ; $1h 452.3 of 1585.0 = 29%; mean F0 37.3K tokens, F0 sum 42.8M
+   remediator               n  258 fixed$5m   83.3 of  258.1 (32%)  fixed$1h  100.5
+   adversary                n  149 fixed$5m   48.6 of  267.7 (18%)  fixed$1h   59.9
+   qa                       n   99 fixed$5m   35.7 of   98.6 (36%)  fixed$1h   42.2
+   architect                n   76 fixed$5m   35.5 of  124.5 (29%)  fixed$1h   44.7
+   dev                      n  114 fixed$5m   33.7 of   93.1 (36%)  fixed$1h   41.3
+   tea                      n   66 fixed$5m   29.4 of  100.2 (29%)  fixed$1h   36.3
+   gate-adjudicator         n  168 fixed$5m   24.5 of   76.7 (32%)  fixed$1h   30.4
+   code-reviewer-escalated  n   24 fixed$5m   17.3 of   70.1 (25%)  fixed$1h   20.4
+   code-reviewer            n   58 fixed$5m   16.2 of   37.3 (43%)  fixed$1h   20.0
+   spawns carrying the project block: 804 of 1147; block $5m 131.6 $1h 160.1; roles [('remediator', 258), ('dev', 114), ('qa', 99), ('architect', 76), ('tea', 66), ('code-reviewer', 58)]; median block bytes 48820
+s324: fixed first-request $5m 361.4 of 1436.1 = 25% ; $1h 448.0 of 1700.5 = 26%; mean F0 30.6K tokens, F0 sum 43.2M
+   adversary                n  234 fixed$5m   96.8 of  359.3 (27%)  fixed$1h  122.5
+   remediator               n  387 fixed$5m   80.1 of  228.7 (35%)  fixed$1h   99.2
+   dev                      n  116 fixed$5m   35.5 of   90.1 (39%)  fixed$1h   44.0
+   architect                n   90 fixed$5m   31.3 of  146.2 (21%)  fixed$1h   39.2
+   qa                       n  137 fixed$5m   23.0 of   70.9 (32%)  fixed$1h   28.1
+   tea                      n   77 fixed$5m   20.9 of   91.7 (23%)  fixed$1h   26.8
+   dev-escalated            n   17 fixed$5m   20.8 of  150.2 (14%)  fixed$1h   22.9
+   gate-adjudicator         n   74 fixed$5m   11.4 of   65.8 (17%)  fixed$1h   13.2
+   code-reviewer            n   75 fixed$5m    9.6 of   24.2 (40%)  fixed$1h   12.3
+   spawns carrying the project block: 175 of 1412; block $5m 19.9 $1h 23.9; roles [('dev', 116), ('general-purpose', 37), ('dev-escalated', 17), ('qa', 2), ('elicitation-dispatcher', 1), ('code-reviewer', 1)]; median block bytes 33875

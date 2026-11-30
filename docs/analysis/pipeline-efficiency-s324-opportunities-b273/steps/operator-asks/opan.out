@@ -1,0 +1,26 @@
+== oplog by sprint/class (h), mine
+317 {'human': 19.3, 'ask': 6.63, 'pause': 1.75} sum 27.68
+318 {'human': 1.72, 'ask': 13.23, 'pause': 2.98} sum 17.93
+319 {'human': 4.49, 'ask': 18.55, 'pause': 8.41} sum 31.44
+320 {'ask': 50.57, 'pause': 1.38, 'human': 0.57} sum 52.53
+321 {'human': 10.94, 'ask': 25.87, 'pause': 4.86} sum 41.67
+322 {'ask': 10.25, 'human': 0.89, 'pause': 2.4} sum 13.55
+323 {'human': 1.89, 'ask': 23.88, 'pause': 0.5} sum 26.27
+324 {'human': 11.48, 'ask': 61.05, 'pause': 11.0} sum 83.53
+CTRL segs op_wait h reading 26.269 mine 26.269 oplog 26.269
+CTRL segs op_wait h reading 83.532 mine 83.532 oplog 83.532
+spans 129 Counter({'ask': 69, 'pause': 37, 'human': 23})
+ask 69 61.05 h; >1h: 13 52.64 h; median min 8.0
+pause 37 11.0 h; >1h: 1 3.67 h; median min 6.9
+human 23 11.48 h; >1h: 1 6.04 h; median min 12.9
+== ten longest
+ask 537 min 11-28 00:58 -> 11-28 09:55 local c0afda gate-validation[implementation]
+ask 490 min 11-22 22:46 -> 11-23 06:55 local 027749 requirements
+ask 450 min 11-23 23:33 -> 11-24 07:02 local 619297 stories-test-strategy
+ask 431 min 11-29 00:49 -> 11-29 08:00 local 666051 gate-validation[sprint-review]
+human 363 min 11-19 23:17 -> 11-20 05:20 local 649262 retro
+ask 320 min 11-26 00:01 -> 11-26 05:20 local d624a9 gate-validation[implementation]
+pause 220 min 11-28 10:23 -> 11-28 14:03 local c0afda gate-validation[implementation]
+ask 176 min 11-25 03:31 -> 11-25 06:27 local b65014 gate-validation[implementation]
+ask 142 min 11-21 10:52 -> 11-21 13:14 local b769bd pre-step
+ask 130 min 11-23 18:17 -> 11-23 20:27 local 619297 stories-test-strategy

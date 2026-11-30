@@ -1,0 +1,30 @@
+#!/bin/bash
+# read-only git on graph: s324 planning artifacts at the sprint branch tip, repair-introduced header counts; planning commits
+cd /Users/n8/git/graph || exit 2
+TIP=c3e9dadf0
+for s in 323 324; do
+  REF=$TIP; [ "$s" = 323 ] && REF=16fd227d9
+  P="_bmad-output/planning-artifacts/s$s"
+  echo "== s$s at $REF"
+  echo "pass files (adversarial-p*): $(git ls-tree -r --name-only "$REF" -- "$P" | /usr/bin/grep -c 'adversarial-p[0-9]*\.md$')"
+  echo "control (known-present token README or prd): $(git ls-tree -r --name-only "$REF" -- "$P" | /usr/bin/grep -c 'prd\|story')"
+  echo "negative control: $(git ls-tree -r --name-only "$REF" -- "$P" | /usr/bin/grep -c 'zzq-no-such-file-9')"
+  n=0; withri=0; ri=0; maj=0; unj=0
+  for f in $(git ls-tree -r --name-only "$REF" -- "$P" | /usr/bin/grep 'adversarial-p[0-9]*\.md$'); do
+    h=$(git show "${REF}:${f}" | head -60)
+    a=$(/usr/bin/grep -E '^findings_major_repair_introduced:' <<<"$h" | head -1 | /usr/bin/grep -oE '[0-9]+' | head -1)
+    m=$(/usr/bin/grep -E '^findings_major:' <<<"$h" | head -1 | /usr/bin/grep -oE '[0-9]+' | head -1)
+    u=$(/usr/bin/grep -E '^findings_major_unjoined:' <<<"$h" | head -1 | /usr/bin/grep -oE '[0-9]+' | head -1)
+    n=$((n+1))
+    [ -n "$a" ] && { withri=$((withri+1)); ri=$((ri+a)); }
+    [ -n "$m" ] && maj=$((maj+m))
+    [ -n "$u" ] && unj=$((unj+u))
+  done
+  echo "pass files read: $n; with findings_major_repair_introduced header: $withri; sum repair_introduced: $ri; sum findings_major: $maj; sum unjoined: $unj"
+  echo "snapshots dir tracked files: $(git ls-tree -r --name-only "$REF" -- "$P/adversarial-snapshots" | wc -l | tr -d ' ')"
+done
+echo "== planning commits touching planning-artifacts/s324 on the sprint branch (first-parent not required)"
+git log --format='%cI %s' "$TIP" -- _bmad-output/planning-artifacts/s324 | wc -l
+git log --format='%cI %s' "$TIP" -- _bmad-output/planning-artifacts/s324 | sort | awk '{print substr($0,1,13)}' | uniq -c | head -30
+echo "== s323 planning commits at 16fd227d9"
+git log --format='%cI %s' 16fd227d9 -- _bmad-output/planning-artifacts/s323 | wc -l

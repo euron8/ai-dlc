@@ -1,0 +1,24 @@
+s324 op h by class x bucket {('human', 'pipeline'): 6.66, ('ask', 'not-pipeline'): 4.06, ('human', 'not-pipeline'): 4.82, ('ask', 'pipeline'): 57.0, ('pause', 'pipeline'): 11.0}
+pipeline total 74.65 not-pipeline 8.88
+s323 by bucket h {'not-pipeline': 5.93, 'pipeline': 20.34}
+ask events<=300s total min 109.3 events>300s min 3553.8
+pause events<=300s total min 140.5 events>300s min 519.3
+human events<=300s total min 0.0 events>300s min 689.0
+sum h 83.53 union wall-clock h 83.53
+operator events 1356 Counter({'prompt': 1208, 'answer': 148})
+asks 69 min 3663 ; >30min asks 16 3284 min
+>30min asks with no operator event in any project before the answer: 12 min 2489
+absent minutes (t0 to first operator event or answer), all asks: 2854 ; of which in asks >30min: 2528
+absent minutes in asks>30m: waking(07-23 local) 747 night(23-07) 1781
+asks>30m answered within 5 min of first operator event: 12 of 16; their waiting minutes 2489; absent min 2489
+asks>30m answered within 10 min of first operator event: 12 of 16; their waiting minutes 2489; absent min 2489
+asks>30m answered within 15 min of first operator event: 12 of 16; their waiting minutes 2489; absent min 2489
+spans>1h: 15 62.35 h
+spans>1h spanning local 03:00: 6 43.16 h
+spans>3h: 7 46.83 h; all classes
+  ovn ask 490 11-22 22:46 -> 06:55 027749
+  ovn ask 450 11-23 23:33 -> 07:02 619297
+  ovn human 363 11-19 23:17 -> 05:20 649262
+  ovn ask 431 11-29 00:49 -> 08:00 666051
+  ovn ask 537 11-28 00:58 -> 09:55 c0afda
+  ovn ask 320 11-26 00:01 -> 05:20 d624a9

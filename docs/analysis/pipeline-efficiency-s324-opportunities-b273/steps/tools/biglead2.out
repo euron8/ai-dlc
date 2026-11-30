@@ -1,0 +1,26 @@
+lead gaps >300 s (not human-closed) with >=1 subagent alive: 69 total 10.67 h
+by step: {'gate-validation[implementation]': (21, 4.55), 'implementation': (10, 1.16), 'requirements': (8, 1.16), 'architecture': (8, 0.97), 'deploy-validate': (6, 0.77), 'stories-test-strategy': (4, 0.56), 'gate-validation[sprint-review]': (3, 0.41), 'carry-over-evaluation': (2, 0.3), 'retro': (3, 0.29), 'gate-validation[stories-test-strategy]': (1, 0.14), 'ui-direction': (1, 0.13), 'handoff': (1, 0.11), 'sprint-review': (1, 0.11)}
+by alive role set: {'dev': 2.59, 'dev-escalated': 1.9, 'ops': 1.29, 'remediator': 1.14, 'gate-adjudicator': 0.64, 'analyst': 0.55, 'architect': 0.37, 'tea': 0.33, 'pm-escalated': 0.33, 'adversary': 0.31, 'ux': 0.27, 'elicitation-dispatcher': 0.16, 'pm': 0.13, 'dev+remediator': 0.12}
+by open call: {'text:The': (12, 1.6), 'Read': (2, 1.38), 'Yield': (7, 1.02), 'text:Beat': (6, 0.85), 'Bash': (5, 0.82), 'mcp__plugin_context-': (1, 0.48), 'text:Snapshot': (3, 0.36), 'Agent': (1, 0.3)}
+    74m 11-28 20:14 step=gate-validation[implementa open=Read                                           alive={'dev': 1}
+    29m 11-27 23:13 step=gate-validation[implementa open=mcp__plugin_context-mode_context-mode__ctx_sea alive={'dev': 1}
+    23m 11-26 19:48 step=gate-validation[implementa open=Bash TS=$(date -u '+%Y-%m-%dT%H:%MZ'); bash sc alive={'dev-escalated': 1}
+    18m 11-26 21:14 step=gate-validation[implementa open=Agent 1-2 g1 p2 cross reviewer                 alive={'dev-escalated': 1}
+    10m 11-26 21:20 step=gate-validation[implementa open=Yield                                          alive={'dev-escalated': 1}
+    10m 11-24 19:11 step=stories-test-strategy      open=Yield                                          alive={'tea': 1}
+    10m 11-23 12:00 step=requirements               open=text:The render is live (single bmad-spec disp alive={'pm-escalated': 1}
+    10m 11-21 02:33 step=carry-over-evaluation      open=text:The lane-1 writer is in flight — the sole alive={'remediator': 1}
+    10m 11-23 02:23 step=requirements               open=text:Snapshot is current (cont41 just written) alive={'pm-escalated': 1}
+    10m 11-24 19:01 step=stories-test-strategy      open=Yield                                          alive={'tea': 1}
+    10m 11-23 12:15 step=requirements               open=text:The elicitation round is live — 10 advers alive={'elicitation-dispatcher': 1}
+    10m 11-29 15:23 step=deploy-validate            open=text:§4b seat still working; join beat re-arme alive={'ops': 1}
+    10m 11-23 16:49 step=architecture               open=text:**Status:** the fold architect is still i alive={'architect': 1}
+    10m 11-29 15:34 step=deploy-validate            open=text:Second §4b seat running; join beat armed. alive={'ops': 2}
+    10m 11-29 13:12 step=gate-validation[sprint-rev open=text:Beat armed on the repair-complete marker. alive={'dev-escalated': 1}
+    10m 11-23 03:28 step=requirements               open=text:The lanes joined cleanly and the fan-in i alive={'remediator': 1}
+    10m 11-28 04:35 step=implementation             open=text:Beat 2 armed on the round-2 deliverable;  alive={'dev': 1}
+    10m 11-29 13:01 step=gate-validation[sprint-rev open=text:Gate-repair in flight (915 pattern widen  alive={'dev-escalated': 1}
+    10m 11-23 02:01 step=requirements               open=text:Beat live (`1795399317` epoch in the mark alive={'analyst': 1}
+    10m 11-23 16:01 step=architecture               open=text:The §1 lead read is done (the s324 PRD se alive={'analyst': 1}
+    10m 11-26 22:17 step=gate-validation[implementa open=Yield                                          alive={'dev-escalated': 1}
+     9m 11-28 14:56 step=gate-validation[implementa open=text:Ops seat running under the operator's PUT alive={'ops': 1}

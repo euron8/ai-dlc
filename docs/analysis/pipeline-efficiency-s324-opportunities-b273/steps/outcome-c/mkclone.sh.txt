@@ -1,0 +1,12 @@
+#!/bin/bash
+set -u
+SP=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-c.aBEUe3
+CL=$(mktemp -d "$SP/clone.XXXXXX")
+git clone -q --local --no-checkout /Users/n8/git/ai-dlc-wt-273-efficiency "$CL/r" 2>&1 | tail -2
+cd "$CL/r" || exit 2
+git checkout -q --detach 70c7de7bb 2>&1 | tail -2
+echo "clone: $CL/r"
+echo "HEAD $(git rev-parse HEAD)"
+echo "origin/main: $(git rev-parse origin/main 2>&1)"
+echo "files: $(git ls-files | wc -l | tr -d ' ')"
+echo "$CL/r" > "$SP/clone.path"

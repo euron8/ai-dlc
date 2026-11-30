@@ -1,0 +1,16 @@
+(321, 'planning') {'path': 87}
+(321, 'sprint-review') {'path': 33}
+(321, 'story') {'path': 37}
+(322, 'planning') {'path': 131, 'prose': 1}
+(322, 'retro') {'path': 31}
+(322, 'story') {'path': 37}
+(323, 'planning') {'prose': 133, 'path': 1}
+(323, 'retro') {'path': 32}
+(323, 'sprint-review') {'prose': 34}
+(323, 'story') {'path': 1, 'prose': 37}
+(324, 'planning') {'prose': 26, 'path': 24, 'ledger': 38}
+(324, 'retro') {'prose': 16, 'path': 4, 'ledger': 16}
+(324, 'sprint-review') {'prose': 10, 'path': 4, 'ledger': 19}
+(324, 'story') {'prose': 30, 'path': 24, 'ledger': 57}
+[('ledger', 130), ('verdict.', 63), ('_bmad-ou', 56), ('-', 14), ('reason=o', 5)]
+[('1', 'verdict.json'), ('2', 'verdict.json'), ('2a', '_bmad-output/gate-run/20261123T014039-14041/2a.out:1'), ('3', 'verdict.json'), ('4', 'verdict.json'), ('7', 'verdict.json')]

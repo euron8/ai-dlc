@@ -1,0 +1,30 @@
+#!/bin/bash
+# read-only: graph push outputs that dispatched ledger-reverify shard a (consumer layout: plain unit), by window
+P=~/.claude/projects/-Users-n8-git-graph
+T=/private/tmp/claude-501/-Users-n8-git-graph
+LIST=$(mktemp -d /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-c.aBEUe3/rv.XXXXXX)/files.txt
+/usr/bin/find "$P" -path '*/tool-results/*.txt' > "$LIST" 2>/dev/null
+[ -d "$T" ] && /usr/bin/find "$T" -type f \( -name '*.txt' -o -name '*.log' \) >> "$LIST" 2>/dev/null
+echo "candidate files: $(wc -l < "$LIST")"
+# a push output = contains 'fixture suite' step lines or 'done N/M' lines
+PUSHF=$(mktemp "${LIST%/*}/push.XXXX")
+while IFS= read -r f; do /usr/bin/grep -qE 'done +[0-9]+/[0-9]+ +[^ ]+ +' "$f" 2>/dev/null && echo "$f"; done < "$LIST" > "$PUSHF"
+echo "push-output files (have a 'done N/M <unit>' line): $(wc -l < "$PUSHF")"
+win() { # name from until (UTC) -- file mtime
+  local a="$2" b="$3" n=0 a1=0 u=0 tot=0
+  while IFS= read -r f; do
+    m=$(stat -f %Sm -t %Y-%m-%dT%H:%M:%SZ -- "$f" 2>/dev/null) || continue
+    # stat prints local time; convert via date -u
+    e=$(stat -f %m -- "$f"); m=$(date -u -r "$e" +%Y-%m-%dT%H:%M:%SZ)
+    [[ "$m" < "$a" || ! "$m" < "$b" ]] && continue
+    tot=$((tot+1))
+    /usr/bin/grep -qE 'done +[0-9]+/[0-9]+ +ok +ledger-reverify$' "$f" && a1=$((a1+1))
+    /usr/bin/grep -qE 'done +[0-9]+/[0-9]+ +ok +ledger-reverify-unfalsifiable$' "$f" && u=$((u+1))
+  done < "$PUSHF"
+  echo "$1 [$a .. $b]: push outputs $tot; shard a dispatched in $a1; control ledger-reverify-unfalsifiable in $u"
+}
+win s322 2026-11-08T20:32:04Z 2026-11-12T13:45:38Z
+win s323 2026-11-12T13:45:38Z 2026-11-20T04:17:36Z
+win s324 2026-11-20T04:17:36Z 2026-11-29T22:00:00Z
+echo "negative control (absent unit zzq-nofx-7731): $(xargs /usr/bin/grep -l 'zzq-nofx-7731' < "$PUSHF" 2>/dev/null | wc -l | tr -d ' ')"
+echo "files list: $PUSHF"

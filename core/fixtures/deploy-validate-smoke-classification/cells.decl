@@ -1,0 +1,12 @@
+# deploy-validate-smoke-classification's starts of core/scripts/deploy-validate-run.sh. Every other drive is in process:
+# run.sh loads the script once (inproc_load) and calls dvr_main through inproc_run. One cli cell per distinct CLI
+# outcome of `smoke` (cli-transient exit 0 an in-run transient, cli-partial exit 1 a partial list, cli-unknown exit 2 an
+# id outside the first run, cli-both exit 2 two retry sources, cli-old exit 1 the retry.xml path) and of `quiet`
+# (cli-quiet exit 1, zero attempts and no event, NOT_EVALUATED), each started as FXCELL=<id> bash "$DVR" and compared byte for byte with the
+# in-process call on the same input.
+cli core/scripts/deploy-validate-run.sh cli-transient
+cli core/scripts/deploy-validate-run.sh cli-partial
+cli core/scripts/deploy-validate-run.sh cli-unknown
+cli core/scripts/deploy-validate-run.sh cli-both
+cli core/scripts/deploy-validate-run.sh cli-old
+cli core/scripts/deploy-validate-run.sh cli-quiet

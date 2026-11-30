@@ -1,0 +1,15 @@
+requirements 318 sub$ 1h=292.2 5m=249.9 tiered=249.9 sub_active_h 24.604 elapsed 5.793 active 3.825 opw 0.162 agw 1.805 humans 4.0 comp 2.0
+requirements 319 sub$ 1h=234.1 5m=198.6 tiered=198.6 sub_active_h 22.682 elapsed 8.382 active 5.075 opw 0.31 agw 2.996 humans 22.0 comp 2.0
+requirements 320 sub$ 1h=178.9 5m=149.8 tiered=149.8 sub_active_h 15.202 elapsed 5.489 active 3.04 opw 1.27 agw 1.179 humans 3.0 comp 2.0
+requirements 321 sub$ 1h=257.3 5m=230.2 tiered=230.2 sub_active_h 27.472 elapsed 9.092 active 5.143 opw 1.875 agw 2.073 humans 15.0 comp 2.0
+requirements 322 sub$ 1h=240.0 5m=218.0 tiered=218.0 sub_active_h 23.816 elapsed 9.363 active 4.775 opw 1.164 agw 3.424 humans 13.0 comp 9.0
+requirements 323 sub$ 1h=229.4 5m=193.8 tiered=193.8 sub_active_h 11.935 elapsed 16.512 active 4.431 opw 9.991 agw 2.091 humans 11.0 comp 11.0
+requirements 324 sub$ 1h=123.8 5m=105.8 tiered=105.8 sub_active_h 6.586 elapsed 11.95 active 2.665 opw 8.289 agw 0.995 humans 3.0 comp 2.0
+gate-validation[requir 318 sub$ 1h=2.1 5m=1.7 tiered=1.7 sub_active_h 0.215 elapsed 0.235 active 0.235 opw 0.0 agw 0.0 humans 0.0 comp 0.0
+gate-validation[requir 319 sub$ 1h=1.7 5m=1.5 tiered=1.5 sub_active_h 0.186 elapsed 0.258 active 0.258 opw 0.0 agw 0.0 humans 0.0 comp 0.0
+gate-validation[requir 320 sub$ 1h=2.4 5m=1.9 tiered=1.9 sub_active_h 0.212 elapsed 0.222 active 0.222 opw 0.0 agw 0.0 humans 0.0 comp 0.0
+gate-validation[requir 321 sub$ 1h=3.2 5m=2.7 tiered=2.7 sub_active_h 0.264 elapsed 2.047 active 0.628 opw 0.508 agw 0.911 humans 3.0 comp 1.0
+gate-validation[requir 322 sub$ 1h=9.6 5m=7.9 tiered=7.9 sub_active_h 0.659 elapsed 0.525 active 0.403 opw 0.122 agw 0.0 humans 2.0 comp 2.0
+gate-validation[requir 323 sub$ 1h=1.8 5m=1.5 tiered=1.5 sub_active_h 0.136 elapsed 0.377 active 0.377 opw 0.0 agw 0.0 humans 2.0 comp 2.0
+gate-validation[requir 324 sub$ 1h=4.2 5m=3.4 tiered=3.4 sub_active_h 0.304 elapsed 0.561 active 0.266 opw 0.132 agw 0.164 humans 2.0 comp 1.0
+research-requirements 323 sub$ 1h=0.7 5m=0.6 tiered=0.6 sub_active_h 0.038 elapsed 0 active 0 opw 0 agw 0 humans 0 comp 0

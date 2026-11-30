@@ -1,0 +1,11 @@
+Counter({'I': 108, 'R': 97, 'G1': 88, 'OTHER': 53, 'G2': 50, 'V1': 20, 'V2': 6, 'P': 5})
+G1 88 sum_s 2173 med 24.6 max 39 err 0 noresult 0
+G2 49 sum_s 1269 med 25.2 max 45 err 0 noresult 1
+I 108 sum_s 2729 med 24.5 max 66 err 0 noresult 0
+OTHER 53 sum_s 1521 med 26.4 max 151 err 2 noresult 0
+P 5 sum_s 130 med 24.0 max 34 err 0 noresult 0
+R 97 sum_s 1746 med 19.2 max 39 err 14 noresult 0
+V1 20 sum_s 494 med 24.1 max 35 err 0 noresult 0
+V2 6 sum_s 159 med 25.6 max 41 err 0 noresult 0
+ALL 426 10221 2.84 h median 23.817500000000003
+err total 16 noresult 1

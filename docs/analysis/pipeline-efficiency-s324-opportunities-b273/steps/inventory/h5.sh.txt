@@ -1,0 +1,8 @@
+T=/Users/n8/git/ai-dlc-wt-273-efficiency
+P=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/inventory.A4HHzR/installed.py
+for v in 0.1137.0 0.1168.0 0.1169.0 0.1170.0 0.1174.0 0.1181.0 0.1185.0 0.1189.0 0.1192.0 0.1198.0 0.1199.0 0.1216.0 0.1219.0 0.1229.0 0.1246.0 0.1260.0 0.1266.0 0.1279.0; do
+  echo "== $v"
+  git -C $T log --format='%h %s' origin/main | /usr/bin/grep -E "^[0-9a-f]+ $v[: ]" | cut -c1-150
+  /usr/bin/grep -n "^## .*$v" $T/CHANGELOG.md | head -2 | cut -c1-120
+  python3 -I $P $v 2>&1 | head -4
+done

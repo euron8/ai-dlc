@@ -1,0 +1,5 @@
+cd /Users/n8/git/graph/_bmad-output/gate-run
+for d in 20261124T202929-19497 20261125T161433-77395; do
+ echo "######## $d"
+ for f in $d/*.out; do echo "--- $f"; head -c 420 $f; echo; done
+done

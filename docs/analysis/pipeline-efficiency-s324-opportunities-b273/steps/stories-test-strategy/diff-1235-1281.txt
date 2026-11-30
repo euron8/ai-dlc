@@ -1,0 +1,25 @@
+22c22
+< | `4` | 4. Story Validation Cycle | read the newest pass file of the cycle's series and continue at the next pass |
+---
+> | `4` | 4. Story Validation Cycle | read the newest pass file of the cycle's series in `offset`/`limit` chunks of at most 16 KB and continue at the next pass |
+188a189,208
+> 
+> Each story file carries exactly one Acceptance Criteria section, opened by
+> either form `scripts/ai-dlc/validate-ac-falsifiability.sh` Check 31 accepts, and
+> each matched on the whole line (stricter than Check 31's prefix trigger):
+> - a markdown heading of any level, `#` to `######`, in any case, with optional
+>   `**` bold and a trailing `:`;
+> - the bold label alone on its line, in any case, with the `:` inside or outside
+>   the bold (`**Acceptance Criteria:**`, `**Acceptance criteria**`,
+>   `**Acceptance Criteria**:`), which takes the level of the nearest heading above
+>   it.
+> `## Acceptance Criteria Evidence`, `## Acceptance Criteria Verification`,
+> `## Acceptance Criteria (cont.)` and `**Acceptance Criteria Evidence:**` are not
+> that section. Acceptance criteria are read only under it, up to the next
+> heading of the same or a shallower level (a label with no heading above it ends
+> at the next heading of any level); a deeper heading stays inside the section. An
+> AC-form line anywhere else (`## Deferred ACs`, `## Dev Agent Record`, a
+> restatement) is a record and mints no strategy id.
+> `scripts/ai-dlc/strategy-rows.sh` refuses (exit 2) a story with no such section,
+> with two (a heading and a label count as two), or with no acceptance criterion
+> under it.

@@ -1,0 +1,12 @@
+#!/bin/bash
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/hand-tools.CtxNI3
+O=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/out.efQCR6
+A=/Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis/pipeline-efficiency-s317-s322/scripts
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+python3 -I $A/poles.py $O 322,323,324 > $D/poles.out 2>&1 &
+python3 -I $A/resumes.py $O 321,322,323,324 > $D/resumes.out 2>&1 &
+python3 -I $A/seats.py $O adversary 322,323,324 > $D/seats-adv.out 2>&1 &
+python3 -I $A/seats.py $O remediator 322,323,324 > $D/seats-rem.out 2>&1 &
+python3 -I $A/serial_tail.py $O 320 > $D/serial_tail.out 2>&1 &
+wait
+echo done > $D/runpoles.done

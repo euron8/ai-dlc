@@ -1,0 +1,28 @@
+lead calls 13427 errors 629
+{'git merge': 84, 'suite-admission': 2, 'snapshot-update': 828, 'dispatch-story': 30, 'wait-for-deliverable': 404, 'gate-transition': 142, 'story-transition': 35, 'handoff-validate': 26, 'gh auth': 9, 'worktree add': 7, 'label-source-check': 11}
+07b5aa8d {'git merge': 6, 'suite-admission': 1, 'snapshot-update': 87, 'dispatch-story': 2, 'wait-for-deliverable': 36, 'gate-transition': 35, 'story-transition': 2, 'handoff-validate': 3}
+0b604ed6 {'wait-for-deliverable': 8, 'snapshot-update': 17, 'git merge': 1}
+12199375 {'wait-for-deliverable': 3, 'git merge': 4, 'story-transition': 1, 'snapshot-update': 14, 'gh auth': 1, 'dispatch-story': 1, 'handoff-validate': 1, 'gate-transition': 3}
+263c226a {'gh auth': 1, 'git merge': 2}
+39e779d1 {'snapshot-update': 2, 'git merge': 1}
+40bd16ae {'git merge': 2}
+4ad847c6 {'git merge': 1}
+4db1d4c8 {'git merge': 1}
+53cd169a {'gh auth': 1, 'git merge': 3}
+666051b8 {'snapshot-update': 81, 'git merge': 12, 'worktree add': 2, 'wait-for-deliverable': 75, 'handoff-validate': 5}
+6e1169fd {'dispatch-story': 7, 'git merge': 2}
+7ae64dc3 {'gh auth': 1, 'wait-for-deliverable': 3, 'git merge': 1}
+94685f7e {'gate-transition': 1, 'wait-for-deliverable': 5, 'gh auth': 1, 'git merge': 1}
+a8a5d24b {'snapshot-update': 239, 'wait-for-deliverable': 91, 'handoff-validate': 2, 'worktree add': 1, 'suite-admission': 1, 'dispatch-story': 4, 'gh auth': 1, 'gate-transition': 32, 'git merge': 3, 'story-transition': 6}
+aaafe3c2 {'snapshot-update': 36, 'wait-for-deliverable': 17, 'gate-transition': 8, 'git merge': 2, 'story-transition': 1, 'dispatch-story': 4}
+b650149b {'snapshot-update': 47, 'story-transition': 3, 'wait-for-deliverable': 20, 'git merge': 3, 'gate-transition': 4, 'handoff-validate': 1, 'dispatch-story': 1}
+b6e77fee {'git merge': 1}
+b752feb8 {'gh auth': 1, 'git merge': 2}
+b7915b5d {'git merge': 1}
+c0a53a40 {'wait-for-deliverable': 3, 'git merge': 1}
+c0afdac6 {'dispatch-story': 2, 'snapshot-update': 118, 'story-transition': 10, 'wait-for-deliverable': 58, 'handoff-validate': 5, 'gate-transition': 24, 'git merge': 10, 'label-source-check': 11}
+cdfd2a0a {'git merge': 1}
+ce72591e {'git merge': 1}
+d624a92f {'snapshot-update': 41, 'git merge': 5, 'gate-transition': 10, 'wait-for-deliverable': 21, 'handoff-validate': 3}
+dafc0a1e {'git merge': 1}
+e56cbcad {'handoff-validate': 6, 'gate-transition': 25, 'snapshot-update': 146, 'wait-for-deliverable': 64, 'gh auth': 2, 'worktree add': 4, 'git merge': 16, 'story-transition': 12, 'dispatch-story': 9}

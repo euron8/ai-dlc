@@ -1,0 +1,21 @@
+== sprint 324
+analyst                n=  1 agent-min=  14.6 usd=   5.2  {'analyst': 1}
+authoring              n=  1 agent-min=  16.5 usd=   8.6  {'pm-escalated': 1}
+party seats            n= 21 agent-min=  86.2 usd=  31.9  {'dev': 10, 'architect': 10, 'general-purpose': 1}
+party repair+lanes     n= 15 agent-min=  66.7 usd=  17.8  {'remediator': 15}
+render (party)         n=  1 agent-min=  10.2 usd=   2.5  {'pm-escalated': 1}
+elicitation seats      n= 11 agent-min=  72.1 usd=  18.9  {'adversary': 10, 'elicitation-dispatcher': 1}
+elic repair+tail       n= 17 agent-min=  31.6 usd=   8.1  {'remediator': 15, 'general-purpose': 1, 'pm-escalated': 1}
+adv p1 seats           n= 11 agent-min=  68.3 usd=  22.0  {'adversary': 10, 'general-purpose': 1}
+adv p1 repair+tail     n= 21 agent-min=  41.0 usd=   9.2  {'remediator': 19, 'pm-escalated': 1, 'general-purpose': 1}
+adv p2 seats           n= 12 agent-min=  69.3 usd=  20.0  {'adversary': 10, 'general-purpose': 1, 'remediator': 1}
+p2 repair              n=  1 agent-min=   4.4 usd=   0.8  {'remediator': 1}
+p2 render+chain        n=  2 agent-min=   4.9 usd=   1.8  {'remediator': 1, 'pm-escalated': 1}
+sum [114, 485.79999999999995, 147.00300000000001] of 114
+== sprint 323
+analyst+auth           n=  3 agent-min=  42.0 usd=  16.8  {'analyst': 1, 'general-purpose': 1, 'pm-escalated': 1}
+party                  n= 69 agent-min= 256.8 usd=  83.7  {'remediator': 37, 'dev': 15, 'architect': 15, 'web-fetch': 2}
+elicitation            n= 47 agent-min= 167.5 usd=  47.7  {'remediator': 31, 'adversary': 16}
+adv p1                 n= 43 agent-min= 197.7 usd=  57.6  {'remediator': 28, 'adversary': 15}
+adv p2+post            n= 19 agent-min=  85.5 usd=  26.2  {'adversary': 15, 'gate-adjudicator': 3, 'remediator': 1}
+sum [181, 749.5, 231.95] of 181

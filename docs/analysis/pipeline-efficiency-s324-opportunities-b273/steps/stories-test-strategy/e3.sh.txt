@@ -1,0 +1,10 @@
+cd /Users/n8/git/graph
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+T=c3e9dadf0
+echo "--- s324 planning top-level"
+git ls-tree --name-only $T:_bmad-output/planning-artifacts/s324
+echo "--- stories files"
+git ls-tree -r --name-only $T -- _bmad-output/implementation-artifacts | grep -E '/s324/' | grep -E 'stories|story' | head -50
+git ls-tree -r --name-only $T | grep -E '^_bmad-output/.*(stories?/|-story)' | grep -i s324 | head -50
+echo "--- commits on branch touching planning s324 first-parent"
+git log --format='%cI %h %s' --first-parent b00756c1e..$T -- _bmad-output/planning-artifacts/s324 | head -80

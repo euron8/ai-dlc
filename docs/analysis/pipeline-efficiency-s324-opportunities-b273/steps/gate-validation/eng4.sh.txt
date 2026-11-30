@@ -1,0 +1,10 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+echo "== EXAMINED NOTHING in locked-anchor / vocabulary validator"
+/usr/bin/grep -n -i 'examined nothing\|EXAMINED-NOTHING\|examined=0\|STATUSLESS' core/scripts/validate-locked-anchor.sh core/scripts/validate-escalation-status-vocabulary.sh | cut -c1-200 | head -14
+echo "control present:"; /usr/bin/grep -c 'PASS' core/scripts/validate-locked-anchor.sh
+echo "== gate-run.sh header lines 1-40"; sed -n '1,40p' core/scripts/gate-run.sh | cut -c1-170
+echo "== steps naming gate-run.sh (file:line)"; /usr/bin/grep -n 'gate-run.sh' core/skills/ai-dlc/steps/architecture.md core/skills/ai-dlc/steps/sprint-review.md core/skills/ai-dlc/steps/retro.md core/skills/ai-dlc/steps/gate-validation.md | cut -c1-210 | head -20
+echo "== gate-validation.md size now"; wc -c -l core/skills/ai-dlc/steps/gate-validation.md
+echo "== git history of gate-validation.md size per release"
+for c in 809921d2b 786978878 3adf6453e; do echo "$c $(git show ${c}:core/skills/ai-dlc/steps/gate-validation.md | wc -c)"; done
+echo "== judgment checks per gate arms"; for g in planning story sprint-review retro; do echo "$g: $(/usr/bin/grep -v '^#' core/skills/ai-dlc/gates/$g.arms | /usr/bin/awk -F'\t' '$2=="judgment"{printf "%s ",$1}')"; done

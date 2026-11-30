@@ -1,0 +1,149 @@
+(321, 'planning', '_bmad-output/i') 87
+(321, 'sprint-review', '_bmad-output/i') 33
+(321, 'story', '_bmad-output/i') 37
+(322, 'planning', '_bmad-output/.') 52
+(322, 'planning', '_bmad-output/g') 36
+(322, 'planning', '_bmad-output/i') 40
+(322, 'planning', '_bmad-output/p') 3
+(322, 'planning', 'gate-planning-') 1
+(322, 'retro', '_bmad-output/g') 8
+(322, 'retro', '_bmad-output/i') 23
+(322, 'story', '_bmad-output/i') 37
+(323, 'planning', '') 1
+(323, 'planning', '--series --spr') 1
+(323, 'planning', '3 series rc=0 ') 1
+(323, 'planning', '4 consumer fix') 1
+(323, 'planning', '47 map binding') 1
+(323, 'planning', '6 consumer fix') 1
+(323, 'planning', 'CO-S318-STORY-') 1
+(323, 'planning', 'Check 1 planni') 1
+(323, 'planning', 'Check 1c (gate') 1
+(323, 'planning', 'Check 2 (gate-') 1
+(323, 'planning', 'Check 28 preco') 1
+(323, 'planning', 'H2_ATTESTED di') 1
+(323, 'planning', 'LOCKED_REQUIRE') 1
+(323, 'planning', 'Paths: 48 dist') 1
+(323, 'planning', 'Ran `scripts/a') 1
+(323, 'planning', 'Scope: pipelin') 1
+(323, 'planning', '_bmad-output/p') 1
+(323, 'planning', "`grep -rnE '\\{") 1
+(323, 'planning', 'adjudicator sh') 8
+(323, 'planning', 'carry-over-bac') 2
+(323, 'planning', 'check-owed-der') 3
+(323, 'planning', 'docs/escalatio') 1
+(323, 'planning', 'enforcement-ma') 1
+(323, 'planning', 'exit 4 account') 1
+(323, 'planning', 'fixtures') 1
+(323, 'planning', 'gate-adjudicat') 1
+(323, 'planning', 'gate-validatio') 15
+(323, 'planning', 'pipeline-snaps') 3
+(323, 'planning', 'retro-replay r') 1
+(323, 'planning', 'retro-replay-h') 2
+(323, 'planning', 's323/carry-ove') 3
+(323, 'planning', 's323/coe-adver') 4
+(323, 'planning', 's323/locked-re') 1
+(323, 'planning', 'scope: deploy-') 12
+(323, 'planning', 'scope: gate-1') 6
+(323, 'planning', 'scope: gate-3') 3
+(323, 'planning', 'scope: gate-3/') 1
+(323, 'planning', 'scope: retired') 2
+(323, 'planning', 'scope: retro/s') 2
+(323, 'planning', 'scope: sprint-') 2
+(323, 'planning', 'scope: story r') 2
+(323, 'planning', 'snapshot hard_') 2
+(323, 'planning', 'specs/s323') 1
+(323, 'planning', 'validate-adver') 1
+(323, 'planning', 'validate-bmad-') 3
+(323, 'planning', 'validate-cycle') 2
+(323, 'planning', 'validate-draft') 3
+(323, 'planning', 'validate-escal') 4
+(323, 'planning', 'validate-fixtu') 1
+(323, 'planning', 'validate-gate-') 1
+(323, 'planning', 'validate-h2-at') 2
+(323, 'planning', 'validate-prove') 1
+(323, 'planning', 'validate-reque') 2
+(323, 'planning', 'validate-scope') 3
+(323, 'planning', 'validate-snaps') 3
+(323, 'planning', 'validate-spec-') 3
+(323, 'planning', 'validate-steer') 3
+(323, 'planning', 'validate-stub-') 1
+(323, 'planning', 'validate-trunk') 1
+(323, 'planning', 'verdict.sh rc=') 1
+(323, 'planning', 'verdict.sh val') 1
+(323, 'retro', '_bmad-output/i') 32
+(323, 'sprint-review', '0 hits; 18-fil') 1
+(323, 'sprint-review', '2 new probabil') 1
+(323, 'sprint-review', '4 consumer fix') 1
+(323, 'sprint-review', '8 commits all ') 1
+(323, 'sprint-review', 'H2_ATTESTED di') 1
+(323, 'sprint-review', 'anchors entrie') 1
+(323, 'sprint-review', 'fixture 5/0') 1
+(323, 'sprint-review', 'full; p1 one-s') 1
+(323, 'sprint-review', 'gate-slice spa') 1
+(323, 'sprint-review', 'hard_block_cou') 1
+(323, 'sprint-review', 'not selected a') 12
+(323, 'sprint-review', 'part-1of4: ver') 1
+(323, 'sprint-review', 'part-2of4: loc') 1
+(323, 'sprint-review', 'part-3of4: 18/') 1
+(323, 'sprint-review', 'pass-1 FAIL re') 1
+(323, 'sprint-review', 're-run rc=0 2 ') 1
+(323, 'sprint-review', 're-run: 3442 p') 1
+(323, 'sprint-review', 'replay 4/4; st') 1
+(323, 'sprint-review', 'steering count') 1
+(323, 'sprint-review', 'story row only') 1
+(323, 'sprint-review', 'strategy OK at') 1
+(323, 'sprint-review', 'verdict.sh rc=') 1
+(323, 'sprint-review', 'vocabulary n=2') 1
+(323, 'story', '43 bindings 0 ') 1
+(323, 'story', 'LR->AC lines 1') 1
+(323, 'story', '_bmad-output/g') 1
+(323, 'story', 'carry-over-bac') 1
+(323, 'story', 'ls 6 consumer ') 1
+(323, 'story', 'no FAIL at thi') 1
+(323, 'story', 'scope: deploy-') 6
+(323, 'story', 'scope: gate-1') 2
+(323, 'story', 'scope: gate-1 ') 1
+(323, 'story', 'scope: gate-3 ') 2
+(323, 'story', 'scope: retired') 1
+(323, 'story', 'scope: retro+s') 1
+(323, 'story', 'scope: sprint-') 1
+(323, 'story', 'snapshot hard_') 1
+(323, 'story', 'test-results +') 1
+(323, 'story', 'test-results/g') 9
+(323, 'story', 'validate-escal') 1
+(323, 'story', 'validate-h2-at') 1
+(323, 'story', 'validate-steer') 1
+(323, 'story', 'verdict.json c') 3
+(323, 'story', 'verdict.sh val') 1
+(324, 'planning', '-') 4
+(324, 'planning', '_bmad-output/g') 24
+(324, 'planning', 'ledger') 38
+(324, 'planning', 'verdict.json') 22
+(324, 'retro', '-') 2
+(324, 'retro', '_bmad-output/g') 4
+(324, 'retro', 'ledger') 16
+(324, 'retro', 'reason=ok') 5
+(324, 'retro', 'verdict.json') 9
+(324, 'sprint-review', '-') 2
+(324, 'sprint-review', '_bmad-output/g') 4
+(324, 'sprint-review', 'ledger') 19
+(324, 'sprint-review', 'verdict.json') 8
+(324, 'story', '-') 6
+(324, 'story', '_bmad-output/g') 24
+(324, 'story', 'ledger') 57
+(324, 'story', 'verdict.json') 24
+total tok_slice by gate (max per check)
+(321, 'planning') 47044 44
+(321, 'sprint-review') 29831 33
+(321, 'story') 41270 37
+(322, 'planning') 45537 44
+(322, 'retro') 36272 31
+(322, 'story') 43378 37
+(323, 'planning') 50069 45
+(323, 'retro') 37472 32
+(323, 'sprint-review') 62232 34
+(323, 'story') 44453 38
+(324, 'planning') 306783 44
+(324, 'retro') 303107 36
+(324, 'sprint-review') 301842 33
+(324, 'story') 303597 37

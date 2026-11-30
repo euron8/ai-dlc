@@ -1,0 +1,12 @@
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+git log --format='%H %s' origin/main > /tmp/_unused_ 2>/dev/null
+for v in 0.1174.0 0.1177.0 0.1189.0 0.1190.0 0.1191.0 0.1192.0 0.1195.0 0.1202.0 0.1217.0 0.1235.0 0.1250.0 0.1265.0 0.1277.0 0.1281.0; do
+  sha=$(git log --format='%H %s' origin/main | /usr/bin/grep -E "^[0-9a-f]+ ${v}[: ]" | head -1 | cut -d' ' -f1)
+  if [ -z "$sha" ]; then echo "$v NO-COMMIT"; continue; fi
+  sz=$(git show "${sha}:core/skills/ai-dlc-update/SKILL.md" 2>/dev/null | wc -c)
+  ln=$(git show "${sha}:core/skills/ai-dlc-update/SKILL.md" 2>/dev/null | wc -l)
+  pl=$(git show "${sha}:core/skills/ai-dlc-update/reconcile/pull.sh" 2>/dev/null | wc -l)
+  ap=$(git show "${sha}:core/skills/ai-dlc-update/reconcile/apply.sh" 2>/dev/null | wc -l)
+  echo "$v ${sha:0:9} SKILL.md ${sz}B ${ln}L pull.sh ${pl}L apply.sh ${ap}L"
+done
+echo CONTROL-nonexistent; git log --format='%H %s' origin/main | /usr/bin/grep -cE "^[0-9a-f]+ 9.9999.0[: ]"

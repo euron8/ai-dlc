@@ -1,0 +1,1 @@
+self-probe: PASS (bucket counts and seconds exact; lifted-rule shapes pinned; window arm inclusive at both edges with fractional seconds; symlink arm; carrier arm sees nonpoll=1 other=1)

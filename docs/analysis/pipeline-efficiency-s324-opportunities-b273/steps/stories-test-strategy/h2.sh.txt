@@ -1,0 +1,8 @@
+cd /Users/n8/git/graph
+T=c3e9dadf0
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy
+for f in stories-adversarial-p1 stories-adversarial-p2 stories-adversarial-p3 stories-adversarial-p4 stories-adversarial-p5 test-strategy-adversarial-p1 test-strategy-adversarial-p2 test-strategy-adversarial-p3 test-strategy-adversarial-p4 test-strategy-adversarial-p5 story-5-9-adversarial-p1 story-5-9-adversarial-p2 story-5-9-adversarial-p3 story-5-9-adversarial-p4 story-5-9-adversarial-p5; do
+  echo "== $f"
+  git show "${T}:_bmad-output/planning-artifacts/s324/${f}.md" | head -60 | grep -E -i '^(findings_|verdict|exit_condition|passes|pass:|shards|findings_critical|findings_major|findings_minor|critical|major|minor|merged|era|repair_introduced|underived|blocking)' | cut -c1-200
+done > $D/h2.out 2>&1
+for f in stories-party-repair-p1 stories-elicitation-repair-p1 stories-repair-p1 stories-repair-p2 test-strategy-repair-p1; do echo "== $f"; git show "${T}:_bmad-output/planning-artifacts/s324/${f}.md" | head -30 | cut -c1-200; done > $D/h2b.out 2>&1

@@ -1,0 +1,18 @@
+('DECISION PENDING', 'lead', 'assistant') 3
+('DECISION PENDING', 'lead', 'attachment') 2
+('DECISION PENDING', 'lead', 'user') 3
+('Pending decision:', 'lead', 'user') 1
+('Pending decision:', 'sub', 'user') 1
+('Standing ruling proposal', 'lead', 'user') 1
+('Standing ruling proposal', 'sub', 'user') 1
+('not SR-', 'lead', 'user') 1
+('not SR-', 'sub', 'user') 1
+('operator-standing-rulings', 'lead', 'user') 6
+('operator-standing-rulings', 'sub', 'user') 1
+('standing-rulings', 'lead', 'assistant') 4
+('standing-rulings', 'lead', 'attachment') 2
+('standing-rulings', 'lead', 'queue-operation') 2
+('standing-rulings', 'lead', 'user') 20
+('standing-rulings', 'sub', 'assistant') 1
+('standing-rulings', 'sub', 'user') 9
+{'standing-rulings': ('2026-11-21T01:34:21.263Z', '5ccc89cc'), 'operator-standing-rulings': ('2026-11-21T01:34:21.263Z', '5ccc89cc'), 'Standing ruling proposal': ('2026-11-21T01:34:21.263Z', '5ccc89cc'), 'DECISION PENDING': ('2026-11-21T01:34:21.263Z', '5ccc89cc'), 'not SR-': ('2026-11-21T01:34:21.263Z', '5ccc89cc'), 'Pending decision:': ('2026-11-21T01:34:21.263Z', '5ccc89cc')}

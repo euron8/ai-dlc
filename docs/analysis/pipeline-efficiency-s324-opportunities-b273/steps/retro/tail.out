@@ -1,0 +1,47 @@
+compaction markers [('20:20:03', 'system', 'compact_boundary'), ('19:40:18', 'user', 'None'), ('21:47:49', 'system', 'compact_boundary'), ('21:47:49', 'user', 'None'), ('21:47:50', 'system', 'informational')]
+### 22:00:32 277
+`finish` completed clean: `HEAD == origin/main == 4a66b7ce2`, terminal snapshot position written, live `gate-log.md` header-only (1 line). §7a-post rotation and step 6 no-loss verification both PASS, no `HARD_BLOCK` line anywhere. Cleaning up the beat and closing the sprint.
+
+
+### 22:00:49 4007
+**§7d — Sprint 324 handoff**
+
+```
+Sprint 324 closed.
+
+Next sprint theme: Enable and make functional the Base sweep → Coinbase offramp, so Base capital can exit to Coinbase the way it now exits to HODL.
+
+Scope outline (for context, not part of the prompt):
+- Current epic: none — Sprint 324 was a pure carry-over sprint; Epic-FVS (falsifiable-validator burn-down) is ACTIVE but pipeline-infra only
+- Carry-over: 8 items  (CO-S324-BASE-HODL-SWEEP-ROW-READBACK, CO-S323-BASE-ALERT-EVALUATION-RULES-COVERAGE PARTIAL, CO-S324-EMBEDDED-SWEEP-PERSIST-STALE-PENDING-INDEX, CO-S324-CONFIGSCHEMA-REMOVED-GAS-KEYS-PARITY, CO-S324-TESTUNIFIEDANALYSIS-FIRSTPASS-ROOT-CAUSE, CO-S323-GAS-CEILING, CO-S324-903B-ORGANIC-WINDOW-READ, CO-S323-NATIVE-ETH-VENUE-WALL-2-AND-HODL-DECISION)
+- Open escalations: 0   (derivation: `validate-escalation-status-vocabulary.sh --open docs/escalations/pending.md` → n=308 tokens OK; the 4 HARD_BLOCK headers each carry a RESOLVED disposition)
+- Unexercised gates: none
+- Retro follow-ups: PC-S324-AUDIT-NARRATIVE-DRIFT, PC-S324-ADVERSARY-26C (Rule File Audit, upstream); PC-S324-QUEUED-MESSAGE-NOT-GENUINE-OPERATOR-TEXT, PC-S324-RULE-B-SINGLE-LINE-BACKFILL-WORDING (close-out, upstream); improvements 8–9 as local convention edits; nine CO-S325-* carry candidates (derivation: docs/retro/s324/retro.md §Improvement routing enumerates persist root-cause fixture, configSchema parity test, retried-test-names CO, /health predicate, persist-relief predicate, sweep-row read-back, PUT revision check, full-suite count reconciliation, HARD_BLOCK baseline naming)
+- Related-epic stretch scope: Epic-FVS local-owned validator burn-down (core-owned items are upstream-gated)
+- Pipeline carve-outs:
+  - [S324 close-out proposes] the live Base offramp config PUT stays with the operator.
+  - [S324 close-out proposes] both pinned-span items stay out of the next sprint unless the operator authorizes a pin move.
+
+Copy the prompt below to start the next sprint.
+
+----
+/ai-dlc
+
+Enable and make functional the Base sweep → Coinbase offramp, so Base capital can exit to Coinbase the way it now exits to HODL.
+
+next sprint I want to have sweep -> coinbase for base enabled and functional.
+
+- CO-S324-BASE-HODL-SWEEP-ROW-READBACK — read back the Base sweep→HODL execution row you pressed live, so the HODL leg carries row-level evidence before the Coinbase leg copies it.
+  [S324 close-out proposes] the live Base offramp config PUT stays with the operator.
+- CO-S323-BASE-ALERT-EVALUATION-RULES-CO
+### 22:01:01 1310
+Sprint 324 is closed and pushed to `main`.
+
+**Close report**
+- **Retro PR #1397** merged (`f81ff305d`) — state read back as exactly `MERGED`, squash (repo norm).
+- **Land** put `main` at `origin/main`; **finish** ran end-to-end, exit 0: operator commentary committed (`5c823215d`), gate-log archive 438,956 B and compaction-log archive 14,674 B byte-verified, 42 verdicts + 86 sidecars rotated to `s324/gate-adjudication/` (128 files), audit-anchor backfill correctly skipped (no entry for s324), terminal snapshot committed (`4a66b7ce2`), `pre-push: all gates green`, `f81ff305d..4a66b7ce2 main -> main`.
+- **Rotation no-loss verified independently:** live `gate-log.md` holds only its `# Gate Log` header; archives match the rotator's verified byte counts; the retro verdict `retro-20261129T201012Z.verdict.json` is under `s324/`.
+- **Your reply** ("No comments. Proceed.") is in `s324/retro-commentary.txt` alongside the earlier 19:32:38Z entry.
+- **Next-sprint handoff emitted above** — theme: enable and make functional the Base sweep → Coinbase offramp, carrying your verbatim intent, 8 carry-over items, the two declined pinned-span items (carve-outs), zero open escalations and no unexercised gates.
+
+Pause flag is set; the pipeline is at its terminal STOP. Sprint 325 starts when you paste the prompt.

@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs the patched extractor twice (defaults, all-off) at the reading's pin, into fresh dirs, in parallel.
+set -u
+R=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS
+cd "$R" || exit 2
+python3 -I make_dump.py "$R" || exit 2
+DON=$(mktemp -d "$R/dump_on.XXXXXX"); DOFF=$(mktemp -d "$R/dump_off.XXXXXX")
+echo "$DON" > "$R/dump_on.path"; echo "$DOFF" > "$R/dump_off.path"
+( export EXTRACT_WIN_END=2026-11-29T22:00:00Z; python3 -I "$R/extract_dump.py" "$DON" > "$DON/extract.log" 2>&1; echo "rc_on=$?" > "$DON/rc" ) &
+( export EXTRACT_WIN_END=2026-11-29T22:00:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0; python3 -I "$R/extract_dump.py" "$DOFF" > "$DOFF/extract.log" 2>&1; echo "rc_off=$?" > "$DOFF/rc" ) &
+wait
+cat "$DON/rc" "$DOFF/rc"

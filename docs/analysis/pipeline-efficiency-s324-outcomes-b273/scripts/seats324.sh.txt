@@ -1,0 +1,18 @@
+#!/bin/bash
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+D=$(cat $S/oa-dir)
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+SRC=docs/analysis/pipeline-efficiency-s317-s320/scripts
+mkdir -p $D/rollcopy
+cp $SRC/*.py $D/rollcopy/
+sed -i '' -e 's/^FALLBACK = {314: 315, 322: 321, 323: 321}/FALLBACK = {314: 315, 322: 321, 323: 321, 324: 321}/' \
+  -e 's/^STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18}/STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18, 324: 19}/' $D/rollcopy/roll.py
+diff $SRC/roll.py $D/rollcopy/roll.py > $D/rollcopy.diff
+# write into a COPY of the out dir so roll.py's roll_cachewrite.txt write does not touch the shared extraction
+mkdir -p $D/outcopy
+for f in steps.csv segs.jsonl; do cp $S/out.efQCR6/$f $D/outcopy/$f; done
+python3 -I $D/rollcopy/roll.py $D/outcopy --seats > $D/seats324.out 2> $D/seats324.err
+echo "rc=$?" >> $D/seats324.out
+python3 -I $D/rollcopy/roll.py $D/outcopy > $D/roll324.out 2> $D/roll324.err
+echo "rc=$?" >> $D/roll324.out

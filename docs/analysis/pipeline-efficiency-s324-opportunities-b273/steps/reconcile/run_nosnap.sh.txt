@@ -1,0 +1,14 @@
+#!/bin/bash
+# Control for the s323 deploy-validate/retro difference: the extractor with snapshot-file current_step_file declarations (Edit/Write of pipeline-snapshot.md) switched off.
+set -u
+R=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS
+cd "$R" || exit 2
+python3 -I - <<'EOF'
+R = '/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/reconcile.1TwBiS/'
+s = open(R + 'extract_dump.py').read()
+old = 'elif c.get("name") in ("Edit", "Write", "MultiEdit") and str(ci.get("file_path") or "").endswith("pipeline-snapshot.md"):'
+assert s.count(old) == 1
+open(R + 'extract_nosnap.py', 'w').write(s.replace(old, 'elif False and c.get("name") in ("Edit", "Write", "MultiEdit") and str(ci.get("file_path") or "").endswith("pipeline-snapshot.md"):'))
+EOF
+DN=$(mktemp -d "$R/dump_nosnap.XXXXXX"); echo "$DN" > "$R/dump_nosnap.path"
+EXTRACT_WIN_END=2026-11-29T22:00:00Z python3 -I "$R/extract_nosnap.py" "$DN" > "$DN/extract.log" 2>&1; echo "rc=$?" > "$DN/rc"

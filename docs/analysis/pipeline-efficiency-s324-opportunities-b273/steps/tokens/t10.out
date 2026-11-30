@@ -1,0 +1,4 @@
+323 S323 role-file Read calls 2324 result MB 23.2 $5m (write once + later reads) 82.3
+324 chunked, pre-0.1276 role-file Read calls 1949 result MB 14.7 $5m (write once + later reads) 52.2
+324 pre-0.1229 role-file Read calls 160 result MB 0.7 $5m (write once + later reads) 2.1
+324 0.1277+ role-file Read calls 107 result MB 1.0 $5m (write once + later reads) 4.5

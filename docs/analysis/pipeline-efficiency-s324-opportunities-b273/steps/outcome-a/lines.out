@@ -1,0 +1,42 @@
+200: #### mut-css-dismiss.txt anchor is stale at HEAD; the committed replay does not RED
+201: Class: EVIDENCE
+202: parts: 4
+203: 
+204: This is the mutation-RED discriminator for the claim-CSS 44px dismiss assertion (describe `S324-5.3: claim CSS computed styles`, story Dev Agent Record line 81, "mutation `mut-css-dismiss.txt` PROVEN"; it is tied to no numbered AC). The gate-3 rework inserted three lines above the dismiss rule in `web/src/styles.css`. The capture, taken at head 0aaf716a2, anchors the mutation at `src/styles.css:7841` with was `  min-width: 44px;`. At 29b181c1a25d line 7841 is `  padding: 0 0.2rem;` and `min-width: 44px;` sits at line 7844. I re-ran the committed command (`validate-mutation-red.sh src/styles.css 7841 '  min-width: 24px;' npx vitest run src/pages/RebalancerPage.test.jsx -t 'claim CSS'`) in my own detached worktree at 29b181c1a25d: baseline GREEN, mutated GREEN, "UNPROVEN: the named test stayed GREEN under a real mutation". The test does catch the real mutation at the correct line: the same command at line 7844 gives baseline GREEN, mutated RED, 1 failed / 4 passed, restore byte-identical. So the discriminator holds at HEAD, but the committed capture's claim is false at HEAD and the committed anchor is not evidence. Fix: re-record `test-results/s324-5-3/mut-css-dismiss.txt` at the cur
+205: 
+206: Instances: test-results/s324-5-3/mut-css-dismiss.txt (the capture itself, anchor 7841); story file line 161 (capture-heads line carrying anchor 7841); story file line 81 (claims `mut-css-dismiss.txt` PROVEN); story file line 168 (Captures list). The only `styles.css:<line>` anchor in the story is 7841, so there is no other. The five `RebalancerPage.jsx` anchors 6454, 7595, 6578, 6439, 6450 were each replayed at 29b181c1a25d and still RED with identical failed counts; the 5-2 captures carry no line anchors.
+207: 
+----
+73: #### Capture head headers are wrong about their own tree
+74: parts: 1
+75: Class: EVIDENCE
+76: 
+77: The nine CSS mut captures print `head: a8d5b7038d6cbed15c1d60bf9eea88482a39a0aa` with no `+dirty`, yet their RED runs fail at RebalancerPage.test.jsx lines 5940 and 5964, which exist only from the frozen commit 2abf46f7b (`git grep -c -F '480px media rule bounds' a8d5b7038 -- web/src/pages/RebalancerPage.test.jsx` returns 0 matches at a8d5b7038). `full-run.txt` reads `a8d5b7038 (+dirty)`, a dirty tree no one can reproduce; the five JSX mut captures read `0aaf716a2`, where the test file differs from the frozen sha. The tests and anchors do hold at the frozen sha (replay table above), so the defect is the header text only.
+78: 
+79: Instances: full-run.txt (a8d5b7038 +dirty); mut-css-dismiss.txt, mut-css-pin-480-maxwidth.txt, mut-css-pin-480-minwidth.txt, mut-css-pin-bar-dryrun-color.txt, mut-css-pin-bar-failed-color.txt, mut-css-pin-dark-bar-failed.txt, mut-css-pin-dark-pending.txt, mut-css-pin-root-bar-failed.txt, mut-css-pin-root-pending.txt (a8d5b7038, no +dirty); mut-bound-dropped.txt, mut-marker-only.txt, mut-mount-dismiss.txt, mut-new-endpoint.txt, mut-newest-claim-row.txt (0aaf716a2)
+80: 
+---
+60: #### Hand-authored external-read stubs carry no captured response shape or provenance
+61: Class: TEST
+62: parts: 1
+63: 
+64: Instances: `Chain.quote` default (`word(QUOTE) + "00" * 96`, a four-word return for a quoter that returns amountOut and gasEstimate, with QUOTE = 4 * 10**22 invented; the cited planning docs record the quoter address only, not a raw return); `Chain.slot0` default (`word(SQRT) + "00" * 96`: SQRT is the probe's captured sqrtPriceX96, but tick, protocolFee and lpFee are zero-filled rather than the probe's tick 138697, protocolFee 2048500, lpFee 3000, which probe-ii-presend-decode.md line 72 records); `Chain.estimate` default `"0x30d40"` and the `balanceOf` words (`word(t1_pre)`, `word(t1_post)`), invented answers with no header. Only `GOLDEN` and `SQRT` carry provenance. Fix: replace the quoter and slot0 defaults with raw returns captured from the live read with a provenance header (or, for slot0, assemble the tail from the recorded probe values), or cite why the consumer reads only word 0 and add a note naming that exemption beside `Chain`.
+---
+71: #### Matic HODL control hand-authors three external-read stubs with no provenance or named exemption
+72: Class: TEST
+73: parts: 1
+74: 
+75: The AC1/AC3 Matic control (`_matic_sweep`, test_s324_1_2_base_hodl_venue.py:311-323) stands in for the
+76: 1inch aggregator, an external API on the hot path, with hand-authored answers, and neither a captured
+77: response shape nor a named exemption (the form the Base stubs now carry at lines 74-82) is recorded.
+78: The consumers read every one of these fields (execution.py:16619, 16644, 17258, 25640), so "unread"
+79: is not available as the exemption; the control's assertions only check dispatch reach, which is the
+80: exemption to name, with the consumer path cited. This file is new in the story (943 insertions), so
+81: the stub is not inherited for this gate.
+82: Fix: add a comment at `_matic_sweep` naming the exemption (the control asserts only that the 1inch
+83: client is reached, no stub value feeds an assertion) or build the quote from a captured 1inch response
+84: shape with a provenance header.
+85: 
+86: Instances: `quote = MagicMock(dst_amount=1, tx_to="0xrouter", tx_data="0xdead")` (line 315);
+87: `s.eng._oneinch.check_allowance = AsyncMock(return_value=2 ** 255)` (line 318);
+88: `s.eng._send_aggregator_tx = AsyncMock(return_value=("0xswap", {"status": "0x1"}))` (line 321);

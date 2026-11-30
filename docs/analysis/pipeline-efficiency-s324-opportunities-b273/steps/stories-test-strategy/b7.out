@@ -1,0 +1,29 @@
+11-25T13:18:56 13:19:13   0.3   0.24 pre-step             general-pu Classify enforcement-map.yaml divergence
+11-25T13:18:56 13:19:12   0.3   0.25 pre-step             general-pu Classify planning.arms divergence
+11-25T14:24:21 14:26:59   2.6   0.64 implementation       remediator Repair shard 3: test-strategy section 4
+11-25T14:24:21 14:26:35   2.2   0.46 implementation       remediator Repair shard 2: test-strategy sections 2-3
+11-25T14:28:55 14:36:34   7.7   2.00 implementation       remediator Lane 1 serial remediator: F-4 + escalation
+11-25T14:39:50 14:40:45   0.9   0.20 implementation       remediator Record-only re-run of lane-1 part
+11-25T14:44:56 14:52:20   7.4   1.23 implementation       general-pu Round dispatcher: test-strategy p4 review
+11-25T14:46:19 14:50:58   4.7   1.88 implementation       adversary  Adversary shard 1
+11-25T14:46:34 14:49:02   2.5   1.16 implementation       adversary  Adversary shard 2
+11-25T14:47:04 14:51:15   4.2   1.64 implementation       adversary  Adversary shard 3
+11-25T14:47:27 14:56:16   8.8   1.92 implementation       adversary  Adversary shard 4
+11-25T14:47:51 14:51:43   3.9   1.28 implementation       adversary  Adversary shard 5
+11-25T14:48:15 14:56:13   8.0   1.81 implementation       adversary  Adversary shard 6
+11-25T14:48:46 14:56:16   7.5   1.87 implementation       adversary  Adversary shard 7
+11-25T14:49:12 14:56:19   7.1   1.39 implementation       adversary  Adversary shard 8
+11-25T14:49:39 14:51:28   1.8   1.24 implementation       adversary  Adversary shard cross
+11-25T15:51:50 15:56:50   5.0   1.01 implementation       general-pu Dispatch test-strategy adversarial p5 round
+11-25T15:52:33 15:56:11   3.6   1.38 implementation       adversary  Adversary shard 3
+11-25T15:52:57 15:55:24   2.4   0.94 implementation       adversary  Adversary shard 4
+11-25T15:53:23 15:55:58   2.6   1.09 implementation       adversary  Adversary shard 5
+11-25T15:53:48 15:56:31   2.7   1.33 implementation       adversary  Adversary shard 6
+11-25T15:54:13 15:55:09   0.9   0.75 implementation       adversary  Adversary shard 7
+11-25T16:01:07 16:06:05   5.0   0.36 implementation       general-pu Dispatch p5 cross shard seat
+11-25T16:01:41 16:06:01   4.3   1.83 implementation       adversary  Adversary cross shard p5
+11-25T16:19:06 16:20:33   1.4   0.38 gate-validation[stor remediator Repair record for story 5.9 J2 drift
+11-25T16:23:59 16:26:38   2.6   0.42 gate-validation[stor gate-adjud Gate adjudicator shard 1 of 3
+11-25T16:23:59 16:26:07   2.1   0.47 gate-validation[stor gate-adjud Gate adjudicator shard 3 of 3
+11-25T16:23:59 16:25:58   2.0   0.45 gate-validation[stor gate-adjud Gate adjudicator shard 2 of 3
+28 29.6

@@ -1,0 +1,48 @@
+EPOCH table: spawns, calls, calls/spawn, $5m, $/spawn, cw M tok, cr M tok, cr/spawn K, medianF0 (all roles), proj-block share
+S323 all                                     n 1147 calls  32218 c/sp  28.1 $5m  1335.2 $/sp  1.16 cwM  121.0 crM  3167.4 cr/sp   2761K medF0  43507 proj   70%
+E0 pre-role-keys (engine 0.1177-0.1194)      n   20 calls    239 c/sp  11.9 $5m     9.7 $/sp  0.49 cwM    1.3 crM    17.7 cr/sp    886K medF0  38308 proj   95%
+E1 0.1195-0.1226                             n  106 calls   2054 c/sp  19.4 $5m    76.5 $/sp  0.72 cwM    7.2 crM   137.0 cr/sp   1292K medF0  32952 proj   14%
+E2 0.1230-0.1265 (0.1229 chunk reads in)     n 1013 calls  25773 c/sp  25.4 $5m  1018.4 $/sp  1.01 cwM   86.7 crM  2275.0 cr/sp   2246K medF0  32616 proj   10%
+E3 0.1271-0.1273 (0.1268)                    n   64 calls   2359 c/sp  36.9 $5m    91.8 $/sp  1.44 cwM    7.3 crM   235.7 cr/sp   3683K medF0  24572 proj    9%
+E4 0.1277 (0.1276 round briefs)              n  155 calls   4351 c/sp  28.1 $5m   151.7 $/sp  0.98 cwM   13.8 crM   356.7 cr/sp   2302K medF0  26164 proj   17%
+E5 0.1281 (0.1278)                           n   54 calls   2211 c/sp  40.9 $5m    88.1 $/sp  1.63 cwM    5.2 crM   232.3 cr/sp   4302K medF0  24744 proj   20%
+
+FIRST REQUEST tokens (in+cw+cr of call 1) median by role: S323 | E0 | E1 | E2-E5 (post)  [n]; and proj-block share, ntools, tools_bytes
+remediator               43946[258] p100% t 10 |        -           |  32942[ 45] p  0% t  9 |  32709[342] p  0% t  9
+adversary                25113[149] p  0% t 10 |        -           |  37585[ 17] p  0% t 10 |  35545[217] p  0% t 11
+gate-adjudicator         23567[168] p  0% t 10 |        -           |        -           |  16713[ 74] p  0% t  8
+qa                       44056[ 99] p100% t 10 |  37948[  2] p100% t 10 |        -           |  24766[135] p  0% t  9
+dev                      43969[114] p100% t 10 |  37946[  2] p100% t 10 |  51418[  8] p100% t 10 |  48870[106] p100% t 10
+architect                43744[ 76] p100% t 10 |        -           |  29814[  8] p  0% t 10 |  28796[ 82] p  0% t 10
+tea                      43465[ 66] p100% t 10 |        -           |  26352[  8] p  0% t  9 |  25403[ 69] p  0% t  9
+code-reviewer            44315[ 58] p100% t 10 |  37929[  1] p100% t 10 |        -           |  23422[ 74] p  0% t  9
+pm                       43310[ 34] p100% t 10 |        -           |  27844[  8] p  0% t  9 |  27116[ 38] p  0% t  9
+sm                       45176[ 20] p100% t 10 |        -           |        -           |  13032[ 40] p  0% t  8
+general-purpose          44388[ 22] p100% t 10 |  38382[ 13] p100% t 10 |  39187[  7] p100% t 10 |  37892[ 17] p100% t 10
+code-reviewer-escalated  44282[ 24] p100% t 10 |        -           |        -           |  13358[ 20] p  0% t  9
+ops                      43329[ 17] p100% t 10 |        -           |  14457[  3] p  0% t  8 |  14497[ 15] p  0% t  8
+analyst                  22874[ 20] p  0% t 10 |        -           |  25352[  2] p  0% t  9 |  25158[  9] p  0% t  9
+
+role calls/spawn by group  S323 | E0 | E1 | E2+ ; cr tokens per spawn K
+remediator               24.9c  2721K $ 1.00 |    -    |  18.6c  1155K $ 0.55 |  20.3c  1430K $ 0.60
+adversary                40.2c  3687K $ 1.80 |    -    |  24.5c  2088K $ 1.25 |  33.2c  3141K $ 1.56
+gate-adjudicator         19.4c  1101K $ 0.46 |    -    |    -    |  34.6c  2343K $ 0.89
+qa                       29.4c  2888K $ 1.00 |   4.0c   138K $ 0.17 |    -    |  22.5c  1298K $ 0.52
+dev                      22.0c  2036K $ 0.82 |   4.0c   131K $ 0.15 |   6.6c   370K $ 0.25 |  21.0c  2252K $ 0.83
+architect                34.8c  3430K $ 1.64 |    -    |  34.0c  2435K $ 1.24 |  35.6c  3820K $ 1.66
+tea                      31.7c  3345K $ 1.52 |    -    |  23.5c  1263K $ 0.84 |  29.1c  2386K $ 1.23
+code-reviewer            20.0c  1613K $ 0.64 |   8.0c   451K $ 0.35 |    -    |  15.7c   641K $ 0.32
+pm                       13.4c   928K $ 0.45 |    -    |   7.4c   269K $ 0.20 |  17.9c  1289K $ 0.58
+sm                       12.8c   921K $ 0.46 |    -    |    -    |  10.4c   381K $ 0.21
+general-purpose          17.3c  1420K $ 1.03 |   8.7c   372K $ 0.27 |  12.7c   929K $ 0.66 |  20.0c  1877K $ 1.07
+code-reviewer-escalated  57.4c  6913K $ 2.92 |    -    |    -    |  62.3c  6054K $ 2.70
+
+ROLE-FILE Read calls per spawn (path has team-roles/; incl denied) and denied share; whole large reads (no limit/offset) per spawn
+adversary         rf3.43 den 29% wh0.05 ch 78% rd11.0 |    -    | rf3.00 den 31% wh0.00 ch 73% rd11.1 | rf4.17 den  0% wh0.24 ch 63% rd12.9
+remediator        rf2.20 den 45% wh0.02 ch 50% rd 5.8 |    -    | rf1.33 den 47% wh0.02 ch 33% rd 3.8 | rf1.66 den  0% wh0.02 ch 47% rd 4.9
+dev               rf1.46 den 67% wh0.02 ch 38% rd 3.8 | rf1.00 den100% wh0.00 ch  0% rd 1.5 | rf1.00 den  0% wh0.00 ch 89% rd 2.4 | rf0.19 den  0% wh0.01 ch 51% rd 3.3
+qa                rf2.28 den 44% wh0.04 ch 51% rd 5.1 | rf1.00 den 50% wh0.00 ch 33% rd 1.5 |    -    | rf0.83 den  1% wh0.00 ch 43% rd 2.9
+architect         rf2.84 den 36% wh0.00 ch 69% rd10.3 |    -    | rf1.75 den  0% wh0.00 ch 88% rd11.5 | rf0.98 den  0% wh0.24 ch 73% rd10.4
+code-reviewer     rf2.55 den 39% wh0.07 ch 53% rd 3.8 | rf1.00 den  0% wh0.00 ch 40% rd10.0 |    -    | rf0.51 den  5% wh0.00 ch 31% rd 1.7
+tea               rf0.79 den  0% wh0.02 ch 60% rd 7.6 |    -    | rf1.00 den  0% wh0.00 ch 80% rd 6.9 | rf0.83 den  0% wh0.01 ch 67% rd 8.7
+gate-adjudicator  rf1.01 den  0% wh1.00 ch 64% rd 4.1 |    -    |    -    | rf0.80 den  0% wh0.03 ch 77% rd 9.4

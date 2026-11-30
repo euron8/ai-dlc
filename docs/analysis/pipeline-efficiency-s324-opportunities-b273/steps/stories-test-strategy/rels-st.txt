@@ -1,0 +1,9 @@
+1:3adf6453e 0.1281.0: check 7 no longer fails a story path that is a lead record or a deferred deliverable of its sprint (BL-1186)
+6:821023247 0.1276.0: STORY-BIND and strategy ids fixed for graph; round briefs skip a bound role file (BL-1258, BL-1259, BL-1187, BL-1005, BL-1186, BL-541, BL-512)
+10:ef99eb33d 0.1272.0: stories adversarial passes after p1 review the full shard map; lead applies an entry's own decision rule (BL-1005)
+28:d34c500d1 0.1254.0: a crashed worklist keeps the remediator, a failed I81 extraction says so, elicitation briefs drop cited paths
+34:c24e3d720 0.1248.0: Check 15 stops listing a direct-to-main audit nothing performs, and I82 reads script heredoc briefs
+42:fa8f218e6 0.1240.0: elicitation shards merge again, the shard join stops refusing a round's own rounds/ files, and strategy rows stop lettering citations
+44:c6b760edd 0.1238.0: a waived Check 22 violation reaches the adjudicator, Check 33 stops failing a variant's opening planning gate, and gate-part briefs stop marking JSON files
+64:db35fc43a 0.1218.0: carry-over sprints run without the requirements gate, the party dispatcher and a sharded pass 3; a gate checks every --series it is given (BL-812, BL-1209)
+66:424f478ac 0.1216.0: the planning review checks accept a carry-over pass 2 written as one final adversary after a sharded or serial pass 1, keep the counts of edited passes, read split strategy tables and serial restarts, and give every repair-round cross finding one owner (BL-1175 advances, BL-1208)

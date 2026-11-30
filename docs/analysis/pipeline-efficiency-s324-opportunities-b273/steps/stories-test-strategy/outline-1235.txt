@@ -1,0 +1,21 @@
+9:# Stories and Test Strategy (Phase 2d-f)
+14:## Resume
+27:## EXECUTION SEQUENCE
+31:### 1. Implementation Readiness
+45:### Story Routing Tags
+119:### Discriminating-AC Authoring Standard
+240:### Layered AC Verification Accounting
+263:**A test double is named with what it changes.**
+290:### Story-Authoring Pre-Flight Checklist
+343:### Story-AC Out-of-Scope Declaration Rule
+352:### AC Precision for Smoke Checks
+360:### 2. Epics and Stories
+416:### 2a. Propagate Locked Requirements to Stories (Rule 13)
+532:### 2b. Propagate Architecture Refs to Stories (Rule 25(b))
+554:### 3. Sprint Planning
+582:### 3a. Fold a Defect into This Sprint
+606:### 4. Story Validation Cycle (Rule 8)
+670:### 5. Test Strategy
+698:**Execute back-to-back without pausing:**
+796:### 6. Commit Planning Artifacts
+813:### 7. UI Detection and Routing

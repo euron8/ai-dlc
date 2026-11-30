@@ -1,0 +1,9 @@
+#!/bin/bash
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/hand-tools.CtxNI3
+W=/Users/n8/git/ai-dlc-wt-273-efficiency/docs/analysis
+P=$HOME/.claude/projects/-Users-n8-git-graph
+cd /Users/n8/git/ai-dlc-wt-273-efficiency
+bash $W/dispatch-death-bl975/scan.sh --wfd $D/wfd-0.1272.sh --project $P --from 2026-11-12T13:45:38Z --to 2026-11-20T04:17:36Z > $D/death323.out 2>&1 &
+bash $W/dispatch-death-bl975/scan.sh --wfd $D/wfd-0.1272.sh --project $P --from 2026-11-20T04:17:36Z --to 2026-11-29T21:59:58Z > $D/death324.out 2>&1 &
+wait
+echo done > $D/run3.done

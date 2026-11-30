@@ -1,0 +1,12 @@
+#!/bin/bash
+# Engine version at each first-parent commit of the s324 sprint branch where it changes (read-only).
+cd /Users/n8/git/graph || exit 2
+BR=ai-dlc/carry-over/base-capital-path
+echo "# commit-time(UTC-5) sha engine :: subject   [branch $BR first-parent since 66cc68837; main before that]"
+echo "# before the branch: main was 0.1174.0 at s323 close a9b015557, pulled 0.1177.0..0.1195.0 on 2026-11-20 (10:48 to 20:17 EST)"
+prev=""
+git rev-list --first-parent --reverse 66cc68837..$BR | while read c; do
+  v=$(git show "${c}:.claude/.ai-dlc-version" 2>/dev/null | head -1 | cut -d' ' -f2)
+  if [ "$v" != "$prev" ]; then echo "$(git show -s --format='%cI %h' "$c") $v :: $(git show -s --format=%s "$c" | cut -c1-90)"; prev="$v"; fi
+done
+echo "# after the squash merge 53f4d670b (2026-11-29T09:07 EST) main is 0.1281.0; retro ran on ai-dlc/retro/sprint-324"

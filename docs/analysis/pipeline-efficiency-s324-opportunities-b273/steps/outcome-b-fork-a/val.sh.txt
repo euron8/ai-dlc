@@ -1,0 +1,19 @@
+#!/bin/bash
+# val.sh: build copies and run the validator's E arms on each; output per case in $F/val.out
+S=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad
+F="$S/ob-fork-a.1Yasu3"
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+mkdir -p "$F/copies"
+: > "$F/val.out"
+run() { # run <label> <BL> <paragraph> <verdict> <mutation>
+  local c="$F/copies/$1.backlog.md"
+  python3 -I "$F/mk.py" "$2" "$3" "$4" "$c" "$5" >> "$F/val.out" 2>&1
+  { echo "=== $1 ($2, mutation $5) ledger=$c"; ( cd "$W" && bash scripts/validate-backlog-receipts.sh "$c" --efficiency-only --root "$W" --base origin/main 2>&1 | cut -c1-600 | head -14 ); echo "rc=${PIPESTATUS[0]}"; } >> "$F/val.out" 2>&1
+}
+run g972 BL-972 "$F/p972.txt" "Verdict: gate-validation[implementation] did not fall." none
+run g972-noscript BL-972 "$F/p972.txt" "Verdict: gate-validation[implementation] did not fall." no-script
+run g972-noverdict BL-972 "$F/p972.txt" "Verdict: gate-validation[implementation] did not fall." no-verdict
+# malformed variant of the nominal 972 line: citation phrase altered so it hits no line
+sed 's/Failure caught: a subagent run"/Failure caught: a ZZ-ABSENT-PHRASE"/' "$F/p972.txt" > "$F/p972.badcite.txt"
+run g972-badcite BL-972 "$F/p972.badcite.txt" "Verdict: gate-validation[implementation] did not fall." none
+run g972-fell-on-dnf BL-972 "$F/p972.txt" "Verdict: gate-validation[implementation] fell." none

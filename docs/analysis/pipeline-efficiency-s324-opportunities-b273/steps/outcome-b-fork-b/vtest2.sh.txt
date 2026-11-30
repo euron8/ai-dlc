@@ -1,0 +1,12 @@
+#!/bin/bash
+D=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB
+V=/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/outcome-b-fork-b.9TTVdB/vt.uK9zqt
+W=/Users/n8/git/ai-dlc-wt-273-efficiency
+for m in nofig cited; do
+ for e in 1030 1166; do
+  f=$V/BL-$e.$m.md
+  python3 -I $V/build.py $W/docs/backlog.md BL-$e $D/para$e.txt $f $m
+  ( cd $W && bash scripts/validate-backlog-receipts.sh $f --root $W --efficiency-only --base origin/main > $V/BL-$e.$m.out 2> $V/BL-$e.$m.err; echo "rc=$?" >> $V/BL-$e.$m.out )
+  echo "BL-$e $m: $(tail -1 $V/BL-$e.$m.out) $(grep -E '^FAIL: E	' $V/BL-$e.$m.err | tr '\n' ' ') $(grep -c . $V/BL-$e.$m.out) out lines"
+ done
+done

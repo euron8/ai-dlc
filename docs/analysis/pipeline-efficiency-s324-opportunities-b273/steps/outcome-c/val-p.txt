@@ -1,0 +1,22 @@
+entry BL-1167 lines 3391-3458; Step line moved to 3457; mode partial; verdict -; paragraph
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 0 in the efficiency close population, every one carrying a valid out
+exit 0
+entry BL-1168 lines 3459-3499; Step line moved to 3498; mode partial; verdict -; paragraph
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 0 in the efficiency close population, every one carrying a valid out
+exit 0
+entry BL-1174 lines 3500-3629; Step line moved to 3628; mode partial; verdict -; paragraph
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 0 in the efficiency close population, every one carrying a valid out
+exit 0
+entry BL-1175 lines 3630-3940; Step line moved to 3938; mode partial; verdict -; paragraph
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 0 in the efficiency close population, every one carrying a valid out
+exit 0
+entry BL-1189 lines 4113-4157; Step line moved to 4156; mode partial; verdict -; paragraph
+FAIL: CITE1	CITE-STALE-LINE	BL-1189	docs/backlog.md:4150	core/scripts/gate_run.py:476-479 holds "else:"; the phrase "extension checks: judgment rows, 
+FAIL: CITE1: 1 evidence citation(s) in entries changed since the merge-base with origin/main (rows above: code, entry, citing line, detail). A LANDED,
+exit 1
+entry BL-1190 lines 4158-4206; Step line moved to 4205; mode partial; verdict -; paragraph
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 0 in the efficiency close population, every one carrying a valid out
+exit 0
+entry BL-1255 lines 4306-4342; Step line moved to 4337; mode partial; verdict -; paragraph
+OK: validate-backlog-receipts --efficiency-only -- 36 entries in docs/backlog.md, 0 in the efficiency close population, every one carrying a valid out
+exit 0

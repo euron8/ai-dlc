@@ -1,0 +1,36 @@
+0.1174.0 dd7f349e712fcde991c1d3a0c42d32965dd67bf6
+     801   50587 /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy/step-0.1174.0.md
+0.1235.0 bd2935936f50618462c7629870a704490612a4bb
+     834   55335 /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy/step-0.1235.0.md
+0.1281.0 3adf6453e9edb96f5af259d0346ce53c807cd7f0
+     854   56638 /private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/step-stories.tF5UFy/step-0.1281.0.md
+2e14947e1 0.1278.0: consumer agents never Read a file over 16 KiB whole; shard-close lines render the --mark path; agent-definition role names match the guard (BL-1212, BL-541, BL-1187, BL-878, BL-115
+821023247 0.1276.0: STORY-BIND and strategy ids fixed for graph; round briefs skip a bound role file (BL-1258, BL-1259, BL-1187, BL-1005, BL-1186, BL-541, BL-512)
+511023dc3 0.1199.0 — batch 262, D+E+F+J: the retro handoff prompt keeps each item's id beside its gloss and two unused checks go; planning rounds catch their own errors earlier; gate 3 runs through th
+809921d2b 0.1194.0 — batch 261: bundle B — the operator is asked less, the lead spends less of its own time, and the late steps run from scripts (BL-972, BL-819, BL-1189 advance; BL-1192 filed)
+afc999d21 0.1192.0 — batch 261, E4: planning rounds cost less — BL-1175, BL-716, BL-975 advance
+2e5aa34a9 0.1188.0 — batch 261: E7 — subagents start with less fixed context: no CLAUDE.md or unused Skill/Agent tools where a role never needs them, role appendices read on demand, the deploy protoco
+9390e1165 0.1184.0 — batch 261: C3 — post-compact recovery and every read-and-follow load work under the context-mode 16 KB Read cap (BL-1184)
+3147ee648 0.1181.0 — batch 260: C4 — BL-1175 and BL-538 advance
+dd7f349e7 0.1174.0 — batch 259: C5b — BL-1175 advances
+50b367a24 0.1169.0 — batch 259: C5a — BL-1169, BL-1170 and BL-1171 closed; BL-1175 and BL-1173 advance
+eba0dcd93 0.1163.0 — batch 258: bundle 2, C9 + C10 + C7 + C6 + C8 — BL-1068 and BL-1159 closed; BL-538, BL-912, BL-847, BL-1152, BL-1155, BL-1148 and BL-974 advance
+78dc3ef56 0.1086.0 — batch 256: BL-991 filed and closed, four `used to` history lines (plus two unflagged ones) leave resident rule prose for R39, consumer audit [core 11 to 7]; BL-1001 filed OPEN
+1f07ecd04 0.1050.0 — batch b254: BL-955, BL-956, BL-957 filed and closed (QA canon_gate canonical-run waiver, STORY-BIND bare review index through the view row, collect-only is a no-run claim)
+82f77615b 0.1035.0 — batch b252: BL-935, BL-936 and BL-937 closed, a locked-requirement line cites a live row for an operation and marks a part-shipped bullet partial, a lead-written clause carries it
+28092e1c3 0.1012.0 — batch b250: BL-912 progress, hooks write the In-Flight rows, snapshot-update.sh ops replace lead edits, and a lead Edit or Write of pipeline-snapshot.md is denied
+05e39c1ae 0.995.0 — batch b248: BL-895 closed, a record-only exemption's --story is bound to the story sprint-status lists (STORY-BIND), the lead re-runs the serial check over a lead-held dispatch rec
+dc66d6165 0.975.0 — batch b247: retarget the five BMAD skills removed in 6.11 (BL-884)
+909249c28 0.968.0 — batch b245: M5 mutant-kill arms (BL-828), deterministic readset-skip and consumer-suite-pool (BL-868), hermetic-runner XR fix, Gate-2 handoff changes, a3 fixture stack (BL-850) (#1
+ea44b9bde 0.955.0 — batch b244: skill and role prose names no model; Class 1d audit arm enforces it (BL-831)
+abd42574d 0.952.0 — batch b243: efficiency close needs an outcome, record-only re-review route, one cross agent, snapshot-update program (BL-809, BL-810, BL-811, BL-817, BL-819, BL-821, BL-824)
+ce275f7e9 0.948.0 — batch b243: four partial efficiency mechanisms, two capture fixes
+664262275 0.923.0 — batch 240: a per-epic stories part closes with wait-for-deliverable.sh --mark (BL-772), the smoke diagnosis surfaces a prior operator ruling beside the decision and releases only o
+58db3d175 0.909.0 — batch 240: a new session's first prompt no longer pauses the lead (BL-758), gate 1 grades the missing smoke test Critical as QA's HARD GATE does (BL-759), an absolute git -C worktr
+d03dce80a 0.890.0 — batch 237: §5 step 2's test-strategy review runs the native adversarial cycle with the standard exit ladder in place of the find-at-least-10 one-shot, as the series s<N>/test-strat
+39955c93d 0.817.0 — batch 235: every pipeline element that stays states what it catches, and a finished remediator is re-dispatched, never resumed
+f621fd36a 0.783.0 — batch 229: a lead edit to product code is denied; teammates address the lead as main; the snapshot refuses future stamps; retro records an over-budget pool; dev handoff evidence an
+6fe903b67 0.782.0 — batch 229: a subagent's foreground poll over the budget is denied; gate-checkpoint open refuses a non-canonical nonce; elicitation takes the adversarial pass's shape for every subj
+6c8ea1d9d 0.781.0 — batch 228: validate-mutation-red refuses a pytest run in which no test ran; dev escalation takes the review route's capital-path criterion; the settings template's bare aliases res
+60b467dca 0.744.0 — batch 204: the cross seat fans out by group, writes early, and is joined on its own completion marker (PC-S317-CROSS-SEAT-IS-THE-SERIAL-TAIL-OF-A-SECTIONS-PARTY-ROUND-AND-WRITES-NO
+ab1586db7 0.726.0 — batch 195: state claims carry their command, operator attributions carry a citation, the bug analysis gets an adversarial pass, and a contradicted authorization premise returns to 
