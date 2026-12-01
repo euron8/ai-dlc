@@ -95,6 +95,7 @@
 #
 # bash 3.2 and `set -u` safe: no arrays, no here-strings, no heredocs, no pipeline feeding `while`.
 
+sup_main() {
 set -uo pipefail
 
 refuse() {
@@ -107,7 +108,7 @@ CONSUMER="$1"; REMOTE="$2"; BRANCH="$3"; OUT="$4"; DIST="$5"; BASE="$6"; THEIRS=
 [ -n "$CONSUMER" ] && [ -n "$REMOTE" ] && [ -n "$BRANCH" ] && [ -n "$OUT" ] \
   && [ -n "$DIST" ] && [ -n "$BASE" ] && [ -n "$THEIRS" ] \
   || refuse "every argument must be non-empty"
-SU_SELF="$(cd "$(dirname "$0")" && pwd)" || refuse "this script's own directory could not be resolved"
+SU_SELF="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || refuse "this script's own directory could not be resolved"
 CHECKER="$SU_SELF/self-update-fixtures.sh"
 [ -d "$CONSUMER" ] || refuse "consumer root $CONSUMER is not a directory"
 git -C "$CONSUMER" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
@@ -287,3 +288,7 @@ su_after="$(git -C "$ROOT" rev-parse -q --verify "refs/heads/${BRANCH}^{commit}"
   || refuse "the pre-push hook moved $BRANCH (from $LOCAL_SHA to ${su_after:-<unresolvable>}); it judged the first and this wrapper pushes nothing it did not judge. Nothing was pushed."
 
 pinned_push
+}
+
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+sup_main "$@"

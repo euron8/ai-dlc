@@ -48,6 +48,10 @@ echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-fixtures
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE BROKEN: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: sourcing lib/mutant.sh failed" >&2; exit 2; }
 echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
+[ -f "$HERE/../lib/inproc.sh" ] || { echo "FIXTURE BROKEN: lib/inproc.sh not found beside $HERE" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: sourcing lib/inproc.sh failed" >&2; exit 2; }
+[ -f "$HERE/../lib/layout.sh" ] || { echo "FIXTURE BROKEN: lib/layout.sh not found beside $HERE" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: sourcing lib/layout.sh failed" >&2; exit 2; }
 # IN PROCESS (BL-878). The checker is SOURCED once into this shell (its guard returns after defining suf_main) and every
 # arm calls suf_main through suf_run (lib.sh) in a subshell. Each suf_run call (lib.sh) is one fx_inproc pass (the inproc: row); the
 # five cli cells at the end run it as a program.
@@ -1296,7 +1300,8 @@ fi
 #   UD2  seed.sh equal to base, the write changes only its mode -> rc 0, no SLICE line
 #   UD3  seed.sh equal to the skill_commit (SK) blob            -> rc 0, no SLICE line
 #   UD4  the remedy through the real push wrapper: same <out> refuses `already exists`, a new <out> exits 0
-#        with GATE-RECORD: OK and the push lands
+#        with GATE-RECORD: OK and the push lands. Each of the three is one distinct outcome, run in process
+#        (inproc_run sup_main) and then as its cli twin on the same world at the same path, byte for byte
 #   UD5  UD1's consumer against a dist COPY whose base udx TREE is removed -> rc 2, UNCONFIRMED, no UNDIFFED line
 #   UD6  the DEFER path: apply.sh --carried-machinery-slice over the pre-write tree leaves seed.sh's bytes and
 #        writes run.sh at theirs
@@ -1413,16 +1418,52 @@ if [ "$ud_built" = 1 ]; then
   # UD4: the remedy, through the real push wrapper, on a consumer with a bare origin and a matching OK record.
   UD4C="$UDW/c4"; UD4_PUSH="$RECONCILE/self-update-push.sh"
   echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-push.sh"
-  ud4_push() { # ud4_push <out> <tag> -> the wrapper's exit; stdout/stderr in $UDW/ud4-<tag>.{out,err}
-    local rc=0
+  # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an installed wrapper with neither the `sup_main() {` line nor the column-0
+  # source guard predates the wrap, and inproc_run would run its top level with the push arguments. UD4 then prints SKIP
+  # (never an ok) on a consumer and is FIXTURE BROKEN in the distribution; exactly one half FAILs.
+  sup_def=0; sup_guard=0
+  grep -q '^sup_main() {$' "$UD4_PUSH"; _gx=$?
+  [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $UD4_PUSH (grep exit $_gx) -- an unreadable wrapper is not one that predates the wrap" >&2; exit 2; }
+  [ "$_gx" -ne 0 ] || sup_def=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$UD4_PUSH"; _gx=$?
+  [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $UD4_PUSH (grep exit $_gx) -- an unreadable wrapper is not one that predates the wrap" >&2; exit 2; }
+  [ "$_gx" -ne 0 ] || sup_guard=1
+  ud4_run=0
+  case "$sup_def$sup_guard" in
+    11) ud4_run=1 ;;
+    00) if fx_dist_layout "$HERE"; then echo "FIXTURE BROKEN: $UD4_PUSH predates the in-process wrap in the distribution layout, where it must carry sup_main" >&2; exit 2; fi
+        echo "  SKIP  Part UD4 -- the installed self-update-push.sh predates the in-process wrap (no sup_main, no source guard); it lands with the pull that carries it" ;;
+    10) bad "Part UD4: $UD4_PUSH defines \`sup_main() {\` but carries no column-0 source guard -- a respelled wrapper; sourcing it would push" ;;
+    *)  bad "Part UD4: $UD4_PUSH carries the column-0 source guard but no \`sup_main() {\` line -- a respelled wrapper this fixture cannot drive" ;;
+  esac
+  # ud4_push <out> <tag> -> the cli twin's exit. One world state, two runs at the SAME path, so the two compare byte for
+  # byte: the world is copied aside, the in-process pass runs on it (inproc_run sup_main, logged under an #inproc parent
+  # marker so the checker it starts is covered by cells.decl's nested row), its result is moved to ud4-<tag>.ip/, the
+  # copy is moved back, and FXCELL=ud4-<tag> starts the program there. Outputs: $UDW/ud4-<tag>.{out,err} (the program)
+  # and $UDW/ud4-<tag>.ip.{out,err,rc} (the pass).
+  ud4_push() {
+    local rc=0 s="$UDW/ud4-$2.snap" t="$UDW/ud4-$2.ip"
     ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
       export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+      mkdir "$s" "$t" && cp -R "$UD4C" "$s/c4" && cp -R "$UDW/o4.git" "$s/o4.git" || exit 125
+      ( trap - EXIT; cd / || exit 125
+        if [ -n "${FXCOUNT_LOG:-}" ]; then
+          printf '#inproc\t%s\t\t%s\t%s\n' "i$$.ud4-$2" "${FXCOUNT_PARENT:-}" "$UD4_PUSH" 2>/dev/null >> "$FXCOUNT_LOG" || :
+          export FXCOUNT_PARENT="i$$.ud4-$2"
+        fi
+        inproc_run "$UD4_PUSH" sup_main "$UD4C" origin su "$1" "$UDD" "$UD_B" "$UD_T" ) > "$t.out" 2> "$t.err"
+      echo "$?" > "$t.rc"
+      mv "$UD4C" "$t/c4" && mv "$UDW/o4.git" "$t/o4.git" && mv "$s/c4" "$UD4C" && mv "$s/o4.git" "$UDW/o4.git" || exit 125
       cd / && FXCELL="ud4-$2" bash "$UD4_PUSH" "$UD4C" origin su "$1" "$UDD" "$UD_B" "$UD_T" ) > "$UDW/ud4-$2.out" 2> "$UDW/ud4-$2.err" || rc=$?
     printf '%s' "$rc"
   }
+  ud4_eq() { # ud4_eq <tag> <rc> -> 0 when the pass and the program gave the same stdout, stderr and exit
+    [ "$(cat "$UDW/ud4-$1.ip.rc" 2>/dev/null)" = "$2" ] && cmp -s "$UDW/ud4-$1.ip.out" "$UDW/ud4-$1.out" && cmp -s "$UDW/ud4-$1.ip.err" "$UDW/ud4-$1.err"
+  }
   ud4_ok=0
   # The write also ADDS new.sh, so the remedy's `git rm` step is exercised and the restored tree is compared whole.
-  if udg init -q --bare "$UDW/o4.git" && udg -C "$UD4C" remote add origin "$UDW/o4.git" && udg -C "$UD4C" checkout -q -b su \
+  if [ "$ud4_run" != 1 ]; then :
+  elif udg init -q --bare "$UDW/o4.git" && udg -C "$UD4C" remote add origin "$UDW/o4.git" && udg -C "$UD4C" checkout -q -b su \
      && udput "$UD4C" tests/fixtures/udx/new.sh 'a file the write added' && udg -C "$UD4C" add -A \
      && udg -C "$UD4C" commit -q --amend --no-edit --no-verify \
      && SR_INPUTS="$(printf '# input: README\t%s\t-' "$(git hash-object "$UD4C/README")")" \
@@ -1447,6 +1488,17 @@ if [ "$ud_built" = 1 ]; then
     fi
     if [ "$ud4_ok" = 1 ]; then ok "Part UD4: the remedy (restore the directory from HEAD^, amend, re-run the wrapper) lands: the same <out> refuses 'already exists', a new <out> exits 0 with GATE-RECORD: OK, the first record stays untracked"
     else bad "Part UD4: the remedy read first=$r1 same=$r2 new=$r3 landed=$ud4_l first-record-tracked=$ud4_trk added='$ud4_added', want 2/2/0 landed=1 tracked=0, a non-empty added list and the udx tree equal to HEAD^'s ($UDW/ud4-*.err)"; fi
+    # The cli twins: each outcome above came from the program; the in-process pass on the same world must match it.
+    ud4_ipl=0
+    [ -n "$(git -C "$UDW/ud4-new.ip/c4" rev-parse -q --verify refs/heads/su 2>/dev/null)" ] \
+      && [ "$(git --git-dir="$UDW/ud4-new.ip/o4.git" rev-parse -q --verify refs/heads/su 2>/dev/null)" = "$(git -C "$UDW/ud4-new.ip/c4" rev-parse -q --verify refs/heads/su 2>/dev/null)" ] && ud4_ipl=1
+    for _t in first:"$r1" same:"$r2" new:"$r3"; do
+      if ud4_eq "${_t%%:*}" "${_t#*:}" && { [ "${_t%%:*}" != new ] || [ "$ud4_ipl" = 1 ]; }; then
+        ok "cli ud4-${_t%%:*}: the program and the in-process sup_main pass on the same world gave the same stdout, stderr and exit ${_t#*:}"
+      else
+        bad "cli ud4-${_t%%:*}: the in-process pass read rc=$(cat "$UDW/ud4-${_t%%:*}.ip.rc" 2>/dev/null) (in-process push landed=$ud4_ipl) against the program's ${_t#*:}, or their stdout/stderr differ ($UDW/ud4-${_t%%:*}.ip.err vs $UDW/ud4-${_t%%:*}.err)"
+      fi
+    done
   else
     bad "FIXTURE ERROR: Part UD4's origin, branch or gate record did not build"
   fi

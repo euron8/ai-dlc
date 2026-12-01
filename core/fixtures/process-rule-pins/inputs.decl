@@ -13,6 +13,17 @@ core/scripts/partition-review-diff.sh
 # Section 4k reads validate-mandatory-rules.sh as text: Check 5's CHECK5_WEB_FILES pathspec and CHECK5_WEB_NONTEST
 # filter, bound to the UI path gate-validation.md Check 9 states inline.
 !core/scripts/validate-mandatory-rules.sh
+# The load-stub arm reads ai-dlc-update/SKILL.md and tests that each reconcile file a stub names exists.
+core/skills/ai-dlc-update/SKILL.md
+core/skills/ai-dlc-update/reconcile/skill-branch.md
+core/skills/ai-dlc-update/reconcile/self-update-refusals.md
+core/skills/ai-dlc-update/reconcile/detector-rows.md
+core/skills/ai-dlc-update/reconcile/ledger-statuses.md
+core/skills/ai-dlc-update/reconcile/ledger-close.md
+core/skills/ai-dlc-update/reconcile/apply-rows.md
+core/skills/ai-dlc-update/reconcile/mask-reinject.md
+core/skills/ai-dlc-update/reconcile/setup-sites.md
+core/skills/ai-dlc-update/reconcile/untangle.md
 core/fixtures/lib/report.sh
 # inproc_run (the in-process --mark pass), fx_inproc (inproc.sh sources mutant.sh) and fx_skip_exit (the pre-wrap consumer gate).
 core/fixtures/lib/inproc.sh

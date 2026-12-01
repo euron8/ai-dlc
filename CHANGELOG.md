@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1318.0] - 2026-12-01
+
+### The update skill's split text is checked for role-model naming and for broken load stubs, and two fixtures run more of their cells in process (BL-1190, BL-878)
+
+- For a consumer pulling an engine update: `core/skills/ai-dlc-update/SKILL.md:286` described what happens with no reflog line by pointing at step 1's STOPs, which had moved to `reconcile/skill-branch.md` and never said it. It now states what that file does: test (4) does not stop it and test (2) alone decides the base. This file is a bootstrapping file: it runs in the engine the consumer already has installed, so the wording reaches a consumer's session on its next pull after this one.
+- `core/skills/ai-dlc-update/reconcile/self-update-push.sh` runs its body inside `sup_main`, behind the same source guard its siblings carry, so a fixture can call it in process. Run as a program it does the same thing: the body moved unchanged, and `SU_SELF` resolves from `${BASH_SOURCE[0]:-$0}`, the same path. It is a bootstrapping file for the consumer: the delivering pull runs it in the installed engine.
+- For this repo's gates: the role-model audit (`core/scripts/audit-rule-files.sh`) now scans `reconcile/*.md`, which it did not after the 0.1310.0 split moved shipped prose there (`template-sites.md` is left out by name, its one hit being a quoted transcript model id); `process-rule-pins` gains an arm that every on-need load stub in the update skill names an existing `reconcile/<x>.md` and that no fence is left open (a stub deleted whole is not caught); `ledger-status-vocabulary`'s near-miss reads the same span of `ledger-close.md` as I39.
+- Cells (BL-878): fixture `self-update-fixture-log` runs UD4's three wrapper runs in process, each with a cli twin compared byte for byte; fixture `setup-config-drift` runs its two forced file-size-limit cells in process with one cli twin, and their worlds are rebuilt so each reaches the guard it tests (they previously refused earlier, at consumer-copy staging, so disabling either guard left them green).
+- `core/skills/ai-dlc-update/reconcile/apply.sh`: the comments that said the hook-registration WORKLIST rows (`settings-merge`, `hook-unshipped`, `settings-local-dangling`) hold back `--finish` were wrong. Those rows print after the stamp is written and never withhold it, the marker or `--finish`. Behaviour is unchanged; the comments and the `apply-restamp-worklist` fixture now say so (and its stale C8 citations were corrected), and two arms check the order (the row prints after `RESOLVED restamp`).
+- Action for consumers: engine script and skill text change; no setting is required. BL-1190 stays PARTIAL on the outcome reading from graph's first complete sprint.
+
 ## [0.1317.0] - 2026-12-01
 
 ### A lead that resolves an ambiguity in installed AI/DLC files files a push candidate, and the escalation validator fails a recorded resolution that cites none (BL-1287)

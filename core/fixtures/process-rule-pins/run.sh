@@ -241,6 +241,13 @@
 #     and the span ENDS at item 3's lead, so a scan flushes item 2 there even where that blank line
 #     is gone. An `exact` row cannot do it: exact needs ONE non-heading paragraph in
 #     its span, and the only span holding item 2 alone ends mid-paragraph.
+#   - every on-need load stub of ai-dlc-update/SKILL.md names its file (BL-1190 (7)). The stub
+#     population is derived: each line carrying the load sentence's `bounded native` fragment (it
+#     never straddles a wrap) closes one stub, read back to the start of its list item or paragraph
+#     (fenced and line-leading `<!--` lines invisible). Each stub must name at least one
+#     `reconcile/<x>.md` inside that span, every name must exist beside SKILL.md, and a zero-stub
+#     scan or a fence left open at end of file (it hides every later stub) is a finding. KNOWN LIMIT: a stub naming two files passes on one; a stub re-pointed at
+#     another existing file passes.
 #
 # LEADS ARE NOT ENOUGH. A bold lead left intact over a body rewritten to say the opposite
 # ("need NOT carry", "dropped only through a HARD_BLOCK", "an assertion is a sufficient
@@ -1171,6 +1178,45 @@ corpus_report() {
   # shellcheck disable=SC2046 # lead_files prints one path per line, none with a blank
   lout="$(lead_verdict "$LEAD_FLOOR" "$la" $(lead_files))"
   case "$lout" in PASS*) ok "${lout#PASS }" ;; *) bad "${lout#FAIL }" ;; esac
+
+  # Every on-need load stub of ai-dlc-update/SKILL.md names an existing reconcile/<x>.md (header, BL-1190 (7)).
+  local upd="$SKILL_DIR/../ai-dlc-update" stubs sln snames sn smiss nst=0 nbad=0
+  if [ ! -f "$upd/SKILL.md" ]; then
+    bad "stubs: ai-dlc-update/SKILL.md absent beside the skill dir — the load stubs cannot be read"
+  else
+    stubs="$(awk '
+      /^[[:space:]]*```/ { f = !f; if (f) fl = NR; next }
+      f || /^[[:space:]]*<!--/ { next }
+      /^[[:space:]]*$/ || /^#/ { buf = ""; next }
+      /^[[:space:]]*(- |[0-9]+\. )/ { buf = "" }
+      { buf = buf " " $0 }
+      /bounded native/ {
+        s = buf; out = ""
+        while (match(s, /`reconcile\/[A-Za-z0-9._-]+\.md`/)) { out = out " " substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) }
+        printf "%d\t%s\n", NR, substr(out, 2)
+      }
+      END { if (f) printf "UNBALANCED\t%d\n", fl }' "$upd/SKILL.md")"
+    while IFS="$(printf '\t')" read -r sln snames; do
+      [ -n "$sln" ] || continue
+      if [ "$sln" = UNBALANCED ]; then
+        # pin_scan's rc 2 case: an open fence makes every later line invisible, so later stubs would vanish unseen.
+        bad "stubs: ai-dlc-update/SKILL.md has an unbalanced fence opened at line $snames — every stub after it is invisible"
+        nbad=$((nbad + 1)); continue
+      fi
+      nst=$((nst + 1))
+      if [ -z "$snames" ]; then
+        bad "stubs: ai-dlc-update/SKILL.md:$sln load stub names no \`reconcile/<x>.md\` in its item"; nbad=$((nbad + 1)); continue
+      fi
+      smiss=""
+      for sn in $snames; do [ -f "$upd/$sn" ] || smiss="$smiss $sn"; done
+      [ -z "$smiss" ] || { bad "stubs: ai-dlc-update/SKILL.md:$sln load stub names absent file(s):$smiss"; nbad=$((nbad + 1)); }
+    done <<<"$stubs"
+    if [ "$nst" -eq 0 ]; then
+      bad "stubs: no load stub found in ai-dlc-update/SKILL.md — the scan cannot see the file, its zero is no finding"
+    elif [ "$nbad" -eq 0 ]; then
+      ok "stubs: all $nst load stubs of ai-dlc-update/SKILL.md name an existing reconcile/<x>.md"
+    fi
+  fi
 }
 
 RESOLVED="$(resolve_root "$HERE" || true)"
@@ -2430,8 +2476,8 @@ n_bad="$(grep -c '^  FAIL ' <<<"$REP_HERE")" || n_bad=0
 oks=$((oks + n_ok))   # the --report child's ok lines, printed above, so the summary equals the ok lines printed
 fails=$((fails + n_bad))
 [ "$rc_here" -eq 0 ] || [ "$n_bad" -gt 0 ] || bad "corpus: --report exited $rc_here with no FAIL line"
-n_want=$(( $(pins | wc -l) + 3 ))
-[ "$n_ok" -eq "$n_want" ] || bad "corpus: $n_ok ok line(s), wanted $n_want (one per pin, plus order, range and lead-address) — a report that ran nothing is not a pass"
+n_want=$(( $(pins | wc -l) + 4 ))
+[ "$n_ok" -eq "$n_want" ] || bad "corpus: $n_ok ok line(s), wanted $n_want (one per pin, plus order, range, lead-address and load stubs) — a report that ran nothing is not a pass"
 
 # --- 6. cwd-invariance: the same verdict from a decoy tree ----------------------
 DECOY="$WORK/decoy"

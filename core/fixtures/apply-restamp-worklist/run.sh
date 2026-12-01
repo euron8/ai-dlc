@@ -50,7 +50,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # — whose own stated remedy is to re-run the apply, which is the phase `--finish` skips. Gate the
 # finisher on `handback` and it withholds forever over a row it can never clear. So the ordinary
 # run gates on WORKLIST *and* DECISION rows, and `--finish` gates on `worklist_n` alone: a row
-# naming concrete work, which clears when the work is done. C4 and C8 are two seeds that separate
+# naming concrete work, which clears when the work is done. C4 and U4 are two seeds that separate
 # those two counters, and nothing collapses them.
 #
 # AND THE ESCAPE'S ARGUMENT IS CHECKED FOR IDENTITY, NOT MERELY FOR RESOLVABILITY. `--finish` is
@@ -401,10 +401,10 @@ same_on_range() {
 # Its text deliberately carries no `UPSTREAM`, so an overwrite from theirs is visible in it.
 #
 # `hrv` installs a stub `scripts/ai-dlc/validate-hook-registration.sh` that exits 0. That is the
-# ONE thing separating C4's tree from C8's: without it apply.sh's hook-registration site emits
-# `DECISION hook-registration-unchecked` on every run, and under `--finish` that row is emitted
-# BEFORE the stamp. A finisher gating on `handback` therefore withholds on it, and the row's own
-# remedy is the phase `--finish` skips. C4 runs without that row, C8 runs with it.
+# ONE thing keeping `DECISION hook-registration-unchecked` out of C4's output: without it apply.sh's
+# hook-registration site emits that row on every run. The row prints after write_stamp, so it holds
+# neither the stamp nor the marker, and its own remedy is the phase `--finish` skips. C4 runs with
+# the stub, so without that row.
 # BUILT ONCE PER (mode, hrv) AND COPIED PER ARM: every arm that wants a consumer of a mode gets a cp -Rp of the first build, which carries
 # the same bytes and modes a fresh build writes (the build reads only $DIST, $BASE, $THEIRS and constants, all fixed by now).
 mk_consumer() {
@@ -1754,9 +1754,10 @@ if sg bl; then
 #
 # WHY THESE ARMS LIVE IN THIS FIXTURE AND NOT IN A NEW ONE. The rows' load-bearing property is
 # WHICH COUNTER they raise and WHEN -- `say` increments `handback` and `worklist_n`, `--finish`
-# gates its stamp on `worklist_n` alone, and a row re-derived beside `hook_registration_row`
-# would withhold the stamp on a tree `--finish` cannot change. That is this file's whole subject;
-# C1/C4/C7/C8 already separate the two counters, `mk_consumer` already builds a consumer
+# gates its stamp on `worklist_n` alone, and a row re-derived under `--finish` before write_stamp
+# would withhold the stamp on a tree `--finish` cannot change (rows printed after it, beside
+# `hook_registration_row`, are advisory and hold nothing). That is this file's whole subject;
+# C1/C4/C7 already separate the two counters, `mk_consumer` already builds a consumer
 # whose stamp and marker are read, and `run_apply`/`run_finish_as` already drive the unstubbed
 # script in both modes. An arm asserting a row's SITING needs the stamp and the marker in the
 # same verdict, and this is the only fixture that reads them.
@@ -1858,8 +1859,8 @@ bl_consumer() {
   rm -rf "$c" || return 1
   mkdir -p "$c/.claude" "$c/scripts/ai-dlc" || return 1
   # hook-registration validator present in every world: without it apply.sh emits
-  # `DECISION hook-registration-unchecked` BEFORE the stamp under `--finish`, and the finish arm
-  # below would then be reading that row's effect rather than the two rows under test.
+  # `DECISION hook-registration-unchecked`, and the arms below would count that row beside the two
+  # rows under test.
   printf '#!/usr/bin/env bash\nexit 0\n' > "$c/scripts/ai-dlc/validate-hook-registration.sh"
   chmod +x "$c/scripts/ai-dlc/validate-hook-registration.sh"
   printf '#!/usr/bin/env bash\necho v\n' > "$c/scripts/ai-dlc/validate-synthetic.sh"
@@ -2213,6 +2214,9 @@ hk_sub() { awk -F'\t' -v a="$2" -v b="$3" '$1==a && $2==b {print $3; exit}' "$1"
 # hk_ran <rows> -> 0 when the seam reached its last line; hk_wl <rows> -> the seam's worklist_n, or -1
 hk_ran() { awk -F'\t' '$1=="SEAM-RAN" {f=1} END {exit !f}' "$1" 2>/dev/null; }
 hk_wl()  { awk -F'\t' '$1=="SEAM-RAN" {print $3; f=1; exit} END {if (!f) print -1}' "$1" 2>/dev/null; }
+# hk_after <full --finish rows> <id> -> 0 when `RESOLVED restamp` is printed and the WORKLIST <id> row
+# follows it: the order `pull.sh finish` reads to call a WORKLIST row advisory, not withheld.
+hk_after() { awk -F'\t' -v b="$2" '$1=="RESOLVED" && $2=="restamp" {s=1} $1=="WORKLIST" && $2==b {if (s) a=1; else w=1} END {exit !(a && !w)}' "$1" 2>/dev/null; }
 # The rows whose presence the hr arms key on. Anything else in a manifest is someone else's arm.
 hk_any() {
   echo $(( $(hk_n "$1" WORKLIST settings-merge) + $(hk_n "$1" WORKLIST settings-local-dangling) \
@@ -2291,17 +2295,16 @@ if sg hr; then
 # silent the same way: python raised, the validator exited 1 with no list, and the rc-1 arm keyed
 # on names emitted nothing.
 #
-# WHY THE REAL VALIDATOR, AND NOT THE `exit 0` STUB C4/C8 USE. Every arm here is about the SHAPE
+# WHY THE REAL VALIDATOR, AND NOT THE `exit 0` STUB C4 USES. Every arm here is about the SHAPE
 # of that program's output, so a stub would be a second implementation of the grammar the fix
 # parses -- a seed derived from the reader's accept-set. Each world copies the shipped validator
 # and `settings-merge.sh` (whose jq source the validator reads its ownership pattern out of) into
 # a consumer built by `mk_consumer`, then seeds hook files and registrations.
 #
 # ONE WORLD PER STATE, THE ROWS THROUGH THE SEAM, THE STAMP END TO END. The eight worlds are built
-# once. Every row cell is read off `hk_seam` over the subject copy. Two cells are about the STAMP,
-# and each is one full `--finish` over its own world, one per distinct outcome: (e) WITHHELD over
-# the dangling-only tree, and (d) STAMPED over a DECISION. The (e) run doubles as the HR-S0 subject
-# probe, and HR-SEAM holds the seam to both runs' rows.
+# once. Every row cell is read off `hk_seam` over the subject copy. Two full `--finish` runs are
+# read: (e) over the dangling-only tree, which doubles as the HR-S0 subject probe, and (d) over a
+# DECISION. HR-SEAM holds the seam to both runs' rows.
 #
 # THE ARMS, EACH PRESENCE-SHAPED (a row naming the hook must APPEAR):
 #   (a) dangling-only                -> ONE `WORKLIST settings-merge` whose DANGLING list is
@@ -2315,10 +2318,10 @@ if sg hr; then
 #                                    -> `WORKLIST settings-local-dangling`, subject
 #                                       `.claude/settings.local.json`, and NO settings-merge row:
 #                                       settings-merge.sh never touches that file.
-#   (d) settings.json is `[]`        -> `DECISION hook-registration-unparsed`, and --finish still
-#                                       stamps over it (a DECISION does not raise worklist_n).
-#   (e) --finish over (a)'s tree     -> the stamp is WITHHELD on the tree: version stays 1.0.0,
-#                                       `.ai-dlc-applying` stays, `DECISION restamp-withheld`.
+#   (d) settings.json is `[]`        -> `DECISION hook-registration-unparsed`.
+#   (e) --finish over (a)'s tree     -> the settings-merge WORKLIST row is ADVISORY: it prints after
+#                                       `RESOLVED restamp`, the order `pull.sh finish` reads to call
+#                                       a row advisory rather than withheld, and the stamp is written.
 #   (f) near-misses. A clean tree draws no hook-registration row. A tree whose settings.local.json
 #       registers a LIVE hook (file present, so the validator lists it under its NOTE, in the same
 #       bare shape as a DANGLING name) must not have that hook named in either WORKLIST row -- the
@@ -2422,8 +2425,7 @@ hr_arm_c() { # local-only dangling
 hr_arm_d() { # settings.json is []
   [ "$(hk_n "$1" DECISION hook-registration-unparsed)" = 1 ] && [ "$(hk_n "$1" WORKLIST settings-merge)" = 0 ]
 }
-# (e) --finish over the dangling-only tree withholds was cut by the BL-918 kill matrix: (e)'s kill column
-# equals (a)'s. (f), the clean / live-local near-misses, is kept.
+# (e) is read off the HR-S0 run below. (f), the clean / live-local near-misses, is kept.
 hr_arm_f() { # <clean rows> <livelocal rows>
   local m l
   hk_ran "$1" && [ "$(hk_any "$1")" = 0 ] || return 1
@@ -2502,6 +2504,12 @@ if [ "$(hk_any "$HR_R/e2e.D")" -ge 1 ] \
   ok "HR-SEAM the seam's hook-registration rows are byte-identical to the full --finish run's over the dangling-only and the [] trees, so every row cell below reads the function apply.sh runs"
 else
   bad "HR-SEAM the seam and the full --finish disagree over the same tree (e2e D rows=$(hk_any "$HR_R/e2e.D"), seam D rows=$(hk_any "$HR_R/sub.D"); e2e [] rows=$(hk_any "$HR_R/e2e.E"), seam [] rows=$(hk_any "$HR_R/sub.E")) — the row cells below would score a function the program does not run"
+fi
+# (e) the settings-merge row is advisory under --finish: printed after RESOLVED restamp, stamp written.
+if hk_after "$HR_R/e2e.D" settings-merge && [ "$(stamp_ver "$HRW_D")" = "$THEIRS_VER" ]; then
+  ok "HR-e --finish over the dangling-only tree prints WORKLIST settings-merge AFTER RESOLVED restamp and stamps $THEIRS_VER: the hook-registration row is advisory and holds no stamp"
+else
+  bad "HR-e --finish over the dangling-only tree did not print WORKLIST settings-merge after RESOLVED restamp, or left the stamp at '$(stamp_ver "$HRW_D")' (want $THEIRS_VER) — pull.sh finish would report the row withheld and exit 3"
 fi
 
 hr_pd="$(hk_det "$HR_R/sub.D" WORKLIST settings-merge)"
@@ -2589,8 +2597,8 @@ if sg hu; then
 #   (a) orphan            ai-dlc-gone.sh on disk, in neither set -> WORKLIST hook-unshipped naming
 #                         it, NOT named in a settings-merge row; end to end, the row is advisory:
 #                         printed after the stamp, which --finish writes, and the marker removed.
-#   (b) exit 3            (a)'s tree, the hook then registered in settings.local.json -> no row;
-#                         end to end, the stamp stays at theirs.
+#   (b) exit 3            (a)'s tree, the hook then registered in settings.local.json -> no row
+#                         (through the seam).
 #   (c) exit 1            an orphan deleted -> no row (the worklist count is 0).
 #   (t) near-misses       ai-dlc-tmplonly.sh (template, not core/hooks) and ai-dlc-shipped.sh
 #                         (core/hooks, not template), both unregistered -> ONE settings-merge row
@@ -2695,8 +2703,8 @@ if [ "$(hk_n "$HU_R/e2e.O" WORKLIST hook-unshipped)" -ge 1 ] \
 else
   bad "HU-SEAM the seam and the full --finish disagree over the orphan tree (e2e hook-unshipped=$(hk_n "$HU_R/e2e.O" WORKLIST hook-unshipped), seam=$(hk_n "$HU_R/sub.O" WORKLIST hook-unshipped)) — the HU row cells would score a function the program does not run"
 fi
-if hu_arm_a "$HU_R/sub.O" && [ "$(hk_n "$HU_R/e2e.O" WORKLIST hook-unshipped)" -ge 1 ] && [ "$(stamp_ver "$HUW_O")" = 2.0.0 ] && [ "$(marker "$HUW_O")" = GONE ]; then
-  ok "HU-a an ai-dlc- hook theirs neither ships nor registers draws WORKLIST hook-unshipped naming it, the settings-merge row does not claim it, and the row is advisory: --finish prints it, stamps 2.0.0 and removes the marker"
+if hu_arm_a "$HU_R/sub.O" && hk_after "$HU_R/e2e.O" hook-unshipped && [ "$(stamp_ver "$HUW_O")" = 2.0.0 ] && [ "$(marker "$HUW_O")" = GONE ]; then
+  ok "HU-a an ai-dlc- hook theirs neither ships nor registers draws WORKLIST hook-unshipped naming it, the settings-merge row does not claim it, and the row is advisory: --finish prints it after RESOLVED restamp, stamps 2.0.0 and removes the marker"
 else
   bad "HU-a the orphan hook did not draw its own row, or --finish withheld on it (hook-unshipped=$(hk_n "$HU_R/sub.O" WORKLIST hook-unshipped), stamp '$(stamp_ver "$HUW_O")', marker $(marker "$HUW_O")) — an advisory row must not hold the stamp"
 fi
@@ -2910,7 +2918,7 @@ C_S4="$WORK/cons-s4"
 if mk_consumer "$C_S4" finished && same_on_range "$DIST" "$BASE" "$THEIRS" "$C_S4" "$C_GREEN"; then
   ok "S4 setup: the 'finished' seed every --finish world above uses is byte-identical over base..theirs to what the ordinary apply wrote into C_GREEN"
 else
-  bad "S4 setup: the 'finished' seed differs from the ordinary apply's tree over base..theirs — C4, C8, F*, U4 and HR-* are finishing a tree the real producer never makes"
+  bad "S4 setup: the 'finished' seed differs from the ordinary apply's tree over base..theirs — C4, F*, U4 and HR-* are finishing a tree the real producer never makes"
 fi
 
 # --- VF-S3: THE SKEWED CHECKOUT DISAGREES WITH THEIRS IN BOTH DIRECTIONS ----------------------

@@ -1,4 +1,4 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); subject starts are the cli and e2e cells of cells.decl, every other drive in process (BL-878).
-15 *
-4 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
-18 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); subject starts are the cli cells of cells.decl, every other drive in process (BL-878).
+14 *
+3 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+20 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh

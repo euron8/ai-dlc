@@ -66,6 +66,18 @@ ud_eng() { # <engine> [args...] -> what `bash <engine> [args...]` prints and exi
   rm -rf "$_m"
   return "$_rc"
 }
+# ud_eng_lim <blocks> <engine> [args...] -> what `trap '' XFSZ; ulimit -f <blocks>; exec bash <engine> [args...]` prints
+# and exits with (97: the limit could not be set). The limit is set by the entry `inproc_run` calls, AFTER its fx_inproc
+# (core/fixtures/lib/inproc.sh:99), so the pass is logged before any write is bounded; it binds only that subshell. The
+# command is built with every argument %q-quoted because `inproc_run` unsets the caller's unexported variables.
+ud_eng_lim() {
+  local _l="$1" _m _rc _q; shift
+  _q="$(printf ' %q' "${@:2}")"
+  _m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || return 125
+  AI_DLC_RECONCILE_MEMO="$_m" inproc_run "${1%/*}/unregistered-drift.sh" eval "trap '' XFSZ; ulimit -f $_l || exit 97; ud_main$_q"; _rc=$?
+  rm -rf "$_m"
+  return "$_rc"
+}
 
 status_of() { # status_of [rel] -> the STATUS token unregistered-drift.sh emits for that core file
   ud_eng "$SCRIPT" "$DIST" "$BASE" "$CONSUMER" 2>/dev/null \
@@ -283,7 +295,8 @@ else
 fi
 
 # --- the cli cells (cells.decl): the subject run as a PROGRAM once per distinct CLI outcome --------------------------
-# The outcomes: exit 0 with the classified rows, and exit 2 with the memo refusal on stderr. One `FXCELL=<id> bash
+# The outcomes: exit 0 with the classified rows, and exit 2 with the memo refusal on stderr (cli-forced, the staging
+# refusal under ulimit -f, is compared at its forced cell below). One `FXCELL=<id> bash
 # "$SCRIPT"` start per outcome, compared with the in-process answer on the same input: stdout, stderr and exit, byte
 # for byte. Each also asserts its own outcome, so two runs that both printed nothing cannot read as equivalent.
 # cli-refuse reads its own copy of the emptied memo (ud-memo-cli), so the in-process run above cannot have touched it.
@@ -323,87 +336,96 @@ else
   bad "an ancestor blob the memo cannot serve gave rc=$am_frc and '$(awk -F'\t' -v f="$REL" '$2==f {print $1}' "$WORK/am.out")' for the stale copy — a lost cached object chose its remedy"
 fi
 
-# --- THE EXEMPTION READS A BASE THAT CANNOT BE STAGED: HEALTHY OR REFUSED, NEVER DRIFT ----------
-# `exempt_ranges` searched the base blob through two `<<<"$base"`s and read its site list from a
-# `done <<EOF`. Under a full disk (modelled: `trap '' XFSZ; ulimit -f N`, so the write fails with
-# EFBIG and the script lives) a here-string that cannot be staged is EMPTY: no heading found, no
-# exemption, and a declared config edit reported HARD at rc 0. The base blob here is calibrated past
-# the limit and the scan listing below it. Accepted: CORE-TEMPLATE-SUBSTITUTED (healthy) or the
-# detector's own `unregistered-drift: REFUSED` at a non-zero exit. /bin/bash: 3.2 stages every `<<<`.
-# On the tip the refusal is `ud_stage_blob`'s, at the scan loop's one staging of the base blob that
-# `exempt_ranges` now reads; the exemption itself no longer stages anything the limit can reach.
-FD="$WORK/forced"; mkdir -p "$FD"
-cp -R "$DIST" "$FD/dist"; mkdir -p "$FD/cons/.claude/team-roles"
-i=0; { cat "$BASECONTENT"; while [ "$i" -lt 400 ]; do printf 'padding prose line %03d that makes this core role file larger than the limit\n' "$i"; i=$((i+1)); done; } > "$FD/dist/core/$REL"
+# --- A CORE BLOB OR A HUNK STREAM THAT CANNOT BE STAGED: THE NAMED REFUSAL, NEVER DRIFT --------------
+# Under a full disk (modelled: `trap '' XFSZ; ulimit -f N`, so a write fails with EFBIG and the script
+# lives) a staged file or a `<<<` here-string that cannot be written is EMPTY. `exempt_ranges` once read
+# the base blob through `<<<"$base"` and `is_unregistered` fed its hunk classifier from `<<<"$d"`: an
+# empty base found no heading and no exemption, an empty hunk stream read `unknown`, and either way a
+# declared config edit was reported HARD at rc 0. Each world is calibrated so that every write the scan
+# makes BEFORE its guard fits under the limit (the consumer copy, staged first by cr_read; the tree
+# listing; the memo fills) and the guarded write does not, so the refusal on stderr is that guard's own:
+#   blob   ud_stage_blob (unregistered-drift.sh, the scan loop's one staging of the base blob that
+#          `exempt_ranges` reads): the consumer copy is SMALL and the base blob LARGE.
+#   hunks  the scan loop's `is_unregistered` status check: the consumer copy and the base blob fit and
+#          their diff, every padding line of `## Ownership` edited, is about twice either.
+# Both worlds read one padded distribution: the base role file with 400 config lines inserted INSIDE
+# `## Ownership`, so deleting or editing them is a declared config edit (each unforced control reads
+# CORE-TEMPLATE-SUBSTITUTED). /bin/bash: 3.2 stages every `<<<` in a file.
+FD="$WORK/forced"; mkdir -p "$FD/cons/.claude/team-roles"
+cp -R "$DIST" "$FD/dist"
+awk '{ print } /^- `src\/` \(application source code\)$/ { for (i = 0; i < 400; i++) printf "- `pad%03d/` (a directory this project keeps, one config line of many)\n", i }' \
+  "$BASECONTENT" > "$FD/dist/core/$REL"
 git -C "$FD/dist" -c user.email=f@f -c user.name=fixture add -A
 git -C "$FD/dist" -c user.email=f@f -c user.name=fixture commit -qm padded
 FB="$(git -C "$FD/dist" rev-parse HEAD)"
-sed 's|- `src/` (application source code)|- `lib/` (this project keeps its source here)|' "$FD/dist/core/$REL" > "$FD/cons/.claude/$REL"
+sed 's|- `src/` (application source code)|- `lib/` (this project keeps its source here)|' "$BASECONTENT" > "$FD/cons/.claude/$REL"
+FH="$WORK/forced-hunks"; mkdir -p "$FH/cons/.claude/team-roles"
+sed 's|^\(- `pad[0-9]*/` (a directory\) this project keeps|\1 this consumer keeps|' "$FD/dist/core/$REL" > "$FH/cons/.claude/$REL"
 f_blob="$(wc -c < "$FD/dist/core/$REL" | tr -d ' ')"
+f_cons="$(wc -c < "$FD/cons/.claude/$REL" | tr -d ' ')"
+h_cons="$(wc -c < "$FH/cons/.claude/$REL" | tr -d ' ')"
+h_diff="$(diff "$FD/dist/core/$REL" "$FH/cons/.claude/$REL" | wc -c | tr -d ' ')"
 f_ls="$(git -C "$FD/dist" ls-tree -r --name-only "$FB" | wc -c | tr -d ' ')"
 f_blk="$( ( trap '' XFSZ; ulimit -f 1; printf '%08192d' 0 > "$FD/blk" ) 2>/dev/null; wc -c < "$FD/blk" | tr -d ' ')"
-f_lim=""; case "$f_blk" in ''|*[!0-9]*|0) ;; *) f_lim=$(( (f_blob / 2) / f_blk )) ;; esac
-f_cal=""
-if [ -n "$f_lim" ] && [ "$f_lim" -gt 0 ]; then
-  f_hs="$(/bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; wc -c <<<"$2"' _ "$f_lim" "$(cat "$FD/dist/core/$REL")" 2>/dev/null)"
-  /bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; printf "%0${2}d" 0 > "$3"' _ "$f_lim" "$f_ls" "$FD/cal" 2>/dev/null
-  case "$f_hs" in *[1-9]*) ;; *) [ "$(wc -c < "$FD/cal" | tr -d ' ')" = "$f_ls" ] && f_cal=ok ;; esac
-fi
+# fx_cal <blocks> <bytes that must land> <bytes that must not> -> 0 when, under the limit, a write of the first size
+# lands whole and a here-string of the second is not staged
+fx_cal() {
+  local _hs
+  [ -n "$1" ] && [ "$1" -gt 0 ] || return 1
+  /bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; printf "%0${2}d" 0 > "$3"' _ "$1" "$2" "$FD/cal" 2>/dev/null
+  [ "$(wc -c < "$FD/cal" | tr -d ' ')" = "$2" ] || return 1
+  _hs="$(/bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; wc -c <<<"$2"' _ "$1" "$(printf "%0${3}d" 0)" 2>/dev/null)"
+  case "$_hs" in *[1-9]*) return 1 ;; esac
+  return 0
+}
+f_fit="$f_cons"; [ "$f_ls" -le "$f_fit" ] || f_fit="$f_ls"
+h_fit="$f_blob"; [ "$h_cons" -le "$h_fit" ] || h_fit="$h_cons"; [ "$f_ls" -le "$h_fit" ] || h_fit="$f_ls"
+f_lim=""; h_lim=""
+case "$f_blk" in ''|*[!0-9]*|0) ;; *) f_lim=$(( ((f_fit + f_blob) / 2) / f_blk )); h_lim=$(( ((h_fit + h_diff) / 2) / f_blk )) ;; esac
 f_st() { awk -F'\t' -v f="$REL" '$2==f {print $1; exit}' "$1"; }
-if [ "$f_cal" != ok ]; then
-  bad "FIXTURE BROKEN — calibration: under ulimit -f ${f_lim:-?} a ${f_blob}-byte here-string did not fail or a ${f_ls}-byte write did not land whole; the forced cell cannot discriminate"
+if ! fx_cal "$f_lim" "$f_fit" "$f_blob"; then
+  bad "FIXTURE BROKEN — calibration: under ulimit -f ${f_lim:-?} (block ${f_blk:-?} B) a ${f_fit}-byte write (consumer copy, listing) did not land whole or a ${f_blob}-byte base blob was staged; the blob cell cannot reach its guard"
 else
   ud_eng "$SCRIPT" "$FD/dist" "$FB" "$FD/cons" > "$FD/u.out" 2>/dev/null; f_urc=$?
   if [ "$f_urc" = 0 ] && [ "$(f_st "$FD/u.out")" = CORE-TEMPLATE-SUBSTITUTED ]; then
-    ok "unforced control: the ownership edit on the ${f_blob}-byte role file reads CORE-TEMPLATE-SUBSTITUTED"
+    ok "unforced control: deleting the 400 config lines of the ${f_blob}-byte role file reads CORE-TEMPLATE-SUBSTITUTED"
   else
-    bad "FIXTURE BROKEN — unforced control rc=$f_urc status '$(f_st "$FD/u.out")'; the forced cell has no healthy answer"
+    bad "FIXTURE BROKEN — unforced control rc=$f_urc status '$(f_st "$FD/u.out")'; the blob cell has no healthy answer"
   fi
-  # KEPT END TO END (cells.decl e2e-forced-blob, and e2e-forced-hunks below): the file-size limit binds every write of
-  # the process it is set in, and an in-process pass's fx_inproc append under it is lost (validate-fixture-invocations.sh,
-  # THE COUNTER). The tag is set inside the `-c` wrapper, just before the exec, so it lands on the subject's own start.
-  /bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; FXCELL="$2"; export FXCELL; shift 2; exec /bin/bash "$@"' _ "$f_lim" e2e-forced-blob "$SCRIPT" "$FD/dist" "$FB" "$FD/cons" > "$FD/f.out" 2> "$FD/f.err"; f_frc=$?
-  if { [ "$f_frc" = 0 ] && [ "$(f_st "$FD/f.out")" = CORE-TEMPLATE-SUBSTITUTED ]; } \
-     || { [ "$f_frc" -ne 0 ] && [ "$f_frc" -ne 97 ] && grep -q '^unregistered-drift: REFUSED' "$FD/f.err" && [ -z "$(f_st "$FD/f.out")" ]; }; then
-    ok "forced: a base blob that cannot be staged under ulimit -f $f_lim gives the healthy row or the named refusal (rc=$f_frc)"
+  # IN PROCESS, the limit set inside the pass (ud_eng_lim). The memo is the same either way: lib.sh's source-time block
+  # (core/skills/ai-dlc-update/reconcile/lib.sh:1013) runs only at $BASH_SUBSHELL 0, but the in-process pass is handed
+  # an exported memo that ai_dlc_memo_dir adopts (lib.sh:889), and every memo fill is written under the same limit.
+  ud_eng_lim "$f_lim" "$SCRIPT" "$FD/dist" "$FB" "$FD/cons" > "$FD/f.out" 2> "$FD/f.err"; f_frc=$?
+  # The cli twin of the forced outcome: the same run as a PROGRAM under the same limit, byte for byte. The tag is set
+  # inside the `-c` wrapper, just before the exec, so it lands on the subject's own start.
+  /bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; FXCELL="$2"; export FXCELL; shift 2; exec /bin/bash "$@"' _ "$f_lim" cli-forced "$SCRIPT" "$FD/dist" "$FB" "$FD/cons" > "$FD/c.out" 2> "$FD/c.err"; f_crc=$?
+  if [ "$f_crc" = "$f_frc" ] && cmp -s "$FD/f.out" "$FD/c.out" && cmp -s "$FD/f.err" "$FD/c.err"; then
+    ok "cli-forced: the program under ulimit -f $f_lim answers exactly as the in-process pass (stdout, stderr, rc=$f_crc)"
   else
-    bad "forced: a base blob that cannot be staged under ulimit -f $f_lim gave rc=$f_frc status '$(f_st "$FD/f.out")' — an unstaged base read as empty"
+    bad "cli-forced: the program under ulimit -f $f_lim (rc=$f_crc) and the in-process pass (rc=$f_frc) differ in status, stdout or stderr"
+  fi
+  if [ "$f_frc" -ne 0 ] && [ "$f_frc" -ne 97 ] && [ -z "$(f_st "$FD/f.out")" ] \
+     && grep -qF "unregistered-drift: REFUSED — core/$REL at $FB could not be" "$FD/f.err"; then
+    ok "forced blob: a ${f_blob}-byte base blob that cannot be staged under ulimit -f $f_lim refuses at the blob staging, naming the blob (rc=$f_frc)"
+  else
+    bad "forced blob: a base blob that cannot be staged under ulimit -f $f_lim gave rc=$f_frc status '$(f_st "$FD/f.out")' and no blob-staging refusal — stderr: $(grep -m1 REFUSED "$FD/f.err")"
   fi
 fi
-
-# --- THE DIFF HUNKS THAT CANNOT BE STAGED: HEALTHY OR REFUSED, NEVER DRIFT ------------------------
-# `is_unregistered` fed its hunk classifier from `<<<"$d"`. A here-string that could not be staged
-# fed the awk an EMPTY stream, which reads `unknown`, and `unknown` blocks as HARD at rc 0 -- a
-# declared config edit reported as unregistered drift. The world: the base blob is SMALL, and the
-# consumer's edit is a large insertion INSIDE `## Ownership`, so the diff is calibrated past the limit
-# while the blob, the listing and the rows fit under it; the only write that can fail is the hunks'.
-FH="$WORK/forced-hunks"; mkdir -p "$FH/cons/.claude/team-roles"
-awk '{ print } /^- `src\/` \(application source code\)$/ { for (i = 0; i < 300; i++) printf "- `zz%03d/` (a directory this project keeps, one config line of many)\n", i }' \
-  "$BASECONTENT" > "$FH/cons/.claude/$REL"
-h_blob="$(wc -c < "$BASECONTENT" | tr -d ' ')"
-h_diff="$(git -C "$DIST" show "$BASE:core/$REL" | diff - "$FH/cons/.claude/$REL" | wc -c | tr -d ' ')"
-h_ls="$(git -C "$DIST" ls-tree -r --name-only "$BASE" | wc -c | tr -d ' ')"
-h_lim=""; case "$f_blk" in ''|*[!0-9]*|0) ;; *) h_lim=$(( (h_diff / 2) / f_blk )) ;; esac
-h_cal=""
-if [ -n "$h_lim" ] && [ "$h_lim" -gt 0 ] && [ $(( h_lim * f_blk )) -gt "$h_blob" ] && [ $(( h_lim * f_blk )) -gt "$h_ls" ]; then
-  h_hs="$(/bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; wc -c <<<"$2"' _ "$h_lim" "$(printf "%0${h_diff}d" 0)" 2>/dev/null)"
-  case "$h_hs" in *[1-9]*) ;; *) h_cal=ok ;; esac
-fi
-if [ "$h_cal" != ok ]; then
-  bad "FIXTURE BROKEN — calibration: under ulimit -f ${h_lim:-?} (block ${f_blk:-?} B) a ${h_diff}-byte here-string did not fail, or the ${h_blob}-byte blob or ${h_ls}-byte listing does not fit; the hunks cell cannot discriminate"
+if ! fx_cal "$h_lim" "$h_fit" "$h_diff"; then
+  bad "FIXTURE BROKEN — calibration: under ulimit -f ${h_lim:-?} (block ${f_blk:-?} B) a ${h_fit}-byte write (blob, consumer copy, listing) did not land whole or a ${h_diff}-byte hunk stream was staged; the hunks cell cannot reach its guard"
 else
-  ud_eng "$SCRIPT" "$DIST" "$BASE" "$FH/cons" > "$FH/u.out" 2>/dev/null; h_urc=$?
+  ud_eng "$SCRIPT" "$FD/dist" "$FB" "$FH/cons" > "$FH/u.out" 2>/dev/null; h_urc=$?
   if [ "$h_urc" = 0 ] && [ "$(f_st "$FH/u.out")" = CORE-TEMPLATE-SUBSTITUTED ]; then
     ok "unforced control: a ${h_diff}-byte diff inside ## Ownership reads CORE-TEMPLATE-SUBSTITUTED"
   else
-    bad "FIXTURE BROKEN — hunks unforced control rc=$h_urc status '$(f_st "$FH/u.out")'; the forced cell has no healthy answer"
+    bad "FIXTURE BROKEN — hunks unforced control rc=$h_urc status '$(f_st "$FH/u.out")'; the hunks cell has no healthy answer"
   fi
-  /bin/bash -c 'trap "" XFSZ; ulimit -f "$1" || exit 97; FXCELL="$2"; export FXCELL; shift 2; exec /bin/bash "$@"' _ "$h_lim" e2e-forced-hunks "$SCRIPT" "$DIST" "$BASE" "$FH/cons" > "$FH/f.out" 2> "$FH/f.err"; h_frc=$?
-  if { [ "$h_frc" = 0 ] && [ "$(f_st "$FH/f.out")" = CORE-TEMPLATE-SUBSTITUTED ]; } \
-     || { [ "$h_frc" -ne 0 ] && [ "$h_frc" -ne 97 ] && grep -q '^unregistered-drift: REFUSED' "$FH/f.err" && [ -z "$(f_st "$FH/f.out")" ]; }; then
-    ok "forced: diff hunks that cannot be staged under ulimit -f $h_lim give the healthy row or the named refusal (rc=$h_frc)"
+  ud_eng_lim "$h_lim" "$SCRIPT" "$FD/dist" "$FB" "$FH/cons" > "$FH/f.out" 2> "$FH/f.err"; h_frc=$?
+  if [ "$h_frc" -ne 0 ] && [ "$h_frc" -ne 97 ] && [ -z "$(f_st "$FH/f.out")" ] \
+     && grep -qF "unregistered-drift: REFUSED — the setup-site exemption ranges or the diff hunks of core/$REL at $FB could not be" "$FH/f.err"; then
+    ok "forced hunks: a ${h_diff}-byte hunk stream that cannot be staged under ulimit -f $h_lim refuses at the hunk check, naming it (rc=$h_frc)"
   else
-    bad "forced: diff hunks that cannot be staged under ulimit -f $h_lim gave rc=$h_frc status '$(f_st "$FH/f.out")' — an unstaged hunk stream read as drift"
+    bad "forced hunks: a hunk stream that cannot be staged under ulimit -f $h_lim gave rc=$h_frc status '$(f_st "$FH/f.out")' and no hunk refusal — stderr: $(grep -m1 REFUSED "$FH/f.err")"
   fi
 fi
 

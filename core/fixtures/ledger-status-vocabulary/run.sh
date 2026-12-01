@@ -100,7 +100,8 @@ LR="core/skills/ai-dlc-update/reconcile/ledger-reverify.sh"
 SK="core/skills/ai-dlc-update/SKILL.md"
 # I39 reads step 3f and step 8 of SKILL.md together with their on-need files, reconcile/ledger-statuses.md and
 # reconcile/ledger-close.md (copied above). Every mutation below hits a bullet still resident in SKILL.md, and the
-# near-miss precondition reads the acting region the way I39 does: SKILL.md's step 8 plus ledger-close.md.
+# near-miss precondition reads the acting region the way I39's step-8 arm does: SKILL.md's step 8 plus
+# ledger-close.md from its first bold-led bullet on.
 LC="core/skills/ai-dlc-update/reconcile/ledger-close.md"
 ER="core/skills/ai-dlc-update/reconcile/emit-report.sh"
 
@@ -393,7 +394,7 @@ while IFS=$'\t' read -r kind label file want want_n why; do
       # NOT contain it backtick-delimited; that pair is the only thing separating this mutant
       # from step8-undisposed, and neither the validator's output nor `cmp -s` can see it.
       m8="$(sed -f "$MUTD/near-miss.sed" "$BASE/$SK" \
-            | awk '/^8\. \*\*Deliver/{on=1} on && /^9\. \*\*Safety/{exit} on'; cat "$BASE/$LC")"
+            | awk '/^8\. \*\*Deliver/{on=1} on && /^9\. \*\*Safety/{exit} on'; awk '/^   - \*\*/{f=1} f' "$BASE/$LC")"
       bare=0; delim=0
       grep -qF 'NAMED-UPSTREAM'   <<<"$m8" && bare=1
       grep -qF '`NAMED-UPSTREAM`' <<<"$m8" && delim=1

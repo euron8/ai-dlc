@@ -593,11 +593,15 @@ else:
 # population is EMPTY, so a hit is a violation on sight (BL-831).
 #
 # POPULATION, DECLARED RATHER THAN EXEMPTED. `core/team-roles/*.md`,
-# `core/team-roles/appendix/*.md`, `core/skills/ai-dlc/**/*.md` and `core/skills/ai-dlc-update/SKILL.md`. The setup
+# `core/team-roles/appendix/*.md`, `core/skills/ai-dlc/**/*.md`, `core/skills/ai-dlc-update/SKILL.md` and
+# `core/skills/ai-dlc-update/reconcile/*.md` (shipped SKILL.md prose lives there since 0.1310.0;
+# the `.sh` and `.tsv` mechanism beside them stays out, and so does `template-sites.md`, whose one
+# hit, line 184, quotes the transcript model id `claude-opus-4-8` the window sensor classifies:
+# config-surface text like the setup skill's, measured as the extended scan's only finding). The setup
 # skill is OUT of population, not exempted by a list: it documents the
 # `aiDlcModels` keys and the `model` enum, which is the config surface itself and
-# names models correctly. `reconcile/` and `.claude/rules/` are out for the same
-# reason -- mechanism and authoring prose, never shipped role prose. The five S files
+# names models correctly. `.claude/rules/` is out -- authoring prose, never
+# shipped role prose. The five S files
 # that are not `.md` (enforcement-map.yaml, the verdict schema, the gate-adjudication
 # fixture's README and run.sh, validate-artifact-derivations.sh) stay receipt-only.
 #
@@ -677,6 +681,8 @@ def model_population(base):
     fp = os.path.join(base, "core/skills/ai-dlc-update/SKILL.md")
     if os.path.isfile(fp):
         out.append(fp)
+    out += [p for p in sorted(glob.glob(os.path.join(base, "core/skills/ai-dlc-update/reconcile/*.md")))
+            if os.path.basename(p) != "template-sites.md"]
     return [p for p in dict.fromkeys(out) if os.path.isfile(p)]
 
 

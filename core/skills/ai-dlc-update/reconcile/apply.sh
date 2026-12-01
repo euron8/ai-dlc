@@ -4145,8 +4145,9 @@ for c in cmds:
   # merge, so they share the one `settings-merge` row -- whose unregistered wording is unchanged.
   # A dangling registration held in settings.local.json is a different act on a different file,
   # so it gets its own row, and a name registered in BOTH files is named in both rows. Nothing
-  # downstream collapses rows by id: `say` prints and counts each
-  # one, so two rows here are two undisposed items to `handback` and to `worklist_n` alike.
+  # downstream collapses rows by id: `say` prints and counts each one, so two rows here are two
+  # rows to the operator. Neither counter gates them: this function runs after write_stamp has read
+  # `worklist_n`, so no row it prints, WORKLIST or DECISION, holds the stamp or the marker.
   if [ "$hr_rc" = "1" ] && { [ -n "$hr_names" ] || [ -n "$hr_dangle" ] || [ -n "$hr_dangle_local" ]; }; then
     hr_what=""
     [ -n "$hr_names" ] && hr_what="hook(s) present and UNREGISTERED after this apply: ${hr_names}— each is on disk, wired to nothing, and indistinguishable from one that is working. "
@@ -4173,13 +4174,12 @@ for c in cmds:
     # fires; `doc.get` then raises, python exits 1 with a traceback and no list, and the rc-1 arm
     # above -- keyed on names -- emitted nothing. A consumer with no `python3` exits 127 the same
     # way. Its own id rather than `-unreadable` (the validator's DECLARED refusal, rc 2) or
-    # `-unchecked` (no validator at all, which the C8 arm of the apply-restamp-worklist fixture
-    # keys on).
+    # `-unchecked` (no validator at all).
     #
-    # A DECISION, SO `--finish` DOES NOT WITHHOLD ON IT -- deliberately. `--finish` gates on
-    # `worklist_n` alone, and a missing `python3` is not work that clears: a finisher that
-    # withheld here would leave the in-flight marker with no invocation able to remove it, the
-    # wedge C8 exists to rule out. The ordinary run still counts it into `handback`.
+    # `--finish` DOES NOT WITHHOLD ON IT, AND NOT BECAUSE IT IS A DECISION: every row this function
+    # prints runs after write_stamp, in both modes, so none holds the stamp or the marker. A missing
+    # `python3` is not work that clears, and a finisher that withheld here would leave the in-flight
+    # marker with no invocation able to remove it.
     say DECISION hook-registration-unparsed ".claude/settings.json" \
       "the hook-registration check exited ${hr_rc} without naming a single hook, so whether this pull's hooks are wired is UNKNOWN — and unknown reads exactly like clean. It is not the validator's declared refusal (that is exit 2): an interpreter error or a missing \`python3\` both look like this. Fix what the detail shows, then re-run scripts/ai-dlc/validate-hook-registration.sh until it exits 0. Detail: $(printf '%s\n' "$hr_out" | tail -n 3 | tr '\n' ' ')"
   fi
