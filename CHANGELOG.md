@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1315.0] - 2026-12-01
+
+### The ledger closer sees a full slug named upstream when the entry's heading holds a dash inside a parenthetical (BL-1283)
+
+- For a consumer whose push-candidate ledger holds a renamed entry, such as `## PC-S324-SUPPRESSION-LIFETIME-CAP-STATED-WITHOUT-THE-CHECK-SCOPED-COUNTING-RULE (filed ...; renamed ... from an older id, whose premises were withdrawn - see the dated correction at the end)`: `ledger-reverify.sh` cut an entry's label at the first em dash even when that dash sat inside a parenthetical. The cut label kept an unclosed `(`, the shared id rule refused it, the full-slug search never ran for the entry, and the closer reported only the bare sprint prefix as `NAMED-UPSTREAM-AMBIGUOUS`. It now cuts at the first em dash outside any parenthetical, at all four places that cut a label, through one shared awk function.
+- Changed for the consumer's report: the `NAMED-UPSTREAM-AMBIGUOUS` row is one per prefix, emitted from the first entry whose full-slug search came back empty. It now says the search was run for that entry and found nothing, and names each open entry of the prefix whose label was refused, saying no search ran for it. Before, it stated that the search found nothing for every open entry carrying the prefix, which it had not established.
+- Discharges: PC-S324-SUPPRESSION-LIFETIME-CAP-STATED-WITHOUT-THE-CHECK-SCOPED-COUNTING-RULE. The text fix for that entry is 0.1251.0's (ddf789007), whose message names the id; this release is what lets the consumer's ledger closer see that commit. BL-1283 is closed.
+- Fixture `ledger-reverify` seeds one heading with a dash inside a parenthetical and asserts the row for its full slug, and asserts the ambiguous row's text for a prefix with one entry named by its slug and one not and for a prefix with a refused label.
+- Action for consumers: engine script change; no setting is required.
+
 ## [0.1314.0] - 2026-12-01
 
 ### The lead generates every repair round's part briefs, the requirements subject's included; files and sections repair briefs now close with `--mark` (BL-1282)

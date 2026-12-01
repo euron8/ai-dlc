@@ -544,7 +544,7 @@ absorbed_at() {
 # that pull — turning the one un-defeatable signal into the easiest one to lose. The entry still
 # being OPEN is the delta; the name is the state.
 #
-# ID-SHAPE GUARD, NOT A BARE `--grep`. A label is whatever precedes the first " — ", and for a
+# ID-SHAPE GUARD, NOT A BARE `--grep`. A label is whatever precedes the first " — " outside a parenthetical, and for a
 # malformed bullet that is its whole prose first line (see the extractor below, which keeps such
 # a label deliberately). Feeding prose to `--grep` matches unrelated commits by common words.
 # Measured: 37 of 51 labels are id-shaped; the 14 excluded are section headings
@@ -2324,6 +2324,23 @@ LR_DIST_ONLY="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$
   | LC_ALL=C sed -n 's#^core/fixtures/\([^/]*\)/\.dist-only$#\1#p')" || LR_DIST_ONLY=""
 }
 
+# THE ONE LABEL CUT. A label is the text before the first DASH whose prefix has balanced
+# parentheses; a DASH inside an open `(` is prose, so `## PC-X (filed ...; renamed ... — see ...)`
+# keeps its whole title and label_entry_id (never widened) then sees the id plus ONE balanced
+# group. No such DASH leaves the line whole. Every site that cuts a label calls this.
+ledger_label_cut_awk() {
+  printf '%s\n' 'function label_cut(l,   off, rest, p, abs, pre, t, o, c) {
+  off = 0; rest = l
+  while ((p = index(rest, DASH)) > 0) {
+    abs = off + p; pre = substr(l, 1, abs - 1); t = pre
+    o = gsub(/\(/, "", t); c = gsub(/\)/, "", t)
+    if (o <= c) return pre
+    off = abs; rest = substr(l, off + 1)
+  }
+  return l
+}'
+}
+
 # Extract (label<TAB>ordinal<TAB>directive) for each OPEN entry carrying a verify: line, plus
 # ONE `0/0` row (directive `-`) for each OPEN id-keyed entry carrying none -- that row reaches
 # the naming query and nothing else. An entry is a top-level `- **…**` bullet, a column-0
@@ -2334,8 +2351,9 @@ LR_DIST_ONLY="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$
 #
 # DASH is passed in rather than written as an awk escape: it is a multibyte em dash, and
 # `\xNN` escapes are not portable across the awks this ships to (BSD awk on macOS, gawk and
-# mawk on Linux). A label is the text before the first " — ", so
-# `## PC-FOO — long prose title (filed …)` labels as `PC-FOO`.
+# mawk on Linux). A label is the text before the first " — " at parenthesis depth 0
+# (label_cut), so `## PC-FOO — long prose title (filed …)` labels as `PC-FOO` and
+# `## PC-FOO (filed …; renamed … — see …)` keeps its whole title.
 #
 # BOTH SHAPES SPLIT ON THE DASH, AND NEITHER TRUNCATES. The split was on the heading arm only,
 # and both arms then clipped the result to 70 characters. The label is the ENTRY column of this
@@ -2356,7 +2374,7 @@ LR_DIST_ONLY="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$
 # `named_sibling` for the reader that used to). The close rule stays on its one line below, the
 # line `lib.sh` lifts and requires to be unique.
 lr_entries() { # <ledger-file> -> label TAB ord TAB directive, one row per receipt
-  awk -v DASH=' — ' "$(ledger_entry_awk)"'
+  awk -v DASH=' — ' "$(ledger_entry_awk)$(ledger_label_cut_awk)"'
   # An ENTRY LINE closes its own entry two ways. A marker anywhere on it is one: the withdrawal
   # lives in the heading (`## PC-FOO — **WITHDRAWN …**`) and the fork-retirement records are
   # bullets whose title ends `→ ADOPTED UPSTREAM (v…)`. The retained-copy parenthetical is the
@@ -2410,7 +2428,7 @@ lr_entries() { # <ledger-file> -> label TAB ord TAB directive, one row per recei
     if (shape == "bullet") {
       flush()
       l=$0; sub(/^(- )?\*\*/,"",l); sub(/\*\*.*/,"",l)
-      p=index(l, DASH); if (p > 0) l=substr(l, 1, p-1)
+      l=label_cut(l)
       sub(/[[:space:]]+$/,"",l)
       gsub(/`/,"",l); label=l
       if (entry_line_closes($0)) closed=1
@@ -2419,7 +2437,7 @@ lr_entries() { # <ledger-file> -> label TAB ord TAB directive, one row per recei
     if (shape == "heading") {
       flush()
       l=$0; sub(/^#+[ \t]*/,"",l)
-      p=index(l, DASH); if (p > 0) l=substr(l, 1, p-1)
+      l=label_cut(l)
       sub(/[[:space:]]+$/,"",l)
       gsub(/`/,"",l); label=l
       if (entry_line_closes($0)) closed=1
@@ -2723,7 +2741,17 @@ while IFS="$(printf '\t')" read -r label ord directive; do
       *"|$nam_p|"*) : ;;
       *)
         NAM_SEEN="${NAM_SEEN:-|}$nam_p|"
-        emit NAMED-UPSTREAM-AMBIGUOUS "$nam_p" "upstream's history cites this SPRINT prefix in $nam_where, and $nam_n entries in this ledger carry it (open entries in the live ledger only). No version, for the sibling row's reason: a commit MENTIONS the prefix, and a version read off a mention is a claim about the wrong event. NOT attributed to any entry, deliberately and whatever that count is: a bare prefix does not say which entry it means -- the sprint may have filed others since closed or rotated -- and naming an entry would tell you to close one upstream may never have touched, which is worse than the silence it replaces. Read $nam_c and decide per entry. The full-slug search found nothing for any open entry carrying this prefix, which is normal -- upstream cites the short id, not the slug."
+        # THE ROW IS ONE PER PREFIX, EMITTED FROM THE FIRST ENTRY WHOSE SLUG SEARCH CAME BACK EMPTY, so it
+        # states the search for that entry only. The search ran only for labels label_entry_id accepts: the
+        # row also names each refused label, since no search ran for it.
+        nam_unsrch="$(LR_P="$nam_p-" LC_ALL=C awk -F'\t' "$(ledger_entry_awk)$(ledger_entry_id_awk)$(label_entry_id_awk)"'
+          index($1, ENVIRON["LR_P"]) == 1 && !s[$1]++ && label_entry_id($1) == "" { printf "%s%s", sep, $1; sep = "; " }' "$LR_STAGE/entries" 2>/dev/null)" || nam_unsrch=""
+        if [ -n "$nam_unsrch" ]; then
+          nam_slugnote="The full-slug search was run for $label and found nothing, which is normal -- upstream cites the short id, not the slug. It was NOT run for an open entry carrying this prefix whose label is not a bare id (label_entry_id refused it): $nam_unsrch. That entry may be named upstream by its full slug; search for it by hand."
+        else
+          nam_slugnote="The full-slug search was run for $label and found nothing, which is normal -- upstream cites the short id, not the slug."
+        fi
+        emit NAMED-UPSTREAM-AMBIGUOUS "$nam_p" "upstream's history cites this SPRINT prefix in $nam_where, and $nam_n entries in this ledger carry it (open entries in the live ledger only). No version, for the sibling row's reason: a commit MENTIONS the prefix, and a version read off a mention is a claim about the wrong event. NOT attributed to any entry, deliberately and whatever that count is: a bare prefix does not say which entry it means -- the sprint may have filed others since closed or rotated -- and naming an entry would tell you to close one upstream may never have touched, which is worse than the silence it replaces. Read $nam_c and decide per entry. $nam_slugnote"
         ;;
     esac
   fi
@@ -3139,7 +3167,7 @@ while IFS="$(printf '\t')" read -r label ord directive; do
       # THE HARM IS THE JOIN, AND IT IS THE ONLY ONE OF THREE CANDIDATE HARMS THAT SURVIVED
       # BEING DRIVEN. Step 8 routes HAND-REVIEW to "adjudicate the entry body against theirs,
       # then annotate": the ENTRY column is the key the operator greps back into the ledger
-      # with, and this file's own label rule truncates at the first ` — ` and strips backticks.
+      # with, and this file's own label rule truncates at the first ` — ` outside a parenthetical and strips backticks.
       # An id survives that transform; a prose sentence does not. Measured over the reference
       # consumer ledger at the state the defect was filed against, 102 emitted rows: 3 labels
       # do not grep back into the file they came from, ALL THREE prose-titled, against 99 that
@@ -3418,7 +3446,7 @@ fi
 # `ledger-entry-boundary-measurement.md` asks for, and `ledger-rotate.sh`s
 # refusal guard reads the same one. This greedy strip is the ENTRY-SWALLOWED pass's own; the rule
 # that decides which labels the NAMING queries ask about is `label_entry_id`.
-awk -v DASH=' — ' "$(ledger_entry_awk)$(ledger_entry_id_awk)${CLOSE_AWK}"'
+awk -v DASH=' — ' "$(ledger_entry_awk)$(ledger_entry_id_awk)$(ledger_label_cut_awk)${CLOSE_AWK}"'
   function idshape(s) {
     sub(/[[:space:]]*\(.*\)[[:space:]]*$/, "", s)
     return (ledger_entry_id(s) != "")
@@ -3440,7 +3468,7 @@ awk -v DASH=' — ' "$(ledger_entry_awk)$(ledger_entry_id_awk)${CLOSE_AWK}"'
       l = $0
       if (shape == "bullet") { sub(/^(- )?\*\*/, "", l); sub(/\*\*.*/, "", l) }
       else                   { sub(/^#+[ \t]*/, "", l) }
-      p = index(l, DASH); if (p > 0) l = substr(l, 1, p-1)
+      l = label_cut(l)
       sub(/[[:space:]]+$/, "", l)
       gsub(/`/, "", l)
       label = l; hasv = 0; hasclose = 0; is_bullet = (shape == "bullet")
@@ -3561,7 +3589,7 @@ awk -v DASH=' — ' "$(ledger_entry_awk)$(ledger_entry_id_awk)${CLOSE_AWK}"'
 # it hid 6 live ids and 59 archived ones on the reference consumer, because that corpus carries an
 # odd number of delimiters. Calling the shape rule on every line and reading its flag is what
 # keeps this pass and the parse above agreeing about what is fenced.
-awk -v DASH=' — ' "$(ledger_entry_awk)${CLOSE_AWK}${ELC_AWK}"'
+awk -v DASH=' — ' "$(ledger_entry_awk)$(ledger_label_cut_awk)${CLOSE_AWK}${ELC_AWK}"'
   function flush() {
     if (label != "" && !anchored && !closed && midnr > 0)
       printf "%s\t%s\t%s\n", label, midnr, midverb
@@ -3575,7 +3603,7 @@ awk -v DASH=' — ' "$(ledger_entry_awk)${CLOSE_AWK}${ELC_AWK}"'
       l = $0
       if (shape == "bullet") { sub(/^(- )?\*\*/, "", l); sub(/\*\*.*/, "", l) }
       else                   { sub(/^#+[ \t]*/, "", l) }
-      p = index(l, DASH); if (p > 0) l = substr(l, 1, p-1)
+      l = label_cut(l)
       sub(/[[:space:]]+$/, "", l)
       gsub(/`/, "", l)
       label = l

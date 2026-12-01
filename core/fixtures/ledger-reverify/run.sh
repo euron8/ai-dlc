@@ -1326,6 +1326,30 @@ row_lacks "PC-S903-NEVER-CITED-AT-ALL" NAMED-UPSTREAM \
 row_lacks "PC-S903-NEVER-CITED-AT-ALL" NAMED-UPSTREAM-AMBIGUOUS \
   "and not reported as ambiguous either — an uncited prefix is not an unresolvable one"
 
+# A DASH INSIDE A PARENTHETICAL IS NOT THE LABEL CUT: the heading keeps its whole title, so the id
+# check sees id + one balanced group and the full-slug naming commit yields the plain kind.
+row_has "PC-S975-PAREN-DASH-HEADING (filed for the fixture; renamed from an older id — see the note below)" NAMED-UPSTREAM-DOCS-ONLY \
+  "a dash inside a parenthetical does not cut the label, so the full slug is searched and named"
+
+# THE AMBIGUOUS ROW STATES THE SLUG SEARCH FOR THE ENTRY IT IS EMITTED FROM ONLY, and names a refused label.
+s976_row="$(printf '%s\n' "$OUT" | awk -F'\t' '$1=="NAMED-UPSTREAM-AMBIGUOUS" && $2=="PC-S976" {print $3; exit}')"
+s977_row="$(printf '%s\n' "$OUT" | awk -F'\t' '$1=="NAMED-UPSTREAM-AMBIGUOUS" && $2=="PC-S977" {print $3; exit}')"
+ASSERTIONS=$((ASSERTIONS + 1))
+case "$s976_row" in
+  *"search was run for PC-S976-TWO-NOT-NAMED and found nothing"*)
+    case "$s976_row" in
+      *"found nothing for any open entry"*|*"was NOT run"*) lr_badf '%-22s PC-S976 row overreaches or names a refused label that is not there\n' "ambiguous-scope" ;;
+      *) lr_okf '%-22s PC-S976 row scopes the slug search to the entry it comes from, one entry of the prefix being named in full\n' "ambiguous-scope" ;;
+    esac ;;
+  *) lr_badf '%-22s PC-S976 row does not scope the slug search to its entry: %s\n' "ambiguous-scope" "${s976_row:-<no row>}" ;;
+esac
+ASSERTIONS=$((ASSERTIONS + 1))
+case "$s977_row" in
+  *"search was run for PC-S977-ACCEPTED-NOT-NAMED and found nothing"*"was NOT run"*"PC-S977-REFUSED prose title"*)
+    lr_okf '%-22s PC-S977 row names the entry whose label was refused and says no slug search ran for it\n' "ambiguous-refused" ;;
+  *) lr_badf '%-22s PC-S977 row does not name the refused label: %s\n' "ambiguous-refused" "${s977_row:-<no row>}" ;;
+esac
+
 } # end lr_unit_short_id
 lr_unit_naming_set() {
 # --- WHAT A NAMING SET CHANGED (BL-145) AND EVERY CITING COMMIT OF A PREFIX (BL-066) --------

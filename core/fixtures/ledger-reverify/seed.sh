@@ -186,6 +186,19 @@ printf 'a ledger note\n' > "$DIST/docs/s953-note.md"
 git -C "$DIST" add -A
 git -C "$DIST" commit -q -m 'docs(ledger): PC-S953 cited for both entries, no fix'
 
+# A heading whose dash sits INSIDE a parenthetical (label_cut): the label keeps its whole
+# parenthetical, label_entry_id accepts id + one balanced group, and this full-slug commit names it.
+printf 'a paren-dash note\n' > "$DIST/docs/s975-note.md"
+git -C "$DIST" add -A
+git -C "$DIST" commit -q -m 'docs(ledger): PC-S975-PAREN-DASH-HEADING named in full'
+
+# One prefix whose first entry is named by its full slug and whose second is not (the AMBIGUOUS row must
+# state the search for the entry it is emitted from, never for every entry), and one prefix whose second
+# entry carries a label label_entry_id refuses (no slug search ran for it; the row names it).
+printf 'a prefix note\n' > "$DIST/docs/s976-note.md"
+git -C "$DIST" add -A
+git -C "$DIST" commit -q -m 'docs(ledger): PC-S976 and PC-S977 cited; PC-S976-ONE-NAMED-IN-FULL named'
+
 #   PC-S954  THE RELEASE SHAPE this distribution ships: the parent carries the core/ fix and names
 #            nothing, and the ONLY naming commit is the release, which changes VERSION and
 #            CHANGELOG.md and nothing else -> NAMED-UPSTREAM. A predicate keyed on core/ and
@@ -626,6 +639,21 @@ the subject predicate does not read. -->
 
 - **PC-S953-SHARED-DOCS-SECOND** — the other half of the pair.
   verify: theirs_lacks core/skills/ai-dlc/SKILL.md "MARKER_A"
+
+## PC-S975-PAREN-DASH-HEADING (filed for the fixture; renamed from an older id — see the note below)
+Receipt-less heading entry whose first em dash sits inside the parenthetical.
+
+## PC-S976-ONE-NAMED-IN-FULL
+Receipt-less heading entry named by its full slug.
+
+## PC-S976-TWO-NOT-NAMED
+Receipt-less heading entry named by nothing but the bare prefix.
+
+## PC-S977-ACCEPTED-NOT-NAMED
+Receipt-less heading entry, id-shaped, named by nothing but the bare prefix.
+
+## PC-S977-REFUSED prose title
+Receipt-less heading entry whose label label_entry_id refuses.
 
 - **Entry H names an ambiguous basename.** Two files at theirs are called
   `validate-thing.sh`, so the fallback has no unique answer and must refuse to guess.
