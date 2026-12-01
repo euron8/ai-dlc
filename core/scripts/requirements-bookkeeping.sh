@@ -31,7 +31,7 @@
 #        join readers compare a bookkeeping rewrite of a sealed file against these bytes
 #        (`content-seal.sh --record`, program:requirements-bookkeeping).
 #
-# It never renders the SPEC (one bmad-spec dispatch, after the serial tail).
+# It never renders the SPEC; the remediator that appended the decision does.
 # Project root: AI_DLC_PROJECT_ROOT, else the git toplevel. State dir: AI_DLC_STATE_DIR (default _bmad-output).
 set -uo pipefail
 

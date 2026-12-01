@@ -4054,7 +4054,7 @@ Work list:
 4. Re-time the next release that edits `ledger-reverify.sh` against this table and record the outcome.
 
 
-**PARTIAL (vVERSION_PLACEHOLDER).** Items 1 to 3 are delivered; item 4 stays open. Item 1: of the pregate's 1088 s on a tree editing `ledger-reverify.sh`, 871 s were section f, seeding 96 units (57 plain, 39 `@consumer`) through `scripts/seed-verdict-store.sh --jobs 10`; the seeder ran the plain pool to completion and only then the `@consumer` census, and `reconcile-pull-driver` and `reconcile-pull-driver@consumer` cost 463 s each in `.git/ai-dlc-fixture-durations`, so each phase was held at 463 s or more (926 s or more) against a summed cost of 5272 s over 10 workers (527 s). Item 2: no re-run found; the step 4 seed clause is removed and the plain run of an edited `.undeclarable` fixture stays in step 4. Item 3: the review moves to the end of step 4, before the pregate and the seeder drops its phase barrier. The 0.1315.0 push dispatched 0 fixtures and reused the pregate's passes (push.log:355-359: 0 of 240 read-set keys run, 61 plain and 39 consumer fixtures skipped on recorded passes), so the pregate is where a release's fixtures are measured.
+**PARTIAL (v0.1316.0).** Items 1 to 3 are delivered; item 4 stays open. Item 1: of the pregate's 1088 s on a tree editing `ledger-reverify.sh`, 871 s were section f, seeding 96 units (57 plain, 39 `@consumer`) through `scripts/seed-verdict-store.sh --jobs 10`; the seeder ran the plain pool to completion and only then the `@consumer` census, and `reconcile-pull-driver` and `reconcile-pull-driver@consumer` cost 463 s each in `.git/ai-dlc-fixture-durations`, so each phase was held at 463 s or more (926 s or more) against a summed cost of 5272 s over 10 workers (527 s). Item 2: no re-run found; the step 4 seed clause is removed and the plain run of an edited `.undeclarable` fixture stays in step 4. Item 3: the review moves to the end of step 4, before the pregate and the seeder drops its phase barrier. The 0.1315.0 push dispatched 0 fixtures and reused the pregate's passes (push.log:355-359: 0 of 240 read-set keys run, 61 plain and 39 consumer fixtures skipped on recorded passes), so the pregate is where a release's fixtures are measured.
 
 Outcome measured: no graph pipeline step; the cost lives in the builder's pregate and seeder, a release chain outside any graph sprint. Baseline only, after-figure owed by item 4. Baseline from the recorded logs: pregate 1088 s, section f 871 s (80%), seeder phases at least 926 s against a 527 s width bound.
 
@@ -4092,3 +4092,5 @@ Related: BL-1284 (moved the tip review before the pregate, same builder step).
 Provenance: batch 275 close; operator chose "file one backlog entry to free the bytes and change both texts"; the census found a third; id allocated by the lead (ai-dlc-88). Owner: next batch.
 
 verify: manual
+
+

@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1316.0] - 2026-12-01
+
+### A repaired requirements subject has one owner for the SPEC render: whoever appends a decision renders it, and the DEFERRED line names the fix (BL-1286)
+
+- For a consumer lead repairing a sharded requirements subject: the rulebook no longer says the SPEC.md render happens "once, after the serial tail" in some places and "the SPEC part's shard and the serial remediator render before their own mark" in others. Every carrier (`requirements.md`, `_gate-procedures.md`, the join's DEFERRED tail and header, the bookkeeping header, `remediator.md`) now states one rule: whoever appends a decision to the spec's `.memlog.md` re-derives SPEC.md and appends its Render line before its own `--mark`. No render agent is dispatched and the lead never renders.
+- Changed for the consumer's report (consumer effect 1): the join's `SPEC-RENDER: DEFERRED` line keeps its prefix byte-identical and its tail now tells the lead to re-dispatch the SPEC part, with its generated brief, as a new agent, before any serial remediator; the join is not run again, and the tail no longer points at a `--rerun`, which a DEFERRED join cannot take because any later join of that round refuses on the existing record. This costs one dispatch, and only when a SPEC part marked without rendering. It replaces the two render agents per occurrence that the old wording cost in sprint 324.
+- Changed for remediators (consumer effect 2): each SPEC-part and repair-single brief's render clause now renders whenever the memlog holds a decision after its last Render line, whether that decision is its own or an earlier dispatch's, where it said to render only when its own repair appended one. The brief grows by 89 bytes (466 to 555, measured), under the 16384-byte ceiling.
+- Also changed: a serial remediator's SPEC before-sha is the join's after-sha, so its entry spans a re-render; `requirements.md` again names when the one-remediator repair brief applies (serial, unsharded, single, or after the MET stamp); the bookkeeping `--precheck` rerun no longer waits on a separate SPEC render.
+- Discharges: PC-S325-SUBJECT-RENDER-OWNER-CONTRADICTION. BL-1286 is closed.
+- Fixture `remediator-shard-join` asserts the new DEFERRED tail ("this join is not run again") through the join.
+- Action for consumers: engine script and rulebook text change; no setting is required.
+
 ## [0.1315.0] - 2026-12-01
 
 ### The ledger closer sees a full slug named upstream when the entry's heading holds a dash inside a parenthetical (BL-1283)
