@@ -313,4 +313,4 @@ id `PC-ZZ-IMPOSSIBLE-CONTROL-Q7W` read 0.
 
 ## Discharge
 
-Not executed. Graph's own session ran the 0.1314.0 to 0.1315.0 pull on its own schedule (self-update commit `71370b170`, branch `ai-dlc-update/self-update-0.1315.0-20261201T120458Z`, read at 07:12 on 2026-12-01 with `version:` still 0.1314.0). The rehearsal above stands as the expectation for that pull. Its consumer-side close reading (SUPPRESSION archived with 0.1251.0, RULE-B live) is owed in `docs/plans/graph-ledger-full-drain.md`'s newest batch record.
+Not executed. Graph's own session ran the 0.1314.0 to 0.1315.0 pull on its own schedule (graph #1413 self-update and #1414 reconcile, merged to `ai-dlc/carry-over/base-coinbase-offramp`, read at 07:32 on 2026-12-01 with every stamp field at 0.1315.0). The outcome matched the rehearsal: SUPPRESSION archived as adopted upstream in 0.1251.0, RULE-B live. The reading is in `docs/plans/graph-ledger-full-drain.md`'s batch 275 record.
