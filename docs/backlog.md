@@ -4069,3 +4069,26 @@ Provenance: batch 275, operator question "why is this last fix taking so long" a
 verify: manual
 
 
+## BL-1285 — the durable rulebook tells the tip review to fold BLOCKERs only, against the operator's in-file DEFECT ruling
+
+**DEFECT.** Filed 2026-12-01 (batch 275, lead close). Owner: `CLAUDE.md` "Build process" and `.claude/rules/operator-rulings.md`.
+
+Goal: every always-loaded text that says what a tip review folds says what the operator ruled: BLOCKERs, and every DEFECT inside the release's own files. One done condition: all three carriers below state it, and arm A6 of `scripts/validate-claude-rules.sh` stays green.
+
+Record: the operator ruled at batch 275 that a scope line never excludes a defect found inside a release's own files; that defect is built in that release. The ruling lives in `docs/plans/graph-ledger-full-drain.md` action 1r and its owner-rules mirror, which only a session following that plan reads. Three durable-channel carriers still say otherwise: `CLAUDE.md:163` (builder step 4, "Fold tip-adv BLOCKERs."), `.claude/rules/operator-rulings.md:154` (fast-track, "a DEFECT only inside the reported subjects", narrower than the release's own files) and `:155` ("one tip-adversary pass, BLOCKERs only"). Census: `grep -n BLOCKER` over `CLAUDE.md`, `.claude/rules/*.md` and `docs/roll-call.md` hits only these and the tier lines `:144-145` (control). Arm A6 reads `48530/48530 bytes across 7 file(s)` on this filing's tree, so the wording cannot widen without first removing bytes from the durable channel.
+
+Work list:
+
+1. Remove at least as many bytes from the durable channel as items 2-4 add, under `.claude/rules/resident-context.md`'s rule that a cut passage is vestigial (enforcer named, instruction carried elsewhere), grepping inbound references before each cut.
+2. `CLAUDE.md` builder step 4: fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
+3. `.claude/rules/operator-rulings.md:154`: fold the contract adversary's BLOCKERs and every DEFECT inside the release's own files.
+4. `.claude/rules/operator-rulings.md:155`: the tip-adversary pass folds BLOCKERs and DEFECTs inside the release's own files.
+5. Run `bash scripts/validate-claude-rules.sh` (A6 ok) and the pregate on the exact tree.
+
+Step: n/a
+
+Related: BL-1284 (moved the tip review before the pregate, same builder step).
+
+Provenance: batch 275 close; operator chose "file one backlog entry to free the bytes and change both texts"; the census found a third; id allocated by the lead (ai-dlc-88). Owner: next batch.
+
+verify: manual
