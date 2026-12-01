@@ -51667,3 +51667,35 @@ Provenance: batch 276, cluster R; id allocated by the lead.
 **LANDED (v0.1316.0).** Batch 276, cluster R. `requirements.md` and `_gate-procedures.md` state rule S and drop the render-once-after-the-serial-tail sentences; the join's DEFERRED tail names a re-dispatch of the SPEC part, not `--rerun`, with its prefix byte-identical; the `join-remediator-shards.sh` and `requirements-bookkeeping.sh` headers and the remediator-shard-join SP6 comment follow. Result: one hand-run probe of SP6's world prints the new tail through the edited join and the old tail through origin/main's.
 
 verify: manual
+## BL-1287 — a lead that resolves an ambiguity in installed core machinery mid-pipeline files no push candidate, and no gate sees the omission
+
+**DEFECT.** Filed 2026-12-01 (batch 276, cluster A, consumer filing from the S325 lead session). Owner: `core/rules/upstream-routing.md`, `core/skills/ai-dlc/escalations.md` and `core/scripts/validate-escalation-status-vocabulary.sh`.
+
+Goal: a lead that resolves an ambiguity in installed core machinery mid-pipeline files a push candidate, and the gate detects a recorded resolution that cites none. One done condition: a `docs/escalations/pending.md` line carrying `Core ambiguity:` whose cited id no push-candidate ledger heading carries fails `validate-escalation-status-vocabulary.sh` (`FAIL: CORE-AMBIGUITY`, exit 1), and a line citing a ledger id passes.
+
+Record: in the S325 consumer sprint the lead resolved a live contradiction between two installed core files by judgment and past-sprint precedent. The first push-candidate filing happened only because the operator noticed. The only push-candidate enforcement in the core step set is the retro's `[core]` disposition, which fires after the sprint on the findings the retro lists; `audit-upstream-routing.sh` is report-only and reads carry-over entries, never a lead's resolution.
+
+Work list:
+
+1. `core/rules/upstream-routing.md`: a lead or seat that resolves an ambiguity in an installed core file files the push-candidate row and cites its id on the recording entry, in the same turn; precedent never substitutes.
+2. `core/skills/ai-dlc/escalations.md`: the entry format carries the optional `**Core ambiguity:** <installed paths> — PC-S<N>-<SLUG>` line.
+3. `core/scripts/validate-escalation-status-vocabulary.sh`: a line-local, status-agnostic arm fails a `Core ambiguity:` line whose id resolves to no heading in the push-candidate ledger or its archive; a failed ledger read refuses with exit 2.
+4. Fixture arms in the validator's existing fixture: a seeded offender fails, a seeded near-miss passes, each fired by hand once at authoring.
+5. `core/scripts/validate-escalation-status-vocabulary.sh`: the parser sees the inline entry form, a line opening `**[ID]** Status: <TOKEN>`, as an entry of its own; its token is checked against the vocabulary, and `--open` keys inline entries by ID with the last line winning, so an inline HARD_BLOCK closed by a later inline RESOLVED is not open.
+
+Residual: a core-ambiguity resolution nobody records is observed by no gate, and no trigger can read it because the judgment writes no artifact; a body-path trigger measured on graph's S320 to S325 entries gave 3 false positives in 4 hits and caught 0 of the 3 real cases; the arm itself, run by the scripted `scratchpad q1A.sh` on the tip validator against a copy of graph's pending.md at graph HEAD 5b314162c, is silent without a field line (0 CORE-AMBIGUITY lines) and FAILs at :7252 on a seeded field with no push candidate.
+
+Consumer effect of item 5: graph's next `requirements.md:410` check FAILs on `pending.md:7186` `Status: DEFECT` (out of vocabulary); the fix-and-rerun path is to change that one status token to a vocabulary token and re-run.
+
+Step: n/a
+
+Related: BL-868: zero tests depend on load; the arm reads files only and its fixture arms hold the same under any load.
+
+Provenance: batch 276, consumer filing `s325b-pcs.md` second entry; id allocated by the lead.
+
+
+**LANDED (v0.1317.0).** Items 1 to 5 are delivered by this release: the rule, the format line, the validator arm, the escalation-status-vocabulary fixture arms and the inline entry form.
+
+verify: manual
+
+

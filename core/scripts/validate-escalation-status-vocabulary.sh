@@ -55,12 +55,27 @@
 #           The vocabulary FAIL is unchanged. gate-validation.md Check 2 reads this instead
 #           of Reading pending.md whole.
 #
+# CORE AMBIGUITY (`.claude/rules/upstream-routing.md`). Line-local and status-agnostic: a line on which
+#   `Core ambiguity:` (any case; plain, `**Core ambiguity:**` or `**Core ambiguity**:`) OPENS the line (after
+#   optional indent and `- `), or follows an inline `**[ID]** Status: ...` clause outside a backtick span, and
+#   whose whole value is not `none` (any case, optional `.`; an explicit no-ambiguity, never a FAIL; anything after
+#   it, an id included, makes it an ordinary field value), must cite on that line at least
+#   one `PC-S<N>-<SLUG>` id, and every id it cites must resolve: a line `^#{2,3} <id>([^A-Z0-9-]|$)` or
+#   `^- \*\*<id>([^A-Z0-9-]|$)` in `<root>/_bmad-output/ai-dlc-update/push-candidate-ledger.md` or its
+#   `push-candidate-ledger.archive.md` (<root> = the resolved project root; AI_DLC_PROJECT_ROOT wins). A
+#   missing archive reads as empty. Each failing line prints `FAIL: CORE-AMBIGUITY <pending.md>:<line> ...`;
+#   with neither ledger present every field line fails. Ledgers are touched only when a field line exists,
+#   and the run then prints `Core ambiguity: resolving <n> field line(s) against: <paths>`. A ledger path
+#   that is a directory reads as empty under BSD awk, which fails closed.
+#
 # EXIT
 #   0  every Status token is in the derived vocabulary (or the escalations file is absent or holds nothing)
-#   1  at least one entry carries an out-of-vocabulary Status token
+#      and every Core ambiguity line cites a resolving PC id
+#   1  at least one entry carries an out-of-vocabulary Status token, or at least one Core ambiguity line
+#      cites no PC id or an id no ledger heading carries (CORE-AMBIGUITY)
 #   2  bad arguments, or the vocabulary source could not be read — see above, this is a
 #      refusal, not a pass; or the escalations path exists but is not a regular file, or
-#      could not be read (`REFUSED:` on stderr)
+#      could not be read (`REFUSED:` on stderr); or a ledger read failed (`REFUSED:`)
 #
 # The whole program is esv_main, so a fixture can SOURCE this file and call it in process; nothing above
 # the guard at the end runs in the sourcing shell except that definition. The script's own directory is
@@ -240,13 +255,32 @@ fi
 # no Status field in its header-to-next-`## ` span (any `### ` block under it included) is STATUSLESS, which is
 # out of vocabulary. The awk prints `R<TAB>header<TAB>status` per status and `S<TAB>line<TAB>header` per
 # statusless entry.
-RECORDS="$(awk '
+#
+# INLINE ENTRIES: a line OPENING with `**[ID]** Status: <TOKEN>` is an entry of its own, whatever `## ` span it
+# sits in (a `Status:` in backticks, in prose, or anywhere but right after `**[ID]**` is not). TOKEN is the word
+# right after `Status:` (`(none)` when there is none), and every inline line's token is checked against the
+# vocabulary, the FAIL naming `<pending.md>:<line> **[ID]**`. Under --open the entries are keyed by ID and the
+# LAST line carrying that ID wins (append, do not overwrite), so `**[X]** Status: HARD_BLOCK` followed later by
+# `**[X]** Status: RESOLVED ...` is closed. The `## ` entry the inline lines sit in is parsed as before.
+RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
   function flush() {
     if (header != "" && status != "") printf "R\t%s\t%s\n", header, status
   }
   function endentry(last) {
     if (ehdr != "" && !ehas) printf "S\t%d\t%s\n", eline, ehdr
     if (open && ehdr != "") printf "E\t%d\t%d\t%s\t%s\n", eline, last, (estat == "" ? "-" : estat), ehdr
+  }
+  # INLINE ENTRY: see the INLINE paragraph above. Its span closes at a blank line, a `#{2,3} ` header or the
+  # next inline line; no `next`, so the `## ` span and its status are read exactly as before.
+  icur != "" && (/^[[:space:]]*$/ || /^#{2,3} / || /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/) { iend[icur] = NR - 1; icur = "" }
+  /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/ {
+    iid = $0; sub(/^\*\*\[/, "", iid); sub(/\]\*\*.*$/, "", iid)
+    s = $0; sub(/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:[[:space:]]*/, "", s)
+    itok = "(none)"
+    if (match(s, /^[`*]*[A-Za-z_]+/)) { itok = substr(s, RSTART, RLENGTH); gsub(/[`*]/, "", itok) }
+    printf "R\t%s:%d **[%s]**\t%s\n", ENVIRON["ESV_FILE"], NR, iid, itok
+    if (!(iid in istat)) iord[++ni] = iid
+    istat[iid] = itok; istart[iid] = NR; iend[iid] = NR; icur = iid
   }
   /^#{2,3} / {
     flush(); header = $0; status = ""; canon = 0
@@ -255,6 +289,29 @@ RECORDS="$(awk '
       if ($0 ~ /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) { ehdr = $0; eline = NR }
     }
     next
+  }
+  # CORE AMBIGUITY field line: emit `C<TAB>line<TAB>id,id|-` (see the header). Inline form: backtick
+  # spans are defanged (`:` -> `;`, same length) so a quoted mention cannot fire and RSTART still
+  # indexes the original line.
+  # The label is matched on a lower-cased copy (same length, so RSTART indexes $0): any case, the colon inside
+  # or outside the bold. A value that is exactly `none` (optional `.`) is an explicit no-ambiguity: no record.
+  {
+    cl = ""; cf = 0; lc = tolower($0)
+    if (match(lc, /^[[:space:]]*(- )?(\*\*)?core ambiguity(:\*\*|\*\*:|:)/)) {
+      cl = substr($0, RLENGTH + 1); cf = 1
+    } else if ($0 ~ /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/ && index(lc, "core ambiguity")) {
+      k = split(lc, bt, "`"); t = ""
+      for (i = 1; i <= k; i++) { p = bt[i]; if (i % 2 == 0) gsub(/:/, ";", p); t = t (i > 1 ? "`" : "") p }
+      if (match(t, /(\*\*)?core ambiguity(:\*\*|\*\*:|:)/)) { cl = substr($0, RSTART + RLENGTH); cf = 1 }
+    }
+    if (cf && tolower(cl) ~ /^[[:space:]]*none\.?[[:space:]]*$/) cf = 0
+    if (cf) {
+      ids = ""
+      while (match(cl, /PC-S[0-9]+-[A-Z0-9-]+/)) {
+        ids = ids (ids == "" ? "" : ",") substr(cl, RSTART, RLENGTH); cl = substr(cl, RSTART + RLENGTH)
+      }
+      printf "C\t%d\t%s\n", NR, (ids == "" ? "-" : ids)
+    }
   }
   /\*\*[Ss]tatus:\*\*/ {
     # A prose mention cannot displace a field, in either direction.
@@ -270,7 +327,11 @@ RECORDS="$(awk '
     }
     next
   }
-  END { flush(); endentry(NR) }
+  END {
+    flush(); endentry(NR)
+    if (icur != "") iend[icur] = NR
+    if (open) for (i = 1; i <= ni; i++) printf "E\t%d\t%d\t%s\t**[%s]**\n", istart[iord[i]], iend[iord[i]], istat[iord[i]], iord[i]
+  }
 ' open="$ESV_OPEN" "$ESCALATIONS")"
 
 if [ -z "$RECORDS" ]; then
@@ -282,8 +343,10 @@ fi
 bad=0
 n=0
 nostatus=0
+cwant=""; cn=0
 while IFS="$(printf '\t')" read -r kind a b; do
   if [ "$kind" = "E" ]; then continue; fi
+  if [ "$kind" = "C" ]; then cwant="$cwant $a:$b"; cn=$((cn + 1)); continue; fi
   if [ "$kind" = "S" ]; then
     nostatus=$((nostatus + 1))
     echo "FAIL: STATUSLESS $ESCALATIONS:$a $b"
@@ -303,6 +366,60 @@ done <<EOF
 $RECORDS
 EOF
 
+# ---- 5. Core ambiguity: every field line cites a PC the ledger carries -------
+# Gated on a field line existing: a field-free run stats and reads no ledger path and adds no exec.
+cbad=0
+if [ -n "$cwant" ]; then
+  CA_DIR="$AI_DLC_ROOT/_bmad-output/ai-dlc-update"
+  CA_LEDGERS=""
+  set --
+  for ca_f in "$CA_DIR/push-candidate-ledger.md" "$CA_DIR/push-candidate-ledger.archive.md"; do
+    if [ -e "$ca_f" ] || [ -L "$ca_f" ]; then CA_LEDGERS="$CA_LEDGERS $ca_f"; set -- "$@" "$ca_f"; fi
+  done
+  ca_rem="file the PC per \`.claude/rules/upstream-routing.md\` and cite it on this line; deleting the field is not the remedy."
+  if [ -z "$CA_LEDGERS" ]; then
+    for ca_w in $cwant; do
+      cbad=$((cbad + 1))
+      echo "FAIL: CORE-AMBIGUITY $ESCALATIONS:${ca_w%%:*} no push-candidate ledger ($CA_DIR/push-candidate-ledger.md) to resolve its PC id; $ca_rem"
+    done
+  else
+    echo "Core ambiguity: resolving $cn field line(s) against:$CA_LEDGERS"
+    # One awk: collect every ledger id (`#{2,3} <id>` or `- **<id>`, id = the maximal [A-Z0-9-] run, which
+    # is the `<id>([^A-Z0-9-]|$)` boundary), then score each wanted line. U = no id cited, D = dangling id.
+    CA_OUT="$(awk -v want="$cwant" '
+      /^#{2,3} PC-S[0-9]/ || /^- \*\*PC-S[0-9]/ {
+        s = $0; sub(/^(#+ |- \*\*)/, "", s)
+        if (match(s, /^PC-S[0-9]+-[A-Z0-9-]+/)) have[substr(s, 1, RLENGTH)] = 1
+      }
+      END {
+        n = split(want, w, " ")
+        for (i = 1; i <= n; i++) {
+          c = index(w[i], ":"); ln = substr(w[i], 1, c - 1); ids = substr(w[i], c + 1)
+          if (ids == "-") { printf "U\t%s\n", ln; continue }
+          m = split(ids, id, ",")
+          for (j = 1; j <= m; j++) if (!(id[j] in have)) printf "D\t%s\t%s\n", ln, id[j]
+        }
+      }
+    ' "$@")"
+    ca_rc=$?
+    if [ "$ca_rc" -ne 0 ]; then
+      echo "REFUSED: reading the push-candidate ledger(s)$CA_LEDGERS failed (awk exited $ca_rc); Core ambiguity lines were not resolved." >&2
+      exit 2
+    fi
+    while IFS="$(printf '\t')" read -r ca_k ca_l ca_id; do
+      [ -n "$ca_k" ] || continue
+      cbad=$((cbad + 1))
+      if [ "$ca_k" = "U" ]; then
+        echo "FAIL: CORE-AMBIGUITY $ESCALATIONS:$ca_l cites no PC-S<N>-<SLUG> id; $ca_rem"
+      else
+        echo "FAIL: CORE-AMBIGUITY $ESCALATIONS:$ca_l cites $ca_id, which no ledger heading carries; $ca_rem"
+      fi
+    done <<EOF
+$CA_OUT
+EOF
+  fi
+fi
+
 if [ "$ESV_OPEN" -eq 1 ]; then
   TERMINAL="$(awk '/^\*\*Terminal statuses\*\*/ { s = $0; sub(/^[^:]*:[[:space:]]*/, "", s); gsub(/`/, "", s)
     k = split(s, p, /[|]/); for (i = 1; i <= k; i++) { t = p[i]; gsub(/[^A-Z_]/, "", t); if (t != "") print t } }' "$SPEC")"
@@ -318,10 +435,11 @@ if [ "$ESV_OPEN" -eq 1 ]; then
       [ "$c" = "$want" ] || continue
       if grep -qx "$c" <<<"$TERMINAL"; then continue; fi
       printf 'L%s-%s %s\n' "$a" "$b" "$d"
-      body="$(sed -n "$((a + 1)),${b}p" "$ESCALATIONS")"
+      # An inline entry can be its one line: no body (a sed range ending before it starts prints its start).
+      body=""; [ "$b" -le "$a" ] || body="$(sed -n "$((a + 1)),${b}p" "$ESCALATIONS")"
       len=${#body}
       if [ "$len" -le "$budget" ]; then
-        budget=$((budget - len)); printf '%s\n' "$body"
+        budget=$((budget - len)); [ "$len" -eq 0 ] || printf '%s\n' "$body"
       else
         trunc_n=$((trunc_n + 1)); trunc_list="${trunc_list}TRUNCATED read lines $a-$b
 "
@@ -365,6 +483,11 @@ if [ "$bad" -gt 0 ]; then
   echo "      Vocabulary derived from $SPEC: $(printf '%s ' $VOCAB)" >&2
   echo "      Either correct the entry, or add the token to escalations.md and teach" >&2
   echo "      Check 2 how to branch on it. A token Check 2 cannot branch on is a silent skip." >&2
+  exit 1
+fi
+
+if [ "$cbad" -gt 0 ]; then
+  echo "FAIL: $cbad Core ambiguity line(s) cite no PC-S<N>-<SLUG> id a push-candidate ledger heading carries." >&2
   exit 1
 fi
 

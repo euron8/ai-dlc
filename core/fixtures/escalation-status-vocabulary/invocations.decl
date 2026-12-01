@@ -9,4 +9,4 @@
 6 core/scripts/validate-escalation-status-vocabulary.sh
 2 core/scripts/verdict.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-59 inproc:core/scripts/validate-escalation-status-vocabulary.sh
+71 inproc:core/scripts/validate-escalation-status-vocabulary.sh

@@ -27,6 +27,7 @@ authority has made a `DECIDED_AUTONOMOUSLY` call, whatever it labels it.
 **Decision/Question:** [For DECIDED_AUTONOMOUSLY: what was decided and why. For HARD_BLOCK: the specific decision needed from the human]
 **Options:** [If applicable, the options considered and their trade-offs]
 **Impact if skipped:** [What happens if work continues without this answer]
+**Core ambiguity:** [Optional; only when the entry resolves an ambiguity in an installed core file: <installed paths> — PC-S<N>-<SLUG>; the bare value `none` states there is none]
 ```
 
 An entry that may waive a check (a FAIL_WAIVED verdict's `waiver_id`) names its sprint as `S<N>` in its header; without that token it cannot waive.

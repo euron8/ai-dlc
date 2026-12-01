@@ -66,6 +66,21 @@ State the defect against the INSTALLED file, name the path, and give the derivat
 entry that names a file without a derivation is a hypothesis, and the base rate of expired
 premises in that ledger is roughly one in two.
 
+## Resolving an ambiguity in AI/DLC's files
+
+A lead or seat that resolves an ambiguity whose subject is an installed AI/DLC file — two installed
+files that contradict each other, a behaviour the installed docs leave open, or a reading chosen
+from precedent or judgment — does two things in the same turn:
+
+1. Files the `PC-S<N>-<SLUG>` row, carrying what the section above requires.
+2. Records the resolution in a `docs/escalations/pending.md` entry, at whatever status Rule 12 gives
+   it (a core-ambiguity resolution is never Tier 3: it always gets an entry), carrying a
+   `**Core ambiguity:** <installed paths> — PC-S<N>-<SLUG>` line that cites that id.
+
+A past sprint's precedent never substitutes for the push candidate.
+`scripts/ai-dlc/validate-escalation-status-vocabulary.sh` (Check 2) fails a `Core ambiguity:` line
+whose id no push-candidate ledger heading carries. A resolution nobody recorded is observed by no gate.
+
 ## The detector
 
 `scripts/ai-dlc/audit-upstream-routing.sh` reports carry-over entries that name AI/DLC machinery

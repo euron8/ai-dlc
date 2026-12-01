@@ -19,6 +19,24 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1317.0] - 2026-12-01
+
+### A lead that resolves an ambiguity in installed AI/DLC files files a push candidate, and the escalation validator fails a recorded resolution that cites none (BL-1287)
+
+- For a consumer's lead or seat: `.claude/rules/upstream-routing.md` now says that resolving an ambiguity whose subject is an installed AI/DLC file (two installed files that contradict each other, a behaviour the installed docs leave open, or a reading chosen from precedent or judgment) means filing the `PC-S<N>-<SLUG>` row and citing its id on the `docs/escalations/pending.md` entry that records the resolution, in the same turn. A past sprint's precedent does not substitute for the push candidate. Before, the only push-candidate enforcement was the retro's `[core]` disposition, after the sprint and only for findings the retro lists, so a mid-pipeline resolution reached the ledger only when the operator noticed.
+- For the escalation entry format (`escalations.md`): an optional `**Core ambiguity:** <installed paths> — PC-S<N>-<SLUG>` line.
+- For the gate: `validate-escalation-status-vocabulary.sh` fails (`FAIL: CORE-AMBIGUITY <path>:<line>`, exit 1) a `pending.md` line whose `Core ambiguity:` field cites an id that no heading of the project's push-candidate ledger or its archive carries, at any entry status; a ledger that cannot be read refuses with exit 2. A run with no such field line reads no ledger. Not covered: a resolution nobody records is observed by no gate.
+- For the gate, also: the validator now parses graph's inline `**[ID]** Status: <TOKEN>` entries as entries, so Check 2's vocabulary test and `--open` see them. Before, such entries were invisible to both.
+- Consumer effect, in plain words: graph's next `requirements.md:410` check FAILs on exactly one line, `pending.md:7186` `Status: DEFECT` (out of vocabulary). The fix-and-rerun path: change that one status token to a vocabulary token and re-run.
+- Residual: a core-ambiguity resolution nobody records is observed by no gate, and no trigger can read it because the judgment writes no artifact. A body-path trigger measured on graph's S320 to S325 entries gave 3 false positives in 4 hits and caught 0 of the 3 real cases. A scripted run (`scratchpad q1A.sh`) of the tip validator on a copy of graph's pending.md at graph HEAD 5b314162c: without a field line the arm is silent (0 CORE-AMBIGUITY lines); with a seeded field and no push candidate it FAILs at :7252.
+- The rule obliges an entry for every core-ambiguity resolution; the resolution is never Tier 3. `rule-bodies/rule-12.md`'s Tier 3 paragraph now points to `upstream-routing.md` item 2: a core-ambiguity resolution is never Tier 3.
+- The `Core ambiguity` field label matches in any case, with the colon inside or outside the bold. The bare whole value `none` (optional `.`) states there is no ambiguity and reads no ledger.
+- The release files BL-1289 (open): the escalation-status rule's other carriers and its exit precedence follow the validator's grammar.
+- Fixture `escalation-status-vocabulary` covers both new behaviours: the Core ambiguity arm (an offender, an archive-only heading, a dangling id, an inline offender beside a valid line, a backtick-quoted mention, a bullet ledger row, a field-free run reading no ledger, a `none` value reading no ledger, and alternate spellings of the label), and inline-entry parsing (an inline offender, two near-misses, and an inline HARD_BLOCK, both open and closed under `--open`).
+- `SKILL.md`'s Rule 12 stub and its `postcompact-digest.md` line now carry the Tier 3 exception, pointing to `upstream-routing.md` item 2.
+- Discharges: PC-S325-AMBIGUITY-RESOLUTION-NO-PC-ENFORCEMENT. BL-1287 is closed.
+- Action for consumers: rulebook and engine script change; no setting is required.
+
 ## [0.1316.0] - 2026-12-01
 
 ### A repaired requirements subject has one owner for the SPEC render: whoever appends a decision renders it, and the DEFERRED line names the fix (BL-1286)
