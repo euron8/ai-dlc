@@ -151,6 +151,6 @@ slot, filing, relay or close duty owed), the lead tells the operator and message
 
 ## A tightly scoped defect is fast-tracked
 
-Fold only the contract adversary's BLOCKERs, and a DEFECT only inside the reported subjects; one hand builds
-it; one tip-adversary pass, BLOCKERs only; the lead adds no conditions; it takes the next free push slot,
+Fold the contract adversary's BLOCKERs and every DEFECT inside the release's own files; one hand builds
+it; one tip-adversary pass, same folds; the lead adds no conditions; it takes the next free push slot,
 never waiting on another release's readiness.

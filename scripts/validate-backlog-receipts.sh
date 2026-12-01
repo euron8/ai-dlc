@@ -1117,8 +1117,8 @@ fi
 # cost over graph s317-s319 never moved. Three arms, one entry scanner:
 #
 #   E1 CLOSE (live ledger and, via --archive, docs/backlog.archive.md). Population: an entry
-#      annotated `**LANDED (v<digit>` that carries a bold efficiency tag, or that carries an
-#      `Outcome measured:` line at all. The tag is any of four forms, `**DEFECT (efficiency).**`,
+#      annotated `**LANDED (v<digit>` that carries a bold efficiency tag (an untagged entry
+#      carrying an `Outcome measured:` line is not in it, BL-1279). The tag is any of four forms, `**DEFECT (efficiency).**`,
 #      `**DEFECT, efficiency.**`, `**NOTE (efficiency).**` and `**DEFECT. [efficiency rank N] ...**`,
 #      decided by backlog_efficiency_tagged() in reconcile/lib.sh -- the one predicate
 #      backlog-rotate.sh's outcome guard also reads (BL-835); bold prose carrying the word is not
@@ -1137,6 +1137,40 @@ fi
 #      ONE ISOLATED BRANCH, eff_nostep_ok, accepts a SPRINTLESS line, and only when it says there
 #      is no graph pipeline step AND names where the cost lives (operator ruling). It is one
 #      function so a mutant widening it is one edit.
+#      THE REMOVAL CLOSE (eff_removal_ok), the close form of a step removed under "A step with no
+#      measured value goes". A `did not fall` entry carrying `Removal catch search:` or `Removal absent:`
+#      lines is judged by them INSTEAD of by a value citation (a claim that is present must pass; it
+#      is not an alternative to a failing citation). It needs (a) a `Removal catch search:
+#      docs/analysis/<f>.md:<n> "<row phrase>"` that eff_cite_ok resolves in `removal` mode, the one
+#      resolver with one flag: the phrase hits one non-header row and no row of that table has a
+#      non-null catch cell, the row names the entry's own label, the line carries exactly ONE citation, and the file carries a `Source:` line with a consumer sha and a file range;
+#      and (b) one or more `Removal absent: <path> "<phrase>"` lines whose phrase is gone from the WHOLE
+#      tree (`git grep -F` over tracked files, excluding docs/backlog.md, docs/backlog.archive.md,
+#      docs/analysis/ and CHANGELOG.md, so a relabel or a move to another file is REMOVAL-PRESENT) and
+#      was touched in <path> by a commit of `<merge-base with origin/main>..HEAD`, the closing release's
+#      own range (`git log -S`), so an invented phrase or a removal from an earlier release fails
+#      (REMOVAL-NOT-SEEN). With no origin/main the range is the whole history. THE LIVE RULE ONLY: (b)'s
+#      presence and history checks run on an entry whose removal lines were added or changed since the
+#      merge-base (`.rmchg`, written beside `.mvchg` by eff_added_labels, against the live plus archive
+#      ledgers at the base so a rotation of an unchanged body is not a change); an entry judged by the
+#      archive rule, or unchanged, is held to the form's shape alone, so a later release that
+#      legitimately re-adds a phrase does not wedge on an archived close. No figures beyond E2's are
+#      added: a removal's value is the catch search, not a movement, and the outcome line keeps its E2
+#      shape. The words alone satisfy nothing. LIMIT: the table's rows are read for shape and nullness,
+#      never for truth, as with the value citation. REMOVED-CAUGHT: the outcome text carries a value
+#      citation that eff_cite_ok resolves in the live rule (a qualifying catch), so the removal claim
+#      contradicts the entry's own evidence (the VERDICT-CONFLICT precedent). LABEL BINDING: the
+#      `Removal catch search` row must name the entry's own label, letter-bounded (BL-397 matches,
+#      BL-3970 and BL-594 do not), so another entry's all-null table cannot be reused. LIMIT: a `Removal
+#      absent` line proves the phrase existed in that path's history and was removed in this release's
+#      range, not that this entry's step removed it. NOTE: the table's `Source:` sha is a consumer sha
+#      and cannot be resolved in this tree (the sha is UNRESOLVED); it is read for shape only and no
+#      resolver is built. The
+#      Verdict set is not a closed vocabulary (docs/vocabulary-index.md lists no owner for it), so no
+#      token is added. Codes: REMOVAL-TABLE, REMOVAL-PRESENT, REMOVAL-NOT-SEEN, REMOVED-CAUGHT. FALSE-POSITIVE SET,
+#      MEASURED with the shipping validator over the live ledger stamped 0.1399.0 and over the archive
+#      (--archive): the only entry whose result changes is BL-397 (NO-VALUE-CITATION -> none), which
+#      is the form's subject; the form fires on no entry that carries neither label.
 #   E2 SHAPE (D6). A sprint-naming outcome line carries the token-equivalent basis, the API figure
 #      beside it, and the gap-inclusive hours label (operator ruling), AND a figure for each SEAT:
 #      the lead and the subagents reported separately, each seat word followed by an hours
@@ -1153,6 +1187,15 @@ fi
 #      whitespace-collapsed entry so a wrapped phrase still counts (F-RULING). An entry citing
 #      `docs/analysis/` with neither the tag nor the "no graph pipeline step" line is refused
 #      (F-UNTAGGED): that is the untagged-filing escape the tag-only E1 would otherwise leave open.
+#      ONE EXPLICIT EXEMPTION, read by F-UNTAGGED alone (`nef` in the entry awk): a line opening
+#      `Not an efficiency filing:` (optionally after `<br>` or bold) followed by a non-empty reason. An
+#      empty reason does not exempt. NARROWING THAT WAS REJECTED: restricting the population to entries
+#      carrying an `Outcome measured:` line or a `Baseline:`/`Expected movement:`/`Step:`/`Verdict:` field
+#      exempted the bare untagged filing the arm exists to catch (an untagged `**DEFECT.**` entry citing
+#      the analysis directory in prose with no labels was silent). FALSE-POSITIVE SET, MEASURED with the
+#      shipping validator (`--efficiency-only`) on the tree at ae3cfd6a3 plus this change, over the live
+#      ledger: the entries it names without the exemption are {BL-806} (a correctness DEFECT about a
+#      detector, whose script citation is measurement tooling); with the line on BL-806 it is empty.
 #      The ruling is matched as TEXT and never resolved on disk, so this arm adds no read.
 #
 #   E3c F-TARGET (live ledger only) -- the operator ruling "no target number on an efficiency goal"
@@ -1207,8 +1250,9 @@ fi
 # ===========================================================================
 EFFAWK="$WORK/eff.awk"
 { ledger_entry_awk; backlog_entry_label_awk; backlog_efficiency_tag_awk; cat <<'AWK'
-function eflush(   sok, vd, von, ntok, vcf, tt, mt) {
+function eflush(   sok, vd, von, ntok, vcf, tt, mt, rt) {
   if (label == "") return
+  rt = rmv; gsub(/[ \t]+/, " ", rt); if (rt == "") rt = "-"
   gsub(/[ \t]+/, " ", text); gsub(/[ \t]+/, " ", oc)
   if (stp == "") stp = "-"
   sok = estep(stp)
@@ -1221,8 +1265,8 @@ function eflush(   sok, vd, von, ntok, vcf, tt, mt) {
   tgt = (tt ~ /[Tt]arget( number)?( of| is| was| at| for)?[: ]+[~<>]?[$]?[0-9]/)
   mt = mvt; gsub(/[ \t]+/, " ", mt); if (mt == "") mt = "-"
   if (mvt ~ /(at or below|at or under|at most|no more than|or less|or below|under|below|<=) *[$]?[0-9]/) tgt = 1
-  printf "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%d\t%d\t%d\t%s\t%s\n", label, tagged, (index(text, "docs/analysis/") > 0), (index(text, "A step with no measured value goes") > 0 && index(text, ".claude/rules/operator-rulings.md") > 0), (index(text, "no graph pipeline step") > 0), landed, ocn, bas, stp, mv, sok, vd, von, ntok, vcf, tgt, mt, oc
-  label = ""; tagged = 0; landed = 0; ocn = 0; oc = ""; inoc = 0; text = ""; bas = 0; stp = ""; mv = 0; mvt = ""; vf = ""; hv = 0; ng = 0
+  printf "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%s\t%d\t%d\t%d\t%d\t%s\t%s\t%s\n", label, tagged, (index(text, "docs/analysis/") > 0 && !nef), (index(text, "A step with no measured value goes") > 0 && index(text, ".claude/rules/operator-rulings.md") > 0), (index(text, "no graph pipeline step") > 0), landed, ocn, bas, stp, mv, sok, vd, von, ntok, vcf, tgt, mt, rt, oc
+  rmv = ""; label = ""; tagged = 0; nef = 0; landed = 0; ocn = 0; oc = ""; inoc = 0; text = ""; bas = 0; stp = ""; mv = 0; mvt = ""; vf = ""; hv = 0; ng = 0
 }
 # THE STEP SET, ONE SOURCE (BL-817 item 2, and b255 F2b). V (the extractor's steps) and B (roll.py's
 # bucket tokens) are filled by the BEGIN block appended to this program once the vocabulary is read
@@ -1282,11 +1326,14 @@ function efield(l, name,   s) {
   if ($0 ~ /^(<br>)?\*\*LANDED \(v[0-9]/) landed = 1
   if (inoc) { if ($0 ~ /^[ \t]*$/) inoc = 0; else oc = oc " " $0 }
   if (ocn == 0 && $0 ~ /^(<br>)?(\*\*)?Outcome measured:/) { ocn = 1; inoc = 1; oc = $0 }
+  f = efield($0, "Removal catch search"); if (f != "@NONE@") rmv = rmv "@@S:" f
+  f = efield($0, "Removal absent"); if (f != "@NONE@") rmv = rmv "@@A:" f
   f = efield($0, "Baseline"); if (f != "@NONE@" && f ~ /^`?s3[0-9][0-9]([^0-9]|$)/) bas = 1
   f = efield($0, "Expected movement"); if (f != "@NONE@" && f ~ /[A-Za-z0-9]/) { mv = 1; if (mvt == "") mvt = f }
   f = efield($0, "Step")
   if (f != "@NONE@" && stp == "") { gsub(/[`*]/, "", f); sub(/[ \t].*$/, "", f); sub(/[.,;:]+$/, "", f); stp = f }
   f = efield($0, "Verdict"); if (f != "@NONE@" && !hv) { vf = f; hv = 1 }
+  if ($0 ~ /^(<br>)?(\*\*)?Not an efficiency filing:(\*\*)?[ \t]*[^ \t*]/) nef = 1
 }
 END { eflush() }
 AWK
@@ -1409,11 +1456,13 @@ EOF
 # eff_figs_ok <text> -- 0 iff the line gives a before and an after figure: both words `before` and
 # `after` (any case, letters on neither side), OR a `<num> to <num>` pair -- a digit on both sides,
 # an optional `$` and an optional short unit on the left, and no letter immediately before the left
-# number, so `s319 to s320` names two sprints and is not a pair (NO-FIGURES otherwise). Only the
+# number, so `s319 to s320` names two sprints and is not a pair (NO-FIGURES otherwise). YYYY-MM-DD
+# dates are blanked first, here and in eff_fell_ok, so a date range is no pair. Only the
 # PRESENCE of a pair is judged; no per-seat pairing and no value comparison.
 eff_figs_ok() {
   { grep -qiE '(^|[^a-z])before([^a-z]|$)' <<<"$1" && grep -qiE '(^|[^a-z])after([^a-z]|$)' <<<"$1"; } && return 0
-  grep -qE '(^|[^A-Za-z0-9_.])\$?[0-9][0-9.,]*( ?[a-z%]{1,4})? to \$?[0-9]' <<<"$1"
+  sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/ /g' <<<"$1" \
+    | grep -qE '(^|[^A-Za-z0-9_.])\$?[0-9][0-9.,]*( ?[a-z%]{1,4})? to \$?[0-9]'
 }
 # eff_fell_ok <text> <root> -- a live `fell` Verdict against its own figures (BL-1031). 0 iff the figures
 # fell; 1 iff they were read and did not fall (FELL-ROSE); 2 iff none could be read and no value citation
@@ -1431,6 +1480,7 @@ eff_fell_ok() {
       s = substr(s, RSTART, RLENGTH); sub("^.*" w "[ \t]*[$]?", "", s); return s
     }
     { t = tolower($0)
+      gsub(/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/, " ", t)
       b = after_word(t, "before"); a = after_word(t, "after")
       if (b != "" && a != "") exit (num(a) < num(b) ? 0 : 1)
       if (match(t, /(^|[^a-z0-9_.])[$]?[0-9][0-9.,]*( ?[a-z%][a-z%]?[a-z%]?[a-z%]?)? to [$]?[0-9][0-9.,]*/)) {
@@ -1516,12 +1566,13 @@ CITE_TAIL_ERE='`?[ ]*"[^"]+"'
 # with origin/main keeps the old any-hit rule rather than being re-judged (see eff_close for the
 # scope; an archive entry ADDED since the merge-base takes the live rule).
 eff_cite_ok() {
-  local _c _p _r _res=1
+  local _c _p _r _res=1 _nt=""
+  [ "${3:-live}" = removal ] && _nt=1
   while IFS= read -r _c; do
     [ -n "$_c" ] || continue
     _p="${_c%%:*}"
     [ -f "$2/$_p" ] || continue
-    _r=0; EFF_CITE="$_c" awk -f "$EFFCITE" "$2/$_p" 2>/dev/null || _r=$?
+    _r=0; EFF_CITE="$_c" EFF_NULLTAB="$_nt" EFF_LABEL="${4:-}" awk -f "$EFFCITE" "$2/$_p" 2>/dev/null || _r=$?
     case "$_r" in
       0) return 0 ;;
       5) [ "${3:-live}" = archive ] && return 0; _res=2 ;;
@@ -1541,12 +1592,20 @@ BEGIN {
   if (i) { r = substr(c, i + 1); j = index(r, "\""); if (j > 1) ph = substr(r, 1, j - 1) }
   if (ph == "") { bad = 1; exit 1 }
   insteps = (substr(c, 1, index(c, ":") - 1) ~ /^core\/skills\/ai-dlc\/steps\//)
+  nulltab = (ENVIRON["EFF_NULLTAB"] != "")
+  lb = ENVIRON["EFF_LABEL"]
 }
 { isrow = ($0 ~ /^[ \t]*\|/) }
-isrow && !intab { intab = 1; hdr = $0; hnr = NR }
+isrow && !intab { intab = 1; hdr = $0; hnr = NR; tid++ }
 !isrow { intab = 0 }
+nulltab && isrow && NR != hnr && $0 !~ /^[ \t]*\|[ \t:|-]*$/ {
+  nh2 = split(hdr, H2, "|"); nr2 = split($0, R2, "|")
+  for (k2 = 1; k2 <= nh2; k2++) if (H2[k2] ~ /Failure caught|[Uu]nique|[Cc]atch/ && k2 <= nr2 && !isnull(R2[k2])) nn[tid]++
+}
 index($0, ph) {
   hits++
+  if (nulltab) { hitrow = (isrow && NR != hnr); htid = tid; hcol = (hdr ~ /Failure caught|[Uu]nique|[Cc]atch/)
+    hlab = (lb == "" || (match($0, lb "([^0-9]|$)") && (RSTART == 1 || substr($0, RSTART - 1, 1) !~ /[A-Za-z0-9-]/))) }
   fc = (index($0, "Failure caught:") > 0)
   if (isrow || fc) old = 1
   q = 0
@@ -1557,9 +1616,61 @@ index($0, ph) {
   }
   if ($0 ~ /(^|[^A-Za-z])[Dd]id not fall([^A-Za-z]|$)/) q = 0
 }
-END { if (bad || !hits) exit 1; if (hits == 1 && q) exit 0; exit (old ? 5 : 4) }
+END {
+  if (bad || !hits) exit 1
+  if (nulltab) exit ((hits == 1 && hitrow && hcol && hlab && nn[htid] == 0) ? 0 : 4)
+  if (hits == 1 && q) exit 0; exit (old ? 5 : 4)
+}
 AWK
-# eff_close <outcome-present> <outcome-text> <root> <live|archive> <sok> <vd> <von> <ntok> <step-at-close> <vcf>
+# eff_removal_ok <rm-column> <root> -- prints a finding code, or nothing: the REMOVAL CLOSE of a `did not
+# fall` verdict (E1's header). <rm-column> is the entry awk's `@@S:<text>` / `@@A:<text>` list from the
+# `Removal catch search:` and `Removal absent:` lines. REMOVAL-TABLE: no search line, a search line that
+# does not carry exactly ONE citation, a citation not under docs/analysis/, one eff_cite_ok in `removal` mode refuses (the phrase must
+# hit exactly ONE line of the cited file, a non-header table row, in a table whose catch columns are null
+# on EVERY non-header row; the SAME resolver as the value citation, one flag), or a file with no `Source:`
+# line carrying a sha of 7-40 hex digits and a file range (`lines N-M` or `:N-M`). REMOVAL-PRESENT: an
+# `A` line (`<path> "phrase"`) whose phrase is still anywhere in the tree (arg 3 = 1 only). REMOVAL-NOT-SEEN: no
+# `A` line, an empty phrase, or (arg 3 = 1) a phrase no commit of the merge-base range touched in that path
+# (`git log -S`), which is what a typo or an invented artefact looks like. Arg 3 is 0 under the archive
+# rule or for an unchanged entry: shape only. The history read is another event's record; a root
+# with no git history cannot close this way.
+eff_removal_ok() {
+  local _rest="$1" _it _ns=0 _na=0 _tab _cs _p _ph _a _full="${3:-1}" _lab="${4:-}" _mb="" _rng=""
+  if [ "$_full" = 1 ]; then
+    _mb="$(git -C "$2" merge-base origin/main HEAD 2>/dev/null)" || _mb=""
+    [ -z "$_mb" ] || _rng="${_mb}..HEAD"
+  fi
+  while [ -n "$_rest" ]; do
+    _it="${_rest%%@@*}"
+    if [ "$_rest" = "$_it" ]; then _rest=""; else _rest="${_rest#*@@}"; fi
+    case "$_it" in
+      S:*)
+        _ns=$((_ns + 1)); _a="${_it#S:}"
+        _cs="$(grep -oE "${CITE_LOC_ERE}${CITE_TAIL_ERE}" <<<"$_a")"
+        case "$_cs" in ""|*"
+"*) echo REMOVAL-TABLE; return ;; esac
+        _tab="${_cs%%:*}"
+        case "$_tab" in docs/analysis/*) ;; *) echo REMOVAL-TABLE; return ;; esac
+        eff_cite_ok "$_a" "$2" removal "$_lab" || { echo REMOVAL-TABLE; return; }
+        _srcok="$(grep -E '^Source:' "$2/$_tab" | grep -E '[0-9a-f]{7,40}' | grep -E '(lines? |:)[0-9]+-[0-9]+')"; [ -n "$_srcok" ] || { echo REMOVAL-TABLE; return; } ;;
+      A:*)
+        _na=$((_na + 1)); _a="${_it#A:}"
+        _p="$(sed -E 's/^[ `]*([^ `"]*).*$/\1/' <<<"$_a")"
+        _ph="${_a#*\"}"; _ph="${_ph%%\"*}"
+        [ -n "$_p" ] && [ -n "$_ph" ] && [ "$_ph" != "$_a" ] || { echo REMOVAL-NOT-SEEN; return; }
+        [ "$_full" = 1 ] || continue
+        if git -C "$2" grep -qF -e "$_ph" -- . ':(exclude)docs/backlog.md' ':(exclude)docs/backlog.archive.md' ':(exclude)docs/analysis/' ':(exclude)CHANGELOG.md' 2>/dev/null; then echo REMOVAL-PRESENT; return; fi
+        if [ -n "$_rng" ]; then
+          [ -n "$(git -C "$2" log -S"$_ph" --oneline -1 "$_rng" -- "$_p" 2>/dev/null)" ] || { echo REMOVAL-NOT-SEEN; return; }
+        else
+          [ -n "$(git -C "$2" log -S"$_ph" --oneline -1 -- "$_p" 2>/dev/null)" ] || { echo REMOVAL-NOT-SEEN; return; }
+        fi ;;
+    esac
+  done
+  [ "$_ns" -ge 1 ] || { echo REMOVAL-TABLE; return; }
+  [ "$_na" -ge 1 ] || echo REMOVAL-NOT-SEEN
+}
+# eff_close <outcome-present> <outcome-text> <root> <live|archive> <sok> <vd> <von> <ntok> <step-at-close> <vcf> <rm>
 #   -> a finding code, or nothing. Arguments 5-8 and 10 are the entry awk's columns; 9 is 1 when the
 #   entry's step differs from, or is absent at, the merge-base (STEP-AT-CLOSE), 0 otherwise or when
 #   no merge-base was evaluated. <live|archive> is the RULE, not the file: eff_corpus passes `live`
@@ -1653,7 +1764,10 @@ eff_close() {
     [ "$7" = 1 ] || { echo OFF-STEP; return; }
     [ "$9" != 1 ] || { echo STEP-AT-CLOSE; return; }
     [ "${10}" != 1 ] || { echo VERDICT-CONFLICT; return; }
-    if [ "$6" = dnf ]; then
+    if [ "$6" = dnf ] && [ "${11:--}" != - ]; then
+      if eff_cite_ok "$2" "$3" live; then echo REMOVED-CAUGHT; return; fi
+      eff_removal_ok "${11}" "$3" "${12:-1}" "${13:-}"
+    elif [ "$6" = dnf ]; then
       eff_cite_ok "$2" "$3" live
       case $? in 0) ;; 2) echo VALUE-NULL ;; *) echo NO-VALUE-CITATION ;; esac
     else
@@ -1663,7 +1777,7 @@ eff_close() {
     return
   fi
   case "$6" in
-    dnf) eff_cite_ok "$2" "$3" archive || echo NO-VALUE-CITATION; return ;;
+    dnf) if [ "${11:--}" != - ]; then eff_removal_ok "${11}" "$3" 0 "${13:-}"; else eff_cite_ok "$2" "$3" archive || echo NO-VALUE-CITATION; fi; return ;;
     fell) return ;;
   esac
   case "$2" in
@@ -1680,14 +1794,17 @@ eff_close() {
 # Under `archive`, <added-labels-file> names the archive entries ADDED since the merge-base, and
 # each of those is closed by the LIVE rules (eff_close's `live`); the rest keep the archive rule.
 eff_corpus() {
-  local _l _t _a _r _n _ld _on _bs _st _mv _sok _vd _von _ntok _vcf _tg _mt _oc _code _sac _rule _chg="" _add="" _pop=0 _ns=0 _ent=0 _fadd=0 _alive=0 _mvc=""
+  local _l _t _a _r _n _ld _on _bs _st _mv _sok _vd _von _ntok _vcf _tg _mt _rm _oc _code _sac _rule _chg="" _add="" _pop=0 _ns=0 _ent=0 _fadd=0 _alive=0 _mvc="" _rmc="" _rmhave=0 _rmf
   [ -n "${4:-}" ] && [ -f "$4.mvchg" ] && _mvc="$(cat "$4.mvchg")"
+  # The removal close's FULL check set (presence, history) is judged only on an entry whose
+  # `Removal` lines were added or changed since the merge-base (.rmchg); no set, every live-rule entry.
+  [ -n "${4:-}" ] && [ -f "$4.rmchg" ] && { _rmc="$(cat "$4.rmchg")"; _rmhave=1; }
   # STEP-AT-CLOSE's set, read ONCE (no fork per entry): the labels eff_added_labels found whose
   # step differs from, or is absent at, the merge-base. No added-labels file, no set: not evaluated.
   [ -n "${4:-}" ] && [ -f "$4.stepchg" ] && _chg="$(cat "$4.stepchg")"
   # The archive's added set, read ONCE for the same reason.
   [ "$3" = archive ] && [ -n "${4:-}" ] && [ -f "$4" ] && _add="$(cat "$4")"
-  while IFS="$(printf '\t')" read -r _l _t _a _r _n _ld _on _bs _st _mv _sok _vd _von _ntok _vcf _tg _mt _oc; do
+  while IFS="$(printf '\t')" read -r _l _t _a _r _n _ld _on _bs _st _mv _sok _vd _von _ntok _vcf _tg _mt _rm _oc; do
     [ -n "$_l" ] || continue
     _ent=$((_ent + 1))
     if [ "$3" = "live" ]; then
@@ -1707,7 +1824,7 @@ $_l
 "*) printf 'F-TARGET\t%s\n' "$_l" ;; esac
       fi
     fi
-    if [ "$_ld" = "1" ] && { [ "$_t" = "1" ] || [ "$_on" = "1" ]; }; then
+    if [ "$_ld" = "1" ] && [ "$_t" = "1" ]; then
       _pop=$((_pop + 1))
       _sac=0
       case "
@@ -1721,7 +1838,15 @@ $_add
 " in *"
 $_l
 "*) _rule=live; _alive=$((_alive + 1)) ;; esac
-      _code="$(eff_close "$_on" "$_oc" "$2" "$_rule" "$_sok" "$_vd" "$_von" "$_ntok" "$_sac" "$_vcf")"
+      _rmf=1
+      if [ "$_rmhave" = 1 ]; then
+        case "
+$_rmc
+" in *"
+$_l
+"*) ;; *) _rmf=0 ;; esac
+      fi
+      _code="$(eff_close "$_on" "$_oc" "$2" "$_rule" "$_sok" "$_vd" "$_von" "$_ntok" "$_sac" "$_vcf" "$_rm" "$_rmf" "$_l")"
       if [ -n "$_code" ]; then printf '%s\t%s\n' "$_code" "$_l"
       elif ! eff_names_sprint "$_oc"; then _ns=$((_ns + 1)); fi
     fi
@@ -1754,7 +1879,8 @@ eff_added_labels() { # eff_added_labels <ledger> <root> <out-file> [<step-base-n
          || { _sb="$3.sbent"; git -C "$2" show "${_base}:${_x}" | awk -f "$EFFAWK" | cat - "$3.bent" > "$_sb"; }; } \
     && awk -F'\t' 'NR == FNR { s[$1] = $9; next } !($1 in s) || s[$1] == "-" || s[$1] != $9 { print $1 }' "$_sb" "$3.tent" > "$3.stepchg" \
     && awk -F'\t' 'NR == FNR { s[$1] = $17; next } !($1 in s) || s[$1] != $17 { print $1 }' "$3.bent" "$3.tent" > "$3.mvchg" \
-    || { echo "$(me): FAIL -- could not derive the entries added since merge-base ${_base}; refusing rather than judging the filing shape against an empty set." >&2; rm -f "$3" "$3.stepchg" "$3.mvchg"; return 2; }
+    && awk -F'\t' 'NR == FNR { s[$1] = $18; next } !($1 in s) || s[$1] != $18 { print $1 }' "$_sb" "$3.tent" > "$3.rmchg" \
+    || { echo "$(me): FAIL -- could not derive the entries added since merge-base ${_base}; refusing rather than judging the filing shape against an empty set." >&2; rm -f "$3" "$3.stepchg" "$3.mvchg" "$3.rmchg"; return 2; }
   # CITE1 reads the base and the ledger's root-relative path from here (and the base ledger from
   # $3.blob): the one merge-base derivation, carried out of this subshell by file.
   printf '%s %s\n' "$_base" "$_rel" > "$3.base"
@@ -1896,7 +2022,7 @@ FNR == 1 { cur = ""; inoc = 0 }
   if (inoc && $0 ~ /^[ \t]*$/) inoc = 0
   ev = inoc
   if ($0 ~ /\*\*(LANDED|PARTIAL) \(v/ || index($0, "Failure caught:")) ev = 1
-  if (index($0, "Outcome measured:")) { ev = 1; inoc = 1 }
+  if ($0 ~ /^(<br>)?(\*\*)?Outcome measured:/) { ev = 1; inoc = 1 }
   if (ev && $0 !~ /^[ \t]*verify:/) { ne++; EL[ne] = cur; ET[ne] = $0; EN[ne] = FNR; EF[ne] = (FILENAME == TL ? LREL : AREL) }
 }
 END {

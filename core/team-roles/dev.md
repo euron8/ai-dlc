@@ -305,11 +305,6 @@ project that replaces that section does not replace this one.
   worktree: the exact invocation and its working directory, or `none` with the
   reason. A part QA runs this setup before replaying any mutation. Write it as
   a column-0 `Dependency setup:` line, `none, <reason>` or the invocation.
-- **The four evidence sections at level 2**: `## Production Integrity Tests`,
-  `## Smoke Test Updates`, `## Rename Verification`, and
-  `## Strategy Test IDs`, each written as a `## ` heading, never `### ` or
-  `# `. The lead writes the headings at authoring
-  (`stories-test-strategy.md`, Pre-Flight Checklist item (c)).
 - **Every `## Strategy Test IDs` row resolved.** Fill `Kind` and
   `Resolves to` for every row, one per case letter. A `test` row names the
   collectable node id, and that node is on disk in this commit. A case letter
@@ -345,6 +340,12 @@ project that replaces that section does not replace this one.
   that runs the suite for you writes this form; a hand-written summary
   follows it exactly. A full-log capture is still accepted. A capture whose
   first 25 lines lack the `$ ` line or the `head:` line refuses the handoff.
+- **A story whose diff touches the smoke surface lists its smoke tests under a
+  level-2 `## Smoke Test Updates` heading.** The surface is derived from the
+  diff against the project's `docs/smoke-surface.txt`; the section lists each
+  smoke test file the story added, modified or removed as a backticked
+  repo-relative path, one per token (`tests/smoke/test_x.py`). The validator
+  reads the list only from that level-2 heading.
 - **The handoff check is your LAST action.** After your final commit, run
   `scripts/ai-dlc/validate-handoff-evidence.sh <story-file> <base> HEAD` with the
   story base the lead gave you and `HEAD` as the frozen sha: the same arms the

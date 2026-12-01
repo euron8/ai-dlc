@@ -37,7 +37,7 @@ review enumerates every literal and threshold the re-bound value flows into, pri
 under the old binding and under the new one, in the unit it is compared against, and records
 `old -> new` for each. A literal the diff does not touch is in scope for exactly that reason:
 its value moved and its text did not. A mutation that proves the rebind line is exercised does
-not price what the rebind fed. `stories-test-strategy.md` `## Rename Verification` owns finding
+not price what the rebind fed. `stories-test-strategy.md` `### Rename Verification` owns finding
 a rename's references, and this classification owns pricing a re-target.
 
 An unpriced keyed literal is **Important** at minimum. When the price under the new binding

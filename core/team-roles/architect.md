@@ -119,7 +119,7 @@ an `awk` program that runs only a `BEGIN` block, is not a derivation. The senten
 fence states the arithmetic and records `old -> new` for each literal, in the unit it is
 compared against. A literal the diff does not touch is in scope for exactly that reason: its
 value moves and its text does not. A rebind that keys no literal says so, with the command that
-showed it. `stories-test-strategy.md` `## Rename Verification` owns finding a rename's
+showed it. `stories-test-strategy.md` `### Rename Verification` owns finding a rename's
 references, and this contract owns pricing a re-target.
 
 **An ADR probe keyed on a literal this repository writes cites its producer.** An ADR

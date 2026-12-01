@@ -355,8 +355,7 @@ Test IDs cell, `status-not-review` for a story whose status at the frozen SHA
 is not `review`, `status-yaml-mismatch` for a story whose status disagrees
 with its row in the implementation view of sprint-status.yaml, `status-missing`
 for a committed story with no status, `story-untracked` for a story file not
-committed at the frozen SHA, `heading-demoted` for an evidence heading
-written only below or above `## `, `full-collection-missing` and
+committed at the frozen SHA, `full-collection-missing` and
 `dependency-setup-missing` for a story with no column-0 `Full-collection run:`
 or `Dependency setup:` line, `full-collection-none` for a `none` whose
 `<base>..<frozen-sha>` diff is not record-only, printing the changed-path count

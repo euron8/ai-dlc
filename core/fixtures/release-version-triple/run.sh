@@ -698,7 +698,7 @@ g_a="$(git rev-parse ma)"; g_b="$(git rev-parse mb)"
 g_rel() { # <branch> <BL-1 tail> -> a release commit off the base naming both members
   git checkout -q -b "$1" "$g_base" || exit 2
   printf '0.2.0\n' > VERSION
-  printf '# Changelog\n\n## [0.2.0] - 2026-01-02\n\n- the bundle\n\n## [0.1.0] - 2026-01-01\n\n- base\n' > CHANGELOG.md
+  printf '# Changelog\n\n## [0.2.0] - 2026-01-02\n\n### A (fx)\n\n- the bundle\n\n### B (fx)\n\n- the bundle\n\n## [0.1.0] - 2026-01-01\n\n- base\n' > CHANGELOG.md
   printf '# Backlog\n\n## BL-1 — one\n\nverify: manual\n\n%s\n' "$2" > docs/backlog.md
   git commit -q -am "0.2.0 — fixture bundle
 

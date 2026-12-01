@@ -192,8 +192,8 @@
 #
 # A FIFTH JOIN, ON WHAT A BUNDLE'S INTEGRATOR REBUILT.
 #
-#   G. A bundle release (a subject opening `x.y.z ` and carrying `bundle`, or any message
-#      with a `Members` paragraph) names each member commit as the first object name on a
+#   G. A bundle release (a release commit whose diff adds two or more `### ` sections to
+#      CHANGELOG.md; the subject's wording and a `Members` paragraph do not select) names each member commit as the first object name on a
 #      `- ` line of that paragraph, and its docs/backlog.md, docs/backlog.archive.md and
 #      CHANGELOG.md are compared, section by section, against the base (the release's
 #      parent) and each member (against its own parent). A section runs from one `## `
@@ -672,8 +672,8 @@ fi
 # G. A BUNDLE'S LEDGER SECTIONS ARE ITS MEMBERS' BYTES.
 #
 # See the header for the rule set and the measured false-positive set. Evaluated over the same
-# commit list as A and B, and only on a commit whose subject names a bundle or whose message
-# carries a `Members` paragraph: a push carrying neither pays one `git log`.
+# commit list as A and B, and only on a commit whose diff adds two or more `### ` sections to
+# CHANGELOG.md: a push carrying none pays one `git log -p` limited to CHANGELOG.md.
 # ---------------------------------------------------------------------------
 ledger_members_of() { # one message on stdin -> the first object name on each `- ` line of its Members paragraph
   LC_ALL=C awk '
@@ -873,7 +873,12 @@ ledger_check() { # <repo-dir> <release sha> <message> -> `G FAIL|G NOTE|G STAT .
   subj="${msg%%$'\n'*}"
   ms="$(printf '%s\n' "$msg" | ledger_members_of)"
   if [ -z "$ms" ]; then
-    ledger_is_bundle "$subj" && echo "G FAIL - the subject names a bundle and no Members paragraph names a member commit"
+    if ledger_is_bundle "$subj"; then
+      echo "G FAIL - the subject names a bundle and no Members paragraph names a member commit"
+    else
+      echo "G NOTE - the release adds two or more CHANGELOG sections and no Members paragraph names a member commit, so no member is compared"
+      echo "G STAT 0 0 0 1 0 0 0"
+    fi
     return 0
   fi
   cnt="$(printf '%s\n' "$ms" | grep -c .)"
@@ -947,12 +952,11 @@ arm_g() {
 ledger_fail=0
 arm_g_ran=0
 arm_g_why=""
-local rec sha msg cands="" out all="" nl=$'\n'
-while IFS= read -r -d '' rec || [ -n "$rec" ]; do
-  sha="${rec%%$'\n'*}"; msg="${rec#*$'\n'}"
-  ledger_is_bundle "${msg%%$'\n'*}" && { cands="$cands $sha"; continue; }
-  case "$nl$msg" in *"${nl}Members"*) cands="$cands $sha" ;; esac
-done < <(git log -z --no-walk=unsorted --format='%H%n%B' $COMMITS 2>/dev/null)
+local sha msg cands="" out all=""
+# A release is a bundle by its own diff: it adds two or more `### ` sections to CHANGELOG.md, one per member.
+# Neither the word in the subject nor a Members paragraph selects a release.
+cands="$(git log --no-walk=unsorted --format='REL %H' -p -U0 $COMMITS -- CHANGELOG.md 2>/dev/null \
+  | LC_ALL=C awk '/^REL /{s=$2} /^\+### /{c[s]++} END{for(s in c) if(c[s]>=2) print s}')"
 if [ -z "$cands" ]; then
   arm_g_why="none"
   return 0

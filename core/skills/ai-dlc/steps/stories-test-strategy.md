@@ -325,42 +325,35 @@ AC unimplementable as written → fix the AC or add a setup story.
 referenced in story dispatch plans, verify the file exists on disk.
 Missing role/step file = dispatch will fail silently.
 
-**(c) Evidence-section scaffold.** The story template is BMAD's and emits none
-of the sections the gates read, so every story file this step creates MUST
-carry these four headings, added by the lead at authoring, each empty until
-the dev fills it:
+### Strategy Test IDs Table
 
-- `## Production Integrity Tests` — read by gate-validation Check 6.
-- `## Smoke Test Updates` — read by gate-validation Check 11's smoke clause
-  and by QA's Validation Checklist. Its surface is `gate-validation.md` Check 11, **Smoke surface.**
-  The section is derived from the story's diff against the consumer's `docs/smoke-surface.txt`, never by grepping one smoke script,
-  and it lists each smoke test file the story adds, modifies or removes as a backticked repo-relative path.
-- `## Rename Verification` — for a story that renames or RE-POINTS an
-  identifier, constant or path. It carries `git grep -n <old name>` and
-  `git grep -n <new name>` over the whole repository, every hit with a
-  disposition, and a control: one identifier the same command must find,
-  with its non-zero count. A re-point story's consumer list is this
-  output, never a list recalled from the diff. A story that renames and
-  re-points nothing writes `not a rename` under the heading. A rename of a
-  test node re-binds every `## Strategy Test IDs` cell naming the old node,
-  across all story files, not only this story's; a fix that renames one
-  at sprint-review owes the same re-bind.
-- `## Strategy Test IDs` — the table below, one row per strategy test id
-  that names this story, and one row per case letter when the strategy
-  row lists lettered cases `(a)`, `(b)`, …:
+Each story file carries a `## Strategy Test IDs` table, one row per strategy test id
+that names the story, and one row per case letter when the strategy row lists
+lettered cases `(a)`, `(b)`, …:
 
-  | Strategy id | Case | Kind | Resolves to |
-  |---|---|---|---|
+| Strategy id | Case | Kind | Resolves to |
+|---|---|---|---|
 
-  `Kind` is exactly one of `test`, `predicate`, `deploy-time`;
-  `bash scripts/ai-dlc/strategy-self-check.sh --handoff --story <that story file>` refuses any other value in that story alone. A `test`
-  row's `Resolves to` is the collectable test node id
-  (`<path>::<test name>`); a `predicate` row's is the shell predicate that
-  discharges it; a `deploy-time` row's is the deploy-validate step and the
-  probe that discharges it. `Case` is the letter, or `-` for an id with no
-  lettered cases. The lead writes the first two columns at Step 5; the dev
-  writes the last two before QA handoff. A case letter with no row, or a
-  `test` row whose node is not on disk, fails gate-validation Check 21.
+`Kind` is exactly one of `test`, `predicate`, `deploy-time`;
+`bash scripts/ai-dlc/strategy-self-check.sh --handoff --story <that story file>` refuses any other value in that story alone. A `test`
+row's `Resolves to` is the collectable test node id
+(`<path>::<test name>`); a `predicate` row's is the shell predicate that
+discharges it; a `deploy-time` row's is the deploy-validate step and the
+probe that discharges it. `Case` is the letter, or `-` for an id with no
+lettered cases. The lead writes the first two columns at Step 5; the dev
+writes the last two before QA handoff. A case letter with no row, or a
+`test` row whose node is not on disk, fails gate-validation Check 21.
+
+### Rename Verification
+
+A story that renames or RE-POINTS an identifier, constant or path enumerates
+its references with `git grep -n <old name>` and `git grep -n <new name>` over
+the whole repository, every hit with a disposition, and a control: one
+identifier the same command must find, with its non-zero count. A re-point
+story's consumer list is this output, never a list recalled from the diff. A
+rename of a test node re-binds every `## Strategy Test IDs` cell naming the old node,
+across all story files, not only this story's; a fix that renames one
+at sprint-review owes the same re-bind.
 
 ### Story-AC Out-of-Scope Declaration Rule
 
@@ -801,7 +794,7 @@ strategy.
    **Bind every strategy case to a story row.** Run
    `bash scripts/ai-dlc/strategy-rows.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --bind`,
    adding `--letters <story id>:AC<label>=<k>` for an acceptance criterion whose text names a case it does not letter. It writes each story's
-   `## Strategy Test IDs` table (Pre-Flight Checklist item (c)) from the acceptance criteria: the id `ST<N>-<epic>.<story>-AC<label>`, and
+   `## Strategy Test IDs` table (the Strategy Test IDs Table section above) from the acceptance criteria: the id `ST<N>-<epic>.<story>-AC<label>`, and
    one row per lettered case, `Kind` and `Resolves to` left empty for the dev, who fills them before QA handoff; an
    empty cell or a `test` node that does not resolve is refused by
    `scripts/ai-dlc/validate-handoff-evidence.sh --strategy` before gate 1
