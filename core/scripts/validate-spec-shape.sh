@@ -22,7 +22,8 @@
 #   Deeper items join the item above; a non-blank line with no list marker is a wrapped continuation and
 #   joins the item above; a 2-space item with no bold field label ends the field.
 #   A fenced line is never structure: a line whose stripped text starts with 3 or more backticks or
-#   tildes opens a fence, which closes only on a line of the same character with nothing after it; the
+#   tildes opens a fence, which closes only on a line holding nothing but a run of the same character at
+#   least as long as the opener's (CommonMark: a shorter run inside a longer fence is body text); the
 #   opener, the body and the closer match no heading, block, field or item pattern. A fence still open at
 #   the end of the file is a refusal (exit 2) naming its opening line.
 #
@@ -84,17 +85,17 @@ FENCE_OPEN = re.compile(r"^(`{3,}|~{3,})")
 # The one fence mask: fenced[i] is True for a fence's opener, body and closer. Every structural pattern
 # below and S5 read it; none tracks a fence of its own.
 fenced = [False] * len(lines)
-fence_ch, fence_at = None, 0
+fence_ch, fence_len, fence_at = None, 0, 0
 for i, l in enumerate(lines):
     st = l.strip()
     if fence_ch is None:
         fo = FENCE_OPEN.match(st)
         if fo:
-            fence_ch, fence_at = fo.group(1)[0], i + 1
+            fence_ch, fence_len, fence_at = fo.group(1)[0], len(fo.group(1)), i + 1
             fenced[i] = True
     else:
         fenced[i] = True
-        if len(st) >= 3 and st == fence_ch * len(st):
+        if len(st) >= fence_len and st == fence_ch * len(st):
             fence_ch = None
 if fence_ch is not None:
     print("ERROR: validate-spec-shape: %s: the code fence opened at line %d is never closed" % (path, fence_at))

@@ -748,6 +748,20 @@ def _merge_state_dir(vp):
     return os.path.dirname(os.path.dirname(os.path.abspath(vp)))
 
 
+def merge_seal_reads(parts, vp):
+    """merge_seal's four reads, in its order; none when merge_seal would read nothing."""
+    state = _merge_state_dir(vp)
+    try:
+        with open(os.path.join(state, "planning-artifacts", ".artifact-writes.jsonl"), "r", encoding="utf-8") as fh:
+            body = fh.read()
+    except OSError:
+        body = ""
+    if not SEAL_LIB or "content-seal" not in body:
+        return []
+    return [("--agent-ere",), ("--check", state) + tuple(parts), ("--row", state) + tuple(parts),
+            ("--first-tool-ts", state)]
+
+
 def merge_seal(parts, vp):
     """{part path: derived agent_id} for every part carrying a seal row; refuses on a broken seal."""
     global SEAL_AGENT_RE
@@ -767,18 +781,19 @@ def merge_seal(parts, vp):
         return {}
     if "content-seal" not in body:
         return {}
-    r = subprocess.run(["bash", SEAL_LIB, "--agent-ere"], capture_output=True, text=True)
+    _seal_prefetch(merge_seal_reads(parts, vp))
+    r = _seal("--agent-ere")
     if r.returncode != 0 or not r.stdout.strip():
         refuse(f"--merge: {SEAL_LIB} --agent-ere printed no agent-id grammar (exit {r.returncode}).")
     SEAL_AGENT_RE = re.compile(r.stdout.strip())
-    r = subprocess.run(["bash", SEAL_LIB, "--check", state] + list(parts), capture_output=True, text=True)
+    r = _seal("--check", state, *parts)
     if r.returncode == 1:
         lines = [l for l in r.stdout.splitlines() if l.strip()]
         refuse("--merge: " + "\n  REFUSED: --merge: ".join(lines))
     if r.returncode != 0:
         refuse(f"--merge: the content-seal check did not run (exit {r.returncode}): "
                f"{(r.stderr.strip().splitlines() or [''])[0]}")
-    r = subprocess.run(["bash", SEAL_LIB, "--row", state] + list(parts), capture_output=True, text=True)
+    r = _seal("--row", state, *parts)
     rows = r.stdout.splitlines()
     if r.returncode != 0 or len(rows) != len(parts):
         refuse(f"--merge: the content-seal rows for the parts could not be read (exit {r.returncode}).")
@@ -788,7 +803,7 @@ def merge_seal(parts, vp):
     # time: a part with no seal row whose nonce is AFTER that row was written while the recorder was
     # running, so its Write would have left a row -- it was written through Bash. A gate whose nonce
     # predates the first seal still merges.
-    r = subprocess.run(["bash", SEAL_LIB, "--first-tool-ts", state], capture_output=True, text=True)
+    r = _seal("--first-tool-ts", state)
     if r.returncode != 0:
         refuse(f"--merge: content-seal.sh --first-tool-ts did not run (exit {r.returncode}): "
                f"{(r.stderr.strip().splitlines() or [''])[0]}")
@@ -1079,8 +1094,105 @@ def _sha_file(p):
     return h.hexdigest()
 
 
+# ONE content-seal.sh START PER RUN OF READS. A read answer is cached by its exact argv until this program next
+# writes (`_seal_forget`: write_once, the merged verdict, its --record), so a repeated read costs no start, and
+# `_seal_prefetch` answers the reads a step is about to make in one `--batch` start. A write mode is never cached.
+_SEAL_READ = ("--check", "--row", "--last-tool-row", "--program-row", "--first-tool-ts", "--agent-ere")
+_SEAL_CACHE = {}
+
+
+def _seal_forget():
+    _SEAL_CACHE.clear()
+
+
 def _seal(*args):
-    return subprocess.run(["bash", SEAL_LIB] + list(args), capture_output=True, text=True)
+    k = tuple(args)
+    if k in _SEAL_CACHE:
+        return _SEAL_CACHE[k]
+    r = subprocess.run(["bash", SEAL_LIB] + list(args), capture_output=True, text=True)
+    if args and args[0] in _SEAL_READ:
+        _SEAL_CACHE[k] = r
+    else:
+        _seal_forget()
+    return r
+
+
+def _seal_prefetch(reqs):
+    """Answer several READ calls in one `content-seal.sh --batch` start and cache them for _seal. A caller passes
+    first a read it is about to make anyway, so a prefetch never adds a start. A request the batch cannot frame (an
+    empty, `-`, newline or US argument) is left to run alone; an answer that does not parse is not cached, and every
+    call then runs alone as it did before the batch existed."""
+    todo = []
+    for a in reqs:
+        k = tuple(a)
+        if (not k or k[0] not in _SEAL_READ or k in _SEAL_CACHE or k in todo
+                or not all(x and x != "-" and "\n" not in x and "\x1f" not in x for x in k)):
+            continue
+        todo.append(k)
+    if not SEAL_LIB or len(todo) < 2:
+        return
+    b = subprocess.run(["bash", SEAL_LIB, "--batch"], input="".join("\x1f".join(k) + "\n" for k in todo),
+                       capture_output=True, text=True)
+    if b.returncode != 0:
+        return
+    res, o, e = [], [], []
+    for line in b.stdout.split("\n")[:-1] if b.stdout.endswith("\n") else [None]:
+        if line is None:
+            return
+        tag, rest = line[:1], line[1:]
+        if tag == "o" and not e:
+            o.append(rest)
+        elif tag == "e":
+            e.append(rest)
+        elif tag == "r" and rest.isdigit():
+            res.append((int(rest), "".join(x + "\n" for x in o), "".join(x + "\n" for x in e)))
+            o, e = [], []
+        else:
+            return
+    if len(res) != len(todo) or o or e:
+        return
+    for k, (rc, so, se) in zip(todo, res):
+        _SEAL_CACHE[k] = subprocess.CompletedProcess(["bash", SEAL_LIB] + list(k), rc, so, se)
+
+
+def origin_reads(gd, state, origin):
+    """The seal reads _origin_load makes for one origin pass: its verdict's attestation, its parts' --check and --row."""
+    vp = os.path.join(gd, origin + ".verdict.json")
+    reqs = [("--program-row", state, ACT_VERDICT, vp)] if os.path.isfile(vp) else []
+    ps = origin_parts(gd, origin)
+    return reqs + ([("--check", state) + tuple(ps), ("--row", state) + tuple(ps)] if ps else [])
+
+
+def carry_reads(gd, state, nonce, origins):
+    """The seal reads a carry record leads to: its own attestation first, then each origin's merge-subjects
+    attestation and, with `origins`, origin_reads. The record is read here only to name its origins; load_carry
+    still decides whether it is attested."""
+    p = os.path.join(gd, nonce + ".carry.tsv")
+    reqs = [("--program-row", state, ACT_CARRY, p)]
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return reqs
+    seen = []
+    for line in text.split("\n"):
+        f = line.split("\t")
+        if len(f) == 3 and f[1] and f[1] not in seen:
+            seen.append(f[1])
+    for o in seen:
+        om = os.path.join(gd, o + ".merge-subjects.tsv")
+        if os.path.isfile(om):
+            reqs.append(("--program-row", state, ACT_MERGE_SUBJECTS, om))
+        if origins:
+            reqs += origin_reads(gd, state, o)
+    return reqs
+
+
+def carry_prefetch(gd, state, nonce, origins, more=()):
+    """Prefetch carry_reads (and `more`) when load_carry is about to attest the record, which is a start it makes anyway."""
+    p = os.path.join(gd, nonce + ".carry.tsv")
+    if SEAL_LIB and p not in _CARRY_MEMO and os.path.isfile(p):
+        _seal_prefetch(carry_reads(gd, state, nonce, origins) + list(more))
 
 
 def seal_attested(state, name, path):
@@ -1351,6 +1463,7 @@ def write_once(path, text, state, actor_name, fail, code):
         fail(f"{code}: {path} cannot be created ({exc}).")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(text)
+    _seal_forget()
     if SEAL_LIB:
         r = _seal("--record-expect", state, "program:" + actor_name,
                   hashlib.sha256(text.encode("utf-8")).hexdigest(), path)
@@ -1588,6 +1701,10 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
     ptsv = os.path.join(gd, prior + ".subjects.tsv")
     pmerge = os.path.join(gd, prior + ".merge-subjects.tsv")
     if cand:
+        if os.path.isfile(ptsv):    # the ptsv attestation below is a start this step makes anyway
+            _seal_prefetch([("--program-row", state, ACT_SUBJECTS, ptsv)]
+                           + ([("--program-row", state, ACT_MERGE_SUBJECTS, pmerge)] if os.path.isfile(pmerge) else [])
+                           + origin_reads(gd, state, prior))
         if not seal_attested(state, ACT_SUBJECTS, ptsv) or not os.path.isfile(ptsv):
             plevel = "CARRY-SUBJECTS-UNATTESTED"
         elif not seal_attested(state, ACT_MERGE_SUBJECTS, pmerge) or not os.path.isfile(pmerge):
@@ -1648,6 +1765,7 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
 
 def carried_envelope_ok(gd, state, nonce, gt, V_carried, E, schema_path, map_path, fail):
     """Re-hash every carried check now; returns {check: origin}. Used by --merge and by the adjudicate mode."""
+    carry_prefetch(gd, state, nonce, False)
     carry = load_carry(gd, state, nonce, fail)
     if carry is None:
         fail(f"CARRY-UNATTESTED: the verdict names carried checks and {nonce}.carry.tsv is absent.")
@@ -1941,6 +2059,7 @@ def main():
             refuse(f"--merge: the directory of {verdict_path} does not exist.")
         gdm = os.path.dirname(os.path.abspath(verdict_path))
         stm = _merge_state_dir(verdict_path)
+        carry_prefetch(gdm, stm, mnonce, True, merge_seal_reads(merge_parts, verdict_path))
         carry = load_carry(gdm, stm, mnonce, lambda m: refuse(f"--merge: {m}")) or {}
         if carry and (not set(carry) <= set(E) or set(carry) & NEVER_CARRY):
             refuse("--merge: CARRY-NOT-EXPECTED: carry record names check(s) outside the escalated set, or never carried.")
@@ -2031,6 +2150,7 @@ def main():
             refuse(f"--merge: cannot create {verdict_path} ({exc}).")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(merged, indent=2) + "\n")
+        _seal_forget()
         # The program's own seal row, RECORD-ONLY: the verdict is outside the sealed set and bound by its
         # .verdict-writes.jsonl row alone (content-seal.sh, PROGRAM ROWS). A failed append changes no
         # outcome.
@@ -2039,6 +2159,7 @@ def main():
                                "program:validate-gate-adjudication", verdict_path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
                 sys.stderr.write(f"NOTE: the program seal row for {verdict_path} was not appended\n")
+            _seal_forget()
         write_merge_subjects(gdm, stm, mnonce, gate_type, E, schema_path, map_path)
         print(f"VALIDATE-GATE-ADJUDICATION: MERGED ({verdict_path}, {pn} part(s), "
               f"{len(E)} escalated check(s) for {gate_type})")

@@ -540,6 +540,18 @@ names a review file outside the frozen worktree, a change that is no review reco
 the lead corrects the named cause, re-runs the same call, and runs a printed `next:` line by hand only when the program
 printed it instead of starting.
 
+**A void freeze at persist.** `PERSIST-REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)` means the
+frozen worktree's HEAD is neither the gate-2 plan's `sha:` nor a chain past it that changes only the sprint's review and
+test records, the sprint-status copies, the dev deliverable and dev reports, gate repair records, the docs gate 3's Check 7
+reads (`validate-gate3-tables.sh 7-reads`) and the story file outside its
+Acceptance Criteria section and its front-matter list of deferred ACs, or the QA record reviewed another sha: the tree holds a change QA never
+judged. Nothing is committed, gate 3 does not start, and the story's own `next:` line is not printed. The lead
+answers it with the freeze's re-pin and re-dispatch (the worktree gate-verification freeze below) as the NEXT gate-2
+pass, `gate-transition.sh <story> 2 --pass <K+1> <flags>`; never by re-running the same call, by running a `next:` line
+by hand, or by `merge-review-shards.sh --next-gate3 <N>` without `--transcript-dir`. A gate-3 remedy whose repair
+commits code or tests in the frozen worktree is answered the same way. `PERSIST-DEFERRED: <story> waiting for qa` also
+prints when the newest gate-1 pass sits at a sha past the gate-2 plan's: QA re-runs at that sha first.
+
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file
 or changes a code or test file on a line that is not blank, a comment or a

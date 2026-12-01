@@ -174,7 +174,9 @@ def build_argv(row, ctx, story=None):
         def sub(m):
             name = m.group(1)
             if name not in vals or vals[name] in (None, ""):
-                die(2, "gate-run: row %s: placeholder {%s} is unfilled; pass the flag that supplies it" % (row["id"], name))
+                if row.get("ext_entry"):
+                    die(2, "gate-run: row %s: placeholder {%s} is unfilled; fix the extension's GATE_ARM arm that names {%s}" % (row["id"], name, name))
+                die(2,"gate-run: row %s: placeholder {%s} is unfilled; pass the flag that supplies it" % (row["id"], name))
             if not ph_ok(name, vals[name]):
                 die(2, "gate-run: row %s: value for {%s} is outside its grammar: %r" % (row["id"], name, vals[name]))
             return vals[name]
@@ -262,9 +264,11 @@ def classify_legacy(out, rc, row, token):
 
 
 def parse_native(out, rc, row, declared, skips):
-    """GATE-ARM lines -> {id: (res, examined, evidence, msg)}; an id no row declares is exit 2."""
+    """GATE-ARM lines -> {id: (res, examined, evidence, msg)}; an id no row declares is exit 2 for a core
+    row, and a FAIL row for that check alone for an extension row (its script is the consumer's)."""
     got = {}
-    for l in out.split("\n"):
+    undeclared = None
+    for n, l in enumerate(out.split("\n"), 1):
         if not l.startswith("GATE-ARM "):
             continue
         t = l.split(None, 3)
@@ -273,7 +277,10 @@ def parse_native(out, rc, row, declared, skips):
         cid, res = t[1], t[2]
         rest = t[3] if len(t) > 3 else ""
         if cid not in declared:
-            die(2, "gate-run: %s emitted GATE-ARM for undeclared id %r" % (row["id"], cid))
+            if not row.get("ext_entry"):
+                die(2, "gate-run: %s emitted GATE-ARM for undeclared id %r" % (row["id"], cid))
+            undeclared = undeclared or (cid, n)
+            continue
         m = re.match(r"^examined=(\d+)\s*(.*)$", rest)
         if res not in ("PASS", "FAIL", "SKIP"):
             got[cid] = ("FAIL", "-", "-", "no-verdict")
@@ -299,6 +306,10 @@ def parse_native(out, rc, row, declared, skips):
     if rc != 0 and not any(v[0] == "FAIL" for v in got.values()):
         for cid in got:
             got[cid] = ("FAIL", "-", "-", "arm-error rc=%d" % rc)
+    if undeclared:
+        for cid in declared:
+            got[cid] = ("FAIL", "-", "-", "GATE_ARM script emitted GATE-ARM for undeclared id %r (output line %d); it may emit only %s" % (
+                undeclared[0], undeclared[1], ", ".join(declared)))
     return got
 
 
@@ -434,19 +445,27 @@ def cmd_arms(argv, root):
         return "%s:%d" % (os.path.relpath(path, root), n)
 
     # pass 1: validate every row's argv before running anything, so an unfilled placeholder is exit 2
+    # for a core row and that check's own FAIL row for an extension row (ext_bad)
     plans = {}
+    ext_bad = {}  # extension row id -> build_argv's refusal of its GATE_ARM arm
     for r in rows:
         if r["kind"] == "script" and r["arm"] != "@close":
-            if "pre-adoption" in r["skip"] and not r["arm"].startswith("validate-spec-adoption.sh") and pre_adoption(root, o["sprint"], preado):
-                plans[r["id"]] = None
-            elif uses_story(r):
-                plans[r["id"]] = [build_argv(r, ctx, s) for s in stories]
-            elif "{SERIES}" in r["arm"] and len(o["series"]) > 1:
-                plans[r["id"]] = [build_argv(r, dict(ctx, SERIES=x)) for x in o["series"]]
-            elif uses_stories(r) and not stories:
+            try:
+                if "pre-adoption" in r["skip"] and not r["arm"].startswith("validate-spec-adoption.sh") and pre_adoption(root, o["sprint"], preado):
+                    plans[r["id"]] = None
+                elif uses_story(r):
+                    plans[r["id"]] = [build_argv(r, ctx, s) for s in stories]
+                elif "{SERIES}" in r["arm"] and len(o["series"]) > 1:
+                    plans[r["id"]] = [build_argv(r, dict(ctx, SERIES=x)) for x in o["series"]]
+                elif uses_stories(r) and not stories:
+                    plans[r["id"]] = []
+                else:
+                    plans[r["id"]] = [build_argv(r, ctx)]
+            except Exit as e:
+                if not r.get("ext_entry") or e.code != 2:
+                    raise
+                ext_bad[r["id"]] = e.msg[len("gate-run: "):] if e.msg.startswith("gate-run: ") else e.msg
                 plans[r["id"]] = []
-            else:
-                plans[r["id"]] = [build_argv(r, ctx)]
     ext_missing = {}  # extension row id -> (script, machinery home) for a script absent from an existing home
     for r in rows:
         if r["kind"] == "script" and r["arm"] != "@close" and plans[r["id"]] is not None:
@@ -470,6 +489,9 @@ def cmd_arms(argv, root):
             results[rid] = eval_rule(root, r)
         elif r["kind"] == "script" and "pre-adoption" in r["skip"] and not r["arm"].startswith("validate-spec-adoption.sh") and pre_adoption(root, o["sprint"], preado):
             results[rid] = ("SKIP", "-", "reason=pre-adoption", preado["line"])
+        elif r["kind"] == "script" and rid in ext_bad:
+            results[rid] = ("FAIL", "-", "%s:%d" % (r["ext_entry"], r["arm_line"]),
+                            "GATE_ARM arm refused: %s" % ext_bad[rid])
         elif r["kind"] == "script" and rid in ext_missing:
             results[rid] = ("FAIL", "-", "%s:%d" % (r["ext_entry"], r["arm_line"]),
                             "GATE_ARM script %s is not in the consumer machinery home at %s" % ext_missing[rid])

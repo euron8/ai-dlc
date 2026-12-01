@@ -51699,3 +51699,52 @@ Provenance: batch 276, consumer filing `s325b-pcs.md` second entry; id allocated
 verify: manual
 
 
+## BL-1267 — one consumer extension check's defect decides other checks or the whole gate, and a carried PASS rests on unattested inputs
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/scripts/gate_run.py`, `core/scripts/gate-slice.sh`, `core/scripts/merge-review-shards.sh`, `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: a gate's result row for a check is decided only by that check's own inputs. One done condition: each item below either holds on a seeded probe world (proved once by hand to fail without the change) or is recorded as not built, with its reason.
+
+Work list:
+
+1. `gate_run.py:524-528`: a refused GATE_ARM line (`arm_error`) whose id equals a core row id overwrites that core row's verdict, with rc 1 and the wrong cause named. The armed path refuses the same collision at `:419-421`. Apply the same test to the refused path.
+2. `gate-slice.sh:345`, `:349`: an indented `<!-- GATE_TYPES` line does not match, so the GATE_ARM line under it is never read and the check becomes a PENDING lead row. Refuse it as `indented`, as `:356-357` already does for GATE_ARM.
+3. `gate_run.py:449-452` (pass 1) calls `script_cmd` for every extension row, and `:217-219` runs `die(2)` when one extension's script is missing, so the whole gate aborts. Make it a FAIL row for that check only.
+4. NOTE, premise unverified: `gate-slice --done 5`. Spans on main are 5 = `gate-validation.md` 631-753 and 5j = 754-766 (own anchor). Decide whether 5j needs section 5's text; if not, record it as not a defect.
+5. G tip NOTEs: (a) armed extension rows print before unarmed ones, whatever their order in the entry (`gate_run.py:531`: `order` lists `rows`, which holds the armed ones, before the unarmed extensions); (b) an armed id with a character outside `[A-Za-z0-9._-]` now dies at arms time, where before it was only lead-recorded (the id grammar of `gate-checkpoint.sh` record). (b) is unverified.
+6. N8 NOTEs: (3) an edit-and-revert through an unhooked write is cheaper than the seal: it is tamper evidence, not a trust root; (4) VERSION lookup order, VERSION then `.claude/.ai-dlc-version`; (5) a failed seal append leaves an unattested record file; (6) GM4 reads only a check's first gate type and does not reject 3a (3a is refused in code); (7) excluded derived operands are re-checked only at plan time, not at merge or close; (8) `_gate-procedures.md:299` tells the lead to run the shard commands "without `--nonce`" after a refusal, but the adjudicator runs them from `gate-adjudicator.md:51`, which always passes `--nonce`.
+7. N7 NOTEs, `merge-review-shards.sh`: (a) a merge GATE3-REFUSED prints no `next:` lines for other ready stories (remedy: `--next-gate3 N`, not stated in the prose); (b) GATE3-STARTED drops the other stories' lines until a close with `--transcript-dir`; (c) a nested repo under `docs/reviews` is committed as a gitlink, which freeze-check rejects; (d) persist runs before the busy check, so a re-run during an OPEN gate 3 can commit a record under the live gate; (e) `set -- $g3_l_` (`:969`) word-splits a path containing a space; (f) without `--transcript-dir`, only the usage text changed.
+
+Progress (batch 274, P2): item 6 only (items 1 to 5 are another cluster's, item 7 a third's). (3) accurate (the header says tamper evidence); (4) built: `gate_adjudication.py` `spec_inputs` hashes `VERSION` and `.claude/.ai-dlc-version`, each that exists; (5) accurate, fails safe (CARRY-UNATTESTED refusal); (6) first-type half accurate, 3a half built: `validate-gate-manifest.sh` GM4 refuses `carry_by_gate` on 3a, false-positive set empty (graph's and core's enforcement-map.yaml declare `carry_by_gate` only on checks 1, 20, 27 and 29); (7) NOT BUILT (a re-check at merge needs a design); (8) built: `_gate-procedures.md` and `gate-validation.md` keep `--nonce` on the shard commands and cite the CARRY-UNATTESTED refusal.
+
+**PARTIAL (v0.1311.0).** batch 274, cluster M, item 7 only (items 1 to 6 belong to other clusters). Built: (a) and (b) other stories' `next:` lines now print after GATE3-STARTED and after GATE3-REFUSED, and the close pop prints the story's own line on a refusal; (c) a status path ending in a slash, or a directory (a nested repo), is refused before the commit; (d) persist queues without committing when `gate-checkpoint.sh busy` names this story's own gate-3 nonce or is unreadable, and keeps today's order for another story's gate; (e) the NEXT-GATE3 fields are carried as values, so a path with a space reaches `gate-transition.sh` intact. (f) NOT A DEFECT: without `--transcript-dir` no new path is taken (`core/scripts/merge-review-shards.sh:200 "without it every line and exit above is unchanged"`). Receipt: the hand probe table in the release's commit message, each row proved once by hand to fail without the change. BL-868: no load-dependent test. The entry stays open on items 1 to 6.
+
+Step: gate-validation
+
+Related: BL-1266, BL-819, BL-1186 (owes N7 D3/D5). BL-868: zero tests depend on load; no probe for this entry may.
+
+Provenance: batch 273, close filing (rulings.log :285-286, :295, :328, :357, :380, :432, :484; G tip adversary, N8 owner, N7 owner ai-dlc-2c in the lead transcript); id allocated by lead ai-dlc-40.
+
+**PARTIAL (v0.1308.0).** Batch 274, cluster G. Items 1-3 are built, items 4 and 5 are recorded. Item 1: a refused GATE_ARM line whose id is a core row id exits 2 with the core-row message, as an armed one already did, instead of overwriting the core row's verdict. Item 2: an indented `<!-- GATE_TYPES` line is refused as `types-indented`, a FAIL row for that check at the gate types written on that line. Item 3: a missing extension script inside an existing machinery home makes that check alone a FAIL row; a missing machinery home or a missing core script still exits 2. Item 4 is NOT A DEFECT: Check 5j does need section 5's text (`core/skills/ai-dlc/steps/gate-validation.md:759 "Apply Check 5's"` applies its two clauses, at `:710-718`, `:719-746` and the Evidence clause `:747-752`), and that need is met inside 5j's own span, `core/skills/ai-dlc/steps/gate-validation.md:764 "Those two clauses live in section 5 above"` directing the section 5 read "also on a resume pass whose slice omits section 5 (`gate-slice.sh --done 5`)". Item 5 (a) is recorded, not built: armed extension rows print before unarmed ones (the `order` list in `gate_run.py`); entry order is not available downstream (`gate-slice.sh` sorts entries by path and ids within an entry, in its `sel = sorted(` line) and the order is presentation only. Item 5 (b) is verified, recorded, not built: an armed id outside `[A-Za-z0-9._-]` dies at `core/scripts/gate-checkpoint.sh:568 "is not a bare token"` via the `gck_run` die in `gate_run.py`; before arming, the lead's hand record hit the same `:568`, so arming moves the failure earlier; the die comes after `gck_run("open")` (`gck_run("open")` in `gate_run.py`), leaving an OPEN marker, and a re-run dies again, so it stays loud. The entry stays open on items 6 and 7. Owed: (1) no near-miss arm for item 1, an unarmed extension check whose id is a core id, expecting rc 0; (2) no arm pinning that an indented `<!-- GATE_TYPES` line is refused when no GATE_ARM follows it; (3) no fixture arm for the E14 widening in `validate-layer-entries.sh` or the stripped-line read in `validate-gate-manifest.sh`; (4) `build_argv` in `gate_run.py` exits 2 on an extension arm's bad placeholder and aborts every row; (5) `parse_native` in `gate_run.py` exits 2 when an extension script prints an undeclared GATE-ARM id and aborts every row.
+
+**LANDED (v0.1319.0).** Batch 276, cluster G. Owed (1)-(5) of the batch 274 G paragraph are built and item 6 (7) is recorded, which meets the entry's done condition.
+- **Owed (4):** an extension arm that `build_argv` refuses (an unfilled or out-of-grammar placeholder) is a FAIL row for that check alone (`core/scripts/gate_run.py` "ext_bad = {}", "GATE_ARM arm refused: %s"); a core row still exits 2.
+  - The FAIL text for an extension row's unfilled placeholder says to fix the extension's GATE_ARM arm ("fix the extension's GATE_ARM arm that names {%s}"), agreeing with its Gate Failure REMEDY; GXP1 pins it.
+  - The `core/scripts/gate-run.sh` exit-code header says exit 2 holds only for core rows ("a core row's unfilled placeholder or"; "on an extension row either is a FAIL row for that check, exit 1").
+- **Owed (5):** an extension script that prints a GATE-ARM line for an id it does not own is a FAIL row for that check alone, naming the id and its output line; a core row still exits 2.
+- **Arms in `core/fixtures/gate-transition/run.sh`:**
+  - GXP1/GXP2 and GXV1/GXV2: offender and core near-miss for (4) and (5).
+  - GXQ (Owed 1): an unarmed extension check whose id is a core id reads rc 0 with the core row's own verdict.
+  - GXD3 (Owed 2): an indented `<!-- GATE_TYPES` line with no GATE_ARM after it is refused as types-indented.
+  - GMTX/GMTO (Owed 3): `validate-gate-manifest.sh` reads an indented GATE_TYPES line, so GM2 judges its type.
+  - `core/fixtures/layer-qualifier-grain` pins E14's indented-marker read with a column-0 twin (Owed 3).
+  - Each arm was proved once by hand to fail with its subject reverted, and each near-miss to fail under the widening it guards.
+- **Item 6 (7) is NOT BUILT.**
+  - Derived operands under `carry_exclude` are dropped from the hash (`core/scripts/gate_adjudication.py` "files -= carry_excluded(root, sprint, fail)"). Their derivations are judged only by the plan-time validator run (CARRY-DERIVATIONS-FAIL).
+  - `carried_envelope_ok`, reached at `--merge` and at close, only re-hashes. A re-check there would run `validate-artifact-derivations.sh` over the plan's `.md` set, only when the `ops` map meets `carry_excluded`.
+  - It is not built because it adds a validator start per merge and per close read, against BL-1268 item 11. Also, `carry_exclude` is the pass's own run-written state, so a merge-time failure cannot yet be told apart from the pass's own writes.
+- **Result:** one extension check's bad arm or stray id no longer aborts or decides another check's row.
+- BL-868: no load-dependent arm. Item 7 is closed by v0.1311.0; nothing owed remains.
+
+verify: manual
+

@@ -4,7 +4,8 @@
 # Usage: validate-gate3-tables.sh <check> (--plan <g3 plan> | --story-file <p> --base <sha> --sha <sha>) [--root <repo>] [--sprint-status <path>]
 #                                 [--sprint <N|sN> --lead-root <dir>]
 #        validate-gate3-tables.sh 19m --review <file|none|multi-index>
-#   <check>  one of 4 7 8 10 19m
+#        validate-gate3-tables.sh 7-reads --story-file <p> --base <pin> --sha <head> [--root <repo>]
+#   <check>  one of 4 7 8 10 19m (or 7-reads, below)
 #   --plan   the gate-3 plan (reads `sha:`, `base:`, `story-file:`); sha is the frozen head. Check 19m refuses it (exit 2):
 #            a plan carries no review input.
 #   --root   the repo whose objects are read (default: the cwd's git toplevel). Checks 4, 8 and 10 make only git object
@@ -13,6 +14,11 @@
 #            highest code-review pass of the story's index form, worktree first) passed through gate-run.sh's {REVIEW}:
 #            the review file's path, `none` (no review file: SKIP no-review-file) or `multi-index` (files under more
 #            than one index form: SKIP multi-index, the judge decides). The file is read from disk.
+#   7-reads  not a check: prints, one per line, the worktree paths check 7 reads (the planning artifacts the story
+#            names at --base, docs/architecture.md, the PRD and every architecture doc under planning-artifacts/ at
+#            --sha), from the same code check 7 runs (c7_reads, fed the story at --base), and exits 0; exit 2 as check 7
+#            refuses or when the story is absent at --base. merge-review-shards.sh's freeze
+#            check (fz_diff) admits a change to exactly these paths, so a Check 7 docs repair past the pin is no VOID.
 #   --sprint, --lead-root  required by check 7, never defaulted (exit 2 without them). Check 7's arm C reads the lead
 #            checkout's WORKING TREE as files (its sprint-status.yaml is uncommitted lead state) through the sibling
 #            `sprint-status.sh list-stories --resolved --root <lead-root>`. Paths honour AI_DLC_STATE_DIR (default
@@ -46,10 +52,10 @@ while [ $# -gt 0 ]; do
     --sprint) a_sprint="${2:-}"; shift 2 ;;
     --lead-root) lead_root="${2:-}"; shift 2 ;;
     --review) a_review="${2:-}"; shift 2 ;;
-    *) echo "usage: $0 <4|7|8|10> (--plan <plan> | --story-file <p> --base <sha> --sha <sha>) [--root <repo>] [--sprint <N> --lead-root <dir>] | $0 19m --review <file|none|multi-index>" >&2; exit 2 ;;
+    *) echo "usage: $0 <4|7|8|10> (--plan <plan> | --story-file <p> --base <sha> --sha <sha>) [--root <repo>] [--sprint <N> --lead-root <dir>] | $0 19m --review <file|none|multi-index> | $0 7-reads --story-file <p> --base <pin> --sha <head> [--root <repo>]" >&2; exit 2 ;;
   esac
 done
-case "$check" in 4|7|8|10|19m) ;; *) echo "usage: $0 <4|7|8|10|19m> ..." >&2; exit 2 ;; esac
+case "$check" in 4|7|7-reads|8|10|19m) ;; *) echo "usage: $0 <4|7|7-reads|8|10|19m> ..." >&2; exit 2 ;; esac
 
 verdict() { # <PASS|FAIL|SKIP> <examined> <message> [<SKIP reason token | FAIL evidence path:line>]
   # GATE-ARM protocol: evidence is path:line (FAIL) or reason=<tok> (SKIP); only a PASS needs examined > 0.
@@ -173,6 +179,26 @@ awk '/^\+/ && !/^\+\+\+/' "$tmp/diff" > "$tmp/added"
 n_changed="$(grep -c . "$tmp/changed")" || n_changed=0
 sdir="${story%/*}"
 
+# c7_reads: check 7's worktree read set at the head, the ONE source for check 7 and for 7-reads. $tmp/r: the planning
+# artifacts the story names (itself excluded); $tmp/arch: the architecture docs present at the head.
+c7_reads() {
+  sd="${AI_DLC_STATE_DIR:-_bmad-output}"; pa="$sd/planning-artifacts"
+  pa_re="$(printf '%s' "$pa" | sed 's/\./\\./g')"
+  grep -oE "${pa_re}/[A-Za-z0-9_./-]+" "$tmp/story.head" | sed 's/[./]*$//' | awk '/\.[A-Za-z0-9]+$/' | sort -u > "$tmp/refs"
+  S="$story" awk '$0 != ENVIRON["S"]' "$tmp/refs" > "$tmp/r"
+  G ls-tree -r --name-only "$head_sha" -- docs/architecture.md "$pa/" \
+    | awk '{ b=$0; sub(/.*\//, "", b) } $0=="docs/architecture.md" || b=="ARCHITECTURE-SPINE.md" || b ~ /^architecture[A-Za-z0-9_.-]*\.md$/' > "$tmp/arch"
+}
+if [ "$check" = 7-reads ]; then
+  # The story's references are read at --base (the pin), never at --sha: a story edit past the pin is admitted outside
+  # its AC section, so references taken at the head would let that edit name what it admits.
+  G cat-file -e "${base_sha}:${story}" 2>/dev/null || { echo "REFUSED: story file $story absent at $base_sha" >&2; exit 2; }
+  G show "${base_sha}:${story}" > "$tmp/story.head"
+  c7_reads
+  { cat "$tmp/r" "$tmp/arch"; printf '%s\n' docs/architecture.md "$pa/prd.md"; } | sort -u
+  exit 0
+fi
+
 case "$check" in
 4)
   G ls-tree -r --name-only "$head_sha" -- "$sdir/" | awk '/\.md$/' > "$tmp/files"
@@ -204,12 +230,10 @@ case "$check" in
   # of its own. C (lead working tree, through sprint-status.sh's parser and resolver): the story and every sibling
   # story file of the sprint resolve from some entry. Entry-side defects (no entries, an entry naming no file) are
   # check 5's `check-stories`, which gate-transition.sh runs before gate-run.
-  sd="${AI_DLC_STATE_DIR:-_bmad-output}"; pa="$sd/planning-artifacts"; sp="s$sn"
-  pa_re="$(printf '%s' "$pa" | sed 's/\./\\./g')"
+  sp="s$sn"
   lead_root="${lead_root%/}"; case "$lead_root" in /*) ;; *) lead_root="$PWD/$lead_root" ;; esac
   rs=""
-  grep -oE "${pa_re}/[A-Za-z0-9_./-]+" "$tmp/story.head" | sed 's/[./]*$//' | awk '/\.[A-Za-z0-9]+$/' | sort -u > "$tmp/refs"
-  S="$story" awk '$0 != ENVIRON["S"]' "$tmp/refs" > "$tmp/r"
+  c7_reads
   nall="$(grep -c . "$tmp/r")" || nall=0
   sed "s|^|${head_sha}:|" "$tmp/r" | G cat-file --batch-check > "$tmp/rc"
   awk 'FILENAME == ARGV[1] { a[FNR] = $0; next } / missing$/ { print a[FNR] }' "$tmp/r" "$tmp/rc" > "$tmp/m0"
@@ -264,8 +288,6 @@ case "$check" in
   miss="$(awk '{ printf "%s%s", s, $0; s = "," }' "$tmp/m3")"
   [ "$nr" -gt 0 ] || rs="$rs empty-referenced-set"
   [ -z "$miss" ] || rs="$rs missing=$miss"
-  G ls-tree -r --name-only "$head_sha" -- docs/architecture.md "$pa/" \
-    | awk '{ b=$0; sub(/.*\//, "", b) } $0=="docs/architecture.md" || b=="ARCHITECTURE-SPINE.md" || b ~ /^architecture[A-Za-z0-9_.-]*\.md$/' > "$tmp/arch"
   na="$(grep -c . "$tmp/arch")" || na=0
   if [ "$na" -eq 0 ]; then rs="$rs no-architecture-doc"
   elif ! G cat-file -e "${head_sha}:${pa}/prd.md" 2>/dev/null; then rs="$rs no-prd"

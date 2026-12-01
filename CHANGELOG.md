@@ -19,6 +19,23 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1319.0] - 2026-12-01
+
+### A pregate red keeps its full output, one bad extension check no longer aborts the gate, and persist freeze-checks the gate-2 pin
+
+- For a distribution session reading a pregate red: `scripts/pregate-self-check.sh` keeps each red unit's whole output after the run, under `$(git rev-parse --git-common-dir)/ai-dlc-pregate-red/<unit>/` (`run`, `seed.out`, `unit.out`), and names that directory on the red line. An `@consumer` unit's whole log is kept too (`scripts/census-consumer-layout.sh --keep`). (BL-1272 item 3)
+- For a consumer with extension checks: an extension check whose GATE_ARM arm does not build, or whose script prints another check's id, is now a FAIL row for that check alone; it no longer aborts the whole gate or decides another check's row. A core row still exits 2. The unfilled-placeholder message tells the author to fix the extension's GATE_ARM arm. BL-1267 is closed.
+- For the spec lint: `validate-spec-shape.sh` closes a fence only on a run of the same character at least as long as its opener, as CommonMark does, so a shorter run inside a longer fence stays masked. (BL-1268 item 9)
+- For gate adjudication: `content-seal.sh --batch` answers several read requests in one start, and `gate_adjudication.py` prefetches each step's reads in one batch and caches read answers until its own next write. Content-seal starts in its fixture fall from 143 to 57. (BL-1268 item 11)
+- For anyone reading `validate-hook-registration.sh`: its header now says correctly what calls it and what `apply.sh` does with `settings-merge.sh`; the same correction is in `hook-registration-join`'s header and `detector-rows.md`. (BL-1274 item 9)
+- For a consumer's push: in the push pool's in-pool trace (`--in-pool`, one fixture in a fresh tree), the read-set deriver's loss canary ignores paths that git ignores, so pytest's cache rename (`.pytest_cache`) no longer discards a trace, while an unreported read of a tracked file under an ignored directory, or of a tracked file whose name carries a tab, `"` or `\`, still does. In the shared-tree modes (`--list` of two or more, `--all`, `--reconcile`, the detached post-green trace) the canary is unchanged, because an earlier fixture's ignored output can pre-exist there. (BL-1276 item 3)
+  - Consumer effect: a one-time re-trace on graph of at most 17 fixtures with local rows, because the deriver changed.
+  - On the record, two held fixtures (cycle-commits and phase-sequencing) are released and stop running on every graph push.
+- For a consumer's implementation step: before it commits reviews or starts gate 3, persist freeze-checks HEAD against the newest gate-2 plan's pin (`PERSIST-REFUSED: FREEZE-VOID`), waits for QA when gate 1 re-ran past the pin, and requires a QA record that carries a column-0 reviewed-sha to name the pin (its first value is compared). The lead's `--freeze-check` and persist judge one admitted-record set when the gate-2 plans at that pin agree on `story-file:`. A Check 7 docs repair past the pin (a path `validate-gate3-tables.sh 7-reads` names from check 7's own read set: the planning artifacts the story named at the pin, the architecture docs and the PRD) is admitted; a fenced `# comment` no longer ends the story's Acceptance Criteria section, and a pin copy with no AC line admits no story edit. Check 16's gate-3 remedy goes straight to the next-pass gate-2 re-pin. (BL-1186)
+  - Consumer effect, on graph's real s321-s324 history: 9 of 52 gate-2 and gate-3-repair windows would be refused. 3 are true positives, QA approvals of code QA never saw. 6 are false positives, each answered by a gate-2 re-pin at the next pass; 4 of those 6 are comment-only test rewords made under the Check 16 remedy, which now goes straight to the re-pin, so such a window costs one re-pin pass.
+  - The admitted record set narrowed 20 VOID to 7 on the gate-2 windows.
+- Action for consumers: engine script and step text change; no setting is required.
+
 ## [0.1318.0] - 2026-12-01
 
 ### The update skill's split text is checked for role-model naming and for broken load stubs, and two fixtures run more of their cells in process (BL-1190, BL-878)

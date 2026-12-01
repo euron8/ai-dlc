@@ -119,6 +119,14 @@
 #   content-seal.sh --admit-marker <file>... | -          (header: "THE MARKER ADMISSION") exit 0: every
 #        file is admitted; 1: one line per refused file on stdout; 2: a usage error, or a seal comparison
 #        that could not run (jq absent, a ledger that does not parse).
+#   content-seal.sh --batch                                several READ requests in one start. Stdin holds one
+#        request per line: a mode of this list and its arguments, fields separated by US (0x1f), no field empty.
+#        Each request runs as its own program call would, in a subshell with stdin /dev/null, and answers in
+#        request order: its stdout lines each prefixed `o`, then its stderr lines each prefixed `e`, then
+#        `r<exit>` (a stream's trailing newlines are not kept). A request that names no read mode (--check,
+#        --row, --last-tool-row, --program-row, --first-tool-ts, --agent-ere) or carries a `-` argument answers
+#        one `e` line and `r2` without running. Exit 0 once every request has answered.
+#        `gate_adjudication.py` (`_seal_prefetch`) is the caller.
 #
 # THE MARKER ADMISSION (BL-750). `wait-for-deliverable.sh --complete`/`--complete-repair` and the shard
 # merge's completion belt consume a file whose last non-blank line is a `seat-complete: ` or
@@ -650,9 +658,41 @@ seal_admit_marker() {
   return "$rc"
 }
 
+seal_batch() { # stdin: requests (header: --batch) -> one framed answer per request on stdout
+  local _bl _be _bo _brc _bx
+  local -a _ba
+  while IFS= read -r _bl || [ -n "$_bl" ]; do
+    [ -n "$_bl" ] || { printf 'e%s\nr2\n' "content-seal: --batch got an empty request"; continue; }
+    IFS=$'\037' read -r -a _ba <<< "$_bl"
+    _bx=""
+    case "${_ba[0]:-}" in
+      --check|--row|--last-tool-row|--program-row|--first-tool-ts|--agent-ere) ;;
+      *) _bx="content-seal: --batch runs read modes only, not '${_ba[0]:-}'" ;;
+    esac
+    for _be in "${_ba[@]}"; do [ "$_be" = "-" ] && _bx="content-seal: --batch takes no '-' (stdin) argument"; done
+    if [ -n "$_bx" ]; then printf 'e%s\nr2\n' "$_bx"; continue; fi
+    # Inside the outer capture the subject's stdout is captured and tagged to fd 3, its stderr is what the
+    # outer capture holds, and the capture exits with the subject's exit.
+    _be="$( { _bo="$( ( seal_main "${_ba[@]}" ) < /dev/null )"; _brc=$?
+              if [ -n "$_bo" ]; then
+                while IFS= read -r _bx || [ -n "$_bx" ]; do printf 'o%s\n' "$_bx"; done <<< "$_bo" >&3
+              fi
+              exit "$_brc"; } 2>&1 )"
+    _brc=$?
+    if [ -n "$_be" ]; then
+      while IFS= read -r _bx || [ -n "$_bx" ]; do printf 'e%s\n' "$_bx"; done <<< "$_be"
+    fi
+    printf 'r%s\n' "$_brc"
+  done 3>&1
+  return 0
+}
+
 seal_main() {
   local mode="${1:-}" st
   case "$mode" in
+    --batch)
+      [ "$#" -eq 1 ] || { echo "usage: ${BASH_SOURCE[0]} --batch (requests on stdin)" >&2; return 2; }
+      seal_batch ;;
     --admit-marker)
       [ "$#" -ge 2 ] || { echo "usage: ${BASH_SOURCE[0]} --admit-marker <file>... | -" >&2; return 2; }
       shift
@@ -693,7 +733,7 @@ seal_main() {
         || { echo "usage: ${BASH_SOURCE[0]} --review-shard <shard file> [--legacy]" >&2; return 2; }
       seal_review_shard "$2" "${3:-}" ;;
     --agent-ere) printf '%s\n' "$AGENT_ID_ERE" ;;
-    *) echo "usage: ${BASH_SOURCE[0]} --check|--row|--last-tool-row <state-dir> <file>... | --record <state-dir> program:<name> <file>... | --record-expect <state-dir> program:<name> <sha256> <file> | --program-row <state-dir> <name> <file>... | --first-tool-ts <state-dir> | --review-shard <shard file> [--legacy] | --admit-marker <file>... | - | --agent-ere" >&2
+    *) echo "usage: ${BASH_SOURCE[0]} --check|--row|--last-tool-row <state-dir> <file>... | --record <state-dir> program:<name> <file>... | --record-expect <state-dir> program:<name> <sha256> <file> | --program-row <state-dir> <name> <file>... | --first-tool-ts <state-dir> | --review-shard <shard file> [--legacy] | --admit-marker <file>... | - | --agent-ere | --batch" >&2
        return 2 ;;
   esac
 }

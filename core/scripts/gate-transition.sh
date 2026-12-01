@@ -714,7 +714,12 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   ( cd "$ROOT" && bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --review "$G3REV" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   case "$RC" in
     0) ;;
-    1) while IFS= read -r l; do case "$l" in "REMEDY "*) l="${l#REMEDY }"; refuse "check-${l%% *}" "gate-run.sh arms: $(grep -m1 "^GATE-RESULT ${l%% *} " "$W.out")" "${l#* }; then re-run gate-transition.sh $IDX 3" ;; esac; done < "$W.out"
+    # Check 16's repair (the stub audit) commits code or test text in $WT after the gate-2 pin, which voids the freeze:
+    # its remedy is the gate-2 re-pin, never a gate-3 re-run. Every other check keeps gate-run.sh's remedy.
+    1) while IFS= read -r l; do case "$l" in
+         "REMEDY 16 "*) refuse check-16 "gate-run.sh arms: $(grep -m1 "^GATE-RESULT 16 " "$W.out")" "take Check 16 through gate-validation.md Gate Failure now, while no adjudicator runs; its repair commits code or test text in $WT, which voids the gate-2 freeze: commit it, then re-pin gate 2 at the next pass (gate-transition.sh $IDX 2 --pass <next QA pass> -C $WT --base $BASE --sprint $SPRINT --story-file $STORY); gate 1 re-runs under Rule A when code moved, and gate 3 starts only after that" ;;
+         "REMEDY "*) l="${l#REMEDY }"; refuse "check-${l%% *}" "gate-run.sh arms: $(grep -m1 "^GATE-RESULT ${l%% *} " "$W.out")" "${l#* }; then re-run gate-transition.sh $IDX 3" ;;
+       esac; done < "$W.out"
        [ "$NREF" -gt 0 ] || refuse gate-run "gate-run.sh arms exited 1: $(tail_of)" "re-run gate-transition.sh $IDX 3"
        stop_if_refused ;;
     *) refuse gate-run "gate-run.sh arms exited $RC: $(tail_of)" "repair the named input, then re-run gate-transition.sh $IDX 3"; stop_if_refused ;;

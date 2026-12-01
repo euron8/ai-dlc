@@ -2,7 +2,7 @@
 # census-consumer-layout.sh -- the ONE-TIME consumer-layout census the push gate reuses (BL-1043).
 #
 #   bash scripts/census-consumer-layout.sh [--jobs N] [--pool <extracted FIXTURE_POOL span>] [--only "<fx> ..."]
-#                                          [--dirty-ok] [--predict]
+#                                          [--dirty-ok] [--predict] [--keep <dir>]
 #
 # Run from the ROOT of a clean worktree detached at the exact sha to be pushed. It builds the consumer-layout
 # tree the way the hook's suite step does (scripts/install.sh into a fresh scratch tree with `_bmad/` over the
@@ -27,13 +27,15 @@
 # calls it). --only "<fx> ..." runs just the named units of that selection (a name the selection does not hold is
 # reported `not selected`: its record is current), which is how scripts/seed-verdict-store.sh seeds `<fx>@consumer`
 # names. --dirty-ok lets a dirty tree run; the keys are built from the tree that ran. Before any unit runs the script
-# waits while a push gate runs (scripts/gate-wait.sh).
+# waits while a push gate runs (scripts/gate-wait.sh). --keep <dir> (an existing directory) copies each red unit's WHOLE
+# log to <dir>/<fx>@consumer.out, beside the last 8 lines printed (scripts/seed-verdict-store.sh passes its own --keep);
+# a copy that fails prints a line and changes no verdict or exit code.
 #
 # Output: the tree, the selection line cl_select prints with its verdict-store line naming every `<fx>@consumer` unit
 # skipped on a store entry or an unconfirmed placement record, one `<fx>@consumer ok|FAIL` line per unit run, and a summary. Exit 0 when every selected unit passed, 1 on any red (each named), 2 on a refusal (wrong cwd, dirty
 # tree, the span not extractable, the install failed, the keys could not be built).
 set -u
-jobs=4; pool=""; only=""; dirty_ok=0; predict=0
+jobs=4; pool=""; only=""; dirty_ok=0; predict=0; keep=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --jobs) jobs="${2:-}"; shift 2 || { echo "census-consumer-layout: --jobs needs a value" >&2; exit 2; } ;;
@@ -42,7 +44,9 @@ while [ "$#" -gt 0 ]; do
             [ -n "$only" ] || { echo "census-consumer-layout: --only needs a name list" >&2; exit 2; } ;;
     --dirty-ok) dirty_ok=1; shift ;;
     --predict) predict=1; shift ;;
-    *) echo "usage: bash scripts/census-consumer-layout.sh [--jobs N] [--pool <span file>] [--only \"<fx> ...\"] [--dirty-ok] [--predict]" >&2; exit 2 ;;
+    --keep) keep="${2:-}"; shift 2 || { echo "census-consumer-layout: --keep needs a directory" >&2; exit 2; }
+            [ -d "$keep" ] || { echo "census-consumer-layout: --keep needs an existing directory" >&2; exit 2; } ;;
+    *) echo "usage: bash scripts/census-consumer-layout.sh [--jobs N] [--pool <span file>] [--only \"<fx> ...\"] [--dirty-ok] [--predict] [--keep <dir>]" >&2; exit 2 ;;
   esac
 done
 case "$jobs" in ''|*[!0-9]*|0) echo "census-consumer-layout: --jobs must be a positive integer" >&2; exit 2 ;; esac
@@ -129,7 +133,8 @@ for f in "$kd"/*.key; do [ -f "$f" ] && n_rec=$((n_rec + 1)); done
 echo "census: $n_sel unit(s) run, $n_ok passed and recorded, $n_fail failed, $n_none gave no verdict; $n_rec record(s) now in $kd"
 if [ -n "$reds" ]; then
   echo "census: no record for:$reds"
-  for b in $reds; do b="${b%(no verdict)}"; echo "--- $b@consumer (last 8 lines)"; tail -n 8 "$out/.log/$b@consumer" 2>/dev/null; done
+  for b in $reds; do b="${b%(no verdict)}"; echo "--- $b@consumer (last 8 lines)"; tail -n 8 "$out/.log/$b@consumer" 2>/dev/null
+    [ -z "$keep" ] || cp "$out/.log/$b@consumer" "$keep/$b@consumer.out" 2>/dev/null || echo "census: could not keep $b@consumer's log in $keep"; done
   exit 1
 fi
 exit 0

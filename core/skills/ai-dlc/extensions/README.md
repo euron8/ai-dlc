@@ -426,7 +426,9 @@ times on first contact gets disabled and then catches nothing.
   affected. The exception: a `GATE_ARM` line, refused or armed, whose id equals a core row id exits 2. An indented
   `<!-- GATE_TYPES` line is refused as `types-indented`, a `FAIL` row for that check at the gate types written on that line. An
   extension script missing from an existing machinery home makes that check alone a `FAIL` row; a missing machinery home or a
-  missing core script exits 2.
+  missing core script exits 2. An extension arm that does not build (an unfilled or out-of-grammar placeholder) and an extension
+  script that prints a `GATE-ARM` line for an id other than its own each make that check alone a `FAIL` row naming the
+  placeholder or the id; the same defect on a core row exits 2.
 - **[LC-E20]** WARN — an entry whose body carries **no markdown heading at all** is reported as
   `EXTENSION-NO-HEADINGS`. Both absorption joins key on a heading — **[LC-E5]**/**[LC-E6]** on a
   numbered anchor, **[LC-E19]** on a prose title — so an entry carrying no heading this row can

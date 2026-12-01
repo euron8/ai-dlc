@@ -3791,9 +3791,17 @@ tag=""
 emit() { ss_emit "$1"; [ -z "$tag" ] || ss_emit "FXTAG=$tag;"; }
 _c=1; [ "$1" = env ] && { _c=2; for _w in "${@:2}"; do case "$_w" in *=*) _c=$((_c+1)) ;; *) break ;; esac; done; }
 if [ "${!_c}" = bash ]; then
-  while IFS= read -r p; do [ -n "$p" ] && emit "x Sandbox: bash(1) allow file-read-data $PWD/$p"; done < "$STUB_SB"
+  # `$STUB_SB.<tag>`, when present, is that fixture's own stream list (the LOCAL shared-tree arm).
+  _sb="$STUB_SB"; [ -z "$tag" ] || [ ! -f "$STUB_SB.$tag" ] || _sb="$STUB_SB.$tag"
+  while IFS= read -r p; do [ -n "$p" ] && emit "x Sandbox: bash(1) allow file-read-data $PWD/$p"; done < "$_sb"
   [ -z "${STUB_TRIP:-}" ] || { ss_emit 'x Sandbox: bash(1) allow process-exec* /usr/bin/sudo'; ss_emit "FXTAG=$tag;TRIP"; }
   [ -z "${STUB_DROP:-}" ] || ss_emit '=== Messages dropped during live streaming'
+  # STUB_MV: create under a temporary name, then rename into the ignored `.cache/` (pytest's cache shape);
+  # the stream names only the temporary path. STUB_KEEP: read the tracked `.cache/keep`, unreported.
+  # A failed STUB_MV prints a drop notice, so the accepting arm cannot pass on a create that never happened.
+  [ -z "${STUB_MV:-}" ] || { mkdir tmpd && printf 'x\n' > tmpd/x && mv tmpd .cache/run && [ -f .cache/run/x ] \
+    && emit "x Sandbox: bash(1) allow file-read-data $PWD/tmpd/x"; } || ss_emit '=== Messages dropped during live streaming'
+  [ -z "${STUB_KEEP:-}" ] || cat .cache/keep > /dev/null
 else
   for a in "$@"; do case "$a" in /*) ss_wait "$a"; emit "x Sandbox: cat(1) allow file-read-data $a" ;; esac; done
 fi
@@ -3822,7 +3830,12 @@ STUB
     # zz is a PRESENT fixture whose local rows the trace leaves alone; gh, seeded by lm_seed, has no
     # directory, so its rows are pruned.
     printf '#!/bin/bash\nexit 0\n' > "$BR/core/fixtures/zz/run.sh"
-    ( cd "$BR" && git add -A && git -c user.email=f@f -c user.name=f commit -qm fxl ) >/dev/null 2>&1 || broken "could not seed fxl"
+    # `.cache/` is IGNORED and `.cache/keep` is TRACKED inside it (force-added): the IN-POOL ignored-create
+    # pair below reads both shapes.
+    printf '.cache/\n' >> "$BR/.gitignore"; mkdir -p "$BR/.cache" && printf 'k\n' > "$BR/.cache/keep" || broken "could not seed .cache/keep"
+    ( cd "$BR" && git add -A && git add -f .cache/keep && git -c user.email=f@f -c user.name=f commit -qm fxl ) >/dev/null 2>&1 || broken "could not seed fxl"
+    ( cd "$BR" && git ls-files --error-unmatch .cache/keep && git check-ignore -q --no-index .cache/keep ) >/dev/null 2>&1 \
+      || broken "the near-miss .cache/keep must be tracked AND match an ignore rule"
     grep -q '^fxl	' "$BR/.ai-dlc-fixture-readsets.tsv" && broken "fxl has committed rows, so its local rows would be pruned and every arm below would read an empty map"
     printf '%s\n' core/fixtures/fxl/run.sh src/a.sh > "$SL/whole.list"
     printf '%s\n' core/fixtures/fxl/run.sh > "$SL/lossy.list"
@@ -3884,6 +3897,34 @@ STUB
     lm_arm "LOCAL drop" "$L3" "0|0|no|1|*|*|yes|fxl OMITTED (the stream dropped reports*" "LOCAL: a DROP NOTICE in fxl's window discards the trace"
     lm_seed; L4="$(lm_run "$SL/deriver.sh" "$SL/lossy.list" same)"
     lm_arm "LOCAL canary" "$L4" "0|0|no|1|*|*|yes|fxl OMITTED (LOSS CANARY: 1 path(s)*" "LOCAL: the LOSS CANARY (a read the stream never reported) discards the trace"
+    # LOCAL SHARED-TREE IGNORED: the near-miss of the IN-POOL ignored-create arm. One `--list "fxs1 fxs2"` traces
+    # both in ONE tree: fxs1 writes the ignored `.cache/made` (its stream reports it, so fxs1 is clean), and fxs2
+    # reads it with no report. The file pre-exists fxs2's window, so the read is a real loss: outside `--in-pool`
+    # the ignored-path filter must not run, and fxs2 is discarded while fxs1 maps. fxs2 exits 3 on a missing file,
+    # so a run where fxs1 wrote nothing reads "fixture exited 3", never LOSS CANARY.
+    mkdir -p "$BR/core/fixtures/fxs1" "$BR/core/fixtures/fxs2" || broken "mkdir failed"
+    printf '#!/bin/bash\nprintf "x\\n" > .cache/made\necho "  ok    one"\n' > "$BR/core/fixtures/fxs1/run.sh"
+    printf '#!/bin/bash\ncat .cache/made >/dev/null || exit 3\necho "  ok    one"\n' > "$BR/core/fixtures/fxs2/run.sh"
+    mkdir -p "$LMF.logs" && printf '  ok    one\n' > "$LMF.logs/fxs1" && printf '  ok    one\n' > "$LMF.logs/fxs2" || broken "could not seed the shared-tree normal-run logs"
+    printf '%s\n' core/fixtures/fxs1/run.sh .cache/made > "$SL/shared.list.fxs1"
+    printf '%s\n' core/fixtures/fxs2/run.sh > "$SL/shared.list.fxs2"
+    : > "$SL/shared.list"
+    ( cd "$BR" && git check-ignore -q .cache/made ) >/dev/null 2>&1 || broken "the LOCAL shared-tree world needs .cache/made ignored"
+    lm_seed; cp "$SL/deriver.sh" "$STUB_DERIVER"
+    ( cd "$BR" && rs_drive -u VAS_INNER_POOL_WIDTH -u EMS_POOL_WIDTH PATH="$SL:$PATH" STUB_FEED="$SL/feed" STUB_SB="$SL/shared.list" \
+        AI_DLC_READSET_TRACE_ROOT="$SL_TR" -- core/scripts/derive-fixture-readsets.sh --list "fxs1 fxs2" --tracer sandbox --local-map "$LMF" ) > "$WORK/lm.out" 2>&1 </dev/null
+    LS_RC=$?
+    stub_reap "${SL:-}"
+    ( cd "$BR" && git checkout -q -- . ) >/dev/null 2>&1
+    LS_R1="$(grep -c '^fxs1	core/fixtures/fxs1/run.sh	' "$LMF" 2>/dev/null)" || LS_R1=0
+    LS_R2="$(grep -c '^fxs2	[^#]' "$LMF" 2>/dev/null)" || LS_R2=0
+    LS_D2="$(awk -F'\t' '$1 == "fxs2" && $2 == "#discards" { print $3 }' "$LMF" 2>/dev/null)"
+    LS_W2="$(grep -m1 -E '^  fxs2 +OMITTED' "$WORK/lm.out" | tr -s ' ' | sed 's/^ *//' | cut -c1-120)"
+    lm_arm "LOCAL shared-tree ignored" "$LS_RC|$LS_R1|$LS_R2|${LS_D2:--}|$LS_W2" "0|1|0|1|fxs2 OMITTED (LOSS CANARY: 1 path(s)*" \
+      "LOCAL: in a shared tree an unreported read of an ignored file an EARLIER fixture wrote still fires the LOSS CANARY (fxs2 discarded, fxs1 maps)"
+    rm -rf "$BR/core/fixtures/fxs1" "$BR/core/fixtures/fxs2" "$SL/shared.list" "$SL/shared.list.fxs1" "$SL/shared.list.fxs2" \
+      "$LMF.logs/fxs1" "$LMF.logs/fxs2"
+    lm_seed
     # A FOREIGN DERIVER'S MARKERS IN THIS RUN'S STREAM (BL-798). The stream predicate is the FXTAG alone, so
     # a concurrent deriver tracing the same fixture name lands its own marker reads (another MARKDIR) in this
     # stream. The stub below interleaves them: a foreign sentinel and a foreign end between this run's two
@@ -4012,16 +4053,20 @@ STUB
       TRACE_ARMS=$((TRACE_ARMS+1))
       case "$2" in $3) ok "$4"; return 0 ;; *) bad "$1: expected '$3', got '$2' — $(tail -2 "$WORK/ip.out" "$WORK/mp.out" 2>/dev/null | tr '\n' ' ')"; return 1 ;; esac
     }
-    # ip_world <deriver copy> [<scenarios>]: the scenarios (default A B C D E E2), results in IPW_*.
+    # ip_world <deriver copy> [<scenarios>]: the scenarios (default A B C D F G E E2), results in IPW_*.
     # E's trace is A's input byte for byte (clean, whole list), so E reuses the pool A left, saved after A,
     # instead of tracing fxl a second time; only E's two extra empty directories are its own.
     ip_world() {
-      local sc=" ${2:-A B C D E E2} "
+      local sc=" ${2:-A B C D F G E E2} "
       case "$sc" in *" A "*|*" E "*)
         lm_seed; IPW_A="$(ip_run "$1" "$SL/whole.list")"; rm -rf "$IPP.A"; cp -R "$IPP" "$IPP.A"; IPW_AM="$(mp_run)" ;; esac
       case "$sc" in *" B "*) lm_seed; IPW_B="$(ip_run "$1" "$SL/whole.list" STUB_DROP=1)"; IPW_BM="$(mp_run)" ;; esac
       case "$sc" in *" C "*) lm_seed; IPW_C="$(ip_run "$1" "$SL/lossy.list")"; IPW_CM="$(mp_run)" ;; esac
       case "$sc" in *" D "*) lm_seed; IPW_D="$(ip_run "$1" "$SL/whole.list" STUB_TRIP=1)" ;; esac
+      # F: a create-then-rename into the ignored `.cache/`; G: a read of the TRACKED `.cache/keep`, unreported.
+      case "$sc" in *" F "*) lm_seed; IPW_F="$(ip_run "$1" "$SL/whole.list" STUB_MV=1)" ;; esac
+      case "$sc" in *" G "*) lm_seed; IPW_G="$(ip_run "$1" "$SL/whole.list" STUB_KEEP=1)"
+        IPW_G="$IPW_G|$(grep -c 'LOSS CANARY: 1 path' "$WORK/ip.out")" ;; esac
       # E: a traced fxl beside two directories with neither rows nor discard; their local rows stand.
       case "$sc" in *" E "*)
         lm_seed; rm -rf "$IPP"; cp -R "$IPP.A" "$IPP"; mkdir -p "$IPP/zz" "$IPP/other"; IPW_EM="$(mp_run)" ;; esac
@@ -4038,6 +4083,8 @@ STUB
     ip_arm "MERGE-POOL drop" "$IPW_BM" "0|0|no|1|2|1" "MERGE-POOL: the discard lands as a #discards row and no fxl path rows"
     ip_arm "IN-POOL canary" "$IPW_C" "0|0|no|0|yes|yes|no|fxl" "IN-POOL: the LOSS CANARY (a read the stream never reported) discards the trace"
     ip_arm "MERGE-POOL canary" "$IPW_CM" "0|0|no|1|2|1" "  and the merge records that discard"
+    ip_arm "IN-POOL ignored create" "$IPW_F" "0|*|yes|0|yes|no|no|-" "IN-POOL: an ignored path the fixture CREATED under a temporary name and renamed into place is compared out of the LOSS CANARY, so the trace is accepted"
+    ip_arm "IN-POOL tracked under ignored" "$IPW_G" "0|0|no|0|yes|yes|no|fxl|1" "IN-POOL: an unreported read of a TRACKED file under an ignored directory still fires the LOSS CANARY and discards the trace"
     ip_arm "IN-POOL trip" "$IPW_D" "0|*|*|0|yes|*|yes|*" "IN-POOL: a refused exec leaves <dir>/trip and still writes rc"
     ip_arm "MERGE-POOL empty dirs" "$IPW_EM" "0|2|yes|-|2|1" "MERGE-POOL: a subdirectory with neither rows nor discard changes nothing, so zz and other keep their rows"
     ip_arm "MERGE-POOL nothing" "$IPW_EN|$IPW_ENMSG" "0|*|*|*|*|*|same|yes" "MERGE-POOL: a pool holding only an empty directory says so and writes nothing"

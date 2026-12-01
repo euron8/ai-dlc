@@ -43,6 +43,13 @@
 # hook's release-version step ranges from it rather than origin/main. That run scopes out arm D (local-main
 # inheritance); the push still judges in default mode. Any other <base> runs the step exactly as a ref-less run does.
 # Exit: 0 = clean, 1 = at least one finding (the check and the lines are named), 2 = cannot run.
+# A RED UNIT'S WHOLE OUTPUT IS KEPT (BL-1272): the printed red shows only its evidence lines and a capped tail, and the
+# scratch dir is deleted on exit, so each red unit of sections d, e and f (a seeded unit, an `<fx>@consumer` unit, an
+# undeclarable fixture run plain) is copied to `$(git rev-parse --git-common-dir)/ai-dlc-pregate-red/<unit>/`: `run`
+# (tree, base, UTC time), `seed.out` (the section's whole seed-verdict-store.sh output) and `unit.out` (the unit's whole
+# output; an `@consumer` unit's census log). Its red line names that dir. The three files are overwritten the next time
+# that unit reds and are never removed by a green; read `run` to tell a stale dir from this run's. A green unit keeps
+# nothing. A keep that fails prints `could not be kept` and changes no verdict or exit code.
 # MANDATORY: .githooks/pre-push refuses a push of any tree this script has not recorded green (PREGATE_GATE span).
 #
 # --member: THE MEMBER MODE, for a release that edits .githooks/pre-push, whose tree hook can never equal the hook a
@@ -157,6 +164,20 @@ psc_stack_diff() {
   if grep -q '^UNEXPECTED' "$W/out" || [ -s "$W/lost" ]; then rc=1; fi
   rm -rf "$W"
   return "$rc"
+}
+# psc_red_keep <unit> <seed output|''> <unit output>: THE RED KEEP (BL-1272). Writes <git common dir>/ai-dlc-pregate-red/
+# <unit>/ as `run` (tree, base, UTC time), `seed.out` and `unit.out`, overwriting the three names, and prints the dir.
+# Run from $ROOT. Returns 1 and prints nothing when it cannot keep; a caller never turns that into a verdict or an exit.
+psc_red_keep() {
+  local u="$1" s="$2" o="$3" g k
+  case "$u" in ''|.|..|*[!A-Za-z0-9._@-]*) return 1 ;; esac
+  g="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [ -d "$g" ] || return 1
+  k="$g/ai-dlc-pregate-red/$u"
+  mkdir -p "$k" || return 1
+  printf 'tree %s\nbase %s\nwhen %s\n' "$(git rev-parse --verify --quiet 'HEAD^{tree}')" "${BASE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$k/run" || return 1
+  if [ -n "$s" ]; then cp "$s" "$k/seed.out" || return 1; else printf 'no seed: this unit ran plain\n' > "$k/seed.out" || return 1; fi
+  if [ -f "$o" ]; then cp "$o" "$k/unit.out" || return 1; else printf 'no unit output was written at %s\n' "$o" > "$k/unit.out" || return 1; fi
+  printf '%s\n' "$k"
 }
 psc_main() {
 set -uo pipefail
@@ -426,7 +447,9 @@ elif [ "$d_rc" -eq 2 ]; then
   head -5 "$W/d.out" | sed 's/^/     /' >&2
   exit 2
 else
-  printf '   FAIL (exit %s):\n' "$d_rc"
+  d_kept="$(psc_red_keep validator-fork-budget "$W/d.seed" "$W/fx/keep/validator-fork-budget.out")" || d_kept=""
+  d_km="whole output could not be kept"; [ -z "$d_kept" ] || d_km="whole output kept in $d_kept"
+  printf '   FAIL (exit %s; %s):\n' "$d_rc" "$d_km"
   red_print '^HERMETIC-CONSUMED|^ *ok ' 12 "$W/d.out"
   note_fail "d:fork-budget"
 fi
@@ -483,8 +506,13 @@ seed_set() { # <section dir> <jobs> <unit count> <finding name> [<why nothing ra
       esac
     fi
     [ -n "$r" ] || { printf '   cannot run: seed-verdict-store.sh (exit %s) gave %s no rc:\n' "$s_rc" "$n" >&2; tail -5 "$d/seed" | sed 's/^/     /' >&2; exit 2; }
-    printf '     %s rc=%s\n' "$n" "$r"
-    [ "$r" = 0 ] || s_red="$s_red $n"
+    if [ "$r" = 0 ]; then printf '     %s rc=%s\n' "$n" "$r"
+    else
+      s_kept="$(psc_red_keep "$n" "$d/seed" "$d/keep/$n.out")" || s_kept=""
+      s_km="whole output could not be kept"; [ -z "$s_kept" ] || s_km="whole output kept in $s_kept"
+      printf '     %s rc=%s (%s)\n' "$n" "$r" "$s_km"
+      s_red="$s_red $n"
+    fi
     grep -q "^hermetic-run: ${n}: verdict recorded in " "$d/keep/$n.out" 2>/dev/null && s_rec=$((s_rec + 1))
   done < "$d/torun"
   if [ -n "$s_red" ]; then
@@ -727,7 +755,10 @@ else
   f_pl_red=""
   while IFS= read -r u_pl; do
     if bash "core/fixtures/$u_pl/run.sh" < /dev/null > "$W/f/keep/$u_pl.plain.out" 2>&1; then printf '     %s plain rc=0\n' "$u_pl"
-    else printf '     %s plain rc=1\n' "$u_pl"; f_pl_red="$f_pl_red $u_pl"; tail -5 "$W/f/keep/$u_pl.plain.out" | sed 's/^/       /'; fi
+    else f_kept="$(psc_red_keep "$u_pl" '' "$W/f/keep/$u_pl.plain.out")" || f_kept=""
+      f_km="whole output could not be kept"; [ -z "$f_kept" ] || f_km="whole output kept in $f_kept"
+      printf '     %s plain rc=1 (%s)\n' "$u_pl" "$f_km"
+      f_pl_red="$f_pl_red $u_pl"; tail -5 "$W/f/keep/$u_pl.plain.out" | sed 's/^/       /'; fi
   done < "$W/f/plain"
   [ -z "$f_pl_red" ] || { printf '   FAIL: undeclarable fixture(s) red:%s\n' "$f_pl_red"; note_fail f:undeclarable-fixtures; }
 fi

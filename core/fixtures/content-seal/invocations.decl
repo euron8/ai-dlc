@@ -1,12 +1,12 @@
 # Set from one counted run (scripts/seed-verdict-store.sh) after the batteries were removed; every row is exact.
-308 *
-45 core/scripts/content-seal.sh
+286 *
+23 core/scripts/content-seal.sh
 0 core/hooks/ai-dlc-content-seal.sh
 2 core/scripts/merge-adversarial-shards.sh
 2 core/scripts/join-remediator-shards.sh
 3 core/scripts/validate-gate-adjudication.sh
 4 core/scripts/wait-for-deliverable.sh
-391 inproc:core/scripts/content-seal.sh
+396 inproc:core/scripts/content-seal.sh
 113 inproc:core/hooks/ai-dlc-content-seal.sh
 148 inproc:core/scripts/merge-adversarial-shards.sh
 40 inproc:core/scripts/wait-for-deliverable.sh
