@@ -255,6 +255,63 @@ Prose only.
 **Status:** HARD_BLOCK
 MD
 
+# ---- CORE AMBIGUITY: a field line must cite a PC id a ledger heading carries ---------------
+# One seed WORLD (ca-root) the validator is pointed at through AI_DLC_PROJECT_ROOT, holding the main ledger (a `##`
+# heading and a `- **` bullet row) and an archive (a `###` heading with a ` (filed ...)` suffix). The ids are
+# synthetic: no file in the repo carries S9917. Each pending file below is ONE input shape; every field line carries
+# a MARK-* word so run.sh derives the expected line number with grep -n instead of restating it.
+CA_ROOT="$WORK/ca-root"
+mkdir -p "$CA_ROOT/_bmad-output/ai-dlc-update"
+cat > "$CA_ROOT/_bmad-output/ai-dlc-update/push-candidate-ledger.md" <<'MD'
+# Push-candidate ledger
+
+## PC-S9917-QZ-VALID-ALPHA
+- core path: core/skills/ai-dlc/steps/requirements.md
+
+- **PC-S9917-QZ-BULLET-BETA** -- a bullet-form row
+MD
+cat > "$CA_ROOT/_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md" <<'MD'
+# Push-candidate ledger archive
+
+### PC-S9917-QZ-ARCHIVED-GAMMA (filed S9917)
+- core path: core/skills/ai-dlc/steps/_gate-procedures.md
+MD
+# A world whose main ledger cannot be read: a field-free run must not touch it (rc 0); a field-bearing run must
+# REFUSE on it (rc 2), which is what makes the field-free rc 0 mean "not read".
+CA_LOCKED="$WORK/ca-locked"
+mkdir -p "$CA_LOCKED/_bmad-output/ai-dlc-update"
+cp "$CA_ROOT/_bmad-output/ai-dlc-update/push-candidate-ledger.md" "$CA_LOCKED/_bmad-output/ai-dlc-update/"
+chmod 000 "$CA_LOCKED/_bmad-output/ai-dlc-update/push-candidate-ledger.md"
+ca_entry() { # ca_entry <n> <body line> -> one dated entry carrying an in-vocabulary Status and <body line>
+  printf '## [S9917 gate] [lead] - 2026-09-0%sT00:00:00Z\n**Status:** %s\n%s\n\n' "$1" "$GOOD_TOK" "$2"
+}
+{ printf '# Pending Escalations\n\n'; ca_entry 1 'Resolved by following the generator.'
+  ca_entry 2 '**Core ambiguity:** core/skills/ai-dlc/steps/requirements.md MARK-NOPC'; } > "$WORK/pending-ca-nopc.md"
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 '**Core ambiguity:** core/skills/ai-dlc/steps/_gate-procedures.md -- PC-S9917-QZ-ARCHIVED-GAMMA'; } > "$WORK/pending-ca-archive.md"
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 'Core ambiguity: core/skills/ai-dlc/steps/requirements.md -- PC-S9917-QZ-VALID-ALPHA-X MARK-DANGLING'; } > "$WORK/pending-ca-dangling.md"
+# Inline offender in the SAME `##` span as a line citing a valid PC: only the offender's line may be named.
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 '**Core ambiguity:** core/skills/ai-dlc/steps/requirements.md -- PC-S9917-QZ-VALID-ALPHA MARK-VALID'
+  printf '**[QZ-2]** Status: DECIDED_AUTONOMOUSLY -- Core ambiguity: core/scripts/gen-round-briefs.sh MARK-INLINE\n'; } > "$WORK/pending-ca-inline.md"
+# The inline offender's own line, one property apart: `Core ambiguity:` sits in a backtick span.
+{ printf '# Pending Escalations\n\n'; ca_entry 1 'Resolved by following the generator.'
+  printf '**[QZ-2]** Status: DECIDED_AUTONOMOUSLY -- see the `Core ambiguity:` field, core/scripts/gen-round-briefs.sh MARK-BACKTICK\n'; } > "$WORK/pending-ca-backtick.md"
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 '- **Core ambiguity:** core/skills/ai-dlc/steps/requirements.md -- PC-S9917-QZ-BULLET-BETA'; } > "$WORK/pending-ca-bullet.md"
+# Label spellings: `**core ambiguity**:` (colon outside the bold, lower case) citing no PC, beside `Core Ambiguity:` citing
+# a valid PC. Then `none`: an explicit no-ambiguity value only as the WHOLE value; anything after it is an ordinary value.
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 '**core ambiguity**: core/skills/ai-dlc/steps/requirements.md MARK-ALT'
+  ca_entry 2 'Core Ambiguity: core/skills/ai-dlc/steps/requirements.md -- PC-S9917-QZ-VALID-ALPHA MARK-ALTOK'; } > "$WORK/pending-ca-alt.md"
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 '**Core ambiguity:** none'
+  ca_entry 2 'Core ambiguity: None.'; } > "$WORK/pending-ca-none.md"
+{ printf '# Pending Escalations\n\n'
+  ca_entry 1 '**Core ambiguity:** none -- PC-S9917-QZ-NONE-STRAY MARK-NONEPC'
+  ca_entry 2 'Core ambiguity: none, but core/skills/ai-dlc/steps/requirements.md contradicts it MARK-NONEBUT'; } > "$WORK/pending-ca-nonetail.md"
+
 cat > "$WORK/env.sh" <<ENV
 VALIDATOR="$VALIDATOR"
 SPEC_SRC="$SPEC_SRC"
@@ -276,6 +333,17 @@ HEADING="$WORK/pending-heading.md"
 UNPARSED="$WORK/pending-unparsed.md"
 SECTIONS="$WORK/pending-sections.md"
 MIXED="$WORK/pending-mixed.md"
+CA_ROOT="$CA_ROOT"
+CA_LOCKED="$CA_LOCKED"
+CA_NOPC="$WORK/pending-ca-nopc.md"
+CA_ARCHIVE="$WORK/pending-ca-archive.md"
+CA_DANGLING="$WORK/pending-ca-dangling.md"
+CA_INLINE="$WORK/pending-ca-inline.md"
+CA_BACKTICK="$WORK/pending-ca-backtick.md"
+CA_BULLET="$WORK/pending-ca-bullet.md"
+CA_ALT="$WORK/pending-ca-alt.md"
+CA_NONE="$WORK/pending-ca-none.md"
+CA_NONETAIL="$WORK/pending-ca-nonetail.md"
 ENV
 
 printf '%s\n' "$WORK"

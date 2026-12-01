@@ -73,7 +73,7 @@ ev() { # ev <copy> <args...> -- one in-process run of <copy>, which must be the 
   (
     case "$c" in
       "${LONE_V:-}"|"${SIB_V:-}") : ;;
-      *) export AI_DLC_PROJECT_ROOT="$ESV_ROOT" ;;
+      *) export AI_DLC_PROJECT_ROOT="${ESV_PIN_ROOT:-$ESV_ROOT}" ;;
     esac
   ( set +o pipefail; fx_inproc "$c" && esv_main "$@" )
   )
@@ -208,6 +208,134 @@ if [ "$OPENG_RC" = 1 ] && grep -q '^OPEN-UNACTED DECIDED_AUTONOMOUSLY 2$' "$WORK
   ok "--open: HARD_BLOCK prints first with its body, an unacted status is counted not printed, a statusless entry keeps its header, and each truncated body gets its own range"
 else
   bad "--open acted-on/unacted split wrong (rc=$OPENG_RC out=[$(grep -v '^[xy]*$' "$WORK/openg.out" | head -c 700)])"
+fi
+
+# --- Assertion 4d (BL-1287): an inline `**[ID]** Status: <TOKEN>` line is an entry of its own ----------------------
+# One --open drive, all inside one dated `## ` entry. Offender: an inline out-of-vocabulary token (line 6). Near-miss:
+# the same shape with `Status:` mid-line or in backticks (lines 8-9), token NEARBOGUS, never an entry. An open inline
+# HARD_BLOCK (line 11) prints with its body; an inline HARD_BLOCK closed by a later inline RESOLVED line for the same
+# ID (lines 14, 17) does not. Entries: the `## ` one, OOV, HB, SHUT = 4, of which 3 are open.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an installed validator without inline parsing SKIPs 4d on a consumer
+# and FAILs it in the distribution, keyed on the line only inline parsing ships.
+VEN_IS_DIST_IN=0
+case "$(cd "$(dirname "$VALIDATOR")" && pwd)" in */core/scripts) VEN_IS_DIST_IN=1 ;; esac
+grep -qF 'ENVIRON["ESV_FILE"]' "$VALIDATOR"; _in=$?
+if [ "$_in" -eq 1 ] && [ "$VEN_IS_DIST_IN" -ne 1 ]; then
+  printf '  SKIP  the inline entry arms -- the installed validator predates inline parsing; this fixture ships one pull ahead of it\n'
+else
+  INLF="$WORK/pending-inline.md"
+  {
+    printf '# Escalations\n\n## 2026-03-01 S1 inline-host\n**Status:** DECIDED_AUTONOMOUSLY\n\n'
+    printf '**[S1-INLINE-OOV]** Status: INLINEBOGUS (retro finding) -- body.\n\n'
+    printf 'Prose names **[S1-INLINE-NEAR]** Status: NEARBOGUS mid-line.\n'
+    printf '**[S1-INLINE-NEAR2]** The field `Status: NEARBOGUS` is quoted.\n\n'
+    printf '**[S1-INLINE-HB]** Status: HARD_BLOCK (Tier 1)\nINLINE-HB-BODY\n\n'
+    printf '**[S1-INLINE-SHUT]** Status: HARD_BLOCK (Tier 1)\nINLINE-SHUT-BODY\n\n'
+    printf '**[S1-INLINE-SHUT]** Status: RESOLVED -- operator acceptance\n**Operator authorization:** 2026-03-01T10:00Z | "accept"\n'
+  } > "$INLF"
+  ev "$VALIDATOR" --open "$INLF" "$SPEC_SRC" > "$WORK/inl.out" 2> "$WORK/inl.err"; INL_RC=$?
+  if [ "$INL_RC" = 1 ] && grep -qF "out-of-vocabulary status 'INLINEBOGUS'" "$WORK/inl.err" \
+     && grep -qF "entry: $INLF:6 **[S1-INLINE-OOV]**" "$WORK/inl.err" && ! grep -q 'NEARBOGUS' "$WORK/inl.err" \
+     && grep -qF 'FAIL: 1 of 5 escalation entries' "$WORK/inl.err"; then
+    ok "inline entry form: an out-of-vocabulary inline Status token FAILs naming its line; Status: mid-line or in backticks is not an entry"
+  else
+    bad "inline entry form: offender not named at line 6, or a near-miss counted (rc=$INL_RC err=[$(head -c 500 "$WORK/inl.err")])"
+  fi
+  if grep -qxF 'L11-12 **[S1-INLINE-HB]**' "$WORK/inl.out" && grep -qx 'INLINE-HB-BODY' "$WORK/inl.out" \
+     && ! grep -q 'INLINE-SHUT' "$WORK/inl.out" && grep -qx 'OPEN-UNACTED INLINEBOGUS 1' "$WORK/inl.out" \
+     && grep -qx 'OPEN 3 of 4' "$WORK/inl.out"; then
+    ok "--open: an open inline HARD_BLOCK prints with its body; one closed by a later inline RESOLVED for its ID does not; OPEN 3 of 4"
+  else
+    bad "--open inline entries wrong (out=[$(head -c 500 "$WORK/inl.out")])"
+  fi
+fi
+
+# --- CORE AMBIGUITY (BL-1287): a `Core ambiguity:` field line cites a PC id a ledger heading carries --------------
+# Every drive points the validator at the seed world through AI_DLC_PROJECT_ROOT (ESV_PIN_ROOT, read by ev), so the
+# ledgers come from the seed tree; each resolving drive asserts the printed ledger paths are INSIDE that world, once
+# from `/` and once from the repo root. One drive per input shape; each offender names exactly its own line, derived
+# from its MARK-* word. A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an installed validator without the arm SKIPs here
+# on a consumer and FAILs in the distribution.
+ca_run() { # ca_run <root> <pending> <out-stem> -> CA_RC, <stem>.out/.err
+  local ESV_PIN_ROOT="$1"
+  ev "$VALIDATOR" "$2" "$SPEC_SRC" > "$WORK/$3.out" 2> "$WORK/$3.err"; CA_RC=$?
+}
+ca_line() { grep -n "$2" "$1" | head -1 | cut -d: -f1; }
+ca_fails() { grep -c '^FAIL: CORE-AMBIGUITY ' "$WORK/$1.out"; }
+ca_inside() { # <stem>: a resolving line is printed and every path on it is under $CA_ROOT
+  local l p
+  l="$(grep '^Core ambiguity: resolving ' "$WORK/$1.out")" || return 1
+  for p in ${l#*against:}; do case "$p" in "$CA_ROOT"/_bmad-output/ai-dlc-update/*) ;; *) return 1 ;; esac; done
+}
+VEN_IS_DIST_CA=0
+case "$(cd "$(dirname "$VALIDATOR")" && pwd)" in */core/scripts) VEN_IS_DIST_CA=1 ;; esac
+grep -qF 'CORE-AMBIGUITY' "$VALIDATOR"; _ca=$?
+if [ "$_ca" -eq 1 ] && [ "$VEN_IS_DIST_CA" -ne 1 ]; then
+  printf '  SKIP  the Core ambiguity arms -- the installed validator predates the arm; this fixture ships one pull ahead of it\n'
+else
+  src_esv "$VALIDATOR"
+  # ca1 offender: a field line citing no PC id -> exit 1, naming <pending>:<its line>, once.
+  ca_run "$CA_ROOT" "$CA_NOPC" ca1; L="$(ca_line "$CA_NOPC" MARK-NOPC)"
+  if [ "$CA_RC" -eq 1 ] && [ "$(ca_fails ca1)" = 1 ] && grep -qF "FAIL: CORE-AMBIGUITY $CA_NOPC:$L cites no PC-S" "$WORK/ca1.out"; then
+    ok "core ambiguity: a field line citing no PC id exits 1 naming $(basename "$CA_NOPC"):$L"
+  else bad "core ambiguity: a field line citing no PC id did not exit 1 naming line $L (rc=$CA_RC out=[$(head -c 400 "$WORK/ca1.out")])"; fi
+  # ca2 near-miss, from `/`: an archive-only `###` heading with a ` (filed ...)` suffix resolves -> exit 0.
+  ( cd / && ca_run "$CA_ROOT" "$CA_ARCHIVE" ca2 && exit "$CA_RC" ); CA_RC=$?
+  if [ "$CA_RC" -eq 0 ] && grep -q '^OK: ' "$WORK/ca2.out" && [ "$(ca_fails ca2)" = 0 ] && ca_inside ca2; then
+    ok "core ambiguity: an id carried only by an archive '###' heading with a (filed ...) suffix resolves (exit 0, run from /, ledgers read from the seed world)"
+  else bad "core ambiguity: the archive-only id did not resolve from / inside the seed world (rc=$CA_RC out=[$(head -c 400 "$WORK/ca2.out")])"; fi
+  # ca3 dangling: an id that EXTENDS a ledger id is not that id -> exit 1 naming the id and the line.
+  ca_run "$CA_ROOT" "$CA_DANGLING" ca3; L="$(ca_line "$CA_DANGLING" MARK-DANGLING)"
+  if [ "$CA_RC" -eq 1 ] && [ "$(ca_fails ca3)" = 1 ] \
+     && grep -qF "FAIL: CORE-AMBIGUITY $CA_DANGLING:$L cites PC-S9917-QZ-VALID-ALPHA-X, which no ledger heading carries" "$WORK/ca3.out"; then
+    ok "core ambiguity: a dangling id (a ledger id plus a suffix) exits 1 naming the id at $(basename "$CA_DANGLING"):$L"
+  else bad "core ambiguity: the dangling id did not exit 1 naming it at line $L (rc=$CA_RC out=[$(head -c 400 "$WORK/ca3.out")])"; fi
+  # ca4 inline offender beside a valid citing line in the same `##` span -> exit 1 at the offender's line ONLY.
+  ca_run "$CA_ROOT" "$CA_INLINE" ca4; L="$(ca_line "$CA_INLINE" MARK-INLINE)"; LV="$(ca_line "$CA_INLINE" MARK-VALID)"
+  if [ "$CA_RC" -eq 1 ] && [ "$(ca_fails ca4)" = 1 ] && grep -qF "FAIL: CORE-AMBIGUITY $CA_INLINE:$L cites no PC-S" "$WORK/ca4.out" \
+     && grep -qF 'resolving 2 field line(s)' "$WORK/ca4.out" && ! grep -qF "$CA_INLINE:$LV " "$WORK/ca4.out"; then
+    ok "core ambiguity: an inline '**[ID]** Status:' field line with no PC fails at its own line $L only; the valid line $LV in the same entry is quiet"
+  else bad "core ambiguity: the inline offender was not named alone at line $L (valid line $LV; rc=$CA_RC out=[$(head -c 500 "$WORK/ca4.out")])"; fi
+  # ca5 the same inline line with `Core ambiguity:` in backticks: no field line at all -> exit 0, no resolving line.
+  ca_run "$CA_ROOT" "$CA_BACKTICK" ca5
+  if [ "$CA_RC" -eq 0 ] && grep -q '^OK: ' "$WORK/ca5.out" && [ "$(ca_fails ca5)" = 0 ] && ! grep -q '^Core ambiguity: resolving' "$WORK/ca5.out"; then
+    ok "core ambiguity: a backtick-quoted mention on an inline Status line does not fire (exit 0, no field line)"
+  else bad "core ambiguity: a backtick-quoted mention fired (rc=$CA_RC out=[$(head -c 400 "$WORK/ca5.out")])"; fi
+  # ca6 a bullet-form ledger row `- **PC-...` resolves, run from the repo root.
+  ( cd "$ESV_ROOT" && ca_run "$CA_ROOT" "$CA_BULLET" ca6 && exit "$CA_RC" ); CA_RC=$?
+  if [ "$CA_RC" -eq 0 ] && grep -q '^OK: ' "$WORK/ca6.out" && [ "$(ca_fails ca6)" = 0 ] && ca_inside ca6; then
+    ok "core ambiguity: an id carried by a bullet-form '- **PC-' ledger row resolves (exit 0, run from the repo root, ledgers read from the seed world)"
+  else bad "core ambiguity: the bullet-form row did not resolve from the root inside the seed world (rc=$CA_RC out=[$(head -c 400 "$WORK/ca6.out")])"; fi
+  # ca8 label spellings: `**core ambiguity**:` with no PC fails at its own line; `Core Ambiguity:` citing a valid PC is quiet.
+  ca_run "$CA_ROOT" "$CA_ALT" ca8; L="$(ca_line "$CA_ALT" MARK-ALT)"; LV="$(ca_line "$CA_ALT" MARK-ALTOK)"
+  if [ "$CA_RC" -eq 1 ] && [ "$(ca_fails ca8)" = 1 ] && grep -qF "FAIL: CORE-AMBIGUITY $CA_ALT:$L cites no PC-S" "$WORK/ca8.out" \
+     && grep -qF 'resolving 2 field line(s)' "$WORK/ca8.out" && ! grep -qF "$CA_ALT:$LV " "$WORK/ca8.out"; then
+    ok "core ambiguity: '**core ambiguity**:' with no PC fails at line $L; 'Core Ambiguity:' citing a ledger id is read and quiet"
+  else bad "core ambiguity: an alternate label spelling was not read as the field (rc=$CA_RC out=[$(head -c 500 "$WORK/ca8.out")])"; fi
+  # ca9 a bare `none` (or `None.`) is an explicit no-ambiguity value: no FAIL, no ledger read.
+  ca_run "$CA_ROOT" "$CA_NONE" ca9
+  if [ "$CA_RC" -eq 0 ] && grep -q '^OK: n=2 ' "$WORK/ca9.out" && [ "$(ca_fails ca9)" = 0 ] && ! grep -q '^Core ambiguity: resolving' "$WORK/ca9.out"; then
+    ok "core ambiguity: a bare 'none' / 'None.' value passes with no ledger read"
+  else bad "core ambiguity: a bare 'none' value was read as a field (rc=$CA_RC out=[$(head -c 400 "$WORK/ca9.out")])"; fi
+  # ca9b `none` followed by anything is an ordinary value: a dangling id after it FAILs, and so does prose after it.
+  ca_run "$CA_ROOT" "$CA_NONETAIL" ca9b; L="$(ca_line "$CA_NONETAIL" MARK-NONEPC)"; LB="$(ca_line "$CA_NONETAIL" MARK-NONEBUT)"
+  if [ "$CA_RC" -eq 1 ] && [ "$(ca_fails ca9b)" = 2 ] \
+     && grep -qF "FAIL: CORE-AMBIGUITY $CA_NONETAIL:$L cites PC-S9917-QZ-NONE-STRAY, which no ledger heading carries" "$WORK/ca9b.out" \
+     && grep -qF "FAIL: CORE-AMBIGUITY $CA_NONETAIL:$LB cites no PC-S" "$WORK/ca9b.out"; then
+    ok "core ambiguity: 'none' with a dangling id after it fails at line $L, 'none, but ...' fails at line $LB"
+  else bad "core ambiguity: a value opening with 'none' was taken as a bare none (rc=$CA_RC out=[$(head -c 500 "$WORK/ca9b.out")])"; fi
+  # ca7 ledgers are read ONLY when a field line exists: on a world whose ledger is unreadable, a field-free file passes
+  # with no resolving line, and a field-bearing file REFUSES (exit 2), so the pass is not an unreadable ledger ignored.
+  if [ "$(id -u)" -eq 0 ] || cat "$CA_LOCKED/_bmad-output/ai-dlc-update/push-candidate-ledger.md" >/dev/null 2>&1; then
+    printf '  SKIP  core ambiguity cell ca7 -- this host reads a mode-000 file, so the seed cannot express unreadable\n'
+  else
+    ca_run "$CA_LOCKED" "$CLEAN" ca7a; CA_RCA=$CA_RC
+    ca_run "$CA_LOCKED" "$CA_NOPC" ca7b
+    if [ "$CA_RCA" -eq 0 ] && grep -q '^OK: ' "$WORK/ca7a.out" && ! grep -q '^Core ambiguity: resolving' "$WORK/ca7a.out" \
+       && [ "$CA_RC" -eq 2 ] && grep -q '^REFUSED: reading the push-candidate ledger' "$WORK/ca7b.err"; then
+      ok "core ambiguity: a field-free file reads no ledger (exit 0, no resolving line) where a field-bearing one REFUSES on the unreadable ledger (exit 2)"
+    else bad "core ambiguity: ledger read is not gated on a field line (field-free rc=$CA_RCA out=[$(head -c 200 "$WORK/ca7a.out")]; field-bearing rc=$CA_RC err=[$(head -c 200 "$WORK/ca7b.err")])"; fi
+  fi
 fi
 
 # --- Assertion 5: THE DESIGN CLAIM — the set is DERIVED, not restated ---------

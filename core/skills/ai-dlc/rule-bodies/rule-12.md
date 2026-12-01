@@ -29,7 +29,9 @@ above says.
 
 **Tier 3 -- not an escalation:**
 Formatting, naming, phrasing, minor refactors, test structure, or any
-issue where a professional default exists. Just do it.
+issue where a professional default exists. Just do it. A resolution of an
+ambiguity in an installed AI/DLC file is never Tier 3: `.claude/rules/upstream-routing.md`,
+"Resolving an ambiguity in AI/DLC's files", item 2.
 
 The escalation entry format (append, do not overwrite) and the
 resolution lifecycle (how HARD_BLOCK / DEFERRAL_REQUEST / DECIDED
