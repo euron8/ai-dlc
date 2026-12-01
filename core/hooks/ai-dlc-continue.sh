@@ -531,7 +531,7 @@ fi
 #
 # A HANDOFF ALSO HAS TO BE AUDITABLE, WHICH IS A SECOND ARM ON THE SAME EVENT.
 # `steps/handoff.md` step 1 says stop every in-flight teammate and record them in the
-# snapshot; step 3 says the finalized snapshot carries that record. Measured on the
+# snapshot; step 2 says the finalized snapshot carries that record. Measured on the
 # reference consumer: a lead read a handoff request correctly, called one TaskStop, edited
 # the snapshot and touched the pause flag -- and confirmed afterwards that there had been
 # "no full teammate sweep, no commit, no push attempt". The resume block was the only thing
@@ -1180,14 +1180,14 @@ EOF
     # ever removes this file, no driver is attached there, and `_bmad-output/.driver/handoff`
     # has sat on disk since the last handoff that touched it -- so a presence test is satisfied
     # forever on the very tree the 20-of-39 skip rate was measured on, and the arm for the
-    # most-skipped step would have shipped inert. The reference is THIS handoff's step 3: the
+    # most-skipped step would have shipped inert. The reference is THIS handoff's step 2: the
     # finalized snapshot precedes the touch in the procedure, so a marker OLDER than the
     # snapshot predates this handoff. With no snapshot on disk there is no reference, and the
     # arm falls back to presence, stated. One known extra round: a lead that touched at step 4,
     # was blocked on the teammate arm and re-finalized the snapshot is told to touch again.
     #
     # THE TEST IS "SNAPSHOT NEWER THAN SIGNAL", NEVER "SIGNAL NEWER THAN SNAPSHOT". bash 3.2's
-    # `-nt` compares whole seconds, and step 3's write and step 4's touch are adjacent tool
+    # `-nt` compares whole seconds, and step 2's write and step 4's touch are adjacent tool
     # calls that routinely land in one second. Measured: two files created in the same second
     # are `-nt` each other in NEITHER direction, so the positive form would refuse a compliant
     # handoff and this negative form passes it; a signal back-dated to an earlier handoff is
@@ -1350,7 +1350,7 @@ If the push genuinely cannot succeed -- no remote configured, offline, or a prot
         if [ "$TEAMMATES_OK" != "1" ]; then
           jq -n --arg r "HANDOFF GUARD: the operator requested a handoff, but the pipeline snapshot's \`## In-Flight Teammates\` section still carries a row whose status reads \`in-flight\`. ${H_FIX_TEAM}
 
-Then finalize the snapshot (step 3) and end the turn again. A handoff whose teammate sweep is not recorded looks identical to one that had no teammates." '{decision:"block",reason:$r,suppressOutput:true}'
+Then finalize the snapshot (step 2) and end the turn again. A handoff whose teammate sweep is not recorded looks identical to one that had no teammates." '{decision:"block",reason:$r,suppressOutput:true}'
           exit 0
         fi
         # SAME STEP, THE OTHER HALF. The arm above convicts a row that still reads
@@ -1363,7 +1363,7 @@ ${OPEN_DETAIL}
 
 Per steps/handoff.md step 1, WRITE a row for each into the In-Flight Teammates table before ending the turn with \`scripts/ai-dlc/snapshot-update.sh --row-add '<agent> | <role> | <deliverable> | <dispatched-at> | <status>'\`, then \`--row-status <agent> stopped\` if you stopped it, or \`--row-status <agent> delivered-reachable\` if its deliverable landed. Do NOT call \`TaskStop\` to satisfy this: the missing stop record is not evidence the teammate is running. A teammate that FINISHED cleanly can leave no record at all -- the case this arm was built on returned normally with no error and wrote none -- so TaskStop would neither clear the state nor tell you anything, and the successor session reads the ROW, not the tool call.
 
-An empty table with dispatches outstanding is the one state no later step can reconstruct: it is indistinguishable from a session that dispatched nothing. Write the rows, finalize the snapshot (step 3), and end the turn again. Do not resume pipeline work." '{decision:"block",reason:$r,suppressOutput:true}'
+An empty table with dispatches outstanding is the one state no later step can reconstruct: it is indistinguishable from a session that dispatched nothing. Write the rows, finalize the snapshot (step 2), and end the turn again. Do not resume pipeline work." '{decision:"block",reason:$r,suppressOutput:true}'
           exit 0
         fi
         if [ "$RESUME_OK" != "1" ]; then
@@ -1375,7 +1375,7 @@ An empty table with dispatches outstanding is the one state no later step can re
 ----
 \`\`\`
 
-The \`/ai-dlc resume\` line MUST sit BETWEEN two delimiter lines (four or more hyphens, each on its own line). A blockquote is not a delimiter, and a bare mention in prose is not copy-pasteable. Finalize the pipeline snapshot first (step 3) if you have not -- state lives in the snapshot, not the resume line." '{decision:"block",reason:$r,suppressOutput:true}'
+The \`/ai-dlc resume\` line MUST sit BETWEEN two delimiter lines (four or more hyphens, each on its own line). A blockquote is not a delimiter, and a bare mention in prose is not copy-pasteable. Finalize the pipeline snapshot first (step 2) if you have not -- state lives in the snapshot, not the resume line." '{decision:"block",reason:$r,suppressOutput:true}'
           exit 0
         fi
         # Steps 1, 3 and the resume line are all recorded. What remains is step 4's touch, then

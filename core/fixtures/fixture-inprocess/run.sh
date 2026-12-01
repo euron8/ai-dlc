@@ -29,8 +29,10 @@
 #       `#inproc unlisted none` (dg.sh, no bash start beyond its own)
 #   DS  the same span extracts with readset_vs_store, readset_vs_input and readset_vs_inproc defined
 #
-# THE IN-PROCESS CELLS of this fixture are its own cells.decl: every validator start is one e2e cell, tagged at its
-# start, and the judge starts the validator makes are covered by one nested row.
+# THE IN-PROCESS CELLS: every validator run is an in-process pass (drive -> inproc_run <probe copy> vip_main), logged as a
+# pass of the shipping subject; the judge starts it makes are direct children of the pass's `#inproc` marker and are
+# covered by one nested row. This fixture's cells.decl declares one cli twin per distinct CLI outcome (gate rc 1, gate
+# rc 0, --complete rc 1, --derive rc 0), each compared byte for byte with the in-process answer on the same world.
 #
 # Usage: run.sh     Exit: 0 pass, 1 FAIL, 2 FIXTURE BROKEN.
 . "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "fixture-inprocess: FIXTURE BROKEN: core/fixtures/lib/preamble.sh is absent" >&2; exit 2; }
@@ -51,6 +53,10 @@ WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 
 # --- the worlds -----------------------------------------------------------------------------------------------------
 mkf() { # <world> <fixture> <invocations rows |-joined> <cells rows |-joined, or ->
@@ -115,10 +121,26 @@ for h in .githooks/pre-push core/git-hooks/pre-push; do
 done
 
 # --- one drive per cell ---------------------------------------------------------------------------------------------
-# drive <tag> <world dir> [mode]: the validator once, its start tagged with the cell <tag> (cells.decl).
+# drive <tag> <world dir> [mode]: the validator once, in process. The probe world's byte-identical copy is handed to
+# inproc_run, which sources it in a fresh-bash subshell (its root walk resolves to the PROBE) and calls vip_main there; the
+# `#inproc` parent marker is appended first (one id per drive, <tag>), so the judge starts the validator makes are
+# direct untagged children of a real marker.
 drive() {
-  ( cd "$2" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && FXCELL="$1" bash "$2/$VREL" ${3:+"$3"} ) > "$WORK/c.$1.out" 2> "$WORK/c.$1.err"
+  ( cd "$2" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
+      && { [ -z "${FXCOUNT_LOG:-}" ] || { printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$1" "${FXCOUNT_PARENT:-}" "$2/$VREL" 2> /dev/null >> "$FXCOUNT_LOG" || :; export FXCOUNT_PARENT="i$$.$1"; }; } \
+      && INPROC_LOADED="$ROOT/$VREL" inproc_run "$2/scripts/validate-fixture-inprocess.sh" vip_main ${3:+"$3"} ) > "$WORK/c.$1.out" 2> "$WORK/c.$1.err"
   echo $? > "$WORK/c.$1.rc"
+}
+# cli_cell <id> <world dir> <in-process tag> <want rc> <want line> [mode]: the validator as a PROGRAM once per distinct
+# CLI outcome (cells.decl), its stdout, stderr and exit compared byte for byte with the in-process answer already
+# recorded for <tag> on the same world. The cell also asserts its own exit code and a line of output, so two runs that
+# both printed nothing cannot read as equivalent.
+cli_cell() {
+  local id="$1" w="$2" t="$3" rc="$4" line="$5"; shift 5
+  ( cd "$w" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && FXCELL="$id" bash "$w/$VREL" ${1:+"$1"} ) > "$WORK/k.$id.out" 2> "$WORK/k.$id.err"
+  echo $? > "$WORK/k.$id.rc"
+  cmp -s "$WORK/c.$t.out" "$WORK/k.$id.out" && cmp -s "$WORK/c.$t.err" "$WORK/k.$id.err" && cmp -s "$WORK/c.$t.rc" "$WORK/k.$id.rc" \
+    && [ "$(cat "$WORK/k.$id.rc")" = "$rc" ] && grep -qF -- "$line" "$WORK/k.$id.out" "$WORK/k.$id.err"
 }
 has()  { grep -qF -- "$2" "$WORK/c.$1.out" "$WORK/c.$1.err"; }
 rcis() { [ "$(cat "$WORK/c.$1.rc" 2>/dev/null)" = "$2" ]; }
@@ -175,6 +197,21 @@ if [ "$B_DR" = 1 ] && [ "$B_C" = 1 ]; then
   echo "HERMETIC-CONSUMED $JREL"
   echo "HERMETIC-CONSUMED $HREL"
 fi
+# THE CLI CELLS (cells.decl): the validator as a program once per distinct CLI outcome, each twin of an in-process run above.
+if cli_cell cli-dirty "$WORK/w-dirty" dirty 1 '  FAIL  R fnew: core/scripts/g.sh declares 1 start(s) against 0 cell(s)'; then
+  ok "cli-dirty: the program fails the dirty world with its findings, exit 1, exactly as the in-process call does"
+else bad "cli-dirty: the program and the in-process call differ, or the outcome is not exit 1 with the R finding (rc $(cat "$WORK/k.cli-dirty.rc"))"; fi
+if cli_cell cli-clean "$WORK/w-clean" clean 0 'OK: validate-fixture-inprocess -- 5 fixture(s) scanned'; then
+  ok "cli-clean: the program passes the clean world with the OK line, exit 0, exactly as the in-process call does"
+else bad "cli-clean: the program and the in-process call differ, or the outcome is not exit 0 with the OK line (rc $(cat "$WORK/k.cli-clean.rc"))"; fi
+if cli_cell cli-k "$WORK/w-listed" k 1 '  INCOMPLETE  1 allowlist row(s) remain in scripts/fixture-inprocess-allowlist.txt' --complete; then
+  ok "cli-k: the program refuses a non-empty allowlist under --complete, exit 1, exactly as the in-process call does"
+else bad "cli-k: the program and the in-process call differ, or the outcome is not exit 1 with INCOMPLETE (rc $(cat "$WORK/k.cli-k.rc"))"; fi
+cp -R "$WORK/w-dirty" "$WORK/dv-cli" || { echo "FIXTURE BROKEN: cannot copy the dirty world for the derive twin" >&2; exit 2; }
+if cli_cell cli-derive "$WORK/dv-cli" derive.first 0 '--derive wrote 3 row(s)' --derive \
+     && cmp -s "$WORK/dv-cli/scripts/fixture-inprocess-allowlist.txt" "$WORK/dv-derive.first"; then
+  ok "cli-derive: the program writes the same three allowlist rows and prints the same output as the first in-process --derive"
+else bad "cli-derive: the program and the first in-process --derive differ in output, exit or the written allowlist (rc $(cat "$WORK/k.cli-derive.rc"))"; fi
 if [ "$B_DG" = 1 ]; then
   echo "HERMETIC-CONSUMED .githooks/pre-push"
   echo "HERMETIC-CONSUMED core/git-hooks/pre-push"

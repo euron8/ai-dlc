@@ -94,7 +94,7 @@ echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-pending.sh"
 echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
 
 # IN PROCESS (BL-878). ai-dlc-continue.sh is wrapped (hkcont_main behind the column-0 source guard); ai-dlc-recover.sh is
-# not, and is sourced whole in a subshell of its own, where its `exit` ends only that subshell. Both are asked through the
+# wrapped too (hrec_main), and its `exit` ends only the subshell. Both are asked through the
 # `bash` shim below, which every `bash <hook>` start of this file reaches; any other start (the entry hook, the gate, the
 # seed, a sibling a hook starts itself) is real. A core fixture ships ahead of its subject: a continue hook with neither the
 # `hkcont_main() {` line nor the column-0 source guard predates the wrap and SKIPs (FIXTURE BROKEN in the distribution);
@@ -116,13 +116,20 @@ case "$_h" in
   *) bad "$HOOKS_DIR/ai-dlc-continue.sh carries one half of the in-process wrap (hkcont_main line, column-0 source guard: $_h) -- a respelled subject this fixture cannot drive"
      report_end handoff-completion-assertion ;;
 esac
+_h="$(hca_halves "$HOOKS_DIR/ai-dlc-recover.sh" hrec_main)" || exit 2
+case "$_h" in
+  11) : ;;
+  00) echo "SKIP: subject predates the in-process wrap: $HOOKS_DIR/ai-dlc-recover.sh"; fx_skip_exit "$HERE" ;;
+  *) bad "$HOOKS_DIR/ai-dlc-recover.sh carries one half of the in-process wrap (hrec_main line, column-0 source guard: $_h) -- a respelled subject this fixture cannot drive"
+     report_end handoff-completion-assertion ;;
+esac
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 export FX_CONT="$HOOKS_DIR/ai-dlc-continue.sh" FX_REC="$HOOKS_DIR/ai-dlc-recover.sh" # exported: the shim's subshell keeps exported variables and drops the rest
 bash() { # `bash <continue|recover>` runs the hook in a fresh-options subshell, one fx_inproc pass per call; any other start is real
   local _p="${1:-}" _e=""
   case "$_p" in
     "$FX_CONT") _e=hkcont_main ;;
-    "$FX_REC") _e=recover ;;
+    "$FX_REC") _e=hrec_main ;;
   esac
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
@@ -143,7 +150,7 @@ bash() { # `bash <continue|recover>` runs the hook in a fresh-options subshell, 
     OPTIND=1; set +eufx +o pipefail; hash -r
     case "$_e" in
       hkcont_main) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hkcont_main "$@" ;;
-      recover) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" ;;
+      hrec_main) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hrec_main "$@" ;;
     esac
   )
 }
@@ -2465,7 +2472,7 @@ fi
 # =============================================================================
 # EQUIVALENCE: the in-process answer is the command line's, byte for byte (stdout, stderr, exit), on a refusing and a
 # passing input of each hook. One real start per cell, tagged FXCELL=<id> (cells.decl). ai-dlc-continue.sh is a `cli`
-# subject (guarded); ai-dlc-recover.sh carries no source guard, so its two starts are `e2e` cells.
+# subject and so is ai-dlc-recover.sh (hrec_main).
 # =============================================================================
 EQ="$ROOT/.eqv"; mkdir -p "$EQ"
 eqv() { # eqv <cell-id> <hook> <projdir> <payload-file> <want-pattern> <want-label>
@@ -2498,8 +2505,8 @@ jq -nc --arg s "$SESS_A" '{source:"compact",session_id:$s}' > "$EQ/rec-compact.j
 jq -nc --arg s "$SESS_A" '{source:"startup",session_id:$s}' > "$EQ/rec-startup.json"
 eqv cli-cont-block "$FX_CONT" "$P_UNPUSHED" "$EQ/stop-block.json" '"decision"' "continue, refusing input (a Stop with no resume block on an unpushed tree)"
 eqv cli-cont-allow "$FX_CONT" "$P_NOGIT" "$EQ/stop-allow.json" QUIET "continue, passing input (not a git repo)"
-eqv e2e-rec-ctx "$FX_REC" "$P_REC" "$EQ/rec-compact.json" 'additionalContext' "recover, a compact SessionStart over a snapshot"
-eqv e2e-rec-quiet "$FX_REC" "$P_REC" "$EQ/rec-startup.json" QUIET "recover, a non-compact SessionStart"
+eqv cli-rec-ctx "$FX_REC" "$P_REC" "$EQ/rec-compact.json" 'additionalContext' "recover, a compact SessionStart over a snapshot"
+eqv cli-rec-quiet "$FX_REC" "$P_REC" "$EQ/rec-startup.json" QUIET "recover, a non-compact SessionStart"
 
 rm -rf "$ROOT"
 echo ""

@@ -80,7 +80,17 @@ trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
 
-fx_inproc "$GATE"
+# An #inproc parent marker precedes EVERY in-process pass of the gate (the judge requires the marker count to equal the
+# subject's inproc: rows once one exists), so the child starts of r_old's in-process SAFE-STOP walk name a logged parent.
+# Only r_old exports FXCOUNT_PARENT, inside its own subshell; the marker is a no-op outside a counted run.
+SMN=0
+sug_mark() { # sug_mark <tag>
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  local p="$GATE"; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  SMN=$((SMN + 1))
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$1.$SMN" "${FXCOUNT_PARENT:-}" "$p" 2>/dev/null >> "$FXCOUNT_LOG" || :
+}
+fx_inproc "$GATE"; sug_mark src
 . "$GATE" || { echo "FIXTURE BROKEN: sourcing $GATE failed" >&2; exit 2; }
 declare -F sug_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $GATE defined no sug_main" >&2; exit 2; }
 
@@ -142,9 +152,9 @@ fi
 # own, so a knob here multiplies against the knob there and the PRODUCT is what lands on the machine. Three is the run
 # count; there is no gain from a wider pool than there is work.
 #
-# r_old (column 4 `-`, the unflagged run) is the ONE e2e cell: its real SAFE-STOP walk starts the gate again as a child
-# process per release candidate (`bash "$SELF_SRC"`), a mechanism that cannot exist in a subshell, and the nested row of
-# cells.decl covers those children by their parent, which has to be a logged gate start. Every flagged run is one
+# r_old (column 4 `-`, the unflagged run) runs its real SAFE-STOP walk twice, in process and as the program (cell cli-walk); the
+# walk starts the gate again as a child process per release candidate (`bash "$SELF_SRC"`) from either, and the nested row of
+# cells.decl covers those children by their logged parent (the #inproc marker, or cli-walk). Every flagged run is one
 # in-process call of sug_main.
 sujg_one() { # sujg_one <label>
   local l="$1" g c f priv
@@ -157,9 +167,18 @@ sujg_one() { # sujg_one <label>
   priv="$OUTD/$l.consumer"
   clone_tree "$c" "$priv" || return 0
   if [ "$f" = - ]; then
-    FXCELL=r-old bash "$g" "$@" "$DIST" "$BASE" "$THEIRS" "$priv" > "$OUTD/$l.txt" 2> "$OUTD/$l.err"
+    # r_old: the in-process walk, then the same input once more as the program (cell cli-walk), on a fresh copy at the SAME
+    # path, compared on stdout, stderr and exit. The in-process walk's child starts name its marker as their parent.
+    # The record's name carries a clock stamp that stderr prints, so both sides get one fixed `date`, as eqv() gives its cells.
+    date() { case "$*" in *%Y%m%d*) echo 20260101T000000Z ;; *) echo 2026-01-01T00:00:00Z ;; esac; }
+    export -f date
+    fx_inproc "$GATE"; sug_mark rold
+    ( [ -z "${FXCOUNT_LOG:-}" ] || export FXCOUNT_PARENT="i$$.rold.$SMN"; sug_main "$@" "$DIST" "$BASE" "$THEIRS" "$priv" ) > "$OUTD/$l.txt" 2> "$OUTD/$l.err"; echo "$?" > "$OUTD/$l.rc"
+    clone_tree "$c" "$priv" || return 0
+    FXCELL=cli-walk bash "$g" "$@" "$DIST" "$BASE" "$THEIRS" "$priv" > "$OUTD/$l.cl.txt" 2> "$OUTD/$l.cl.err"; echo "$?" > "$OUTD/$l.cl.rc"
+    unset -f date
   else
-    fx_inproc "$GATE"
+    fx_inproc "$GATE"; sug_mark pool
     ( sug_main "$@" "$DIST" "$BASE" "$THEIRS" "$priv" ) > "$OUTD/$l.txt" 2> "$OUTD/$l.err"
   fi
   printf done > "$OUTD/$l.done"
@@ -255,6 +274,15 @@ else
   ok "WALK: r_old's real walk emits its SAFE-STOP row, and the flagged deferring runs emit none"
 fi
 
+# --- cli-walk: the program gives the in-process walk's answer (stdout, stderr, exit), and that answer is the SAFE-STOP one ---
+if ! have r_old; then dropped r_old
+elif [ -f "$OUTD/r_old.cl.rc" ] && cmp -s "$OUTD/r_old.txt" "$OUTD/r_old.cl.txt" && cmp -s "$OUTD/r_old.err" "$OUTD/r_old.cl.err" \
+     && cmp -s "$OUTD/r_old.rc" "$OUTD/r_old.cl.rc" && grep -q 'SELF-UPDATE-SAFE-STOP' "$OUTD/r_old.cl.txt"; then
+  ok "cli-walk: the program's unflagged walk gives the in-process call's stdout, stderr and exit (rc $(cat "$OUTD/r_old.cl.rc"), SAFE-STOP row)"
+else
+  bad "cli-walk: the program and the in-process walk differ, or the program carries no SAFE-STOP row (rc $(cat "$OUTD/r_old.rc" 2>/dev/null) / $(cat "$OUTD/r_old.cl.rc" 2>/dev/null))"
+fi
+
 # --- nav: every flagged run says NOT-A-VERDICT on STDERR, and only there -----------
 # r_old, the unflagged run, is the in-run control: the banner must be absent from it, so a banner printed
 # unconditionally cannot pass.
@@ -323,13 +351,13 @@ eqv() { # eqv <cell-id> <cur-rc> <new-rc> -- or `eqv <cell-id> usage` -> $EQ/<id
   date() { case "$*" in *%Y%m%d*) echo 20260101T000000Z ;; *) echo 2026-01-01T00:00:00Z ;; esac; }
   export -f date
   if [ "$2" = usage ]; then
-    fx_inproc "$GATE"
+    fx_inproc "$GATE"; sug_mark p2
     ( sug_main "$FLAG" --safe-stop ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
     FXCELL="$id" bash "$GATE" "$FLAG" --safe-stop > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
   else
     rc_setup "$2" "$3"
     rm -rf "$RCD/consumer/_bmad-output"
-    fx_inproc "$GATE"
+    fx_inproc "$GATE"; sug_mark p3
     ( sug_main "$FLAG" "$RCD/dist" "$RC_BASE" "$RC_T" "$RCD/consumer" ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
     rm -rf "$RCD/consumer/_bmad-output"
     FXCELL="$id" bash "$GATE" "$FLAG" "$RCD/dist" "$RC_BASE" "$RC_T" "$RCD/consumer" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
@@ -361,7 +389,7 @@ rc_tok() {
 # rcpair <cur-rc> <new-rc> -> the gate's verdict token for validate-probe.sh, from one in-process call of sug_main
 rcpair() {
   rc_setup "$1" "$2"
-  fx_inproc "$GATE"
+  fx_inproc "$GATE"; sug_mark p4
   ( sug_main "$FLAG" "$RCD/dist" "$RC_BASE" "$RC_T" "$RCD/consumer" ) 2>&1 \
     | grep -oE 'SELF-UPDATE-(OK|DEFER|UNDECIDED)[[:space:]]+validate-probe\.sh' | head -1 \
     | awk '{print $1}'
@@ -425,7 +453,7 @@ enc_run() {
   clone_tree "$RCD/consumer" "$sub"
   # The rc-pair runs above recorded into the rc consumer; a copied record would satisfy rec for any gate.
   rm -rf "$sub/_bmad-output"
-  fx_inproc "$GATE"
+  fx_inproc "$GATE"; sug_mark p5
   ( sug_main "$FLAG" "$RCD/dist" "$RC_BASE" "$RC_THEIRS" "$sub" ) > "$WORK/$1.enc.out" 2> "$WORK/$1.enc.err"
   for f in "$sub/_bmad-output/ai-dlc-update/"self-update-gate-*.md; do [ -f "$f" ] && n=$((n + 1)); done
   cat "$WORK/$1.enc.out" "$WORK/$1.enc.err"

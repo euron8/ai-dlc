@@ -114,6 +114,10 @@ hr_finish() {
        esac ;;
     *) hr_refuse "usage: handoff-run.sh finish [--unpublished no-remote|offline|protected]"; return 2 ;;
   esac
+  # `no-remote` is kept for one case: hr_push_ok passes outright when NO remote is configured, so there the waiver
+  # is a no-op on the test and only names the cause in the final-text line. It is the right waiver where the test
+  # would refuse: a remote is configured (so a missing upstream or an unpushed commit refuses) but is not a
+  # publish target for this checkout. Removing it would change the CLI usage strings, handoff.md and _gate-procedures.md.
   hr_git_ready || return $?
   dirty="$(hr_dirty)"; x=$?
   [ "$x" -eq 0 ] || { hr_refuse "git status is unreadable in $HR_PROJ; step 2 cannot be asserted. Nothing was touched."; return 3; }

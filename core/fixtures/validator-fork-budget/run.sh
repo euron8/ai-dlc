@@ -81,6 +81,21 @@ MUT_LIB="$DIR/../lib/mutant.sh"
 [ -f "$MUT_LIB" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $DIR" >&2; exit 2; }
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
+# shellcheck source=/dev/null
+. "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# IN PROCESS (BL-878). The profiler is loaded once (its top level defines fp_main and stops at the source guard) and asked
+# through fp_f: inproc_run calls fp_main in a fresh-bash subshell, logged as a pass of the shipping subject. The traced
+# child it starts (`bash -x <target>`) is a direct untagged child of the `#inproc` parent marker fp_f appends first, so the
+# judge covers it; the programs run only in the cli cells of cells.decl (cli_fp below).
+inproc_load "$REPO/scripts/fork-profile.sh" || { echo "FIXTURE BROKEN: cannot load scripts/fork-profile.sh" >&2; exit 2; }
+fp_f() { # fp_f <marker id> [profiler args...] -> fp_main's stdout, stderr and exit
+  local _m="$1"; shift
+  ( if [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.fp-$_m" "${FXCOUNT_PARENT:-}" "$PROFILER" 2> /dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.fp-$_m"
+    fi
+    inproc_run "$PROFILER" fp_main "$@" )
+}
 
 # --- the budget, read from the ONE line that declares it ---------------------------------
 # ANCHORED AT COLUMN 0 AND COUNTED. A whole-file grep for `FORK_BUDGET` is satisfied by the
@@ -251,7 +266,7 @@ marker_verdict() {
 # ==========================================================================================
 # NECESSITY: the profiler's own self-probe is the only source of PROBEPOS, PROBENEG and PROBEASG, and A0 asserts those
 # three readings rather than recomputing them; no cheaper call produces them. One invocation, as before.
-if ! FXCELL=fp-probe bash "$PROFILER" --probe-only > "$TMP/probe.out" 2>"$TMP/probe.err"; then
+if ! fp_f probe --probe-only > "$TMP/probe.out" 2>"$TMP/probe.err"; then
   note "FIXTURE BROKEN: the profiler's own self-probe failed."
   sed 's/^/      /' "$TMP/probe.err" | head -5
   exit 1
@@ -278,7 +293,7 @@ FLOOR=""
 # NECESSITY: A1's floor is what a broken subject reads under THIS profiler in THIS run, so it is profiled here, once.
 for fs in tiny:"$TMP/tiny.sh"; do
   fs_name="${fs%%:*}"; fs_path="${fs#*:}"
-  if ! FXCELL="fp-floor-$fs_name" bash "$PROFILER" --target "$fs_path" --section total > "$TMP/floor-$fs_name.out" 2>"$TMP/floor-$fs_name.err"; then
+  if ! fp_f "floor-$fs_name" --target "$fs_path" --section total > "$TMP/floor-$fs_name.out" 2>"$TMP/floor-$fs_name.err"; then
     note "FIXTURE BROKEN: the profiler could not profile the broken subject '$fs_name' at all, so the floor is unknown."
     sed 's/^/      /' "$TMP/floor-$fs_name.err" | head -3
     exit 1
@@ -291,6 +306,26 @@ for fs in tiny:"$TMP/tiny.sh"; do
   if [ -z "$FLOOR" ] || [ "$fs_t" -gt "$FLOOR" ]; then FLOOR="$fs_t"; fi
 done
 
+# THE CLI CELLS (cells.decl): the profiler as a PROGRAM once per distinct CLI outcome that is cheap to repeat (its
+# self-probe reading, a profile of the tiny subject, the exit-2 usage refusal), each compared byte for byte (stdout,
+# stderr, exit) with the in-process answer. The probe and floor twins read the in-process output already recorded above;
+# the usage twin compares with its own in-process call. Each cell also asserts its own exit code and a line of output.
+cli_fp() { # <id> <want rc> <want line> <in-process out> <in-process err> <in-process rc> <profiler args...>
+  local id="$1" rc="$2" line="$3" io="$4" ie="$5" ir="$6"; shift 6
+  FXCELL="$id" bash "$PROFILER" "$@" > "$TMP/$id.out" 2> "$TMP/$id.err"; echo "$?" > "$TMP/$id.rc"
+  if [ "$(cat "$TMP/$id.rc")" = "$rc" ] && [ "$ir" = "$rc" ] && cmp -s "$io" "$TMP/$id.out" && cmp -s "$ie" "$TMP/$id.err" \
+     && grep -qF -- "$line" "$TMP/$id.out" "$TMP/$id.err"; then
+    ok "$id: the program and the in-process call agree on stdout, stderr and exit $rc"
+  else
+    note "RED $id: the program (rc $(cat "$TMP/$id.rc")) and the in-process call (rc $ir) differ, or the outcome is not exit $rc with its line '$line'"
+    exit 1
+  fi
+}
+cli_fp cli-fp-probe 0 'PROBEPOS' "$TMP/probe.out" "$TMP/probe.err" 0 --probe-only
+cli_fp cli-fp-floor 0 'TOTAL' "$TMP/floor-tiny.out" "$TMP/floor-tiny.err" 0 --target "$TMP/tiny.sh" --section total
+fp_f usage --bogus > "$TMP/usage.ip.out" 2> "$TMP/usage.ip.err"; fp_usage_rc=$?
+cli_fp cli-fp-usage 2 'usage: fork-profile.sh' "$TMP/usage.ip.out" "$TMP/usage.ip.err" "$fp_usage_rc" --bogus
+
 # ==========================================================================================
 # THE CORPUS -- ONE reading of the real validator, checked against itself by A2.
 # ==========================================================================================
@@ -298,7 +333,7 @@ done
 # the live verdict judges; no cheaper call yields a real
 # total, and a second reading would add nothing because A2 proves the one reading exact. It is 31 of the fixture's
 # 32 seconds and is the subject itself, so it stays at exactly one invocation.
-if ! FXCELL=fp-corpus bash "$PROFILER" --section total > "$TMP/r1.out" 2>"$TMP/r1.err"; then
+if ! fp_f corpus --section total > "$TMP/r1.out" 2>"$TMP/r1.err"; then
   note "FIXTURE BROKEN: the profiler could not produce a reading of the real validator."
   sed 's/^/      /' "$TMP/r1.err" | head -5
   exit 1

@@ -1,25 +1,9 @@
-# inflight-row-hook's cells. Every start of the hook and of the waiter is one end-to-end cell, tagged at its start
-# by hook()/waiter() (FXCELL=<tag>). Both subjects ARE their wiring: a hook is its stdin payload, exit code and the
-# snapshot it leaves; the waiter is its argv and the row its DELIVERED line writes. No sourced call reproduces either.
-e2e core/hooks/ai-dlc-inflight-row.sh ship.dispatch why=an async launch writes its row, stamped from the ledger
-e2e core/hooks/ai-dlc-inflight-row.sh ship.eraold why=the old-era step file: no row, exit 0
-e2e core/hooks/ai-dlc-inflight-row.sh ship.nested why=a nested spawn: no row, exit 0
-e2e core/hooks/ai-dlc-inflight-row.sh ship.updater why=an /ai-dlc-update transcript: no row, silent, exit 0
-e2e core/hooks/ai-dlc-inflight-row.sh ship.leadtr why=the same dispatch over an /ai-dlc transcript writes the row
-e2e core/hooks/ai-dlc-inflight-row.sh ship.noledger why=no spawn-ledger row: no row, exit 0
-e2e core/hooks/ai-dlc-inflight-row.sh ship.dlparse why=the first path of a Deliverable line naming two
-e2e core/hooks/ai-dlc-inflight-row.sh ship.dlfall why=no Deliverable line: the ledger mark_file
-e2e core/hooks/ai-dlc-inflight-row.sh ship.dlph why=a ledger mark_file that is an unfilled placeholder: exit 2 naming the --row-add call
-e2e core/hooks/ai-dlc-inflight-row.sh ship.dlphnear why=a mark_file merely containing a less-than sign is still the deliverable
-e2e core/hooks/ai-dlc-inflight-row.sh ship.nodl why=neither: exit 2 naming the --row-add call
-e2e core/hooks/ai-dlc-inflight-row.sh ship.rowdiff why=an existing row with the same id and different cells: exit 2 naming --row-replace
-e2e core/hooks/ai-dlc-inflight-row.sh ship.substop why=SubagentStop with the deliverable present flips the row
-e2e core/hooks/ai-dlc-inflight-row.sh ship.substopabs why=SubagentStop with the deliverable absent: silent, no write
-e2e core/scripts/wait-for-deliverable.sh ship.wstatus why=--status on an armed target writes nothing
-e2e core/scripts/wait-for-deliverable.sh ship.wdts why=--dispatch-ts prints the ledger ts and writes nothing
-e2e core/scripts/wait-for-deliverable.sh ship.wbeat why=an armed beat that delivers flips the row
-e2e core/scripts/wait-for-deliverable.sh ship.wbeatold why=the same beat in the old era leaves the hand-written row alone
-e2e core/hooks/ai-dlc-inflight-row.sh ship.briefok why=a Deliverable line only in the Brief: file writes the row
-e2e core/hooks/ai-dlc-inflight-row.sh ship.briefnodl why=a brief file without one: exit 2
-e2e core/hooks/ai-dlc-inflight-row.sh ship.briefmiss why=an absent brief file: exit 2
-e2e core/hooks/ai-dlc-inflight-row.sh ship.briefesc why=a .. escape out of planning-artifacts: exit 2
+# inflight-row-hook's cells. Every drive of the hook (ifrow_main) and the waiter (wfd_beat_main) is an in-process pass through
+# inproc_run; the hook and the waiter are started as programs only for one cli cell per distinct outcome, each on a twin world
+# and compared with the in-process answer (rc, stdout, stderr, snapshot): a row written, an exit-2 refusal, a silent skip, the
+# waiter's --dispatch-ts print and its armed beat.
+cli core/hooks/ai-dlc-inflight-row.sh cli-dispatch
+cli core/hooks/ai-dlc-inflight-row.sh cli-nodl
+cli core/hooks/ai-dlc-inflight-row.sh cli-nested
+cli core/scripts/wait-for-deliverable.sh cli-wdts
+cli core/scripts/wait-for-deliverable.sh cli-wbeat

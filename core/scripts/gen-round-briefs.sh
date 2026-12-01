@@ -61,6 +61,12 @@
 # The --plan-file run writes `cross.brief` (the CROSS NOTE; no deliverable, no `lane.cmd`) and prints the lane join's `--artifact`,
 # `--pass` and `--artifact-path`.
 # Loadable: the body is grb_main, behind a column-0 BASH_SOURCE guard, so sourcing defines functions and runs nothing.
+# PARTY REPAIR SEAT CHECK (--round repair --artifact <step>-party, or --axis subject --pass party): before any brief or out dir is
+#   written it runs the sibling join's `--seat-round <step> --sprint <N>`. Exit 3, nothing written, when a sharded seat of that step
+#   has no role-bound spawn-ledger row (or the round's rows disagree on K): stderr carries the join's REFUSED lines, each naming the
+#   seat file, its role and shard and the ledger it was looked up in. The remedy is to re-dispatch those seats as role-bound Agent
+#   spawns, then run this again. A step with no sharded seat file, a legacy or undatable round, a missing jq, an older join with
+#   no --seat-round and any join verdict other than 0 or 2 are NOTE lines on stderr and leave the exit as it was.
 # Exit: 0 written, 2 usage or an unreadable input, 3 a refusal (empty map, ordinal gap, provenance region absent or naming no skill; a repair
 # run whose cross.txt token is also listed in a part's <ordinal>.txt; with --plan-file: no LANE-ARTIFACT line in the plan,
 # no cross.txt findings, or a cross.txt token with no or two CROSS items in the plan).
@@ -197,6 +203,51 @@ GRB_SUBJ
   echo "Brief: $gs_out"
 }
 
+# grb_rad_check <renderer> <role>: 0 when the sibling renderer's --check --role says the bound definition is current. A renderer
+# that defines rad_main at a line start sits behind a BASH_SOURCE guard and is asked in process (a subshell, read with builtins); one
+# that does not is run as a process, as it always was.
+grb_rad_check() {
+  local gr_t=""
+  IFS= read -r -d '' gr_t < "$1" || true
+  if [[ "$gr_t" == *$'\n'"rad_main() {"* ]]; then
+    ( . "$1" && rad_main --check --role "$2" --root "$PWD" ) >/dev/null 2>&1
+  else
+    "$1" --check --role "$2" --root "$PWD" >/dev/null 2>&1
+  fi
+}
+# grb_seat_round_check <step>: the seat-record check of a PARTY repair, before any brief is written. A party repair is the
+# one event that says a sharded party round goes on to a repair join (a round whose findings dispatch no repair is never
+# joined), so the join's own `--seat-round <step> --sprint <N>` runs here, once, in process (a subshell, as the renderer is
+# asked), and a refusal (exit 2) refuses this generator (exit 3) with the join's REFUSED lines and writes nothing. The state dir is
+# the one the shard dir sits in (`<state>/planning-artifacts/s<N>/shards/<dir>`); a shard dir of another shape, an older
+# join with no --seat-round, or a join that gives no verdict (any exit but 0 or 2) leaves the generator as it was, the
+# last with a NOTE on stderr. The join's SKIP lines are relayed on stderr.
+grb_seat_round_check() {
+  local sr_st="$1" sr_sp="$SPRINT" sr_state sr_js sr_t="" sr_out sr_rc sr_ln
+  case "$SDIR" in */planning-artifacts/s[0-9]*/shards/*) sr_state="${SDIR%%/planning-artifacts/s[0-9]*}" ;; *) return 0 ;; esac
+  sr_state="$(cd "$sr_state" 2>/dev/null && pwd)" || return 0
+  sr_js="$(dirname "${BASH_SOURCE[0]:-$0}")/join-remediator-shards.sh"
+  [ -f "$sr_js" ] || return 0
+  IFS= read -r -d '' sr_t < "$sr_js" || true
+  [[ "$sr_t" == *"--seat-round) "* ]] || return 0
+  if [[ "$sr_t" == *$'\n'"join_main() {"* ]]; then
+    sr_out="$( ( export AI_DLC_STATE_DIR="$sr_state"; set --; . "$sr_js" && join_main --seat-round "$sr_st" --sprint "$sr_sp" ) 2>&1 )"; sr_rc=$?
+  else
+    sr_out="$(AI_DLC_STATE_DIR="$sr_state" bash "$sr_js" --seat-round "$sr_st" --sprint "$sr_sp" 2>&1)"; sr_rc=$?
+  fi
+  case "$sr_rc" in
+    0) while IFS= read -r sr_ln; do case "$sr_ln" in "SEAT-ROWS: SKIP"*) echo "NOTE: $sr_ln" >&2 ;; esac; done <<SRGEOF
+$sr_out
+SRGEOF
+       ;;
+    2) while IFS= read -r sr_ln; do case "$sr_ln" in "REFUSED: "*) echo "$sr_ln" >&2 ;; esac; done <<SRGEOF
+$sr_out
+SRGEOF
+       grb_die "the party repair of ${sr_st} (sprint ${SPRINT}) has a seat the join would refuse; no brief was written. Re-dispatch the unrecorded seats as role-bound Agent spawns, then generate the repair briefs" 3 ;;
+    *) echo "NOTE: gen-round-briefs: join-remediator-shards.sh --seat-round ${sr_st} gave no verdict (exit ${sr_rc}), so the round's seat records were not checked; the join still checks them." >&2 ;;
+  esac
+  return 0
+}
 grb_party() {
   case "$AXIS" in files|sections|subject) ;; *) grb_die "--round party needs --axis files, sections or subject" ;; esac
   case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac
@@ -301,7 +352,7 @@ $gp_cs" ""
   # The seats whose bound definition is current (render-agent-definitions.sh --check exits 0): decided once per seat.
   gp_bound=""; gp_rad="$(dirname "${BASH_SOURCE[0]:-$0}")/render-agent-definitions.sh"
   if [ -x "$gp_rad" ]; then
-    for gp_s in $gp_seats; do "$gp_rad" --check --role "$gp_s" --root "$PWD" >/dev/null 2>&1 && gp_bound="$gp_bound $gp_s"; done
+    for gp_s in $gp_seats; do grb_rad_check "$gp_rad" "$gp_s" && gp_bound="$gp_bound $gp_s"; done
   fi
   # Cross members first: they go out first in wave 1.
   for gp_s in $gp_seats; do gp_pass "$gp_s" cross; done
@@ -385,6 +436,11 @@ else
   case "$PASS" in ''|*[!0-9]*) grb_die "--pass <M> is required and numeric" ;; esac
 fi
 [ -n "$ART" ] && [ -n "$SDIR" ] && [ -n "$OUTD" ] || grb_die "--artifact, --shard-dir and --out-dir are required"
+if [ "$KIND" = rep ]; then
+  if [ "$AXIS" = subject ]; then [ "$PASS" != party ] || grb_seat_round_check "$ART"
+  else case "$ART" in ?*-party) grb_seat_round_check "${ART%-party}" ;; esac
+  fi
+fi
 [ -f "$MAP" ] || grb_die "--map '$MAP' is not a file; pass the map merge-adversarial-shards.sh --map <shard dir> (files axis) or partition-document.sh --map (sections axis) printed"
 [ -n "$ROLE" ] || { [ "$KIND" = adv ] && ROLE=".claude/team-roles/adversary.md" || ROLE=".claude/team-roles/remediator.md"; }
 if [ "$KIND" = adv ]; then
@@ -403,7 +459,7 @@ ROLE_NAME="${ROLE##*/}"; ROLE_NAME="${ROLE_NAME%.md}"
 ROLE_SENT=1
 if [ "$ROLE" = ".claude/team-roles/$ROLE_NAME.md" ]; then
   RAD="$(dirname "${BASH_SOURCE[0]:-$0}")/render-agent-definitions.sh"
-  if [ -x "$RAD" ] && "$RAD" --check --role "$ROLE_NAME" --root "$PWD" >/dev/null 2>&1; then ROLE_SENT=0; fi
+  if [ -x "$RAD" ] && grb_rad_check "$RAD" "$ROLE_NAME"; then ROLE_SENT=0; fi
 fi
 ADV_FULL=" FIRST read your full role contract: $ROLE (whole file, in consecutive \`offset\`/\`limit\` Read chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it."
 REP_FULL=" FIRST action: Read $ROLE (whole file, consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it exactly."

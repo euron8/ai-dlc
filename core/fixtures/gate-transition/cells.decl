@@ -1,135 +1,32 @@
-e2e core/scripts/gate-transition.sh g1 why=gate 1 partitioned, the MAP arm's one end-to-end run
-e2e core/scripts/gate-transition.sh g1x why=gate 1 at the captures threshold, the MAPX arm's one end-to-end run
-e2e core/scripts/gate-transition.sh g2s why=gate 2 over a stale Dev Agent Record, the DAR arm's refusal run
-e2e core/scripts/gate-transition.sh g2 why=gate 2 after the fold, the RECP arm and DAR's control
-e2e core/scripts/gate-transition.sh g2r why=gate 2 pass 2 answering GATE1-RERUN, the RERUN arm
-e2e core/scripts/gate-transition.sh g2k why=gate 2 pass 2 answering GATE1-SKIP, RERUN's control
-e2e core/scripts/gate-transition.sh g3x why=gate 3 with a refusing arm, the G3X arm
-e2e core/scripts/gate-transition.sh g3q why=gate 3 with the Check 22 arm exiting 1, the G3Q arm
-e2e core/scripts/gate-transition.sh g3 why=gate 3 passing, the G3 arm and OPEN12's control
-e2e core/scripts/gate-transition.sh cx why=close over a 26 FAIL ledger, the CLOSEX arm
-e2e core/scripts/gate-transition.sh c why=close over a 26 PASS ledger, the CLOSE arm
-e2e core/scripts/gate-transition.sh g3p why=gate 3 with the Check 22 arm exiting 3 (PRE-LEDGER), the G3P arm
-e2e core/scripts/gate-transition.sh g3n why=gate 3 with the Check 22 arm exiting 3 (NO ROLE-BOUND ROWS), the G3N arm
-e2e core/hooks/ai-dlc-dispatch-guard.sh join-jok why=JOIN: the guard over the plan gate 1 printed, the allow cell
-e2e core/hooks/ai-dlc-dispatch-guard.sh join-jsha why=JOIN control: the guard over the wrong-sha twin, the deny cell
-e2e core/hooks/ai-dlc-dispatch-guard.sh join-jno why=JOIN control: the guard over a brief with no gate-plan line
-e2e core/scripts/gate-transition.sh cmx why=close over a storyless s1 verdict lacking 26 PASS, the CLOSEMX arm
-e2e core/scripts/gate-transition.sh cm why=close over a storyless s1 verdict with 26 PASS, the CLOSEM arm
-e2e core/scripts/gate-transition.sh cp why=close for a story with a slugged verdict beside a storyless one, the CLOSEP arm
-e2e core/scripts/gate-transition.sh g3w why=gate 3 with the Check 22 arm exiting 4 (RECORDED), the G3W arm
-e2e core/scripts/gate-transition.sh cwp why=close after a recorded Check 22 exit 4 over a check 22 PASS verdict, the CLOSEWP arm
-e2e core/scripts/gate-transition.sh cww why=close after a recorded Check 22 exit 4 over check 22 FAIL_WAIVED with the recorded waiver_id, the CLOSEWW arm
-e2e core/scripts/gate-transition.sh g3u why=gate 3 on a header an unclosed earlier gate 3 recorded with the same digest, the G3U arm
-e2e core/scripts/gate-transition.sh g3s why=gate 3 on a header a closed earlier gate 3 recorded with the same digest (row 22 WAIVED), the G3S arm
-e2e core/scripts/gate-transition.sh cws why=close of a gate 3 whose row 22 reads WAIVED over a 22r PASS verdict, the CLOSEWS arm
-e2e core/scripts/gate-transition.sh g3d why=gate 3 after the waiver entry body changed (a new digest), the G3D arm
-e2e core/scripts/gate-transition.sh anew why=gate 3 at a new pass after the same-pass re-arms, the ANEW arm
-e2e core/scripts/gate-transition.sh cten why=close over g3 plans at pass 2 and pass 10, the CLOSE10 arm
-e2e core/scripts/gate-transition.sh arule-g3 why=a same-pass gate-3 re-arm over a seeded g3 plan, the ARULE arm's aside
-e2e core/scripts/gate-transition.sh arule-g1 why=gate 1 pass 2 after that re-arm, the ARULE arm's Rule A read
-e2e core/scripts/gate-transition.sh pm why=gate 1 pass 2 over a real merged prior naming one sha, the PRIORM arm
-e2e core/scripts/gate-transition.sh pd why=gate 1 pass 2 over a prior naming two distinct shas, the PRIORD arm
-e2e core/scripts/gate-transition.sh px why=gate 1 pass 2 over a prior whose lines read sha (base sha), the PRIORX arm
-e2e core/scripts/gate-transition.sh fe why=gate 1 pass 2 over a prior with a fenced second sha, the FENCE arm
-e2e core/scripts/gate-transition.sh fc why=gate 1 pass 2 over a prior whose only line is fenced, FENCE's control
-e2e core/scripts/gate-transition.sh qm why=gate 2 pass 2 over a merged QA prior naming one sha, the QAM arm
-e2e core/scripts/gate-transition.sh qd why=gate 2 pass 2 over a merged QA prior naming two shas, the QAD arm
-e2e core/scripts/gate-transition.sh ra1 why=gate 2 pass 2 over an APPROVED latest gate-1 re-review of the rework, the RA1 start
-e2e core/scripts/gate-transition.sh ra0 why=the RA1 world without the re-review file, RA0, the control
-e2e core/scripts/gate-transition.sh ran why=gate 2 pass 2 over p9 APPROVED and p10 NEEDS_REWORK, the RAN start
-e2e core/scripts/gate-transition.sh rax why=gate 2 pass 2 over a re-review not ancestor-related to the QA sha, the RAX start
-e2e core/scripts/gate-transition.sh raa why=gate 2 pass 2 over gate-1 files under two index forms, the RAA start
-e2e core/scripts/gate-transition.sh ram why=gate 2 pass 2 over a merged gate-1 re-review, the RAM start
-e2e core/scripts/gate-transition.sh g3k why=gate 1 pass 2 after a gate-3 rework over a records-only delta, the G3K arm
-e2e core/scripts/gate-transition.sh g3c why=gate 1 pass 2 at the sha gate 3 judged, the remedy, G3K's control
-e2e core/scripts/gate-transition.sh sk why=gate 2 pass 2 after a gate-3 rework over a records-only delta from the QA sha, the G2K arm
-e2e core/scripts/gate-transition.sh sr1 why=gate 2 pass 2 after a gate-3 rework with a comment-only code edit after the g3 sha, G2R1
-e2e core/scripts/gate-transition.sh sr2 why=gate 2 pass 2 after a gate-3 rework where an APPROVED gate-1 review at the code commit hides it from Rule A, G2R2
-e2e core/scripts/gate-transition.sh sr3 why=gate 2 pass 2 whose frozen sha is the sha gate 3 judged, G2R3
-e2e core/scripts/gate-transition.sh sr4 why=gate 2 pass 2 whose QA sha is not an ancestor of the g3 sha, G2R4
-e2e core/scripts/gate-transition.sh sr5 why=gate 2 pass 2 whose QA prior reads NEEDS_REWORK, G2R5
-e2e core/scripts/gate-transition.sh sr6 why=gate 2 pass 2 whose rework edits the story file outside its Dev Agent Record, G2R6
-e2e core/scripts/gate-transition.sh sr7 why=gate 2 pass 2 with no g3 plan, G2R7
-e2e core/scripts/gate-transition.sh sd why=gate 2 pass 2 whose rework edits the story file inside its Dev Agent Record, G2D
-e2e core/scripts/gate-transition.sh sw1 why=gate 2 pass 3 after a GATE2-SKIP at pass 2, the G2W1 wedge arm
-e2e core/scripts/gate-transition.sh sw2 why=gate 1 pass 3 after a GATE1-SKIP at pass 2, the G2W2 wedge arm
-e2e core/scripts/gate-transition.sh sw3 why=gate 2 pass 3 after a dispatched pass 2 with no QA file, the G2W3 refusal arm
+# The dispatch guard is asked in process too (gdg_pass: dg_main over the brief JSON on stdin); one command-line start per distinct outcome, an allow (join-jok) and a deny (join-jsha), each byte-compared with the in-process pass.
+# gate-transition.sh is asked in process (gtrun: gtr_main through inproc_run); one command-line start per distinct outcome, each
+# compared byte for byte (stdout, stderr, exit) with the in-process pass: a passing gate 1 (exit 0), a refused gate 2 (exit 1), a usage error (exit 2).
+cli core/scripts/gate-transition.sh cli-g1
+cli core/scripts/gate-transition.sh cli-g2s
+cli core/scripts/gate-transition.sh cli-usage
+cli core/hooks/ai-dlc-dispatch-guard.sh join-jok
+cli core/hooks/ai-dlc-dispatch-guard.sh join-jsha
 nested core/scripts/gate-transition.sh core/scripts/gate-transition.sh why=gate 2 pass 2 answering GATE1-RERUN (Rule A) runs gate 1 itself by starting the transition script as a child, once per RERUN, RA0 and RAN world
-e2e core/scripts/gate-run.sh grf why=the seeded FAIL, GRF
-e2e core/scripts/gate-run.sh gro why=the clean near-miss, GRO
-e2e core/scripts/gate-run.sh grn why=native examined=0, GRN
-e2e core/scripts/gate-run.sh gra why=arms before the close cells
-e2e core/scripts/gate-run.sh grc1 why=close with no snapshot, GRC1
-e2e core/scripts/gate-run.sh grc2 why=close retry, GRC2
-e2e core/scripts/validate-gate-manifest.sh gmx why=GM3 over a dropped row, GMX
-e2e core/scripts/validate-gate-manifest.sh gmo why=GM3 over the intact file, GMO
-e2e core/scripts/validate-gate-manifest.sh gm4x why=GM4 over a declaration that cannot carry, GM4X
-e2e core/scripts/validate-gate-manifest.sh gm4o why=GM4 over a declaration that can, GM4O
-e2e core/scripts/validate-gate-manifest.sh gmtx why=GM2 over an indented GATE_TYPES line naming an unknown type, GMTX
-e2e core/scripts/validate-gate-manifest.sh gmto why=GM2 over an indented GATE_TYPES line naming a known type, GMTO
-e2e core/scripts/gate-run.sh grp why=below the spec floor, GRP
-e2e core/scripts/gate-run.sh grq why=in force, GRQ
-e2e core/scripts/validate-gate-adjudication.sh ge-planning why=GRW derivation for planning
-e2e core/scripts/validate-gate-adjudication.sh ge-story why=GRW derivation for story
-e2e core/scripts/validate-gate-adjudication.sh ge-sprint-review why=GRW derivation for sprint-review
-e2e core/scripts/validate-gate-adjudication.sh ge-retro why=GRW derivation for retro
-e2e core/scripts/gate-run.sh grc3 why=close retried after the snapshot op succeeded, GRC3
-e2e core/scripts/gate-run.sh grs1 why=two --series bad then good, GRS 1
-e2e core/scripts/gate-run.sh grs2 why=two --series good then bad, GRS 2
-e2e core/scripts/gate-run.sh grs3 why=one good --series, GRS 3
-e2e core/scripts/validate-gate-adjudication.sh gr-all why=GRO ledger derivation, the expected arm set for planning
+cli core/scripts/gate-run.sh cli-gr-fail
+cli core/scripts/gate-run.sh cli-gr-usage
+cli core/scripts/gate-run.sh cli-gr-help
+cli core/scripts/validate-gate-manifest.sh gmx
+cli core/scripts/validate-gate-manifest.sh gmo
+cli core/scripts/validate-gate-adjudication.sh ge-planning
 nested core/scripts/gate-run.sh core/scripts/validate-gate-adjudication.sh why=gate-run.sh starts the adjudication validator as a child on each close, once per cell that reaches the ledger
 nested core/scripts/gate-transition.sh core/scripts/gate-run.sh why=gate-transition.sh 3 makes its arms, nonce and open one gate-run.sh arms call, once per gate-3 cell that reaches it
-e2e core/scripts/validate-gate3-tables.sh c7a why=check 7 over a story naming a deferred-AC deliverable and a lead-committed record, the C7A arm
-e2e core/scripts/validate-gate3-tables.sh c7b why=check 7 over a story naming a non-deferred-AC path and a base-deleted path, the C7B arm
+cli core/scripts/validate-gate3-tables.sh c7a
+cli core/scripts/validate-gate3-tables.sh c7b
 nested core/scripts/gate-run.sh core/scripts/validate-gate3-tables.sh why=gate-run.sh runs the stubbed check-7 and 19m arms of each gate-3 cell that reaches the arms runner
-e2e core/scripts/validate-gate3-tables.sh c7c why=check 7 over a story whose deferred_acs is a block list, the C7C arm
-e2e core/scripts/sprint-integration-check.sh sic-pass why=a clean suite through --suite, the SIC PASS arm
-e2e core/scripts/sprint-integration-check.sh sic-fail why=1000 failing suite lines through --suite, the SIC FAIL arm
-e2e core/scripts/sprint-integration-check.sh sic-dir why=a directory as --suite-summary, the SIC refusal arm
-e2e core/scripts/gate-run.sh gxa why=armed and unarmed extension checks, GXA
-e2e core/scripts/gate-run.sh gxo why=the same extension with no GATE_ARM line, GXO
-e2e core/scripts/gate-run.sh gxt why=GATE_ARM before GATE_TYPES, GXT
-e2e core/scripts/gate-run.sh gxn why=a GATE_ARM line that does not match the grammar, GXN
-e2e core/scripts/gate-run.sh gxk why=a GATE_ARM count other than native, GXK
-e2e core/scripts/gate-run.sh gxi why=an indented GATE_ARM line, GXI
-e2e core/scripts/gate-run.sh gxu1 why=a malformed GATE_ARM on a check the gate type does not select, GXU
-e2e core/scripts/gate-run.sh gxu2 why=the control for GXU, the same entry without the line, GXU
-e2e core/scripts/gate-run.sh gxm why=a refused check beside a well-formed armed check in a second entry, GXM
-e2e core/scripts/gate-run.sh gxc why=an armed id equal to a core row, GXC
-e2e core/scripts/gate-run.sh gxr why=a refused GATE_ARM on a core row id, GXR
-e2e core/scripts/gate-run.sh gxd1 why=an indented GATE_TYPES line the gate type selects, GXD
-e2e core/scripts/gate-run.sh gxd2 why=an indented GATE_TYPES line the gate type does not select, GXD
-e2e core/scripts/gate-run.sh gxe1 why=an armed script absent from an existing machinery home, GXE
-e2e core/scripts/gate-run.sh gxe2 why=a missing machinery home directory, GXE
-e2e core/scripts/gate-run.sh gxe3 why=a core arms row naming an absent core script, GXE
-e2e core/scripts/gate-run.sh gxp1 why=an extension arm with an unfilled placeholder, GXP
-e2e core/scripts/gate-run.sh gxp2 why=a core arms row with an unfilled placeholder, GXP
-e2e core/scripts/gate-run.sh gxv1 why=an extension script emitting GATE-ARM for a core id, GXV
-e2e core/scripts/gate-run.sh gxv2 why=a core native row emitting GATE-ARM for an undeclared id, GXV
-e2e core/scripts/gate-run.sh gxq why=an unarmed extension check whose id is a core row id, GXQ
-e2e core/scripts/gate-run.sh gxd3 why=an indented GATE_TYPES line with no GATE_ARM after it, GXD3
-e2e core/scripts/gate-run.sh gxs1 why=an armed {STORY} check whose FAIL story sorts first, GXS
-e2e core/scripts/gate-run.sh gxs2 why=the same check over two clean stories, GXS
-e2e core/scripts/sprint-status.sh c5f why=check 5 --story over a tree whose gated story entries are stale, the C5F arm
-e2e core/scripts/sprint-status.sh c5p why=check 5 --story over a tree whose entries all agree, the C5P arm
-e2e core/scripts/sprint-status.sh c5s why=check 5 --story check-stories over a gated-clean, sibling-stale tree, the C5S arm
-e2e core/scripts/sprint-status.sh c5d why=check 5 --story derive-stories --check over the same tree, the C5S arm
-e2e core/scripts/sprint-status.sh c5i why=check 5 --story by gate index over the sibling-stale tree, the C5I arm
-e2e core/scripts/sprint-status.sh c5a why=check 5 --story check-stories over a tree lacking the gated entry, the C5A arm
-e2e core/scripts/sprint-status.sh c5ad why=check 5 --story derive-stories --check over the same tree, the C5A arm
-e2e core/scripts/sprint-status.sh c5n why=check 5 --story check-stories with the entry absent from --lead-root too, the C5N arm
-e2e core/scripts/sprint-status.sh c5nd why=check 5 --story derive-stories --check over the same pair, the C5N arm
-e2e core/scripts/gate-transition.sh g3sn why=gate 3 with the filtered derive-stories exiting 3 (entry absent from both trees), the G3SN arm
-e2e core/scripts/gate-transition.sh g3sa why=gate 3 with the filtered sprint-status.sh runs exiting 5 (entry absent from the story worktree), the G3SA arm
+cli core/scripts/sprint-integration-check.sh sic-pass
+cli core/scripts/sprint-integration-check.sh sic-fail
+cli core/scripts/sprint-integration-check.sh sic-dir
+cli core/scripts/sprint-status.sh c5f
+cli core/scripts/sprint-status.sh c5p
 nested core/scripts/gate-transition.sh core/scripts/sprint-status.sh why=gate-transition.sh gate 3 starts the filtered check-5 sprint-status.sh runs (the stub copy in the stub trees), once per gate-3 cell that reaches check 5
 nested core/scripts/gate-run.sh core/scripts/sprint-status.sh why=gate-run.sh runs the check-5 script arm of each gate-3 cell that reaches the arms runner
 nested core/scripts/validate-gate3-tables.sh core/scripts/sprint-status.sh why=validate-gate3-tables.sh check 7 arm C lists the lead resolved stories through the sibling sprint-status.sh, once per cell that reaches it
-e2e core/scripts/validate-handoff-evidence.sh hecap why=--list-captures over the world frozen sha, the world builder's one direct start
-e2e core/scripts/validate-handoff-evidence.sh hecapm why=--list-captures over the mid sha, the second world builder's one direct start
-e2e core/scripts/validate-handoff-evidence.sh hecap-n7 why=--list-captures over N7's world frozen sha, its world builder's one direct start
-e2e core/scripts/validate-handoff-evidence.sh hecap-n7m why=--list-captures over N7's mid sha, the one direct start before its cells
+cli core/scripts/validate-handoff-evidence.sh hecap
 nested core/scripts/merge-review-shards.sh core/scripts/record-only-diff.sh why=the merge's STORY-BIND and canonical-run checks start record-only-diff.sh (paths, waiver, RUN-FILTER); --freeze-check and the persist freeze decide records in-process (fz_accepted) and start it never
 nested core/scripts/merge-review-shards.sh core/scripts/validate-gate3-tables.sh why=--freeze-check and the persist freeze ask validate-gate3-tables.sh 7-reads for the paths gate 3's Check 7 reads, once per diff that carries a path fz_accepted refuses
 nested core/scripts/gate-transition.sh core/scripts/validate-handoff-evidence.sh why=gate-transition.sh starts the handoff-evidence validator in every gate it runs, once per call
@@ -137,12 +34,7 @@ nested core/scripts/validate-handoff-evidence.sh core/scripts/record-only-diff.s
 nested core/scripts/record-only-diff.sh core/scripts/record-only-diff.sh why=record-only-diff.sh starts itself as a child for its own sub-queries
 nested core/scripts/validate-handoff-evidence.sh core/scripts/sprint-status.sh why=the handoff-evidence validator reads the implementation-view row through sprint-status.sh story-status
 nested core/scripts/record-only-diff.sh core/scripts/sprint-status.sh why=record-only-diff.sh reads a story row through sprint-status.sh
-e2e core/scripts/gate-transition.sh n7-ord why=close with --transcript-dir while OPEN names the closing nonce, the ORDER arm
-e2e core/scripts/gate-transition.sh n7-pop why=close with --transcript-dir after the checkpoint closed, the POP arm
-e2e core/scripts/gate-transition.sh n7-popr why=close pop over an unpersisted story with a stray file, the POPR arm
-e2e core/scripts/gate-transition.sh n7-popr2 why=the same close with the stray file gone, the POPR twin
-e2e core/scripts/merge-review-shards.sh m-seed why=seed_priors writes the pass-1 priors through the real merge
-e2e core/scripts/merge-review-shards.sh m-recp why=the --record-partition refusal arm over a QA shard directory
-e2e core/scripts/merge-review-shards.sh m-ngm why=the NGM arm's real merge, its MERGED: line followed by the gate-3 next: lines
+cli core/scripts/merge-review-shards.sh m-recp
+cli core/scripts/merge-review-shards.sh m-ngm
 nested core/scripts/merge-review-shards.sh core/scripts/gate-transition.sh why=the lead merge starts gate 3 through g3_run and g3_pop; each in-process pass logs an #inproc parent marker naming the merge
 nested core/scripts/gate-transition.sh core/scripts/merge-review-shards.sh why=gate-transition.sh calls the merge for read-verdict, the next-gate3 lines and the close pop

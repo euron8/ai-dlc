@@ -15,3 +15,7 @@ core/fixtures/lib/report.sh
 core/scripts/era-token.sh
 # The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
 core/scripts/resolve-record.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/preamble.sh

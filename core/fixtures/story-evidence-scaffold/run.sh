@@ -465,9 +465,9 @@ if gsel equiv; then
   eq_row() { # <label> <fn> <subject> <args...>  -> appends "<label> <rc>" or "<label> DIFF" to $WORK/eq.rows
     local l="$1" fn="$2" urc crc
     shift 2
-    "$fn" "$@" > "$WORK/eq.$l.u" 2>&1; urc=$?
-    FXCELL="cli-$l" bash "$@" > "$WORK/eq.$l.c" 2>&1; crc=$?
-    if cmp -s "$WORK/eq.$l.u" "$WORK/eq.$l.c" && [ "$urc" = "$crc" ]; then echo "$l $urc" >> "$WORK/eq.rows"
+    "$fn" "$@" > "$WORK/eq.$l.u" 2> "$WORK/eq.$l.ue"; urc=$?
+    FXCELL="cli-$l" bash "$@" > "$WORK/eq.$l.c" 2> "$WORK/eq.$l.ce"; crc=$?
+    if cmp -s "$WORK/eq.$l.u" "$WORK/eq.$l.c" && cmp -s "$WORK/eq.$l.ue" "$WORK/eq.$l.ce" && [ "$urc" = "$crc" ]; then echo "$l $urc" >> "$WORK/eq.rows"
     else echo "$l DIFF($urc/$crc)" >> "$WORK/eq.rows"; fi
   }
   : > "$WORK/eq.rows"
@@ -496,9 +496,9 @@ if gsel equiv; then
   printf '%s\n' '## QA Handoff Evidence' '' '- Smoke run: none, no runnable surface' > "$WORK/rl.miss"
   for rl_k in hit miss; do
     ( _UT_HE="$HECTL"; _UT_RO="$RO_SH"; _ut_fresh; fx_inproc "$_UT_HE" && . "$_UT_HE" || exit 2
-      he_ro_label "$_UT_RO" 'Full-collection run:' ) < "$WORK/rl.$rl_k" > "$WORK/eq.rl-$rl_k.u" 2>&1; urc=$?
-    FXCELL="cli-ro-label-$rl_k" bash "$RO_SH" label 'Full-collection run:' < "$WORK/rl.$rl_k" > "$WORK/eq.rl-$rl_k.c" 2>&1; crc=$?
-    if cmp -s "$WORK/eq.rl-$rl_k.u" "$WORK/eq.rl-$rl_k.c" && [ "$urc" = "$crc" ]; then echo "rl-$rl_k $urc" >> "$WORK/eq.rows"
+      he_ro_label "$_UT_RO" 'Full-collection run:' ) < "$WORK/rl.$rl_k" > "$WORK/eq.rl-$rl_k.u" 2> "$WORK/eq.rl-$rl_k.ue"; urc=$?
+    FXCELL="cli-ro-label-$rl_k" bash "$RO_SH" label 'Full-collection run:' < "$WORK/rl.$rl_k" > "$WORK/eq.rl-$rl_k.c" 2> "$WORK/eq.rl-$rl_k.ce"; crc=$?
+    if cmp -s "$WORK/eq.rl-$rl_k.u" "$WORK/eq.rl-$rl_k.c" && cmp -s "$WORK/eq.rl-$rl_k.ue" "$WORK/eq.rl-$rl_k.ce" && [ "$urc" = "$crc" ]; then echo "rl-$rl_k $urc" >> "$WORK/eq.rows"
     else echo "rl-$rl_k DIFF($urc/$crc)" >> "$WORK/eq.rows"; fi
   done
   EQWANT='h-refuse 1 h-pass 0 h-uneval 2 s-refuse 1 s-pass 0 g2 0 lc 0 rd 0 rdc-refuse 1 sm 0 ro-paths-refuse 1 ro-paths-pass 0 ro-none-reason 0 ro-none-bare 1 ro-none-not 2 ss-mismatch 0 ss-untracked 0 rl-hit 0 rl-miss 1'
@@ -1104,11 +1104,50 @@ if gsel listcaps && [ "$WORLDS_OK" -eq 1 ]; then
   fi
 fi
 
+# se_in <cwd> <script> <entry> <args...>: one in-process pass of a guarded subject's entry in a subshell (fx_inproc logs it); its
+# stdout and stderr merged, its status the entry's. se_twin runs the SAME args in process and as `bash <script>` (the cell <cell>)
+# from one starting state and compares stdout, stderr, exit status and every directory named in TW_STATE (written files included);
+# it appends "<tag> <rc> OK|DIFF" to $WORK/tw.rows and leaves the CLI's output in TW_OUT and its status in TW_RC.
+se_in() {
+  ( cd "$1" || exit 1
+    _se_s="$2"
+    fx_inproc "$_se_s"
+    . "$2" || exit 1
+    shift 2
+    fx_inproc "$_se_s"; "$@" ) 2>&1
+}
+TW_STATE=""
+se_twin() { # <tag> <cwd> <script> <entry> <cell> <args...>
+  local tag="$1" cwd="$2" scr="$3" ent="$4" cell="$5" irc crc d had="" st=OK
+  shift 5
+  for d in $TW_STATE; do if [ -e "$d" ]; then cp -R "$d" "$d.$tag.pre" && had="$had $d"; fi; done
+  ( cd "$cwd" || exit 1
+    fx_inproc "$scr"
+    . "$scr" || exit 1
+    fx_inproc "$scr"; "$ent" "$@" ) > "$WORK/tw.$tag.io" 2> "$WORK/tw.$tag.ie"; irc=$?
+  for d in $TW_STATE; do
+    [ ! -e "$d" ] || mv "$d" "$d.$tag.inproc"
+    case " $had " in *" $d "*) mv "$d.$tag.pre" "$d" ;; esac
+  done
+  ( cd "$cwd" && FXCELL="$cell" bash "$scr" "$@" ) > "$WORK/tw.$tag.co" 2> "$WORK/tw.$tag.ce"; crc=$?
+  cmp -s "$WORK/tw.$tag.io" "$WORK/tw.$tag.co" || st="${st%OK}DIFF-stdout"
+  cmp -s "$WORK/tw.$tag.ie" "$WORK/tw.$tag.ce" || st="${st%OK}DIFF-stderr"
+  [ "$irc" = "$crc" ] || st="${st%OK}DIFF-rc"
+  for d in $TW_STATE; do
+    if [ -e "$d" ] && [ -e "$d.$tag.inproc" ]; then diff -r "$d" "$d.$tag.inproc" > /dev/null 2>&1 || st="DIFF-dir-${d##*/}"
+    elif [ -e "$d" ] || [ -e "$d.$tag.inproc" ]; then st="DIFF-presence-${d##*/}"; fi
+  done
+  echo "$tag $crc $st" >> "$WORK/tw.rows"
+  TW_RC=$crc; TW_OUT="$(cat "$WORK/tw.$tag.co" "$WORK/tw.$tag.ce")"
+}
+: > "$WORK/tw.rows"
+
 # --- E4 era token: the producer stamps, the judge reads --------------------------------------------------------------
 # strategy-rows.sh --bind writes the token line into the Strategy Test IDs section it binds, and strategy-self-check.sh
 # --handoff judges the Kind vocabulary only in a section carrying it. Drive the PRODUCER, then the JUDGE on what it wrote:
 # a producer that stops writing the token turns the FAIL cell into a SKIP and the presence cell red. The ALLOW twin
-# (Kind test) is in the same run, one property apart. The two scripts run as processes: they are not loadable.
+# (Kind test) is in the same run, one property apart. Both scripts are loadable: every cell is an in-process pass, and one CLI cell
+# per distinct outcome (bind written, --rows refused, --handoff FAIL, --handoff PASS) is compared with its in-process twin (se_twin).
 if gsel era; then
   ER_D=""
   for cand in "$SE_WDIR/../../scripts" "$SE_WDIR/../../../scripts/ai-dlc"; do
@@ -1121,6 +1160,8 @@ if gsel era; then
     esac
   else
     for f in strategy-rows.sh strategy-self-check.sh; do echo "HERMETIC-CONSUMED core/scripts/$f"; done
+    ses_gate "$ER_D/strategy-rows.sh" sr_main
+    ses_gate "$ER_D/strategy-self-check.sh" ss_main
     ER_W="$WORK/world-era"
     mkdir -p "$ER_W/stories" || bad "ERA: FIXTURE BROKEN -- cannot make the world"
     # story-1-1 is the one the self-check judges, and that check FAILs a story with no LOCKED_REQUIREMENTS block, which
@@ -1132,7 +1173,9 @@ if gsel era; then
     printf -- '---\nid: S9-1.2\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (EXISTENTIAL).** the venue holds FR-S9-2 (a) and FR-S9-2 (b) as read\n\n### Group\n\n- **AC2 (EXISTENTIAL).** each path follows the operator answer (a) or answer (b)\n- **AC3 (UNIVERSAL).** FR-S9-2: (a) refuses and (b) logs\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-2.md"
     printf -- '---\nid: S9-1.3\nstatus: draft\n---\n# Story\n\n#### acceptance criteria\n\n- **AC1 (U).** one\n\n##### Notes\n\n- **AC2 (U).** under a deeper child\n\n#### Dev Notes\n\n- **AC3 (U).** restated in a sibling\n\n## Acceptance Criteria (cont.)\n\n- **AC4 (U).** restated\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-3.md"
     printf -- '---\nid: S9-1.4\nstatus: draft\n---\n# Story\n\n### Scope\n\n**Acceptance criteria**:\n\n- **AC1 (U).** label one\n\n#### Detail\n\n- **AC2 (U).** under a deeper child\n- **AC2a (U).** a suffixed label\n\n### Next\n\n**Acceptance Criteria Evidence:**\n\n- **AC3 (U).** restated after the same-level heading\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-4.md"
-    er_out="$(FXCELL="cli-era-bind" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_W/stories" --bind 2>&1)"; er_rc=$?
+    TW_STATE="$ER_W/stories"
+    se_twin era-bind "$ER_W" "$ER_D/strategy-rows.sh" sr_main cli-era-bind --sprint 9 --stories-dir "$ER_W/stories" --bind
+    er_out="$TW_OUT"; er_rc=$TW_RC; TW_STATE=""
     er_n="$(grep -cx 'ai-dlc-era: e4-forward-1' "$ER_W/stories/story-1-1.md")"
     if [ "$er_rc" -eq 0 ] && [ "$er_n" = 1 ] && grep -qxF '| ST9-1.1-AC1 | - |  |  |' "$ER_W/stories/story-1-1.md" && grep -qxF '| ST9-1.1-AC2 | - |  |  |' "$ER_W/stories/story-1-1.md"; then
       ok "ERA: strategy-rows.sh --bind wrote the ai-dlc-era: e4-forward-1 line once, as its own line, and one empty row per AC"
@@ -1148,7 +1191,8 @@ if gsel era; then
     er_set() { awk -v k="$1" '{ if ($0 == "| ST9-1.1-AC1 | - |  |  |") print "| ST9-1.1-AC1 | - | " k " | x.py::t |"; else if ($0 == "| ST9-1.1-AC2 | - |  |  |") print "| ST9-1.1-AC2 | - | test | y.py::t |"; else print }' "$ER_W/stories/story-1-1.md" > "$2"; }
     for er_k in unit test; do
       mkdir -p "$ER_W/$er_k" && er_set "$er_k" "$ER_W/$er_k/story-1-1.md"
-      ( cd "$ER_W" && FXCELL="cli-era-$er_k" bash "$ER_D/strategy-self-check.sh" --sprint 9 --stories-dir "$ER_W/$er_k" --handoff > "$ER_W/$er_k.out" 2>&1 )
+      se_twin "era-$er_k" "$ER_W" "$ER_D/strategy-self-check.sh" ss_main "cli-era-$er_k" --sprint 9 --stories-dir "$ER_W/$er_k" --handoff
+      printf '%s\n' "$TW_OUT" > "$ER_W/$er_k.out"
     done
     if grep -q 'FAILED  kind-vocabulary' "$ER_W/unit.out" && grep -q 'Kind "unit" is not one of' "$ER_W/unit.out"; then
       ok "ERA: strategy-self-check.sh --handoff FAILs Kind unit in the table the producer stamped"
@@ -1158,8 +1202,8 @@ if gsel era; then
     # D5: a dev's handoff judges its OWN story. A second stamped story in the same dir still has empty cells; the dir-wide run
     # (control) refuses it, and --story on the first does not, with no --sprint and never INCOMPLETE.
     cp "$ER_W/stories/story-1-1.md" "$ER_W/test/story-2-1.md"
-    ( cd "$ER_W" && FXCELL="cli-era-own" bash "$ER_D/strategy-self-check.sh" --handoff --story "$ER_W/test/story-1-1.md" > "$ER_W/own.out" 2>&1 )
-    ( cd "$ER_W" && FXCELL="cli-era-dir" bash "$ER_D/strategy-self-check.sh" --handoff --stories-dir "$ER_W/test" > "$ER_W/dir.out" 2>&1 )
+    se_in "$ER_W" "$ER_D/strategy-self-check.sh" ss_main --handoff --story "$ER_W/test/story-1-1.md" > "$ER_W/own.out"
+    se_in "$ER_W" "$ER_D/strategy-self-check.sh" ss_main --handoff --stories-dir "$ER_W/test" > "$ER_W/dir.out"
     if grep -q 'ok      kind-vocabulary (1 judged, 0 SKIP pre-era)' "$ER_W/own.out" && ! grep -q 'INCOMPLETE' "$ER_W/own.out" \
        && grep -q '^STRATEGY-SELF-CHECK: PASS' "$ER_W/own.out" \
        && grep -q 'FAILED  kind-vocabulary' "$ER_W/dir.out" && grep -q 'story-2-1.md' "$ER_W/dir.out"; then
@@ -1212,7 +1256,9 @@ if gsel era; then
     printf -- '---\nid: S9-2.3\n---\n# Story\n\n## Acceptance Criteria\n\nprose only\n' > "$ER_R/story-2-3.md"
     # DUPLICATE LABEL: AC1 twice under the section is refused naming AC1 alone; AC1a beside it is a distinct label (near miss).
     printf -- '---\nid: S9-2.4\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** one\n- **AC1a (U).** suffixed\n- **AC1 (U).** one again\n' > "$ER_R/story-2-4.md"
-    er_ro="$(FXCELL="cli-era-refuse" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_R" --rows 2>&1)"; er_rr=$?
+    TW_STATE="$ER_R"
+    se_twin era-refuse "$ER_W" "$ER_D/strategy-rows.sh" sr_main cli-era-refuse --sprint 9 --stories-dir "$ER_R" --rows
+    er_ro="$TW_OUT"; er_rr=$TW_RC; TW_STATE=""
     if [ "$er_rr" -eq 2 ] \
        && grep -qxF "strategy-rows: $ER_R/story-2-1.md: no Acceptance Criteria section heading or bold label; add a '## Acceptance Criteria' heading or the bold label '**Acceptance Criteria:**' over the story's AC lines" <<<"$er_ro" \
        && grep -qxF "strategy-rows: $ER_R/story-2-2.md: 2 Acceptance Criteria sections; a story carries exactly one" <<<"$er_ro" \
@@ -1224,11 +1270,19 @@ if gsel era; then
     fi
     # PENDING BEFORE REFUSAL: the same world under --check-strategy, where story 2-1 (no marker) carries a filled Kind cell, reads PENDING rc 0
     # ahead of the section refusal (the strategy document need not be read); the --rows run above is its control (the same story is refused there).
-    er_po="$(FXCELL="cli-era-pending" bash "$ER_D/strategy-rows.sh" --sprint 9 --stories-dir "$ER_R" --check-strategy "$ER_W/pending-strategy.md" 2>&1)"; er_pr=$?
+    er_po="$(se_in "$PWD" "$ER_D/strategy-rows.sh" sr_main --sprint 9 --stories-dir "$ER_R" --check-strategy "$ER_W/pending-strategy.md")"; er_pr=$?
     if [ "$er_pr" -eq 0 ] && [ "$er_rr" -eq 2 ] && grep -qF 'strategy-rows: PENDING -- a Strategy Test IDs table already carries a filled Kind' <<<"$er_po"; then
       ok "BL-1259 pending-before-refuse: --check-strategy reads PENDING (rc 0) on a story with no marker and a filled Strategy Test IDs table, where --rows refuses it"
     else
       bad "BL-1259 pending-before-refuse: --check-strategy rc=$er_pr [$er_po]"
+    fi
+    # ERA-EQUIV: each CLI cell (bind written, --rows refused, --handoff FAIL on Kind unit, --handoff PASS on Kind test) answered as its in-process
+    # twin did: stdout, stderr, status and the written files byte-identical; the FAIL and the PASS differ.
+    er_tw="$(grep -E '^era-' "$WORK/tw.rows" | tr '\n' ' ')"
+    if [ "$er_tw" = "era-bind 0 OK era-unit 1 OK era-test 0 OK era-refuse 2 OK " ] && ! cmp -s "$WORK/tw.era-unit.co" "$WORK/tw.era-test.co"; then
+      ok "ERA-EQUIV: the CLI --bind, --rows refusal (2), --handoff FAIL (1) and --handoff PASS (0) match their in-process passes byte for byte, written files included"
+    else
+      bad "ERA-EQUIV: twin rows [$er_tw]"
     fi
   fi
 fi
@@ -1251,6 +1305,9 @@ if gsel rbriefs; then
   else
     echo "HERMETIC-CONSUMED core/scripts/gen-round-briefs.sh"
     ses_gate "$RB_D/gen-round-briefs.sh" grb_main
+    # rb_in <cwd> <gen-round-briefs args...>: one in-process pass of grb_main; prints stdout and stderr merged, returns its status.
+    # The cwd matters: a default-role run asks the sibling renderer about "$PWD".
+    rb_in() { se_in "$1" "$RB_D/gen-round-briefs.sh" grb_main "${@:2}"; }
     RB_W="$WORK/world-rbriefs"; RB_S="$RB_W/shards/stories-repair-p2"
     mkdir -p "$RB_W/stories" "$RB_W/find" "$RB_S" "$RB_W/lane/shards/stories-serial-repair-p2" || bad "RBRIEFS: FIXTURE BROKEN -- cannot make the world"
     printf '1\tstory-1-1.md\n2\tstory-1-2.md\n3\tstory-2-1.md\n' > "$RB_W/map"
@@ -1260,7 +1317,9 @@ if gsel rbriefs; then
     # The default-role repair cells run with cwd = the world: gen-round-briefs.sh starts the sibling renderer with
     # --root "$PWD", which would otherwise read the runner's own .claude/settings.json, a file no inputs.decl can key.
     rb_args() { printf '%s\n' --round repair --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --findings-dir "$RB_W/find"; }
-    rb_out="$(cd "$RB_W" && FXCELL="cli-rbriefs-par" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/par" 2>&1)"; rb_rc=$?
+    TW_STATE="$RB_S $RB_W/par"
+    se_twin rbriefs-par "$RB_W" "$RB_D/gen-round-briefs.sh" grb_main cli-rbriefs-par $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/par"
+    rb_out="$TW_OUT"; rb_rc=$TW_RC; TW_STATE=""
     rb_join="$(cat "$RB_W/par/join.cmd" 2>/dev/null)"
     if [ "$rb_rc" -eq 0 ] && [ "$rb_join" = "scripts/ai-dlc/wait-for-deliverable.sh --complete $RB_S/1.md $RB_S/3.md" ] && [ ! -e "$RB_W/par/cross.brief" ] \
        && grep -qF "cross: $RB_W/find/cross.txt is routed through $RB_S/.findings-partition (1 row(s) added, files -); after this join prints PLAN-FILE, run again with --plan-file $RB_S/.join-plan" <<< "$rb_out" \
@@ -1270,7 +1329,7 @@ if gsel rbriefs; then
       bad "RBRIEFS: parallel rc=$rb_rc join=[$rb_join] cross.brief=$([ -e "$RB_W/par/cross.brief" ] && echo present || echo absent) out=[$rb_out]"
     fi
     printf 'JOINED: %s (2 parts, 2 writers)\nESCALATED-COUNT: 0\nLANE-ARTIFACT: stories-serial --pass 2\nLANE-ARTIFACT-PATH: _bmad-output/planning-artifacts/s9\nLANE-EDGES: files, by edit set\nLANE: 1 files: a.md parts: 1.md\nLANE-COUNT: 1\nFANIN-COUNT: 1\nFANIN: CROSS: stories-p2/cross.md#F-1 files: - (lanes out)\n' "$RB_W/stories-repair-p2.md" > "$RB_S/.join-plan"
-    rb_lout="$(cd "$RB_W" && FXCELL="cli-rbriefs-lane" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/lane-out" --plan-file "$RB_S/.join-plan" 2>&1)"; rb_lrc=$?
+    rb_lout="$(rb_in "$RB_W" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/lane-out" --plan-file "$RB_S/.join-plan")"; rb_lrc=$?
     if [ "$rb_lrc" -eq 0 ] && grep -qxF 'stories-p2/cross.md#F-1 (MAJOR)' "$RB_W/lane-out/cross.brief" \
        && grep -qF 'two rounds of edits stale' "$RB_W/lane-out/cross.brief" \
        && ! grep -qE '^(Deliverable|shard):' "$RB_W/lane-out/cross.brief" && [ ! -e "$RB_W/lane-out/lane.cmd" ] \
@@ -1281,16 +1340,26 @@ if gsel rbriefs; then
     fi
     sed '/^FANIN: CROSS: /d' "$RB_S/.join-plan" > "$RB_W/plan-zero"
     { cat "$RB_S/.join-plan"; printf 'LANE-ITEM: 1 CROSS: cross.md#F-1 files: a.md\n'; } > "$RB_W/plan-two"
-    rb_z="$(cd "$RB_W" && FXCELL="cli-rbriefs-zero" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/zero-out" --plan-file "$RB_W/plan-zero" 2>&1)"; rb_zrc=$?
-    rb_t="$(cd "$RB_W" && FXCELL="cli-rbriefs-two" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/two-out" --plan-file "$RB_W/plan-two" 2>&1)"; rb_trc=$?
+    TW_STATE="$RB_S $RB_W/zero-out"
+    se_twin rbriefs-zero "$RB_W" "$RB_D/gen-round-briefs.sh" grb_main cli-rbriefs-zero $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/zero-out" --plan-file "$RB_W/plan-zero"
+    rb_z="$TW_OUT"; rb_zrc=$TW_RC; TW_STATE=""
+    rb_t="$(rb_in "$RB_W" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/two-out" --plan-file "$RB_W/plan-two")"; rb_trc=$?
     if [ "$rb_zrc" -eq 3 ] && grep -qF 'stories-p2/cross.md#F-1 has 0 owner line(s)' <<< "$rb_z" && [ ! -e "$RB_W/zero-out/cross.brief" ] \
        && [ "$rb_trc" -eq 3 ] && grep -qF 'stories-p2/cross.md#F-1 has 2 owner line(s)' <<< "$rb_t" && [ ! -e "$RB_W/two-out/cross.brief" ]; then
       ok "RBRIEFS: a cross token with no CROSS item in the plan (the one-lane, no-fan-in shape) and one with two items (a route file plus a derived row) each refuse with exit 3 and write no note"
     else
       bad "RBRIEFS: owner check zero rc=$rb_zrc [$rb_z] two rc=$rb_trc [$rb_t]"
     fi
+    # RBRIEFS-EQUIV: the two CLI cells (briefs written, a refusal) answered as their in-process passes did: stdout, stderr, status and every
+    # written file byte-identical; the refusal (exit 3, nothing written) differs from the write (exit 0).
+    rb_tw="$(grep -E '^rbriefs-(par|zero) ' "$WORK/tw.rows" | tr '\n' ' ')"
+    if [ "$rb_tw" = "rbriefs-par 0 OK rbriefs-zero 3 OK " ] && ! cmp -s "$WORK/tw.rbriefs-par.co" "$WORK/tw.rbriefs-zero.co" && [ -s "$WORK/tw.rbriefs-par.co" ] && grep -q 'has 0 owner line' "$WORK/tw.rbriefs-zero.co" "$WORK/tw.rbriefs-zero.ce"; then
+      ok "RBRIEFS-EQUIV: the CLI parallel repair run (briefs written) and the CLI cross-token refusal (exit 3) match their in-process passes byte for byte, stdout, stderr, status and written files"
+    else
+      bad "RBRIEFS-EQUIV: twin rows [$rb_tw]"
+    fi
     printf 'JOINED: %s (1 parts, 1 writers)\nESCALATED-COUNT: 0\n' "$RB_W/stories-serial-repair-p2.md" > "$RB_W/lane/shards/stories-serial-repair-p2/.join-plan"
-    rb_rout="$(cd "$RB_W" && FXCELL="cli-rbriefs-lanejoin" bash "$RB_D/gen-round-briefs.sh" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/ref-out" --plan-file "$RB_W/lane/shards/stories-serial-repair-p2/.join-plan" 2>&1)"; rb_rrc=$?
+    rb_rout="$(rb_in "$RB_W" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/ref-out" --plan-file "$RB_W/lane/shards/stories-serial-repair-p2/.join-plan")"; rb_rrc=$?
     if [ "$rb_rrc" -eq 3 ] && [ ! -e "$RB_W/ref-out/cross.brief" ] && grep -qF "has no 'LANE-ARTIFACT: <name> --pass <M>' line" <<< "$rb_rout"; then
       ok "RBRIEFS: a lane round's own plan (no LANE-ARTIFACT line) refuses with exit 3 and writes no cross brief"
     else
@@ -1302,8 +1371,8 @@ if gsel rbriefs; then
     mkdir -p "$RB_W/spec/feat" "$RB_W/pa" || bad "RBRIEFS-SINGLE: FIXTURE BROKEN -- cannot make the spec world"
     printf 'spec\n' > "$RB_W/spec/feat/SPEC.md"; printf -- '- (decision) d1\n' > "$RB_W/spec/feat/.memlog.md"
     printf 'requirements-p2/2.md#F-3 (MAJOR)\n' > "$RB_W/find/single.txt"
-    rb_g="$(FXCELL="cli-rbriefs-single" bash "$RB_D/gen-round-briefs.sh" --round repair-single --sprint 9 --artifact requirements --pass 2 --deliverable "$RB_W/pa/requirements-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/spec/feat/SPEC.md" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-out" 2>&1)"; rb_grc=$?
-    rb_gn="$(FXCELL="cli-rbriefs-single-nospec" bash "$RB_D/gen-round-briefs.sh" --round repair-single --sprint 9 --artifact prd --pass 2 --deliverable "$RB_W/pa/prd-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-nospec" 2>&1)"; rb_gnrc=$?
+    rb_g="$(rb_in "$PWD" --round repair-single --sprint 9 --artifact requirements --pass 2 --deliverable "$RB_W/pa/requirements-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/spec/feat/SPEC.md" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-out")"; rb_grc=$?
+    rb_gn="$(rb_in "$PWD" --round repair-single --sprint 9 --artifact prd --pass 2 --deliverable "$RB_W/pa/prd-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-nospec")"; rb_gnrc=$?
     rb_gb="${rb_g#Brief: }"; rb_gnb="${rb_gn#Brief: }"
     rb_rcl="Render before you mark: a finding whose fix lies in \`$RB_W/spec/feat/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$RB_W/spec/feat/.memlog.md\`"
     if [ "$rb_grc" -eq 0 ] && [ -f "$rb_gb" ] && grep -qF -- "--mark-repair $RB_W/pa/requirements-repair-p2.md 2\` as your last act." "$rb_gb" \
@@ -1372,8 +1441,8 @@ if gsel rbriefs; then
         printf 'requirements-p1/cross.md#F-9 (MAJOR)\n' > "$RS1/find/cross.txt"
         printf 'requirements-party/2.md#F-3 (MAJOR)\n' > "$RS2/find/2.txt"
         rs_args() { printf '%s\n' --round repair --axis subject --sprint 900 --artifact requirements --role-file "$RB_W/remediator.md" --map map --findings-dir find; }
-        rs_o1="$(cd "$RS1" && FXCELL="cli-rbriefs-subj" bash "$RB_D/gen-round-briefs.sh" $(rs_args) --pass 1 --shard-dir "$RD1" --out-dir "$RO1" 2>&1)"; rs_rc1=$?
-        rs_o2="$(cd "$RS2" && FXCELL="cli-rbriefs-subj-serial" bash "$RB_D/gen-round-briefs.sh" $(rs_args) --pass party --shard-dir "$RD2" --out-dir "$RO2" 2>&1)"; rs_rc2=$?
+        rs_o1="$(rb_in "$RS1" $(rs_args) --pass 1 --shard-dir "$RD1" --out-dir "$RO1")"; rs_rc1=$?
+        rs_o2="$(rb_in "$RS2" $(rs_args) --pass party --shard-dir "$RD2" --out-dir "$RO2")"; rs_rc2=$?
         rs_in() { # <world root> <gen-round-briefs args...>: one in-process pass; prints the output, returns grb_main's rc
           ( rs_wr="$1"; shift; cd "$rs_wr" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && grb_main "$@" ) 2>&1
         }
@@ -1509,7 +1578,7 @@ if gsel rbriefs; then
     RB_PO="_bmad-output/planning-artifacts/s9/rounds/party"
     printf 'cited-paths: 2 cited\nSUFFIX a.md docs/a.md\n' > "$RB_W/cited"; printf 'party focus\n' > "$RB_W/focus-p"
     rb_pargs() { printf '%s\n' --round party --axis files --sprint 9 --step architecture --subject-dir "$RB_W/stories" --cited-paths "$RB_W/cited" --since 1700000000; }
-    rb_p="$(cd "$RB_W" && FXCELL="cli-rbriefs-party" bash "$RB_D/gen-round-briefs.sh" $(rb_pargs) --seats "dev tea" --map "$RB_W/map" --focus "$RB_W/focus-p" --out-dir "$RB_PO" 2>&1)"; rb_prc=$?
+    rb_p="$(rb_in "$RB_W" $(rb_pargs) --seats "dev tea" --map "$RB_W/map" --focus "$RB_W/focus-p" --out-dir "$RB_PO")"; rb_prc=$?
     rb_pd="$RB_W/$RB_PO"; rb_pv="_bmad-output/party-mode/s9/architecture"
     # The guard's shard grammar (ai-dlc-dispatch-guard.sh, THE SHARD LINE): per brief, the count of key lines outside a fence
     # and the count that parse as <i>/<N> <key> (1 <= i <= N) or cross/<N> <key>; each brief must read `<file> 1 1 <value>`.
@@ -1549,7 +1618,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
     awk 'BEGIN { for (i = 0; i < 1100; i++) print "focus line padding the brief past the guard limit" }' > "$RB_W/focus-big"
     printf '1\tstory-1-1.md\n3\tstory-2-1.md\n' > "$RB_W/map-gap"
     rb_pref() { # <out-dir> <map> <focus> -> the refusal's rc and text, in process
-      ( cd "$RB_W" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && FXCELL="cli-rbriefs-party-refuse" grb_main $(rb_pargs) --seats dev --map "$2" --focus "$3" --out-dir "$1" ) 2>&1
+      ( cd "$RB_W" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && grb_main $(rb_pargs) --seats dev --map "$2" --focus "$3" --out-dir "$1" ) 2>&1
     }
     rb_ps="$(rb_pref "$RB_PO-size" "$RB_W/map" "$RB_W/focus-big")"; rb_psrc=$?
     rb_po="$(rb_pref "$RB_W/elsewhere/party" "$RB_W/map" "$RB_W/focus-p")"; rb_porc=$?
@@ -1580,7 +1649,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       echo "HERMETIC-CONSUMED core/team-roles/adversary.md"
       printf 'focus\n' > "$RB_W/focus"
       printf '2\tstory-1-2.md\n3\tstory-2-1.md\n' > "$RB_W/map-derived"
-      rb_e="$(FXCELL="cli-rbriefs-elic" bash "$RB_D/gen-round-briefs.sh" --round elicitation --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map-derived" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" --shard-dir "$RB_W/shards/stories-elicitation" --out-dir "$RB_W/elic-out" 2>&1)"; rb_erc=$?
+      rb_e="$(rb_in "$PWD" --round elicitation --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map-derived" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" --shard-dir "$RB_W/shards/stories-elicitation" --out-dir "$RB_W/elic-out")"; rb_erc=$?
       rb_m='Method: invoke `/bmad-advanced-elicitation` with the Skill tool, scoped to your part; it supplies the method. Record findings and edit nothing.'
       rb_sk="$(grep -c '^skill: bmad-advanced-elicitation ' "$RB_W/elic-out/2.brief" 2>/dev/null)" || rb_sk=0
       rb_xs="$(grep -c '^skill: bmad-advanced-elicitation ' "$RB_W/elic-out/cross.brief" 2>/dev/null)" || rb_xs=0
@@ -1615,7 +1684,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       printf '# stories repair pass 1\n' > "$RB_W/stories-repair-p1.md"
       printf '# doc\n\n## A\n\n## B\n' > "$RB_W/doc.md"
       printf '1\t1\t3\tA\n2\t4\t5\tB\n' > "$RB_W/map-sec"
-      rb_w="$(FXCELL="cli-rbriefs-whole" bash "$RB_D/gen-round-briefs.sh" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_W/shards/stories-p2" --out-dir "$RB_W/whole-out" 2>&1)"; rb_wrc=$?
+      rb_w="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_W/shards/stories-p2" --out-dir "$RB_W/whole-out")"; rb_wrc=$?
       rb_wn=0
       for rb_o in 1 2 3; do
         rb_c="$(grep -cF "$rb_ws" "$RB_W/whole-out/$rb_o.brief" 2>/dev/null)" || rb_c=0
@@ -1631,7 +1700,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       fi
       # One run, three properties: graph's artifact name (--artifact stories-adversarial), a gap (--pass 4 with no p3 among
       # the priors) and a decoy (p1 beside p2) -> the p2 prior path verbatim: the highest k below M, never literal M-1.
-      rb_3="$(FXCELL="cli-rbriefs-whole3" bash "$RB_D/gen-round-briefs.sh" --round review --axis files --sprint 9 --artifact stories-adversarial --pass 4 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --prior "$RB_W/stories-adversarial-p2.md" --shard-dir "$RB_W/shards/stories-p4" --out-dir "$RB_W/whole3-out" 2>&1)"; rb_3rc=$?
+      rb_3="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories-adversarial --pass 4 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --prior "$RB_W/stories-adversarial-p2.md" --shard-dir "$RB_W/shards/stories-p4" --out-dir "$RB_W/whole3-out")"; rb_3rc=$?
       rb_3p2="$(grep -cF "$rb_n2" "$RB_W/whole3-out/1.brief" 2>/dev/null)" || rb_3p2=0
       rb_3p1="$(grep -cF "$rb_n1" "$RB_W/whole3-out/1.brief" 2>/dev/null)" || rb_3p1=0
       if [ "$rb_3rc" -eq 0 ] && [ "$rb_3p2" -eq 1 ] && [ "$rb_3p1" -eq 0 ]; then
@@ -1640,14 +1709,14 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
         bad "RBRIEFS: whole-story pass 4 gap rc=$rb_3rc p2-named=$rb_3p2 p1-named=$rb_3p1 out=[$rb_3]"
       fi
       # No pass record among the priors (a repair record only): the prior records line, no whole-story sentence.
-      rb_z="$(FXCELL="cli-rbriefs-wholenone" bash "$RB_D/gen-round-briefs.sh" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-repair-p1.md" --shard-dir "$RB_W/shards/stories-none-p2" --out-dir "$RB_W/wholenone-out" 2>&1)"; rb_zrc=$?
+      rb_z="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-repair-p1.md" --shard-dir "$RB_W/shards/stories-none-p2" --out-dir "$RB_W/wholenone-out")"; rb_zrc=$?
       rb_zx="$(cat "$RB_W/wholenone-out/1.brief" "$RB_W/wholenone-out/2.brief" "$RB_W/wholenone-out/3.brief" 2>/dev/null | grep -cF "$rb_ws")" || rb_zx=0
       if [ "$rb_zrc" -eq 0 ] && [ "$rb_zx" -eq 0 ] && grep -qF "$rb_pl" "$RB_W/wholenone-out/1.brief" 2>/dev/null; then
         ok "RBRIEFS: a files-axis pass 2 whose only prior is a repair record briefs its part shards with the prior records line and no whole-story sentence"
       else
         bad "RBRIEFS: whole-story no pass record rc=$rb_zrc sentences=$rb_zx part-prior=$(grep -cF "$rb_pl" "$RB_W/wholenone-out/1.brief" 2>/dev/null) out=[$rb_z]"
       fi
-      rb_s="$(FXCELL="cli-rbriefs-wholesec" bash "$RB_D/gen-round-briefs.sh" --round review --axis sections --sprint 9 --artifact prd --pass 2 --map "$RB_W/map-sec" --doc "$RB_W/doc.md" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_W/shards/prd-p2" --out-dir "$RB_W/whole-sec" 2>&1)"; rb_src=$?
+      rb_s="$(rb_in "$PWD" --round review --axis sections --sprint 9 --artifact prd --pass 2 --map "$RB_W/map-sec" --doc "$RB_W/doc.md" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_W/shards/prd-p2" --out-dir "$RB_W/whole-sec")"; rb_src=$?
       rb_sx="$(cat "$RB_W/whole-sec/1.brief" "$RB_W/whole-sec/2.brief" "$RB_W/whole-sec/cross.brief" 2>/dev/null | grep -cF "$rb_ws")" || rb_sx=0
       if [ "$rb_src" -eq 0 ] && [ "$rb_sx" -eq 0 ] && grep -qF "$rb_pl" "$RB_W/whole-sec/1.brief" 2>/dev/null; then
         ok "RBRIEFS: a sections-axis pass 2 with --prior briefs its part shard with the prior records line and no whole-story sentence"
@@ -1675,7 +1744,12 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       mkdir -p "$RV_B/.claude/team-roles" "$RV_B/.claude/agents" || bad "RBRIEFS-ROLE: FIXTURE BROKEN -- cannot make the world"
       cp "$RB_ROLE" "$RV_B/.claude/team-roles/adversary.md"; cp "$RB_REM" "$RV_B/.claude/team-roles/remediator.md"
       printf '%s\n' '{"aiDlcModels":{"opus":"claude-opus-5[1m]"},"aiDlcRoles":{"adversary":{"model":"opus","effort":"high"},"remediator":{"model":"opus","effort":"high"}}}' > "$RV_B/.claude/settings.json"
-      FXCELL="cli-rbriefs-render" bash "$RB_REND" --root "$RV_B" >/dev/null 2>&1; rv_wrc=$?
+      ses_gate "$RB_REND" rad_main
+      TW_STATE="$RV_B/.claude/agents"
+      se_twin rbriefs-render "$RB_W" "$RB_REND" rad_main cli-rbriefs-render --root "$RV_B"; rv_wrc=$TW_RC; TW_STATE=""
+      if [ "$(grep -E '^rbriefs-render ' "$WORK/tw.rows")" != "rbriefs-render 0 OK" ]; then
+        bad "RBRIEFS-ROLE: the CLI --root render differs from its in-process pass: [$(grep -E '^rbriefs-render ' "$WORK/tw.rows")]"
+      fi
       if [ "$rv_wrc" -eq 0 ] && [ -s "$RV_B/.claude/agents/adversary.md" ] && [ -s "$RV_B/.claude/agents/remediator.md" ]; then
         for rv in cur edit nodef drift focus; do cp -R "$RV_B" "$WORK/rv-$rv"; done
         # focus: the bound, current world whose lead-written focus text names ANOTHER role's file (dev.md)
@@ -1685,13 +1759,12 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
         rm -f "$WORK/rv-nodef/.claude/agents/adversary.md" "$WORK/rv-nodef/.claude/agents/remediator.md"
         jq '.aiDlcRoles.adversary.effort = "low" | .aiDlcRoles.remediator.effort = "low"' "$RV_B/.claude/settings.json" > "$WORK/rv-drift/.claude/settings.json"
         # rv_score <variant> <round> -> the score of the variant's brief 1 for that round
-        # One end-to-end run per distinct outcome and round (cur omits the sentence, nodef keeps it); every other variant is one in-process
-        # pass of grb_main (fixture-mutants.md clause 6). Called inside the caller's `cd <world>` subshell.
+        # Every variant is one in-process pass of grb_main (fixture-mutants.md clause 6), which asks the renderer in process too.
+        # Called inside the caller's `cd <world>` subshell.
         rv_gen() { # <variant> <round> <gen-round-briefs args...>
           local v="$1" rd="$2"; shift 2
           case "$v" in
-            cur|nodef) FXCELL="cli-rbriefs-role-$v-$rd" bash "$RB_D/gen-round-briefs.sh" "$@" ;;
-            *) fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && FXCELL="cli-rbriefs-role-$v-$rd" grb_main "$@" ;; # the pass starts the sibling renderer once; that start carries this tag
+            *) fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && grb_main "$@" ;; # the pass asks the sibling renderer in process
           esac
         }
         rv_score() {

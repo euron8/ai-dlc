@@ -6,8 +6,8 @@ cli core/skills/ai-dlc-update/reconcile/self-update-gate.sh cli-ok
 cli core/skills/ai-dlc-update/reconcile/self-update-gate.sh cli-defer
 cli core/skills/ai-dlc-update/reconcile/self-update-gate.sh cli-undecided
 cli core/skills/ai-dlc-update/reconcile/self-update-gate.sh cli-usage
-# r_old is the run whose SAFE-STOP walk is real. The walk starts the gate again as a child process per release candidate
-# (`bash "$SELF_SRC"`), which cannot happen inside a subshell, so this one run is a program and its children are covered
-# by the nested row below.
-e2e core/skills/ai-dlc-update/reconcile/self-update-gate.sh r-old why=the unflagged run: its real SAFE-STOP walk starts the gate as child processes, which a subshell cannot do
-nested core/skills/ai-dlc-update/reconcile/self-update-gate.sh core/skills/ai-dlc-update/reconcile/self-update-gate.sh why=the walk's --safe-stop start and one nested classify start per release candidate, both children of r-old
+# r_old is the unflagged run whose SAFE-STOP walk is real: its in-process call (sug_main under an #inproc marker) and the program
+# (cli-walk) each start the gate again as a child process per release candidate (`bash "$SELF_SRC"`); those children name the
+# marker or cli-walk as their parent and are covered by the nested row below.
+cli core/skills/ai-dlc-update/reconcile/self-update-gate.sh cli-walk
+nested core/skills/ai-dlc-update/reconcile/self-update-gate.sh core/skills/ai-dlc-update/reconcile/self-update-gate.sh why=the walk's --safe-stop start and one nested classify start per release candidate, both children of the in-process r_old walk (its #inproc marker) or of cli-walk

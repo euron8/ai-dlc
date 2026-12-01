@@ -185,8 +185,21 @@ if [ -n "$_as" ]; then
   [ "$_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $_as (grep exit $_x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
   [ "$_x" -ne 0 ] || _as_h="${_as_h%?}1"
 fi
+# The gate validator (vac_main) and the mark writer (wfd_mark_main) are driven in process by mx the same way: each subject carries both halves or none.
+_av="$(asm_find validate-adversarial-convergence.sh)"; _aw="$(asm_find wait-for-deliverable.sh)"
+_av_h=00; _aw_h=00
+for _s in "$_av:vac_main" "$_aw:wfd_mark_main"; do
+  [ -n "${_s%%:*}" ] || continue
+  grep -qxF "${_s##*:}() {" "${_s%%:*}"; _x=$?
+  [ "$_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read ${_s%%:*} (grep exit $_x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  _h=0; [ "$_x" -ne 0 ] || _h=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "${_s%%:*}"; _x=$?
+  [ "$_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read ${_s%%:*} (grep exit $_x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$_x" -ne 0 ] && _h="${_h}0" || _h="${_h}1"
+  case "${_s%%:*}" in "$_av") _av_h="$_h" ;; *) _aw_h="$_h" ;; esac
+done
 _pre=""
-for _s in "$_am:$_am_h" "$_as:$_as_h"; do
+for _s in "$_am:$_am_h" "$_as:$_as_h" "$_av:$_av_h" "$_aw:$_aw_h"; do
   [ -n "${_s%%:*}" ] || continue
   case "${_s##*:}" in
     11) : ;;
@@ -232,6 +245,26 @@ eq_arm() { # <label> <want rc> <token in stdout or stderr> <describe> <shard dir
   else bad "$lab: $what -- same=$EQ_SAME rc=$EQ_RC (want $want, '$tok'): $(head -2 "$WORK/eq.$lab.c.out") | $(head -2 "$WORK/eq.$lab.i.out")"; fi
 }
 
+# vac_eq_arm <label> <want rc> <token> <describe> <series prefix>: the gate validator's CLI half, one run per distinct outcome. The CLI start
+# (FXCELL=cli-<label>) and vac_main in process (mx) ask the SAME series; stdout, stderr and the exit code must be byte-identical.
+vac_eq_arm() {
+  local lab="$1" want="$2" tok="$3" what="$4" ser="$5" v a same=1 rc
+  v="$(dirname "$MERGE")/validate-adversarial-convergence.sh"
+  FXCELL="cli-$lab" bash "$v" --series "$ser" < /dev/null > "$WORK/eq.$lab.c.out" 2> "$WORK/eq.$lab.c.err"; echo $? > "$WORK/eq.$lab.c.rc"
+  mx "$v" --series "$ser" < /dev/null > "$WORK/eq.$lab.i.out" 2> "$WORK/eq.$lab.i.err"; echo $? > "$WORK/eq.$lab.i.rc"
+  for a in out err rc; do cmp -s "$WORK/eq.$lab.c.$a" "$WORK/eq.$lab.i.$a" || same=0; done
+  rc="$(cat "$WORK/eq.$lab.c.rc")"
+  if [ "$same" = 1 ] && [ "$rc" = "$want" ] && grep -qF -- "$tok" "$WORK/eq.$lab.c.out" "$WORK/eq.$lab.c.err"; then
+    ok "$lab: $what -- the CLI and vac_main in process answer byte-identically (stdout, stderr, rc $want)"
+  else bad "$lab: $what -- same=$same rc=$rc (want $want, '$tok'): $(head -2 "$WORK/eq.$lab.c.out") | $(head -2 "$WORK/eq.$lab.i.out")"; fi
+}
+# vac_eq_worlds <prefix> -> merges a clean world and a B3 world in process; VQ_OK, VQ_NOT are their series prefixes. Exit 0 (every check passes
+# on the converged series) and exit 1 (arm D: the series stamps EXIT_CONDITION_NOT_MET) are the two outcomes a hook-free gate run gives.
+vac_eq_worlds() {
+  local d o
+  d="$(clean_world)"; o="$(out_of "$d")"; mx "$MERGE" "$d" > /dev/null 2>&1 || return 1; VQ_OK="$(dirname "$o")/stories-adversarial-p"
+  d="$(b3_world)"; o="$(out_of "$d")"; mx "$MERGE" "$d" > /dev/null 2>&1 || return 1; VQ_NOT="$(dirname "$o")/stories-adversarial-p"
+}
 if sg core; then
 # M0: the ordinal map covers every *.md, whatever its name, in C order.
 p_m0() { # <merge> -> 0 iff --map keys the three real files, the two non-story- names included, in C order
@@ -264,6 +297,9 @@ eqw="$(HR_BOUND=0 b3_world)"; HR_BOUND=0 shard "$eqw" 1 2 EXIT_CONDITION_MET 1 "
 eq_arm EQ9 0 "LEGACY" "a LEGACY WARN on stderr beside a MERGED line" "$eqw" @D
 eq_arm EQ10 2 "usage: " "a usage refusal" - --document
 eq_arm EQ11 0 "USAGE" "--help" - --help
+vac_eq_worlds || bad "EQV: FIXTURE BROKEN -- the in-process merge wrote no pass series for the gate validator's CLI cells"
+vac_eq_arm EQV1 0 "PASS: the cycle converged" "the gate validator on a converged series" "$VQ_OK"
+vac_eq_arm EQV2 1 "FAIL" "the gate validator on a series that stamps EXIT_CONDITION_NOT_MET" "$VQ_NOT"
 # WC0: a COPIED world is the world a fresh build makes. eqd above is the FIRST b3 build (the cache template's own dir,
 # asserted below), and EQ1's CLI run merged it first, so $WORK/eq.EQ1.c.pass is the pass file a fresh build merges to.
 # A copy merges in process, and its pass file and the fresh one must be byte-identical, and the copy's ledger must
@@ -629,7 +665,7 @@ if sg cs; then
 WFD="$SRCDIR/wait-for-deliverable.sh"
 cs() { $ASM_RUN "$1" --check-shard "$2" --findings "$3" > "$MO" 2>&1; RC=$?; } # <merge> <shard file> <n>
 cs_lr() { sed "s|^lead_role: .*|lead_role: $2|" "$1" > "$1.t" && mv "$1.t" "$1"; } # <shard file> <value>
-cs_seal() { asm_cell wfd "$WFD"; FXCELL="$ASM_FX" bash "$WFD" --mark "$1" requirements adversary "$2" "findings=$3" >/dev/null 2>&1; } # <file> <shard> <n>
+cs_seal() { asm_sub "$WFD" --mark "$1" requirements adversary "$2" "findings=$3" >/dev/null 2>&1; } # <file> <shard> <n>
 # The shipped mark now runs --check-shard (wait-for-deliverable.sh header term 7), so a SECOND sealed sibling that
 # disagrees with the first is refused at its seal. That world is still reachable: a shard sealed by an engine half
 # whose mark has no merge beside it (term 7's absent-sibling case, today's behaviour). cs_seal_presib is that mark,
@@ -840,7 +876,8 @@ p_cs_elicit "$MERGE" && ok "CS15: in s9/shards/ARCHITECTURE-SPINE-elicitation/ a
 # CS16/CS17: RESOLVES_DIVERGENCE AGREES BY RECORD (BL-974 class 2). The merge resolves each shard's value by the
 # convergence validator's own rule (resolve-record.sh): a bare name is the record beside the pass in s<N>/, an absolute
 # path is itself. CS16: shard 1 bare, shards 2 and 3 the same record spelled absolute -> merged, the pass carrying
-# shard 1's raw value. CS17 (the twin, one property apart): shard 2 names a DIFFERENT record -> today's refusal.
+# shard 1's raw value. CS17 (the twin, one property apart): shard 2 names a DIFFERENT record with the SAME basename
+# (s<N>/sub/) -> today's refusal, so a basename compare cannot pass both.
 rd_set() { awk -v v="$2" '/^SKILL_INVOCATION_PROVENANCE_END/ { print "resolves_divergence: " v } { print }' "$1" > "$1.t" && mv "$1.t" "$1"; }
 p_rd_spell() {
   local m="$1" d s; d="$(doc_b3_world)" || return 1; s="$(dirname "$(dirname "$d")")"
@@ -851,15 +888,34 @@ p_rd_spell() {
 }
 p_rd_other() {
   local m="$1" d s; d="$(doc_b3_world)" || return 1; s="$(dirname "$(dirname "$d")")"
-  printf 'record\n' > "$s/test-strategy-resolution-p1.md" && printf 'other\n' > "$s/other-resolution-p1.md" || return 1
-  rd_set "$d/1.md" test-strategy-resolution-p1.md; rd_set "$d/2.md" "$s/other-resolution-p1.md"; rd_set "$d/3.md" "$s/test-strategy-resolution-p1.md"
+  mkdir -p "$s/sub" && printf 'record\n' > "$s/test-strategy-resolution-p1.md" && printf 'other\n' > "$s/sub/test-strategy-resolution-p1.md" || return 1
+  rd_set "$d/1.md" test-strategy-resolution-p1.md; rd_set "$d/2.md" "$s/sub/test-strategy-resolution-p1.md"; rd_set "$d/3.md" "$s/test-strategy-resolution-p1.md"
   run_doc_merge "$m" "$d"
   doc_refused_clean "REFUSED: $d/2.md resolves_divergence disagrees with another shard" "$d" && ! has "$MO" "$d/3.md resolves_divergence"
 }
 p_rd_spell "$MERGE" && ok "CS16: resolves_divergence spelled bare in shard 1 and absolute in shards 2-3, one record -> merged, the pass carrying shard 1's value" \
   || bad "CS16: (rc=$RC) $(head -3 "$MO")"
-p_rd_other "$MERGE" && ok "CS17: shard 2's resolves_divergence names a different record -> REFUSED 'resolves_divergence disagrees with another shard' for 2.md only, no pass written" \
+p_rd_other "$MERGE" && ok "CS17: shard 2's resolves_divergence names a different record of the same basename -> REFUSED 'resolves_divergence disagrees with another shard' for 2.md only, no pass written" \
   || bad "CS17: (rc=$RC) $(head -3 "$MO")"
+# CS18: THE MISSING resolve-record.sh REFUSAL. rd_same sources resolve-record.sh beside the merge on first use; a copy of
+# the merge's siblings WITHOUT it, over shards whose resolves_divergence values differ in spelling, must REFUSE with the
+# missing-sibling line (exit 2, no pass written). The near-miss is the same copy with resolve-record.sh present: no such line.
+p_rd_missing() {
+  local m="$1" d s c ok=1; d="$(doc_b3_world)" || return 1; s="$(dirname "$(dirname "$d")")"
+  printf 'record\n' > "$s/test-strategy-resolution-p1.md" || return 1
+  rd_set "$d/1.md" test-strategy-resolution-p1.md; rd_set "$d/2.md" "$s/test-strategy-resolution-p1.md"; rd_set "$d/3.md" "$s/test-strategy-resolution-p1.md"
+  c="$WORK/rd-missing-copy"; mkdir -p "$c" && for sb in merge-adversarial-shards resolve-record era-token content-seal validate-artifact-budget partition-document partition-subject validate-adversarial-convergence; do
+    cp "$(dirname "$m")/$sb.sh" "$c/" || return 1; done
+  [ -f "$c/resolve-record.sh" ] || return 1
+  run_doc_merge "$c/$(basename "$m")" "$d"                                  # near-miss: every sibling present
+  [ "$RC" -eq 0 ] && ! has "$MO" "resolve-record.sh is missing" || ok=0
+  rm -f "$c/resolve-record.sh" "$(doc_out_of "$d")" || return 1
+  run_doc_merge "$c/$(basename "$m")" "$d"                                  # offender: the one sibling absent
+  doc_refused_clean "REFUSED: resolve-record.sh is missing beside $c/$(basename "$m"); reinstall ai-dlc" "$d" || ok=0
+  [ "$ok" = 1 ]
+}
+p_rd_missing "$MERGE" && ok "CS18: the merge copied with every sibling but resolve-record.sh, shards spelling one record two ways -> REFUSED 'resolve-record.sh is missing beside <copy>; reinstall ai-dlc', exit 2, no pass written; the same copy with it present merges (exit 0) and prints no such line" \
+  || bad "CS18: (rc=$RC) $(head -3 "$MO")"
 p_cs_flags() { # --check-shard-dir and --check-shard are two modes, told apart in both directions in one world.
   # (a) --check-shard-dir on a dir holding a shard --check-shard refuses (2.md, no verdict:): exactly the one
   #     `OK<TAB><dir>` line, rc 0, and none of --check-shard's lines (REFUSED:, SHARD-OK, SKIP:, its usage).
@@ -880,13 +936,16 @@ p_cs_flags "$MERGE" && ok "CS12: --check-shard-dir on a shard dir holding a shar
 csd="$(b3_world)"; sed '/^verdict:/d' "$csd/2.md" > "$csd/2.t" && mv "$csd/2.t" "$csd/2.md"
 eq_arm CS7a 2 "REFUSED: " "--check-shard refusing" - --check-shard "$csd/2.md" --findings 2
 eq_arm CS7b 0 "SHARD-OK" "--check-shard passing" - --check-shard "$csd/1.md" --findings 2
+vac_eq_worlds || bad "CSV: FIXTURE BROKEN -- the in-process merge wrote no pass series for the gate validator's CLI cells"
+vac_eq_arm CSV1 0 "PASS: the cycle converged" "the gate validator on a converged series" "$VQ_OK"
+vac_eq_arm CSV2 1 "FAIL" "the gate validator on a series that stamps EXIT_CONDITION_NOT_MET" "$VQ_NOT"
 # CS8: END TO END. The REAL --check-shard refusal flows through the REAL wait-for-deliverable.sh --mark, the merge
 # file's own sibling (header terms 7: the mark resolves the merge beside itself), never a stand-in. Each offender:
 # exit 64, the shard's bytes
 # unchanged (cmp), the merge's REFUSED line relayed and the mark's remedy; each corrected near-miss: MARKED.
 cs_mk() { # <dir holding wait-for-deliverable.sh> <shard file> <shard> <n> -> RC, $MO, $WORK/cs-e2e.before
   cp "$2" "$WORK/cs-e2e.before" || return 1
-  asm_cell wfd "$1/wait-for-deliverable.sh"; FXCELL="$ASM_FX" bash "$1/wait-for-deliverable.sh" --mark "$2" requirements adversary "$3" "findings=$4" > "$MO" 2>&1; RC=$?
+  asm_sub "$1/wait-for-deliverable.sh" --mark "$2" requirements adversary "$3" "findings=$4" > "$MO" 2>&1; RC=$?
 }
 cs_mk_refused() { # <shard file> <the merge's REFUSED line>
   [ "$RC" -eq 64 ] && cmp -s "$WORK/cs-e2e.before" "$1" && has "$MO" "$2" \
@@ -919,6 +978,29 @@ p_cs_e2e() { # <merge>
 }
 p_cs_e2e "$MERGE" && ok "CS8: END TO END through the real wait-for-deliverable.sh --mark and the real merge --check-shard: lead_role 'requirements.md' against a SEALED 'requirements' sibling, the reverse, and artifact_sha stem SPec@ against SPEC@ -> exit 64, the shard byte-unchanged, the merge's REFUSED line relayed with the mark's remedy; each corrected spelling -> MARKED" \
   || bad "CS8: (rc=$RC) $(head -5 "$MO")"
+
+# WFD CLI HALF: --mark's two CLI outcomes (exit 64 refused, exit 0 MARKED), each run once as the program (FXCELL=cli-<label>) and once in process
+# (mx, wfd_mark_main) on the SAME world: the world's state tree is snapshotted first and copied back between the halves, so both start from the same
+# bytes at the same paths. stdout, stderr, the exit code and the shard file after the call must be byte-identical.
+wfd_eq_arm() { # <label> <want rc> <token> <describe> <shard file> <shard> <n> -> the same world marked twice
+  local lab="$1" want="$2" tok="$3" what="$4" f="$5" sh="$6" n="$7" root a same=1 rc
+  root="${f%%/planning-artifacts/*}"
+  mkdir -p "$WORK/eq.$lab.snap" && cp -Rp "$root/." "$WORK/eq.$lab.snap/" || { bad "$lab: FIXTURE BROKEN -- cannot snapshot the world"; return; }
+  FXCELL="cli-$lab" bash "$WFD" --mark "$f" requirements adversary "$sh" "findings=$n" > "$WORK/eq.$lab.c.out" 2> "$WORK/eq.$lab.c.err" < /dev/null; echo $? > "$WORK/eq.$lab.c.rc"
+  cp "$f" "$WORK/eq.$lab.c.file" && cp -Rp "$WORK/eq.$lab.snap/." "$root/" || { bad "$lab: FIXTURE BROKEN -- cannot restore the world"; return; }
+  mx "$WFD" --mark "$f" requirements adversary "$sh" "findings=$n" > "$WORK/eq.$lab.i.out" 2> "$WORK/eq.$lab.i.err" < /dev/null; echo $? > "$WORK/eq.$lab.i.rc"
+  cp "$f" "$WORK/eq.$lab.i.file"
+  for a in out err rc file; do cmp -s "$WORK/eq.$lab.c.$a" "$WORK/eq.$lab.i.$a" || same=0; done
+  rc="$(cat "$WORK/eq.$lab.c.rc")"
+  if [ "$same" = 1 ] && [ "$rc" = "$want" ] && grep -qF -- "$tok" "$WORK/eq.$lab.c.out" "$WORK/eq.$lab.c.err"; then
+    ok "$lab: $what -- the CLI and wfd_mark_main in process answer byte-identically (stdout, stderr, rc $want, the shard file)"
+  else bad "$lab: $what -- same=$same rc=$rc (want $want, '$tok'): $(head -2 "$WORK/eq.$lab.c.out") | $(head -2 "$WORK/eq.$lab.i.out")"; fi
+}
+wq="$(subj_b3_world)" && cs_lr "$wq/1.md" requirements && cs_seal "$wq/1.md" 1 1 && cs_lr "$wq/2.md" requirements.md \
+  || bad "WFDQ: FIXTURE BROKEN -- cannot build the refusing world"
+wfd_eq_arm WFDQ1 64 "REFUSED: $wq/2.md declares lead_role" "--mark refused by the join's --check-shard" "$wq/2.md" 2 1
+wq="$(subj_b3_world)" || bad "WFDQ: FIXTURE BROKEN -- cannot build the marking world"
+wfd_eq_arm WFDQ2 0 "MARKED " "--mark marking a shard" "$wq/1.md" 1 1
 
 fi # sg cs
 if sg b726; then
@@ -1178,6 +1260,9 @@ fi
 
 fi # sg k
 if sg dv; then
+vac_eq_worlds || bad "DVV: FIXTURE BROKEN -- the in-process merge wrote no pass series for the gate validator's CLI cells"
+vac_eq_arm DVV1 0 "PASS: the cycle converged" "the gate validator on a converged series" "$VQ_OK"
+vac_eq_arm DVV2 1 "FAIL" "the gate validator on a series that stamps EXIT_CONDITION_NOT_MET" "$VQ_NOT"
 # ---- THE DERIVED SET (BL-911): a document or subject pass after a series' first reviews only the repair; a
 # stories (files-mode) pass owes the full map. lib.sh's dv worlds: eight
 # stories, the rulebook carrying the era token committed at a fixed 2026-01-01, p1 merged, stories 3 and 6

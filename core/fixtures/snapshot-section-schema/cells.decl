@@ -3,5 +3,4 @@
 # FXCELL=<id> bash in vab_eqv() and compared byte for byte with the in-process call on the same input.
 cli core/scripts/validate-artifact-budget.sh cli-vab-fail
 cli core/scripts/validate-artifact-budget.sh cli-vab-pass
-# The verdict.sh arm runs the real verdict renderer, which starts the validator as its own child (its FXCELL tag is inherited).
-e2e core/scripts/validate-artifact-budget.sh e2e-verdict-render why=verdict.sh starts the validator as a program (bash "$target") to render the budget summary line, and that start is the mechanism the arm drives
+# The verdict.sh arm runs the real verdict renderer in process, and its start of the validator runs in process too (vrd_bash).

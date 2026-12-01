@@ -532,6 +532,112 @@ else
   sr_drive "$JOIN" "$SR19W"
   if sr9; then ok "SR19: seats added by the install commit, deleted and re-added by later commits, every row pre-install -> dated by the newest add's own sha, judged, all 4 seats REFUSED"
   else bad "SR19: a seat re-added after the install read legacy off the install commit's sha (rc=$RC): $(head -3 "$JO")"; fi
+  # SRR / SRG: the seat-record check of a round, alone (join --seat-round <step> --sprint <N>) and at a PARTY repair's brief
+  # generation (gen-round-briefs.sh --round repair --artifact <step>-party, or --axis subject --pass party). A subject that
+  # predates the check is SKIPped on a consumer (the distribution's own copy is BROKEN without it). Every cell asks the subject
+  # in process; ONE cli twin per outcome (refuse, pass) per subject runs the program as a child, tagged FXCELL (cells.decl), and
+  # its stdout, stderr and exit status are each held equal to the in-process answer's.
+  # SRR1 the SR1 world (tea-1 unrowed): rc 2 naming tea-1, no SEAT-ROUND line. SRR2 its near-miss SR2: rc 0, the SEAT-ROUND line
+  # counting 4 seats. SRR3 the SR3 rulebook without the sentence: the SKIP line, no SEAT-ROUND line (a positive line over a skipped
+  # check would assert a join nothing made). SRR4 a step with no sharded seat file: a SKIP line, rc 0, no SEAT-ROUND line (an
+  # unsharded round has no per-seat row; refusing it would wedge a repair that was never sharded).
+  SR_GRB="$SRCDIR/gen-round-briefs.sh"
+  echo "HERMETIC-CONSUMED core/scripts/gen-round-briefs.sh"  # the gate below greps it on every path
+  if ! grep -qF -- '--seat-round)' "$JOIN" || ! grep -qF 'grb_seat_round_check() {' "$SR_GRB" 2>/dev/null; then
+    case "$JOIN" in
+      */core/scripts/*) bad "SRR: FIXTURE BROKEN -- the distribution's join or gen-round-briefs.sh carries no seat-round check" ;;
+      *) echo "SKIP SRR/SRG: the installed join or gen-round-briefs.sh predates the seat-round check; nothing was checked" ;;
+    esac
+  else
+  sr_ipc() { # <world> <step> -> the join's --seat-round answer in process: stdout, stderr and rc in $JO.o, $JO.e, $JO.r
+    AI_DLC_PROJECT_ROOT="$1" bash "$JOIN" --seat-round "$2" --sprint 305 > "$JO.o" 2> "$JO.e"; echo "$?" > "$JO.r"
+    RC="$(cat "$JO.r")"; cat "$JO.o" "$JO.e" > "$JO"
+  }
+  sr_clc() { # <id> <world> <step> -> the same as a child, FXCELL-tagged: $JO.co, $JO.ce, $JO.cr
+    RS_CLI=1 FXCELL="$1" AI_DLC_PROJECT_ROOT="$2" bash "$JOIN" --seat-round "$3" --sprint 305 > "$JO.co" 2> "$JO.ce"; echo "$?" > "$JO.cr"
+  }
+  sr_same() { cmp -s "$JO.o" "$JO.co" && cmp -s "$JO.e" "$JO.ce" && cmp -s "$JO.r" "$JO.cr"; }
+  sr_clc cli-sr-refuse "$SR1W" architecture; sr_ipc "$SR1W" architecture
+  if [ "$RC" -eq 2 ] && has "$JO" "$SR_REF" && ! has "$JO" "SEAT-ROUND:" && sr_same && [ "$(cat "$JO.cr")" = 2 ]; then ok "SRR1: --seat-round on the SR1 world -> REFUSED rc 2 naming architecture-tea-1.md, no SEAT-ROUND line; the CLI child answers byte for byte alike"
+  else bad "SRR1: --seat-round did not refuse a round with an unrowed seat, or the CLI differs (rc=$RC): $(head -3 "$JO")"; fi
+  sr_clc cli-sr-pass "$SR2W" architecture; sr_ipc "$SR2W" architecture
+  if [ "$RC" -eq 0 ] && has "$JO" "SEAT-ROUND: architecture 4 seat(s) joined to rows" && ! has "$JO" "is a sharded party seat" && sr_same && [ "$(cat "$JO.cr")" = 0 ]; then ok "SRR2: --seat-round on the SR2 world (every seat rowed) -> rc 0, SEAT-ROUND: architecture 4 seat(s); the CLI child answers byte for byte alike"
+  else bad "SRR2: --seat-round refused or did not count a fully rowed round, or the CLI differs (rc=$RC): $(head -3 "$JO")"; fi
+  sr_ipc "$SR3W" architecture
+  if [ "$RC" -eq 0 ] && hasl "$JO" "SEAT-ROWS: SKIP -- the installed" && ! has "$JO" "SEAT-ROUND:"; then ok "SRR3: --seat-round under a rulebook without the sentence -> SKIP line, rc 0, no SEAT-ROUND line"
+  else bad "SRR3: a skipped seat check printed the positive line or refused (rc=$RC): $(head -3 "$JO")"; fi
+  sr_ipc "$SR1W" nosuchstep
+  if [ "$RC" -eq 0 ] && hasl "$JO" "SEAT-ROWS: SKIP no-sharded-seats nosuchstep" && ! has "$JO" "SEAT-ROUND:" && ! has "$JO" "REFUSED"; then ok "SRR4: a step with no sharded seat file -> SKIP no-sharded-seats, rc 0, no SEAT-ROUND line, no REFUSED"
+  else bad "SRR4: a step with no sharded seats was refused or counted (rc=$RC): $(head -3 "$JO")"; fi
+
+  # SRG1 the SR1 world: the party repair -> exit 3, the REFUSED line naming tea-1, no brief and no out dir. SRG2 its near-miss
+  # SR2: exit 0, briefs and join.cmd written. SRG3 the SR1 round under --artifact architecture (not a party repair): generated, no
+  # check. SRG4 --axis subject --pass party over the SR1 world's step: the same refusal. SRG5 a round with an unrowed seat and NO
+  # repair dispatched is untouched: the beat over its delivered seats passes (the beat carries no seat check) and
+  # gen-round-briefs.sh is never invoked for it.
+  sr_grb() { # <world> <gen-round-briefs args...> -> the generator in process, cwd the world: $JO, rc in RC
+    local w="$1"; shift
+    ( set +o pipefail; cd "$w" || exit 125; export AI_DLC_PROJECT_ROOT="$w"
+      fx_inproc "$SR_GRB"; . "$SR_GRB" || exit 125
+      grb_main "$@" ) > "$JO.o" 2> "$JO.e"; RC=$?; echo "$RC" > "$JO.r"; cat "$JO.o" "$JO.e" > "$JO"
+  }
+  sr_grb_cli() { # <id> <world> <args...> -> the generator as a child, FXCELL-tagged: $JO.co, $JO.ce, rc in $JO.cr
+    local id="$1" w="$2"; shift 2
+    ( cd "$w" || exit 125; RS_CLI=1 FXCELL="$id" AI_DLC_PROJECT_ROOT="$w" bash "$SR_GRB" "$@" > "$JO.co" 2> "$JO.ce"; echo "$?" > "$JO.cr" )
+  }
+  sr_gw() { # <world> -> the repair inputs beside it: map, subject dir, findings dir, shard dir, role file
+    mkdir -p "$1/_bmad-output/planning-artifacts/s305/shards/architecture-party-repair-p1" "$1/rb/subj" "$1/rb/find" || return 1
+    printf '1\tarchitecture-1.md\n' > "$1/rb/map" && printf 'architecture-dev-1.md#F-1 (MAJOR)\n' > "$1/rb/find/1.txt" && : > "$1/rb/role.md"
+  }
+  sr_grb_args() { printf '%s\n' --round repair --axis files --sprint 305 --pass 1 --role-file "$1/rb/role.md" --map "$1/rb/map" --subject-dir "$1/rb/subj" --findings-dir "$1/rb/find" \
+    --shard-dir "$1/_bmad-output/planning-artifacts/s305/shards/architecture-party-repair-p1"; }
+  SRG1W="$(mktemp -d "$WORK/srg1.XXXXXX")"; SRG2W="$(mktemp -d "$WORK/srg2.XXXXXX")"
+  cp -R "$SR1W/." "$SRG1W" && cp -R "$SR2W/." "$SRG2W" && sr_gw "$SRG1W" && sr_gw "$SRG2W" || SRG1W=""
+  if [ -z "$SRG1W" ]; then bad "SRG: FIXTURE BROKEN -- a generator world could not be built"
+  else
+    sr_grb_cli cli-grb-refuse "$SRG1W" $(sr_grb_args "$SRG1W") --artifact architecture-party --out-dir "$SRG1W/out"
+    sr_grb "$SRG1W" $(sr_grb_args "$SRG1W") --artifact architecture-party --out-dir "$SRG1W/out"
+    if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && has "$JO" "no brief was written" && [ ! -e "$SRG1W/out" ] && sr_same && [ "$(cat "$JO.cr")" = 3 ]; then
+      ok "SRG1: --round repair --artifact architecture-party over the SR1 round -> exit 3 naming architecture-tea-1.md, no brief written; the CLI child answers byte for byte alike"
+    else bad "SRG1: a party repair over a round with an unrowed seat was not refused before any brief, or the CLI differs (rc=$RC, cli rc=$(cat "$JO.cr"), out dir $([ -e "$SRG1W/out" ] && echo present || echo absent)): $(head -3 "$JO") DIFF: $(diff "$JO.e" "$JO.ce" | head -4) $(diff "$JO.o" "$JO.co" | head -4)"; fi
+    sr_grb_cli cli-grb-pass "$SRG2W" $(sr_grb_args "$SRG2W") --artifact architecture-party --out-dir "$SRG2W/out"
+    SRG2C="$([ -f "$SRG2W/out/join.cmd" ] && echo y)"; rm -rf "$SRG2W/out"
+    sr_grb "$SRG2W" $(sr_grb_args "$SRG2W") --artifact architecture-party --out-dir "$SRG2W/out"
+    if [ "$RC" -eq 0 ] && [ -f "$SRG2W/out/join.cmd" ] && [ "$SRG2C" = y ] && ! has "$JO" "REFUSED" && sr_same && [ "$(cat "$JO.cr")" = 0 ]; then
+      ok "SRG2: the SR2 near-miss (every seat rowed) -> exit 0, briefs and join.cmd written; the CLI child answers byte for byte alike"
+    else bad "SRG2: a party repair over a fully rowed round did not generate, or the CLI differs (rc=$RC): $(head -3 "$JO")"; fi
+    sr_grb "$SRG1W" $(sr_grb_args "$SRG1W") --artifact architecture --out-dir "$SRG1W/out3"
+    if [ "$RC" -eq 0 ] && [ -f "$SRG1W/out3/join.cmd" ] && ! has "$JO" "REFUSED"; then
+      ok "SRG3: the same SR1 round under a non-party --artifact architecture repair -> generated, the seat check does not run"
+    else bad "SRG3: a non-party repair was judged on seat records (rc=$RC): $(head -3 "$JO")"; fi
+    mkdir -p "$SRG1W/_bmad-output/planning-artifacts/s305/shards/requirements-party-repair" || true
+    sr_grb "$SRG1W" --round repair --axis subject --sprint 305 --pass party --artifact architecture --role-file "$SRG1W/rb/role.md" --map "$SRG1W/rb/map" --findings-dir "$SRG1W/rb/find" \
+      --shard-dir "$SRG1W/_bmad-output/planning-artifacts/s305/shards/requirements-party-repair" --out-dir "$SRG1W/out4"
+    if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && [ ! -e "$SRG1W/out4" ]; then
+      ok "SRG4: --axis subject --pass party -> the same refusal before any brief"
+    else bad "SRG4: a subject-axis party repair was not refused on an unrowed seat (rc=$RC): $(head -3 "$JO")"; fi
+    sr_seal() { local f b s h
+      for f in "$1"/_bmad-output/party-mode/s305/architecture-*.md; do
+        b="${f##*/}"; b="${b%.md}"; s="${b#architecture-}"
+        awk 'NF { L = NR } { a[NR] = $0 } END { L++; for (i = 1; i < L; i++) print a[i] }' "$f" > "$f.sb" || return 1
+        h="$(shasum -a 256 < "$f.sb" | cut -d' ' -f1)" || return 1
+        { cat "$f.sb"; printf 'seat-complete: architecture %s %s sha=%s findings=1\n' "${s%-*}" "${s##*-}" "$h"; } > "$f" || return 1
+        rm -f "$f.sb"
+      done; }
+    SRB1W="$(mktemp -d "$WORK/srb.XXXXXX")" && cp -R "$SR1W/." "$SRB1W" && sr_seal "$SRB1W" || SRB1W=""
+    if [ -z "$SRB1W" ]; then bad "SRG5: FIXTURE BROKEN -- the beat world could not be built"
+    else
+      ( set +o pipefail; unset CLAUDE_CODE_SESSION_ID
+        export AI_DLC_PROJECT_ROOT="$SRB1W" AI_DLC_WAIT_BEAT_SECS=3 AI_DLC_WAIT_SETTLE_SECS=1 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=0 AI_DLC_MAX_WAIT_BEATS=1 AI_DLC_TEAMMATE_DIR="$WORK/no-teammates"
+        cd "$SRB1W" || exit 125
+        fx_inproc "$SRCDIR/wait-for-deliverable.sh"; . "$SRCDIR/wait-for-deliverable.sh" || exit 125
+        wfd_beat_main --complete --since 1 "$SRB1W"/_bmad-output/party-mode/s305/architecture-*.md ) > "$JO" 2>&1; RC=$?
+      if [ "$RC" -eq 0 ] && [ "$(grep -c '^DELIVERED ' "$JO")" = 4 ] && ! has "$JO" "REFUSED" && ! has "$JO" "SEAT-ROUND"; then
+        ok "SRG5: the beat over the SR1 round's 4 delivered seats, no repair dispatched -> rc 0, no REFUSED (the beat carries no seat check)"
+      else bad "SRG5: the beat judged a round with no repair (rc=$RC): $(head -4 "$JO")"; fi
+    fi
+  fi
+  fi
 fi
 
 # ---- THE SEAT CHECKS AT THE SEAL: --check-part on a party part runs seat_complete_check in WARN FORM. A finding prints

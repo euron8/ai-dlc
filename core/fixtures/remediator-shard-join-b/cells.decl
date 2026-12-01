@@ -8,3 +8,7 @@ cli core/hooks/ai-dlc-gate-remediation-guard.sh cli-a-hook-gnew
 # A CLI join starts the serial worklist and the seal check beside itself.
 nested core/scripts/join-remediator-shards.sh core/scripts/serial-remediation-worklist.sh why=the CLI join runs the worklist as a program beside itself after a document or subject assembly
 nested core/scripts/join-remediator-shards.sh core/scripts/content-seal.sh why=the CLI join checks each marked shard's seal through content-seal.sh as a program
+cli core/scripts/join-remediator-shards.sh cli-sr-refuse
+cli core/scripts/join-remediator-shards.sh cli-sr-pass
+cli core/scripts/gen-round-briefs.sh cli-grb-refuse
+cli core/scripts/gen-round-briefs.sh cli-grb-pass

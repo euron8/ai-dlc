@@ -106,6 +106,14 @@ if [ -z "${STUB_STREAM_LIB:-}" ] || [ ! -r "$STUB_STREAM_LIB" ]; then
 fi
 export STUB_STREAM_LIB
 grep -q '^ss_wait() ' "$STUB_STREAM_LIB" 2>/dev/null || { echo "slot-world: no STUB_STREAM span in $STUB_STREAM_LIB" >&2; exit 9; }
+# THE IN-PROCESS DRIVE (BL-878 item 7): a deriver whose slot decision never reads its own `$$` (a pre-held slot, a fail-open
+# path) runs through inproc_run from lib/inproc.sh, in a backgrounded subshell that leads a process group of its own, so
+# this world kills and reaps it by that group exactly as it does a process. The scenarios that read the deriver's `$$`
+# (the pairs, hold) stay processes.
+SW_LIBDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)"
+[ -r "$SW_LIBDIR/inproc.sh" ] || { echo "slot-world: no lib/inproc.sh beside this fixture ($SW_LIBDIR)" >&2; exit 9; }
+export SW_LIBDIR
+. "$SW_LIBDIR/inproc.sh" || { echo "slot-world: cannot source $SW_LIBDIR/inproc.sh" >&2; exit 9; }
 
 # THE STUBS. sandbox-exec strips `-D FXTAG=<tag>` and `-f <profile>`, delivers one tagged report line per
 # absolute-path argument (the sentinel and end-marker reads) through the STUB_STREAM span, and execs the command.
@@ -164,14 +172,14 @@ trap down TERM INT
 wait "$tp"
 STUB
 # The beat scenario's sleep counts its calls, so the world can wait for N wait-loop polls without a clock.
-# With SW_SLEEP_MARK set it also writes `SW-SLEEP` to stderr, which is the deriver's output, so the rebreak
+# With SW_SLEEP_MARK set it also writes `SW-SLEEP` to stdout, shared with the deriver's own stdout so the two interleave in program order, so the rebreak
 # scenario can read off that output whether a sleep separates two consecutive stale breaks.
 # With SW_SLEEP_CAP set, the call that brings the count to the cap BLOCKS until the world kills it, so the
 # waiter makes exactly that many polls whatever the load, and the world reads the count, not a clock.
 cat > "$W/beatbin/sleep" <<'STUB'
 #!/bin/bash
 echo x >> "$SW_SLEEPS"
-[ -n "${SW_SLEEP_MARK:-}" ] && echo SW-SLEEP >&2
+[ -n "${SW_SLEEP_MARK:-}" ] && echo SW-SLEEP
 if [ -n "${SW_SLEEP_CAP:-}" ]; then
   n="$(grep -c . "$SW_SLEEPS")" || n=0
   [ "$n" -ge "$SW_SLEEP_CAP" ] && exec tail -f /dev/null
@@ -222,8 +230,8 @@ if [ -n "${SW_B_MODE:-}" ]; then
     stalemark) m="$SW_DEADPID:$AI_DLC_READSET_SLOT" ;;
     foreign)   m="$SW_LIVEPID:$AI_DLC_READSET_SLOT" ;;
   esac
-  ( cd "$SW_R" && exec env READSET_SLOT_HOLDER="$m" FXCELL="${SW_CELLB:-}" STUB_FEED="$SW_FEEDB" AI_DLC_READSET_TRACE_ROOT="$SW_TRB" \
-      bash core/scripts/derive-fixture-readsets.sh --list fb --tracer sandbox --in-pool "$SW_IPB" ) > "$SW_BOUT" 2>&1 </dev/null &
+  ( cd "$SW_R" && export READSET_SLOT_HOLDER="$m" STUB_FEED="$SW_FEEDB" AI_DLC_READSET_TRACE_ROOT="$SW_TRB" \
+      && . "$SW_LIBDIR/inproc.sh" && inproc_run core/scripts/derive-fixture-readsets.sh rs_main --list fb --tracer sandbox --in-pool "$SW_IPB" ) > "$SW_BOUT" 2>&1 </dev/null &
   echo "$!" > "$SW_BPID"
   while :; do
     grep -q 'slot: waiting' "$SW_BOUT" 2>/dev/null && { echo b-waited >> "$O"; break; }
@@ -263,6 +271,7 @@ reap() {
   while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done
   kill -0 "$1" 2>/dev/null && kill_tree "$1"
   wait "$1" 2>/dev/null
+  echo "$?" > "${SD:-$W}/rc.last"
   return 0
 }
 
@@ -278,6 +287,19 @@ run_a() {
   cp "$dv" "$R/core/scripts/derive-fixture-readsets.sh" || exit 9
   local P="$ST:$PATH" M="" H="" C=""
   case "$s" in beat) P="$W/beatbin:$P"; C=3 ;; rebreak) P="$W/beatbin:$P"; M=1 ;; hold) H=1 ;; esac
+  if [ -n "${A_IP:-}" ]; then
+    set -m
+    ( cd "$R" && unset READSET_SLOT_HOLDER && export PATH="$P" STUB_FEED="$d/feedA" \
+        AI_DLC_READSET_TRACE_ROOT="$d/trA" SW_ORDER="$d/order" SW_B_MODE="$bm" SW_R="$R" SW_FEEDB="$d/feedB" \
+        SW_TRB="$d/trB" SW_IPB="$d/ipB" SW_BOUT="$d/bout" SW_BPID="$d/bpid" SW_DEADPID="$DEAD" SW_LIVEPID="$LIVE" \
+        SW_SLEEPS="$d/sleeps" SW_SLEEP_MARK="$M" SW_SLEEP_CAP="$C" SW_AOUT="$d/aout" SW_HOLD="$H" AI_DLC_READSET_SLOT="${SW_SLOT_AT:-$d/slot}" \
+        SW_CELLB="" \
+      && inproc_run core/scripts/derive-fixture-readsets.sh rs_main "$@" ) > "$d/aout" 2> "$d/aerr" </dev/null &
+    APID=$!
+    set +m
+    echo "$APID" >> "$SW_GROUPS"
+    return 0
+  fi
   # JOB CONTROL FOR THIS ONE LAUNCH: the deriver leads a process group of its own, whose id is its pid. The exec'd
   # `bash -c` records that pid itself, in the group record and in $d/apid, before it checks its world is alive.
   set -m
@@ -287,7 +309,7 @@ run_a() {
       SW_SLEEPS="$d/sleeps" SW_SLEEP_MARK="$M" SW_SLEEP_CAP="$C" SW_AOUT="$d/aout" SW_HOLD="$H" AI_DLC_READSET_SLOT="${SW_SLOT_AT:-$d/slot}" \
       SW_REC="$SW_GROUPS" SW_APID="$d/apid" SW_CELLA="${SW_CELL:+$SW_CELL.$s}" SW_CELLB="${SW_CELL:+$SW_CELL.$s.b}" \
       bash -c 'echo $$ >> "$SW_REC"; echo $$ > "$SW_APID"; kill -0 $PPID 2>/dev/null || exit 0; : > "$SW_APID.checked"; export FXCELL="$SW_CELLA"; exec bash "$@"' sw-deriver \
-      core/scripts/derive-fixture-readsets.sh "$@" ) > "$d/aout" 2>&1 </dev/null &
+      core/scripts/derive-fixture-readsets.sh "$@" ) > "$d/aout" 2> "$d/aerr" </dev/null &
   APID=$!
   set +m
   # SW_FORK_GATE (the caller's slot-forkkill arm): the statement where this world once appended `$!` itself. Once the
@@ -310,7 +332,7 @@ pair() { # <scenario> <B mode> <expected order>
   bp="$(cat "$d/bpid" 2>/dev/null)"
   [ -n "$bp" ] && reap "$bp"
   got="$(order_of "$d")"
-  if [ "$got" != "$3" ]; then fail "$s" "order '$got', expected '$3' -- A: $(grep -m1 'ERROR' "$d/aout" | cut -c1-300) B: $(grep -m1 'slot:\|ERROR' "$d/bout" | cut -c1-100)"; return; fi
+  if [ "$got" != "$3" ]; then fail "$s" "order '$got', expected '$3' -- A: $(cat "$d/aout" "$d/aerr" | grep -m1 'ERROR' | cut -c1-300) B: $(grep -m1 'slot:\|ERROR' "$d/bout" | cut -c1-100)"; return; fi
   case "$s" in
     nested) grep -q 'slot: nested inside holder' "$d/bout" || { fail "$s" "deriver B ran inside A's window without saying it was nested"; return; } ;;
   esac
@@ -321,7 +343,7 @@ cp "$R/core/scripts/derive-fixture-readsets.sh" "$W/deriver.in.sh" || exit 9
 # line naming the slot and exactly this reason, never wait, and run its window unslotted. Bounded by the
 # deriver exiting, by the line, or by 20 `broke` lines (a regressed loop that breaks forever), never a clock.
 failopen() {
-  local s="$1" sl="$2" why="$3" d="$W/$1" n
+  local s="$1" sl="$2" why="$3" d="${SD:-$W/$1}" n
   run_a "$s" "$d" "$W/deriver.in.sh" "" --list fa --tracer sandbox --in-pool "$d/ipA"
   while kill -0 "$APID" 2>/dev/null; do
     grep -Eq 'slot: (UNSLOTTED|waiting)' "$d/aout" 2>/dev/null && break
@@ -352,8 +374,8 @@ failopen() {
 # after the stream is stopped, so A's stream-down precedes B's stream-up, and each fixture runs inside its own stream.
 SEQ='a-stream-up a-in b-waited a-out a-stream-down b-stream-up b-in b-out b-stream-down'
 
-for s in $SCEN; do
-  d="$W/$s"
+scen() { # <SD, A_IP and $s set by the caller>
+  local d="${SD:-$W/$s}"
   case "$s" in
     order)     pair order sibling "$SEQ" ;;
     nested)    pair nested nested 'a-stream-up a-in b-stream-up b-in b-out b-stream-down a-out a-stream-down' ;;
@@ -433,9 +455,31 @@ for s in $SCEN; do
         kill_tree "$APID"; reap "$APID"; pass hold
       else
         kill_tree "$APID"; reap "$APID"
-        fail hold "the stream and the holding fixture were not both up for the kill: order '$(order_of "$d")', $(grep -m1 'ERROR' "$d/aout" | cut -c1-160)"
+        fail hold "the stream and the holding fixture were not both up for the kill: order '$(order_of "$d")', $(cat "$d/aout" "$d/aerr" | grep -m1 'ERROR' | cut -c1-160)"
       fi ;;
     *) echo "slot-world: unknown scenario '$s'" >&2; exit 9 ;;
+  esac
+}
+# THE CLI TWINS: one scenario per distinct CLI outcome (plain: no slot; stale: break and acquire; file: fail open;
+# beat: wait with a heartbeat) is also run as the real program, `bash <deriver>` (an `e2e`-launched `cli` cell tagged
+# <SW_CELL>.<scenario>), from a second copy of the same seed, and its deriver output, ordering record and exit status
+# are compared with the in-process run's, the directory name and the log clock stamp masked. Every other converted scenario is in process only.
+SW_TWIN=" stale beat plain file "
+SW_IPSET=" stale beat plain file stray noparent rebreak oldempty "
+for s in $SCEN; do
+  SD=""; A_IP=""
+  case "$SW_IPSET" in *" $s "*) A_IP=1; SD="$W/$s.ip" ;; esac
+  scen
+  case "$SW_TWIN" in
+    *" $s "*)
+      SD="$W/$s"; A_IP=""
+      co="$(scen)"
+      if grep -q '^FAIL' <<< "$co"; then fail "cli$s" "the CLI run of the scenario did not pass: $(grep -m1 '^FAIL' <<< "$co" | cut -c1-200)"
+      elif [ "$(sed "s|$W/$s[.a-z]*|<d>|g; s/^\[[0-9:]*\] //" "$W/$s/aout")" = "$(sed "s|$W/$s[.a-z]*|<d>|g; s/^\[[0-9:]*\] //" "$W/$s.ip/aout")" ] \
+         && [ "$(sed "s|$W/$s[.a-z]*|<d>|g" "$W/$s/aerr")" = "$(sed "s|$W/$s[.a-z]*|<d>|g" "$W/$s.ip/aerr")" ] \
+         && [ "$(tr '\n' ' ' < "$W/$s/order"; cat "$W/$s/rc.last")" = "$(tr '\n' ' ' < "$W/$s.ip/order"; cat "$W/$s.ip/rc.last")" ] \
+         && [ -s "$W/$s/aout" ]; then pass "cli$s"
+      else fail "cli$s" "the CLI run and the in-process run of $s differ (stdout, stderr, order or exit)"; fi ;;
   esac
 done
 # REAPED: no member of any group this world recorded is alive. A kill is asynchronous, so the read waits

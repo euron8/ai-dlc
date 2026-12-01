@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "FIXTURE BROKEN: cannot source lib/preamble.sh" >&2; exit 2; }
 # snapshot-edit-deny/run.sh -- drive the REAL ai-dlc-snapshot-edit-deny.sh hook with static PreToolUse payloads
 # on stdin.
 #
@@ -10,7 +11,11 @@
 # THE PAYLOADS are static JSON literals; nothing reads a clock, the load or the filesystem the paths name (the
 # hook tests the path TEXT, so no path below needs to exist). B is a default state dir, S a relocated one.
 #
-# UNITS (one hook start each) and the ARMS read off them:
+# EVERY unit is one IN-PROCESS pass of the hook (sned_main through inproc_run, lib/inproc.sh); the program is started
+# as a program only for the two cli cells of cells.decl (a deny, EDIT; a pass, HIST), each compared byte for byte
+# (stdout, stderr, exit status) with the in-process answer on the same payload.
+#
+# UNITS and the ARMS read off them:
 #   EDIT      Edit      B/pipeline-snapshot.md                         -> deny (raw "permissionDecision":"deny"), exit 0
 #   REASON    read off EDIT: the reason names snapshot-update.sh, --row-replace and --line-replace, and NOT `Edit tool`;
 #             in Pipeline Position and Sprint Context it routes a FILL placeholder through --line-delete then --set
@@ -46,6 +51,16 @@ echo "HERMETIC-CONSUMED $HOOK"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/snapshot-edit-deny.XXXXXX")" || exit 2
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# Pre-wrap gate: a consumer can receive this fixture one pull before the wrapped hook; sourcing a pre-wrap hook would run
+# its whole body in this shell.
+grep -q '^sned_main() {$' "$HOOK"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _wg=$?
+if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $HOOK" >&2; exit 2; fi
+if [ "$_wd$_wg" != 00 ]; then echo "SKIP: $HOOK is not yet wrapped (sned_main and the source guard); the fixture ships ahead of its subject"; fx_skip_exit "$HERE"; fi
+inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
 
 B='/proj/_bmad-output'; S='/proj/state'
 UNITS="EDIT WRITE MULTI NBEDIT STATEDIR BARE CASE HIST BAK NOTES XPIPE NBFILE"
@@ -72,11 +87,16 @@ payload() {
 }
 lc() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
-# drive <program> <tag> <unit>: one start of the hook, tagged <tag>.<unit> for the invocation judge; its stdout,
-# stderr and exit status land in $WORK/<tag>.<UNIT>.{out,err,rc}
+# drive <tag> <unit>: one in-process pass of the hook; its stdout, stderr and exit status land in $WORK/<tag>.<UNIT>.{out,err,rc}
 drive() {
-  local p="$1" t="$2" u="$3" f="$WORK/$2.$3"
-  payload "$u" | FXCELL="$t.$(lc "$u")" bash "$p" > "$f.out" 2> "$f.err"
+  local t="$1" u="$2" f="$WORK/$1.$2"
+  payload "$u" | inproc_run "$HOOK" sned_main > "$f.out" 2> "$f.err"
+  echo "$?" > "$f.rc"
+}
+# cli <unit>: the program started once, tagged cli.<unit>, into $WORK/cl.<UNIT>.{out,err,rc}
+cli() {
+  local u="$1" f="$WORK/cl.$1"
+  payload "$u" | FXCELL="cli.$(lc "$u")" bash "$HOOK" > "$f.out" 2> "$f.err"
   echo "$?" > "$f.rc"
 }
 # verdict <tag> <arm>: 0 GREEN, 1 RED, over the files its unit's drive left; MSG carries a red cell's reason
@@ -107,7 +127,7 @@ verdict() {
 
 echo "snapshot-edit-deny:"
 # --- the shipped hook: every unit once ---------------------------------------------------------
-for u in $UNITS; do drive "$HOOK" ship "$u"; done
+for u in $UNITS; do drive ship "$u"; done
 if verdict ship EDIT; then ok "EDIT: an Edit of the snapshot is denied"; else bad "EDIT: $MSG"; fi
 if verdict ship REASON; then ok "REASON: the reason names snapshot-update.sh and its ops, not the Edit tool"; else bad "REASON: $MSG"; fi
 if verdict ship JSON; then ok "JSON: the deny parses as a PreToolUse permissionDecision deny"; else bad "JSON: $MSG"; fi
@@ -122,6 +142,16 @@ if verdict ship BAK; then ok "BAK: pipeline-snapshot.md.bak passes"; else bad "B
 if verdict ship NOTES; then ok "NOTES: another directory's notes.md passes"; else bad "NOTES: $MSG"; fi
 if verdict ship XPIPE; then ok "XPIPE: xpipeline-snapshot.md passes"; else bad "XPIPE: $MSG"; fi
 if verdict ship NBFILE; then ok "NBFILE: a NotebookEdit carrying file_path, not notebook_path, passes"; else bad "NBFILE: $MSG"; fi
+# --- the cli cells (cells.decl): the program started once per distinct outcome, equal to the in-process answer ---
+cli EDIT; cli HIST
+for u in EDIT HIST; do
+  if cmp -s "$WORK/ship.$u.out" "$WORK/cl.$u.out" && cmp -s "$WORK/ship.$u.err" "$WORK/cl.$u.err" && cmp -s "$WORK/ship.$u.rc" "$WORK/cl.$u.rc"; then
+    ok "CLI $u: the program gives the in-process answer byte for byte (stdout, stderr, exit)"
+  else bad "CLI $u: the program and the in-process call differ"; fi
+done
+if grep -q '"permissionDecision":"deny"' "$WORK/cl.EDIT.out" && [ ! -s "$WORK/cl.HIST.out" ] && [ "$(cat "$WORK/cl.EDIT.rc")" = 0 ] && [ "$(cat "$WORK/cl.HIST.rc")" = 0 ]; then
+  ok "CLI cells discriminate: the program denies EDIT and is silent on HIST, both exit 0"
+else bad "CLI cells do not discriminate: a deny and a pass"; fi
 # Clean up by name: every file this run wrote, never a recursive delete of a variable.
 rm -f "$WORK"/*.out "$WORK"/*.err "$WORK"/*.rc
 rmdir "$WORK" 2>/dev/null

@@ -39,6 +39,7 @@
 # PROTOCOL. A deny is `permissionDecision: "deny"` on stdout, never exit code 2. Silence is exit 0.
 # This hook always exits 0. Compatible with bash 3.2.
 
+srh_main() {
 set -u
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -105,3 +106,6 @@ Other questions in this call, held by no row (${UNMATCHED%, }): re-ask those ALO
 
 jq -nc --arg r "$REASON" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}' 2>/dev/null || exit 0
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+srh_main "$@"

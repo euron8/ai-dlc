@@ -88,9 +88,9 @@ GATELOG="$WORK/_bmad-output/implementation-artifacts/gate-log.md"
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
-vab_halves() { # vab_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+vab_halves() { # vab_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
-  grep -qxF 'vab_main() {' "$1"; x=$?
+  grep -qxF "$2() {" "$1"; x=$?
   [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
   [ "$x" -ne 0 ] || d=1
   grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
@@ -98,11 +98,17 @@ vab_halves() { # vab_halves <file> -> "<def><guard>" (1 present, 0 absent); exit
   [ "$x" -ne 0 ] || g=1
   printf '%s%s' "$d" "$g"
 }
-_vh="$(vab_halves "$VALIDATOR")" || exit 2
+_vh="$(vab_halves "$VALIDATOR" vab_main)" || exit 2
 case "$_vh" in
   11) : ;;
   00) echo "SKIP: snapshot-evidence-cell: $VALIDATOR predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) bad "$VALIDATOR carries one half of the in-process wrap (vab_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive"
+     report_end snapshot-evidence-cell ;;
+esac
+_ch="$(vab_halves "$VAL_DIR/check-owed-derivations.sh" cod_main)" || exit 2
+case "$_ch" in
+  11|00) : ;;
+  *) bad "$VAL_DIR/check-owed-derivations.sh carries one half of the in-process wrap (cod_main line, column-0 source guard: $_ch) -- a respelled classifier this fixture cannot drive"
      report_end snapshot-evidence-cell ;;
 esac
 inproc_load "$VALIDATOR" || { echo "FIXTURE ERROR: could not load $VALIDATOR" >&2; exit 2; }
@@ -125,20 +131,64 @@ vab_cell() {
     bad "$id: $label -- the program and the in-process call differ, or the exit is not $want (in-process rc=$(cat "$EQ/$id.ip.rc") / program rc=$(cat "$EQ/$id.cl.rc"))"
   fi
 }
-# The gate-log fallback of an in-process vab_main starts check-owed-derivations.sh (--scope-batch), which starts
-# sprint-status.sh (sprint-id): children of a call that is no start, which no nested row can cover and no shim can
-# answer (inproc_run strips every function the subject did not define). Each such start is tagged through the
-# environment this call exports, and the e2e cells of cells.decl declare them. Each declared cell tags exactly one start,
-# so a call whose root holds no canonical gate-log.md (the calls that take the fallback) is tagged with its own
-# ordinal; every other call is untagged.
+# The gate-log fallback of vab_main starts its sibling classifier as `bash "$gl_tool" --scope-batch`. vab_ip answers that
+# start in process, as dispatch-model-guard's dg_bash does: it runs vab_main in a subshell made to look like a fresh bash
+# (vab_fresh) with a bash() function that runs any check-owed-derivations.sh start carrying the `cod_main() {` line through
+# cod_main (logged as a pass of that file), and starts anything else as a program. A classifier without that line predates
+# its wrap and is started as a program.
+vab_fresh() { # unset every unexported variable a fresh bash does not start with (the loaded-subject discipline of lib/inproc.sh)
+  local _x _v
+  _x=" $(compgen -e) "; _x="${_x//$'\n'/ }"
+  for _v in $(compgen -v); do
+    case "$_x" in *" $_v "*) continue ;; esac
+    case "$_v" in
+      _x|_v|_f|_e|_p|_h) continue ;;
+      BASH|BASH_*|BASHOPTS|BASHPID|COMP_WORDBREAKS|DIRSTACK|EUID|FUNCNAME|GROUPS|HISTCMD|HOSTNAME|HOSTTYPE) continue ;;
+      IFS|LINENO|MACHTYPE|OPTERR|OPTIND|OSTYPE|PIPESTATUS|PPID|PS4|PWD|OLDPWD|RANDOM|SECONDS|SHELL|SHELLOPTS) continue ;;
+      SHLVL|TERM|UID|_) continue ;;
+    esac
+    unset "$_v" 2>/dev/null
+  done
+  OPTIND=1; set +eufx +o pipefail; hash -r
+}
+# vab_mark <subject path>: the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS PARENT") for a pass of
+# the classifier: the sprint-status.sh start cod_main makes is logged under it, and cells.decl's nested row covers it. EVERY pass
+# carries one (the judge's marker-row equality). The id comes from a counter FILE, since a pass may run in a $( ). It runs before
+# vab_fresh, which unsets the unexported counter path.
+VABDPF="$WORK/dpn"; : > "$VABDPF"
+export VABDPF   # exported: vab_ip's vab_fresh unsets every unexported variable before vab_cod runs inside it
+vab_mark() {
+  local _n
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  _n="$(wc -l < "$VABDPF" | tr -d ' ')"; echo x >> "$VABDPF"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$_n" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$_n"
+}
+vab_cod() { # vab_cod <file> [args...] -> cod_main in a fresh-options subshell, logged as a pass of the file
+  local _p="$1"; shift
+  (
+    vab_mark "$_p"
+    vab_fresh
+    fx_inproc "$_p"
+    . "$_p" && cod_main "$@"
+  )
+}
+vab_bash() { # the validator's own `bash <classifier>` start runs in process; any other start is real
+  local _p="${1:-}"
+  case "$_p" in
+    */check-owed-derivations.sh) grep -qxF 'cod_main() {' "$_p" 2>/dev/null && { vab_cod "$@"; return; } ;;
+  esac
+  command bash "$@"
+}
 vab_ip() {
-  local _a _p="" _r="" _n _t=""
-  for _a in "$@"; do [ "$_p" = "--root" ] && _r="$_a"; _p="$_a"; done
-  if [ -n "$_r" ] && [ ! -f "$_r/_bmad-output/implementation-artifacts/gate-log.md" ]; then
-    _n=$(( $(cat "$EQ/ordinal" 2>/dev/null || echo 0) + 1 )); echo "$_n" > "$EQ/ordinal"
-    _t="e2e-scope-chain-$_n"
-  fi
-  FXCELL="$_t" inproc_run "$VALIDATOR" vab_main "$@"
+  local _p="$VALIDATOR"
+  (
+    vab_fresh
+    bash() { vab_bash "$@"; }
+    fx_inproc "$_p"
+    . "$_p" || exit 126
+    vab_main "$@"
+  )
 }
 
 # Seed a gate log whose NEWEST gate section's Check 14 row is the argument. The

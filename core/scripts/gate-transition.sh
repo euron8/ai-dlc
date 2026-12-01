@@ -75,6 +75,7 @@
 #   1  a REFUSAL: each refused check is printed on stderr with its remedy, and no plan exists
 #   2  it could not run: bad usage, a missing sibling script, an unresolvable root or worktree
 
+gtr_main() {
 set -uo pipefail
 
 # --- AI_DLC_ROOT ------------------------------------------------------------
@@ -112,7 +113,7 @@ die() { printf 'gate-transition: %s\n' "$1" >&2; exit 2; }
 IDX=""; GATE=""; PASS=1; WT=""; BASE=""; SPRINT=""; STORY=""; TDIR=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
+    -h|--help) sed -n '2,/^gtr_main() {/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     --pass) [ "$#" -ge 2 ] || die "$USAGE"; PASS="$2"; shift 2 ;;
     -C) [ "$#" -ge 2 ] || die "$USAGE"; WT="$2"; shift 2 ;;
     --base) [ "$#" -ge 2 ] || die "$USAGE"; BASE="$2"; shift 2 ;;
@@ -827,3 +828,7 @@ ${C22W}
   exit 0
   ;;
 esac
+}
+
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+gtr_main "$@"

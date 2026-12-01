@@ -65,6 +65,10 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 
 # --- resolve the project root: three levels up from this file in BOTH layouts,
 # never a VERSION-marker walk (I106) ---
@@ -511,6 +515,75 @@ for _hc in steps/route-fresh-start.md steps/requirements.md steps/carry-over-eva
   echo "HERMETIC-CONSUMED core/skills/ai-dlc/$_hc"
 done
 
+# IN PROCESS (BL-878). Arms (m)-(p) ask their subjects in process: each is loaded inside the call (rs_ip, a pass of the
+# subject through inproc_run) and its command-line answer is kept for the outcomes cells.decl names (rs_pair: stdout,
+# stderr, exit code and files written compared byte for byte). A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECTS: a subject with
+# neither its `<entry>() {` line nor the column-0 source guard predates the wrap and reads SKIP through fx_skip_exit (exit 0
+# on a consumer, FIXTURE BROKEN in the distribution); exactly one half FAILs; an unreadable one is FIXTURE ERROR.
+rs_prewrap=""
+rs_gate() { # <subject path> <entry>
+  local f="$1" e="$2" d g
+  [ -f "$f" ] || return 0
+  grep -q "^${e}() {\$" "$f"; d=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$f"; g=$?
+  if [ "$d" -gt 1 ] || [ "$g" -gt 1 ]; then
+    echo "FIXTURE ERROR: cannot read $f (grep exit $d/$g), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2
+  fi
+  case "$d$g" in
+    00) ;;
+    11) rs_prewrap="$rs_prewrap $f" ;;
+    01) echo "  FAIL $f defines \`${e}() {\` but carries no column-0 source guard -- a respelled subject"; echo "requirements-step: FAIL (1 assertion(s))"; exit 1 ;;
+    *) echo "  FAIL $f carries the column-0 source guard but no \`${e}() {\` line -- a respelled subject this fixture cannot drive"; echo "requirements-step: FAIL (1 assertion(s))"; exit 1 ;;
+  esac
+}
+for cand in "$ROOT/core" "$ROOT"; do
+  if [ -d "$cand/scripts" ] && [ -f "$cand/scripts/validate-adversarial-convergence.sh" ]; then RS_SC="$cand/scripts"; RS_HK="$cand/hooks"; break; fi
+  if [ -d "$cand/scripts/ai-dlc" ] && [ -f "$cand/scripts/ai-dlc/validate-adversarial-convergence.sh" ]; then RS_SC="$cand/scripts/ai-dlc"; RS_HK="$cand/.claude/hooks"; break; fi
+done
+RS_SC="${RS_SC:-$ROOT/scripts/ai-dlc}"; RS_HK="${RS_HK:-$ROOT/.claude/hooks}"
+[ -f "$RS_HK/ai-dlc-answer-capture.sh" ] || RS_HK="$ROOT/.claude/hooks"
+rs_gate "$RS_SC/validate-adversarial-convergence.sh" vac_main
+rs_gate "$RS_SC/validate-request-coverage.sh" vrc_main
+rs_gate "$RS_SC/validate-spec-join.sh" vsj_main
+rs_gate "$RS_SC/validate-locked-anchor.sh" vla_main
+rs_gate "$RS_SC/requirements-bookkeeping.sh" rbk_main
+rs_gate "$RS_HK/ai-dlc-answer-capture.sh" aac_main
+if [ -n "$rs_prewrap" ]; then
+  echo "SKIP: subject predates the in-process wrap:$rs_prewrap"; fx_skip_exit "$HERE"
+fi
+RSD="$PROBE/rs"; mkdir -p "$RSD" || { echo "FIXTURE ERROR: cannot create $RSD" >&2; exit 2; }
+# Each pass appends a `#inproc` parent marker (one id per pass) and exports it as FXCOUNT_PARENT, so the starts the subject makes
+# (the parsers' --emit-blocks calls into validate-locked-anchor.sh, the nested rows of cells.decl) are children of a real marker.
+rs_ip() { # <subject> <entry> [args...] -> as `bash <subject> <args>`, in process
+  ( INPROC_LOADED=""
+    [ -z "${FXCOUNT_LOG:-}" ] || { _rs_p="$1"; case "$_rs_p" in /*) ;; *) _rs_p="$PWD/$_rs_p" ;; esac; _rs_i="i$$.rs.${1##*/}.$RANDOM$RANDOM"
+      printf '#inproc\t%s\t\t%s\t%s\n' "$_rs_i" "${FXCOUNT_PARENT:-}" "$_rs_p" 2> /dev/null >> "$FXCOUNT_LOG" || :; export FXCOUNT_PARENT="$_rs_i"; }
+    # inproc_run logs the pass itself (fx_inproc inside it); each operand names its subject's basename literally, which is
+    # what ARM P2 reads (an inproc_run on an operand it cannot resolve is a row no fx_inproc can pair).
+    case "$1" in
+      */validate-adversarial-convergence.sh) inproc_run "${1%/*}/validate-adversarial-convergence.sh" "${@:2}" ;;
+      */validate-request-coverage.sh) inproc_run "${1%/*}/validate-request-coverage.sh" "${@:2}" ;;
+      */validate-spec-join.sh) inproc_run "${1%/*}/validate-spec-join.sh" "${@:2}" ;;
+      */validate-locked-anchor.sh) inproc_run "${1%/*}/validate-locked-anchor.sh" "${@:2}" ;;
+      */requirements-bookkeeping.sh) inproc_run "${1%/*}/requirements-bookkeeping.sh" "${@:2}" ;;
+      */ai-dlc-answer-capture.sh) inproc_run "${1%/*}/ai-dlc-answer-capture.sh" "${@:2}" ;;
+      *) echo "FIXTURE BROKEN: rs_ip has no subject for $1" >&2; exit 125 ;;
+    esac )
+}
+# rs_pair <cell id> <subject> <entry> [args...]: the in-process answer (RS_OUT = its stdout then stderr, RS_RC) and the
+# command-line answer as the cells.decl cli cell <id>, stdin from $RS_IN (default /dev/null); reports their agreement.
+rs_pair() {
+  local id="$1" s="$2" e="$3" in="${RS_IN:-/dev/null}"; shift 3
+  rs_ip "$s" "$e" "$@" < "$in" > "$RSD/$id.ip.out" 2> "$RSD/$id.ip.err"; echo "$?" > "$RSD/$id.ip.rc"
+  FXCELL="$id" bash "$s" "$@" < "$in" > "$RSD/$id.cl.out" 2> "$RSD/$id.cl.err"; echo "$?" > "$RSD/$id.cl.rc"
+  RS_OUT="$(cat "$RSD/$id.ip.out" "$RSD/$id.ip.err")"; RS_RC="$(cat "$RSD/$id.ip.rc")"
+  if cmp -s "$RSD/$id.ip.out" "$RSD/$id.cl.out" && cmp -s "$RSD/$id.ip.err" "$RSD/$id.cl.err" && cmp -s "$RSD/$id.ip.rc" "$RSD/$id.cl.rc"; then
+    ok "cli-$id: the program and $e agree byte for byte (stdout, stderr, exit $(cat "$RSD/$id.cl.rc"))"
+  else
+    bad "cli-$id: the program and $e differ (rc ip=$(cat "$RSD/$id.ip.rc") cl=$(cat "$RSD/$id.cl.rc")); $(diff "$RSD/$id.ip.out" "$RSD/$id.cl.out" | head -3 | tr '\n' '|')$(diff "$RSD/$id.ip.err" "$RSD/$id.cl.err" | head -3 | tr '\n' '|')"
+  fi
+}
+
 ROUTEMD="$STEPS/route-fresh-start.md"
 COEMD="$STEPS/carry-over-evaluation.md"
 GVMD="$STEPS/gate-validation.md"
@@ -676,7 +749,7 @@ if j_refuse_ok "$REQMD"; then ok "(j) requirements.md's series bullet says B4 re
 broken() { printf '  FAIL  %s\n' "$1" >&2; echo "requirements-step: FIXTURE BROKEN" >&2; exit 2; }
 VALIDATOR=""
 for cand in "$ROOT/core/scripts/validate-adversarial-convergence.sh" "$ROOT/scripts/ai-dlc/validate-adversarial-convergence.sh"; do
-  [ -f "$cand" ] && { VALIDATOR="$cand"; break; }
+  [ -f "$cand" ] && { VALIDATOR="${cand%/*}/validate-adversarial-convergence.sh"; break; }
 done
 [ -n "$VALIDATOR" ] || broken "validate-adversarial-convergence.sh is not under either layout from $ROOT"
 case "$VALIDATOR" in
@@ -749,7 +822,7 @@ fi
 #           `verdict: EXIT_CONDITION_MET`" -> return to step 2), each once-unique in §5 today.
 # Arm L's silence on this series is a CHARACTERIZATION (L keys on stories-adversarial-p only), not
 # a kill. An absence passes for a span that read nothing, so each cell is PRESENCE-shaped toward `ok`
-# and the absence arm carries a same-invocation control. Each validator start is an e2e cell of cells.decl,
+# and the absence arm carries a same-invocation control. Each validator run is in process, with its cli cell in cells.decl,
 # tagged by ts_eval.
 TS_GATE="$GVMD"; TS_STEP="$STEPS/stories-test-strategy.md"; TS_CTL="$STEPS/bug-investigation.md"
 [ -f "$TS_STEP" ] && [ -f "$TS_CTL" ] || broken "BL-723: stories-test-strategy.md and bug-investigation.md are not beside gate-validation.md in $STEPS"
@@ -799,7 +872,8 @@ ts_pass() { # <pass file> <artifact sha> <verdict line | ""> -- one unsharded pa
 # ts_eval <label> <gate doc> <step doc> -> TS_BIND TS_ABS TS_NAMES (ok|FAIL), each with a _WHY, and
 # TS_MET_OUT (the MET run's output). Every cell is PRESENCE-shaped toward `ok`: a cell reads ok only
 # when its program ran and said the specific thing, so a harness that ran nothing cannot score `ok ok ok`.
-# The two validator starts carry FXCELL=ts-<slug>-met and ts-<slug>-unk, each a cells.decl e2e row.
+# The two validator runs are in process (vac_main); each keeps one cli cell, ts-<slug>-met (exit 0) and ts-<slug>-unk
+# (exit 1), compared byte for byte with the in-process call.
 ts_eval() {
   local s1 w g="$2" s="$3" n gp sp ng nsp sprint f sha out rc tok
   s1="$(printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_')"; w="$TSW/$s1"
@@ -836,11 +910,13 @@ ts_eval() {
     [ "${#sha}" -eq 64 ] || { TS_BIND=FAIL; TS_BIND_WHY="no sha256 of the seeded test-strategy.md"; return 0; }
     if [ "$sprint" = s9 ]; then ts_pass "${f}1.md" "$sha" 'verdict: EXIT_CONDITION_MET'; else ts_pass "${f}1.md" "$sha" ''; fi
   done
-  TS_MET_OUT="$(FXCELL="ts-$s1-met" bash "$VALIDATOR" --series "$w/${gp/s<N>/s9}" --transcript "$TRANSCRIPT" --transcript-dir "$TSW" 2>&1)"; rc=$?
+  rs_pair "ts-$s1-met" "$VALIDATOR" vac_main --series "$w/${gp/s<N>/s9}" --transcript "$TRANSCRIPT" --transcript-dir "$TSW"
+  TS_MET_OUT="$RS_OUT"; rc="$RS_RC"
   if [ "$rc" -ne 0 ]; then
     TS_BIND=FAIL; TS_BIND_WHY="Check 24's prefix over a terminal MET pass (0C, 3 derived MAJOR) exits $rc, want 0: $(printf '%s' "$TS_MET_OUT" | head -3 | tr '\n' ' ')"; return 0
   fi
-  out="$(FXCELL="ts-$s1-unk" bash "$VALIDATOR" --series "$w/${gp/s<N>/s8}" --transcript "$TRANSCRIPT" --transcript-dir "$TSW" 2>&1)"; rc=$?
+  rs_pair "ts-$s1-unk" "$VALIDATOR" vac_main --series "$w/${gp/s<N>/s8}" --transcript "$TRANSCRIPT" --transcript-dir "$TSW"
+  out="$RS_OUT"; rc="$RS_RC"
   if [ "$rc" -ne 1 ] || ! grep -qF -- "FAIL (A -- VOCABULARY)" <<<"$out" || ! grep -qF -- "declares no 'verdict:'" <<<"$out"; then
     TS_BIND=FAIL; TS_BIND_WHY="Check 24's prefix over a verdict-less pass exits $rc without rung A (want 1, FAIL (A -- VOCABULARY))"; return 0
   fi
@@ -909,12 +985,12 @@ else
     "$(printf '%s' "$N_ASK" | wc -c | tr -d ' ')" "$N_SHA" "$N_ASK" > "$NW/req.md"
   # request-coverage: the ask parser (:357) must read three DISTINCT ids, and the bullet parser (:392) must
   # count 9 and 10 as two committed bullets and drop the forbidden 11.
-  n_out="$(FXCELL=n-rc-good bash "$N_RC" --requests "$NW/req.md" --brief "$NW/good.md" --sprint 42 2>&1)"; n_rc=$?
+  rs_pair n-rc-good "$N_RC" vrc_main --requests "$NW/req.md" --brief "$NW/good.md" --sprint 42; n_out="$RS_OUT"; n_rc="$RS_RC"
   if [ "$n_rc" -eq 0 ] && grep -qxF 'identifiers_scanned: 3' <<<"$n_out" \
      && grep -qF 'committed_bullets_for_sprint_42: 3' <<<"$n_out" && grep -qF 'PASS: every identifier' <<<"$n_out"; then
     ok "(n) request-coverage near-miss: label after the id, 3 distinct ids scanned, 3 bullets counted, PASS"
   else bad "(n) request-coverage near-miss: want rc 0, 3 scanned, 3 bullets, PASS; got rc $n_rc: $(head -3 <<<"$n_out" | tr '\n' ' ')"; fi
-  n_out="$(FXCELL=n-rc-bad bash "$N_RC" --requests "$NW/req.md" --brief "$NW/bad.md" --sprint 42 2>&1)"; n_rc=$?
+  rs_pair n-rc-bad "$N_RC" vrc_main --requests "$NW/req.md" --brief "$NW/bad.md" --sprint 42; n_out="$RS_OUT"; n_rc="$RS_RC"
   if [ "$n_rc" -eq 1 ] && grep -qxF 'identifiers_covered: 2' <<<"$n_out" \
      && grep -qF 'committed_bullets_for_sprint_42: 2' <<<"$n_out" && grep -qxF '        LR-S42-11' <<<"$n_out"; then
     ok "(n) request-coverage offender: label before the id drops LR-S42-11; LR-S42-9 and LR-S42-10 stay two counted bullets"
@@ -924,11 +1000,12 @@ else
   printf '# SPEC\n\n## Capabilities\n\n- **CAP-1** intent: index. success: WHEN a leg runs, THE router SHALL be the venue.\n' > "$NW/spec/SPEC.md"
   printf -- '- (capability by bmad-spec) CAP-1 realises LR-S42-%s: index\n' 9 10 11 > "$NW/spec/.memlog.md"
   printf '# PRD\n\n## Functional Requirements\n\n- **FR-S42-1 (CAP-1) (<- LR-S42-9) - index.** body\n\n### FR Coverage Map\n\nFR1: Epic 1 - index\n' > "$NW/prd.md"
-  n_out="$(FXCELL=n-sj-good bash "$N_SJ" --spec "$NW/spec" --prd "$NW/prd.md" --locked-requirements "$NW/good.md" 2>&1)"
+  rs_pair n-sj-good "$N_SJ" vsj_main --spec "$NW/spec" --prd "$NW/prd.md" --locked-requirements "$NW/good.md"; n_out="$RS_OUT"
   if grep -qF 'join (1) reads 3 locked requirement(s) from' <<<"$n_out"; then
     ok "(n) spec-join near-miss: the declared population reads 3 distinct ids"
   else bad "(n) spec-join near-miss: want 'join (1) reads 3'; got: $(grep -m1 -e 'join (1)' -e DISARM <<<"$n_out")"; fi
-  n_out="$(FXCELL=n-sj-bad bash "$N_SJ" --spec "$NW/spec" --prd "$NW/prd.md" --locked-requirements "$NW/bad.md" 2>&1)"
+  # Both spec-join slots exit 0 (one CLI outcome, the cli cell above); the offender slot is asked in process only.
+  n_out="$(rs_ip "$N_SJ" vsj_main --spec "$NW/spec" --prd "$NW/prd.md" --locked-requirements "$NW/bad.md" 2>&1)"
   if grep -qF 'join (1) reads 2 locked requirement(s) from' <<<"$n_out"; then
     ok "(n) spec-join offender: label before the id drops LR-S42-11 from the declared population (reads 2)"
   else bad "(n) spec-join offender: want 'join (1) reads 2'; got: $(grep -m1 -e 'join (1)' -e DISARM <<<"$n_out")"; fi
@@ -942,11 +1019,11 @@ else
   if cmp -s "$NW/s42/stories/labelled.md" "$NW/s42/stories/stripped.md"; then
     bad "(n) Check 3b: the label-strip did not apply, so the stripped story proves nothing"
   else
-    n_out="$(FXCELL=n-la-labelled bash "$N_LA" "$NW/s42/stories/labelled.md" 2>&1)"; n_rc=$?
+    rs_pair n-la-labelled "$N_LA" vla_main "$NW/s42/stories/labelled.md"; n_out="$RS_OUT"; n_rc="$RS_RC"
     if [ "$n_rc" -eq 0 ] && grep -qF '1 full_text_source claim(s) verified' <<<"$n_out"; then
       ok "(n) Check 3b near-miss: a story quoting bullet 10 with its label verbatim PASSes (1 claim verified)"
     else bad "(n) Check 3b near-miss: want rc 0 and 1 claim verified; got rc $n_rc: $(head -2 <<<"$n_out" | tr '\n' ' ')"; fi
-    n_out="$(FXCELL=n-la-stripped bash "$N_LA" "$NW/s42/stories/stripped.md" 2>&1)"; n_rc=$?
+    rs_pair n-la-stripped "$N_LA" vla_main "$NW/s42/stories/stripped.md"; n_out="$RS_OUT"; n_rc="$RS_RC"
     if [ "$n_rc" -ne 0 ] && grep -qF 'not byte-present at the cited anchor' <<<"$n_out"; then
       ok "(n) Check 3b offender: the same story with the label stripped FAILs as not byte-present"
     else bad "(n) Check 3b offender: want a non-zero exit and 'not byte-present'; got rc $n_rc: $(head -2 <<<"$n_out" | tr '\n' ' ')"; fi
@@ -1001,8 +1078,23 @@ else
 "LR-S42-25: is the pool capped?":"Confirm LR-S42-25"}}}'
   O_P2='{"tool_name":"AskUserQuestion","session_id":"s1","tool_use_id":"t2","tool_response":{"answers":{
 "LR-S42-17 (lead interpretation): the reserve is a cap.":"Strike LR-S42-17"}}}'
-  printf '%s' "$O_P1" | FXCELL=o-hook-1 CLAUDE_PROJECT_DIR="$OW" bash "$O_HOOK"
-  printf '%s' "$O_P2" | FXCELL=o-hook-2 CLAUDE_PROJECT_DIR="$OW" bash "$O_HOOK"
+  # The hook runs in process (aac_main) into OW, the world the derivation and arm (p) read. Both payloads exit 0 with no
+  # output, one CLI outcome, so one cli cell: o-hook-1 starts the program on the first payload in a second world OWC and
+  # is compared with the in-process call (stdout, stderr, exit, and the history it wrote, its timestamps masked).
+  OWC="$PROBE/oc"; mkdir -p "$OWC/_bmad-output" || { echo "FIXTURE ERROR: cannot create $OWC" >&2; exit 2; }
+  printf '%s' "$O_P1" | CLAUDE_PROJECT_DIR="$OW" rs_ip "$O_HOOK" aac_main > "$RSD/o-hook-1.ip.out" 2> "$RSD/o-hook-1.ip.err"; echo "$?" > "$RSD/o-hook-1.ip.rc"
+  printf '%s' "$O_P1" | FXCELL=o-hook-1 CLAUDE_PROJECT_DIR="$OWC" bash "$O_HOOK" > "$RSD/o-hook-1.cl.out" 2> "$RSD/o-hook-1.cl.err"; echo "$?" > "$RSD/o-hook-1.cl.rc"
+  o_mask() { sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/<TS>/g' "$1"; }
+  o_mask "$OW/_bmad-output/operator-answers-history.md" > "$RSD/o-hook-1.ip.hist" 2>/dev/null
+  o_mask "$OWC/_bmad-output/operator-answers-history.md" > "$RSD/o-hook-1.cl.hist" 2>/dev/null
+  if [ -s "$RSD/o-hook-1.ip.hist" ] && cmp -s "$RSD/o-hook-1.ip.hist" "$RSD/o-hook-1.cl.hist" \
+     && cmp -s "$RSD/o-hook-1.ip.out" "$RSD/o-hook-1.cl.out" && cmp -s "$RSD/o-hook-1.ip.err" "$RSD/o-hook-1.cl.err" \
+     && cmp -s "$RSD/o-hook-1.ip.rc" "$RSD/o-hook-1.cl.rc" && [ "$(cat "$RSD/o-hook-1.cl.rc")" = 0 ]; then
+    ok "cli-o-hook-1: the program and aac_main agree byte for byte (stdout, stderr, exit 0, the non-empty history written)"
+  else
+    bad "cli-o-hook-1: the program and aac_main differ (rc ip=$(cat "$RSD/o-hook-1.ip.rc") cl=$(cat "$RSD/o-hook-1.cl.rc"), history $(wc -c < "$RSD/o-hook-1.ip.hist")/$(wc -c < "$RSD/o-hook-1.cl.hist") bytes)"
+  fi
+  printf '%s' "$O_P2" | CLAUDE_PROJECT_DIR="$OW" rs_ip "$O_HOOK" aac_main
   O_H="$OW/_bmad-output/operator-answers-history.md"
   o_rec="$(grep -c '^## ' "$O_H" 2>/dev/null)" || o_rec=0
   o_states() { # <awk program> -> "10=<state> 11=<state> ..." over the hook-written history
@@ -1098,11 +1190,11 @@ else
   }
   p_world "$PROBE/p-near" "$P18E" ' ANSWERED: migrate all seven.'
   p_world "$PROBE/p-off" "$P18N" '' '- LR-S42-29 (lead interpretation): cap. Operator answer: "zz never recorded phrase".'
-  p_out="$(AI_DLC_PROJECT_ROOT="$PROBE/p-near" FXCELL=p-quote-near bash "$P_RB" --precheck 42 2>&1)"; p_rc=$?
+  AI_DLC_PROJECT_ROOT="$PROBE/p-near" rs_pair p-quote-near "$P_RB" rbk_main --precheck 42; p_out="$RS_OUT"; p_rc="$RS_RC"
   if [ "$p_rc" -eq 0 ] && grep -qxF 'PRECHECK clean' <<<"$p_out" && ! grep -q '^PRECHECK QUOTE\|^PRECHECK ATTRIB\|^PRECHECK ANSWERED' <<<"$p_out"; then
     ok "(p) QUOTE near-miss: an entry-end cite, a split quote and a quote-before-cite, each on its own entry, read PRECHECK clean; ATTRIB near-misses (requests-history-only quote, answers-history quote, unattributed quote) too; ANSWERED near-misses (D-5 heading ANSWERED, open D-2 named only as D-20 and CD-2, foreign D-26) too"
   else bad "(p) QUOTE near-miss: want rc 0 and PRECHECK clean with no QUOTE line; got rc $p_rc: $(tr '\n' ' ' <<<"$p_out")"; fi
-  p_out="$(AI_DLC_PROJECT_ROOT="$PROBE/p-off" FXCELL=p-quote-off bash "$P_RB" --precheck 42 2>&1)"; p_rc=$?
+  AI_DLC_PROJECT_ROOT="$PROBE/p-off" rs_pair p-quote-off "$P_RB" rbk_main --precheck 42; p_out="$RS_OUT"; p_rc="$RS_RC"
   p_want="PRECHECK QUOTE _bmad-output/planning-artifacts/s42/locked-requirements.md:2 \"Confirm LR-S42-18 (Recommended)\" is not in the operator-answers-history.md entry holding :$P18N"
   p_nq="$(grep -c '^PRECHECK QUOTE' <<<"$p_out")" || p_nq=0
   if [ "$p_rc" -eq 1 ] && grep -qxF -- "$p_want" <<<"$p_out" && [ "$p_nq" -eq 1 ]; then

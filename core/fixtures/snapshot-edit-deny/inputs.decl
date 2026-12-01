@@ -1,3 +1,7 @@
 # snapshot-edit-deny drives the hook under test (`!`) on static payloads; nothing else is read.
 !core/hooks/ai-dlc-snapshot-edit-deny.sh
 core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/preamble.sh

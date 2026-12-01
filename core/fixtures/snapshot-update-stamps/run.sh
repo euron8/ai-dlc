@@ -174,6 +174,7 @@ sus_gate() { # <file> <entry>: one call line per wrapped subject
 sus_gate "$PROG" snu_main
 sus_gate "$VAL" vab_main
 sus_gate "$CONT_HOOK" hkcont_main
+sus_gate "$RECOVER_HOOK" hrec_main
 sus_gate "$VMR" vmr_main
 if [ -n "$sus_pre" ]; then echo "SKIP: subject predates the in-process wrap:$sus_pre"; fx_skip_exit "$HERE"; fi
 
@@ -186,7 +187,7 @@ bash() { # a start of one of these five subjects runs in process (fresh-options 
     elif [ "$_p" -ef "$FX_VAB" ]; then _e=vab_main
     elif [ "$_p" -ef "$FX_CONT" ]; then _e=hkcont_main
     elif [ "$_p" -ef "$FX_VMR" ]; then _e=vmr_main
-    elif [ "$_p" -ef "$FX_REC" ]; then _e=unwrapped; fi
+    elif [ "$_p" -ef "$FX_REC" ]; then _e=hrec_main; fi
   fi
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
@@ -208,7 +209,7 @@ bash() { # a start of one of these five subjects runs in process (fresh-options 
       vab_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && vab_main "$@" ;;
       hkcont_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && hkcont_main "$@" ;;
       vmr_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && vmr_main "$@" ;;
-      unwrapped) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" "$@" ;;
+      hrec_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && hrec_main "$@" ;;
     esac
   )
 }

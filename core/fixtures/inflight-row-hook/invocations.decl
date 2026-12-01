@@ -2,6 +2,8 @@
 # .githooks/pre-push arms them, a fresh --gen-rc dir per run), then verified by a second counted run.
 # Hook starts: 16 shipped cells (12 hook drives), 1 control, 2 per hook mutant (8 mutants). Waiter starts: 4 shipped,
 # 1 control, 2 for m-wstatus, 2 for m-wnoera. The world's own scripts/ai-dlc/ siblings do not end in the declared paths.
-72 *
-18 core/hooks/ai-dlc-inflight-row.sh
-4 core/scripts/wait-for-deliverable.sh
+75 *
+3 core/hooks/ai-dlc-inflight-row.sh
+2 core/scripts/wait-for-deliverable.sh
+21 inproc:core/hooks/ai-dlc-inflight-row.sh
+6 inproc:core/scripts/wait-for-deliverable.sh

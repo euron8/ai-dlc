@@ -83,15 +83,17 @@ trap cleanup EXIT
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$DIR/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 
 # IN PROCESS (BL-878). The ceiling (validate-backlog-size.sh) and the classifier (backlog-reverify.sh) are driven in
 # process: each pass cd's into its world, exports the env words the CLI would get, sources that world's copy and calls
 # vbs_main or brv_main in a `( )` subshell, one fx_inproc pass each (the inproc: rows). The separate-program starts
 # left are the cells of cells.decl: one cli cell per distinct CLI outcome of the two (eqv_s, eqv_v below, each
-# compared byte for byte with the in-process call), and the receipts validator's three runs, each ONE FXCELL-tagged
-# start per distinct state (run_r), whose worker re-starts and R9's classifier and ceiling children are covered by
-# the nested rows: that validator starts its own workers and R9's two readers as programs, which an in-process call
-# would leave untagged under run.sh.
+# compared byte for byte with the in-process call), and the receipts validator's two (eqv_r). The receipts validator's
+# three runs (run_r) are in-process passes of vbr_main too: each appends a `#inproc` parent marker first, so the
+# --score-one/--closed-one workers and R9's classifier and ceiling it starts as programs are direct untagged children of a
+# real marker, and the nested rows cover what those start in turn.
 #
 # THE CHILD SHIM (BL-878). backlog-rotate.sh and validate-backlog-size.sh start backlog-reverify.sh as a CHILD program
 # (`bash "$REPO_ROOT/scripts/backlog-reverify.sh" ...`). Called in process, that child would be an untagged start of a
@@ -174,9 +176,24 @@ seed_r() { # seed_r <dir>
   [ -d "$d/.git" ] || { echo "FIXTURE BROKEN: the probe repository at $d has no .git" >&2; exit 2; }
 }
 # shellcheck disable=SC2086
-run_r() { # run_r <cell> <env-string-or-empty> <dir> [<extra-args>...] -- ONE FXCELL-tagged start (cells.decl)
+run_r() { # run_r <cell> <env-string-or-empty> <dir> [<extra-args>...] -- one in-process pass of vbr_main; prints its stdout+stderr
+  # The probe's own copy is sourced inside inproc_run's subshell (its constants and SELF are the copy's), the marker names
+  # the pass (one id per <cell>), and the answer is kept in $EQ/vbr-<cell>.{out,rc} for eqv_r's cli twin.
   local c="$1" e="$2" d="$3"; shift 3
-  ( cd "$d" && env FXCELL="$c" $e bash scripts/validate-backlog-receipts.sh "$@" 2>&1 )
+  ( cd "$d" && { [ -z "$e" ] || export $e; } \
+      && { [ -z "${FXCOUNT_LOG:-}" ] || { printf '#inproc\t%s\t\t%s\t%s\n' "i$$.vbr-$c" "${FXCOUNT_PARENT:-}" "$d/scripts/validate-backlog-receipts.sh" 2> /dev/null >> "$FXCOUNT_LOG" || :; export FXCOUNT_PARENT="i$$.vbr-$c"; }; } \
+      && inproc_run "$d/scripts/validate-backlog-receipts.sh" vbr_main "$@" < /dev/null ) > "$EQ/vbr-$c.out" 2>&1
+  echo "$?" > "$EQ/vbr-$c.rc"
+  cat "$EQ/vbr-$c.out"
+}
+# eqv_r <id> <cell> <dir> [<extra-args>...]: the receipts validator as a PROGRAM (FXCELL=<id>) over the same untouched
+# world run_r answered for <cell>, its stdout+stderr and exit compared byte for byte with that in-process answer.
+eqv_r() {
+  local id="$1" c="$2" d="$3"; shift 3
+  ( cd "$d" && env FXCELL="$id" bash scripts/validate-backlog-receipts.sh "$@" < /dev/null 2>&1 ) > "$EQ/$id.cl.out"; echo "$?" > "$EQ/$id.cl.rc"
+  if cmp -s "$EQ/vbr-$c.out" "$EQ/$id.cl.out" && cmp -s "$EQ/vbr-$c.rc" "$EQ/$id.cl.rc" && [ -s "$EQ/$id.cl.out" ]; then
+    ok "EQUIV $id: the in-process call and the program agree on stdout+stderr and exit $(cat "$EQ/$id.cl.rc")"
+  else bad "EQUIV $id: in-process rc $(cat "$EQ/vbr-$c.rc") vs program rc $(cat "$EQ/$id.cl.rc"), or their output differs or is empty"; fi
 }
 
 # --- b16's seed: a plain tree with the ceiling validator, its library and the classifier.
@@ -247,11 +264,15 @@ printf '# Probe backlog\n\n## BL-803\n\nverify: sh grep -q %s probe/guarded.txt 
 ( cd "$TMP/j1p" && git add -A >/dev/null 2>&1 && git -c user.email=p@local -c user.name=p commit -q -m zero >/dev/null 2>&1 )
 # shellcheck disable=SC2086
 j1p_zero_out="$(run_r j1p-zero "" "$TMP/j1p" $J1_ARGS)"
+# shellcheck disable=SC2086
+eqv_r cli-vbr-zero j1p-zero "$TMP/j1p" $J1_ARGS
 j1p_zero="$(j1_read "$j1p_zero_out")"
 printf '## %s\n\nverify: sh grep -q %s probe/subject.txt\n\n' "$J1_ANCHOR" "'MARKJ1ANCHOR'" >> "$TMP/j1p/docs/backlog.md"
 ( cd "$TMP/j1p" && git add -A >/dev/null 2>&1 && git -c user.email=p@local -c user.name=p commit -q -m anchor >/dev/null 2>&1 )
 # shellcheck disable=SC2086
 j1p_anch_out="$(run_r j1p-anchor "" "$TMP/j1p" $J1_ARGS)"
+# shellcheck disable=SC2086
+eqv_r cli-vbr-anchor j1p-anchor "$TMP/j1p" $J1_ARGS
 j1p_anch="$(j1_read "$j1p_anch_out")"
 # The classifier's row-mode CLI outcome (exit 0), on this small two-receipt ledger, so the cli twin costs two receipts.
 eqv_v cli-rv-rows 0 "$TMP/j1p" - docs/backlog.md

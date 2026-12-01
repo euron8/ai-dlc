@@ -423,7 +423,7 @@ lane_name() {
 }
 
 SPRINT=""; ARTIFACT=""; PASS=""; APATH=""; SINCE=""; UNTIL=""; DOCUMENT=""; REPDIR=""; DOCMODE=0; KEEPSEC=0
-SUBJMODE=0; SUBJ_BASE=""; SRCMODE=0; SRC_REC=""; SRC_MORE=""; RERUN=""; AGENTMODE=0; AGENT_ID=""
+SUBJMODE=0; SUBJ_BASE=""; SRCMODE=0; SRC_REC=""; SRC_MORE=""; RERUN=""; AGENTMODE=0; AGENT_ID=""; SEATROUND=""
 PARTMODE=0; CHKPART=""; CP_PATH=""; CP_STATE=""
 FP_ROWS=""; FP_PRESENT=0; FP_N=0
 # --- THE DISPOSITION KEY (BL-823). ONE predicate, read by every site that recognises the key: src_check,
@@ -709,15 +709,23 @@ SEAT_ROW_TOKEN="record of a sharded party round's seat is the dispatch guard's s
 # or after $1; otherwise it is a MISS at the step's K, even beside an R row that would cover it. An M row of another
 # role still names and dates the seat. R rows judge only seats no M row names.
 seat_row_scan() {
-  awk -F'\t' -v INST="${1:-}" '
-    function parse(b,   s) {
-      s = b; sub(/[.]md$/, "", s)
-      if (match(s, /-cross(-[0-9]+)?$/)) { PO = "cross"; s = substr(s, 1, RSTART - 1) }
-      else if (match(s, /-[0-9]+$/)) { PO = substr(s, RSTART + 1) + 0; s = substr(s, 1, RSTART - 1) }
-      else return 0
-      if (!match(s, /-[^-]+$/) || RSTART == 1) return 0
-      PS = substr(s, RSTART + 1); PT = substr(s, 1, RSTART - 1); return 1
-    }
+  awk -F'\t' -v INST="${1:-}" -v SP="${2:-}" '
+function seat_tail(m,   q, t) {
+  q = substr(m, 1, 1)
+  if (length(m) > 1 && q == substr(m, length(m), 1) && (q == "\"" || q == "\047")) m = substr(m, 2, length(m) - 2)
+  if (!match(m, /(^|\/)party-mode\/s[0-9]+\/[^\/]+$/)) return 0
+  t = substr(m, RSTART); sub(/^\//, "", t); sub(/^party-mode\/s/, "", t)
+  ST_N = t; sub(/\/.*/, "", ST_N); ST_B = t; sub(/^[0-9]+\//, "", ST_B)
+  return 1
+}
+function seat_parse(b,   s) {
+  s = b; sub(/[.]md$/, "", s)
+  if (match(s, /-cross(-[0-9]+)?$/)) { PO = "cross"; s = substr(s, 1, RSTART - 1) }
+  else if (match(s, /-[0-9]+$/)) { PO = substr(s, RSTART + 1) + 0; s = substr(s, 1, RSTART - 1) }
+  else return 0
+  if (!match(s, /-[^-]+$/) || RSTART == 1) return 0
+  PS = substr(s, RSTART + 1); PT = substr(s, 1, RSTART - 1); return 1
+}
     function srt(a,   v, m, i, j, x, o) {
       m = 0; for (v in a) x[++m] = v + 0
       for (i = 2; i <= m; i++) { v = x[i]; for (j = i - 1; j >= 1 && x[j] > v; j--) x[j + 1] = x[j]; x[j + 1] = v }
@@ -725,16 +733,19 @@ seat_row_scan() {
       return o
     }
     function later(a, b) { return a + 0 > b + 0 }
+    $1 == "L" { if (seat_tail($2)) { if ((ST_N "") != (SP "")) next; $0 = "M\t" ST_B "\t" $3 "\t" $4 "\t" $5 }
+      else { if (!($6 == "1" && $4 == "1" && $7 ~ /^([0-9]+|cross)\/[0-9]+$/)) next
+        split($7, tp, "/"); $0 = "R\t" $3 "\t" (tp[1] == "cross" ? "cross" : tp[1] + 0) "\t" (tp[2] + 0) "\t" $5 } }
     $1 == "R" { k = $2 SUBSEP $3
       if ($5 != "-1" && (!(k in ma) || later($5, ma[k]))) ma[k] = $5 + 0
       if (INST == "" || $5 == "-1" || $5 + 0 >= INST + 0) { n[k SUBSEP $4]++; KS[k] = KS[k] " " $4 }
       next }
     $1 == "M" { MF[$2] = 1
       if ($5 != "-1" && (!($2 in MT) || later($5, MT[$2]))) MT[$2] = $5 + 0
-      if ($4 == "1" && (INST == "" || $5 == "-1" || $5 + 0 >= INST + 0) && parse($2) && PS == $3) MC[$2] = 1
+      if ($4 == "1" && (INST == "" || $5 == "-1" || $5 + 0 >= INST + 0) && seat_parse($2) && PS == $3) MC[$2] = 1
       next }
-    $1 == "C" { if (parse($2)) cs[PT] = 1; next }
-    $1 == "F" { if (!parse($2)) next
+    $1 == "C" { if (seat_parse($2)) cs[PT] = 1; next }
+    $1 == "F" { if (!seat_parse($2)) next
       nf++; FB[nf] = $2; FT[nf] = PT; FSE[nf] = PS; FO[nf] = PO
       next }
     END {
@@ -774,7 +785,7 @@ seat_row_scan() {
 # here (every probe row shares one ts), so each mutant fails its own cell rather than this probe.
 seat_row_probe() {
   local o
-  o="$(printf 'R\ttea\t1\t2\t150\nR\ttea\tcross\t2\t150\nR\ttea\t1\t3\t150\nC\tp-tea-01.md\nF\tp-tea-01.md\nF\tp-tea-02.md\nF\tp-tea-cross-1.md\nF\tp-tea.md\n' | seat_row_scan | tr '\t\n' ' |')"
+  o="$(printf 'R\ttea\t1\t2\t150\nR\ttea\tcross\t2\t150\nL\tparty-mode/s7/x/p-tea-01.md\ttea\t1\t150\t1\t1/3\nL\tparty-mode/s8/p-tea-02.md\ttea\t1\t150\t1\t2/2\nC\tp-tea-01.md\nF\tp-tea-01.md\nF\tp-tea-02.md\nF\tp-tea-cross-1.md\nF\tp-tea.md\n' | seat_row_scan "" 7 | tr '\t\n' ' |')"
   [ "$o" = "ROUND p 150|MISS p-tea-02.md tea 2 2 p|" ] || hdie "the seat spawn-row join's self-probe failed: a seeded round read '${o}'; no verdict"
 }
 # seat_row_check <seat dir> <cited basenames, one per line> -> refuse once per sharded seat file of a
@@ -807,21 +818,12 @@ seat_row_check() {
   # Only the TAIL is compared, never a root: a brief may name the seat by an absolute path of the checkout it ran in,
   # and the join may run under another root (a rehearsal copy, a worktree).
   out="$({ [ -f "$sl" ] && jq -nrR --argjson s "$SPRINT" 'inputs | fromjson? | select(type == "object")
-      | ([.mark_file | strings | (if length > 1 and .[0:1] == .[-1:] and (.[0:1] == "\"" or .[0:1] == ([39] | implode)) then .[1:-1] else . end)
-          | capture("(^|/)party-mode/s(?<n>[0-9]+)/(?<b>[^/]+)$")?] | .[0]) as $m
-      | if $m != null then
-          select($m.n == ($s | tostring))
-          | ["M", $m.b, (.role | tostring), (if .role_contract_cited == true then "1" else "0" end), ((try (.ts | fromdateiso8601) catch -1) | tostring)]
-        else
-          select(.sprint == $s and .role_contract_cited == true and (.shard | type) == "string")
-          | (.shard | split(" ")[0]) as $t | select($t | test("^([0-9]+|cross)/[0-9]+$"))
-          | ($t | split("/")) as $p
-          | ["R", (.role | tostring), (if $p[0] == "cross" then "cross" else ($p[0] | tonumber | tostring) end), ($p[1] | tonumber | tostring),
-             ((try (.ts | fromdateiso8601) catch -1) | tostring)]
-        end
+      | ["L", ((.mark_file | strings) // ""), (.role | tostring), (if .role_contract_cited == true then "1" else "0" end),
+         ((try (.ts | fromdateiso8601) catch -1) | tostring), (if .sprint == $s then "1" else "0" end),
+         (if (.shard | type) == "string" then (.shard | split(" ")[0]) else "" end)]
       | @tsv' "$sl" 2>/dev/null
     printf '%s\n' "$2" | sed '/^$/d; s/^/C	/'
-    for f in "$sd"/*.md; do [ -f "$f" ] && printf 'F\t%s\n' "${f##*/}"; done; } | seat_row_scan "$inst")"
+    for f in "$sd"/*.md; do [ -f "$f" ] && printf 'F\t%s\n' "${f##*/}"; done; } | seat_row_scan "$inst" "$SPRINT")"
   [ -n "$out" ] || return 0
   # The shallow probe sits after the empty-scan return: whether the scan prints anything does not depend on its
   # INST (a ROUND line is printed for every cited step with a parsed seat whatever the install), so a join with no
@@ -1868,6 +1870,7 @@ while [ $# -gt 0 ]; do
       if [ -z "$SRC_REC" ]; then SRC_REC="${2:-}"; else SRC_MORE="${SRC_MORE}${2:-}
 "; fi
       SRCMODE="$_m"; shift 2 ;;
+    --seat-round) SEATROUND="${2:-}"; shift 2 ;;
     --subject) SPRINT="${2:-}"; SUBJMODE=1; shift 2 ;;
     --base) SUBJ_BASE="${2:-}"; shift 2 ;;
     --sprint) SPRINT="${2:-}"; shift 2 ;;
@@ -1892,6 +1895,11 @@ if [ "$AGENTMODE" = 1 ]; then
   case "$AGENT_ID" in ''|*[!A-Za-z0-9_-]*) die "--agent-writes needs an agent id of letters, digits, _ and - (got '${AGENT_ID}')" ;; esac
   case "$SINCE" in ''|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;; *) die "--since must be YYYY-MM-DDTHH:MM:SSZ (got '${SINCE}')" ;; esac
   command -v jq >/dev/null 2>&1 || die "jq is not on PATH; the ledger cannot be read; install jq and rerun"
+fi
+if [ -n "$SEATROUND" ]; then
+  [ "$DOCMODE$SUBJMODE$PARTMODE$SRCMODE$AGENTMODE" = 00000 ] && [ -z "$ARTIFACT$PASS$APATH$SINCE$UNTIL$REPDIR$SRC_REC$SUBJ_BASE$RERUN$DOCUMENT" ] \
+    || die "--seat-round checks one round's seat files against the spawn ledger and takes only --sprint <N>"
+  case "$SEATROUND" in *[!A-Za-z0-9_-]*) die "--seat-round needs a step name of letters, digits, _ and - (got '${SEATROUND}')" ;; esac
 fi
 if [ "$PARTMODE" = 1 ]; then
   [ "$DOCMODE$SUBJMODE$SRCMODE" = 000 ] && [ -z "$SPRINT$ARTIFACT$PASS$APATH$SINCE$UNTIL$REPDIR$SRC_REC$SUBJ_BASE$RERUN$DOCUMENT" ] \
@@ -1993,7 +2001,7 @@ SPRINT="${SPRINT#s}"
 case "$SPRINT" in ''|*[!0-9]*) die "--sprint must be a sprint number (got '${SPRINT}')" ;; esac
 case "$ARTIFACT" in *-party|*-party-serial) PARTY=1 ;; esac
 # Set before the mode split: the record modes read it too (an operator-ruling cite is an ISO stamp).
-if [ "$SRCMODE" != 0 ] || [ "$PARTMODE" = 1 ]; then
+if [ "$SRCMODE" != 0 ] || [ "$PARTMODE" = 1 ] || [ -n "$SEATROUND" ]; then
   :
 else
 [ "$SUBJMODE" = 1 ] || case "$PASS" in ''|*[!0-9]*) die "--pass must be a pass number (got '${PASS}')" ;; esac
@@ -2082,6 +2090,34 @@ if [ "$AGENTMODE" = 1 ]; then
     [ -z "$_aw" ] || printf '%s\n' "$_aw"
   fi
   echo "not covered: Bash writes, and writes outside planning-artifacts/, specs/s<N>/, gate-adjudication part files and sections-split documents"
+  exit 0
+fi
+# --seat-round <step> --sprint <N>: the seat-record check of one sharded party round, alone. It is seat_row_check's own
+# call over a synthetic cite of the step (never a `<step>-*` glob, which also matches a step prefixed `<step>-`), so
+# its refusals and SKIP lines are the join's own. wait-for-deliverable.sh --complete runs it once its sharded seat
+# files all deliver. The positive line is printed only when no `SEAT-ROWS: SKIP` line was.
+if [ -n "$SEATROUND" ]; then
+  SEAT_DIR="${STATE}/party-mode/s${SPRINT}"
+  _sr_n=0
+  for _sr_f in "$SEAT_DIR"/"${SEATROUND}"-*.md; do
+    [ -f "$_sr_f" ] || continue
+    _sr_b="${_sr_f##*/}"; _sr_b="${_sr_b%.md}"
+    case "$_sr_b" in
+      *-cross|*-cross-[0-9]*) _sr_b="${_sr_b%-cross*}" ;;
+      *-[0-9]*) case "${_sr_b##*-}" in *[!0-9]*) continue ;; esac; _sr_b="${_sr_b%-*}" ;;
+      *) continue ;;
+    esac
+    case "${_sr_b#"${SEATROUND}"-}" in ''|*-*) continue ;; esac
+    _sr_n=$((_sr_n + 1))
+  done
+  [ "$_sr_n" -gt 0 ] || { echo "SEAT-ROWS: SKIP no-sharded-seats ${SEATROUND} -- ${SEAT_DIR} holds no sharded seat file of that step (an unsharded round has no per-seat spawn row)"; exit 0; }
+  _sr_o="$(mktemp "${TMPDIR:-/tmp}/join-seatround.XXXXXX")" || die "mktemp failed; the seat round cannot be checked"
+  seat_row_check "$SEAT_DIR" "${SEATROUND}-x-1.md" > "$_sr_o"
+  cat "$_sr_o"
+  _sr_k=1; grep -qF 'SEAT-ROWS: SKIP' "$_sr_o" && _sr_k=0
+  rm -f "$_sr_o"
+  [ "$refuse_n" -eq 0 ] || exit 2
+  [ "$_sr_k" = 0 ] || echo "SEAT-ROUND: ${SEATROUND} ${_sr_n} seat(s) joined to rows"
   exit 0
 fi
 

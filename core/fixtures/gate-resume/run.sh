@@ -77,15 +77,26 @@ gr_check() { # gr_check <file> <entry>
 gr_check "$SLICE" gsl_main
 gr_check "$CKPT" gck_main
 if [ -n "$_gr_pre" ]; then echo "SKIP: gate-resume:$_gr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+# gr_mark <subject path>: in the pass's own subshell, the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS
+# PARENT"): a child the subject starts as a program (--self-probe) is logged under it, and cells.decl's nested rows cover it. EVERY
+# pass of a subject carries one (the judge's marker-row equality). The id comes from a counter FILE, since a pass may run in a $( ).
+GRDPF="$WORK/dpn"; : > "$GRDPF"
+gr_mark() {
+  local _n
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  _n="$(wc -l < "$GRDPF" | tr -d ' ')"; echo x >> "$GRDPF"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$_n" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$_n"
+}
 gsl_f() { # gsl_f <file> [args...] -> gsl_main's stdout, stderr and exit, logged as a pass of $SLICE
   local _f="$1"; shift
   case "$_f" in */gate-slice.sh) ;; *) echo "FIXTURE BROKEN: gsl_f was handed $_f, not a gate-slice.sh" >&2; return 125 ;; esac
-  ( [ "$_f" = "$SLICE" ] || INPROC_LOADED="$SLICE"; inproc_run "${_f%/*}/gate-slice.sh" gsl_main "$@" )
+  ( [ "$_f" = "$SLICE" ] || INPROC_LOADED="$SLICE"; gr_mark "$SLICE"; inproc_run "${_f%/*}/gate-slice.sh" gsl_main "$@" )
 }
 gck_f() { # gck_f <file> [args...] -> gck_main's stdout, stderr and exit, logged as a pass of $CKPT
   local _f="$1"; shift
   case "$_f" in */gate-checkpoint.sh) ;; *) echo "FIXTURE BROKEN: gck_f was handed $_f, not a gate-checkpoint.sh" >&2; return 125 ;; esac
-  ( [ "$_f" = "$CKPT" ] || INPROC_LOADED="$CKPT"; inproc_run "${_f%/*}/gate-checkpoint.sh" gck_main "$@" )
+  ( [ "$_f" = "$CKPT" ] || INPROC_LOADED="$CKPT"; gr_mark "$CKPT"; inproc_run "${_f%/*}/gate-checkpoint.sh" gck_main "$@" )
 }
 gsl() { gsl_f "$SLICE" "$@"; }
 gck() { gck_f "$CKPT" "$@"; }
@@ -114,11 +125,10 @@ fi
 # ============================================================================
 # A. SELF-PROBES, and the control that a real call still refuses on real bad input.
 # ============================================================================
-# Both self-probes stay END TO END (cells.decl e2e rows): each starts its own subject as a program on its probe seed,
-# and a nested row covers those child starts only when their logged parent is a start of the subject, which an
-# in-process probe is not.
+# Both self-probes run IN PROCESS (gsl and gck): each starts its own subject as a program on its probe seed, and the nested
+# rows of cells.decl cover those child starts through the #inproc parent marker gr_mark logs for every pass.
 if [ -n "$SLICE" ]; then
-  if FXCELL=e2e-slice-probe bash "$SLICE" --self-probe >/dev/null 2>&1; then
+  if gsl --self-probe >/dev/null 2>&1; then
     ok "gate-slice.sh --self-probe exits 0 (its own two-direction probe passed)"
   else
     bad "gate-slice.sh --self-probe FAILED -- every derived-plan assertion below is unproven"
@@ -136,7 +146,7 @@ fi
 
 if [ -n "$CKPT" ]; then
   echo "HERMETIC-CONSUMED core/scripts/gate-checkpoint.sh"
-  if FXCELL=e2e-ckpt-probe bash "$CKPT" --self-probe >/dev/null 2>&1; then
+  if gck --self-probe >/dev/null 2>&1; then
     ok "gate-checkpoint.sh --self-probe exits 0 (its own thirteen-direction probe passed)"
   else
     bad "gate-checkpoint.sh --self-probe FAILED -- every checkpoint assertion below is unproven"

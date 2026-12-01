@@ -63,7 +63,7 @@ CREL=scripts/collect-counted-stores.sh
 # IN PROCESS (BL-878). The judge and the dead-store collector are asked through fiv_f and ccs_f, which hand the file
 # (the subject tree's copy, or a byte-identical or edited copy of it) to inproc_run: it sources the file in a fresh-bash
 # subshell and calls fiv_main / ccs_main there, logged as a pass of the subject tree's copy (the `inproc:` rows). The
-# collector still starts the judge for its store key (a shim tags that start). The programs run only in the
+# collector still starts the judge for its store key (ccs_f appends a `#inproc` parent marker first, so the judge covers that start). The programs run only in the
 # cells of cells.decl: cli cells (each compared byte for byte with its in-process twin), e2e cells for the runner, the
 # judge's self-probe and the hook's own calls of the judge, and the relocated judge copy JC that K3 and K5 hand the hook.
 # The helpers are written to a file so k.sh and a8.sh, which run as their own processes, load the same definitions.
@@ -75,7 +75,11 @@ fiv_f() { # fiv_f <file> [args...] -> fiv_main's stdout, stderr and exit
 ccs_f() { # ccs_f <file> [args...] -> ccs_main's stdout, stderr and exit
   local _f="$1"; shift
   case "$_f" in */collect-counted-stores.sh) ;; *) echo "FIXTURE BROKEN: ccs_f was handed $_f, not a collect-counted-stores.sh" >&2; return 125 ;; esac
-  ( [ "$_f" = "$FX_COLLECT_LOADED" ] || INPROC_LOADED="$FX_COLLECT_LOADED"; inproc_run "${_f%/*}/collect-counted-stores.sh" ccs_main "$@" )
+  ( if [ -n "${FXCOUNT_LOG:-}" ]; then # the `#inproc` parent marker: the judge start the collector makes is its direct untagged child
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.ccs${CCS_MK:-x}" "${FXCOUNT_PARENT:-}" "${_f%/*}/collect-counted-stores.sh" 2> /dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.ccs${CCS_MK:-x}"
+    fi
+    [ "$_f" = "$FX_COLLECT_LOADED" ] || INPROC_LOADED="$FX_COLLECT_LOADED"; inproc_run "${_f%/*}/collect-counted-stores.sh" ccs_main "$@" )
 }
 
 # --- the subject tree ------------------------------------------------------------------------
@@ -90,12 +94,6 @@ mk_subject() { # <dir>
 SUBJ="$WORK/subj"
 mk_subject "$SUBJ" && cmp -s "$ROOT/$JREL" "$SUBJ/$JREL" && cmp -s "$ROOT/$RREL" "$SUBJ/$RREL" \
   || { echo "FIXTURE BROKEN: could not copy the subject tree byte-identical into $SUBJ" >&2; exit 2; }
-# THE SHIM. The validator and the collector start the judge themselves (`bash <judge> --impl-of` / `--store-key`), and no
-# tag can be passed in. For an in-process pass, PATH names a `bash` that puts $SHIM_TAG on a judge start's own command
-# line and runs the real bash; every other start is unchanged. cells.decl declares each tag as an e2e cell.
-SHIM_DIR="$WORK/shim"; mkdir -p "$SHIM_DIR" \
-  && printf '%s\n' '#!/bin/bash' 'case "${1:-}" in */validate-fixture-invocations.sh) [ -z "${SHIM_TAG:-}" ] || export FXCELL="$SHIM_TAG" ;; esac' "exec $(command -v bash) \"\$@\"" > "$SHIM_DIR/bash" \
-  && chmod +x "$SHIM_DIR/bash" || { echo "FIXTURE ERROR: cannot write the bash shim" >&2; exit 2; }
 REAL_BASH="$(command -v bash)"
 export FX_JUDGE_LOADED="$SUBJ/$JREL" FX_COLLECT_LOADED="$SUBJ/$CREL"
 declare -f fiv_f ccs_f > "$WORK/fns.sh" || { echo "FIXTURE ERROR: cannot write the helper file" >&2; exit 2; }
@@ -307,8 +305,8 @@ K6)
   printf 'x\n' > "$B/counted-0123456789ab/r/.tmp.1"
   C="$s/scripts/collect-counted-stores.sh"
   cp -R "$B" "$t/base2" || exit 2
-  ( cd "$s" && PATH="$K_SHIM:$PATH" SHIM_TAG=e2e-collect-storekey-dry ccs_f "$C" --base "$B" ) > "$t/dry" 2>&1; rd=$?
-  ( cd "$s" && PATH="$K_SHIM:$PATH" SHIM_TAG=e2e-collect-storekey-apply ccs_f "$C" --apply --base "$B" ) > "$t/app" 2>&1; ra=$?
+  ( cd "$s" && CCS_MK=dry ccs_f "$C" --base "$B" ) > "$t/dry" 2>&1; rd=$?
+  ( cd "$s" && CCS_MK=apply ccs_f "$C" --apply --base "$B" ) > "$t/app" 2>&1; ra=$?
   # the twins, one per distinct CLI outcome (dry run, apply, the exit-2 usage refusal), each on a copy of the base the
   # in-process call read; the apply twin must also leave the same tree
   ( cd "$s" && ccs_f "$C" --bogus ) > "$t/us.ip" 2>&1; rus=$?
@@ -373,7 +371,7 @@ drive() {
     bash "$WORK/a8.sh" "$s" "$WORK/a8.$t" > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0
   fi
   case "$2" in K[1-7])
-    K_ROOT="$ROOT" K_SHIM="$SHIM_DIR" K_FNS="$WORK/fns.sh" bash "$WORK/k.sh" "$2" "$s" "$WORK/k.$t" > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0 ;;
+    K_ROOT="$ROOT" K_FNS="$WORK/fns.sh" bash "$WORK/k.sh" "$2" "$s" "$WORK/k.$t" > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0 ;;
   esac
   local fx=probe
   case "$2" in A1) w=ok ;; A2|A3|A6) w=mis ;; A5) w=nodecl ;; A9) w=untag ;; A10) w=rel ;; esac

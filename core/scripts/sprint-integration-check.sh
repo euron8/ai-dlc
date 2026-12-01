@@ -25,6 +25,7 @@
 # EXIT    0 = no finding, 1 = at least one finding, 2 = refusal (not a git tree, dirty tree, bad option, nothing
 #         supplied to examine, --onto missing or not the checked-out sprint tree).
 # The sprint tree is the working directory; a clean tree is required because a merge needs one.
+sic_main() {
 set -uo pipefail
 
 base=""; suite=""; registry=""; onto=""; sumfile=""; ntests=0
@@ -126,3 +127,6 @@ rm -f "$tmp/base" "$tmp/head" "$tmp/suite.log" "$tmp/failing"; rmdir "$tmp" 2>/d
 ex="examined branches=${#branches[@]} story-files=${#stories[@]} logs=${#appends[@]} test-files=$ntests suites=$([ -n "$suite" ] && echo 1 || echo 0)"
 if [ "$nfind" -eq 0 ]; then echo "RESULT PASS $ex"; exit 0; fi
 echo "RESULT FAIL $nfind $ex"; exit 1
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+sic_main "$@"

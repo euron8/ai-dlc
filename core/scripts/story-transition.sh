@@ -28,6 +28,7 @@
 #
 # exit 0 written (read the SEAM-C line); 1 the snapshot call refused on a finding, or derive-stories / the view commit
 # failed under --worktree; 2 usage or environment (a --worktree refusal included).
+stt_main() {
 set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 refuse() { printf 'story-transition.sh: %s\n' "$*" >&2; exit 2; }
@@ -147,3 +148,6 @@ case ",$(printf '%s' "$EXCL" | tr -d ' ')," in
   *,C,*) echo "SEAM-C: CONTINUE Seam C is in AI_DLC_AUTO_HANDOFF_SEAMS_EXCLUDED"; exit 0 ;;
 esac
 echo "SEAM-C: FIRE"
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+stt_main "$@"

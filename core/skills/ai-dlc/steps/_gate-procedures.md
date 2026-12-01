@@ -525,6 +525,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    (Rule 28, "A rejected spawn"), never held for the join.
    **On the Skill shape both flags are load-bearing and neither is optional — SKILL.md
    Rule 20 (i) owns why.**
+   **`gen-round-briefs.sh --round repair` for a party repair (`--artifact <step>-party`, or `--axis subject --pass party`) runs the join's seat-record check first, and exits 3 with the join's `REFUSED` lines, writing no brief, when a sharded seat has no role-bound row; re-dispatch those seats before any remediator.**
    **The record of a sharded party round's seat is the dispatch guard's spawn-ledger row
    for its spawn, written by the hook, and the seat's `--mark` line, written by
    `wait-for-deliverable.sh`.** Its seats write no `SKILL_INVOCATION_PROVENANCE` block, and
@@ -1686,7 +1687,7 @@ carry the no-human-present additions:
    Call `TaskStop` on every `in_progress` task still absent after the beat.
    Halt any Agent-spawned teammate not bound to a task. Wait until every
    teammate has returned before proceeding. Record stopped teammates and
-   in-flight artifacts in the snapshot's Open Items in Step 3, and set each
+   in-flight artifacts in the snapshot's Open Items in Step 2, and set each
    stopped teammate's **In-Flight Teammates** row `status` to `stopped` and record the `TaskStop`
    task id in its agent cell with one call, the replace first so the status op runs last,
    `snapshot-update.sh --row-replace <agent> <row> --row-status <agent> stopped` —

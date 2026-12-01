@@ -110,6 +110,8 @@
 #
 # Standalone pre-push step in .githooks/pre-push, after PRESUITE_DONE so an AI_DLC_PRESUITE_SKIP push still runs it;
 # NOT an arm of validate-enforcement-map.sh. Distribution-only: repo-root scripts/ is never installed.
+# vip_main is the whole command-line body: sourcing this file defines it and returns at the guard below; running it calls it.
+vip_main() {
 set -uo pipefail
 
 MODE=gate; ROOT=""
@@ -472,3 +474,6 @@ if [ "$MODE" = complete ]; then
 fi
 [ "$rc" = 0 ] && echo "OK: validate-fixture-inprocess -- $nsc fixture(s) scanned; no static finding; no unlisted refusal; the allowlist is down-only"
 exit "$rc"
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+vip_main "$@"

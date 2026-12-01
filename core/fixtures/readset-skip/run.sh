@@ -65,10 +65,10 @@ broken() { printf '  FAIL  %s\n' "$1" >&2; echo "${NAME:-readset-skip}: FIXTURE 
 # tracer unit's EQUIVALENCE cell drives two worlds both ways and compares output, set and exit. STILL PROCESSES, each
 # because its decision IS process identity: the live-trace drivers (RT, CT, FX, FW: readset_live_trace names its trace
 # root and judges its ceiling by `$$` and process groups), the lock start-time judge (PJ: `ps -o lstart= -p $$`), the
-# derivers slot-world starts (the slot's holder is the deriver's `$$`), the (args) self-invocations, and the one
-# end-to-end CLI run per outcome in the equivalence cell. Every start of the deriver is a declared cell (BL-879):
-# slot-world's are `e2e` rows of readset-skip/cells.decl, the equivalence cell's two runs are `cli` rows of
-# readset-skip-c/cells.decl. The stub derivers the launcher worlds hand to the hook live at the consumer layout path
+# pair derivers A and the hold derivers slot-world starts (the slot's holder is the deriver's `$$`), the (args)
+# self-invocations, and the one end-to-end CLI run per outcome in the equivalence cell. Every start of the deriver is a
+# declared cell (BL-879): slot-world's are `e2e` and `cli` rows of readset-skip/cells.decl, the equivalence cell's two runs
+# are `cli` rows of readset-skip-c/cells.decl. The stub derivers the launcher worlds hand to the hook live at the consumer layout path
 # (LT_DVP, beside seed_lt), so the hook's own launches of them are no start of the deriver.
 SHARDS="a b c d"
 UNITS_a="arms ign man merge slot"
@@ -6041,8 +6041,8 @@ slot_score() { # <deriver copy> [scenario ...] -> "<rc>|<failed scenarios, sorte
 }
 SLOT_ARMS=$((SLOT_ARMS+1))
 S0="$(slot_score "$DERIVER")"
-# The shipped run is every scenario plus the reaped line: 13 scenarios and `reaped`, 14 PASS lines.
-if [ "$S0" = "0|" ] && [ "$(grep -c '^PASS ' "$SLOT_T/last.out")" = 14 ]; then
+# The shipped run is every scenario, the four CLI twins and the reaped line: 13 scenarios, 4 `cli*` and `reaped`, 18 PASS lines.
+if [ "$S0" = "0|" ] && [ "$(grep -c '^PASS ' "$SLOT_T/last.out")" = 18 ] && [ "$(grep -c '^PASS cli' "$SLOT_T/last.out")" = 4 ]; then
   ok "SLOT: all twelve slot-world scenarios PASS on the shipped deriver (order, nested, stalemark, foreign, stale, beat, plain, file, stray, noparent, rebreak, oldempty)"
 else
   bad "SLOT: the shipped deriver did not pass all twelve slot-world scenarios: '$S0' — $(grep -m1 '^FAIL' "$SLOT_T/last.out" | sed 's/^.*-- A: /A: /' | cut -c1-400)"

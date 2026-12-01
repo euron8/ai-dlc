@@ -39,6 +39,27 @@ if ! grep -qF -- '--worktree' "$STT"; then
   echo "SKIP: story-transition.sh predates --worktree"
   fx_skip_exit "$HERE"
 fi
+# IN PROCESS (BL-878). story-transition.sh (stt_main) and sprint-status.sh (ss_main) are asked through inproc_run; the
+# cli cells (cells.decl) start each once and are compared with the in-process answer on a copy of the same world. A CORE
+# FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with neither its `<p>_main() {` line nor the column-0 source guard predates
+# the wrap and reads SKIP through fx_skip_exit; exactly one half FAILs; an unreadable one is FIXTURE ERROR.
+stw_halves() { # stw_halves <subject> <prefix>
+  grep -q "^$2_main() {\$" "$1"; _wd=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; _wg=$?
+  if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then
+    echo "FIXTURE ERROR: cannot read $1 (grep exit $_wd/$_wg), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2
+  fi
+  case "$_wd$_wg" in
+    00) ;;
+    11) echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    01) echo "  FAIL $1 defines \`$2_main() {\` but carries no column-0 source guard -- a respelled subject"; echo "story-transition-worktree: FAIL (1 assertion(s))"; exit 1 ;;
+    *) echo "  FAIL $1 carries the column-0 source guard but no \`$2_main() {\` line -- a respelled subject this fixture cannot drive"; echo "story-transition-worktree: FAIL (1 assertion(s))"; exit 1 ;;
+  esac
+}
+stw_halves "$STT" stt
+stw_halves "$SS" ss
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+inproc_load "$STT" || { echo "FIXTURE BROKEN: sourcing $STT defined nothing" >&2; exit 2; }
 printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$STT" "$SS" "$SCHEMA"
 printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$SU" "$VAB" "$VHS"
 export AI_DLC_SPRINT_STATUS_SCHEMA="$SCHEMA"
@@ -81,12 +102,43 @@ world() {
   view "$t/$PLAN" draft "${2:-ready-for-dev}" draft
   world_commit "$t" seed || exit 2
 }
-# run_st <id> <world> <story-id> [flags...] -> <world>/<id>.out and <id>.rc
+# st_mark: an in-process pass whose subject starts counted children logs an #inproc parent marker, so the sprint-status.sh and
+# snapshot-update.sh it starts are covered by the nested rows of cells.decl (the judge reads the marker as their parent).
+STN=0
+st_mark() { # <subject>
+  STN=$((STN + 1))
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$STN" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$STN"
+}
+# run_st <id> <world> <story-id> [flags...] -> <world>/<id>.o, .e (stdout, stderr), .out (both) and .rc: stt_main IN PROCESS
 run_st() {
   local id="$1" w="$2" st="$3"; shift 3
-  ( cd "$w/root" && AI_DLC_PROJECT_ROOT="$w/root" GIT_AUTHOR_NAME=fx GIT_AUTHOR_EMAIL=fx@invalid GIT_COMMITTER_NAME=fx GIT_COMMITTER_EMAIL=fx@invalid \
-      FXCELL="$id" command bash "$STT" "$st" in-progress review dev "$@" ) > "$w/$id.out" 2>&1
+  ( cd "$w/root" && st_mark "$STT" && AI_DLC_PROJECT_ROOT="$w/root" GIT_AUTHOR_NAME=fx GIT_AUTHOR_EMAIL=fx@invalid GIT_COMMITTER_NAME=fx GIT_COMMITTER_EMAIL=fx@invalid \
+      inproc_run "$STT" stt_main "$st" in-progress review dev "$@" ) > "$w/$id.o" 2> "$w/$id.e" < /dev/null
   echo "$?" > "$w/$id.rc"
+  cat "$w/$id.o" "$w/$id.e" > "$w/$id.out"
+}
+# cli_st <id> <world> <story-id> [flags...] -> <world>/<id>.co, .ce, .crc: the program started as FXCELL=<id> bash
+cli_st() {
+  local id="$1" w="$2" st="$3"; shift 3
+  ( cd "$w/root" && AI_DLC_PROJECT_ROOT="$w/root" GIT_AUTHOR_NAME=fx GIT_AUTHOR_EMAIL=fx@invalid GIT_COMMITTER_NAME=fx GIT_COMMITTER_EMAIL=fx@invalid \
+      FXCELL="$id" command bash "$STT" "$st" in-progress review dev "$@" ) > "$w/$id.co" 2> "$w/$id.ce" < /dev/null
+  echo "$?" > "$w/$id.crc"
+}
+# norm <file>: the world's own directory and the snapshot row's minute are the only text that differs between a world and its copy
+norm() { sed -E "s#[^ ]*/story-transition-worktree\.[A-Za-z0-9]+/[A-Za-z0-9]+/#W/#g; s#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z#TS#g" "$1"; }
+# cli_same <id> <ip world> <cli world> <label>: the program and stt_main agree on stdout, stderr and exit, and on the snapshot written
+cli_same() {
+  local id="$1" a="$2" b="$3" l="$4" f
+  norm "$a/$id.o" > "$a/$id.no"; norm "$b/$id.co" > "$b/$id.nco"; norm "$a/$id.e" > "$a/$id.ne"; norm "$b/$id.ce" > "$b/$id.nce"
+  norm "$a/root/_bmad-output/pipeline-snapshot.md" > "$a/$id.nsn"; norm "$b/root/_bmad-output/pipeline-snapshot.md" > "$b/$id.nsn"
+  [ -s "$a/$id.no" ] || [ -s "$a/$id.ne" ] || { bad "$l: the in-process run printed nothing to compare"; return 0; }
+  if cmp -s "$a/$id.no" "$b/$id.nco" && cmp -s "$a/$id.ne" "$b/$id.nce" && [ "$(cat "$a/$id.rc")" = "$(cat "$b/$id.crc")" ] && cmp -s "$a/$id.nsn" "$b/$id.nsn"; then
+    ok "$l: the program and stt_main agree byte for byte (stdout, stderr, snapshot, exit $(cat "$b/$id.crc"))"
+  else
+    bad "$l: the program and stt_main differ (rc ip=$(cat "$a/$id.rc") cli=$(cat "$b/$id.crc"); stderr cli '$(head -c 200 "$b/$id.nce")')"
+  fi
 }
 snap_of() { cat "$1/root/_bmad-output/pipeline-snapshot.md"; }
 head_of() { world_git -C "$1/wt" rev-parse HEAD; }
@@ -101,11 +153,16 @@ refusal() {
 
 # --- t1: the allow twin ---
 W1="$WORK/t1"; world t1
+cp -R "$W1" "$WORK/t1c"; cli_st stt-sync "$WORK/t1c" "$STORY" --worktree "$WORK/t1c/wt"
 H0="$(head_of "$W1")"; N0="$(world_git -C "$W1/wt" rev-list --count HEAD)"
 run_st stt-sync "$W1" "$STORY" --worktree "$W1/wt"
 N1="$(world_git -C "$W1/wt" rev-list --count HEAD)"
 CF="$(world_git -C "$W1/wt" diff-tree --no-commit-id --name-only -r HEAD)"
-ck_rc=0; ( AI_DLC_PROJECT_ROOT="$W1/wt" FXCELL=stt-check command bash "$SS" check-stories --root "$W1/wt" ) > "$W1/ck.out" 2>&1 || ck_rc=$?
+# sprint-status.sh asked in process (ss_main, a pass of $SS; INPROC_LOADED is emptied so the pass is credited to $SS, not to the
+# loaded story-transition.sh) and as the cli cell stt-check on the same worktree
+ck_rc=0; ( INPROC_LOADED=""; cd "$W1/wt" && AI_DLC_PROJECT_ROOT="$W1/wt" inproc_run "$SS" ss_main check-stories --root "$W1/wt" ) > "$W1/ck.out" 2> "$W1/ck.err" || ck_rc=$?
+cat "$W1/ck.err" >> "$W1/ck.out"
+( cd "$W1/wt" && AI_DLC_PROJECT_ROOT="$W1/wt" FXCELL=stt-check command bash "$SS" check-stories --root "$W1/wt" ) > "$W1/ck.co" 2> "$W1/ck.ce"; echo "$?" > "$W1/ck.crc"
 echo "story-transition-worktree:"
 [ "$(cat "$W1/stt-sync.rc")" = 0 ] && [ "$(last_line "$W1/stt-sync.out")" = "SEAM-C: CONTINUE auto_handoff_mode is off (AI_DLC_AUTO_HANDOFF_MODE='')" ] \
   && ok "t1 --worktree: exit 0, SEAM-C last" || bad "t1 --worktree: exit $(cat "$W1/stt-sync.rc"), last line '$(last_line "$W1/stt-sync.out")'"
@@ -115,6 +172,9 @@ echo "story-transition-worktree:"
   && ok "t1 both views read review and the worktree is clean" || bad "t1 views read '$(status_of "$W1/wt/$IMPL")' / '$(status_of "$W1/wt/$PLAN")'"
 [ "$ck_rc" = 0 ] && grep -q 'PASS' "$W1/ck.out" && ok "t1 check-stories passes in the worktree" || bad "t1 check-stories exit $ck_rc: $(head -c 300 "$W1/ck.out")"
 grep -q "story $STORY in-progress->review (dev)" "$W1/root/_bmad-output/pipeline-snapshot.md" && ok "t1 the snapshot row is written" || bad "t1 no snapshot row"
+cli_same stt-sync "$W1" "$WORK/t1c" "t1 cli-stt-sync (--worktree, exit 0)"
+[ "$ck_rc" = "$(cat "$W1/ck.crc")" ] && cmp -s "$W1/ck.out" <(cat "$W1/ck.co" "$W1/ck.ce") && [ -s "$W1/ck.co" ] \
+  && ok "t1 cli-stt-check: the program and ss_main agree byte for byte (exit $ck_rc)" || bad "t1 cli-stt-check: the program and ss_main differ (rc ip=$ck_rc cli=$(cat "$W1/ck.crc"))"
 
 # --- t7: a sibling story whose planning row is stale keeps that row byte-identical ---
 W7="$WORK/t7"; world t7 in-progress
@@ -156,7 +216,9 @@ refuse_arm stt-dirty-view t3 "dirty planning view" "$STORY"
 prep t4; : > "$WORK/t4/wt/.git/index.lock"
 refuse_arm stt-lock t4 "index.lock present" "$STORY"
 prep t5
+cp -R "$WORK/t5" "$WORK/t5c"; cli_st stt-noid "$WORK/t5c" "story-320-9" --worktree "$WORK/t5c/wt"
 refuse_arm stt-noid t5 "unknown story id" "story-320-9"
+cli_same stt-noid "$WORK/t5" "$WORK/t5c" "t5 cli-stt-noid (refusal, exit 2)"
 prep t10
 refuse_arm stt-id-none t10 "an id matching no entry (s320-1-3)" "s320-1-3"
 prep t11

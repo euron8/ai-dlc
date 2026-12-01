@@ -6,9 +6,11 @@ cli scripts/validate-enforcement-map.sh bl898-cli-refuse
 # seeded index exits 1 with FAIL), each beside its in-process EQUIV line.
 cli scripts/validate-enforcement-map.sh bl981-em
 cli scripts/validate-enforcement-map.sh bl981-emp
-# The profiler has no source guard and is the parent the nested row below needs: in process its traced child's logged
-# parent would be run.sh, a fixture-local driver NP refuses. Each row is one drive of it in run.sh.
-e2e scripts/fork-profile.sh fp-probe why=the profiler's own self-probe is the only source of PROBEPOS, PROBENEG and PROBEASG; it has no guard to source it by
-e2e scripts/fork-profile.sh fp-floor-tiny why=A1's floor is what a broken subject reads under this profiler, measured as a separate program; it has no guard to source it by
-e2e scripts/fork-profile.sh fp-corpus why=the one corpus reading of the real validator; its traced child must have the profiler as logged parent for the nested cover
+# The profiler's three runs are in-process passes of fp_main (fp_f in run.sh), each preceded by a `#inproc` parent marker, so
+# the traced child it starts is covered as a direct untagged child of a real marker, and the nested row below covers
+# what that child starts in turn. Its CLI outcomes that are cheap to repeat are the cli cells, each compared byte for
+# byte with the in-process answer by cli_fp: the self-probe reading, a profile of the tiny subject, the exit-2 usage refusal.
+cli scripts/fork-profile.sh cli-fp-probe
+cli scripts/fork-profile.sh cli-fp-floor
+cli scripts/fork-profile.sh cli-fp-usage
 nested scripts/fork-profile.sh scripts/validate-enforcement-map.sh why=the profiler measures the validator by running `bash -x` over its own text, which is intrinsically a separate program, once per profile of a validator copy

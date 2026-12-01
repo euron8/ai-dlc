@@ -6,11 +6,11 @@
 # inproc_run, which logs one pass per call as the hand-rolled source did; no load, so no row moves.
 # BL-1186 (stack build, 0.1296.0): E3's gate-3 changes: 243 -> 246 and gate-checkpoint.sh 68 -> 71. Measured by the counted seed on the stacked commit.
 # BL-1186 3c (stack build, 0.1304.0): N7's gate-3 starts add 3 to `*` and to gate-checkpoint.sh: 246 -> 249 and 71 -> 74. Measured by the counted seed on the stacked commit.
-267 *
+265 *
 0 core/hooks/ai-dlc-recover.sh
 0 core/hooks/ai-dlc-handoff-entry.sh
 0 core/hooks/ai-dlc-recover-gate.sh
-74 core/scripts/gate-checkpoint.sh
-6 core/scripts/gate-slice.sh
-76 inproc:core/scripts/gate-checkpoint.sh
-17 inproc:core/scripts/gate-slice.sh
+73 core/scripts/gate-checkpoint.sh
+5 core/scripts/gate-slice.sh
+77 inproc:core/scripts/gate-checkpoint.sh
+18 inproc:core/scripts/gate-slice.sh
