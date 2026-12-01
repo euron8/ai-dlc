@@ -128,11 +128,13 @@ it was handed off:
   a dangerous delete on a possibly-empty variable, which is the one case that heuristic exists
   for, so it is not to be allow-listed. A scratch copy goes into a fresh `mktemp -d` under the
   scratchpad and is never deleted by the hand; anything that must be cleared names a literal
-  absolute path. The plan's dispatch action carries that sentence into every spawn prompt.
-- **Every hand's brief carries the time sentence verbatim**: "Time matters here: do not spend
-  time that can be avoided, and the earlier a correct result is obtained, the better." Operator
-  instruction at batch 236. The plan's designation action states it, so every spawn the lead or
-  an owner makes carries it. Carried by **P14**, inside the designation action.
+  absolute path. The sentence lives in each hand definition under `.claude/agents/`, bound by
+  arm A8 of `scripts/validate-claude-rules.sh`.
+- **Every hand is spawned from a tracked definition**: `ai-dlc-hand-writer`, `ai-dlc-hand-reader`,
+  `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary` under `.claude/agents/`, each carrying the
+  time sentence, the `rm -rf` sentence and the script sentence verbatim (arm A8 of
+  `scripts/validate-claude-rules.sh`). The plan's designation action names the subagent_types.
+  Carried by **P14**, inside the designation action.
 - **A brief NEVER says "leave the worktrees in place", and the lead removes every one it
   spawned before reporting the batch closed.** Operator instruction at batch 129, on a measured
   accumulation: **39 agent worktrees, 1.0G**, dating back three days across batches 114-129.

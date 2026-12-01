@@ -631,8 +631,9 @@ grammar (`^[ \t]*verify:`) accepts. Fixing the indent is also wrong: both counts
 the grammar and not an entry. The only reader that gets it right is the engine, because it starts
 entries at a `BL-` id and never counts the preamble. Run the engine:
 
-This one is a LOOP, so run it through `bash -c` — your shell is zsh, where an unquoted `$var`
-is not word-split and a loop written for bash iterates once over the whole string.
+This one is a LOOP, so write the fence to a script under the scratchpad with Write and run
+`bash <script>` — your shell is zsh, where an unquoted `$var` is not word-split and a loop
+written for bash iterates once over the whole string.
 
 **IT GATES ON A `## BL-` HEADING FOR THE SAME REASON THE CONTROL BELOW USES THE ENGINE.** A bare
 `grep "^verify: sh "` also matches the `verify: sh <one-liner>` line in the `## Receipts` LEGEND
@@ -641,9 +642,9 @@ receipt and lands in the histogram as a real exit code. It misses indented recei
 ledger's preamble is a receipt-shaped trap and every reader of this file must skip it:
 
 ```
-bash -c 'while IFS= read -r l; do ( eval "$l" ) >/dev/null 2>&1; echo "$?"; done \
-  < <(awk "/^## BL-[0-9]+/{e=1} e && sub(/^[ \t]*verify: sh /,\"\")" docs/backlog.md) \
-  | sort | uniq -c'
+while IFS= read -r l; do ( eval "$l" ) >/dev/null 2>&1; echo "$?"; done \
+  < <(awk '/^## BL-[0-9]+/{e=1} e && sub(/^[ \t]*verify: sh /,"")' docs/backlog.md) \
+  | sort | uniq -c
 bash scripts/backlog-reverify.sh | grep -c '^HAND-REVIEW'   # the control: these DO reach it
 ```
 
@@ -848,9 +849,10 @@ candidate's surviving half is upstream's to file and build, never a question for
    operator's, so build every entry or say exactly which one you did not and why.
 
    **Cited rules, not restated.**
-   - Owners build through hands: action 0 above. Every hand brief carries this sentence verbatim:
-     "Time matters here: do not spend time that can be avoided, and the earlier a correct result is
-     obtained, the better."
+   - Owners build through hands: action 0 above. Spawn each hand as subagent_type
+     `ai-dlc-hand-writer` (`isolation: "worktree"`) or `ai-dlc-hand-reader` (no isolation), and each
+     adversary as `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary`; each definition carries the
+     mandatory brief sentences.
    - Verification is proportional to the change: `.claude/rules/operator-rulings.md`, "The burden of
      verifying a change is proportional to the change". A hand verifies only its own change
      (`bash -n`, its discriminating probe, the fixture it edited). The push gate is the one full
@@ -950,21 +952,12 @@ given at batch 90.
      present (action 0), each owner cuts its own release and the lead verifies it by content.
    - Every spawn names its model and the one-clause reason. `fork` ignores `model`; do not use
      it for a hand whose wrong answer would be silent.
-   - Every spawn prompt carries this sentence verbatim: "Never run `rm -rf` on a variable path;
-     build each scratch copy into a fresh `mktemp -d` under the scratchpad and do not delete it;
-     anything that must be cleared names a literal absolute path." Operator instruction at
-     batch 106, after a hand's `rm -rf "$S/$d"` loop stopped the session on a harness prompt
-     that must not be allow-listed.
-   - Every spawn prompt also carries this sentence verbatim: "Put any loop, redirect or `bash -c`
-     logic in a script written with Write under the scratchpad, and run it as `bash <script>`;
-     never `cd <path> && bash -c '…'`." Operator instruction at batch 195: a hand's
-     `cd <worktree> && bash -c '…'` check, redirecting into the scratchpad through process
-     substitution, stopped twice on a manual approval prompt, once for over an hour, while the
-     same hand's `bash <script>` calls cleared in seconds. The only allow rule that matches the
-     inline form approves arbitrary commands, so the brief carries the fix, not the settings.
-   - Every spawn prompt also carries this sentence verbatim: "Time matters here: do not spend time
-     that can be avoided, and the earlier a correct result is obtained, the better." Operator
-     instruction at batch 236.
+   - Every spawn names its subagent_type: `ai-dlc-hand-writer` with `isolation: "worktree"`,
+     `ai-dlc-hand-reader` with no isolation, `ai-dlc-contract-adversary`, `ai-dlc-tip-adversary`.
+     Each definition under `.claude/agents/` carries the three mandatory brief sentences, bound by
+     arm A8 of `scripts/validate-claude-rules.sh`. A spawn without a subagent_type (a session
+     started before the definitions existed) copies the three sentences verbatim from
+     `.claude/agents/ai-dlc-hand-writer.md` into its prompt.
    - **Never merge while a hand is out**, and never read a hand's idle state as its report.
    - **A consumer filing that bit the consumer's sprint pre-empts backlog work.** Operator ruling at
      batch 177: re-derive the sweep whenever the operator reports a new filing mid-batch, slot the
@@ -1406,12 +1399,13 @@ record names only that it added one. Never restate this list in a batch record.
    which reconciles plausibly as "+2 zeros are my two subjects, and 58−2+1=57". The 57 moved
    because a NEWLY FILED entry entered the live set at 1, and a count cannot tell that from an
    incidental close in either direction. Print the ID of every entry whose receipt exits 0, both
-   times, and compare the two SETS.
+   times, and compare the two SETS. Write the fence to a script under the scratchpad with Write,
+   then run `bash <script>`.
 
    ```
-   bash -c 'while IFS= read -r l; do ( eval "$l" ) >/dev/null 2>&1; echo "$?"; done \
-     < <(awk "/^## BL-[0-9]+/{e=1} e && sub(/^[ \t]*verify: sh /,\"\")" docs/backlog.md) \
-     | sort | uniq -c'
+   while IFS= read -r l; do ( eval "$l" ) >/dev/null 2>&1; echo "$?"; done \
+     < <(awk '/^## BL-[0-9]+/{e=1} e && sub(/^[ \t]*verify: sh /,"")' docs/backlog.md) \
+     | sort | uniq -c
    ```
 
    A 0 in that histogram is a HYPOTHESIS, exactly as `CLOSE-CANDIDATE` is: run that entry's
@@ -1768,8 +1762,8 @@ Each of these is a command, and each was checked to be answerable at the point i
   indistinguishable from an ordinary absorption. That is why every close verdict carries a second
   refuting verifier.
 - **The Bash tool's shell is zsh.** No `PIPESTATUS`, unquoted `$var` is not word-split, and `:c`/`:t`
-  eat unbraced rev-path references — always `"${sha}:core/…"`. Force `bash -c` for any loop or
-  heredoc. Never feed `grep -q` from a pipe: it exits at first match and `pipefail` turns the
+  eat unbraced rev-path references — always `"${sha}:core/…"`. Write any loop or heredoc to a script
+  under the scratchpad with Write and run `bash <script>`. Never feed `grep -q` from a pipe: it exits at first match and `pipefail` turns the
   writer's EPIPE into a false NOT-FOUND on large files, which this ledger is.
 - **Run `awk` over the ledger under `LC_ALL=C`.** Measured in planning: a multibyte em-dash aborted
   an `awk` mid-file with `towc: multibyte conversion failure`.

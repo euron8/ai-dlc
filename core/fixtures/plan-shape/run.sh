@@ -66,7 +66,7 @@ Ping the operator on any question or decision, and when this plan completes.
 
 0. DESIGNATE THE LEAD. The session that accepts the one-liner is the lead; its first call is ListAgents, and it roll-calls every other ai-dlc session.
    The lead never builds: it orchestrates, and every owner builds only through hands. Owners make NO edits; every edit goes to a hand.
-   Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.
+   Hands spawn as ai-dlc-hand-writer or ai-dlc-hand-reader.
    RELEASES BEFORE MEASUREMENTS: a ready release gates before any measurement.
    SHORTEST GATE FIRST: the shortest gate runs before any longer one.
    NO IDLE SESSIONS: every session holds work until its release lands.
@@ -388,14 +388,14 @@ awk '
   /^1\. Do the first thing/ {
     print "ListAgents is the roll call; the lead never builds and owners work through hands."
     print "Owners make NO edits; every edit goes to a hand."
-    print "Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better."
+    print "Hands spawn as ai-dlc-hand-writer or ai-dlc-hand-reader."
     print "RELEASES BEFORE MEASUREMENTS, SHORTEST GATE FIRST, NO IDLE SESSIONS."
     print "NO TIMING RUNS, RELEASE TEXT IS PREPARED IN ADVANCE, BUNDLE ONLY TO CUT WALL CLOCK.\n" }
   { print }' "$T/p14p.md" > "$T/p14bl.md"
 cmp -s "$T/p14bl.md" "$T/p14p.md" && bad "FIXTURE STALE: the bleed seed matched nothing"
 grep -q '^ListAgents is the roll call' "$T/p14bl.md" || bad "FIXTURE STALE: the bleed seed lost its col-0 prose"
-grep -qxF 'Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.' "$T/p14bl.md" \
-  || bad "FIXTURE STALE: the bleed prose lacks the time sentence, so P14 fires whatever the window does"
+grep -qxF 'Hands spawn as ai-dlc-hand-writer or ai-dlc-hand-reader.' "$T/p14bl.md" \
+  || bad "FIXTURE STALE: the bleed prose lacks the hand names, so P14 fires whatever the window does"
 p14 "$T/p14bl.md" \
   && ok "P14 fires on bleed: a pointer-only action is not scored by col-0 prose after a blank line" \
   || bad "P14 silent on bleed — the window runs past the blank line into prose the action does not own"
@@ -420,7 +420,7 @@ conforming p14h.md | sed 's/DESIGNATE THE LEAD\. //' | awk '
     print ""
     print "236. DESIGNATE THE LEAD was recorded here; ListAgents ran, the lead never builds"
     print "and owners work through hands. Owners make NO edits; every edit goes to a hand."
-    print "Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better."
+    print "Hands spawn as ai-dlc-hand-writer or ai-dlc-hand-reader."
     print "RELEASES BEFORE MEASUREMENTS, SHORTEST GATE FIRST, NO IDLE SESSIONS,"
     print "NO TIMING RUNS, RELEASE TEXT IS PREPARED IN ADVANCE, BUNDLE ONLY TO CUT WALL CLOCK." }' > "$T/p14h.md"
 grep -q '^236\. DESIGNATE THE LEAD' "$T/p14h.md" || bad "FIXTURE STALE: the history seed lost its 236. line"
@@ -457,7 +457,7 @@ conforming p14f.md | awk '
     for (i = 1; i <= 9; i++) print i ". owner rule " i
     print "# a comment line inside the block"
     print "```"
-    print "The lead never builds, and every owner builds only through hands. Owners make NO edits; every edit goes to a hand. Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better. RELEASES BEFORE MEASUREMENTS: a ready release gates before any measurement. SHORTEST GATE FIRST: the shortest gate runs before any longer one. NO IDLE SESSIONS: every session holds work until its release lands. NO TIMING RUNS: nothing is timed unless a named fix cannot be chosen without the figure. RELEASE TEXT IS PREPARED IN ADVANCE: the changelog entry is written before the gate opens. BUNDLE ONLY TO CUT WALL CLOCK: ready releases are collected onto one integration branch and gated once."
+    print "The lead never builds, and every owner builds only through hands. Owners make NO edits; every edit goes to a hand. Hands spawn as ai-dlc-hand-writer or ai-dlc-hand-reader. RELEASES BEFORE MEASUREMENTS: a ready release gates before any measurement. SHORTEST GATE FIRST: the shortest gate runs before any longer one. NO IDLE SESSIONS: every session holds work until its release lands. NO TIMING RUNS: nothing is timed unless a named fix cannot be chosen without the figure. RELEASE TEXT IS PREPARED IN ADVANCE: the changelog entry is written before the gate opens. BUNDLE ONLY TO CUT WALL CLOCK: ready releases are collected onto one integration branch and gated once."
     skip = 1; next }
   skip && /^   / { next }
   { skip = 0; print }' > "$T/p14f.md"; stale "$T/p14f.md" p14f.md
@@ -485,7 +485,7 @@ conforming p14o.md | awk '
   /^1\. Do the first thing/ { print blk }' > "$T/p14o.md"; stale "$T/p14o.md" p14o.md
 grep -q '^2\. DESIGNATE THE LEAD' "$T/p14o.md" && ! grep -q '^0\. ' "$T/p14o.md" \
   || bad "FIXTURE STALE: the order seed did not move the marker onto a 2. line"
-[ "$(grep -c 'Time matters here' "$T/p14o.md")" -eq 1 ] || bad "FIXTURE STALE: the order seed lost the marker action's body"
+[ "$(grep -c 'ai-dlc-hand-writer' "$T/p14o.md")" -eq 1 ] || bad "FIXTURE STALE: the order seed lost the marker action's body"
 grep -qF 'before the first dispatch' <<<"$(run "$T/p14o.md")" \
   && ok "P14 fires with the order text when the marker action is not the first numbered action" \
   || bad "P14 silent on a marker action that follows a dispatch action — the order rule is not load-bearing"
@@ -495,30 +495,31 @@ conforming p14ne.md | sed 's/ Owners make NO edits; every edit goes to a hand\./
 grep -qF "lacks 'no edits' within" <<<"$(run "$T/p14ne.md")" \
   && ok "P14 fires and names 'no edits' when the marker action omits it" \
   || bad "P14 silent when the marker action lacks 'no edits' — that conjunct is not load-bearing"
-# (c) the time sentence removed (its own continuation line).
-conforming p14ts.md | sed '/^   Time matters here/d' > "$T/p14ts.md"; stale "$T/p14ts.md" p14ts.md
-[ "$(grep -c 'Time matters here' "$T/p14ts.md")" -eq 0 ] || bad "FIXTURE STALE: the time-sentence seed still carries the sentence"
-grep -qF "lacks 'the time sentence' within" <<<"$(run "$T/p14ts.md")" \
-  && ok "P14 fires and names 'the time sentence' when the marker action omits it" \
-  || bad "P14 silent when the marker action lacks the time sentence — that conjunct is not load-bearing"
-# (d) the time sentence WRAPPED across two indented lines is accepted (the window is collapsed).
-conforming p14tw.md | awk '{ sub(/avoided, and the earlier/, "avoided,\n   and the earlier") } 1' > "$T/p14tw.md"; stale "$T/p14tw.md" p14tw.md
-grep -q '^   and the earlier a correct result' "$T/p14tw.md" || bad "FIXTURE STALE: the time-sentence wrap seed did not wrap"
-p14 "$T/p14tw.md" \
-  && bad "P14 fired on a time sentence wrapped across two indented lines — the arm matches per line" \
-  || ok "  and a time sentence wrapped across two indented lines is accepted"
-# (e) a one-word variant is not the sentence.
-conforming p14tv.md | sed 's/the earlier a correct/the sooner a correct/' > "$T/p14tv.md"; stale "$T/p14tv.md" p14tv.md
-grep -qF "lacks 'the time sentence' within" <<<"$(run "$T/p14tv.md")" \
-  && ok "P14 fires on a one-word variant of the time sentence ('the sooner')" \
-  || bad "P14 silent on a reworded time sentence — the match is not the fixed string"
-# (f) one space inside the sentence replaced by U+00A0 (bytes C2 A0) is not the sentence.
-nbsp="$(printf '\302\240')"
-conforming p14tn.md | sed "s/do not spend time/do not${nbsp}spend time/" > "$T/p14tn.md"; stale "$T/p14tn.md" p14tn.md
-[ "$(LC_ALL=C grep -c "$nbsp" "$T/p14tn.md")" -eq 1 ] || bad "FIXTURE STALE: the NBSP seed does not carry exactly one line with the bytes C2 A0"
-grep -qF "lacks 'the time sentence' within" <<<"$(run "$T/p14tn.md")" \
-  && ok "P14 fires and names 'the time sentence' when one space in it is a U+00A0" \
-  || bad "P14 silent on a time sentence with a non-breaking space — the whitespace collapse is hiding a byte difference"
+# (c) the hand subagent_types removed (their own continuation line): P14 names both.
+conforming p14ts.md | sed '/^   Hands spawn as ai-dlc-hand-writer/d' > "$T/p14ts.md"; stale "$T/p14ts.md" p14ts.md
+[ "$(grep -c 'ai-dlc-hand-' "$T/p14ts.md")" -eq 0 ] || bad "FIXTURE STALE: the subagent_type seed still carries a hand name"
+grep -qF "lacks 'ai-dlc-hand-writer' 'ai-dlc-hand-reader' within" <<<"$(run "$T/p14ts.md")" \
+  && ok "P14 fires and names both hand subagent_types when the marker action omits them" \
+  || bad "P14 silent when the marker action lacks the hand subagent_types — that conjunct is not load-bearing"
+# (d) only the reader removed: the conjunct is AND, so the writer alone does not satisfy it.
+conforming p14tw.md | sed 's/ or ai-dlc-hand-reader\././' > "$T/p14tw.md"; stale "$T/p14tw.md" p14tw.md
+[ "$(grep -c 'ai-dlc-hand-reader' "$T/p14tw.md")" -eq 0 ] && [ "$(grep -c 'ai-dlc-hand-writer' "$T/p14tw.md")" -eq 1 ] \
+  || bad "FIXTURE STALE: the writer-only seed does not carry exactly the writer"
+p14tw_out="$(run "$T/p14tw.md")"
+grep -qF "lacks 'ai-dlc-hand-reader' within" <<<"$p14tw_out" \
+  && ok "P14 fires and names only 'ai-dlc-hand-reader' when the writer alone is named" \
+  || bad "P14 accepted the writer alone, or named the wrong hand — the conjunct is not both strings"
+# (e) only the writer removed.
+conforming p14tv.md | sed 's/as ai-dlc-hand-writer or /as /' > "$T/p14tv.md"; stale "$T/p14tv.md" p14tv.md
+grep -qF "lacks 'ai-dlc-hand-writer' within" <<<"$(run "$T/p14tv.md")" \
+  && ok "P14 fires and names only 'ai-dlc-hand-writer' when the reader alone is named" \
+  || bad "P14 accepted the reader alone, or named the wrong hand — the conjunct is not both strings"
+# (f) the directory `.claude/agents/` in place of the names is not a designation of the hands.
+conforming p14tn.md | sed 's|ai-dlc-hand-writer or ai-dlc-hand-reader|the definitions under .claude/agents/|' > "$T/p14tn.md"; stale "$T/p14tn.md" p14tn.md
+grep -qF '.claude/agents/' "$T/p14tn.md" || bad "FIXTURE STALE: the directory seed lost its .claude/agents/ text"
+grep -qF "lacks 'ai-dlc-hand-writer' 'ai-dlc-hand-reader' within" <<<"$(run "$T/p14tn.md")" \
+  && ok "P14 fires when the marker action names only the .claude/agents/ directory" \
+  || bad "P14 satisfied by the .claude/agents/ directory alone — unrelated text satisfies the conjunct"
 # (h) the six operator-rule labels. DEPENDS ON THE PENDING P14 CONJUNCTS: these cells go red against a
 # validator that does not yet require the labels, and that is expected. Each label is removed on its own
 # and P14 must name exactly it, single-quoted, in the lacks-list.

@@ -116,7 +116,7 @@ to the live set by arm A5 — see `docs/invariant-index.md`.
   `scripts/validate-plan-shape.sh` covers it. A `PostToolUse` hook warns on writes under `~/.claude/plans/`.
   Never turn that hook into a `PreToolUse` deny: plan mode requires the file under `~/.claude/plans/` to exist. It
   stays in the operator's home directory and is not part of the distribution (`.claude/*` is gitignored and
-  arm A1 fails the push on any tracked `.claude/` path that is not `.claude/rules/**/*.md`).
+  arm A1 fails the push on any tracked `.claude/` path that is not `.claude/rules/**/*.md` or `.claude/agents/*.md`).
 
 ## The evidence behind these rules is not in this repo
 

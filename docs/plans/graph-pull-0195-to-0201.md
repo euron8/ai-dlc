@@ -83,8 +83,8 @@ here is what is SPECIAL about this range.
    first call is `ListAgents`, and it `SendMessage`s every other `ai-dlc-*` session (never a `graph-*` one) asking for
    its state and whether it is free to own a release. The lead ORCHESTRATES and NEVER BUILDS: it scopes, allocates
    every VERSION and backlog id, lets one push run at a time, verifies landings by content and runs the docs close.
-   Owners build through hands and make no edits themselves (every edit goes to a hand). Every spawn carries this sentence verbatim: "Time matters here: do not spend time
-   that can be avoided, and the earlier a correct result is obtained, the better." Every hand runs on this machine
+   Owners build through hands and make no edits themselves (every edit goes to a hand).
+   Hands spawn as subagent_type `ai-dlc-hand-writer` (with `isolation: "worktree"`) or `ai-dlc-hand-reader`, adversaries as `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary`. Every hand runs on this machine
    as a background `Agent`; a writing hand passes `isolation: "worktree"`, a read-only hand passes none. Every brief
    forbids `rm -rf` on a variable path. The owner-rules block is in `docs/plans/graph-ledger-full-drain.md` under
    the action titled "DESIGNATE THE LEAD BEFORE ANYTHING IS DISPATCHED" (`docs/plans/graph-ledger-full-drain.md:879`). The

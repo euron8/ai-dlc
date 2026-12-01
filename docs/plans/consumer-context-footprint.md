@@ -170,9 +170,7 @@ run deflected before step 2 and the operator dropped the lever there. Episode:
    backlog id, lets one push run at a time, verifies each landing by content, and runs the docs
    close. Owners build through hands: an owner makes NO edits, and every edit (code, fixture,
    receipt, entry prose, comment, script) goes to a hand. With no other session available the
-   lead still never builds; the census and any fix go to hands. Every spawn the lead or an owner
-   makes carries this sentence verbatim: "Time matters here: do not spend time that can be
-   avoided, and the earlier a correct result is obtained, the better." Operator instruction at
+   lead still never builds; the census and any fix go to hands. Hands spawn as subagent_type `ai-dlc-hand-writer` (with `isolation: "worktree"`) or `ai-dlc-hand-reader`, adversaries as `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary`. Operator instruction at
    batch 236. The owner-rules block the lead
    sends each owner, verbatim, is the one in `docs/plans/graph-ledger-full-drain.md` under the
    action titled "DESIGNATE THE LEAD BEFORE ANYTHING IS DISPATCHED". The block's spawn sentences
@@ -261,6 +259,8 @@ The gate that must be green on each release is the pre-push hook's own run on th
 read by exit code, never by the tally.
 
 ### Derive block
+
+Write the Python body below (between `<<'EOF'` and `EOF`) to a script under the scratchpad with Write and run it as `python3 -I <script>`.
 
 ```
 # Re-run to refresh every figure in this file. Read-only against the consumer transcripts.

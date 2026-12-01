@@ -55,6 +55,14 @@ seed() {
   cp "$VALIDATOR" "$d/scripts/validate-claude-rules.sh"
   printf 'run\n' > "$d/core/fixtures/demo/run.sh"
   printf 'plan\n' > "$d/docs/plans/p.md"
+  # The two hand definitions A8 requires, each carrying the sentences read from the copy's own `# A8_SENTENCE` lines,
+  # so the strings live once, in the validator.
+  mkdir -p "$d/.claude/agents"
+  local h
+  for h in ai-dlc-hand-writer ai-dlc-hand-reader; do
+    { printf -- '---\nname: %s\ndescription: seeded hand definition\n---\n' "$h"
+      sed -n 's/^# A8_SENTENCE //p' "$d/scripts/validate-claude-rules.sh"; } > "$d/.claude/agents/$h.md"
+  done
   cat > "$d/.claude/rules/scoped.md" <<'EOF'
 ---
 paths:
@@ -119,8 +127,9 @@ eq_twin() { printf 'in-process rc=%s out=[%s] err=[%s] / program rc=%s out=[%s] 
 # --- control ------------------------------------------------------
 seed "$TMP/control"
 src_vcr "$TMP/control"
-if out="$(run_v "$TMP/control")" && [ -n "$out" ]; then
-  ok "control -- clean tree passes, harness is live"
+if out="$(run_v "$TMP/control")" && [ -n "$out" ] \
+   && grep -qF 'A8  ok  -- 2 tracked hand definition(s), each named for its file and carrying the 3 mandatory brief sentences' <<<"$out"; then
+  ok "control -- clean tree passes, harness is live, A8 judged the seeded definition"
 else
   note "FIXTURE BROKEN: the control did NOT pass. Every verdict below is meaningless."
   printf '%s\n' "$out" | sed 's/^/      /'

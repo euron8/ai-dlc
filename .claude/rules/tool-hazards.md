@@ -14,9 +14,8 @@ for pipelines, `I71` for the bracket-class case) and is not restated.
 - `case` patterns are not glob-substituted as a bash author expects.
 - The working directory PERSISTS across calls; subshell it: `( cd x && ... )`. A relative path failing with
   **No such file** may be a moved shell.
-- Force `bash -c` for any loop, heredoc or hook test. A heredoc INSIDE `bash -c '…'` whose body carries a
-  backtick or single quote breaks the outer quoting silently and exits 0; write the body with the Write tool
-  and pass it by `-F` or redirect (commit messages especially).
+- Write any loop, heredoc or hook test to a scratchpad script; run `bash <script>`. A commit or PR body may use
+  `-F - <<'EOF'` or `--body-file -`.
 - A renderer that changes nothing exits 0 (`render-postcompact-digest.sh` without `--write`). Run `--check`
   after, never instead.
 - A `$(date)` inside `PS4` forks per traced line, so a per-line timing profile ranks loops by iteration count.
