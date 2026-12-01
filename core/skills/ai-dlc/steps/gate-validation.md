@@ -1790,7 +1790,7 @@ sprints with no test-strategy artifact.
 
 **Citation set.** The citation set is each story file's
 `## Strategy Test IDs` table, in the shape `stories-test-strategy.md`'s
-Story-Authoring Pre-Flight Checklist item (c) prescribes:
+Strategy Test IDs Table section prescribes:
 
 | Strategy id | Case | Kind | Resolves to |
 |---|---|---|---|

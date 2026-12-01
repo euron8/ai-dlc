@@ -266,7 +266,7 @@ Read `.claude/team-roles/appendix/code-reviewer-closing-writer.md` when your bri
 
 ## Field Verification (API-Consuming Stories)
 
-Read `.claude/team-roles/appendix/code-reviewer-api-fields.md` when the story consumes API data for display, or the diff adds a field to a query or request, or adds, removes, renames or retypes a field in what a handler, endpoint or producer returns. It holds the field-verification procedure and the Unverifiable API Field Names classification.
+Read `.claude/team-roles/appendix/code-reviewer-api-fields.md` when the story consumes API data for display, or the diff adds a field to a query or request. It holds the field-verification procedure and the Unverifiable API Field Names classification.
 
 Read `.claude/team-roles/appendix/code-reviewer-bug-class.md` when a finding locates the source of a production error for a fix-forward dispatch, when a finding is a bug class (a pattern-based defect, not a one-off), or when the story declares it fixes a class of bug. It holds Bug-Site Anchoring, the Bug-class Audit and the Missing Bug-Class Audit classification.
 

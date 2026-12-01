@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
-# Pin the story evidence scaffold, the Strategy Test IDs table, and Check 21's reading of it.
+# Pin the Strategy Test IDs table, and Check 21's reading of it.
 #
 # SUBJECT. Five shipped files, one contract:
-#   - stories-test-strategy.md, Story-Authoring Pre-Flight Checklist item (c): every story
-#     file carries four evidence headings, one of them the `## Strategy Test IDs` table with
-#     a closed `Kind` vocabulary; Step 5 item 3 writes one row per lettered strategy case.
+#   - stories-test-strategy.md, the Strategy Test IDs Table section: every story file's
+#     `## Strategy Test IDs` table has a closed `Kind` vocabulary; Step 5 item 3 writes one row per
+#     lettered strategy case.
 #   - gate-validation.md Check 21: the citation set IS that table; a case letter with no row
 #     fails; a strategy with no id table is a SKIP that says so, never a PASS.
 #   - dev.md `## QA Handoff Evidence`: the full-collection run WITH its counts before the
 #     handoff message, the dependency setup that makes that run reproducible from a fresh
-#     detached worktree recorded beside it, the four sections filled, every table row resolved.
+#     detached worktree recorded beside it, every table row resolved.
 #   - validate-handoff-evidence.sh handoff mode at gate 1 is the one enforcer of that evidence;
 #     qa.md carries no precondition of its own.
-#   - code-reviewer.md Field Verification: the baseline-fixture sweep when a diff changes a
-#     handler's result shape.
 #   - implementation.md's pre-gate commit-presence paragraph and sprint-review.md §4: both
 #     run validate-handoff-evidence.sh (handoff mode before gate 1, --strategy before the
 #     sprint-review gate's Seam B).
@@ -127,12 +125,11 @@ STS="$(locate skills/ai-dlc/steps/stories-test-strategy.md)" || STS=""
 GV="$(locate skills/ai-dlc/steps/gate-validation.md)" || GV=""
 DEV="$(locate team-roles/dev.md)" || DEV=""
 QA="$(locate team-roles/qa.md)" || QA=""
-CR="$(locate team-roles/code-reviewer.md)" || CR=""
 IMP="$(locate skills/ai-dlc/steps/implementation.md)" || IMP=""
 SR="$(locate skills/ai-dlc/steps/sprint-review.md)" || SR=""
 # HE, SCHEMA and SSH are located by world.sh.
 # The prose subjects are read by the prose arms (and B3) only; a group without them neither requires nor reports them.
-SUBJ="HE SCHEMA SSH"; gsel prose && SUBJ="STS GV DEV QA CR IMP SR HE SCHEMA SSH"
+SUBJ="HE SCHEMA SSH"; gsel prose && SUBJ="STS GV DEV QA IMP SR HE SCHEMA SSH"
 for v in $SUBJ; do
   eval "p=\${$v}"
   if [ -z "$p" ]; then
@@ -142,7 +139,7 @@ for v in $SUBJ; do
 done
 
 SUBJP="schemas/sprint-status.json scripts/validate-handoff-evidence.sh scripts/sprint-status.sh"
-gsel prose && SUBJP="skills/ai-dlc/steps/stories-test-strategy.md skills/ai-dlc/steps/gate-validation.md team-roles/dev.md team-roles/qa.md team-roles/code-reviewer.md team-roles/appendix/code-reviewer-api-fields.md skills/ai-dlc/steps/implementation.md skills/ai-dlc/steps/sprint-review.md $SUBJP"
+gsel prose && SUBJP="skills/ai-dlc/steps/stories-test-strategy.md skills/ai-dlc/steps/gate-validation.md team-roles/dev.md team-roles/qa.md skills/ai-dlc/steps/implementation.md skills/ai-dlc/steps/sprint-review.md $SUBJP"
 for p in $SUBJP; do
   echo "HERMETIC-CONSUMED core/$p"
 done
@@ -299,7 +296,7 @@ if [ "$(laycell "$CAP_SPAN" /x/r/fixtures/story-evidence-scaffold)" = NEITHER ];
 else bad "lay_neither -- a path in neither layout did not derive NEITHER"; fi
 fi
 
-echo "story-evidence-scaffold: subjects $STS $GV $DEV $QA $CR $IMP $SR"
+echo "story-evidence-scaffold: subjects $STS $GV $DEV $QA $IMP $SR"
 
 h3() { # <file> <heading regex> -> body of that ### section, heading excluded
   awk -v h="$2" '$0 ~ h {on=1; next} on && /^### /{exit} on{print}' "$1"
@@ -325,20 +322,21 @@ REBIND='re-binds every `## Strategy Test IDs` cell naming the old node, across a
 EVS="$(sed -n "s/^EV_SENTINEL='\(.*\)'\$/\1/p" "$HE")"
 CAPHDR='opens with `$ <the exact command>` on its first line and a line carrying `head: <full sha>`'
 
-# check <sts> <gv> <dev> <qa> <cr> <imp> <sr> -> one line per failing arm; nothing when every
+# check <sts> <gv> <dev> <qa> <imp> <sr> -> one line per failing arm; nothing when every
 # arm holds. Presence-shaped throughout: every arm demands a string APPEAR in its own section.
 check() {
-  local sts="$1" gv="$2" dev="$3" qa="$4" cr="$5" imp="$6" sr="$7" b fl hd
-  b="$(h3 "$sts" '^### Story-Authoring Pre-Flight Checklist$')"
-  if [ -z "$b" ]; then echo "SECTION pre-flight: could not be isolated"; else
+  local sts="$1" gv="$2" dev="$3" qa="$4" imp="$5" sr="$6" b fl hd
+  b="$(h3 "$sts" '^### Strategy Test IDs Table$')"
+  if [ -z "$b" ]; then echo "SECTION strategy-table: could not be isolated"; else
     fl="$(flat <<<"$b")"
-    for hd in 'Production Integrity Tests' 'Smoke Test Updates' 'Rename Verification' 'Strategy Test IDs'; do
-      grep -qF -- "- \`## $hd\`" <<<"$b" || echo "SCAFFOLD: '## $hd' is not a required heading in the Pre-Flight Checklist"
-    done
     has "$fl" '`Kind` is exactly one of `test`, `predicate`, `deploy-time`' \
-      || echo "SCAFFOLD: the closed Kind vocabulary is absent from the Pre-Flight Checklist"
+      || echo "SCAFFOLD: the closed Kind vocabulary is absent from the Strategy Test IDs Table section"
+  fi
+  b="$(h3 "$sts" '^### Rename Verification$')"
+  if [ -z "$b" ]; then echo "SECTION rename: could not be isolated"; else
+    fl="$(flat <<<"$b")"
     has "$fl" "$REBIND" \
-      || echo "REBIND-STS: the Pre-Flight Rename Verification item does not re-bind every cell naming a renamed node"
+      || echo "REBIND-STS: the Rename Verification section does not re-bind every cell naming a renamed node"
   fi
   b="$(h3 "$sts" '^### 5\. Test Strategy$')"
   if [ -z "$b" ]; then echo "SECTION step 5: could not be isolated"; else
@@ -374,11 +372,11 @@ check() {
   fl="$(flat <<<"$b")"
   { has "$fl" 'program also runs the handoff-evidence validator and its `--strategy` arm'; } \
     || echo "WIRE-IMP: implementation.md's pre-gate check does not run validate-handoff-evidence.sh in both modes"
-  { has "$fl" '`status-not-review`' && has "$fl" '`status-yaml-mismatch`' && has "$fl" '`heading-demoted`' \
+  { has "$fl" '`status-not-review`' && has "$fl" '`status-yaml-mismatch`' \
     && has "$fl" 'A `SKIP STATUS (<reason>)` line' \
     && has "$fl" '`dar-missing` for a story whose `## Dev Agent Record` is absent' \
     && has "$fl" 'a one-line DAR carrying `lead (self-executed`'; } \
-    || echo "WIRE-BK: implementation.md's pre-gate paragraph does not name the status, row, heading and dar-missing refusals, the dar-missing remedy and the SKIP STATUS line"
+    || echo "WIRE-BK: implementation.md's pre-gate paragraph does not name the status, row and dar-missing refusals, the dar-missing remedy and the SKIP STATUS line"
   # BL-845: the smoke surface is defined once, in Check 11's bold paragraph, and the gate-2 go-signal
   # runs --smoke before QA is dispatched.
   b="$(h3 "$gv" '^### 11\. ')"
@@ -397,19 +395,13 @@ check() {
   fl="$(flat <<<"$b")"
   has "$fl" 'validate-handoff-evidence.sh --strategy HEAD <every story file of this sprint>' \
     || echo "WIRE-SR: sprint-review §4 does not run validate-handoff-evidence.sh --strategy before the gate"
-  # The section points at appendix/code-reviewer-api-fields.md, which holds the sweep paragraph whole: read both.
-  b="$(h2 "$cr" '## Field Verification (API-Consuming Stories)'
-       [ ! -f "$(dirname "$cr")/appendix/code-reviewer-api-fields.md" ] || cat "$(dirname "$cr")/appendix/code-reviewer-api-fields.md")"
-  fl="$(flat <<<"$b")"
-  has "$fl" "Baseline-fixture sweep when a diff changes a handler's result shape" \
-    || echo "CR: code-reviewer Field Verification has no baseline-fixture sweep"
 }
 
 if gsel prose; then
 # --- the subject -------------------------------------------------------------
-out="$(check "$STS" "$GV" "$DEV" "$QA" "$CR" "$IMP" "$SR")"
+out="$(check "$STS" "$GV" "$DEV" "$QA" "$IMP" "$SR")"
 if [ -z "$out" ]; then
-  ok "scaffold, table vocabulary, Step 5 binding, Check 21 citation set / letter / SKIP, dev handoff evidence past the consumer shadows, code-reviewer sweep, rename re-bind, capture header, pre-gate and sprint-review wiring"
+  ok "scaffold, table vocabulary, Step 5 binding, Check 21 citation set / letter / SKIP, dev handoff evidence past the consumer shadows, rename re-bind, capture header, pre-gate and sprint-review wiring"
 else
   while IFS= read -r l; do bad "$l"; done <<<"$out"
 fi
@@ -454,7 +446,7 @@ if gsel handoff; then
   se_need $(for c in $CASES; do printf '%s ' "${c%%:*}"; done)
   got="$(vector "$HECTL")"
   if [ "$got" = "$WANT" ]; then
-    ok "HANDOFF/STRATEGY: each offender refused by its own arm only (no-command, red-untracked, glob-cited, empty-cell, node-missing, status-not-review, status-yaml-mismatch, heading-demoted twice); the rename fails then passes after the re-bind; every near-miss quiet, the no-yaml world prints SKIP STATUS; the head WARN exits 0"
+    ok "HANDOFF/STRATEGY: each offender refused by its own arm only (no-command, red-untracked, glob-cited, empty-cell, node-missing, status-not-review, status-yaml-mismatch); the rename fails then passes after the re-bind; every near-miss quiet, the no-yaml world prints SKIP STATUS; the head WARN exits 0"
   else
     bad "HANDOFF/STRATEGY: verdict vector differs -- want [$WANT] got [$got] for [$CASES]"
   fi
@@ -548,8 +540,8 @@ if gsel gate2; then
   else bad "GATE2: want [$G2WANT $G2CTL] got [$got]"; fi
 fi
 # The DAR arms share one vector reader and its wants (DAR-GRAMMAR and DAR-N read them in whichever group drives them).
-DAR_WORLDS='daroff darfence darph darphok darself clean'
-DARWANT='1:R:absent 1:R:absent 1:R:empty 0:- 0:- 0:-'
+DAR_WORLDS='daroff darfence darph darphok darself darmix clean'
+DARWANT='1:R:absent 1:R:absent 1:R:empty 0:- 0:- 0:- 0:-'
 dar_vec() { # <script>
   local s="$1" v o="" k
   for v in $DAR_WORLDS; do
@@ -569,10 +561,10 @@ if gsel dar-missing; then
   # (heading deleted) and darfence (heading only inside a fence) absent; darph (graph's placeholder,
   # comment and blank-table template) empty. Passing twins, exit 0: darphok (the same plus one real
   # line), darself (the same plus ONLY the lead's one-line `lead (self-executed` DAR, the remedy the
-  # refusal names) and clean (a filled DAR).
+  # refusal names), darmix (a ~~~ fence holding a ``` line, closed by ~~~, then the filled heading outside every fence) and clean (a filled DAR).
   if build_world "$WORK/world-daroff" daroff && build_world "$WORK/world-darfence" darfence \
      && build_world "$WORK/world-darph" darph && build_world "$WORK/world-darphok" darphok \
-     && build_world "$WORK/world-darself" darself; then
+     && build_world "$WORK/world-darself" darself && build_world "$WORK/world-darmix" darmix; then
     got="$(dar_vec "$HECTL")"
     if [ "$got" = "$DARWANT" ]; then ok "DAR-MISSING: a deleted and a fenced-only Dev Agent Record heading are REFUSED absent and a section of template placeholders REFUSED empty, all exit 1; the same section with one real line, with only the lead's one-line 'lead (self-executed' DAR, and the filled DAR pass with exit 0"
     else bad "DAR-MISSING: want [$DARWANT] got [$got] for [$DAR_WORLDS]"; fi

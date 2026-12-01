@@ -300,24 +300,17 @@ EOS
            ymlw "$w/$IMPLY_DIR/sprint-status.yaml" in-progress; ymlw "$w/$PLANY_DIR/sprint-status.yaml" in-progress ;;
     yamlmis) ymlw "$w/$IMPLY_DIR/sprint-status.yaml" ready-for-dev; ymlw "$w/$PLANY_DIR/sprint-status.yaml" ready-for-dev ;;
     planlag) ymlw "$w/$PLANY_DIR/sprint-status.yaml" ready ;;
-    demoted) story_awk "$w" '{ sub(/^## Smoke Test Updates$/, "### Smoke Test Updates"); print }' || return 2 ;;
-    level1)  story_awk "$w" '{ sub(/^## Smoke Test Updates$/, "# Smoke Test Updates"); print }' || return 2 ;;
-    trail)   story_awk "$w" '/^## Rename Verification$/ { print "## Rename Verification (dev)"; print ""; print "### Rename Verification"; next } {print}' || return 2 ;;
-    fence)   story_awk "$w" '/^## Production Integrity Tests$/ { print "```"; print "### Production Integrity Tests"; print "```"; next } {print}' || return 2 ;;
     stratrail) story_awk "$w" '{ sub(/^## Strategy Test IDs$/, "## Strategy Test IDs (rev 2)"); print }' || return 2
            printf '| TS-1-03 | - | test |  |\n' >> "$w/$STORY" ;;
     crlfstrat) printf '| TS-1-03 | - | test |  |\n' >> "$w/$STORY"
            story_awk "$w" '{ print $0 "\r" }' || return 2 ;;
-    crlfdemoted) story_awk "$w" '{ sub(/^## Smoke Test Updates$/, "### Smoke Test Updates"); print $0 "\r" }' || return 2 ;;
     latin1yaml) story_awk "$w" '{ sub(/^status: review$/, "status: in-progress"); print }' || return 2
            ymlw "$w/$IMPLY_DIR/sprint-status.yaml" in-progress; ymlw "$w/$PLANY_DIR/sprint-status.yaml" in-progress
            printf '# caf\351 note\n' >> "$w/$IMPLY_DIR/sprint-status.yaml" ;;
     latin1story) printf '\nNotes: caf\351 au lait.\n' >> "$w/$STORY" ;;
     dirtystory) story_awk "$w" '{ sub(/^status: review$/, "status: in-progress"); print }' || return 2
            ymlw "$w/$IMPLY_DIR/sprint-status.yaml" in-progress; ymlw "$w/$PLANY_DIR/sprint-status.yaml" in-progress ;;
-    dirtyhead) story_awk "$w" '{ sub(/^## Smoke Test Updates$/, "### Smoke Test Updates"); print }' || return 2 ;;
     nostatus) story_awk "$w" '{ sub(/^status: review$/, "title: story 1"); print }' || return 2 ;;
-    mixfence) story_awk "$w" '/^## Smoke Test Updates$/ { print "~~~"; print "```"; print "~~~"; print ""; print "### Smoke Test Updates"; next } {print}' || return 2 ;;
     untracked) gitw "$w" rm -q --cached "$STORY" || return 2
            mkdir -p "$w/.git/info" && printf '%s\n' "$STORY" >> "$w/.git/info/exclude" || return 2 ;;
     latin1strat) printf '| TS-1-06 | - | manual | caf\351 au lait |\n| TS-1-03 | - | test |  |\n' >> "$w/$STORY" ;;
@@ -470,6 +463,9 @@ EOS
     # plus ONLY the lead's one-line `lead (self-executed` DAR, the remedy the refusal names (passes).
     daroff) story_awk "$w" '/^## Dev Agent Record$/{next} {print}' || return 2 ;;
     darfence) story_awk "$w" '/^## Dev Agent Record$/{print "```"; print; print "```"; next} {print}' || return 2 ;;
+    # darmix: the two evidence lines, then a `~~~` fence holding a ``` line, closed by `~~~`, then the filled heading OUTSIDE every fence (passes;
+    # a fence closed by any marker, not only its own, would swallow the heading and read it absent).
+    darmix) story_awk "$w" '/^## Dev Agent Record$/{print "Full-collection run: `test-results/full.txt` (1 passed)."; print "Dependency setup: none, system pytest from the worktree root."; print ""; print "~~~"; print "```"; print "~~~"; print ""; print; next} {print}' || return 2 ;;
     darph|darphok|darself)
            real=''; [ "$v" = darphok ] && real='print "- Model: claude-sonnet-5-5. Date: 2026-10-11.";'
            [ "$v" = darself ] && real='print "Model: lead (self-executed), waiver in docs/escalations/pending.md";'
@@ -576,9 +572,6 @@ EOS
     story_awk "$w" '{ sub(/^status: in-progress$/, "status: review"); print }' || return 2
     ymlw "$w/$IMPLY_DIR/sprint-status.yaml" review; ymlw "$w/$PLANY_DIR/sprint-status.yaml" review
   fi
-  if [ "$v" = dirtyhead ]; then
-    story_awk "$w" '{ sub(/^### Smoke Test Updates$/, "## Smoke Test Updates"); print }' || return 2
-  fi
   if [ "$v" = untracked ]; then
     gitw "$w" cat-file -e "HEAD:$STORY" 2>/dev/null && return 2
     [ -f "$w/$STORY" ] || return 2
@@ -613,25 +606,20 @@ verdict() {
 # of a cell resolves and the second does not. short: a three-cell row under a header that has
 # `Resolves to`; shortnores: the same row under a header that does not (not refused).
 # The bookkeeping cases, each CLEAN plus one property. Offenders: notreview (story and both rows
-# in-progress, so only (g) can fire), yamlmis (story review, rows ready-for-dev), demoted
-# (`### Smoke Test Updates` only), level1 (`# Smoke Test Updates` only). Near-misses: noyaml (no
+# in-progress, so only (g) can fire), yamlmis (story review, rows ready-for-dev). Near-misses: noyaml (no
 # sprint-status yaml: exit 0 with a SKIP STATUS line, the :S marker), dirtyyaml (the yaml edited
 # to `done` in the working tree AFTER the commit; the frozen sha agrees), planlag (the planning
-# view at `ready`, the implementation view agreeing), trail (`## Rename Verification (dev)` beside
-# a `### Rename Verification`, so the heading is present at level 2 only under the trailing-text
-# grammar), fence (`### Production Integrity Tests` only inside a code fence, absent outside), and
+# view at `ready`, the implementation view agreeing), and
 # stratrail: strategy mode under `## Strategy Test IDs (rev 2)` with an empty cell, refused only
 # when the shared grammar reads a heading with trailing text as the table's heading.
 # Cases 24-31, appended for the same reason. crlfstrat: the clean story with CRLF line ends and an
 # empty cell, so strategy mode reads the table only if the heading grammar strips the CR.
-# crlfdemoted: CRLF with `### Smoke Test Updates`. latin1yaml: a story and rows at in-progress and
+# latin1yaml: a story and rows at in-progress and
 # one non-UTF-8 byte in a yaml comment, so status-not-review must not ride on the row half.
 # latin1story: a non-UTF-8 byte in the story body, quiet, no SKIP (a Traceback is a SKIP).
-# dirtystory and dirtyhead: the defect committed, the working tree fixed after the commit, so only
+# dirtystory: the defect committed, the working tree fixed after the commit, so only
 # a reader of the disk passes them. nostatus: a committed story with no status (status-missing).
 # untracked: the story is not tracked at <frozen> and sits on disk (story-untracked).
-# mixfence (32): `~~~`, a "```" inside it, `~~~` closing it, then `### Smoke Test Updates`
-# OUTSIDE every fence. A toggle on any marker reads the closing `~~~` as an opening and hides it.
 # Mode `k` is handoff mode over the bookkeeping worlds.
 # latin1strat (33): strategy mode over a row carrying one non-UTF-8 byte ABOVE an empty cell, driven
 # under a UTF-8 locale (the world's `.LC`), so BSD awk without LC_ALL=C aborts at that row and the
@@ -649,8 +637,8 @@ verdict() {
 # Cases 39-46, the run-record arms (k)/(l), appended for the same reason. fcrec/fccode are read over
 # the work commit..frozen, so full.txt is out of range and carries no :W; fcbare, fcgone, devold and
 # devnew rewrite or drop the line that cites full.txt, so they carry none either.
-CASES='clean:h clean:s nocmd:h redun:h glob:h empty:s rename:s rebind:s movefile:s headeq:h second:s short:s shortnores:s noyaml:k dirtyyaml:k notreview:k yamlmis:k planlag:k demoted:k level1:k trail:k fence:k stratrail:s crlfstrat:s crlfdemoted:k latin1yaml:k latin1story:k dirtystory:k dirtyhead:k nostatus:k untracked:k mixfence:k latin1strat:s rpfirst:h rps319:h rpok:h rphead:h rpu8:h fcrec:h fccode:h fcbare:h fcgone:h dsgone:h dsbare:h devold:h devnew:h fcevil:h fcna:h fctbd:h fcempty:h fcnext:h dsna:h diskold:h disknew:h fcfence:h fcinvoc:h fcbold:h fcnonebt:h fcmake:h dsvenv:h'
-WANT='0::W 0: 1:no-command,:W 1:red-untracked,:W 1:glob-cited,:W 1:empty-cell, 1:node-missing, 0: 1:node-missing, 0: 1:node-missing, 1:short-row, 0: 0::W:S 0::W 1:status-not-review,:W 1:status-yaml-mismatch,:W 0::W 1:heading-demoted,:W 1:heading-demoted,:W 0::W 0::W 1:empty-cell, 1:empty-cell, 1:heading-demoted,:W 1:status-not-review,:W 0::W 1:status-not-review,:W 1:heading-demoted,:W 1:status-missing,:W 1:story-untracked,:W 1:heading-demoted,:W 1:empty-cell, 1:replay-preamble,:W 1:replay-preamble,:W 0::W 0::W 1:replay-preamble,:W 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-missing, 1:dependency-setup-missing,:W 1:dependency-setup-none,:W 0: 1:dependency-setup-missing,full-collection-missing, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0: 1:dependency-setup-none,:W 0: 1:dependency-setup-missing,full-collection-missing, 0: 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0::W'
+CASES='clean:h clean:s nocmd:h redun:h glob:h empty:s rename:s rebind:s movefile:s headeq:h second:s short:s shortnores:s noyaml:k dirtyyaml:k notreview:k yamlmis:k planlag:k stratrail:s crlfstrat:s latin1yaml:k latin1story:k dirtystory:k nostatus:k untracked:k latin1strat:s rpfirst:h rps319:h rpok:h rphead:h rpu8:h fcrec:h fccode:h fcbare:h fcgone:h dsgone:h dsbare:h devold:h devnew:h fcevil:h fcna:h fctbd:h fcempty:h fcnext:h dsna:h diskold:h disknew:h fcfence:h fcinvoc:h fcbold:h fcnonebt:h fcmake:h dsvenv:h'
+WANT='0::W 0: 1:no-command,:W 1:red-untracked,:W 1:glob-cited,:W 1:empty-cell, 1:node-missing, 0: 1:node-missing, 0: 1:node-missing, 1:short-row, 0: 0::W:S 0::W 1:status-not-review,:W 1:status-yaml-mismatch,:W 0::W 1:empty-cell, 1:empty-cell, 1:status-not-review,:W 0::W 1:status-not-review,:W 1:status-missing,:W 1:story-untracked,:W 1:empty-cell, 1:replay-preamble,:W 1:replay-preamble,:W 0::W 0::W 1:replay-preamble,:W 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-missing, 1:dependency-setup-missing,:W 1:dependency-setup-none,:W 0: 1:dependency-setup-missing,full-collection-missing, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0: 1:dependency-setup-none,:W 0: 1:dependency-setup-missing,full-collection-missing, 0: 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0::W'
 # The UTF-8 locale latin1strat is driven under: the first one in which THIS awk aborts on a
 # non-UTF-8 byte. Empty where none does (gawk, mawk, or no UTF-8 locale installed): the abort the
 # world is about cannot happen on this host.

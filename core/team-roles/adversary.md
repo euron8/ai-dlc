@@ -300,7 +300,7 @@ measured in), enumerate every literal and threshold the re-bound value flows int
 one under the old binding and under the new one, in the unit it is compared against, and record
 `old -> new` for each. A literal the diff does not touch is in scope for exactly that reason:
 its value moved and its text did not. Confirming that the branches run in the same order is not
-pricing them. `stories-test-strategy.md` `## Rename Verification` owns finding a rename's
+pricing them. `stories-test-strategy.md` `### Rename Verification` owns finding a rename's
 references, and this rung owns pricing a re-target.
 
 **An unpriced rebind is a plain MAJOR, and it never counts in `findings_major_underived`.** It

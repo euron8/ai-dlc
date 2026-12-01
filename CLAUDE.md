@@ -68,7 +68,7 @@ consolidate them here.
   `.ai-dlc-fixture-readsets.tsv`, which the hook never writes. `AI_DLC_READSET_LIVE_TRACE=0` disables the
   detached trace the hook starts after a green suite.
 - `scripts/census-hermetic-coverage.sh` is a one-time census, not a gate: it compares each fixture's sandboxed
-  run with a plain one. Its header states options and exit codes. It needs a clean root, never writes the
+  run with a plain one. It needs a clean root, never writes the
   durations record, and writes the real verdict store only on a consumer root.
 - Derive the fixture count, never quote one: `ls core/fixtures/*/run.sh | wc -l`. The suite is WIDTH-BOUND:
   wall clock is summed unit cost / width, at least the longest; see `.git/ai-dlc-fixture-durations`. A cost
@@ -90,7 +90,7 @@ stated once, in [`resident-context.md`](.claude/rules/resident-context.md).
 
 A prose-only rule — one with no enforcer — must not be SCOPED. A `.claude/rules/` file with no `paths:` key is
 durable like this file; it carries `paths:` or an `<!-- unconditional: <reason> -->` marker, never neither and
-never both (arm A3b). Arm A6 holds the whole durable channel to a byte ceiling.
+never both (arm A3b).
 
 **The unconditional rulebooks**: [`verification-discipline.md`](.claude/rules/verification-discipline.md)
 (how a thing is established true), [`tool-hazards.md`](.claude/rules/tool-hazards.md) (tool behaviours that
@@ -160,7 +160,7 @@ Builder:
    runs `scripts/backlog-rotate.sh --apply`; otherwise the subject names no version.
 4. Run `bash -n` on every edited script, one probe that fails without the change plus a mutant it kills (by
    hand, once; the output goes in the sha message, never into a fixture); run edited .undeclarable
-   fixtures: `bash core/fixtures/<fx>/run.sh`. Fold tip-adv BLOCKERs.
+   fixtures: `bash core/fixtures/<fx>/run.sh`. Fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. Run `bash scripts/pregate-self-check.sh` on the exact tree (`--member` when it edits `.githooks/pre-push`).
 6. Send the lead the sha and remove your worktree.
 

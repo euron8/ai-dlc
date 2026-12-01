@@ -19,6 +19,22 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1320.0] - 2026-12-01
+
+### The receipts validator reads date ranges and tagged closes correctly and accepts a removal close; the release gate finds bundles by their CHANGELOG sections; the durable rulebook folds every DEFECT inside a release's own files; BL-397's no-catch evidence shares are removed (BL-1278, BL-1279, BL-1270, BL-1285, BL-397)
+
+- For ai-dlc maintainers closing efficiency entries: `validate-backlog-receipts.sh` no longer reads a date range (`2026-11-20 to 2026-11-29`) as a figure pair when it judges a `did not fall` reading, in both of its readers; judging every `<num> to <num>` pair is still owed, so BL-1278 stays PARTIAL.
+- For the same validator: arm E1 judges only closes that carry a tag, so an untagged DEFECT with an `Outcome measured:` line is no longer failed as NO-SPRINT; the CITE1 outcome anchor now matches only a line that opens with `Outcome measured:`, as E1's reader does, so a mid-sentence mention no longer counts. BL-1279 stays PARTIAL.
+- For the same validator: a step removed under the step-value ruling now closes by a removal form. The entry carries a `Removal catch search:` line citing a table under `docs/analysis` whose catch cells are all null, with a `Source:` line (a consumer sha and a file range), and `Removal absent:` lines naming a path and phrase gone from the whole tracked tree, with the removing commit inside the closing release's range. It fails with REMOVAL-TABLE, REMOVAL-PRESENT or REMOVAL-NOT-SEEN, and a live value citation that qualifies as a catch fails first (REMOVED-CAUGHT). Presence and history are checked only on an entry whose Removal lines changed since the merge-base.
+- For the same validator: the F-UNTAGGED check fires again on any untagged, non-no-step entry that cites the analysis directory. One exemption exists, a line opening `Not an efficiency filing:` with a non-empty reason; BL-806 carries it.
+- For release gating: arm G of `validate-release-version.sh` selects a bundle by what its diff does, adding two or more `### ` sections to CHANGELOG.md, not by the word in its subject or a Members paragraph. Bundles whose message carries neither (0.1308.0, 0.1311.0) are now judged, a single-section release that says "bundle" is not, and a selected release naming no member reads a NOTE and a STAT row, not a silent pass. (BL-1270 item 4; BL-1270 stays PARTIAL.)
+- For the durable rulebook: CLAUDE.md's build step 4 and the operator rulings' fast-track contract-fold and tip-adversary pass now say to fold BLOCKERs and every DEFECT inside the release's own files. Two other passages were cut to keep the durable channel under its byte ceiling (A6 48470 of 48530). (BL-1285)
+- BL-397 removes its no-catch evidence shares, which caught nothing in graph s321-s324: the story-evidence scaffold's Pre-Flight (c), the dev.md role file's bullet 3, the removal-catch-search arm (i) row, and the code-review baseline-fixture sweep (its pointer clause, pin row and fixture arm).
+- Closes: BL-804, BL-1273, BL-846 (a value citation row under `docs/analysis` for its class sweep) and BL-397 are closed and archived; BL-1285 is closed. Records: BL-806 progress (false-positive sets of two detector classes, analysis scripts committed under `docs/analysis/bl806-fp-sets/`); BL-1265 items 11 and 12 (the committed steps.csv is the all-switches-off extraction; no published row carries 21). Filed: BL-1288.
+- Action for consumers: rulebook and engine script change; no setting is required.
+
+Not-discharged: PC-S315-DEV-AND-QA-ROLE-CHECKLISTS-LET-A-STORY-REACH-GATE-1-WITHOUT-THE-EVIDENCE-SECTIONS-AND-THE-FULL-SUITE
+
 ## [0.1319.0] - 2026-12-01
 
 ### A pregate red keeps its full output, one bad extension check no longer aborts the gate, and persist freeze-checks the gate-2 pin

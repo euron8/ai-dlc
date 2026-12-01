@@ -465,9 +465,7 @@
 #   Lines are read with a trailing CR stripped, so a CRLF story is read as the same story, and
 #   under LC_ALL=C: BSD awk in a UTF-8 locale ABORTS on one non-UTF-8 byte (`towc: multibyte
 #   conversion failure`) and the heading arm then reads nothing. The grammar is ASCII-only.
-#   (i) HEADING-DEMOTED. One of the four evidence headings dev.md requires at `## ` appears only
-#       deeper (`### Smoke Test Updates`) or only at level 1. Code fences are stripped. The
-#       heading grammar is one awk function shared with strategy mode: `## <heading>` followed by
+#   The heading grammar is one awk function shared with strategy mode and arm (p): `## <heading>` followed by
 #       whitespace and any text (`## Rename Verification (dev)`) is that heading at level 2.
 #
 # HANDOFF MODE, RUN RECORD — two refusals and a LEGACY line, read from the story text the evidence
@@ -534,7 +532,7 @@
 #   (s317-s319): the CHANGELOG's BL-768 entry carries the per-story verdicts and the narrowing.
 #
 #   (p) DAR-MISSING (ERROR, a refusal, exit 1). Run on the story at
-#       <frozen> in the heading-demoted pass, with its heading grammar:
+#       <frozen> in the DAR pass, with its heading grammar:
 #       `REFUSED dar-missing <story>: ... is absent` when no `## Dev Agent Record` heading sits at level
 #       2 outside a code fence, `... is empty` when the section, read to the next level-1 or level-2
 #       heading outside a fence, holds no CONTENT line. Not content: blank lines, HTML comments, a
@@ -1370,7 +1368,7 @@ KUNQ_RE='^\$ .*[[:space:]]-k[[:space:]]+[^[:space:]"'"'"']+[[:space:]]+(or|and|n
 TOP="$(G rev-parse --show-toplevel 2>/dev/null)" && TOP="$(cd -P "$TOP" 2>/dev/null && pwd -P)" && [ -n "$TOP" ] \
   || { echo "$ME: UNEVALUABLE — no working-tree top level for $REPO" >&2; exit 2; }
 
-# The ONE heading grammar, shared by strategy mode and the heading-demoted arm. ev_level(line, h)
+# The ONE heading grammar, shared by strategy mode and the DAR pass. ev_level(line, h)
 # is the level of a markdown heading whose text is <h>, alone or followed by whitespace and
 # anything (`## Rename Verification (dev)` is that heading at level 2), else 0. A heading text
 # that runs on into more word characters (`## Strategy Test IDsX`) is a different heading.
@@ -1917,9 +1915,8 @@ else
   fi
 fi
 
-# HEADING-DEMOTED. dev.md `## QA Handoff Evidence` requires the four evidence sections at `## `.
-# One that appears ONLY deeper (`### Smoke Test Updates`) or ONLY at level 1 is a heading no
-# `## `-keyed reader finds. Code fences are stripped first. Absent entirely is not this arm's.
+# DAR-MISSING pass (the pass once named heading-demoted; arm (i) is removed): the story at <frozen> is read for
+# its `## Dev Agent Record` section, with the shared heading grammar. Code fences are stripped first.
 if tracked "$FROZEN" "$STORY"; then
   demoted="$(G show "$FROZEN:$STORY" | LC_ALL=C awk "$HEADING_AWK"'
     # dar_ph(t): 1 when a DAR line is not content. dar_tmpl(t, p): the template-skeleton shapes, tested
@@ -1967,14 +1964,6 @@ if tracked "$FROZEN" "$STORY"; then
       if (fence == "" && m != "") { fence = m; next }
       if (fence != "") { if (m == fence) { fence = ""; n[ind] += fb; fb = 0; next } fl = 1 }
     }
-    !fl {
-      for (i = 1; i <= 4; i++) {
-        l = ev_level($0, H[i]); if (!l) continue
-        if (l == 2) two[i] = 1
-        else if (l > 2) deep[i] = 1
-        else one[i] = 1
-      }
-    }
     # (p) DAR-MISSING: the `## Dev Agent Record` section runs to the next level-1 or level-2 heading
     # outside a fence; a heading inside a fence is never the section heading. A CONTENT line is any
     # line left after HTML comments are cut, except a table separator, a table header (the row a
@@ -1995,7 +1984,7 @@ if tracked "$FROZEN" "$STORY"; then
     # t, which base never stripped of `*`.
     # STATED LIMITS: (1) a labelled placeholder (`- Model: TBD`) is still content -- only a bare token
     # line is skeleton; (2) an open DAR fence that a fence of the NEXT section closes still counts its
-    # buffer, and the `!fl` gate of heading-demoted still hides headings inside a fence left unclosed. Both
+    # buffer, and a heading inside a fence left unclosed is never read. Both
     # shapes are 0 in graph at HEAD.
     {
       t = $0; sub(/\r$/, "", t)
@@ -2018,19 +2007,12 @@ if tracked "$FROZEN" "$STORY"; then
       if (dar_ph(t)) next
       n[ind]++
     }
-    BEGIN { H[1] = "Production Integrity Tests"; H[2] = "Smoke Test Updates"; H[3] = "Rename Verification"; H[4] = "Strategy Test IDs" }
     END {
-      for (i = 1; i <= 4; i++) {
-        if (!two[i] && deep[i]) print "deeper\t" H[i]
-        if (!two[i] && one[i]) print "level1\t" H[i]
-      }
       if (!dar) print "dar\tabsent"; else if (n["D"] <= 0) print "dar\tempty"
     }')"
   if [ -n "$demoted" ]; then
     while IFS="$(printf '\t')" read -r how h; do
       case "$how" in
-        deeper) refuse "heading-demoted $STORY: '## $h' appears only below level 2 at ${FROZEN:0:12}; promote it to '## $h'" ;;
-        level1) refuse "heading-demoted $STORY: '## $h' appears only at level 1 ('# $h') at ${FROZEN:0:12}; write it as '## $h'" ;;
         # (p) DAR-MISSING: a refusal (header: HANDOFF MODE (p)).
         dar) refuse "dar-missing $STORY: the '## Dev Agent Record' section is $h at ${FROZEN:0:12} (comments, blank table rows, subheadings, labels with no value and template placeholders are not content; a filled line inside a code fence is); the dev populates it in the story file before the handoff (dev.md step 8); for a lead-executed story the lead writes a one-line DAR carrying 'lead (self-executed', which validate-mandatory-rules.sh Check 6 then fails unless docs/escalations/pending.md has a DECIDED_AUTONOMOUSLY or HARD_BLOCK entry naming the story" ;;
       esac
