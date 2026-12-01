@@ -6,8 +6,9 @@
 #   handoff-run.sh finish [--unpublished no-remote|offline|protected]
 #   handoff-run.sh blocked
 #
-#   commit    Stages the whole worktree, the pipeline root included (`git add -A -- ':/'`), excluding only
-#             `.claude/settings.local.json` and `.claude/worktrees`, and makes ONE commit with the fixed subject
+#   commit    Stages the whole worktree, the pipeline root included (`git add -A -- ':/'`, with an
+#             `:(exclude)` for `.claude/settings.local.json` and `.claude/worktrees` each that is not gitignored), then
+#             `git reset`s those two paths so neither is ever committed (a tracked one keeps its HEAD state), and makes ONE commit with the fixed subject
 #             `handoff: in-flight work and finalized snapshot` when anything is staged. Pre-commit hooks run;
 #             there is no `--no-verify`. A clean tree makes no commit. Then asserts the Stop guard's commit arm
 #             (ai-dlc-continue.sh COMMIT_OK): the porcelain outside the pipeline root and those two paths is
@@ -67,8 +68,23 @@ hr_push_ok() { # -> 0 met; 1 not met, the reason in HR_PUSH_WHY
 hr_commit() {
   local dirty x
   hr_git_ready || return $?
-  git -C "$HR_PROJ" add -A -- ':/' ':(exclude).claude/settings.local.json' ':(exclude).claude/worktrees' \
+  # An `:(exclude)` pathspec naming a gitignored path makes `git add` exit 1 on its ignored-path advisory, so a path
+  # carries its exclude only when `git check-ignore -q` says it is NOT ignored (rc 1; `git add -A` never adds an
+  # untracked ignored path, and a non-ignored `.claude/worktrees` stays unwalked). Any other rc refuses. Then both
+  # paths are reset, so neither is ever committed: a tracked one is committed at its HEAD state.
+  set -- ':/'
+  for x in .claude/settings.local.json .claude/worktrees; do
+    git -C "$HR_PROJ" check-ignore -q -- "$x"
+    case "$?" in
+      0) ;;
+      1) set -- "$@" ":(exclude)$x" ;;
+      *) hr_refuse "git check-ignore failed on $x; nothing was committed."; return 3 ;;
+    esac
+  done
+  git -C "$HR_PROJ" add -A -- "$@" \
     || { hr_refuse "git add failed; nothing was committed. Fix the cause and re-run handoff-run.sh commit."; return 1; }
+  git -C "$HR_PROJ" reset -q -- .claude/settings.local.json .claude/worktrees \
+    || { hr_refuse "git reset of .claude/settings.local.json and .claude/worktrees failed; nothing was committed. Fix the cause and re-run handoff-run.sh commit."; return 1; }
   if git -C "$HR_PROJ" diff --cached --quiet; then
     hr_say "commit: nothing to commit"
   else

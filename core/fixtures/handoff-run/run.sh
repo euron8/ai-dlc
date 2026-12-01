@@ -139,15 +139,60 @@ mkdir -p "$W2/.claude/worktrees/agent-x" "$W2/.claude/worktrees-not"
 echo '{}' > "$W2/.claude/settings.local.json"; echo '{}' > "$W2/.claude/settings.json"
 echo x > "$W2/.claude/worktrees/agent-x/f"; echo y > "$W2/.claude/worktrees-not/f"
 # No ignore rule may hide the subject: with one, the exclusion arm below would hold with the exclusion deleted.
-if world_git -C "$W2" check-ignore -q .claude/settings.local.json .claude/worktrees/agent-x/f; then
-  echo "FIXTURE BROKEN: W2's .claude/settings.local.json or .claude/worktrees/ is ignored, so the staging exclusion is unobservable" >&2; exit 2
-fi
+for _p in .claude/settings.local.json .claude/worktrees/agent-x/f; do
+  world_git -C "$W2" check-ignore -q "$_p"; _ci=$?
+  case "$_ci" in
+    1) ;;
+    0) echo "FIXTURE BROKEN: W2's $_p is ignored, so the staging exclusion is unobservable" >&2; exit 2 ;;
+    *) echo "FIXTURE BROKEN: check-ignore exit $_ci on W2's $_p" >&2; exit 2 ;;
+  esac
+done
 hr "$W2" commit
 _tree="$(world_git -C "$W2" ls-tree -r --name-only HEAD)"
 if [ "$RC" = 0 ] && grep -qxF '.claude/settings.json' <<<"$_tree" && grep -qxF '.claude/worktrees-not/f' <<<"$_tree" \
    && ! grep -qxF '.claude/settings.local.json' <<<"$_tree" && ! grep -q '^\.claude/worktrees/' <<<"$_tree"; then
   ok "W2: commit leaves .claude/settings.local.json and .claude/worktrees/ out of the commit, and commits .claude/settings.json and .claude/worktrees-not/"
 else bad "W2: the staging exclusions are wrong (rc=$RC); HEAD carries: $(tr '\n' ' ' <<<"$_tree")"; fi
+
+# W2i: the same two paths present AND gitignored. `git add` exits 1 on its ignored-path advisory when an exclude
+# pathspec names such a path; the commit must still be made, with the ordinary file in it and the two paths out.
+W2I="$(mkworld w2i)" || { echo "FIXTURE BROKEN: world w2i not built" >&2; exit 2; }
+mkdir -p "$W2I/.claude/worktrees/agent-x"
+printf '.claude/settings.local.json\n.claude/worktrees/\n' > "$W2I/.gitignore"
+echo '{}' > "$W2I/.claude/settings.local.json"; echo x > "$W2I/.claude/worktrees/agent-x/f"; echo edit > "$W2I/ordinary.txt"
+{ world_git -C "$W2I" check-ignore -q .claude/settings.local.json && world_git -C "$W2I" check-ignore -q .claude/worktrees/agent-x/f; } \
+  || { echo "FIXTURE BROKEN: W2i's excluded paths are not ignored, so the advisory path is not reached" >&2; exit 2; }
+_b="$(head_of "$W2I")"
+hr "$W2I" commit
+_tree="$(world_git -C "$W2I" ls-tree -r --name-only HEAD)"
+if [ "$RC" = 0 ] && [ "$(world_git -C "$W2I" rev-list --count "$_b..HEAD")" = 1 ] && grep -qxF 'ordinary.txt' <<<"$_tree" \
+   && ! grep -qxF '.claude/settings.local.json' <<<"$_tree" && ! grep -q '^\.claude/worktrees/' <<<"$_tree"; then
+  ok "W2i: commit with the excluded paths present and gitignored is exit 0, makes the commit and leaves both paths out"
+else bad "W2i: ignored excluded paths (rc=$RC): $(cat "$T/hr.err") / HEAD carries: $(tr '\n' ' ' <<<"$_tree")"; fi
+
+# W2n: .claude/worktrees NOT ignored and holding a repository with no commit. The staging must not walk inside the
+# excluded directory (git add exits 1 there: "does not have a commit checked out").
+W2N="$(mkworld w2n)" || { echo "FIXTURE BROKEN: world w2n not built" >&2; exit 2; }
+mkdir -p "$W2N/.claude/worktrees/n"; echo f > "$W2N/.claude/worktrees/n/f"; echo edit > "$W2N/ordinary.txt"
+world_git -C "$W2N/.claude/worktrees/n" init -q || { echo "FIXTURE BROKEN: W2n nested repository not built" >&2; exit 2; }
+world_git -C "$W2N" check-ignore -q .claude/worktrees; _ci=$?
+[ "$_ci" = 1 ] || { echo "FIXTURE BROKEN: W2n's .claude/worktrees is ignored or check-ignore failed (exit $_ci)" >&2; exit 2; }
+_b="$(head_of "$W2N")"
+hr "$W2N" commit
+_tree="$(world_git -C "$W2N" ls-tree -r --name-only HEAD)"
+if [ "$RC" = 0 ] && [ "$(world_git -C "$W2N" rev-list --count "$_b..HEAD")" = 1 ] && grep -qxF 'ordinary.txt' <<<"$_tree" \
+   && ! grep -q '^\.claude/worktrees' <<<"$_tree"; then
+  ok "W2n: commit with a non-ignored .claude/worktrees holding a commit-less repository is exit 0, makes the commit and leaves the directory out"
+else bad "W2n: commit-less repository under .claude/worktrees (rc=$RC): $(cat "$T/hr.err") / HEAD carries: $(tr '\n' ' ' <<<"$_tree")"; fi
+
+# W2l: a genuine git add failure (index.lock held) still refuses, with nothing committed.
+W2L="$(mkworld w2l)" || { echo "FIXTURE BROKEN: world w2l not built" >&2; exit 2; }
+echo edit > "$W2L/ordinary.txt"; : > "$W2L/.git/index.lock"
+_b="$(head_of "$W2L")"
+hr "$W2L" commit
+if [ "$RC" = 1 ] && grep -qF 'git add failed; nothing was committed' "$T/hr.err" && [ "$(head_of "$W2L")" = "$_b" ]; then
+  ok "W2l: a genuine git add failure (index.lock held) is exit 1 naming git add, and commits nothing"
+else bad "W2l: index.lock held (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
 
 # --- W3: commit on a dirty tree, then W4 and W5 on the same world --------------------------------------------
 W3="$(mkworld w3)" || { echo "FIXTURE BROKEN: world w3 not built" >&2; exit 2; }
