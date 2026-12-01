@@ -343,13 +343,12 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   whole-file part. A subject with every file unchanged is refused, not mapped. A part key is
   `<file-stem> <heading>`, as in `shard: 4/7 prd ### Functional requirements`. A subject that
   maps to one part is `shard: none (serial-document)` (Rule 28 exception 4).
-- **The SPEC is repaired through its own render path, never by a direct edit, and rendered ONCE
-  per repair.** A finding whose fix lies in `SPEC.md` goes to that part's one remediator, which
-  appends a `(decision)` entry to the spec's `.memlog.md`. Only a sharded round's PART remediator
-  does not render; the round's serial tail renders `SPEC.md` once. A serial, unsharded or
-  single-remediator repair (including a repair after the MET stamp) renders `SPEC.md` and appends
-  its Render line before its `--mark-repair`, as `_gate-procedures.md` states, and the lead
-  dispatches no separate render agent. The lead writes that single remediator's brief with
+- **The SPEC is repaired through its own render path, never by a direct edit; whoever appends a
+  decision renders it.** A finding whose fix lies in `SPEC.md` goes to that part's one remediator, which
+  appends a `(decision)` entry to the spec's `.memlog.md`. Whoever appends a `(decision)` to the
+  spec's `.memlog.md` re-derives `SPEC.md` and appends its Render line before its own `--mark` or
+  `--mark-repair`: the SPEC part's shard, and any serial, lane, fan-in or single remediator whose
+  block appended one. No render agent is dispatched and the lead never renders. A serial, unsharded or single-remediator repair (including a repair after the MET stamp) has one remediator; the lead writes its brief with
   `scripts/ai-dlc/gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M>
   --deliverable <record> --findings <file> --subject <path>... --out-dir <dir>`, naming the `SPEC.md` among the
   subjects, and dispatches the `Brief: <path>` it prints; it never writes that brief by hand. The render is the amendment procedure's item 2
@@ -359,11 +358,10 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   to the affected lines; no bookkeeping script renders it. It then appends one
   `- (event) Render <pass>: re-derived from memlog through <last decision>` line to `.memlog.md`;
   a change applied with Edit is recorded as `- (event) Hand-edit <pass>`, never as Render. A
-  `(decision)` entry after the last such Render line is a stale SPEC; the join checks it after the
-  serial tail, not mid-round.
+  `(decision)` entry after the last such Render line is a stale SPEC; a subject join prints
+  `SPEC-RENDER: DEFERRED` for it, and `--sources`/`--escalations` refuse it.
 - **Bookkeeping is a script, never a remediator pass.** After the section 4 dispatch returns and
-  before the party seats, before the first adversarial pass, and after each serial tail and its SPEC
-  render, run
+  before the party seats, before the first adversarial pass, and after each serial tail, run
   `scripts/ai-dlc/requirements-bookkeeping.sh --precheck <N>`: it lists stale `derived` fences,
   slot bullets missing or different in the PRD's `LOCKED_REQUIREMENTS` block, FRs with no or an
   unknown `(CAP-m)`, cites past a file's end, and quotes attached to an

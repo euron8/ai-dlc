@@ -1249,9 +1249,9 @@ fix aside as outside the shard or not required without naming a hand-off.
 
 **Section lanes for a single-document round.** Join with `--keep-sections`: the plan's lanes are section copies (the `LANE-SECTIONS:` line names them); each lane edits only its `sections/<n>.md`, with section-local lines; after the last lane run `partition-document.sh --reassemble <repair-dir>` once.
 
-**Render SPEC once, after the serial tail.** A subject-mode join prints `SPEC-RENDER: DEFERRED` for a stale memlog and writes its record; render `SPEC.md` once after the serial tail. `--sources` and `--escalations` over the finished records refuse until it is rendered.
+**The SPEC renders where it is decided.** Whoever appends a `(decision)` to the spec's `.memlog.md` re-derives `SPEC.md` and appends its Render line before its own `--mark` or `--mark-repair`: the SPEC part's shard, and any serial, lane, fan-in or single remediator whose block appended one. No render agent is dispatched and the lead never renders. A subject-mode join prints `SPEC-RENDER: DEFERRED` when the SPEC part marked without rendering, and still writes its record, so it is never run again and "After a join refusal" item 1b ("Re-run one part with `--rerun`") does not apply: re-dispatch the SPEC part, with its generated brief, as a NEW agent, to re-derive `SPEC.md` whole from `.memlog.md` and append its Render line before the serial remediator is dispatched. `--sources` and `--escalations` over the finished records refuse a stale SPEC.
 
-**Close the serial tail with the requirements bookkeeping script.** The lead runs `scripts/ai-dlc/requirements-bookkeeping.sh --precheck <N>` there, then `--rederive`, `--mirror-lr` and `--seal` for the `PRECHECK FENCE` and `PRECHECK MIRROR` lines it names, until none is left. The other lines go where `requirements.md` ("Bookkeeping is a script") routes them: a `PRECHECK QUOTE` line on the slot or its PRD mirror to the lead, every other line to one remediator; `--precheck` runs again after that remediator and the SPEC render until it prints `PRECHECK clean`.
+**Close the serial tail with the requirements bookkeeping script.** The lead runs `scripts/ai-dlc/requirements-bookkeeping.sh --precheck <N>` there, then `--rederive`, `--mirror-lr` and `--seal` for the `PRECHECK FENCE` and `PRECHECK MIRROR` lines it names, until none is left. The other lines go where `requirements.md` ("Bookkeeping is a script") routes them: a `PRECHECK QUOTE` line on the slot or its PRD mirror to the lead, every other line to one remediator; `--precheck` runs again after that remediator until it prints `PRECHECK clean`.
 
 **One writer decides and writes.** Each lane remediator owns and decides every `LANE-ITEM:` item
 of its lane, and the fan-in remediator, which runs after every lane has joined, owns and decides every
@@ -1370,7 +1370,7 @@ in this order:
    resolution dispatch"). It then appends one
    `- (event) Render <pass>: re-derived from memlog through <last decision>` line to `.memlog.md`;
    a change applied with Edit is recorded as `- (event) Hand-edit <pass>`, never as Render. A
-   `(decision)` entry after the last such Render line is a stale SPEC, and the join refuses it. Its `edit:` lines cite
+   `(decision)` entry after the last such Render line is a stale SPEC, and the subject join prints `SPEC-RENDER: DEFERRED` for it. Its `edit:` lines cite
    both files by their project-relative paths under `_bmad-output/specs/s<N>/<slug>/`.
    The part briefs come from `scripts/ai-dlc/gen-round-briefs.sh --round repair --axis subject`,
    and each closes with its remediator's `--mark`.
@@ -1393,7 +1393,7 @@ in this order:
 4. **Cross-part and out-of-scope.** The serial remediator then edits the ASSEMBLED files in
    place and APPENDS its entries to the joined record, opening them with its own `- artifact:`
    (the subject manifest) and per-stem `- artifact_sha_before:` / `- artifact_sha_after:` lists,
-   every stem on both sides, each before equal to the join's after. It owns every finding citing two or more
+   every stem on both sides, each before equal to the join's after (the SPEC stem's too, even when a re-dispatched SPEC part re-rendered after a DEFERRED join; its after is the disk sha after its own work, so its entry spans that render). It owns every finding citing two or more
    parts AND every finding whose fix lies in PRD text outside the in-scope parts — a part shard
    never edits text outside its section file, so such a finding has no other owner.
    After the join and before that dispatch, the lead runs

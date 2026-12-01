@@ -51648,3 +51648,22 @@ Provenance: batch 275, cluster S, from the consumer ledger read in the batch 275
 verify: manual
 
 
+## BL-1286 — Requirements-subject repair: SPEC render owner stated two contradictory ways
+
+**DEFECT.** Filed 2026-12-01 (batch 276, cluster R). Owner: `core/skills/ai-dlc/steps/requirements.md` ("The SPEC is repaired through its own render path"), `core/skills/ai-dlc/steps/_gate-procedures.md` and `core/scripts/join-remediator-shards.sh` (the `SPEC-RENDER: DEFERRED` line).
+
+Goal: the shipped rulebook names one SPEC.md render owner in a sharded requirements-subject repair. One done condition: every carrier below states rule S, and the join's DEFERRED line names a remedy the join supports.
+
+Record: four carriers said the render was owed ONCE, after the serial tail, by nobody named: `requirements.md` (the bold heading "rendered ONCE per repair", "Only a sharded round's PART remediator does not render; the round's serial tail renders `SPEC.md` once", "the join checks it after the serial tail, not mid-round"), `_gate-procedures.md` ("Render SPEC once, after the serial tail", "after that remediator and the SPEC render", and the subject-axis step 2 "the join refuses it", although a subject join prints DEFERRED at rc 0), the join's `SPEC-RENDER: DEFERRED` tail and header, and the `requirements-bookkeeping.sh` header ("one bmad-spec dispatch, after the serial tail"). The subject-axis step 2 and `remediator.md` say instead that the SPEC part's shard and the serial remediator render before their own mark, so the lead had two contradictory owners. The DEFERRED join writes its record, and any later join of that round refuses on the existing record (`join-remediator-shards.sh` "a join never overwrites a repair record"), so `--rerun` cannot cure a DEFERRED SPEC; the remedy is a re-dispatch of the SPEC part before the serial remediator.
+
+Rule S, now in `requirements.md` and `_gate-procedures.md`: whoever appends a `(decision)` to the spec's `.memlog.md` re-derives `SPEC.md` and appends its Render line before its own `--mark` or `--mark-repair`: the SPEC part's shard, and any serial, lane, fan-in or single remediator whose block appended one. No render agent is dispatched and the lead never renders. A serial appender renders its own decision.
+
+Step: n/a
+
+Related: BL-546, BL-560 (the SPEC render arm). BL-868: zero tests depend on load.
+
+Provenance: batch 276, cluster R; id allocated by the lead.
+
+**LANDED (v0.1316.0).** Batch 276, cluster R. `requirements.md` and `_gate-procedures.md` state rule S and drop the render-once-after-the-serial-tail sentences; the join's DEFERRED tail names a re-dispatch of the SPEC part, not `--rerun`, with its prefix byte-identical; the `join-remediator-shards.sh` and `requirements-bookkeeping.sh` headers and the remediator-shard-join SP6 comment follow. Result: one hand-run probe of SP6's world prints the new tail through the edited join and the old tail through origin/main's.
+
+verify: manual

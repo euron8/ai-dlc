@@ -266,8 +266,9 @@
 #   artifact. FORWARD-ONLY: only a series whose opening pass carries the era token (era-token.sh's ai_dlc_era_open, the one
 #   era resolve) is judged; any other series prints `ROUND-COMMIT: SKIP pre-era <name>` and
 #   passes. A record or path the repository does not track or ignore reads clean there.
-# THE SPEC RENDER is owed once, after the serial tail: a subject-mode join prints `SPEC-RENDER: DEFERRED` for a stale
-#   memlog and writes its record; `--sources` and `--escalations` over the finished records refuse it.
+# THE SPEC RENDER is owed by whoever appended the decision, before its own mark: a subject-mode join prints
+#   `SPEC-RENDER: DEFERRED` for a stale memlog (the SPEC part marked without rendering; re-dispatch it to render) and
+#   writes its record; `--sources` and `--escalations` over the finished records refuse it.
 #
 # NOT A MODE OF THE ADVERSARY MERGE. A separate program on purpose: the adversary-shard fix and
 # this one close different backlog entries, and a shared mode would let either close both.
@@ -1735,9 +1736,10 @@ spec_render_check() {
   if [ "$r" = 0 ]; then
     SPEC_LINE="SPEC-RENDER: SKIP -- ${m} carries no '(event) Render ... ${SPEC_RENDER_PHRASE}' line, so no render is recorded to compare against"
   elif [ "$n" -gt 0 ] && [ "${SPEC_DEFER:-0}" = 1 ]; then
-    # A round's join does not judge the SPEC: the render is owed ONCE, after the serial tail, and the record modes
-    # (--sources, --escalations over the serial record) refuse a stale SPEC there.
-    SPEC_LINE="SPEC-RENDER: DEFERRED -- ${m}:${f}: ${n} (decision) entry(ies) after the last render (line ${r}); render SPEC.md once after the serial tail, where --sources/--escalations refuse it until it is"
+    # A round's join does not refuse a stale SPEC: the render is owed by whoever appended the decision, before its own
+    # mark, so here the SPEC part marked without rendering. This join writes its record and is never run again, so the
+    # remedy is a re-dispatch of that part, not --rerun; the record modes (--sources, --escalations) refuse a stale SPEC.
+    SPEC_LINE="SPEC-RENDER: DEFERRED -- ${m}:${f}: ${n} (decision) entry(ies) after the last render (line ${r}); the SPEC part marked without rendering: re-dispatch it, with its generated brief, as a NEW agent, to re-derive SPEC.md from .memlog.md and append its Render line before any serial remediator, which renders only what it appends; this join is not run again; --sources/--escalations refuse a stale SPEC"
   elif [ "$n" -gt 0 ]; then
     refuse "${m}:${f}: ${n} (decision) entry(ies) after the last render (line ${r}), so SPEC.md does not carry them; re-derive SPEC.md whole from .memlog.md under bmad-spec and append '- (event) Render <pass>: ${SPEC_RENDER_PHRASE} <last decision>' (a change applied with Edit is '(event) Hand-edit', never Render)"
   else

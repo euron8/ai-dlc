@@ -2201,11 +2201,11 @@ sj_spec_world() { # <memlog body, printf %b | "-" for none> -> prints the world;
   printf '%s' "$w"
 }
 p_sjspecstale() { # decision, decision, phrased Render, decision -> the join DEFERS the render (rc 0, record written, the memlog
-  # named on a SPEC-RENDER: DEFERRED line): the render is owed once after the serial tail, where the record modes refuse it
+  # named on a SPEC-RENDER: DEFERRED line): the SPEC part marked without rendering, which its appender owes before its mark; the record modes refuse it
   local w; w="$(sj_spec_world "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n- (decision) c\n")" || return 1
   run_sjoin "$1" "$w"
   [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "SPEC-RENDER: DEFERRED -- " && has "$JO" "specs/s9/kernel/.memlog.md:4: 1 (decision) entry(ies) after the last render (line 3)" \
-    && ! has "$JO" "rendered through" && ! has "$JO" "REFUSED"
+    && has "$JO" "this join is not run again" && ! has "$JO" "rendered through" && ! has "$JO" "REFUSED"
 }
 p_sjspecfresh() { # the ALLOW twin: no decision after the render -> JOINED, the record written, rendered through
   local w; w="$(sj_spec_world "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n")" || return 1

@@ -113,7 +113,7 @@
 # The sentences below are single-sourced: each repair brief that carries one calls the function, never a copy.
 # grb_render_clause <spec dir> <pass> <closing verb>: the SPEC render rule, closing BEFORE that verb's call.
 grb_render_clause() {
-  GRB_RC="Render before you mark: a finding whose fix lies in \`$1/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$1/.memlog.md\`, never by an Edit to SPEC.md. When your repair appended one, re-derive \`$1/SPEC.md\` WHOLE from \`$1/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $2: re-derived from memlog through <last decision>\` to \`$1/.memlog.md\`, both BEFORE your $3; the lead dispatches no render agent and does not re-render after you."
+  GRB_RC="Render before you mark: a finding whose fix lies in \`$1/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$1/.memlog.md\`, never by an Edit to SPEC.md. When \`$1/.memlog.md\` carries a \`(decision)\` entry after its last \`(event) Render\` line (yours or an earlier dispatch's), re-derive \`$1/SPEC.md\` WHOLE from \`$1/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $2: re-derived from memlog through <last decision>\` to \`$1/.memlog.md\`, both BEFORE your $3; the lead dispatches no render agent and does not re-render after you."
 }
 # grb_step_of <shard dir>: the <step> word `wait-for-deliverable.sh --mark` derives for a remediator part (its term 5):
 # the directory's name without `-repair-p<M>` or `-repair`; any other name is the caller's word, kept as spelled.
