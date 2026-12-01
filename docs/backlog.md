@@ -4019,3 +4019,53 @@ Provenance: batch 274, close filing (rulings.log :199, :234, :239; ai-dlc-f4 ask
 verify: manual
 
 
+## BL-1284 — a one-file defect costs a distribution release 30-40 minutes of process, most of it fixed per-release overhead
+
+**DEFECT (efficiency).** Filed 2026-12-01 (batch 275, close), on operator instruction. Owner: CLAUDE.md "Build process", `docs/plans/graph-ledger-full-drain.md` action 0 (owner-rules block) and `.claude/rules/operator-rulings.md` "A tightly scoped defect is fast-tracked".
+
+Goal: the distribution's release process costs a small, single-file defect time in proportion to the change, not a fixed chain. One done condition: the next single-file defect shipped under the reshaped path is timed step by step against the baseline below, and the outcome line records the difference.
+
+Baseline (batch 275, cluster S, BL-1283: the ledger closer cut a label at a dash inside parentheses; the fix replaced one cut at four sites with one shared function). Clock times in UTC from ai-dlc-73's transcript, git committer dates and file mtimes:
+
+| Step | Start | End | Minutes |
+|---|---|---|---|
+| Assignment to ACCEPTED | 10:33:20 | 10:33:23 | 0.1 |
+| Owner reread (roll call) | 10:34:16 | 10:34:25 | 0.2 |
+| Fix hand: spawn to release commit 6f996e0c4 | 10:34:10 | 10:40:29 | 6.3 |
+| Seeds (3 ledger-reverify shards) | 10:41:26 | untimed | — |
+| Pregate on de9642607, rc 0 | 10:42:14 | 11:00:22 | 18.1 |
+| Hand report | — | 11:03:43 | (probe inside, untimed) |
+| Opus tip adversary | 11:03:43 | 11:07:12 | 3.5 |
+| Fold hand: resume to release commit a7b76db19 | 11:07:35 | 11:10:58 | 3.4 |
+| Reseed, then re-pregate on 06e2edd43, rc 0 | 11:11:03 | 11:29:47 | 18.7 |
+
+To the first shippable sha: 34 min, of which the pregate was 18.1 (53%) and the code change 6.3. The reread and the delegation hops are not the cost; the lead's first explanation to the operator said they were, and the measurement refutes it.
+
+Measured waste per fix:
+- Builder step 5's first pregate on a tree that edits `ledger-reverify.sh` ran 18.1 min, for a 6.3 min code change. Hypothesis, tested by work item 1: the cost scales with the fixtures that read the edited file, not with the size of the edit. The seeds of three ledger-reverify shards started 48 s before it on the same box; whether they share work with it or contend for it is unmeasured.
+- Each fold pays the reseed and pregate again: the fold's code took 3.4 min, and its reseed plus re-pregate took 18.7 min (11:11:03 to 11:29:47, `pg2.out` mtime), the same cost as the first pregate for a fold one third the size of the fix.
+- The opus tip adversary took 3.5 min.
+
+Work list:
+
+1. From the gate's own record, split the 18.1 min pregate on de9642607 by unit: `.git/ai-dlc-fixture-durations` and the pregate log. Name which units dominate, and whether the hand's concurrent seeds (builder step 4) re-ran the same ledger-reverify shards the pregate then ran (builder step 5).
+2. Step 4's seeds and step 5's pregate did not run the same fixtures twice: the pregate reused the seeds of `ledger-reverify`, `ledger-reverify-b` and `ledger-reverify-c`, so builder step 4's "seed each edited fixture" clause was redundant, not duplicated (pregate section f's own routes already seed every edited fixture). The seed clause is removed from CLAUDE.md "Build process" step 4. The plain run of an edited `.undeclarable` fixture stays in step 4, because the pregate's `drop_undeclared` only prints that it runs plain in the push and never runs it.
+3. Item 3 as worded skips 0 of 96 units: the fold edited `ledger-reverify.sh` itself, so every unit that reads it moved. The measured lever is ordering. The tip adversary review now runs at the end of builder step 4, before the pregate, so a fold lands before the expensive pregate rather than voiding it. `scripts/seed-verdict-store.sh` no longer holds a phase barrier: it runs the plain pool and the `@consumer` census concurrently, each dispatched longest-first from the durations record, within `--jobs` in all.
+4. Re-time the next release that edits `ledger-reverify.sh` against this table and record the outcome.
+
+
+**PARTIAL (vVERSION_PLACEHOLDER).** Items 1 to 3 are delivered; item 4 stays open. Item 1: of the pregate's 1088 s on a tree editing `ledger-reverify.sh`, 871 s were section f, seeding 96 units (57 plain, 39 `@consumer`) through `scripts/seed-verdict-store.sh --jobs 10`; the seeder ran the plain pool to completion and only then the `@consumer` census, and `reconcile-pull-driver` and `reconcile-pull-driver@consumer` cost 463 s each in `.git/ai-dlc-fixture-durations`, so each phase was held at 463 s or more (926 s or more) against a summed cost of 5272 s over 10 workers (527 s). Item 2: no re-run found; the step 4 seed clause is removed and the plain run of an edited `.undeclarable` fixture stays in step 4. Item 3: the review moves to the end of step 4, before the pregate and the seeder drops its phase barrier. The 0.1315.0 push dispatched 0 fixtures and reused the pregate's passes (push.log:355-359: 0 of 240 read-set keys run, 61 plain and 39 consumer fixtures skipped on recorded passes), so the pregate is where a release's fixtures are measured.
+
+Outcome measured: no graph pipeline step; the cost lives in the builder's pregate and seeder, a release chain outside any graph sprint. Baseline only, after-figure owed by item 4. Baseline from the recorded logs: pregate 1088 s, section f 871 s (80%), seeder phases at least 926 s against a 527 s width bound.
+
+Step: n/a
+
+Ruling: `.claude/rules/operator-rulings.md` "A step with no measured value goes" and "No needless timing runs" bind this entry; the reordered review step and the seeder barrier each carry a measured cost above.
+
+Related: BL-819 (the consumer pipeline's lead hours; this entry is the distribution's release chain). BL-868: zero tests depend on load.
+
+Provenance: batch 275, operator question "why is this last fix taking so long" and instruction "file it"; rulings.log; id allocated by lead ai-dlc-88.
+
+verify: manual
+
+
