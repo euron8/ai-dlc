@@ -4061,3 +4061,5 @@ Related: BL-1278 (the same file's `eff_fell_ok`), BL-1269, BL-1270, BL-817, BL-8
 Provenance: batch 274, close filing (rulings.log :199, :234, :239; ai-dlc-f4 asked that it cover both the arm and the dry run's blindness; W tip NOTE); id allocated by lead ai-dlc-01.
 
 verify: manual
+
+

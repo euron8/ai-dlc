@@ -5,5 +5,5 @@
 4 *
 3 core/scripts/handoff-run.sh
 0 core/hooks/ai-dlc-continue.sh
-12 inproc:core/scripts/handoff-run.sh
+15 inproc:core/scripts/handoff-run.sh
 2 inproc:core/hooks/ai-dlc-continue.sh

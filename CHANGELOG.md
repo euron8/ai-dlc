@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1312.0] - 2026-12-01
+
+### The handoff commit no longer refuses when `.claude/settings.local.json` or `.claude/worktrees` is present and gitignored (BL-1281)
+
+- For consumer leads: `scripts/ai-dlc/handoff-run.sh commit` stages the whole worktree and makes the one handoff commit even when `.claude/settings.local.json` or `.claude/worktrees` exists and is listed in `.gitignore`. Before, git 2.54.0 and 2.56.0 exited 1 with "The following paths are ignored by one of your .gitignore files" on the excluded-path form of `git add`, and the script reported "git add failed" and refused the commit although the other files were staged. It now adds the `:(exclude)` for each of the two paths only when `git check-ignore` says the path is not ignored (any other `check-ignore` result refuses), then runs `git reset` on both, so neither is ever committed, ignored or not; a tracked one is committed at its last committed state and a staged change to it is unstaged. A non-ignored `.claude/worktrees` is still never walked, so a repository with no commit or an unreadable file inside it does not refuse the commit. A real `git add` or `git reset` failure (a held `index.lock`, an unreadable file elsewhere) still refuses. The "tree is dirty" check beside it was measured on both gits and is unchanged.
+- Fixture `handoff-run` gains three arms: both paths present and ignored (the commit is made, with the ordinary file in and both paths out), a non-ignored `.claude/worktrees` holding a repository with no commit (the commit is made, the directory out), and a held `index.lock` (exit 1, nothing committed). Its guard that the near-miss world's two paths are not ignored now checks each path alone and stops on an unexpected `check-ignore` exit.
+- Action for consumers: engine script change; no setting is required.
+- Discharges: PC-S325-HANDOFF-RUN-GIT-ADD-EXCLUDE-PATHSPEC-REFUSED-ON-IGNORED-PATH. BL-1281 is closed.
+
 ## [0.1311.0] - 2026-11-30
 
 ### A stacked release's changes beyond its owner are printed by one program; a release no longer re-cites other releases' PARTIAL lines (BL-1269, BL-1270)

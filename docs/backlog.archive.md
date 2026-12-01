@@ -51513,3 +51513,23 @@ Provenance: batch 273, close filing (rulings.log :196, :282, :286, :294, :315, :
 
 verify: manual
 
+## BL-1281 — `handoff-run.sh commit` refuses the handoff commit when an excluded path is present and gitignored
+
+**DEFECT.** Filed 2026-12-01 (batch 275, cluster H). Owner: `core/scripts/handoff-run.sh` (`hr_commit`), `core/fixtures/handoff-run/`.
+
+Goal: `handoff-run.sh commit` never stages `.claude/settings.local.json` or anything under `.claude/worktrees`, whether or not they are gitignored, and refuses only on a genuine `git add` failure. One done condition: the commit is made with both paths present and gitignored, on brew git 2.56.0 and Apple git 2.54.0.
+
+Record: `git add -A -- ':/' ':(exclude).claude/settings.local.json' ':(exclude).claude/worktrees'` exits 1 with "The following paths are ignored by one of your .gitignore files" when an excluded path exists and is gitignored, though the other files were staged; `hr_commit` read that as a failed add. Both gits give rc 1 on that case, rc 0 on present-and-not-ignored, absent, and tracked-and-ignored, and rc 128 on an unreadable file or a held `index.lock`. `hr_dirty` (`git status --porcelain` with the same excludes) returned rc 0 with the right porcelain on every one of those cases, so it is unchanged.
+
+Work list:
+
+1. `hr_commit` adds `:(exclude)<path>` for each of the two paths only when `git check-ignore -q` says it is not ignored (rc 1; rc 0 drops the exclude, any other rc refuses with exit 3). A non-ignored `.claude/worktrees` is therefore never walked, so a commit-less repository or an unreadable file under it no longer refuses the add. It then runs `git reset -q --` on both paths, so neither is ever committed: a tracked one is committed at its HEAD state and a pre-staged change to it is unstaged. A failed add and a failed reset each refuse, naming `git add` or `git reset`.
+2. Fixture arms W2i (both paths ignored and present: exit 0, one commit, the ordinary file in, both paths out), W2n (`.claude/worktrees` not ignored, holding a repository with no commit: exit 0, commit made, directory out) and W2l (`index.lock` held: exit 1, nothing committed); W2i and W2n proved once by hand to fail on the earlier script.
+
+Step: n/a
+
+**LANDED (v0.1312.0).** (batch 275, cluster H.)
+
+Provenance: batch 275, cluster H, from a consumer's report of the refused handoff commit; id allocated by the lead.
+
+verify: manual
