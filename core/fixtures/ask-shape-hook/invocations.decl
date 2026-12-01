@@ -1,7 +1,8 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge J3 output). The subject's 3 starts are the 3 cli
 # cells of cells.decl; the standing-rulings hook's 4 starts are the 4 e2e round-trip cells; every other drive is in process.
-12 *
+14 *
 3 core/hooks/ai-dlc-ask-shape.sh
-4 core/hooks/ai-dlc-standing-rulings.sh
+2 core/hooks/ai-dlc-standing-rulings.sh
 0 core/hooks/ai-dlc-context-provenance.sh
 29 inproc:core/hooks/ai-dlc-ask-shape.sh
+6 inproc:core/hooks/ai-dlc-standing-rulings.sh

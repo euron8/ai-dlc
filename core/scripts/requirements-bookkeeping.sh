@@ -33,9 +33,10 @@
 #
 # It never renders the SPEC; the remediator that appended the decision does.
 # Project root: AI_DLC_PROJECT_ROOT, else the git toplevel. State dir: AI_DLC_STATE_DIR (default _bmad-output).
+rbk_main() {
 set -uo pipefail
 
-SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # --- AI_DLC_ROOT ------------------------------------------------------------
 # Resolve the project root by walking UP for a marker, never by a fixed number of
 # `..` hops -- the same block every sibling validator carries, inline on purpose:
@@ -64,7 +65,7 @@ ROOT="$AI_DLC_ROOT"
 STATE="${AI_DLC_STATE_DIR:-_bmad-output}"
 VAD="$SELF_DIR/validate-artifact-derivations.sh"
 SEAL="$SELF_DIR/content-seal.sh"
-USAGE="usage: $0 --precheck <N> | --rederive <file>... | --mirror-lr <N> | --seal <file>..."
+USAGE="usage: ${BASH_SOURCE[0]} --precheck <N> | --rederive <file>... | --mirror-lr <N> | --seal <file>..."
 
 sprint_files() { # N -> sets PRD SPEC SLOT
   PRD="$ROOT/$STATE/planning-artifacts/prd.md"
@@ -302,3 +303,6 @@ case "${1:-}" in
     bash "$SEAL" --record "$ROOT/$STATE" program:requirements-bookkeeping "$@" ;;
   *) echo "$USAGE" >&2; exit 2 ;;
 esac
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+rbk_main "$@"

@@ -66,6 +66,7 @@ printf '# probe\ngl\tunscrubbed, listed, drives a hook\n' > "$W/scripts/env-scru
 # fresh-bash subshell and calls fhy_main there, logged as a pass of the shipping subject.
 . "$ROOT/core/fixtures/lib/inproc.sh" || { echo "receipt-bl930: REFUSED -- core/fixtures/lib/inproc.sh is absent" >&2; exit 9; }
 ( cd "$W" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && INPROC_LOADED="$ROOT/scripts/validate-fixture-hygiene.sh" \
+    && { [ -z "${FXCOUNT_LOG:-}" ] || { printf '#inproc\t%s\t\t%s\t%s\n' "i$$.r930" "${FXCOUNT_PARENT:-}" "$W/scripts/validate-fixture-hygiene.sh" 2> /dev/null >> "$FXCOUNT_LOG" || :; export FXCOUNT_PARENT="i$$.r930"; }; } \
     && inproc_run "$W/scripts/validate-fixture-hygiene.sh" fhy_main ) > "$WORK/out" 2> "$WORK/err"
 vrc=$?
 cat "$WORK/err" >&2

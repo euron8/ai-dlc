@@ -231,6 +231,7 @@
 # Compatible with bash 3.2. Requires jq; without it the hook exits silently rather than
 # guessing at the payload, because a guard that cannot read its input must not deny.
 
+hrcg_main() {
 set -uo pipefail
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -1017,3 +1018,6 @@ chunk above is always allowed. The file was confirmed present before this gate
 armed."
     ;;
 esac
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+hrcg_main "$@"

@@ -4,9 +4,9 @@
 # BL-875 item 5: every slot-world launch is a self-recording `bash -c` (one more start per deriver A and per live
 # control), and the slot-forkkill arm and its selfrec mutant run two more hold worlds, each gated on `a-hold` so A's
 # whole tree has started before the KILL (an ungated KILL read 1097 and 1102): * 999 -> 1109, deriver 92 -> 94.
-204 *
+220 *
 0 core/git-hooks/pre-push
-20 core/scripts/derive-fixture-readsets.sh
+12 core/scripts/derive-fixture-readsets.sh
 # BL-878 (c): every pool-span and deriver-span drive is paired with fx_inproc naming the program the span was cut from; one counted run.
 96 inproc:core/git-hooks/pre-push
-29 inproc:core/scripts/derive-fixture-readsets.sh
+41 inproc:core/scripts/derive-fixture-readsets.sh

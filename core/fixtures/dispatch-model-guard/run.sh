@@ -40,7 +40,7 @@ trap 'rm -rf "$WORK"' EXIT
 # $HOOK); one program start per distinct outcome (cli-dg-set, cli-dg-deny, cli-dg-quiet) is compared byte for byte with
 # the in-process answer at the end. The starts the hook makes of validate-spawn-ledger.sh and merge-adversarial-shards.sh
 # (--remediated-keys, --check-shard-dir) are routed by dg_bash to vsl_main / merge_main in a subshell (the fixture-side bash
-# shim); the stand-in validator that exits 2 stays a program start, the e2e cell dg-vsl-stub of cells.decl.
+# shim); the stand-in validator that exits 2 is a function-wrapped stub that dg_bash runs in process.
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A present subject with neither the `<p>_main() {` line nor the column-0
 # source guard predates the wrap: SKIP and exit 0 (FIXTURE BROKEN in the distribution). Exactly one half FAILS. An
 # unreadable subject is FIXTURE ERROR.
@@ -1960,9 +1960,10 @@ rem_tree() { # rem_tree <tag> <validator source> -> path of a guard copy whose w
     && cp "$2" "$d/core/scripts/validate-spawn-ledger.sh" || return 1
   printf '%s/core/hooks/%s' "$d" "$(basename "$HOOK")"
 }
-printf '#!/usr/bin/env bash\nexit 2\n' > "$WORK/q0-vsl-exit2.sh"
+# the stand-in is a function-wrapped script (vsl_main + guard + call), so dg_bash runs it in process like the shipped validator
+printf '#!/usr/bin/env bash\nvsl_main() {\nexit 2\n}\n[ "${BASH_SOURCE[0]}" = "$0" ] || return 0\nvsl_main "$@"\n' > "$WORK/q0-vsl-exit2.sh"
 REM_X2="$(rem_tree exit2 "$WORK/q0-vsl-exit2.sh")"
-X2_OUT="$(printf '%s' "$(adjj)" | FXCELL=dg-vsl-stub CLAUDE_PROJECT_DIR="$WRA" dgrun "$REM_X2" 2>/dev/null)"
+X2_OUT="$(printf '%s' "$(adjj)" | CLAUDE_PROJECT_DIR="$WRA" dgrun "$REM_X2" 2>/dev/null)"
 expect_deny "$X2_OUT" "15s the 15r world, the validator exiting 2"
 grep -qF 'The remediation predicate could not run, so no row was counted remediated: validate-spawn-ledger.sh --remediated-keys exited rc 2' <<<"$X2_OUT" \
   && grep -qF "$REM_V" <<<"$X2_OUT" \
@@ -2764,6 +2765,36 @@ case "$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$PS_FI
     ok "PARTY SEAT reason: names the seat, the join's refusal and the role: + Brief: remedy" ;;
   *) bad "PARTY SEAT reason lacks the seat, the refusal or the remedy: '$(printf '%s' "$PS_FIRE_OUT" | cut -c1-300)'" ;;
 esac
+
+# THE SEAT ACCEPTANCE IS THE JOIN'S: one cell per clause of the shared predicate (seat_tail / seat_parse, bound by I56b),
+# each run with the snapshot sprint 324 so the sprint compare is live. A mark_file with a seat tail clears the deny only
+# when it names a seat of this role and sprint; one with no tail clears nothing; a valid shard never clears a bad tail.
+#   psmarkx  --mark outside party-mode, shard `1` (invalid)         -> deny   (a mark with no tail, no valid shard)
+#   psmarkr  --mark names another role's seat (stories-sm-1)         -> deny   (wrong role)
+#   psmarkn  --mark names a NESTED tail party-mode/s324/sub/...      -> deny   (no tail in the join's grammar)
+#   psmarks  --mark names s323's seat while the sprint is 324        -> deny   (wrong sprint)
+#   psmarkv  the same wrong-role mark beside a VALID `shard: 3/18 3` -> deny   (a valid shard never clears a bad tail)
+#   psmarkc  a cross brief marking stories-defok-cross.md that also names stories-defok-1.md -> allow (this role and sprint)
+#   psmarkt  --mark outside party-mode beside a VALID shard          -> allow  (the join reads the row as an R row)
+printf -- '- sprint_id: 324\n' > "$CONSUMER/_bmad-output/pipeline-snapshot.md"
+psmk() { # psmk <mark file> <shard line or empty> [<extra seat path>] -> a seat prompt whose --mark names <mark file>
+  printf 'Your seat: defok. Deliverable: %s\n%s\nRun `/g/scripts/ai-dlc/wait-for-deliverable.sh --mark %s stories defok 1 findings=0`.\n%s\n' \
+    "${3:-$PS_SEAT}" "$2" "$1" "$([ -n "${3-}" ] && printf 'Also read %s' "$PS_SEAT")"
+}
+PM_TIP="psmarkx=$(pscell "$(psj "$(psmk /g/_bmad-output/planning-artifacts/notes.md 'shard: 1')")");psmarkr=$(pscell "$(psj "$(psmk /g/_bmad-output/party-mode/s324/stories-sm-1.md 'shard: 1')")");psmarkn=$(pscell "$(psj "$(psmk /g/_bmad-output/party-mode/s324/sub/stories-defok-1.md 'shard: 1')")");psmarks=$(pscell "$(psj "$(psmk /g/_bmad-output/party-mode/s323/stories-defok-1.md 'shard: 1')")");psmarkv=$(pscell "$(psj "$(psmk /g/_bmad-output/party-mode/s324/stories-sm-1.md 'shard: 3/18 3')")");psmarkc=$(pscell "$(psj "$(psmk /g/_bmad-output/party-mode/s324/stories-defok-cross.md 'shard: 1' /g/_bmad-output/party-mode/s324/stories-defok-cross.md)")");psmarkt=$(pscell "$(psj "$(psmk /g/_bmad-output/planning-artifacts/notes.md 'shard: 3/18 3')")")"
+for _c in psmarkx psmarkr psmarkn psmarks psmarkv; do
+  case ";$PM_TIP;" in
+    *";$_c=deny:0:-:-;"*) ok "PARTY SEAT $_c: deny, no row" ;;
+    *) bad "PARTY SEAT $_c: expected 'deny:0:-:-', got vector '$PM_TIP'" ;;
+  esac
+done
+for _c in psmarkc psmarkt; do
+  case ";$PM_TIP;" in
+    *";$_c=allow:1:"*) ok "PARTY SEAT $_c: allow, one row" ;;
+    *) bad "PARTY SEAT $_c: expected 'allow:1:...', got vector '$PM_TIP'" ;;
+  esac
+done
+printf -- '- **sprint_id:** 291\n' > "$CONSUMER/_bmad-output/pipeline-snapshot.md"
 
 # --- EQUIVALENCE: the guard run as a program answers what the in-process call answers -----------------------------
 # One program start per distinct outcome: a correcting allow (updatedInput set), a deny, and no decision. Each compares

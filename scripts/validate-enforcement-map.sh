@@ -7510,6 +7510,35 @@ else
   done
 fi
 
+# --- I56b: the party seat acceptance is ONE predicate across the dispatch guard and the party join -----
+# The guard's party-seat deny (`dg_mark_scan`'s awk) clears on a `mark_file` only when the join
+# (`seat_row_scan`'s awk, join-remediator-shards.sh) would read that value as a seat of the same role and sprint.
+# The two awk functions that decide it, `seat_tail` (quote strip, `party-mode/s<n>/<basename>` tail) and
+# `seat_parse` (basename -> step, seat, ordinal), sit at column 0 inside an awk program in BOTH files, as I56's
+# `cover_missing` does, and are bound byte-identical here (a copy, never a sourced helper, for I56's reason).
+# Count first (exactly one definition per file), then compare, and fail on an empty extraction.
+i56b_guard="$REPO_ROOT/core/hooks/ai-dlc-dispatch-guard.sh"
+i56b_join="$REPO_ROOT/core/scripts/join-remediator-shards.sh"
+if [ ! -f "$i56b_guard" ] || [ ! -f "$i56b_join" ]; then
+  err "I56b cannot find core/hooks/ai-dlc-dispatch-guard.sh and/or core/scripts/join-remediator-shards.sh. It binds the guard's party-seat acceptance to the join's; with either file gone it compares nothing and reports agreement it never computed."
+else
+  for i56b_f in seat_tail seat_parse; do
+    i56b_ng="$(grep -c "^function ${i56b_f}(" "$i56b_guard" || true)"
+    i56b_nj="$(grep -c "^function ${i56b_f}(" "$i56b_join" || true)"
+    if [ "$i56b_ng" != 1 ] || [ "$i56b_nj" != 1 ]; then
+      err "I56b expected exactly one function ${i56b_f}(...) definition at column 0 in each of ai-dlc-dispatch-guard.sh (found ${i56b_ng}) and join-remediator-shards.sh (found ${i56b_nj}). Zero extracts nothing and passes vacuously; two let the later definition shadow the earlier."
+      continue
+    fi
+    i56b_a="$(awk "/^function ${i56b_f}\(/,/^\}/" "$i56b_guard" 2>/dev/null)"
+    i56b_b="$(awk "/^function ${i56b_f}\(/,/^\}/" "$i56b_join" 2>/dev/null)"
+    if [ -z "$i56b_a" ] || [ -z "$i56b_b" ]; then
+      err "I56b located a ${i56b_f}() definition line in both files but extracted an EMPTY body from at least one; the comparison would pass on two empty strings."
+    elif [ "$i56b_a" != "$i56b_b" ]; then
+      err "the party seat acceptance has forked between ai-dlc-dispatch-guard.sh and join-remediator-shards.sh at ${i56b_f}(). The guard clears its deny on what the join would accept; a rule that differs lets the guard launch a seat the join refuses after the repair runs. Make ${i56b_f}() byte-identical."
+    fi
+  done
+fi
+
 # --- I57: a check that tells the lead an exit code decides it names its enforcer ---
 # The row-10b class, generalised. Three releases (v0.209.0 Check 16, v0.210.0 Check 18,
 # v0.211.0 Check 22) each found the same defect one instance at a time: a check whose own

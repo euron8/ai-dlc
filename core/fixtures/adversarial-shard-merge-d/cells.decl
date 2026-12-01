@@ -2,29 +2,14 @@
 # drive is in process: mx (lib.sh) sources the merge and calls merge_main, and answers each `bash content-seal.sh` the merge starts
 # with seal_main in a clean subshell (a pass of content-seal.sh). The cli cells are the EQ/CS7 seam's CLI halves: eq_pair starts the
 # merge as FXCELL=cli-<label> bash "$MERGE" and compares it byte for byte with the in-process answer on the same world (stdout,
-# stderr, rc, pass file). The e2e cells are the gate validator (dv_gate and its siblings in lib.sh) and wait-for-deliverable.sh
-# --mark (cs_seal), each run as a program (the validator answers the merge and the seal in process; wait-for-deliverable.sh starts its siblings), numbered
-# e2e-<vac|wfd>-<n> in the order asm_cell hands them out. Their children, and a CLI merge's seal starts, are the nested rows.
+# stderr, rc, pass file). The gate validator (vac_main) and wait-for-deliverable.sh --mark (wfd_mark_main) are asked in process too (mx, lib.sh asm_sub); their
+# cli cells are one CLI run per distinct outcome (vac_eq_arm, wfd_eq_arm in run.sh), each byte-compared with the in-process answer on the same world.
+# A CLI --mark's seal start and a CLI merge's seal starts are the nested rows.
 cli core/scripts/merge-adversarial-shards.sh cli-CS7a
 cli core/scripts/merge-adversarial-shards.sh cli-CS7b
-e2e core/scripts/validate-adversarial-convergence.sh e2e-vac-1 why=the gate validator runs as a program on the merged pass series; it answers the merge and the seal in process, so starts nothing under it
-e2e core/scripts/validate-adversarial-convergence.sh e2e-vac-2 why=the gate validator runs as a program on the merged pass series; it answers the merge and the seal in process, so starts nothing under it
-e2e core/scripts/validate-adversarial-convergence.sh e2e-vac-3 why=the gate validator runs as a program on the merged pass series; it answers the merge and the seal in process, so starts nothing under it
-e2e core/scripts/validate-adversarial-convergence.sh e2e-vac-4 why=the gate validator runs as a program on the merged pass series; it answers the merge and the seal in process, so starts nothing under it
-e2e core/scripts/validate-adversarial-convergence.sh e2e-vac-5 why=the gate validator runs as a program on the merged pass series; it answers the merge and the seal in process, so starts nothing under it
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-1 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-2 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-3 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-4 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-5 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-6 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-7 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-8 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-9 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-10 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-11 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-12 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-13 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
-e2e core/scripts/wait-for-deliverable.sh e2e-wfd-14 why=the real --mark seals and checks the shard through its siblings; their starts need it as their logged parent
+cli core/scripts/validate-adversarial-convergence.sh cli-CSV1
+cli core/scripts/validate-adversarial-convergence.sh cli-CSV2
+cli core/scripts/wait-for-deliverable.sh cli-WFDQ1
+cli core/scripts/wait-for-deliverable.sh cli-WFDQ2
 nested core/scripts/merge-adversarial-shards.sh core/scripts/content-seal.sh why=the CLI merge hands every marked shard and the seal rows to content-seal.sh, which an in-process merge answers with seal_main
 nested core/scripts/wait-for-deliverable.sh core/scripts/content-seal.sh why=--mark seals the shard through content-seal.sh; its logged parent is a start of wait-for-deliverable.sh

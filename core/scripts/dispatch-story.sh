@@ -26,6 +26,7 @@
 #
 # exit 0 dispatched (the brief follows the `BRIEF:` line); 2 refused for auth, usage or a probe error, nothing created past
 # the failing step; 3 capacity refused by the declared admission probe, nothing created.
+dss_main() {
 set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 refuse() { printf 'dispatch-story.sh: %s\n' "$*" >&2; exit 2; }
@@ -96,3 +97,6 @@ Never run \`git stash\` or \`git stash pop\` inside this worktree; for a before/
 Work only story ${NAME}; never claim another from a task list. Finished early: SendMessage to "main" and go idle.
 Read at most 15 files before the first code write; commit signatures and file structure before filling bodies.
 EOF
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+dss_main "$@"

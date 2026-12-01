@@ -1,15 +1,5 @@
-# snapshot-edit-deny's cells. Every start of the hook is one end-to-end cell, tagged at its start by drive()
-# (FXCELL=<tag>.<unit>). A PreToolUse hook IS its wiring -- a stdin payload, an exit code and a decision on stdout --
-# so no sourced call reproduces it.
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.edit why=an Edit of the snapshot is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.write why=a Write of the snapshot is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.multi why=a MultiEdit of the snapshot is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.nbedit why=a NotebookEdit naming the snapshot in notebook_path is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.statedir why=a snapshot outside _bmad-output is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.bare why=the bare relative snapshot path is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.case why=a case variant of the snapshot is denied
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.hist why=the history file passes
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.bak why=a .bak copy passes
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.notes why=another directory's notes.md passes
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.xpipe why=xpipeline-snapshot.md passes
-e2e core/hooks/ai-dlc-snapshot-edit-deny.sh ship.nbfile why=a NotebookEdit carrying file_path passes
+# snapshot-edit-deny's cells. Every unit is one in-process pass of the hook (sned_main through inproc_run); the hook is
+# started as a program only for one cli cell per distinct CLI outcome, a deny and a pass, each compared byte for byte
+# with the in-process answer on the same payload.
+cli core/hooks/ai-dlc-snapshot-edit-deny.sh cli.edit
+cli core/hooks/ai-dlc-snapshot-edit-deny.sh cli.hist

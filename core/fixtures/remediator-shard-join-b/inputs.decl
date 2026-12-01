@@ -20,6 +20,7 @@ core/schemas/provenance-block.json
 !core/scripts/content-seal.sh
 # EC37 closes its parts with the real --mark, resolved beside the join.
 !core/scripts/wait-for-deliverable.sh
+!core/scripts/gen-round-briefs.sh
 core/team-roles/remediator.md
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/mutant.sh

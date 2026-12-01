@@ -37,6 +37,7 @@
 # here but held with the adjudicator pending an operator decision. Check 3 stays judgment by operator ruling (its
 # weakening clause is semantic). Check 19 is Gate 2 only and SKIPS at gate 3, so no adjudicator judges it there (operator
 # ruling); 19m decides its map half: a FAIL-only companion that SKIPs where no map can be read.
+vg3_main() {
 set -u
 
 check="${1:-}"; shift || true
@@ -52,10 +53,10 @@ while [ $# -gt 0 ]; do
     --sprint) a_sprint="${2:-}"; shift 2 ;;
     --lead-root) lead_root="${2:-}"; shift 2 ;;
     --review) a_review="${2:-}"; shift 2 ;;
-    *) echo "usage: $0 <4|7|8|10> (--plan <plan> | --story-file <p> --base <sha> --sha <sha>) [--root <repo>] [--sprint <N> --lead-root <dir>] | $0 19m --review <file|none|multi-index> | $0 7-reads --story-file <p> --base <pin> --sha <head> [--root <repo>]" >&2; exit 2 ;;
+    *) echo "usage: ${BASH_SOURCE[0]} <4|7|8|10> (--plan <plan> | --story-file <p> --base <sha> --sha <sha>) [--root <repo>] [--sprint <N> --lead-root <dir>] | ${BASH_SOURCE[0]} 19m --review <file|none|multi-index> | ${BASH_SOURCE[0]} 7-reads --story-file <p> --base <pin> --sha <head> [--root <repo>]" >&2; exit 2 ;;
   esac
 done
-case "$check" in 4|7|7-reads|8|10|19m) ;; *) echo "usage: $0 <4|7|7-reads|8|10|19m> ..." >&2; exit 2 ;; esac
+case "$check" in 4|7|7-reads|8|10|19m) ;; *) echo "usage: ${BASH_SOURCE[0]} <4|7|7-reads|8|10|19m> ..." >&2; exit 2 ;; esac
 
 verdict() { # <PASS|FAIL|SKIP> <examined> <message> [<SKIP reason token | FAIL evidence path:line>]
   # GATE-ARM protocol: evidence is path:line (FAIL) or reason=<tok> (SKIP); only a PASS needs examined > 0.
@@ -337,3 +338,6 @@ case "$check" in
   verdict FAIL "$ns" "schema/API files touched ($(head -3 "$tmp/sch" | tr '\n' ' ')) with no field-by-field verification evidence"
   ;;
 esac
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+vg3_main "$@"

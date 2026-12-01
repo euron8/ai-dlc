@@ -1819,6 +1819,22 @@ fi
 # FAIL-OPEN: an awk failure prints nothing, which is neither a deny nor a ledger field.
 dg_mark_scan() {
   LC_ALL=C awk '
+function seat_tail(m,   q, t) {
+  q = substr(m, 1, 1)
+  if (length(m) > 1 && q == substr(m, length(m), 1) && (q == "\"" || q == "\047")) m = substr(m, 2, length(m) - 2)
+  if (!match(m, /(^|\/)party-mode\/s[0-9]+\/[^\/]+$/)) return 0
+  t = substr(m, RSTART); sub(/^\//, "", t); sub(/^party-mode\/s/, "", t)
+  ST_N = t; sub(/\/.*/, "", ST_N); ST_B = t; sub(/^[0-9]+\//, "", ST_B)
+  return 1
+}
+function seat_parse(b,   s) {
+  s = b; sub(/[.]md$/, "", s)
+  if (match(s, /-cross(-[0-9]+)?$/)) { PO = "cross"; s = substr(s, 1, RSTART - 1) }
+  else if (match(s, /-[0-9]+$/)) { PO = substr(s, RSTART + 1) + 0; s = substr(s, 1, RSTART - 1) }
+  else return 0
+  if (!match(s, /-[^-]+$/) || RSTART == 1) return 0
+  PS = substr(s, RSTART + 1); PT = substr(s, 1, RSTART - 1); return 1
+}
     BEGIN { W = "wait-for-deliverable.sh"; trig = 0; good = 0; den = 0 }
     den { next }
     {
@@ -1860,7 +1876,7 @@ dg_mark_scan() {
       }
     }
     END { if (trig == 1) { u = mt; while (match(u, "party-mode/s[0-9]+/[^[:space:]\"\047]+")) { f[1] = substr(u, RSTART, RLENGTH); u = substr(u, RSTART + RLENGTH) } } }
-    END { if (!den && good > 0 && good == trig) { if (trig == 1 && f[1] !~ /</) print "rendered\t" f[1]; else print "rendered" } }'
+    END { if (!den && good > 0 && good == trig) { if (trig == 1 && f[1] !~ /</) { tl = seat_tail(f[1]); print "rendered\t" f[1]; print "seat\t" (tl ? ST_N : "-") "\t" (tl && seat_parse(ST_B) ? PS : "-") } else print "rendered" } }'
 }
 # THE SEAT FILE: when exactly ONE invocation triggered and it is well formed, `rendered` carries a
 # tab and that invocation's seat file, and the row records it as `mark_file`. Several invocations
@@ -1880,12 +1896,17 @@ dg_mark_scan() {
 # tail alone. Taken by parameter expansion and one awk match loop, so the field costs no fork.
 SPAWN_MARK=""
 SPAWN_MARK_FILE=""
+DG_SEAT_N=""
+DG_SEAT_R=""
 DG_MARK_OUT="$(printf '%s\n' "$PROMPT_X" | dg_mark_scan 2>/dev/null || true)"
 case "$(printf '%s\n' "$DG_MARK_OUT" | sed -n 1p)" in
   deny)
     dg_deny "AI/DLC dispatch guard: refused a dispatch whose brief tells the teammate to run a \`--mark\` that wait-for-deliverable.sh will refuse after the work is done: the last field must be findings=<n> (got '$(printf '%s\n' "$DG_MARK_OUT" | sed -n 2p)'). The line: $(printf '%s\n' "$DG_MARK_OUT" | sed -n 4p) -- Re-dispatch with the line rendered as: $(printf '%s\n' "$DG_MARK_OUT" | sed -n 3p) -- the grammar is <lead engine>/wait-for-deliverable.sh --mark <file> <step> <role> <shard> findings=<n>, with <n> the number of findings in the file (0 when it carries none). Any other count goes in the deliverable, not on the marker line." ;;
   rendered*) SPAWN_MARK=rendered
-    case "$DG_MARK_OUT" in "rendered"$'\t'?*) SPAWN_MARK_FILE="${DG_MARK_OUT#*$'\t'}" ;; esac ;;
+    case "$DG_MARK_OUT" in "rendered"$'\t'?*)
+      DG_L1="${DG_MARK_OUT%%$'\n'*}"; SPAWN_MARK_FILE="${DG_L1#*$'\t'}"
+      DG_L2="${DG_MARK_OUT#*$'\n'}"; DG_L2="${DG_L2#seat$'\t'}"
+      DG_SEAT_N="${DG_L2%%$'\t'*}"; DG_SEAT_R="${DG_L2##*$'\t'}" ;; esac ;;
 esac
 
 # THE PARTY SEAT DENY (see THE PARTY SEAT DENY in the CONTRACT header). Bash pattern matching only:
@@ -1894,12 +1915,22 @@ case "$PROMPT_X" in
   *party-mode/s*)
     DG_PS=on
     case "$ROLE" in ""|*-*) DG_PS="" ;; esac
-    [ -z "$SPAWN_MARK_FILE" ] || DG_PS=""
-    case "${SPAWN_SHARD:-}" in [0-9]*/[0-9]*" "*|cross/[0-9]*" "*) DG_PS="" ;; esac
     case "$PROMPT" in "Brief:"*|*$'\n'"Brief:"*) [ "${#PROMPT_X}" -gt "${#PROMPT}" ] || DG_PS="" ;; esac
     DG_PS_RE="party-mode/s[0-9]+/[^/[:space:]\"'\`]+-${ROLE}-([0-9]+|cross(-[0-9]+)?)\\.md"
     if [ -n "$DG_PS" ] && [[ $PROMPT_X =~ $DG_PS_RE ]]; then
-      dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch, because its prompt names the party seat file ${BASH_REMATCH[0]} and its spawn-ledger row would carry neither a \`mark_file\` naming that seat (no well-formed \`wait-for-deliverable.sh --mark\` line) nor a \`shard: <i>/<K>\` or \`shard: cross/<K>\` value (recorded: ${SPAWN_SHARD:-null}). The party join (join-remediator-shards.sh) refuses a seat file whose row carries neither, so this seat would be refused by the party join after the repair runs. Nothing was launched. Re-dispatch the seat with \`role: ${ROLE}\` plus a \`Brief: <path>\` line naming a brief under _bmad-output/planning-artifacts/ that carries its \`<lead engine>/wait-for-deliverable.sh --mark <seat file> <step> ${ROLE} <shard> findings=<n>\` line and a \`shard: <i>/<K> <part-key>\` line (the one cross seat: \`shard: cross/<K> g1/1 <ordinals>\`), as \`gen-round-briefs.sh --round party\` writes them."
+      # THE ACCEPTANCE IS THE JOIN'S OWN SPLIT (seat_tail and seat_parse, bound to the join's copies by I56b): a
+      # mark_file with a seat tail clears the deny only when it names a seat of THIS role and, when the sprint is
+      # known, of this sprint (string compare); a mark_file with no tail clears nothing by itself, and only a valid
+      # shard clears it. A valid shard never clears a wrong-role or wrong-sprint tail.
+      DG_PS_OK=""
+      case "${DG_SEAT_N:--}" in
+        -) case "${SPAWN_SHARD:-}" in [0-9]*/[0-9]*" "*|cross/[0-9]*" "*) DG_PS_OK=1 ;; esac ;;
+        *) if [ "$DG_SEAT_R" = "$ROLE" ] && { [ -z "${SPAWN_SPRINT:-}" ] || [ "$DG_SEAT_N" = "$SPAWN_SPRINT" ]; }; then DG_PS_OK=1; fi ;;
+      esac
+      [ -z "$DG_PS_OK" ] || DG_PS=""
+    fi
+    if [ -n "$DG_PS" ] && [[ $PROMPT_X =~ $DG_PS_RE ]]; then
+      dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch, because its prompt names the party seat file ${BASH_REMATCH[0]} and its spawn-ledger row would carry neither a \`mark_file\` naming a seat of this role and sprint (recorded: ${SPAWN_MARK_FILE:-none}; no well-formed \`wait-for-deliverable.sh --mark\` line) nor a \`shard: <i>/<K>\` or \`shard: cross/<K>\` value (recorded: ${SPAWN_SHARD:-null}). The party join (join-remediator-shards.sh) refuses a seat file whose row carries neither, so this seat would be refused by the party join after the repair runs. Nothing was launched. Re-dispatch the seat with \`role: ${ROLE}\` plus a \`Brief: <path>\` line naming a brief under _bmad-output/planning-artifacts/ that carries its \`<lead engine>/wait-for-deliverable.sh --mark <seat file> <step> ${ROLE} <shard> findings=<n>\` line and a \`shard: <i>/<K> <part-key>\` line (the one cross seat: \`shard: cross/<K> g1/1 <ordinals>\`), as \`gen-round-briefs.sh --round party\` writes them."
     fi ;;
 esac
 

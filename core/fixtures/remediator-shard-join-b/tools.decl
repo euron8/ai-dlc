@@ -21,6 +21,8 @@ md5
 mkdir
 mktemp
 mv
+paste
+ps
 rm
 rmdir
 seq

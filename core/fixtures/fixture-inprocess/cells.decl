@@ -1,10 +1,10 @@
-# fixture-inprocess's in-process cells (BL-879). Every start of the validator is one end-to-end cell, tagged at its
-# start by drive() (FXCELL=<tag>). The validator IS the subject end to end: its gate, --derive and --complete modes
-# are its exit codes and its written allowlist, which no sourced function call reproduces.
-e2e scripts/validate-fixture-inprocess.sh dirty why=the dirty world's gate run: R, C4, C5 and the near-misses
-e2e scripts/validate-fixture-inprocess.sh clean why=the clean world's gate run: the OK line and the probe's own count
-e2e scripts/validate-fixture-inprocess.sh k why=--complete on a non-empty allowlist
-e2e scripts/validate-fixture-inprocess.sh derive.first why=--derive, first of the two runs the byte comparison needs
-e2e scripts/validate-fixture-inprocess.sh derive why=--derive, second run, compared byte for byte with the first
+# fixture-inprocess's cells (BL-879). Every validator run is an in-process pass of vip_main (drive() in run.sh); the programs
+# run only in these cli twins, one per distinct CLI outcome: the gate failing (exit 1), the gate passing (exit 0),
+# --complete refusing a non-empty allowlist (exit 1) and --derive writing the allowlist (exit 0), each compared byte for
+# byte (stdout, stderr, exit; --derive also the written file) with the in-process answer on the same world.
+cli scripts/validate-fixture-inprocess.sh cli-dirty
+cli scripts/validate-fixture-inprocess.sh cli-clean
+cli scripts/validate-fixture-inprocess.sh cli-k
+cli scripts/validate-fixture-inprocess.sh cli-derive
 # The validator starts the judge for --static-join and --b2-census, once each per run.
 nested scripts/validate-fixture-inprocess.sh scripts/validate-fixture-invocations.sh why=the validator reads every fixture through the judge's own parses

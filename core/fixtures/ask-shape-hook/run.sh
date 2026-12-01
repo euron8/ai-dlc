@@ -45,6 +45,18 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _wg=$?
 if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $HOOK" >&2; exit 2; fi
 [ "$_wd$_wg" = 00 ] || { echo "  FAIL $HOOK lacks \`ashape_main() {\` or the column-0 source guard"; echo "ask-shape-hook: FAIL (1 assertion(s))"; exit 1; }
 inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
+# The standing-rulings hook (srh_main) is driven in process too. Pre-wrap gate: a consumer can receive this fixture one pull
+# before the wrapped hook, and sourcing a pre-wrap one would run its whole body in this shell.
+SR=""
+for _c in "$HERE/../../hooks/ai-dlc-standing-rulings.sh" "$HERE/../../../.claude/hooks/ai-dlc-standing-rulings.sh"; do
+  [ -f "$_c" ] && { SR="$(cd "$(dirname "$_c")" && pwd)/ai-dlc-standing-rulings.sh"; break; }
+done
+[ -n "$SR" ] || { echo "FIXTURE ERROR: ai-dlc-standing-rulings.sh not found in either layout" >&2; exit 2; }
+grep -q '^srh_main() {$' "$SR"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SR"; _wg=$?
+if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $SR" >&2; exit 2; fi
+if [ "$_wd$_wg" != 00 ]; then echo "SKIP: $SR is not yet wrapped (srh_main and the source guard); the fixture ships ahead of its subject"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED $SR"
 WORK="$(mktemp -d)" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 export CLAUDE_PROJECT_DIR="$WORK/proj"; mkdir -p "$CLAUDE_PROJECT_DIR"
@@ -142,21 +154,16 @@ silent "F4 jq absent (PATH=/var/empty) on the payload that denies fails open"
 
 # --- the round trip with the standing-rulings hook (e2e cells of cells.decl) ------------------------------------------
 # The deny the standing-rulings hook prints prescribes a re-ask carrying `not SR-<n>: <reason>`; that re-ask must then pass BOTH
-# hooks. The reader is a stub under a scratch root (the record is not this fixture's subject); the SR hook is started as a program.
-SR=""
-for _c in "$HERE/../../hooks/ai-dlc-standing-rulings.sh" "$HERE/../../../.claude/hooks/ai-dlc-standing-rulings.sh"; do
-  [ -f "$_c" ] && { SR="$(cd "$(dirname "$_c")" && pwd)/$(basename "$_c")"; break; }
-done
-[ -n "$SR" ] || { echo "FIXTURE ERROR: ai-dlc-standing-rulings.sh not found in either layout" >&2; exit 2; }
-echo "HERMETIC-CONSUMED $SR"
+# hooks. The reader is a stub under a scratch root (the record is not this fixture's subject; the hook still starts it as a
+# child); the SR hook is driven in process (srh_main), one in-process pass of it, logged under its own path.
 SRROOT="$WORK/srroot"; mkdir -p "$SRROOT/core/scripts"
 cat > "$SRROOT/core/scripts/standing-rulings.sh" <<'EOS'
 #!/usr/bin/env bash
 [ "${1:-}" = lookup ] && [ "${2:-}" = "Delete 3/5" ] || exit 1
 printf '### SR-7\n- ruling: delete the stale rows\n- scope: x\n- status: active\n- source: s1\n- match: Delete 3/5\n'
 EOS
-srcall() { # <cell id> <payload> -> SROUT, SRRC
-  SROUT="$(printf '%s' "$2" | FXCELL="$1" AI_DLC_PROJECT_ROOT="$SRROOT" bash "$SR" 2>/dev/null)"; SRRC=$?
+srcall() { # <cell id> <payload> -> SROUT, SRRC (in process; INPROC_LOADED is empty in the subshell so the copy is sourced there and logged as this hook's pass)
+  SROUT="$(printf '%s' "$2" | ( INPROC_LOADED=""; AI_DLC_PROJECT_ROOT="$SRROOT" inproc_run "$SR" srh_main ) 2>/dev/null)"; SRRC=$?
 }
 mkp() { jq -nc --argjson qs "[$1]" '{tool_name:"AskUserQuestion", tool_input:{questions:$qs}}'; }
 srcall sr-deny "$(mkp "$(q 'Delete 3/5' "delete? $LOC" 'Yes (Recommended)' 'No')")"
@@ -189,6 +196,13 @@ else bad "RT4 control: expected SR allow + ask-shape deny (SR=$SRA decision=$(de
 
 # --- the cli cells (cells.decl): the hook started as a PROGRAM once per distinct outcome ---------------------------
 EQ="$WORK/eq"; mkdir -p "$EQ"
+eqs() { # <id> <payload>: the standing-rulings hook, in process and as a program, on the stub reader
+  local id="$1"
+  printf '%s' "$2" > "$EQ/$id.in"
+  ( INPROC_LOADED=""; AI_DLC_PROJECT_ROOT="$SRROOT" inproc_run "$SR" srh_main ) < "$EQ/$id.in" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  FXCELL="$id" AI_DLC_PROJECT_ROOT="$SRROOT" bash "$SR" < "$EQ/$id.in" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
+  cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
+}
 eqv() { # <id> <payload>
   local id="$1"
   printf '%s' "$2" > "$EQ/$id.in"
@@ -209,4 +223,14 @@ else bad "cli-silent: the program and the in-process call differ, or it printed"
 if ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-silent.cl.out" && ! cmp -s "$EQ/cli-warn.cl.out" "$EQ/cli-silent.cl.out"; then
   ok "cli cells discriminate: deny, warn and silent give three different outputs"
 else bad "cli cells do not discriminate"; fi
+SRQ="$(q 'Delete 3/5' "delete? $LOC" 'Yes (Recommended)' 'No')"
+if eqs cli-sr-deny "$(mkp "$SRQ")" && [ "$(jq -r '.hookSpecificOutput.permissionDecision' "$EQ/cli-sr-deny.cl.out")" = deny ]; then
+  ok "cli-sr-deny: the standing-rulings program denies exactly as the in-process call does (stdout, stderr, exit)"
+else bad "cli-sr-deny: the program and the in-process call differ, or no deny"; fi
+SRQ="$(q 'Delete 3/5' "delete? not SR-7: the ruling does not decide this $LOC" 'Yes (Recommended)' 'No')"
+if eqs cli-sr-pass "$(mkp "$SRQ")" && [ ! -s "$EQ/cli-sr-pass.cl.out" ] && [ "$(cat "$EQ/cli-sr-pass.cl.rc")" = 0 ]; then
+  ok "cli-sr-pass: the standing-rulings program is silent exactly as the in-process call is"
+else bad "cli-sr-pass: the program and the in-process call differ, or it printed"; fi
+if ! cmp -s "$EQ/cli-sr-deny.cl.out" "$EQ/cli-sr-pass.cl.out"; then ok "cli-sr cells discriminate: a deny and a pass give different outputs"
+else bad "cli-sr cells do not discriminate"; fi
 report_end ask-shape-hook

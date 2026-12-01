@@ -89,6 +89,8 @@ pr_check() { # pr_check <file> <entry>
 }
 pr_check "${POSTCOMPACT:-}" hpcm_main
 pr_check "$VAL" vrab_main
+pr_check "$HOOK" hrec_main
+pr_check "${GATE:-}" hrcg_main
 if [ -n "$_pr_pre" ]; then echo "SKIP: postcompact-rulebook-recovery:$_pr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 skip() { # skip <what> <why> — tolerated only where the subject legitimately has not arrived
   if [ "${IS_DIST:-0}" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
@@ -118,14 +120,31 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
   _hr_f="$1"; _hr_p="$2"; shift 2
   # `hash -r`: a shim PATH given for this call (the sed and sleep shims) must win over a command this
   # script already looked up, exactly as it does in a fresh bash that has looked up nothing.
-  # The postcompact hook is wrapped: its entry hpcm_main is called after the source, paired with fx_inproc. The
-  # recovery hook and the gate are unwrapped whole scripts, sourced (each source is one pass).
-  case "$_hr_f" in
-    */ai-dlc-postcompact.sh)
-      ( set +u +e +o pipefail; hash -r; CLAUDE_PROJECT_DIR="$_hr_p"; export CLAUDE_PROJECT_DIR; fx_inproc "$_hr_f"; . "$_hr_f" && hpcm_main "$@" ) ;;
-    *)
-      ( set +u +e +o pipefail; hash -r; CLAUDE_PROJECT_DIR="$_hr_p"; export CLAUDE_PROJECT_DIR; [[ "$_hr_f" != */core/hooks/* ]] || fx_inproc "$_hr_f"; . "$_hr_f" "$@" ) ;;
-  esac
+  # The postcompact hook, the recovery hook and the gate are wrapped: each entry (hpcm_main, hrec_main, hrcg_main) is
+  # called after the source, paired with the fx_inproc on the line before it (a copy outside core/hooks logs no pass: FXCOUNT_LOG is emptied for that one line); ai-dlc-handoff-entry.sh is an unwrapped whole script, sourced
+  # with no entry. Each source names its subject's basename literally (the directory is the caller's), so P2 reads it.
+  ( set +u +e +o pipefail; hash -r; CLAUDE_PROJECT_DIR="$_hr_p"; export CLAUDE_PROJECT_DIR
+    case "$_hr_f" in
+      */ai-dlc-postcompact.sh)
+        fx_inproc "$_hr_f"
+        . "${_hr_f%/*}/ai-dlc-postcompact.sh" && hpcm_main "$@" ;;
+      */ai-dlc-recover-gate.sh)
+        _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        fx_inproc "$_hr_f"
+        . "${_hr_f%/*}/ai-dlc-recover-gate.sh" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && hrcg_main "$@" ;;
+      */ai-dlc-handoff-entry.sh)
+        _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        fx_inproc "$_hr_f"; [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"
+        . "${_hr_f%/*}/ai-dlc-handoff-entry.sh" "$@" ;;
+      */ai-dlc-recover.sh)
+        _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        fx_inproc "$_hr_f"
+        . "${_hr_f%/*}/ai-dlc-recover.sh" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && hrec_main "$@" ;;
+      *) # any other recovery-hook copy (the legacy producer): the source names no literal basename, so it takes its own pairing
+        _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        fx_inproc "$_hr_f"
+        . "$_hr_f" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && hrec_main "$@" ;;
+    esac )
 }
 val_run() { # val_run [args...] -- the budget validator, in process; stdout, stderr and the exit are its own
   ( set +u +e +o pipefail; hash -r; fx_inproc "$VAL" && . "$VAL" && vrab_main "$@" )
@@ -3141,7 +3160,7 @@ EQ_CELL=""
 # live position bullets (no mandate path, step_file_resolved=0).
 _ew_pass="$(posproj eqp "$POS_LIVE")"; _ew_ref="$(posproj eqr '- **Current step file:** stale.md' "$POS_LIVE")"
 _a="$(cp_world "$_ew_pass")"; _b="$(cp_world "$_ew_pass")"; _c="$(cp_world "$_ew_ref")"; _d="$(cp_world "$_ew_ref")"
-_rp_cli="$(EQ_CELL=e2e-rec-pass eq_rec "$_a" cli)"; _rp_in="$(eq_rec "$_b" inproc)"; _rr_cli="$(EQ_CELL=e2e-rec-refuse eq_rec "$_c" cli)"; _rr_in="$(eq_rec "$_d" inproc)"
+_rp_cli="$(EQ_CELL=cli-rec-pass eq_rec "$_a" cli)"; _rp_in="$(eq_rec "$_b" inproc)"; _rr_cli="$(EQ_CELL=cli-rec-refuse eq_rec "$_c" cli)"; _rr_in="$(eq_rec "$_d" inproc)"
 if [ "$_rp_cli" = "$_rr_cli" ] || ! grep -q '^step_file_resolved=1$' <<<"$_rp_cli" || ! grep -q '^step_file_resolved=0$' <<<"$_rr_cli"; then
   bad "EQUIVALENCE: recover -- the passing and refusing inputs did not separate under the CLI (resolved=1 vs 0), so the comparison below measures nothing"
 else
@@ -3154,8 +3173,8 @@ if [ -n "${GATE:-}" ] && command -v jq >/dev/null 2>&1; then
   # payload is the same call in every copy (an absolute path would name the template, not the copy).
   _ew="$(armed_proj "$HOOK" architecture.md flat)"
   _jd="$(jcall Edit decoy.md)"; _ja="$(jfull _bmad-output/pipeline-snapshot.md)"
-  _gd_cli="$(EQ_CELL=e2e-gate-deny eq_gate "$(cp_world "$_ew")" cli "$_jd")"; _gd_in="$(eq_gate "$(cp_world "$_ew")" inproc "$_jd")"
-  _ga_cli="$(EQ_CELL=e2e-gate-allow eq_gate "$(cp_world "$_ew")" cli "$_ja")"; _ga_in="$(eq_gate "$(cp_world "$_ew")" inproc "$_ja")"
+  _gd_cli="$(EQ_CELL=cli-gate-deny eq_gate "$(cp_world "$_ew")" cli "$_jd")"; _gd_in="$(eq_gate "$(cp_world "$_ew")" inproc "$_jd")"
+  _ga_cli="$(EQ_CELL=cli-gate-allow eq_gate "$(cp_world "$_ew")" cli "$_ja")"; _ga_in="$(eq_gate "$(cp_world "$_ew")" inproc "$_ja")"
   if [ "$_gd_cli" = "$_ga_cli" ] || ! grep -q '"permissionDecision": *"deny"' <<<"$_gd_cli" || ! grep -q 'progress=step$' <<<"$_ga_cli"; then
     bad "EQUIVALENCE: gate -- the deny and the allow did not separate under the CLI, so the comparison below measures nothing"
   else
@@ -3186,7 +3205,7 @@ if [ -n "${POSTCOMPACT:-}" ] && grep -qF 'printf '"'"'session_id=%s' "$HOOK"; th
   }
   _sa="$(cp_world "$_ew")"; _sb="$(cp_world "$_ew")"; _sc="$(cp_world "$_ew")"; _sd2="$(cp_world "$_ew")"
   _js="$(printf '{"source":"compact","session_id":"S-U","transcript_path":"%s/tU.jsonl"}' "$_sa")"
-  _rs_cli="$(EQ_CELL=e2e-rec-silent eq_silent "$_sa" cli "$HOOK" "$_js")"
+  _rs_cli="$(EQ_CELL=cli-rec-silent eq_silent "$_sa" cli "$HOOK" "$_js")"
   _js="$(printf '{"source":"compact","session_id":"S-U","transcript_path":"%s/tU.jsonl"}' "$_sb")"
   _rs_in="$(eq_silent "$_sb" inproc "$HOOK" "$_js")"
   _js="$(printf '{"trigger":"auto","session_id":"S-U","transcript_path":"%s/tU.jsonl","compact_summary":"seeded"}' "$_sc")"

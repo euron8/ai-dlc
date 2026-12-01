@@ -4,9 +4,9 @@
 # leave, and the re-opening `record` once per lvback.
 # 22 -> 25: the MARK-LINE arms start render-brief.sh three times (cells cli-rb-jsonl, cli-rb-json, cli-rb-md).
 # 28 -> 24 (BL-878 item 7): render-brief.sh's six seed shapes run in process (rbf_f); its starts are the two cli cells.
-24 *
+23 *
 2 core/scripts/validate-gate-adjudication.sh
-3 core/scripts/validate-spawn-ledger.sh
+2 core/scripts/validate-spawn-ledger.sh
 0 core/scripts/merge-adversarial-shards.sh
 2 core/scripts/render-brief.sh
 # The checkpoint script runs only as a copy installed into each world, never at its sandbox path.
@@ -14,8 +14,8 @@
 3 core/hooks/ai-dlc-dispatch-guard.sh
 # BL-1186 (stack build, 0.1296.0): E3's dispatch-guard 1/1 brief cells: 395 -> 398. Measured by the counted seed on the stacked commit.
 # 274-F (BL-1175 8a): party-seat deny cells: 398 -> 407, set from a counted run on 20972cccf+F.
-407 inproc:core/hooks/ai-dlc-dispatch-guard.sh
-17 inproc:core/scripts/validate-spawn-ledger.sh
+414 inproc:core/hooks/ai-dlc-dispatch-guard.sh
+18 inproc:core/scripts/validate-spawn-ledger.sh
 2 inproc:core/scripts/validate-gate-adjudication.sh
 6 inproc:core/scripts/merge-adversarial-shards.sh
 # six seed shapes plus the two cli cells' in-process twins

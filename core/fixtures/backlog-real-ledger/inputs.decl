@@ -13,3 +13,6 @@ core/skills/ai-dlc-update/reconcile/consumer-read.sh
 scripts/backlog-receipt-lib.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/mutant.sh
+# The in-process cells and their twins: cells.decl, and inproc.sh (inproc_run), sourced here.
+core/fixtures/backlog-real-ledger/cells.decl
+core/fixtures/lib/inproc.sh

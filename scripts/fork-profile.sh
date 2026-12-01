@@ -33,12 +33,14 @@
 #        --stable   accepted and ignored. It once re-profiled until a total repeated; one reading
 #                   is now exact, and MARKERS beside TRACELINES is the check (see THE CORPUS).
 # Exit:  0 = profiled, 1 = a self-probe failed, 2 = usage or environment.
+# fp_main is the whole command-line body: sourcing this file defines it and returns at the guard below; running it calls it.
+fp_main() {
 set -uo pipefail
 
 TARGET=""
 SECTION=all
 DUMP=""
-USAGE="usage: $(basename "$0") [--target <script>] [--section total|by-line|by-arm|all] [--stable] [--dump <dir>] [--probe-only]"
+USAGE="usage: $(basename "${BASH_SOURCE[0]}") [--target <script>] [--section total|by-line|by-arm|all] [--stable] [--dump <dir>] [--probe-only]"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --target)  TARGET="${2:-}"; shift 2 || exit 2 ;;
@@ -55,10 +57,10 @@ esac
 
 # ROOT BY WALKING UP FOR A MARKER, never by counting `..` hops, so this answers identically
 # from the repo root, from a subdirectory, and from a sandbox that copied it.
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 while [ ! -f "$ROOT/VERSION" ] && [ "$ROOT" != "/" ]; do ROOT="$(dirname "$ROOT")"; done
 if [ ! -f "$ROOT/VERSION" ]; then
-  echo "fork-profile: no VERSION marker above $(dirname "$0") -- cannot locate the repo root." >&2
+  echo "fork-profile: no VERSION marker above $(dirname "${BASH_SOURCE[0]}") -- cannot locate the repo root." >&2
   exit 2
 fi
 [ -n "$TARGET" ] || TARGET="$ROOT/scripts/validate-enforcement-map.sh"
@@ -493,3 +495,6 @@ case "$SECTION" in
     ;;
 esac
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+fp_main "$@"

@@ -162,6 +162,86 @@ trap 'rm -rf "$T"' EXIT
 # /var against /private/var split would turn JOIN's allow cell into a deny.
 T="$(cd "$T" && pwd -P)" || { echo "FIXTURE BROKEN: the scratch dir has no physical path" >&2; exit 2; }
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# The subject runs IN PROCESS (gtrun: inproc_run of gtr_main). A copy that predates the wrap carries neither its
+# `gtr_main() {` line nor the column-0 source guard and SKIPs; exactly one half is FIXTURE BROKEN.
+grep -qxF 'gtr_main() {' "$GT"; _gtd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$GT"; _gtg=$?
+{ [ "$_gtd" -le 1 ] && [ "$_gtg" -le 1 ]; } || { echo "FIXTURE BROKEN: cannot read $GT (grep exit $_gtd/$_gtg)" >&2; exit 2; }
+case "$_gtd$_gtg" in
+  11) echo "SKIP: gate-transition: $GT predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  00) : ;;
+  *) echo "FIXTURE BROKEN: $GT carries one half of the in-process wrap (gtr_main line, column-0 source guard; grep exits $_gtd$_gtg)" >&2; exit 2 ;;
+esac
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# --- IN PROCESS (BL-878 item 7, validators and readers): validate-gate-adjudication.sh, validate-gate-manifest.sh,
+# validate-gate3-tables.sh, sprint-integration-check.sh, sprint-status.sh, validate-handoff-evidence.sh and merge-review-shards.sh
+# are asked through inproc_run of their entry function (a pass of no bash). The pre-wrap SKIP below holds a consumer that receives this
+# fixture one pull before those subjects: each carries its `<p>_main() {` line and its column-0 source guard, or neither.
+# One command-line cell per distinct CLI outcome stays (cells.decl `cli`): ip_pass runs the subject both ways, and the
+# `CLI` block before report_end compares stdout, stderr and exit status of the two separately. ip_pass is also called
+# from inside subshells, so it writes each verdict to $IPV and the block reads the files.
+_ip_pre=""
+ip_halves() { # ip_halves <script> <entry>: neither half joins _ip_pre; exactly one half is FIXTURE BROKEN
+  local _ip_f="$SCR/$1" _ip_d=0 _ip_g=0
+  grep -qxF "$2() {" "$_ip_f"; _ip_x=$?
+  [ "$_ip_x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $_ip_f (grep exit $_ip_x)" >&2; exit 2; }
+  [ "$_ip_x" -ne 0 ] || _ip_d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$_ip_f"; _ip_x=$?
+  [ "$_ip_x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $_ip_f (grep exit $_ip_x)" >&2; exit 2; }
+  [ "$_ip_x" -ne 0 ] || _ip_g=1
+  case "$_ip_d$_ip_g" in
+    11) : ;;
+    00) _ip_pre="$_ip_pre $1" ;;
+    *) echo "FIXTURE BROKEN: $_ip_f carries one half of the in-process wrap ($2() line, column-0 source guard: $_ip_d$_ip_g)" >&2; exit 2 ;;
+  esac
+}
+ip_halves validate-gate-adjudication.sh vga_main
+ip_halves validate-gate-manifest.sh vgm_main
+ip_halves validate-gate3-tables.sh vg3_main
+ip_halves sprint-integration-check.sh sic_main
+ip_halves sprint-status.sh ss_main
+ip_halves validate-handoff-evidence.sh he_main
+ip_halves merge-review-shards.sh mrs_main
+[ -z "$_ip_pre" ] || { echo "SKIP: gate-transition: predates the in-process wrap of:$_ip_pre"; fx_skip_exit "$HERE"; }
+# JOIN asks the dispatch guard in process (gdg_pass: dg_main). A guard that predates its wrap carries neither its `dg_main() {`
+# line nor the column-0 source guard and SKIPs; exactly one half is FIXTURE BROKEN.
+grep -qxF 'dg_main() {' "$HOOK"; _dgd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _dgg=$?
+{ [ "$_dgd" -le 1 ] && [ "$_dgg" -le 1 ]; } || { echo "FIXTURE BROKEN: cannot read $HOOK (grep exit $_dgd/$_dgg)" >&2; exit 2; }
+case "$_dgd$_dgg" in
+  00) : ;;
+  11) echo "SKIP: gate-transition: $HOOK predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) echo "FIXTURE BROKEN: $HOOK carries one half of the in-process wrap (dg_main() line, column-0 source guard; grep exits $_dgd$_dgg)" >&2; exit 2 ;;
+esac
+IPV="$T/ipv"; mkdir -p "$IPV"
+# ip_mark <subject path>: in a pass's own subshell, the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS PARENT")
+# for a subject whose pass starts counted children (validate-gate3-tables.sh starts sprint-status.sh; merge-review-shards.sh starts
+# gate-transition.sh): the nested rows of cells.decl cover them through it. The judge's marker-row equality asks every pass of such a subject
+# to carry one, and n7_run marks its own. The id comes from a counter file, since a pass may run in a $( ).
+: > "$IPV.dpn"
+ip_mark() {
+  local _n
+  case "${1##*/}" in validate-gate3-tables.sh|merge-review-shards.sh) ;; *) return 0 ;; esac
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  _n="$(wc -l < "$IPV.dpn" | tr -d ' ')"; echo x >> "$IPV.dpn"
+  printf '#inproc\t%s\t\t%s\t%s\n' "ipp$$.$_n" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="ipp$$.$_n"
+}
+# ip_pass <cell> <cli 1|0> <out> <err> <subject> <entry> [args...]: one in-process pass, stdin /dev/null; its status is the return.
+# With cli 1 the same call is also made as `bash <subject>` tagged FXCELL=<cell> (outputs <out>.cli and <err>.cli), and $IPV/<cell>
+# records whether stdout, stderr and status agree. Both runs inherit the caller's cwd and exported environment.
+ip_pass() {
+  local c="$1" cli="$2" o="$3" e="$4" s="$5" en="$6" rc crc=""; shift 6
+  ( ip_mark "$s"; inproc_run "$s" "$en" "$@" ) > "$o" 2> "$e" < /dev/null; rc=$?
+  if [ "$cli" = 1 ]; then
+    [ -z "${IP_RM:-}" ] || rm -f -- "$IP_RM" # a subject that writes a file answers UNCHANGED over its own result: the command-line run starts from the state the in-process one did
+    FXCELL="$c" bash "$s" "$@" > "$o.cli" 2> "$e.cli" < /dev/null; crc=$?
+    if cmp -s "$o" "$o.cli" && cmp -s "$e" "$e.cli" && [ "$rc" = "$crc" ]; then printf 'same rc=%s out=%s err=%s\n' "$rc" "$(wc -c < "$o" | tr -d ' ')" "$(wc -c < "$e" | tr -d ' ')" > "$IPV/$c"
+    else printf 'DIFF in-process rc=%s cli rc=%s: out %s err %s\n' "$rc" "$crc" "$(cmp -s "$o" "$o.cli" && echo same || echo differs)" "$(cmp -s "$e" "$e.cli" && echo same || echo differs)" > "$IPV/$c"; fi
+  fi
+  return "$rc"
+}
 # world.sh reads WORK, DIR, ok and bad; it defines build_world, gitw and STORY.
 WORK="$T/work"; DIR="$HERE"; mkdir -p "$WORK"
 # shellcheck source=/dev/null
@@ -227,7 +307,8 @@ new_world() {
   P="$L/_bmad-output/implementation-artifacts/s1/gate-transition"
   OPEN="$L/_bmad-output/.gate-checkpoint/OPEN"
   bash "$SCR/gate-checkpoint.sh" --nonce implementation-20260101T000000Z open > /dev/null 2>&1 && [ -s "$OPEN" ] || return 1
-  FXCELL="${HECAP_CELL:-hecap}" bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$WK" > "$WD/cap" 2> /dev/null || return 1
+  _hk=0; [ "${HECAP_CELL:-hecap}" != hecap ] || _hk=1 # the world's frozen sha listing is also the one command-line cell of the capture list
+  ip_pass "${HECAP_CELL:-hecap}" "$_hk" "$WD/cap" "$WD/cap.err" "$SCR/validate-handoff-evidence.sh" he_main -C "$WT" --list-captures "$STORY" "$WK" || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$WK" --exclude-captures "$WD/cap" > "$WD/sa2" 2> /dev/null || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=8 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$WK" --exclude-captures "$WD/cap" > "$WD/sa8" 2> /dev/null
   [ "$?" = 3 ] || return 1
@@ -245,15 +326,39 @@ new_world() {
 }
 shards() { grep -E '^[0-9]+	' "$1" 2> /dev/null; }
 nshards() { local n; n="$(shards "$1" | grep -c .)" || n=0; printf '%s' "$n"; }
-# gtrun <cell> <gt> <tag> <min-files> <refuse|-> <idx> <gate> [extra args] : one start of the subject.
+# gtrun <cell> <gt> <tag> <min-files> <refuse|-> <idx> <gate> [extra args] : one IN-PROCESS pass of the subject (inproc_run of
+# gtr_main on the copy <gt>), its stdout and stderr in $WD/<tag>.out and .err. The pass logs an #inproc parent marker (gt_mark),
+# so the starts it makes (the nested rows of cells.decl) are covered. GTCLI=<cell>:<rc>, set by the caller for one call, adds the
+# command-line start of the same arguments (FXCELL=<cell>): its stdout, stderr and exit are compared with the pass's, each on
+# its own, and its exit must be <rc>; the cell is the one `cli` row of its outcome.
+GTDPN=0
+gt_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.g$GTDPN" "${FXCOUNT_PARENT:-}" "$GTSUBJ" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.g$GTDPN"
+}
 gtrun() {
-  local c="$1" g="$2" t="$3" n="$4" r="$5"; shift 5
+  local c="$1" g="$2" t="$3" n="$4" r="$5" cli="${GTCLI:-}" iprc ccrc; shift 5
+  GTCLI=""
   [ "$r" = - ] && r=""
   cp "$OPEN" "$WD/open.pre" 2> /dev/null || : > "$WD/open.pre"
-  AI_DLC_REVIEW_SHARD_MIN_FILES="$n" GT_FX_REFUSE="$r" FXCELL="$c" bash "$g" "$@" \
-    -C "$WT" --base "$B" --sprint 1 --story-file "$STORY" > "$WD/$t.out" 2> "$WD/$t.err" < /dev/null
+  GTDPN=$((GTDPN + 1)); GTSUBJ="$g"
+  ( gt_mark && AI_DLC_REVIEW_SHARD_MIN_FILES="$n" GT_FX_REFUSE="$r" inproc_run "$g" gtr_main "$@" \
+      -C "$WT" --base "$B" --sprint 1 --story-file "$STORY" ) > "$WD/$t.out" 2> "$WD/$t.err" < /dev/null
   RC=$?
   cmp -s "$OPEN" "$WD/open.pre" && OPEN_SAME=1 || OPEN_SAME=0
+  [ -n "$cli" ] || return 0
+  iprc="$RC"
+  AI_DLC_REVIEW_SHARD_MIN_FILES="$n" GT_FX_REFUSE="$r" FXCELL="${cli%%:*}" bash "$g" "$@" \
+    -C "$WT" --base "$B" --sprint 1 --story-file "$STORY" > "$WD/$t.cli.out" 2> "$WD/$t.cli.err" < /dev/null
+  ccrc=$?
+  if [ "$ccrc" = "${cli##*:}" ] && [ "$iprc" = "$ccrc" ] && { [ -s "$WD/$t.out" ] || [ -s "$WD/$t.err" ]; } \
+    && cmp -s "$WD/$t.out" "$WD/$t.cli.out" && cmp -s "$WD/$t.err" "$WD/$t.cli.err"; then
+    ok "CLI ${cli%%:*}: the command-line start answers as the in-process pass does (exit $ccrc, stdout $(wc -c < "$WD/$t.out" | tr -d ' ') bytes and stderr $(wc -c < "$WD/$t.err" | tr -d ' ') bytes, each byte-equal)"
+  else
+    bad "CLI ${cli%%:*}: exit in-process $iprc, cli $ccrc (want ${cli##*:}); out cmp=$(cmp -s "$WD/$t.out" "$WD/$t.cli.out" && echo eq || echo ne) err cmp=$(cmp -s "$WD/$t.err" "$WD/$t.cli.err" && echo eq || echo ne)"
+  fi
+  RC="$iprc"
 }
 
 # --- the steps: each one start, each sets the verdicts of the arms it decides ----------------
@@ -262,6 +367,28 @@ st_g1() { # gate 1, partitioned: MAP, OPEN12
   V_MAP=0; shards "$P/1-1-g1-p1.plan" > "$WD/g1.shards"
   [ "$RC" = 0 ] && [ -s "$WD/g1.shards" ] && cmp -s "$WD/g1.shards" "$WD/sa2" && V_MAP=1
   V_OPEN=$OPEN_SAME
+}
+# gdg_fresh: unset every unexported variable a fresh bash does not start with, and fresh shell options (the loaded-subject discipline of lib/inproc.sh).
+gdg_fresh() {
+  local _x _v
+  _x=" $(compgen -e) "; _x="${_x//$'\n'/ }"
+  for _v in $(compgen -v); do
+    case "$_x" in *" $_v "*) continue ;; esac
+    case "$_v" in
+      _x|_v|_f|_e|_p|_h) continue ;;
+      BASH|BASH_*|BASHOPTS|BASHPID|COMP_WORDBREAKS|DIRSTACK|EUID|FUNCNAME|GROUPS|HISTCMD|HOSTNAME|HOSTTYPE) continue ;;
+      IFS|LINENO|MACHTYPE|OPTERR|OPTIND|OSTYPE|PIPESTATUS|PPID|PS4|PWD|OLDPWD|RANDOM|SECONDS|SHELL|SHELLOPTS) continue ;;
+      SHLVL|TERM|UID|_) continue ;;
+    esac
+    unset "$_v" 2>/dev/null
+  done
+  OPTIND=1; set +eufx +o pipefail; hash -r
+}
+# gdg_pass <tag> : the guard's dg_main over $WD/<tag>.json as one in-process pass of $GH (stdin the brief's JSON, never the terminal);
+# stdout, stderr in $WD/<tag>.gout and .gerr, the status returned. The project dir is $L, exported before the variable strip.
+gdg_pass() {
+  local _f="$GH" _h="$GH" _t="$1"
+  ( export CLAUDE_PROJECT_DIR="$L"; gdg_fresh; fx_inproc "$_h"; . "$_f" || exit 126; dg_main ) < "$WD/$_t.json" > "$WD/$_t.gout" 2> "$WD/$_t.gerr"
 }
 # guard <tag> [gate-plan line] : one start of the real dispatch guard on a sharded code-reviewer brief for part 1
 # of the gate-1 plan. The brief is written to $WD/<tag>.brief, so two briefs can be diffed. Sets DEC (deny|allow),
@@ -272,7 +399,12 @@ guard() {
     [ -z "${2:-}" ] || printf '%s\n' "$2"
     printf 'Do the work.\n'; } > "$WD/$t.brief"
   jq -nc --rawfile p "$WD/$t.brief" --arg n "gt-join-$t" '{tool_name:"Agent",tool_input:{name:$n,prompt:$p}}' > "$WD/$t.json"
-  o="$(CLAUDE_PROJECT_DIR="$L" FXCELL="$JC-$t" bash "$GH" < "$WD/$t.json" 2> "$WD/$t.gerr")"; GRC=$?
+  gdg_pass "$t"; GRC=$?
+  o="$(cat "$WD/$t.gout")"
+  case "$t" in jok|jsha) # one command-line start per distinct outcome (allow, deny), byte-compared with the in-process pass
+    CLAUDE_PROJECT_DIR="$L" FXCELL="$JC-$t" bash "$GH" < "$WD/$t.json" > "$WD/$t.cli.out" 2> "$WD/$t.cli.err"; o_crc=$?
+    if cmp -s "$WD/$t.gout" "$WD/$t.cli.out" && cmp -s "$WD/$t.gerr" "$WD/$t.cli.err" && [ "$GRC" = "$o_crc" ]; then J_TWIN="$J_TWIN$t "; fi ;;
+  esac
   [ -n "$o" ] || o='{}'
   DEC="$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<< "$o" 2> /dev/null)" || DEC=unreadable
   WHY="$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<< "$o" 2> /dev/null)"
@@ -281,7 +413,7 @@ guard() {
 st_join() { # <cell prefix> : the guard over the plan st_g1 just wrote, cited as the program printed it: JOIN
   local pl s1 s7 nd
   JC="$1"
-  V_JOIN=0; J_OK=0; J_SHA=0; J_NO=0; J_DIFF=0; J_ODEC=unrun; J_OWHY=""; J_OGRC=-
+  V_JOIN=0; J_OK=0; J_SHA=0; J_NO=0; J_DIFF=0; J_ODEC=unrun; J_OWHY=""; J_OGRC=-; J_TWIN=""
   pl="$(head -1 "$WD/g1.out")"
   JK="$(shards "$P/1-1-g1-p1.plan" | head -1 | cut -f2)"; JN="$(nshards "$P/1-1-g1-p1.plan")"
   # The wrong-sha twin: the program's own plan at another plan-shaped name, its sha line alone changed.
@@ -297,7 +429,7 @@ st_join() { # <cell prefix> : the guard over the plan st_g1 just wrote, cited as
   # The allow brief and its wrong-sha twin differ in exactly one line each way, and it is the gate-plan line.
   nd="$(diff "$WD/jok.brief" "$WD/jsha.brief")"
   [ "$(grep -c '^[<>]' <<< "$nd")" = 2 ] && [ "$(grep -c '^[<>] gate-plan: ' <<< "$nd")" = 2 ] && J_DIFF=1
-  [ "$J_OK$J_SHA$J_NO$J_DIFF" = 1111 ] && V_JOIN=1
+  [ "$J_OK$J_SHA$J_NO$J_DIFF" = 1111 ] && [ "$J_TWIN" = "jok jsha " ] && V_JOIN=1
 }
 st_g1x() { # gate 1 at the captures threshold: MAPX, OPEN12
   gtrun "$1" "$2" g1x 8 - 1-8 1
@@ -356,7 +488,7 @@ seed_priors() {
   MID="$(gitw "$L" rev-parse "$WK^")" || return 1
   sd="$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)"
   mkdir -p "$r" || return 1
-  FXCELL=hecapm bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$MID" > "$WD/capm" 2> /dev/null || return 1
+  ip_pass hecapm 0 "$WD/capm" "$WD/capm.err" "$SCR/validate-handoff-evidence.sh" he_main -C "$WT" --list-captures "$STORY" "$MID" || return 1
   AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WT" "$B" "$MID" --exclude-captures "$WD/capm" --shard-dir "$sd" > "$WD/mapm" 2> /dev/null || return 1
   for k in $(cut -f1 "$WD/mapm") cross; do
     { printf '# Code Review shard %s\n\nreviewed-sha: %s\nshard-verdict: APPROVED\nadvisor: called\n' "$k" "$MID"
@@ -365,7 +497,8 @@ seed_priors() {
     } > "$sd/$k.md" || return 1
   done
   o="$r/1-1-code-review.md"
-  ( cd "$L" && AI_DLC_PROJECT_ROOT="$_d" FXCELL=m-seed bash "$SCR/merge-review-shards.sh" "$sd" --gate code-review --out "$o" ) > "$WD/merge.out" 2>&1 || return 1
+  ( cd "$L" && AI_DLC_PROJECT_ROOT="$_d" ip_pass m-seed 0 "$WD/merge.out" "$WD/merge.err" "$SCR/merge-review-shards.sh" mrs_main "$sd" --gate code-review --out "$o" ) || return 1
+  cat "$WD/merge.err" >> "$WD/merge.out"
   grep -q '^MERGED: ' "$WD/merge.out" || return 1
   awk -v b="$B" '/^reviewed-sha:/ && ++n == 3 { print "reviewed-sha: " b; next } { print }' "$o" > "$r/1-2-code-review.md"
   awk -v b="$B" '{ print } NR == 1 { print ""; print "```"; print "reviewed-sha: " b; print "```" }' "$o" > "$r/1-3-code-review.md"
@@ -926,6 +1059,8 @@ cmp -s "$GH" "$HOOK" || { echo "FIXTURE BROKEN: the guard copy $GH is not byte-i
   || { echo "FIXTURE BROKEN: the standalone maps do not separate the threshold world (sa2, sa8 SERIAL, sa8n partitioned)" >&2; exit 2; }
 O12=1
 
+GTCLI=cli-usage:2; gtrun usage "$GTR" usage 2 - 1-1 9
+GTCLI=cli-g1:0
 st_g1 g1 "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
 [ "$V_MAP" = 1 ] && ok "MAP gate-1 plan carries $(grep -c . "$WD/g1.shards") shard line(s), cmp-equal to a standalone --map with --exclude-captures" \
   || bad "MAP gate-1 rc=$RC: plan shard lines differ from the standalone --map, or are absent ($(head -3 "$WD/g1.err" | tr '\n' ' '))"
@@ -938,6 +1073,8 @@ st_join join
   || bad "JOIN control: the wrong-sha twin was not denied on the partition manifest"
 [ "$J_NO" = 1 ] && ok "JOIN control: the same brief with no gate-plan line is DENIED" || bad "JOIN control: the no-plan brief was not denied for its missing gate-plan line"
 [ "$J_DIFF" = 1 ] && ok "JOIN control: the allow and wrong-sha briefs differ only in their gate-plan line" || bad "JOIN control: the allow and wrong-sha briefs differ outside the gate-plan line"
+[ "$J_TWIN" = "jok jsha " ] && ok "JOIN CLI: the command-line guard answers as the in-process pass does for the allow (jok) and the deny (jsha) brief, stdout, stderr and exit each byte-equal" \
+  || bad "JOIN CLI: the command-line twin differs from the in-process pass; the twins that agreed: '${J_TWIN}' (want 'jok jsha ')"
 
 st_g1x g1x "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
 [ "$V_MAPX" = 1 ] && ok "MAPX at min-files 8 the plan reads manifest: none, no shard line, route: serial $(cut -c1-48 "$WD/sa8")..." \
@@ -945,6 +1082,7 @@ st_g1x g1x "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
 [ "$(nshards "$WD/sa8n")" -gt 0 ] && ok "MAPX control: the same tree WITHOUT --exclude-captures partitions ($(nshards "$WD/sa8n") shard lines)" \
   || bad "MAPX control: without --exclude-captures the tree does not partition, so MAPX cannot discriminate"
 
+GTCLI=cli-g2s:1
 st_g2s g2s "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
 [ "$V_DAR" = 1 ] && ok "DAR stale Dev Agent Record: exit 1, REFUSED dar-fold, and the pre-seeded plan is gone (no plan on disk)" \
   || bad "DAR rc=$RC: $(grep -c 'REFUSED dar-fold' "$WD/g2s.err") dar-fold line(s), plan on disk: $([ -e "$P/1-1-g2-p1.plan" ] && echo yes || echo no)"
@@ -954,8 +1092,9 @@ st_g2 g2 "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
 [ "$V_RECP" = 1 ] && ok "RECP the lead record's partition-sha equals the manifest's sha line ($WK)" \
   || bad "RECP the lead record's partition-sha does not equal the manifest sha (rc=$RC)"
 mkdir -p "$WT/docs/reviews/s1/shards/1-1-qa-validation-000000000000"
-( cd "$L" && FXCELL=m-recp bash "$SCR/merge-review-shards.sh" --record-partition "$WT/docs/reviews/s1/shards/1-1-qa-validation-000000000000" ) > "$WD/neg.err" 2>&1
+( cd "$L" && ip_pass m-recp 1 "$WD/neg.out" "$WD/neg.err" "$SCR/merge-review-shards.sh" mrs_main --record-partition "$WT/docs/reviews/s1/shards/1-1-qa-validation-000000000000" )
 nrc=$?
+cat "$WD/neg.out" >> "$WD/neg.err" # the refusal is a command-line cell too: its stdout, stderr and status agree in both runs
 [ "$nrc" != 0 ] && grep -q 'no manifest' "$WD/neg.err" && ok "RECP control: --record-partition on a shard dir --map never wrote refuses 'no manifest' (rc=$nrc)" \
   || bad "RECP control: --record-partition without a manifest did not refuse (rc=$nrc)"
 
@@ -1162,9 +1301,10 @@ for _i in 1-1 21-6 '21-7 3 --pass 2' 21-8; do
   case "$_i" in *' '*) _s="${_i%% *} 3 --pass 2" ;; *) _s="$_i 3" ;; esac
   printf 'next: scripts/ai-dlc/gate-transition.sh %s -C %s --base %s --sprint 7 --story-file %s --transcript-dir <transcript dir>\n' "$_s" "$WT" "$B" "$STORY"
 done > "$WD/ngm.want"
-( cd "$L" && AI_DLC_PROJECT_ROOT="$L" FXCELL=m-ngm bash "$SCR/merge-review-shards.sh" "$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)" \
-    --gate code-review --out "$NGR/1-1-code-review.md" ) > "$WD/ngm.out" 2>&1 < /dev/null
+( cd "$L" && AI_DLC_PROJECT_ROOT="$L" IP_RM="$NGR/1-1-code-review.md" ip_pass m-ngm 1 "$WD/ngm.out" "$WD/ngm.err" "$SCR/merge-review-shards.sh" mrs_main "$WT/docs/reviews/s1/shards/1-1-code-review-$(printf '%s' "$MID" | cut -c1-12)" \
+    --gate code-review --out "$NGR/1-1-code-review.md" )
 NGRC=$?
+cat "$WD/ngm.err" >> "$WD/ngm.out" # the MERGED run is the command-line cell of a merge
 grep '^next: ' "$WD/ngm.out" > "$WD/ngm.got"
 [ "$NGRC" = 0 ] && grep -q "^MERGED: $NGR/1-1-code-review.md verdict=APPROVED " "$WD/ngm.out" && cmp -s "$WD/ngm.got" "$WD/ngm.want" \
   && ok "NGM the merge's MERGED: line is followed by exactly the gate-3 next: lines for 1-1, 21-6, 21-7 (--pass 2) and 21-8 of sprint 7" \
@@ -1206,9 +1346,26 @@ printf '#!/usr/bin/env bash\necho "GATE-ARM 25 PASS examined=4 f:1 read four"\n'
 for _gp in gate-run validate-gate-manifest validate-gate-adjudication; do printf 'HERMETIC-CONSUMED core/scripts/%s.sh\n' "$_gp"; done
 GRA="$GRR/.claude/skills/ai-dlc/gates/toy.arms"
 gr_arms() { printf '# gate_type: planning\n1\tjudgment\t-\t-\n2a\tscript\t%s\tlegacy\n%s\n' "$1" "$2" > "$GRA"; }
-gr_run() { # <cell> <args...>: the real program, one start, stdout+stderr in $GRW/<cell>.out; sets GRC
+# gate-run.sh runs IN PROCESS (BL-878): gr_main from the toy world's copy, through inproc_run; its `exec python3` replaces only the
+# pass's subshell. Each pass logs an #inproc parent marker (gr_mark) so the validators gate_run.py starts are covered by the
+# nested rows of cells.decl. gr_eqv keeps one program start per CLI outcome (cli cells), compared with its in-process twin.
+GRSUBJ="$GRW/core/scripts/gate-run.sh"; GRDPN=0
+gr_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.gr$GRDPN" "${FXCOUNT_PARENT:-}" "$GRSUBJ" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.gr$GRDPN"
+}
+gr_run() { # <cell> <args...>: one in-process pass, stdout+stderr in $GRW/<cell>.out; sets GRC
   local c="$1"; shift
-  AI_DLC_PROJECT_ROOT="$GRR" FXCELL="$c" bash "$GRW/core/scripts/gate-run.sh" "$@" --root "$GRR" > "$GRW/$c.out" 2>&1 < /dev/null; GRC=$?
+  GRDPN=$((GRDPN + 1))
+  ( gr_mark; AI_DLC_PROJECT_ROOT="$GRR" inproc_run "$GRSUBJ" gr_main "$@" --root "$GRR" ) > "$GRW/$c.out" 2>&1 < /dev/null; GRC=$?
+}
+gr_eqv() { # <cli cell> <args...>: the program and its in-process twin, stdout, stderr and exit kept apart; 0 when all three are byte-equal
+  local c="$1"; shift
+  GRDPN=$((GRDPN + 1))
+  ( gr_mark; AI_DLC_PROJECT_ROOT="$GRR" inproc_run "$GRSUBJ" gr_main "$@" ) > "$GRW/$c.ip.out" 2> "$GRW/$c.ip.err" < /dev/null; echo "$?" > "$GRW/$c.ip.rc"
+  AI_DLC_PROJECT_ROOT="$GRR" FXCELL="$c" bash "$GRSUBJ" "$@" > "$GRW/$c.cl.out" 2> "$GRW/$c.cl.err" < /dev/null; echo "$?" > "$GRW/$c.cl.rc"
+  cmp -s "$GRW/$c.ip.out" "$GRW/$c.cl.out" && cmp -s "$GRW/$c.ip.err" "$GRW/$c.cl.err" && cmp -s "$GRW/$c.ip.rc" "$GRW/$c.cl.rc"
 }
 gr_ckpt() { ls "$GRR/_bmad-output/.gate-checkpoint" 2> /dev/null | wc -l | tr -d ' '; }
 GRX=(--gate toy --sprint 7 --step requirements.md)
@@ -1219,6 +1376,16 @@ GRF2="$(grep '^REMEDY 2a ' "$GRW/grf.out")"; GRF1="$(grep -c '^REMEDY 2a ' "$GRW
 if [ "$GRC" = 1 ] && [ "$GRF1" = 1 ] && case "$GRF2" in *'offender at x:3'*'offender at y:7'*) true ;; *) false ;; esac && grep -q 'nonce=- ' "$GRW/grf.out" && [ "$(gr_ckpt)" = 0 ] && [ ! -e "$GRR/_bmad-output/gate-adjudication" ]; then
   ok "GRF a seeded FAIL with two failing lines: exit 1, one REMEDY 2a naming x:3 and y:7, nonce=-, no OPEN, no ledger, no worklist"
 else bad "GRF rc=$GRC remedy-2a-lines=$GRF1: $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grf.out" | head -3 | tr '\n' ' ') checkpoint-files=$(gr_ckpt)"; fi
+# The three CLI outcomes of gate-run.sh (close with no arms record 1, could-not-run 2, help 0; an arms run names a clock nonce or a pid-stamped evidence dir, so no arms output is byte-stable), each one program start against its in-process twin.
+gr_eqv cli-gr-fail close --gate toy --nonce planning-00000000T000000Z --sprint 7 --step requirements.md --root "$GRR" && [ "$(cat "$GRW/cli-gr-fail.cl.rc")" = 1 ] && grep -q 'no arms record for nonce planning-00000000T000000Z' "$GRW/cli-gr-fail.cl.err" \
+  && ok "cli-gr-fail: the program and gr_main agree byte for byte (stdout, stderr, exit 1, no arms record for the nonce)" \
+  || bad "cli-gr-fail: the program and gr_main differ or lost the refusal (rc ip=$(cat "$GRW/cli-gr-fail.ip.rc") cl=$(cat "$GRW/cli-gr-fail.cl.rc"))"
+gr_eqv cli-gr-usage arms --gate nosuch --sprint 7 --step requirements.md --root "$GRR" && [ "$(cat "$GRW/cli-gr-usage.cl.rc")" = 2 ] && [ -s "$GRW/cli-gr-usage.cl.err" -o -s "$GRW/cli-gr-usage.cl.out" ] \
+  && ok "cli-gr-usage: the program and gr_main agree byte for byte (stdout, stderr, exit 2)" \
+  || bad "cli-gr-usage: the program and gr_main differ or exit other than 2 (rc ip=$(cat "$GRW/cli-gr-usage.ip.rc") cl=$(cat "$GRW/cli-gr-usage.cl.rc"))"
+gr_eqv cli-gr-help --help && [ "$(cat "$GRW/cli-gr-help.cl.rc")" = 0 ] && grep -q '^exit: ' "$GRW/cli-gr-help.cl.out" \
+  && ok "cli-gr-help: the program and gr_main agree byte for byte (stdout, stderr, exit 0, the exit-code legend)" \
+  || bad "cli-gr-help: the program and gr_main differ or lost the help text (rc ip=$(cat "$GRW/cli-gr-help.ip.rc") cl=$(cat "$GRW/cli-gr-help.cl.rc"))"
 
 gr_arms 'stub-ok.sh --step {STEP}' $'25\tscript\tstub-n4.sh\tnative'
 gr_run gro arms "${GRX[@]}"
@@ -1240,7 +1407,7 @@ else bad "GRN rc=$GRC: $(grep -E '^GATE-RESULT 25' "$GRW/grn.out")"; fi
 gr_arms stub-ok.sh $'25\tscript\tstub-n4.sh\tnative\n26\tscript\t@close\t-\nH1\tlead\t-\t-'; rm -rf "$GRR/_bmad-output/.gate-checkpoint" "$GRR/_bmad-output/gate-adjudication"
 gr_run gra arms "${GRX[@]}"
 GRN="$(grep -o 'nonce=[^ ]*' "$GRW/gra.out" | tail -1 | cut -d= -f2)"
-GRALL="$(AI_DLC_PROJECT_ROOT="$GRR" FXCELL="gr-all" bash "$GRW/core/scripts/validate-gate-adjudication.sh" --expected planning 2> /dev/null | tr '\n' ' ')"
+GRALL="$(AI_DLC_PROJECT_ROOT="$GRR" inproc_run "$GRW/core/scripts/validate-gate-adjudication.sh" vga_main --expected planning 2> /dev/null | tr '\n' ' ')"
 # Judgment row 1 is FAIL_WAIVED under an OVERRIDDEN entry whose operator turn is in the transcript dir close is given.
 GRWV="[S7-GR-WAIVER] toy judgment waiver"; GRTD="$GRW/td"; mkdir -p "$GRTD" "$GRR/docs/escalations"
 printf '{"type":"user","timestamp":"2026-11-20T14:00:05Z","message":{"content":"proceed past this one, file a backlog item"}}\n' > "$GRTD/t.jsonl"
@@ -1311,7 +1478,11 @@ else bad "GRC3 rc=$GRC entries=$(gr_entries) activity=$(gr_act): $(grep -E '^(GA
 # GM3: the binding over a copy of the real skill tree
 GMS="$GRW/gm"; mkdir -p "$GMS/skills/ai-dlc" && skx_list && cp -R "${SKX[@]}" "$GMS/skills/ai-dlc/" || { echo "FIXTURE BROKEN: gm copy" >&2; exit 2; }
 GMA="$GMS/skills/ai-dlc/gates/planning.arms"
-gm_run() { AI_DLC_PROJECT_ROOT="$GMS" FXCELL="$1" bash "$GRW/core/scripts/validate-gate-manifest.sh" "$GMS/skills/ai-dlc/steps/gate-validation.md" > "$GRW/$1.out" 2>&1 < /dev/null; GRC=$?; }
+gm_run() { # <cell>: gmx and gmo (a refusal and a pass) are also command-line cells; the output file is stdout then stderr
+  local _k=0; case "$1" in gmx|gmo) _k=1 ;; esac
+  AI_DLC_PROJECT_ROOT="$GMS" ip_pass "$1" "$_k" "$GRW/$1.out" "$GRW/$1.err" "$GRW/core/scripts/validate-gate-manifest.sh" vgm_main "$GMS/skills/ai-dlc/steps/gate-validation.md"; GRC=$?
+  cat "$GRW/$1.err" >> "$GRW/$1.out"
+}
 cp "$GMA" "$GMA.orig"; awk -F'\t' '$1 != "37"' "$GMA.orig" > "$GMA"
 gm_run gmx
 if [ "$GRC" = 1 ] && grep -q 'planning.arms: rendered check 37 has no row' "$GRW/gmx.out" && ! cmp -s "$GMA" "$GMA.orig"; then
@@ -1337,7 +1508,7 @@ if [ "$GRC" = 1 ] && ! cmp -s "$GMM" "$GMM.orig" && grep -q 'FAIL GM4' "$GRW/gm4
    && grep -q '^    read_roots names implementation; only planning' "$GRW/gm4x.out" && grep -q "^    read_roots root '../x/s{sprint}/\*\*' for story is not project-root-relative" "$GRW/gm4x.out" \
    && grep -q '^    check 2 is marked `carry: never` and declares carry_by_gate' "$GRW/gm4x.out" \
    && grep -q '^    read_roots root .docs/s{sprint}/\*\*/\*.md. for planning uses `\*\*` other than as a trailing' "$GRW/gm4x.out" && grep -q '^    check 16 declares carry_by_gate but its body names ' "$GRW/gm4x.out"; then
-  ok "GM4X GM4 over a carry key on Check 3, on a carry:never check and on a check whose body names a carry_exclude path, an implementation root list, a '..' story root and a mid-path `**` planning root: exit 1, names all six (the maps differ)"
+  ok "GM4X GM4 over a carry key on Check 3, on a carry:never check and on a check whose body names a carry_exclude path, an implementation root list, a '..' story root and a mid-path \`**\` planning root: exit 1, names all six (the maps differ)"
 else bad "GM4X rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4x.out" | head -4 | tr '\n' ' ')"; fi
 cp "$GMM.orig" "$GMM"
 printf '{"story": ["docs/s{sprint}/**", "docs/s{sprint}/*.md"]}\n' > "$GMX"
@@ -1380,7 +1551,9 @@ else bad "GRQ rc=$GRC: $(grep -E '^(GATE-RESULT|GATE-RUN)' "$GRW/grq.out" | tr '
 
 # GRW: each shipped gate's judgment rows are the escalated set the shipping validator derives (the worklist the runner writes)
 for _t in planning story sprint-review retro; do
-  _ex="$(AI_DLC_PROJECT_ROOT="$GRR" FXCELL="ge-$_t" bash "$GRW/core/scripts/validate-gate-adjudication.sh" --expected "$_t" 2> /dev/null | sort | tr '\n' ' ')"
+  _ipc=0; [ "$_t" != planning ] || _ipc=1
+  AI_DLC_PROJECT_ROOT="$GRR" ip_pass "ge-$_t" "$_ipc" "$GRW/ge-$_t.out" "$GRW/ge-$_t.err" "$GRW/core/scripts/validate-gate-adjudication.sh" vga_main --expected "$_t"
+  _ex="$(sort "$GRW/ge-$_t.out" | tr '\n' ' ')"
   _jr="$(awk -F'\t' '$2 == "judgment" {print $1}' "$GRR/.claude/skills/ai-dlc/gates/$_t.arms" | sort | tr '\n' ' ')"
   if [ -n "$_ex" ] && [ "$_ex" = "$_jr" ]; then ok "GRW $_t.arms judgment rows equal validate-gate-adjudication.sh --expected $_t ($_jr)"
   else bad "GRW $_t: arms judgment [$_jr] vs --expected [$_ex]"; fi
@@ -1614,8 +1787,9 @@ printf 'sprint: 1\nstatus: in_progress\nstories:\n  story-1:\n    status: review
 gitw "$C7L" add -A && gitw "$C7L" commit -qm lead
 printf 'HERMETIC-CONSUMED core/scripts/validate-gate3-tables.sh\n'
 c7run() { # <cell> <story>: one start of the real check 7, output in $T/<cell>.out
-  ( cd "$C7H" && AI_DLC_PROJECT_ROOT="$C7H" FXCELL="$1" bash "$SCR/validate-gate3-tables.sh" 7 --story-file "$2" --base "$C7BASE" --sha "$C7HEAD" \
-      --root "$C7H" --sprint 1 --lead-root "$C7L" > "$T/$1.out" 2> "$T/$1.err" < /dev/null ); C7RC=$?
+  local _k=0; case "$1" in c7a|c7b) _k=1 ;; esac # a passing and a refusing check are also command-line cells
+  ( cd "$C7H" && AI_DLC_PROJECT_ROOT="$C7H" ip_pass "$1" "$_k" "$T/$1.out" "$T/$1.err" "$SCR/validate-gate3-tables.sh" vg3_main 7 --story-file "$2" --base "$C7BASE" --sha "$C7HEAD" \
+      --root "$C7H" --sprint 1 --lead-root "$C7L" ); C7RC=$?
 }
 c7run c7a "$C7A"; C7RA="$C7RC"; c7run c7b "$C7B"; C7RB="$C7RC"; c7run c7c "$C7C"; C7RCC="$C7RC"
 if [ "$C7RA" = 0 ] && grep -qE "^GATE-ARM 7 PASS .* ok refs=1 architecture=1 entries=3 lead=1 produced=2\$" "$T/c7a.out"; then
@@ -1641,8 +1815,8 @@ printf '# s\n## Dev Agent Record\n' > "$SICW/repo/s.md"
 gitw "$SICW/repo" init -q && gitw "$SICW/repo" add -A && gitw "$SICW/repo" commit -qm one
 printf 'HERMETIC-CONSUMED core/scripts/sprint-integration-check.sh\n'
 sicrun() { # <cell> <suite> <summary>: one start of the real script, output in $T/<cell>.out, exit in SICRC
-  ( cd "$SICW/repo" && FXCELL="$1" bash "$SCR/sprint-integration-check.sh" --story-file s.md --suite "$2" \
-      --suite-summary "$3" > "$T/$1.out" 2> "$T/$1.err" < /dev/null ); SICRC=$?
+  ( cd "$SICW/repo" && ip_pass "$1" 1 "$T/$1.out" "$T/$1.err" "$SCR/sprint-integration-check.sh" sic_main --story-file s.md --suite "$2" \
+      --suite-summary "$3" ); SICRC=$?
 }
 sicrun sic-pass 'printf "ok 1 a\nok 2 b\n"' "$SICW/pass/summary"; SICRP="$SICRC"
 sicrun sic-fail 'awk "BEGIN { s = sprintf(\"%1000s\", \"\"); gsub(/ /, \"x\", s); for (i = 1; i <= 1000; i++) print \"not ok \" i \" \" s; exit 1 }"' "$SICW/fail/summary"; SICRF="$SICRC"
@@ -1689,8 +1863,10 @@ c5_tree "$C5W/f" draft review && c5_tree "$C5W/p" review review && c5_tree "$C5W
 printf 'HERMETIC-CONSUMED core/scripts/sprint-status.sh\n'
 c5run() { # <cell> <tree> <--story value> <mode words...>: one start of the real sprint-status.sh, output in $T/<cell>.out; sets C5RC
   local c="$1" r="$2" s="$3"; shift 3
-  ( unset AI_DLC_PROJECT_ROOT; cd "$T" && FXCELL="$c" bash "$SCR/sprint-status.sh" "$@" --root "$r" --sprint 1 \
-      --story "$s" > "$T/$c.out" 2>&1 < /dev/null ); C5RC=$?
+  local k=0; case "$c" in c5f|c5p) k=1 ;; esac # a refusing and a passing check are also command-line cells; the output file is stdout then stderr
+  ( unset AI_DLC_PROJECT_ROOT; cd "$T" && ip_pass "$c" "$k" "$T/$c.out" "$T/$c.err" "$SCR/sprint-status.sh" ss_main "$@" --root "$r" --sprint 1 \
+      --story "$s" ); C5RC=$?
+  cat "$T/$c.err" >> "$T/$c.out"
 }
 C5G="$C7P/s1/stories/story-1-2-b.md"
 c5run c5f "$C5W/f" "$C5G" check-stories; C5RF="$C5RC"
@@ -1831,7 +2007,7 @@ n7_ser() { # <tag> <merge copy> [args]: --check-serial over N7SR
   n7_run "$t" "$m" --check-serial "$N7SR" --gate code-review "$@"
 }
 n7_commit() { gitw "$WT" add docs && gitw "$WT" commit -qm "records" ; }
-FXCELL=hecap-n7m bash "$SCR/validate-handoff-evidence.sh" -C "$WT" --list-captures "$STORY" "$N7MID" > "$WD/n7cap" 2> /dev/null \
+ip_pass hecap-n7m 0 "$WD/n7cap" "$WD/n7cap.err" "$SCR/validate-handoff-evidence.sh" he_main -C "$WT" --list-captures "$STORY" "$N7MID" \
   || { echo "FIXTURE BROKEN: N7's capture list" >&2; exit 2; }
 
 # DEF 42-1: QA absent. twin: the QA file written, the same call persists and starts.
@@ -2297,4 +2473,12 @@ n7_fz "$FZP"
   && ok "FZA two commits past the pinned sha, app.py then a review record: FREEZE-VOID naming app.py, exit 1 (twin: FZC)" || bad "FZA rc=$N7RC: $(tr '\n' '|' < "$WD/n7-fz.out" | cut -c1-300)"
 
 echo
+# CLI: each command-line cell of the in-process subjects (cells.decl `cli`) gave the same stdout, stderr and status as its in-process pass.
+for _ipc in ge-planning gmx gmo c7a c7b sic-pass sic-fail sic-dir c5f c5p hecap m-recp m-ngm; do
+  _ipv="$(cat "$IPV/$_ipc" 2> /dev/null)"
+  case "$_ipv" in
+    same\ rc=*) ok "CLI $_ipc: bash and in-process stdout, stderr and status agree (${_ipv#same })" ;;
+    *) bad "CLI $_ipc: ${_ipv:-no comparison was recorded}" ;;
+  esac
+done
 report_end gate-transition

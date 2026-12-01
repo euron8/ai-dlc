@@ -73,6 +73,7 @@ To change this file, change the arm header it came from and re-run the renderer.
 | I54b | nor does any PIPELINE, where the status is load-bearing |
 | I55 | what the suite's content key does NOT cover stays uncovered |
 | I56 | the model pin is ONE rule across the dispatch guard and the gate |
+| I56b | the party seat acceptance is ONE predicate across the dispatch guard and the party join |
 | I57 | a check that tells the lead an exit code decides it names its enforcer |
 | I58 | the ADJUDICATED level is one token across the contract and the enforcer that acts |
 | I59 | every mode a shipped script DISPATCHES is named in that script's own prose |

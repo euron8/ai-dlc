@@ -1,12 +1,12 @@
 # snapshot-update-stamps' starts of its subjects (BL-878 item 7; BL-879 grammar). Every drive is in process: run.sh loads
 # snapshot-update.sh once and asks snu_main through snu_run, and every other start a cell makes (the budget validator, the
-# mandatory-rules validator, the continue hook, the unwrapped recover hook) runs in a subshell through run.sh's `bash` shim.
+# mandatory-rules validator, the continue hook, the recover hook via hrec_main) runs in a subshell through run.sh's `bash` shim.
 # One command-line start per distinct CLI outcome, started as FXCELL=<id> command bash <subject> and compared on stdout, stderr,
 # exit and the written snapshot with the in-process answer on the same input (eq_check): snapshot-update.sh exits 0, 1 (a
 # refused stamp), 2 (a target matching no line) and 3 (the lock held for the whole run); validate-artifact-budget.sh exits 0 and
-# 1 (a refused snapshot); validate-mandatory-rules.sh and the continue hook one outcome each. The recover hook has no
-# source guard (cli needs one), so it has no command-line start here: it is sourced in a subshell paired with fx_inproc, and
-# postcompact-rulebook-recovery holds its CLI equivalence. No end-to-end cell: no subject holds a process group or `$$` holder
+# 1 (a refused snapshot); validate-mandatory-rules.sh and the continue hook one outcome each. The recover hook is a cli subject
+# of postcompact-rulebook-recovery and handoff-completion-assertion, which hold its command-line starts; here it is driven in
+# process through hrec_main, paired with fx_inproc. No end-to-end cell: no subject holds a process group or `$$` holder
 # a subshell would end differently.
 cli core/scripts/snapshot-update.sh cli-snu-ok
 cli core/scripts/snapshot-update.sh cli-snu-refuse

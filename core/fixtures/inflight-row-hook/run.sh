@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "FIXTURE BROKEN: cannot source lib/preamble.sh" >&2; exit 2; }
 # inflight-row-hook/run.sh -- drive the REAL ai-dlc-inflight-row.sh hook and the waiter's armed
 # `--dispatch` row write over seeded worlds, and prove each writes the In-Flight Teammates row the
 # lead used to write by hand, and writes nothing where it must not.
@@ -40,6 +41,11 @@
 #   WBEATOLD    the same armed beat in the OLD era (step file without the era sentence) over a
 #               hand-written row whose first word is the bare agentId -> DELIVERED, file unchanged
 #
+# IN PROCESS. Every cell drives the hook (ifrow_main) and the waiter (wfd_beat_main) through inproc_run (lib/inproc.sh);
+# the hook still starts snapshot-update.sh and the waiter's --dispatch-ts as child programs. The hook and the waiter are
+# started as programs only for the five cli cells of cells.decl (cli-dispatch, cli-nodl, cli-nested, cli-wdts, cli-wbeat),
+# each on a twin world seeded alike and compared with the in-process answer: stdout, stderr, exit status and the snapshot.
+#
 # CLOCK AND BACKGROUND, per arm. No arm runs a background process. No arm reads the clock for its
 # verdict: the stamp compared is the seeded ledger ts, and AI_DLC_SNAPSHOT_NOW_EPOCH pins the stamp
 # check's "now" to 2030-01-01. The waiter beat delivers on its FIRST check (the file's mtime is past
@@ -70,6 +76,22 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/inflight-row-hook.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# Pre-wrap gate: a consumer can receive this fixture one pull before the wrapped hook or waiter, and sourcing a pre-wrap
+# program would run its whole body in this shell. Nothing below sources or runs either before this line.
+_pre=""
+ifr_halves() { # ifr_halves <file> <entry>: a subject with neither half joins _pre; exactly one half is an error
+  grep -qxF "$2() {" "$1"; _wd=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; _wg=$?
+  if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $1" >&2; exit 2; fi
+  [ "$_wd$_wg" = 00 ] || _pre="$_pre $1"
+}
+ifr_halves "$HOOK" ifrow_main
+ifr_halves "$WFD" wfd_beat_main
+if [ -n "$_pre" ]; then echo "SKIP: inflight-row-hook:$_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
 
 export AI_DLC_SNAPSHOT_NOW_EPOCH=1893456000      # 2030-01-01T00:00:00Z: the stamp check's "now", pinned
 LEDGER_TS="2026-11-01T10:00:00Z"
@@ -121,18 +143,32 @@ post() { # <status> <tool_use_id> <prompt> [agent_id] [transcript_path] -> a Pos
 stop_payload() { jq -n --arg ag "$AGENT" '{hook_event_name:"SubagentStop", session_id:"sess-fixture", agent_id:$ag, agent_transcript_path:""}'; }
 
 RC=""; OUT=""; ERR=""
-# hook <program> <world> <tag> <payload>: one start of the hook, tagged for the invocation judge
+# hook <program> <world> <tag> <payload>: one in-process pass of the hook (ifrow_main); <tag> names the cell for the reader
 hook() {
-  local pr="$1" w="$2" tag="$3"
-  printf '%s' "$4" | ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" FXCELL="$tag" bash "$pr" > "$w/.out" 2> "$w/.err" ); RC=$?
+  local pr="$1" w="$2"
+  printf '%s' "$4" | ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" inproc_run "$pr" ifrow_main > "$w/.out" 2> "$w/.err" ); RC=$?
   OUT="$(cat "$w/.out")"; ERR="$(cat "$w/.err")"
 }
-# waiter <program> <world> <tag> <argv...>: one start of the waiter, tagged
+# waiter <program> <world> <tag> <argv...>: one in-process pass of the waiter (wfd_beat_main). It reads its AI_DLC_* tuning when
+# it is sourced, so it is sourced afresh per call (INPROC_LOADED empty: the copy is sourced in the subshell and logged as a pass of
+# <program>). Every call here delivers on its first check, so none sleeps.
 waiter() {
-  local pr="$1" w="$2" tag="$3"; shift 3
+  local pr="$1" w="$2"; shift 3
+  ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" AI_DLC_TEAMMATE_DIR="$w/td" \
+      AI_DLC_WAIT_BEAT_SECS=2 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=1 INPROC_LOADED="" \
+      inproc_run "$pr" wfd_beat_main "$@" > "$w/.out" 2>&1 ); RC=$?
+  OUT="$(cat "$w/.out")"; ERR=""
+}
+# The cli cells: the same call as a PROGRAM, tagged FXCELL=<tag>, on a twin world.
+hook_cli() { # <world> <tag> <payload>
+  printf '%s' "$3" | ( cd "$1" && HOME="$1/home" AI_DLC_PROJECT_ROOT="$1" FXCELL="$2" bash "$HOOK" > "$1/.out" 2> "$1/.err" ); RC=$?
+  OUT="$(cat "$1/.out")"; ERR="$(cat "$1/.err")"
+}
+waiter_cli() { # <world> <tag> <argv...>
+  local w="$1" tag="$2"; shift 2
   ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" AI_DLC_TEAMMATE_DIR="$w/td" \
       AI_DLC_WAIT_BEAT_SECS=2 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=1 FXCELL="$tag" \
-      bash "$pr" "$@" > "$w/.out" 2>&1 ); RC=$?
+      bash "$WFD" "$@" > "$w/.out" 2>&1 ); RC=$?
   OUT="$(cat "$w/.out")"; ERR=""
 }
 snap() { printf '%s' "$1/_bmad-output/pipeline-snapshot.md"; }
@@ -297,4 +333,47 @@ say_cell BRIEFNODL "a Brief: file with no Deliverable line writes no row (exit 2
 say_cell BRIEFMISS "a Brief: path that does not exist writes no row (exit 2)"
 say_cell BRIEFESC "a Brief: path that climbs out of planning-artifacts with .. writes no row though its target carries a Deliverable line"
 
+# --- the cli cells (cells.decl): one program start per distinct outcome, equal to the in-process answer -----------
+# Each cell seeds twin worlds alike (<id>-ip, <id>-cl), takes the in-process answer on the first and the program's on the second, and
+# captures rc, stdout, stderr (the world's own path read as <W>) and the snapshot's checksum; the cell passes when all four agree.
+EQ="$WORK/eq"; mkdir -p "$EQ" || exit 2
+eq_cap() { # <world> <prefix>
+  printf '%s' "$RC" > "$EQ/$2.rc"; printf '%s' "${OUT//$1/<W>}" > "$EQ/$2.out"; printf '%s' "${ERR//$1/<W>}" > "$EQ/$2.err"
+  cksum < "$(snap "$1")" > "$EQ/$2.snap"
+}
+eq_same() { local x; for x in rc out err snap; do cmp -s "$EQ/$1.ip.$x" "$EQ/$1.cl.$x" || { EQ_MSG="$x differs"; return 1; }; done; return 0; }
+EQ_MSG=""
+eq_hook() { # <id> <payload> [mkworld args...]
+  local id="$1" pl="$2" wi wc; shift 2
+  wi="$(mkworld "$id-ip" "$@")"; wc="$(mkworld "$id-cl" "$@")"
+  hook "$HOOK" "$wi" x "$pl"; eq_cap "$wi" "$id.ip"
+  hook_cli "$wc" "$id" "$pl"; eq_cap "$wc" "$id.cl"
+  EQ_W="$wc"; eq_same "$id"
+}
+eq_waiter() { # <id> <argv...>: the armed waiter on a world carrying the in-flight row and its deliverable
+  local id="$1" wi wc; shift
+  wi="$(mkworld "$id-ip" "$ROW_IN" 1)"; wc="$(mkworld "$id-cl" "$ROW_IN" 1)"
+  waiter "$WFD" "$wi" x "$@"; eq_cap "$wi" "$id.ip"
+  waiter_cli "$wc" "$id" "$@"; eq_cap "$wc" "$id.cl"
+  EQ_W="$wc"; eq_same "$id"
+}
+EQ_TPL_SNAP="$(cksum < "$(snap "$TPL")")"
+if eq_hook cli-dispatch "$(post async_launched toolu_01abc "$BRIEF_DEV")" && [ "$(cat "$EQ/cli-dispatch.cl.rc")" = 0 ]    && [ "$(grep -cxF -- "$ROW_IN" "$(snap "$EQ_W")")" = 1 ]; then
+  ok "cli-dispatch: the program writes the in-flight row exactly as the in-process call does (rc, stdout, stderr, snapshot)"
+else bad "cli-dispatch: the program and the in-process call differ, or no row ($EQ_MSG)"; fi
+if eq_hook cli-nodl "$(post async_launched toolu_01nomk "$BRIEF_NONE")" && [ "$(cat "$EQ/cli-nodl.cl.rc")" = 2 ]    && grep -qF -- "--row-add '$AGENT toolu_01nomk | dev | <deliverable path> |" "$EQ/cli-nodl.cl.err" && [ "$(cat "$EQ/cli-nodl.cl.snap")" = "$EQ_TPL_SNAP" ]; then
+  ok "cli-nodl: the program exits 2 naming the --row-add call and writes nothing, exactly as the in-process call does"
+else bad "cli-nodl: the program and the in-process call differ, or it is not the exit-2 refusal ($EQ_MSG)"; fi
+if eq_hook cli-nested "$(post async_launched toolu_01abc "$BRIEF_DEV" aparent00000000001)" && [ "$(cat "$EQ/cli-nested.cl.rc")" = 0 ]    && [ ! -s "$EQ/cli-nested.cl.out" ] && [ ! -s "$EQ/cli-nested.cl.err" ] && [ "$(cat "$EQ/cli-nested.cl.snap")" = "$EQ_TPL_SNAP" ]; then
+  ok "cli-nested: the program is silent, exit 0, snapshot untouched, exactly as the in-process call is"
+else bad "cli-nested: the program and the in-process call differ, or it printed or wrote ($EQ_MSG)"; fi
+if eq_waiter cli-wdts --dispatch-ts toolu_01abc && [ "$(cat "$EQ/cli-wdts.cl.out")" = "$LEDGER_TS" ] && [ "$(cat "$EQ/cli-wdts.cl.rc")" = 0 ]; then
+  ok "cli-wdts: the waiter program prints the ledger ts exactly as the in-process call does"
+else bad "cli-wdts: the program and the in-process call differ, or the ts is not the ledger's ($EQ_MSG)"; fi
+if eq_waiter cli-wbeat --dispatch toolu_01abc x/y.md && grep -q '^DELIVERED x/y.md' "$EQ/cli-wbeat.cl.out" && [ "$(grep -cxF -- "$ROW_DR" "$(snap "$EQ_W")")" = 1 ]; then
+  ok "cli-wbeat: the armed waiter program says DELIVERED and flips the row exactly as the in-process call does"
+else bad "cli-wbeat: the program and the in-process call differ, or the row was not flipped ($EQ_MSG)"; fi
+if [ "$(cat "$EQ/cli-dispatch.cl.snap")" != "$(cat "$EQ/cli-nested.cl.snap")" ] && [ "$(cat "$EQ/cli-dispatch.cl.rc")" != "$(cat "$EQ/cli-nodl.cl.rc")" ]    && [ "$(cat "$EQ/cli-wdts.cl.out")" != "$(cat "$EQ/cli-wbeat.cl.out")" ]; then
+  ok "cli cells discriminate: a row written, a refusal and a silent skip differ, and the waiter's two answers differ"
+else bad "cli cells do not discriminate"; fi
 report_end inflight-row-hook

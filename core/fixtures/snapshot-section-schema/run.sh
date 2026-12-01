@@ -114,6 +114,41 @@ if [ -n "$VERDICT" ]; then
 fi
 inproc_load "$VALIDATOR" || { echo "FIXTURE ERROR: could not load $VALIDATOR" >&2; exit 2; }
 vab_ip() { inproc_run "$VALIDATOR" vab_main "$@"; }
+# verdict.sh runs in process (vrd_ip) and starts the validator as `bash "$target"`: vrd_bash answers that start in process
+# (a validate-artifact-budget.sh carrying the `vab_main() {` line runs through inproc_run, logged as a pass of the file),
+# and starts anything else as a program. The cli cells below keep the validator's program start.
+vrd_fresh() { # unset every unexported variable a fresh bash does not start with (the loaded-subject discipline of lib/inproc.sh)
+  local _x _v
+  _x=" $(compgen -e) "; _x="${_x//$'\n'/ }"
+  for _v in $(compgen -v); do
+    case "$_x" in *" $_v "*) continue ;; esac
+    case "$_v" in
+      _x|_v|_f|_e|_p|_h) continue ;;
+      BASH|BASH_*|BASHOPTS|BASHPID|COMP_WORDBREAKS|DIRSTACK|EUID|FUNCNAME|GROUPS|HISTCMD|HOSTNAME|HOSTTYPE) continue ;;
+      IFS|LINENO|MACHTYPE|OPTERR|OPTIND|OSTYPE|PIPESTATUS|PPID|PS4|PWD|OLDPWD|RANDOM|SECONDS|SHELL|SHELLOPTS) continue ;;
+      SHLVL|TERM|UID|_) continue ;;
+    esac
+    unset "$_v" 2>/dev/null
+  done
+  OPTIND=1; set +eufx +o pipefail; hash -r
+}
+vrd_bash() {
+  local _p="${1:-}"
+  case "$_p" in
+    */validate-artifact-budget.sh) grep -qxF 'vab_main() {' "$_p" 2>/dev/null && { shift; INPROC_LOADED="" inproc_run "$_p" vab_main "$@"; return; } ;;
+  esac
+  command bash "$@"
+}
+vrd_ip() { # vrd_ip <verdict.sh> [args...] -> vrd_main in a fresh-options subshell, logged as a pass of the file
+  local _p="$1"; shift
+  (
+    vrd_fresh
+    bash() { vrd_bash "$@"; }
+    fx_inproc "$_p"
+    . "$_p" || exit 126
+    vrd_main "$@"
+  )
+}
 # vab_eqv <cell-id> <args...> -> $EQ/<id>.{ip,cl}.{out,err,rc}: the in-process answer and the program's, for the cli cell.
 EQ="$WORK/eq"; mkdir -p "$EQ" || { echo "FIXTURE ERROR: mkdir eq failed" >&2; exit 2; }
 vab_eqv() {
@@ -461,7 +496,7 @@ else
     printf '## Open Items\nnone\n\n## Locked Decisions\nnone\n\n'
     printf '## In-Flight Teammates\nnone\n\n## Context Reminders\n- none\n\n'
   } > "$SNAP"
-  ( cd "$WORK" && INPROC_LOADED="" FXCELL=e2e-verdict-render AI_DLC_PROJECT_ROOT="$WORK" inproc_run "$VERDICT" vrd_main validate-artifact-budget --only pipeline-snapshot.md ) \
+  ( cd "$WORK" && AI_DLC_PROJECT_ROOT="$WORK" vrd_ip "$VERDICT" validate-artifact-budget --only pipeline-snapshot.md ) \
     > "$WORK/verdict.txt" 2>&1
   v_status=$?
   v_summary="$(grep -c 'every measured living artifact is within its Rule 25(d) budget' "$WORK/verdict.txt")" || v_summary=0

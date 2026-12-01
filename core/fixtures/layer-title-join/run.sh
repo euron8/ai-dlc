@@ -62,7 +62,7 @@ echo "layer-title-join:"
 # subject grep cannot READ is FIXTURE ERROR.
 wrap_gate() { # wrap_gate <file> <entry> -> 0 wrapped, 3 predates the wrap, 1 one half only (FAIL printed), 2 unreadable
   local d g
-  grep -q "^$2() {\$" "$1"; d=$?
+  case "$2" in apl_main) grep -q "^$2() {" "$1"; d=$? ;; *) grep -q "^$2() {\$" "$1"; d=$? ;; esac
   grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; g=$?
   if [ "$d" -gt 1 ] || [ "$g" -gt 1 ]; then
     echo "FIXTURE ERROR: cannot read $1 (grep exit $d/$g), so the in-process wrap cannot be judged; nothing was asserted" >&2
@@ -78,6 +78,13 @@ wrap_gate "$DRIFT" ld_main; g_ld=$?
 [ "$g_ld" != 2 ] || exit 2
 if [ "$g_ld" = 1 ]; then echo "layer-title-join: 1 FAILED"; exit 1; fi
 if [ "$g_ld" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+APPLY="$(dirname "$DRIFT")/apply.sh"
+if [ -f "$APPLY" ]; then
+  wrap_gate "$APPLY" apl_main; g_ap=$?
+  [ "$g_ap" != 2 ] || exit 2
+  if [ "$g_ap" = 1 ]; then echo "layer-title-join: 1 FAILED"; exit 1; fi
+  if [ "$g_ap" = 3 ]; then echo "SKIP: apply.sh predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+fi
 LDDIR="$(cd "$(dirname "$DRIFT")" && pwd)" || { echo "FIXTURE BROKEN: cannot resolve the directory of $DRIFT" >&2; exit 2; }
 DRIFT="$LDDIR/layer-drift.sh"
 [ -f "$HERE/../lib/inproc.sh" ] || { echo "FIXTURE ERROR: lib/inproc.sh not found beside $HERE" >&2; exit 2; }
@@ -592,15 +599,28 @@ else
     ap_n=0
     AP_OUT=/dev/null
     echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
-    # apply.sh stays a PROGRAM (e2e cells ap-empty, ap-verdict, ap-spent): the WORKLIST row it writes is the property,
-    # and it starts layer-drift.sh itself, which the nested row in cells.decl covers.
+    # apply.sh runs IN PROCESS here: ap_ip is inproc_run of apl_main with nothing loaded (INPROC_LOADED empty, so the pass is
+    # logged under apply.sh's own path and layer-drift's loaded set is stripped in the subshell), after an #inproc parent
+    # marker naming apply.sh, so the layer-drift child apply.sh starts is covered by the nested row of cells.decl. The only
+    # program starts are the two cli cells (cli-apply-pass, cli-apply-refuse), each compared byte for byte with the in-process answer.
+    APN=0
+    apl_mark() {
+      [ -n "${FXCOUNT_LOG:-}" ] || return 0
+      local p="$APPLY"; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$APN" "${FXCOUNT_PARENT:-}" "$p" 2>/dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.$APN"
+    }
+    ap_ip() { APN=$((APN + 1)); ( INPROC_LOADED=""; apl_mark && inproc_run "$APPLY" apl_main "$@" ); }
+    ap_prep() { # <dir> -> a fresh consumer copy there
+      rm -rf "$1"; mkdir -p "$1" && cp -R "$CONS/." "$1/" || return 1
+      mkdir -p "$1/.claude" && printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$1/.claude/.ai-dlc-version"
+    }
     ap_run() { # <apply.sh> <cell-id> -> sets AP_OUT; ONE apply run serves every count taken of that state
       # A FRESH DIRECTORY PER CALL: `cp -R` into an existing directory nests the tree and leaves the
       # stale register behind.
       local c; c="$(mktemp -d "$ROOT/ap.XXXXXX")" || { bad "FIXTURE BROKEN: cannot make an apply scratch dir"; return 2; }
-      cp -R "$CONS/." "$c/" || { bad "FIXTURE BROKEN: cannot copy the consumer for apply"; return 2; }
-      mkdir -p "$c/.claude" && printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$c/.claude/.ai-dlc-version"
-      FXCELL="$2" bash "$1" "$DIST" "$BASE" "$c" "$THEIRS" > "$c.out" 2>/dev/null
+      ap_prep "$c" || { bad "FIXTURE BROKEN: cannot copy the consumer for apply"; return 2; }
+      ap_ip "$DIST" "$BASE" "$c" "$THEIRS" > "$c.out" 2>/dev/null
       AP_OUT="$c.out"
     }
     ap_count() { # <entry-regex> -> count of WORKLIST extension-title-match rows in AP_OUT
@@ -632,6 +652,28 @@ else
         ok "apply-level CONTROL: a verdict whose digest does not match (a spent verdict) re-emits the row"
       else
         bad "apply-level CONTROL: a mismatched-digest verdict left $E2 row(s), expected 1"
+      fi
+      # The CLI twins: one program start per distinct CLI outcome of apply.sh (a passing pull, a usage refusal), each on a
+      # fresh copy at the SAME path as its in-process twin, compared on stdout, stderr and exit.
+      ap_eq() { # <id> <args-kind: pull|usage>
+        local id="$1" kind="$2" m d="$ROOT/ap-eq.$1"
+        for m in ip cl; do
+          if [ "$kind" = pull ]; then ap_prep "$d" || return 2; set -- "$DIST" "$BASE" "$d" "$THEIRS"; else set -- --bogus; fi
+          if [ "$m" = ip ]; then ap_ip "$@" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+          else FXCELL="cli-apply-$id" bash "$APPLY" "$@" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"; fi
+        done
+        cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
+      }
+      : > "$REG"
+      if ap_eq pass pull && [ "$(cat "$EQ/pass.ip.rc")" = 0 ] && grep -q '^WORKLIST' "$EQ/pass.ip.out"; then
+        ok "apply-level cli-pass: the program's stdout, stderr and exit equal the in-process answer on a passing pull (rc 0, WORKLIST rows)"
+      else
+        bad "apply-level cli-pass: program and in-process apply.sh differ, or the pull carried no WORKLIST row ($(cat "$EQ/pass.ip.rc" 2>/dev/null) / $(cat "$EQ/pass.cl.rc" 2>/dev/null))"
+      fi
+      if ap_eq refuse usage && [ "$(cat "$EQ/refuse.ip.rc")" = 2 ] && [ -s "$EQ/refuse.ip.err" ]; then
+        ok "apply-level cli-refuse: the program's stdout, stderr and exit equal the in-process answer on a usage refusal (rc 2, a message)"
+      else
+        bad "apply-level cli-refuse: program and in-process apply.sh differ, or the refusal is not rc 2 with a message ($(cat "$EQ/refuse.ip.rc" 2>/dev/null) / $(cat "$EQ/refuse.cl.rc" 2>/dev/null))"
       fi
     fi
   fi

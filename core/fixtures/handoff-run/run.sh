@@ -32,7 +32,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 . "$HERE/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
-command -v jq >/dev/null 2>&1 || { echo "FIXTURE BROKEN: jq is required (the Stop guard reads its payload with it)" >&2; exit 2; }
 
 # Both layouts: core/scripts + core/hooks in the distribution, scripts/ai-dlc + .claude/hooks in a consumer.
 HR=""; FX_CONT=""
@@ -68,6 +67,8 @@ _h="$(hr_halves "$HR" handoff_run_main)" || exit 2
 hr_gate "$HR" handoff_run_main "$_h"
 _h="$(hr_halves "$FX_CONT" hkcont_main)" || exit 2
 hr_gate "$FX_CONT" hkcont_main "$_h"
+# jq is checked after every subject-absent SKIP above, so a consumer without the subject reads SKIP, not broken.
+command -v jq >/dev/null 2>&1 || { echo "FIXTURE BROKEN: jq is required (the Stop guard reads its payload with it)" >&2; exit 2; }
 echo "HERMETIC-CONSUMED $HR"
 inproc_load "$HR" || { echo "FIXTURE BROKEN: sourcing $HR defined nothing" >&2; exit 2; }
 export FX_CONT
@@ -257,6 +258,10 @@ cont_drive "$W3"
 if ! jq -e '.decision=="block"' "$T/cont.out" >/dev/null 2>&1 && ! grep -qF 'HANDOFF_GUARD_BLOCK' "$GLOG" 2>/dev/null; then
   ok "guard: the real Stop guard allows the stop on the tree finish left, with the resume block as the last text"
 else bad "guard: the Stop guard blocked the tree finish left: $(jq -r '.reason // empty' "$T/cont.out" 2>/dev/null | cut -c1-300)"; fi
+# The allow wrote the completion stamp for THIS session: a presence-shaped line, not merely a file.
+if grep -qxF "session: $SESS" "$W3/_bmad-output/.handoff-complete" 2>/dev/null; then
+  ok "guard: the allow stamps .handoff-complete with the session line 'session: $SESS'"
+else bad "guard: .handoff-complete lacks the line 'session: $SESS': $(cat "$W3/_bmad-output/.handoff-complete" 2>/dev/null | head -3 | tr '\n' '|')"; fi
 # The twin: the same tree, the hook's own state cleared, one commit ahead of its upstream.
 rm -f "$GLOG" "$W3/_bmad-output/handoff-guard-state.txt" "$W3/_bmad-output/.handoff-guard-armed" "$W3/_bmad-output/.handoff-complete"
 echo ahead > "$W3/ahead.txt"; world_commit "$W3" ahead >/dev/null || { echo "FIXTURE BROKEN: twin commit failed" >&2; exit 2; }

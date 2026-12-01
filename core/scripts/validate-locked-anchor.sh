@@ -94,6 +94,7 @@
 #
 # Compatible with bash 3.2+ and Python 3 (standard on macOS).
 
+vla_main() {
 set -u
 
 STORY_PATH="${1:-}"
@@ -781,3 +782,6 @@ else:
     )
 sys.exit(0)
 PYEOF
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+vla_main "$@"

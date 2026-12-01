@@ -47,7 +47,7 @@ Execute this 5-step procedure in order:
    Call `TaskStop` on every `in_progress` task still absent after the beat.
    Halt any Agent-spawned teammate not bound to a task. Wait until every
    teammate has returned before proceeding. Record stopped teammates and
-   in-flight artifacts in the snapshot's Open Items in Step 3, and set each
+   in-flight artifacts in the snapshot's Open Items in Step 2, and set each
    stopped teammate's **In-Flight Teammates** row `status` to `stopped`,
    recording the `TaskStop` task id in the row's agent cell, with one call,
    the replace first so the status op runs last:
@@ -148,7 +148,7 @@ Execute this 5-step procedure in order:
    Then end the session — do not continue the pipeline in this conversation.
 
    **The marker is cleared here and nowhere earlier.** It means "inside this
-   procedure", so removing it at step 3 or 4 would blind the recovery for the
+   procedure", so removing it before step 4 would blind the recovery for the
    steps that are still to run — which are exactly the steps that have been
    skipped. If a later session finds it present with the pause flag gone, the
    resume path has already cleared the pause and the marker is stale; delete
@@ -160,7 +160,7 @@ invocation; the resume path (`route.md` Step 0) reads
 pipeline state (sprint, branch, step, open items, decisions) into the
 resume line — the snapshot is the single source of truth, and any
 handoff-only instruction that is not derivable from other snapshot fields
-belongs in the snapshot (step 3), not the resume line.
+belongs in the snapshot (step 2), not the resume line.
 
 ```
 ----

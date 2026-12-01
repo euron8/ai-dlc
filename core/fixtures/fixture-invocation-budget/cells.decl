@@ -1,6 +1,6 @@
 # fixture-invocation-budget's starts of its three subjects (BL-879 grammar). Every other drive is in process: k.sh and
 # run.sh ask the judge (fiv_main) and the dead-store collector (ccs_main) through fiv_f and ccs_f; the collector reads the
-# judge's store key by starting the judge (--store-key): a PATH shim tags the in-process runs' starts, a nested row covers
+# judge's store key by starting the judge (--store-key): the in-process runs append a `#inproc` parent marker, a nested row covers
 # the cli runs'.
 #
 # THE JUDGE, cli: one cell per distinct CLI outcome this fixture reaches, each started as FXCELL=<id> bash in k.sh's
@@ -44,6 +44,4 @@ e2e scripts/validate-fixture-invocations.sh e2e-hook-storekey why=the pre-push h
 # drv.sh's bash function put the id on the start's own command line, and the judge path is the real subject's.
 e2e scripts/validate-fixture-invocations.sh e2e-hook-k3-key-rows why=the hook process starts the judge (--key-rows) as a program; no tag can be passed in, so a bash function names the start
 e2e scripts/validate-fixture-invocations.sh e2e-hook-k5-c-key-rows why=the hook process starts the judge (--key-rows) as a program from drv.sh; no tag can be passed in, so a bash function names the start
-e2e scripts/validate-fixture-invocations.sh e2e-collect-storekey-dry why=the collector starts the judge as a program (--store-key); no tag can be passed in, so a PATH shim names the start
-e2e scripts/validate-fixture-invocations.sh e2e-collect-storekey-apply why=the collector starts the judge as a program (--store-key); no tag can be passed in, so a PATH shim names the start
 nested scripts/collect-counted-stores.sh scripts/validate-fixture-invocations.sh why=the collector started as a program starts the judge as a program for its store key

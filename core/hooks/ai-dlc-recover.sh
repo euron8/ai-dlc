@@ -51,6 +51,7 @@
 #       "hooks": [{ "type": "command",
 #                   "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-recover.sh" }] }]
 
+hrec_main() {
 set -u
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
@@ -942,3 +943,6 @@ if [ -n "$GATE_LEFT_REC" ] && [ -f "${STATE_DIR}/.gate-checkpoint/LEFT" ] && [ !
 fi
 
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+hrec_main "$@"

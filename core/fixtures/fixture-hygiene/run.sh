@@ -62,18 +62,18 @@ IREL=scripts/validate-fixture-invocations.sh
 # IN PROCESS (BL-878). The validator is asked through hyg_f, which hands the probe world's byte-identical copy to
 # inproc_run: it sources the copy in a fresh-bash subshell, so its root walk resolves to the PROBE, and calls fhy_main
 # there, logged as a pass of the shipping subject. The copy still STARTS the shard-stub resolver as a program, once per
-# run; the shim below tags each of those starts (e2e cells), and the cli cells' resolver starts are covered by a nested row.
-hyg_f() { # hyg_f <file> [args...] -> fhy_main's stdout, stderr and exit
+# run; hyg_f appends the `#inproc` parent marker (validate-fixture-invocations.sh, AN IN-PROCESS PARENT) just before the
+# call, so that start is a direct untagged child of a real marker and the judge covers it. HYG_MK names the marker
+# (one per concurrent drive); the cli cells' resolver starts are covered by the nested row.
+hyg_f() { # HYG_MK=<id> hyg_f <file> [args...] -> fhy_main's stdout, stderr and exit
   local _f="$1"; shift
   case "$_f" in */validate-fixture-hygiene.sh) ;; *) echo "FIXTURE BROKEN: hyg_f was handed $_f, not a validate-fixture-hygiene.sh" >&2; return 125 ;; esac
-  ( INPROC_LOADED="$ROOT/$VREL"; inproc_run "${_f%/*}/validate-fixture-hygiene.sh" fhy_main "$@" )
+  ( if [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.${HYG_MK:-x}" "${FXCOUNT_PARENT:-}" "${_f%/*}/validate-fixture-hygiene.sh" 2> /dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.${HYG_MK:-x}"
+    fi
+    INPROC_LOADED="$ROOT/$VREL"; inproc_run "${_f%/*}/validate-fixture-hygiene.sh" fhy_main "$@" )
 }
-# THE SHIM. The validator and the collector start the judge themselves (`bash <judge> --impl-of` / `--store-key`), and no
-# tag can be passed in. For an in-process pass, PATH names a `bash` that puts $SHIM_TAG on a judge start's own command
-# line and runs the real bash; every other start is unchanged. cells.decl declares each tag as an e2e cell.
-SHIM_DIR="$WORK/shim"; mkdir -p "$SHIM_DIR" \
-  && printf '%s\n' '#!/bin/bash' 'case "${1:-}" in */validate-fixture-invocations.sh) [ -z "${SHIM_TAG:-}" ] || export FXCELL="$SHIM_TAG" ;; esac' "exec $(command -v bash) \"\$@\"" > "$SHIM_DIR/bash" \
-  && chmod +x "$SHIM_DIR/bash" || { echo "FIXTURE ERROR: cannot write the bash shim" >&2; exit 2; }
 REAL_BASH="$(command -v bash)"
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git -c core.hooksPath=/dev/null "$@"; }
 
@@ -157,18 +157,18 @@ mk_world "$WORK/w-dirty" dirty && mk_world "$WORK/w-clean" clean \
 # --- one validator run per distinct state -------------------------------------------------------------------------
 drive() { # <tag> <world dir> [validator args...]
   local _t="$1" _w="$2"; shift 2
-  ( cd "$_w" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && PATH="$SHIM_DIR:$PATH" SHIM_TAG="e2e-hyg-resolver-$_t" hyg_f "$_w/$VREL" "$@" ) > "$WORK/c.$_t.out" 2> "$WORK/c.$_t.err"
+  ( cd "$_w" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && HYG_MK="$_t" hyg_f "$_w/$VREL" "$@" ) > "$WORK/c.$_t.out" 2> "$WORK/c.$_t.err"
   echo $? > "$WORK/c.$_t.rc"
 }
 # d8drive / d9drive <tag>: arms D8 and D9 ARE receipt-bl929.sh and receipt-bl930.sh, each seeding its own world
 # (BL-929: a scrubbed fixture, a scrubbed-IMPL stub, an unscrubbed unlisted and an allowlisted one; BL-930: the
 # GIT_-only hook driver I10 acquitted and a listed hook driver) and driving the validator.
 d8drive() {
-  PATH="$SHIM_DIR:$PATH" SHIM_TAG="e2e-hyg-resolver-$1" "$REAL_BASH" "$HERE/receipt-bl929.sh" > "$WORK/c.$1.out" 2> "$WORK/c.$1.err"
+  "$REAL_BASH" "$HERE/receipt-bl929.sh" > "$WORK/c.$1.out" 2> "$WORK/c.$1.err"
   echo $? > "$WORK/c.$1.rc"
 }
 d9drive() {
-  PATH="$SHIM_DIR:$PATH" SHIM_TAG="e2e-hyg-resolver-$1" "$REAL_BASH" "$HERE/receipt-bl930.sh" > "$WORK/c.$1.out" 2> "$WORK/c.$1.err"
+  "$REAL_BASH" "$HERE/receipt-bl930.sh" > "$WORK/c.$1.out" 2> "$WORK/c.$1.err"
   echo $? > "$WORK/c.$1.rc"
 }
 has()  { grep -qF -- "$2" "$WORK/c.$1.out" "$WORK/c.$1.err"; }

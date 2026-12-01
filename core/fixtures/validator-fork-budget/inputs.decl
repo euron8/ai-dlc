@@ -7,7 +7,7 @@
 # reason: core/ is walked whole -- the profiled validator enumerates "$REPO_ROOT"/core/fixtures/*/ by content, scripts/validate-enforcement-map.sh:1305, so the fork count measured is a function of every directory under core/.
 # The validator under test, REQUIRED: run.sh prints the sentinel once it has located it.
 !scripts/validate-enforcement-map.sh
-# The profiler, REQUIRED: run.sh drives it four times (cells.decl) and prints the sentinel once it has located it.
+# The profiler, REQUIRED: run.sh drives it six times (three in process, three cli cells in cells.decl) and prints the sentinel once it has located it.
 !scripts/fork-profile.sh
 # The profiler walks up from itself for VERSION; the renderer it calls for the arm map does the same.
 # copy-only: core/fixtures/validator-fork-budget/run.sh:61 run.sh tests for the marker beside the profiler; nothing reads its content
@@ -23,6 +23,10 @@ patterns/
 # The fork budget, declared in its own file at the repo root. Only this fixture reads it; nothing else may declare it or a directory covering it (repo root files are not under scripts/ or core/).
 !fork-budget.txt
 core/fixtures/*/inputs.decl
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
 # The I54 walk (scripts/validate-enforcement-map.sh:6773) finds every *.sh at any depth, so each tracked docs/**/*.sh is read. The decl grammar expands only a `<dir>/*/<name>` glob, which cannot spell these, so they are listed by name, `+` because docs/ is outside the content key (I55): git ls-files -- 'docs/*.sh' (37 files).
 +docs/analysis/bl844-gate2-route-seats/derive-g3.sh
 +docs/analysis/bl844-gate2-route-seats/derive.sh

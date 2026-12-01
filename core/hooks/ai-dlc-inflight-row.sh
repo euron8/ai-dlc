@@ -57,6 +57,7 @@
 #
 # Installation: registered by templates/settings.json.template on PostToolUse `Agent|Task` and on
 # SubagentStop; install.sh copies core/hooks/*.sh by glob.
+ifrow_main() {
 set -u
 
 ERA_SENTINEL='rows are written by the ai-dlc-inflight-row hook'
@@ -295,3 +296,6 @@ fi
 OUT="$(bash "$SU" --snapshot "$SNAP" --row-add "$CELL | $ROLE | $DL | $TS | $STATUS" 2>&1)" \
   || say_unwritten "snapshot-update.sh --row-add exited $?: $(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+ifrow_main "$@"
