@@ -13,6 +13,8 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/preamble.sh"
 #   fb  file form, exit 1: S2 on a `BEFORE ...` bullet, a pointer bullet and a `**WHEN** ...` bullet (a bold label
 #       is stripped only with a colon). Near-misses: a backticked EARS bullet, a `**edge case:** WHEN ...` bullet, an
 #       EARS bullet hard-wrapped so SHALL sits on the continuation line, and one with nested non-SHALL items.
+#       Fence length: a 3-backtick line inside a 4-backtick fence leaves the fenced `- **CAP-8**` masked; a
+#       4-backtick run closes a 3-backtick fence, so CAP-6's bullet after it reads S2.
 #   fc  file form, exit 1: S3 on a Non-goals section holding prose and no bullet.
 #   fd  file form, exit 2: no `## Capabilities` heading (a `## Capability list` heading is not it).
 #   fn  file form, exit 2: a `## Capabilities` heading with no CAP block under it.
@@ -111,6 +113,10 @@ cat > "$F/a.md" <<'EOF'
   - **intent:** keep the ledger again.
   - **success:** WHEN a fill lands twice, THE ledger SHALL reject the second.
 
+```md
+- **CAP-3** Ledger fenced restatement
+```
+
 ## Non-goals
 
 ```sh
@@ -118,7 +124,6 @@ cat > "$F/a.md" <<'EOF'
 ```
 
 - Cross-venue netting.
-- **CAP-9** under Non-goals opens no block.
 EOF
 cat > "$F/b.md" <<'EOF'
 # SPEC: S2
@@ -170,6 +175,20 @@ cat > "$F/b.md" <<'EOF'
     - BEFORE a fenced bullet, THE router SHALL add no success item.
 ```
     - WHEN a leg executes, THE router SHALL name the venue.
+- **CAP-6** Longer fences
+  - **intent:** hold a fence closed only by a run as long as its opener.
+  - **success:**
+    - WHEN a fence is longer than a run inside it, THE linter SHALL mask that run.
+
+````text
+```
+- **CAP-8** a shorter run inside a longer fence closes nothing
+````
+
+```text
+a shorter opener closed by a longer run
+````
+    - BEFORE a longer closer, THE linter SHALL read this bullet.
 
 ## Non-goals
 
@@ -298,10 +317,10 @@ if [ "$(rc fa)" = 1 ] && [ "$(n_of fa "$F/a.md:$a1 S1 CAP-1 no non-empty intent"
   ok "S1 fires on CAP-1's empty intent, and only there: CAP-2's labelled success field counts as a success"
 else bad "S1: want exit 1 and exactly one S1 line, on CAP-1 at line $a1 ($(show fa))"; fi
 if [ "$(n_of fa "$F/a.md:$a3b S4 CAP-3 defined twice (first at line $a3)")" = 1 ] && [ "$(n_of fa ' S4 ')" = 1 ]; then
-  ok "S4 fires on the second CAP-3 only: CAP-3a is not CAP-3, and '- **CAP-2 calls ...**' opens no block"
+  ok "S4 fires on the second CAP-3 only: CAP-3a is not CAP-3, '- **CAP-2 calls ...**' opens no block, and a fenced '- **CAP-3**' restatement is no third definition"
 else bad "S4: want exactly one S4 line, CAP-3 at line $a3b naming line $a3 ($(show fa))"; fi
 if [ "$(n_of fa ' S3 ')" = 0 ] && [ "$(n_of fa "FAIL: validate-spec-shape: 2 finding(s) in $F/a.md")" = 1 ]; then
-  ok "S3 near-miss: a Non-goals with a fenced '#' line before its bullet is no finding, a '- **CAP-9**' bullet there opens no block, and the count line reads exactly the two findings"
+  ok "S3 near-miss: a Non-goals with a fenced '#' line before its bullet is no finding, and the count line reads exactly the two findings (a fenced CAP-3 restatement adds none)"
 else bad "fa: want no S3 line and '2 finding(s)' ($(show fa))"; fi
 
 # fb: S2 on its two offenders and none of its three near-misses.
@@ -310,10 +329,10 @@ if [ "$(rc fb)" = 1 ] && [ "$(n_of fb "$F/b.md:$b1 S2 CAP-1 ")" = 1 ] && [ "$(n_
    && [ "$(n_of fb ' S2 CAP-2 ')" = 0 ]; then
   ok "S2 fires on the BEFORE bullet and the pointer bullet, and not on the backticked, wrapped or nested EARS bullets"
 else bad "S2: want exit 1 and S2 lines at lines $b1 and $b2, none on CAP-2 ($(show fb))"; fi
-if [ "$(n_of fb "$F/b.md:$b3 S2 CAP-1 ")" = 1 ] && [ "$(n_of fb ' S2 ')" = 4 ] \
-   && [ "$(n_of fb 'FAIL: validate-spec-shape: 4 finding(s)')" = 1 ]; then
+if [ "$(n_of fb "$F/b.md:$b3 S2 CAP-1 ")" = 1 ] && [ "$(n_of fb ' S2 ')" = 5 ] \
+   && [ "$(n_of fb 'FAIL: validate-spec-shape: 5 finding(s)')" = 1 ]; then
   ok "S2 strips a bold label only with a colon: '**WHEN** ...' fails and '**edge case:** WHEN ... SHALL' passes"
-else bad "S2 bold label: want an S2 line at line $b3 and exactly four S2 lines ($(show fb))"; fi
+else bad "S2 bold label: want an S2 line at line $b3 and exactly five S2 lines ($(show fb))"; fi
 
 # fc: S3.
 c1="$(lno "$F/c.md" '## Non-goals')"
@@ -332,6 +351,13 @@ if [ "$(n_of fb ' S1 ')" = 0 ] && [ "$(n_of fb ' S2 CAP-4 ')" = 0 ] && [ "$(n_of
    && [ "$(n_of fb "$F/b.md:$b1 S2 CAP-1 ")" = 1 ]; then
   ok "fence mask: a fenced Capabilities heading, CAP opener, success label and bullet read as text (no S1, no S2 on CAP-4, CAP-5 or CAP-7)"
 else bad "fence mask: want no S1 and no S2 on CAP-4, CAP-5, CAP-7 ($(show fb))"; fi
+# fb: a fence closes only on a run at least as long as its opener. Offender: a 3-backtick line inside a 4-backtick
+# fence closes nothing, so the fenced '- **CAP-8**' after it opens no block. Near-miss: a 4-backtick run closes a
+# 3-backtick fence, so the success bullet after it is read (S2 on CAP-6).
+b6="$(lno "$F/b.md" 'BEFORE a longer closer')"
+if [ "$(n_of fb ' CAP-8 ')" = 0 ] && [ "$(n_of fb "$F/b.md:$b6 S2 CAP-6 ")" = 1 ] && [ "$(rc fb)" = 1 ]; then
+  ok "fence length: a shorter run inside a longer fence leaves '- **CAP-8**' masked, and a longer run closes a shorter fence so the CAP-6 bullet at line $b6 reads S2"
+else bad "fence length: want no CAP-8 line and an S2 line on CAP-6 at line $b6 ($(show fb))"; fi
 
 # fu: refusal, a fence never closed.
 u1="$(lno "$F/u.md" '```sh')"
@@ -391,4 +417,4 @@ if cli cli-nya g8o --sprint 8 --gate-step "$OPENING" && [ "$(rc cli-nya)" = 3 ];
   ok "cli-nya: the program answers NOT-YET-AUTHORED exactly as the in-process call does (exit 3)"
 else bad "cli-nya: program and in-process differ ($(show cli-nya))"; fi
 
-report_end spec-shape-lint 20
+report_end spec-shape-lint 21

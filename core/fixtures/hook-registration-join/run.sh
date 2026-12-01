@@ -3,9 +3,10 @@
 #
 # WHAT THE VALIDATOR ASSERTS. A hook arrives on a consumer in two halves: `apply.sh` writes
 # `.claude/hooks/ai-dlc-<x>.sh` mechanically, and `settings-merge.sh` registers it in
-# `.claude/settings.json`. Nothing CALLS `settings-merge.sh` — its only invocation sites in
-# the distribution are prose, in `ai-dlc-update/SKILL.md`. A pull that skips the prose ships
-# a hook that is on disk, looks installed, and never fires. The validator joins the two sides
+# `.claude/settings.json`. No driver runs `settings-merge.sh` on the live file during a pull:
+# `apply.sh` runs it only on staged copies and as `--check`, and the live-file merge is the
+# operator-gated `TEMPLATE-JSON-MERGE` step, whose command apply's `settings-merge` row prints.
+# A pull that skips that step ships a hook that is on disk, looks installed, and never fires. The validator joins the two sides
 # and names the difference.
 #
 # WHY THIS FIXTURE EXISTS. That validator passes on this repo and on every well-formed

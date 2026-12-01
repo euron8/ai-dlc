@@ -9,15 +9,33 @@
 #   the FILE          `apply.sh` writes `.claude/hooks/ai-dlc-<x>.sh` as a pure
 #                     apply, in the driver, with a manifest row.
 #   the REGISTRATION  `reconcile/settings-merge.sh` rewrites `.claude/settings.json`.
-#                     It is a script for exactly the right reason — its own header
-#                     says "prose that an agent retypes as jq drifts" — but nothing
-#                     CALLS it. Its two invocation sites are both prose, in
-#                     `ai-dlc-update/SKILL.md`. `apply.sh` names it zero times.
+#                     No driver runs it on the live file during a pull. `apply.sh` runs
+#                     it only on staged COPIES (in `tp_json_test`, asking whether a merge
+#                     would change anything, and on a control file when a merge refuses)
+#                     and as `--check` (`tp_settings_scan`, for its row's wording). The
+#                     live-file merge is the operator-gated prose step:
+#                     `reconcile/apply-rows.md`'s `TEMPLATE-JSON-MERGE` row, and the
+#                     command in apply's `tp_remedy_json`, which its `template-json-*`
+#                     rows and its `settings-merge` row print.
 #
 # So the half that is enforced puts the file on disk and the half that is prose wires
 # it up, and a session that skips the prose step ships a hook that sits there, looks
 # installed, and never fires. `settings-merge.sh` is correct; its INVOCATION is the
 # residual.
+#
+# WHO RUNS THIS VALIDATOR. Each runs the consumer's installed copy,
+# `scripts/ai-dlc/validate-hook-registration.sh --root <consumer>`, except where noted:
+#   `apply.sh` `hook_registration_row`, after the re-stamp step whether or not it stamped,
+#       on an ordinary run and under `--finish`: turns
+#       its UNREGISTERED and DANGLING lists into the WORKLIST rows `settings-merge`,
+#       `hook-unshipped` and `settings-local-dangling`, its exit 2 into the DECISION
+#       `hook-registration-unreadable`, any other non-zero exit that names no hook into
+#       `hook-registration-unparsed`, and an absent copy into `hook-registration-unchecked`.
+#   `reconcile/post-write-gates.sh`, gate `hook-registration`: the delivery gate.
+#   `reconcile/emit-report.sh`, for the pull report: theirs' copy (`core/scripts/` at
+#       theirs, staged to a temp file) when it reads, the installed copy otherwise.
+#   the consumer's installed pre-push hook: one step on every push, with no `--root`,
+#       so the root is `--root`'s default (below).
 #
 # THIS IS NOT HYPOTHETICAL AND IT HAS ALREADY FIRED. Measured read-only against the
 # reference consumer (`/Users/n8/git/graph`) at the time this was written: 15 ai-dlc
@@ -26,11 +44,11 @@
 # `ai-dlc-rules-floor.sh`, which `templates/settings.json.template` registers and
 # `install.sh` calls "the SINGLE detector, running every session". It has been on that
 # consumer's disk, unregistered, since the release that added it. Nothing anywhere
-# reported an absence, because there is nothing that reads this join.
+# reported an absence, because nothing then read this join.
 #
-# WHY THIS SHAPE AND NOT A FIX TO THE CALL PATH. Making `apply.sh` invoke
-# `settings-merge.sh` would close the one path that was measured and leave the class
-# open: a hand-edited settings.json, a merge that failed mid-write, a consumer restored
+# WHY THIS SHAPE AND NOT A FIX TO THE CALL PATH. Making `apply.sh` run
+# `settings-merge.sh` on the live file would close the one path that was measured and
+# leave the class open: a hand-edited settings.json, a merge that failed mid-write, a consumer restored
 # from a partial backup, a future delivery path nobody has written yet. This asserts the
 # PROPERTY — every hook that is here is wired — so it catches the inert state whatever
 # produced it, including the states that already exist on disk today. It is also the

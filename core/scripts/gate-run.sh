@@ -29,7 +29,8 @@
 #   GATE-ARM <check-id> <PASS|FAIL|SKIP> examined=<n> <path:line|reason=tok> <message>
 #
 # exit: 0 the phase passed (ADJUDICATE included)   1 refusal, every FAIL reported at once
-#       2 could not run (bad usage, missing/empty .arms, unknown gate id, unfilled placeholder)
+#       2 could not run (bad usage, missing/empty .arms, unknown gate id, a core row's unfilled placeholder or
+#         undeclared GATE-ARM id; on an extension row either is a FAIL row for that check, exit 1)
 gr_main() {
 set -uo pipefail
 # --- AI_DLC_ROOT ------------------------------------------------------------

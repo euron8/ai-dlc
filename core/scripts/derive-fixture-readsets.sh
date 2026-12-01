@@ -10,7 +10,10 @@
 # The sandbox cannot see a read by a process outside the fixture's lineage (an XPC or launchd
 # helper), and `log stream` DROPS reports under load; a window carrying a drop notice omits its
 # fixture, and so does one where the atime leg saw a READ the stream never reported (the LOSS
-# CANARY, beside the drop-notice guard: a loss canary only, never a completeness claim).
+# CANARY, beside the drop-notice guard: a loss canary only, never a completeness claim). The canary
+# compares out ignored atime paths: the tree builders copy no ignored file, so one at the scan was
+# CREATED in the run, and a create-then-rename (pytest's `.pytest_cache`) is reported under its
+# temporary name. That filter exempts no reporter; it is not a trust root.
 #
 # `--tracer both` IS THE COMPARISON THAT DECIDES WHETHER THE SANDBOX MAY REPLACE fs_usage:
 #     sudo bash core/scripts/derive-fixture-readsets.sh --all --tracer both     (or --list)
@@ -2203,15 +2206,53 @@ rs_fx_judge() {
   # drop notices, and on 0 of the 16 fixtures whose windows had 0 notices. The one firing seen
   # WITHOUT a notice was a synthetic single-reader burst over 1500 files: 3 of its 4 canary paths
   # appear nowhere in the raw stream and the 4th matches only as a prefix of other names, so that
-  # was a real silent loss and not a false positive. `.git` is the one class compared out, below.
+  # was a real silent loss and not a false positive. `.git` is compared out, below, in every mode. Under
+  # `--in-pool` ONLY, so are the atime paths `git check-ignore` calls ignored, except a name drop_ignored
+  # cannot answer for (one carrying a tab, `"` or `\`), which stays in.
   # The comparison is readset_loss_canary, between sentinels above, so readset-skip drives it.
   # `.git` and `.git/**` are compared out of BOTH sides: readset_drop_git removes them from every set below,
   # so a lost `.git` read cannot shorten a row, and a straggler's `.git/HEAD` read after the window omitted
   # readset-skip and readset-skip-d on every trace.
+  # UNDER `--in-pool`, AN IGNORED ATIME PATH WAS CREATED DURING THE RUN, SO ITS FRESH ATIME IS A CREATION,
+  # NOT A READ. Both tree builders copy only tracked plus untracked-not-ignored files (readset_copy_tree,
+  # readset_clone_tree: `ls-files --cached --others --exclude-standard`), and `--in-pool` traces exactly ONE
+  # fixture in a fresh tree, so there every ignored path outside `.git` at the scan was written by that
+  # fixture. IN EVERY OTHER MODE THE PREMISE IS FALSE AND THE FILTER DOES NOT RUN: `--list` with two or more
+  # names, `--all`, `--reconcile` and the detached post-green trace run every fixture in ONE $TREE, nothing
+  # cleans it between fixtures and reset_atimes re-arms every file, so an earlier fixture's ignored output
+  # pre-exists, and a later fixture's unreported read of it is a real loss. There the canary is the base
+  # one, fed `.at.ng` whole (readset-skip: LOCAL shared-tree ignored). A writer that creates under a temporary name and renames into place is
+  # reported by the stream under the temporary name, while the atime leg sees the post-rename name: pytest
+  # builds `.pytest_cache` as a `pytest-cache-files-*` mkdtemp and renames it, so `.pytest_cache/{.gitignore,
+  # CACHEDIR.TAG,README.md}` fired the canary on EVERY trace of a pytest-driven fixture and its `#discards`
+  # hold never released. The canary's subject is reads; this population is outside it. The filter is
+  # drop_ignored, the one the set below applies, fed the WHOLE `.at.ng` list (it keeps everything when it
+  # gets no verdict). It exempts no reporter and trusts no report, so it is not a trust root and not a
+  # second STAT LOSS exemption; the STAT LOSS guard is unchanged. The awk keeps a path drop_ignored kept,
+  # and a submodule-inner path whose gitlink it kept (drop_ignored rewrites such a path to its gitlink),
+  # in `.at.ng`'s own spelling and order; an unreadable keep list makes the canary `unreadable`. A name
+  # carrying a tab, `"` or `\` passes the awk unchanged: drop_ignored drops every such name, tracked ones
+  # included, so its absence from the keep list says nothing about whether git ignores it.
+  # SHARED HAZARD, NOT NEW: a fixture that writes a self-ignoring `.gitignore` or `.git/info/exclude` into
+  # the tree escapes the dirty check (`git status --porcelain` does not list ignored files), and its
+  # ignored paths now leave the canary as they already left the set.
+  # The filter runs HERE, never inside readset_loss_canary: readset-skip sources that span alone,
+  # without drop_ignored or $TREE.
   canary=0
   if [ "$TRACER" != fs_usage ]; then
     readset_drop_git < "$WORK/$fx.at" > "$WORK/$fx.at.ng"; readset_drop_git < "$WORK/$fx.fs" > "$WORK/$fx.fs.ng"
-    canary="$(readset_loss_canary "$WORK/$fx.at.ng" "$WORK/$fx.fs.ng" "$WORK/$fx.canary")"
+    if [ -z "$IN_POOL" ]; then
+      canary="$(readset_loss_canary "$WORK/$fx.at.ng" "$WORK/$fx.fs.ng" "$WORK/$fx.canary")"
+    elif drop_ignored < "$WORK/$fx.at.ng" > "$WORK/$fx.at.ki"; awk -v kf="$WORK/$fx.at.ki" '
+        BEGIN { while ((r = (getline l < kf)) > 0) k[l] = 1; if (r < 0) exit 2 }
+        /[\t"\\]/ { print; next }
+        ($0 in k) { print; next }
+        { p = $0; while ((i = match(p, /\/[^\/]*$/)) > 1) { p = substr(p, 1, i - 1); if (p in k) { print $0; next } } }
+      ' "$WORK/$fx.at.ng" > "$WORK/$fx.at.nc"; then
+      canary="$(readset_loss_canary "$WORK/$fx.at.nc" "$WORK/$fx.fs.ng" "$WORK/$fx.canary")"
+    else
+      canary=unreadable
+    fi
   fi
   # Under `both`, the fs_usage capture is extracted exactly as the fs_usage mode extracts it, from
   # its OWN last sentinel line, into $fx.fsu. $fx.fs above is then the sandbox set.

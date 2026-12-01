@@ -295,6 +295,15 @@ id: gate-types-on-role
 push_candidate: false
 gate_types: retro"
 
+# E14 — a per-check `<!-- GATE_TYPES:` marker indented on a kind: check entry is malformed (gate-slice.sh refuses it
+# as types-indented). Its twin, one property apart, carries the same marker at column 0 and draws no E14.
+for _gi in indented column0; do
+  _gm='<!-- GATE_TYPES: planning -->'; [ "$_gi" = indented ] && _gm="  $_gm"
+  { printf -- '---\nkind: check\nhooks: steps/demo.md\nid: gate-types-%s\npush_candidate: false\nconforms_to: %s\n---\n\n' "$_gi" "$CV"
+    printf '### 903. [ext:gate-types-%s] Consumer check.\n\n<!-- CHECK_LOADED: ZQ%s -->\n%s\nBody.\n' "$_gi" "$_gi" "$_gm"
+  } > "$BSKILL/extensions/gate-types-$_gi.md"
+done
+
 # E13 — a position outside the two-value vocabulary.
 bad_ext position-bad "kind: qualifier
 hooks: steps/demo.md

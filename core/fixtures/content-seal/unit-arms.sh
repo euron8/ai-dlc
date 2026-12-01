@@ -266,5 +266,30 @@ case "$r_other" in "restore the file with Write or Edit"*"$REMEDY") ro=1 ;; *) r
 if [ "$rs" = 1 ] && [ "$rg" = 1 ] && [ "$rp" = 1 ] && [ "$ro" = 1 ]; then ok "CS-U-R1: an adversary-shard path gets the re-dispatch and --rerun remedy; a remediator part and a non-shard sealed path keep the generic text"
 else bad "CS-U-R1: remedy text wrong (shard=$rs generic-clean=$rg part=$rp other=$ro): $r_shard | $r_other"; fi
 
+# CS-U-B1: --batch answers each read request exactly as its own call does, in order, framed `o`/`e`/`r<exit>`, and
+# runs no write and no stdin request. Requests: a --check that reports a Bash amendment (exit 1), a --row over two
+# files, --agent-ere, a --check whose state dir is absent (exit 2, stderr), then a --record and a `-` --row that must
+# answer `r2` without running (the ledger keeps its row count). Each read is asked alone once, as its framed twin.
+uclone "$TPL_S"; printf '\nlate line\n' >> "$UD/1.md"; nrows; b1n="$NR_"
+printf '%s\n' "--check$US$UST$US$UD/1.md$US$UD/2.md" "--row$US$UST$US$UD/1.md$US$UD/2.md" "--agent-ere" \
+  "--check$US$WORK/no-state$US$UD/1.md" "--record$US$UST${US}program:fixture$US$UD/2.md" "--row$US$UST$US-" > "$WORK/b1.req"
+: > "$WORK/b1.want"
+b1one() { # <args...>: one read asked alone, appended to b1.want in the batch's framing
+  local l rc
+  ( fx_inproc $CS_SUBJ; seal_main "$@" ) < /dev/null > "$WORK/b1.o" 2> "$WORK/b1.e"; rc=$?
+  { while IFS= read -r l || [ -n "$l" ]; do printf 'o%s\n' "$l"; done < "$WORK/b1.o"
+    while IFS= read -r l || [ -n "$l" ]; do printf 'e%s\n' "$l"; done < "$WORK/b1.e"
+    printf 'r%s\n' "$rc"; } >> "$WORK/b1.want"
+}
+b1one --check "$UST" "$UD/1.md" "$UD/2.md"; b1one --row "$UST" "$UD/1.md" "$UD/2.md"; b1one --agent-ere
+b1one --check "$WORK/no-state" "$UD/1.md"
+printf 'e%s\nr2\n' "content-seal: --batch runs read modes only, not '--record'" "content-seal: --batch takes no '-' (stdin) argument" >> "$WORK/b1.want"
+( fx_inproc $CS_SUBJ; seal_main --batch ) < "$WORK/b1.req" > "$WORK/b1.got" 2> "$WORK/b1.err"; b1rc=$?; nrows
+b1r="$(grep -c '^r' "$WORK/b1.got")" || b1r=0
+if [ "$b1rc" = 0 ] && [ ! -s "$WORK/b1.err" ] && cmp -s "$WORK/b1.want" "$WORK/b1.got" && [ "$b1r" = 6 ] && grep -qx 'r1' "$WORK/b1.got" \
+   && grep -q "^o$UD/1.md $TOKEN" "$WORK/b1.got" && grep -qx 'r2' "$WORK/b1.got" && [ "$NR_" = "$b1n" ]; then
+  ok "CS-U-B1: --batch answers --check (exit 1), --row, --agent-ere and a refused --check (exit 2) byte for byte as each alone, in order; a --record and a '-' request answer r2 unrun"
+else bad "CS-U-B1: batch rc=$b1rc, answers $b1r (want 6), rows $b1n -> $NR_; got [$(head -c 400 "$WORK/b1.got")] want [$(head -c 400 "$WORK/b1.want")]"; fi
+
 echo "$NAME: $fails failure(s)"
 [ "$fails" -eq 0 ]

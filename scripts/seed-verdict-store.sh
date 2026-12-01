@@ -40,7 +40,8 @@
 # Honours AI_DLC_VERDICT_STORE as the BASE (default ~/.cache/ai-dlc/verdicts), like the hook.
 #
 # --keep <dir>: each fixture's whole output is also copied to <dir>/<fixture>.out (scripts/pregate-self-check.sh
-# reads the judge's pass line there). A copy that fails is a refusal.
+# reads the judge's pass line there). A copy that fails is a refusal. With `<fx>@consumer` names the census output is
+# <dir>/consumer.out, and the census gets --keep <dir>, which copies each red unit's whole log to <dir>/<fx>@consumer.out.
 svs_main() {
 set -u
 # STDIN IS /dev/null FOR THE WHOLE RUN, as the push's pool gives every fixture (xargs children, and its worker's
@@ -158,7 +159,7 @@ cdo=""; [ "$dirty_ok" != 1 ] || cdo=--dirty-ok
 svs_census() {
   svs_only=""; for svs_n in $(svs_names "$work/cons.lpt"); do svs_only="$svs_only $svs_n"; done
   # shellcheck disable=SC2086
-  bash scripts/census-consumer-layout.sh --only "$svs_only" --jobs "$cjobs" $cdo > "$work/cons.out" 2>&1 < /dev/null
+  bash scripts/census-consumer-layout.sh --only "$svs_only" --jobs "$cjobs" $cdo ${keep:+--keep "$keep"} > "$work/cons.out" 2>&1 < /dev/null
   printf '%s\n' "$?" > "$work/cons.rc"
 }
 if [ "$conc" = 1 ]; then

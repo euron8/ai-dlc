@@ -1347,6 +1347,21 @@ if [ "$GRC" = 0 ] && [ -s "$GMX" ] && grep -q '^gates: GM4 ok ([0-9]* declaring 
 else bad "GM4O rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4o.out" | head -4 | tr '\n' ' ')"; fi
 rm -f "$GMX"
 
+# GMT: an indented `<!-- GATE_TYPES:` line under an extension anchor is read as that check's types (the stripped-line read
+# gate-slice.sh shares), so GM2 judges its type.
+#   GMTX  ZG (entry gate_types: [planning]) carries an indented GATE_TYPES: nosuchtype: exit 2, FAIL GM2 names nosuchtype.
+#   GMTO  the same indented line naming planning: exit 0, GM3 ok.
+GMT="$GMS/skills/ai-dlc/extensions/zg.md"
+gmt_ext() { printf -- '---\nname: zg\nhooks: steps/gate-validation.md\ngate_types: [planning]\n---\n# zg\n\n<!-- CHECK_LOADED: ZG -->\n  <!-- GATE_TYPES: %s -->\nZG text.\n' "$1" > "$GMT"; }
+gmt_ext nosuchtype; gm_run gmtx
+if [ "$GRC" = 2 ] && grep -q 'FAIL GM2' "$GRW/gmtx.out" && grep -q 'zg.md: declares gate type(s) nosuchtype, which the rendered manifest has no row for' "$GRW/gmtx.out"; then
+  ok "GMTX an indented GATE_TYPES: nosuchtype under ZG: exit 2, FAIL GM2 names nosuchtype"
+else bad "GMTX rc=$GRC: $(grep -E 'GM|^    ' "$GRW/gmtx.out" | head -3 | tr '\n' ' ' | cut -c1-300)"; fi
+gmt_ext planning; gm_run gmto
+if [ "$GRC" = 0 ] && grep -q '^gates: GM3 ok' "$GRW/gmto.out"; then ok "GMTO the same indented line naming planning: exit 0, GM3 ok"
+else bad "GMTO rc=$GRC: $(grep -E 'GM|^    ' "$GRW/gmto.out" | head -3 | tr '\n' ' ' | cut -c1-300)"; fi
+rm -f "$GMT"
+
 # GRP/GRQ: a row declaring skip=pre-adoption does not run below the spec-layer floor (Check 28's verdict, reported as that token)
 #   GRP  adopted_from_sprint 999, sprint 7: row 30 (a stub that would FAIL) is SKIP reason=pre-adoption, exit 0. control: GRQ.
 #   GRQ  adopted_from_sprint 1: the same row RUNS and FAILs, exit 1 (an IN-FORCE world runs it).
@@ -1510,6 +1525,55 @@ printf '# gate_type: planning\n1\tjudgment\t-\t-\n' > "$GRR/.claude/skills/ai-dl
 if [ "$GRC" = 2 ] && grep -q 'nosuch-core.sh is not beside gate-run.sh' "$GRW/gxe3.out"; then
   ok "GXE3 a core arms row naming an absent core script stays exit 2, not beside gate-run.sh"
 else bad "GXE3 rc=$GRC: $(head -3 "$GRW/gxe3.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXP/GXV: an extension arm that does not build (an unfilled placeholder) or whose script emits a GATE-ARM line for an id
+# it does not own FAILs only its own row; ZB (zy.md) still runs, core row 1 keeps its own verdict. Near-misses: the same
+# defect on a core toy3.arms row stays exit 2.
+#   GXP1 ZA's arm carries {NOSUCH}: exit 1, ZA FAIL citing extensions/zx.md:9 and naming {NOSUCH}, its REMEDY taking ZA
+#        through Gate Failure and telling the author to fix the extension's GATE_ARM arm, ZB PASS, ZU PENDING.
+#   GXP2 core row 2's arm carries {NOSUCH}: exit 2 naming row 2 and {NOSUCH}.
+#   GXV1 zv.sh prints ZA PASS, then a GATE-ARM line for core id 1: exit 1, ZA FAIL naming '1' and its output line 2,
+#        row 1 still PENDING adjudicator, ZB PASS.
+#   GXV2 core native row 2 (stub-n4.sh) prints a GATE-ARM line for 25: exit 2 naming the undeclared id.
+printf -- '---\nname: zy\nhooks: steps/gate-validation.md\ngate_types: [planning]\n---\n# zy\n\n<!-- CHECK_LOADED: ZB -->\n<!-- GATE_ARM: zb.sh | native -->\nZB text.\n' > "$GXE2"
+printf '#!/usr/bin/env bash\necho "GATE-ARM ZA PASS examined=3 zv:1 read three"\necho "GATE-ARM 1 FAIL examined=1 zv:2 stray"\n' > "$GXL/zv.sh"
+gx_ext '<!-- GATE_ARM: za.sh {NOSUCH} | native -->'; gx_run gxp1
+if [ "$GRC" = 1 ] && grep -q '^GATE-RESULT ZA FAIL examined=- evidence=extensions/zx.md:9 GATE_ARM arm refused: row ZA: placeholder {NOSUCH} is unfilled' "$GRW/gxp1.out" \
+   && grep -q "^REMEDY ZA take Check ZA through gate-validation.md Gate Failure .*is unfilled; fix the extension.s GATE_ARM arm that names {NOSUCH}" "$GRW/gxp1.out" \
+   && grep -q '^GATE-RESULT ZB PASS examined=2 .*zb:1' "$GRW/gxp1.out" && grep -q '^GATE-RESULT ZU PENDING' "$GRW/gxp1.out"; then
+  ok "GXP1 an extension arm with an unfilled {NOSUCH}: exit 1, ZA FAIL citing extensions/zx.md:9 and naming {NOSUCH}, ZB PASS, ZU PENDING"
+else bad "GXP1 rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZB|ZU)|GATE-RUN)|^gate-run:' "$GRW/gxp1.out" | tr '\n' ' ' | cut -c1-400)"; fi
+gx_ext '<!-- GATE_ARM: zv.sh | native -->'; gx_run gxv1
+if [ "$GRC" = 1 ] && grep -q "^GATE-RESULT ZA FAIL examined=- evidence=.* GATE_ARM script emitted GATE-ARM for undeclared id '1' (output line 2)" "$GRW/gxv1.out" \
+   && grep -qxF 'GATE-RESULT 1 PENDING examined=- evidence=- adjudicator' "$GRW/gxv1.out" && grep -q '^GATE-RESULT ZB PASS examined=2 .*zb:1' "$GRW/gxv1.out"; then
+  ok "GXV1 an extension script emitting GATE-ARM for core id 1: exit 1, ZA FAIL naming '1' at output line 2, row 1 PENDING adjudicator, ZB PASS"
+else bad "GXV1 rc=$GRC: $(grep -E '^(GATE-RESULT (1|ZA|ZB)|GATE-RUN)|^gate-run:' "$GRW/gxv1.out" | tr '\n' ' ' | cut -c1-400)"; fi
+rm -f "$GXE2" "$GXL/zv.sh"
+gx_ext ''
+printf '# gate_type: planning\n1\tjudgment\t-\t-\n2\tscript\tstub-ok.sh {NOSUCH}\tlegacy\n' > "$GRR/.claude/skills/ai-dlc/gates/toy3.arms"; gx_run gxp2; GXP2C="$GRC"
+printf '# gate_type: planning\n1\tjudgment\t-\t-\n2\tscript\tstub-n4.sh\tnative\n' > "$GRR/.claude/skills/ai-dlc/gates/toy3.arms"; gx_run gxv2
+printf '# gate_type: planning\n1\tjudgment\t-\t-\n' > "$GRR/.claude/skills/ai-dlc/gates/toy3.arms"
+if [ "$GRC" = 2 ] && grep -q "gate-run: 2 emitted GATE-ARM for undeclared id '25'" "$GRW/gxv2.out"; then
+  ok "GXV2 a core native row emitting GATE-ARM for an undeclared id stays exit 2"
+else bad "GXV2 rc=$GRC: $(head -3 "$GRW/gxv2.out" | tr '\n' ' ' | cut -c1-300)"; fi
+if [ "$GXP2C" = 2 ] && grep -q 'gate-run: row 2: placeholder {NOSUCH} is unfilled' "$GRW/gxp2.out" && ! grep -q '^GATE-RESULT' "$GRW/gxp2.out"; then
+  ok "GXP2 a core row with an unfilled {NOSUCH} stays exit 2 naming row 2, no GATE-RESULT line"
+else bad "GXP2 rc=$GXP2C: $(head -3 "$GRW/gxp2.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXQ: the near-miss for GXR/GXC, an UNARMED extension check whose id is core row 1: exit 0, row 1 printed once, its core
+# verdict (PENDING adjudicator), ZU PENDING.
+gx_ext '' 1; gx_run gxq
+if [ "$GRC" = 0 ] && [ "$(grep -c '^GATE-RESULT 1 ' "$GRW/gxq.out")" = 1 ] && grep -qxF 'GATE-RESULT 1 PENDING examined=- evidence=- adjudicator' "$GRW/gxq.out" \
+   && grep -q '^GATE-RESULT ZU PENDING' "$GRW/gxq.out"; then
+  ok "GXQ an unarmed extension check with core id 1: exit 0, one GATE-RESULT 1 line, PENDING adjudicator, ZU PENDING"
+else bad "GXQ rc=$GRC: $(grep -E '^(GATE-RESULT|GATE-RUN)|^gate-run:' "$GRW/gxq.out" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# GXD3: an indented GATE_TYPES line with NO GATE_ARM after it is refused too (GXD1 has one): exit 1, ZA FAIL types-indented.
+gx_ext '  <!-- GATE_TYPES: planning -->'; gx_run gxd3
+if [ "$GRC" = 1 ] && grep -q '^GATE-RESULT ZA FAIL examined=- evidence=extensions/zx.md:9 GATE_TYPES line refused (types-indented); expected <!-- GATE_TYPES:' "$GRW/gxd3.out" \
+   && grep -q '^GATE-RESULT ZU PENDING' "$GRW/gxd3.out"; then
+  ok "GXD3 an indented GATE_TYPES: planning with no GATE_ARM: exit 1, ZA FAIL (types-indented) citing extensions/zx.md:9"
+else bad "GXD3 rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZU)|GATE-RUN)' "$GRW/gxd3.out" | tr '\n' ' ' | cut -c1-300)"; fi
 rm -f "$GXE"
 
 # --- GXS: an armed check run once per story is judged on EVERY story, any FAIL wins (BL-819) -------------------------
@@ -1983,6 +2047,211 @@ n7_has spc "GATE3-STARTED: 54-1" && grep -q '^PERSISTED: 54-1 ' "$WD/n7-spc.out"
   || bad "SPC rc=$SPCRC argc=$(wc -l < "$N7REC.argv" | tr -d ' '): $(tr '\n' '|' < "$WD/n7-spc.out" | cut -c1-400) argv=$(tr '\n' '|' < "$N7REC.argv")"
 n7_reset || { echo "FIXTURE BROKEN: N7's spaced worktree did not return to idle after 54-1" >&2; exit 2; }
 WT="$N7WT0"; N7RV="$N7RV0"
+
+# PERSIST FREEZE (BL-1186 cluster G): before it commits or starts, the persist holds the frozen worktree's HEAD to the
+# newest gate-2 plan's sha: equal, or a chain past it changing only records and the plan's story file. Each cell runs on
+# PFB, the worktree's records-only head here (past WK), and returns to it.
+#   PFV   app2.py committed past the pin, records untracked: PERSIST-REFUSED: FREEZE-VOID naming it, no commit, no start,
+#         no own next: line. twin PFH: a records-only commit instead, persists and starts.
+#   PFN   records already committed, then app3.py: the nothing-to-commit branch refuses too, no start.
+#   PFS   a commit to the plan's story-file past the pin, inside its Dev Agent Record, persists and starts.
+#   PFA   gates pinned at a story carrying an Acceptance Criteria section, then AC1's text reworded: FREEZE-VOID.
+#   PFF   the story file gaining a deferred_acs front-matter line past the pin: FREEZE-VOID.
+#   PFD4  gate 1 re-ran (g1 p2) at a code commit past the gate-2 pin: PERSIST-DEFERRED: waiting for qa, not VOID.
+#   PFD7  the same void with the QA record absent: PERSIST-DEFERRED (the earlier reason first), not VOID.
+#   PFP   g2 p1 at WK, g2 p2 at a code commit S' past it with its QA -p2 record, HEAD = S': the newest g2 pin, PERSISTED.
+#   PFR   the root dev-report.md, the story's flat dev-s1-<idx>.md, s1/dev-<idx>.md and a repair record past the pin: persists.
+#         twin: another story's flat dev-s1-<idx>.md: FREEZE-VOID.
+#   PFQ   the tree holds but the QA record's reviewed-sha: is N7MID, not the pin: FREEZE-VOID.
+#   PFO   --freeze-check from a worktree no plan names, HEAD not descending from the pin: the ancestry line, not the scan's.
+#   PFG   --next-gate3 1 --transcript-dir (g3_pop) whose first line is a void story: no own next: line, the rest as printed
+#         by the plain --next-gate3 (PFG0, the control that the story's line is first).
+#   PF16  a real gate 3 whose Check 16 refuses: its remedy is the gate-2 re-pin. twin: REF's H2 remedy, unchanged.
+#   PFC   --freeze-check pinned at WK over a Dev Agent Record edit of the gate-2 plans' story file: HELD, as the persist.
+PFB="$(n7_head)"
+pf_back() { gitw "$WT" reset -q --hard "$PFB" && n7_reset && [ "$(n7_head)" = "$PFB" ]; }
+pf_code() { printf 'def g():\n    return 2\n' > "$WT/$1" && gitw "$WT" add -- "$1" && gitw "$WT" commit -qm "$1"; }
+pf_void() { printf 'PERSIST-REFUSED: FREEZE-VOID: HEAD %s is past the pinned sha %s and %s (mode 100644) is no record of sprint 1 (the gate-2 plan %s pins %s)' "$1" "$2" "$3" "$4" "$2"; }
+n7_story 55-1 1 && pf_code app2.py || { echo "FIXTURE BROKEN: N7's story 55-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfv "$N7MG" --transcript-dir "$WD/td"; PFVRC=$N7RC
+[ "$PFVRC" = 0 ] && n7_has pfv "$(pf_void "$H0" "$WK" app2.py "$P/55-1-g2-p1.plan")" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] \
+  && [ -z "$(gitw "$WT" diff --cached --name-only)" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-pfv.out" && ! n7_has pfv "$(N7NX 55-1)" \
+  && ok "PFV app2.py committed past the gate-2 pin: PERSIST-REFUSED: FREEZE-VOID naming it, exit 0, no commit, nothing staged, no start, no own next: line" \
+  || bad "PFV rc=$PFVRC: $(tr '\n' '|' < "$WD/n7-pfv.out" | cut -c1-500)"
+gitw "$WT" reset -q --hard HEAD^ && [ -n "$(gitw "$WT" status --porcelain -- docs)" ] || { echo "FIXTURE BROKEN: PFV's restore" >&2; exit 2; }
+pf_code docs/reviews/s1/55-1-mark.md || { echo "FIXTURE BROKEN: PFH's mark commit" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfh "$N7MG" --transcript-dir "$WD/td"
+[ "$H0" != "$WK" ] && grep -q "^PERSISTED: 55-1 sha=[0-9a-f]* parent=$H0 paths=2\$" "$WD/n7-pfh.out" && n7_has pfh "GATE3-STARTED: 55-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] \
+  && ok "PFH twin: a records-only commit past the pin instead: PERSISTED with parent=<that commit>, GATE3-STARTED: 55-1" \
+  || bad "PFH rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfh.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 55-1" >&2; exit 2; }
+n7_story 56-1 1 && n7_commit && pf_code app3.py || { echo "FIXTURE BROKEN: N7's story 56-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfn "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfn "$(pf_void "$H0" "$WK" app3.py "$P/56-1-g2-p1.plan")" && ! grep -q '^GATE3-' "$WD/n7-pfn.out" && [ ! -e "$P/56-1-g3-p1.plan" ] \
+  && [ "$(n7_nrec)" = "$R0" ] && [ "$(n7_head)" = "$H0" ] \
+  && ok "PFN records committed, then app3.py: the nothing-to-commit branch also refuses FREEZE-VOID, no gate-3 start, no g3 plan" \
+  || bad "PFN rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfn.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 56-1" >&2; exit 2; }
+# pf_acpin <idx> [AC section body] [Notes body]: commit an Acceptance Criteria section into the story file and pin both gates, a
+# serial review (N7SR) and a PASS QA record at that commit, PFK. fz_story admits no story edit over a pin with no AC line.
+# A `## Notes` heading closes the section, so a line appended to the file later lands outside it.
+pf_acpin() {
+  printf '\n## Acceptance Criteria\n\n%s- **AC1** the route answers 200.\n\n## Notes\n%s' "${2:-}" "${3:-}" >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm acs \
+    && PFK="$(n7_head)" && ng_plan "$P" "$1" 1 1 "$PFK" && ng_plan "$P" "$1" 2 1 "$PFK" && n7_srv "$1" "$N7RV/$1-code-review.md" \
+    && N7SR="$N7RV/$1-code-review.md" && qa_one "$N7RV/$1-qa-validation.md" "$PFK" PASS
+}
+pf_acpin 57-1 && printf '\nStatus repaired.\n' >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm status \
+  || { echo "FIXTURE BROKEN: N7's story 57-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfs "$N7MG" --transcript-dir "$WD/td"
+grep -q "^PERSISTED: 57-1 sha=[0-9a-f]* parent=$H0 " "$WD/n7-pfs.out" && n7_has pfs "GATE3-STARTED: 57-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] \
+  && ok "PFS a commit past the pin to the plan's story-file inside its Dev Agent Record: PERSISTED and GATE3-STARTED: 57-1 (PFA, PFF its deny twins)" \
+  || bad "PFS rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfs.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 57-1" >&2; exit 2; }
+pf_svoid() { printf 'PERSIST-REFUSED: FREEZE-VOID: HEAD %s is past the pinned sha %s and the story file %s (mode 100644) changes its Acceptance Criteria section or deferred_acs (the gate-2 plan %s pins %s)' "$1" "$WK" "$STORY" "$2" "$WK"; }
+printf '\n## Acceptance Criteria\n\n- **AC1** the route answers 200.\n' >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm acs && PFA0="$(n7_head)" \
+  && ng_plan "$P" 61-1 1 1 "$PFA0" && ng_plan "$P" 61-1 2 1 "$PFA0" && n7_srv 61-1 "$N7RV/61-1-code-review.md" && N7SR="$N7RV/61-1-code-review.md" \
+  && qa_one "$N7RV/61-1-qa-validation.md" "$PFA0" PASS && awk '{ sub(/answers 200/, "answers 204"); print }' "$WT/$STORY" > "$WD/pfa.story" \
+  && cp "$WD/pfa.story" "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm acs2 || { echo "FIXTURE BROKEN: N7's story 61-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfa "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfa "PERSIST-REFUSED: FREEZE-VOID: HEAD $H0 is past the pinned sha $PFA0 and the story file $STORY (mode 100644) changes its Acceptance Criteria section or deferred_acs (the gate-2 plan $P/61-1-g2-p1.plan pins $PFA0)" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-pfa.out" \
+  && ok "PFA gates pinned at a story file carrying an Acceptance Criteria section, then a commit rewording AC1's text: PERSIST-REFUSED: FREEZE-VOID naming it, no commit, no start (PFS its near-miss)" \
+  || bad "PFA rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfa.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 61-1" >&2; exit 2; }
+n7_story 62-1 1 && awk 'NR == 2 { print; print "deferred_acs: [AC6]"; next } { print }' "$WT/$STORY" > "$WD/pff.story" && cp "$WD/pff.story" "$WT/$STORY" \
+  && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm deferred || { echo "FIXTURE BROKEN: N7's story 62-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pff "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pff "$(pf_svoid "$H0" "$P/62-1-g2-p1.plan")" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-pff.out" \
+  && ok "PFF a commit past the pin that adds deferred_acs to the story file's front matter: PERSIST-REFUSED: FREEZE-VOID naming it, no commit, no start" \
+  || bad "PFF rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pff.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 62-1" >&2; exit 2; }
+n7_story 58-1 1 && pf_code app4.py && ng_plan "$P" 58-1 1 2 "$(n7_head)" && n7_srv 58-1 "$N7RV/58-1-code-review-p2.md" \
+  || { echo "FIXTURE BROKEN: N7's story 58-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfd4 "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfd4 "PERSIST-DEFERRED: 58-1 waiting for qa" && ! grep -q 'FREEZE-VOID\|^PERSISTED: \|^GATE3-' "$WD/n7-pfd4.out" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] \
+  && ok "PFD4 gate 1's pass 2 at a code commit past the gate-2 pin: PERSIST-DEFERRED: 58-1 waiting for qa, not FREEZE-VOID, no commit" \
+  || bad "PFD4 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfd4.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 58-1" >&2; exit 2; }
+n7_story 59-1 0 && pf_code app5.py || { echo "FIXTURE BROKEN: N7's story 59-1 did not seed" >&2; exit 2; }
+n7_ser pfd7 "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfd7 "PERSIST-DEFERRED: 59-1 waiting for qa" && ! grep -q 'FREEZE-VOID\|^PERSISTED: \|^GATE3-' "$WD/n7-pfd7.out" \
+  && ok "PFD7 a void freeze with the QA record absent: PERSIST-DEFERRED: 59-1 waiting for qa comes first, not FREEZE-VOID" \
+  || bad "PFD7 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfd7.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 59-1" >&2; exit 2; }
+n7_story 60-1 1 && pf_code app6.py && PFS2="$(n7_head)" && ng_plan "$P" 60-1 2 2 "$PFS2" && qa_one "$N7RV/60-1-qa-validation-p2.md" "$PFS2" PASS \
+  || { echo "FIXTURE BROKEN: N7's story 60-1 did not seed" >&2; exit 2; }
+R0="$(n7_nrec)"; n7_ser pfp "$N7MG" --transcript-dir "$WD/td"
+grep -q "^PERSISTED: 60-1 sha=[0-9a-f]* parent=$PFS2 paths=3\$" "$WD/n7-pfp.out" && n7_has pfp "GATE3-STARTED: 60-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] && ! grep -q 'FREEZE-VOID' "$WD/n7-pfp.out" \
+  && ok "PFP g2 p2 pinned at a code commit past g1's and g2 p1's WK, its QA -p2 record there, HEAD = that pin: the newest g2 pin binds, PERSISTED and GATE3-STARTED: 60-1" \
+  || bad "PFP rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfp.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 60-1" >&2; exit 2; }
+IA="_bmad-output/implementation-artifacts"
+n7_story 64-1 1 && mkdir -p "$WT/$IA/s1" "$WT/_bmad-output/planning-artifacts/s1" && pf_code dev-report.md && pf_code "$IA/dev-s1-64-1.md" \
+  && pf_code "$IA/s1/dev-64-1.md" && pf_code _bmad-output/planning-artifacts/s1/gate-implementation-repair-p1.md \
+  || { echo "FIXTURE BROKEN: N7's story 64-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfr "$N7MG" --transcript-dir "$WD/td"
+grep -q "^PERSISTED: 64-1 sha=[0-9a-f]* parent=$H0 " "$WD/n7-pfr.out" && n7_has pfr "GATE3-STARTED: 64-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] \
+  && ok "PFR commits past the pin of the root dev-report.md, the story's flat dev-s1-64-1.md, its s1/dev-64-1.md and a gate repair record: PERSISTED and GATE3-STARTED: 64-1" \
+  || bad "PFR rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfr.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 64-1" >&2; exit 2; }
+n7_story 65-1 1 && mkdir -p "$WT/$IA" && pf_code "$IA/dev-s1-64-1.md" || { echo "FIXTURE BROKEN: N7's story 65-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; n7_ser pfr2 "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfr2 "$(pf_void "$H0" "$WK" "$IA/dev-s1-64-1.md" "$P/65-1-g2-p1.plan")" && [ "$(n7_head)" = "$H0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-pfr2.out" \
+  && ok "PFR twin: another story's flat dev-s1-64-1.md past 65-1's pin: PERSIST-REFUSED: FREEZE-VOID naming it, no commit, no start" \
+  || bad "PFR twin rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfr2.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 65-1" >&2; exit 2; }
+n7_story 63-1 0 && qa_one "$N7RV/63-1-qa-validation.md" "$N7MID" PASS || { echo "FIXTURE BROKEN: N7's story 63-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfq "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfq "PERSIST-REFUSED: FREEZE-VOID: the QA record docs/reviews/s1/63-1-qa-validation.md reviewed $N7MID, not the pinned sha $WK (the gate-2 plan $P/63-1-g2-p1.plan pins $WK)" \
+  && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-pfq.out" \
+  && ok "PFQ the QA record's reviewed-sha: is not the gate-2 pin (the tree held): PERSIST-REFUSED: FREEZE-VOID naming both, no commit, no start (every QA-at-WK persist its twin)" \
+  || bad "PFQ rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfq.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 63-1" >&2; exit 2; }
+PFOW="$WD/pfo-unnamed"; gitw "$L" worktree add -q --detach "$PFOW" "$PFB" || { echo "FIXTURE BROKEN: PFO's worktree" >&2; exit 2; }
+PFOP="$(gitw "$L" commit-tree -m orphan "$PFB^{tree}")" && [ -n "$PFOP" ] || { echo "FIXTURE BROKEN: PFO's parentless pin" >&2; exit 2; }
+n7_run pfo "$SCR/merge-review-shards.sh" --freeze-check "$PFOW" "$PFOP"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pfo.out")" = "FREEZE-VOID: HEAD $PFB does not descend from the pinned sha $PFOP" ] \
+  && ok "PFO --freeze-check from a worktree no plan names, HEAD not descending from the pin: the ancestry VOID line, decided before the sprint scan" \
+  || bad "PFO rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfo.out" | cut -c1-300)"
+n7_story 0-2 1 && n7_story 0-1 1 && pf_code app7.py || { echo "FIXTURE BROKEN: N7's stories 0-1, 0-2 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; n7_run pfg0 "$N7MG" --next-gate3 1; n7_run pfg "$N7MG" --next-gate3 1 --transcript-dir "$WD/td"
+PFGW="$(grep '^next: ' "$WD/n7-pfg0.out" | grep -vxF "$(N7NX 0-1)")"
+[ "$N7RC" = 0 ] && [ "$(head -1 "$WD/n7-pfg0.out")" = "$(N7NX 0-1)" ] && grep -qxF "$(N7NX 0-2)" <<< "$PFGW" \
+  && n7_has pfg "$(pf_void "$H0" "$WK" app7.py "$P/0-1-g2-p1.plan")" && ! n7_has pfg "$(N7NX 0-1)" && [ "$(grep '^next: ' "$WD/n7-pfg.out")" = "$PFGW" ] \
+  && ! grep -q '^PERSISTED: \|^GATE3-' "$WD/n7-pfg.out" && [ "$(n7_head)" = "$H0" ] \
+  && ok "PFG --next-gate3 1 --transcript-dir whose first line is a void story (0-1): PERSIST-REFUSED: FREEZE-VOID, no own next: line, every other story's line as the plain --next-gate3 prints it" \
+  || bad "PFG rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfg.out" | cut -c1-600) plain: $(head -2 "$WD/n7-pfg0.out" | tr '\n' '|' | cut -c1-300)"
+rm -f "$P/0-1-g1-p1.plan" "$P/0-1-g2-p1.plan" "$P/0-2-g1-p1.plan" "$P/0-2-g2-p1.plan"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 0-1" >&2; exit 2; }
+n7_story 67-1 1 && n7_commit || { echo "FIXTURE BROKEN: N7's story 67-1 did not seed" >&2; exit 2; }
+GT_FX_REFUSE=validate-stub-audit.sh n7_ser pf16 "$N7SC/merge-review-shards.sh" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pf16 "GATE3-REFUSED: 67-1 rc=1" && grep -q 'REFUSED check-16' "$WD/n7-pf16.out" \
+  && grep -qF '  remedy: take Check 16 through gate-validation.md Gate Failure now, while no adjudicator runs; its repair commits code or test text in' "$WD/n7-pf16.out" \
+  && grep -qF 're-pin gate 2 at the next pass (gate-transition.sh 67-1 2 --pass <next QA pass> -C ' "$WD/n7-pf16.out" && ! grep -qF 're-run gate-transition.sh 67-1 3' "$WD/n7-pf16.out" \
+  && grep -q '^  remedy: .*; then re-run gate-transition.sh 52-1 3$' "$WD/n7-ref.out" && ! grep -q 're-pin' "$WD/n7-ref.out" \
+  && ok "PF16 a real gate 3 whose Check 16 (stub audit) refuses: its remedy names the gate-2 re-pin at the next pass, never a gate-3 re-run; REF's check-H2 remedy is unchanged (then re-run gate-transition.sh 52-1 3)" \
+  || bad "PF16 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pf16.out" | cut -c1-700) REF: $(grep 'remedy' "$WD/n7-ref.out" | head -2 | tr '\n' '|')"
+rm -f "$P/67-1-g1-p1.plan" "$P/67-1-g2-p1.plan"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 67-1" >&2; exit 2; }
+printf '\nDev note.\n' >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm dar || { echo "FIXTURE BROKEN: PFC's story commit" >&2; exit 2; }
+n7_run pfc0 "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$WK"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pfc0.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $WK and the story file $STORY (mode 100644) changes its Acceptance Criteria section or deferred_acs" ] \
+  && ok "PFC0 --freeze-check pinned at WK, whose story file has NO Acceptance Criteria section, over a Dev Agent Record edit: FREEZE-VOID (an empty AC extraction admits nothing; PFC its twin)" \
+  || bad "PFC0 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfc0.out" | cut -c1-300)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PFC0" >&2; exit 2; }
+# PFC, PC7, PC7V and PFK share one pin; PFK its own. Each pin's plans are removed after it.
+#   PFC   pinned at an AC-carrying story, a Dev Agent Record edit past it: FREEZE-HELD records-only, the persist's set.
+#   PC7   then docs/architecture.md and the PRD (paths gate 3's Check 7 reads, validate-gate3-tables.sh 7-reads): HELD.
+#   PC7V  the same plus app8.py: FREEZE-VOID naming app8.py.
+#   PFK   an AC section holding a fenced `# comment` before AC1, then AC1 reworded: FREEZE-VOID (the fence is no heading).
+pf_acpin 68-1 && printf '\nDev note.\n' >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm dar || { echo "FIXTURE BROKEN: PFC's story commit" >&2; exit 2; }
+n7_run pfc "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-pfc.out")" = "FREEZE-HELD records-only $(n7_head)" ] \
+  && ok "PFC --freeze-check pinned at an AC-carrying story, the gate-2 plans' story file edited past it inside its Dev Agent Record: FREEZE-HELD records-only <HEAD>, the persist's set (PFA its deny twin)" \
+  || bad "PFC rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfc.out" | cut -c1-300)"
+mkdir -p "$WT/docs" "$WT/_bmad-output/planning-artifacts" && printf '# Architecture\n' > "$WT/docs/architecture.md" && printf '# PRD\n' > "$WT/_bmad-output/planning-artifacts/prd.md" \
+  && gitw "$WT" add -- docs/architecture.md _bmad-output/planning-artifacts/prd.md && gitw "$WT" commit -qm c7docs || { echo "FIXTURE BROKEN: PC7's docs commit" >&2; exit 2; }
+n7_run pc7 "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-pc7.out")" = "FREEZE-HELD records-only $(n7_head)" ] \
+  && ok "PC7 a Check 7 docs repair past the pin (docs/architecture.md and the PRD, the paths validate-gate3-tables.sh 7-reads names): FREEZE-HELD records-only <HEAD> (PC7V its twin)" \
+  || bad "PC7 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pc7.out" | cut -c1-300)"
+pf_code app8.py || { echo "FIXTURE BROKEN: PC7V's code commit" >&2; exit 2; }
+n7_run pc7v "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pc7v.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $PFK and app8.py (mode 100644) is no record of sprint 1" ] \
+  && ok "PC7V the same Check 7 docs repair plus app8.py: FREEZE-VOID naming app8.py, exit 1" \
+  || bad "PC7V rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pc7v.out" | cut -c1-300)"
+rm -f "$P/68-1-g1-p1.plan" "$P/68-1-g2-p1.plan"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PC7" >&2; exit 2; }
+# PR7: the pin's story names planning-artifacts/s1/ref-a.md; a commit past it adds that file: HELD (a story-named
+# reference, read at the pin). PR7V: then a story edit outside the AC naming ref-b.md, plus ref-b.md: FREEZE-VOID naming
+# ref-b.md, because the references are the pin's, never the head's.
+PA1="_bmad-output/planning-artifacts/s1"
+pf_acpin 70-1 '' "See $PA1/ref-a.md.
+" && mkdir -p "$WT/$PA1" && printf '# a\n' > "$WT/$PA1/ref-a.md" && gitw "$WT" add -- "$PA1/ref-a.md" && gitw "$WT" commit -qm refa \
+  || { echo "FIXTURE BROKEN: PR7's commits" >&2; exit 2; }
+n7_run pr7 "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 0 ] && [ "$(cat "$WD/n7-pr7.out")" = "FREEZE-HELD records-only $(n7_head)" ] \
+  && ok "PR7 a planning artifact the story names at the pin, added past it: FREEZE-HELD records-only <HEAD> (PR7V its twin)" \
+  || bad "PR7 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pr7.out" | cut -c1-300)"
+printf 'See %s/ref-b.md.\n' "$PA1" >> "$WT/$STORY" && printf '# b\n' > "$WT/$PA1/ref-b.md" && gitw "$WT" add -- "$STORY" "$PA1/ref-b.md" \
+  && gitw "$WT" commit -qm refb || { echo "FIXTURE BROKEN: PR7V's commit" >&2; exit 2; }
+n7_run pr7v "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pr7v.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $PFK and $PA1/ref-b.md (mode 100644) is no record of sprint 1" ] \
+  && ok "PR7V a story edit past the pin naming ref-b.md, plus ref-b.md: FREEZE-VOID naming it (references are read at the pin)" \
+  || bad "PR7V rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pr7v.out" | cut -c1-300)"
+rm -f "$P/70-1-g1-p1.plan" "$P/70-1-g2-p1.plan"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PR7" >&2; exit 2; }
+pf_acpin 69-1 '```sh
+# comment
+```
+
+' && awk '{ sub(/answers 200/, "answers 204"); print }' "$WT/$STORY" > "$WD/pfk.story" && cp "$WD/pfk.story" "$WT/$STORY" \
+  && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm acs2 || { echo "FIXTURE BROKEN: PFK's story commits" >&2; exit 2; }
+n7_run pfk "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pfk.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $PFK and the story file $STORY (mode 100644) changes its Acceptance Criteria section or deferred_acs" ] \
+  && ok "PFK an AC section holding a fenced '# comment' before AC1, then AC1 reworded past the pin: FREEZE-VOID (a fenced line ends no section)" \
+  || bad "PFK rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfk.out" | cut -c1-300)"
+rm -f "$P/69-1-g1-p1.plan" "$P/69-1-g2-p1.plan"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PFK" >&2; exit 2; }
 
 # FRZ: merge-review-shards.sh --freeze-check <worktree> <pinned sha>, in the frozen worktree at the pinned sha.
 #   HEAD = pinned: FREEZE-HELD. HEAD one commit past it carrying review records only: FREEZE-HELD records-only <HEAD>.

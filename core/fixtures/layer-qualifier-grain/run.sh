@@ -177,6 +177,13 @@ assert_msg "E12 rejects a qualifier missing position:"           e12-position
 assert_msg "E12 rejects position: on a non-qualifier"            e12-nonqualifier
 assert_msg "E13 rejects a position outside append|prepend"       e13
 assert_msg "E14 rejects gate_types: on a kind no row loads"      e14
+# E14's per-check marker read: an indented `<!-- GATE_TYPES:` line on a check entry is malformed; the column-0 twin is not.
+if grep -q '^ERROR  E14  [^ ]*/extensions/gate-types-indented\.md: malformed GATE_TYPES marker .*:   <!-- GATE_TYPES: planning -->' <<<"$BAD_OUT" \
+   && ! grep -q '^ERROR  E14  [^ ]*/extensions/gate-types-column0\.md' <<<"$BAD_OUT" && grep -q '^ERROR  E14  ' <<<"$BAD_OUT"; then
+  ok "E14 rejects an indented GATE_TYPES marker on a check entry, naming it; its column-0 twin draws no E14"
+else
+  bad "E14 indented GATE_TYPES marker: $(grep -E 'E14|gate-types-' <<<"$BAD_OUT" | tr '\n' ' ' | cut -c1-400)"
+fi
 
 # --- Part 3: THE DISCRIMINATION CONTROL ---------------------------------------
 # Every arm above is an "it fired" assertion, and all of them are satisfied by a

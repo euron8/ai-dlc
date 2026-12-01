@@ -1024,10 +1024,11 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
 
    *Why this exists.* The two halves of a hook delivery are enforced differently.
    `apply.sh` writes the hook FILE mechanically, with a manifest row. The
-   REGISTRATION is `settings-merge.sh`, and its only invocation sites in the whole
-   distribution are prose — the two in this file. A pull that skips them ships a
-   hook that is on disk, looks installed, and never fires, with no error and no
-   absence anywhere to notice. `apply.sh` now emits a `WORKLIST settings-merge` row
+   REGISTRATION is `settings-merge.sh`, and no driver runs it on the live file:
+   `apply.sh` runs it only on staged copies and as `--check`, and the live-file
+   merge is the operator-gated `TEMPLATE-JSON-MERGE` step. A pull that skips that
+   step ships a hook that is on disk, looks installed, and never fires, with no
+   error and no absence anywhere to notice. `apply.sh` now emits a `WORKLIST settings-merge` row
    naming each such hook at the moment it creates the state; this is the gate that
    makes the row impossible to walk past.
 

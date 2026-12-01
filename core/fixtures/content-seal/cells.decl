@@ -20,34 +20,18 @@ cli core/scripts/wait-for-deliverable.sh cs-wfd-mark-pass
 cli core/scripts/wait-for-deliverable.sh cs-wfd-status-current
 cli core/scripts/wait-for-deliverable.sh cs-wfd-status-legacy
 # gate_adjudication.py, which gate-unit.py runs for every in-process --merge decision, starts the shipped seal as a program (subprocess) for
-# --agent-ere, --check, --row and --first-tool-ts; python cannot call a shell function, so those starts cannot be in process.
-e2e core/scripts/content-seal.sh cs-gate-seal-1 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-2 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-3 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-4 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-5 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-6 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-7 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-8 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-9 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-10 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-11 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-12 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-13 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-14 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-15 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-16 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-17 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-18 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-19 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-20 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-21 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-22 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-23 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-24 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-25 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-26 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
-e2e core/scripts/content-seal.sh cs-gate-seal-27 why=gate_adjudication.py starts the shipped seal with subprocess.run on every in-process --merge decision, and python cannot call a shell function
+# --batch (one step's prefetched reads), --agent-ere, --check, --row and --first-tool-ts not answered from its read cache; python cannot call a shell function, so those starts cannot be in process.
+e2e core/scripts/content-seal.sh cs-gate-seal-1 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-2 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-3 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-4 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-5 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-6 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-7 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-8 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-9 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-10 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
+e2e core/scripts/content-seal.sh cs-gate-seal-11 why=gate_adjudication.py starts the shipped seal with subprocess.run for each uncached read, each --batch prefetch and each write of an in-process --merge decision, and python cannot call a shell function
 # The programs those cells start start the shipped seal (and the join its merge) as child programs.
 nested core/scripts/merge-adversarial-shards.sh core/scripts/content-seal.sh why=the merge CLI runs of cs-merge-merged and cs-merge-refused start the shipped seal as a program for --check, --last-tool-row, --admit-marker, --program-row and --record
 nested core/scripts/join-remediator-shards.sh core/scripts/content-seal.sh why=the join CLI runs of cs-join-joined and cs-join-refused start the shipped seal as a program for --check and --record

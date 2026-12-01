@@ -3452,6 +3452,53 @@ Owed: the `Outcome measured:` line, read on graph's next complete sprint that ru
 
 Step: implementation
 
+**PARTIAL (v0.1319.0).** Batch 276, cluster G. Built:
+- **The persist freeze.** Before it commits or starts gate 3, persist freeze-checks the frozen worktree against the newest gate-2 plan's sha, on both the commit and the nothing-to-commit paths (`core/scripts/merge-review-shards.sh` "ps_freeze || return 1").
+  - A void prints `PERSIST-REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)`, commits and starts nothing, and drops the story's own `next:` line at g3_pop and mrs_persist_start.
+- **D4.** `PERSIST-DEFERRED: <idx> waiting for qa` when gate 1 re-ran past the gate-2 pin.
+- **D5.** A QA record that carries a column-0 `reviewed-sha:` must name the pin (its first value is compared; "the QA record $ps_qr_ reviewed").
+- **One judged set.** `--freeze-check` is split into `fz_anc` and `fz_diff`. The CLI keeps its order and output bytes and now passes the story file and index from the gate-2 plans, so the lead's tripwire and persist judge one set when the gate-2 plans at that pin agree on `story-file:`. When they disagree, the CLI reads VOID and persist reads the newest plan's.
+- **Story file.** Admitted only when its Acceptance Criteria section and `deferred_acs` lines are unchanged (`fz_story`). A line inside a ``` or ~~~ fence is section content, never a heading, so a fenced `# comment` cannot end the section early; a pin copy with no AC line admits no story edit (cells PFK and PFC0).
+- **Check 7 docs repair.** A path gate 3's Check 7 reads at HEAD is admitted (a regular file or a deletion, never `carry-over-backlog.md`). The list comes from the validator itself: `core/scripts/validate-gate3-tables.sh 7-reads`, which prints check 7's own `c7_reads` set (the planning artifacts the story named at the pin, never at HEAD, so an admitted story edit cannot name what it admits; the architecture docs at HEAD) plus `docs/architecture.md` and the PRD; `fz_diff` asks it once per diff, only when a path is outside `fz_accepted` (cells PC7 HELD, PC7V VOID, PR7 HELD, PR7V VOID).
+- **Admitted list.** `fz_accepted` is the one admitted-class list, with provenance:
+  - Core-named: `docs/reviews/s<N>/`; `test-results/s<N>/` and `s<N>-<name>`; both `sprint-status.yaml` copies; `implementation-artifacts/s<N>/dev-<idx>.md`; `planning-artifacts/s<N>/<artifact>-repair-p<K>.md`; the story file's status edit (Check 5).
+  - Graph-observed: root `dev-report.md`; `implementation-artifacts/dev-s<N>-<idx>.md` for this story only; the story file's non-AC edits.
+  - Never admitted: code, tests, `.gitignore`, `carry-over-backlog.md`, `dev-<idx>-captures/*.txt`.
+- **Check 16.** Its gate-3 remedy names the next-pass gate-2 re-pin, not a gate-3 re-run (`core/scripts/gate-transition.sh` "REMEDY 16").
+- **The lead's answer to a void.** `core/skills/ai-dlc/steps/implementation.md` "**A void freeze at persist.**": re-pin at the next gate-2 pass, never re-run the call, a `next:` line, or `--next-gate3 <N>` without `--transcript-dir`.
+- **Cells in gate-transition:** PFV, PFH, PFN, PFS, PFA, PFF, PFD4, PFD7, PFP, PFR (and its twin), PFQ, PFO, PFG/PFG0, PF16, PFC/PFC0, PC7/PC7V, PR7/PR7V, PFK. Each is killed by its hand mutant (m1-m20, table in the commit message).
+
+FP set, measured on graph's real history: 42 gate-2-pin windows of s323/s324 on a file:// clone (5b314162c), driving the shipped functions and the CLI.
+- **Re-score.** The 42 gate-2 windows were re-scored on the folded tree: 0 flips, CLI = persist 42/42, and D5 34 match / 0 refused / 8 unmeasured.
+- **Narrowing.** 20 VOID under the prior record set; 7 with this set. The CLI and persist agree in all 42 windows.
+- **True positives (3)**, where QA's record reviewed exactly the pin and the change came after:
+  - s323 5-1 and 5-3: new e2e specs added after QA.
+  - s324 5-2 g3-p2: AC6 re-scoped after QA passed the old AC6, plus `carry-over-backlog.md`, a test input.
+- **False positives (4):**
+  - s323 1-2, s324 2-2 and s324 5-6: a one-line comment reword in a test file, from the Check 16 remedy.
+  - s324 5-9: `.gitignore` plus re-taken capture `.txt` files.
+  - Each is answered by a next-pass gate-2 re-pin, so none wedges.
+- **D5:** 34 match, 0 refusals, 8 unmeasured because the record is not in the gate-3 tree. 6 of those 8 match where they were committed elsewhere; 2 never had a record and pin HEAD exactly. Controls: a 12-hex sha and another full sha both refuse.
+- **Consumer effect:** about one extra gate-1 + QA pass in 4 of 42 windows; 3 true QA approvals of code QA never saw are caught.
+- **Gate-3-repair windows** (graph s321-s324; two consecutive gate-3 passes where the earlier failed and the frozen sha moved; 17 windows from 89 g3 plans): 4 VOID / 13 HELD, CLI = persist 17/17.
+  - 13 judged (the pin predates the failed gate-3 head): 4 VOID, 9 HELD.
+    - TP (2): s323 5-3, an e2e spec added as gate-3 rework; s324 5-2, the AC6 re-scope.
+    - FP (2): s321 1-4, a Check 5 status-sync report record; s322 8, a comment-only test reword from the Check 16 remedy.
+  - 4 re-pinned (gate 2 re-ran after the gate-3 FAIL): all HELD.
+  - Check 7 never failed in these repairs. Graph's one Check 7 FAIL (s316) predates plans, so the Check 7 admission has no subject in graph's history and is proved by the PC7/PC7V/PR7/PR7V cells only.
+- **Both sets together:** 52 distinct windows, 9 VOID: 3 TP (s323 5-1, s323 5-3, s324 5-2) and 6 FP (s323 1-2, s324 2-2, s324 5-6, s324 5-9, s321 1-4, s322 8). Every FP is answered by a next-pass gate-2 re-pin.
+  - **Check 16 reroute:** four of the 6 FPs are comment-only test rewords made under the Check 16 remedy's earlier "re-run gate 3" text. The shipped remedy (`core/scripts/gate-transition.sh` "REMEDY 16", cell PF16) now sends the lead straight to the next-pass gate-2 re-pin, so such a window costs one re-pin pass, not a refusal.
+  - **s321 1-4 is an enumerated FP that is not admitted:** its record `_bmad-output/implementation-artifacts/s321/1.4-status-sync-report.md` was written by the session, not by the engine (`git grep -c -F` over core at aa17e310e: `status-sync` 0 and `sync-report` 0, against a control of `implementation-artifacts/s` 170). The Check 5 remedy (`gate-transition.sh` "repair the story's status") asks only for the story file and both sprint-status.yaml copies, which are already admitted.
+
+NOT BUILT, numbered:
+1. The gate-1 pin, because Rule A can leave gate 1 at an earlier sha with a code diff.
+2. `--next-gate3 <N>` without `--transcript-dir`, and a hand-run `gate-transition.sh <story> 3`, both bypass the check.
+3. Per-language comment-aware admission, which would clear 4 of the 6 measured false refusals across the 52 windows (s323 1-2, s324 2-2, s324 5-6, s322 8).
+4. D4's DEFERRED also fires when gate 1 re-ran on a records-only commit past the pin, and its message names no re-pin.
+5. `7-reads` admits Check 7's whole read set, listed at the pin. For s324 5-9 that is 300 of 301 paths, architecture docs back to s148. A new `architecture*.md` added past the pin is therefore admitted by existing. It is markdown only and is Check 7's own subject.
+
+BL-868: no added cell depends on load or timing. This entry's `Outcome measured:` line stays owed.
+
 verify: manual
 
 
@@ -3754,36 +3801,6 @@ Step: pipeline
 
 verify: manual
 
-## BL-1267 — one consumer extension check's defect decides other checks or the whole gate, and a carried PASS rests on unattested inputs
-
-**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/scripts/gate_run.py`, `core/scripts/gate-slice.sh`, `core/scripts/merge-review-shards.sh`, `core/skills/ai-dlc/steps/_gate-procedures.md`.
-
-Goal: a gate's result row for a check is decided only by that check's own inputs. One done condition: each item below either holds on a seeded probe world (proved once by hand to fail without the change) or is recorded as not built, with its reason.
-
-Work list:
-
-1. `gate_run.py:524-528`: a refused GATE_ARM line (`arm_error`) whose id equals a core row id overwrites that core row's verdict, with rc 1 and the wrong cause named. The armed path refuses the same collision at `:419-421`. Apply the same test to the refused path.
-2. `gate-slice.sh:345`, `:349`: an indented `<!-- GATE_TYPES` line does not match, so the GATE_ARM line under it is never read and the check becomes a PENDING lead row. Refuse it as `indented`, as `:356-357` already does for GATE_ARM.
-3. `gate_run.py:449-452` (pass 1) calls `script_cmd` for every extension row, and `:217-219` runs `die(2)` when one extension's script is missing, so the whole gate aborts. Make it a FAIL row for that check only.
-4. NOTE, premise unverified: `gate-slice --done 5`. Spans on main are 5 = `gate-validation.md` 631-753 and 5j = 754-766 (own anchor). Decide whether 5j needs section 5's text; if not, record it as not a defect.
-5. G tip NOTEs: (a) armed extension rows print before unarmed ones, whatever their order in the entry (`gate_run.py:531`: `order` lists `rows`, which holds the armed ones, before the unarmed extensions); (b) an armed id with a character outside `[A-Za-z0-9._-]` now dies at arms time, where before it was only lead-recorded (the id grammar of `gate-checkpoint.sh` record). (b) is unverified.
-6. N8 NOTEs: (3) an edit-and-revert through an unhooked write is cheaper than the seal: it is tamper evidence, not a trust root; (4) VERSION lookup order, VERSION then `.claude/.ai-dlc-version`; (5) a failed seal append leaves an unattested record file; (6) GM4 reads only a check's first gate type and does not reject 3a (3a is refused in code); (7) excluded derived operands are re-checked only at plan time, not at merge or close; (8) `_gate-procedures.md:299` tells the lead to run the shard commands "without `--nonce`" after a refusal, but the adjudicator runs them from `gate-adjudicator.md:51`, which always passes `--nonce`.
-7. N7 NOTEs, `merge-review-shards.sh`: (a) a merge GATE3-REFUSED prints no `next:` lines for other ready stories (remedy: `--next-gate3 N`, not stated in the prose); (b) GATE3-STARTED drops the other stories' lines until a close with `--transcript-dir`; (c) a nested repo under `docs/reviews` is committed as a gitlink, which freeze-check rejects; (d) persist runs before the busy check, so a re-run during an OPEN gate 3 can commit a record under the live gate; (e) `set -- $g3_l_` (`:969`) word-splits a path containing a space; (f) without `--transcript-dir`, only the usage text changed.
-
-Progress (batch 274, P2): item 6 only (items 1 to 5 are another cluster's, item 7 a third's). (3) accurate (the header says tamper evidence); (4) built: `gate_adjudication.py` `spec_inputs` hashes `VERSION` and `.claude/.ai-dlc-version`, each that exists; (5) accurate, fails safe (CARRY-UNATTESTED refusal); (6) first-type half accurate, 3a half built: `validate-gate-manifest.sh` GM4 refuses `carry_by_gate` on 3a, false-positive set empty (graph's and core's enforcement-map.yaml declare `carry_by_gate` only on checks 1, 20, 27 and 29); (7) NOT BUILT (a re-check at merge needs a design); (8) built: `_gate-procedures.md` and `gate-validation.md` keep `--nonce` on the shard commands and cite the CARRY-UNATTESTED refusal.
-
-**PARTIAL (v0.1311.0).** batch 274, cluster M, item 7 only (items 1 to 6 belong to other clusters). Built: (a) and (b) other stories' `next:` lines now print after GATE3-STARTED and after GATE3-REFUSED, and the close pop prints the story's own line on a refusal; (c) a status path ending in a slash, or a directory (a nested repo), is refused before the commit; (d) persist queues without committing when `gate-checkpoint.sh busy` names this story's own gate-3 nonce or is unreadable, and keeps today's order for another story's gate; (e) the NEXT-GATE3 fields are carried as values, so a path with a space reaches `gate-transition.sh` intact. (f) NOT A DEFECT: without `--transcript-dir` no new path is taken (`core/scripts/merge-review-shards.sh:200 "without it every line and exit above is unchanged"`). Receipt: the hand probe table in the release's commit message, each row proved once by hand to fail without the change. BL-868: no load-dependent test. The entry stays open on items 1 to 6.
-
-Step: gate-validation
-
-Related: BL-1266, BL-819, BL-1186 (owes N7 D3/D5). BL-868: zero tests depend on load; no probe for this entry may.
-
-Provenance: batch 273, close filing (rulings.log :285-286, :295, :328, :357, :380, :432, :484; G tip adversary, N8 owner, N7 owner ai-dlc-2c in the lead transcript); id allocated by lead ai-dlc-40.
-
-**PARTIAL (v0.1308.0).** Batch 274, cluster G. Items 1-3 are built, items 4 and 5 are recorded. Item 1: a refused GATE_ARM line whose id is a core row id exits 2 with the core-row message, as an armed one already did, instead of overwriting the core row's verdict. Item 2: an indented `<!-- GATE_TYPES` line is refused as `types-indented`, a FAIL row for that check at the gate types written on that line. Item 3: a missing extension script inside an existing machinery home makes that check alone a FAIL row; a missing machinery home or a missing core script still exits 2. Item 4 is NOT A DEFECT: Check 5j does need section 5's text (`core/skills/ai-dlc/steps/gate-validation.md:759 "Apply Check 5's"` applies its two clauses, at `:710-718`, `:719-746` and the Evidence clause `:747-752`), and that need is met inside 5j's own span, `core/skills/ai-dlc/steps/gate-validation.md:764 "Those two clauses live in section 5 above"` directing the section 5 read "also on a resume pass whose slice omits section 5 (`gate-slice.sh --done 5`)". Item 5 (a) is recorded, not built: armed extension rows print before unarmed ones (the `order` list in `gate_run.py`); entry order is not available downstream (`gate-slice.sh` sorts entries by path and ids within an entry, in its `sel = sorted(` line) and the order is presentation only. Item 5 (b) is verified, recorded, not built: an armed id outside `[A-Za-z0-9._-]` dies at `core/scripts/gate-checkpoint.sh:568 "is not a bare token"` via the `gck_run` die in `gate_run.py`; before arming, the lead's hand record hit the same `:568`, so arming moves the failure earlier; the die comes after `gck_run("open")` (`gck_run("open")` in `gate_run.py`), leaving an OPEN marker, and a re-run dies again, so it stays loud. The entry stays open on items 6 and 7. Owed: (1) no near-miss arm for item 1, an unarmed extension check whose id is a core id, expecting rc 0; (2) no arm pinning that an indented `<!-- GATE_TYPES` line is refused when no GATE_ARM follows it; (3) no fixture arm for the E14 widening in `validate-layer-entries.sh` or the stripped-line read in `validate-gate-manifest.sh`; (4) `build_argv` in `gate_run.py` exits 2 on an extension arm's bad placeholder and aborts every row; (5) `parse_native` in `gate_run.py` exits 2 when an extension script prints an undeclared GATE-ARM id and aborts every row.
-
-verify: manual
-
 ## BL-1268 — checks that cannot fire, derive their band two ways and disagree, or go silent on a shape they were meant to judge
 
 **DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `scripts/validate-enforcement-map.sh`, `scripts/validate-fixture-invocations.sh`, `.claude/rules/fixture-ship-decl.md`, `core/scripts/strategy-rows.sh`, `core/scripts/validate-spec-shape.sh`.
@@ -3813,6 +3830,32 @@ Step: n/a
 Related: BL-878, BL-1266. BL-868: zero tests depend on load; no arm built here may.
 
 Provenance: batch 273, close filing (rulings.log :317, :329, :350, :357, :374, :409, :431, :436, :454, :476; E5 tip adversary); id allocated by lead ai-dlc-40.
+
+**PARTIAL (v0.1319.0).** Batch 276, cluster G. Items 9, 10 and 11 are built or recorded.
+- **Item 9(a):** `core/scripts/validate-spec-shape.sh` keeps the opener's length. It closes a fence only on a line that is nothing but a run of the same character at least that long ("if len(st) >= fence_len and st == fence_ch * len(st):"), and the header says so.
+  - `spec-shape-lint` b.md gains CAP-6. Its offender is a 4-backtick fence holding a 3-backtick line and a fenced `- **CAP-8**`, which must stay masked. Its near-miss is a 3-backtick fence closed by a 4-backtick run, after which CAP-6's success bullet is read (S2).
+  - Reverting 9(a) fails both halves. A mutant requiring an exactly equal-length closer fails the near-miss.
+- **Item 9(b):** the unfenced `- **CAP-9**` under Non-goals is removed. a.md's near-miss is now a fenced restatement ("- **CAP-3** Ledger fenced restatement"), which the CAP opener's mask keeps from becoming a second S4 definition. Reading the opener inside fences fails the S4 arm.
+- **Item 10, recorded with no change.**
+  - s324 made 6 executed `strategy-rows.sh --check` calls: the lead, dev-escalated 1-2 and 1-3, the dev 3-2 rework, architect sprint-review part 5, and the sprint-review gate-adjudicator. Control: 30 `--check-strategy` calls among 81 s324 calls, tool_use paired with tool_result by id.
+  - All 6 read PENDING with exit 0, so the deleted mode judged nothing.
+  - The script's own pre-0.1311.0 usage line sent them there (graph `0151af734^:scripts/ai-dlc/strategy-rows.sh:4` "--check | --check-strategy"), not the step text.
+  - No shipped instruction in `core/` (fixtures excluded) sends a session to `--check`. The only invocations are `core/skills/ai-dlc/steps/stories-test-strategy.md` `--rows`, `--bind` and `--check-strategy` (the control). The `--check` at "`--check` re-derives the same block" belongs to another writer.
+- **Item 11:** `core/scripts/content-seal.sh` gains `--batch` ("content-seal.sh --batch").
+  - It takes several read requests in one start, runs each as its own call in a subshell with stdin /dev/null, and answers each in order as `o` (stdout) lines, `e` (stderr) lines and `r<exit>`. It refuses write modes and `-` arguments without running them.
+  - `core/scripts/gate_adjudication.py` caches each read answer by argv until its own next write ("_SEAL_CACHE = {}"). It prefetches the reads one step makes in one `--batch` start ("def _seal_prefetch(reqs):"), only where the first of them is a start the step makes anyway:
+    - merge_seal's four reads;
+    - the carry record's attestations together with its origins' merge-subjects, verdict and parts reads, at `--merge` and at close;
+    - the carry plan's prior reads.
+  - `content-seal` gains CS-U-B1, which compares a mixed batch byte for byte with the same reads asked one at a time. Mutants that answer exit 0, run `--record` or drop stderr each fail it.
+  - **Result**, counted from code paths in plain runs: gate-adjudication's `content-seal.sh` starts fall from 143 to 57. With the prefetch and the cache disabled by a hand mutant, the count returns to exactly 143. The 57 that remain are each needed:
+    - 34 `--batch`, one per step;
+    - 12 `--record-expect`, each hashing bytes that exist only after its own write;
+    - 7 `--record`;
+    - 4 single `--program-row`, from steps that make one read.
+  - `validate-artifact-derivations.sh` (36 starts) is not batched here. The fixtures' `invocations.decl` rows are set by the lead from a counted run on the integration tree.
+  - NOTE: a repeated identical seal read in one adjudication process returns the first answer until that process next writes.
+- BL-868: no load-dependent arm.
 
 verify: manual
 
@@ -3862,6 +3905,21 @@ Step: n/a
 Related: BL-868, BL-1008, BL-1207, BL-1277.
 
 Provenance: batch 273, close filing (rulings.log :408, :422); id allocated by lead ai-dlc-40.
+
+**PARTIAL (v0.1319.0).** Batch 276, cluster G. Item 3 is built; items 1 and 2 stay open until the next red.
+- A pregate red now keeps each red unit's whole output after the run. `scripts/pregate-self-check.sh` `psc_red_keep()` writes `$(git rev-parse --git-common-dir)/ai-dlc-pregate-red/<unit>/`, holding:
+  - `run`: tree, base, UTC time;
+  - `seed.out`: the section's whole seed output;
+  - `unit.out`: the unit's whole output.
+- The red line names that directory for section d, for a seeded unit (sections e and f, `@consumer` included) and for an undeclarable fixture run plain. If the copy fails it says `could not be kept` ("whole output could not be kept"), with no verdict or exit change. The header states the location.
+- For an `@consumer` unit the arm was lost one level lower: the census printed its log's last 8 lines and then deleted the log. So `scripts/census-consumer-layout.sh` adds `--keep <dir>`, which copies each red unit's whole log to `<dir>/<fx>@consumer.out`, and `scripts/seed-verdict-store.sh` passes its `--keep` to the census ("the census gets --keep <dir>").
+- Proved once by hand in a stub world: the real seed → census chain, then `psc_red_keep` as `seed_set` calls it, with a unit printing its arm line before 30 filler lines.
+  - Kept `unit.out` holds the arm (1 line of 31).
+  - The base scripts keep only `consumer.out`, which lacks it (filler control 1).
+  - A mutant without the `unit.out` copy keeps nothing.
+- A unit's directory is overwritten the next time that unit reds, and a green does not remove it; its `run` stamp tells a stale one from a fresh one. NOT BUILT: clearing the directory on every run, because linked worktrees share the common git dir and that would delete a red kept by a concurrent pregate.
+- Items 1 and 2 are read from the next red's `ai-dlc-pregate-red/snapshot-update-stamps@consumer/unit.out`.
+- BL-868: no load-dependent test.
 
 verify: manual
 
@@ -3919,6 +3977,30 @@ Provenance: batch 273, close filing (rulings.log :94, :121, :137, :198, :343, :3
 **PARTIAL (v0.1308.0).** Batch 274, cluster G. Item 7 N3 is built: `gate_run.py`'s failing-line join no longer collects OVERRIDDEN or BLOCKED- lines. The entry stays open on its other items.
 **PARTIAL (v0.1308.0).** Batch 274, cluster O. Item 7: N4 corrected (`retro-open.sh` header and `retro.md` Step 1 now say it writes no snapshot, files no escalation, writes state-dir files only through the bookkeeping commit, a gate-log change included, and the carry moves sprint commits as they are). N5 corrected (the `CARRY: HARD_BLOCK landing` line of a failed retro-branch cut names the bookkeeping commit left on the sprint branch; `retro.md` says so). N2 is recorded as accurate, with the reading: the join is uncapped by design. `core/scripts/gate_run.py:495 "one REMEDY line still carries them all"` is BL-1189 5b's delivered purpose, every failing entry in one run, and each element is capped at 160 characters (`core/scripts/gate_run.py:498 "l[:160] for i, l in enumerate(bl)"`). BL-1274 item 7 N3 is cluster G's in batch 274. Items 1-6 and 8 are not in this release.
 
+**PARTIAL (v0.1319.0).** Batch 276, cluster G.
+- **Item 9 is corrected.** The stale sentences were about `settings-merge.sh`, not the validator. Base `core/scripts/validate-hook-registration.sh` said "nothing CALLS it. Its two invocation sites are both prose, in `ai-dlc-update/SKILL.md`. `apply.sh` names it zero times."
+  - The header now states the program. `apply.sh` runs `settings-merge.sh` only on staged copies (in `tp_json_test`, and on a control file) and as `--check` (`tp_settings_scan`). The live-file merge is `reconcile/apply-rows.md`'s `TEMPLATE-JSON-MERGE` row and `tp_remedy_json`.
+  - The header also names the validator's callers:
+    - `apply.sh` `hook_registration_row`, which runs the installed copy as `HR_VALIDATOR` and turns its output into the `settings-merge`, `hook-unshipped` and `settings-local-dangling` rows and the `-unreadable`, `-unparsed` and `-unchecked` decisions;
+    - `post-write-gates.sh` gate `hook-registration`;
+    - `emit-report.sh`;
+    - the consumer's pre-push hook.
+  - Two other stale lines in the same header are corrected.
+  - The same claim is corrected in `core/fixtures/hook-registration-join/run.sh`'s header and in `core/skills/ai-dlc-update/reconcile/detector-rows.md`.
+- **Owed, NOT BUILT:** the same stale claim at `core/git-hooks/pre-push:433-434` (a comment, "and nothing CALLS it. Its only two invocation sites"). Correcting it adds 25 units to the push set (`scripts/predict-push-set.sh`: 183 with the edit, against 158 for the same tree without it). It is owed to the next release that edits `core/git-hooks/pre-push`.
+- **Item 3, its three remaining parts:**
+  - (a) The `_bmad-output` hard-coding in `core/hooks/ai-dlc-continue.sh` is accurate and NOT BUILT:
+    - The beat marker is deliberately pinned to the project root's `_bmad-output` (`core/scripts/wait-for-deliverable.sh` "THE LEASE LIVES AT THE PROJECT ROOT'S `_bmad-output`, WHATEVER AI_DLC_STATE_DIR SAYS"), because the hook's environment cannot carry it.
+    - `LOG_DIR` feeds about 25 reads of records other programs write.
+    - `":(exclude)${LOG_DIR##*/}"` assumes a direct child of the project dir.
+    - The hook's block text names `_bmad-output/pipeline-paused.flag`.
+    - Residual: `ai-dlc-postcompact.sh`, `ai-dlc-handoff-entry.sh` and `ai-dlc-context-sensor.sh` do resolve `AI_DLC_STATE_DIR`, so the hooks disagree on a consumer that exports it globally.
+  - (b) Analyst brief shape: NOT BUILT. It needs a template owned by Rule 24, and none exists. `core/skills/ai-dlc/rule-bodies/rule-24.md` lists the fields but gives no template. `core/scripts/render-brief.sh` renders no analyst brief (0 hits for `--role analyst` in `core`; control 3 `render-brief` hits in its own file).
+  - (c) Stale-record precedence: NOT BUILT, a design choice. Two records hold the same layer-entry verdict in one retro, and nothing decides which governs:
+    - `retro.md`'s `layer-entry-audit.txt` carry, which deploy-validate writes before the PVC;
+    - the retro's own `validate-layer-entries.sh` run, recorded in the Machine Audits row.
+- The entry stays open.
+
 verify: manual
 
 ## BL-1276 — 5 held-stale fixtures run on every consumer push
@@ -3943,10 +4025,29 @@ Work list:
 2. Give the four `#discards 3` fixtures and exclusion-importer a decidable read set, or record which cannot have one and why.
 3. Where an input set is decidable, let the stale branch skip the fixture on unchanged inputs, with a probe that the fixture still runs when one input moves.
 4. Measure the change on graph's next complete sprint: the same 35-push population shape, median seconds per push for the five.
+5. exclusion-importer: its #discards come from stream drop notices under the push pool's load, while a solo trace is clean (3685 rows; canary, statpair and drops all 0). Give it a loss-only re-trace outside the loaded pool (for example in the detached post-green trace), or record why none can exist. Not designed: the deriver discards on drop notices because the lost paths are unknown, so any re-trace path needs its own trigger and its own loss proof.
 
 Step: pipeline
 
 Provenance: batch 274, cluster K, read-only reading of graph's recovered hook outputs; id allocated by lead ai-dlc-01.
+
+**PARTIAL (v0.1319.0).** Batch 276, cluster G.
+- **Items 1-2 were read on a file:// clone of graph.** graph's hook and installed deriver are byte-identical to the distribution's, and graph's committed map never carried `# digest` lines (`git log -S'# digest '` finds 0 commits; control 1).
+  - check-31-cited-sha, check-cycle-types-bypass, cycle-commits and phase-sequencing are held at `#discards 3` by `LOSS CANARY: 3` on every trace, and a solo `--in-pool` trace reproduces it. The three paths are always `.pytest_cache/{.gitignore,CACHEDIR.TAG,README.md}`.
+  - Cause: pytest builds its cache under a `pytest-cache-files-` mkdtemp and renames it into place. The stream reports the creates under the temporary name, while the atime leg sees the post-rename paths.
+  - Those paths are git-ignored and the tree builders copy no ignored file, so they were created during the run and are not reads. The set already drops them; the canary compared after `readset_drop_git` only.
+  - exclusion-importer reads `#discards 2` from drop notices; its solo trace is clean.
+- **Item 3 built for the push pool's in-pool trace:** under `--in-pool` only, `core/scripts/derive-fixture-readsets.sh` filters the canary's atime list at its call site through `drop_ignored`, keeping submodule-inner paths and every name carrying a tab, `"` or `\` (drop_ignored drops those whether tracked or not), and fails closed (`canary=unreadable`).
+  - In the shared-tree modes (`--list` of 2 or more, `--all`, `--reconcile`, the detached post-green trace) the canary is unchanged (`core/scripts/derive-fixture-readsets.sh` "if [ -z \"$IN_POOL\" ]; then"): every fixture runs in one tree that nothing cleans between fixtures, so a prior fixture's ignored output can pre-exist there and a later fixture's unreported read of it is a real loss. Proven by `core/fixtures/readset-skip/run.sh` "LOCAL shared-tree ignored" (`--list "fxs1 fxs2"`: fxs1 writes an ignored file, fxs2 reads it unreported and is discarded, fxs1 maps), killed once by a hand mutant that deletes the `IN_POOL` guard (fxs2 then maps 1 path, no discard).
+  - The holds below are released through the in-pool trace, so the prediction stands.
+  - The header states it: "That filter exempts no reporter; it is not a trust root." It is not a second exemption to the STAT LOSS guard: the operator grant in plan action 1r covers that guard alone, and the guard is unchanged.
+  - No hook was edited. A clean trace writes local rows plus `#deriver`, and the stale branch (`core/git-hooks/pre-push` "st == \"stale\" && !(f in LOC)") stops running the fixture until a recorded input moves.
+  - Proven by `core/fixtures/readset-skip/run.sh` "IN-POOL ignored create" (a create renamed into an ignored dir is accepted) and "IN-POOL tracked under ignored" (an unreported read of a tracked file under an ignored dir still discards). Each was killed once by a hand mutant: filter removed, and filter widened to a directory prefix.
+- **Prediction:** on the record, only cycle-commits and phase-sequencing are released. check-31-cited-sha and check-cycle-types-bypass also carried STAT LOSS on their last trace, so each needs a trace free of STAT LOSS before three consecutive discards accumulate on the new hold key.
+- **Consumer cost:** a one-time re-trace on graph of at most 17 fixtures with local rows (the deriver sha moves); the distribution, at most 1.
+- **Item 5 (exclusion-importer) is NOT BUILT:** the loss-only re-trace is not designed (see item 5).
+- **Item 4** waits on graph's next complete sprint; no session dispatches that pull.
+- BL-868: the three new arms run in a deterministic stub world.
 
 verify: manual
 
