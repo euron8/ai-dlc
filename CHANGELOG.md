@@ -19,6 +19,23 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1313.0] - 2026-12-01
+
+### A dispatch whose harness id carries a hyphen can be joined with `--dispatch` again, and gets its in-flight row (BL-1280)
+
+- For a consumer's lead arming a bounded join: `wait-for-deliverable.sh --dispatch <agentId>` (and `--dispatch <name>@<team>`, and `--dispatch-ts`) now reads a harness toolUseId that carries `-` or `_`, such as `toolu_-lekg_1HYXyz7m029Dhl7p8n`. Before, the id capture stopped at the first `-`, so every such dispatch refused with "its meta.json carries no toolUseId", exit 64, and the join could only be armed with `--since` alone. PC-S325-WAIT-FOR-DELIVERABLE-DISPATCH-REGEX-REJECTS-HYPHENATED-TOOLUSEID.
+- For a consumer's lead after an Agent call: the in-flight row hook (`ai-dlc-inflight-row.sh`) no longer exits silently on a hyphenated `tool_use_id`, so that dispatch gets its in-flight row like any other.
+- For the retro acceptance of a captured operator answer (`validate-steering-budget.sh --cite ... --accept-captured`): a captured entry whose `- Tool-use:` id carries a hyphen is now accepted on the same guards as any other.
+- For the lead's convergence merge: the real-id grammar `DISPATCH_ID_ERE` takes 24 base64url characters after `toolu_` (`[0-9A-Za-z_-]`), restated from a recount of 11551 harness ids. A shard that self-reports a hyphenated real id that differs from the id derived from the harness records is now refused, as an unhyphenated one already was; a decorated placeholder such as `toolu_PLACEHOLDER_LEAD_TO_FILL` now reads as real-shaped and is compared, where before it was ignored.
+- Action for consumers: engine scripts and one hook change; no setting is required.
+
+### Two more instructions to read a large file whole now read it in chunks; the context-mode Read cap is closed as upstream's (BL-1212)
+
+- For a consumer's single remediator on a serial-document repair: the brief now tells it to read each finding's full text in its source file in `offset`/`limit` chunks of at most 16 KB, halving the limit when a chunk is refused for size, the same wording as the CROSS note appended to every lane remediator brief. Before, it named no chunk size, so a whole Read of a source file over 16 KB was refused by context-mode.
+- For a consumer's lead on resume: when the owed-derivations check reports INFO lines, `route.md` now tells the lead to read the full output file in `offset`/`limit` chunks of at most 16 KB, halving the limit when a chunk is refused. Before, it said "read the full output file", and on the reference consumer that file is 33,393 bytes, so a whole Read is refused.
+- BL-1212 closes. The context-mode deny of a whole Read of a file over 16 KB is closed upstream by the operator's ruling of 2026-12-01: it needs an allowlist or size setting in context-mode itself, and no AI/DLC hook can override that deny.
+- Discharges: PC-S323-CONTEXT-MODE-ONE-READ-CAP-DENIES-VERBATIM-LOAD-READS-OVER-16KIB-NO-ALLOWLIST-KNOB. BL-1212 is closed.
+
 ## [0.1312.0] - 2026-12-01
 
 ### The handoff commit no longer refuses when `.claude/settings.local.json` or `.claude/worktrees` is present and gitignored (BL-1281)

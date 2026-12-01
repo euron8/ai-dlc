@@ -437,12 +437,14 @@ blocking_major() {
 # it reads the ceilings above. The PREFIXES are what arm K and K3 accept as "carries an id": a
 # merged `shard_tool_use_ids:` token is `<key>=<prefix><more>`. The ERE is a REAL harness id, the only
 # self-reported value the merge compares. Derived from what subagent metas carry on the operator's
-# machine (`toolUseId` across ~/.claude/projects/*/*/subagents/): `toolu_` and 24 base62 characters
-# (4534), `toolu_`, 13 digits, `_` and a counter (587), and `call_` and 32 hex characters under a
-# local-model lead (1). A fabricated `toolu_cross1_g1_dispatch` matches none of the three. Every ERE
+# machine (`toolUseId` across ~/.claude/projects/*/*/subagents/, 11551 ids): `toolu_` and 24
+# base64url characters, `[0-9A-Za-z_-]` (9079; 139 of them carry `-` or `_`, as in
+# `toolu_-lekg_1HYXyz7m029Dhl7p8n`), `toolu_`, 13 digits, `_` and a counter (2472), and `call_` and
+# 32 hex characters under a local-model lead (none in that recount; kept because the prefix list
+# declares `call_`). A fabricated `toolu_cross1_g1_dispatch` matches none of the three. Every ERE
 # alternative opens with a declared prefix.
 DISPATCH_ID_PREFIXES="toolu_ call_"
-DISPATCH_ID_ERE='^(toolu_[0-9A-Za-z]{24}|toolu_[0-9]{13}_[0-9]+|call_[0-9a-f]{32})$'
+DISPATCH_ID_ERE='^(toolu_[0-9A-Za-z_-]{24}|toolu_[0-9]{13}_[0-9]+|call_[0-9a-f]{32})$'
 
 # THE RESOLUTION ENUM -- and the member that is NOT in it is the point.
 #

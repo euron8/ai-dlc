@@ -100,7 +100,7 @@
 #   one dispatch writing in this shard dir and under any OTHER `shards/<x>-p<M>/` dir; a row under
 #   this shard dir written in ANOTHER TREE (ONE TREE, below); and a self-reported id that is REAL
 #   (`DISPATCH_ID_ERE`, declared beside the ceilings in validate-adversarial-convergence.sh and read
-#   from there: `toolu_` and 24 base62 characters, `toolu_` with 13 digits and a counter, or `call_`
+#   from there: `toolu_` and 24 base64url characters, `toolu_` with 13 digits and a counter, or `call_`
 #   and 32 hex characters under a local-model lead) and differs from the derived one. Any other self
 #   value -- `NOT_ACCESSIBLE`, `unavailable`, absent, or a fabricated `toolu_cross1_g1_dispatch` -- is
 #   ignored: the derived id is written. NOTHING FALLS BACK TO THE SELF-REPORT. There is no

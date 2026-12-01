@@ -120,7 +120,7 @@ GRB_SUBJ
     --field "role=$gs_rn" \
     --field "task=You are the single remediator of the AI/DLC $ART repair (sprint $SPRINT, pass $PASS). FIRST action: Read $ROLE (whole file, consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it exactly." \
     --field "subject=$gs_sl" \
-    --field "findings=$gs_fl (apply ALL; read each finding's full text in its source file, the token is \`<file>#<id>\`)"
+    --field "findings=$gs_fl (apply ALL; read each finding's full text in its source file, in \`offset\`/\`limit\` chunks of at most 16 KB, halving the limit when one is refused for size; the token is \`<file>#<id>\`)"
   [ -z "$gs_rc" ] || set -- "$@" --field "render=$gs_rc"
   set -- "$@" --field "edit=Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path." --out "$OUTD"
   gs_out="$(bash "$gs_rb" "$@")" || { gs_x=$?; grb_die "render-brief.sh refused the single brief (exit $gs_x)" "$gs_x"; }

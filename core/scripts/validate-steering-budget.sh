@@ -1116,7 +1116,7 @@ if (CITE) {
         if (!Number.isNaN(hMs)) prevMs = hMs;
         const sid = (meta.match(/^- Session: ([A-Za-z0-9-]+)$/m) || [])[1];
         const sha = (meta.match(/^- SHA256: ([0-9a-f]{64})$/m) || [])[1];
-        const tool = /^- Tool-use: toolu_[A-Za-z0-9_]+$/m.test(meta);
+        const tool = /^- Tool-use: toolu_[A-Za-z0-9_-]+$/m.test(meta);
         const body = (e.match(/^```text\n([\s\S]*?)\n```$/m) || [])[1];
         if (body === undefined || norm(body) !== needle || Number.isNaN(hMs)) continue;
         if (Math.abs(hMs - authMs) > authTolMs) continue;
