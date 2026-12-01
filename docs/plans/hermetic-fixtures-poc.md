@@ -207,9 +207,8 @@ actions 3 and 4 are COMPLETED (0.750.0); they are kept numbered so citations res
    push run at a time, verifies each landing by content, and runs the docs close. Owners build
    through hands: an owner makes NO edits, and every edit (code, fixture, receipt, entry prose,
    comment, script) goes to a hand, each working in its own clone per action 1. With no other
-   session available the lead still never builds; the declarations go to hands. Every spawn the
-   lead or an owner makes carries this sentence verbatim: "Time matters here: do not spend time
-   that can be avoided, and the earlier a correct result is obtained, the better." Operator
+   session available the lead still never builds; the declarations go to hands.
+   Hands spawn as subagent_type `ai-dlc-hand-writer` (with `isolation: "worktree"`) or `ai-dlc-hand-reader`, adversaries as `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary`. Operator
    instruction at batch 236. The owner-rules
    block the lead sends each owner, verbatim, is the one in
    `docs/plans/graph-ledger-full-drain.md` under the action titled "DESIGNATE THE LEAD BEFORE

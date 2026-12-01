@@ -33,8 +33,7 @@ report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<ba
 0. DESIGNATE THE LEAD. The session that accepts the one-liner is the lead. It runs `ListAgents`, surveys every
    other `ai-dlc-*` session for its state, and assigns each available one a cluster as one release after
    scoping. The lead never builds: owners build through hands, and an owner makes no edits itself (every edit
-   goes to a hand). Every hand's brief carries this sentence verbatim: "Time matters here: do not spend time
-   that can be avoided, and the earlier a correct result is obtained, the better." Every hand runs on this
+   goes to a hand). Hands spawn as subagent_type `ai-dlc-hand-writer` (with `isolation: "worktree"`) or `ai-dlc-hand-reader`, adversaries as `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary`. Every hand runs on this
    machine as a background `Agent`; a writing hand passes `isolation: "worktree"`, a read-only hand passes
    none. A hand's brief forbids `rm -rf` on a variable path and never says to leave worktrees in place; the
    lead removes every worktree it spawned before reporting closed. Train rules, by label: RELEASES BEFORE

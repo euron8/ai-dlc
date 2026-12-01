@@ -40,10 +40,11 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 # creates three failure modes that did not exist while the prose was in one file, and
 # every one of them is silent:
 #
-#   A1  a tracked path under `.claude/` that is not a rule file. `.gitignore` was
-#       narrowed from `.claude/` to `.claude/*` + negations so rule files could be
-#       committed at all; that narrowing is what makes a hook artifact committable, so
-#       the narrowing has to be bounded by something that runs.
+#   A1  a tracked path under `.claude/` that is neither a rule file nor a hand definition
+#       (`.claude/agents/<name>.md`, no sub-directory). `.gitignore` was narrowed from
+#       `.claude/` to `.claude/*` + negations so those could be committed at all; that
+#       narrowing is what makes a hook artifact committable, so the narrowing has to be
+#       bounded by something that runs.
 #   A2  a `paths:` glob matching NOTHING. The rule then never loads, and a rule that
 #       never loads reads exactly like a rule that is being obeyed.
 #   A3  frontmatter using `globs:` / `description:` / `alwaysApply:` / `apply:` instead
@@ -55,6 +56,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 #       a rule with neither a CLAUDE.md pointer nor a `<!-- no-stub: reason -->`
 #       marker. audit-rule-files.sh's pointer scan cannot see either: it excludes
 #       CLAUDE.md from its targets and restricts its sources to the skill tree.
+#   A8  a tracked hand definition `.claude/agents/<name>.md` lacking one of the mandatory brief
+#       sentences, or whose `name:` is not its basename; and a tracked corpus of zero definitions.
 #
 # EVERY ARM IS PROVED ABLE TO FIRE ONCE, BY HAND, AT AUTHORING: a seeded offender is reported and a
 # near-miss is not. A run does not re-prove it. A zero over the real corpus is paired with a
@@ -74,6 +77,7 @@ done
 # Resolve the root by walking UP for a marker, never by counting `..` hops -- this
 # script must give the same answer from the repo root and from a fixture sandbox.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VCR_SELF="$ROOT/$(basename "${BASH_SOURCE[0]}")"
 while [ "$ROOT" != "/" ] && [ ! -f "$ROOT/VERSION" ]; do ROOT="$(dirname "$ROOT")"; done
 if [ ! -f "$ROOT/VERSION" ]; then
   echo "validate-claude-rules: FAIL -- could not resolve repo root (no VERSION marker above ${BASH_SOURCE[0]})" >&2
@@ -119,16 +123,16 @@ fm_keys() {
 }
 
 # ---------------------------------------------------------------------------
-# A1 -- every TRACKED path under `.claude/` is a rule file.
+# A1 -- every TRACKED path under `.claude/` is a rule file or a hand definition.
 # ---------------------------------------------------------------------------
-a1_offenders() { git ls-files -- '.claude' | grep -vE '^\.claude/rules/.*\.md$' || true; }
+a1_offenders() { git ls-files -- '.claude' | grep -vE '^\.claude/rules/.*\.md$|^\.claude/agents/[^/]+\.md$' || true; }
 
 off="$(a1_offenders)"
 if [ -n "$off" ]; then
-  err "A1: tracked path(s) under .claude/ that are not \`.claude/rules/**/*.md\`. The .gitignore narrowing exists ONLY to admit rule files; anything else here is a hook artifact that .gitignore:19-24 was written to keep out:"
+  err "A1: tracked path(s) under .claude/ that are not \`.claude/rules/**/*.md\` or \`.claude/agents/*.md\`. The .gitignore narrowing exists ONLY to admit rule files and hand definitions; anything else here is a hook artifact that the \`.claude/*\` block of .gitignore was written to keep out:"
   printf '  %s\n' $off >&2
 else
-  say "  A1  ok  -- tracked .claude/ paths are rule files only"
+  say "  A1  ok  -- tracked .claude/ paths are rule files and hand definitions only"
 fi
 
 # ---------------------------------------------------------------------------
@@ -985,8 +989,58 @@ else
   fi
 fi
 
+# ---------------------------------------------------------------------------
+# A8 -- every TRACKED hand definition `.claude/agents/<name>.md` carries each mandatory brief sentence verbatim, and
+# its frontmatter `name:` equals <name>. A tracked corpus of ZERO definitions FAILs.
+#
+# THE SENTENCES live ONLY on the `# A8_SENTENCE ` lines below; the arm reads them from this file, and a fixture seeds
+# a definition from the same lines. Fewer or more than three extracted is a FAIL: the data is broken.
+# A8_SENTENCE Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.
+# A8_SENTENCE Never run `rm -rf` on a variable path; build each scratch copy into a fresh `mktemp -d` under the scratchpad and do not delete it; anything that must be cleared names a literal absolute path.
+# A8_SENTENCE Put any loop, redirect or `bash -c` logic in a script written with Write under the scratchpad, and run it as `bash <script>`; never `cd <path> && bash -c '…'`.
+# ---------------------------------------------------------------------------
+a8_sentences="$(sed -n 's/^# A8_SENTENCE //p' "$VCR_SELF" 2>/dev/null)"
+a8_ns="$(printf '%s\n' "$a8_sentences" | grep -c .)" || a8_ns=0
+a8_files="$(git ls-files -- '.claude/agents' | grep -E '^\.claude/agents/[^/]+\.md$' || true)"
+a8_nf="$(printf '%s\n' "$a8_files" | grep -c .)" || a8_nf=0
+a8_out=""
+if [ "$a8_ns" -ne 3 ]; then
+  a8_out="extracted ${a8_ns} \`# A8_SENTENCE\` line(s) from $VCR_SELF, not 3, so no definition could be judged"
+elif [ "$a8_nf" -eq 0 ]; then
+  a8_out="no tracked .claude/agents/*.md definition, so no hand definition carries the mandatory brief sentences"
+else
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if [ ! -f "$f" ]; then a8_out="${a8_out}${f}: tracked but not on disk
+"; continue; fi
+    want="$(basename "$f" .md)"
+    got="$(awk 'NR==1 && $0=="---" {infm=1; next}
+                infm && $0=="---" {exit}
+                infm && /^name:/ {v=$0; sub(/^name:[[:space:]]*/,"",v); sub(/[[:space:]]+$/,"",v); gsub(/^["'"'"']|["'"'"']$/,"",v); print v; exit}' "$f")"
+    [ "$got" = "$want" ] || a8_out="${a8_out}${f}: frontmatter name '${got}' is not the basename '${want}'
+"
+    while IFS= read -r s; do
+      [ -n "$s" ] || continue
+      LC_ALL=C grep -qF -e "$s" "$f" || a8_out="${a8_out}${f}: lacks \"${s}\"
+"
+    done <<<"$a8_sentences"
+  done <<<"$a8_files"
+  # The pair P14 (scripts/validate-plan-shape.sh) requires every live plan to name must exist as tracked definitions.
+  for a8_req in ai-dlc-hand-writer ai-dlc-hand-reader; do
+    grep -qxF ".claude/agents/${a8_req}.md" <<<"$a8_files" \
+      || a8_out="${a8_out}.claude/agents/${a8_req}.md: required (plans name it as a subagent_type) but not tracked
+"
+  done
+fi
+if [ -n "$a8_out" ]; then
+  err "A8: the hand definitions under .claude/agents/ fail their join (each is tracked, named for its file, and carries every mandatory brief sentence verbatim):"
+  printf '%s\n' "$a8_out" | grep . | sed 's/^/  /' >&2
+else
+  say "  A8  ok  -- ${a8_nf} tracked hand definition(s), each named for its file and carrying the ${a8_ns} mandatory brief sentences"
+fi
+
 if [ "$fail" = "0" ]; then
-  say "OK: validate-claude-rules -- A1 tracked-path containment, A2 no orphan globs, A3 paths-only frontmatter, A3b scope declared once, A4 pointer/no-stub join, A5 live invariant citations, A6 durable-channel ceiling. Corpus: $(rule_files | wc -l | tr -d ' ') rule file(s), $(rule_globs | wc -l | tr -d ' ') glob(s), ${d_total}B durable."
+  say "OK: validate-claude-rules -- A1 tracked-path containment, A2 no orphan globs, A3 paths-only frontmatter, A3b scope declared once, A4 pointer/no-stub join, A5 live invariant citations, A6 durable-channel ceiling, A7 fixture-contract enforcers, A8 hand definitions carry the brief sentences. Corpus: $(rule_files | wc -l | tr -d ' ') rule file(s), $(rule_globs | wc -l | tr -d ' ') glob(s), ${d_total}B durable, ${a8_nf} hand definition(s)."
 fi
 exit "$fail"
 }

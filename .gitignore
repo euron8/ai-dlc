@@ -36,17 +36,22 @@ _bmad-output/
 # first attempt here used `.claude/` plus two negations and `git check-ignore` still
 # reported `.claude/rules/a.md` IGNORED.
 #
-# The exception is the authoring rulebook. `.claude/rules/**/*.md` is exactly what
-# Claude Code's own loader reads -- recursively, `.md` only -- so the trackable set
-# and the loaded set are one set by construction. Every other path under `.claude/`
-# stays ignored, which is what preserves the property the comment above protects:
-# anything a hook writes here that is not a rule file cannot be committed.
-# Bound mechanically by the tracked-path assertion in `.githooks/pre-push`.
+# The exceptions are the authoring rulebook and the hand definitions.
+# `.claude/rules/**/*.md` is exactly what Claude Code's own loader reads -- recursively,
+# `.md` only -- so the trackable set and the loaded set are one set by construction.
+# `.claude/agents/*.md` admits hand definitions at the top level only, no sub-directory.
+# Every other path under `.claude/` stays ignored, which is what preserves the property
+# the comment above protects: anything a hook writes here that is neither a rule file
+# nor a hand definition cannot be committed. Bound mechanically by arm A1 of
+# `scripts/validate-claude-rules.sh`.
 .claude/*
 !.claude/rules/
 .claude/rules/**
 !.claude/rules/**/
 !.claude/rules/**/*.md
+!.claude/agents/
+.claude/agents/**
+!.claude/agents/*.md
 
 # Compiled Python bytecode: never tracked.
 __pycache__/

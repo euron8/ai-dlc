@@ -95,7 +95,7 @@ the probe is wrong until proven otherwise. Where the real program cannot be used
 
 ## Cross-check a parser against what EXECUTES it, never another parser
 
-Use the executor (`bash -n -c` for shell) as the oracle; `shlex` and similar second parsers disagree with it.
+Use the executor (`bash -n <file>` for shell) as the oracle; `shlex` and similar second parsers disagree with it.
 
 ## Read the CONSUMING mechanism's own remedy text before calling its input wrong
 

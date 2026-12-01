@@ -4067,3 +4067,35 @@ Related: BL-1287. BL-868: zero tests depend on load.
 Provenance: batch 276, release A's open items; id allocated by the lead.
 
 verify: manual
+
+
+
+
+## BL-1290 — a hand briefed from scratch dropped the mandatory brief sentences, ran `cd <dir> && bash -c '...'` and stalled on an approval prompt
+
+**DEFECT.** Filed 2026-12-01 (batch 276, cluster D), on operator ruling (rulings.log 2026-12-01T11:31). Owner: `docs/plans/graph-ledger-full-drain.md` action 0a, `.claude/rules/tool-hazards.md`, `scripts/validate-claude-rules.sh`.
+
+Goal: a hand's mandatory brief sentences (time, `rm -rf`, no inline shell) reach every hand without the lead retyping them, and no rule or plan prescribes an inline shell. One done condition: a hand spawned by `subagent_type` carries all three sentences from its tracked definition, and no rulebook or live plan line prescribes `bash -c` for a loop or heredoc.
+
+Work list:
+
+1. Tracked hand definitions under `.claude/agents/` (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-contract-adversary`, `ai-dlc-tip-adversary`), each carrying the three brief sentences verbatim.
+2. Arm A1 of `scripts/validate-claude-rules.sh` admits `.claude/agents/*.md`; arm A8 binds every tracked definition to the three sentences and fails on a zero corpus.
+3. The plan names the `subagent_type`s in action 0a and the owner-rules hand-brief bullet; arm P14 of `scripts/validate-plan-shape.sh` binds those names in action 0's window.
+5. The rulebook and plan lines that prescribed `bash -c` (`tool-hazards.md`, `verification-discipline.md`, the plan's derive fences) are rewritten to the script form, aligning them with the plan's mandatory brief sentence ("never `cd <path> && bash -c '…'`").
+
+The inline-shell hook was dropped by operator ruling (2026-12-01).
+
+**PARTIAL (vVERSION_PLACEHOLDER).** Items 1, 2, 3 and 5 are delivered, repo-only (nothing `install.sh` ships changes); no item stays open. Hands now have tracked definitions under `.claude/agents/` carrying the three brief sentences, bound by arm A8 of `scripts/validate-claude-rules.sh`; A1 admits `.claude/agents/*.md`. Plans name the subagent types and P14 binds those names. The rulebook and plan lines that prescribed `bash -c` are rewritten to the script form.
+
+Failure caught: a hand whose brief dropped the mandatory sentences ran `cd <dir> && bash -c '...'` and stalled on an operator approval prompt (batch 276).
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Ruling: operator, 2026-12-01 (rulings.log :82): agent definitions for hands live in the repo, tracked and gated.
+
+Provenance: batch 276, cluster D, owner ai-dlc-66; id allocated by the lead.
+
+verify: manual

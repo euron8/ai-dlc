@@ -597,10 +597,11 @@ for f in "${FILES[@]}"; do
   # now be the FIRST record plan_action_windows emits for the section. (5) A FOURTH CONJUNCT,
   # `no edits` (case-insensitive): this action plus P14 is the only carrier of "owners make NO
   # edits; every edit goes to a hand", and P14 checked only `through hands`. (6) A FIFTH CONJUNCT,
-  # the time sentence: an operator instruction at batch 236 makes it a required brief line, it is
-  # bound here because the designation action's window is the one place every live plan carries its
-  # brief lines, and it is a fixed string (grep -qF after the whitespace collapse), so it has no
-  # false-positive path. (7) SIX TRAIN-RULE LABELS: the operator's train rules, after "what's
+  # the hand subagent_types: both fixed strings `ai-dlc-hand-writer` AND `ai-dlc-hand-reader`. The
+  # mandatory brief sentences live in those definitions under `.claude/agents/` (arm A8 of
+  # scripts/validate-claude-rules.sh), so the designation action names the definitions rather than
+  # restating the sentences. `.claude/agents/` alone is not accepted: unrelated text satisfies it.
+  # Fixed strings, so no false-positive path. (7) SIX TRAIN-RULE LABELS: the operator's train rules, after "what's
   # taking so long for releases?", the sixth (BUNDLE ONLY TO CUT WALL CLOCK) the BL-1042 process review: ready
   # releases are collected onto one integration branch and gated once only when that cuts wall clock. They are bound by their labels. Labels are fixed strings, so
   # there is no false-positive path. A label carrying no rule text still passes, which is the same
@@ -622,7 +623,8 @@ for f in "${FILES[@]}"; do
       grep -qiE 'never[[:space:]]+builds' <<<"$p14_win" || p14_m="$p14_m 'never builds'"
       grep -qiE 'through[[:space:]]+hands' <<<"$p14_win" || p14_m="$p14_m 'through hands'"
       grep -qiE 'no[[:space:]]+edits' <<<"$p14_win" || p14_m="$p14_m 'no edits'"
-      grep -qF 'Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.' <<<"$p14_win" || p14_m="$p14_m 'the time sentence'"
+      grep -qF 'ai-dlc-hand-writer' <<<"$p14_win" || p14_m="$p14_m 'ai-dlc-hand-writer'"
+      grep -qF 'ai-dlc-hand-reader' <<<"$p14_win" || p14_m="$p14_m 'ai-dlc-hand-reader'"
       # --- BEGIN six train-rule labels (one block, so one edit removes it) ---
       for p14_lbl in 'RELEASES BEFORE MEASUREMENTS' 'SHORTEST GATE FIRST' 'NO IDLE SESSIONS' 'NO TIMING RUNS' 'RELEASE TEXT IS PREPARED IN ADVANCE' 'BUNDLE ONLY TO CUT WALL CLOCK'; do
         grep -qF "$p14_lbl" <<<"$p14_win" || p14_m="$p14_m '$p14_lbl'"
@@ -635,7 +637,7 @@ for f in "${FILES[@]}"; do
     elif [ "$p14_pos" -gt 0 ]; then
       err "$rel" "is a LIVE plan whose numbered actions never DESIGNATE THE LEAD before the first dispatch: the marker sits on action number ${p14_pos} (counting from 0), after ${p14_pos} earlier action(s). The lead is designated BEFORE any dispatch, so the marker action must be the FIRST numbered action of the Next actions section (0. or 0a. is accepted). Move it to the front."
     elif [ "$p14_ok" -eq 0 ]; then
-      err "$rel" "is a LIVE plan whose numbered actions never DESIGNATE THE LEAD completely: the marker action lacks${p14_missing} within its own window (the action line through the blank line before the next column-0 prose, the next action or the next heading, wrapped lines joined). A pointer to another plan is not a designation. The operator wants the multi-session release train as a standard plan shape -- a lead that also builds starves orchestration, and owners that build alone serialize the work. State in the action itself: ListAgents opening survey, the lead never builds, owners build through hands, owners make no edits (every edit goes to a hand), the time sentence, and the six train rules by label: RELEASES BEFORE MEASUREMENTS, SHORTEST GATE FIRST, NO IDLE SESSIONS, NO TIMING RUNS, RELEASE TEXT IS PREPARED IN ADVANCE, BUNDLE ONLY TO CUT WALL CLOCK."
+      err "$rel" "is a LIVE plan whose numbered actions never DESIGNATE THE LEAD completely: the marker action lacks${p14_missing} within its own window (the action line through the blank line before the next column-0 prose, the next action or the next heading, wrapped lines joined). A pointer to another plan is not a designation. The operator wants the multi-session release train as a standard plan shape -- a lead that also builds starves orchestration, and owners that build alone serialize the work. State in the action itself: ListAgents opening survey, the lead never builds, owners build through hands, owners make no edits (every edit goes to a hand), the hand subagent_types ai-dlc-hand-writer and ai-dlc-hand-reader, and the six train rules by label: RELEASES BEFORE MEASUREMENTS, SHORTEST GATE FIRST, NO IDLE SESSIONS, NO TIMING RUNS, RELEASE TEXT IS PREPARED IN ADVANCE, BUNDLE ONLY TO CUT WALL CLOCK."
     fi
   fi
 
@@ -711,7 +713,7 @@ if [ "$#" -eq 0 ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     p15_n=$((p15_n+1)); p15_scan "$f"
-  done < <(find .claude/rules -name '*.md' 2>/dev/null | sort)
+  done < <(find .claude/rules .claude/agents -name '*.md' 2>/dev/null | sort)
   [ "$p15_n" -gt 0 ] || err ".claude/rules" "P15 examined no .claude/rules/*.md file, so its rulebook pass checked nothing. A glob that matches nothing must not report success."
   p14b_scan CLAUDE.md
 fi
@@ -742,7 +744,7 @@ exit 0
 # SCOPE. Every plan in the run's corpus outside docs/plans/archive/, live AND spent: three
 # spent plans carried the instruction, and a spent plan is still read and copied, so the call
 # in vps_main's loop is NOT behind the discharge-banner guard P9-P14 share. Plus, in the
-# default no-argument run only, every `.claude/rules/` file as a separate pass that refuses
+# default no-argument run only, every `.claude/rules/` and `.claude/agents/` file as a separate pass that refuses
 # an empty corpus; an argv run is a question about named plans and never scans rulebooks.
 #
 # DEFINED HERE, BELOW vps_main, so the arm moves no line that other files cite by number.
