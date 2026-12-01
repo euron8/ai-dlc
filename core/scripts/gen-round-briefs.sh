@@ -5,6 +5,9 @@
 #          --pass <M> --shard-dir <dir> --map <file> --out-dir <dir> [--role-file <path>] [--focus <file>]
 #          [--gated <file>] [--subject-dir <dir>] [--doc <path>] [--findings-dir <dir>] [--step-label <step file>]
 #          [--procedures-file <path>] [--prior <path>]...
+#        gen-round-briefs.sh --round repair --axis subject --sprint <N> --artifact <name> --pass <M>|party|elicitation
+#          --shard-dir <split dir> --map <file> --findings-dir <dir> --out-dir <dir> [--gated <file>] [--role-file <path>]
+#          [--plan-file <path>] (the requirements subject's part briefs; SUBJECT AXIS REPAIR below)
 #        gen-round-briefs.sh --round repair-single ... (the one serial remediator's brief; SINGLE REMEDIATOR below)
 #        gen-round-briefs.sh --round party ... (the seat briefs of a sharded party round; PARTY ROUND below)
 #
@@ -18,13 +21,16 @@
 # INPUTS
 #   --map FILE       files axis: one `<ordinal><TAB><basename>` per line (`merge-adversarial-shards.sh --map|--derived-map <dir>`).
 #                    sections axis: `<ordinal><TAB><first-line><TAB><last-line><TAB><heading>` (`partition-document.sh --map`).
+#                    subject axis (repair only): `<ordinal><TAB><file><TAB><first><TAB><last><TAB><stem heading>`
+#                    (`partition-subject.sh --map <N>`).
 #   --shard-dir DIR  the pass directory `partition-document.sh --shard-dir` printed; each shard's deliverable is DIR/<ordinal>.md.
+#                    A trailing `/` is dropped once, at parse, so no path the run writes carries `//`.
 #   --subject-dir D  files axis: the directory the map's basenames live in (stories/).   --doc P  sections axis: the document.
 #   --focus FILE     review and elicitation: the round's declared focus, copied verbatim into every brief (required).
-#   --gated FILE     optional locked-facts block, copied verbatim into every review brief.
+#   --gated FILE     optional locked-facts block, copied verbatim into every review brief and every subject-axis repair brief.
 #   --findings-dir D repair: D/<ordinal>.txt holds that shard's finding tokens, one `<seat-file>#<id> (<severity>)` per line;
 #                    a shard with no file has no findings and gets no brief.
-#   --role-file P    the role contract the brief tells the member to read (default `.claude/team-roles/adversary.md`, or
+#   --role-file P   the role contract the brief tells the member to read (default `.claude/team-roles/adversary.md`, or
 #                    `.claude/team-roles/remediator.md` for repair). Every adversary and remediator part brief carries a
 #                    `role: <r>` line beside its `shard:` line, <r> being this file's basename without `.md`. The sentence telling the
 #                    member to read the role file is omitted when BOTH hold: this path is literally `.claude/team-roles/<r>.md`, and
@@ -59,6 +65,22 @@
 # run whose cross.txt token is also listed in a part's <ordinal>.txt; with --plan-file: no LANE-ARTIFACT line in the plan,
 # no cross.txt findings, or a cross.txt token with no or two CROSS items in the plan).
 #
+# REPAIR PART BRIEFS close with the part's `wait-for-deliverable.sh --mark <shard dir>/<ordinal>.md <step> remediator <ordinal>
+# findings=<n>`, <step> derived from the shard dir's name as --mark derives it. A sections-axis part names its section copy
+# `<shard dir>/sections/<ordinal>.md`, its map row joined by the exact ordinal to `<shard dir>/sections/.manifest`
+# (partition-document.sh --split), and edits only that copy. Exit 3, no brief and no join.cmd written: no manifest; a
+# findings-bearing ordinal with no manifest row; first/last lines that differ from the manifest's; a section file not on disk.
+#
+# SUBJECT AXIS REPAIR (--round repair --axis subject): --shard-dir is the directory `partition-subject.sh --split <N>` wrote;
+#   every part comes from its `.subject` record (stem, file, lines, section copy in column 7 or `-` for a whole-file part).
+#   --pass is the subject join's own set, <M>|party|elicitation. --doc and --subject-dir are not taken. A section part edits
+#   only its section copy; a whole-file part edits its file in place; the SPEC part repairs through `.memlog.md` and
+#   re-renders SPEC.md before its --mark. --out-dir must lie under _bmad-output/planning-artifacts/ and each brief is at most
+#   16384 bytes, as on a party round. The --plan-file second run is the files/sections one. Exit 3, no brief written: no
+#   `.subject`; a --map row (ordinal, file, first, last) that differs from its part row; a column-7 copy not on disk; a
+#   findings file other than cross.txt named by no map ordinal (padding included); a SPEC part with no `.memlog.md` beside
+#   SPEC.md; an --out-dir outside the brief area; a brief over 16384 bytes.
+#
 # SINGLE REMEDIATOR (--round repair-single): the brief of the ONE remediator of a serial, unsharded or J3 repair, rendered by
 # the sibling render-brief.sh so it closes with `--mark-repair <record> <pass>`, never `--mark`.
 #   gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M> --deliverable <dir>/<name>-repair-p<M>.md
@@ -87,6 +109,53 @@
 # Exit: 0 written, 2 usage or an unreadable input, 3 a refusal with no brief written (an --out-dir outside
 #   _bmad-output/planning-artifacts/, an empty map, a repeated or non-numeric ordinal, an ordinal gap, a row with no part key,
 #   a brief over 16384 bytes).
+
+# The sentences below are single-sourced: each repair brief that carries one calls the function, never a copy.
+# grb_render_clause <spec dir> <pass> <closing verb>: the SPEC render rule, closing BEFORE that verb's call.
+grb_render_clause() {
+  GRB_RC="Render before you mark: a finding whose fix lies in \`$1/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$1/.memlog.md\`, never by an Edit to SPEC.md. When your repair appended one, re-derive \`$1/SPEC.md\` WHOLE from \`$1/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $2: re-derived from memlog through <last decision>\` to \`$1/.memlog.md\`, both BEFORE your $3; the lead dispatches no render agent and does not re-render after you."
+}
+# grb_step_of <shard dir>: the <step> word `wait-for-deliverable.sh --mark` derives for a remediator part (its term 5):
+# the directory's name without `-repair-p<M>` or `-repair`; any other name is the caller's word, kept as spelled.
+grb_step_of() {
+  GRB_STEP="$1"
+  while :; do case "$GRB_STEP" in ?*/) GRB_STEP="${GRB_STEP%/}" ;; *) break ;; esac; done
+  GRB_STEP="${GRB_STEP##*/}"
+  case "$GRB_STEP" in
+    *-repair-p[0-9]*) case "${GRB_STEP##*-repair-p}" in *[!0-9]*) ;; *) GRB_STEP="${GRB_STEP%-repair-p*}" ;; esac ;;
+    *-repair) GRB_STEP="${GRB_STEP%-repair}" ;;
+  esac
+}
+# grb_mark_close <deliverable> <step> <ordinal>: a remediator part's write-early rule and closing --mark call.
+grb_mark_close() {
+  GRB_MC="Write your part record EARLY and grow it as you work: its header first, then each entry as soon as that finding is applied; the lead's \`--complete\` beat reads a part that never grows as not delivered.
+When you have finished, and only then, close your record with ONE Bash call: \`scripts/ai-dlc/wait-for-deliverable.sh --mark $1 $2 remediator $3 findings=<n>\`, where <n> is the number of entries in your record. Never write its closing line yourself and never edit the record after that call."
+}
+# grb_section_part <document> <first> <last> <section file>: a section part edits only its section copy.
+grb_section_part() {
+  GRB_SP="Your part: lines $2-$3 of $1, split into your section file $4. Edit ONLY that section file, never $1. A finding's document line L is line L-$2+1 of your section file. Every \`edit:\` line cites $4 by that full path; a \`derivation:\` fence names $1, never the section file."
+}
+GRB_FIND_HEAD="Apply ALL of these findings; read each finding's full text in its source file, in \`offset\`/\`limit\` chunks of at most 16 KB; when a chunk is refused for size, halve its limit (the token is \`<file>#<id>\`):"
+# THE BRIEF AREA: the dispatch guard's brief_expand reads a `Brief:` file only under <root>/_bmad-output/planning-artifacts/
+# and only up to 16384 bytes; any other brief leaves its shard, Deliverable and --mark readers blind. Judged on the path as
+# given before anything is created (grb_area_pre <out dir>), then on the created directory's physical path (grb_area_post).
+grb_area_pre() {
+  GRB_AR="$(pwd -P)"; ga_o="$1"
+  GRB_AMSG="--out-dir '$1' is outside _bmad-output/planning-artifacts/ of the project root $GRB_AR; the dispatch guard reads a brief nowhere else; run from the project root and pass _bmad-output/planning-artifacts/s$SPRINT/rounds/<round>"
+  case "$ga_o" in "$PWD"/*) ga_o="${ga_o#"$PWD"/}" ;; "$GRB_AR"/*) ga_o="${ga_o#"$GRB_AR"/}" ;; /*) grb_die "$GRB_AMSG" 3 ;; esac
+  while :; do case "$ga_o" in ./*) ga_o="${ga_o#./}" ;; *) break ;; esac; done
+  case "/$ga_o/" in */../*) grb_die "$GRB_AMSG" 3 ;; esac
+  case "$ga_o" in _bmad-output/planning-artifacts/?*) ;; *) grb_die "$GRB_AMSG" 3 ;; esac
+}
+grb_area_post() {
+  ga_c="$(cd "$1" && pwd -P)" || grb_die "cannot enter $1"
+  case "$ga_c" in "$GRB_AR/_bmad-output/planning-artifacts/"?*) ;; *) grb_die "$GRB_AMSG (it resolves to $ga_c)" 3 ;; esac
+}
+# grb_size_ok <brief name> <brief text> <remedy>: the text is written with one trailing newline.
+grb_size_ok() {
+  ga_sz=$(( ${#2} + 1 ))
+  [ "$ga_sz" -le 16384 ] || grb_die "brief $1 would be $ga_sz bytes, over the 16384 the dispatch guard's brief_expand reads, so its shard, Deliverable and --mark readers would read nothing; $3" 3
+}
 grb_single() {
   [ -n "$SPRINT" ] && [ -n "$ART" ] && [ -n "$PASS" ] && [ -n "$OUTD" ] || grb_die "--round repair-single needs --sprint, --artifact, --pass and --out-dir"
   case "$SPRINT$PASS" in *[!0-9]*) grb_die "--sprint and --pass are numeric" ;; esac
@@ -109,7 +178,8 @@ grb_single() {
       */SPEC.md)
         gs_d="${gs_s%SPEC.md}"; gs_d="${gs_d%/}"; [ -n "$gs_d" ] || gs_d=.
         [ -f "$gs_d/.memlog.md" ] || continue
-        gs_rc="${gs_rc:+$gs_rc }Render before you mark: a finding whose fix lies in \`$gs_d/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$gs_d/.memlog.md\`, never by an Edit to SPEC.md. When your repair appended one, re-derive \`$gs_d/SPEC.md\` WHOLE from \`$gs_d/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $PASS: re-derived from memlog through <last decision>\` to \`$gs_d/.memlog.md\`, both BEFORE your --mark-repair; the lead dispatches no render agent and does not re-render after you." ;;
+        grb_render_clause "$gs_d" "$PASS" --mark-repair
+        gs_rc="${gs_rc:+$gs_rc }$GRB_RC" ;;
     esac
   done <<GRB_SUBJ
 $SSUBJ
@@ -148,15 +218,7 @@ grb_party() {
     files) [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis; pass the directory the map's basenames live in (stories/)" ;;
     sections) [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis; pass the document the map was partitioned from" ;;
   esac
-  # THE BRIEF AREA: the dispatch guard's brief_expand reads a `Brief:` file only under <root>/_bmad-output/planning-artifacts/
-  # and only up to 16384 bytes; any other brief leaves its shard, Deliverable and --mark readers blind. Judged on the path as
-  # given before anything is created, then on the created directory's physical path.
-  gp_r="$(pwd -P)"; gp_o="$OUTD"
-  gp_area="--out-dir '$OUTD' is outside _bmad-output/planning-artifacts/ of the project root $gp_r; the dispatch guard reads a brief nowhere else; run from the project root and pass _bmad-output/planning-artifacts/s$SPRINT/rounds/<round>"
-  case "$gp_o" in "$PWD"/*) gp_o="${gp_o#"$PWD"/}" ;; "$gp_r"/*) gp_o="${gp_o#"$gp_r"/}" ;; /*) grb_die "$gp_area" 3 ;; esac
-  while :; do case "$gp_o" in ./*) gp_o="${gp_o#./}" ;; *) break ;; esac; done
-  case "/$gp_o/" in */../*) grb_die "$gp_area" 3 ;; esac
-  case "$gp_o" in _bmad-output/planning-artifacts/?*) ;; *) grb_die "$gp_area" 3 ;; esac
+  grb_area_pre "$OUTD"
   # The map: ordinals unique and exactly 1..K (numerically; a padded spelling names the deliverable as printed).
   gp_k=0; gp_set=","
   while IFS="$(printf '\t')" read -r o a b c d; do
@@ -212,8 +274,7 @@ Write your deliverable EARLY: Write its header first (a title line naming the st
     gp_t="$gp_l1
 
 $gp_b"
-    gp_sz=$(( ${#gp_t} + 1 ))
-    [ "$gp_sz" -le 16384 ] || grb_die "brief $1 would be $gp_sz bytes, over the 16384 the dispatch guard's brief_expand reads, so its shard, Deliverable and --mark readers would read nothing; shorten the focus or the cited-paths text, or split the round" 3
+    grb_size_ok "$1" "$gp_t" "shorten the focus or the cited-paths text, or split the round"
     GP_N[$gp_cnt]="$1"; GP_R[$gp_cnt]="$2"; GP_D[$gp_cnt]="$3"; GP_T[$gp_cnt]="$gp_t"; gp_cnt=$((gp_cnt + 1))
   }
   gp_pass() { # <seat> <pass: cross|parts>
@@ -246,8 +307,7 @@ $gp_cs" ""
   for gp_s in $gp_seats; do gp_pass "$gp_s" cross; done
   for gp_s in $gp_seats; do gp_pass "$gp_s" parts; done
   mkdir -p "$OUTD" || grb_die "cannot create $OUTD"
-  gp_c="$(cd "$OUTD" && pwd -P)" || grb_die "cannot enter $OUTD"
-  case "$gp_c" in "$gp_r/_bmad-output/planning-artifacts/"?*) ;; *) grb_die "$gp_area (it resolves to $gp_c)" 3 ;; esac
+  grb_area_post "$OUTD"
   : > "$OUTD/members.tsv" || grb_die "cannot write $OUTD/members.tsv"
   gp_join="scripts/ai-dlc/wait-for-deliverable.sh --complete --since $PSINCE"; gp_pr=""
   i=0
@@ -282,7 +342,7 @@ while [ $# -gt 0 ]; do
     --sprint) SPRINT="${2:-}"; shift 2 ;;
     --artifact) ART="${2:-}"; shift 2 ;;
     --pass) PASS="${2:-}"; shift 2 ;;
-    --shard-dir) SDIR="${2:-}"; shift 2 ;;
+    --shard-dir) SDIR="${2:-}"; while :; do case "$SDIR" in ?*/) SDIR="${SDIR%/}" ;; *) break ;; esac; done; shift 2 ;;
     --map) MAP="${2:-}"; shift 2 ;;
     --out-dir) OUTD="${2:-}"; shift 2 ;;
     --role-file) ROLE="${2:-}"; shift 2 ;;
@@ -312,9 +372,18 @@ grb_die() { echo "gen-round-briefs: $1" >&2; exit "${2:-2}"; }
 [ "$ROUND" != repair-single ] || { grb_single; exit $?; }
 [ "$ROUND" != party ] || { grb_party; exit $?; }
 case "$ROUND" in review|elicitation) KIND=adv ;; repair) KIND=rep ;; *) grb_die "--round must be review, elicitation, repair, repair-single or party" ;; esac
-case "$AXIS" in files|sections) ;; *) grb_die "--axis must be files or sections" ;; esac
+case "$AXIS" in
+  files|sections) ;;
+  subject) [ "$KIND" = rep ] || grb_die "--axis subject takes --round repair or party; a $ROUND round takes --axis files or sections" ;;
+  *) grb_die "--axis must be files, sections or subject (subject: --round repair or party only)" ;;
+esac
 case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac
-case "$PASS" in ''|*[!0-9]*) grb_die "--pass <M> is required and numeric" ;; esac
+if [ "$AXIS" = subject ]; then
+  # The subject join's own pass set (join-remediator-shards.sh --subject --pass <M>|party|elicitation).
+  case "$PASS" in party|elicitation) ;; ''|*[!0-9]*) grb_die "--pass <M>|party|elicitation is required on the subject axis (the join's --subject --pass set)" ;; esac
+else
+  case "$PASS" in ''|*[!0-9]*) grb_die "--pass <M> is required and numeric" ;; esac
+fi
 [ -n "$ART" ] && [ -n "$SDIR" ] && [ -n "$OUTD" ] || grb_die "--artifact, --shard-dir and --out-dir are required"
 [ -f "$MAP" ] || grb_die "--map '$MAP' is not a file; pass the map merge-adversarial-shards.sh --map <shard dir> (files axis) or partition-document.sh --map (sections axis) printed"
 [ -n "$ROLE" ] || { [ "$KIND" = adv ] && ROLE=".claude/team-roles/adversary.md" || ROLE=".claude/team-roles/remediator.md"; }
@@ -326,7 +395,9 @@ else
   [ -d "$FIND" ] || grb_die "--findings-dir DIR is required for a repair round; pass the directory holding <ordinal>.txt finding tokens per shard"
 fi
 [ -z "$PLANF" ] || [ "$KIND" = rep ] || grb_die "--plan-file belongs to a repair round; drop it, or pass --round repair"
-if [ "$AXIS" = files ]; then [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis; pass the directory the map's basenames live in (stories/)"; else [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis; pass the document the map was partitioned from"; fi
+if [ "$AXIS" = files ]; then [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis; pass the directory the map's basenames live in (stories/)"; elif [ "$AXIS" = sections ]; then [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis; pass the document the map was partitioned from"; fi
+# The subject axis's first run writes briefs the dispatch guard expands: judged before --out-dir is created.
+[ "$AXIS" != subject ] || [ -n "$PLANF" ] || grb_area_pre "$OUTD"
 mkdir -p "$OUTD" || grb_die "cannot create $OUTD; pass an --out-dir under a writable directory"
 ROLE_NAME="${ROLE##*/}"; ROLE_NAME="${ROLE_NAME%.md}"
 ROLE_SENT=1
@@ -496,27 +567,111 @@ if [ "$KIND" = adv ]; then
   PATHS="$PATHS $SDIR/cross.md"
   FLAG="--shard-header $HDR"
 else
+  # Every part brief is built in memory and every refusal is judged before the first one is written: a refused run writes
+  # no brief and no join.cmd.
+  TAB="$(printf '\t')"; NL='
+'
   n=0
-  while IFS="$(printf '\t')" read -r o a b c; do
-    [ -n "$o" ] || continue
-    [ -s "$FIND/$o.txt" ] || continue
-    if [ "$AXIS" = files ]; then sv="$o/$K $a"; sub="Subject: ONE story file, $SUBJ/$a."; else sv="$o/$K $c"; sub="Subject: lines $a-$b of the REAL document $DOC."; fi
-    {
-      echo "You are one shard of the AI/DLC $ART repair (sprint $SPRINT, $AXIS axis, pass $PASS).$REP_SENT"
-      echo
-      echo "Deliverable: $SDIR/$o.md"
-      echo "shard: $sv"
-      echo "role: $ROLE_NAME"
-      echo
-      echo "$sub Apply ALL of these findings; read each finding's full text in its source file, in \`offset\`/\`limit\` chunks of at most 16 KB (the token is \`<file>#<id>\`):"
-      cat "$FIND/$o.txt"
-      echo
-      echo "Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path."
-    } > "$OUTD/$o.brief"
-    grb_keep_sent "$OUTD/$o.brief" "$REP_FULL"
-    PATHS="$PATHS $SDIR/$o.md"; n=$((n + 1))
-  done < "$MAP"
+  RD="$SDIR"
+  grb_step_of "$SDIR"; RSTEP="$GRB_STEP"
+  grb_rep_add() { # $1 ordinal, $2 shard value, $3 part text, $4 closing text; reads $FIND/$1.txt and RGATED
+    ra_f=""; IFS= read -r -d '' ra_f < "$FIND/$1.txt" || true
+    while :; do case "$ra_f" in *"$NL") ra_f="${ra_f%"$NL"}" ;; *) break ;; esac; done
+    ra_b="Deliverable: $RD/$1.md${NL}shard: $2${NL}role: $ROLE_NAME${NL}${NL}$3${NL}$ra_f"
+    [ -z "$RGATED" ] || ra_b="$ra_b${NL}${NL}$RGATED"
+    ra_b="$ra_b${NL}${NL}$4"
+    ra_l="You are one shard of the AI/DLC $ART repair (sprint $SPRINT, $AXIS axis, pass $PASS).$REP_SENT"
+    # The role-file sentence follows grb_keep_sent's rule: kept in a brief whose own text names a team-roles/ path.
+    [ "$ROLE_SENT" -eq 1 ] || case "$ra_b" in *team-roles/*) ra_l="$ra_l$REP_FULL" ;; esac
+    ra_t="$ra_l${NL}${NL}$ra_b"
+    [ "$AXIS" != subject ] || grb_size_ok "$1.brief" "$ra_t" "shorten the --gated text, or route some of this part's findings to the serial remediator"
+    BR_O[$n]="$1"; BR_T[$n]="$ra_t"; n=$((n + 1))
+  }
+  RGATED=""
+  if [ "$AXIS" = subject ]; then
+    # THE SUBJECT AXIS: every row comes from <shard dir>/.subject, the record partition-subject.sh --split wrote and the
+    # subject join reads; the section copy's path is its column 7, never computed (copies are named by a per-file ordinal).
+    SREC="$RD/.subject"
+    SPLITFIX="run scripts/ai-dlc/partition-subject.sh --split $SPRINT $RD --base <base sha> --expect-sha \"<stem>=<sha> ...\" (_gate-procedures.md \"Shard the requirements subject's repair\" step 1), then rerun"
+    [ -f "$SREC" ] || grb_die "no subject split record at $SREC; $SPLITFIX" 3
+    SROWS=""; SKEY=""; MKEY=""
+    while IFS="$TAB" read -r kw so sst sf sa sz ssec sh; do
+      [ "$kw" = part ] || continue
+      SROWS="$SROWS$so$TAB$sst$TAB$sf$TAB$sa$TAB$sz$TAB$ssec$TAB$sh$NL"; SKEY="$SKEY$so$TAB$sf$TAB$sa$TAB$sz$NL"
+    done < "$SREC"
+    # Five fields: a subject map row is <ordinal> <file> <first> <last> <stem heading>.
+    while IFS="$TAB" read -r o a b c d; do
+      [ -n "$o" ] || continue
+      MKEY="$MKEY$o$TAB$a$TAB$b$TAB$c$NL"
+    done < "$MAP"
+    [ "$MKEY" = "$SKEY" ] || grb_die "--map $MAP and $SREC disagree on the parts (ordinal, file, first line, last line, row for row); the map is not of the split bytes: pass the map partition-subject.sh --map $SPRINT printed for the pass being repaired, or re-split" 3
+    BADF=""
+    for f in "$FIND"/*.txt; do
+      [ -e "$f" ] || continue
+      fb="${f##*/}"; fb="${fb%.txt}"
+      [ "$fb" != cross ] || continue
+      case "$NL$ORD$NL" in *"$NL$fb$NL"*) ;; *) BADF="${BADF:+$BADF, }$fb.txt" ;; esac
+    done
+    [ -z "$BADF" ] || grb_die "$FIND holds $BADF, named by no map ordinal ($ALLORD, spelled as the map pads them); rename each to its part's <ordinal>.txt, or move a cross-part finding to cross.txt" 3
+    if [ -n "$GATED" ]; then
+      [ -f "$GATED" ] || grb_die "--gated '$GATED' is not a file"
+      IFS= read -r -d '' RGATED < "$GATED" || true
+      while :; do case "$RGATED" in *"$NL") RGATED="${RGATED%"$NL"}" ;; *) break ;; esac; done
+    fi
+    while IFS="$TAB" read -r o st f a z sec h; do
+      [ -n "$o" ] || continue
+      [ "$sec" = - ] || [ -f "$sec" ] || grb_die "part $o's section copy $sec ($SREC column 7) is not on disk; the split is incomplete or was moved: $SPLITFIX" 3
+      [ -s "$FIND/$o.txt" ] || continue
+      grb_mark_close "$RD/$o.md" "$RSTEP" "$o"
+      if [ "$st" = SPEC ]; then
+        sd="${f%/*}"; [ "$sd" != "$f" ] || sd=.
+        [ -f "$sd/.memlog.md" ] || grb_die "the SPEC part $o ($f) has no $sd/.memlog.md beside it; a SPEC part repairs through its memlog and re-renders, so restore the memlog, or repair the SPEC through one serial remediator" 3
+        grb_render_clause "$sd" "$PASS" --mark
+        grb_rep_add "$o" "$o/$K SPEC (whole file)" "$GRB_RC Every \`edit:\` line for a SPEC fix cites \`$sd/.memlog.md\`. Cite \`$sd/SPEC.md\` on an \`edit:\` line exactly when you re-rendered it in this dispatch, and never otherwise. Append to \`.memlog.md\` with Edit and write \`SPEC.md\` with Write, never through Bash or a script.$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+      elif [ "$sec" = - ]; then
+        grb_rep_add "$o" "$o/$K $st (whole file)" "Your part: the WHOLE file $f, edited in place (a whole-file part: no section copy). Every \`edit:\` line cites it by that path.$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+      else
+        grb_section_part "$f" "$a" "$z" "$sec"
+        grb_rep_add "$o" "$o/$K $st $h" "$GRB_SP$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+      fi
+    done <<GRB_SROWS
+$SROWS
+GRB_SROWS
+  else
+    SECM=""
+    if [ "$AXIS" = sections ]; then
+      # A section part edits only its copy from the split: rows joined to <shard dir>/sections/.manifest by the exact ordinal.
+      MF="$SDIR/sections/.manifest"
+      SPLITFIX="run scripts/ai-dlc/partition-document.sh --split $DOC $SDIR --expect-sha <artifact_sha> (the sha the pass being repaired reviewed), then rerun"
+      [ -f "$MF" ] || grb_die "no section split at $MF; $SPLITFIX" 3
+      while IFS="$TAB" read -r kw mo mf ml mh; do [ "$kw" != part ] || SECM="$SECM$mo$TAB$mf$TAB$ml$NL"; done < "$MF"
+    fi
+    while IFS="$TAB" read -r o a b c; do
+      [ -n "$o" ] || continue
+      [ -s "$FIND/$o.txt" ] || continue
+      grb_mark_close "$SDIR/$o.md" "$RSTEP" "$o"
+      if [ "$AXIS" = files ]; then
+        grb_rep_add "$o" "$o/$K $a" "Subject: ONE story file, $SUBJ/$a. $GRB_FIND_HEAD" "Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+      else
+        sf=""; sl=""
+        while IFS="$TAB" read -r mo mf ml; do [ "$mo" = "$o" ] && { sf="$mf"; sl="$ml"; break; }; done <<GRB_SECM
+$SECM
+GRB_SECM
+        [ -n "$sf" ] || grb_die "$MF has no part row for map ordinal $o (joined by the exact ordinal string); the map and the split differ: $SPLITFIX" 3
+        [ "$sf-$sl" = "$a-$b" ] || grb_die "map ordinal $o spans lines $a-$b but $MF records $sf-$sl; the map and the split are not of the same bytes: $SPLITFIX" 3
+        [ -f "$SDIR/sections/$o.md" ] || grb_die "the section file $SDIR/sections/$o.md of map ordinal $o is not on disk: $SPLITFIX" 3
+        grb_section_part "$DOC" "$sf" "$sl" "$SDIR/sections/$o.md"
+        grb_rep_add "$o" "$o/$K $c" "$GRB_SP$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+      fi
+    done < "$MAP"
+  fi
   [ "$n" -gt 0 ] || grb_die "no shard has a findings file under $FIND; write <ordinal>.txt for each shard with findings, then rerun" 3
+  [ "$AXIS" != subject ] || grb_area_post "$OUTD"
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    printf '%s\n' "${BR_T[$i]}" > "$OUTD/${BR_O[$i]}.brief"
+    PATHS="$PATHS $RD/${BR_O[$i]}.md"; i=$((i + 1))
+  done
   FLAG=""
   if [ -s "$FIND/cross.txt" ]; then
     # The cross findings are never a part of this join: each becomes a `serial` row of the route file (join header 4d) with files `-`

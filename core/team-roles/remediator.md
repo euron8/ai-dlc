@@ -54,6 +54,10 @@ source; do not infer either value from anywhere else.
    after it. A finding citing another section is not yours; report it in
    your part as escalated.
 
+   **Write your part early.** As any shard, write your part file EARLY and grow it as you
+   work: its header first, then each entry as soon as that finding is applied. The lead's
+   `--complete` beat reads a part that never grows as not delivered.
+
    **Close your part with `--mark`.** As any shard (files, section or subject), your LAST act
    is ONE Bash call on your part file:
    `<lead engine>/wait-for-deliverable.sh --mark <part path> <step> remediator <shard> findings=<n>`,

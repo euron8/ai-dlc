@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1314.0] - 2026-12-01
+
+### The lead generates every repair round's part briefs, the requirements subject's included; files and sections repair briefs now close with `--mark` (BL-1282)
+
+- For a lead repairing the requirements subject: `scripts/ai-dlc/gen-round-briefs.sh --round repair --axis subject` is new. It writes one brief per subject part that has findings, from the split's own `.subject` record, in place of the briefs leads wrote by hand, and it also runs as the `--plan-file` second run. A section part edits only its section copy, with the first-line offset rule; a whole-file part edits its file in place; the SPEC part renders through the memlog before it closes. It refuses with exit 3, writing no brief and no `join.cmd`, when the split record is missing or disagrees with the map, a section copy or the SPEC's `.memlog.md` is missing, a findings file names no part, the output lies outside the brief area, or a brief exceeds 16384 bytes. This discharges graph push candidate PC-S325-GEN-ROUND-BRIEFS-NO-SUBJECT-REPAIR-AXIS.
+- Changed for leads repairing files or sections: those repair part briefs now end with the remediator's `wait-for-deliverable.sh --mark` call, which the round's join waits on. The sections brief names the shard's section file (from the split's `sections/.manifest`) and the first-line offset, and no longer names the real document as the thing to edit; it refuses with exit 3 when the manifest is missing or disagrees with the map, or a section file is missing.
+- For remediators on every repair axis (files, sections and subject): the brief's findings line, which says to read each finding in chunks of at most 16 KB, now adds "when a chunk is refused for size, halve its limit", as the other bounded Read instructions already do.
+- For remediators on every repair axis: each part brief, and `remediator.md`, now says to write the part record early and grow it as you work, header first and each entry as soon as its finding is applied, because the lead's `--complete` beat reads a part that never grows as not delivered.
+- For leads on every round: a `--shard-dir` given with a trailing `/` no longer puts `//` into any Deliverable, section-file, `--mark` or `join.cmd` path; the slash is dropped once when the arguments are read.
+- `_gate-procedures.md` says, for the files, sections and subject repairs, that the part briefs come from the generator and close with `--mark`. Review, elicitation, party and single-remediator briefs are otherwise unchanged; their only change is the trailing-slash fix above.
+
+
 ## [0.1313.0] - 2026-12-01
 
 ### A dispatch whose harness id carries a hyphen can be joined with `--dispatch` again, and gets its in-flight row (BL-1280)

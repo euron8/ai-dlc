@@ -29,3 +29,6 @@ chmod
 uniq
 paste
 jq
+basename
+rmdir
+shasum
