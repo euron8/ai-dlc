@@ -1323,6 +1323,192 @@ if gsel rbriefs; then
     else
       bad "RBRIEFS-SINGLE: spec rc=$rb_grc out=[$rb_g] nospec rc=$rb_gnrc out=[$rb_gn] brief=[$(tail -n 4 "$rb_gb" 2>/dev/null | cut -c1-160 | tr '\n' ' ')]"
     fi
+    # The files-axis repair parts close with the part's --mark (step word = the shard dir's name without -repair-p<M>).
+    # Read on part 3, not the first.
+    rb_fmc="\`scripts/ai-dlc/wait-for-deliverable.sh --mark $RB_S/3.md stories remediator 3 findings=<n>\`"
+    if grep -qF -- "$rb_fmc" "$RB_W/par/3.brief" 2>/dev/null && grep -qxF "shard: 3/3 story-2-1.md" "$RB_W/par/3.brief" \
+       && grep -qF "Subject: ONE story file, $RB_W/stories/story-2-1.md." "$RB_W/par/3.brief"; then
+      ok "RBRIEFS-D8: a files-axis repair part brief keeps its story subject and closes with --mark <shard dir>/3.md stories remediator 3"
+    else
+      bad "RBRIEFS-D8: files-axis part 3 brief lacks [$rb_fmc] or its shard/subject line: [$(tail -n 2 "$RB_W/par/3.brief" 2>/dev/null | cut -c1-200 | tr '\n' ' ')]"
+    fi
+    # --round repair --axis subject briefs the requirements subject's parts from the `.subject` record partition-subject.sh
+    # --split wrote. Two worlds from the real producer: a sectioned prd beside a SPEC + memlog, and a SERIAL prd. The section
+    # copy is .subject column 7, named by the stem's LOCAL ordinal, so global part 3 (## Beta) is prd/sections/2.md and a
+    # path computed from the global ordinal is wrong. One CLI run per world; the --plan-file run, the D8 sections run and each
+    # exit-3 refusal (one property apart from a run that writes briefs) in process.
+    RB_PSU="$RB_D/partition-subject.sh"; RB_PDO="$RB_D/partition-document.sh"
+    if [ ! -f "$RB_PSU" ] || [ ! -f "$RB_PDO" ]; then
+      case "$HE" in
+        */core/scripts/*) bad "RBRIEFS-SUBJ: FIXTURE BROKEN -- partition-subject.sh or partition-document.sh is absent in the distribution" ;;
+        *) echo "SKIP RBRIEFS-SUBJ: partition-subject.sh or partition-document.sh is not installed in this consumer yet; nothing was checked" ;;
+      esac
+    else
+      rs_doc() { # <tag> sect|serial: a prd of four ## sections, or one with no section heading
+        awk -v t="$1" -v k="$2" 'BEGIN {
+          if (k == "sect") { print "# PRD"; print ""; print "preamble line"; print ""; n = split("Alpha Beta Gamma Delta", h, " ")
+            for (s = 1; s <= n; s++) { print "## " h[s]; print ""; for (i = 1; i <= 15; i++) print t " " h[s] " line " i "."; print "" } }
+          else { print "# PRD"; print ""; for (i = 1; i <= 30; i++) print t " plain line " i "." } }'
+      }
+      rs_world() { # <root> sect|serial <split dir>: base commit, then a changed SPEC and prd; <root>/map and the split
+        mkdir -p "$1/_bmad-output/specs/s900/feat" "$1/_bmad-output/planning-artifacts/s900" || return 1
+        printf '# SPEC\n\nbase spec\n' > "$1/_bmad-output/specs/s900/feat/SPEC.md"
+        printf -- '- (decision) d1\n' > "$1/_bmad-output/specs/s900/feat/.memlog.md"
+        rs_doc base "$2" > "$1/_bmad-output/planning-artifacts/prd.md"
+        world_git init -q "$1" && world_commit "$1" base || return 1
+        printf '# SPEC\n\nchanged spec\n' > "$1/_bmad-output/specs/s900/feat/SPEC.md"
+        rs_doc new "$2" > "$1/_bmad-output/planning-artifacts/prd.md"
+        ( cd "$1" && AI_DLC_PROJECT_ROOT="$1" AI_DLC_TRUNK=main bash "$RB_PSU" --map 900 > map \
+          && AI_DLC_PROJECT_ROOT="$1" AI_DLC_TRUNK=main bash "$RB_PSU" --split 900 "$3" > /dev/null ) 2>/dev/null
+      }
+      RS1="$RB_W/subj-sect"; RS2="$RB_W/subj-serial"; RB_PR="_bmad-output/planning-artifacts"
+      RD1="$RB_PR/s900/shards/requirements-repair-p1"; RD2="$RB_PR/s900/shards/requirements-party-repair"
+      RO1="$RB_PR/s900/rounds/requirements-repair-p1"; RO2="$RB_PR/s900/rounds/requirements-party-repair"
+      RPRD="$RB_PR/prd.md"; RSPEC="_bmad-output/specs/s900/feat"
+      rs_w1=0; rs_world "$RS1" sect "$RD1" || rs_w1=$?
+      rs_w2=0; rs_world "$RS2" serial "$RD2" || rs_w2=$?
+      # The worlds must carry the discriminating shape: part 3 is prd's LOCAL section 2; the serial prd is one whole-file part.
+      rs_s3="$(printf 'part\t3\tprd\t%s\t23\t40\t%s/prd/sections/2.md\t## Beta' "$RPRD" "$RD1")"
+      rs_s2="$(printf 'part\t2\tprd\t%s\t1\t32\t-\t(whole file)' "$RPRD")"
+      if [ "$rs_w1" -ne 0 ] || [ "$rs_w2" -ne 0 ] || ! grep -qxF "$rs_s3" "$RS1/$RD1/.subject" || [ ! -f "$RS1/$RD1/prd/sections/2.md" ] \
+         || [ "$(grep -c '^part' "$RS1/$RD1/.subject")" != 5 ] || ! grep -qxF "$rs_s2" "$RS2/$RD2/.subject" || [ "$(grep -c . "$RS2/map")" != 2 ]; then
+        bad "RBRIEFS-SUBJ: FIXTURE BROKEN -- partition-subject.sh did not write the two worlds (rc $rs_w1/$rs_w2; sect=[$(grep '^part' "$RS1/$RD1/.subject" 2>/dev/null | tr '\t\n' ' |')] serial=[$(grep '^part' "$RS2/$RD2/.subject" 2>/dev/null | tr '\t\n' ' |')])"
+      else
+        mkdir -p "$RS1/find" "$RS2/find" || bad "RBRIEFS-SUBJ: FIXTURE BROKEN -- cannot make the findings dirs"
+        printf 'requirements-p1/1.md#F-1 (MAJOR)\n' > "$RS1/find/1.txt"
+        printf 'requirements-p1/3.md#F-2 (MINOR)\n' > "$RS1/find/3.txt"
+        printf 'requirements-p1/cross.md#F-9 (MAJOR)\n' > "$RS1/find/cross.txt"
+        printf 'requirements-party/2.md#F-3 (MAJOR)\n' > "$RS2/find/2.txt"
+        rs_args() { printf '%s\n' --round repair --axis subject --sprint 900 --artifact requirements --role-file "$RB_W/remediator.md" --map map --findings-dir find; }
+        rs_o1="$(cd "$RS1" && FXCELL="cli-rbriefs-subj" bash "$RB_D/gen-round-briefs.sh" $(rs_args) --pass 1 --shard-dir "$RD1" --out-dir "$RO1" 2>&1)"; rs_rc1=$?
+        rs_o2="$(cd "$RS2" && FXCELL="cli-rbriefs-subj-serial" bash "$RB_D/gen-round-briefs.sh" $(rs_args) --pass party --shard-dir "$RD2" --out-dir "$RO2" 2>&1)"; rs_rc2=$?
+        rs_in() { # <world root> <gen-round-briefs args...>: one in-process pass; prints the output, returns grb_main's rc
+          ( rs_wr="$1"; shift; cd "$rs_wr" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && grb_main "$@" ) 2>&1
+        }
+        rs_none() { # <out dir>: 0 when it holds no brief and no join.cmd
+          [ ! -e "$1/join.cmd" ] && ! ls "$1"/*.brief > /dev/null 2>&1
+        }
+        rs_b1="$RS1/$RO1/1.brief"; rs_b3="$RS1/$RO1/3.brief"
+        rs_mc3="\`scripts/ai-dlc/wait-for-deliverable.sh --mark $RD1/3.md requirements remediator 3 findings=<n>\`"
+        if [ "$rs_rc1" -eq 0 ] && grep -qxF "Deliverable: $RD1/3.md" "$rs_b3" && grep -qxF "shard: 3/5 prd ## Beta" "$rs_b3" && grep -qxF "role: remediator" "$rs_b3" \
+           && grep -qF "Your part: lines 23-40 of $RPRD, split into your section file $RD1/prd/sections/2.md. Edit ONLY that section file, never $RPRD." "$rs_b3" \
+           && grep -qF "A finding's document line L is line L-23+1 of your section file." "$rs_b3" \
+           && grep -qF "cites $RD1/prd/sections/2.md by that full path; a \`derivation:\` fence names $RPRD, never the section file." "$rs_b3" \
+           && ! grep -qF "$RD1/prd/sections/3.md" "$rs_b3" && grep -qxF 'requirements-p1/3.md#F-2 (MINOR)' "$rs_b3" && grep -qF -- "$rs_mc3" "$rs_b3"; then
+          ok "RBRIEFS-SUBJ: a sectioned prd part (global 3) is briefed on its .subject column-7 copy prd/sections/2.md with the first-line offset L-23+1, its finding, and the --mark close"
+        else
+          bad "RBRIEFS-SUBJ: section part rc=$rs_rc1 out=[$rs_o1] brief=[$(head -n 8 "$rs_b3" 2>/dev/null | cut -c1-200 | tr '\n' '|')] tail=[$(tail -n 2 "$rs_b3" 2>/dev/null | cut -c1-200 | tr '\n' '|')]"
+        fi
+        rs_mc1="\`scripts/ai-dlc/wait-for-deliverable.sh --mark $RD1/1.md requirements remediator 1 findings=<n>\`"
+        if [ "$rs_rc1" -eq 0 ] && grep -qxF "shard: 1/5 SPEC (whole file)" "$rs_b1" \
+           && grep -qF "Render before you mark: a finding whose fix lies in \`$RSPEC/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$RSPEC/.memlog.md\`" "$rs_b1" \
+           && grep -qF -- "- (event) Render 1: re-derived from memlog through <last decision>\` to \`$RSPEC/.memlog.md\`, both BEFORE your --mark; the lead dispatches no render agent" "$rs_b1" \
+           && grep -qF "Every \`edit:\` line for a SPEC fix cites \`$RSPEC/.memlog.md\`." "$rs_b1" \
+           && grep -qF "Append to \`.memlog.md\` with Edit and write \`SPEC.md\` with Write, never through Bash or a script." "$rs_b1" \
+           && grep -qxF 'requirements-p1/1.md#F-1 (MAJOR)' "$rs_b1" && grep -qF -- "$rs_mc1" "$rs_b1" && ! grep -qF -- '--mark-repair' "$rs_b1"; then
+          ok "RBRIEFS-SUBJ: the SPEC part is briefed whole with the render clause closing before --mark, the memlog edit-cite and Edit/Write rules, and the --mark close"
+        else
+          bad "RBRIEFS-SUBJ: SPEC part rc=$rs_rc1 brief=[$(sed -n '3,8p' "$rs_b1" 2>/dev/null | cut -c1-240 | tr '\n' '|')]"
+        fi
+        if [ "$rs_rc1" -eq 0 ] && [ "$(cd "$RS1/$RO1" && ls *.brief 2>/dev/null | tr '\n' ' ')" = "1.brief 3.brief " ] \
+           && [ "$(cat "$RS1/$RO1/join.cmd" 2>/dev/null)" = "scripts/ai-dlc/wait-for-deliverable.sh --complete $RD1/1.md $RD1/3.md" ] \
+           && grep -qF "cross: find/cross.txt is routed through $RD1/.findings-partition (1 row(s) added, files -)" <<< "$rs_o1"; then
+          ok "RBRIEFS-SUBJ: of 5 parts only the 2 with findings are briefed (parts 2, 4, 5 get none); join.cmd is --complete over them with no header flag; cross.txt is routed, not refused"
+        else
+          bad "RBRIEFS-SUBJ: sectioned set rc=$rs_rc1 briefs=[$(cd "$RS1/$RO1" 2>/dev/null && ls *.brief 2>/dev/null | tr '\n' ' ')] join=[$(cat "$RS1/$RO1/join.cmd" 2>/dev/null)] out=[$rs_o1]"
+        fi
+        rs_b2="$RS2/$RO2/2.brief"
+        if [ "$rs_rc2" -eq 0 ] && [ "$(cd "$RS2/$RO2" && ls *.brief 2>/dev/null | tr '\n' ' ')" = "2.brief " ] \
+           && grep -qF "(sprint 900, subject axis, pass party)." "$rs_b2" && grep -qxF "shard: 2/2 prd (whole file)" "$rs_b2" \
+           && grep -qF "Your part: the WHOLE file $RPRD, edited in place (a whole-file part: no section copy)." "$rs_b2" && ! grep -qF 'section file' "$rs_b2" \
+           && grep -qF -- "\`scripts/ai-dlc/wait-for-deliverable.sh --mark $RD2/2.md requirements-party remediator 2 findings=<n>\`" "$rs_b2" \
+           && [ "$(cat "$RS2/$RO2/join.cmd" 2>/dev/null)" = "scripts/ai-dlc/wait-for-deliverable.sh --complete $RD2/2.md" ]; then
+          ok "RBRIEFS-SUBJ: a SERIAL prd under --pass party is one whole-file part edited in place, closing with --mark requirements-party; the SPEC part with no findings gets no brief"
+        else
+          bad "RBRIEFS-SUBJ: serial world rc=$rs_rc2 out=[$rs_o2] brief=[$(cut -c1-200 "$rs_b2" 2>/dev/null | tr '\n' '|')]"
+        fi
+        # The --plan-file second run on the subject axis writes the CROSS NOTE, as on the files and sections axes.
+        printf 'JOINED: x (2 parts, 2 writers)\nESCALATED-COUNT: 0\nLANE-ARTIFACT: requirements-serial --pass 1\nLANE-ARTIFACT-PATH: %s/s900\nLANE-COUNT: 0\nFANIN-COUNT: 1\nFANIN: CROSS: requirements-p1/cross.md#F-9 files: - (lanes out)\n' "$RB_PR" > "$RS1/$RD1/.join-plan"
+        rs_ol="$(rs_in "$RS1" $(rs_args) --pass 1 --shard-dir "$RD1" --out-dir "$RO1-lane" --plan-file "$RD1/.join-plan")"; rs_rcl=$?
+        if [ "$rs_rcl" -eq 0 ] && grep -qxF 'requirements-p1/cross.md#F-9 (MAJOR)' "$RS1/$RO1-lane/cross.brief" \
+           && grep -qF '(sprint 900, subject axis, pass 1)' "$RS1/$RO1-lane/cross.brief" && grep -qF 'one round of edits stale' "$RS1/$RO1-lane/cross.brief" \
+           && ! grep -qE '^(Deliverable|shard):' "$RS1/$RO1-lane/cross.brief" && grep -qF 'wrote cross.brief (the CROSS NOTE for the lane and fan-in briefs of the round requirements-serial --pass 1)' <<< "$rs_ol"; then
+          ok "RBRIEFS-SUBJ: the subject-axis --plan-file run writes cross.brief with the cross token, no deliverable or shard line"
+        else
+          bad "RBRIEFS-SUBJ: --plan-file rc=$rs_rcl out=[$rs_ol] brief=[$(head -n 3 "$RS1/$RO1-lane/cross.brief" 2>/dev/null | cut -c1-160 | tr '\n' '|')]"
+        fi
+        # Refusals, each one property apart from the sectioned first run above (which wrote briefs): exit 3, no brief, no join.cmd.
+        mkdir -p "$RS1/$RB_PR/s900/shards/requirements-nosub-repair-p1" "$RS1/find-pad" || bad "RBRIEFS-SUBJ: FIXTURE BROKEN -- cannot make the refusal inputs"
+        cp "$RS1/find/"*.txt "$RS1/find-pad/" && printf 'requirements-p1/3.md#F-5 (MINOR)\n' > "$RS1/find-pad/03.txt"
+        cp -R "$RS1" "$RB_W/subj-nomem" && rm -f "$RB_W/subj-nomem/$RSPEC/.memlog.md"
+        rs_r1="$(rs_in "$RS1" $(rs_args) --pass 1 --shard-dir "$RB_PR/s900/shards/requirements-nosub-repair-p1" --out-dir "$RO1-nosub")"; rs_rr1=$?
+        rs_r2="$(rs_in "$RB_W/subj-nomem" $(rs_args) --pass 1 --shard-dir "$RD1" --out-dir "$RO1-nomem")"; rs_rr2=$?
+        rs_r3="$(cd "$RS1" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && grb_main --round repair --axis subject --sprint 900 --artifact requirements --role-file "$RB_W/remediator.md" --map map --findings-dir find-pad --pass 1 --shard-dir "$RD1" --out-dir "$RO1-pad" 2>&1)"; rs_rr3=$?
+        if [ "$rs_rr1" -eq 3 ] && grep -qF "no subject split record at $RB_PR/s900/shards/requirements-nosub-repair-p1/.subject" <<< "$rs_r1" && rs_none "$RS1/$RO1-nosub"; then
+          ok "RBRIEFS-SUBJ: a shard dir with no .subject refuses with exit 3 and writes no brief and no join.cmd"
+        else
+          bad "RBRIEFS-SUBJ: no-.subject refusal rc=$rs_rr1 [$rs_r1]"
+        fi
+        if [ "$rs_rr2" -eq 3 ] && grep -qF "the SPEC part 1 ($RSPEC/SPEC.md) has no $RSPEC/.memlog.md beside it" <<< "$rs_r2" && rs_none "$RB_W/subj-nomem/$RO1-nomem"; then
+          ok "RBRIEFS-SUBJ: a SPEC part with no .memlog.md beside SPEC.md refuses with exit 3 and writes no brief and no join.cmd"
+        else
+          bad "RBRIEFS-SUBJ: no-memlog refusal rc=$rs_rr2 [$rs_r2]"
+        fi
+        if [ "$rs_rr3" -eq 3 ] && grep -qF "holds 03.txt, named by no map ordinal" <<< "$rs_r3" && rs_none "$RS1/$RO1-pad"; then
+          ok "RBRIEFS-SUBJ: a findings file 03.txt (a stray padding of ordinal 3, beside the accepted 3.txt and cross.txt) refuses with exit 3 and writes no brief and no join.cmd"
+        else
+          bad "RBRIEFS-SUBJ: stray-ordinal refusal rc=$rs_rr3 [$rs_r3]"
+        fi
+        # D8 sections axis: the part names its section file from partition-document.sh --split's sections/.manifest, the
+        # offset from the manifest's first line, and closes with --mark. Refusals: no manifest; a map first line that differs.
+        RDS="$RB_PR/s900/shards/prd-repair-p2"; RDSN="$RB_PR/s900/shards/prd-nomf-repair-p2"
+        ( cd "$RS1" && bash "$RB_PDO" --map "$RPRD" > map-sec && bash "$RB_PDO" --split "$RPRD" "$RDS" > /dev/null ) 2>/dev/null; rs_pdrc=$?
+        mkdir -p "$RS1/find-sec" "$RS1/$RDSN/sections" && printf 'prd-p2/3.md#F-4 (MAJOR)\n' > "$RS1/find-sec/3.txt"
+        cp "$RS1/$RDS/sections/"*.md "$RS1/$RDSN/sections/" 2>/dev/null
+        awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "3" { $2 = $2 + 1 } { print }' "$RS1/map-sec" > "$RS1/map-shift"
+        rs_sargs() { printf '%s\n' --round repair --axis sections --sprint 900 --artifact prd --pass 2 --doc "$RPRD" --findings-dir find-sec --role-file "$RB_W/remediator.md"; }
+        if [ "$rs_pdrc" -ne 0 ] || ! grep -qxF "$(printf 'part\t3\t41\t58\t## Gamma')" "$RS1/$RDS/sections/.manifest" || [ ! -f "$RS1/$RDSN/sections/3.md" ]; then
+          bad "RBRIEFS-D8: FIXTURE BROKEN -- partition-document.sh did not split the sectioned prd (rc $rs_pdrc)"
+        else
+          # Passed with a trailing slash: --shard-dir is normalised once at parse, so no path written carries `//`.
+          rs_os="$(rs_in "$RS1" $(rs_sargs) --map map-sec --shard-dir "$RDS/" --out-dir "$RB_W/sec-rep")"; rs_rcs=$?
+          rs_on="$(rs_in "$RS1" $(rs_sargs) --map map-sec --shard-dir "$RDSN" --out-dir "$RB_W/sec-nomf")"; rs_rcn=$?
+          rs_om="$(rs_in "$RS1" $(rs_sargs) --map map-shift --shard-dir "$RDS" --out-dir "$RB_W/sec-shift")"; rs_rcm=$?
+          if [ "$rs_rcs" -eq 0 ] && [ "$(cd "$RB_W/sec-rep" && ls *.brief 2>/dev/null | tr '\n' ' ')" = "3.brief " ] \
+             && grep -qF "Your part: lines 41-58 of $RPRD, split into your section file $RDS/sections/3.md. Edit ONLY that section file, never $RPRD." "$RB_W/sec-rep/3.brief" \
+             && grep -qF "A finding's document line L is line L-41+1 of your section file." "$RB_W/sec-rep/3.brief" && ! grep -qF 'REAL document' "$RB_W/sec-rep/3.brief" \
+             && grep -qF -- "\`scripts/ai-dlc/wait-for-deliverable.sh --mark $RDS/3.md prd remediator 3 findings=<n>\`" "$RB_W/sec-rep/3.brief"; then
+            ok "RBRIEFS-D8: a sections-axis repair part names its section file sections/3.md from the split's manifest, the offset L-41+1, and closes with --mark prd remediator 3; parts with no findings get no brief"
+          else
+            bad "RBRIEFS-D8: sections part rc=$rs_rcs out=[$rs_os] brief=[$(cut -c1-200 "$RB_W/sec-rep/3.brief" 2>/dev/null | tr '\n' '|')]"
+          fi
+          if [ "$rs_rcs" -eq 0 ] && [ "$(cat "$RB_W/sec-rep/join.cmd" 2>/dev/null)" = "scripts/ai-dlc/wait-for-deliverable.sh --complete $RDS/3.md" ] \
+             && grep -qxF "Deliverable: $RDS/3.md" "$RB_W/sec-rep/3.brief" && grep -qF "$RDS/sections/3.md" "$RB_W/sec-rep/3.brief" \
+             && ! grep -qF "$RDS//" "$RB_W/sec-rep/3.brief" "$RB_W/sec-rep/join.cmd"; then
+            ok "RBRIEFS-SLASH: a --shard-dir passed as <dir>/ writes Deliverable, section file, --mark and join.cmd paths with no <dir>//"
+          else
+            bad "RBRIEFS-SLASH: trailing-slash shard dir rc=$rs_rcs join=[$(cat "$RB_W/sec-rep/join.cmd" 2>/dev/null)] doubled=[$(grep -hcF "$RDS//" "$RB_W/sec-rep/3.brief" 2>/dev/null)]"
+          fi
+          # Every repair part brief, on all three axes, tells its part to write early and grow (the beat's progress reader).
+          rs_we="Write your part record EARLY and grow it as you work: its header first, then each entry as soon as that finding is applied;"
+          if grep -qF "$rs_we" "$RB_W/par/3.brief" && grep -qF "$rs_we" "$RB_W/sec-rep/3.brief" && grep -qF "$rs_we" "$rs_b3"; then
+            ok "RBRIEFS-EARLY: the files, sections and subject repair part briefs each carry the write-early sentence"
+          else
+            bad "RBRIEFS-EARLY: write-early sentence files=$(grep -cF "$rs_we" "$RB_W/par/3.brief" 2>/dev/null) sections=$(grep -cF "$rs_we" "$RB_W/sec-rep/3.brief" 2>/dev/null) subject=$(grep -cF "$rs_we" "$rs_b3" 2>/dev/null)"
+          fi
+          if [ "$rs_rcn" -eq 3 ] && grep -qF "no section split at $RDSN/sections/.manifest" <<< "$rs_on" && grep -qF 'partition-document.sh --split' <<< "$rs_on" && rs_none "$RB_W/sec-nomf"; then
+            ok "RBRIEFS-D8: a sections split with no .manifest refuses with exit 3, names partition-document.sh --split, and writes no brief and no join.cmd"
+          else
+            bad "RBRIEFS-D8: no-manifest refusal rc=$rs_rcn [$rs_on]"
+          fi
+          if [ "$rs_rcm" -eq 3 ] && grep -qF "map ordinal 3 spans lines 42-58 but $RDS/sections/.manifest records 41-58" <<< "$rs_om" && rs_none "$RB_W/sec-shift"; then
+            ok "RBRIEFS-D8: a map whose first line differs from the manifest's (42 against 41) refuses with exit 3 and writes no brief and no join.cmd"
+          else
+            bad "RBRIEFS-D8: first/last mismatch refusal rc=$rs_rcm [$rs_om]"
+          fi
+        fi
+      fi
+    fi
     # --round party writes a SHARDED party round's seat briefs: <seat>-<ordinal>.brief and <seat>-cross.brief, each with ONE
     # shard: line the dispatch guard parses, its Deliverable under party-mode/s<N>/, and the --mark line the join accepts;
     # members.tsv lists every cross member first; join.cmd is the --complete --since beat. One CLI run (2 seats x 3 ordinals),

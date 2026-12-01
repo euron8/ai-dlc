@@ -1,5 +1,5 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (scripts/seed-verdict-store.sh, the judge's own J2 output). Every subject is asked in process (he-inproc.sh), so the starts are the run's own bash and, in group b, EQUIV's CLI rows.
-55 *
+68 *
 0 core/scripts/validate-handoff-evidence.sh
 0 core/scripts/sprint-status.sh
 0 core/scripts/record-only-diff.sh
@@ -7,10 +7,10 @@
 20 inproc:core/scripts/record-only-diff.sh
 4 inproc:core/scripts/sprint-status.sh
 10 inproc:core/scripts/validate-handoff-evidence.sh
-8 inproc:core/scripts/gen-round-briefs.sh
+15 inproc:core/scripts/gen-round-briefs.sh
 # E8 (BL-1175): strategy-rows.sh 3 to 5, gen-round-briefs.sh 14 to 16 and * 47 to 53, set from a counted run (the E4 H5 estimates were measured low).
 3 core/scripts/strategy-rows.sh
 4 core/scripts/strategy-self-check.sh
 # 274-F (BL-1175 8a): * 53 to 57, gen-round-briefs.sh 16 to 17, inproc gen-round-briefs.sh 5 to 8, render-agent-definitions.sh 15 to 18, set from a counted run on 20972cccf+F.
-17 core/scripts/gen-round-briefs.sh
+19 core/scripts/gen-round-briefs.sh
 18 core/scripts/render-agent-definitions.sh

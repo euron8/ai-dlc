@@ -35,3 +35,5 @@ e2e core/scripts/gen-round-briefs.sh cli-rbriefs-whole why=the CLI files-axis la
 e2e core/scripts/gen-round-briefs.sh cli-rbriefs-wholesec why=the CLI sections-axis later review pass whose briefs must not carry the whole-story procedure, the control
 e2e core/scripts/gen-round-briefs.sh cli-rbriefs-whole3 why=the CLI files-axis pass 4 of artifact stories-adversarial with p1 and p2 among the priors and no p3 whose part brief must name the p2 prior path, not p1
 e2e core/scripts/gen-round-briefs.sh cli-rbriefs-wholenone why=the CLI files-axis later review pass with no pass record among the priors whose part briefs must carry no whole-story sentence
+e2e core/scripts/gen-round-briefs.sh cli-rbriefs-subj why=the CLI --round repair --axis subject first run on the sectioned world whose SPEC and local-ordinal section briefs, join.cmd and cross routing are the subject
+e2e core/scripts/gen-round-briefs.sh cli-rbriefs-subj-serial why=the CLI --round repair --axis subject --pass party run on the SERIAL world whose one whole-file part brief is the subject

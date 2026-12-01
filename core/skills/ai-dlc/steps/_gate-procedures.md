@@ -1177,6 +1177,8 @@ opening its entries with its own `- artifact:` / `- artifact_sha_before:` /
 `- artifact_sha_after:` triple per file it edits, each before equal to the bytes the joins left. No two
 agents ever append to one record. The join never overwrites a record, so it is run before the serial
 remediators and never after them.
+The shard briefs come from `scripts/ai-dlc/gen-round-briefs.sh --round repair --axis files`, and
+each closes with its remediator's `--mark`.
 
 **Route file.** In every parts mode (files, sections, subject, and a party or elicitation round), the lead writes `<shard dir>/.findings-partition` BEFORE dispatching the round's shards, listing every finding it routes to the serial remediator under the partitions above: a finding citing two or more files or parts, or whose fix lies outside its shard's files. Line 1 is exactly `# findings-partition v1`. Then one line per such finding, `serial<TAB><key><TAB><file>[ <file>]...`, or `serial<TAB><key><TAB>-` when its files are unknown. `<key>` is ONE whitespace-free token: `<shard-file>#<id>` for an adversarial round (`cross.md`, `cross-<g>.md` or `<n>.md`), `<seat-basename>.md#<id>` for a party or elicitation round; a finding carrying several tokens is one line per token. Each `<file>` is a project-relative path the fix touches, spelled as an `edit:` line spells it: the assembled document in document mode, the subject file in subject mode, the story or epic file in files mode. A finding the lead gave to one part's shard gets no line, and the file records the lead's ROUTE, never the review's citations. A gate-failure repair, whose findings carry no parts, never gets the file, and a lane round's shard dir never holds one (the `-serial` join refuses it). The round-one join validates the file before it writes anything and refuses (exit 2, `REFUSED:`, nothing written) a malformed one, which is never dealt from. A file written after the join's plan exists is ignored: brief those findings to the serial remediator by hand.
 
@@ -1316,6 +1318,8 @@ document in place. Otherwise, in this order:
    file by its full path. A `derivation:` fence in the part names the DOCUMENT by its
    project-relative path, never the section file, because assembly removes the section file
    before the derivations validator re-runs the fence.
+   The shard briefs come from `scripts/ai-dlc/gen-round-briefs.sh --round repair --axis sections`,
+   and each closes with its remediator's `--mark`.
 3. **Join and assemble.** Beat-join every part with
    `scripts/ai-dlc/wait-for-deliverable.sh --complete --since <round epoch> --dispatch <agentId> <part path>...`
    (one `--dispatch` per agent the round joined), which takes a part as delivered only once it
@@ -1368,6 +1372,8 @@ in this order:
    a change applied with Edit is recorded as `- (event) Hand-edit <pass>`, never as Render. A
    `(decision)` entry after the last such Render line is a stale SPEC, and the join refuses it. Its `edit:` lines cite
    both files by their project-relative paths under `_bmad-output/specs/s<N>/<slug>/`.
+   The part briefs come from `scripts/ai-dlc/gen-round-briefs.sh --round repair --axis subject`,
+   and each closes with its remediator's `--mark`.
 3. **Join and assemble.** Beat-join every part with
    `scripts/ai-dlc/wait-for-deliverable.sh --complete --since <round epoch> --dispatch <agentId> <part path>...`
    (one `--dispatch` per agent the round joined), which takes a part as delivered only once it
