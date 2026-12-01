@@ -51623,3 +51623,28 @@ Provenance: batch 275, cluster B; id allocated by lead ai-dlc-88.
 Result: probed by hand on two subject worlds (SPEC plus memlog with a sectioned prd, and with a SERIAL prd) built with the real `partition-subject.sh --map` and `--split`: the base exits 2 "--axis must be files or sections" and writes no brief; the tip writes one brief per findings-bearing part and none for a part with no findings file. Each refusal of items 3 and 5 reads exit 3 with no brief and no `join.cmd`. Mutants restoring the axis gate, and dropping the `--mark` close from the files and sections briefs, were killed. A replay of graph s324's requirements-repair-p1 (read-only) wrote 9 briefs whose shard lines and section paths match its `.subject`. Review, elicitation, party and repair-single briefs are byte-identical to the base.
 
 verify: manual
+## BL-1283 — ledger-reverify cuts an entry label at the first em dash even inside a parenthetical, so a renamed entry's slug is never searched
+
+**DEFECT.** Filed 2026-12-01 (batch 275, cluster S). Owner: `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh` (`lr_entries` and the two later awk programs that cut a label), `core/fixtures/ledger-reverify/`.
+
+Goal: a ledger entry's label is the text before the first ` — ` at parenthesis depth 0, at every site that cuts one, and a `NAMED-UPSTREAM-AMBIGUOUS` row states only the full-slug search of the entry it is emitted from, and names each entry whose search did not run. One done condition: a heading whose first em dash sits inside a parenthetical yields the NAMED-UPSTREAM-family row for its full slug, on the fixed script and not on the earlier one.
+
+Record: `lr_entries` (bullet arm, heading arm) and the two awk programs of the close and entry-line passes each cut the label with `index(l, DASH)`. A consumer heading `## PC-S… (filed …; renamed … from PC-S…-WAIVER, whose premises were withdrawn — see the dated correction at the end)` was cut inside the open `(`; `label_entry_id` accepts only the bare id, the id with one balanced group, or the id with a closing mark, so it refused the cut label, `named_absorbed` never ran, and the closer fell to `named_ambiguous`, which reported only the bare sprint prefix. A commit naming the full slug was therefore not seen. The row text also said the full-slug search found nothing for any open entry carrying the prefix. The row is one per prefix, emitted from the first entry whose search came back empty, so that sentence spoke for entries it had not searched; it is false for an entry whose label `label_entry_id` refused and for a prefix whose other entry was named by its slug.
+
+Work list:
+
+1. One shared awk function, `label_cut`, emitted by `ledger_label_cut_awk` and used by all four sites; it cuts at the first dash whose prefix has balanced parentheses and leaves a line with no such dash whole. `label_entry_id` is unchanged.
+2. The `NAMED-UPSTREAM-AMBIGUOUS` row says the full-slug search was run for the entry it is emitted from and found nothing, and names each open entry of the prefix whose label `label_entry_id` refused, saying no search ran for it.
+3. In the `ledger-reverify` fixture: one seeded heading with a dash inside a parenthetical, asserted by label and row kind; a prefix with one entry named by its slug and one not, and a prefix with a refused label, asserted on the row's text. Each proved once by hand to fail on the earlier code.
+
+Step: n/a
+
+**LANDED (v0.1315.0).**
+
+Related: BL-1279.
+
+Provenance: batch 275, cluster S, from the consumer ledger read in the batch 275 diagnosis; id allocated by lead ai-dlc-88.
+
+verify: manual
+
+
