@@ -14,8 +14,11 @@
 # scripts/census-consumer-layout.sh --only (the hook's own cl_select and cl_publish over a scratch install, uncounted,
 # into the shared store base and the placement records a push reads), and printed as `<fixture>@consumer rc=<n>`; a
 # name the selection no longer holds prints `<fixture>@consumer not-selected (record current; nothing ran)`, never an
-# rc line, and is not a failure. Names are run in two groups, the plain
-# ones first.
+# rc line, and is not a failure. The plain pool and the consumer census run at the same time, each dispatched
+# longest-first from the durations record (`<git-common-dir>/ai-dlc-fixture-durations`, a clean row over its `@red`
+# row over the unknown slot, as .githooks/pre-push orders its pool), and --jobs <n> is split between them in
+# proportion to their summed recorded cost, never above <n> in all; with --jobs 1, or one group empty, the plain
+# group runs first and the census second, each at the full width.
 # Before any unit runs the script waits, printing why, while a push gate runs in this repository (scripts/gate-wait.sh).
 # --dirty-ok seeds from a work tree with uncommitted changes. hermetic-run.sh copies the sandbox from the work tree
 # and keys the entry on the same work tree (hr_population refuses when the copy population and the key manifest
@@ -79,7 +82,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/seedvs.XXXXXX")" || exit 2
 # stopped it. A signal sent to the seeder ALONE is handled when its foreground xargs returns (bash defers a trap past a
 # foreground command); a launcher that signals the whole group stops xargs too. Builtins only, no exec. The EXIT trap is
 # the one that removes $work.
-svs_sig=none; svs_units="$*"; svs_rec="${TMPDIR:-/tmp}/seedvs.exits"
+svs_cpid=""; svs_sig=none; svs_units="$*"; svs_rec="${TMPDIR:-/tmp}/seedvs.exits"
 printf 'START pid=%s cwd=%s units=%s\n' "$$" "$PWD" "$svs_units" 2>/dev/null >> "$svs_rec" || true
 svs_exit() {
   svs_rc=$?
@@ -90,6 +93,8 @@ svs_exit() {
     svs_all=$((svs_all + 1)); [ -f "$work/$svs_u.rc" ] && svs_done=$((svs_done + 1))
   done
   printf 'END pid=%s rc=%s signal=%s done=%s/%s\n' "$$" "$svs_rc" "$svs_sig" "$svs_done" "$svs_all" 2>/dev/null >> "$svs_rec" || true
+  # The census runs as its own process group (set -m around its spawn); a stop signal or an early exit ends that group.
+  [ -z "${svs_cpid:-}" ] || kill -TERM -- "-$svs_cpid" 2>/dev/null || true
   rm -rf "$work"
 }
 trap svs_exit EXIT
@@ -115,14 +120,52 @@ PREPUSH_POOL_DEPTH=1 bash core/scripts/hermetic-run.sh "$fx" > "$w/$fx.out" 2>&1
 if [ -n "$k" ]; then cp "$w/$fx.out" "$k/$fx.out" || rc=keep; fi
 printf '%s\n' "$rc" > "$w/$fx.rc"
 UNIT_END
-# `<fx>@consumer` names are split off here and run last, by the census; the plain names keep the loop below.
+# `<fx>@consumer` names are split off here and run by the census; the plain names keep the loop below.
 cons=""; plain=""
 for fx in "$@"; do
   case "$fx" in *@consumer) cons="$cons ${fx%@consumer}" ;; *) plain="$plain $fx" ;; esac
 done
+# LONGEST-FIRST, as .githooks/pre-push's DISPATCH LONGEST-FIRST block orders its pool: a clean row, else its `@red` row,
+# else 999999 (first). Writes `<cost> <name>` lines, longest first, to $2 from the names on $3...
+svs_lpt() {
+  svs_rec_f="$1"; svs_out_f="$2"; shift 2
+  if [ -s "$svs_rec_f" ] && [ "$#" -gt 0 ]; then
+    printf '%s\n' "$@" | awk 'NR==FNR { if (NF == 2) { k = $1; if (sub(/@red$/, "", k)) red[k] = $2; else prev[k] = $2 }; next }
+         { print (($0 in prev) ? prev[$0] : (($0 in red) ? red[$0] : 999999)) " " NR " " $0 }' "$svs_rec_f" - | sort -k1,1nr -k2,2n > "$svs_out_f"
+  else svs_i=0; for svs_n in "$@"; do svs_i=$((svs_i + 1)); printf '0 %s %s\n' "$svs_i" "$svs_n"; done > "$svs_out_f"; fi
+}
+svs_sum() { awk '$1 < 999999 { s += $1 } END { print s + 0 }' "$1"; }
+svs_names() { cut -d' ' -f3- "$1"; }
+svs_gc="$(git rev-parse --git-common-dir 2>/dev/null)" || svs_gc=.git
+# shellcheck disable=SC2086
+svs_lpt "$svs_gc/ai-dlc-fixture-durations" "$work/plain.lpt" $plain
+# shellcheck disable=SC2086
+svs_lpt "$svs_gc/ai-dlc-fixture-durations" "$work/cons.lpt" $cons
 # shellcheck disable=SC2086
 set -- $plain
-[ "$#" -eq 0 ] || printf '%s\n' "$@" | xargs -P "$jobs" -n 1 bash "$work/unit.sh" "$work" "$keep"
+pjobs="$jobs"; cjobs="$jobs"; conc=0
+if [ -n "$cons" ] && [ "$#" -gt 0 ] && [ "$jobs" -ge 2 ]; then
+  conc=1
+  sp="$(svs_sum "$work/plain.lpt")"; sc="$(svs_sum "$work/cons.lpt")"
+  np="$#"; nc="$(grep -c . "$work/cons.lpt")" || nc=0
+  if [ "$((sp + sc))" -eq 0 ]; then sp="$np"; sc="$nc"; fi
+  cjobs=$(( (jobs * sc + (sp + sc) / 2) / (sp + sc) ))
+  [ "$cjobs" -ge 1 ] || cjobs=1
+  [ "$cjobs" -le "$((jobs - 1))" ] || cjobs=$((jobs - 1))
+  pjobs=$((jobs - cjobs))
+fi
+cdo=""; [ "$dirty_ok" != 1 ] || cdo=--dirty-ok
+svs_census() {
+  svs_only=""; for svs_n in $(svs_names "$work/cons.lpt"); do svs_only="$svs_only $svs_n"; done
+  # shellcheck disable=SC2086
+  bash scripts/census-consumer-layout.sh --only "$svs_only" --jobs "$cjobs" $cdo > "$work/cons.out" 2>&1 < /dev/null
+  printf '%s\n' "$?" > "$work/cons.rc"
+}
+if [ "$conc" = 1 ]; then
+  set -m; svs_census & svs_cpid=$!; set +m
+fi
+[ "$#" -eq 0 ] || svs_names "$work/plain.lpt" | xargs -P "$pjobs" -n 1 bash "$work/unit.sh" "$work" "$keep"
+if [ "$conc" = 1 ]; then wait "$svs_cpid"; svs_cpid=""; fi
 fail=0
 for fx in "$@"; do
   rc="$(cat "$work/$fx.rc" 2>/dev/null)" || rc=""
@@ -142,9 +185,8 @@ for fx in "$@"; do
   fi
 done
 if [ -n "$cons" ]; then
-  cdo=""; [ "$dirty_ok" != 1 ] || cdo=--dirty-ok
-  # shellcheck disable=SC2086
-  bash scripts/census-consumer-layout.sh --only "$cons" --jobs "$jobs" $cdo > "$work/cons.out" 2>&1 < /dev/null; crc=$?
+  [ "$conc" = 1 ] || svs_census
+  crc="$(cat "$work/cons.rc" 2>/dev/null)" || crc=""
   if [ -n "$keep" ]; then cp "$work/cons.out" "$keep/consumer.out" || { echo "seed-verdict-store: could not keep the consumer output in $keep" >&2; exit 2; }; fi
   for fx in $cons; do
     if grep -qxF "${fx}@consumer ok" "$work/cons.out"; then printf '%s@consumer rc=0\n' "$fx"
