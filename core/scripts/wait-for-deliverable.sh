@@ -1842,7 +1842,7 @@ dispatch_epoch_of() {  # $1 = agentId, <name>@<team> or toolu_ id -> sets dp_ts_
       dp_c_="$(printf '%s' "$dp_rows_" | grep -c .)" || dp_c_=0
       [ "$dp_c_" -eq 1 ] || dispatch_refuse "the ledger holds $dp_c_ dispatch(es) named '$dp_n_', not one" \
         "No dispatch time is available for this named teammate: arm without --since."
-      dp_tui_="$(printf '%s' "$dp_rows_" | sed -n 's/.*"tool_use_id":"\([A-Za-z0-9_]*\)".*/\1/p')"
+      dp_tui_="$(printf '%s' "$dp_rows_" | sed -n 's/.*"tool_use_id":"\([^"]*\)".*/\1/p')"
       [ -n "$dp_tui_" ] || dispatch_refuse "its ledger row carries no tool_use_id" \
         "No dispatch time is available for this named teammate: arm without --since." ;;
     *)
@@ -1851,7 +1851,7 @@ dispatch_epoch_of() {  # $1 = agentId, <name>@<team> or toolu_ id -> sets dp_ts_
         && dp_m_="$TEAMMATE_DIR/agent-${dp_id_}.meta.json"
       [ -n "$dp_m_" ] || dispatch_refuse "no agent-${dp_id_}.meta.json in this session's subagents dir (${TEAMMATE_DIR:-unresolved: CLAUDE_CODE_SESSION_ID is unset})" \
         "Pass the agentId from this session's own Agent result."
-      dp_tui_="$(sed -n 's/.*"toolUseId":"\([A-Za-z0-9_]*\)".*/\1/p' "$dp_m_" 2>/dev/null)"
+      dp_tui_="$(sed -n 's/.*"toolUseId":"\([^"]*\)".*/\1/p' "$dp_m_" 2>/dev/null)"
       [ -n "$dp_tui_" ] || dispatch_refuse "its meta.json carries no toolUseId (a named teammate)" \
         "Pass the agent_id the Agent result returned, <name>@<team>." ;;
   esac

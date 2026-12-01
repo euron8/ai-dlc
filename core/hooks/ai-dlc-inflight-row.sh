@@ -232,7 +232,7 @@ TOOL="$(jq -r '.tool_name // empty' <<< "$INPUT" 2> /dev/null)"
 case "$TOOL" in Agent|Task) ;; *) exit 0 ;; esac
 [ -z "$(jq -r '.agent_id // empty' <<< "$INPUT" 2> /dev/null)" ] || exit 0
 TUI="$(jq -r '.tool_use_id // empty' <<< "$INPUT" 2> /dev/null)"
-case "$TUI" in ''|*[!A-Za-z0-9_]*) exit 0 ;; esac
+case "$TUI" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
 [ -r "$LEDGER" ] || exit 0
 LROW="$(grep -F "\"tool_use_id\":\"$TUI\"" "$LEDGER" 2> /dev/null)"
 [ "$(printf '%s' "$LROW" | grep -c .)" = 1 ] || exit 0
