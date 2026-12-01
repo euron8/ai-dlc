@@ -8,9 +8,12 @@ cli core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh cli-notrequired
 cli core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh cli-usage
 cli core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh cli-refused
 cli core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh cli-slice
-# UD4 drives the real self-update-push.sh three times (ud4-first, ud4-same, ud4-new), each started as
-# FXCELL=ud4-<tag> bash "$UD4_PUSH"; the wrapper runs the checker beside itself, which the nested row covers.
-e2e core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-first why=UD4's first push: the remedy's refusal through the real wrapper
-e2e core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-same why=UD4's second push with the same out file: the already-exists refusal
-e2e core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-new why=UD4's third push with a new out file: the OK record and the landed push
-nested core/skills/ai-dlc-update/reconcile/self-update-push.sh core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh why=the wrapper runs the checker beside itself before the push
+# UD4 runs the push wrapper in process (inproc_run sup_main) once per distinct outcome (exit 2 GATE-RECORD-REFUSED,
+# exit 2 already-exists refusal, exit 0 pushed), and one cli cell per outcome, FXCELL=ud4-<tag> bash "$UD4_PUSH" on the
+# same world at the same path, compares the program with the pass byte for byte. Before each pass the fixture logs an
+# #inproc parent marker naming the wrapper and exports FXCOUNT_PARENT as its id, so the checker the wrapper starts beside
+# itself, in the pass and in the program, is covered by the nested row.
+cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-first
+cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-same
+cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-new
+nested core/skills/ai-dlc-update/reconcile/self-update-push.sh core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh why=the wrapper starts the gate-record checker beside itself as a program (bash "$CHECKER") before the hook, in the program and under each pass's #inproc marker

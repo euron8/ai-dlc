@@ -2,12 +2,12 @@
 # `*`: run.sh, trunk-push-bound twice (cells A and U), setup-config-drift once (cell B, run to its end), and the
 # validator's two cli cells. The validator starts only in those cells (cells.decl); arm W's three passes (w, pass, u)
 # are in process (vf_ip, the inproc: row). The validate-audit-anchors.sh starts are the inner trunk-push-bound's two
-# cli cells, run in A and U, and the unregistered-drift.sh starts are the inner setup-config-drift's cli and e2e cells,
+# cli cells, run in A and U, and the unregistered-drift.sh starts are the inner setup-config-drift's forced cell (one cli twin),
 # run in B; their in-process passes are those fixtures' own fx_inproc rows, logged under this run.
-24 *
+23 *
 2 scripts/validate-fixture-git-env.sh
 3 inproc:scripts/validate-fixture-git-env.sh
 4 core/scripts/validate-audit-anchors.sh
 20 inproc:core/scripts/validate-audit-anchors.sh
-4 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
-18 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+3 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+20 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh

@@ -283,8 +283,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      between the two, which is the branch; it prints nothing, exit 0, when no line matches.
      A nonzero exit (2 with a usage message, from an engine that predates `cut-from`) is not
      that case: STOP and name the stale engine. When
-     no reflog line matches (the reflog expired or is disabled), step 1's STOPs above name
-     the branch and say that its origin is unknown; steps 2 and 8 state their own fallback.
+     no reflog line matches (the reflog expired or is disabled), `reconcile/skill-branch.md`'s test (4) does not stop
+     it and its test (2) alone decides the base; steps 2 and 8 state their own fallback.
    - **Remote exists but the current branch has no upstream** (never pushed) →
      **AUTO-PUSH**: run `git push -u origin <branch>` to publish it, then proceed.
      Its commits are absent from `origin`, so a branch cut off it and merged to

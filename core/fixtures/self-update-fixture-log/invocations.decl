@@ -1,7 +1,10 @@
 # Counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The checker's starts are the five cli
-# cells of cells.decl plus the two the real self-update-push.sh makes in UD4 (nested); the wrapper itself is started
-# three times (the e2e cells). Every other bash start is a world builder, the gate, the hook shims and apply.sh.
-26 *
-7 core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
+# cells of cells.decl plus nine the self-update-push.sh makes in UD4 (nested): the three cli twins of the wrapper and
+# the three in-process passes each start it beside themselves at self-update-push.sh:170 (the `same` pass refuses at
+# :141 first, before the checker). The wrapper is run three times in process (the inproc: row) and started three times
+# as a program (the cli twins). Every other bash start is a world builder, the gate, the hook shims and apply.sh.
+28 *
+9 core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
 3 core/skills/ai-dlc-update/reconcile/self-update-push.sh
 51 inproc:core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
+3 inproc:core/skills/ai-dlc-update/reconcile/self-update-push.sh
