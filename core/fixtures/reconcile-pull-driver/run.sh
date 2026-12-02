@@ -79,6 +79,9 @@
 #           exit 0, the stamp written and the marker removed.
 #   pw-retry  (world k, after an ABANDON to the original branch) a pull-written file edited, the same theirs retried:
 #           REFUSED apply-pull-writes-moved, nothing written; twin (no edit): the retry proceeds.
+#   rws-retry  (world orw) a HARD round, `pull.sh merge` then `readopt-override.sh --stamp readopt` on one override: the
+#           apply retry (no apply.sh yet) is not refused and stops on the other row; that row resolved and stamped, the
+#           apply exits 0 with NOTE pull-writes-absorbed and a pull-writes.rerecorded apply row. Its refused twin is pw-retry.
 #   pw-unfinished  (world k) a new theirs while the pull's writes are uncommitted: REFUSED apply-pull-unfinished, the
 #           snapshot kept; twin (the writes committed): the new theirs's snapshot is written.
 #   pw-delivered  (world a-nx) after deliver, an operator edit kept uncommitted in a pull-written file: a new theirs's
@@ -1794,6 +1797,52 @@ else
   bad "c2b: answered, finish rc=$ob_f2rc still asks: $(grep '^ASK' "$WORK/ob-f2.out" | tr '\n' '|')"
 fi
 
+# ================================ rws-retry: a step-7 stamp after a merge, then the apply retry ==============
+# The subject: pl_writes_check's first statement after its `local` line is the apply guard. An engine without it
+# (a consumer whose pull.sh predates it) SKIPs this arm; in the distribution the arm always runs.
+rw_n=0
+rw_guard="$(awk '/^pl_writes_check\(\) \{$/ { f = 1; next } f == 1 { f = ($0 ~ /^  local /) ? 2 : 0; next }
+  f == 2 { print; exit }' "$REC/pull.sh")"
+case "$rw_guard" in
+  '  if [ "$1" = apply ] && ! pl_writes_ran; then return 0; fi'*) rw_on=1 ;;
+  *) rw_on=0 ;;
+esac
+if [ "$rw_on" = 0 ] && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver rws-retry: reconcile/pull.sh's pl_writes_check does not open with the apply guard (an apply retry before any apply.sh is not checked); it arrives with the pull that carries this fixture"
+else
+  rw_n=3
+  copy_world seed-ovr orw
+  Orw="$WORK/orw"; ORB="$(cat "$Orw/.B")"; ORT="$(cat "$Orw/.T")"
+  bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a1.out" 2> "$WORK/orw-a1.err" < /dev/null; orw_a1=$?
+  orw_ao="$(ls "$Orw/c/.git/ai-dlc-pull"/run-*/apply.out 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "$orw_a1" = 3 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orw-a1.out" \
+     && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-9.md" "$WORK/orw-a1.out" && [ "$orw_ao" = 0 ]; then
+    ok "rws-retry: a HARD round: apply exits 3 on the Rule-8 and Rule-9 override rows, and no apply.sh ran"
+  else
+    bad "rws-retry: first apply rc=$orw_a1 apply.out=$orw_ao out: $(grep '^HARD\|^REFUSED' "$WORK/orw-a1.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  bash "$REC/pull.sh" merge "$Orw/dist" "$ORB" "$Orw/c" "$ORT" "$OV/SKILL__Rule-9.md" > "$WORK/orw-m9.out" 2> "$WORK/orw-m9.err" < /dev/null; orw_m9=$?
+  bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-9.md" --stamp readopt > "$WORK/orw-s9.out" 2> "$WORK/orw-s9.err" < /dev/null; orw_s9=$?
+  bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a2.out" 2> "$WORK/orw-a2.err" < /dev/null; orw_a2=$?
+  orw_h2="$(grep -c '^HARD ' "$WORK/orw-a2.out")" || orw_h2=0
+  if [ "$orw_m9" = 0 ] && [ "$orw_s9" = 0 ] && [ "$orw_a2" = 3 ] && ! grep -q 'apply-pull-writes-moved' "$WORK/orw-a2.out" \
+     && [ "$orw_h2" = 1 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orw-a2.out"; then
+    ok "rws-retry: Rule-9 merged then stamped readopt: the apply retry is not refused (no apply-pull-writes-moved), exit 3 on the Rule-8 row only"
+  else
+    bad "rws-retry: merge rc=$orw_m9 stamp rc=$orw_s9 retry rc=$orw_a2 hard=$orw_h2 out: $(grep '^HARD\|^REFUSED\|^NOTE pull-writes' "$WORK/orw-a2.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  printf -- '---\nshadows: SKILL.md#Rule 8\nbase_sha: %s\nreason: fixture\n---\n\n## Rule 8 -- Depth\n\nLine A THEIRS, hand.\n' "$ORB" > "$Orw/c/$OV/SKILL__Rule-8.md"
+  bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-8.md" --stamp readopt > "$WORK/orw-s8.out" 2> "$WORK/orw-s8.err" < /dev/null; orw_s8=$?
+  bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a3.out" 2> "$WORK/orw-a3.err" < /dev/null; orw_a3=$?
+  if [ "$orw_s8" = 0 ] && [ "$orw_a3" = 0 ] \
+     && grep -q "^NOTE pull-writes-absorbed $OV/SKILL__Rule-9.md recorded [0-9a-f]\{40\} now [0-9a-f]\{40\} by apply\$" "$WORK/orw-a3.out" \
+     && grep -qx "$OV/SKILL__Rule-9.md	apply" "$Orw/c/.git/ai-dlc-pull/pull-writes.rerecorded" 2>/dev/null; then
+    ok "rws-retry: Rule-8 resolved and stamped: apply exits 0, NOTE pull-writes-absorbed names the Rule-9 override by apply, and pull-writes.rerecorded carries its apply row"
+  else
+    bad "rws-retry: stamp8 rc=$orw_s8 apply rc=$orw_a3 out: $(grep '^HARD\|^REFUSED\|^NOTE pull-writes' "$WORK/orw-a3.out" | tr '\n' '|' | cut -c1-300) rerecorded: $(tr '\t\n' ' |' < "$Orw/c/.git/ai-dlc-pull/pull-writes.rerecorded" 2>&1 | cut -c1-200)"
+  fi
+fi
+
 # ===== BL-1190 note: pull.sh gate prints the SELF-UPDATE-DEFER row (batch 262 A) =====
 copy_world seed-main gt
 GT="$WORK/gt"; GTB="$(cat "$GT/.B")"; GTT="$(cat "$GT/.T")"
@@ -2184,4 +2233,4 @@ else
   bad "pk-bind: seedable program(s) name an excluded file:${pkb_bad:- none, but layer-drift.sh was not found (control)} (hits: $pkb_hits)"
 fi
 
-report_end reconcile-pull-driver 143
+report_end reconcile-pull-driver "$((143 + rw_n))"

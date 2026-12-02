@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1324.0] - 2026-12-02
+
+### An apply retry after a merge and a direct stamp is no longer refused, and the refusal's remedy no longer dead-ends (PC-S325-READOPT-STAMP-MOVES-PULL-WRITES-RECORD-AND-THE-REFUSAL-REMEDY-DEAD-ENDS, BL-1294)
+
+- For a consumer lead running the delivering pull: the adjudication loop's own order (`pull.sh merge`, then a direct `readopt-override.sh --stamp`, then the `pull.sh apply` retry) ended `REFUSED apply-pull-writes-moved` rc=2, and its remedy (undo the edit) re-fired the HARD row the stamp had resolved. The retry now proceeds: it stops on any HARD or ASK row still open, and runs apply.sh once none is. The same holds for any other step-7 write made after a merge in the same round.
+- The first apply that runs apply.sh (or a later `pull.sh merge`) absorbs each recorded path that moved, with `NOTE pull-writes-absorbed <path> ... by apply` and a `pull-writes.rerecorded` row that deliver discloses; unrecorded tracked paths only where the state filter is on.
+- Still refused: a retry after an `apply.sh` ran since the snapshot, and every deliver-mode check. The refusal text, SKILL.md and detector-rows.md say so; the claims that the refusal keeps `pull.sh finish` and that `pull.sh record` refuses an unfinished apply are corrected. No new subcommand, flag or file.
+
 ## [0.1323.0] - 2026-12-02
 
 ### A false Render line has a repair path, and the join no longer accepts a Render no SPEC.md Write accounts for (PC-S325-RENDER-REPAIR-NO-UNTRUSTED-RENDER-PATH, BL-1292)

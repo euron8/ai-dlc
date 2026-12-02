@@ -52092,3 +52092,30 @@ Step: requirements
 Provenance: batch 277, cluster RR, owner ai-dlc-9b; id allocated by the lead.
 
 verify: manual -- items 1 and 2 landed; item 1's receipt, must-hit at both emission sites: [ "$(grep -cF 'with the Write tool, by the dispatch that appends the Render line' core/scripts/gen-round-briefs.sh)" = 1 ] && [ "$(grep -cF 'a Bash write onto \`$1/SPEC.md\` (redirect, \`cp\`, a script) is a Hand-edit' core/scripts/gen-round-briefs.sh)" = 1 ] && [ "$(grep -cF 'A Render is one whole-file write of `SPEC.md` with the Write tool, by the dispatch that appends the Render line' core/skills/ai-dlc/steps/requirements.md)" = 1 ] && [ "$(grep -cF 'a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit' core/skills/ai-dlc/steps/requirements.md)" = 1 ]; item 2's receipt, must-hit at the arm's emission line (0 on origin/main before this release): [ "$(grep -cF 'SPEC-RENDER: DEFERRED -- ${m}: ${j} uncorrected Render line(s)' core/scripts/join-remediator-shards.sh)" = 1 ]
+## BL-1294 — an apply retry after `pull.sh merge` and a `--stamp` refuses `apply-pull-writes-moved`, and the refusal's remedy dead-ends
+
+**DEFECT.** Filed 2026-12-02 (batch 278, cluster RW), from the consumer's filing PC-S325-READOPT-STAMP-MOVES-PULL-WRITES-RECORD-AND-THE-REFUSAL-REMEDY-DEAD-ENDS (graph, installed 0.1323.0). Owner: `core/skills/ai-dlc-update/reconcile/pull.sh`, `core/skills/ai-dlc-update/SKILL.md`, `core/skills/ai-dlc-update/reconcile/detector-rows.md`.
+
+Goal: the adjudication loop's own order (merge, then a direct `readopt-override.sh --stamp`, then the apply retry) never ends in a refusal whose remedy re-fires the HARD row it resolved. One done condition: on a HARD round with no `apply.sh` run since the snapshot, `pull.sh merge` then `--stamp readopt` then `pull.sh apply` exits 3 or 0 with no `apply-pull-writes-moved`, while a retry after an `apply.sh` ran still refuses.
+
+Record: `pull.sh merge`'s EXIT trap writes a record header for this theirs; the stamp then moves the merged file; `pl_writes_check apply` returned early on `! pl_writes_ran` only inside the header-mismatch branch, so the matching header sent the retry to `REFUSED apply-pull-writes-moved rc=2`, whose remedy (undo the edit) re-fires `HARD-OVERRIDE-DRIFT-SECTION`.
+
+Work list:
+
+1. `pl_writes_check`: the apply-mode `! pl_writes_ran` return is the first statement of the body, ahead of the record read; deliver mode is unchanged. The retry's own `pl_writes_arm` re-records each recorded path that moved, with `NOTE pull-writes-absorbed <path> ... by apply` and a `pull-writes.rerecorded` row deliver discloses; unrecorded tracked paths are re-recorded only where the state filter is on. A `pull.sh record -- <path>` route was not taken: it costs the loop a round trip per stamp and the remedy text would have to branch.
+2. Carriers: `pull.sh` header and `pl_dirty_snapshot` comment, the remedy comment in `pl_writes_check`, `SKILL.md`'s refusal paragraph (also: `pull.sh record` refuses while `.claude/.ai-dlc-applying` exists, not "an apply that is not finished"), `detector-rows.md`'s record paragraph (the `keeps pull.sh finish` claim dropped).
+3. Fixture arm in `core/fixtures/reconcile-pull-driver` (its own world from `seed-ovr`), with an arm-local SKIP keyed on the hoisted guard's position; `reconcile-pull-driver-b` E2 stays the still-refused twin.
+
+**LANDED (v0.1324.0).** (batch 278, cluster RW.) Items 1 and 2 are delivered in the engine commit; item 3 is delivered by the fixture hand in the same release. Hand probe on `seed-ovr` (apply rc 3, merge Rule-9, `--stamp readopt`, apply retry): base engine rc 2 `REFUSED apply-pull-writes-moved`; fixed engine rc 3 with only the Rule-8 HARD row, then after Rule-8 is resolved and stamped rc 0 with `NOTE pull-writes-absorbed ...SKILL__Rule-9.md ... by apply` and a `SKILL__Rule-9.md<TAB>apply` rerecorded row; mutant (guard sunk back under the header test) rc 2 `REFUSED apply-pull-writes-moved`. Near-miss (an `apply.sh` ran, ABANDON to the original branch, edit a pull-written file, retry): rc 2 refused under base, fixed and mutant.
+
+Failure caught: graph's 0.1321.0 to 0.1323.0 update run refused its own prescribed adjudication loop (`REFUSED apply-pull-writes-moved` after a `--stamp readopt`), and the only path out was the step the refusal text excluded.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Related: BL-868: zero tests depend on load.
+
+Provenance: batch 278, cluster RW, lead ai-dlc-80; id allocated by the lead.
+
+verify: manual
