@@ -73,7 +73,14 @@
 #   subagent records (`isSidechain: true`) are dropped at the reader before any
 #   tool call is collected, so the widening cannot change a subagent count.
 #
-#   Its SIBLINGS are charged only for the time they block AFTER the answer. A tool
+#   The bare `git push` -- a Bash call whose command is `git push ...`, optionally behind one
+#   `cd <path> &&` and `VAR=x` assignments, with nothing chained or piped after it. The pipeline
+#   mandates it in the foreground at `timeout: 600000`, because it runs the pre-push suite.
+#   EXEMPT_PUSH reproduces the `pushfirst` and `chained` tests of ai-dlc-foreground-budget.sh,
+#   which exempts the same shape; the `foreground-budget-deny` fixture runs both programs over
+#   one command list and fails when their verdicts differ. A chained or piped push is counted.
+#
+#   AskUserQuestion's SIBLINGS are charged only for the time they block AFTER the answer. A tool
 #   call issued in the same assistant turn returns only once the human answers, so
 #   its raw duration is the same think-time. The join is `message.id`, which every
 #   content block of one turn carries even though the harness writes each block as
@@ -476,6 +483,17 @@ const one = process.env.AI_DLC_T, dir = process.env.AI_DLC_D;
 // would be a STARVATION row against a call the rules require; the reader above sees it and
 // this line excuses it by name. Every other server tool is still charged.
 const EXEMPT = new Set(["AskUserQuestion", "advisor"]);
+// EXEMPT_PUSH: the bare `git push` the pipeline mandates in the foreground. It reproduces the
+// hook's `pushfirst` and `chained` (ai-dlc-foreground-budget.sh) in behaviour: jq's regexes and
+// these differ only where a newline sits in the command, and any newline already makes `chained`
+// true on both sides. The `foreground-budget-deny` fixture holds the two verdicts equal.
+const PUSH_FIRST = /^[ \t]*(cd[ \t]+[^;&|\n]+(&&[ \t]*|[;\n][ \t\n]*))?([A-Za-z_][A-Za-z0-9_]*=[^ \t;&|\n]*[ \t]+)*git[ \t]+push([ \t]|$)/;
+const PUSH_CD = /^[ \t]*cd[ \t]+[^;&|\n]+&&/;
+const PUSH_CHAINED = /[;\n|]|&&|(^|[^>&])&($|[^&>])/;
+const EXEMPT_PUSH = (c) => {
+  const s = c == null ? "" : String(c);
+  return PUSH_FIRST.test(s) && !PUSH_CHAINED.test(s.replace(PUSH_CD, ""));
+};
 const ADVANCING = new Set(["Agent", "Task", "Skill", "TaskCreate"]);
 
 // THE genuine-operator-message predicate: "a real human FREELY TYPED this". Returns the
@@ -1230,15 +1248,19 @@ for (const f of files) {
   const isUse = (b) => /^(server_)?tool_use$/.test(b.type || "");
   const isRes = (b) => /^([a-z_]+_)?tool_result$/.test(b.type || "");
   const use = {}, res = {}, denied = new Set(), hookDenied = new Set();
+  // ONE RECORD PER ID: the first carrying a finite timestamp. The harness can write a block twice
+  // under one id (an `api-request-blob` copy with no timestamp, and sometimes no `input`); a later
+  // copy that overwrote the first set `t` to NaN, and a NaN start is never charged.
   for (const r of recs) {
     const c = r.message?.content;
     if (!Array.isArray(c)) continue;
+    const ts = Date.parse(r.timestamp);
     for (const b of c) {
-      if (isUse(b))
-        use[b.id] = { n: b.name, t: Date.parse(r.timestamp), bg: b.input?.run_in_background === true,
-                      mid: r.message?.id || "" };
+      if (isUse(b) && (!use[b.id] || (!Number.isFinite(use[b.id].t) && Number.isFinite(ts))))
+        use[b.id] = { n: b.name, t: ts, bg: b.input?.run_in_background === true,
+                      mid: r.message?.id || "", cmd: b.input?.command };
       if (isRes(b)) {
-        res[b.tool_use_id] = Date.parse(r.timestamp);
+        if (!Number.isFinite(res[b.tool_use_id])) res[b.tool_use_id] = ts;
         if (isDenied(b)) denied.add(b.tool_use_id);   // the hook stopped this one
         if (isHookDenied(b)) hookDenied.add(b.tool_use_id);   // some hook stopped this one
         // ---- Check D: TaskOutput handed an agent_id ------------------------
@@ -1265,7 +1287,7 @@ for (const f of files) {
     if (!(answeredAt[u.mid] >= res[id])) answeredAt[u.mid] = res[id];
   }
   for (const [id, u] of Object.entries(use)) {
-    if (u.bg || EXEMPT.has(u.n) || !res[id]) continue;
+    if (u.bg || EXEMPT.has(u.n) || (u.n === "Bash" && EXEMPT_PUSH(u.cmd)) || !res[id]) continue;
     const ans = u.mid ? answeredAt[u.mid] : undefined;
     const s = (res[id] - (ans === undefined ? u.t : Math.max(u.t, ans))) / 1000;
     if (s > TH) starv.push({ f: path.basename(f), n: u.n, s });
@@ -1371,7 +1393,7 @@ log(`transcripts scanned : ${files.length}${SINCE && !one ? ` (${skippedBySince}
 // (`steps/retro.md`), so this goes after it and changes none of its bytes.
 log(`corpus              : ${CORPUS_ID}`);
 log(`transcripts read    : ${files.length ? files.map(f => path.resolve(f)).join("\n                      ") : "(none)"}`);
-log(`exempt from check A : AskUserQuestion (human think-time, not starvation); a call sharing its message.id is charged only after the answer; advisor (Rule 29's named exception, every call)`);
+log(`exempt from check A : AskUserQuestion (human think-time, not starvation); a call sharing its message.id is charged only after the answer; advisor (Rule 29's named exception, every call); the bare git push (the pipeline's mandated foreground push)`);
 log("");
 
 let bad = false;

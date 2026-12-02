@@ -19,6 +19,20 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1322.0] - 2026-12-02
+
+### The steering-budget hook gives a push after `cd` a push-specific reason, the detector no longer counts the mandated foreground push as starvation, and the retro close runs in the background (BL-1291)
+
+- For a consumer lead running the handoff: the steering-budget hook never refused the mandated foreground push at timeout 600000, bare or after `cd <path> &&`. What it did refuse was a push written as `cd <path>; git push …`, or as `cd <path>` then a newline then the push. Those got the generic budget deny, and both of its remedies (background the call, or cap the timeout at 120000) break the push. They now get a push-specific reason naming `cd <path> && git push -u origin HEAD`, and so does `cd <path> && git push … | tail`. No call the hook allowed is now denied, and no call it denied is now allowed.
+- For the same lead: `handoff-run.sh commit` issued with an added timeout of 180000 or 600000 was refused. Step 2 of the handoff now says to issue it with no timeout.
+- For the steering-budget detector: Check A charged the mandated foreground push as starvation, 29 such pushes in the consumer's record. It now exempts exactly the push shape the hook exempts, and a fixture arm runs the hook and the detector over one command list and requires that they agree.
+- For the same detector's reader: a duplicate transcript record with no timestamp no longer erases its call's start time. Calls over the budget that were missed are now counted (7 in the record).
+- For the pipeline's push paragraph (`_gate-procedures.md`, "Auto-handoff evaluation"): it now names `AI_DLC_STEERING_BUDGET` and the exemption, and says that a push still running at its timeout is moved to the background by the harness and not killed with exit 143.
+- For the retro close: `retro.md` issued `retro-close.sh finish`, which pushes main, in the foreground at 600000, and the hook refused it. It now runs in the background and the turn waits for the notification.
+- Discharges: PC-S325-HANDOFF-STEP-3-FOREGROUND-600000-REFUSED-AT-STEERING-BUDGET. The candidate's claim that the hook refused the mandated push is not what was found; the refused forms are the ones above. BL-1291 is closed.
+- The steering count may rise once at the first gate after this pull; record it and proceed (gate-validation Check 25, On FAIL).
+- Action for consumers: engine script and rulebook text change; no setting is required.
+
 ## [0.1321.0] - 2026-12-01
 
 ### A party repair is refused before its briefs when a seat has no spawn-ledger row, the dispatch guard and the join share one seat check, and a large part of the fixture suite runs in process (BL-1175, BL-878, BL-974, BL-819)

@@ -52006,3 +52006,42 @@ Provenance: batch 275 close; operator chose "file one backlog entry to free the 
 verify: manual
 
 
+## BL-1291 — the handoff's mandated foreground push is charged as starvation, and a `cd <path>;` push is refused with a remedy that breaks it
+
+**DEFECT.** Filed 2026-12-02 (batch 277, cluster H), from a reference-consumer candidate. Owner: `core/hooks/ai-dlc-foreground-budget.sh`, `core/scripts/validate-steering-budget.sh`, `core/skills/ai-dlc/steps/handoff.md`, `core/skills/ai-dlc/steps/_gate-procedures.md`, `core/skills/ai-dlc/steps/retro.md`.
+
+Goal: the push the handoff mandates (`git push -u origin HEAD`, foreground, `timeout: 600000`) is neither refused nor counted by the steering-budget machinery, and every other push shape is refused with a remedy that keeps the push working. One done condition: the hook and Check A give the same exemption verdict on one command list, and a 200 s foreground bare push counts 0 while a chained one counts 1.
+
+What was wrong. The counts below are the owner's read-only measurement over the consumer's 245 lead transcripts, not re-derived by the building hand; the hook and Check A behaviour was re-probed on origin/main:
+
+- C1. The candidate said the hook refuses any foreground push over 120 s. False for the mandated shape: a bare push and a `cd <path> && git push` were always allowed. True for `cd <path>; git push` and `cd <path>` plus a newline: those got the generic budget reason, whose two remedies (`run_in_background: true`, or a timeout at or under the budget) both break the push. 2 of the 11 real push denials on record are that shape.
+- C2. A lead re-ran `handoff-run.sh commit` with `timeout: 180000` and was refused. The refusal is correct under the budget; step 2 gave no direction on the call's form.
+- C3. The step text never named the steering budget, nor said how the mandated foreground push relates to it.
+- C4. Check A of `validate-steering-budget.sh` charged the mandated push itself: 29 of 41 executed foreground pushes over 120 s were counted as STARVATION. A separate reader defect lost calls: a duplicate record of one tool_use id with no timestamp overwrote the start time with NaN, so the call was never counted (7 calls over 150 s missed).
+- C5. Of the same class as C1: retro Step 7a-post item 3 mandated `retro-close.sh finish`, a call that carries a `git push origin main`, in the foreground with `timeout: 600000`. The hook refuses that call (it is not the bare push), and its remedy is `run_in_background: true`.
+  NOTE (retro close): in the consumer's 245 lead transcripts `retro-close.sh finish` was issued for real twice, in one session. The foreground call at `timeout: 600000` was denied by the hook and re-issued with `run_in_background: true`; while it ran the lead took only step 7b's input reads (no mutation), and no retro step ran after the close returned in that turn. The background form the step now prescribes matches what the lead did; ending the turn while it runs also removes the concurrent reads.
+
+Work list, as built:
+
+1. (F1) Check A exempts exactly the push the hook exempts. `EXEMPT_PUSH` in the validator reproduces the hook's `pushfirst` and `chained` tests; a chained or piped push stays counted. The hook's `is_push` is now `pushfirst` with nothing chained. The arm EXEMPTPUSH in `core/fixtures/foreground-budget-deny/run.sh` runs the real hook and the real Check A over ten commands and fails when either verdict differs from the one owed.
+2. (F2) The hook refuses a push behind `cd <path>;` or `cd <path>` and a newline, and a chained or piped push behind `cd <path> &&`, with its own reason, naming `cd <path> && git push -u origin HEAD`. The exemption is not widened; the scope test is byte-identical.
+3. (F3) `_gate-procedures.md` ("Auto-handoff evaluation", step 3) names `AI_DLC_STEERING_BUDGET`, cites the hook and Check A as exempting the push, and says the lead never passes `run_in_background` on it. The claim that a push past its timeout is SIGKILLed is replaced by the harness's move to the background, which the existing fallback line covers.
+4. (F4) `handoff.md` step 2 issues `handoff-run.sh commit` as the whole command with no `timeout`, citing the hook.
+5. (F5) Check A keeps, per tool_use id, the first record carrying a finite timestamp; a later duplicate never overwrites it. The same holds for a result.
+6. (C5) retro Step 7a-post item 3 issues `retro-close.sh finish` with `run_in_background: true` and waits for its notification, which carries the exit code: the form the hook's deny names.
+
+`enforcement-map.yaml` Check A's `asserts:` line and retro.md's Check A bullet cite `validate-steering-budget.sh`'s `exempt from check A` set.
+
+The steering count may rise once at the first gate after this pull; record it and proceed (gate-validation Check 25, On FAIL). Evidence: arm 25 is PASS on exit 0 (`core/scripts/gate_run.py:242-258`, `classify_legacy`), and the increase rule is lead prose at `core/skills/ai-dlc/steps/gate-validation.md:2431-2433`, which releases itself by recording at `:2447-2449`; arm A's own On-FAIL remedy is `:2439-2443`.
+
+**LANDED (v0.1322.0).** Items 1-6 are delivered; no item stays open. The hook and Check A share one push exemption, held equal by the EXEMPTPUSH arm; a `cd <path>;` push gets a remedy that keeps it working; the step text names the budget and the call forms.
+
+Failure caught: a lead at the reference consumer was refused a `cd <path>;` push with a remedy that breaks the push, and every handoff push over 150 s was charged as starvation.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Provenance: batch 277, cluster H, owner ai-dlc-d2, lead ai-dlc-07; id allocated by the lead.
+
+verify: manual

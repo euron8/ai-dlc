@@ -1724,10 +1724,10 @@ carry the no-human-present additions:
    TIMEOUT — `timeout: 600000` on the Bash call — AND IN THE FOREGROUND.**
    The pre-push gate runs the whole fixture suite, and the default tool
    timeout is 2 minutes. Measured on the reference consumer: 148.9s, of
-   which 130.9s is the suite. A push that exceeds the default is SIGKILLed
-   at `Exit code 143`, which looks like a failed push and is not one — the
-   gate was still running, so nothing is known about whether it would have
-   passed. **Do not background the push to dodge this.** A backgrounded
+   which 130.9s is the suite. The harness moves a push still running at
+   its timeout to the background; the gate is still running, so nothing is
+   known yet about whether it will pass, and the line on a push moved to
+   the background below covers that. **Do not background the push to dodge this.** A backgrounded
    push invites moving on before its result arrives; a push is a
    mutation, so the next step would be acting on a remote state that
    does not exist yet. **The push is the whole command — `git push -u
@@ -1738,6 +1738,11 @@ carry the no-human-present additions:
    steering-budget hook.
    If the push was moved to the background, do not issue another; end the
    turn and wait for its notification.
+
+   The steering budget, `AI_DLC_STEERING_BUDGET`, does not bind this push:
+   `ai-dlc-foreground-budget.sh` and Check A of `validate-steering-budget.sh`
+   both exempt the push issued as the whole command, so the lead never
+   passes `run_in_background` on it.
 
    If the push fails (no
    remote configured, offline, or a protected branch), note the reason
