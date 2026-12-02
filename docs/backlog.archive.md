@@ -52008,7 +52008,7 @@ verify: manual
 
 ## BL-1291 — the handoff's mandated foreground push is charged as starvation, and a `cd <path>;` push is refused with a remedy that breaks it
 
-**DEFECT.** Filed 2026-12-02 (batch 277, cluster H), from a reference-consumer candidate. Owner: `core/hooks/ai-dlc-foreground-budget.sh`, `core/scripts/validate-steering-budget.sh`, `core/skills/ai-dlc/steps/handoff.md`, `core/skills/ai-dlc/steps/_gate-procedures.md`, `core/skills/ai-dlc/steps/retro.md`.
+**DEFECT.** Filed 2026-12-02 (batch 277, cluster H), from a reference-consumer candidate, the consumer's filing PC-S325-HANDOFF-STEP-3-FOREGROUND-600000-REFUSED-AT-STEERING-BUDGET (named at the batch 277 close). Owner: `core/hooks/ai-dlc-foreground-budget.sh`, `core/scripts/validate-steering-budget.sh`, `core/skills/ai-dlc/steps/handoff.md`, `core/skills/ai-dlc/steps/_gate-procedures.md`, `core/skills/ai-dlc/steps/retro.md`.
 
 Goal: the push the handoff mandates (`git push -u origin HEAD`, foreground, `timeout: 600000`) is neither refused nor counted by the steering-budget machinery, and every other push shape is refused with a remedy that keeps the push working. One done condition: the hook and Check A give the same exemption verdict on one command list, and a 200 s foreground bare push counts 0 while a chained one counts 1.
 
@@ -52080,6 +52080,8 @@ Condition (1) is MET, measured at batch 277 from graph ref `ai-dlc/carry-over/ba
 - The lead-appended class (e.g. s322:78) fires correctly under the existing rule "the lead never renders".
 - Bash whole-file renders across s319-s325: 0 genuine. A scan of every successful Bash `tool_use` in 2643 transcripts found 3 Bash writes onto `SPEC.md`: s321:61 (a `cp` of a hand-edited scratch copy, disowned by its own Correction at :62), s322:49 (a partial python replace) and s322:80 (a python whole-file write, already TRUE through its ledger Write row). Control: the s322:49 write hits the pattern.
 - Two false-negative shapes, both known gaps: s321:99 (an Edit, then a byte-identical Write) and s322:54/:57 (one Write in a dispatch covers three Render lines).
+
+NOTE, measured after landing (batch 277 close): the write arm also runs under `--sources` (`core/scripts/join-remediator-shards.sh:1943`; call shape `core/skills/ai-dlc/steps/_gate-procedures.md:418-419,442`), which the landing's false-positive set, measured under `--escalations` only, did not cover. Over 524 real `--sources` calls (graph `c002fbe4a` history 514, live s325 10): 0 rc differences against the pre-release join, and the 39 party calls' REFUSED sets are cmp-identical; controls world D 0 -> 2, world A 0 -> 0. The `--sources` refusal line is byte-identical to `--escalations`' (root-stripped md5 `0f61b6cda7f8725253aba120c28da368`) and names the Correction path. Uncovered: a live party round with an open false Render also withholds that record's SOURCES header until the Correction (`join-remediator-shards.sh:1945-1947`).
 
 Failure caught: a false Render line written by a lane was repaired by a remediator that could only assert a re-derivation it had not made (batch 277 candidate).
 
