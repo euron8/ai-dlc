@@ -52119,3 +52119,29 @@ Related: BL-868: zero tests depend on load.
 Provenance: batch 278, cluster RW, lead ai-dlc-80; id allocated by the lead.
 
 verify: manual
+## BL-1295 — Rule 29 names no join for a backgrounded `Bash` call and never tells the lead to end its turn
+
+**DEFECT.** Filed 2026-12-02 (batch 279, cluster RULE29), from a consumer push candidate (graph, S325 planning gate). Owner: `core/skills/ai-dlc/rule-bodies/rule-29.md`, `core/fixtures/process-rule-pins/run.sh`.
+
+Goal: a lead that backgrounds a long `Bash` call joins it by ending its turn on the completion notification, never by polling inside a turn. One done condition: `rule-29.md` names the join for every backgrounded-`Bash` shape (a self-terminating engine program in `ai-dlc-continue.sh`'s `bounded_cmd` set; any other long command), prohibits turn-loop polling, says a `Monitor` is not a join, and `process-rule-pins` fails when the old two-line paragraph is restored.
+
+Record: `rule-29.md:82-83` read "A `Bash` call you expect to exceed the budget runs `run_in_background: true` and is polled the same way." The only join named above it is the bounded file-wait beat, for a file deliverable; a backgrounded command with no file the lead consumes had no named join, and the rule never told the lead to end its turn. At graph's S325 planning gate the lead backgrounded `gate-run.sh arms` (inside `bounded_cmd`), armed a `Monitor`, then made 58 `ListAgents` and about 31 `ps`/`pgrep` calls inside one turn until the operator interrupted; the completion notification arrived 4 minutes after launch. The Stop hook was never consulted in that window (graph's continuation log has no entry there; control: 6 Check 2c allows for background `Bash` elsewhere in the same log). Cause: the rule named no join and did not tell the lead to end its turn, so the lead looped inside a single turn. Over 217 graph lead transcripts: 4975 executed background `Bash` calls, 9 waits with 3 or more `ListAgents` polls, 66 lead `Monitor` calls with 59 waits holding one armed, `TaskOutput` never used during a wait. The shipped mechanism already holds the join (`ai-dlc-continue.sh` Check 2c allows the Stop while a `bounded_cmd` background task under an hour old is open; Check 2b leases a live beat); no hook or script changes.
+
+Work list:
+
+1. `rule-29.md`: replace the two-line paragraph at `:82-83` with paragraph(s) of their own stating, in order: the join (background the call, then end your turn; the completion task-notification re-invokes you and is the join; read the task's output on it); the prohibition (no turn-loop polling by repeated `ListAgents`, `TaskOutput`, `ps`/`pgrep` or log re-reads); that a `Monitor` is not a join and the Stop hook does not count an armed one; when the Stop hook counts a backgrounded `Bash` task (its command a `bounded_cmd` program at command position, no `until`/`while` watcher, under an hour old), citing `bounded_cmd` by name without restating its list; and for any other long command, the `wait-for-deliverable.sh --own-job` file beat armed first, its line creating the log before the wait (`touch <log> && scripts/ai-dlc/wait-for-deliverable.sh <rc-path> --own-job --progress-path <log>`, because `--progress-path` refuses a missing path, and `touch` never truncates a log the command is writing; the same line is run again on `WAITING`), then the command, both in the same turn; the own-job sequence's ceilings (about an hour quiet, about two while the log grows); and what a lead does when that beat exhausts (stop the job by its own background task id unless it changes an environment, read the tail of the log, HARD_BLOCK with that tail).
+2. `core/fixtures/process-rule-pins/run.sh`: three pin rows on the new paragraph(s), for the join sentence (`r29-bg-join`), END YOUR TURN (`r29-bg-yield`) and the prohibition (`r29-bg-no-poll`); restoring the old text fires them.
+
+**LANDED (v0.1325.0).** (batch 279, cluster RULE29.) Item 1 is delivered in `rule-29.md` and item 2 in `process-rule-pins` in the same release; prose only, no hook or script change. Hand proof: restoring origin/main's `rule-29.md` makes `process-rule-pins` fail rc 1 (rows `r29-bg-join`, `r29-bg-yield` and `r29-bg-no-poll` each `not inside`, 4 assertions failed, 676 passed); the unchanged tree passes (679 assertions), and `wait-stale-deliverable` passes (57).
+
+Failure caught: graph's S325 planning-gate lead polled a backgrounded `gate-run.sh arms` run 58 times with `ListAgents` and about 31 times with `ps`/`pgrep` inside one turn, until the operator interrupted.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Related: BL-868: zero tests depend on load.
+
+Provenance: batch 279, cluster RULE29, owner ai-dlc-3b; id allocated by the lead.
+
+verify: manual

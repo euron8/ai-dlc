@@ -79,8 +79,52 @@ What this does NOT change:
 
 `run_in_background: true` is now the DEFAULT for every spawn, not an exception.
 
-A `Bash` call you expect to exceed the budget runs `run_in_background: true`
-and is polled the same way.
+**A long `Bash` call joins on its completion notification.** A `Bash` call you
+expect to exceed the budget runs `run_in_background: true`; then END YOUR TURN.
+The harness's completion notification for that task re-invokes you:
+that notification is the join, and you read the task's output on it.
+
+While it runs, never poll in a turn loop to see whether it has finished:
+no repeated `ListAgents`, `TaskOutput`, `ps` or `pgrep` calls,
+and no re-reads of its log. A `Monitor` is not a join and the Stop hook counts
+no armed one (only a queued event notification, briefly); never arm one on a
+backgrounded `Bash` task, whose completion notification already re-invokes you.
+
+A backgrounded `Bash` task counts toward letting your turn end only when its
+command runs a self-terminating engine program in the `bounded_cmd` set of
+`ai-dlc-continue.sh`; that program starts the command or follows `cd <dir> &&`,
+`;` or a `VAR=` prefix (never inside `{ }` or a loop, nor after `do` or `then`);
+no `until` or `while` watcher opens a command; and the task is under an hour
+old.
+
+Any other long command -- outside that set, or expected to run past an hour --
+is joined by an `--own-job` beat. In one turn, before ending it, arm the beat
+FIRST, then launch the command:
+
+    Bash(run_in_background: true):
+      touch <log> && scripts/ai-dlc/wait-for-deliverable.sh <rc-path> --own-job --progress-path <log>
+    Bash(run_in_background: true):
+      <command> > <log> 2>&1; echo $? > <rc-path>
+
+The beat delivers only an rc file written after it first armed, so a beat armed
+second misses a fast job; the log is created first because `--progress-path`
+refuses a path that does not exist, and `touch` never truncates a log the
+command is already writing. When the beat prints `WAITING`, run the same beat
+line again. `--own-job` makes exhaustion say never re-dispatch or re-run the
+job. The command's own completion notification still ends the join: read
+<log> and <rc-path> there.
+
+A quiet `--own-job` join exhausts after about an hour (`max_wait_beats` beats
+of one quantum each); one whose log keeps growing extends to about two hours,
+because its progress grants are capped at the same bound. A job expected to run
+past an hour writes progress to its log as it works.
+
+When an `--own-job` beat exits 1, its sequence is exhausted and the job is
+yours: never re-dispatch or re-run it, and beat no more. Unless the job changes
+an environment (a deploy, a migration), stop it by its own background task id,
+never by pattern. Read the tail of <log>, then HARD_BLOCK with that tail. The
+exhaustion block also prints a `SendMessage` line; that line is a teammate's,
+and a lead does not follow it.
 
 **The bounded file-wait beat.** The join for every file-delivering spawn -- which,
 under Rule 20, is every teammate ai-dlc has. Neither shape hands you a `task_id`:
