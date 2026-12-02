@@ -4104,3 +4104,27 @@ verify: manual
 
 
 
+## BL-1293 — the subject join cannot see the lead's own writes to the spec kernel or to subject files
+
+**DEFECT.** Filed 2026-12-02 (batch 277 close), from ai-dlc-27's read-only diagnosis during cluster RR; filed, not built, because the operator scoped batch 277 to graph's upstream push candidates and this defect sits outside both releases' files. OPEN. Owner: `core/hooks/ai-dlc-gate-remediation-guard.sh`, `core/scripts/content-seal.sh`, `core/hooks/ai-dlc-content-seal.sh`, `core/scripts/join-remediator-shards.sh`.
+
+Goal: a top-level (lead) session's Write or Edit of a spec kernel (`specs/s<N>/<slug>/SPEC.md`, `.memlog.md`) or of a subject file leaves a row the subject join reads. One done condition: a lead whole-file `SPEC.md` Write after an agent's render changes the subject join's verdict, and the rule's false-positive set over graph s319-s325 is enumerated.
+
+Defect: the write ledger never records a lead's Write or Edit. The guard calls `record_artifact_write` only for a non-empty `agent_id` (`core/hooks/ai-dlc-gate-remediation-guard.sh:814-818`), so its `specs/s<N>/` arm (`:653-655`) is unreachable for a lead. The PostToolUse content seal records lead writes only within the sealed set (`core/scripts/content-seal.sh:205-212`; hook pre-filter `core/hooks/ai-dlc-content-seal.sh:62-65`), which excludes `specs/s<N>/SPEC.md` and `.memlog.md`. A lead re-deriving `SPEC.md` whole after an agent's render leaves no row of either kind; the subject join (`core/scripts/join-remediator-shards.sh:323-326`) attributes the kernel to the earlier agent, and nothing compares the file's bytes afterwards. The guard header (`:491-496`) declares this floor. The gap covers every lead write outside the seal set. Each line above was read on `e32184235`.
+
+Evidence (graph, read-only): lead session `9a646a3b...` (s322) made 2 executed `SPEC.md` writes (transcript L2795 Edit, L2811 Write) and 3 `.memlog.md` Edits (L2723, L2825, L2835) on `specs/s322/per-chain-rebalancer-epic5-closeout/`; all 5 `tool_use_id`s are absent from `planning-artifacts/.artifact-writes.jsonl`. Control, same run: 4 lead writes by the same session on `s322/*-repair*.md` each carry a content-seal row (actor session). Ledger-wide: 0 of 31,791 artifact-write rows have an empty `agent_id`; all 652 `specs/` rows are agent artifact-write rows; 0 content-seal rows on `specs/`. Installed hooks byte-identical to origin/main `e57a24d20`. Join script: the diagnosing hand's scratchpad `join.py` (`/private/tmp/claude-501/-Users-n8-git-ai-dlc/a159f645-b660-4e62-afd1-2cc4d2e0a0e8/scratchpad/join.py`, not tracked).
+
+Work list:
+
+1. Decide in the subject join's header what a lead write to a subject file means: a second writer refused, or a sanctioned lead re-render recorded and accepted.
+2. Record lead spec-kernel writes in that channel: the guard's record call outside the `AGENT_ID` gate with `agent_id` "", or `SPEC.md` and `.memlog.md` in `seal_sealed` plus a `/specs/` token in the hook pre-filter.
+3. Replay graph s319-s325 transcripts against the new rule and enumerate the false positives (Bash renders are seen by neither hook).
+4. Fixture arm: a lead whole-file `SPEC.md` Write after an agent render changes the join's verdict.
+
+Step: requirements
+
+Related: BL-1292 (the Render write arm, whose ledger this gap feeds). BL-868: zero tests depend on load.
+
+Provenance: batch 277 close, lead ai-dlc-07; diagnosis by ai-dlc-27 (reserve); id allocated by the lead.
+
+verify: manual

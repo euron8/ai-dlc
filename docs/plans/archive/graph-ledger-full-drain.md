@@ -20456,3 +20456,44 @@ Owners: A `ai-dlc-f9`, B `ai-dlc-bc`, C `ai-dlc-3b`, D `ai-dlc-6a`, E `ai-dlc-88
   - Swept: the `close274.jfaO/wt` worktree is no longer registered; every batch-275 release and hand worktree and branch is removed (owners' CLEANUP lines).
   - This batch's scratch, outside the repo: the graph clones `supp.BSVN` and `reh.VdVLbU` under this session's scratchpad.
 
+**BATCH 276 — CLOSED.** Lead `ai-dlc-b3`. Scope (operator's): graph's upstream push candidates plus the efficiency and defect entries the opening sweep ranked; one entry (BL-1290) added on operator ruling mid-batch.
+
+7 merges (`git log --first-parent --format='%h %s' 5b2c85713..367e712da`), plus this close's records commit. Each landing was verified by tree: the origin/main tree equals the pushed tree, with the previous main tree reading DIFF as the control.
+- **What the batch delivered, in plain words (version = PR -> merge sha):**
+  - 0.1316.0 = #1745 -> `5009d0a02`: a repaired requirements subject has one SPEC render owner, and a DEFERRED tail names its fix (BL-1286; discharges `PC-S325-SUBJECT-RENDER-OWNER-CONTRADICTION`).
+  - 0.1317.0 = #1746 -> `5b2b378e6`: a lead that resolves an ambiguity in installed AI/DLC files files a push candidate, and the escalation validator checks the citation (BL-1287; discharges `PC-S325-AMBIGUITY-RESOLUTION-NO-PC-ENFORCEMENT`; open items filed as BL-1289).
+  - 0.1318.0 = #1747 -> `ca1eea352` (bootstrapping, shipped alone): the update skill's split text is checked for role-model naming and broken load stubs; two fixtures run more cells in process (BL-1190 items 4-7, BL-878).
+  - 0.1319.0 = #1748 -> `9be9fe926`: a pregate red keeps its output, one bad extension check no longer aborts the gate, seal reads are batched (BL-1267 and PARTIALs).
+  - 0.1320.0 = #1749 -> `7b62557e0`: the receipts validator reads date ranges and tagged closes and accepts a removal close; arm G finds bundles by CHANGELOG sections; the rulebook folds every in-file DEFECT (closes BL-1273, BL-1285, BL-397, BL-804, BL-846; files BL-1288).
+  - 0.1321.0 = #1750 -> `22decb5a8`: a party repair is refused before its briefs when a seat has no spawn-ledger row; the dispatch guard and the join share one seat check; 14 more subjects run in process (BL-878, BL-819, BL-974, BL-1175). Pushed with `AI_DLC_FIXTURE_JOBS=24` by operator ruling for that push only.
+  - #1751 -> `367e712da` (no version; nothing `install.sh` ships): four tracked hand definitions under `.claude/agents/` carry the mandatory brief sentences (arm A8, A1 widened), plans name the `subagent_type`s (P14), and rule text prescribes scripts instead of `bash -c` (BL-1290). The inline-shell hook was dropped by operator ruling; BL-1290 keeps `PARTIAL (vVERSION_PLACEHOLDER)` until the next versioned release stamps it.
+- **Owners** (table in `~/.cache/ai-dlc/handoffs/batch-276/handoff-common.md`): R ai-dlc-62, A ai-dlc-a8, U ai-dlc-c0 (opened by the operator for this batch), G ai-dlc-bf, V ai-dlc-f6, F ai-dlc-32, D ai-dlc-66. Every owner was stated CLOSABLE after a content-checked cleanup (`rulings.log` CLEANUP and CLOSABLE lines).
+- **Standing rulings added:** none. The batch's operator rulings were one-offs: open a fresh session for U; build tracked hand definitions this batch; drop the inline-shell hook and everything built for it (recorded in BL-1290); `AI_DLC_FIXTURE_JOBS=24` for the F push only.
+- **Lead deviations:**
+  - `22decb5a8` (0.1321.0) landed without its `Co-Authored-By` trailer: the lead's merge script stripped it from the PR body and reused that file as the squash body. Main was not rewritten; D's merge used separate commit and PR bodies.
+  - Lead-set decl rows for F first deleted a measured-0 path row (C2 then failed); restored in F's fold.
+  - The lead ran F's by-name pregate check just after its push started rather than before; all four named fixtures read rc 0.
+  - G landed as 0.1319.0 ahead of F (READY order), so the lead swapped the two releases' versions at integration.
+- **NET:** over `5b2c85713..367e712da`, by heading set: filed 5 (BL-1286..BL-1290), closed 8 (BL-1267, BL-1273, BL-1285, BL-397, BL-804, BL-846 moved live to archive; BL-1286 and BL-1287 filed and archived inside the batch), NET -3; live 38 -> 35, archive 1208 -> 1216 (control: must-miss `BL-99999` 0 in all four sets; `BL-1005` present at base). F's probe found arm W3 counts guard greps without binding them to subjects; folded as a NOTE into BL-878, not filed.
+- **Action 5:** 0 live `verify: sh` receipts at both `5b2c85713` (38 entries) and `367e712da` (35), so both exit-0 sets are empty and there is no incidental close; the two receipt-shaped lines sit in the `## Receipts` legend above the first entry. Control: a seeded `verify: sh true` entry printed rc 0, `verify: sh false` rc 1.
+- **Derive block on `367e712da`** (this close commit changes record prose, fence 4's worklist-0 count, and one BL-878 NOTE line that adds no heading, `verify:` line or `PC-` token, so no derive figure moves), the six runnable fences one script each from a detached clean worktree at 14:38-14:44:
+  - VERSION `0.1321.0`. `docs/backlog.md` has 35 headings and `docs/backlog.archive.md` has 1216. Receipt histogram: 35 HAND-REVIEW, 0 CLOSE-CANDIDATE.
+  - Qualifying refs 18 (each adds at most 13 ids; 3 add none). Filings ahead of main 1 (`PC-S325-HANDOFF-STEP-3-FOREGROUND-600000-REFUSED-AT-STEERING-BUDGET`). Uncommitted filings 0.
+  - Live ledger 2, archived 481, TERMINAL 309. Live candidates a backlog entry cites 0; unfiled 2 (RULE-B, left to graph by action 1r; the S325 handoff-step-3 candidate above).
+  - Discharged and still live upstream 0. In flight 0. Untouched 2 (both UNNAMED). Discharged but unnamed 0, overlap 0.
+  - Worklist 0: no live entry cites a `PC-` id (`entry_pcs.tsv` 0 lines). Fence 4 printed "awk half matched nothing" REFUSE because its worklist-0 test counted `PC-` over the whole file and `docs/backlog.md:92`, preamble prose above the first entry (`:96`), names `PC-S319-*`; this close scopes that count to entry bodies (probe on mktemp copies: tip reads 0, a seeded entry citing a PC id reads 1).
+  - Graph stamps (`version / commit / skill_version / skill_commit`): checked-out `chore/ai-dlc-0.1321.0-followups` and `ai-dlc/carry-over/base-coinbase-offramp` (local and `origin/`) 0.1321.0 / `367e712d` on all four; `main` 0.1311.0 / `fe7ca65a`.
+  - Controls: floor 1, live 2; main ledger headings 52, main live ids 3; assertion 0; presence controls 1 each (7), impossible 0; delivery-gap impossible ids UNNAMED (both).
+- **Action 7:** graph pulled on its own schedule through the batch and stamps `367e712d` = origin/main on its sprint branch, so 0 releases behind; `git diff --name-only 367e712d..origin/main -- core/` is empty (control: from graph `main`'s `fe7ca65a` it lists 189 `core/` paths), so no engine changed in range, no bootstrapping step, mode-only 0, and the 7a differential has nothing to compare. No runbook. Not covered: graph's `main` branch stamps 0.1311.0; graph's installed `scripts/ai-dlc/` bytes were not diffed against the distribution.
+- **Owed, as facts** (`sprint 325 closed` read 0 through this batch, controls 324 = 1; each entry's latest paragraph is the authority):
+  - BL-972: the outcome reading of its 0.1295.0 hook (lead ruling KEEP).
+  - BL-1187, BL-1189 item 1, BL-1190 item (2), BL-1265: their outcome readings. BL-1190 item 7e: `SKILL.md` bytes per update session and on-need reads per pull.
+  - BL-819: item 6b's handoff outcome and item 7's re-take. BL-974: the clause-2 reading on a sprint whose requirements and architecture rounds run 0.1311.0 or later. BL-1276 item 4: the five held-stale fixtures' seconds per consumer push.
+  - BL-508 (s325); BL-809, BL-812 and BL-839 on a sprint that exercises them; BL-1005 and BL-1175 per their latest paragraphs. BL-806 is blocked on its false-positive set; BL-845 and BL-847's smoke leg is consumer-bound.
+  - BL-1284 item 4: re-time the next release that edits `ledger-reverify.sh` against its baseline table.
+  - New live this batch: BL-1288 (remove evidence mechanisms with no recorded catch), BL-1289 (the escalation-status rule's other carriers), BL-1290 (stamp only).
+- **Close housekeeping, the lead's to sweep (not backlog):**
+  - Carried, still present: the parked builds `274-S-cs17-fold` and `274-D6-fold-withdrawn` (keep); `refs/keep/b273/` (kept); the untracked `e3chk.txt` and `docs/escalations/` in the main checkout (owner unknown, untouched).
+  - Two dirty worktrees at `5b2c85713` owned by a session no longer listed: `probe-R.8yn6jw/t` (8 changed) and `probe-W.aAbc0p/t` (5 changed) under the `be2b1767-…` scratchpad; listed to the operator, not removed.
+  - Swept: every batch-276 release, hand and lead worktree and branch, local and remote (owners' CLEANUP lines; lead's delete-pushes with controls).
+
