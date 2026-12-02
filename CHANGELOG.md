@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1325.0] - 2026-12-02
+
+### A lead that backgrounds a long Bash call ends its turn and joins on the completion notification instead of polling (PC-S325-RULE29-BACKGROUND-BASH-JOIN-UNSPECIFIED, BL-1295)
+
+- For a consumer lead: Rule 29 said a long `Bash` call runs in the background "and is polled the same way", but named no join and never said to end the turn, so a lead could loop `ListAgents` and `ps`/`pgrep` inside one turn until interrupted. Rule 29 now says: background the call, then end your turn; the harness's completion notification re-invokes you and is the join, and you read the task's output there.
+- Rule 29 now forbids polling a backgrounded call in a turn loop (repeated `ListAgents`, `TaskOutput`, `ps`/`pgrep`, or log re-reads), and says a `Monitor` is not a join and an armed one is not counted by the Stop hook.
+- It states when the Stop hook counts a backgrounded `Bash` task (an engine program in `ai-dlc-continue.sh`'s `bounded_cmd` set, at command position, under an hour old), and for any other long command, arms the `wait-for-deliverable.sh --own-job` file beat first (its line creates the log with `touch`, because `--progress-path` refuses a missing path, and is run again on `WAITING`), then launches the command, in the same turn. It states that sequence's ceilings (about an hour for a quiet job, about two while its log grows) and what a lead does when it exhausts: stop the job by its own background task id unless it changes an environment, read the log's tail, and HARD_BLOCK with it.
+- `process-rule-pins` gains three pin rows: the join sentence, END YOUR TURN, and the prohibition. Prose and fixture only; no hook or script change.
+
 ## [0.1324.0] - 2026-12-02
 
 ### An apply retry after a merge and a direct stamp is no longer refused, and the refusal's remedy no longer dead-ends (PC-S325-READOPT-STAMP-MOVES-PULL-WRITES-RECORD-AND-THE-REFUSAL-REMEDY-DEAD-ENDS, BL-1294)
