@@ -4087,7 +4087,7 @@ Work list:
 
 The inline-shell hook was dropped by operator ruling (2026-12-01).
 
-**PARTIAL (vVERSION_PLACEHOLDER).** Items 1, 2, 3 and 5 are delivered, repo-only (nothing `install.sh` ships changes); no item stays open. Hands now have tracked definitions under `.claude/agents/` carrying the three brief sentences, bound by arm A8 of `scripts/validate-claude-rules.sh`; A1 admits `.claude/agents/*.md`. Plans name the subagent types and P14 binds those names. The rulebook and plan lines that prescribed `bash -c` are rewritten to the script form.
+**PARTIAL (v0.1323.0).** Items 1, 2, 3 and 5 are delivered, repo-only (nothing `install.sh` ships changes); no item stays open. Hands now have tracked definitions under `.claude/agents/` carrying the three brief sentences, bound by arm A8 of `scripts/validate-claude-rules.sh`; A1 admits `.claude/agents/*.md`. Plans name the subagent types and P14 binds those names. The rulebook and plan lines that prescribed `bash -c` are rewritten to the script form.
 
 Failure caught: a hand whose brief dropped the mandatory sentences ran `cd <dir> && bash -c '...'` and stalled on an operator approval prompt (batch 276).
 

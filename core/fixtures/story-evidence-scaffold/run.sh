@@ -1384,6 +1384,13 @@ if gsel rbriefs; then
     else
       bad "RBRIEFS-SINGLE: spec rc=$rb_grc out=[$rb_g] nospec rc=$rb_gnrc out=[$rb_gn] brief=[$(tail -n 4 "$rb_gb" 2>/dev/null | cut -c1-160 | tr '\n' ' ')]"
     fi
+    # The same render clause defines a Render as a whole-file write with the Write tool and carries the repair of a false Render line.
+    rb_rdef="A Render is one whole-file write of \`$RB_W/spec/feat/SPEC.md\` with the Write tool, by the dispatch that appends the Render line, made after walking every \`(decision)\` since the last true Render against the whole file; reading \`$RB_W/spec/feat/SPEC.md\` is allowed, a Render line whose dispatch made no Write of \`$RB_W/spec/feat/SPEC.md\` is a Hand-edit, a Bash write onto \`$RB_W/spec/feat/SPEC.md\` (redirect, \`cp\`, a script) is a Hand-edit, and when a finding, or a \`SPEC-RENDER: DEFERRED\` line, names a Render line, whether or not a \`(decision)\` follows it, you append \`- (event) Correction 2: line <n> \"<false Render line>\" was a Hand-edit\` to \`$RB_W/spec/feat/.memlog.md\` (\`<n>\` is the memlog's whole-file line number, frontmatter included), walk every \`(decision)\` since the last true Render, Write \`$RB_W/spec/feat/SPEC.md\` whole, and append \`- (event) Render 2-render: re-derived from memlog through <last decision>\`, a pass label not already in \`$RB_W/spec/feat/.memlog.md\`, all before your --mark-repair."
+    if [ "$rb_grc" -eq 0 ] && [ -f "$rb_gb" ] && grep -qF -- "$rb_rdef" "$rb_gb"; then
+      ok "RBRIEFS-RENDER-DEF: the single remediator brief defines a Render as one whole-file write of SPEC.md with the Write tool, counts a Bash write onto it as a Hand-edit, and carries the Correction path for a finding that names a Render line"
+    else
+      bad "RBRIEFS-RENDER-DEF: spec rc=$rb_grc brief=[$(grep -F 'A Render is one' "$rb_gb" 2>/dev/null | cut -c1-200)]"
+    fi
     # The files-axis repair parts close with the part's --mark (step word = the shard dir's name without -repair-p<M>).
     # Read on part 3, not the first.
     rb_fmc="\`scripts/ai-dlc/wait-for-deliverable.sh --mark $RB_S/3.md stories remediator 3 findings=<n>\`"
