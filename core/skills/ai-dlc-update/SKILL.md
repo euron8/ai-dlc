@@ -983,13 +983,16 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    A `dry-run` invocation shows these lines and records nothing.
 
    **Two refusals stop `pull.sh apply` before its first write (exit 2).** `REFUSED
-   apply-pull-writes-moved`, on a retry of the same `<theirs>` off an `ai-dlc-update/*` branch,
-   follows one `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per file the pull wrote
+   apply-pull-writes-moved`, on a retry of the same `<theirs>` off an `ai-dlc-update/*` branch after
+   an `apply.sh` ran since the snapshot, follows one `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per file the pull wrote
    whose content changed since its last driver step: copy each named file out (pipeline-state files are never named, and are never reverted), undo the edit until
    `git hash-object --no-filters <path>` prints the NOTE's `recorded` blob (`git checkout -- <path>` for
    a `recorded none` row), then re-run `pull.sh apply`. Redo an edit the pull made and run `pull.sh finish` after that apply's
    `NEXT` line; re-apply your own edit after the PR merges.
-   (`pull.sh finish` on this unfinished apply ends `finish-unapplied`; `pull.sh merge` absorbs every moved path; `pull.sh record` is deliver's remedy and refuses an apply that is not finished.) `REFUSED apply-pull-unfinished`, on a new `<theirs>`, follows one
+   (`pull.sh finish` on this unfinished apply ends `finish-unapplied`; `pull.sh merge` absorbs every moved path; `pull.sh record` is deliver's remedy and refuses while `.claude/.ai-dlc-applying` exists.)
+   A retry before any `apply.sh` ran since the snapshot (step-7 remedies such as a `--stamp` after
+   `pull.sh merge`) is not refused: the first `pull.sh apply` that runs `apply.sh` (or a later `pull.sh merge`)
+   re-records each recorded path that moved, with a `NOTE pull-writes-absorbed <path> ... by <step>` line and a row deliver discloses. `REFUSED apply-pull-unfinished`, on a new `<theirs>`, follows one
    `NOTE pull-writes-unfinished <path> theirs <sha>` per file another pull wrote and left
    uncommitted at its written content: finish and deliver that pull with its own `<theirs>`, or
    discard its writes to those files yourself, then re-run apply. `NOTE pull-writes-unrecorded`

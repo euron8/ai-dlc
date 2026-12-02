@@ -1126,7 +1126,8 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      Each named path that moved is listed in `<git-dir>/ai-dlc-pull/pull-writes.rerecorded`, and
      deliver discloses it as `NOTE pull-writes-rerecorded <path>` in the commit message and the PR
      body. `record -- <path>` is the remedy of `REFUSED deliver-pull-writes-moved`; `REFUSED
-     apply-pull-writes-moved` keeps `pull.sh finish`.
+     apply-pull-writes-moved` fires only after an `apply.sh` ran since the snapshot, and its remedy
+     is the re-apply its own message names.
      A delivered pull writes `<git-dir>/ai-dlc-pull/pull-writes.delivered`, and the unfinished check
      skips a record whose `<theirs>` it names.
 

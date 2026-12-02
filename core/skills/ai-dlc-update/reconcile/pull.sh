@@ -38,7 +38,8 @@
 #   apply's last line, when apply.sh deferred the stamp (it never stamps under the driver), is
 #   `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`: the step that
 #   writes the stamp, with the same <base>; it is not a decision and nothing is pending on it.
-#   apply, on a retry of the same theirs off an `ai-dlc-update/*` branch, and deliver: one
+#   apply, on a retry of the same theirs off an `ai-dlc-update/*` branch after an apply.sh ran since
+#   the snapshot, and deliver: one
 #   `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per path the pull wrote whose content
 #   moved since its last driver step, then `REFUSED apply-pull-writes-moved rc=2` or
 #   `REFUSED deliver-pull-writes-moved rc=2`; with no record of the pull's writes for this theirs,
@@ -453,8 +454,11 @@ pl_theirs_sha() { git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" 2>/d
 #     delivery marker (a failed write leaves both; a later failed record write is the no-record case).
 #   off such a branch, same theirs (a retry, e.g. after an ABANDON): keep it (the first attempt's
 #     writes can still be in the worktree, so a rewrite would call them the operator's own clean
-#     state), and refuse while a file the pull wrote moved since its last driver step
-#     (pl_writes_check), since this retry would record that edit as the pull's own.
+#     state), and, once an apply.sh ran since the snapshot, refuse while a file the pull wrote moved
+#     since its last driver step (pl_writes_check), since this retry would record that edit as the
+#     pull's own; before that, the first `pull.sh apply` that runs `apply.sh` (or a later `pull.sh
+#     merge`) re-records each recorded path that moved, with a `NOTE pull-writes-absorbed <path> ...
+#     by <step>` line.
 #   off such a branch, a different theirs while the hard-remedies record is valid (pl_hr_valid) and no
 #     live record of the pull's writes exists (absent, or the one its `.delivered` names): the fresh
 #     snapshot takes, for each recorded path, the old snapshot's row, or no row where the old one had
@@ -808,16 +812,15 @@ pl_hr_add() {
 }
 # pl_writes_check <apply|deliver> -- refuses (`REFUSED <apply|deliver>-pull-writes-moved rc=2`) when a
 # path the record names no longer holds its recorded content, naming each path. No record for this
-# theirs (a pull begun under an earlier engine): one NOTE, no refusal.
+# theirs (a pull begun under an earlier engine): one NOTE, no refusal. apply before any apply.sh since
+# the snapshot (pl_writes_ran): not checked.
 pl_writes_check() {
   local f th h1 h2 h3 p b now n=0
+  if [ "$1" = apply ] && ! pl_writes_ran; then return 0; fi # not checked before any apply.sh since the snapshot: the first apply that runs apply.sh (or a later merge) re-records each recorded path that moved
   f="$(pl_writes_file)"; th="$(pl_theirs_sha)"
   h1=""; h2=""; h3=""
   [ ! -f "$f" ] || read -r h1 h2 h3 < "$f"
   if [ "$h1 $h2 $h3" != "ai-dlc-pull-writes 1 $th" ]; then
-    # A retry whose earlier attempts never started apply.sh (an apply that stopped at its ASK rows)
-    # wrote nothing to record: no NOTE.
-    if [ "$1" = apply ] && ! pl_writes_ran; then return 0; fi
     echo "NOTE pull-writes-unrecorded no record of this pull's own writes for this theirs (a pull begun under an earlier engine), so an edit made since its last driver step is not checked"
     return 0
   fi
@@ -837,8 +840,9 @@ pl_writes_check() {
   [ "$n" -eq 0 ] && return 0
   # deliver runs only on a finished pull, where finish refuses (finish-base-unverified on the stamped tree):
   # its remedy is `record`, which only rewrites the record. apply's retry is before the finish.
-  # An apply retry is on an UNFINISHED pull: `pull.sh finish` there ends `finish-unapplied` (apply.sh finish_verify_tree), and
-  # `pull.sh merge` absorbs every moved path, so neither is its remedy. Only the re-apply re-writes the pull's files.
+  # An apply retry reaches here only after an apply.sh ran since the snapshot, on an UNFINISHED pull: `pull.sh finish` there
+  # ends `finish-unapplied` (apply.sh finish_verify_tree), and `pull.sh merge` absorbs every moved path, so neither is its
+  # remedy. Only the re-apply re-writes the pull's files.
   local step="copy it out of the tree, undo the edit by hand until \`git hash-object --no-filters <path>\` prints the \`recorded\` blob on its NOTE line (\`git checkout -- <path>\` for a \`recorded none\` row), re-run \`pull.sh apply\` with the same arguments, redo the edit on the re-applied file, and run \`pull.sh finish\` only after that apply prints its \`NEXT\` line" ra="" rv
   # The four values single-quoted (an embedded quote as '\''), as apply.sh's rec_cmd_args prints them.
   if [ "$1" = deliver ]; then
