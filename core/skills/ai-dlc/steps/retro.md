@@ -819,7 +819,8 @@ the vacuous-pass shape, and it is worse than an unrun check because it produces 
 retro then cites.
 
 - **Check A (starvation)** — any foreground tool call that outlasted the steering
-  budget. While it was in flight there was no tool boundary, so a queued operator
+  budget, other than the calls `validate-steering-budget.sh` names on its `exempt from check A`
+  line. While it was in flight there was no tool boundary, so a queued operator
   message could not be delivered. The near-universal cause is a dev or analyst
   dispatched blocking instead of bounded-join (Rule 29). Each is a **lead-conduct
   finding**.
@@ -1260,7 +1261,8 @@ follow their audit, these must follow the merge.
    Position write (`current_step_file retro.md`, `last_completed_step_file 'retro.md (sprint <N> closed —
    retro PR merged, records rotated)'`, `last_gate_passed` untouched, the routing-record keys dropped) with
    `snapshot-update.sh`, committed as `chore(s<N>): finalize snapshot — sprint <N> closed`; and ONE
-   `git push origin main`. Run it in the foreground with `timeout: 600000`, nothing chained or piped. A log
+   `git push origin main`. Issue it with `run_in_background: true`, then end the turn and wait for its
+   notification, which carries the exit code. A log
    holding more than this sprint (a missed prior rotation) is archived whole under the sprint you
    are closing, and its span goes in the archive's first line (`<!-- covers s<first>..s<N> -->`), never
    in the filename; `finish` writes that line itself. A `FINISH:` or `ROTATE:` line carrying `HARD_BLOCK` STOPs the close: do not

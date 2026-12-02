@@ -78,6 +78,7 @@ Execute this 5-step procedure in order:
    `.claude/settings.local.json` and `.claude/worktrees` excluded), makes one
    commit with the pre-commit hooks running, and exits 1 naming every path
    still dirty outside `_bmad-output/`; fix what it names and run it again.
+   Issue it as the whole command with no `timeout`; `ai-dlc-foreground-budget.sh` states why.
 3. Push the current branch to origin
    (`git push -u origin HEAD`) so the Step 2 commit and the finalized
    state reach the remote and are not stranded on this machine.

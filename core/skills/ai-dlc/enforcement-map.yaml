@@ -1530,7 +1530,7 @@ non_catalog_units:
           because the flag's state is knowable at call time
     checks:
       - id: A
-        asserts: no foreground tool call blocks longer than steering_budget
+        asserts: no foreground tool call outside validate-steering-budget.sh's `exempt from check A` set blocks longer than steering_budget
           (120s). FOREGROUND ONLY — the check skips run_in_background calls, and
           the backgrounded beat is bounded by its own quantum
           (AI_DLC_WAIT_BEAT_SECS, 600s) in wait-for-deliverable.sh, not by this.

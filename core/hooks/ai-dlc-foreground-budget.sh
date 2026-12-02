@@ -30,9 +30,12 @@
 #   match is a command whose first word is `git` and whose subcommand is `push`, optionally
 #   after one leading `cd <path> &&` and `VAR=x` assignments, with nothing chained or piped
 #   after it (`;`, `&&`, `||`, `|`, a single `&`, a newline). A push WITH something after it is denied with a
-#   push-specific reason whose one remedy is to drop the rest (PUSHCHAIN, below).
-#   The exemption is the HOOK's only: validate-steering-budget.sh Check A still counts a
-#   foreground push that ran past the budget.
+#   push-specific reason whose one remedy is to drop the rest (PUSHCHAIN, below). A push behind
+#   `cd <path>;` or `cd <path>` and a newline is denied with its own reason naming the exempt
+#   `cd <path> && git push -u origin HEAD` form.
+#   validate-steering-budget.sh Check A exempts the same push shape: its EXEMPT_PUSH test
+#   reproduces `pushfirst` and `chained` below, and the `foreground-budget-deny` fixture runs
+#   both programs over one command list and fails when their verdicts differ.
 #   A call carrying a non-empty `agent_id` -- a dispatched teammate or subagent -- UNLESS it is
 #   a poll (POLL, below). A subagent's ordinary long call, a build or a suite run, is its job and
 #   stays exempt. A subagent's foreground POLL is not: it holds the agent idle on a wait the job
@@ -274,6 +277,11 @@ command -v jq >/dev/null 2>&1 || { say "jq not found, so the tool call cannot be
 # replaces the push's exit status with tail's, which is how a push lost its result on graph. A
 # single `&` counts too: `git push ... & sleep 900` backgrounds the push and blocks on the sleep.
 # The `&` of a redirection (`2>&1`, `>&2`, `&>`) is not a chain, so a bare push with `2>&1` stays exempt.
+# `pushfirst` also reads a leading `cd <path>` closed by `;` or a newline as the push's prefix, and
+# `is_push` is `pushfirst` with nothing chained, so that `;` or newline keeps such a call out of the
+# exemption. PUSHCHAIN is `2` for every chained push behind a leading `cd <path>` (`cdsep`), whether
+# the `cd` is closed by `&&`, `;` or a newline: its reason names `cd <path> && git push -u origin HEAD`,
+# because the general push reason's remedy drops the `cd` the push needs.
 #
 # POLL, the third field. A call carrying an `agent_id` is in scope only when it is a POLL: its
 # command runs an `until`/`while`/`for` loop whose body runs `sleep`, or a `sleep N` with N of 30
@@ -329,12 +337,11 @@ T="$(jq -Rrs '
   def loopsleep: test(cmdpos + "(until|while|for)[ \t](?:(?!" + loopend + ")[\\s\\S])*" + cmdpos + "sleep([ \t]|$)");
   def longsleep: [match(cmdpos + "sleep[ \t]+([0-9]+)"; "g") | .captures[-1].string | tonumber] | any(. >= 30);
   def is_poll: ((if (.tool_input | type) == "object" then .tool_input.command else "" end) // "") | tostring | (loopsleep or longsleep);
-  def pushfirst: test("^[ \t]*(cd[ \t]+[^;&|\n]+&&[ \t]*)?([A-Za-z_][A-Za-z0-9_]*=[^ \t;&|\n]*[ \t]+)*git[ \t]+push([ \t]|$)");
+  def pushfirst: test("^[ \t]*(cd[ \t]+[^;&|\n]+(&&[ \t]*|[;\n][ \t\n]*))?([A-Za-z_][A-Za-z0-9_]*=[^ \t;&|\n]*[ \t]+)*git[ \t]+push([ \t]|$)");
   def chained: sub("^[ \t]*cd[ \t]+[^;&|\n]+&&"; "") | test("[;\n|]|&&|(^|[^>&])&($|[^&>])");
-  def is_push: ((.tool_input.command // "") | tostring) as $c
-    | ($c | test("^[ \t]*(cd[ \t]+[^;&|\n]+&&[ \t]*)?([A-Za-z_][A-Za-z0-9_]*=[^ \t;&|\n]*[ \t]+)*git[ \t]+push([ \t]|$)"))
-      and ($c | chained | not);
-  def pushchain: ((if (.tool_input | type) == "object" then .tool_input.command else "" end) // "") | tostring | pushfirst and chained;
+  def cdsep: test("^[ \t]*cd[ \t]+[^;&|\n]+(&&|[;\n])");
+  def is_push: cmdtext | pushfirst and (chained | not);
+  def pushchain: cmdtext | if pushfirst and chained then (if cdsep then "2" else "1" end) else "0" end;
   (try [fromjson] catch null) as $w
   | if $w == null then (if test("[^ \t\r\n]") then "@PARSEFAIL@" else empty end)
   else $w[0] | (
@@ -352,7 +359,7 @@ T="$(jq -Rrs '
   then ((.agent_id // "") | tostring) as $agent
     | (if $agent == "" then false else is_poll end) as $poll
     | select($agent == "" or $poll)
-    | .tool_input.timeout | if . < 0 then 0 elif . > 1e9 then 1e9 else . end | -((-.) | floor) | tostring | . + " " + (if $pc then "1" else "0" end) + " " + (if $poll then "1" else "0" end)
+    | .tool_input.timeout | if . < 0 then 0 elif . > 1e9 then 1e9 else . end | -((-.) | floor) | tostring | . + " " + $pc + " " + (if $poll then "1" else "0" end)
   else empty end end ) end' 2>/dev/null)"
 PARSE_RC=$?
 # A non-zero exit is a fault of the jq PROGRAM: a payload that does not parse yields the
@@ -429,9 +436,12 @@ case "$SRC" in
 esac
 
 REASON="AI/DLC steering budget: this FOREGROUND Bash call declares timeout ${T} ms, over the ${B}s steering budget (${WHERE}). A foreground call blocks the operator from steering until it returns, and validate-steering-budget.sh Check A counts every one that runs past the budget. Re-issue the same call with run_in_background: true and collect its result when it completes, or declare a timeout of at most ${LIMIT} ms."
-# The push reason carries neither general remedy: a backgrounded push loses the exit code the
-# step reads, and a push held under the budget is SIGKILLed while the pre-push suite runs.
-if [ "$PUSHCHAIN" = 1 ]; then
+# The push reasons carry neither general remedy: a backgrounded push loses the exit code the
+# step reads, and a push held under the budget outlives its timeout while the pre-push suite
+# runs, so the harness moves it to the background with the same loss.
+if [ "$PUSHCHAIN" = 2 ]; then
+  REASON="AI/DLC steering budget: this FOREGROUND Bash call is a git push behind a \`cd <path>\`, with a \`;\` or a newline after the \`cd\` or more commands chained or piped after the push, so it is not the push form the pipeline exempts at timeout ${T} ms. Issue \`cd <path> && git push -u origin HEAD\` with nothing after it (or \`git push -u origin HEAD\` as the whole command when already in that directory), at the same timeout and in the foreground. Read the push's exit code from the tool result."
+elif [ "$PUSHCHAIN" = 1 ]; then
   REASON="AI/DLC steering budget: this FOREGROUND Bash call starts with a git push and chains or pipes more commands after it, so it is not the bare push the pipeline exempts at timeout ${T} ms. Drop the chained commands: the push is the whole command, \`git push -u origin HEAD\` and nothing after it, at the same timeout and in the foreground. Read the push's exit code from the tool result; a \`; echo \$?\`, a \`| tail\` or a redirect-then-read is not needed, and a pipe replaces the push's exit code with the last command's."
 # A subagent's poll gets neither general remedy: a shorter timeout keeps the poll and only cuts it
 # off, and a backgrounded job wakes the spawner with an interim notice. The poll reason names the

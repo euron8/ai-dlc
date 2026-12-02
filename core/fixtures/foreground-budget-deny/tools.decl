@@ -13,3 +13,4 @@ mkdir
 dirname
 env
 grep
+?node

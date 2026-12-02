@@ -102,6 +102,10 @@
 #               fail-open text: a compile error in a shape regex is rethrown by `safetest` and shows
 #               up here, where the old broad catch would have swallowed it silently
 #   EXIT       every call above exits 0
+#   EXEMPTPUSH the real hook and the real validate-steering-budget.sh Check A judge ten commands (bare push,
+#               `cd x &&`, `cd x;`, `cd x` and a newline, a trailing newline, `| tail -3`, `2>&1`, `VAR=x`,
+#               `echo git push`, `git push origin main`) and each must give the verdict the push exemption owes
+#               it; one program drifting from the other fails here. SKIP on a consumer whose validator predates it
 #
 # THE POLL FP SET. Replaying graph's 1,599 foreground over-budget subagent Bash calls (3,227
 # transcript files) through the hook denies 198: 152 sleeping loops, 46 long sleeps, 17.0 h of
@@ -137,21 +141,38 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # runs fgb_main in a subshell with the payload on stdin, so the hook's own `exit`, `set -uo pipefail`, PATH and
 # variables stay in that subshell. PROGFAULT's copy with an injected jq compile error is sourced inside its own
 # subshell, once per call: that is its own in-process pass.
-# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped hook, and
-# sourcing a pre-wrap one would run the whole hook in this shell. So the shape is checked first, on its two halves:
-# neither the `fgb_main() {` line nor the column-0 source guard is a subject that predates the wrap, which prints SKIP
-# and exits 0 -- never an ok. Exactly one half is a respelled subject this fixture can no longer drive, which FAILS.
-# An unreadable subject is FIXTURE ERROR.
-fgb_def=0; fgb_guard=0
-grep -q '^fgb_main() {$' "$HOOK"; _gx=$?
-[ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
-[ "$_gx" -ne 0 ] || fgb_def=1
-grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _gx=$?
-[ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
-[ "$_gx" -ne 0 ] || fgb_guard=1
-if [ "$fgb_def$fgb_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
-if [ "$fgb_def" = 0 ]; then echo "   FAIL  $HOOK carries the column-0 source guard but no \`fgb_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "foreground-budget-deny: FAIL (1)" >&2; exit 1; fi
-if [ "$fgb_guard" = 0 ]; then echo "   FAIL  $HOOK defines \`fgb_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run fgb_main in this shell" >&2; echo "foreground-budget-deny: FAIL (1)" >&2; exit 1; fi
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECTS. A consumer can receive this file one pull before the wrapped hook or the
+# wrapped validate-steering-budget.sh, and sourcing a pre-wrap one would run its whole body in this shell. So each
+# subject's shape is checked first, on its two halves, before any load: neither the `<p>_main() {` line nor the
+# column-0 source guard is a subject that predates the wrap, which prints SKIP and ends through fx_skip_exit (exit 0 on
+# a consumer, FIXTURE BROKEN in the distribution) -- never an ok. Exactly one half is a respelled subject this fixture
+# can no longer drive, which FAILS. An unreadable subject is FIXTURE ERROR.
+[ -f "$HERE/../lib/layout.sh" ] || { echo "FIXTURE ERROR: lib/layout.sh not found beside $HERE" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+fgb_halves() { # fgb_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_fgb_pre=""
+fgb_check() { # fgb_check <file> <entry>
+  local h
+  h="$(fgb_halves "$1" "$2")" || exit 2
+  case "$h" in
+    11) : ;;
+    00) _fgb_pre="$_fgb_pre $1" ;;
+    *) echo "   FAIL  $1 carries one half of the in-process wrap ($2 line, column-0 source guard: $h) -- a respelled subject this fixture cannot drive" >&2
+       echo "foreground-budget-deny: FAIL (1)" >&2; exit 1 ;;
+  esac
+}
+fgb_check "$HOOK" fgb_main
+fgb_check "$DETECTOR" sb_main
+if [ -n "$_fgb_pre" ]; then echo "SKIP: foreground-budget-deny:$_fgb_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 fx_inproc "$HOOK"
 . "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK failed" >&2; exit 2; }
 declare -F fgb_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $HOOK defined no fgb_main" >&2; exit 2; }
@@ -741,6 +762,50 @@ cell cli-nojq - '~jq not found' "jq absent: allowed, with the fail-open line" "$
 if ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-allow.cl.out"; then
   ok "cli cells discriminate: the denying and the allowing call give different stdout"
 else bad "cli cells do not discriminate: cli-deny and cli-allow gave the same stdout"; fi
+
+# --- EXEMPTPUSH: the hook and validate-steering-budget.sh Check A exempt the same pushes -------------------------
+# Check A's EXEMPT_PUSH reproduces the hook's `pushfirst`/`chained` in another regex engine. Both REAL programs judge
+# one command list, each against the verdict the push exemption owes it: the hook ALLOWS an exempt push at 600000
+# and denies the rest; Check A charges a 200 s foreground call 0 when exempt and 1 when not. A divergence of either
+# program from the table, or of the two from each other, fails here. The validator runs in process: sourced once
+# (its column-0 guard returns after defining sb_main), sb_main called in a subshell per command. The wrap and the
+# push exemption arrive together, so the pre-load fgb_check on sb_main is this arm's only pre-wrap gate.
+echo "== exempt-push differential (hook vs validate-steering-budget.sh Check A)"
+{
+  command -v node >/dev/null 2>&1 || { echo "FIXTURE ERROR: node not found, so Check A cannot run" >&2; exit 2; }
+  fx_inproc "$DETECTOR"
+  . "$DETECTOR" || { echo "FIXTURE BROKEN: sourcing $DETECTOR failed" >&2; exit 2; }
+  declare -F sb_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $DETECTOR defined no sb_main" >&2; exit 2; }
+  EPT="$WORK/ep.jsonl"; EP_BAD=""; EP_E=0; EP_C=0
+  NL='
+'
+  # ep_one <E|C> <label> <command>: E the push exemption covers it, C it is charged.
+  ep_one() {
+    local want="$1" lab="$2" c="$3" hv vv n
+    call "$HOOK" "$REAL" - "$(cmd_call "$c" '')"; chk_rc
+    case "$DEC" in allow) hv=E ;; deny) hv=C ;; *) hv="?" ;; esac
+    { jq -nc --arg c "$c" '{type:"assistant",timestamp:"2026-01-01T00:00:00.000Z",message:{id:"m1",role:"assistant",content:[{type:"tool_use",id:"tu1",name:"Bash",input:{command:$c,timeout:600000}}]}}'
+      jq -nc '{type:"user",timestamp:"2026-01-01T00:03:20.000Z",message:{role:"user",content:[{type:"tool_result",tool_use_id:"tu1",content:"ok"}]}}'; } > "$EPT"
+    n="$( ( unset CLAUDE_CODE_SESSION_ID; fx_inproc "$DETECTOR"; sb_main --transcript "$EPT" --count ) 2>/dev/null)" || n="rc$?"
+    case "$n" in 0) vv=E ;; 1) vv=C ;; *) vv="?($n)" ;; esac
+    case "$want" in E) EP_E=$((EP_E+1)) ;; C) EP_C=$((EP_C+1)) ;; esac
+    [ "$hv" = "$want" ] && [ "$vv" = "$want" ] || EP_BAD="$EP_BAD [$lab: want $want, hook $hv, check A $vv]"
+  }
+  ep_one E 'bare push' 'git push -u origin HEAD'
+  ep_one E 'cd && push' 'cd x && git push -u origin HEAD'
+  ep_one C 'cd; push' 'cd x; git push -u origin HEAD'
+  ep_one C 'cd<nl>push' "cd x${NL}git push -u origin HEAD"
+  ep_one C 'push<nl>' "git push -u origin HEAD${NL}"
+  ep_one C 'push | tail' 'git push -u origin HEAD | tail -3'
+  ep_one E 'push 2>&1' 'git push -u origin HEAD 2>&1'
+  ep_one E 'VAR=x push' 'VAR=x git push -u origin HEAD'
+  ep_one C 'echo git push' 'echo git push'
+  ep_one E 'push origin main' 'git push origin main'
+  if [ -z "$EP_BAD" ] && [ "$EP_E" -gt 0 ] && [ "$EP_C" -gt 0 ]; then
+    ok "EXEMPTPUSH: the hook and Check A give the owed verdict on all $((EP_E + EP_C)) commands ($EP_E exempt, $EP_C charged)"
+  else bad "EXEMPTPUSH: the hook and Check A disagree with the owed push exemption:$EP_BAD"; fi
+  rm -f "$EPT"
+}
 
 printf '  hook invocations  %s\n' "$NCALL"
 
