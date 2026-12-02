@@ -544,12 +544,12 @@ subj_world() { # [nospec|preera] -> a world whose subject is split into $SJRD; `
   printf '%s' "$w"
 }
 sj_part_rows() { awk -F'\t' '$1 == "part"' "$1/$SJRD/.subject"; }
-sj_edit() { # <world> <global ordinal> <agent> -- edits that part's section copy, or its whole file
+sj_edit() { # <world> <global ordinal> <agent> [nodrive] -- edits that part's section copy, or its whole file
   local w="$1" o="$2" row f
   row="$(sj_part_rows "$w" | awk -F'\t' -v o="$o" '$2 + 0 == o + 0')"
   f="$(printf '%s' "$row" | cut -f7)"; [ "$f" = "-" ] && f="$(printf '%s' "$row" | cut -f4)"
   printf 'Repaired by the part %s remediator.\n' "$o" >> "$w/$f"
-  drive "$w" Edit "$w/$f" "$3"
+  [ -n "${4:-}" ] || drive "$w" Edit "$w/$f" "$3"
   SJ_LAST="$f"
 }
 sj_part() { # <world> <global ordinal> <cited path>
@@ -2112,6 +2112,15 @@ spec_world() { # <join> <memlog body, printf %b> [<second memlog body>] -> RC, $
   fi
   SW="$w"
   [ -z "${SPEC_CHMOD:-}" ] || chmod 000 "$w/_bmad-output/specs/s305/x/.memlog.md" || return 1
+  # SPEC_GITLEDGER: the world is a repository (the memlog never committed) whose ledger the render-write arm reads.
+  # 1: one Edit of the memlog by AG1 and no Write of SPEC.md. 2: no row on the memlog at all (the lead's append
+  # leaves none) and one Write of SPEC.md by AG2, the repair-single's re-render.
+  if [ -n "${SPEC_GITLEDGER:-}" ]; then
+    mkdir -p "$w/_bmad-output/planning-artifacts" && printf '# Pipeline Snapshot\n' > "$w/_bmad-output/pipeline-snapshot.md" \
+      && SJG "$w" init -q . >/dev/null 2>&1 || return 1
+    if [ "$SPEC_GITLEDGER" = 2 ]; then drive "$w" Write "$w/_bmad-output/specs/s305/x/SPEC.md" "$AG2"
+    else drive "$w" Edit "$w/_bmad-output/specs/s305/x/.memlog.md" "$AG1"; fi
+  fi
   AI_DLC_PROJECT_ROOT="$w" bash "$1" --escalations "$w/stories-repair-p1.md" --sprint 305 > "$JO" 2>&1; RC=$?
 }
 SPEC_PH='re-derived from memlog through'
@@ -2139,6 +2148,49 @@ p_spectwo() { # two memlogs under specs/s305/, the first one stale -> rc 0, SKIP
   spec_world "$1" "- (decision) a\n- (event) Render p1: $SPEC_PH a\n- (decision) b\n" "- (decision) a\n" || return 1
   [ "$RC" -eq 0 ] && has "$JO" "SPEC-RENDER: SKIP -- 2 memlogs under $SW/_bmad-output/specs/s305/" \
     && ! has "$JO" "rendered through" && ! has "$JO" "REFUSED" && has "$JO" "ESCALATED-COUNT: 0 (1 closed"
+}
+
+p_specrenderfake() { # --escalations: SP2's rendered-through memlog, its one Render line written by a dispatch with no SPEC.md Write -> rc 2, the Correction remedy
+  SPEC_GITLEDGER=1 spec_world "$1" "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n" || return 1
+  [ "$RC" -eq 2 ] && has "$JO" "REFUSED: $SW/_bmad-output/specs/s305/x/.memlog.md: 1 uncorrected Render line(s) since its last commit and only 0 Write row(s) of _bmad-output/specs/s305/x/SPEC.md" \
+    && has "$JO" "- (event) Correction <pass>: line <n>" && has "$JO" "ESCALATED-COUNT: 0 (1 closed" && ! has "$JO" "SPEC-RENDER:"
+}
+
+p_speccorrected() { # the exit: an Edit-only Render (line 2), a Correction naming line 2, AG2's Write, a new Render -> rc 0, 1 uncorrected, 1 Write
+  SPEC_GITLEDGER=2 spec_world "$1" "- (decision) a\n- (event) Render p1: $SPEC_PH a\n- (event) Correction p1: line 2 \"Render p1\" was a Hand-edit\n- (event) Render p2: $SPEC_PH a\n" || return 1
+  [ "$RC" -eq 0 ] && has "$JO" "SPEC-RENDER: $SW/_bmad-output/specs/s305/x/.memlog.md -- 1 uncorrected Render line(s) since its last commit, 1 Write row(s) of SPEC.md since then; 0 write(s) of the memlog" \
+    && ! has "$JO" "REFUSED" && has "$JO" "ESCALATED-COUNT: 0 (1 closed"
+}
+p_specuncorrected() { # the twin, one property apart: no Correction line -> rc 2, 2 uncorrected Render lines and 1 Write row; judged with no row on the memlog
+  SPEC_GITLEDGER=2 spec_world "$1" "- (decision) a\n- (event) Render p1: $SPEC_PH a\n- (event) Render p2: $SPEC_PH a\n" || return 1
+  [ "$RC" -eq 2 ] && has "$JO" "REFUSED: $SW/_bmad-output/specs/s305/x/.memlog.md: 2 uncorrected Render line(s) since its last commit and only 1 Write row(s) of _bmad-output/specs/s305/x/SPEC.md" \
+    && has "$JO" "the lead never renders" && has "$JO" "ESCALATED-COUNT: 0 (1 closed"
+}
+# THE STEP'S EXIT (requirements.md / _gate-procedures.md): a first dispatch whose record writes `edit: n/a` and cites
+# no specs path, its Render line with no SPEC.md Write -> the write arm still judges it: rc 2, the uncorrected-Render
+# refusal. Then the one re-dispatch: a Correction naming the false Render's whole-file line (3), the re-dispatch's
+# SPEC.md Write, a new Render, and its own record citing the memlog -> --escalations on the refused record AND on
+# the new one both rc 0, 1 uncorrected Render line against 1 Write row. One world, two states, mutated in order.
+SPEC_REC_NA='<!-- shard: 01.md -->\n### F-1 — MAJOR\n- disposition: escalated\n- edit: n/a (no edit)\n\n### serial F-1 — MAJOR\n- disposition: repaired\n- edit: n/a (no edit)\n- closes: 01.md F-1 — MAJOR\n'
+spec_esc() { # <join> <record> -> RC, $JO
+  AI_DLC_PROJECT_ROOT="$SW" bash "$1" --escalations "$SW/$2" --sprint 305 > "$JO" 2>&1; RC=$?
+}
+p_specredispatch() {
+  local m r2=requirements-render-2-repair-p1.md
+  SPEC_REC="$SPEC_REC_NA" SPEC_GITLEDGER=1 spec_world "$1" "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n" || return 1
+  m="$SW/_bmad-output/specs/s305/x/.memlog.md"
+  [ "$RC" -eq 2 ] && has "$JO" "REFUSED: $m: 1 uncorrected Render line(s) since its last commit and only 0 Write row(s)" \
+    && has "$JO" "- (event) Correction <pass>: line <n>" || return 1
+  printf -- '- (event) Correction p1: line 3 "Render p1: %s b" was a Hand-edit\n' "$SPEC_PH" >> "$m" || return 1
+  drive "$SW" Write "$SW/_bmad-output/specs/s305/x/SPEC.md" "$AG2"
+  printf -- '- (event) Render p1-render: %s b\n' "$SPEC_PH" >> "$m" || return 1
+  printf '%b' "$SPEC_REC" > "$SW/$r2" || return 1
+  spec_esc "$1" stories-repair-p1.md
+  [ "$RC" -eq 0 ] && has "$JO" "SPEC-RENDER: $m -- 1 uncorrected Render line(s) since its last commit, 1 Write row(s) of SPEC.md since then; 1 write(s) of the memlog" \
+    && ! has "$JO" "REFUSED" || return 1
+  spec_esc "$1" "$r2"
+  [ "$RC" -eq 0 ] && has "$JO" "SPEC-RENDER: $m -- 1 uncorrected Render line(s) since its last commit, 1 Write row(s) of SPEC.md since then; 1 write(s) of the memlog" \
+    && ! has "$JO" "REFUSED"
 }
 
 p_specother() { # a STALE memlog in the world, but a record citing no specs/s305/ path -> rc 0, the cites-no-specs SKIP, the count line there
@@ -2185,11 +2237,39 @@ sj_spec_world() { # <memlog body, printf %b | "-" for none> -> prints the world;
   spo="$(sj_part_rows "$w" | awk -F'\t' '$3 == "SPEC" { print $2 }')"
   [ -n "$spo" ] || return 1
   for o in $(sj_part_rows "$w" | cut -f2); do
-    n=$((n + 1)); sj_edit "$w" "$o" "a$(printf '%016d' "$n")"; sj_part "$w" "$o" "$SJ_LAST"
+    n=$((n + 1))
+    if [ "$o" = "$spo" ] && [ -n "${SJ_SPEC_SEQ:-}" ]; then sj_edit "$w" "$o" "a$(printf '%016d' "$n")" nodrive
+    else sj_edit "$w" "$o" "a$(printf '%016d' "$n")"; fi
+    sj_part "$w" "$o" "$SJ_LAST"
     [ "$o" = "$spo" ] && { ag="a$(printf '%016d' "$n")"; spc="$SJ_LAST"; }
   done
   [ -n "$ag" ] || return 1
-  if [ "$1" != "-" ]; then
+  # SJ_SPEC_SEQ="<tool>:<M|S> ...": the SPEC part's agent drives exactly these rows, in this order, through the real
+  # hook, on the memlog (M) or SPEC.md (S), in place of sj_edit's one Edit and the memlog Edit below; $1 is the memlog body.
+  if [ -n "${SJ_SPEC_SEQ:-}" ]; then
+    [ "${spc%SPEC.md}" != "$spc" ] && [ "$1" != "-" ] || return 1
+    printf '%b' "$1" > "$w/$SJMEMLOG" || return 1
+    for o in $SJ_SPEC_SEQ; do
+      case "${o#*:}" in
+        M) drive "$w" "${o%%:*}" "$w/$SJMEMLOG" "$ag" ;;
+        S) drive "$w" "${o%%:*}" "$w/$SPECREL" "$ag" ;;
+        *) return 1 ;;
+      esac
+    done
+    awk -v m="${spc%SPEC.md}.memlog.md" '{ print } !d && /^- \*\*edit:\*\*/ { printf "- **edit:** `%s:1`\n", m; d = 1 }
+      END { exit !d }' "$w/$SJRD/$spo.md" > "$w/$SJRD/$spo.md.t" && mv "$w/$SJRD/$spo.md.t" "$w/$SJRD/$spo.md" || return 1
+    printf '%s' "$w"; return 0
+  fi
+  # SJ_SPEC_WRITE=1: the SPEC part's agent also Writes SPEC.md whole (a true render). SJ_SPEC_FLOOR=<body>: that
+  # memlog body is committed first, so its lines lie below the render-write arm's floor; $1 is appended after it.
+  [ "${SJ_SPEC_WRITE:-0}" = 0 ] || drive "$w" Write "$w/$SPECREL" "$ag"
+  if [ -n "${SJ_SPEC_FLOOR:-}" ]; then
+    printf '%b' "$SJ_SPEC_FLOOR" > "$w/$SJMEMLOG" && { SJG "$w" add -- "$SJMEMLOG" && SJG "$w" commit -q -m floor; } >/dev/null 2>&1 || return 1
+    printf '%b' "$1" >> "$w/$SJMEMLOG" || return 1
+    drive "$w" Edit "$w/$SJMEMLOG" "$ag"
+    awk -v m="${spc%SPEC.md}.memlog.md" '{ print } !d && /^- \*\*edit:\*\*/ { printf "- **edit:** `%s:1`\n", m; d = 1 }
+      END { exit !d }' "$w/$SJRD/$spo.md" > "$w/$SJRD/$spo.md.t" && mv "$w/$SJRD/$spo.md.t" "$w/$SJRD/$spo.md" || return 1
+  elif [ "$1" != "-" ]; then
     # The memlog is cited in the spelling the part's SPEC.md cite uses, so both resolve the same way,
     # on a second `edit:` line placed directly under the first, inside the same entry.
     [ "${spc%SPEC.md}" != "$spc" ] || return 1
@@ -2210,7 +2290,50 @@ p_sjspecstale() { # decision, decision, phrased Render, decision -> the join DEF
 p_sjspecfresh() { # the ALLOW twin: no decision after the render -> JOINED, the record written, rendered through
   local w; w="$(sj_spec_world "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n")" || return 1
   run_sjoin "$1" "$w"
-  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" && has "$JO" "specs/s9/kernel/.memlog.md -- rendered through its last decision (line 3)" && ! has "$JO" "REFUSED"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" && has "$JO" "specs/s9/kernel/.memlog.md -- rendered through its last decision (line 3)" && ! has "$JO" "REFUSED" \
+    && cp "$JO" "$WORK/sp7.out"
+}
+# ---- THE RENDER IS A WRITE (BL-1292), on SP7's own run: its SPEC part changed SPEC.md by Edit alone and appended a
+# phrased Render line, so the render-write arm DEFERS it with the Correction remedy while the order arm reads it rendered.
+p_sjrenderfake() {
+  [ -f "$WORK/sp7.out" ] && has "$WORK/sp7.out" "SPEC-RENDER: DEFERRED -- " \
+    && has "$WORK/sp7.out" "specs/s9/kernel/.memlog.md: 1 uncorrected Render line(s) since its last commit and only 0 Write row(s) of _bmad-output/specs/s9/kernel/SPEC.md" \
+    && has "$WORK/sp7.out" "- (event) Correction <pass>: line <n>" && has "$WORK/sp7.out" "Write SPEC.md whole"
+}
+p_sjrenderwrite() { # the near-miss: the same memlog, the SPEC part's agent also Writes SPEC.md -> no DEFERRED, 1 Render, 1 Write
+  local w; w="$(SJ_SPEC_WRITE=1 sj_spec_world "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n")" || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" \
+    && has "$JO" "specs/s9/kernel/.memlog.md -- 1 uncorrected Render line(s) since its last commit, 1 Write row(s) of SPEC.md since then; 1 write(s) of the memlog in this window" \
+    && ! has "$JO" "DEFERRED" && ! has "$JO" "REFUSED"
+}
+# THE NEAR-MISS A FEARED REGRESSION KEYS ON: graph s325:49's true render (one dispatch, agent ...a34fcb06), whose SPEC.md
+# rows are one whole-file Write and FIVE Edits, interleaved with its memlog Edits in that ledger's own order. A key on
+# "the window holds a SPEC.md Edit" defers it; the arm counts Write rows against Render lines and prints its satisfied line.
+SJ_S325_SEQ="Edit:M Write:S Edit:M Edit:S Edit:S Edit:S Edit:S Edit:S"
+p_sjrenderedits() { # 1 phrased Render line; 1 Write + 5 Edit rows of SPEC.md by the SPEC part's agent -> JOINED, no DEFERRED
+  local w t; w="$(SJ_SPEC_SEQ="$SJ_S325_SEQ" sj_spec_world "- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n")" || return 1
+  t="$(jq -r --arg s "$SPECREL" 'select(.kind == "artifact-write" and .path == $s) | .tool' "$w/$SJPA/.artifact-writes.jsonl" | tr '\n' ' ')"
+  [ "$t" = "Write Edit Edit Edit Edit Edit " ] || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" \
+    && has "$JO" "specs/s9/kernel/.memlog.md -- 1 uncorrected Render line(s) since its last commit, 1 Write row(s) of SPEC.md since then; 2 write(s) of the memlog in this window" \
+    && ! has "$JO" "DEFERRED" && ! has "$JO" "REFUSED"
+}
+p_sjrenderfloor() { # the floor: an Edit-only Render line COMMITTED, then this window appends a Hand-edit -> no DEFERRED, 0 Render lines judged
+  local w; w="$(SJ_SPEC_FLOOR="- (decision) a\n- (event) Render p1: $SPEC_PH a\n" sj_spec_world "- (event) Hand-edit p2: SPEC.md line 3 by Edit\n")" || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" \
+    && has "$JO" "specs/s9/kernel/.memlog.md -- 0 uncorrected Render line(s) since its last commit (" \
+    && has "$JO" "0 Write row(s) of SPEC.md since then; 1 write(s) of the memlog in this window" \
+    && ! has "$JO" "DEFERRED" && ! has "$JO" "REFUSED"
+}
+p_sjrendercorrectonly() { # a Correction-only exit: committed floor, an Edit-only Render (line 2), a Correction naming it, no new Render, no Write -> DEFERRED, 1 uncorrected
+  local w; w="$(SJ_SPEC_FLOOR="- (decision) a\n" sj_spec_world "- (event) Render p1: $SPEC_PH a\n- (event) Correction p2: line 2 \"Render p1\" was a Hand-edit\n")" || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "SPEC-RENDER: DEFERRED -- " \
+    && has "$JO" "specs/s9/kernel/.memlog.md: 1 uncorrected Render line(s) since its last commit (" \
+    && has "$JO" "and only 0 Write row(s) of _bmad-output/specs/s9/kernel/SPEC.md" && ! has "$JO" "REFUSED"
 }
 p_sjspecnone() { # the SPEC part's memlog does not exist -> JOINED, SKIP naming that it does not exist
   local w; w="$(sj_spec_world "-")" || return 1

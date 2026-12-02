@@ -4,7 +4,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # remediator-shard-join/unit-reader-b.sh -- the reader-level cells of half B, asked IN PROCESS. Driven by run.sh;
 # the header block is run.sh's.
 #
-# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP11, AW, CP1/CP3/CP4, MKP,
+# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, AW, CP1/CP3/CP4, MKP,
 # D5/D6, H1/H2, UF1. Each cell asserts the decision its end-to-end cell in run.sh asserted, through
 # the SAME lib.sh predicate, unchanged. What changes is how a predicate's `bash <subject>` runs: the `bash` function
 # below catches the five subjects by path and runs each in a subshell of this process --
@@ -418,6 +418,24 @@ p_sjspecfresh "$JOIN" && ok "SP7: --subject, the same memlog rendered through it
   || bad "SP7: subject mode refused or did not report a rendered-through SPEC memlog (rc=$RC): $(cat "$JO")"
 p_sjspecnone "$JOIN" && ok "SP8: --subject, the SPEC part's memlog does not exist -> JOINED, SPEC-RENDER: SKIP naming that it does not exist" \
   || bad "SP8: subject mode did not skip a missing SPEC memlog visibly (rc=$RC): $(cat "$JO")"
+p_sjrenderfake && ok "SP12: --subject (SP7's run), a phrased Render line since the memlog's last commit and no SPEC.md Write row by any dispatch -> SPEC-RENDER: DEFERRED naming the Correction remedy" \
+  || bad "SP12: an Edit-only render was not deferred as a Hand-edit: $(cat "$WORK/sp7.out" 2>/dev/null)"
+p_sjrenderwrite "$JOIN" && ok "SP13: --subject, the same memlog with the SPEC part's whole-file Write of SPEC.md in the window -> JOINED, 1 Render line and 1 Write dispatch, no DEFERRED" \
+  || bad "SP13: a written render was deferred or not reported (rc=$RC): $(cat "$JO")"
+p_sjrenderfloor "$JOIN" && ok "SP14: --subject, an Edit-only Render line already COMMITTED and a window appending a Hand-edit -> JOINED, 0 Render lines judged since the commit, no DEFERRED (the floor)" \
+  || bad "SP14: a committed Render line was judged (rc=$RC): $(cat "$JO")"
+p_specrenderfake "$JOIN" && ok "SP15: --escalations, a never-committed memlog whose Render line no dispatch's SPEC.md Write accounts for -> rc 2, REFUSED with the Correction remedy, ESCALATED-COUNT printed" \
+  || bad "SP15: the record mode accepted an unwritten Render line (rc=$RC): $(cat "$JO")"
+p_speccorrected "$JOIN" && ok "SP16: --escalations, the Correction path: an Edit-only Render line named by a later '(event) Correction ... line 2', a re-render's SPEC.md Write and a new Render -> rc 0, 1 uncorrected Render line against 1 Write row (the remedy exits the arm)" \
+  || bad "SP16: the Correction path did not clear the render-write arm (rc=$RC): $(cat "$JO")"
+p_specuncorrected "$JOIN" && ok "SP17: --escalations, SP16 without its Correction line and with no ledger row on the memlog -> rc 2, 2 uncorrected Render lines against 1 Write row, the lead-never-renders remedy" \
+  || bad "SP17: an uncorrected second Render line was accepted (rc=$RC): $(cat "$JO")"
+p_sjrenderedits "$JOIN" && ok "SP18: --subject, graph s325:49's true render (memlog Edit, SPEC.md Write, memlog Edit, five SPEC.md Edits, one agent, through the real hook) -> JOINED, 1 uncorrected Render line against 1 Write row, no DEFERRED (SPEC.md Edit rows beside a Write do not defer)" \
+  || bad "SP18: a true render with SPEC.md Edit rows beside its Write was deferred or not reported (rc=$RC): $(cat "$JO")"
+p_sjrendercorrectonly "$JOIN" && ok "SP19: --subject, a Correction-only exit (committed floor, an Edit-only Render line, a Correction naming it, no new Render, no SPEC.md Write) -> SPEC-RENDER: DEFERRED, 1 uncorrected Render line against 0 Write rows (a Correction discounts only when a Render follows it)" \
+  || bad "SP19: a Correction with no re-render cleared the render-write arm (rc=$RC): $(cat "$JO")"
+p_specredispatch "$JOIN" && ok "SP20: --escalations, the step's exit: a first dispatch's 'edit: n/a' record citing no specs path, its Render line with no SPEC.md Write -> rc 2, the uncorrected-Render refusal (the write arm judges every record); the one re-dispatch (Correction of line 3, SPEC.md Write, new Render, its own record citing the memlog) -> the refused record AND the new one rc 0, 1 uncorrected Render line against 1 Write row" \
+  || bad "SP20: an n/a first record was not refused, or the one re-dispatch did not move the refused record and the new one to rc 0 (rc=$RC): $(cat "$JO")"
 
 p_agentwrites "$JOIN" && ok "AW1: --agent-writes <subject> over a ledger where a joined writer edited A, B and (earlier) D, a post-join non-subject edited F and the subject edited C and D -> exactly C, D and the not-covered trailer; an unknown agent -> the trailer alone, rc 0; an extra flag -> REFUSED rc 2" \
   || bad "AW1: --agent-writes did not print exactly the subject's paths plus the trailer, or the zero-row and extra-flag cases failed (rc=$RC): $(cat "$JO")"

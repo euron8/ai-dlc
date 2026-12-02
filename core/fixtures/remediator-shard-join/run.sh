@@ -190,7 +190,7 @@ echo "HERMETIC-CONSUMED core/scripts/content-seal.sh"  # every shard: the reader
 
 if sg head; then
 echo "HERMETIC-CONSUMED core/scripts/serial-remediation-worklist.sh"  # the join starts it beside itself in every head subject assembly
-# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP11, AW1, CP1/CP3/CP4, MKP, D5/D6, H1/H2, UF1
+# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, AW1, CP1/CP3/CP4, MKP, D5/D6, H1/H2, UF1
 # asked in process through the same lib.sh predicates; its SEAM-B and CLI-B cells keep one CLI pass and refusal per join
 # mode it owns. End to end here: PS1 (a party join), PS7 (--sources passes), PS8 (--sources refuses). One literal call line.
 bash "$HERE/unit-reader-b.sh"; _urb=$?

@@ -159,7 +159,7 @@
 #     outside F_P in the outer window (it was not only P's writer); a superseded writer with any row
 #     at or after S_P (the original is still writing); P's re-run writer being one of its
 #     superseded writers (the re-run is a NEW dispatch, a new agent id). Refused with --sources and
-#     --escalations, which read no ledger.
+#     --escalations, which read no ledger window (their one ledger read is spec_write_check's, floored at a commit).
 #   - THE PART RECORDS `<repair dir>/<part>.md` sit outside every mode's file set, so they are read
 #     separately, non-recursively, in the outer window. Refused: a superseded writer of P with a row
 #     on ANY part record at or after S_P; a superseded writer with a row on ANOTHER part's record;
@@ -268,7 +268,9 @@
 #   passes. A record or path the repository does not track or ignore reads clean there.
 # THE SPEC RENDER is owed by whoever appended the decision, before its own mark: a subject-mode join prints
 #   `SPEC-RENDER: DEFERRED` for a stale memlog (the SPEC part marked without rendering; re-dispatch it to render) and
-#   writes its record; `--sources` and `--escalations` over the finished records refuse it.
+#   writes its record; `--sources` and `--escalations` over the finished records refuse it. A Render line appended
+#   since the memlog's last commit with no dispatch's `SPEC.md` Write row to account for it is the same tier, in the
+#   subject join, a lane (`<x>-serial`) join whose window wrote the memlog, and the record modes (spec_write_check).
 #
 # NOT A MODE OF THE ADVERSARY MERGE. A separate program on purpose: the adversary-shard fix and
 # this one close different backlog entries, and a shared mode would let either close both.
@@ -398,7 +400,7 @@ AI_DLC_ERA_TOKEN="${AI_DLC_ERA_TOKEN:-}"
 declare -F ai_dlc_era_open >/dev/null || ai_dlc_era_open() { AI_DLC_ERA_OPEN=""; return 1; }   # absent copy: no era judged
 # Every variable record_tail prints has a global default: contract_refusals assigns them, and a run
 # that never reaches it must print empty under `set -u`, never die naming an unbound variable.
-CHAIN_LINES=""; ESC_SUP=""; ESC_LINES=""; ESC_CLOSED=""; ESC_N=0; ESC_X=0
+CHAIN_LINES=""; ESC_SUP=""; ESC_LINES=""; ESC_CLOSED=""; ESC_N=0; ESC_X=0; SPEC_WLINE=""
 refuse() { echo "REFUSED: $*" >&2; refuse_n=$((refuse_n + 1)); }
 die() { echo "REFUSED: $*" >&2; exit 2; }
 # hdie: a HARNESS fault -- a self-probe that failed, a mktemp that failed -- is no verdict on the input.
@@ -1748,6 +1750,116 @@ spec_render_check() {
     SPEC_LINE="SPEC-RENDER: ${m} -- rendered through its last decision (line ${r})"
   fi
 }
+# THE RENDER IS A WRITE (BL-1292). A Render is one whole-file Write of `SPEC.md` by the dispatch that appends the
+# Render line; a Render line whose dispatch made no Write of `SPEC.md` is a Hand-edit. The stale check above cannot
+# see a false Render line placed after the last decision; this join can, against the write ledger:
+#   J = phrased Render lines (spec_render_scan's grammar) appended to the memlog SINCE ITS LAST COMMIT: the lines past
+#       the committed memlog's BODY (the text below its `---` frontmatter, whose `updated:` a memlog append rewrites),
+#       which must be a byte prefix of the working body; less every such line a later
+#       `(event) Correction <pass>: line <n> ...` names (n a whole-file line number above the floor and itself a
+#       phrased Render line), and only when a phrased Render line follows that Correction;
+#   D = `tool: "Write"` artifact-write rows on that spec's `SPEC.md` (any agent), ts at or after the AUTHOR time of
+#       the memlog's last commit (every row when the memlog was never committed), with no upper bound, as J has none;
+#   fired iff J > D: a Render line no Write accounts for. A JOIN also requires that its window wrote the memlog (a row
+#       on it in [--since, --until]); the record modes judge the whole span since the floor.
+# THE FLOOR IS THE PER-ROUND COMMIT. A line the memlog's last commit holds belongs to a closed round and is never
+#   judged, so a false Render line committed before this arm shipped cannot wedge a live sprint. D is counted over
+#   the same span as J, not the join's window alone: a lane join after its round's subject join sees the subject
+#   part's true Render (line and Write both before the lane window) as one of each.
+# THE EXIT IS THE CORRECTION PATH. The remedy appends a Correction naming the false line, Writes SPEC.md, and appends
+#   a new Render: the named line leaves J, the new Write and the new Render pair, and the span reads clean before its
+#   round commit. A Correction with no Render after it discounts nothing, so a Correction-only exit stays fired.
+#   The floor is the author time, which an amend or rebase of the floor commit does not move.
+# SKIP, NEVER DEFERRED, when the span cannot be read: no repository whose top is the project root, git or jq absent,
+#   the committed body not a prefix of the working one (rewritten above the floor), or no write ledger.
+# RECORD MODES JUDGE EVERY RECORD. --sources and --escalations with --sprint <N> run this arm on the sprint's one spec
+#   memlog whenever it exists, whether or not the record cites specs/s<N>/; the stale arm alone keeps that gate. A
+#   first dispatch writing `edit: n/a` cites no spec path, and with the gate on this arm its record took the
+#   cites-no-specs SKIP while the false Render stood. With no sprint memlog the SKIP stands. Measured on a graph
+#   c002fbe4a clone: 514 non-lane repair records, 278 taking the cites-no-specs SKIP at base, 0 rc differences base
+#   vs this form. The 0 is structural: every memlog in a clone is committed, so J is 0 by the floor. The live span:
+#   while an uncorrected false Render sits uncommitted inside a requirements round before its commit, every
+#   --escalations call in that sprint refuses until the Correction lands.
+# VERDICT: the stale arm's tier. A join prints `SPEC-RENDER: DEFERRED`; --sources and --escalations refuse.
+# KNOWN GAPS (false negatives), stated: an Edit then a byte-identical Write of SPEC.md reads as a Write (no program
+#   compares the bytes with the memlog; graph s321:99); one Write covering several Render lines (graph s322:54/:57)
+#   is caught only while the span's Render lines outnumber its Write rows, so a second Write anywhere in the span
+#   covers one; a JOIN whose window no dispatch wrote the memlog in (a Render line the lead appended leaves no row)
+#   is not judged there, only by the record modes; a handoff commit taking the memlog mid-round moves the floor;
+#   an amend of the floor commit that adds memlog lines written after earlier Write rows keeps the old author time,
+#   so those Writes pad D; a Correction naming any above-floor Render line discounts one, whichever line is false.
+# FALSE-POSITIVE SET AND ITS NARROWING. The window-only form (D over [--since, --until]) fires on every honest lane
+#   join after a rendered subject part, so D is counted from the floor. A key on "the last tagged line is a Render"
+#   fires on an honest `(event) Hand-edit` after an earlier true Render, so the key is the count. A key on all of the
+#   memlog fires on the committed history (graph s325 memlog lines 83/84), so the floor. D counted as distinct agents
+#   fires on one dispatch's two true Renders with two Writes (graph s322:27/:29, :69/:71), so D counts Write rows.
+#   The set, from the reference consumer's s319-s325 per-dispatch Write/Edit tally (figures in BL-1292), is
+#   enumerated: graph s322:39, s321:61 and s325:84, Render lines where no SPEC text was owed. Shapes it can take: a
+#   whole-file Write the ledger holds no row for (the lead session's own writes; a Bash or python rewrite of SPEC.md
+#   reaches no Edit matcher), and a dispatch whose rows straddle a commit of the memlog.
+# spec_write_check <memlog abs> <memlog in the ledger's spelling> <window since or ""> <until or ""> -> SPEC_WLINE.
+# NEVER CALLED INSIDE $( ): it refuses in the record modes.
+spec_write_check() {
+  local m="$1" ml="$2" ws="$3" wu="$4" d top rp ct="" fl="" hk=0 fo sz j dw nw sl q b
+  SPEC_WLINE=""
+  sl="${ml%/.memlog.md}/SPEC.md"
+  command -v git >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { SPEC_WLINE="SPEC-RENDER: SKIP write -- git or jq is not on PATH, so no Render line is joined to a SPEC.md Write"; return 0; }
+  [ -f "$LEDGER" ] || { SPEC_WLINE="SPEC-RENDER: SKIP write -- no write ledger at ${LEDGER}, so no Render line is joined to a SPEC.md Write"; return 0; }
+  d="$(dirname "$m")"
+  top="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || top=""
+  rp="$(cd "$JR_ROOT" 2>/dev/null && pwd -P)" || rp=""
+  [ -n "$top" ] && [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$rp" ] \
+    || { SPEC_WLINE="SPEC-RENDER: SKIP write -- ${m} is not in a repository whose top is the project root, so its last commit (the floor) cannot be read"; return 0; }
+  ct="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; git -C "$d" log -1 --format=%at -- .memlog.md 2>/dev/null)" || ct=""
+  # The working file's frontmatter length (fo lines) and, past the floor, its body is compared with the committed body.
+  fo="$(awk 'NR == 1 && $0 != "---" { exit } NR == 1 { next } $0 == "---" { print NR; e = 1; exit } END { if (!e) print 0 }' "$m")" \
+    || { refuse "${m}: the memlog could not be read; no render-write verdict"; return 0; }
+  fo="${fo:-0}"
+  if [ -n "$ct" ]; then
+    fl="$(jq -rn --argjson t "$ct" '$t | todateiso8601' 2>/dev/null)" || fl=""
+    [ -n "$fl" ] || { SPEC_WLINE="SPEC-RENDER: SKIP write -- the commit time of ${m} could not be read"; return 0; }
+    q="$(mktemp "${TMPDIR:-/tmp}/join-specw.XXXXXX")" || hdie "mktemp failed; the SPEC render-write arm cannot run"
+    b="$(mktemp "${TMPDIR:-/tmp}/join-specw.XXXXXX")" || { rm -f "$q"; hdie "mktemp failed; the SPEC render-write arm cannot run"; }
+    (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; git -C "$d" show "HEAD:./.memlog.md") 2>/dev/null \
+      | awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } fm { next } { print }' > "$q"
+    awk -v o="$fo" 'NR > o' "$m" > "$b"
+    sz="$(wc -c < "$q" | tr -d ' ')"; hk="$(awk 'END { print NR }' "$q")"
+    if [ "$sz" -gt 0 ] && { [ "$(tail -c 1 "$q" | wc -l | tr -d ' ')" != 1 ] || ! head -c "$sz" "$b" | cmp -s - "$q"; }; then
+      rm -f "$q" "$b"; SPEC_WLINE="SPEC-RENDER: SKIP write -- ${m} does not extend its committed text (rewritten above its last commit), so the lines since that commit cannot be told"; return 0
+    fi
+    rm -f "$q" "$b"
+  fi
+  # J over whole-file line numbers above the floor (fo + hk); a Correction discounts the floor-above Render line it
+  # names only when a phrased Render line follows the Correction (lr, the last Render line, past cut[x]).
+  j="$(awk -v ph="$SPEC_RENDER_PHRASE" -v k="$((fo + hk))" '
+    /^[[:space:]]*[-*][[:space:]]*\(event([[:space:]][^)]*)?\)[[:space:]]+Render/ && index($0, ph) { if (NR > k) { n++; rl[NR] = 1 }; lr = NR; next }
+    /^[[:space:]]*[-*][[:space:]]*\(event([[:space:]][^)]*)?\)[[:space:]]+Correction[^:]*:[[:space:]]*line[[:space:]]+[0-9]+/ {
+      x = $0; sub(/^[^:]*:[[:space:]]*line[[:space:]]+/, "", x); sub(/[^0-9].*$/, "", x)
+      if ((x + 0) in rl && !((x + 0) in cut)) cut[x + 0] = NR }
+    END { for (y in cut) if (lr > cut[y]) c++; print n - c }' "$m")" \
+    || { refuse "${m}: the memlog could not be read; no render-write verdict"; return 0; }
+  q="$(jq -rn --arg f "$fl" --arg u "$wu" --arg ws "$ws" --arg ml "$ml" --arg sl "$sl" '
+    [inputs | select(type == "object") | select(.kind == "artifact-write")
+     | select((.agent_id // "") != "") | select((.ts | type) == "string")
+     | select($f == "" or .ts >= $f)] as $r
+    | ([$r[] | select(.path == $sl and .tool == "Write")] | length) as $d
+    | ([$r[] | select(.path == $ml) | select($ws == "" or .ts >= $ws) | select($u == "" or .ts <= $u)] | length) as $w
+    | "\($d) \($w)"' "$LEDGER" 2>/dev/null)" \
+    || { SPEC_WLINE="SPEC-RENDER: SKIP write -- the write ledger ${LEDGER} does not parse as JSON lines"; return 0; }
+  dw="${q%% *}"; nw="${q#* }"
+  if { [ -n "$ws" ] && [ "$nw" = 0 ]; } || [ "$j" -le "$dw" ]; then
+    SPEC_WLINE="SPEC-RENDER: ${m} -- ${j} uncorrected Render line(s) since its last commit${fl:+ (${fl})}, ${dw} Write row(s) of SPEC.md since then; ${nw} write(s) of the memlog${ws:+ in this window}"
+    return 0
+  fi
+  # One remedy for both tiers. The lead's own writes carry no ledger row, so a Render line the lead appended reads as
+  # one no Write accounts for: the lead never renders, the remediator does.
+  q="a Render line whose dispatch made no Write of SPEC.md is a Hand-edit. A remediator dispatched as a repair-single corrects it: append '- (event) Correction <pass>: line <n> \"<false Render line>\" was a Hand-edit', walk every (decision) since the last true Render, Write SPEC.md whole, then append '- (event) Render <new pass label>: ${SPEC_RENDER_PHRASE} <last decision>'. If the lead appended the line, the lead never renders: dispatch that remediator"
+  if [ "${SPEC_DEFER:-0}" = 1 ]; then
+    SPEC_WLINE="SPEC-RENDER: DEFERRED -- ${m}: ${j} uncorrected Render line(s) since its last commit${fl:+ (${fl})} and only ${dw} Write row(s) of ${sl} since then: ${q}; --sources/--escalations refuse an unwritten Render"
+  else
+    refuse "${m}: ${j} uncorrected Render line(s) since its last commit${fl:+ (${fl})} and only ${dw} Write row(s) of ${sl} since then: ${q}"
+  fi
+}
 # spec_memlog_of_sprint -> sets SPEC_MEMLOG to the one specs/s<N>/*/.memlog.md, or empty with SPEC_WHY.
 spec_memlog_of_sprint() {
   local g c=0 hit=""
@@ -1818,15 +1930,17 @@ record_tail() {  # <record> [<lane round's record>...] -- closure is positional 
     grep -q -F "specs/s${SPRINT}/" "$_r" && _sp=1
   done
   spec_render_probe
-  # ONLY A RECORD THAT REPAIRED THE SPEC IS JUDGED. Without this, a stale SPEC refuses an architecture or
-  # stories record, which repaired no SPEC, and its refusal hides that record's escalation list. The test is
-  # the record citing the sprint's spec dir at all (its edit: lines name `.memlog.md` or `SPEC.md` there).
+  # ONLY A RECORD THAT REPAIRED THE SPEC IS JUDGED BY THE STALE ARM. Without this, a stale SPEC refuses an
+  # architecture or stories record, which repaired no SPEC, and its refusal hides that record's escalation list. The
+  # test is the record citing the sprint's spec dir at all (its edit: lines name `.memlog.md` or `SPEC.md` there).
+  # THE WRITE ARM JUDGES EVERY RECORD of the sprint whose spec memlog exists (header "RECORD MODES JUDGE EVERY RECORD").
+  spec_memlog_of_sprint
   if [ "$_sp" = 1 ]; then
-    spec_memlog_of_sprint
     spec_render_check "$SPEC_MEMLOG" "$SPEC_WHY"
   else
     SPEC_LINE="SPEC-RENDER: SKIP -- ${1} cites no specs/s${SPRINT}/ file, so it repaired no SPEC"
   fi
+  [ -z "$SPEC_MEMLOG" ] || [ ! -f "$SPEC_MEMLOG" ] || spec_write_check "$SPEC_MEMLOG" "${STATE##*/}/${SPEC_MEMLOG#"$STATE"/}" "" ""
   # The header lines assert that the record checked out, so they print only on a pass.
   if [ "$refuse_n" -eq 0 ]; then
     [ "$SRCMODE" = 1 ] && echo "SOURCES: ${1} -- ${SRC_E} entries, ${SRC_S} sources, every one resolved in ${SEAT_DIR}"
@@ -1853,6 +1967,7 @@ record_tail() {  # <record> [<lane round's record>...] -- closure is positional 
   printf '%s' "$GAP_LINES"
   [ "$refuse_n" -eq 0 ] || exit 2
   printf '%s\n' "$SPEC_LINE"
+  [ -z "$SPEC_WLINE" ] || printf '%s\n' "$SPEC_WLINE"
   exit 0
 }
 
@@ -2168,10 +2283,11 @@ SEAT_DIR="${STATE}/party-mode/s${SPRINT}"
 # memlogs: 0 carry the phrase, so all 19 SKIP and 0 fire; the unskipped form (every decision is after a
 # render that never happened) fires on 18 of 19. So the firing arm has NO corpus instance; its receipt
 # is the seeded self-probe below and the fixture, never this zero. A memlog joins this arm from its
-# first phrased Render line onward. Stated residue: a piecemeal Edit to SPEC.md followed by a phrased
-# Render line passes -- whether the rewrite was whole has no checker.
-# WHERE: --sources and --escalations judge a record ONLY when it cites `specs/s<N>/` (it repaired the
-# SPEC), and then resolve the sprint memlog from --sprint, `specs/s<N>/*/.memlog.md`,
+# first phrased Render line onward. A piecemeal Edit to SPEC.md followed by a phrased Render line is
+# spec_write_check's (a Render line no dispatch's SPEC.md Write accounts for, since the memlog's last
+# commit); its known gaps and false-positive set are stated beside it.
+# WHERE: --sources and --escalations judge a record for staleness ONLY when it cites `specs/s<N>/` (it repaired the
+# SPEC; spec_write_check judges every record of the sprint), and then resolve the sprint memlog from --sprint, `specs/s<N>/*/.memlog.md`,
 # exactly one (requirements.md: the kernel is exactly one match); none or several SKIP. A refusal here
 # still prints the record's ESCALATED: lines and count before its exit, as every record_tail refusal does
 # (only SPEC-RENDER: is withheld). Those modes run
@@ -3576,8 +3692,16 @@ SPEC_LINE=""
 if [ "$SUBJMODE" = 1 ]; then
   spec_render_probe
   _sm="$(printf '%s\n' "$SUBJ_SET" | awk '/(^|\/)specs\/s[0-9]+\/[^\/]+\/\.memlog\.md$/ { print; exit }')"
-  if [ -n "$_sm" ]; then SPEC_DEFER=1; spec_render_check "${STATE_PARENT}${_sm}" ""; SPEC_DEFER=0
+  if [ -n "$_sm" ]; then SPEC_DEFER=1; spec_render_check "${STATE_PARENT}${_sm}" ""
+    [ ! -f "${STATE_PARENT}${_sm}" ] || spec_write_check "${STATE_PARENT}${_sm}" "$_sm" "$SINCE" "$UNTIL"; SPEC_DEFER=0
   else SPEC_LINE="SPEC-RENDER: SKIP -- the split gave the SPEC no part, so no SPEC was repaired in this join"; fi
+elif [ "$DOCMODE" = 0 ] && [ "${ARTIFACT%-serial}" != "$ARTIFACT" ]; then
+  # A LANE JOIN (files mode, `<x>-serial`) that wrote the sprint's spec memlog in its window: the render-write arm
+  # alone (spec_write_check). A lane join whose window holds no row on that memlog prints nothing for it.
+  _sm="$(printf '%s\n' "$ROWS" | awk -F'\t' -v s="s${SPRINT}" '$1 ~ ("(^|/)specs/" s "/[^/]+/\\.memlog\\.md$") { print $1; exit }')"
+  if [ -n "$_sm" ] && [ -f "${STATE_PARENT}${_sm}" ]; then
+    SPEC_DEFER=1; spec_write_check "${STATE_PARENT}${_sm}" "$_sm" "$SINCE" "$UNTIL"; SPEC_DEFER=0
+  fi
 fi
 
 PLAN="${SHARD_DIR}/.join-plan"
@@ -3702,6 +3826,7 @@ printf '%s' "$GAP_LINES"
 [ "$FP_PRESENT" = 0 ] || echo "CROSS-COUNT: ${FP_N}"
 [ "${ARTIFACT%-serial}" = "$ARTIFACT" ] && lane_report
 [ -z "$SPEC_LINE" ] || printf '%s\n' "$SPEC_LINE"
+[ -z "$SPEC_WLINE" ] || printf '%s\n' "$SPEC_WLINE"
 )"; _prc=$?
 printf '%s\n' "$_plan"
 [ "$_prc" = 0 ] || exit "$_prc"

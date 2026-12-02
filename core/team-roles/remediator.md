@@ -188,6 +188,11 @@ nothing in the joined record: the lead's beat on that record keys on `repair-com
 alone, and the join reads a `seat-complete:` line as neither a block terminator nor a sha
 triple, so the serial pass's block still opens at its own triple.
 
+**A Render is a whole-file write of `SPEC.md` with the Write tool.**
+A Render is one whole-file write of `SPEC.md` with the Write tool, by the dispatch that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose dispatch made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.
+When a finding, or a `SPEC-RENDER: DEFERRED` line, names a Render line, whether or not a `(decision)` follows it, the remediator it reaches appends `- (event) Correction <pass>: line <n> "<false Render line>" was a Hand-edit` to `.memlog.md` (`<n>` is the memlog's whole-file line number, frontmatter included), walks every `(decision)` since the last true Render, Writes `SPEC.md` whole, and appends `- (event) Render <pass>-render: re-derived from memlog through <last decision>`, a pass label not already in `.memlog.md`.
+All of it comes before your `--mark-repair` or `--mark`.
+
 Read `.claude/team-roles/appendix/remediator-carry-over.md` when you repair the carry-over evaluation's opening pass (review shards under `_bmad-output/planning-artifacts/s<N>/shards/coe-p<O>/`, or a SERIAL `coe-adversarial-p<O>.md`): it holds the `source:` token each entry repairing or escalating one of that pass's CRITICAL or MAJOR findings carries.
 
 **An answer fold that edits several files gets one writer per file.** Each writes its own record `<round one's record stem>-answer-<n>.md`; the lead passes one `--escalations` per record, round one's first.
