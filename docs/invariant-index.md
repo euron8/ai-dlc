@@ -151,3 +151,4 @@ To change this file, change the arm header it came from and re-run the renderer.
 | I132 | the ai-dlc-protect.sh matcher in templates/settings.json.template matches every tool name the hook dispatches on |
 | I133 | the update skill's pull.sh subcommand names agree across SKILL.md's list, pull.sh's usage header and pull.sh's dispatch |
 | I134 | deliverable_of is named in three files only: the dispatch guard, the in-flight row writer and render-brief.sh |
+| I135 | the inline-entry opener literal is carried byte-identically, on a declared line count, by exactly the three pending.md inline-entry parsers |

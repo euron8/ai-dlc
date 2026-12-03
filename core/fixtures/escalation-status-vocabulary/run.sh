@@ -248,6 +248,17 @@ else
   else
     bad "--open inline entries wrong (out=[$(head -c 500 "$WORK/inl.out")])"
   fi
+  # 4e (BL-1289): the same drive's located stdout line. The inline offender prints once at its own line with the
+  # header `**[ID]**` alone; the near-misses print none. Keyed on the `OUT-OF-VOCAB` signature: SKIP on a consumer
+  # whose installed validator predates it, FAIL in the distribution.
+  if ! grep -qF 'OUT-OF-VOCAB' "$VALIDATOR" && [ "$VEN_IS_DIST_IN" -ne 1 ]; then
+    printf '  SKIP  the inline OUT-OF-VOCAB line -- the installed validator predates it; this fixture ships one pull ahead of it\n'
+  elif grep -qxF "FAIL: OUT-OF-VOCAB $INLF:6 'INLINEBOGUS' **[S1-INLINE-OOV]**" "$WORK/inl.out" \
+     && [ "$(grep -c '^FAIL: OUT-OF-VOCAB ' "$WORK/inl.out")" = 1 ]; then
+    ok "inline entry form: the out-of-vocabulary inline token prints one located stdout line, $(basename "$INLF"):6 'INLINEBOGUS' **[S1-INLINE-OOV]**"
+  else
+    bad "inline entry form: no located FAIL: OUT-OF-VOCAB line at line 6 with header **[S1-INLINE-OOV]**, or more than one (out=[$(grep 'OUT-OF-VOCAB' "$WORK/inl.out" | head -c 400)])"
+  fi
 fi
 
 # --- CORE AMBIGUITY (BL-1287): a `Core ambiguity:` field line cites a PC id a ledger heading carries --------------
@@ -335,6 +346,23 @@ else
        && [ "$CA_RC" -eq 2 ] && grep -q '^REFUSED: reading the push-candidate ledger' "$WORK/ca7b.err"; then
       ok "core ambiguity: a field-free file reads no ledger (exit 0, no resolving line) where a field-bearing one REFUSES on the unreadable ledger (exit 2)"
     else bad "core ambiguity: ledger read is not gated on a field line (field-free rc=$CA_RCA out=[$(head -c 200 "$WORK/ca7a.out")]; field-bearing rc=$CA_RC err=[$(head -c 200 "$WORK/ca7b.err")])"; fi
+    # ca7c (BL-1289): an out-of-vocabulary finding beside the same unreadable ledger exits 1, the REFUSED line still
+    # printed: a pending exit-1 finding outranks the ledger refusal, which ca7b holds at 2 when there is none. The
+    # `##` entry's winning Status (line 6) is neither its header (3) nor its first Status (4), so the located stdout
+    # line names the line the remedy edits. Keyed on the `OUT-OF-VOCAB` signature: SKIP on a consumer whose installed
+    # validator predates it, FAIL in the distribution.
+    if ! grep -qF 'OUT-OF-VOCAB' "$VALIDATOR" && [ "$VEN_IS_DIST_CA" -ne 1 ]; then
+      printf '  SKIP  core ambiguity cell ca7c -- the installed validator predates OUT-OF-VOCAB; this fixture ships one pull ahead of it\n'
+    else
+      CA_OOVL="$WORK/pending-ca-oov-locked.md"
+      printf '# Pending Escalations\n\n## 2026-01-01 S1 win-entry\n**Status:** HARD_BLOCK\nbody\n**Status:** BOGUSWIN\nCore ambiguity: steps/x.md MARK-CA7C\n' > "$CA_OOVL"
+      ca_run "$CA_LOCKED" "$CA_OOVL" ca7c
+      if [ "$CA_RC" -eq 1 ] && grep -q '^REFUSED: reading the push-candidate ledger' "$WORK/ca7c.err" \
+         && grep -qxF "FAIL: OUT-OF-VOCAB $CA_OOVL:6 'BOGUSWIN' ## 2026-01-01 S1 win-entry" "$WORK/ca7c.out" \
+         && [ "$(grep -c '^FAIL: OUT-OF-VOCAB ' "$WORK/ca7c.out")" = 1 ] && [ "$(ca_fails ca7c)" = 0 ]; then
+        ok "core ambiguity: an out-of-vocabulary finding beside an unreadable ledger exits 1 with REFUSED printed, naming the winning Status line 6"
+      else bad "core ambiguity: a finding beside an unreadable ledger did not exit 1 with REFUSED and the line-6 OUT-OF-VOCAB line (rc=$CA_RC out=[$(head -c 300 "$WORK/ca7c.out")] err=[$(head -c 300 "$WORK/ca7c.err")])"; fi
+    fi
   fi
 fi
 

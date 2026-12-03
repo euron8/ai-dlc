@@ -30,7 +30,9 @@
 #        its twin, a consumer-MODIFIED file theirs deletes: exactly one ASK delete-consumer-modified, no DECIDE.
 #   i    a conflict hunk from pull.sh merge: exactly one ASK row.
 #   p    pre-gate repair: one WORKLIST pre-gate-repair row; a validator without STATUSLESS-ENTRY: SKIP, no row;
-#        p2: the validator's `FAIL: STATUSLESS` form gives the same one row.
+#        p2: the shipping validator's `FAIL: STATUSLESS` form gives the same one row.
+#        p-oov: the seed validator (STATUSLESS-ENTRY, no OUT-OF-VOCAB) gives the predates-OUT-OF-VOCAB SKIP and no
+#        row for world a's inline out-of-vocabulary entry; p3: the shipping validator gives its WORKLIST and decisions row.
 #   j    a blend block merged with no answer: pull.sh finish ASK-UNANSWERED, exit 3; answered, with a judgment-only
 #        block beside it (never a ledger row), finish exits 0.
 #        c2b also: markers still present at --finish, and a plain apply.sh, each refuse the open row.
@@ -176,10 +178,23 @@ VAL="$HERE/escalation-validator.seed"
 grep -v 'STATUSLESS-ENTRY' "$VAL" > "$WORK/validator-old.sh" || true
 [ "$(grep -c 'STATUSLESS-ENTRY' "$VAL")" -gt 0 ] && [ "$(grep -c 'STATUSLESS-ENTRY' "$WORK/validator-old.sh")" = 0 ] \
   || { echo "FIXTURE BROKEN: the validator seed carries no STATUSLESS-ENTRY signature to remove" >&2; exit 2; }
-# The validator's newer offender form: `FAIL: STATUSLESS <path>:<line> <header>` on stderr.
-awk '/^[[:space:]]*echo "STATUSLESS \$ESCALATIONS:\$a \$b"$/ { sub(/echo "STATUSLESS/, "echo \"FAIL: STATUSLESS"); $0 = $0 " >&2"; n++ } { print } END { exit n != 1 }' \
-  "$VAL" > "$WORK/validator-new.sh" && grep -q 'FAIL: STATUSLESS .* >&2$' "$WORK/validator-new.sh" \
-  || { echo "FIXTURE BROKEN: could not derive the FAIL: STATUSLESS validator form from the seed" >&2; exit 2; }
+[ "$(grep -c 'OUT-OF-VOCAB' "$VAL")" = 0 ] \
+  || { echo "FIXTURE BROKEN: the validator seed carries the OUT-OF-VOCAB signature; arm p-oov needs a seed that predates it" >&2; exit 2; }
+# The SHIPPING validator (round d installs it): its `FAIL: STATUSLESS` and `FAIL: OUT-OF-VOCAB` lines are what a pull meets.
+case "$REC_REL" in
+  core/*) VSHIP="$ROOT/core/scripts/validate-escalation-status-vocabulary.sh" ;;
+  *) VSHIP="$ROOT/scripts/ai-dlc/validate-escalation-status-vocabulary.sh" ;;
+esac
+[ -f "$VSHIP" ] || { echo "FIXTURE BROKEN: the shipping escalation-status validator is not at $VSHIP" >&2; exit 2; }
+echo "resolved: $VSHIP"
+# p-oov / p3 key on the OUT-OF-VOCAB signature in BOTH the driver and the shipping validator: a consumer whose engine
+# predates either SKIPs them (named); the distribution never does.
+oov_n=0
+if { ! grep -q 'OUT-OF-VOCAB' "$REC/pull.sh" || ! grep -q 'OUT-OF-VOCAB' "$VSHIP"; } && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver p-oov, p3: the installed pull.sh or escalation-status validator predates OUT-OF-VOCAB; they arrive with the pull that carries this fixture"
+else
+  oov_n=2
+fi
 
 # --- worlds, each built once --------------------------------------------------------------------------
 prd_seed_main "$WORK/seed-main" "$ESC_SRC" "$VAL" || { echo "FIXTURE BROKEN: prd_seed_main" >&2; exit 2; }
@@ -248,6 +263,10 @@ mkdir -p "$A/c/docs" && printf 'docs/crlf.txt text eol=crlf\n' > "$A/c/.gitattri
 # ignoring.   register-unstaged: the tracked layer-adjudication register an LC-A1 verdict appends to before the snapshot.
 printf '# operator ignores\n_bmad-output/.beats/\n' > "$A/c/.gitignore" \
   && printf '{"r":1}\n' > "$A/c/_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl" || { echo "FIXTURE BROKEN: cannot write the ignore file or the register" >&2; exit 2; }
+# p-oov / p3: an inline out-of-vocabulary escalation entry, committed with the operator's notes (world a only).
+printf '\n**[S1-PRD-OOV]** Status: PRDBOGUS (retro finding)\n' >> "$A/c/docs/escalations/pending.md" \
+  && PRD_OOV_L="$(grep -n '^\*\*\[S1-PRD-OOV\]\*\* Status: PRDBOGUS' "$A/c/docs/escalations/pending.md" | cut -d: -f1)" && [ -n "$PRD_OOV_L" ] \
+  || { echo "FIXTURE BROKEN: cannot add the inline out-of-vocabulary entry to world a" >&2; exit 2; }
 world_commit "$A/c" "operator notes" >/dev/null || { echo "FIXTURE BROKEN: cannot commit the operator notes" >&2; exit 2; }
 [ "$(world_git -C "$A/c" rev-parse HEAD:docs/crlf.txt)" = "$(printf 'c1\nc2\nc3\nc4\nc5\nc6\nc7\nc8\n' | world_git -C "$A/c" hash-object --no-filters --stdin)" ] && [ -z "$(world_git -C "$A/c" status --porcelain=v1 -- docs/crlf.txt)" ] \
   || { echo "FIXTURE BROKEN: the eol file is not LF in HEAD or not clean after its commit" >&2; exit 2; }
@@ -318,12 +337,22 @@ if [ "$p_n" = 1 ] && [ "$p_all" = 1 ] && grep -q '^pre-gate-repair	docs/escalati
 else
   bad "p: pre-gate-repair rows $p_n/$p_all, decisions: $(grep -c '^pre-gate-repair' "$A/c/_bmad-output/ai-dlc-update/pull-decisions.tsv" 2>/dev/null)"
 fi
+if [ "$oov_n" -gt 0 ]; then
+  if [ "$(grep -c '^SKIP pre-gate-repair the installed validator predates OUT-OF-VOCAB$' "$WORK/a.out")" = 1 ] \
+     && ! grep -q "^WORKLIST pre-gate-repair docs/escalations/pending.md:$PRD_OOV_L " "$WORK/a.out" \
+     && ! grep -q "^pre-gate-repair	docs/escalations/pending.md:$PRD_OOV_L	" "$A/c/_bmad-output/ai-dlc-update/pull-decisions.tsv"; then
+    ok "p-oov: a validator with STATUSLESS-ENTRY but without OUT-OF-VOCAB prints the predates-OUT-OF-VOCAB SKIP once and no row for the inline entry (the STATUSLESS row stands)"
+  else
+    bad "p-oov: the seed validator: $(grep 'pre-gate-repair' "$WORK/a.out" | tr '\n' '|')"
+  fi
+fi
 
 # ================================ d: one model resolution round renders exactly once more ==================
 # The model resolves arm a's WORK classify row (the file takes theirs) and re-runs the same apply.
 world_git -C "$A/dist" show "${AT}:core/session-driver/ai-dlc-both-changed.sh" > "$A/c/.claude/session-driver/ai-dlc-both-changed.sh"
-# The resolution round also meets the validator's newer `FAIL: STATUSLESS` form (arm p2 below).
-cp "$WORK/validator-new.sh" "$A/c/scripts/ai-dlc/validate-escalation-status-vocabulary.sh" || { echo "FIXTURE BROKEN: cannot install the new-form validator" >&2; exit 2; }
+# The resolution round meets the SHIPPING validator: its `FAIL: STATUSLESS` form (arm p2) and its `FAIL: OUT-OF-VOCAB`
+# line for world a's inline entry (arm p3).
+cp "$VSHIP" "$A/c/scripts/ai-dlc/validate-escalation-status-vocabulary.sh" || { echo "FIXTURE BROKEN: cannot install the shipping validator" >&2; exit 2; }
 # The same resolution round runs the pull's settings merge (SKILL.md step 5) over the operator's edited settings.json.
 SET_T="$WORK/settings.template"; SET_P="$WORK/settings.prior"; printf '{}\n' > "$SET_P"
 world_git -C "$A/dist" show "${AT}:templates/settings.json.template" > "$SET_T" || { echo "FIXTURE BROKEN: cannot read the settings template" >&2; exit 2; }
@@ -370,6 +399,15 @@ if [ "$p2_n" = 1 ]; then
   ok "p2: the validator's FAIL: STATUSLESS form gives exactly one WORKLIST pre-gate-repair row"
 else
   bad "p2: FAIL: STATUSLESS form gave $p2_n rows: $(grep 'pre-gate-repair' "$WORK/d.out" | tr '\n' '|')"
+fi
+if [ "$oov_n" -gt 0 ]; then
+  p3_n="$(grep -c "^WORKLIST pre-gate-repair docs/escalations/pending.md:$PRD_OOV_L \*\*\[S1-PRD-OOV\]\*\*\$" "$WORK/d.out")" || p3_n=0
+  p3_d="$(grep -c "^pre-gate-repair	docs/escalations/pending.md:$PRD_OOV_L	-	script	worklist	.*'PRDBOGUS'.*Terminal statuses" "$A/c/_bmad-output/ai-dlc-update/pull-decisions.tsv")" || p3_d=0
+  if [ "$p3_n" = 1 ] && [ "$p3_d" = 1 ] && ! grep -q 'predates OUT-OF-VOCAB' "$WORK/d.out"; then
+    ok "p3: the shipping validator's OUT-OF-VOCAB line gives one WORKLIST pre-gate-repair row at the inline entry's line $PRD_OOV_L and one decisions row naming 'PRDBOGUS' and both vocabulary lines"
+  else
+    bad "p3: OUT-OF-VOCAB rows $p3_n, decisions $p3_d: $(grep 'pre-gate-repair' "$WORK/d.out" | tr '\n' '|')"
+  fi
 fi
 
 # ================================ q: the PR body renders the pull's rows, the model's included, each once ===
@@ -2233,4 +2271,4 @@ else
   bad "pk-bind: seedable program(s) name an excluded file:${pkb_bad:- none, but layer-drift.sh was not found (control)} (hits: $pkb_hits)"
 fi
 
-report_end reconcile-pull-driver "$((143 + rw_n))"
+report_end reconcile-pull-driver "$((143 + rw_n + oov_n))"

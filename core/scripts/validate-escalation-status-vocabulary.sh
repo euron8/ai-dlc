@@ -71,11 +71,15 @@
 # EXIT
 #   0  every Status token is in the derived vocabulary (or the escalations file is absent or holds nothing)
 #      and every Core ambiguity line cites a resolving PC id
-#   1  at least one entry carries an out-of-vocabulary Status token, or at least one Core ambiguity line
-#      cites no PC id or an id no ledger heading carries (CORE-AMBIGUITY)
+#   1  at least one entry carries no Status field (STATUSLESS) or an out-of-vocabulary Status token
+#      (OUT-OF-VOCAB); or, with every ledger read, at least one Core ambiguity line cites no PC id or an id
+#      no ledger heading carries (CORE-AMBIGUITY)
 #   2  bad arguments, or the vocabulary source could not be read — see above, this is a
 #      refusal, not a pass; or the escalations path exists but is not a regular file, or
-#      could not be read (`REFUSED:` on stderr); or a ledger read failed (`REFUSED:`)
+#      could not be read (`REFUSED:` on stderr); or a ledger read failed (`REFUSED:`) and no
+#      STATUSLESS or OUT-OF-VOCAB finding is pending
+#   Precedence: STATUSLESS or OUT-OF-VOCAB (1), then a ledger refusal (2), then CORE-AMBIGUITY (1). The ledger
+#   refusal prints its `REFUSED:` line and the run continues; CORE-AMBIGUITY is not scored after a failed read.
 #
 # The whole program is esv_main, so a fixture can SOURCE this file and call it in process; nothing above
 # the guard at the end runs in the sourcing shell except that definition. The script's own directory is
@@ -253,18 +257,24 @@ fi
 # ENTRY DEFINITION (fail-closed): an ENTRY is a `## ` header whose text carries a YYYY-MM-DD date; an undated
 # `## ` header is a SECTION header and is exempt; `### ` headers belong to the entry above them. An entry with
 # no Status field in its header-to-next-`## ` span (any `### ` block under it included) is STATUSLESS, which is
-# out of vocabulary. The awk prints `R<TAB>header<TAB>status` per status and `S<TAB>line<TAB>header` per
-# statusless entry.
+# out of vocabulary. The awk prints `R<TAB>header<TAB>status<TAB>line` per status (line = the `**Status:**`
+# occurrence that WON, by the rule above) and `S<TAB>line<TAB>header` per statusless entry.
+#
+# LOCATED STDOUT LINE: every out-of-vocabulary record prints `FAIL: OUT-OF-VOCAB <pending.md>:<line> '<tok>'
+# <header>` on stdout, beside the unchanged stderr block. <line> is the winning `**Status:**` line of a `##`/`###`
+# record, or the inline line itself, whose <header> is `**[ID]**`; a `(none)` inline token prints too. The
+# ai-dlc-update pull's pre-gate repair (reconcile/pull.sh pl_hook_pre_gate_repair) parses this line and keys on
+# the `OUT-OF-VOCAB` signature.
 #
 # INLINE ENTRIES: a line OPENING with `**[ID]** Status: <TOKEN>` is an entry of its own, whatever `## ` span it
 # sits in (a `Status:` in backticks, in prose, or anywhere but right after `**[ID]**` is not). TOKEN is the word
 # right after `Status:` (`(none)` when there is none), and every inline line's token is checked against the
-# vocabulary, the FAIL naming `<pending.md>:<line> **[ID]**`. Under --open the entries are keyed by ID and the
+# vocabulary, the stderr FAIL naming `<pending.md>:<line> **[ID]**`. Under --open the entries are keyed by ID and the
 # LAST line carrying that ID wins (append, do not overwrite), so `**[X]** Status: HARD_BLOCK` followed later by
 # `**[X]** Status: RESOLVED ...` is closed. The `## ` entry the inline lines sit in is parsed as before.
 RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
   function flush() {
-    if (header != "" && status != "") printf "R\t%s\t%s\n", header, status
+    if (header != "" && status != "") printf "R\t%s\t%s\t%d\n", header, status, sline
   }
   function endentry(last) {
     if (ehdr != "" && !ehas) printf "S\t%d\t%s\n", eline, ehdr
@@ -278,12 +288,12 @@ RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
     s = $0; sub(/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:[[:space:]]*/, "", s)
     itok = "(none)"
     if (match(s, /^[`*]*[A-Za-z_]+/)) { itok = substr(s, RSTART, RLENGTH); gsub(/[`*]/, "", itok) }
-    printf "R\t%s:%d **[%s]**\t%s\n", ENVIRON["ESV_FILE"], NR, iid, itok
+    printf "R\t%s:%d **[%s]**\t%s\t%d\n", ENVIRON["ESV_FILE"], NR, iid, itok, NR
     if (!(iid in istat)) iord[++ni] = iid
     istat[iid] = itok; istart[iid] = NR; iend[iid] = NR; icur = iid
   }
   /^#{2,3} / {
-    flush(); header = $0; status = ""; canon = 0
+    flush(); header = $0; status = ""; sline = 0; canon = 0
     if ($0 ~ /^## /) {
       endentry(NR - 1); ehdr = ""; ehas = 0; estat = ""; ecanon = 0
       if ($0 ~ /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) { ehdr = $0; eline = NR }
@@ -319,7 +329,7 @@ RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
     s = $0
     sub(/^.*\*\*[Ss]tatus:\*\*[[:space:]]*/, "", s)
     if (match(s, /[A-Z_]+/)) {
-      status = substr(s, RSTART, RLENGTH)
+      status = substr(s, RSTART, RLENGTH); sline = NR
       ehas = 1
       if (!(ecanon && $0 !~ /^\*\*[Ss]tatus:\*\*/)) estat = status
       if ($0 ~ /^\*\*[Ss]tatus:\*\*/) ecanon = 1
@@ -344,7 +354,7 @@ bad=0
 n=0
 nostatus=0
 cwant=""; cn=0
-while IFS="$(printf '\t')" read -r kind a b; do
+while IFS="$(printf '\t')" read -r kind a b c; do
   if [ "$kind" = "E" ]; then continue; fi
   if [ "$kind" = "C" ]; then cwant="$cwant $a:$b"; cn=$((cn + 1)); continue; fi
   if [ "$kind" = "S" ]; then
@@ -357,6 +367,8 @@ while IFS="$(printf '\t')" read -r kind a b; do
   n=$((n + 1))
   if ! grep -qx "$status" <<<"$VOCAB"; then
     bad=$((bad + 1))
+    # The located line names the winning Status line (c); an inline record's header drops its `<path>:<line> `.
+    echo "FAIL: OUT-OF-VOCAB $ESCALATIONS:$c '$status' ${header#"$ESCALATIONS:$c "}"
     echo "FAIL: out-of-vocabulary status '$status'" >&2
     echo "      entry: $header" >&2
     echo "      Check 2 branches on the published set and has no else, so this entry is" >&2
@@ -368,7 +380,7 @@ EOF
 
 # ---- 5. Core ambiguity: every field line cites a PC the ledger carries -------
 # Gated on a field line existing: a field-free run stats and reads no ledger path and adds no exec.
-cbad=0
+cbad=0; ca_refused=0
 if [ -n "$cwant" ]; then
   CA_DIR="$AI_DLC_ROOT/_bmad-output/ai-dlc-update"
   CA_LEDGERS=""
@@ -402,9 +414,11 @@ if [ -n "$cwant" ]; then
       }
     ' "$@")"
     ca_rc=$?
+    # A failed ledger read is a PENDING refusal, not an immediate exit: an exit-1 finding above outranks it (EXIT).
+    # Its output may be partial, so nothing is scored from it.
     if [ "$ca_rc" -ne 0 ]; then
       echo "REFUSED: reading the push-candidate ledger(s)$CA_LEDGERS failed (awk exited $ca_rc); Core ambiguity lines were not resolved." >&2
-      exit 2
+      ca_refused=1; CA_OUT=""
     fi
     while IFS="$(printf '\t')" read -r ca_k ca_l ca_id; do
       [ -n "$ca_k" ] || continue
@@ -485,6 +499,8 @@ if [ "$bad" -gt 0 ]; then
   echo "      Check 2 how to branch on it. A token Check 2 cannot branch on is a silent skip." >&2
   exit 1
 fi
+
+[ "$ca_refused" -eq 0 ] || exit 2
 
 if [ "$cbad" -gt 0 ]; then
   echo "FAIL: $cbad Core ambiguity line(s) cite no PC-S<N>-<SLUG> id a push-candidate ledger heading carries." >&2

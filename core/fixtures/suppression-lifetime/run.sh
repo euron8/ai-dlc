@@ -239,6 +239,7 @@ drive_run() { # <validator path> <drive> -> O E RC X
     c2r)     c=c2-resolved; gm="$GM_W_C2" ;;
     c2m)     c=c2-mistargeted; gm="$GM_W_C2" ;;
     wsd)     c=own-standdown; gm="$GM_W_SD" ;;
+    inl)     c=inline; gm="$GM_FAILING" ;;
     sl_t1b)  c=sl-t1; gm="$GM_SL_F" ;;
     sl_t11e) c=sl-t11; gm="$GM_SL_F" ;;
     sl_t12)  c=sl-t1; gm="$GM_SL_W"; ex="--baseline $BASELINE_EXP32" ;;
@@ -321,6 +322,11 @@ drive_run() { # <validator path> <drive> -> O E RC X
       E="$( vlt_drive $m --escalations "$CASES/sl-${d#*_}/pending.md" --gate-metrics "$GM_SL_W" \
               --enforcement-map "$MAP" 2>&1 >"$WORK/sl-query.out" )"; RC=$?
       O="$(cat "$WORK/sl-query.out")" ;;
+    inlw)
+      # The inline world's --waivers drive: stdout (the rows) in O, stderr in E.
+      E="$( vlt_drive --waivers --escalations "$CASES/inline/pending.md" --gate-metrics "$GM_FAILING" \
+              --enforcement-map "$MAP" 2>&1 >"$WORK/inline-waivers.out" )"; RC=$?
+      O="$(cat "$WORK/inline-waivers.out")" ;;
     sl_vd)
       # The T1 world through verdict.sh, as gate-transition.sh arm 2 runs it: the shipping validator by
       # name.
@@ -614,12 +620,22 @@ ar_gl_ran()    { gl_q "$1" && gl_row 3a && ! grep -q "${SL_TAB}33${SL_TAB}" <<<"
 ar_gl_cat()    { gl_q "$1" && gl_row 16; }
 ar_gl_zero()   { gl_q "$1" && gl_row 3a && ! grep -q "${SL_TAB}14${SL_TAB}" <<<"$DV_O"; }
 GL_ARMS="gl_notrun gl_ran gl_cat gl_zero"
+# ---- INLINE ENTRIES (seed.sh, case inline): one gate drive, one --waivers drive ----
+ar_il_term() { dv "$1" inl; [ "$DV_RC" = 1 ] && hasF 'FAIL: a RESOLVED entry names check(s) 32, which are recorded FAILING.' \
+                && hasF "entry: **[X1]** (inline, $CASES/inline/pending.md:4)" && hasF ' terminal_naming_check=1 '; }
+ar_il_last() { dv "$1" inl; [ "$DV_RC" = 1 ] && hasF 'entry: **[X1]** (inline, ' && ! hasF 'entry: **[X2]**' && hasF ' entries_scanned=7 '; }
+ar_il_mal()  { dv "$1" inl; [ "$DV_RC" = 1 ] && hasF 'FAIL: malformed inline entry -- its span carries: **Suppresses:** **Expires after:**.' \
+                && hasF 'FAIL: malformed inline entry -- its span carries: SUPPRESSED.' && hasF 'A suppression is a `##` entry' \
+                && ! hasF 'does not classify as SUPPRESSED' && hasF ' malformed_attempt=2 ' && hasF ' suppressed=0 '; }
+ar_il_waiv() { dv "$1" inlw; [ "$DV_RC" = 0 ] && grep -q "^OVERRIDDEN${SL_TAB}.*${SL_TAB}\[S501\] \[Lead\]" <<<"$DV_O" \
+                && [ "$(grep -c . <<<"$DV_O")" = 1 ] && ! hasF '**[X'; }
+IL_ARMS="il_term il_last il_mal il_waiv"
 CLK_ARMS="clkself clksup clk_past clk_tol clk_far"
 ARCH_ARMS="arch_sup arch_over arch_mis arch_ovr"
 ARCHG_ARMS="arch_gx arch_bx arch_gi arch_gd"
 SL_ARMS="sl1 sl1b sl2 sl3 sl3b sl4 sl5 sl5e sl5s sl6 sl6b sl6c sl7 sl8a sl8b slf3 sl9 sl11 sl11b sl11c sl11d sl11e slq1 slq2 slq3 slq4 sl12 slvd sl10i sl10w slinf slinfx slw3"
 
-ARMS="s1 s2 s2m s3 s4 s4m s5 s6 s7 s8 s9 s9z s11 s12 s13a s13b s14 s15 s16 s17 s18 t18a t18b t18c t18d ident cand att17a att17b att17c att18 att19 att20 cwA_gates cwA_inf cwA_met cwA_agree cwA_root cwB_note cwB_inf cwB_gates c31 sen_A sen_B sen_C sen_D sen_E sen_F sr_Ag sr_Ai sr_Bg sr_Bi sr_Cg sr_Dg sr_Di sr_Eg sr_Ei sr_Fg w1 w1b w2 w3 w4 w5 w6 w7 w8 c1 c1b c1u c2ab c2ba c2a c2s c2x c2xi c2x18 c2xu c2xt c2u c2r c2m wsd $SL_ARMS $CLK_ARMS $ARCH_ARMS $ARCHG_ARMS $GL_ARMS"
+ARMS="s1 s2 s2m s3 s4 s4m s5 s6 s7 s8 s9 s9z s11 s12 s13a s13b s14 s15 s16 s17 s18 t18a t18b t18c t18d ident cand att17a att17b att17c att18 att19 att20 cwA_gates cwA_inf cwA_met cwA_agree cwA_root cwB_note cwB_inf cwB_gates c31 sen_A sen_B sen_C sen_D sen_E sen_F sr_Ag sr_Ai sr_Bg sr_Bi sr_Cg sr_Dg sr_Di sr_Eg sr_Ei sr_Fg w1 w1b w2 w3 w4 w5 w6 w7 w8 c1 c1b c1u c2ab c2ba c2a c2s c2x c2xi c2x18 c2xu c2xt c2u c2r c2m wsd $SL_ARMS $CLK_ARMS $ARCH_ARMS $ARCHG_ARMS $GL_ARMS $IL_ARMS"
 
 reg() { printf -v "OK_$1" '%s' "$2"; printf -v "BAD_$1" '%s' "$3"; }
 reg s1 "a SUPPRESSED entry inside its lifetime does not fire (exit 0)" "in-force suppression FAILED — the arm has no green state and would wedge every gate"
@@ -757,6 +773,10 @@ reg sl10w "T10: --waivers on the T1 and T11 trees prints exactly NEW's SUPPRESSE
 reg slinf "F2: --in-force LISTS NEW in T1, T4, T5 and T8a -- each near-miss is excluded by its own condition, not by NEW's lifetime" "F2: --in-force does not list NEW in a near-miss world -- that arm is acquitted by the lifetime, not by the condition it names"
 reg slinfx "F2: --in-force does NOT list NEW in T6, T6b, T6c and T7 (in_force=0)" "F2: --in-force listed a malformed or expired NEW"
 reg slw3 "F2: T3's OVERRIDDEN NEW is listed by --waivers as an OVERRIDDEN row" "F2: --waivers does not list T3's OVERRIDDEN NEW"
+reg il_term "INLINE: a **[X1]** Status: RESOLVED line inside a DECIDED_AUTONOMOUSLY entry is an entry of its own, and its Check 32 (recorded FAILING) fires the terminal arm at its line" "INLINE: an inline RESOLVED line closing a failing check was not read as an entry -- the vocabulary validator's inline rule is not ported"
+reg il_last "INLINE: **[X2]** RESOLVED then **[X2]** OPEN -- the LAST line per ID wins, so X2 does not fire (entries_scanned=7: 2 ## entries, 5 inline IDs)" "INLINE: X2 fired or the entry count moved -- the first inline line per ID won, not the last"
+reg il_mal "INLINE: an inline span carrying **Suppresses:**/**Expires after:**, and an inline SUPPRESSED token, each FAIL as malformed (a suppression is a ## entry), and the fields are not the enclosing entry's" "INLINE: an inline suppression was not refused as malformed, or its fields were attributed to the enclosing ## entry"
+reg il_waiv "INLINE: --waivers lists the ## OVERRIDDEN entry as its one row and no inline entry" "INLINE: --waivers listed an inline entry, or lost the ## OVERRIDDEN row"
 
 in_set() { case "$2" in *" $1 "*) return 0 ;; esac; return 1; }
 arm_eval() { # <key> <arm> -> 0 holds, 1 does not
@@ -833,6 +853,11 @@ if in_set gl_notrun "$SHIP_FAIL" && in_set gl_cat "$SHIP_FAIL" && in_set gl_ran 
    && ! grep -qF 'gates whose manifest loaded the suppressed check' "$VALIDATOR" && [ "$SEN_IS_DIST" -ne 1 ]; then
   printf '  SKIP  the gate-loaded arms -- the installed validator predates them; this fixture ships one pull ahead of it\n'
   SKIPPED="$SKIPPED $GL_ARMS "
+fi
+# The inline arms likewise: an installed validator that predates the inline-entry port reads no inline line.
+if ! grep -qF 'malformed inline entry' "$VALIDATOR" && [ "$SEN_IS_DIST" -ne 1 ]; then
+  printf '  SKIP  the inline-entry arms -- the installed validator predates the inline-entry port; this fixture ships one pull ahead of it\n'
+  SKIPPED="$SKIPPED $IL_ARMS "
 fi
 for a in $ARMS; do
   in_set "$a" "$SKIPPED" && continue
