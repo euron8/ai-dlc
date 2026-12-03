@@ -31,8 +31,8 @@
 #   DECIDE <kind> <path> <verdict>                    a MODEL or SCRIPT decision row
 #   WORK classify <path>                              a CLASSIFY file the classify agent must take
 #   HARD <row>                                        a HARD-* blocker row the model resolves (SKILL.md step 7)
-#   apply also prints `WORKLIST pre-gate-repair <path>:<line> <header>` (report-only) or one
-#   `SKIP pre-gate-repair <reason>` line; finish also writes `ASK-UNANSWERED<TAB>family<TAB>path<TAB>digest` on stderr.
+#   apply also prints `WORKLIST pre-gate-repair <path>:<line> <header>` rows (report-only; a statusless or
+#   out-of-vocabulary escalation entry) and/or `SKIP pre-gate-repair <reason>` lines; finish also writes `ASK-UNANSWERED<TAB>family<TAB>path<TAB>digest` on stderr.
 #   finish prints `DECIDE <kind> <path> withheld` for a finish check that withholds the stamp (exit 3) and
 #   `DECIDE <kind> <path> advisory` for a row apply.sh printed after the stamp, which never sets the exit.
 #   apply's last line, when apply.sh deferred the stamp (it never stamps under the driver), is
@@ -1048,35 +1048,56 @@ pl_apply() {
   exit 0
 }
 # pl_hook_pre_gate_repair -- BL-819's pre-gate repair, REPORT-ONLY: it never blocks and never moves the
-# exit code. It runs the consumer's installed escalation-status validator exactly as the planning gate
-# does (core/scripts/gate-transition.sh, `arm 2 verdict.sh validate-escalation-status-vocabulary
-# docs/escalations/pending.md`, from the project root) and turns each `STATUSLESS <path>:<line> <header>`
-# line into one `WORKLIST pre-gate-repair <path>:<line> <header>` row and one decisions row, so the PR
-# body carries it. Rows key on the STATUSLESS lines, never on the exit: 1 also means an out-of-vocabulary
-# status. It SKIPs (one `SKIP pre-gate-repair <reason>` line, no row) when the validator is absent, lacks
-# the `STATUSLESS-ENTRY` signature (an engine that predates it), or exits anything but 0 or 1.
+# exit code. It runs the consumer's installed escalation-status validator from the project root on
+# docs/escalations/pending.md, as the gates do (the script arm is row `2c` of implementation-g3.arms and
+# bug-investigation.arms; the planning gate runs it as lead prose), and turns each
+# `STATUSLESS <path>:<line> <header>` line and each `OUT-OF-VOCAB <path>:<line> '<tok>' <header>` line into
+# one `WORKLIST pre-gate-repair <path>:<line> <header>` row and one decisions row, so the PR body carries it.
+# Rows key on those lines, never on the exit. It SKIPs (one `SKIP pre-gate-repair <reason>` line, no row)
+# when the validator is absent, lacks the `STATUSLESS-ENTRY` signature (an engine that predates it), or
+# exits anything but 0 or 1. A validator with STATUSLESS-ENTRY but without the `OUT-OF-VOCAB` signature
+# gives one `SKIP pre-gate-repair the installed validator predates OUT-OF-VOCAB` line and STATUSLESS rows only.
 pl_hook_pre_gate_repair() {
-  local v="scripts/ai-dlc/validate-escalation-status-vocabulary.sh" pend="docs/escalations/pending.md" n rc vocab loc hdr seen=" "
+  local v="scripts/ai-dlc/validate-escalation-status-vocabulary.sh" pend="docs/escalations/pending.md" n rc vocab term loc hdr tok oov seen=" "
   [ -f "$CONSUMER/$v" ] || { echo "SKIP pre-gate-repair the validator is not installed ($v)"; return 0; }
   n="$(grep -c 'STATUSLESS-ENTRY' "$CONSUMER/$v")" || n=0
   [ "$n" -gt 0 ] || { echo "SKIP pre-gate-repair the installed validator predates STATUSLESS-ENTRY"; return 0; }
+  oov="$(grep -c 'OUT-OF-VOCAB' "$CONSUMER/$v")" || oov=0
+  [ "$oov" -gt 0 ] || echo "SKIP pre-gate-repair the installed validator predates OUT-OF-VOCAB"
   ( cd "$CONSUMER" && bash "$v" "$pend" ) > "$RUN/pgr.out" 2> "$RUN/pgr.err" < /dev/null
   rc=$?
   case "$rc" in 0|1) ;; *) echo "SKIP pre-gate-repair the validator exited $rc"; return 0 ;; esac
-  # The tokens an entry is authored with: escalations.md's `**Status:**` line, the source the validator reads.
+  # The tokens an entry is authored with (escalations.md's `**Status:**` line) and resolved with (its
+  # `**Terminal statuses**` line): the two lines the validator reads its closed set from.
   vocab="$(awk '/^\*\*Status:\*\*/ { s = $0; sub(/^\*\*Status:\*\*[[:space:]]*/, "", s); gsub(/`/, "", s); print s; exit }' \
             "$CONSUMER/.claude/skills/ai-dlc/escalations.md" 2>/dev/null)"
   [ -n "$vocab" ] || vocab="a token from the \`**Status:**\` line of .claude/skills/ai-dlc/escalations.md"
-  # The offender line is `STATUSLESS <path>:<line> <header>`, or the same behind a leading `FAIL: `
-  # (the validator's newer form, on either stream); both parse.
+  term="$(awk '/^\*\*Terminal statuses\*\*/ { s = $0; sub(/^[^:]*:[[:space:]]*/, "", s); gsub(/`/, "", s); print s; exit }' \
+            "$CONSUMER/.claude/skills/ai-dlc/escalations.md" 2>/dev/null)"
+  [ -n "$term" ] || term="a token from the \`**Terminal statuses**\` line of .claude/skills/ai-dlc/escalations.md"
+  # The offender line is `STATUSLESS <path>:<line> <header>` or `OUT-OF-VOCAB <path>:<line> '<tok>' <header>`,
+  # or the same behind a leading `FAIL: ` (on either stream); all parse. Dedup on <path>:<line> spans both.
   cat "$RUN/pgr.out" "$RUN/pgr.err" > "$RUN/pgr.lines" 2>/dev/null
   while read -r n loc hdr; do
     if [ "$n" = "FAIL:" ]; then n="${loc}"; loc="${hdr%% *}"; hdr="${hdr#* }"; fi
-    [ "$n" = STATUSLESS ] && [ -n "$loc" ] || continue
+    [ -n "$loc" ] || continue
+    case "$n" in
+      STATUSLESS) ;;
+      OUT-OF-VOCAB) [ "$oov" -gt 0 ] || continue; tok="${hdr%% *}"; tok="${tok#\'}"; tok="${tok%\'}"; hdr="${hdr#* }" ;;
+      *) continue ;;
+    esac
     case "$seen" in *" $loc "*) continue ;; esac; seen="$seen $loc "
     echo "WORKLIST pre-gate-repair $loc $hdr"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' pre-gate-repair "$loc" "-" script worklist \
-      "dated escalation entry ${hdr} has no **Status:** field and fails the planning gate; add a \`**Status:** <token>\` line under it, the token one of: ${vocab}" >> "$RUN/decisions.tsv"
+    if [ "$n" = STATUSLESS ]; then
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' pre-gate-repair "$loc" "-" script worklist \
+        "dated escalation entry ${hdr} has no **Status:** field and fails the planning gate; add a \`**Status:** <token>\` line under it, the token one of: ${vocab}" >> "$RUN/decisions.tsv"
+    elif [ "$tok" = "(none)" ]; then
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' pre-gate-repair "$loc" "-" script worklist \
+        "escalation entry ${hdr} carries no token after Status: and fails the planning gate; add a token after Status:, one of the \`**Status:**\` line (${vocab}) or the \`**Terminal statuses**\` line (${term}) of escalations.md" >> "$RUN/decisions.tsv"
+    else
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' pre-gate-repair "$loc" "-" script worklist \
+        "escalation entry ${hdr} carries the out-of-vocabulary status '${tok}' and fails the planning gate; replace '${tok}' with one of the \`**Status:**\` line (${vocab}) or the \`**Terminal statuses**\` line (${term}) of escalations.md" >> "$RUN/decisions.tsv"
+    fi
   done < "$RUN/pgr.lines"
   return 0
 }

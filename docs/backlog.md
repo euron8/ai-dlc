@@ -4003,36 +4003,6 @@ verify: manual
 
 
 
-## BL-1289 — the escalation-status rule's other carriers and its exit precedence follow the validator's grammar
-
-**DEFECT.** Filed 2026-12-01 (batch 276, cluster A, release A's open items). OPEN. Owner: `core/skills/ai-dlc-update/reconcile/pull.sh`, `core/scripts/validate-suppression-lifetime.sh`, `core/scripts/validate-scope-confirmation.sh`, `core/scripts/validate-escalation-status-vocabulary.sh` and `core/scripts/architecture-prenonce.sh`.
-
-Goal: the escalation-status rule's other carriers and its exit precedence follow the validator's grammar. One done condition: on a `pending.md` carrying an inline `**[ID]** Status: <TOKEN>` entry with an out-of-vocabulary token, the delivering pull's pre-gate repair emits a worklist row, both claiming validators parse the inline entry form as the vocabulary validator does, and a run with a statusless or out-of-vocabulary line and an unreadable ledger exits 1, so `architecture-prenonce.sh` E2 reads FAILED and not PENDING.
-
-Record, each line derived by grep or sed on 724c37bb:
-
-- `grep -n 'STATUSLESS' core/skills/ai-dlc-update/reconcile/pull.sh` hits `:1046-1071`: `pl_hook_pre_gate_repair` (defined `:1054`) builds rows only from `STATUSLESS <path>:<line>` lines (`:1071`), and its header (`:1051`) says an exit 1 also means an out-of-vocabulary status, which yields no row.
-- `sed -n 499p core/scripts/validate-suppression-lifetime.sh` reads "THE STATUS RULE IS THE ONE IN validate-escalation-status-vocabulary.sh's section 3", and `sed -n 581,582p core/scripts/validate-scope-confirmation.sh` reads "(one OPENING its line, last one wins, as validate-escalation-status-vocabulary.sh reads". Neither parses the inline `**[ID]** Status:` form.
-- `sed -n 400,402p core/scripts/validate-escalation-status-vocabulary.sh` is the ledger `REFUSED:` exit 2, whose header (`:74-76`) lists it beside the other refusals; `architecture-prenonce.sh:97-101` maps exit 1 to `E2 FAIL` and any other non-zero to PENDING.
-
-Work list:
-
-1. `pull.sh` `pl_hook_pre_gate_repair`: emit a worklist row for an out-of-vocabulary line as well as for a STATUSLESS one, keyed on the validator's own output line. The file is in `core/skills/ai-dlc-update/`, which is bootstrapping: the engine that runs the delivering pull is the one being replaced, so the change reaches a consumer's pull only from the pull after it lands.
-2. `validate-suppression-lifetime.sh:499` and `validate-scope-confirmation.sh:582`: parse the inline `**[ID]** Status: <TOKEN>` entry form as the vocabulary validator does, or stop claiming its rule.
-3. `validate-escalation-status-vocabulary.sh`: order the exits so a statusless or out-of-vocabulary finding (exit 1) is reported when the ledger read also fails, and the ledger REFUSED is printed beside it.
-4. Fixture arms for each: an out-of-vocabulary inline entry giving a worklist row; the same entry read by each claiming validator; a seeded finding beside an unreadable ledger giving exit 1.
-
-Step: n/a
-
-Related: BL-1287. BL-868: zero tests depend on load.
-
-Provenance: batch 276, release A's open items; id allocated by the lead.
-
-verify: manual
-
-
-
-
 ## BL-1293 — the subject join cannot see the lead's own writes to the spec kernel or to subject files
 
 **DEFECT.** Filed 2026-12-02 (batch 277 close), from ai-dlc-27's read-only diagnosis during cluster RR; filed, not built, because the operator scoped batch 277 to graph's upstream push candidates and this defect sits outside both releases' files. OPEN. Owner: `core/hooks/ai-dlc-gate-remediation-guard.sh`, `core/scripts/content-seal.sh`, `core/hooks/ai-dlc-content-seal.sh`, `core/scripts/join-remediator-shards.sh`.

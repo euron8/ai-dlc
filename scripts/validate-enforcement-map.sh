@@ -10256,8 +10256,12 @@ EOF
   # it carries both needles in i103_needles= and throughout the prose above, so a scan that is
   # not reading the roots it was handed shows up here rather than as a clean fourth-copy report.
   i134_re='(^|[^A-Za-z0-9_])deliverable_of([^A-Za-z0-9_]|$)'
-  i103_lines="$(i103_sites "$i103_re|$i134_re")"
-  i103_hits=''; i134_hits=''; i103_lf=''; i134_lf=''
+  # I135's needle rides the same scan: i135_re is a PREFILTER every carrier of the literal matches,
+  # and each prefiltered line is tested for the whole literal as a fixed string below, no fork.
+  i135_lit='^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:'
+  i135_re='\[Ss\]tatus:'
+  i103_lines="$(i103_sites "$i103_re|$i134_re|$i135_re")"
+  i103_hits=''; i134_hits=''; i135_hits=''; i103_lf=''; i134_lf=''; i135_lf=''
   while IFS= read -r i103_l; do
     [ -n "$i103_l" ] || continue
     i103_f="${i103_l%%:*}"; i103_t="${i103_l#*:}"
@@ -10266,6 +10270,10 @@ EOF
     fi
     if [ "$i103_f" != "$i134_lf" ] && [[ $i103_t =~ $i134_re ]]; then
       i134_hits="$i134_hits$i103_f"$'\n'; i134_lf="$i103_f"
+    fi
+    # Every carrying LINE is kept, not the first per file: I135 binds a per-file line count.
+    if [[ $i103_t == *"$i135_lit"* ]]; then
+      i135_hits="$i135_hits$i103_f"$'\n'
     fi
   done <<EOF
 $i103_lines
@@ -10318,6 +10326,61 @@ core/scripts/render-brief.sh'
 $i134_hits
 EOF
     [ -z "$i134_extra" ] || err "I134: file(s) outside the three bound sites name deliverable_of:$i134_extra. A fourth copy drifts unbound from the three the dispatch-model-guard fixture holds byte-identical. Resolve it from one of the three sites, or add it to i134_declared here and to the fixture's bind in the same change; a prose citation counts."
+  fi
+
+  # --- I135: the inline-entry opener literal is carried byte-identically, on a declared line count, by exactly the three pending.md inline-entry parsers ---
+  # BINDS: the awk regex that opens an inline `**[ID]** Status: <TOKEN>` entry, held in i135_lit,
+  # appears as a fixed string on exactly the declared number of lines of each file in i135_declared
+  # (`<path> <count>` rows) and in no other file under core/ or scripts/. A declared site whose
+  # count differs has DRIFTED: one of its copies (span close, entry open, field read) now reads
+  # inline entries by a rule the other two parsers do not, and a site keeping one copy while
+  # another drifts is exactly that case, so membership alone would acquit it. A file outside the
+  # set that carries it is an UNBOUND fourth parser. A deliberate edit changes the count here in
+  # the same change. The set and counts are DERIVED by I103's one scan (prefilter i135_re, then a
+  # fixed-string test per line), no fork.
+  # FALSE-POSITIVE SET: empty. On the live tree the literal is carried by the three sites at the
+  # declared counts, this file and core/fixtures/scope-confirmation/run.sh; core/fixtures/ is
+  # excluded by directory and this file by name.
+  # POSITIVE CONTROL: this file carries the literal in i135_lit, so the scan must list it.
+  i135_declared='core/scripts/validate-escalation-status-vocabulary.sh 4
+core/scripts/validate-scope-confirmation.sh 3
+core/scripts/validate-suppression-lifetime.sh 3'
+  i135_paths=''
+  while read -r i135_r i135_n; do
+    [ -n "$i135_r" ] && i135_paths="$i135_paths$i135_r"$'\n'
+  done <<EOF
+$i135_declared
+EOF
+  if ! in_lines "$REPO_ROOT/$i103_self" "$i135_hits"; then
+    err "I135's site scan did not find $i103_self, which carries the inline-entry opener literal in i135_lit. The scan is broken, so its report of no drifted and no fourth copy is unread; fix i103_sites, i135_re or REPO_ROOT."
+  else
+    i135_extra=''; i135_drift=''; i135_lr=''
+    while IFS= read -r i135_hit; do
+      [ -n "$i135_hit" ] || continue
+      i135_r="${i135_hit#"$REPO_ROOT"/}"
+      [ "$i135_r" != "$i135_lr" ] || continue
+      i135_lr="$i135_r"
+      case "$i135_r" in
+        core/fixtures/*|scripts/validate-enforcement-map.sh) continue ;;
+      esac
+      in_lines "$i135_r" "$i135_paths" || i135_extra="$i135_extra $i135_r"
+    done <<EOF
+$i135_hits
+EOF
+    while read -r i135_r i135_n; do
+      [ -n "$i135_r" ] || continue
+      i135_got=0
+      while IFS= read -r i135_hit; do
+        [ "$i135_hit" = "$REPO_ROOT/$i135_r" ] && i135_got=$((i135_got + 1))
+      done <<EOF
+$i135_hits
+EOF
+      [ "$i135_got" = "$i135_n" ] || i135_drift="$i135_drift $i135_r($i135_got of $i135_n)"
+    done <<EOF
+$i135_declared
+EOF
+    [ -z "$i135_drift" ] || err "I135: declared inline-entry parser(s) do not carry the opener literal $i135_lit byte-identically on their declared number of lines:$i135_drift. The three parsers must agree on what opens an inline **[ID]** Status: entry, or one validator reads an entry the other two miss. Restore the literal, or change it in all three sites, in i135_lit and in i135_declared's counts here in the same change."
+    [ -z "$i135_extra" ] || err "I135: file(s) outside the three bound sites carry the inline-entry opener literal:$i135_extra. A fourth parser drifts unbound from the three. Add it to i135_declared here in the same change, or drop the copy."
   fi
 
 # --- I120: the citation floor's bash measure is node's, member for member ---

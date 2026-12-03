@@ -583,6 +583,12 @@ fi
 # it) is DEFERRAL_REQUEST, and whose header timestamp is at or after the hook's timestamp
 # on the cited scope answer. An entry whose header carries no parseable timestamp, or a
 # record with no answer timestamp (cite `none`), is adjudicated -- the fail-closed side.
+# INLINE ENTRIES, read as that validator reads them: a line OPENING `**[ID]** Status: <TOKEN>`
+# is an entry of its own (span to a blank line, a `#{2,3} ` header or the next inline line),
+# keyed by ID, the LAST line carrying that ID winning, so every inline entry is judged at the
+# end of the file. Its status is TOKEN; its timestamp is the enclosing `## ` header's (none
+# when that header carries none: adjudicated); its ids are read from its own span only. The
+# `## ` entry it sits in is read as before.
 # A deferral the operator RESOLVED carries a terminal status and is not read: putting it
 # to the operator (a Rule 12 HARD_BLOCK, which Check 2 blocks on) is the permitted path.
 # An entry that names ANY id `scope_deferred_items` lists is a deferral the operator
@@ -656,10 +662,10 @@ else
   # consumer's 5232-line pending.md against 0.1s for the rest of this validator.
   LS_OUT="$(LC_ALL=C awk -v from="$LS_FROM" -v sprint="$LS_SPRINT" -v deferred="$LS_DEFERRED" \
                          -v ask=" $(printf '%s' "$LS_ASK_IDS" | tr '\n' ' ') " '
-    function judge(   s, id, hit, seen, ratified) {
-      if (hdr == "" || st != "DEFERRAL_REQUEST") return
-      if (ts != "" && from != "" && ts < from) return
-      n++; s = hdr "\n" body; hit = ""; ratified = 0; split("", seen)
+    function judge1(h, stv, tsv, s,   id, hit, seen, ratified) {
+      if (h == "" || stv != "DEFERRAL_REQUEST") return
+      if (tsv != "" && from != "" && tsv < from) return
+      n++; hit = ""; ratified = 0; split("", seen)
       while (match(s, /CO-S[0-9]+-[A-Z0-9-]*[A-Z0-9]/)) {
         id = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
         if (id in seen) continue
@@ -667,12 +673,27 @@ else
         if (index(deferred, " " id " ")) ratified = 1
         if ((sprint != "" && index(id, "CO-S" sprint "-") == 1) || index(ask, " " id " ")) hit = hit " " id
       }
-      if (hit != "" && !ratified) printf "HIT\t%s\t%s\n", hdr, hit
+      if (hit != "" && !ratified) printf "HIT\t%s\t%s\n", h, hit
     }
+    function judge() { judge1(hdr, st, ts, hdr "\n" body) }
+    # INLINE ENTRY: see THE ENTRIES ADJUDICATED above. The span closes at a blank line, a
+    # `#{2,3} ` header or the next inline line; no `next`, so the `## ` record reads as before.
+    icur != "" && (/^[[:space:]]*$/ || /^#{2,3} / || /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/) { icur = "" }
+    /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/ {
+      iid = $0; sub(/^\*\*\[/, "", iid); sub(/\]\*\*.*$/, "", iid)
+      s = $0; sub(/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:[[:space:]]*/, "", s)
+      itok = "(none)"
+      if (match(s, /^[`*]*[A-Za-z_]+/)) { itok = substr(s, RSTART, RLENGTH); gsub(/[`*]/, "", itok) }
+      if (!(iid in istat)) iord[++ni] = iid
+      istat[iid] = itok; its[iid] = h2ts; ibody[iid] = ""; icur = iid
+      iloc[iid] = FILENAME ":" NR " **[" iid "]**"
+    }
+    icur != "" { ibody[icur] = ibody[icur] $0 "\n" }
     /^#{2,3} / {
       judge(); hdr = $0; st = ""; body = ""; ts = ""
       if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z/))
         ts = substr($0, RSTART, RLENGTH)
+      if ($0 ~ /^## /) h2ts = ts
       next
     }
     hdr != "" && /^\*\*[Ss]tatus:\*\*/ {
@@ -680,7 +701,11 @@ else
       if (match(v, /[A-Z_]+/)) st = substr(v, RSTART, RLENGTH)
     }
     hdr != "" { body = body $0 "\n" }
-    END { judge(); printf "N\t%d\n", n }' "$ESC_FILE")"
+    END {
+      judge()
+      for (i = 1; i <= ni; i++) { k = iord[i]; judge1(iloc[k], istat[k], its[k], ibody[k]) }
+      printf "N\t%d\n", n
+    }' "$ESC_FILE")"
   LS_AWK_RC=$?
   LS_N="$(printf '%s\n' "$LS_OUT" | sed -n 's/^N	//p')"
   if [ "$LS_AWK_RC" -ne 0 ] || [ -z "$LS_N" ]; then

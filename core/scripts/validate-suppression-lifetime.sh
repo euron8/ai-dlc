@@ -231,14 +231,17 @@
 # each SUPPRESSED entry `--in-force` would list. One row per entry, tab-separated, header LAST:
 #   <status> <catalog-or-empty> <check-or-empty> <expires-or-empty> <operator-auth line> <waiver key>
 # Six fields with the citation fifth, the shape of an `--in-force` row, so the gate verifies
-# both through one loop. The citation is carried unverified, as there.
+# both through one loop. The citation is carried unverified, as there. An inline
+# `**[ID]** Status:` entry is never listed by --waivers or --in-force (INLINE ENTRIES below),
+# so gate-3 arm 2a's scope is unchanged by it.
 #
 # EXIT
 #   0  no suppression is past its expiry on a still-failing check, and no terminal entry
 #      closes a still-failing check; or there is nothing in scope; or (--in-force) the
 #      escalations file was read and the in-force rows, possibly none, were printed
-#   1  a violation above, a malformed SUPPRESSED entry, or suppression fields on an
-#      entry that does not classify as SUPPRESSED (never under --in-force)
+#   1  a violation above, a malformed SUPPRESSED entry, suppression fields on an
+#      entry that does not classify as SUPPRESSED, or an inline entry whose span carries
+#      SUPPRESSED or a suppression field (never under --in-force)
 #   2  bad arguments (a malformed --now among them), a system clock that cannot be read, or a
 #      required input could not be read — a refusal, not a pass. An
 #      escalations path that exists but is not a regular file, or could not be read, refuses
@@ -504,7 +507,9 @@ fi
 # consequence that script does not have: an appended `**Status:** SUPPRESSED` resolved to
 # the entry's FILING token, and that value is the join Check 2 and Check 26 use to decide
 # whether a suppression is in force. A suppression authorised by an appended line was read
-# as never having been authorised at all.
+# as never having been authorised at all. The INLINE rule is that script's too: a line opening
+# `**[ID]** Status: <TOKEN>` is an entry of its own, last line per ID wins (INLINE ENTRIES
+# below), and the `##` entry it sits in keeps its own `**Status:**` as before.
 #
 # Fields are emitted in an order no field name prefixes another's value, and each is
 # delimited, so a `Suppresses:` cannot cross-match `Suppresses-something:`.
@@ -512,7 +517,21 @@ fi
 # The ninth field is the WAIVER KEY (rules.waiver_id): the header without its `## `/`### `
 # marker, trailing whitespace stripped. The tenth is the SOURCE, `P` for this file and `A` for
 # the archive beside it. One program parses both files, so a key and a status mean the same
-# thing wherever the entry lives.
+# thing wherever the entry lives. The eleventh is an INLINE entry's line number and the twelfth
+# its malformed reasons; both are empty on a `##`/`###` entry.
+#
+# INLINE ENTRIES, ported from validate-escalation-status-vocabulary.sh's INLINE paragraph with
+# the opener regex byte-identical: a line OPENING `**[ID]** Status: <TOKEN>` is an entry of its
+# own, whatever `## ` span it sits in. Its status is TOKEN (the word right after `Status:`,
+# `(none)` when there is none), and the LAST line carrying that ID wins. Its span closes at a
+# blank line, a `#{2,3} ` header or the next inline line. A field inside the span belongs to the
+# inline entry, not to the enclosing `##` record: a `Check <N>` named there is the inline
+# entry's, so an inline RESOLVED or OVERRIDDEN reaches the terminal arm below. The one exception
+# is a `**Status:**` line, which stays with the enclosing `##` record exactly as that validator
+# reads it. An inline entry is PARSED and never LISTED: its waiver key is empty, so it resolves
+# no waiver, supersedes nothing, and emits no --waivers and no --in-force row. A SUPPRESSED
+# token, `**Suppresses:**` or `**Expires after:**` anywhere in its spans FAILs as malformed: a
+# suppression is a `##` entry, and only a `##` entry carries the key a waiver joins on.
 US="$(printf '\037')"
 SL_REC_AWK='
   function flush(   k) {
@@ -520,9 +539,39 @@ SL_REC_AWK='
     k = header
     if (!sub(/^### /, "", k)) sub(/^## /, "", k)
     sub(/[[:space:]]+$/, "", k)
-    printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n", header, status, supp, expires, authts, named, suppcat, authline, k, src
+    printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037\037\n", header, status, supp, expires, authts, named, suppcat, authline, k, src
   }
+  # An inline span line: a check it names is the inline entry one, and a suppression field in it
+  # is recorded as a malformed reason, never as a field of the enclosing entry.
+  function ifield(line, id,   s, tok, r) {
+    r = ""
+    if (line ~ /\*\*Suppresses:\*\*/) r = r " **Suppresses:**"
+    if (line ~ /\*\*Expires after:\*\*/) r = r " **Expires after:**"
+    if (r != "" && index(imal[id], r) == 0) imal[id] = imal[id] r
+    s = line
+    while (match(s,/[Cc]heck[[:space:]]+(H?[0-9]+[a-z]?|GM[0-9]+)/)) {
+      tok=substr(s,RSTART,RLENGTH)
+      sub(/^[Cc]heck[[:space:]]+/,"",tok)
+      if (index("," inamed[id] ",", "," tok ",") == 0) inamed[id] = (inamed[id]=="" ? tok : inamed[id] "," tok)
+      s=substr(s,RSTART+RLENGTH)
+    }
+  }
+  icur != "" && (/^[[:space:]]*$/ || /^#{2,3} / || /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/) { icur = "" }
   /^#{2,3} / { flush(); header=$0; status=""; supp=""; expires=""; authts=""; named=""; suppcat=""; authline=""; canon=0; next }
+  /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/ {
+    iid = $0; sub(/^\*\*\[/, "", iid); sub(/\]\*\*.*$/, "", iid)
+    s = $0; sub(/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:[[:space:]]*/, "", s)
+    itok = "(none)"
+    if (match(s, /^[`*]*[A-Za-z_]+/)) { itok = substr(s, RSTART, RLENGTH); gsub(/[`*]/, "", itok) }
+    if (!(iid in istat)) iord[++ni] = iid
+    istat[iid] = itok; iline[iid] = NR; icur = iid
+    # LAST LINE PER ID WINS for its fields too: a new line for the ID drops what earlier spans named.
+    inamed[iid] = ""; imal[iid] = ""
+    if (itok == "SUPPRESSED" && index(imal[iid], " SUPPRESSED") == 0) imal[iid] = imal[iid] " SUPPRESSED"
+    ifield($0, iid)
+    next
+  }
+  icur != "" { ifield($0, icur); if ($0 !~ /\*\*[Ss]tatus:\*\*/) next }
   /\*\*[Ss]tatus:\*\*/ {
     # A prose mention cannot displace a field, in either direction.
     if (canon && $0 !~ /^\*\*[Ss]tatus:\*\*/) next
@@ -576,7 +625,13 @@ SL_REC_AWK='
       s=substr(s,RSTART+RLENGTH)
     }
   }
-  END { flush() }
+  END {
+    flush()
+    for (i = 1; i <= ni; i++) {
+      iid = iord[i]
+      printf "**[%s]**\037%s\037\037\037\037%s\037\037\037\037%s\037%d\037%s\n", iid, istat[iid], inamed[iid], src, iline[iid], imal[iid]
+    }
+  }
 '
 RECORDS="$(awk -v src=P "$SL_REC_AWK" "$SL_MAIN")"
 
@@ -797,7 +852,7 @@ sl_superseder() {
   SS_SHORT=""
   [ -n "$g" ] || g=core
   cands="$(C="$1" G="$g" W="$3" T="$4" awk -F "$US" '
-    $10 "" == "P" && $2 "" == "SUPPRESSED" && $9 "" != ENVIRON["W"] "" && $3 "" == ENVIRON["C"] "" \
+    $10 "" == "P" && $11 "" == "" && $2 "" == "SUPPRESSED" && $9 "" != ENVIRON["W"] "" && $3 "" == ENVIRON["C"] "" \
       && ($7 == "" ? "core" : $7 "") == ENVIRON["G"] "" && $5 "" != ENVIRON["T"] "" { print $4 FS $5 FS $1 }
   ' <<<"$SL_TABLE")"
   [ -n "$cands" ] || return 1
@@ -841,8 +896,24 @@ matched_baseline=""
 in_force_n=0
 unresolved_n=0
 waivers_n=0
-while IFS="$US" read -r header status supp expires authts named suppcat authline wkey _src; do
+while IFS="$US" read -r header status supp expires authts named suppcat authline wkey _src iline imal; do
   [ -n "${header:-}" ] || continue
+
+  # --- an INLINE entry (header, "INLINE ENTRIES"): parsed, never listed. Sited above `short`, so
+  # an inline entry that never reaches the terminal arm costs no fork. ---
+  if [ -n "${iline:-}" ]; then
+    if [ -n "${imal:-}" ]; then
+      malformed_attempt_n=$((malformed_attempt_n + 1))
+      bad=$((bad + 1))
+      echo "FAIL: malformed inline entry -- its span carries:$imal." >&2
+      echo "      entry: $ESCALATIONS:$iline $header (last line carrying that ID)" >&2
+      echo '      A suppression is a `##` entry: an inline `**[ID]** Status:` line has no waiver key,' >&2
+      echo "      so its target, expiry and citation are never joined. Move it to a \`##\` entry." >&2
+      continue
+    fi
+    [ "$WAIVERS" -eq 1 ] && continue
+    case "${status:-}" in RESOLVED|OVERRIDDEN) ;; *) continue ;; esac
+  fi
   # `short` is the message and --baseline key and is unchanged; `wkey` is the waiver join key,
   # computed by the record extractor. The header comment's "TWO KEYS" paragraph says why they differ.
   short="$(printf '%s' "$header" | cut -c1-92)"
@@ -1068,7 +1139,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       fi
       bad=$((bad + 1))
       echo "FAIL: a $status entry names check(s)$hit, which are recorded FAILING." >&2
-      echo "      entry: $short" >&2
+      echo "      entry: $short${iline:+ (inline, $ESCALATIONS:$iline)}" >&2
       echo "      $status closes a QUESTION and names no check, so nothing joins this" >&2
       echo "      entry to the failure it is standing in front of. Use SUPPRESSED with" >&2
       echo "      **Suppresses:**, **Expires after:** and an operator citation, or fix it." >&2

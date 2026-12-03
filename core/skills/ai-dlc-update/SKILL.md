@@ -1117,8 +1117,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    `TEMPLATE-PROSE-MERGE`) and the flagged-block checkpoint. You do the surgery; the decision is
    recorded, not asked, unless its family is in `reconcile/ask-families.tsv`.
 
-   `WORKLIST pre-gate-repair <path>:<line> <header>` rows (or one `SKIP pre-gate-repair <reason>`
-   line) follow the apply: each names an escalation entry with no Status line. List them in the PR
+   `WORKLIST pre-gate-repair <path>:<line> <header>` rows (and any `SKIP pre-gate-repair <reason>`
+   line) follow the apply: each names an escalation entry with no Status line or an out-of-vocabulary
+   Status token, and its decisions row names the remedy. List them in the PR
    body, which the script already does; they never block and never withhold the stamp.
 
    - `TEMPLATE-JSON-MERGE` (from the template pre-classification, and `apply.sh`'s

@@ -916,15 +916,28 @@ ls_snap cited "$LS_RQ"
 ls_snap noask none
 # A cite that is a hash but matches no entry in the requests file: the ask leg did not run.
 ls_snap badhash "$(printf 'a%.0s' $(seq 1 64))"
-ls_esc() {    # $1 world, $2 header timestamp, $3 status, $4 body line naming the ids
+ls_esc() {    # $1 world, $2 header timestamp, $3 status, $4 body line naming the ids, [$5 file inserted before the deferral]
   { printf '# Escalations\n\n## [S319-EARLIER-NOTE] lead - 2026-10-15T20:00:00Z\n'
     printf '**Status:** DECIDED_AUTONOMOUSLY\n**Context:** names CO-S319-OTHER-ITEM in an informational entry.\n\n'
+    [ -n "${5:-}" ] && cat "$5"
     printf '## [S319-THE-DEFERRAL] lead - %s\n**Status:** %s\n**Blocker type:** deferral\n' "$2" "$3"
     printf '**Context:** %s\n' "$4"
     printf '**Resolution note:** this entry was filed as `DEFERRAL_REQUEST` (prose, not a status).\n'
   } > "$LS/esc-$1.md"
 }
-ls_esc fire     2026-10-15T21:42:08Z DEFERRAL_REQUEST "defer CO-S319-COLLECT-REWARDS-X to a later sprint."
+# INLINE ENTRIES, folded into the fire world so they cost no extra subject run. Each host `## ` entry carries a
+# non-deferral status, so only the inline line can make its id a hit. The live one (dated host after the answer)
+# must be refused; the one a later same-ID RESOLVED line supersedes, and the one under a host dated before the
+# answer, must not. A validator that cannot parse inline entries refuses none of them.
+{ printf '## [S319-INLINE-HOST] lead - 2026-10-15T21:00:00Z\n**Status:** DECIDED_AUTONOMOUSLY\n'
+  printf '**[INL-LIVE]** Status: DEFERRAL_REQUEST defer CO-S319-INLINE-LOCKED to a later sprint.\n\n'
+  printf '**[INL-GONE]** Status: DEFERRAL_REQUEST defer CO-S319-INLINE-SUPERSEDED to a later sprint.\n\n'
+  printf '## [S319-INLINE-OLD] lead - 2026-10-15T18:00:00Z\n**Status:** DECIDED_AUTONOMOUSLY\n'
+  printf '**[INL-OLD]** Status: DEFERRAL_REQUEST defer CO-S319-INLINE-OLD to a later sprint.\n\n'
+  printf '## [S319-INLINE-CLOSE] lead - 2026-10-15T21:30:00Z\n**Status:** DECIDED_AUTONOMOUSLY\n'
+  printf '**[INL-GONE]** Status: RESOLVED operator approved the deferral.\n\n'
+} > "$LS/inline-block.md"
+ls_esc fire     2026-10-15T21:42:08Z DEFERRAL_REQUEST "defer CO-S319-COLLECT-REWARDS-X to a later sprint." "$LS/inline-block.md"
 ls_esc fireask  2026-10-15T21:42:08Z DEFERRAL_REQUEST "defer CO-S318-ASKED-ITEM to a later sprint."
 ls_esc resolved 2026-10-15T21:42:08Z RESOLVED         "defer CO-S319-COLLECT-REWARDS-X to a later sprint."
 ls_esc before   2026-10-15T18:00:00Z DEFERRAL_REQUEST "defer CO-S319-COLLECT-REWARDS-X to a later sprint."
@@ -944,7 +957,12 @@ LS_CELLS="fire fireask resolved before recur ratified outside noask badhash"
 ls_verdicts() {
   local v="$1" out=""
   ls_cell() { out="$out $1=$LS_RC"; }
-  ls_run "$v" cited fire;     ls_has "locked id(s): CO-S319-COLLECT-REWARDS-X" || LS_RC="${LS_RC}x"; ls_cell fire
+  ls_run "$v" cited fire
+  # The inline verdict, written to a file: this function runs inside $( ).
+  if ls_has "locked id(s): CO-S319-INLINE-LOCKED" && ls_has "entry: $LS/esc-fire.md:" \
+     && ls_has "locked_scope_deferrals_scanned: 2 " && ! ls_has "CO-S319-INLINE-SUPERSEDED" \
+     && ! ls_has "CO-S319-INLINE-OLD"; then echo refused-live-only; else echo wrong; fi > "$LS/inline.verdict"
+  ls_has "locked id(s): CO-S319-COLLECT-REWARDS-X" || LS_RC="${LS_RC}x"; ls_cell fire
   ls_run "$v" cited fireask;  ls_has "locked id(s): CO-S318-ASKED-ITEM" || LS_RC="${LS_RC}x"; ls_cell fireask
   ls_run "$v" cited resolved; ls_has "locked_scope_deferrals_scanned: 0 " || LS_RC="${LS_RC}x"; ls_cell resolved
   ls_run "$v" cited before;   ls_has "locked_scope_deferrals_scanned: 0 " || LS_RC="${LS_RC}x"; ls_cell before
@@ -982,6 +1000,17 @@ for c in $LS_CELLS; do
   if [ "$want" = "$got" ]; then ok "locked-scope cell '$c': rc=$got as required"
   else bad "locked-scope cell '$c': got '$got', expected '$want' — $(ls_why "$c")"; fi
 done
+# INLINE cell, read from the fire run. A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an installed validator without
+# inline parsing (no inline-entry opener literal) SKIPs here on a consumer and FAILs in the distribution.
+grep -qF '/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/' "$VALIDATOR"; _ls_inl=$?
+LS_INL="$(cat "$LS/inline.verdict" 2>/dev/null)"
+if [ "$_ls_inl" -eq 1 ] && ! fx_dist_layout "$HERE"; then
+  printf '  SKIP  the locked-scope inline-entry cell -- the installed validator predates inline parsing; this fixture ships one pull ahead of it\n'
+elif [ "$LS_INL" = refused-live-only ]; then
+  ok "locked-scope inline cell: a live inline DEFERRAL_REQUEST naming a locked id is refused at its own line; one superseded by a later same-ID RESOLVED line and one under a header dated before the answer are not"
+else
+  bad "locked-scope inline cell: got '${LS_INL:-no verdict}' -- an inline **[ID]** Status: DEFERRAL_REQUEST is an entry (last line per ID wins, timestamp from its enclosing ## header): the live one must be refused, the superseded and the pre-answer ones must not"
+fi
 
 # =============================================================================
 # THE CLI CELLS (cells.decl): each subject run as a PROGRAM once per distinct CLI outcome, each compared with the

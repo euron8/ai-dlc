@@ -668,6 +668,34 @@ f="$(mkcase gl-inf)"
   gl_e "[core] 16" "[S410 gate — 16, G2 loaded extension:x 16]"
   gl_e "[core] 14" "[S410 gate — 14, no gate records it]"; } > "$f"
 
+# ---- INLINE ENTRIES: `**[ID]** Status: <TOKEN>` read with the vocabulary validator's rule ----
+# X1 closes failing Check 32 inside a non-terminal `##` entry (a terminal FAIL only when the inline
+# line is an entry); X2 names it under RESOLVED then OPEN (last line wins: no FAIL); X3 carries
+# suppression fields in its span and X5 a SUPPRESSED token (both malformed: a suppression is a `##`
+# entry); X4 is an inline OVERRIDDEN beside a `##` OVERRIDDEN, and only the `##` one is a waiver row.
+f="$(mkcase inline)"
+cat > "$f" <<EOF
+## [S500] [Lead] - ${A0} — decision log
+**Status:** DECIDED_AUTONOMOUSLY
+
+**[X1]** Status: RESOLVED — the gate blocked on Check 32 and this closed it.
+
+**[X2]** Status: RESOLVED — Check 32 waved through.
+**[X2]** Status: OPEN — reopened, Check 32 still under review.
+
+**[X3]** Status: OPEN — tracked here.
+**Suppresses:** [core] 32 — inline attempt
+**Expires after:** 1 gates
+
+**[X5]** Status: SUPPRESSED — no fields.
+
+## [S501] [Lead] - ${A0} — an override
+**Status:** OVERRIDDEN
+**Operator authorization:** ${A0} | "Override, proceed"
+
+**[X4]** Status: OVERRIDDEN — a note.
+EOF
+
 # ---- baseline files --------------------------------------------------------
 printf 'TERMINAL:##[S400][Lead]-%s—gateBLOCKED\n' "$A0" > "$WORK/baseline-good.txt"
 printf 'TERMINAL:##[S400][Lead]-%s—gateBLOCKED\nEXPIRED:16\n' "$A0" > "$WORK/baseline-stale.txt"
