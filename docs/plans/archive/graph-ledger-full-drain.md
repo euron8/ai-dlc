@@ -20533,3 +20533,37 @@ Owners: A `ai-dlc-f9`, B `ai-dlc-bc`, C `ai-dlc-3b`, D `ai-dlc-6a`, E `ai-dlc-88
   - New live this batch: BL-1293 (the subject join cannot see the lead's own writes to the spec kernel or to subject files).
   - PENDING 2: the two S325 candidates await graph's pull and close.
 
+**BATCH 278 — CLOSED.** Lead `ai-dlc-80`. Scope (operator's): ONLY graph's upstream push candidates; RULE-B stays left to graph by action 1r.
+
+1 merge (`git log --first-parent --format='%h %s' 6fdf32dd3..7b13d0f99`), plus this close's records commit. The landing was verified by tree: the origin/main tree `0d5c104` equals the pushed tree, with the previous main tree reading DIFF as the control; the squash message carries the PC id once and the trailer once, an impossible id 0.
+- **What the batch delivered, in plain words (version = PR -> merge sha):**
+  - 0.1324.0 = #1756 -> `7b13d0f99`: a consumer pull whose adjudication loop runs `pull.sh merge`, then a direct `readopt-override.sh --stamp`, then the `pull.sh apply` retry is no longer refused `apply-pull-writes-moved` with a remedy that re-fires the HARD row the stamp resolved. The apply-mode refusal now applies only after an `apply.sh` ran since the snapshot; the first apply that runs `apply.sh` absorbs each moved recorded path with `NOTE pull-writes-absorbed` and a row deliver discloses. Fixture arm `rws-retry` in `reconcile-pull-driver`; its J3 row ratcheted 955 -> 1012 by the lead (BL-1294; discharges `PC-S325-READOPT-STAMP-MOVES-PULL-WRITES-RECORD-AND-THE-REFUSAL-REMEDY-DEAD-ENDS`).
+- **Graph's pull before this batch:** graph pulled 0.1321.0 -> 0.1323.0 on its sprint branch (graph `890f2a5cb`, #1417) and closed both S325 candidates batch 277 parked, by hand as the closer's `NAMED-UPSTREAM` rows prescribe (archive count 2 each, live 0 each, `ADOPTED UPSTREAM (v0.1322.0)` / `(v0.1323.0)`). The operator asked whether that pull failed to close a candidate; graph-f2 answered, under an operator grant to message it, that none failed. That grant was for that one question.
+- **Owners:** RW ai-dlc-4d (contract adversary 1 BLOCKER + 4 DEFECTs folded before build; tip adversary 0/0). ai-dlc-62 and ai-dlc-6c were reserve with no cluster. All three stated CLOSABLE; ai-dlc-4d after content-checked cleanup.
+- **Standing rulings added:** none.
+- **Lead deviations:**
+  - The lead's integration script died at a `grep | head` SIGPIPE under `pipefail`; the worktree was restored to the unit sha and the script re-run. The rotation left 4 trailing blank lines in `docs/backlog.md`, trimmed so it is byte-identical to base.
+  - No roll call was run while ai-dlc-4d's build was active (about 03:20 to 04:15); by `docs/roll-call.md` one was owed and missed.
+  - The `invocations.decl` header line credits `seed-verdict-store.sh` for 1012; the figure came from the hermetic-run J3 judge line in the owner's pregate. NOTE.
+- **NET:** over `6fdf32dd3..7b13d0f99`, filed 1 (BL-1294), closed 1 (BL-1294, filed and archived inside the batch), NET 0; live 36 -> 36, archive 1218 -> 1219 (control: must-miss `BL-99999` 0). NET is 0 because the batch's one candidate needed a new entry to carry it.
+- **Action 5:** 0 live `verify: sh` receipts at both `6fdf32dd3` and `7b13d0f99` (36 entries each), so there is no incidental close.
+- **Derive block on `7b13d0f99`**, the six runnable fences one script each, no fence refused:
+  - `docs/backlog.md` 36 headings, `docs/backlog.archive.md` 1219. Receipt histogram: 36 HAND-REVIEW.
+  - Qualifying refs 22. Filings ahead of main 1 (READOPT). Uncommitted filings 0.
+  - Live ledger 2, archived 483, TERMINAL 311. Cited 1 (READOPT); unfiled 1 (RULE-B, left to graph by action 1r).
+  - Discharged and still live 1 (READOPT), overlap 0, discharged corrected 1. In flight 0. Untouched 1 (RULE-B). Discharged but unnamed 0.
+  - Worklist 0 (control: 502 archive lines cite a PC id).
+  - Delivery gap: RULE-B UNNAMED; READOPT 0.1324.0; both impossible controls UNNAMED.
+  - Controls: assertion 0; floor 1, live 2; main ledger headings 52, main live ids 3; presence controls 1 each (7), impossible 0; S316 control 1, impossible 0.
+- **Action 7:** graph's sprint branch `ai-dlc/carry-over/base-coinbase-offramp` (local and `origin/`) stamps 0.1323.0 / `6fdf32dd` on all four fields; `main` stamps 0.1311.0 / `fe7ca65a`. VERSION 0.1324.0, so 1 release behind on the sprint branch (control: 13 from `fe7ca65a`). Engines changed `6fdf32dd..origin/main` under `core/skills/ai-dlc-update/`: `SKILL.md`, `reconcile/detector-rows.md`, `reconcile/pull.sh` (machinery under the update skill: self-updated at step 2 and live from step 3 unless DEFERred, `.claude/rules/consumer-boundary.md`, so the delivering pull's apply runs the fixed `pl_writes_check`). `git diff --raw 6fdf32dd..origin/main -- core/` 5 rows, 0 with equal blobs, so mode-only 0 (a seeded equal-blob mode-change row reads 1). PENDING 1 (READOPT). No runbook (7b).
+- **Action 7a:** old (`6fdf32dd`) vs new (`7b13d0f99`) `pull.sh`, `cmp -s` DIFFER, on fresh `file://` clones of the sprint branch with `origin` removed: `gate` rc 0/0, stdout SAME raw and normalized; `dry-run` rc 0/0, DIFFER raw and with `PULL run=` normalized, SAME with path, run id and `key=` normalized (the key hashes `reconcile/` bytes by construction; region, verify.out, report and decisions all `cmp` SAME). Null. Limit: the fix acts only on an `apply` retry after merge and stamp, which gate and dry-run never reach.
+- **Closer check:** graph's INSTALLED `ledger-reverify.sh` from a `file://` clone of the sprint branch (stamp 0.1323.0 / `6fdf32dd`), base `6fdf32dd`, theirs `7b13d0f99`: rc 0, 11 rows (STILL-LIVE 7, NAMED-UPSTREAM 1, NAMED-UPSTREAM-AMBIGUOUS 1, RECEIPTS-UNDECIDED 1, HAND-REVIEW 1); READOPT is one NAMED-UPSTREAM row with its full slug naming `7b13d0f99` (plus its `verify: manual` HAND-REVIEW row); impossible `PC-S999-ZZ-IMPOSSIBLE-Q7` 0; RULE-B only as the short-prefix AMBIGUOUS row. READOPT is parked awaiting graph's close (action 1r).
+- **Owed, as facts** (`sprint 325 closed` read 0 at batch 278's opening and at this close, controls 324 = 1, 999 = 0; each entry's latest paragraph is the authority):
+  - BL-972: the outcome reading of its 0.1295.0 hook (lead ruling KEEP).
+  - BL-1187, BL-1189 item 1, BL-1190 item (2), BL-1265: their outcome readings. BL-1190 item 7e: `SKILL.md` bytes per update session and on-need reads per pull.
+  - BL-819: item 6b's handoff outcome and item 7's re-take. BL-974: the clause-2 reading on a sprint whose requirements and architecture rounds run 0.1311.0 or later. BL-1276 item 4: the five held-stale fixtures' seconds per consumer push.
+  - BL-508 (s325); BL-809, BL-812 and BL-839 on a sprint that exercises them; BL-1005 and BL-1175 per their latest paragraphs. BL-806 is blocked on its false-positive set; BL-845 and BL-847's smoke leg is consumer-bound.
+  - BL-1284 item 4: re-time the next release that edits `ledger-reverify.sh` against its baseline table.
+  - BL-1288, BL-1289, BL-1290 (PARTIAL, stamped v0.1323.0, no item open) and BL-1293, all live.
+  - PENDING 1: READOPT awaits graph's pull and close.
+

@@ -4128,3 +4128,27 @@ Related: BL-1292 (the Render write arm, whose ledger this gap feeds). BL-868: ze
 Provenance: batch 277 close, lead ai-dlc-07; diagnosis by ai-dlc-27 (reserve); id allocated by the lead.
 
 verify: manual
+
+
+
+
+## BL-1296 — a beat run under a non-default `AI_DLC_MAX_WAIT_BEATS` wipes every other join's counters
+
+**DEFECT.** Filed 2026-12-02 (batch 279 close), found by the RULE29 owner ai-dlc-3b's fold hand; filed, not built, because the operator scoped batch 279 to graph's upstream push candidates and this defect sits outside that release's files. OPEN. Owner: `core/scripts/wait-for-deliverable.sh`.
+
+Goal: a beat's bound applies to its own join only. One done condition: a default-bound teammate join's counter survives an own-job beat run with `AI_DLC_MAX_WAIT_BEATS=12` in the same counter directory, and that own-job beat reads DELIVERED on an rc file already written.
+
+Defect: the bound-change reset (`core/scripts/wait-for-deliverable.sh:2819-2825`) compares the recorded `.bound` with this invocation's `MAX_BEATS` (`:497`, read from the environment for every mode). On any difference it deletes every counter and `.since` sidecar under the counter directory, keeping only `.lease-*`. The header above it (`:2810-2818`) scopes the reset to a retune across a pull. A per-invocation override also flips `.bound`, so every beat that alternates bounds wipes all live joins: the joins never exhaust, and a re-armed own-job beat re-captures its epoch and misses an rc file written before it. Lines read on `1124b8b36`.
+
+Evidence (hand probe, run once, not committed; quantum 3 s, fresh `AI_DLC_PROJECT_ROOT`): `WAITING a.md beat 2/6`; `WAITING rcB beat 1/12` (rcB then written); `WAITING a.md beat 1/6` (counter reset); `WAITING rcB beat 1/12` (not DELIVERED). Control at the default bound: `c.md beat 2/6`, then `DELIVERED rcD`. Probe: `/private/tmp/claude-501/-Users-n8-git-ai-dlc/c8c4410c-bc26-4df1-a4bc-d54acee458cd/scratchpad/fold-wipe.sh` (not tracked). Rule 29 (0.1325.0) keeps the default bound for the own-job beat for this reason.
+
+Work list:
+
+1. Scope the reset to the join: store the bound per counter (beside `.since`), or reset only on a change of the DEFAULT bound.
+2. Fixture arm in `wait-stale-deliverable`: two joins at different bounds in one counter directory; neither resets the other, and the own-job beat delivers on a pre-written rc.
+
+Related: BL-538 (the lead's turn cost under an armed join; a different goal). BL-868: zero tests depend on load.
+
+Provenance: batch 279 close, lead ai-dlc-ba; found by ai-dlc-3b's fold hand during cluster RULE29; id allocated by the lead.
+
+verify: manual

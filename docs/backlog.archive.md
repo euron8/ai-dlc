@@ -52121,7 +52121,7 @@ Provenance: batch 278, cluster RW, lead ai-dlc-80; id allocated by the lead.
 verify: manual
 ## BL-1295 — Rule 29 names no join for a backgrounded `Bash` call and never tells the lead to end its turn
 
-**DEFECT.** Filed 2026-12-02 (batch 279, cluster RULE29), from a consumer push candidate (graph, S325 planning gate). Owner: `core/skills/ai-dlc/rule-bodies/rule-29.md`, `core/fixtures/process-rule-pins/run.sh`.
+**DEFECT.** Filed 2026-12-02 (batch 279, cluster RULE29), from the consumer's filing PC-S325-RULE29-BACKGROUND-BASH-JOIN-UNSPECIFIED (graph, S325 planning gate, installed 0.1324.0). Owner: `core/skills/ai-dlc/rule-bodies/rule-29.md`, `core/fixtures/process-rule-pins/run.sh`.
 
 Goal: a lead that backgrounds a long `Bash` call joins it by ending its turn on the completion notification, never by polling inside a turn. One done condition: `rule-29.md` names the join for every backgrounded-`Bash` shape (a self-terminating engine program in `ai-dlc-continue.sh`'s `bounded_cmd` set; any other long command), prohibits turn-loop polling, says a `Monitor` is not a join, and `process-rule-pins` fails when the old two-line paragraph is restored.
 
