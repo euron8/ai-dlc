@@ -355,12 +355,7 @@ Test IDs cell, `status-not-review` for a story whose status at the frozen SHA
 is not `review`, `status-yaml-mismatch` for a story whose status disagrees
 with its row in the implementation view of sprint-status.yaml, `status-missing`
 for a committed story with no status, `story-untracked` for a story file not
-committed at the frozen SHA, `full-collection-missing` and
-`dependency-setup-missing` for a story with no column-0 `Full-collection run:`
-or `Dependency setup:` line, `full-collection-none` for a `none` whose
-`<base>..<frozen-sha>` diff is not record-only, printing the changed-path count
-and the first non-record path, and `dependency-setup-none` for a `none` with no
-reason, `dar-missing` for a story whose `## Dev Agent Record` is absent or holds only
+committed at the frozen SHA, `dar-missing` for a story whose `## Dev Agent Record` is absent or holds only
 template placeholders at the frozen SHA (the dev writes it in the story file, dev.md step 8; for a
 story the lead executed, the lead writes a one-line DAR carrying `lead (self-executed`, which
 `validate-mandatory-rules.sh` Check 6 fails unless `docs/escalations/pending.md` has a
@@ -666,8 +661,8 @@ Each shard gets the go-signal
 Part QAs read their part, score the part-local checklist items and replay the
 mutation-REDs and null-impl REDs anchored in their part, each in its own
 detached worktree at that SHA; they run no suite. In that worktree a part QA
-first runs the project's canonical dependency setup (the setup the dev's QA
-Handoff Evidence records, or the story's documented setup) and confirms the
+first runs the project's canonical dependency setup (the story's documented
+setup) and confirms the
 canonical run of the anchor's test is GREEN there before any mutation. An AC
 whose replay cannot reach a GREEN baseline in the part's worktree is handed to
 the first cross QA, listed under the part shard's findings with its reason, rather

@@ -26,11 +26,6 @@
 #   cmd     a capture whose first line is `mutation-red replay` and whose `$ ` line comes later renders
 #           `mutation-red replay`, (a)'s reader, not the first `$ ` line
 #   d3      the full-collection capture renders its LAST count line; the RED capture's `1 failed` renders none
-#   cnt     `Full-collection run: <capture>, counts: capture-heads block` with a fresh block: no full-collection-none
-#   cntnb   the same value with no block: REFUSED full-collection-none
-#   cntpl   the capture path alone with a fresh block: REFUSED full-collection-none
-#   rp      `Full-collection run: <replay capture>, counts: capture-heads block` with a fresh block, on a
-#           range touching a test: the render gives the replay capture no count, REFUSED full-collection-none
 #   trim    a capture whose `$ ` line carries trailing blanks: the rendered command is trimmed, and
 #           --check on the render pasted with trailing blanks stripped (as an editor saves it) exits 0
 # 0 = every cell answered as above. 1 = a cell did not (one `FAIL <cell>` line each). 9 = the receipt could not run.
@@ -94,14 +89,10 @@ cp "$W/stories/s-ok.md" "$W/stories/s-stale.md"; cp "$W/stories/s-ok.md" "$W/sto
 { hdr "R7"; printf 'Full-collection run: `pytest -q` from the root, 1 passed.\n\nRun: `test-results/r7.txt`.\n'; } > "$W/stories/s-r7.md"
 { hdr "R8"; printf 'Full-collection run: `pytest -q` from the root, 1 passed.\n'; } > "$W/stories/s-r8.md"
 { hdr "None"; printf 'Full-collection run: `pytest -q` from the root, 1 passed.\n'; } > "$W/stories/s-none.md"
-{ hdr "Cnt"; printf 'Full-collection run: `test-results/full.txt`, counts: capture-heads block\n'; } > "$W/stories/s-cnt.md"
-cp "$W/stories/s-cnt.md" "$W/stories/s-cntnb.md"
-{ hdr "CntPl"; printf 'Full-collection run: `test-results/full.txt`\n'; } > "$W/stories/s-cntpl.md"
-{ hdr "Rp"; printf 'Full-collection run: `test-results/red.txt`, counts: capture-heads block\n'; } > "$W/stories/s-rp.md"
 { hdr "Trim"; printf 'Full-collection run: `pytest -q` from the root, 1 passed.\n\nRun: `test-results/trim.txt`.\n'; } > "$W/stories/s-trim.md"
 gw "$W" add -A && gw "$W" add -f test-results && gw "$W" commit -qm x || exit 9
 X="$(gw "$W" rev-parse HEAD)"
-for s in s-ok s-r7 s-cnt s-cntpl s-rp s-trim; do
+for s in s-ok s-r7 s-trim; do
   b="$(blk "$s.md")" && [ -n "$b" ] || { echo "REFUSED: the render printed nothing for $s" >&2; exit 9; }
   # s-trim is pasted as an editor saves it, trailing blanks stripped.
   [ "$s" != s-trim ] || b="$(sed 's/[[:space:]]*$//' <<<"$b")"
@@ -193,16 +184,6 @@ o2="$(he_run "$HE" -C "$W" --list-captures stories/s-r7.md "$T" 2>/dev/null | tr
 ! want esc || { ran esc; [ "$(line esc.txt)" = "- \`test-results/esc.txt\` — head \`$B\` — \`\` \$ echo \`date\` done \`\`" ] || fail esc "want a double-backtick span; got [$(line esc.txt)]"; }
 ! want cmd || { ran cmd; [ "$(line cmdfirst.txt)" = "- \`test-results/cmdfirst.txt\` — head \`$B\` — \`mutation-red replay\`" ] || fail cmd "want the (a)-arm command line; got [$(line cmdfirst.txt)]"; }
 ! want d3 || { ran d3; [ "$(line full.txt)" = "- \`test-results/full.txt\` — head \`$B\` — \`\$ pytest -q\` — \`3 passed, 1 skipped in 0.20s\`" ] || fail d3 "want the last count line on full.txt only; got [$(line full.txt)]"; }
-fcn() { grep -c '^REFUSED full-collection-none ' <<<"$1"; }
-if want cnt; then ran cnt; o="$(hof s-cnt.md)"; n="$(fcn "$o")" || n=0
-{ [ "$n" = 0 ] && [ -z "$(dar <<<"$o")" ]; } || fail cnt "want no full-collection-none and no dar-heads line; got $n [$(dar <<<"$o")]"; fi
-if want cntnb; then ran cntnb; o="$(hof s-cntnb.md)"; n="$(fcn "$o")" || n=0
-[ "$n" = 1 ] || fail cntnb "want REFUSED full-collection-none with no block; got $n"; fi
-if want cntpl; then ran cntpl; o="$(hof s-cntpl.md)"; n="$(fcn "$o")" || n=0
-[ "$n" = 1 ] || fail cntpl "want REFUSED full-collection-none for a bare capture path; got $n"; fi
-# rp: the block is fresh (no dar-heads line), so the refusal is the replay capture's missing count.
-if want rp; then ran rp; o="$(hof s-rp.md)"; n="$(fcn "$o")" || n=0
-{ [ "$n" = 1 ] && [ -z "$(dar <<<"$o")" ]; } || fail rp "want REFUSED full-collection-none and no dar-heads line for a replay capture; got $n [$(dar <<<"$o")]"; fi
 # trim: the seed really carries the blanks, the render drops them, the pasted render checks 0.
 if want trim; then ran trim; tl="$(grep -c '^\$ pytest -q tests   $' "$W/test-results/trim.txt")" || tl=0
 rt="$(blk s-trim.md | grep -F -- '- `test-results/trim.txt` — ')"

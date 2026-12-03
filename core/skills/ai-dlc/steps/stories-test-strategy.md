@@ -300,7 +300,7 @@ The simulation of a request kind runs and its response is recorded before the fi
 **A canonical run the requirement makes unmakeable is waived at planning.**
 A story whose own requirement leaves no canonical full collection to run carries a `## Canonical-run waivers` section from planning, one line per waiving AC: `- **<AC-id>** waives the canonical run: <reason>`.
 Write it before §4 stamps story provenance: `stamp-story-provenance.sh` hashes the story body, and an entry written once implementation starts is not in the story at the base the gates read it at.
-The dev then writes `Full-collection run: none, <AC-id> waives it` and QA `Canonical run: none, <AC-id> waives it`; `record-only-diff.sh waiver` accepts either only when the story at that base carries the entry.
+QA then writes `Canonical run: none, <AC-id> waives it`; `record-only-diff.sh waiver` accepts it only when the story at that base carries the entry.
 The section is never `## Deferred ACs`, which belongs to the closer and to `deploy-validate.md` §4b.
 
 **Intensity gate for carry-over-single.** When

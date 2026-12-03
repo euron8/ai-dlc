@@ -40,8 +40,8 @@
 #   citations; a capture cited ONLY inside the block is not cited, and pasting the render changes no
 #   input the render reads.
 #
-# SMOKE MODE (BL-845) runs ONLY the smoke arms below (smoke_arms), never the status, row, heading,
-# capture or run-record arms: the row arm refuses correct stories at the gate-2 shas (MEASURED,
+# SMOKE MODE (BL-845) runs ONLY the smoke arms below (smoke_arms), never the status, row, heading
+# or capture arms: the row arm refuses correct stories at the gate-2 shas (MEASURED,
 # bookkeeping arms, below). The lead runs it at the gate-2 go-signal (the frozen sha gates 1 and 2 are dispatched on together), before QA is dispatched;
 # handoff mode runs the same function at every gate-1 handoff. It is the MECHANICAL half of
 # gate-validation.md Check 11 ("section exists and lists files", "the files exist"); the judgment
@@ -311,12 +311,6 @@
 #       commit: `WARN dar-heads-missing` (UNDECIDABLE), never a refusal. That last state is an
 #       ACQUITTAL, stated here so nobody mistakes it for coverage: a consumer that does not commit
 #       its installed engine WARNs on every story, forever.
-#       The (k) record-only exemption gains one acceptance: a `Full-collection run:` value that
-#       records no run is still accepted when it carries `counts: capture-heads block`, the block
-#       is fresh (--check 0) and the render gave a count line to a capture that value cites. A value
-#       naming only a capture path, or the phrase with no fresh block, is held to (k) as before; so is
-#       one citing only a replay capture, which the render never counts (REFUSED full-collection-none
-#       on a range that is not record-only).
 #   (q) AC-CITATION-UNRESOLVED (WARN, never a refusal, exit unchanged). POPULATION: the rows of the
 #       story's level-2 `## Strategy Test IDs` table (`| Strategy id | Case | Kind | Resolves to |`, the
 #       grammar stories-test-strategy.md's Story-Authoring Pre-Flight Checklist prescribes and
@@ -467,69 +461,6 @@
 #   conversion failure`) and the heading arm then reads nothing. The grammar is ASCII-only.
 #   The heading grammar is one awk function shared with strategy mode and arm (p): `## <heading>` followed by
 #       whitespace and any text (`## Rename Verification (dev)`) is that heading at level 2.
-#
-# HANDOFF MODE, RUN RECORD — two refusals and a LEGACY line, read from the story text the evidence
-# arms read. A LABEL is a line outside ``` / ~~~ fences that begins, at column 0 or after one `- `
-# or `* ` bullet, with the label text exactly; the rest of the line is its VALUE (it may be empty:
-# the invocation and counts may follow on the next lines, and grading them stays the reviewer's).
-# The first such line is read. `**Full-collection run:**`, `Full-collection run, working
-# directory ...` and a `### Full-collection run` heading are not the label, and refuse as missing.
-#   The grammar is INVERTED: a value is a RUN only in record-only-diff.sh's RUN-SHAPE (a none form or
-#   pointer word first is never one; then an invocation naming a runner, or a `<n> passed|failed`
-#   count; an empty value continues onto the next line or fenced block), and a dependency setup
-#   only in its SETUP-SHAPE; every other
-#   value is a NO-RUN CLAIM however it is spelled (`none, <reason>`, `N/A`, `TBD`, `skipped`,
-#   `deferred to QA`, `see dev report`, empty).
-#   (k) FULL-COLLECTION. No `Full-collection run:` label: refused `full-collection-missing`. A no-run
-#       claim is the record-only exemption: accepted only when `record-only-diff.sh paths <story>
-#       <base> <frozen>` exits 0, else refused `full-collection-none` printing the helper's
-#       changed-path count and first non-record path; a bare `none` is refused whatever the diff.
-#       Before that exemption, `record-only-diff.sh waiver -C <repo> <story> <base> <value>` is asked
-#       with the gate-1 <base> (never <frozen>): exit 0 (`none, <AC-id> waives it` and the story at
-#       <base> carries that `## Canonical-run waivers` entry) accepts, 1 falls through to the exemption,
-#       any other exit refuses `full-collection-none` naming the waiver error. That is this arm's only
-#       waiver site: (l) shares the exemption and has none. A no-test invocation (NO-TEST-RUN,
-#       `--collect-only`/`--co`) is a no-run claim, decided before the (o) capture-heads count route.
-#       The value is decided by ONE call, `record-only-diff.sh run-gate <value> [<conventions>]` (its RUN-GATE
-#       header: RUN-SHAPE, NO-TEST-RUN and RUN-FILTER answered together). A value ACCEPTED AS A RUN, by RUN-SHAPE or
-#       by the (o) capture-heads count route, is held to that call's RUN-FILTER verdict, the rule merge-review-shards.sh holds QA's
-#       `Canonical run:` to (its grammar is that file's header, RUN-FILTER, not restated here): a refusing filter is
-#       refused `full-collection-filtered` with run-filter's reason and the remedy (the invocation in backticks; a path,
-#       marker or wrapper run made canonical by naming it in `docs/coding-conventions.md`); an unevaluable filter, or
-#       any run-gate exit outside its table, is refused `full-collection-filtered` as unevaluable, never acquitted. A
-#       value the capture-heads count route accepts names no invocation of its own, so the command line the block
-#       renders for each counted capture is the run claim: each is read by one further `record-only-diff.sh
-#       run-filter` call with <conventions> (its `$ `, `command:`, `cmd=` or `sha=... cmd=` prefix dropped) and
-#       refused, or refused as unevaluable, as above (ev_capfilter_fc). A counted capture rendering `command (none)`
-#       has no command to read. A no-run claim keeps its route above, unfiltered.
-#       RECORDED WORKING DIRECTORY. A value RUN-GATE accepts as an unfiltered run (exit 0) whose first `working
-#       directory` or `cwd` annotation names a RELATIVE directory, backticked or a bare word carrying a `/`, is held to
-#       RUN-FILTER's WORKING DIRECTORY rule as a `cd` is: one `record-only-diff.sh run-span <value>` call reads the
-#       invocation and one `run-filter` call with <conventions> reads `cd "<dir>" && <invocation>`, so the run is
-#       accepted from the repository root (`.`, `./`) or from a conventions-declared canonical path, and is otherwise
-#       refused `full-collection-filtered` (unevaluable: refused as above) (ev_cwdfilter_fc). Not judged, the
-#       RECORDED-DIRECTORY RESIDUAL: an absolute, `~`, `<placeholder>` or `$VAR` directory (the gate cannot know the
-#       dev's worktree path), prose such as `from the worktree root` or `in <dir>`, a bare word with no `/`, a
-#       `--cwd` option (THE RELOCATION RESIDUAL), an invocation carrying its own `cd`/`pushd` (RUN-FILTER reads that one),
-#       a declared wrapper's span, which run-span reads with no conventions file, and a value the (o) capture-heads
-#       count route accepts (RUN-GATE 4), whose run claim is the capture's command line (ev_capfilter_fc reads a `cd`
-#       there) and whose recorded directory is not read.
-#       <conventions> is `$TOP/docs/coding-conventions.md` when readable, the file RUN-SHAPE receives, read from
-#       DISK at the toplevel and not as committed at <frozen>, as merge-review-shards.sh reads it for QA's run: a
-#       conventions edit left uncommitted in the worktree decides the verdict (a known gap, shared with QA's run).
-#   (l) DEPENDENCY-SETUP. No `Dependency setup:` label: refused `dependency-setup-missing`. A bare
-#       `none`: refused `dependency-setup-none`. `none, <reason>` is accepted whatever the diff
-#       (dev.md allows it: "no setup needed" is a fact about the project); every other no-run claim
-#       is held to the partition as (k) is, refused `dependency-setup-none`.
-#   LEGACY. dev.md as installed at <frozen> (`.claude/team-roles/dev.md`, then
-#       `core/team-roles/dev.md`), or, when neither is TRACKED there, the on-disk copy in the
-#       worktree (the one the dev read), that does not carry the column-0 label prescription: one
-#       `LEGACY:` stdout line and neither arm runs — the engine lands at pull step 3, the role file
-#       at the reconcile merge, and a dev writing to the installed dev.md writes no label. dev.md
-#       neither tracked nor on disk is held to both arms, with one `HELD:` line naming both paths
-#       tried: an unreadable record never acquits.
-#   MEASURED, the reference consumer's 26 distinct review-status story blobs across its refs
-#   (s317-s319): the CHANGELOG's BL-768 entry carries the per-story verdicts and the narrowing.
 #
 #   (p) DAR-MISSING (ERROR, a refusal, exit 1). Run on the story at
 #       <frozen> in the DAR pass, with its heading grammar:
@@ -859,15 +790,14 @@ he_ro_label() {
   [ -e "$1" ] || return 127
   ( . "$1" label "$2" && ro_main label "$2" )
 }
-# render_dar: sets DAR_RENDER (the block, no trailing newline) and DAR_NCOUNT (lines carrying a
-# count) for the story in $TEXT (stripped) at $FROZEN. In the current shell, never `$( )`.
+# render_dar: sets DAR_RENDER (the block, no trailing newline) for the story in $TEXT (stripped) at $FROZEN. In the current shell, never `$( )`.
 render_dar() {
   local caps p hdr rl cmd cnt fcv fcp ln
   caps="$(list_captures)"
   fcv="$(he_ro_label "$HE_SELF/record-only-diff.sh" 'Full-collection run:' <<<"$TEXT" 2>/dev/null)" || fcv=""
   fcp=""
   [ -z "$fcv" ] || fcp="$(cap_tokens 0 <<<"$fcv" | cap_resolve | awk -F'\t' '$3 != "" {print $3}')"
-  DAR_RENDER="$DAR_OPEN"; DAR_NCOUNT=0; DAR_CCMDS=""
+  DAR_RENDER="$DAR_OPEN"
   if [ -n "$caps" ]; then
     while IFS= read -r p; do
       # LC_ALL=C on every tr/grep here: BSD tr in a UTF-8 locale aborts on one non-UTF-8 byte.
@@ -886,7 +816,7 @@ render_dar() {
         cnt="$(G show "$FROZEN:$p" 2>/dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C grep -E '[0-9]+[[:space:]]+(passed|failed)([^A-Za-z]|$)' | tail -n 1)"
         cnt="${cnt#"${cnt%%[![:space:]]*}"}"; cnt="${cnt%"${cnt##*[![:space:]]}"}"
         [ -z "$rl" ] || cnt=""
-        if [ -n "$cnt" ]; then ln="$ln — $(dar_span "$cnt")"; DAR_NCOUNT=$((DAR_NCOUNT + 1)); [ -z "$cmd" ] || DAR_CCMDS="$DAR_CCMDS$cmd"$'\n'; fi
+        [ -z "$cnt" ] || ln="$ln — $(dar_span "$cnt")"
       fi
       DAR_RENDER="$DAR_RENDER"$'\n'"$ln"
     done <<<"$caps"
@@ -1229,115 +1159,6 @@ dar_legacy() {
   if [ -z "$sfirst" ]; then DL_WHY="no commit on ${FROZEN:0:12}'s history adds $STORY"; return; fi
   if G merge-base --is-ancestor "$vadd" "$sfirst" 2>/dev/null; then DL=bind
   else DL=legacy; DL_WHY="the story's first commit ${sfirst:0:12} predates ${vadd:0:12}, the commit that added --render-dar"; fi
-}
-# dar_counts_ok <value>: the (k) acceptance for a value citing the block's counts (header: (o)). A
-# no-test invocation (record-only-diff.sh NO-TEST-RUN) is refused this route first: its count is not its own. The
-# answer is the (k) site's one RUN-GATE call (EV_FC_GATE 1), made with ev_conv on the span RUN-FILTER reads.
-dar_counts_ok() {
-  [ "$EV_FC_GATE" = 1 ] && return 1
-  case "$1" in *"counts: capture-heads block"*) ;; *) return 1 ;; esac
-  [ "$DAR_STATE" = ok ] && [ "$DAR_NCOUNT" -gt 0 ]
-}
-ev_label() { # <label> -> the value of the first label line (record-only-diff.sh's label grammar); 1 when none
-  ( ro_main label "$1" ) <<<"$TEXT"
-}
-# ev_none <label> <value> <code> [<remedy>]: a value that is not a run (record-only-diff.sh RUN-SHAPE) is a
-# no-run claim, however it is spelled, and is held to the record-only partition. <remedy> is the
-# calling site's own further option, appended to the not-record-only refusal (the full-collection
-# site names the canonical-run waiver there; the shared text names none).
-ev_none() {
-  ( ro_main none-reason "$2" ) 2>/dev/null
-  if [ $? -eq 1 ]; then
-    refuse "$3 $STORY: '$1 $2' gives no reason; write 'none, <reason>' (accepted only on a record-only diff) or the run itself"; return
-  fi
-  ro_out="$( ( ro_main paths -C "$REPO" "$STORY" "$BASE" "$FROZEN" ) 2>&1)" \
-    || refuse "$3 $STORY: '$1 ${2:-<empty>}' records no run (no backticked invocation, \`\$ \` line or count), so it claims the record-only exemption, and range ${BASE:0:12}..${FROZEN:0:12} is not record-only (${ro_out}); run it and record the invocation and counts${4:-}"
-}
-# ev_none_fc <value>: the full-collection site's no-run claim (header: (k)). The canonical-run waiver is asked
-# here, at THIS site only (Dependency setup shares ev_none and has no waiver), with the gate-1 base the lead
-# passed, never <frozen>: 0 accepts, 1 falls through to ev_none's record-only exemption, any other exit refuses.
-ev_none_fc() {
-  EV_FC_NONE=1
-  wv_out="$( ( ro_main waiver -C "$REPO" "$STORY" "$BASE" "$1" ) 2>&1)"; wv_rc=$?
-  case "$wv_rc" in
-    0) ;;
-    1) ev_none 'Full-collection run:' "$1" full-collection-none "; or, when the story at the base ${BASE:0:12} carries a '## Canonical-run waivers' entry '- **<AC-id>** waives the canonical run: <reason>' (written at planning), write 'Full-collection run: none, <AC-id> waives it'" ;;
-    *) refuse "full-collection-none $STORY: 'Full-collection run: $1' names a canonical-run waiver that cannot be read at the base ${BASE:0:12} (record-only-diff.sh waiver exit $wv_rc: ${wv_out}); run the full collection and record the invocation and counts" ;;
-  esac
-}
-# ev_filter_fc <value> <verdict> <text>: a full-collection value accepted as a run (run-shape, or the dar_counts_ok
-# capture-cite route) is held to RUN-FILTER's verdict from the (k) site's RUN-GATE call (header: (k)): <verdict> 0
-# accepts, 1 refuses with run-filter's reason <text>, any other refuses as unevaluable (fail closed).
-ev_filter_fc() {
-  ef_cv="${ev_conv:-no docs/coding-conventions.md at $TOP}"
-  ef_fix="; put the invocation in backticks and run the canonical full collection (repo root, no -k, --deselect, file or node-id argument), or, to make a path, marker or wrapper run canonical, name it as a backticked \`pytest\` invocation (or a wrapper declaration \`<program> <options> -- <pytest args>\`) in docs/coding-conventions.md"
-  case "$2" in
-    0) ;;
-    1) refuse "full-collection-filtered $STORY: 'Full-collection run: $1' ${3} (record-only-diff.sh run-gate, RUN-FILTER, conventions: ${ef_cv})${ef_fix}" ;;
-    *) refuse "full-collection-filtered $STORY: 'Full-collection run: $1' cannot be evaluated by record-only-diff.sh run-gate (${3}; conventions: ${ef_cv}), and an unevaluable filter never acquits${ef_fix}" ;;
-  esac
-}
-# ev_capfilter_fc <value>: on the capture-cite route (dar_counts_ok), the command line the block renders for each
-# counted capture is a run claim of its own (header: (k)), read by record-only-diff.sh run-filter with ev_conv as the
-# value is: 0 accepts, 1 refuses with its reason, any other refuses as unevaluable. A counted capture whose command
-# renders `command (none)` carries no command to read.
-ev_capfilter_fc() {
-  local cf_c cf_o cf_rc
-  while IFS= read -r cf_c; do
-    [ -n "$cf_c" ] || continue
-    case "$cf_c" in
-      '$ '*) cf_c="${cf_c#\$ }" ;;
-      'sha='*) cf_c="${cf_c#*cmd=}" ;;
-      'cmd='*) cf_c="${cf_c#cmd=}" ;;
-      *) cf_c="${cf_c#\# }"; cf_c="${cf_c#command:}"; cf_c="${cf_c#"${cf_c%%[![:space:]]*}"}" ;;
-    esac
-    cf_o="$( ( ro_main run-filter "\$ $cf_c" ${ev_conv:+"$ev_conv"} ) )"; cf_rc=$?
-    case "$cf_rc" in
-      0) ;;
-      1) ev_filter_fc "$1" 1 "cites a capture whose command \`$cf_c\` $cf_o" ;;
-      *) ev_filter_fc "$1" 2 "the cited capture's command \`$cf_c\`: run-filter exit $cf_rc, $cf_o" ;;
-    esac
-  done <<<"$DAR_CCMDS"
-}
-# ev_cwdfilter_fc <value>: a value RUN-GATE accepts as an unfiltered run (exit 0) whose `working directory` or `cwd`
-# annotation names a RELATIVE directory (header: (k), RECORDED WORKING DIRECTORY) is read by record-only-diff.sh
-# run-filter, with ev_conv, as `cd "<dir>" && <the run-span invocation>`: 0 accepts, 1 refuses with its reason, any
-# other refuses as unevaluable. Not judged: no annotation, an absolute, `~`, `<placeholder>` or `$VAR` directory, `.`
-# or `./`, a bare (unbackticked) word with no `/`, a `--cwd` option, and an invocation carrying its own `cd`/`pushd`.
-ev_cwdfilter_fc() {
-  local cw cw_bt cw_d cw_sp cw_o cw_rc EV_TAB=$'\t'
-  # No start for a value naming neither label (the awk below matches only these, in any case).
-  case "$1" in
-    *[Cc][Ww][Dd]*|*[Ww][Oo][Rr][Kk][Ii][Nn][Gg]' '[Dd][Ii][Rr][Ee][Cc][Tt][Oo][Rr][Yy]*) ;;
-    *) return 0 ;;
-  esac
-  cw="$(awk '{
-    s = $0; l = tolower($0)
-    while (match(l, /(working directory|cwd)[ :=]*/)) {
-      p = (RSTART > 1) ? substr(l, RSTART - 1, 1) : ""
-      r = substr(s, RSTART + RLENGTH); s = r; l = substr(l, RSTART + RLENGTH)
-      if (p ~ /[-a-z0-9_]/) continue
-      if (substr(r, 1, 1) == "`") { e = index(substr(r, 2), "`"); if (e > 0) print "1\t" substr(r, 2, e - 1); exit }
-      if (match(r, /^[^ ,;()`]+/)) print "0\t" substr(r, 1, RLENGTH)
-      exit
-    }
-  }' <<<"$1")"
-  [ -n "$cw" ] || return 0
-  cw_bt="${cw%%"$EV_TAB"*}"; cw_d="${cw#*"$EV_TAB"}"
-  case "$cw_d" in ''|/*|'~'*|'<'*|'$'*|.|./) return 0 ;; esac
-  [ "$cw_bt" = 1 ] || case "$cw_d" in */*) ;; *) return 0 ;; esac
-  cw_sp="$( ( ro_main run-span "$1" ) )"; cw_rc=$?
-  if [ "$cw_rc" -ne 0 ] || [ -z "$cw_sp" ]; then
-    ev_filter_fc "$1" 2 "records working directory \`$cw_d\`, and record-only-diff.sh run-span read no invocation to hold to it (exit $cw_rc)"
-    return 0
-  fi
-  ! grep -qE '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]' <<<"$cw_sp" || return 0
-  cw_o="$( ( ro_main run-filter "\`cd \"$cw_d\" && $cw_sp\`" ${ev_conv:+"$ev_conv"} ) )"; cw_rc=$?
-  case "$cw_rc" in
-    0) ;;
-    1) ev_filter_fc "$1" 1 "records working directory \`$cw_d\`, and run there (\`cd \"$cw_d\" && $cw_sp\`) it $cw_o" ;;
-    *) ev_filter_fc "$1" 2 "records working directory \`$cw_d\`: run-filter exit $cw_rc on \`cd \"$cw_d\" && $cw_sp\`, $cw_o" ;;
-  esac
 }
 # ------------------------------------------------------------------------- bookkeeping
 # Every bookkeeping arm reads <frozen> through git, never the working tree and never the disk
@@ -1802,16 +1623,13 @@ case "$TEXT" in *"Strategy Test IDs"*)
   fi ;;
 esac
 
-# ------------------------------------------------------------------------- run record
-# (k) FULL-COLLECTION and (l) DEPENDENCY-SETUP (header: HANDOFF MODE, RUN RECORD). The record-only
-# partition and the none-reason grammar are record-only-diff.sh's, beside this script; neither is
-# restated here.
-EV_SENTINEL='column-0 `Full-collection run:`'
+# ------------------------------------------------------------------------- DAR pass
+# The render reads the `Full-collection run:` value through record-only-diff.sh's LABEL grammar (he_ro_label),
+# beside this script; neither is restated here.
 RO="$HE_SELF/record-only-diff.sh"
 # A refusal an arm above already printed outranks the missing sibling: exit 1, never the 2 callers read as "nothing checked".
 [ -f "$RO" ] || { echo "$ME: UNEVALUABLE — record-only-diff.sh is not beside this script at $HE_SELF" >&2; [ "$refused" -eq 1 ] && exit 1; exit 2; }
-# Sourced ONCE, with no bash start: its source guard returns after defining ro_main, and every question below is
-# `( ro_main <mode> ... )`, which answers as `bash "$RO" <mode> ...` does (stdout, stderr and exit status).
+# A copy whose source guard defines no ro_main would render no count: refused here, never read as a story with none.
 # shellcheck source=/dev/null
 . "$RO" ro-source && declare -F ro_main >/dev/null \
   || { echo "$ME: UNEVALUABLE — record-only-diff.sh at $HE_SELF defines no ro_main when sourced" >&2; [ "$refused" -eq 1 ] && exit 1; exit 2; }
@@ -1825,59 +1643,6 @@ case "$DAR_STATE" in
     else warn "dar-heads-missing $STORY: no capture-heads block, not refused ($DL: $DL_WHY)"; fi ;;
   *) refuse "$DAR_MSG" ;;
 esac
-ev_dev=""; ev_txt=""; ev_rd=0
-for ev_p in .claude/team-roles/dev.md core/team-roles/dev.md; do
-  if tracked "$FROZEN" "$ev_p"; then ev_dev="$ev_p at ${FROZEN:0:12}"; ev_txt="$(G show "$FROZEN:$ev_p" 2>/dev/null)"; ev_rd=1; break; fi
-done
-# Not tracked at <frozen> (a consumer that does not commit .claude/team-roles/): the dev read the
-# ON-DISK installed copy in this worktree, so that copy decides.
-if [ "$ev_rd" = 0 ]; then
-  for ev_p in .claude/team-roles/dev.md core/team-roles/dev.md; do
-    if [ -r "$TOP/$ev_p" ]; then ev_dev="$TOP/$ev_p (on disk, untracked at ${FROZEN:0:12})"; ev_txt="$(cat "$TOP/$ev_p")"; ev_rd=1; break; fi
-  done
-fi
-[ "$ev_rd" = 1 ] || printf 'HELD: full-collection and dependency-setup lines checked: dev.md is neither tracked at %s nor on disk at %s (either layout); an unreadable role file never acquits\n' "${FROZEN:0:12}:.claude/team-roles/dev.md" "$TOP/.claude/team-roles/dev.md"
-if [ "$ev_rd" = 1 ] && ! grep -qF -- "$EV_SENTINEL" <<<"$ev_txt"; then
-  printf 'LEGACY: full-collection and dependency-setup lines not checked: %s prescribes no %s label\n' "$ev_dev" "$EV_SENTINEL"
-else
-  # The project's conventions at the toplevel, as merge-review-shards.sh passes them to run-shape for QA's canonical run.
-  ev_conv=""; [ ! -r "$TOP/docs/coding-conventions.md" ] || ev_conv="$TOP/docs/coding-conventions.md"
-  fc="$(ev_label 'Full-collection run:')"; fc_rc=$?
-  if [ "$fc_rc" -ne 0 ]; then
-    refuse "full-collection-missing $STORY: no 'Full-collection run:' line at ${FROZEN:0:12}; write one at column 0 with the canonical run's invocation, working directory and counts, or 'Full-collection run: none, <reason>' when the story's diff is record-only"
-  else
-    # ONE record-only-diff.sh call decides the value: RUN-GATE (its header) answers run-shape, NO-TEST-RUN and
-    # RUN-FILTER, each with ev_conv. 0/3/2: a run, its filter passing, refusing, or unevaluable.
-    fc_gv="$( ( ro_main run-gate "$fc" ${ev_conv:+"$ev_conv"} ) )"; EV_FC_GATE=$?
-    case "$EV_FC_GATE" in
-      0) ev_cwdfilter_fc "$fc" ;;
-      3) ev_filter_fc "$fc" 1 "$fc_gv" ;;
-      1|4|5|6)
-        # Not a run. A value citing the full-collection capture plus `counts: capture-heads block` is a run when
-        # the block is fresh and rendered that capture's count (header: (o)). A no-test invocation
-        # (record-only-diff.sh NO-TEST-RUN, `--collect-only`; RUN-GATE 1) is decided BEFORE that route, inside
-        # dar_counts_ok, so it cannot borrow an unrelated capture's count. A value it accepts is a run,
-        # held to RUN-FILTER's verdict (RUN-GATE 4/5/6) as a run-shape value is; a no-run claim (ev_none_fc) is not.
-        EV_FC_NONE=0
-        dar_counts_ok "$fc" || ev_none_fc "$fc"
-        [ "$EV_FC_NONE" = 1 ] || ev_filter_fc "$fc" "$((EV_FC_GATE - 4))" "$fc_gv"
-        [ "$EV_FC_NONE" = 1 ] || [ "$EV_FC_GATE" != 4 ] || ev_capfilter_fc "$fc" ;;
-      *) ev_filter_fc "$fc" 2 "$fc_gv" ;;
-    esac
-  fi
-  ds="$(ev_label 'Dependency setup:')"; ds_rc=$?
-  if [ "$ds_rc" -ne 0 ]; then
-    refuse "dependency-setup-missing $STORY: no 'Dependency setup:' line at ${FROZEN:0:12}; write one at column 0 beside the full-collection run, the setup's invocation and working directory, or 'none, <reason>'"
-  elif ! ( ro_main setup-shape "$ds" ); then
-    # dev.md allows `none, <reason>` whatever the diff ("no setup needed" is a fact about the
-    # project, not about this story's paths); every OTHER no-run spelling is held to the partition.
-    ( ro_main none-reason "$ds" ) 2>/dev/null; ds_nr=$?
-    case "$ds_nr" in
-      0) ;;
-      *) ev_none 'Dependency setup:' "$ds" dependency-setup-none ;;
-    esac
-  fi
-fi
 
 SS="$HE_SELF/sprint-status.sh"
 if [ ! -f "$SS" ]; then

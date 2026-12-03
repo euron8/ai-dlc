@@ -8,9 +8,8 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 #     lettered strategy case.
 #   - gate-validation.md Check 21: the citation set IS that table; a case letter with no row
 #     fails; a strategy with no id table is a SKIP that says so, never a PASS.
-#   - dev.md `## QA Handoff Evidence`: the full-collection run WITH its counts before the
-#     handoff message, the dependency setup that makes that run reproducible from a fresh
-#     detached worktree recorded beside it, every table row resolved.
+#   - dev.md `## QA Handoff Evidence`: every table row resolved, every capture carrying its
+#     command and head.
 #   - validate-handoff-evidence.sh handoff mode at gate 1 is the one enforcer of that evidence;
 #     qa.md carries no precondition of its own.
 #   - implementation.md's pre-gate commit-presence paragraph and sprint-review.md §4: both
@@ -74,18 +73,14 @@ equiv b
 gate2 b
 dar-missing b
 dar-grammar b
+run-filter b
 dar-n g
 range c
 replay c
 abs-sym c
-run-record c
-conventions c
-pointer c
-receipts c
 sibling c
 redline c
 waiver g
-run-filter d
 '
 gsel() { # <block> -> 0 when this run drives it
   case "$GROUP" in all) return 0 ;; esac
@@ -143,7 +138,7 @@ gsel prose && SUBJP="skills/ai-dlc/steps/stories-test-strategy.md skills/ai-dlc/
 for p in $SUBJP; do
   echo "HERMETIC-CONSUMED core/$p"
 done
-# BL-768: the validator's run-record arms read record-only-diff.sh beside it (absent: exit 2, UNEVALUABLE),
+# The validator reads record-only-diff.sh beside it (its LABEL grammar; absent: exit 2, UNEVALUABLE),
 # so it is a subject the fixture cannot pass without.
 if [ -f "$(dirname "$HE")/record-only-diff.sh" ]; then echo "HERMETIC-CONSUMED core/scripts/record-only-diff.sh"
 else echo "story-evidence-scaffold: FIXTURE BROKEN -- record-only-diff.sh is not beside $HE" >&2; exit 2; fi
@@ -311,15 +306,7 @@ shadow() { # <file> <exact ## heading text> -> the file with that section body r
 flat() { tr '\n' ' ' | sed -e 's/\*\*//g' -e 's/[[:space:]][[:space:]]*/ /g'; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 
-COUNTS='collected / passed / failed / deselected / skipped / xfailed counts'
-# The dependency-setup row: the dev records it, and the gate-1 handoff validator refuses its absence. A part
-# QA's own worktree runs "the setup the dev's QA Handoff Evidence records" (qa.md `## As a
-# Shard`, implementation.md Gate-2 dispatch), so a dev list without this row leaves that reader
-# with nothing to run. Each phrase is the row's own wording in its own section.
-SETUP_DEV='the canonical dependency setup that makes that run reproducible from a fresh detached worktree: the exact invocation and its working directory, or `none` with the reason'
-
 REBIND='re-binds every `## Strategy Test IDs` cell naming the old node, across all story files'
-EVS="$(sed -n "s/^EV_SENTINEL='\(.*\)'\$/\1/p" "$HE")"
 CAPHDR='opens with `$ <the exact command>` on its first line and a line carrying `head: <full sha>`'
 
 # check <sts> <gv> <dev> <qa> <imp> <sr> -> one line per failing arm; nothing when every
@@ -356,18 +343,12 @@ check() {
   shadow "$dev" '## Workflow Per Task' > "$WORK/.dev.shadowed"
   b="$(h2 "$WORK/.dev.shadowed" '## QA Handoff Evidence')"
   fl="$(flat <<<"$b")"
-  { has "$fl" "$COUNTS" && has "$fl" 'before the handoff message' && has "$fl" '`## Strategy Test IDs`'; } \
-    || echo "DEV: after the consumer's Workflow Per Task shadow, dev.md carries no full-collection-with-counts handoff requirement"
-  has "$fl" "$SETUP_DEV" \
-    || echo "DEV: setup -- after the consumer's Workflow Per Task shadow, dev.md's handoff evidence records no dependency setup beside the full-collection run"
+  { has "$fl" 'A story reaches QA only when its file carries all of the following' && has "$fl" 'Every `## Strategy Test IDs` row resolved'; } \
+    || echo "DEV: after the consumer's Workflow Per Task shadow, dev.md carries no handoff requirement that every Strategy Test IDs row is resolved"
   has "$fl" "$REBIND" \
     || echo "DEV: rebind -- dev.md's handoff evidence does not re-bind every Strategy Test IDs cell a rename touches"
   { has "$fl" "$CAPHDR" && has "$fl" 'Every mutation-RED capture you cite is committed'; } \
     || echo "DEV: capture -- dev.md's handoff evidence prescribes no capture header or no committed RED capture"
-  # BL-768: the validator's LEGACY gate keys on this phrase in the INSTALLED dev.md, so a dev.md that
-  # loses it switches the run-record arms off on every consumer. The phrase is read off the validator.
-  { [ -n "$EVS" ] && has "$fl" "$EVS" && has "$fl" '`Full-collection run: none, <reason>` is allowed ONLY when every path'; } \
-    || echo "DEV: label -- dev.md's handoff evidence does not prescribe the column-0 run-record labels the validator keys on"
   b="$(awk '/^\*\*Pre-gate commit-presence check\.\*\*/{on=1} on && /^$/{exit} on{print}' "$imp")"
   fl="$(flat <<<"$b")"
   { has "$fl" 'program also runs the handoff-evidence validator and its `--strategy` arm'; } \
@@ -501,9 +482,9 @@ if gsel equiv; then
     if cmp -s "$WORK/eq.rl-$rl_k.u" "$WORK/eq.rl-$rl_k.c" && cmp -s "$WORK/eq.rl-$rl_k.ue" "$WORK/eq.rl-$rl_k.ce" && [ "$urc" = "$crc" ]; then echo "rl-$rl_k $urc" >> "$WORK/eq.rows"
     else echo "rl-$rl_k DIFF($urc/$crc)" >> "$WORK/eq.rows"; fi
   done
-  # ro-<mode>-<n>: the validator's run-record sites source record-only-diff.sh once and ask it `( ro_main <mode> ... )`
-  # (no bash start); each mode those sites ask beyond the rows above must answer as `bash record-only-diff.sh <mode>`
-  # does, with the validator sourced beside it (one cli cell per mode and outcome).
+  # ro-<mode>-<n>: record-only-diff.sh's ro_main, asked `( ro_main <mode> ... )` in process (no bash start) with the
+  # validator sourced beside it, must answer as `bash record-only-diff.sh <mode>` does for each mode QA's
+  # merge-review-shards.sh asks beyond the rows above (one cli cell per mode and outcome).
   printf '# Conventions\n\nThe canonical full-collection run is `pytest`.\n' > "$WORK/ro.conv"
   ro_eq() { # <label> <mode> <args...>  -> appends "<label> <rc>" or "<label> DIFF" to $WORK/eq.rows
     local l="$1" urc crc
@@ -517,24 +498,20 @@ if gsel equiv; then
   }
   ro_eq ro-waiver-1 waiver -C "$wc_" "$STORY" "$(cat "$wc_/.B")" 'none, AC1 waives it'
   ro_eq ro-waiver-2 waiver -C "$wc_" "$STORY" no-such-ref 'none, AC1 waives it'
-  ro_eq ro-run-gate-0 run-gate '`pytest` (12 passed)' "$WORK/ro.conv"
-  ro_eq ro-run-gate-1 run-gate '`pytest --collect-only`' "$WORK/ro.conv"
-  ro_eq ro-run-gate-3 run-gate '`pytest -k smoke` (3 passed)' "$WORK/ro.conv"
-  ro_eq ro-run-gate-4 run-gate 'none, docs only' "$WORK/ro.conv"
   ro_eq ro-run-filter-0 run-filter '$ pytest' "$WORK/ro.conv"
   ro_eq ro-run-filter-1 run-filter '$ pytest -k smoke' "$WORK/ro.conv"
   ro_eq ro-run-span-0 run-span '`pytest` (12 passed), working directory `backend/app`'
-  ro_eq ro-setup-shape-0 setup-shape '`pip install -e .`'
-  ro_eq ro-setup-shape-1 setup-shape 'skipped'
-  EQWANT='h-refuse 1 h-pass 0 h-uneval 2 s-refuse 1 s-pass 0 g2 0 lc 0 rd 0 rdc-refuse 1 sm 0 ro-paths-refuse 1 ro-paths-pass 0 ro-none-reason 0 ro-none-bare 1 ro-none-not 2 ss-mismatch 0 ss-untracked 0 rl-hit 0 rl-miss 1 ro-waiver-1 1 ro-waiver-2 2 ro-run-gate-0 0 ro-run-gate-1 1 ro-run-gate-3 3 ro-run-gate-4 4 ro-run-filter-0 0 ro-run-filter-1 1 ro-run-span-0 0 ro-setup-shape-0 0 ro-setup-shape-1 1'
+  ro_eq ro-run-shape-see run-shape 'see `pytest -q` from the root, 1 passed' "$WORK/ro.conv"
+  ro_eq ro-run-shape-0 run-shape '`pytest -q` from the root, see the log, 1 passed' "$WORK/ro.conv"
+  EQWANT='h-refuse 1 h-pass 0 h-uneval 2 s-refuse 1 s-pass 0 g2 0 lc 0 rd 0 rdc-refuse 1 sm 0 ro-paths-refuse 1 ro-paths-pass 0 ro-none-reason 0 ro-none-bare 1 ro-none-not 2 ss-mismatch 0 ss-untracked 0 rl-hit 0 rl-miss 1 ro-waiver-1 1 ro-waiver-2 2 ro-run-filter-0 0 ro-run-filter-1 1 ro-run-span-0 0 ro-run-shape-see 1 ro-run-shape-0 0'
   got="$(tr '\n' ' ' < "$WORK/eq.rows")"; got="${got% }"
   if [ "$got" = "$EQWANT" ] && ! cmp -s "$WORK/eq.h-refuse.c" "$WORK/eq.h-pass.c" && ! cmp -s "$WORK/eq.s-refuse.c" "$WORK/eq.s-pass.c" \
      && ! cmp -s "$WORK/eq.ro-paths-refuse.c" "$WORK/eq.ro-paths-pass.c" && ! cmp -s "$WORK/eq.ss-mismatch.c" "$WORK/eq.ss-untracked.c" \
      && grep -qxF '`pytest -q` (12 passed)' "$WORK/eq.rl-hit.c" \
      && grep -q '^NOT-WAIVED: ' "$WORK/eq.ro-waiver-1.c" && grep -q 'UNEVALUABLE' "$WORK/eq.ro-waiver-2.ce" \
-     && [ -s "$WORK/eq.ro-run-gate-3.c" ] && grep -qxF 'pytest' "$WORK/eq.ro-run-span-0.c" \
+     && [ -s "$WORK/eq.ro-run-filter-1.c" ] && grep -qxF 'pytest' "$WORK/eq.ro-run-span-0.c" \
      && grep -q '^REFUSED no-command ' "$WORK/eq.h-refuse.c" && grep -q '^row	ready-for-dev	' "$WORK/eq.ss-mismatch.c"; then
-    ok "EQUIV: in process and by CLI, byte-identical output and exit on every row, each refusal differing from its pass (handoff 1/0/2, strategy 1/0, --gate2, --list-captures, --render-dar and its --check refusal, --smoke; record-only-diff.sh paths 1/0 and none-reason 0/1/2; sprint-status.sh story-status twice; the validator's in-process record-only-diff.sh label read 0/1; its run-record modes waiver 1/2, run-gate 0/1/3/4, run-filter 0/1, run-span, setup-shape 0/1)"
+    ok "EQUIV: in process and by CLI, byte-identical output and exit on every row, each refusal differing from its pass (handoff 1/0/2, strategy 1/0, --gate2, --list-captures, --render-dar and its --check refusal, --smoke; record-only-diff.sh paths 1/0 and none-reason 0/1/2; sprint-status.sh story-status twice; the validator's in-process record-only-diff.sh label read 0/1; record-only-diff.sh in process beside it, waiver 1/2, run-filter 0/1, run-span, run-shape pointer 1/0)"
   else
     bad "EQUIV: want [$EQWANT] with each refusal differing from its pass, got [$got]"
   fi
@@ -745,184 +722,6 @@ if gsel abs-sym; then
     bad "FIXTURE BROKEN: could not seed the absolute-story world"
   fi
 fi
-if gsel run-record; then
-  # (k)/(l) BL-768, the run-record arms. fc_vec reads the run-record worlds through the control tree.
-  FCWANT='0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-missing, 1:dependency-setup-missing,:W 1:dependency-setup-none,:W 0: 1:dependency-setup-missing,full-collection-missing, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0: 1:dependency-setup-none,:W 0: 1:dependency-setup-missing,full-collection-missing, 0: 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0::W'
-  FC_WORLDS='fcrec fccode fcbare fcgone dsgone dsbare devold devnew fcevil fcna fctbd fcempty fcnext dsna diskold disknew fcfence fcinvoc fcbold fcnonebt fcmake dsvenv'
-  se_need $FC_WORLDS
-  fc_vec() { # <script>
-    local s="$1" o="" v
-    for v in $FC_WORLDS; do
-      o="$o $(verdict "$s" "$WORK/world-$v" h)"
-    done
-    printf '%s' "${o# }"
-  }
-  got="$(fc_vec "$HECTL")"
-  if [ "$got" = "$FCWANT" ]; then ok "RUN-RECORD: a reasoned none over a story+yamls+docs/reviews+test-results diff accepted, over a diff touching a test refused full-collection-none, a bare none refused, a missing line refused, a dependency-setup none with no reason refused, dev.md without the label prescription is LEGACY and with it refuses both missing lines; a .py under test-results/ and a conftest.py under docs/reviews/ make a record diff non-record; N/A, TBD and an empty value over a code diff each refused, an empty value continued by the invocation accepted, a dependency-setup N/A refused; dev.md untracked at <frozen> but on disk keys LEGACY both ways; an empty value over a fenced run and over \`- Invocation:\` accepted, over a bold label refused; a none carrying a runner span and a two-word span naming no runner refused; a venv interpreter with its packages accepted as a setup"
-  else bad "RUN-RECORD: want [$FCWANT] got [$got]"; fi
-fi
-
-if gsel conventions; then
-  # BL-768: the dev gate passes the project's conventions file to run-shape as the QA side does.
-  # fcconv (tox -e all declared canonical) is accepted, fcconv-none (same value, no file) is refused.
-  if build_world "$WORK/world-fcconv" fcconv && build_world "$WORK/world-fcconv-none" fcconv-none; then
-    cv_c="$(verdict "$HECTL" "$WORK/world-fcconv" h)"; cv_n="$(verdict "$HECTL" "$WORK/world-fcconv-none" h)"
-    if [ "$cv_c" = '0:' ] && [ "$cv_n" = '1:full-collection-none,' ]; then
-      ok "CONVENTIONS: a runner the conventions declare canonical (tox -e all) is accepted at the dev gate, and the same value with no conventions file is refused full-collection-none"
-    else bad "CONVENTIONS: want [0:] and [1:full-collection-none,] got [$cv_c] and [$cv_n]"; fi
-  else bad "FIXTURE BROKEN: could not seed the conventions worlds"; fi
-fi
-
-if gsel pointer; then
-  # POINTER: run-shape's pointer-word refusal, in a world only it decides (fcsee: `see` opens a value that carries a
-  # runner span and a count and is no none form), with its near-miss (fcseenm: the same span and count, `see` not
-  # opening).
-  if build_world "$WORK/world-fcsee" fcsee && build_world "$WORK/world-fcseenm" fcseenm; then
-    pt_vec() { printf '%s %s' "$(verdict "$1" "$WORK/world-fcsee" h)" "$(verdict "$1" "$WORK/world-fcseenm" h)"; }
-    PTWANT='1:full-collection-none, 0:'
-    got="$(pt_vec "$HECTL")"
-    if [ "$got" = "$PTWANT" ]; then ok "POINTER: a value opening with see, carrying a runner span and a count, is refused full-collection-none over a code diff; the same span and count with see later in the value is a run"
-    else bad "POINTER: want [$PTWANT] got [$got]"; fi
-  else bad "FIXTURE BROKEN: could not seed the pointer worlds"; fi
-fi
-
-if gsel run-filter; then
-  # --- BL-1016 RUN-FILTER AT THE DEV GATE (rf1016-*) ---------------------------------------------------------------
-  # Arm (k) reads every Full-collection value it ACCEPTS AS A RUN (by run-shape, or by the capture-heads count route)
-  # through record-only-diff.sh RUN-FILTER with the toplevel conventions file, and refuses what narrows the collection
-  # `full-collection-filtered`. Its OWN positional list, RF_WORLDS (world.sh rf_world says where each value comes
-  # from); FC_WORLDS does not grow, and fcfence (a fenced `$ pytest -q` read through the `$ ` prompt and its counts)
-  # stays asserted accepted in FCWANT. Cells in order: rf1016-s1 (graph s322 1.3's record, three files and
-  # `-m "not integration"`: refused); rf1016-s2 (graph s322 1.8's record, a watchdog run whose span precedes a later
-  # `version ok: pytest 9.1.1` span, under graph's ed61de745 wrapper declaration with `--docker` declared: accepted);
-  # rf1016-s2n (the same record under the declaration as graph wrote it, `--docker` undeclared: refused);
-  # rf1016-s3 (a repo-root `-m unit` run, the conventions declaring `<venv>/bin/python -m pytest -m unit`: accepted);
-  # rf1016-s4 (the same run, a conventions file present that declares no marker: refused); rf1016-s5
-  # (`-n 8 server/tests`, those conventions declaring `pytest -n 8 server/tests`: accepted); rf1016-s6 (the capture
-  # route, a fresh capture-heads block pasted, its cited invocation handing a test file after `--`: refused);
-  # rf1016-s7 (the plain capture cite over the same block: accepted); rf1016-s8 (a collect-only run of the declared
-  # watchdog wrapper behind leading prose and before a later `version ok: pytest` span, citing the capture with a
-  # fresh block, under the declaration carrying `--docker`: refused full-collection-none, the no-run route, because
-  # NO-TEST-RUN picks its span WITH the conventions file); rf1016-ph (a `<repo>` placeholder before
-  # `-k foo`: refused) and rf1016-ph-nm (the placeholder, no filter: accepted); rf1016-ch (`pytest -q > out.txt;
-  # pytest -k foo`: refused) and rf1016-ch-nm / rf1016-ch-nm2 (`> out.txt` alone, and `pytest -q; pytest -q`, a
-  # chain of which no command narrows: accepted). Every cell is a whole story driven through the shipped validator
-  # and read as <exit>:<REFUSED tokens>, never a count. Appended: rf1016-s2nw (graph s322 1.8's record with NO
-  # conventions file: refused, and its cell carries the refusal's reason class, which must name neither the later
-  # `version ok: pytest 9.1.1` span's `9.1.1` nor the payload's xdist count `8` as a path, and names the undeclared
-  # wrapper: +wrapper);
-  # rf1016-d1 (an unbackticked `pytest -q -k foo` beside a backticked working directory: refused) and rf1016-d1-nm
-  # (wv957rundir's value, no filter: accepted); rf1016-rd (`pytest -q 1>out.txt -k foo`, a redirection mid-command:
-  # refused; rf1016-ch-nm is its near-miss); rf1016-a1 (`--junitxml "a; b.xml"`, a quoted `;`: accepted; rf1016-ch is
-  # its real-chain pair); rf1016-a2 (`--reruns 1`, an option's value: accepted) and rf1016-a2-nm (the same plus
-  # `tests/test_x.py`: refused); rf1016-a3 (`uv pip install pytest pytest-xdist && pytest -n 8`, a pytest word inside
-  # a non-pytest chain command: accepted) and rf1016-a3-nm (`uv pip install pytest && pytest -k foo`: refused);
-  # rf1016-sp (`cd /repo` then `pytest -k foo`, a pytest span AFTER a non-pytest span: refused) and rf1016-sp-nm (the
-  # same with `pytest -q`: accepted); rf1016-bl (`bash -lc "cd . && pytest -k x"`: refused) and rf1016-bl-nm
-  # (`... pytest -q"`: accepted); rf1016-ao (`pytest -o "addopts=-k foo"`: refused) and rf1016-ao-nm
-  # (`-o "addopts=-q; x"`: accepted); rf1016-qk (`pytest -q -v' -k foo`, an unbalanced quote: refused); rf1016-to
-  # (`timeout 600 pytest -k foo`, then `pytest -q`: refused) and rf1016-to-nm (`timeout 600 pytest -q`: accepted);
-  # rf1016-npm (`npm test -- -n 8 -q`: accepted); rf1016-ch2 (`pytest -q && cd . && pytest -k foo`, a narrowing
-  # command after a non-pytest one: refused) and rf1016-ch2-nm (the same ending `pytest -q`: accepted); rf1016-be
-  # (`bash -lc "cd . && pytest -k \"not slow\" -q"`, an escaped quote inside the quoted command: refused; its
-  # pair is rf1016-bl-nm); rf1016-su (`sudo -u app pytest -k foo` then `pytest -q`, a prefix carrying its own option:
-  # refused) and rf1016-su-nm (`sudo -u app pytest -q`: accepted); rf1016-to2 (`timeout -s KILL 600 pytest -k foo`
-  # then `pytest -q`, a prefix's own option skipped: refused) and rf1016-to2-nm (`timeout -s KILL 600 pytest -q`:
-  # accepted); rf1016-jx (`bash -lc "... pytest -q --junitxml \"a b.xml\""`, an escaped quote kept inside one argument:
-  # accepted); rf1016-ss (the capture route citing `bash -c "ssh h 'pytest -k x'"`, a quoted command nested in a quoted
-  # command, over a fresh block: refused) and rf1016-ss-nm (citing `bash -c "pytest -q"`: accepted); rf1016-de
-  # (`ssh host "cd . && direnv exec . pytest -k x"`, an unrecognised program before pytest inside a quoted command:
-  # refused) and rf1016-de-nm (the same with `pytest -q`: accepted); rf1016-dc (`pytest -q && direnv exec . pytest
-  # -k x`, the same in a chain step: refused) and rf1016-dc-nm (`... direnv exec . pytest -q`: accepted); rf1016-dx
-  # (`direnv exec . pytest -k x` then `pytest -q`, the same as an earlier span: refused) and rf1016-dx-nm (accepted);
-  # rf1016-gr (`pytest -q; grep pytest out.txt -c`, a pytest word in a non-runner command: accepted); rf1016-bt
-  # (`pytest -q --basetemp <tmp> tests/test_x.py`, a placeholder option value before a file: refused) and rf1016-bt-nm
-  # (`pytest -q --basetemp <tmp>`: accepted); rf1016-s9 (rf1016-s8's collect-only wrapper run followed by a
-  # `pytest -q` span, on the capture route with a fresh block: refused full-collection-none) and rf1016-s9-nm (the
-  # same wrapper run with `-- -q`: accepted). A chained or quoted `cd` in these worlds is `cd .`, so each refused cell
-  # and its near-miss stay one property apart: a `cd` into a subdirectory narrows on its own (RUN-FILTER, WORKING
-  # DIRECTORY; receipt-bl1036.sh). For the same reason rf1016-d1 and rf1016-d1-nm record the working directory `./`:
-  # a recorded relative subdirectory narrows on its own (validate-handoff-evidence.sh, RECORDED WORKING DIRECTORY).
-  RF_WORLDS='rfs1 rfs2 rfs2n rfs3 rfs4 rfs5 rfs6 rfs7 rfs8 rfph rfphnm rfch rfchnm rfchnm2 rfs2nw rfd1 rfd1nm rfrd rfa1 rfa2 rfa2n rfa3 rfa3n rfsp rfspnm rfbl rfblnm rfao rfaonm rfqk rfto rftonm rfnpm rfch2 rfch2nm rfbe rfsu rfsunm rfto2 rfto2nm rfjx rfss rfssnm rfde rfdenm rfdc rfdcnm rfdx rfdxnm rfgr rfbt rfbtnm rfs9 rfs9nm'
-  rf_ok=1
-  for v in $RF_WORLDS; do build_world "$WORK/world-$v" "$v" || { rf_ok=0; bad "FIXTURE BROKEN: could not seed git world '$v'"; }; done
-  # Seed control: each world's COMMITTED Full-collection line is rf_value's text byte for byte, so an accepted cell
-  # cannot be a mangled value read for some other reason.
-  if [ "$rf_ok" = 1 ]; then
-    for v in $RF_WORLDS; do
-      rf_l="$(gitw "$WORK/world-$v" show "$(cat "$WORK/world-$v/.T"):$STORY" | awk 'index($0, "Full-collection run: ") == 1 { print substr($0, 22) }')"
-      [ "$rf_l" = "$(rf_value "$v")" ] || { rf_ok=0; bad "FIXTURE BROKEN: world '$v' committed a Full-collection value other than rf_value's"; }
-    done
-  fi
-  # The capture-route worlds' block: rendered at the frozen sha and pasted, as the dev pastes it (wv957codar's shape).
-  if [ "$rf_ok" = 1 ]; then
-    for v in rfs6 rfs7 rfs8 rfss rfssnm rfs9 rfs9nm; do
-      rf_w="$WORK/world-$v"
-      rf_b="$(he_run "$HECTL" -C "$rf_w" --render-dar "$STORY" "$(cat "$rf_w/.T")" 2>/dev/null)" && [ -n "$rf_b" ] \
-        && printf '\n%s\n' "$rf_b" >> "$rf_w/$STORY" && gitw "$rf_w" add -A && gitw "$rf_w" commit -qm block \
-        && gitw "$rf_w" rev-parse HEAD > "$rf_w/.T" \
-        || { rf_ok=0; bad "FIXTURE BROKEN: could not render and paste $v's capture-heads block"; }
-      # The block carries the capture's count, so the count route WOULD accept the value: only the filter refuses rfs6.
-      grep -qF '1 passed' <<<"$rf_b" || { rf_ok=0; bad "FIXTURE BROKEN: $v's block renders no count, so the count route could not acquit it either way"; }
-    done
-  fi
-  if [ "$rf_ok" = 1 ]; then
-    RFWANT='1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 1:full-collection-filtered,:W 0::W 1:full-collection-none,:W 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 0: 1:full-collection-filtered,+wrapper 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 0: 1:full-collection-filtered, 0: 1:full-collection-filtered, 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 1:full-collection-filtered, 1:full-collection-filtered, 0: 0: 1:full-collection-filtered, 0: 1:full-collection-filtered, 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 0: 1:full-collection-filtered,:W 0::W 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 1:full-collection-filtered, 0: 0: 1:full-collection-filtered, 0: 1:full-collection-none,:W 0::W'
-    # rf_cell <script> <world>: the verdict; rfs2nw's also names its refusal's reason class (below), since its token
-    # alone cannot say WHICH span was read or whether the wrapper's `-n 8` was read as a path.
-    rf_cell() {
-      local c
-      # verdict in THIS shell (never inside `$( )`), so VERDICT_OUT is the run just made.
-      verdict "$1" "$WORK/world-$2" h > "$WORK/.rfv"; c="$(cat "$WORK/.rfv")"
-      if [ "$2" = rfs2nw ]; then
-        # The REASON alone: the refusal line after the quoted value (which itself carries `9.1.1`) and before the
-        # run-gate parenthesis. +version-path: it names 9.1.1; +eight-path: it names the xdist count 8 as a path;
-        # +wrapper: neither of those, and it reads `runs scripts/pytest-footprint-watchdog.py, a wrapper the conventions do
-        # not declare` (the refusal BY NAME);
-        # +other: any other refusal. An accepted cell carries no class.
-        rf_r="$(awk '/^REFUSED full-collection-/ { sub(/^.*'"'"' /, ""); sub(/ \(record-only-diff\.sh run-gate.*$/, ""); print; exit }' <<<"$VERDICT_OUT")"
-        if [ -n "$rf_r" ]; then
-          case "$rf_r" in
-            *9.1.1*) c="$c+version-path" ;;
-            *) if grep -qE '(^|[^0-9.])8([^0-9.]|$)' <<<"$rf_r"; then c="$c+eight-path"
-               elif grep -qF 'runs scripts/pytest-footprint-watchdog.py, a wrapper the conventions do not declare' <<<"$rf_r"; then c="$c+wrapper"
-               else c="$c+other"; fi ;;
-          esac
-        fi
-      fi
-      printf '%s' "$c"
-    }
-    rf_vec() { # <script> -> every world's cell, in RF_WORLDS order
-      local s="$1" o="" v
-      for v in $RF_WORLDS; do
-        rf_cell "$s" "$v" > "$WORK/.rfc"; o="$o $(cat "$WORK/.rfc")"
-      done
-      printf '%s' "${o# }"
-    }
-    got="$(rf_vec "$HECTL")"
-    if [ "$got" = "$RFWANT" ]; then ok "RUN-FILTER (BL-1016): graph s322 1.3's file-and-marker run refused full-collection-filtered; 1.8's watchdog record accepted under a declaration carrying --docker and refused under graph's own; a declared -m unit run accepted, the same run refused under conventions declaring no marker, a declared server/tests path accepted; a capture-heads cite whose invocation hands a test file after -- refused, the plain cite accepted; a collect-only declared-wrapper run behind prose refused full-collection-none; a <placeholder> before -k and a ; chain ending in -k refused, their near-misses accepted"
-    else bad "RUN-FILTER (BL-1016): want [$RFWANT] got [$got] for [$RF_WORLDS]"; fi
-  fi
-fi
-
-if gsel receipts; then
-  # OPEN-ENTRY RECEIPTS (BL-1036, BL-1037, BL-1040), each the runner of its entry's verify: line. Sourced in a fresh subshell
-  # (rcpt_run), asking the control tree's validator in process. Each carries its own two controls (a plain run accepted,
-  # a `-k` run refused full-collection-filtered) and exits 9 when either fails; 0 means the entry's fix is present, 1
-  # that the defect still reproduces. This arm holds the receipt MEASURABLE (0 or 1, with its verdict line), never its
-  # polarity: the entry turns by its own exit, and an unmeasurable receipt (9, or any other exit) fails here.
-  # Each receipt named LITERALLY (validate-fixture-hygiene E1 reads a computed receipt name as inert).
-  for rc_f in "$DIR/receipt-bl1036.sh" "$DIR/receipt-bl1037.sh" "$DIR/receipt-bl1040.sh"; do
-    rc_n="${rc_f##*/receipt-bl}"; rc_n="${rc_n%.sh}"
-    echo "HERMETIC-CONSUMED core/fixtures/story-evidence-scaffold/${rc_f##*/}"
-    rc_o="$(rcpt_run - "$rc_f" "$HECTL" 2>&1)"; rc_x=$?
-    case "$rc_x:$rc_o" in
-      0:*FIXED:*|1:*LIVE:*) ok "RECEIPT BL-$rc_n measurable (exit $rc_x): $(grep -E '^(FIXED|LIVE):' <<<"$rc_o")" ;;
-      *) bad "RECEIPT BL-$rc_n could not measure its subject (exit $rc_x): $(tr '\n' ' ' <<<"$rc_o")" ;;
-    esac
-  done
-fi
-
 if gsel sibling; then
   se_need notreview
   # The story line is parsed WHATEVER sprint-status.sh exits. No yaml makes the shipped
@@ -966,61 +765,10 @@ if gsel redline; then
 fi
 
 if gsel waiver; then
-  se_need dsna
-  # --- BL-957 NO-TEST RUNS AND THE CANONICAL-RUN WAIVER (wv957-*) -----------------------------------------
-  # Arm (k)'s two BL-957 rules, over world.sh's wv957* worlds (every range touches tests/test_x.py, so the
-  # record-only exemption refuses whatever reaches it). Its OWN positional list, WV_WORLDS; FC_WORLDS does not
-  # grow. Cells in order: wv957-co-bt, wv957-co-bare, wv957-co-dollar (a collect-only invocation, backticked,
-  # bare and after `$ `, refused full-collection-none); wv957-co-dar (collect-only citing the capture with
-  # `counts: capture-heads block` over a fresh block whose count is `1 passed`: refused, the count route is
-  # closed to it); wv957-cov, wv957-color (`--cov=`, `--color=`: runs, accepted); wv957-wv-base (`none, AC3
-  # waives it`, the entry at the base: accepted); wv957-wv-range (the entry only inside the range: refused);
-  # wv957-wv-tree (the story a tree at the base: waiver exit 2, refused); wv957-co-dir, wv957-co-dollar-dir,
-  # wv957-co-dollar-mid, wv957-co-span (collect-only where the first backticked span is a working directory, each
-  # caught by one of ro_no_test's three texts alone: refused full-collection-none); wv957-run-dir (a bare real run
-  # with a backticked directory and no count: accepted); wv957-co-comma, wv957-co-semi (the token followed by `,`
-  # and `;`: refused, the boundary is any character outside [A-Za-z0-9_-]); wv957-cov-comma (`--cov,`: a run,
-  # accepted); wv957-co-alias (`--collectonly`, pytest's third spelling: refused); wv957-co-open-run and
-  # wv957-co-dollar-run (a collect-only invocation in the value's opening, and in a `$ ` command after a backticked
-  # directory, each followed by a backticked `pytest -q` that rf_span reads: refused; since the prose-run reading these
-  # are the worlds where the opening-command text and the `$ ` text alone carry the token).
-  WV_WORLDS='wv957cobt wv957cobare wv957codollar wv957codar wv957cov wv957color wv957wvbase wv957wvrange wv957wvtree wv957codir wv957codollardir wv957codollarmid wv957cospan wv957rundir wv957cocomma wv957cosemi wv957covcomma wv957coalias wv957coopenrun wv957codollarrun'
-  wv_ok=1
-  for v in $WV_WORLDS; do build_world "$WORK/world-$v" "$v" || { wv_ok=0; bad "FIXTURE BROKEN: could not seed git world '$v'"; }; done
-  # wv957codar's block: rendered at its frozen sha and pasted, as the dev pastes it (receipt-bl843's r1 shape).
-  if [ "$wv_ok" = 1 ]; then
-    wv_w="$WORK/world-wv957codar"
-    wv_b="$(he_run "$HECTL" -C "$wv_w" --render-dar "$STORY" "$(cat "$wv_w/.T")" 2>/dev/null)" && [ -n "$wv_b" ] \
-      && printf '\n%s\n' "$wv_b" >> "$wv_w/$STORY" && gitw "$wv_w" add -A && gitw "$wv_w" commit -qm block \
-      && gitw "$wv_w" rev-parse HEAD > "$wv_w/.T" \
-      || { wv_ok=0; bad "FIXTURE BROKEN: could not render and paste wv957codar's capture-heads block"; }
-    # Seed control: the pasted block carries the capture's count, so the count route WOULD accept this value.
-    grep -qF '1 passed' <<<"$wv_b" || { wv_ok=0; bad "FIXTURE BROKEN: wv957codar's block renders no count, so the count route could not acquit it either way"; }
-  fi
-  if [ "$wv_ok" = 1 ]; then
-    WVWANT='1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none,:W 0: 0: 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 1:full-collection-none, 0: 1:full-collection-none, 1:full-collection-none, 0: 1:full-collection-none, 1:full-collection-none, 1:full-collection-none,'
-    wv_vec() { # <script>
-      local s="$1" o="" v
-      for v in $WV_WORLDS; do
-        o="$o $(verdict "$s" "$WORK/world-$v" h)"
-      done
-      printf '%s' "${o# }"
-    }
-    got="$(wv_vec "$HECTL")"
-    if [ "$got" = "$WVWANT" ]; then ok "WAIVER (BL-957): a collect-only invocation, backticked, bare or after \$, is refused full-collection-none, also when its first backticked span is a working directory, and so is one citing a fresh capture-heads count; a bare real run with a backticked directory stays a run; --cov and --color stay runs; none, AC3 waives it is accepted with the entry at the base, refused with the entry only in the range, and refused when the story is a tree at the base"
-    else bad "WAIVER (BL-957): want [$WVWANT] got [$got]"; fi
-    # The remedy names the waiver at the full-collection site ONLY: wv957-wv-range's refusal names it, and the
-    # Dependency setup refusal (dsna, ev_none's other caller) does not. wv_rmd <script> -> "<fc>:<ds>" counts.
-    wv_rmd() {
-      local a=0 d=0
-      verdict "$1" "$WORK/world-wv957wvrange" h > /dev/null
-      grep -q "^REFUSED full-collection-none .*Canonical-run waivers.*waives it" <<<"$VERDICT_OUT" && a=1
-      verdict "$1" "$WORK/world-dsna" h > /dev/null
-      grep -q '^REFUSED dependency-setup-none ' <<<"$VERDICT_OUT" && ! grep -q '^REFUSED dependency-setup-none .*waives it' <<<"$VERDICT_OUT" && d=1
-      printf '%s:%s' "$a" "$d"
-    }
-    if [ "$(wv_rmd "$HECTL")" = 1:1 ]; then ok "WAIVER (BL-957): the full-collection refusal names the canonical-run waiver as a further option, and the dependency-setup refusal does not"
-    else bad "WAIVER (BL-957): want the remedy on the full-collection refusal only [1:1], got [$(wv_rmd "$HECTL")]"; fi
+  # --- BL-957 THE CANONICAL-RUN WAIVER (wv957-*) ----------------------------------------------------------
+  # record-only-diff.sh WAIVER, which QA's merge-review-shards.sh asks of a `Canonical run:` value, over world.sh's
+  # wv957wvbase world: the story at its base (.B) carries the `## Canonical-run waivers` entry.
+  if build_world "$WORK/world-wv957wvbase" wv957wvbase; then
     # The waiver test itself, asked directly over wv957wvbase's story at its base,
     # which carries AC3 and AC1x2: AC3 waived, AC4 not (an id mismatch), AC1.2 not (a regex would match AC1x2),
     # AC1x2 waived (the fixed-string twin), and a value that is not the spelling.
@@ -1037,9 +785,135 @@ if gsel waiver; then
     got="$(wv_dir "$(dirname "$HE")")"
     if [ "$got" = "$WVDWANT" ]; then ok "WAIVER (BL-957): record-only-diff.sh waiver matches the entry's AC id as a fixed string (AC3 and AC1x2 waived; AC4 and AC1.2 not), and a value that is not the spelling is NOT-WAIVED"
     else bad "WAIVER (BL-957): record-only-diff.sh waiver want [$WVDWANT] got [$got]"; fi
-  fi
+  else bad "FIXTURE BROKEN: could not seed git world 'wv957wvbase'"; fi
   # --- end BL-957 ---------------------------------------------------------------------------------------
 fi
+fi
+
+if gsel run-filter; then
+  # --- RUN-FILTER PARSER (rfp-*) ------------------------------------------------------------------------------------
+  # record-only-diff.sh RUN-FILTER, which merge-review-shards.sh asks of QA's canonical-run line (ro_main run-filter),
+  # asked DIRECTLY of one value per cell, in process: the file sourced once, ro_main run-filter called in its own
+  # subshell per cell (one fx_inproc per source and per call), no bash start and no git world. Each cell reads <exit>, and `1+r` when an exit 1
+  # prints its reason on stdout (an exit 1 with no reason reads `1`, never a refusal). Each refused cell sits beside its
+  # accepted near-miss, one property apart. Values are the producer's text: rfs1 is graph s322 story 1.3's record line,
+  # rfs2/rfs2n story 1.8's. The conventions files (rfp_conv, written under $WORK) are graph's own lines: decl is the
+  # watchdog declaration, decl-docker the same with `--prelude <prelude-file> --docker` before its `--`, unit the root
+  # `-m unit` run, server `pytest -n 8 server/tests` with no marker. Cells by property: a file-and-marker run (rfs1); a
+  # declared wrapper run inside and outside its declaration (rfs2, rfs2n); a declared marker, a declared path and an
+  # undeclared marker (rfs3, rfs5, rfs4); a <placeholder> before -k (rfph, rfphnm); a CHAIN cut at `;` and `&&` (rfch,
+  # rfchnm, rfchnm2, rfch2, rfch2nm, rfa3, rfa3n, rfgr, rfdc, rfdcnm); prose before a backtick (rfd1, rfd1nm); a
+  # mid-command redirection (rfrd); a quoted `;` (rfa1); an option's value and a file after it (rfa2, rfa2n, rfbt,
+  # rfbtnm); a pytest span after a non-pytest one (rfsp, rfspnm); a QUOTED command, escaped quotes and nesting included
+  # (rfbl, rfblnm, rfbe, rfjx, rfss, rfssnm, rfde, rfdenm); -o addopts (rfao, rfaonm); an unbalanced quote (rfqk); a
+  # PREFIX program carrying its own options (rfto, rftonm, rfsu, rfsunm, rfto2, rfto2nm, rfdx, rfdxnm); npm's bare --
+  # (rfnpm). A chained or quoted `cd` is `cd .`, so a refused cell and its near-miss differ only in what narrows.
+  # rfp_conv <decl|decl-docker|unit|server> -> a conventions file on stdout
+rfp_conv() {
+  printf '# Coding Conventions\n\n'
+  case "$1" in
+    decl|decl-docker)
+      cat <<'EOC' | if [ "$1" = decl-docker ]; then awk '{ i = index($0, " -- <pytest args>`"); if (i) $0 = substr($0, 1, i - 1) " --prelude <prelude-file> --docker" substr($0, i); print }'; else cat; fi
+## Suite-Launch Admission and Watchdog (pytest)
+
+Every dev and QA launch of a pytest or xdist suite MUST pass the admission check; a launch outside it is a QA reject.
+
+- **Canonical watchdog form.** A proof run, and any honest-green run cited as gate evidence, MUST be wrapped by
+  `scripts/pytest-footprint-watchdog.py`:
+  `python3 scripts/pytest-footprint-watchdog.py --cwd <repo-root> --python <venv>/bin/python --artifact test-results/<name>.txt -- <pytest args>`.
+  The two honest-green invocations take these pytest args: `rebalancer/tests -q -n 8` (rebalancer suite) and
+  `-n 8 server/tests` (server suite). The wrapper changes neither selection nor collection count, so the
+EOC
+      ;;
+    unit) cat <<'EOC'
+- **Root `-m unit` honest-green (`S284`).** "Honest-green" for the repo-root
+  `-m unit` marker selection is the canonical invocation
+  `<venv>/bin/python -m pytest -m unit` run from the repository root, full
+  collection, `tee`'d to a `test-results/` artifact. The pass/skip/fail counts
+  MUST describe the WHOLE collected unit set; a collection error is a RED suite,
+  not a footnote. Clean collection (0 collection errors) is the standing
+  expectation: the canonical `-m unit` run collects the full tree with 0
+  collection errors WITHOUT `--continue-on-collection-errors`.
+EOC
+      ;;
+    server) cat <<'EOC'
+- **Server-suite honest-green canonical invocation (`S320-3.3`, declared at gate 2).** "Honest-green" for the `server/tests` suite is the canonical invocation `pytest -n 8 server/tests` run from the repository root, full collection, with NO `-k`, NO `-m`, and NO `--deselect`, `tee`'d to a `test-results/` artifact. The integration-marker guard still drops unguarded integration-marked tests from that run; a reduced `-m` run is diagnostic-only and MUST NOT be cited as evidence.
+EOC
+      ;;
+    *) return 1 ;;
+  esac
+}
+  # The cells: <cell> TAB <conventions file or -> TAB <want> TAB <value>.
+  cat > "$WORK/rfp.tab" <<'EOT'
+rfs1	-	1+r	`.venv/bin/python -m pytest --tb=short -m "not integration" server/tests/test_s317_4_3b_fixture_predicate_twin.py server/tests/test_s315_4_base_binding.py server/tests/test_s322_1_3_nav_count_derivation_twin.py -q` from the repo root (the ci-local lane 15a invocation; .venv = the dependency setup below): 25 passed, 0 failed, 0 deselected, 0 skipped, 0 xfailed (capture test-results/s322-1-3/twin-lane-15a-run.txt). The repo-wide suite was not run: the story changes only lane 15a files.
+rfs2	decl-docker	0	FINAL proof (head 5fdcb390c, certifies the tree to merge); `python3 -u scripts/pytest-footprint-watchdog.py --cwd <worktree> --python <worktree>/.venv-ci/bin/python --artifact test-results/s322-1-8-proof-n8.txt --docker -- -n 8 -q --tb=short` (repo root, full suite, no selection flags). Guard ADMITTED (`version ok: pytest 9.1.1`; `8 x 1.25 + 16 = 26.00 GiB <= headroom 57.44 GiB`; limit 28.720 GiB); `workers-observed: 8 distinct worker pids` (82128 82176 82237 82289 82325 82354 82378 82426); `peak-tree-rss-gib: 4.955`, `peak-single-rss-gib: 1.341`; `aborted-by-watchdog: false`; no sampler errors; 537.7 s; counts: 2 failed, 9234 passed, 534 skipped, 469 xfailed, 309 subtests passed; `pytest-exit-code: 1`. The run is NOT green solely because of the two PRE-EXISTING failures named in the classification block. Artifacts: `test-results/s322-1-8-proof-n8.txt` (+ `.txt.log`, `.stdout`).
+rfs2n	decl	1+r	FINAL proof (head 5fdcb390c, certifies the tree to merge); `python3 -u scripts/pytest-footprint-watchdog.py --cwd <worktree> --python <worktree>/.venv-ci/bin/python --artifact test-results/s322-1-8-proof-n8.txt --docker -- -n 8 -q --tb=short` (repo root, full suite, no selection flags). Guard ADMITTED (`version ok: pytest 9.1.1`; `8 x 1.25 + 16 = 26.00 GiB <= headroom 57.44 GiB`; limit 28.720 GiB); `workers-observed: 8 distinct worker pids` (82128 82176 82237 82289 82325 82354 82378 82426); `peak-tree-rss-gib: 4.955`, `peak-single-rss-gib: 1.341`; `aborted-by-watchdog: false`; no sampler errors; 537.7 s; counts: 2 failed, 9234 passed, 534 skipped, 469 xfailed, 309 subtests passed; `pytest-exit-code: 1`. The run is NOT green solely because of the two PRE-EXISTING failures named in the classification block. Artifacts: `test-results/s322-1-8-proof-n8.txt` (+ `.txt.log`, `.stdout`).
+rfs3	unit	0	`.venv/bin/python -m pytest -m unit` from the repo root: 3 passed
+rfs4	server	1+r	`.venv/bin/python -m pytest -m unit` from the repo root: 3 passed
+rfs5	server	0	`.venv/bin/python -m pytest -n 8 server/tests` from the repo root: 3 passed
+rfph	-	1+r	`.venv/bin/python -m pytest --rootdir <repo> -k foo` 3 passed
+rfphnm	-	0	`pytest -q --rootdir <repo>` 3 passed
+rfch	-	1+r	`pytest -q > out.txt; pytest -k foo` 3 passed
+rfchnm	-	0	`pytest -q > out.txt` 3 passed
+rfchnm2	-	0	`pytest -q; pytest -q` 3 passed
+rfd1	-	1+r	pytest -q -k foo, working directory `./`, 12 passed
+rfd1nm	-	0	pytest -q, working directory `./`
+rfrd	-	1+r	`pytest -q 1>out.txt -k foo` 3 passed
+rfa1	-	0	`pytest -q --junitxml "a; b.xml"` 3 passed
+rfa2	-	0	`pytest -q --reruns 1` 3 passed
+rfa2n	-	1+r	`pytest -q --reruns 1 tests/test_x.py` 3 passed
+rfa3	-	0	`uv pip install pytest pytest-xdist && pytest -n 8` 3 passed
+rfa3n	-	1+r	`uv pip install pytest && pytest -k foo` 3 passed
+rfsp	-	1+r	`cd /repo` then `pytest -k foo` 3 passed
+rfspnm	-	0	`cd /repo` then `pytest -q` 3 passed
+rfbl	-	1+r	`bash -lc "cd . && pytest -k x"` 3 passed
+rfblnm	-	0	`bash -lc "cd . && pytest -q"` 3 passed
+rfao	-	1+r	`pytest -o "addopts=-k foo"` 3 passed
+rfaonm	-	0	`pytest -o "addopts=-q; x"` 3 passed
+rfqk	-	1+r	`pytest -q -v' -k foo` 3 passed
+rfto	-	1+r	`timeout 600 pytest -k foo`, then `pytest -q` 3 passed
+rftonm	-	0	`timeout 600 pytest -q` 3 passed
+rfnpm	-	0	`npm test -- -n 8 -q` 3 passed
+rfch2	-	1+r	`pytest -q && cd . && pytest -k foo` 3 passed
+rfch2nm	-	0	`pytest -q && cd . && pytest -q` 3 passed
+rfbe	-	1+r	`bash -lc "cd . && pytest -k \"not slow\" -q"` 3 passed
+rfsu	-	1+r	`sudo -u app pytest -k foo` then `pytest -q` 3 passed
+rfsunm	-	0	`sudo -u app pytest -q` 3 passed
+rfto2	-	1+r	`timeout -s KILL 600 pytest -k foo` then `pytest -q` 3 passed
+rfto2nm	-	0	`timeout -s KILL 600 pytest -q` 3 passed
+rfjx	-	0	`bash -lc "cd . && pytest -q --junitxml \"a b.xml\""` 3 passed
+rfss	-	1+r	`bash -c "ssh h 'pytest -k x'"`, capture `test-results/full.txt`, counts: capture-heads block
+rfssnm	-	0	`bash -c "pytest -q"`, capture `test-results/full.txt`, counts: capture-heads block
+rfde	-	1+r	`ssh host "cd . && direnv exec . pytest -k x"` 3 passed
+rfdenm	-	0	`ssh host "cd . && direnv exec . pytest -q"` 3 passed
+rfdc	-	1+r	`pytest -q && direnv exec . pytest -k x` 3 passed
+rfdcnm	-	0	`pytest -q && direnv exec . pytest -q` 3 passed
+rfdx	-	1+r	`direnv exec . pytest -k x` then `pytest -q` 3 passed
+rfdxnm	-	0	`direnv exec . pytest -q` then `pytest -q` 3 passed
+rfgr	-	0	`pytest -q; grep pytest out.txt -c` 3 passed
+rfbt	-	1+r	`pytest -q --basetemp <tmp> tests/test_x.py` 3 passed
+rfbtnm	-	0	`pytest -q --basetemp <tmp>` 3 passed
+EOT
+  for rfp_k in decl decl-docker unit server; do rfp_conv "$rfp_k" > "$WORK/rfp.conv.$rfp_k" || bad "FIXTURE BROKEN: could not write the $rfp_k conventions file"; done
+  # One subshell: the subject sourced once in a fresh environment, every cell one `( ro_main run-filter ... )` call.
+  # Prints `<cell> <want> <got>` per row of the table.
+  ( _UT_RO="$(dirname "$HECTL")/record-only-diff.sh"; _UT_W="$WORK"; _ut_fresh
+    fx_inproc "$_UT_RO" && . "$_UT_RO" ro-source || exit 2
+    while IFS=$'\t' read -r _UT_id _UT_cv _UT_want _UT_val; do
+      _UT_a=(run-filter "$_UT_val"); [ "$_UT_cv" = - ] || _UT_a+=("$_UT_W/rfp.conv.$_UT_cv")
+      fx_inproc "$_UT_RO"
+      ( ro_main "${_UT_a[@]}" ) < /dev/null > "$_UT_W/rfp.o" 2> "$_UT_W/rfp.e"; _UT_rc=$?
+      _UT_c="$_UT_rc"; [ "$_UT_rc" = 1 ] && [ -s "$_UT_W/rfp.o" ] && _UT_c="1+r"
+      printf '%s %s %s\n' "$_UT_id" "$_UT_want" "$_UT_c"
+    done < "$_UT_W/rfp.tab"
+  ) > "$WORK/rfp.vec"; rfp_rc=$?
+  rfp_n="$(awk 'END { print NR }' "$WORK/rfp.vec")"
+  rfp_bad="$(awk '$2 != $3 { printf "%s want %s got %s; ", $1, $2, $3 }' "$WORK/rfp.vec")"
+  rfp_r="$(awk '$3 == "1+r" { n++ } END { print n + 0 }' "$WORK/rfp.vec")"
+  if [ "$rfp_rc" = 0 ] && [ "$rfp_n" = 48 ] && [ "$rfp_r" = 23 ] && [ -z "$rfp_bad" ]; then
+    ok "RUN-FILTER PARSER: 48 values asked of record-only-diff.sh run-filter directly, 23 refused with a reason and 25 accepted, each as recorded (chains, quoted and nested commands, prefix options, redirections, placeholders, addopts, declared and undeclared markers, paths and wrapper options)"
+  else bad "RUN-FILTER PARSER: subshell exit $rfp_rc, $rfp_n of 48 cells read, $rfp_r of 23 refused with a reason; mismatches: ${rfp_bad:-none}"; fi
+  # --- end RUN-FILTER PARSER -------------------------------------------------------------------------------------------
 fi
 
 # --- B3: the gate-2 handoff preflight is wired -----------------------------------------------------

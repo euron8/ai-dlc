@@ -266,45 +266,6 @@ A story reaches QA only when its file carries all of the following. These hold
 on top of whatever checklist the Workflow Per Task section gives you, and a
 project that replaces that section does not replace this one.
 
-- **The full-collection run, with its counts, before the handoff message.**
-  Run the project's canonical test command: repo root, full collection, no
-  test-name filter, marker filter or deselect. Record the exact invocation,
-  its working directory, and the collected / passed / failed / deselected /
-  skipped / xfailed counts in the Dev Agent Record. The story's own tests
-  passing is not this run: a baseline test elsewhere in the suite that your
-  change breaks is found here or by QA, and QA finding it costs a rework
-  cycle. A nonzero deselected count needs a named justification.
-  Open the record with a column-0 `Full-collection run:` line (one `- ` bullet
-  before it is allowed); the invocation and counts follow on that line or the
-  next. `Full-collection run: none, <reason>` is allowed ONLY when every path
-  the story's base..frozen diff changes is a record path: the story file, the
-  two sprint-status yamls, `docs/reviews/**`, `test-results/**` or
-  `docs/escalations/**`, and never a `*.py`, `*.sh`, `*.toml`, `*.cfg`,
-  `conftest.py` or `pytest.ini` under those. A diff touching any other path,
-  docs included, owes the run. `validate-handoff-evidence.sh` refuses the
-  handoff otherwise. It reads the line as a run only when it carries a
-  backticked invocation, a `$ ` line or a count; any other value (`N/A`, `TBD`,
-  `see dev report`, empty) is a no-run claim, held to the record-path rule.
-  An invocation that collects and runs no test (`pytest --collect-only`,
-  `pytest --co`, backticked, bare or after `$ `) is a no-run claim too, and its
-  collected count is never the run's counts. When a requirement makes the
-  canonical run unmakeable, the one other no-run claim accepted over a code
-  diff is `Full-collection run: none, <AC-id> waives it`, and only when the
-  story file as it stood at the BASE (the gate-1 base the lead passes, never
-  the frozen sha) carries a `## Canonical-run waivers` section, written at
-  planning, holding the line `- **<AC-id>** waives the canonical run: <reason>`.
-  An entry added during implementation does not count. Any other
-  `none, <reason>` stays held to the record-path rule.
-  The counts may be the line the capture-heads block renders (below), cited as
-  the capture's path plus `counts: capture-heads block`.
-  A wrapper the project's coding conventions declare as a run form, passing only its declared options then `--` and the pytest arguments, is a run for this line.
-- **The dependency setup that run needs, recorded beside it.** A fresh
-  detached worktree carries none of the project's gitignored dependencies, so
-  record in the Dev Agent Record, beside the full-collection run, the canonical
-  dependency setup that makes that run reproducible from a fresh detached
-  worktree: the exact invocation and its working directory, or `none` with the
-  reason. A part QA runs this setup before replaying any mutation. Write it as
-  a column-0 `Dependency setup:` line, `none, <reason>` or the invocation.
 - **Every `## Strategy Test IDs` row resolved.** Fill `Kind` and
   `Resolves to` for every row, one per case letter. A `test` row names the
   collectable node id, and that node is on disk in this commit. A case letter
@@ -315,8 +276,7 @@ project that replaces that section does not replace this one.
 - **Every capture file carries its command, and every RED capture is
   committed.** A capture file you cite (a `.txt`, `.log` or `.out` under the
   repo) opens with `$ <the exact command>` on its first line and a line
-  carrying `head: <full sha>` of the tree it ran against; for the
-  full-collection run that is the run above. `head:` is `HEAD` of the
+  carrying `head: <full sha>` of the tree it ran against. `head:` is `HEAD` of the
   repository the command ran in, not the working tree: when the run had
   uncommitted changes, write `head: <full sha> (+dirty)`. `validate-mutation-red.sh`
   prints its own header (`$ <command>`, `mutation-red replay`, `head:`, `cwd:`):

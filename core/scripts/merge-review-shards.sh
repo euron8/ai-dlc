@@ -270,7 +270,7 @@
 # CANONICAL RUN (--gate qa only; the merge over CROSS_FIRST's file, the execution owner's, and
 #   --check-serial over its one file). Read only when the verdict (merged after any forced
 #   NEEDS_REWORK, or the serial file's) is PASS: a NEEDS_REWORK with no counts is a legitimate early
-#   REJECT (gate 1's validate-handoff-evidence.sh refuses a missing record). Labels are record-only-diff.sh's LABEL grammar
+#   REJECT, decided before any canonical run. Labels are record-only-diff.sh's LABEL grammar
 #   (column 0 or after one `- `/`* ` bullet, outside fences, the first one read):
 #       Canonical run: <invocation and working directory>
 #       Canonical result: <the run's summary line, with counts>
@@ -288,22 +288,22 @@
 #   options, matched exactly, and a bare `--`; its payload after `--` is held to RUN-FILTER as
 #   `python -m pytest <payload>` is. With no conventions file, or no declaration, a wrapper is refused in
 #   both RUN-SHAPE and RUN-FILTER as before. The one language reaches every RUN-SHAPE and RUN-FILTER call
-#   here (canon_gate, run_bind, and the --record-run pre-check, which is RUN-FILTER only) and the dev's full-collection RUN-SHAPE in
-#   validate-handoff-evidence.sh. RESIDUAL: the wrapper's `--cwd`/`--python` can relocate the run to
+#   here (canon_gate, run_bind, and the --record-run pre-check, which is RUN-FILTER only). RESIDUAL: the wrapper's `--cwd`/`--python` can relocate the run to
 #   another checkout or interpreter, as a plain run's absolute path into another checkout already can, and
 #   `--cwd <repo>/<subdir>` narrows the collection to a subdirectory, as `--record-run --dir <subdir>` already can
 #   (its recorded .dir is not checked by run_bind).
 #   THE EXEMPTION. A `Canonical run:` value that is not a run (record-only-diff.sh RUN-SHAPE, given
 #   the conventions file so its declared canonical command counts as a runner) is a no-run claim, however it is spelled (`none,
 #   <reason>`, `N/A`, `TBD`, empty). It is accepted, with no result line, only when
-#   `record-only-diff.sh paths <story> <base> <frozen>` exits 0: the same record-only partition the
-#   dev's full-collection line is held to, decided over the WHOLE story on every pass. <story> is
+#   `record-only-diff.sh paths <story> <base> <frozen>` exits 0: the record-only partition,
+#   decided over the WHOLE story on every pass. <story> is
 #   `--story <f>` (repo-relative). In the merge <base> <frozen> is the manifest's base and sha, read
 #   in the manifest's worktree; the gate-2 partition's base is gate 1's base on every pass, so that
 #   range is the whole story, and the merge refuses `--range`. In --check-serial the seat passes
 #   `--range <b> <f>` (no manifest exists), read in the serial file's own repository, and <b> is held
 #   to a gate-1 base's shape: an ancestor of <f>, at which the story is absent or carries no
-#   `Full-collection run:` line and is not `review` or `done` (record-only-diff.sh STORY-BASE); the
+#   `Full-collection run:` line, is not `review` or `done`, and was never `review` or `done` in <b>'s
+#   history (record-only-diff.sh STORY-BASE: the status history discriminates); the
 #   seat passes <f> as story-base's third operand, so a story that is no file at <b> or at <f> (a typo,
 #   a directory, a path inside .git/) is UNEVALUABLE and REFUSED rather than read as absent. A
 #   claimed exemption with no --story or no range is REFUSED; a bare `none` is REFUSED.

@@ -21,12 +21,8 @@ cli core/scripts/record-only-diff.sh cli-ro-label-hit
 cli core/scripts/record-only-diff.sh cli-ro-label-miss
 cli core/scripts/record-only-diff.sh cli-ro-waiver-1
 cli core/scripts/record-only-diff.sh cli-ro-waiver-2
-cli core/scripts/record-only-diff.sh cli-ro-run-gate-0
-cli core/scripts/record-only-diff.sh cli-ro-run-gate-1
-cli core/scripts/record-only-diff.sh cli-ro-run-gate-3
-cli core/scripts/record-only-diff.sh cli-ro-run-gate-4
 cli core/scripts/record-only-diff.sh cli-ro-run-filter-0
 cli core/scripts/record-only-diff.sh cli-ro-run-filter-1
 cli core/scripts/record-only-diff.sh cli-ro-run-span-0
-cli core/scripts/record-only-diff.sh cli-ro-setup-shape-0
-cli core/scripts/record-only-diff.sh cli-ro-setup-shape-1
+cli core/scripts/record-only-diff.sh cli-ro-run-shape-see
+cli core/scripts/record-only-diff.sh cli-ro-run-shape-0
