@@ -20567,3 +20567,34 @@ Owners: A `ai-dlc-f9`, B `ai-dlc-bc`, C `ai-dlc-3b`, D `ai-dlc-6a`, E `ai-dlc-88
   - BL-1288, BL-1289, BL-1290 (PARTIAL, stamped v0.1323.0, no item open) and BL-1293, all live.
   - PENDING 1: READOPT awaits graph's pull and close.
 
+**BATCH 279 — CLOSED.** Lead `ai-dlc-ba`. Scope (operator's): ONLY graph's upstream push candidates; RULE-B stays left to graph by action 1r. The one-liner was typed by the operator; the lead asked with a marked recommendation (action 1) and the operator chose to build RULE29.
+
+1 merge (`git log --first-parent --format='%h %s' 7676ac205..1124b8b36`), plus this close's records commit. Landing verified by tree: origin/main tree `fd408942` equals the pushed tree, the previous main tree reads DIFF as the control; the squash message carries the PC id once and the trailer once, an impossible id 0. The push gate's rc was 0; `process-rule-pins` was skipped on the pregate's recorded pass (named on the `verdict store` line), and the remote ref read the pushed sha before the PR.
+- **What the batch delivered, in plain words (version = PR -> merge sha):**
+  - 0.1325.0 = #1758 -> `1124b8b36`: Rule 29 now names the join for a backgrounded long `Bash` call. The lead ends its turn and the completion notification is the join; polling `ListAgents`, `TaskOutput`, `ps` or a log in a turn loop is forbidden, and an armed Monitor is not a join. A long command outside the Stop hook's `bounded_cmd` list arms a `wait-for-deliverable.sh --own-job` beat first, with its ceilings and its exhaustion action stated. Three `process-rule-pins` rows pin the text (BL-1295; discharges `PC-S325-RULE29-BACKGROUND-BASH-JOIN-UNSPECIFIED`). Prose and fixture only.
+- **Graph before this batch:** graph pulled 0.1323.0 -> 0.1324.0 (graph `bcd68316a`, #1419) and archived READOPT there. It filed RULE29 at 17:26 on 2026-12-02 by a commit (`1fa5bd4e1`) on its LOCAL sprint branch, not yet on graph's origin; fence 2 reads local refs, so the sweep saw it.
+- **Owners:** RULE29 ai-dlc-3b (contract adversary 2 BLOCKERs + 3 DEFECTs folded before build; tip adversary 0 BLOCKERs, 4 DEFECTs + 1 NOTE folded). ai-dlc-3a and ai-dlc-42 were reserve with no cluster. All three stated CLOSABLE. ai-dlc-3b kept two superseded intermediate branches, `279-RULE29-fix` and `279-RULE29-records`, by the step-4 rule.
+- **Filed outside the release:** BL-1296, a beat under a non-default `AI_DLC_MAX_WAIT_BEATS` wipes every other join's counters (`core/scripts/wait-for-deliverable.sh:2819-2825`), found by ai-dlc-3b's fold hand; outside RULE29's files and the operator's scope, so filed, not built.
+- **Standing rulings added:** none. The owner-rules block (action 0) gains one bullet: the backlog entry names its `PC-` id verbatim.
+- **Lead deviations:**
+  - The release's archived BL-1295 entry did not name the PC id: the lead's brief said "the PC id goes ONLY in the release commit message", and the owner applied it to the entry body too. On `1124b8b36` the sweep read RULE29 as cited 0 and unfiled, which would have offered it to the next batch as new work. This close adds the consumer-filing sentence to archived BL-1295 (the BL-1294 form); before the fix RULE29 read 0 in the archive at `1124b8b36`, against 1 for READOPT.
+  - The lead squashed the owner's two commits into one (`629791b84`, same tree) and re-ran the pregate on it.
+  - Batch 278's NET line reports the must-miss control `BL-99999` as 0; it reads 1 in the archive at both `7676ac205` and `1124b8b36` (prose introduced by `880d4f87b`). The control here is `BL-9999999`, 0 at both.
+- **NET:** over `7676ac205..` this close, filed 2 (BL-1295, BL-1296), closed 1 (BL-1295, filed and archived inside the release), NET +1; live 36 -> 37, archive 1219 -> 1220 (control: must-miss `BL-9999999` 0). NET is positive because the batch's one candidate needed a new entry to carry it, and the one defect found outside its files was out of the operator's scope.
+- **Action 5:** 0 live `verify: sh` receipts at both `7676ac205` and `1124b8b36` (36 entries each; control: 36 `verify: manual` lines), so there is no incidental close.
+- **Derive block on `1124b8b36` plus this close's records** (fences 2-5 re-run from the close worktree after the BL-1295 citation fix below), one script each, no fence refused:
+  - `docs/backlog.md` 37 headings with BL-1296, `docs/backlog.archive.md` 1220. Receipt histogram on `1124b8b36`: 36 HAND-REVIEW.
+  - Qualifying refs 24. Filings ahead of main 1 (RULE29). Uncommitted filings 0.
+  - Live ledger 2, archived 484, TERMINAL 312. Cited 1 (RULE29); unfiled 1 (RULE-B, left to graph by action 1r).
+  - Discharged and still live 1 (RULE29), overlap 0, discharged corrected 1. In flight 0. Untouched 1 (RULE-B). Discharged but unnamed 0.
+  - Worklist 0 (control: 503 archive lines cite a PC id).
+  - Delivery gap: RULE-B UNNAMED; RULE29 0.1325.0; both impossible controls UNNAMED.
+  - Controls: assertion 0; floor 1, live 2; main ledger headings 52, main live ids 3; presence controls 1 each (7), impossible 0; S316 control 1, impossible 0.
+- **Action 7:** graph's sprint branch `ai-dlc/carry-over/base-coinbase-offramp` (local and `origin/`) stamps 0.1324.0 / `7676ac20` on all four fields; `main` stamps 0.1311.0 / `fe7ca65a`. VERSION 0.1325.0, so 1 release behind (control: 14 release commits from `fe7ca65a`). Engines changed `7676ac205..origin/main` under `core/skills/ai-dlc-update/`: none (control: the same command over `6fdf32dd3..7676ac205` lists 3). `git diff --raw 7676ac205..origin/main -- core/` 2 rows, 0 mode-only. No bootstrapping file in the range. PENDING 1 (RULE29). No runbook (7b).
+- **Action 7a:** no engine under `core/skills/ai-dlc-update/` changed, so there is no differential to run (control above).
+- **Closer check:** graph's INSTALLED `ledger-reverify.sh` on a `file://` clone of the LOCAL sprint branch (`6fc43323e`, carries `1fa5bd4e1`, origin removed), base `7676ac205`, theirs `1124b8b36`: rc 0, 10 rows (STILL-LIVE 7, NAMED-UPSTREAM 1, NAMED-UPSTREAM-AMBIGUOUS 1, RECEIPTS-UNDECIDED 1). RULE29 is one NAMED-UPSTREAM row with its full slug naming `1124b8b36`; impossible `PC-S999-ZZ-IMPOSSIBLE-Q7` 0; RULE-B only as the short-prefix AMBIGUOUS row. RULE29 is parked awaiting graph's close (action 1r).
+- **Owed, as facts** (`sprint 325 closed` read 0 at batch 279's opening and close, controls 324 = 1, 999 = 0; each entry's latest paragraph is the authority):
+  - Batch 278's owed list carries forward unchanged (BL-972, BL-1187, BL-1189 item 1, BL-1190 items (2) and 7e, BL-1265, BL-819, BL-974, BL-1276 item 4, BL-508, BL-809, BL-812, BL-839, BL-1005, BL-1175, BL-806, BL-845, BL-847, BL-1284 item 4, BL-1288, BL-1289, BL-1290, BL-1293); see batch 278's record in the archive.
+  - BL-1296, live and unbuilt.
+  - PENDING 1: RULE29 awaits graph's pull and close.
+
