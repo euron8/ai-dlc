@@ -30,7 +30,6 @@ cli core/scripts/validate-handoff-evidence.sh hecap
 nested core/scripts/merge-review-shards.sh core/scripts/record-only-diff.sh why=the merge's STORY-BIND and canonical-run checks start record-only-diff.sh (paths, waiver, RUN-FILTER); --freeze-check and the persist freeze decide records in-process (fz_accepted) and start it never
 nested core/scripts/merge-review-shards.sh core/scripts/validate-gate3-tables.sh why=--freeze-check and the persist freeze ask validate-gate3-tables.sh 7-reads for the paths gate 3's Check 7 reads, once per diff that carries a path fz_accepted refuses
 nested core/scripts/gate-transition.sh core/scripts/validate-handoff-evidence.sh why=gate-transition.sh starts the handoff-evidence validator in every gate it runs, once per call
-nested core/scripts/validate-handoff-evidence.sh core/scripts/record-only-diff.sh why=the handoff-evidence validator starts the record-only-diff helper for each delta it classifies
 nested core/scripts/record-only-diff.sh core/scripts/record-only-diff.sh why=record-only-diff.sh starts itself as a child for its own sub-queries
 nested core/scripts/validate-handoff-evidence.sh core/scripts/sprint-status.sh why=the handoff-evidence validator reads the implementation-view row through sprint-status.sh story-status
 nested core/scripts/record-only-diff.sh core/scripts/sprint-status.sh why=record-only-diff.sh reads a story row through sprint-status.sh

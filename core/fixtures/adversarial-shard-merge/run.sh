@@ -854,7 +854,7 @@ p_cs_docfb_near "$MERGE" && ok "CS14: the same block-less shard beside UNSEALED 
 # --check-shard runs exactly the beat-join's header check on the elicitation axis there. Offender: an adversary-region
 # shard (adversary skill, a verdict) -> REFUSED with the beat-join's own line, exit 2. Near-miss in the SAME dir: a
 # correct elicitation shard -> exactly the one SKIP line naming the check that ran, exit 3. requirements-elicitation/
-# keeps its subject path: the correct shard there reads SHARD-OK or the subject SKIP, never this branch's SKIP.
+# keeps its subject path: the same correct shard there reads exactly SHARD-OK, exit 0 (the subject resolves in this world).
 p_cs_elicit() {
   local m="$1" w e r ok=1; w="$(subj_root "$(new_subj_world)")" || return 1
   e="$w/$SUBJ_PA/s9/shards/ARCHITECTURE-SPINE-elicitation"; r="$w/$SUBJ_PA/s9/shards/requirements-elicitation"
@@ -867,11 +867,10 @@ p_cs_elicit() {
   [ "$RC" -eq 3 ] && [ "$(cat "$MO")" = "SKIP: ARCHITECTURE-SPINE-elicitation is an elicitation shard dir; no merge reads it -- the self-only checks ran and passed (check_header (elicitation axis)); only the subject-dependent artifact/artifact_sha check did not run" ] || ok=0
   cp "$e/1.md" "$r/1.md" || return 1
   cs "$m" "$r/1.md" 1
-  { { [ "$RC" -eq 0 ] && has "$MO" "SHARD-OK"; } || { [ "$RC" -eq 3 ] && has "$MO" "the self-only checks ran and passed (check_header, the marker count, the sections: cite-line check"; }; } \
-    && ! has "$MO" "is an elicitation shard dir" || ok=0
+  [ "$RC" -eq 0 ] && [ "$(cat "$MO")" = "SHARD-OK" ] || ok=0
   [ "$ok" = 1 ]
 }
-p_cs_elicit "$MERGE" && ok "CS15: in s9/shards/ARCHITECTURE-SPINE-elicitation/ an adversary-region shard (adversary skill, a verdict) -> --check-shard exit 2 with the beat-join's own elicitation-axis line; a correct elicitation shard beside it -> exit 3, the one SKIP line naming check_header (elicitation axis); requirements-elicitation/ keeps its subject path (SHARD-OK, or the SKIP naming the self-only checks), never this branch" \
+p_cs_elicit "$MERGE" && ok "CS15: in s9/shards/ARCHITECTURE-SPINE-elicitation/ an adversary-region shard (adversary skill, a verdict) -> --check-shard exit 2 with the beat-join's own elicitation-axis line; a correct elicitation shard beside it -> exit 3, the one SKIP line naming check_header (elicitation axis); requirements-elicitation/ keeps its subject path: exactly SHARD-OK, exit 0" \
   || bad "CS15: (rc=$RC) $(head -3 "$MO")"
 # CS16/CS17: RESOLVES_DIVERGENCE AGREES BY RECORD (BL-974 class 2). The merge resolves each shard's value by the
 # convergence validator's own rule (resolve-record.sh): a bare name is the record beside the pass in s<N>/, an absolute

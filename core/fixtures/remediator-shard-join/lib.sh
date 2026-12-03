@@ -1123,6 +1123,62 @@ p_cpnoedit() { # <join>
   AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
   [ "$RC" -eq 2 ] && has "$JO" "REFUSED: 01.md cites $CP6_TOK on an edit: line" || { echo "CP6 c: --check-part did not refuse $CP6_TOK on n/a (insertion) (rc=$RC)" >> "$JO"; return 1; }
 }
+# CP7: AN ENTRY-LESS LANE PART (BL-974, the s324 stories-serial-repair-p1 lane-1 shape: a lane with no entries, whose
+# writer added one to pass the seal and marked findings=1 against its brief's 0). One world: lane-1 a title and a note,
+# no entry, no label; lane-2 a real part. a: the lane round's join JOINS both; b: --check-part on lane-1 -> rc 0;
+# c: the REAL --mark on lane-1 with findings=0 writes the findings=0 marker; c2: the lane join JOINS the sealed lane-1. Near-misses, each refusing arm H's three
+# lines: d, the same lane-1 with an entry heading over prose; e, the entry-less bytes as lane-1.md in the round-one
+# dir stories-repair-p1/; f, the entry-less bytes as 01.md in the lane dir; g1-g4, a lane-1 entry in another
+# spelling (H1, bold, list, bold with off-label fields); g5-g9, one per pf_entryless rule, a body only that rule sees.
+CP7_BODY='# Lane 1 repair part\n\nThis lane carries no LANE-ITEM and no ESCALATED line; no file was edited.\n'
+CP7_ENTRIES='g1 h1|# F-1 — MAJOR\n\nThe title was reworded in the story.\n
+g2 bold|# Lane 1 repair part\n\n**F-1 — MAJOR**\n\nThe title was reworded in the story.\n
+g3 list|# Lane 1 repair part\n\n- F-1 (MAJOR): the title was reworded in the story.\n
+g4 off-label|# Lane 1 repair part\n\n**F-1 — MAJOR**\n- disposition (repaired): the title\n- edit sites: the story title\n- derivation (a qualifier): none\n
+g5 severity|# Lane 1 repair part\n\nThe MINOR finding on the title was reworded in the story.\n
+g6 heading|# Lane 1 repair part\n\n# F-1\nThe title was reworded in the story.\n
+g7 list-only|# Lane 1 repair part\n\n- F-1 reworded the story title\n
+g8 emphasis-only|# Lane 1 repair part\n\n__F-1__ reworded the story title\n
+g9 label-only|# Lane 1 repair part\n\nResolution: the story title was reworded\n'
+cp7_h() { # <part> -> all three of arm H's lines for <part>'s basename in $JO
+  local f_; for f_ in disposition edit derivation; do has "$JO" "REFUSED: ${1##*/} has no '${f_}:' field as arm H reads it" || return 1; done
+}
+p_cpentryless() { # <join> <wfd>
+  local w d p
+  w="$(new_world)" || return 1; d="$w/$SLOT/shards/stories-serial-repair-p1"; mkdir -p "$d" || return 1; p="$d/lane-1.md"
+  drive "$w" Edit "$w/$REL/$S22" "$AG2"
+  { sed "s/@STORY@/$S22/g" "$HERE/seed.block-sib.md"; printf '\n%s\n' "$CHK_LINES"; } > "$d/lane-2.md"
+  printf "$CP7_BODY" > "$p"
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --sprint 305 --artifact stories-serial --pass 1 --artifact-path "$SLOT" \
+    --since 2000-01-01T00:00:00Z --until "$(jnow)" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "stories-serial-repair-p1.md (2 parts, 1 writers)" || { echo "CP7 a: the lane join did not join an entry-less lane-1 (rc=$RC)" >> "$JO"; return 1; }
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:" || { echo "CP7 b: --check-part refused the entry-less lane-1 (rc=$RC)" >> "$JO"; return 1; }
+  AI_DLC_PROJECT_ROOT="$w" wfd_run "$2" --mark "$p" stories-serial remediator lane-1 findings=0 > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "MARKED $p" || { echo "CP7 c: --mark findings=0 refused the entry-less lane-1 (rc=$RC)" >> "$JO"; return 1; }
+  case "$(tail -n 1 "$p")" in "seat-complete: stories-serial remediator lane-1 sha="*" findings=0") ;; *) echo "CP7 c: no findings=0 marker" >> "$JO"; return 1 ;; esac
+  rm -f "$w/$SLOT/stories-serial-repair-p1.md" "$d/.join-plan"
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --sprint 305 --artifact stories-serial --pass 1 --artifact-path "$SLOT" \
+    --since 2000-01-01T00:00:00Z --until "$(jnow)" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "stories-serial-repair-p1.md (2 parts, 1 writers)" || { echo "CP7 c2: the lane join did not join the SEALED entry-less lane-1 (rc=$RC)" >> "$JO"; return 1; }
+  printf '# Lane 1 repair part\n\n### F-1 — MAJOR\nThe title was reworded in the story.\n' > "$p"
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && cp7_h "$p" || { echo "CP7 d: --check-part did not refuse an entry heading with no fields (rc=$RC)" >> "$JO"; return 1; }
+  local t b
+  while IFS='|' read -r t b; do
+    printf "$b" > "$p"
+    AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+    [ "$RC" -eq 2 ] && cp7_h "$p" || { echo "CP7 $t: --check-part did not refuse the lane entry '$b' (rc=$RC)" >> "$JO"; return 1; }
+  done <<CP7EOF
+$CP7_ENTRIES
+CP7EOF
+  p="$w/$SLOT/shards/stories-repair-p1/lane-1.md"; printf "$CP7_BODY" > "$p"
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && cp7_h "$p" || { echo "CP7 e: --check-part did not refuse the entry-less bytes as lane-1.md in a round-one dir (rc=$RC)" >> "$JO"; return 1; }
+  p="$d/01.md"; printf "$CP7_BODY" > "$p"
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && cp7_h "$p" || { echo "CP7 f: --check-part did not refuse the entry-less bytes as 01.md in the lane dir (rc=$RC)" >> "$JO"; return 1; }
+}
 SB_RN="\$ grep -rn -F 'loads eagerly' $REL/$S21"
 SB_CTL="\$ grep -c -F 'loads on demand' $REL/$S21"
 p_escpath() { # the tip adversary's collision: 01 repairs story 2.1 and escalates a sibling in story 2.2,

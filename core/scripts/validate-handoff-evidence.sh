@@ -490,22 +490,22 @@
 #       any other exit refuses `full-collection-none` naming the waiver error. That is this arm's only
 #       waiver site: (l) shares the exemption and has none. A no-test invocation (NO-TEST-RUN,
 #       `--collect-only`/`--co`) is a no-run claim, decided before the (o) capture-heads count route.
-#       The value is decided by ONE start, `record-only-diff.sh run-gate <value> [<conventions>]` (its RUN-GATE
+#       The value is decided by ONE call, `record-only-diff.sh run-gate <value> [<conventions>]` (its RUN-GATE
 #       header: RUN-SHAPE, NO-TEST-RUN and RUN-FILTER answered together). A value ACCEPTED AS A RUN, by RUN-SHAPE or
-#       by the (o) capture-heads count route, is held to that start's RUN-FILTER verdict, the rule merge-review-shards.sh holds QA's
+#       by the (o) capture-heads count route, is held to that call's RUN-FILTER verdict, the rule merge-review-shards.sh holds QA's
 #       `Canonical run:` to (its grammar is that file's header, RUN-FILTER, not restated here): a refusing filter is
 #       refused `full-collection-filtered` with run-filter's reason and the remedy (the invocation in backticks; a path,
 #       marker or wrapper run made canonical by naming it in `docs/coding-conventions.md`); an unevaluable filter, or
 #       any run-gate exit outside its table, is refused `full-collection-filtered` as unevaluable, never acquitted. A
 #       value the capture-heads count route accepts names no invocation of its own, so the command line the block
 #       renders for each counted capture is the run claim: each is read by one further `record-only-diff.sh
-#       run-filter` start with <conventions> (its `$ `, `command:`, `cmd=` or `sha=... cmd=` prefix dropped) and
+#       run-filter` call with <conventions> (its `$ `, `command:`, `cmd=` or `sha=... cmd=` prefix dropped) and
 #       refused, or refused as unevaluable, as above (ev_capfilter_fc). A counted capture rendering `command (none)`
 #       has no command to read. A no-run claim keeps its route above, unfiltered.
 #       RECORDED WORKING DIRECTORY. A value RUN-GATE accepts as an unfiltered run (exit 0) whose first `working
 #       directory` or `cwd` annotation names a RELATIVE directory, backticked or a bare word carrying a `/`, is held to
-#       RUN-FILTER's WORKING DIRECTORY rule as a `cd` is: one `record-only-diff.sh run-span <value>` start reads the
-#       invocation and one `run-filter` start with <conventions> reads `cd "<dir>" && <invocation>`, so the run is
+#       RUN-FILTER's WORKING DIRECTORY rule as a `cd` is: one `record-only-diff.sh run-span <value>` call reads the
+#       invocation and one `run-filter` call with <conventions> reads `cd "<dir>" && <invocation>`, so the run is
 #       accepted from the repository root (`.`, `./`) or from a conventions-declared canonical path, and is otherwise
 #       refused `full-collection-filtered` (unevaluable: refused as above) (ev_cwdfilter_fc). Not judged, the
 #       RECORDED-DIRECTORY RESIDUAL: an absolute, `~`, `<placeholder>` or `$VAR` directory (the gate cannot know the
@@ -1232,25 +1232,25 @@ dar_legacy() {
 }
 # dar_counts_ok <value>: the (k) acceptance for a value citing the block's counts (header: (o)). A
 # no-test invocation (record-only-diff.sh NO-TEST-RUN) is refused this route first: its count is not its own. The
-# answer is the (k) site's one RUN-GATE start (EV_FC_GATE 1), made with ev_conv on the span RUN-FILTER reads.
+# answer is the (k) site's one RUN-GATE call (EV_FC_GATE 1), made with ev_conv on the span RUN-FILTER reads.
 dar_counts_ok() {
   [ "$EV_FC_GATE" = 1 ] && return 1
   case "$1" in *"counts: capture-heads block"*) ;; *) return 1 ;; esac
   [ "$DAR_STATE" = ok ] && [ "$DAR_NCOUNT" -gt 0 ]
 }
 ev_label() { # <label> -> the value of the first label line (record-only-diff.sh's label grammar); 1 when none
-  bash "$RO" label "$1" <<<"$TEXT"
+  ( ro_main label "$1" ) <<<"$TEXT"
 }
 # ev_none <label> <value> <code> [<remedy>]: a value that is not a run (record-only-diff.sh RUN-SHAPE) is a
 # no-run claim, however it is spelled, and is held to the record-only partition. <remedy> is the
 # calling site's own further option, appended to the not-record-only refusal (the full-collection
 # site names the canonical-run waiver there; the shared text names none).
 ev_none() {
-  bash "$RO" none-reason "$2" 2>/dev/null
+  ( ro_main none-reason "$2" ) 2>/dev/null
   if [ $? -eq 1 ]; then
     refuse "$3 $STORY: '$1 $2' gives no reason; write 'none, <reason>' (accepted only on a record-only diff) or the run itself"; return
   fi
-  ro_out="$(bash "$RO" paths -C "$REPO" "$STORY" "$BASE" "$FROZEN" 2>&1)" \
+  ro_out="$( ( ro_main paths -C "$REPO" "$STORY" "$BASE" "$FROZEN" ) 2>&1)" \
     || refuse "$3 $STORY: '$1 ${2:-<empty>}' records no run (no backticked invocation, \`\$ \` line or count), so it claims the record-only exemption, and range ${BASE:0:12}..${FROZEN:0:12} is not record-only (${ro_out}); run it and record the invocation and counts${4:-}"
 }
 # ev_none_fc <value>: the full-collection site's no-run claim (header: (k)). The canonical-run waiver is asked
@@ -1258,7 +1258,7 @@ ev_none() {
 # passed, never <frozen>: 0 accepts, 1 falls through to ev_none's record-only exemption, any other exit refuses.
 ev_none_fc() {
   EV_FC_NONE=1
-  wv_out="$(bash "$RO" waiver -C "$REPO" "$STORY" "$BASE" "$1" 2>&1)"; wv_rc=$?
+  wv_out="$( ( ro_main waiver -C "$REPO" "$STORY" "$BASE" "$1" ) 2>&1)"; wv_rc=$?
   case "$wv_rc" in
     0) ;;
     1) ev_none 'Full-collection run:' "$1" full-collection-none "; or, when the story at the base ${BASE:0:12} carries a '## Canonical-run waivers' entry '- **<AC-id>** waives the canonical run: <reason>' (written at planning), write 'Full-collection run: none, <AC-id> waives it'" ;;
@@ -1266,7 +1266,7 @@ ev_none_fc() {
   esac
 }
 # ev_filter_fc <value> <verdict> <text>: a full-collection value accepted as a run (run-shape, or the dar_counts_ok
-# capture-cite route) is held to RUN-FILTER's verdict from the (k) site's RUN-GATE start (header: (k)): <verdict> 0
+# capture-cite route) is held to RUN-FILTER's verdict from the (k) site's RUN-GATE call (header: (k)): <verdict> 0
 # accepts, 1 refuses with run-filter's reason <text>, any other refuses as unevaluable (fail closed).
 ev_filter_fc() {
   ef_cv="${ev_conv:-no docs/coding-conventions.md at $TOP}"
@@ -1291,7 +1291,7 @@ ev_capfilter_fc() {
       'cmd='*) cf_c="${cf_c#cmd=}" ;;
       *) cf_c="${cf_c#\# }"; cf_c="${cf_c#command:}"; cf_c="${cf_c#"${cf_c%%[![:space:]]*}"}" ;;
     esac
-    cf_o="$(bash "$RO" run-filter "\$ $cf_c" ${ev_conv:+"$ev_conv"})"; cf_rc=$?
+    cf_o="$( ( ro_main run-filter "\$ $cf_c" ${ev_conv:+"$ev_conv"} ) )"; cf_rc=$?
     case "$cf_rc" in
       0) ;;
       1) ev_filter_fc "$1" 1 "cites a capture whose command \`$cf_c\` $cf_o" ;;
@@ -1326,13 +1326,13 @@ ev_cwdfilter_fc() {
   cw_bt="${cw%%"$EV_TAB"*}"; cw_d="${cw#*"$EV_TAB"}"
   case "$cw_d" in ''|/*|'~'*|'<'*|'$'*|.|./) return 0 ;; esac
   [ "$cw_bt" = 1 ] || case "$cw_d" in */*) ;; *) return 0 ;; esac
-  cw_sp="$(bash "$RO" run-span "$1")"; cw_rc=$?
+  cw_sp="$( ( ro_main run-span "$1" ) )"; cw_rc=$?
   if [ "$cw_rc" -ne 0 ] || [ -z "$cw_sp" ]; then
     ev_filter_fc "$1" 2 "records working directory \`$cw_d\`, and record-only-diff.sh run-span read no invocation to hold to it (exit $cw_rc)"
     return 0
   fi
   ! grep -qE '(^|[;&|(][[:space:]]*)(cd|pushd)[[:space:]]' <<<"$cw_sp" || return 0
-  cw_o="$(bash "$RO" run-filter "\`cd \"$cw_d\" && $cw_sp\`" ${ev_conv:+"$ev_conv"})"; cw_rc=$?
+  cw_o="$( ( ro_main run-filter "\`cd \"$cw_d\" && $cw_sp\`" ${ev_conv:+"$ev_conv"} ) )"; cw_rc=$?
   case "$cw_rc" in
     0) ;;
     1) ev_filter_fc "$1" 1 "records working directory \`$cw_d\`, and run there (\`cd \"$cw_d\" && $cw_sp\`) it $cw_o" ;;
@@ -1810,6 +1810,11 @@ EV_SENTINEL='column-0 `Full-collection run:`'
 RO="$HE_SELF/record-only-diff.sh"
 # A refusal an arm above already printed outranks the missing sibling: exit 1, never the 2 callers read as "nothing checked".
 [ -f "$RO" ] || { echo "$ME: UNEVALUABLE — record-only-diff.sh is not beside this script at $HE_SELF" >&2; [ "$refused" -eq 1 ] && exit 1; exit 2; }
+# Sourced ONCE, with no bash start: its source guard returns after defining ro_main, and every question below is
+# `( ro_main <mode> ... )`, which answers as `bash "$RO" <mode> ...` does (stdout, stderr and exit status).
+# shellcheck source=/dev/null
+. "$RO" ro-source && declare -F ro_main >/dev/null \
+  || { echo "$ME: UNEVALUABLE — record-only-diff.sh at $HE_SELF defines no ro_main when sourced" >&2; [ "$refused" -eq 1 ] && exit 1; exit 2; }
 
 dar_eval
 case "$DAR_STATE" in
@@ -1841,9 +1846,9 @@ else
   if [ "$fc_rc" -ne 0 ]; then
     refuse "full-collection-missing $STORY: no 'Full-collection run:' line at ${FROZEN:0:12}; write one at column 0 with the canonical run's invocation, working directory and counts, or 'Full-collection run: none, <reason>' when the story's diff is record-only"
   else
-    # ONE record-only-diff.sh start decides the value: RUN-GATE (its header) answers run-shape, NO-TEST-RUN and
+    # ONE record-only-diff.sh call decides the value: RUN-GATE (its header) answers run-shape, NO-TEST-RUN and
     # RUN-FILTER, each with ev_conv. 0/3/2: a run, its filter passing, refusing, or unevaluable.
-    fc_gv="$(bash "$RO" run-gate "$fc" ${ev_conv:+"$ev_conv"})"; EV_FC_GATE=$?
+    fc_gv="$( ( ro_main run-gate "$fc" ${ev_conv:+"$ev_conv"} ) )"; EV_FC_GATE=$?
     case "$EV_FC_GATE" in
       0) ev_cwdfilter_fc "$fc" ;;
       3) ev_filter_fc "$fc" 1 "$fc_gv" ;;
@@ -1863,10 +1868,10 @@ else
   ds="$(ev_label 'Dependency setup:')"; ds_rc=$?
   if [ "$ds_rc" -ne 0 ]; then
     refuse "dependency-setup-missing $STORY: no 'Dependency setup:' line at ${FROZEN:0:12}; write one at column 0 beside the full-collection run, the setup's invocation and working directory, or 'none, <reason>'"
-  elif ! bash "$RO" setup-shape "$ds"; then
+  elif ! ( ro_main setup-shape "$ds" ); then
     # dev.md allows `none, <reason>` whatever the diff ("no setup needed" is a fact about the
     # project, not about this story's paths); every OTHER no-run spelling is held to the partition.
-    bash "$RO" none-reason "$ds" 2>/dev/null; ds_nr=$?
+    ( ro_main none-reason "$ds" ) 2>/dev/null; ds_nr=$?
     case "$ds_nr" in
       0) ;;
       *) ev_none 'Dependency setup:' "$ds" dependency-setup-none ;;

@@ -1906,7 +1906,41 @@ c_setw
 c_prior "$CMAP" 20 27
 if [ "$CARRY_OK" -eq 1 ]; then
   c_arms "$CP2"
-  cv "$CMAP" --subjects planning "$CP2"
+  # --- MISSING SIBLINGS (BL-1268 item 6). The subject finds content-seal.sh and validate-artifact-derivations.sh beside
+  # its own file, so each refusal runs the subject from a copy of its directory: every file the fixture declares it
+  # reads but the one under test. CXF holds them all and is the near-miss twin of each; the project root is CW
+  # through AI_DLC_PROJECT_ROOT, as for every cv. Each refusal writes nothing, so CP2's record is written after them.
+  GA_SD="$(cd "$(dirname "$VALIDATOR")" && pwd)"
+  c_copy() { # c_copy <omitted file|-> -> a fresh dir holding the subject and every sibling it reads but <omitted file>
+    local d f
+    d="$(mktemp -d "$WORK/sib.XXXXXX")" || return 1
+    for f in validate-gate-adjudication.sh gate_adjudication.py content-seal.sh validate-artifact-derivations.sh \
+             validate-adversarial-convergence.sh validate-steering-budget.sh validate-suppression-lifetime.sh era-token.sh resolve-record.sh; do
+      [ "$f" = "$1" ] || cp "$GA_SD/$f" "$d/$f" || return 1
+    done
+    printf '%s\n' "$d"
+  }
+  cvf() { # cvf <subject dir> <map> <args...> -> CVO, CVRC from the copy of the subject in that dir
+    CVO="$(AI_DLC_PROJECT_ROOT="$CW" AI_DLC_ENFORCEMENT_MAP="$2" AI_DLC_VERDICT_SCHEMA="$SCHEMA" vga_f "$1/validate-gate-adjudication.sh" "${@:3}" 2>&1)"; CVRC=$?
+  }
+  CXF="$(c_copy -)" && CXS="$(c_copy content-seal.sh)" && CXD="$(c_copy validate-artifact-derivations.sh)" && CXL="$(c_copy -)" \
+    || { echo "FIXTURE ERROR: could not copy the subject's directory" >&2; exit 2; }
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$CXL/validate-artifact-derivations.sh" || { echo "FIXTURE ERROR: derivation stub" >&2; exit 2; }
+  csib() { # csib <label> <rc> <token> <why> -- the last cvf refused with that rc and token, naming no file of the real tree
+    if [ "$CVRC" -eq "$2" ] && cvhas "$3" && ! cvhas "$GA_SD/"; then ok "CARRY-sibling-$1: $4 (rc $2, $3)"
+    else bad "CARRY-sibling-$1: $4 did not read rc $2 with [$3] from the copy (rc=$CVRC): $CVO"; fi
+  }
+  cvf "$CXS" "$CMAP" --subjects planning "$CP2"
+  csib subjects-no-seal 2 "REFUSED: SUBJECTS-NO-SEAL: content-seal.sh is not beside this script" "--subjects run from a copy with no content-seal.sh beside it is refused"
+  cvf "$CXD" "$CMAP" --subjects planning "$CP2"
+  csib no-derivation-validator 2 "REFUSED: CARRY-NO-DERIVATION-VALIDATOR: validate-artifact-derivations.sh is not beside this script" "--subjects run from a copy with no validate-artifact-derivations.sh beside it is refused"
+  cvf "$CXL" "$CMAP" --subjects planning "$CP2"
+  csib derivation-list 2 "REFUSED: CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited 3" "--subjects run from a copy whose validate-artifact-derivations.sh --list exits 3 is refused"
+  # ALLOW twin of the three: the full copy writes CP2's subjects record.
+  cvf "$CXF" "$CMAP" --subjects planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CP2.subjects.tsv" && ! cvhas "SUBJECTS-NO-SEAL" && ! cvhas "CARRY-NO-DERIVATION-VALIDATOR" && ! cvhas "CARRY-DERIVATION-LIST"; then
+    ok "CARRY-sibling-subjects-allow: the same --subjects from a copy holding every sibling writes the record (rc 0, SUBJECTS), naming none of the three refusals"
+  else bad "CARRY-sibling-subjects-allow: --subjects from the full copy did not write the record (rc=$CVRC): $CVO"; fi
   cp "$CG/$CP1.subjects.tsv" "$CW/save/subjects.tsv"; cp "$CG/$CP1.verdict.json" "$CW/save/verdict.json"
   cp "$CS/spawn-ledger.jsonl" "$CW/save/spawn-ledger.jsonl"; cp "$CSUB" "$CW/save/a.md"
   # DENY: a hand-edited prior subjects record is not the file --subjects wrote.
@@ -1937,13 +1971,19 @@ if [ "$CARRY_OK" -eq 1 ]; then
     ok "CARRY-moved-plan: a subject file edited after the prior pass reads ADJUDICATE CARRY-SUBJECT-MOVED, none carried"
   else bad "CARRY-moved-plan: a moved subject did not read CARRY-SUBJECT-MOVED (rc=$CVRC): $CVO"; fi
   cp "$CW/save/a.md" "$CSUB"
-  # ALLOW twin of the moved-subject arms: the same plan carries when the edits are to a run-written file inside the root
-  # that carry_exclude names (fxsubj/s1/run-log.md) and to a file outside every root (fxout/b.md).
+  # DENY: the plan run from a copy with no content-seal.sh beside it degrades to carrying nothing and writes no record.
+  cvf "$CXS" "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "NOTE: CARRY-NO-SEAL: content-seal.sh is not beside this script" && cvhas "CARRY none" && ! cvhas "CARRY 1 " && [ ! -e "$CG/$CP2.carry.tsv" ] && ! cvhas "$GA_SD/"; then
+    ok "CARRY-sibling-no-seal: --carry-plan from a copy with no content-seal.sh beside it notes CARRY-NO-SEAL and carries nothing (CARRY none, rc 0), no record written"
+  else bad "CARRY-sibling-no-seal: --carry-plan from a seal-less copy did not degrade with CARRY-NO-SEAL (rc=$CVRC): $CVO"; fi
+  # ALLOW twin of the moved-subject and no-seal arms, and of CARRY-empty-subject in the empty world below: the same plan, from the copy holding every sibling,
+  # carries when the edits are to a run-written file inside the root that carry_exclude names (fxsubj/s1/run-log.md) and
+  # to a file outside every root (fxout/b.md).
   echo changed >> "$CW/fxout/b.md"; echo changed >> "$CW/fxsubj/s1/run-log.md"
-  cv "$CMAP" --carry-plan planning "$CP2"
+  cvf "$CXF" "$CMAP" --carry-plan planning "$CP2"
   CUNC="$(printf '%s\n' "$CVO" | awk '/^ADJUDICATE /{print $2}')"
-  if [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && cvhas "CARRY 29 $CP1" && [ -s "$CG/$CP2.carry.tsv" ] && grep -qx changed "$CW/fxout/b.md" && grep -qx changed "$CW/fxsubj/s1/run-log.md"; then
-    ok "CARRY-allow: with a carry_exclude file and a file outside every root edited, the plan still carries -- CARRY 1 and CARRY 29 from $CP1, and the carry record is written"
+  if [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && cvhas "CARRY 29 $CP1" && [ -s "$CG/$CP2.carry.tsv" ] && grep -qx changed "$CW/fxout/b.md" && grep -qx changed "$CW/fxsubj/s1/run-log.md" && ! cvhas "CARRY-NO-SEAL"; then
+    ok "CARRY-allow: with a carry_exclude file and a file outside every root edited, the plan from the full copy still carries -- CARRY 1 and CARRY 29 from $CP1, and the carry record is written"
   else bad "CARRY-allow: the unchanged world did not carry (rc=$CVRC): $CVO"; fi
   if cvhas "ADJUDICATE 3 CARRY-REFUSED-CHECK"; then ok "CARRY-check3: check 3 is never carried -- ADJUDICATE 3 CARRY-REFUSED-CHECK"
   else bad "CARRY-check3: check 3 was not named CARRY-REFUSED-CHECK: $CVO"; fi
@@ -2164,6 +2204,9 @@ fi
 # the two that cannot carry here) out of the planning escalated set, and a second world is built under that map -- the
 # map is a hashed input, so the prior has to be judged under it. Its ALLOW twin is CARRY-allow above, where the escalated
 # set holds checks that cannot carry and the same plan writes a record.
+# Each world takes fresh nonces: c_prior stamps its dispatch at now+600 s and the plan reads it only within 900 s of
+# the prior nonce, so a nonce taken when an earlier world started would make the window depend on how long it ran.
+CP1="planning-$(cts -120 %Y%m%dT%H%M%SZ)"; CP2="planning-$(cts -60 %Y%m%dT%H%M%SZ)"
 c_setw
 c_prior "$CMAP_ALL" - - " (all-carryable world)"
 if [ "$CARRY_OK" -eq 1 ]; then
@@ -2193,6 +2236,23 @@ if [ "$CARRY_OK" -eq 1 ]; then
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["gate_nonce"]=sys.argv[2]; d["carried"]={c:sys.argv[3] for c in sys.argv[5:]}; json.dump(d,open(sys.argv[4],"w"),indent=2)' "$CG/$CP1.verdict.json" "$CP2" "$CP1" "$CG/$CP2.verdict.json" $CE
   cv "$CMAP_ALL" planning "$CG/$CP2.verdict.json"
   cer close-all 1 "CARRY-ALL: every check of this pass is carried; nothing was adjudicated" "a verdict whose carry record covers every escalated check is refused at the close"
+fi
+
+# DENY: an empty subject is never carried. A third world whose planning root holds only the excluded run-log, so the
+# prior pass's own records hash check 1 as EMPTY and the current hash agrees with them: CARRY-EMPTY-SUBJECT is the
+# only refusal left (an empty subject in a world whose prior was not empty reads CARRY-SUBJECT-MOVED instead). Its
+# ALLOW twin is CARRY-allow above, the same plan over a subject that holds a file.
+CP1="planning-$(cts -120 %Y%m%dT%H%M%SZ)"; CP2="planning-$(cts -60 %Y%m%dT%H%M%SZ)"
+c_setw
+rm -f "$CSUB"
+c_prior "$CMAP" - - " (empty-subject world)"
+if [ "$CARRY_OK" -eq 1 ]; then
+  c_arms "$CP2"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && grep -qxF "1	*	EMPTY" "$CG/$CP1.subjects.tsv" && grep -qxF "1	*	EMPTY" "$CG/$CP1.merge-subjects.tsv" \
+     && cvhas "ADJUDICATE 1 CARRY-EMPTY-SUBJECT" && cvhas "ADJUDICATE 29 CARRY-EMPTY-SUBJECT" && ! cvhas "CARRY 1 " && [ ! -e "$CG/$CP2.carry.tsv" ]; then
+    ok "CARRY-empty-subject: with the prior's subjects and merge records both reading check 1 as EMPTY, the plan reads ADJUDICATE 1 and 29 CARRY-EMPTY-SUBJECT, none carried, no record written"
+  else bad "CARRY-empty-subject: an empty subject over an empty prior did not read CARRY-EMPTY-SUBJECT (rc=$CVRC): $CVO"; fi
 fi
 
 echo

@@ -10,7 +10,7 @@
 # BL-1186 3c (N7 cells): `*` 1011 -> 1386 (E3's base 33b6d0aec measures 1228 on the same seed; N7's cells add 158: merge-review-shards.sh runs in
 # process, so the starts are the real gate 3 of STA, REF and POP, the two closes, the recorder starts of the other cells, and their gate-checkpoint reads).
 # BL-1186 cluster M (freeze-check fold; SPC, FZU, FZC, FZS, FZA cells): `*` 1511 -> 1522, gate-transition.sh 75 -> 76, record-only-diff.sh 197 -> 195, inproc:merge-review-shards.sh 24 -> 29; measured on one counted seed of the rebased tree.
-1507 *
+1302 *
 24 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 19 core/scripts/gate-run.sh
@@ -21,7 +21,7 @@
 # BL-1186 3c (stack build, 0.1304.0): re-counted on the stack, whose sprint-status.sh runs (E3's filtered check 5) the N7 cells also reach: sprint-status.sh 101 -> 117, validate-handoff-evidence.sh 111 -> 113, record-only-diff.sh 195 -> 197. Measured by the counted seed on the stacked commit.
 118 core/scripts/sprint-status.sh
 116 core/scripts/validate-handoff-evidence.sh
-205 core/scripts/record-only-diff.sh
+0 core/scripts/record-only-diff.sh
 44 core/scripts/merge-review-shards.sh
 55 inproc:core/scripts/merge-review-shards.sh
 3 inproc:core/hooks/ai-dlc-dispatch-guard.sh

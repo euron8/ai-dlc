@@ -689,8 +689,8 @@ S7b_chained_waiting_varies() {
   W="$(mk_work)"
   TD="$TMPROOT/s7b-td"; mk_transcript "$TD" 0 agent-aone-1.jsonl
 
-  # PRIME FIRST, AND THIS IS NOT SETUP TIDINESS. The subject WIPES its whole counter
-  # directory on the first beat of a new bound (the .bound self-heal), which takes the
+  # PRIME FIRST, AND THIS IS NOT SETUP TIDINESS. The subject once WIPED its whole counter
+  # directory on the first beat of a new bound (the old directory-wide .bound self-heal), which took the
   # sibling marker with it -- so a chained beat written as the FIRST invocation runs
   # with MAY_SLEEP=1, sleeps its quantum, and silently scores the other emitter. That
   # is section 7a a second time wearing this section's name, and it passes.
@@ -1350,10 +1350,10 @@ S15c_status_read_only() {
   printf '%s\n%s\n' "$SKELETON" "$MARKER" > "$W/a.md"
   printf '%s\n' "$SKELETON" > "$W/u.md"
   printf 'x\n' > "$W/nojoin.md"
-  CB_SETTLE=60 cbeat "$SUBJ" "$W" --complete a.md u.md     # arms a.md and u.md: .since, .settle, .progress, .bound
+  CB_SETTLE=60 cbeat "$SUBJ" "$W" --complete a.md u.md     # arms a.md and u.md: .since, .settle, .progress, <key>.bound
   CD="$W/_bmad-output/.wait-beats"
-  # A STALE BOUND: the beat wipes every counter when .bound disagrees with its own bound.
-  printf '99' > "$CD/.bound"
+  # A STALE BOUND: a beat resets a join's count when that join's <key>.bound disagrees with its own bound.
+  printf '99' > "$CD/$(fx_key u.md).bound"; printf '7' > "$CD/$(fx_key u.md)"
   rm -f "$CD"/.shell-*
   [ -f "$CD/$(fx_key a.md).since" ] && [ -f "$CD/$(fx_key a.md).settle" ] \
     || broken "the arming beat left no .since/.settle for a.md — the read-only world is not the one this arm names"
@@ -1361,14 +1361,14 @@ S15c_status_read_only() {
   CB_SETTLE=60 scall "$SUBJ" "$W" --complete a.md u.md nojoin.md gone.md; o_a="$OUT"
   CB_SETTLE=60 scall "$SUBJ" "$W" --complete --since "$SI" a.md u.md nojoin.md gone.md; o_b="$OUT"
   fx_snap "$W" "$TMPROOT/snap2"
-  if grep -q '/\.bound$' "$TMPROOT/snap1" && cmp -s "$TMPROOT/snap1" "$TMPROOT/snap2"; then
+  if grep -q "/$(fx_key u.md)\\.bound\$" "$TMPROOT/snap1" && cmp -s "$TMPROOT/snap1" "$TMPROOT/snap2"; then
     ok "status: read-only — two --status calls over joined, unjoined and absent paths leave every file and listing byte-identical, stale .bound included"
   else bad "status: --status changed the state tree (or the snapshot is empty)"; fi
   n_shell=0; for f in "$CD"/.shell-*; do [ -e "$f" ] && n_shell=$((n_shell+1)); done
   if [ "$n_shell" -eq 0 ] && [ ! -e "$W/_bmad-output/.beat-inflight" ] && [ ! -e "$CD/$(fx_key nojoin.md).since" ] \
-     && [ "$(cat "$CD/.bound")" = 99 ]; then
-    ok "status: no .shell-* marker, no .beat-inflight, no .since for the unjoined path, and the stale .bound is untouched"
-  else bad "status: --status wrote a marker (shell=$n_shell inflight=$([ -e "$W/_bmad-output/.beat-inflight" ] && echo y) nojoin.since=$([ -e "$CD/$(fx_key nojoin.md).since" ] && echo y) bound=$(cat "$CD/.bound"))"; fi
+     && [ "$(cat "$CD/$(fx_key u.md).bound")" = 99 ] && [ "$(cat "$CD/$(fx_key u.md)")" = 7 ]; then
+    ok "status: no .shell-* marker, no .beat-inflight, no .since for the unjoined path, and the stale <key>.bound and its count are untouched"
+  else bad "status: --status wrote a marker (shell=$n_shell inflight=$([ -e "$W/_bmad-output/.beat-inflight" ] && echo y) nojoin.since=$([ -e "$CD/$(fx_key nojoin.md).since" ] && echo y) bound=$(cat "$CD/$(fx_key u.md).bound") count=$(cat "$CD/$(fx_key u.md)"))"; fi
   OUT="$o_a"
   if has "WAITING   nojoin.md -- no join armed" && has "WAITING   gone.md -- no join armed" \
      && has "UNSETTLED a.md --" && has "UNFINISHED u.md --"; then
@@ -1378,11 +1378,12 @@ S15c_status_read_only() {
   if has "UNFINISHED nojoin.md --" && has "WAITING   gone.md -- absent or empty"; then
     ok "status: CONTROL — with --since the same unjoined path is read, so 'no join armed' above was the missing epoch"
   else bad "status: CONTROL FAILED — --since did not give the unjoined path an epoch: $OUT"; fi
-  # THE CONTROL that the stale bound was a live hazard: a real beat over the same tree wipes it.
-  cbeat "$SUBJ" "$W" nojoin.md
-  if [ "$(cat "$CD/.bound" 2>/dev/null)" = 1 ] && [ ! -e "$CD/$(fx_key u.md).since" ]; then
-    ok "status: CONTROL — a real beat over the same tree rewrites the stale .bound and wipes the counters --status left alone"
-  else bad "status: CONTROL FAILED — a beat did not wipe on the stale bound, so its survival above proves nothing: $OUT"; fi
+  # THE CONTROL that the stale bound was a live hazard: a real beat over the same join resets its count.
+  CB_SETTLE=60 cbeat "$SUBJ" "$W" --complete u.md
+  if [ "$(cat "$CD/$(fx_key u.md).bound" 2>/dev/null)" = 1 ] && [ "$(cat "$CD/$(fx_key u.md)" 2>/dev/null)" != 7 ] \
+     && [ -f "$CD/$(fx_key u.md).since" ]; then
+    ok "status: CONTROL — a real beat over the same join rewrites its stale <key>.bound and resets the count --status left alone, keeping its .since"
+  else bad "status: CONTROL FAILED — a beat did not reset u.md on its stale bound, so its survival above proves nothing: $OUT"; fi
 
   # NO STATE DIR: --status in a tree with none must not create it.
   W2="$(mktemp -d)" || broken "mktemp failed"

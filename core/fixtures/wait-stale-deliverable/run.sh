@@ -472,9 +472,61 @@ beat "$W"
 if [ "$RC" -eq 0 ] && ! grep -q '^NON-DELIVERY' "$BEATOUT"; then
   ok "counter-bound-reset: a counter spent against a DIFFERENT bound does not exhaust"
 else bad "counter-bound-reset: rc $RC, NON-DELIVERY on a stale counter — a live teammate is re-dispatched on the first beat after a retune"; fi
-if [ "$(cat "$W/_bmad-output/.wait-beats/.bound" 2>/dev/null)" = "6" ]; then
-  ok "counter-bound-reset: .bound rewritten to the active bound"
-else bad "counter-bound-reset: .bound not rewritten — the wipe repeats on every call, so no join can ever accumulate beats"; fi
+if [ "$(cat "$W/_bmad-output/.wait-beats/$(wsd_key deliv.md).bound" 2>/dev/null)" = "6" ]; then
+  ok "counter-bound-reset: the join's own .bound rewritten to the active bound"
+else bad "counter-bound-reset: <key>.bound not rewritten — the reset repeats on every call, so the join can never accumulate beats"; fi
+rm -rf "$W"
+}
+
+# --- 7b. the bound is scoped to its JOIN, not to the counter directory (BL-1296) ---------------
+# Three joins share one counter directory. a.md beats at the default bound 6 and rcB is an own-job
+# beat at 12, interleaved: a bound applies to its own join only, so a.md keeps counting across rcB's
+# beat, and rcB's epoch survives a.md's beat. rcB's epoch is pinned 100s back by --since on its
+# arming beat, and the rc lands between its beats with an mtime 50s back -- after the pinned epoch,
+# before any epoch a re-armed join would capture. So a wiped `.since` reads WAITING, by mtime and
+# not by clock. x.md is the retune of ONE join: a count of 10 spent against its own bound of 12,
+# beaten at 6 under a directory-wide `.bound` that already reads 6 -- only the join's own record
+# says the count belongs to another bound.
+wsd_key() { printf '%s' "$1" | cksum | tr -d ' \t' | cut -c1-16; }
+bj_age() { # <file> <seconds old>; BSD `date -r <epoch>`, else GNU `date -d @<epoch>` (seed.sh's stamp_of)
+  local e=$(( $(date +%s) - $2 )) st
+  st="$(date -r "$e" +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$e" +%Y%m%d%H%M.%S)" && touch -t "$st" "$1" \
+    || { echo "FIXTURE ERROR: cannot age $1" >&2; exit 2; }
+}
+bj_beat() { # <work> <max beats> <args...> -> writes $BEATOUT; sets RC and OUT
+  local w="$1" mb="$2"; shift 2
+  fx_inproc "$SUBJ"
+  ( wsd_enter fresh "$w" AI_DLC_WAIT_BEAT_SECS=1 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=1 AI_DLC_MAX_WAIT_BEATS="$mb" && . "$SUBJ" || exit 97
+    wfd_mark_main "$@"; fx_inproc "$SUBJ" && wfd_beat_main "$@" ) > "$BEATOUT" 2>&1
+  RC=$?
+  OUT="$(cat "$BEATOUT")"
+}
+C49_bound_per_join() {
+W="$(mktemp -d)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
+CD="$W/_bmad-output/.wait-beats"; mkdir -p "$CD" "$W/wt"
+: > "$W/logB"
+bj_beat "$W" 6 a.md; bj_beat "$W" 6 a.md
+case "$OUT" in *"WAITING   a.md -- beat 2/6"*) : ;; *) pre_bad "bound-per-join: a.md's second default beat did not read beat 2/6: $OUT"; rm -rf "$W"; return ;; esac
+bj_beat "$W" 12 --own-job --since "$(( $(date +%s) - 100 ))" --progress-path logB rcB
+case "$OUT" in *"WAITING   rcB -- beat 1/12"*) : ;; *) pre_bad "bound-per-join: rcB's arming beat did not read beat 1/12: $OUT"; rm -rf "$W"; return ;; esac
+printf '0\n' > "$W/rcB"
+bj_age "$W/rcB" 50
+bj_beat "$W" 6 a.md
+if grep -q '^WAITING   a.md -- beat 3/6' "$BEATOUT"; then
+  ok "bound-per-join: a default-bound join keeps counting across an own-job beat at bound 12 (beat 3/6)"
+else bad "bound-per-join: a.md did not read beat 3/6 after rcB's bound-12 beat — another join's bound reset its counter: $OUT"; fi
+bj_beat "$W" 12 --own-job --progress-path logB rcB
+if [ "$RC" -eq 0 ] && grep -q '^DELIVERED rcB' "$BEATOUT"; then
+  ok "bound-per-join: the own-job beat at bound 12 delivers an rc written between its beats, across a default-bound beat"
+else bad "bound-per-join: rcB not DELIVERED (rc $RC) — a default-bound beat reset its epoch, so the pre-written rc reads as old: $OUT"; fi
+printf 'stale\n' > "$W/x.md"; bj_age "$W/x.md" 3600
+printf '10' > "$CD/$(wsd_key x.md)"; printf '12' > "$CD/$(wsd_key x.md).bound"
+printf '%s' "$(( $(date +%s) - 600 ))" > "$CD/$(wsd_key x.md).since"; printf '6' > "$CD/.bound"
+bj_beat "$W" 6 x.md
+if [ "$RC" -eq 0 ] && grep -q '^WAITING   x.md -- beat 1/6' "$BEATOUT" \
+   && [ "$(cat "$CD/$(wsd_key x.md).bound" 2>/dev/null)" = 6 ] && [ -f "$CD/$(wsd_key x.md).since" ]; then
+  ok "bound-per-join: a join's count spent against its OWN bound 12 restarts at beat 1/6, its .since kept, whatever the directory's .bound reads"
+else bad "bound-per-join: x.md (count 10 against its own bound 12) did not restart at 1/6 under bound 6 (rc $RC) — a retuned join exhausts on a live teammate: $OUT"; fi
 rm -rf "$W"
 }
 

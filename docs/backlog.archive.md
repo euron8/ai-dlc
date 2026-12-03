@@ -52145,3 +52145,117 @@ Related: BL-868: zero tests depend on load.
 Provenance: batch 279, cluster RULE29, owner ai-dlc-3b; id allocated by the lead.
 
 verify: manual
+## BL-1278 — eff_fell_ok reads a date range as a figure pair and judges only the first pair it finds
+
+**DEFECT.** Filed 2026-11-30 (batch 274, RD). Owner: `scripts/validate-backlog-receipts.sh` (`eff_fell_ok`).
+
+Goal: a `Verdict: <group> fell` close is judged on the figures its outcome line rests on, never on a date range. One done condition: a date pair is excluded from the figure-pair read, proved once by hand in both directions.
+
+Record: `eff_fell_ok` (`scripts/validate-backlog-receipts.sh:1424`), with no number directly after `before` and `after`, takes the first `<num> to <num>` match of the regex at `:1436`. On "graph 2026-11-20 to 2026-11-29" that match is `-20 to 2026`, so the close reads FELL-ROSE; BL-1030 and BL-1166 had to write "through" to pass. It also judges only the first pair: BL-1166's outcome line is judged on `1.93 to 1.84` (the 15 pre-install s323 stories), not on the `2.50` to `1.84` its close rests on.
+
+Work list:
+
+1. Exclude a date pair (`YYYY-MM-DD to YYYY-MM-DD`) from the figure-pair read.
+2. One hand-run probe, in both directions: a `fell` close whose outcome line carries a date range before a falling pair reads OK, and one whose only pair rises reads FELL-ROSE.
+
+**PARTIAL (v0.1320.0).** (batch 276, cluster V.) Date-range half delivered in both readers (`eff_fell_ok` and `eff_figs_ok`). `eff_fell_ok` blanks every `YYYY-MM-DD` token before reading figures, so a date range is no pair and a genuine pair after it is judged. Hand probe, new vs base: "2026-11-20 to 2026-11-29" alone rc 2 (was 1, read as a pair); date range then `2.50 to 1.84` rc 0 (was 1); date range then `1.84 to 2.50` rc 1; `1.84 to 2.50` rc 1. Owed: judging every pair rather than the first (the second subject of the Record); the entry stays open until it is built.
+
+**LANDED (v0.1326.0).** The owed second half is built: `eff_fell_ok` (`scripts/validate-backlog-receipts.sh`) judges every `<num> to <num>` pair on a `fell` close's outcome line, with dates still blanked first. It reads FELL-ROSE if any pair does not fall and OK only if every pair falls. Result: a seeded second pair that rises (`1.00 to 9.00` appended to BL-1166's outcome line) newly reads FELL-ROSE through the shipped script (base 0 findings, fixed 1). A falling second pair and a date range both stay at 0. A mutant that restores first-pair-only reads 0 and is killed. Census, base against fixed with live rules on every entry: the live ledger and the `backlog-real-ledger` snapshot are unchanged. The archive gains BL-838 (`1.77 to 1.78`, `1.50 to 1.61`) and BL-514 (`2.27 h to 2.69 h`, `262.1M tokens to 286.1M tokens`). Both are genuine rising pairs, both were archived at the merge-base, and the archive rule judges them, so the gate's `--archive` run is unchanged. False-positive set: empty.
+
+Step: n/a
+
+Related: BL-1031, BL-1030, BL-1166.
+
+Provenance: batch 274, RD close filing; id allocated by the lead (ai-dlc-01). Owner: next batch.
+
+verify: manual
+
+
+## BL-1279 — a DEFECT entry's `Outcome measured` line is judged as an efficiency close, and no pre-READY check can see that arm
+
+**DEFECT.** Filed 2026-11-30 (batch 274, close). Owner: `scripts/validate-backlog-receipts.sh` (arm E1, `--archive`), `scripts/backlog-rotate.sh` (the outcome guard).
+
+Goal: an entry is judged as an efficiency close by one predicate everywhere, and a release learns that verdict before READY. One done condition: the push's archive efficiency step and the pre-READY rotate check agree on every entry of a seeded probe (a tagged efficiency close, an untagged DEFECT carrying an `Outcome measured` line, and a PARTIAL-only release), proved once by hand on both sides; and CITE1 reads the outcome label as evidence only where it opens a line (item 4).
+
+Record: bundle 2's integration tree (batch 274, rulings.log :234) went red on `bash scripts/validate-backlog-receipts.sh --archive` (the `.githooks/pre-push:641-642` step "backlog archive efficiency closes") with BL-1269 NO-SPRINT: BL-1269 is a DEFECT, and its LANDED paragraph carried an `Outcome measured` label. Arm E1's population is an entry annotated LANDED that carries a bold efficiency tag "or that carries an `Outcome measured` line at all" (`scripts/validate-backlog-receipts.sh:1119-1121`), while `backlog-rotate.sh`'s outcome guard keys on the tag alone (`scripts/backlog-rotate.sh:330-331`), so the rotate dry run each release runs before READY passed the entry the push then refused. The remedy taken was relabelling the line `Result:` (memory `defect-outcome-label-reads-efficiency.md`). BL-1270, a live DEFECT, carries an `Outcome measured` line today and meets the same arm the release it LANDs in. W's tip review adds: a pre-READY rotate dry run cannot fail on a release that adds only PARTIAL lines, so it is no check for such a release.
+
+Work list:
+
+1. Decide the population once: either E1 drops the untagged-outcome clause, or the rotate guard and the pre-READY dry run apply E1's population and print its verdict. Record which, from the entries the clause has judged since it was added.
+2. Make the check a release runs before READY read the archive the push will read, so a red on `--archive` is seen at READY, including on a PARTIAL-only release.
+3. One hand-run probe on a scratch copy, both directions: the untagged DEFECT with `Outcome measured` reads the same on both sides, and a tagged efficiency close with no outcome line still refuses on both.
+4. CITE1 reads the label anywhere in a line: its evidence-line scan in `scripts/validate-backlog-receipts.sh` sets `ev = 1; inoc = 1` on `index($0, "Outcome measured" ":")` (`:1899`; the header at `:1768-1770` says a line "carrying" the label), so a Record or Goal line that only names the label with its colon becomes an evidence line and each `path:N` on it without a phrase fails CITE-NO-PHRASE. E1 anchors the same label at line start (`:1284`, `^(<br>)?(\*\*)?` then the label). Found at the batch 274 close: this entry's own Record line read 3 CITE-NO-PHRASE rows until the label was written without its colon. Anchor CITE1's outcome test as E1's is, and prove once by hand that a line naming the label mid-sentence is not evidence and a line opening with it still is.
+
+**PARTIAL (v0.1320.0).** (batch 276, cluster V; lead ruling option A.) Items 1, 3 and 4 shipped: arm E1's population is now the tagged LANDED entry alone (the untagged-outcome clause is gone), so E1 and `backlog-rotate.sh`'s tag-only outcome guard read one predicate, and CITE1's outcome test is anchored at line start as E1's reader is. Hand probe on a scratch repo, `--efficiency-only`: untagged DEFECT with an `Outcome measured` line, base NO-SPRINT, now not judged; tagged close with no outcome line, NO-OUTCOME on both. CITE1 test on three lines: mid-sentence mention old 1 new 0; line-opening and bold-opening 1 and 1. Still owed: item 2, a pre-READY check that reads the archive the push will read, including on a PARTIAL-only release; the entry stays open.
+
+Same arm family, F-UNTAGGED (batch 276, cluster V): the arm fires on any untagged, non-no-step entry whose text cites a path in the analysis directory under `docs`, and one explicit exemption is read by it alone: a line opening `Not an efficiency filing:` followed by a non-empty reason (an empty reason does not exempt). The first attempt narrowed the population to entries carrying an efficiency label, which exempted the bare untagged filing the arm exists to catch, and was reverted. BL-806 (a correctness DEFECT about a detector, whose script citation is measurement tooling) carries the line with its reason and is the one live entry the arm named; this entry never writes the directory path literally. The false-positive set and its tree are in the arm header.
+
+Same arm family, E1's removal close (batch 276, cluster V; lead ruling): an efficiency entry closed by REMOVING a step under "A step with no measured value goes" had no close form, since a `did not fall` verdict demands a qualifying value citation and a catch search that found nothing reads VALUE-NULL. `eff_removal_ok` in `scripts/validate-backlog-receipts.sh` judges a `did not fall` entry carrying a `Removal catch search:` line (a table in the analysis directory under `docs`, resolved by `eff_cite_ok` in `removal` mode, whose every catch cell is null and whose `Source:` line gives a consumer sha and a file range) and `Removal absent:` lines (a path and a phrase gone from the whole tree outside the ledgers, the analysis directory and the CHANGELOG, and removed in a commit of the closing release range; both checks run only on an entry whose removal lines were added or changed since the merge-base, an archived entry keeping the shape alone); codes REMOVAL-TABLE, REMOVAL-PRESENT, REMOVAL-NOT-SEEN. BL-397 closes by it, with the `step-value-s324-bl397` removal-catch-search table. Not covered here: a table whose null cells are untrue (shape is read, never truth), and a root with no git history (it cannot close this way).
+
+**LANDED (v0.1326.0).** Batch 280, cluster BEATS. Items 1, 3 and 4 shipped in v0.1320.0 (E1's population is the tagged entry alone, matching the rotate guard; CITE1's outcome test is anchored at line start). Item 2 holds without new code: `scripts/pregate-self-check.sh` section (a) cuts `.githooks/pre-push` at the single `^step "fixture suite` marker and runs the prefix, which includes `step "backlog archive efficiency closes"` -> `bash scripts/validate-backlog-receipts.sh --archive` (present since 0.952.0; the only earlier column-0 conditionals are the all-delete exit and the `PUSH_LINES` block, neither reachable under pregate), and exits 2 when any step prints no verdict. Probe, hand-run once on the 280-BEATS unit tree: one appended archive entry carrying the efficiency DEFECT tag, a LANDED line and no outcome line (the PARTIAL-only-release shape) reads `--archive` rc 1, `FAIL: E BL-9997 NO-OUTCOME`, from the tree root and from cwd `/tmp` with `--root <tree>`; the unseeded tree reads rc 0. So a release, PARTIAL-only included, learns a red `--archive` at pregate; the push and pregate agree by byte-identity of the one hook step on one tree. The entry's premise that no pre-READY check sees the arm was false when filed. Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Related: BL-1278 (the same file's `eff_fell_ok`), BL-1269, BL-1270, BL-817, BL-835. BL-868: zero tests depend on load.
+
+Provenance: batch 274, close filing (rulings.log :199, :234, :239; ai-dlc-f4 asked that it cover both the arm and the dry run's blindness; W tip NOTE); id allocated by lead ai-dlc-01.
+
+verify: manual
+
+
+## BL-1290 — a hand briefed from scratch dropped the mandatory brief sentences, ran `cd <dir> && bash -c '...'` and stalled on an approval prompt
+
+**DEFECT.** Filed 2026-12-01 (batch 276, cluster D), on operator ruling (rulings.log 2026-12-01T11:31). Owner: `docs/plans/graph-ledger-full-drain.md` action 0a, `.claude/rules/tool-hazards.md`, `scripts/validate-claude-rules.sh`.
+
+Goal: a hand's mandatory brief sentences (time, `rm -rf`, no inline shell) reach every hand without the lead retyping them, and no rule or plan prescribes an inline shell. One done condition: a hand spawned by `subagent_type` carries all three sentences from its tracked definition, and no rulebook or live plan line prescribes `bash -c` for a loop or heredoc.
+
+Work list:
+
+1. Tracked hand definitions under `.claude/agents/` (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-contract-adversary`, `ai-dlc-tip-adversary`), each carrying the three brief sentences verbatim.
+2. Arm A1 of `scripts/validate-claude-rules.sh` admits `.claude/agents/*.md`; arm A8 binds every tracked definition to the three sentences and fails on a zero corpus.
+3. The plan names the `subagent_type`s in action 0a and the owner-rules hand-brief bullet; arm P14 of `scripts/validate-plan-shape.sh` binds those names in action 0's window.
+5. The rulebook and plan lines that prescribed `bash -c` (`tool-hazards.md`, `verification-discipline.md`, the plan's derive fences) are rewritten to the script form, aligning them with the plan's mandatory brief sentence ("never `cd <path> && bash -c '…'`").
+
+The inline-shell hook was dropped by operator ruling (2026-12-01).
+
+**PARTIAL (v0.1323.0).** Items 1, 2, 3 and 5 are delivered, repo-only (nothing `install.sh` ships changes); no item stays open. Hands now have tracked definitions under `.claude/agents/` carrying the three brief sentences, bound by arm A8 of `scripts/validate-claude-rules.sh`; A1 admits `.claude/agents/*.md`. Plans name the subagent types and P14 binds those names. The rulebook and plan lines that prescribed `bash -c` are rewritten to the script form.
+
+**LANDED (v0.1326.0).** Batch 280, cluster BEATS. A hand spawned by `subagent_type` carries the three brief sentences (time, `rm -rf`, no inline shell) from its tracked definition, and no rulebook or live plan line prescribes `bash -c`. Evidence at origin/main f8415f548: all four `.claude/agents/*.md` carry each sentence once (control: an absent token reads 0); arm A8 of `scripts/validate-claude-rules.sh` reads `A8 ok -- 4 tracked hand definition(s)`; `grep -c 'bash -c' .claude/rules/*.md` reads 0 in all 11 files (control: 1 in `.claude/agents/ai-dlc-hand-reader.md`); the live plan reads 0. Item 4 (the inline-shell hook) was dropped by operator ruling. Result: not an efficiency entry; no outcome line owed.
+
+Failure caught: a hand whose brief dropped the mandatory sentences ran `cd <dir> && bash -c '...'` and stalled on an operator approval prompt (batch 276).
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Ruling: operator, 2026-12-01 (rulings.log :82): agent definitions for hands live in the repo, tracked and gated.
+
+Provenance: batch 276, cluster D, owner ai-dlc-66; id allocated by the lead.
+
+verify: manual
+
+
+
+
+## BL-1296 — a beat run under a non-default `AI_DLC_MAX_WAIT_BEATS` wipes every other join's counters
+
+**DEFECT.** Filed 2026-12-02 (batch 279 close), found by the RULE29 owner ai-dlc-3b's fold hand; filed, not built, because the operator scoped batch 279 to graph's upstream push candidates and this defect sits outside that release's files. OPEN. Owner: `core/scripts/wait-for-deliverable.sh`.
+
+Goal: a beat's bound applies to its own join only. One done condition: a default-bound teammate join's counter survives an own-job beat run with `AI_DLC_MAX_WAIT_BEATS=12` in the same counter directory, and that own-job beat reads DELIVERED on an rc file already written.
+
+Defect: the bound-change reset (`core/scripts/wait-for-deliverable.sh:2819-2825`) compares the recorded `.bound` with this invocation's `MAX_BEATS` (`:497`, read from the environment for every mode). On any difference it deletes every counter and `.since` sidecar under the counter directory, keeping only `.lease-*`. The header above it (`:2810-2818`) scopes the reset to a retune across a pull. A per-invocation override also flips `.bound`, so every beat that alternates bounds wipes all live joins: the joins never exhaust, and a re-armed own-job beat re-captures its epoch and misses an rc file written before it. Lines read on `1124b8b36`.
+
+Evidence (hand probe, run once, not committed; quantum 3 s, fresh `AI_DLC_PROJECT_ROOT`): `WAITING a.md beat 2/6`; `WAITING rcB beat 1/12` (rcB then written); `WAITING a.md beat 1/6` (counter reset); `WAITING rcB beat 1/12` (not DELIVERED). Control at the default bound: `c.md beat 2/6`, then `DELIVERED rcD`. Probe: `/private/tmp/claude-501/-Users-n8-git-ai-dlc/c8c4410c-bc26-4df1-a4bc-d54acee458cd/scratchpad/fold-wipe.sh` (not tracked). Rule 29 (0.1325.0) keeps the default bound for the own-job beat for this reason.
+
+Work list:
+
+1. Scope the reset to the join: store the bound per counter (beside `.since`), or reset only on a change of the DEFAULT bound.
+2. Fixture arm in `wait-stale-deliverable`: two joins at different bounds in one counter directory; neither resets the other, and the own-job beat delivers on a pre-written rc.
+
+**LANDED (v0.1326.0).** A beat's bound now applies to its own join only. The directory-wide `.bound` wipe in `core/scripts/wait-for-deliverable.sh` is deleted. Each join records its bound in `<key>.bound`; the old directory-wide `.bound` is read only when a join has none, and is never written. When a beat's `AI_DLC_MAX_WAIT_BEATS` differs from the join's recorded bound, that join's count, progress mark, grants and settle record are dropped and its `.since` is kept, so an rc written before the beat is not missed. `<key>.bound` is cleared by `--reset` and on delivery. Of the two designs in the work list, the per-join `<key>.bound` was built. The other, a reset keyed on the default bound, is mutant m2 and was killed by C49's retuned-join world and by C07. Receipts: `wait-stale-deliverable` C07 covers the old-file fallback and keeps its pair with `exhausted`. New arm C49 `bound_per_join` has three worlds: a.md at bound 6 keeps counting (3/6) across an own-job rcB beat at 12; rcB delivers an rc written between its beats, across a default-bound beat; and x.md, a count of 10 spent against its own bound 12, restarts at 1/6 under bound 6 with `.since` kept, while the directory's `.bound` reads 6. `wait-beat-liveness` S15c seeds the stale bound on one join and checks that `--status` leaves it alone and that a real beat resets it. Mutants, hand-run once: m1 (global block restored) is killed by two C49 arms; m2 (reset keyed on the default bound) is killed by C49's x.md world and C07. BL-868: no load-dependent test is added. Result: the filer's fold-wipe probe read `a.md 1/6` and `rcB 1/12` (not delivered) at f8415f548, and reads `a.md 3/6` and `DELIVERED rcB` on the fix.
+
+Related: BL-538 (the lead's turn cost under an armed join; a different goal). BL-868: zero tests depend on load.
+
+Provenance: batch 279 close, lead ai-dlc-ba; found by ai-dlc-3b's fold hand during cluster RULE29; id allocated by the lead.
+
+verify: manual
