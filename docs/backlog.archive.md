@@ -52295,3 +52295,33 @@ verify: manual
 
 
 
+## BL-1288 — remove the evidence mechanisms that have no recorded catch: Check 21 with the strategy chain, and the run-record arms (k)/(l)
+
+**DEFECT.** Filed 2026-12-01 (batch 276, cluster V). Owner: `core/skills/ai-dlc/steps/gate-validation.md` Check 21 and `core/scripts/validate-handoff-evidence.sh`.
+
+Goal: the Check 21 citation chain and the full-collection and dependency-setup run-record arms are each either removed or kept on a recorded catch. One done condition: both removals (or a recorded catch for the one kept) are landed with every reader in the lists below updated and the named fixtures green.
+
+Record: the step-value ruling, "A step with no measured value goes" (`.claude/rules/operator-rulings.md`), binds both. The fires listed here were record-only, with no test written and no code changed, but not every Check 21 fire was (corrected in batch 280, below): s321 2.4 node-missing (`gate-log-archive.md:2375`, fixed by c296bc1c4); s324 sprint-review pass 1 FAILED Check 21 (graph 5b314162c: `s324/gate-adjudication/sprint-review-20261129T054028Z.verdict.json`, `s324/gate-sprint-review-repair-p1.md:163-264`, `s324/gate-log-archive.md:2300`), repaired record-only in e06956175 and 710c7503f (6 rows re-pointed, 11 re-kinded, no node invented), pass 2 (`...T132249Z`) passed; s287 HB-S287-1-AC8 (`pending-archive.md:6309`, resolved by an operator-signed amendment); s315 (0 of 31 ids cited, append-only mappings); s316 (one renamed node). For (k)/(l): s321 5.4 and 6.2 (empty-cell, full-collection-missing and none, dependency-setup-missing) were all fixed in the record; in s322 1.6 arm (k) ACCEPTED `--collect-only`, a miss later fixed by BL-957; the s322 1.8 regression was caught by the dev's own honest-green run (`dev.md` Workflow Per Task item 15), which stays. Archived BL-398 and BL-768 hold the measurements.
+
+Correction (batch 280, cluster CHECK21, contract adversary): Check 21 has a recorded catch. In graph squash 7bf089d18, inner commit "test(web): resolve S287 Check-21 AC7 (build) + AC8 (HARD_BLOCK)", Check 21 flagged S287-2 AC7 as a deliverable the strategy declared and nobody built, and the dev added the persisted describe block "CopyableAddress usage scope-fence (AC7)" at `7bf089d18:web/src/components/ui/CopyableAddress.test.jsx:285`. Item 1 is therefore KEPT on that catch, as the goal permits, and no Check 21 code changes. For a later retirement, three hazards found in batch 280: the consumer's installed R2 arm of `self-update-gate.sh` already DEFERs a pull that removes an anchor (it changes `gate-validation.md`; replayed on a scratch consumer copy); after the gated apply, the consumer's `validate-layer-entries.sh` E16 goes red ("RETIRED ID WITH NO CROSSWALK ROW": the consumer's extension history defined a local 21 and its crosswalk has no row for 21); and `gate_adjudication.py` `coverage_arms()` (~:1019-1021) BLOCKs an in-flight sprint-review verdict that names check 21.
+
+Both items are trust-root decisions for a later batch's contract adversary, not this batch.
+
+Work list:
+
+1. Remove Check 21 and the strategy chain (the B3/B4 set). Edit list: `gate-validation.md` Check 21 section ~:1784-1831, its anchor `<!-- CHECK_LOADED: 21 -->`, the GATE_MANIFEST row ~:66 and the mention ~:3040; `enforcement-map.yaml` ~:514-521; `gates/sprint-review.arms:23`; `sprint-review.md` ~:197-210; `implementation.md` ~:346 and ~:353-354; `stories-test-strategy.md` ~:730-741 and ~:801-810 (the strategy chain) and the re-homed `### Strategy Test IDs Table`; `validate-handoff-evidence.sh` strategy mode (d)/(e)/(f) and arm (q)'s row reader; `gate-transition.sh:422` and the :26 header; `strategy-rows.sh` and `strategy-self-check.sh` item 6; the fixture groups handoff, equiv, abs-sym `--strategy`, C21SET, C21LETTER, C21SKIP, BIND and WIRE-SR of `story-evidence-scaffold`. Run by name the CHECK_LOADED readers: self-update-join-gate, check-manifest-bypass, gate-adjudication, enforcement-map-derivations, look-sh. B4 hazard: there is no retirement precedent for a numbered check, consumer verdicts and plans in flight name check_id 21, and `gate_adjudication.py` loads checks from the enforcement map.
+2. Remove the run-record arms (k)/(l) (the B2 set). Edit list: `dev.md` bullets 1-2 (~:269-307); `EV_SENTINEL` (`validate-handoff-evidence.sh` ~:1811), the LEGACY/HELD branch ~:1825-1838 and the run-record block ~:473-534; the `ev_*` helpers (`ev_none`, `ev_capfilter_fc`, `ev_cwdfilter_fc`); the `record-only-diff.sh` waiver and run-gate call sites and STORY-BASE's label branch ~:141-148; `implementation.md` ~:359-363; the fixture groups run-record, conventions, pointer, run-filter, waiver, the receipts rows and `receipt-bl1036.sh`, `receipt-bl1037.sh`, `receipt-bl1040.sh`, plus `story-evidence-scaffold-c/inputs.decl`'s `!receipt-bl10xx` rows; `qa-shard.md:43` and `process-rule-pins` rows ~:2178 and ~:2182 if the `## QA Handoff Evidence` heading ever goes. Hazard: cutting the `Full-collection run:` text while (k) stays turns (k)/(l) off on every consumer through the LEGACY branch.
+
+Step: n/a
+
+Related: BL-397 (landed in batch 276: its own shares), BL-398, BL-768 (archived).
+
+Provenance: batch 276, cluster V; lead ruling "option (1)"; id allocated by lead ai-dlc-b3.
+
+**LANDED (v0.1328.0).** Batch 280, cluster CHECK21, lead ai-dlc-42. Item 2 is removed: gate 1's handoff check (`validate-handoff-evidence.sh`) no longer refuses a handoff for a missing or no-run `Full-collection run:` or `Dependency setup:` line; arms (k)/(l), `EV_SENTINEL` and the LEGACY/HELD branch are gone with their `ev_*` helpers, `record-only-diff.sh` loses its run-gate and setup-shape modes, and `dev.md`, `implementation.md`, `stories-test-strategy.md`, `qa.md` and `appendix/qa-shard.md` drop the matching text. `record-only-diff.sh story-base`, which read the dropped label as the sign a story had reached review, now also refuses a base whose story history ever carried `status: review` or `done`, so a story reset to `ready-for-dev` after review still refuses (probe: reset sha base rc 0, fixed rc 1; a never-reviewed story rc 0 under both). A story still carrying the old lines passes (probe: rc 0 with the lines, rc 0 without; base reads rc 1 REFUSED without). The dev's honest-green run (`dev.md` Workflow Per Task item 15) stays. Item 1 is kept on the S287 catch recorded above. Result: not an efficiency entry; no outcome line owed.
+
+verify: manual
+
+
+
+

@@ -39,8 +39,8 @@ every AC whose mutation anchor file lies in your part. Run them in your OWN
 detached worktree at the frozen sha (`git worktree add --detach <tmp> <sha>`),
 never in the shared frozen worktree. A fresh worktree carries none of the
 project's gitignored dependencies (a virtualenv, `node_modules`, `.env`), so in
-it you first run the project's canonical dependency setup, the setup the dev's
-QA Handoff Evidence records or else the story's documented setup, and confirm
+it you first run the project's canonical dependency setup, the story's
+documented setup, and confirm
 the canonical run of the anchor's test is GREEN there before any mutation. An
 AC whose replay cannot reach a GREEN baseline in your worktree is handed to the
 cross shard rather than scored: list it under `## Findings` as a `#### `

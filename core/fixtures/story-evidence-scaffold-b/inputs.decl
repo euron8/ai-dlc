@@ -10,8 +10,6 @@ core/fixtures/story-evidence-scaffold/he-inproc.sh
 # The sibling groups' drivers: the coverage join (run by every dist-only group) reads each one.
 core/fixtures/story-evidence-scaffold-c/run.sh
 core/fixtures/story-evidence-scaffold-c/.dist-only
-core/fixtures/story-evidence-scaffold-d/run.sh
-core/fixtures/story-evidence-scaffold-d/.dist-only
 core/fixtures/story-evidence-scaffold-g/run.sh
 core/fixtures/story-evidence-scaffold-g/.dist-only
 core/fixtures/lib/report.sh

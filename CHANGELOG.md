@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1328.0] - 2026-12-02
+
+### QA's gate-1 handoff check no longer requires the dev's `Full-collection run:` and `Dependency setup:` lines; gate Check 21 stays (BL-1288)
+
+- For a consumer dev and QA: gate 1's handoff check (`validate-handoff-evidence.sh`) no longer refuses a story whose QA Handoff Evidence lacks a `Full-collection run:` or `Dependency setup:` line, or records no run there. Every recorded fire of these two checks was fixed in the record alone, with no code or test change. A story that still carries the lines passes as before. The dev still runs the honest-green full run before handing off. Nothing for a consumer to do, including for stories in flight.
+- `record-only-diff.sh` drops the two modes only those checks used. Its `story-base` mode, which QA's review merge uses to hold a serial seat's range to a gate-1 base, no longer relies on the dropped `Full-collection run:` line: it also refuses a base whose story was ever `status: review` or `done` in its history, so a story reset to `ready-for-dev` after review is still refused.
+- Gate Check 21 (test-strategy deliverable presence: every test the strategy requires is built) stays: it has a recorded catch, a strategy-declared test that was never built and was then added.
+- In the distribution only: `invocations.decl` rows drop to the counted measurement for the fewer validator and `record-only-diff.sh` runs: `story-evidence-scaffold-b` (`*` 35 to 31, `record-only-diff.sh` 18 to 14, in-process `record-only-diff.sh` 21 to 17, `sprint-status.sh` 126 to 82, `validate-handoff-evidence.sh` 171 to 123), `-c` (in-process `sprint-status.sh` 110 to 32, `validate-handoff-evidence.sh` 134 to 50), `-g` (56 and 56, from 100 and 102) and `story-evidence-receipts` (`*` 38 to 36, in-process `sprint-status.sh` 38 to 30, `validate-handoff-evidence.sh` 158 to 144). Fixture `story-evidence-scaffold-d` is deleted, with receipts `receipt-bl1036.sh`, `receipt-bl1037.sh` and `receipt-bl1040.sh`.
+
 ## [0.1327.0] - 2026-12-02
 
 ### An out-of-vocabulary escalation status gets a pre-gate repair row; a finding beside an unreadable ledger fails instead of reading pending; the two validators that claim the status rule read inline entries (BL-1289)
