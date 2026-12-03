@@ -501,13 +501,40 @@ if gsel equiv; then
     if cmp -s "$WORK/eq.rl-$rl_k.u" "$WORK/eq.rl-$rl_k.c" && cmp -s "$WORK/eq.rl-$rl_k.ue" "$WORK/eq.rl-$rl_k.ce" && [ "$urc" = "$crc" ]; then echo "rl-$rl_k $urc" >> "$WORK/eq.rows"
     else echo "rl-$rl_k DIFF($urc/$crc)" >> "$WORK/eq.rows"; fi
   done
-  EQWANT='h-refuse 1 h-pass 0 h-uneval 2 s-refuse 1 s-pass 0 g2 0 lc 0 rd 0 rdc-refuse 1 sm 0 ro-paths-refuse 1 ro-paths-pass 0 ro-none-reason 0 ro-none-bare 1 ro-none-not 2 ss-mismatch 0 ss-untracked 0 rl-hit 0 rl-miss 1'
+  # ro-<mode>-<n>: the validator's run-record sites source record-only-diff.sh once and ask it `( ro_main <mode> ... )`
+  # (no bash start); each mode those sites ask beyond the rows above must answer as `bash record-only-diff.sh <mode>`
+  # does, with the validator sourced beside it (one cli cell per mode and outcome).
+  printf '# Conventions\n\nThe canonical full-collection run is `pytest`.\n' > "$WORK/ro.conv"
+  ro_eq() { # <label> <mode> <args...>  -> appends "<label> <rc>" or "<label> DIFF" to $WORK/eq.rows
+    local l="$1" urc crc
+    shift
+    ( _UT_HE="$HECTL"; _UT_RO="$RO_SH"; _ut_fresh; fx_inproc "$_UT_HE" && . "$_UT_HE" || exit 2
+      fx_inproc "$_UT_RO" && . "$_UT_RO" ro-source || exit 2
+      ( ro_main "$@" ) ) < /dev/null > "$WORK/eq.$l.u" 2> "$WORK/eq.$l.ue"; urc=$?
+    FXCELL="cli-$l" bash "$RO_SH" "$@" < /dev/null > "$WORK/eq.$l.c" 2> "$WORK/eq.$l.ce"; crc=$?
+    if cmp -s "$WORK/eq.$l.u" "$WORK/eq.$l.c" && cmp -s "$WORK/eq.$l.ue" "$WORK/eq.$l.ce" && [ "$urc" = "$crc" ]; then echo "$l $urc" >> "$WORK/eq.rows"
+    else echo "$l DIFF($urc/$crc)" >> "$WORK/eq.rows"; fi
+  }
+  ro_eq ro-waiver-1 waiver -C "$wc_" "$STORY" "$(cat "$wc_/.B")" 'none, AC1 waives it'
+  ro_eq ro-waiver-2 waiver -C "$wc_" "$STORY" no-such-ref 'none, AC1 waives it'
+  ro_eq ro-run-gate-0 run-gate '`pytest` (12 passed)' "$WORK/ro.conv"
+  ro_eq ro-run-gate-1 run-gate '`pytest --collect-only`' "$WORK/ro.conv"
+  ro_eq ro-run-gate-3 run-gate '`pytest -k smoke` (3 passed)' "$WORK/ro.conv"
+  ro_eq ro-run-gate-4 run-gate 'none, docs only' "$WORK/ro.conv"
+  ro_eq ro-run-filter-0 run-filter '$ pytest' "$WORK/ro.conv"
+  ro_eq ro-run-filter-1 run-filter '$ pytest -k smoke' "$WORK/ro.conv"
+  ro_eq ro-run-span-0 run-span '`pytest` (12 passed), working directory `backend/app`'
+  ro_eq ro-setup-shape-0 setup-shape '`pip install -e .`'
+  ro_eq ro-setup-shape-1 setup-shape 'skipped'
+  EQWANT='h-refuse 1 h-pass 0 h-uneval 2 s-refuse 1 s-pass 0 g2 0 lc 0 rd 0 rdc-refuse 1 sm 0 ro-paths-refuse 1 ro-paths-pass 0 ro-none-reason 0 ro-none-bare 1 ro-none-not 2 ss-mismatch 0 ss-untracked 0 rl-hit 0 rl-miss 1 ro-waiver-1 1 ro-waiver-2 2 ro-run-gate-0 0 ro-run-gate-1 1 ro-run-gate-3 3 ro-run-gate-4 4 ro-run-filter-0 0 ro-run-filter-1 1 ro-run-span-0 0 ro-setup-shape-0 0 ro-setup-shape-1 1'
   got="$(tr '\n' ' ' < "$WORK/eq.rows")"; got="${got% }"
   if [ "$got" = "$EQWANT" ] && ! cmp -s "$WORK/eq.h-refuse.c" "$WORK/eq.h-pass.c" && ! cmp -s "$WORK/eq.s-refuse.c" "$WORK/eq.s-pass.c" \
      && ! cmp -s "$WORK/eq.ro-paths-refuse.c" "$WORK/eq.ro-paths-pass.c" && ! cmp -s "$WORK/eq.ss-mismatch.c" "$WORK/eq.ss-untracked.c" \
      && grep -qxF '`pytest -q` (12 passed)' "$WORK/eq.rl-hit.c" \
+     && grep -q '^NOT-WAIVED: ' "$WORK/eq.ro-waiver-1.c" && grep -q 'UNEVALUABLE' "$WORK/eq.ro-waiver-2.ce" \
+     && [ -s "$WORK/eq.ro-run-gate-3.c" ] && grep -qxF 'pytest' "$WORK/eq.ro-run-span-0.c" \
      && grep -q '^REFUSED no-command ' "$WORK/eq.h-refuse.c" && grep -q '^row	ready-for-dev	' "$WORK/eq.ss-mismatch.c"; then
-    ok "EQUIV: in process and by CLI, byte-identical output and exit on every row, each refusal differing from its pass (handoff 1/0/2, strategy 1/0, --gate2, --list-captures, --render-dar and its --check refusal, --smoke; record-only-diff.sh paths 1/0 and none-reason 0/1/2; sprint-status.sh story-status twice; the validator's in-process record-only-diff.sh label read 0/1)"
+    ok "EQUIV: in process and by CLI, byte-identical output and exit on every row, each refusal differing from its pass (handoff 1/0/2, strategy 1/0, --gate2, --list-captures, --render-dar and its --check refusal, --smoke; record-only-diff.sh paths 1/0 and none-reason 0/1/2; sprint-status.sh story-status twice; the validator's in-process record-only-diff.sh label read 0/1; its run-record modes waiver 1/2, run-gate 0/1/3/4, run-filter 0/1, run-span, setup-shape 0/1)"
   else
     bad "EQUIV: want [$EQWANT] with each refusal differing from its pass, got [$got]"
   fi

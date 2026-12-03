@@ -1573,8 +1573,7 @@ settle_record() {  # $1 = sidecar -> prints `<hash> <epoch>`; 1 when there is no
 # beats over one file may each count the same change; the count can read high, never zero.
 # IT SURVIVES DELIVERY: the printed line is echoed (--quiet cannot hide it) but a beat's output is
 # read once and gone, so the sidecar is the record a repair brief reads, through --status. It is
-# cleared by --reset, a bound
-# wipe, or a beat armed with a join epoch later than its last write (a new round; see
+# cleared by --reset or a beat armed with a join epoch later than its last write (a new round; see
 # "ROUND-SCOPED RECORDS").
 revised_bump() {  # $1 = the .settle sidecar path; bumps its sibling .revised
   rb_f_="${1%.settle}.revised"
@@ -1593,7 +1592,7 @@ say_revised() {  # $1 = target, $2 = counter path (without suffix)
 }
 
 # What a beat consumed, for --status: the hash of the file at delivery, in `<key>.delivered`. It
-# outlives the join state the delivery drops; --reset and a bound wipe remove it with the rest.
+# outlives the join state the delivery drops; --reset removes it with the rest.
 record_delivered() {  # $1 = target, $2 = counter path (without suffix)
   rd_h_="$(content_hash "$1")"
   if [ -n "$rd_h_" ]; then sidecar_put "${2}.delivered" "$rd_h_"; fi
@@ -2807,24 +2806,6 @@ fi
 
 
 # ---------------------------------------------------------------------------
-# COUNTERS ARE SCOPED TO THE BOUND THEY WERE COUNTED AGAINST.
-# The counters survive a pull, and a live join carrying a count of 7 against an
-# old bound of 10 would exhaust on its FIRST beat under a new bound of 6 -- a
-# false NON-DELIVERY that re-dispatches a live teammate, which is the exact
-# failure this whole script exists to prevent. So record the active bound and
-# wipe the counters once whenever it changes. Self-heals for this retune and any
-# future one; the `.since` sidecars go with them, which is correct, because a
-# re-armed join must re-capture its epoch anyway. The `.lease-<pid>` registrations
-# are kept: they belong to beats asleep right now, not to the bound.
-BOUND_FILE="${COUNTER_DIR}/.bound"
-PREV_BOUND="$(cat "$BOUND_FILE" 2>/dev/null || echo '')"
-if [ "$PREV_BOUND" != "$MAX_BEATS" ]; then
-  find "$COUNTER_DIR" -mindepth 1 -maxdepth 1 ! -name '.lease-*' -exec rm -rf {} + 2>/dev/null || true
-  mkdir -p "$COUNTER_DIR" 2>/dev/null || true
-  sidecar_put "$BOUND_FILE" "$MAX_BEATS"
-fi
-
-# ---------------------------------------------------------------------------
 # CHAINED-BEAT GUARD. Two invocations chained in one Bash call (`wait a; wait b`)
 # share a parent shell, so they share $PPID. The first consumes the call's whole
 # quantum; the second then serializes a second one behind it, so the wave waits
@@ -2928,7 +2909,22 @@ for t in $TARGETS; do
   pg="${c}.progress"
   gr="${c}.grants"
   # --reset drops the join state, and this target's early-break sidecars with it (DISPATCH FAILED, above).
-  [ "$RESET" -eq 1 ] && rm -f "$c" "$s" "$pg" "$gr" "${c}.settle" "${c}.revised" "${c}.delivered" "${COUNTER_DIR}/failed-"*"-${c##*/}" 2>/dev/null
+  [ "$RESET" -eq 1 ] && rm -f "$c" "$s" "$pg" "$gr" "${c}.settle" "${c}.bound" "${c}.revised" "${c}.delivered" "${COUNTER_DIR}/failed-"*"-${c##*/}" 2>/dev/null
+
+  # A JOIN'S COUNTERS ARE SCOPED TO THE BOUND THEY WERE COUNTED AGAINST, AND TO THAT JOIN ONLY.
+  # The counters survive a pull, and a live join carrying a count of 7 against an old bound of 10
+  # would exhaust on its FIRST beat under a new bound of 6 -- a false NON-DELIVERY that
+  # re-dispatches a live teammate. So each join records its bound in `<key>.bound` (the
+  # directory-wide `.bound` is read only as a legacy fallback, never written) and, when this
+  # beat's bound differs, drops that join's count, progress mark, grants and settle record. The
+  # `.since` is KEPT: the join's epoch is not a property of the bound, and a re-captured epoch
+  # would miss a deliverable written before this beat. Another join's state is never touched, so
+  # a beat under a per-invocation AI_DLC_MAX_WAIT_BEATS resets nothing but its own join.
+  kb_=""
+  if [ -f "${c}.bound" ]; then read -r kb_ < "${c}.bound" || :
+  elif [ -f "${COUNTER_DIR}/.bound" ]; then read -r kb_ < "${COUNTER_DIR}/.bound" || :; fi
+  [ -n "$kb_" ] && [ "$kb_" != "$MAX_BEATS" ] && rm -f "$c" "$pg" "$gr" "${c}.settle" 2>/dev/null
+  sidecar_put "${c}.bound" "$MAX_BEATS"
 
   # Whether THIS beat armed the join must be read before join_of, which creates
   # the sidecar as a side effect.
@@ -2955,7 +2951,7 @@ for t in $TARGETS; do
     say "DELIVERED $t"; row_on_delivery "$t"
     say_revised "$t" "$c"
     record_delivered "$t" "$c"
-    rm -f "$c" "$s" "$pg" "$gr" "${c}.settle" "${COUNTER_DIR}/failed-"*"-${c##*/}" 2>/dev/null || true
+    rm -f "$c" "$s" "$pg" "$gr" "${c}.settle" "${c}.bound" "${COUNTER_DIR}/failed-"*"-${c##*/}" 2>/dev/null || true
     continue
   fi
 
@@ -3372,7 +3368,7 @@ for t in $PENDING; do
     say "DELIVERED $t"; row_on_delivery "$t"
     say_revised "$t" "$c"
     record_delivered "$t" "$c"
-    rm -f "$c" "$s" "${c}.progress" "${c}.grants" "${c}.settle" "${COUNTER_DIR}/failed-"*"-${c##*/}" 2>/dev/null || true
+    rm -f "$c" "$s" "${c}.progress" "${c}.grants" "${c}.settle" "${c}.bound" "${COUNTER_DIR}/failed-"*"-${c##*/}" 2>/dev/null || true
     N_DELIVERED=$(( N_DELIVERED + 1 ))
   else
     b="$(cat "$c" 2>/dev/null || echo '?')"

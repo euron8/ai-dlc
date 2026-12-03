@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1326.0] - 2026-12-02
+
+### A file-wait beat run under its own bound no longer resets every other join's counters; an entry-less remediator lane seals with `findings=0` (BL-1296, BL-974, BL-878, BL-1268, BL-1278, BL-1290, BL-1279, BL-716, BL-1270)
+
+- For a consumer lead running joins: a `wait-for-deliverable.sh` beat whose `AI_DLC_MAX_WAIT_BEATS` differed from the counter directory's recorded bound deleted every join's counter and `.since`, so alternating bounds kept every join from exhausting and an own-job beat missed an rc file written before it. Each join now records its bound in `<key>.bound`; a bound change resets only that join's count, progress mark, grants and settle record, and keeps its `.since`. The old directory-wide `.bound` is read only when a join has none and is never written; `<key>.bound` is cleared by `--reset` and on delivery. `wait-stale-deliverable` gains arm C49 and `wait-beat-liveness` gains S15c.
+- For a consumer remediator: a `lane-<n>.md` part in a `<x>-serial-repair-p<M>/` dir that holds no entry is no longer refused by `join-remediator-shards.sh --check-part`, `--mark` or the join, so it seals with its brief's `findings=0` and joins sealed. The part is acquitted only on positive evidence: none of arm H's three labels, at least one non-blank line, no `##`-or-deeper heading and no heading after the title, no list item, no `**` or `__` opener, no severity word and no label-shaped line. An entry in any other spelling, and any entry-less part elsewhere, is refused as before. `remediator-shard-join` gains arm CP7 with those spellings as near-misses; `adversarial-shard-merge` CS15's `requirements-elicitation` leg now asserts exactly `SHARD-OK` and rc 0.
+- `validate-handoff-evidence.sh` asks `record-only-diff.sh` in process (`ro_main`) at its ten run-record sites instead of starting it as a program; output is byte-identical. `story-evidence-scaffold` gains 11 `cli` cells.
+- Distribution only: `gate-adjudication` arms four more carry refusals with their near-misses, and CARRY-EMPTY-SUBJECT; `validate-backlog-receipts.sh`'s `eff_fell_ok` judges every figure pair on a `fell` close's outcome line, not only the first.
+- Records only: BL-1290 and BL-1279 close on evidence with no code change; BL-716's claim that s324 met its done condition is withdrawn, because s324's planning ran on an engine before 0.1261.0; BL-1270 records the `--stack-diff` reading on stacks built after BL-1269; BL-1270, BL-847 and BL-1293 record their batch 280 rulings.
+
 ## [0.1325.0] - 2026-12-02
 
 ### A lead that backgrounds a long Bash call ends its turn and joins on the completion notification instead of polling (PC-S325-RULE29-BACKGROUND-BASH-JOIN-UNSPECIFIED, BL-1295)

@@ -454,6 +454,10 @@ if p_cpfields "$JOIN"; then ok "CP5: --check-part on a part with no derivation: 
 else bad "CP5: --check-part did not judge the part fields as the join does (rc=$RC): $(cat "$JO")"; fi
 if p_cpnoedit "$JOIN"; then ok "CP6: an edit: n/a (no edit; ...) line carrying Ghost_Notes.md, which no ledger row names -> the join JOINS and --check-part rc 0; the same token on a real edit: line -> the join refuses Ghost_Notes.md UNWRITTEN, spelled as written; on edit: n/a (insertion) -> --check-part rc 2 naming it"
 else bad "CP6: a no-edit edit: line's token was not dropped, or a real or n/a (insertion) one was (rc=$RC): $(cat "$JO")"; fi
+echo "HERMETIC-CONSUMED core/scripts/wait-for-deliverable.sh"  # CP7 marks through it in process (lib.sh wfd_run)
+echo "HERMETIC-CONSUMED core/scripts/validate-artifact-derivations.sh"  # wfd_run loads it beside the mark
+if p_cpentryless "$JOIN" "$SRCDIR/wait-for-deliverable.sh"; then ok "CP7: an entry-less lane-1.md (a title and a note) in stories-serial-repair-p1/ beside a real lane-2 -> the lane join JOINS both, --check-part rc 0 and the real --mark writes findings=0 and the lane join JOINS the sealed lane-1; the same lane-1 with an entry heading over prose, as an H1, bold, list or off-label entry, or with one body per entry rule (a severity word, a heading after the title, a list item, an emphasis opener, a label), the entry-less bytes as lane-1.md in round-one stories-repair-p1/, and as 01.md in the lane dir -> rc 2 with arm H's three lines"
+else bad "CP7: an entry-less lane part was refused, or a near-miss was not (rc=$RC): $(cat "$JO")"; fi
 # MKP: END TO END. CP3's and CP4's offenders, marked through the REAL wait-for-deliverable.sh --mark, whose sibling
 # is the REAL join (header terms 5 and 8), never a stand-in: exit 64, the part byte-unchanged (cmp), the join's own
 # refusal line relayed with the mark's remedy; each corrected near-miss MARKED. <wfd> is the mark to drive.

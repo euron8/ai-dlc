@@ -57,6 +57,9 @@ case "$CASE" in
   # a pull that retunes max_wait_beats, and it must NOT exhaust -- a count of 6
   # against an old ceiling of 10 says nothing about a new ceiling of 6, and
   # honouring it would declare non-delivery on a live teammate's first beat.
+  # The directory-wide `.bound` is the LEGACY record (the subject now writes
+  # `<key>.bound` per join and reads `.bound` only when the join has none), so
+  # this case is also the legacy fallback's arm; C49 seeds the per-join form.
   counter-bound-reset)
     printf 'stale\n' > "$TARGET"
     age_file "$TARGET" 2160000
@@ -147,8 +150,8 @@ case "$CASE" in
     ;;
 
   # ---- the lease cases ---------------------------------------------------------
-  # Nothing on disk but the bound, which MATCHES the bound the run uses, so the beat's
-  # bound wipe of `.wait-beats/` is not part of a case about the lease.
+  # Nothing on disk but the legacy bound, which MATCHES the bound the run uses, so no
+  # bound reset is part of a case about the lease.
   lease-early|bare-epoch)
     mkdir -p "$WORK/_bmad-output/.wait-beats"
     printf '6' > "$WORK/_bmad-output/.wait-beats/.bound"

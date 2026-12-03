@@ -51,7 +51,9 @@
 #       arm H's sibling missing: hdie), which wait-for-deliverable.sh --mark reads as one WARN and marks.
 #       PART FIELDS -- part_fields, the join's own per-part judgement and text: arm H's `disposition:`,
 #         `edit:` and `derivation:` fields (repair_field), and the check fields `advisor:` and
-#         `derivations:` (checks_field 0). The join's CF_DEFER comes from --document/--subject, which
+#         `derivations:` (checks_field 0); a `lane-<n>.md` part of a `-serial-repair-p<M>/` dir owes none of
+#         arm H's three only when pf_entryless finds a title and plain prose, no entry in any spelling (its comment
+#         states the rules), and the join and this check acquit the same bytes. The join's CF_DEFER comes from --document/--subject, which
 #         a part cannot pass, so it is derived from the part's dir: `sections/.manifest` (the join
 #         refuses that dir without --document) or `.subject` (the join refuses --subject without it)
 #         reads deferral-legal; neither, inside the layout, reads files mode; outside the layout it
@@ -1698,12 +1700,39 @@ rf_load() {
   [ "$n_" = "1" ] || hdie "found ${n_} 'repair_field() {' definitions in ${s_} (want exactly 1)"
   eval "$(grep -m1 '^repair_field() {' "$s_")"
 }
-# part_fields <part>: the join's per-part field judgement, ONE site for the join's parts loop and --check-part:
-# arm H's three fields, then the check fields under the caller's CF_DEFER.
+# part_fields <part> [<named path>]: the join's per-part field judgement, ONE site for the join's parts loop and
+# --check-part: arm H's three fields, then the check fields under the caller's CF_DEFER. <named path> is the path the
+# part is filed at (--check-part under --mark reads a snapshot elsewhere); it defaults to <part>.
+# AN ENTRY-LESS LANE PART carries no entry, so arm H's three fields have nothing to label: a part filed as
+# `lane-<n>.md` in a `<x>-serial-repair-p<M>/` dir with none of the three labels is not refused for them only on
+# positive evidence that it holds no entry in ANY spelling (pf_entryless): at least one non-blank line; no
+# `##`-or-deeper heading, and no heading at all after the first non-blank line (the title); no list-item line; no line
+# opening with `**` or `__`; no CRITICAL, MAJOR or MINOR; no label-shaped line (`<word...>:` at line start, emphasis
+# allowed). The `seat-complete:` seal line is not read: the join reads the part sealed, and --mark checks the bytes with
+# its provisional marker. A title and plain note lines pass (BL-974, s324 stories-serial-repair-p1 lane-1, whose writer added an
+# entry to pass). Any other lane part -- an H1, bold or list entry, an off-label field -- is judged as before, so the
+# joined record never reads it structured on another part's labels.
+pf_entryless() { # <part> -> 0 when the part holds a title and plain prose only
+  awk '/^[[:space:]]*$/ || /^seat-complete:[[:space:]]/ { next }
+    { n++ }
+    /^##+[[:space:]]/ || (n > 1 && /^#+[[:space:]]/) { bad = 1; exit }
+    /^[[:space:]]*[-*+] / { bad = 1; exit }
+    /^[[:space:]]*(\*\*|__)/ { bad = 1; exit }
+    /CRITICAL|MAJOR|MINOR/ { bad = 1; exit }
+    /^[[:space:]-]*[*_`]?[*_`]?[A-Za-z][A-Za-z ()_-]*[*_`]?[*_`]?:/ { bad = 1; exit }
+    END { exit (bad || n == 0) }' "$1"
+}
 part_fields() {
-  local f_
-  for f_ in disposition edit derivation; do
-    repair_field "$f_" "$1" || refuse "$(basename "$1") has no '${f_}:' field as arm H reads it; the joined record would read structured on another part's labels"
+  local f_ m_="" n_="${2:-$1}" d_
+  for f_ in disposition edit derivation; do repair_field "$f_" "$1" || m_="$m_ $f_"; done
+  if [ "$m_" = " disposition edit derivation" ]; then
+    d_="${n_%/*}"; d_="${d_##*/}"
+    case "$d_" in *?-serial-repair-p[0-9]*) case "${d_##*-serial-repair-p}" in *[!0-9]*) ;; *)
+      case "${n_##*/}" in lane-[1-9]*.md) case "${n_##*/lane-}" in *[!0-9]*.md) ;; *) pf_entryless "$1" && m_="" ;; esac ;; esac ;;
+    esac ;; esac
+  fi
+  for f_ in $m_; do
+    refuse "$(basename "$1") has no '${f_}:' field as arm H reads it; the joined record would read structured on another part's labels"
   done
   checks_refusals "$(checks_field 0 "$1")"
 }
@@ -2376,7 +2405,7 @@ if [ "$PARTMODE" = 1 ]; then
   rf_load
   CF_DEFER=1
   [ -n "$CP_STATE" ] && [ ! -f "${_cpd}/sections/.manifest" ] && [ ! -f "${_cpd}/.subject" ] && CF_DEFER=0
-  part_fields "$CHKPART"
+  part_fields "$CHKPART" "$CP_PATH"
 # CHECK-PART-MARK v1
   _cpb="${CP_PATH##*/}"
   if [ "$PARTY" = 1 ]; then

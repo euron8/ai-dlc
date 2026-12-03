@@ -9,7 +9,7 @@
 # three in-process sides. Each beat is two rows: its source, counted in the call site's foreground before any
 # background, and its wfd_beat_main call, counted inside the beat's subshell after wfd_mark_main returns and before
 # anything a reaper waits on (a forced delay before that fx_inproc moved no count) (BL-868).
-213 *
+215 *
 3 core/scripts/wait-for-deliverable.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-52 inproc:core/scripts/wait-for-deliverable.sh
+64 inproc:core/scripts/wait-for-deliverable.sh
