@@ -277,8 +277,7 @@ For each completed task, verify:
   argument, a `-m` marker or path the project's coding conventions do not
   declare canonical, or with a result that is not finished, is refused by
   `merge-review-shards.sh`. The
-  one exemption is the record-only diff, the same predicate the dev's
-  full-collection line is held to: `Canonical run: none, <reason>` is
+  one exemption is the record-only diff: `Canonical run: none, <reason>` is
   accepted only when every path the WHOLE story's diff changes, from the base
   gate 1 used, on every pass, is the story file,
   a sprint-status yaml, or under `docs/reviews/`, `test-results/` or

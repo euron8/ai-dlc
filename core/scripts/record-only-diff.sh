@@ -1,26 +1,17 @@
 #!/usr/bin/env bash
 # record-only-diff.sh — THE record-only partition and the `none, <reason>` grammar, defined once.
-# validate-handoff-evidence.sh (the dev's full-collection line) and merge-review-shards.sh (QA's
-# canonical-run line, serial and merged) both call this file; neither restates either rule.
+# merge-review-shards.sh (QA's canonical-run line, serial and merged) calls this file, and
+# validate-handoff-evidence.sh reads its LABEL grammar; neither restates a rule.
 #
 #   record-only-diff.sh paths [-C <repo>] <story-file> <base> <frozen>
 #   record-only-diff.sh none-reason <value>
 #   record-only-diff.sh label <label>          (the document on stdin)
 #   record-only-diff.sh run-shape <value> [<conventions file>]
-#   record-only-diff.sh setup-shape <value>
 #   record-only-diff.sh run-filter <value> [<conventions file>]
 #   record-only-diff.sh run-span <value>       (the invocation span RUN-FILTER reads with no conventions file, on stdout)
 #   record-only-diff.sh story-base [-C <repo>] <story-file> <base> [<frozen>]
 #   record-only-diff.sh waiver [-C <root>] <story> <ref> <value>
 #   record-only-diff.sh no-test-run <value> [<conventions file>]
-#   record-only-diff.sh run-gate <value> [<conventions file>]
-#
-# RUN-GATE. RUN-SHAPE, NO-TEST-RUN and RUN-FILTER (below) asked of one value in ONE start, for the dev gate's
-# full-collection arm; each answer is that rule's own, with the conventions file applied to all three. Exit 0: a run,
-# unfiltered. 3: a run RUN-FILTER refuses (its reason on stdout). 2: a run whose filter cannot be evaluated (exit and
-# output on stdout). Not a run: 1 when NO-TEST-RUN holds, else 4 (filter passes), 5 (filter refuses, reason on
-# stdout) or 6 (filter unevaluable); the caller decides whether that value's filter verdict applies. 64: usage.
-# A RUN-SHAPE exit other than 0 or 1 is 2.
 #
 # RUN-FILTER. Exit 0 when the invocation in <value> is the unfiltered canonical collection, 1 with
 # the reason on stdout when it narrows it. TOKENS are blank-separated words, a quoted stretch (`"a; b.xml"`,
@@ -119,8 +110,7 @@
 # within a declaration is a run, after NO-TEST-RUN (`-- --co ...` is no run); any other value, a declared wrapper run
 # outside its declaration included (`--prelude`, `--admit-only`), gets exactly the reading it had without this arm, so
 # RUN-SHAPE's answer can move from 1 to 0 and never from 0 to 1. The refusal of an undeclared option or a positional
-# is RUN-FILTER's. Callers widened: validate-handoff-evidence.sh's full-collection arm (the dev's line: RUN-GATE,
-# RUN-SHAPE and RUN-FILTER in one start, the filter applied to every value accepted as a run, its header (k)); merge-review-shards.sh's canon_gate (RUN-SHAPE on `Canonical run:`, and
+# is RUN-FILTER's. Callers widened: merge-review-shards.sh's canon_gate (RUN-SHAPE on `Canonical run:`, and
 # RUN-FILTER on it), run_bind (RUN-FILTER on the recorded invocation) and rr_record (RUN-FILTER only, before the run executes, the rule run_bind applies);
 # run_bind's run-span is unchanged. Interpreter options that take a value
 # (`python -W ignore x.py`, `env VAR=x x.py`) are read as the program and refused; that over-refusal is accepted.
@@ -139,8 +129,10 @@
 # reading below, where absent at <base> is exit 0. In BOTH forms a story absent at <base> is exit 1 when the
 # path was ever in the history of <base> (`rev-list --full-history`: deleted, then re-added; BL-904), and exit 2
 # in a shallow repository. Exit 0 when <story-file> at <base> is absent, or carries no column-0
-# `Full-collection run:` label and a frontmatter `status:` other than `review` and `done` (the dev
-# has not handed off yet). <story-file> is read as PATHS reads it: repo-relative or absolute inside
+# `Full-collection run:` label and a frontmatter `status:` other than `review` and `done`, and no commit in
+# <base>'s history (`log --full-history -G`) adds or removes a column-0 `status: review` or `status: done` line in
+# it (the story has never reached review: the status history is what discriminates, since a story reset to
+# ready-for-dev after review carries neither label nor review status; a legacy label line still reads exit 1). <story-file> is read as PATHS reads it: repo-relative or absolute inside
 # the repository; any other spelling is exit 2. Exit 1 with the reason on stdout otherwise: <base> is a later sha (a
 # rework pass's previous frozen sha, or the frozen sha itself), which narrows the range the
 # exemption is decided over. Exit 2 UNEVALUABLE. Measured on the reference consumer's 73 shard
@@ -150,7 +142,7 @@
 # LABEL. The value of the first LABEL LINE of the document on stdin: a line outside ``` / ~~~
 # fences that begins, at column 0 or after one `- ` or `* ` bullet, with <label> exactly (a trailing
 # CR dropped); the value is the rest of the line with leading blanks dropped. An EMPTY rest is
-# continued (dev.md: "on that line or the next"): the value is then the next non-blank line
+# continued: the value is then the next non-blank line
 # outside a fence (the invocation written under the label); when that next block is a fence, the
 # fence's non-blank lines joined by one blank, plus the first non-blank line after the fence (the
 # counts written below it). A continuation line that is a `#` heading or itself opens with a label
@@ -168,8 +160,7 @@
 # `bun test`, a `bash <...test...>.sh` script, or the first word of a backticked command on a
 # <conventions file> line naming `canonical`), a DECLARED WRAPPER run within its declaration (below; this arm only
 # widens: any other value, a declared wrapper outside its declaration included, is read by the other arms exactly as
-# without it), or a count `<n> passed|failed` (dev.md: "the
-# invocation and counts"). Exit 1 otherwise: a two-word span naming no runner (`make docs`) and a
+# without it), or a count `<n> passed|failed`. Exit 1 otherwise: a two-word span naming no runner (`make docs`) and a
 # `0 tests collected` are not runs. Before the runner and count arms, a NO-TEST invocation is exit 1
 # (NO-TEST-RUN below), whatever runner or count the value also carries.
 #
@@ -181,13 +172,9 @@
 # `$ ` command up to its next backtick, and each line of the value (leading markup skipped on the
 # first) up to its first backtick, so a
 # bare collect-only invocation whose only backticked span is its working directory is no run either. `--cov`, `--color` and
-# `--config` are not that token. Exit 1 otherwise. RUN-SHAPE applies it, and the dev gate's
-# full-collection arm asks it before its capture-heads count route, so a collect-only value cannot
-# borrow another capture's count. WHICH SPAN: RUN-SHAPE, RUN-FILTER and `no-test-run <value> <conventions file>`
-# choose the span WITH that file (a declared wrapper run before the first `pytest` span wins, header: RUN-FILTER);
-# the dev gate asks RUN-GATE with its conventions file, so its capture-heads route decides the
-# no-test token on the span RUN-FILTER reads (`ran `<wrapper> -- --co -q`` followed by a later bare-`pytest` span is
-# no run there). `run-span` and `no-test-run <value>` with no file choose it WITHOUT one: the first `pytest` span wins.
+# `--config` are not that token. Exit 1 otherwise. RUN-SHAPE applies it. WHICH SPAN: RUN-SHAPE, RUN-FILTER and
+# `no-test-run <value> <conventions file>` choose the span WITH that file (a declared wrapper run before the first
+# `pytest` span wins, header: RUN-FILTER). `run-span` and `no-test-run <value>` with no file choose it WITHOUT one: the first `pytest` span wins.
 #
 # WAIVER. Exit 0, printing `WAIVED: <AC-id>`, when <value>, read after NONE-REASON's leading-markup
 # skip (blanks, `*`, backticks), is exactly `none, <AC-id> waives it` (case-sensitive; <AC-id> is
@@ -202,12 +189,6 @@
 # (stderr) when <ref> does not resolve, <story> cannot be normalised (PATHS' rule), or the path at
 # <ref> is a tree or a commit. Usage errors exit 64. Each caller maps 0 to accept, 1 to the unchanged
 # PATHS exemption, and any other exit to a refusal naming the waiver error.
-#
-# SETUP-SHAPE. The same no-run reading first; then exit 0 when <value> is one backticked command
-# with an argument (`pip install -r requirements.txt`), a `$ ` command, or names an interpreter or
-# venv path (a backticked span holding `/bin/python` or `venv`) together with the packages it
-# provides (`web3 7.16.0`, `... installed`, `(pytest-xdist)`, `with pytest-xdist`). The path is
-# read as text; whether it exists is not checked here. Exit 1 otherwise.
 #
 # A value that is not a run is a NO-RUN CLAIM, whatever it says (`none, <reason>`, `N/A`, `TBD`,
 # `deferred to QA`, `see dev report`, an empty value): each caller holds every no-run claim to the
@@ -685,7 +666,7 @@ ro_run_filter() {
     rf_loop() {
       local rf_c rf_rd rf_a rf_w rf_cl rf_cwd="" rf_env="" rf_t rf_s
       # Staged, never fed from $( ) straight into the loop: a chain that cannot be split is UNEVALUABLE (exit 2,
-      # which run-gate reports as an unevaluable filter), never an empty chain that reads as no narrowing.
+      # an unevaluable filter), never an empty chain that reads as no narrowing.
       rf_cl="$(rf_cmds "$1")" || { echo "$ME: UNEVALUABLE — the invocation's chain could not be split: $1" >&2; exit 2; }
       while IFS= read -r rf_c; do
         [ -n "$rf_c" ] || continue
@@ -858,6 +839,9 @@ ro_story_base() {
     fi
     sb_s="$(printf '%s\n' "$sb_t" | awk 'NR == 1 && /^---/ { fm = 1; next } fm && /^---/ { exit } fm && /^status:/ { sub(/^status:[[:space:]]*/, ""); print $1; exit }')"
     case "$sb_s" in review|done) printf 'the story at %s is already status: %s\n' "$2" "$sb_s"; exit 1 ;; esac
+    sb_h="$(git -C "$REPO" log --full-history --format=%H -G '^status:[[:space:]]*(review|done)([[:space:]]|$)' "$2" -- ":(top,literal)$sb_rel" 2>/dev/null)" \
+      || { echo "$ME: UNEVALUABLE — git log over $sb_rel's status history before $2 failed in $REPO" >&2; exit 2; }
+    [ -z "$sb_h" ] || { printf 'the story at %s has already been status: review or done\n' "$2"; exit 1; }
     exit 0
 }
 # ro_waiver (header: WAIVER). The object type at <ref> is decided as story-base decides it at <base>.
@@ -906,7 +890,7 @@ ro_waiver() {
     esac
 }
 ro_shape() {
-    [ $# -eq 2 ] || { [ "$1" = run-shape ] && [ $# -eq 3 ]; } || { echo "usage: $ME run-shape <value> [<conventions file>] | $ME setup-shape <value>" >&2; exit 64; }
+    [ $# -eq 2 ] || [ $# -eq 3 ] || { echo "usage: $ME run-shape <value> [<conventions file>]" >&2; exit 64; }
     # The no-run reading is decided FIRST: a value opening with a none form or a pointer word is
     # never a run, whatever spans or counts follow it.
     (ro_none_reason none-reason "$2") >/dev/null 2>&1; [ $? -eq 2 ] || exit 1
@@ -914,13 +898,6 @@ ro_shape() {
     rs_lc="$(printf '%s' "$rs_v" | tr '[:upper:]' '[:lower:]')"
     grep -qE '^(see|refer|n/a|na|tbd|todo|deferred|pending)([^a-z0-9]|$)' <<<"$rs_lc" && exit 1
     rs_sp="$(grep -oE '`[^`]*`' <<<"$2")" || rs_sp=""
-    if [ "$1" = setup-shape ]; then
-      grep -qE '^`[^`]*[^`[:space:]][[:space:]]+[^`[:space:]][^`]*`$' <<<"$rs_sp" && exit 0
-      grep -qE '(^|[[:space:]])\$ [^[:space:]]' <<<"$2" && exit 0
-      grep -qE '/bin/python|venv' <<<"$rs_sp" \
-        && grep -qE '[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[0-9]+\.[0-9]|[[:space:]]installed([^A-Za-z]|$)|\([A-Za-z][A-Za-z0-9_.-]*\)|[[:space:]]with[[:space:]]+[A-Za-z][A-Za-z0-9_.-]*' <<<"$2" && exit 0
-      exit 1
-    fi
     rs_rn='pytest|py\.test|vitest|jest|npx|go test|cargo test|make test|bun test|npm (run )?test|(bash|sh) [^[:space:]`]*test[^[:space:]`/]*\.sh'
     if [ $# -eq 3 ] && [ -r "$3" ]; then
       rs_cv="$(grep -iE 'canonical' "$3")" || rs_cv=""
@@ -1007,28 +984,6 @@ ro_paths() {
     printf 'RECORD-ONLY: %s changed path(s)\n' "$n"
     exit 0
 }
-# ro_run_gate <value> [<conventions file>] (header: RUN-GATE): each rule runs in a subshell of this one start,
-# because each ends in `exit`.
-ro_run_gate() {
-    [ $# -eq 1 ] || [ $# -eq 2 ] || { echo "usage: $ME run-gate <value> [<conventions file>]" >&2; exit 64; }
-    local rg_s rg_o rg_f rg_n=0
-    ( ro_shape run-shape "$@" ) >/dev/null 2>&1; rg_s=$?
-    case "$rg_s" in
-      0) ;;
-      1) rg_n=4
-         # NO-TEST-RUN on the span RUN-FILTER reads: the span memo set to the choice made with the conventions file.
-         unset RF_SPAN_V
-         if [ $# -eq 2 ]; then RF_SPAN_S="$(rf_span "$1" "$2")"; RF_SPAN_V="$1"; fi
-         ro_no_test "$1" && exit 1 ;;
-      *) echo "run-shape exit $rg_s"; exit 2 ;;
-    esac
-    rg_o="$(ro_run_filter run-filter "$@" 2>&1)"; rg_f=$?
-    case "$rg_f" in
-      0) exit "$rg_n" ;;
-      1) printf '%s\n' "$rg_o"; [ "$rg_n" = 0 ] && exit 3; exit 5 ;;
-      *) printf 'run-filter exit %s: %s\n' "$rg_f" "$rg_o"; [ "$rg_n" = 0 ] && exit 2; exit 6 ;;
-    esac
-}
 ro_main() {
 set -u
 # The span memo is this process's own (ro_shape writes it), never an inherited value.
@@ -1055,9 +1010,6 @@ case "${1:-}" in
   waiver)
     ro_waiver "$@"
     ;;
-  run-gate)
-    shift; ro_run_gate "$@"
-    ;;
   no-test-run)
     [ $# -eq 2 ] || [ $# -eq 3 ] || { echo "usage: $ME no-test-run <value> [<conventions file>]" >&2; exit 64; }
     # With a conventions file the span is chosen as run-shape and run-filter choose it (header: NO-TEST-RUN): the span
@@ -1065,7 +1017,7 @@ case "${1:-}" in
     [ $# -ne 3 ] || { RF_SPAN_S="$(rf_span "$2" "$3")"; RF_SPAN_V="$2"; }
     ro_no_test "$2"
     ;;
-  run-shape|setup-shape)
+  run-shape)
     ro_shape "$@"
     ;;
   none-reason)

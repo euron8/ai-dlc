@@ -144,7 +144,7 @@ SM_GATED="$(want_cells "$R845")"
 if c3_msg="$(c3_check "$R845" "$sm_out")"; then ok "RAN SET bl845: the full control call ran exactly the $(grep -c . <<<"$SM_GATED") cells the receipt's code gates, through want and its cell and hand_rc helpers"
 else bad "$c3_msg"; fi
 b43_out="$(b43_run "$HECTL")"; b43_rc=$?
-if [ "$b43_rc" -eq 0 ]; then ok "CAPTURE-HEADS: --render-dar renders each capture's head (+dirty kept, the replay block's own), its (a)-arm command (a backtick in a double-backtick span) and the full-collection capture's last count only; --check accepts the pasted block, refuses one retyped head stale, a missing block (post-epoch) and two blocks; a pre-epoch or undecidable story WARNs; the block's own paths are never citations; counts: capture-heads block is a run only with a fresh counted block"
+if [ "$b43_rc" -eq 0 ]; then ok "CAPTURE-HEADS: --render-dar renders each capture's head (+dirty kept, the replay block's own), its (a)-arm command (a backtick in a double-backtick span) and the full-collection capture's last count only; --check accepts the pasted block, refuses one retyped head stale, a missing block (post-epoch) and two blocks; a pre-epoch or undecidable story WARNs; the block's own paths are never citations"
 else bad "CAPTURE-HEADS: receipt-bl843.sh exited $b43_rc on the shipped validator: $(tr '\n' ' ' <<<"$b43_out")"; fi
 B43_GATED="$(want_cells "$R843")"
 if c3_msg="$(c3_check "$R843" "$b43_out")"; then ok "RAN SET bl843: the full control call ran exactly the $(grep -c . <<<"$B43_GATED") cells the receipt's code gates"
