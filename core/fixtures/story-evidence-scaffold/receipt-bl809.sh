@@ -45,8 +45,18 @@
 #   qln      `tests/test_qln.py:12`, untracked                                          -> q (the :line cut)
 #   qac      an `| AC | Kind | Status | Evidence |` table in the section, untracked path -> -  (not this population)
 #   qsec     a strategy table under a later `## Notes` heading, untracked path         -> -  (the section ended)
+#   qfen     a ``` fence in the section holding a test row, `tests/test_qfen.py` untracked -> -  (a fenced line is no row)
+#   qfh      the same fence holds a `## fenced note` line; the next row, untracked      -> q (a fenced line is no boundary)
 #   qlvl     the qoff line is a WARN and no REFUSED ac-citation-unresolved line exists
 #   qrc      story-3, no refusal, one untracked `test`-row citation                     -> exit 0 with the (q) WARN
+#   qunc     story-3's ```text fence after that row, never closed, holding an untracked row -> the unclosed-fence WARN
+#            naming the opener line, and no line for the row inside it (read in the qrc run)
+# --strategy (gate Check 21's reader), the FENCE RULE of the FINDING GRAMMAR (BL-1298), cell sfen, two runs at <frozen>:
+#   story-4: a fenced `## fenced note`, then a row naming untracked tests/test_sk2.py   -> exit 1, REFUSED node-missing
+#   story-7 (same run, label sunc): a stray ``` at line 3, never closed, above the section -> REFUSED fence-unclosed
+#            naming line 3, and story-7's row (untracked tests/test_sk7.py) is not read
+#   story-5: a tracked row, then a fenced row naming untracked tests/test_sk1.py; and
+#   story-6: story-4 with the fence delimiters removed (an unfenced `## ` ends the section) -> exit 0, strategy OK (2)
 # Every q-cell but qlvl and qrc matches its line at ANY level, so only qlvl owns the tier.
 # 0 = every cell answered as above. 1 = a cell did not (one `FAIL <cell>` line each). 9 = the receipt could not run.
 set -uo pipefail
@@ -129,6 +139,9 @@ printf 'no command line here\n1 passed\n' > "$W/test-results/bm-ctl.txt"
   printf '| Q-qwtf | - | test | `%s/.claude/worktrees/wtf/tests/test_qwtf.py::test_x` |\n' "$WP"
   printf '| Q-qwtb | - | test | `%s/.claude/worktrees/wtb/tests/test_qwtb.py::test_x` |\n' "$WP"
   printf '| Q-qwtun | - | test | `%s/.claude/worktrees/zz/tests/test_t.py::test_x` |\n' "$WP"
+  # qfen/qfh: a fenced row and a fenced `## ` line; the row after the fence is still in the section.
+  printf '%s\n' '```text' '| Q-qfen | - | test | `tests/test_qfen.py::test_x` |' '## fenced note' '```' \
+    '| Q-qfh | - | test | `tests/test_qfh.py::test_x` |'
   printf '%s\n' '| Q-qemp |  | test | `tests/test_qemp.py` |'
   # qac: an AC-keyed table inside the section; its third cell is `test`, so a reader that keeps the strategy
   # header bound past this table reads the row. qsec: a strategy table under a later `## ` heading.
@@ -142,7 +155,17 @@ printf -- '---\nstatus: review\n---\n# Story 2\n\n%s\n\n## Dev Agent Record\n\nL
 { printf -- '---\nstatus: review\n---\n# Story 3\n\n%s\n\n## Dev Agent Record\n\n- k1: `test-results/bm-k1.txt`\n' "$LABELS"
   printf '\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n'
   printf '%s\n' '| Q-qrc | - | test | `tests/test_qrc.py::test_x` |'
+  # qunc: a fence opened after the qrc row and never closed; the row inside it is not read.
+  printf '%s\n' '```text' '| Q-qunc | - | test | `tests/test_qunc.py::test_x` |'
 } > "$W/stories/story-3.md"
+# stories 4-6: the --strategy cell sfen (header). SH is the table head, SF the fence delimiter.
+SH='| Strategy id | Case | Kind | Resolves to |
+|---|---|---|---|'
+SF='```'
+printf '# S4\n\n## Strategy Test IDs\n\n%s\n\n%s\n## fenced note\n%s\n\n| ST9-9.4-AC1 | (a) | test | tests/test_sk2.py::test_x |\n' "$SH" "$SF" "$SF" > "$W/stories/story-4.md"
+printf '# S5\n\n## Strategy Test IDs\n\n%s\n| ST9-9.5-AC1 | (a) | test | tests/test_t.py::test_x |\n\n%s\n| ST9-9.5-AC2 | (b) | test | tests/test_sk1.py::t2 |\n%s\n' "$SH" "$SF" "$SF" > "$W/stories/story-5.md"
+printf '# S6\n\n## Strategy Test IDs\n\n%s\n\n## fenced note\n\n| ST9-9.6-AC1 | (a) | test | tests/test_sk2.py::test_x |\n' "$SH" > "$W/stories/story-6.md"
+printf '# S7\n\n%s\nstray opener\n\n## Strategy Test IDs\n\n%s\n| ST9-9.7-AC1 | (a) | test | tests/test_sk7.py::test_x |\n' "$SF" "$SH" > "$W/stories/story-7.md"
 g add -A && g commit -qm frozen || exit 9
 T="$(g rev-parse HEAD)"
 # The worktree cells' two registered worktrees, nested in the toplevel as Claude Code nests them.
@@ -203,6 +226,8 @@ qcell qwtun q '/.claude/worktrees/zz/tests/test_t.py, and .claude/worktrees/zz/t
 qcell qemp q 'case - (test) cites tests/test_qemp.py, and tests/test_qemp.py is not tracked at'
 qcell qac -
 qcell qsec -
+qcell qfen -
+qcell qfh q 'cites tests/test_qfh.py, and tests/test_qfh.py is not tracked at'
 { grep -q '^WARN ac-citation-unresolved stories/story-1.md: Q-qoff case - (test) cites ' <<<"$o" \
   && ! grep -q '^REFUSED ac-citation-unresolved' <<<"$o"; } \
   || { echo "FAIL qlvl: want the qoff ac-citation-unresolved line as a WARN and no REFUSED one"; fails=$((fails + 1)); }
@@ -217,6 +242,21 @@ ran qrc
 o3="$(he_run "$HE" -C "$W" stories/story-3.md "$B" "$T" 2>/dev/null)"; rc3=$?
 { [ "$rc3" -eq 0 ] && grep -q '^WARN ac-citation-unresolved stories/story-3.md: Q-qrc case - (test) cites tests/test_qrc.py, and tests/test_qrc.py is not tracked at ' <<<"$o3"; } \
   || { echo "FAIL qrc: want exit 0 with the (q) WARN on story-3, got exit $rc3"; fails=$((fails + 1)); }
+{ grep -q "^WARN ac-citation-unresolved stories/story-3.md: a fence opened by the line '\`\`\`text' is never closed, so no Strategy Test IDs row after it is read" <<<"$o3" \
+  && ! grep -q 'Q-qunc case' <<<"$o3"; } \
+  || { echo "FAIL qunc: want the unclosed-fence WARN on story-3 and no line for the Q-qunc row inside it"; fails=$((fails + 1)); }
+fi
+if want sfen; then
+ran sfen
+o4="$(he_run "$HE" -C "$W" --strategy "$T" stories/story-4.md stories/story-7.md 2>&1)"; rc4=$?
+grep -q '^REFUSED fence-unclosed stories/story-7.md: a fence opened at line 3 is never closed, so no Strategy Test IDs row after it is read' <<<"$o4" \
+  && ! grep -q 'story-7.md: ST9-9.7-AC1' <<<"$o4" \
+  || { echo "FAIL sunc: want REFUSED fence-unclosed naming story-7's line 3 opener and no row of story-7 read"; fails=$((fails + 1)); }
+{ [ "$rc4" -eq 1 ] && grep -q '^REFUSED node-missing stories/story-4.md: ST9-9.4-AC1 case (a) names tests/test_sk2.py::test_x, and tests/test_sk2.py is not tracked at ' <<<"$o4"; } \
+  || { echo "FAIL sfen: want exit 1 with REFUSED node-missing for story-4's row after a fenced ## line, got exit $rc4"; fails=$((fails + 1)); }
+o5="$(he_run "$HE" -C "$W" --strategy "$T" stories/story-5.md stories/story-6.md 2>&1)"; rc5=$?
+{ [ "$rc5" -eq 0 ] && grep -q '^validate-handoff-evidence: strategy OK (2 story file(s) at ' <<<"$o5"; } \
+  || { echo "FAIL sfen: want exit 0 strategy OK (2) for story-5's fenced row and story-6's unfenced ## line, got exit $rc5"; fails=$((fails + 1)); }
 fi
 [ "$fails" -eq 0 ] || exit 1
 exit 0

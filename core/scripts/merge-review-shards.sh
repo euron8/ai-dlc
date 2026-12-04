@@ -2541,8 +2541,8 @@ fz_anc() {
 # fz_story <worktree> <head> <pin> <story file>: 0 when the story file at <head> and at <pin> carry the same Acceptance
 # Criteria section and the same front-matter `deferred_acs` lines (the change QA judged); its status, Dev Agent Record,
 # trace rows and every other line may move. The section is strategy-rows.sh's (a level 1-6 heading or the bold label
-# whose whole text is Acceptance Criteria, to the next heading of the same or a shallower level), except that here a
-# fenced line is never a heading, which strategy-rows.sh does not skip. A line inside a ``` or
+# whose whole text is Acceptance Criteria, to the next heading of the same or a shallower level); here, as there, a
+# fenced line is never a heading. A line inside a ``` or
 # ~~~ fence (closed by a run of the opener's character at least as long, as CommonMark closes it) is section content,
 # never a heading, so a fenced `# comment` cannot end the section. A file absent at either sha is 1, and so is a pin
 # copy that yields no AC line: an empty section on both sides proves nothing about the change QA judged.
@@ -2574,7 +2574,7 @@ fz_nl_='
 # reads, from `validate-gate3-tables.sh 7-reads`, never mode 120000/160000 and never carry-over-backlog.md), else 1 with
 # FZL naming the first path outside it (or the failed diff).
 fz_diff() {
-  FZL=""; fz_tab_=$'\t'; fz_c7d_=0; fz_c7_=""
+  FZL=""; fz_tab_=$'\t'; fz_c7d_=0; fz_c7_=""; fz_c7e_=""
   fz_o_="$(git --no-replace-objects -c core.quotePath=false -C "$1" diff --raw --no-renames "$3" "$2" 2> /dev/null < /dev/null)" \
     || { FZL="git diff $3 $2 failed in $1"; return 1; }
   while IFS= read -r fz_l_; do
@@ -2590,12 +2590,17 @@ fz_diff() {
     # (validate-gate3-tables.sh 7-reads, check 7's own c7_reads), once per diff and only when some path needs it.
     if [ -n "${5:-}" ] && [ "$fz_c7d_" = 0 ]; then
       fz_c7d_=1
-      fz_c7_="$(bash "${AI_DLC_SELF_DIR:-.}/validate-gate3-tables.sh" 7-reads --root "$1" --story-file "$5" --base "$3" --sha "$2" 2> /dev/null < /dev/null)" || fz_c7_=""
+      # Its stderr is captured with its list (no added process): a refusal (any non-zero exit) is an EMPTY list, and its
+      # REFUSED line goes into the VOID reason below, so the VOID names the real cause (an unclosed fence), not a path.
+      fz_c7_="$(bash "${AI_DLC_SELF_DIR:-.}/validate-gate3-tables.sh" 7-reads --root "$1" --story-file "$5" --base "$3" --sha "$2" 2>&1 < /dev/null)" \
+        || { case "$fz_c7_" in *"REFUSED: "*) fz_c7e_="REFUSED: ${fz_c7_##*REFUSED: }"; fz_c7e_="${fz_c7e_%%"$fz_nl_"*}" ;;
+               *) fz_c7e_="7-reads failed with no REFUSED line" ;; esac; fz_c7_=""; }
     fi
     case "$fz_m_" in 120000 | 160000) ;; *)
       case "${fz_x_##*/}" in carry-over-backlog.md) ;; *)
         case "$fz_nl_$fz_c7_$fz_nl_" in *"$fz_nl_$fz_x_$fz_nl_"*) continue ;; esac ;; esac ;; esac
     FZL="HEAD $2 is past the pinned sha $3 and $fz_x_ (mode $fz_m_) is no record of sprint $4"
+    [ -z "$fz_c7e_" ] || FZL="$FZL; gate 3's Check 7 read set is unknown: $fz_c7e_"
     return 1
   done <<EOF
 $fz_o_

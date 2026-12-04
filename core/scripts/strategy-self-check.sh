@@ -17,7 +17,9 @@
 #   6. the `Kind` vocabulary of every `## Strategy Test IDs` row: a non-empty Kind cell is exactly one of `test`,
 #      `predicate`, `deploy-time`; under --handoff no Kind or Resolves-to cell may be empty either. FORWARD-ONLY: only a story whose
 #      Strategy Test IDs section carries the era token line (strategy-rows.sh --bind writes it) is judged; every other story prints
-#      `SKIP pre-era` and is never refused. validate-handoff-evidence.sh does NOT enforce this vocabulary.
+#      `SKIP pre-era` and is refused only when a fence it opens is never closed (that FAILs the arm, stamped or not, naming
+#      the opener line). validate-handoff-evidence.sh does NOT enforce this vocabulary. A fenced line
+#      (the FINDING GRAMMAR's fences) is never the section heading, a closing `## ` heading, the era token line or a row.
 #
 # VERDICT: the last line is `STRATEGY-SELF-CHECK: PASS`, `FAIL` or `INCOMPLETE`. PASS needs every check to have RUN and
 # exited 0; INCOMPLETE means no check failed but one could not run (its flag was not given, or no series pass exists yet)
@@ -135,7 +137,8 @@ if [ -z "$bad" ]; then echo "  ok      locked-anchor"; else echo "  FAILED  lock
 # 6. Kind vocabulary, FORWARD-ONLY by era token. strategy-rows.sh --bind stamps every table it writes with the comment line
 # its own whole line `AI_DLC_ERA_TOKEN` (core/scripts/era-token.sh, the one definition). Only a story whose
 # Strategy Test IDs section carries that line is judged; any other story, however late it is edited, prints `SKIP pre-era` and is
-# never refused. A judged story FAILS on a non-empty Kind that is not one of test, predicate, deploy-time, and under --handoff on
+# refused only for a fence never closed, which FAILs any story, stamped or not, naming the opener line. A judged story
+# FAILS on a non-empty Kind that is not one of test, predicate, deploy-time, and under --handoff on
 # an empty Kind or Resolves-to cell.
 # shellcheck source=era-token.sh
 . "$HERE/era-token.sh" || { echo "strategy-self-check: cannot source era-token.sh beside this script" >&2; exit 2; }
@@ -144,22 +147,48 @@ ERA_TOKEN="$AI_DLC_ERA_TOKEN"
 rm -f "$OUT.kind"
 kind_judged=0; kind_skipped=0
 for f in $STORIES; do
-  stamped="$(awk -v tok="$ERA_TOKEN" '/^## Strategy Test IDs[ \t]*$/ { sec = 1; next } /^## / { sec = 0 } sec && $0 == tok { print "Y"; exit }' "$f")"
+  # Both awks read the story twice. Pass 1 runs the FINDING GRAMMAR's FENCE RULE (merge-adversarial-shards.sh parse_shard,
+  # byte copy, bound by finding-grammar-binding) and marks the unfenced lines (uf); pass 2 reads a heading, the era token
+  # line or a table row only on an unfenced line, so a fenced line is none of the three. A fence still open at the end of
+  # pass 1 would fence every later line, the section included: this scan prints `U <opener line>` and the story FAILS the
+  # arm, stamped or not; the row scan below runs only on a story with every fence closed.
+  stamped="$(awk -v tok="$ERA_TOKEN" '
+    NR != FNR && (FNR in uf) && /^## Strategy Test IDs[ \t]*$/ { sec = 1; next }
+    NR != FNR && (FNR in uf) && /^## / { sec = 0 }
+    NR != FNR && (FNR in uf) && sec && $0 == tok { print "Y"; exit }
+    NR != FNR { next }
+    !fence { fo = FNR }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    { uf[FNR] = 1 }
+    END { if (fence) print "U " fo }
+  ' "$f" "$f")"
+  case "$stamped" in
+    *"U "*)
+      kind_judged=$((kind_judged + 1))
+      echo "${f##*/}: a fence opened at line ${stamped##*U } is never closed" >> "$OUT.kind"; continue ;;
+  esac
   if [ -z "$stamped" ]; then kind_skipped=$((kind_skipped + 1)); continue; fi
   kind_judged=$((kind_judged + 1))
   awk -v hand="$HANDOFF" -v file="${f##*/}" -F'|' '
     function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
-    /^## Strategy Test IDs[ \t]*$/ { sec = 1; next }
-    /^## / { sec = 0 }
-    sec && /^\|/ {
+    NR != FNR && (FNR in uf) && /^## Strategy Test IDs[ \t]*$/ { sec = 1; next }
+    NR != FNR && (FNR in uf) && /^## / { sec = 0 }
+    NR != FNR && (FNR in uf) && sec && /^\|/ {
       c1 = trim($2)
       if (c1 == "Strategy id" || c1 ~ /^-+$/) next
       kind = trim($4); res = trim($5)
       if (kind != "" && kind != "test" && kind != "predicate" && kind != "deploy-time") { printf "%s: %s case %s: Kind \"%s\" is not one of test, predicate, deploy-time\n", file, c1, trim($3), kind; bad = 1 }
       if (hand == 1 && (kind == "" || res == "")) { printf "%s: %s case %s: Kind or Resolves-to is empty\n", file, c1, trim($3); bad = 1 }
     }
+    NR != FNR { next }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    { uf[FNR] = 1 }
     END { exit bad }
-  ' "$f" >> "$OUT.kind"
+  ' "$f" "$f" >> "$OUT.kind"
   # The awk exits 1 exactly when it printed a violation (those lines are the verdict); any other status is a real failure.
   kind_rc=$?
   if [ "$kind_rc" -gt 1 ]; then echo "${f##*/}: the Kind scan failed (awk exit $kind_rc)" >> "$OUT.kind"; fi

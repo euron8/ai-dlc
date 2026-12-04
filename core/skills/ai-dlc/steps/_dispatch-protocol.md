@@ -222,8 +222,8 @@ and the stories it depends on by content, with wave grouping derived from
 it. Every story not in wave 1 gets a `held:` line when the plan is written,
 its unblock action naming its predecessor branch. The plan states the
 sprint's earliest close, copied from the `EARLIEST-CLOSE` line of
-`scripts/ai-dlc/validate-ac-falsifiability.sh --stories-dir <stories dir>`,
-never computed by hand. A default-to-serial dispatch the operator must
+`scripts/ai-dlc/validate-ac-falsifiability.sh --stories-dir <stories dir>`
+only from a run that exits 0, never computed by hand. A default-to-serial dispatch the operator must
 challenge to parallelize, or a missing / after-the-fact wave-DAG, is a
 lead-conduct retro finding.
 

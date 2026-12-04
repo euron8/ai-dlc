@@ -1072,6 +1072,12 @@ if gsel era; then
     # LETTER: the same --bind run letters a second story. AC1 cites another enumeration through a hyphenated id, AC2 through
     # the word answer; AC3 is the near-miss, its own (a)/(b) right after an id token ended by a colon.
     printf -- '---\nid: S9-1.2\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (EXISTENTIAL).** the venue holds FR-S9-2 (a) and FR-S9-2 (b) as read\n\n### Group\n\n- **AC2 (EXISTENTIAL).** each path follows the operator answer (a) or answer (b)\n- **AC3 (UNIVERSAL).** FR-S9-2: (a) refuses and (b) logs\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-2.md"
+    # LIST-HEADED: AC1 owns five list items (a)-(e); AC2's opening sentence cites AC1's cells (a) to (d) and (e) in prose and
+    # owns three list items (a)-(c), so it letters a-c; AC3 is the near-miss, an inline-only "(a) X, (b) Y", lettered a, b;
+    # AC4's hard-wrapped prose line opens with (a) alone, which does not run to (b), so its prose letters it a, b, c;
+    # AC5 cites AC3 (a) and AC6 (b) and enumerates nothing of its own, so it is one row with Case -;
+    # AC6's (a) follows "enumeration", a word ending in "on" but not the word on, so it is lettered a, b.
+    printf -- '---\nid: S9-1.5\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (UNIVERSAL).** each cell reds alone:\n  - (a) one\n  - (b) two\n  - (c) three\n  - (d) four\n  - (e) five\n- **AC2 (UNIVERSAL).** reds exactly the cell named among cells (a) to (d), and the two-approve cell (e), when:\n  - (a) the first\n  - (b) the second\n  - (c) the third\n- **AC3 (EXISTENTIAL).** (a) refuses, (b) logs\n- **AC4 (UNIVERSAL).** the gate reds on\n  (a) a missing file, (b) an empty file and (c) a bad one\n- **AC5 (UNIVERSAL).** the row keeps the pool_id of AC3 (a) and the tally that AC6 (b) sums\n- **AC6 (UNIVERSAL).** Inline enumeration (a) one, (b) two\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-5.md"
     printf -- '---\nid: S9-1.3\nstatus: draft\n---\n# Story\n\n#### acceptance criteria\n\n- **AC1 (U).** one\n\n##### Notes\n\n- **AC2 (U).** under a deeper child\n\n#### Dev Notes\n\n- **AC3 (U).** restated in a sibling\n\n## Acceptance Criteria (cont.)\n\n- **AC4 (U).** restated\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-3.md"
     printf -- '---\nid: S9-1.4\nstatus: draft\n---\n# Story\n\n### Scope\n\n**Acceptance criteria**:\n\n- **AC1 (U).** label one\n\n#### Detail\n\n- **AC2 (U).** under a deeper child\n- **AC2a (U).** a suffixed label\n\n### Next\n\n**Acceptance Criteria Evidence:**\n\n- **AC3 (U).** restated after the same-level heading\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$ER_W/stories/story-1-4.md"
     TW_STATE="$ER_W/stories"
@@ -1088,6 +1094,12 @@ if gsel era; then
       ok "LETTER: a (a)/(b) after FR-S9-2 or after answer is a citation (one row, Case -); an AC's own (a)/(b) after 'FR-S9-2:' is lettered a, b"
     else
       bad "LETTER: bound rows [$er_l]"
+    fi
+    er_l5="$(grep -E '^\| ST9-' "$ER_W/stories/story-1-5.md" | sed 's/ |  |  |$//' | tr '\n' ' ')"
+    if [ "$er_l5" = "| ST9-1.5-AC1 | a | ST9-1.5-AC1 | b | ST9-1.5-AC1 | c | ST9-1.5-AC1 | d | ST9-1.5-AC1 | e | ST9-1.5-AC2 | a | ST9-1.5-AC2 | b | ST9-1.5-AC2 | c | ST9-1.5-AC3 | a | ST9-1.5-AC3 | b | ST9-1.5-AC4 | a | ST9-1.5-AC4 | b | ST9-1.5-AC4 | c | ST9-1.5-AC5 | - | ST9-1.5-AC6 | a | ST9-1.5-AC6 | b " ]; then
+      ok "LETTER list-headed: an AC with list items (a)-(c) letters only those (3 rows) though its prose cites another AC's cells (a) to (d) and (e); its sibling owns (a)-(e) (5 rows); an inline-only (a) X, (b) Y AC letters a, b; a hard-wrapped prose line opening (a) letters a, b, c from its prose; AC3 (a) and AC6 (b) in prose are citations (one row, Case -); (a) after a word ending in 'on' is lettered a, b"
+    else
+      bad "LETTER list-headed: story-1-5 rows [$er_l5]"
     fi
     er_set() { awk -v k="$1" '{ if ($0 == "| ST9-1.1-AC1 | - |  |  |") print "| ST9-1.1-AC1 | - | " k " | x.py::t |"; else if ($0 == "| ST9-1.1-AC2 | - |  |  |") print "| ST9-1.1-AC2 | - | test | y.py::t |"; else print }' "$ER_W/stories/story-1-1.md" > "$2"; }
     for er_k in unit test; do
@@ -1184,6 +1196,105 @@ if gsel era; then
       ok "ERA-EQUIV: the CLI --bind, --rows refusal (2), --handoff FAIL (1) and --handoff PASS (0) match their in-process passes byte for byte, written files included"
     else
       bad "ERA-EQUIV: twin rows [$er_tw]"
+    fi
+    # --- BL-1298: a fenced line is never a heading, a label, an AC opener or a Strategy Test IDs heading or row ----------
+    # story-3-1 carries a ``` fence after AC1 holding a line-initial '## Strategy Test IDs', a bare '# ' comment, a '- **AC9'
+    # line and a table row with a FILLED Kind and Resolves-to (so a scanner reading it as a row reads the table filled: --bind
+    # REFUSED, --check-strategy PENDING), then AC2 and AC3. NEAR MISS: story-3-2's UNFENCED '## Notes' still ends the section
+    # (its AC2 mints nothing).
+    FE_W="$ER_W/fence"; mkdir -p "$FE_W/stories" "$FE_W/pre" "$FE_W/strat" "$FE_W/s31" "$FE_W/open" || bad "BL-1298: FIXTURE BROKEN -- cannot make the fence world"
+    printf -- '---\nid: S9-3.1\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** one, with an example:\n\n```text\n## Strategy Test IDs\n# a bare shell comment\n- **AC9 (U).** a fenced example\n| ST9-3.1-AC9 | - | test | tests/x.py::t |\n```\n\n- **AC2 (U).** two\n- **AC3 (U).** three\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$FE_W/stories/story-3-1.md"
+    printf -- '---\nid: S9-3.2\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** one\n\n## Notes\n\n- **AC2 (U).** after an unfenced heading\n\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n' > "$FE_W/stories/story-3-2.md"
+    # story-3-3 (fence-letter): AC1 letters (a)-(c) in its own prose and holds a fence whose lines open with (a) and (b); AC2
+    # owns list items (a) and (b) and holds a fence whose line opens with (c); AC3 letters nothing and holds a fenced output
+    # block "(a) 3 passed" / "(b) 0 failed". A fenced line is never read for lettering, as prose or as a list item.
+    printf -- '---\nid: S9-3.3\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** reds when (a) x, (b) y and (c) z\n  ```\n  (a) example\n  (b) example\n  ```\n- **AC2 (U).** two cells:\n  - (a) one\n  - (b) two\n  ```text\n  (c) example\n  ```\n- **AC3 (U).** the report prints its summary:\n  ```\n  (a) 3 passed\n  (b) 0 failed\n  ```\n\n## Strategy Test IDs\n' > "$FE_W/stories/story-3-3.md"
+    cp "$FE_W/stories/story-3-1.md" "$FE_W/stories/story-3-2.md" "$FE_W/pre/"
+    cp "$FE_W/stories/story-3-2.md" "$FE_W/strat/"
+    cp "$FE_W/stories/story-3-1.md" "$FE_W/s31/"
+    fe_ro="$(se_in "$PWD" "$ER_D/strategy-rows.sh" sr_main --sprint 9 --stories-dir "$FE_W/stories" --rows)"; fe_rr=$?
+    fe_r12="$(grep -vF '| S9-3.3 |' <<<"$fe_ro")"
+    fe_r33="$(grep -F '| S9-3.3 |' <<<"$fe_ro" | tr '\n' ' ')"
+    if [ "$fe_rr" -eq 0 ] && [ "$fe_r33" = "| ST9-3.3-AC1 | a | S9-3.3 | | ST9-3.3-AC1 | b | S9-3.3 | | ST9-3.3-AC1 | c | S9-3.3 | | ST9-3.3-AC2 | a | S9-3.3 | | ST9-3.3-AC2 | b | S9-3.3 | | ST9-3.3-AC3 | - | S9-3.3 | " ]; then
+      ok "BL-1298 fence-letter: a fenced line is never read for lettering (AC1 keeps its own prose a, b, c; AC2 its own items a, b; AC3, a fenced (a) 3 passed / (b) 0 failed under an unlettered sentence, is one row with Case -)"
+    else
+      bad "BL-1298 fence-letter: --rows rc=$fe_rr [$fe_r33]"
+    fi
+    if [ "$fe_rr" -eq 0 ] && [ "$fe_r12" = "$(printf '| ST9-3.1-AC1 | - | S9-3.1 |\n| ST9-3.1-AC2 | - | S9-3.1 |\n| ST9-3.1-AC3 | - | S9-3.1 |\n| ST9-3.2-AC1 | - | S9-3.2 |')" ]; then
+      ok "BL-1298 fence-rows: --rows emits AC1, AC2 and AC3 across a fence holding '## ', a bare '# ' and '- **AC9', and no AC9"
+    else
+      bad "BL-1298 fence-rows: --rows rc=$fe_rr [$fe_ro]"
+    fi
+    if [ "$fe_rr" -eq 0 ] && grep -qxF '| ST9-3.2-AC1 | - | S9-3.2 |' <<<"$fe_ro" && ! grep -qF 'ST9-3.2-AC2' <<<"$fe_ro"; then
+      ok "BL-1298 near-miss: an UNFENCED '## Notes' still ends the section (story 3-2 mints AC1, not the AC2 after it)"
+    else
+      bad "BL-1298 near-miss: --rows rc=$fe_rr [$fe_ro]"
+    fi
+    fe_bo="$(se_in "$PWD" "$ER_D/strategy-rows.sh" sr_main --sprint 9 --stories-dir "$FE_W/stories" --bind)"; fe_br=$?
+    # Strip the real table: every line from the LAST '## Strategy Test IDs' on (the fenced one comes first and is kept).
+    fe_pre() { awk 'NR == FNR { if ($0 == "## Strategy Test IDs") n = FNR; next } FNR < n' "$1" "$1"; }
+    fe_tab="$(awk 'NR == FNR { if ($0 == "## Strategy Test IDs") n = FNR; next } FNR > n && /^\| ST9-/' "$FE_W/stories/story-3-1.md" "$FE_W/stories/story-3-1.md" | tr '\n' ' ')"
+    if [ "$fe_br" -eq 0 ] && ! grep -qF 'REFUSED' <<<"$fe_bo" && [ "$(fe_pre "$FE_W/pre/story-3-1.md")" = "$(fe_pre "$FE_W/stories/story-3-1.md")" ] \
+       && [ -n "$(fe_pre "$FE_W/stories/story-3-1.md")" ] && grep -qxF '| ST9-3.1-AC9 | - | test | tests/x.py::t |' "$FE_W/stories/story-3-1.md" \
+       && [ "$fe_tab" = "| ST9-3.1-AC1 | - |  |  | | ST9-3.1-AC2 | - |  |  | | ST9-3.1-AC3 | - |  |  | " ]; then
+      ok "BL-1298 fence-bind: --bind (rc 0, not REFUSED by the fenced filled row) writes AC1-AC3 into the real table and leaves every line before it, the fenced heading and row included, byte-identical"
+    else
+      bad "BL-1298 fence-bind: --bind rc=$fe_br table [$fe_tab] [$fe_bo]"
+    fi
+    printf -- '# Strategy\n\n| ST9-3.2-AC1 | - | S9-3.2 |\n\n```text\n| ST9-3.2-AC2 | - | S9-3.2 |\n```\n' > "$FE_W/strategy.md"
+    fe_so="$(se_in "$PWD" "$ER_D/strategy-rows.sh" sr_main --sprint 9 --stories-dir "$FE_W/strat" --check-strategy "$FE_W/strategy.md")"; fe_sr=$?
+    if [ "$fe_sr" -eq 0 ] && grep -qxF "strategy-rows: ok -- 1 mapping row(s) in $FE_W/strategy.md equal the derived rows" <<<"$fe_so"; then
+      ok "BL-1298 fence-strategy: a fenced example mapping row does not make --check-strategy read DIFFERENT (the one unfenced row is read and equal)"
+    else
+      bad "BL-1298 fence-strategy: --check-strategy rc=$fe_sr [$fe_so]"
+    fi
+    # The filled-scan reads only unfenced rows: story-3-1 alone (its fenced row filled, its real table empty) is judged, not PENDING.
+    printf -- '# Strategy\n\n| ST9-3.1-AC1 | - | S9-3.1 |\n| ST9-3.1-AC2 | - | S9-3.1 |\n| ST9-3.1-AC3 | - | S9-3.1 |\n' > "$FE_W/strategy-31.md"
+    fe_qo="$(se_in "$PWD" "$ER_D/strategy-rows.sh" sr_main --sprint 9 --stories-dir "$FE_W/s31" --check-strategy "$FE_W/strategy-31.md")"; fe_qr=$?
+    if [ "$fe_qr" -eq 0 ] && grep -qxF "strategy-rows: ok -- 3 mapping row(s) in $FE_W/strategy-31.md equal the derived rows" <<<"$fe_qo"; then
+      ok "BL-1298 fence-filled: a fenced row with a filled Kind does not make --check-strategy read PENDING (story 3-1 alone reads ok, 3 rows)"
+    else
+      bad "BL-1298 fence-filled: --check-strategy rc=$fe_qr [$fe_qo]"
+    fi
+    # A fence still open at end of file is refused (exit 2, naming the line it opened on), never a story whose later ACs vanish.
+    # Its closed twin is story-3-1 above (fence-rows: AC2 and AC3 after a closed fence are read).
+    printf -- '---\nid: S9-4.1\nstatus: draft\n---\n# Story\n\n## Acceptance Criteria\n\n- **AC1 (U).** one\n\n```bash\necho x\n\n- **AC2 (U).** two\n- **AC3 (U).** three\n\n## Strategy Test IDs\n' > "$FE_W/open/story-4-1.md"
+    fe_oo="$(se_in "$PWD" "$ER_D/strategy-rows.sh" sr_main --sprint 9 --stories-dir "$FE_W/open" --rows)"; fe_or=$?
+    if [ "$fe_or" -eq 2 ] && grep -qxF "strategy-rows: $FE_W/open/story-4-1.md: a fence opened at line 11 is never closed" <<<"$fe_oo" && ! grep -qF '| ST9-' <<<"$fe_oo"; then
+      ok "BL-1298 fence-open: a fence open to end of file is refused, exit 2, naming line 11, and no row is emitted"
+    else
+      bad "BL-1298 fence-open: --rows rc=$fe_or [$fe_oo]"
+    fi
+    # --- BL-1298 Kind arm: strategy-self-check.sh reads the Strategy Test IDs section, its era token and its rows unfenced ----
+    # Each story is the stamped Kind-test story-1-1 (locked anchor seeded above) plus a tail. ok world: kf-1 carries a fenced
+    # '| … | bogus | … |' row (K1, not a row); kf-3 is the NEAR MISS, an UNFENCED '## Notes' before a bogus row (still ends the
+    # section); kf-4's only era token line is fenced (not stamped: SKIP pre-era though a bogus row follows). FAIL world: kf-2
+    # carries a fenced '## Notes' and then a real row with Kind bogus (K2, still in the section); kf-5 opens a ``` fence above
+    # '## Strategy Test IDs' and never closes it, then a bogus row (OPEN: refused naming the opener line, not the row).
+    KF_W="$ER_W/kfence"; mkdir -p "$KF_W/ok" "$KF_W/fail" || bad "BL-1298 kind-fence: FIXTURE BROKEN -- cannot make the world"
+    kf_bogus='| ST9-1.1-AC2 | b | bogus | z.py::t |'
+    { cat "$ER_W/test/story-1-1.md"; printf '\n```text\n| ST9-1.1-AC9 | - | bogus | z.py::t |\n```\n'; } > "$KF_W/ok/story-kf-1.md"
+    { cat "$ER_W/test/story-1-1.md"; printf '\n## Notes\n\n%s\n' "$kf_bogus"; } > "$KF_W/ok/story-kf-3.md"
+    { awk '$0 == "ai-dlc-era: e4-forward-1" { next } { print } $0 == "## Strategy Test IDs" { print ""; print "```text"; print "ai-dlc-era: e4-forward-1"; print "```" }' "$ER_W/test/story-1-1.md"; printf '%s\n' "$kf_bogus"; } > "$KF_W/ok/story-kf-4.md"
+    { cat "$ER_W/test/story-1-1.md"; printf '\n```text\n## Notes\n```\n\n%s\n' "$kf_bogus"; } > "$KF_W/fail/story-kf-2.md"
+    { awk '$0 == "## Strategy Test IDs" { print "```text"; print "" } { print }' "$ER_W/test/story-1-1.md"; printf '%s\n' "$kf_bogus"; } > "$KF_W/fail/story-kf-5.md"
+    kf_fo="$(grep -n '^```text$' "$KF_W/fail/story-kf-5.md" | cut -d: -f1)"
+    kf_ok="$(se_in "$ER_W" "$ER_D/strategy-self-check.sh" ss_main --handoff --stories-dir "$KF_W/ok")"
+    kf_fail="$(se_in "$ER_W" "$ER_D/strategy-self-check.sh" ss_main --handoff --stories-dir "$KF_W/fail")"
+    if grep -qxF '  ok      kind-vocabulary (2 judged, 1 SKIP pre-era)' <<<"$kf_ok" && [ "$(grep -c '^```text$' "$KF_W/ok/story-kf-4.md")" = 1 ]; then
+      ok "BL-1298 kind-fence-ok: a fenced bogus row is not a row, an UNFENCED '## Notes' still closes the section (near miss), and a fenced era token line stamps nothing (2 judged, 1 SKIP pre-era)"
+    else
+      bad "BL-1298 kind-fence-ok: [$(grep -e kind-vocabulary -e 'Kind "' <<<"$kf_ok" | tr '\n' ' ')]"
+    fi
+    if grep -qxF '  FAILED  kind-vocabulary' <<<"$kf_fail" && grep -qF 'story-kf-2.md: ST9-1.1-AC2 case b: Kind "bogus" is not one of test, predicate, deploy-time' <<<"$kf_fail"; then
+      ok "BL-1298 kind-fence-fail: a fenced '## Notes' does not close the Strategy Test IDs section, so the real row with Kind bogus after it is refused"
+    else
+      bad "BL-1298 kind-fence-fail: [$(grep -e kind-vocabulary -e 'Kind "' <<<"$kf_fail" | tr '\n' ' ')]"
+    fi
+    if [ -n "$kf_fo" ] && grep -qxF "            story-kf-5.md: a fence opened at line $kf_fo is never closed" <<<"$kf_fail" && ! grep -qF 'story-kf-5.md: ST9-' <<<"$kf_fail"; then
+      ok "BL-1298 kind-fence-open: a fence still open at the end of story-kf-5 FAILs kind-vocabulary naming its opener line ($kf_fo), not the row it hides"
+    else
+      bad "BL-1298 kind-fence-open: opener line [$kf_fo] [$(grep -e kind-vocabulary -e 'story-kf-5' <<<"$kf_fail" | tr '\n' ' ')]"
     fi
   fi
 fi
