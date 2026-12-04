@@ -59,10 +59,10 @@ written inside it**, so a rule that must outlive its batch belongs in action 1r 
     - An AC is lettered from its own list items, never from letters it cites from another AC, and never from a fenced line (BL-1299, `PC-S325-STRATEGY-ROWS-LETTER-OVERCOLLECTION`).
     - Graph census, old against new on the shipping scripts: of 1222 stories, 149 are accepted by both versions, and over those no owned row is lost. s325 story 1.2 goes 1 -> 14 rows at graph `e7f68d4cb`. s320 story-2-1 AC4 drops two citation rows.
     - J3 rows for five fixtures were set by the lead from the combined-tree pregate.
-- **Graph during the batch:** graph pulled 0.1328.0 onto its sprint branch before the batch opened. Its porcelain moved 22 -> 30, all under `_bmad-output/` (0 outside). The one path under `_bmad-output/ai-dlc-update/` is the ledger, whose only heading change is graph's own uncommitted LETTER filing; none is a path this program writes.
+- **Graph during the batch:** graph pulled 0.1328.0 onto its sprint branch before the batch opened. Its porcelain moved 22 -> 30, all under `_bmad-output/` (0 outside). The one path under `_bmad-output/ai-dlc-update/` is the ledger, whose only heading change is graph's own LETTER filing (uncommitted during the batch, since committed by graph in `f5e515909`); none is a path this program writes.
 - **Owners:** HELD ai-dlc-db, FENCE+LETTER ai-dlc-d2, LETTER built by ai-dlc-5c; all three are CLOSABLE. ai-dlc-e9 was unassigned (scope exhausted).
   - Kept local branches, unpushed, superseded intermediates: `281-HELD`, `281-FENCE` (core identical to main), 12 `worktree-agent-*` hand branches of ai-dlc-d2, `281-integ-letter` (never pushed).
-  - Remote branches `281-integ-held`, `281-integ-comb` and `281-close` are deleted by exact name after this record's merge; the lead's worktrees `wt-held`, `wt-letter`, `wt-comb`, `wt-close` are removed without `--force`.
+  - Remote branches `281-integ-held`, `281-integ-comb`, `281-close` and `281-close2` are deleted by exact name after this record's merge; the lead's worktrees `wt-held`, `wt-letter`, `wt-comb`, `wt-close`, `wt-close2` are removed without `--force`.
 - **Standing rulings added:** none.
 - **Lead deviations:**
   - LETTER was first collected as 0.1330.0 alone. The advisor call before its push found the fenced-example regression, so the plan was reversed before any push; `281-integ-letter` never reached origin.
@@ -74,16 +74,16 @@ written inside it**, so a rule that must outlive its batch belongs in action 1r 
   - The BL-1299 archive entry ends with extra blank lines.
 - **NET:** over `ab334d0ab..c78977f90`, filed 3 (BL-1297, BL-1298, BL-1299), closed 3 (the same), NET 0. All three are consumer candidates filed and shipped inside the batch, and the operator's scope line excluded backlog work. Live 31 -> 31, archive 1226 -> 1229 (`grep -cE '^## BL-[0-9]+'` at both shas). Must-miss `BL-9999999` reads 0 at both.
 - **Action 5:** 0 live `verify: sh` receipts at both ends (the one grep hit is the receipts legend), so there is no incidental close.
-- **Derive block on `c78977f90`:**
+- **Derive block, re-run at 6b from `94f156121` after graph committed LETTER (graph `f5e515909`, 2026-12-04 12:43 -0500, on the carry-over branch):**
   - `docs/backlog.md` 31, `docs/backlog.archive.md` 1229. Receipt histogram: 31 HAND-REVIEW.
-  - Qualifying refs 27. Filings ahead of main 2 (HELD, FENCE). Uncommitted filings 1 (LETTER).
-  - Live ledger 3, archived 485, TERMINAL 313. Cited 2 (HELD, FENCE); unfiled 1 (RULE-B, left to graph by action 1r).
-  - Discharged 2 (HELD, FENCE). In flight 0. Untouched 1 (RULE-B).
+  - Qualifying refs 27. Filings ahead of main 3 (HELD, FENCE, LETTER). Uncommitted filings 0.
+  - Live ledger 4, archived 485, TERMINAL 313. Cited 3 (HELD, FENCE, LETTER); unfiled 1 (RULE-B, left to graph by action 1r).
+  - Discharged 3 (HELD, FENCE, LETTER). In flight 0. Untouched 1 (RULE-B).
   - Worklist 0 (control: 506 archive lines cite a PC id).
-  - Delivery gap: HELD 0.1329.0, FENCE 0.1330.0, RULE-B UNNAMED; both impossible controls UNNAMED. LETTER has no row until graph commits its filing.
-  - Action 1r closer check: graph's installed `ledger-reverify.sh` (0.1328.0, run from a `file://` clone of the carry-over branch with origin removed, base `ab334d0ab`, theirs `c78977f90`) emits `NAMED-UPSTREAM` with the full slug for HELD (commit `33c1f7a00`) and FENCE (`c78977f90`). With graph's uncommitted ledger copied into a second clone, it also emits one for LETTER (`c78977f90`). Rows 11, exit 0; impossible slug 0 rows; RULE-B reads `NAMED-UPSTREAM-AMBIGUOUS PC-S324`. Control theirs = base: neither shipped slug appears, and the outputs differ. Parked as discharged upstream, awaiting graph's close by annotation; no closer defect.
-  - Controls: assertion 0; floor 1, live 3; main ledger headings 52, main live ids 3; presence controls 1 each (7); impossible 0.
-- **Action 7:** graph's sprint branch stamps 0.1328.0 / `ab334d0a` on all four fields; `main` stamps 0.1311.0 / `fe7ca65a`. 2 releases behind (0.1329.0-0.1330.0), not wide. Engines changed `ab334d0a..origin/main` under `core/skills/ai-dlc-update/`: 0 (control: `-- core/` lists 29). Bootstrapping in range: no. Mode-only rows 0. PENDING 2 (HELD, FENCE), and LETTER is pending once graph commits it.
+  - Delivery gap: HELD 0.1329.0, FENCE 0.1330.0, LETTER 0.1330.0, RULE-B UNNAMED; both impossible controls UNNAMED.
+  - Action 1r closer check: graph's installed `ledger-reverify.sh` (0.1328.0, run from a `file://` clone of the carry-over branch with origin removed, base `ab334d0ab`, theirs `c78977f90`) emits `NAMED-UPSTREAM` with the full slug for HELD (commit `33c1f7a00`) and FENCE (`c78977f90`). With graph's then-uncommitted ledger copied into a second clone, it also emits one for LETTER (`c78977f90`); graph has since committed that filing. Rows 11, exit 0; impossible slug 0 rows; RULE-B reads `NAMED-UPSTREAM-AMBIGUOUS PC-S324`. Control theirs = base: neither shipped slug appears, and the outputs differ. Parked as discharged upstream, awaiting graph's close by annotation; no closer defect.
+  - Controls: assertion 0; floor 1, live 4; main ledger headings 52, main live ids 3; presence controls 1 each (7); impossible 0.
+- **Action 7:** graph's sprint branch stamps 0.1328.0 / `ab334d0a` on all four fields; `main` stamps 0.1311.0 / `fe7ca65a`. 2 releases behind (0.1329.0-0.1330.0), not wide. Engines changed `ab334d0a..origin/main` under `core/skills/ai-dlc-update/`: 0 (control: `-- core/` lists 29). Bootstrapping in range: no. Mode-only rows 0. PENDING 3 (HELD, FENCE, LETTER).
 - **Action 7a:** no engine under `core/skills/ai-dlc-update/` changed in range, so there is no differential to run. BANK IT; no runbook.
 - **Owed, as facts** (`sprint 325 closed` read 0 at batch 281's opening and close, controls 324 = 1, 999 = 0; each entry's latest paragraph is the authority):
   - Batch 280's owed list carries forward unchanged (this batch's scope excluded backlog work). From batch 280's record, now in the archive:
