@@ -869,8 +869,9 @@ def deferred_acs_of(fields):
 
 def deferring_acs(path, root):
     """AC ids that carry `defers_to:` in a story file, as the validator's own `--list-defers`
-    reports them (one grammar, no copy here). None when the validator is not beside this script
-    or did not run clean, because this feeds a REPORT and must not invent an id."""
+    reports them (one grammar, no copy here). None when the validator is not beside this script.
+    A str when it ran and failed: the first line of its stderr (an unclosed fence, a DISARM), which
+    J1 prints as its own REPORT, because a failed listing read as "no id" hides the J1 REPORT."""
     import subprocess
     sib = Path(os.environ.get("SELF_DIR", "")) / "validate-ac-falsifiability.sh"
     if not sib.is_file():
@@ -879,11 +880,12 @@ def deferring_acs(path, root):
     env["AI_DLC_PROJECT_ROOT"] = str(root)
     try:
         r = subprocess.run(["bash", str(sib), "--list-defers", str(path)],
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
-    except OSError:
-        return None
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    except OSError as e:
+        return "the listing did not start (%s)" % e
     if r.returncode != 0:
-        return None
+        first = r.stderr.decode("utf-8", "replace").strip().splitlines()
+        return "exit %d: %s" % (r.returncode, first[0] if first else "no message")
     ids = []
     for ln in r.stdout.decode("utf-8", "replace").splitlines():
         parts = ln.split("\t")
@@ -1262,6 +1264,7 @@ def check_stories():
     deferred_owed = {}     # key -> (status, ids): printed as DEFERRED, a state and not a finding
     writer_forgot = {}     # key -> (count, file name): REPORT only, never moves the exit code
     defer_unlisted = {}    # key -> (AC ids, file name): J1, REPORT only, never moves the exit code
+    defer_unread = {}      # key -> (reason, file name): J1's listing failed, REPORT only
 
     selected = story_selector_keys(STORY_ONLY, target) if STORY_ONLY else None
     print("sprint-status check-stories: sprint %d%s" % (target, ", --story %s only (%s)" % (
@@ -1374,6 +1377,9 @@ def check_stories():
                     writer_forgot[key] = (owed_n, resolved.name)
             if ystatus == "done" and dstate == "ok":
                 dacs = deferring_acs(resolved, root)
+                if isinstance(dacs, str):
+                    defer_unread[key] = (dacs, resolved.name)
+                    dacs = None
                 missing = [a for a in (dacs or []) if a not in dids]
                 if missing:
                     defer_unlisted[key] = (missing, resolved.name)
@@ -1420,6 +1426,11 @@ def check_stories():
         print("sprint-status: REPORT [%s] `done` with %d AC(s) carrying `defers_to` in %s that "
               "`deferred_acs` does not list: %s — list them if still owed to §4b"
               % (key, len(miss), fname, ", ".join(miss)))
+    # J1's own blind spot, same tier: the --list-defers listing failed, so no id was compared.
+    for key in sorted(defer_unread):
+        why, fname = defer_unread[key]
+        print("sprint-status: REPORT [%s] `done` and the `defers_to` listing of %s failed, so J1 "
+              "compared nothing: %s" % (key, fname, why))
     if findings:
         for f in findings:
             sys.stderr.write("sprint-status: FINDING %s\n" % f)

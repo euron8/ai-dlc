@@ -933,6 +933,14 @@ a_J1CASE() { # `[ac4]` against `AC4`: ids are compared case-sensitively, so J1 s
 ' 0 CO-S1-x
   if [ "$CS_RC" -eq 0 ] && grep -q 'REPORT \[story-291-1\] `done` with 1 AC(s) carrying `defers_to` in story-1.md that `deferred_acs` does not list: AC4 ' <<<"$CS_OUT"; then res J1CASE PASS; else res J1CASE FAIL; fi
 }
+a_J1U() { # AC4's defers_to sits below a fence never closed: the listing fails, and J1 says so as a REPORT
+  cs_reset
+  printf -- '---\nstatus: done\nsprint: 291\n---\n\n# story\n\n- **AC3 (unit).** setup\n\n```text\nexample\n\n- **AC4 (unit).** thing\n  defers_to: CO-S1-x\n' > "$CSTORIES/story-1.md"
+  env_one '    deferred_acs: []
+' > "$CIMPL/sprint-status.yaml"; cp "$CIMPL/sprint-status.yaml" "$CPLAN/sprint-status.yaml"
+  cs_run "$1"
+  if [ "$CS_RC" -eq 0 ] && grep -q 'REPORT \[story-291-1\] `done` and the `defers_to` listing of story-1.md failed, so J1 compared nothing: exit 1: FAIL: .*a fence opened at line 10 is never closed' <<<"$CS_OUT"; then res J1U PASS; else res J1U FAIL; fi
+}
 
 # ===== PART 4 — `list-stories`: the implementation view's entries, one tab-separated line each ====
 # The mode exists so a validator never parses the yaml itself. Every arm is PRESENCE-shaped on
@@ -1023,7 +1031,7 @@ story-291-2${TAB}in-progress${TAB}stories/story-2.md"
 }
 
 # ===== registry: keys (one function each) and the ids they print =================================
-ALL_KEYS="P0 P1 P2 P3 TB_preamble TB_empty TB_done6 TB_inprog7 TB_none TB_implpre P5 roll legacy divergent greenroll H8 H9 R10 R11 R12 R12i R12e R12crlf R12leg R13 R13b R14 R15 R16 R17 R18 R19 R20 R21 R22 R22b R23 R24 R24s R24p A13 A14 A15 A16 A17 A18 A19 A20 A21 A22 A23 A24 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 J1 J1N J1X J1ABS J1CASE L1 L2 L3 L4"
+ALL_KEYS="P0 P1 P2 P3 TB_preamble TB_empty TB_done6 TB_inprog7 TB_none TB_implpre P5 roll legacy divergent greenroll H8 H9 R10 R11 R12 R12i R12e R12crlf R12leg R13 R13b R14 R15 R16 R17 R18 R19 R20 R21 R22 R22b R23 R24 R24s R24p A13 A14 A15 A16 A17 A18 A19 A20 A21 A22 A23 A24 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 J1 J1N J1X J1ABS J1CASE J1U L1 L2 L3 L4"
 ids_of() { case "$1" in roll) echo "R6a R6b R6c R6d R7" ;; legacy) echo "R7a1 R7a2 R7a3" ;; divergent) echo "R7ac" ;; greenroll) echo "R7b1 R7b2" ;; *) echo "$1" ;; esac; }
 ALL_IDS=""
 for _k in $ALL_KEYS; do for _i in $(ids_of "$_k"); do ALL_IDS="$ALL_IDS $_i"; done; done
@@ -1139,8 +1147,8 @@ if [ -z "$cs_bad" ]; then ok "check-stories: all 12 assertions pass on the shipp
 if in_set A24 "$SHIP_PASS"; then ok "check-stories: A24 reported PASS on the shipping tool"; else bad "check-stories: A24 printed no PASS line on the shipping tool"; fi
 ds_bad=""; for i in D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11; do in_set "$i" "$SHIP_PASS" || ds_bad="$ds_bad $i"; done
 if [ -z "$ds_bad" ]; then ok "deferred_acs: all 11 assertions pass on the shipping tool"; else bad "deferred_acs battery failed on the SHIPPING tool:$ds_bad"; fi
-j1_bad=""; for i in J1 J1N J1X J1ABS J1CASE; do in_set "$i" "$SHIP_PASS" || j1_bad="$j1_bad $i"; done
-if [ -z "$j1_bad" ]; then ok "defers_to join: all 5 assertions pass on the shipping tool"; else bad "defers_to join battery failed on the SHIPPING tool:$j1_bad"; fi
+j1_bad=""; for i in J1 J1N J1X J1ABS J1CASE J1U; do in_set "$i" "$SHIP_PASS" || j1_bad="$j1_bad $i"; done
+if [ -z "$j1_bad" ]; then ok "defers_to join: all 6 assertions pass on the shipping tool"; else bad "defers_to join battery failed on the SHIPPING tool:$j1_bad"; fi
 ls_bad=""; for i in L1 L2 L3 L4; do in_set "$i" "$SHIP_PASS" || ls_bad="$ls_bad $i"; done
 if [ -z "$ls_bad" ]; then ok "list-stories: all 4 assertions pass on the shipping tool"; else bad "list-stories battery failed on the SHIPPING tool:$ls_bad"; fi
 # The BL-938 receipt reads what the R12-R23 worlds left for the shipping tool; it starts no subject.

@@ -77,6 +77,44 @@ expect 2 undeclared-form.md   "a story declaring ACs in an undeclared form DISAR
 # `exhaustive` — a silent false pass, which is the defect class this check removes.
 expect 2 bmad-gwt-form.md      "PIN: BMAD's real Given/When/Then AC form DISARMS, never passes silently"
 
+# FENCE RULE (BL-1298). A fenced line is never a heading, an AC header or a DISARM trigger.
+# fence-heading.md: a fenced `## ` inside AC1, the banned term after it in the same fence;
+# the term must still be read as AC1's body. fence-nearmiss.md: the same lines UNFENCED, so
+# the `## ` closes AC1 and the term is outside every AC. fence-trigger.md: a fenced
+# `## Acceptance Criteria` and `**Given**` in a story with no ACs; bmad-gwt-form.md above is
+# its unfenced twin (DISARMS). fence-evidence.md: a fenced `prior_evidence:` example naming a
+# path not on disk inside AC1; a fenced line is never a citation, so it is not checked.
+# dangling-evidence.md above is its unfenced twin (FAILS). One run per state: the three
+# rc-0 stories share one run. fence-unclosed.md: a fence opened at line 4, before the
+# Acceptance Criteria heading, and never closed, so every AC below it reads as fenced and its
+# 'exhaustive' is never judged; it must FAIL naming the opener. It shares the rc-1 run with
+# fence-heading.md, whose fence is closed and must not draw that FAIL.
+FH_ERR="$( cd "$DIR" && bash "$V" --lexicon-from "$LEX" "$DIR/fence-heading.md" "$DIR/fence-unclosed.md" 2>&1 >/dev/null )"; FH_RC=$?
+if [ "$FH_RC" -eq 1 ] && grep -qF "FAIL: $DIR/fence-heading.md AC1 states its predicate with 'exhaustive'" <<<"$FH_ERR"; then
+  ok "fhd: a fenced '## ' line does not close the AC block; the fenced 'exhaustive' FAILS AC1"
+else
+  bad "fhd: fenced '## ' closed the AC block (rc=$FH_RC, no AC1 'exhaustive' FAIL line)"
+fi
+if grep -qF "FAIL: $DIR/fence-unclosed.md: a fence opened at line 4 is never closed" <<<"$FH_ERR" \
+   && ! grep -qF "FAIL: $DIR/fence-heading.md: a fence opened at line" <<<"$FH_ERR"; then
+  ok "fuc: a fence never closed FAILS naming its opener line; a closed fence does not"
+else
+  bad "fuc: no 'fence opened at line 4 is never closed' FAIL for fence-unclosed.md, or one for the closed fence in fence-heading.md"
+fi
+FN_OUT="$( cd "$DIR" && bash "$V" --lexicon-from "$LEX" "$DIR/fence-evidence.md" "$DIR/fence-nearmiss.md" "$DIR/fence-trigger.md" 2>"$WORK/fn.err" )"; FN_RC=$?
+if [ "$FN_RC" -eq 0 ] && grep -qF ': PASS (3 story file(s), 4 AC block(s),' <<<"$FN_OUT"; then
+  ok "fnm: an UNFENCED '## ' still closes the AC block, a fenced Acceptance Criteria heading does not DISARM, a fenced prior_evidence is not a citation"
+else
+  bad "fnm: near-miss, fenced DISARM trigger or fenced citation misread (rc=$FN_RC, expected PASS over 3 stories, 4 AC blocks)"
+fi
+if grep -qF "FAIL: $DIR/fence-evidence.md AC1 cites 'prior_evidence:" "$WORK/fn.err"; then
+  bad "fev: a fenced prior_evidence example was checked as AC1's citation"
+elif grep -qF "$DIR/fence-evidence.md" <<<"$FN_OUT"; then
+  ok "fev: a fenced prior_evidence example is not checked as a citation (story read: named on the PASS run)"
+else
+  bad "fev: fence-evidence.md was not named in the run's output"
+fi
+
 # The waiver must still be REPORTED. A waiver that silences the report is a hole
 # nobody can audit.
 # ONE run of waiver.md answers both questions: it used to be run twice, once for the exit code
@@ -264,6 +302,26 @@ if [ "$ld_yes_rc" -eq 0 ] && [ "$ld_yes_out" = "$DIR/rw-deferred.md${LD_TAB}AC2$
   ok "(ld) --list-defers prints <story>/AC2/CO for a defers_to story and nothing for one without, both exit 0"
 else
   bad "(ld) --list-defers rc/out wrong: yes rc=$ld_yes_rc out='$ld_yes_out'; none rc=$ld_no_rc out='$ld_no_out'"
+fi
+# A fence never closed hides every AC below it. --list-defers must not exit 0 on that story (its
+# caller, sprint-status.sh J1, reads rc 0 with no line as "no defers_to"), and --stories-dir must
+# print `EARLIEST-CLOSE unknown`, never `none`: the hidden AC3 carries a window and no defers_to.
+# The closed-fence controls are (ld) and w6n above, over the same shapes with the fence closed.
+RW_OPEN="$WORK/rw-open"
+mkdir -p "$RW_OPEN" || { echo "FIXTURE BROKEN: could not build the open-fence world" >&2; exit 2; }
+printf -- '---\nstory_id: story-320-4\n---\n## Acceptance Criteria\n\n- **AC1 (UNIVERSAL, unit).** The parser returns exactly 3 rows.\n\n```text\nexample\n\n- **AC2 (EXISTENTIAL, live_ops).** The read records each kept row id.\n  defers_to: CO-S320-OPEN-FENCE\n\n- **AC3 (EXISTENTIAL, live_ops).** The read records each kept row id.\n  run_not_before: 2026-10-20T00:00:00Z\n' \
+  > "$RW_OPEN/a-open.md" || { echo "FIXTURE BROKEN: could not write the open-fence story" >&2; exit 2; }
+ld_run "$RW_OPEN/a-open.md"
+if [ "$LD_RC" -ne 0 ] && [ -z "$LD_OUT" ] && grep -qF "FAIL: $RW_OPEN/a-open.md: a fence opened at line 8 is never closed" "$WORK/ld.err"; then
+  ok "(ldu) --list-defers on a story with a fence never closed exits non-zero and names the fence on stderr"
+else
+  bad "(ldu) --list-defers over an unclosed fence: rc=$LD_RC out='$LD_OUT' err='$(head -1 "$WORK/ld.err" | cut -c1-160)'"
+fi
+rw_run "$V" "$RW_IN" --stories-dir "$RW_OPEN"; rwu_rc=$?
+if [ "$rwu_rc" -ne 0 ] && [ "$(grep -c '^EARLIEST-CLOSE ' "$RW_OUT")" = 1 ] && grep -qx 'EARLIEST-CLOSE unknown' "$RW_OUT"; then
+  ok "(w6u) --stories-dir over a story with a fence never closed prints EARLIEST-CLOSE unknown and exits non-zero"
+else
+  bad "(w6u) --stories-dir over an unclosed fence: rc=$rwu_rc out='$(grep '^EARLIEST-CLOSE' "$RW_OUT")'"
 fi
 
 echo

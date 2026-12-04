@@ -9,8 +9,11 @@
 #
 # ARMS. BB0 self-probes FIRST, in a mktemp tree, both directions. BB1 binds the ID RULE, the FENCE RULE, sev() and the
 # `## Findings` match across the three functions. BB2 counts every fence-rule copy in core/scripts/*.sh against an
-# enumeration, so a fourth hand-copied grammar in a NEW file fails, and refuses a scanned set under a floor, so a sandbox
-# that copies only the named carriers cannot pass it by counting four files. BIND3 (with its self-probes BIND0,
+# enumeration, so another hand-copied grammar in a NEW file fails, and refuses a scanned set under a floor, so a sandbox
+# that copies only the named carriers cannot pass it by counting its carriers. BB3 binds every FENCE RULE copy in the
+# story and gate scanners (FC_SCANNERS: strategy-rows.sh, validate-ac-falsifiability.sh, strategy-self-check.sh,
+# validate-handoff-evidence.sh, validate-gate3-tables.sh; BL-1298; and the snapshot reader validate-held-stories.sh,
+# BL-1297) to parse_shard's. BIND3 (with its self-probes BIND0,
 # BINDQ3, BINDQ4, BINDF-BINDF5) counts every carrier of the join's SAME and DOUBLE-WRITE refusal phrases
 # across core/scripts/*.sh and core/hooks/*.sh, so a third copy in any script or hook fails; its header is above it.
 #
@@ -40,7 +43,8 @@ done
 SRCDIR="$(cd "$(dirname "$MERGE")" && pwd)"
 JOIN="$SRCDIR/join-remediator-shards.sh"
 CONV="$SRCDIR/validate-adversarial-convergence.sh"
-for _f in "$JOIN" "$CONV" "$SRCDIR/merge-review-shards.sh"; do
+STRAT="$SRCDIR/strategy-rows.sh"
+for _f in "$JOIN" "$CONV" "$SRCDIR/merge-review-shards.sh" "$STRAT"; do
   [ -f "$_f" ] || { echo "FIXTURE BROKEN: $_f is not beside the merge; nothing was asserted" >&2; exit 2; }
 done
 WORK="$(mktemp -d)" || { echo "FIXTURE BROKEN: mktemp failed" >&2; exit 2; }
@@ -99,18 +103,20 @@ bind_check() {
 }
 
 # THE FENCE COPIES: every core script line carrying the fence closer `length(frr) >= fln`, counted per file against
-# this enumeration -- a NEW copy anywhere (or one dropped) fails, so a fourth hand-copied grammar cannot appear
+# this enumeration -- a NEW copy anywhere (or one dropped) fails, so another hand-copied grammar cannot appear
 # unseen. merge-adversarial-shards.sh 2 (parse_shard, same_set), join-remediator-shards.sh 7 (src_ids, the serial-coe key reader and five
-# readers), merge-review-shards.sh 7, validate-adversarial-convergence.sh 2 (:3113 and j3_keys). LIMIT: it keys on that
+# readers), merge-review-shards.sh 7, strategy-rows.sh 5 (its four story scanners and --check-strategy, BL-1298), validate-adversarial-convergence.sh
+# 2 (:3113 and j3_keys), and the story and gate scanners of BL-1298: strategy-self-check.sh 2,
+# validate-ac-falsifiability.sh 1, validate-gate3-tables.sh 3, validate-handoff-evidence.sh 2; and validate-held-stories.sh 1 (BL-1297). LIMIT: it keys on that
 # text, so a copy whose variables are renamed escapes it.
 # THE FLOOR. The census is only as wide as the directory it is handed, and under hermetic-run.sh that directory holds
-# what inputs.decl copies: declare the four carriers file by file and it scans four files, every count matches, and it
+# what inputs.decl copies: declare the carriers file by file and it scans only them, every count matches, and it
 # passes having looked nowhere a new copy could appear. So the scanned set must hold at least FC_FLOOR files. Measured at
 # authoring: `ls core/scripts/*.sh | wc -l` and `git ls-files 'core/scripts/*.sh' | wc -l` both 73. The floor sits well
 # BELOW that so deleting a script never reds this fixture, and well ABOVE any file-by-file declaration (the largest in
 # this tree names about a dozen scripts), so a narrowed sandbox cannot reach it.
 # fence_census <dir> <floor> -> FC_MSG, rc 0 iff every count matches, the scanned set holds the merge and at least <floor> files.
-FC_WANT="join-remediator-shards.sh=7 merge-adversarial-shards.sh=2 merge-review-shards.sh=7 validate-adversarial-convergence.sh=2"
+FC_WANT="join-remediator-shards.sh=7 merge-adversarial-shards.sh=2 merge-review-shards.sh=7 strategy-rows.sh=5 strategy-self-check.sh=2 validate-ac-falsifiability.sh=1 validate-adversarial-convergence.sh=2 validate-gate3-tables.sh=3 validate-handoff-evidence.sh=2"
 FC_FLOOR=40
 # validate-held-stories.sh carries 1 copy: the code-fence reader of its snapshot awk.
 FC_WANT="$FC_WANT validate-held-stories.sh=1"
@@ -129,11 +135,37 @@ fence_census() {
   case "$FC_MSG" in "COUNTED "*) return 0 ;; esac; return 1
 }
 
+# THE SCANNER COPIES (BL-1298): the story and gate scanners named in FC_SCANNERS each carry the FENCE RULE. Every line
+# of them carrying the census token `length(frr) >= fln` opens one copy, so every copy BB2 counts in them is compared
+# here: its 3 lines, leading whitespace stripped, against parse_shard's (located by the same token inside parse_shard,
+# exactly once). A drifted copy is named <file>:<line>; a file with no copy fails, never a skip; BB2 binds how many.
+FC_SCANNERS="strategy-rows.sh validate-ac-falsifiability.sh strategy-self-check.sh validate-handoff-evidence.sh validate-gate3-tables.sh validate-held-stories.sh"
+# scanner_fence_check <merge> <scanner file>... -> SF_MSG, rc 0 iff every copy in every file equals parse_shard's.
+scanner_fence_check() {
+  SF_MSG="$(awk '
+    FNR == 1 { fi++; on = 0; fdl = 0 }
+    fi == 1 && $0 == "parse_shard() {" { on = 1; next }
+    fi == 1 && on && /^}/ { on = 0; next }
+    fi == 1 && !on { next }
+    { l = $0; sub(/^[ \t]+/, "", l) }
+    index(l, "length(frr) >= fln") > 0 { fdl = 3; if (fi == 1) np++; else { n[FILENAME]++; k = ++nc; L[k] = FILENAME ":" FNR } }
+    fdl > 0 { if (fi == 1) P = P l "\n"; else C[k] = C[k] l "\n"; fdl-- }
+    END {
+      if (np != 1) { print "parse_shard: the FENCE RULE site is found " np + 0 " time(s), not once"; exit }
+      for (i = 2; i < ARGC; i++) if (!(ARGV[i] in n)) { print ARGV[i] ": no FENCE RULE copy"; bad = 1 }
+      for (k = 1; k <= nc; k++) if (C[k] != P) { print L[k] ": FENCE RULE copy differs from parse_shard"; bad = 1 }
+      if (!bad) print "BOUND " nc
+    }' "$@" 2>&1)"
+  case "$SF_MSG" in "BOUND "*) return 0 ;; esac; return 1
+}
+
 # BB0: self-probes FIRST, in a mktemp tree, both directions. A validator stand-in whose j3_keys IS the merge's
 # parse_shard body binds (re-indented too); the same with the bracket strip dropped, with its fence lines dropped, with a
 # reordered sev() and with no j3_keys at all each fail naming the site. A census dir holding the enumerated counts
-# passes; one more copy in a new file fails; the four carriers alone fail the real floor; and the same four padded with
-# non-carrier files up to the floor pass it.
+# passes; one more copy in a new file fails; the enumerated carriers alone fail the real floor; and the same carriers
+# padded with non-carrier files up to the floor pass it. The FC_SCANNERS copies bind (re-indented too); the same set
+# with one copy in validate-gate3-tables.sh drifted (its second copy's opening line loses its `next`) fails naming that
+# file and line alone, and with validate-ac-falsifiability.sh's fence lines dropped fails naming that file.
 bbp="$WORK/bb"; mkdir -p "$bbp"; bb_ok=1
 awk '$0 == "parse_shard() {" { on = 1; print "j3_keys() {"; next } on { print } on && /^}/ { exit }' "$MERGE" > "$bbp/v.ok"
 sed 's/^    /		/' "$bbp/v.ok" > "$bbp/v.indent"
@@ -163,20 +195,50 @@ bind_check "$MERGE" "$JOIN" "$bbp/v.nomap" && { bb_ok=0; bad "BB0: a j3_keys wit
 case "$BB_MSG" in *"j3_keys: the SHARD MAP site is found 0 time(s)"*) ;; *) bb_ok=0; bad "BB0: the shard-map probe did not name the missing site: $BB_MSG" ;; esac
 bind_check "$MERGE" "$JOIN" "$bbp/v.nofn" && { bb_ok=0; bad "BB0: a validator with no j3_keys BOUND"; }
 case "$BB_MSG" in *"no function j3_keys()"*) ;; *) bb_ok=0; bad "BB0: the no-function probe did not say so: $BB_MSG" ;; esac
-mkdir -p "$bbp/sd"; cp "$MERGE" "$JOIN" "$SRCDIR/merge-review-shards.sh" "$bbp/sd/" \
-  && printf 'length(frr) >= fln\nlength(frr) >= fln\n' > "$bbp/sd/validate-adversarial-convergence.sh"
-printf 'length(frr) >= fln\n' > "$bbp/sd/validate-held-stories.sh"
-fence_census "$bbp/sd" 4 || { bb_ok=0; bad "BB0: the enumerated census did not pass: $FC_MSG"; }
+# The census probe tree carries every carrier FC_WANT enumerates, copied from the real directory, so its count is
+# derived from the enumeration and never restated.
+mkdir -p "$bbp/sd"; _nc=0
+for _kv in $FC_WANT; do
+  cp "$SRCDIR/${_kv%%=*}" "$bbp/sd/" || { bb_ok=0; bad "BB0: FIXTURE BROKEN -- enumerated carrier ${_kv%%=*} is not in $SRCDIR"; }
+  _nc=$((_nc + 1))
+done
+fence_census "$bbp/sd" "$_nc" || { bb_ok=0; bad "BB0: the enumerated census did not pass: $FC_MSG"; }
 printf 'length(frr) >= fln\n' > "$bbp/sd/zz-new.sh"
-fence_census "$bbp/sd" 4 && { bb_ok=0; bad "BB0: a fourth-file fence copy was not counted"; }
+fence_census "$bbp/sd" "$_nc" && { bb_ok=0; bad "BB0: a new-file fence copy was not counted"; }
 case "$FC_MSG" in *"zz-new.sh carries 1 fence copies, absent from the enumeration"*) ;; *) bb_ok=0; bad "BB0: the census probe did not name the new copy: $FC_MSG" ;; esac
 rm -f "$bbp/sd/zz-new.sh"
-fence_census "$bbp/sd" "$FC_FLOOR" && { bb_ok=0; bad "BB0: the four carriers alone passed the floor $FC_FLOOR"; }
-case "$FC_MSG" in *"the scanned set holds 5 files, under the floor $FC_FLOOR"*) ;; *) bb_ok=0; bad "BB0: the narrowed census did not name the floor: $FC_MSG" ;; esac
-_i=5; while [ "$_i" -lt "$FC_FLOOR" ]; do printf 'echo pad\n' > "$bbp/sd/pad-$_i.sh"; _i=$((_i + 1)); done
+fence_census "$bbp/sd" "$FC_FLOOR" && { bb_ok=0; bad "BB0: the $_nc carriers alone passed the floor $FC_FLOOR"; }
+case "$FC_MSG" in *"the scanned set holds $_nc files, under the floor $FC_FLOOR"*) ;; *) bb_ok=0; bad "BB0: the narrowed census did not name the floor: $FC_MSG" ;; esac
+_i="$_nc"; while [ "$_i" -lt "$FC_FLOOR" ]; do printf 'echo pad\n' > "$bbp/sd/pad-$_i.sh"; _i=$((_i + 1)); done
 fence_census "$bbp/sd" "$FC_FLOOR" || { bb_ok=0; bad "BB0: the carriers padded to the floor ($FC_FLOOR files) did not pass: $FC_MSG"; }
 [ "$FC_MSG" = "COUNTED $FC_FLOOR" ] || { bb_ok=0; bad "BB0: the padded census counted '$FC_MSG', not COUNTED $FC_FLOOR"; }
-[ "$bb_ok" = 1 ] && ok "BB0: self-probes -- the canonical j3_keys stand-in binds (re-indented too); no bracket strip, no fence lines, a reordered sev(), a shard ordinal read raw, no shard map, no j3_keys each fail naming the site; a new fence copy in a new file fails the census; the four carriers alone fail the floor $FC_FLOOR and pass it padded to $FC_FLOOR files"
+# The scanner probes: ok/ (canonical), in/ (re-indented), dr/ (validate-gate3-tables.sh's second copy drifted), no/
+# (validate-ac-falsifiability.sh's fence lines dropped). Every other file is the canonical copy in each set.
+_sc_ok=""; _sc_in=""; _sc_dr=""; _sc_no=""
+mkdir -p "$bbp/ok" "$bbp/in" "$bbp/dr" "$bbp/no"
+for _s in $FC_SCANNERS; do
+  cp "$SRCDIR/$_s" "$bbp/ok/$_s" || { bb_ok=0; bad "BB0: FIXTURE BROKEN -- scanner $_s is not in $SRCDIR"; }
+  sed 's/^    /		/' "$bbp/ok/$_s" > "$bbp/in/$_s"
+  cp "$bbp/ok/$_s" "$bbp/dr/$_s"; cp "$bbp/ok/$_s" "$bbp/no/$_s"
+  _sc_ok="$_sc_ok $bbp/ok/$_s"; _sc_in="$_sc_in $bbp/in/$_s"; _sc_dr="$_sc_dr $bbp/dr/$_s"; _sc_no="$_sc_no $bbp/no/$_s"
+done
+_dg="$bbp/dr/validate-gate3-tables.sh"; _na="$bbp/no/validate-ac-falsifiability.sh"
+awk 'index($0, "fln = RLENGTH; next }") && ++n == 2 { sub(/fln = RLENGTH; next }/, "fln = RLENGTH }") } { print }' "$bbp/ok/validate-gate3-tables.sh" > "$_dg"
+_sl="$(awk 'index($0, "length(frr) >= fln") && ++n == 2 { print FNR; exit }' "$_dg")"
+grep -vF 'frr' "$bbp/ok/validate-ac-falsifiability.sh" > "$_na"
+cmp -s "$bbp/ok/strategy-rows.sh" "$bbp/in/strategy-rows.sh" && { bb_ok=0; bad "BB0: FIXTURE BROKEN -- the scanner re-indent probe edit matched nothing"; }
+cmp -s "$bbp/ok/validate-gate3-tables.sh" "$_dg" && { bb_ok=0; bad "BB0: FIXTURE BROKEN -- the validate-gate3-tables.sh drift probe edit matched nothing"; }
+cmp -s "$bbp/ok/validate-ac-falsifiability.sh" "$_na" && { bb_ok=0; bad "BB0: FIXTURE BROKEN -- the validate-ac-falsifiability.sh no-copy probe edit matched nothing"; }
+[ -n "$_sl" ] || { bb_ok=0; bad "BB0: FIXTURE BROKEN -- validate-gate3-tables.sh carries no second FENCE RULE copy to drift"; }
+# shellcheck disable=SC2086 # the scanner lists are space-joined mktemp paths, split on purpose
+if scanner_fence_check "$MERGE" $_sc_ok && scanner_fence_check "$MERGE" $_sc_in; then :; else bb_ok=0; bad "BB0: the canonical scanner copies did not bind: $SF_MSG"; fi
+# shellcheck disable=SC2086
+scanner_fence_check "$MERGE" $_sc_dr && { bb_ok=0; bad "BB0: a scanner set with a drifted FENCE RULE copy in validate-gate3-tables.sh BOUND"; }
+[ "$SF_MSG" = "$_dg:$_sl: FENCE RULE copy differs from parse_shard" ] || { bb_ok=0; bad "BB0: the scanner drift probe did not name validate-gate3-tables.sh line $_sl alone: $SF_MSG"; }
+# shellcheck disable=SC2086
+scanner_fence_check "$MERGE" $_sc_no && { bb_ok=0; bad "BB0: a scanner set whose validate-ac-falsifiability.sh has no FENCE RULE copy BOUND"; }
+[ "$SF_MSG" = "$_na: no FENCE RULE copy" ] || { bb_ok=0; bad "BB0: the scanner no-copy probe did not name validate-ac-falsifiability.sh alone: $SF_MSG"; }
+[ "$bb_ok" = 1 ] && ok "BB0: self-probes -- the canonical j3_keys stand-in binds (re-indented too); no bracket strip, no fence lines, a reordered sev(), a shard ordinal read raw, no shard map, no j3_keys each fail naming the site; a new fence copy in a new file fails the census; the $_nc enumerated carriers alone fail the floor $FC_FLOOR and pass it padded to $FC_FLOOR files; the scanners' copies bind (re-indented too), a drifted copy in validate-gate3-tables.sh fails naming its file and line, a scanner with no copy fails naming its file"
 
 echo "HERMETIC-CONSUMED core/scripts/merge-adversarial-shards.sh"
 echo "HERMETIC-CONSUMED core/scripts/join-remediator-shards.sh"
@@ -186,6 +248,10 @@ else bad "BB1: the finding grammar is not one text across the merge, the join an
 echo "HERMETIC-CONSUMED core/scripts/"
 if fence_census "$SRCDIR" "$FC_FLOOR"; then ok "BB2: the fence-rule copies in $(basename "$SRCDIR")/ are exactly the enumerated ones ($FC_MSG files scanned, floor $FC_FLOOR)"
 else bad "BB2: the fence-rule copies drifted from the enumeration, or the scanned set is narrowed: $(printf '%s' "$FC_MSG" | tr '\n' ';')"; fi
+_sc_live=""; for _s in $FC_SCANNERS; do _sc_live="$_sc_live $SRCDIR/$_s"; done
+# shellcheck disable=SC2086 # space-joined scanner paths under SRCDIR, split on purpose
+if scanner_fence_check "$MERGE" $_sc_live; then ok "BB3: every FENCE RULE copy in the story and gate scanners ($FC_SCANNERS; ${SF_MSG#BOUND } copies) is byte-identical to parse_shard's (indentation aside)"
+else bad "BB3: a story or gate scanner does not carry parse_shard's FENCE RULE: $(printf '%s' "$SF_MSG" | tr '\n' ';')"; fi
 
 # ------------------------------------------------------------------------- BIND3, the refusal carrier count
 # BIND3: no THIRD copy of the join's SAME or DOUBLE-WRITE refusal. remediator-shard-join's unit-bind.sh owns BIND1 and

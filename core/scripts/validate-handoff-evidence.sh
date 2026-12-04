@@ -505,7 +505,7 @@
 # s317 4.2a QA p2 and p3, whose story branch carried a lagging row while the lead kept the
 # canonical one on the sprint branch, and p3 PASSED.
 #
-# STRATEGY MODE — three refusals.
+# STRATEGY MODE — four refusals.
 #
 #   For every row of every named story's `## Strategy Test IDs` table:
 #   (d) EMPTY-CELL. `Kind` or `Resolves to` is blank (backticks and spaces stripped).
@@ -515,6 +515,8 @@
 #       `async def <n>` at any indent). EVERY such token in the cell is read.
 #   (f) SHORT-ROW. A row with fewer than four cells under a table header that carries a
 #       `Resolves to` column. Under a header without that column the row is not read.
+#   (g) FENCE-UNCLOSED. A fence (the FINDING GRAMMAR's FENCE RULE) opened before the section
+#       ends is still open at the end of the story: the refusal names the opener's line.
 #   It never refuses on the `Kind` vocabulary (`manual`, off-list words) nor on a `test`
 #   row whose cell carries no `.py::` token (a bare `test_*` name, prose, a file list with
 #   `-k`): measured on the reference consumer's s317-s318 corpus, 29 off-vocabulary and
@@ -649,7 +651,16 @@ strategy_one() { # <ref> <story>
   # separator row are dropped. A row with fewer than four cells is emitted as
   # `SHORT <TAB> id` when the table's header carries a `Resolves to` column (that row has no
   # cell to resolve and is refused), and dropped otherwise (a table this mode cannot read).
+  # Fences are the FINDING GRAMMAR's (merge-adversarial-shards.sh parse_shard's FENCE RULE, a byte copy; the story is
+  # read once, from a here-string): a fenced line, delimiters included, is never the section heading, a section
+  # boundary or a table row. This reader keeps no body text, so a fenced line is skipped. A fence still open at EOF
+  # is emitted as `UNCLOSED <TAB> <opener line>` and refused (g): an unclosed fence would otherwise hide every row
+  # after it and read as a pass.
   rows="$(LC_ALL=C awk "$HEADING_AWK"'
+    !fence { fo = NR }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
     ev_level($0, "Strategy Test IDs") == 2 {on=1; next}
     on && /^## / {exit}
     on && /^[[:space:]]*\|/ {
@@ -661,10 +672,15 @@ strategy_one() { # <ref> <story>
       if (n < 4) { if (hasres) printf "SHORT\t%s\t\t\n", c[1]; next }
       r=c[4]; for (i=5; i<=n; i++) r=r "|" c[i]
       printf "%s\t%s\t%s\t%s\n", c[1], c[2], c[3], r
-    }' <<<"$text")"
+    }
+    END { if (fence) printf "UNCLOSED\t%s\t\t\n", fo }' <<<"$text")"
   [ -n "$rows" ] || return 0
   local id cs kind res toks tok path rest name src
   while IFS="$(printf '\t')" read -r id cs kind res; do
+    if [ "$id" = "UNCLOSED" ]; then
+      refuse "fence-unclosed $story: a fence opened at line $cs is never closed, so no Strategy Test IDs row after it is read; close the fence"
+      continue
+    fi
     if [ "$id" = "SHORT" ]; then
       refuse "short-row $story: ${cs:-<blank id>} has fewer than four cells under a header that carries Resolves to"
       continue
@@ -1498,7 +1514,9 @@ fi
 # in the section whose header is not `Strategy id` ... `Resolves to` (an AC-keyed status table) is not read,
 # where strategy_one keeps the first header's binding for the rest of the section. Here the cell keeps its
 # backticks, because a backticked span is where a citation sits. The elision test runs BEFORE the
-# punctuation strip, so a trailing `...` is never stripped into a readable path.
+# punctuation strip, so a trailing `...` is never stripped into a readable path. Fences are strategy_one's: the FENCE
+# RULE (parse_shard's, a byte copy), a fenced line never a heading, boundary or row. A fence still open at the end is
+# printed last as `UNCLOSED <TAB> <opener line text>`, which (q) WARNs (no row after the opener was read).
 ACQ_ROWS_AWK='
 function acq_cand(w,   s) {
   gsub("\047", "", w); gsub(/"/, "", w)
@@ -1509,6 +1527,10 @@ function acq_cand(w,   s) {
   return w
 }
 function acq_emit(w) { w = acq_cand(w); if (w != "" && !(w in done)) { done[w] = 1; printf "%s\t%s\t%s\t%s\n", (id == "" ? "-" : id), (cs == "" ? "-" : cs), kind, w } }
+!fence { fo = NR; fol = $0 }
+fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+!fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+fence { next }
 ev_level($0, "Strategy Test IDs") == 2 { on = 1; next }
 on && /^## / { exit }
 on && /^[[:space:]]*\|/ {
@@ -1527,7 +1549,8 @@ on && /^[[:space:]]*\|/ {
   if (substr(lead, 1, 1) != "`") { split(lead, W, /[[:space:]]+/); acq_emit(W[1]) }
   k = split(r, S, "`")
   for (j = 2; j <= k; j += 2) { m = split(S[j], W, /[[:space:]]+/); for (x = 1; x <= m; x++) acq_emit(W[x]) }
-}'
+}
+END { if (fence) { gsub(/\t/, " ", fol); printf "UNCLOSED\t%s\n", fol } }'
 # ACQ_LOOK_AWK: the frozen listing on stdin, the judged tokens in ENVIRON["HE_Q"] as
 # "<id>\t<case>\t<kind>\t<token>\t<toplevel path, empty when UNRESOLVABLE>". Prints each line that does not
 # resolve behind a reason column: out (UNRESOLVABLE), path (a path not tracked), bare (a basename no tracked
@@ -1550,6 +1573,13 @@ END {
 case "$TEXT" in *"Strategy Test IDs"*)
   acq_toks="$(LC_ALL=C awk "$HEADING_AWK$ACQ_ROWS_AWK" <<<"$TEXT")" \
     || { warn "ac-citation-unresolved $STORY: the Strategy Test IDs rows could not be read (awk exit $?), so no citation is judged"; acq_toks=""; }
+  # A fence still open at the end (ACQ_ROWS_AWK's last line, UNCLOSED): WARN, and judge the rows read before it.
+  acq_unc=""
+  case "$acq_toks" in
+    UNCLOSED"$TAB"*) acq_unc="${acq_toks#UNCLOSED"$TAB"}"; acq_toks="" ;;
+    *$'\n'UNCLOSED"$TAB"*) acq_unc="${acq_toks##*$'\n'UNCLOSED"$TAB"}"; acq_toks="${acq_toks%$'\n'UNCLOSED"$TAB"*}" ;;
+  esac
+  [ -z "$acq_unc" ] || warn "ac-citation-unresolved $STORY: a fence opened by the line '$acq_unc' is never closed, so no Strategy Test IDs row after it is read"
   if [ -n "$acq_toks" ]; then
     # The capture partition: a token cap_tokens reads as a capture is CAPTURE-UNRESOLVED's, never (q)'s.
     acq_list=""

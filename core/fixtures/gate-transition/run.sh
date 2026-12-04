@@ -1806,6 +1806,68 @@ if [ "$C7RCC" = 0 ] && grep -qE "^GATE-ARM 7 PASS .* ok refs=1 architecture=1 en
   ok "C7C story C: a deferred_acs block list (AC4 with trailing text, AC9) acquits its deferred-AC deliverable: exit 0, PASS produced=1"
 else bad "C7C story C rc=$C7RCC: $(tr '\n' '|' < "$T/c7c.out") $(head -c 200 "$T/c7c.err")"; fi
 
+# --- C4F: check 4's Dev Agent Record reader honours the FINDING GRAMMAR fence rule (BL-1298) ----------------
+# One head commit, one stories dir, one run of the REAL check 4. Story f: a ``` fence after `## Dev Agent Record` holding a
+# bare `# ` shell comment, then an empty `Completion Notes:` (one empty field: the fenced `#` is not a heading). NEAR MISS,
+# story n: an UNFENCED `## Notes` ends the section, so its empty `Completion Notes:` after it is not counted. Exactly 1:
+# a fence-blind reader reads 0, one that ignores every heading reads 2.
+C4W="$T/c4f"; mkdir -p "$C4W/st"
+printf 'x\n' > "$C4W/x.md"; gitw "$C4W" init -q; gitw "$C4W" add -A && gitw "$C4W" commit -qm base; C4BASE="$(gitw "$C4W" rev-parse HEAD)"
+printf '# F\n## Dev Agent Record\n\n```sh\n# a shell comment\n```\n\nCompletion Notes:\n' > "$C4W/st/f.md"
+printf '# N\n## Dev Agent Record\n\n- Agent Model Used: x\n\n## Notes\n\nCompletion Notes:\n' > "$C4W/st/n.md"
+gitw "$C4W" add -A && gitw "$C4W" commit -qm head; C4HEAD="$(gitw "$C4W" rev-parse HEAD)"
+( cd "$C4W" && AI_DLC_PROJECT_ROOT="$C4W" ip_pass c4f 0 "$T/c4f.out" "$T/c4f.err" "$SCR/validate-gate3-tables.sh" vg3_main 4 --story-file st/f.md --base "$C4BASE" --sha "$C4HEAD" \
+    --root "$C4W" ); C4RC=$?
+if [ "$C4RC" = 1 ] && grep -qxF "GATE-ARM 4 FAIL examined=2 st/f.md:1 placeholders=0 empty_dev_record_fields=1" "$T/c4f.out"; then
+  ok "C4F check 4: a fenced '# ' line inside the Dev Agent Record is not a heading, so the empty field after the fence counts; an unfenced '## Notes' still ends the section: FAIL empty_dev_record_fields=1, exit 1"
+else bad "C4F check 4 rc=$C4RC: $(tr '\n' '|' < "$T/c4f.out") $(head -c 200 "$T/c4f.err")"; fi
+# C4O: a ``` fence opened inside the Dev Agent Record and never closed fences every later line, hiding the `### Notes`
+# subheading that would count the empty `File List:` before it; check 4 FAILs on the open fence, naming its opener line.
+C4OW="$T/c4o"; mkdir -p "$C4OW/st"
+printf 'x\n' > "$C4OW/x.md"; gitw "$C4OW" init -q; gitw "$C4OW" add -A && gitw "$C4OW" commit -qm base; C4OB="$(gitw "$C4OW" rev-parse HEAD)"
+printf '# F\n## Dev Agent Record\n\n```sh\nFile List:\n### Notes\ndone\n' > "$C4OW/st/o.md"
+gitw "$C4OW" add -A && gitw "$C4OW" commit -qm head; C4OH="$(gitw "$C4OW" rev-parse HEAD)"
+( cd "$C4OW" && AI_DLC_PROJECT_ROOT="$C4OW" ip_pass c4o 0 "$T/c4o.out" "$T/c4o.err" "$SCR/validate-gate3-tables.sh" vg3_main 4 --story-file st/o.md --base "$C4OB" --sha "$C4OH" \
+    --root "$C4OW" ); C4ORC=$?
+if [ "$C4ORC" = 1 ] && grep -qxF "GATE-ARM 4 FAIL examined=1 st/o.md:4 a fence opened at line 4 is never closed" "$T/c4o.out"; then
+  ok "C4O check 4: a fence opened at line 4 of the Dev Agent Record and never closed FAILs naming st/o.md:4, exit 1"
+else bad "C4O check 4 rc=$C4ORC: $(tr '\n' '|' < "$T/c4o.out") $(head -c 200 "$T/c4o.err")"; fi
+
+# --- C7F: check 7 reads no input from a fenced line and no deferred-AC bullet inside a fence (BL-1298) -------
+# Its own head and lead repos (story D alone, so C7A-C7C keep their counts), one run of the REAL check 7. Story D names
+# needed.md on an unfenced line, then a ``` fence holding a `- **AC4 (` bullet that names needed.md and a line naming
+# fenced-only.md. The fenced bullet acquits nothing (needed.md stays missing) and the fenced path is no input
+# (fenced-only.md is not missing). NEAR MISS: D's UNFENCED AC4 bullet still acquits produced-rec.md.
+C7FH="$T/c7fh"; C7FL="$T/c7fl"; C7D="$C7P/s1/stories/story-1-1-d.md"
+mkdir -p "$C7FH/$C7P/s1/stories" "$C7FL/$C7P/s1/stories" "$C7FL/$C7I"
+gitw "$C7FH" init -q; gitw "$C7FL" init -q
+printf 'x\n' > "$C7FH/$C7P/prd.md"; gitw "$C7FH" add -A && gitw "$C7FH" commit -qm base; C7FB="$(gitw "$C7FH" rev-parse HEAD)"
+printf 'x\n' > "$C7FH/$C7P/s1/architecture-s1.md"
+printf -- '---\ndeferred_acs: [AC4]\n---\n# D\n- Reads `%s/s1/architecture-s1.md`.\n- Input `%s/s1/needed.md` read.\n- **AC4 (EXISTENTIAL).** Record `%s/s1/produced-rec.md` is written later.\n\n```text\n- **AC4 (EXISTENTIAL).** Example `%s/s1/needed.md` is written later.\n- Example path `%s/s1/fenced-only.md`.\n```\n' "$C7P" "$C7P" "$C7P" "$C7P" "$C7P" > "$C7FH/$C7D"
+gitw "$C7FH" add -A && gitw "$C7FH" commit -qm head; C7FHEAD="$(gitw "$C7FH" rev-parse HEAD)"
+cp "$C7FH/$C7D" "$C7FL/$C7P/s1/stories/"
+printf 'sprint: 1\nstatus: in_progress\nstories:\n  story-1:\n    status: review\n    file: %s\n' "$C7D" > "$C7FL/$C7I/sprint-status.yaml"
+gitw "$C7FL" add -A && gitw "$C7FL" commit -qm lead
+( cd "$C7FH" && AI_DLC_PROJECT_ROOT="$C7FH" ip_pass c7f 0 "$T/c7f.out" "$T/c7f.err" "$SCR/validate-gate3-tables.sh" vg3_main 7 --story-file "$C7D" --base "$C7FB" --sha "$C7FHEAD" \
+    --root "$C7FH" --sprint 1 --lead-root "$C7FL" ); C7FRC=$?
+if [ "$C7FRC" = 1 ] && grep -qxF "GATE-ARM 7 FAIL examined=3 $C7D:1 missing=$C7P/s1/needed.md" "$T/c7f.out"; then
+  ok "C7F check 7: a fenced AC4 bullet acquits nothing and a fenced path is no input, while an unfenced AC4 bullet still acquits its record: FAIL missing=needed.md alone, exit 1"
+else bad "C7F check 7 rc=$C7FRC: $(tr '\n' '|' < "$T/c7f.out") $(head -c 200 "$T/c7f.err")"; fi
+# C7O: story O opens a ``` fence at line 4 and never closes it, hiding the path needed.md after it; check 7 FAILs on the
+# open fence, naming its opener line, before any arm (C7FH and C7FL again, after C7F, each with a second commit that
+# adds story O, so a fence-blind check 7 reads every arm and PASSes).
+C7O="$C7P/s1/stories/story-1-2-o.md"
+printf -- '# O\n- Reads `%s/s1/architecture-s1.md`.\n\n```text\nexample\n- Input `%s/s1/needed.md` read.\n' "$C7P" "$C7P" > "$C7FH/$C7O"
+gitw "$C7FH" add -A && gitw "$C7FH" commit -qm open; C7OH="$(gitw "$C7FH" rev-parse HEAD)"
+cp "$C7FH/$C7O" "$C7FL/$C7P/s1/stories/"
+printf 'sprint: 1\nstatus: in_progress\nstories:\n  story-1:\n    status: review\n    file: %s\n  story-2:\n    status: review\n    file: %s\n' "$C7D" "$C7O" > "$C7FL/$C7I/sprint-status.yaml"
+gitw "$C7FL" add -A && gitw "$C7FL" commit -qm lead-o
+( cd "$C7FH" && AI_DLC_PROJECT_ROOT="$C7FH" ip_pass c7o 0 "$T/c7o.out" "$T/c7o.err" "$SCR/validate-gate3-tables.sh" vg3_main 7 --story-file "$C7O" --base "$C7FB" --sha "$C7OH" \
+    --root "$C7FH" --sprint 1 --lead-root "$C7FL" ); C7ORC=$?
+if [ "$C7ORC" = 1 ] && grep -qxF "GATE-ARM 7 FAIL examined=1 $C7O:4 a fence opened at line 4 is never closed" "$T/c7o.out"; then
+  ok "C7O check 7: a fence opened at line 4 and never closed FAILs naming the story at line 4, exit 1"
+else bad "C7O check 7 rc=$C7ORC: $(tr '\n' '|' < "$T/c7o.out") $(head -c 200 "$T/c7o.err")"; fi
+
 # --- SIC: the implementation-close suite summary (sprint-integration-check.sh --suite) ---------------------
 # One committed tree with one story file; the REAL script runs three times: a clean suite (PASS), a suite printing
 # 1000 long failing lines (FAIL, 40 of them in the summary; the volume far exceeds a pipe buffer, so a reader that
@@ -2428,6 +2490,18 @@ n7_run pfk "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
   || bad "PFK rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfk.out" | cut -c1-300)"
 rm -f "$P/69-1-g1-p1.plan" "$P/69-1-g2-p1.plan"
 pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PFK" >&2; exit 2; }
+# PF7O: the pin's story opens a ``` fence in its Notes and never closes it, so 7-reads REFUSES; a code commit past the
+# pin is VOID, and the VOID carries 7-reads' REFUSED line naming the opener (PC7V its twin: a closed story, no such line).
+pf_acpin 71-1 '' '```text
+example
+' && pf_code app9.py || { echo "FIXTURE BROKEN: PF7O's commits" >&2; exit 2; }
+PF7OL="$(awk '/^```text$/ { n = NR } END { print n + 0 }' "$WT/$STORY")"
+n7_run pf7o "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
+[ "$N7RC" = 1 ] && [ "$PF7OL" -gt 0 ] && [ "$(cat "$WD/n7-pf7o.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $PFK and app9.py (mode 100644) is no record of sprint 1; gate 3's Check 7 read set is unknown: REFUSED: 7-reads: $STORY: a fence opened at line $PF7OL is never closed" ] \
+  && ok "PF7O a story whose fence never closes at the pin, a code commit past it: FREEZE-VOID naming app9.py and 7-reads' refusal (a fence opened at line $PF7OL is never closed), exit 1" \
+  || bad "PF7O rc=$N7RC line=$PF7OL: $(tr '\n' '|' < "$WD/n7-pf7o.out" | cut -c1-400)"
+rm -f "$P/71-1-g1-p1.plan" "$P/71-1-g2-p1.plan"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PF7O" >&2; exit 2; }
 
 # FRZ: merge-review-shards.sh --freeze-check <worktree> <pinned sha>, in the frozen worktree at the pinned sha.
 #   HEAD = pinned: FREEZE-HELD. HEAD one commit past it carrying review records only: FREEZE-HELD records-only <HEAD>.

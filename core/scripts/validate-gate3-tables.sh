@@ -185,7 +185,17 @@ sdir="${story%/*}"
 c7_reads() {
   sd="${AI_DLC_STATE_DIR:-_bmad-output}"; pa="$sd/planning-artifacts"
   pa_re="$(printf '%s' "$pa" | sed 's/\./\\./g')"
-  grep -oE "${pa_re}/[A-Za-z0-9_./-]+" "$tmp/story.head" | sed 's/[./]*$//' | awk '/\.[A-Za-z0-9]+$/' | sort -u > "$tmp/refs"
+  # A fenced line (the FINDING GRAMMAR's FENCE RULE, merge-adversarial-shards.sh parse_shard, byte copy) names no input.
+  # A fence still open at the end fences every later line: its opener's line number goes to $tmp/fopen (empty otherwise).
+  : > "$tmp/fopen"
+  P="$pa_re" FO="$tmp/fopen" awk '
+    !fence { fo = FNR }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    { s = $0; while (match(s, ENVIRON["P"] "/[A-Za-z0-9_./-]+")) { print substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) } }
+    END { if (fence) print fo > ENVIRON["FO"] }
+  ' "$tmp/story.head" | sed 's/[./]*$//' | awk '/\.[A-Za-z0-9]+$/' | sort -u > "$tmp/refs"
   S="$story" awk '$0 != ENVIRON["S"]' "$tmp/refs" > "$tmp/r"
   G ls-tree -r --name-only "$head_sha" -- docs/architecture.md "$pa/" \
     | awk '{ b=$0; sub(/.*\//, "", b) } $0=="docs/architecture.md" || b=="ARCHITECTURE-SPINE.md" || b ~ /^architecture[A-Za-z0-9_.-]*\.md$/' > "$tmp/arch"
@@ -196,6 +206,8 @@ if [ "$check" = 7-reads ]; then
   G cat-file -e "${base_sha}:${story}" 2>/dev/null || { echo "REFUSED: story file $story absent at $base_sha" >&2; exit 2; }
   G show "${base_sha}:${story}" > "$tmp/story.head"
   c7_reads
+  fo=""; read -r fo < "$tmp/fopen" || :
+  [ -z "$fo" ] || { echo "REFUSED: 7-reads: $story: a fence opened at line $fo is never closed" >&2; exit 2; }
   { cat "$tmp/r" "$tmp/arch"; printf '%s\n' docs/architecture.md "$pa/prd.md"; } | sort -u
   exit 0
 fi
@@ -204,22 +216,35 @@ case "$check" in
 4)
   G ls-tree -r --name-only "$head_sha" -- "$sdir/" | awk '/\.md$/' > "$tmp/files"
   n="$(grep -c . "$tmp/files")" || n=0
-  hits=0; empt=0
+  hits=0; empt=0; fof=""; fo=0
   while IFS= read -r f; do
     G show "${head_sha}:${f}" > "$tmp/f"
     h="$(grep -cE '\{\{.*\}\}|\[TODO\]|\[TBD\]|<placeholder>' "$tmp/f")" || h=0
     hits=$((hits + h))
+    # Pass 2 (the file read again): only a line pass 1 recorded unfenced (uf) may be a heading that opens or ends the
+    # Dev Agent Record; a fenced line stays the section's body text.
     e="$(awk '
-      /^#+[ \t]+.*Dev Agent Record/ { on=1; lv=match($0,/[^#]/); pend=""; next }
-      on && /^#+[ \t]/ { l=match($0,/[^#]/); if (pend!="") bad++; pend=""; if (l<=lv) on=0; next }
-      on && /^[ \t]*$/ { next }
-      on { ind=match($0,/[^ \t]/); bul=($0 ~ /^[ \t]*[-*][ \t]/)
+      NR != FNR && (FNR in uf) && /^#+[ \t]+.*Dev Agent Record/ { on=1; lv=match($0,/[^#]/); pend=""; next }
+      NR != FNR && (FNR in uf) && on && /^#+[ \t]/ { l=match($0,/[^#]/); if (pend!="") bad++; pend=""; if (l<=lv) on=0; next }
+      NR != FNR && on && /^[ \t]*$/ { next }
+      NR != FNR && on { ind=match($0,/[^ \t]/); bul=($0 ~ /^[ \t]*[-*][ \t]/)
            isf=($0 ~ /^[ \t]*[-*]?[ \t]*\*{0,2}[A-Za-z][^:]{0,60}:\*{0,2}([ \t]|$)/)
            if (pend!="") { if (isf && ind<=pind && (!bul || pbul)) bad++; pend="" }
            if ($0 ~ /^[ \t]*[-*]?[ \t]*\*{0,2}[A-Za-z][^:]{0,60}:\*{0,2}[ \t]*$/) { pend=$0; pind=ind; pbul=bul } }
-      END { if (pend!="") bad++; print bad+0 }' "$tmp/f")" || e=0
+      NR != FNR { next }
+      # Pass 1: the FENCE RULE of the FINDING GRAMMAR (merge-adversarial-shards.sh parse_shard, byte copy), then record
+      # every line it leaves unfenced. fo: the opener line of a fence still open at the end (the check FAILs on it).
+      !fence { fo = FNR }
+      fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+      !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+      fence { next }
+      { uf[FNR] = 1 }
+      END { if (pend!="") bad++; print bad+0, (fence ? fo : 0) }' "$tmp/f" "$tmp/f")" || e=0
+    o="${e#* }"; e="${e%% *}"
+    if [ -z "$fof" ] && [ "$o" != 0 ]; then fof="$f"; fo="$o"; fi
     empt=$((empt + e))
   done < "$tmp/files"
+  [ -z "$fof" ] || verdict FAIL "$n" "a fence opened at line $fo is never closed" "$fof:$fo"
   if [ "$hits" -gt 0 ] || [ "$empt" -gt 0 ]; then verdict FAIL "$n" "placeholders=$hits empty_dev_record_fields=$empt"; fi
   verdict PASS "$n" "placeholders=0 empty_dev_record_fields=0"
   ;;
@@ -235,6 +260,8 @@ case "$check" in
   lead_root="${lead_root%/}"; case "$lead_root" in /*) ;; *) lead_root="$PWD/$lead_root" ;; esac
   rs=""
   c7_reads
+  fo=""; read -r fo < "$tmp/fopen" || :
+  [ -z "$fo" ] || verdict FAIL 1 "a fence opened at line $fo is never closed" "$story:$fo"
   nall="$(grep -c . "$tmp/r")" || nall=0
   sed "s|^|${head_sha}:|" "$tmp/r" | G cat-file --batch-check > "$tmp/rc"
   awk 'FILENAME == ARGV[1] { a[FNR] = $0; next } / missing$/ { print a[FNR] }' "$tmp/r" "$tmp/rc" > "$tmp/m0"
@@ -254,6 +281,12 @@ case "$check" in
     fm && /^deferred_acs:/ { inda = 1; s = $0; while (match(s, /AC[0-9]+/)) { dac[substr(s, RSTART, RLENGTH)] = 1; s = substr(s, RSTART + RLENGTH) } next }
     fm && inda && /^[ \t]+-[ \t]*AC[0-9]+/ { match($0, /AC[0-9]+/); dac[substr($0, RSTART, RLENGTH)] = 1 }
     fm && /^[^ \t]/ { inda = 0 }
+    fm { line[++nl] = $0; next }
+    # Past the front matter a fenced line (the FENCE RULE of the FINDING GRAMMAR, merge-adversarial-shards.sh parse_shard,
+    # byte copy) is never a deferred-AC bullet nor a line that names a path.
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
     { line[++nl] = $0 }
     END {
       for (i = 1; i <= nref; i++) {

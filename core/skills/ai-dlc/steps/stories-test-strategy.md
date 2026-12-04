@@ -209,6 +209,12 @@ restatement) is a record and mints no strategy id.
 with two (a heading and a label count as two), with no acceptance criterion
 under it, or with one AC label twice under it.
 
+`scripts/ai-dlc/strategy-rows.sh`, Check 31, gate Check 21 and the
+handoff Kind check read a line inside a fenced block as none of the
+headings, labels, AC headers or rows above; inside an AC it belongs to that
+AC. A fence never closed is refused, naming the line that opened it. The
+fences are the FINDING GRAMMAR's (`scripts/ai-dlc/strategy-rows.sh` header).
+
 A single declared form is what lets Check 31 read acceptance criteria
 without guessing. A story that declares acceptance criteria and presents
 none in this form FAILS Check 31 as DISARMED — an AC the checker cannot
@@ -800,7 +806,7 @@ strategy.
    `scripts/ai-dlc/validate-handoff-evidence.sh --strategy` before gate 1
    and again before the sprint-review gate. The script refuses (exit 3) a table whose `Kind` or `Resolves to` is filled.
    Then run the same command with `--check-strategy _bmad-output/planning-artifacts/s<N>/test-strategy.md` in place of `--bind`;
-   exit 0 is the case-count match, and a difference is repaired in `test-strategy.md`.
+   exit 0 is the case-count match, and a difference is repaired in `test-strategy.md`; an exit-2 refusal naming a fence never closed is repaired in the file it names, a story or `test-strategy.md`.
 
    **Authoring self-check.** Run
    `bash scripts/ai-dlc/strategy-self-check.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --spec <spec folder> --prd <prd path> --series _bmad-output/planning-artifacts/s<N>/stories-adversarial-p --transcript-dir <the directory this session's transcript sits in>`

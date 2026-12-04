@@ -4,7 +4,7 @@
 # Usage: ./scripts/ai-dlc/validate-ac-falsifiability.sh <story-file> [<story-file>...]
 #        ./scripts/ai-dlc/validate-ac-falsifiability.sh --lexicon-from <path> <story-file>
 #        ./scripts/ai-dlc/validate-ac-falsifiability.sh --stories-dir <dir> [<story-file>...]
-#        ./scripts/ai-dlc/validate-ac-falsifiability.sh --list-defers <story-file>...   # one `<story>\t<AC-id>\t<CO-id>` line per AC carrying defers_to; no verdict, exit 0
+#        ./scripts/ai-dlc/validate-ac-falsifiability.sh --list-defers <story-file>...   # one `<story>\t<AC-id>\t<CO-id>` line per AC carrying defers_to; no verdict, exit 0, or 1 on a fence never closed
 #
 # Gate-validation Check 31 enforcer (story gates).
 #
@@ -100,7 +100,8 @@
 #
 #       --stories-dir <dir> runs every *.md in <dir> and prints ONE line,
 #       `EARLIEST-CLOSE <iso>`: the max over the well-formed run_not_before values
-#       of ACs that carry no well-formed defers_to, or `EARLIEST-CLOSE none`. The
+#       of ACs that carry no well-formed defers_to, or `EARLIEST-CLOSE none`, or
+#       `EARLIEST-CLOSE unknown` when a story holds a fence never closed. The
 #       wave plan copies that line; it never computes one. Printed on every run in
 #       that mode, refusals included, and independent of the floor.
 #
@@ -136,6 +137,7 @@ PROG="validate-ac-falsifiability.sh"
 LEXICON=""
 STORIES_DIR=""
 LIST_DEFERS=0
+acf_any_unclosed=0
 FILES=()
 
 while [ $# -gt 0 ]; do
@@ -300,23 +302,50 @@ for story in "${FILES[@]}"; do
   # is load-bearing: without it the final AC absorbs every trailing section, and prose
   # describing a fixture ("this exhaustive fixture also discharges AC1's property") is
   # judged as that AC's predicate.
+  #
+  # A FENCED LINE (delimiters included) IS NEVER A HEADING, AN AC HEADER OR A DISARM
+  # TRIGGER; it stays body text of the block it sits in. The story is read twice: pass 1
+  # runs the FENCE RULE of the FINDING GRAMMAR (merge-adversarial-shards.sh parse_shard,
+  # byte copy) and records every unfenced line; pass 2 segments, and evaluates the DISARM
+  # trigger below, on unfenced lines only. A trigger hit is emitted as the line `T||`.
+  # Each block row carries a fourth field, the comma-separated numbers of its fenced
+  # lines: the per-AC `key: value` readers (falsifiability_waiver, prior_evidence,
+  # run_not_before, defers_to) read the block with those lines dropped (kbody below),
+  # while the term scan reads the whole block.
   block_ids=()
+  acf_trig=0
   _acf_rc=0
   awk '
-    {
-      if (match($0, /^[[:space:]]*[-*+][[:space:]]*\*\*AC[0-9]+[a-z]?[[:space:]]*(\(|—|-|:)/)) {
-        if (id != "") print id "|" start "|" NR-1
-        match($0, /AC[0-9]+[a-z]?/); id = substr($0, RSTART, RLENGTH)
-        start = NR; next
-      }
-      if ($0 ~ /^#{1,6}[[:space:]]/ && id != "") { print id "|" start "|" NR-1; id = "" }
+    NR != FNR && !(FNR in uf) && id != "" { fl = fl "," FNR }
+    NR != FNR && (FNR in uf) && match($0, /^[[:space:]]*[-*+][[:space:]]*\*\*AC[0-9]+[a-z]?[[:space:]]*(\(|—|-|:)/) {
+      if (id != "") print id "|" start "|" FNR-1 "|" substr(fl, 2)
+      match($0, /AC[0-9]+[a-z]?/); id = substr($0, RSTART, RLENGTH)
+      start = FNR; fl = ""; next
     }
-    END { if (id != "") print id "|" start "|" NR }
-  ' "$story" > "$ACF_T/ac-blocks" || _acf_rc=$?
+    NR != FNR && (FNR in uf) && /^#{1,6}[[:space:]]/ && id != "" { print id "|" start "|" FNR-1 "|" substr(fl, 2); id = ""; fl = "" }
+    NR != FNR && (FNR in uf) && tolower($0) ~ /^#{1,6}[[:space:]]*\**[[:space:]]*acceptance[[:space:]]+criteria|^[[:space:]]*\*\*acceptance[[:space:]]+criteria|^acceptance_criteria:[[:space:]]*[1-9]|^[[:space:]]*\*\*(given|when|then)\*\*/ { trig = 1 }
+    NR != FNR { next }
+    !fence { fo = FNR }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    { uf[FNR] = 1 }
+    END { if (id != "") print id "|" start "|" FNR "|" substr(fl, 2); if (trig) print "T||"; if (fence) print "U|" fo "||" }
+  ' "$story" "$story" > "$ACF_T/ac-blocks" || _acf_rc=$?
   [ "$_acf_rc" -eq 0 ] || acf_refuse "segmenting $story into AC blocks" "$_acf_rc"
-  while IFS='|' read -r ac_id start end; do
-    [ -n "$ac_id" ] && block_ids+=("$ac_id|$start|$end")
+  acf_unclosed=""
+  while IFS='|' read -r ac_id start end fl; do
+    if [ "$ac_id" = "T" ]; then acf_trig=1; continue; fi
+    if [ "$ac_id" = "U" ]; then acf_unclosed="$start"; continue; fi
+    [ -n "$ac_id" ] && block_ids+=("$ac_id|$start|$end|$fl")
   done < "$ACF_T/ac-blocks"
+
+  # A fence still open at end of file fences every line after its opener, so every AC
+  # header and banned term below it would go unread. The awk emits `U|<opener line>||`.
+  if [ -n "$acf_unclosed" ]; then
+    echo "FAIL: $story: a fence opened at line $acf_unclosed is never closed — every line after it reads as fenced, so no AC block below it is judged. Close the fence." >&2
+    rc=1; acf_any_unclosed=1
+  fi
 
   # DISARM: a story that declares acceptance criteria but presents none in the declared
   # form is not a clean story -- it is a story this script cannot read. Reporting PASS
@@ -333,10 +362,9 @@ for story in "${FILES[@]}"; do
   #
   # Any of: an Acceptance-Criteria label in heading, bold or bare form; or a
   # Given/When/Then block. Zero parsed AC blocks alongside any of them is a story this
-  # script cannot read.
-  if [ "${#block_ids[@]}" -eq 0 ] && grep -qiE \
-       '^#{1,6}[[:space:]]*\**[[:space:]]*Acceptance[[:space:]]+Criteria|^[[:space:]]*\*\*Acceptance[[:space:]]+Criteria|^acceptance_criteria:[[:space:]]*[1-9]|^[[:space:]]*\*\*(Given|When|Then)\*\*' \
-       "$story"; then
+  # script cannot read. The trigger set is evaluated, case-folded, by the segmenting awk
+  # above on unfenced lines (acf_trig).
+  if [ "${#block_ids[@]}" -eq 0 ] && [ "$acf_trig" -eq 1 ]; then
     echo "$PROG: DISARMED — $story presents acceptance criteria that are not in the form stories-test-strategy.md mandates ('- **AC<n> (<tags>).**' or '- **AC<n> — <title>.**'). Exiting 2 rather than 0: an AC this script cannot read is not an AC that passed. If these came from bmad-create-epics-and-stories, its Given/When/Then blocks must be re-authored into numbered ACs when the story file is created — that is stories-test-strategy.md's job, not this script's." >&2
     exit 2
   fi
@@ -348,19 +376,31 @@ for story in "${FILES[@]}"; do
 
   for entry in "${block_ids[@]}"; do
     ac_id="${entry%%|*}"; rest="${entry#*|}"
-    start="${rest%%|*}"; end="${rest##*|}"
+    start="${rest%%|*}"; rest="${rest#*|}"
+    end="${rest%%|*}"; fl="${rest#*|}"
     body="$(sed -n "${start},${end}p" "$story")"
     checked=$((checked+1))
+    # kbody: the block without its fenced lines, for the `key: value` readers. A bash
+    # builtin loop, no process; a block with no fenced line reads as the whole body.
+    kbody="$body"
+    if [ -n "$fl" ]; then
+      kbody=""; _ln="$start"
+      while IFS= read -r _l; do
+        case ",$fl," in *",$_ln,"*) ;; *) kbody="$kbody$_l"$'\n' ;; esac
+        _ln=$((_ln+1))
+      done <<<"$body"
+      kbody="${kbody%$'\n'}"
+    fi
 
     if [ "$LIST_DEFERS" -eq 0 ]; then
     waived=0
-    grep -qE '^[[:space:]]*falsifiability_waiver:[[:space:]]*[^[:space:]]' <<<"$body" && waived=1
+    grep -qE '^[[:space:]]*falsifiability_waiver:[[:space:]]*[^[:space:]]' <<<"$kbody" && waived=1
 
     while IFS= read -r term; do
       [ -n "$term" ] || continue
       if grep -qiE "(^|[^[:alnum:]_])${term}([^[:alnum:]_]|\$)" <<<"$body"; then
         if [ "$waived" -eq 1 ]; then
-          wtext="$(printf '%s\n' "$body" | sed -n 's/^[[:space:]]*falsifiability_waiver:[[:space:]]*//p' | head -1)"
+          wtext="$(printf '%s\n' "$kbody" | sed -n 's/^[[:space:]]*falsifiability_waiver:[[:space:]]*//p' | head -1)"
           echo "  waiver  $story $ac_id '$term' — $wtext"
           waivers=$((waivers+1))
         else
@@ -373,7 +413,7 @@ for story in "${FILES[@]}"; do
     done <<< "$TERMS"
     fi # LIST_DEFERS=0: the term scan does not run in the --list-defers listing
 
-    printf '%s\n' "$body" > "$ACF_T/ac-body" || acf_refuse "staging $story $ac_id" "$?"
+    printf '%s\n' "$kbody" > "$ACF_T/ac-body" || acf_refuse "staging $story $ac_id" "$?"
     if [ "$LIST_DEFERS" -eq 0 ]; then
     _acf_rc=0
     sed -n 's/^[[:space:]]*prior_evidence:[[:space:]]*//p' "$ACF_T/ac-body" > "$ACF_T/ac-cites-raw" || _acf_rc=$?
@@ -436,7 +476,7 @@ for story in "${FILES[@]}"; do
   done
 done
 
-[ "$LIST_DEFERS" -eq 1 ] && exit 0
+[ "$LIST_DEFERS" -eq 1 ] && exit "$rc"
 
 # --- clause (c), judged ---------------------------------------------------------------
 if [ -s "$ACF_T/windows" ]; then
@@ -510,7 +550,8 @@ if [ -n "$STORIES_DIR" ]; then
       if [ -z "$RW_EARLIEST" ] || [[ "$w_rnb" > "$RW_EARLIEST" ]]; then RW_EARLIEST="$w_rnb"; fi
     done < "$ACF_T/windows"
   fi
-  echo "EARLIEST-CLOSE ${RW_EARLIEST:-none}"
+  # A fence never closed hides every window below it, so neither a date nor `none` is known.
+  if [ "$acf_any_unclosed" -eq 1 ]; then echo "EARLIEST-CLOSE unknown"; else echo "EARLIEST-CLOSE ${RW_EARLIEST:-none}"; fi
 fi
 
 if [ "$rc" -eq 0 ]; then
