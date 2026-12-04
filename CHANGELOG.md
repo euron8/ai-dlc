@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1329.0] - 2026-12-04
+
+### A consumer sprint in a phase before implementation no longer fails held-stories on its ready-for-dev stories (BL-1297, `PC-S325-HELD-STORIES-PHASE-MISMATCH`)
+
+- For a consumer: `validate-held-stories.sh` reported every `ready-for-dev` story as UNACCOUNTED, and exited 1, in every phase, including the planning steps before implementation where a story can be neither dispatched nor held. The account (UNACCOUNTED, and MISSING-HOLD for a declared `needs_tip` edge) is now owed only while the snapshot's `current_step_file:` is `implementation.md`.
+- An absent, empty or decorated `current_step_file:` value keeps the account owed, so an unreadable phase never passes silently.
+- Every hold check (STALE-HOLD, AGED-HOLD, UNBLOCKED, NEEDS-MERGE, UNDECLARED-HOLD) is unchanged and runs in every phase.
+- The snapshot is read fence-aware: a pasted code block holding `## ` headings or `- held:` lines no longer ends `## Open Items` early or reads as a hold, and a code fence left unclosed is unevaluable (exit 2).
+- In the distribution only: `core/fixtures/held-stories` asserts the phase gate.
+
 ## [0.1328.0] - 2026-12-02
 
 ### QA's gate-1 handoff check no longer requires the dev's `Full-collection run:` and `Dependency setup:` lines; gate Check 21 stays (BL-1288)

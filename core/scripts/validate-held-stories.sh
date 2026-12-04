@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# validate-held-stories.sh -- every ready-for-dev story of the sprint is either dispatched or held,
-# and every hold names its unblock action, is not stale, and is not old.
+# validate-held-stories.sh -- while the account is owed (see ACCOUNTED), every ready-for-dev story of
+# the sprint is either dispatched or held; in every phase, every hold names its unblock action, is not
+# stale, and is not old.
 #
 # THE DEFECT (BL-839). A story the lead decides to hold (a wave-2 story waiting on its predecessor,
 # a story waiting on an amendment) lived only in the lead's context. A compaction dropped it, and
@@ -58,7 +59,12 @@
 # story index; with that path unknown, decide MET by hand on the criteria above.
 #
 # ACCOUNTED. A story is PRE-DISPATCH when its implementation-view status is `ready-for-dev`, or is
-# `draft` while the snapshot's `current_step_file:` is `implementation.md`. It is accounted when it
+# `draft` while the snapshot's `current_step_file:` is `implementation.md`. The account is OWED unless
+# the first `current_step_file:` line's value, trimmed and stripped of any path prefix, is a bare step
+# file name (`^[A-Za-z0-9_.-]+\.md$`) other than `implementation.md`. An absent line, an empty value or
+# a decorated value (`implementation.md (Story 2.1)`, backticks) owes it: never a silent pass on an
+# absent or unreadable phase. Only UNACCOUNTED and MISSING-HOLD read whether the account is owed;
+# every other finding reads PRE-DISPATCH alone, in every phase. A story is accounted when it
 # is not pre-dispatch, or it has a dispatch record `<git common dir>/ai-dlc/stories/s<N>-<e>-<i>`
 # (<N> from the story file's `s<N>/stories/` directory; a file elsewhere has no record name, and git
 # runs only for a story that would otherwise read UNACCOUNTED, in a root carrying `.git`), or it
@@ -71,7 +77,7 @@
 #
 # FINDINGS (stdout, one per line; the second form in parentheses is `-` when the file is not a
 # `story-<e>-<i>-*.md`):
-#   UNACCOUNTED <key> (<e>.<i>)          pre-dispatch, no hold, no row
+#   UNACCOUNTED <key> (<e>.<i>)          the account owed, pre-dispatch, no hold, no row
 #   STALE-HOLD <key> (<e>.<i>)           a hold on a story no longer pre-dispatch: close it
 #   AGED-HOLD <key> (<e>.<i>) <hours>h   now - since exceeds AI_DLC_HOLD_MAX_HOURS (default 4):
 #                                        take the unblock action, or re-confirm and re-stamp `since`
@@ -95,7 +101,8 @@
 #                                        every branch is MET but no tip contains the others: merge
 #                                        them into one base, then dispatch; no command is printed
 #   MISSING-HOLD <key> <pred-key>        (then `  run: <the line `list-edges --holds` renders>`, as
-#                                        is) a story that is pre-dispatch, has no dispatch record and no
+#                                        is) evaluated only while the account is owed (ACCOUNTED): a
+#                                        story that is pre-dispatch, has no dispatch record and no
 #                                        In-Flight row, and declares `needs_tip: [<pred>]`, with no
 #                                        token hold carrying that predecessor's token: write the
 #                                        `list-edges --holds` line
@@ -121,9 +128,14 @@
 #   The stories come from the sibling `sprint-status.sh list-stories --root <root>` and `list-edges`; this
 #   program never parses the yaml itself. AI_DLC_NOW (integer seconds) overrides the clock.
 #
-# exit: 0 clean; 1 any finding; 2 unevaluable -- no snapshot, no `## Open Items` section, the sibling
-#   absent or exiting non-zero or printing a line that is not three tab-separated fields, a bad
-#   AI_DLC_NOW / AI_DLC_HOLD_MAX_HOURS. Never a silent pass on an absent
+# FENCES. A snapshot line inside a code fence (opened by 3+ backticks whose info string carries no
+# backtick, or 3+ tildes; closed only by the opener's character, at least as long, alone on its line)
+# is read by no rule: not `current_step_file:`, a `## ` section, `- held:` or an In-Flight row; a
+# fence still open at the end of the snapshot is unevaluable.
+#
+# exit: 0 clean; 1 any finding; 2 unevaluable -- no snapshot, no `## Open Items` section, an unclosed
+#   fence, the sibling absent or exiting non-zero or printing a line that is not three tab-separated
+#   fields, a bad AI_DLC_NOW / AI_DLC_HOLD_MAX_HOURS. Never a silent pass on an absent
 #   input. An EMPTY list-stories answer (exit 0) is a sprint with no stories, accounted trivially.
 #
 vhs_main() {
@@ -175,7 +187,8 @@ case "$NOW" in ''|*[!0-9]*) unevaluable "AI_DLC_NOW '$NOW' is not integer second
 MAXH="${AI_DLC_HOLD_MAX_HOURS:-4}"
 case "$MAXH" in ''|*[!0-9]*) unevaluable "AI_DLC_HOLD_MAX_HOURS '$MAXH' is not a whole number of hours" ;; esac
 
-# evaluate <stories.tsv> <snapshot> -> findings on stdout; awk exit 0 clean, 1 findings, 3 no Open Items
+# evaluate <stories.tsv> <snapshot> -> findings on stdout; awk exit 0 clean, 1 findings, 3 no Open Items,
+# 4 an unclosed fence
 evaluate() {
   awk -F '\t' -v now="$NOW" -v maxs="$((MAXH * 3600))" -v candf="$3" -v edgeon="$5" '
     function has_lit(t, needle,    s, p, off, a, pre, post) {
@@ -205,8 +218,11 @@ evaluate() {
       return 0
     }
     function pre(k) { return st[k] == "ready-for-dev" || (impl && st[k] == "draft") }
+    # header: ACCOUNTED; acct starts true and only a bare non-implementation step file clears it
+    function owed(k) { return acct && pre(k) }
     function label(k) { return key[k] " (" (ei[k] == "" ? "-" : ei[k]) ")" }
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    BEGIN { acct = 1 }
     # Keyed on the file NAME, never `FNR == NR`: an EMPTY stories answer (a sprint with no
     # entries) would otherwise make the snapshot read as the stories file.
     FILENAME == ARGV[1] {
@@ -220,9 +236,14 @@ evaluate() {
     }
     FILENAME == ARGV[3] { ne++; ek[ne] = $1; ep[ne] = $2; et[ne] = $3; next }
     { sub(/\r$/, "") }
-    !csf && /^-[ \t]*current_step_file:/ {
+    # header: FENCES; the grammar of join-remediator-shards.sh src_ids
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    !csf &&/^-[ \t]*current_step_file:/ {
       csf = 1; v = $0; sub(/^-[ \t]*current_step_file:/, "", v); v = trim(v); sub(/.*\//, "", v)
       impl = (v == "implementation.md")
+      if (v ~ /^[A-Za-z0-9_.-]+\.md$/ && !impl) acct = 0
     }
     /^## / { sec = trim(substr($0, 4)); if (sec == "Open Items") oi = 1; hdr = 0; next }
     sec == "Open Items" && /^-[ \t]*held:/ {
@@ -251,6 +272,7 @@ evaluate() {
       next
     }
     END {
+      if (fence) exit 4
       if (!oi) exit 3
       for (h = 1; h <= nh; h++) {
         k = hold_story(hid[h]); if (!k) { print "MALFORMED-HOLD " hl[h]; f++; continue }
@@ -283,12 +305,12 @@ evaluate() {
         print "C\t" label(k) "\t" dn "\t" brs[k] cls[k] > candf
       }
       if (edgeon) for (k = 1; k <= n; k++) {
-        if (!pre(k) || row_names(rows, k)) continue
+        if (!owed(k) || row_names(rows, k)) continue
         for (e = 1; e <= ne; e++)
           if (ek[e] == key[k] && index(tk[k], "," et[e] ",") == 0) print "M\t" key[k] "\t" (rec[k] == "" ? "-" : rec[k]) "\t" ep[e] "\t" e > candf
       }
       for (k = 1; k <= n; k++) {
-        if (!pre(k) || held[k]) continue
+        if (!owed(k) || held[k]) continue
         if (row_names(rows, k)) continue
         # the dispatch record decides in the shell (header: ACCOUNTED); no record name, no lookup
         if (rec[k] != "") print "U\t" label(k) "\t" rec[k] > candf
@@ -464,10 +486,11 @@ if [ "$rc" -le 1 ]; then
 fi
 nst="$(awk 'END { print NR }' "$TSV")"
 case "$rc" in
-  0) printf 'held-stories: OK -- %s stories, every ready-for-dev story held or in flight\n' "$nst" ;;
+  0) printf 'held-stories: OK -- %s stories, every story the account owes held or in flight\n' "$nst" ;;
   1) printf 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, act on each HOLD-UNEVALUABLE as this header MET remedy names, merge the branches of each NEEDS-MERGE, write the `list-edges --holds` line of each MISSING-HOLD, close each UNDECLARED-HOLD or declare its edge, fix each EDGE-INVALID\n'
      exit 1 ;;
   3) unevaluable "no '## Open Items' section in $SNAP" ;;
+  4) unevaluable "an unclosed code fence in $SNAP" ;;
   *) unevaluable "the evaluator exited $rc" ;;
 esac
 exit 0

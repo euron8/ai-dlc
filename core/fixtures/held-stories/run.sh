@@ -13,9 +13,13 @@
 #   h1   the s320 shape: 1.3 dispatched (an In-Flight row whose DELIVERABLE carries its file stem),
 #        2.1 held by yaml key -> exit 0 and the OK line names 3 stories
 #   h2   h1 with the hold line deleted -> exit 1, UNACCOUNTED story-320-4 (2.1)
+#   p1-p5 the account is owed only at implementation.md (BL-1297): h2 at stories-test-strategy.md -> exit 0 (p1);
+#        the line absent (p2), decorated (p4) or empty (p5) -> exit 1, UNACCOUNTED (fail closed); the h1 hold at
+#        stories-test-strategy.md is not STALE-HOLD (p3); e1p is e1 at stories-test-strategy.md, no MISSING-HOLD
+#   f1   h1 with a fence inside Open Items holding a `- held:` line and `## Notes`, the hold after it -> exit 0
 #   h3   2.1 moved to review, hold kept -> exit 1, STALE-HOLD story-320-4 (2.1)
 #   h4   a hold line with no `since` -> exit 1, MALFORMED-HOLD
-#   h5   no snapshot -> exit 2; also no `## Open Items` -> exit 2, and no yaml (list-stories exit 2) -> exit 2
+#   h5   no snapshot -> exit 2; also no `## Open Items` -> exit 2, an unclosed code fence -> exit 2, and no yaml (list-stories exit 2) -> exit 2
 #   h6   1.3 accounted by a row whose ROLE names `story 1.3` -> exit 0
 #   h6b  the row names `story 1.30` instead -> exit 1, UNACCOUNTED story-320-3 (1.3) (boundary near-miss)
 #   h6n  1.3 dispatched in spawn-ledger.jsonl only, no row, no hold -> exit 1, UNACCOUNTED (the ledger is never read)
@@ -158,9 +162,16 @@ world() {
   } > "$w/_bmad-output/implementation-artifacts/sprint-status.yaml"
 }
 # snap <dir> <open-items lines (\n-separated, may be empty)> <in-flight rows (may be empty)> [<current_step_file>]
+# The fourth argument defaults to implementation.md; an explicit empty one writes the line with no value, and @absent omits it.
 snap() {
   {
-    printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: %s\n\n' "${4:-implementation.md}"
+    printf '# Pipeline Snapshot\n\n## Pipeline Position\n'
+    case "${4-implementation.md}" in
+      @absent) ;;
+      '') printf -- '- current_step_file:\n' ;;
+      *) printf -- '- current_step_file: %s\n' "${4-implementation.md}" ;;
+    esac
+    printf '\n'
     printf '## Recent Activity\n\n'
     printf '## Open Items\n- fan-out round story-320-3 since 2026-10-27T21:14Z\n'
     [ -n "$2" ] && printf '%s\n' "$2"
@@ -224,8 +235,20 @@ arm() {
   case "$n" in
     h1)  world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV"; drive "$pr" "$w"
          [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
-    h2)  world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV"; drive "$pr" "$w"
+    h2)  world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV" implementation.md; drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'UNACCOUNTED story-320-4 (2.1)' && ! grep -q 'story-320-3' <<<"$OUT" ;;
+    p1)  world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV" stories-test-strategy.md; drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q 'UNACCOUNTED' <<<"$OUT" ;;
+    p2)  world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV" @absent; drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNACCOUNTED story-320-4 (2.1)' ;;
+    p3)  world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV" stories-test-strategy.md; drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q 'STALE-HOLD' <<<"$OUT" ;;
+    p4)  world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV" 'implementation.md (Story 2.1)'; drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNACCOUNTED story-320-4 (2.1)' ;;
+    p5)  world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV" ''; drive "$pr" "$w"
+         [ "$RC" = 1 ] && has 'UNACCOUNTED story-320-4 (2.1)' ;;
+    f1)  world "$w" ready-for-dev; snap "$w" '```text'$'\n''- held: story-320-9 until x since 1'$'\n''## Notes'$'\n''```'$'\n'"$HOLD_KEY" "$ROW_DELIV"; drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q 'UNACCOUNTED\|MALFORMED-HOLD' <<<"$OUT" ;;
     h3)  world "$w" review; snap "$w" "$HOLD_KEY" "$ROW_DELIV"; drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'STALE-HOLD story-320-4 (2.1)' ;;
     h4)  world "$w" ready-for-dev; snap "$w" "- held: story-320-4 until the 2.1 tolerance amendment lands" "$ROW_DELIV"; drive "$pr" "$w"
@@ -274,10 +297,13 @@ arm() {
     u4n) gworld "$w" && pred "$w" 1-3 && grep -v '^deliverable:' "$w/.git/ai-dlc/stories/s320-1-3" > "$w/rec.tmp" && mv "$w/rec.tmp" "$w/.git/ai-dlc/stories/s320-1-3" \
            && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* carries no deliverable: line; append deliverable: <path> copied from the predecessor brief' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
-    e1)  cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
+    e1)  cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV" implementation.md && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'MISSING-HOLD story-320-4 story-320-3' \
            && has "  run: bash scripts/ai-dlc/snapshot-update.sh --open-item 'held: story-320-4 until $T13 since $NOW'" \
            && ! has 'edges: PENDING -- no story declares needs_tip' ;;
+    e1p) cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV" stories-test-strategy.md && drive "$pr" "$w"
+         [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' \
+           && ! grep -q 'MISSING-HOLD\|UNACCOUNTED' <<<"$OUT" ;;
     e1n) cp -R "$WORK/ew-base" "$w" && mkdir -p "$w/.git/ai-dlc/stories" && printf 'dispatch: %s\n' "$(world_git -C "$w" rev-parse main)" > "$w/.git/ai-dlc/stories/s320-2-1" \
            && snap "$w" "" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' && ! grep -q 'MISSING-HOLD' <<<"$OUT" ;;
@@ -354,6 +380,12 @@ echo "  subject: $VAL"
 for spec in \
   "h1|the s320 shape (1.3 by a row's deliverable stem, 2.1 held by key) is clean" \
   "h2|the hold deleted reports UNACCOUNTED story-320-4 (2.1) and nothing for the dispatched 1.3" \
+  "p1|the h2 world at current_step_file stories-test-strategy.md owes no account: OK, no UNACCOUNTED" \
+  "p2|the h2 world with no current_step_file line fails closed: UNACCOUNTED story-320-4 (2.1)" \
+  "p3|the h1 world (2.1 held, ready-for-dev) at stories-test-strategy.md is not STALE-HOLD" \
+  "p4|the h2 world at a decorated 'implementation.md (Story 2.1)' fails closed: UNACCOUNTED story-320-4 (2.1)" \
+  "p5|the h2 world with an empty current_step_file value fails closed: UNACCOUNTED story-320-4 (2.1)" \
+  "f1|a fenced held: line and a fenced ## Notes inside Open Items are not read; the h1 hold after the fence is: OK" \
   "h3|a hold on a story at review reports STALE-HOLD" \
   "h4|a hold with no since is MALFORMED-HOLD" \
   "h6|a row whose role names story 1.3 accounts it" \
@@ -382,6 +414,7 @@ for spec in \
   "u8|a predecessor worktree with a tracked modification is not met" \
   "u9|a hold whose id resolves to no story is MALFORMED-HOLD" \
   "e1|a story declaring needs_tip [1.3] with no dispatch record and no hold reports MISSING-HOLD and the list-edges --holds line as its run: remedy" \
+  "e1p|the e1 world at current_step_file stories-test-strategy.md owes no account: OK, no MISSING-HOLD" \
   "e1n|the same story with a dispatch record is quiet" \
   "e1r|the same story named by an In-Flight row is quiet" \
   "e1h|the same story with the matching token hold is quiet" \
@@ -406,6 +439,9 @@ w="$WORK/h5-nooi"; world "$w" ready-for-dev
 printf '# Pipeline Snapshot\n\n## In-Flight Teammates\nteammate | role | deliverable | dispatched-at | status\n--- | --- | --- | --- | ---\n' > "$w/_bmad-output/pipeline-snapshot.md"
 drive "$VAL" "$w"
 [ "$RC" = 2 ] && grep -q 'Open Items' <<<"$OUT" && ok "h5: no Open Items section is exit 2" || bad "h5: no Open Items rc=$RC $OUT"
+w="$WORK/h5-fence"; world "$w" ready-for-dev; snap "$w" '```text'$'\n''## Notes'$'\n'"$HOLD_KEY" "$ROW_DELIV"
+drive "$VAL" "$w"
+[ "$RC" = 2 ] && grep -q 'an unclosed code fence' <<<"$OUT" && ok "h5: an unclosed code fence is exit 2" || bad "h5: unclosed fence rc=$RC $OUT"
 w="$WORK/h5-noyaml"; world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV"
 rm "$w/_bmad-output/implementation-artifacts/sprint-status.yaml"
 drive "$VAL" "$w"

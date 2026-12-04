@@ -112,6 +112,8 @@ bind_check() {
 # fence_census <dir> <floor> -> FC_MSG, rc 0 iff every count matches, the scanned set holds the merge and at least <floor> files.
 FC_WANT="join-remediator-shards.sh=7 merge-adversarial-shards.sh=2 merge-review-shards.sh=7 validate-adversarial-convergence.sh=2"
 FC_FLOOR=40
+# validate-held-stories.sh carries 1 copy: the code-fence reader of its snapshot awk.
+FC_WANT="$FC_WANT validate-held-stories.sh=1"
 fence_census() {
   FC_MSG="$(awk -v want="$FC_WANT" -v floor="$2" '
     BEGIN { n = split(want, W, " "); for (i = 1; i <= n; i++) { split(W[i], kv, "="); E[kv[1]] = kv[2] } }
@@ -163,14 +165,15 @@ bind_check "$MERGE" "$JOIN" "$bbp/v.nofn" && { bb_ok=0; bad "BB0: a validator wi
 case "$BB_MSG" in *"no function j3_keys()"*) ;; *) bb_ok=0; bad "BB0: the no-function probe did not say so: $BB_MSG" ;; esac
 mkdir -p "$bbp/sd"; cp "$MERGE" "$JOIN" "$SRCDIR/merge-review-shards.sh" "$bbp/sd/" \
   && printf 'length(frr) >= fln\nlength(frr) >= fln\n' > "$bbp/sd/validate-adversarial-convergence.sh"
+printf 'length(frr) >= fln\n' > "$bbp/sd/validate-held-stories.sh"
 fence_census "$bbp/sd" 4 || { bb_ok=0; bad "BB0: the enumerated census did not pass: $FC_MSG"; }
 printf 'length(frr) >= fln\n' > "$bbp/sd/zz-new.sh"
 fence_census "$bbp/sd" 4 && { bb_ok=0; bad "BB0: a fourth-file fence copy was not counted"; }
 case "$FC_MSG" in *"zz-new.sh carries 1 fence copies, absent from the enumeration"*) ;; *) bb_ok=0; bad "BB0: the census probe did not name the new copy: $FC_MSG" ;; esac
 rm -f "$bbp/sd/zz-new.sh"
 fence_census "$bbp/sd" "$FC_FLOOR" && { bb_ok=0; bad "BB0: the four carriers alone passed the floor $FC_FLOOR"; }
-case "$FC_MSG" in *"the scanned set holds 4 files, under the floor $FC_FLOOR"*) ;; *) bb_ok=0; bad "BB0: the narrowed census did not name the floor: $FC_MSG" ;; esac
-_i=4; while [ "$_i" -lt "$FC_FLOOR" ]; do printf 'echo pad\n' > "$bbp/sd/pad-$_i.sh"; _i=$((_i + 1)); done
+case "$FC_MSG" in *"the scanned set holds 5 files, under the floor $FC_FLOOR"*) ;; *) bb_ok=0; bad "BB0: the narrowed census did not name the floor: $FC_MSG" ;; esac
+_i=5; while [ "$_i" -lt "$FC_FLOOR" ]; do printf 'echo pad\n' > "$bbp/sd/pad-$_i.sh"; _i=$((_i + 1)); done
 fence_census "$bbp/sd" "$FC_FLOOR" || { bb_ok=0; bad "BB0: the carriers padded to the floor ($FC_FLOOR files) did not pass: $FC_MSG"; }
 [ "$FC_MSG" = "COUNTED $FC_FLOOR" ] || { bb_ok=0; bad "BB0: the padded census counted '$FC_MSG', not COUNTED $FC_FLOOR"; }
 [ "$bb_ok" = 1 ] && ok "BB0: self-probes -- the canonical j3_keys stand-in binds (re-indented too); no bracket strip, no fence lines, a reordered sev(), a shard ordinal read raw, no shard map, no j3_keys each fail naming the site; a new fence copy in a new file fails the census; the four carriers alone fail the floor $FC_FLOOR and pass it padded to $FC_FLOOR files"
