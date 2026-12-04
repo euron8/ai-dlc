@@ -52325,3 +52325,24 @@ verify: manual
 
 
 
+## BL-1297 — the held-stories validator reports every ready-for-dev story UNACCOUNTED in every phase, though before implementation neither remedy is legal
+
+**DEFECT.** Filed 2026-12-04 (batch 281), from a consumer report, `PC-S325-HELD-STORIES-PHASE-MISMATCH`. Owner: `core/scripts/validate-held-stories.sh`.
+
+Goal: the dispatch-or-hold account is demanded only in the phase where its remedies are legal. One done condition: a sprint in a phase before `implementation.md` with ready-for-dev stories and no hold prints no UNACCOUNTED and no MISSING-HOLD, and the same world at `implementation.md` prints UNACCOUNTED.
+
+Defect: the PRE-DISPATCH predicate counted every `ready-for-dev` story in every phase, so a consumer sprint at `stories-test-strategy.md` with 10 ready-for-dev stories and no `draft` ones printed UNACCOUNTED for each and the run exited 1. Both remedies the finding implies are illegal before implementation: dispatching a story is forbidden before it, and holds are written with the wave plan, which `_dispatch-protocol.md` places before the first dispatch, inside `implementation.md`. `route.md` runs the validator on resume in any phase and `snapshot-update.sh --activity` runs it on every call in any phase, so the finding printed all through the planning steps.
+
+Work list:
+
+1. Split the predicate: UNACCOUNTED and MISSING-HOLD are owed only when the snapshot's `current_step_file:` is `implementation.md`. The value is reduced as before (trimmed, path prefix stripped); the account is waived only for a bare step file name (`^[A-Za-z0-9_.-]+\.md$`) other than `implementation.md`, and an absent line, an empty value or a decorated value (`implementation.md (Story 2.1)`, backticks) keeps it owed, so an unreadable phase never passes silently.
+2. Leave every hold check unchanged: STALE-HOLD, AGED-HOLD, UNBLOCKED, NEEDS-MERGE and UNDECLARED-HOLD read the status view in every phase.
+3. Fixture `core/fixtures/held-stories` asserts the pair (one world, the `current_step_file:` line moved), the absent-line and decorated-value cases, and that a hold is not STALE-HOLD before implementation.
+
+Step: n/a
+
+Provenance: batch 281, cluster HELD; id allocated by lead ai-dlc-d0.
+
+**LANDED (v0.1329.0).** Batch 281, cluster HELD, lead ai-dlc-d0. `validate-held-stories.sh` owes the ready-for-dev account (UNACCOUNTED and MISSING-HOLD) only at `implementation.md`, and fails closed on an absent, empty or decorated `current_step_file:`; every hold check is unchanged. The snapshot reader is fence-aware: a line inside a code fence is read by no rule (`current_step_file:`, a `## ` section, `- held:`, an In-Flight row), and a fence left unclosed is unevaluable (exit 2). Prose carriers (`_gate-procedures.md`, `implementation.md`, `route.md`, `_dispatch-protocol.md`) read true and are unchanged.
+
+verify: sh grep -q 'function owed' core/scripts/validate-held-stories.sh || exit 9; bash core/fixtures/held-stories/run.sh >/dev/null 2>&1
