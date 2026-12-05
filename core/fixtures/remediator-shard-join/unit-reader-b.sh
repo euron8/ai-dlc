@@ -4,7 +4,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # remediator-shard-join/unit-reader-b.sh -- the reader-level cells of half B, asked IN PROCESS. Driven by run.sh;
 # the header block is run.sh's.
 #
-# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, AW, CP1/CP3/CP4, MKP,
+# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, LW1-LW6, AW, CP1/CP3/CP4, MKP,
 # D5/D6, H1/H2, UF1. Each cell asserts the decision its end-to-end cell in run.sh asserted, through
 # the SAME lib.sh predicate, unchanged. What changes is how a predicate's `bash <subject>` runs: the `bash` function
 # below catches the five subjects by path and runs each in a subshell of this process --
@@ -19,10 +19,10 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # included, plus the join's own top-level names; and `set +o pipefail`, which lib.sh sets and no subject does.
 #
 # WHAT A SUBSHELL CANNOT REPRODUCE, and why it does not move a decision here:
-# - hook_pretool_head is arms 0-2 only. A dispatched (agent_id) Edit/Write/MultiEdit ends inside it, exactly as the
-#   CLI does. A LEAD payload (no agent_id) or a Read falls past arm 2 in the CLI and through the end of the function
-#   here; only arm 2 writes the artifact or verdict ledger, so L1's "the lead's edit and a Read add no row" is the
-#   same decision either way. No cell here reads a lead drive's hook output.
+# - hook_pretool_head is arms 0-2L only. A dispatched (agent_id) Edit/Write/MultiEdit ends inside it, exactly as the
+#   CLI does. A LEAD payload (no agent_id) or a Read falls past arm 2L in the CLI and through the end of the function
+#   here; only arms 2 and 2L write the artifact or verdict ledger, so L1's "the lead's subject-file edit adds one
+#   agent_id "" row and a Read adds none" is the same decision either way. No cell here reads a lead drive's hook output.
 # SEAM-B cells below hold each in-process route byte-identical to the CLI on one passing and one refusing input.
 # CLI-B cells keep ONE end-to-end pass and refusal per join mode this half owns (clause 6): UB_CLI=1 in front of
 # the same predicate runs every subject as a child.
@@ -257,10 +257,11 @@ if [ -f "$L" ]; then
   n_rows="$(grep -c . "$L")" || n_rows=0
   n_kind="$(jq -r 'select(.kind == "artifact-write") | .path' "$L" | sort -u | grep -c .)" || n_kind=0
   n_path="$(jq -r '.path' "$L" | grep -c "^$REL/")" || n_path=0
-  if [ "$n_rows" -eq 3 ] && [ "$n_kind" -eq 3 ] && [ "$n_path" -eq 3 ]; then
-    ok "L1: three dispatched edits (absolute, relative, absolute) -> 3 rows, kind artifact-write, ONE path spelling; the lead's edit and a Read add none"
+  n_lead="$(jq -r 'select(.agent_id == "") | .path' "$L" | grep -cx "$REL/$S21")" || n_lead=0
+  if [ "$n_rows" -eq 4 ] && [ "$n_kind" -eq 3 ] && [ "$n_path" -eq 4 ] && [ "$n_lead" -eq 1 ]; then
+    ok "L1: three dispatched edits (absolute, relative, absolute) -> 3 rows, kind artifact-write, ONE path spelling; the lead's edit of a subject file adds one agent_id \"\" row (a sanctioned lead re-render, BL-1293) and a Read adds none"
   else
-    bad "L1: the hook wrote rows=$n_rows kind=$n_kind normalized=$n_path, expected 3/3/3: $(cat "$L")"
+    bad "L1: the hook wrote rows=$n_rows paths=$n_kind normalized=$n_path lead=$n_lead, expected 4/3/4/1: $(cat "$L")"
   fi
 else
   bad "L1: the real hook wrote no .artifact-writes.jsonl for three dispatched edits"
@@ -428,7 +429,7 @@ p_specrenderfake "$JOIN" && ok "SP15: --escalations, a never-committed memlog wh
   || bad "SP15: the record mode accepted an unwritten Render line (rc=$RC): $(cat "$JO")"
 p_speccorrected "$JOIN" && ok "SP16: --escalations, the Correction path: an Edit-only Render line named by a later '(event) Correction ... line 2', a re-render's SPEC.md Write and a new Render -> rc 0, 1 uncorrected Render line against 1 Write row (the remedy exits the arm)" \
   || bad "SP16: the Correction path did not clear the render-write arm (rc=$RC): $(cat "$JO")"
-p_specuncorrected "$JOIN" && ok "SP17: --escalations, SP16 without its Correction line and with no ledger row on the memlog -> rc 2, 2 uncorrected Render lines against 1 Write row, the lead-never-renders remedy" \
+p_specuncorrected "$JOIN" && ok "SP17: --escalations, SP16 without its Correction line and with no ledger row on the memlog -> rc 2, 2 uncorrected Render lines against 1 Write row, the remedy naming the sanctioned lead re-render" \
   || bad "SP17: an uncorrected second Render line was accepted (rc=$RC): $(cat "$JO")"
 p_sjrenderedits "$JOIN" && ok "SP18: --subject, graph s325:49's true render (memlog Edit, SPEC.md Write, memlog Edit, five SPEC.md Edits, one agent, through the real hook) -> JOINED, 1 uncorrected Render line against 1 Write row, no DEFERRED (SPEC.md Edit rows beside a Write do not defer)" \
   || bad "SP18: a true render with SPEC.md Edit rows beside its Write was deferred or not reported (rc=$RC): $(cat "$JO")"
@@ -436,6 +437,22 @@ p_sjrendercorrectonly "$JOIN" && ok "SP19: --subject, a Correction-only exit (co
   || bad "SP19: a Correction with no re-render cleared the render-write arm (rc=$RC): $(cat "$JO")"
 p_specredispatch "$JOIN" && ok "SP20: --escalations, the step's exit: a first dispatch's 'edit: n/a' record citing no specs path, its Render line with no SPEC.md Write -> rc 2, the uncorrected-Render refusal (the write arm judges every record); the one re-dispatch (Correction of line 3, SPEC.md Write, new Render, its own record citing the memlog) -> the refused record AND the new one rc 0, 1 uncorrected Render line against 1 Write row" \
   || bad "SP20: an n/a first record was not refused, or the one re-dispatch did not move the refused record and the new one to rc 0 (rc=$RC): $(cat "$JO")"
+# LW1-LW7: a lead re-render is sanctioned (BL-1293), the lead's writes driven through the shipping guard and seal recorder.
+LW_CTL=""
+p_lwrerender "$JOIN" && ok "LW1: --subject, the SPEC part's agent renders (SPEC.md Write, Render p1) and the LEAD re-renders (SPEC.md Write and memlog Edit through the real guard and seal hook, Render p2); controls: 1 lead guard row and 1 lead seal row on SPEC.md -> JOINED, 2 Render lines against 2 Write rows, 1 write of the memlog (the agent's), no DEFERRED" \
+  || bad "LW1: a sanctioned lead re-render was deferred or its rows are missing (rows [$LW_CTL], expected [1 1 0 1 1], rc=$RC): $(cat "$JO")"
+p_lwnowrite "$JOIN" && ok "LW2: --subject, LW1 with the lead's SPEC.md Write denied (its guard row, no seal row) and its Render line appended -> SPEC-RENDER: DEFERRED, 2 Render lines against 1 Write row, the sanctioned-re-render remedy" \
+  || bad "LW2: a lead Render line with no completed lead Write was not deferred (rows [$LW_CTL], expected [1 0 0 1 1], rc=$RC): $(cat "$JO")"
+p_lwdouble "$JOIN" && ok "LW3: --subject, one agent SPEC.md Write sealed by the real recorder (actor agent) and two Render lines -> SPEC-RENDER: DEFERRED, 2 against 1 (the agent's own seal row is not a second Write)" \
+  || bad "LW3: an agent's seal row was counted as a second Write (rows [$LW_CTL], expected [0 0 1 0 0], rc=$RC): $(cat "$JO")"
+p_lwgap "$JOIN" && ok "LW4: --subject, the KNOWN GAP the join's header documents: an agent's Edit-only Render line and a lead SPEC.md Write with no lead Render line -> JOINED, 1 Render line against 1 Write row, no DEFERRED" \
+  || bad "LW4: the documented gap (a lead Write covering an agent's false Render) did not read as documented (rows [$LW_CTL], expected [1 1 0 0 0], rc=$RC): $(cat "$JO")"
+p_lwleadrows && ok "LW5: lead writes through the real guard to a story, a shard part, a -repair record and SPEC.md -> exactly 2 rows, agent_id \"\", on the story and SPEC.md; the shard part and the record leave none" \
+  || bad "LW5: the lead's subject-file rows are not exactly the story and SPEC.md: [$LW_CTL]"
+p_lwnotwrite "$JOIN" && ok "LW7: --subject, the lead EDITS SPEC.md (guard and seal rows, tool Edit) and WRITES the memlog whole (guard and seal rows, tool Write) and appends Render p2 -> SPEC-RENDER: DEFERRED, 2 Render lines against 1 Write row (a lead seal row counts only as a Write of SPEC.md)" \
+  || bad "LW7: a lead SPEC.md Edit or memlog Write was counted as a render (rows [$LW_CTL], expected [0 0 0 1 1 1 1], rc=$RC): $(cat "$JO")"
+p_lwcheckpart "$JOIN" && ok "LW6: --check-part on a part whose cited story's ONLY ledger row is the lead's -> rc 2, the no-row citation refusal; once AG1's row on it exists -> rc 0, CHECK-PART:" \
+  || bad "LW6: a lead-only row satisfied a part citation, or an agent row did not (rc=$RC): $(cat "$JO")"
 
 p_agentwrites "$JOIN" && ok "AW1: --agent-writes <subject> over a ledger where a joined writer edited A, B and (earlier) D, a post-join non-subject edited F and the subject edited C and D -> exactly C, D and the not-covered trailer; an unknown agent -> the trailer alone, rc 0; an extra flag -> REFUSED rc 2" \
   || bad "AW1: --agent-writes did not print exactly the subject's paths plus the trailer, or the zero-row and extra-flag cases failed (rc=$RC): $(cat "$JO")"

@@ -123,6 +123,8 @@ rj_gate "$DHOOK" adc_main
 rj_gate "$CONV" vac_main
 rj_gate "$DVAL" vad_cli
 rj_gate "$SRCDIR/content-seal.sh" seal_main
+# the seal recorder: only the head unit (shard a, LW1-LW4, LW7) loads it, so only that shard reads or declares it
+! sg head || rj_gate "$SEALHOOK" acs_main
 rj_gate "$SRCDIR/serial-remediation-worklist.sh" srw_main
 rj_gate "$SRCDIR/wait-for-deliverable.sh" wfd_mark_main
 if [ -n "$rj_one" ]; then
@@ -190,7 +192,8 @@ echo "HERMETIC-CONSUMED core/scripts/content-seal.sh"  # every shard: the reader
 
 if sg head; then
 echo "HERMETIC-CONSUMED core/scripts/serial-remediation-worklist.sh"  # the join starts it beside itself in every head subject assembly
-# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, AW1, CP1/CP3/CP4, MKP, D5/D6, H1/H2, UF1
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-content-seal.sh"  # LW1-LW4 and LW7 seal the lead's (and LW3 an agent's) writes through it (lib.sh seal_drive)
+# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, LW1-LW7, AW1, CP1/CP3/CP4, MKP, D5/D6, H1/H2, UF1
 # asked in process through the same lib.sh predicates; its SEAM-B and CLI-B cells keep one CLI pass and refusal per join
 # mode it owns. End to end here: PS1 (a party join), PS7 (--sources passes), PS8 (--sources refuses). One literal call line.
 bash "$HERE/unit-reader-b.sh"; _urb=$?
@@ -533,7 +536,7 @@ else
   if sr9; then ok "SR19: seats added by the install commit, deleted and re-added by later commits, every row pre-install -> dated by the newest add's own sha, judged, all 4 seats REFUSED"
   else bad "SR19: a seat re-added after the install read legacy off the install commit's sha (rc=$RC): $(head -3 "$JO")"; fi
   # SRR / SRG: the seat-record check of a round, alone (join --seat-round <step> --sprint <N>) and at a PARTY repair's brief
-  # generation (gen-round-briefs.sh --round repair --artifact <step>-party, or --axis subject --pass party). A subject that
+  # generation (gen-round-briefs.sh --round repair --artifact <artifact>-party, or --axis subject --pass party). A subject that
   # predates the check is SKIPped on a consumer (the distribution's own copy is BROKEN without it). Every cell asks the subject
   # in process; ONE cli twin per outcome (refuse, pass) per subject runs the program as a child, tagged FXCELL (cells.decl), and
   # its stdout, stderr and exit status are each held equal to the in-process answer's.
@@ -616,6 +619,82 @@ else
     if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && [ ! -e "$SRG1W/out4" ]; then
       ok "SRG4: --axis subject --pass party -> the same refusal before any brief"
     else bad "SRG4: a subject-axis party repair was not refused on an unrowed seat (rc=$RC): $(head -3 "$JO")"; fi
+    # SRG6-SRG9: the step word is the party round's own (--mark's `seat-complete: <step>` line on the seat file a finding
+    # cites), not the artifact. SRG6 the SR1 round renamed to stories-test-strategy-*, repaired as --artifact stories-party:
+    # exit 3 naming stories-test-strategy-tea-1.md. SRG7 its SR2 twin: briefs written, no SKIP no-sharded-seats. SRG8/SRG9 the
+    # same rounds as requirements-*, repaired on the subject axis as --artifact requirements --pass party (SRG9 passes the seat
+    # check and stops at the subject's next gate, the missing split record, which this world does not seed).
+    sr_rn() { # <world> <step> <shard dir name> [<marker step>|-] -> the world's architecture-* seats renamed <step>-*, dev-1
+      local d="$1/_bmad-output/party-mode/s305" f m="${4:-$2}" # marked with <marker step> (default <step>; - unmarked) and cited
+      for f in "$d"/architecture-*.md; do mv "$f" "$d/$2-${f##*/architecture-}" || return 1; done
+      [ "$m" = - ] || printf 'seat-complete: %s dev 1 sha=0 findings=1\n' "$m" >> "$d/$2-dev-1.md" || return 1
+      mkdir -p "$1/_bmad-output/planning-artifacts/s305/shards/$3" "$1/rb/subj" "$1/rb/find" || return 1
+      printf '1\tarchitecture-1.md\n' > "$1/rb/map" && printf '%s-dev-1.md#F-1 (MAJOR)\n' "$2" > "$1/rb/find/1.txt" && : > "$1/rb/role.md"
+    }
+    SRG6W="$(mktemp -d "$WORK/srg6.XXXXXX")"; SRG7W="$(mktemp -d "$WORK/srg7.XXXXXX")"
+    SRG8W="$(mktemp -d "$WORK/srg8.XXXXXX")"; SRG9W="$(mktemp -d "$WORK/srg9.XXXXXX")"
+    cp -R "$SR1W/." "$SRG6W" && cp -R "$SR2W/." "$SRG7W" && cp -R "$SR1W/." "$SRG8W" && cp -R "$SR2W/." "$SRG9W" \
+      && sr_rn "$SRG6W" stories-test-strategy stories-party-repair-p1 && sr_rn "$SRG7W" stories-test-strategy stories-party-repair-p1 \
+      && sr_rn "$SRG8W" requirements requirements-party-repair && sr_rn "$SRG9W" requirements requirements-party-repair || SRG6W=""
+    sr_sty() { printf '%s\n' --round repair --axis files --sprint 305 --pass 1 --artifact "${2:-stories}-party" --role-file "$1/rb/role.md" --map "$1/rb/map" --subject-dir "$1/rb/subj" \
+      --findings-dir "$1/rb/find" --shard-dir "$1/_bmad-output/planning-artifacts/s305/shards/${2:-stories}-party-repair-p1" --out-dir "$1/out"; }
+    sr_req() { printf '%s\n' --round repair --axis subject --sprint 305 --pass party --artifact "requirements${2:-}" --role-file "$1/rb/role.md" --map "$1/rb/map" \
+      --findings-dir "$1/rb/find" --shard-dir "$1/_bmad-output/planning-artifacts/s305/shards/requirements-party-repair" --out-dir "$1/_bmad-output/planning-artifacts/s305/rounds/rq"; }
+    if [ -z "$SRG6W" ]; then bad "SRG6: FIXTURE BROKEN -- a stories or requirements generator world could not be built"
+    else
+      sr_grb "$SRG6W" $(sr_sty "$SRG6W")
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file stories-test-strategy-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRG6W/out" ]; then
+        ok "SRG6: --artifact stories-party over a stories-test-strategy round with an unrowed seat -> exit 3 naming stories-test-strategy-tea-1.md, no brief written"
+      else bad "SRG6: the stories party repair was not judged on its stories-test-strategy seats (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRG7W" $(sr_sty "$SRG7W")
+      if [ "$RC" -eq 0 ] && [ -f "$SRG7W/out/join.cmd" ] && ! has "$JO" "REFUSED" && ! has "$JO" "no-sharded-seats"; then
+        ok "SRG7: the same stories round, every seat rowed -> exit 0, join.cmd written, no SKIP no-sharded-seats"
+      else bad "SRG7: the rowed stories party repair did not generate, or its seats were skipped as absent (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRG8W" $(sr_req "$SRG8W")
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file requirements-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRG8W/_bmad-output/planning-artifacts/s305/rounds/rq" ]; then
+        ok "SRG8: --axis subject --pass party --artifact requirements over a requirements round with an unrowed seat -> exit 3 naming requirements-tea-1.md, no brief written"
+      else bad "SRG8: the requirements party repair was not judged on its requirements seats (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRG9W" $(sr_req "$SRG9W")
+      if [ "$RC" -eq 3 ] && has "$JO" "no subject split record" && ! has "$JO" "seat the join would refuse" && ! has "$JO" "REFUSED" && ! has "$JO" "no-sharded-seats"; then
+        ok "SRG9: the same requirements round, every seat rowed -> past the seat check to the subject split-record gate, no SKIP no-sharded-seats"
+      else bad "SRG9: the rowed requirements party repair was refused or its seats skipped as absent (rc=$RC): $(head -3 "$JO")"; fi
+    fi
+    # SRG10-SRG14, each over the SR1 round (tea-1 unrowed), each exit 3 naming its tea-1 seat. SRG10 the subject-axis argv a party
+    # repair is called with (--artifact requirements-party --pass party) over UNMARKED requirements-* seats: the fallback step is
+    # the artifact minus -party. SRG11 a coe round (carry-over-evaluation-* seats, marked) under --artifact coe-party. SRG12 the
+    # SRG6 world with its findings token carrying a party-mode/s305/ prefix. SRG13 the SRG6 world with one blank line after the
+    # marker. SRG14 stories-* seats whose marker names stories-party, a word no seat file carries: the fallback step stories.
+    SRGAW="$(mktemp -d "$WORK/srg10.XXXXXX")"; SRGBW="$(mktemp -d "$WORK/srg11.XXXXXX")"; SRGCW="$(mktemp -d "$WORK/srg12.XXXXXX")"
+    SRGDW="$(mktemp -d "$WORK/srg13.XXXXXX")"; SRGEW="$(mktemp -d "$WORK/srg14.XXXXXX")"
+    cp -R "$SR1W/." "$SRGAW" && cp -R "$SR1W/." "$SRGBW" && cp -R "$SR1W/." "$SRGCW" && cp -R "$SR1W/." "$SRGDW" && cp -R "$SR1W/." "$SRGEW" \
+      && sr_rn "$SRGAW" requirements requirements-party-repair - && sr_rn "$SRGBW" carry-over-evaluation coe-party-repair-p1 \
+      && sr_rn "$SRGCW" stories-test-strategy stories-party-repair-p1 && sr_rn "$SRGDW" stories-test-strategy stories-party-repair-p1 \
+      && sr_rn "$SRGEW" stories stories-party-repair-p1 stories-party \
+      && printf 'party-mode/s305/stories-test-strategy-dev-1.md#F-1 (MAJOR)\n' > "$SRGCW/rb/find/1.txt" \
+      && printf '\n' >> "$SRGDW/_bmad-output/party-mode/s305/stories-test-strategy-dev-1.md" || SRGAW=""
+    if [ -z "$SRGAW" ]; then bad "SRG10: FIXTURE BROKEN -- a SRG10-SRG14 generator world could not be built"
+    else
+      sr_grb "$SRGAW" $(sr_req "$SRGAW" -party)
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file requirements-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRGAW/_bmad-output/planning-artifacts/s305/rounds/rq" ]; then
+        ok "SRG10: --axis subject --pass party --artifact requirements-party over unmarked requirements-* seats -> exit 3 naming requirements-tea-1.md (fallback step requirements)"
+      else bad "SRG10: the subject-axis requirements-party repair was not judged on its requirements seats (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRGBW" $(sr_sty "$SRGBW" coe)
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file carry-over-evaluation-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRGBW/out" ]; then
+        ok "SRG11: --artifact coe-party over a carry-over-evaluation round with an unrowed seat -> exit 3 naming carry-over-evaluation-tea-1.md"
+      else bad "SRG11: the coe party repair was not judged on its carry-over-evaluation seats (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRGCW" $(sr_sty "$SRGCW")
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file stories-test-strategy-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRGCW/out" ]; then
+        ok "SRG12: a findings token party-mode/s305/stories-test-strategy-dev-1.md#F-1 -> the directory stripped, exit 3 naming stories-test-strategy-tea-1.md"
+      else bad "SRG12: a path-prefixed findings token dropped the cited seat's step word (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRGDW" $(sr_sty "$SRGDW")
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file stories-test-strategy-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRGDW/out" ]; then
+        ok "SRG13: a seat file ending in its marker then a blank line -> still marked, exit 3 naming stories-test-strategy-tea-1.md"
+      else bad "SRG13: a trailing blank line after the marker read the seat as unmarked (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRGEW" $(sr_sty "$SRGEW")
+      if [ "$RC" -eq 3 ] && has "$JO" "seat file stories-tea-1.md is a sharded party seat (tea, shard 1/4) with no role-bound row" && [ ! -e "$SRGEW/out" ]; then
+        ok "SRG14: stories-* seats marked stories-party (no stories-party-* seat file) -> fallback step stories, exit 3 naming stories-tea-1.md"
+      else bad "SRG14: a marker step naming no seat file displaced the fallback step (rc=$RC): $(head -3 "$JO")"; fi
+    fi
     sr_seal() { local f b s h
       for f in "$1"/_bmad-output/party-mode/s305/architecture-*.md; do
         b="${f##*/}"; b="${b%.md}"; s="${b#architecture-}"

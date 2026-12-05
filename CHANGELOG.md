@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1337.0] - 2026-12-05
+
+### A lead that re-derives a SPEC.md itself is now recorded, and the subject join accepts it as a Render instead of reading an unwritten one; the party-repair seat check now judges the stories, carry-over-evaluation and requirements rounds (BL-1293 and BL-1175, partial)
+
+- For a consumer lead repairing a requirements subject: a whole-file Write of `SPEC.md` by the lead, followed by the lead's own Render line in `.memlog.md`, is now a Render. The subject join counts it from the lead's content-seal row, so it no longer prints `SPEC-RENDER: DEFERRED` or refuses `--sources`/`--escalations` for it, and its remedy text says a lead re-render is sanctioned. A Render line whose writer made no Write of `SPEC.md` is still a Hand-edit.
+- The remediation guard now records the lead's own Write, Edit or MultiEdit of a spec-kernel file (`specs/s<N>/<slug>/...`) or a planning-artifacts subject file as an `artifact-write` row with an empty `agent_id`; shard files under `planning-artifacts/s<N>/shards/`, `-repair` records and the ledger itself are excluded. The content seal now seals `SPEC.md` and `.memlog.md` under `specs/s<N>/`, record-only.
+- The part-citation check (`join-remediator-shards.sh --check-part`) and the gate's CARRY-WRITTEN-IN-WINDOW carry read only agent rows, so a lead row never satisfies a part's citation and never refuses a carry.
+- `steps/requirements.md`, `_gate-procedures.md`, `team-roles/remediator.md` and the generated repair briefs now define a Render as written by the writer that appends the Render line, and say a lead that Writes `SPEC.md` whole and appends its own Render line has rendered.
+- For a consumer lead repairing a party round: the party-repair seat check now judges stories, carry-over-evaluation and requirements rounds. It skipped them (`SEAT-ROWS: SKIP no-sharded-seats`) because it derived the step from the artifact name; it now reads the step from the seat files' own `seat-complete:` completion markers, used only when a seat file named for that step exists, and falls back to `--artifact` minus `-party` on both axes.
+- Still owed (BL-1293): the replay of the reference consumer's sprints against the lead re-render rule, to enumerate its false positives.
+
 ## [0.1336.0] - 2026-12-05
 
 ### The distribution's own pre-push hook can be asked in process, so its fixture drives it without starting it (BL-878)

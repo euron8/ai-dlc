@@ -24,6 +24,10 @@
 #                                                  `<artifact>-repair-p<M>.md`, `requirements-party-repair.md`,
 #                                                  `requirements-elicitation-repair.md`, `gate-<type>-repair-p<M>.md`
 #   gate-adjudication/<nonce>.part-<i>of<N>.jsonl  gate-adjudicator part files
+#   specs/s<N>/<slug>/SPEC.md, specs/s<N>/<slug>/.memlog.md   the spec kernel, RECORD-ONLY: no reader runs
+#                                                  `--check` on it. Its seal row is how a LEAD re-render
+#                                                  (a sanctioned lead Write, actor `session`) reaches the
+#                                                  subject join, whose SPEC render-write arm counts it.
 # Paths are relative to the state dir, EXCEPT the review shards (`seal_sealed_review`, the second
 # declaration, header "REVIEW SHARDS" below), whose paths are relative to the project root of the
 # worktree holding them. `*` in a `case` pattern crosses `/`, so a file in any
@@ -207,6 +211,8 @@ seal_sealed() { # $1 path relative to the state dir -> 0 when it is in the seale
     planning-artifacts/s[0-9]*/shards/*/*.md) return 0 ;;
     planning-artifacts/s[0-9]*/*-repair*.md) return 0 ;;
     gate-adjudication/*.part-*.jsonl) return 0 ;;
+    specs/s[0-9]*/*/SPEC.md) return 0 ;;
+    specs/s[0-9]*/*/.memlog.md) return 0 ;;
   esac
   return 1
 }

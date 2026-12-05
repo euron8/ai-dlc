@@ -1747,7 +1747,8 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
             reasons[c] = "CARRY-EMPTY-SUBJECT"
         elif not (pt.get(c, {}).get("*") == comb == pm.get(c, {}).get("*")):
             reasons[c] = "CARRY-SUBJECT-MOVED"
-        elif any(r.get("kind") == "artifact-write" and r.get("path") in {p for p, _ in rows}
+        elif any(r.get("kind") == "artifact-write" and (r.get("agent_id") or "") != ""
+                 and r.get("path") in {p for p, _ in rows}
                  and win_lo <= str(r.get("ts")) <= win_hi for r in ledger):
             reasons[c] = "CARRY-WRITTEN-IN-WINDOW"
         else:

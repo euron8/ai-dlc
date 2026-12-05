@@ -1976,6 +1976,31 @@ if [ "$CARRY_OK" -eq 1 ]; then
   if [ "$CVRC" -eq 0 ] && cvhas "NOTE: CARRY-NO-SEAL: content-seal.sh is not beside this script" && cvhas "CARRY none" && ! cvhas "CARRY 1 " && [ ! -e "$CG/$CP2.carry.tsv" ] && ! cvhas "$GA_SD/"; then
     ok "CARRY-sibling-no-seal: --carry-plan from a copy with no content-seal.sh beside it notes CARRY-NO-SEAL and carries nothing (CARRY none, rc 0), no record written"
   else bad "CARRY-sibling-no-seal: --carry-plan from a seal-less copy did not degrade with CARRY-NO-SEAL (rc=$CVRC): $CVO"; fi
+  # A LEAD ROW IN THE WINDOW (BL-1293): a lead write to a subject file is a sanctioned lead re-render, recorded by the
+  # remediation guard as an artifact-write row with agent_id "" (an intent, written before any deny). Such a row on the
+  # subject, stamped inside [prior nonce, prior generated_at], does not refuse the carry; the same row with a dispatched
+  # agent_id still reads CARRY-WRITTEN-IN-WINDOW. The rows take the guard's shape. A plan re-run re-prints the record the
+  # first run wrote, so each plan here starts with no record (CNOREC: none before the first) and the record and the
+  # ledger are put back as they were (no record; the ledger by copy) before CARRY-allow writes the real one.
+  [ ! -e "$CG/$CP2.carry.tsv" ] && CNOREC=1 || CNOREC=0
+  cp "$CLED" "$CW/save/ledger.jsonl"
+  CGA="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["generated_at"])' "$CG/$CP1.verdict.json")"
+  c_awrow() { # c_awrow <agent_id> -> one guard-shaped artifact-write row on the subject, ts the prior verdict's generated_at
+    python3 -c 'import json,sys; print(json.dumps({"v": 1, "kind": "artifact-write", "ts": sys.argv[1], "path": "fxsubj/s1/a.md", "agent_id": sys.argv[2], "session": "s", "tool": "Edit", "tool_use_id": "", "transcript_path": "", "agent_transcript": False, "root": sys.argv[3]}, separators=(",", ":")))' "$CGA" "$1" "$CW" >> "$CLED"
+  }
+  c_awrow ""
+  CLR="$(grep -c '"kind":"artifact-write","ts":"'"$CGA"'","path":"fxsubj/s1/a.md","agent_id":""' "$CLED")" || CLR=0
+  cvf "$CXF" "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CNOREC" -eq 1 ] && [ -n "$CGA" ] && [ "$CLR" -eq 1 ] && [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && [ -s "$CG/$CP2.carry.tsv" ] && ! cvhas "CARRY-WRITTEN-IN-WINDOW"; then
+    ok "CARRY-lead-row: a lead row (agent_id \"\") on the subject inside the prior pass's window does not refuse the carry -- CARRY 1 from $CP1, the record written"
+  else bad "CARRY-lead-row: a lead re-render row refused the carry (no record before: $CNOREC, lead rows $CLR at ts [$CGA], rc=$CVRC): $CVO"; fi
+  rm -f "$CG/$CP2.carry.tsv"
+  c_awrow a0123456789abcdef
+  cvf "$CXF" "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-WRITTEN-IN-WINDOW" && ! cvhas "CARRY 1 " && ! cvhas "CARRY-RECORDED"; then
+    ok "CARRY-agent-row: the same row with a dispatched agent_id beside it reads ADJUDICATE 1 CARRY-WRITTEN-IN-WINDOW, none carried"
+  else bad "CARRY-agent-row: a dispatched write in the window did not refuse the carry (rc=$CVRC): $CVO"; fi
+  rm -f "$CG/$CP2.carry.tsv"; cp "$CW/save/ledger.jsonl" "$CLED"
   # ALLOW twin of the moved-subject and no-seal arms, and of CARRY-empty-subject in the empty world below: the same plan, from the copy holding every sibling,
   # carries when the edits are to a run-written file inside the root that carry_exclude names (fxsubj/s1/run-log.md) and
   # to a file outside every root (fxout/b.md).
