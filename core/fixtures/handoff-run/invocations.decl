@@ -5,5 +5,6 @@
 4 *
 3 core/scripts/handoff-run.sh
 0 core/hooks/ai-dlc-continue.sh
-15 inproc:core/scripts/handoff-run.sh
+24 inproc:core/scripts/handoff-run.sh
 2 inproc:core/hooks/ai-dlc-continue.sh
+# BL-1301 (BLOCKED): W7's eight record states add fx_inproc passes: inproc:handoff-run.sh 15 -> 24, from the pregate J3 line on the rebased unit tree.

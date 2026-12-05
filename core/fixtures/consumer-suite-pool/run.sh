@@ -107,6 +107,19 @@ seed() {                       # seed <dir> <hookfile>
   return 0
 }
 
+# THE REFUSAL RECORD (BL-1301). The hook's EXIT trap appends `<epoch> <GREEN|BLOCKED|REFUSED> <HEAD>` to the git common
+# dir and writes nothing without a HEAD, so a world whose record is asserted gets one empty commit before its drive.
+csp_head() { git -C "$1" -c commit.gpgsign=false commit -q --allow-empty -m base >/dev/null 2>&1 || broken "csp_head: no commit in $1"; }
+# csp_rec_is <tree> <kind>...: the record holds exactly these kinds, in write order, each on a line for HEAD.
+csp_rec_is() {
+  local t="$1" h f got; shift
+  h="$(git -C "$t" rev-parse HEAD 2>/dev/null)" || return 1
+  f="$(git -C "$t" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/ai-dlc-prepush-refusals" || return 1
+  [ -f "$f" ] || return 1
+  got="$(awk -v h="$h" 'NF == 3 && $1 ~ /^[0-9]+$/ && $3 == h { print $2; next } { print "BAD:" $0 }' "$f" | tr '\n' ' ')"
+  [ "$got" = "$* " ]
+}
+
 # A fixture whose driver exits with the code it is told to.
 mkfx() {                       # mkfx <tree> <name> <exitcode>
   mkdir -p "$1/tests/fixtures/$2"
@@ -597,12 +610,18 @@ fi
 T="$WORK/serial"; seed "$T" "$HOOK" || broken "seed failed"
 export CSP_OBSERVE="$T/observe" CSP_BARRIER_N=12; mkdir -p "$CSP_OBSERVE"
 for n in alpha bravo charlie delta; do mkfx_observe "$T" "$n"; done
+csp_head "$T"
 rc="$(hook_drive "$T" "$WORK/serial.out" AI_DLC_FIXTURE_JOBS=1)"
 max_ser="$(sort -n "$T/observe/../seen" 2>/dev/null | tail -1)"
 if [ "$rc" = 0 ] && [ "${max_ser:-0}" = 1 ]; then
   ok "AI_DLC_FIXTURE_JOBS=1 runs them one at a time (max observed in flight: 1) — the knob is live and the observation is real"
 else
   bad "the knob did not serialise (rc=$rc, max in flight ${max_ser:-0}) — either AI_DLC_FIXTURE_JOBS is not read, or the arm above is not measuring concurrency"
+fi
+if [ "$rc" = 0 ] && csp_rec_is "$T" GREEN; then
+  ok "the green push records one GREEN line for HEAD in the git common dir"
+else
+  bad "after the exit-$rc push the refusal record is not one GREEN line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
 fi
 unset CSP_OBSERVE CSP_BARRIER_N
 
@@ -764,6 +783,7 @@ st_alive() {
 st_refused() { grep -q "REFUSED  $2  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" "$1"; }
 
 T="$WORK/stall"; st_world "$T" "$HOOK" h p s w g gh f
+csp_head "$T"
 rc="$(st_drive "$T" "$WORK/stall.out")"
 # SEED VALIDITY FIRST: (gh)'s grandchild must really sit in another group, or the kill arm below
 # would pass against a walk that never leaves the leader's group.
@@ -807,10 +827,17 @@ if [ "$rc" = 1 ] && grep -q '^   FAIL  f$' "$WORK/stall.out" && ! st_refused "$W
 else
   bad "(f) exit 1 did not read FAIL with the push at 1 (rc=$rc)"
 fi
+# The kind is the EXIT CODE's: REFUSED units beside a FAIL exit 1, so the record reads BLOCKED, never REFUSED.
+if [ "$rc" = 1 ] && csp_rec_is "$T" BLOCKED; then
+  ok "the push with REFUSED units beside a FAIL (exit 1) records one BLOCKED line for HEAD in the git common dir"
+else
+  bad "after the exit-$rc push with refusals beside a FAIL the refusal record is not one BLOCKED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
+fi
 
 # THE EXIT-2 CARRIER: a refusal alone exits 2, never 1 and never 0.
 T="$WORK/stall2"; st_world "$T" "$HOOK" h
 mkfx_g "$T" alpha 0
+csp_head "$T"
 rc="$(st_drive "$T" "$WORK/stall2.out")"
 h2_live="$(st_alive "$T" h)"
 if [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ] \
@@ -820,6 +847,11 @@ elif [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alph
   ok "a refusal with no FAIL beside it exits 2 and prints the pre-push: REFUSED. banner handoff.md step 3 branches on"
 else
   bad "a lone refusal did not exit 2 (rc=$rc, live recorded members $h2_live)"
+fi
+if [ "$rc" = 2 ] && csp_rec_is "$T" REFUSED; then
+  ok "the lone refusal (exit 2) records one REFUSED line for HEAD in the git common dir, which handoff-run.sh blocked reads"
+else
+  bad "after the exit-$rc refusal the refusal record is not one REFUSED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
 fi
 
 # THE WATCHER DIES WITH ITS WORKER. The hook's worker body is extracted and run as a lone worker over
@@ -1392,4 +1424,4 @@ fi
 # emitted from inside a conditional: an assertion that never executed prints nothing,
 # and a short green report reads exactly like a complete one. This is the same
 # property the hook itself now asserts about its own workers, one layer out.
-report_end consumer-suite-pool 51
+report_end consumer-suite-pool 54

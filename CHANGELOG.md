@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1332.0] - 2026-12-05
+
+### A handoff whose push the pre-push hook refused can now end: the hook records its verdict, `handoff-run.sh blocked` reads it, and the Stop guard lets the session stop (BL-1301, `PC-S325-HANDOFF-GUARD-NO-BLOCKED-BRANCH`)
+
+- For a consumer whose handoff push the pre-push hook refuses (`pre-push: BLOCKED.`, or `pre-push: REFUSED.` twice): `steps/handoff.md` step 3 prescribes `handoff-run.sh blocked` and a stop with steps 4 and 5 undone, but the Stop guard had no branch for that state and blocked every Stop demanding the push, so the session could neither end nor follow its own procedure.
+- The consumer pre-push hook now appends `<epoch> <GREEN|BLOCKED|REFUSED> <HEAD>` to `ai-dlc-prepush-refusals` in the absolute git common dir on every exit (kind from the exit code, newest 20 kept); its exit code and stdout are unchanged. The record comes from the hook because the transcript cannot carry it: in the motivating s325 lead transcript both push tool_results contain `pre-push: BLOCKED` 0 times (control `s325`: 44), the harness having kept the head of the output.
+- One parser, `core/hooks/ai-dlc-prepush-refusal.sh`, decides "the hook refused HEAD": the newest line for HEAD is BLOCKED, or the newest two are REFUSED; a newer GREEN cancels it. `handoff-run.sh blocked` sets the pause flag only then, and otherwise touches nothing and names the remedy (one REFUSED: push once more; no refusal: re-push or `finish --unpublished`); `finish --unpublished` refuses while a refusal is recorded.
+- The Stop guard (Check 0) waives the push, resume, driver and marker arms on that shape; the commit, teammate and in-flight arms still bind, and once they hold the Stop is allowed with a `HANDOFF_GUARD_ALLOWED_BLOCKED` row and no completion stamp.
+- `steps/handoff.md` steps 3 and 5, `_gate-procedures.md` "Auto-handoff evaluation" step 3, the hook's BLOCKED text, the guard's push text and the advisor gate's `--no-verify` denial route every non-zero push to `handoff-run.sh blocked`; none tells the lead to touch the pause flag or to judge the hook's last line.
+- Fixtures: `handoff-run` (W7: `blocked` across eight record states; `finish --unpublished` refused under a refusal), `handoff-completion-assertion` (bk1-bk6: allow on the blocked shape; push, commit, teammate and in-flight blocks under it), `consumer-suite-pool` (GREEN, BLOCKED and REFUSED lines by exit code), `prepush-worktree-env-scrub` (the line lands in the common git dir from a linked worktree).
+
 ## [0.1331.0] - 2026-12-05
 
 ### A review part whose key carries `*` or `,` now gets a brief, and a review shard's `--mark` line names the shard's file key (BL-1300, `PC-S325-PARTITION-WILDCARD-KEY-UNDISPATCHABLE`)

@@ -1770,9 +1770,12 @@ carry the no-human-present additions:
    stand" is also false whenever Step 2 was skipped, so verify Step 2
    landed before relying on it.
 
-   If the push ends `pre-push: BLOCKED.`, or ends `pre-push: REFUSED.` twice,
-   `steps/handoff.md` step 3 applies: note the failing gate in the auto-handoff
-   line, run `bash scripts/ai-dlc/handoff-run.sh blocked`, and stop there.
+   If the push exits non-zero, `steps/handoff.md` step 3 applies before the
+   environmental fallback above: run `bash scripts/ai-dlc/handoff-run.sh blocked`
+   without judging the hook's last line, which a truncated tool result can drop.
+   Where `blocked` sets the pause flag (the hook refused HEAD), note the failing
+   gate in the auto-handoff line and stop there; where it refuses, follow the
+   remedy it names (one `pre-push: REFUSED.` is pushed once more).
 4. Run `bash scripts/ai-dlc/handoff-run.sh finish` (with
    `--unpublished <no-remote|offline|protected>` after step 3's environmental
    fallback, and only then); it exits 1 and touches nothing, first while

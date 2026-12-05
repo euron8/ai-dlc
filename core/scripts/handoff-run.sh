@@ -19,8 +19,15 @@
 #             environmental causes; `--unpublished` waives only the push test. Then, in this order:
 #             `.driver/handoff` is touched, the pause flag is touched, the entry marker is removed. Prints the
 #             resume block the final text ends with.
-#   blocked   The pre-push hook ended `pre-push: BLOCKED.` (or `pre-push: REFUSED.` twice): touches the pause
-#             flag, leaves the entry marker and `.driver/handoff` alone, prints the one-line operator report.
+#             `--unpublished` refuses while the pre-push hook's refusal record says it refused HEAD: a hook refusal
+#             is not environmental, and `blocked` is its path.
+#   blocked   Run after a push that exited non-zero. Reads the pre-push hook's refusal record
+#             (`<git common dir>/ai-dlc-prepush-refusals`, parsed by ai-dlc-prepush-refusal.sh under
+#             `<root>/.claude/hooks/` or `<root>/core/hooks/`). When the newest line for HEAD is BLOCKED, or the
+#             newest two are REFUSED, it touches the pause flag, leaves the entry marker and `.driver/handoff` alone,
+#             and prints the one-line operator report. Otherwise it refuses and touches nothing: one REFUSED -> push
+#             once more; a newest GREEN or no line for HEAD -> the hook did not refuse this commit, so re-push or
+#             `finish --unpublished <no-remote|offline|protected>`. An unreadable record or helper exits 3.
 #
 # THE PUSH IS NOT HERE. It stays the lead's own `git push -u origin HEAD`: ai-dlc-advisor-gate.sh kinds a lead
 # Bash `git push` as a push (Rule 32 touchpoint I) and denies `--no-verify` on it; a push inside this script is
@@ -63,6 +70,28 @@ hr_push_ok() { # -> 0 met; 1 not met, the reason in HR_PUSH_WHY
     ''|*[!0-9]*|0) return 0 ;;
     *) HR_PUSH_WHY="HEAD is $ahead commit(s) ahead of $up"; return 1 ;;
   esac
+}
+
+# The pre-push hook's refusal record, read through the one parser both readers share. -> 0 refused; 1 not refused;
+# 3 the helper or the record is unreadable (HR_REF_WHY names which). HR_REF_STATE carries the parser's state.
+hr_refused() {
+  local lib="" c
+  HR_REF_STATE=""; HR_REF_WHY=""
+  for c in "$HR_PROJ/.claude/hooks/ai-dlc-prepush-refusal.sh" "$HR_PROJ/core/hooks/ai-dlc-prepush-refusal.sh"; do
+    [ -f "$c" ] && { lib="$c"; break; }
+  done
+  if [ -z "$lib" ] || ! [ -r "$lib" ] || ! . "$lib" 2>/dev/null || ! declare -F ai_dlc_prepush_refused >/dev/null; then
+    HR_REF_WHY="the refusal-record parser ai-dlc-prepush-refusal.sh is missing or unreadable under $HR_PROJ/.claude/hooks/ and $HR_PROJ/core/hooks/"
+    return 3
+  fi
+  ai_dlc_prepush_refused "$HR_PROJ"; c=$?
+  HR_REF_STATE="${AI_DLC_PREPUSH_STATE:-}"
+  case "$c" in
+    0) return 0 ;;
+    1) return 1 ;;
+  esac
+  HR_REF_WHY="the pre-push refusal record ${AI_DLC_PREPUSH_RECORD:-under the git common dir} or HEAD is unreadable"
+  return 3
 }
 
 hr_commit() {
@@ -127,12 +156,18 @@ hr_finish() {
     return 1
   fi
   if ! hr_push_ok; then
+    # A HOOK REFUSAL IS NOT ENVIRONMENTAL. While the record says the pre-push hook refused HEAD, the waiver is refused
+    # and `blocked` is named. An unreadable record or helper leaves the waiver as it was.
+    if [ -n "$reason" ] && hr_refused; then
+      hr_refuse "--unpublished $reason names an environmental cause, but the pre-push hook refused this commit (its record reads $HR_REF_STATE for HEAD). Nothing was touched. Run handoff-run.sh blocked."
+      return 1
+    fi
     if [ -z "$reason" ]; then
       hr_refuse "the push has not landed: $HR_PUSH_WHY. Nothing was touched. Take exactly one:"
       echo "  - re-run the push: git push -u origin HEAD  (foreground, timeout 600000), then handoff-run.sh finish" >&2
       echo "  - the push failed for no remote configured, offline, or a protected branch, and for nothing else:" >&2
       echo "    handoff-run.sh finish --unpublished <no-remote|offline|protected>" >&2
-      echo "  - the pre-push hook ended pre-push: BLOCKED. (or pre-push: REFUSED. twice): handoff-run.sh blocked" >&2
+      echo "  - the push exited non-zero: handoff-run.sh blocked (it reads the pre-push hook's refusal record)" >&2
       return 1
     fi
   fi
@@ -150,7 +185,19 @@ hr_finish() {
 }
 
 hr_blocked() {
+  local x
   [ "$#" -eq 0 ] || { hr_refuse "usage: handoff-run.sh blocked"; return 2; }
+  hr_git_ready || return $?
+  hr_refused; x=$?
+  case "$x" in
+    0) ;;
+    3) hr_refuse "$HR_REF_WHY; nothing was touched."; return 3 ;;
+    *) case "$HR_REF_STATE" in
+         REFUSED1) hr_refuse "the pre-push hook refused HEAD once (REFUSED): a unit made no progress and was killed. Nothing was touched. Push once more: git push -u origin HEAD  (foreground, timeout 600000); if it exits non-zero, run handoff-run.sh blocked again." ;;
+         *) hr_refuse "the pre-push hook did not refuse HEAD (its record has $([ "$HR_REF_STATE" = GREEN ] && echo 'a newest GREEN line' || echo 'no line') for it), so the push failed for another reason. Nothing was touched. Re-push: git push -u origin HEAD  (foreground, timeout 600000); or, for no remote configured, offline, or a protected branch, and for nothing else: handoff-run.sh finish --unpublished <no-remote|offline|protected>." ;;
+       esac
+       return 1 ;;
+  esac
   { mkdir -p "$HR_LOG" && touch "$HR_LOG/pipeline-paused.flag"; } \
     || { hr_refuse "could not touch $HR_LOG/pipeline-paused.flag."; return 3; }
   hr_say "blocked: pause flag set; the entry marker stays and .driver/handoff is untouched, so steps 4 and 5 stay undone for the next session."

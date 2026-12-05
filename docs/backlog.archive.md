@@ -52443,3 +52443,31 @@ Provenance: batch 282, consumer filing PC-S325-PARTITION-WILDCARD-KEY-UNDISPATCH
 
 verify: sh bash core/fixtures/gate-transition/run.sh >/dev/null 2>&1
 
+## BL-1301 — a handoff whose push the pre-push hook refused can never end: the Stop guard keeps demanding the push
+
+**DEFECT.** Filed 2026-12-05 (batch 282, cluster BLOCKED), from a consumer report, `PC-S325-HANDOFF-GUARD-NO-BLOCKED-BRANCH`. Owner: `core/hooks/ai-dlc-continue.sh` (Check 0, the handoff guard), `core/scripts/handoff-run.sh` (`blocked`, `finish --unpublished`), `core/git-hooks/pre-push`, `core/skills/ai-dlc/steps/handoff.md` step 3.
+
+Goal: a handoff whose push the pre-push hook refused ends at its own prescribed stop. One done condition: with the hook's refusal recorded for HEAD, the commit landed and the teammates swept, the Stop guard allows the Stop; with no refusal recorded for HEAD it blocks as before.
+
+Defect: when the consumer's pre-push hook refuses the handoff push, `steps/handoff.md` step 3 prescribes `handoff-run.sh blocked` and a stop, with steps 4 and 5 left undone and the entry marker kept for the next session. `blocked` only set the pause flag, and the guard had no branch for that state: it read "marker present, push not landed" and blocked every Stop with "step 3's push has NOT landed", whose fallback names only no remote, offline and a protected branch. The pause flag re-armed the guard's sticky record rather than releasing it, so the session could neither stop nor follow its own procedure: pushing again is the retry step 3 forbids, and finishing steps 4 and 5 clears the marker the successor needs.
+
+Why the evidence comes from the hook and not from the transcript: in graph's s325 lead transcript both push tool_results (`is_error:true`, 16039 bytes each with their toolUseResult) contain `pre-push: BLOCKED` 0 times, against a `s325` control of 44 in the same text, because the harness kept the head of the output and the hook's verdict is its last line. A guard or a lead keyed on that line would not have seen the case that motivated this entry. The hook therefore records its own verdict.
+
+Fix: the consumer pre-push hook appends `<epoch> <GREEN|BLOCKED|REFUSED> <HEAD>` to `ai-dlc-prepush-refusals` in the absolute git common dir on every exit, the kind taken from its exit code, newest 20 kept; its exit code and stdout are unchanged. One parser, `core/hooks/ai-dlc-prepush-refusal.sh`, decides "the hook refused HEAD": the newest line for HEAD is BLOCKED, or the newest two are REFUSED; a newer GREEN cancels a refusal. `handoff-run.sh blocked` sets the pause flag only when that holds, and otherwise touches nothing and names the remedy (one REFUSED: push once more; no refusal: re-push or the environmental fallback); `finish --unpublished` refuses while it holds. The guard waives the push, resume, driver and marker arms when the push has not landed and the hook refused HEAD; the commit, teammate and in-flight arms still bind, and once they are satisfied it allows the Stop and logs a `HANDOFF_GUARD_ALLOWED_BLOCKED` row, without a completion stamp. `steps/handoff.md` step 3, `_gate-procedures.md` "Auto-handoff evaluation" step 3, the hook's BLOCKED text, the guard's push text and the advisor gate's `--no-verify` denial route every non-zero push to `handoff-run.sh blocked` and no longer tell the lead to touch the pause flag or to judge the hook's last line.
+
+Work list:
+
+1. Consumer pre-push hook: record its verdict for HEAD in the common git dir on every exit, exit code and stdout unchanged.
+2. One parser for "the hook refused HEAD", sourced by the guard and by `handoff-run.sh`.
+3. `handoff-run.sh blocked` refuses without a recorded refusal and names the remedy; `finish --unpublished` refuses while one is recorded.
+4. Check 0: a terminal blocked shape that allows the Stop once the commit, teammate and in-flight arms are satisfied.
+5. Step and hook prose: every non-zero handoff push runs `handoff-run.sh blocked`; the pause flag is never touched by hand on this path.
+6. Fixture arms in `handoff-run`, `handoff-completion-assertion` and the fixture that drives the consumer hook to a red exit.
+
+Step: n/a
+
+Provenance: batch 282, cluster BLOCKED; id allocated by lead ai-dlc-70.
+
+**LANDED (v0.1332.0).** Batch 282, cluster BLOCKED, lead ai-dlc-70. The consumer pre-push hook records its verdict for HEAD; `handoff-run.sh blocked` pauses only on a recorded refusal and names the remedy otherwise; the Stop guard allows a blocked handoff to end once its commit and teammate sweep are recorded; step 3, the auto-handoff copy, the hook's BLOCKED text and the advisor gate's denial route every non-zero push to `blocked`.
+
+verify: manual

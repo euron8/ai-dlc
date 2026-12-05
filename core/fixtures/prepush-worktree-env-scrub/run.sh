@@ -239,8 +239,26 @@ run_subject() { # run_subject <slug> <hook-source> <fixture-dir> <label>
     ok "$label: the real repository is untouched — HEAD $(cut -c1-8 < "$WORK/$slug-pristine/head.before") still at subject '$(cat "$WORK/$slug-pristine/subj.after")'"
   fi
 
+  # A3. The consumer hook's refusal record (BL-1301) lands in the COMMON git dir, never the linked worktree's private
+  # one: exactly one `<epoch> <kind> <worktree HEAD>` line, its kind the one the hook's exit code names (0 GREEN,
+  # 2 REFUSED, any other BLOCKED). The distribution's own runner writes no such record and is not asserted.
+  if [ "$slug" = "$CONSUMER_SLUG" ]; then
+    local sb="$WORK/$slug-pristine" hrc kind got
+    hrc="$(cat "$sb/hook.rc" 2>/dev/null)"
+    case "$hrc" in 0) kind=GREEN ;; 2) kind=REFUSED ;; *) kind=BLOCKED ;; esac
+    got="$(awk -v h="$(cat "$sb/head.after" 2>/dev/null)" 'NF == 3 && $1 ~ /^[0-9]+$/ && $3 == h { print $2; next } { print "BAD:" $0 }' \
+      "$sb/main/.git/ai-dlc-prepush-refusals" 2>/dev/null | tr '\n' ' ')"
+    if [ -s "$sb/head.after" ] && [ "$got" = "$kind " ] && [ ! -e "$sb/main/.git/worktrees/wt/ai-dlc-prepush-refusals" ]; then
+      ok "$label: the push from the linked worktree (exit $hrc) records one $kind line for its HEAD in the COMMON git dir, none in the worktree's own"
+    else
+      bad "$label: after the exit-$hrc push from the linked worktree the common-dir record reads '${got:-<none>}' (want '$kind ') and the worktree's private record is $([ -e "$sb/main/.git/worktrees/wt/ai-dlc-prepush-refusals" ] && echo present || echo absent)"
+    fi
+  fi
+
   exercised=$((exercised + 1))
 }
+# The consumer's hook: core/git-hooks/pre-push here (s2), the installed .githooks/pre-push on a consumer (s1).
+if [ -f "$SUBJ_PATH_2" ]; then CONSUMER_SLUG=s2; else CONSUMER_SLUG=s1; fi
 
 if [ -f "$SUBJ_PATH_1" ]; then
   echo "HERMETIC-CONSUMED .githooks/pre-push"

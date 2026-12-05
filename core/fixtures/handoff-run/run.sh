@@ -17,7 +17,10 @@
 #      push arm with a HANDOFF_GUARD_BLOCK row, so the allow is the guard's and not a guard that never ran.
 #   W6 finish --unpublished: a reason outside the three is exit 2, a dirty tree is exit 1 (the commit test runs
 #      first, and --unpublished waives only the push test), a committed tree ahead of its upstream is exit 0.
-#   W7 blocked: pause flag set, marker kept, no driver signal.
+#   W7 blocked reads the pre-push hook's refusal record in the git common dir: no record, one REFUSED for HEAD, a GREEN
+#      after HEAD's BLOCKED, or a BLOCKED for another sha is exit 1 touching nothing; a BLOCKED for HEAD or two REFUSED
+#      for HEAD sets the pause flag, keeps the marker, no driver signal. finish --unpublished under a BLOCKED line for
+#      HEAD is exit 1 naming blocked; the same tree with no record finishes.
 #   W8 finish pushed but dirty, W9 finish with no remote and dirty: exit 1, marker kept, no pause flag, no driver signal.
 # No assertion reads a clock, a sleep or a count that moves with load.
 set -uo pipefail
@@ -291,16 +294,110 @@ if [ "$RC" = 0 ] && grep -qF '(offline)' "$T/hr.out" && [ -f "$W6/_bmad-output/p
   ok "W6: --unpublished offline with step 2 landed and the branch ahead is exit 0, names the reason and finishes"
 else bad "W6: --unpublished offline with step 2 landed (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
 
-# --- W7: blocked; the in-process side of the cli-blocked cell is the assertion's run -------------------------
+# --- W7: blocked reads the pre-push hook's refusal record; the in-process side of cli-blocked is W7b's run -----
+# One world, built once: the record parser installed where a consumer holds it (.claude/hooks/, committed, so the tree
+# stays clean), pushed, then one commit ahead with the entry marker up. Each state is a copy with its own record,
+# seeded in the world's git common dir as the hook writes it (`<epoch> <GREEN|BLOCKED|REFUSED> <sha>`, write order).
+# Every seed carries a line for a sha that is NOT HEAD (the pushed base), so a reader that ignores the sha is seen.
+PRR="$(dirname "$FX_CONT")/ai-dlc-prepush-refusal.sh"
+[ -f "$PRR" ] || { echo "FIXTURE BROKEN: ai-dlc-prepush-refusal.sh not found beside $FX_CONT" >&2; exit 2; }
+echo "handoff-run: refusal-record parser $PRR"
 W7="$(mkworld w7)" || { echo "FIXTURE BROKEN: world w7 not built" >&2; exit 2; }
-marker "$W7"
-eqv cli-blocked "$W7" blocked; _eq=$?
-if [ "$RC" = 0 ] && grep -qF 'REPORT to the operator in ONE line' "$T/hr.out" && [ -f "$W7/_bmad-output/pipeline-paused.flag" ] \
-   && [ -f "$W7/_bmad-output/.handoff-in-progress" ] && [ ! -e "$W7/_bmad-output/.driver/handoff" ]; then
-  ok "W7: blocked sets the pause flag, keeps the marker, leaves the driver signal untouched and prints the operator report"
-else bad "W7: blocked (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
+{ mkdir -p "$W7/.claude/hooks" && cp "$PRR" "$W7/.claude/hooks/ai-dlc-prepush-refusal.sh" && world_commit "$W7" parser >/dev/null \
+  && world_git -C "$W7" push -q 2>/dev/null; } || { echo "FIXTURE BROKEN: W7 parser not committed and pushed" >&2; exit 2; }
+W7B="$(head_of "$W7")"
+echo ahead > "$W7/ahead.txt"; world_commit "$W7" ahead >/dev/null || { echo "FIXTURE BROKEN: W7 ahead commit failed" >&2; exit 2; }
+marker "$W7"; W7H="$(head_of "$W7")"
+{ [ "$W7B" != "$W7H" ] && [ "$(world_git -C "$W7" rev-parse --git-common-dir)" = .git ] && [ -z "$(dirty_outside "$W7")" ] \
+  && [ "$(world_git -C "$W7" rev-list --count '@{u}..HEAD')" = 1 ]; } \
+  || { echo "FIXTURE BROKEN: W7 is not clean, one commit ahead, with its common dir at .git" >&2; exit 2; }
+w7() { # <state> <record line>... -> a copy of W7 at $WORK/w7-<state> carrying exactly those record lines (none: no file)
+  local w="$WORK/w7-$1"; shift
+  cp -R "$W7" "$w" || { echo "FIXTURE BROKEN: W7 copy $w failed" >&2; exit 2; }
+  [ "$#" -eq 0 ] || printf '%s\n' "$@" > "$w/.git/ai-dlc-prepush-refusals"
+}
+untouched() { [ -f "$1/_bmad-output/.handoff-in-progress" ] && [ ! -e "$1/_bmad-output/pipeline-paused.flag" ] && [ ! -e "$1/_bmad-output/.driver/handoff" ]; }
+state() { printf 'marker:%s flag:%s driver:%s' "$([ -f "$1/_bmad-output/.handoff-in-progress" ] && echo y || echo n)" \
+  "$([ -e "$1/_bmad-output/pipeline-paused.flag" ] && echo y || echo n)" "$([ -e "$1/_bmad-output/.driver/handoff" ] && echo y || echo n)"; }
+w7 none
+w7 blk "1764900000 GREEN $W7B" "1764900100 BLOCKED $W7H" "1764900200 GREEN $W7B"
+w7 r1 "1764900000 REFUSED $W7B" "1764900100 REFUSED $W7H"
+w7 r2 "1764900000 REFUSED $W7H" "1764900100 GREEN $W7B" "1764900200 REFUSED $W7H"
+w7 gab "1764900000 BLOCKED $W7H" "1764900100 GREEN $W7H"
+w7 oth "1764900000 BLOCKED $W7B"
+w7 fin "1764900000 GREEN $W7B" "1764900100 BLOCKED $W7H"
+# The parser's two root shapes: under core/hooks/ (the distribution's), and absent from both (exit 3).
+w7 core "1764900000 GREEN $W7B" "1764900100 BLOCKED $W7H"
+{ mkdir -p "$WORK/w7-core/core/hooks" && mv "$WORK/w7-core/.claude/hooks/ai-dlc-prepush-refusal.sh" "$WORK/w7-core/core/hooks/"; } \
+  || { echo "FIXTURE BROKEN: W7 core-layout parser not moved" >&2; exit 2; }
+w7 nolib "1764900000 GREEN $W7B" "1764900100 BLOCKED $W7H"
+rm -f "$WORK/w7-nolib/.claude/hooks/ai-dlc-prepush-refusal.sh"
+
+# W7a: no record at all -> refused, nothing touched, the remedy names a re-push and finish --unpublished.
+hr "$WORK/w7-none" blocked
+if [ "$RC" = 1 ] && grep -qF 'the pre-push hook did not refuse HEAD (its record has no line for it)' "$T/hr.err" \
+   && grep -qF 'finish --unpublished <no-remote|offline|protected>' "$T/hr.err" && untouched "$WORK/w7-none"; then
+  ok "W7a: blocked with no refusal record is exit 1 naming the re-push and finish --unpublished, and touches nothing"
+else bad "W7a: blocked with no record (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-none")"; fi
+
+# W7b: the newest line for HEAD is BLOCKED (a GREEN for another sha after it) -> the pause flag, the report.
+eqv cli-blocked "$WORK/w7-blk" blocked; _eq=$?
+if [ "$RC" = 0 ] && grep -qF 'REPORT to the operator in ONE line' "$T/hr.out" && [ -f "$WORK/w7-blk/_bmad-output/pipeline-paused.flag" ] \
+   && [ -f "$WORK/w7-blk/_bmad-output/.handoff-in-progress" ] && [ ! -e "$WORK/w7-blk/_bmad-output/.driver/handoff" ]; then
+  ok "W7b: blocked over a BLOCKED line for HEAD sets the pause flag, keeps the marker, leaves the driver signal untouched and prints the operator report"
+else bad "W7b: blocked over a BLOCKED line for HEAD (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
 if [ "$_eq" = 0 ]; then ok "cli-blocked: the program answers exactly as the in-process call does (stdout, stderr, exit)"
 else bad "cli-blocked: $(twin cli-blocked)"; fi
+
+# W7c: one REFUSED for HEAD (another sha's REFUSED before it) -> refused, push once more.
+hr "$WORK/w7-r1" blocked
+if [ "$RC" = 1 ] && grep -qF 'the pre-push hook refused HEAD once (REFUSED)' "$T/hr.err" && grep -qF 'Push once more' "$T/hr.err" \
+   && untouched "$WORK/w7-r1"; then
+  ok "W7c: blocked over one REFUSED for HEAD (another sha's REFUSED beside it) is exit 1 naming one more push, and touches nothing"
+else bad "W7c: blocked over one REFUSED for HEAD (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-r1")"; fi
+
+# W7d: two REFUSED for HEAD, another sha's GREEN between them -> the pause flag.
+hr "$WORK/w7-r2" blocked
+if [ "$RC" = 0 ] && grep -qF 'blocked: pause flag set' "$T/hr.out" && [ -f "$WORK/w7-r2/_bmad-output/pipeline-paused.flag" ] \
+   && [ -f "$WORK/w7-r2/_bmad-output/.handoff-in-progress" ] && [ ! -e "$WORK/w7-r2/_bmad-output/.driver/handoff" ]; then
+  ok "W7d: blocked over two REFUSED for HEAD (another sha's GREEN between them) sets the pause flag and keeps the marker"
+else bad "W7d: blocked over two REFUSED for HEAD (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-r2")"; fi
+
+# W7e: GREEN for HEAD after its BLOCKED -> the refusal is cancelled.
+hr "$WORK/w7-gab" blocked
+if [ "$RC" = 1 ] && grep -qF 'its record has a newest GREEN line for it' "$T/hr.err" && untouched "$WORK/w7-gab"; then
+  ok "W7e: blocked where a GREEN for HEAD follows its BLOCKED is exit 1 (the refusal is cancelled), and touches nothing"
+else bad "W7e: GREEN after BLOCKED (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-gab")"; fi
+
+# W7f: BLOCKED for another sha only -> not this commit's refusal.
+hr "$WORK/w7-oth" blocked
+if [ "$RC" = 1 ] && grep -qF 'its record has no line for it' "$T/hr.err" && untouched "$WORK/w7-oth"; then
+  ok "W7f: blocked where the only BLOCKED line names another sha is exit 1, and touches nothing"
+else bad "W7f: BLOCKED for another sha (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-oth")"; fi
+
+# W7h: the parser found under core/hooks/ when .claude/hooks/ has none -> a BLOCKED line for HEAD still pauses.
+hr "$WORK/w7-core" blocked
+if [ "$RC" = 0 ] && grep -qF 'blocked: pause flag set' "$T/hr.out" && [ -f "$WORK/w7-core/_bmad-output/pipeline-paused.flag" ]; then
+  ok "W7h: blocked finds the parser under core/hooks/ (none under .claude/hooks/) and pauses over a BLOCKED line for HEAD"
+else bad "W7h: parser under core/hooks/ (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-core")"; fi
+# W7i: no parser in either place -> exit 3 naming it, nothing touched, though the record says BLOCKED for HEAD.
+hr "$WORK/w7-nolib" blocked
+if [ "$RC" = 3 ] && grep -qF 'ai-dlc-prepush-refusal.sh is missing or unreadable' "$T/hr.err" && untouched "$WORK/w7-nolib"; then
+  ok "W7i: blocked with no parser under .claude/hooks/ or core/hooks/ is exit 3 naming ai-dlc-prepush-refusal.sh, and touches nothing"
+else bad "W7i: no parser (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-nolib")"; fi
+
+# W7g: finish --unpublished offline under a BLOCKED line for HEAD -> refused, naming blocked; its twin, the same
+# committed, ahead tree with no record (W7a's, untouched), finishes.
+hr "$WORK/w7-fin" finish --unpublished offline
+if [ "$RC" = 1 ] && grep -qF 'but the pre-push hook refused this commit (its record reads BLOCKED for HEAD)' "$T/hr.err" \
+   && grep -qF 'Run handoff-run.sh blocked' "$T/hr.err" && untouched "$WORK/w7-fin"; then
+  ok "W7g: finish --unpublished offline while the record says the hook refused HEAD is exit 1 naming blocked, and touches nothing"
+else bad "W7g: finish --unpublished under a BLOCKED record (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w7-fin")"; fi
+hr "$WORK/w7-none" finish --unpublished offline
+if [ "$RC" = 0 ] && grep -qF '(offline)' "$T/hr.out" && [ -f "$WORK/w7-none/_bmad-output/.driver/handoff" ] \
+   && [ ! -e "$WORK/w7-none/_bmad-output/.handoff-in-progress" ]; then
+  ok "W7g twin: the same tree with no refusal record finishes under --unpublished offline"
+else bad "W7g twin: finish --unpublished offline with no record (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
 
 # --- W8 and W9: finish on a dirty tree whose push arm is met, copies of W0 (clean, pushed, untouched by bogus) ----
 # W8 pushed but dirty; W9 the same with no remote. Each must refuse on the commit arm and touch nothing, or the
@@ -322,7 +419,7 @@ for _n in 8 9; do
 done
 
 if [ "$(cat "$T/cli-usage.cl.rc")$(cat "$T/cli-refuse.cl.rc")$(cat "$T/cli-blocked.cl.rc")" = "210" ]; then
-  ok "cli cells discriminate: usage, refusal and blocked exit 2, 1 and 0"
+  ok "cli cells discriminate: usage, refusal and blocked over a BLOCKED record for HEAD exit 2, 1 and 0"
 else bad "cli cells do not discriminate: $(cat "$T/cli-usage.cl.rc") $(cat "$T/cli-refuse.cl.rc") $(cat "$T/cli-blocked.cl.rc")"; fi
 
 report_end handoff-run
