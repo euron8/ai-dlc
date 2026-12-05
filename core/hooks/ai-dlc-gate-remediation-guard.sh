@@ -492,7 +492,9 @@ log_event() { # <event> <line>...
 # afterwards overwrites the same stem leaves no second row. That is the same honest floor arm 8
 # declares for the repair record, for the same reason: this hook can prove a dispatch touched
 # the path and cannot prove authorship of the bytes. What it removes is the case BL-176's
-# subject is made of, where nothing at all binds the file to any dispatch.
+# subject is made of, where nothing at all binds the file to any dispatch. A lead write never
+# reaches this ledger; arm 2L records only the lead's subject-file writes, and only in the
+# planning-artifact ledger below.
 #
 # THE THREE EVIDENCE FIELDS, shared with `record_artifact_write` below and built by
 # `record_evidence`. Each is RECORD-ONLY: no reader in this hook keys on it and no allow or
@@ -552,6 +554,15 @@ record_verdict_write() { # $1 file_path -- silent no-op unless this is a verdict
 # deny path behind it, and a failed append changes no outcome -- same posture, and the same
 # silence, as `record_verdict_write` above.
 #
+# A LEAD RE-RENDER. A lead write to a subject file is a sanctioned lead re-render, recorded and
+# accepted. Arm 2L records a lead (no agent_id) Edit, Write or MultiEdit of `specs/s<N>/...` or of a
+# planning-artifacts file outside `s<N>/shards/`, `-repair` records and this ledger, as the same row
+# with `agent_id` "". It is written BEFORE arms 3b..7, so it is an intent a later arm may deny (arm 7
+# guards `planning-artifacts/`); a reader that needs a COMPLETED lead write reads the lead's content-seal
+# row (`content-seal.sh`, actor `session`), which PostToolUse writes only after the write ran. A lead row
+# is never a second distinct writer: every reader that counts writers or attributes a file selects
+# `agent_id != ""`.
+#
 # A SEPARATE FILE, AND THE `kind` FIELD, FOR TWO DIFFERENT READERS. The verdict reader above
 # (BIND_PROG) and `validate-gate-adjudication.sh`'s `dispatch_binding` both take the EARLIEST `ts`
 # of every row in `.verdict-writes.jsonl` as the pre-migration epoch, with no filter on stem, so a
@@ -564,7 +575,8 @@ record_verdict_write() { # $1 file_path -- silent no-op unless this is a verdict
 # PER FILE -- one file under two spellings would split its writers and acquit the overlap.
 #
 # PreToolUse fires BEFORE the write, so a row is an ATTEMPT. The join refuses on an attempted
-# overlap, which is the conservative direction for a check whose subject is two writers.
+# overlap, which is the conservative direction for a check whose subject is two writers. A lead
+# row (arm 2L) is an attempt too, and no reader counts it as a writer.
 # A row is written only for an Edit, Write or MultiEdit the harness validated and passed to
 # PreToolUse; a Bash write (a redirect, `sed -i`, `tee`, a script's open) produces none.
 #
@@ -586,6 +598,11 @@ record_verdict_write() { # $1 file_path -- silent no-op unless this is a verdict
 # The census holds for the sections-document rows below too: `merge-adversarial-shards.sh` selects by
 # shard prefix, the seal readers read only `content-seal` rows, `--subject` mode never selects a path
 # outside its subject set, and `--agent-writes` now lists such a row, which its trailer states.
+# The LEAD rows of arm 2L (`agent_id` "", never under `s<N>/shards/`): `join-remediator-shards.sh`'s
+# window joins, the subject join and `spec_write_check` select `agent_id != ""`, `--check-part`'s
+# citation arm does too, and `--agent-writes` matches a non-empty id; `merge-adversarial-shards.sh`'s
+# shard prefix excludes them; `gate_adjudication.py`'s CARRY-WRITTEN-IN-WINDOW selects a non-empty
+# `agent_id`, and the carried subject's hash still sees the lead's bytes.
 #
 # A SECTIONS ROUND'S DOCUMENT (BL-802). A sections round assembles its sections back into the
 # document the split was cut from, and that document may lie outside the state dir (`docs/...`).
@@ -712,7 +729,7 @@ lpe_lex() { # $1 absolute path -> the same path with `.`, `..` and empty segment
   printf '%s' "${_ll_out:-/}"
 }
 
-hook_pretool_head() {  # arms 0, 1, 1b and 2: parse the payload, record a dispatched agent write, exit
+hook_pretool_head() {  # arms 0, 1, 1b, 2 and 2L: parse the payload, record a dispatched agent write and exit, or record a lead subject-file write
 # --- 0. jq. Everything below parses JSON; without it nothing can be adjudicated.
 if ! command -v jq >/dev/null 2>&1; then
   SESSION_ID=""
@@ -816,6 +833,25 @@ if [ -n "$AGENT_ID" ]; then
   record_artifact_write "$FP"
   exit 0
 fi
+
+# --- 2L. THE LEAD'S SUBJECT-FILE WRITE IS A SANCTIONED LEAD RE-RENDER. Header: "A LEAD RE-RENDER".
+# A lead (no agent_id) Edit, Write or MultiEdit of a spec kernel file (`specs/s<N>/...`) or of a
+# planning-artifacts subject file records the row arm 2 records, `agent_id` "", and falls through to
+# the arms below unchanged: the row is an INTENT, and an arm below may still deny the write. Shard
+# files, `-repair` records and the ledger itself are not subject files. The path list is
+# `record_artifact_write`'s first two subjects in its three spellings, so its gate-part and
+# sections-document arms are never reached from here, and neither is `record_verdict_write`.
+# Every other lead write pays these two `case`s and nothing else.
+case "$TOOL_NAME" in
+  Edit|Write|MultiEdit)
+    case "$FP" in
+      */planning-artifacts/s*/shards/*|*/planning-artifacts/*-repair*|*/planning-artifacts/.artifact-writes.jsonl) ;;
+      "$LOG_DIR"/planning-artifacts/*|"$LOG_DIR"/specs/s[0-9]*/*|*/${STATE_DIR_NAME}/planning-artifacts/*|*/${STATE_DIR_NAME}/specs/s[0-9]*/*|${STATE_DIR_NAME}/planning-artifacts/*|${STATE_DIR_NAME}/specs/s[0-9]*/*)
+        record_artifact_write "$FP" # the lead's row: agent_id ""
+        ;;
+    esac
+    ;;
+esac
 
 }
 grg_config() {  # the guard's globals: set -u, the paths, the ledgers, TIMESTAMP, BIND_PROG; hook_pretool_head reads them

@@ -35,6 +35,9 @@ if [ -z "$JOIN" ] || [ -z "$HOOK" ]; then
   exit 2
 fi
 SRCDIR="$(cd "$(dirname "$JOIN")" && pwd)"
+# The content-seal recorder (PostToolUse), beside the remediation guard in either layout: the lead re-render arms (LW*)
+# drive it in process through seal_drive. Named, never read here: only shard a reads it (run.sh gates it under sg head).
+SEALHOOK="$(dirname "$HOOK")/ai-dlc-content-seal.sh"
 CONV="$SRCDIR/validate-adversarial-convergence.sh"
 [ -f "$CONV" ] || { echo "FIXTURE ERROR: $CONV is not beside the join; it extracts arm H's predicate from there" >&2; exit 2; }
 # Document mode assembles through the sibling splitter; the two ship in one release.
@@ -2220,7 +2223,7 @@ p_speccorrected() { # the exit: an Edit-only Render (line 2), a Correction namin
 p_specuncorrected() { # the twin, one property apart: no Correction line -> rc 2, 2 uncorrected Render lines and 1 Write row; judged with no row on the memlog
   SPEC_GITLEDGER=2 spec_world "$1" "- (decision) a\n- (event) Render p1: $SPEC_PH a\n- (event) Render p2: $SPEC_PH a\n" || return 1
   [ "$RC" -eq 2 ] && has "$JO" "REFUSED: $SW/_bmad-output/specs/s305/x/.memlog.md: 2 uncorrected Render line(s) since its last commit and only 1 Write row(s) of _bmad-output/specs/s305/x/SPEC.md" \
-    && has "$JO" "the lead never renders" && has "$JO" "ESCALATED-COUNT: 0 (1 closed"
+    && has "$JO" "A lead re-render is sanctioned" && has "$JO" "ESCALATED-COUNT: 0 (1 closed"
 }
 # THE STEP'S EXIT (requirements.md / _gate-procedures.md): a first dispatch whose record writes `edit: n/a` and cites
 # no specs path, its Render line with no SPEC.md Write -> the write arm still judges it: rc 2, the uncorrected-Render
@@ -2390,6 +2393,128 @@ p_sjrendercorrectonly() { # a Correction-only exit: committed floor, an Edit-onl
   [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "SPEC-RENDER: DEFERRED -- " \
     && has "$JO" "specs/s9/kernel/.memlog.md: 1 uncorrected Render line(s) since its last commit (" \
     && has "$JO" "and only 0 Write row(s) of _bmad-output/specs/s9/kernel/SPEC.md" && ! has "$JO" "REFUSED"
+}
+# ---- A LEAD RE-RENDER IS SANCTIONED (BL-1293). The lead's writes go through the SHIPPING guard (PreToolUse, no agent_id:
+# arm 2L's intent row, agent_id "") and the SHIPPING content-seal recorder (PostToolUse, no agent_id: a seal row, actor
+# session), the recorder sourcing the seal library staged at <world>/scripts/ai-dlc/ from SRCDIR at run time. Every world
+# below is a SPEC part's agent rendering in the window (its memlog Edit row lies inside [--since, --until], so the
+# render-write arm judges the join at all), and the controls that the lead's guard and seal rows exist are read before
+# the verdict.
+seal_drive() { # <world> <tool> <abs file> <agent_id or ""> <tool_use_id> -> the REAL seal hook, a PostToolUse payload, in process
+  mkdir -p "$1/scripts/ai-dlc" && cp "$SRCDIR/content-seal.sh" "$1/scripts/ai-dlc/content-seal.sh" || return 1
+  jq -nc --arg t "$2" --arg f "$3" --arg a "$4" --arg u "$5" \
+    '{session_id:"t", tool_name:$t, transcript_path:"", tool_use_id:$u, tool_input:{file_path:$f}, tool_response:{}}
+     + (if $a == "" then {} else {agent_id:$a} end)' > "$WORK/seal.payload" || return 1
+  ( CLAUDE_PROJECT_DIR="$1"; export CLAUDE_PROJECT_DIR; set +u +o pipefail
+    fx_inproc "$PWD/core/hooks/ai-dlc-content-seal.sh"; . "$SEALHOOK" || exit 125; acs_main ) < "$WORK/seal.payload" > /dev/null 2>&1
+}
+lead_render() { # <world> <SPEC.md: none | guard (the guard's row, the write denied: no bytes, no seal) | write> <Render line 0|1>
+  local w="$1"
+  case "$2" in
+    guard) drive "$w" Write "$w/$SPECREL" "" ;;
+    write) drive "$w" Write "$w/$SPECREL" ""; printf 'Re-rendered by the lead.\n' >> "$w/$SPECREL" || return 1
+           seal_drive "$w" Write "$w/$SPECREL" "" toolu_LWS || return 1 ;;
+  esac
+  [ "$3" = 1 ] || return 0
+  drive "$w" Edit "$w/$SJMEMLOG" ""
+  printf -- '- (event) Render p2: %s b\n' "$SPEC_PH" >> "$w/$SJMEMLOG" || return 1
+  seal_drive "$w" Edit "$w/$SJMEMLOG" "" toolu_LWM
+}
+lw_rows() { # <world> -> "<lead guard Write rows> <lead seal Write rows> <agent seal rows>" on SPEC.md, then "<lead guard rows> <lead seal rows>" on the memlog
+  jq -rn --arg s "$SPECREL" --arg m "$SJMEMLOG" '[inputs | select(type == "object")] as $a
+    | [([$a[] | select(.kind == "artifact-write" and .agent_id == "" and .path == $s and .tool == "Write")] | length),
+       ([$a[] | select(.kind == "content-seal" and .actor == "session" and .path == $s and .tool == "Write")] | length),
+       ([$a[] | select(.kind == "content-seal" and .actor == "agent" and .path == $s)] | length),
+       ([$a[] | select(.kind == "artifact-write" and .agent_id == "" and .path == $m)] | length),
+       ([$a[] | select(.kind == "content-seal" and .actor == "session" and .path == $m)] | length)]
+    | map(tostring) | join(" ")' "$1/$SJPA/.artifact-writes.jsonl" 2>/dev/null
+}
+LW_BODY="- (decision) a\n- (decision by pm) b\n- (event) Render p1: $SPEC_PH b\n"
+p_lwrerender() { # (i) the agent renders (Write of SPEC.md, Render p1), then the LEAD re-renders (Write of SPEC.md, Render p2)
+  # -> JOINED, 2 Render lines against 2 Write rows, no DEFERRED; the lead's memlog Edit moves no window count (1, the agent's)
+  local w r; w="$(SJ_SPEC_WRITE=1 sj_spec_world "$LW_BODY")" || return 1
+  lead_render "$w" write 1 || return 1
+  r="$(lw_rows "$w")"; LW_CTL="$r"; [ "$r" = "1 1 0 1 1" ] || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" \
+    && has "$JO" "specs/s9/kernel/.memlog.md -- 2 uncorrected Render line(s) since its last commit, 2 Write row(s) of SPEC.md since then; 1 write(s) of the memlog in this window" \
+    && ! has "$JO" "DEFERRED" && ! has "$JO" "REFUSED"
+}
+p_lwnowrite() { # (ii) the same, but the lead's SPEC.md Write was denied: its guard row exists, no bytes and no seal row; Render p2
+  # appended -> DEFERRED, 2 Render lines against 1 Write row (a lead intent row is no render)
+  local w r; w="$(SJ_SPEC_WRITE=1 sj_spec_world "$LW_BODY")" || return 1
+  lead_render "$w" guard 1 || return 1
+  r="$(lw_rows "$w")"; LW_CTL="$r"; [ "$r" = "1 0 0 1 1" ] || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "SPEC-RENDER: DEFERRED -- " \
+    && has "$JO" "specs/s9/kernel/.memlog.md: 2 uncorrected Render line(s) since its last commit and only 1 Write row(s) of $SPECREL" \
+    && has "$JO" "A lead re-render is sanctioned" && ! has "$JO" "REFUSED"
+}
+p_lwnotwrite() { # (vii) the lead EDITS SPEC.md (guard and seal rows, both tool Edit) and WRITES the memlog whole (guard and seal
+  # rows, tool Write, path the memlog), then appends Render p2 -> DEFERRED, 2 against 1: a lead seal row counts only as a Write of SPEC.md
+  local w r; w="$(SJ_SPEC_WRITE=1 sj_spec_world "$LW_BODY")" || return 1
+  drive "$w" Edit "$w/$SPECREL" ""; printf 'Edited by the lead.\n' >> "$w/$SPECREL" || return 1
+  seal_drive "$w" Edit "$w/$SPECREL" "" toolu_LWE || return 1
+  drive "$w" Write "$w/$SJMEMLOG" ""
+  printf -- '- (event) Render p2: %s b\n' "$SPEC_PH" >> "$w/$SJMEMLOG" || return 1
+  seal_drive "$w" Write "$w/$SJMEMLOG" "" toolu_LWW || return 1
+  r="$(lw_rows "$w")"
+  r="$r $(jq -rn --arg s "$SPECREL" --arg m "$SJMEMLOG" '[inputs | select(type == "object")] as $a
+    | [([$a[] | select(.kind == "content-seal" and .actor == "session" and .path == $s and .tool == "Edit")] | length),
+       ([$a[] | select(.kind == "content-seal" and .actor == "session" and .path == $m and .tool == "Write")] | length)]
+    | map(tostring) | join(" ")' "$w/$SJPA/.artifact-writes.jsonl" 2>/dev/null)"
+  LW_CTL="$r"; [ "$r" = "0 0 0 1 1 1 1" ] || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "SPEC-RENDER: DEFERRED -- " \
+    && has "$JO" "specs/s9/kernel/.memlog.md: 2 uncorrected Render line(s) since its last commit and only 1 Write row(s) of $SPECREL" \
+    && ! has "$JO" "REFUSED"
+}
+p_lwdouble() { # (iii) ONE agent Write of SPEC.md, sealed by the real recorder (actor agent), and two Render lines -> DEFERRED,
+  # 2 against 1: the agent's own seal row is not a second Write
+  local w r ag; w="$(SJ_SPEC_WRITE=1 sj_spec_world "${LW_BODY}- (event) Render p2: $SPEC_PH b\n")" || return 1
+  ag="$(jq -r --arg s "$SPECREL" 'select(.kind == "artifact-write" and .path == $s and .tool == "Write") | .agent_id' "$w/$SJPA/.artifact-writes.jsonl")"
+  [ -n "$ag" ] && [ "$(printf '%s\n' "$ag" | grep -c .)" -eq 1 ] || return 1
+  seal_drive "$w" Write "$w/$SPECREL" "$ag" toolu_LWA || return 1
+  r="$(lw_rows "$w")"; LW_CTL="$r"; [ "$r" = "0 0 1 0 0" ] || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "SPEC-RENDER: DEFERRED -- " \
+    && has "$JO" "specs/s9/kernel/.memlog.md: 2 uncorrected Render line(s) since its last commit and only 1 Write row(s) of $SPECREL" \
+    && ! has "$JO" "REFUSED"
+}
+p_lwgap() { # (iv) THE KNOWN GAP, as the join's header documents it: an agent's false Render line (SPEC.md by Edit only, SP12's
+  # shape) and a lead SPEC.md Write with NO lead Render line -> JOINED, 1 Render line against 1 Write row, no DEFERRED
+  local w r; w="$(sj_spec_world "$LW_BODY")" || return 1
+  lead_render "$w" write 0 || return 1
+  r="$(lw_rows "$w")"; LW_CTL="$r"; [ "$r" = "1 1 0 0 0" ] || return 1
+  grep -qF "a lead SPEC.md Write with no lead Render line covers an agent's false Render line" "$1" || return 1
+  run_sjoin "$1" "$w"
+  [ "$RC" -eq 0 ] && [ -f "$(sj_out "$w")" ] && has "$JO" "JOINED:" \
+    && has "$JO" "specs/s9/kernel/.memlog.md -- 1 uncorrected Render line(s) since its last commit, 1 Write row(s) of SPEC.md since then; 1 write(s) of the memlog in this window" \
+    && ! has "$JO" "DEFERRED" && ! has "$JO" "REFUSED"
+}
+p_lwleadrows() { # (v) lead (no agent_id) writes through the real guard: a story file, a shard part, a -repair record, a spec
+  # kernel file, in that order -> exactly 2 rows, both agent_id "": the story and SPEC.md; the shard and the record leave none
+  local w l; w="$(new_world)" || return 1
+  drive "$w" Edit "$w/$REL/$S22" ""
+  drive "$w" Edit "$w/$SLOT/shards/stories-adversarial-p1/01.md" ""
+  drive "$w" Write "$w/$SLOT/stories-repair-p1.md" ""
+  drive "$w" Write "$w/_bmad-output/specs/s305/x/SPEC.md" ""
+  l="$(jq -r '[.kind, (.agent_id | tostring), .path] | join("|")' "$w/_bmad-output/planning-artifacts/.artifact-writes.jsonl" 2>/dev/null | tr '\n' ' ')"
+  LW_CTL="$l"
+  [ "$l" = "artifact-write||$REL/$S22 artifact-write||_bmad-output/specs/s305/x/SPEC.md " ]
+}
+p_lwcheckpart() { # (vi) --check-part on a part citing story 2.1 whose ONLY ledger row is the lead's -> rc 2, the citation
+  # refusal; the ALLOW twin, the same part once AG1's row on it exists -> rc 0, CHECK-PART:
+  local w p n; w="$(new_world)" || return 1; p="$w/$SLOT/shards/stories-repair-p1/01.md"
+  part "$w" 01 2.1; stamp "$w"
+  drive "$w" Edit "$w/$REL/$S21" ""
+  n="$(jq -r 'select(.kind == "artifact-write" and .agent_id == "") | .path' "$w/$SJPA/.artifact-writes.jsonl" 2>/dev/null | grep -c .)" || n=0
+  [ "$n" -eq 1 ] && [ "$(grep -c . "$w/$SJPA/.artifact-writes.jsonl")" -eq 1 ] || return 1
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && has "$JO" "01.md cites " && has "$JO" "story-2.1-positions-on-demand.md on an edit: line, and no row of the write ledger" || return 1
+  drive "$w" Edit "$w/$REL/$S21" "$AG1"
+  AI_DLC_PROJECT_ROOT="$w" bash "$1" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART:" && ! has "$JO" "no row of the write ledger"
 }
 p_sjspecnone() { # the SPEC part's memlog does not exist -> JOINED, SKIP naming that it does not exist
   local w; w="$(sj_spec_world "-")" || return 1

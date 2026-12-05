@@ -55,12 +55,14 @@ set -u
 INPUT=$(cat)
 
 # Fork-free pre-filter: the payload must name a path that could be sealed at all -- a shard file, a
-# joined `-repair` record, or a gate part. `-repair` is admitted so that the serial remediator's Edit
+# joined `-repair` record, a gate part, or a spec kernel file (`/specs/`: SPEC.md and `.memlog.md`, so a
+# lead re-render leaves a seal row). `-repair` is admitted so that the serial remediator's Edit
 # append to a sealed joined record leaves a seal row; without it that append is refused. Everything else -- the overwhelming majority of
 # writes -- leaves here before any jq. A token this lets through that `seal_sealed` then rejects
 # costs one jq and writes nothing; a sealed path this drops would lose its row, so it is a superset.
 case "$INPUT" in
   *'/shards/'*|*'gate-adjudication/'*|*'-repair'*) ;;
+  *'/specs/'*) ;;
   *) exit 0 ;;
 esac
 command -v jq >/dev/null 2>&1 || exit 0

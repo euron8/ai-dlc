@@ -61,8 +61,10 @@
 # The --plan-file run writes `cross.brief` (the CROSS NOTE; no deliverable, no `lane.cmd`) and prints the lane join's `--artifact`,
 # `--pass` and `--artifact-path`.
 # Loadable: the body is grb_main, behind a column-0 BASH_SOURCE guard, so sourcing defines functions and runs nothing.
-# PARTY REPAIR SEAT CHECK (--round repair --artifact <step>-party, or --axis subject --pass party): before any brief or out dir is
-#   written it runs the sibling join's `--seat-round <step> --sprint <N>`. Exit 3, nothing written, when a sharded seat of that step
+# PARTY REPAIR SEAT CHECK (--round repair --artifact <artifact>-party, or --axis subject --pass party): before any brief or out dir
+#   is written it runs the sibling join's `--seat-round <step> --sprint <N>`, <step> the word on the `seat-complete:` line of each
+#   seat file the --findings-dir tokens cite (the party round's --step) that names a `<step>-*.md` seat file, else the
+#   --artifact minus `-party`. Exit 3, nothing written, when a sharded seat of that step
 #   has no role-bound spawn-ledger row (or the round's rows disagree on K): stderr carries the join's REFUSED lines, each naming the
 #   seat file, its role and shard and the ledger it was looked up in. The remedy is to re-dispatch those seats as role-bound Agent
 #   spawns, then run this again. A step with no sharded seat file, a legacy or undatable round, a missing jq, an older join with
@@ -119,7 +121,7 @@
 # The sentences below are single-sourced: each repair brief that carries one calls the function, never a copy.
 # grb_render_clause <spec dir> <pass> <closing verb>: the SPEC render rule, closing BEFORE that verb's call.
 grb_render_clause() {
-  GRB_RC="Render before you mark: a finding whose fix lies in \`$1/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$1/.memlog.md\`, never by an Edit to SPEC.md. When \`$1/.memlog.md\` carries a \`(decision)\` entry after its last \`(event) Render\` line (yours or an earlier dispatch's), re-derive \`$1/SPEC.md\` WHOLE from \`$1/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $2: re-derived from memlog through <last decision>\` to \`$1/.memlog.md\`, both BEFORE your $3; the lead dispatches no render agent and does not re-render after you. A Render is one whole-file write of \`$1/SPEC.md\` with the Write tool, by the dispatch that appends the Render line, made after walking every \`(decision)\` since the last true Render against the whole file; reading \`$1/SPEC.md\` is allowed, a Render line whose dispatch made no Write of \`$1/SPEC.md\` is a Hand-edit, a Bash write onto \`$1/SPEC.md\` (redirect, \`cp\`, a script) is a Hand-edit, and when a finding, or a \`SPEC-RENDER: DEFERRED\` line, names a Render line, whether or not a \`(decision)\` follows it, you append \`- (event) Correction $2: line <n> \"<false Render line>\" was a Hand-edit\` to \`$1/.memlog.md\` (\`<n>\` is the memlog's whole-file line number, frontmatter included), walk every \`(decision)\` since the last true Render, Write \`$1/SPEC.md\` whole, and append \`- (event) Render $2-render: re-derived from memlog through <last decision>\`, a pass label not already in \`$1/.memlog.md\`, all before your $3."
+  GRB_RC="Render before you mark: a finding whose fix lies in \`$1/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$1/.memlog.md\`, never by an Edit to SPEC.md. When \`$1/.memlog.md\` carries a \`(decision)\` entry after its last \`(event) Render\` line (yours or an earlier dispatch's), re-derive \`$1/SPEC.md\` WHOLE from \`$1/.memlog.md\` under the bmad-spec instructions, then append \`- (event) Render $2: re-derived from memlog through <last decision>\` to \`$1/.memlog.md\`, both BEFORE your $3; the lead dispatches no render agent; a lead re-render is its own whole-file Write of \`$1/SPEC.md\` plus its own Render line. A Render is one whole-file write of \`$1/SPEC.md\` with the Write tool, by the writer that appends the Render line, made after walking every \`(decision)\` since the last true Render against the whole file; reading \`$1/SPEC.md\` is allowed, a Render line whose writer made no Write of \`$1/SPEC.md\` is a Hand-edit, a Bash write onto \`$1/SPEC.md\` (redirect, \`cp\`, a script) is a Hand-edit, and when a finding, or a \`SPEC-RENDER: DEFERRED\` line, names a Render line, whether or not a \`(decision)\` follows it, you append \`- (event) Correction $2: line <n> \"<false Render line>\" was a Hand-edit\` to \`$1/.memlog.md\` (\`<n>\` is the memlog's whole-file line number, frontmatter included), walk every \`(decision)\` since the last true Render, Write \`$1/SPEC.md\` whole, and append \`- (event) Render $2-render: re-derived from memlog through <last decision>\`, a pass label not already in \`$1/.memlog.md\`, all before your $3."
 }
 # grb_step_of <shard dir>: the <step> word `wait-for-deliverable.sh --mark` derives for a remediator part (its term 5):
 # the directory's name without `-repair-p<M>` or `-repair`; any other name is the caller's word, kept as spelled.
@@ -222,19 +224,41 @@ grb_rad_check() {
 # the one the shard dir sits in (`<state>/planning-artifacts/s<N>/shards/<dir>`); a shard dir of another shape, an older
 # join with no --seat-round, or a join that gives no verdict (any exit but 0 or 2) leaves the generator as it was, the
 # last with a NOTE on stderr. The join's SKIP lines are relayed on stderr.
+# The <step> it checks is the party round's own step word (grb_party's --step), read by the join's own seat_marked (last
+# non-blank line, no CR, outside an open fence) from each seat file the repair's --findings-dir tokens cite (`[<dir>/]<seat
+# file>#<id>`, the directory stripped as the join strips it), and kept only when a `<step>-*.md` seat file exists; the
+# argument (the --artifact minus `-party`) is used only when no cited seat file yields one. An artifact is not its round's
+# step word (`stories` is `stories-test-strategy`, `coe` is `carry-over-evaluation`), and a marker's word need not name a
+# seat file (`stories-party` over `stories-*` seats).
 grb_seat_round_check() {
-  local sr_st="$1" sr_sp="$SPRINT" sr_state sr_js sr_t="" sr_out sr_rc sr_ln
+  local sr_st="$1" sr_sp="$SPRINT" sr_state sr_js sr_t="" sr_out sr_rc sr_ln sr_f sr_k sr_cited=""
   case "$SDIR" in */planning-artifacts/s[0-9]*/shards/*) sr_state="${SDIR%%/planning-artifacts/s[0-9]*}" ;; *) return 0 ;; esac
   sr_state="$(cd "$sr_state" 2>/dev/null && pwd)" || return 0
   sr_js="$(dirname "${BASH_SOURCE[0]:-$0}")/join-remediator-shards.sh"
   [ -f "$sr_js" ] || return 0
   IFS= read -r -d '' sr_t < "$sr_js" || true
   [[ "$sr_t" == *"--seat-round) "* ]] || return 0
+  for sr_f in "$FIND"/*.txt; do
+    [ -f "$sr_f" ] || continue
+    while read -r sr_k _; do
+      case "$sr_k" in *.md#*) sr_k="${sr_k%%#*}" ;; *) continue ;; esac
+      sr_k="${sr_k##*/}"; [ -n "$sr_k" ] || continue
+      [ -f "$sr_state/party-mode/s$SPRINT/$sr_k" ] || continue
+      case "
+$sr_cited
+" in *"
+$sr_k
+"*) ;; *) sr_cited="${sr_cited:+$sr_cited
+}$sr_k" ;; esac
+    done < "$sr_f"
+  done
   if [[ "$sr_t" == *$'\n'"join_main() {"* ]]; then
-    sr_out="$( ( export AI_DLC_STATE_DIR="$sr_state"; set --; . "$sr_js" && join_main --seat-round "$sr_st" --sprint "$sr_sp" ) 2>&1 )"; sr_rc=$?
+    sr_out="$( ( export AI_DLC_STATE_DIR="$sr_state"; set --; . "$sr_js" || exit 1; grb_seat_round_join ) 2>&1 )"; sr_rc=$?
   else
     sr_out="$(AI_DLC_STATE_DIR="$sr_state" bash "$sr_js" --seat-round "$sr_st" --sprint "$sr_sp" 2>&1)"; sr_rc=$?
   fi
+  sr_ln="${sr_out%%$'\n'*}"
+  case "$sr_ln" in "SEAT-STEPS: "*) sr_st="${sr_ln#SEAT-STEPS: }"; sr_out="${sr_out#"$sr_ln"}" ;; esac
   case "$sr_rc" in
     0) while IFS= read -r sr_ln; do case "$sr_ln" in "SEAT-ROWS: SKIP"*) echo "NOTE: $sr_ln" >&2 ;; esac; done <<SRGEOF
 $sr_out
@@ -247,6 +271,32 @@ SRGEOF
     *) echo "NOTE: gen-round-briefs: join-remediator-shards.sh --seat-round ${sr_st} gave no verdict (exit ${sr_rc}), so the round's seat records were not checked; the join still checks them." >&2 ;;
   esac
   return 0
+}
+# grb_seat_round_join: inside grb_seat_round_check's subshell, the join sourced. Prints `SEAT-STEPS: <steps>` first, then
+# runs join_main --seat-round once per step (the last in this subshell, any earlier in its own); exit 2 on a refusal.
+grb_seat_round_join() {
+  local sj_f sj_w sj_steps="" sj_rc=0 sj_r
+  while IFS= read -r sj_f; do
+    [ -n "$sj_f" ] || continue
+    sj_w="$(seat_marked "$sr_state/party-mode/s$sr_sp/$sj_f")" || continue
+    case "$sj_w" in ''|-*|*[!a-z0-9-]*) continue ;; esac
+    case " $sj_steps " in *" $sj_w "*) continue ;; esac
+    set -- "$sr_state/party-mode/s$sr_sp/$sj_w"-*.md
+    [ -f "$1" ] || continue
+    sj_steps="${sj_steps:+$sj_steps }$sj_w"
+  done <<SRCEOF
+$sr_cited
+SRCEOF
+  set -- ${sj_steps:-$sr_st}
+  echo "SEAT-STEPS: $*"
+  while [ "$#" -gt 1 ]; do
+    ( join_main --seat-round "$1" --sprint "$sr_sp" ); sj_r=$?
+    [ "$sj_r" != 2 ] || exit 2
+    [ "$sj_r" = 0 ] || sj_rc="$sj_r"
+    shift
+  done
+  [ "$sj_rc" = 0 ] || { ( join_main --seat-round "$1" --sprint "$sr_sp" ); sj_r=$?; [ "$sj_r" != 2 ] || exit 2; exit "$sj_rc"; }
+  join_main --seat-round "$1" --sprint "$sr_sp"
 }
 grb_party() {
   case "$AXIS" in files|sections|subject) ;; *) grb_die "--round party needs --axis files, sections or subject" ;; esac
@@ -437,7 +487,7 @@ else
 fi
 [ -n "$ART" ] && [ -n "$SDIR" ] && [ -n "$OUTD" ] || grb_die "--artifact, --shard-dir and --out-dir are required"
 if [ "$KIND" = rep ]; then
-  if [ "$AXIS" = subject ]; then [ "$PASS" != party ] || grb_seat_round_check "$ART"
+  if [ "$AXIS" = subject ]; then [ "$PASS" != party ] || grb_seat_round_check "${ART%-party}"
   else case "$ART" in ?*-party) grb_seat_round_check "${ART%-party}" ;; esac
   fi
 fi

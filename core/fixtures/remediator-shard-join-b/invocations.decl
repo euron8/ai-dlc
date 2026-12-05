@@ -15,4 +15,4 @@
 24 inproc:core/scripts/serial-remediation-worklist.sh
 3 core/scripts/content-seal.sh
 2 core/scripts/gen-round-briefs.sh
-4 inproc:core/scripts/gen-round-briefs.sh
+13 inproc:core/scripts/gen-round-briefs.sh

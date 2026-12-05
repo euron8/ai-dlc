@@ -9,7 +9,8 @@
 # (`<state>/planning-artifacts/.artifact-writes.jsonl`, rows `kind: "artifact-write"`), and it
 # REFUSES when any file under the artifact was written by more than one distinct `agent_id`
 # inside the repair window. Only then does it concatenate the shard repair records into the one
-# record every existing reader globs for.
+# record every existing reader globs for. A LEAD write to a subject file is a sanctioned lead
+# re-render: the guard records it as a row with `agent_id` "", which no arm here counts as a writer.
 #
 # USAGE
 #   join-remediator-shards.sh --sprint <N> --artifact <name> --pass <M> \
@@ -142,6 +143,8 @@
 # cites no file at all is accepted (an all-escalated shard is legitimate). The ledger rows
 # are PreToolUse attempts, not completed writes, so an attempted overlap refuses -- the
 # conservative direction. Writes made through Bash reach no Edit matcher and no ledger row.
+# The lead's rows (`agent_id` "") are selected by no writer, owner, overlap or citation arm, so a
+# lead's write is neither a second writer nor a citation's evidence.
 # The slot is wide on purpose, so ANY other dispatched agent writing in it inside the window is
 # an uncited file and a refusal: the window must be the repair window alone.
 #
@@ -332,6 +335,10 @@
 #     a write to the file itself is a write to out-of-scope text (the assembler would refuse it
 #     too, as a moved document; this says which file and who). A subject file with NO part in
 #     the split -- unchanged since the base -- written in the window is refused the same way.
+#     Both read dispatched rows only: a lead write to a subject file is a SANCTIONED LEAD
+#     RE-RENDER, recorded (`agent_id` "") and sealed, never a refusal and never a distinct writer;
+#     the SPEC render-write arm (`spec_write_check`) reads the lead's SPEC.md Write from its
+#     content-seal row (actor `session`), not from that guard row, and counts it as a render.
 #   - The manifest the split recorded must be the sprint's subject manifest, and `--base`, when
 #     given, must equal its base: the base is read, never re-chosen.
 #   - ASSEMBLY (`partition-subject.sh --assemble`) runs after every refusal has cleared and
@@ -1779,16 +1786,21 @@ spec_render_check() {
     SPEC_LINE="SPEC-RENDER: ${m} -- rendered through its last decision (line ${r})"
   fi
 }
-# THE RENDER IS A WRITE (BL-1292). A Render is one whole-file Write of `SPEC.md` by the dispatch that appends the
-# Render line; a Render line whose dispatch made no Write of `SPEC.md` is a Hand-edit. The stale check above cannot
+# THE RENDER IS A WRITE (BL-1292). A Render is one whole-file Write of `SPEC.md` by the dispatch, or the lead, that
+# appends the Render line; a Render line whose writer made no Write of `SPEC.md` is a Hand-edit. A LEAD RE-RENDER is
+# sanctioned (BL-1293): the lead's whole-file Write of `SPEC.md` is sealed (`content-seal.sh`, actor `session`) and
+# counts in D like a dispatch's. The stale check above cannot
 # see a false Render line placed after the last decision; this join can, against the write ledger:
 #   J = phrased Render lines (spec_render_scan's grammar) appended to the memlog SINCE ITS LAST COMMIT: the lines past
 #       the committed memlog's BODY (the text below its `---` frontmatter, whose `updated:` a memlog append rewrites),
 #       which must be a byte prefix of the working body; less every such line a later
 #       `(event) Correction <pass>: line <n> ...` names (n a whole-file line number above the floor and itself a
 #       phrased Render line), and only when a phrased Render line follows that Correction;
-#   D = `tool: "Write"` artifact-write rows on that spec's `SPEC.md` (any agent), ts at or after the AUTHOR time of
-#       the memlog's last commit (every row when the memlog was never committed), with no upper bound, as J has none;
+#   D = `tool: "Write"` artifact-write rows on that spec's `SPEC.md` (any agent; `agent_id` non-empty), plus the
+#       lead's `tool: "Write"` content-seal rows on it (actor `session`; a seal row is PostToolUse, so a write an arm
+#       of the guard denied has none; an agent's own seal row is not counted, so one agent Write counts once), ts at
+#       or after the AUTHOR time of the memlog's last commit (every row when the memlog was never committed), with no
+#       upper bound, as J has none;
 #   fired iff J > D: a Render line no Write accounts for. A JOIN also requires that its window wrote the memlog (a row
 #       on it in [--since, --until]); the record modes judge the whole span since the floor.
 # THE FLOOR IS THE PER-ROUND COMMIT. A line the memlog's last commit holds belongs to a closed round and is never
@@ -1813,10 +1825,12 @@ spec_render_check() {
 # KNOWN GAPS (false negatives), stated: an Edit then a byte-identical Write of SPEC.md reads as a Write (no program
 #   compares the bytes with the memlog; graph s321:99); one Write covering several Render lines (graph s322:54/:57)
 #   is caught only while the span's Render lines outnumber its Write rows, so a second Write anywhere in the span
-#   covers one; a JOIN whose window no dispatch wrote the memlog in (a Render line the lead appended leaves no row)
-#   is not judged there, only by the record modes; a handoff commit taking the memlog mid-round moves the floor;
+#   covers one; a JOIN whose window no dispatch wrote the memlog in (a Render line the lead appended leaves a guard
+#   row and, on completion, a seal row, neither of which `nw` counts) is not judged there, only by the record modes; a handoff commit taking the memlog mid-round moves the floor;
 #   an amend of the floor commit that adds memlog lines written after earlier Write rows keeps the old author time,
-#   so those Writes pad D; a Correction naming any above-floor Render line discounts one, whichever line is false.
+#   so those Writes pad D; a Correction naming any above-floor Render line discounts one, whichever line is false;
+#   a lead SPEC.md Write with no lead Render line covers an agent's false Render line (D counts Write rows, not
+#   writer-and-Render pairs). `nw` counts dispatched writes of the memlog only: a lead memlog write moves no window.
 # FALSE-POSITIVE SET AND ITS NARROWING. The window-only form (D over [--since, --until]) fires on every honest lane
 #   join after a rendered subject part, so D is counted from the floor. A key on "the last tagged line is a Render"
 #   fires on an honest `(event) Hand-edit` after an earlier true Render, so the key is the count. A key on all of the
@@ -1824,8 +1838,9 @@ spec_render_check() {
 #   fires on one dispatch's two true Renders with two Writes (graph s322:27/:29, :69/:71), so D counts Write rows.
 #   The set, from the reference consumer's s319-s325 per-dispatch Write/Edit tally (figures in BL-1292), is
 #   enumerated: graph s322:39, s321:61 and s325:84, Render lines where no SPEC text was owed. Shapes it can take: a
-#   whole-file Write the ledger holds no row for (the lead session's own writes; a Bash or python rewrite of SPEC.md
-#   reaches no Edit matcher), and a dispatch whose rows straddle a commit of the memlog.
+#   whole-file Write the ledger holds no row for (a Bash or python rewrite of SPEC.md reaches no Edit matcher; a lead
+#   Write seals since BL-1293, so the lead's own re-render no longer fires), and a dispatch whose rows straddle a
+#   commit of the memlog. A lead re-render's false-positive set over graph s319-s325 is not yet enumerated (BL-1293).
 # spec_write_check <memlog abs> <memlog in the ledger's spelling> <window since or ""> <until or ""> -> SPEC_WLINE.
 # NEVER CALLED INSIDE $( ): it refuses in the record modes.
 spec_write_check() {
@@ -1868,10 +1883,13 @@ spec_write_check() {
     END { for (y in cut) if (lr > cut[y]) c++; print n - c }' "$m")" \
     || { refuse "${m}: the memlog could not be read; no render-write verdict"; return 0; }
   q="$(jq -rn --arg f "$fl" --arg u "$wu" --arg ws "$ws" --arg ml "$ml" --arg sl "$sl" '
-    [inputs | select(type == "object") | select(.kind == "artifact-write")
+    [inputs | select(type == "object")] as $all
+    | [$all[] | select(.kind == "artifact-write")
      | select((.agent_id // "") != "") | select((.ts | type) == "string")
      | select($f == "" or .ts >= $f)] as $r
-    | ([$r[] | select(.path == $sl and .tool == "Write")] | length) as $d
+    | ([$all[] | select(.kind == "content-seal" and .actor == "session" and .tool == "Write" and .path == $sl)
+        | select((.ts | type) == "string") | select($f == "" or .ts >= $f)] | length) as $lw
+    | (([$r[] | select(.path == $sl and .tool == "Write")] | length) + $lw) as $d
     | ([$r[] | select(.path == $ml) | select($ws == "" or .ts >= $ws) | select($u == "" or .ts <= $u)] | length) as $w
     | "\($d) \($w)"' "$LEDGER" 2>/dev/null)" \
     || { SPEC_WLINE="SPEC-RENDER: SKIP write -- the write ledger ${LEDGER} does not parse as JSON lines"; return 0; }
@@ -1880,9 +1898,9 @@ spec_write_check() {
     SPEC_WLINE="SPEC-RENDER: ${m} -- ${j} uncorrected Render line(s) since its last commit${fl:+ (${fl})}, ${dw} Write row(s) of SPEC.md since then; ${nw} write(s) of the memlog${ws:+ in this window}"
     return 0
   fi
-  # One remedy for both tiers. The lead's own writes carry no ledger row, so a Render line the lead appended reads as
-  # one no Write accounts for: the lead never renders, the remediator does.
-  q="a Render line whose dispatch made no Write of SPEC.md is a Hand-edit. A remediator dispatched as a repair-single corrects it: append '- (event) Correction <pass>: line <n> \"<false Render line>\" was a Hand-edit', walk every (decision) since the last true Render, Write SPEC.md whole, then append '- (event) Render <new pass label>: ${SPEC_RENDER_PHRASE} <last decision>'. If the lead appended the line, the lead never renders: dispatch that remediator"
+  # One remedy for both tiers. A lead re-render (a whole-file Write of SPEC.md by the lead, sealed actor `session`)
+  # counts as a Write, so a Render line no Write accounts for is one whose writer, lead or dispatch, made none.
+  q="a Render line whose writer made no Write of SPEC.md is a Hand-edit. A lead re-render is sanctioned: Write SPEC.md whole with the Write tool, then append the Render line. Otherwise correct it (a remediator dispatched as a repair-single, or the lead): append '- (event) Correction <pass>: line <n> \"<false Render line>\" was a Hand-edit', walk every (decision) since the last true Render, Write SPEC.md whole, then append '- (event) Render <new pass label>: ${SPEC_RENDER_PHRASE} <last decision>'"
   if [ "${SPEC_DEFER:-0}" = 1 ]; then
     SPEC_WLINE="SPEC-RENDER: DEFERRED -- ${m}: ${j} uncorrected Render line(s) since its last commit${fl:+ (${fl})} and only ${dw} Write row(s) of ${sl} since then: ${q}; --sources/--escalations refuse an unwritten Render"
   else
@@ -2425,7 +2443,7 @@ if [ "$PARTMODE" = 1 ]; then
   else
     _cpt="$(part_cites "$CHKPART")"
     if [ -n "$_cpt" ]; then
-      if _cpl="$(jq -rn '[inputs | select(type == "object") | select(.kind == "artifact-write") | select((.path | type) == "string") | .path] | unique | .[]' "$LEDGER" 2>/dev/null)"; then
+      if _cpl="$(jq -rn '[inputs | select(type == "object") | select(.kind == "artifact-write") | select((.agent_id // "") != "") | select((.path | type) == "string") | .path] | unique | .[]' "$LEDGER" 2>/dev/null)"; then
         # The coverage join's rule (equal, or the token a `/`-suffix of the path), and its mirror (the
         # path a `/`-suffix of the token), so a spelling the join converts first is never refused here.
         _cpu="$({ printf '%s\n' "$_cpl" | sed '/^$/d; s/^/W\t/'; printf '%s\n' "$_cpt" | sed '/^$/d; s/^/C\t/'; } | awk -F'\t' '
