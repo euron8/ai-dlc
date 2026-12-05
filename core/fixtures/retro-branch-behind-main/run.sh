@@ -1462,7 +1462,8 @@ fi
 # verdict). Each world is a clone of a bare origin whose pre-push hook is a STUB at a relative
 # core.hooksPath: it appends the producer's line `<epoch> <KIND> <HEAD sha>` to
 # `<git common dir>/ai-dlc-prepush-refusals` (or writes nothing), prints its own marker and NO
-# verdict line, and exits with the producer's code for that kind. retro-close.sh runs as a copy
+# verdict line, and exits with the producer's code for that kind. retro-close.sh runs as a copy at
+# $P5/eng/core/scripts/retro-close.sh, one FXCELL cell per start (cells.decl)
 # (`blocked` after `git push -u origin HEAD`; `finish` driving its own push) with the parser copied
 # into the world's .claude/hooks/ and AI_DLC_PROJECT_ROOT naming the world, so the pause flag the
 # Stop guard reads is <world>/_bmad-output/pipeline-paused.flag.
@@ -1493,8 +1494,8 @@ if [ $((_pd + _rp)) -eq 0 ] || [ -z "$PARSER" ] || [ "$_sib_ok" = 0 ]; then
     "the worlds blk ref memo green noline nofile noparser fin are not asserted" 7
 else
 echo "  resolved parser: $PARSER"
-P5="$WORK/p5"; T5="$P5/tools"; mkdir -p "$T5"
-cp "$RETRO_CLOSE" "$T5/rc5.sh" || { echo "FIXTURE ERROR: part 5 could not copy retro-close.sh" >&2; exit 2; }
+P5="$WORK/p5"; T5="$P5/eng/core/scripts"; mkdir -p "$T5"
+cp "$RETRO_CLOSE" "$T5/retro-close.sh" || { echo "FIXTURE ERROR: part 5 could not copy retro-close.sh" >&2; exit 2; }
 for _s in snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budget.sh validate-snapshot-conservation.sh validate-held-stories.sh; do
   cp "$TOOLS/$_s" "$T5/$_s" || { echo "FIXTURE ERROR: part 5 could not copy $_s" >&2; exit 2; }
 done
@@ -1553,16 +1554,18 @@ push5() {
   [ "$r" = 0 ] && r=0 || r=nz
   printf 'push[%s%s%s%s]' "$m" "$f" "$v" "$r"
 }
-# run5 <world> <args...>: the copy of retro-close.sh, root = the world; output to <world>.<n>.out -> rc
+# run5 <cell id> <world> <args...>: the copy of retro-close.sh at $P5/eng/core/scripts (a dir holding no
+# root marker, beside its sibling copies), root = the world, tagged FXCELL=<cell id> (a cells.decl cli row);
+# output to <world>.out -> rc
 run5() {
-  local w="$1"; shift
-  ( cd "$P5" && AI_DLC_PROJECT_ROOT="$P5/$w/clone" PATH="$FARM5" bash "$T5/rc5.sh" "$@" ) > "$P5/$w.out" 2>&1
+  local id="$1" w="$2"; shift 2
+  ( cd "$P5" && AI_DLC_PROJECT_ROOT="$P5/$w/clone" PATH="$FARM5" FXCELL="$id" bash "$T5/retro-close.sh" "$@" ) > "$P5/$w.out" 2>&1
 }
 flag5() { [ -f "$P5/$1/clone/_bmad-output/pipeline-paused.flag" ] && printf y || printf n; }
 PUSHOK='push[110nz]'
 
 # (a) BLOCKED
-_pa="$(push5 blk)"; run5 blk blocked; _ra=$?
+_pa="$(push5 blk)"; run5 p5-blk blk blocked; _ra=$?
 if [ "$_pa" = "$PUSHOK" ] && [ "$_ra" = 0 ] && [ "$(flag5 blk)" = y ] \
    && grep -q "^PUSH: HARD_BLOCK push refused by the pre-push hook (its record's newest line for HEAD reads BLOCKED); pause flag set at $P5/blk/clone/_bmad-output/pipeline-paused.flag" "$P5/blk.out" \
    && grep -q '^REPORT to the operator in ONE line' "$P5/blk.out"; then
@@ -1572,7 +1575,7 @@ else
 fi
 
 # (c) then (b): one REFUSED -> REPUSH and nothing paused; the re-push REFUSED again -> pause.
-_pc="$(push5 ref)"; run5 ref blocked; _rc=$?; cp "$P5/ref.out" "$P5/ref.1.out"; _fc="$(flag5 ref)"
+_pc="$(push5 ref)"; run5 p5-ref-once ref blocked; _rc=$?; cp "$P5/ref.out" "$P5/ref.1.out"; _fc="$(flag5 ref)"
 _seen="$(cat "$P5/ref/clone/.git/ai-dlc-retro-repush" 2>/dev/null)"; _last="$(tail -1 "$P5/ref/clone/.git/ai-dlc-prepush-refusals" 2>/dev/null)"
 if [ "$_pc" = "$PUSHOK" ] && [ "$_rc" = 4 ] && [ "$_fc" = n ] && grep -q '^PUSH: REPUSH the pre-push hook refused HEAD once' "$P5/ref.1.out" \
    && ! grep -q 'HARD_BLOCK' "$P5/ref.1.out" && [ -n "$_last" ] && [ "$_seen" = "$_last" ]; then
@@ -1584,7 +1587,7 @@ fi
 # record's newest line is still the one REPUSH answered. A copy of `ref` at that state, origin unreachable.
 cp -R "$P5/ref" "$P5/memo" && git -C "$P5/memo/clone" remote set-url origin "file://$P5/none.git" \
   || { echo "FIXTURE ERROR: part 5 world memo failed" >&2; exit 2; }
-_pm="$(push5 memo)"; run5 memo blocked; _rm=$?
+_pm="$(push5 memo)"; run5 p5-memo memo blocked; _rm=$?
 _nm="$(grep -c . "$P5/memo/clone/.git/ai-dlc-prepush-refusals")" || _nm=0
 case "$_pm" in push\[0?0nz\]) _pmk=y ;; *) _pmk=n ;; esac
 if [ "$_pmk" = y ] && [ "$_nm" = 1 ] && [ "$_rm" = 6 ] && [ "$(flag5 memo)" = y ] \
@@ -1593,7 +1596,7 @@ if [ "$_pmk" = y ] && [ "$_nm" = 1 ] && [ "$_rm" = 6 ] && [ "$(flag5 memo)" = y 
 else
   bad "part 5 (c2) repush memo: push $_pm (want the stub not run), $_nm record line(s), rc $_rm, flag $(flag5 memo): $(head -c 600 "$P5/memo.out" | tr '\n' ' ')"
 fi
-_pb="$(push5 ref)"; run5 ref blocked; _rb=$?
+_pb="$(push5 ref)"; run5 p5-ref-twice ref blocked; _rb=$?
 _nref="$(grep -c " REFUSED $(git -C "$P5/ref/clone" rev-parse HEAD)\$" "$P5/ref/clone/.git/ai-dlc-prepush-refusals")" || _nref=0
 if [ "$_pb" = "$PUSHOK" ] && [ "$_rb" = 0 ] && [ "$(flag5 ref)" = y ] && [ "$_nref" = 2 ] \
    && grep -q "^PUSH: HARD_BLOCK push refused by the pre-push hook (its record's newest two lines for HEAD read REFUSED)" "$P5/ref.out"; then
@@ -1605,7 +1608,7 @@ fi
 # (d) no verdict: GREEN with the remote rejecting, a record with no line for HEAD, no record file.
 _d=""
 for w in green noline nofile; do
-  _p="$(push5 "$w")"; run5 "$w" blocked; _r=$?
+  _p="$(push5 "$w")"; run5 "p5-$w" "$w" blocked; _r=$?
   _rec="$(cd "$P5/$w/clone/.git" && pwd -P)/ai-dlc-prepush-refusals"
   case "$w" in
     green)  _want="the newest line for HEAD in $_rec is GREEN" ;;
@@ -1624,7 +1627,7 @@ else
 fi
 
 # (e) the parser absent: the BLOCKED line is not read, and the run still pauses as no-verdict.
-_pe="$(push5 noparser)"; run5 noparser blocked; _re=$?
+_pe="$(push5 noparser)"; run5 p5-noparser noparser blocked; _re=$?
 if [ "$_pe" = "$PUSHOK" ] && [ "$_re" = 6 ] && [ "$(flag5 noparser)" = y ] \
    && grep -q '^PUSH: HARD_BLOCK push failed and the pre-push hook recorded no refusal (no verdict recorded for HEAD: the refusal-record parser ai-dlc-prepush-refusal.sh is missing' "$P5/noparser.out"; then
   ok "part 5 (e): with the parser not installed the record is unread, and blocked pauses with exit 6 naming the missing parser"
@@ -1634,8 +1637,8 @@ fi
 
 # (f) finish end to end: its own push REFUSED -> REPUSH, nothing paused; the re-run commits nothing,
 # pushes the same HEAD, and the second REFUSED on that sha pauses with exit 5.
-run5 fin finish 7 42; _rf1=$?; cp "$P5/fin.out" "$P5/fin.1.out"; _ff1="$(flag5 fin)"; _hf1="$(git -C "$P5/fin/clone" rev-parse HEAD)"
-run5 fin finish 7 42; _rf2=$?; _hf2="$(git -C "$P5/fin/clone" rev-parse HEAD)"
+run5 p5-fin-first fin finish 7 42; _rf1=$?; cp "$P5/fin.out" "$P5/fin.1.out"; _ff1="$(flag5 fin)"; _hf1="$(git -C "$P5/fin/clone" rev-parse HEAD)"
+run5 p5-fin-rerun fin finish 7 42; _rf2=$?; _hf2="$(git -C "$P5/fin/clone" rev-parse HEAD)"
 _nf="$(grep -c " REFUSED $_hf2\$" "$P5/fin/clone/.git/ai-dlc-prepush-refusals")" || _nf=0
 _vf="$(cat "$P5/fin.1.out" "$P5/fin.out" | grep -cE 'pre-push: (GREEN|BLOCKED|REFUSED|PASS)')" || _vf=0
 _mf="$(cat "$P5/fin.1.out" "$P5/fin.out" | grep -c 'stub-prepush: ran')" || _mf=0

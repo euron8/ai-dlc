@@ -283,10 +283,10 @@ fi
 # declared with a key. `multi-adopted` is the shape that makes the token parse POSITIONAL: read
 # with the old `${detail#replaces_with=}` + equality guard it yields `env_key=retire_anchor=<...>`
 # and instructs the operator to write that string into settings.json as an environment key.
-build_rec() { # build_rec <dir>
+build_rec() { # build_rec -> stages the reconcile copy at $RECD
   # The `.md` siblings travel too: preclassify reads `setup-sites.md` beside itself, and a missing
   # manifest is a refusal (a broken install), not an empty set.
-  mkdir -p "$1" && cp "$REC"/*.sh "$REC"/*.md "$1"/ || return 1
+  mkdir -p "$RECD" && cp "$REC"/*.sh "$REC"/*.md "$RECD"/ || return 1
   # THE STUB CARRIES THE REAL SCRIPT'S `ADJ_` DECLARATIONS, COPIED. See the derivation above for
   # why they are copied rather than written out here.
   #
@@ -304,7 +304,7 @@ build_rec() { # build_rec <dir>
   # `replaces_with=`/`retire_anchor=`, so an act branch that emits the sequence without stripping
   # it leaves both later tokens unmatched, lands in the no-key/no-anchor arm and prescribes
   # `--stamp retire` -- which deletes the whole override file when core superseded ONE anchor.
-  cat > "$1/layer-drift.sh" <<STUB
+  cat > "$RECD/layer-drift.sh" <<STUB
 #!/usr/bin/env bash
 ${ADJ_DECLS}
 printf 'OVERRIDE-SUPERSEDED\t${OVR}\tsteps/w.md\treplaces_with=AI_DLC_ONE_KEY :: core 0.1.0 provides what this entry was written to work around.\n'
@@ -320,7 +320,7 @@ printf 'OVERRIDE-SUPERSEDED\t${OVR_H}\tsteps/w.md\treplaces_with=AI_DLC_ONE_KEY 
 printf 'HARD-OVERRIDE-DRIFT-SECTION\t${OVR_HA}\tsteps/w.md\tthe shadowed section moved upstream\n'
 printf 'OVERRIDE-SUPERSEDED\t${OVR_HA}\tsteps/w.md\tretire_anchor=${ANCHOR} :: core 0.1.0 ADOPTED what this entry says under that anchor.\n'
 STUB
-  chmod +x "$1/layer-drift.sh"
+  chmod +x "$RECD/layer-drift.sh"
 }
 
 # ONE apply.sh run per reconcile directory. Every question asked of a directory (rows, notes,
@@ -328,7 +328,7 @@ STUB
 # beside the directory and each entry is a filter over it. The cache lives INSIDE the directory it
 # describes, so the run is read from its own directory.
 run_rec() { # run_rec <rec-dir> -> that directory's apply.sh stdout
-  [ -f "$1/.run.out" ] || bash "$1/apply.sh" "$W/dist" HEAD "$W/cons" HEAD 2>/dev/null > "$1/.run.out"
+  [ -f "$1/.run.out" ] || FXCELL=worklist-rows bash "$1/apply.sh" "$W/dist" HEAD "$W/cons" HEAD 2>/dev/null > "$1/.run.out"
   cat "$1/.run.out"
 }
 # Rows for ONE entry, one per line, TAB-separated as apply.sh prints them.
@@ -344,9 +344,12 @@ notes_for() { # notes_for <rec-dir> <entry>
 }
 
 echo "HERMETIC-CONSUMED $REC/apply.sh"
-build_rec "$W/rec" || { bad "FIXTURE BROKEN — could not stage reconcile/"; echo; echo "apply-worklist-rows: FIXTURE BROKEN" >&2; exit 2; }
+# The staged copy keeps the subject's repo-relative path, so the invocation judge matches its start to the apply.sh
+# row; its own engine dir holds no .git, .claude or core/skills/ai-dlc marker.
+RECD="$W/eng-rec/core/skills/ai-dlc-update/reconcile"
+build_rec || { bad "FIXTURE BROKEN — could not stage reconcile/"; echo; echo "apply-worklist-rows: FIXTURE BROKEN" >&2; exit 2; }
 
-ROWS="$(retire_rows "$W/rec")"
+ROWS="$(retire_rows "$RECD")"
 N_ROWS="$(printf '%s\n' "$ROWS" | grep -c . || true)"
 
 # --- SANITY: the harness produced rows at all ----------------------------------------------
@@ -393,7 +396,7 @@ esac
 # throws away the anchors core did NOT supersede, and every section they shadowed silently
 # reverts to core. This is the one row in the file whose failure direction is destroying consumer
 # text, so it is asserted on the RENDERED row rather than on the token layer-drift emits.
-M_ROWS="$(rows_for "$W/rec" "$OVR_M")"
+M_ROWS="$(rows_for "$RECD" "$OVR_M")"
 M_LAST="$(last_detail "$M_ROWS")"
 case "$M_LAST" in
   *"remove the anchor"*"$ANCHOR"*) ok "a multi-anchor supersession's LAST step narrows shadows: and names the anchor" ;;
@@ -410,7 +413,7 @@ esac
 # `${detail#replaces_with=}` + "equals the whole detail" guard, that yields
 # `env_key=retire_anchor=steps/w.md#4a. Close-Out Sweep` and renders a 1/2 ATOMIC row telling the
 # operator to write that string into settings.json "env" as a key. There is no such key.
-A_ROWS="$(rows_for "$W/rec" "$OVR_A")"
+A_ROWS="$(rows_for "$RECD" "$OVR_A")"
 if [ "$(printf '%s\n' "$A_ROWS" | grep -c 'ATOMIC' || true)" -eq 0 ]; then
   ok "an env-less supersession renders NO ATOMIC sequence — there is no key to write, so there is no order to enforce"
 else
@@ -436,9 +439,9 @@ subsumed_for() { # subsumed_for <rec-dir> <entry>
 # BOTH DIRECTIONS IN ONE ARM, because suppression that cannot be turned off is an exemption:
 # the three rows above carry no token and must still produce their retire rows, which the
 # assertions above already require. This one requires the fourth to produce none.
-ADJ_ROWS="$(rows_for "$W/rec" "$OVR_J")"
+ADJ_ROWS="$(rows_for "$RECD" "$OVR_J")"
 ADJ_N="$(printf '%s\n' "$ADJ_ROWS" | grep -c . || true)"
-ADJ_NOTE="$(notes_for "$W/rec" "$OVR_J")"
+ADJ_NOTE="$(notes_for "$RECD" "$OVR_J")"
 if [ "$ADJ_N" -eq 0 ] && [ "$ADJ_NOTE" -ge 1 ]; then
   ok "a KEEP verdict ('$ADJ_KEEP') emits a NOTE and NO retire steps"
 else
@@ -460,7 +463,7 @@ fi
 # asserted here is which rows reach the operator for which verdict.
 assert_seq() { # assert_seq <subject> <expected-last-action-substring> <label>
   local rows n first last
-  rows="$(rows_for "$W/rec" "$1")"
+  rows="$(rows_for "$RECD" "$1")"
   n="$(printf '%s\n' "$rows" | grep -c . || true)"
   last="$(last_detail "$rows")"
   first="$(printf '%s\n' "$rows" | awk -F'\t' 'NF>=4 {print $4; exit}')"
@@ -491,7 +494,7 @@ assert_seq "$OVR_JR" "remove the anchor \`$ANCHOR\`" "a '$V_ACT1' verdict on a M
 # --- ASSERTION 7: the act branch CITES the verdict as the authorization ------------------------
 # Asserted on the `$V_ACT2` subject alone, deliberately: `--stamp retire` contains the string
 # `$V_ACT1`, so that subject cannot tell a citation from the action's own name.
-case "$(last_detail "$(rows_for "$W/rec" "$OVR_KC")")" in
+case "$(last_detail "$(rows_for "$RECD" "$OVR_KC")")" in
   *"$V_ACT2"*) ok "  and the row NAMES the recorded verdict — the operator can see the steps are the decision being carried out, not the pull ignoring it" ;;
   *)           bad "  the emitted sequence never mentions the verdict that authorized it, so it is indistinguishable from a pull that never read the register" ;;
 esac
@@ -505,7 +508,7 @@ esac
 # `--stamp retire` — which deletes the whole override file, including the anchors core did NOT
 # supersede. This failure cannot exist while the branch always suppresses, so it arrives WITH the
 # fix and nothing before now could have caught it.
-AR_ROWS="$(rows_for "$W/rec" "$OVR_AR")"
+AR_ROWS="$(rows_for "$RECD" "$OVR_AR")"
 if [ "$(printf '%s\n' "$AR_ROWS" | grep -c 'ATOMIC' || true)" -eq 0 ]; then
   ok "an adjudicated env-LESS supersession renders NO ATOMIC sequence — the token did not parse as an environment key"
 else
@@ -523,7 +526,7 @@ esac
 # the verdict alone. Asserting the two row sets DIFFER is the one arm here that cannot be
 # satisfied by any implementation reading the token's presence, whatever it spells its branch,
 # and it is checked against the seeds actually built rather than assumed.
-if [ "$ADJ_N" -eq 0 ] && [ "$(printf '%s\n' "$(rows_for "$W/rec" "$OVR_JR")" | grep -c . || true)" -eq 2 ]; then
+if [ "$ADJ_N" -eq 0 ] && [ "$(printf '%s\n' "$(rows_for "$RECD" "$OVR_JR")" | grep -c . || true)" -eq 2 ]; then
   ok "two rows identical but for the verdict produce DIFFERENT row sets (0 steps vs 2) — the branch reads the verdict, not the token's presence"
 else
   bad "two rows identical but for the verdict produced the SAME outcome — apply.sh is matching the token's presence, so the recorded verdict changes nothing (PC-S307)"
@@ -532,7 +535,7 @@ fi
 # --- ASSERTION 10: the un-adjudicated baseline acquires no NOTE --------------------------------
 # The mirror of assertion 5. A branch that emits its NOTE outside the token arm tells the operator
 # a verdict was recorded for a subject the register has never seen.
-BASE_NOTES=$(( $(notes_for "$W/rec" "$OVR") + $(notes_for "$W/rec" "$OVR_M") + $(notes_for "$W/rec" "$OVR_A") ))
+BASE_NOTES=$(( $(notes_for "$RECD" "$OVR") + $(notes_for "$RECD" "$OVR_M") + $(notes_for "$RECD" "$OVR_A") ))
 if [ "$BASE_NOTES" -eq 0 ]; then
   ok "the three token-LESS subjects acquire no override-adjudicated NOTE — the note is a property of the row, not of the run"
 else
@@ -547,10 +550,10 @@ fi
 #   - deleting "Same commit as the row(s) above." took the ATOMIC ordering instruction with it,
 #     and that order is a safety property (SKILL.md:1131-1137), so arm 11 requires an atomicity
 #     instruction to still be present while arm 12 requires it to stop saying "above".
-H_ROWS="$(rows_for "$W/rec" "$OVR_H")"
+H_ROWS="$(rows_for "$RECD" "$OVR_H")"
 H_LAST="$(last_detail "$H_ROWS")"
 
-if [ "$(subsumed_for "$W/rec" "$OVR_H")" -ge 1 ]; then
+if [ "$(subsumed_for "$RECD" "$OVR_H")" -ge 1 ]; then
   ok "9  a drift-hard AND superseded entry gets an override-readopt-subsumed NOTE — the reason the readopt is futile reaches the OPERATOR, not just the source comment"
 else
   bad "9  no override-readopt-subsumed NOTE for $OVR_H: the readopt row and the retire sequence are printed for one path with nothing marking the first as subsumed (PC-S331)"
@@ -576,7 +579,7 @@ esac
 # 9-12 and destroy live work: `retire_anchor=` leaves the entry on disk, so its readopt is how the
 # sections core did NOT supersede get the moved text. An exemption needs a probe proving it does
 # not cover the arm's own subject.
-if [ "$(subsumed_for "$W/rec" "$OVR_HA")" -eq 0 ]; then
+if [ "$(subsumed_for "$RECD" "$OVR_HA")" -eq 0 ]; then
   ok "13 a drift-hard entry superseded by retire_anchor= is NOT marked subsumed — the entry survives the anchor drop, so its readopt is real work"
 else
   bad "13 $OVR_HA was marked subsumed, but retire_anchor= drops ONE anchor and leaves the file: the readopt is how its remaining shadowed sections get the moved text"

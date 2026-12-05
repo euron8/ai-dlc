@@ -1,0 +1,7 @@
+# scripts/fixture-copystart-allowlist.txt -- the DOWN-ONLY allowlist of arm CP in scripts/validate-fixture-inprocess.sh:
+# copies of a declared subject that no program starts. Rows `<fixture>/<file>: <copy command as written>` TAB `<reason>`;
+# field 1 is matched with whitespace runs collapsed, never by line number. A row no copy site matches FAILs (stale); a
+# row absent at origin/main FAILs (M4). A copy that is started is never a row: relocate it.
+apply-worklist-rows/run.sh: cp "$CJ_A" "$CJ/apply.info.sh"	a mutant copy of apply.sh read only by the worklist awk (cj_expect), never started
+apply-worklist-rows/run.sh: cp "$CJ_A" "$CJ/apply.var.sh"	a mutant copy of apply.sh read only by the worklist awk (cj_expect), never started
+readset-skip/slot-world.sh: cp "$R/core/scripts/derive-fixture-readsets.sh" "$W/deriver.in.sh"	a staging copy: run_a restores it to a path ending in core/scripts/derive-fixture-readsets.sh before the start

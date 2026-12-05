@@ -8,5 +8,6 @@
 0 core/scripts/validate-mandatory-rules.sh
 # Re-measured for BL-993 from one counted seed-verdict-store.sh run: receipt-bl993.sh and its eight starts (the receipt, four Step 1 runs, two record-block runs, one gh-stub start in the norecord cell), +8.
 # BL-915: receipt-bl990.sh and its run.sh call are gone (its carry cell's exact PR-head sha is now part 2's =head token), -7; receipt-bl993.sh's norecord cell is gone (part 2's repointed-ghfail world is the same input), -2: 109, from one counted seed-verdict-store.sh run.
-0 core/scripts/retro-close.sh
+# COPYSTART: part 5 starts retro-close.sh from a suffix-path engine copy, so its 10 e2e cells are counted; set from scripts/seed-verdict-store.sh's J3 line on the COPYSTART combined tree.
+10 core/scripts/retro-close.sh
 0 core/scripts/retro-open.sh

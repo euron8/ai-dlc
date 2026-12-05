@@ -1,3 +1,4 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
+# COPYSTART: subject path rows set from scripts/seed-verdict-store.sh's J3 lines on the COPYSTART combined tree (the copies now end in the subject's repo path).
 8 *
-0 core/skills/ai-dlc-update/reconcile/apply.sh
+1 core/skills/ai-dlc-update/reconcile/apply.sh

@@ -262,7 +262,7 @@ fi
 # marker must stay and keep blocking the suite. Clearing it in a trap would have looked
 # correct and defeated the whole guard. Drive the same withheld path assertion 0's
 # manifest-unreadable case uses: no core/scripts/ in THEIRS means zero validators.
-RECON2="$WORK/recon2"
+RECON2="$WORK/eng-recon2/core/skills/ai-dlc-update/reconcile" # the copy keeps the subject's repo-relative path
 mkdir -p "$RECON2" || exit 2
 cp "$(dirname "$APPLY")"/* "$RECON2/" 2>/dev/null || { echo "FIXTURE ERROR: could not copy reconcile/" >&2; exit 2; }
 printf '# no core_manifest block here\n' > "$RECON2/setup-sites.md"
@@ -505,7 +505,7 @@ esac
 # remedy must name the version skew, not "present and readable". The old preclassify is synthesised
 # from this one: the function deleted and the status-checked block deleted, leaving the shim line --
 # which is exactly the assignment a pre-R1 preclassify.sh carried.
-OLDPD="$SS/old-pre"; mkdir -p "$OLDPD" && cp "$(dirname "$APPLY")"/* "$OLDPD/" 2>/dev/null
+OLDPD="$SS/eng-old-pre/core/skills/ai-dlc-update/reconcile"; mkdir -p "$OLDPD" && cp "$(dirname "$APPLY")"/* "$OLDPD/" 2>/dev/null
 awk '/^setup_sited_paths\(\) \{/ {s=1} s && /^\}/ {s=0; next} s {next}
      /^if _pc_ssp="\$\(setup_sited_paths\)"; then$/ {f=1} f && /^fi$/ {f=0; next} f {next} {print}' \
   "$(dirname "$APPLY")/preclassify.sh" > "$OLDPD/preclassify.sh"

@@ -1,0 +1,15 @@
+# retro-branch-behind-main's starts of retro-close.sh: part 5's run5, each a start of the copy at
+# $P5/eng/core/scripts/retro-close.sh tagged FXCELL=<id>, the id named for its world and call site. Every other part
+# and receipt-bl997.sh runs retro-close.sh's text with a `set --` line prepended, written to another file name,
+# which is no start of the subject's path. The cells are e2e: retro-close.sh carries no source guard, and each
+# cell decides from a refusal record a real push into the world's own origin wrote.
+e2e core/scripts/retro-close.sh p5-blk why=blocked after a BLOCKED push reads the hook's refusal record in a git world and sets the pause flag
+e2e core/scripts/retro-close.sh p5-ref-once why=blocked after one REFUSED push answers REPUSH and records the answered line in the world
+e2e core/scripts/retro-close.sh p5-memo why=blocked after a re-push that never reached the hook reads the record REPUSH already answered
+e2e core/scripts/retro-close.sh p5-ref-twice why=blocked after a second REFUSED push on one sha pauses
+e2e core/scripts/retro-close.sh p5-green why=blocked after a GREEN record behind a remote rejection pauses as no verdict
+e2e core/scripts/retro-close.sh p5-noline why=blocked over a record holding no line for HEAD pauses as no verdict
+e2e core/scripts/retro-close.sh p5-nofile why=blocked over an absent record pauses as no verdict
+e2e core/scripts/retro-close.sh p5-noparser why=blocked with the refusal-record parser not installed pauses naming it
+e2e core/scripts/retro-close.sh p5-fin-first why=finish commits the terminal snapshot through its sibling programs and drives its own refused push
+e2e core/scripts/retro-close.sh p5-fin-rerun why=finish re-run on the committed snapshot pushes the same HEAD and pauses on the second REFUSED

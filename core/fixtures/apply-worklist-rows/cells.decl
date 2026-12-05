@@ -1,0 +1,3 @@
+# apply-worklist-rows' start of core/skills/ai-dlc-update/reconcile/apply.sh: one run over the staged reconcile copy (run_rec,
+# cached in .run.out), whose stdout every row and note assertion filters. The copy sits under its repo-relative path.
+cli core/skills/ai-dlc-update/reconcile/apply.sh worklist-rows

@@ -203,7 +203,7 @@ fi
 # at theirs in EITHER sense, and the machinery pair is the worse one to overstate, because the
 # next pull reads `skill_commit` as a suppression ref. Drive the same manifest-unreadable path
 # `apply-restamp-theirs` uses for its withheld arm.
-RECON="$WORK/recon-withhold"
+RECON="$WORK/eng-withhold/core/skills/ai-dlc-update/reconcile" # the copy keeps the subject's repo-relative path
 mkdir -p "$RECON" || exit 2
 cp "$(dirname "$APPLY")"/* "$RECON/" 2>/dev/null || { echo "FIXTURE ERROR: could not copy reconcile/" >&2; exit 2; }
 printf '# no core_manifest block here\n' > "$RECON/setup-sites.md"

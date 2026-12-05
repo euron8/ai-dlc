@@ -1,0 +1,7 @@
+# seed-verdict-store-red-print's starts of scripts/seed-verdict-store.sh, each from the staged copy at its repo-relative
+# path: the control drive over the three stub fixtures (arms a1-a5 read its one output), and one drive per @consumer
+# routing cell.
+cli scripts/seed-verdict-store.sh control
+cli scripts/seed-verdict-store.sh s-route
+cli scripts/seed-verdict-store.sh s-none
+cli scripts/seed-verdict-store.sh s-skip
