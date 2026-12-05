@@ -1,0 +1,4 @@
+# python3 -I gates.py
+s323 {'checkpoint close': 28, 'checkpoint done': 125, 'checkpoint list': 21, 'checkpoint open': 7, 'checkpoint record': 196, 'gate-transition': 164}
+s324 {'checkpoint close': 3, 'checkpoint done': 19, 'checkpoint list': 21, 'checkpoint open': 2, 'checkpoint record': 176, 'gate-transition': 167}
+# rc=0

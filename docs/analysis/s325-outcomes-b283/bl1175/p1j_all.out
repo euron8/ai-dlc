@@ -1,0 +1,3 @@
+4 | #:        case "$_ac_a" in K|K#|K#|L|H|J#|J#|P#J) ;; *) echo "--arms: unknown arm '$_ac_a'
+1 | SUBSET RUN (--arms P#J): gate-only arms not named were skipped; not a gate verdict
+distinct P1J line shapes: 2  lines: 5  negative control zzq: 0

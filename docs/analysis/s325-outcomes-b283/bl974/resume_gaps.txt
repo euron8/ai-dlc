@@ -1,0 +1,3 @@
+a1b1ffedbee3201dd | desc: Fan-in serial repair dispatch | last before 2026-12-01T22:24:58.558Z | first after 2026-12-01T22:29:00.746Z | gap s 242
+ad4f9ebcc42af2e78 | desc: Planning adjudicator shard 2/2 | last before 2026-12-02T21:55:01.554Z | first after 2026-12-02T21:57:00.956Z | gap s 119
+aff9ba0a74e5fcfeb | desc: Planning adjudicator shard 1/2 | last before 2026-12-02T21:55:33.848Z | first after 2026-12-02T21:57:24.004Z | gap s 110

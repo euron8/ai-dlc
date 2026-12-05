@@ -1,0 +1,16 @@
+#!/bin/bash
+G=/Users/n8/git/graph
+echo "main=$(git -C $G rev-parse main) origin/main=$(git -C $G rev-parse origin/main 2>&1)"
+git -C $G log -1 --format='origin/main tip %h %cI %s' origin/main
+echo "--- s324 close commits on origin/main first-parent:"
+git -C $G log --first-parent origin/main --format='%h|%cI|%s' | grep -E '[Ss]print 32[45] closed|chore\(s32[45]\): finalize'
+echo "--- skill_version / version along carry-over branch first-parent, since 2026-11-29 (UTC committer time)"
+prev=""
+git -C $G log --first-parent --reverse --since=2026-11-29T00:00:00Z --format='%H %cI' 11b5e3d60 > /private/tmp/claude-501/s/654607012075/scratchpad/ext325/fp.txt
+while read h c; do
+  v=$(git -C $G show "${h}:.claude/.ai-dlc-version" 2>/dev/null | awk -F': ' '$1=="skill_version"||$1=="version"{printf "%s=%s ",$1,$2}')
+  if [ "$v" != "$prev" ]; then echo "$c $(echo $h | cut -c1-9) $v $(git -C $G log -1 --format=%s $h | cut -c1-90)"; prev="$v"; fi
+done < /private/tmp/claude-501/s/654607012075/scratchpad/ext325/fp.txt
+echo "fp commits scanned: $(wc -l < /private/tmp/claude-501/s/654607012075/scratchpad/ext325/fp.txt)"
+echo "--- 0.1321.0 commits (all refs)"
+git -C $G log --all --format='%h|%cI|%s' --grep '0\.1321\.0' | head

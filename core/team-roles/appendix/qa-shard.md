@@ -1,6 +1,7 @@
 # QA: shard dispatch
 
-**As a shard**, your brief carries `shard: <ordinal>/<K> <group>` or
+**As a shard**, your brief carries `shard: <ordinal>/<K> <groups>` (your
+map line's groups column, whole) or
 `shard: cross/<K> g1/1 <ordinals>` (Rule 28, "Split dispatch": files axis),
 the part map, and the ABSOLUTE path of the one shard file you write:
 `<ordinal>.md`, or `cross.md` for the one cross shard,

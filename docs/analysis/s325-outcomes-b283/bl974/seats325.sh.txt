@@ -1,0 +1,17 @@
+#!/bin/bash
+# roll.py --seats over the shared ext325 extraction (copied; roll.py writes into its OUT dir), with s325's 10 stories
+# (story-325-<n> keys in graph's _bmad-output/implementation-artifacts/sprint-status.yaml at c5a9102fc, read-only git show;
+# s325 open, all 10 ready-for-dev) and s325's lead priced at the s321 hosted mix (the fallback the ext325 roll printed).
+D=/private/tmp/claude-501/s/654607012075/scratchpad/bl974.ThgT
+E=/private/tmp/claude-501/s/654607012075/scratchpad/ext325/out
+SRC=/Users/n8/git/ai-dlc-wt-283-readings/docs/analysis/pipeline-efficiency-s317-s320/scripts
+mkdir -p $D/rollcopy $D/outcopy
+cp $SRC/*.py $D/rollcopy/
+sed -i '' -e 's/^FALLBACK = {314: 315, 322: 321, 323: 321, 324: 321}/FALLBACK = {314: 315, 322: 321, 323: 321, 324: 321, 325: 321}/' \
+  -e 's/^STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18, 324: 19}/STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18, 324: 19, 325: 10}/' $D/rollcopy/roll.py
+diff $SRC/roll.py $D/rollcopy/roll.py > $D/rollcopy.diff; echo "diff lines: $(wc -l < $D/rollcopy.diff)"
+for f in steps.csv segs.jsonl edges.tsv; do cp $E/$f $D/outcopy/$f; done
+export EXTRACT_WIN_END=2026-12-04T20:40:00Z
+ROLL_DERIVE_CONSTANTS=0 python3 -I $D/rollcopy/roll.py $D/outcopy --seats > $D/seats325.out 2> $D/seats325.err
+echo "rc=$?"
+grep -n 's321 pipeline requirements\|s323 pipeline requirements\|s324 pipeline requirements\|s325 pipeline requirements\|s325 pipeline architecture\|s321 pipeline architecture' $D/seats325.out

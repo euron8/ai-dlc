@@ -1,0 +1,14 @@
+#!/bin/bash
+# BL-1005 s325 reading, batch 283. Read-only against a file:// clone of graph.
+set -u
+H=/private/tmp/claude-501/s/654607012075/scratchpad/bl1005-tOnI
+G=$H/g
+S=/private/tmp/claude-501/s/654607012075/scratchpad/ext325/out/spawns.jsonl
+for sp in 325 324 321; do
+  echo "===== s$sp at be223c647"
+  python3 -I $H/bl1005_s325.py $G be223c647 $sp $S
+done
+echo "===== ordinal script (bl1005_unchanged.py) s325, s321 control"
+python3 -I /Users/n8/git/ai-dlc-wt-283-readings/docs/analysis/s323-outcomes-b261/bl810-bl1005/scripts/bl1005_unchanged.py $G be223c647 325
+python3 -I /Users/n8/git/ai-dlc-wt-283-readings/docs/analysis/s323-outcomes-b261/bl810-bl1005/scripts/bl1005_unchanged.py $G be223c647 321
+python3 -I /Users/n8/git/ai-dlc-wt-283-readings/docs/analysis/s323-outcomes-b261/bl810-bl1005/scripts/bl1005_unchanged.py /private/tmp/claude-501/s/654607012075/scratchpad/bl1005-tOnI/g be223c647 321 /private/tmp/claude-501/s/654607012075/scratchpad/ext325/out/spawns.jsonl

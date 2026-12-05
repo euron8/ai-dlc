@@ -1,0 +1,664 @@
+NORMALIZED	changelog CHANGELOG.md 18
+NORMALIZED	decl core/fixtures/escalation-citation/invocations.decl 5
+NORMALIZED	decl core/fixtures/retro-branch-behind-main/invocations.decl 3
+NORMALIZED	version CHANGELOG.md 1
+NORMALIZED	version VERSION 2
+NORMALIZED	version core/scripts/retro-open.sh 2
+NORMALIZED	version core/scripts/validate-steering-budget.sh 2
+UNEXPECTED	deleted core/fixtures/gate-transition/run.sh:   ok "GRF a seeded FAIL: exit 1, REMEDY 2a, nonce=-, no OPEN, no ledger, no worklist"
+UNEXPECTED	deleted core/fixtures/gate-transition/run.sh: #   GRF  a seeded legacy FAIL: exit 1, a REMEDY line naming 2a, no nonce, no OPEN marker, no worklist.
+UNEXPECTED	deleted core/fixtures/gate-transition/run.sh: else bad "GRF rc=$GRC: $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grf.out" | head -2 | tr '\n' ' ') checkpoint-files=$(gr_ckpt)"; fi
+UNEXPECTED	deleted core/fixtures/gate-transition/run.sh: if [ "$GRC" = 1 ] && grep -q '^REMEDY 2a ' "$GRW/grf.out" && grep -q 'nonce=- ' "$GRW/grf.out" && [ "$(gr_ckpt)" = 0 ] && [ ! -e "$GRR/_bmad-output/gate-adjudication" ]; then
+UNEXPECTED	deleted core/fixtures/gate-transition/run.sh: printf '#!/usr/bin/env bash\necho "FAIL seeded offender at x:3"\nexit 1\n' > "$GRW/core/scripts/stub-fail.sh"
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh:             "part 2's battery, and its head-absent arm are not asserted" 2
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh:       printf '# pending\nDV-1\n' > "$s/$ESC"; c "escalation after the squash"
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh:     carry|synced|underivable|unresolved)
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh:   echo t1 > "$s/trunk/b.txt"; c "trunk after the squash"
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh:   if [ "$w" = direct ]; then
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh:   printf 'REVISION 1\n' > "$s/$GL"; printf '# pending\n' > "$s/$ESC"; c C1
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh: #             HB-conflict | NONE (no CARRY: line) | OTHER[<line>]
+UNEXPECTED	deleted core/fixtures/retro-branch-behind-main/run.sh: report_end retro-branch-behind-main "$((11 - SKIPPED + PENDBAD))"
+UNEXPECTED	deleted core/scripts/gate_run.py:     bad = r"FAIL|ERROR|REFUSED|OVER|BLOCK|VIOLATION"
+UNEXPECTED	deleted core/scripts/retro-open.sh:       echo "CARRY: $CARRY_N commit(s) past PR head $PR_HEAD$PR_SRC carried onto the retro branch"
+UNEXPECTED	deleted core/scripts/retro-open.sh:       echo "CARRY: HARD_BLOCK conflict — a carried commit did not apply; the pick was aborted and the retro branch is back at origin/main"
+UNEXPECTED	deleted core/scripts/retro-open.sh:       echo "CARRY: none — no sprint commit follows PR head $PR_HEAD$PR_SRC"
+UNEXPECTED	deleted core/scripts/retro-open.sh:     [ -n "$REC_WHY" ] && echo "CARRY: HARD_BLOCK underivable — the sprint-merge record at the sprint tip is refused: $REC_WHY"
+UNEXPECTED	deleted core/scripts/retro-open.sh:     [ -z "$REC_WHY" ] && echo "CARRY: HARD_BLOCK underivable — no sprint commit's tree equals a trunk commit's tree, so the squash's PR head is unknown${GH_WHY:+; gh fallback: $GH_WHY}"
+UNEXPECTED	deleted core/scripts/retro-open.sh:     git diff -z --name-only --no-renames HEAD origin/main; } | sort -zu |
+UNEXPECTED	deleted core/scripts/retro-open.sh:     if ! git cat-file -e "HEAD:$p" 2>/dev/null && { [ -e "$p" ] || [ -L "$p" ]; }; then echo "ON-DISK $p"; fi
+UNEXPECTED	deleted core/scripts/retro-open.sh:   OPEN_RC=2
+UNEXPECTED	deleted core/scripts/retro-open.sh:   PR_HEAD=""; REC_SRC=""; REC_WHY=""
+UNEXPECTED	deleted core/scripts/retro-open.sh:   REC="$(git show "${SPRINT_TIP}:${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
+UNEXPECTED	deleted core/scripts/retro-open.sh:   echo "CARRY: HARD_BLOCK on-disk — main at origin/main tracks these paths, HEAD does not, and a file is on disk at each; move each aside and re-run the block"
+UNEXPECTED	deleted core/scripts/retro-open.sh:   echo "CARRY: HARD_BLOCK unresolved — the sprint branch does not resolve, so its post-squash commits cannot be located"
+UNEXPECTED	deleted core/scripts/retro-open.sh:   echo "CARRY: none — the sprint tip is already on origin/main"
+UNEXPECTED	deleted core/scripts/retro-open.sh:   if [ -z "$REC" ] && [ -n "$FORK" ]; then
+UNEXPECTED	deleted core/scripts/retro-open.sh:   printf '%s\n' "$TRUNK_HOLD"
+UNEXPECTED	deleted core/scripts/retro-open.sh:   { git rev-parse -q --verify refs/heads/main >/dev/null && git diff -z --name-only --no-renames HEAD main
+UNEXPECTED	deleted core/scripts/retro-open.sh: #       name the paths); 3 `HARD_BLOCK unresolved`, `underivable` or `conflict`; 64 bad usage.
+UNEXPECTED	deleted core/scripts/retro-open.sh: # ai-dlc/retro/sprint-<N> from origin/main, and carry onto it every sprint commit made after the
+UNEXPECTED	deleted core/scripts/retro-open.sh: # exit: 0 the carry line is a count or `none`; 2 `HARD_BLOCK on-disk` (nothing moved, ON-DISK lines
+UNEXPECTED	deleted core/scripts/retro-open.sh: # outcome means and what to do on it).
+UNEXPECTED	deleted core/scripts/retro-open.sh: # retro-open.sh <sprint-branch> <N> -- retro Step 1: land on the merged trunk, cut the retro branch
+UNEXPECTED	deleted core/scripts/retro-open.sh: # sprint PR's head. Every outcome prints one `CARRY: ` line (steps/retro.md Step 1 states what each
+UNEXPECTED	deleted core/scripts/retro-open.sh: OPEN_RC=0
+UNEXPECTED	deleted core/scripts/retro-open.sh: TRUNK_HOLD="$( cd "$(git rev-parse --show-toplevel)" || exit
+UNEXPECTED	deleted core/scripts/retro-open.sh: else
+UNEXPECTED	deleted core/scripts/retro-open.sh: git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main
+UNEXPECTED	deleted core/scripts/retro-open.sh: git checkout main && git merge --ff-only origin/main
+UNEXPECTED	deleted core/scripts/retro-open.sh: git rev-list --count HEAD..origin/main   # MUST be 0
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   # **I109** joins `--cite` to `--authorized-at` at the EMISSION SITE, which is the only place a
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   # THE FLAG IS PASSED UNCONDITIONALLY, WITH AN EMPTY VALUE MEANING NO BOUND. A conditional
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   # `2>&1 >/dev/null` in THAT order sends the sibling's stderr to the capture and its stdout
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   # expansion would put the literal `--authorized-at` on an assignment somewhere above rather
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   # than on the invocation, and a binding keyed on a whole file is satisfied by a comment --
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   # to the bin.
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   CITE_REPORT="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$quote" --authorized-at "$ts" --quiet 2>&1 >/dev/null)"
+UNEXPECTED	deleted core/scripts/validate-escalation-resolution.sh:   rc=$?
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:           .filter(Boolean).filter(r => !r.isSidechain));
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:         fs.readFileSync(f, "utf8").split("\n").filter(Boolean)
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:       recs = recs.concat(
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     --authorized-at) AUTH_AT="${2:-}"; shift 2 ;;
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     --cite)       CITE="${2:-}"; CITE_SET=1; shift 2 ;;
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     const c = r.message?.content;
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     const txt = citableOperatorText(r, askIds);
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") askIds.add(b.id);
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     if (!Array.isArray(c)) continue;
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     if (!txt) continue;
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     try {
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:     } catch { /* an unreadable member is not a verdict; the count below shows the scan */ }
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   // THE CORPUS, not one file. `files` is already [one] for --transcript and the
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   // result text: any subagent can emit a string that looks like an answer block, and only the
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   // since-bounded directory listing for --dir, so this needs no second assembly.
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   // tool_use it replies to says what actually asked the operator.
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   const askIds = new Set();
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   for (const f of files) {
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   for (const r of recs) {
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   for (const r of recs) {
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   if (!recs.length) {
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   let recs = [];
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh:   }
+UNEXPECTED	deleted core/scripts/validate-steering-budget.sh: AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" node <<'NODE'
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: (the name MUST contain `sprint-<N>`; `scripts/ai-dlc/validate-mandatory-rules.sh` expects it), and
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: **Every `CARRY:` line is one of five outcomes, and four of them STOP.** Exit 0 (a count or `none`)
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: If the fast-forward refuses because local `main` holds commits `origin/main` lacks, STOP and resolve
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: `retro-open.sh` lands on the merged trunk, cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: carries onto it every sprint commit made after the sprint PR's head. The PR head comes from the
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: continues to the next paragraph. Exit 2, `HARD_BLOCK on-disk`, STOPs before anything moved and
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: files nothing: move each `ON-DISK` path aside and re-run the script. Exit 3 is
+UNEXPECTED	deleted core/skills/ai-dlc/steps/retro.md: that before branching.
+UNEXPECTED	deleted docs/backlog.md: **PARTIAL (v0.1199.0).** Batch 262, E-U6, records only, no code. The 914/915/929 counts are CONSUMER-OWNED: the three checks are graph's own extension checks, and the operator ruled (relayed by lead ai-dlc-9d, batch 262) that scripting them is graph's work, with no engine mechanism. Their definitions, read at graph 66cc68837 (read only): 914 is `.claude/skills/ai-dlc/extensions/checks/gate-validation-push-914.md` (its `gate_types` include retro): the retro gate-log entry's `hard_block_count` equals the count of HARD_BLOCK entries filed for the sprint in `docs/escalations/pending.md`, and every `hard_block_class[]` value is one of spec_ambiguity, infra_outage, regression, scope_conflict. 915 is `.claude/skills/ai-dlc/extensions/checks/gate-validation-domain.md:10` (Check 915; `gate_types` include retro): the count of `git log <prior-retro-merge-sha>..main --first-parent --no-merges` commits failing Rule (b)'s (a), (b) or (c), FAIL when above 0. 929 is the same file at `:914` (Check 929): the count of sprint-window merges to main with no in-session operator-approval row (PR number, ISO timestamp, verbatim text) in the gate-log operator-actions table; its scope text names the deploy-validate gate and retro Step 900b. Engine side: `core/scripts/gate_run.py:481` "extension checks: judgment rows, never a script row" makes every extension check a lead row, never a script row, and no extension-script path exists. The retro gate-log entry and its GATE_METRIC rows are written by `gate-run.sh close` (`write_metrics`, `core/scripts/gate_run.py:799-841` "def write_metrics("); by reading that code at 7287a7e0a (not run), a successful retro close writes 19 core rows: the 25 rows of `core/skills/ai-dlc/gates/retro.arms`, less 12, 13, 14 and 15 (always skipped, `:813`), less H1 and `failure` (still PENDING from the arms record, `:594`, and skipped, `:817`), plus one row per extension check in graph's retro plan (`:819-820`), which is graph's count and was not counted here. The "32 GATE_METRIC rows" figure in the work list is the report's, not the engine's. Item 8's fix-forward clause (a fix branch pushed from a clean worktree at its own tip, an approval already given not asked again) is carried at `core/skills/ai-dlc/steps/deploy-validate.md:701-705` "A fix-forward PR's push and merge are not operator asks" (the paragraph opening "A fix-forward PR's push and merge are not operator asks"; re-cited at 704a4eacd, where `:615-619` holds the cascade-depth text instead). Owed: the `Outcome measured:` line on the next complete graph sprint.
+UNEXPECTED	deleted docs/backlog.md: **PARTIAL (v0.1270.0).** batch 270, 270-G. The Check 12, 14 and 15 trim closes whole. Every implementation gate 3 is now one story through `gate-transition.sh <story> 3` (D1), the bug-investigation gate closes through `gate-run.sh arms` and `gate-run.sh close --gate bug-investigation` with the new `core/skills/ai-dlc/gates/bug-investigation.arms` (D2), and implementation gates 1 and 2 run no gate validation (the lead records their plan's `gate-log:` lines and the verdict), so no gate writes the gate-log entry, the snapshot gate rows or the evidence re-read by hand (the context reminder reconciliation in Check 14 stays the lead's) and those hand-path paragraphs are cut. `gate-validation.md`: 252,046 B at origin/main 461d79d09, 248,884 B after the cut (3,162 B less). NOTE: the `last_*_fire_*` re-read is no gate's now; `gate_run.py` does not perform it. Kept: the entry format and heading join key, the MUST-include list, the absence-claim and state-claim rules, the catalog labels, rotation, the `GATE_METRIC v1` and snapshot schemas, Check 14's FAIL-remedy bullets and its evidence-cell rationale, Check 15's escalation after two refusals, and the warn band. WITHDRAWN, no catch on record: closing implementation gates 1 and 2 through the program with a `.arms` file each. In graph s322-s324 no g1 or g2 gate-log entry carries a check table, a nonce or a `GATE_METRIC` line (s324: 23 g1 and 29 g2 plans), and `gate-run.sh arms` always runs `open` (`core/scripts/gate_run.py:554` "gck_run(") on a `<gate_type>-<UTC>` nonce (`core/scripts/gate_run.py:547` "now.strftime("), which gates 1 and 2 must not do (`core/scripts/gate-transition.sh:49` "runs at gate 3 ONLY"; `core/hooks/ai-dlc-dispatch-guard.sh:1691` "the live OPEN marker carries the plan"). The entry stays open: the extension checks as `lead` rows, and the outcome reading on the next graph sprint.
+UNEXPECTED	deleted scripts/validate-enforcement-map.sh: $(i109_join "$i109_f")
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: 
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh:   /cite: scanned/ { print s (index($0, "outside the +/-") ? "w" : "n") }' <<<"$BO_O" | tr -d '\n')"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh:   okf '%-30s MATCH, NOMATCH, NOMATCH in one run: rc 1, 2 of 3, the MATCH entry named nowhere' "batch-order.md (bo-verdicts)"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh:   okf '%-30s each accusation carries its own sibling report (window note on S50-BATCH-3 only)' "batch-order.md (bo-report)"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh:   okf '%-30s the FAIL lines come in entry order, the summary last' "batch-order.md (bo-order)"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: #                S50-BATCH-3 accusation and not the S50-BATCH-2 one
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: #                the first row passes all three; one shifted by a row fails S50-BATCH-1)
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: #   bo-order     the S50-BATCH-2 accusation, then the S50-BATCH-3 one, then the summary
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: #   bo-report    each accusation carries its OWN sibling report: the window note follows the
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: #   bo-verdicts  rc 1, `FAIL: 2 of 3 S50`, and no FAIL line names S50-BATCH-1 (an answer copied from
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: # --- one run, three citations: every entry is judged on its OWN answer (BL-1189 item 5b) ---------
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: # The citation queries of a run go out as one batch, and each entry takes its answer by index.
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: # batch-order.md holds MATCH, then a fabrication, then a genuine quote cited three weeks off, in
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: # that order. One run; the assertions read it:
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: 2 of 3 S50"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: BO_FAILS="$(grep -E '^FAIL: ' <<<"$BO_O" | sed -E 's/^FAIL: \[(S50-BATCH-[0-9]+) .*/\1/; s/^FAIL: ([0-9]+ of [0-9]+ S50) .*/\1/')"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: BO_O="$(inproc_run "$VALIDATOR" ver_main --escalations "$ROOT/batch-order.md" --sprint 50 --transcript "$ROOT/real.jsonl" 2>&1)"; BO_RC=$?
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: BO_REP="$(awk '/^FAIL: \[S50-BATCH-2/ { s = 2 } /^FAIL: \[S50-BATCH-3/ { s = 3 } /^FAIL: [0-9]/ { s = 0 }
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: BO_WANT="S50-BATCH-2
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: S50-BATCH-3
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: echo
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: echo "  -- one run, several citations: each entry is judged on its own answer --"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: else badf '%-30s FAIL lines were:\n%s\nwant:\n%s' "batch-order.md (bo-order)" "$BO_FAILS" "$BO_WANT"; fi
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: else badf '%-30s rc=%s, want 1 with `FAIL: 2 of 3 S50` and S50-BATCH-1 unnamed:\n%s' "batch-order.md (bo-verdicts)" "$BO_RC" "$BO_O"; fi
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: else badf '%-30s sibling reports per accusation read %s, want 2n3w' "batch-order.md (bo-report)" "$BO_REP"; fi
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: if [ "$BO_FAILS" = "$BO_WANT" ]; then
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: if [ "$BO_RC" -eq 1 ] && grep -qF "FAIL: 2 of 3 S50" <<<"$BO_O" && ! grep -qF "S50-BATCH-1" <<<"$BO_O"; then
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/run.sh: if [ "$BO_REP" = "2n3w" ]; then
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: 
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: # --- one run, several citations: each entry gets its OWN answer (BL-1189 item 5b) -------------------
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: # The validator asks every citation of a run in one batch query. MATCH first, then two NOMATCHes
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: # so an answer taken from another entry's row reads as a wrong verdict or a wrong report.
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: # whose sibling reports differ (nothing carried the words; the words were said outside the window),
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: : > "$ROOT/batch-order.md"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: entry "$ROOT/batch-order.md" S50-BATCH-1 RESOLVED "$CITE_REAL"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: entry "$ROOT/batch-order.md" S50-BATCH-2 RESOLVED "$CITE_FAKE"
+UNEXPECTED	nonowner-add core/fixtures/escalation-citation/seed.sh: entry "$ROOT/batch-order.md" S50-BATCH-3 RESOLVED "$CITE_BEFORE"
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh:   ok "GRF a seeded FAIL with two failing lines: exit 1, one REMEDY 2a naming x:3 and y:7, nonce=-, no OPEN, no ledger, no worklist"
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh: #        (x:3 and y:7), no nonce, no OPEN marker, no worklist.
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh: #   GRF  a seeded legacy FAIL with two failing lines: exit 1, exactly one REMEDY line naming 2a and both offenders
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh: GRF2="$(grep '^REMEDY 2a ' "$GRW/grf.out")"; GRF1="$(grep -c '^REMEDY 2a ' "$GRW/grf.out")" || GRF1=0
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh: else bad "GRF rc=$GRC remedy-2a-lines=$GRF1: $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grf.out" | head -3 | tr '\n' ' ') checkpoint-files=$(gr_ckpt)"; fi
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh: if [ "$GRC" = 1 ] && [ "$GRF1" = 1 ] && case "$GRF2" in *'offender at x:3'*'offender at y:7'*) true ;; *) false ;; esac && grep -q 'nonce=- ' "$GRW/grf.out" && [ "$(gr_ckpt)" = 0 ] && [ ! -e "$GRR/_bmad-output/gate-adjudication" ]; then
+UNEXPECTED	nonowner-add core/fixtures/gate-transition/run.sh: printf '#!/usr/bin/env bash\necho "FAIL seeded offender at x:3"\necho "  context for x:3"\necho "FAIL second offender at y:7"\nexit 1\n' > "$GRW/core/scripts/stub-fail.sh"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: 
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:             "part 2's battery, its head-absent arm and its nine working-tree arms are not asserted" 11
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:       [ "$w" = dirt ] && printf '2\n' > "$s/docs/two.md"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:       c "escalation after the squash"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:       printf '# pending\nDV-1\n' > "$s/$ESC"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     "CARRY: HARD_BLOCK dirty"*)        cr=HB-dirty ;;
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     "CARRY: HARD_BLOCK landing"*)      cr=HB-landing ;;
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     : > "$P2/$w.rows"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     bad "$_w: want [0 n2/0/y/2/n/y/-], local main at $(cat "$P2/$_w.M"), dirt kept=$_k; got [$_v], main $(git -C "$P2/run-ship-$_w" rev-parse main): $(tr '\n' ' ' < "$P2/run-ship-$_w.out" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     bad "$_w: want [0 n3/0/y/2/n/y/-], 1 BOOKKEEPING line, $_m on the retro branch's $GL, HEAD the retro branch; got [$_v], $(_bk "$_w") BOOKKEEPING, $_g marker, HEAD $(_hd "$_w"): $(tr '\n' ' ' < "$P2/run-ship-$_w.out" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     carry|synced|underivable|unresolved|dirt)
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     ok "$_w: exit 0, the retro branch cut from origin/main carries 2 commits, local main is not moved, and any dirt at a path origin/main does not change is kept"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     ok "$_w: tracked dirt in the state dir at a path origin/main changes is committed as one BOOKKEEPING commit and carried: exit 0, 3 commits carried, the dirty bytes on the retro branch"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:     || { echo "FIXTURE ERROR: could not copy the dirt world to $1" >&2; exit 2; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && ! git -C "$_d" symbolic-ref -q HEAD >/dev/null && grep -q '^DIRT-DET$' "$_d/$GL"; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$(_hd dw-wip)" = wip ] && grep -q '^DIRT-WIP$' "$P2/run-ship-dw-wip/$GL"; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$(git -C "$P2/run-ship-dw-out" rev-parse "$SB")" = "$(cat "$P2/dw-out.T")" ] && grep -q '^DIRT-OUTLOG$' "$P2/run-ship-dw-out/$GL"; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$(git -C "$P2/run-ship-dw-rerun" rev-parse "$SB")" = "$(cat "$P2/dw-rerun.T")" ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(_bk dw-out)" = 0 ] && [ "$(_rref dw-out)" = none ] && [ "$(_hd dw-out)" = "$SB" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(_bk dw-wip)" = 0 ] && [ "$_hn" = "$(cat "$P2/dw-wip.H")" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(grep -c '^BOOKKEEPING ' "$_o")" = 0 ] && [ "$_nb" = 0 ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && [ "$_hn" = "$(cat "$P2/dw-det.H")" ] && [ "$(git -C "$_d" rev-parse HEAD)" = "$_dt" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    && grep -qxF "CARRY: 1 commit(s) past PR head $_ft (the sprint tip before the bookkeeping commit, already on origin/main) carried onto the retro branch" "$_o"; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(cat "$P2/dw-rerun.R")" != "$(git -C "$P2/dw-rerun/clone" rev-parse origin/main)" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(git -C "$P2/dw-near/clone" rev-parse main)" = "$(git -C "$P2/dw-near/clone" rev-parse origin/main)" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(git -C "$P2/dw-out/clone" diff --cached --name-only HEAD -- docs)" != docs/two.md ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(git -C "$P2/dw-out/clone" diff --name-only HEAD -- docs)" != "$ESC" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(git -C "$P2/dw-out/clone" diff --name-only HEAD origin/main -- "$ESC" docs/two.md | grep -c .)" != 2 ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(git -C "$P2/dw-wip/clone" symbolic-ref -q --short HEAD)" != wip ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ "$(git -C "$P2/ffdirt/clone" diff --name-only HEAD)" != "$GL" ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ -n "$(git -C "$P2/dw-near/clone" diff --name-only HEAD origin/main -- same.md)" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ -z "$(git -C "$P2/dw-det/clone" diff --name-only HEAD origin/main -- "$GL")" ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ -z "$(git -C "$P2/dw-log/clone" diff --name-only HEAD origin/main -- "$GL")" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || [ -z "$(git -C "$P2/ffdirt/clone" diff --name-only HEAD origin/main -- "$GL")" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || git -C "$P2/dw-det/clone" symbolic-ref -q HEAD >/dev/null || [ "$(git -C "$P2/dw-det/clone" diff --name-only HEAD)" != "$GL" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || git -C "$P2/dw-div/clone" merge-base --is-ancestor main origin/main \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:    || git -C "$P2/dw-div/clone" merge-base --is-ancestor origin/main main \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   && git commit -q -m "local main only" && git checkout -q "$SB" ) || { echo "FIXTURE ERROR: dw-div seed failed" >&2; exit 2; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   [ "$_w" = dw-near ] && { grep -q '^DIRT-NEAR$' "$P2/run-ship-$_w/same.md" || _k=n; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   [ "$w" = dirt ] && { printf 'same\n' > "$s/same.md"; printf '1\n' > "$s/docs/two.md"; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   [ "$w" = ffdirt ] && printf 'TRUNK\nREVISION 1\nREVISION 2\n' > "$s/$GL"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   _g="$(git -C "$P2/run-ship-$_w" show "HEAD:$GL" 2>/dev/null | grep -c "^$_m\$")" || _g=0
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   _v="$(_dw "$_w")"; _k=y
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   _v="$(_dw "$_w")"; _m="DIRT-LOG"; [ "$_w" = dw-staged ] && _m="DIRT-STAGED"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   bad "dw-det: want exit 2 HB-dirty, DIRTY $GL only, no BOOKKEEPING, 0 bookkeeping commits in refs and reflog, every branch unmoved, HEAD detached at $_dt; got [$_v], $_nb bookkeeping commit(s), HEAD $(git -C "$_d" rev-parse HEAD), branches [$_hn] vs [$(cat "$P2/dw-det.H")]: $(tr '\n' ' ' < "$_o" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   bad "dw-ff: want [0 n1/0/y/0/n/y/-], 1 BOOKKEEPING line, TRUNK and DIRT-FF in the retro branch's $GL, the CARRY line naming PR head $_ft as the pre-commit tip; got [$_v], $(_bk ffdirt) BOOKKEEPING, $_g markers: $(tr '\n' ' ' < "$_o" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   bad "dw-out: want exit 2 HB-dirty, DIRTY $ESC and docs/two.md only, no BOOKKEEPING, no retro ref, HEAD $SB at its tip; got [$_v], retro ref $(_rref dw-out), HEAD $(_hd dw-out): $(tr '\n' ' ' < "$_o" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   bad "dw-rerun: want exit 2 HB-landing with HEAD $SB and the retro ref unmoved; got [$_v], HEAD $(_hd dw-rerun), retro ref $(_rref dw-rerun): $(tr '\n' ' ' < "$P2/run-ship-dw-rerun.out" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   bad "dw-wip: want exit 2 HB-dirty, DIRTY $GL only, no BOOKKEEPING, every branch unmoved, HEAD wip; got [$_v], $(_bk dw-wip) BOOKKEEPING, HEAD $(_hd dw-wip), branches [$_hn] vs [$(cat "$P2/dw-wip.H")]: $(tr '\n' ' ' < "$_o" | head -c 600)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   c "trunk after the squash"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   c C1
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   cp "$P2/dirt.landed" "$P2/$1.landed"; cp "$P2/dirt.rows" "$P2/$1.rows"; cp "$P2/dirt.ghrc" "$P2/$1.ghrc"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   echo "FIXTURE ERROR: the dw-det world does not hold the relations its arm is written against." >&2
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   echo "FIXTURE ERROR: the dw-ff world does not hold the relations its arm is written against." >&2
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   echo "FIXTURE ERROR: the working-tree worlds do not hold the relations their arms are written against." >&2
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   echo t1 > "$s/trunk/b.txt"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   elif [ "$w" = ffdirt ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   exit 2
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   exit 2
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   exit 2
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   git -C "$c" for-each-ref --format='%(refname) %(objectname)' refs/heads > "$P2/$1.H"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   git -C "$c" rev-parse "$SB" > "$P2/$1.T"; git -C "$c" rev-parse main > "$P2/$1.M"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   git -C "$c" rev-parse -q --verify refs/heads/ai-dlc/retro/sprint-900 > "$P2/$1.R" || : > "$P2/$1.R"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   if [ "$_v" = "0 n2/0/y/2/n/y/-" ] && [ "$_k" = y ] && [ "$(git -C "$P2/run-ship-$_w" rev-parse main)" = "$(cat "$P2/$_w.M")" ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   if [ "$_v" = "0 n3/0/y/2/n/y/-" ] && [ "$(_bk "$_w")" = 1 ] && [ "$_g" = 1 ] && [ "$(_hd "$_w")" = ai-dlc/retro/sprint-900 ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   if [ "$w" = direct ] || [ "$w" = ffdirt ]; then
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   local c="$P2/$1/clone"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   local t; t="$(run_block "$P2/ship.sh" "$1")"; printf '%s %s' "$(cat "$P2/run-ship-$1.rc")" "$t"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   mkdir -p "$P2/$1" && cp -R "$P2/dirt/clone" "$P2/$1/clone" \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   ok "dw-det: on a detached HEAD named by its sha as the sprint argument, state-dir dirt at a path origin/main changes is refused: exit 2, one HARD_BLOCK dirty line, DIRTY $GL, no bookkeeping commit in any ref or reflog, no branch moved or created, HEAD still detached at the tip"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   ok "dw-ff: a sprint landed by fast-forward with state-dir dirt at a path origin/main changes carries exactly its bookkeeping commit past the pre-commit tip: exit 0, 1 commit carried, the dirty bytes on the retro branch"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   ok "dw-out: tracked dirt outside the state dir at a path origin/main changes is refused, unstaged or staged only: exit 2, one HARD_BLOCK dirty line, DIRTY $ESC and docs/two.md and no state-dir path, no bookkeeping commit, no retro branch, HEAD and the sprint tip unmoved"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   ok "dw-rerun: a retro branch that already exists stops the cut: exit 2, HARD_BLOCK landing, HEAD still the sprint branch, no pick ran"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   ok "dw-wip: on a HEAD that is not the sprint branch, state-dir dirt at a path origin/main changes is refused: exit 2, one HARD_BLOCK dirty line, DIRTY $GL, no bookkeeping commit, no branch moved or created"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   printf '%s' "$?" > "$d.rc"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   printf 'REVISION 1\n' > "$s/$GL"; printf '# pending\n' > "$s/$ESC"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   || { echo "FIXTURE ERROR: dw-out seed failed" >&2; exit 2; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh:   || { echo "FIXTURE ERROR: dw-staged seed failed" >&2; exit 2; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #                                                        -> HARD_BLOCK dirty naming $ESC and docs/two.md; nothing moved
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #               -> no bookkeeping commit on a detached HEAD: HARD_BLOCK dirty naming $GL
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #               commit off the sprint branch: HARD_BLOCK dirty naming $GL; no branch moved
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #             HB-conflict | HB-dirty | HB-landing | NONE (no CARRY: line) | OTHER[<line>]
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-det      HEAD detached at the sprint tip, the sprint argument that sha, unstaged $GL change
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-div      local main diverged from origin/main     -> exit 0, local main unmoved
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-ff      its own world (ffdirt, built below): the sprint landed by fast-forward
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-log      unstaged change to $GL (hook dirt)       -> bookkeeping commit, carried; exit 0
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-near     unstaged same.md, local main one behind  -> exit 0, dirt kept, local main unmoved
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-out      unstaged $ESC and $GL changes, docs/two.md staged only (worktree at HEAD)
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-rerun    ai-dlc/retro/sprint-900 already exists   -> HARD_BLOCK landing; no pick ran
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-staged   the same change staged, worktree at HEAD -> the same, with the staged bytes
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: #   dw-wip      HEAD is a branch `wip` at the sprint tip, unstaged $GL change -> no bookkeeping
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # -> the bookkeeping commit is the one commit carried, past the pre-commit tip as PR head; exit 0
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # <world>.T (sprint tip), <world>.M (local main) and <world>.R (a pre-seeded retro ref).
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # WORKING-TREE WORLDS, each a copy of one `dirt` world (the carry shape plus a `same.md` that
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # dw-det: HEAD detached at the sprint tip and the sprint argument given as that sha.
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # dw-ff: the sprint landed by fast-forward (its tip is on origin/main, no sprint-merge record, gh
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # lists no merged PR) and origin/main then changed $GL; an unstaged $GL change on the sprint branch
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # origin/main never changes). $GL lies under the state dir and origin/main changes it; $ESC lies
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: # outside the state dir and origin/main changes it. Each world records its refs before the run in
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: ( cd "$P2/dw-div/clone" && git checkout -q main && git reset -q --hard origin/main~1 && echo L > l.txt && git add l.txt \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: ( cd "$P2/dw-out/clone" && printf 'DIRT-TWO\n' >> docs/two.md && git add docs/two.md && git show HEAD:docs/two.md > docs/two.md ) \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: ( cd "$P2/dw-staged/clone" && printf 'DIRT-STAGED\n' >> "$GL" && git add "$GL" && git show "HEAD:$GL" > "$GL" ) \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _bk() { grep -cE '^BOOKKEEPING [0-9a-f]{40} 1 path\(s\)$' "$P2/run-ship-$1.out" || :; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _dclone dw-det; git -C "$P2/dw-det/clone" checkout -q --detach; printf 'DIRT-DET\n' >> "$P2/dw-det/clone/$GL"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _dclone() { # <world>: copy the dirt world and record its refs
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _dk="$(run_block "$P2/det.sh" dw-det)"; _d="$P2/run-det-dw-det"; _o="$_d.out"; _v="$(cat "$_d.rc") $_dk"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _drefs() { # <world>: record the refs the arms compare after the run
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _dt="$(git -C "$P2/dw-det/clone" rev-parse HEAD)"; _drefs dw-det
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _dw() { # <world> -> "<rc> <token>"; the run's output is $P2/run-ship-<world>.out
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _ft="$(git -C "$P2/ffdirt/clone" rev-parse "$SB")"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _g="$(git -C "$P2/run-ship-ffdirt" show "HEAD:$GL" 2>/dev/null | grep -cxE 'TRUNK|DIRT-FF')" || _g=0
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _hd() { git -C "$P2/run-ship-$1" symbolic-ref -q --short HEAD || echo detached; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _hn="$(git -C "$P2/run-ship-dw-wip" for-each-ref --format='%(refname) %(objectname)' refs/heads)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _hn="$(git -C "$_d" for-each-ref --format='%(refname) %(objectname)' refs/heads)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _nb="$(git -C "$_d" log --all --reflog --grep=bookkeeping --format=%H | grep -c .)" || _nb=0
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _rref() { git -C "$P2/run-ship-$1" rev-parse -q --verify refs/heads/ai-dlc/retro/sprint-900 || echo none; }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _v="$(_dw dw-out)"; _o="$P2/run-ship-dw-out.out"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _v="$(_dw dw-rerun)"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _v="$(_dw dw-wip)"; _o="$P2/run-ship-dw-wip.out"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: _v="$(_dw ffdirt)"; _o="$P2/run-ship-ffdirt.out"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: build dirt
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: build ffdirt
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: done
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: done
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: else
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: fi
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: for _w in dw-log dw-staged dw-out dw-near dw-div dw-rerun dw-wip; do _dclone "$_w"; done
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: for _w in dw-log dw-staged dw-out dw-near dw-div dw-rerun dw-wip; do _drefs "$_w"; done
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: for _w in dw-log dw-staged; do
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: for _w in dw-near dw-div; do
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: git -C "$P2/dw-near/clone" branch -q -f main origin/main~1
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: git -C "$P2/dw-rerun/clone" branch -q ai-dlc/retro/sprint-900 origin/main
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: git -C "$P2/dw-wip/clone" checkout -q -b wip; printf 'DIRT-WIP\n' >> "$P2/dw-wip/clone/$GL"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if ! git -C "$P2/ffdirt/clone" merge-base --is-ancestor "$SB" origin/main \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ "$(sed -n 1p "$P2/det.sh")" != "set -- '$_dt' '900'" ] || [ "$_dt" != "$(cat "$P2/dw-det.T")" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ "$_v" = "0 n1/0/y/0/n/y/-" ] && [ "$(_bk ffdirt)" = 1 ] && [ "$_g" = 2 ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $ESC" "$_o" && grep -qxF "DIRTY docs/two.md" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 2 ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $GL" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 1 ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $GL" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 1 ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ "${_v%%/*}" = "2 HB-landing" ] && [ "$(_hd dw-rerun)" = "$SB" ] && [ "$(_rref dw-rerun)" = "$(cat "$P2/dw-rerun.R")" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: if [ -n "$(git -C "$P2/dw-staged/clone" diff --name-only HEAD)" ] || [ "$(git -C "$P2/dw-staged/clone" diff --cached --name-only HEAD)" != "$GL" ] \
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: printf 'DIRT-ESC\n' >> "$P2/dw-out/clone/$ESC"; printf 'DIRT-OUTLOG\n' >> "$P2/dw-out/clone/$GL"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: printf 'DIRT-FF\n' >> "$P2/ffdirt/clone/$GL"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: printf 'DIRT-LOG\n' >> "$P2/dw-log/clone/$GL"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: printf 'DIRT-NEAR\n' >> "$P2/dw-near/clone/same.md"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: report_end retro-branch-behind-main "$((20 - SKIPPED + PENDBAD))"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: sed "1s@'$SB'@'$_dt'@" "$P2/ship.sh" > "$P2/det.sh"
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: }
+UNEXPECTED	nonowner-add core/fixtures/retro-branch-behind-main/run.sh: }
+UNEXPECTED	nonowner-add core/scripts/gate_run.py: 
+UNEXPECTED	nonowner-add core/scripts/gate_run.py: 
+UNEXPECTED	nonowner-add core/scripts/gate_run.py:                             m = " | ".join(("%s %s" % (reason, l))[:160] if i == 0 else l[:160] for i, l in enumerate(bl))
+UNEXPECTED	nonowner-add core/scripts/gate_run.py:                         # every failing line, in output order, each capped; one REMEDY line still carries them all
+UNEXPECTED	nonowner-add core/scripts/gate_run.py:                         bl = [l.strip() for l in out.split("\n") if re.match(r"^\s*(%s)" % LEGACY_BAD, l)]
+UNEXPECTED	nonowner-add core/scripts/gate_run.py:                         if bl:
+UNEXPECTED	nonowner-add core/scripts/gate_run.py:                     if res == "FAIL" and reason.startswith("rc="):
+UNEXPECTED	nonowner-add core/scripts/gate_run.py:     bad = LEGACY_BAD
+UNEXPECTED	nonowner-add core/scripts/gate_run.py: LEGACY_BAD = r"FAIL|ERROR|REFUSED|OVER|BLOCK|VIOLATION"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:                             git diff --cached --name-only --ignore-submodules HEAD -- "$SD/"; } | sort -u )"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:              git diff -z --cached --name-only --no-renames --ignore-submodules HEAD; } | tr '\0' '\n' )"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:            if git diff --quiet HEAD -- "$p" 2>/dev/null; then git checkout -q -- "$p" || exit; fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:          done <<<"$SD_DIRT"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:          git add -u -- "$SD/" && git commit -q -m "chore(s${SPRINT_N}): bookkeeping before retro carry" -- "$SD/" ); then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:          while IFS= read -r p; do
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:       CL="CARRY: $CARRY_N commit(s) past PR head $PR_HEAD$PR_SRC carried onto the retro branch"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:       CL="CARRY: HARD_BLOCK conflict — a carried commit did not apply; the pick was aborted and the retro branch is back at origin/main"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:       CL="CARRY: HARD_BLOCK underivable — no sprint commit's tree equals a trunk commit's tree, so the squash's PR head is unknown${GH_WHY:+; gh fallback: $GH_WHY}"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:       CL="CARRY: HARD_BLOCK underivable — the sprint-merge record at the sprint tip is refused: $REC_WHY"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:       CL="CARRY: none — no sprint commit follows PR head $PR_HEAD$PR_SRC"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     PR_HEAD="$BK_PRE"; REC_SRC=" (the sprint tip before the bookkeeping commit, already on origin/main)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     REC="$(git show "${SPRINT_TIP}:${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     echo "CARRY: HARD_BLOCK dirty — each DIRTY path holds a tracked change and origin/main changes it; commit each DIRTY path on the sprint branch (never stash: the carry takes that commit onto the retro branch) and re-run the block"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     echo "CARRY: HARD_BLOCK landing — the bookkeeping commit of the tracked changes under $SD/ on $HEAD_WAS failed; no retro branch was cut and no pick ran"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     echo "CARRY: HARD_BLOCK on-disk — origin/main tracks the ON-DISK paths, HEAD does not, and a file is on disk at each; move each ON-DISK path aside, commit each DIRTY path on the sprint branch (never stash: the carry takes that commit onto the retro branch), and re-run the block"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     elif { [ -z "$SDX" ] || [ "${p#"$SDX"}" = "$p" ]; } && grep -qxF -- "$p" <<<"$DIRT"; then echo "DIRTY $p"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     else
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     exit 2
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     if ! git cat-file -e "HEAD:$p" 2>/dev/null && { [ -e "$p" ] || [ -L "$p" ]; }; then echo "ON-DISK $p"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:     if [ -n "$REC_WHY" ]; then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   # A path whose change is staged only (working tree equal to HEAD) commits its staged bytes.
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   # A sprint already on origin/main before the bookkeeping commit (landed by fast-forward): the
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   # carry's PR head is that pre-commit tip, so exactly the bookkeeping commit is carried.
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   BK="$(git rev-parse HEAD)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   BK_PRE="$(git rev-parse HEAD)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   CL="CARRY: HARD_BLOCK unresolved — the sprint branch does not resolve, so its post-squash commits cannot be located"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   CL="CARRY: none — the sprint tip is already on origin/main"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   DIRT="$( { git diff -z --name-only --no-renames --ignore-submodules HEAD
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   PR_HEAD=""; REC_SRC=""; REC_WHY=""; REC=""
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   echo "BOOKKEEPING $BK $(git diff --name-only "$BK^" "$BK" | grep -c '') path(s)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   echo "CARRY: HARD_BLOCK landing — git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main failed; HEAD is still $(git symbolic-ref -q --short HEAD || git rev-parse HEAD)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   else
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   else
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   exit 2
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   exit 2
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   git diff -z --name-only --no-renames HEAD origin/main | sort -zu |
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   grep '^DIRTY ' <<<"$TRUNK_HOLD"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   grep '^ON-DISK ' <<<"$TRUNK_HOLD"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   if ! ( cd "$TOP" || exit
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   if [ -n "$BK_PRE" ] && git merge-base --is-ancestor "$BK_PRE" origin/main; then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   if [ -z "$PR_HEAD" ] && [ -z "$REC" ] && [ -n "$FORK" ]; then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh:   if grep -q '^ON-DISK ' <<<"$TRUNK_HOLD"; then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: #       `underivable` or `conflict`; 64 bad usage.
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: #       commit or the retro branch cut failed; no pick ran); 3 `HARD_BLOCK unresolved`,
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: #       moved; ON-DISK then DIRTY lines name the paths) or `HARD_BLOCK landing` (the bookkeeping
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # Every outcome prints one `CARRY: ` line (steps/retro.md Step 1 states what each outcome means and
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # Every path origin/main would write that HEAD does not hold and is on disk (ON-DISK), and every
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # The bookkeeping commit is made only on the sprint branch: SDX is the state-dir prefix the DIRTY
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # check skips, and on any other HEAD (a detached one included) it is empty, so no path is skipped.
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # committed on it as one bookkeeping commit (a `BOOKKEEPING <sha> <k> path(s)` line) and carried
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # exit: 0 the carry line is a count or `none`; 2 `HARD_BLOCK on-disk` or `HARD_BLOCK dirty` (nothing
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # from origin/main and carry onto it every sprint commit made after the sprint PR's head. Local
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # index (DIRTY), outside the state dir when HEAD is the sprint branch. Nothing has moved yet.
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # main is never moved. When HEAD is the sprint branch, tracked dirt under the state dir is first
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # path origin/main changes that holds a tracked change against HEAD in the working tree or the
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # retro-open.sh <sprint-branch> <N> -- retro Step 1: cut the retro branch ai-dlc/retro/sprint-<N>
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # what to do on it).
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: # with the rest; on any other HEAD, a detached one included, that dirt is refused like any other.
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: HEAD_WAS="$(git symbolic-ref -q --short HEAD)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: OPEN_RC=0; CL=""
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: SD="${AI_DLC_STATE_DIR:-_bmad-output}"; SD="${SD%/}"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: SDX=""; [ "$HEAD_WAS" = "$SPRINT_BRANCH" ] && SDX="$SD/"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: SD_DIRT=""; BK_PRE=""
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: SPRINT_TIP="$(git rev-parse --verify -q "${SPRINT_BRANCH}^{commit}")"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: TOP="$(git rev-parse --show-toplevel)"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: TRUNK_HOLD="$( cd "$TOP" || exit
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: [ -n "$SDX" ] && SD_DIRT="$( cd "$TOP" && { git diff --name-only --ignore-submodules HEAD -- "$SD/"
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: fi
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: if ! git checkout -b "ai-dlc/retro/sprint-${SPRINT_N}" origin/main; then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: if [ -n "$SD_DIRT" ]; then
+UNEXPECTED	nonowner-add core/scripts/retro-open.sh: printf '%s\n' "$CL"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: 
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:       [ "$cb_le" -gt 0 ] || cb_store || return 0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:       cb_acc="$cb_acc$cb_l$CB_NL"; cb_le=$((cb_le - 1))
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:       continue
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     CB_ROWS="$CB_ROWS$(printf '%s\t%s\t%s' "$cb_i" "$(cite_ts "$cb_a")" "$(cite_quote "$cb_a")")$CB_NL"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     CB_SENT[$cb_i]=1; cb_sent=$((cb_sent + 1))
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     IFS="$CB_TAB" read -r cb_id cb_rc cb_lo cb_le cb_x <<<"$cb_l"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     [ "$cb_end" -eq 0 ] || return 0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     [ "$cb_le" -gt 0 ] || cb_store || return 0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     [ -n "$cb_h" ] || continue
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     [ -z "$cb_x" ] || return 0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     case "$cb_id" in ''|0*|*[!0-9]*) return 0 ;; esac
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     case "$cb_rc:$cb_lo:$cb_le" in *[!0-9:]*|:*|*::*|*:) return 0 ;; esac
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     cb_acc=""
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     cb_i=$((cb_i + 1))
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     fi
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     if [ "$cb_l" = END ]; then cb_end=1; continue; fi
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     if [ "$cb_le" -gt 0 ]; then
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     if [ "$cb_lo" -gt 0 ]; then cb_lo=$((cb_lo - 1)); continue; fi
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     rc="${CB_RC[$CHECKED]}"; CITE_REPORT="${CB_ERR[$CHECKED]:-}"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:     { [ "$cb_a" = "__MISSING__" ] || [ -z "$cb_a" ]; } && continue
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   # **I109** binds that line to the batch call -- the EMISSION SITE, which is the only place a
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   # THE BOUND RIDES IN EVERY ROW, WITH AN EMPTY VALUE MEANING NO BOUND. The row writer in
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   # The batch frame carries that stderr, and its stdout is not read.
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   # er_cite_batch puts `cite_ts` of the same authline beside `cite_quote` on one line, and
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   CB_BRC=$?
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   CB_DONE=1; CB_FLAG="$STEER_FLAG"; CB_ARG="$STEER_ARG"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   CB_OUT="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite-batch "$CB_ROWS" --quiet 2>/dev/null)"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   CB_RC[$cb_id]="$cb_rc"; CB_ERR[$cb_id]="$cb_acc"; cb_got=$((cb_got + 1))
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   [ "$CB_BRC" -eq 0 ] || return 0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   [ "$CB_DONE" -eq 1 ] || er_cite_batch
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   [ "$cb_end" -eq 1 ] && [ "$cb_lo" -eq 0 ] && [ "$cb_le" -eq 0 ] && [ "$cb_got" -eq "$cb_sent" ] && CB_OK=1
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   [ "${CB_SENT[$cb_id]:-}" = 1 ] && [ -z "${CB_RC[$cb_id]:-}" ] || return 1
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   case "$CB_BRC" in 0|2) ;; *) rc="$CB_BRC" ;; esac
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   cb_got=0; cb_end=0; cb_lo=0; cb_le=0; cb_acc=""
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   cb_i=0; cb_sent=0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   done <<EOF
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   done <<EOF
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   fi
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   if [ "$CB_OK" -eq 1 ] && [ "$STEER_FLAG" = "$CB_FLAG" ] && [ "$STEER_ARG" = "$CB_ARG" ] && [ -n "${CB_RC[$CHECKED]:-}" ]; then
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   rc=1; CITE_REPORT=""
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   return 0
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   while :; do case "$cb_acc" in *"$CB_NL") cb_acc="${cb_acc%"$CB_NL"}" ;; *) break ;; esac; done
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   while IFS= read -r cb_l; do
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh:   while IFS="$CB_TAB" read -r cb_h _cb_s _cb_d cb_a; do
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # Bash 3.2 indexed arrays, read only as `${a[$i]:-}`, which is defined under `set -u`.
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # ONE CITATION QUERY PER RUN, NOT ONE PER ENTRY. Each query parses the whole transcript corpus,
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # asks nothing). Each row is `<CHECKED index><TAB><cite_ts><TAB><cite_quote>` of one RECORDS row,
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # index. Anything that leaves an entry without its own answer -- the batch exited non-zero, its
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # read exactly as the loop reads it; the loop then takes each entry's rc and corpus report by its
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # reply is not one well-formed frame per row ending in `END`, or the loop's corpus is not the one
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # so the sibling is asked once, with --cite-batch, for every entry that carries a citation line,
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # the batch was asked over -- gives that entry rc 1, the `could not be verified` FAIL.
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: # the first time the loop below reaches its citation check (a run whose entries all stop earlier
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: $CB_OUT
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: $RECORDS
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: '
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: CB_DONE=0; CB_OK=0; CB_BRC=0; CB_FLAG=""; CB_ARG=""; CB_ROWS=""
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: CB_NL='
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: CB_RC=(); CB_ERR=(); CB_SENT=()
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: CB_TAB="$(printf '\t')"
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: EOF
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: EOF
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: cb_store() { # the frame just read -> CB_RC/CB_ERR at its index; 1 if it names no sent row or a second answer
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: er_cite_batch() {
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: }
+UNEXPECTED	nonowner-add core/scripts/validate-escalation-resolution.sh: }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: 
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:           .filter(Boolean).filter(r => !r.isSidechain);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:           .map(l => { try { return JSON.parse(l); } catch { return null; } })
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         citePair(quote, at, sink, pairProcess);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         console.error(`FAIL: --cite-batch row ${rows.indexOf(row) + 1} is not <index><TAB><authorized-at><TAB><quote> under a fresh decimal index; refusing the whole batch rather than answering a pair it cannot name`);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         const got = fs.readFileSync(f, "utf8").split("\n").filter(Boolean)
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         else err += `${(e && e.stack) || e}\n`;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         error: (...a) => { err += util.format(...a) + "\n"; },
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         for (const r of got) recs.push(r);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         if (e && Object.prototype.hasOwnProperty.call(e, PAIR_EXIT)) rc = e[PAIR_EXIT];
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         log: (...a) => { out += util.format(...a) + "\n"; },
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:         process.exit(1);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       catch (e) { if (e.code !== "EAGAIN") throw e; }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const c = r.message?.content;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const idx = t1 < 0 ? "" : row.slice(0, t1);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const pairProcess = { env: process.env, exit: (c) => { throw { [PAIR_EXIT]: c }; } };
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const sink = {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const t1 = row.indexOf("\t");
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const t2 = t1 < 0 ? -1 : row.indexOf("\t", t1 + 1);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       const txt = citableOperatorText(r, askIds);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") askIds.add(b.id);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       frames += `${idx}\t${rc}\t${lines(out)}\t${lines(err)}\n` + out + err;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       if (!Array.isArray(c)) continue;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       if (t2 < 0 || !/^[0-9]+$/.test(idx) || seen.has(idx)) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       if (txt) cands.push([r, txt]);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       let out = "", err = "", rc = 1;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       pairs.push([idx, row.slice(t1 + 1, t2), row.slice(t2 + 1)]);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       seen.add(idx);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       try {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       try {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       try { o += fs.writeSync(1, buf, o, buf.length - o); }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       } catch (e) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       } catch { /* an unreadable member is not a verdict; the count below shows the scan */ }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:       };
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     --authorized-at) AUTH_AT="${2:-}"; AUTH_SEEN=1; shift 2 ;;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     --cite)       CITE="${2:-}"; CITE_SET=1; CITE_ONE=1; shift 2 ;;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     --cite-batch) CITE_ROWS="${2:-}"; CITE_SET=1; CITE_BATCH=1; shift 2 ;;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     //
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     //   `<index><TAB><rc><TAB><o><TAB><e>` then <o> lines of that pair's stdout and <e> lines of
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     //   its stderr, byte for byte what the single form prints for that quote alone (each console
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     //   write ends in a newline, so a count of newlines is a count of lines).
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // "no bound", exactly as an empty --authorized-at is, and a row with no timestamp COLUMN is
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // --cite-batch: N pairs, one corpus read. Each row is `<index><TAB><authorized-at><TAB><quote>`,
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // THE FRAMING, on stdout, one frame per row in row order and then the line `END`:
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // fd 1 directly, retried on EAGAIN, so a frame larger than the pipe buffer is never cut
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // index. Every pair runs citePair with its own needle and bound, so one pair's refusal or
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // rc is the single form's exit: 0 MATCH, 2 NOMATCH, 1 a refusal or a crash of that pair.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // refused with the whole batch (exit 1, nothing answered), as is a repeated or non-decimal
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // result text: any subagent can emit a string that looks like an answer block, and only the
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // short by the exit below.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // the timestamp BEFORE the quote because a quote may itself hold a tab; an empty timestamp is
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // tool_use it replies to says what actually asked the operator.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     // verdict never touches another's and no pair stops the others.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     citeMemo = { count: recs.length, askIds, cands };
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     citePair(CITE_TEXT, AUTH_AT, console, process);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const PAIR_EXIT = Symbol("pair-exit");
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const askIds = new Set();
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const buf = Buffer.from(frames, "utf8");
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const cands = [];
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const lines = (s) => s.split("\n").length - 1;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const pairs = [];
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const recs = [];
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const rows = CITE_ROWS.split("\n");
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const seen = new Set();
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     const util = require("util");
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     for (const [idx, at, quote] of pairs) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     for (const f of files) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     for (const r of recs) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     for (const r of recs) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     for (const row of rows) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     for (let o = 0; o < buf.length;) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     frames += "END\n";
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     if (citeMemo) return citeMemo;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     if (rows.length && rows[rows.length - 1] === "") rows.pop();
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     let frames = "";
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     process.exit(0);
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     return citeMemo;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:     }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // --authorized-at) never triggers the read. askIds is built over EVERY record before any
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // --transcript and the since-bounded directory listing for --dir, so this needs no second
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // ONE PAIR'S ANSWER. `console` and `process` are PARAMETERS: the single form passes the real
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // THE CORPUS, READ ONCE PER PROCESS AND ONLY WHEN A PAIR NEEDS IT. `files` is already [one] for
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // THE CORPUS, not one file: citeCorpus() above, shared by every pair of one process.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // accepts, in corpus order. Nothing in the memo depends on a pair's needle or bound.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // assembly. A needle refused before any record is read (NOMATCH-SHORT, an unparseable
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // called here and nowhere else in this block -- is computed once; `cands` keeps the records it
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // ones, so every verdict below is printed and every exit taken exactly as before; --cite-batch
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // pair. The verdict literals stay on these lines, which is where I117 reads the set from.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // passes a sink that buffers this pair's stdout and stderr and an `exit` that ends only this
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   // record's citable text is taken, and each record's citableOperatorText -- the one predicate,
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   const citeCorpus = () => {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   const citePair = (CITE_TEXT, AUTH_AT, console, process) => {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   const { count: nrecs, askIds, cands } = citeCorpus();
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   echo "FAIL: --cite-batch carries each pair's authorized-at in its row, and takes no --cite, --authorized-at or --accept-captured beside it" >&2
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   exit 1
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   for (const [r, txt] of cands) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   if (!CITE_BATCH) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   if (!nrecs) {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   let citeMemo = null;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   }
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   } else {
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   };
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh:   };
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: #       --cite block), or 1 with nothing answered.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: #       The --cite question for many quotes over ONE read of the corpus. ROWS is newline-separated
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: #       `<index><TAB><authorized-at><TAB><quote>` rows; each pair is answered as the single form
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: #       below answers it alone. Exit 0 with framed answers on stdout (see the batch arm of the
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: #   core/scripts/validate-steering-budget.sh (--transcript PATH | --dir PATH) --cite-batch ROWS [--since ISO]
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: # --cite-batch CARRIES EACH PAIR'S OWN BOUND IN ITS ROW, so a run-wide --authorized-at would be a
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: # --cite-batch ROWS: many --cite pairs over one corpus read. It sets CITE_SET, so every mode test
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: # CITE_ONE and AUTH_SEEN say whether --cite or --authorized-at was ALSO passed, which it refuses.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: # below that keys on --cite (the derived corpus directory, the corpus requirement) applies to it;
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: # second bound on the same pair, and --accept-captured's window needs one. A --cite beside it is a
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: # second question the batch would not answer. All three are refused, before anything is read.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: // --cite-batch: the rows, and whether the flag was passed. See the batch arm of the --cite block.
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" node <<'NODE'
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: AUTH_SEEN=0
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: CITE_BATCH=0
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: CITE_ONE=0
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: CITE_ROWS=""
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: const CITE_BATCH = process.env.AI_DLC_CITE_BATCH === "1";
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: const CITE_ROWS = process.env.AI_DLC_CITE_ROWS || "";
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: fi
+UNEXPECTED	nonowner-add core/scripts/validate-steering-budget.sh: if [ "$CITE_BATCH" -eq 1 ] && { [ "$CITE_ONE" -eq 1 ] || [ "$AUTH_SEEN" -eq 1 ] || [ "$ACC" -eq 1 ]; }; then
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: 
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: (the name MUST contain `sprint-<N>`; `scripts/ai-dlc/validate-mandatory-rules.sh` expects it) and
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: **Every `CARRY:` line is one of seven outcomes, and six of them STOP.** Exit 0 (a count or `none`)
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: **Tracked dirt under the state dir is committed on the sprint branch, and other tracked dirt that
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: Step 1 leaves local `main` where it was; `retro-close.sh land` fast-forwards it in 7a-post.
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: `${AI_DLC_STATE_DIR:-_bmad-output}/` is exempt only when HEAD is the sprint branch. Then, with HEAD
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: `HARD_BLOCK dirty` nothing moved; move each `ON-DISK` path aside, commit each `DIRTY` path on the
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: `chore(s<N>): bookkeeping before retro carry`, prints `BOOKKEEPING <sha> <k> path(s)`, and the carry
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: `retro-open.sh` cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: carries onto it every sprint commit made after the sprint PR's head; it never moves local `main`. The PR head comes from the
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: changes prints a `DIRTY <path>` line under a `HARD_BLOCK dirty` line, and nothing moves; a path under
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: continues to the next paragraph. Exit 2 STOPs and files nothing: on `HARD_BLOCK on-disk` or
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: on the sprint branch, `retro-open.sh` commits every tracked change under the state dir as one commit
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: script. Exit 3 is
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: sprint branch (never stash), and re-run the script; on `HARD_BLOCK landing` the bookkeeping commit or
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: takes that commit onto the retro branch.
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: the retro branch cut failed and no pick ran; resolve the git error the line names and re-run the
+UNEXPECTED	nonowner-add core/skills/ai-dlc/steps/retro.md: the trunk changes is refused.** First, any tracked change (working tree or index) at a path `origin/main`
+UNEXPECTED	nonowner-add docs/backlog.md: 
+UNEXPECTED	nonowner-add docs/backlog.md: **PARTIAL (v0.1199.0).** Batch 262, E-U6, records only, no code. The 914/915/929 counts are CONSUMER-OWNED: the three checks are graph's own extension checks, and the operator ruled (relayed by lead ai-dlc-9d, batch 262) that scripting them is graph's work, with no engine mechanism. Their definitions, read at graph 66cc68837 (read only): 914 is `.claude/skills/ai-dlc/extensions/checks/gate-validation-push-914.md` (its `gate_types` include retro): the retro gate-log entry's `hard_block_count` equals the count of HARD_BLOCK entries filed for the sprint in `docs/escalations/pending.md`, and every `hard_block_class[]` value is one of spec_ambiguity, infra_outage, regression, scope_conflict. 915 is `.claude/skills/ai-dlc/extensions/checks/gate-validation-domain.md:10` (Check 915; `gate_types` include retro): the count of `git log <prior-retro-merge-sha>..main --first-parent --no-merges` commits failing Rule (b)'s (a), (b) or (c), FAIL when above 0. 929 is the same file at `:914` (Check 929): the count of sprint-window merges to main with no in-session operator-approval row (PR number, ISO timestamp, verbatim text) in the gate-log operator-actions table; its scope text names the deploy-validate gate and retro Step 900b. Engine side: `core/scripts/gate_run.py` made every extension check a lead row, never a script row, and no extension-script path exists. The retro gate-log entry and its GATE_METRIC rows are written by `gate-run.sh close` (`write_metrics`, `core/scripts/gate_run.py:845-887` "def write_metrics("); by reading that code at 7287a7e0a (not run), a successful retro close writes 19 core rows: the 25 rows of `core/skills/ai-dlc/gates/retro.arms`, less 12, 13, 14 and 15 (always skipped, `:813`), less H1 and `failure` (still PENDING from the arms record, `:594`, and skipped, `:817`), plus one row per extension check in graph's retro plan (`:819-820`), which is graph's count and was not counted here. The "32 GATE_METRIC rows" figure in the work list is the report's, not the engine's. Item 8's fix-forward clause (a fix branch pushed from a clean worktree at its own tip, an approval already given not asked again) is carried at `core/skills/ai-dlc/steps/deploy-validate.md:701-705` "A fix-forward PR's push and merge are not operator asks" (the paragraph opening "A fix-forward PR's push and merge are not operator asks"; re-cited at 704a4eacd, where `:615-619` holds the cascade-depth text instead). Owed: the `Outcome measured:` line on the next complete graph sprint.
+UNEXPECTED	nonowner-add docs/backlog.md: **PARTIAL (v0.1270.0).** batch 270, 270-G. The Check 12, 14 and 15 trim closes whole. Every implementation gate 3 is now one story through `gate-transition.sh <story> 3` (D1), the bug-investigation gate closes through `gate-run.sh arms` and `gate-run.sh close --gate bug-investigation` with the new `core/skills/ai-dlc/gates/bug-investigation.arms` (D2), and implementation gates 1 and 2 run no gate validation (the lead records their plan's `gate-log:` lines and the verdict), so no gate writes the gate-log entry, the snapshot gate rows or the evidence re-read by hand (the context reminder reconciliation in Check 14 stays the lead's) and those hand-path paragraphs are cut. `gate-validation.md`: 252,046 B at origin/main 461d79d09, 248,884 B after the cut (3,162 B less). NOTE: the `last_*_fire_*` re-read is no gate's now; `gate_run.py` does not perform it. Kept: the entry format and heading join key, the MUST-include list, the absence-claim and state-claim rules, the catalog labels, rotation, the `GATE_METRIC v1` and snapshot schemas, Check 14's FAIL-remedy bullets and its evidence-cell rationale, Check 15's escalation after two refusals, and the warn band. WITHDRAWN, no catch on record: closing implementation gates 1 and 2 through the program with a `.arms` file each. In graph s322-s324 no g1 or g2 gate-log entry carries a check table, a nonce or a `GATE_METRIC` line (s324: 23 g1 and 29 g2 plans), and `gate-run.sh arms` always runs `open` (`core/scripts/gate_run.py:558` "gck_run(") on a `<gate_type>-<UTC>` nonce (`core/scripts/gate_run.py:555` "now.strftime("), which gates 1 and 2 must not do (`core/scripts/gate-transition.sh:49` "runs at gate 3 ONLY"; `core/hooks/ai-dlc-dispatch-guard.sh:1691` "the live OPEN marker carries the plan"). The entry stays open: the extension checks as `lead` rows, and the outcome reading on the next graph sprint.
+UNEXPECTED	nonowner-add docs/backlog.md: **PARTIAL (v0.1282.0).** batch 273, 273-A. Item 13: the failing lines are grepped into a file with the no-match status discarded (`core/scripts/sprint-integration-check.sh:117 "grep -E '^(not ok |FAIL|FAILED)'"`) and `head` reads that file (`core/scripts/sprint-integration-check.sh:120 "head -n 40"`), so a clean suite now ends `RESULT PASS` exit 0 with its summary written, a failing one `SUITE-FAIL` and `RESULT FAIL` exit 1 with 40 failing lines, and only an unwritable summary path refuses (exit 2). Before the fix the same clean suite exited 2 with no `RESULT` line. `gate-transition`'s SIC arm runs the shipped script on all three (`core/fixtures/gate-transition/run.sh:1294 "# --- SIC: the implementation-close suite summary"`). Owed: the `Outcome measured:` line on the first complete sprint after items 1-3 ship.
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:       [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || return 1
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:       i109_batch_ok "$i109_line" "$i109_txt" || i109_unrowed="$i109_unrowed $i109_rel"
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:       n=$((n + 1)); continue
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     # The initialiser line must not ALSO fill V another way.
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     [ "$(printf '%s\n' "$l" | grep -oE "(^|[;[:space:]])$v=" | wc -l)" -eq 1 ] || return 1
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     [[ "$l" =~ $init ]] || return 1
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     [[ "$l" =~ (^|[;[:space:]])$v= ]] || continue
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     case "$i109_one" in *--cite*) : ;; *) continue ;; esac
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     case "${l#"${l%%[![:space:]]*}"}" in '#'*) continue ;; esac
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     fi
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     fi
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     i109_one="${i109_line//--cite-batch/}"
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     if [ "$i109_one" != "$i109_line" ]; then
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:     if [[ "$l" =~ $wre ]]; then
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   [ "$n" -ge 1 ]
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   [[ "$1" =~ --cite-batch[[:space:]]+\"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\" ]] || return 1
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   done <<EOF
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   i109_txt="$(i109_join "$i109_f")"
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   init='(^|[;[:space:]])'"$v"'=""([;[:space:]]|$)'
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   local v l n=0 init wre
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   v="${BASH_REMATCH[1]}"
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   while IFS= read -r l; do
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh:   wre='^[[:space:]]*'"$v"'="\$'"$v"'\$\(printf '"'"'%s\\t%s\\t%s'"'"' "[^"]*" "\$\(cite_ts "\$([A-Za-z_][A-Za-z0-9_]*)"\)" "\$\(cite_quote "\$([A-Za-z_][A-Za-z0-9_]*)"\)"\)'
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: #     V="$V$(printf '%s\t%s\t%s' "<index>" "$(cite_ts "$X")" "$(cite_quote "$X")")..."
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # THE BATCH FORM CARRIES THE BOUND IN ITS ROWS, NOT ON ITS COMMAND LINE. `--cite-batch "$V"` asks
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # its file is either the empty initialiser `V=""` or the row writer
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # other value for the bound, a quote taken from a different field than its timestamp, or a
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # refuses a run-wide --authorized-at -- so for a call line carrying `--cite-batch` the emission
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # second way of filling V, is unbound. A line carrying a plain `--cite` beside `--cite-batch`
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # site is the line that WRITES each row. The batch call is bound when every assignment to V in
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # still faces the `--authorized-at` test above.
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # the --cite question once per row of V, each row `<index><TAB><authorized-at><TAB><quote>`, and
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: # with ONE variable X in both, and at least one writer exists. A writer that passes `""` or any
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: $2
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: $i109_txt
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: EOF
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: [ -z "${i109_unrowed// /}" ] || err "I109 call site(s) ask \`validate-steering-budget.sh --cite-batch \"\$V\"\` where V is not filled only by the row writer \`V=\"\$V\$(printf '%s\\t%s\\t%s' \"<index>\" \"\$(cite_ts \"\$X\")\" \"\$(cite_quote \"\$X\")\")...\"\` (and the empty initialiser \`V=\"\"\`):${i109_unrowed}. The batch form carries each citation's bound in its row, so a row written with an empty or foreign timestamp is an unbounded citation query with the same exit codes and the same silence as a bounded one. Write every row with \`cite_ts\` of the same authline the quote comes from."
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: i109_batch_ok() { # <call line> <joined file text> -> 0 when the call's rows are written as above
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: i109_unrowed=''
+UNEXPECTED	nonowner-add scripts/validate-enforcement-map.sh: }
+ROW	CHANGELOG.md	owner-del=0	owner-add=19	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/escalation-citation/run.sh	owner-del=0	owner-add=0	stack-del=0	deleted=0	nonowner-add=28	lost-tokens=0
+ROW	core/fixtures/escalation-citation/seed.sh	owner-del=0	owner-add=0	stack-del=0	deleted=0	nonowner-add=9	lost-tokens=0
+ROW	core/fixtures/gate-transition/run.sh	owner-del=0	owner-add=0	stack-del=5	deleted=5	nonowner-add=7	lost-tokens=0
+ROW	core/fixtures/retro-branch-behind-main/run.sh	owner-del=0	owner-add=0	stack-del=8	deleted=8	nonowner-add=165	lost-tokens=0
+ROW	core/scripts/gate_run.py	owner-del=0	owner-add=0	stack-del=1	deleted=1	nonowner-add=9	lost-tokens=0
+ROW	core/scripts/retro-open.sh	owner-del=0	owner-add=0	stack-del=30	deleted=28	nonowner-add=79	lost-tokens=0
+ROW	core/scripts/validate-escalation-resolution.sh	owner-del=0	owner-add=0	stack-del=8	deleted=8	nonowner-add=67	lost-tokens=0
+ROW	core/scripts/validate-steering-budget.sh	owner-del=0	owner-add=0	stack-del=27	deleted=25	nonowner-add=132	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/retro.md	owner-del=0	owner-add=0	stack-del=8	deleted=8	nonowner-add=18	lost-tokens=0
+ROW	docs/backlog.md	owner-del=2	owner-add=4	stack-del=3	deleted=2	nonowner-add=4	lost-tokens=0
+ROW	scripts/validate-enforcement-map.sh	owner-del=0	owner-add=0	stack-del=1	deleted=1	nonowner-add=40	lost-tokens=0
+rc=1

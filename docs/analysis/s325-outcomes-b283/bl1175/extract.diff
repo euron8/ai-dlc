@@ -1,0 +1,11 @@
+--- docs/analysis/pipeline-efficiency-s317-s320/scripts/extract.py	2026-12-05 11:05:18
++++ /private/tmp/claude-501/s/654607012075/scratchpad/bl1175.vwL6/a/pipeline-efficiency-s317-s320/scripts/extract.py	2026-12-05 10:48:25
+@@ -120,7 +120,7 @@
+ EDGES = [("2026-09-28T19:10:00Z",314),("2026-09-30T20:58:00Z",315),("2026-10-05T14:00:00Z",316),
+          ("2026-10-12T02:30:00Z",317),("2026-10-14T22:00:00Z",318),("2026-10-23T09:53:00Z",319),
+          ("2026-10-30T00:10:03Z",320),("2026-11-09T00:00:00Z",321),("2026-11-13T08:00:00Z",322),("2026-11-20T04:20:00Z",323),
+-         ("2099-01-01T00:00:00Z",324)]
++         ("2026-11-29T22:01:02.570Z",324),("2099-01-01T00:00:00Z",325)]
+ # s321 ends at the lead-session handover: s321's last lead df56108b (retro merge ec443477d at
+ # 2026-11-08T20:23Z, then the close sweep) has its last record at 2026-11-08T21:47:01.989Z; the s322 lead
+ # 6c14d949 (/ai-dlc "Finish Epic 5") opens at 2026-11-09T00:00:37.657Z. The spawn ledger agrees: last s321

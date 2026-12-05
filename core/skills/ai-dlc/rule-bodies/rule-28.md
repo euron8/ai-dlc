@@ -388,7 +388,8 @@ this clause and names its axis and its join; it does not restate them.
 
 The lead's written dispatch plan names, for every dispatch, its axis
 and part count or which of (1)-(4) keeps it whole. Every shard brief
-carries one line `shard: <i>/<N> <part-key>` (the cross-part agent:
+carries one line `shard: <i>/<N> <part-key>` (on the diff axis
+`<part-key>` is the map line's whole groups column; the cross-part agent:
 `shard: cross/<K> g1/1 <ordinals>`, K being the map's part count and
 `<ordinals>` every ordinal 1..K, comma-joined, without zero padding --
 Check 22 arm S4 refuses a brief that omits one; every axis keeps ONE

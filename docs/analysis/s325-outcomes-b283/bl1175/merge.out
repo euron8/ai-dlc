@@ -1,0 +1,8 @@
+merge-adversarial-shards.sh              s324: calls 365 (is_error 10, unpaired 0); total 4.2 min, median 0.2 s, p90 1.0 s, max 14 s
+merge-adversarial-shards.sh              s325: calls 222 (is_error 5, unpaired 0); total 3.4 min, median 0.2 s, p90 0.8 s, max 48 s
+validate-adversarial-convergence.sh      s324: calls 89 (is_error 3, unpaired 0); total 2.8 min, median 0.7 s, p90 4.2 s, max 28 s
+validate-adversarial-convergence.sh      s325: calls 59 (is_error 1, unpaired 0); total 1.5 min, median 0.9 s, p90 3.0 s, max 10 s
+control: snapshot-update.sh              s324: calls 1094 (is_error 107, unpaired 0); total 49.5 min, median 0.7 s, p90 4.4 s, max 77 s
+control: snapshot-update.sh              s325: calls 453 (is_error 24, unpaired 0); total 16.6 min, median 0.7 s, p90 1.9 s, max 82 s
+negative control: zzq-no-such-9.sh       s324: calls 0 (is_error 0, unpaired 0)
+negative control: zzq-no-such-9.sh       s325: calls 0 (is_error 0, unpaired 0)

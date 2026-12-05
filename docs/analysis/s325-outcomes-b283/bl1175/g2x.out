@@ -1,0 +1,40 @@
+s324 first  ARCHITECTURE-SPINE-adversarial-p1.md                         C=2 M=9 v=EXIT_CONDITION_NOT_MET
+s324 later  ARCHITECTURE-SPINE-adversarial-p2.md                         C=3 M=6 U=0 RI=0 UJ=6 rec=NOT_MET with=NOT_MET without=NOT_MET keys=
+s324 later  ARCHITECTURE-SPINE-adversarial-p3.md                         C=2 M=2 U=1 RI=2 UJ=0 rec=NOT_MET with=NOT_MET without=NOT_MET keys=6.md#F-1 cross.md#F-1
+s324 later  ARCHITECTURE-SPINE-adversarial-p4.md                         C=0 M=0 U=0 RI=0 UJ=0 rec=MET with=MET without=MET keys=
+s324 first  coe-adversarial-p1.md                                        C=0 M=14 v=EXIT_CONDITION_NOT_MET
+s324 later  coe-adversarial-p2.md                                        C=0 M=2 NO-FIELD v=EXIT_CONDITION_MET
+s324 first  requirements-adversarial-p1.md                               C=1 M=9 v=EXIT_CONDITION_NOT_MET
+s324 later  requirements-adversarial-p2.md                               C=0 M=4 U=0 RI=1 UJ=0 rec=MET with=MET without=NOT_MET MOVES keys=1.md#F-1
+s324 first  stories-adversarial-p1.md                                    C=3 M=23 v=EXIT_CONDITION_NOT_MET
+s324 later  stories-adversarial-p2.md                                    C=0 M=10 U=2 RI=0 UJ=10 rec=NOT_MET with=NOT_MET without=NOT_MET keys=
+s324 later  stories-adversarial-p3.md                                    C=0 M=1 U=1 RI=0 UJ=1 rec=MET with=MET without=MET keys=
+s324 later  stories-adversarial-p4.md                                    C=0 M=4 U=1 RI=3 UJ=0 rec=MET with=MET without=MET keys=8.md#F-1 9.md#F-1 9.md#F-2
+s324 later  stories-adversarial-p5.md                                    C=0 M=0 U=0 RI=0 UJ=0 rec=MET with=MET without=MET keys=
+s324 first  story-5-9-adversarial-p1.md                                  C=0 M=4 v=EXIT_CONDITION_NOT_MET
+s324 later  story-5-9-adversarial-p2.md                                  C=0 M=1 NO-FIELD v=EXIT_CONDITION_MET
+s324 later  story-5-9-adversarial-p3.md                                  C=0 M=2 U=0 RI=0 UJ=2 rec=MET with=MET without=MET keys=
+s324 later  story-5-9-adversarial-p4.md                                  C=0 M=0 U=0 RI=0 UJ=0 rec=MET with=MET without=MET keys=
+s324 later  story-5-9-adversarial-p5.md                                  C=0 M=0 U=0 RI=0 UJ=0 rec=MET with=MET without=MET keys=
+s324 first  test-strategy-adversarial-p1.md                              C=2 M=7 v=EXIT_CONDITION_NOT_MET
+s324 later  test-strategy-adversarial-p2.md                              C=0 M=3 U=0 RI=1 UJ=0 rec=MET with=MET without=MET keys=7.md#F-1
+s324 later  test-strategy-adversarial-p3.md                              C=0 M=4 NO-FIELD v=EXIT_CONDITION_NOT_MET
+s324 later  test-strategy-adversarial-p4.md                              C=1 M=0 U=0 RI=0 UJ=0 rec=NOT_MET with=NOT_MET without=NOT_MET keys=
+s324 later  test-strategy-adversarial-p5.md                              C=0 M=0 U=0 RI=0 UJ=0 rec=MET with=MET without=MET keys=
+s324 SUMMARY: pass files 23, later 17, later with field 14; MAJOR 32 underived 5 repair-introduced 7 unjoined 19; recompute agrees with recorded verdict 14, disagrees 0; passes moved by subtraction 1; era token 5
+s325 first  architecture-adversarial-p1.md                               C=1 M=15 v=EXIT_CONDITION_NOT_MET
+s325 later  architecture-adversarial-p2.md                               C=1 M=8 U=0 RI=3 UJ=0 rec=NOT_MET with=NOT_MET without=NOT_MET keys=3.md#F-1 3.md#F-2 cross.md#F-1
+s325 later  architecture-adversarial-p3.md                               C=0 M=7 U=0 RI=2 UJ=0 rec=NOT_MET with=NOT_MET without=NOT_MET keys=1.md#F-2 2.md#F-1
+s325 later  architecture-adversarial-p4.md                               C=0 M=5 U=0 RI=5 UJ=0 rec=MET with=MET without=NOT_MET MOVES keys=1.md#F-1 3.md#F-1 6.md#F-1 cross.md#F-1 cross.md#F-2
+s325 first  coe-adversarial-p1.md                                        C=0 M=32 v=EXIT_CONDITION_NOT_MET
+s325 later  coe-adversarial-p2.md                                        C=0 M=4 NO-FIELD v=EXIT_CONDITION_NOT_MET
+s325 later  coe-adversarial-p3.md                                        C=0 M=3 NO-FIELD v=EXIT_CONDITION_MET
+s325 first  requirements-adversarial-p1.md                               C=0 M=18 v=EXIT_CONDITION_NOT_MET
+s325 later  requirements-adversarial-p2.md                               C=0 M=7 U=0 RI=0 UJ=7 rec=NOT_MET with=NOT_MET without=NOT_MET keys=
+s325 later  requirements-adversarial-p3.md                               C=0 M=4 U=1 RI=0 UJ=0 rec=MET with=MET without=MET keys=
+s325 first  stories-adversarial-p1.md                                    C=1 M=6 v=EXIT_CONDITION_NOT_MET
+s325 later  stories-adversarial-p2.md                                    C=0 M=2 U=0 RI=1 UJ=0 rec=MET with=MET without=MET keys=1.md#F-2
+s325 first  test-strategy-adversarial-p1.md                              C=0 M=0 v=EXIT_CONDITION_MET
+s325 SUMMARY: pass files 13, later 8, later with field 6; MAJOR 33 underived 1 repair-introduced 11 unjoined 7; recompute agrees with recorded verdict 6, disagrees 0; passes moved by subtraction 1; era token 5
+control: ai-dlc-era in s324 coe-adversarial-p1 = 1
+negative control: zzq-no-such-9 in same file = 0

@@ -1,0 +1,5 @@
+rows 518
+stories-p2/cross.md agent-a2a31ae0 route-fresh-start opus 2.992 4.4 4977623 Adversary shard cross distinct p2 paths named: 1
+stories-p2/07.md agent-a7f96c98 route-fresh-start opus 0.751 1.7 899613 Adversary shard 07 distinct p2 paths named: 1
+stories-p2/07.md agent-a88ec31d route-fresh-start sonnet 1.663 10.9 1669780 Run stories pass-2 round distinct p2 paths named: 11
+stories-p2/cross.md agent-a88ec31d route-fresh-start sonnet 1.663 10.9 1669780 Run stories pass-2 round distinct p2 paths named: 11

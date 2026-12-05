@@ -1,0 +1,84 @@
+per story; lead $ and subagent $ token-equivalent with API beside it where it differs; STORIES = {317: 21, 318: 13, 319: 20, 320: 13, 321: 25, 322: 8, 323: 18, 324: 19}
+s319 whole pipeline bucket (20 stories): lead active 2.29 h, 308.0 calls, 77.8M tokens, lead $22.5; subagent active 8.66 h, subagent $73.6
+   step                                 lead h   calls  lead M           lead $ |    sub h    sub $ (seats) |  spawns    sub $ |  mach h
+   architecture                          0.185    21.1    5.03             $1.5 |     0.94             $8.0 |    6.75     9.48 |    0.31
+   carry-over-evaluation                 0.076    13.4    3.17             $1.0 |     0.33             $3.6 |    4.40     4.33 |    0.13
+   deploy-validate                       0.101    14.7    4.02             $1.1 |     0.09             $0.5 |    0.45     0.56 |    0.15
+   discovery                             0.000     0.0    0.00             $0.0 |     0.00             $0.0 |    0.05     0.02 |    0.00
+   gate[architecture]                    0.018     1.1    0.24             $0.1 |     0.01             $0.0 |    0.05     0.05 |    0.02
+   gate[carry-over-evaluation]           0.010     1.8    0.44             $0.1 |     0.01             $0.0 |    0.10     0.06 |    0.01
+   gate[implementation]                  0.342    41.5   11.41             $3.4 |     0.55             $3.8 |    6.70     4.61 |    0.36
+   gate[requirements]                    0.013     1.5    0.41             $0.1 |     0.01             $0.1 |    0.10     0.09 |    0.01
+   gate[sprint-review]                   0.020     2.8    0.75             $0.2 |     0.30             $2.5 |    3.75     3.02 |    0.04
+   gate[stories-test-strategy]           0.045     8.0    2.22             $0.6 |     0.22             $3.0 |    3.05     3.65 |    0.06
+   handoff                               0.106    12.8    3.38             $0.8 |     0.00             $0.0 |    0.00     0.00 |    0.13
+   implementation                        0.753   103.5   25.62             $7.2 |     2.91            $21.4 |   24.80    26.08 |    0.93
+   pre-step                              0.003     0.7    0.05             $0.2 |     0.00             $0.0 |    0.30     0.24 |    0.08
+   requirements                          0.210    29.7    6.74             $1.9 |     1.13             $9.9 |    7.80    11.70 |    0.33
+   retro                                 0.053     5.2    1.31             $0.5 |     0.03             $0.3 |    0.50     0.36 |    0.05
+   route                                 0.004     2.5    0.26             $0.2 |     0.00             $0.0 |    0.00     0.00 |    0.00
+   sprint-review                         0.040     9.1    2.38             $0.7 |     0.24             $1.5 |    3.65     1.93 |    0.06
+   stories-test-strategy                 0.302    38.2   10.31             $2.9 |     1.90            $18.9 |   15.55    22.06 |    0.54
+   ui-direction                          0.004     0.2    0.04             $0.0 |     0.00             $0.0 |    0.05     0.04 |    0.00
+   C1 additivity: lead h MATCH; lead $ MATCH; lead tokens MATCH; subagent $ MATCH
+   C2 rendering against seats.txt: 19 MATCH, 0 DIFFERS
+   C3 machine h against roll.txt TOTAL: MATCH
+   C4 spawns.jsonl totals: spawns MATCH; subagent $ MATCH
+s323 whole pipeline bucket (18 stories) (lead priced at s321's hosted mix, FALLBACK): lead active 2.57 h, 652.4 calls, 102.3M tokens, lead $27.4 (API $0.0); subagent active 5.37 h, subagent $74.0
+   step                                 lead h   calls  lead M           lead $ |    sub h    sub $ (seats) |  spawns    sub $ |  mach h
+   architecture                          0.161    41.6    6.34  $1.7 (API $0.0) |     0.40             $6.0 |    3.33     6.97 |    0.24
+   carry-over-evaluation                 0.210    38.9    5.46  $1.6 (API $0.0) |     0.49             $7.9 |    4.67     9.12 |    0.28
+   deploy-validate                       0.213    64.1    9.62  $2.5 (API $0.0) |     0.06             $0.9 |    0.78     1.14 |    0.24
+   gate[architecture]                    0.050    15.8    2.62  $0.7 (API $0.0) |     0.02             $0.2 |    0.39     0.26 |    0.05
+   gate[carry-over-evaluation]           0.018     6.1    0.94  $0.3 (API $0.0) |     0.01             $0.1 |    0.22     0.11 |    0.02
+   gate[deploy-validate]                 0.009     3.0    0.51  $0.1 (API $0.0) |     0.00             $0.0 |    0.00     0.00 |    0.01
+   gate[implementation]                  0.540   159.8   25.79  $6.9 (API $0.0) |     0.99             $9.4 |   11.11    11.24 |    0.57
+   gate[requirements]                    0.021     6.7    1.25  $0.3 (API $0.0) |     0.01             $0.1 |    0.17     0.10 |    0.02
+   gate[retro]                           0.036     6.4    0.91  $0.2 (API $0.0) |     0.01             $0.3 |    0.17     0.28 |    0.04
+   gate[route]                           0.002     0.4    0.06             $0.0 |     0.00             $0.0 |    0.00     0.00 |    0.00
+   gate[sprint-review]                   0.033     8.5    1.36  $0.4 (API $0.0) |     0.02             $0.3 |    0.50     0.31 |    0.03
+   gate[stories-test-strategy]           0.072    19.1    3.30  $0.9 (API $0.0) |     0.08             $1.1 |    1.17     1.33 |    0.08
+   handoff                               0.033     5.8    1.05  $0.2 (API $0.0) |     0.00             $0.0 |    0.00     0.00 |    0.04
+   implementation                        0.236    65.7   10.83  $2.8 (API $0.0) |     0.83            $11.3 |    6.56    13.34 |    0.24
+   pre-step                              0.004     0.9    0.04             $0.0 |     0.00             $0.0 |    0.94     0.26 |    0.00
+   requirements                          0.246    59.0    9.01  $2.5 (API $0.0) |     0.67            $10.8 |    9.89    12.81 |    0.36
+   research-requirements                 0.000     0.0    0.00             $0.0 |     0.00             $0.0 |    0.06     0.04 |    0.00
+   retro                                 0.107    27.2    4.51  $1.2 (API $0.0) |     0.06             $0.8 |    1.39     1.00 |    0.11
+   route                                 0.022     7.8    0.64  $0.2 (API $0.0) |     0.00             $0.0 |    0.00     0.00 |    0.02
+   sprint-review                         0.227    44.7    6.93  $1.9 (API $0.0) |     0.68             $9.7 |    8.78    11.61 |    0.28
+   stories-test-strategy                 0.330    70.3   11.00  $2.9 (API $0.0) |     1.03            $15.1 |   13.56    18.10 |    0.43
+   ui-direction                          0.006     0.8    0.09             $0.0 |     0.00             $0.0 |    0.00     0.00 |    0.01
+   unjoined                              0.000     0.0    0.00             $0.0 |     0.00             $0.0 |    0.06     0.04 |    0.00
+   C1 additivity: lead h MATCH; lead $ MATCH; lead tokens MATCH; subagent $ MATCH
+   C2 rendering against seats.txt: 23 MATCH, 0 DIFFERS
+   C3 machine h against roll.txt TOTAL: MATCH
+   C4 spawns.jsonl totals: spawns MATCH; subagent $ MATCH
+s324 whole pipeline bucket (19 stories) (lead priced at s321's hosted mix, FALLBACK): lead active 3.14 h, 780.3 calls, 169.8M tokens, lead $41.5 (API $0.0); subagent active 4.83 h, subagent $75.1
+   step                                 lead h   calls  lead M           lead $ |    sub h    sub $ (seats) |  spawns    sub $ |  mach h
+   architecture                          0.244    62.7   15.75  $3.6 (API $0.0) |     0.54             $9.6 |    7.63    11.39 |    0.29
+   carry-over-evaluation                 0.138    35.8    7.82  $1.9 (API $0.0) |     0.30             $4.1 |    5.63     4.85 |    0.15
+   deploy-validate                       0.108    16.3    3.77  $0.9 (API $0.0) |     0.10             $1.6 |    0.53     1.86 |    0.15
+   gate[architecture]                    0.036     8.1    2.34  $0.5 (API $0.0) |     0.02             $0.2 |    0.32     0.28 |    0.04
+   gate[carry-over-evaluation]           0.053    22.7    5.98  $1.4 (API $0.0) |     0.02             $0.2 |    0.47     0.20 |    0.05
+   gate[handoff]                         0.056    10.6    2.32  $0.5 (API $0.0) |     0.00             $0.0 |    0.00     0.00 |    0.06
+   gate[implementation]                  1.075   268.3   63.23 $15.0 (API $0.0) |     1.13            $11.2 |   12.58    13.10 |    1.23
+   gate[requirements]                    0.014     6.4    1.99  $0.5 (API $0.0) |     0.06             $0.9 |    1.26     1.13 |    0.02
+   gate[retro]                           0.020     3.7    0.73  $0.2 (API $0.0) |     0.00             $0.0 |    0.11     0.03 |    0.02
+   gate[sprint-review]                   0.040     8.9    2.35  $0.6 (API $0.0) |     0.25             $5.3 |    5.79     6.33 |    0.06
+   gate[stories-test-strategy]           0.040    14.3    2.47  $0.6 (API $0.0) |     0.06             $1.0 |    1.05     1.17 |    0.04
+   handoff                               0.076    16.0    3.17  $0.8 (API $0.0) |     0.00             $0.0 |    0.00     0.00 |    0.08
+   implementation                        0.418    91.9   17.86  $4.7 (API $0.0) |     0.73            $12.3 |    6.79    14.52 |    0.47
+   pre-step                              0.015     4.7    0.18  $0.1 (API $0.0) |     0.00             $0.0 |    1.11     0.61 |    0.02
+   requirements                          0.140    38.9    8.54  $2.0 (API $0.0) |     0.35             $5.6 |    4.68     6.52 |    0.19
+   retro                                 0.078    17.1    3.73  $0.9 (API $0.0) |     0.03             $0.4 |    0.37     0.48 |    0.09
+   route                                 0.040     8.3    0.46  $0.2 (API $0.0) |     0.00             $0.0 |    0.00     0.00 |    0.04
+   route-fresh-start                     0.004     1.6    0.13             $0.0 |     0.00             $0.0 |    0.00     0.00 |    0.00
+   sprint-review                         0.095    17.5    3.85  $1.0 (API $0.0) |     0.13             $2.0 |    1.58     2.26 |    0.10
+   stories-test-strategy                 0.444   125.2   22.95  $6.0 (API $0.0) |     1.08            $20.4 |   24.26    24.55 |    0.47
+   ui-direction                          0.002     1.3    0.19  $0.1 (API $0.0) |     0.01             $0.1 |    0.05     0.09 |    0.01
+   unjoined                              0.000     0.0    0.00             $0.0 |     0.01             $0.1 |    0.11     0.14 |    0.00
+   C1 additivity: lead h MATCH; lead $ MATCH; lead tokens MATCH; subagent $ MATCH
+   C2 rendering against seats.txt: 22 MATCH, 0 DIFFERS
+   C3 machine h against roll.txt TOTAL: MATCH
+   C4 spawns.jsonl totals: spawns MATCH; subagent $ MATCH
+impossible step: steps.csv rows 0, spawns 0

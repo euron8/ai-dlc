@@ -1112,6 +1112,44 @@ for _c in $MF_WANT; do
   esac
 done
 IFS="$_old_ifs"
+# THE SHARD MASK (BL-1302): neither period cut fires inside the brief's own shard value where the --mark invocation
+# carries it. Each cell is a brief's shard line plus its --mark line, `<decision>:<rows>:<mark>`. mki: the reference
+# consumer's sections-axis adversary brief, copied (graph s324 test-strategy-adversarial-p4/8.brief), whose key
+# `8/8 ## 7. Quality gates` carries `. Q` -> rendered. mkii: the shipped deny on a `rows=<n>` last field holds beside a
+# shard line one word short of the invocation's text. mkiii: a key carrying `findings=x. Bar` -> rendered, the last
+# field the invocation's own findings=<n>. mkiv: mkiii's invocation under a shard line naming another key, so no mask
+# applies and the cut leaves `findings=x` -> no field (its twin, one property apart). mkv: mkii's invocation under the
+# shard line `1/1 rows=<n>.`, whose final period the mask leaves standing, so the invocation still ends at `. Then` and
+# the `rows=<n>` deny holds (a mask over that period prints nothing).
+MK_I='shard: 8/8 ## 7. Quality gates
+Once you have finished, and only then, close with ONE Bash call: `scripts/ai-dlc/wait-for-deliverable.sh --mark _bmad-output/planning-artifacts/s324/shards/test-strategy-p4/8.md convergence adversary 8/8 ## 7. Quality gates findings=<n>` where <n> is the number of `### ` findings you wrote.'
+MK_II='shard: 1/1 rows=<n>
+wait-for-deliverable.sh --mark a/b.md s r 1/1 rows=<n>. Then report findings=<n> to the lead'
+MK_III='shard: 1/2 findings=x. Bar
+When the deliverable is written, run `scripts/ai-dlc/wait-for-deliverable.sh --mark docs/n.md dev-story dev 1/2 findings=x. Bar findings=<n>` with <n> the number of findings in it (0 when none).'
+MK_V='shard: 1/1 rows=<n>.
+wait-for-deliverable.sh --mark a/b.md s r 1/1 rows=<n>. Then report findings=<n> to the lead'
+MK_IV='shard: 1/2 other
+When the deliverable is written, run `scripts/ai-dlc/wait-for-deliverable.sh --mark docs/n.md dev-story dev 1/2 findings=x. Bar findings=<n>` with <n> the number of findings in it (0 when none).'
+mkcell() { # mkcell <guard> <role> <brief lines> -> `<decision>:<rows>:<mark>`
+  local o d n m
+  rm -f "$LEDGER"
+  o="$(dpayload "$2" "$3" | CLAUDE_PROJECT_DIR="$CONSUMER" dgrun "$1" 2>/dev/null)"
+  d="$(jq -r '.hookSpecificOutput.permissionDecision // "none"' <<<"$o" 2>/dev/null)"; [ -n "$d" ] || d=none
+  n="$(wc -l < "$LEDGER" 2>/dev/null | tr -d ' ')"; n="${n:-0}"
+  if [ "$n" = 1 ]; then m="$(jq -r '.mark | tostring' "$LEDGER" 2>/dev/null)"; else m=-; fi
+  printf '%s:%s:%s' "$d" "$n" "$m"
+}
+MK_TIP="mki=$(mkcell "$HOOK" adversary "$MK_I");mkii=$(mkcell "$HOOK" adversary "$MK_II");mkiii=$(mkcell "$HOOK" dev "$MK_III");mkiv=$(mkcell "$HOOK" dev "$MK_IV");mkv=$(mkcell "$HOOK" adversary "$MK_V")"
+MK_WANT='mki=none:1:rendered;mkii=deny:0:-;mkiii=allow:1:rendered;mkiv=allow:1:null;mkv=deny:0:-'
+_old_ifs="$IFS"; IFS=';'
+for _c in $MK_WANT; do
+  case ";$MK_TIP;" in
+    *";$_c;"*) ok "MARK SHARD MASK ${_c%%=*}: '${_c#*=}' (decision:rows:mark)" ;;
+    *) bad "MARK SHARD MASK ${_c%%=*}: expected '${_c#*=}', got vector '$MK_TIP'" ;;
+  esac
+done
+IFS="$_old_ifs"
 
 # THE SEAT FILE (`mark_file`): the row names the file its brief marks, copied from the brief, ONLY when exactly one
 # invocation triggered and the row carries `mark: "rendered"`. Each cell is `<decision>:<rows>:<mark>:<mark_file>`.
@@ -2205,6 +2243,10 @@ gp_world() { # gp_world <name> <step-file body> <position block> -> prints the p
   gp_plan 7-2-g1-p1.plan 7-2 1 "$GP_S1" none ''
   gp_plan 7-3-g1-p1.plan 7-3 1 "$GP_S1" "$GP_MAN" '' $'1\tcore\tsrc/a.sh' $'2\tdocs\tdocs/b.md'
   gp_plan 7-8-g1-p1.plan 7-8 1 "$GP_S1" "$GP_MAN" '' $'1\tcore,lib\tsrc/a.sh\tlib/c.sh' $'2\tdocs\tdocs/b.md'
+  # THE PART KEY (BL-1302): a leaf whose file name carries `,` packed with a blank-bearing directory leaf, and a
+  # multi-key part whose leading keys are themselves a comma-joined key.
+  gp_plan 7-9-g1-p1.plan 7-9 1 "$GP_S1" "$GP_MAN" '' $'1\tmy dir/y,z.txt\tmy dir/y\tz.txt' $'2\tdocs\tdocs/b.md'
+  gp_plan 7-11-g1-p1.plan 7-11 1 "$GP_S1" "$GP_MAN" '' $'1\ta/,b/,c/\ta/x\tb/x\tc/x' $'2\tdocs\tdocs/b.md'
   gp_plan 7-4-g1-p1.plan 7-4 1 "$GP_S2" "$GP_MAN" '' $'1\tcore\tsrc/a.sh' $'2\tdocs\tdocs/b.md'
   gp_plan 7-5-g1-p1.plan 7-5 1 "$GP_S1" none '' $'1\tcore\tsrc/a.sh' $'2\tdocs\tdocs/b.md'
   gp_plan 7-2-g3-p1.plan 7-2 3 "$GP_S1" none "$GP_NS"
@@ -2283,6 +2325,11 @@ gp_cell() { # gp_cell <guard> <cell>
     rvg2)    gp_run "$1" "$GW" code-reviewer 'shard: 1/1 7-2' "gate-plan: $P/7-2-g2-p3.plan" ;;
     qag2)    gp_run "$1" "$GW" qa 'shard: 1/1 7-2' "gate-plan: $P/7-2-g2-p3.plan" ;;
     packed)  gp_run "$1" "$GW" code-reviewer 'shard: 1/2 lib' "gate-plan: $P/7-8-g1-p1.plan" ;;
+    packedw) gp_run "$1" "$GW" code-reviewer 'shard: 1/2 core,lib' "gate-plan: $P/7-8-g1-p1.plan" ;;
+    zpart)   gp_run "$1" "$GW" code-reviewer 'shard: 1/2 z.txt' "gate-plan: $P/7-9-g1-p1.plan" ;;
+    zwhole)  gp_run "$1" "$GW" code-reviewer 'shard: 1/2 my dir/y,z.txt' "gate-plan: $P/7-9-g1-p1.plan" ;;
+    apart)   gp_run "$1" "$GW" code-reviewer 'shard: 1/2 a/,b/' "gate-plan: $P/7-11-g1-p1.plan" ;;
+    awhole)  gp_run "$1" "$GW" code-reviewer 'shard: 1/2 a/,b/,c/' "gate-plan: $P/7-11-g1-p1.plan" ;;
     packedx) gp_run "$1" "$GW" code-reviewer 'shard: 1/2 docs' "gate-plan: $P/7-8-g1-p1.plan" ;;
     cross)   gp_run "$1" "$GW" code-reviewer 'shard: cross/2 g1/1 1,2' "gate-plan: $P/7-3-g1-p1.plan" ;;
     crossx)  gp_run "$1" "$GW" code-reviewer 'shard: cross/3 g1/1 1,2,3' "gate-plan: $P/7-3-g1-p1.plan" ;;
@@ -2304,8 +2351,8 @@ gp_cell() { # gp_cell <guard> <cell>
     empty)   gp_run "$1" "$GE" code-reviewer 'shard: 1/1 7-2' ;;
   esac
 }
-ALL_GP=nogp,absent,story,match,matchtail,storytail,tailother,part,partx,sha,mnone,esc,escok,cw,cwword,cwnoled,close,close26,g3sh,adj,adjno,adjsh,legacy,near,deploy,gv,empty,rerunqa,rerunrv,qag1,rvg2,qag2,qamnone,packed,packedx,cross,crossx,nonex,noshard,multi,adjnp,adjsl,adjslsh,adjaside
-GP_WANT='nogp=deny:-:a;absent=deny:-:b;story=deny:-:c;match=none:-:-;matchtail=none:-:-;storytail=deny:-:c;tailother=deny:-:c;part=none:-:-;partx=deny:-:c5;sha=deny:-:d;mnone=deny:-:f1;esc=deny:-:a;escok=none:-:-;cw=none:-:-;cwword=deny:-:a;cwnoled=deny:-:f2;close=none:-:-;close26=deny:-:f26;g3sh=deny:-:g;adj=allow:-:-;adjno=deny:-:e;adjsh=deny:-:a;legacy=none:-:-;near=none:-:-;deploy=none:-:-;gv=deny:-:a;empty=none:E:-;rerunqa=deny:-:g;rerunrv=deny:-:g;qag1=deny:-:g;rvg2=deny:-:g;qag2=none:-:-;qamnone=deny:-:f1;packed=none:-:-;packedx=deny:-:c5;cross=none:-:-;crossx=deny:-:cx;nonex=deny:-:nx;noshard=none:-:-;multi=deny:-:m;adjnp=deny:-:a;adjsl=allow:-:-;adjslsh=allow:-:-;adjaside=deny:-:b'
+ALL_GP=nogp,absent,story,match,matchtail,storytail,tailother,part,partx,sha,mnone,esc,escok,cw,cwword,cwnoled,close,close26,g3sh,adj,adjno,adjsh,legacy,near,deploy,gv,empty,rerunqa,rerunrv,qag1,rvg2,qag2,qamnone,packed,packedw,zpart,zwhole,apart,awhole,packedx,cross,crossx,nonex,noshard,multi,adjnp,adjsl,adjslsh,adjaside
+GP_WANT='nogp=deny:-:a;absent=deny:-:b;story=deny:-:c;match=none:-:-;matchtail=none:-:-;storytail=deny:-:c;tailother=deny:-:c;part=none:-:-;partx=deny:-:c5;sha=deny:-:d;mnone=deny:-:f1;esc=deny:-:a;escok=none:-:-;cw=none:-:-;cwword=deny:-:a;cwnoled=deny:-:f2;close=none:-:-;close26=deny:-:f26;g3sh=deny:-:g;adj=allow:-:-;adjno=deny:-:e;adjsh=deny:-:a;legacy=none:-:-;near=none:-:-;deploy=none:-:-;gv=deny:-:a;empty=none:E:-;rerunqa=deny:-:g;rerunrv=deny:-:g;qag1=deny:-:g;rvg2=deny:-:g;qag2=none:-:-;qamnone=deny:-:f1;packed=deny:-:c5;packedw=none:-:-;zpart=deny:-:c5;zwhole=none:-:-;apart=deny:-:c5;awhole=none:-:-;packedx=deny:-:c5;cross=none:-:-;crossx=deny:-:cx;nonex=deny:-:nx;noshard=none:-:-;multi=deny:-:m;adjnp=deny:-:a;adjsl=allow:-:-;adjslsh=allow:-:-;adjaside=deny:-:b'
 GP_TIP="$(for _c in ${ALL_GP//,/ }; do printf '%s=%s;' "$_c" "$(gp_cell "$HOOK" "$_c")"; done)"
 _old_ifs="$IFS"; IFS=';'
 for _c in $GP_WANT; do
@@ -2315,6 +2362,27 @@ for _c in $GP_WANT; do
   esac
 done
 IFS="$_old_ifs"
+# THE PART KEY REMEDY (BL-1302): the c5 deny of a brief whose ordinal has a map line prints the exact line to send, the
+# plan's part count and that line's whole groups column; that printed line, dispatched as the brief's shard line, is
+# allowed. remedy: one key of part 1 (zpart). remedyn: part 1's whole column under a wrong part count (1/3 against the
+# plan's 2). remedyno: an ordinal with no map line (3/3) is denied with no line to send.
+gp_remedy() { # gp_remedy <label> <brief shard line> <want printed line or -> -> one ok or bad
+  local o rs fix="" fr="-"
+  o="$(gp_pay code-reviewer "$2" "gate-plan: $GP_PD/7-9-g1-p1.plan" | CLAUDE_PROJECT_DIR="$GW" dgrun "$HOOK" 2>/dev/null)"
+  rs="$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$o" 2>/dev/null)"
+  case "$rs" in *'Send the line `shard: '*) fix="${rs#*Send the line \`}"; fix="${fix%%\`*}" ;; esac
+  if [ "$3" = - ]; then
+    case "$rs" in *"no line of its plan"*) [ -z "$fix" ] && { ok "GATE-PLAN $1: '$2' is denied (c5) and names no line to send, the plan having no map line at its ordinal"; return; } ;; esac
+    bad "GATE-PLAN $1: '$2' printed '$fix' or was not the c5 deny; reason: $(printf '%s' "$rs" | cut -c1-300)"; return
+  fi
+  [ -n "$fix" ] && fr="$(gp_run "$HOOK" "$GW" code-reviewer "$fix" "gate-plan: $GP_PD/7-9-g1-p1.plan")"
+  if [ "$fix" = "$3" ] && [ "$fr" = none:-:- ]; then
+    ok "GATE-PLAN $1: '$2' is denied printing 'Send the line \`$fix\`', and that line dispatched is allowed (none:-:-)"
+  else bad "GATE-PLAN $1: '$2' printed '$fix' (want '$3'), its dispatch read '$fr' (want none:-:-); reason: $(printf '%s' "$rs" | cut -c1-300)"; fi
+}
+gp_remedy remedy 'shard: 1/2 z.txt' 'shard: 1/2 my dir/y,z.txt'
+gp_remedy remedyn 'shard: 1/3 my dir/y,z.txt' 'shard: 1/2 my dir/y,z.txt'
+gp_remedy remedyno 'shard: 3/3 x' -
 
 # --- CHECK (e) ACROSS A GATE CLOSED EARLY AND THEN RESUMED (BL-1009) -------------------------------
 # ai-dlc-handoff-entry.sh closes the OPEN marker when the lead whole-reads ANOTHER step while a gate

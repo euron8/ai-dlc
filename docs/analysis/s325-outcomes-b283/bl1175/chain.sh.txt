@@ -1,0 +1,16 @@
+#!/bin/bash
+# all-corrections-off chain at the s325 pin; extract.py copy adds the s324 edge (derived 2026-11-29T22:01:02.570Z) to the hand EDGES list
+set -u
+S=/private/tmp/claude-501/s/654607012075/scratchpad/bl1175.vwL6
+OUT=$S/outoff
+cd /Users/n8/git/ai-dlc-wt-283-readings || exit 9
+export EXTRACT_WIN_END=2026-12-04T20:40:00Z
+export EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0
+export EXTRACT_QUEUED_HUMAN=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0
+export ROLL_CACHE_TIER=0 ROLL_DERIVE_CONSTANTS=0
+B=$S/a/pipeline-efficiency-s317-s320/scripts
+A=$S/a/pipeline-efficiency-s317-s318/scripts
+python3 -I $B/extract.py $OUT 2> $S/extract.stderr; echo "extract rc=$?"
+python3 -I $A/spawns.py $OUT 2> $S/spawns.stderr; echo "spawns rc=$?"
+python3 -I $A/analyze.py $OUT 2> $S/analyze.stderr; echo "analyze rc=$?"
+python3 -I $B/roll.py $OUT > $OUT/roll.txt 2> $S/roll.stderr; echo "roll rc=$?"

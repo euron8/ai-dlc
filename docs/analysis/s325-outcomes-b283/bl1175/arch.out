@@ -1,0 +1,45 @@
+== 2026-12-02T10:45:28.209Z 
+CMD: gen-round-briefs.sh --round repair --axis sections --sprint 325 --artifact architecture-party --pass 1 --map /private/tmp/claude-501/-Users-n8-git-graph/bc951132-443c-4e23-a564-e02e3869687d/scratchpad/arch-map.tsv --shard-dir _bmad-output/planning-artifacts/s325/shards/architecture-party-repair-p1 --doc docs/architecture.md --findings-dir _bmad-output/planning-artifacts/s325/rounds/architecture-party/findings --out-dir _bmad-output/planning-artifacts/s325/rounds/architecture-party-repair --role-file .claude/team-roles/remediator.md --step-label architecture.md; echo "RC=$?"
+ERR: False 
+OUT: part 1:       15 tokens
+part 2:       20 tokens
+part 3:       21 tokens
+part 4:       15 tokens
+part 5:       16 tokens
+part 6:       18 tokens
+part 7:        9 tokens
+serial rows:       31
+gen-round-briefs: wrote 7 brief(s) under _bmad-output/planning-artifacts/s325/rounds/architecture-party-repair
+join: scripts/ai-dlc/wait-for-deliverable.sh --complete _bmad-output/planning-artifacts/s325/shards/architecture-party-repair-p1/1.md _bmad-output/planning-artifacts/s325/shards/architecture-party-repair-p1/2.md _bmad-output/planning-artifacts/s325/shards/architecture-party-repair-p1/3.md _bmad-output/planning-artifacts/s325/shards/architecture-party-repair-p1/4.md _bmad-output/planning-artifacts
+== 2026-12-02T10:55:04.272Z 
+CMD: gen-round-briefs.sh --round repair --axis sections --sprint 325 --artifact architecture-party --pass 1 --map /private/tmp/claude-501/-Users-n8-git-graph/bc951132-443c-4e23-a564-e02e3869687d/scratchpad/arch-map.tsv --shard-dir _bmad-output/planning-artifacts/s325/shards/architecture-party-repair-p1 --doc docs/architecture.md --findings-dir _bmad-output/planning-artifacts/s325/rounds/architecture-party/findings --out-dir _bmad-output/planning-artifacts/s325/rounds/architecture-party-repair --role-file .claude/team-roles/remediator.md --step-label architecture.md --plan-file /Users/n8/git/graph/_
+ERR: False 
+OUT:       30 _bmad-output/planning-artifacts/s325/rounds/architecture-party/findings/cross.txt
+gen-round-briefs: wrote cross.brief (the CROSS NOTE for the lane and fan-in briefs of the round architecture-party-serial --pass 1) under _bmad-output/planning-artifacts/s325/rounds/architecture-party-repair
+lane join: scripts/ai-dlc/join-remediator-shards.sh --sprint 325 --artifact architecture-party-serial --pass 1 --artifact-path docs/architecture.md --since <ISO> --until <ISO>
+RC=0
+== 2026-12-03T05:14:24.715Z 
+CMD: cd /Users/n8/git/graph bash scripts/ai-dlc/snapshot-update.sh \ --line-delete "In-Flight Teammates" "a390dbf4de9d5ce5e toolu_hdClyra5dbL_F2fL0c8_WMvt | tea | _bmad-output/party-mode/s325/stories-test-strategy-tea-10.md | 2026-12-03T05:03:35Z | in-flight" \ --line-delete "In-Flight Teammates" "a61f0f3b10b9c4839 toolu_dZvfKGeh83HJJ3IHCUL5w5tI | tea | _bmad-output/party-mode/s325/stories-test-strategy-tea-09.md | 2026-12-03T05:03:35Z | in-flight" \ --line-delete "In-Flight Teammates" "ac769515214fe904c toolu_UitmuPgEs6rpul6mUpSi--DJ | tea | _bmad-output/party-mode/s325/stories-test-strategy-tea-0
+ERR: False 
+OUT: held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED story, close each STALE-HOLD, act on or re-stamp each AGED-HOLD, rewrite each MALFORMED-HOLD to the grammar in this script header, run the printed commands of each UNBLOCKED, act on each HOLD-UNEVALUABLE as this header MET remedy names, merge the branches of each NEEDS-MERGE, write the `list-edges --holds` line of each MISSING-HOLD, close each UNDECLARED-HOLD or declare its edge, fix each EDGE-INVALID
+snapshot-update: the snapshot WAS written; do not re-run this call. Act on the held-stories findings above before the next wave.
+== 2026-12-03T05:14:47.151Z 
+CMD: gen-round-briefs.sh --round repair --axis files --sprint 325 \ --artifact stories-party --pass 1 \ --shard-dir _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1 \ --map /private/tmp/claude-501/-Users-n8-git-graph/f4f0c775-edab-41bc-8a7f-4bb159ebea78/scratchpad/stories-map.tsv \ --subject-dir _bmad-output/planning-artifacts/s325/stories \ --findings-dir _bmad-output/planning-artifacts/s325/findings-stories-party-p1 \ --out-dir _bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p1 2>&1 | tail -40
+ERR: False 
+OUT: NOTE: SEAT-ROWS: SKIP no-sharded-seats stories -- /Users/n8/git/graph/_bmad-output/party-mode/s325 holds no sharded seat file of that step (an unsharded round has no per-seat spawn row)
+cross: _bmad-output/planning-artifacts/s325/findings-stories-party-p1/cross.txt is routed through _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1/.findings-partition (0 row(s) added, files -); after this join prints PLAN-FILE, run again with --plan-file _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1/.join-plan
+gen-round-briefs: wrote 1 brief(s) under _bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p1
+join: scripts/ai-dlc/wait-for-deliverable.sh --compl
+== 2026-12-03T05:14:54.450Z 
+CMD: gen-round-briefs.sh --round repair --axis files --sprint 325 \ --artifact stories-party --pass 1 \ --shard-dir _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1 \ --map /private/tmp/claude-501/-Users-n8-git-graph/f4f0c775-edab-41bc-8a7f-4bb159ebea78/scratchpad/stories-map.tsv \ --subject-dir _bmad-output/planning-artifacts/s325/stories \ --findings-dir "$FD" \ --out-dir _bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p1 2>&1 | tail -25
+ERR: False 
+OUT: NOTE: SEAT-ROWS: SKIP no-sharded-seats stories -- /Users/n8/git/graph/_bmad-output/party-mode/s325 holds no sharded seat file of that step (an unsharded round has no per-seat spawn row)
+cross: _bmad-output/planning-artifacts/s325/findings-stories-party-p1/cross.txt is routed through _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1/.findings-partition (0 row(s) added, files -); after this join prints PLAN-FILE, run again with --plan-file _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1/.join-plan
+gen-round-briefs: wrote 10 brief(s) under _bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p1
+join: scripts/ai-dlc/wait-for-deliverable.sh --comp
+== 2026-12-03T05:23:07.815Z 
+CMD: gen-round-briefs.sh --round repair --axis files --sprint 325 \ --artifact stories-party --pass 1 \ --shard-dir _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1 \ --map /private/tmp/claude-501/-Users-n8-git-graph/f4f0c775-edab-41bc-8a7f-4bb159ebea78/scratchpad/stories-map.tsv \ --subject-dir _bmad-output/planning-artifacts/s325/stories \ --findings-dir _bmad-output/planning-artifacts/s325/findings-stories-party-p1 \ --out-dir _bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p1 \ --plan-file _bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1/.j
+ERR: False 
+OUT: NOTE: SEAT-ROWS: SKIP no-sharded-seats stories -- /Users/n8/git/graph/_bmad-output/party-mode/s325 holds no sharded seat file of that step (an unsharded round has no per-seat spawn row)
+gen-round-briefs: wrote cross.brief (the CROSS NOTE for the lane and fan-in briefs of the round stories-party-serial --pass 1) under _bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p1
+lane join: scripts/ai-dlc/join-remediator-shards.sh --sprint 325 --artifact stories-party-serial --pass 1 --artifact-path _bmad-output/planning-artifacts/s325 --since <ISO> --until <ISO>

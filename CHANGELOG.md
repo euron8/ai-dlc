@@ -19,6 +19,26 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1334.0] - 2026-12-05
+
+### A review part's key is its map line's whole groups column everywhere: the dispatch guard no longer accepts one key of a packed part, and the mark scanner no longer cuts a shard key at its own `. ` (BL-1302)
+
+- For a consumer gating stories: the dispatch guard joined a gate brief's `shard: <i>/<N> <key>` to the plan's map line by comma-token substring, so a brief naming only some of a packed part's groups (`1/2 lib` for the part `core,lib`, `z.txt` for `my dir/y,z.txt`, `a/,b/` for `a/,b/,c/`) passed. It now requires the whole groups column at the brief's ordinal and the plan's part count. Whenever the plan has a map line at the brief's ordinal, the deny prints the exact line to send, `shard: <i>/<plan part count> <that line's groups column>`, which the guard accepts as sent; with no map line there, the deny names none.
+- What a consumer will see: a brief that names only one key of a packed review part (for example `shard: 4/4 server/tests/fixtures/` for the part `server/*,server/tests/fixtures/`) is now denied, and the deny prints the `shard:` line to resend. The cost is one deny per such brief until the consumer's reconcile merges the updated `code-reviewer.md`, `appendix/qa-shard.md`, `steps/implementation.md` and Rule 28 prose; from then on the lead briefs the whole groups column.
+- One definition: `partition-review-diff.sh`'s header, THE PART KEY. No reader splits the key on `,` or reads `*` in it. `steps/implementation.md` (gate 1 and gate 2 dispatch), `code-reviewer.md`, `appendix/qa-shard.md` and Rule 28's shard line now name `<groups>`, the map line's groups column, whole.
+- New SERIAL answer: `partition-review-diff.sh --map` answers `SERIAL: <reason>` (exit 3, no manifest) naming the file when a groups column carries a run of two blanks or a leading or trailing blank, which no shard line carries byte for byte. A path with a CR, DEL or other control byte is still refused as a path git quotes.
+- The guard's mark scanner cut a `--mark` invocation at the first `. ` before a capital letter, including inside the shard key the invocation carries, so a sections-axis brief keyed `8/8 ## 7. Quality gates` (the reference consumer's s324 test-strategy adversary briefs, for example `rounds/test-strategy-adversarial-p4/8.brief`) got no `mark: rendered` field. The cut now skips the brief's own shard value where the invocation carries it from its fourth field on; a period ending that value is not skipped, so a key ending `.` before ` Then` still ends the invocation there. The `rows=<n>` deny and every other measured case are unchanged.
+- Fixtures: `dispatch-model-guard` (the packed cell flips to deny beside its whole-column twin; a comma in a file name and a multi-key prefix, each deny beside its allow; the printed remedy line dispatched and allowed; five mark-scan cells, one a shard key ending in a period whose `rows=<n>` deny holds) and `gate-transition` (WK: a root file named `*` and one named `a,b.py` each reviewed in exactly one part, each part's rendered brief allowed by the real guard, one key of a packed part denied; a double-blank directory SERIAL beside its one-blank twin).
+
+### One efficiency entry closes on graph sprint 325's reading, and four others record readings and owed items; records only, no engine change (BL-1005; readings in BL-974, BL-1175, BL-809, BL-1270)
+
+- BL-1005 closes: s325 stories pass 2 re-read 1 of 10 stories on unchanged text ($0.75, 0.028 spawn-hours, no CRITICAL or MAJOR), at full width; the s324 held-shard CRITICAL keeps the full-width decision.
+- BL-974 stays open: on s325 planning no part that passed its own seal or per-part check was refused by the join or merge for a format reason, and join-refusal resumes fell from 13 (s321) to 0; but a top-level repair record sealed by `--mark-repair` is still refused only at the lead's join for a `source:` line (one s325 resume), now an owed item. The s323 record is corrected: 16 such part refusals on 12 parts in 3 joins, not 1.
+- BL-1175: s325 planning read to the story gate (33.3 h elapsed, 19.6 h less operator wait, subagent API $503 for 10 stories; s321-s324 reproduce on the same instrument), with per-item readings; owed: the party-repair seat check skipped the stories and requirements repairs in s325.
+- BL-809: s324 reading of the record-only review route (ran on 3 passes, 1 at gate 1; 0.84 re-review passes per story; 1.70 machine hours per story).
+- BL-1270: the batch 273 :437 report named the wrong commit for citation fixes stack 3 carries; no check on stack 4's tree can print it.
+- Measuring scripts (shell ones as `.sh.txt` records) and small outputs: `docs/analysis/s325-outcomes-b283/`.
+
 ## [0.1333.0] - 2026-12-05
 
 ### A retro sprint-close push the pre-push hook refused is now decided from the hook's refusal record, not from the push output's last line (BL-1303)

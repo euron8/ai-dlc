@@ -154,7 +154,19 @@
 #   Cited captures (--exclude-captures) are NOT dropped from steps 3-5: they stay atoms, grouped
 #   and packed like any other file; only the THRESHOLD count leaves them out.
 #   SERIAL when: the threshold is 0 (sharding off); fewer counted files (THRESHOLD) than N; at most
-#   one counted file under --exclude-captures; fewer than two groups.
+#   one counted file under --exclude-captures; fewer than two groups; a groups column a shard line
+#   cannot carry byte for byte (THE PART KEY).
+#
+# THE PART KEY -- THE ONE DEFINITION. A part's key is its map line's WHOLE groups column (field 2),
+#   compared only whole, at the same ordinal and part count. No reader splits it on `,` or reads `*`
+#   in it: a file named `*` and the root level label `*`, and a file name carrying `,`, are each one
+#   part's bytes, never a key grammar. A brief carries it as `shard: <i>/<N> <groups>`, unescaped.
+#   A groups column carrying a run of two or more blanks, or a leading or trailing blank, cannot be
+#   carried byte for byte on that line (render-brief.sh rb_wide refuses it, and the dispatch guard
+#   collapses blank runs), so such a map answers `SERIAL: <reason>` naming the file, exit 3, and writes
+#   nothing. A CR, a tab, a line break and every other control byte (DEL included) never reach a key:
+#   git quotes such a path even under core.quotePath=false, and a quoted path is REFUSED (THE PART SET
+#   step 1).
 #
 # THE MANIFEST (`<dir>/.manifest` -- a dotfile, so no `*.md` glob over the shard dir sees it)
 #   worktree\t<ABSOLUTE physical path>
@@ -704,6 +716,28 @@ awk -F'\t' -v K="$MAXP" -v NX="$NX" -v RF="$T/files.r" "$PACK_AWK" "$T/files" > 
 rc=$?
 if [ "$rc" -eq 3 ]; then cat "$T/map"; exit 3; fi
 [ "$rc" -eq 0 ] && grep -q . "$T/map" || refuse "the partition of ${BASE_FULL}..${SHA_FULL} failed (awk rc=$rc)"
+# THE PART KEY (header): a groups column no shard line carries byte for byte is SERIAL, naming the file.
+awk -F'\t' '
+  function why(s) {
+    if (s ~ /[ \t][ \t]/) return "a run of two blanks"
+    if (s ~ /^[ \t]/) return "a leading blank"
+    if (s ~ /[ \t]$/) return "a trailing blank"
+    return ""
+  }
+  {
+    w = why($2); if (w == "") next
+    f = $3
+    for (i = 3; i <= NF; i++) {
+      if ((w == "a run of two blanks" && $i ~ /[ \t][ \t]/) \
+          || (w == "a leading blank" && $i ~ /^[ \t]/) || (w == "a trailing blank" && $i ~ /[ \t]$/)) { f = $i; break }
+    }
+    printf "SERIAL: part %s groups column \047%s\047 carries %s, from the file \047%s\047, so no shard line can carry its key byte for byte; review it whole\n", $1, $2, w, f
+    bad = 1; exit
+  }
+  END { exit (bad ? 3 : 0) }' "$T/map" > "$T/keyck"
+krc=$?
+if [ "$krc" -eq 3 ]; then cat "$T/keyck"; exit 3; fi
+[ "$krc" -eq 0 ] || refuse "the part key check of ${BASE_FULL}..${SHA_FULL} failed (awk rc=$krc)"
 # --narrow-from (header: THE NARROWED RE-REVIEW): never more parts than the un-narrowed map of the same
 # delta and options, a SERIAL one counting as one part. Asked before anything is printed or written.
 if [ -n "$NFROM" ]; then

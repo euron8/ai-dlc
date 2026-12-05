@@ -1,0 +1,69 @@
+== (1) gen-round-briefs calls naming a party repair
+2026-12-01T03:03:08.898Z gen-round-briefs.sh --round repair --axis sections --sprint 325 --artifact coe-party --pass 1 --shard-dir "$DIR" --map "$S/parts.txt" --out-dir _bmad-output/planning-artifacts/s325/repair-briefs --doc "$D" --findings-dir || []
+2026-12-01T12:40:42.541Z gen-round-briefs.sh --round repair --axis subject --sprint 325 --artifact requirements --pass party --shard-dir _bmad-output/planning-artifacts/s325/shards/requirements-party-repair --map /private/tmp/claude-501/-Users-n || []
+2026-12-01T21:52:28.283Z gen-round-briefs.sh --round repair --axis subject --sprint 325 --artifact requirements-party --pass party --shard-dir _bmad-output/planning-artifacts/s325/shards/requirements-party-repair --map /private/tmp/claude-501/-U || ['NOTE: SEAT-ROWS: SKIP no-sharded-seats requirements-party -- /Users/n8/git/graph/_bmad-output/party-mode/s325 holds no sharded seat file of that step (an unsharded round has no per-seat spawn row)']
+2026-12-02T10:45:28.209Z gen-round-briefs.sh --round repair --axis sections --sprint 325 --artifact architecture-party --pass 1 --map /private/tmp/claude-501/-Users-n8-git-graph/bc951132-443c-4e23-a564-e02e3869687d/scratchpad/arch-map.tsv --shar || []
+2026-12-02T10:55:04.272Z gen-round-briefs.sh --round repair --axis sections --sprint 325 --artifact architecture-party --pass 1 --map /private/tmp/claude-501/-Users-n8-git-graph/bc951132-443c-4e23-a564-e02e3869687d/scratchpad/arch-map.tsv --shar || []
+
+== (2) REFUSED lines in join-remediator-shards results
+1 2026-12-02T10:43:55.205Z other | #:#       join will apply. Each finding is the join's own REFUSED line. Exit #
+1 2026-12-02T10:43:55.205Z other | #:#       with one `CHECK-PART:` line when every arm holds, # with `REFUSED:` lines otherwise, # on a
+4 2026-12-02T00:15:40.840Z other | REFUSED: #.md: derivations: not replayed; a remediator's record states under its sha triple whether the adviso
+1 2026-12-03T05:17:58.852Z other | REFUSED: #.md: the stories-party repair p#, shard #/#: story-#-#-base-hodl-row-readback.md entry carries an 'e
+1 2026-12-02T11:42:15.651Z other | REFUSED: --check-part needs an existing part file (got '_bmad-output/planning-artifacts/s#/shards/architecture
+1 2026-12-01T03:04:40.160Z other | REFUSED: --check-part needs an existing part file (got '_bmad-output/planning-artifacts/s#/shards/coe-party-re
+1 2026-12-02T11:22:56.205Z other | REFUSED: --sources and --escalations are two modes; pass one, once per record
+1 2026-12-01T04:50:45.483Z other | REFUSED: --sources and --escalations need an existing record (got '_bmad-output/planning-artifacts/s#/coe-repa
+1 2026-12-04T14:45:49.914Z other | REFUSED: --sources and --escalations need an existing record (got '_bmad-output/planning-artifacts/s#/test-str
+1 2026-12-01T03:33:58.480Z other | REFUSED: --sprint must be a sprint number (got '')
+1 2026-12-02T13:05:48.648Z other | REFUSED: /Users/n#/git/graph/_bmad-output/planning-artifacts/s#/architecture-elicitation-serial-repair-p#.md i
+1 2026-12-02T12:58:50.348Z other | REFUSED: /Users/n#/git/graph/_bmad-output/planning-artifacts/s#/architecture-serial-repair-p#.md is the lane r
+1 2026-12-02T01:03:46.486Z other | REFUSED: /Users/n#/git/graph/_bmad-output/planning-artifacts/s#/requirements-elicitation-serial-repair-p#.md a
+1 2026-12-02T23:08:01.582Z other | REFUSED: /Users/n#/git/graph/_bmad-output/specs/s#/base-sweep-coinbase-offramp/.memlog.md: # uncorrected Rende
+1 2026-12-04T14:56:49.601Z other | REFUSED: /Users/n#/git/graph/_bmad-output/specs/s#/base-sweep-coinbase-offramp/.memlog.md:#: # (decision) entr
+1 2026-12-02T01:03:46.486Z other | REFUSED: _bmad-output/planning-artifacts/prd.md is cited by more than one shard record (fanin.md lane-#.md); o
+2 2026-12-02T01:03:46.486Z other | REFUSED: _bmad-output/planning-artifacts/prd.md: #'s row at #-#-#T#:#:#Z is not an alias of another writer (to
+1 2026-12-02T12:22:53.918Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-elicitation-repair-p#.md changed after its last seale
+1 2026-12-02T13:19:24.412Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-elicitation-serial-repair-p#.md is a lane round's rec
+2 2026-12-02T11:22:39.513Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-party-serial-repair-p#.md is a lane round's record; p
+1 2026-12-02T11:23:14.778Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-party-serial-repair-p#.md is the lane round's record 
+1 2026-12-02T12:51:17.717Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-repair-p#.md changed after its last sealed write: the
+1 2026-12-02T13:00:02.096Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-serial-repair-p#.md is a lane round's record; pass th
+1 2026-12-02T12:51:16.289Z other | REFUSED: _bmad-output/planning-artifacts/s#/architecture-serial-repair-p#.md is the lane round's record for _b
+1 2026-12-01T03:36:00.557Z other | REFUSED: _bmad-output/planning-artifacts/s#/coe-party-serial-repair-p#.md changed after its last sealed write:
+1 2026-12-01T03:35:58.403Z other | REFUSED: _bmad-output/planning-artifacts/s#/coe-party-serial-repair-p#.md is a lane round's record; pass the r
+1 2026-12-02T01:02:18.299Z other | REFUSED: _bmad-output/planning-artifacts/s#/requirements-elicitation-serial-repair-p#.md is the lane round's r
+1 2026-12-01T22:21:59.837Z other | REFUSED: _bmad-output/planning-artifacts/s#/requirements-party-repair.md changed after its last sealed write: 
+1 2026-12-01T22:22:09.014Z other | REFUSED: _bmad-output/planning-artifacts/s#/requirements-party-serial-repair-p#.md changed after its last seal
+1 2026-12-01T22:21:31.252Z other | REFUSED: _bmad-output/planning-artifacts/s#/requirements-party-serial-repair-p#.md is a lane round's record; p
+1 2026-12-02T21:35:41.269Z other | REFUSED: _bmad-output/planning-artifacts/s#/shards/architecture-repair-p#/fan-in.md changed after its last sea
+1 2026-12-03T06:32:06.270Z other | REFUSED: _bmad-output/planning-artifacts/s#/stories-elicitation-repair-p#.md names only part tokens (<N>.md, c
+1 2026-12-02T12:53:02.134Z other | REFUSED: architecture-repair-p#.md: the #.md F-# — MINOR entry's 'supersedes: #.md F-# — MINOR (lanes out)' na
+1 2026-12-02T12:53:02.134Z other | REFUSED: architecture-repair-p#.md: the cross.md#F-# reason literal — MAJOR entry's 'supersedes: lane-#.md cro
+1 2026-12-02T12:53:02.134Z other | REFUSED: architecture-repair-p#.md: the cross.md#F-# — MINOR entry's 'supersedes: lane-#.md cross.md#F-# — MIN
+1 2026-12-02T13:00:38.963Z other | REFUSED: architecture-serial-repair-p#.md: a value outside the grammar: derivations: n/a (no factual claim) (t
+1 2026-12-02T13:00:38.963Z other | REFUSED: architecture-serial-repair-p#.md: no derivations: line (the unterminated block from line #); a remedi
+1 2026-12-02T01:03:46.486Z other | REFUSED: fanin.md cites files written by more than one agent (# #); a shard record covers one writer's files
+1 2026-12-03T05:26:17.750Z other | REFUSED: lane-#.md cites _bmad-output/planning-artifacts/s#/stories/story-#-#-coinbase-press-acceptance.md, wh
+1 2026-12-03T05:26:17.750Z other | REFUSED: lane-#.md cites _bmad-output/planning-artifacts/s#/stories/story-#-#-gas-read-budget-and-reason-attri
+1 2026-12-02T01:03:46.486Z other | REFUSED: lane-#.md cites files written by more than one agent (# #); a shard record covers one writer's files
+1 2026-12-01T22:21:25.972Z other | REFUSED: requirements-party-repair.md: the A-F#-esc (Gap in "deposit credited") — MAJOR entry's 'supersedes: l
+1 2026-12-01T22:21:25.972Z other | REFUSED: requirements-party-repair.md: the OQ-# (open operator decision, the SPEC's fourth open question) — MA
+1 2026-12-01T22:21:25.972Z other | REFUSED: requirements-party-repair.md: the T-F#-esc (Gap in "deposit credited") — MAJOR entry's 'supersedes: l
+1 2026-12-01T22:21:25.972Z other | REFUSED: requirements-party-repair.md: the requirements-architect-#.md#F-# (LR-S#-# rationale) — MINOR entry's
+1 2026-12-01T22:21:25.972Z other | REFUSED: requirements-party-repair.md: the requirements-architect-#.md#F-# (evicted case) — MAJOR entry's 'sup
+1 2026-12-01T22:21:25.972Z other | REFUSED: requirements-party-repair.md: the requirements-architect-#.md#F-# (unit and refusal rule) — MAJOR ent
+1 2026-12-03T05:47:09.013Z other | REFUSED: stories-party-serial-repair-p#.md: the F-# — MAJOR (pool-id equality) entry's 'supersedes: stories-pa
+1 2026-12-03T05:47:09.013Z other | REFUSED: stories-party-serial-repair-p#.md: the G# — MAJOR entry's 'supersedes: stories-party-repair-p# G# — M
+1 2026-12-04T14:46:34.295Z other | REFUSED: test-strategy-repair-p#.md: derivations: not replayed; a remediator's record states under its sha tri
+2 2026-12-02T11:23:09.273Z other | REFUSED: unknown argument '#' (see --help)
+1 2026-12-02T11:23:18.561Z other | REFUSED: unknown argument '_bmad-output/planning-artifacts/s#/architecture-party-serial-repair-p#.md' (see --h
+1 2026-12-02T12:50:22.888Z other | REFUSED: unknown argument '_bmad-output/planning-artifacts/s#/shards/architecture-serial-repair-p#' (see --hel
+1 2026-12-01T04:15:13.756Z other | REFUSED: unknown argument '_bmad-output/planning-artifacts/s#/shards/coe-elicitation-serial-repair-p#' (see --
+17 2026-12-03T05:15:39.954Z other | snapshot-update: REFUSED by the budget: the candidate is # tok, past the # tok ceiling, and # bytes against #.
+1 2026-12-01T12:47:38.629Z other | snapshot-update: REFUSED by the stamp check; /Users/n#/git/graph/_bmad-output/pipeline-snapshot.md is unchange
+1 2026-12-04T15:02:16.048Z other | snapshot-update: REFUSED: --close-item 'SPEC-JOIN CHECK INPUTS, partly derived': no line matches; pass a subst
+1 2026-12-04T15:06:26.865Z other | snapshot-update: REFUSED: --move-to-history 'Open Items': more than one line matches; name it exactly
+1 2026-12-03T05:16:00.069Z other | snapshot-update: REFUSED: unknown argument 'Repair loop closed #-#-#'; the ops are: --activity --open-item --o
+1 2026-12-02T01:03:46.486Z seat/ledger | REFUSED: _bmad-output/planning-artifacts/prd.md was written by more than one agent in the window: #, #; not fo
+1 2026-12-01T22:25:19.963Z seat/ledger | REFUSED: requirements-party-serial-repair-p#.md: '- source: n/a' names no <seat-file>.md#<finding-id>

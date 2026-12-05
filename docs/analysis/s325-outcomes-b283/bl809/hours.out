@@ -1,0 +1,18 @@
+# python3 -I hours.py docs/analysis out2   (extraction at tree 8bd416832 scripts)
+s319 impl+gate[impl] machine h/story 1.2912 (labels ['gate-validation[implementation]', 'implementation']); whole pipeline 3.2236; other steps 1.9324
+s323 impl+gate[impl] machine h/story 0.8057 (labels ['gate-validation[implementation]', 'implementation']); whole pipeline 3.0665; other steps 2.2608
+s324 impl+gate[impl] machine h/story 1.7025 (labels ['gate-validation[implementation]', 'implementation']); whole pipeline 3.6053; other steps 1.9028
+s319 impl+gate[impl] gap-inclusive h/story 1.6311
+s323 impl+gate[impl] gap-inclusive h/story 0.9067
+s324 impl+gate[impl] gap-inclusive h/story 3.3792
+steps.csv columns: ['active_h', 'agent_wait_h', 'elapsed_h', 'op_wait_h', 'sub_active_h']
+# rc=0
+# python3 -I hours.py docs/analysis out_af (extraction at af44929cc scripts)
+s319 impl+gate[impl] machine h/story 1.3413 (labels ['gate-validation[implementation]', 'implementation']); whole pipeline 3.8472; other steps 2.5059
+s323 impl+gate[impl] machine h/story 0.8202 (labels ['gate-validation[implementation]', 'implementation']); whole pipeline 3.2056; other steps 2.3853
+s324 impl+gate[impl] machine h/story 1.9569 (labels ['gate-validation[implementation]', 'implementation']); whole pipeline 3.9475; other steps 1.9906
+s319 impl+gate[impl] gap-inclusive h/story 1.6311
+s323 impl+gate[impl] gap-inclusive h/story 0.8387
+s324 impl+gate[impl] gap-inclusive h/story 3.4590
+steps.csv columns: ['active_h', 'agent_wait_h', 'elapsed_h', 'op_wait_h', 'sub_active_h']
+# rc=0

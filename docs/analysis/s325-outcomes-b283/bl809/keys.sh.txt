@@ -1,0 +1,9 @@
+#!/bin/bash
+G="$1"
+for s in s323 s324; do
+  d="$G/docs/reviews/$s"
+  echo "== $s keys:"; ls "$d" | grep -E -- '-code-review' | sed -E 's/-code-review.*//' | sort | uniq -c | tr '\n' ';'; echo
+  echo "== $s pass files (M>=2):"; ls "$d" | grep -E -- '-code-review' | grep -E -- '-p([2-9]|[1-9][0-9])\.md$' | tr '\n' ' '; echo
+  echo "== $s nonmd code-review entries:"; ls "$d" | grep -E -- '-code-review' | grep -vE '\.md$' | tr '\n' ' '; echo
+  echo "== $s total entries: $(ls "$d" | wc -l)"
+done

@@ -1,0 +1,4 @@
+2026-12-02T02:40:26.011Z agent-a058a46e967b528e3 remediator other gap 1519 s | The coordinator sent a message while you were working: Your record is closed and stays untouched, but the step text requires the render to BE the literal whole-file re-derivation, not a verification. 
+2026-12-04T16:01:01.981Z agent-ae8612ad176945d14 remediator escalation gap 1591 s | The coordinator sent a message while you were working: The unit question you escalated is decided. Operator ruling, recorded as D-S325-17: the gas-read budget is PER READ SITE — 2 reads each (the eth_
+2026-12-04T14:30:22.664Z agent-a0ec87d60f2b32941 tea escalation gap 496 s | The coordinator sent a message while you were working: Continue the same task on the same document — the gap you flagged is resolved and it changed the script's output under your file. Edit `_bmad-out
+control join-refusal: {321: 13, 323: 4, 324: 7, 325: 0}

@@ -1,0 +1,13 @@
+#!/bin/bash
+set -u
+cd /Users/n8/git/ai-dlc-wt-283-readings || exit 9
+E=/private/tmp/claude-501/s/654607012075/scratchpad/ext325
+OUT=$E/out
+export EXTRACT_WIN_END=2026-12-04T20:40:00Z
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+python3 -I $B/extract.py $OUT 2> $E/extract.stderr; echo "extract rc=$?"
+python3 -I $A/spawns.py $OUT 2> $E/spawns.stderr; echo "spawns rc=$?"
+python3 -I $A/analyze.py $OUT 2> $E/analyze.stderr; echo "analyze rc=$?"
+python3 -I $B/roll.py $OUT > $OUT/roll.txt 2> $E/roll.stderr; echo "roll rc=$?"
+python3 -I docs/analysis/pipeline-efficiency-s317-s322/scripts/resumes.py $OUT 321,322,323,324,325 > $E/resumes.txt 2>&1; echo "resumes rc=$?"

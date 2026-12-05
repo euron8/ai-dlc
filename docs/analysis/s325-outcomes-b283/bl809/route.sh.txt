@@ -1,0 +1,13 @@
+#!/bin/bash
+# usage: route.sh <clone> <sprint>
+G="$1"; S="$2"; W=/Users/n8/git/ai-dlc-wt-283-readings/core/scripts
+d="$G/docs/reviews/$S"
+for f in $(ls "$d" | grep -E -- '-code-review-p([2-9]|[1-9][0-9])\.md$' | grep -v '^sr-' | grep -v '^sprint-review'); do
+  key="${f%%-code-review*}"; m=$(echo "$f" | sed -E 's/.*-p([0-9]+)\.md$/\1/'); pm=$((m-1))
+  if [ "$pm" -eq 1 ]; then prior="$d/$key-code-review.md"; else prior="$d/$key-code-review-p$pm.md"; fi
+  sha=$(grep -m1 -oE 'reviewed-sha:[[:space:]]*`?[0-9a-f]{7,40}' "$d/$f" | grep -oE '[0-9a-f]{7,40}$')
+  cls=$(bash "$W/validate-carried-findings.sh" --classes "$prior" 2>/dev/null | awk -F'\t' '{print $NF}' | sort | uniq -c | tr -s ' ' | tr '\n' ',')
+  if [ -z "$sha" ]; then echo "$f prior=$(basename "$prior") sha=NONE classes=[$cls]"; continue; fi
+  out=$(bash "$W/partition-review-diff.sh" --route "$G" "$prior" "$sha" 2>&1 | head -3 | tr '\n' '|' | cut -c1-200)
+  echo "$f prior=$(basename "$prior") sha=$sha classes=[$cls] route=[$out]"
+done

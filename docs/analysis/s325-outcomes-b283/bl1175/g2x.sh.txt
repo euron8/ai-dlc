@@ -1,0 +1,32 @@
+#!/bin/bash
+# Item 6 reading: per adversarial pass file, the merged header fields (last occurrence of each key), and the verdict
+# recomputed with and without the repair-introduced subtraction (blocking = MAJOR - underived [- repair_introduced],
+# MET iff CRITICAL == 0 and blocking <= 3). Runs on a file:// bare clone of graph; s324 at c3e9dadf0 is the control.
+G=/private/tmp/claude-501/s/654607012075/scratchpad/bl1175.vwL6/graph.git
+for pair in "324 c3e9dadf0" "325 be223c647"; do
+  set -- $pair; s=$1; REF=$2
+  P="_bmad-output/planning-artifacts/s$s"
+  n=0; later=0; withf=0; era=0; M=0; U=0; RI=0; UJ=0; moved=0; agree=0; disagree=0
+  for f in $(git -C $G ls-tree -r --name-only "$REF" -- "$P" | /usr/bin/grep -E 'adversarial-p[0-9]+\.md$'); do
+    t=$(git -C $G show "${REF}:${f}")
+    n=$((n+1))
+    p=$(sed -E 's/.*adversarial-p([0-9]+)\.md$/\1/' <<<"$f")
+    /usr/bin/grep -q '^ai-dlc-era:' <<<"$t" && era=$((era+1))
+    g() { /usr/bin/grep -E "^$1:" <<<"$t" | tail -1 | sed -E "s/^$1: *//"; }
+    cr=$(g findings_critical); mj=$(g findings_major); ud=$(g findings_major_underived); ri=$(g findings_major_repair_introduced); uj=$(g findings_major_unjoined); vd=$(g verdict); rk=$(g repair_introduced_keys)
+    [ "$p" -gt 1 ] || { printf '%s first  %-60s C=%s M=%s v=%s\n' "s$s" "${f#$P/}" "$cr" "$mj" "$vd"; continue; }
+    later=$((later+1))
+    if [ -z "$ri" ]; then printf '%s later  %-60s C=%s M=%s NO-FIELD v=%s\n' "s$s" "${f#$P/}" "$cr" "$mj" "$vd"; continue; fi
+    withf=$((withf+1)); M=$((M+mj)); U=$((U+ud)); RI=$((RI+ri)); UJ=$((UJ+uj))
+    bw=$((mj-ud-ri)); bo=$((mj-ud))
+    vw=NOT_MET; [ "$cr" -eq 0 ] && [ "$bw" -le 3 ] && vw=MET
+    vo=NOT_MET; [ "$cr" -eq 0 ] && [ "$bo" -le 3 ] && vo=MET
+    rec=NOT_MET; [ "$vd" = EXIT_CONDITION_MET ] && rec=MET
+    [ "$rec" = "$vw" ] && agree=$((agree+1)) || disagree=$((disagree+1))
+    mv=""; [ "$vw" != "$vo" ] && { moved=$((moved+1)); mv=" MOVES"; }
+    printf '%s later  %-60s C=%s M=%s U=%s RI=%s UJ=%s rec=%s with=%s without=%s%s keys=%s\n' "s$s" "${f#$P/}" "$cr" "$mj" "$ud" "$ri" "$uj" "$rec" "$vw" "$vo" "$mv" "$rk"
+  done
+  echo "s$s SUMMARY: pass files $n, later $later, later with field $withf; MAJOR $M underived $U repair-introduced $RI unjoined $UJ; recompute agrees with recorded verdict $agree, disagrees $disagree; passes moved by subtraction $moved; era token $era"
+done
+echo "control: ai-dlc-era in s324 coe-adversarial-p1 = $(git -C $G show c3e9dadf0:_bmad-output/planning-artifacts/s324/coe-adversarial-p1.md | /usr/bin/grep -c '^ai-dlc-era:')"
+echo "negative control: zzq-no-such-9 in same file = $(git -C $G show c3e9dadf0:_bmad-output/planning-artifacts/s324/coe-adversarial-p1.md | /usr/bin/grep -c 'zzq-no-such-9')"
