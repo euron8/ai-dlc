@@ -1,0 +1,27 @@
+# Every start of a subject by run.sh is one cli cell (FXCELL=<id> at the start line; the helpers answer, fk,
+# deliver_run and deliver_with take the id as an argument; loop starts build it from the loop value). The reconcile
+# and hook copies live under $WORK/eng-*/ at paths ending in the subject's repo path, so every start is judged.
+cli core/skills/ai-dlc-update/reconcile/pull.sh k
+cli core/hooks/ai-dlc-answer-capture.sh ans-k
+cli core/skills/ai-dlc-update/reconcile/pull.sh k2
+cli core/skills/ai-dlc-update/reconcile/pull.sh kr
+cli core/skills/ai-dlc-update/reconcile/pull.sh kr0
+cli core/skills/ai-dlc-update/reconcile/pull.sh kl
+cli core/skills/ai-dlc-update/reconcile/pull.sh kx
+cli core/skills/ai-dlc-update/reconcile/pull.sh kd
+cli core/skills/ai-dlc-update/reconcile/pull.sh s2-a1
+cli core/skills/ai-dlc-update/reconcile/pull.sh s2-a2
+cli core/skills/ai-dlc-update/reconcile/pull.sh s2-fin
+cli core/skills/ai-dlc-update/reconcile/pull.sh hr-t1
+cli core/skills/ai-dlc-update/reconcile/pull.sh rr-r1
+cli core/skills/ai-dlc-update/reconcile/pull.sh rr-r2
+cli core/skills/ai-dlc-update/reconcile/pull.sh rr-r3
+cli core/skills/ai-dlc-update/reconcile/pull.sh rr-r5
+cli core/skills/ai-dlc-update/reconcile/pull.sh rr-r6
+cli core/skills/ai-dlc-update/reconcile/pull.sh rr-r4
+cli core/skills/ai-dlc-update/reconcile/pull.sh dw-s2
+cli core/skills/ai-dlc-update/reconcile/pull.sh dw-s4
+nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/reconcile/apply.sh why=pull.sh starts apply.sh (--classify-check, --stamp-at-finish, --finish) inside its apply, finish and deliver modes
+nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/reconcile/emit-report.sh why=pull.sh starts emit-report.sh to render the report region and to verify it (--verify, --pull-record)
+nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/reconcile/readopt-override.sh why=pull.sh merge starts readopt-override.sh --merge on the named override
+nested core/skills/ai-dlc-update/reconcile/apply.sh core/skills/ai-dlc-update/reconcile/emit-report.sh why=apply.sh starts emit-report.sh --for-apply --verify on the union report

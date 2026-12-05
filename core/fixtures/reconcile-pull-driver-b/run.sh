@@ -68,12 +68,15 @@ WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 
 # --- the world copy of reconcile/ and of the answer hook ---------------------------------------------------
-cp -R "$REC_SRC" "$WORK/rec" || { echo "FIXTURE BROKEN: cannot copy reconcile/" >&2; exit 2; }
-REC="$WORK/rec"
+# Each copy sits in its own engine dir (no world, no .git/.claude/core/schemas marker) at a path ending in the subject's
+# repo path, so the invocation judge matches every start of it (cells.decl).
+mkdir -p "$WORK/eng-rec/core/skills/ai-dlc-update" \
+  && cp -R "$REC_SRC" "$WORK/eng-rec/core/skills/ai-dlc-update/reconcile" || { echo "FIXTURE BROKEN: cannot copy reconcile/" >&2; exit 2; }
+REC="$WORK/eng-rec/core/skills/ai-dlc-update/reconcile"
 for _s in pull.sh pull-key.sh apply.sh readopt-override.sh emit-report.sh; do echo "HERMETIC-CONSUMED $REC_REL/$_s"; done
 prd_instrument "$REC" "$WORK/prd-on" || { echo "FIXTURE BROKEN: prd_instrument" >&2; exit 2; }
-mkdir -p "$WORK/hooks" && cp "$HOOK_SRC" "$WORK/hooks/" || { echo "FIXTURE BROKEN: cannot copy the answer hook" >&2; exit 2; }
-HOOK="$WORK/hooks/ai-dlc-answer-capture.sh"
+mkdir -p "$WORK/eng-hook/core/hooks" && cp "$HOOK_SRC" "$WORK/eng-hook/core/hooks/ai-dlc-answer-capture.sh" || { echo "FIXTURE BROKEN: cannot copy the answer hook" >&2; exit 2; }
+HOOK="$WORK/eng-hook/core/hooks/ai-dlc-answer-capture.sh"
 echo "HERMETIC-CONSUMED $HOOK_REL/ai-dlc-answer-capture.sh"
 VAL="$PARENT/escalation-validator.seed"
 
@@ -84,10 +87,11 @@ count_on() { printf '%s\n%s\n%s\n%s\n' "$2" "$WORK/$1/c/$SENT_REL" "# driver v1"
 count_off() { rm -f "$WORK/prd-on"; }
 pre_rows() { awk -F'\t' -v d="$2" '$2 == "pre" && $1 != "emit-report.sh" && (d == "" || $1 == d)' "$1" | wc -l | tr -d ' '; }
 renders() { awk -F'\t' '$1 == "emit-report.sh" && $3 !~ /--verify/' "$1" | wc -l | tr -d ' '; }
-answer() {
+answer() { # <cell> <consumer> <question> <answer>: the hook start is tagged FXCELL=<cell>
+  local _cell="$1"; shift
   jq -n --arg q "$2" --arg a "$3" \
     '{tool_name:"AskUserQuestion",session_id:"fx-prd",tool_use_id:"fx-prd-tu",tool_response:{answers:{($q):$a}}}' > "$1.payload.json" || return 1
-  CLAUDE_PROJECT_DIR="$1" bash "$HOOK" < "$1.payload.json" >/dev/null 2>&1
+  CLAUDE_PROJECT_DIR="$1" FXCELL="$_cell" bash "$HOOK" < "$1.payload.json" >/dev/null 2>&1
   grep -q -- "$2" "$1/_bmad-output/operator-answers-history.md" 2>/dev/null
 }
 run_dir() { sed -n 's/^PULL run=\([^ ]*\) .*/\1/p' "$1" | tail -1; }
@@ -110,9 +114,10 @@ deliver_env() {
   printf '%s\n' '#!/usr/bin/env bash' 'ls "$(git rev-parse --absolute-git-dir)"/ai-dlc-pull/run-*/pr-body.md > "$PREPUSH_LOG" 2>/dev/null; exit 0' > "$WORK/$1/c/.git/hooks/pre-push" || return 1
   chmod +x "$WORK/$1/c/.git/hooks/pre-commit" "$WORK/$1/c/.git/hooks/pre-push"
 }
-# deliver_with <engine dir> <world> <base> <theirs>: one deliver of world <world>, output in $WORK/<world>-deliver.{out,err}.
+# deliver_with <engine dir> <world> <base> <theirs>: one deliver of world <world>, output in $WORK/<world>-deliver.{out,err},
+# tagged FXCELL=dw-<world> (each world is delivered once).
 deliver_with() {
-  PATH="$WORK/bin:$PATH" GH_LOG="$WORK/$2-gh" PRECOMMIT_LOG="$WORK/$2-precommit" PREPUSH_LOG="$WORK/$2-prepush" \
+  FXCELL="dw-$2" PATH="$WORK/bin:$PATH" GH_LOG="$WORK/$2-gh" PRECOMMIT_LOG="$WORK/$2-precommit" PREPUSH_LOG="$WORK/$2-prepush" \
   GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@invalid GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@invalid \
     bash "$1/pull.sh" deliver "$WORK/$2/dist" "$3" "$WORK/$2/c" "$4" > "$WORK/$2-deliver.out" 2> "$WORK/$2-deliver.err" < /dev/null
 }
@@ -122,10 +127,10 @@ copy_world seed-main k
 Kw="$WORK/k"; KB="$(cat "$Kw/.B")"; KT="$(cat "$Kw/.T")"
 chmod +x "$Kw/c/scripts/ai-dlc/validate-gone.sh"
 K_ORIG="$(world_git -C "$Kw/c" symbolic-ref -q --short HEAD)"
-bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k.out" 2> "$WORK/k.err" < /dev/null; k_rc=$?
+FXCELL=k bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k.out" 2> "$WORK/k.err" < /dev/null; k_rc=$?
 k_dg="$(awk '$1 == "ASK" && $2 == "delete-consumer-modified" && $3 == "scripts/validate-gone.sh" {print $4; exit}' "$WORK/k.out")"
-answer "$Kw/c" "Delete validate-gone.sh? digest $k_dg" "keep it" || { echo "FIXTURE BROKEN: the k answer hook wrote no record" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k2.out" 2> "$WORK/k2.err" < /dev/null; k2_rc=$?
+answer ans-k "$Kw/c" "Delete validate-gone.sh? digest $k_dg" "keep it" || { echo "FIXTURE BROKEN: the k answer hook wrote no record" >&2; exit 2; }
+FXCELL=k2 bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k2.out" 2> "$WORK/k2.err" < /dev/null; k2_rc=$?
 K_SD=.claude/session-driver/ai-dlc-session-driver.sh
 K_BR="$(world_git -C "$Kw/c" symbolic-ref -q --short HEAD)"
 world_git -C "$Kw/c" checkout -q "$K_ORIG" 2>/dev/null || { echo "FIXTURE BROKEN: cannot ABANDON world k to $K_ORIG" >&2; exit 2; }
@@ -133,8 +138,8 @@ world_git -C "$Kw/c" checkout -q "$K_ORIG" 2>/dev/null || { echo "FIXTURE BROKEN
   || { echo "FIXTURE BROKEN: world k did not apply on its own branch (rc $k_rc/$k2_rc), or left no pull-writes record" >&2; exit 2; }
 for _v in kr kl kd kx; do copy_world k "$_v"; done
 printf '# operator edit after the abandon\n' >> "$WORK/kr/c/$K_SD"
-bash "$REC/pull.sh" apply "$WORK/kr/dist" "$KB" "$WORK/kr/c" "$KT" > "$WORK/kr.out" 2> "$WORK/kr.err" < /dev/null; kr_rc=$?
-bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/kr0.out" 2> "$WORK/kr0.err" < /dev/null; kr0_rc=$?
+FXCELL=kr bash "$REC/pull.sh" apply "$WORK/kr/dist" "$KB" "$WORK/kr/c" "$KT" > "$WORK/kr.out" 2> "$WORK/kr.err" < /dev/null; kr_rc=$?
+FXCELL=kr0 bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/kr0.out" 2> "$WORK/kr0.err" < /dev/null; kr0_rc=$?
 # E2: the apply writes-moved remedy of an UNFINISHED pull never steers into `pull.sh finish` (finish-unapplied) or `pull.sh merge`.
 if grep -qF 'is not its remedy (it ends finish-unapplied)' "$WORK/kr.err" && grep -qF 're-run `pull.sh apply` with the same arguments' "$WORK/kr.err" \
    && ! grep -qF 'run `pull.sh finish` with the same arguments so the record takes it' "$WORK/kr.err"; then
@@ -154,7 +159,7 @@ fi
 kl_id="$(env -i PATH=/usr/bin:/bin LC_ALL=C ps -o lstart= -p "$$" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 [ -n "$kl_id" ] || { echo "FIXTURE BROKEN: ps -o lstart= gave no start time for this fixture's own pid" >&2; exit 2; }
 mkdir "$WORK/kl/c/.git/ai-dlc-pull/driver.lock" && printf '%s\n' "$kl_id" > "$WORK/kl/c/.git/ai-dlc-pull/driver.lock/ident" && printf '%s\n' "$$" > "$WORK/kl/c/.git/ai-dlc-pull/driver.lock/pid" || { echo "FIXTURE BROKEN: cannot seed the live lock" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$WORK/kl/dist" "$KB" "$WORK/kl/c" "$KT" > "$WORK/kl.out" 2> "$WORK/kl.err" < /dev/null; kl_rc=$?
+FXCELL=kl bash "$REC/pull.sh" apply "$WORK/kl/dist" "$KB" "$WORK/kl/c" "$KT" > "$WORK/kl.out" 2> "$WORK/kl.err" < /dev/null; kl_rc=$?
 if [ "$kl_rc" = 2 ] && grep -q "^REFUSED apply-running pid=$$ lock=.*/ai-dlc-pull/driver.lock rc=2\$" "$WORK/kl.out" && grep -q 'rm -f .*driver.lock/pid .*driver.lock/ident && rmdir .*driver.lock' "$WORK/kl.err" \
    && [ "$(cat "$WORK/kl/c/.git/ai-dlc-pull/driver.lock/pid")" = "$$" ] \
    && [ "$(world_git -C "$WORK/kl/c" symbolic-ref -q --short HEAD)" = "$K_ORIG" ]; then
@@ -166,7 +171,7 @@ fi
 mkdir "$WORK/kx/c/.git/ai-dlc-pull/driver.lock" && printf '%s\n' "Thu Jan  1 00:00:00 1970" > "$WORK/kx/c/.git/ai-dlc-pull/driver.lock/ident" && printf '%s\n' "$$" > "$WORK/kx/c/.git/ai-dlc-pull/driver.lock/pid" \
   || { echo "FIXTURE BROKEN: cannot seed the reused-pid lock" >&2; exit 2; }
 kill -0 "$$" && [ "$(env -i PATH=/usr/bin:/bin LC_ALL=C ps -o lstart= -p "$$" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" = "$kl_id" ] || { echo "FIXTURE BROKEN: the reused-pid owner is not live with its own start time" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$WORK/kx/dist" "$KB" "$WORK/kx/c" "$KT" > "$WORK/kx.out" 2> "$WORK/kx.err" < /dev/null; kx_rc=$?
+FXCELL=kx bash "$REC/pull.sh" apply "$WORK/kx/dist" "$KB" "$WORK/kx/c" "$KT" > "$WORK/kx.out" 2> "$WORK/kx.err" < /dev/null; kx_rc=$?
 if [ "$kx_rc" = 0 ] && grep -q '^PULL run=' "$WORK/kx.out" && ! grep -q '^REFUSED' "$WORK/kx.out" && [ ! -e "$WORK/kx/c/.git/ai-dlc-pull/driver.lock" ] \
    && [ "$(world_git -C "$WORK/kx/c" symbolic-ref -q --short HEAD)" != "$K_ORIG" ]; then
   ok "F reused pid: a live pid whose recorded start time differs is not the holder; the lock is taken over and the apply proceeds"
@@ -176,7 +181,7 @@ fi
 ( exit 0 ) & kd_pid=$!; wait "$kd_pid"
 if kill -0 "$kd_pid" 2>/dev/null; then echo "FIXTURE BROKEN: the dead-owner pid $kd_pid is alive" >&2; exit 2; fi
 mkdir "$WORK/kd/c/.git/ai-dlc-pull/driver.lock" && printf '%s\n' "$kd_pid" > "$WORK/kd/c/.git/ai-dlc-pull/driver.lock/pid" || { echo "FIXTURE BROKEN: cannot seed the dead lock" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$WORK/kd/dist" "$KB" "$WORK/kd/c" "$KT" > "$WORK/kd.out" 2> "$WORK/kd.err" < /dev/null; kd_rc=$?
+FXCELL=kd bash "$REC/pull.sh" apply "$WORK/kd/dist" "$KB" "$WORK/kd/c" "$KT" > "$WORK/kd.out" 2> "$WORK/kd.err" < /dev/null; kd_rc=$?
 if [ "$kd_rc" = 0 ] && grep -q '^PULL run=' "$WORK/kd.out" && ! grep -q '^REFUSED' "$WORK/kd.out" && [ ! -e "$WORK/kd/c/.git/ai-dlc-pull/driver.lock" ] \
    && [ "$(world_git -C "$WORK/kd/c" symbolic-ref -q --short HEAD)" != "$K_ORIG" ]; then
   ok "F takeover: a lock whose recorded pid is dead is taken over, the apply proceeds, and the lock is gone after"
@@ -217,10 +222,10 @@ fi
 # World s2: the seed pull applied (the classify row resolved by taking theirs) and finished; deliver is the subject.
 copy_world seed-main s2
 S2="$WORK/s2"; S2B="$(cat "$S2/.B")"; S2T="$(cat "$S2/.T")"
-bash "$REC/pull.sh" apply "$S2/dist" "$S2B" "$S2/c" "$S2T" > "$WORK/s2-a1.out" 2> "$WORK/s2-a1.err" < /dev/null; s2a1_rc=$?
+FXCELL=s2-a1 bash "$REC/pull.sh" apply "$S2/dist" "$S2B" "$S2/c" "$S2T" > "$WORK/s2-a1.out" 2> "$WORK/s2-a1.err" < /dev/null; s2a1_rc=$?
 world_git -C "$S2/dist" show "${S2T}:core/session-driver/ai-dlc-both-changed.sh" > "$S2/c/.claude/session-driver/ai-dlc-both-changed.sh"
-bash "$REC/pull.sh" apply "$S2/dist" "$S2B" "$S2/c" "$S2T" > "$WORK/s2-a2.out" 2> "$WORK/s2-a2.err" < /dev/null; s2a2_rc=$?
-bash "$REC/pull.sh" finish "$S2/dist" "$S2B" "$S2/c" "$S2T" > "$WORK/s2-fin.out" 2> "$WORK/s2-fin.err" < /dev/null; s2fin_rc=$?
+FXCELL=s2-a2 bash "$REC/pull.sh" apply "$S2/dist" "$S2B" "$S2/c" "$S2T" > "$WORK/s2-a2.out" 2> "$WORK/s2-a2.err" < /dev/null; s2a2_rc=$?
+FXCELL=s2-fin bash "$REC/pull.sh" finish "$S2/dist" "$S2B" "$S2/c" "$S2T" > "$WORK/s2-fin.out" 2> "$WORK/s2-fin.err" < /dev/null; s2fin_rc=$?
 [ "$s2a1_rc$s2a2_rc$s2fin_rc" = 000 ] \
   || { echo "FIXTURE BROKEN: world s2 did not apply and finish (rc $s2a1_rc/$s2a2_rc/$s2fin_rc): $(tr '\n' '|' < "$WORK/s2-fin.out" | cut -c1-300) $(head -c 300 "$WORK/s2-fin.err")" >&2; exit 2; }
 S2D1=1111111111111111111111111111111111111111; S2D2=2222222222222222222222222222222222222222
@@ -240,12 +245,12 @@ mkdir -p "${S2REG%/*}" && {
 copy_world s2 s4
 # The layer-drift listing is the one stubbed seam: a world copy of reconcile/ whose layer-drift.sh prints the ADJUDICABLE rows of
 # the register the arm seeds.
-S2R="$WORK/rec-s2"
-cp -R "$REC" "$S2R" \
+S2R="$WORK/eng-s2/core/skills/ai-dlc-update/reconcile"
+mkdir -p "$WORK/eng-s2/core/skills/ai-dlc-update" && cp -R "$REC" "$S2R" \
   && printf '%s\n' '#!/usr/bin/env bash' "printf 'ADJUDICABLE\\tentry1\\ttarget1\\t$S2D1\\tstill-additive\\tLC-E4\\n'" > "$S2R/layer-drift.sh" \
   || { echo "FIXTURE BROKEN: cannot build the S2 world copies" >&2; exit 2; }
-S4R="$WORK/rec-s4"
-cp -R "$REC" "$S4R" && printf '%s\n' '#!/usr/bin/env bash' 'echo "listing stub: cannot list" >&2' 'exit 3' > "$S4R/layer-drift.sh" \
+S4R="$WORK/eng-s4/core/skills/ai-dlc-update/reconcile"
+mkdir -p "$WORK/eng-s4/core/skills/ai-dlc-update" && cp -R "$REC" "$S4R" && printf '%s\n' '#!/usr/bin/env bash' 'echo "listing stub: cannot list" >&2' 'exit 3' > "$S4R/layer-drift.sh" \
   || { echo "FIXTURE BROKEN: cannot build the S4 world copy" >&2; exit 2; }
 deliver_env s2 && deliver_env s4 || { echo "FIXTURE BROKEN: deliver_env s2/s4" >&2; exit 2; }
 deliver_with "$S2R" s2 "$S2B" "$S2T"; s2_rc=$?
@@ -317,7 +322,7 @@ mkdir -p "$HRD/core/skills/ai-dlc/steps" "$HRD/core/session-driver" && world_git
   && printf '\nOPERATOR NOTE before the pull.\n' >> "$HRC/$HR_OVR/SKILL__Rule-9.md" \
   || { echo "FIXTURE BROKEN: cannot build world hr" >&2; exit 2; }
 copy_world hr rr
-bash "$REC/pull.sh" apply "$HRD" "$HRB" "$HRC" "$HRT1" > "$WORK/hr-t1.out" 2> "$WORK/hr-t1.err" < /dev/null; hr1_rc=$?
+FXCELL=hr-t1 bash "$REC/pull.sh" apply "$HRD" "$HRB" "$HRC" "$HRT1" > "$WORK/hr-t1.out" 2> "$WORK/hr-t1.err" < /dev/null; hr1_rc=$?
 if [ "$hr1_rc" = 3 ] && grep -q '^APPLY-STARTED pid=' "$WORK/hr-t1.out" && grep -q '^HARD ' "$WORK/hr-t1.out" && [ ! -e "$HRC/.git/ai-dlc-pull/driver.lock" ]; then
   ok "F exit 3: an apply that ends on HARD rows (exit 3) leaves no driver.lock"
 else
@@ -332,7 +337,7 @@ fi
 RR="$WORK/rr"; RRD="$RR/dist"; RRC="$RR/c"; RR_STORE="$RRC/.git/ai-dlc-pull/refused-raw"
 rr_apply() { # <tag>
   count_on rr "$WORK/rr-$1.log"
-  bash "$REC/pull.sh" apply "$RRD" "$HRB" "$RRC" "$HRT1" > "$WORK/rr-$1.out" 2> "$WORK/rr-$1.err" < /dev/null; eval "rr_$1_rc=\$?"
+  FXCELL=rr-$1 bash "$REC/pull.sh" apply "$RRD" "$HRB" "$RRC" "$HRT1" > "$WORK/rr-$1.out" 2> "$WORK/rr-$1.err" < /dev/null; eval "rr_$1_rc=\$?"
   count_off
 }
 rr_apply r1

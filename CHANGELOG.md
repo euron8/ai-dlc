@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1335.0] - 2026-12-05
+
+### A fixture that copies a subject before running it is now judged by the same checks as one that runs it in place (BL-1268, item 3)
+
+- For anyone authoring or reviewing ai-dlc fixtures: a fixture could copy a declared subject to a path no subject row matched and start it there, so its starts were never counted or tagged and no arm saw them. A new fixture can no longer hide its subject's starts behind a copy.
+- New arm CP in `scripts/validate-fixture-inprocess.sh` refuses a fixture whose top-level `*.sh` copies a declared subject, or a directory holding one, to a destination no path row's suffix match sees; a destination it cannot resolve fires. A copy to the subject's install path and a copy loaded in-process but never started are excluded. Three false positives sit in the down-only `scripts/fixture-copystart-allowlist.txt`. The arm skips and counts copy sources it cannot resolve (1458 of 1616 sites at base).
+- `reconcile-pull-driver` and `reconcile-pull-driver-b` now start the reconcile subjects and the answer hook from engine copies at suffix paths, with FXCELL tags declared in a new `cells.decl` each. `apply-worklist-rows` and `seed-verdict-store-red-print` gain `cells.decl`; the `apply-machinery-stamp` and `apply-restamp-theirs` copies move to suffix paths; `retro-branch-behind-main`'s part-5 copy of `retro-close.sh` moves to a suffix path with 10 `e2e` cells.
+- `.claude/rules/fixture-ship-decl.md` no longer lists known offenders.
+- Not covered: a subject started from its installed path (`scripts/ai-dlc/*`, `.claude/*`, `.githooks/pre-push`) is still matched by no path row; BL-1268 stays open for it.
+
 ## [0.1334.0] - 2026-12-05
 
 ### A review part's key is its map line's whole groups column everywhere: the dispatch guard no longer accepts one key of a packed part, and the mark scanner no longer cuts a shard key at its own `. ` (BL-1302)

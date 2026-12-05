@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # validate-fixture-inprocess.sh -- BL-879's STATIC half: the cells.decl grammar, the source guard on a `cli` subject,
-# and the down-only scripts/fixture-inprocess-allowlist.txt. IT JUDGES GRAMMAR ONLY. Whether a fixture runs a subject
+# and the down-only scripts/fixture-inprocess-allowlist.txt; arm CP alone reads copy commands (below). Whether a fixture runs a subject
 # as a separate program outside a declared cell is decided per counted run by the invocation judge's DYNAMIC arms
 # (C1, C2's every-tag-is-declared half, C3, and the stale allowlist row), in scripts/validate-fixture-invocations.sh's
 # fxc_judge, which core/scripts/hermetic-run.sh calls once per counted run; the hook's post-suite summary names every
@@ -90,6 +90,55 @@
 #       readset-skip); review-reroute and wait-beat-liveness, found by the widening, were genuine too. readset-skip-b, -c and -d load nothing in
 #       their own run.sh (they exec the parent) and are no population. A gate that is a library call is not read.
 #
+#   CP  a fixture that copies a declared subject to a path no path row can see FAILs. The judges match a start only
+#       when its path equals or ends in `/<row>` (validate-fixture-invocations.sh fxc_norm), so a copy started from
+#       `$WORK/rec` reads 0 on every row. POPULATION: each core/fixtures/<f>/ whose invocations.decl has a path row
+#       (`<n> <path>`; never `*`, `inproc:` or a corpus count), every top-level *.sh of it (cp_arm, one awk).
+#       GRAMMAR: `cp`, `ditto`, `rsync`, `install`, `ln` as a command word (line start or after `;` `&&` `||` `|` `&`
+#       `(` `)` `{`, `!`, then/do/else/if/elif/while/until, or prefix assignments), on `\`-joined lines with comment
+#       lines and trailing comments dropped, quote-, `$( )`- and `${ }`-aware; options are not operands (`install -m/-o/-g`
+#       and `rsync -e` take theirs), `install -d` is no copy; the last operand is the destination, every other one a
+#       source, glob sources included. A word is resolved from the same file's `NAME=value` assignments (every value,
+#       depth 4, a value still carrying `$(` never substituted), `$(cd X && pwd[ -P])` read as X and `$(dirname X)` as
+#       X/..; a source is repo-relative from its first core/, scripts/, .githooks/ or templates/ segment. A source hits a
+#       row when it equals it, is a directory holding it, or is a glob matching it. The copy is QUIET when a destination
+#       candidate, normalised (a trailing `/` adds the source basename), ends in `/<row>` (a file copy, or its directory
+#       for a copy into it) or `/<directory>` (a directory or glob copy). An unresolved DESTINATION (`$1`, a loop
+#       variable) cannot end in the row, so it FIRES.
+#       THE BLIND SET, stated: a source with no repo segment after resolution is skipped and counted on the summary line
+#       (`unresolved (blind)`; 1458 of 1616 copy-source sites at 8bd416832): tmp-rooted values, `$(...)` values,
+#       positional `$1`, names assigned in another file or not at all, loop and `read` variables, array elements.
+#       `$( )` and backtick bodies are read as lines of their own; heredoc bodies are read as shell lines too, and the
+#       text of a `bash -c` string is not.
+#       EXCLUSIONS. (1) INSTALL PATH: the destination ends in the subject's installed path instead (core/scripts/X ->
+#       scripts/ai-dlc/X, core/skills/ -> .claude/skills/, core/hooks/ -> .claude/hooks/, core/git-hooks/pre-push ->
+#       .githooks/pre-push, core/schemas/ -> .claude/schemas/): a consumer-world install, owed in BL-1268. The five rows
+#       are hand-listed in cp_arm's BEGIN and BOUND to scripts/install.sh: a row whose `/../<source>` or
+#       `$PROJECT_ROOT/<destination>` no longer appears on a non-comment install.sh line FAILs as CP-I; with no
+#       install.sh (a probe world) no row applies and every such copy fires. A copy to any other path under .claude/
+#       still fires. (2) IN PROCESS: the fixture loads the subject in process (an `inproc_load` operand or an
+#       `INPROC_LOADED=` value, resolved through its own file then any file of the fixture, naming the row) AND the
+#       subject's path in the copy appears in none of its *.sh as a command word, an operand of `bash`, `sh`, `exec`, `env`,
+#       `command`, `nohup`, `timeout`, `nice` or `xargs` (WRAP; not after -c or -n, a duration skipped) or a `hook_drive --hook` operand, `$( )` and backtick bodies included. It cannot see a start
+#       made through a helper that receives the copy as a positional argument (`run_x "$W/x.sh"` with `bash "$1"`
+#       inside), a relative-path start after a `cd`, or one spelled inside a `bash -c` string.
+#       ALLOWLIST: scripts/fixture-copystart-allowlist.txt, rows `<fixture>/<file>: <command as written>` TAB `<reason>`
+#       (whitespace runs collapsed, no line number); a row no offender matches is STALE and FAILs, a duplicate or
+#       reasonless row FAILs, a row whose copy is started (the in-process exemption's start test) FAILs as CP-A
+#       STARTED, and M4 (the shared m4, arm CP-A) keeps it DOWN-ONLY against origin/main. It holds copies no
+#       program starts, never a real offender. A missing allowlist reads empty.
+#       HOW THE FALSE-POSITIVE SET REACHED ITS FLOOR, at 8bd416832: the bare suffix rule fired on 21 sites in 15 fixtures.
+#       The install-path exclusion removed 5 (consumer-suite-pool/receipt-bl998.sh, content-seal/unit-arms.sh,
+#       derivation-capture/seed.sh, foreground-budget-deny/seed.sh, retro-audit-scans/receipt-bl977.sh); the in-process
+#       exemption removed 7: apply-machinery-stamp/run.sh (RECON),
+#       apply-restamp-theirs/run.sh (RECON2, OLDPD), apply-restamp-worklist/run.sh (build_rec), core-paths-audit-diff/
+#       seed.sh and whole-read-pool/run.sh (two); keying that exemption on the subject's own path in the copy, not the
+#       copy directory, and not reading `bash -n` as a start, took the last two of those. Three remain and are the
+#       allowlist: apply-worklist-rows/run.sh's two mutant copies (read by awk) and readset-skip/slot-world.sh's
+#       staging copy (run_a puts it back at its repo path before the start). The rest are real starts.
+#       COST: one awk and no bash start, plus m4's git rev-parse and cat-file (show, awk and sort once the list is on
+#       origin/main).
+#
 # --derive IS A STATIC JOIN, deterministic (rows LC_ALL=C sorted, no time, no path): every fixture the join refuses,
 # or the B2 census reports a gap for, becomes one `<fixture>\t<reason>` row. A missing cells.decl reads as an empty
 # one, so a fixture whose every subject row is 0 passes with nothing to tag (lead ruling). A PASS here is a
@@ -110,6 +159,225 @@
 #
 # Standalone pre-push step in .githooks/pre-push, after PRESUITE_DONE so an AI_DLC_PRESUITE_SKIP push still runs it;
 # NOT an arm of validate-enforcement-map.sh. Distribution-only: repo-root scripts/ is never installed.
+# cp_arm <root> <out> <allowlist rel>: ARM CP's scan (header above), one awk over scripts/install.sh, the CP allowlist, and every
+# core/fixtures/<f>/invocations.decl followed by that fixture's top-level *.sh. Writes `CPF <finding>` lines, one
+# `CPN <decls> <sh files> <fixtures with path rows> <copy-source sites> <unresolved sources> <exempt> <listed>` line and
+# one `CPE <exempt locations>` line to <out>. rc 0, or 2 when the awk failed.
+cp_arm() {
+  local r="$1" out="$2" d f files="" nd=0 ns=0 ins="" al=""
+  for d in "$r"/core/fixtures/*/; do
+    [ -s "${d}invocations.decl" ] || continue
+    files="$files ${d}invocations.decl"; nd=$((nd + 1))
+    for f in "${d}"*.sh; do [ -s "$f" ] || continue; files="$files $f"; ns=$((ns + 1)); done
+  done
+  [ -f "$r/scripts/install.sh" ] && ins="$r/scripts/install.sh"
+  [ -f "$r/$3" ] && al="$r/$3"
+  [ "$nd" -gt 0 ] || { printf 'CPN 0 0 0 0 0 0 0\nCPE\n' > "$out"; return 0; }
+  # shellcheck disable=SC2086 # paths carry no whitespace; the split is the point
+  awk -v INS="$ins" -v AL="$al" -v WANT="$nd $ns" '
+  function nws(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+  function unq(s) { gsub(/["\047]/, "", s); return s }
+  function bn(p) { sub(/\/+$/, "", p); sub(/.*\//, "", p); return p }
+  function dn(p) { if (p !~ /\//) return ""; sub(/\/[^\/]*$/, "", p); return p }
+  function endsuf(a, b) { return a == b || (length(a) > length(b) && substr(a, length(a) - length(b)) == "/" b) }
+  function simp(v,   x) {
+    while (match(v, /\$\(dirname[ \t]+[^()]*\)/)) { x = substr(v, RSTART + 9, RLENGTH - 10); gsub(/^[ \t]+|[ \t]+$/, "", x)
+      v = substr(v, 1, RSTART - 1) x "/.." substr(v, RSTART + RLENGTH) }
+    if (v ~ /^\$\([ \t]*cd[ \t]+/ && v ~ /&&[ \t]*pwd([ \t]+-P)?[ \t]*\)/) {
+      sub(/^\$\([ \t]*cd[ \t]+/, "", v); sub(/[ \t]*&&[ \t]*pwd([ \t]+-P)?[ \t]*\)/, "", v); gsub(/[ \t]+[0-9]?>[^ \t]*/, "", v) }
+    return v }
+  function normp(p,   n, i, a, st, k, o) {
+    n = split(p, a, "/"); k = 0
+    for (i = 1; i <= n; i++) { if (a[i] == "" || a[i] == ".") continue
+      if (a[i] == ".." && k > 0 && st[k] != "..") { k--; continue }; st[++k] = a[i] }
+    o = ""; for (i = 1; i <= k; i++) o = o (i > 1 ? "/" : "") st[i]
+    return (substr(p, 1, 1) == "/" ? "/" : "") o }
+  function rel(x,   b, t, i, p) {
+    b = 0
+    for (t = 1; t <= NT; t++) { if (substr(x, 1, length(TOP[t])) == TOP[t]) p = 1; else { i = index(x, "/" TOP[t]); p = i ? i + 1 : 0 }
+      if (p && (!b || p < b)) b = p }
+    return b ? substr(x, b) : "" }
+  function globre(r,   o, i, c) {
+    o = "^"; for (i = 1; i <= length(r); i++) { c = substr(r, i, 1)
+      if (c == "*") o = o "[^/]*"; else if (c == "?") o = o "[^/]"; else if (index(".+()^$|{}\\", c)) o = o "\\" c; else o = o c }
+    return o "$" }
+  function inst(p,   i) {
+    for (i = 1; i <= NM; i++) if ((i in MOK) && (p == MS[i] || (MS[i] ~ /\/$/ && index(p, MS[i]) == 1))) return MD[i] substr(p, length(MS[i]) + 1)
+    return "" }
+  # toks <line>: the shell words and operators of one joined line, quote-, $( )- and ${ }-aware, into TK/TT; a `#`
+  # opening a word ends the line; a digit word glued to a redirect (2>) is dropped.
+  function toks(s,   L, i, c, w, inw, dq, sq, dep, n, j, op, DQ) {
+    L = length(s); n = 0; w = ""; inw = 0; dq = 0; sq = 0; dep = 0
+    for (i = 1; i <= L; i++) {
+      c = substr(s, i, 1)
+      if (sq) { w = w c; if (c == "\047") sq = 0; continue }
+      if (c == "\\") { w = w substr(s, i, 2); i++; inw = 1; continue }
+      if (c == "$" && substr(s, i + 1, 1) == "(") { w = w "$("; i++; inw = 1; DQ[++dep] = dq; dq = 0; continue }
+      if (dq) { w = w c; if (c == "\"") dq = 0; continue }
+      if (c == "\"") { dq = 1; w = w c; inw = 1; continue }
+      if (c == "\047") { sq = 1; w = w c; inw = 1; continue }
+      if (dep > 0) { w = w c; if (c == "(") DQ[++dep] = 0; else if (c == ")") { dq = DQ[dep]; dep-- }; continue }
+      if (c == "$" && substr(s, i + 1, 1) == "{") { j = index(substr(s, i), "}"); if (j) { w = w substr(s, i, j); i += j - 1; inw = 1; continue } }
+      if (c == " " || c == "\t") { if (inw) { TK[++n] = w; TT[n] = "w"; w = ""; inw = 0 }; continue }
+      if (c == "#" && !inw) break
+      if (index(";&|<>(){}", c)) {
+        if (inw) { if (!((c == "<" || c == ">") && w ~ /^[0-9]+$/)) { TK[++n] = w; TT[n] = "w" }; w = ""; inw = 0 }
+        op = c
+        if (index(";&|<>", c)) while (i < L && index(";&|<>", substr(s, i + 1, 1))) { op = op substr(s, i + 1, 1); i++ }
+        TK[++n] = op; TT[n] = "o"; continue }
+      w = w c; inw = 1 }
+    if (inw) { TK[++n] = w; TT[n] = "w" }
+    return n }
+  function addv(f, nm, v) { if ((f SUBSEP nm SUBSEP v) in EV) return; EV[f, nm, v] = 1; EN[f, nm]++; E[f, nm, EN[f, nm]] = v }
+  function usable(f, nm,   k) { for (k = 1; k <= EN[f, nm]; k++) if (E[f, nm, k] !~ /\$\(/) return 1; return 0 }
+  # expand <s> <file id> <fixture-wide fallback> <OUT>: every value of the first resolvable $NAME, depth 4, at most
+  # 6 values a name and 64 candidates; a value still carrying $( is never substituted.
+  function expand(s, fid, fb, OUT,   m, r, i, nx, x, k, NX, pre, nm, post, f, cnt, rest, off) {
+    m = 1; OUT[1] = s
+    for (r = 1; r <= 4; r++) {
+      nx = 0
+      for (i = 1; i <= m; i++) {
+        x = OUT[i]; f = ""; off = 0; rest = x
+        while (match(rest, /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)) {
+          nm = substr(rest, RSTART, RLENGTH); gsub(/[${}]/, "", nm)
+          if (usable(fid, nm)) f = fid; else if (fb && usable("F", nm)) f = "F"
+          if (f != "") { pre = substr(x, 1, off + RSTART - 1); post = substr(x, off + RSTART + RLENGTH); break }
+          off += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH) }
+        if (f == "") { if (nx < 64) NX[++nx] = x; continue }
+        cnt = 0
+        for (k = 1; k <= EN[f, nm] && cnt < 6; k++) { if (E[f, nm, k] ~ /\$\(/) continue; cnt++; if (nx < 64) NX[++nx] = pre E[f, nm, k] post } }
+      for (i = 1; i <= nx; i++) OUT[i] = NX[i]; m = nx }
+    return m }
+  function addstart(fid, w,   m, i, X) { m = expand(simp(unq(w)), fid, 1, X); for (i = 1; i <= m; i++) STR[normp(X[i])] = 1 }
+  function addinp(fid, w,   m, i, X, r) { m = expand(simp(unq(w)), fid, 1, X); for (i = 1; i <= m; i++) { r = rel(normp(X[i])); if (r != "") INP[r] = 1 } }
+  function quiet(keep, r, isg, cont, nd, DC,   di, x, xn, d) {
+    for (di = 1; di <= nd; di++) {
+      x = DC[di]; xn = normp(x)
+      if (isg || cont) { if (endsuf(xn, keep)) return 1; continue }
+      if (x ~ /\/\.?$/) { if (endsuf(xn "/" bn(r), keep)) return 1; continue }
+      if (endsuf(xn, keep)) return 1
+      d = dn(keep); if (d != "" && endsuf(xn, d)) return 1 }
+    return 0 }
+  function copysite(fid, ln, w, na,   verb, k, a, np, P, skip, dest, key, j, s, ns, SC, ci, r, ri, wr, keep, isg, cont, nd, DC, di, xn, ts, q, ik, res, o, loc) {
+    verb = bn(unq(w))
+    if (verb == "install") for (k = 1; k <= na; k++) if (CA[k] ~ /^-[A-Za-z]*d[A-Za-z]*$/) return
+    np = 0; skip = 0
+    for (k = 1; k <= na; k++) { a = CA[k]; if (skip) { skip = 0; continue }; if (a == "--") continue
+      if (a ~ /^-/) { if ((verb == "install" && a ~ /^-[mog]$/) || (verb == "rsync" && a == "-e")) skip = 1; continue }
+      P[++np] = a }
+    if (np < 2) return
+    dest = P[np]; key = nws(FX "/" FNM[fid] ": " w CMDARGS); loc = FX "/" FNM[fid] ":" ln
+    nd = expand(simp(unq(dest)), fid, 0, DC)
+    for (j = 1; j < np; j++) {
+      s = P[j]; NSITE++; cont = (unq(s) ~ /\/\.?$/); res = 0
+      ns = expand(simp(unq(s)), fid, 0, SC)
+      for (ci = 1; ci <= ns; ci++) {
+        r = rel(normp(SC[ci])); if (r == "") continue; res = 1; isg = (r ~ /[*?[]/)
+        for (ri = 1; ri <= NRW; ri++) {
+          wr = RWL[ri]
+          if (!(wr == r || index(wr, r "/") == 1 || (isg && wr ~ globre(r)))) continue
+          keep = (isg && wr != r) ? dn(r) : r
+          q = quiet(keep, r, isg, cont, nd, DC); ik = inst(keep); if (!q && ik != "") q = quiet(ik, r, isg, cont, nd, DC)
+          if (q || ((loc SUBSEP wr) in OSEEN)) continue
+          OSEEN[loc, wr] = 1; NO++; OKY[NO] = key; OL[NO] = loc; OW[NO] = wr; OD[NO] = dest; OC[NO] = w CMDARGS; OB[NO] = ""
+          for (di = 1; di <= nd; di++) { xn = normp(DC[di]); ts = (DC[di] ~ /\/\.?$/)
+            if (wr == r) OB[NO] = OB[NO] "\n" (ts ? xn "/" bn(wr) : xn)
+            else OB[NO] = OB[NO] "\n" ((ts && !isg && !cont) ? xn "/" bn(r) : xn) "/" substr(wr, length(keep) + 2) } } }
+      if (!res) NBLIND++ } }
+  function scan(fid,   k, n, i, w, cmdpos, b, na, j, x) {
+    for (k = 1; k <= JN[fid]; k++) {
+      n = toks(J[fid, k]); cmdpos = 1
+      for (i = 1; i <= n; i++) {
+        if (TT[i] == "o") { if (TK[i] ~ /^[<>]/ || TK[i] ~ /^&>/) { if (i < n && TT[i + 1] == "w") i++ } else cmdpos = 1; continue }
+        if (!cmdpos) continue
+        w = TK[i]
+        if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { if (w ~ /^INPROC_LOADED=/) addinp(fid, substr(w, 15)); continue }
+        if (w ~ /^(!|then|do|else|if|elif|while|until|time)$/) continue
+        cmdpos = 0; na = 0; CMDARGS = ""
+        for (j = i + 1; j <= n; j++) {
+          if (TT[j] == "o") { if (TK[j] ~ /^[<>]/ || TK[j] ~ /^&>/) { if (j < n && TT[j + 1] == "w") j++; continue }; break }
+          CA[++na] = TK[j]; CMDARGS = CMDARGS " " TK[j] }
+        b = bn(unq(w)); addstart(fid, w)
+        if (b ~ WRAP) for (x = 1; x <= na; x++) {
+          if (CA[x] == "-c" || CA[x] == "-n") break
+          if (CA[x] ~ /^-/ || CA[x] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || CA[x] ~ /^[0-9.]+[smhd]?$/) continue
+          addstart(fid, CA[x]); if (bn(unq(CA[x])) !~ WRAP) break }
+        if (b == "hook_drive") for (x = 1; x < na; x++) if (CA[x] == "--hook") addstart(fid, CA[x + 1])
+        if (b == "inproc_load" && na >= 1) addinp(fid, CA[1])
+        if (b ~ /^(cp|ditto|rsync|install|ln)$/) copysite(fid, JL[fid, k], w, na)
+        i = j - 1 } } }
+  # subs <fid> <i> <k>: appends each $( ) body (never $(( ))) and each backtick body of line i as a line after k,
+  # with line i s number; returns the new k. Parentheses are counted outside single quotes.
+  function subs(fid, i, k,   t, L, p, c, d, sq, b, q) {
+    t = J[fid, i]; L = length(t); sq = 0
+    for (p = 1; p < L; p++) {
+      c = substr(t, p, 1)
+      if (c == "\047") { sq = !sq; continue }
+      if (sq) continue
+      if (c == "`") { q = index(substr(t, p + 1), "`"); if (q) { J[fid, ++k] = substr(t, p + 1, q - 1); JL[fid, k] = JL[fid, i]; p += q }; continue }
+      if (c != "$" || substr(t, p + 1, 1) != "(" || substr(t, p + 2, 1) == "(") continue
+      d = 1; b = 0
+      for (q = p + 2; q <= L; q++) { c = substr(t, q, 1)
+        if (c == "\047") b = !b; else if (!b && c == "(") d++; else if (!b && c == ")" && --d == 0) break }
+      if (d == 0) { J[fid, ++k] = substr(t, p + 2, q - p - 2); JL[fid, k] = JL[fid, i]; p = q } }
+    return k }
+  function fin(   fid, k, i, t, st, n, e, nm, v, o, sd, nl, DL) {
+    if (NRW > 0 && FID0) {
+      NFXR++
+      for (fid = FID0; fid <= NFID; fid++) {
+        k = 0; i = 1
+        while (i <= RN[fid]) { t = RAW[fid, i]; st = i
+          while (t ~ /\\$/ && i < RN[fid]) { i++; t = substr(t, 1, length(t) - 1) " " RAW[fid, i] }
+          i++; if (t ~ /^[[:space:]]*#/) continue; J[fid, ++k] = t; JL[fid, k] = st }
+        # every $( ) and backtick body is a line of its own too (nested ones in turn), so a start inside one is read
+        for (i = 1; i <= k; i++) k = subs(fid, i, k)
+        JN[fid] = k
+        for (k = 1; k <= JN[fid]; k++) { n = toks(J[fid, k])
+          for (i = 1; i <= n; i++) if (TT[i] == "w" && TK[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=./) {
+            e = index(TK[i], "="); nm = substr(TK[i], 1, e - 1); v = simp(unq(substr(TK[i], e + 1))); addv(fid, nm, v); addv("F", nm, v) } } }
+      for (fid = FID0; fid <= NFID; fid++) scan(fid)
+      for (o = 1; o <= NO; o++) {
+        ex = 0
+        sd = 0; nl = split(OB[o], DL, "\n"); for (i = 2; i <= nl; i++) if (DL[i] in STR) sd = 1
+        if ((OW[o] in INP) && !sd) { NEX++; EXL = EXL " " OL[o]; continue }
+        if (OKY[o] in AK) { AU[OKY[o]] = 1
+          if (sd) { if (!(OL[o] in SAID)) print "CPF CP-A STARTED " OL[o] ": `" OC[o] "` is an allowlist row, but the copy of " OW[o] " is started in this fixture; delete the row and relocate the copy"; SAID[OL[o]] = 1 }
+          else if (!(OKY[o] in AN)) { NAL++; AN[OKY[o]] = 1 }
+          continue }
+        if (OL[o] in SAID) continue; SAID[OL[o]] = 1
+        print "CPF CP " OL[o] ": `" OC[o] "` copies the declared subject " OW[o] " to " OD[o] ", a path ending in neither its repo path nor its install path, so no path row sees a start of the copy" } }
+    delete RW; delete RWL; NRW = 0; delete RAW; delete RN; delete FNM; delete J; delete JL; delete JN; delete E; delete EN; delete EV
+    delete INP; delete STR; delete OSEEN; delete OKY; delete OL; delete OW; delete OD; delete OC; delete OB; NO = 0; FID0 = 0 }
+  BEGIN {
+    WRAP = "^(bash|sh|exec|env|command|nohup|timeout|nice|xargs)$"
+    NT = split("core/ scripts/ .githooks/ templates/", TOP, " ")
+    NM = split("core/scripts/>scripts/ai-dlc/ core/skills/>.claude/skills/ core/hooks/>.claude/hooks/ core/git-hooks/pre-push>.githooks/pre-push core/schemas/>.claude/schemas/", mp, " ")
+    for (i = 1; i <= NM; i++) { split(mp[i], q, ">"); MS[i] = q[1]; MD[i] = q[2] }
+    if (INS != "") {
+      while ((g = (getline l < INS)) > 0) { if (l ~ /^[[:space:]]*#/) continue
+        for (i = 1; i <= NM; i++) { if (index(l, "/../" MS[i])) HS[i] = 1; if (index(l, "$PROJECT_ROOT/" MD[i])) HD[i] = 1 } }
+      if (g < 0) { print "CPX could not read " INS; exit 2 }
+      for (i = 1; i <= NM; i++) if (HS[i] && HD[i]) MOK[i] = 1
+        else print "CPF CP-I the install mapping " MS[i] " -> " MD[i] " is no longer in scripts/install.sh (a non-comment line carrying /../" MS[i] " and one carrying $PROJECT_ROOT/" MD[i] "): update the CP mapping in validate-fixture-inprocess.sh cp_arm" }
+    if (AL != "") {
+      while ((g = (getline l < AL)) > 0) { if (l ~ /^[[:space:]]*(#|$)/) continue
+        t = index(l, "\t"); k = nws(t ? substr(l, 1, t - 1) : l); rs = t ? substr(l, t + 1) : ""
+        if (k in AK) print "CPF CP-A DUP " k; AK[k] = 1
+        if (rs ~ /^[[:space:]]*$/) print "CPF CP-A NOREASON " k }
+      if (g < 0) { print "CPX could not read " AL; exit 2 } } }
+  FNR == 1 {
+    fx = FILENAME; sub(/\/[^\/]*$/, "", fx); sub(/.*\//, "", fx); base = FILENAME; sub(/.*\//, "", base)
+    if (fx != CUR) { if (CUR != "") fin(); CUR = fx; FX = fx }
+    if (base == "invocations.decl") { ND++; ISD = 1 } else { NS++; ISD = 0; fid = ++NFID; FNM[fid] = base; if (!FID0) FID0 = fid } }
+  ISD { if ($0 !~ /^[[:space:]]*#/ && NF >= 2 && $1 ~ /^[0-9]+$/ && $2 != "*" && $2 !~ /^inproc:/) { r = $2; sub(/^(\.\/)+/, "", r); if (!(r in RW)) { RW[r] = 1; RWL[++NRW] = r } }; next }
+  NRW > 0 { RAW[fid, ++RN[fid]] = $0 }
+  END {
+    if (CUR != "") fin()
+    for (k in AK) if (!(k in AU)) print "CPF CP-A STALE " k ": no copy site of a declared subject matches this row; delete it"
+    if ((ND " " NS) != WANT) print "CPX listed " WANT " decl/sh file(s), the awk read " ND " " NS
+    print "CPN " ND " " NS " " NFXR + 0 " " NSITE + 0 " " NBLIND + 0 " " NEX + 0 " " NAL + 0; print "CPE" EXL }' $files > "$out" 2>&1 || return 2
+  return 0
+}
 # vip_main is the whole command-line body: sourcing this file defines it and returns at the guard below; running it calls it.
 vip_main() {
 set -uo pipefail
@@ -133,6 +401,7 @@ ROOT="$(cd "$ROOT" && pwd -P)" || exit 2
 JUDGE="$HERE/validate-fixture-invocations.sh"
 HYG="$HERE/validate-fixture-hygiene.sh"
 ALLOW_REL="scripts/fixture-inprocess-allowlist.txt"
+CP_ALLOW_REL="scripts/fixture-copystart-allowlist.txt"
 M4_REMEDY="do not list the fixture; build it in-process and declare its remaining starts in cells.decl (.claude/rules/fixture-mutants.md, the reference fixtures BL-878 names) and delete the row."
 # absent_refuse <what>: a refusal caused by an absent or unopenable input -- exit 9 under --complete (read by
 # scripts/validate-backlog-receipts.sh's cm_reason as could-not-measure), 2 otherwise.
@@ -468,6 +737,27 @@ if grep -q '^W ' "$WORK/w.out"; then
   echo "  Remedy: before the first load, grep -qxF the subject for its \`<p>_main() {\` line and for the column-0 source guard, and on neither half SKIP through lib/layout.sh fx_skip_exit (core/fixtures/gate-resume/run.sh gr_halves); exactly one half FAILs."
 fi
 echo "validate-fixture-inprocess: arm W scanned $w_n shipping run.sh, $w_ld in-process loader(s)"
+# ARM CP (header above): one awk (cp_arm), its output read by one loop, then the CP allowlist's down-only m4.
+cp_arm "$ROOT" "$WORK/cp.out" "$CP_ALLOW_REL" || { echo "validate-fixture-inprocess: REFUSED -- arm CP's awk failed: $(head -c 400 "$WORK/cp.out")" >&2; exit 2; }
+cp_x=""; cp_f=""; cp_e=""; cp_stat=""
+while IFS= read -r l; do
+  case "$l" in
+    'CPX '*) cp_x="$cp_x ${l#CPX }" ;;
+    'CPF '*) cp_f="$cp_f  FAIL  ${l#CPF }"$'\n' ;;
+    'CPN '*) cp_stat="${l#CPN }" ;;
+    CPE*) cp_e="${l#CPE}" ;;
+  esac
+done < "$WORK/cp.out"
+[ -z "$cp_x" ] && [ -n "$cp_stat" ] || { echo "validate-fixture-inprocess: REFUSED CP:${cp_x:- no CPN line from the awk}" >&2; exit 2; }
+if [ -n "$cp_f" ]; then
+  rc=1
+  printf '%s' "$cp_f"
+  echo "  Remedy: copy the subject so the copy's path ends in its repo-relative path (\$WORK/eng-<n>/core/skills/ai-dlc-update/reconcile, \$WORK/eng-<n>/core/hooks/<hook>.sh), or load it in process; a copy no program starts is a row of $CP_ALLOW_REL, \`<fixture>/<file>: <command as written>\` TAB \`<reason>\`."
+fi
+read -r cp_d cp_s cp_fx cp_n cp_bl cp_ex cp_al <<< "$cp_stat"
+echo "validate-fixture-inprocess: arm CP scanned $cp_s *.sh in $cp_fx fixture(s) with path rows ($cp_d invocations.decl): $cp_n copy-source site(s), $cp_bl unresolved (blind), $cp_ex exempt in process:${cp_e:- none}; $cp_al allowlist row(s) used"
+cp_cur=/dev/null; [ -f "$ROOT/$CP_ALLOW_REL" ] && cp_cur="$ROOT/$CP_ALLOW_REL"
+m4 "$ROOT" "$cp_cur" "$WORK/m4cp-root.txt" "$CP_ALLOW_REL" CP-A "delete the row and relocate the copy (Remedy above); the list holds only copies no program starts." "copy site" || rc=1
 if [ "$MODE" = complete ]; then
   if [ "$nsc" -eq 0 ]; then echo "  INCOMPLETE  zero fixtures scanned"; rc=1
   elif [ "$nal" -gt 0 ]; then echo "  INCOMPLETE  $nal allowlist row(s) remain in $ALLOW_REL"; rc=1; fi

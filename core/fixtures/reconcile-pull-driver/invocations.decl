@@ -1,10 +1,11 @@
 # 955 -> 1012 (RW, batch 278): the 57 added bash starts are the new rws-retry arm's own world (merge, stamp, apply retry), a distinct state; accepted by the lead. Measured by scripts/seed-verdict-store.sh's J3 line in the owner's pregate.
 # 942 -> 955 (N5): the 13 added bash starts are N5's own F work (the apply start line plus driver.lock) running inside the existing apply arms, accepted by the lead; the new arms live in reconcile-pull-driver-b. Measured by scripts/seed-verdict-store.sh, the judge's J3 line.
+# COPYSTART: subject path rows set from scripts/seed-verdict-store.sh's J3 lines on the COPYSTART combined tree (the copies now end in the subject's repo path).
 1012 *
-0 core/skills/ai-dlc-update/reconcile/apply.sh
-0 core/skills/ai-dlc-update/reconcile/emit-report.sh
-0 core/skills/ai-dlc-update/reconcile/pull-key.sh
-0 core/skills/ai-dlc-update/reconcile/pull.sh
-0 core/skills/ai-dlc-update/reconcile/readopt-override.sh
-0 core/hooks/ai-dlc-answer-capture.sh
+44 core/skills/ai-dlc-update/reconcile/apply.sh
+86 core/skills/ai-dlc-update/reconcile/emit-report.sh
+7 core/skills/ai-dlc-update/reconcile/pull-key.sh
+114 core/skills/ai-dlc-update/reconcile/pull.sh
+6 core/skills/ai-dlc-update/reconcile/readopt-override.sh
+9 core/hooks/ai-dlc-answer-capture.sh
 0 core/scripts/core-paths.sh

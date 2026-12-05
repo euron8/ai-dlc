@@ -36,7 +36,7 @@ tracer, which needs no root — `bash core/scripts/derive-fixture-readsets.sh --
 same is owed when a change makes an existing undeclared fixture READ a new file — the runner
 cannot see that case at all.
 
-A new fixture is built in-process from the start, as the reference fixtures in BL-878 are; `scripts/validate-fixture-inprocess.sh` and the invocation judge's C arms refuse one that runs its subject as a separate program outside a cell declared in its `cells.decl`. `core/fixtures/reconcile-pull-driver` and `core/fixtures/reconcile-pull-driver-b` are KNOWN OFFENDERS owed conversion to in-process cells: they run `pull.sh` from a `cp -R` copy in their work dir, which neither enforcer's path match (a start path equal to or ending in the subject's row path) sees, so neither carries a `cells.decl` or an allowlist row.
+A new fixture is built in-process from the start, as the reference fixtures in BL-878 are; `scripts/validate-fixture-inprocess.sh` (and its arm CP) and the invocation judge's C arms refuse one that runs its subject as a separate program outside a cell declared in its `cells.decl`.
 
 **Three hand-written lists remain and they are deliberate.** `uninstall.sh` bounds a
 DESTRUCTIVE loop and runs on a consumer where `core/fixtures/` does not exist, so it cannot

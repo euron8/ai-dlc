@@ -167,12 +167,15 @@ WORK="$(cd "$WORK" && pwd -P)"
 trap '[ -z "${DO_SNAP:-}" ] || ! command -v chflags >/dev/null 2>&1 || chflags nouchg "$DO_SNAP" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 # --- the world copy of reconcile/ and of the answer hook -------------------------------------------------
-cp -R "$REC_SRC" "$WORK/rec" || { echo "FIXTURE BROKEN: cannot copy reconcile/" >&2; exit 2; }
-REC="$WORK/rec"
+# Each copy sits in its own engine dir (no world, no .git/.claude/core/schemas marker) at a path ending in the subject's
+# repo path, so the invocation judge matches every start of it (cells.decl).
+mkdir -p "$WORK/eng-rec/core/skills/ai-dlc-update" \
+  && cp -R "$REC_SRC" "$WORK/eng-rec/core/skills/ai-dlc-update/reconcile" || { echo "FIXTURE BROKEN: cannot copy reconcile/" >&2; exit 2; }
+REC="$WORK/eng-rec/core/skills/ai-dlc-update/reconcile"
 for _s in pull.sh pull-key.sh apply.sh readopt-override.sh emit-report.sh; do echo "HERMETIC-CONSUMED $REC_REL/$_s"; done
 prd_instrument "$REC" "$WORK/prd-on" || { echo "FIXTURE BROKEN: prd_instrument" >&2; exit 2; }
-mkdir -p "$WORK/hooks" && cp "$HOOK_SRC" "$WORK/hooks/" || { echo "FIXTURE BROKEN: cannot copy the answer hook" >&2; exit 2; }
-HOOK="$WORK/hooks/ai-dlc-answer-capture.sh"
+mkdir -p "$WORK/eng-hook/core/hooks" && cp "$HOOK_SRC" "$WORK/eng-hook/core/hooks/ai-dlc-answer-capture.sh" || { echo "FIXTURE BROKEN: cannot copy the answer hook" >&2; exit 2; }
+HOOK="$WORK/eng-hook/core/hooks/ai-dlc-answer-capture.sh"
 echo "HERMETIC-CONSUMED $HOOK_REL/ai-dlc-answer-capture.sh"
 VAL="$HERE/escalation-validator.seed"
 grep -v 'STATUSLESS-ENTRY' "$VAL" > "$WORK/validator-old.sh" || true
@@ -208,11 +211,12 @@ count_off() { rm -f "$WORK/prd-on"; }
 pre_rows() { awk -F'\t' -v d="$2" '$2 == "pre" && $1 != "emit-report.sh" && (d == "" || $1 == d)' "$1" | wc -l | tr -d ' '; }
 # renders <log>: emit-report.sh starts without --verify (print mode, the render).
 renders() { awk -F'\t' '$1 == "emit-report.sh" && $3 !~ /--verify/' "$1" | wc -l | tr -d ' '; }
-# answer <consumer> <question> <answer>: one AskUserQuestion record through the real hook (a world copy).
+# answer <cell> <consumer> <question> <answer>: one AskUserQuestion record through the real hook (a world copy), tagged FXCELL=<cell>.
 answer() {
+  local _cell="$1"; shift
   jq -n --arg q "$2" --arg a "$3" \
     '{tool_name:"AskUserQuestion",session_id:"fx-prd",tool_use_id:"fx-prd-tu",tool_response:{answers:{($q):$a}}}' > "$1.payload.json" || return 1
-  CLAUDE_PROJECT_DIR="$1" bash "$HOOK" < "$1.payload.json" >/dev/null 2>&1
+  CLAUDE_PROJECT_DIR="$1" FXCELL="$_cell" bash "$HOOK" < "$1.payload.json" >/dev/null 2>&1
   grep -q -- "$2" "$1/_bmad-output/operator-answers-history.md" 2>/dev/null
 }
 run_dir() { sed -n 's/^PULL run=\([^ ]*\) .*/\1/p' "$1" | tail -1; }
@@ -233,7 +237,7 @@ A="$WORK/a"; AB="$(cat "$A/.B")"; AT="$(cat "$A/.T")"
 # report-restart / report-spelling: one real render at the seed pair, spelled with 8-hex refs. World a's pull (below) is to a
 # later theirs, so this region describes another pull there; world c's pull is this same pair, spelled in full.
 AT0="$AT"
-bash "$REC/emit-report.sh" "$A/dist" "${AB:0:8}" "$A/c" "${AT0:0:8}" > "$WORK/region-short" 2> "$WORK/region-short.err" \
+FXCELL=region-short bash "$REC/emit-report.sh" "$A/dist" "${AB:0:8}" "$A/c" "${AT0:0:8}" > "$WORK/region-short" 2> "$WORK/region-short.err" \
   && grep -qx "_base_ \`${AB:0:8}\` → _theirs_ \`${AT0:0:8}\`." "$WORK/region-short" \
   && grep -q 'BEGIN GENERATED: reconcile-mechanical' "$WORK/region-short" \
   || { echo "FIXTURE BROKEN: the 8-hex render of the seed pair failed or carries no 8-hex _base_ line" >&2; exit 2; }
@@ -293,9 +297,9 @@ GATE_OLD=_bmad-output/ai-dlc-update/self-update-gate-20200101T000000Z.md
 printf '# an earlier pull'"'"'s gate record\n' > "$A/c/$GATE_OLD"
 # The pre-pull branch: a delivered retry is re-seated on it (below_stamp), the update PR unmerged.
 A_ORIG="$(world_git -C "$A/c" symbolic-ref -q --short HEAD)" && [ -n "$A_ORIG" ] || { echo "FIXTURE BROKEN: world a is not on a branch before its pull" >&2; exit 2; }
-bash "$REC/pull.sh" gate "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/gate.out" 2> "$WORK/gate.err" < /dev/null; gate_rc=$?
+FXCELL=gate bash "$REC/pull.sh" gate "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/gate.out" 2> "$WORK/gate.err" < /dev/null; gate_rc=$?
 count_on a "$WORK/log-a"
-bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a.out" 2> "$WORK/a.err" < /dev/null; a_rc=$?
+FXCELL=a bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a.out" 2> "$WORK/a.err" < /dev/null; a_rc=$?
 count_off
 A_RUN="$(run_dir "$WORK/a.out")"
 if [ "$a_rc" = 0 ] && [ "$(renders "$WORK/log-a")" = 1 ] && grep -q '^PULL run=.* renders=1$' "$WORK/a.out" \
@@ -370,7 +374,7 @@ printf '\n## Worklist resolutions\n\nthis pull'"'"'s model wrote this\n\nFILE: c
 outside_region() { awk '/BEGIN GENERATED: reconcile-mechanical/ { r = 1 } !r { print } /END GENERATED: reconcile-mechanical/ { r = 0 }' "$1"; }
 rk0="$(outside_region "$AREP" | git hash-object --stdin)"
 count_on a "$WORK/log-d"
-bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/d.out" 2> "$WORK/d.err" < /dev/null; d_rc=$?
+FXCELL=d bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/d.out" 2> "$WORK/d.err" < /dev/null; d_rc=$?
 count_off
 if [ "$(outside_region "$AREP" | git hash-object --stdin)" = "$rk0" ] && grep -q "this pull's model wrote this" "$AREP" \
    && grep -q 'BEGIN GENERATED: reconcile-mechanical' "$AREP" && ! grep -q '^NOTE report-restarted' "$WORK/d.out" \
@@ -417,7 +421,7 @@ printf 'refile\tdocs/model-decided.md\t-\tmodel\tkept\tthe consumer extension st
 # The resolution round (arm d) merged line 8 into the eol file; its row is written in that round, before the finish records the
 # pull's writes (a row written after the finish is pw-dirty-late's shape, refused unrecorded).
 printf 'refile\tdocs/crlf.txt\t-\tmodel\tkept\tthe resolution round merged line 8 into the eol file\n' >> "$ADEC"
-bash "$REC/pull.sh" pr-body "$A/c" > "$WORK/q.out" 2> "$WORK/q.err" < /dev/null; q_rc=$?
+FXCELL=q bash "$REC/pull.sh" pr-body "$A/c" > "$WORK/q.out" 2> "$WORK/q.err" < /dev/null; q_rc=$?
 q_dup="$(grep '^| ' "$WORK/q.out" | sort | uniq -d | wc -l | tr -d ' ')"
 q_fdup="$(sed 1d "$ADEC" | sort | uniq -d | wc -l | tr -d ' ')"
 if [ "$q_rc" = 0 ] && grep -q '^| refile | `docs/model-decided.md` | model | kept | ' "$WORK/q.out" \
@@ -434,7 +438,7 @@ fi
 JREP="$A/c/_bmad-output/ai-dlc-update/reconcile-report.md"
 printf '\nFILE: core/session-driver/ai-dlc-both-changed.sh\n  - id: 1\n    confirmation_kind: blend\n' >> "$JREP"
 j_stamp0="$(git hash-object "$A/c/.claude/.ai-dlc-version")"
-bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/j.out" 2> "$WORK/j.err" < /dev/null; j_rc=$?
+FXCELL=j bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/j.out" 2> "$WORK/j.err" < /dev/null; j_rc=$?
 j_dg="$(awk '$1 == "ASK" && $2 == "blend" {print $4; exit}' "$WORK/j.out")"
 if [ "$j_rc" = 3 ] && [ "${#j_dg}" = 64 ] && grep -q "^ASK-UNANSWERED	blend	.claude/session-driver/ai-dlc-both-changed.sh	${j_dg}\$" "$WORK/j.err" \
    && grep -q "^blend	.claude/session-driver/ai-dlc-both-changed.sh	${j_dg}	" "$A/c/.git/ai-dlc-pull/asks.tsv" \
@@ -444,9 +448,9 @@ else
   bad "j: finish rc=$j_rc digest '$j_dg' out: $(tr '\n' '|' < "$WORK/j.out" | cut -c1-300) err: $(grep -m2 'ASK-UNANSWERED\|REFUSED' "$WORK/j.err" | tr '\n' '|')"
 fi
 # Answered through the hook, and a judgment-only block beside it (a model decision, never a ledger row): finish proceeds.
-answer "$A/c" "Blend the session driver? digest $j_dg" "blend it" || bad "j: the answer hook wrote no record"
+answer ans-j "$A/c" "Blend the session driver? digest $j_dg" "blend it" || bad "j: the answer hook wrote no record"
 printf '\nFILE: core/session-driver/ai-dlc-both-changed.sh\n  - id: 2\n    confirmation_kind: judgment\n' >> "$JREP"
-bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/j2.out" 2> "$WORK/j2.err" < /dev/null; j2_rc=$?
+FXCELL=j2 bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/j2.out" 2> "$WORK/j2.err" < /dev/null; j2_rc=$?
 if [ "$j2_rc" = 0 ] && ! grep -q '^ASK' "$WORK/j2.out" && ! grep -q '^ASK-UNANSWERED' "$WORK/j2.err" \
    && grep -q '^DECIDE judgment .claude/session-driver/ai-dlc-both-changed.sh model$' "$WORK/j2.out" \
    && [ "$(grep -c '^judgment	' "$A/c/.git/ai-dlc-pull/asks.tsv")" = 0 ]; then
@@ -493,9 +497,10 @@ deliver_env() {
   printf '%s\n' '#!/usr/bin/env bash' 'ls "$(git rev-parse --absolute-git-dir)"/ai-dlc-pull/run-*/pr-body.md > "$PREPUSH_LOG" 2>/dev/null; exit 0' > "$WORK/$1/c/.git/hooks/pre-push" || return 1
   chmod +x "$WORK/$1/c/.git/hooks/pre-commit" "$WORK/$1/c/.git/hooks/pre-push"
 }
-# deliver_run <world> <dist> <base> <consumer> <theirs> [<deliver option>...]
+# deliver_run <cell> <world> <dist> <base> <consumer> <theirs> [<deliver option>...]: the start is tagged FXCELL=<cell>.
 deliver_run() {
-  PATH="$WORK/bin:$PATH" GH_LOG="$WORK/$1-gh" PRECOMMIT_LOG="$WORK/$1-precommit" PREPUSH_LOG="$WORK/$1-prepush" \
+  local _cell="$1"; shift
+  FXCELL="$_cell" PATH="$WORK/bin:$PATH" GH_LOG="$WORK/$1-gh" PRECOMMIT_LOG="$WORK/$1-precommit" PREPUSH_LOG="$WORK/$1-prepush" \
   GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@invalid GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@invalid \
     bash "$REC/pull.sh" deliver "${@:6}" "$2" "$3" "$4" "$5" > "$WORK/$1-deliver.out" 2> "$WORK/$1-deliver.err" < /dev/null
 }
@@ -539,14 +544,14 @@ ud_sc="$(sed -n 's/^commit:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$A/c/.claude/.
   && [ "$(world_git -C "$A/dist" rev-parse -q --verify "${ud_sc}^{commit}")" = "$(world_git -C "$A/dist" rev-parse "$AT")" ] \
   || { echo "FIXTURE BROKEN: world a is not finished-undelivered before its deliver (stamp '$ud_sc', marker $([ -e "$A/c/.git/ai-dlc-pull/pull-writes.delivered" ] && echo present || echo absent))" >&2; exit 2; }
 pull_state "$A/c" > "$WORK/a-ud.s0" 2>&1
-bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a-ud-apply.out" 2> "$WORK/a-ud-apply.err" < /dev/null; ud_rc=$?
+FXCELL=a-ud-apply bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a-ud-apply.out" 2> "$WORK/a-ud-apply.err" < /dev/null; ud_rc=$?
 pull_state "$A/c" > "$WORK/a-ud.s1" 2>&1
 deliver_env a || { echo "FIXTURE BROKEN: deliver_env a" >&2; exit 2; }
 # Between finish and deliver: a hook appends to the already-dirty file (i-b), and the resolution stages a rename (iii).
 printf 'appended after apply\n' >> "$A/c/notes/op-append.txt"
 world_git -C "$A/c" mv tests/fixtures/synthetic-fx/run.sh tests/fixtures/synthetic-fx/run-renamed.sh || { echo "FIXTURE BROKEN: cannot stage the rename" >&2; exit 2; }
 dl_br="$(world_git -C "$A/c" symbolic-ref -q --short HEAD)"
-deliver_run a "$A/dist" "$AB" "$A/c" "$AT"; dl_rc=$?
+deliver_run dv-dl a "$A/dist" "$AB" "$A/c" "$AT"; dl_rc=$?
 if [ "$ud_rc" = 2 ] && [ "$(grep -v "^APPLY-STARTED pid=" "$WORK/a-ud-apply.out")" = "REFUSED apply-already-applied rc=2" ] \
    && grep -qF 'so run `pull.sh deliver` with this pull'"'"'s arguments' "$WORK/a-ud-apply.err" && [ -s "$WORK/a-ud.s0" ] && cmp -s "$WORK/a-ud.s0" "$WORK/a-ud.s1" \
    && [ "$dl_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/a-deliver.out" \
@@ -675,7 +680,7 @@ else
 fi
 # re-deliver: a second deliver makes no new commit.
 a_head1="$(world_git -C "$A/c" rev-parse HEAD)"
-deliver_run a "$A/dist" "$AB" "$A/c" "$AT"; a_rd_rc=$?
+deliver_run dv-a-rd a "$A/dist" "$AB" "$A/c" "$AT"; a_rd_rc=$?
 world_git -C "$A/c" show "HEAD:.claude/settings.json" > "$WORK/a-head2-settings.json"
 # It is also the stamp gate's command-scope ALLOW twin: the stamp's commit is AT and <base> the held $AB, which dry-run and apply refuse.
 a_rd_sc="$(sed -n 's/^commit:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$A/c/.claude/.ai-dlc-version" | head -1)"
@@ -708,7 +713,7 @@ nx_dl="$(cat "$NX/c/.git/ai-dlc-pull/pull-writes.delivered" 2>/dev/null)"
 # base-stale (world a-nx): the stamp's commit is AT, theirs is newer, <base> is the held pre-pull $AB: REFUSED apply-base-stale
 # before any write. Its ALLOW twin, one property apart (<base> = the stamp's commit), is union-commit's round 1 on the same world.
 pull_state "$NX/c" > "$WORK/a-nb.s0" 2>&1
-bash "$REC/pull.sh" apply "$NX/dist" "$AB" "$NX/c" "$NX_T" > "$WORK/a-nb.out" 2> "$WORK/a-nb.err" < /dev/null; nb_rc=$?
+FXCELL=a-nb bash "$REC/pull.sh" apply "$NX/dist" "$AB" "$NX/c" "$NX_T" > "$WORK/a-nb.out" 2> "$WORK/a-nb.err" < /dev/null; nb_rc=$?
 pull_state "$NX/c" > "$WORK/a-nb.s1" 2>&1
 if [ "$nb_rc" = 2 ] && [ "$(grep -v "^APPLY-STARTED pid=" "$WORK/a-nb.out")" = "REFUSED apply-base-stale rc=2" ] && grep -q "re-run with $(world_git -C "$NX/dist" rev-parse "$AT") as <base>" "$WORK/a-nb.err" \
    && [ -s "$WORK/a-nb.s0" ] && cmp -s "$WORK/a-nb.s0" "$WORK/a-nb.s1"; then
@@ -724,7 +729,7 @@ fi
   || { echo "FIXTURE BROKEN: a-nx's theirs must share AT's core/ tree" >&2; exit 2; }
 uc_h=_bmad-output/operator-answers-history.md; uc_x=.claude/skills/ai-dlc/extensions/steps-domain/alpha-domain.md
 mv "$NX/c/$uc_h" "$WORK/a-nx.history" || { echo "FIXTURE BROKEN: union-commit: cannot move the history aside" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$NX/dist" "$AT" "$NX/c" "$NX_T" > "$WORK/a-nx.out" 2> "$WORK/a-nx.err" < /dev/null; nx_rc=$?
+FXCELL=a-nx bash "$REC/pull.sh" apply "$NX/dist" "$AT" "$NX/c" "$NX_T" > "$WORK/a-nx.out" 2> "$WORK/a-nx.err" < /dev/null; nx_rc=$?
 nx_snap="$(sed -n 1p "$NX/c/.git/ai-dlc-pull/dirty-snapshot" | awk '{print $3}')"
 [ -f "$NX/c/.git/ai-dlc-approved-region" ] && nx_rec=y || nx_rec=n
 # pw-delivered: deliver marked its pull delivered, so the operator's kept edit does not hold this theirs's apply as unfinished.
@@ -736,7 +741,7 @@ else
   bad "pw-delivered: precondition='$nx_pre' delivered-before-apply='$nx_dl' rc=$nx_rc snapshot theirs '$nx_snap' out: $(tr '\n' '|' < "$WORK/a-nx.out" | cut -c1-300) err: $(head -c 200 "$WORK/a-nx.err")"
 fi
 mv "$WORK/a-nx.history" "$NX/c/$uc_h" && mv "$NX/c/$uc_x" "$WORK/a-nx.ext" || { echo "FIXTURE BROKEN: union-commit: cannot restore the history or move the extension" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$NX/dist" "$AT" "$NX/c" "$NX_T" > "$WORK/a-nx2.out" 2> "$WORK/a-nx2.err" < /dev/null; nx2_rc=$?
+FXCELL=a-nx2 bash "$REC/pull.sh" apply "$NX/dist" "$AT" "$NX/c" "$NX_T" > "$WORK/a-nx2.out" 2> "$WORK/a-nx2.err" < /dev/null; nx2_rc=$?
 nx2_rd="$(run_dir "$WORK/a-nx2.out")"
 if [ "$nx_rc" = 3 ] && grep -q '^ASK blend ' "$WORK/a-nx.out" && [ "$nx_rec" = y ] \
    && [ "$nx2_rc" = 0 ] && grep -q '^NEXT pull.sh finish ' "$WORK/a-nx2.out" && ! grep -q '^REFUSED' "$WORK/a-nx2.out" \
@@ -775,7 +780,7 @@ pull_state "$AA/c" > "$WORK/a-aa.s0" 2>&1
 aa_bad=""
 for _ab in "dry-run $AB b" "apply $aa_sc s"; do
   read -r _c _b _t <<<"$_ab"
-  bash "$REC/pull.sh" "$_c" "$AA/dist" "$_b" "$AA/c" "$AT" > "$WORK/a-aa-$_c-$_t.out" 2> "$WORK/a-aa-$_c-$_t.err" < /dev/null; _rc=$?
+  FXCELL=a-aa-$_c-$_t bash "$REC/pull.sh" "$_c" "$AA/dist" "$_b" "$AA/c" "$AT" > "$WORK/a-aa-$_c-$_t.out" 2> "$WORK/a-aa-$_c-$_t.err" < /dev/null; _rc=$?
   pull_state "$AA/c" > "$WORK/a-aa.s1" 2>&1
   [ "$_rc" = 2 ] && [ "$(grep -v "^APPLY-STARTED pid=" "$WORK/a-aa-$_c-$_t.out")" = "REFUSED $_c-already-applied rc=2" ] && grep -q 'there is nothing to do here' "$WORK/a-aa-$_c-$_t.err" \
     && cmp -s "$WORK/a-aa.s0" "$WORK/a-aa.s1" || aa_bad="$aa_bad [$_c base=$_t rc=$_rc out=$(tr '\n' '|' < "$WORK/a-aa-$_c-$_t.out" | cut -c1-120) state: $(diff "$WORK/a-aa.s0" "$WORK/a-aa.s1" | head -3 | tr '\n' '|')]"
@@ -792,7 +797,7 @@ rt_rr0="$(sed -n 1p "$RT/c/.git/ai-dlc-pull/report-restarted" 2>/dev/null)"
 rt_rrn="$(grep -c "	ai-dlc-pull/${A_RUN##*/}/report.previous.md	" "$RT/c/.git/ai-dlc-pull/report-restarted" 2>/dev/null)" || rt_rrn=0
 printf '\n' >> "$RT/c/.claude/settings.json"
 rt_sb="$(world_git -C "$RT/c" hash-object --no-filters -- .claude/settings.json)"
-bash "$REC/pull.sh" apply "$RT/dist" "$AB" "$RT/c" "$AT" > "$WORK/a-rt.out" 2> "$WORK/a-rt.err" < /dev/null; rt_rc=$?
+FXCELL=a-rt bash "$REC/pull.sh" apply "$RT/dist" "$AB" "$RT/c" "$AT" > "$WORK/a-rt.out" 2> "$WORK/a-rt.err" < /dev/null; rt_rc=$?
 if [ "$rt_rc" = 3 ] && grep -q '^ASK blend ' "$WORK/a-rt.out" && grep -q '^NOTE pull-delivered-retry ' "$WORK/a-rt.out" && grep -q '^PULL run=' "$WORK/a-rt.out" \
    && ! grep -q 'apply-pull-writes-moved' "$WORK/a-rt.out" \
    && [ "$(sed -n 1p "$RT/c/.git/ai-dlc-pull/dirty-snapshot")" != "$rt_snap0" ] \
@@ -804,7 +809,7 @@ else
 fi
 # restart-cleared (world a-rt): world a's deliver marked its report-restarted record delivered (A_RUN's row in it); the retry,
 # which restarts nothing, takes the delivered-retry snapshot path, and no report-restarted row remains in the PR body.
-bash "$REC/pull.sh" pr-body "$RT/c" > "$WORK/a-rt-pr.out" 2> "$WORK/a-rt-pr.err" < /dev/null; rtp_rc=$?
+FXCELL=a-rt-pr bash "$REC/pull.sh" pr-body "$RT/c" > "$WORK/a-rt-pr.out" 2> "$WORK/a-rt-pr.err" < /dev/null; rtp_rc=$?
 if [ "$rt_rr0" = "ai-dlc-report-restarted 1 $(world_git -C "$RT/dist" rev-parse "$AT") delivered" ] && [ "$rt_rrn" = 1 ] \
    && grep -q '^NOTE pull-delivered-retry ' "$WORK/a-rt.out" && ! grep -q '^NOTE report-restarted' "$WORK/a-rt.out" \
    && [ "$rtp_rc" = 0 ] && grep -q '^### Reconcile region' "$WORK/a-rt-pr.out" && ! grep -q 'report-restarted' "$WORK/a-rt-pr.out"; then
@@ -818,10 +823,10 @@ fi
 RP="$WORK/a-rp"
 below_stamp "$RP" merged-rp || { echo "FIXTURE BROKEN: cannot re-seat a-rp below the stamp" >&2; exit 2; }
 cp "$WORK/a-report.seed" "$RP/c/_bmad-output/ai-dlc-update/reconcile-report.md" || { echo "FIXTURE BROKEN: a-rp: cannot seed the earlier report" >&2; exit 2; }
-bash "$REC/pull.sh" dry-run "$RP/dist" "$AB" "$RP/c" "$AT" > "$WORK/a-rp0.out" 2> "$WORK/a-rp0.err" < /dev/null; rp0_rc=$?
+FXCELL=a-rp0 bash "$REC/pull.sh" dry-run "$RP/dist" "$AB" "$RP/c" "$AT" > "$WORK/a-rp0.out" 2> "$WORK/a-rp0.err" < /dev/null; rp0_rc=$?
 RP0_RUN="$(run_dir "$WORK/a-rp0.out")"
-bash "$REC/pull.sh" apply "$RP/dist" "$AB" "$RP/c" "$AT" > "$WORK/a-rp.out" 2> "$WORK/a-rp.err" < /dev/null
-bash "$REC/pull.sh" pr-body "$RP/c" > "$WORK/a-rp-pr.out" 2> "$WORK/a-rp-pr.err" < /dev/null; rpp_rc=$?
+FXCELL=a-rp bash "$REC/pull.sh" apply "$RP/dist" "$AB" "$RP/c" "$AT" > "$WORK/a-rp.out" 2> "$WORK/a-rp.err" < /dev/null
+FXCELL=a-rp-pr bash "$REC/pull.sh" pr-body "$RP/c" > "$WORK/a-rp-pr.out" 2> "$WORK/a-rp-pr.err" < /dev/null; rpp_rc=$?
 if [ "$rp0_rc" = 0 ] && [ -n "$RP0_RUN" ] && grep -q '^NOTE report-restarted ' "$WORK/a-rp0.out" && grep -q '^NOTE pull-delivered-retry ' "$WORK/a-rp.out" \
    && [ "$rpp_rc" = 0 ] && grep -qxF -- "- \`report-restarted\`: 1 row(s); paths: ai-dlc-pull/${RP0_RUN##*/}/report.previous.md" "$WORK/a-rp-pr.out"; then
   ok "restart-prune: a delivered pull retried at the same theirs: the PR body carries only the retry's own report-restarted row, never the delivered pull's"
@@ -838,8 +843,8 @@ else
 fi
 # The retry stopped at the blend ASK (apply.sh not started, so no record); answer it as rw-stamped does and run it on.
 rt_dg="$(awk '$1 == "ASK" && $2 == "blend" {print $4; exit}' "$WORK/a-rt.out")"
-if [ "${#rt_dg}" = 64 ] && answer "$RT/c" "Blend the session driver? digest $rt_dg" "blend it"; then
-  bash "$REC/pull.sh" apply "$RT/dist" "$AB" "$RT/c" "$AT" > "$WORK/a-rt1.out" 2> "$WORK/a-rt1.err" < /dev/null; rt1_rc=$?
+if [ "${#rt_dg}" = 64 ] && answer ans-rt "$RT/c" "Blend the session driver? digest $rt_dg" "blend it"; then
+  FXCELL=a-rt1 bash "$REC/pull.sh" apply "$RT/dist" "$AB" "$RT/c" "$AT" > "$WORK/a-rt1.out" 2> "$WORK/a-rt1.err" < /dev/null; rt1_rc=$?
   if [ "$rt1_rc" = 0 ] && grep -q '^PULL run=' "$WORK/a-rt1.out" && ! grep -q '^REFUSED\|^ASK ' "$WORK/a-rt1.out"; then
     ok "pw-delivered-retry apply: the answered retry below the stamp applies (rc=0, PULL run=, no REFUSED or ASK row)"
   else
@@ -852,7 +857,7 @@ if [ ! -e "$RT/c/.git/ai-dlc-pull/pull-writes.delivered" ] && [ "$(sed -n 1p "$R
   world_git -C "$RT/c" checkout -q merged-rt 2>/dev/null || { echo "FIXTURE BROKEN: cannot abandon a-rt" >&2; exit 2; }
   printf '2.0.2\n' > "$RT/dist/VERSION" && world_commit "$RT/dist" "theirs moves again" >/dev/null || { echo "FIXTURE BROKEN: cannot move theirs in a-rt" >&2; exit 2; }
   RT_T="$(world_git -C "$RT/dist" rev-parse HEAD)"
-  bash "$REC/pull.sh" apply "$RT/dist" "$AB" "$RT/c" "$RT_T" > "$WORK/a-rt2.out" 2> "$WORK/a-rt2.err" < /dev/null; rt2_rc=$?
+  FXCELL=a-rt2 bash "$REC/pull.sh" apply "$RT/dist" "$AB" "$RT/c" "$RT_T" > "$WORK/a-rt2.out" 2> "$WORK/a-rt2.err" < /dev/null; rt2_rc=$?
   if [ "$rt2_rc" = 2 ] && grep -qx 'REFUSED apply-pull-unfinished rc=2' "$WORK/a-rt2.out" && grep -q '^NOTE pull-writes-unfinished ' "$WORK/a-rt2.out"; then
     ok "pw-delivered-cleared: the retry's record cleared the delivery marker, so its abandoned writes refuse the next theirs (apply-pull-unfinished)"
   else
@@ -865,11 +870,11 @@ fi
 # restamp-withheld row says the stamp already reads theirs and the marker is absent, never that either was left in place.
 a_sc="$(sed -n 's/^commit:[[:space:]]*//p' "$A/c/.claude/.ai-dlc-version" | head -1)"
 # The delivered world re-raises its blend block (arm j's) with a new digest; it is answered as j answers it, then finish re-runs.
-bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a-rw0.out" 2> "$WORK/a-rw0.err" < /dev/null
+FXCELL=a-rw0 bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a-rw0.out" 2> "$WORK/a-rw0.err" < /dev/null
 a_rw_dg="$(awk '$1 == "ASK" && $2 == "blend" {print $4; exit}' "$WORK/a-rw0.out")"
-[ "${#a_rw_dg}" = 64 ] && answer "$A/c" "Blend the session driver? digest $a_rw_dg" "blend it" \
+[ "${#a_rw_dg}" = 64 ] && answer ans-arw "$A/c" "Blend the session driver? digest $a_rw_dg" "blend it" \
   || bad "rw-stamped: the delivered world's finish raised no blend ASK to answer, or the hook wrote no record: $(tr '\n' '|' < "$WORK/a-rw0.out" | cut -c1-200)"
-bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a-rw.out" 2> "$WORK/a-rw.err" < /dev/null; a_rw_rc=$?
+FXCELL=a-rw bash "$REC/pull.sh" finish "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a-rw.out" 2> "$WORK/a-rw.err" < /dev/null; a_rw_rc=$?
 a_rw_row="$(cat "$(ls -td "$A/c/.git/ai-dlc-pull"/run-*/ | head -1)finish.out" 2>/dev/null | awk -F'\t' '$2 == "restamp-withheld"')"
 if [ "$(world_git -C "$A/dist" rev-parse "$a_sc")" = "$(world_git -C "$A/dist" rev-parse "$AT")" ] && [ ! -e "$A/c/.claude/.ai-dlc-applying" ] \
    && [ "$(grep -c . <<<"$a_rw_row")" = 1 ] && grep -qF "The stamp already reads ${AT} (an earlier apply or finish wrote it) and \`.ai-dlc-applying\` is absent; this run changed neither." <<<"$a_rw_row" \
@@ -886,7 +891,7 @@ ov_state() { printf '%s %s %s\n' "$(world_git -C "$1" rev-parse HEAD)" "$(world_
 OV="$WORK/a-ov"
 deliver_env a-ov || { echo "FIXTURE BROKEN: deliver_env a-ov" >&2; exit 2; }
 ov_s0="$(ov_state "$OV/c")"; ov_br="$(world_git -C "$OV/c" symbolic-ref -q --short HEAD)"
-deliver_run a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_m_rc=$?
+deliver_run dv-ov-m a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_m_rc=$?
 cp "$WORK/a-ov-deliver.out" "$WORK/a-ov-moved.out"
 if [ "$ov_m_rc" = 2 ] && grep -qx 'REFUSED deliver-pull-writes-moved rc=2' "$WORK/a-ov-moved.out" \
    && [ "$(grep -c '^NOTE pull-writes-moved ' "$WORK/a-ov-moved.out")" = 1 ] \
@@ -907,7 +912,7 @@ printf 'operator edit after the finish\n' >> "$OV/c/$ov_cp"
 cp "$OV_PW" "$WORK/a-ov-pw0"
 # The resolution round's apply disclosed what it absorbed (pw-absorb), so the disclosure list may already exist: it must not move.
 ov_rr0="$(cat "$OV_PW.rerecorded" 2>/dev/null)"
-bash "$REC/pull.sh" record "$OV/dist" "$AB" "$OV/c" "$AT" > "$WORK/a-ov-rec0.out" 2> "$WORK/a-ov-rec0.err" < /dev/null; ov_r0_rc=$?
+FXCELL=a-ov-rec0 bash "$REC/pull.sh" record "$OV/dist" "$AB" "$OV/c" "$AT" > "$WORK/a-ov-rec0.out" 2> "$WORK/a-ov-rec0.err" < /dev/null; ov_r0_rc=$?
 if [ "$ov_r0_rc" = 2 ] && grep -qx 'REFUSED record-path-unnamed rc=2' "$WORK/a-ov-rec0.out" \
    && [ "$(grep -c '^NOTE pull-writes-moved ' "$WORK/a-ov-rec0.out")" = 2 ] \
    && grep -q '^NOTE pull-writes-moved \.claude/settings\.json recorded ' "$WORK/a-ov-rec0.out" && grep -qF "NOTE pull-writes-moved $ov_cp recorded " "$WORK/a-ov-rec0.out" \
@@ -918,7 +923,7 @@ else
 fi
 # pw-record: on this finished pull `pull.sh record -- <path>...` (the deliver refusal's remedy) exits 0, prints its NOTE and takes
 # both edits into the record, and lists both paths for deliver's disclosure.
-bash "$REC/pull.sh" record "$OV/dist" "$AB" "$OV/c" "$AT" -- .claude/settings.json "$ov_cp" > "$WORK/a-ov-finish.out" 2> "$WORK/a-ov-finish.err" < /dev/null; ov_f_rc=$?
+FXCELL=a-ov-finish bash "$REC/pull.sh" record "$OV/dist" "$AB" "$OV/c" "$AT" -- .claude/settings.json "$ov_cp" > "$WORK/a-ov-finish.out" 2> "$WORK/a-ov-finish.err" < /dev/null; ov_f_rc=$?
 ov_sb="$(world_git -C "$OV/c" hash-object --no-filters -- .claude/settings.json)"
 ov_cb="$(world_git -C "$OV/c" hash-object --no-filters -- "$ov_cp")"
 if [ "$ov_f_rc" = 0 ] && grep -q "^NOTE pull-writes-recorded [1-9][0-9]* $AT\$" "$WORK/a-ov-finish.out" \
@@ -943,7 +948,7 @@ printf '{"w":2}\n' >> "$OV/c/$OV_LG"   # the hook's append after finish
 ov_u0="$(ov_state "$OV/c")"
 printf '# operator edit after the finish\n' >> "$OV/c/$OV_UF"
 ov_u1="$(ov_state "$OV/c")"
-deliver_run a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_u_rc=$?
+deliver_run dv-ov-u a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_u_rc=$?
 cp "$WORK/a-ov-deliver.out" "$WORK/a-ov-unrec.out"
 if [ "$ov_u_rc" = 2 ] && grep -qx 'REFUSED deliver-pull-writes-moved rc=2' "$WORK/a-ov-unrec.out" \
    && grep -q "^NOTE pull-writes-moved $OV_UF recorded none now [0-9a-f]\{40\}\$" "$WORK/a-ov-unrec.out" && [ "$(grep -c '^NOTE pull-writes-moved ' "$WORK/a-ov-unrec.out")" = 1 ] \
@@ -956,7 +961,7 @@ fi
 ov_ul="$(grep -o 'pull\.sh record [^`]*' "$WORK/a-ov-deliver.err" | head -1)"
 ov_ul="${ov_ul//<path>.../$OV_UF}"
 [ "$ov_ul" = "pull.sh record '$OV/dist' '$AB' '$OV/c' '$AT' -- $OV_UF" ] || bad "pw-unrecorded remedy: deliver printed '$ov_ul', want the four positionals single-quoted and the path"
-eval "bash \"\$REC/pull.sh\" ${ov_ul#pull.sh }" > "$WORK/a-ov-ur.out" 2> "$WORK/a-ov-ur.err" < /dev/null; ov_ur_rc=$?
+eval "FXCELL=a-ov-ur bash \"\$REC/pull.sh\" ${ov_ul#pull.sh }" > "$WORK/a-ov-ur.out" 2> "$WORK/a-ov-ur.err" < /dev/null; ov_ur_rc=$?
 if [ "$ov_ur_rc" = 0 ] && grep -q "^NOTE pull-writes-recorded [1-9][0-9]* $AT\$" "$WORK/a-ov-ur.out" \
    && grep -qxF "$OV_UF	$(world_git -C "$OV/c" hash-object --no-filters -- "$OV_UF")" "$OV_PW" && grep -qxF "$OV_UF" "$OV_PW.rerecorded"; then
   ok "pw-unrecorded: the pull.sh record line deliver's refusal printed (four positionals, real values), run as printed on the finished pull, exits 0 and records the unrecorded file"
@@ -996,7 +1001,7 @@ ov_rows="$(cat "$OV/c/.git/ai-dlc-pull"/run-*/finish.out "$OV/c/.git/ai-dlc-pull
 [ -n "$ov_rl" ] || { echo "FIXTURE BROKEN: no row in world a-ov prints a pull.sh record line: rows: $ov_rows" >&2; exit 2; }
 cp "$OV/c/$ov_kp" "$WORK/a-ov-kp0"
 printf '# operator edit after the finish\n' >> "$OV/c/$ov_kp"
-deliver_run a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_k_rc=$?
+deliver_run dv-ov-k a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_k_rc=$?
 cp "$WORK/a-ov-deliver.out" "$WORK/a-ov-keep.out"
 if [ "$ov_k_rc" = 2 ] && grep -qx 'REFUSED deliver-pull-writes-moved rc=2' "$WORK/a-ov-keep.out" \
    && grep -q "^NOTE pull-writes-moved $ov_kp recorded none now [0-9a-f]\{40\}\$" "$WORK/a-ov-keep.out"; then
@@ -1010,7 +1015,7 @@ ov_rl="${ov_rl//<path>.../$ov_rp}"
 ov_rl="${ov_rl//$A\//$OV/}"
 cp "$OV/c/$ov_rp" "$WORK/a-ov-rp0"
 printf '# operator edit after the finish\n' >> "$OV/c/$ov_rp"
-eval "bash \"\$REC/pull.sh\" ${ov_rl#pull.sh }" > "$WORK/a-ov-kr.out" 2> "$WORK/a-ov-kr.err" < /dev/null; ov_kr_rc=$?
+eval "FXCELL=a-ov-kr bash \"\$REC/pull.sh\" ${ov_rl#pull.sh }" > "$WORK/a-ov-kr.out" 2> "$WORK/a-ov-kr.err" < /dev/null; ov_kr_rc=$?
 case "$ov_rl" in "pull.sh record "*" -- $ov_rp") ov_kform=ok ;; *) ov_kform="" ;; esac
 if [ -n "$ov_kform" ] && [ "$ov_kr_rc" = 0 ] && grep -qxF "$ov_rp	$(world_git -C "$OV/c" hash-object --no-filters -- "$ov_rp")" "$OV_PW"; then
   ok "pw-row: the pull.sh record line an advisory row printed, run as printed after finish, exits 0 and records $ov_rp"
@@ -1018,11 +1023,11 @@ else
   bad "pw-row: line '$ov_rl' form=$ov_kform rc=$ov_kr_rc out: $(tr '\n' '|' < "$WORK/a-ov-kr.out" | cut -c1-200) err: $(head -c 200 "$WORK/a-ov-kr.err")"
 fi
 cp "$WORK/a-ov-rp0" "$OV/c/$ov_rp"
-bash "$REC/pull.sh" record "$OV/dist" "$AB" "$OV/c" "$AT" -- "$ov_rp" > /dev/null 2>&1 || { echo "FIXTURE BROKEN: cannot re-record $ov_rp after restoring it" >&2; exit 2; }
+FXCELL=ov-rerecord bash "$REC/pull.sh" record "$OV/dist" "$AB" "$OV/c" "$AT" -- "$ov_rp" > /dev/null 2>&1 || { echo "FIXTURE BROKEN: cannot re-record $ov_rp after restoring it" >&2; exit 2; }
 # dirty-overlap: with that edit in the record the pull's change now lies on the operator's line, so the merge cannot split them:
 # REFUSED deliver-dirty-overlap, nothing mutated.
 ov_s1="$(ov_state "$OV/c")"
-deliver_run a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_rc=$?
+deliver_run dv-ov a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_rc=$?
 cp "$WORK/a-ov-deliver.out" "$WORK/a-ov-overlap.out"
 if [ "$ov_rc" = 2 ] && grep -qx 'REFUSED deliver-dirty-overlap rc=2' "$WORK/a-ov-overlap.out" \
    && [ "$(grep -c '^NOTE deliver-dirty-overlap ' "$WORK/a-ov-overlap.out")" = 1 ] && grep -qx 'NOTE deliver-dirty-overlap .claude/settings.json overlap' "$WORK/a-ov-overlap.out" \
@@ -1035,7 +1040,7 @@ fi
 # staged-exit: the operator stages the whole file: staging is no acknowledgement, so deliver still refuses and mutates nothing.
 world_git -C "$OV/c" add -- .claude/settings.json || { echo "FIXTURE BROKEN: cannot stage a-ov settings.json" >&2; exit 2; }
 ov_s2="$(ov_state "$OV/c")"
-deliver_run a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_x_rc=$?
+deliver_run dv-ov-x a-ov "$OV/dist" "$AB" "$OV/c" "$AT"; ov_x_rc=$?
 if [ "$ov_x_rc" = 2 ] && grep -qx 'REFUSED deliver-dirty-overlap rc=2' "$WORK/a-ov-deliver.out" \
    && grep -qx 'NOTE deliver-dirty-overlap .claude/settings.json overlap' "$WORK/a-ov-deliver.out" && [ "$(ov_state "$OV/c")" = "$ov_s2" ] \
    && [ "$(world_git -C "$OV/c" status --porcelain=v1 -- .claude/settings.json)" = "M  .claude/settings.json" ] \
@@ -1046,7 +1051,7 @@ else
 fi
 # whole-ack: `deliver --whole .claude/settings.json` commits the file whole (equal to the worktree) and discloses it, with the two
 # re-recorded paths, in the commit message and the PR body.
-deliver_run a-ov "$OV/dist" "$AB" "$OV/c" "$AT" --whole .claude/settings.json; ov_w_rc=$?
+deliver_run dv-ov-w a-ov "$OV/dist" "$AB" "$OV/c" "$AT" --whole .claude/settings.json; ov_w_rc=$?
 world_git -C "$OV/c" show HEAD:.claude/settings.json > "$WORK/a-ov-head-settings.json" 2>/dev/null
 ov_msg="$(world_git -C "$OV/c" log -1 --format=%B)"
 ov_head_cp="$(world_git -C "$OV/c" show "HEAD:$ov_cp")"
@@ -1083,7 +1088,7 @@ st_sx="$(awk -F'\t' '$4 == ".claude/settings.json" {print $2}' "$ST/c/.git/ai-dl
 st_ix="$(world_git -C "$ST/c" rev-parse -q --verify :.claude/settings.json)"
 [ -n "$st_ix" ] && [ "$st_ix" != "$st_sx" ] && [ "$st_ix" = "$(world_git -C "$ST/c" hash-object -- .claude/settings.json)" ] \
   || { echo "FIXTURE BROKEN: a-st's staged settings.json does not differ from the snapshot's index blob or the worktree" >&2; exit 2; }
-deliver_run a-st "$ST/dist" "$AB" "$ST/c" "$AT"; st_rc=$?
+deliver_run dv-st a-st "$ST/dist" "$AB" "$ST/c" "$AT"; st_rc=$?
 world_git -C "$ST/c" show HEAD:.claude/settings.json > "$WORK/a-st-head-settings.json" 2>/dev/null
 if [ "$st_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/a-st-deliver.out" \
    && cmp -s "$WORK/a-st-head-settings.json" "$WORK/a-head-settings.json" && grep -q operatorDirtyKey "$ST/c/.claude/settings.json" \
@@ -1098,7 +1103,7 @@ for _v in v1 w0; do
   _w="$WORK/a-$_v"
   deliver_env "a-$_v" || { echo "FIXTURE BROKEN: deliver_env a-$_v" >&2; exit 2; }
   _s0="$(ov_state "$_w/c")"
-  deliver_run "a-$_v" "$_w/dist" "$AB" "$_w/c" "$AT"; _rc=$?
+  deliver_run dv-a-$_v "a-$_v" "$_w/dist" "$AB" "$_w/c" "$AT"; _rc=$?
   if [ "$_rc" = 2 ] && grep -qx 'REFUSED deliver-dirty-overlap rc=2' "$WORK/a-$_v-deliver.out" \
      && grep -qx 'NOTE deliver-dirty-overlap .claude/settings.json unrecorded' "$WORK/a-$_v-deliver.out" \
      && [ "$(ov_state "$_w/c")" = "$_s0" ] && grep -q operatorDirtyKey "$_w/c/.claude/settings.json" && grep -q bashOutputMaxChars "$_w/c/.claude/settings.json"; then
@@ -1143,7 +1148,7 @@ lt_w0="$(awk -F'\t' 'NR > 1 && $4 == "notes/op-append.txt" {print $3}' "$LT_GD/d
 copy_world a-lt a-lr
 deliver_env a-lt || { echo "FIXTURE BROKEN: deliver_env a-lt" >&2; exit 2; }
 lt_h0="$(world_git -C "$LT/c" rev-parse HEAD)"
-deliver_run a-lt "$LT/dist" "$AB" "$LT/c" "$AT"; lt_rc=$?
+deliver_run dv-lt a-lt "$LT/dist" "$AB" "$LT/c" "$AT"; lt_rc=$?
 lt_n="$(grep -c '^NOTE deliver-dirty-overlap ' "$WORK/a-lt-deliver.out")" || lt_n=0
 if [ "$lt_rc" = 2 ] && grep -qx 'REFUSED deliver-dirty-overlap rc=2' "$WORK/a-lt-deliver.out" && [ "$lt_n" = 1 ] \
    && grep -qx 'NOTE deliver-dirty-overlap notes/op-mod.txt unrecorded' "$WORK/a-lt-deliver.out" && [ "$(world_git -C "$LT/c" rev-parse HEAD)" = "$lt_h0" ]; then
@@ -1152,7 +1157,7 @@ else
   bad "pw-dirty-late: rc=$lt_rc overlap NOTEs=$lt_n out: $(tr '\n' '|' < "$WORK/a-lt-deliver.out" | cut -c1-400) err: $(head -c 200 "$WORK/a-lt-deliver.err")"
 fi
 # The record leg: `record -- <another path>` demands the late file by name.
-bash "$REC/pull.sh" record "$LT/dist" "$AB" "$LT/c" "$AT" -- .claude/settings.json > "$WORK/a-lt-rec.out" 2> "$WORK/a-lt-rec.err" < /dev/null; lt_r_rc=$?
+FXCELL=a-lt-rec bash "$REC/pull.sh" record "$LT/dist" "$AB" "$LT/c" "$AT" -- .claude/settings.json > "$WORK/a-lt-rec.out" 2> "$WORK/a-lt-rec.err" < /dev/null; lt_r_rc=$?
 lt_rn="$(grep -c '^NOTE pull-writes-moved ' "$WORK/a-lt-rec.out")" || lt_rn=0
 if [ "$lt_r_rc" = 2 ] && grep -qx 'REFUSED record-path-unnamed rc=2' "$WORK/a-lt-rec.out" && [ "$lt_rn" = 1 ] \
    && grep -q '^NOTE pull-writes-moved notes/op-mod\.txt recorded none now [0-9a-f]\{40\}$' "$WORK/a-lt-rec.out"; then
@@ -1167,7 +1172,7 @@ awk 'BEGIN { for (i = 1; i <= 5; i++) printf "RESOLVED\tbucket\tdocs/br-old-%d.m
 awk 'BEGIN { for (i = 1; i <= 2; i++) printf "RESOLVED\tbucket\tdocs/br-new-%d.md\tnew run\n", i }' > "$LT_GD/run-29990101T000000Z-1/apply.out"
 br_base="$(world_git -C "$A/c" log -1 --format=%B "$a_head1" | sed -n 's/^Buckets applied: \([0-9][0-9]*\)\. .*/\1/p')"
 # The late file delivered whole at the operator's request.
-deliver_run a-lt "$LT/dist" "$AB" "$LT/c" "$AT" --whole notes/op-mod.txt; lt_w_rc=$?
+deliver_run dv-lt-w a-lt "$LT/dist" "$AB" "$LT/c" "$AT" --whole notes/op-mod.txt; lt_w_rc=$?
 lt_msg="$(world_git -C "$LT/c" log -1 --format=%B)"
 if [ "$lt_w_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/a-lt-deliver.out" && ! grep -q '^NOTE deliver-dirty-overlap' "$WORK/a-lt-deliver.out" \
    && grep -qxF "NOTE deliver-dirty-whole notes/op-mod.txt delivered whole at the operator's request; your uncommitted edits in it are in this commit" <<<"$lt_msg" \
@@ -1184,9 +1189,9 @@ fi
 # pw-dirty-late named (world a-lr, the same state): `record -- notes/op-mod.txt` names the late file, so deliver merges it: the operator's
 # pre-pull line stays out of the commit, the named line is in it, nothing refused.
 LR="$WORK/a-lr"
-bash "$REC/pull.sh" record "$LR/dist" "$AB" "$LR/c" "$AT" -- notes/op-mod.txt > "$WORK/a-lr-rec.out" 2> "$WORK/a-lr-rec.err" < /dev/null; lr_r_rc=$?
+FXCELL=a-lr-rec bash "$REC/pull.sh" record "$LR/dist" "$AB" "$LR/c" "$AT" -- notes/op-mod.txt > "$WORK/a-lr-rec.out" 2> "$WORK/a-lr-rec.err" < /dev/null; lr_r_rc=$?
 deliver_env a-lr || { echo "FIXTURE BROKEN: deliver_env a-lr" >&2; exit 2; }
-deliver_run a-lr "$LR/dist" "$AB" "$LR/c" "$AT"; lr_rc=$?
+deliver_run dv-lr a-lr "$LR/dist" "$AB" "$LR/c" "$AT"; lr_rc=$?
 lr_head="$(world_git -C "$LR/c" show HEAD:notes/op-mod.txt 2>/dev/null)"
 if [ "$lr_r_rc" = 0 ] && [ "$lr_rc" = 0 ] && ! grep -q '^NOTE deliver-dirty-overlap' "$WORK/a-lr-deliver.out" \
    && [ "$lr_head" = "$(printf 'operator late line\nline of op-mod')" ] && grep -qx 'operator edit' "$LR/c/notes/op-mod.txt"; then
@@ -1199,11 +1204,11 @@ fi
 # World a-ab (world a before deliver, on the update branch): finish re-run unchanged, then again after an edit to a file the record names.
 ABW="$WORK/a-ab"
 grep -q "^$SENT_REL	" "$ABW/c/.git/ai-dlc-pull/pull-writes" || { echo "FIXTURE BROKEN: a-ab: the record does not name $SENT_REL" >&2; exit 2; }
-bash "$REC/pull.sh" finish "$ABW/dist" "$AB" "$ABW/c" "$AT" > "$WORK/a-ab0.out" 2> "$WORK/a-ab0.err" < /dev/null; ab0_rc=$?
+FXCELL=a-ab0 bash "$REC/pull.sh" finish "$ABW/dist" "$AB" "$ABW/c" "$AT" > "$WORK/a-ab0.out" 2> "$WORK/a-ab0.err" < /dev/null; ab0_rc=$?
 printf '# operator edit after the finish\n' >> "$ABW/c/$SENT_REL"
-bash "$REC/pull.sh" finish "$ABW/dist" "$AB" "$ABW/c" "$AT" > "$WORK/a-ab1.out" 2> "$WORK/a-ab1.err" < /dev/null; ab1_rc=$?
+FXCELL=a-ab1 bash "$REC/pull.sh" finish "$ABW/dist" "$AB" "$ABW/c" "$AT" > "$WORK/a-ab1.out" 2> "$WORK/a-ab1.err" < /dev/null; ab1_rc=$?
 deliver_env a-ab || { echo "FIXTURE BROKEN: deliver_env a-ab" >&2; exit 2; }
-deliver_run a-ab "$ABW/dist" "$AB" "$ABW/c" "$AT"; ab_rc=$?
+deliver_run dv-ab a-ab "$ABW/dist" "$AB" "$ABW/c" "$AT"; ab_rc=$?
 ab_pr="$(ls -td "$ABW/c/.git/ai-dlc-pull"/run-*/ | head -1)pr-body.md"
 ab_n="NOTE pull-writes-rerecorded $SENT_REL absorbed by pull.sh finish, which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); now in this commit"
 if [ "$ab1_rc" = "$ab0_rc" ] && ! grep -q '^NOTE pull-writes-absorbed' "$WORK/a-ab0.out" \
@@ -1231,7 +1236,7 @@ else
     && chmod +x "$WORK/do-bin/mv" || { echo "FIXTURE BROKEN: cannot write the mv shim" >&2; exit 2; }
   do_path="$WORK/do-bin:$PATH"
 fi
-PATH="$do_path" bash "$REC/pull.sh" apply "$DO/dist" "$AB" "$DO/c" "$AT" > "$WORK/a-do.out" 2> "$WORK/a-do.err" < /dev/null; do_rc=$?
+PATH="$do_path" FXCELL=a-do bash "$REC/pull.sh" apply "$DO/dist" "$AB" "$DO/c" "$AT" > "$WORK/a-do.out" 2> "$WORK/a-do.err" < /dev/null; do_rc=$?
 if [ -n "${DO_SNAP:-}" ]; then chflags nouchg "$DO_SNAP" || { echo "FIXTURE BROKEN: chflags nouchg" >&2; exit 2; }; DO_SNAP=""; fi
 if [ "$do_rc" = 2 ] && grep -qx 'REFUSED dirty-snapshot rc=2' "$WORK/a-do.out" && grep -q '^NOTE pull-delivered-retry ' "$WORK/a-do.out" && cmp -s "$DO_PW" "$WORK/a-do-pw0" \
    && cmp -s "$DO_PW.delivered" "$WORK/a-do-dl0" && cmp -s "$DO/c/.git/ai-dlc-pull/dirty-snapshot" "$WORK/a-do-snap0"; then
@@ -1252,7 +1257,7 @@ v_reg="$(wc -c < "$V/c/_bmad-output/ai-dlc-update/reconcile-report.md" | tr -d '
 printf 'operator untracked, no snapshot\n' > "$V/c/notes/v-untracked.txt"
 printf '# edited, no snapshot\n' >> "$V/c/scripts/ai-dlc/validate-synthetic.sh"
 deliver_env v || { echo "FIXTURE BROKEN: deliver_env v" >&2; exit 2; }
-deliver_run v "$V/dist" "$VB" "$V/c" "$VT"; v_rc=$?
+deliver_run dv-v v "$V/dist" "$VB" "$V/c" "$VT"; v_rc=$?
 v_ns="$(world_git -C "$V/c" show --name-status -M --format= HEAD)"
 if [ "$v_rc" = 0 ] && grep -q '^NOTE deliver-no-snapshot ' "$WORK/v-deliver.out" \
    && grep -qx 'A	notes/v-untracked.txt' <<<"$v_ns" && grep -qx 'M	scripts/ai-dlc/validate-synthetic.sh' <<<"$v_ns" \
@@ -1278,8 +1283,8 @@ ns_snap="$NS/c/.git/ai-dlc-pull/dirty-snapshot"
 awk 'NR == 1 { $3 = "0000000000000000000000000000000000000000" } { print }' "$ns_snap" > "$ns_snap.new" && mv -f "$ns_snap.new" "$ns_snap" || { echo "FIXTURE BROKEN: cannot rewrite the a-ns snapshot header" >&2; exit 2; }
 [ "$(sed -n 1p "$ns_snap" | awk '{print $3}')" != "$(sed -n 1p "$NS/c/.git/ai-dlc-pull/pull-writes" | awk '{print $3}')" ] || { echo "FIXTURE BROKEN: a-ns snapshot and record name the same theirs" >&2; exit 2; }
 deliver_env a-ns || { echo "FIXTURE BROKEN: deliver_env a-ns" >&2; exit 2; }
-bash "$REC/pull.sh" record "$NS/dist" "$AB" "$NS/c" "$AT" > "$WORK/a-ns-rec.out" 2> "$WORK/a-ns-rec.err" < /dev/null; ns_rec_rc=$?
-deliver_run a-ns "$NS/dist" "$AB" "$NS/c" "$AT"; ns_rc=$?
+FXCELL=a-ns-rec bash "$REC/pull.sh" record "$NS/dist" "$AB" "$NS/c" "$AT" > "$WORK/a-ns-rec.out" 2> "$WORK/a-ns-rec.err" < /dev/null; ns_rec_rc=$?
+deliver_run dv-ns a-ns "$NS/dist" "$AB" "$NS/c" "$AT"; ns_rc=$?
 if [ "$ns_rec_rc" = 0 ] && [ "$ns_rc" = 0 ] && grep -q '^NOTE deliver-no-snapshot ' "$WORK/a-ns-deliver.out" \
    && ! grep -q 'pull-writes-read\|record-read' "$WORK/a-ns-rec.out" "$WORK/a-ns-rec.err" "$WORK/a-ns-deliver.out" "$WORK/a-ns-deliver.err"; then
   ok "ns: a snapshot naming an earlier theirs with this theirs's record current: record rc 0, deliver rc 0 with NOTE deliver-no-snapshot, no pull-writes-read refusal"
@@ -1292,7 +1297,7 @@ copy_world seed-main t
 Tw="$WORK/t"; TB="$(cat "$Tw/.B")"; TT="$(cat "$Tw/.T")"
 printf '#!/usr/bin/env bash\necho gone, CONSUMER EDIT\n' > "$Tw/c/scripts/ai-dlc/validate-gone.sh"
 world_commit "$Tw/c" "consumer edit" || { echo "FIXTURE BROKEN: cannot commit the twin's edit" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$Tw/dist" "$TB" "$Tw/c" "$TT" > "$WORK/t.out" 2> "$WORK/t.err" < /dev/null; t_rc=$?
+FXCELL=t bash "$REC/pull.sh" apply "$Tw/dist" "$TB" "$Tw/c" "$TT" > "$WORK/t.out" 2> "$WORK/t.err" < /dev/null; t_rc=$?
 t_ask="$(grep -c '^ASK ' "$WORK/t.out")" || t_ask=0
 if [ "$t_rc" = 3 ] && [ "$t_ask" = 1 ] && grep -q '^ASK delete-consumer-modified core/scripts/validate-gone.sh [0-9a-f]\{64\} ' "$WORK/t.out" \
    && ! grep -q '^DECIDE .*validate-gone' "$WORK/t.out" && grep -q 'CONSUMER EDIT' "$Tw/c/scripts/ai-dlc/validate-gone.sh"; then
@@ -1307,7 +1312,7 @@ copy_world seed-main k
 Kw="$WORK/k"; KB="$(cat "$Kw/.B")"; KT="$(cat "$Kw/.T")"
 chmod +x "$Kw/c/scripts/ai-dlc/validate-gone.sh"
 K_ORIG="$(world_git -C "$Kw/c" symbolic-ref -q --short HEAD)"
-bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k.out" 2> "$WORK/k.err" < /dev/null; k_rc=$?
+FXCELL=k bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k.out" 2> "$WORK/k.err" < /dev/null; k_rc=$?
 k_dg="$(awk '$1 == "ASK" && $2 == "delete-consumer-modified" && $3 == "scripts/validate-gone.sh" {print $4; exit}' "$WORK/k.out")"
 k_l="$(grep -c "^delete-consumer-modified	scripts/validate-gone.sh	${k_dg:-none}	" "$Kw/c/.git/ai-dlc-pull/asks.tsv" 2>/dev/null)" || k_l=0
 if [ "$k_rc" = 3 ] && [ "${#k_dg}" = 64 ] && [ "$k_l" = 1 ] && [ "$(grep -c '^ASK ' "$WORK/k.out")" = 1 ] && [ -e "$Kw/c/scripts/ai-dlc/validate-gone.sh" ]; then
@@ -1315,8 +1320,8 @@ if [ "$k_rc" = 3 ] && [ "${#k_dg}" = 64 ] && [ "$k_l" = 1 ] && [ "$(grep -c '^AS
 else
   bad "k: rc=$k_rc digest='$k_dg' ledger=$k_l out: $(tr '\n' '|' < "$WORK/k.out" | cut -c1-400)"
 fi
-answer "$Kw/c" "Delete validate-gone.sh? digest $k_dg" "keep it" || bad "k: the answer hook wrote no record"
-bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k2.out" 2> "$WORK/k2.err" < /dev/null; k2_rc=$?
+answer ans-k "$Kw/c" "Delete validate-gone.sh? digest $k_dg" "keep it" || bad "k: the answer hook wrote no record"
+FXCELL=k2 bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/k2.out" 2> "$WORK/k2.err" < /dev/null; k2_rc=$?
 if [ "$k2_rc" = 0 ] && ! grep -q '^ASK' "$WORK/k2.out"; then
   ok "k: answered through the hook, the same apply proceeds and asks nothing"
 else
@@ -1335,7 +1340,7 @@ grep -qF '# driver v2 UPSTREAM' "$Kw/c/$K_SD" && [ "$K_BR" != "$K_ORIG" ] && [ -
 for _v in kr ku ku0; do copy_world k "$_v"; done
 printf '# operator edit after the abandon\n' >> "$WORK/kr/c/$K_SD"
 kr_sd0="$(git hash-object "$WORK/kr/c/$K_SD")"
-bash "$REC/pull.sh" apply "$WORK/kr/dist" "$KB" "$WORK/kr/c" "$KT" > "$WORK/kr.out" 2> "$WORK/kr.err" < /dev/null; kr_rc=$?
+FXCELL=kr bash "$REC/pull.sh" apply "$WORK/kr/dist" "$KB" "$WORK/kr/c" "$KT" > "$WORK/kr.out" 2> "$WORK/kr.err" < /dev/null; kr_rc=$?
 if [ "$kr_rc" = 2 ] && grep -qx 'REFUSED apply-pull-writes-moved rc=2' "$WORK/kr.out" \
    && grep -q "^NOTE pull-writes-moved $K_SD recorded [0-9a-f]\{40\} now [0-9a-f]\{40\}\$" "$WORK/kr.out" \
    && [ "$(git hash-object "$WORK/kr/c/$K_SD")" = "$kr_sd0" ] && [ "$(world_git -C "$WORK/kr/c" symbolic-ref -q --short HEAD)" = "$K_ORIG" ]; then
@@ -1343,7 +1348,7 @@ if [ "$kr_rc" = 2 ] && grep -qx 'REFUSED apply-pull-writes-moved rc=2' "$WORK/kr
 else
   bad "pw-retry: rc=$kr_rc out: $(tr '\n' '|' < "$WORK/kr.out" | cut -c1-300) err: $(head -c 300 "$WORK/kr.err")"
 fi
-bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/kr0.out" 2> "$WORK/kr0.err" < /dev/null; kr0_rc=$?
+FXCELL=kr0 bash "$REC/pull.sh" apply "$Kw/dist" "$KB" "$Kw/c" "$KT" > "$WORK/kr0.out" 2> "$WORK/kr0.err" < /dev/null; kr0_rc=$?
 if [ "$kr0_rc" = 0 ] && grep -q '^PULL run=' "$WORK/kr0.out" && ! grep -q 'pull-writes' "$WORK/kr0.out" \
    && [ "$(world_git -C "$Kw/c" symbolic-ref -q --short HEAD)" != "$K_ORIG" ]; then
   ok "pw-retry twin: the same retry with no edit proceeds (exit 0, a branch cut, no pull-writes row)"
@@ -1358,7 +1363,7 @@ done
 KU_T="$(world_git -C "$WORK/ku/dist" rev-parse HEAD)"; KU0_T="$(world_git -C "$WORK/ku0/dist" rev-parse HEAD)"
 k_th="$(world_git -C "$Kw/dist" rev-parse "$KT")"
 ku_snap() { sed -n 1p "$WORK/$1/c/.git/ai-dlc-pull/dirty-snapshot" 2>/dev/null | awk '{print $3}'; }
-bash "$REC/pull.sh" apply "$WORK/ku/dist" "$KB" "$WORK/ku/c" "$KU_T" > "$WORK/ku.out" 2> "$WORK/ku.err" < /dev/null; ku_rc=$?
+FXCELL=ku bash "$REC/pull.sh" apply "$WORK/ku/dist" "$KB" "$WORK/ku/c" "$KU_T" > "$WORK/ku.out" 2> "$WORK/ku.err" < /dev/null; ku_rc=$?
 if [ "$ku_rc" = 2 ] && grep -qx 'REFUSED apply-pull-unfinished rc=2' "$WORK/ku.out" \
    && grep -q "^NOTE pull-writes-unfinished $K_SD theirs $k_th\$" "$WORK/ku.out" && [ "$(ku_snap ku)" = "$k_th" ] \
    && grep -qF '# driver v2 UPSTREAM' "$WORK/ku/c/$K_SD"; then
@@ -1366,7 +1371,7 @@ if [ "$ku_rc" = 2 ] && grep -qx 'REFUSED apply-pull-unfinished rc=2' "$WORK/ku.o
 else
   bad "pw-unfinished: rc=$ku_rc out: $(tr '\n' '|' < "$WORK/ku.out" | cut -c1-300) snapshot theirs '$(ku_snap ku)' err: $(head -c 300 "$WORK/ku.err")"
 fi
-bash "$REC/pull.sh" apply "$WORK/ku0/dist" "$KB" "$WORK/ku0/c" "$KU0_T" > "$WORK/ku0.out" 2> "$WORK/ku0.err" < /dev/null; ku0_rc=$?
+FXCELL=ku0 bash "$REC/pull.sh" apply "$WORK/ku0/dist" "$KB" "$WORK/ku0/c" "$KU0_T" > "$WORK/ku0.out" 2> "$WORK/ku0.err" < /dev/null; ku0_rc=$?
 if [ "$(ku_snap ku0)" = "$KU0_T" ] && [ "$KU0_T" != "$k_th" ] && ! grep -q 'pull-writes-unfinished\|apply-pull-unfinished' "$WORK/ku0.out" \
    && grep -q '^PULL run=' "$WORK/ku0.out"; then
   ok "pw-unfinished twin: the same new theirs with the earlier writes committed proceeds and writes its own snapshot (rc=$ku0_rc)"
@@ -1377,16 +1382,16 @@ fi
 # ================================ e, f: F moves on the index and on the stamp ==============================
 copy_world seed-main e
 E="$WORK/e"; EB="$(cat "$E/.B")"; ET="$(cat "$E/.T")"
-fk() { bash "$REC/pull-key.sh" "$E/dist" "$EB" "$E/c" "$ET" 2>/dev/null; }
-f0="$(fk)"; f0b="$(fk)"
+fk() { FXCELL="$1" bash "$REC/pull-key.sh" "$E/dist" "$EB" "$E/c" "$ET" 2>/dev/null; } # <cell>
+f0="$(fk fk-f0)"; f0b="$(fk fk-f0b)"
 printf 'staged only\n' > "$E/c/scripts/ai-dlc/validate-synthetic.sh"
 world_git -C "$E/c" add scripts/ai-dlc/validate-synthetic.sh
 world_git -C "$E/c" show HEAD:scripts/ai-dlc/validate-synthetic.sh > "$E/c/scripts/ai-dlc/validate-synthetic.sh"
-f1="$(fk)"
+f1="$(fk fk-f1)"
 world_git -C "$E/c" reset -q
-f0c="$(fk)"
+f0c="$(fk fk-f0c)"
 printf '# edited\n' >> "$E/c/.claude/.ai-dlc-version"
-f2="$(fk)"
+f2="$(fk fk-f2)"
 case "$f0" in "pull-key 1 "*) f_ok=1 ;; *) f_ok=0 ;; esac
 if [ "$f_ok" = 1 ] && [ "$f0" = "$f0b" ] && [ "$f0" = "$f0c" ]; then
   ok "e/f control: F is computed and stable over one state, and returns when the staged change is unstaged"
@@ -1407,18 +1412,18 @@ fi
 # ================================ b: theirs advanced after the dry run =====================================
 copy_world seed-main b
 Bw="$WORK/b"; BB="$(cat "$Bw/.B")"; BT="$(cat "$Bw/.T")"
-bash "$REC/pull.sh" dry-run "$Bw/dist" "$BB" "$Bw/c" "$BT" > "$WORK/b-dry.out" 2> "$WORK/b-dry.err" < /dev/null; b_drc=$?
+FXCELL=b-dry bash "$REC/pull.sh" dry-run "$Bw/dist" "$BB" "$Bw/c" "$BT" > "$WORK/b-dry.out" 2> "$WORK/b-dry.err" < /dev/null; b_drc=$?
 B_RUN="$(run_dir "$WORK/b-dry.out")"
 # c4, on this dry run's store, before theirs moves. F does not name the consumer's PATH, so a byte-identical copy
 # of the consumer at another path has the same F and different detector argv: the same --verify --reuse answers
 # from the store at the store's own path and runs the detectors at the copy's.
 REP_REL=_bmad-output/ai-dlc-update/reconcile-report.md
 cp -R "$Bw/c" "$WORK/b-twin" || { echo "FIXTURE BROKEN: cannot copy the b consumer" >&2; exit 2; }
-c4_f="$(bash "$REC/pull-key.sh" "$Bw/dist" "$BB" "$WORK/b-twin" "$BT" 2>/dev/null)"
+c4_f="$(FXCELL=c4-f bash "$REC/pull-key.sh" "$Bw/dist" "$BB" "$WORK/b-twin" "$BT" 2>/dev/null)"
 count_on b "$WORK/log-c4-same"
-bash "$REC/emit-report.sh" --verify --reuse "$B_RUN/raw" "$Bw/c/$REP_REL" "$Bw/dist" "$BB" "$Bw/c" "$BT" > /dev/null 2> "$WORK/c4-same.err" < /dev/null
+FXCELL=c4-same bash "$REC/emit-report.sh" --verify --reuse "$B_RUN/raw" "$Bw/c/$REP_REL" "$Bw/dist" "$BB" "$Bw/c" "$BT" > /dev/null 2> "$WORK/c4-same.err" < /dev/null
 count_on b "$WORK/log-c4-twin"
-bash "$REC/emit-report.sh" --verify --reuse "$B_RUN/raw" "$WORK/b-twin/$REP_REL" "$Bw/dist" "$BB" "$WORK/b-twin" "$BT" > /dev/null 2> "$WORK/c4-twin.err" < /dev/null
+FXCELL=c4-twin bash "$REC/emit-report.sh" --verify --reuse "$B_RUN/raw" "$WORK/b-twin/$REP_REL" "$Bw/dist" "$BB" "$WORK/b-twin" "$BT" > /dev/null 2> "$WORK/c4-twin.err" < /dev/null
 count_off
 c4_same="$(awk -F"\t" '$1 != "emit-report.sh"' "$WORK/log-c4-same" | wc -l | tr -d " ")"
 if [ -n "$B_RUN" ] && [ "${c4_f#pull-key 1 }" != "$c4_f" ] && [ "$c4_f" = "$(cat "$B_RUN/raw/F" 2>/dev/null)" ] \
@@ -1429,10 +1434,10 @@ else
 fi
 printf '#!/usr/bin/env bash\n# driver v3 MOVED\n' > "$Bw/dist/core/session-driver/ai-dlc-session-driver.sh"
 BT2="$(prd_dist_commit "$Bw/dist" moved)"
-b_f="$(bash "$REC/pull-key.sh" "$Bw/dist" "$BB" "$Bw/c" "$BT2" 2>/dev/null)"
+b_f="$(FXCELL=b-f bash "$REC/pull-key.sh" "$Bw/dist" "$BB" "$Bw/c" "$BT2" 2>/dev/null)"
 b_st0="$(world_git -C "$Bw/c" status --porcelain=v1 --untracked-files=all | git hash-object --stdin)"
 count_on b "$WORK/log-b"
-AI_DLC_PULL_RUN="$B_RUN" bash "$REC/apply.sh" "$Bw/dist" "$BB" "$Bw/c" "$BT2" > "$WORK/b.out" 2> "$WORK/b.err" < /dev/null; b_rc=$?
+AI_DLC_PULL_RUN="$B_RUN" FXCELL=b bash "$REC/apply.sh" "$Bw/dist" "$BB" "$Bw/c" "$BT2" > "$WORK/b.out" 2> "$WORK/b.err" < /dev/null; b_rc=$?
 count_off
 b_st1="$(world_git -C "$Bw/c" status --porcelain=v1 --untracked-files=all | git hash-object --stdin)"
 if [ "$b_drc" = 0 ] && [ -n "$B_RUN" ] && [ -f "$B_RUN/raw/F" ] && [ "${b_f#pull-key 1 }" != "$b_f" ] && [ "$b_f" != "$(cat "$B_RUN/raw/F")" ]; then
@@ -1460,7 +1465,7 @@ CREP="$Cw/c/_bmad-output/ai-dlc-update/reconcile-report.md"
 [ "$CB" = "$AB" ] && [ "$CT" = "$AT0" ] && [ "${#CB}" = 40 ] && [ "${#CT}" = 40 ] && mkdir -p "${CREP%/*}" \
   && { printf '# reconcile report\n\nprose this pull wrote under its 8-hex spelling\n\n'; cat "$WORK/region-short"; printf '\ntrailing prose of this pull\n'; } > "$CREP" \
   || { echo "FIXTURE BROKEN: cannot seed world c's 8-hex report (or world c is not the seed pair)" >&2; exit 2; }
-bash "$REC/pull.sh" dry-run "$Cw/dist" "$CB" "$Cw/c" "$CT" > "$WORK/c-dry.out" 2> "$WORK/c-dry.err" < /dev/null; c_drc=$?
+FXCELL=c-dry bash "$REC/pull.sh" dry-run "$Cw/dist" "$CB" "$Cw/c" "$CT" > "$WORK/c-dry.out" 2> "$WORK/c-dry.err" < /dev/null; c_drc=$?
 if [ "$c_drc" = 0 ] && grep -qx 'prose this pull wrote under its 8-hex spelling' "$CREP" && grep -qx 'trailing prose of this pull' "$CREP" \
    && grep -qx "_base_ \`$CB\` → _theirs_ \`$CT\`." "$CREP" && ! grep -q '^NOTE report-restarted' "$WORK/c-dry.out" && grep -q '^PULL run=' "$WORK/c-dry.out"; then
   ok "report-spelling: a region rendered with 8-hex spellings of this pull's refs is the same pull: the dry run keeps the prose and prints no NOTE"
@@ -1469,7 +1474,7 @@ else
 fi
 awk '{print} /BEGIN GENERATED: reconcile-mechanical/ && !d {print "HAND-EDITED  a line the detectors never rendered"; d = 1}' "$CREP" > "$CREP.e" && mv -f "$CREP.e" "$CREP"
 c_st0="$(world_git -C "$Cw/c" status --porcelain=v1 --untracked-files=all | git hash-object --stdin)"
-env -u AI_DLC_PULL_RUN bash "$REC/apply.sh" "$Cw/dist" "$CB" "$Cw/c" "$CT" > "$WORK/c.out" 2> "$WORK/c.err" < /dev/null; c_rc=$?
+env -u AI_DLC_PULL_RUN FXCELL=c bash "$REC/apply.sh" "$Cw/dist" "$CB" "$Cw/c" "$CT" > "$WORK/c.out" 2> "$WORK/c.err" < /dev/null; c_rc=$?
 c_st1="$(world_git -C "$Cw/c" status --porcelain=v1 --untracked-files=all | git hash-object --stdin)"
 if [ "$c_drc" = 0 ] && grep -q '^HAND-EDITED' "$CREP" && [ "$c_rc" = 1 ] && grep -q 'hand-edited' "$WORK/c.err" \
    && [ "$c_st0" = "$c_st1" ] && grep -qF '# driver v1' "$Cw/c/$SENT_REL"; then
@@ -1482,7 +1487,7 @@ fi
 copy_world seed-main g
 G="$WORK/g"; GB="$(cat "$G/.B")"; GT="$(cat "$G/.T")"
 count_on g "$WORK/log-g" ledger-reverify.sh
-bash "$REC/pull.sh" dry-run "$G/dist" "$GB" "$G/c" "$GT" > "$WORK/g.out" 2> "$WORK/g.err" < /dev/null; g_rc=$?
+FXCELL=g bash "$REC/pull.sh" dry-run "$G/dist" "$GB" "$G/c" "$GT" > "$WORK/g.out" 2> "$WORK/g.err" < /dev/null; g_rc=$?
 count_off
 G_RUN="$(run_dir "$WORK/g.out")"
 g_pc="$(awk -F'\t' '$1 == "preclassify.sh" && $2 == "pre" {print $3}' "$WORK/log-g" | sort | uniq -c | awk '{print $1}' | sort -n | tail -1)"
@@ -1496,7 +1501,7 @@ fi
 # ================================ c2: an ASK decided without the operator ===================================
 copy_world seed-stray s
 Sw="$WORK/s"; SB="$(cat "$Sw/.B")"; ST="$(cat "$Sw/.T")"
-bash "$REC/pull.sh" apply "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s1.out" 2> "$WORK/s1.err" < /dev/null; s1_rc=$?
+FXCELL=s1 bash "$REC/pull.sh" apply "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s1.out" 2> "$WORK/s1.err" < /dev/null; s1_rc=$?
 s_dg="$(awk '$1 == "ASK" && $2 == "orphaned-unknown" {print $4; exit}' "$WORK/s1.out")"
 s1_n="$(grep -c '^ASK ' "$WORK/s1.out")" || s1_n=0
 S1_HDR="$(sed -n 1p "$Sw/c/.git/ai-dlc-pull/dirty-snapshot" 2>/dev/null)"
@@ -1507,7 +1512,7 @@ else
 fi
 rm -f "$Sw/c/.claude/fixtures/stray/run.sh"
 s_stamp0="$(git hash-object "$Sw/c/.claude/.ai-dlc-version")"
-bash "$REC/pull.sh" apply "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s2.out" 2> "$WORK/s2.err" < /dev/null; s2_rc=$?
+FXCELL=s2 bash "$REC/pull.sh" apply "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s2.out" 2> "$WORK/s2.err" < /dev/null; s2_rc=$?
 S2_RUN="$(run_dir "$WORK/s2.out")"
 if [ "$s2_rc" = 3 ] && [ -n "$s_dg" ] && grep -q "^ASK-UNANSWERED	orphaned-unknown	core/fixtures/stray/run.sh	${s_dg}\$" "$S2_RUN/apply.err" 2>/dev/null \
    && grep -q "^ASK orphaned-unknown core/fixtures/stray/run.sh ${s_dg} " "$WORK/s2.out" \
@@ -1516,8 +1521,8 @@ if [ "$s2_rc" = 3 ] && [ -n "$s_dg" ] && grep -q "^ASK-UNANSWERED	orphaned-unkno
 else
   bad "c2: round 2 rc=$s2_rc out: $(tr '\n' '|' < "$WORK/s2.out" | cut -c1-300) apply.err: $(grep -m2 'ASK-UNANSWERED' "${S2_RUN:-/nonexistent}/apply.err" 2>/dev/null | tr '\n' '|')"
 fi
-answer "$Sw/c" "Keep or delete the stray? digest $s_dg" "delete it" || bad "c2: the answer hook wrote no record"
-bash "$REC/pull.sh" apply "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s3.out" 2> "$WORK/s3.err" < /dev/null; s3_rc=$?
+answer ans-c2 "$Sw/c" "Keep or delete the stray? digest $s_dg" "delete it" || bad "c2: the answer hook wrote no record"
+FXCELL=s3 bash "$REC/pull.sh" apply "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s3.out" 2> "$WORK/s3.err" < /dev/null; s3_rc=$?
 if [ "$s3_rc" = 0 ] && grep -qF '# driver v2 UPSTREAM' "$Sw/c/$SENT_REL" \
    && grep -q "^orphaned-unknown	core/fixtures/stray/run.sh	${s_dg}	operator	answered	" "$Sw/c/_bmad-output/ai-dlc-update/pull-decisions.tsv" 2>/dev/null; then
   ok "c2: with a hook-written answer quoting the digest the same apply proceeds and records the operator's decision"
@@ -1544,7 +1549,7 @@ if [ "$s3_rc" = 0 ] && [ "$(tail -1 "$WORK/s3.out")" = "NEXT pull.sh finish $Sw/
 else
   bad "F1: apply rc=$s3_rc stamp commit '$(s_commit)' (base $SB) stamp unchanged=$([ "$(git hash-object "$Sw/c/.claude/.ai-dlc-version")" = "$s_stamp0" ] && echo yes || echo no) marker=$([ -e "$Sw/c/.claude/.ai-dlc-applying" ] && echo kept || echo gone) stamp rows: $(grep -i 'restamp\|stamp-deferred' "$WORK/s3.out" | tr '\n' '|' | cut -c1-200) last line '$(tail -1 "$WORK/s3.out")'"
 fi
-bash "$REC/pull.sh" finish "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s-fin.out" 2> "$WORK/s-fin.err" < /dev/null; s_frc=$?
+FXCELL=s-fin bash "$REC/pull.sh" finish "$Sw/dist" "$SB" "$Sw/c" "$ST" > "$WORK/s-fin.out" 2> "$WORK/s-fin.err" < /dev/null; s_frc=$?
 if [ "$s_frc" = 0 ] && [ "$(world_git -C "$Sw/dist" rev-parse -q --verify "$(s_commit)^{commit}")" = "$ST" ] && grep -q '^version:[[:space:]]*2\.0\.0$' "$Sw/c/.claude/.ai-dlc-version" \
    && [ ! -e "$Sw/c/.claude/.ai-dlc-applying" ] && ! grep -q 'finish-base-unverified' "$WORK/s-fin.out"; then
   ok "F1: pull.sh finish with the ORIGINAL base exits 0, stamps theirs and clears the marker"
@@ -1553,7 +1558,7 @@ else
 fi
 printf '{"row":1}\n' > "$Sw/c/_bmad-output/spawn-ledger.jsonl"
 deliver_env s || { echo "FIXTURE BROKEN: deliver_env s" >&2; exit 2; }
-deliver_run s "$Sw/dist" "$SB" "$Sw/c" "$ST"; s_drc=$?
+deliver_run dv-s-d s "$Sw/dist" "$SB" "$Sw/c" "$ST"; s_drc=$?
 s_ns="$(world_git -C "$Sw/c" show --name-status -M --format= HEAD)"
 if [ -n "$S1_HDR" ] && [ "$S1_HDR" = "$s_hdr3" ] && [ "$S1_HDR" = "$(s_snap_hdr)" ] && [ "$s_drc" = 0 ] \
    && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/s-deliver.out" \
@@ -1571,7 +1576,7 @@ fi
 # l: an answer given for one theirs never answers the same row once theirs moves.
 copy_world seed-stray s4
 S4="$WORK/s4"
-answer "$S4/c" "Keep or delete the stray? digest $s_dg" "delete it" || bad "l: the answer hook wrote no record"
+answer ans-l "$S4/c" "Keep or delete the stray? digest $s_dg" "delete it" || bad "l: the answer hook wrote no record"
 printf '2.0.1\n' > "$S4/dist/VERSION" && world_commit "$S4/dist" "theirs moves" >/dev/null || { echo "FIXTURE BROKEN: cannot move theirs" >&2; exit 2; }
 S4T="$(world_git -C "$S4/dist" rev-parse HEAD)"
 # The earlier pull (theirs = ST) left one decision row behind; this pull's first apply render starts the file over.
@@ -1579,8 +1584,8 @@ mkdir -p "$S4/c/_bmad-output/ai-dlc-update" "$S4/c/.git/ai-dlc-pull"
 printf 'kind\tpath\tdigest\tdecider\tverdict\tevidence\nrefile\tdocs/earlier-pull.md\t-\tmodel\tkept\tdecided in the earlier pull\n' \
   > "$S4/c/_bmad-output/ai-dlc-update/pull-decisions.tsv"
 world_git -C "$S4/dist" rev-parse "$ST" > "$S4/c/.git/ai-dlc-pull/decisions-theirs"
-bash "$REC/pull.sh" apply "$S4/dist" "$SB" "$S4/c" "$S4T" > "$WORK/l.out" 2> "$WORK/l.err" < /dev/null; l_rc=$?
-bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/l-pr.out" 2> /dev/null < /dev/null
+FXCELL=l bash "$REC/pull.sh" apply "$S4/dist" "$SB" "$S4/c" "$S4T" > "$WORK/l.out" 2> "$WORK/l.err" < /dev/null; l_rc=$?
+FXCELL=l-pr bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/l-pr.out" 2> /dev/null < /dev/null
 if ! grep -q 'earlier-pull.md' "$WORK/l-pr.out" && grep -q '^### Decisions' "$WORK/l-pr.out" \
    && [ "$(sed -n 1p "$S4/c/_bmad-output/ai-dlc-update/pull-decisions.tsv")" = "$(printf 'kind\tpath\tdigest\tdecider\tverdict\tevidence')" ]; then
   ok "q: a row the earlier pull decided does not reach this pull's PR body, and the file keeps its six-column header"
@@ -1601,9 +1606,9 @@ printf '%s\n' "$nr_fin" > "$NRGD/$NRRUN/finish.out"
 nr_ev="$(awk 'BEGIN { for (i = 0; i < 30; i++) printf "evidence-text "; }')"
 awk -v ev="$nr_ev" 'BEGIN { for (i = 0; i < 120; i++) printf "refile\tdocs/nr-%03d.md\t-\tmodel\tkept\t%s\n", i, ev }' >> "$S4/c/_bmad-output/ai-dlc-update/pull-decisions.tsv"
 rm -f "$NRGD/dirty-snapshot"
-bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/nr0.out" 2> "$WORK/nr0.err" < /dev/null; nr0_rc=$?
+FXCELL=nr0 bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/nr0.out" 2> "$WORK/nr0.err" < /dev/null; nr0_rc=$?
 printf 'ai-dlc-dirty-snapshot 2 %s %s\n' "$(printf '%064d' 0)" "$NRRUN" > "$NRGD/dirty-snapshot"
-bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/nr.out" 2> "$WORK/nr.err" < /dev/null; nr_rc=$?
+FXCELL=nr bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/nr.out" 2> "$WORK/nr.err" < /dev/null; nr_rc=$?
 nr_want="- $(printf '%s' "$nr_row" | tr '\t' ' ')"
 nr_fwant="- $(printf '%s' "$nr_fin" | tr '\t' ' ')"
 if [ "$nr_rc" = 0 ] && [ "${#nr_long}" -gt 400 ] && grep -qxF -- "$nr_want" "$WORK/nr.out" && grep -qx '### NOTE rows relayed whole' "$WORK/nr.out" \
@@ -1629,7 +1634,7 @@ fi
 awk 'BEGIN { for (s = 1; s <= 30; s++) for (r = 0; r < 8; r++) printf "NOTE\tderivation-info-s%d\tdocs/nr-fold/a-long-directory-name-for-scope-%02d/row-%02d-of-the-fold-arm.md\tinfo\n", s, s, r
   printf "NOTE\treport-unverified\tdocs/nr-fold-report.md\tconfirm by hand\n"; printf "NOTE\treapproval-narrowed\tdocs/nr-fold-reapproval.md\tnarrowed\n" }' > "$NRGD/$NRRUN/apply.out"
 rm -f "$NRGD/$NRRUN/finish.out"
-bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/nr-fold.out" 2> "$WORK/nr-fold.err" < /dev/null; nrf_rc=$?
+FXCELL=nr-fold bash "$REC/pull.sh" pr-body "$S4/c" > "$WORK/nr-fold.out" 2> "$WORK/nr-fold.err" < /dev/null; nrf_rc=$?
 if [ "$nrf_rc" = 0 ] && grep -qx '^- `report-unverified`: 1 row(s); paths: docs/nr-fold-report.md' "$WORK/nr-fold.out" \
    && grep -qx '^- `reapproval-narrowed`: 1 row(s); paths: docs/nr-fold-reapproval.md' "$WORK/nr-fold.out" \
    && grep -q '^- `derivation-info-\*`: 240 row(s) in 30 scopes: derivation-info-s1 (8), ' "$WORK/nr-fold.out" && ! grep -q 'more NOTE kinds' "$WORK/nr-fold.out"; then
@@ -1648,11 +1653,13 @@ nr_unclass() { local k c inf inc out=""; for k in $(nr_emits "$1" "$2"); do inf=
   for c in $nr_full; do [ "$c" = "$k" ] && inf=1; done
   for c in $nr_cnt; do case "$c" in *-) case "$k" in "$c"*) inc=1 ;; esac ;; *) [ "$c" = "$k" ] && inc=1 ;; esac; done
   [ $((inf + inc)) = 1 ] || out="$out $k"; done; printf '%s' "$out"; }
-cp "$REC/apply.sh" "$WORK/nr-apply-seed.sh"; printf '  say NOTE zz-unclassified-kind-zz "x" "y"\n' >> "$WORK/nr-apply-seed.sh"
+NR_SEED="$WORK/eng-nr/core/skills/ai-dlc-update/reconcile/apply.sh" # read only (nr_unclass), never started
+mkdir -p "$WORK/eng-nr/core/skills/ai-dlc-update/reconcile" && cp "$REC/apply.sh" "$NR_SEED" \
+  && printf '  say NOTE zz-unclassified-kind-zz "x" "y"\n' >> "$NR_SEED" || { echo "FIXTURE BROKEN: cannot build the nr seed copy" >&2; exit 2; }
 nr_n="$(printf '%s\n' $nr_full | grep -c .)" || nr_n=0
 nr_ne="$(nr_emits "$REC/apply.sh" "$REC/pull.sh" | grep -c .)" || nr_ne=0
 nr_real="$(nr_miss "$nr_full")"; nr_seed="$(nr_miss "$nr_full zz-unknown-kind-zz")"
-nr_un="$(nr_unclass "$REC/apply.sh" "$REC/pull.sh")"; nr_unseed="$(nr_unclass "$WORK/nr-apply-seed.sh" "$REC/pull.sh")"
+nr_un="$(nr_unclass "$REC/apply.sh" "$REC/pull.sh")"; nr_unseed="$(nr_unclass "$NR_SEED" "$REC/pull.sh")"
 nr_sk=""; for k in derivation-unassessable reconcile-log-name override-readopt-subsumed extension-retire extension-contradicts-core; do case " $nr_full " in *" $k "*) grep -qF -- "$k" "$SKILL_SRC" || nr_sk="$nr_sk $k" ;; *) nr_sk="$nr_sk $k(not-full)" ;; esac; done
 if [ "$nr_n" -ge 11 ] && [ "$nr_ne" -ge 20 ] && [ -z "$nr_real" ] && [ "$nr_seed" = " zz-unknown-kind-zz" ] && [ -z "$nr_un" ] && [ "$nr_unseed" = " zz-unclassified-kind-zz" ] && [ -z "$nr_sk" ]; then
   ok "nr-bind: $nr_ne emitted NOTE kinds each fall in exactly one of PL_NOTE_FULL ($nr_n) and PL_NOTE_COUNTED, every FULL kind has an emit site, the step-7 kinds are named in SKILL.md, and a seeded unclassified emit is reported"
@@ -1671,14 +1678,14 @@ copy_world seed-stray s3
 S3="$WORK/s3"
 mkdir -p "$S3/c/_bmad-output/ai-dlc-update"
 S3REP="$S3/c/_bmad-output/ai-dlc-update/reconcile-report.md"
-{ printf '# reconcile report\n\n'; bash "$REC/emit-report.sh" "$S3/dist" "$SB" "$S3/c" "$ST" 2>/dev/null; } > "$S3REP"
-bash "$REC/emit-report.sh" --verify "$S3REP" "$S3/dist" "$SB" "$S3/c" "$ST" > /dev/null 2>&1; s3v_rc=$?
+{ printf '# reconcile report\n\n'; FXCELL=s3-render bash "$REC/emit-report.sh" "$S3/dist" "$SB" "$S3/c" "$ST" 2>/dev/null; } > "$S3REP"
+FXCELL=s3-verify bash "$REC/emit-report.sh" --verify "$S3REP" "$S3/dist" "$SB" "$S3/c" "$ST" > /dev/null 2>&1; s3v_rc=$?
 S3GD="$S3/c/.git"
 rm -f "$S3/c/.claude/fixtures/stray/run.sh"
 if [ "$s3v_rc" = 0 ] && [ "$(sed -n 1p "$S3GD/ai-dlc-approved-region" 2>/dev/null)" = "ai-dlc-approved-region 1" ] \
    && [ ! -e "$S3GD/ai-dlc-approved-region.pull" ] && grep -q 'ORPHANED-UNKNOWN' "$S3GD/ai-dlc-approved-region"; then
   s3_st0="$(git hash-object "$S3/c/.claude/.ai-dlc-version")"
-  bash "$REC/pull.sh" apply --carried-machinery-slice "$S3/dist" "$SB" "$S3/c" "$ST" > "$WORK/s3a.out" 2> "$WORK/s3a.err" < /dev/null; s3a_rc=$?
+  FXCELL=s3a bash "$REC/pull.sh" apply --carried-machinery-slice "$S3/dist" "$SB" "$S3/c" "$ST" > "$WORK/s3a.out" 2> "$WORK/s3a.err" < /dev/null; s3a_rc=$?
   if [ "$s3a_rc" = 0 ] && grep -qF '# driver v2 UPSTREAM' "$S3/c/$SENT_REL" && [ -e "$S3GD/ai-dlc-approved-region.pull" ]; then
     ok "c3: a pre-driver record (no driver sidecar) carrying a since-settled ASK row is replaced, and pull.sh apply exits 0"
   else
@@ -1703,7 +1710,7 @@ s3f2_st0="$(git hash-object "$WORK/s3f2/c/.claude/.ai-dlc-version")"
 # adv: the F1-cms consumer's agent-definition check reports drift (a renderer whose --check exits 1), so the finish
 # prints WORKLIST agent-definitions; it runs after the stamp and is reported advisory, never withheld.
 printf '#!/usr/bin/env bash\necho "role dev: .claude/agents/dev.md is stale"\nexit 1\n' > "$S3/c/scripts/ai-dlc/render-agent-definitions.sh"
-bash "$REC/pull.sh" finish --carried-machinery-slice "$S3/dist" "$SB" "$S3/c" "$ST" > "$WORK/s3f.out" 2> "$WORK/s3f.err" < /dev/null; s3f_rc=$?
+FXCELL=s3f bash "$REC/pull.sh" finish --carried-machinery-slice "$S3/dist" "$SB" "$S3/c" "$ST" > "$WORK/s3f.out" 2> "$WORK/s3f.err" < /dev/null; s3f_rc=$?
 s3_full() { world_git -C "$S3/dist" rev-parse -q --verify "$(s3_stamp "$1")^{commit}"; }
 if [ "$s3f_rc" = 0 ] && [ "$(s3_full commit)" = "$ST" ] && [ "$(s3_full skill_commit)" = "$ST" ] \
    && [ "$(s3_stamp version)" = 2.0.0 ] && [ "$(s3_stamp skill_version)" = 2.0.0 ] && [ ! -e "$S3/c/.claude/.ai-dlc-applying" ]; then
@@ -1717,7 +1724,7 @@ if [ "$s3f_rc" = 0 ] && grep -qx 'DECIDE agent-definitions .claude/agents/ advis
 else
   bad "adv: finish rc=$s3f_rc stamp commit '$(s3_stamp commit)' marker=$([ -e "$S3/c/.claude/.ai-dlc-applying" ] && echo kept || echo gone) out: $(tr '\n' '|' < "$WORK/s3f.out" | cut -c1-300)"
 fi
-bash "$REC/pull.sh" finish "$WORK/s3f2/dist" "$SB" "$WORK/s3f2/c" "$ST" > "$WORK/s3f2.out" 2> "$WORK/s3f2.err" < /dev/null; s3f2_rc=$?
+FXCELL=s3f2 bash "$REC/pull.sh" finish "$WORK/s3f2/dist" "$SB" "$WORK/s3f2/c" "$ST" > "$WORK/s3f2.out" 2> "$WORK/s3f2.err" < /dev/null; s3f2_rc=$?
 if [ "$s3f2_rc" = 3 ] && grep -q "^DECIDE finish-unapplied $SENT_REL withheld\$" "$WORK/s3f2.out" && ! grep -q 'finish-base-unverified' "$WORK/s3f2.out" \
    && [ "$(git hash-object "$WORK/s3f2/c/.claude/.ai-dlc-version")" = "$s3f2_st0" ] && [ -e "$WORK/s3f2/c/.claude/.ai-dlc-applying" ]; then
   ok "F2: a pull-written file reverted before finish: DECIDE finish-unapplied withheld (never finish-base-unverified), exit 3, the stamp and marker kept"
@@ -1729,14 +1736,14 @@ fi
 copy_world seed-ovr o
 Ow="$WORK/o"; OB="$(cat "$Ow/.B")"; OT="$(cat "$Ow/.T")"
 OV=.claude/skills/ai-dlc/overrides
-bash "$REC/pull.sh" merge "$Ow/dist" "$OB" "$Ow/c" "$OT" "$OV/SKILL__Rule-9.md" > "$WORK/oh.out" 2> "$WORK/oh.err" < /dev/null; oh_rc=$?
+FXCELL=oh bash "$REC/pull.sh" merge "$Ow/dist" "$OB" "$Ow/c" "$OT" "$OV/SKILL__Rule-9.md" > "$WORK/oh.out" 2> "$WORK/oh.err" < /dev/null; oh_rc=$?
 if [ "$oh_rc" = 0 ] && grep -qx "DECIDE override-drift $OV/SKILL__Rule-9.md merged" "$WORK/oh.out" && ! grep -q '^ASK ' "$WORK/oh.out" \
    && grep -q 'Tail X THEIRS' "$Ow/c/$OV/SKILL__Rule-9.md" && grep -q 'Tail Y OURS' "$Ow/c/$OV/SKILL__Rule-9.md"; then
   ok "h: a clean override-drift merge takes a DECIDE row and no ASK row"
 else
   bad "h: clean merge rc=$oh_rc out: $(tr '\n' '|' < "$WORK/oh.out") err: $(head -c 300 "$WORK/oh.err")"
 fi
-bash "$REC/pull.sh" merge "$Ow/dist" "$OB" "$Ow/c" "$OT" "$OV/SKILL__Rule-8.md" > "$WORK/oi.out" 2> "$WORK/oi.err" < /dev/null; oi_rc=$?
+FXCELL=oi bash "$REC/pull.sh" merge "$Ow/dist" "$OB" "$Ow/c" "$OT" "$OV/SKILL__Rule-8.md" > "$WORK/oi.out" 2> "$WORK/oi.err" < /dev/null; oi_rc=$?
 oi_n="$(grep -c '^ASK ' "$WORK/oi.out")" || oi_n=0
 oi_l="$(grep -c "^conflict-hunk	$OV/SKILL__Rule-8.md	" "$Ow/c/.git/ai-dlc-pull/asks.tsv" 2>/dev/null)" || oi_l=0
 if [ "$oi_rc" = 3 ] && [ "$oi_n" = 1 ] && grep -q "^ASK conflict-hunk $OV/SKILL__Rule-8.md [0-9a-f]\{64\} " "$WORK/oi.out" && [ "$oi_l" = 1 ]; then
@@ -1748,10 +1755,10 @@ fi
 # ================================ c2b: a direct readopt conflict resolved by hand ==========================
 copy_world seed-ovr ob
 Ob="$WORK/ob"
-bash "$REC/readopt-override.sh" "$Ob/dist" "$OT" "$Ob/c" "$Ob/c/$OV/SKILL__Rule-8.md" --merge > "$WORK/ob-m.out" 2> "$WORK/ob-m.err" < /dev/null; ob_mrc=$?
+FXCELL=ob-m bash "$REC/readopt-override.sh" "$Ob/dist" "$OT" "$Ob/c" "$Ob/c/$OV/SKILL__Rule-8.md" --merge > "$WORK/ob-m.out" 2> "$WORK/ob-m.err" < /dev/null; ob_mrc=$?
 ob_dg="$(awk -F'\t' '$1 == "conflict-hunk" {print $3; exit}' "$Ob/c/.git/ai-dlc-pull/asks.tsv" 2>/dev/null)"
 # The hunk still carries its markers and nothing was asked: no row is pending at finish.
-bash "$REC/apply.sh" --finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-mk.out" 2> "$WORK/ob-mk.err" < /dev/null; ob_mkrc=$?
+FXCELL=ob-mk bash "$REC/apply.sh" --finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-mk.out" 2> "$WORK/ob-mk.err" < /dev/null; ob_mkrc=$?
 if [ "$ob_mkrc" = 3 ] && grep -q "^ASK-UNANSWERED	conflict-hunk	$OV/SKILL__Rule-8.md	${ob_dg:-none}\$" "$WORK/ob-mk.err"; then
   ok "c2b: markers still in the file, unanswered: apply.sh --finish ASK-UNANSWERED, exit 3"
 else
@@ -1762,7 +1769,7 @@ printf -- '---\nshadows: SKILL.md#Rule 8\nbase_sha: %s\nreason: fixture\n---\n\n
 mkdir -p "$Ob/c/_bmad-output"
 printf '## 2026-11-20T00:00:00Z -- USER_PAUSE\n- Question (lead-authored, NOT covered by the hash): How should the Rule 8 hunk be resolved? digest %s\n\n```text\ntake theirs\n```\n\n' \
   "$(printf '%s' "$ob_dg" | cut -c1-8)" >> "$Ob/c/_bmad-output/operator-answers-history.md"
-bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-f.out" 2> "$WORK/ob-f.err" < /dev/null; ob_frc=$?
+FXCELL=ob-f bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-f.out" 2> "$WORK/ob-f.err" < /dev/null; ob_frc=$?
 if [ "$ob_frc" = 3 ] && grep -q "^ASK conflict-hunk $OV/SKILL__Rule-8.md ${ob_dg:-none} " "$WORK/ob-f.out" && ! grep -q '^NOTE ask-short-cite' "$WORK/ob-f.out"; then
   ok "vi: a USER_PAUSE-shaped record citing the 8-hex prefix: finish re-asks the row with no NOTE ask-short-cite"
 else
@@ -1776,7 +1783,7 @@ else
   bad "c2b: readopt rc=$ob_mrc digest='$ob_dg' finish rc=$ob_frc err: $(head -c 300 "$WORK/ob-f.err")"
 fi
 # The same open row refuses apply.sh --finish driven directly (no pull.sh), with the ledger still holding exactly it.
-bash "$REC/apply.sh" --finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-af.out" 2> "$WORK/ob-af.err" < /dev/null; ob_afrc=$?
+FXCELL=ob-af bash "$REC/apply.sh" --finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-af.out" 2> "$WORK/ob-af.err" < /dev/null; ob_afrc=$?
 ob_rows="$(grep -c '^conflict-hunk	' "$Ob/c/.git/ai-dlc-pull/asks.tsv" 2>/dev/null)" || ob_rows=0
 if [ "$ob_afrc" = 3 ] && [ "$ob_rows" = 1 ] && [ -n "$ob_dg" ] \
    && grep -q "^ASK-UNANSWERED	conflict-hunk	$OV/SKILL__Rule-8.md	${ob_dg}\$" "$WORK/ob-af.err" \
@@ -1787,7 +1794,7 @@ else
 fi
 # A plain apply.sh (no --finish, no pull run) refuses the same open row before it writes anything.
 ob_st0="$(git hash-object "$Ob/c/.claude/.ai-dlc-version")"
-bash "$REC/apply.sh" "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-pl.out" 2> "$WORK/ob-pl.err" < /dev/null; ob_plrc=$?
+FXCELL=ob-pl bash "$REC/apply.sh" "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-pl.out" 2> "$WORK/ob-pl.err" < /dev/null; ob_plrc=$?
 if [ "$ob_plrc" = 3 ] && grep -q "^ASK-UNANSWERED	conflict-hunk	$OV/SKILL__Rule-8.md	${ob_dg:-none}\$" "$WORK/ob-pl.err" \
    && [ "$(git hash-object "$Ob/c/.claude/.ai-dlc-version")" = "$ob_st0" ]; then
   ok "c2b: a plain apply.sh with the open ledger row refuses: ASK-UNANSWERED, exit 3, nothing written"
@@ -1797,9 +1804,9 @@ fi
 # vi: an answer through the hook whose question cites the 8-hex prefix does not count; finish and an apply
 # re-run each re-ask the ledger row and say why.
 ob_short="$(printf '%s' "$ob_dg" | cut -c1-8)"
-answer "$Ob/c" "Resolve the Rule 8 hunk? digest $ob_short" "take theirs" || bad "vi: the answer hook wrote no record"
-bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/vi-f.out" 2> "$WORK/vi-f.err" < /dev/null; vi_frc=$?
-bash "$REC/pull.sh" apply "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/vi-a.out" 2> "$WORK/vi-a.err" < /dev/null; vi_arc=$?
+answer ans-vi "$Ob/c" "Resolve the Rule 8 hunk? digest $ob_short" "take theirs" || bad "vi: the answer hook wrote no record"
+FXCELL=vi-f bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/vi-f.out" 2> "$WORK/vi-f.err" < /dev/null; vi_frc=$?
+FXCELL=vi-a bash "$REC/pull.sh" apply "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/vi-a.out" 2> "$WORK/vi-a.err" < /dev/null; vi_arc=$?
 for _vi in f a; do
   _rc="$([ "$_vi" = f ] && echo "$vi_frc" || echo "$vi_arc")"
   if [ "${#ob_short}" = 8 ] && [ "$_rc" = 3 ] && grep -q "^ASK conflict-hunk $OV/SKILL__Rule-8.md ${ob_dg} " "$WORK/vi-$_vi.out" \
@@ -1819,16 +1826,16 @@ for _n in 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 
   _c="$(printf '%s' "$ob_dg" | cut -c1-"$_n")"
   case "$_c" in *[a-f]*) ob_shortU="$(printf '%s' "$_c" | tr 'a-f' 'A-F')"; break ;; esac
 done
-answer "$Ob/c" "Resolve the Rule 8 hunk? digest $ob_shortU" "take theirs" || bad "vi: the answer hook wrote no uppercase record"
-bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/vi-u.out" 2> "$WORK/vi-u.err" < /dev/null; vi_urc=$?
+answer ans-viu "$Ob/c" "Resolve the Rule 8 hunk? digest $ob_shortU" "take theirs" || bad "vi: the answer hook wrote no uppercase record"
+FXCELL=vi-u bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/vi-u.out" 2> "$WORK/vi-u.err" < /dev/null; vi_urc=$?
 if [ "$ob_shortU" != "$ob_short" ] && [ "$vi_urc" = 3 ] && grep -q "^ASK conflict-hunk $OV/SKILL__Rule-8.md ${ob_dg} " "$WORK/vi-u.out" \
    && grep -q "^NOTE ask-short-cite $OV/SKILL__Rule-8.md .* ${ob_dg}\$" "$WORK/vi-u.out"; then
   ok "vi: an answer citing the UPPERCASE 8-hex prefix: pull.sh finish re-asks the ledger row and prints NOTE ask-short-cite"
 else
   bad "vi: uppercase short cite (cite=$ob_shortU) rc=$vi_urc out: $(tr '\n' '|' < "$WORK/vi-u.out" | cut -c1-300)"
 fi
-answer "$Ob/c" "How should the Rule 8 hunk be resolved? digest $ob_dg" "take theirs" || bad "c2b: the answer hook wrote no record"
-bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-f2.out" 2> "$WORK/ob-f2.err" < /dev/null; ob_f2rc=$?
+answer ans-c2b "$Ob/c" "How should the Rule 8 hunk be resolved? digest $ob_dg" "take theirs" || bad "c2b: the answer hook wrote no record"
+FXCELL=ob-f2 bash "$REC/pull.sh" finish "$Ob/dist" "$OB" "$Ob/c" "$OT" > "$WORK/ob-f2.out" 2> "$WORK/ob-f2.err" < /dev/null; ob_f2rc=$?
 if [ "$ob_f2rc" != 3 ] && ! grep -q '^ASK-UNANSWERED' "$WORK/ob-f2.err" && ! grep -q '^ASK ' "$WORK/ob-f2.out"; then
   ok "c2b: with a hook-written answer quoting the digest, finish asks nothing (rc=$ob_f2rc)"
 else
@@ -1851,7 +1858,7 @@ else
   rw_n=3
   copy_world seed-ovr orw
   Orw="$WORK/orw"; ORB="$(cat "$Orw/.B")"; ORT="$(cat "$Orw/.T")"
-  bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a1.out" 2> "$WORK/orw-a1.err" < /dev/null; orw_a1=$?
+  FXCELL=orw-a1 bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a1.out" 2> "$WORK/orw-a1.err" < /dev/null; orw_a1=$?
   orw_ao="$(ls "$Orw/c/.git/ai-dlc-pull"/run-*/apply.out 2>/dev/null | wc -l | tr -d ' ')"
   if [ "$orw_a1" = 3 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orw-a1.out" \
      && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-9.md" "$WORK/orw-a1.out" && [ "$orw_ao" = 0 ]; then
@@ -1859,9 +1866,9 @@ else
   else
     bad "rws-retry: first apply rc=$orw_a1 apply.out=$orw_ao out: $(grep '^HARD\|^REFUSED' "$WORK/orw-a1.out" | tr '\n' '|' | cut -c1-300)"
   fi
-  bash "$REC/pull.sh" merge "$Orw/dist" "$ORB" "$Orw/c" "$ORT" "$OV/SKILL__Rule-9.md" > "$WORK/orw-m9.out" 2> "$WORK/orw-m9.err" < /dev/null; orw_m9=$?
-  bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-9.md" --stamp readopt > "$WORK/orw-s9.out" 2> "$WORK/orw-s9.err" < /dev/null; orw_s9=$?
-  bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a2.out" 2> "$WORK/orw-a2.err" < /dev/null; orw_a2=$?
+  FXCELL=orw-m9 bash "$REC/pull.sh" merge "$Orw/dist" "$ORB" "$Orw/c" "$ORT" "$OV/SKILL__Rule-9.md" > "$WORK/orw-m9.out" 2> "$WORK/orw-m9.err" < /dev/null; orw_m9=$?
+  FXCELL=orw-s9 bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-9.md" --stamp readopt > "$WORK/orw-s9.out" 2> "$WORK/orw-s9.err" < /dev/null; orw_s9=$?
+  FXCELL=orw-a2 bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a2.out" 2> "$WORK/orw-a2.err" < /dev/null; orw_a2=$?
   orw_h2="$(grep -c '^HARD ' "$WORK/orw-a2.out")" || orw_h2=0
   if [ "$orw_m9" = 0 ] && [ "$orw_s9" = 0 ] && [ "$orw_a2" = 3 ] && ! grep -q 'apply-pull-writes-moved' "$WORK/orw-a2.out" \
      && [ "$orw_h2" = 1 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orw-a2.out"; then
@@ -1870,8 +1877,8 @@ else
     bad "rws-retry: merge rc=$orw_m9 stamp rc=$orw_s9 retry rc=$orw_a2 hard=$orw_h2 out: $(grep '^HARD\|^REFUSED\|^NOTE pull-writes' "$WORK/orw-a2.out" | tr '\n' '|' | cut -c1-300)"
   fi
   printf -- '---\nshadows: SKILL.md#Rule 8\nbase_sha: %s\nreason: fixture\n---\n\n## Rule 8 -- Depth\n\nLine A THEIRS, hand.\n' "$ORB" > "$Orw/c/$OV/SKILL__Rule-8.md"
-  bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-8.md" --stamp readopt > "$WORK/orw-s8.out" 2> "$WORK/orw-s8.err" < /dev/null; orw_s8=$?
-  bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a3.out" 2> "$WORK/orw-a3.err" < /dev/null; orw_a3=$?
+  FXCELL=orw-s8 bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-8.md" --stamp readopt > "$WORK/orw-s8.out" 2> "$WORK/orw-s8.err" < /dev/null; orw_s8=$?
+  FXCELL=orw-a3 bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a3.out" 2> "$WORK/orw-a3.err" < /dev/null; orw_a3=$?
   if [ "$orw_s8" = 0 ] && [ "$orw_a3" = 0 ] \
      && grep -q "^NOTE pull-writes-absorbed $OV/SKILL__Rule-9.md recorded [0-9a-f]\{40\} now [0-9a-f]\{40\} by apply\$" "$WORK/orw-a3.out" \
      && grep -qx "$OV/SKILL__Rule-9.md	apply" "$Orw/c/.git/ai-dlc-pull/pull-writes.rerecorded" 2>/dev/null; then
@@ -1884,12 +1891,13 @@ fi
 # ===== BL-1190 note: pull.sh gate prints the SELF-UPDATE-DEFER row (batch 262 A) =====
 copy_world seed-main gt
 GT="$WORK/gt"; GTB="$(cat "$GT/.B")"; GTT="$(cat "$GT/.T")"
-cp -R "$REC" "$WORK/recgt" || { echo "FIXTURE BROKEN: cannot copy reconcile/ for the gate arm" >&2; exit 2; }
+RECGT="$WORK/eng-recgt/core/skills/ai-dlc-update/reconcile"
+mkdir -p "$WORK/eng-recgt/core/skills/ai-dlc-update" && cp -R "$REC" "$RECGT" || { echo "FIXTURE BROKEN: cannot copy reconcile/ for the gate arm" >&2; exit 2; }
 printf '%s\n' '#!/usr/bin/env bash' \
   'printf "SELF-UPDATE-DEFER\tcarry-arm\tgate-stub-defer-reason\n"' \
   'printf "SELF-UPDATE-OK\tgate-stub-control-row\n"' \
-  'printf "SELF-UPDATE-SAFE-STOP\tgate-stub-safe-stop\n"' > "$WORK/recgt/self-update-gate.sh"
-bash "$WORK/recgt/pull.sh" gate "$GT/dist" "$GTB" "$GT/c" "$GTT" > "$WORK/gt.out" 2> "$WORK/gt.err" < /dev/null; gt_rc=$?
+  'printf "SELF-UPDATE-SAFE-STOP\tgate-stub-safe-stop\n"' > "$RECGT/self-update-gate.sh"
+FXCELL=gt bash "$RECGT/pull.sh" gate "$GT/dist" "$GTB" "$GT/c" "$GTT" > "$WORK/gt.out" 2> "$WORK/gt.err" < /dev/null; gt_rc=$?
 if [ "$gt_rc" = 0 ] && [ "$(sed -n 1p "$WORK/gt.out")" = "GATE DEFER" ] \
    && grep -qxF "$(printf 'SELF-UPDATE-DEFER\tcarry-arm\tgate-stub-defer-reason')" "$WORK/gt.out" \
    && grep -q '^SELF-UPDATE-SAFE-STOP	' "$WORK/gt.out" && ! grep -q 'SELF-UPDATE-OK' "$WORK/gt.out"; then
@@ -1932,7 +1940,7 @@ bm_remote() { world_git --git-dir="$WORK/$1-origin.git" rev-parse -q --verify "r
 bm_world bm old 1 || { echo "FIXTURE BROKEN: bm_world bm" >&2; exit 2; }
 BMB="$(cat "$WORK/bm/.B")"; BMT="$(cat "$WORK/bm/.T")"; BM_BR="$(world_git -C "$WORK/bm/c" symbolic-ref -q --short HEAD)"
 BM_H0="$(world_git -C "$WORK/bm/c" rev-parse HEAD)"; BM_BLOB="$BM_V2"; BM_OLD="$BM_V1"
-deliver_run bm "$WORK/bm/dist" "$BMB" "$WORK/bm/c" "$BMT"; bm1_rc=$?
+deliver_run dv-bm1 bm "$WORK/bm/dist" "$BMB" "$WORK/bm/c" "$BMT"; bm1_rc=$?
 if [ "$bm1_rc" = 2 ] && grep -qx 'REFUSED deliver-bmad-invocations rc=2' "$WORK/bm-deliver.out" \
    && grep -q 'stub invocation' "$WORK/bm-deliver.err" && grep -q 'npx bmad-method install' "$WORK/bm-deliver.err" \
    && [ "$(bm_sent bm)" = 1 ] && [ "$(world_git -C "$WORK/bm/c" rev-parse HEAD)" = "$BM_H0" ] \
@@ -1943,7 +1951,7 @@ else
   bad "bmad probe rc1: rc=$bm1_rc sent=$(bm_sent bm) out: $(tr '\n' '|' < "$WORK/bm-deliver.out" | cut -c1-300) err: $(head -c 200 "$WORK/bm-deliver.err")"
 fi
 printf '0\n' > "$WORK/bm.rc"
-deliver_run bm "$WORK/bm/dist" "$BMB" "$WORK/bm/c" "$BMT"; bm2_rc=$?
+deliver_run dv-bm2 bm "$WORK/bm/dist" "$BMB" "$WORK/bm/c" "$BMT"; bm2_rc=$?
 if [ "$bm2_rc" = 0 ] && grep -qx 'NOTE bmad-probe pass' "$WORK/bm-deliver.out" && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/bm-deliver.out" \
    && [ "$(bm_head_rec bm)" = "ai-dlc-bmad-manifest 1 $BM_BLOB" ] && [ "$(bm_sent bm)" = 2 ] \
    && [ "$(bm_remote bm "$BM_BR")" = "$(world_git -C "$WORK/bm/c" rev-parse HEAD)" ]; then
@@ -1953,7 +1961,7 @@ else
 fi
 # U: the record equals the manifest: the validator never runs (bm's sentinel, written by its exit-1 run, is the control).
 bm_world bmu same 1 || { echo "FIXTURE BROKEN: bm_world bmu" >&2; exit 2; }
-deliver_run bmu "$WORK/bmu/dist" "$(cat "$WORK/bmu/.B")" "$WORK/bmu/c" "$(cat "$WORK/bmu/.T")"; bmu_rc=$?
+deliver_run dv-bmu bmu "$WORK/bmu/dist" "$(cat "$WORK/bmu/.B")" "$WORK/bmu/c" "$(cat "$WORK/bmu/.T")"; bmu_rc=$?
 if [ "$bmu_rc" = 0 ] && grep -qx 'NOTE bmad-probe unchanged' "$WORK/bmu-deliver.out" && [ "$(bm_sent bmu)" = 0 ] && [ "$(bm_sent bm)" -ge 1 ] \
    && [ "$(bm_head_rec bmu)" = "ai-dlc-bmad-manifest 1 $BM_V1" ]; then
   ok "bmad probe: record equal to the manifest: NOTE bmad-probe unchanged, the validator never ran (the changed-manifest world's did), delivered"
@@ -1962,7 +1970,7 @@ else
 fi
 # N: no record, validator exit 1: a first pull never blocks; the record is written and committed.
 bm_world bmn none 1 || { echo "FIXTURE BROKEN: bm_world bmn" >&2; exit 2; }
-deliver_run bmn "$WORK/bmn/dist" "$(cat "$WORK/bmn/.B")" "$WORK/bmn/c" "$(cat "$WORK/bmn/.T")"; bmn_rc=$?
+deliver_run dv-bmn bmn "$WORK/bmn/dist" "$(cat "$WORK/bmn/.B")" "$WORK/bmn/c" "$(cat "$WORK/bmn/.T")"; bmn_rc=$?
 if [ "$bmn_rc" = 0 ] && grep -qx 'NOTE bmad-probe no-baseline rc=1' "$WORK/bmn-deliver.out" && [ "$(bm_sent bmn)" = 1 ] \
    && [ "$(bm_head_rec bmn)" = "ai-dlc-bmad-manifest 1 $BM_V2" ] \
    && grep -q 'FAIL: stub invocation' "$WORK/bmn-deliver.err" && grep -q 'npx bmad-method install' "$WORK/bmn-deliver.err"; then
@@ -1972,7 +1980,7 @@ else
 fi
 # S: changed manifest, validator exit 2: reported SKIP, delivers, the record stays at the old blob.
 bm_world bms old 2 || { echo "FIXTURE BROKEN: bm_world bms" >&2; exit 2; }
-deliver_run bms "$WORK/bms/dist" "$(cat "$WORK/bms/.B")" "$WORK/bms/c" "$(cat "$WORK/bms/.T")"; bms_rc=$?
+deliver_run dv-bms bms "$WORK/bms/dist" "$(cat "$WORK/bms/.B")" "$WORK/bms/c" "$(cat "$WORK/bms/.T")"; bms_rc=$?
 if [ "$bms_rc" = 0 ] && grep -q '^NOTE bmad-probe SKIP rc=2' "$WORK/bms-deliver.out" && [ "$(bm_sent bms)" = 1 ] \
    && [ "$(bm_head_rec bms)" = "ai-dlc-bmad-manifest 1 $BM_V1" ] && [ "$BM_V2" != "$BM_V1" ]; then
   ok "bmad probe: validator exit 2: NOTE bmad-probe SKIP, delivers, no record written (the committed record is still the old blob)"
@@ -1987,7 +1995,7 @@ bmd_ix="$(world_git -C "$bmd_c" rev-parse "HEAD:$BM_REC")"
 bmd_wt="$(printf 'operator edit\n' | world_git -C "$bmd_c" hash-object -w --stdin)"
 mkdir -p "$bmd_gd/ai-dlc-pull" && printf 'ai-dlc-dirty-snapshot 2 %s run-20260102T000000Z-1\nM \t%s\t%s\t%s\t-\n' "$bmd_th" "$bmd_ix" "$bmd_wt" "$BM_REC" > "$bmd_gd/ai-dlc-pull/dirty-snapshot" \
   || { echo "FIXTURE BROKEN: cannot write the bmd snapshot" >&2; exit 2; }
-deliver_run bmd "$WORK/bmd/dist" "$(cat "$WORK/bmd/.B")" "$bmd_c" "$(cat "$WORK/bmd/.T")"; bmd_rc=$?
+deliver_run dv-bmd bmd "$WORK/bmd/dist" "$(cat "$WORK/bmd/.B")" "$bmd_c" "$(cat "$WORK/bmd/.T")"; bmd_rc=$?
 if [ "$bmd_rc" = 0 ] && grep -qx 'NOTE bmad-probe pass' "$WORK/bmd-deliver.out" && [ -n "$bmd_th" ] && [ "$BM_V2" != "$BM_V1" ] \
    && [ "$(bm_head_rec bmd)" = "ai-dlc-bmad-manifest 1 $BM_V2" ]; then
   ok "bmad probe: a record dirty at the snapshot is still committed with the digest the probe wrote (it is an always-stage path)"
@@ -2024,11 +2032,11 @@ mkdir -p "$HRD/core/skills/ai-dlc/steps" "$HRD/core/session-driver" && world_git
   || { echo "FIXTURE BROKEN: cannot build world hr" >&2; exit 2; }
 # hr_base_sha <file>: the remedy, base_sha written as the frontmatter's second line.
 hr_base_sha() { awk -v b="$HRB" 'NR == 2 { print "base_sha: " b } { print }' "$1" > "$1.new" && mv -f "$1.new" "$1"; }
-bash "$REC/pull.sh" apply "$HRD" "$HRB" "$HRC" "$HRT1" > "$WORK/hr-t1.out" 2> "$WORK/hr-t1.err" < /dev/null; hr1_rc=$?
+FXCELL=hr-t1 bash "$REC/pull.sh" apply "$HRD" "$HRB" "$HRC" "$HRT1" > "$WORK/hr-t1.out" 2> "$WORK/hr-t1.err" < /dev/null; hr1_rc=$?
 hr_r9_head="$(world_git -C "$HRC" show "HEAD:$HR_OVR/SKILL__Rule-9.md" | awk -v b="$HRB" 'NR == 2 { print "base_sha: " b } { print }')"
 hr_base_sha "$HRC/$HR_OVR/SKILL__Rule-8.md" && hr_base_sha "$HRC/$HR_OVR/SKILL__Rule-9.md" \
   || { echo "FIXTURE BROKEN: cannot write the base_sha remedies" >&2; exit 2; }
-bash "$REC/pull.sh" register-drift "$HRD" "$HRB" "$HRC" "$HRT1" skills/ai-dlc/steps/alpha.md > "$WORK/hr-rd.out" 2> "$WORK/hr-rd.err" < /dev/null; hrr_rc=$?
+FXCELL=hr-rd bash "$REC/pull.sh" register-drift "$HRD" "$HRB" "$HRC" "$HRT1" skills/ai-dlc/steps/alpha.md > "$WORK/hr-rd.out" 2> "$WORK/hr-rd.err" < /dev/null; hrr_rc=$?
 HR_RD="$(sed -n 's/^REGISTERED  *//p' "$WORK/hr-rd.out")"
 HR_DEC="$HRC/_bmad-output/ai-dlc-update/pull-decisions.tsv"
 mkdir -p "${HR_DEC%/*}" && { [ -f "$HR_DEC" ] || printf 'kind\tpath\tdigest\tdecider\tverdict\tevidence\n' > "$HR_DEC"; } \
@@ -2063,17 +2071,17 @@ hr_variant() { # <name> <commit path or -> <v1|empty|->
   esac
 }
 hr_t2() { # <name>: the T2 apply, finish and deliver on a variant
-  bash "$REC/pull.sh" apply "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT2" > "$WORK/$1-t2.out" 2> "$WORK/$1-t2.err" < /dev/null; eval "$1_a_rc=\$?"
-  bash "$REC/pull.sh" finish "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT2" > "$WORK/$1-fin.out" 2> "$WORK/$1-fin.err" < /dev/null; eval "$1_f_rc=\$?"
-  deliver_run "$1" "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT2"; eval "$1_d_rc=\$?"
+  FXCELL=$1-t2 bash "$REC/pull.sh" apply "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT2" > "$WORK/$1-t2.out" 2> "$WORK/$1-t2.err" < /dev/null; eval "$1_a_rc=\$?"
+  FXCELL=$1-fin bash "$REC/pull.sh" finish "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT2" > "$WORK/$1-fin.out" 2> "$WORK/$1-fin.err" < /dev/null; eval "$1_f_rc=\$?"
+  deliver_run t2d-$1 "$1" "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT2"; eval "$1_d_rc=\$?"
 }
 # The machinery commit is the shape of a real self-update commit: the version stamp, a skill file and a self-update-gate log (installed paths).
 HR_SELFUPD=".claude/.ai-dlc-version .claude/skills/ai-dlc-update/reconcile/detector-rows.md _bmad-output/ai-dlc-update/self-update-gate-20260101T000000Z.md"
 hr_variant hrd src/operator-change.txt - && hr_variant hrm "$HR_SELFUPD" - && hr_variant hrv - v1 && hr_variant hre src/operator-change.txt empty \
   || { echo "FIXTURE BROKEN: cannot build the hr variants" >&2; exit 2; }
-bash "$REC/pull.sh" apply "$HRD" "$HRB" "$HRC" "$HRT2" > "$WORK/hr-t2.out" 2> "$WORK/hr-t2.err" < /dev/null; hr2_rc=$?
-bash "$REC/pull.sh" finish "$HRD" "$HRB" "$HRC" "$HRT2" > "$WORK/hr-fin.out" 2> "$WORK/hr-fin.err" < /dev/null; hrf_rc=$?
-deliver_run hr "$HRD" "$HRB" "$HRC" "$HRT2"; hrd_rc=$?
+FXCELL=hr-t2 bash "$REC/pull.sh" apply "$HRD" "$HRB" "$HRC" "$HRT2" > "$WORK/hr-t2.out" 2> "$WORK/hr-t2.err" < /dev/null; hr2_rc=$?
+FXCELL=hr-fin bash "$REC/pull.sh" finish "$HRD" "$HRB" "$HRC" "$HRT2" > "$WORK/hr-fin.out" 2> "$WORK/hr-fin.err" < /dev/null; hrf_rc=$?
+deliver_run dv-hrd hr "$HRD" "$HRB" "$HRC" "$HRT2"; hrd_rc=$?
 hr_in_commit() { world_git -C "$HRC" show --name-only --format= HEAD | grep -cxF -- "$1"; }
 hr_st() { world_git -C "$HRC" status --porcelain=v1 -- "$1"; }
 if [ "$hr1_rc" = 3 ] && grep -qxF "HARD HARD-OVERRIDE-BASE-UNRESOLVABLE $HR_OVR/SKILL__Rule-8.md" "$WORK/hr-t1.out" \
@@ -2133,7 +2141,7 @@ for _w in pp ps; do deliver_env "a-$_w" && mkdir -p "$WORK/$_w-gh" && : > "$WORK
 PP="$WORK/a-pp"; PS="$WORK/a-ps"; PPG="$WORK/pp-gh"; PSG="$WORK/ps-gh"
 pp_br="$(world_git -C "$PP/c" symbolic-ref -q --short HEAD)"; pp_h0="$(world_git -C "$PP/c" rev-parse HEAD)"
 : > "$PPG/fail-list"
-GH_STATE="$PPG" deliver_run a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp1_rc=$?
+GH_STATE="$PPG" deliver_run dv-pp1 a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp1_rc=$?
 pp1_ref="$(dp_ref a-pp "$pp_br")"; pp1_h="$(world_git -C "$PP/c" rev-parse HEAD)"
 if [ "$pp1_rc" = 2 ] && [ "$(cat "$WORK/a-pp-deliver.out")" = "REFUSED deliver-gh-pr-lookup rc=2" ] && [ -z "$pp1_ref" ] && [ "$pp1_h" = "$pp_h0" ] \
    && [ "$(dp_calls "$PPG" 'pr list ')" = 1 ] && [ "$(dp_calls "$PPG" 'pr create ')" = 0 ] && [ -n "$pp_br" ]; then
@@ -2142,7 +2150,7 @@ else
   bad "dp-c: rc=$pp1_rc ref '$pp1_ref' head moved $([ "$pp1_h" = "$pp_h0" ] && echo no || echo yes) log: $(tr '\n' '|' < "$PPG/log") out: $(tr '\n' '|' < "$WORK/a-pp-deliver.out" | cut -c1-200)"
 fi
 rm -f "$PPG/fail-list"; printf '5\t%s\tclosed\thttps://example.invalid/pr/5\n' "$pp_br" > "$PPG/prs"
-GH_STATE="$PPG" deliver_run a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp2_rc=$?
+GH_STATE="$PPG" deliver_run dv-pp2 a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp2_rc=$?
 if [ "$pp2_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/a-pp-deliver.out" \
    && [ "$(dp_calls "$PPG" 'pr create ')" = 1 ] && [ "$(dp_calls "$PPG" 'pr edit .*')" = 0 ] && [ -s "$PPG/create.body" ] \
    && [ "$(dp_ref a-pp "$pp_br")" = "$(world_git -C "$PP/c" rev-parse HEAD)" ] && [ "$(world_git -C "$PP/c" rev-parse HEAD)" != "$pp_h0" ]; then
@@ -2153,7 +2161,7 @@ fi
 # dp-a: the S325 case, a second deliver in the same world after a successful push, with the PR (made by the deliver above) open.
 pp_r2="$(dp_ref a-pp "$pp_br")"; cp "$PPG/create.body" "$PPG/first.body"
 printf 'refile\t_bmad-output/subagent-context.jsonl\t-\tmodel\tkept\tdp-a second deliver row\n' >> "$PP/c/_bmad-output/ai-dlc-update/pull-decisions.tsv"
-GH_STATE="$PPG" deliver_run a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp3_rc=$?
+GH_STATE="$PPG" deliver_run dv-pp3 a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp3_rc=$?
 pp_r3="$(dp_ref a-pp "$pp_br")"
 if [ "$pp3_rc" = 0 ] && [ "$(grep '^DECIDE pr ' "$WORK/a-pp-deliver.out")" = 'DECIDE pr https://example.invalid/pr/1 updated' ] \
    && [ "$(dp_calls "$PPG" 'pr edit 1')" = 1 ] && [ "$(dp_calls "$PPG" 'pr create ')" = 1 ] && [ "$(cat "$PPG/edit.num")" = 1 ] \
@@ -2167,7 +2175,7 @@ fi
 cp "$PPG/edit.body" "$PPG/edit2.body"
 printf 'refile\t_bmad-output/subagent-context.jsonl\t-\tmodel\tkept\tdp-f third deliver row\n' >> "$PP/c/_bmad-output/ai-dlc-update/pull-decisions.tsv"
 : > "$PPG/fail-edit"
-GH_STATE="$PPG" deliver_run a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp4_rc=$?
+GH_STATE="$PPG" deliver_run dv-pp4 a-pp "$PP/dist" "$AB" "$PP/c" "$AT"; pp4_rc=$?
 pp_r4="$(dp_ref a-pp "$pp_br")"
 if [ "$pp4_rc" = 3 ] && grep -q "^DECIDE pr-failed .*/pr.err\$" "$WORK/a-pp-deliver.out" && ! grep -q '^DECIDE pr .* \(updated\|opened\)$' "$WORK/a-pp-deliver.out" \
    && [ "$(dp_calls "$PPG" 'pr edit 1')" = 2 ] && cmp -s "$PPG/edit.body" "$PPG/edit2.body" \
@@ -2179,7 +2187,7 @@ fi
 # dp-n: a consumer with no origin commits and refuses deliver-no-remote; the PR lookup is not run (the stub would fail it).
 NR="$WORK/a-nr"; mkdir -p "$WORK/nr-gh" && : > "$WORK/nr-gh/prs" && : > "$WORK/nr-gh/fail-list" || { echo "FIXTURE BROKEN: dp world nr" >&2; exit 2; }
 nr_h0="$(world_git -C "$NR/c" rev-parse HEAD)"
-GH_STATE="$WORK/nr-gh" deliver_run a-nr "$NR/dist" "$AB" "$NR/c" "$AT"; nr_rc=$?
+GH_STATE="$WORK/nr-gh" deliver_run dv-nr a-nr "$NR/dist" "$AB" "$NR/c" "$AT"; nr_rc=$?
 if [ -z "$(world_git -C "$NR/c" remote)" ] && [ "$nr_rc" = 2 ] && grep -qx 'REFUSED deliver-no-remote rc=2' "$WORK/a-nr-deliver.out" \
    && [ "$(world_git -C "$NR/c" rev-parse HEAD)" != "$nr_h0" ] && [ ! -s "$WORK/nr-gh/log" ]; then
   ok "dp-n: a consumer with no origin commits and refuses deliver-no-remote (rc 2) without asking gh for a PR, though the stub's lookup would fail"
@@ -2189,7 +2197,7 @@ fi
 ps_br="ai-dlc-update/2.0.0-reconcile-psbr";ps_h0="$(world_git -C "$PS/c" rev-parse HEAD)"
 world_git -C "$PS/c" checkout -q -b ai-dlc-update/1.0.0-reconcile-fx&& world_git -C "$PS/c" checkout -q -b "$ps_br" \
   || { echo "FIXTURE BROKEN: cannot cut the ps branch from a skill branch" >&2; exit 2; }
-GH_STATE="$PSG" deliver_run a-ps "$PS/dist" "$AB" "$PS/c" "$AT"; ps1_rc=$?
+GH_STATE="$PSG" deliver_run dv-ps1 a-ps "$PS/dist" "$AB" "$PS/c" "$AT"; ps1_rc=$?
 if [ "$ps1_rc" = 2 ] && [ "$(cat "$WORK/a-ps-deliver.out")" = "REFUSED deliver-cut-from-skill-branch rc=2" ] && [ -z "$(dp_ref a-ps "$ps_br")" ] \
    && [ "$(world_git -C "$PS/c" rev-parse HEAD)" = "$ps_h0" ] && [ "$(dp_calls "$PSG" 'pr create ')" = 0 ]; then
   ok "dp-c: a skill-branch cut with no open PR refuses deliver-cut-from-skill-branch before any write: the bare origin has no $ps_br and HEAD did not move"
@@ -2197,7 +2205,7 @@ else
   bad "dp-c skill: rc=$ps1_rc ref '$(dp_ref a-ps "$ps_br")' out: $(tr '\n' '|' < "$WORK/a-ps-deliver.out" | cut -c1-200) err: $(head -c 200 "$WORK/a-ps-deliver.err")"
 fi
 printf '7\t%s\topen\thttps://example.invalid/pr/7\n' "$ps_br" > "$PSG/prs"
-GH_STATE="$PSG" deliver_run a-ps "$PS/dist" "$AB" "$PS/c" "$AT"; ps2_rc=$?
+GH_STATE="$PSG" deliver_run dv-ps2 a-ps "$PS/dist" "$AB" "$PS/c" "$AT"; ps2_rc=$?
 ps_pr="$(ls -td "$PS/c/.git/ai-dlc-pull"/run-*/ | head -1)pr-body.md"
 if [ "$ps2_rc" = 0 ] && [ "$(cat "$WORK/a-ps-deliver.out" | grep '^DECIDE pr ')" = 'DECIDE pr https://example.invalid/pr/7 updated' ] \
    && [ "$(dp_calls "$PSG" 'pr edit 7')" = 1 ] && [ "$(dp_calls "$PSG" 'pr create ')" = 0 ] && [ "$(cat "$PSG/edit.num")" = 7 ] \

@@ -101,9 +101,9 @@ SC
 # regular file on stdin (never /dev/null, so a4 can tell the subject's redirect from the caller's). The stubs' stdin
 # record is moved to <out file>.stdin.
 printf 'not-devnull\n' > "$T/feed"
-drive() {
+drive() { # <subject file> <out file> <cell id>
   rm -f "$T/stdin.rec"
-  ( cd "$T/w" && TMPDIR="$T/tmp" bash "$1" red-filter red-plain green > "$2" 2>&1 < "$T/feed"; echo "exit=$?" >> "$2" )
+  ( cd "$T/w" && TMPDIR="$T/tmp" FXCELL="$3" bash "$1" red-filter red-plain green > "$2" 2>&1 < "$T/feed"; echo "exit=$?" >> "$2" )
   if [ -f "$T/stdin.rec" ]; then mv "$T/stdin.rec" "$2.stdin"; else : > "$2.stdin"; fi
 }
 has() { grep -qF -- "$2" "$1"; }
@@ -117,8 +117,10 @@ cell() { # <arm> <out file> -> 0 when the arm holds on that output
   esac
 }
 
-cp "$SUBJ" "$T/v/control.sh"
-drive "$T/v/control.sh" "$T/control.out"
+# The copy keeps the subject's repo-relative path, so the invocation judge matches its starts to the subject's row.
+SVS="$T/eng-control/scripts/seed-verdict-store.sh"
+mkdir -p "${SVS%/*}" && cp "$SUBJ" "$SVS" || { echo "FIXTURE BROKEN: could not stage the subject copy" >&2; exit 2; }
+drive "$SVS" "$T/control.out" control
 # The control must prove the subject RAN before any verdict is read: a harness that died prints neither line.
 if has "$T/control.out" "counted store: $T/store/counted-aaaaaaaaaaaa" && has "$T/control.out" "red-filter rc=1" && has "$T/control.out" "exit=1"; then
   ok "control: the subject ran against the stub world and exited 1 on the reds"
@@ -301,13 +303,13 @@ cell_h_nogate() { [ "$(gh_run "$1" '' green)" = '0|0|0' ]; }
 
 # ---- the seed's @consumer routing, over a variant of scripts/seed-verdict-store.sh, in the stub world $T/w (whose stub
 # census records its argv in ../census.argv and answers per name: s-ok* ok, s-red* FAIL, s-cur* not selected, else silence)
-drive_s() { # <variant> <out> <names...>
-  local v="$1" o="$2"; shift 2
+drive_s() { # <cell id> <variant> <out> <names...>
+  local id="$1" v="$2" o="$3"; shift 3
   rm -f "$T/census.argv"
-  ( cd "$T/w" && TMPDIR="$T/tmp" bash "$v" "$@" > "$o" 2>&1 < "$T/feed"; echo "exit=$?" >> "$o" )
+  ( cd "$T/w" && TMPDIR="$T/tmp" FXCELL="$id" bash "$v" "$@" > "$o" 2>&1 < "$T/feed"; echo "exit=$?" >> "$o" )
 }
 cell_s_route() { # <variant>
-  drive_s "$1" "$T/s.route.out" s-ok@consumer s-red@consumer s-cur@consumer
+  drive_s s-route "$1" "$T/s.route.out" s-ok@consumer s-red@consumer s-cur@consumer
   # s-cur, not selected, prints its own line and no rc line: a current record is never read as a fresh pass
   has "$T/s.route.out" "s-ok@consumer rc=0" && has "$T/s.route.out" "s-red@consumer rc=1" \
     && has "$T/s.route.out" "s-cur@consumer not-selected (record current; nothing ran)" && ! grep -qF "s-cur@consumer rc=" "$T/s.route.out" \
@@ -316,11 +318,11 @@ cell_s_route() { # <variant>
     && ! grep -qxF -- --dirty-ok "$T/census.argv"
 }
 cell_s_none() { # a name the census gives no verdict for is a refusal, never a pass
-  drive_s "$1" "$T/s.none.out" s-none@consumer
+  drive_s s-none "$1" "$T/s.none.out" s-none@consumer
   has "$T/s.none.out" "s-none@consumer gave no verdict" && has "$T/s.none.out" "exit=2"
 }
 cell_s_skip() { # no scripts/gate-wait.sh in the world: the skipped wait is PRINTED
-  drive_s "$1" "$T/s.skip.out" s-ok@consumer
+  drive_s s-skip "$1" "$T/s.skip.out" s-ok@consumer
   has "$T/s.skip.out" "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here"
 }
 
@@ -373,7 +375,7 @@ cell_of() { # <cell> <variant> -> 0 when the cell holds
   esac
 }
 subj_of() { # <cell> -> the subject file
-  case "$1" in b_hpred|b_moved) echo "$SUBJ_HOOK" ;; b_*|c_*) echo "$SUBJ_CENSUS" ;; g_*) echo "$SUBJ_GATEW" ;; h_*) echo "$SUBJ_SPAN" ;; s_*) echo "$T/v/control.sh" ;; p_*) echo "$SUBJ_PRED" ;; esac
+  case "$1" in b_hpred|b_moved) echo "$SUBJ_HOOK" ;; b_*|c_*) echo "$SUBJ_CENSUS" ;; g_*) echo "$SUBJ_GATEW" ;; h_*) echo "$SUBJ_SPAN" ;; s_*) echo "$SVS" ;; p_*) echo "$SUBJ_PRED" ;; esac
 }
 if cell_of b_pred "$(subj_of b_pred)"; then ok "n-b_pred holds on the unmutated subject"; else bad "n-b_pred does not hold on the unmutated subject"; fi
 if cell_of b_only "$(subj_of b_only)"; then ok "n-b_only holds on the unmutated subject"; else bad "n-b_only does not hold on the unmutated subject"; fi
