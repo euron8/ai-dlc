@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1336.0] - 2026-12-05
+
+### The distribution's own pre-push hook can be asked in process, so its fixture drives it without starting it (BL-878)
+
+- For this repository's own push gate: `.githooks/pre-push` now holds its body in one function, `pph_main`, and runs it only when started, behind the column-0 source guard. The hook behaves as before when started as a file (`bash .githooks/pre-push`, or git running it). Run as text (`bash -c "$(cat .githooks/pre-push)"`) it now refuses with exit 2; nothing in this repository runs it that way. When sourced, `pph_main` first resets the caller's shell state to a fresh bash's (the reset `vem_entry` in `scripts/validate-enforcement-map.sh` does), and it refuses with exit 2 when the file was sourced by a relative path. The body is not re-indented, so every span I66 compares is byte-identical.
+- `scripts/pregate-self-check.sh` closes `pph_main` and calls it after the prefix it cuts at the fixture-suite step. A hook with no `pph_main() {` line above that step is refused with exit 2. The second cut site, fixture `prepush-ssh-keepalive` D4 (the hook cut at its push-delete gate), closes and calls `pph_main` the same way.
+- Fixture `prepush-worktree-env-scrub`: the s1 drive and both BL-1048 pushes now call `pph_main` in process. Two new `cli` cells compare a started hook with `pph_main` in process on a refusing input (exit 1) and a passing input (exit 0): stdout, stderr and exit status. The consumer hook `core/git-hooks/pre-push` is not wrapped, so its s2 drive stays a started program. On a consumer, s1 also stays a started program.
+- The consumer hook is not edited, so a consumer's push gate is unchanged.
+
 ## [0.1335.0] - 2026-12-05
 
 ### A fixture that copies a subject before running it is now judged by the same checks as one that runs it in place (BL-1268, item 3)

@@ -261,13 +261,15 @@ for hk in "$HOOK" "$CHOOK"; do
   fi
 done
 # D4. D3's ALLOW twin, through each hook's OWN bytes: line 1 through the gate's closing `fi` (the first `fi` at column 0
-# after the PUSH_DELETE_END line), with one marker line appended. An update push and a mixed push must reach the marker;
-# the delete must not. A call site that exits on every push passes D1-D3 and fails here.
+# after the PUSH_DELETE_END line), with one marker line appended, then, for a hook whose body is the function pph_main,
+# its closing `}` and the call. An update push and a mixed push must reach the marker; the delete must not. A call site
+# that exits on every push passes D1-D3 and fails here.
 for hk in "$HOOK" "$CHOOK"; do
   tag="$(basename "$(dirname "$hk")")"; pre="$WORK/gate.$tag.sh"
   awk '{ print } $0 == "# PUSH_DELETE_END" { s = 1 } s && $0 == "fi" { f = 1; exit } END { exit (f ? 0 : 1) }' "$hk" > "$pre" \
     || broken "D4: no column-0 \`fi\` after PUSH_DELETE_END in $hk, so the gate cannot be cut out"
   printf 'echo PAST-THE-GATE\n' >> "$pre"
+  if grep -qx 'pph_main() {' "$pre"; then printf '}\npph_main "$@"\n' >> "$pre"; fi
   d4=""
   for ln in "refs/heads/x $H40 refs/heads/x $Z40" "(delete) $Z40 refs/heads/y $H40
 refs/heads/x $H40 refs/heads/x $H40" "(delete) $Z40 refs/heads/y $H40"; do
