@@ -20635,3 +20635,50 @@ Owners: A `ai-dlc-f9`, B `ai-dlc-bc`, C `ai-dlc-3b`, D `ai-dlc-6a`, E `ai-dlc-88
   - BL-1270: every owed item is discharged at batch 280 (clean reading taken; classes 2, 4 and 5 ruled printed), but the done condition 'reads clean on the landed trees' is NOT met: F as landed reads rc 1 with 37 class-5 UNEXPECTED lines from the arm W fold, which the batch-280 ruling keeps printed. Whether that ruling satisfies the done condition was put to the operator at batch 280's close.
   - RULE29 is no longer PENDING: graph pulled 0.1325.0 and archived it.
 
+**BATCH 281 — CLOSED.** Lead `ai-dlc-d0`, started by the operator's one-liner with the scope line "ONLY graph upstream push candidate(s)". The opening sweep on `ab334d0ab` read worklist 0, live 3, unfiled 3: RULE-B (left to graph by action 1r) and two sprint 325 filings. A third sprint 325 id, `PC-S325-HANDOFF-STEP-3-FOREGROUND-600000-REFUSED-AT-STEERING-BUDGET`, sat on graph's `chore/claude-md-landing-surface` and was already shipped in 0.1322.0 and archived on graph's carry-over branch, so it was not work. The operator reported a third filing mid-batch (`PC-S325-STRATEGY-ROWS-LETTER-OVERCOLLECTION`, uncommitted in graph's working-tree ledger); a mid-batch re-sweep confirmed it was the only new id.
+
+2 merges (`git log --first-parent --format='%h %s' ab334d0ab..c78977f90`), plus this close's records commit. Each landing was verified by tree against the previous main tree as a DIFF control. The gate's rc was 0 each time, and every changed fixture was read by name in the gate output against an impossible name. The remote ref was checked before each PR. Each PC id is named by exactly one commit on `origin/main` (impossible id 0), and the trailer count is 1 each.
+- **Lead rulings:**
+  - **FENCE scope:** same-class fence blindness in four other story scanners (Check 21's reader, Check 31's segmenter, the Kind check, gate3 checks 4 and 7) was folded into FENCE, because the PC's own filing claims the class and names Check 21.
+  - **Unclosed fences** are refused at every site, naming the opener line. Cost: 1 graph story (s142), in a sprint every version already refuses.
+  - **Callers:** every caller of the five scanners was driven by a run. The two that read the refusal as empty were fixed at the producer, and one step line that sent the repair to the wrong file was corrected.
+  - **LETTER** was not pushed alone. On its own it dropped a real `(c)` when a fenced example opened `(a)`/`(b)`, so FENCE and LETTER shipped as one release.
+- **What the batch delivered, in plain words (version = PR -> merge sha):**
+  - 0.1329.0 = #1764 -> `33c1f7a00` (HELD, ai-dlc-db). A consumer sprint in a planning phase before `implementation.md` no longer fails `validate-held-stories.sh` on its `ready-for-dev` stories; hold checks are unchanged. The snapshot reader is fence-aware, and an unclosed fence is exit 2 (BL-1297, `PC-S325-HELD-STORIES-PHASE-MISMATCH`).
+  - 0.1330.0 = #1765 -> `c78977f90` (FENCE, ai-dlc-d2, with LETTER, ai-dlc-5c). A `#`/`##` line inside a fenced block of a story no longer hides acceptance criteria, strategy rows or Dev Agent Record fields from any story check (`strategy-rows.sh`, Check 21 and arm (q), Check 31, the Kind check, gate3 checks 4 and 7). All 14 copies of the fence rule are bound by `finding-grammar-binding` BB3 (BL-1298, `PC-S325-STRATEGY-ROWS-FENCE-TRUNCATION`).
+    - An AC is lettered from its own list items, never from letters it cites from another AC, and never from a fenced line (BL-1299, `PC-S325-STRATEGY-ROWS-LETTER-OVERCOLLECTION`).
+    - Graph census, old against new on the shipping scripts: of 1222 stories, 149 are accepted by both versions, and over those no owned row is lost. s325 story 1.2 goes 1 -> 14 rows at graph `e7f68d4cb`. s320 story-2-1 AC4 drops two citation rows.
+    - J3 rows for five fixtures were set by the lead from the combined-tree pregate.
+- **Graph during the batch:** graph pulled 0.1328.0 onto its sprint branch before the batch opened. Its porcelain moved 22 -> 30, all under `_bmad-output/` (0 outside). The one path under `_bmad-output/ai-dlc-update/` is the ledger, whose only heading change is graph's own LETTER filing (uncommitted during the batch, since committed by graph in `f5e515909`); none is a path this program writes.
+- **Owners:** HELD ai-dlc-db, FENCE+LETTER ai-dlc-d2, LETTER built by ai-dlc-5c; all three are CLOSABLE. ai-dlc-e9 was unassigned (scope exhausted).
+  - Kept local branches, unpushed, superseded intermediates: `281-HELD`, `281-FENCE` (core identical to main), 12 `worktree-agent-*` hand branches of ai-dlc-d2, `281-integ-letter` (never pushed).
+  - Remote branches `281-integ-held`, `281-integ-comb`, `281-close` and `281-close2` are deleted by exact name after this record's merge; the lead's worktrees `wt-held`, `wt-letter`, `wt-comb`, `wt-close`, `wt-close2` are removed without `--force`.
+- **Standing rulings added:** none.
+- **Lead deviations:**
+  - LETTER was first collected as 0.1330.0 alone. The advisor call before its push found the fenced-example regression, so the plan was reversed before any push; `281-integ-letter` never reached origin.
+  - `handoff-common.md` (`/private/tmp/claude-501/s/148099536089/scratchpad/b281/handoff/`) went stale after that reversal and was read stale at roll call 2. It was rewritten at roll call 2.
+- **NOTEs:**
+  - Two older fence grammars, at `validate-gate3-tables.sh:120` and four DAR/smoke readers in `validate-handoff-evidence.sh`, read stories differently from the FINDING GRAMMAR copy.
+  - A CRLF story with a fence is now refused, because the copied closer never matches; graph has 0 CRLF stories.
+  - LETTER's residues are recorded in BL-1299 and the CHANGELOG, with `--letters` as the route.
+  - The BL-1299 archive entry ends with extra blank lines.
+- **NET:** over `ab334d0ab..c78977f90`, filed 3 (BL-1297, BL-1298, BL-1299), closed 3 (the same), NET 0. All three are consumer candidates filed and shipped inside the batch, and the operator's scope line excluded backlog work. Live 31 -> 31, archive 1226 -> 1229 (`grep -cE '^## BL-[0-9]+'` at both shas). Must-miss `BL-9999999` reads 0 at both.
+- **Action 5:** 0 live `verify: sh` receipts at both ends (the one grep hit is the receipts legend), so there is no incidental close.
+- **Derive block, re-run at 6b from `94f156121` after graph committed LETTER (graph `f5e515909`, 2026-12-04 12:43 -0500, on the carry-over branch):**
+  - `docs/backlog.md` 31, `docs/backlog.archive.md` 1229. Receipt histogram: 31 HAND-REVIEW.
+  - Qualifying refs 27. Filings ahead of main 3 (HELD, FENCE, LETTER). Uncommitted filings 0.
+  - Live ledger 4, archived 485, TERMINAL 313. Cited 3 (HELD, FENCE, LETTER); unfiled 1 (RULE-B, left to graph by action 1r).
+  - Discharged 3 (HELD, FENCE, LETTER). In flight 0. Untouched 1 (RULE-B).
+  - Worklist 0 (control: 506 archive lines cite a PC id).
+  - Delivery gap: HELD 0.1329.0, FENCE 0.1330.0, LETTER 0.1330.0, RULE-B UNNAMED; both impossible controls UNNAMED.
+  - Action 1r closer check: graph's installed `ledger-reverify.sh` (0.1328.0, run from a `file://` clone of the carry-over branch with origin removed, base `ab334d0ab`, theirs `c78977f90`) emits `NAMED-UPSTREAM` with the full slug for HELD (commit `33c1f7a00`) and FENCE (`c78977f90`). With graph's then-uncommitted ledger copied into a second clone, it also emits one for LETTER (`c78977f90`); graph has since committed that filing. Rows 11, exit 0; impossible slug 0 rows; RULE-B reads `NAMED-UPSTREAM-AMBIGUOUS PC-S324`. Control theirs = base: neither shipped slug appears, and the outputs differ. Parked as discharged upstream, awaiting graph's close by annotation; no closer defect.
+  - Controls: assertion 0; floor 1, live 4; main ledger headings 52, main live ids 3; presence controls 1 each (7); impossible 0.
+- **Action 7:** graph's sprint branch stamps 0.1328.0 / `ab334d0a` on all four fields; `main` stamps 0.1311.0 / `fe7ca65a`. 2 releases behind (0.1329.0-0.1330.0), not wide. Engines changed `ab334d0a..origin/main` under `core/skills/ai-dlc-update/`: 0 (control: `-- core/` lists 29). Bootstrapping in range: no. Mode-only rows 0. PENDING 3 (HELD, FENCE, LETTER).
+- **Action 7a:** no engine under `core/skills/ai-dlc-update/` changed in range, so there is no differential to run. BANK IT; no runbook.
+- **Owed, as facts** (`sprint 325 closed` read 0 at batch 281's opening and close, controls 324 = 1, 999 = 0; each entry's latest paragraph is the authority):
+  - Batch 280's owed list carries forward unchanged (this batch's scope excluded backlog work). From batch 280's record, now in the archive:
+    - Batch 279's owed list, minus BL-1288, BL-1289, BL-1290 and BL-1296 (closed); see batch 279's record in the archive.
+    - BL-1293 items 2 and 4, buildable.
+    - BL-716: the s325 reading, plus items 4 and 5.
+    - BL-1270: its done condition is not met. F as landed reads rc 1, with 37 class-5 UNEXPECTED lines kept printed by the batch-280 ruling. Whether that ruling satisfies the done condition was put to the operator at batch 280's close, and the question is still open.
+

@@ -4005,3 +4005,56 @@ Provenance: batch 277 close, lead ai-dlc-07; diagnosis by ai-dlc-27 (reserve); i
 verify: manual
 
 
+## BL-1302 — the review part key has no single grammar across the partitioner, the dispatch guard and the guard's mark scanner
+
+**DEFECT.** Filed 2026-12-05 (batch 282). OPEN. Owner: `core/scripts/partition-review-diff.sh`, `core/hooks/ai-dlc-dispatch-guard.sh`.
+
+Goal: a part key has one grammar. One done condition: the partitioner emits a key in that grammar, the dispatch guard and its mark scanner read it identically (an exact join, no substring match), and a fixture arm covers each item below.
+
+Defect (each line read on `909685e7c`):
+
+- The partitioner builds a key in three ways (`core/scripts/partition-review-diff.sh:628-633`): a directory prefix ending `/`, a level label (`*` for root files, `<dir>/*` otherwise), or a file's whole path once its level is split into leaves (`:661` sets `LEAF`, `:629` returns the path). A part line joins its group keys with `,` (`:688`). Nothing in the key's text separates these forms.
+- The guard joins a brief's key to a plan's map line by comma-token substring (`core/hooks/ai-dlc-dispatch-guard.sh:1662`, `case ",$grp," in *",$s_k,"*)`), and the comment at `:1659-1660` accepts any one key of a packed part.
+- The guard's mark scanner (`dg_mark_scan`, `:1820-1880`) ends a `--mark` invocation's text at the first `. [A-Z]` (`:1858`).
+
+Work list:
+
+1. The guard's key join is a substring match, so it does not bind the brief's key to its part. At the same ordinal and part count (`:1661`, `:1696`), a brief keyed `z.txt` matches the part `my dir/y,z.txt`. Since 0.1331.0, `render-brief.sh` admits `,` in a key and carries the whole key byte for byte, so a multi-token brief `a/,b/` also matches the part `a/,b/,c/`. The single-token form was already reachable before 0.1331.0. A part reviewer takes its files from its ordinal's map line (`core/team-roles/code-reviewer.md:201-202`), not from the key, so no file goes unreviewed. The defect is that the field has three grammars: the template's one `<group>` (`core/skills/ai-dlc/steps/implementation.md:403`), the guard's "one key or the whole list", and the renderer's whole key. A brief whose key names only some of its part's groups passes the guard.
+2. The mark scanner's `. [A-Z]` cut (`:1858`) truncates a key that contains `. ` followed by a capital letter. Since 0.1331.0 a non-review shard key may carry a blank and `.`, and that key is the shard word on the `--mark` line (`core/scripts/render-brief.sh:186`). Once the cut drops the `findings=<n>` field, the scan finds no well-formed invocation. If the truncated last word reads `<word>=`, the brief is denied (`:1866-1871`). Otherwise the row gets no `mark: rendered` and no `mark_file`, so the remediator predicate at `:2086` never matches. The brief named `:1854` and `:1867`. The cut is at `:1858`: `:1854` cuts at the next invocation, and `:1867` is the deny.
+3. A real file named `*` collides with the level label `*`. When the root level is split into leaves (`:661`), the file `*` gets the key `*` (`:629`), the same string `:632` gives the root-files label. `<dir>/*` has the same collision for a file named `*` under `<dir>`. A leaf whose file name contains `,` is joined with `,` at `:688`, which produces the ambiguous key in item 1's first example.
+4. Fixture arm for each of items 1 to 3, run against the shipping partitioner, renderer and guard.
+
+Step: n/a
+
+Related: BL-1300 (0.1331.0, the renderer half; partitioner and guard unchanged there).
+
+Provenance: batch 282 (lead ai-dlc-70), found by ai-dlc-9a's release WILDCARD (0.1331.0, BL-1300) contract and tip review; filed by operator decision at batch 282 (one entry for the three).
+
+verify: manual
+
+
+## BL-1303 — the retro sprint-close push decides on the hook's last output line, which the harness truncates
+
+**DEFECT.** Filed 2026-12-05 (batch 282). OPEN. Owner: `core/skills/ai-dlc/steps/retro.md`.
+
+Goal: the retro step's sprint-close pushes branch on the pre-push hook's refusal record, never on its output text, and never tell the session to touch the pause flag by hand. One done condition: both retro pushes read the record the way `handoff-run.sh blocked` does, and a fixture arm covers it.
+
+Defect (read on `909685e7c`): step 6b (`core/skills/ai-dlc/steps/retro.md:1094-1098`) re-pushes when the push output ends `pre-push: REFUSED.`, treats `pre-push: BLOCKED.` as BLOCKED, and on BLOCKED tells the lead to `touch _bmad-output/pipeline-paused.flag` and stop. The close push in `finish` (`:1264-1270`, `git push origin main` run in the background) re-runs `finish` when its output ends `pre-push: REFUSED.`. Both branches key on output text. A lead's foreground tool result keeps the head of the hook's output and drops its verdict line (`3e9405486:core/git-hooks/pre-push:4278-4279`), so step 6b cannot see the line it keys on. Whether the background push's output file keeps that line has not been measured.
+
+The record (0.1332.0, BL-1301, merged as `3e9405486`): the consumer pre-push hook's EXIT trap (`3e9405486:core/git-hooks/pre-push:4276-4314`) appends `<epoch> GREEN|BLOCKED|REFUSED <HEAD sha>` to `<git common dir>/ai-dlc-prepush-refusals`. The kind comes from the exit code (0 GREEN, 2 REFUSED, anything else BLOCKED), and the file keeps the newest 20 lines. Exits before the trap is set at `:4314` write no line. `handoff-run.sh blocked` (`3e9405486:core/scripts/handoff-run.sh:24-30`, dispatched at `:244`) reads the record through `ai-dlc-prepush-refusal.sh`. It pauses when HEAD's newest line is BLOCKED or its newest two are REFUSED. On one REFUSED it says to push once more, and on a newest GREEN or no line for HEAD it refuses.
+
+Work list:
+
+1. Step 6b: after a non-zero push, run the record reader (`handoff-run.sh blocked`, or a retro form of it) in place of reading the output's last line, and drop the hand `touch` of the pause flag.
+2. The `finish` close push: key its re-run and its stop on the same record, for HEAD on `main`.
+3. Fixture arm: a refused retro push whose captured output lacks the verdict line still pauses, or re-pushes once, from the record alone.
+
+Step: retro
+
+Related: BL-1301 (0.1332.0, the record and the handoff reader).
+
+Provenance: batch 282, found by ai-dlc-16 while building BLOCKED (BL-1301); filed by the lead applying the operator's batch-282 filing decision.
+
+verify: manual
+
+
