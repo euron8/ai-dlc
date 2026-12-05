@@ -10,3 +10,5 @@ core/scripts/core-paths.sh
 core/scripts/hermetic-run.sh
 core/fixtures/lib/hook-drive.sh
 core/fixtures/lib/report.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh

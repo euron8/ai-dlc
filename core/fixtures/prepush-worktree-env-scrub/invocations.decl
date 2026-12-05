@@ -1,6 +1,9 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 # Re-measured for the stub scripts/install.sh (the distribution hook's consumer-layout build in the world, the drive at a
 # push's depth 0): one counted run through scripts/seed-verdict-store.sh, real store, AI_DLC_FIXTURE_JOBS=9, 49.
-16 *
-4 .githooks/pre-push
+# Re-measured for the in-process conversion (BL-878): one counted run through scripts/seed-verdict-store.sh. The hook
+# rows are 2 cli starts plus the s2 start, and 5 in-process passes (s1, the two BL-1048 pushes, the two cli twins).
+15 *
+3 .githooks/pre-push
 0 core/git-hooks/pre-push
+5 inproc:.githooks/pre-push

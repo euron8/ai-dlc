@@ -8,10 +8,11 @@
 # the gate on an above-pool step it never ran. So the list is DERIVED, not written.
 #
 #   a. the hook's own prefix: `.githooks/pre-push` of $ROOT from line 1 up to, NOT including, the single
-#      `step "fixture suite` line, with `exit $fail` appended, run as `bash <prefix> </dev/null` from $ROOT.
+#      `step "fixture suite` line, with `exit $fail`, `}` and `pph_main "$@"` appended (the hook's body is the
+#      function pph_main), run as `bash <prefix> </dev/null` from $ROOT.
 #      Every above-pool step, its flags and its wrapper functions are the hook's own bytes, so "a step in the
 #      hook that the self-check does not run" is unconstructible. Guards, each a refusal (exit 2): the hook
-#      carries no NUL byte; the cut marker occurs exactly once; the prefix passes `bash -n`; it declares >= 1 `step` call; the PASS/FAIL
+#      carries no NUL byte; the cut marker occurs exactly once; exactly one `pph_main() {` line sits above the cut; the prefix passes `bash -n`; it declares >= 1 `step` call; the PASS/FAIL
 #      verdicts printed equal the `step` calls declared (a run that stopped early is not a pass of the steps
 #      it never reached). The prefix's top-level code (function definitions, and `ssh_keepalive_warn` with no
 #      arguments, which returns at once) writes nothing into the tree.
@@ -338,8 +339,15 @@ tr -d '\000' < "$HOOK" | cmp -s - "$HOOK" \
 nm="$(grep -c '^step "fixture suite' "$HOOK")" || nm=0
 [ "$nm" -eq 1 ] || { printf 'pregate-self-check: the fixture-suite step marker occurs %s times in %s, expected exactly 1\n' "$nm" "$HOOK" >&2; exit 2; }
 cut="$(grep -n '^step "fixture suite' "$HOOK" | cut -d: -f1)"
+# The hook's body is the function pph_main, opened on its own column-0 line above the cut: the prefix closes it and calls
+# it. A hook with no such line, or with it at or below the cut, is refused.
+ne="$(grep -n '^pph_main() {$' "$HOOK" | cut -d: -f1)" || ne=""
+case "$ne" in
+  ''|*[!0-9]*) printf 'pregate-self-check: %s carries %s `pph_main() {` lines, expected exactly 1, so the prefix cannot be closed\n' "$HOOK" "$(grep -c '^pph_main() {$' "$HOOK")" >&2; exit 2 ;;
+esac
+[ "$ne" -lt "$cut" ] || { printf 'pregate-self-check: the `pph_main() {` line of %s (line %s) is not above the fixture-suite step (line %s)\n' "$HOOK" "$ne" "$cut" >&2; exit 2; }
 head -n "$((cut - 1))" "$HOOK" > "$W/prefix.sh"
-printf '\nexit $fail\n' >> "$W/prefix.sh"
+printf '\nexit $fail\n}\npph_main "$@"\n' >> "$W/prefix.sh"
 bash -n "$W/prefix.sh" 2> "$W/prefix.err" || { printf 'pregate-self-check: the extracted hook prefix does not parse: %s\n' "$(head -1 "$W/prefix.err")" >&2; exit 2; }
 ns="$(grep -cE '^[[:space:]]*step "' "$W/prefix.sh")" || ns=0
 [ "$ns" -ge 1 ] || { printf 'pregate-self-check: no step calls above the fixture suite in %s\n' "$HOOK" >&2; exit 2; }

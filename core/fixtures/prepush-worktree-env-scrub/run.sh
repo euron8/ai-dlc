@@ -27,7 +27,8 @@
 # the dispatch — and textual line order is not execution order in a file that
 # defines functions at the top and invokes them at the bottom.
 #
-# WHAT IT DRIVES. The shipping hook itself, run end to end, in a sandbox that is a
+# WHAT IT DRIVES. The shipping hook itself, as pph_main in process for the distribution hook and as a started program
+# for the consumer hook (see below), in a sandbox that is a
 # real repository with a real linked worktree, with GIT_DIR exported the way git
 # exports it. Nothing here re-implements the hook.
 #
@@ -95,8 +96,29 @@ if [ -f "$SUBJ_PATH_1" ] && [ ! -f "$SUBJ_PATH_2" ]; then
   SUBJ_LABEL_1=".githooks/pre-push (installed consumer hook)"
 fi
 
+# THE DISTRIBUTION HOOK IS ASKED IN PROCESS (BL-878). `.githooks/pre-push` carries its body as pph_main and runs it only
+# when started, so the s1 drive, both BL-1048 pushes and the cli twins call `pph_main` through lib/inproc.sh's
+# inproc_run, which sources the hook inside its own subshell on each run. It is never sourced at file level: a source
+# here would be read by name as one of `core/git-hooks/pre-push`, which shares the basename and is unwrapped. Both wrap
+# halves are checked first. On a consumer, `.githooks/pre-push` is the consumer hook, which predates the in-process
+# wrap, so s1 there stays the end-to-end start. In the distribution a hook missing either half is FIXTURE BROKEN.
+PPH_INPROC=0
+PPH_HOOK=""
+if [ -f "$SUBJ_PATH_1" ]; then
+  PPH_HOOK="$(cd "$(dirname "$SUBJ_PATH_1")" && pwd -P)/pre-push"
+  if grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PPH_HOOK" \
+    && grep -qxF 'pph_main() {' "$PPH_HOOK"; then
+    . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+    PPH_INPROC=1
+  elif [ -f "$SUBJ_PATH_2" ]; then
+    broken "$PPH_HOOK lacks the pph_main() { line or the column-0 source guard, so it cannot be asked in process"
+  else
+    printf '  ..    %s predates the in-process wrap: s1 is driven end to end\n' "$SUBJ_LABEL_1"
+  fi
+fi
+
 # ------------------------------------------------------------------ the harness --
-# seed_and_drive <tag> <hook-source> <fixture-dir> <variant>
+# seed_and_drive <tag> <hook-source> <fixture-dir> <variant> <route inproc|e2e>
 #
 # Builds a repository with a LINKED WORKTREE, plants the hook copy and one probe
 # fixture in that worktree, and runs the hook from inside it with GIT_DIR exported
@@ -109,7 +131,7 @@ fi
 #   probe.ran     present iff the probe fixture was actually dispatched
 #   probe.gitdir  what the dispatched worker saw in GIT_DIR
 seed_and_drive() {
-  local tag="$1" hooksrc="$2" fxdir="$3" variant="$4"
+  local tag="$1" hooksrc="$2" fxdir="$3" variant="$4" route="$5"
   local sb="$WORK/$tag" gd hookfile
 
   mkdir -p "$sb" || return 1
@@ -162,8 +184,15 @@ EOF
   # The world's own verdict store: a consumer-layout pass the drive records lands here, never in the caller's store.
   # The drive is a PUSH, so it runs at a push's pool depth 0 whatever depth this fixture runs at (plain, or in the
   # gate's pool at depth 1): one world, one verdict and one invocation count either way.
-  ( cd "$sb/wt" && env -u PREPUSH_POOL_DEPTH FXCELL="e2e-$tag" GIT_DIR="$gd" AI_DLC_FIXTURE_NO_SKIP=1 AI_DLC_READSET_LIVE_TRACE=0 AI_DLC_VERDICT_STORE="$sb/vs" \
-      bash "$hookfile" ) </dev/null > "$sb/hook.log" 2>&1
+  # Route `inproc` asks the loaded hook in a subshell with the same working directory, environment and stdin.
+  if [ "$route" = inproc ]; then
+    ( cd "$sb/wt" && unset PREPUSH_POOL_DEPTH \
+      && export GIT_DIR="$gd" AI_DLC_FIXTURE_NO_SKIP=1 AI_DLC_READSET_LIVE_TRACE=0 AI_DLC_VERDICT_STORE="$sb/vs" \
+      && inproc_run "$PPH_HOOK" pph_main ) </dev/null > "$sb/hook.log" 2>&1
+  else
+    ( cd "$sb/wt" && env -u PREPUSH_POOL_DEPTH FXCELL="e2e-$tag" GIT_DIR="$gd" AI_DLC_FIXTURE_NO_SKIP=1 AI_DLC_READSET_LIVE_TRACE=0 AI_DLC_VERDICT_STORE="$sb/vs" \
+        bash "$hookfile" ) </dev/null > "$sb/hook.log" 2>&1
+  fi
   printf '%s\n' "$?" > "$sb/hook.rc"
 
   git --git-dir="$gd" rev-parse HEAD > "$sb/head.after" 2>/dev/null || : > "$sb/head.after"
@@ -190,8 +219,8 @@ probe_ran() { [ -f "$WORK/$1/probe.ran" ]; }
 exercised=0
 resolved_paths=""
 
-run_subject() { # run_subject <slug> <hook-source> <fixture-dir> <label>
-  local slug="$1" hooksrc="$2" fxdir="$3" label="$4"
+run_subject() { # run_subject <slug> <hook-source> <fixture-dir> <label> <route inproc|e2e>
+  local slug="$1" hooksrc="$2" fxdir="$3" label="$4" route="$5"
 
   case "$hooksrc" in
     /*) ;;
@@ -211,7 +240,8 @@ run_subject() { # run_subject <slug> <hook-source> <fixture-dir> <label>
   esac
   resolved_paths="$resolved_paths|$hooksrc|"
 
-  seed_and_drive "$slug-pristine" "$hooksrc" "$fxdir" pristine \
+  printf '  ..    %s: driven %s\n' "$label" "$([ "$route" = inproc ] && echo 'in process (pph_main)' || echo 'end to end (a started process)')"
+  seed_and_drive "$slug-pristine" "$hooksrc" "$fxdir" pristine "$route" \
     || broken "$label: could not seed or drive the shipped hook"
 
   # THE CONTROL, AND IT COMES FIRST. The pristine arm below is absence-shaped: it
@@ -263,7 +293,7 @@ if [ -f "$SUBJ_PATH_2" ]; then CONSUMER_SLUG=s2; else CONSUMER_SLUG=s1; fi
 if [ -f "$SUBJ_PATH_1" ]; then
   echo "HERMETIC-CONSUMED .githooks/pre-push"
   run_subject s1 "$(cd "$(dirname "$SUBJ_PATH_1")" && pwd -P)/$(basename "$SUBJ_PATH_1")" \
-    "$SUBJ_FXDIR_1" "$SUBJ_LABEL_1"
+    "$SUBJ_FXDIR_1" "$SUBJ_LABEL_1" "$([ "$PPH_INPROC" = 1 ] && echo inproc || echo e2e)"
 else
   printf '  ..    %s absent in this layout — not exercised\n' "$SUBJ_LABEL_1"
 fi
@@ -271,7 +301,7 @@ fi
 if [ -f "$SUBJ_PATH_2" ]; then
   echo "HERMETIC-CONSUMED core/git-hooks/pre-push"
   run_subject s2 "$(cd "$(dirname "$SUBJ_PATH_2")" && pwd -P)/$(basename "$SUBJ_PATH_2")" \
-    "$SUBJ_FXDIR_2" "$SUBJ_LABEL_2"
+    "$SUBJ_FXDIR_2" "$SUBJ_LABEL_2" e2e
 else
   printf '  ..    %s absent in this layout — not exercised\n' "$SUBJ_LABEL_2"
 fi
@@ -314,10 +344,17 @@ rcpt_drive() { # <tag> <hook-source> <pristine>
   rcpt_push "$1" 2
   return 0
 }
+# hook_drive_inproc: hook_drive's own scrub, working directory, stdin and output, with its one `bash <hook> <args>`
+# answered by the loaded hook in process. A `bash` function in this subshell takes that call; inproc_run removes it
+# again, so the hook's own `bash` calls reach the real program.
+hook_drive_inproc() { # same arguments as hook_drive; the hook path is replaced by the loaded hook
+  ( bash() { shift; inproc_run "$PPH_HOOK" pph_main "$@"; }
+    hook_drive "$@" )
+}
 rcpt_push() { # <tag> <n>: one push of the world; log in <tag>/log.<n>, exit in <tag>/rc.<n>
   local w="$WORK/$1/w"
   ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE
-    hook_drive "$w" "$WORK/$1/log.$2" FXCELL="e2e-$1-$2" PREPUSH_POOL_DEPTH=1 AI_DLC_PRESUITE_SKIP=1 AI_DLC_VERDICT_STORE="$w.vs" ) > "$WORK/$1/rc.$2"
+    hook_drive_inproc "$w" "$WORK/$1/log.$2" PREPUSH_POOL_DEPTH=1 AI_DLC_PRESUITE_SKIP=1 AI_DLC_VERDICT_STORE="$w.vs" ) > "$WORK/$1/rc.$2"
 }
 rcpt_red() { # <cell> <tag>: 0 RED, 1 GREEN
   local t="$WORK/$2"
@@ -346,6 +383,59 @@ if [ -f "$SUBJ_PATH_1" ] && [ -f "$SUBJ_PATH_2" ]; then
   else ok "BL-1048 skip: the re-push with the red fixed skipped aaa-rec on the pass the red push recorded"; fi
 else
   printf '  ..    BL-1048 receipt: not the distribution layout -- not exercised\n'
+fi
+
+# ------------------------------------------- the CLI against pph_main (BL-878) --
+# Each distinct outcome of a start of .githooks/pre-push is asked twice, once as a started process (FXCELL=cli-<id>)
+# and once as pph_main in process, both through hook_drive with the same arguments and stdin, each in its own copy of
+# ONE world taken at the same path: a repository with one commit.
+#   cli-refuse  `origin <url>` and one ref whose local sha names no tree: the pregate gate refuses (exit 1, REFUSED)
+#   cli-pass    `origin <url>` and one delete ref: no step runs (exit 0, the delete line printed)
+# Both outcomes are decided before any step, the pool or the gate-held marker, so stdout, stderr and the exit status
+# are compared byte for byte, with no normalization.
+eq_side() { # <cell> <route c|i> <stdin file> [hook args...]: one side, in a fresh copy of the world at $WORK/eq/w
+  local cell="$1" r="$2" w="$WORK/eq/w" o="$WORK/eq/$1.$2"
+  EQ_IN="$3"; EQ_ERR="$o.err"; shift 3
+  cp -R "$WORK/eq/w0" "$w" || return 1
+  ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE
+    if [ "$r" = c ]; then
+      bash() { command bash "$@" < "$EQ_IN" 2> "$EQ_ERR"; }
+      hook_drive --hook "$PPH_HOOK" "$w" "$o.out" FXCELL="$cell" -- "$@"
+    else
+      bash() { shift; inproc_run "$PPH_HOOK" pph_main "$@" < "$EQ_IN" 2> "$EQ_ERR"; }
+      hook_drive "$w" "$o.out" -- "$@"
+    fi ) > "$o.rc"
+  mv "$w" "$o.w" || return 1
+  [ ! -e "$w.vs" ] || mv "$w.vs" "$o.vs" || return 1
+}
+eq_cell() { # <cell> <want rc> <positive line (fixed string)> <stdin file> [hook args...]
+  local cell="$1" want="$2" pos="$3" in="$4" s
+  shift 4
+  eq_side "$cell" c "$in" "$@" && eq_side "$cell" i "$in" "$@" || broken "$cell: could not copy or drive the world"
+  for s in c i; do
+    [ "$(cat "$WORK/eq/$cell.$s.rc")" = "$want" ] && grep -qxF "$pos" "$WORK/eq/$cell.$s.out" \
+      || broken "$cell: the $s side exited $(cat "$WORK/eq/$cell.$s.rc") (want $want) or printed no '$pos'. Output: $WORK/eq/$cell.$s.out"
+  done
+  if cmp -s "$WORK/eq/$cell.c.rc" "$WORK/eq/$cell.i.rc" && cmp -s "$WORK/eq/$cell.c.out" "$WORK/eq/$cell.i.out" \
+    && cmp -s "$WORK/eq/$cell.c.err" "$WORK/eq/$cell.i.err"; then
+    ok "$cell: the started hook and pph_main in process agree on exit $want, stdout ($(grep -c . < "$WORK/eq/$cell.c.out") lines) and stderr ($(grep -c . < "$WORK/eq/$cell.c.err") lines)"
+  else
+    bad "$cell: the started hook and pph_main in process disagree: $(diff "$WORK/eq/$cell.c.out" "$WORK/eq/$cell.i.out" | head -3 | tr '\n' ' ') $(diff "$WORK/eq/$cell.c.err" "$WORK/eq/$cell.i.err" | head -3 | tr '\n' ' ')"
+  fi
+}
+if [ -f "$SUBJ_PATH_1" ] && [ -f "$SUBJ_PATH_2" ]; then
+  eqw="$WORK/eq/w0"
+  mkdir -p "$eqw" && printf 'x\n' > "$eqw/f" || broken "eq: could not build the world"
+  ( cd "$eqw" && git init -q . && git add -A && git -c user.email=f@x -c user.name=f -c commit.gpgsign=false commit -qm seed ) \
+    > /dev/null 2>&1 || broken "eq: could not seed the world"
+  printf 'refs/heads/x %s refs/heads/x %040d\n' 1111111111111111111111111111111111111111 0 > "$WORK/eq/in.refuse"
+  printf 'refs/heads/gone %040d refs/heads/gone %s\n' 0 "$(git -C "$eqw" rev-parse HEAD)" > "$WORK/eq/in.delete"
+  eq_cell cli-refuse 1 "pre-push: REFUSED. refs/heads/x (1111111111111111111111111111111111111111) delivers a tree that is not this work tree's HEAD tree; push from a clean worktree detached at that sha." \
+    "$WORK/eq/in.refuse" origin "file://$eqw"
+  eq_cell cli-pass 0 'pre-push: every ref in this push is a delete (all-zero local sha): no tree is delivered, so no step runs.' \
+    "$WORK/eq/in.delete" origin "file://$eqw"
+else
+  printf '  ..    CLI equivalence: not the distribution layout -- not exercised\n'
 fi
 
 # A fixture that reached neither subject has established nothing, and the green line

@@ -27,6 +27,40 @@
 # unmapped fixtures (readset_live_trace); default on. A fixture that drives a copy of this hook
 # sets it to 0 on that drive.
 
+pph_main() {
+# SOURCED, NOT STARTED: when a caller sources this file and calls pph_main, the caller's shell state is reset to a
+# fresh bash's first, as vem_entry does in scripts/validate-enforcement-map.sh, and a relative BASH_SOURCE[0] is
+# refused with 2. A process start skips this block.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  set +e +o pipefail +x +v +a +f +C +E +T
+  trap - ERR DEBUG RETURN
+  shopt -u nullglob failglob nocaseglob nocasematch dotglob extglob expand_aliases
+  IFS=$' \t\n'
+  pph_ls="$(compgen -e; echo :v:; compgen -v; echo :f:; declare -F)"
+  pph_x=' ' pph_m=e pph_p=
+  for pph_n in $pph_ls; do
+    case "$pph_m:$pph_n" in
+      ?:\:v:) pph_m=v ;;
+      ?:\:f:) pph_m=f ;;
+      e:*) pph_x="$pph_x$pph_n " ;;
+      v:pph_ls|v:pph_x|v:pph_m|v:pph_n|v:pph_p) : ;;
+      v:BASH|v:BASH_*|v:COMP_WORDBREAKS|v:DIRSTACK|v:EUID|v:FUNCNAME|v:GROUPS|v:HISTCMD|v:HOSTNAME) : ;;
+      v:HOSTTYPE|v:IFS|v:LINENO|v:MACHTYPE|v:OPTERR|v:OPTIND|v:OSTYPE|v:PATH|v:PIPESTATUS|v:PPID) : ;;
+      v:PS4|v:PWD|v:RANDOM|v:SECONDS|v:SHELL|v:SHELLOPTS|v:SHLVL|v:TERM|v:UID|v:_) : ;;
+      v:*) case "$pph_x" in *" $pph_n "*) : ;; *) while declare -p "$pph_n" > /dev/null 2>&1 && unset -v "$pph_n" 2>/dev/null; do :; done ;; esac ;;
+      f:pph_main) : ;;
+      f:*) [ "$pph_p" != -f ] || unset -f "$pph_n" ;;
+    esac
+    pph_p="$pph_n"
+  done
+  unset pph_ls pph_x pph_m pph_n pph_p
+  OPTIND=1
+  hash -r
+  case "${BASH_SOURCE[0]}" in
+    /*) : ;;
+    *) echo "pre-push: pph_main needs this file sourced by an absolute path, not '${BASH_SOURCE[0]}'." >&2; return 2 ;;
+  esac
+fi
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -4907,3 +4941,7 @@ if [ "$SUITE_SKIPPED" -ne 0 ]; then
 fi
 # SUITE_BANNER_END
 printf '\npre-push: all gates green%s.\n\n' "$pending_note"
+}
+# Sourced, this file only defines pph_main; started as a program, it runs it.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+pph_main "$@"
