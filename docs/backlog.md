@@ -3852,6 +3852,8 @@ Provenance: batch 273, close filing (rulings.log :94, :121, :137, :198, :343, :3
     - the retro's own `validate-layer-entries.sh` run, recorded in the Machine Audits row.
 - The entry stays open.
 
+Progress (batch 283, RETROPUSH): item 9's tail, the comment at `core/git-hooks/pre-push:433-434`, is NOT BUILT here, by lead ruling: this release does not edit that hook. It stays owed to the next release that edits `core/git-hooks/pre-push`. The corrected comment must scope the claim to a pull ("during a pull"), because `scripts/install.sh:530` and `scripts/uninstall.sh:371` run `settings-merge.sh` on the live file, and must say that `ai-dlc-update/SKILL.md` carries one `--check` invocation (`:973`), not two prose sites.
+
 verify: manual
 
 ## BL-1276 — 5 held-stale fixtures run on every consumer push
@@ -4029,31 +4031,6 @@ Step: n/a
 Related: BL-1300 (0.1331.0, the renderer half; partitioner and guard unchanged there).
 
 Provenance: batch 282 (lead ai-dlc-70), found by ai-dlc-9a's release WILDCARD (0.1331.0, BL-1300) contract and tip review; filed by operator decision at batch 282 (one entry for the three).
-
-verify: manual
-
-
-## BL-1303 — the retro sprint-close push decides on the hook's last output line, which the harness truncates
-
-**DEFECT.** Filed 2026-12-05 (batch 282). OPEN. Owner: `core/skills/ai-dlc/steps/retro.md`.
-
-Goal: the retro step's sprint-close pushes branch on the pre-push hook's refusal record, never on its output text, and never tell the session to touch the pause flag by hand. One done condition: both retro pushes read the record the way `handoff-run.sh blocked` does, and a fixture arm covers it.
-
-Defect (read on `909685e7c`): step 6b (`core/skills/ai-dlc/steps/retro.md:1094-1098`) re-pushes when the push output ends `pre-push: REFUSED.`, treats `pre-push: BLOCKED.` as BLOCKED, and on BLOCKED tells the lead to `touch _bmad-output/pipeline-paused.flag` and stop. The close push in `finish` (`:1264-1270`, `git push origin main` run in the background) re-runs `finish` when its output ends `pre-push: REFUSED.`. Both branches key on output text. A lead's foreground tool result keeps the head of the hook's output and drops its verdict line (`3e9405486:core/git-hooks/pre-push:4278-4279`), so step 6b cannot see the line it keys on. Whether the background push's output file keeps that line has not been measured.
-
-The record (0.1332.0, BL-1301, merged as `3e9405486`): the consumer pre-push hook's EXIT trap (`3e9405486:core/git-hooks/pre-push:4276-4314`) appends `<epoch> GREEN|BLOCKED|REFUSED <HEAD sha>` to `<git common dir>/ai-dlc-prepush-refusals`. The kind comes from the exit code (0 GREEN, 2 REFUSED, anything else BLOCKED), and the file keeps the newest 20 lines. Exits before the trap is set at `:4314` write no line. `handoff-run.sh blocked` (`3e9405486:core/scripts/handoff-run.sh:24-30`, dispatched at `:244`) reads the record through `ai-dlc-prepush-refusal.sh`. It pauses when HEAD's newest line is BLOCKED or its newest two are REFUSED. On one REFUSED it says to push once more, and on a newest GREEN or no line for HEAD it refuses.
-
-Work list:
-
-1. Step 6b: after a non-zero push, run the record reader (`handoff-run.sh blocked`, or a retro form of it) in place of reading the output's last line, and drop the hand `touch` of the pause flag.
-2. The `finish` close push: key its re-run and its stop on the same record, for HEAD on `main`.
-3. Fixture arm: a refused retro push whose captured output lacks the verdict line still pauses, or re-pushes once, from the record alone.
-
-Step: retro
-
-Related: BL-1301 (0.1332.0, the record and the handoff reader).
-
-Provenance: batch 282, found by ai-dlc-16 while building BLOCKED (BL-1301); filed by the lead applying the operator's batch-282 filing decision.
 
 verify: manual
 

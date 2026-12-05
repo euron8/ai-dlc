@@ -13,6 +13,17 @@
 #                                    after 7a merged and `land` succeeded: operator-commentary amendment, retro
 #                                    scratch removal, gate-log / compaction-log / gate-adjudication rotation,
 #                                    audit-anchor SHA backfill, terminal snapshot, then ONE push of main
+#   blocked                          6b: after `git push -u origin HEAD` exited non-zero, decide from the pre-push
+#                                    hook's refusal record: re-push once, or pause
+#
+# THE PUSH DECISION (blocked, and finish when its push exits non-zero) reads the pre-push hook's refusal record for
+# HEAD through the shared parser ai-dlc-prepush-refusal.sh, located under <root>/.claude/hooks/ then
+# <root>/core/hooks/, never the push's output text. The newest line for HEAD BLOCKED, or its newest two REFUSED:
+# paused-refused. One REFUSED: repush, the pause flag untouched and the answered line written to
+# <git common dir>/ai-dlc-retro-repush; when that file already holds the same line, the re-push failed before the hook
+# ran (git reaches the remote first) and wrote no verdict: paused-no-verdict. GREEN, no line for HEAD, no record
+# file, or an unreadable record or parser: paused-no-verdict. Both paused outcomes touch
+# <root>/_bmad-output/pipeline-paused.flag, the path the Stop guard reads, whatever AI_DLC_STATE_DIR says.
 #
 # <ids-file>: one id per line; an entry moves when its heading line carries the id as a whole token.
 #
@@ -27,7 +38,9 @@
 # It writes NO gate-log entry and no GATE_METRIC row: Check 12 writes the gate entry.
 #
 # exit: 0 done; 2 a refusal that wrote nothing further (a HARD_BLOCK line names it); 3 a no-loss check or a
-#       sibling program failed; 64 bad usage.
+#       sibling program failed, or the pause flag could not be touched; 64 bad usage.
+#       The push decision: 4 repush (blocked: push once more, then run blocked again; finish: re-run finish once);
+#       5 paused-refused (finish only; blocked exits 0 there); 6 paused-no-verdict. merge and land exit 1 on refusal.
 # Locates siblings beside itself; works from core/scripts/ and scripts/ai-dlc/. Resolves the repository root by walking
 # up for a marker and runs there from any working directory; AI_DLC_STATE_DIR names the state directory; a relative
 # file argument (ids file, commentary file) is read against the caller's directory.
@@ -261,6 +274,57 @@ rotate_one() { # <live> <archive> <header-or-empty> [<sprint N: prepend a span l
   echo "ROTATE: $live -> $arch ($before bytes verified)"
 }
 
+# rc_push_decide <prefix> <retry text>: the ONE push decision, after a push of HEAD exited non-zero. Prints the decided
+# line under <prefix>. -> 4 repush; 5 paused-refused; 6 paused-no-verdict; 3 the pause flag could not be touched.
+rc_push_decide() {
+  local pfx="$1" retry="$2" lib="" c st="PARSER" rec="" why="" seen="" flag="$AI_DLC_ROOT/_bmad-output/pipeline-paused.flag" code=6
+  for c in "$AI_DLC_ROOT/.claude/hooks/ai-dlc-prepush-refusal.sh" "$AI_DLC_ROOT/core/hooks/ai-dlc-prepush-refusal.sh"; do
+    [ -f "$c" ] && { lib="$c"; break; }
+  done
+  if [ -n "$lib" ] && [ -r "$lib" ] && . "$lib" 2>/dev/null && declare -F ai_dlc_prepush_refused >/dev/null; then
+    ai_dlc_prepush_refused "$AI_DLC_ROOT"
+    st="${AI_DLC_PREPUSH_STATE:-UNREADABLE}"; rec="${AI_DLC_PREPUSH_RECORD:-}"
+  fi
+  case "$st" in
+    BLOCKED)  code=5; why="its record's newest line for HEAD reads BLOCKED" ;;
+    REFUSED2) code=5; why="its record's newest two lines for HEAD read REFUSED" ;;
+    REFUSED1)
+      seen="${rec%/*}/ai-dlc-retro-repush"
+      if [ -f "$seen" ] && [ "$(cat "$seen" 2>/dev/null)" = "$AI_DLC_PREPUSH_LINE" ]; then
+        why="no new verdict recorded for HEAD: the newest line in $rec is the one REFUSED already answered with a re-push, so the re-push failed before the hook ran"
+      elif printf '%s\n' "$AI_DLC_PREPUSH_LINE" > "$seen" 2>/dev/null; then
+        echo "$pfx: REPUSH the pre-push hook refused HEAD once (REFUSED in $rec: a fixture unit made no progress and was killed). The pause flag is not set. $retry Never --no-verify."
+        return 4
+      else
+        why="no repush decision could be recorded at $seen, so a second refusal could not be told from a re-push that never reached the hook"
+      fi ;;
+    GREEN)    why="the newest line for HEAD in $rec is GREEN: the pre-push hook passed HEAD, so the push failed for another reason (network, remote, protected branch)" ;;
+    NONE)     if [ -e "$rec" ]; then why="no verdict recorded for HEAD: $rec holds no line for it"
+              else why="no verdict recorded for HEAD: the record $rec is absent (an installed pre-push hook that predates the record, or one that exited before its record trap)"; fi ;;
+    PARSER)   why="no verdict recorded for HEAD: the refusal-record parser ai-dlc-prepush-refusal.sh is missing or unreadable under $AI_DLC_ROOT/.claude/hooks/ and $AI_DLC_ROOT/core/hooks/" ;;
+    *)        why="no verdict recorded for HEAD: the record ${rec:-under the git common dir} or HEAD is unreadable" ;;
+  esac
+  { mkdir -p "${flag%/*}" && touch "$flag"; } 2>/dev/null \
+    || { echo "$pfx: HARD_BLOCK could not touch $flag after a failed push ($why); never --no-verify"; return 3; }
+  if [ "$code" = 5 ]; then
+    echo "REPORT to the operator in ONE line, then stop: \"Retro push refused by the pre-push hook at <failing gate slot>; work is committed locally, not pushed.\""
+    echo "$pfx: HARD_BLOCK push refused by the pre-push hook ($why); pause flag set at $flag; never --no-verify"
+  else
+    echo "REPORT to the operator in ONE line, then stop: \"Retro push failed with no pre-push refusal on record for HEAD (<the error the push printed>); work is committed locally, not pushed.\""
+    echo "$pfx: HARD_BLOCK push failed and the pre-push hook recorded no refusal ($why); pause flag set at $flag; never --no-verify"
+  fi
+  return "$code"
+}
+
+# retro 6b: the lead runs this after `git push -u origin HEAD` exited non-zero
+cmd_blocked() {
+  local x
+  rc_push_decide PUSH "Push once more: git push -u origin HEAD (foreground, timeout 600000, nothing chained); if it exits non-zero, run retro-close.sh blocked again."
+  x=$?
+  [ "$x" = 5 ] && return 0
+  return "$x"
+}
+
 cmd_finish() {
   local n="$1" pr="$2" cf="${3:-}" sha snap f routing
   [ "$(git symbolic-ref -q --short HEAD)" = main ] || { echo "FINISH: HARD_BLOCK not on main; run land first"; return 2; }
@@ -321,12 +385,15 @@ cmd_finish() {
       bash "$snap" --key-delete 'Pipeline Position' "$routing" || { echo "FINISH: HARD_BLOCK dropping $routing refused"; return 3; }
     fi
   done
-  git add -- "$SD/pipeline-snapshot.md" "$SD/pipeline-snapshot-history.md" 2>/dev/null
+  for f in "$SD/pipeline-snapshot.md" "$SD/pipeline-snapshot-history.md"; do [ -e "$f" ] && git add -- "$f"; done
   if ! git diff --cached --quiet; then
     git commit -q -m "chore(s${n}): finalize snapshot — sprint ${n} closed" || { echo "FINISH: HARD_BLOCK snapshot commit refused"; return 3; }
     echo "FINISH: terminal snapshot committed"
   fi
-  git push origin main || { echo "FINISH: HARD_BLOCK push refused — read the hook output; never --no-verify"; return 3; }
+  if ! git push origin main; then
+    rc_push_decide FINISH "Re-run finish ${n} ${pr} once, with run_in_background: true; it commits nothing new and pushes the same HEAD."
+    return $?
+  fi
   echo "FINISH: sprint ${n} closed and pushed"
 }
 
@@ -348,5 +415,6 @@ case "$sub" in
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: finish <N> <pr> [--commentary-file <f>]" >&2; exit 64; }
     if [ "${4:-}" = "--commentary-file" ]; then cmd_finish "$2" "$3" "$(rc_abs "${5:-}")"; else cmd_finish "$2" "$3"; fi
     exit $? ;;
-  *) echo "usage: retro-close.sh merge|land|archive-backlog|archive-escalations|sprint-close|anchor|commit|finish ..." >&2; exit 64 ;;
+  blocked)             [ -z "${2:-}" ] || { echo "usage: blocked (no arguments)" >&2; exit 64; }; cmd_blocked; exit $? ;;
+  *) echo "usage: retro-close.sh merge|land|archive-backlog|archive-escalations|sprint-close|anchor|commit|finish|blocked ...  (exit: 0 done; 2 refused; 3 failed; 4 repush; 5 paused-refused; 6 paused-no-verdict; 64 usage)" >&2; exit 64 ;;
 esac

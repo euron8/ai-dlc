@@ -1092,10 +1092,12 @@ the reason is not restated here:
 git push -u origin HEAD
 ```
 A directed handoff authorises this push; the lead does not ask the operator for a go-ahead again.
-If its output ends `pre-push: REFUSED.`, re-run the same push once; a second `pre-push: REFUSED.` is
-handled as BLOCKED.
-If the pre-push hook refuses it (`pre-push: BLOCKED.`), never retry with `--no-verify`: report
-the failing gate to the operator in ONE line, `touch _bmad-output/pipeline-paused.flag`, and stop.
+If the push exits non-zero, never retry with `--no-verify` and never read its output for the verdict:
+run `bash scripts/ai-dlc/retro-close.sh blocked`, which decides from the pre-push hook's refusal record
+for HEAD, and act on its exit code. Exit 4 (`PUSH: REPUSH`): run the same push once more, as above, and
+if it exits non-zero run `blocked` again. Exit 0 or 6: the script has set the pause flag; give its
+`REPORT` line to the operator in ONE line, with the failing gate slot or the push's error, and stop.
+Exit 3 or 64: report the `PUSH: HARD_BLOCK` line or the usage error to the operator and stop.
 
 **6c. Determine if a PR is warranted.**
 
@@ -1265,9 +1267,13 @@ follow their audit, these must follow the merge.
    notification, which carries the exit code. A log
    holding more than this sprint (a missed prior rotation) is archived whole under the sprint you
    are closing, and its span goes in the archive's first line (`<!-- covers s<first>..s<N> -->`), never
-   in the filename; `finish` writes that line itself. A `FINISH:` or `ROTATE:` line carrying `HARD_BLOCK` STOPs the close: do not
-   commit by hand, read the refusal, repair, and re-run `finish`; a rotation already done is skipped.
-   If the push output ends `pre-push: REFUSED.`, re-run `finish` once; never `--no-verify`.
+   in the filename; `finish` writes that line itself. Act on its exit code, never on the push output's
+   last line, and never `--no-verify`. Exit 0: the sprint is closed and pushed. Exit 2 or 3 (a `FINISH:`
+   or `ROTATE:` line carrying `HARD_BLOCK`) STOPs the close: do not commit by hand, read the refusal,
+   repair, and re-run `finish`; a rotation already done is skipped. Exit 4 (`FINISH: REPUSH`): the
+   pre-push hook refused HEAD once, so re-run `finish` once, the same way; it commits nothing new and
+   pushes the same HEAD. Exit 5 or 6: the push failed and `finish` decided from the pre-push hook's
+   refusal record and set the pause flag; give its `REPORT` line to the operator in ONE line and stop.
 
 5b. **Rotate this sprint's gate-adjudication verdicts.** `finish` runs
 

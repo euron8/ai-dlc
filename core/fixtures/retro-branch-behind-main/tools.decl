@@ -22,3 +22,8 @@ cut
 basename
 wc
 find
+rmdir
+touch
+mv
+jq
+date
