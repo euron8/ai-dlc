@@ -3,6 +3,8 @@
 !core/scripts/handoff-run.sh
 !core/hooks/ai-dlc-continue.sh
 core/hooks/ai-dlc-handoff-pending.sh
+# The pre-push refusal-record parser, copied into the W7 worlds where handoff-run.sh blocked finds it.
+core/hooks/ai-dlc-prepush-refusal.sh
 core/schemas/pause-routing.json
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh

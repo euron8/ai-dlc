@@ -4273,6 +4273,46 @@ elif [ -d tests/fixtures ]; then
   step "fixture suite (${FIXTURE_JOBS}-way)" run_fixtures
 fi
 
+# THE REFUSAL RECORD: every exit from here on appends `<epoch> <GREEN|BLOCKED|REFUSED> <HEAD sha>` to
+# `<git common dir>/ai-dlc-prepush-refusals`, kind from the EXIT CODE (0 GREEN, 2 REFUSED, any other BLOCKED). A
+# lead's tool result keeps the head of this hook's output and drops its verdict line, so `handoff-run.sh blocked`
+# and the Stop guard read this record instead, through core/hooks/ai-dlc-prepush-refusal.sh. Read-modify-write under
+# rec_lock, replaced by rec_put's rename, newest 20 lines kept. The trap ends with the hook's own exit code and
+# writes nothing to stdout; a record it cannot write costs one stderr line. REC_OFF governs the verdict store only,
+# not the records under the git common dir, so it is not read here.
+pprf_dir="$GITDIR"
+case "$pprf_dir" in /*) ;; *) pprf_dir="$(pwd -P)/$pprf_dir" ;; esac
+pprf_write() { # <exit code>
+  local pprf_kind pprf_head pprf_rec pprf_tmp pprf_n pprf_i pprf_l
+  case "$1" in 0) pprf_kind=GREEN ;; 2) pprf_kind=REFUSED ;; *) pprf_kind=BLOCKED ;; esac
+  pprf_rec="$pprf_dir/ai-dlc-prepush-refusals"
+  pprf_head="$(git rev-parse --verify -q HEAD 2>/dev/null)" && [ -n "$pprf_head" ] \
+    || { printf 'pre-push: refusal record not written (HEAD unreadable)\n' >&2; return 0; }
+  rec_lock "$pprf_rec.lock" || { printf 'pre-push: refusal record not written (%s.lock is held)\n' "$pprf_rec" >&2; return 0; }
+  pprf_tmp="$pprf_rec.new.$$"
+  pprf_n=0
+  if [ -f "$pprf_rec" ]; then
+    while IFS= read -r pprf_l || [ -n "$pprf_l" ]; do pprf_n=$((pprf_n + 1)); done < "$pprf_rec"
+  fi
+  if {
+    pprf_i=0
+    if [ -f "$pprf_rec" ]; then
+      while IFS= read -r pprf_l || [ -n "$pprf_l" ]; do
+        pprf_i=$((pprf_i + 1))
+        [ "$pprf_i" -gt $((pprf_n - 19)) ] && printf '%s\n' "$pprf_l"
+      done < "$pprf_rec"
+    fi
+    printf '%s %s %s\n' "$(date +%s)" "$pprf_kind" "$pprf_head"
+  } > "$pprf_tmp" 2>/dev/null && rec_put "$pprf_tmp" "$pprf_rec"; then :
+  else
+    printf 'pre-push: refusal record not written (%s)\n' "$pprf_rec" >&2
+  fi
+  rm -f "$pprf_tmp" 2>/dev/null
+  rec_unlock "$pprf_rec.lock"
+  return 0
+}
+trap 'pprf_rc=$?; pprf_write "$pprf_rc" >/dev/null; exit "$pprf_rc"' EXIT
+
 # A STEP STILL QUEUED HERE WAS NEVER RUN, and its absence from the output would read as a pass.
 if [ "${PS_N:-0}" -gt 0 ]; then
   printf '\npre-push: BLOCKED. %s tree-level step(s) were queued and never run; the flush before the fixture suite did not execute them.\n\n' "$PS_N"
@@ -4287,7 +4327,7 @@ if [ "$fail" -ne 0 ] && [ "${POOL_REFUSED_ONLY:-0}" = 1 ] && [ "${FAIL_BEFORE_SU
 fi
 # FIXTURE_EXIT_END
 if [ "$fail" -ne 0 ]; then
-  printf '\npre-push: BLOCKED. Fix the above. A pipeline agent does not bypass this hook: at a handoff, follow steps/handoff.md step 3 (pre-push hook refused) -- report the failing gate to the operator in one line, touch _bmad-output/pipeline-paused.flag, and stop.\n\n'
+  printf '\npre-push: BLOCKED. Fix the above. A pipeline agent does not bypass this hook: at a handoff, follow steps/handoff.md step 3: a push that exited non-zero runs bash scripts/ai-dlc/handoff-run.sh blocked, which reads the refusal record this hook wrote and either pauses the pipeline or names the remedy.\n\n'
   exit 1
 fi
 printf '\npre-push: all gates green.\n\n'

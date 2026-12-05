@@ -111,19 +111,25 @@ Execute this 5-step procedure in order:
    resume line for a successor with nothing durable behind it. And
    "the local commits still stand" is false whenever Step 2 was also
    skipped, so verify Step 2 landed before relying on this sentence.
-   **If the hook's output ends `pre-push: REFUSED.`**, a fixture made no
-   progress and was killed, and no gate reached a verdict: re-run the same
-   push ONCE. If that push also ends `pre-push: REFUSED.`, treat it exactly
-   as BLOCKED below.
-   **If the PRE-PUSH HOOK REFUSED the push** (its output ends
-   `pre-push: BLOCKED.`), do not retry, do not pass `--no-verify`, and do
-   not fix the hook's findings inside the handoff: report it to the
-   operator in ONE line naming the failing gate, then run
-   `bash scripts/ai-dlc/handoff-run.sh blocked` (it runs
-   `touch _bmad-output/pipeline-paused.flag` and nothing else) and stop there, leaving
-   steps 4 and 5 undone. The operator decides whether the hook is fixed
-   or bypassed; the entry marker stays, so the next session finishes
-   this procedure.
+   **A push that exits non-zero runs
+   `bash scripts/ai-dlc/handoff-run.sh blocked` next, before any other
+   branch of this step, the environmental fallback above included.** Do
+   not judge the hook's last line yourself: a truncated tool result keeps
+   the head of the output and can drop the `pre-push: BLOCKED.` or
+   `pre-push: REFUSED.` line. `blocked` reads the pre-push hook's own
+   record of its verdict for HEAD. Where the hook refused HEAD (its output
+   ended `pre-push: BLOCKED.`, or `pre-push: REFUSED.` twice), `blocked`
+   sets the pause flag and prints the one-line operator report: send that
+   line naming the failing gate and stop there, leaving steps 4 and 5
+   undone. Do not retry, do not pass `--no-verify`, and do not fix the
+   hook's findings inside the handoff. The operator decides whether the
+   hook is fixed or bypassed; the entry marker stays, so the next session
+   finishes this procedure. Otherwise `blocked` exits 1, touches nothing
+   and names the remedy: after a single `pre-push: REFUSED.` (a fixture
+   made no progress and was killed, and no gate reached a verdict) push
+   once more; where the hook did not refuse HEAD, re-push or take the
+   environmental fallback above. On this path only `blocked` sets the
+   pause flag; never create it by hand.
 4. Run `bash scripts/ai-dlc/handoff-run.sh finish` (with
    `--unpublished <no-remote|offline|protected>` after step 3's environmental
    fallback, and only then). It exits 1 and touches nothing, first while
@@ -147,6 +153,10 @@ Execute this 5-step procedure in order:
    entry marker from the preamble: `rm -f _bmad-output/.handoff-in-progress`.
    `handoff-run.sh finish` runs both, in that order, after step 4's touch.
    Then end the session — do not continue the pipeline in this conversation.
+   On step 3's blocked path neither step 4 nor this step runs: `blocked`
+   has set the pause flag, the entry marker stays, and the continuation
+   hook lets the session end once step 1's sweep and step 2's commit are
+   recorded.
 
    **The marker is cleared here and nowhere earlier.** It means "inside this
    procedure", so removing it before step 4 would blind the recovery for the

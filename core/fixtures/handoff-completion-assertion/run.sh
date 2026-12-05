@@ -727,6 +727,60 @@ t1_case "everything landed, NO resume block -> the RESUME text (control: the res
   "a pushed, clean tree with no resume block was not answered with the resume text"
 # push not landed WITH the resume block is reason_case (k) above: the PUSH text, unchanged.
 
+# --- (bk) A HOOK-REFUSED HANDOFF IS A TERMINAL SHAPE (BL-1301) --------------------------------
+# The pre-push hook records `<epoch> <GREEN|BLOCKED|REFUSED> <HEAD>` in the git common dir. Where the push arm is
+# unsatisfied and that record says the hook refused HEAD, the guard waives the push, resume, driver and marker arms
+# and ALLOWS with a HANDOFF_GUARD_ALLOWED_BLOCKED row; the commit arm still binds. Copies of the unpushed probes, so
+# no record reaches a later case. Each drive is T_REQ_NOBLK (a request, no resume block), so an allow is the waiver's.
+# Every seed carries a line for a sha that is NOT HEAD (the parent), so a reader that ignores the sha is seen.
+BK_MARK="HANDOFF_GUARD_ALLOWED_BLOCKED"
+bk_tree() { # bk_tree <name> <source probe> <record line>... -> path; no line: no record file
+  local d="$ROOT/proj-bk-$1" src="$2" cd; shift 2
+  cp -R "$src" "$d" || broken "(bk) could not copy $src"
+  cd="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [ "$cd" = "$(cd "$d/.git" && pwd -P)" ] \
+    || broken "(bk) $d's git common dir is not its own .git ('$cd')"
+  [ "$#" -eq 0 ] || printf '%s\n' "$@" > "$cd/ai-dlc-prepush-refusals"
+  printf '%s' "$d"
+}
+BK_H="$(git -C "$P_UNPUSHED" rev-parse HEAD 2>/dev/null)"; BK_P="$(git -C "$P_UNPUSHED" rev-parse HEAD~1 2>/dev/null)"
+BK_DH="$(git -C "$P_DIRTY_UNPUSHED" rev-parse HEAD 2>/dev/null)"
+{ [ -n "$BK_H" ] && [ -n "$BK_P" ] && [ -n "$BK_DH" ] && [ "$BK_H" != "$BK_P" ]; } \
+  || broken "(bk) premise: the unpushed probe has no HEAD and parent to seed record lines for"
+BK_ALLOW="$(bk_tree allow "$P_UNPUSHED" "1764900000 GREEN $BK_P" "1764900100 BLOCKED $BK_H" "1764900200 GREEN $BK_P")"
+BK_NONE="$(bk_tree none "$P_UNPUSHED")"
+BK_DIRTY="$(bk_tree dirty "$P_DIRTY_UNPUSHED" "1764900100 BLOCKED $BK_DH")"
+BK_GREEN="$(bk_tree green "$P_UNPUSHED" "1764900100 BLOCKED $BK_H" "1764900200 GREEN $BK_H")"
+bk_drive() { reset_state "$1"; drive "$1" "$SESS_A" "$T_REQ_NOBLK"; }
+bk_log() { printf '%s' "$1/_bmad-output/pipeline-continuation-log.md"; }
+
+o="$(bk_drive "$BK_ALLOW")"
+if [ "$(verdict "$o")" = allow ] && grep -qF -- "-- $BK_MARK" "$(bk_log "$BK_ALLOW")" 2>/dev/null \
+   && grep -qxF -- "- HEAD: $BK_H" "$(bk_log "$BK_ALLOW")" && grep -qxF -- "- Pre-push refusal record: 1764900100 BLOCKED $BK_H" "$(bk_log "$BK_ALLOW")" \
+   && [ ! -e "$BK_ALLOW/_bmad-output/.handoff-complete" ]; then
+  ok "(bk1) clean, unpushed, the record's newest line for HEAD BLOCKED -> ALLOW with a $BK_MARK row naming HEAD and the line, no completion stamp"
+else
+  bad "(bk1) the hook-refused handoff was not allowed with its row (verdict $(verdict "$o"); reason: $(reason "$o" | head -c 160); log: $(grep -c -- "$BK_MARK" "$(bk_log "$BK_ALLOW")" 2>/dev/null) row(s); stamp: $([ -e "$BK_ALLOW/_bmad-output/.handoff-complete" ] && echo present || echo absent))"
+fi
+o="$(bk_drive "$BK_NONE")"; rr="$(reason "$o")"
+if [ "$(verdict "$o")" = block ] && has "$rr" "$PUSH_MARK" && has "$rr" "handoff-run.sh blocked" \
+   && ! grep -qF -- "-- $BK_MARK" "$(bk_log "$BK_NONE")" 2>/dev/null; then
+  ok "(bk2) the same tree with no refusal record -> BLOCK on the push text, which routes a non-zero push to handoff-run.sh blocked"
+else
+  bad "(bk2) with no refusal record the unpushed handoff did not block on a push text naming handoff-run.sh blocked (verdict $(verdict "$o")): $(printf '%s' "$rr" | head -c 160)"
+fi
+o="$(bk_drive "$BK_DIRTY")"; rr="$(reason "$o")"
+if [ "$(verdict "$o")" = block ] && has "$rr" "$COMMIT_MARK" && ! grep -qF -- "-- $BK_MARK" "$(bk_log "$BK_DIRTY")" 2>/dev/null; then
+  ok "(bk3) a BLOCKED line for HEAD over a DIRTY tree -> BLOCK on step 2's commit (the commit arm still binds)"
+else
+  bad "(bk3) a hook-refused handoff with uncommitted work was not blocked on the commit arm (verdict $(verdict "$o")): $(printf '%s' "$rr" | head -c 160)"
+fi
+o="$(bk_drive "$BK_GREEN")"; rr="$(reason "$o")"
+if [ "$(verdict "$o")" = block ] && has "$rr" "$PUSH_MARK" && ! grep -qF -- "-- $BK_MARK" "$(bk_log "$BK_GREEN")" 2>/dev/null; then
+  ok "(bk4) a GREEN for HEAD newer than its BLOCKED -> BLOCK on the push text (the refusal is cancelled)"
+else
+  bad "(bk4) a GREEN after the BLOCKED did not cancel the waiver (verdict $(verdict "$o")): $(printf '%s' "$rr" | head -c 160)"
+fi
+
 # --- (pb) A BACKGROUNDED PUSH STILL RUNNING DEFERS THE GUARD (BL-698) ----------------------
 # The harness moves a foreground push to the background at its 600000 ms timeout and records
 # `toolUseResult.backgroundTaskId` on the tool result; it writes a `queue-operation` enqueue
@@ -925,6 +979,31 @@ if has "$rr" "$COMMIT_MARK" && ! grep -qF -- "-- $PB_DEF" "$(pbx_log "$P_DIRTY_U
   ok "(pb9) push in flight AND uncommitted work -> the COMMIT text, no deferral"
 else
   bad "(pb9) with a push in flight, an uncommitted tree was not answered with the COMMIT text (or a deferral row was written). It reads: $(printf '%s' "$rr" | head -c 120)"
+fi
+
+# (bk5)-(bk6) THE BLOCKED SHAPE STILL BINDS STEP 1. A BLOCKED line for HEAD waives the push arm, never the TEAMMATES
+#       or INFLIGHT arm. Each world is a clean, unpushed bk copy carrying that line plus pb8's or pb7's step-1 state.
+#       The log row's unsatisfied list must name the step-1 arm and NOT the push, so the record was read (the waiver
+#       is live) and step 1 still blocked under it; a waiver that also clears step 1 writes a $BK_MARK row instead.
+BK_TEAM="$(bk_tree team "$P_UNPUSHED" "1764900000 GREEN $BK_P" "1764900100 BLOCKED $BK_H")"
+BK_INFL="$(bk_tree infl "$P_UNPUSHED" "1764900000 GREEN $BK_P" "1764900100 BLOCKED $BK_H")"
+reset_state "$BK_TEAM"; touch "$BK_TEAM/_bmad-output/pipeline-paused.flag"
+printf '# Pipeline Snapshot\n\n## Pipeline Position\ncurrent_step_file: implementation.md\n\n## In-Flight Teammates\n\nagent | role | deliverable | dispatched-at | status\ndev | dev | docs/x.md | 2026-10-18T17:00:00Z | in-flight\n\n## Context Reminders\ncontext_reminders_sent: none\n' \
+  > "$BK_TEAM/_bmad-output/pipeline-snapshot.md"
+o="$(HCA_PATH="$ROOT/clk:$PATH" drive "$BK_TEAM" "$SESS_A" "$T_REQ_NOBLK")"; rr="$(reason "$o")"
+if [ "$(verdict "$o")" = block ] && has "$rr" "$TEAM_MARK" && ! grep -qF -- "-- $BK_MARK" "$(bk_log "$BK_TEAM")" 2>/dev/null \
+   && grep -qF -- "In-Flight Teammates still carries" "$(bk_log "$BK_TEAM")" && ! grep -qF -- "step 3's push has not landed" "$(bk_log "$BK_TEAM")"; then
+  ok "(bk5) a BLOCKED line for HEAD AND an in-flight teammate row -> BLOCK on the TEAMMATES text, push waived, no $BK_MARK row"
+else
+  bad "(bk5) under the blocked shape an in-flight teammate row did not block on the TEAMMATES arm alone (verdict $(verdict "$o"); log: $(grep -F -- "Handoff requested" "$(bk_log "$BK_TEAM")" 2>/dev/null | head -c 200)): $(printf '%s' "$rr" | head -c 160)"
+fi
+reset_state "$BK_INFL"; pb7_world "$BK_INFL"; touch "$BK_INFL/_bmad-output/pipeline-paused.flag"
+o="$(HCA_PATH="$ROOT/clk:$PATH" drive "$BK_INFL" "$SESS_A" "$T_PB_AGENT")"; rr="$(reason "$o")"
+if [ "$(verdict "$o")" = block ] && has "$rr" "$INFL_MARK" && ! grep -qF -- "-- $BK_MARK" "$(bk_log "$BK_INFL")" 2>/dev/null \
+   && grep -qF -- "In-Flight Teammates table is EMPTY while 1 dispatched" "$(bk_log "$BK_INFL")" && ! grep -qF -- "step 3's push has not landed" "$(bk_log "$BK_INFL")"; then
+  ok "(bk6) a BLOCKED line for HEAD AND an empty In-Flight table with a dispatch open -> BLOCK on the INFLIGHT text, push waived, no $BK_MARK row"
+else
+  bad "(bk6) under the blocked shape an unrecorded dispatch did not block on the INFLIGHT arm alone (verdict $(verdict "$o"); log: $(grep -F -- "Handoff requested" "$(bk_log "$BK_INFL")" 2>/dev/null | head -c 200)): $(printf '%s' "$rr" | head -c 160)"
 fi
 
 # =============================================================================

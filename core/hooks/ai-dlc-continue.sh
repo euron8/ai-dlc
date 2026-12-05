@@ -1209,6 +1209,24 @@ EOF
     MARKER_OK=1
     [ -f "${LOG_DIR}/.handoff-in-progress" ] && MARKER_OK=0
 
+    # THE BLOCKED SHAPE: step 3's push was refused by the pre-push hook, so steps 4 and 5 are owed to the next session
+    # (steps/handoff.md step 3, `handoff-run.sh blocked`). HANDOFF_BLOCKED = PUSH_OK=0 and the hook's refusal record
+    # reads refused for HEAD (newest line BLOCKED, or newest two REFUSED), parsed by the sourced library
+    # ai-dlc-prepush-refusal.sh, the same parser `handoff-run.sh blocked` reads. The record is written by the hook
+    # itself: the lead's tool result keeps the head of the hook's output and drops its verdict line, so no transcript
+    # read can carry it. Under it the PUSH, RESUME, DRIVER and MARKER arms are waived; COMMIT, TEAMMATES and INFLIGHT
+    # still bind with their own texts. An unreadable library, record or HEAD leaves HANDOFF_BLOCKED=0: today's guard.
+    HANDOFF_BLOCKED=0
+    HANDOFF_BLOCKED_LINE=""
+    if [ "$PUSH_OK" = "0" ]; then
+      _AI_DLC_PRR="$(dirname "${BASH_SOURCE[0]}")/ai-dlc-prepush-refusal.sh"
+      if [ -r "$_AI_DLC_PRR" ] && . "$_AI_DLC_PRR" && ai_dlc_prepush_refused "$PROJECT_DIR"; then
+        HANDOFF_BLOCKED=1
+        HANDOFF_BLOCKED_LINE="${AI_DLC_PREPUSH_LINE:-}"
+        RESUME_OK=1; PUSH_OK=1; DRIVER_OK=1; MARKER_OK=1
+      fi
+    fi
+
     if [ "$RESUME_OK" != "1" ] || [ "$TEAMMATES_OK" != "1" ] || [ "$INFLIGHT_OK" != "1" ] \
        || [ "$COMMIT_OK" != "1" ] || [ "$PUSH_OK" != "1" ] || [ "$DRIVER_OK" != "1" ] \
        || [ "$MARKER_OK" != "1" ]; then
@@ -1344,7 +1362,7 @@ Per steps/handoff.md step 2, \`git add\` and \`git commit\` that work, including
           fi
           jq -n --arg r "HANDOFF GUARD: the operator requested a handoff and the teammate sweep is recorded, but step 3's push has NOT landed -- this branch is either unpublished or still ahead of its upstream, so the commits this handoff just made exist only on this machine. Per steps/handoff.md step 3, run \`git push -u origin HEAD\` in the foreground with \`timeout: 600000\`, as the whole command -- nothing chained, piped or redirected after it; its exit code is in the tool result. \`-u origin HEAD\`, never a bare \`git push\`: a bare push cannot succeed on a branch that has never been pushed, which is every sprint's FIRST handoff wherever a branch is cut per sprint.${H_PUSH_BG} Emit no resume prompt until the push has landed.
 
-If the push genuinely cannot succeed -- no remote configured, offline, or a protected branch -- report that to the operator in ONE line, then finish steps 4 and 5 in this same turn and end it; those three are environmental and the handoff is not blocked by them. A branch that merely has no upstream yet is NOT one of them. Do not resume pipeline work." '{decision:"block",reason:$r,suppressOutput:true}'
+If the push exited non-zero, run \`bash scripts/ai-dlc/handoff-run.sh blocked\`. It reads the pre-push hook's own refusal record: where the hook refused this commit it pauses the pipeline, prints the one-line operator report, and you end the turn; otherwise it refuses and names the remedy -- after one REFUSED, push once more; where the hook did not refuse, re-push, or, for no remote configured, offline, or a protected branch, report that to the operator in ONE line, then finish steps 4 and 5 in this same turn with \`bash scripts/ai-dlc/handoff-run.sh finish --unpublished <no-remote|offline|protected>\` and end it. A branch that merely has no upstream yet is NOT one of those three. Do not resume pipeline work." '{decision:"block",reason:$r,suppressOutput:true}'
           exit 0
         fi
         if [ "$TEAMMATES_OK" != "1" ]; then
@@ -1402,6 +1420,19 @@ The \`/ai-dlc resume\` line MUST sit BETWEEN two delimiter lines (four or more h
       rm -f "$HANDOFF_STATE" "$HANDOFF_ARMED_FILE"   # possible false positive, as before
       exit 0
       fi
+    elif [ "$HANDOFF_BLOCKED" = "1" ]; then
+      # A BLOCKED HANDOFF ENDS HERE, AND IT IS NOT A COMPLETION. The Stop is allowed and recorded; the entry marker,
+      # the arming record and keys 2 and 3 are left alone, because the successor finishes steps 4 and 5.
+      rm -f "$HANDOFF_STATE"
+      {
+        echo "## ${TIMESTAMP} -- HANDOFF_GUARD_ALLOWED_BLOCKED"
+        echo "- Session: ${SESSION_ID}"
+        echo "- HEAD: ${AI_DLC_PREPUSH_HEAD:-unknown}"
+        echo "- Pre-push refusal record: ${HANDOFF_BLOCKED_LINE}"
+        echo "- Steps 4 and 5 left for the next session"
+        echo ""
+      } >> "$LOG_FILE"
+      exit 0
     else
       rm -f "$HANDOFF_STATE"   # every arm satisfied: the handoff is complete
       # THE ARMING RECORD IS CLEARED ONLY WHEN THE RESUME ARM WAS ACTUALLY READ. With no transcript
