@@ -114,6 +114,17 @@
 #   ARULE   a same-pass gate-3 re-arm over a seeded g3 plan naming G1, then gate 1 pass 2 over the rework: the aside
 #           names G1, the current plan names WK, and Rule A reads WK (`gate: 1`, "does not descend"); read from the
 #           aside it would be G3K's GATE1-SKIP. control: G3K.
+#   WC      render-brief.sh over a part key the REAL partition-review-diff.sh writes with `*` and `,` (FIXTURE BROKEN when
+#           the map carries none). WCK: the part brief renders from the key verbatim, exit 0, a file name with neither
+#           byte, the shard line `<i>/<N> <key>` byte for byte, the --mark shard word the ordinal. WCM: the REAL
+#           wait-for-deliverable.sh --mark run with exactly the brief's words passes its word check and --check-shard and
+#           stops at the content seal (SEAL-REFUSED); control: the words `<i>/<N> <key>` refuse on the word check. WCX:
+#           `cross/4 g1/1 1,2,3,4` on cross.md renders with mark word `cross`. WCC: two keys at one <i>/<N> write two
+#           files. WCR1-3: a double blank, a non-digit ordinal, and a backtick on a non-review deliverable refuse exit 2,
+#           each beside its admitted twin one property apart. WCR4: `1/2 a*b.py` on a files-axis repair shard refuses
+#           exit 2; `1/2 a.py,b.py` there and `1/2 a*b.py` on a review shard render. WCF: --field shard=x and a --field
+#           with a line break refuse exit 2; control: --field shards=x renders. WCF4: --field 'shard: 1/2 x=y' refuses
+#           exit 2; control: --field 'shard 1/2 x=y' renders. WCO: an old-class shard keeps its file name and bytes (literal).
 # Gate 3's script arms run from a COPY of the scripts directory in which the eight check siblings are
 # stubs answering PASS (one refuses on demand, GT_FX_REFUSE); gate-transition.sh and gate-checkpoint.sh
 # in that copy are the real files. A real gate-3 world needs a sprint canonical, a spawn ledger, settings
@@ -1867,6 +1878,119 @@ gitw "$C7FL" add -A && gitw "$C7FL" commit -qm lead-o
 if [ "$C7ORC" = 1 ] && grep -qxF "GATE-ARM 7 FAIL examined=1 $C7O:4 a fence opened at line 4 is never closed" "$T/c7o.out"; then
   ok "C7O check 7: a fence opened at line 4 and never closed FAILs naming the story at line 4, exit 1"
 else bad "C7O check 7 rc=$C7ORC: $(tr '\n' '|' < "$T/c7o.out") $(head -c 200 "$T/c7o.err")"; fi
+
+# --- WC: a partition key carrying `*` and `,` renders a part brief whose --mark words wait-for-deliverable.sh takes ---
+# The REAL partition-review-diff.sh splits a toy diff into two parts (--max-parts 2), one keyed by the root level label `*`
+# packed with other groups; render-brief.sh renders that part's brief from the manifest key verbatim; the REAL
+# wait-for-deliverable.sh --mark runs with exactly the words the brief prints, on a review shard in the manifest's dir.
+WCW="$T/wc"; WCR="$WCW/repo"; WCB="$WCW/briefs"
+mkdir -p "$WCR/.claude/skills/ai-dlc" "$WCB" && cp "$GRAMMAR" "$WCR/.claude/skills/ai-dlc/" \
+  || { echo "FIXTURE BROKEN: WC's repo did not build" >&2; exit 2; }
+gitw "$WCR" init -q && gitw "$WCR" add -A && gitw "$WCR" commit -qm base || { echo "FIXTURE BROKEN: WC's base commit failed" >&2; exit 2; }
+WCB0="$(gitw "$WCR" rev-parse HEAD)"
+mkdir -p "$WCR/app/sub" "$WCR/lib"
+for _wc in app/a.py:40 app/b.py:40 app/sub/c.py:5 lib/e.py:10 top.py:3 top2.py:3; do
+  awk -v n="${_wc##*:}" 'BEGIN { for (i = 0; i < n; i++) print "x" i }' > "$WCR/${_wc%%:*}"
+done
+gitw "$WCR" add -A && gitw "$WCR" commit -qm work || { echo "FIXTURE BROKEN: WC's work commit failed" >&2; exit 2; }
+WCK="$(gitw "$WCR" rev-parse HEAD)"
+WCSD="$WCR/docs/reviews/s1/shards/9-1-code-review-$(printf '%s' "$WCK" | cut -c1-12)"
+mkdir -p "$WCSD"
+AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WCR" "$WCB0" "$WCK" --max-parts 2 --shard-dir "$WCSD" \
+  > "$WCW/map" 2> "$WCW/map.err" < /dev/null || { echo "FIXTURE BROKEN: WC's --map failed: $(head -c 300 "$WCW/map.err")" >&2; exit 2; }
+WCN="$(grep -c . "$WCW/map")" || WCN=0
+WCL="$(awk -F'\t' 'index($2, "*") && index($2, ",") { print; exit }' "$WCW/map")"
+WCI="${WCL%%	*}"; WCKEY="${WCL#*	}"; WCKEY="${WCKEY%%	*}"
+case "$WCKEY" in *"*"*","*|*","*"*"*) : ;; *) echo "FIXTURE BROKEN: WC's map carries no part key with both * and , ($(tr '\t\n' ' |' < "$WCW/map"))" >&2; exit 2 ;; esac
+[ "$WCN" = 2 ] && [ -f "$WCSD/.manifest" ] || { echo "FIXTURE BROKEN: WC's map has $WCN parts or no manifest" >&2; exit 2; }
+# wc_rb <tag> [render-brief args]: one start of the real render-brief.sh; WRC its exit, WF the path it printed.
+wc_rb() { local t="$1"; shift; bash "$SCR/render-brief.sh" "$@" --out "$WCB" > "$WCW/$t.out" 2> "$WCW/$t.err" < /dev/null; WRC=$?; WF="$(cat "$WCW/$t.out")"; }
+# wc_mw <brief>: the --mark line's words before findings=<n>, in WMW_ (one per line) and their count WMN.
+wc_mw() {
+  local ml
+  ml="$(sed -n 's/^When the deliverable is written, run `scripts\/ai-dlc\/wait-for-deliverable.sh --mark \(.*\) findings=<n>`.*/\1/p' "$1" 2> /dev/null)"
+  set -f; set -- $ml; set +f
+  WMN=$#; WMW_="$*"; WM4="${4:-}"
+}
+# WCK: the part keyed by `*` and `,` renders, its file name carries neither, its shard line is the key verbatim, its mark word the ordinal.
+wc_rb wck --role code-reviewer --step code-review --shard "$WCI/$WCN $WCKEY" --deliverable "$WCSD/$WCI.md" --mark-step code-review
+WCF1="$WF"; wc_mw "$WCF1"
+case "${WCF1##*/}" in *"*"*|*","*) WCNM=bad ;; code-reviewer-code-review-"$WCI-$WCN"-[0-9]*.md) WCNM=ok ;; *) WCNM=bad ;; esac
+if [ "$WRC" = 0 ] && [ -f "$WCF1" ] && [ "$WCNM" = ok ] && [ "$(sed -n 's/^shard: //p' "$WCF1")" = "$WCI/$WCN $WCKEY" ] \
+   && [ "$WMN" = 4 ] && [ "$WM4" = "$WCI" ]; then
+  ok "WCK render-brief: the part keyed '$WCKEY' renders (exit 0) to ${WCF1##*/}, its shard line is '$WCI/$WCN $WCKEY' byte for byte, its --mark shard word is $WCI"
+else bad "WCK render-brief rc=$WRC file=${WCF1##*/} name=$WCNM words=$WMN:$WMW_ err=$(head -c 300 "$WCW/wck.err")"; fi
+# WCM: wait-for-deliverable.sh --mark with exactly the brief's words gets past its word check and --check-shard to the seal;
+# its twin, the words `<i>/<N> <key>` in the shard place, refuses on the word check.
+{ printf '# Code Review shard %s\n\nreviewed-sha: %s\nshard-verdict: APPROVED\nadvisor: called\nhandovers: 0\n' "$WCI" "$WCK"
+  printf '\n## Summary\nRead.\n\n## Findings\n\n### Critical (must fix before merge)\n\nNone.\n\n### Important (should fix, can be follow-up)\n\nNone.\n\n### Suggestions (optional improvements)\n\nNone.\n'
+} > "$WCSD/$WCI.md"
+set -f
+( cd "$WCR" && AI_DLC_PROJECT_ROOT="$_d" bash "$SCR/wait-for-deliverable.sh" --mark $WMW_ findings=0 ) > "$WCW/wcm.out" 2> "$WCW/wcm.err" < /dev/null; WCMRC=$?
+( cd "$WCR" && AI_DLC_PROJECT_ROOT="$_d" bash "$SCR/wait-for-deliverable.sh" --mark "$WCSD/$WCI.md" code-review code-reviewer "$WCI/$WCN" "$WCKEY" findings=0 ) \
+  > "$WCW/wcm2.out" 2> "$WCW/wcm2.err" < /dev/null; WCM2RC=$?
+set +f
+if [ "$WCMRC" = 64 ] && grep -q 'SEAL-REFUSED' "$WCW/wcm.err" && ! grep -q -e "is not this file's key" -e 'takes exactly' "$WCW/wcm.err" \
+   && [ "$WCM2RC" = 64 ] && grep -q "a review shard's marker takes exactly" "$WCW/wcm2.err"; then
+  ok "WCM wait-for-deliverable.sh --mark: the brief's words pass the word check and --check-shard and stop at the content seal; '$WCI/$WCN $WCKEY' in the shard place refuses on the word check"
+else bad "WCM wait-for-deliverable.sh rc=$WCMRC: $(head -c 300 "$WCW/wcm.err") | twin rc=$WCM2RC: $(head -c 200 "$WCW/wcm2.err")"; fi
+# WCX: the cross seat's value renders, mark word `cross`.
+wc_rb wcx --role code-reviewer --step code-review --shard 'cross/4 g1/1 1,2,3,4' --deliverable "$WCSD/cross.md" --mark-step code-review
+WCFX="$WF"; wc_mw "$WCFX"
+case "${WCFX##*/}" in code-reviewer-code-review-cross-4-[0-9]*.md) WCXN=ok ;; *) WCXN=bad ;; esac
+if [ "$WRC" = 0 ] && [ "$WCXN" = ok ] && grep -qxF 'shard: cross/4 g1/1 1,2,3,4' "$WCFX" && [ "$WMN" = 4 ] && [ "$WM4" = cross ]; then
+  ok "WCX render-brief: 'cross/4 g1/1 1,2,3,4' renders to ${WCFX##*/} with --mark shard word cross"
+else bad "WCX render-brief rc=$WRC file=${WCFX##*/} words=$WMN:$WMW_ err=$(head -c 300 "$WCW/wcx.err")"; fi
+# WCC: a second key at the same <i>/<N> writes a second file.
+wc_rb wcc --role code-reviewer --step code-review --shard "$WCI/$WCN $WCKEY,x" --deliverable "$WCSD/$WCI.md" --mark-step code-review
+if [ "$WRC" = 0 ] && [ -f "$WF" ] && [ -f "$WCF1" ] && [ "$WF" != "$WCF1" ] && grep -qxF "shard: $WCI/$WCN $WCKEY" "$WCF1"; then
+  ok "WCC render-brief: '$WCI/$WCN $WCKEY' and '$WCI/$WCN $WCKEY,x' write two files (${WCF1##*/}, ${WF##*/})"
+else bad "WCC render-brief rc=$WRC: '${WF##*/}' against '${WCF1##*/}' err=$(head -c 300 "$WCW/wcc.err")"; fi
+# WCR: each refusal (exit 2) beside its admitted twin one property apart (exit 0).
+WCD="$WCW/docs/notes.md"
+wc_twin() { # <arm> <refused shard> <admitted shard> <refused deliverable> <admitted deliverable> <what>
+  local r1 r2
+  wc_rb "$1-r" --role dev --step dev-story --shard "$2" --deliverable "$4" --mark-step dev-story; r1="$WRC"
+  wc_rb "$1-a" --role dev --step dev-story --shard "$3" --deliverable "$5" --mark-step dev-story; r2="$WRC"
+  if [ "$r1" = 2 ] && grep -q '^render-brief: ' "$WCW/$1-r.err" && [ ! -s "$WCW/$1-r.out" ] && [ "$r2" = 0 ] && [ -f "$WF" ] && grep -qxF "shard: $3" "$WF"; then
+    ok "$1 render-brief: $6: '$2' refuses (exit 2), '$3' renders"
+  else bad "$1 render-brief: $6: '$2' rc=$r1 ($(head -c 200 "$WCW/$1-r.err")), '$3' rc=$r2 ($(head -c 200 "$WCW/$1-a.err"))"; fi
+}
+wc_twin WCR1 '2/4 a  b,c' '2/4 a b,c' "$WCD" "$WCD" 'a run of two blanks in the key'
+wc_twin WCR2 '1x/4 a,b' '1/4 a,b' "$WCD" "$WCD" 'an ordinal that is not digits only'
+wc_twin WCR3 '1/4 a`b' '1/4 a`b' "$WCD" "$WCSD/1.md" 'a backtick in the key of a non-review deliverable, admitted for a review shard'
+# WCR4: a `*` key on a files-axis repair shard (its --mark line names the shard) refuses; a comma-joined key there renders,
+# and the same `*` key on a review shard renders.
+WCRD="$WCW/docs/shards/doc-repair-p1/1.md"
+wc_rb wcr4-r --role remediator --step code-review --shard '1/2 a*b.py' --deliverable "$WCRD" --mark-step code-review; WCR4R="$WRC"
+wc_rb wcr4-c --role remediator --step code-review --shard '1/2 a.py,b.py' --deliverable "$WCRD" --mark-step code-review; WCR4C="$WRC"; WCR4CF="$WF"
+wc_rb wcr4-v --role remediator --step code-review --shard '1/2 a*b.py' --deliverable "$WCSD/1.md" --mark-step code-review; WCR4V="$WRC"
+if [ "$WCR4R" = 2 ] && grep -q 'shell metacharacter' "$WCW/wcr4-r.err" && [ ! -s "$WCW/wcr4-r.out" ] \
+   && [ "$WCR4C" = 0 ] && grep -qxF 'shard: 1/2 a.py,b.py' "$WCR4CF" && grep -qF ' remediator 1/2 a.py,b.py findings=' "$WCR4CF" \
+   && [ "$WCR4V" = 0 ] && grep -qxF 'shard: 1/2 a*b.py' "$WF"; then
+  ok "WCR4 render-brief: '1/2 a*b.py' on a repair shard refuses (exit 2) naming the metacharacter rule; '1/2 a.py,b.py' there and '1/2 a*b.py' on a review shard render"
+else bad "WCR4 render-brief: * on repair rc=$WCR4R ($(head -c 200 "$WCW/wcr4-r.err")), comma rc=$WCR4C ($(head -c 200 "$WCW/wcr4-c.err")), * on review rc=$WCR4V ($(head -c 200 "$WCW/wcr4-v.err"))"; fi
+# WCF: --field cannot write the shard line: a shard key and a line break refuse, a near-miss key renders.
+wc_rb wcf1 --role dev --step dev-story --deliverable "$WCD" --mark-step dev-story --field shard=x; WCF1RC="$WRC"
+wc_rb wcf2 --role dev --step dev-story --deliverable "$WCD" --mark-step dev-story --field "$(printf 'note=a\nshard: 1/2 b')"; WCF2RC="$WRC"
+wc_rb wcf3 --role dev --step dev-story --deliverable "$WCD" --mark-step dev-story --field shards=x; WCF3RC="$WRC"
+if [ "$WCF1RC" = 2 ] && [ "$WCF2RC" = 2 ] && [ ! -s "$WCW/wcf1.out" ] && [ ! -s "$WCW/wcf2.out" ] && [ "$WCF3RC" = 0 ] && grep -qxF 'shards: x' "$WF" \
+   && ! grep -q '^shard:' "$WF"; then
+  ok "WCF render-brief: --field shard=x and a --field carrying a line break refuse (exit 2); --field shards=x renders its own line and no shard line"
+else bad "WCF render-brief: shard=x rc=$WCF1RC, line break rc=$WCF2RC, shards=x rc=$WCF3RC ($(head -c 200 "$WCW/wcf1.err"))"; fi
+# WCF4: a colon in a --field key refuses; the same key without the colon renders.
+wc_rb wcf4 --role dev --step dev-story --deliverable "$WCD" --mark-step dev-story --field 'shard: 1/2 x=y'; WCF4RC="$WRC"
+wc_rb wcf5 --role dev --step dev-story --deliverable "$WCD" --mark-step dev-story --field 'shard 1/2 x=y'; WCF5RC="$WRC"
+if [ "$WCF4RC" = 2 ] && grep -q 'carries a colon' "$WCW/wcf4.err" && [ ! -s "$WCW/wcf4.out" ] && [ "$WCF5RC" = 0 ] && grep -qxF 'shard 1/2 x: y' "$WF" \
+   && ! grep -q '^shard:' "$WF"; then
+  ok "WCF4 render-brief: --field 'shard: 1/2 x=y' refuses (exit 2); --field 'shard 1/2 x=y' renders its own line and no shard line"
+else bad "WCF4 render-brief: colon key rc=$WCF4RC ($(head -c 200 "$WCW/wcf4.err")), plain key rc=$WCF5RC ($(head -c 200 "$WCW/wcf5.err"))"; fi
+# WCO: an old-class shard on a non-review deliverable keeps its file name and its bytes.
+wc_rb wco --role dev --step dev-story --shard '4/4 server-tests-fixtures' --deliverable docs/x.md --mark-step dev-story
+printf '# Brief: dev, dev-story, shard 4/4 server-tests-fixtures\n\nDeliverable: docs/x.md\nshard: 4/4 server-tests-fixtures\n\nWhen the deliverable is written, run `scripts/ai-dlc/wait-for-deliverable.sh --mark docs/x.md dev-story dev 4/4 server-tests-fixtures findings=<n>` with <n> the number of findings in it (0 when none).\n' > "$WCW/wco.want"
+if [ "$WRC" = 0 ] && [ "$WF" = "$WCB/dev-dev-story-4-4-server-tests-fixtures.md" ] && cmp -s "$WF" "$WCW/wco.want"; then
+  ok "WCO render-brief: '4/4 server-tests-fixtures' keeps the name dev-dev-story-4-4-server-tests-fixtures.md and the brief's bytes"
+else bad "WCO render-brief rc=$WRC file=${WF##*/}: $(diff "$WCW/wco.want" "$WF" 2>&1 | head -c 300)"; fi
 
 # --- SIC: the implementation-close suite summary (sprint-integration-check.sh --suite) ---------------------
 # One committed tree with one story file; the REAL script runs three times: a clean suite (PASS), a suite printing

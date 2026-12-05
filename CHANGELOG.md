@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1331.0] - 2026-12-05
+
+### A review part whose key carries `*` or `,` now gets a brief, and a review shard's `--mark` line names the shard's file key (BL-1300, `PC-S325-PARTITION-WILDCARD-KEY-UNDISPATCHABLE`)
+
+- For a consumer gating stories: `partition-review-diff.sh` can emit a part key with `*` (a directory label such as `server/*`, or a bare `*` for root files) and `,` (a group joined from several directories). `render-brief.sh` refused both in `--shard`, so that part never got a brief and its gate could not complete. The cross seat's value `cross/<K> g1/1 1,2,3,4` was refused the same way. Both now render.
+- `--shard` now also admits `<i>/<N> <key>` and `cross/<K> <key>`, where `<i>`, `<N>` and `<K>` are digits only. The key is any text that starts and ends non-blank and holds no tab, newline, carriage return or run of two blanks. The brief's `shard:` line carries the value byte for byte, so the dispatch guard still matches the key against the plan's map. Anything else is refused (rc 2), and the message names the accepted forms. Role, step and mark-step keep their old character class.
+- Shell metacharacters: a newly admitted shard whose brief's `--mark` line names it (any deliverable that is not a review shard, a JSON deliverable or a serial repair record) is refused (rc 2) when it carries any of `` ` * ? [ ] $ \ " ' | ; & < > ( ) { } # ~ ! ``, and the message names the rule. `,` and blank stay admitted, so a files-axis repair shard `<i>/<N> <a>,<b>` still renders. A review shard's key may carry any of these characters, because its `--mark` line names the file key instead.
+- File names: a shard inside the old character class keeps its file name unchanged. A newly admitted shard is written to `-<i>-<N>-<cksum>` (cross: `-cross-<K>-<cksum>`), where `<cksum>` is the POSIX `cksum` of the exact value. No `*`, `,` or long path enters a file name, and two stories' parts at the same `<i>/<N>` in the shared briefs directory do not collide.
+- The `--mark` line: for a review shard (`<n>-code-review-<12hex>` or `<n>-qa-validation-<12hex>` directory, deliverable `<digits>.md`, `cross.md` or `cross-<digits>.md`) the shard word is now the file's key (`4`, `cross`, `cross-2`), which is the only word `wait-for-deliverable.sh` accepts there. A brief for an old-class review shard is unchanged except this word. Every other deliverable keeps its word.
+- `--field` can no longer write the `shard:` line: it refuses a key that reads `shard`, `deliverable` or `gate-plan` (any letter case, blanks, `*`, `_` and backticks around it dropped), any key containing `:`, and any key or value carrying a line break (rc 2). Pass those values as `--shard`, `--deliverable` and `--plan`.
+- Not changed: the partitioner, the dispatch guard, `wait-for-deliverable.sh` and the merge.
+- In the distribution only: `core/fixtures/gate-transition` runs the shipping partitioner, renderer and `wait-for-deliverable.sh --mark` on a scratch repo. It covers a wildcard part, the cross seat, two keys at one `<i>/<N>`, the refusals (including a metacharacter key on a repair shard beside a comma-joined twin, and a colon in a `--field` key), and an old-class control byte-identical to the previous version.
+
 ## [0.1330.0] - 2026-12-04
 
 ### A `## ` or `# ` line inside a fenced block of a story no longer hides acceptance criteria, Strategy Test IDs rows or Dev Agent Record fields from the story checks, and a fence never closed is refused (BL-1298, `PC-S325-STRATEGY-ROWS-FENCE-TRUNCATION`)

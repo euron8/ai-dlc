@@ -52407,3 +52407,39 @@ Provenance: batch 281, cluster FENCE, owner ai-dlc-d2; id allocated by lead ai-d
 
 verify: manual
 
+## BL-1300 — a partition part key carrying `*` or `,` cannot be rendered into a brief, so the part is undispatchable
+
+**DEFECT.** Filed 2026-12-04 (batch 282, cluster WILDCARD), from the consumer's filing PC-S325-PARTITION-WILDCARD-KEY-UNDISPATCHABLE (graph, S325 story 3-3, installed `scripts/ai-dlc/render-brief.sh`). Owner: `core/scripts/render-brief.sh`, `core/fixtures/gate-transition/`. The partitioner, the dispatch guard, `wait-for-deliverable.sh` and the merge are unchanged.
+
+Goal: every part key `partition-review-diff.sh` can emit, and the cross seat's value, renders into a brief the dispatch guard matches and the review shard's `--mark` line `wait-for-deliverable.sh` accepts. One done condition: the shipping partitioner's part keyed with both `*` and `,` renders rc 0 with the `shard:` line equal to `<i>/<N> <key>` byte for byte, and `wait-for-deliverable.sh --mark` run with the words that brief prints does not refuse on the word check; the `gate-transition` fixture asserts both.
+
+Defect: the partitioner emits part keys with `*` (a level label, a bare `*` for root files), `,` (a group join) and any path byte git does not quote. `render-brief.sh` refuses `*` and `,` in `--shard` (rc 2, "take letters, digits and _ . / - only"), so such a part gets no brief, and the guard joins the brief's key to the plan map literally, so no substitute key can be used. The cross seat's value `cross/<K> g1/1 <ordinals comma-joined>` is refused the same way. A review shard's `--mark` line carried the shard value, which `wait-for-deliverable.sh` accepts only as the file's key (`<digits>`, `cross` or `cross-<digits>`).
+
+Evidence (consumer filing): sprint 325 story 3-3 gate 1, part 4 keyed `server/*,server/tests/fixtures/`; `render-brief.sh --shard '4/4 server/*,server/tests/fixtures/'` returned rc 2, the same call with `4/4 server-tests-fixtures` rc 0, and that brief was refused at dispatch for not matching the manifest. Parts 1-3 were approved; the merge correctly refused on the missing part 4.
+
+Work list:
+
+1. `render-brief.sh`: split the charset test. Role, step and mark-step keep the old class under `LC_ALL=C`; `--shard` keeps `none (<word>)` and the old class, and also admits `<D>/<D> <rest>` and `cross/<D> <rest>` (digits-only ordinals; a non-empty rest with no tab, newline, CR or run of two blanks, starting and ending non-blank); a backtick is refused unless the deliverable is a review shard.
+2. Output file name: an old-class shard keeps today's tag; a newly admitted shard gets `-<i>-<N>-<cksum>` or `-cross-<K>-<cksum>`, `<cksum>` the first field of POSIX `cksum` over the exact `--shard` value, so no `*`, `,` or long path enters a file name and two stories' parts at one i/N do not collide.
+3. `--mark` word: for a review shard as `wait-for-deliverable.sh` classifies it, the mark line's shard word is the file's key; every other deliverable keeps today's word.
+4. Header comment of `render-brief.sh` states the shard grammar, the file-name rule and the mark-word rule.
+5. `gate-transition` fixture arms run the shipping partitioner, renderer and `wait-for-deliverable.sh --mark` on a scratch repo: the wildcard part, the cross seat, two keys at one i/N, the refusals, and an old-class control byte-identical to base.
+6. `--field` refuses a key that reads a reserved line (`shard`, `deliverable`, `gate-plan`), any key carrying a `:`, and any key or value carrying a line break, so `--field` cannot write a second `shard:` line.
+7. A shard admitted only under the widened grammar whose `--mark` line names the shard (not a review shard, not a JSON deliverable, not a serial repair record) is refused when it carries a shell metacharacter (`` ` * ? [ ] $ \ " ' | ; & < > ( ) { } # ~ ! ``); `,` and blank stay admitted for files-axis repair shards.
+
+Not built here (filed for later): the guard's substring-of-comma-path match; the guard's mark scanner cutting at `. [A-Z]`; a real file named `*` colliding with the level label.
+
+**LANDED (v0.1331.0).** (batch 282, cluster WILDCARD.) Items 1-7 are delivered. Provenance: PC-S325-PARTITION-WILDCARD-KEY-UNDISPATCHABLE.
+
+Failure caught: graph's s325 story 3-3 gate 1 could not dispatch part 4 (`server/*,server/tests/fixtures/`), which covers `server/test_live_smoke.py`; the story could not pass its gate.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: implementation
+
+Related: BL-868: zero tests depend on load.
+
+Provenance: batch 282, consumer filing PC-S325-PARTITION-WILDCARD-KEY-UNDISPATCHABLE; id allocated by the lead.
+
+verify: sh bash core/fixtures/gate-transition/run.sh >/dev/null 2>&1
+

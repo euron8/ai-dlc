@@ -14,6 +14,24 @@
 # closes with `--mark-repair <deliverable> <digits>` instead of the --mark line: the form _gate-procedures.md requires
 # and the only one that seals the record with repair-complete: serial. --shard also takes `none (<word>)`, the value
 # a serial remediator carries (remediator-serial.md); the --mark line then still names shard none.
+#
+# SHARD GRAMMAR. --role, --step and --mark-step take letters, digits and _ . / - and blank, tested under LC_ALL=C.
+# --shard takes (a) `none (<word>)` or any value of that same class, or (b) `<i>/<N> <key>` or `cross/<K> <key>`,
+# where <i>, <N> and <K> are digits only and <key> is non-empty, neither starts nor ends with a blank, and carries
+# no tab, newline, carriage return or run of two blanks; any other byte is admitted in <key>. A shell metacharacter
+# (` * ? [ ] $ \ " ' | ; & < > ( ) { } # ~ !) in a value admitted only under (b) is refused unless the deliverable
+# is a review shard (below) or the brief carries no --mark line naming the shard; `,` and blank stay admitted.
+# Anything else is refused.
+# FILE NAME. A (a) shard is tagged `-<shard with / and blank as ->`; a shard admitted only under (b) is tagged
+# `-<i>-<N>-<cksum>` or `-cross-<K>-<cksum>`, <cksum> the first field of POSIX `cksum` over the exact --shard value.
+# MARK WORD. When the deliverable is a review shard -- its directory name, less one `-p<digits>` suffix, ends in
+# `-code-review-<12 lower hex>` or `-qa-validation-<12 lower hex>`, and its basename is `<1-9 digits>.md`,
+# `cross.md` or `cross-<1-9 digits>.md` -- the --mark line's <shard> word is the basename without `.md`. This script
+# classifies the directory name as given; wait-for-deliverable.sh --mark classifies the resolved path. Every other
+# deliverable's --mark line names the --shard value.
+# FIELDS. --field refuses a key or value carrying a line break, a key carrying a `:`, and a key that reads shard,
+# deliverable or gate-plan in any letter case once blanks, `*`, `_` and backticks around it are dropped; pass those
+# as --shard, --deliverable and --plan.
 rbf_main() {
 set -uo pipefail
 
@@ -51,6 +69,14 @@ while [ $# -gt 0 ]; do
     --out) OUT="$2"; shift 2 ;;
     --field)
       case "$2" in [A-Za-z_]*=*) ;; *) die "--field wants k=v, got '$2'" ;; esac
+      case "$2" in *$'\n'*|*$'\r'*) die "--field takes one line; '${2%%=*}' carries a line break" ;; esac
+      rb_fk="${2%%=*}"
+      case "$rb_fk" in *:*) die "--field key '$rb_fk' carries a colon; a key holds none, so the line it writes names only that key" ;; esac
+      while :; do case "$rb_fk" in [[:blank:]*_\`]*) rb_fk="${rb_fk#?}" ;; *[[:blank:]*_\`]) rb_fk="${rb_fk%?}" ;; *) break ;; esac; done
+      case "$rb_fk" in
+        [Ss][Hh][Aa][Rr][Dd]|[Dd][Ee][Ll][Ii][Vv][Ee][Rr][Aa][Bb][Ll][Ee]|[Gg][Aa][Tt][Ee]-[Pp][Ll][Aa][Nn])
+          die "--field '${2%%=*}' writes a line only --shard, --deliverable or --plan writes; pass the value there" ;;
+      esac
       FIELDS="${FIELDS}${2%%=*}: ${2#*=}
 "; shift 2 ;;
     *) die "unknown argument '$1'" ;;
@@ -66,7 +92,28 @@ SHARD_CK="$SHARD"
 case "$SHARD" in
   "none ("*")") SHARD_CK="none ${SHARD#none (}"; SHARD_CK="${SHARD_CK%)}" ;;
 esac
-case "$ROLE$STEP$SHARD_CK$MSTEP" in *[!A-Za-z0-9_./\ -]*) die "role, step, shard and mark-step take letters, digits and _ . / - only (a shard may also be none (<word>))" ;; esac
+# rb_wide <value>: 0 when <value> is `<i>/<N> <key>` or `cross/<K> <key>` (header: SHARD GRAMMAR (b)).
+rb_wide() {
+  local h="${1%% *}" r="${1#* }" a b
+  case "$1" in *" "*) ;; *) return 1 ;; esac
+  case "$h" in
+    cross/*) a=0; b="${h#cross/}" ;;
+    */*) a="${h%%/*}"; b="${h#*/}" ;;
+    *) return 1 ;;
+  esac
+  case "$a" in ""|*[!0123456789]*) return 1 ;; esac
+  case "$b" in ""|*[!0123456789]*) return 1 ;; esac
+  case "$r" in ""|[[:blank:]]*|*[[:blank:]]|*"  "*|*$'\t'*|*$'\n'*|*$'\r'*) return 1 ;; esac
+  return 0
+}
+rb_lc="${LC_ALL-}"; rb_lcs="${LC_ALL+1}"; LC_ALL=C
+rb_bad=""; case "$ROLE$STEP$MSTEP" in *[!A-Za-z0-9_./\ -]*) rb_bad=1 ;; esac
+SH_WIDE=""; case "$SHARD_CK" in *[!A-Za-z0-9_./\ -]*) SH_WIDE=1 ;; esac
+if [ -n "$rb_lcs" ]; then LC_ALL="$rb_lc"; else unset LC_ALL; fi
+[ -z "$rb_bad" ] || die "role, step and mark-step take letters, digits and _ . / - and blank only"
+if [ -n "$SH_WIDE" ]; then
+  rb_wide "$SHARD" || die "--shard takes letters, digits and _ . / - and blank, none (<word>), or <i>/<N> <key> or cross/<K> <key> (digits-only ordinals; a key with no tab, line break or double blank, not starting or ending with a blank)"
+fi
 case "$DELIV" in *[[:space:]]*|*'`'*|*'|'*) die "--deliverable must be one path with no blank, backtick or pipe" ;; esac
 [ "$(printf '%s\n' "Deliverable: $DELIV" | deliverable_of)" = "$DELIV" ] \
   || die "--deliverable '$DELIV' is not a path the dispatch guard reads (needs a / or a dotted extension)"
@@ -75,7 +122,15 @@ if [ -n "$PLAN" ]; then
 fi
 
 mkdir -p "$OUT" || die "cannot create $OUT"
-SH_TAG=""; [ -n "$SHARD" ] && SH_TAG="-$(printf '%s' "$SHARD_CK" | tr '/ ' '--')"
+SH_TAG=""
+if [ -n "$SHARD" ] && [ -z "$SH_WIDE" ]; then
+  SH_TAG="-$(printf '%s' "$SHARD_CK" | tr '/ ' '--')"
+elif [ -n "$SHARD" ]; then
+  rb_ck="$(printf '%s' "$SHARD" | cksum)"; rb_ck="${rb_ck%% *}"
+  case "$rb_ck" in ""|*[!0123456789]*) die "cksum gave no checksum for the --shard value" ;; esac
+  rb_h="${SHARD%% *}"
+  SH_TAG="-${rb_h%%/*}-${rb_h#*/}-$rb_ck"
+fi
 F="$OUT/${ROLE}-${STEP}${SH_TAG}.md"
 MSH="${SHARD:-none}"
 [ "$SHARD_CK" != "$SHARD" ] && MSH="none"
@@ -86,6 +141,34 @@ if [ "$ROLE" = remediator ]; then
     *-repair-p[0-9]*.md)
       REPAIR_N="${DELIV##*-repair-p}"; REPAIR_N="${REPAIR_N%.md}"
       case "$REPAIR_N" in *[!0-9]*) REPAIR_N="" ;; esac ;;
+  esac
+fi
+# A review shard (header: MARK WORD): the classifier arms of wait-for-deliverable.sh --mark, on the name as given.
+case "$DELIV" in */*) rb_bd="${DELIV%/*}"; rb_bd="${rb_bd##*/}" ;; *) rb_bd="" ;; esac
+case "$rb_bd" in *-p[0-9]*) rb_bs="${rb_bd%-p*}"; case "${rb_bd##*-p}" in *[!0-9]*) rb_bs="$rb_bd" ;; esac ;; *) rb_bs="$rb_bd" ;; esac
+rb_gate=""; rb_key=""
+case "$rb_bs" in
+  *-code-review-????????????) rb_gate=code-review ;;
+  *-qa-validation-????????????) rb_gate=qa ;;
+esac
+if [ -n "$rb_gate" ]; then case "${rb_bs##*-}" in *[!0-9a-f]*) rb_gate="" ;; esac; fi
+if [ -n "$rb_gate" ]; then
+  rb_b="${DELIV##*/}"; rb_key=""
+  case "$rb_b" in
+    cross.md) rb_key=cross ;;
+    cross-*.md) rb_g="${rb_b#cross-}"; rb_g="${rb_g%.md}"
+      case "$rb_g" in ""|*[!0-9]*|??????????*) ;; *) rb_key="${rb_b%.md}" ;; esac ;;
+    *.md) rb_g="${rb_b%.md}"
+      case "$rb_g" in ""|*[!0-9]*|??????????*) ;; *) rb_key="$rb_g" ;; esac ;;
+  esac
+  [ -z "$rb_key" ] || MSH="$rb_key"
+fi
+case "$DELIV" in *.json|*.jsonl) rb_marks="" ;; *) rb_marks=1 ;; esac
+[ -z "$REPAIR_N" ] || rb_marks=""
+if [ -n "$SH_WIDE" ] && [ -n "$rb_marks" ] && [ -z "$rb_key" ]; then
+  case "$SHARD" in
+    *'`'*|*'*'*|*'?'*|*'['*|*']'*|*'$'*|*'\'*|*'"'*|*"'"*|*'|'*|*';'*|*'&'*|*'<'*|*'>'*|*'('*|*')'*|*'{'*|*'}'*|*'#'*|*'~'*|*'!'*)
+      die "--shard '$SHARD' carries a shell metacharacter (one of \` * ? [ ] \$ \\ \" ' | ; & < > ( ) { } # ~ !), which the --mark line would carry; such a key is admitted only for a review shard deliverable" ;;
   esac
 fi
 

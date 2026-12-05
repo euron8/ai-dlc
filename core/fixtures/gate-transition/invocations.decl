@@ -10,7 +10,8 @@
 # BL-1186 3c (N7 cells): `*` 1011 -> 1386 (E3's base 33b6d0aec measures 1228 on the same seed; N7's cells add 158: merge-review-shards.sh runs in
 # process, so the starts are the real gate 3 of STA, REF and POP, the two closes, the recorder starts of the other cells, and their gate-checkpoint reads).
 # BL-1186 cluster M (freeze-check fold; SPC, FZU, FZC, FZS, FZA cells): `*` 1511 -> 1522, gate-transition.sh 75 -> 76, record-only-diff.sh 197 -> 195, inproc:merge-review-shards.sh 24 -> 29; measured on one counted seed of the rebased tree.
-1304 *
+# BL-1300 (WILDCARD): the render-brief arms (wildcard part, cross seat, two keys at one <i>/<N>, the refusals, the old-class control) add 23 bash starts: `*` 1304 -> 1327, from the pregate J3 line on the unit tree.
+1327 *
 24 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 19 core/scripts/gate-run.sh
