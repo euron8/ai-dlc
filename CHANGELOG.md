@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1333.0] - 2026-12-05
+
+### A retro sprint-close push the pre-push hook refused is now decided from the hook's refusal record, not from the push output's last line (BL-1303)
+
+- For a consumer closing a sprint in the retro step: step 6b's `git push -u origin HEAD` and the `git push origin main` inside `retro-close.sh finish` re-pushed or stopped on whether the push output ended `pre-push: REFUSED.` or `pre-push: BLOCKED.`. That line is never the last one: git prints its own error after the hook, and the harness keeps only the head of a long output, so the lead could not see the line it keyed on.
+- New `retro-close.sh blocked`, run by step 6b after a non-zero push, and `finish`'s push-failure branch share one decision over the record the hook writes since 0.1332.0, read through the same parser `handoff-run.sh blocked` uses. BLOCKED, or two REFUSED, for HEAD pauses (`blocked` exit 0, `finish` exit 5); one REFUSED answers REPUSH with the exact retry (exit 4, no flag), and a re-push that never reached the hook pauses instead of looping; a newest GREEN, no line for HEAD, an absent record or an unreadable record or parser pauses as no-verdict (exit 6), each worded apart; a pause flag that cannot be set exits 3.
+- The script sets `_bmad-output/pipeline-paused.flag` itself on every stop, so the Stop guard lets the session end. `steps/retro.md` 6b and 7a item 3 key on these exit codes and no longer tell the lead to touch the flag by hand.
+- `finish` now commits the terminal snapshot when no `pipeline-snapshot-history.md` exists; it used to push without it, silently, because one `git add` of both files staged nothing when one was absent.
+- Fixture: `retro-branch-behind-main` gains worlds whose stub pre-push hook writes the record and prints no verdict line, covering `blocked` and `finish` across the record states.
+- Still owed: BL-1274 item 9's tail, the stale comment in `core/git-hooks/pre-push` about who calls `settings-merge.sh`, waits for the next release that edits that hook.
+
 ## [0.1332.0] - 2026-12-05
 
 ### A handoff whose push the pre-push hook refused can now end: the hook records its verdict, `handoff-run.sh blocked` reads it, and the Stop guard lets the session stop (BL-1301, `PC-S325-HANDOFF-GUARD-NO-BLOCKED-BRANCH`)

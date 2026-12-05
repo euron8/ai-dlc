@@ -15,3 +15,10 @@ core/schemas/sprint-status.json
 # The preamble sourced first by run.sh.
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+# Part 5: the refusal-record parser copied into each world, and the siblings finish runs beside its copy.
+core/hooks/ai-dlc-prepush-refusal.sh
+core/scripts/snapshot-update.sh
+core/scripts/rotate-gate-adjudication.sh
+core/scripts/validate-artifact-budget.sh
+core/scripts/validate-snapshot-conservation.sh
+core/scripts/validate-held-stories.sh

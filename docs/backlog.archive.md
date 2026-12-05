@@ -52471,3 +52471,30 @@ Provenance: batch 282, cluster BLOCKED; id allocated by lead ai-dlc-70.
 **LANDED (v0.1332.0).** Batch 282, cluster BLOCKED, lead ai-dlc-70. The consumer pre-push hook records its verdict for HEAD; `handoff-run.sh blocked` pauses only on a recorded refusal and names the remedy otherwise; the Stop guard allows a blocked handoff to end once its commit and teammate sweep are recorded; step 3, the auto-handoff copy, the hook's BLOCKED text and the advisor gate's denial route every non-zero push to `blocked`.
 
 verify: manual
+## BL-1303 — the retro sprint-close push decides on the hook's last output line, which the harness truncates
+
+**DEFECT.** Filed 2026-12-05 (batch 282). OPEN. Owner: `core/skills/ai-dlc/steps/retro.md`.
+
+Goal: the retro step's sprint-close pushes branch on the pre-push hook's refusal record, never on its output text, and never tell the session to touch the pause flag by hand. One done condition: both retro pushes read the record the way `handoff-run.sh blocked` does, and a fixture arm covers it.
+
+Defect (read on `909685e7c`): step 6b (`core/skills/ai-dlc/steps/retro.md:1094-1098`) re-pushes when the push output ends `pre-push: REFUSED.`, treats `pre-push: BLOCKED.` as BLOCKED, and on BLOCKED tells the lead to `touch _bmad-output/pipeline-paused.flag` and stop. The close push in `finish` (`:1264-1270`, `git push origin main` run in the background) re-runs `finish` when its output ends `pre-push: REFUSED.`. Both branches key on output text. A lead's foreground tool result keeps the head of the hook's output and drops its verdict line (`3e9405486:core/git-hooks/pre-push:4278-4279`), so step 6b cannot see the line it keys on. Whether the background push's output file keeps that line has not been measured.
+
+The record (0.1332.0, BL-1301, merged as `3e9405486`): the consumer pre-push hook's EXIT trap (`3e9405486:core/git-hooks/pre-push:4276-4314`) appends `<epoch> GREEN|BLOCKED|REFUSED <HEAD sha>` to `<git common dir>/ai-dlc-prepush-refusals`. The kind comes from the exit code (0 GREEN, 2 REFUSED, anything else BLOCKED), and the file keeps the newest 20 lines. Exits before the trap is set at `:4314` write no line. `handoff-run.sh blocked` (`3e9405486:core/scripts/handoff-run.sh:24-30`, dispatched at `:244`) reads the record through `ai-dlc-prepush-refusal.sh`. It pauses when HEAD's newest line is BLOCKED or its newest two are REFUSED. On one REFUSED it says to push once more, and on a newest GREEN or no line for HEAD it refuses.
+
+Work list:
+
+1. Step 6b: after a non-zero push, run the record reader (`handoff-run.sh blocked`, or a retro form of it) in place of reading the output's last line, and drop the hand `touch` of the pause flag.
+2. The `finish` close push: key its re-run and its stop on the same record, for HEAD on `main`.
+3. Fixture arm: a refused retro push whose captured output lacks the verdict line still pauses, or re-pushes once, from the record alone.
+
+Step: retro
+
+Related: BL-1301 (0.1332.0, the record and the handoff reader).
+
+Provenance: batch 282, found by ai-dlc-16 while building BLOCKED (BL-1301); filed by the lead applying the operator's batch-282 filing decision.
+
+**LANDED (v0.1333.0).** Batch 283, cluster RETROPUSH (lead ai-dlc-1b). Built: `core/scripts/retro-close.sh` gains one push decision, `rc_push_decide`, which reads the pre-push refusal record for HEAD through the shared parser `ai-dlc-prepush-refusal.sh` (located under `<root>/.claude/hooks/` then `<root>/core/hooks/`, as `handoff-run.sh` `hr_refused` does), and a subcommand `retro-close.sh blocked` that step 6b runs after a non-zero push; `finish` calls the same decision when its `git push origin main` exits non-zero. Outcomes: BLOCKED or two REFUSED for HEAD pause (`<root>/_bmad-output/pipeline-paused.flag`, set by the script; `blocked` exit 0, `finish` exit 5); one REFUSED answers REPUSH (exit 4, no flag; the answered line is kept in `<git common dir>/ai-dlc-retro-repush`, so a re-push that never reached the hook, which git skips when the remote is unreachable, pauses instead of looping); GREEN, no line for HEAD, an absent record file, or an unreadable record or parser pause as no-verdict (exit 6), each worded apart; a flag that cannot be touched exits 3. `retro.md` 6b and 7a item 3 key on these exit codes, no longer on the push output's last line, and no longer touch the pause flag by hand. `finish` now commits the terminal snapshot when no snapshot-history file exists (it used to push without it, silently: one `git add` of both files staged nothing when the history file was absent). Work list items 1 and 2 are this commit; item 3, the fixture arm in `core/fixtures/retro-branch-behind-main`, is the fixture hand's commit in this release. Result: a hand-run probe world per record state gave the exit codes and flag states above, and a `finish` re-run after REPUSH left HEAD unchanged and paused on the second REFUSED.
+
+verify: manual
+
+
