@@ -1,0 +1,112 @@
+2026-12-04T06:02:32.627Z 02fa396f Read | /Users/n8/git/graph/.claude/skills/ai-dlc/steps/_gate-procedures.md
+     REFUSED:`,
+     REFUSED:`, nothing written) a malformed one, which is never dealt from. A file written after the join's plan exists is ignored: brief those findings to the serial remediator by hand.
+2026-12-04T06:06:37.308Z 02fa396f Read | /Users/n8/git/graph/.claude/skills/ai-dlc/steps/_gate-procedures.md
+     REFUSED: DOUBLE-WRITE <shard>.md:` refusal means no start exists, because a writer kept writing after another writer's first row: follow its remedy, and never search for a start.
+     REFUSED:`, nothing
+2026-12-01T21:55:36.227Z 21a8328e Bash | bash scripts/ai-dlc/snapshot-update.sh --row-add a196f5f48869e04b8 remediator _bmad-output/planning-artifacts/s325/shards/requirements-party-serial-repair-p1/la
+     REFUSED: unknown argument 'remediator'; the ops are: --activity --open-item --open-item-file --close-item --line-add --line-replace --line-delete --move-to-history --set --section-add --section-move-to-history --row-repl
+2026-12-01T21:55:41.395Z 21a8328e Bash | bash scripts/ai-dlc/snapshot-update.sh --row-add 'a196f5f48869e04b8 | remediator | _bmad-output/planning-artifacts/s325/shards/requirements-party-serial-repair-
+     REFUSED: --row-add: the shape above is refused
+2026-12-02T01:08:00.860Z 21a8328e Read | /Users/n8/git/graph/.claude/skills/ai-dlc/steps/_gate-procedures.md
+     REFUSED:`, nothing written) unless every ordinal
+2026-12-03T07:27:29.368Z 2628286f Bash | sed -n '1,40p' /Users/n8/git/graph/.claude/skills/ai-dlc-update/reconcile/preclassify.sh
+     REFUSED: a git call failed (one stderr line names it), or the
+2026-12-01T18:39:05.662Z 6c552b05 mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "python", "intent": "final report text of the four adjudication agents", "code": "import json, glob, os\nD=\"/Users/n8/.claude/projects/-Users-n8-g
+     REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)` means the
+2026-12-02T09:34:33.023Z 6f6d316f Bash | scripts/ai-dlc/snapshot-update.sh \ ; --row-delete aed3ea6ab6e58df85 --row-delete a288779962e4675fe --row-delete ab6949edc28381f8b --row-delete a31a5b42c2fcd06e9 
+     REFUSED: --move-to-history 'Recent Activity': more than one line matches; name it exactly
+2026-11-30T12:06:39.213Z 88acdcb9 mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "shell", "code": "cd /Users/n8/git/graph\nD=.git/ai-dlc-dist; B=620b37ee7127d77b5cd41b12e2018983587d43c9; T=5d93dc40f9a81126a6bf2b50cea33e26ba84186
+     REFUSED: <story> rc=<n>` carries
+     REFUSED: <reason>`
+2026-12-03T01:30:06.366Z 90d123aa mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "shell", "code": "cd /Users/n8/git/graph\ngrep -n -B3 -A15 \"REPOINTED\" scripts/ai-dlc/check-owed-derivations.sh | sed -n '1,80p'", "intent": "REP
+     REFUSED: $REC is malformed ($(tr -d '
+2026-12-03T01:30:49.731Z 90d123aa mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "shell", "code": "cd /Users/n8/git/graph\nsed -n '800,860p' scripts/ai-dlc/check-owed-derivations.sh", "intent": "reader logic for following REPOIN
+     REFUSED: could not scan $rel for the recorded command, so the row $key cannot be placed.
+     REFUSED: $rel carries $nfound derived-fence copies of the recorded command for $key and none is at the recorded line, so the row cannot be placed.
+2026-12-01T07:30:16.658Z bb2caaf5 Read | /Users/n8/git/graph/_bmad-output/ai-dlc-update/push-candidate-ledger.md
+     REFUSED: git add failed; nothing was committed. Fix the cause and re-run handoff-run.sh commit.
+2026-12-02T10:43:47.869Z bc951132 Bash | bash scripts/ai-dlc/snapshot-update.sh --activity "SPEC RENDER REPAIR 2026-12-02T10:25Z: requirements-render-repair-p1.md DELIVERED (Render 1 appended to SPEC .
+     REFUSED: unknown argument 'Recent Activity'; the ops are: --activity --open-item --open-item-file --close-item --line-add --line-replace --line-delete --move-to-history --set --section-add --section-move-to-history --row
+2026-12-02T12:35:47.121Z bc951132 Bash | bash scripts/ai-dlc/snapshot-update.sh --move-to-history 'Recent Activity' 'ARCH ROUND COMMITTED 2026-12-02T11:33Z' --set last_red_fire_tokens 346561 'Context R
+     REFUSED: --move-to-history 'Recent Activity': no line matches; pass a substring of the target line (a bullet is matched on its first line only)
+2026-12-02T21:45:19.446Z bc951132 Read | /Users/n8/git/graph/.claude/skills/ai-dlc/steps/gate-validation.md
+     REFUSED:` on a shallow repository fails this
+2026-12-02T21:45:19.448Z bc951132 Read | /Users/n8/git/graph/.claude/skills/ai-dlc/steps/gate-validation.md
+     REFUSED:` on stderr, and that is never a pass.
+     REFUSED: escalation archive ...`), never a pass.
+     REFUSED:` on stderr, and that is never a pass.
+     REFUSED: escalation archive ...`), never a pass.
+2026-12-02T21:48:14.088Z bc951132 Read | /Users/n8/git/graph/.claude/skills/ai-dlc/steps/_gate-procedures.md
+     REFUSED:`, nothing written) unless the parts are exactly this nonce's
+2026-12-02T21:55:24.576Z bc951132 Bash | bash scripts/ai-dlc/validate-gate-adjudication.sh --merge planning _bmad-output/gate-adjudication/planning-20261202T214538Z.verdict.json _bmad-output/gate-adjud
+     REFUSED: --merge: _bmad-output/gate-adjudication/planning-20261202T214538Z.part-1of2.jsonl:1 carries fields ['check_id', 'evidence', 'verdict'], not exactly ['adjudicator_agent_id', 'catalog', 'check_id', 'evidence', 'ga
+2026-12-04T13:22:07.883Z e1805468 mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "shell", "code": "cd /Users/n8/git/graph\necho \"=== gen-round-briefs map parsing ===\"\ngrep -n 'MAP\\b\\|MAPF\\|map file\\|while IFS' scripts/ai-
+     REFUSED: 
+2026-12-04T13:35:34.075Z e1805468 Bash | cd /Users/n8/git/graph ; NOW=$(date -u +%FT%TZ) ; scripts/ai-dlc/snapshot-update.sh \ ;   --set 'context_reminders_sent: red-2026-12-04 (~189072 tok, 72% of the 26214
+     REFUSED: --set 'context_reminders_sent: red-2026-12-04 (~189072 tok, 72% of the 262144 effective window; RED threshold 182144; non-blocking, decision is the operator's, no handoff taken)': no line matches; pass a substri
+2026-12-04T14:26:10.848Z e1805468 Bash | cd /Users/n8/git/graph ; NOWI=$(date -u +%FT%TZ) ; scripts/ai-dlc/snapshot-update.sh \ ;   --close-item 'BLOCKED at section 5 step 3' \ ;   --line-add 'Locked Decisions
+     REFUSED: unknown argument 'Pipeline Position'; the ops are: --activity --open-item --open-item-file --close-item --line-add --line-replace --line-delete --move-to-history --set --section-add --section-move-to-history --r
+2026-12-04T14:54:57.356Z e1805468 Bash | cd /Users/n8/git/graph ; NOWI=$(date -u +%FT%TZ) ; scripts/ai-dlc/snapshot-update.sh \ ;   --move-to-history 'Recent Activity' 'BLOCKER ROUTED AND TWO REPAIR ROUNDS D
+     REFUSED: --row-status: 'delivered' is not in-flight, delivered-reachable or stopped
+2026-12-04T15:02:16.048Z e1805468 Bash | cd /Users/n8/git/graph ; NOWI=$(date -u +%FT%TZ) ; scripts/ai-dlc/snapshot-update.sh \ ;   --row-add 'aab071f32e0152382 toolu_K15I9GEWps6LS-5FDJW5b7sK | remediator | 
+     REFUSED: --close-item 'SPEC-JOIN CHECK INPUTS, partly derived': no line matches; pass a substring of the target line (a bullet is matched on its first line only)
+2026-12-04T15:03:49.035Z e1805468 Bash | cd /Users/n8/git/graph ; NOWI=$(date -u +%FT%TZ) ; scripts/ai-dlc/snapshot-update.sh \ ;   --row-status 'aab071f32e0152382' delivered-reachable \ ;   --close-item 'LEAD
+     REFUSED: --row-status 'aab071f32e0152382': no line matches; pass a substring of the target line (a bullet is matched on its first line only)
+2026-12-04T15:06:26.865Z e1805468 Bash | cd /Users/n8/git/graph ; NOWI=$(date -u +%FT%TZ) ; scripts/ai-dlc/snapshot-update.sh \ ;   --move-to-history 'Open Items' 'SERIAL RULINGS v8' \ ;   --move-to-history 'O
+     REFUSED: --move-to-history 'Open Items': more than one line matches; name it exactly
+2026-12-04T16:11:42.968Z e1805468 Bash | cd /Users/n8/git/graph ; N=story-20261204T150949Z ; bash scripts/ai-dlc/gate-checkpoint.sh --nonce "$N" record 903a PASS >/dev/null 2>&1 && echo "903a re-recorded P
+     REFUSED: --line-replace 'Locked Decisions': no line matches; pass a substring of the target line (a bullet is matched on its first line only)
+2026-12-01T03:09:12.399Z e201e5fc Read | /private/tmp/claude-501/-Users-n8-git-graph/e201e5fc-46af-47fa-bb5a-e24ee5738b04/scratchpad/join1.txt
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:2: the key 'carry-over-evaluation-architect-2.md#F-1 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:3: the key 'carry-over-evaluation-architect-8.md#F-3 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:4: the key 'carry-over-evaluation-architect-cross.md#F-1 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:5: the key 'carry-over-evaluation-architect-cross.md#F-2 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:6: the key 'carry-over-evaluation-architect-cross.md#F-3 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:7: the key 'carry-over-evaluation-architect-cross.md#F-4 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:8: the key 'carry-over-evaluation-architect-cross.md#F-5 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:9: the key 'carry-over-evaluation-dev-cross.md#F-1 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:10: the key 'carry-over-evaluation-dev-cross.md#F-2 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:11: the key 'carry-over-evaluation-dev-cross.md#F-3 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:12: the key 'carry-over-evaluation-dev-cross.md#F-4 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:13: the key 'carry-over-evaluation-dev-cross.md#F-5 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:14: the key 'carry-over-evaluation-dev-cross.md#F-6 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:15: the key 'carry-over-evaluation-pm-cross.md#F-1 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:16: the key 'carry-over-evaluation-pm-cross.md#F-2 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:17: the key 'carry-over-evaluation-pm-cross.md#F-3 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:18: the key 'carry-over-evaluation-pm-cross.md#F-4 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:19: the key 'carry-over-evaluation-pm-cross.md#F-5 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:20: the key 'carry-over-evaluation-pm-cross.md#F-6 (minor)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:21: the key 'carry-over-evaluation-tea-3.md#F-2 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:22: the key 'carry-over-evaluation-tea-3.md#F-4 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:23: the key 'carry-over-evaluation-tea-cross.md#F-1 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:24: the key 'carry-over-evaluation-tea-cross.md#F-2 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:25: the key 'carry-over-evaluation-tea-cross.md#F-3 (major)' is not <shard file>.md#<id>
+     REFUSED: /Users/n8/git/graph/_bmad-output/planning-artifacts/s325/shards/coe-party-repair-p1/.findings-partition:26: the key 'carry-over-evaluation-tea-cross.md#F-4 (major)' is not <shard file>.md#<id>
+2026-12-01T04:15:22.227Z e201e5fc mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "shell", "code": "cd /Users/n8/git/graph && scripts/ai-dlc/join-remediator-shards.sh --help 2>&1 | sed -n '1,70p'"}
+     REFUSED:` lines otherwise, 4 on a
+2026-12-01T05:39:04.235Z e201e5fc Read | /Users/n8/git/graph/.claude/team-roles/gate-adjudicator.md
+     REFUSED:`) → the line it names breaks the
+2026-12-01T06:49:51.552Z e201e5fc Bash | cd /Users/n8/git/graph ; bash -x scripts/ai-dlc/handoff-run.sh commit 2>&1 | grep -n -E 'add|REFUSED|hr_git_ready|return' | head -15
+     REFUSED: %s
+2026-12-03T03:00:19.678Z f4f0c775 Read | /Users/n8/git/graph/scripts/ai-dlc/wait-for-deliverable.sh
+     REFUSED:` lines verbatim with the
+2026-12-03T03:08:49.219Z f4f0c775 Bash | scripts/ai-dlc/snapshot-update.sh 2>&1 | head -30
+     REFUSED: no op given; pass at least one op (see --help)
+2026-12-03T04:15:31.335Z f4f0c775 Bash | grep -A 12 'id: "2a"' .claude/skills/ai-dlc/enforcement-map.yaml
+     REFUSED:` on stderr, never a pass)"
+2026-12-03T04:27:24.078Z f4f0c775 Bash | bash scripts/ai-dlc/snapshot-update.sh --line-replace 'GATE PASS 4 COMPLETE (2026-12-03): all 10 escalated checks PASS at nonce planning-20261203T041644Z incl. 
+     REFUSED: --line-replace: the snapshot has no section for it (rc 6); check the heading named, or add the section first with --section-add <heading>
+2026-12-03T04:29:55.244Z f4f0c775 Bash | bash scripts/ai-dlc/snapshot-update.sh --key-delete "Pipeline Position" sub_step; ls _bmad-output/planning-artifacts/s325/ 2>/dev/null; ls _bmad-output/planning
+     REFUSED: --key-delete 'Pipeline Position': no line matches; pass a substring of the target line (a bullet is matched on its first line only)
+2026-12-03T05:16:00.069Z f4f0c775 Bash | cd /Users/n8/git/graph ; S=_bmad-output/planning-artifacts/s325/shards/stories-party-repair-p1 ; bash scripts/ai-dlc/snapshot-update.sh \ ;   --move-to-history "HANDO
+     REFUSED: unknown argument 'Repair loop closed 2026-12-03'; the ops are: --activity --open-item --open-item-file --close-item --line-add --line-replace --line-delete --move-to-history --set --section-add --section-move-to
+2026-12-03T05:24:59.043Z f4f0c775 Bash | cd /Users/n8/git/graph ; S=_bmad-output/planning-artifacts/s325/shards ; bash scripts/ai-dlc/snapshot-update.sh \ ;   --move-to-history "In-Flight Teammates" "| remed
+     REFUSED: --move-to-history 'In-Flight Teammates': more than one line matches; name it exactly
+2026-12-03T06:25:22.227Z f4f0c775 mcp__plugin_context-mode_context-mode__ctx_execute | {"language": "shell", "code": "cd /Users/n8/git/graph\nbash scripts/ai-dlc/join-remediator-shards.sh --help 2>&1 | sed -n '50,120p'", "intent": "how the join fi
+     REFUSED:` line on stderr per reason, nothing written).
+2026-12-03T07:04:11.143Z f4f0c775 Bash | cd /Users/n8/git/graph ; bash scripts/ai-dlc/snapshot-update.sh --row-status "ae1bb625051975a8e" "delivered-reachable" "In-Flight Teammates" 2>&1 | head -8
+     REFUSED: unknown argument 'In-Flight Teammates'; the ops are: --activity --open-item --open-item-file --close-item --line-add --line-replace --line-delete --move-to-history --set --section-add --section-move-to-history -
+2026-12-03T07:14:11.789Z f4f0c775 Bash | cd /Users/n8/git/graph ; echo "=== commit task output ==="; tail -20 /private/tmp/claude-501/-Users-n8-git-graph/f4f0c775-edab-41bc-8a7f-4bb159ebea78/tasks/b3ehpw
+     REFUSED: git commit failed (a pre-commit hook may have refused it). Fix what it names and re-run handoff-run.sh commit; never --no-verify.
+control: direct join/merge results with REFUSED: 23

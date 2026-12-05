@@ -1,0 +1,39 @@
+NORMALIZED	changelog CHANGELOG.md 9
+NORMALIZED	decl core/fixtures/ask-shape-hook/invocations.decl 7
+NORMALIZED	decl core/fixtures/pause-question-in-prose/invocations.decl 2
+NORMALIZED	uninstall-list scripts/uninstall.sh 1
+NORMALIZED	version CHANGELOG.md 1
+NORMALIZED	version VERSION 2
+ROW	core/fixtures/ask-shape-hook/cells.decl	owner-del=0	owner-add=11	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/ask-shape-hook/inputs.decl	owner-del=0	owner-add=8	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/ask-shape-hook/invocations.decl	owner-del=0	owner-add=7	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/ask-shape-hook/run.sh	owner-del=0	owner-add=212	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/ask-shape-hook/tools.decl	owner-del=0	owner-add=19	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/gate-resume/inputs.decl	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/gate-transition/inputs.decl	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/pause-question-in-prose/invocations.decl	owner-del=1	owner-add=1	stack-del=1	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/pause-question-in-prose/run.sh	owner-del=0	owner-add=23	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/fixtures/pause-question-in-prose/seed.sh	owner-del=0	owner-add=40	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/hooks/ai-dlc-acknowledge.sh	owner-del=3	owner-add=4	stack-del=3	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/hooks/ai-dlc-ask-shape.sh	owner-del=0	owner-add=82	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/hooks/ai-dlc-continue.sh	owner-del=8	owner-add=18	stack-del=8	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/hooks/ai-dlc-standing-rulings.sh	owner-del=2	owner-add=2	stack-del=2	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/scripts/rotate-gate-adjudication.sh	owner-del=1	owner-add=2	stack-del=1	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc-update/fixture-manifest.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/SKILL.md	owner-del=2	owner-add=2	stack-del=2	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/core-manifest.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/escalations.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/postcompact-digest.md	owner-del=1	owner-add=1	stack-del=1	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/rule-bodies/rule-11.md	owner-del=0	owner-add=3	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/_gate-procedures.md	owner-del=0	owner-add=3	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/artifact-consolidation.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/bug-investigation.md	owner-del=2	owner-add=2	stack-del=2	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/carry-over-evaluation.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/implementation.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/requirements.md	owner-del=0	owner-add=1	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/retro.md	owner-del=1	owner-add=1	stack-del=1	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	core/skills/ai-dlc/steps/route-fresh-start.md	owner-del=1	owner-add=2	stack-del=1	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	docs/backlog.md	owner-del=0	owner-add=11	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	scripts/uninstall.sh	owner-del=1	owner-add=1	stack-del=1	deleted=0	nonowner-add=0	lost-tokens=0
+ROW	templates/settings.json.template	owner-del=0	owner-add=4	stack-del=0	deleted=0	nonowner-add=0	lost-tokens=0
+rc=0

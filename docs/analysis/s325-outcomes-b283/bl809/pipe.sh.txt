@@ -1,0 +1,13 @@
+#!/bin/bash
+# usage: pipe.sh <out dir>
+OUT="$1"; mkdir -p "$OUT"
+A=/Users/n8/git/ai-dlc-wt-283-readings/docs/analysis
+export EXTRACT_WIN_END=2026-11-29T22:00:00Z
+export EXTRACT_GRAPH_REPO=/private/tmp/claude-501/s/654607012075/scratchpad/bl809.G3F7/g
+cd /Users/n8/git/ai-dlc-wt-283-readings || exit 9
+python3 -I $A/pipeline-efficiency-s317-s320/scripts/extract.py "$OUT" > "$OUT/extract.log" 2>&1; echo "extract rc=$?"
+python3 -I $A/pipeline-efficiency-s317-s318/scripts/spawns.py "$OUT" > "$OUT/spawns.log" 2>&1; echo "spawns rc=$?"
+python3 -I $A/pipeline-efficiency-s317-s318/scripts/analyze.py "$OUT" > "$OUT/analyze.log" 2>&1; echo "analyze rc=$?"
+python3 -I $A/pipeline-efficiency-s317-s320/scripts/roll.py "$OUT" > "$OUT/roll.txt" 2>&1; echo "roll rc=$?"
+python3 -I $A/pipeline-efficiency-s317-s320/scripts/roll.py "$OUT" --seats > "$OUT/seats.txt" 2>&1; echo "seats rc=$?"
+python3 -I $A/pipeline-efficiency-s317-s322/scripts/outcome_row.py "$OUT" 319 323 324 > "$OUT/outcome.txt" 2>&1; echo "outcome rc=$?"

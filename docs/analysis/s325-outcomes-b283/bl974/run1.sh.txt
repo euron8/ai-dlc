@@ -1,0 +1,5 @@
+D=/private/tmp/claude-501/s/654607012075/scratchpad/bl974.ThgT
+EXTRACT_WIN_END=2026-12-04T20:40:00Z DUMP=$D/rows.jsonl python3 -I $D/join_refusals_lead_s325.py > $D/join_refusals_lead_s325.txt
+echo rc=$?
+tail -1 $D/join_refusals_lead_s325.txt
+grep -c '^s325 ' $D/join_refusals_lead_s325.txt

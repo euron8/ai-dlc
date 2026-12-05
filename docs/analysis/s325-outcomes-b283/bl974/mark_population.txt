@@ -1,0 +1,37 @@
+s323 architecture           adversary-shard  calls   17 MARKED   17 distinct-parts-MARKED   15
+s323 architecture           term5-part       calls   13 MARKED   10 distinct-parts-MARKED   10
+s323 carry-over-evaluation  adversary-shard  calls   23 MARKED   21 distinct-parts-MARKED   18
+s323 carry-over-evaluation  term5-part       calls   22 MARKED   21 distinct-parts-MARKED   18
+s323 requirements           adversary-shard  calls   59 MARKED   59 distinct-parts-MARKED   45
+s323 requirements           term5-part       calls   69 MARKED   52 distinct-parts-MARKED   46
+s323 stories                adversary-shard  calls   62 MARKED   62 distinct-parts-MARKED   57
+s323 stories                term5-part       calls   95 MARKED   92 distinct-parts-MARKED   83
+s323 test-strategy          adversary-shard  calls   24 MARKED   14 distinct-parts-MARKED    9
+s323 test-strategy          term5-part       calls    4 MARKED    4 distinct-parts-MARKED    3
+s325 architecture           adversary-shard  calls   44 MARKED   43 distinct-parts-MARKED   40
+s325 architecture           term5-part       calls   52 MARKED   42 distinct-parts-MARKED   37
+s325 carry-over-evaluation  adversary-shard  calls   20 MARKED   20 distinct-parts-MARKED   18
+s325 carry-over-evaluation  term5-part       calls   31 MARKED   28 distinct-parts-MARKED   27
+s325 requirements           adversary-shard  calls   43 MARKED   43 distinct-parts-MARKED   39
+s325 requirements           term5-part       calls   52 MARKED   41 distinct-parts-MARKED   39
+s325 stories                adversary-shard  calls   47 MARKED   38 distinct-parts-MARKED   33
+s325 stories                term5-part       calls   59 MARKED   44 distinct-parts-MARKED   38
+s325 test-strategy          adversary-shard  calls    5 MARKED    5 distinct-parts-MARKED    4
+TOTAL ('s323', 'MARKED') 352
+TOTAL ('s323', 'calls') 388
+TOTAL ('s323', 'parts') 304
+TOTAL ('s323 req+arch', 'MARKED') 138
+TOTAL ('s323 req+arch', 'calls') 158
+TOTAL ('s323 req+arch', 'parts') 116
+TOTAL ('s323 rest', 'MARKED') 214
+TOTAL ('s323 rest', 'calls') 230
+TOTAL ('s323 rest', 'parts') 188
+TOTAL ('s325', 'MARKED') 304
+TOTAL ('s325', 'calls') 353
+TOTAL ('s325', 'parts') 275
+TOTAL ('s325 req+arch', 'MARKED') 169
+TOTAL ('s325 req+arch', 'calls') 191
+TOTAL ('s325 req+arch', 'parts') 155
+TOTAL ('s325 rest', 'MARKED') 135
+TOTAL ('s325 rest', 'calls') 162
+TOTAL ('s325 rest', 'parts') 120

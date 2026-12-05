@@ -11,7 +11,7 @@
 # process, so the starts are the real gate 3 of STA, REF and POP, the two closes, the recorder starts of the other cells, and their gate-checkpoint reads).
 # BL-1186 cluster M (freeze-check fold; SPC, FZU, FZC, FZS, FZA cells): `*` 1511 -> 1522, gate-transition.sh 75 -> 76, record-only-diff.sh 197 -> 195, inproc:merge-review-shards.sh 24 -> 29; measured on one counted seed of the rebased tree.
 # BL-1300 (WILDCARD): the render-brief arms (wildcard part, cross seat, two keys at one <i>/<N>, the refusals, the old-class control) add 23 bash starts: `*` 1304 -> 1327, from the pregate J3 line on the unit tree.
-1327 *
+1336 *
 24 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 19 core/scripts/gate-run.sh
@@ -25,7 +25,7 @@
 0 core/scripts/record-only-diff.sh
 44 core/scripts/merge-review-shards.sh
 56 inproc:core/scripts/merge-review-shards.sh
-3 inproc:core/hooks/ai-dlc-dispatch-guard.sh
+6 inproc:core/hooks/ai-dlc-dispatch-guard.sh
 39 inproc:core/scripts/gate-run.sh
 61 inproc:core/scripts/gate-transition.sh
 3 inproc:core/scripts/sprint-integration-check.sh

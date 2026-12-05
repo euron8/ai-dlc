@@ -1,0 +1,27 @@
+planning step set (roll.step_base): ['architecture', 'carry-over-evaluation', 'gate[architecture]', 'gate[carry-over-evaluation]', 'gate[requirements]', 'gate[stories-test-strategy]', 'requirements', 'stories-test-strategy']
+== outoff
+s321 (25 stories): elapsed 40.8 h, less operator wait 36.8 h (operator wait 4.0, agent wait 17.3, lead active 19.5, subagent active 116.0), token-eq $1177 (API $1159; lead $183/164, sub $995/995), lead calls 2729, compactions 19, tokens 2338M, pending 0; per story: 1.63 h, $47.1
+     carry-over-evaluation    el   0.0 h (op  0.0) lead act  0.0 sub-act   0.0 $     0 API $     0 leadcalls     0
+     requirements             el  11.1 h (op  1.9) lead act  6.2 sub-act  27.7 $   287 API $   287 leadcalls   813
+     architecture             el  10.0 h (op  0.0) lead act  4.1 sub-act  27.6 $   280 API $   280 leadcalls   560
+     stories-test-strategy    el  19.7 h (op  2.1) lead act  9.2 sub-act  60.7 $   611 API $   592 leadcalls  1356
+s322 (8 stories): elapsed 36.9 h, less operator wait 30.0 h (operator wait 6.9, agent wait 13.7, lead active 16.3, subagent active 70.5), token-eq $820 (API $651; lead $169/0, sub $651/651), lead calls 4287, compactions 37, tokens 1869M, pending 0; per story: 4.61 h, $102.5
+     carry-over-evaluation    el  13.7 h (op  5.7) lead act  3.9 sub-act  18.7 $   214 API $   174 leadcalls  1050
+     requirements             el   9.9 h (op  1.2) lead act  5.3 sub-act  24.5 $   274 API $   226 leadcalls  1202
+     architecture             el   5.8 h (op  0.0) lead act  2.9 sub-act  11.4 $   130 API $   100 leadcalls   687
+     stories-test-strategy    el   7.5 h (op  0.0) lead act  4.3 sub-act  16.0 $   203 API $   151 leadcalls  1348
+s323 (18 stories): elapsed 39.6 h, less operator wait 27.0 h (operator wait 12.5, agent wait 6.6, lead active 20.4, subagent active 48.4), token-eq $937 (API $742; lead $195/0, sub $742/742), lead calls 4623, compactions 53, tokens 2486M, pending 0; per story: 2.20 h, $52.0
+     carry-over-evaluation    el  11.8 h (op  6.3) lead act  4.3 sub-act   9.1 $   184 API $   150 leadcalls   828
+     requirements             el  13.5 h (op  6.2) lead act  5.2 sub-act  11.8 $   239 API $   189 leadcalls  1178
+     architecture             el   5.2 h (op  0.0) lead act  3.8 sub-act   7.6 $   155 API $   112 leadcalls  1021
+     stories-test-strategy    el   9.1 h (op  0.0) lead act  7.2 sub-act  19.9 $   359 API $   291 leadcalls  1596
+s324 (19 stories): elapsed 47.3 h, less operator wait 24.4 h (operator wait 23.0, agent wait 2.9, lead active 21.4, subagent active 44.6), token-eq $1089 (API $771; lead $318/0, sub $771/771), lead calls 5997, compactions 38, tokens 3021M, pending 0; per story: 2.49 h, $57.3
+     carry-over-evaluation    el   6.1 h (op  2.1) lead act  3.6 sub-act   6.1 $   144 API $    80 leadcalls  1112
+     requirements             el  12.5 h (op  8.3) lead act  3.1 sub-act   6.9 $   156 API $   109 leadcalls   860
+     architecture             el   7.3 h (op  1.1) lead act  5.3 sub-act  10.7 $   267 API $   188 leadcalls  1348
+     stories-test-strategy    el  21.4 h (op 11.5) lead act  9.4 sub-act  21.0 $   522 API $   394 leadcalls  2677
+s325 (10 stories): elapsed 33.3 h, less operator wait 19.6 h (operator wait 13.6, agent wait 3.3, lead active 16.3, subagent active 28.5), token-eq $739 (API $503; lead $236/0, sub $503/503), lead calls 5240, compactions 32, tokens 2226M, pending 0; per story: 3.33 h, $73.9
+     carry-over-evaluation    el   3.2 h (op  0.3) lead act  2.1 sub-act   5.2 $   108 API $    84 leadcalls   392
+     requirements             el   7.7 h (op  2.1) lead act  4.4 sub-act   9.5 $   242 API $   176 leadcalls  1356
+     architecture             el  13.9 h (op  8.4) lead act  5.2 sub-act   5.7 $   219 API $   106 leadcalls  2163
+     stories-test-strategy    el   8.5 h (op  2.9) lead act  4.6 sub-act   8.1 $   170 API $   136 leadcalls  1329

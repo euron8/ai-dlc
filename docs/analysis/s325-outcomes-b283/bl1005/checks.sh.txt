@@ -1,0 +1,16 @@
+#!/bin/bash
+# BL-1005 s325 side checks: merged p2 record, excluded multi-shard prompts, engine stamp.
+set -u
+G=/private/tmp/claude-501/s/654607012075/scratchpad/bl1005-tOnI/g
+R=be223c647
+A=_bmad-output/planning-artifacts/s325
+echo "== merged p2 record: derivation + width + story 3.1 / shard 07 lines"
+git -C $G show "${R}:${A}/stories-adversarial-p2.md" > /private/tmp/claude-501/s/654607012075/scratchpad/bl1005-tOnI/p2rec.md
+grep -n -E 'shard_set_derived_from|full width|^findings_(critical|major)|story-3-1|07/10|07\.md' /private/tmp/claude-501/s/654607012075/scratchpad/bl1005-tOnI/p2rec.md | cut -c1-260
+echo "== control: same grep on the p1 record counts"
+git -C $G show "${R}:${A}/stories-adversarial-p1.md" | grep -c -E 'story-3-1'
+echo "== C/M headings in merged p2 record"
+grep -n -E '^### .*(CRITICAL|MAJOR)' /private/tmp/claude-501/s/654607012075/scratchpad/bl1005-tOnI/p2rec.md | cut -c1-200
+echo "== engine stamps (graph log on version-bearing paths, s325 window)"
+git -C $G log --format='%h %cI %s' --since=2026-12-02 --until=2026-12-05 $R -- scripts/ai-dlc/VERSION .ai-dlc/VERSION .claude/ai-dlc-version 2>/dev/null | cut -c1-160
+git -C $G ls-tree -r --name-only $R | grep -i -E 'ai-dlc.*version|VERSION$' | head

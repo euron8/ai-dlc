@@ -1,0 +1,22 @@
+--- docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/plan.py	2026-12-05 11:05:18
++++ /private/tmp/claude-501/s/654607012075/scratchpad/bl1175.vwL6/a/pipeline-efficiency-s324-outcomes-b273/scripts/plan.py	2026-12-05 10:49:11
+@@ -1,15 +1,15 @@
+ import sys, csv, importlib.util, collections, os
+-D = "/private/tmp/claude-501/-Users-n8-git-ai-dlc/b71f9d38-1b86-4ecc-ae15-89de6ec3f1f2/scratchpad/"
+-spec = importlib.util.spec_from_file_location("roll_scratch", D + "outcome-c.aBEUe3/roll_scratch.py")
++D = "/private/tmp/claude-501/s/654607012075/scratchpad/bl1175.vwL6/"
++spec = importlib.util.spec_from_file_location("roll_scratch", D + "a/pipeline-efficiency-s317-s320/scripts/roll.py")
+ roll = importlib.util.module_from_spec(spec); sys.argv = ["x"]; spec.loader.exec_module(roll)
+ PLAN = ["carry-over-evaluation", "requirements", "architecture", "stories-test-strategy"]
+ STEPS = set(PLAN) | {roll.step_base("gate-validation[%s]" % p) for p in PLAN}
+ print("planning step set (roll.step_base):", sorted(STEPS))
+-for name in ("out.efQCR6", "outoff.yzxEqK"):
++for name in ("outoff",):
+     rows = list(csv.DictReader(open(D + name + "/steps.csv")))
+     HM = {seat: roll.hosted_mix(rows, seat) for seat in ("lead", "sub")}
+     print("==", name)
+-    for n in (321, 322, 323, 324):
++    for n in (321, 322, 323, 324, 325):
+         sn = roll.STORIES[n]
+         T = roll.seat_sum(rows, HM, "pipeline", STEPS, {n})
+         op = sum(float(r["op_wait_h"]) for r in rows if r["bucket"] == "pipeline" and int(r["sprint"]) == n and roll.step_base(r["step"]) in STEPS)

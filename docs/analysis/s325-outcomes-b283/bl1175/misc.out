@@ -1,0 +1,5 @@
+PRECHECK line shapes in requirements-bookkeeping results:
+  12 PRECHECK clean
+  1 PRECHECK FENCE _bmad-output/planning-artifacts/prd.md:# deri
+PRECHECK ANSWERED lines: 0
+party seat dispatches: 144  distinct (brief dir, role, n): 144  seats dispatched more than once: 0

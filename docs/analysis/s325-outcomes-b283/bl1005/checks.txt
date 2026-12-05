@@ -1,0 +1,22 @@
+== merged p2 record: derivation + width + story 3.1 / shard 07 lines
+14:07	story-3-1-alert-coverage-read.md
+287:# Adversarial convergence review — sprint 325 stories, pass 2, shard 07/10 (story-3-1-alert-coverage-read)
+289:shard: 07/10 story-3-1-alert-coverage-read.md
+294:The story's sha (`fe4eaf1f…6070`) is the same as the `story-3-1-alert-coverage-read@` pair in pass 1's `artifact_sha:` line (`stories-adversarial-p1.md:672`). The story is unchanged, so I reviewed it WHOLE and did not limit the review to the repair. Pass 1
+311:_bmad-output/planning-artifacts/s325/stories/story-3-1-alert-coverage-read.md
+313:_bmad-output/planning-artifacts/s325/stories/story-3-1-alert-coverage-read.md
+502:artifact_sha: story-1-1-base-coinbase-route@bd2475a29d192999966920142849d130061ce83d4bcd21f6547b5077f785e9d0 story-1-2-base-offramp-put@cbad927c1a949e5353efa35be2015e9edeb404faf6b70017cf059efc86d22bbc story-1-3-coinbase-press-acceptance@9c02966ca24d1a23d08
+503:findings_critical: 0
+504:findings_critical_prior_scope: 0
+505:findings_major: 2
+506:findings_major_underived: 0
+507:findings_major_repair_introduced: 1
+508:findings_major_unjoined: 0
+511:shard_set_derived_from: stories-adversarial-p1.md
+== control: same grep on the p1 record counts
+5
+== C/M headings in merged p2 record
+33:### F-1 — MAJOR — Pass-1 F-1 is only partly closed: the AC12 paragraph still says every FAILED cell asserts `progress["status"] == "failed"`, which contradicts the new stranded-recovery row
+47:### F-2 — MAJOR — The repaired stranded-recovery row covers "any of the above", which includes the post-Leg-2 USDC read and the delta cell, but it asserts nothing signed
+== engine stamps (graph log on version-bearing paths, s325 window)
+.claude/.ai-dlc-version

@@ -1,0 +1,14 @@
+CITE1-POPULATION: 5 entr(ies) changed since the merge-base (against merge-base a912b1d1d19b69b50afc4ac5ab505fd65a6b73c6) across backlog.md and its archive, 15 citation(s) on their evidence lines, 1 in a consumer path not judged, 0 finding(s).
+R12-POPULATION: 32 PARTIAL live entr(ies) of 33, 0 exempt by a pending LANDED line (version >= VERSION), 0 not verify: manual.
+R14-POPULATION: 0 live LANDED line(s), 0 in a form backlog-rotate.sh refuses.
+R13-INSTRUMENT: atime moved on a read and on a second read after a second reset, and not on an unopened file or a file read before the reset, under /var/folders/yz/_m377xss13g_h6cfz2wt0kdc0000gn/T/tmp.WJqs7Fei1f.
+SUMMARY entries=33 sh-receipts=0 scored=0 prose-closable=0/1 format-sensitive=0 bound=0 unscorable=0+unseeded=0/28 out-of-population=0/1 unstable=0/0 already-passing=0 driver=0 cannot-measure=0/0 closed-fail=0
+OPEN-POPULATION: EMPTY -- 0 open sh receipt(s) in the ledger, so the open-entry cannot-measure check (R7) observed NOTHING this run; that is not a clean result.
+M1-EXCLUDED: 0 open sh receipt(s) EXCLUDED-DRIVER-ABSENT-AT-BASE (driver absent at HEAD and at --base '4bc1b5440', lead ruling L3 (b)); counted here, never an R7 finding.
+CLOSED-POPULATION: EMPTY -- 0 sh receipt(s) to run over merge-base a912b1d1d (0 stamped LANDED on the branch, 0 rotated on the branch); nothing was observed, which is not a clean result.
+R11-POPULATION: EMPTY -- 0 verified LANDED sha(s) added since merge-base a912b1d1d; nothing was observed, which is not a clean result.
+R10-POPULATION: EMPTY -- 0 open sh receipt(s), so the anchor convention (R10) observed NOTHING this run; that is not a clean result.
+R9: OK -- live-ledger joins on /private/tmp/claude-501/s/654607012075/scratchpad/bl1270.q0rl1x/wt-s3old/docs/backlog.md: j1 the sh population 0 covers the classifier's resolved set 0; b16 the ceiling and the classifier agree at 33 entries.
+R13-POPULATION: EMPTY -- 0 open sh receipt(s), so traced removal (R13) observed NOTHING this run; that is not a clean result.
+OK: validate-backlog-receipts -- R2 0/1 prose-closable, R3 0/28 unscored, R4 0/1 out of population, R6 0/0 unstable, R5 0 sh receipts over 33 live entries in docs/backlog.md (0 bound, 0 format-sensitive, 0 already passing, 0 driver; R0 bound the path-split class to core/skills/ai-dlc-update/reconcile/ledger-reverify.sh; R7 0/0 open receipts cannot measure; R8 0 closed-on-branch receipts not exiting 0; R11 0 added LANDED shas not on 4bc1b5440; R10 0/0 open receipts unanchored over 0 read; R12 0/0 PARTIAL entries not manual over 32 PARTIAL; every receipt ran in its own detached checkout of HEAD, 0 of this run's own checkouts still registered, caller porcelain 0 unchanged). R2 all-manual
+rc=0

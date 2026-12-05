@@ -125,6 +125,10 @@
 #           exit 2; `1/2 a.py,b.py` there and `1/2 a*b.py` on a review shard render. WCF: --field shard=x and a --field
 #           with a line break refuse exit 2; control: --field shards=x renders. WCF4: --field 'shard: 1/2 x=y' refuses
 #           exit 2; control: --field 'shard 1/2 x=y' renders. WCO: an old-class shard keeps its file name and bytes (literal).
+#   WK      THE PART KEY (BL-1302). WKP: the REAL partition of a diff holding root files named `*` and `a,b.py` puts every
+#           file in exactly one part. WKG: each map line's brief, rendered from its whole groups column, is allowed by the
+#           REAL guard against a plan carrying the map byte for byte; control: one key of a packed part is denied with the
+#           line to send. WKS: a groups column with a run of two blanks is SERIAL naming the file; control: one blank.
 # Gate 3's script arms run from a COPY of the scripts directory in which the eight check siblings are
 # stubs answering PASS (one refuses on demand, GT_FX_REFUSE); gate-transition.sh and gate-checkpoint.sh
 # in that copy are the real files. A real gate-3 world needs a sprint canonical, a spawn ledger, settings
@@ -1991,6 +1995,89 @@ printf '# Brief: dev, dev-story, shard 4/4 server-tests-fixtures\n\nDeliverable:
 if [ "$WRC" = 0 ] && [ "$WF" = "$WCB/dev-dev-story-4-4-server-tests-fixtures.md" ] && cmp -s "$WF" "$WCW/wco.want"; then
   ok "WCO render-brief: '4/4 server-tests-fixtures' keeps the name dev-dev-story-4-4-server-tests-fixtures.md and the brief's bytes"
 else bad "WCO render-brief rc=$WRC file=${WF##*/}: $(diff "$WCW/wco.want" "$WF" 2>&1 | head -c 300)"; fi
+
+# --- WK: THE PART KEY (BL-1302) -- one grammar from the partitioner through render-brief.sh to the dispatch guard ---
+# The REAL partition-review-diff.sh splits a diff holding a root file literally named `*` and one named `a,b.py`; every
+# diff file is in exactly one part (WKP). Each map line's brief, rendered by the REAL render-brief.sh from the whole
+# groups column, is ALLOWED by the REAL guard in process against a gate-1 plan whose map lines are the partitioner's
+# stdout byte for byte (the plan's other lines are hand-written; gate-transition.sh writes the same shape); the brief
+# naming one key of a packed part is DENIED (WKG). A groups column with a run of two blanks answers SERIAL naming the
+# file and writes no manifest; its twin with one blank partitions (WKS).
+WKW="$T/wk"; WKR="$WKW/repo"; WKG="$WKW/proj"
+mkdir -p "$WKR/.claude/skills/ai-dlc" && cp "$GRAMMAR" "$WKR/.claude/skills/ai-dlc/" \
+  || { echo "FIXTURE BROKEN: WK's repo did not build" >&2; exit 2; }
+gitw "$WKR" init -q && gitw "$WKR" add -A && gitw "$WKR" commit -qm base || { echo "FIXTURE BROKEN: WK's base commit failed" >&2; exit 2; }
+WKB0="$(gitw "$WKR" rev-parse HEAD)"
+mkdir -p "$WKR/lib"
+for _wk in '*:40' 'a,b.py:40' 'top.py:3' 'lib/e.py:10' 'lib/*:2'; do
+  awk -v n="${_wk##*:}" 'BEGIN { for (i = 0; i < n; i++) print "x" i }' > "$WKR/${_wk%:*}"
+done
+printf '%s\n' '*' 'a,b.py' 'lib/*' 'lib/e.py' 'top.py' > "$WKW/files.want"
+gitw "$WKR" add -A && gitw "$WKR" commit -qm work || { echo "FIXTURE BROKEN: WK's work commit failed" >&2; exit 2; }
+WKK="$(gitw "$WKR" rev-parse HEAD)"
+WKSD="$WKR/docs/reviews/s1/shards/9-2-code-review-$(printf '%s' "$WKK" | cut -c1-12)"
+AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WKR" "$WKB0" "$WKK" --max-parts 2 --shard-dir "$WKSD" \
+  > "$WKW/map" 2> "$WKW/map.err" < /dev/null || { echo "FIXTURE BROKEN: WK's --map failed: $(head -c 300 "$WKW/map.err")" >&2; exit 2; }
+WKN="$(grep -c . "$WKW/map")" || WKN=0
+awk -F'\t' '{ for (i = 3; i <= NF; i++) print $i }' "$WKW/map" | LC_ALL=C sort > "$WKW/files.got"
+awk -F'\t' '{ for (i = 3; i <= NF; i++) if ($i == "*" || $i == "a,b.py") c++ } END { exit (c == 2 ? 0 : 1) }' "$WKW/map" \
+  || { echo "FIXTURE BROKEN: WK's map carries no file named * or a,b.py ($(tr '\t\n' ' |' < "$WKW/map"))" >&2; exit 2; }
+if [ "$WKN" = 2 ] && cmp -s "$WKW/files.want" "$WKW/files.got"; then
+  ok "WKP partition-review-diff.sh: the diff's files *, a,b.py, lib/*, lib/e.py and top.py are each in exactly one of the $WKN parts ($(cut -f1,2 "$WKW/map" | tr '\t\n' ' |'))"
+else bad "WKP partition-review-diff.sh: $WKN parts, files $(tr '\n' ' ' < "$WKW/files.got") (want $(tr '\n' ' ' < "$WKW/files.want"))"; fi
+# The guard's project: this tree's implementation.md (the sentinel), a snapshot at implementation.md, and a gate-1 plan.
+WKPD="_bmad-output/implementation-artifacts/s1/gate-transition"; WKPL="$WKPD/9-2-g1-p1.plan"
+mkdir -p "$WKG/.claude/team-roles" "$WKG/.claude/skills/ai-dlc/steps" "$WKG/$WKPD" \
+  && printf 'version: 0.70.0\ncommit: fixture\n' > "$WKG/.claude/.ai-dlc-version" && printf '{}\n' > "$WKG/.claude/settings.json" \
+  && cp "$STEPF" "$WKG/.claude/skills/ai-dlc/steps/implementation.md" \
+  && printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: steps/implementation.md\n- sprint_id: 1\n\n## Recent Activity\n- none\n' > "$WKG/_bmad-output/pipeline-snapshot.md" \
+  && { printf 'story: 9-2\ngate: 1\npass: 1\nsha: %s\nworktree: %s\nmanifest: %s\nroute: full\n' "$WKK" "$WKR" "$WKSD/.manifest"; cat "$WKW/map"; } > "$WKG/$WKPL" \
+  || { echo "FIXTURE BROKEN: WK's guard project did not build" >&2; exit 2; }
+[ "$(grep -E '^[0-9]+	' "$WKG/$WKPL")" = "$(cat "$WKW/map")" ] || { echo "FIXTURE BROKEN: WK's plan map lines are not the partitioner's stdout" >&2; exit 2; }
+wk_guard() { # wk_guard <tag> <brief file> : the guard in process over the brief as a code-reviewer dispatch; WKD its decision
+  { printf 'Your operating contract is `.claude/team-roles/code-reviewer.md`. Read it first.\n'; cat "$2"; printf 'Do the work.\n'; } > "$WKW/$1.prompt"
+  jq -nc --rawfile p "$WKW/$1.prompt" --arg n "gt-wk-$1" '{tool_name:"Agent",tool_input:{name:$n,prompt:$p}}' > "$WKW/$1.json"
+  local _f="$GH" _h="$GH" # gdg_fresh keeps only these names among the unexported ones
+  ( export CLAUDE_PROJECT_DIR="$WKG"; gdg_fresh; fx_inproc "$_h"; . "$_f" || exit 126; dg_main ) < "$WKW/$1.json" > "$WKW/$1.gout" 2> "$WKW/$1.gerr"
+  WKRC=$?
+  WKD="$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' < "$WKW/$1.gout" 2> /dev/null)"; [ -s "$WKW/$1.gout" ] || WKD=allow
+  [ "$WKRC" = 0 ] || WKD="rc$WKRC"
+  WKY="$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' < "$WKW/$1.gout" 2> /dev/null)"
+}
+WKOK=0; WKAL=""
+while IFS= read -r _wl; do
+  _wi="${_wl%%	*}"; _wk="${_wl#*	}"; _wk="${_wk%%	*}"
+  wc_rb "wk$_wi" --role code-reviewer --step code-review --shard "$_wi/$WKN $_wk" --deliverable "$WKSD/$_wi.md" --mark-step code-review --plan "$WKPL"
+  [ "$WRC" = 0 ] && [ -f "$WF" ] && grep -qxF "shard: $_wi/$WKN $_wk" "$WF" || continue
+  wk_guard "wk$_wi" "$WF"; WKAL="$WKAL $_wi:$WKD"
+  [ "$WKD" = allow ] && WKOK=$((WKOK + 1))
+done < "$WKW/map"
+# The deny twin: the brief of the part holding the file a,b.py naming `a,b.py`, one key of its packed groups column.
+# Its ordinal and groups column are read from the map, never assumed.
+WKXL="$(awk -F'\t' '{ for (i = 3; i <= NF; i++) if ($i == "a,b.py") { print $1 "\t" $2; exit } }' "$WKW/map")"
+WKXI="${WKXL%%	*}"; WKP2="${WKXL#*	}"
+[ -n "$WKXI" ] && [ "$WKXI" != "$WKXL" ] || { echo "FIXTURE BROKEN: WK's map names no part holding a,b.py" >&2; exit 2; }
+wc_rb wkx --role code-reviewer --step code-review --shard "$WKXI/$WKN a,b.py" --deliverable "$WKSD/$WKXI.md" --mark-step code-review --plan "$WKPL"
+WKXF="$WF"; wk_guard wkx "$WKXF"
+if [ "$WKOK" = "$WKN" ] && [ "$WKP2" != a,b.py ] && [ "$WKD" = deny ] && [ "$WKRC" = 0 ] \
+   && case "$WKY" in *"no line of its plan"*"Send the line \`shard: $WKXI/$WKN $WKP2\`"*) true ;; *) false ;; esac; then
+  ok "WKG dispatch guard: each part's rendered brief is allowed ($WKAL), and part $WKXI's brief naming one key 'a,b.py' of '$WKP2' is denied naming 'shard: $WKXI/$WKN $WKP2'"
+else bad "WKG dispatch guard: allowed $WKOK of $WKN ($WKAL); the one-key brief read $WKD rc=$WKRC: $(printf '%s' "$WKY" | cut -c1-300)"; fi
+# WKS: a run of two blanks in a directory name, then its one-blank twin, each from the base.
+wk_tree() { # wk_tree <dir> : a commit off the base adding <dir>/x.py and lib/e.py; prints its sha
+  gitw "$WKR" checkout -q --detach "$WKB0" && mkdir -p "$WKR/$1" "$WKR/lib" \
+    && awk 'BEGIN { for (i = 0; i < 20; i++) print "x" i }' > "$WKR/$1/x.py" && cp "$WKR/$1/x.py" "$WKR/lib/e.py" \
+    && gitw "$WKR" add -A && gitw "$WKR" commit -qm "tree $1" && gitw "$WKR" rev-parse HEAD
+}
+WKS2="$(wk_tree 'my  dir')" && WKS1="$(wk_tree 'my dir')" || { echo "FIXTURE BROKEN: WK's blank trees did not commit" >&2; exit 2; }
+AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WKR" "$WKB0" "$WKS2" --max-parts 2 --shard-dir "$WKW/sd2" \
+  > "$WKW/s2.out" 2> "$WKW/s2.err" < /dev/null; WKS2RC=$?
+AI_DLC_REVIEW_SHARD_MIN_FILES=2 bash "$SCR/partition-review-diff.sh" --map "$WKR" "$WKB0" "$WKS1" --max-parts 2 \
+  > "$WKW/s1.out" 2> "$WKW/s1.err" < /dev/null; WKS1RC=$?
+if [ "$WKS2RC" = 3 ] && [ "$(grep -c . "$WKW/s2.out")" = 1 ] && grep -q "^SERIAL: .*a run of two blanks, from the file 'my  dir/x.py'" "$WKW/s2.out" \
+   && [ ! -e "$WKW/sd2" ] && [ "$WKS1RC" = 0 ] && awk -F'\t' '$2 == "my dir/" && $3 == "my dir/x.py" && NF == 3 { f = 1 } END { exit !f }' "$WKW/s1.out"; then
+  ok "WKS partition-review-diff.sh: a groups column 'my  dir/' answers one SERIAL line naming the file my  dir/x.py, exit 3, no shard dir; 'my dir/' partitions (exit 0)"
+else bad "WKS partition-review-diff.sh: two blanks rc=$WKS2RC ($(head -c 300 "$WKW/s2.out")), one blank rc=$WKS1RC ($(tr '\t\n' ' |' < "$WKW/s1.out" | head -c 200))"; fi
 
 # --- SIC: the implementation-close suite summary (sprint-integration-check.sh --suite) ---------------------
 # One committed tree with one story file; the REAL script runs three times: a clean suite (PASS), a suite printing

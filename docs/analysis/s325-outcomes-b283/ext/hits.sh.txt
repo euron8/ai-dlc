@@ -1,0 +1,22 @@
+#!/bin/bash
+cd /Users/n8/git/ai-dlc-wt-283-readings || exit 9
+for f in docs/analysis/pipeline-efficiency-s317-s322/scripts/resumes.py \
+  docs/analysis/s323-outcomes-b261/bl974-bl976/join_refusals_lead.py \
+  docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/join_refusals_lead_s324.py \
+  docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-b-fork-a/join_refusals_lead_s324.py \
+  docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py \
+  docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/roll.py \
+  docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-b/roll.py \
+  docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-a/rollcopy/roll.py \
+  docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/plan.py \
+  docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-c/plan.py \
+  docs/analysis/s323-outcomes-b261/bl810-bl1005/scripts/bl1005_unchanged.py \
+  docs/analysis/pipeline-efficiency-s317-s322/scripts/adversarial_yield.py; do
+  ctl=$(grep -c 'import' "$f")
+  echo "=== $f (control 'import' count=$ctl)"
+  grep -niE '32[0-9]|2099|WIN_END|EDGE|2026-1' "$f" | cut -c1-230
+done
+echo "=== roll.py copies identical?"
+md5 -q docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/roll.py docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-b/roll.py docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-a/rollcopy/roll.py
+md5 -q docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/plan.py docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-c/plan.py
+md5 -q docs/analysis/pipeline-efficiency-s324-outcomes-b273/scripts/join_refusals_lead_s324.py docs/analysis/pipeline-efficiency-s324-opportunities-b273/steps/outcome-b-fork-a/join_refusals_lead_s324.py

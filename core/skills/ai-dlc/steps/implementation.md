@@ -400,7 +400,8 @@ reviewer with `shard: 1/1 <story-index>`. On exit 2 (a REFUSED line on
 stderr, e.g. a base that is not an ancestor of the frozen SHA), likewise
 dispatch one reviewer with `shard: 1/1 <story-index>` and record the
 refusal line verbatim in the story's gate log. Otherwise dispatch one reviewer
-per line the map prints, briefed `shard: <i>/<N> <group>` with the map
+per line the map prints, briefed `shard: <i>/<N> <groups>` (the map line's
+groups column, whole) with the map
 and its shard path `<ordinal>.md` in the shard directory, plus ONE cross
 reviewer, briefed `shard: cross/<K> g1/1 <ordinals>` (K = N, `<ordinals>` every
 ordinal 1..K comma-joined without padding) with the whole map, the whole
@@ -623,7 +624,8 @@ and `0` turns sharding off for both gates. On `SERIAL` (exit 3), dispatch one QA
 with `shard: 1/1 <story-index>`, the whole validation. On exit 2, likewise
 dispatch one QA with `shard: 1/1 <story-index>` and record the refusal line
 verbatim in the story's gate log. Otherwise dispatch one QA per line the map
-prints, briefed `shard: <i>/<N> <group>` with the map and the absolute path of
+prints, briefed `shard: <i>/<N> <groups>` (the map line's groups column, whole)
+with the map and the absolute path of
 its shard file `<ordinal>.md` in the shard directory, in Rule 28 waves
 ("Split dispatch": files axis). On a pass M >= 2, paste each line of
 `scripts/ai-dlc/validate-carried-findings.sh --list <QA pass M-1 file>`

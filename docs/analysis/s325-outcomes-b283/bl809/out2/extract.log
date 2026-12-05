@@ -1,0 +1,93 @@
+leads 260 subs 9311
+edge sprint=314 derived=2026-09-28T19:07:38Z hand=2026-09-28T19:10:00Z diff_min=-2.4
+edge sprint=315 derived=2026-09-30T20:14:44Z hand=2026-09-30T20:58:00Z diff_min=-43.3
+edge sprint=316 derived=2026-10-05T13:58:26Z hand=2026-10-05T14:00:00Z diff_min=-1.6
+edge sprint=317 derived=2026-10-12T02:28:00.058Z hand=2026-10-12T02:30:00Z diff_min=-2.0
+edge sprint=318 derived=2026-10-14T22:21:28.395Z hand=2026-10-14T22:00:00Z diff_min=21.5
+edge sprint=319 derived=2026-10-23T10:01:54.119Z hand=2026-10-23T09:53:00Z diff_min=8.9
+edge sprint=320 derived=2026-10-29T23:39:19.012Z hand=2026-10-30T00:10:03Z diff_min=-30.7
+edge sprint=321 derived=2026-11-08T20:32:04.358Z hand=2026-11-09T00:00:00Z diff_min=-207.9
+edge sprint=322 derived=2026-11-12T13:45:38.211Z hand=2026-11-13T08:00:00Z diff_min=-1094.4
+edge sprint=323 derived=2026-11-20T04:17:36.019Z hand=2026-11-20T04:20:00Z diff_min=-2.4
+edge sprint=324 derived=2026-11-29T21:59:58.036Z hand=2099-01-01T00:00:00Z diff_min=-37915320.0
+edge sprint=325 derived=2099-01-01T00:00:00Z hand=- diff_min=-
+sub 0
+sub 200
+sub 400
+sub 600
+sub 800
+sub 1000
+sub 1200
+sub 1400
+sub 1600
+sub 1800
+sub 2000
+sub 2200
+sub 2400
+sub 2600
+sub 2800
+sub 3000
+sub 3200
+sub 3400
+sub 3600
+sub 3800
+sub 4000
+sub 4200
+sub 4400
+sub 4600
+sub 4800
+sub 5000
+sub 5200
+sub 5400
+sub 5600
+sub 5800
+sub 6000
+sub 6200
+sub 6400
+sub 6600
+sub 6800
+sub 7000
+sub 7200
+sub 7400
+sub 7600
+sub 7800
+sub 8000
+sub 8200
+sub 8400
+sub 8600
+sub 8800
+sub 9000
+sub 9200
+gate-terminator sprint=317 opens=27 closed=18 unclosed=9 left=1
+gate-terminator sprint=318 opens=16 closed=10 unclosed=6 left=2
+gate-terminator sprint=319 opens=23 closed=13 unclosed=10 left=0
+gate-terminator sprint=320 opens=18 closed=15 unclosed=3 left=0
+gate-terminator sprint=321 opens=40 closed=27 unclosed=13 left=1
+gate-terminator sprint=322 opens=33 closed=20 unclosed=13 left=3
+gate-terminator sprint=323 opens=52 closed=24 unclosed=28 left=4
+gate-terminator sprint=324 opens=48 closed=2 unclosed=46 left=2
+boundary-source sprint=317 declared=3 inferred=49
+boundary-source sprint=318 declared=2 inferred=33
+boundary-source sprint=319 declared=3 inferred=43
+boundary-source sprint=320 declared=3 inferred=37
+boundary-source sprint=321 declared=7 inferred=38
+boundary-source sprint=322 declared=6 inferred=33
+boundary-source sprint=323 declared=14 inferred=22
+boundary-source sprint=324 declared=2 inferred=56
+cache-tier seat=lead sprint=317 records=7128 breakdown=7126 no-breakdown=2 mismatch=0 cw>0=3581 nonzero-5m=81 nonzero-1h=3581
+cache-tier seat=lead sprint=318 records=4844 breakdown=4844 no-breakdown=0 mismatch=0 cw>0=4812 nonzero-5m=87 nonzero-1h=4812
+cache-tier seat=lead sprint=319 records=8105 breakdown=8105 no-breakdown=0 mismatch=26 cw>0=8074 nonzero-5m=156 nonzero-1h=8048
+cache-tier seat=lead sprint=320 records=5878 breakdown=5878 no-breakdown=0 mismatch=0 cw>0=5876 nonzero-5m=154 nonzero-1h=5876
+cache-tier seat=lead sprint=321 records=8005 breakdown=8005 no-breakdown=0 mismatch=0 cw>0=7529 nonzero-5m=238 nonzero-1h=7529
+cache-tier seat=lead sprint=322 records=10128 breakdown=10128 no-breakdown=0 mismatch=0 cw>0=130 nonzero-5m=3 nonzero-1h=130
+cache-tier seat=lead sprint=323 records=14015 breakdown=14015 no-breakdown=0 mismatch=0 cw>0=255 nonzero-5m=3 nonzero-1h=255
+cache-tier seat=lead sprint=324 records=20276 breakdown=20275 no-breakdown=1 mismatch=0 cw>0=228 nonzero-5m=7 nonzero-1h=228
+cache-tier seat=sub sprint=317 records=17232 breakdown=17232 no-breakdown=0 mismatch=0 cw>0=17152 nonzero-5m=17152 nonzero-1h=0
+cache-tier seat=sub sprint=318 records=22007 breakdown=22007 no-breakdown=0 mismatch=0 cw>0=21876 nonzero-5m=21876 nonzero-1h=0
+cache-tier seat=sub sprint=319 records=33594 breakdown=33594 no-breakdown=0 mismatch=0 cw>0=33552 nonzero-5m=33552 nonzero-1h=0
+cache-tier seat=sub sprint=320 records=21937 breakdown=21937 no-breakdown=0 mismatch=0 cw>0=21896 nonzero-5m=21896 nonzero-1h=0
+cache-tier seat=sub sprint=321 records=30191 breakdown=30191 no-breakdown=0 mismatch=0 cw>0=30083 nonzero-5m=30083 nonzero-1h=0
+cache-tier seat=sub sprint=322 records=19564 breakdown=19564 no-breakdown=0 mismatch=0 cw>0=19511 nonzero-5m=19511 nonzero-1h=0
+cache-tier seat=sub sprint=323 records=32218 breakdown=32218 no-breakdown=0 mismatch=0 cw>0=32147 nonzero-5m=32147 nonzero-1h=0
+cache-tier seat=sub sprint=324 records=36987 breakdown=36987 no-breakdown=0 mismatch=0 cw>0=36982 nonzero-5m=36982 nonzero-1h=0
+done

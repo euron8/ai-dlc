@@ -1,0 +1,11 @@
+#!/bin/bash
+# usage: count.sh <clone>
+G="$1"
+for s in s317 s319 s323 s324 s999; do
+  d="$G/docs/reviews/$s"
+  if [ ! -d "$d" ]; then echo "$s ABSENT"; continue; fi
+  # all code-review files (top-level, not shards dir)
+  keys=$(ls "$d" | grep -E -- '-code-review' | grep -E '\.md$' | sed -E 's/-code-review.*//' | grep -vE '^(sr-|sprint-review)' | sort -u | wc -l | tr -d ' ')
+  passes=$(ls "$d" | grep -E -- '-code-review' | grep -E -- '-p([2-9]|[1-9][0-9])\.md$' | sed -E 's/-code-review.*//' | grep -vcE '^(sr-|sprint-review)')
+  echo "$s passes=$passes keys=$keys"
+done

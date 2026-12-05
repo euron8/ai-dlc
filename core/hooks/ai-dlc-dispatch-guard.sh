@@ -1626,12 +1626,12 @@ esac
 # read from the plan's `gate:` line, never from its filename.
 dg_gp_check() {
   local rem rel abs line k v p_story="" p_gate="" p_sha="" p_man="" p_nonce="" nmap=0 hit=0
-  local s_i="" s_n="" s_k="" ord grp mabs m_sha="" o="" ok26=0
+  local s_i="" s_n="" s_k="" ord grp g_at="" g_fix="" mabs m_sha="" o="" ok26=0
   rem="Remedy: run \`scripts/ai-dlc/gate-transition.sh <story> <1|2|3|close> [--pass M] -C <worktree> --base <sha> --sprint <N> --story-file <path>\` (gate 3 also takes \`--transcript-dir <dir>\`, and re-opens the checkpoint under a fresh nonce; a story already past gate 3 takes the \`close\` form), then re-send this brief with the \`gate-plan: <path>\` line it prints."
   case "$SPAWN_SHARD" in
     cross/*) s_n="${SPAWN_SHARD#cross/}"; s_n="${s_n%% *}"; s_i=cross; s_k="${SPAWN_SHARD#* }" ;;
     */*" "*) s_i="${SPAWN_SHARD%%/*}"; s_n="${SPAWN_SHARD#*/}"; s_n="${s_n%% *}"; s_k="${SPAWN_SHARD#* }" ;;
-    none*) dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` gate dispatch at ${DG_GP_STEP}, because its brief declares \"shard: ${SPAWN_SHARD}\". An implementation gate dispatches a reviewer or QA as \`shard: 1/1 <story-index>\` or \`shard: <i>/<N> <group>\` from its plan, never under a serial exception, so no plan can describe this dispatch. Re-send it with the shard line its gate-transition plan names. ${rem}" ;;
+    none*) dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` gate dispatch at ${DG_GP_STEP}, because its brief declares \"shard: ${SPAWN_SHARD}\". An implementation gate dispatches a reviewer or QA as \`shard: 1/1 <story-index>\` or \`shard: <i>/<N> <groups>\` (<groups> the plan's map line's groups column, whole) from its plan, never under a serial exception, so no plan can describe this dispatch. Re-send it with the shard line its gate-transition plan names. ${rem}" ;;
   esac
   # (a) no gate-plan line, or more than one.
   [ "$DG_GP_MULTI" = true ] && dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` gate dispatch (\"shard: ${SPAWN_SHARD}\") at ${DG_GP_STEP}, because its brief carries more than one \`gate-plan:\` line, so it names no single plan. Keep exactly one. ${rem}"
@@ -1656,10 +1656,10 @@ dg_gp_check() {
         nmap=$((nmap + 1))
         ord="${line%%	*}"; grp="${line#*	}"; grp="${grp%%	*}"
         while [ "${ord#0}" != "$ord" ] && [ -n "${ord#0}" ]; do ord="${ord#0}"; done
-        # The part key is the map's groups column (the packed part's group keys, comma-joined) or
-        # one of its keys: the brief template names `<group>` and a packed part carries several.
+        # The part key is the map line's whole groups column, compared whole at the same ordinal
+        # (partition-review-diff.sh, header: THE PART KEY): never split on `,`, never one of its keys.
         if [ "$ord" = "$s_i" ]; then
-          case ",$grp," in *",$s_k,"*) hit=1 ;; esac
+          g_at="$grp"
           [ "$grp" = "$s_k" ] && hit=1
         fi
         continue ;;
@@ -1693,8 +1693,12 @@ dg_gp_check() {
       [ "${s_k%% *}" = "$p_story" ] \
         || dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch (\"shard: ${SPAWN_SHARD}\"), because its plan ${DG_GP} is for story \`${p_story:-<none>}\`, not \`${s_k}\`. ${rem}"
     else
+      # The remedy names the exact line the join accepts whenever the plan holds a map line at this
+      # ordinal: the plan's own part count and that line's whole groups column, byte for byte (the
+      # last such line, the one g_at holds, when the plan repeats the ordinal).
+      [ -n "$g_at" ] && g_fix=" Send the line \`shard: ${s_i}/${nmap} ${g_at}\` (part ${s_i} of the plan's ${nmap}, its groups column whole)."
       [ "$hit" = 1 ] && [ "$nmap" = "$s_n" ] \
-        || dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch (\"shard: ${SPAWN_SHARD}\"), because no line of its plan ${DG_GP}'s ${nmap}-part map is part ${s_i} \`${s_k}\` of ${s_n}. ${rem}"
+        || dg_deny "AI/DLC dispatch guard: refused a \`${ROLE}\` dispatch (\"shard: ${SPAWN_SHARD}\"), because no line of its plan ${DG_GP}'s ${nmap}-part map is part ${s_i} \`${s_k}\` of ${s_n}: a part key is its map line's whole groups column, never one of the keys in it.${g_fix} ${rem}"
     fi
   fi
   # (F1) a partitioned brief is owed a manifest, whatever the plan claims.
@@ -1793,7 +1797,12 @@ fi
 # followed by `--mark`) begins, so a refused invocation anywhere on a line is seen, and a token that
 # merely names the engine (`wait-for-deliverable.sh.log`) stays a field the engine reads. The text after `--mark` is cut at the first
 # backtick, at a period followed by a space and an uppercase letter, or at a trailing period,
-# because a brief sentence continues after the invocation. The cut text is split on blanks; with
+# because a brief sentence continues after the invocation. THE SHARD MASK: neither period cut fires
+# inside the brief's own shard value (SPAWN_SHARD, canonical, passed as ENVIRON DG_MK) where the
+# invocation carries it as its fourth field onward, word for word, so a key such as `8/8 ## 7. Quality
+# gates` stays whole; the cut is computed on a copy with that span blanked out except a period ending it
+# (a key ending `.` before ` Then` still ends the invocation there), and the original text is cut and split. A review shard's --mark word is its ordinal or `cross[-<n>]` (render-brief.sh MARK WORD),
+# which carries no period, so it needs no mask. The cut text is split on blanks; with
 # at least two fields (the file and one more), a LAST field shaped `name=...` that is not
 # `findings=...` is a line the engine will refuse, and the dispatch is denied. A placeholder
 # (`findings=<n>`, `findings=<number of RED verdicts>`) and prose (`... findings=0. Evidence`)
@@ -1818,7 +1827,22 @@ fi
 # offending line (first 400 bytes).
 # FAIL-OPEN: an awk failure prints nothing, which is neither a deny nor a ledger field.
 dg_mark_scan() {
-  LC_ALL=C awk '
+  DG_MK="${SPAWN_SHARD:-}" LC_ALL=C awk '
+function shard_mask(t,   n, kw, p, k, r, e, s) {
+  if (MK == "") return t
+  n = split(MK, kw, " ")
+  match(t, /^[[:space:]]*/); p = RLENGTH + 1
+  for (k = 1; k <= 3; k++) { r = substr(t, p); if (!match(r, /^[^[:space:]]+[[:space:]]+/)) return t; p += RLENGTH }
+  e = p
+  for (k = 1; k <= n; k++) {
+    if (k > 1) { r = substr(t, e); if (!match(r, /^[[:space:]]+/)) return t; e += RLENGTH }
+    r = substr(t, e); if (!match(r, /^[^[:space:]]+/) || substr(r, 1, RLENGTH) != kw[k]) return t; e += RLENGTH
+  }
+  if (e <= length(t) && substr(t, e, 1) !~ /[[:space:]]/) return t
+  s = substr(t, p, e - p); gsub(/[^[:space:]]/, "_", s)
+  if (substr(t, e - 1, 1) == ".") s = substr(s, 1, length(s) - 1) "."
+  return substr(t, 1, p - 1) s substr(t, e)
+}
 function seat_tail(m,   q, t) {
   q = substr(m, 1, 1)
   if (length(m) > 1 && q == substr(m, length(m), 1) && (q == "\"" || q == "\047")) m = substr(m, 2, length(m) - 2)
@@ -1835,7 +1859,7 @@ function seat_parse(b,   s) {
   if (!match(s, /-[^-]+$/) || RSTART == 1) return 0
   PS = substr(s, RSTART + 1); PT = substr(s, 1, RSTART - 1); return 1
 }
-    BEGIN { W = "wait-for-deliverable.sh"; trig = 0; good = 0; den = 0 }
+    BEGIN { W = "wait-for-deliverable.sh"; trig = 0; good = 0; den = 0; MK = ENVIRON["DG_MK"] }
     den { next }
     {
       line = $0; s = line
@@ -1855,7 +1879,8 @@ function seat_parse(b,   s) {
       L = length(t)
       c = length(t) + 1
       p = index(t, "`"); if (p > 0 && p < c) c = p
-      if (match(t, /\. [A-Z]/) && RSTART < c) c = RSTART; if (substr(t, length(t)) == "." && length(t) < c) c = length(t)
+      tm = shard_mask(t)
+      if (match(tm, /\. [A-Z]/) && RSTART < c) c = RSTART; if (substr(tm, length(tm)) == "." && length(tm) < c) c = length(tm)
       dot = (c == L && substr(t, L, 1) == ".")
       t = substr(t, 1, c - 1)
       sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t)

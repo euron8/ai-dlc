@@ -1,0 +1,170 @@
+24 | architecture | lead | - | adversary | head:Deliverable: _bmad-output/planning-artifacts/s<n>/shards/architecture-
+1 | architecture | lead | - | architect | Brief:/Users/n<n>/git/graph/_bmad-output/planning-artifacts/briefs/architect-architecture.md-<n>-<n>-architecture-gate-repair.md
+1 | architecture | lead | - | architect | Brief:/Users/n<n>/git/graph/_bmad-output/planning-artifacts/briefs/architect-architecture.md-none-gate-repair.md
+1 | architecture | lead | - | architect | head:Deliverable: /Users/n<n>/git/graph/_bmad-output/planning-artifacts/s<n>/
+4 | architecture | lead | - | gate-adjudicator | Brief:/Users/n<n>/git/graph/_bmad-output/planning-artifacts/briefs/gate-adjudicator-architecture.md-<n>-<n>-planning.md
+1 | architecture | lead | - | pm | head:You are the PM seat for Sprint <n> (carry-over, base-sweep-coinbase-of
+5 | architecture | lead | - | remediator | Brief:/Users/n<n>/git/graph/_bmad-output/planning-artifacts/briefs/remediator-architecture.md-<n>-<n>-architecture-gate-repair.md
+1 | architecture | lead | - | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/requirements-render/remediator-requirements-render-p<n>-none-serial-document.md
+2 | architecture | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/architecture-elicita
+5 | architecture | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/architecture-repair-
+1 | architecture | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/architecture-serial-
+23 | architecture | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/shards/architecture-
+7 | architecture | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-adversarial-p<n>/<n>.brief
+1 | architecture | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-adversarial-p<n>/cross.brief
+7 | architecture | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-elicitation/<n>.brief
+1 | architecture | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-elicitation/cross.brief
+7 | architecture | lead | architect | architect | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/architect-<n>.brief
+1 | architecture | lead | architect | architect | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/architect-cross.brief
+7 | architecture | lead | dev | dev | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/dev-<n>.brief
+1 | architecture | lead | dev | dev | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/dev-cross.brief
+7 | architecture | lead | pm | pm | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/pm-<n>.brief
+1 | architecture | lead | pm | pm | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/pm-cross.brief
+7 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-elicitation-repair/<n>.brief
+1 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-elicitation-repair/fanin.brief
+1 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-elicitation-repair/lane-<n>.brief
+1 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-elicitation-repair/p<n>.brief
+7 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party-repair/<n>.brief
+1 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party-repair/fanin.brief
+1 | architecture | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party-repair/lane-<n>.brief
+7 | architecture | lead | tea | tea | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/tea-<n>.brief
+1 | architecture | lead | tea | tea | Brief:_bmad-output/planning-artifacts/s325/rounds/architecture-party/tea-cross.brief
+1 | carry-over-evaluation | lead | - | analyst | head:Deliverable: _bmad-output/planning-artifacts/s<n>/carry-over-evaluatio
+1 | carry-over-evaluation | lead | - | ops | head:Deliverable: _bmad-output/implementation-artifacts/s<n>/day<n>-reachabil
+8 | carry-over-evaluation | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/adversarial-briefs-p<n>/<n>.brief
+1 | carry-over-evaluation | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/adversarial-briefs-p<n>/cross.brief
+2 | carry-over-evaluation | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/adversarial-briefs-p<n>/p<n>.brief
+8 | carry-over-evaluation | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/elicitation-briefs/<n>.brief
+1 | carry-over-evaluation | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/elicitation-briefs/cross.brief
+8 | carry-over-evaluation | lead | architect | architect | Brief:_bmad-output/planning-artifacts/s325/party-briefs/architect-<n>.brief
+1 | carry-over-evaluation | lead | architect | architect | Brief:_bmad-output/planning-artifacts/s325/party-briefs/architect-cross.brief
+8 | carry-over-evaluation | lead | dev | dev | Brief:_bmad-output/planning-artifacts/s325/party-briefs/dev-<n>.brief
+1 | carry-over-evaluation | lead | dev | dev | Brief:_bmad-output/planning-artifacts/s325/party-briefs/dev-cross.brief
+8 | carry-over-evaluation | lead | pm | pm | Brief:_bmad-output/planning-artifacts/s325/party-briefs/pm-<n>.brief
+1 | carry-over-evaluation | lead | pm | pm | Brief:_bmad-output/planning-artifacts/s325/party-briefs/pm-cross.brief
+8 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/elicitation-repair-briefs/<n>.brief
+1 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/elicitation-repair-briefs/lane-<n>.brief
+8 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/repair-briefs-p<n>/<n>.brief
+1 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/repair-briefs-p<n>/lane-<n>.brief
+2 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/repair-briefs-p<n>/remediator-coe-p<n>-none-serial-document.md
+8 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/repair-briefs/<n>.brief
+1 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/repair-briefs/fanin.brief
+1 | carry-over-evaluation | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/repair-briefs/lane-<n>.brief
+8 | carry-over-evaluation | lead | tea | tea | Brief:_bmad-output/planning-artifacts/s325/party-briefs/tea-<n>.brief
+1 | carry-over-evaluation | lead | tea | tea | Brief:_bmad-output/planning-artifacts/s325/party-briefs/tea-cross.brief
+1 | outside-planning | lead | - | architect | head:Deliverable: _bmad-output/planning-artifacts/s<n>/gate-planning-repair
+4 | outside-planning | lead | - | gate-adjudicator | Brief:_bmad-output/planning-artifacts/briefs/gate-adjudicator-architecture.md-<n>-<n>-planning.md
+2 | outside-planning | lead | - | gate-adjudicator | Brief:_bmad-output/planning-artifacts/briefs/gate-adjudicator-carry-over-evaluation.md-<n>-<n>.md
+1 | outside-planning | lead | - | general-purpose | head:READ-ONLY analysis task. Do NOT write, edit, stage, or commit ANYTHING
+1 | outside-planning | lead | - | general-purpose | head:READ-ONLY task. Do not write, edit, stage, or commit ANYTHING. You are
+2 | outside-planning | lead | - | pm | head:Deliverable: _bmad-output/planning-artifacts/s<n>/pm-prd-nfr-citation-
+1 | outside-planning | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/gate-planning-repair
+2 | requirements | lead | - | - | head:You are gathering EVIDENCE for a layer-conformance adjudication in the
+9 | requirements | lead | - | adversary | head:Deliverable: /Users/n<n>/git/graph/_bmad-output/planning-artifacts/s<n>/
+10 | requirements | lead | - | adversary | head:Deliverable: _bmad-output/planning-artifacts/s<n>/shards/requirements-
+9 | requirements | lead | - | adversary | head:You are an adversarial review shard (part <n>/<n>, pass <n>) of sprint <n>'s
+1 | requirements | lead | - | adversary | head:You are the ADVERSARIAL cross-part review shard of the sprint <n> requ
+9 | requirements | lead | - | adversary | head:You are the ADVERSARIAL review shard part <n>/<n> of the sprint <n> requir
+1 | requirements | lead | - | adversary | head:You are the cross-part adversarial review shard (pass <n>) of sprint <n>
+1 | requirements | lead | - | analyst | head:You are the analyst teammate (bound to .claude/team-roles/analyst.md p
+6 | requirements | lead | - | general-purpose | head:You are gathering EVIDENCE for a layer-conformance adjudication in the
+1 | requirements | lead | - | pm-escalated | head:Deliverable: _bmad-output/planning-artifacts/prd.md  You are the pm-es
+11 | requirements | lead | - | remediator | head:Deliverable: /Users/n<n>/git/graph/_bmad-output/planning-artifacts/s<n>/
+7 | requirements | lead | - | remediator | head:You are a remediator shard of the sprint <n> requirements repair (pass
+9 | requirements | lead | - | remediator | head:You are shard <n>/<n> of the AI/DLC requirements ELICITATION repair for sp
+1 | requirements | lead | - | remediator | head:You are the FAN-IN remediator of the AI/DLC requirements elicitation r
+1 | requirements | lead | - | remediator | head:You are the serial LANE <n> (SPEC) remediator of the AI/DLC requirements
+1 | requirements | lead | - | remediator | head:You are the serial LANE <n> remediator of the AI/DLC requirements elicit
+1 | requirements | lead | - | remediator | head:You are the serial lane-<n> remediator of the sprint <n> requirements re
+1 | requirements | lead | - | remediator | head:You are the single remediator of the sprint <n> requirements render re
+7 | requirements | lead | architect | architect | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/architect-<n>.brief
+1 | requirements | lead | architect | architect | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/architect-cross.brief
+7 | requirements | lead | dev | dev | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/dev-<n>.brief
+1 | requirements | lead | dev | dev | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/dev-cross.brief
+7 | requirements | lead | pm | pm | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/pm-<n>.brief
+1 | requirements | lead | pm | pm | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/pm-cross.brief
+7 | requirements | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/requirements-party-repair/<n>.brief
+1 | requirements | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/requirements-party-repair/fanin.brief
+2 | requirements | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/requirements-party-repair/lane-<n>.brief
+7 | requirements | lead | tea | tea | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/tea-<n>.brief
+1 | requirements | lead | tea | tea | Brief:_bmad-output/planning-artifacts/briefs/requirements-party/tea-cross.brief
+3 | stories-test-strategy | lead | - | - | head:You are a round-dispatcher. Spawn every member below, the cross agent 
+1 | stories-test-strategy | lead | - | adversary | head:Deliverable: _bmad-output/planning-artifacts/s<n>/check-<n>a-discrimin
+1 | stories-test-strategy | lead | - | adversary | head:Deliverable: _bmad-output/planning-artifacts/s<n>/check-<n>a-reread-LR
+4 | stories-test-strategy | lead | - | gate-adjudicator | Brief:_bmad-output/planning-artifacts/briefs/gate-adjudicator-stories-test-strategy.md-<n>-<n>.md
+1 | stories-test-strategy | lead | - | ops | Brief:_bmad-output/planning-artifacts/briefs/ops-stories-test-strategy.md-ad<n>-hpe-probe.md
+1 | stories-test-strategy | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/gate-story-repair-p<n>
+1 | stories-test-strategy | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/stories-fanin-repair
+1 | stories-test-strategy | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/stories-serial-repai
+2 | stories-test-strategy | lead | - | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/test-strategy-repair
+2 | stories-test-strategy | lead | - | remediator | head:You are a record-only remediator re-dispatch for the AI/DLC stories-pa
+10 | stories-test-strategy | lead | - | sm | Brief:_bmad-output/planning-artifacts/briefs/sm-stories-test-strategy.md-story-<n>-<n>.md
+1 | stories-test-strategy | lead | - | tea | head:Deliverable: _bmad-output/planning-artifacts/s<n>/test-strategy.md  Yo
+10 | stories-test-strategy | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/elicitation-briefs-stories/<n>.brief
+1 | stories-test-strategy | lead | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/elicitation-briefs-stories/cross.brief
+10 | stories-test-strategy | lead | architect | architect | Brief:_bmad-output/planning-artifacts/briefs/architect-<n>.brief
+1 | stories-test-strategy | lead | architect | architect | Brief:_bmad-output/planning-artifacts/briefs/architect-cross.brief
+10 | stories-test-strategy | lead | dev | dev | Brief:_bmad-output/planning-artifacts/briefs/dev-<n>.brief
+1 | stories-test-strategy | lead | dev | dev | Brief:_bmad-output/planning-artifacts/briefs/dev-cross.brief
+10 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-elicitation-repair-p<n>/<n>.brief
+1 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-elicitation-repair-p<n>/fanin.brief
+10 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p<n>/<n>.brief
+1 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p<n>/escalation.brief
+2 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p<n>/escalation<n>.brief
+1 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p<n>/fanin.brief
+6 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/briefs-stories-party-repair-p<n>/lane-<n>.brief
+9 | stories-test-strategy | lead | remediator | remediator | Brief:_bmad-output/planning-artifacts/s325/rounds/stories-repair-p<n>/<n>.brief
+1 | stories-test-strategy | lead | remediator | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/spec-join-repair-p<n>.
+1 | stories-test-strategy | lead | remediator | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/spine-noad-repair-p<n>
+2 | stories-test-strategy | lead | remediator | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/stories-repair-p<n>-st
+1 | stories-test-strategy | lead | remediator | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/stories-serial-repai
+1 | stories-test-strategy | lead | remediator | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/stories/  shard: non
+1 | stories-test-strategy | lead | remediator | remediator | head:Deliverable: _bmad-output/planning-artifacts/s<n>/test-strategy-repair
+3 | stories-test-strategy | lead | remediator | remediator | head:You are one shard of the AI/DLC stories repair (sprint <n>, files axis
+10 | stories-test-strategy | lead | sm | sm | Brief:_bmad-output/planning-artifacts/briefs/sm-<n>.brief
+1 | stories-test-strategy | lead | sm | sm | Brief:_bmad-output/planning-artifacts/briefs/sm-cross.brief
+10 | stories-test-strategy | lead | tea | tea | Brief:_bmad-output/planning-artifacts/briefs/tea-<n>.brief
+1 | stories-test-strategy | lead | tea | tea | Brief:_bmad-output/planning-artifacts/briefs/tea-cross.brief
+3 | stories-test-strategy | nested | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/rounds/test-strategy-p<n>/<n>.brief
+1 | stories-test-strategy | nested | adversary | adversary | Brief:_bmad-output/planning-artifacts/s325/rounds/test-strategy-p<n>/cross.brief
+22 | stories-test-strategy | nested | adversary | adversary | head:You are an AI/DLC ADVERSARIAL review shard for sprint <n>'s stories (f
+
+== is_error results 38
+   architecture | lead | - | remediator | AI/DLC Rule 8: THE ADVERSARIAL CYCLE HAS STOPPED (CAPPED). `Agent` would dispatch another pass, so it is DENIED.  The series is CAPPED at p3: `architecture-adversarial-p3.md` is pass 3 or later and does not stamp `EXIT_CONDITION_MET` (or a later pass ran past 
+   architecture | lead | - | remediator | AI/DLC Rule 8: THE ADVERSARIAL CYCLE HAS STOPPED (CAPPED). `Agent` would dispatch another pass, so it is DENIED.  The series is CAPPED at p3: `architecture-adversarial-p3.md` is pass 3 or later and does not stamp `EXIT_CONDITION_MET` (or a later pass ran past 
+   architecture | lead | - | remediator | AI/DLC Rule 8: THE ADVERSARIAL CYCLE HAS STOPPED (CAPPED). `Agent` would dispatch another pass, so it is DENIED.  The series is CAPPED at p3: `architecture-adversarial-p3.md` is pass 3 or later and does not stamp `EXIT_CONDITION_MET` (or a later pass ran past 
+   architecture | lead | - | remediator | AI/DLC Rule 8: THE ADVERSARIAL CYCLE HAS STOPPED (CAPPED). `Agent` would dispatch another pass, so it is DENIED.  The series is CAPPED at p3: `architecture-adversarial-p3.md` is pass 3 or later and does not stamp `EXIT_CONDITION_MET` (or a later pass ran past 
+   architecture | lead | - | remediator | AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-send the same dispatch
+   architecture | lead | - | remediator | AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief declares a serial exception that is not one of Rule 28's four: "shard: none (gate-repair)". `remediator` is a shardable role, so the spawn-ledger row this dispatch would write is one Che
+   carry-over-evaluation | lead | - | analyst | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `analyst` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched.
+   outside-planning | lead | - | architect | AI/DLC dispatch guard: refused a `architect` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-send the same dispatch 
+   outside-planning | lead | - | pm | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `pm` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-s
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | adversary | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launche
+   requirements | lead | - | pm-escalated | AI/DLC dispatch guard: refused a `pm-escalated` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-send the same dispat
+   requirements | lead | - | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   requirements | lead | - | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   requirements | lead | - | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   requirements | lead | - | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   requirements | lead | - | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   stories-test-strategy | lead | - | remediator | AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-send the same dispatch
+   stories-test-strategy | lead | - | remediator | AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-send the same dispatch
+   stories-test-strategy | lead | - | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   stories-test-strategy | lead | - | tea | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `tea` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-
+   stories-test-strategy | lead | remediator | remediator | AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launched. Re-send the same dispatch
+   stories-test-strategy | lead | remediator | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   stories-test-strategy | lead | remediator | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief carries no `Deliverable: <path>` line, so ai-dlc-inflight-row.sh could write no In-Flight row for it and you would write that row by hand. Nothing was launch
+   stories-test-strategy | lead | remediator | remediator | PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `remediator` dispatch, because its brief declares a serial exception that is not one of Rule 28's four: "shard: none (authoring-chain, record-only)". `remediator` is a shardable role, so the spawn-l
+   stories-test-strategy | lead | remediator | remediator | PreToolUse:Agent hook error: AI/DLC post-compact recovery: SKILL.md Rule 32 touchpoint R is owed. You read postcompact-digest.md after this compaction and have made no advisor call since, so this Agent call -- a dispatch or a write -- is refused (message 2 of 

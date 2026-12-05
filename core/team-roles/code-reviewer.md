@@ -196,7 +196,8 @@ on the two files and fails the review otherwise.
 
 ## As a Shard
 
-**As a shard** — your brief carries `shard: <ordinal>/<K> <group>` or
+**As a shard** — your brief carries `shard: <ordinal>/<K> <groups>` (your
+map line's groups column, whole) or
 `shard: cross/<K> g1/1 <ordinals>` (Rule 28, "Split dispatch": files axis),
 with the whole map when you are the cross shard. Review only the files your
 part of the map lists.
