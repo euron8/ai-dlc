@@ -1,92 +1,80 @@
 #!/usr/bin/env bash
 #
-# AI/DLC Artifact-Path Write Guard  (PreToolUse: Write)
+# AI/DLC Artifact-Path Guard  (PreToolUse: Write | PostToolUse: Bash)
 #
-# Holds a NEW artifact file to `artifact-path-grammar.md` rule 2 at the keystroke:
+# Holds a NEW artifact file to `artifact-path-grammar.md` rule 2 when it is created:
 # the reserved `s<N>/` directory is the only sprint slot, and a basename carrying
-# the sprint is a violation. `validate-artifact-paths.sh` already enforces this,
-# but its only call site is the consumer pre-push — opt-in via `core.hooksPath`,
-# batched over everything already committed, and reached AFTER the file has been
-# written, merged, and cited by name in other artifacts as established fact.
-#
-# THE MEASURED EPISODE, and it is the reason the timing matters rather than the
-# rule. A code-reviewer teammate wrote `docs/reviews/s312-story-2-1-gate1-review.md`;
-# nothing stopped the Write; the file was committed, merged, then quoted verbatim as
-# its own evidence trail by `pipeline-snapshot.md`, `pipeline-continuation-log.md`
-# and a later gate-2 QA review. Detection came at `git push`, by which point the
-# remedy is a rename plus an edit to every artifact that cited it.
-#
-# WHAT IT COSTS TO BE LATE, measured on the reference consumer: of the paths written
-# under the scan roots after the grammar migration, 62 were later RENAMED onto the
-# grammar BY HAND. That is the price this guard exists to stop paying, and it is a
-# delivery fact rather than a projection.
+# the sprint is a violation. `validate-artifact-paths.sh` enforces the same rule
+# at the consumer pre-push, over what is already committed; this hook judges the
+# file at the call that names it.
 #
 # ---------------------------------------------------------------------------
 # CONTRACT
 #
-#   DENY iff the tool is `Write`, the target sits under a declared scan root, and
-#   the classifier blames THE BASENAME BEING WRITTEN. Everything else fails open.
+#   ONE CLASSIFIER, TWO BRANCHES. `ai_dlc_apg_classify` judges one project-relative
+#   path under a scan root and RETURNS 0 (blamed, `SUGGEST` set) or 1 (exempt). It
+#   never exits; each branch decides what an exempt path means.
 #
-#   `Write` ONLY, and never Edit/MultiEdit. An edit does not choose the name: the
-#   file already exists under it, so denying the edit refuses a change to content
-#   while the offending path stays exactly as it was. The affordance this removes
-#   is CREATING a misplaced artifact, which is a property of Write alone.
+#   WRITE BRANCH (PreToolUse, tool `Write`). DENY iff the target sits under a
+#   declared scan root, is not gitignored, and the classifier blames ITS BASENAME.
+#   The deny names the conforming destination.
 #
-#   THE BASENAME NARROWING IS THE WHOLE DESIGN, and it is measured rather than
-#   chosen for caution. Of 73 blocking paths in that population, only 31 are blamed
-#   on the basename. The other 42 are blamed on an ANCESTOR DIRECTORY the author did
-#   not name in this call — 26 of them a correctly-spelled `s<N>` slot flagged only
-#   for sitting at the wrong DEPTH. Denying a Write because of a directory that
-#   already exists refuses a blameless basename and gives the author no action, so
-#   this guard does not.
+#   `Write` ONLY among the file tools, never Edit/MultiEdit: an edit does not choose
+#   the name. The affordance removed is CREATING a misplaced artifact.
 #
-#   AND THE ANCESTOR CLASS IS NOT EVEN STABLE. Declaring ONE depth-3 area in the
-#   consumer's `artifact-paths.md` moves all 26 of those rows NONCONFORMING ->
-#   CONFORMING (measured: 73 -> 47, area sets asserted to differ at 17 vs 18 first).
-#   Two legal remedies exist — move the slot up, or declare the deeper area — and
-#   picking one on the author's behalf at write time is a judgment this cannot make.
-#   `validate-enforcement-map.sh` I82b already owns that under-specification.
+#   BASH BRANCH (PostToolUse, tool `Bash`). The call has already run; nothing is
+#   denied. The population is the UNTRACKED, NON-IGNORED files under the scan roots
+#   (`git ls-files -o --exclude-standard`, pathspecs `:(literal)<root>`) whose
+#   BASENAME appears in the call's command text or in any string of its
+#   `tool_response`. Each is put through the classifier; a blamed path is reported
+#   ONCE, claimed by an atomic `mkdir` of `<cksum>` under
+#   `git rev-parse --git-path ai-dlc-artifact-path-reported` with the path recorded
+#   inside it. Markers whose path is no longer untracked are pruned on every run
+#   that reaches `git`. Output, when at least one path is newly claimed: PostToolUse
+#   `{"decision":"block","reason":...}` listing each path, its destination and the
+#   remedy `mkdir -p '<dir>' && mv '<path>' '<dest>'`, each word single-quoted; the author moves a file IT created
+#   and reports another agent's file to the lead. Tracked files are never judged
+#   here; the pre-push arm owns them.
 #
-#   FAIL-OPEN ON EVERYTHING ELSE, AND THIS LIST IS THE CLAIM RATHER THAN A SUMMARY: not a
-#   consumer, no `jq`, no `git`, unreadable grammar or areas, a path outside the project, a
-#   path under no scan root, a GITIGNORED path (see the arm below — the batched validator
-#   cannot judge one, so a deny here would be unappealable), AMBIGUOUS across the whole path
-#   (two distinct sprints need the same human judgment they need today), a basename carrying a
-#   character outside `[0-9a-zA-Z._-]`, a basename that IS a well-formed slot, and any
-#   classifier refusal. A false deny wedges a pipeline and an over-broad one gets the hook
-#   turned off — then nothing is enforced at all.
+#   THE BASH PREFILTER RUNS BEFORE ANY `git` CALL: the command and response text,
+#   split into words on every byte outside `[0-9a-zA-Z._-]`, must carry a word the
+#   `--token-re` expression matches and the `--slot-re` expression does not, or the
+#   hook exits 0.
 #
-#   AN ENUMERATION LIKE THIS ONE IS A CLAIM THAT CAN BE FALSE, AND IT WAS. A tip adversary
-#   found three spellings absent from an earlier version of this list: `./`, `//` and `/../`
-#   forms that RESOLVE into a scan root were allowed, because the scan-root test compared an
-#   unnormalised string. `REL` is normalised before that test now. If you add an exit above,
-#   add it here.
+#   THE BASENAME IS THE ONLY BLAMED COMPONENT. A path blamed on an ANCESTOR
+#   DIRECTORY fails open: that directory was not named in this call, and it has two
+#   legal remedies (move the slot up, or declare the deeper area), which
+#   `validate-enforcement-map.sh` I82b owns.
 #
-#   FALSE-POSITIVE SET MEASURED BEFORE SHIPPING, as CLAUDE.md requires: ZERO over
-#   the reference consumer's 6510 tracked files under the scan roots, and ZERO over
-#   this distribution's 69. THAT TREE PASSES TODAY, so the live set holds no
-#   offender and could not discriminate — the population had to be CONSTRUCTED from
-#   history (every path ADDED under the scan roots after the migration, materialized
-#   in a scratch tree carrying the consumer's real grammar) before the guard had a
-#   corpus that could disagree with it.
+#   FAIL-OPEN ON EVERYTHING ELSE; THIS LIST IS THE CLAIM. Not a consumer (no
+#   `.claude/.ai-dlc-version`), no `jq`, no `git`, an unreadable resolver, empty
+#   scan roots, any resolver refusal, a path outside the project, a path under no
+#   scan root, a GITIGNORED path, a path naming two distinct sprints, a basename
+#   carrying a character outside `[0-9a-zA-Z._-]`, a basename that IS a well-formed
+#   slot, a basename carrying no token, and, on the Bash branch: an event other than
+#   PostToolUse or an empty command-and-response text, no token-bearing word in
+#   that text other than a well-formed slot, an empty scan-root pathspec set, a failed `ls-files`, an
+#   unresolvable or unwritable marker directory, a listed path that is not a file,
+#   a basename not named in the call's text, and a failed marker write (that claim
+#   is released, no later path is claimed, and paths already claimed are still
+#   reported). The
+#   Write branch normalises `./`, `//`, `/./` and `/../` before the scan-root test.
+#   If you add an exit, add it here.
 #
-# WHY A DENY RATHER THAN A WARNING. The plan-channel hook was held to a warning
-# because plan mode's harness REQUIRES its path to exist, so a deny breaks the mode
-# outright. No equivalent requirement exists here: every pipeline step prescribes a
-# conforming destination, and `validate-enforcement-map.sh` I82 fails the build if
-# core ever prescribes otherwise — so a deny here cannot contradict an instruction
-# core gives. Where the mechanism is constructible without wedging live work, the
-# blocking form is the one that removes the affordance.
+#   The suggested destination is composed from the sprint the basename names: the
+#   token is stripped from the STEM at every occurrence, an emptied stem becomes
+#   `artifact`, and the `s<N>/` slot is added unless the parent already is it.
 #
-# THE GRAMMAR IS RESOLVED, NEVER RESTATED. Both the scan roots and the sprint-token
-# expression come from `artifact-path-config.sh`, the declared single home for them.
-# A second copy of a four-line extraction is what a fork looks like the day before it
-# stops being one: widen `areas:` and whichever copy nobody edited goes on governing
-# a smaller tree while reporting the same clean line.
+# THE GRAMMAR IS RESOLVED, NEVER RESTATED. The scan roots and the sprint-token and
+# slot expressions come from `artifact-path-config.sh`, their single home.
 #
-# INSTALL: wired by templates/settings.json.template (PreToolUse matcher "Write").
-#   Upserted by reconcile/settings-merge.sh on pull. Hooks ship by glob
-#   (install.sh copies core/hooks/*.sh), so this file needs no packaging edit.
+# NEITHER BRANCH CONTRADICTS A PRESCRIBED PATH: `validate-enforcement-map.sh` I82 fails
+# the build if core prescribes an artifact path that breaks the grammar.
+#
+# INSTALL: wired by templates/settings.json.template (PreToolUse matcher "Write"
+#   and PostToolUse matcher "Bash", one command). Upserted by
+#   reconcile/settings-merge.sh on pull. Hooks ship by glob (install.sh copies
+#   core/hooks/*.sh), so this file needs no packaging edit.
 
 set -u
 
@@ -96,8 +84,11 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 TOOL_NAME="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)"
 
-# Write ONLY. See the contract above: an Edit does not choose the basename.
-[ "$TOOL_NAME" = "Write" ] || exit 0
+# Write (PreToolUse) and Bash (PostToolUse) only. An Edit does not choose the basename.
+case "$TOOL_NAME" in
+  Write|Bash) ;;
+  *) exit 0 ;;
+esac
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
 
@@ -109,16 +100,195 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
 [ -f "$PROJECT_DIR/.claude/.ai-dlc-version" ] || exit 0
 
 # ---------------------------------------------------------------------------
+# THE CLASSIFIER, shared by both branches. Argument: a normalised project-relative
+# path already known to sit under a scan root. Reads TOKEN_RE and SLOT_RE. Returns 0
+# when the BASENAME is blamed (and sets SUGGEST), 1 when the path is exempt. It never
+# exits: the Bash branch continues past an exempt path to the next one.
+#
+# It is the BASENAME half of the shipped classifier, not a reimplementation of the
+# whole: the basename is never the slot, so "the basename carries a sprint token"
+# needs no area resolution and cannot move when `areas:` changes. A basename that IS
+# a bare slot spelling is the grammar's own form and is exempt.
+#
+# HERE-STRINGS, NEVER `printf | grep -q`: under pipefail the pipe form answers with the
+# writer's EPIPE and reports NOT-FOUND on input that contains the pattern (I54).
+# ---------------------------------------------------------------------------
+ai_dlc_apg_classify() {
+  local REL="$1" BASE NDISTINCT SPRINT DIR STEM EXT _n STRIPPED
+  BASE="${REL##*/}"
+
+  case "$BASE" in
+    *[!0-9a-zA-Z._-]*) return 1 ;;   # anything exotic: not ours to judge
+  esac
+
+  grep -qE "$SLOT_RE" <<<"$BASE" && return 1
+  grep -qE "$TOKEN_RE" <<<"$BASE" || return 1
+
+  # AMBIGUOUS is exempt, and the count is taken over THE WHOLE PATH: an ancestor naming
+  # one sprint and the basename another is a path only a human can place, and
+  # `validate-artifact-paths.sh` reports that class rather than blocking on it.
+  NDISTINCT="$(sed 's/sprint-/s/g' <<<"$REL" \
+    | tr '/.-' '\n\n\n' \
+    | grep -E '^[sS][0-9]+$' \
+    | sed 's/^[sS]//' \
+    | sed 's/^0*\([0-9]\)/\1/' \
+    | sort -u | grep -c .)" || NDISTINCT=0
+  [ "$NDISTINCT" -gt 1 ] && return 1
+
+  # The conforming form, composed from the sprint the basename already names.
+  SPRINT="$(printf '%s' "$BASE" \
+    | sed 's/sprint-/s/g' \
+    | tr '.-' '\n\n' \
+    | grep -E '^[sS][0-9]+$' \
+    | head -1 | sed 's/^[sS]//')"
+  DIR="${REL%/*}"
+
+  # The strip runs over the STEM only (split the extension off first, or a trailing token
+  # takes the `.` with it), and to a fixed point (every occurrence, or the suggested
+  # remedy keeps a token and is itself refused).
+  STEM="$BASE"; EXT=""
+  case "$BASE" in
+    ?*.*) EXT=".${BASE##*.}"; STEM="${BASE%.*}" ;;
+  esac
+  while :; do
+    _n="$(printf '%s' "$STEM" | sed -E "s/(^|-)(s|S|sprint-)0*${SPRINT}(\$|-)/\1/")"
+    [ "$_n" = "$STEM" ] && break
+    STEM="$_n"
+  done
+  STEM="$(printf '%s' "$STEM" | sed -E 's/^-+//; s/-+$//; s/-{2,}/-/g')"
+  STRIPPED="${STEM}${EXT}"
+  # A basename that was only the token gets the generic stem `artifact`; falling back to
+  # the basename would put the token back into the suggestion.
+  [ -n "$STEM" ] || STRIPPED="artifact${EXT}"
+  case "$DIR" in
+    *"/s${SPRINT}") SUGGEST="${DIR}/${STRIPPED}" ;;
+    *)              SUGGEST="${DIR}/s${SPRINT}/${STRIPPED}" ;;
+  esac
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# BASH BRANCH (PostToolUse). See the contract above. Every exit here is a fail-open
+# unless a path was newly claimed.
+# ---------------------------------------------------------------------------
+if [ "$TOOL_NAME" = "Bash" ]; then
+  # Every string the call carries: the command, and each string anywhere inside
+  # `tool_response` (a string, or an object such as {stdout, stderr}). Strings, never
+  # `tostring`: JSON escaping glues `\n` onto the next word and hides a line-initial token.
+  TEXT="$(printf '%s' "$INPUT" | jq -r 'select(.hook_event_name == "PostToolUse")
+    | [(.tool_input.command // empty | strings), (.tool_response // empty | .. | strings)]
+    | join("\n")' 2>/dev/null)"
+  [ -n "$TEXT" ] || exit 0
+
+  CONFIG="$PROJECT_DIR/scripts/ai-dlc/artifact-path-config.sh"
+  [ -r "$CONFIG" ] || exit 0
+  TOKEN_RE="$(bash "$CONFIG" --token-re 2>/dev/null)" || exit 0
+  [ -n "$TOKEN_RE" ] || exit 0
+
+  # PREFILTER, BEFORE ANY `git` CALL: a call whose text carries no token-bearing word
+  # cannot name a blamed basename.
+  # A word that IS a well-formed slot (`s326` out of `.../s326/x.md`) is the grammar's own
+  # form and does not pass. SLOT_RE is resolved only once a token-bearing word exists, so
+  # a call with none starts no second resolver. Captured, never `grep -q` fed by a pipe;
+  # grep's exit 1 (nothing selected) and 2 (error) both exit 0.
+  WORDS="$(tr -cs '0-9a-zA-Z._-' '\n' <<<"$TEXT")"
+  HITS="$(grep -E "$TOKEN_RE" <<<"$WORDS")" || exit 0
+  SLOT_RE="$(bash "$CONFIG" --slot-re 2>/dev/null)" || exit 0
+  [ -n "$SLOT_RE" ] || exit 0
+  grep -vE "$SLOT_RE" <<<"$HITS" >/dev/null || exit 0
+
+  command -v git >/dev/null 2>&1 || exit 0
+  SCAN_ROOTS="$(bash "$CONFIG" --scan-roots --root "$PROJECT_DIR" 2>/dev/null)" || exit 0
+  [ -n "$SCAN_ROOTS" ] || exit 0
+
+  set --
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    set -- "$@" ":(literal)$r"
+  done <<EOF
+$SCAN_ROOTS
+EOF
+  [ "$#" -gt 0 ] || exit 0
+
+  # The untracked, non-ignored set. A failed listing is a fail-open BEFORE the prune,
+  # or an empty answer would read as "every marked path is gone".
+  UNTRACKED="$(set -o pipefail
+    git -C "$PROJECT_DIR" ls-files -o --exclude-standard -z -- "$@" 2>/dev/null | tr '\000' '\n')" || exit 0
+
+  MARKS="$(git -C "$PROJECT_DIR" rev-parse --git-path ai-dlc-artifact-path-reported 2>/dev/null)" || exit 0
+  [ -n "$MARKS" ] || exit 0
+  case "$MARKS" in
+    /*) ;;
+    *) MARKS="$PROJECT_DIR/$MARKS" ;;
+  esac
+
+  # Prune: a marker whose recorded path is no longer untracked-present is removed, so a
+  # file recreated under the same name is reported again.
+  NL='
+'
+  if [ -d "$MARKS" ]; then
+    for m in "$MARKS"/*; do
+      [ -d "$m" ] || continue
+      mp=""
+      [ -r "$m/path" ] && IFS= read -r mp < "$m/path"
+      if [ -n "$mp" ]; then
+        case "$NL$UNTRACKED$NL" in *"$NL$mp$NL"*) continue ;; esac
+      fi
+      rm -f "$m/path"
+      rmdir "$m" 2>/dev/null
+    done
+  fi
+
+  # Single-quote one word for the remedy command, so a path with a blank or a quote
+  # is one argument.
+  ai_dlc_apg_q() { local s="$1" q="'" e="'\\''"; printf "'%s'" "${s//$q/$e}"; }
+
+  REPORT=""
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    [ -f "$PROJECT_DIR/$p" ] || continue
+    b="${p##*/}"
+    # Attribution: the basename must appear in this call's own text.
+    case "$TEXT" in *"$b"*) ;; *) continue ;; esac
+    ai_dlc_apg_classify "$p" || continue
+    # Report once: claim by an atomic mkdir; a failed claim means already reported.
+    mkdir -p "$MARKS" 2>/dev/null || exit 0
+    k="$(cksum <<<"$p")"
+    k="${k// /-}"
+    mkdir "$MARKS/$k" 2>/dev/null || continue
+    # A failed marker write releases this claim and stops claiming; paths already
+    # claimed in this call are still reported.
+    if ! printf '%s\n' "$p" 2>/dev/null > "$MARKS/$k/path"; then
+      rm -f "$MARKS/$k/path" 2>/dev/null
+      rmdir "$MARKS/$k" 2>/dev/null
+      break
+    fi
+    REPORT="${REPORT}- ${p} -> ${SUGGEST}    remedy: mkdir -p $(ai_dlc_apg_q "${SUGGEST%/*}") && mv $(ai_dlc_apg_q "$p") $(ai_dlc_apg_q "$SUGGEST")${NL}"
+  done <<EOF
+$UNTRACKED
+EOF
+  [ -n "$REPORT" ] || exit 0
+
+  reason="AI/DLC artifact-path guard: rule 2 of \`artifact-path-grammar.md\` reserves the \`s<N>/\` DIRECTORY as the only sprint slot. These untracked files under a declared scan root, named by this Bash call, put the sprint in the BASENAME:
+${REPORT}If YOUR call created a file listed here, move it now with the remedy beside it (plain \`mv\`: the file is untracked; never \`git mv\`), and cite the new path wherever you cite it. If another agent created it, leave it alone and report it to the lead. The call already ran; nothing was undone. Each path is reported once; the consumer pre-push (\`validate-artifact-paths.sh\`) refuses any that is committed under its blamed name."
+
+  jq -n --arg reason "$reason" '{decision: "block", reason: $reason}'
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# WRITE BRANCH (PreToolUse).
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
 # Target path -> project-relative. Same normalisation as ai-dlc-core-guard.sh:
 # an absolute path outside the project is not ours to judge.
 # ---------------------------------------------------------------------------
 TARGET="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null)"
 [ -n "$TARGET" ] || exit 0
 
-# COLLAPSE `//` BEFORE THE PREFIX TEST, not only after it. A doubled slash at the project
-# BOUNDARY (`$PROJECT_DIR//docs/...`) defeats the `"$PROJECT_DIR"/*` match itself, so the
-# path is never recognised as being inside the tree and the later normaliser never sees it.
-# Measured: that one spelling ALLOWED while the other three walk-forms denied correctly.
+# COLLAPSE `//` BEFORE THE PREFIX TEST, not only after it: a doubled slash at the project
+# BOUNDARY (`$PROJECT_DIR//docs/...`) defeats the `"$PROJECT_DIR"/*` match itself.
 REL="$(printf '%s' "${TARGET#./}" | sed 's|//*|/|g')"
 case "$REL" in
   "$PROJECT_DIR"/*) REL="${REL#"$PROJECT_DIR"/}" ;;
@@ -131,10 +301,8 @@ case "$REL" in
 esac
 
 # NORMALISE `//`, `/./` AND `/../` BEFORE THE SCAN-ROOT TEST, or the test answers about a
-# string rather than about a location. Measured: `docs/plans/../reviews/s312-x.md` resolves
-# INTO `docs/reviews` and was ALLOWED, because the `case "$REL" in "$r"/*` prefix match fails
-# on the unresolved spelling. A step composing a path by concatenation produces exactly the
-# `./` and `//` forms. This normalises rather than refusing: a path that walks ABOVE the
+# string rather than about a location (`docs/plans/../reviews/s312-x.md` resolves INTO
+# `docs/reviews`). This normalises rather than refusing: a path that walks ABOVE the
 # project is left with leading `../` segments, matches no scan root, and takes the fail-open
 # exit below, which is the correct answer for a path outside the tree.
 while :; do
@@ -156,12 +324,8 @@ done
 CONFIG="$PROJECT_DIR/scripts/ai-dlc/artifact-path-config.sh"
 [ -r "$CONFIG" ] || exit 0
 
-# THE SCAN-ROOT TEST COMES FIRST, AND THE ORDER IS THE POINT. This hook is in front of EVERY
-# `Write` in every consumer, and the vast majority of them are source files under no scan root
-# at all. Resolving the token and slot expressions before establishing that the path is even
-# our subject charges every one of those writes for an answer that is then discarded.
-# Measured, 20 reps: 64ms for a path outside every root against a 9ms non-`Write` control.
-# Only `--scan-roots` is needed to bail, so only it is resolved up front.
+# THE SCAN-ROOT TEST COMES FIRST: most `Write` calls target no scan root, so only
+# `--scan-roots` is resolved before the path is known to be this hook's subject.
 SCAN_ROOTS="$(bash "$CONFIG" --scan-roots --root "$PROJECT_DIR" 2>/dev/null)" || exit 0
 [ -n "$SCAN_ROOTS" ] || exit 0
 
@@ -187,15 +351,8 @@ SLOT_RE="$(bash "$CONFIG" --slot-re 2>/dev/null)" || exit 0
 # set. This hook's corpus is whatever an agent hands to `Write`. Those differ by exactly the
 # ignored set, and the difference runs in the dangerous direction: for an ignored path the
 # batched arm can never render a verdict, so a deny here is the ONLY verdict and there is no
-# later gate to appeal to or to confirm it.
-#
-# MEASURED on the reference consumer, driving the shipped hook over its ignored paths under
-# the scan roots: FIVE denials, all of them generated evidence the pipeline has been writing
-# for hundreds of sprints -- `s241-1-evidence-manifest.txt`, `sprint-148-smoke-test-*.log`,
-# `cdk-diff-s310-services-stack.txt` and two more, ignored by `*.txt` and `*.log`. Every
-# future `sprint-NNN-*.log` would hit it. The guard's own header claims it governs the
-# classifier's population; without this test it governs a strictly WIDER one, which is the
-# consumer wedge this design was scoped to avoid.
+# later gate to appeal to or to confirm it. (The Bash branch excludes the same set through
+# `ls-files --exclude-standard`.)
 #
 # FAIL-OPEN, AS EVERYWHERE ELSE HERE: `git` absent, not a work tree, or any non-0/1 status
 # leaves the path judged. `check-ignore` exits 0 when the path IS ignored, 1 when it is not.
@@ -204,104 +361,7 @@ if command -v git >/dev/null 2>&1; then
   git -C "$PROJECT_DIR" check-ignore -q -- "$REL" 2>/dev/null && exit 0
 fi
 
-BASE="${REL##*/}"
-
-# ---------------------------------------------------------------------------
-# THE PREDICATE, and it is deliberately the BASENAME half of the shipped
-# classifier rather than a reimplementation of the whole thing.
-#
-# The classifier's area resolution decides WHICH COMPONENT is the legal slot, and
-# that resolution is what the 26-row differential above showed to be unstable under
-# a single area declaration. The basename, however, is NEVER the slot: a slot is a
-# directory, and `validate-artifact-paths.sh` exempts only the component AT the slot
-# index. So "the basename carries a sprint token" needs no area resolution at all,
-# and it is the one verdict that cannot move when `areas:` changes.
-#
-# THE SLOT TEST IS STILL APPLIED, to a basename that IS a bare slot spelling. A
-# directory named `s7` reaching here as a written file is not a rule-2 violation of
-# the kind this denies, and refusing it would be refusing the grammar's own form.
-# ---------------------------------------------------------------------------
-case "$BASE" in
-  *[!0-9a-zA-Z._-]*) exit 0 ;;   # anything exotic: not ours to judge
-esac
-
-# HERE-STRINGS, NEVER `printf | grep -q`. `grep -q` leaves at its first match while the
-# writer is still pushing, so under pipefail the pipeline answers with the WRITER's EPIPE
-# and reports NOT-FOUND on input that contains the pattern. I54 fails the build on the pipe
-# form; the redirect goes at the end of the grep and the pipe disappears.
-grep -qE "$SLOT_RE" <<<"$BASE" && exit 0
-grep -qE "$TOKEN_RE" <<<"$BASE" || exit 0
-
-# ---------------------------------------------------------------------------
-# AMBIGUOUS fails open, and the count is taken over THE WHOLE PATH, not the basename.
-# A path naming TWO distinct sprints cannot be placed by this guard any more than the
-# migration can place it, and `validate-artifact-paths.sh` reports that class rather
-# than blocking on it. Denying here would refuse a write whose only remedy is the human
-# judgment the batched arm already defers.
-#
-# MEASURED, AND THE BASENAME-ONLY FORM WAS WRONG. Driving this guard over the reference
-# consumer's 6510 tracked paths returned THREE denials on a tree the validator passes:
-# `.../sprint-302/smoke-evidence/s253-execution-health-evidence.md` and two siblings, all
-# three classed AMBIGUOUS ("names 302 253") because the ANCESTOR names one sprint and the
-# basename another. Counting distinct sprints across the basename alone cannot see the
-# second one, so the guard denied what the batched arm defers. The distinct-count is a
-# property of the PATH; only the BLAME is a property of the basename.
-# ---------------------------------------------------------------------------
-NDISTINCT="$(sed 's/sprint-/s/g' <<<"$REL" \
-  | tr '/.-' '\n\n\n' \
-  | grep -E '^[sS][0-9]+$' \
-  | sed 's/^[sS]//' \
-  | sed 's/^0*\([0-9]\)/\1/' \
-  | sort -u | grep -c .)" || NDISTINCT=0
-[ "$NDISTINCT" -gt 1 ] && exit 0
-
-# The conforming form, composed from the sprint the basename already names, so the
-# remedy is a path rather than a rule. A grammar citation with no destination is
-# what sends an author to the same failure one directory over.
-SPRINT="$(printf '%s' "$BASE" \
-  | sed 's/sprint-/s/g' \
-  | tr '.-' '\n\n' \
-  | grep -E '^[sS][0-9]+$' \
-  | head -1 | sed 's/^[sS]//')"
-DIR="${REL%/*}"
-
-# THE STRIP RUNS OVER THE STEM ONLY, AND EVERY OCCURRENCE, AND BOTH ARE MEASURED FAULTS OF THE
-# FORM THAT DID NOT.
-#
-# (a) SPLIT THE EXTENSION OFF FIRST. A token in the SUFFIX position ends at the `.`, so a
-#     strip expression whose trailing class includes `.` consumes the extension separator:
-#     `review-s288.md` became `review-md`. That position is the COMMON one --
-#     `artifact-path-config.sh:106-108` records it as 173 files on the reference consumer and
-#     is the reason `TOKEN_RE` is not anchored to a whole component -- so this was the usual
-#     case, not an edge. The stem/ext split makes the `$` branch reachable for a trailing
-#     token and keeps `.md` out of the subject entirely.
-#
-# (b) STRIP EVERY OCCURRENCE, NOT THE FIRST. `sed` replaces once per expression, so
-#     `s12-s12-x.md` kept its second token and the suggested remedy was DENIED by this very
-#     hook on the next keystroke -- a mechanism defending its own defect, and an instruction
-#     the author cannot follow. The loop runs to a fixed point.
-STEM="$BASE"; EXT=""
-case "$BASE" in
-  ?*.*) EXT=".${BASE##*.}"; STEM="${BASE%.*}" ;;
-esac
-while :; do
-  _n="$(printf '%s' "$STEM" | sed -E "s/(^|-)(s|S|sprint-)0*${SPRINT}(\$|-)/\1/")"
-  [ "$_n" = "$STEM" ] && break
-  STEM="$_n"
-done
-STEM="$(printf '%s' "$STEM" | sed -E 's/^-+//; s/-+$//; s/-{2,}/-/g')"
-STRIPPED="${STEM}${EXT}"
-# A BASENAME THAT WAS ONLY THE TOKEN HAS NO NAME LEFT, AND FALLING BACK TO IT IS A DENIED
-# REMEDY. `s304.md` strips to an empty stem; suggesting `$BASE` put the token back and the
-# composed path `s304/s304.md` was refused by this same hook -- the defect (b) above, arriving
-# through the fallback rather than through the strip. The grammar's own answer for a file that
-# names only its sprint is the slot plus a generic stem, which `artifact-path-grammar.md`
-# spells as `docs/retro/s<N>/retro.md` for exactly this shape.
-[ -n "$STEM" ] || STRIPPED="artifact${EXT}"
-case "$DIR" in
-  *"/s${SPRINT}") SUGGEST="${DIR}/${STRIPPED}" ;;
-  *)              SUGGEST="${DIR}/s${SPRINT}/${STRIPPED}" ;;
-esac
+ai_dlc_apg_classify "$REL" || exit 0
 
 reason="${REL} puts the sprint in the BASENAME, and \`artifact-path-grammar.md\` rule 2 reserves the \`s<N>/\` DIRECTORY as the only sprint slot. Write it to \`${SUGGEST}\` instead. This is refused at the keystroke deliberately: the batched arm (\`validate-artifact-paths.sh\`, consumer pre-push) would not see it until \`git push\`, which on the measured episode was after the file had been committed, merged, and cited by name as established evidence in three other artifacts -- so the remedy there is a rename PLUS an edit to everything that quoted it. A basename carrying the sprint also makes every later reader search for the file, and search means sorting by mtime. If this path is genuinely not a sprint artifact, it does not belong under a declared scan root; if it names TWO sprints, this guard does not fire at all and the pre-push arm reports it for a human."
 

@@ -21,7 +21,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `2` | 2. Deploy | check the deploy state with the section's own evidence command before deploying again, and check that the `pre_roll:` lines (or `pre_roll: none`) were written before any deploy command ran |
 | `3` | 3. Smoke Tests | re-run the smoke tests |
 | `4` | 4. Visual Verification | read the evidence directory and capture only the missing screens |
-| `4b` | 4b. Deferred-AC discharge verification | read the discharge rows written so far and verify the rest; join the layer-entry audit dispatched after smoke (its teammate row, record `layer-entry-audit.txt`) before §5 |
+| `4b` | 4b. Deferred-AC discharge verification | read the discharge rows written so far and verify every owed AC whose latest row is not GREEN or WAIVED-BY-RULING; join the layer-entry audit dispatched after smoke (its teammate row, record `layer-entry-audit.txt`) before §5 |
 | `5` | 5. Production Validation Checkpoint | join the layer-entry audit if its record `layer-entry-audit.txt` is absent, then read the checkpoint document written so far in `offset`/`limit` chunks of at most 16 KB and finish it |
 | `6` | 6. Wait for Human | re-read the checkpoint's Decisions for You block and wait; do not route |
 | `7` | 7. Post-Validation Routing | route from the operator's recorded decision |
@@ -82,7 +82,9 @@ section, in a `deferred_ac_discharge` block that §4b later appends to:
 or `pre_roll: none` when no owed arm needs one. When an arm's read does not
 meet its stated result, that unit's roll waits until a new read meets it,
 or the lead re-defers the arm by §4b item 2 before the roll; the arm's
-`pre_roll:` line ends `held` or `re-deferred <CO id>`. Other units' rolls are
+`pre_roll:` line ends `held` or `re-deferred <CO id>`. A `pre_roll:` arm
+never ends `NOT-YET-DUE`: an arm whose precondition is unmet ends `held`
+(the roll waits) or `re-deferred <CO id>`. Other units' rolls are
 not held. Before any later roll of a unit in this step (fix-forward,
 redeploy), the arms whose predicate binds that roll are read again the same
 way.
@@ -303,7 +305,7 @@ the gate log.
    for the failing test's id (`steps/retro.md` owns the retro path and
    the archive move, `escalations.md` "Terminal-entry archival" the
    escalation archive). The only thing that releases item 6 is a prior
-   escalation entry, from any sprint, in one of the two escalation
+   escalation entry in one of the two escalation
    files, that has a terminal status and an `Operator authorization:`
    line (`escalations.md` owns both) and names the failing test id
    verbatim, the id the smoke output reports; or names exactly the
@@ -319,8 +321,23 @@ the gate log.
    unmatched failing id goes to item 6 as written. Terminal means the
    entry's `**Status:**` field carries one of the terminal statuses
    `escalations.md` lists, not a status word in prose elsewhere in the
-   entry. On a release the lead authors nothing terminal
-   and files no item-6 entry: it cites the prior entry under
+   entry. A matching entry releases the id only when it is the newest
+   terminal entry, in either escalation file, that names the id under
+   this match rule, and it lists that id in its
+   `**Deferred through:** S<n> | <id>[, <id>...]` field (item 6 writes
+   it), with the current sprint at most n and n at most the sprint its
+   header names plus 3. An older entry naming the same id is superseded
+   and releases nothing. A newer terminal entry that names the id
+   without listing it in a `**Deferred through:**` field (a `do-now`, a
+   `descope`, or an entry that only cites a release) supersedes the
+   same way and releases nothing itself: an entry that only cites a
+   release under `### For Your Information` or in the gate log defers
+   nothing. The newest entry is the one with the latest
+   `YYYY-MM-DD[THH:MM[:SS]]` prefix among its `Operator authorization:`
+   lines, compared by date and then by time; two entries on the same
+   date where either stamp lacks `THH:MM`, or a stamp with no such
+   prefix, leave the newest undecided. On a release the lead authors
+   nothing terminal and files no item-6 entry: it cites the prior entry under
    `### For Your Information` and in the gate log, by file:line, with
    that entry's `Operator authorization:` line verbatim, quoting both
    the failing id as the smoke output reports it and the id as the prior
@@ -329,7 +346,12 @@ the gate log.
    `Operator authorization:` line, a disposition found only in a retro
    doc, a different test id, the same test id failing a different
    assertion than the one the entry names, or an entry whose own words
-   scope it to another sprint or condition. An entry whose
+   scope it to another sprint or condition. The same fallback applies
+   to a superseded entry, an entry that does not list the id in a
+   `**Deferred through:**` field, an entry whose `**Deferred through:**`
+   sprint is earlier than the current sprint or later than the sprint
+   its header names plus 3, an entry whose header names no sprint, and
+   an undecided newest entry. An entry whose
    `**Status:**` field is not terminal, even if prose later in it says
    RESOLVED, falls back the same way. Nothing other than
    such a prior entry releases the checkpoint, and the smoke verdict
@@ -359,7 +381,22 @@ the gate log.
    recorded operator disposition, never the lead's own reading of the
    failure, is the only thing that releases the checkpoint, and it
    releases the checkpoint without changing the verdict: the smoke
-   result is FAILED under every one of the three.
+   result is FAILED under every one of the three. The lead asks for the
+   disposition by `AskUserQuestion` with a second question in the same
+   call, asking the last sprint a deferral covers, whose options are exactly
+   `Deferred through S<N>` to `Deferred through S<N+3>`, N the current
+   sprint, which the entry's header names as `S<N>`, and whose question text ends with
+   `UNBADGED: the deferral's lifetime is the operator's to set`; its
+   answer is used only when the first answer is `approved-deferral`. On
+   an `approved-deferral` the lead writes
+   `**Deferred through:** S<n> | <id>[, <id>...]` on the entry, in the
+   same edit as its status, with n from that answer and each failing
+   test id the deferral covers as the smoke output reports it, and the
+   entry's first `Operator authorization:` line quotes both answers
+   whole, in question order, as its one quoted text,
+   `"<disposition answer> Deferred through S<n>"` (for example
+   `"approved-deferral Deferred through S<n>"`). No other disposition writes the
+   field.
 A deployment with failing smoke tests is a broken deployment. Do not
 present it to the human for validation.
 
@@ -439,8 +476,8 @@ appended to the carry-over backlog as §4b item 2 appends one
 (`CO-S<N>-<descriptor>`, `**Status:** OPEN`); there is no `deferred_acs`
 id to remove. The checkpoint's Function verification line reads
 `NOT_EVALUATED — <CO id>`. NOT_EVALUATED alone is never a HARD_BLOCK. An
-owed deferred-AC arm read in §4b follows §4b's rules (GREEN, item 1, item 2,
-HARD_BLOCK), never this paragraph.
+owed deferred-AC arm read in §4b follows §4b's verdict set and clearing
+list, never this paragraph.
 
 **Config-gated feature activation check.** For every requirement
 whose behavior depends on a configuration or feature-flag value, the
@@ -533,15 +570,24 @@ each id, in BOTH views, only by one of:
    `carry-over-evaluation.md`) carrying the AC and its fresh predicate, then
    record that CO id against the AC under `deferred_ac_discharge`, THEN
    remove the id.
+3. **Waived by operator ruling** — a `WAIVED-BY-RULING` row is recorded
+   under `deferred_ac_discharge`. Remove the id. A `FAIL` left under the
+   waiver owes §5's Red-gate dispositions slot with token `descope`. The
+   `HARD_BLOCK` id a waived AC owes is the waiver entry's own when that entry
+   is a Tier 1 `HARD_BLOCK`; otherwise the lead files a `HARD_BLOCK` that
+   cites the waiver's `**Operator authorization:**` line, disposition
+   `descope`. The Red-gate dispositions line and the Locked-requirement
+   coverage line quote the `WAIVED-BY-RULING` entry id beside that
+   `HARD_BLOCK` id.
 
 When a story has no id left, write `deferred_acs: []`. Never delete an id
-on any other ground. `sprint-status.sh close` (retro Close-Out Sweep) exits
+on any ground other than item 1, 2 or 3. `sprint-status.sh close` (retro Close-Out Sweep) exits
 3 and writes neither view while any story still carries an id, or carries
 the field in any shape other than one single-line `[..]` list.
 
 **A scope ruling never clears an owed AC.** A lead ruling that narrows or
 interprets an owed AC is not a clearing ground; the id clears only through
-item 1, item 2, or both. The ruling either quotes the AC's own words that
+item 1, item 2, item 3, or a combination of them. The ruling either quotes the AC's own words that
 leave the part out (an interpretation), or is a narrowing whose excluded
 part goes through item 2 with its own CO id and predicate (the split form).
 The lead adds a dated line under the AC's `## Deferred ACs` entry,
@@ -551,6 +597,16 @@ same line under `deferred_ac_discharge`; and one line in the checkpoint's
 `### For Your Information`. An AC that maps to a locked requirement is also
 marked under **Locked-requirement coverage** below, as its struck-or-reworded
 `(lead interpretation)` bullet rule states.
+
+**Each discharge row ends in one verdict from a closed set.** A row under `deferred_ac_discharge` reads
+`discharge: <story> <AC id> unit=<deployable unit> at=<UTC ISO-8601 the read captured> epoch=<epoch> <command> -> <verbatim output, or path:line holding it> <VERDICT>`.
+Rows are appended, never edited; while the id is still owed, the latest row for a story's AC governs. The verdicts:
+- `GREEN` — every conjunct of the predicate as written ran against production and met its stated result.
+- `FAIL` — the predicate ran with its precondition met and did not meet its result: a `HARD_BLOCK`, item 2, or item 3.
+- `NOT-YET-DUE` — the precondition the predicate itself names (an operator action, an event, a time) has not happened at the read. The row quotes the predicate's words naming the precondition and carries a read of the precondition's state taken at the same `at=`. A predicate run before its precondition is recorded NOT-YET-DUE, never FAIL. NOT-YET-DUE never clears an id: before §5 presents, a later row for that AC is `GREEN`, `FAIL` or `WAIVED-BY-RULING`, or the AC goes through item 2. A precondition that cannot happen before §5 goes through item 2.
+- `WAIVED-BY-RULING <escalation entry id>` — an operator ruling cleared the AC, or cleared or rewrote any conjunct of its predicate. The entry is RESOLVED or OVERRIDDEN and carries `**Operator authorization:**` naming the AC. A rewritten conjunct is also recorded `old -> new` under the literal-correction rule below. A waived AC is never written as GREEN: a row is `GREEN` only when every conjunct of the ORIGINAL predicate ran and met its result. A lead ruling is never a waiver; the scope-ruling paragraph above binds it. A WAIVED-BY-RULING AC is never evidence for `delivered`: its locked requirement takes the `descoped` or `partial` path of **Locked-requirement coverage** in §5, with the `HARD_BLOCK` id item 3 names and its `descope` token.
+- A later `GREEN` row that supersedes a `FAIL` names what changed between the two reads (the precondition event, a later roll, an `old -> new` correction, or the `WAIVED-BY-RULING` entry); one that names no change does not supersede it. Re-running the same predicate on the same deployed sha is not a change.
+- A row written after the AC went through item 2 discharges the CO's predicate and is recorded against the CO id.
 
 **Read each owed predicate from the story file.** The lead reads each owed
 AC's predicate from the story file's `## Deferred ACs` section, which the
@@ -799,6 +855,17 @@ Removal condition: retire once the coverage
 block is derived from the locked-requirements file and the escalation
 log, and presentation is refused mechanically while a non-delivered
 bullet has no matching disposition.
+
+**A locked-requirement `approved-deferral` names what it parks and until when.**
+The lead asks the last sprint the deferral covers in the same `AskUserQuestion`
+call as the disposition, as section 3 item 6 asks it, and the entry's first
+`Operator authorization:` line quotes both answers as item 6 states. On an
+`approved-deferral` the lead writes `**Deferred through:** S<n> | <CO-id>[, <CO-id>...]`
+on the entry, in the same edit as its status, naming every `CO-` item of the
+carry-over backlog the deferral parks. A deferral that parks no `CO-` item
+is scoped to the sprint its header names, `S<N>`, and writes
+`**Deferred through:** S<N>` with no ids. `steps/carry-over-evaluation.md`
+§4 asks the operator again about each parked item once its sprint has passed.
 
 **Decisions for the operator.** The checkpoint asks the operator for the
 validation in `### Next Steps`, which stays its closing ask, and for the

@@ -82,6 +82,16 @@ sec3() { # <file> -> §3 body, heading line excluded
 item2() { # <file> -> §3 item 2 (the diagnosis item) only: its first line up to, not including, item 3
   sec3 "$1" | awk '/^2\. Diagnose the failure/{on=1} on && /^3\. If code issue/{exit} on{print}'
 }
+item6() { # <§3 body> -> I6: §3 item 6 only, from its first line up to, not including, the line after the list,
+  # flattened as flat() does; bash expansion only, so it starts no process
+  local t="$1" nl=$'\n'
+  case "$t" in *"${nl}6. When the loop is exhausted"*) : ;; *) I6=""; return ;; esac
+  t="6. When the loop is exhausted${t#*"${nl}6. When the loop is exhausted"}"
+  t="${t%%"${nl}A deployment with failing smoke tests"*}"
+  t="${t//$nl/ }"; t="${t//$'\t'/ }"; t="${t//\*\*/}"
+  while :; do case "$t" in *'  '*) t="${t//  / }" ;; *) break ;; esac; done
+  I6="$t"
+}
 flat() { # stdin -> one line, runs of whitespace collapsed, bold markers dropped
   tr '\n' ' ' | sed -e 's/\*\*//g' -e 's/[[:space:]][[:space:]]*/ /g'
 }
@@ -146,6 +156,9 @@ LOCKED_REPLY='An operator reply to the checkpoint does not stand in for a record
 # sought at the checkpoint being withheld.
 # Through the citation: the LEAD records the operator's disposition with its `Operator authorization:`
 # citation, the RESOLVED contract escalations.md states -- not "the operator records" it.
+# THE EXPIRY: a locked-requirement approved-deferral writes the Deferred through field naming the CO items it parks.
+LOCKED_DEFER='On an `approved-deferral` the lead writes `Deferred through: S<n> | <CO-id>[, <CO-id>...]` on the entry, in the same edit as its status, naming every `CO-` item of the carry-over backlog the deferral parks. A deferral that parks no `CO-` item is scoped to the sprint its header names, `S<N>`, and writes `Deferred through: S<N>` with no ids.'
+LOCKED_DEFER_ASK='The lead asks the last sprint the deferral covers in the same `AskUserQuestion` call as the disposition, as section 3 item 6 asks it'
 LOCKED_CHANNEL='marks the pause per Rule 3 (`touch _bmad-output/pipeline-paused.flag`) and STOPS, and the lead records the operator'"'"'s disposition — `approved-deferral` / `do-now` / `descope` — on that entry with its `Operator authorization:` citation.'
 # `phased` is not an escape hatch. Keyed on the CHECKPOINT, not a sprint number: no disposition
 # until the plan's FINAL checkpoint, an uncited line is deferred at any checkpoint, a slip defers.
@@ -243,7 +256,7 @@ check() {
   # STANDING-RULING-NORELEASE: nothing but such a prior entry releases the checkpoint; the verdict stays FAILED.
   case "$fl" in *'Nothing other than such a prior entry releases the checkpoint, and the smoke verdict stays FAILED either way'*) : ;; *) echo "STANDING-RULING-NORELEASE: item 2 does not state that only such a prior entry releases the checkpoint and the verdict stays FAILED" ;; esac
   # STANDING-RULING-PRIOR / -FILES: the release source is a PRIOR entry, in one of the two escalation files.
-  case "$fl" in *'a prior escalation entry, from any sprint'*) : ;; *) echo "STANDING-RULING-PRIOR: item 2 does not make the release source a prior escalation entry from any sprint" ;; esac
+  case "$fl" in *'The only thing that releases item 6 is a prior escalation entry in one of the two escalation files'*) : ;; *) echo "STANDING-RULING-PRIOR: item 2 does not make the release source a prior escalation entry in one of the two escalation files" ;; esac
   case "$fl" in *'in one of the two escalation files'*) : ;; *) echo "STANDING-RULING-FILES: item 2 does not limit the release source to one of the two escalation files" ;; esac
   # STANDING-RULING-TERMINAL / -FB-STATUS: terminal is the Status FIELD, not prose; a non-terminal field falls back.
   case "$fl" in *'Terminal means the entry'"'"'s `Status:` field carries one of the terminal statuses `escalations.md` lists, not a status word in prose elsewhere in the entry'*) : ;; *) echo "STANDING-RULING-TERMINAL: item 2 does not define terminal as the entry's Status field in escalations.md's vocabulary" ;; esac
@@ -252,6 +265,27 @@ check() {
   case "$fl" in *'Each failing id is matched on its own: a release covers only the id it matched, and every unmatched failing id goes to item 6 as written'*) : ;; *) echo "STANDING-RULING-PERID: item 2 does not match each failing id on its own and send every unmatched id to item 6" ;; esac
   # STANDING-RULING-QUAL: a qualified prior name must equal the reported id verbatim.
   case "$fl" in *'The final-segment branch applies only when the prior entry'"'"'s name carries no `::`; a qualified prior name'*'must equal the reported id verbatim, else the fallback below applies'*) : ;; *) echo "STANDING-RULING-QUAL: item 2 does not require a qualified prior name to equal the reported id verbatim" ;; esac
+  # STANDING-RULING-NEWEST / -DEFERONLY / -EXPIRY / -HDRBOUND: only the newest terminal entry naming the id releases
+  # it, only by listing the id in a Deferred through field, only while the current sprint is at most n, and only when
+  # n is at most its header sprint plus 3.
+  case "$fl" in *'A matching entry releases the id only when it is the newest terminal entry, in either escalation file, that names the id under this match rule'*) : ;; *) echo "STANDING-RULING-NEWEST: item 2 does not release only on the newest terminal entry naming the id" ;; esac
+  case "$fl" in *'and it lists that id in its `Deferred through: S<n> | <id>[, <id>...]` field (item 6 writes it)'*) : ;; *) echo "STANDING-RULING-DEFERONLY: item 2 does not release only on an entry listing the id in a Deferred through field" ;; esac
+  case "$fl" in *'with the current sprint at most n'*) : ;; *) echo "STANDING-RULING-EXPIRY: item 2 does not release only while the current sprint is at most the Deferred through sprint" ;; esac
+  case "$fl" in *'n at most the sprint its header names plus 3'*) : ;; *) echo "STANDING-RULING-HDRBOUND: item 2 does not bound the Deferred through sprint by the entry's header sprint plus 3" ;; esac
+  # STANDING-RULING-SUPERSEDE / -NEWERSUP / -CITEONLY / -STAMP: an older entry is superseded; a newer one without the
+  # field supersedes and releases nothing; a citing entry defers nothing; newest is decided by the authorization stamp.
+  case "$fl" in *'An older entry naming the same id is superseded and releases nothing'*) : ;; *) echo "STANDING-RULING-SUPERSEDE: item 2 does not make an older entry naming the same id superseded" ;; esac
+  case "$fl" in *'A newer terminal entry that names the id without listing it in a `Deferred through:` field (a `do-now`, a `descope`, or an entry that only cites a release) supersedes the same way and releases nothing itself'*) : ;; *) echo "STANDING-RULING-NEWERSUP: item 2 does not let a newer entry without the field supersede and release nothing" ;; esac
+  case "$fl" in *'an entry that only cites a release under `### For Your Information` or in the gate log defers nothing'*) : ;; *) echo "STANDING-RULING-CITEONLY: item 2 does not say an entry that only cites a release defers nothing" ;; esac
+  case "$fl" in *'The newest entry is the one with the latest `YYYY-MM-DD[THH:MM[:SS]]` prefix among its `Operator authorization:` lines, compared by date and then by time; two entries on the same date where either stamp lacks `THH:MM`, or a stamp with no such prefix, leave the newest undecided'*) : ;; *) echo "STANDING-RULING-STAMP: item 2 does not decide the newest entry by its Operator authorization stamp, undecided on a tie or no stamp" ;; esac
+  # STANDING-RULING-FB-DEFER: the new fallback cells, a sentence of their own after FB-ID's.
+  case "$fl" in *'The same fallback applies to a superseded entry, an entry that does not list the id in a `Deferred through:` field, an entry whose `Deferred through:` sprint is earlier than the current sprint or later than the sprint its header names plus 3, an entry whose header names no sprint, and an undecided newest entry'*) : ;; *) echo "STANDING-RULING-FB-DEFER: item 2 does not fall back on a superseded, unlisted, expired, over-long, sprintless or undecided entry" ;; esac
+  # ITEM6-DEFERRED / ITEM6-ASK: item 6 writes the Deferred through field on an approved-deferral only, from a
+  # second AskUserQuestion answer; the first Operator authorization line quotes both answers as one text. Reads
+  # ITEM 6 ONLY (item6()).
+  item6 "$body"
+  case "$I6" in *'On an `approved-deferral` the lead writes `Deferred through: S<n> | <id>[, <id>...]` on the entry, in the same edit as its status, with n from that answer and each failing test id the deferral covers as the smoke output reports it, and the entry'"'"'s first `Operator authorization:` line quotes both answers whole, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`). No other disposition writes the field'*) : ;; *) echo "ITEM6-DEFERRED: item 6 does not write the Deferred through field on an approved-deferral, both answers quoted on the first Operator authorization line" ;; esac
+  case "$I6" in *'The lead asks for the disposition by `AskUserQuestion` with a second question in the same call, asking the last sprint a deferral covers, whose options are exactly `Deferred through S<N>` to `Deferred through S<N+3>`'*) : ;; *) echo "ITEM6-ASK: item 6 does not ask the through-sprint as a second question with options S<N> to S<N+3>" ;; esac
   # VISUAL: §4 must tell the writer to record the tokens Check 5 of validate-mandatory-rules.sh
   # reads in the gate-log section. Keyed on §4, so a mention elsewhere does not satisfy it.
   fl="$(sec4 "$f" | flat)"
@@ -288,6 +322,8 @@ check() {
   case "$fl" in *"$LOCKED_GATE"*) : ;; *) echo "LOCKED-GATE: §5 prose does not withhold the checkpoint while a locked requirement lacks a recorded disposition" ;; esac
   case "$fl" in *"$LOCKED_REPLY"*) : ;; *) echo "LOCKED-GATE: §5 prose does not say an operator reply to the checkpoint is no recorded disposition" ;; esac
   case "$fl" in *"$LOCKED_CHANNEL"*) : ;; *) echo "LOCKED-CHANNEL: §5 prose does not pause and stop for the disposition before the checkpoint" ;; esac
+  case "$fl" in *"$LOCKED_DEFER"*) : ;; *) echo "LOCKED-DEFER: §5 prose does not make a locked-requirement approved-deferral write Deferred through naming the CO items it parks" ;; esac
+  case "$fl" in *"$LOCKED_DEFER_ASK"*) : ;; *) echo "LOCKED-DEFER: §5 prose does not ask the locked-requirement deferral's last sprint as section 3 item 6 asks it" ;; esac
   case "$fl" in *"$LOCKED_FINAL"*) : ;; *) echo "LOCKED-FINAL: §5 prose does not defer an undelivered phased bullet at the plan's final checkpoint" ;; esac
   case "$fl" in *"$LOCKED_CARRY"*) : ;; *) echo "LOCKED-CARRY: §5 prose does not carry an earlier checkpoint's phased bullets forward" ;; esac
   case "$fl" in *"$LOCKED_UNCITED"*) : ;; *) echo "LOCKED-PHASED: §5 prose does not count a phased line citing no story as deferred" ;; esac

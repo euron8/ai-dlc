@@ -286,6 +286,18 @@ cost: one disposition decision per `rare_event` item when its ceiling
 is reached. Remove when: carry-over items carry a machine-adjudicated
 expiry and the lead no longer dispositions staleness by hand.
 
+**A locked-requirement deferral is asked again when it expires.** Every OPEN
+`CO-` item named in a `**Deferred through:**` field, or parked by an earlier
+locked-requirement `approved-deferral` that carries no such field, is re-asked
+when the newest terminal entry naming it (chosen by `steps/deploy-validate.md`
+section 3 item 2's newest-entry rule) carries no `**Deferred through:**` field
+or one whose sprint n is below the current sprint. Each such item owes a fresh
+Tier 1 `HARD_BLOCK` in `docs/escalations/pending.md` and an `AskUserQuestion`
+asked as `steps/deploy-validate.md` section 3 item 6 asks it; the lead never
+re-decides it. On an `approved-deferral` the lead writes
+`**Deferred through:** S<n> | <CO-id>[, <CO-id>...]` on that entry, in the
+same edit as its status, as `steps/deploy-validate.md` §5 writes it.
+
 ### 4a. Recurrence-Promotes-Priority
 
 Any OPEN carry-over item whose underlying defect has **reproduced in a

@@ -812,7 +812,8 @@ cell() {
       # BL-819 item 5. The budget is enforced at write: a candidate past budget + grace (6000 + 10% tokens)
       # AND larger than the file it replaces first moves its oldest-stamped Recent Activity entries to
       # history down to budget x 4 bytes (never a handoff record, an operator-source line or the bottom
-      # line); with no movable entry left it is exit 1 with the file byte-identical and no history; the same call that
+      # line; a date-only `- YYYY-MM-DD ` entry keyed at midnight, equal keys bottom first); with no movable entry
+      # left it is exit 1 with the file byte-identical and no history; the same call that
       # also moves a line to history (net shrink) is written; a candidate that grows inside the grace band
       # is written; --gate-passed writes the gate facts from its arguments and never current_step_file.
       local w="$WORK/$t-budget" miss="" n pad
@@ -836,6 +837,30 @@ cell() {
         && ! grep -qF 'pad001 ' "$s" && grep -qF 'pad001 ' "$hist" && ! grep -qF 'newest line sitting last' "$hist" \
         && grep -qF 'moved to history (budget): Recent Activity: - 2026-10-02T00:01Z pad001' <<<"$OUT" \
         && grep -qE 'snapshot-update: [0-9]+ entr\(ies\) moved to history by the budget' <<<"$OUT"; } || miss="$miss over-move rc=$RC $OUT"
+      # Date-only stamps (BL-1306). Recent Activity holds no timed entry (the seed's two are dropped), as on the consumer; Locked
+      # Decisions pads the candidate to ~27080 bytes (padsnap lines are 97 bytes), so about 3080 must go: the older date-only entry, then of
+      # the two big same-day entries the BOTTOM one, and the loop stops. The newer date-only entry, the top
+      # same-day entry and the oldest-dated pinned entries (a handoff record continuation, an operator-source
+      # line) and an unstamped entry stay.
+      s="$(seed "$w-do" 0)"; mkdir -p "$w-do/.claude/hooks"; cp "$hk" "$w-do/.claude/hooks/ai-dlc-handoff-pending.sh"
+      local dh="$w-do/_bmad-output/pipeline-snapshot-history.md" dhp='  - **HANDOFF POINT 2026-09-01T00:00Z** sess older' \
+        dos='- 2026-09-01 operator source: for "row y" held by the operator' big
+      big="$(awk 'BEGIN { while (n++ < 3150) printf "y" }')"
+      awk -v hp="$dhp" -v os="$dos" -v big="$big" '/^- 2026-10-25T2[03]:[0-9][0-9]Z / { next } { print } /^## Recent Activity/ {
+        print "- 2026-10-20 newer date-only entry stays"
+        print "- 2026-10-05 same-day TOP entry stays"; print "  " big
+        print "- 2026-10-05 same-day BOTTOM entry moves"; print "  " big
+        print "- 2026-10-04 older date-only entry moves"
+        print "- 2026-09-01 session handoff note"; print hp; print os
+        print "- an unstamped entry, oldest of all" }' "$s" > "$s.new" && mv "$s.new" "$s"
+      padsnap "$s" 27700
+      drive "$pr" "$s" --activity "$T_OK grow"
+      { [ "$RC" = 0 ] && grep -qxF 'snapshot-update: 2 entr(ies) moved to history by the budget' <<<"$OUT" \
+        && grep -qF 'older date-only entry moves' "$dh" && ! grep -qF 'older date-only entry moves' "$s" \
+        && grep -qF 'same-day BOTTOM entry moves' "$dh" && ! grep -qF 'same-day BOTTOM entry moves' "$s" \
+        && grep -qF 'same-day TOP entry stays' "$s" && grep -qF 'newer date-only entry stays' "$s" \
+        && grep -qxF -- "$dhp" "$s" && grep -qxF -- "$dos" "$s" && grep -qxF -- '- an unstamped entry, oldest of all' "$s" \
+        && grep -qF -- "$T_OK grow" "$s"; } || miss="$miss date-only rc=$RC $OUT"
       s="$ov"
       drive "$pr" "$s" --activity "$T_OK trim" --move-to-history 'Locked Decisions' 'locked 001 '
       { [ "$RC" = 0 ] && grep -qF -- "$T_OK trim" "$s" && ! grep -qF 'locked 001 ' "$s"; } || miss="$miss over-shrink rc=$RC $OUT"

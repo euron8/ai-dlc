@@ -6,6 +6,13 @@ core/hooks/ai-dlc-handoff-pending.sh
 # The pre-push refusal-record parser, copied into the W7 worlds where handoff-run.sh blocked finds it.
 core/hooks/ai-dlc-prepush-refusal.sh
 core/schemas/pause-routing.json
+# The artifact-path gate's validator, migrator, config reader, grammar and layer contract, copied into the W10 worlds
+# where handoff-run.sh blocked runs the gate's own printed remedy.
+core/scripts/validate-artifact-paths.sh
+core/scripts/migrate-artifact-paths.sh
+core/scripts/artifact-path-config.sh
+core/skills/ai-dlc/artifact-path-grammar.md
+core/skills/ai-dlc/layer-contract.yaml
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/mutant.sh

@@ -22,11 +22,14 @@ mktemp
 mv
 od
 rm
+rmdir
 sed
+shasum
 sleep
 sort
 stat
 tail
 touch
 tr
+uniq
 wc

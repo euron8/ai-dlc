@@ -22,6 +22,15 @@
 #      for HEAD sets the pause flag, keeps the marker, no driver signal. finish --unpublished under a BLOCKED line for
 #      HEAD is exit 1 naming blocked; the same tree with no record finishes.
 #   W8 finish pushed but dirty, W9 finish with no remote and dirty: exit 1, marker kept, no pause flag, no driver signal.
+#   W10 blocked over a BLOCKED record in consumer-shaped worlds carrying the artifact-path validator and migrator: one
+#      tokened basename is moved and staged by the gate's own remedy, no pause flag, exit 1 naming commit and one more
+#      push; a passing validator, a dirty tree, or a plan larger than the blocking set pauses as today and moves
+#      nothing; a remedy marker for HEAD over a half-applied tree restores only the logged moves (a pipeline-root row and
+#      the ignored entry marker survive), then is decided afresh; the same marker beside a stray path outside the
+#      pipeline root restores nothing and stays; an --apply that fails after one move restores the tree to HEAD (the
+#      ignored entry marker survives) and pauses; a dirty pipeline root alone is committed first and the remedy applies;
+#      where it then declines, HEAD goes back to the recorded sha with the root's changes unstaged, and it pauses; a
+#      marker found one pipeline-root commit past its sha (a blocked stopped there) returns HEAD to it, then decides.
 # No assertion reads a clock, a sleep or a count that moves with load.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
@@ -398,6 +407,173 @@ if [ "$RC" = 0 ] && grep -qF '(offline)' "$T/hr.out" && [ -f "$WORK/w7-none/_bma
    && [ ! -e "$WORK/w7-none/_bmad-output/.handoff-in-progress" ]; then
   ok "W7g twin: the same tree with no refusal record finishes under --unpublished offline"
 else bad "W7g twin: finish --unpublished offline with no record (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
+
+# --- W10: blocked applies the artifact-path gate's own printed remedy -----------------------------------------------
+# Consumer-shaped worlds: the validator, the migrator and their config reader under scripts/ai-dlc/, the grammar and
+# layer-contract.yaml under .claude/skills/ai-dlc/, the refusal parser under .claude/hooks/, and the entry marker and
+# pause flag gitignored as a consumer's install ignores them. Each case is a copy of W10 with its own seed, commit and
+# BLOCKED line for its own HEAD (another sha's GREEN before it).
+_SD="$(dirname "$HR")"; _GD=""
+for _c in "$HERE/../../skills/ai-dlc" "$HERE/../../../.claude/skills/ai-dlc"; do
+  [ -f "$_c/artifact-path-grammar.md" ] && [ -f "$_c/layer-contract.yaml" ] && { _GD="$_c"; break; }
+done
+if [ -f "$_SD/validate-artifact-paths.sh" ] && [ -f "$_SD/migrate-artifact-paths.sh" ] && [ -f "$_SD/artifact-path-config.sh" ] && [ -n "$_GD" ]; then
+  echo "handoff-run: artifact-path scripts $_SD, grammar $_GD"
+  W10="$(mkworld w10)" || { echo "FIXTURE BROKEN: world w10 not built" >&2; exit 2; }
+  { mkdir -p "$W10/scripts/ai-dlc" "$W10/.claude/skills/ai-dlc" "$W10/.claude/hooks" "$W10/docs/retro/s298" \
+    && cp "$_SD/validate-artifact-paths.sh" "$_SD/migrate-artifact-paths.sh" "$_SD/artifact-path-config.sh" "$W10/scripts/ai-dlc/" \
+    && cp "$_GD/artifact-path-grammar.md" "$_GD/layer-contract.yaml" "$W10/.claude/skills/ai-dlc/" \
+    && cp "$PRR" "$W10/.claude/hooks/ai-dlc-prepush-refusal.sh" \
+    && printf '_bmad-output/.handoff-in-progress\n_bmad-output/pipeline-paused.flag\n' > "$W10/.gitignore" \
+    && echo kept > "$W10/docs/retro/s298/retro.md" && world_commit "$W10" install >/dev/null; } \
+    || { echo "FIXTURE BROKEN: W10 not seeded" >&2; exit 2; }
+  W10B="$(head_of "$W10")"
+  w10() { cp -R "$W10" "$WORK/w10-$1" || { echo "FIXTURE BROKEN: W10 copy w10-$1 failed" >&2; exit 2; }; }
+  w10_seal() { # <dir>: commit the seed, set the entry marker, record BLOCKED for the new HEAD; the tree reads clean
+    { world_commit "$1" seed >/dev/null && marker "$1" \
+      && printf '1764900000 GREEN %s\n1764900100 BLOCKED %s\n' "$W10B" "$(head_of "$1")" > "$1/.git/ai-dlc-prepush-refusals" \
+      && [ -z "$(world_git -C "$1" status --porcelain)" ]; } || { echo "FIXTURE BROKEN: $1 not sealed clean" >&2; exit 2; }
+  }
+  RLOG=.git/ai-dlc-handoff-remedy.log; RMK=.git/ai-dlc-handoff-remedy
+  moved() { [ -f "$1/docs/retro/s299/retro.md" ] && [ ! -e "$1/docs/retro/sprint-299.md" ]; }
+  unmoved() { [ -f "$1/docs/retro/sprint-299.md" ] && [ ! -e "$1/docs/retro/s299" ]; }
+  # (a) one sprint-tokened basename: the validator blocks 1, the migrator plans 1.
+  w10 a; echo r > "$WORK/w10-a/docs/retro/sprint-299.md"; w10_seal "$WORK/w10-a"
+  # (b) the near-miss: a BLOCKED record over a tree the validator passes.
+  w10 b; mkdir -p "$WORK/w10-b/docs/retro/s300"; echo r > "$WORK/w10-b/docs/retro/s300/retro.md"; w10_seal "$WORK/w10-b"
+  # (c) the tokened basename over a dirty tree (an untracked file).
+  w10 c; echo r > "$WORK/w10-c/docs/retro/sprint-299.md"; w10_seal "$WORK/w10-c"; echo x > "$WORK/w10-c/dirty.txt"
+  # (d) planned != blocking: a legacy story whose sprint the migrator recovers from its header, which the validator
+  #     scores STORY-NO-SPRINT (not blocking), beside the tokened basename: 2 planned against 1 blocking.
+  w10 d; echo r > "$WORK/w10-d/docs/retro/sprint-299.md"; mkdir -p "$WORK/w10-d/_bmad-output/implementation-artifacts/stories"
+  printf '# Story\n\n**Sprint:** 7\n' > "$WORK/w10-d/_bmad-output/implementation-artifacts/stories/story-alpha.md"; w10_seal "$WORK/w10-d"
+  # (e) a remedy marker naming HEAD over a half-applied tree: a staged rename into s299/ beside a Stop-guard row
+  #     appended to the tracked pipeline root; the log is W10a's, copied after W10a ran (the real dry run's listing).
+  # (h) the same half-apply beside a stray untracked file outside the pipeline root.
+  for _x in e h; do
+    w10 "$_x"; echo r > "$WORK/w10-$_x/docs/retro/sprint-299.md"; w10_seal "$WORK/w10-$_x"
+    { mkdir -p "$WORK/w10-$_x/docs/retro/s299" && world_git -C "$WORK/w10-$_x" mv docs/retro/sprint-299.md docs/retro/s299/retro.md \
+      && echo 'stop-guard row' >> "$WORK/w10-$_x/_bmad-output/pipeline-snapshot.md" \
+      && head_of "$WORK/w10-$_x" > "$WORK/w10-$_x/$RMK"; } || { echo "FIXTURE BROKEN: W10$_x half-apply not seeded" >&2; exit 2; }
+  done
+  echo x > "$WORK/w10-h/stray.md"; W10E_S="$(cat "$WORK/w10-e/$RMK")"
+  # (f) an --apply that fails after one move, unforeseen by the plan: `foo-s5/bar.md -> s5/foo/bar.md` creates the
+  #     directory `s5/foo`, the destination of the later `foo/s5 -> s5/foo` (ls-files order).
+  w10 f; mkdir -p "$WORK/w10-f/docs/retro/foo-s5" "$WORK/w10-f/docs/retro/foo"
+  echo bar > "$WORK/w10-f/docs/retro/foo-s5/bar.md"; echo five > "$WORK/w10-f/docs/retro/foo/s5"; w10_seal "$WORK/w10-f"
+  # (g) W10a's world with one row appended to the tracked pipeline root, as the Stop guard appends before the push.
+  w10 g; echo r > "$WORK/w10-g/docs/retro/sprint-299.md"; w10_seal "$WORK/w10-g"; W10G_S="$(head_of "$WORK/w10-g")"
+  echo 'stop-guard row' >> "$WORK/w10-g/_bmad-output/pipeline-snapshot.md"
+  # (i) W10d's world (2 planned against 1 blocking) with the same appended row: committed first, then declined.
+  w10 i; echo r > "$WORK/w10-i/docs/retro/sprint-299.md"; mkdir -p "$WORK/w10-i/_bmad-output/implementation-artifacts/stories"
+  printf '# Story\n\n**Sprint:** 7\n' > "$WORK/w10-i/_bmad-output/implementation-artifacts/stories/story-alpha.md"; w10_seal "$WORK/w10-i"
+  W10I_S="$(head_of "$WORK/w10-i")"; echo 'stop-guard row' >> "$WORK/w10-i/_bmad-output/pipeline-snapshot.md"
+  # (j) W10i's state with the pipeline-root commit made and the marker naming the recorded sha: a blocked stopped
+  #     between that commit and the reset back.
+  cp -R "$WORK/w10-i" "$WORK/w10-j" && W10J_S="$W10I_S" \
+    && world_git -C "$WORK/w10-j" add -A -- _bmad-output && world_git -C "$WORK/w10-j" commit -q -m 'handoff: in-flight work and finalized snapshot' \
+    && printf '%s\n' "$W10J_S" > "$WORK/w10-j/$RMK" && [ "$(world_git -C "$WORK/w10-j" rev-parse HEAD~1)" = "$W10J_S" ] \
+    && [ -z "$(world_git -C "$WORK/w10-j" status --porcelain)" ] || { echo "FIXTURE BROKEN: W10j not seeded" >&2; exit 2; }
+
+  # W10a: remedy applied -> the file moved and staged, no pause flag, exit 1 naming commit and one more push.
+  hr "$WORK/w10-a" blocked
+  if [ "$RC" = 1 ] && moved "$WORK/w10-a" && grep -q '^R[0-9]*.docs/retro/sprint-299\.md.docs/retro/s299/retro\.md$' <<<"$(world_git -C "$WORK/w10-a" diff --cached -M --name-status)" \
+     && grep -qF 'Next: bash scripts/ai-dlc/handoff-run.sh commit, then push once more: git push -u origin HEAD' "$T/hr.err" \
+     && grep -qF 'run handoff-run.sh blocked again' "$T/hr.err" && grep -qF 'validate-artifact-paths.sh (after the apply): exit 0: VERDICT: PASS' "$T/hr.out" \
+     && [ ! -e "$WORK/w10-a/_bmad-output/pipeline-paused.flag" ] && [ ! -e "$WORK/w10-a/$RMK" ] && [ -f "$WORK/w10-a/$RLOG" ] \
+     && [ -f "$WORK/w10-a/_bmad-output/.handoff-in-progress" ] && [ ! -e "$WORK/w10-a/_bmad-output/.driver/handoff" ]; then
+    ok "W10a: blocked over the artifact-path gate's refusal applies its remedy: the file is moved and staged, no pause flag, no remedy marker, exit 1 naming commit and one more push"
+  else bad "W10a: remedy over one tokened basename (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-a")"; fi
+
+  # W10b: the validator passes -> today's pause, byte for byte (W7b's stdout), and the migrator never started.
+  hr "$WORK/w10-b" blocked
+  if [ "$RC" = 0 ] && cmp -s "$T/hr.out" "$T/cli-blocked.ip.out" && [ -f "$WORK/w10-b/_bmad-output/pipeline-paused.flag" ] \
+     && grep -qx '== validate-artifact-paths.sh' "$WORK/w10-b/$RLOG" && ! grep -q '^== migrate' "$WORK/w10-b/$RLOG"; then
+    ok "W10b: blocked over a BLOCKED record with the artifact-path validator passing pauses exactly as today, and starts no migrator"
+  else bad "W10b: validator passing (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-b") / log: $(cat "$WORK/w10-b/$RLOG" 2>&1 | grep '^==')"; fi
+
+  # W10c: a dirty tree -> the pause, nothing moved, no leg started.
+  hr "$WORK/w10-c" blocked
+  if [ "$RC" = 0 ] && grep -qF 'blocked: pause flag set' "$T/hr.out" && [ -f "$WORK/w10-c/_bmad-output/pipeline-paused.flag" ] \
+     && unmoved "$WORK/w10-c" && [ -f "$WORK/w10-c/dirty.txt" ] && [ ! -e "$WORK/w10-c/$RLOG" ]; then
+    ok "W10c: blocked over a dirty tree pauses as today, moves nothing and starts no leg"
+  else bad "W10c: dirty tree (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-c")"; fi
+
+  # W10d: 2 planned against 1 blocking -> the pause, nothing moved, no apply.
+  hr "$WORK/w10-d" blocked
+  if [ "$RC" = 0 ] && grep -qF 'blocked: pause flag set' "$T/hr.out" && [ -f "$WORK/w10-d/_bmad-output/pipeline-paused.flag" ] \
+     && unmoved "$WORK/w10-d" && [ -f "$WORK/w10-d/_bmad-output/implementation-artifacts/stories/story-alpha.md" ] \
+     && grep -q '^  moves planned: *2$' "$WORK/w10-d/$RLOG" && grep -q '^VERDICT: FAIL .* 1 blocking, ' "$WORK/w10-d/$RLOG" \
+     && ! grep -q '^== migrate-artifact-paths.sh --apply' "$WORK/w10-d/$RLOG"; then
+    ok "W10d: blocked where the migrator plans 2 against the validator's 1 blocking pauses as today and applies nothing"
+  else bad "W10d: planned != blocking (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-d")"; fi
+
+  cp "$WORK/w10-a/$RLOG" "$WORK/w10-e/$RLOG" && cp "$WORK/w10-a/$RLOG" "$WORK/w10-h/$RLOG" \
+    && grep -qx '    docs/retro/sprint-299.md' "$WORK/w10-e/$RLOG" || { echo "FIXTURE BROKEN: W10a's log lists no planned move" >&2; exit 2; }
+
+  # W10e: the marker names HEAD over a half-applied tree -> only the logged move restored (the Stop-guard row and the
+  # ignored entry marker survive), the row committed first, then the remedy decided afresh and applied as W10a.
+  hr "$WORK/w10-e" blocked
+  if grep -qF "names $W10E_S (an earlier blocked stopped mid-remedy): the moves its dry run listed were restored to HEAD; nothing else was touched." "$T/hr.out" \
+     && [ "$RC" = 1 ] && moved "$WORK/w10-e" && [ ! -e "$WORK/w10-e/$RMK" ] && [ -f "$WORK/w10-e/_bmad-output/.handoff-in-progress" ] \
+     && grep -qx 'stop-guard row' <<<"$(world_git -C "$WORK/w10-e" show HEAD:_bmad-output/pipeline-snapshot.md)" \
+     && [ ! -e "$WORK/w10-e/_bmad-output/pipeline-paused.flag" ] && grep -qF 'Next: bash scripts/ai-dlc/handoff-run.sh commit' "$T/hr.err"; then
+    ok "W10e: a remedy marker for HEAD over a half-applied tree restores only the logged move (the pipeline-root row and the ignored entry marker survive), then the remedy is decided afresh and applied"
+  else bad "W10e: marker over a half-applied tree (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-e")"; fi
+
+  # W10h: the same marker beside a stray path outside the pipeline root -> nothing restored, the marker stays, the pause.
+  hr "$WORK/w10-h" blocked
+  if [ "$RC" = 0 ] && grep -qF 'nothing was restored and the marker stays' "$T/hr.out" && grep -qx '?? stray.md' "$T/hr.out" \
+     && [ -f "$WORK/w10-h/$RMK" ] && [ -f "$WORK/w10-h/docs/retro/s299/retro.md" ] && [ -f "$WORK/w10-h/stray.md" ] \
+     && grep -qx 'stop-guard row' "$WORK/w10-h/_bmad-output/pipeline-snapshot.md" && [ -f "$WORK/w10-h/_bmad-output/pipeline-paused.flag" ]; then
+    ok "W10h: a remedy marker for HEAD beside a stray path outside the pipeline root restores nothing, keeps the marker and pauses"
+  else bad "W10h: marker beside a stray path (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-h")"; fi
+
+  # W10f: --apply fails after one move -> the tree restored to HEAD, the ignored entry marker kept, the remedy marker
+  # gone, the pause.
+  hr "$WORK/w10-f" blocked
+  if [ "$RC" = 0 ] && grep -qF 'remedy failed at migrate-artifact-paths.sh --apply; the tree was restored to HEAD' "$T/hr.out" \
+     && grep -qF 'migrate-artifact-paths.sh --apply: exit 1' "$T/hr.out" && [ -z "$(world_git -C "$WORK/w10-f" status --porcelain --untracked-files=all)" ] \
+     && [ -f "$WORK/w10-f/docs/retro/foo/s5" ] && [ ! -e "$WORK/w10-f/docs/retro/s5" ] && [ -f "$WORK/w10-f/_bmad-output/.handoff-in-progress" ] \
+     && [ ! -e "$WORK/w10-f/$RMK" ] && [ -f "$WORK/w10-f/_bmad-output/pipeline-paused.flag" ] && grep -q '^  moves planned: *2$' "$WORK/w10-f/$RLOG"; then
+    ok "W10f: an --apply that fails after one move restores the tree to HEAD, keeps the ignored entry marker, removes the remedy marker and pauses"
+  else bad "W10f: failed apply (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-f") / $(world_git -C "$WORK/w10-f" status --porcelain --untracked-files=all)"; fi
+
+  # W10g: a dirty pipeline root alone -> committed first under commit's subject, then the remedy applies as W10a.
+  hr "$WORK/w10-g" blocked
+  if [ "$RC" = 1 ] && moved "$WORK/w10-g" && grep -qF 'committed the pipeline root' "$T/hr.out" \
+     && [ "$(world_git -C "$WORK/w10-g" rev-parse HEAD~1)" = "$W10G_S" ] \
+     && [ "$(world_git -C "$WORK/w10-g" log -1 --format=%s)" = 'handoff: in-flight work and finalized snapshot' ] \
+     && grep -qx 'stop-guard row' <<<"$(world_git -C "$WORK/w10-g" show HEAD:_bmad-output/pipeline-snapshot.md)" \
+     && [ ! -e "$WORK/w10-g/$RMK" ] && [ ! -e "$WORK/w10-g/_bmad-output/pipeline-paused.flag" ] \
+     && grep -qF 'Next: bash scripts/ai-dlc/handoff-run.sh commit' "$T/hr.err"; then
+    ok "W10g: a BLOCKED push over a dirty pipeline root commits that root first, then applies the remedy"
+  else bad "W10g: dirty pipeline root (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-g")"; fi
+
+  # W10i: the pipeline root committed first, then 2 planned against 1 blocking -> HEAD back at the recorded sha, the
+  # appended row back in the working tree unstaged, the pause.
+  hr "$WORK/w10-i" blocked
+  if [ "$RC" = 0 ] && grep -qF 'committed the pipeline root' "$T/hr.out" && grep -qF "HEAD is back at $W10I_S, the sha the refusal record names" "$T/hr.out" \
+     && [ "$(head_of "$WORK/w10-i")" = "$W10I_S" ] && [ "$(world_git -C "$WORK/w10-i" status --porcelain --untracked-files=all)" = ' M _bmad-output/pipeline-snapshot.md' ] \
+     && grep -qx 'stop-guard row' "$WORK/w10-i/_bmad-output/pipeline-snapshot.md" && unmoved "$WORK/w10-i" \
+     && grep -q '^  moves planned: *2$' "$WORK/w10-i/$RLOG" && [ ! -e "$WORK/w10-i/$RMK" ] && [ -f "$WORK/w10-i/_bmad-output/pipeline-paused.flag" ]; then
+    ok "W10i: a remedy declined after the pipeline-root commit returns HEAD to the recorded sha, leaves the root's changes unstaged, and pauses"
+  else bad "W10i: declined after the pre-commit (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-i") / HEAD $(head_of "$WORK/w10-i") vs $W10I_S / $(world_git -C "$WORK/w10-i" status --porcelain --untracked-files=all)"; fi
+
+  # W10j: the marker found one pipeline-root commit past its sha -> HEAD back at the recorded sha with the row unstaged,
+  # the record read again (BLOCKED), then decided afresh: committed again, declined, back again, the pause.
+  hr "$WORK/w10-j" blocked
+  if [ "$RC" = 0 ] && grep -qF "HEAD is back at $W10J_S, the sha the refusal record names, with the pipeline root's changes unstaged" "$T/hr.out" \
+     && [ "$(head_of "$WORK/w10-j")" = "$W10J_S" ] && [ "$(world_git -C "$WORK/w10-j" status --porcelain --untracked-files=all)" = ' M _bmad-output/pipeline-snapshot.md' ] \
+     && grep -qx 'stop-guard row' "$WORK/w10-j/_bmad-output/pipeline-snapshot.md" && unmoved "$WORK/w10-j" \
+     && grep -q '^  moves planned: *2$' "$WORK/w10-j/$RLOG" && [ ! -e "$WORK/w10-j/$RMK" ] && [ -f "$WORK/w10-j/_bmad-output/pipeline-paused.flag" ]; then
+    ok "W10j: a remedy marker one pipeline-root commit past its sha returns HEAD to it with the row unstaged, then decides afresh and pauses"
+  else bad "W10j: marker past a pipeline-root commit (rc=$RC): $(cat "$T/hr.out" "$T/hr.err") / $(state "$WORK/w10-j") / HEAD $(head_of "$WORK/w10-j") vs $W10J_S / $(world_git -C "$WORK/w10-j" status --porcelain --untracked-files=all)"; fi
+elif fx_dist_layout "$HERE"; then
+  bad "W10: validate-artifact-paths.sh, migrate-artifact-paths.sh, artifact-path-config.sh beside $HR, or artifact-path-grammar.md and layer-contract.yaml, are absent in the distribution layout"
+else
+  echo "SKIP: W10: the artifact-path validator, migrator, config reader, grammar or layer-contract.yaml is not installed; the remedy worlds did not run"
+fi
 
 # --- W8 and W9: finish on a dirty tree whose push arm is met, copies of W0 (clean, pushed, untouched by bogus) ----
 # W8 pushed but dirty; W9 the same with no remote. Each must refuse on the commit arm and touch nothing, or the

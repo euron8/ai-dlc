@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # standing-rulings.sh -- reader and checker for the operator standing-rulings record.
 #
-#   standing-rulings.sh lookup <header>      print the ACTIVE, SOURCED row whose `match:` equals <header>
-#                                            exactly; exit 0 found, 1 none, 2 record malformed
+#   standing-rulings.sh lookup <header>      print the ACTIVE, SOURCED, UNEXPIRED row whose `match:` equals
+#                                            <header> exactly; exit 0 found, 1 none, 2 record malformed or
+#                                            the current sprint unresolvable. A row is unexpired only when
+#                                            its optional `expires: S<n>` names the current sprint or later
+#                                            (`sprint-status.sh sprint-id`, derived once, only after an
+#                                            active row matched); a row with no `expires:` is never found.
 #   standing-rulings.sh check [record [hist]]  every row conforms to the grammar, ids are unique, no
 #                                            `match:` is a header a program reads back, and every
 #                                            `source:` resolves to a hook-written answers-history entry
@@ -70,6 +74,7 @@ G_CLS="$(jq -r '.proposal_marker.classes[]' "$SCHEMA")"
 G_CLS_OUT="$(jq -r '.proposal_marker.outside_classes[]' "$SCHEMA")"
 G_HEADING="$(jq -r '.row_heading_pattern' "$SCHEMA")"
 G_FIELDS="$(jq -r '.fields | keys_unsorted | join(" ")' "$SCHEMA")"
+G_OPT="$(jq -r '.optional_fields // {} | keys_unsorted | join(" ")' "$SCHEMA")"
 G_FORBID="$(jq -r '.forbidden_matches[] | "\(.name)\t\(.pattern)"' "$SCHEMA")"
 
 sha256_of() {
@@ -157,13 +162,13 @@ add_finding() { FINDINGS="${FINDINGS}${1}: ${2}"$'\n'; }
 # value_ok <field> <value> -> 0 when it conforms to the grammar
 value_ok() {
   local f="$1" v="$2" pat vals
-  pat="$(jq -r --arg f "$f" '.fields[$f].pattern // empty' "$SCHEMA")"
+  pat="$(jq -r --arg f "$f" '(.fields[$f] // .optional_fields[$f]).pattern // empty' "$SCHEMA")"
   if [ -n "$pat" ]; then
     [[ $v =~ $pat ]] && return 0
-    pat="$(jq -r --arg f "$f" '.fields[$f].alt_pattern // empty' "$SCHEMA")"
+    pat="$(jq -r --arg f "$f" '(.fields[$f] // .optional_fields[$f]).alt_pattern // empty' "$SCHEMA")"
     [ -n "$pat" ] && [[ $v =~ $pat ]]; return $?
   fi
-  vals="$(jq -r --arg f "$f" '.fields[$f].values // [] | .[]' "$SCHEMA")"
+  vals="$(jq -r --arg f "$f" '(.fields[$f] // .optional_fields[$f]).values // [] | .[]' "$SCHEMA")"
   [ -n "$vals" ] || return 1
   case $'\n'"$vals"$'\n' in *$'\n'"$v"$'\n'*) return 0 ;; esac
   return 1
@@ -178,6 +183,13 @@ finalize_row() {
     eval "v=\${F_$f-}"
     eval "n=\${N_$f:-0}"
     if [ "$n" -eq 0 ]; then add_finding "$cur_id" "field '$f' is missing"; continue; fi
+    if [ "$n" -gt 1 ]; then add_finding "$cur_id" "field '$f' appears $n times"; continue; fi
+    value_ok "$f" "$v" || add_finding "$cur_id" "field '$f' does not conform to the grammar"
+  done
+  for f in $G_OPT; do
+    eval "v=\${F_$f-}"
+    eval "n=\${N_$f:-0}"
+    [ "$n" -eq 0 ] && continue
     if [ "$n" -gt 1 ]; then add_finding "$cur_id" "field '$f' appears $n times"; continue; fi
     value_ok "$f" "$v" || add_finding "$cur_id" "field '$f' does not conform to the grammar"
   done
@@ -226,14 +238,34 @@ finalize_row() {
     fi
   fi
   if [ "$FINDINGS" = "$before" ] && [ -n "$LOOKUP_KEY" ] && [ -z "$LOOKUP_OUT" ] \
-     && [ "${F_status-}" = active ] && [ "${F_match-}" = "$LOOKUP_KEY" ]; then
-    LOOKUP_OUT="### ${cur_id}"$'\n'"- match: ${F_match}"$'\n'"- ruling: ${F_ruling}"$'\n'"- source: ${F_source}"$'\n'"- scope: ${F_scope}"$'\n'"- status: ${F_status}"
+     && [ "${F_status-}" = active ] && [ "${F_match-}" = "$LOOKUP_KEY" ] && row_unexpired; then
+    LOOKUP_OUT="### ${cur_id}"$'\n'"- match: ${F_match}"$'\n'"- ruling: ${F_ruling}"$'\n'"- source: ${F_source}"$'\n'"- scope: ${F_scope}"$'\n'"- status: ${F_status}"$'\n'"- expires: ${F_expires}"
   fi
+}
+
+# row_unexpired -> 0 when the row's `expires: S<n>` names the current sprint or a later one. A row with no
+# `expires:` is expired. The current sprint is derived once, here, only for a matched active row; a
+# non-zero exit or a non-numeric answer sets SPRINT_ERR, and lookup then exits 2.
+CUR_SPRINT=""
+SPRINT_ERR=""
+row_unexpired() {
+  local n="${F_expires-}" out
+  [ -n "$n" ] || return 1
+  n="${n#S}"
+  if [ -z "$CUR_SPRINT" ] && [ -z "$SPRINT_ERR" ]; then
+    if out="$(bash "$SELF_DIR/sprint-status.sh" sprint-id --root "$ROOT")" && [[ $out =~ ^[0-9]+$ ]]; then
+      CUR_SPRINT="$out"
+    else
+      SPRINT_ERR=1
+    fi
+  fi
+  [ -z "$SPRINT_ERR" ] || return 1
+  [ "$n" -ge "$CUR_SPRINT" ]
 }
 
 reset_row() {
   local f
-  for f in $G_FIELDS; do eval "F_$f=''; N_$f=0"; done
+  for f in $G_FIELDS $G_OPT; do eval "F_$f=''; N_$f=0"; done
   last_field=""
 }
 
@@ -258,7 +290,7 @@ scan() {
     [ -n "$cur_id" ] || continue
     if [[ $line =~ $fre ]]; then
       f="${BASH_REMATCH[1]}"; v="${BASH_REMATCH[2]}"
-      case " $G_FIELDS " in
+      case " $G_FIELDS $G_OPT " in
         *" $f "*) eval "F_$f=\$v; N_$f=\$((N_$f + 1))"; last_field="$f" ;;
         *) add_finding "$cur_id" "unknown field '$f'"; last_field="" ;;
       esac
@@ -279,6 +311,9 @@ case "$cmd" in
     [ -n "$ROOT" ] || exit 1
     scan "$ROOT/$G_RECORD" "$ROOT/$G_HIST"
     if [ -n "$FINDINGS" ]; then printf '%s' "$FINDINGS" >&2; exit 2; fi
+    if [ -z "$LOOKUP_OUT" ] && [ -n "$SPRINT_ERR" ]; then
+      echo "standing-rulings: lookup cannot resolve the current sprint (sprint-status.sh sprint-id failed), so a row's expires: cannot be judged" >&2; exit 2
+    fi
     [ -n "$LOOKUP_OUT" ] || exit 1
     printf '%s\n' "$LOOKUP_OUT"; exit 0 ;;
   check)

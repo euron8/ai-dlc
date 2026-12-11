@@ -52812,3 +52812,271 @@ Provenance: batch 284 (lead ai-dlc-02), release STEER, owner ai-dlc-5f; premise 
 verify: manual
 
 
+## BL-1311 — a recorded smoke-test deferral releases a red smoke run in every later sprint, with no lifetime and no supersession
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from the consumer's pending-change ledger entry PC-S325-STANDING-DEFERRAL-NO-EXPIRY; built in the same batch. Owner: `core/skills/ai-dlc/steps/deploy-validate.md` §3, `core/skills/ai-dlc/escalations.md`.
+
+Goal: an operator's `approved-deferral` of a failing smoke test releases that test's red run for a bounded number of sprints, and a newer operator ruling on the same test supersedes it; the other recorded operator deferrals and standing rulings get a lifetime too. One done condition: deploy-validate.md §3 item 2 releases a failing id only on the newest terminal entry naming it that lists it in an unexpired `Deferred through:` field, item 6 writes that field, the fixture pins both, and each form named in item 5 carries a lifetime.
+
+Defect: §3 item 2 released item 6 on "a prior escalation entry, from any sprint" with a terminal status, an `Operator authorization:` line and the failing id (`steps/deploy-validate.md:300-303` at `7ac61c2ff`). It had no age bound and no supersession: a deferral the operator recorded once released the same red test in every later sprint, and an older entry released an id even when a newer entry recorded `do-now` for it.
+
+Evidence (graph, read-only): the S319 entry (`docs/escalations/pending-archive.md:19807-19816`) is RESOLVED with `Operator authorization: 2026-10-22T22:12:31Z | "Approved-deferral"`, no expiry and no sprint scope. S320 filed its own HARD_BLOCK on the same two pool-pnl ids (`pending-archive.md:~19995-20002`), recorded `do-now` (2026-10-29T17:39:52Z), and its third smoke run went green (`s320/gate-log-archive.md:814`); S321-S324 smoke read Overall PASS. In S325 `test_pool_pnl_summary_apr_guard_ratio_skip_reconciliation` failed again; S325's HARD_BLOCK `S325-DV-SMOKE-RED-15-PERSISTENT` (`pending-archive.md:21044`) covers 14 ids and at `:21054` releases the 15th on the S319 entry, and the checkpoint (`s325/production-validation-checkpoint.md:96`) cites it as a "Standing-ruling release". The newer S320 `do-now` was not weighed, and the operator was not re-asked.
+
+Ledger claims that did not reproduce: the assertion was never switched off (the test body is byte-identical between graph HEAD and `1da426ef9`, with no skip marker); S320-S324 did not rely on the S319 entry; the ledger's control `grep -c -i 'expires after' pending.md` reads 25, not 2; the 25 belong to gate-check suppression entries, and none is an `approved-deferral`.
+
+Not the site: `core/scripts/validate-suppression-lifetime.sh` covers only `SUPPRESSED` gate-check entries keyed on (catalog, check), and its malformed-attempt arm fails any non-`SUPPRESSED` entry carrying `**Suppresses:**` or `**Expires after:**`, so the new field reuses neither label and that script is not extended.
+
+Scope: every form by which a recorded operator deferral or standing ruling releases work in a later sprint without a re-ask: the smoke-release deferral (items 1-4), and the approved-deferral of locked requirements, the approved-deferral of retro checks 2-5 and the operator standing-ruling SR rows (item 5).
+
+Work list:
+
+1. Item 6: on an `approved-deferral` the lead writes `**Deferred through:** S<n> | <id>[, <id>...]`, n from a second `AskUserQuestion` question in the same call (options `Deferred through S<N>` to `Deferred through S<N+3>`), and the entry's first `Operator authorization:` line quotes both answers whole, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`).
+2. Item 2: a prior entry releases a failing id only when it is the newest terminal entry naming the id, by `Operator authorization:` stamp, and lists the id in a `Deferred through:` field with the current sprint at most n and n at most its header sprint plus 3; an older entry is superseded, a newer one without the field supersedes and releases nothing, and the fallback list gains those cells.
+3. `escalations.md` defines the field in its own paragraph, distinct from a suppression's `**Expires after:**`.
+4. Fixture pins in `core/fixtures/deploy-validate-smoke-classification`.
+5. A lifetime for the remaining forms: the approved-deferral of locked requirements (deploy-validate.md's locked-requirement checkpoint and retro.md's locked-requirement deferral), the approved-deferral of retro checks 2-5, and the operator standing-ruling SR rows (`core/hooks/ai-dlc-standing-rulings.sh`, `core/schemas/operator-standing-rulings.json`).
+
+**PARTIAL (v0.1341.0).** (batch 284, release DEFERRAL, owner ai-dlc-56.) This release builds the smoke-release lifetime in `steps/deploy-validate.md` §3 items 2 and 6 and the `Deferred through:` field in `escalations.md`; items 1-4 are delivered. Item 5 is owed by a second BL-1311 release in batch 284, and the entry stays open until it lands: the approved-deferral of locked requirements (`core/skills/ai-dlc/steps/deploy-validate.md:837` "records the operator", `core/skills/ai-dlc/steps/retro.md:587` "operator disposition on record"), the approved-deferral of retro checks 2-5 (`core/skills/ai-dlc/steps/retro.md:1044` "explicit disposition on that entry"), and the operator standing-ruling SR rows (`core/hooks/ai-dlc-standing-rulings.sh`, `core/schemas/operator-standing-rulings.json`). This release does not discharge the consumer's pending-change ledger entry. What items 1-4 built: `steps/deploy-validate.md` §3 item 2 drops "from any sprint" and releases a failing id only on the newest terminal entry naming it (latest `YYYY-MM-DD[THH:MM[:SS]]` among its `Operator authorization:` lines; a same-date tie without times, or no stamp, is undecided and falls back) that lists the id in `Deferred through: S<n> | <id>...`, with the current sprint at most n and n at most the entry's header sprint plus 3; an older entry is superseded, a newer one without the field (a `do-now`, a `descope`, an entry that only cites a release) supersedes and releases nothing, and the fallback list gains a sentence of its own for those cells. Item 6 asks the through-sprint as a second `AskUserQuestion` question whose options are `Deferred through S<N>` to `Deferred through S<N+3>` and whose text carries `UNBADGED:`, and on an `approved-deferral` the lead writes the field, and the entry's first `Operator authorization:` line quotes both answers whole, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"`; a quote of the through-sprint answer alone would pass `validate-escalation-resolution.sh` even on a `do-now`, because it reads only the first authorization line's first quote and matches it as a substring of the joined answers. Item 6's N is the current sprint, which the entry's header names as `S<N>`, so it is item 2's header-sprint bound. The option labels carry the words `Deferred through` because a bare `S<n>` answer is below `validate-escalation-resolution.sh`'s 12-character quote floor. `escalations.md` defines the field in its own paragraph, before the `SUPPRESSED` section. The fixture replaces the STANDING-RULING-PRIOR pin, adds pins NEWEST, DEFERONLY, EXPIRY, HDRBOUND, SUPERSEDE, NEWERSUP, CITEONLY, STAMP and FB-DEFER on item 2, and ITEM6-DEFERRED and ITEM6-ASK through a new `item6()` extractor that starts no process. Every entry written before this release carries no `Deferred through:` field and so releases nothing: item 6 re-asks.
+
+**LANDED (v0.1341.0).** (batch 284, release DEFERRAL2.) The second release carries PC-S325-STANDING-DEFERRAL-NO-EXPIRY's direction, "every approved-deferral or standing ruling carries an expiry sprint and is re-asked when it expires", past the smoke form the Scope line above names. (a1) Locked-requirement `approved-deferral`: `steps/deploy-validate.md` §5 and `steps/retro.md` §4a each gain a paragraph of their own in which the lead asks the last sprint the deferral covers as §3 item 6 asks it and writes `**Deferred through:** S<n> | <CO-id>[, <CO-id>...]` naming every `CO-` item the deferral parks; a deferral parking none writes `S<N>`, its header sprint, with no ids. `steps/carry-over-evaluation.md` §4 gains the reader paragraph: every OPEN `CO-` item named in that field, or parked by an earlier locked-requirement `approved-deferral` with no field, whose newest terminal entry (§3 item 2's rule, cited) carries no field or an n below the current sprint, owes a fresh Tier 1 `HARD_BLOCK` and an `AskUserQuestion`; the lead never re-decides it, and on a renewed `approved-deferral` writes the field on that entry as §5 does, so the item is not re-asked until the new n passes. A locked-requirement deferral with no field counts as expired. `escalations.md`'s field paragraph covers both forms by citation of their owning sections (writers: deploy-validate.md §5, retro.md §4a, carry-over-evaluation.md §4). (a2) Retro checks 2-5: a new paragraph after the "unclearable check" paragraph (byte-identical) says a recorded disposition unblocks only the Step 6 commit of the sprint its entry's header names, and a red run of the check in a later sprint re-asks; no field. (b) Standing-ruling SR rows: `operator-standing-rulings.json` gains `optional_fields.expires` (`^S[0-9]+$`), never a required `.fields` key, and `proposal_marker.expires_prefix` `; expires=S`; Rule 11 names both by citation. `standing-rulings.sh lookup` tests expiry per row inside the match: a matched active row with no `expires:` or with n below the current sprint is not found (exit 1); the current sprint is derived once, only after an active row matched, by `sprint-status.sh sprint-id --root <root>`, and a failure there makes lookup exit 2 (the hook fails open). No upper bound is checked: only a DP row's proposal sprint is derivable. No `check` marker join. Pins: `deploy-validate-smoke-classification` LOCKED-DEFER (two phrases); `process-rule-pins` coe-deferral-expiry, coe-deferral-nofield, coe-deferral-expired, coe-deferral-rewrite, retro-lr-deferred-through, retro-gate-expiry; `label-source-check` SREXPIRY drives the real reader in process in a seeded world (sprint 9): S9 found exit 0, S8 exit 1, no `expires:` exit 1. Consumer cost, measured read-only on graph (the contract adversary at `a4faa4755`, re-derived by the owner at `7d754bbee`): (a1) a scan of `docs/escalations/pending.md` and `pending-archive.md` for lines carrying `approved-deferral` or `approved deferral` (case-insensitive; 1 and 49 lines; control: `do-now` 28 lines in `pending-archive.md`) finds 10 entries naming an `LR-` id, of which 5 record an `approved-deferral` disposition on their `Status:` or `Operator authorization:` line: LR-S324-5 (graph `docs/escalations/pending.md` line 6730, parks no CO), LR-S318-7 (graph `docs/escalations/pending-archive.md` line 19505, parks five `CO-S317-*`), LR-S320-1 (same file, line 20020, parks `CO-S319-DV-REDEFER-PASSIVE-ORGANIC-EVENT-READS-...`), LR-S320-12 (same file, line 20033, its CO archived) and LR-S320-9 (same file, line 20059, parks `CO-S307-POOL-PNL-IL-VS-FEES-MISPRICING`); the other five are a descope, a `do-now` (two), a delivered check and an open HARD_BLOCK. Of the parked CO items, 7 have a live heading in `_bmad-output/planning-artifacts/carry-over-backlog.md` and 1 only in its archive (control token `NO-SUCH-CONTROL-TOKEN-ZZQ`: 0 in both). Those 7 are re-asked once at the first carry-over evaluation after the pull, then once per expiry. (a2) 1 retro-check approved-deferral (S315 check 5, graph `docs/escalations/pending-archive.md` line 19255), never reused, 0 re-asks. (b) the SR record `_bmad-output/operator-standing-rulings.md` is absent at graph HEAD, origin/main and main (`git cat-file -e <ref>:<path>`), `git log --all -- <path>` is empty, control `_bmad-output/operator-answers-history.md` present at all three refs with 275 commits; 0 rows, 0 re-asks today.
+
+Result: not an efficiency entry; no outcome line owed. Consumer cost: one extra item-6 re-ask per failing smoke id whose release rests on an entry without the field, and one per id per expiry after that.
+
+Step: deploy-validate
+
+Related: BL-868: zero tests depend on load; the fixture reads text pins only.
+
+Provenance: batch 284 (lead ai-dlc-02), release DEFERRAL, owner ai-dlc-56; from graph's ledger entry PC-S325-STANDING-DEFERRAL-NO-EXPIRY, measured read-only in this batch; id allocated by the lead.
+
+verify: manual
+
+## BL-1307 — deploy-validate records an operator waiver with the same GREEN verdict as a check that ran and passed
+
+**DEFECT.** Filed 2026-12-11 (batch 284, cluster DEPLOYVAL), from the consumer's filing PC-S325-AC-WAIVER-RECORDED-GREEN (graph, S325). Owner: `core/skills/ai-dlc/steps/deploy-validate.md`; carriers `core/scripts/sprint-status.sh` (the `close` refusal message) and `core/schemas/sprint-status.json`.
+
+Goal: a deferred acceptance criterion cleared by an operator ruling is recorded under its own verdict, never `GREEN`, and never counts as evidence a requirement was delivered. One done condition: `deploy-validate.md` §4b names `WAIVED-BY-RULING <escalation entry id>` as a verdict beside `GREEN`, says a waiver is never written as `GREEN`, lists it as a third clearing ground, and says a waived AC is never evidence for `delivered`; pins in `core/fixtures/process-rule-pins` hold the "never written as GREEN" clause.
+
+Defect: §4b names one clearing verdict, `GREEN` (`Discharged GREEN`), for a predicate that ran and passed. An operator waiver has no token of its own, so a consumer that honours one has to write it as `GREEN`. A reader of the record cannot tell evidence from an operator's decision, and the §5 Locked-Requirement Coverage can render the waived AC as `delivered`.
+
+Evidence (consumer filing, read from graph's `_bmad-output/implementation-artifacts/s325/gate-log-archive.md`, whose line numbers are one higher than the ledger's quoted `gate-log.md`): `:1608` reads `deferred_ac_discharge: 3.4 AC5 GREEN per operator ruling D-S325-28; evidence: docs/escalations/pending.md:7497 [S325-3-4-AC5-DEVIATION] RESOLVED`, with the operator's quoted authorization line; the AC's own read, `s325/903b-organic-window-read.md:3`, is `VERDICT: FAIL`. Control, same run: `:1582` is `3.1 AC1`, a predicate GREEN carrying its command and its literal output. Zero hits for `WAIVED-BY-RULING` in `core`, `scripts` and `docs/backlog.md` at `7ac61c2ff` (control, same invocation: `GREEN` has 6 hits in `deploy-validate.md`).
+
+Work list:
+
+1. §4b: the discharge row's closed verdict set gains `WAIVED-BY-RULING <escalation entry id>`: an operator ruling cleared the AC, or cleared or rewrote a conjunct of its predicate; the entry is RESOLVED or OVERRIDDEN and carries `**Operator authorization:**` naming the AC. It is never written as `GREEN`, which holds only when every conjunct of the original predicate ran and met its result. A rewritten conjunct is also recorded `old -> new` under the literal-correction rule. A lead ruling is never a waiver.
+2. §4b's clearing list gains item 3, "Waived by operator ruling" (remove the id); the "never delete an id on any other ground" and "clears only through item 1, item 2, or both" sentences name item 3. A FAIL left under a waiver owes §5's Red-gate dispositions slot, token `descope`. The HARD_BLOCK id is the waiver entry's when that entry is a Tier 1 HARD_BLOCK; otherwise the lead files a HARD_BLOCK citing the waiver's authorization line, disposition `descope`. The Red-gate dispositions line and the Locked-requirement coverage line quote the WAIVED-BY-RULING entry id beside the HARD_BLOCK id.
+3. §4b states that a WAIVED-BY-RULING AC is never evidence for `delivered`; its locked requirement takes the existing `descoped` / `partial` path with item 3's HARD_BLOCK id. No new coverage state, and the pinned `**Locked-requirement coverage.**` paragraph is not edited.
+4. The carriers cite §4b's clearing list instead of listing grounds: the `close` refusal message tail in `core/scripts/sprint-status.sh` and the description in `core/schemas/sprint-status.json`.
+5. `core/fixtures/process-rule-pins`: pins on the "never written as GREEN" clause, the `WAIVED-BY-RULING` verdict's definition, the "never evidence for `delivered`" sentence and clearing-list item 3.
+
+**LANDED (v0.1341.0).** (batch 284, cluster DEPLOYVAL.) Items 1-5 are delivered. Provenance: PC-S325-AC-WAIVER-RECORDED-GREEN.
+
+Failure caught: graph's s325 story 3.4 AC5 was recorded `GREEN` on an operator's "consider it passed" while its own read said `VERDICT: FAIL`; the record could not tell the waiver from a passing check.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: deploy-validate
+
+Related: BL-1308 (the same §4b paragraph and clearing list). BL-868: zero tests depend on load.
+
+Provenance: batch 284, consumer filing PC-S325-AC-WAIVER-RECORDED-GREEN; id allocated by the lead.
+
+verify: sh bash core/fixtures/process-rule-pins/run.sh >/dev/null 2>&1
+
+## BL-1308 — deploy-validate files a deferred check as FAIL when the event it waits on has not happened yet
+
+**DEFECT.** Filed 2026-12-11 (batch 284, cluster DEPLOYVAL), from the consumer's filing PC-S325-DEFERRED-DISCHARGE-BEFORE-PRECONDITION (graph, S325). Owner: `core/skills/ai-dlc/steps/deploy-validate.md`; carriers `core/scripts/sprint-status.sh` and `core/schemas/sprint-status.json`.
+
+Goal: a deferred acceptance check run before the event it names has happened is recorded as not yet due, never as a failure, and never clears an id. One done condition: `deploy-validate.md` §4b names `NOT-YET-DUE` with its row grammar, says a predicate run before its precondition is recorded `NOT-YET-DUE` and never `FAIL`, and says that verdict never clears an id; the §2 pre-roll arm never ends `NOT-YET-DUE`; `core/fixtures/process-rule-pins` holds both sentences.
+
+Defect: §4b defines no verdict for a predicate whose precondition (an operator action or other event the predicate itself names) has not yet happened. The only tokens it allows are `GREEN` and a failure, so a consumer that runs the predicate early writes `FAIL` for a check that was never due, and a later reader sees red rows for work that had not begun.
+
+Evidence (consumer filing, read from graph's `_bmad-output/implementation-artifacts/s325/gate-log-archive.md`; its line numbers are one higher than the ledger's quoted ones): story 1.2's seven `FAIL` rows are `:1547-1553`; the AC7 row `:1548` is `at=2026-12-07T02:15:25Z` and reads "no PUT has landed". The operator PUT is `sent_at 04:01:31Z`, in the row at `:1556`, whose AC7 read at `04:07:03Z` is `GREEN`. Story 3.4 AC6 at `:1594` improvised `NOT-DUE` ("was not run early"). Zero hits for `NOT-YET-DUE`, `NOT-DUE` and `WAIVED-BY-RULING` in `core`, `scripts` and `docs/backlog.md` at `7ac61c2ff` (control, same invocation: `GREEN` has 6 hits in `deploy-validate.md`).
+
+Work list:
+
+1. §4b gains one paragraph stating the discharge row grammar (`discharge: <story> <AC id> unit=<deployable unit> at=<UTC ISO-8601> epoch=<epoch> <command> -> <verbatim output, or path:line holding it> <VERDICT>`; rows are appended, never edited; while the id is owed the latest row for a story and AC governs) and one closed verdict set: `GREEN`, `FAIL`, `NOT-YET-DUE`, `WAIVED-BY-RULING` (the last is BL-1307's).
+2. `NOT-YET-DUE`: the precondition the predicate itself names has not happened at the read. The row quotes the predicate's words naming it and carries a read of the precondition's state taken at the same `at=`. A predicate run before its precondition is recorded `NOT-YET-DUE`, never `FAIL`. It never clears an id: before §5 presents, a later row for that AC is `GREEN`, `FAIL` or `WAIVED-BY-RULING`, or the AC goes through the carry-over path. `FAIL` means the predicate ran with its precondition met and missed its result.
+3. A later `GREEN` row that supersedes a `FAIL` names what changed between the two reads (the precondition event, a later roll, an `old -> new` correction, or the `WAIVED-BY-RULING` entry); one that names no change does not supersede it, and re-running the same predicate on the same deployed sha is not a change. A row written after the AC went through the carry-over path is recorded against the carry-over id.
+4. §2 pre-roll: a `pre_roll:` arm never ends `NOT-YET-DUE`; an arm whose precondition is unmet ends `held` (the roll waits) or `re-deferred <CO id>`. The resume table reads "verify every owed AC whose latest row is not `GREEN` or `WAIVED-BY-RULING`".
+5. `core/fixtures/process-rule-pins`: pins on "never FAIL" for `NOT-YET-DUE`, on "never clears an id", and on the pre-roll sentence.
+
+**LANDED (v0.1341.0).** (batch 284, cluster DEPLOYVAL.) Items 1-5 are delivered. Provenance: PC-S325-DEFERRED-DISCHARGE-BEFORE-PRECONDITION.
+
+Failure caught: graph's s325 story 1.2 ran its seven deferred checks at 02:15Z, before the operator PUT at 04:01:31Z, and recorded seven `FAIL` rows for checks that were not yet due; 3.4 AC6 had to invent `NOT-DUE`.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: deploy-validate
+
+Related: BL-1307 (the same §4b paragraph and clearing list). BL-868: zero tests depend on load.
+
+Provenance: batch 284, consumer filing PC-S325-DEFERRED-DISCHARGE-BEFORE-PRECONDITION; id allocated by the lead.
+
+verify: sh bash core/fixtures/process-rule-pins/run.sh >/dev/null 2>&1
+## BL-1304 — the retro's archive-backlog never moves a level-2 carry-over entry, and reports success when nothing moved
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-BACKLOG-ARCHIVE-H2-MISMATCH`. Owner: `core/scripts/retro-close.sh` (`archive_entries`, `archive-backlog`, `archive-escalations`), `core/skills/ai-dlc/steps/retro.md` step 4a.
+
+Goal: every carry-over entry the lead lists for archiving moves, whatever its heading level, and a listed id that moves nowhere fails the call. One done condition: a `## CO-` entry moves whole, its non-id subheadings with it and a following `### CO-` entry left in place, and an id that is neither live nor archived exits non-zero naming it.
+
+Defect (read on `7ac61c2ff`): `archive-backlog` calls `archive_entries` with a literal heading level 3 (`core/scripts/retro-close.sh:409`), so a `## CO-...` entry never matches; with nothing matched the call prints `no listed id matched a heading, nothing moved` and exits 0 (`:155`). The live-plus-moved checksum (`:149-154`) proves no line was lost, not that the boundary was right or that anything moved. Measured on a scratch copy of the reference consumer's live carry-over backlog (1824 lines): 136 `##` CO headings (113 `## CO-`, 23 `## [CO-`) and 203 `### CO-`; 6 places a `### CO-` heading directly follows a `## CO-` entry with no other heading between (one, `CO-S310-ADR-CLAUSE-TRACE-GATE-ENFORCEMENT`, under the same id); one non-CO `###` subheading (`### Ten members`) inside a `##` CO entry; one `##` section heading (`## ACTIVE — ...`) with a non-CO `###` under it.
+
+Work list:
+
+1. `archive-backlog` matches an id heading at level 2 or 3; an entry ends at the next heading at or above its own level, or at a `##`/`###` heading whose first token begins `CO-`.
+2. Every listed id is accounted for: moved, or already a heading in the archive (reads as already archived, exit 0); an id in neither refuses the call with exit 2, names it, and writes nothing. `archive-escalations` shares the function and keeps its level-2 boundary.
+3. Fixture arms for the level-2 move and the unmatched id.
+
+Step: retro
+
+Related: BL-1303 (0.1333.0, the retro push decision in the same script).
+
+Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; id allocated by the lead.
+
+**LANDED (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1-3 are delivered. `archive_entries` takes a minimum and maximum entry level and an id-heading prefix (`archive-backlog`: 2, 3, `CO-`; `archive-escalations`: 2, 2, every heading, which is the old `n <= 2` boundary); its header states the entry-end rule and the measurement behind it. Every listed id is accounted for, against the archive with the same tokenizer; an id found in neither file exits 2 with `ARCHIVE: HARD_BLOCK` naming it and writes nothing, and a re-run on archived ids exits 0 with `already archived`. `retro.md` step 4a states the contract in its own paragraph. Fixture: `core/fixtures/retro-branch-behind-main` part 5 arms (g) and (h), cells `p5-arc-move` and `p5-arc-unmatched`. Result: on scratch copies of the consumer's live backlog and escalations, the old and new scripts write byte-identical files for four `### CO-` ids and for two escalation ids; for three `##` ids the old script moved 3 lines (only the same-id `###` heading, orphaning its `##` parent) and the new one 18 lines, the three entries whole with `### Ten members`, the different-id `###` neighbour left live; a bogus id beside a live one exits 2 with both files unchanged.
+
+verify: manual
+
+## BL-1314 — the artifact-path migrator renames core state dotfiles in a conforming shard dir
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from consumer push candidate `PC-S326-MIGRATE-ARTIFACT-PATHS-RENAMES-CORE-STATE-DOTFILES`. OPEN. Owner: `core/scripts/migrate-artifact-paths.sh`.
+
+Goal: the migrator plans no move for a path whose components carry no sprint token outside the slot. One done condition: a tokenless `.manifest`, `.era`, `.before/` or `-.md` in a conforming `s<N>/` shard dir is not planned, while a tokened basename beside it still promotes, and a fixture arm covers both.
+
+Defect (read on `7ac61c2ff`): the component rebuild (`core/scripts/migrate-artifact-paths.sh:729-752`) strips and tidies EVERY component of a path that names a sprint, then tests the result with `is_nameless` (`:286-292`), which scores `.manifest`, `.era` and `.before` as a bare extension. A tokenless dot-named file is read as "the component was the sprint" and takes its container's name: `docs/reviews/s326/shards/<x>-p5/.manifest` plans `docs/reviews/s326/shards/<x>-p5.manifest`. The conformance validator (`validate-artifact-paths.sh`) calls that path conforming, and core readers read `.manifest` at its fixed path.
+
+Work list:
+
+1. Key the rebuild on the token: a component with no `_STRIP_RE` match is kept exactly as written; only a matched component is stripped, tidied and tested with `is_nameless`.
+2. Fixture arm in `core/fixtures/artifact-path-migration`: the four tokenless names in a conforming shard dir stay; `sprint-<N>.md` and `s<N>.manifest` beside them still promote.
+
+Step: n/a
+
+Related: BL-1315 (same script, same release).
+
+Provenance: batch 284, cluster MIGRATE (owner ai-dlc-d3); consumer evidence in graph's push-candidate ledger, read only.
+
+**LANDED (v0.1341.0).** Batch 284, cluster MIGRATE, hand A. Built: the rebuild loop's guard is token-keyed; a component with no `_STRIP_RE` match is kept as written, fork-free. Deliberate consequence: tokenless `-.md` components are no longer moved (the validator never flagged them). Probe: a tree with `docs/reviews/s326/shards/a-p5/.manifest` and `docs/retro/sprint-299.md` plans 2 moves on the base and 1 (the retro) with the fix; removing the guard brings the `.manifest` move back. Fixture: `core/fixtures/artifact-path-migration` seeds the conforming shard dir and the two tokened near-misses.
+
+verify: manual
+
+## BL-1315 — the migrator's dry run plans moves that --apply then refuses, and lists only 8 of them
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from consumer push candidate `PC-S326-MIGRATE-ARTIFACT-PATHS-DRY-RUN-PLANS-MOVES-APPLY-CANNOT-MAKE`. OPEN. Owner: `core/scripts/migrate-artifact-paths.sh`.
+
+Goal: every move the dry run plans is one --apply can make, and the dry run shows the whole plan. One done condition: a destination already on disk is refused by the dry run, the dry run lists every planned row, and a fixture arm covers both plus apply's own refusal.
+
+Defect (read on `7ac61c2ff`): the plan step refuses only intra-plan collisions (`core/scripts/migrate-artifact-paths.sh:760-775`). A destination that already exists in the tree is found only by `--apply` (`:1049`, "Never overwritten"), after the dry run printed "Re-run with --apply". Apply's test was `-e` alone, so a dangling symlink at the destination was not seen. The dry run printed `head -8` of the plan (`:869`).
+
+Work list:
+
+1. After the collision drop, refuse every planned row whose destination satisfies `[ -e ] || [ -L ]` as a `DEST-EXISTS` row naming source and destination, and drop it from the plan. Exit 3 when nothing is left to plan.
+2. Apply's destination check becomes `-e || -L`.
+3. The dry run lists the whole plan.
+4. Fixture: the ignored-destination world is refused by the dry run and `--apply` moves the rest; a new world keeps apply's `exists` branch reachable (a destination absent at plan time, created by an earlier move's directory); the dry run's listed rows equal its planned count, more than 8.
+
+Step: n/a
+
+Related: BL-1314 (same script, same release).
+
+Provenance: batch 284, cluster MIGRATE (owner ai-dlc-d3); consumer evidence in graph's push-candidate ledger, read only.
+
+**LANDED (v0.1341.0).** Batch 284, cluster MIGRATE, hand A. Built: items 1-4. Probe: a tree tracking `docs/retro/s299/retro.md` and `docs/retro/sprint-299.md`: on the base the dry run plans 1 and exits 0 and `--apply` exits 1 at move 0; with the fix the dry run refuses it as DEST-EXISTS and exits 3; with the filter's test made never-true the dry run plans 1 again. Fixture: `core/fixtures/artifact-path-migration` (abort-exists, abort-mkd, plan-listed-in-full).
+
+verify: manual
+
+## BL-1316 — a handoff push refused by the artifact-path gate pauses the pipeline, though the gate prints a mechanical remedy
+
+**DEFECT.** Filed 2026-12-11 (batch 284, cluster MIGRATE), from a consumer report, `PC-S326-HANDOFF-BLOCKED-PUSH-FORBIDS-THE-HOOKS-OWN-PRESCRIBED-REMEDY`. Owner: `core/scripts/handoff-run.sh` (`blocked`), `core/skills/ai-dlc/steps/handoff.md` step 3.
+
+Goal: a handoff push refused by the artifact-path gate alone is repaired inside the handoff by that gate's own printed remedy, and every other hook refusal pauses as before. One done condition: with a BLOCKED record for HEAD, a failing artifact-path validator, a clean tree and a dry-run plan equal to the blocking set, `blocked` moves the files, sets no pause flag and names `commit` and one more push; any other refusal sets the pause flag exactly as before.
+
+Defect: step 3 (`core/skills/ai-dlc/steps/handoff.md:114-132` at `7ac61c2ff`) stops on every hook refusal (`blocked` pauses) and forbids fixing the hook's findings inside the handoff, the artifact-path gate's refusal included, whose own output prescribes a mechanical remedy (`core/scripts/validate-artifact-paths.sh:451-452`: `migrate-artifact-paths.sh`, then `--apply`). The clause stays right for a refusal with no mechanical remedy, such as a failing fixture. The refusal record carries no gate identity, and the step forbids judging the hook's output by reading it, so the program decides.
+
+Fix: `hr_blocked` runs the artifact-path gate's remedy only when the record reads BLOCKED for HEAD and the tree's only dirt (`git status --porcelain --untracked-files=normal`) lies under `_bmad-output/`. That dirt is committed first under `commit`'s fixed subject, after `<git common dir>/ai-dlc-handoff-remedy` is written naming the refused sha. Then `<root>/scripts/ai-dlc/validate-artifact-paths.sh` (where `core/git-hooks/pre-push:424` looks) must exit 1 under `--root <root>`, `migrate-artifact-paths.sh --root <root>` exit 0 on its dry run, and its `moves planned:` count equal the validator's `N blocking` count, both read from the log. It writes the marker (the refused sha), runs `--apply` and the validator again; both exit 0: marker removed, no pause flag, exit 1 naming `bash scripts/ai-dlc/handoff-run.sh commit`, one more push, and `blocked` again if that push exits non-zero. Either fails: the tree is restored to HEAD (`git reset --hard HEAD`, `git clean -fd`) and the pause set as before, naming the failed leg. A failed or declined remedy that made the pipeline-root commit returns HEAD to the refused sha (`reset --mixed`, the changes unstaged); the marker is removed once HEAD is back. A later `blocked` that finds the marker (for HEAD, or one pipeline-root commit past it) restores only the source/destination pairs the logged dry run listed, returns HEAD to the refused sha, then decides afresh. Leg output goes to `<git common dir>/ai-dlc-handoff-remedy.log`; `blocked` prints each leg's verdict line and exit code, the log path and the next action. Every other path prints what it printed before.
+
+Invocation shape, decided by one approved timing run on a file:// clone of graph at `a57dcbe33` (31213 tracked files), with the pre-fix installed scripts: migrator dry run Tm 19884 ms, validator Tv 4120 ms, R = 2*Tm + 2*Tv = 48008 ms, under the 60000 ms threshold (half the 120000 ms foreground budget `core/hooks/ai-dlc-foreground-budget.sh` enforces), so `blocked` stays a plain foreground call. The fix adds one builtin test per planned row. The remedy also makes one `git commit` of pipeline-root changes, which runs the consumer's own pre-commit hooks; that leg's cost is not in the measured figure, and it is unmeasured.
+
+Work list:
+
+1. `hr_blocked`: the eligibility conditions, the remedy legs, the restore, the marker and the log.
+2. Step 3 and the `handoff-run.sh` header: the artifact-path exception named inside the existing paragraph; the advisor gate's `--no-verify` denial and the Stop guard's push text restate it.
+3. Fixture worlds in `core/fixtures/handoff-run` (W10a-j).
+4. Pipeline-root pre-commit: when every dirty path lies under `_bmad-output/` (the Stop guard's continuation-log rows), `blocked` commits those paths first under `commit`'s fixed subject, then decides and applies against the new HEAD; on any decline or failure after it, HEAD returns to the refusal record's sha by `reset --mixed` and the changes come back unstaged. The remedy marker holds that one sha, written before the commit and removed only after HEAD is back; a later `blocked` finding HEAD one such commit past it returns HEAD there, then decides afresh. Any other dirty path keeps the pause.
+5. Scoped recovery: a remedy marker for HEAD over a dirty tree restores only the source/destination pairs the logged dry run listed (index reset, sources checked out, destinations and the directories left empty removed); dirt elsewhere outside `_bmad-output/` keeps the marker and touches nothing. The whole-tree reset stays only on a failed leg, over a tree asserted clean at HEAD.
+
+Step: n/a
+
+Provenance: batch 284, cluster MIGRATE, owner ai-dlc-d3; consumer filing PC-S326-HANDOFF-BLOCKED-PUSH-FORBIDS-THE-HOOKS-OWN-PRESCRIBED-REMEDY; id allocated by the lead.
+
+**LANDED (v0.1341.0).** Batch 284, cluster MIGRATE, owner ai-dlc-d3. `handoff-run.sh blocked` applies the artifact-path gate's own printed remedy when that gate alone refused HEAD on a tree clean outside `_bmad-output/` (committed first, and uncommitted again where the remedy then declines or fails) and the migrator's plan equals the validator's blocking set, sets no pause flag and names `commit` and one more push; on a failed leg it restores the tree to HEAD and pauses as before; a remedy marker left by a stopped `blocked` restores only the moves its logged dry run listed, and keeps the marker over any other dirt. Step 3, the script header, the advisor gate's denial and the Stop guard's push text say so. Fixture `handoff-run` W10a-j: applied (moved and staged, no pause flag, exit 1), validator passing (pause byte for byte as W7b, no migrator started), dirty tree (pause, nothing moved, no leg), plan 2 against 1 blocking (pause, nothing applied), marker over a half-applied tree (only the logged move restored, the pipeline-root row and ignored entry marker kept, then applied), the same beside a stray path (nothing restored, marker kept, pause), --apply failing after one move (tree at HEAD, ignored entry marker kept, pause), a dirty pipeline root alone (committed first, applied), and that root committed then declined (HEAD back at the recorded sha, the row unstaged, pause), and a marker found one pipeline-root commit past its sha (HEAD back at it, the row unstaged, decided afresh).
+
+verify: manual
+
+
+## BL-1318 — a brief's file name copies a path-shaped shard key into its basename
+
+**DEFECT.** Filed 2026-12-11 (batch 284). OPEN. Owner: `core/scripts/render-brief.sh`.
+
+Goal: a brief's file name never carries a path or a trailing `-` from its shard value. One done condition: a wide-shaped shard whose key holds a byte outside letters, digits, `_` and `-`, and any shard whose mapped tag ends in `-`, render to a checksum-tagged name, every other name stays byte-identical, and a fixture arm covers both.
+
+Consumer report: PC-S326-RENDER-BRIEF-NAMES-FILES-FROM-RAW-SHARD-LABEL.
+
+Defect (read on `7ac61c2ff`): `core/scripts/render-brief.sh:125-134` names the brief `${ROLE}-${STEP}${SH_TAG}.md`, and the narrow branch at `:127` tags `-<shard with / and blank as ->`. A part key is the review diff's groups column (paths and directories, `core/scripts/partition-review-diff.sh:8-12,160-163`), so a value of shape `<i>/<N> <key>` whose key holds only letters, digits, `_ . / -` and blank takes the narrow branch and copies the path into the basename. On the consumer, `2/4 test-results/s326/1-6-mutation-red-smoke-3b-prod-read-key.txt` wrote `dev-dev-story-2-4-test-results-s326-1-6-mutation-red-smoke-3b-prod-read-key.txt.md`, whose sprint token blocked the push at `validate-artifact-paths.sh`, and `2/4 scripts/` wrote briefs ending `-.md`. No reader rebuilds a brief path; each reads the printed path.
+
+Fix: a value of shape (b) whose key carries a byte outside `[A-Za-z0-9_-]` (under LC_ALL=C) takes the checksum tag `-<i>-<N>-<cksum>` or `-cross-<K>-<cksum>`, computed in one place with the wide route; any other value whose mapped tag ends in `-` is tagged `-<cksum>`, <cksum> over the exact --shard value. The header's FILE NAME paragraph states the rule.
+
+Work list:
+
+1. Route a path-shaped key of a wide-shaped value to the checksum tag, sharing the wide route's one computation.
+2. Tag a value whose mapped tag ends in `-` with `-<cksum>`.
+3. Rewrite the FILE NAME paragraph of the header.
+4. Fixture arm WCP in `core/fixtures/gate-transition`, beside WCO, run against the real `render-brief.sh`.
+
+**LANDED (v0.1341.0).** (batch 284, release PATHMACH.) Items 1-4 are delivered. `2/4 test-results/s326/1-6-x.txt` and `2/4 scripts/` render to `dev-dev-story-2-4-<digits>.md` and `scripts/` to `dev-dev-story-<digits>.md`; `4/4 server-tests-fixtures`, `1/2 planning`, `1/2 core`, `none (authoring-chain)`, `1/3` and every name the wide route already gave are unchanged. Arm: `gate-transition` WCP.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Related: BL-1302 (the part key is the whole groups column). BL-868: zero tests depend on load; arm WCP compares file names and shard lines only, no timing and no count that moves with load.
+
+Provenance: batch 284, lead ai-dlc-02, owner ai-dlc-55; id allocated by the lead.
+
+verify: manual
+
+
+## BL-1319 — a file created through Bash with the sprint in its name is first caught at push
+
+**DEFECT.** Filed 2026-12-11 (batch 284). OPEN. Owner: `core/hooks/ai-dlc-artifact-path-guard.sh`.
+
+Goal: a file an agent creates through Bash under a scan root, whose basename carries the sprint, is reported to that agent when the call returns, with its conforming destination. One done condition: in a consumer, a PostToolUse Bash call that names an untracked, non-ignored blamed file under a scan root gets one `decision: block` naming the destination and the `mkdir -p <dir> && mv <path> <dest>` remedy, a repeat call is silent, and the Write branch's output is byte-identical to the prior hook's on every payload its header enumerates.
+
+Consumer report: PC-S326-ARTIFACT-PATH-GUARD-SEES-ONLY-THE-WRITE-TOOL.
+
+Defect (read on `7ac61c2ff`): the guard was registered PreToolUse matcher `Write` only (`templates/settings.json.template`, the hook's header and its `[ "$TOOL_NAME" = "Write" ] || exit 0`). A file created through Bash under `_bmad-output`, `docs/retro`, `docs/reviews` or `docs/escalations` was first judged by `validate-artifact-paths.sh` at the consumer pre-push, after `git add -A`. Catch on record (reference consumer, all refs, read-only): since the guard arrived (2a40f24c1, 2026-09-20), 124 paths were ADDED under the scan roots with a basename the classifier blames (78 not gitignored); 124/124 were later renamed or deleted (base rate 26%). About 114 are agent-written evidence files (e.g. `s325/s325-1-1-mutation-06-...txt` renamed R100 to `s325/1-1-mutation-06-...txt`), 3 are render-brief briefs; the s326 brief `...-test-results-s326-1-6-...txt.md` is the positive control and is found.
+
+Fix: one classifier, `ai_dlc_apg_classify`, which returns a status and never exits, called by both branches. A PostToolUse Bash branch in the same script: a prefilter before any `git` call (the command and every string of `tool_response`, split into words, must carry a `--token-re` match that is not a `--slot-re` match), then the untracked non-ignored files under the scan roots (`ls-files -o --exclude-standard`, `:(literal)` pathspecs) whose basename appears in that text go through the classifier; a blamed path is claimed once by an atomic `mkdir` under `git rev-parse --git-path ai-dlc-artifact-path-reported`, markers whose path is no longer untracked are pruned, and the claimed paths are reported as `{"decision":"block","reason":...}`. Registration: PostToolUse matcher `Bash`, same command. The header states both branches as rule and direction only.
+
+Moved from the hook header (measurements, reference consumer): the motivating Write was `docs/reviews/s312-story-2-1-gate1-review.md`, committed, merged and cited by three artifacts before the push caught it; 62 paths written under the scan roots after the grammar migration were later renamed onto the grammar by hand. Of 73 blocking paths, 31 are blamed on the basename and 42 on an ancestor directory (26 a correctly spelled `s<N>` slot at the wrong depth); declaring one depth-3 area moves 73 -> 47. False-positive set 0 over 6510 tracked consumer files under the scan roots and 0 over this distribution's 69, measured on a population constructed from history. Without the gitignore exit the guard denied 5 ignored evidence files (`*.txt`, `*.log`); the basename-only distinct-sprint count denied 3 AMBIGUOUS paths the validator passes. A token in the suffix position covers 173 files. Write branch cost: 64 ms for a path outside every root against a 9 ms non-Write control (20 reps).
+
+Work list:
+
+1. Refactor the classifier into one function that returns a status, called by the Write branch unchanged in behaviour.
+2. Add the PostToolUse Bash branch: prefilter, attribution by basename in the call's text, untracked non-ignored population, report-once markers with prune, block reason with the `mkdir -p` + `mv` remedy.
+3. Register PostToolUse matcher `Bash` in `templates/settings.json.template`.
+4. Rewrite the header to both branches' contract, rule and direction only; measurements move to this entry.
+
+**LANDED (v0.1341.0).** (batch 284, release PATHMACH.) Items 1-4 are delivered. A consumer probe: `echo x > _bmad-output/x/s5-notes.md` blocks naming `_bmad-output/x/s5/notes.md`, the repeat is silent, an unnamed, a gitignored and a tracked blamed file are silent, a two-sprint file sorting first does not hide the blamed one, and a moved file's marker is pruned so a recreated file is reported again. The Write branch reads SAME on 12/12 header payloads against the prior hook. Added cost per consumer Bash call, which the hook did not run on before, each from one PATH-shim count of execs (`$( )` forks are not counted): a call carrying no sprint-like word starts 10 (the hook's `bash`, `cat`, 2 `jq`, the resolver's `bash` and its 3 `dirname`, `tr`, `grep`) and no `git`; a call naming only correctly slotted paths (`cat _bmad-output/implementation-artifacts/s326/x.md`, file untracked) exits at the prefilter after the slot words are dropped, 15 starts (adds a second resolver `bash`, its 3 `dirname`, a second `grep`) and no `git`, where the prior prefilter took the full path (24 starts, 2 `git`); a call carrying a non-slot token takes the full path, 23 starts with 2 `git` when nothing is reported. How many consumer Bash calls fall in each class is unmeasured. On pull the hook file lands mechanically; the PostToolUse `Bash` registration arrives only when the operator applies the TEMPLATE-JSON-MERGE worklist row, and until then only the Write branch is live.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: n/a
+
+Related: BL-1318 (same release; fixes the producer that named the s326 brief). BL-868: zero tests depend on load; the verification is a one-time hand probe with no timing and no count that moves with load, and no fixture arm.
+
+Provenance: batch 284, lead ai-dlc-02, owner ai-dlc-55; id allocated by the lead.
+
+verify: manual
+
+

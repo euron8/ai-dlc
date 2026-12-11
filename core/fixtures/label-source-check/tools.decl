@@ -12,7 +12,10 @@ head
 jq
 mkdir
 mktemp
+perl
+python3
 rm
 sed
+shasum
 tr
 wc

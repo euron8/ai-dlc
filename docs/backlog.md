@@ -4007,3 +4007,61 @@ Provenance: batch 277 close, lead ai-dlc-07; diagnosis by ai-dlc-27 (reserve); i
 
 verify: manual
 
+## BL-1305 — the retro finish writes the terminal snapshot in up to eight separate calls and names no phase while it runs
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-FINISH-SNAPSHOT-LOCK-SUBSHELL`. Owner: `core/scripts/retro-close.sh` (`cmd_finish`).
+
+Goal: `retro-close.sh finish` writes the terminal Pipeline Position in one snapshot-update.sh call, and a stalled finish names the phase it stalled in. One done condition: a snapshot carrying routing-record keys is finalized by one snapshot-update.sh start, and each phase prints a `FINISH:` line before it runs.
+
+Defect (read on `7ac61c2ff`): `cmd_finish` (`core/scripts/retro-close.sh:378-387`) makes one `snapshot-update.sh --set ... --set ...` call, then one `--key-delete` call per routing-record key the snapshot carries, up to seven: at runtime 1 `--set` call plus up to 7 `--key-delete` calls, 8 calls, each taking the snapshot lock and running the stamp validator. All 7 keys were present on the consumer at `c9ea0c40a^`.
+
+The filing's root cause, a child waiting on the parent's lock, is refuted. From the consumer lead's transcript (`686d3690-8276-4b59-bc90-7a659acfb4ae.jsonl`, each tool_use paired with its tool_result): snapshot-update.sh takes its lock in one place, the main-shell `mkdir` loop, and no subshell or validator re-enters it; the installed copy is cmp-identical to `core/`. The child with identical arguments is the `BEFORE="$(snapsum)"` command-substitution subshell, whose own child is `cksum`. A replay on a scratch copy of the consumer's snapshot at `c9ea0c40a^` ran all 8 calls to exit 0 with no LOCK TIMEOUT. The lead ran finish with `run_in_background: true`, as `retro.md` says, and the harness never ended it: the lead read the substitution subshell as a deadlock and killed it (`kill 66924`, then `kill 66901 45842`, the finish process), which orphaned in-flight writer 75435 still holding the lock. The only LOCK TIMEOUT on record is the lead's own manual call, queued behind that orphan. At the kill 3 of 8 calls had written. Each call was visible in `ps` for 20-47 s; that per-call cost is unexplained and was not timed.
+
+Work list:
+
+1. Fold the terminal write into one snapshot-update.sh call: the two `--set` ops, then a `--key-delete` op for each routing key present, in order.
+2. Print a `FINISH:` progress line before each phase (commentary, rotation, adjudication rotation, anchor backfill, terminal snapshot, push); the terminal-snapshot line says its identical-argument children are command substitutions, not a second writer, and must not be killed.
+3. OWED: the per-call cost of snapshot-update.sh on the consumer. Each call was visible in `ps` for 20-47 s on graph, cause unmeasured; with one call it is now the whole cost of the terminal write in finish. The lock wait is already bounded at 10 s (`AI_DLC_SNAPSHOT_LOCK_TENTHS`, default 100 tenths, then `LOCK TIMEOUT` and exit 3), so the cost is not a lock wait.
+
+The steering-budget half of the report is not built: finish ran backgrounded, and Check A skips backgrounded calls, so there was nothing for the budget to account for. `validate-steering-budget.sh` and `ai-dlc-foreground-budget.sh` are unchanged.
+
+Step: retro
+
+Related: BL-1303 (0.1333.0, finish's push decision).
+
+Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis by a read-only hand of the owner; id allocated by the lead.
+
+**PARTIAL (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1 and 2 are delivered; item 3 is owed and the entry stays open: one snapshot-update.sh call where there were up to eight, so one lock and one validator pass; six `FINISH: phase ...` lines. Result: in a hand-run world whose snapshot carries 3 routing keys, finish started snapshot-update.sh 4 times on the old script and once on the new one, every key dropped and the terminal line written on both; the mutant that restores one call per key started it 4 times. The filing's other direction, bounding each call, is not built: snapshot-update.sh already bounds its lock wait (`AI_DLC_SNAPSHOT_LOCK_TENTHS`, default 100 tenths, 10 s, then `LOCK TIMEOUT` and exit 3), and the per-call cost it would bound is item 3, owed. Fixture: `retro-branch-behind-main` part 5 arm (f) seeds two routing keys, one with a continuation line, and requires one `snapshot-update: 4 op(s) written` call and neither key in the committed snapshot.
+
+verify: manual
+
+## BL-1306 — the snapshot budget mover cannot move a date-only Recent Activity entry, so an over-budget write is refused with room it could have freed
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-INFLIGHT-ROW-BUDGET-REFUSED`. Owner: `core/scripts/snapshot-update.sh` (THE BUDGET MOVE).
+
+Goal: a snapshot write over the budget ceiling frees room from every Recent Activity entry the mover may move, date-only entries included, before it refuses. One done condition: a candidate whose Recent Activity holds only date-only entries moves the oldest of them and is written, with every pin kept.
+
+The report's "silently dropped" is wrong: `say_unwritten` (`core/hooks/ai-dlc-inflight-row.sh:269-281`) writes its text to stderr and exits 2, which a PostToolUse hook surfaces to the session.
+
+Cause (reproduced byte-exact by a read-only hand on the consumer's installed snapshot-update.sh, cmp-identical to `core/`): the 0.1289.0 budget mover was present and ran (`BM_RE` non-empty, the hook found) and moved 0 entries. Date-only stamps left its movable set empty: the three Recent Activity entries left carry `- 2026-12-06 ...` stamps, and the mover keyed only `- YYYY-MM-DDTHH:MM[:SS]Z` (`core/scripts/snapshot-update.sh:911` at `7ac61c2ff`); the one timed 2026-12-07 entry was already gone in the replayed state. The replay printed the ledger's exact refusal: 26501 bytes against 26364, 6625 tok. The two lines the lead moved by hand were date-only entries, not a pinned class.
+
+Not delivered by this entry: a second consumer refusal, on 2026-12-04 (against 26309), was cleared from Open Items and Locked Decisions, sections no mover reaches.
+
+Work list:
+
+1. The mover keys a Recent Activity entry whose first line is `- YYYY-MM-DD ` (the date, then a space) as `YYYY-MM-DDT00:00:00`; `- 2026-12-06: x` and `- 2026-12-06T21:44 x` (no Z) stay unmovable, and `- 2026-12-06 18:34Z x` keys at midnight.
+2. Equal keys move bottom-first, for every key: Recent Activity is newest-first because `--activity` inserts at the top.
+3. Every pin unchanged (a handoff-record line anywhere in the entry, `operator source:`, lines this call added, anything outside Recent Activity); an entry with neither stamp form stays unmovable.
+4. The program's header (THE BUDGET MOVE) and the budget-at-write comment name the date-only form, its midnight key, the bottom-first tie and the two grammar edges.
+5. A seeded arm in `core/fixtures/snapshot-update-stamps` cell BUDGET. `core/hooks/ai-dlc-inflight-row.sh` is not edited.
+
+Step: implementation
+
+Related: BL-1305 (same batch).
+
+Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis by a read-only hand of the owner, contract reviewed by the contract adversary; id allocated by the lead.
+
+**PARTIAL (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1-5 are built; the entry stays open on the 2026-12-04 refusal, whose weight sat in Open Items and Locked Decisions where no mover reaches. `snapshot-update.sh`'s mover keys a `- YYYY-MM-DD ` entry at `T00:00:00` and breaks equal keys bottom-first (`K[x] <= K[b]`). Fixture: `snapshot-update-stamps` BUDGET, a world whose Recent Activity holds only date-only and unstamped entries, padded to about 27080 bytes. Result: one drive moves 2 entries, the older date-only entry and the bottom of two same-day entries; the newer date-only entry, the top same-day entry, a handoff-record entry, an `operator source:` entry and an unstamped entry, all older or unkeyed, stay. Against the unpatched program the same world is refused (rc 1, `REFUSED by the budget`, 6770 tok past 6600); against a strict `<` tie the top same-day entry moves instead. The grammar edges, by hand: of `- 2026-12-06:`, `- 2026-12-06T21:44 ` and `- 2026-12-06 18:34Z` only the last moved.
+
+verify: manual
+

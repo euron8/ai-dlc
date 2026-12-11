@@ -7,6 +7,8 @@
   "proposal_marker": {
     "prefix": "Standing ruling proposal: match=",
     "class_prefix": "; class=",
+    "expires_prefix": "; expires=S",
+    "expires_note": "the proposal states the row's expiry after its class, prefix + <n>, so the operator's answer approves the row's `expires: S<n>`; no upper bound is checked, since only a DP row's proposal sprint is derivable",
     "note": "the proposing question text (answers kind) or the DP entry's Decision/Question line (decision kind) carries prefix + the row's match EXACTLY + class_prefix + a class; the match ends where class_prefix begins",
     "classes": ["pipeline-family", "update-family"],
     "outside_classes": ["scope-confirmation", "gate-stop", "operator-relief", "tier1", "locked-requirement", "step-reserved"],
@@ -19,6 +21,10 @@
     "source": { "pattern": "^_bmad-output/operator-answers-history\\.md:[0-9]+$", "note": "the line number of the entry heading `## <ts> -- AskUserQuestion`", "alt_pattern": "^_bmad-output/operator-requests-history\\.md:## .+$", "alt_note": "the heading line of a requests-history entry carrying `- Pending decision: DP-...`; the typed message is the ruling verbatim" },
     "scope":  { "values": ["pipeline", "update", "both"] },
     "status": { "values": ["active", "revoked"] }
+  },
+  "optional_fields_note": "optional, never required: a row without one is still well-formed and `check` reports nothing for its absence",
+  "optional_fields": {
+    "expires": { "pattern": "^S[0-9]+$", "note": "the last sprint the row decides; `lookup` finds the row only while the current sprint (`sprint-status.sh sprint-id`) is at most <n>, and never finds a row without it, so its header is asked again" }
   },
   "forbidden_matches": [
     {

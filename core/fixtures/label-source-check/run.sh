@@ -15,6 +15,8 @@
 #             counted labelled; a line the selector does not select is no row.
 #   SRGRAMMAR the DECISION header is a forbidden standing-rulings match: `grammar` finds its anchor, and `check`
 #             refuses a row matching it but not a row whose match only starts with it.
+#   SREXPIRY  `lookup` finds a sourced active row only while its `expires: S<n>` is the current sprint or later: an
+#             unexpired row is found, an expired row and a row with no `expires:` are not.
 set -uo pipefail
 # Clear every inherited AI_DLC_* tunable and CLAUDE_PROJECT_DIR so a bare run judges the code, not the caller environment.
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
@@ -309,6 +311,74 @@ if grep -q '^SR-2: ' <<<"$OC" && ! grep -q '^SR-2: .*header a program reads back
   ok "SRGRAMMAR near-miss: a match with a suffix is judged (SR-2 has findings) but is not a forbidden header"
 else
   bad "SRGRAMMAR near-miss: SR-2 lines [$(grep '^SR-2: ' <<<"$OC" | tr '\n' '|')]"
+fi
+
+# SREXPIRY: `lookup` finds a sourced active row only while its `expires: S<n>` names the current sprint or a later
+# one. World X: current sprint 9 (sprint-status.yaml in flight), three sourced rows. SR-1 carries no `expires:`, SR-2
+# expires S8, SR-3 expires S9 (the inclusive boundary, not first). The real reader is asked in process, and it derives
+# the sprint through the real sprint-status.sh beside it.
+X="$WORK/x"; mkdir -p "$X/_bmad-output/implementation-artifacts" || exit 2
+printf '%s\n' 'sprint: 9' 'status: in-progress' > "$X/_bmad-output/implementation-artifacts/sprint-status.yaml" || exit 2
+cat > "$X/_bmad-output/operator-answers-history.md" <<'EOF'
+# Operator answers history
+
+## 2026-12-01T10:00:00Z -- AskUserQuestion
+- Question (lead-authored, NOT covered by the hash): Standing ruling proposal: match=Widget list; class=pipeline-family
+- SHA256: e86d3e70178b9192e84a6d060eb9896b64c57b5fe9cfe9d4285a71ca21d24adf
+
+## 2026-12-01T10:05:00Z -- AskUserQuestion
+- Question (lead-authored, NOT covered by the hash): Standing ruling proposal: match=Release notes; class=pipeline-family; expires=S8
+- SHA256: e4af9f4f456482a587275ba690c56197de834f11e767bb828fa8738b11b6144f
+
+## 2026-12-01T10:10:00Z -- AskUserQuestion
+- Question (lead-authored, NOT covered by the hash): Standing ruling proposal: match=Flaky upload; class=pipeline-family; expires=S9
+- SHA256: 8a457d6bba67e8bdc56903fd3d8391c13bfdfb31abfed43786cf9f08f1533127
+EOF
+cat > "$X/_bmad-output/operator-standing-rulings.md" <<'EOF'
+# Operator standing rulings
+
+### SR-1
+- match: Widget list
+- ruling: freeze the widget list
+- source: _bmad-output/operator-answers-history.md:3
+- scope: pipeline
+- status: active
+
+### SR-2
+- match: Release notes
+- ruling: keep the release notes short
+- source: _bmad-output/operator-answers-history.md:7
+- scope: pipeline
+- expires: S8
+- status: active
+
+### SR-3
+- match: Flaky upload
+- ruling: retry the flaky upload once
+- source: _bmad-output/operator-answers-history.md:11
+- scope: pipeline
+- expires: S9
+- status: active
+EOF
+sx_ip() { ( INPROC_LOADED=""; AI_DLC_PROJECT_ROOT="$X" inproc_run "$SR" srul_main lookup "$1" ) > "$WORK/x.$2.out" 2> "$WORK/x.$2.err"; echo "$?" > "$WORK/x.$2.rc"; }
+sx_ip 'Flaky upload' live
+sx_ip 'Release notes' expired
+sx_ip 'Widget list' none
+if [ "$(cat "$WORK/x.live.rc")" = 0 ] && grep -qxF '### SR-3' "$WORK/x.live.out" && grep -qxF -- '- expires: S9' "$WORK/x.live.out" \
+   && [ ! -s "$WORK/x.live.err" ]; then
+  ok "SREXPIRY live: a row expiring in the current sprint (S9, sprint 9) is found (exit 0, SR-3 with its expires line)"
+else
+  bad "SREXPIRY live: rc $(cat "$WORK/x.live.rc"), out [$(tr '\n' '|' < "$WORK/x.live.out")] err [$(tr '\n' '|' < "$WORK/x.live.err")]"
+fi
+if [ "$(cat "$WORK/x.expired.rc")" = 1 ] && [ ! -s "$WORK/x.expired.out" ] && [ ! -s "$WORK/x.expired.err" ]; then
+  ok "SREXPIRY expired: a row expiring before the current sprint (S8, sprint 9) is not found (exit 1, no output)"
+else
+  bad "SREXPIRY expired: rc $(cat "$WORK/x.expired.rc"), out [$(tr '\n' '|' < "$WORK/x.expired.out")] err [$(tr '\n' '|' < "$WORK/x.expired.err")]"
+fi
+if [ "$(cat "$WORK/x.none.rc")" = 1 ] && [ ! -s "$WORK/x.none.out" ] && [ ! -s "$WORK/x.none.err" ]; then
+  ok "SREXPIRY none: a sourced active row with no expires: is not found (exit 1, no output)"
+else
+  bad "SREXPIRY none: rc $(cat "$WORK/x.none.rc"), out [$(tr '\n' '|' < "$WORK/x.none.out")] err [$(tr '\n' '|' < "$WORK/x.none.err")]"
 fi
 
 # SNAPOL: every snapshot row the selector selects is counted labelled, whatever its spelling (the selector's own

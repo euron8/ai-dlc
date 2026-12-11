@@ -119,6 +119,16 @@ lead cannot reconstruct a verbatim substring it never received, so a
 citation deferred past the edit is not late, it is unrecoverable except
 by asking the operator to repeat themselves.
 
+**Deferred through — a deferral's lifetime.** `**Deferred through:** S<n> | <id>[, <id>...]`
+is the lifetime of an `approved-deferral` in two forms: a `steps/deploy-validate.md` section 3
+item-6 smoke deferral, whose ids are the failing smoke test ids it defers, and a locked-requirement
+deferral (`steps/deploy-validate.md` §5, `steps/retro.md` §4a, `steps/carry-over-evaluation.md` §4), whose ids are the `CO-` items it
+parks; no other disposition carries it. It names the last sprint the `approved-deferral` covers
+and is written on the entry in the same edit as its status. It is not a suppression: neither form
+carries a `**Suppresses:**` or an `**Expires after:**` line. `steps/deploy-validate.md` section 3
+items 2 and 6 own when the smoke form is written and when it releases a failing id;
+`steps/carry-over-evaluation.md` §4 owns when a locked-requirement deferral is asked again.
+
 **SUPPRESSED — an authorization to proceed past a failing check, with a
 lifetime.** `RESOLVED` and `OVERRIDDEN` close a *question*. Neither closes a
 *check*, and using one for that is how a red check stops being re-argued while

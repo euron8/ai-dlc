@@ -168,6 +168,13 @@ requirement divergence, or a carry-over deferral), a gate STOP
 adjudication (`steps/_gate-procedures.md`), and any other decision a step
 reserves to the operator.
 
+**A standing ruling states its expiry.** A standing-ruling proposal carries
+the expiry `operator-standing-rulings.json` declares as
+`proposal_marker.expires_prefix`, `; expires=S<n>`, after its class, and the
+row records it as `- expires: S<n>` (`optional_fields.expires`). `lookup`
+finds a row only while the current sprint is at most n, so a row with no
+`expires:` or an earlier one is not consulted and its question is asked.
+
 #### Operator decisions: one shape (Rule 11(a))
 
 **Every decision put to the operator has one shape, wherever it is

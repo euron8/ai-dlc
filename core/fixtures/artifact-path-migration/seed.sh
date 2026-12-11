@@ -53,6 +53,16 @@ mk docs/reviews/S301-1-code-review.md                                     "revie
 mk _bmad-output/planning-artifacts/s301/architecture-context.md           "already right"
 mk _bmad-output/planning-artifacts/prd.md                                 "durable, no sprint"
 
+# Core state files in a CONFORMING shard dir. They carry no sprint token, so no component is
+# rewritten: each keeps its own name, and none is planned.
+mk docs/reviews/s326/shards/a-p5/.manifest                                "manifest"
+mk docs/reviews/s326/shards/a-p5/.era                                     "era"
+mk docs/reviews/s326/shards/a-p5/.before/f.md                             "before"
+mk docs/reviews/s326/shards/a-p5/-.md                                     "dash"
+# ...beside TOKENED near-misses, which still promote: a nameless basename takes its container's name.
+mk docs/reviews/s326/shards/b-p5/sprint-326.md                            "tokened word form"
+mk docs/reviews/s326/shards/c-p5/s326.manifest                            "tokened bare token, extension"
+
 # --- REFUSALS: one per reason -------------------------------------------------
 # two ADJACENT tokens naming DIFFERENT sprints -- the case a `grep -o` cannot see, because
 # the first match eats the separator the second one needs

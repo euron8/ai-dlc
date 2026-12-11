@@ -785,10 +785,9 @@ def close():
             elif state == "ok" and ids:
                 owed.append("[%s/%s] deferred_acs %s" % (view, key, ", ".join(ids)))
     if owed:
-        fail("refusing to close: %d stor%s still owe%s an AC to deploy-validate §4b — %s. §4b clears "
-             "each id when its discharge predicate runs GREEN, or files it as a carry-over OPEN item "
-             "and then clears it; a malformed value must be rewritten as one inline list. No view "
-             "was written." % (len(owed), "y" if len(owed) == 1 else "ies",
+        fail("refusing to close: %d stor%s still owe%s an AC to deploy-validate §4b — %s. An id clears "
+             "only on a ground in §4b's clearing list; a malformed value must be rewritten as one "
+             "inline list. No view was written." % (len(owed), "y" if len(owed) == 1 else "ies",
                                "s" if len(owed) == 1 else "", "; ".join(owed)), code=3)
 
     written = []
