@@ -3,7 +3,7 @@
 # process or not, starts as a program, five times), and the four cli cells of cells.decl. inproc rows (fx_inproc, one
 # per source): the shipped validator, and the ship, control and five mutant pairs' copies, each pair laid at
 # $MUT/<name>/core/scripts/ so the copy keeps the subject's relative path.
-71 *
+129 *
 4 core/scripts/validate-artifact-paths.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-9 inproc:core/scripts/validate-artifact-paths.sh
+10 inproc:core/scripts/validate-artifact-paths.sh

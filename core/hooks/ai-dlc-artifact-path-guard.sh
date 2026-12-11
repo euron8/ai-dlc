@@ -51,7 +51,8 @@
 #   scan roots, any resolver refusal, a path outside the project, a path under no
 #   scan root, a GITIGNORED path, a path naming two distinct sprints, a basename
 #   carrying a character outside `[0-9a-zA-Z._-]`, a basename that IS a well-formed
-#   slot, a basename carrying no token, and, on the Bash branch: an event other than
+#   slot, a basename carrying no token, a basename whose every token is a declared
+#   `not-sprint-ids:` id, and, on the Bash branch: an event other than
 #   PostToolUse or an empty command-and-response text, no token-bearing word in
 #   that text other than a well-formed slot, an empty scan-root pathspec set, a failed `ls-files`, an
 #   unresolvable or unwritable marker directory, a listed path that is not a file,
@@ -113,8 +114,10 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
 # HERE-STRINGS, NEVER `printf | grep -q`: under pipefail the pipe form answers with the
 # writer's EPIPE and reports NOT-FOUND on input that contains the pattern (I54).
 # ---------------------------------------------------------------------------
+_APG_NSI_LOADED=0
+_APG_NSI_ON=0
 ai_dlc_apg_classify() {
-  local REL="$1" BASE NDISTINCT SPRINT DIR STEM EXT _n STRIPPED
+  local REL="$1" BASE NDISTINCT SPRINT DIR STEM EXT _n STRIPPED MREL MBASE _mr _nsi
   BASE="${REL##*/}"
 
   case "$BASE" in
@@ -124,10 +127,38 @@ ai_dlc_apg_classify() {
   grep -qE "$SLOT_RE" <<<"$BASE" && return 1
   grep -qE "$TOKEN_RE" <<<"$BASE" || return 1
 
+  # THE CONSUMER'S not-sprint-ids, resolved only now, after a basename has already shown a
+  # token, so a call with none pays nothing for them, and resolved AT MOST ONCE per hook
+  # invocation (`_APG_NSI_LOADED`), never once per file. An id declared there is masked out of
+  # a COPY of each component (the resolver's own apc_mask, sourced) before any token below is
+  # read; a component that is wholly a sprint token is never masked. A resolver that cannot
+  # answer, or cannot be sourced, leaves masking off for this invocation and the path judged
+  # unmasked: a failed resolve never exempts a file.
+  if [ "$_APG_NSI_LOADED" -eq 0 ]; then
+    _APG_NSI_LOADED=1
+    _nsi="$(bash "$CONFIG" --not-sprint-ids --root "$PROJECT_DIR" 2>/dev/null)" || _nsi=""
+    if [ -n "$_nsi" ] && . "$CONFIG" 2>/dev/null && command -v apc_mask >/dev/null 2>&1; then
+      apc_mask_load "$_nsi"; _APG_NSI_ON=1
+    fi
+  fi
+  MREL="$REL"; MBASE="$BASE"
+  if [ "$_APG_NSI_ON" -eq 1 ]; then
+    MREL=""; _mr="$REL"
+    while :; do
+      case "$_mr" in
+        */*) apc_mask "${_mr%%/*}"; MREL="${MREL}${_APC_MASK_OUT}/"; _mr="${_mr#*/}" ;;
+        *)   apc_mask "$_mr"; MREL="${MREL}${_APC_MASK_OUT}"; break ;;
+      esac
+    done
+    # The basename is masked LAST, so the placeholders apc_unmask restores below are its own.
+    MBASE="${MREL##*/}"
+    [[ $MBASE =~ $TOKEN_RE ]] || return 1
+  fi
+
   # AMBIGUOUS is exempt, and the count is taken over THE WHOLE PATH: an ancestor naming
   # one sprint and the basename another is a path only a human can place, and
   # `validate-artifact-paths.sh` reports that class rather than blocking on it.
-  NDISTINCT="$(sed 's/sprint-/s/g' <<<"$REL" \
+  NDISTINCT="$(sed 's/sprint-/s/g' <<<"$MREL" \
     | tr '/.-' '\n\n\n' \
     | grep -E '^[sS][0-9]+$' \
     | sed 's/^[sS]//' \
@@ -136,7 +167,7 @@ ai_dlc_apg_classify() {
   [ "$NDISTINCT" -gt 1 ] && return 1
 
   # The conforming form, composed from the sprint the basename already names.
-  SPRINT="$(printf '%s' "$BASE" \
+  SPRINT="$(printf '%s' "$MBASE" \
     | sed 's/sprint-/s/g' \
     | tr '.-' '\n\n' \
     | grep -E '^[sS][0-9]+$' \
@@ -146,9 +177,9 @@ ai_dlc_apg_classify() {
   # The strip runs over the STEM only (split the extension off first, or a trailing token
   # takes the `.` with it), and to a fixed point (every occurrence, or the suggested
   # remedy keeps a token and is itself refused).
-  STEM="$BASE"; EXT=""
-  case "$BASE" in
-    ?*.*) EXT=".${BASE##*.}"; STEM="${BASE%.*}" ;;
+  STEM="$MBASE"; EXT=""
+  case "$MBASE" in
+    ?*.*) EXT=".${MBASE##*.}"; STEM="${MBASE%.*}" ;;
   esac
   while :; do
     _n="$(printf '%s' "$STEM" | sed -E "s/(^|-)(s|S|sprint-)0*${SPRINT}(\$|-)/\1/")"
@@ -156,6 +187,11 @@ ai_dlc_apg_classify() {
     STEM="$_n"
   done
   STEM="$(printf '%s' "$STEM" | sed -E 's/^-+//; s/-+$//; s/-{2,}/-/g')"
+  # The declared ids go back as written: the strip read the masked stem and never touches them.
+  if [ "$_APG_NSI_ON" -eq 1 ]; then
+    apc_unmask "$STEM"; STEM="$_APC_UNMASK_OUT"
+    apc_unmask "$EXT"; EXT="$_APC_UNMASK_OUT"
+  fi
   STRIPPED="${STEM}${EXT}"
   # A basename that was only the token gets the generic stem `artifact`; falling back to
   # the basename would put the token back into the suggestion.

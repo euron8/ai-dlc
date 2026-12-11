@@ -24,6 +24,7 @@
 #
 # Usage: run.sh
 set -uo pipefail
+for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 pick() { for c in "$@"; do [ -n "$c" ] && [ -f "$c" ] && { printf '%s' "$c"; return; }; done; }
@@ -101,7 +102,7 @@ src_vap "$VAL"
 # Outcomes, by exit: 1 BLOCKING (cli-block, run by a RELATIVE path, which is also section 5's question); 0 VERDICT:
 # PASS (cli-pass); 0 the --help text read from the file itself (cli-help, the equivalence proof of the $0 ->
 # BASH_SOURCE[0] port); 2 an unknown option (cli-usage). NOT-APPLICABLE, the greenfield exit 0, has no cli cell:
-# every validator run starts the resolver five times, so a cell costs six starts, and cells may be fewer than
+# every validator run starts the resolver seven times or more, so a cell costs eight starts or more, and cells may be fewer than
 # outcomes. One `FXCELL=<id> bash` start each, compared byte for byte (stdout, stderr, exit) with the in-process call
 # from the same directory on the same tree; the validator only reads, so the two sides see one state. cli-pass
 # compares against section 2's own in-process run of the migrated tree rather than repeating it. Each cell also
@@ -287,6 +288,93 @@ else bad "cli-help: --help differs in process, or does not print the validator's
 [ "$RREL2" -eq 0 ] && ok "the migration run by a relative path from one level up still plans (exit 0)" \
                    || bad "relative invocation of the migration gave $RREL2, expected 0"
 rm -rf "$W4"
+
+# =============================================================================
+# 6. NOT-SPRINT-IDS (BL-1317). A consumer's domain ids (`s93-2`, `s3`) carry the sprint-token
+#    shape; declared under the consumer file's `not-sprint-ids:` block, the validator and the
+#    write guard read past them. Each acquittal has a near-miss twin that must still be judged:
+#    an id the declaration does not cover (`s93-20`: a declared id's prefix, no right boundary),
+#    an undeclared cross-sprint path, a component that is WHOLLY a declared token (`s3/` under
+#    `s5/`: the mask never hides a slot-shaped component), and a declared id beside a real token (`s3-s317`: 317 still
+#    counts). The equality join with the migration is re-taken on this declared tree, and the
+#    unreadable entries are named in the same run.
+# =============================================================================
+HOOK="$(pick "$HERE/../../hooks/ai-dlc-artifact-path-guard.sh" \
+             "$HERE/../../../.claude/hooks/ai-dlc-artifact-path-guard.sh")"
+[ -n "$HOOK" ] || { echo "FIXTURE ERROR: cannot locate ai-dlc-artifact-path-guard.sh; section 6 cannot judge the write guard" >&2; exit 2; }
+NW="$(clone_world)"
+( cd "$NW" || exit 1
+  for f in docs/retro/s326/s93-2-zero-price-analysis.md docs/retro/s327/s93-20-near.md \
+           docs/retro/s312/evidence/s297-64-ids.lst docs/retro/s5/s3/kind.md \
+           docs/retro/s320/rootcause-s3-s317-x.md docs/reviews/s300-x/s93-2-y.md; do
+    mkdir -p "${f%/*}" && printf 'x\n' > "$f" || exit 1
+  done
+  printf 'not-sprint-ids:\n  s93-2\n  S3\n   s77\n  docs/s3\n  foo\nnot-sprint-ids: s9\nnot-sprint-ids: \n  s88\n' > .claude/skills/ai-dlc/artifact-paths.md
+  # The guard's installed layout: the resolver at scripts/ai-dlc/, the install marker.
+  mkdir -p scripts/ai-dlc && cp "$CONFIG" scripts/ai-dlc/artifact-path-config.sh && : > .claude/.ai-dlc-version
+  git add -A && git commit -qm "declared ids" ) >/dev/null 2>&1 \
+  || { echo "FIXTURE ERROR: the not-sprint-ids world did not build" >&2; exit 2; }
+
+NSI_IDS="$(bash "$CONFIG" --not-sprint-ids --root "$NW" 2>&1)"; NSI_RC=$?
+[ "$NSI_RC" -eq 0 ] && [ "$NSI_IDS" = $'s93-2\ns3' ] \
+  && ok "--not-sprint-ids prints the two readable ids, lowercased, and drops the unreadable ones (exit 0)" \
+  || bad "--not-sprint-ids rc=$NSI_RC printed [$(tr '\n' ' ' <<<"$NSI_IDS")], want exactly [s93-2 s3]"
+
+NOUT="$(vreal --root "$NW" --report 2>&1)"; NRC=$?
+NBLOCK="$(blocking_of "$NOUT")"
+# census_has <CLASS> <dir>: the --report census row for that class and directory is present.
+census_has() { grep -qE "^ +[0-9]+ $1"$'\t'"$2\$" <<<"$NOUT"; }
+[ "$NRC" -eq 1 ] && census_has AMBIGUOUS docs/retro/s5/s3 \
+  && ok "ids: a component that is WHOLLY a declared token (s3/ under s5/, s3 declared) is still a sprint: AMBIGUOUS -- the mask never hides a slot" \
+  || bad "ids: docs/retro/s5/s3/kind.md is not AMBIGUOUS (rc=$NRC) -- a declaration hid a slot-shaped component"
+grep -qxF 'docs/reviews/s300-x/s93-2-y.md' <<<"$NBLOCK" \
+  && ok "ids: s300-x/s93-2-y.md BLOCKS on its one sprint (300): the declared s93-2 below it is not a second one" \
+  || bad "ids: docs/reviews/s300-x/s93-2-y.md did not block -- the declared s93-2 was read as a second sprint"
+if census_has AMBIGUOUS docs/retro/s327 && ! census_has AMBIGUOUS docs/retro/s326 \
+   && ! census_has NONCONFORMING docs/retro/s326; then
+  ok "ids: the declared s93-2 under s326/ is acquitted, while the undeclared s93-20 under s327/ is still AMBIGUOUS"
+else bad "ids: the s326/s327 pair did not split (s326 must be absent from the census, s327 AMBIGUOUS): $(grep -E 'docs/retro/s32[67]' <<<"$NOUT" | tr '\n' ';')"; fi
+census_has AMBIGUOUS docs/retro/s312/evidence \
+  && ok "ids: the undeclared cross-sprint s312/evidence/s297-64-ids.lst is still reported AMBIGUOUS" \
+  || bad "ids: the undeclared cross-sprint s297 path is no longer reported AMBIGUOUS"
+census_has AMBIGUOUS docs/retro/s320 \
+  && ok "ids: rootcause-s3-s317-x.md under s320/ is still AMBIGUOUS with s3 declared -- 317 still counts beside the masked id" \
+  || bad "ids: rootcause-s3-s317-x.md under s320/ is not AMBIGUOUS -- masking s3 swallowed the s317 beside it"
+# The two mis-shaped headers (an inline value, a trailing space) and the one three-space entry are each named,
+# and nothing else is: the exact header and its two-space entries (s93-2, S3) are the near-miss, held by the counts.
+N_HDR="$(grep -cF "header line 'not-sprint-ids:" <<<"$NOUT")" || N_HDR=0
+N_SHP="$(grep -cF "is not read: an entry is indented exactly two spaces" <<<"$NOUT")" || N_SHP=0
+if grep -qF "header line 'not-sprint-ids: s9' that is not exactly" <<<"$NOUT" \
+   && grep -qF "header line 'not-sprint-ids: ' that is not exactly" <<<"$NOUT" \
+   && grep -qF "'not-sprint-ids:' line '   s77' is not read" <<<"$NOUT" \
+   && [ "$N_HDR" -eq 2 ] && [ "$N_SHP" -eq 1 ] \
+   && grep -qF "'not-sprint-ids:' entry 'docs/s3' is not read" <<<"$NOUT" \
+   && grep -qF "'not-sprint-ids:' entry 'foo' is not read" <<<"$NOUT" \
+   && ! grep -qF "entry 's93-2'" <<<"$NOUT" && grep -q '^DECLARATION —' <<<"$NOUT"; then
+  ok "ids: the DECLARATION row names the inline-valued header, the trailing-space header, the three-space entry, the entry with a '/' and the entry with no token shape, and not the well-formed header or the readable s93-2"
+else bad "ids: the DECLARATION row is missing, misses an unreadable line (headers=$N_HDR want 2, shape=$N_SHP want 1), or names a readable one: $(grep -F 'UNREADABLE' <<<"$NOUT" | cut -c1-120 | tr '\n' ';')"; fi
+
+# THE JOIN, ON THE DECLARED TREE: the blocking set equals the set the migration moves.
+bash "$MIG" --root "$NW" --apply >/dev/null 2>&1
+NMOVED="$(cd "$NW" && git status --porcelain -M | sed -n 's/^R[ M]*\(.*\) -> .*$/\1/p' | sort)"
+if [ -n "$NBLOCK" ] && [ "$NBLOCK" = "$NMOVED" ] && grep -qxF 'docs/reviews/s300-x/s93-2-y.md' <<<"$NMOVED"; then
+  ok "ids: on the declared tree the validator's blocking set equals the migration's move set ($(grep -c . <<<"$NBLOCK") paths, the declared-id path among them)"
+else
+  bad "ids: on the declared tree the validator and the migration disagree about the governed set"
+  diff <(printf '%s\n' "$NBLOCK") <(printf '%s\n' "$NMOVED") | sed 's/^/        /'
+fi
+
+# THE WRITE GUARD. A deny is a JSON decision on stdout; an allow is silence. Each allow has a
+# deny twin one property apart in the same world, so a guard that never answers fails here.
+guard() { printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1" | CLAUDE_PROJECT_DIR="$NW" bash "$HOOK" 2>/dev/null; }
+G_ID="$(guard docs/reviews/s93-2-x.md)"; G_NEAR="$(guard docs/reviews/s93-20-x.md)"; G_N4="$(guard docs/reviews/s3-s317-x.md)"
+if [ -z "$G_ID" ] && grep -qF '"permissionDecision": "deny"' <<<"$G_NEAR"; then
+  ok "guard: a Write of the declared s93-2-x.md is allowed, and its undeclared twin s93-20-x.md is denied"
+else bad "guard: declared s93-2-x.md gave [$(head -c 120 <<<"$G_ID")], undeclared s93-20-x.md gave [$(head -c 120 <<<"$G_NEAR")]"; fi
+grep -qF 'docs/reviews/s317/s3-x.md' <<<"$G_N4" \
+  && ok "guard: s3-s317-x.md with s3 declared is denied for sprint 317 and told docs/reviews/s317/s3-x.md, the id kept" \
+  || bad "guard: s3-s317-x.md was not denied toward docs/reviews/s317/s3-x.md: [$(head -c 200 <<<"$G_N4")]"
+rm -rf "$NW"
 
 # =============================================================================
 # 7. CORE'S OWN GATE-EVIDENCE PRESCRIPTIONS. Sections 1-6 hold a CONSUMER's real

@@ -135,6 +135,11 @@ N_ROOTS="$(printf '%s\n' "$SCAN_ROOTS" | grep -c .)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/apval-XXXXXX")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 printf '%s\n' "$AREAS" > "$TMP/areas"
+# THE CONSUMER'S not-sprint-ids, read by the one resolver and handed to the classifier as a FILE.
+# An empty file is no declaration: the mask is then the identity and every row is what it was.
+cfg --not-sprint-ids > "$TMP/nsi"
+: > "$TMP/nsi.none"
+SYNTAX="$(cfg --consumer-syntax)"
 
 # THE SUBJECT IS TRACKED FILES UNDER THE SCAN ROOTS. `git ls-files` with a pathspec per root, so
 # a root that matches nothing contributes nothing rather than erroring the whole read.
@@ -186,8 +191,8 @@ N_SUBJECT=$(( $(grep -c . "$TMP/paths" || true) + N_UNSAFE ))
 #
 # ONE CLASSIFIER, USED BY THE PROBE BELOW AND BY THE REAL RUN. A probe that exercises a COPY of
 # the predicate proves the copy.
-classify() { # <paths-file> -> CLASS<TAB>path<TAB>detail, one row per path
-awk -v areas_file="$TMP/areas" -v tokenre="$TOKEN_RE" -v slotre="$SLOT_RE" -v roots="$(printf '%s ' $SCAN_ROOTS)" '
+classify() { # <paths-file> <not-sprint-ids file> -> CLASS<TAB>path<TAB>detail, one row per path
+awk -v areas_file="$TMP/areas" -v nsi_file="$2" -v tokenre="$TOKEN_RE" -v slotre="$SLOT_RE" -v roots="$(printf '%s ' $SCAN_ROOTS)" '
 # A LEGACY STORY PATH IS NON-CONFORMING BY POSITION, WHATEVER IT IS CALLED. The grammar places
 # `stories/` only under `s<N>/`, so a `stories/` directory with no `s<N>/` component above it
 # cannot hold a conforming file. That is what replaced the whole-corpus deferral: the ambiguity
@@ -221,8 +226,31 @@ function comp_numbers(comp,   norm, f, m, j, out) {
   for (j = 1; j <= m; j++) if (f[j] ~ /^[sS][0-9]+$/) out = out " " (substr(f[j], 2) + 0)
   return out
 }
+# THE DECLARED NOT-SPRINT IDS, MASKED OUT OF A COPY OF THE COMPONENT before any token is read.
+# An occurrence bounded on the left by the component start or `-` and on the right by the end, `-`
+# or `.` becomes `_`, which no token can contain; the bounding `-` stays and every occurrence goes.
+# Literal and case-insensitive (`index` over `tolower`), never a regex. A component that is wholly
+# a sprint token is never masked, so a declaration cannot hide the slot. The mask feeds every
+# enumeration below; what is PRINTED is always the original component.
+function mask(comp,   k, id, L, pos, off, left, right) {
+  if (nn == 0 || comp ~ /^([sS]|[sS][pP][rR][iI][nN][tT]-)[0-9]+$/) return comp
+  for (k = 1; k <= nn; k++) {
+    id = nsi[k]; L = length(id); off = 0
+    while ((pos = index(substr(tolower(comp), off + 1), id)) > 0) {
+      pos += off
+      left = (pos == 1) ? "-" : substr(comp, pos - 1, 1)
+      right = substr(comp, pos + L, 1)
+      if (left == "-" && (right == "" || right == "-" || right == "."))
+        comp = substr(comp, 1, pos - 1) "_" substr(comp, pos + L)
+      off = pos
+    }
+  }
+  return comp
+}
 BEGIN {
   while ((getline a < areas_file) > 0) if (a != "") areas[++na] = a
+  nn = 0
+  while ((getline a < nsi_file) > 0) if (a != "") nsi[++nn] = a
   nr = split(roots, rootv, " ")
 }
 {
@@ -260,7 +288,7 @@ BEGIN {
       if (index(rest, "/") == 0) { area = r; break }       # sits directly in the scan root
       if (index(r, "/") > 0)     { area = r; break }       # `docs/retro` IS an area
       first = rest; sub(/\/.*$/, "", first)
-      if (first ~ /^(s|S|sprint-)[0-9]+$/) { noarea = r "/" first; break }
+      if (mask(first) ~ /^(s|S|sprint-)[0-9]+$/) { noarea = r "/" first; break }
       area = r "/" first                                    # the UNSTRIPPED prefix, so the slot
       break                                                 # index counts real components
     }
@@ -270,8 +298,9 @@ BEGIN {
 
   bad = ""; nbad = 0; nums = ""; delete seen; ndistinct = 0; mismatch = 0
   for (i = 1; i <= n; i++) {
-    if (c[i] !~ tokenre) continue
-    got = comp_numbers(c[i])
+    mc = mask(c[i])
+    if (mc !~ tokenre) continue
+    got = comp_numbers(mc)
     if (got == "") mismatch = 1
     m = split(got, gv, " ")
     for (j = 1; j <= m; j++) if (!(gv[j] in seen)) { seen[gv[j]] = 1; ndistinct++; nums = nums " " gv[j] }
@@ -320,7 +349,7 @@ PA="$(printf '%s\n' "$AREAS" | head -1)"
   printf '%s/s7/s7-kind.md\tNONCONFORMING\n'    "$PA"
   printf '%s/s7/kind-s8.md\tAMBIGUOUS\n'   "$PA"; } > "$TMP/probe.expect"
 cut -f1 "$TMP/probe.expect" > "$TMP/probe.paths"
-classify "$TMP/probe.paths" | cut -f1,2 > "$TMP/probe.got"
+classify "$TMP/probe.paths" "$TMP/nsi.none" | cut -f1,2 > "$TMP/probe.got"
 
 probe_bad=""
 while IFS=$'\t' read -r pp pexp; do
@@ -334,7 +363,7 @@ if [ -n "$probe_bad" ]; then
   exit 2
 fi
 
-classify "$TMP/paths" > "$TMP/rows"
+classify "$TMP/paths" "$TMP/nsi" > "$TMP/rows"
 
 cls() { awk -F'\t' -v C="$1" '$1==C' "$TMP/rows"; }
 n_of() { cls "$1" | grep -c . || true; }
@@ -379,12 +408,22 @@ if [ "$N_SELF" -ne 0 ]; then
   exit 2
 fi
 
+# AN UNREADABLE CONSUMER DECLARATION, named and never blocking: the resolver's own diagnosis.
+if [ -n "$SYNTAX" ]; then
+  echo "DECLARATION — not blocking; part of the consumer's declaration is not being read:"
+  printf '%s\n' "$SYNTAX" | sed 's/^/  /'
+  echo ""
+fi
+
 if [ "$N_AMBIG" -gt 0 ] || [ "$N_NOAREA" -gt 0 ] || [ "$N_STORY" -gt 0 ] || [ "$N_UNSAFE" -gt 0 ]; then
   echo "REPORTED — non-conforming, and NOT blocking this push. Each class is computed from the"
   echo "path, never from a list, so an entry leaves it the moment the obstruction is removed:"
   [ "$N_AMBIG" -gt 0 ] && {
     echo "  AMBIGUOUS         $N_AMBIG  path names more than one sprint; which owns it is not derivable."
     echo "                        Rename the basename to name one sprint, then the next push judges it."
+    echo "                        If a component is a domain id and not a sprint (\`s93-2\`, \`adr-s162\`),"
+    echo "                        declare it under the \`not-sprint-ids:\` block of"
+    echo "                        $(bash "$CONFIG" --consumer-file --root "$ROOT_ABS" 2>/dev/null || echo 'your artifact-paths file') instead."
   }
   [ "$N_NOAREA" -gt 0 ] && {
     echo "  NO-AREA           $N_NOAREA  a sprint directory sits directly under a scan root that is not"

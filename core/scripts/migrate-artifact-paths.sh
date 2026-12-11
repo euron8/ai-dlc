@@ -175,6 +175,16 @@ ARCHIVE_HOME="_bmad-output/implementation-artifacts"
 # what a sprint token is.
 TOKEN_RE="$(cfg --token-re)"
 
+# THE CONSUMER'S not-sprint-ids. With none declared nothing below changes; with some, the mask
+# helpers come from the resolver itself (sourced, so no process starts per path) and every
+# enumeration, strip and self-check reads the masked copy of a component.
+NSI="$(cfg --not-sprint-ids)"
+_NSI_ON=0
+if [ -n "$NSI" ]; then
+  . "$CONFIG" || exit 2
+  apc_mask_load "$NSI"; _NSI_ON=1
+fi
+
 # ONE REGEX, APPLIED PER COMPONENT, ONE TOKEN AT A TIME, TO A FIXED POINT. Three properties,
 # and the drafts that lacked each of them are the reason all three are spelled out here.
 #
@@ -237,6 +247,17 @@ strip_token() { # <component> -> _STRIP_TOKEN_OUT: the component with EVERY spri
   _STRIP_TOKEN_OUT="$_st_cur"
 }
 
+# strip_token over the MASKED component, then the declared ids put back as written: a declared id
+# is never stripped, so a path already in its slot rebuilds to itself.
+strip_masked() { # <component> -> _STRIP_TOKEN_OUT
+  if [ "$_NSI_ON" -eq 1 ]; then
+    apc_mask "$1"; strip_token "$_APC_MASK_OUT"; apc_unmask "$_STRIP_TOKEN_OUT"
+    _STRIP_TOKEN_OUT="$_APC_UNMASK_OUT"
+  else
+    strip_token "$1"
+  fi
+}
+
 sprints_in() { # <path> -> _SPRINTS_IN_OUT: the DISTINCT sprint numbers its components name, one per line, in `sort -u` order
   local _si_p="$1" _si_more=1 _si_c="" _si_cur="" _si_m="" _si_d="" _si_n="" _si_got=0
   local _si_list="" _si_rest="" _si_new="" _si_x="" _si_placed=0 _si_nl=$'\n'
@@ -247,6 +268,7 @@ sprints_in() { # <path> -> _SPRINTS_IN_OUT: the DISTINCT sprint numbers its comp
       *)   _si_c="$_si_p"; _si_more=0 ;;
     esac
     _si_cur="$_si_c"
+    [ "$_NSI_ON" -eq 0 ] || { apc_mask "$_si_c"; _si_cur="$_APC_MASK_OUT"; }
     while [[ $_si_cur =~ $TOKEN_RE ]]; do
       # Every digit run in the token match, as `grep -oE '[0-9]+'` printed them. The leftmost run
       # starts at the first digit, so its first literal occurrence is the run itself.
@@ -699,7 +721,7 @@ EOF
               # a sprint directory sitting directly under a scan root that is declared NOT to
               # be an area, so there is no area to anchor the slot to and nothing here can
               # derive one. Refused and named, not guessed.
-              *)   strip_token "${rest%%/*}"; _ac="$_STRIP_TOKEN_OUT"
+              *)   strip_masked "${rest%%/*}"; _ac="$_STRIP_TOKEN_OUT"
                    if [ -z "$_ac" ]; then
                      _refuse 'NO-AREA\t%s\t`%s/%s` is a sprint directory directly under a scan root that is not an area, so there is no area to anchor `s<N>/` to. Declare the area it belongs in, or move it under one.\n' \
                        "$src" "$r" "${rest%%/*}"
@@ -740,11 +762,13 @@ EOF
   i=0
   for c in "${parts[@]}"; do
     i=$((i + 1))
-    if ! [[ $c =~ $_STRIP_RE ]]; then
+    # The match test reads the MASKED component, so a declared not-sprint id is no match.
+    _mc="$c"; [ "$_NSI_ON" -eq 0 ] || { apc_mask "$c"; _mc="$_APC_MASK_OUT"; }
+    if ! [[ $_mc =~ $_STRIP_RE ]]; then
       if [ "$i" -lt "$ncomp" ]; then out="${out}${c}/"; prev_named="$c"; else last="$c"; fi
       continue
     fi
-    strip_token "$c"; s="$_STRIP_TOKEN_OUT"
+    strip_masked "$c"; s="$_STRIP_TOKEN_OUT"
     if [ "$i" -lt "$ncomp" ]; then
       is_nameless "$s" && continue           # the directory WAS the sprint
       out="${out}${s}/"; prev_named="$s"
@@ -765,6 +789,17 @@ EOF
   [ "$dest" = "$src" ] && continue           # already conforming
   if [ "$_unsafe" = 1 ]; then _unsafe_row; continue; fi
   printf '%s\t%s\n' "$src" "$dest" >> "$PLAN"
+  if [ "$_NSI_ON" -eq 1 ]; then
+    # The destination as the self-check must read it: each component masked, the slot never.
+    _md=""; _mr="$dest"
+    while :; do
+      case "$_mr" in
+        */*) apc_mask "${_mr%%/*}"; _md="${_md}${_APC_MASK_OUT}/"; _mr="${_mr#*/}" ;;
+        *)   apc_mask "$_mr"; _md="${_md}${_APC_MASK_OUT}"; break ;;
+      esac
+    done
+    printf '%s\t%s\n' "$src" "$_md" >> "$TMP/plan.masked"
+  fi
 done < "$TMP/tracked"
 
 # COLLISIONS ARE REFUSED, NOT RESOLVED. Two spellings of one sprint's artifact
@@ -787,10 +822,19 @@ fi
 # A DESTINATION THAT ALREADY EXISTS IS REFUSED HERE, AT PLAN TIME, with the test --apply makes
 # before each move (present, or a symlink, dangling included). A dry run that plans a move --apply
 # then refuses is a plan nobody can carry out. This includes a destination that is another planned
-# move's source. Builtin tests only, no fork.
+# move's source. Builtin tests only, no fork. A CASE-ONLY RENAME (`S3/` -> `s3/`) on a
+# case-insensitive volume finds its own source at the destination; it is kept, before both tests,
+# and --apply moves it by a hop (`_ap_hop`).
+_ap_caseonly() { # <src> <dest> -> 0 when <dest> is <src> under case folding and resolves to it
+  local _co_r=1
+  [ "$1" != "$2" ] && [ "$1" -ef "$2" ] || return 1
+  shopt -s nocasematch; [[ "$1" == "$2" ]] && _co_r=0; shopt -u nocasematch
+  return "$_co_r"
+}
 : > "$PLAN.keep"
 while IFS=$'\t' read -r src dest; do
   [ -n "$src" ] || continue
+  if _ap_caseonly "$src" "$dest"; then printf '%s\t%s\n' "$src" "$dest" >> "$PLAN.keep"; continue; fi
   if [ -e "$dest" ] || [ -L "$dest" ]; then
     printf 'DEST-EXISTS\t%s\tits destination %s already exists and is never overwritten; resolve which file is the artifact and re-run\n' \
       "$src" "$dest" >> "$REFUSE"
@@ -881,6 +925,12 @@ if [ "$N_REFUSE" -gt 0 ]; then
   echo "silently covers most of a tree reads as 'done':"
   sort "$REFUSE" | awk -F'\t' '{printf "  %-10s %s\n             %s\n", $1, $2, $3}'
   echo ""
+  if grep -q '^AMBIGUOUS' "$REFUSE"; then
+    echo "  AMBIGUOUS: where a component is a domain id and not a sprint (\`s93-2\`, \`adr-s162\`),"
+    echo "  declare it under the \`not-sprint-ids:\` block of ${REMEDY_FILE:-your artifact-paths file},"
+    echo "  one id per line indented two spaces; the next run reads past it."
+    echo ""
+  fi
 fi
 
 if [ "$N_PLAN" -eq 0 ]; then
@@ -898,7 +948,14 @@ fi
 # worst possible outcome: it looks done, the validator that lands next fails on 2000 files, and
 # the tree is worse than before. Computed by stripping the ONE legal slot and asking whether any
 # token survives.
+if [ "$_NSI_ON" -eq 1 ]; then
+  # The masked destinations of the rows still planned, so a declared id is not read as a token.
+  : >> "$TMP/plan.masked"
+  LEFTOVER="$(awk -F'\t' 'NR==FNR{k[$1]=1;next} ($1 in k){print $2}' "$PLAN" "$TMP/plan.masked" \
+              | sed -E 's#/s[0-9]+/#/#' | grep -cE "(/|-)(s|S|sprint-)[0-9]+(-|/|\.|$)" || true)"
+else
 LEFTOVER="$(cut -f2 "$PLAN" | sed -E 's#/s[0-9]+/#/#' | grep -cE "(/|-)(s|S|sprint-)[0-9]+(-|/|\.|$)" || true)"
+fi
 
 if [ "$APPLY" -eq 0 ]; then
   echo "DRY RUN — nothing was written. Planned moves, by area:"
@@ -986,11 +1043,31 @@ _ap_mkdir() { # <move> <dir> -> `mkdir -p <dir>`, recording each level it create
   done
 }
 
+# A CASE-ONLY RENAME (`S3/kind.md` -> `s3/kind.md`) on a case-insensitive volume finds its own
+# source at the destination. It is told from a real collision by three builtins -- different bytes,
+# the same file (`-ef`), equal under case folding -- and then by the move itself: once the source is
+# parked under a temporary name, a destination that still exists is a different entry, and the
+# source goes back and the move fails as `exists`. _AP_C[k] marks the move for verify and rollback.
+_AP_C=(); _AP_HOPF=""
+
+_ap_hop() { # <from> <to> <move> -> <from> renamed to <to> through a temporary name; _AP_HOPF: exists|mv on failure
+  local _hp_t="$1.ap-case.$$.$3"
+  _AP_HOPF=mv
+  [ ! -e "$_hp_t" ] && [ ! -L "$_hp_t" ] && mv -- "$1" "$_hp_t" 2>/dev/null || return 1
+  if [ -e "$2" ] || [ -L "$2" ]; then mv -- "$_hp_t" "$1" 2>/dev/null; _AP_HOPF=exists; return 1; fi
+  mv -- "$_hp_t" "$2" 2>/dev/null && return 0
+  mv -- "$_hp_t" "$1" 2>/dev/null; return 1
+}
+
 _ap_rollback() { # <from> <to, exclusive> <first move whose directories go> -> moves back, last first, then rmdir
   local _rb_k=$(($2 - 1)) _rb_j=$((_AP_MKN - 1))
   while [ "$_rb_k" -ge "$1" ]; do
-    # Never onto a source path that exists again: the file there is not this run's to replace.
-    if [ -e "${_AP_S[$_rb_k]}" ] || [ -L "${_AP_S[$_rb_k]}" ]; then
+    # Never onto a source path that exists again: the file there is not this run's to replace. A
+    # case-only move's source spelling resolves to the moved file itself, which goes back by a hop.
+    if [ -n "${_AP_C[$_rb_k]:-}" ] && [ "${_AP_S[$_rb_k]}" -ef "${_AP_D[$_rb_k]}" ]; then
+      _ap_hop "${_AP_D[$_rb_k]}" "${_AP_S[$_rb_k]}" "$_rb_k" \
+        || { echo "$PROG: FAIL — could not move ${_AP_D[$_rb_k]} back to ${_AP_S[$_rb_k]}; it is still at the destination, unstaged." >&2; _AP_RBSKIP=1; }
+    elif [ -e "${_AP_S[$_rb_k]}" ] || [ -L "${_AP_S[$_rb_k]}" ]; then
       echo "$PROG: FAIL — could not move ${_AP_D[$_rb_k]} back to ${_AP_S[$_rb_k]}: that path exists again and is never overwritten; the file is still at the destination, unstaged." >&2
       _AP_RBSKIP=1
     else
@@ -1061,8 +1138,11 @@ _ap_verify() { # <from> <to, exclusive> -> PER-FILE, THREE LEGS, AND A COUNT WOU
   while [ "$_vf_k" -lt "$2" ]; do
     _vf_src="${_AP_S[$_vf_k]}"; _vf_dest="${_AP_D[$_vf_k]}"
     _vf_before="${_AP_B[$((_vf_k - _AP_LO))]}"; _vf_after="${_AP_H[$_vf_m]}"
-    if [ -e "$_vf_src" ] || [ ! -r "$_vf_dest" ] || [ "$_vf_before" != "$_vf_after" ]; then
-      _vf_sp=no; [ ! -e "$_vf_src" ] || _vf_sp=yes
+    # A case-only move's source spelling still resolves, to the moved file itself; it is "present"
+    # only when it names some OTHER file.
+    _vf_sp=no
+    if [ -e "$_vf_src" ]; then [ -n "${_AP_C[$_vf_k]:-}" ] && [ "$_vf_src" -ef "$_vf_dest" ] || _vf_sp=yes; fi
+    if [ "$_vf_sp" = yes ] || [ ! -r "$_vf_dest" ] || [ "$_vf_before" != "$_vf_after" ]; then
       _vf_dr=no; [ ! -r "$_vf_dest" ] || _vf_dr=yes
       _AP_VK="$_vf_k"
       _AP_VMSG="$PROG: FAIL — verification failed for $_vf_src -> $_vf_dest
@@ -1085,9 +1165,14 @@ while [ "$_AP_LO" -lt "$_AP_N" ]; do
   while [ "$_ap_k" -lt "$_ap_hi" ]; do
     src="${_AP_S[$_ap_k]}"; dest="${_AP_D[$_ap_k]}"; before="${_AP_B[$((_ap_k - _AP_LO))]}"
     if [ -z "$before" ]; then _ap_fail=read; break; fi
-    if [ -e "$dest" ] || [ -L "$dest" ]; then _ap_fail=exists; break; fi
+    _AP_C[$_ap_k]=""
+    if [ -e "$dest" ] || [ -L "$dest" ]; then _ap_caseonly "$src" "$dest" || { _ap_fail=exists; break; }; _AP_C[$_ap_k]=1; fi
     _ap_mkdir "$_ap_k" "${dest%/*}" || { _ap_fail=mkdir; break; }
-    mv -- "$src" "$dest" 2>/dev/null || { _ap_fail=mv; break; }
+    if [ -n "${_AP_C[$_ap_k]}" ]; then
+      _ap_hop "$src" "$dest" "$_ap_k" || { _ap_fail="$_AP_HOPF"; break; }
+    else
+      mv -- "$src" "$dest" 2>/dev/null || { _ap_fail=mv; break; }
+    fi
     _ap_k=$((_ap_k + 1)); _ap_done="$_ap_k"
   done
   # A failed leg at k: the later moves never happened in the one-at-a-time loop, so undo them.

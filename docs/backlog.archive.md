@@ -53080,3 +53080,38 @@ Provenance: batch 284, lead ai-dlc-02, owner ai-dlc-55; id allocated by the lead
 verify: manual
 
 
+## BL-1317 — the sprint-token rule reads a consumer's own `s<digits>` ids as sprints, and a consumer has no way to declare one not a sprint
+
+**DEFECT.** Filed 2026-12-11 (batch 284, cluster TOKEN), from the consumer's filing PC-S326-SPRINT-TOKEN-REGEX-MATCHES-NON-SPRINT-IDS (graph, S326, installed `scripts/ai-dlc/artifact-path-config.sh`). Owner: `core/scripts/artifact-path-config.sh`, its three readers over real filenames (`core/scripts/validate-artifact-paths.sh`, `core/scripts/migrate-artifact-paths.sh`, `core/hooks/ai-dlc-artifact-path-guard.sh`), `core/skills/ai-dlc/templates/artifact-paths.md`, `core/skills/ai-dlc/artifact-path-grammar.md`, `core/fixtures/artifact-path-conformance/`, `core/fixtures/artifact-path-migration/`.
+
+Goal: a consumer whose own ids share the sprint token's shape declares them once, and the three readers stop reading those ids as sprints while every genuinely cross-sprint path stays reported. One done condition: on a tree holding a declared domain-id path and an undeclared cross-sprint path, the shipping validator and the migration dry run report only the cross-sprint path, and with no declaration both give the base's verdicts, the only output difference being the remedy line printed when AMBIGUOUS is non-zero; the artifact-path fixtures assert it.
+
+Defect: `TOKEN_RE` in `core/scripts/artifact-path-config.sh` (`(^|-)(s|S|sprint-)[0-9]+($|[-.])`) reads every `s<digits>` segment of a real filename component as a sprint. The consumer's domain ids have that shape: safeguards `s3`, `s7`, `s9`, `s14`, error code `s93-2`, and decision records `adr-s162`, `adr-s316-10`, `adr-s301-3`. `migrate-artifact-paths.sh` (dry run) refuses such paths as naming two different sprints and `validate-artifact-paths.sh` reports them AMBIGUOUS, for example `s326/s93-2-zero-price-analysis.md`, `s320/rootcause-s3-null-pnl-control-test.md` and `s313/stories/story-1-2-adr-s162-b1-element.md`. No syntactic narrowing of `TOKEN_RE` can separate `s3` the safeguard from `s3` the sprint, so the remedy is a consumer declaration read by the one resolver.
+
+Evidence (consumer filing): 35 paths refused or AMBIGUOUS, roughly 13 or 14 of them domain ids and the rest genuinely cross-sprint (for example `s312/evidence/s297-64-ids.lst` and `specs/s318/sweep-to-hodl-and-s317-carry-over/SPEC.md`), which must stay reported.
+
+Work list:
+
+1. The consumer artifact-paths file gains an optional `not-sprint-ids:` block in the shape of `areas:`: header at column 0, each entry indented exactly two spaces, each a literal id spelling as it appears in a filename component, matched case-insensitively.
+2. `artifact-path-config.sh --not-sprint-ids` prints the valid declared ids, lowercased and de-duplicated, from the same extractor as `areas:`; `--consumer-syntax` reports a header line carrying an inline value, trailing whitespace or a CR, a header with no readable entry, a non-blank line inside the block that is not indented exactly two spaces (three spaces, a tab), and an entry carrying `/` or whitespace or with no sprint token of its own.
+3. Each reader masks every whole-segment occurrence of a declared id (left bound: component start or `-`; right bound: component end, `-` or `.`; literal, not regex) before every sprint-number enumeration, strip and suggestion; a component that is entirely a sprint token is never masked, and the slot component is never masked. Migrate restores the declared id's text after stripping, so a declared-id path already in its slot plans no move.
+4. The guard hook calls `--not-sprint-ids` only after its existing token hit on the basename, and an error from the mode skips masking.
+5. The template documents the block with an inert, indented example; grammar rule 2 names the declaration as the one exemption; the validator's AMBIGUOUS summary names the block as the remedy for a domain id, and the migration prints that remedy once, as a footer under REFUSED, when any AMBIGUOUS row exists (never as text on the AMBIGUOUS row).
+6. Fixture arms in `artifact-path-conformance` and `artifact-path-migration`: a declared id is acquitted, an undeclared cross-sprint path is still reported, a declared id cannot acquit a misplaced slot, a declared-id path in its slot plans no move.
+7. `migrate-artifact-paths.sh --apply` moves a case-only rename (`docs/retro/S3/kind.md` -> `docs/retro/s3/kind.md`) on a case-insensitive volume through a temporary name instead of aborting on a destination that is its own source, and the dry run plans it rather than refusing it as DEST-EXISTS; a different file at the destination is refused when the move is planned (a DEST-EXISTS row) and is never overwritten. The `artifact-path-migration` fixture asserts both.
+
+**LANDED (v0.1342.0).** (batch 284, cluster TOKEN.) Items 1-7 are delivered. Provenance: PC-S326-SPRINT-TOKEN-REGEX-MATCHES-NON-SPRINT-IDS.
+
+Failure caught: graph's s326 migration dry run refused, and its pre-push validator reported AMBIGUOUS, paths whose only second "sprint" was a safeguard, error-code or decision-record id, so the consumer could not tell its real cross-sprint paths from its own ids.
+
+Result: not an efficiency entry; no outcome line owed. For a consumer with no `not-sprint-ids:` block verdicts are unchanged, and the only output difference is the remedy line, printed when AMBIGUOUS is non-zero; a case-only rename on a case-insensitive volume is now planned and moved instead of refused or aborted; graph clears its domain-id rows by declaring its ids once, and its cross-sprint rows stay reported.
+
+Step: implementation
+
+Related: BL-868: zero tests depend on load.
+
+Provenance: batch 284, consumer filing PC-S326-SPRINT-TOKEN-REGEX-MATCHES-NON-SPRINT-IDS; id allocated by the lead.
+
+verify: sh bash core/fixtures/artifact-path-conformance/run.sh >/dev/null 2>&1 && bash core/fixtures/artifact-path-migration/run.sh >/dev/null 2>&1
+
+
