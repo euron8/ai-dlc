@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1342.0] - 2026-12-11
+
+### A consumer can declare its own ids that look like a sprint (`s3`, `s93-2`, `adr-s162`), so the path validator, the migration and the path guard stop reading them as a second sprint (BL-1317)
+
+- Who it's for: a consumer whose own ids are spelled `s<digits>` (safeguards, error codes, decision records). Every such segment of a filename read as a sprint token, so a path like `s326/s93-2-zero-price-analysis.md` was refused by the migration dry run as naming two different sprints, and reported AMBIGUOUS by the pre-push validator. There was no way to say an id is not a sprint.
+- The consumer's `artifact-paths.md` now takes an optional `not-sprint-ids:` block in the same form as `areas:`: the header at column 0, then each id indented exactly two spaces, spelled as it appears in a filename. Matching is case-insensitive and literal.
+- The validator, the migration and the path guard hook mask a declared id before looking for sprint tokens, wherever the id stands as a whole segment. The component's other tokens still count, so `rootcause-s3-s317-x.md` with `s3` declared still names sprint 317. A component that is entirely a sprint token is never masked, so a declaration cannot hide a sprint directory. A declared-id path already in its slot plans no move.
+- An unreadable declaration is reported by the validator and the migration, not ignored: a `not-sprint-ids:` header carrying an inline value, trailing whitespace or a carriage return; a header with no readable entry; a line in the block not indented exactly two spaces; an entry containing `/` or whitespace, or with no sprint-token shape.
+- Where AMBIGUOUS rows exist, the validator's AMBIGUOUS summary names the `not-sprint-ids:` block as the remedy for a domain id. The migration prints that remedy once, as a footer under REFUSED, not on each AMBIGUOUS row.
+- `migrate-artifact-paths.sh --apply` now moves a case-only rename (`docs/retro/S3/kind.md` to `docs/retro/s3/kind.md`) on a case-insensitive disk through a temporary name, instead of aborting on a destination that is its own source, and the dry run plans it instead of refusing it as `DEST-EXISTS`. A different file at the destination is still refused.
+- For a consumer with no `not-sprint-ids:` block, verdicts are unchanged; the only output difference is the remedy line, printed when AMBIGUOUS is non-zero. Paths that genuinely name two sprints stay reported. Measured on a scratch clone of graph with its 8 ids declared: AMBIGUOUS rows 35 -> 22, of which 21 genuinely name two sprints.
+
 ## [0.1341.0] - 2026-12-11
 
 ### A Bash command that creates a misnamed artifact is reported at once, and a review brief for a path-shaped part gets a checksum name (BL-1318, BL-1319)

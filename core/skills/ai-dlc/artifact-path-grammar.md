@@ -65,7 +65,10 @@ sixth governs the INPUT that produces one, and is checkable only as its result:
    sprint token and rule 2 still rejects it.
 2. **No basename may carry a sprint token.** The directory is the only sprint slot. That is what
    collapses four positions into one and makes conformance a single rule rather than a union of
-   patterns.
+   patterns. **The one exemption is a declared id**: a project whose own ids look like a sprint
+   (`s3`, `s93-2`, `adr-s162`) lists them in the `not-sprint-ids:` block of the file named by
+   `consumer_artifact_paths_file:`, and the readers mask them before testing for a token. A
+   component that is entirely a sprint token is never masked.
 3. **A file at an area root carries no sprint token and no `s<N>/` parent.** That is what makes it
    durable, and it is the predicate a close-out sweep has never had.
 4. **`kind` comes from a declared closed set** — the consumer's, in the file named by

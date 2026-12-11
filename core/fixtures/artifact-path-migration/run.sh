@@ -839,20 +839,29 @@ done
 # while a tracked FILE `s299/foo` sits where its directory must go, and `zed-s297/q.md` maps under a
 # tracked SYMLINK `s297/zed`. Both are refused as DEST-EXISTS naming that ancestor, and neither is
 # planned; `sprint-298.md`, a plain move beside them, is the control and is planned.
+# The NEAR-MISS is a case-only rename, `S296/kind.md` -> `s296/kind.md`: on a case-folding volume its
+# destination "exists" because it IS the source, and it is planned, not refused, beside x1280's real one.
 EXD="$(mktemp -d "$ABW/xd-XXXXXX")" && mkdir "$EXD/w" && cp -R "$ABW/exists/." "$EXD/w" \
   && mkdir -p "$EXD/w/$PA/foo-s299" "$EXD/w/$PA/s299" "$EXD/w/$PA/zed-s297" "$EXD/w/$PA/s297" "$EXD/w/$PA/real" \
   && printf 'bar\n' > "$EXD/w/$PA/foo-s299/bar.md" && printf 'foo\n' > "$EXD/w/$PA/s299/foo" \
   && printf 'q\n' > "$EXD/w/$PA/zed-s297/q.md" && ln -s ../real "$EXD/w/$PA/s297/zed" \
   && printf 'ctl\n' > "$EXD/w/$PA/sprint-298.md" \
+  && mkdir "$EXD/w/$PA/S296" && printf 'k\n' > "$EXD/w/$PA/S296/kind.md" \
   && ( cd "$EXD/w" && git add -A && git commit -qm ancestor ) >/dev/null 2>&1 \
   || { echo "FIXTURE BROKEN: the exists dry-run copy could not be made" >&2; exit 2; }
 mig --root "$EXD/w" > "$EXD/out" 2>&1; _xrc=$?
 if [ "$_xrc" -eq 0 ] && grep -qxF "  DEST-EXISTS $PA/x1280-s1280.md" "$EXD/out" \
    && grep -qF "its destination $PA/s1280/x1280.md already exists and is never overwritten" "$EXD/out" \
-   && grep -qx '  moves planned: *300' "$EXD/out" && ! grep -qF "    $PA/x1280-s1280.md" "$EXD/out"; then
-  ok "abort-exists: the dry run refuses x1280 as DEST-EXISTS, naming source and destination, and plans the other 300"
+   && grep -qx '  moves planned: *301' "$EXD/out" && ! grep -qF "    $PA/x1280-s1280.md" "$EXD/out"; then
+  ok "abort-exists: the dry run refuses x1280 as DEST-EXISTS, naming source and destination, and plans the other 301"
 else
-  bad "abort-exists: dry run rc=$_xrc; want 0, a DEST-EXISTS row for $PA/x1280-s1280.md -> $PA/s1280/x1280.md, 300 planned and x1280 not listed"
+  bad "abort-exists: dry run rc=$_xrc; want 0, a DEST-EXISTS row for $PA/x1280-s1280.md -> $PA/s1280/x1280.md, 301 planned and x1280 not listed"
+fi
+if grep -qxF "    $PA/S296/kind.md" "$EXD/out" && grep -qxF "      -> $PA/s296/kind.md" "$EXD/out" \
+   && ! grep -qF "DEST-EXISTS $PA/S296/kind.md" "$EXD/out"; then
+  ok "dest-exists-caseonly: the case-only rename S296/kind.md -> s296/kind.md is planned, not refused as DEST-EXISTS"
+else
+  bad "dest-exists-caseonly: want S296/kind.md planned to s296/kind.md and no DEST-EXISTS row for it"
 fi
 _anc_ok=1
 for _ar in "foo-s299/bar.md s299/foo/bar.md s299/foo" "zed-s297/q.md s297/zed/q.md s297/zed"; do
@@ -1060,6 +1069,73 @@ for _v in 0 01 abc; do
     || bad "progress: AI_DLC_MIGRATE_PROGRESS_EVERY=$_v exited $_rc (want 2, empty stdout and the usage message)"
 done
 rm -rf "$PWA"
+
+# =============================================================================
+# 5c. NOT-SPRINT-IDS (BL-1317). Ids declared under the consumer file's `not-sprint-ids:` block are
+#     masked out of every component before a sprint is read, so a domain id (`s93-2`) neither makes
+#     a path AMBIGUOUS nor is stripped from the destination. One dry run; each acquittal has a
+#     near-miss the mask must not reach: a declared id's prefix with no right boundary (`s93-20`),
+#     an undeclared cross-sprint path, a component WHOLLY a declared token (`s3/` under `s5/`), and
+#     a declared id beside a real token (`s3-s317`).
+# =============================================================================
+NSW="$(small_world docs/retro/s326/s93-2-zero-price-analysis.md docs/retro/s327/s93-20-near.md \
+         docs/retro/s312/evidence/s297-64-ids.lst docs/retro/s5/s3/kind.md \
+         docs/retro/s320/rootcause-s3-s317-x.md docs/reviews/s300-x/s93-2-y.md)"
+[ -n "$NSW" ] && ( cd "$NSW" && printf 'not-sprint-ids:\n  s93-2\n  S3\n' > .claude/skills/ai-dlc/artifact-paths.md \
+  && git add -A && git commit -qm "declared ids" ) >/dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: the not-sprint-ids world could not be built" >&2; exit 2; }
+NSOUT="$(mig --root "$NSW" 2>&1)"; NSRC=$?
+# ns_refused <path> <sprints>: the AMBIGUOUS refusal row for <path>, naming exactly <sprints>.
+ns_refused() { grep -qxF "  AMBIGUOUS  $1" <<<"$NSOUT" \
+  && grep -qxF "             path names 2 different sprints ($2); which one owns it is not derivable" <<<"$NSOUT"; }
+if [ "$NSRC" -eq 0 ] && grep -q '^  moves planned: *1$' <<<"$NSOUT" \
+   && grep -qxF '      -> docs/reviews/s300/x/s93-2-y.md' <<<"$NSOUT"; then
+  ok "$(printf '%-26s %s\n' "ids-kept-in-move" "s300-x/s93-2-y.md plans ONE move, to s300/x/s93-2-y.md: the declared id is restored, not stripped")"
+else bad "$(printf '%-26s %s\n' "ids-kept-in-move" "rc=$NSRC; want one planned move to docs/reviews/s300/x/s93-2-y.md: $(grep -E 'moves planned|->' <<<"$NSOUT" | tr '\n' ';')")"; fi
+if ! grep -qF 's326/s93-2-zero-price-analysis.md' <<<"$NSOUT" && ns_refused docs/retro/s327/s93-20-near.md '327 93'; then
+  ok "$(printf '%-26s %s\n' "ids-acquitted" "the declared s93-2 under s326/ is neither moved nor refused; the undeclared s93-20 under s327/ is refused (327 93)")"
+else bad "$(printf '%-26s %s\n' "ids-acquitted" "the s326/s327 pair did not split: $(grep -E 's32[67]/' <<<"$NSOUT" | tr '\n' ';')")"; fi
+ns_refused docs/retro/s312/evidence/s297-64-ids.lst '297 312' \
+  && ok "$(printf '%-26s %s\n' "ids-cross-sprint" "the undeclared cross-sprint s297 path under s312/ is still refused AMBIGUOUS (297 312)")" \
+  || bad "$(printf '%-26s %s\n' "ids-cross-sprint" "s312/evidence/s297-64-ids.lst is no longer refused naming (297 312)")"
+ns_refused docs/retro/s5/s3/kind.md '3 5' \
+  && ok "$(printf '%-26s %s\n' "ids-whole-token" "s3/ under s5/ with s3 declared is still a sprint, refused (3 5): the mask never hides a slot")" \
+  || bad "$(printf '%-26s %s\n' "ids-whole-token" "docs/retro/s5/s3/kind.md is not refused naming (3 5) -- a declaration hid a slot-shaped component")"
+ns_refused docs/retro/s320/rootcause-s3-s317-x.md '317 320' \
+  && ok "$(printf '%-26s %s\n' "ids-beside-token" "rootcause-s3-s317-x.md under s320/ with s3 declared still names 317 (317 320)")" \
+  || bad "$(printf '%-26s %s\n' "ids-beside-token" "rootcause-s3-s317-x.md is not refused naming (317 320) -- the s3 mask swallowed s317")"
+grep -qF 'outside the slot: 0' <<<"$NSOUT" \
+  && ok "$(printf '%-26s %s\n' "ids-self-check" "the self-check reads the masked destination: a kept declared id is not a leftover token")" \
+  || bad "$(printf '%-26s %s\n' "ids-self-check" "the self-check is missing or non-zero on a destination keeping a declared id")"
+rm -rf "$NSW"
+
+# =============================================================================
+# 5d. A CASE-ONLY RENAME (BL-1317). `docs/retro/S3/kind.md` -> `docs/retro/s3/kind.md` differs only
+#     by case, so on a case-insensitive volume the destination "exists": it is the source. --apply
+#     must complete and stage the file at the lowercase path. The near-miss is the same world plus a
+#     REAL collision later in the plan (an ignored file already at `s4/y.md`): the plan refuses that
+#     row as DEST-EXISTS (BL-1315), and --apply carries out the case-only move, which stays staged.
+# =============================================================================
+CW="$(small_world docs/retro/S3/kind.md docs/retro/sprint-4/y.md)" && CC="$(mktemp -d "${TMPDIR:-/tmp}/apmig-cc-XXXXXX")" \
+  && cp -R "$CW/." "$CC" && ( cd "$CC" && printf 'docs/retro/s4/y.md\n' > .gitignore && mkdir -p docs/retro/s4 \
+       && printf 'other\n' > docs/retro/s4/y.md && git add .gitignore && git commit -qm collide ) >/dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: the case-only worlds could not be built" >&2; exit 2; }
+_ci=no; [ ! -e "$CW/docs/retro/s3/kind.md" ] || _ci=yes   # yes: the volume folds case, and the bug path is live
+COUT="$(mig --root "$CW" --apply 2>&1)"; CRC=$?
+CLS="$(git -C "$CW" ls-files -- docs/retro)"
+if [ "$CRC" -eq 0 ] && [ "$CLS" = "docs/retro/s3/kind.md
+docs/retro/s4/y.md" ] && [ "$(< "$CW/docs/retro/s3/kind.md")" = x ]; then
+  ok "$(printf '%-26s %s\n' "case-only-rename" "S3/kind.md -> s3/kind.md applies, exit 0, staged at the lowercase path (case-folding volume: $_ci)")"
+else bad "$(printf '%-26s %s\n' "case-only-rename" "rc=$CRC, ls-files: $(tr '\n' ';' <<<"$CLS") $(grep -m1 FAIL <<<"$COUT")")"; fi
+COUT="$(mig --root "$CC" --apply 2>&1)"; CRC=$?
+CLS="$(git -C "$CC" ls-files -- docs/retro)"
+if [ "$CRC" -eq 0 ] && grep -qxF "  DEST-EXISTS docs/retro/sprint-4/y.md" <<<"$COUT" \
+   && ! grep -qF "DEST-EXISTS docs/retro/S3/kind.md" <<<"$COUT" \
+   && [ "$CLS" = "docs/retro/s3/kind.md
+docs/retro/sprint-4/y.md" ] && [ "$(< "$CC/docs/retro/s4/y.md")" = other ]; then
+  ok "$(printf '%-26s %s\n' "case-only-collision" "a real collision beside it is refused DEST-EXISTS, the case-only move applies, exit 0; the ignored file is untouched")"
+else bad "$(printf '%-26s %s\n' "case-only-collision" "rc=$CRC, ls-files: $(tr '\n' ';' <<<"$CLS") $(grep -m1 -E 'FAIL|DEST-EXISTS' <<<"$COUT")")"; fi
+rm -rf "$CW" "$CC"
 
 rm -rf "$ra" "$rb" "$FW1" "$FW2" "$PW" "$PGD" "$SHIMS" "$SHIMA" "$ABW" "$EQ"
 rm -rf "$TPL"

@@ -13,6 +13,7 @@
 #   artifact-path-config.sh --grammar-file  [--root <dir>] [--grammar <file>]
 #   artifact-path-config.sh --consumer-file [--root <dir>]
 #   artifact-path-config.sh --consumer-syntax [--root <dir>]
+#   artifact-path-config.sh --not-sprint-ids  [--root <dir>]
 #
 # `--root` wins wherever it appears. With none, the root is RESOLVED (override, then a walk up
 # from this file's own install path, then CLAUDE_PROJECT_DIR, then a walk up from the cwd) and
@@ -67,12 +68,123 @@
 #   --consumer-file the contract-declared consumer artifact-paths file. Printed whether or not
 #                   it exists, because "go write this file" is the correct remedy when it does
 #                   not, and only a missing CONTRACT leaves it unnameable.
+#   --consumer-syntax
+#                   one line per UNREADABLE declaration in the consumer file, or nothing: an
+#                   `area:`-shaped file with no readable `areas:` block, a `not-sprint-ids:` header
+#                   carrying an inline value or no readable entry, and each `not-sprint-ids:` entry
+#                   that cannot be a mask. Diagnostic only: a finding is a line, never an exit code.
+#   --not-sprint-ids
+#                   the consumer's `not-sprint-ids:` block: literal ids that carry a sprint-token
+#                   shape and are NOT sprints (`s93-2`, `adr-s162`). Printed lowercased,
+#                   de-duplicated, one per line; only the entries that can be a mask (no `/`, no
+#                   whitespace or control character, and a --token-re match of their own). Empty
+#                   output, exit 0, when the file or the block is absent. The three readers of
+#                   real filenames mask each id out of a component before reading its tokens
+#                   (apc_mask below); a component that is wholly a sprint token is never masked.
+#
+# SOURCED, this file defines apc_main and the mask helpers (apc_mask_load, apc_mask,
+# apc_unmask) and runs nothing.
 #
 # Exit codes:
 #   0  -- resolved; the answer is on stdout
 #   2  -- usage error, no readable grammar, or an extraction that came back EMPTY. An empty
 #         area set makes every area inferred and an empty scan-root set makes every tree
 #         conforming, so both are refusals rather than empty output.
+
+# --- the not-sprint-id mask, for the bash readers (sourced) ---------------------------------
+#
+# apc_mask_load <ids, one per line, lowercase>  -- once per run; builds one literal,
+#   case-insensitive glob per id (`[sS]93\-2`). No process is started, here or per component.
+# apc_mask <component>  -> _APC_MASK_OUT: the component with every occurrence of a declared id
+#   bounded on the left by the component start or `-` and on the right by the component end, `-`
+#   or `.` replaced by a placeholder (\001, letters other than `s`, \001), which no sprint-token
+#   expression and no strip can match. The bounding `-` stays. _APC_MASK_K placeholders were
+#   written; _APC_MASK_T[k] holds the original text of placeholder k. A component that is wholly
+#   a sprint token (`s7`, `Sprint-7`) is returned unchanged: a declaration never hides a slot.
+# apc_unmask <string> -> _APC_UNMASK_OUT: every placeholder of the last apc_mask restored.
+_APC_MASK_N=0
+_APC_MASK_K=0
+_APC_MASK_OUT=""
+_APC_UNMASK_OUT=""
+_APC_MASK_WHOLE_RE='^([sS]|[sS][pP][rR][iI][nN][tT]-)[0-9]+$'
+apc_mask_load() {
+  local _ml_id _ml_g _ml_i _ml_ch _ml_pre
+  local _ml_lo='abcdefghijklmnopqrstuvwxyz' _ml_up='ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  _APC_MASK_N=0
+  while IFS= read -r _ml_id; do
+    [ -n "$_ml_id" ] || continue
+    _ml_g=""; _ml_i=0
+    while [ "$_ml_i" -lt "${#_ml_id}" ]; do
+      _ml_ch="${_ml_id:$_ml_i:1}"
+      case "$_ml_lo" in
+        *"$_ml_ch"*) _ml_pre="${_ml_lo%%"$_ml_ch"*}"; _ml_g="${_ml_g}[${_ml_ch}${_ml_up:${#_ml_pre}:1}]" ;;
+        *)           _ml_g="${_ml_g}\\${_ml_ch}" ;;
+      esac
+      _ml_i=$((_ml_i + 1))
+    done
+    _APC_MASK_G[$_APC_MASK_N]="$_ml_g"
+    _APC_MASK_L[$_APC_MASK_N]="${#_ml_id}"
+    _APC_MASK_N=$((_APC_MASK_N + 1))
+  done <<EOF
+$1
+EOF
+}
+_apc_ph() { # <k> -> _APC_PH: placeholder k, its digits spelled with the letters a-j
+  local _ph_d="$1" _ph_c=""
+  while [ -n "$_ph_d" ]; do
+    case "${_ph_d:$((${#_ph_d} - 1))}" in
+      0) _ph_c="a$_ph_c" ;; 1) _ph_c="b$_ph_c" ;; 2) _ph_c="c$_ph_c" ;; 3) _ph_c="d$_ph_c" ;;
+      4) _ph_c="e$_ph_c" ;; 5) _ph_c="f$_ph_c" ;; 6) _ph_c="g$_ph_c" ;; 7) _ph_c="h$_ph_c" ;;
+      8) _ph_c="i$_ph_c" ;; *) _ph_c="j$_ph_c" ;;
+    esac
+    _ph_d="${_ph_d%?}"
+  done
+  _APC_PH=$'\001'"$_ph_c"$'\001'
+}
+apc_mask() {
+  local _mk_rest _mk_out _mk_pre _mk_after _mk_g _mk_l _mk_j=0 _mk_ph _mk_left
+  _APC_MASK_K=0
+  _APC_MASK_OUT="$1"
+  [ "$_APC_MASK_N" -gt 0 ] || return 0
+  [[ $1 =~ $_APC_MASK_WHOLE_RE ]] && return 0
+  while [ "$_mk_j" -lt "$_APC_MASK_N" ]; do
+    _mk_g="${_APC_MASK_G[$_mk_j]}"; _mk_l="${_APC_MASK_L[$_mk_j]}"
+    _mk_rest="$_APC_MASK_OUT"; _mk_out=""
+    while [ -n "$_mk_rest" ]; do
+      _mk_pre="${_mk_rest%%$_mk_g*}"
+      [ "$_mk_pre" != "$_mk_rest" ] || break
+      _mk_after="${_mk_rest:$((${#_mk_pre} + _mk_l))}"
+      _mk_left="${_mk_out}${_mk_pre}"
+      if { [ -z "$_mk_left" ] || [ "${_mk_left:$((${#_mk_left} - 1))}" = "-" ]; } \
+         && case "$_mk_after" in ""|-*|.*) true ;; *) false ;; esac; then
+        _apc_ph "$_APC_MASK_K"; _mk_ph="$_APC_PH"
+        _APC_MASK_T[$_APC_MASK_K]="${_mk_rest:${#_mk_pre}:$_mk_l}"
+        _APC_MASK_K=$((_APC_MASK_K + 1))
+        _mk_out="${_mk_left}${_mk_ph}"
+        _mk_rest="$_mk_after"
+      else
+        _mk_out="${_mk_left}${_mk_rest:${#_mk_pre}:1}"
+        _mk_rest="${_mk_rest:$((${#_mk_pre} + 1))}"
+      fi
+    done
+    _APC_MASK_OUT="${_mk_out}${_mk_rest}"
+    _mk_j=$((_mk_j + 1))
+  done
+}
+apc_unmask() {
+  local _um_s="$1" _um_k=0 _um_ph _um_pre
+  while [ "$_um_k" -lt "$_APC_MASK_K" ]; do
+    _apc_ph "$_um_k"; _um_ph="$_APC_PH"
+    while :; do
+      _um_pre="${_um_s%%"$_um_ph"*}"
+      [ "$_um_pre" != "$_um_s" ] || break
+      _um_s="${_um_pre}${_APC_MASK_T[$_um_k]}${_um_s#*"$_um_ph"}"
+    done
+    _um_k=$((_um_k + 1))
+  done
+  _APC_UNMASK_OUT="$_um_s"
+}
+
 apc_main() {
 set -uo pipefail
 
@@ -205,20 +317,20 @@ CONCEAL_VAR_RE_PRESCRIBED='\$(\{[A-Za-z_]|[A-Za-z_])
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scan-roots|--areas|--token-re|--token-re-prescribed|--slot-re|--slot-re-prescribed|--conceal-re-prescribed|--conceal-id-re-prescribed|--conceal-var-re-prescribed|--grammar-file|--consumer-file|--consumer-syntax)
+    --scan-roots|--areas|--token-re|--token-re-prescribed|--slot-re|--slot-re-prescribed|--conceal-re-prescribed|--conceal-id-re-prescribed|--conceal-var-re-prescribed|--grammar-file|--consumer-file|--consumer-syntax|--not-sprint-ids)
       [ -z "$MODE" ] || { echo "$PROG: two modes given ('$MODE' and '$1'); it answers one question per call" >&2; exit 2; }
       MODE="$1"; shift ;;
     --root) ROOT="${2:-}"; [ -n "$ROOT" ] || { echo "$PROG: --root needs a directory" >&2; exit 2; }; shift 2 ;;
     --grammar) GRAMMAR_ARG="${2:-}"; [ -n "$GRAMMAR_ARG" ] || { echo "$PROG: --grammar needs a file" >&2; exit 2; }; shift 2 ;;
     -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "$PROG: unknown option '$1'" >&2
-       echo "usage: $PROG --scan-roots|--areas|--token-re|--token-re-prescribed|--slot-re|--slot-re-prescribed|--conceal-re-prescribed|--conceal-id-re-prescribed|--conceal-var-re-prescribed|--grammar-file|--consumer-file|--consumer-syntax [--root <dir>] [--grammar <file>]" >&2
+       echo "usage: $PROG --scan-roots|--areas|--token-re|--token-re-prescribed|--slot-re|--slot-re-prescribed|--conceal-re-prescribed|--conceal-id-re-prescribed|--conceal-var-re-prescribed|--grammar-file|--consumer-file|--consumer-syntax|--not-sprint-ids [--root <dir>] [--grammar <file>]" >&2
        exit 2 ;;
   esac
 done
 
 [ -n "$MODE" ] || { echo "$PROG: no mode given" >&2
-                    echo "usage: $PROG --scan-roots|--areas|--token-re|--token-re-prescribed|--slot-re|--slot-re-prescribed|--conceal-re-prescribed|--conceal-id-re-prescribed|--conceal-var-re-prescribed|--grammar-file|--consumer-file|--consumer-syntax [--root <dir>] [--grammar <file>]" >&2
+                    echo "usage: $PROG --scan-roots|--areas|--token-re|--token-re-prescribed|--slot-re|--slot-re-prescribed|--conceal-re-prescribed|--conceal-id-re-prescribed|--conceal-var-re-prescribed|--grammar-file|--consumer-file|--consumer-syntax|--not-sprint-ids [--root <dir>] [--grammar <file>]" >&2
                     exit 2; }
 
 # --token-re answers before any tree is consulted. It is a property of the grammar's RULES, not
@@ -282,6 +394,25 @@ if [ "$MODE" = "--consumer-file" ]; then
   printf '%s\n' "$CONSUMER_AREAS_REL"; exit 0
 fi
 
+# ONE EXTRACTOR FOR EVERY BLOCK IN BOTH FILES, parameterised by its header. Core's grammar and the
+# consumer's declaration carry the same `areas:` block in the same shape, the consumer file also
+# carries `not-sprint-ids:` in that shape, and two copies of this awk is how they start disagreeing
+# about what a block is. The header sits at column 0 alone on its line; each entry is indented
+# exactly two spaces; the next column-0 line ends the block.
+block_of() { awk -v h="$1:" '$0==h{f=1;next} f&&/^[^ ]/{f=0} f&&/^  [^ ]/{gsub(/^  /,"");print}' "$2"; }
+areas_of() { block_of areas "$1"; }
+
+# A not-sprint id that can be a mask: lowercased, no `/`, no whitespace or control character, and
+# a sprint-token match of its own (an entry without one would mask nothing). Reads entries on
+# stdin; prints the valid ones (VALID=1) or the invalid ones (VALID=0), in file order.
+nsi_filter() { awk -v re="$TOKEN_RE" -v want="$1" '{ l = tolower($0); ok = (l !~ /[\/[:space:][:cntrl:]]/ && l ~ re); if (want == 1 && ok && !seen[l]++) print l; if (want == 0 && !ok) print $0 }'; }
+
+if [ "$MODE" = "--not-sprint-ids" ]; then
+  [ -n "$CONSUMER_AREAS_REL" ] && [ -f "$CONSUMER_AREAS_REL" ] || exit 0
+  block_of not-sprint-ids "$CONSUMER_AREAS_REL" | nsi_filter 1
+  exit 0
+fi
+
 GRAMMAR=""
 if [ -n "$GRAMMAR_ARG" ]; then
   [ -f "$GRAMMAR_ARG" ] || { echo "$PROG: --grammar names no readable file: $GRAMMAR_ARG" >&2; exit 2; }
@@ -304,12 +435,7 @@ if [ "$MODE" = "--scan-roots" ]; then
   printf '%s\n' "$out"; exit 0
 fi
 
-# ONE EXTRACTOR FOR BOTH FILES. Core's grammar and the consumer's declaration carry the same
-# `areas:` block in the same shape, and two copies of this awk is how they start disagreeing
-# about what an area is.
-areas_of() { awk '/^areas:$/{f=1;next} f&&/^[^ ]/{f=0} f&&/^  [^ ]/{gsub(/^  /,"");print}' "$1"; }
-
-# --consumer-syntax -- ONE line naming an UNREADABLE declaration, or nothing.
+# --consumer-syntax -- one line per UNREADABLE declaration, or nothing.
 #
 # WHY THIS EXISTS AS A SEPARATE MODE. The template shipped `area: <path>` one per line for seven
 # releases while `areas_of()` above has only ever read an `areas:` block, so a consumer following
@@ -332,6 +458,33 @@ if [ "$MODE" = "--consumer-syntax" ]; then
      && grep -qE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL"; then
     printf '%s\n' "UNREADABLE DECLARATION: ${CONSUMER_AREAS_REL} carries $(grep -cE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL") 'area:' line(s) and no readable 'areas:' block, so NONE of them is being read. The one reader takes an 'areas:' header at column 0 with each area indented exactly two spaces beneath it. Rewrite the block in that shape; the areas below are inferred only because the declaration could not be parsed."
   fi
+  # THE not-sprint-ids: BLOCK, read by the same extractor. A column-0 header line that is not
+  # exactly `not-sprint-ids:` (an inline value, trailing whitespace, a CR), a non-blank line inside
+  # the block that is not two spaces then a non-space, a header with no readable entry beneath it,
+  # and an entry that cannot be a mask are each named here so a typo is never silently inert.
+  # One awk pass names the first two shapes; the block runs from the exact header to the next line
+  # whose first character is not whitespace. A tab or CR is shown as \t or \r.
+  grep -qE '^not-sprint-ids:' "$CONSUMER_AREAS_REL" || exit 0
+  awk -v f="$CONSUMER_AREAS_REL" '
+    function shown(s) { gsub(/\t/, "\\t", s); gsub(/\r/, "\\r", s); return s }
+    /^not-sprint-ids:/ && $0 != "not-sprint-ids:" {
+      printf "UNREADABLE DECLARATION: %s carries a %cnot-sprint-ids:%c header line %c%s%c that is not exactly %cnot-sprint-ids:%c (a value, trailing whitespace or a carriage return on the same line), so it is not read. Put the header alone on its line at column 0 and each id on its own line beneath it, indented exactly two spaces.\n", f, 39, 39, 39, shown($0), 39, 39, 39
+    }
+    $0 == "not-sprint-ids:" { b = 1; next }
+    b && /^[^[:space:]]/ { b = 0 }
+    b && $0 !~ /^[[:space:]]*$/ && $0 !~ /^  [^ ]/ {
+      printf "UNREADABLE DECLARATION: %s %cnot-sprint-ids:%c line %c%s%c is not read: an entry is indented exactly two spaces, then the id, with no tab.\n", f, 39, 39, 39, shown($0), 39
+    }' "$CONSUMER_AREAS_REL"
+  _nsi="$(block_of not-sprint-ids "$CONSUMER_AREAS_REL")"
+  if grep -qxE 'not-sprint-ids:' "$CONSUMER_AREAS_REL" && [ -z "$_nsi" ]; then
+    printf '%s\n' "UNREADABLE DECLARATION: ${CONSUMER_AREAS_REL} carries a 'not-sprint-ids:' header with no readable entry beneath it, so no id is declared. Indent each id exactly two spaces beneath the header."
+  fi
+  [ -n "$_nsi" ] || exit 0
+  _bad_list="$(nsi_filter 0 <<<"$_nsi")" || { echo "$PROG: could not check the 'not-sprint-ids:' entries in ${CONSUMER_AREAS_REL}; the entry filter failed." >&2; exit 2; }
+  [ -n "$_bad_list" ] || exit 0
+  while IFS= read -r _bad; do
+    printf '%s\n' "UNREADABLE DECLARATION: ${CONSUMER_AREAS_REL} 'not-sprint-ids:' entry '${_bad}' is not read: an entry is one id exactly as a filename component spells it, with no '/', whitespace or control character, and carrying a sprint-token shape of its own (an entry with none would mask nothing)."
+  done <<<"$_bad_list"
   exit 0
 fi
 

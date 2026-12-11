@@ -47,6 +47,28 @@ De-indent it when you copy it.
 An area is a path relative to the project root, and it must be DURABLE: it never moves and never
 carries a sprint token itself. It is the directory that will hold `s<N>/`.
 
+**Ids that look like a sprint but are not one are declared as one `not-sprint-ids:` block.** The
+block is optional. A filename component segment spelled `s<digits>` reads as a sprint token, so a
+project whose own ids share that shape (a safeguard `s3`, an error code `s93-2`, a decision record
+`adr-s162`) sees those paths reported as naming two sprints. The block takes the same form as
+`areas:` — the header at column 0 on a line of its own, every entry indented exactly two spaces —
+and each entry is the literal id spelling as it appears in a filename component:
+
+    not-sprint-ids:
+      s3
+      s93-2
+      adr-s162
+
+Matching is case-insensitive and literal: a `.` in an entry is a dot, never a wildcard. A declared
+id is masked only where it stands as a whole segment, bounded by the component's start or a `-` on
+the left and by its end, a `-` or a `.` on the right; every other token in that component still
+counts, so `rootcause-s3-s317-x.md` with `s3` declared still names sprint 317. **A component that is
+entirely a sprint token is never masked**: declaring `s3` cannot hide a sprint directory `s3/`.
+The example above is indented and therefore inert, for the same reason as the `areas:` example
+below; de-indent it when you copy it. An entry carrying `/` or whitespace, or one with no sprint
+token of its own, masks nothing, and the pre-push validator and the migration report it as an
+unreadable declaration rather than ignoring it. Without the block, nothing changes.
+
 **`kind:` lines are read by nothing.** Rule 4 — *`kind` comes from a declared closed set* — has no
 enforcer in the shipped toolchain, so a kind set here is a record for this project's own readers
 and is not an input to any check. Declare them if they are useful to you; do not expect a gate to

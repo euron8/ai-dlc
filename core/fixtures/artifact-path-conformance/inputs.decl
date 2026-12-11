@@ -10,3 +10,5 @@ core/team-roles/qa.md
 core/fixtures/lib/mutant.sh
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+core/hooks/ai-dlc-artifact-path-guard.sh
+core/hooks/ai-dlc-context-provenance.sh
