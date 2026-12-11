@@ -716,6 +716,14 @@ w srv-advisor-exempt "$(srvc srv-advisor)" "0" \
   "an advisor call over 150s, in the shape the harness writes it, is exempt by name"
 w srv-search-charged "$(srvc srv-search)" "1" \
   "CONTROL: a non-advisor server tool over 150s is still charged -- the exemption is the name, not the shape"
+# The harness's idle wait, a client tool_use with `{}` input. Removing Yield from EXEMPT shows
+# on yield-idle; yield-other is the same shape under another name.
+#   yield-idle   Yield, {}, 15 min, user-record result   count 0 (exempt by name)
+#   yield-other  Wait,  {}, 15 min, same                 count 1 (the shape is still charged)
+w yield-idle-exempt "$(srvc yield-idle)" "0" \
+  "a 15-min Yield, the harness's idle wait, is exempt by name"
+w yield-other-charged "$(srvc yield-other)" "1" \
+  "CONTROL: the same {} client call under a non-exempt name is still charged -- the exemption is the name, not the shape"
 # ===========================================================================
 # PAUSE-LEGAL CALLS ARE NOT STEAMROLLS (BL-783). Check B must not score a call the pause hook
 # (ai-dlc-acknowledge.sh) allows: a write matching one of its allow arms, or any advancing call

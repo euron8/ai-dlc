@@ -73,6 +73,9 @@
 #   subagent records (`isSidechain: true`) are dropped at the reader before any
 #   tool call is collected, so the widening cannot change a subagent count.
 #
+#   Yield -- the harness's idle wait, measured to end the moment anything arrives, an
+#   operator's queued message included, so it cannot starve steering.
+#
 #   The bare `git push` -- a Bash call whose command is `git push ...`, optionally behind one
 #   `cd <path> &&` and `VAR=x` assignments, with nothing chained or piped after it. The pipeline
 #   mandates it in the foreground at `timeout: 600000`, because it runs the pre-push suite.
@@ -482,7 +485,10 @@ const one = process.env.AI_DLC_T, dir = process.env.AI_DLC_D;
 // 4 of 14 past the 150s threshold, 3 more with no result recorded. Charged, each of those
 // would be a STARVATION row against a call the rules require; the reader above sees it and
 // this line excuses it by name. Every other server tool is still charged.
-const EXEMPT = new Set(["AskUserQuestion", "advisor"]);
+//
+// `Yield` is the harness's idle wait, measured to end the moment anything arrives, an
+// operator's queued message included, so it cannot starve steering; it is exempt by name.
+const EXEMPT = new Set(["AskUserQuestion", "advisor", "Yield"]);
 // EXEMPT_PUSH: the bare `git push` the pipeline mandates in the foreground. It reproduces the
 // hook's `pushfirst` and `chained` (ai-dlc-foreground-budget.sh) in behaviour: jq's regexes and
 // these differ only where a newline sits in the command, and any newline already makes `chained`
@@ -1393,7 +1399,7 @@ log(`transcripts scanned : ${files.length}${SINCE && !one ? ` (${skippedBySince}
 // (`steps/retro.md`), so this goes after it and changes none of its bytes.
 log(`corpus              : ${CORPUS_ID}`);
 log(`transcripts read    : ${files.length ? files.map(f => path.resolve(f)).join("\n                      ") : "(none)"}`);
-log(`exempt from check A : AskUserQuestion (human think-time, not starvation); a call sharing its message.id is charged only after the answer; advisor (Rule 29's named exception, every call); the bare git push (the pipeline's mandated foreground push)`);
+log(`exempt from check A : AskUserQuestion (human think-time, not starvation); a call sharing its message.id is charged only after the answer; advisor (Rule 29's named exception, every call); Yield (the harness's idle wait, ends on any arrival); the bare git push (the pipeline's mandated foreground push)`);
 log("");
 
 let bad = false;

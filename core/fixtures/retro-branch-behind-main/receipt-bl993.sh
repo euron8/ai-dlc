@@ -19,6 +19,9 @@
 #   badrecord  the same world with a hand-committed record whose squash is not on origin/main.
 #              PASS when Step 1 prints `CARRY: HARD_BLOCK underivable — the sprint-merge record`
 #              and the gh log is empty: a refused record is never overridden by a derivation.
+#   multiline  the block's record with a blank line and a CORRECTION line appended and committed.
+#              PASS when Step 1 exits 3 on `CARRY: HARD_BLOCK underivable` naming the 3 lines and
+#              `record-merge 900 7 P M`, the retro branch holds only origin/main, and gh is silent.
 #   statedir   record and carry with AI_DLC_STATE_DIR=state. PASS when the record is at
 #              state/implementation-artifacts/s900/, absent at the default path, and Step 1 carries
 #              from it with the gh log empty.
@@ -94,10 +97,14 @@ world() {
   git -C "$dc" checkout -q -b "$SB" "origin/$SB" && git -C "$dc" reset -q --hard "$M" || die "$n: re-point"
   ROUT=""
   case "$mode" in
-    block)
+    block|multi)
       sed -e 's@<N>@900@g' -e 's@<pr-number>@7@g' -e "s@<pr-head>@$P@g" -e "s@<squash>@$M@g" \
         "$W/record.tmpl" > "$W/$n-record.sh" || die "$n: record block"
-      ROUT="$( cd "$dc" && env AI_DLC_PROJECT_ROOT="$dc" ${SD:+AI_DLC_STATE_DIR="$SD"} bash "$W/$n-record.sh" 2>&1 )" ;;
+      ROUT="$( cd "$dc" && env AI_DLC_PROJECT_ROOT="$dc" ${SD:+AI_DLC_STATE_DIR="$SD"} bash "$W/$n-record.sh" 2>&1 )"
+      if [ "$mode" = multi ]; then
+        printf '\nCORRECTION (hand-appended): the PR head above is the head as merged.\n' >> "$dc/$REC" \
+          && cm "$dc" "hand-appended correction" || die "$n: correction"
+      fi ;;
     bad)
       mkdir -p "$dc/$(dirname "$REC")" && printf '7 %s %s\n' "$P" 0123456789abcdef0123456789abcdef01234567 > "$dc/$REC" \
         && cm "$dc" "hand-written record" || die "$n: bad record" ;;
@@ -144,6 +151,23 @@ if grep -q '^CARRY: HARD_BLOCK underivable — the sprint-merge record' <<<"$cou
   echo "CELL badrecord PASS a record whose squash is not on origin/main is refused by name, and gh is never asked"
 else
   echo "CELL badrecord FAIL gh $g; $(grep -m1 '^CARRY: ' <<<"$cout" || echo 'no CARRY line')"; fail=1
+fi
+# ---- multiline --------------------------------------------------------------------------------
+if [ -s "$W/record.tmpl" ]; then
+  world ml multi
+  cout="$(step1 ml)"; mrc=$?; g="$(ghcalls)"
+  cl="$(grep -m1 '^CARRY: ' <<<"$cout")"
+  rb="$(git -C "$W/ml-c" rev-parse -q --verify ai-dlc/retro/sprint-900 2>/dev/null)"
+  om="$(git -C "$W/ml-c" rev-parse origin/main)"
+  if grep -qxF "RECORD: PR #7 head $P squash $M committed at $REC" <<<"$ROUT" && [ "$mrc" = 3 ] \
+      && grep -q '^CARRY: HARD_BLOCK underivable — the sprint-merge record at the sprint tip is refused: the record has 3 lines and its line 1 is a well-formed record' <<<"$cl" \
+      && grep -qF "record-merge 900 7 $P $M" <<<"$cl" && [ "$rb" = "$om" ] && [ "$g" = silent ]; then
+    echo "CELL multiline PASS a record with a correction appended after the writer's line is refused (exit 3) with the record-merge re-run from line 1, nothing carried, gh never asked"
+  else
+    echo "CELL multiline FAIL exit $mrc, gh $g, retro branch ${rb:-absent} vs origin/main $om; ${cl:-no CARRY line}"; fail=1
+  fi
+else
+  echo "CELL multiline FAIL no record block to write the record the correction is appended to"; fail=1
 fi
 # ---- statedir ---------------------------------------------------------------------------------
 if [ -s "$W/record.tmpl" ]; then

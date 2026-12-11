@@ -46,6 +46,13 @@ the harness writes them.
 | `sib-g` | `sib-a` with the sibling's record written before the AskUserQuestion's | **0** |
 | `sib-h` | an unanswered AskUserQuestion beside a Bash that blocks 600s | **1** |
 
+## Exempt by name
+
+| case | seeded shape | expected `--count` |
+|---|---|---|
+| `yield-idle` | a client `Yield` call, `{}` input, 15 min, user-record result | **0** |
+| `yield-other` | the same shape under the non-exempt name `Wait` | **1** |
+
 ## Run
 
     bash core/fixtures/check-25-steering-conduct/run.sh

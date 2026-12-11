@@ -91,7 +91,13 @@ else
     REC="$(git show "${SPRINT_TIP}:${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
   fi
   if [ -n "$REC" ]; then
-    if [ "$(grep -c '' <<<"$REC")" != 1 ] || grep -vqxE '[0-9]+ [0-9a-f]{40} [0-9a-f]{40}' <<<"$REC"; then
+    REC_L="$(grep -c '' <<<"$REC")"; REC_1="${REC%%$'\n'*}"
+    # A record whose line 1 alone is well-formed had lines appended after the writer committed it:
+    # name the writer re-run that rewrites it to line 1, never use line 1 silently.
+    if [ "$REC_L" != 1 ] && grep -qxE '[0-9]+ [0-9a-f]{40} [0-9a-f]{40}' <<<"$REC_1"; then
+      read -r R_N R_H R_M <<<"$REC_1"
+      REC_WHY="the record has $REC_L lines and its line 1 is a well-formed record; check out $SPRINT_BRANCH, delete ai-dlc/retro/sprint-${SPRINT_N}, commit any correction prose (the lines after line 1) as $SD/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge-correction.md, run 'bash scripts/ai-dlc/deploy-validate-run.sh record-merge $SPRINT_N $R_N $R_H $R_M' to rewrite the record to that one line, and re-run the block"
+    elif [ "$REC_L" != 1 ] || grep -vqxE '[0-9]+ [0-9a-f]{40} [0-9a-f]{40}' <<<"$REC"; then
       REC_WHY="the record is not one line: PR number, head sha, squash sha"
     else
       read -r R_N R_H R_M <<<"$REC"
