@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1338.0] - 2026-12-11
+
+### A QA or code-review seat now takes each artifact's provenance pin from `gate-validation.md` Check 17, so a correctly built bug-fix story passes its provenance check (BL-1320, `PC-S326-QA-STORY-PROVENANCE-PIN-IGNORES-BUG-FIX-CLASS`).
+
+- For a consumer QA seat: the Skill-invocation provenance item in `team-roles/qa.md` no longer pins PRDs and stories to `ai-dlc-adversary-review`. It pins the skill named by the Check 17 arm that gates the artifact, so a declared folded bug-fix story is checked against `bmad-review` and a PRD against `bmad-prd`. A seat following the old text rejected every correctly executed bug-fix story.
+- For a consumer code reviewer: `team-roles/code-reviewer.md`'s "pin the class's own skill" paragraph carries the same citation.
+- Both paragraphs say a story's class is decided before its provenance block is read: it is a folded bug-fix story only when Check 17's declaration names it (the `artifact:` field of a per-bug `s<N>/bug-fix-oneshot-<slug>.md`; Check 17's "A folded bug-fix story is DECLARED" paragraph states the rest). The retro party-mode pin, `bmad-party-mode` (`retro.md` step `retro-2`), is unchanged.
+- For a consumer QA seat or code reviewer checking a retro: both role files now call `validate-retro-evidence.sh ai-dlc/retro/sprint-<N> <N>`, the two-argument form Check 17's retro arm runs; the one-argument call they gave before exited 2 without checking anything.
+- No test code is added; no load-dependent test (BL-868).
+
 ## [0.1337.0] - 2026-12-05
 
 ### A lead that re-derives a SPEC.md itself is now recorded, and the subject join accepts it as a Render instead of reading an unwritten one; the party-repair seat check now judges the stories, carry-over-evaluation and requirements rounds (BL-1293 and BL-1175, partial)

@@ -365,8 +365,14 @@ For each completed task, verify:
   require a validation sub-skill (retros, PRDs, stories, architecture
   docs), verify `scripts/ai-dlc/validate-provenance-block.sh <artifact>
   --require-skill <the evaluation that artifact class requires>` exits 0.
-  PRDs and stories require `ai-dlc-adversary-review`; a retro party-mode
-  artifact requires `bmad-party-mode`. **The flag is not optional, and its
+  That value is the skill pinned by the gate-validation.md Check 17 arm
+  that gates the artifact; a retro party-mode artifact pins
+  `bmad-party-mode` (`retro.md` step `retro-2`). Decide a story's class
+  BEFORE reading its block: a story is a folded bug-fix story only when
+  Check 17's declaration names it, the `artifact:` field of a per-bug
+  `s<N>/bug-fix-oneshot-<slug>.md` in the sprint's planning slot (Check
+  17, "A folded bug-fix story is DECLARED"). Pinning the skill the
+  story's own block names verifies nothing. **The flag is not optional, and its
   VALUE is per artifact class.** Flagless, an artifact carrying NO block at
   all FAILS (exit 1) unless the call site passes `--allow-missing` to declare
   that acceptable. Where a block IS present, flagless checks it is
@@ -378,7 +384,7 @@ For each completed task, verify:
   bad: a retro legitimately cites `bmad-party-mode`, so demanding
   `ai-dlc-adversary-review` of it exits 1 and REJECTS a correct artifact.
   For retro docs, additionally run
-  `scripts/ai-dlc/validate-retro-evidence.sh <sprint-number>` and confirm
+  `scripts/ai-dlc/validate-retro-evidence.sh ai-dlc/retro/sprint-<N> <N>` and confirm
   exit 0 (enforces transcript file + byte-match). Missing or
   malformed `SKILL_INVOCATION_PROVENANCE v1` block = REJECT. Inline
   role-play without the Skill tool invocation is a structural

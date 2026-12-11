@@ -392,7 +392,7 @@ rule prevents and must be rejected.
 Reviewer's valid responses: (a) APPROVED only if
 `scripts/ai-dlc/validate-provenance-block.sh <artifact> --require-skill <the
 evaluation that artifact class requires>` exits 0 AND (for retro docs)
-`scripts/ai-dlc/validate-retro-evidence.sh <sprint-number>` also exits 0;
+`scripts/ai-dlc/validate-retro-evidence.sh ai-dlc/retro/sprint-<N> <N>` also exits 0;
 (b) NEEDS_REWORK naming the missing block, missing field, or
 script failure output.
 
@@ -404,9 +404,15 @@ skill — but never
 that it names the RIGHT one. So the precise condition this section calls
 Critical, a block naming a sanctioned skill that was not the evaluation
 this artifact required, is exactly the one the flagless check cannot
-detect. PRDs and stories pin `ai-dlc-adversary-review`; a retro
-party-mode artifact pins `bmad-party-mode` and exits 1 against the former,
-so a blanket pin rejects correct work instead of catching forged work.
+detect. Pin the skill named by the `gate-validation.md` Check 17 arm that
+gates the artifact. A story's class is decided BEFORE its block is read: it
+is a folded bug-fix story only when Check 17's declaration names it, the
+`artifact:` field of a per-bug `s<N>/bug-fix-oneshot-<slug>.md` in the
+sprint's planning slot (Check 17, "A folded bug-fix story is DECLARED");
+pinning the skill the story's own block names verifies nothing. A
+retro party-mode artifact pins `bmad-party-mode` (`retro.md` step
+`retro-2`) and exits 1 against a story's pin, so a blanket pin rejects
+correct work instead of catching forged work.
 
 Read `.claude/team-roles/appendix/code-reviewer-ac-discrimination.md` when the story carries an AC tagged UNIVERSAL, a `LOCKED_REQUIREMENT`, or an AC guarding a bound, limit or ceiling. It holds those three severity classifications.
 
