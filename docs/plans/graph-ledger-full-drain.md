@@ -71,10 +71,10 @@ written inside it**, so a rule that must outlive its batch belongs in action 1r 
   - Bundles A and B needed lead-made member commits to pass `validate-release-version.sh` arm G, filed as BL-1326.
 - **Graph during the batch:** sprint 325 closed (`git -C /Users/n8/git/graph log --all -F --grep='sprint 325 closed'` reads 1; controls 324 = 1, 326 = 0, 999 = 0). Porcelain at the close is 53, all inside `_bmad-output/`.
 - **Owners:** all 14 are CLOSABLE, each with its worktrees removed and 0 dirty. TOKEN's one dirty worktree held a 20-byte probe log, which was deleted by literal path. Held local branch: `284-member-B-D`, a superseded DEFERRAL member whose `escalations.md` text DEFERRAL2 rewrote in the same bundle. Remote branches `284-bundle-{1,2,A,B,C}` and this close's branch remain, because this batch ran under a standing no-`--delete` constraint.
-- **NET:** over `7ac61c2ff..224f7afcd` plus this close: filed 23 (BL-1304 to BL-1324 in the batch, BL-1325 and BL-1326 at the close), closed 19. NET -4. Live backlog 30 -> 34, archive 1234 -> 1253.
+- **NET:** over `7ac61c2ff..224f7afcd` plus this close: filed 23 (BL-1304 to BL-1324 in the batch, BL-1325 and BL-1326 at the close), closed 19. NET -4. Live backlog 30 -> 34, archive 1234 -> 1253. The rulings commit after the close archived BL-806 with no build: closed 20, NET -3, live 33, archive 1254.
 - **Action 5:** 0 live `verify: sh` receipts at both ends (30 and 32 entries, all `manual`). A read-only hand then read all 30 pre-existing live entries against the range's 70 changed files: all UNAFFECTED, with 0 incidental closes (control: 32 = 30 + BL-1305/1306). Action 5 now prescribes that read whenever the receipt count is 0.
 - **Derive block, re-run at action 6 on `224f7afcd`:**
-  - `docs/backlog.md` 32 (34 with this close's filings), `docs/backlog.archive.md` 1253. Receipt histogram: 32 HAND-REVIEW.
+  - `docs/backlog.md` 32 (34 with this close's filings; 33 after the rulings commit archived BL-806), `docs/backlog.archive.md` 1253 (1254 after it). Receipt histogram: 32 HAND-REVIEW.
   - Qualifying refs 9. Filings ahead of main: 8, all `PC-S326-*`. Uncommitted filings: none.
   - Live ledger 22, archived 490, TERMINAL 318. Cited 21; unfiled 1 (RULE-B, left to graph by action 1r).
   - Discharged 19 (11 `PC-S325-*`, 8 `PC-S326-*`), in flight 2 (BL-1305, BL-1306), untouched 1 (RULE-B).
@@ -97,16 +97,16 @@ written inside it**, so a rule that must outlive its batch belongs in action 1r 
     - BL-974's `--mark-repair` record;
     - BL-1268's two residue classes;
     - BL-1274 item 9's tail (`283-RETROPUSH-b` `43ef0903e`, ships beside a release that edits `core/git-hooks/pre-push`);
-    - BL-878 items 1 and 7 and its done-condition clause.
-- **Operator questions from batch 283, still unanswered:**
-  - BL-806: close the two inseparable timestamp kinds (recommended).
-  - BL-845/847: brief graph to fill `docs/smoke-surface.txt` (recommended).
-  - BL-878: strike the hand-seeding done condition and defer the hermetic-run wrap (both recommended).
-  - BL-1270: count class-5-only output as clean (recommended).
-  - BL-1276: a read-only look at cycle-commits' 5 STAT LOSS rows (recommended).
-  - BL-1284: the `ledger-reverify.sh` trigger wording (recommended).
-  - BL-809: meet the s317-hours condition on s319 only (recommended).
-  - BL-1268: whether the installed-path residue is in scope.
+    - BL-878 items 1 and 7; its hand-seeding done-condition clause is struck by the ruling below.
+- **Operator rulings after this close (2026-12-11), each recorded in its entry's `Operator ruling (batch 284, 2026-12-11)` paragraph:** the recommendation was taken on each batch-283 question.
+  - BL-806 is closed with no build and archived.
+  - BL-845/847 gain a brief for graph to fill `docs/smoke-surface.txt`, owed by a later session.
+  - BL-878's hand-seeding done condition is struck and the hermetic-run wrap deferred.
+  - BL-1270 counts class-5-only output as clean.
+  - BL-1276's next item is a read-only look at cycle-commits' 5 STAT LOSS rows.
+  - BL-1284's trigger is the next release that edits `ledger-reverify.sh`.
+  - BL-809's hours condition reads on s319 only.
+  - BL-1268's installed-path residue is in scope, as work item 12.
 
 ### Derive the state; do not trust the numbers below
 
