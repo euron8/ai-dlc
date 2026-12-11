@@ -138,6 +138,18 @@ AC defaults to EXISTENTIAL.
 - **EXISTENTIAL** — verification requires at least ONE instance
   exhibiting the behavior; a single witness suffices.
 
+**One seeded fixture per routed outcome.** An AC that routes one
+outcome, branch or verdict of a classification whose occurrence
+depends on live data names, for each outcome it routes, a seeded
+fixture at `unit` or `integration` that drives the classification to
+that outcome and asserts the routing, on its own line inside the AC as
+`branch_fixture: <path>::<test>`. A live read, or a human reading a
+record, verifies only the outcome the live data produced; it is never
+the test for an outcome the data did not produce. The AC keeps its own
+layer; the fixture is additional. An AC with no such fixture is
+non-discriminating, and the code reviewer classifies it under
+`team-roles/appendix/code-reviewer-ac-discrimination.md`.
+
 **LR→AC discriminating coverage (MANDATORY).** Every
 `LOCKED_REQUIREMENT` (Rule 13) propagated into a story MUST map to ≥1
 acceptance criterion whose test transitions PASS→FAIL when the
@@ -267,8 +279,9 @@ failing case per AC, which subsumes both halves.
 
 ### Layered AC Verification Accounting
 
-Story acceptance criteria MUST be verifiable at exactly one
-verification layer. Layer enum (story-frontmatter optional field
+Every story acceptance criterion carries exactly one layer below, and
+an AC at any layer other than `not_applicable` MUST be verifiable at
+that layer. Layer enum (story-frontmatter optional field
 `layered_ac_count` records counts per layer):
 
 - `unit` — function-scope test, no I/O, mocks for deps.
@@ -282,6 +295,12 @@ verification layer. Layer enum (story-frontmatter optional field
   not load `CLAUDE.md` Reads explicitly (native Read, never `ctx_*`).
 - `manual_operator` — requires human action (operator-executed
   runbook step, deploy verification, visual inspection).
+- `not_applicable` — an AC that the story's own recorded decision
+  makes not applicable. It counts toward the sum below and owes no
+  verification at any layer. The AC carries, on its own line inside
+  the AC, `prior_evidence: <path>[:<anchor>]` citing the recorded
+  decision it rests on; gate-validation Check 31 resolves that path
+  and anchor.
 
 For every story, sum `layered_ac_count` values MUST equal
 `acceptance_criteria` count. The `gate-validation.md` Check 11

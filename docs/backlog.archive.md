@@ -52625,3 +52625,190 @@ Provenance: batch 284, cluster MONEY, owner ai-dlc-ea, lead ai-dlc-02; the opera
 
 verify: has core/skills/ai-dlc/steps/stories-test-strategy.md "UNBADGED value class, is read from live configuration.**"
 
+## BL-1312 — a UNIVERSAL AC that routes one outcome of a live-data classification discharges GREEN on a human read when live data never produced that outcome
+
+**DEFECT.** Filed 2026-12-11 (batch 284, cluster TESTSTRAT), from the consumer's filing PC-S325-UNIVERSAL-BRANCH-AC-NO-FIXTURE (graph, `_bmad-output/ai-dlc-update/push-candidate-ledger.md:653-661`, S325 story 2.1). Owner: `core/skills/ai-dlc/steps/stories-test-strategy.md`, the UNIVERSAL / EXISTENTIAL tagging block; `core/team-roles/appendix/code-reviewer-ac-discrimination.md` and its load trigger in `core/team-roles/code-reviewer.md`. No script is changed.
+
+Defect: an AC that routes one outcome of a classification over a live read could name, as its only test, a live read or a human reading the record at deploy-validate. Live data that produces only one outcome leaves every other outcome's routing exercised zero times, and the AC still discharges GREEN.
+
+Evidence (consumer filing): S325 story 2.1 (`_bmad-output/planning-artifacts/s325/stories/story-2-1-base-hodl-row-readback.md:79-81`, `:176-178`) had UNIVERSAL ACs AC4, AC5 and AC6 layered `live_ops`, routing outcome (b), outcome (c) and an unclassified case, each tested by "the record ... read by a human at deploy-validate section 4b". Live data produced only outcome (a); all three discharged GREEN. `grep -c -E 'outcome \(b\)|outcome \(c\)|non-SUCCESS'` on the story's test file read 0, with `grep -c 'def test_ac5'` on the same file reading 5 as control.
+
+Work list:
+
+1. `stories-test-strategy.md`, a paragraph after the UNIVERSAL / EXISTENTIAL list: an AC that routes one outcome, branch or verdict of a classification whose occurrence depends on live data names, for each outcome it routes, a seeded `unit` or `integration` fixture that drives the classification to that outcome and asserts the routing, as a `branch_fixture: <path>::<test>` line inside the AC. A live read or a human read verifies only the outcome live data produced. The AC keeps its own layer. An AC with no such fixture is non-discriminating.
+2. `code-reviewer-ac-discrimination.md`: a section classifying an outcome-routing AC that lacks one `branch_fixture:` line per routed outcome as **Important**, the appendix's severity for a UNIVERSAL AC with no discriminating-failure fixture. `code-reviewer.md`'s load trigger for that appendix also fires for an AC that routes an outcome of a live-data classification; the `ptr-code-reviewer-ac-discrimination` pin in `core/fixtures/process-rule-pins/run.sh` follows the trigger line.
+
+Enforcer: the code reviewer, which loads `code-reviewer-ac-discrimination.md` for such a story and classifies the AC there; gate-validation Check 3a checks origin coverage and never reads per-AC predicates. No Check 31 arm was built: over graph's 1351 story files, 161 UNIVERSAL `live_ops`/`manual_operator` ACs were found, of which 35 have this shape, so a shape arm's false-positive set measured 126 of 161. No tested grammar separated them (`outcome (`, `branch`, `route*` and verdict vocabulary); the best of these caught 20 of the 35 true cases and 8 false ones.
+
+**LANDED (v0.1340.0).** (batch 284, cluster TESTSTRAT.) Items 1 and 2 are delivered. Provenance: PC-S325-UNIVERSAL-BRANCH-AC-NO-FIXTURE.
+
+Failure caught: graph's S325 story 2.1 discharged three branch-routing ACs GREEN with outcomes (b), (c) and the unclassified case never exercised.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: stories-test-strategy
+
+Provenance: batch 284, consumer filing PC-S325-UNIVERSAL-BRANCH-AC-NO-FIXTURE; id allocated by the lead.
+
+verify: sh grep -q 'UNIVERSAL / EXISTENTIAL tagging' core/skills/ai-dlc/steps/stories-test-strategy.md || exit 9; grep -q 'UNIVERSAL AC Missing Discriminating-Failure Fixture' core/team-roles/appendix/code-reviewer-ac-discrimination.md || exit 9; grep -q '^`branch_fixture: <path>::<test>`' core/skills/ai-dlc/steps/stories-test-strategy.md && grep -q '^### Outcome-Routing AC Without A Per-Outcome Fixture' core/team-roles/appendix/code-reviewer-ac-discrimination.md
+
+## BL-1313 — the layered AC count has no layer for an AC the story's own decision makes not applicable, so the sum rule forces a mis-tag that sprint-status reports as owed
+
+**DEFECT.** Filed 2026-12-11 (batch 284, cluster TESTSTRAT), from the consumer's filing PC-S326-LAYERED-AC-COUNT-HAS-NO-NOT-APPLICABLE-LAYER (graph, `_bmad-output/ai-dlc-update/push-candidate-ledger.md:742-748`, S326 story 1.5). Owner: `core/skills/ai-dlc/steps/stories-test-strategy.md` § "Layered AC Verification Accounting". `core/scripts/sprint-status.sh` is unchanged.
+
+Defect: the section's layer enum has five layers (`unit`, `integration`, `e2e`, `live_ops`, `manual_operator`) and requires the sum of `layered_ac_count` to equal the AC count. It gives no layer for an AC that the story's own recorded decision makes not applicable, so the sum rule can be met only by tagging such ACs with a layer they are not verified at. Tagged `live_ops` or `manual_operator`, they are counted as owed by `layered_owed()` in `core/scripts/sprint-status.sh`, which `check-stories` REPORTS for a `done` story with no `deferred_acs`.
+
+Evidence (consumer filing): S326 story 1.5 has AC1-AC4 and AC7 not applicable under decision DP-326-1; `grep -c -F 'not_applicable'` on the installed step file read 0, with `grep -c -F 'live_ops'` on the same file reading 5 as control. The consumer resolved it locally with `not_applicable: 5`.
+
+Work list:
+
+1. `stories-test-strategy.md`: a sixth layer `not_applicable`, an AC the story's own recorded decision makes not applicable. It counts toward the sum and owes no verification at any layer; the AC keeps the layer tag `not_applicable` and carries, on its own line inside the AC, `prior_evidence: <path>[:<anchor>]` citing the recorded decision, which gate-validation Check 31 resolves (`core/scripts/validate-ac-falsifiability.sh`). The section's opening sentence says every AC carries exactly one layer and an AC at any layer other than `not_applicable` is verifiable at it.
+2. `layered_owed()` reads only `live_ops` and `manual_operator`, so a `not_applicable` count owes nothing there with no code change: the shipping function, extracted from `sprint-status.sh`, returns 0 for `{unit: 1, live_ops: 0, manual_operator: 0, not_applicable: 5}` (inline and block form) and 5 for the same five tagged `live_ops`.
+
+**LANDED (v0.1340.0).** (batch 284, cluster TESTSTRAT.) Items 1 and 2 are delivered. Provenance: PC-S326-LAYERED-AC-COUNT-HAS-NO-NOT-APPLICABLE-LAYER.
+
+Failure caught: graph's S326 story 1.5 could meet the layered sum only by tagging five not-applicable ACs with a verification layer, which reads as five owed live ACs at `done`.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: stories-test-strategy
+
+Provenance: batch 284, consumer filing PC-S326-LAYERED-AC-COUNT-HAS-NO-NOT-APPLICABLE-LAYER; id allocated by the lead.
+
+verify: sh grep -q 'Layered AC Verification Accounting' core/skills/ai-dlc/steps/stories-test-strategy.md || exit 9; grep -q '^- `not_applicable` ' core/skills/ai-dlc/steps/stories-test-strategy.md && grep -qF '`prior_evidence: <path>[:<anchor>]` citing the recorded' core/skills/ai-dlc/steps/stories-test-strategy.md
+
+## BL-1321 — retro Step 1 refuses a sprint-merge record with a hand-appended correction and names no way out
+
+**DEFECT.** Filed 2026-12-11 (batch 284, release MERGEREC). Owner: `core/scripts/retro-open.sh`.
+
+Goal: a sprint-merge record that a session corrected by appending prose is refused with the remedy that clears it. One done condition: retro Step 1 names the writer re-run, filled from the record's well-formed line 1, and a fixture arm drives that shape.
+
+Consumer report: graph's `PC-S325-SPRINT-MERGE-RECORD-MULTILINE` (`_bmad-output/ai-dlc-update/push-candidate-ledger.md`). In graph sprint 325 the record writer (`deploy-validate-run.sh record-merge`) committed a correct one-line `s325/sprint-pr-merge.txt` (graph 61a84c6b0). A session then hand-appended a blank line and a `CORRECTION (...)` paragraph to it (graph 578f2e8ee). `retro-open.sh` refused the 3-line record with `HARD_BLOCK underivable — ... the record is not one line`, exit 3, and named no remedy. The consumer rewrote the record to one line and moved the prose to `s325/sprint-pr-merge-correction.md` by hand (graph 2086f31af).
+
+The ledger's premise is corrected here. The writer never accepted a multi-line record: it validates the row as one line before its single `printf`. The extra lines were appended outside it. Its idempotency test compares the whole committed file with the row, so a re-run on a polluted record rewrites and commits the one line. The ledger's other direction, accepting a record with trailing prose, is not taken: line 1 of a multi-line record is never used silently.
+
+Work list:
+
+1. `retro-open.sh`: a record of more than one line whose line 1 alone is a well-formed row keeps the exit 3 HARD_BLOCK and carries nothing. Its `CARRY:` line names the line count and the remedy in executable order: check out the sprint branch, delete `ai-dlc/retro/sprint-<N>`, commit any correction prose (the lines after line 1) as `<state dir>/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`, run `bash scripts/ai-dlc/deploy-validate-run.sh record-merge <N> <pr> <head> <squash>` filled from line 1, and re-run the block. Every other malformed record keeps the existing message.
+2. `steps/deploy-validate.md` Step 2: a correction to a committed record is a re-run of the block with the corrected values, and explanatory prose is committed as `<state dir>/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`, never in the record.
+3. Fixture: `core/fixtures/retro-branch-behind-main/receipt-bl993.sh` cell `multiline`.
+
+**LANDED (v0.1340.0).** Batch 284, release MERGEREC, owner ai-dlc-93, lead ai-dlc-02. Items 1-3 are delivered.
+
+Result: not an efficiency entry; no outcome line owed. The motivating shape (the writer's line, a blank line, a `CORRECTION` line, committed at the sprint tip) exits 3 with the remedy line and carries nothing. Following that remedy rewrites the record to one line (the writer prints `committed at`, not `already committed`), and the re-run block carries. A record whose line 1 is malformed still reads `the record is not one line`.
+
+Step: retro
+
+Provenance: batch 284, consumer report from graph sprint 325; id allocated by lead ai-dlc-02.
+
+verify: manual
+
+
+## BL-1309 — the dev checklist writes three gate fields into `sprint-status.yaml` that nothing reads or advances
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from graph's sprint 325 push candidate `PC-S325-GATE-FIELD-NO-WRITER`. Owner: `core/team-roles/dev.md`, `core/skills/ai-dlc/steps/implementation.md`.
+
+Goal: `sprint-status.yaml` carries no gate field that no program writes past its first value. One done condition: no instruction tells a role to write a gate field into `sprint-status.yaml`, and the lead's step names where gate progress is recorded.
+
+Defect (each line read on `7ac61c2ff`): the dev's pre-commit checklist writes `gate1: pending`, `gate2: pending`, `gate3: pending` into `sprint-status.yaml` beside `status: review` (`core/team-roles/dev.md:178-179`), and the lead's step tells it to "Track gate approvals (gate1: code review, gate2: QA, gate3: story validation)" (`core/skills/ai-dlc/steps/implementation.md:280`). No script, hook or schema reads or writes those fields: `git grep -nE 'gate[123]:' -- core templates scripts ':(exclude)core/fixtures'` hits only those two lines and `validate-handoff-evidence.sh`'s unrelated `--gate2:` skip text (control: `status: review` hits `dev.md` in the same tree); the word-bounded `git grep -nwE 'gate[123]' -- core ':(exclude)core/fixtures'` finds only gate-number labels and flags (`--gate2`, `--next-gate3`, `rule-a-base "gate1 ..."`), none reading `sprint-status.yaml`; and `core/schemas/sprint-status.json` defines no gate field (control: `status` hits it 32 times). Gate progress is recorded in each gate's `gate-transition.sh` plan and the story's gate log, so the three fields stay `pending` for the story's life.
+
+Work list:
+
+1. Delete the three gate fields from the dev checklist item; the item keeps `status: review`.
+2. Replace the "Track gate approvals" bullet with one naming where gate progress is recorded and that `sprint-status.yaml` carries no gate fields.
+
+**LANDED (v0.1340.0).** (batch 284, release GATEFIELDS.) Items 1 and 2 are delivered: the fields are deleted, not given a writer.
+
+Result: not an efficiency entry; no outcome line owed. The dev checklist item reads `` `sprint-status.yaml` updated in SAME COMMIT: `status: review` ``; the implementation step's bullet says gate progress is recorded in each gate's `gate-transition.sh` plan and the story's gate log, and that `sprint-status.yaml` carries no gate fields. The `gate1: pending` line seeded into `core/fixtures/sprint-status-lifecycle`'s consumer file is left as it is. No receipt: no fixture invokes one.
+
+Step: implementation
+
+Related: BL-1310 (the same release). BL-868: zero tests depend on load.
+
+Provenance: batch 284 (lead ai-dlc-02), release GATEFIELDS, owner ai-dlc-1e; direction (delete the fields) decided by the release owner; built by the release owner's writing hand.
+
+verify: manual
+
+
+## BL-1310 — a lead's `SKIP` for an extension check can cite the extension's name instead of the clause that makes it inapplicable
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from graph's sprint 325 push candidate `PC-S325-SKIP-CITES-EXTENSION-NAME`. Owner: `core/skills/ai-dlc/steps/gate-validation.md`, `core/scripts/gate_run.py`.
+
+Goal: every `SKIP` the lead records for a check it owns names the clause in that check's body that makes it inapplicable at the gate. One done condition: the gate-validation step states that rule beside the instruction to record the lead's rows, and the citation reaches the durable gate-log row.
+
+Defect (each line read on `7ac61c2ff`): the step's "**Record every verdict the moment it is reached.**" paragraph (`core/skills/ai-dlc/steps/gate-validation.md:203-212`) tells the lead to record its own rows, consumer-extension checks without a `GATE_ARM` line included, with `gate-checkpoint.sh --nonce <n> record <check-id> <PASS|FAIL|SKIP|PENDING>`, and says nothing of what a `SKIP` rests on. The script takes an optional note (`core/scripts/gate-checkpoint.sh:36`, `[note]`), kept as the fourth field of the nonce's ledger row. `gate-run.sh close` does not carry that note into the gate-log entry: a lead-owned extension row's evidence is the fixed text "recorded by the lead at this nonce" (`core/scripts/gate_run.py:879-881`; `:753` for the result map), and the ledger note reaches a result only for a ledger id no arms row carries (`:757-758`). The ledger directory `_bmad-output/.gate-checkpoint/` is transient and ignored (`core/schemas/pipeline-state-paths.json:377-380`).
+
+Work list:
+
+1. Add a standalone rule to the gate-validation step, after the recording paragraph: before recording `SKIP` for a check the lead owns, read that check's body and pass, as the `record` call's note, the `path:line` of the clause (gate types, scope or self-skip condition) that makes it inapplicable; an `[ext:<id>]` label, an extension `id:` or a file name is not that clause.
+2. `gate-run.sh close` writes a lead-owned row's ledger note into that row's gate-log evidence, so the citation is auditable after the ledger is gone; a row with no note keeps its evidence text unchanged.
+
+**LANDED (v0.1340.0).** (batch 284, release GATEFIELDS.) Items 1 and 2 are delivered.
+
+Result: not an efficiency entry; no outcome line owed. `steps/gate-validation.md` carries a new paragraph, "**A `SKIP` the lead records cites the clause that makes the check inapplicable.**", between the recording paragraph and "**Carrying a PASS at a non-implementation gate.**": it gives the full call `gate-checkpoint.sh --nonce <gate_nonce> record <check-id> SKIP <path:line>` and says `gate-run.sh close` shows the note in that check's gate-log row. In `gate_run.py`, `compose_entry` takes the ledger notes `close` already parses, and the row for 13, H1, `failure` or a lead-owned extension check reads `recorded by the lead at this nonce: <note>` when the ledger row has a note; with none its evidence is byte-identical to before. GATE_METRIC is unchanged (its `evidence` field is the source tag `ledger`). The gate-log Result cell takes a `(<tok>)` tag only from evidence that BEGINS `reason=<tok>` (every script SKIP's form), so a note containing `reason=` neither crashes `close` nor retags the row. No program enforces that the note is a clause citation. No receipt: no fixture invokes one.
+
+Step: implementation
+
+Related: BL-1309 (the same release). BL-868: zero tests depend on load.
+
+Provenance: batch 284 (lead ai-dlc-02), release GATEFIELDS, owner ai-dlc-1e; built by the release owner's writing hand.
+
+verify: manual
+
+
+## BL-1323 — `gate-run.sh close` writes no extension check's fields into the gate-log entry, so a consumer's Check 914 fails on the retro entry the program wrote
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from the consumer's pending-change ledger entry PC-S325-CLOSE-OMITS-914-FIELDS; built in the same batch. Owner: `core/scripts/gate_run.py` (`compose_entry`), `core/skills/ai-dlc/steps/gate-validation.md` Check 12.
+
+Goal: a field an extension check asks the gate-log entry to carry, and whose value the lead already records in the snapshot's `## Context Reminders` section, reaches the entry `gate-run.sh close` writes, with no extension's field names in core. One done condition: `compose_entry` copies each qualifying Context Reminders bullet into the heading block after `hard_block_fail:`, and `core/fixtures/gate-transition` pins it in both directions.
+
+Defect: `compose_entry` (`core/scripts/gate_run.py:834-889` at `7ac61c2ff`) writes a fixed heading block (`Timestamp:`, `Gate: | nonce:`, `validation_intensity:`, `steering_violations:`, `hard_block_fail:`, `story_status:`). Since Check 12 became the program's, nothing writes an extension's fields into the entry, and the lead types no row.
+
+Evidence (graph, read-only): the consumer's Check 914 (`.claude/skills/ai-dlc/extensions/checks/gate-validation-push-914.md:20-38`) requires the retro entry to carry `hard_block_count` and `hard_block_class[]` and FAILs when they are absent. The values sit in the snapshot's Context Reminders section (`_bmad-output/pipeline-snapshot.md:117-124`: `- hard_block_count: 1`, `- hard_block_class[]: [spec_ambiguity]`). After the s325 retro close at nonce `retro-20261207T233206Z` the gate log carried `hard_block_fail:` only, and the lead added the two fields by hand (`gate-log.md:1616-1618`).
+
+Work list:
+
+1. `compose_entry` emits `key: value` after `hard_block_fail:`, in snapshot order, for each `- key: value` bullet of the first section whose heading begins `## Context Reminders` (ending at the next `## `), when the key is not one of Check 14's five fields and not a heading-block field, the key matches `^[a-z_][a-z0-9_]*(\[\])?$` and the value matches `^[A-Za-z0-9_ ,.\[\]-]{0,200}$`. Any other bullet is skipped silently; a missing section writes today's entry.
+2. Check 12's format paragraph in `steps/gate-validation.md` states the passthrough.
+3. `core/fixtures/gate-transition` arms GRCR (the GRC2 close copies the two fields before `story_status:`, and neither a core field nor a dated bullet) and GRCZ (a section of core fields only copies nothing, against the GRC2 snapshot's two).
+
+**LANDED (v0.1340.0).** (batch 284, release EXT914, owner ai-dlc-33.) Items 1-3 are delivered. `gate_run.py` gains `reminder_fields()`, called once from `compose_entry`; the core-five and heading-block sets are explicit constants (`REMINDER_CORE`, `ENTRY_HEADER`). No extension file is read and no extension's field name is in core: the key grammar and the two exclusions decide. Probe by hand on a scratch copy: the consumer's section yields `hard_block_count: 1` and `hard_block_class[]: [spec_ambiguity]`; core fields alone, or a core field in backticks, yield nothing; values carrying `|`, a backtick, `:` or `<`, or longer than 200, are skipped; the mutant without the core-five exclusion copies all five core fields.
+
+Result: not an efficiency entry; no outcome line owed. Consumer effect: the retro entry `gate-run.sh close` writes carries Check 914's two fields, so the lead no longer appends them by hand.
+
+Step: gate-validation
+
+Related: BL-868: zero tests depend on load; the new arms read one close's output and one in-process function call.
+
+Provenance: batch 284 (lead ai-dlc-02), release EXT914, owner ai-dlc-33; from graph's ledger entry PC-S325-CLOSE-OMITS-914-FIELDS, read read-only in this batch; contract by the lead (extension-file filter dropped in favour of the key grammar); id allocated by the lead.
+
+verify: manual
+
+
+## BL-1322 — steering Check A charges the harness's idle wait `Yield` as starvation
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from the reference consumer's push candidate `PC-S325-STEERING-CHECK-A`. Owner: `core/scripts/validate-steering-budget.sh`, `core/skills/ai-dlc/rule-bodies/rule-29.md`.
+
+Goal: Check A charges no call that cannot hold an operator's message. One done condition: a lead transcript whose only long call is a `Yield` reads Check A count 0, and the same client-call shape under a non-exempt name still reads 1.
+
+Premise correction: the candidate reported Check A recurring since S323, 13 calls, worst 15.0 min. All 13 are the harness `Yield` tool (input `{}`), its idle wait, and each one was ended by an arrival (the next record reads "Resumed after N minutes: something arrived"). A contract-adversary walk of all 266 graph lead transcripts found 305 arrivals inside `Yield` windows and 0 ending the `Yield` more than 5 s later, 5 human queued commands among them. The 13 are a detector false positive, not a lead blocking past the budget. The 4 `Bash` and 3 `ctx_search` rows of s326 that the validator also reports postdate the filing; they are not this entry's evidence and are not exempted.
+
+Work list:
+
+1. `validate-steering-budget.sh`: `Yield` joins `EXEMPT` by name; the header, the `EXEMPT` comment and the printed `exempt from check A` line name it.
+2. `rule-29.md`: the named exceptions are an `advisor` call and a `Yield`.
+3. Fixture arms in `check-25-steering-conduct`: `yield-idle` (a 15-min `Yield`, count 0) and `yield-other` (the same shape under the name `Wait`, count 1).
+
+**LANDED (v0.1340.0).** (batch 284, release STEER.) Items 1-3 are delivered.
+
+Result: not an efficiency entry; no outcome line owed. A `Yield` is exempt from Check A by name; every other client or server tool, `Bash` and `ctx_search` included, is charged as before.
+
+Step: n/a
+
+Related: BL-868: zero tests depend on load.
+
+Provenance: batch 284 (lead ai-dlc-02), release STEER, owner ai-dlc-5f; premise measured by the owner and a contract adversary over graph's lead transcripts, read-only. Built by the release owner's writing hand.
+
+verify: manual
+
+

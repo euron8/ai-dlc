@@ -1450,11 +1450,27 @@ gr_run grc1 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --
 if [ "$GRC" = 1 ] && [ "$(gr_entries)" = 0 ] && [ -s "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -q '^REMEDY 14 ' "$GRW/grc1.out"; then
   ok "GRC1 close with no snapshot: exit 1, REMEDY 14, no gate-log entry, OPEN still set"
 else bad "GRC1 rc=$GRC entries=$(gr_entries): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc1.out" | head -2 | tr '\n' ' ')"; fi
-printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: old.md\n- last_gate_passed: none\n- branch: main\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n- 2026-10-25T20:00Z older entry\n' > "$GRR/_bmad-output/pipeline-snapshot.md"
+GRCORE5="$(printf -- '- %s: none\n' context_reminders_sent last_yellow_fire_tokens last_yellow_fire_turns last_red_fire_tokens last_red_fire_turns)"
+printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: old.md\n- last_gate_passed: none\n- branch: main\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n- 2026-10-25T20:00Z older entry\n\n## Context Reminders\n%s\n- hard_block_count: 1\n- 2026-12-01T00:00:00Z note\n- hard_block_class[]: [spec_ambiguity]\n- `last_red_fire_turns`: 3\n' "$GRCORE5" > "$GRR/_bmad-output/pipeline-snapshot.md"
 gr_run grc2 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ ! -e "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -qx -- '- current_step_file: requirements.md' "$GRR/_bmad-output/pipeline-snapshot.md"; then
   ok "GRC2 the retry once the snapshot exists: exit 0, exactly one gate-log entry, OPEN cleared, current_step_file=requirements.md (D4)"
 else bad "GRC2 rc=$GRC entries=$(gr_entries): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc2.out" | head -2 | tr '\n' ' ')"; fi
+
+# GRCR: the entry's heading block copies the snapshot's two non-core `## Context Reminders` fields after hard_block_fail:,
+# and neither a core field nor the dated bullet. GRCZ: a section of only core fields (and a backticked core key) copies
+# nothing; the GRC2 snapshot read by the same function in the same pass is its control (two lines).
+GRHB="$(awk '/^## Gate Log:/{h=1} h && /^\|/{exit} h' "$GRG")"
+if grep -qx 'hard_block_count: 1' <<< "$GRHB" && grep -qx 'hard_block_class\[\]: \[spec_ambiguity\]' <<< "$GRHB" \
+   && ! grep -q 'context_reminders_sent\|last_red_fire_turns\|2026-12-01' <<< "$GRHB" \
+   && [ "$(grep -A3 '^hard_block_fail: ' <<< "$GRHB" | tail -1 | cut -d: -f1)" = story_status ]; then
+  ok "GRCR the entry copies hard_block_count and hard_block_class[] from Context Reminders, before story_status; no core field, no dated bullet"
+else bad "GRCR heading block: $(tr '\n' ' ' <<< "$GRHB")"; fi
+GRCZ="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import gate_run as g
+z = g.reminder_fields("## Context Reminders\n" + sys.argv[3] + "\n- `hard_block_count`: 1\n\n## Open Items\n- hard_block_count: 1\n")
+print("%d %d" % (len(z), len(g.reminder_fields(open(sys.argv[2]).read()))))' "$GRW/core/scripts" "$GRR/_bmad-output/pipeline-snapshot.md" "$GRCORE5")"
+[ "$GRCZ" = "0 2" ] && ok "GRCZ a Context Reminders section of core fields only copies nothing (0), against the GRC2 snapshot's 2" \
+  || bad "GRCZ copied/control = [$GRCZ], not [0 2]"
 
 GRM="$GRR/_bmad-output/implementation-artifacts/gate-metrics.jsonl"
 if [ -s "$GRM" ] && grep -q '"check":"26".*"verdict":"PASS"' "$GRM" && grep -q '"check":"H1".*"verdict":"PASS"' "$GRM" && ! grep -q 'DEFERRED' "$GRM"; then

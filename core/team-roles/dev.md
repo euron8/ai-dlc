@@ -175,8 +175,7 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/suite-admission.sh --s
     - [ ] Dev Agent Record populated in story file (model, date, summary).
           No `{{...}}` placeholders — gate check #4 scans for these.
     - [ ] Story file `Status:` header updated to current state
-    - [ ] `sprint-status.yaml` updated in SAME COMMIT: `status: review`,
-          `gate1: pending`, `gate2: pending`, `gate3: pending`
+    - [ ] `sprint-status.yaml` updated in SAME COMMIT: `status: review`
     - [ ] Commit message follows conventional commits with scope
     - [ ] **Scope verification:** Run `git diff --staged --stat` and verify
           every file is within the story's scope. Log the output in the

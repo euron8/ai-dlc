@@ -1433,9 +1433,9 @@ fi
 # its squash sha to the sprint branch, and retro Step 1 reads that record before any derivation. It
 # builds four re-pointed worlds from the resolved retro.md and deploy-validate.md: the block's
 # record, the carry from it with gh never asked, the no-record control that is underivable, and a
-# refused record that gh never overrides. Its subject is ABSENT when deploy-validate.md carries
-# neither the block's comment nor a `RECORD: ` token, or retro.md never names
-# `sprint-pr-merge.txt`, and then PENDING (RED in the distribution), like every subject above.
+# refused record that gh never overrides, and a record with a hand-appended correction refused
+# with the writer re-run named. Its subject is ABSENT when deploy-validate.md carries neither the
+# block's comment nor a `RECORD: ` token, or retro.md never names `sprint-pr-merge.txt`, and then PENDING (RED in the distribution), like every subject above.
 # ============================================================================
 RCPT993="$DIR/receipt-bl993.sh"
 [ -f "$RCPT993" ] || { echo "FIXTURE ERROR: missing $RCPT993" >&2; exit 2; }
@@ -1446,13 +1446,13 @@ if [ "$_recw" -eq 0 ] || [ "$_recr" -eq 0 ] || [ "$ST_CARRY" = absent ]; then
   pending "BL-993 receipt" "the sprint-merge record (deploy-validate.md's record block, retro.md's read of it)" "receipt-bl993.sh is not run" 1
 else
 bash "$RCPT993" "$RETRO" "$DVSTEP" > "$WORK/r993.out" 2>"$WORK/r993.err"; r993_rc=$?
-r993_pass="$(grep -cE '^CELL (record|carry|badrecord|statedir) PASS ' "$WORK/r993.out")" || r993_pass=0
+r993_pass="$(grep -cE '^CELL (record|carry|badrecord|multiline|statedir) PASS ' "$WORK/r993.out")" || r993_pass=0
 if [ "$r993_rc" = 9 ]; then
   bad "FIXTURE BROKEN: receipt-bl993.sh refused to build its worlds: $(head -1 "$WORK/r993.err")"
-elif [ "$r993_rc" = 0 ] && [ "$r993_pass" = 4 ]; then
-  ok "BL-993 receipt: exit 0, all four cells PASS: $(grep '^CELL ' "$WORK/r993.out" | cut -d' ' -f2-3 | tr '\n' ' ')"
+elif [ "$r993_rc" = 0 ] && [ "$r993_pass" = 5 ]; then
+  ok "BL-993 receipt: exit 0, all five cells PASS: $(grep '^CELL ' "$WORK/r993.out" | cut -d' ' -f2-3 | tr '\n' ' ')"
 else
-  bad "BL-993 receipt: exit $r993_rc with $r993_pass of 4 CELL PASS lines: $(cat "$WORK/r993.out" "$WORK/r993.err" | head -c 600 | tr '\n' ' ')"
+  bad "BL-993 receipt: exit $r993_rc with $r993_pass of 5 CELL PASS lines: $(cat "$WORK/r993.out" "$WORK/r993.err" | head -c 600 | tr '\n' ' ')"
 fi
 fi
 

@@ -277,7 +277,8 @@ Monitor task progress:
   (`qa.md` Validation Checklist), ask the operator by `AskUserQuestion`
   under Rule 3(a), with no flag, before dispatching any dev rework.
   The question marks one option `(Recommended)` or states `UNBADGED: <reason>`.
-- Track gate approvals (gate1: code review, gate2: QA, gate3: story validation)
+- Gate progress is recorded in each gate's `gate-transition.sh` plan and the story's gate log;
+  `sprint-status.yaml` carries no gate fields.
 - Every implementation gate 3 is dispatched for exactly one story (its adjudicator brief carries a
   `story:` line) through `gate-transition.sh <story> 3`. Its `gate-adjudicator` brief carries
   `gate-plan: <plan path>` naming the g3 plan, beside the `story:` line `gate-validation.md` requires.

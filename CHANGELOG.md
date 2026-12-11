@@ -19,6 +19,38 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1340.0] - 2026-12-11
+
+### A story AC that the story's own decision rules out is counted as not_applicable, and an AC routing a live-data outcome needs a seeded fixture for it (BL-1312, BL-1313)
+
+- For a consumer's story authors: an AC the story's own decision rules out takes a sixth verification layer, `not_applicable`. It counts toward the `layered_ac_count` sum and owes no verification; the AC cites its decision on its own line as `prior_evidence: <path>[:<anchor>]`, which Check 31 resolves. Before this, such ACs could only be tagged `live_ops` or `manual_operator`, which `sprint-status` check-stories reports as owed at `done`. `sprint-status.sh` is unchanged.
+- An AC that routes one outcome, branch or verdict of a live-data classification names a seeded unit or integration fixture per outcome as `branch_fixture: <path>::<test>`. A live or human read verifies only the outcome the data happened to produce. Without the fixture the code reviewer rates it Important (`team-roles/appendix/code-reviewer-ac-discrimination.md`; `team-roles/code-reviewer.md` loads that appendix for such ACs).
+- No new check arm: over the reference consumer's 161 UNIVERSAL `live_ops`/`manual_operator` ACs, a shape arm measured 126 false positives.
+
+### The dev checklist stops writing gate fields nothing reads, and a lead's SKIP cites the clause that makes a check inapplicable (BL-1309, BL-1310)
+
+- For a consumer dev: the pre-commit checklist writes only `status: review` into `sprint-status.yaml`; the `gate1`/`gate2`/`gate3: pending` fields it used to seed, which no script, hook or schema reads or advances, are gone. The implementation step names where gate progress is recorded: each gate's `gate-transition.sh` plan and the story's gate log.
+- For a consumer lead at gate validation: before recording `SKIP` for a check the lead owns, the lead passes the `path:line` of the clause in that check's body that makes it inapplicable as the `record` call's note; an `[ext:<id>]` label, an extension id or a file name is not that clause. `gate-run.sh close` shows the note in that check's gate-log row; a row with no note is unchanged.
+
+### The gate-log entry `gate-run.sh close` writes now carries the Context Reminders fields an extension check asks for (BL-1323)
+
+- For a consumer lead whose extension check requires fields in the gate-log entry (for example `hard_block_count` and `hard_block_class[]`): `gate-run.sh close` now copies each `- key: value` line of the snapshot's `## Context Reminders` section into the entry's heading block, after `hard_block_fail:`, in snapshot order. The lead no longer adds them to the entry by hand.
+- Check 14's five core fields and the heading block's own fields are never copied. A line whose key is not lower-case letters, digits and underscores (optionally ending `[]`), or whose value carries anything but letters, digits, spaces and `_ , . [ ] -` or runs past 200 characters, is skipped without a warning.
+- A snapshot with no Context Reminders section, or one holding only the core fields, gives the same entry as before.
+- `steps/gate-validation.md` Check 12 states the copy.
+
+### A sprint-merge record with a correction appended to it is refused with the command that fixes it (BL-1321)
+
+- For a consumer lead at retro Step 1: when `sprint-pr-merge.txt` has extra lines after a well-formed first line (a correction pasted under the writer's record), `retro-open.sh` still stops with exit 3 and carries nothing, but its `CARRY: HARD_BLOCK underivable` line now says what to do, in order: check out the sprint branch, delete the retro branch, commit the correction prose (the lines after line 1) as `<state dir>/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`, run `deploy-validate-run.sh record-merge` with the values from line 1 (printed in full), and re-run the block. A record with a malformed first line keeps the existing message.
+- `deploy-validate.md` Step 2 says a correction to a committed record is a re-run of the record block with the corrected values, and explanatory prose is committed as `<state dir>/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`, never in the record. The record writer is unchanged: it already writes one line only, and re-running it rewrites a record that has extra lines.
+
+### A lead's idle wait (`Yield`) no longer reads as a steering violation in Check A (BL-1322)
+
+- For a consumer lead: `validate-steering-budget.sh` Check A no longer counts a `Yield` call as STARVATION. `Yield` is the harness's idle wait and ends the moment anything arrives, an operator's queued message included, so it cannot keep the operator from reaching the lead. The `exempt from check A` line printed by the validator names it.
+- Every other foreground call is charged as before, `Bash` and `ctx_search` included.
+- Rule 29 now names `advisor` and `Yield` as its two exceptions.
+- Fixture `check-25-steering-conduct` adds a 15-minute `Yield` (count 0) and the same call under another name (count 1).
+
 ## [0.1339.0] - 2026-12-11
 
 ### A money-path acceptance criterion, trace or simulation uses the value live configuration resolves, never a repo default (BL-1324)

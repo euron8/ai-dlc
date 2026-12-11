@@ -4,7 +4,7 @@
 # Re-measured after the distribution-layout RED and arm pending-layout: 215 from two agreeing counted runs, unchanged (the arm and its mutant source gate_verdict inside command substitutions and start no bash).
 # Re-measured for BL-997 from one counted hermetic-run.sh run: receipt-bl997.sh and the five block runs of its worlds (two Step 1, three LAND), +6.
 # BL-1189 (stack build, 0.1294.0): the E5 detached-HEAD and dirt cells in run.sh: 111 -> 120. Measured by the counted seed on the stacked commit.
-148 *
+151 *
 0 core/scripts/validate-mandatory-rules.sh
 # Re-measured for BL-993 from one counted seed-verdict-store.sh run: receipt-bl993.sh and its eight starts (the receipt, four Step 1 runs, two record-block runs, one gh-stub start in the norecord cell), +8.
 # BL-915: receipt-bl990.sh and its run.sh call are gone (its carry cell's exact PR-head sha is now part 2's =head token), -7; receipt-bl993.sh's norecord cell is gone (part 2's repointed-ghfail world is the same input), -2: 109, from one counted seed-verdict-store.sh run.

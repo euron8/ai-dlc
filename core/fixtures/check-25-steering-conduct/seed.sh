@@ -163,4 +163,12 @@ srv_rec "$F" msg_01SrvSearch u-t1 "2026-07-13T14:00:00.000Z" \
 srv_rec "$F" msg_01SrvSearch u-t2 "2026-07-13T14:02:56.000Z" \
   '{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_01Search","content":{"type":"tool_search_tool_search_result","tool_references":[]}}'
 
+# --- yield-*: the harness's idle wait, a CLIENT tool_use with `{}` input ----------
+# yield-idle: a 15-min Yield with a user-record tool_result. EXEMPT by name: count 0.
+mkdir -p "$ROOT/yield-idle"; F="$ROOT/yield-idle/session.jsonl"; : > "$F"
+turn "$F" toolu_01Yield Yield '{}' "2026-07-13T15:00:00.000Z" "2026-07-13T15:15:00.000Z"
+# yield-other: the SAME shape under a non-exempt name. Still charged: count 1.
+mkdir -p "$ROOT/yield-other"; F="$ROOT/yield-other/session.jsonl"; : > "$F"
+turn "$F" toolu_01Other Wait '{}' "2026-07-13T15:00:00.000Z" "2026-07-13T15:15:00.000Z"
+
 echo "$ROOT"

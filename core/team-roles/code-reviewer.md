@@ -414,7 +414,7 @@ retro party-mode artifact pins `bmad-party-mode` (`retro.md` step
 `retro-2`) and exits 1 against a story's pin, so a blanket pin rejects
 correct work instead of catching forged work.
 
-Read `.claude/team-roles/appendix/code-reviewer-ac-discrimination.md` when the story carries an AC tagged UNIVERSAL, a `LOCKED_REQUIREMENT`, or an AC guarding a bound, limit or ceiling. It holds those three severity classifications.
+Read `.claude/team-roles/appendix/code-reviewer-ac-discrimination.md` when the story carries an AC tagged UNIVERSAL, a `LOCKED_REQUIREMENT`, an AC guarding a bound, limit or ceiling, or an AC that routes an outcome, branch or verdict of a classification whose occurrence depends on live data. It holds those severity classifications.
 
 ### Naming-Implies-Behavior Without Asserting Test = Critical
 

@@ -118,6 +118,11 @@ bash scripts/ai-dlc/deploy-validate-run.sh record-merge <N> <pr-number> <pr-head
 A `RECORD: HARD_BLOCK` line STOPs deploy-validate: correct the values and re-run the
 block. Retro Step 1 reads this record to carry the post-squash commits.
 
+A correction to a committed record is a re-run of the block with the corrected values; commit
+explanatory prose as
+`${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`,
+never in the record.
+
 ### 2a. Destructive one-time operation (Hard Gate — only when the sprint fires one)
 
 **Placement: BEFORE the operation is fired.** Skip when the sprint fires

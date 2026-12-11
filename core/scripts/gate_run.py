@@ -781,7 +781,7 @@ def cmd_close(argv, root):
     existing = open(gl, encoding="utf-8").read() if os.path.isfile(gl) else "# Gate Log\n"
     already = ("nonce: %s" % nonce) in existing
     if not already:
-        entry = compose_entry(root, meta, o, results, order, titles, bline, ledger)
+        entry = compose_entry(root, meta, o, results, order, titles, bline, ledger, lnote)
         cand = existing.rstrip("\n") + "\n\n" + entry
         tmp = gl + ".candidate"
         open(tmp, "w").write(cand)
@@ -831,7 +831,27 @@ def story_status(path):
     return mm.group(1) if mm else "absent"
 
 
-def compose_entry(root, meta, o, results, order, titles, bline, ledger):
+REMINDER_CORE = {"context_reminders_sent", "last_yellow_fire_tokens", "last_yellow_fire_turns", "last_red_fire_tokens", "last_red_fire_turns"}
+ENTRY_HEADER = {"Timestamp", "Gate", "nonce", "validation_intensity", "steering_violations", "hard_block_fail", "story_status"}
+
+
+def reminder_fields(sn):
+    # `key: value` for each `- key: value` bullet of the snapshot's first `## Context Reminders` section that is not
+    # one of Check 14's five fields or an entry header, and whose key and value fit the grammar; any other line is skipped.
+    out, on = [], None
+    for l in sn.split("\n"):
+        if l.startswith("## "):
+            if on is not None:
+                break
+            on = True if l.startswith("## Context Reminders") else None
+            continue
+        m = re.match(r"^- ([a-z_][a-z0-9_]*(?:\[\])?): ([A-Za-z0-9_ ,.\[\]-]{0,200})$", l.rstrip()) if on else None
+        if m and m.group(1) not in REMINDER_CORE and m.group(1) not in ENTRY_HEADER:
+            out.append("%s: %s" % m.groups())
+    return out
+
+
+def compose_entry(root, meta, o, results, order, titles, bline, ledger, lnote=None):
     sprint, gate, ts, nonce = meta["sprint"], meta["gate"], meta["ts"], meta["nonce"]
     sv = "SKIP"
     r25 = results.get("25")
@@ -839,7 +859,7 @@ def compose_entry(root, meta, o, results, order, titles, bline, ledger):
         m = re.search(r"\d+", r25[3] or "")
         sv = m.group(0) if m else "SKIP"
     ss = ["%s: %s" % (os.path.basename(s)[:-3], story_status(s)) for s in meta["stories"] if os.path.isfile(s)]
-    vi = "unknown"
+    vi, sn = "unknown", ""
     try:
         sn = open(os.path.join(root, "_bmad-output/pipeline-snapshot.md"), encoding="utf-8", errors="replace").read()
         mv = re.search(r"^[-*]\s*\**validation_intensity:?\**:?\s*(\S+)", sn, re.M)
@@ -851,7 +871,7 @@ def compose_entry(root, meta, o, results, order, titles, bline, ledger):
              "Gate: %s | nonce: %s" % (gate, nonce),
              "validation_intensity: %s" % vi,
              "steering_violations: %s" % sv,
-             "hard_block_fail: %s" % ("true" if any(results[c][0] == "FAIL" for c in order) else "false")]
+             "hard_block_fail: %s" % ("true" if any(results[c][0] == "FAIL" for c in order) else "false")] + reminder_fields(sn)
     lines += ["story_status:"] + ["  %s" % s for s in ss] if ss else ["story_status: none"]
     lines += ["", "| Check | Result | Evidence |", "|---|---|---|"]
     word = {"PASS": "PASSED", "FAIL": "FAILED", "SKIP": "SKIPPED", "PENDING": "PENDING"}
@@ -878,7 +898,8 @@ def compose_entry(root, meta, o, results, order, titles, bline, ledger):
             res, ev = "SKIP", "no Gate Failure was recorded at this nonce"
         elif c in ("13", "H1", "failure") or (c in ext and meta["kinds"].get(c) != "script"):
             res = ledger.get(c, "PASS")
-            ev = "recorded by the lead at this nonce"
+            # the `record` call's note (a SKIP's inapplicability clause, path:line) joins the row; no note, no suffix
+            ev = "recorded by the lead at this nonce" + (": %s" % lnote[c] if (lnote or {}).get(c) else "")
         else:
             ev = ("%s %s %s" % (ev, msg, "examined=" + ex if ex != "-" else "")).strip()
         lines.append(mkrow(label, res, ev))
@@ -892,8 +913,10 @@ def compose_entry(root, meta, o, results, order, titles, bline, ledger):
 def mkrow(label, res, ev):
     word = {"PASS": "PASSED", "FAIL": "FAILED", "SKIP": "SKIPPED", "PENDING": "PENDING"}
     tag = ""
-    if res == "SKIP" and "reason=" in ev:
-        tag = " (%s)" % ev.split("reason=")[1].split()[0]
+    # every script SKIP's evidence BEGINS `reason=<tok>`; a lead row's free-text note never tags the Result cell
+    m = re.match(r"reason=(\S+)", ev) if res == "SKIP" else None
+    if m:
+        tag = " (%s)" % m.group(1)
     return "| %s | %s | %s |" % (label, word.get(res, res) + tag, ev.replace("|", "/"))
 
 

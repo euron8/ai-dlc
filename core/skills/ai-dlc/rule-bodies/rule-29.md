@@ -10,7 +10,7 @@ window equals the duration of the in-flight foreground call.
 
 `Agent` is the only unbounded foreground primitive you control. `Bash` and
 `TaskOutput` are capped by the harness at 10 minutes; `AskUserQuestion` is the
-operator's own think-time. (`SendMessage` is not a dispatch primitive at all --
+operator's own think-time; a `Yield` ends on any arrival. (`SendMessage` is not a dispatch primitive at all --
 it reaches a teammate `Agent` already spawned, under the scope bound Rule 28
 sets. It never substitutes for a spawn.) A blocking `Agent` call is therefore the one way you
 can hold a human's message hostage -- and before this rule, ai-dlc *mandated*
@@ -20,13 +20,15 @@ longer than 2 minutes, the worst for **36 minutes**.
 **The invariant.** No foreground tool call may block longer than the steering
 budget (`steering_budget`, default **120 seconds**).
 
-**The one named exception: an `advisor` call.** The advisor tool runs server-side, takes
+**The named exceptions: an `advisor` call and a `Yield`.** The advisor tool runs server-side, takes
 no parameters and cannot be backgrounded, and a call routinely runs past the budget. Rule 32
 names the touchpoints where you make it; at R and P you arm every beat an outstanding join
 requires, in the same turn, before the call, and the other touchpoints sit where no join is
 outstanding. `validate-steering-budget.sh` reads the call and exempts EVERY advisor call by
 name from Check A, wherever it occurs; confining the call to Rule 32's touchpoints is Rule
 32's text alone, and no check enforces it. Every other server-side tool is still charged.
+A `Yield` is the harness's idle wait: it ends the moment anything arrives, an operator's
+queued message included, and `validate-steering-budget.sh` exempts it by name from Check A.
 
 **Bounded-join dispatch.** Spawn teammates with `run_in_background: true`, then
 JOIN them by arming a bounded, **backgrounded** wait-beat and ENDING YOUR TURN.

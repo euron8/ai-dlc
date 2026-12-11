@@ -26,3 +26,13 @@ verify the AC asserts the bound in the protective direction (the side
 that constrains the risk for the operation's direction), not merely
 the absence of the known failure mode. An AC that stays green under a
 wrong-side bound MUST be classified **Critical**, non-deferrable.
+
+### Outcome-Routing AC Without A Per-Outcome Fixture = Important
+
+An AC that routes an outcome, branch or verdict of a classification
+whose occurrence depends on live data, and lacks one
+`branch_fixture: <path>::<test>` line per routed outcome (a seeded
+`unit` or `integration` test that drives the classification to that
+outcome and asserts the routing), is non-discriminating and MUST be
+classified as **Important**. A live read, or a human reading a record,
+is never the test for an outcome the live data did not produce.
