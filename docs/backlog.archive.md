@@ -52580,3 +52580,24 @@ Provenance: batch 282 (lead ai-dlc-70), found by ai-dlc-9a's release WILDCARD (0
 verify: manual
 
 
+## BL-1320 — the QA and code-reviewer provenance pins send every declared bug-fix story to the wrong skill
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S326-QA-STORY-PROVENANCE-PIN-IGNORES-BUG-FIX-CLASS`. Owner: `core/team-roles/qa.md`, `core/team-roles/code-reviewer.md`.
+
+Defect (read on `7ac61c2ff`): `core/team-roles/qa.md:364-385` ("Skill-invocation provenance (HARD GATE)") and `core/team-roles/code-reviewer.md:399-409` ("Run it WITH the flag, and pin the class's own skill.") hand-listed the class pins as "PRDs and stories" → `ai-dlc-adversary-review`. `core/skills/ai-dlc/steps/gate-validation.md` Check 17 pins a declared folded bug-fix story to `bmad-review` (the bug-fix story readiness arm and the implementation-gate arm), which is the one-shot `steps/bug-investigation.md` §4 stamps, and pins the PRD to `bmad-prd`. A QA seat following qa.md therefore rejected every correctly executed bug-fix story. Consumer reading on s326 story 1.2: `--require-skill ai-dlc-adversary-review` FAILs ("blocks cite: ['bmad-review']"), and `--require-skill bmad-review` exits 0.
+
+Fix: both paragraphs drop the hand-written class list and cite instead. The pin is the skill named by the `gate-validation.md` Check 17 arm that gates the artifact; the one concrete name kept is the retro party-mode pin, `bmad-party-mode`, cited to `retro.md` step `retro-2`. Both paragraphs now say a story's class is decided before its block is read: a story is a folded bug-fix story only when Check 17's declaration names it, the `artifact:` field of a per-bug `s<N>/bug-fix-oneshot-<slug>.md` in the sprint's planning slot, citing Check 17's "A folded bug-fix story is DECLARED" paragraph for the rest of the rule; pinning the skill the story's own block names verifies nothing. Each paragraph keeps its warning about a wrong-class pin.
+
+Retro evidence call: both files called `scripts/ai-dlc/validate-retro-evidence.sh <sprint-number>` with one argument, which the script refuses (exit 2, `core/scripts/validate-retro-evidence.sh:98-101`); both now give the two-argument form Check 17's retro arm runs, `validate-retro-evidence.sh ai-dlc/retro/sprint-<N> <N>`.
+
+Tests: the release adds no test code. It is records-only and a prose fix, and no receipt is owed: no run.sh, seed.sh or lib.sh invokes one. BL-868: no load-dependent test is added.
+
+Receipt: `verify: manual`. The reading the consumer re-runs: in the installed `.claude/team-roles/qa.md`, the provenance item resolves a declared folded bug-fix story to the Check 17 bug-fix arm's pin, `bmad-review`; control, s326 story 1.2: `validate-provenance-block.sh <story 1.2> --require-skill bmad-review` exits 0 and `--require-skill ai-dlc-adversary-review` FAILs ("blocks cite: ['bmad-review']").
+
+Step: stories-test-strategy
+
+Provenance: batch 284, consumer filing `PC-S326-QA-STORY-PROVENANCE-PIN-IGNORES-BUG-FIX-CLASS`; id allocated by the lead.
+
+**LANDED (v0.1338.0).** Batch 284, cluster QA. Both role paragraphs take the pin from the gate-validation.md Check 17 arm, with the bug-fix class decided by Check 17's declaration before the story's block is read.
+
+verify: manual
