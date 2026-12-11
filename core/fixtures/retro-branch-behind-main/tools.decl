@@ -27,3 +27,4 @@ touch
 mv
 jq
 date
+cksum

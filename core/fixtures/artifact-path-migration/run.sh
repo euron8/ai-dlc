@@ -152,6 +152,16 @@ case "$OUT" in
   *) bad "self-check missing or non-zero — the plan contains paths the grammar rejects" ;;
 esac
 
+# THE DRY RUN LISTS THE WHOLE PLAN. More than 8 moves are planned here, and every one is listed:
+# the count of listed rows equals the count the run printed.
+_np="$(sed -n 's/^  moves planned: *//p' <<<"$OUT")"
+_nl="$(grep -c '^      -> ' <<<"$OUT")" || _nl=0
+if [ -n "$_np" ] && [ "$_np" -gt 8 ] && [ "$_nl" -eq "$_np" ] && grep -qF 'Planned moves, in full:' <<<"$OUT"; then
+  ok "$(printf '%-26s %s\n' "plan-listed-in-full" "the dry run lists all $_np planned moves, not a sample")"
+else
+  bad "$(printf '%-26s %s\n' "plan-listed-in-full" "moves planned '${_np:-none}' (want > 8) but $_nl row(s) listed")"
+fi
+
 # =============================================================================
 # 2. APPLY — every transform property, asserted against the TREE.
 # =============================================================================
@@ -208,6 +218,22 @@ has "$W" "_bmad-output/planning-artifacts/s301/architecture-context.md" \
 has "$W" "_bmad-output/planning-artifacts/prd.md" \
   && ok "a durable area-root file with no sprint is left alone" \
   || bad "a durable file with no sprint token was moved"
+
+# TOKENLESS STATE FILES IN A CONFORMING DIR KEEP THEIR NAMES. Core readers read `.manifest` at a
+# fixed path; promoting it to `<shard>.manifest` breaks them. Each must still be where it was, and
+# the name a promotion would have given it must not exist.
+SH=docs/reviews/s326/shards
+for _p in ".manifest:a-p5.manifest" ".era:a-p5.era" ".before/f.md:a-p5/f.md" "-.md:a-p5.md"; do
+  if has "$W" "$SH/a-p5/${_p%%:*}" && ! has "$W" "$SH/${_p#*:}"; then
+    ok "$(printf '%-26s %s\n' "tokenless-kept ${_p%%:*}" "a tokenless component in a conforming dir keeps its own name")"
+  else
+    bad "$(printf '%-26s %s\n' "tokenless-kept ${_p%%:*}" "$SH/a-p5/${_p%%:*} was moved (to $SH/${_p#*:}?)")"
+  fi
+done
+moved "tokened-word-near-miss" "$SH/b-p5.md" "$SH/b-p5/sprint-326.md" \
+                         "beside them, a tokened sprint-<N>.md still takes its container's name"
+moved "tokened-bare-near-miss" "$SH/c-p5.manifest" "$SH/c-p5/s326.manifest" \
+                         "and a bare token with an extension (s<N>.manifest) does too"
 
 # =============================================================================
 # 3. REFUSALS — each one stays put, and is NAMED.
@@ -697,14 +723,20 @@ else bad "apply-scaling: git or shasum starts GROW with the moves, or a run did 
 # moves (x1001-s1001.md .. x1300-s1300.md, each its own content) put the trouble at move 280, in the
 # SECOND batch of 256, so batch one is moved, verified and staged before it:
 #   read    the source is a dangling symlink, so it has no hash
-#   exists  an IGNORED file already sits at the destination
 #   verify  a relative symlink that resolves at the source and dangles once moved
 #   stage   a stale .git/index.lock. It refuses the FIRST index update, so this one aborts in batch
 #           one: a lock present at start cannot first appear at batch two without racing the run.
+#   mkd     apply's own `exists` refusal: a destination ABSENT at plan time and PRESENT at apply
+#           time. Two moves, in ls-files order: `foo-s5/bar.md` -> `s5/foo/bar.md` creates the
+#           directory `s5/foo`, which is the destination of the later `foo/s5` -> `s5/foo`.
 # Each is asserted on rc, `git status --porcelain=v1 -z`, `git ls-files -s` (both over _bmad-output),
-# the directory tree, and the first stderr FAIL line. Every expected value was produced by RUNNING
-# the 0.1101.0 one-at-a-time migrator on the same world and is pinned (status, index and tree as
-# the first 16 hex of their sha256); the stage line alone is the batched loop's documented new text.
+# the directory tree, and the first stderr FAIL line. Every expected value for read, verify and stage
+# was produced by RUNNING the 0.1101.0 one-at-a-time migrator on the same world and is pinned (status,
+# index and tree as the first 16 hex of their sha256); the stage line alone is the batched loop's
+# documented new text. The mkd pins were produced by running the current migrator on its world.
+#
+# AND `exists`, an IGNORED file already sitting at the destination, is no longer an apply abort: the
+# DRY RUN refuses that row as DEST-EXISTS, and --apply moves the other 299 and leaves both files.
 #
 # B1, THE STAGING ITSELF. A file committed with CRLF before `* text=auto` is moved and must stage as a
 # pure rename: `git update-index --add` would re-hash it through the eol filter and stage a content
@@ -729,8 +761,20 @@ ab_commit() { ( cd "$ABW/$1" && git add -A && git commit -qm "$1" ) >/dev/null 2
      && mkdir -p "$ABW/exists/$PA/s1280" && printf 'ignored\n' > "$ABW/exists/$PA/s1280/x1280.md" && ab_commit exists \
   && ab_world verify && printf 't\n' > "$ABW/verify/$PA/x1280-target.md" && rm "$ABW/verify/$PA/x1280-s1280.md" \
      && ln -s x1280-target.md "$ABW/verify/$PA/x1280-s1280.md" && ab_commit verify \
-  && ab_world stage && : > "$ABW/stage/.git/index.lock"; } \
+  && ab_world stage && : > "$ABW/stage/.git/index.lock" \
+  && mkdir "$ABW/mkd" && cp -R "$TPL/." "$ABW/mkd" \
+  && ( cd "$ABW/mkd" && git config gc.auto 0 && git config maintenance.auto false \
+       && git rm -rq _bmad-output docs && mkdir -p "$PA/foo-s5" "$PA/foo" \
+       && printf 'bar\n' > "$PA/foo-s5/bar.md" && printf 'five\n' > "$PA/foo/s5" \
+       && git add -A && git commit -qm mkd ) >/dev/null 2>&1; } \
   || { echo "FIXTURE BROKEN: the abort-path worlds could not be built" >&2; exit 2; }
+# The mkd world's move ORDER is the plan's, which is ls-files order: derived here, not assumed.
+_mkd_ls="$(git -C "$ABW/mkd" ls-files -- _bmad-output | tr '\n' '|')"
+if [ "$_mkd_ls" = "$PA/foo-s5/bar.md|$PA/foo/s5|" ]; then
+  ok "abort-mkd-order: ls-files lists foo-s5/bar.md before foo/s5, so the directory-creating move runs first"
+else
+  bad "abort-mkd-order: ls-files order is '$_mkd_ls'; the mkd world cannot reach apply's exists branch"
+fi
 mkdir "$ABW/crlf" && cp -R "$TPL/." "$ABW/crlf" \
   && ( cd "$ABW/crlf" && git config core.autocrlf false && git config gc.auto 0 && git config maintenance.auto false && git rm -rq _bmad-output docs && mkdir -p "$PA" \
        && printf 'a\r\nb\r\n' > "$PA/crlf-s1500.md" && git add -A && git commit -qm crlf \
@@ -739,11 +783,12 @@ mkdir "$ABW/crlf" && cp -R "$TPL/." "$ABW/crlf" \
 CRLF_BLOB="$(git -C "$ABW/crlf" ls-files -s -- "$PA/crlf-s1500.md")"; CRLF_BLOB="${CRLF_BLOB#* }"; CRLF_BLOB="${CRLF_BLOB%% *}"
 # The pins: "<rc> <status> <index> <tree>" and the first stderr FAIL line, from the 0.1101.0 run.
 AB_EXP_read="1 e3bb5b21144ee81c d7026bbfd3b8c1fd 1f8341d1b11c2ec7"
-AB_EXP_exists="1 e3bb5b21144ee81c bacfbaca8d98b913 4a966e3bcdd22b9f"
+AB_EXP_exists="0 b612749b0d2fa014 3dc4ea55d6402542 e234ba5a40f2d24f"
 AB_EXP_verify="1 1106200149097029 3ab6d5be7e4d42eb 0ca6ea2696f51417"
 AB_EXP_stage="1 e3b0c44298fc1c14 c1d1e71cf1a5cc66 5a8bf898bd38acd5"
+AB_EXP_mkd="1 9f7f01a88cfbe609 a7670a02ff51c6ba 903c5aaae5d3f65d"
 AB_LINE_read='migrate-artifact-paths.sh: FAIL — cannot read _bmad-output/planning-artifacts/x1280-s1280.md before moving it. Aborting after 279 move(s).'
-AB_LINE_exists='migrate-artifact-paths.sh: FAIL — destination already exists: _bmad-output/planning-artifacts/s1280/x1280.md. Aborting after 279 move(s).'
+AB_LINE_mkd='migrate-artifact-paths.sh: FAIL — destination already exists: _bmad-output/planning-artifacts/s5/foo. Aborting after 1 move(s).'
 AB_LINE_verify='migrate-artifact-paths.sh: FAIL — verification failed for _bmad-output/planning-artifacts/x1280-s1280.md -> _bmad-output/planning-artifacts/s1280/x1280.md'
 AB_LINE_stage='migrate-artifact-paths.sh: FAIL — git update-index refused to stage this batch'"'"'s renames, from _bmad-output/planning-artifacts/x1001-s1001.md -> _bmad-output/planning-artifacts/s1001/x1001.md; the batch was moved back. Aborting after 0 move(s).'
 # abort_run <script> <world> -> AB_OBS "<rc> <status> <index> <tree>" and AB_LINE, for one --apply on a copy
@@ -756,7 +801,11 @@ abort_run() {
   ( cd "$t/w" && find _bmad-output -print ) > "$t/tr0"; LC_ALL=C sort "$t/tr0" > "$t/tr"
   AB_OBS="$AB_RC $(h16 "$t/st") $(h16 "$t/ls") $(h16 "$t/tr")"
   AB_LINE="$(grep -m1 'FAIL' "$t/err")"
-  AB_STAT=""; AB_DEST=""
+  AB_STAT=""; AB_DEST=""; AB_VERDICT=""; AB_KEPT=""
+  if [ "$2" = exists ]; then
+    AB_VERDICT="$(grep -m1 '^VERDICT' "$t/out")"
+    [ -f "$t/w/$PA/x1280-s1280.md" ] && [ "$(< "$t/w/$PA/s1280/x1280.md")" = ignored ] && AB_KEPT=1
+  fi
   if [ "$2" = crlf ]; then
     AB_STAT="$(git -C "$t/w" diff --cached -M --stat 2>/dev/null)"
     AB_DEST="$(git -C "$t/w" ls-files -s -- "$PA/s1500/crlf.md")"; AB_DEST="${AB_DEST#* }"; AB_DEST="${AB_DEST%% *}"
@@ -772,16 +821,61 @@ abort_hold() {
   local e l; eval "e=\"\$AB_EXP_$2\"; l=\"\$AB_LINE_$2\""
   [ "$AB_OBS" = "$e" ] && [ "$AB_LINE" = "$l" ]
 }
-for _w in read exists verify stage; do
+for _w in read verify stage mkd; do
   abort_run "$MIG" "$_w"; eval "_e=\"\$AB_EXP_$_w\"; _l=\"\$AB_LINE_$_w\""
   set -- $AB_OBS; _x="$_e"; _er="${_x%% *}"; _x="${_x#* }"; _est="${_x%% *}"; _x="${_x#* }"; _els="${_x%% *}"; _etr="${_x#* }"
-  [ "$1" = "$_er" ] && ok "abort-$_w: --apply exits $1, as the one-at-a-time loop did" || bad "abort-$_w: --apply exited $1, the one-at-a-time loop exited $_er"
-  [ "$2" = "$_est" ] && ok "abort-$_w: git status is the one-at-a-time loop's" || bad "abort-$_w: git status differs from the one-at-a-time loop's ($2, want $_est)"
-  [ "$3" = "$_els" ] && ok "abort-$_w: the index (ls-files -s) is the one-at-a-time loop's" || bad "abort-$_w: the index differs from the one-at-a-time loop's ($3, want $_els)"
-  [ "$4" = "$_etr" ] && ok "abort-$_w: the directory tree is the one-at-a-time loop's" || bad "abort-$_w: the directory tree differs from the one-at-a-time loop's ($4, want $_etr)"
+  # The read, verify and stage pins are the one-at-a-time loop's; the mkd pins are the current migrator's.
+  _who="the one-at-a-time loop"; [ "$_w" != mkd ] || _who="the pinned run"
+  [ "$1" = "$_er" ] && ok "abort-$_w: --apply exits $1, as $_who did" || bad "abort-$_w: --apply exited $1, $_who exited $_er"
+  [ "$2" = "$_est" ] && ok "abort-$_w: git status is ${_who}'s" || bad "abort-$_w: git status differs from ${_who}'s ($2, want $_est)"
+  [ "$3" = "$_els" ] && ok "abort-$_w: the index (ls-files -s) is ${_who}'s" || bad "abort-$_w: the index differs from ${_who}'s ($3, want $_els)"
+  [ "$4" = "$_etr" ] && ok "abort-$_w: the directory tree is ${_who}'s" || bad "abort-$_w: the directory tree differs from ${_who}'s ($4, want $_etr)"
   [ "$AB_LINE" = "$_l" ] && ok "abort-$_w: stderr's FAIL line is the expected text" || bad "abort-$_w: stderr's FAIL line was: $AB_LINE"
   [ "$AB_OBS" = "$_e" ] && [ "$AB_LINE" = "$_l" ]; echo "$?" > "$ABW/prim-A-$_w.rc"
 done
+# THE EXISTS WORLD: the dry run refuses the one row whose destination is already on disk, naming
+# source and destination, and plans the other 299; --apply then moves those 299 and touches neither file.
+# The same dry run also carries the ANCESTOR shape: `foo-s299/bar.md` maps to `s299/foo/bar.md`
+# while a tracked FILE `s299/foo` sits where its directory must go, and `zed-s297/q.md` maps under a
+# tracked SYMLINK `s297/zed`. Both are refused as DEST-EXISTS naming that ancestor, and neither is
+# planned; `sprint-298.md`, a plain move beside them, is the control and is planned.
+EXD="$(mktemp -d "$ABW/xd-XXXXXX")" && mkdir "$EXD/w" && cp -R "$ABW/exists/." "$EXD/w" \
+  && mkdir -p "$EXD/w/$PA/foo-s299" "$EXD/w/$PA/s299" "$EXD/w/$PA/zed-s297" "$EXD/w/$PA/s297" "$EXD/w/$PA/real" \
+  && printf 'bar\n' > "$EXD/w/$PA/foo-s299/bar.md" && printf 'foo\n' > "$EXD/w/$PA/s299/foo" \
+  && printf 'q\n' > "$EXD/w/$PA/zed-s297/q.md" && ln -s ../real "$EXD/w/$PA/s297/zed" \
+  && printf 'ctl\n' > "$EXD/w/$PA/sprint-298.md" \
+  && ( cd "$EXD/w" && git add -A && git commit -qm ancestor ) >/dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: the exists dry-run copy could not be made" >&2; exit 2; }
+mig --root "$EXD/w" > "$EXD/out" 2>&1; _xrc=$?
+if [ "$_xrc" -eq 0 ] && grep -qxF "  DEST-EXISTS $PA/x1280-s1280.md" "$EXD/out" \
+   && grep -qF "its destination $PA/s1280/x1280.md already exists and is never overwritten" "$EXD/out" \
+   && grep -qx '  moves planned: *300' "$EXD/out" && ! grep -qF "    $PA/x1280-s1280.md" "$EXD/out"; then
+  ok "abort-exists: the dry run refuses x1280 as DEST-EXISTS, naming source and destination, and plans the other 300"
+else
+  bad "abort-exists: dry run rc=$_xrc; want 0, a DEST-EXISTS row for $PA/x1280-s1280.md -> $PA/s1280/x1280.md, 300 planned and x1280 not listed"
+fi
+_anc_ok=1
+for _ar in "foo-s299/bar.md s299/foo/bar.md s299/foo" "zed-s297/q.md s297/zed/q.md s297/zed"; do
+  set -- $_ar
+  grep -qxF "  DEST-EXISTS $PA/$1" "$EXD/out" \
+    && grep -qF "its destination $PA/$2 cannot be created: its ancestor $PA/$3 exists and is not a directory" "$EXD/out" \
+    && ! grep -qxF "      -> $PA/$2" "$EXD/out" || _anc_ok=0
+done
+if [ "$_anc_ok" = 1 ] && grep -qx "      -> $PA/s298/[^/]*\.md" "$EXD/out"; then
+  ok "dest-ancestor: a destination under a tracked file or symlink is refused as DEST-EXISTS naming that ancestor and not planned; the s298 control is planned"
+else
+  bad "dest-ancestor: want DEST-EXISTS for foo-s299/bar.md (ancestor s299/foo) and zed-s297/q.md (ancestor s297/zed), neither listed, and the sprint-298.md control listed under s298/"
+fi
+abort_run "$MIG" exists
+set -- $AB_OBS; _x="$AB_EXP_exists"; _est="${_x#* }"; _est="${_est%% *}"; _els="${_x#* * }"; _els="${_els%% *}"; _etr="${_x##* }"
+[ "$1" = 0 ] && [ "$AB_VERDICT" = "VERDICT: 299 of 299 planned move(s) applied and VERIFIED per file" ] && [ -z "$AB_LINE" ] \
+  && ok "abort-exists: --apply exits 0 having moved and verified the other 299" \
+  || bad "abort-exists: --apply rc=$1, verdict '$AB_VERDICT', FAIL line '$AB_LINE'"
+[ "$AB_KEPT" = 1 ] && ok "abort-exists: the refused source and the ignored file at its destination are both untouched" \
+  || bad "abort-exists: the refused source moved, or the ignored destination file was overwritten"
+[ "$2" = "$_est" ] && [ "$3" = "$_els" ] && [ "$4" = "$_etr" ] \
+  && ok "abort-exists: git status, the index and the directory tree are the pinned ones" \
+  || bad "abort-exists: status/index/tree $2 $3 $4, want $_est $_els $_etr"
 # The exit-1 cli cell: the `read` abort world, copied afresh to ONE path before each of the two runs (--apply
 # mutates it), so both runs meet the same tree at the same path and their output can be compared byte for byte.
 eq_abort_prep() {

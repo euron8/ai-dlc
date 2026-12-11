@@ -125,6 +125,8 @@
 #           exit 2; `1/2 a.py,b.py` there and `1/2 a*b.py` on a review shard render. WCF: --field shard=x and a --field
 #           with a line break refuse exit 2; control: --field shards=x renders. WCF4: --field 'shard: 1/2 x=y' refuses
 #           exit 2; control: --field 'shard 1/2 x=y' renders. WCO: an old-class shard keeps its file name and bytes (literal).
+#           WCP: `2/4 test-results/s326/1-6-x.txt`, `2/4 scripts/` and `2/4 foo-` (a plain key ending `-`) render to
+#           `dev-dev-story-2-4-<digits>.md`, and `scripts/` to `dev-dev-story-<digits>.md`, each with its shard line verbatim.
 #   WK      THE PART KEY (BL-1302). WKP: the REAL partition of a diff holding root files named `*` and `a,b.py` puts every
 #           file in exactly one part. WKG: each map line's brief, rendered from its whole groups column, is allowed by the
 #           REAL guard against a plan carrying the map byte for byte; control: one key of a packed part is denied with the
@@ -2011,6 +2013,19 @@ printf '# Brief: dev, dev-story, shard 4/4 server-tests-fixtures\n\nDeliverable:
 if [ "$WRC" = 0 ] && [ "$WF" = "$WCB/dev-dev-story-4-4-server-tests-fixtures.md" ] && cmp -s "$WF" "$WCW/wco.want"; then
   ok "WCO render-brief: '4/4 server-tests-fixtures' keeps the name dev-dev-story-4-4-server-tests-fixtures.md and the brief's bytes"
 else bad "WCO render-brief rc=$WRC file=${WF##*/}: $(diff "$WCW/wco.want" "$WF" 2>&1 | head -c 300)"; fi
+# WCP: a path-shaped key, a value ending in `/`, and a plain key ending `-`, render to a checksum name, never a copy of the path.
+wc_rb wcp1 --role dev --step dev-story --shard '2/4 test-results/s326/1-6-x.txt' --deliverable docs/x.md --mark-step dev-story; WCP1RC="$WRC"; WCP1F="${WF##*/}"
+wc_rb wcp2 --role dev --step dev-story --shard '2/4 scripts/' --deliverable docs/x.md --mark-step dev-story; WCP2RC="$WRC"; WCP2F="${WF##*/}"
+wc_rb wcp3 --role dev --step dev-story --shard 'scripts/' --deliverable docs/x.md --mark-step dev-story; WCP3RC="$WRC"; WCP3F="${WF##*/}"
+wc_rb wcp4 --role dev --step dev-story --shard '2/4 foo-' --deliverable docs/x.md --mark-step dev-story; WCP4RC="$WRC"; WCP4F="${WF##*/}"
+WCPN=""
+for _wcp in "$WCP1F" "$WCP2F" "$WCP4F"; do case "$_wcp" in dev-dev-story-2-4-[0-9]*.md) case "${_wcp#dev-dev-story-2-4-}" in *[!0-9]*.md|.md) ;; *) WCPN="${WCPN}a" ;; esac ;; esac; done
+case "$WCP3F" in dev-dev-story-[0-9]*.md) case "${WCP3F#dev-dev-story-}" in *[!0-9]*.md|.md) ;; *) WCPN="${WCPN}b" ;; esac ;; esac
+if [ "$WCP1RC$WCP2RC$WCP3RC$WCP4RC" = 0000 ] && [ "$WCPN" = aaab ] && [ "$WCP1F" != "$WCP2F" ] && [ "$WCP4F" != "$WCP1F" ] \
+   && [ "$WCP4F" != "$WCP2F" ] && grep -qxF 'shard: 2/4 test-results/s326/1-6-x.txt' "$WCB/$WCP1F" \
+   && grep -qxF 'shard: scripts/' "$WCB/$WCP3F" && grep -qxF 'shard: 2/4 foo-' "$WCB/$WCP4F"; then
+  ok "WCP render-brief: '2/4 test-results/s326/1-6-x.txt' renders to $WCP1F, '2/4 scripts/' to $WCP2F, '2/4 foo-' to $WCP4F, 'scripts/' to $WCP3F"
+else bad "WCP render-brief rc=$WCP1RC/$WCP2RC/$WCP3RC/$WCP4RC names='$WCP1F' '$WCP2F' '$WCP3F' '$WCP4F' err=$(head -c 300 "$WCW/wcp1.err")"; fi
 
 # --- WK: THE PART KEY (BL-1302) -- one grammar from the partitioner through render-brief.sh to the dispatch guard ---
 # The REAL partition-review-diff.sh splits a diff holding a root file literally named `*` and one named `a,b.py`; every

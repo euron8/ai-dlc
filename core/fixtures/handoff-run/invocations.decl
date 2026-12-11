@@ -2,9 +2,9 @@
 # the 3 cli cells of cells.decl; every other drive is in process. The handoff-run.sh inproc row counts the fx_inproc
 # passes (one per inproc_run of handoff_run_main); the ai-dlc-continue.sh row counts the two guard drives (the W5
 # allow and its unpushed twin). `*` is run.sh and the 3 cli starts.
-4 *
+136 *
 3 core/scripts/handoff-run.sh
 0 core/hooks/ai-dlc-continue.sh
-24 inproc:core/scripts/handoff-run.sh
+34 inproc:core/scripts/handoff-run.sh
 2 inproc:core/hooks/ai-dlc-continue.sh
 # BL-1301 (BLOCKED): W7's eight record states add fx_inproc passes: inproc:handoff-run.sh 15 -> 24, from the pregate J3 line on the rebased unit tree.

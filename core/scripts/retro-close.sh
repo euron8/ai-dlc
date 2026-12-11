@@ -25,7 +25,9 @@
 # file, or an unreadable record or parser: paused-no-verdict. Both paused outcomes touch
 # <root>/_bmad-output/pipeline-paused.flag, the path the Stop guard reads, whatever AI_DLC_STATE_DIR says.
 #
-# <ids-file>: one id per line; an entry moves when its heading line carries the id as a whole token.
+# <ids-file>: one id per line; an entry moves when its heading line (backlog: `##` or `###`; escalations: `##`)
+# carries the id as a whole token. A listed id already a heading in the archive reads as already archived; an id
+# that is neither live nor archived refuses the call (exit 2, ids named, nothing written). See archive_entries.
 #
 # BOUNDARY RECORDS it writes (the ones the prose wrote before it):
 #   finish: snapshot `## Pipeline Position` current_step_file=retro.md and last_completed_step_file=
@@ -120,31 +122,58 @@ else
 fi
 }
 
-# archive_entries <label> <live> <archive> <heading-level 2|3> <ids-file>: move whole entries, verbatim,
-# and refuse unless live + moved reproduces the original line for line.
+# archive_entries <label> <live> <archive> <min level> <max level> <id-head prefix> <ids-file>: move whole
+# entries, verbatim, and refuse unless live + moved reproduces the original line for line.
+# AN ENTRY STARTS at a heading of level <min>..<max> carrying a listed id as a whole token. IT ENDS at the next
+# heading that is (a) at or above the current block's level, or (b) at level <max> or above whose first token, a
+# leading `[` stripped, begins with <id-head prefix> (an empty prefix: every heading). So a non-id `###` subheading
+# inside a `##` entry travels with it, and a `### CO-...` entry directly after a `## CO-...` entry is its own
+# entry. Measured on the reference consumer's carry-over backlog: 136 `##` and 203 `###` CO headings, 6 places a
+# `### CO-` heading directly follows a `## CO-` entry (one carrying the same id), and one non-CO `###` inside a `##` CO entry. A heading
+# below level <max> never ends anything.
+# EVERY LISTED ID MUST BE ACCOUNTED FOR: moved now, or already a heading (same levels, same tokens) in <archive>,
+# which reads as already archived so a re-run does not wedge. An id that is neither refuses the call with exit 2,
+# names the id, and writes nothing.
 archive_entries() {
-  local label="$1" live="$2" arch="$3" lvl="$4" ids="$5" tmp moved before after
+  local label="$1" live="$2" arch="$3" lo="$4" hi="$5" pfx="$6" ids="$7" tmp moved before after missing done_ids ae_prog
   [ -f "$ids" ] || { echo "ARCHIVE: HARD_BLOCK $label — ids file $ids is absent"; return 2; }
   [ -s "$ids" ] || { echo "ARCHIVE: $label — empty id list, nothing moved"; return 0; }
-  [ -f "$live" ] || { echo "ARCHIVE: $label — $live is absent, nothing moved"; return 0; }
   tmp="$RC_TMP"; [ -n "$tmp" ] || { echo "ARCHIVE: HARD_BLOCK $label — mktemp failed"; return 2; }
-  awk -v lvl="$lvl" -v ids="$ids" -v keep="$tmp/keep" -v out="$tmp/moved" '
-    BEGIN { while ((getline l < ids) > 0) if (l != "") want[l] = 1; mv = 0 }
+  : > "$tmp/keep"; : > "$tmp/moved"; : > "$tmp/hit"; : > "$tmp/archived"
+  ae_prog='
+    BEGIN { while ((getline l < ids) > 0) if (l != "") want[l] = 1; mv = 0; cur = hi }
     {
       if ($0 ~ /^#+ /) {
         h = $0; n = 0; while (substr(h, n + 1, 1) == "#") n++
-        if (n <= lvl) {
-          mv = 0
-          if (n == lvl) {
+        f = substr(h, n + 2); sub(/^\[/, "", f)
+        if (n <= cur || (n <= hi && (pfx == "" || index(f, pfx) == 1))) {
+          cur = n; mv = 0
+          if (n >= lo && n <= hi) {
             t = substr(h, n + 2); gsub(/[^A-Za-z0-9_.-]+/, " ", t); c = split(t, w, " ")
-            for (i = 1; i <= c; i++) if (w[i] in want) { mv = 1; break }
+            for (i = 1; i <= c; i++) if (w[i] in want) { mv = 1; print w[i] > hit }
           }
         }
       }
       if (mv) print > out; else print > keep
-    }' "$live"
-  [ -f "$tmp/keep" ] || : > "$tmp/keep"
-  [ -f "$tmp/moved" ] || : > "$tmp/moved"
+    }'
+  if [ -f "$live" ]; then
+    awk -v lo="$lo" -v hi="$hi" -v pfx="$pfx" -v ids="$ids" -v keep="$tmp/keep" -v out="$tmp/moved" -v hit="$tmp/hit" "$ae_prog" "$live"
+  fi
+  if [ -f "$arch" ]; then
+    awk -v lo="$lo" -v hi="$hi" -v pfx="$pfx" -v ids="$ids" -v keep=/dev/null -v out=/dev/null -v hit="$tmp/archived" "$ae_prog" "$arch"
+  fi
+  missing="$(awk -v a="$tmp/hit" -v b="$tmp/archived" '
+    BEGIN { while ((getline l < a) > 0) s[l] = 1; while ((getline l < b) > 0) s[l] = 1 }
+    $0 != "" && !($0 in s) && !(($0) in seen) { seen[$0] = 1; printf "%s%s", (n++ ? " " : ""), $0 }' "$ids")"
+  if [ -n "$missing" ]; then
+    echo "ARCHIVE: HARD_BLOCK $label — listed id(s) match no heading in ${live} or ${arch}: $missing; nothing written"
+    return 2
+  fi
+  done_ids="$(awk -v a="$tmp/hit" -v b="$tmp/archived" '
+    BEGIN { while ((getline l < a) > 0) s[l] = 1; while ((getline l < b) > 0) r[l] = 1 }
+    $0 != "" && !($0 in s) && ($0 in r) && !($0 in seen) { seen[$0] = 1; printf "%s%s", (n++ ? " " : ""), $0 }' "$ids")"
+  [ -n "$done_ids" ] && echo "ARCHIVE: $label — already archived in ${arch}: $done_ids"
+  [ -f "$live" ] || { echo "ARCHIVE: $label — $live is absent, nothing moved"; return 0; }
   moved="$(grep -c '' "$tmp/moved")"
   before="$(sort "$live" | cksum)"
   after="$(cat "$tmp/keep" "$tmp/moved" | sort | cksum)"
@@ -152,7 +181,7 @@ archive_entries() {
     echo "ARCHIVE: HARD_BLOCK $label — live plus moved does not reproduce $live; nothing written"
     return 3
   fi
-  if [ "$moved" = 0 ]; then echo "ARCHIVE: $label — no listed id matched a heading, nothing moved"; return 0; fi
+  if [ "$moved" = 0 ]; then echo "ARCHIVE: $label — every listed id is already archived, nothing moved"; return 0; fi
   [ -f "$arch" ] || { mkdir -p "${arch%/*}" && : > "$arch"; }
   cat "$tmp/moved" >> "$arch" && cat "$tmp/keep" > "$live" || { echo "ARCHIVE: HARD_BLOCK $label — write failed"; return 3; }
   echo "ARCHIVE: $label — moved $moved line(s) to $arch"
@@ -332,6 +361,7 @@ cmd_finish() {
   sha="$(git rev-parse HEAD)"
   # operator-commentary amendment: its own commit
   if [ -n "$cf" ]; then
+    echo "FINISH: phase commentary"
     [ -s "$cf" ] || { echo "FINISH: HARD_BLOCK commentary file $cf is absent or empty"; return 2; }
     if ! grep -q "retro-commentary-amendment s${n}" "docs/retro/s${n}/retro.md" 2>/dev/null; then
       { printf '\n<!-- retro-commentary-amendment s%s -->\n## Operator Commentary\n\n' "$n"; cat "$cf"; } >> "docs/retro/s${n}/retro.md"
@@ -343,8 +373,10 @@ cmd_finish() {
   STATE_DIR="$SD"
   if [ -n "$STATE_DIR" ] && [ "$STATE_DIR" != "/" ] && [ -d "$STATE_DIR" ]; then rm -rf -- "${STATE_DIR}/retro-artifacts"; fi
   # rotation of the merge-sensitive records
+  echo "FINISH: phase rotation (gate-log, compaction-log)"
   rotate_one "$IA/gate-log.md" "$IA/s${n}/gate-log-archive.md" "# Gate Log" "$n" || return $?
   rotate_one "$SD/compaction-log.md" "$IA/s${n}/compaction-log-archive.md" "" || return $?
+  echo "FINISH: phase adjudication rotation (rotate-gate-adjudication.sh)"
   if [ -f "$RC_DIR/rotate-gate-adjudication.sh" ]; then
     bash "$RC_DIR/rotate-gate-adjudication.sh" --sprint "s${n}" --apply || { echo "FINISH: HARD_BLOCK rotate-gate-adjudication.sh refused; apply its printed remedy and re-run finish"; return 3; }
   else
@@ -358,6 +390,7 @@ cmd_finish() {
     echo "FINISH: rotation committed"
   fi
   # audit-anchor backfill: its own commit, nothing else in it
+  echo "FINISH: phase anchor backfill"
   f="$SD/audit-anchors.md"
   if [ -f "$f" ] && grep -q "^- sprint: ${n}\$" "$f"; then
     awk -v n="$n" -v sha="$sha" -v when="$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
@@ -374,22 +407,25 @@ cmd_finish() {
   else
     echo "FINISH: no audit-anchors entry for sprint $n — the anchor step did not run"
   fi
-  # terminal Pipeline Position
+  # terminal Pipeline Position: ONE snapshot-update.sh call, so one lock and one stamp check: the two --set ops,
+  # then one --key-delete per routing-record key the snapshot carries, in order.
   snap="$RC_DIR/snapshot-update.sh"
   [ -f "$snap" ] || { echo "FINISH: HARD_BLOCK snapshot-update.sh not found beside $RC_HERE"; return 2; }
-  bash "$snap" --set current_step_file retro.md 'Pipeline Position' \
-    --set last_completed_step_file "retro.md (sprint ${n} closed — retro PR merged, records rotated)" 'Pipeline Position' \
-    || { echo "FINISH: HARD_BLOCK terminal snapshot write refused"; return 3; }
+  set -- --set current_step_file retro.md 'Pipeline Position' \
+    --set last_completed_step_file "retro.md (sprint ${n} closed — retro PR merged, records rotated)" 'Pipeline Position'
   for routing in user_request_verbatim user_request_cite bug_signal_present carryover_or_sprint_signal_present clarification_asked scope_confirmed scope_confirmed_cite; do
     if grep -q "^- ${routing}:" "$SD/pipeline-snapshot.md" 2>/dev/null; then
-      bash "$snap" --key-delete 'Pipeline Position' "$routing" || { echo "FINISH: HARD_BLOCK dropping $routing refused"; return 3; }
+      set -- "$@" --key-delete 'Pipeline Position' "$routing"
     fi
   done
+  echo "FINISH: phase terminal snapshot (one snapshot-update.sh call; its child processes with the same arguments are its own command substitutions, not a second writer: never kill them)"
+  bash "$snap" "$@" || { echo "FINISH: HARD_BLOCK terminal snapshot write refused"; return 3; }
   for f in "$SD/pipeline-snapshot.md" "$SD/pipeline-snapshot-history.md"; do [ -e "$f" ] && git add -- "$f"; done
   if ! git diff --cached --quiet; then
     git commit -q -m "chore(s${n}): finalize snapshot — sprint ${n} closed" || { echo "FINISH: HARD_BLOCK snapshot commit refused"; return 3; }
     echo "FINISH: terminal snapshot committed"
   fi
+  echo "FINISH: phase push (git push origin main)"
   if ! git push origin main; then
     rc_push_decide FINISH "Re-run finish ${n} ${pr} once, with run_in_background: true; it commits nothing new and pushes the same HEAD."
     return $?
@@ -406,8 +442,8 @@ esac
 case "$sub" in
   merge)               [ -n "${2:-}" ] || rc_die "usage: merge <pr>"; RC_EXIT=64; cmd_merge "$2"; exit $? ;;
   land)                cmd_land; exit $? ;;
-  archive-backlog)     archive_entries backlog "$SD/planning-artifacts/carry-over-backlog.md" "$SD/planning-artifacts/carry-over-backlog-archive.md" 3 "$(rc_abs "${2:-/nonexistent}")"; exit $? ;;
-  archive-escalations) archive_entries escalations docs/escalations/pending.md docs/escalations/pending-archive.md 2 "$(rc_abs "${2:-/nonexistent}")"; exit $? ;;
+  archive-backlog)     archive_entries backlog "$SD/planning-artifacts/carry-over-backlog.md" "$SD/planning-artifacts/carry-over-backlog-archive.md" 2 3 CO- "$(rc_abs "${2:-/nonexistent}")"; exit $? ;;
+  archive-escalations) archive_entries escalations docs/escalations/pending.md docs/escalations/pending-archive.md 2 2 "" "$(rc_abs "${2:-/nonexistent}")"; exit $? ;;
   sprint-close)        [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: sprint-close <N> <evidence>" >&2; exit 64; }; cmd_sprint_close "$2" "$3"; exit $? ;;
   anchor)              [ -n "${2:-}" ] || { echo "usage: anchor <N>" >&2; exit 64; }; cmd_anchor "$2"; exit $? ;;
   commit)              [ -n "${2:-}" ] || { echo "usage: commit <N>" >&2; exit 64; }; cmd_commit "$2"; exit $? ;;

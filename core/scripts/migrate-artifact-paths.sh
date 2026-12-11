@@ -17,7 +17,8 @@
 # `implementation-artifacts/sprint-287/smoke-evidence/s287/foo.md` and
 # `planning-artifacts/archive/s300-cycle-1/s300/bar.md` -- the reserved slot nested inside the
 # non-conforming directory it was meant to replace, on 53 destination directories. The sprint is
-# ONE fact about a file: every component is stripped and the slot is inserted once, under the area.
+# ONE fact about a file: every component carrying a token is stripped and the slot is inserted once,
+# under the area.
 #
 # STAGED RENAMES ONLY, NEVER A DELETE, and never a rewrite of any file's CONTENT. Each file is
 # moved with `mv`, and its batch is staged by one `git update-index --index-info` that carries
@@ -728,12 +729,21 @@ EOF
 
   # Rebuild every component with its token removed. A component that strips to nothing is
   # dropped; a nameless basename takes the name of what contained it.
+  #
+  # THE GUARD IS TOKEN-KEYED. A component carrying no `_STRIP_RE` match is kept exactly as
+  # written: it is not stripped, not tidied and never tested with is_nameless, so a tokenless
+  # `.manifest`, `.before/` or `-.md` keeps its own name. Only a component that matched is
+  # stripped, tidied and may be nameless.
   out=""; last=""; prev_named="${area##*/}"
   oldIFS="$IFS"; IFS='/'; set -f; parts=($rel); set +f; IFS="$oldIFS"
   ncomp="${#parts[@]}"
   i=0
   for c in "${parts[@]}"; do
     i=$((i + 1))
+    if ! [[ $c =~ $_STRIP_RE ]]; then
+      if [ "$i" -lt "$ncomp" ]; then out="${out}${c}/"; prev_named="$c"; else last="$c"; fi
+      continue
+    fi
     strip_token "$c"; s="$_STRIP_TOKEN_OUT"
     if [ "$i" -lt "$ncomp" ]; then
       is_nameless "$s" && continue           # the directory WAS the sprint
@@ -773,6 +783,35 @@ if [ -s "$COLLIDE" ]; then
   # leaves the survivors unfindable under either convention.
   awk -F'\t' 'NR==FNR{bad[$0]=1;next} !($2 in bad)' "$COLLIDE" "$PLAN" > "$PLAN.keep" && mv "$PLAN.keep" "$PLAN"
 fi
+
+# A DESTINATION THAT ALREADY EXISTS IS REFUSED HERE, AT PLAN TIME, with the test --apply makes
+# before each move (present, or a symlink, dangling included). A dry run that plans a move --apply
+# then refuses is a plan nobody can carry out. This includes a destination that is another planned
+# move's source. Builtin tests only, no fork.
+: > "$PLAN.keep"
+while IFS=$'\t' read -r src dest; do
+  [ -n "$src" ] || continue
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    printf 'DEST-EXISTS\t%s\tits destination %s already exists and is never overwritten; resolve which file is the artifact and re-run\n' \
+      "$src" "$dest" >> "$REFUSE"
+    continue
+  fi
+  # ANCESTOR WALK (begin). The nearest existing ancestor of the destination must be a real
+  # directory: a file or a symlink there is a path --apply cannot create. Builtins only.
+  _anc=""
+  case "$dest" in */*) _anc="${dest%/*}" ;; esac
+  while [ -n "$_anc" ] && ! [ -e "$_anc" ] && ! [ -L "$_anc" ]; do
+    case "$_anc" in */*) _anc="${_anc%/*}" ;; *) _anc="" ;; esac
+  done
+  if [ -n "$_anc" ] && { [ -L "$_anc" ] || ! [ -d "$_anc" ]; }; then
+    printf 'DEST-EXISTS\t%s\tits destination %s cannot be created: its ancestor %s exists and is not a directory (a file or a symlink), and is never replaced; resolve which file is the artifact and re-run\n' \
+      "$src" "$dest" "$_anc" >> "$REFUSE"
+    continue
+  fi
+  # ANCESTOR WALK (end).
+  printf '%s\t%s\n' "$src" "$dest" >> "$PLAN.keep"
+done < "$PLAN"
+mv "$PLAN.keep" "$PLAN"
 
 N_PLAN="$(grep -c . "$PLAN" || true)"
 N_REFUSE="$(grep -c . "$REFUSE" || true)"
@@ -865,8 +904,8 @@ if [ "$APPLY" -eq 0 ]; then
   echo "DRY RUN — nothing was written. Planned moves, by area:"
   cut -f2 "$PLAN" | sed -E 's#/s[0-9]+/.*$##' | sort | uniq -c | sort -rn | sed 's/^/  /'
   echo ""
-  echo "  Sample (first 8):"
-  head -8 "$PLAN" | awk -F'\t' '{printf "    %s\n      -> %s\n", $1, $2}'
+  echo "  Planned moves, in full:"
+  awk -F'\t' '{printf "    %s\n      -> %s\n", $1, $2}' "$PLAN"
   echo ""
   echo "  SELF-CHECK: destinations still carrying a sprint token outside the slot: $LEFTOVER"
   echo "  (must be 0 — non-zero means this script writes paths its own grammar rejects)"
@@ -1005,7 +1044,7 @@ _ap_fail_msg() { # <kind> -> the failure message the one-at-a-time loop printed 
   case "$1" in
     read)   echo "$PROG: FAIL — cannot read $src before moving it. Aborting after $MOVED move(s)." >&2 ;;
     exists) echo "$PROG: FAIL — destination already exists: $dest. Aborting after $MOVED move(s)." >&2
-            echo "  Not in the collision set, so it is a pre-existing file. Never overwritten." >&2 ;;
+            echo "  It was absent when the plan was made: an earlier move's directory in this run, or a concurrent change, created it. Never overwritten." >&2 ;;
     mkdir)  echo "$PROG: FAIL — cannot create ${dest%/*}" >&2 ;;
     mv)     echo "$PROG: FAIL — git mv refused: $src -> $dest. Aborting after $MOVED move(s)." >&2 ;;
     verify) printf '%s\n' "$_AP_VMSG" >&2
@@ -1046,7 +1085,7 @@ while [ "$_AP_LO" -lt "$_AP_N" ]; do
   while [ "$_ap_k" -lt "$_ap_hi" ]; do
     src="${_AP_S[$_ap_k]}"; dest="${_AP_D[$_ap_k]}"; before="${_AP_B[$((_ap_k - _AP_LO))]}"
     if [ -z "$before" ]; then _ap_fail=read; break; fi
-    if [ -e "$dest" ]; then _ap_fail=exists; break; fi
+    if [ -e "$dest" ] || [ -L "$dest" ]; then _ap_fail=exists; break; fi
     _ap_mkdir "$_ap_k" "${dest%/*}" || { _ap_fail=mkdir; break; }
     mv -- "$src" "$dest" 2>/dev/null || { _ap_fail=mv; break; }
     _ap_k=$((_ap_k + 1)); _ap_done="$_ap_k"

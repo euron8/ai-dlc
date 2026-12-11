@@ -1475,7 +1475,9 @@ fi
 #   nofile    hook wrote nothing               -> 6, flag, "is absent"
 #   noparser  BLOCKED, parser not installed    -> 6, flag, the parser named
 #   fin       finish twice, REFUSED each time, no snapshot-history file -> 4 no flag (snapshot committed);
-#             HEAD unchanged; 5 + flag
+#             HEAD unchanged; 5 + flag. The base snapshot carries two routing keys (one with a continuation
+#             line), so the terminal write is ONE call of 4 ops (2 --set, 2 --key-delete) and the committed
+#             snapshot holds neither key nor the continuation; per-key calls print 2, then 1, then 1 op(s).
 # ============================================================================
 echo
 echo "retro-branch-behind-main: part 5 — retro pushes decide from the refusal record (subject $RETRO_CLOSE)"
@@ -1491,7 +1493,7 @@ for _s in snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budge
 done
 if [ $((_pd + _rp)) -eq 0 ] || [ -z "$PARSER" ] || [ "$_sib_ok" = 0 ]; then
   pending "part 5" "the push decision (retro-close.sh rc_push_decide/REPUSH, the parser ai-dlc-prepush-refusal.sh, finish's siblings)" \
-    "the worlds blk ref memo green noline nofile noparser fin are not asserted" 7
+    "the worlds blk ref memo green noline nofile noparser fin arc arcbad are not asserted" 9
 else
 echo "  resolved parser: $PARSER"
 P5="$WORK/p5"; T5="$P5/eng/core/scripts"; mkdir -p "$T5"
@@ -1500,7 +1502,7 @@ for _s in snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budge
   cp "$TOOLS/$_s" "$T5/$_s" || { echo "FIXTURE ERROR: part 5 could not copy $_s" >&2; exit 2; }
 done
 FARM5="$P5/farm"; mkdir -p "$FARM5"
-for t in bash git awk grep sed cat dirname basename head tail tr cut sort wc mkdir rmdir touch rm mv cp jq date mktemp; do
+for t in bash git awk grep sed cat dirname basename head tail tr cut sort wc mkdir rmdir touch rm mv cp jq date mktemp cksum; do
   _tp="$(command -v "$t")" || { echo "FIXTURE ERROR: declared tool $t is not on PATH" >&2; exit 2; }
   ln -s "$_tp" "$FARM5/$t"
 done
@@ -1515,7 +1517,7 @@ git clone -q --bare "$_b/src" "$_b/remote.git" 2>/dev/null && git clone -q "file
 _cl="$_b/clone"
 git -C "$_cl" config user.email f@example.com; git -C "$_cl" config user.name Fixture; git -C "$_cl" config commit.gpgsign false
 mkdir -p "$_cl/_bmad-output" "$_cl/.claude/hooks" "$_cl/stubhooks"
-printf '# Pipeline Snapshot\n\n## Pipeline Position\n\n- current_step_file: retro.md\n- last_completed_step_file: retro.md (step 7a)\n' > "$_cl/_bmad-output/pipeline-snapshot.md"
+printf '# Pipeline Snapshot\n\n## Pipeline Position\n\n- current_step_file: retro.md\n- last_completed_step_file: retro.md (step 7a)\n- user_request_verbatim: "x"\n  continued request text\n- bug_signal_present: no\n' > "$_cl/_bmad-output/pipeline-snapshot.md"
 git -C "$_cl" add -A && git -C "$_cl" commit -q -m "retro work" || { echo "FIXTURE ERROR: part 5 commit failed" >&2; exit 2; }
 cp "$PARSER" "$_cl/.claude/hooks/ai-dlc-prepush-refusal.sh"
 cat > "$_cl/stubhooks/pre-push" <<'STUB'
@@ -1642,14 +1644,50 @@ run5 p5-fin-rerun fin finish 7 42; _rf2=$?; _hf2="$(git -C "$P5/fin/clone" rev-p
 _nf="$(grep -c " REFUSED $_hf2\$" "$P5/fin/clone/.git/ai-dlc-prepush-refusals")" || _nf=0
 _vf="$(cat "$P5/fin.1.out" "$P5/fin.out" | grep -cE 'pre-push: (GREEN|BLOCKED|REFUSED|PASS)')" || _vf=0
 _mf="$(cat "$P5/fin.1.out" "$P5/fin.out" | grep -c 'stub-prepush: ran')" || _mf=0
+_kf="$(git -C "$P5/fin/clone" show HEAD:_bmad-output/pipeline-snapshot.md 2>/dev/null | grep -c -e '^- user_request_verbatim:' -e '^- bug_signal_present:' -e 'continued request text')" || _kf=0
+_tf="$(git -C "$P5/fin/clone" show HEAD:_bmad-output/pipeline-snapshot.md 2>/dev/null | grep -c '^- last_completed_step_file: retro.md (sprint 7 closed')" || _tf=0
 if [ "$_rf1" = 4 ] && [ "$_ff1" = n ] && grep -q '^FINISH: terminal snapshot committed$' "$P5/fin.1.out" \
    && grep -q '^FINISH: REPUSH the pre-push hook refused HEAD once' "$P5/fin.1.out" && ! grep -q 'HARD_BLOCK' "$P5/fin.1.out" \
    && [ "$_rf2" = 5 ] && [ "$_hf2" = "$_hf1" ] && ! grep -q '^FINISH: .* committed$' "$P5/fin.out" && [ "$_nf" = 2 ] && [ "$(flag5 fin)" = y ] \
-   && [ "$_vf" = 0 ] && [ "$_mf" = 2 ] \
+   && [ "$_vf" = 0 ] && [ "$_mf" = 2 ] && [ "$_kf" = 0 ] && [ "$_tf" = 1 ] && grep -q '^snapshot-update: 4 op(s) written' "$P5/fin.1.out" \
    && grep -q "^FINISH: HARD_BLOCK push refused by the pre-push hook (its record's newest two lines for HEAD read REFUSED)" "$P5/fin.out"; then
-  ok "part 5 (f): finish's own push REFUSED answers FINISH: REPUSH, exit 4, no flag; the re-run commits nothing, keeps HEAD, stacks the second REFUSED on that sha and pauses with exit 5"
+  ok "part 5 (f): finish drops both routing keys and the continuation in ONE 4-op snapshot-update.sh call; its own push REFUSED answers FINISH: REPUSH, exit 4, no flag; the re-run commits nothing, keeps HEAD, stacks the second REFUSED on that sha and pauses with exit 5"
 else
-  bad "part 5 (f) finish: rc $_rf1/$_rf2, flag $_ff1/$(flag5 fin), HEAD $_hf1 -> $_hf2, $_nf REFUSED line(s), $_vf verdict line(s), $_mf stub run(s): $(cat "$P5/fin.1.out" "$P5/fin.out" | grep -E '^(FINISH|snapshot-update)' | head -c 900 | tr '\n' ' ')"
+  bad "part 5 (f) finish: rc $_rf1/$_rf2, flag $_ff1/$(flag5 fin), HEAD $_hf1 -> $_hf2, $_nf REFUSED line(s), $_vf verdict line(s), $_mf stub run(s), $_kf routing line(s) committed (want 0), $_tf terminal line(s): $(cat "$P5/fin.1.out" "$P5/fin.out" | grep -E '^(FINISH|snapshot-update)' | head -c 900 | tr '\n' ' ')"
+fi
+
+# (g) archive-backlog moves a `##` entry whole: its non-id `###` subheading travels with it, the `### CO-`
+# entry directly after it stays, and a listed id already a heading in the archive reads as already archived.
+# (h) a listed id that is neither live nor archived refuses with exit 2, names it, and writes nothing, even
+# beside a live id that would move.
+if ! grep -q 'already archived' "$RETRO_CLOSE"; then
+  pending "part 5 archive" "archive-backlog's level-2 entries and its accounting of every listed id (retro-close.sh 'already archived')" \
+    "the worlds arc and arcbad are not asserted" 2
+else
+_as="$P5/arcseed/clone/_bmad-output/planning-artifacts"; mkdir -p "$_as"
+printf '# Carry-Over Backlog\n\n## Open\n\n## CO-T1-TARGET — a level-2 entry\n**Status:** CLOSED.\n### Members (a non-id subheading)\n- m1\n### CO-T2-NEIGHBOUR — a level-3 entry directly after\n**Status:** OPEN.\n## CO-T3-OTHER\n- body\n' > "$_as/carry-over-backlog.md"
+printf '# Carry-Over Backlog Archive\n\n### CO-T0-DONE\n- archived earlier\n' > "$_as/carry-over-backlog-archive.md"
+cp -R "$P5/arcseed" "$P5/arc" && cp -R "$P5/arcseed" "$P5/arcbad" || { echo "FIXTURE ERROR: part 5 archive worlds failed" >&2; exit 2; }
+printf 'CO-T1-TARGET\nCO-T0-DONE\n' > "$P5/arc.ids"; printf 'CO-T3-OTHER\nCO-T9-ABSENT\n' > "$P5/arcbad.ids"
+run5 p5-arc-move arc archive-backlog "$P5/arc.ids"; _rg=$?
+_gl="$P5/arc/clone/_bmad-output/planning-artifacts/carry-over-backlog.md"; _ga="$P5/arc/clone/_bmad-output/planning-artifacts/carry-over-backlog-archive.md"
+_gk="$(grep -c -e '^## CO-T1-TARGET' -e '^### Members' "$_gl")" || _gk=0
+_gm="$(grep -c -e '^## CO-T1-TARGET' -e '^### Members' -e '^- m1$' "$_ga")" || _gm=0
+_gn="$(grep -c -e '^### CO-T2-NEIGHBOUR' -e '^## CO-T3-OTHER' "$_gl")" || _gn=0
+if [ "$_rg" = 0 ] && [ "$_gk" = 0 ] && [ "$_gm" = 3 ] && [ "$_gn" = 2 ] \
+   && grep -q '^ARCHIVE: backlog — moved 4 line(s) to ' "$P5/arc.out" && grep -q '^ARCHIVE: backlog — already archived in .*: CO-T0-DONE$' "$P5/arc.out"; then
+  ok "part 5 (g): archive-backlog moves a level-2 entry whole with its non-id subheading, leaves the level-3 CO- entry after it, and reads an archived id as already archived (exit 0)"
+else
+  bad "part 5 (g) archive: rc $_rg, $_gk target line(s) left live, $_gm moved line(s) in the archive (want 3), $_gn neighbour heading(s) live (want 2): $(head -c 600 "$P5/arc.out" | tr '\n' ' ')"
+fi
+run5 p5-arc-unmatched arcbad archive-backlog "$P5/arcbad.ids"; _rh=$?
+if [ "$_rh" = 2 ] && grep -q '^ARCHIVE: HARD_BLOCK backlog — listed id(s) match no heading in .*: CO-T9-ABSENT; nothing written$' "$P5/arcbad.out" \
+   && cmp -s "$_as/carry-over-backlog.md" "$P5/arcbad/clone/_bmad-output/planning-artifacts/carry-over-backlog.md" \
+   && cmp -s "$_as/carry-over-backlog-archive.md" "$P5/arcbad/clone/_bmad-output/planning-artifacts/carry-over-backlog-archive.md"; then
+  ok "part 5 (h): a listed id neither live nor archived refuses archive-backlog with exit 2 naming it, and the live id beside it is not moved"
+else
+  bad "part 5 (h) unmatched id: rc $_rh (want 2): $(head -c 600 "$P5/arcbad.out" | tr '\n' ' ')"
+fi
 fi
 fi
 
@@ -1660,4 +1698,4 @@ echo
 if [ "$PENDN" -gt 0 ]; then
   echo "retro-branch-behind-main: $PENDN PENDING row(s) skipping $SKIPPED -- their subjects have not arrived in this retro.md"
 fi
-report_end retro-branch-behind-main "$((27 - SKIPPED + PENDBAD))"
+report_end retro-branch-behind-main "$((29 - SKIPPED + PENDBAD))"

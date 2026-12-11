@@ -22,8 +22,11 @@
 # (` * ? [ ] $ \ " ' | ; & < > ( ) { } # ~ !) in a value admitted only under (b) is refused unless the deliverable
 # is a review shard (below) or the brief carries no --mark line naming the shard; `,` and blank stay admitted.
 # Anything else is refused.
-# FILE NAME. A (a) shard is tagged `-<shard with / and blank as ->`; a shard admitted only under (b) is tagged
-# `-<i>-<N>-<cksum>` or `-cross-<K>-<cksum>`, <cksum> the first field of POSIX `cksum` over the exact --shard value.
+# FILE NAME. <cksum> is the first field of POSIX `cksum` over the exact --shard value. A shard admitted only under
+# (b), or of shape (b) with a <key> carrying any byte other than letters, digits, `_` and `-` (under LC_ALL=C) or
+# ending in `-`, is tagged `-<i>-<N>-<cksum>` or `-cross-<K>-<cksum>`. Any other shard is tagged
+# `-<shard with / and blank as ->`, `none (<word>)` read as `none <word>`, unless that tag ends in `-`; such a shard
+# is tagged `-<cksum>`.
 # MARK WORD. When the deliverable is a review shard -- its directory name, less one `-p<digits>` suffix, ends in
 # `-code-review-<12 lower hex>` or `-qa-validation-<12 lower hex>`, and its basename is `<1-9 digits>.md`,
 # `cross.md` or `cross-<1-9 digits>.md` -- the --mark line's <shard> word is the basename without `.md`. This script
@@ -109,6 +112,7 @@ rb_wide() {
 rb_lc="${LC_ALL-}"; rb_lcs="${LC_ALL+1}"; LC_ALL=C
 rb_bad=""; case "$ROLE$STEP$MSTEP" in *[!A-Za-z0-9_./\ -]*) rb_bad=1 ;; esac
 SH_WIDE=""; case "$SHARD_CK" in *[!A-Za-z0-9_./\ -]*) SH_WIDE=1 ;; esac
+rb_kx=""; case "${SHARD#* }" in *[!A-Za-z0-9_-]*) rb_kx=1 ;; esac
 if [ -n "$rb_lcs" ]; then LC_ALL="$rb_lc"; else unset LC_ALL; fi
 [ -z "$rb_bad" ] || die "role, step and mark-step take letters, digits and _ . / - and blank only"
 if [ -n "$SH_WIDE" ]; then
@@ -122,14 +126,20 @@ if [ -n "$PLAN" ]; then
 fi
 
 mkdir -p "$OUT" || die "cannot create $OUT"
-SH_TAG=""
-if [ -n "$SHARD" ] && [ -z "$SH_WIDE" ]; then
-  SH_TAG="-$(printf '%s' "$SHARD_CK" | tr '/ ' '--')"
-elif [ -n "$SHARD" ]; then
+SH_TAG=""; rb_ckr=""
+if [ -n "$SHARD" ]; then
+  if [ -n "$SH_WIDE" ] || { [ -n "$rb_kx" ] && rb_wide "$SHARD"; }; then
+    rb_ckr=wide
+  else
+    SH_TAG="-$(printf '%s' "$SHARD_CK" | tr '/ ' '--')"
+    case "$SH_TAG" in *-) rb_ckr=bare; rb_wide "$SHARD" && rb_ckr=wide ;; esac
+  fi
+fi
+if [ -n "$rb_ckr" ]; then
   rb_ck="$(printf '%s' "$SHARD" | cksum)"; rb_ck="${rb_ck%% *}"
   case "$rb_ck" in ""|*[!0123456789]*) die "cksum gave no checksum for the --shard value" ;; esac
   rb_h="${SHARD%% *}"
-  SH_TAG="-${rb_h%%/*}-${rb_h#*/}-$rb_ck"
+  if [ "$rb_ckr" = wide ]; then SH_TAG="-${rb_h%%/*}-${rb_h#*/}-$rb_ck"; else SH_TAG="-$rb_ck"; fi
 fi
 F="$OUT/${ROLE}-${STEP}${SH_TAG}.md"
 MSH="${SHARD:-none}"

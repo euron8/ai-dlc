@@ -332,12 +332,18 @@ in a stories/ dir outside the slot       1001  the subject; 23 of the 1024 under
                                                directory were already conforming
 ```
 
-**The pre-push validator's blocking set and this plan agreed EXACTLY** on that run — 951 and 951,
-72 and 72, 3 and 3, 23 and 23. That agreement is the point of stating both here: they are two
-programs reading one grammar, and the failure that matters is not either being wrong alone but the
-two disagreeing, which leaves a push blocked on a path its own remedy will not move.
+**The pre-push validator's blocking set and this plan are not the same set.** A path refused as
+`COLLISION` or `DEST-EXISTS` is blocked by the validator and refused by the migrator, so it is
+resolved by hand.
 
-**Four things it will not do, each reported rather than guessed:**
+**Six things it will not do, each reported rather than guessed:**
+
+- **Two paths mapping to one destination** are each REFUSED as `COLLISION`, with every source
+  named. Neither moves.
+- **A path whose destination already exists** (a file, a directory or a symlink), or whose nearest
+  existing ancestor is a file or a symlink, is REFUSED as `DEST-EXISTS`, naming source and
+  destination, and that ancestor. The existing file is never overwritten. Decide
+  which file is the artifact and re-run.
 
 - **A path naming two different sprints** (`story-S246-1-s11-...`, `gate-log-archive-s291-s292.md`)
   is REFUSED. Which sprint owns it is not derivable, and picking one silently files an artifact

@@ -121,11 +121,21 @@ Execute this 5-step procedure in order:
    ended `pre-push: BLOCKED.`, or `pre-push: REFUSED.` twice), `blocked`
    sets the pause flag and prints the one-line operator report: send that
    line naming the failing gate and stop there, leaving steps 4 and 5
-   undone. Do not retry, do not pass `--no-verify`, and do not fix the
-   hook's findings inside the handoff. The operator decides whether the
+   undone. The one exception is the artifact-path gate
+   (`validate-artifact-paths.sh`): on a tree clean outside
+   `_bmad-output/` (whose changes `blocked` commits first, under
+   `commit`'s subject) where its blocking
+   count equals the moves `migrate-artifact-paths.sh` plans, `blocked`
+   applies that gate's own printed remedy (`--apply`, then the validator
+   again), sets no pause flag, exits 1 and names
+   `bash scripts/ai-dlc/handoff-run.sh commit` and one more push; follow
+   it. Where that remedy fails, `blocked` restores the tree to HEAD and
+   pauses as above. Do not retry, do not pass `--no-verify`, and do not
+   fix the hook's findings yourself inside the handoff: the only
+   in-handoff fix is the one `blocked` applies. The operator decides whether the
    hook is fixed or bypassed; the entry marker stays, so the next session
    finishes this procedure. Otherwise `blocked` exits 1, touches nothing
-   and names the remedy: after a single `pre-push: REFUSED.` (a fixture
+   (the artifact-path remedy aside) and names the remedy: after a single `pre-push: REFUSED.` (a fixture
    made no progress and was killed, and no gate reached a verdict) push
    once more; where the hook did not refuse HEAD, re-push or take the
    environmental fallback above. On this path only `blocked` sets the

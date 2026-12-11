@@ -7,3 +7,6 @@ core/fixtures/lib/inproc.sh
 core/fixtures/lib/layout.sh
 !core/scripts/standing-rulings.sh
 core/schemas/operator-standing-rulings.json
+# lookup derives the current sprint through sprint-status.sh, started by the subject beside it (SREXPIRY).
+core/scripts/sprint-status.sh
+core/schemas/sprint-status.json

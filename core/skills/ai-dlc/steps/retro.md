@@ -602,6 +602,12 @@ deferred locked requirement. Removal condition: retire once locked
 requirements cannot be deferred without a structurally-enforced operator
 gate.
 
+**A locked-requirement `approved-deferral` recorded here carries its expiry.**
+The lead asks its last sprint and writes `**Deferred through:** S<n> | <CO-id>[, <CO-id>...]`
+on the entry, naming every `CO-` item the deferral parks, exactly as
+`steps/deploy-validate.md` §5 does for a locked-requirement `approved-deferral`
+(its ask is `steps/deploy-validate.md` section 3 item 6's).
+
 **Sweep targets (run all three):**
 
 1. **`_bmad-output/planning-artifacts/carry-over-backlog.md`.** For
@@ -678,6 +684,11 @@ An entry moves when its heading line carries the id as a whole token; whole entr
 `carry-over-backlog-archive.md` and `docs/escalations/pending-archive.md`, and the script refuses with
 `ARCHIVE: HARD_BLOCK` and writes nothing unless live plus moved reproduces the original line for line.
 Marking an entry `CLOSED` or `RESOLVED` stays the lead's inline edit, made before the move.
+
+Every listed id must be accounted for. A carry-over entry is a `##` or `###` heading and an escalation a `##`
+heading; an id already a heading in the archive prints `already archived` and passes, so a re-run is safe. An id
+found in neither file exits 2 with `ARCHIVE: HARD_BLOCK` naming it and writes nothing: correct the id list and
+re-run.
 
 **Record results in the retro doc** under a `## Close-Out Sweep`
 section: carry-over items closed/partial, escalations resolved or
@@ -1039,6 +1050,11 @@ into a PASS, and the gate log entry records the check as FAILED with the
 disposition beside it. The verdict vocabulary is closed at PASS, FAIL and FAIL_WAIVED
 in `.claude/schemas/gate-adjudication-verdict.json`, where FAIL_WAIVED is a FAIL the operator waived, carrying the waiver id, never a PASS; a check the lead
 cannot evaluate is FAIL-with-reason, never a third state.
+
+**A check 2-5 disposition expires with its sprint.** A recorded disposition
+on a check 2-5 `HARD_BLOCK` unblocks only the Step 6 commit of the sprint
+its entry's header names; its expiry is that sprint, and a red run of the
+check in a later sprint files a fresh `HARD_BLOCK` and asks again.
 
 **The disposition is recorded before the checkpoint and surfaces at it.**
 Every retro check left FAILED under a recorded operator disposition is

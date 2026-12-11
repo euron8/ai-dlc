@@ -13,3 +13,5 @@ e2e core/scripts/retro-close.sh p5-nofile why=blocked over an absent record paus
 e2e core/scripts/retro-close.sh p5-noparser why=blocked with the refusal-record parser not installed pauses naming it
 e2e core/scripts/retro-close.sh p5-fin-first why=finish commits the terminal snapshot through its sibling programs and drives its own refused push
 e2e core/scripts/retro-close.sh p5-fin-rerun why=finish re-run on the committed snapshot pushes the same HEAD and pauses on the second REFUSED
+e2e core/scripts/retro-close.sh p5-arc-move why=archive-backlog moves a level-2 entry whole in a seeded world and reads an archived id as already archived
+e2e core/scripts/retro-close.sh p5-arc-unmatched why=archive-backlog refuses a listed id that is neither live nor archived and writes nothing

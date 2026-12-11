@@ -140,11 +140,15 @@
 # its own section; --set-block refuses content lines that read as either or begin `#`.
 #
 # THE BUDGET MOVE. A candidate over the snapshot ceiling and larger than the old file is not refused
-# while Recent Activity holds entries it may move: entries whose first line begins `- <UTC stamp>` go to
-# the history file, oldest stamp first (ties: top first), until the file is at most budget x bytes per
-# token. Never moved: an entry holding a handoff record line (AI_DLC_HANDOFF_RECORD_RE, from
-# ai-dlc-handoff-pending.sh under <root>/.claude/hooks/ or <root>/core/hooks/), an `operator source:`
-# line, or a line this call added; an entry with no stamp; anything outside Recent Activity. With the hook
+# while Recent Activity holds entries it may move: entries whose first line begins `- <UTC stamp>`
+# (`YYYY-MM-DDTHH:MM[:SS]Z`) or `- YYYY-MM-DD ` (a date-only stamp, the date then a space, keyed at
+# `YYYY-MM-DDT00:00:00`) go to the history file, oldest key first (ties: BOTTOM first, since --activity
+# inserts at the top and the section reads newest-first), until the file is at most budget x bytes per
+# token. Not a stamp, so never moved: `- 2026-12-06: x` (a colon after the date) and `- 2026-12-06T21:44 x`
+# (no Z); `- 2026-12-06 18:34Z x` is a date-only stamp, keyed at midnight. Never moved: an entry holding a
+# handoff record line (AI_DLC_HANDOFF_RECORD_RE, from ai-dlc-handoff-pending.sh under <root>/.claude/hooks/
+# or <root>/core/hooks/), an `operator source:` line, or a line this call added; an entry with neither
+# stamp form; anything outside Recent Activity. With the hook
 # file absent, or the movable set exhausted and the file still over the ceiling and larger, the call is
 # refused as before and nothing is written.
 #
@@ -874,7 +878,8 @@ done
 
 # THE BUDGET AT WRITE (header: exit 1, THE BUDGET MOVE). A candidate over the snapshot ceiling (budget plus
 # grace, the validator's own figures from --measure) AND larger than the file it replaces first gives up
-# its oldest stamped Recent Activity entries to history; it is refused, before anything is written, history
+# its oldest-keyed Recent Activity entries (a UTC stamp, or a date-only stamp keyed at midnight; equal keys
+# bottom first) to history; it is refused, before anything is written, history
 # included, only when that leaves it over the ceiling and still larger. A write that keeps or shrinks the
 # size always goes through, so an over-ceiling snapshot can still be trimmed.
 # The measure is bytes / BPT, monotone in bytes: a candidate that is not larger than the file it
@@ -908,9 +913,12 @@ if [ "$BM_TOK" -gt "$BM_CEIL" ] && [ "$BM_NEW" -gt "$BM_OLD" ]; then
         ra = 0
         for (i = 1; i <= n; i++) { if (L[i] ~ /^## /) { t = L[i]; sub(/^##[ \t]*/, "", t); ra = (substr(t, 1, 15) == "Recent Activity") } SEC[i] = ra }
         for (i = 1; i <= n; i++) {
-          if (!SEC[i] || L[i] !~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?Z/) continue
-          match(L[i], /Z/); k = substr(L[i], 3, RSTART - 3)
-          if (length(k) == 16) k = k ":00"
+          if (!SEC[i]) continue
+          if (L[i] ~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?Z/) {
+            match(L[i], /Z/); k = substr(L[i], 3, RSTART - 3)
+            if (length(k) == 16) k = k ":00"
+          } else if (L[i] ~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] /) k = substr(L[i], 3, 10) "T00:00:00"
+          else continue
           e = i
           for (j = i + 1; j <= n; j++) { if (L[j] ~ /^[ \t]*$/) continue; if (ind(L[j]) > 0) e = j; else break }
           pinned = 0; sz = 0
@@ -921,7 +929,7 @@ if [ "$BM_TOK" -gt "$BM_CEIL" ] && [ "$BM_NEW" -gt "$BM_OLD" ]; then
         nm = 0
         while (cur > tgt) {
           b = 0
-          for (x = 1; x <= m; x++) if (!(x in DONE) && (b == 0 || K[x] < K[b])) b = x
+          for (x = 1; x <= m; x++) if (!(x in DONE) && (b == 0 || K[x] <= K[b])) b = x
           if (!b) break
           DONE[b] = 1; cur -= Z[b]; nm++
           for (j = S[b]; j <= E[b]; j++) GONE[j] = 1

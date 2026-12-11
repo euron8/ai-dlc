@@ -25,7 +25,18 @@
 #             (`<git common dir>/ai-dlc-prepush-refusals`, parsed by ai-dlc-prepush-refusal.sh under
 #             `<root>/.claude/hooks/` or `<root>/core/hooks/`). When the newest line for HEAD is BLOCKED, or the
 #             newest two are REFUSED, it touches the pause flag, leaves the entry marker and `.driver/handoff` alone,
-#             and prints the one-line operator report. Otherwise it refuses and touches nothing: one REFUSED -> push
+#             and prints the one-line operator report. The one exception is the artifact-path gate: when the newest
+#             line is BLOCKED, the tree is clean outside the pipeline root (whose changes it first commits under
+#             `commit`'s subject), `<root>/scripts/ai-dlc/validate-artifact-paths.sh --root <root>` exits 1 and
+#             `migrate-artifact-paths.sh --root <root>` (dry run, exit 0) plans exactly the validator's
+#             blocking count, it applies that gate's own printed remedy (`--apply`, then the validator again). Both
+#             exit 0: no pause flag, exit 1 naming `commit` and one more push. Either fails: the tree is restored to
+#             HEAD and it pauses as above. Leg output goes to `<git common dir>/ai-dlc-handoff-remedy.log`; the
+#             marker `<git common dir>/ai-dlc-handoff-remedy` (the sha the record names) lives across the
+#             pipeline-root commit and the apply, and a later `blocked` finding it, with HEAD at that sha or one
+#             pipeline-root commit past it, restores only the moves the logged dry run listed and returns HEAD to
+#             that sha; dirt anywhere else outside the pipeline root keeps the marker and touches nothing.
+#             Otherwise it refuses and touches nothing: one REFUSED -> push
 #             once more; a newest GREEN or no line for HEAD -> the hook did not refuse this commit, so re-push or
 #             `finish --unpublished <no-remote|offline|protected>`. An unreadable record or helper exits 3.
 #
@@ -184,17 +195,232 @@ hr_finish() {
   return 0
 }
 
+# THE ARTIFACT-PATH GATE'S OWN PRINTED REMEDY. Only that gate is wired: its validator is the one the hook runs
+# (`<root>/scripts/ai-dlc/validate-artifact-paths.sh`, core/git-hooks/pre-push), and its FAIL output prescribes
+# `migrate-artifact-paths.sh` then `--apply`. Both scripts are found from the resolved root, never by walking up from
+# this script (I33). Every leg's output goes to `<git common dir>/ai-dlc-handoff-remedy.log`; the marker
+# `<git common dir>/ai-dlc-handoff-remedy` holds HEAD's sha while the tree may differ from HEAD because of an apply.
+hr_restore() { # the tree back at HEAD: index and tracked files from HEAD, untracked non-ignored paths removed. Only
+  # after a failed leg, over a tree asserted clean against this HEAD just before the apply.
+  git -C "$HR_PROJ" reset -q --hard HEAD 2>/dev/null && git -C "$HR_PROJ" clean -fdq 2>/dev/null
+}
+# hr_rem_pairs -> HR_REM_PS / HR_REM_PD: the sources and destinations, one per line, that the dry-run leg listed under
+# "Planned moves, in full:" in the remedy log. 1 when the log is unreadable or lists none.
+hr_rem_pairs() {
+  local l s="" in=0
+  HR_REM_PS=""; HR_REM_PD=""
+  [ -f "$HR_REM_LOG" ] || return 1
+  while IFS= read -r l; do
+    case "$l" in
+      '== migrate-artifact-paths.sh (dry run)') in=1; continue ;;
+      '== '*) in=0; continue ;;
+    esac
+    [ "$in" = 1 ] || continue
+    case "$l" in
+      '      -> '*) [ -z "$s" ] || { HR_REM_PS="${HR_REM_PS}${s}
+"; HR_REM_PD="${HR_REM_PD}${l#      -> }
+"; }; s="" ;;
+      '    '[!\ ]*) s="${l#    }" ;;
+      *) s="" ;;
+    esac
+  done < "$HR_REM_LOG"
+  [ -n "$HR_REM_PS" ]
+}
+# The remedy marker holds ONE sha, the one the refusal record names, from before any pipeline-root commit until the
+# remedy ends. Found by a later `blocked` (an earlier one was stopped), it is that remedy's recovery when HEAD is the
+# sha, or descends from it by exactly the one pipeline-root commit (single parent, `commit`'s fixed subject). Dirt
+# outside `_bmad-output/` and outside the source/destination pairs the logged dry run listed keeps the marker and
+# touches nothing (HR_REM_KEPT=1). Otherwise it restores ONLY those pairs (index entries reset to HEAD, sources
+# checked out from HEAD, destinations removed with the directories left empty), then returns HEAD to the sha by
+# `reset --mixed` where the pipeline-root commit stands (HR_REM_REWOUND=1: the record is read again).
+hr_rem_recover() { # -> 0 nothing to do, restored, or kept; 3 the restore failed
+  local gd="${AI_DLC_PREPUSH_RECORD%/*}" mk l="" st d p mode="" did=""
+  HR_REM_RESTORED=""; HR_REM_KEPT=""; HR_REM_REWOUND=""
+  mk="$gd/ai-dlc-handoff-remedy"; HR_REM_LOG="$gd/ai-dlc-handoff-remedy.log"
+  [ -n "${AI_DLC_PREPUSH_RECORD:-}" ] && [ -f "$mk" ] || return 0
+  read -r l < "$mk" 2>/dev/null
+  [ -n "$l" ] && [ -n "${AI_DLC_PREPUSH_HEAD:-}" ] || return 0
+  if [ "$l" = "$AI_DLC_PREPUSH_HEAD" ]; then
+    mode=same
+  elif [ "$(git -C "$HR_PROJ" rev-parse --verify -q 'HEAD^1' 2>/dev/null)" = "$l" ] \
+       && ! git -C "$HR_PROJ" rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1 \
+       && [ "$(git -C "$HR_PROJ" log -1 --format=%s HEAD 2>/dev/null)" = "handoff: in-flight work and finalized snapshot" ]; then
+    mode=commit
+  else
+    return 0
+  fi
+  st="$(git -C "$HR_PROJ" status --porcelain --untracked-files=normal 2>/dev/null)" || return 3
+  if [ -z "$st" ] && [ "$mode" = same ]; then rm -f "$mk"; return 0; fi
+  set -f
+  set -- ':/' ':(exclude)_bmad-output'
+  if hr_rem_pairs; then
+    while IFS= read -r p; do [ -z "$p" ] || set -- "$@" ":(exclude,literal)$p"; done <<EOF
+$HR_REM_PS$HR_REM_PD
+EOF
+  fi
+  st="$(git -C "$HR_PROJ" status --porcelain --untracked-files=all -- "$@" 2>/dev/null)" || { set +f; return 3; }
+  if [ -n "$st" ]; then
+    set +f
+    HR_REM_KEPT=1
+    hr_say "blocked: the remedy marker $mk names $l over a tree dirty outside the moves its dry run listed in $HR_REM_LOG; nothing was restored and the marker stays. Paths:"
+    printf '%s\n' "$st"
+    return 0
+  fi
+  if [ -n "$HR_REM_PS" ]; then
+    set --
+    while IFS= read -r p; do [ -z "$p" ] || set -- "$@" "$p"; done <<EOF
+$HR_REM_PS$HR_REM_PD
+EOF
+    git -C "$HR_PROJ" reset -q HEAD -- "$@" 2>/dev/null
+    set --
+    while IFS= read -r p; do [ -z "$p" ] || set -- "$@" "$p"; done <<EOF
+$HR_REM_PS
+EOF
+    git -C "$HR_PROJ" checkout -q HEAD -- "$@" 2>/dev/null || { set +f; return 3; }
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      git -C "$HR_PROJ" cat-file -e "HEAD:$p" 2>/dev/null && continue
+      [ -d "$HR_PROJ/$p" ] || rm -f "$HR_PROJ/$p" || { set +f; return 3; }
+    done <<EOF
+$HR_REM_PD
+EOF
+    while IFS= read -r p; do # each destination, then its parents, while empty (rmdir removes only an empty directory)
+      d="$p"
+      while [ -n "$d" ]; do
+        if [ -d "$HR_PROJ/$d" ]; then rmdir "$HR_PROJ/$d" 2>/dev/null || break; fi
+        case "$d" in */*) d="${d%/*}" ;; *) d="" ;; esac
+      done
+    done <<EOF
+$HR_REM_PD
+EOF
+    did="the moves its dry run listed were restored to HEAD"
+  fi
+  set +f
+  st="$(git -C "$HR_PROJ" status --porcelain --untracked-files=all -- ':/' ':(exclude)_bmad-output' 2>/dev/null)" || return 3
+  [ -z "$st" ] || return 3
+  if [ "$mode" = commit ]; then
+    git -C "$HR_PROJ" reset -q --mixed "$l" 2>/dev/null || return 3
+    HR_REM_REWOUND=1
+    did="${did:+$did, then }HEAD is back at $l, the sha the refusal record names, with the pipeline root's changes unstaged"
+  fi
+  rm -f "$mk"
+  [ -n "$did" ] || return 0
+  HR_REM_RESTORED=1
+  hr_say "blocked: the remedy marker $mk names $l (an earlier blocked stopped mid-remedy): $did; nothing else was touched."
+  return 0
+}
+# hr_rem_scan -> HR_REM_V: the last VERDICT line of the newest leg in the log; HR_REM_NB / HR_REM_NP: the validator's
+# blocking count and the migrator's planned count, both as their programs print them.
+hr_rem_scan() {
+  local l
+  HR_REM_V=""; HR_REM_NB=""; HR_REM_NP=""
+  while IFS= read -r l; do
+    case "$l" in
+      '== '*) HR_REM_V="" ;;
+      'VERDICT'*) HR_REM_V="$l" ;;
+    esac
+    case "$l" in
+      'VERDICT: FAIL '*' blocking, '*) l="${l%% blocking, *}"; HR_REM_NB="${l##* }" ;;
+      '  moves planned:'*) HR_REM_NP="${l##* }" ;;
+    esac
+  done < "$HR_REM_LOG"
+}
+# hr_rem_leg <name> <program> <args...> -> the program's exit; its output appended to the log, its verdict to HR_REM_OUT
+hr_rem_leg() {
+  local n="$1" x; shift
+  printf '== %s\n' "$n" >> "$HR_REM_LOG"
+  AI_DLC_PROJECT_ROOT="$HR_PROJ" bash "$@" < /dev/null >> "$HR_REM_LOG" 2>&1; x=$?
+  hr_rem_scan
+  HR_REM_OUT="${HR_REM_OUT}handoff-run: blocked: artifact-path remedy: $n: exit $x: ${HR_REM_V:-(no VERDICT line)}
+"
+  return "$x"
+}
+# hr_remedy -> 0 applied (validator passes); 1 not eligible (pause as today, nothing printed); 2 a leg failed and the
+# tree was restored to HEAD (HR_REM_FAIL names the leg); 3 the restore failed (the marker stays).
+# A pipeline-root commit made first is undone on every outcome but 0: HEAD goes back to the sha the refusal record
+# names (`reset --mixed`, so those changes return unstaged); the marker, holding that sha, is written before the
+# commit and removed only after HEAD is back. The Stop guard's blocked arm and `finish --unpublished` read the record's
+# line for HEAD.
+hr_remedy() {
+  local gd="${AI_DLC_PREPUSH_RECORD%/*}" v="$HR_PROJ/scripts/ai-dlc/validate-artifact-paths.sh" \
+        m="$HR_PROJ/scripts/ai-dlc/migrate-artifact-paths.sh" st pre="${AI_DLC_PREPUSH_HEAD:-}" r
+  HR_REM_OUT=""; HR_REM_FAIL=""; HR_REM_LOG="$gd/ai-dlc-handoff-remedy.log"; HR_REM_MK="$gd/ai-dlc-handoff-remedy"
+  [ "$HR_REF_STATE" = BLOCKED ] && [ -n "${AI_DLC_PREPUSH_RECORD:-}" ] && [ -f "$v" ] && [ -f "$m" ] && [ -z "$HR_REM_KEPT" ] || return 1
+  st="$(git -C "$HR_PROJ" status --porcelain --untracked-files=normal 2>/dev/null)" || return 1
+  if [ -n "$st" ]; then
+    # THE PIPELINE ROOT IS COMMITTED FIRST. The Stop guard appends its rows to the tracked continuation log under
+    # `_bmad-output/` before the push text, so a refused push leaves that tree dirty. When every dirty path lies under
+    # `_bmad-output/`, those paths alone are committed under `commit`'s fixed subject (pre-commit hooks run); any
+    # other dirty path keeps the pause.
+    st="$(git -C "$HR_PROJ" status --porcelain --untracked-files=normal -- ':/' ':(exclude)_bmad-output' 2>/dev/null)" && [ -z "$st" ] || return 1
+    [ -n "$pre" ] && printf '%s\n' "$pre" > "$HR_REM_MK" 2>/dev/null || return 1
+    git -C "$HR_PROJ" add -A -- ':(top)_bmad-output' 2>/dev/null \
+      && git -C "$HR_PROJ" commit -q -m "handoff: in-flight work and finalized snapshot" 2>/dev/null \
+      || { git -C "$HR_PROJ" reset -q -- ':(top)_bmad-output' 2>/dev/null; rm -f "$HR_REM_MK"; return 1; }
+    hr_say "blocked: committed the pipeline root's changes first: $(git -C "$HR_PROJ" rev-parse --short HEAD) handoff: in-flight work and finalized snapshot"
+    hr_rem_run "$v" "$m" "$pre" keep; r=$?
+    [ "$r" -ne 0 ] || return 0
+    if git -C "$HR_PROJ" reset -q --mixed "$pre" 2>/dev/null; then
+      [ "$r" -eq 3 ] || rm -f "$HR_REM_MK"
+      hr_say "blocked: the remedy did not apply, so HEAD is back at $pre, the sha the refusal record names; the pipeline root's changes are back in the working tree, unstaged."
+      return "$r"
+    fi
+    hr_say "blocked: the remedy did not apply, and returning HEAD to $pre, the sha the refusal record names, failed."
+    return 3
+  fi
+  hr_rem_run "$v" "$m" "$pre" ""
+}
+# hr_rem_run <validator> <migrator> <recorded sha> <keep> -> hr_remedy's exits, over a tree clean at HEAD. The marker
+# holds the recorded sha; with <keep> set (a pipeline-root commit stands), it is left for hr_remedy to remove after
+# HEAD is back, except on success.
+hr_rem_run() {
+  local v="$1" m="$2" pre="$3" keep="$4" st
+  st="$(git -C "$HR_PROJ" status --porcelain --untracked-files=normal 2>/dev/null)" && [ -z "$st" ] || return 1
+  [ -n "$pre" ] || return 1
+  : > "$HR_REM_LOG" 2>/dev/null || return 1
+  hr_rem_leg "validate-artifact-paths.sh" "$v" --root "$HR_PROJ"; [ "$?" -eq 1 ] || return 1
+  hr_rem_leg "migrate-artifact-paths.sh (dry run)" "$m" --root "$HR_PROJ" || return 1
+  case "$HR_REM_NB" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$HR_REM_NP" = "$HR_REM_NB" ] || return 1
+  printf '%s\n' "$pre" > "$HR_REM_MK" 2>/dev/null || return 1
+  if ! hr_rem_leg "migrate-artifact-paths.sh --apply" "$m" --root "$HR_PROJ" --apply; then
+    HR_REM_FAIL="migrate-artifact-paths.sh --apply"
+  elif ! hr_rem_leg "validate-artifact-paths.sh (after the apply)" "$v" --root "$HR_PROJ"; then
+    HR_REM_FAIL="validate-artifact-paths.sh after the apply"
+  else
+    rm -f "$HR_REM_MK"
+    return 0
+  fi
+  hr_restore || return 3
+  [ -n "$keep" ] || rm -f "$HR_REM_MK"
+  return 2
+}
+
 hr_blocked() {
-  local x
+  local x r nt="Nothing was touched."
+  HR_REM_RESTORED=""; HR_REM_KEPT=""; HR_REM_REWOUND=""
   [ "$#" -eq 0 ] || { hr_refuse "usage: handoff-run.sh blocked"; return 2; }
   hr_git_ready || return $?
   hr_refused; x=$?
+  if [ "$x" -ne 3 ]; then
+    hr_rem_recover || { hr_refuse "the remedy marker's recovery failed (restoring its listed moves, or returning HEAD to the sha it names); the marker stays. Restore the tree to that sha, then run handoff-run.sh blocked again."; return 3; }
+    [ -z "$HR_REM_RESTORED" ] || nt="Nothing was touched beyond the remedy marker's recovery above."
+    if [ -n "$HR_REM_REWOUND" ]; then hr_refused; x=$?; fi
+  fi
   case "$x" in
-    0) ;;
+    0) hr_remedy; r=$?
+       [ -z "$HR_REM_OUT" ] || [ "$r" -eq 1 ] || printf '%s' "$HR_REM_OUT"
+       case "$r" in
+         0) hr_say "blocked: full output in $HR_REM_LOG. No pause flag was set."
+            hr_refuse "the pre-push hook blocked HEAD at the artifact-path gate, and blocked applied that gate's own printed remedy: the files are moved and staged, and validate-artifact-paths.sh passes. Next: bash scripts/ai-dlc/handoff-run.sh commit, then push once more: git push -u origin HEAD  (foreground, timeout 600000); if that push exits non-zero, run handoff-run.sh blocked again."
+            return 1 ;;
+         2) hr_say "blocked: the artifact-path gate's remedy failed at $HR_REM_FAIL; the tree was restored to HEAD. Full output in $HR_REM_LOG." ;;
+         3) hr_say "blocked: the artifact-path gate's remedy failed at $HR_REM_FAIL, and the restore to HEAD failed too; the marker $HR_REM_MK stays, and the next blocked restores the tree first. Full output in $HR_REM_LOG." ;;
+       esac ;;
     3) hr_refuse "$HR_REF_WHY; nothing was touched."; return 3 ;;
     *) case "$HR_REF_STATE" in
-         REFUSED1) hr_refuse "the pre-push hook refused HEAD once (REFUSED): a unit made no progress and was killed. Nothing was touched. Push once more: git push -u origin HEAD  (foreground, timeout 600000); if it exits non-zero, run handoff-run.sh blocked again." ;;
-         *) hr_refuse "the pre-push hook did not refuse HEAD (its record has $([ "$HR_REF_STATE" = GREEN ] && echo 'a newest GREEN line' || echo 'no line') for it), so the push failed for another reason. Nothing was touched. Re-push: git push -u origin HEAD  (foreground, timeout 600000); or, for no remote configured, offline, or a protected branch, and for nothing else: handoff-run.sh finish --unpublished <no-remote|offline|protected>." ;;
+         REFUSED1) hr_refuse "the pre-push hook refused HEAD once (REFUSED): a unit made no progress and was killed. $nt Push once more: git push -u origin HEAD  (foreground, timeout 600000); if it exits non-zero, run handoff-run.sh blocked again." ;;
+         *) hr_refuse "the pre-push hook did not refuse HEAD (its record has $([ "$HR_REF_STATE" = GREEN ] && echo 'a newest GREEN line' || echo 'no line') for it), so the push failed for another reason. $nt Re-push: git push -u origin HEAD  (foreground, timeout 600000); or, for no remote configured, offline, or a protected branch, and for nothing else: handoff-run.sh finish --unpublished <no-remote|offline|protected>." ;;
        esac
        return 1 ;;
   esac
@@ -202,6 +428,7 @@ hr_blocked() {
     || { hr_refuse "could not touch $HR_LOG/pipeline-paused.flag."; return 3; }
   hr_say "blocked: pause flag set; the entry marker stays and .driver/handoff is untouched, so steps 4 and 5 stay undone for the next session."
   echo "REPORT to the operator in ONE line, then stop: \"Handoff push refused by the pre-push hook at <failing gate slot>; work is committed locally, not pushed; steps 4 and 5 are left undone.\""
+  [ "${r:-}" != 3 ] || return 3
   return 0
 }
 
