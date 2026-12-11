@@ -4065,4 +4065,56 @@ Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis
 
 verify: manual
 
+## BL-1325 — the pregate re-runs the push hook's whole prefix, and its fixture section cannot see a change to a Python script
+
+**DEFECT (efficiency).** Filed 2026-12-11 (batch 284), by the lead ai-dlc-02, on an operator ruling given at batch 284: "skip now + file fix". Owner: `scripts/pregate-self-check.sh`.
+
+Goal: the pregate runs the checks a push needs BEFORE it, and nothing the push repeats. One done condition: a pregate prints no section that re-runs the push hook's prefix, and a diff that changes only a Python script a fixture runs dispatches that fixture in section f.
+
+Defect 1, cost (read at `224f7afcd`): section a (`scripts/pregate-self-check.sh:276`, the prefix run at `:358`) runs the 27 hook steps above the fixture suite, derived from `.githooks/pre-push`. The push runs those same steps as its own prefix before any fixture, and so does every re-push. Batch 284's seven lead pregates that ran section a spent 131, 90, 170, 73, 212, 65 and 189 s in it: 930 s of 4167 s across their sections. The scratchpad logs were b284-pregate-{1,1b,2,2b,A,A2,B1}.log, each section's `(Ns)` line. From 0.1341.0 the lead ran a scratch copy with section a replaced by a SKIPPED line. Under the ruling, the push gate stayed the single run of those steps, and 0.1341.0 and 0.1342.0 passed all 30 prefix steps at the push.
+
+Defect 2, coverage: section f's dispatch reads only `*.sh` paths (`scripts/pregate-self-check.sh:719`), so a diff whose only executable change is a Python script prints `SKIPPED: the diff ... touches no shell path a fixture can reach` (`:726`). It then dispatches no fixture, even where a fixture runs that script. Reported by the GATEFIELDS owner in batch 284, whose change was to `core/scripts/gate_run.py`; `core/fixtures/gate-transition/inputs.decl:140` declares that script as an input.
+
+Work list:
+
+1. Delete section a and its prefix run. Keep what only the pregate can supply: the green record the push's PREGATE_GATE step reads (`.githooks/pre-push:108`), and the stacked-base form (`<base>`, BL-1156).
+2. Widen section f's changed-path set to the executable files a fixture can reach under the same roots, `*.py` included. Derive that set from what the fixtures' declarations and read-set map name, never from a hand list of extensions.
+3. One seeded probe per item, run by hand once: section a is absent from a run's output, and a Python-only diff dispatches a fixture that reads the script.
+
+Outcome measured: no graph pipeline step; the cost lives in the builders' and the lead's pregate runs, a release chain outside any graph sprint. Baseline only: 930 s of section a across batch 284's seven lead pregates that ran it, at 65-212 s per run. The after figure is owed at close: the section's absence from the pregate log.
+
+Step: n/a
+
+Ruling: `.claude/rules/operator-rulings.md` "A step with no measured value goes" and "The burden of verifying a change is proportional to the change" bind this entry. The push prefix is the one run of these steps.
+
+Related: BL-1156 (stacked base). Lead's own NOTE, not part of this entry: batch 284's stacked pregate B1 went red on the release triple because the lead ran it without the predecessor's sha as `<base>`, the form BL-1156 already provides.
+
+Provenance: batch 284, lead ai-dlc-02. Section a figures come from the lead's pregate logs. Defect 2 was reported by the GATEFIELDS owner at roll call 1. The id was allocated by the lead.
+
+verify: manual
+
+## BL-1326 — a bundle of READY members fails the release validator unless the lead hand-builds member commits
+
+**DEFECT.** Filed 2026-12-11 (batch 284), by the lead ai-dlc-02. Owners: `scripts/validate-release-version.sh` (arm G, member bytes) and the `**Queue protocol.**` list in `docs/plans/graph-ledger-full-drain.md`.
+
+Goal: the lead can squash members' READY commits into one bundle, stamp VERSION and the CHANGELOG, and pass `validate-release-version.sh` and `validate-backlog-receipts.sh` with no lead-made member commit. One done condition: a seeded bundle of two members passes both validators. One member writes its own `VERSION_PLACEHOLDER` CHANGELOG block. The other inserts lines above a line the first member's entry cites by `path:line`.
+
+Defect 1: arm G requires each CHANGELOG block a member changed to be the member's bytes. Its only acquittal is `vVERSION_PLACEHOLDER` on a `**LANDED`/`**PARTIAL` line (`scripts/validate-release-version.sh:726-734`, remedy text at `:1179-1186`). Step 1 of that plan's `**Queue protocol.**` list tells each owner to prepare the release text, so EXT914 and MERGEREC each wrote a `VERSION_PLACEHOLDER` CHANGELOG block. A bundle carries one heading with `###` sections, so arm G failed bundle A (0.1340.0). The lead passed it only with lead-made member commits: the unit minus its CHANGELOG hunk, with the text carried into the bundle block.
+
+Defect 2: when a stacked member inserts lines into a file another member's entry cites by line, CITE1 of `validate-backlog-receipts.sh` needs the citation restamped on the release tree. Arm G then needs that entry to be the member's unrestamped bytes. Both cannot hold. Bundle B (0.1341.0) hit this on BL-1311: `deploy-validate.md:811` became 837 and `retro.md:1039` became 1044. The lead built a DEFERRAL2 member commit carrying the restamped citations.
+
+Work list:
+
+1. Decide where a member's release text lives (its own CHANGELOG block, or the bundle's), and make the queue protocol and arm G say the same thing. The two now disagree.
+2. Let arm G acquit a citation restamp that CITE1 requires on the release tree, keyed on the line CITE1 resolves, never on a whitelist of entries.
+3. Build the done condition's seeded bundle as a probe, run once by hand; fold it into an existing release-version fixture arm.
+
+Step: n/a
+
+Related: BL-1156 (stacked releases).
+
+Provenance: batch 284, lead ai-dlc-02. Measured on bundles A and B, recorded in the batch's rulings log. The id was allocated by the lead.
+
+verify: manual
+
 

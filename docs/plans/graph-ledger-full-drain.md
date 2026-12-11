@@ -1,6 +1,6 @@
 # Drain the graph consumer's push-candidate ledger — full sweep
 
-**Archived sections live at `docs/plans/archive/graph-ledger-full-drain.md`** — rotated by `scripts/plan-rotate.sh`, original lines 144..196, 159..187, 170..214, 135..234, 149..216, 119..197, 118..174, 123..171, 102..124, 86..117, 85..101, 72..81, 69..76, 1235..1273, 70..76, 65..75, 66..75, 1796..1816, 55..62, 1814..1817, 93..113, 71..93, 66..88, 72..106, 88..111, 88..128, 78..117, 74..104, 68..96, 71..90, 68..90, 65..85, 136..171, 143..231, 105..143, 107..164, 73..139, 89..134, 77..117, 81..116, 79..112, 83..113, 91..127, 85..131, 120..156. It is a RECORD, not an instruction: read it for the evidence behind a figure, never for something to do.
+**Archived sections live at `docs/plans/archive/graph-ledger-full-drain.md`** — rotated by `scripts/plan-rotate.sh`, original lines 144..196, 159..187, 170..214, 135..234, 149..216, 119..197, 118..174, 123..171, 102..124, 86..117, 85..101, 72..81, 69..76, 1235..1273, 70..76, 65..75, 66..75, 1796..1816, 55..62, 1814..1817, 93..113, 71..93, 66..88, 72..106, 88..111, 88..128, 78..117, 74..104, 68..96, 71..90, 68..90, 65..85, 136..171, 143..231, 105..143, 107..164, 73..139, 89..134, 77..117, 81..116, 79..112, 83..113, 91..127, 85..131, 120..156, 111..188. It is a RECORD, not an instruction: read it for the evidence behind a figure, never for something to do.
 
 ## RESUME HERE
 
@@ -45,80 +45,65 @@ silences P9 through P13 on this file. **A record is moved whole, including any s
 written inside it**, so a rule that must outlive its batch belongs in action 1r under
 `### NEXT ACTIONS`, not in a batch record.
 
-**BATCH 283 — CLOSED.** Lead `ai-dlc-1b`, handed on by `ai-dlc-70` under action 1, with no operator scope line. The opening sweep on `8bd416832` read worklist 0 and live 3. WILDCARD and BLOCKED were discharged upstream, awaiting graph's close. RULE-B is left to graph by action 1r. Scope was therefore the whole-backlog adjudication's buildable set, built by six owners, one release each.
+**BATCH 284 — CLOSED.** Lead `ai-dlc-02`. The operator's scope line: "Scope of this batch is ONLY graph consumer upstream push candidates". The opening sweep on `7ac61c2ff` found the sprint 325 and 326 filings; the lead scoped them into 14 clusters, each with one owner, and shipped them as 5 versions.
 
-5 merges (`git log --first-parent --format='%h %s' 8bd416832..2ecd02458`), plus this close's records commit. Each landing was verified by tree, with the previous main tree as a DIFF control, and each gate exited rc 0. Every changed fixture was read by name in the gate output, on its run line or its verdict-store skip line, against an impossible name. The remote ref was checked before each PR. No PC id appears in any of the five squash messages.
+5 merges (`git log --first-parent --format='%h %s' 7ac61c2ff..224f7afcd`), plus this close's records commit. Each landing was verified by tree, with the previous main tree as a DIFF control, and each gate exited rc 0. Every changed fixture was read by name in the gate output, on its run line or its verdict-store skip line. The remote ref was checked against a control before each PR. Each discharged PC id is in its release's squash message.
 - **What the batch delivered, in plain words (version = PR -> merge sha):**
-  - 0.1333.0 = #1771 -> `ff09cc200` (RETROPUSH, ai-dlc-3a). A refused retro sprint-close push now pauses or re-pushes from the hook's refusal record, not from the hook's last output line (BL-1303, closed). J3: retro-branch-behind-main `*` 120 -> 148.
-  - 0.1334.0 = #1772 -> `ca8c093b4` (GRAMMAR, ai-dlc-53, bundled with READINGS, ai-dlc-d4).
-    - A review brief must name its part's whole groups column everywhere. The dispatch guard's exact join denies a one-key brief and prints the exact resend line (BL-1302, closed).
-    - Sprint 325's readings close BL-1005, keeping full width. BL-974 stays PARTIAL; the owed item is a `--mark-repair` top-level record refused at the join. Readings were added to BL-1175, BL-809 and BL-1270.
-    - J3: dispatch-model-guard `inproc:ai-dlc-dispatch-guard.sh` 414 -> 429 and `inproc:merge-adversarial-shards.sh` 6 -> 7; gate-transition `*` 1327 -> 1336 and dispatch-guard 3 -> 6.
-  - 0.1335.0 = #1773 -> `3e617de82` (COPYSTART, ai-dlc-df). A fixture that copies its subject with `cp` before starting it is judged like one that starts it in place. The new arm CP in `scripts/validate-fixture-inprocess.sh` refuses a `cp` copy that no path row sees. The arm's own finds were converted in-release, including retro-branch-behind-main part 5 (BL-1268 item 3, PARTIAL). The owner set the subject-path rows, and `*` did not move.
-  - 0.1336.0 = #1774 -> `d592b4996` (HOOKMAIN, ai-dlc-33). This repository's own `.githooks/pre-push` runs as `pph_main`, so env-scrub's s1 drive and BL-1048 cells call it in process. The consumer hook is unchanged (BL-878 remedy (b), PARTIAL). It was pushed from the main checkout, detached at the release sha. J3: env-scrub `*` 16 -> 15. The item-6 re-trace ran after landing, matched the declaration, and is recorded in BL-878 by this close.
-  - 0.1337.0 = #1775 -> `2ecd02458` (LEADWRITE, ai-dlc-35).
-    - A lead's whole-file `SPEC.md` write is recorded, sealed and counted by the subject join as a sanctioned re-render (BL-1293 items 1, 2 and 4, PARTIAL; item 3 waits on graph's s325 close).
-    - The party-repair seat check now judges stories, carry-over-evaluation and requirements rounds (BL-1175 item 8a(b) built).
-    - The false-positive replay of the shipping code over graph's 28 party rounds s319-s325 found 0 REFUSED. The can-refuse control fires.
-    - J3: remediator-shard-join `*` 130 -> 150 plus four inproc rows; remediator-shard-join-b `inproc:gen-round-briefs.sh` 4 -> 13; gate-adjudication `*` 190 -> 197 and `inproc:validate-gate-adjudication.sh` 217 -> 219.
+  - 0.1338.0 = #1777 -> `b41ee19ce` (QA, ai-dlc-4b). A QA or code-review seat takes each artifact's provenance pin from gate-validation Check 17, so a correctly built bug-fix story passes and a PRD pins to bmad-prd (BL-1320).
+  - 0.1339.0 = #1778 -> `626a32eb8` (MONEY, ai-dlc-ea). A money-path acceptance criterion, trace or simulation uses the value live configuration resolves, never a repo default (BL-1324).
+  - 0.1340.0 = #1779 -> `e61438c23`, bundle A, five owners:
+    - TESTSTRAT (ai-dlc-db): story ACs gain a `not_applicable` layer and a one-fixture-per-routed-outcome rule.
+    - GATEFIELDS (ai-dlc-1e) and EXT914 (ai-dlc-33): a gate SKIP cites its clause, and gate-log entries carry their extension fields.
+    - MERGEREC (ai-dlc-93): a corrected merge record names its fix.
+    - STEER (ai-dlc-5f): an idle Yield is not a steering violation.
+    - Closes BL-1309, 1310, 1312, 1313, 1321, 1322 and 1323.
+  - 0.1341.0 = #1780 -> `23183da88`, bundle B, six owners:
+    - PATHMACH (ai-dlc-55): a Bash-created misnamed artifact is reported.
+    - DEFERRAL (ai-dlc-56) and DEFERRAL2 (ai-dlc-db, fresh session): deferrals of smoke tests, locked requirements and standing rulings expire.
+    - DEPLOYVAL (ai-dlc-46): deploy-validate records waivers and not-yet-due checks as their own verdicts.
+    - RETRO (ai-dlc-ea, fresh session): the retro finish fix.
+    - MIGRATE (ai-dlc-d3): the artifact-path migration fixes.
+    - Closes BL-1304, 1307, 1308, 1311, 1314, 1315, 1316, 1318 and 1319. BL-1305 and BL-1306 land PARTIAL, with two `Not-discharged:` lines.
+  - 0.1342.0 = #1781 -> `224f7afcd` (TOKEN, ai-dlc-84). A consumer can declare its own sprint-shaped ids, so path checks stop reading them as sprints (BL-1317).
 - **Lead rulings:**
-  - Action 1r was applied twice.
-    - LEADWRITE was held after a green pregate. Its seat-check defect lay in its own files, so the fix was built there rather than owed.
-    - BL-1274 item 9's tail stays owed to the next release that edits `core/git-hooks/pre-push`; it costs +28 fixtures and +17 consumer units alone.
-  - COPYSTART's residue is owed in BL-1268. It covers a subject started from its installed path and, added by this close, a subject whose text is written to another file name and started (`cat > f; bash f`).
-  - HOOKMAIN's first remedy (A) was withdrawn after its tip adversary refuted a premise. It was rebuilt as B' with three gates.
-- **Graph during the batch:**
-  - Graph closed WILDCARD and BLOCKED: live ledger 3 -> 1, archived 488 -> 490, TERMINAL 316 -> 318.
-  - Its carry-over branch installed 0.1332.0 (`8bd41683`).
-  - Ledger md5 `c5c8d27c...` at the opening; working tree `d5e4743b...` and `main:` `f82e29b9...` at the close.
-  - Porcelain at the close is 18, all inside `_bmad-output/`, none outside.
-- **Owners:** all six are CLOSABLE, and each cleaned its worktrees with 0 dirty: ai-dlc-3a, -53, -d4, -df, -33, -35.
-  - Held branches:
-    - `283-RETROPUSH-b` `43ef0903e`, the BL-1274 item 9 fix;
-    - nine superseded LEADWRITE intermediates, which cannot read as contained: `283-LEADWRITE-{decl,docs,fold,fx,rb,rb2,rb3,seat,seat2}`.
-  - Remote branches `283-RETROPUSH-rel`, `283-GRAMMAR-READINGS-rel`, `283-COPYSTART-rel`, `283-HOOKMAIN-rel`, `283-LEADWRITE-rel` and this close's branch are deleted by exact name after this record's merge.
-- **Standing rulings added:** none.
-- **Lead deviations:**
-  - handoff-common.md was stale when owners read it, at roll calls 1 and 2.
-  - Roll call 1 omitted action 1o's reading.
-  - LEADWRITE's false-positive figure was first accepted from pre-fold code. It was corrected by a replay on the shipping code.
-  - COPYSTART's subject first overclaimed the `cat > f` class. It was narrowed before the push.
-- **Strays:** the main checkout's untracked `e3chk.txt` and `docs/escalations/pending.md` were moved, not deleted, to `~/.cache/ai-dlc/handoffs/batch-283/stray-main-checkout/`. 80 old-batch scratch files and 4 non-git dirs under the main checkout's gitignored `.claude/worktrees/` are untouched; no session claims them.
-- **NET:** over `8bd416832..2ecd02458` plus this close: filed 0, closed 3 (BL-1303, BL-1302, BL-1005), NET +3. Live backlog 33 -> 30, archive 1231 -> 1234.
-- **Action 5:** 0 live `verify: sh` receipts at both ends: 33 and 30 entries, all `manual`. The pattern control found the Receipts example's `sh` line on both sides. There is no incidental close.
-- **Derive block, re-run at action 6 on `2ecd02458`:**
-  - `docs/backlog.md` 30, `docs/backlog.archive.md` 1234. Receipt histogram: 30 HAND-REVIEW.
-  - Qualifying refs 43. Filings ahead of main: none. Uncommitted filings: none.
-  - Live ledger 1, archived 490, TERMINAL 318. Cited 0; unfiled 1 (RULE-B, left to graph by action 1r).
-  - Discharged 0, in flight 0, untouched 1 (RULE-B).
-  - Worklist 0 (control: 510 archive lines cite a PC id).
+  - Operator ruling at 0.1341.0: the pregate's section a (the hook prefix the push repeats) was skipped for the rest of the batch with a scratch copy, and the removal was filed as BL-1325.
+  - DEFERRAL2's consumer cost was accepted. About 7 carry-over items under graph's approved deferrals are re-asked once after graph pulls 0.1341.0. The operator was told; no reply came by the stated window, and the lead's decision stands.
+  - Bundles A and B needed lead-made member commits to pass `validate-release-version.sh` arm G, filed as BL-1326.
+- **Graph during the batch:** sprint 325 closed (`git -C /Users/n8/git/graph log --all -F --grep='sprint 325 closed'` reads 1; controls 324 = 1, 326 = 0, 999 = 0). Porcelain at the close is 53, all inside `_bmad-output/`.
+- **Owners:** all 14 are CLOSABLE, each with its worktrees removed and 0 dirty. TOKEN's one dirty worktree held a 20-byte probe log, which was deleted by literal path. Held local branch: `284-member-B-D`, a superseded DEFERRAL member whose `escalations.md` text DEFERRAL2 rewrote in the same bundle. Remote branches `284-bundle-{1,2,A,B,C}` and this close's branch remain, because this batch ran under a standing no-`--delete` constraint.
+- **NET:** over `7ac61c2ff..224f7afcd` plus this close: filed 23 (BL-1304 to BL-1324 in the batch, BL-1325 and BL-1326 at the close), closed 19. NET -4. Live backlog 30 -> 34, archive 1234 -> 1253.
+- **Action 5:** 0 live `verify: sh` receipts at both ends (30 and 32 entries, all `manual`). A read-only hand then read all 30 pre-existing live entries against the range's 70 changed files: all UNAFFECTED, with 0 incidental closes (control: 32 = 30 + BL-1305/1306). Action 5 now prescribes that read whenever the receipt count is 0.
+- **Derive block, re-run at action 6 on `224f7afcd`:**
+  - `docs/backlog.md` 32 (34 with this close's filings), `docs/backlog.archive.md` 1253. Receipt histogram: 32 HAND-REVIEW.
+  - Qualifying refs 9. Filings ahead of main: 8, all `PC-S326-*`. Uncommitted filings: none.
+  - Live ledger 22, archived 490, TERMINAL 318. Cited 21; unfiled 1 (RULE-B, left to graph by action 1r).
+  - Discharged 19 (11 `PC-S325-*`, 8 `PC-S326-*`), in flight 2 (BL-1305, BL-1306), untouched 1 (RULE-B).
+  - Worklist 2: BL-1305 (`PC-S325-FINISH-SNAPSHOT-LOCK-SUBSHELL`) and BL-1306 (`PC-S325-INFLIGHT-ROW-BUDGET-REFUSED`).
   - Delivery gap: RULE-B UNNAMED; both impossible controls UNNAMED.
-  - Controls: assertion 0; overlap 0; floor 1, live 1; main ledger headings 52, main live ids 3; presence controls 1 each (7); impossible 0.
+  - Controls: assertion 0; overlap none; floor 14, live 22; main ledger headings 63, main live ids 14; presence controls 1 each (7); impossible 0.
 - **Action 7:**
-  - Graph's carry-over branch stamps 0.1332.0 / `8bd41683` on all four fields; `main` stamps 0.1311.0 / `fe7ca65a`.
-  - 5 releases behind (0.1333.0-0.1337.0), which is not wide.
-  - Engines changed `8bd41683..origin/main` under `core/skills/ai-dlc-update/`: 0. Control: `5026369ed..origin/main` lists 30.
-  - Bootstrapping in range: no. Mode-only rows: 0 of 55.
-  - PENDING 0, since no discharged candidate is live.
-- **Action 7a:** no engine under `core/skills/ai-dlc-update/` changed in range, so there is no differential to run. BANK IT; no runbook.
-- **Owed, as facts** (`sprint 325 closed` read 0 at the opening and at every roll call through this close; controls 324 = 1, 999 = 0; each entry's latest paragraph is the authority):
-  - **The carried chain ends here.** Batches 279-282 each carried an earlier owed list forward; those records are in `docs/plans/archive/graph-ledger-full-drain.md`. This batch's opening adjudication re-read all 33 live entries against the tree, so each live entry's latest paragraph now replaces that chain as the authority.
-  - BL-1293 item 3, BL-716's s325 reading, and the s325-dependent readings all wait on graph's s325 close.
-  - **BL-974**, the `--mark-repair` top-level record refused at the join. Buildable but unbuilt. READINGS found it mid-batch, outside every release's files. All six free sessions already held a release, and ai-dlc-9a, -16 and -70 were spent.
-  - **BL-1268 residue**, two start classes:
-    - A subject started from its installed path. Its scope is an open operator question.
-    - A subject whose text is written to another file name and started (`cat > f; bash f`). Buildable but unbuilt. The scoped tip pass found it after COPYSTART's scope was set, and it lies outside arm CP's `cp` grammar.
-  - **BL-1274 item 9's tail.** Built and held as `283-RETROPUSH-b` `43ef0903e`. It ships only beside a release that edits `core/git-hooks/pre-push` anyway, because alone it re-runs +28 fixtures and +17 consumer units.
-  - **BL-878:**
-    - Item 7's `why=` audit for the subjects not yet audited, including hermetic-run's 9 cells; the hermetic-run wrap waits on the operator question below.
-    - The done condition's hand-seeding clause, also an operator question.
-    - Item 1's cli-to-equivalence pairing, which cannot be verified statically (the entry's v0.1321.0 paragraph).
-- **Operator questions put in this batch's first ping, still unanswered:**
-  - BL-806: close the two inseparable timestamp kinds (recommended) or keep open.
-  - BL-845/847: brief graph to fill `docs/smoke-surface.txt` (recommended) or close as graph's.
-  - BL-878: strike the hand-seeding done condition (recommended), and defer the hermetic-run wrap (recommended).
+  - All four of graph's stamps read 0.1337.0 / `7ac61c2f`, `commit:` equal to `skill_commit:`.
+  - 5 releases behind (0.1338.0 to 0.1342.0), which is not wide.
+  - PENDING 21: 19 discharged plus the 2 PARTIALs named in 0.1341.0.
+  - Engines changed under `core/skills/ai-dlc-update/`: 0 (control: the batch-260 range lists 4). Bootstrapping in range: no. Mode-only rows: 0 of 64.
+  - The watchdog declaration is present in graph's `docs/coding-conventions.md` (count 2; control `pytest` 29).
+- **Action 7a:** no engine changed, so there is no differential to run. BANK IT; no runbook. The null does not cover the 64 `core/` machinery rows the range carries.
+- **Owed, as facts** (each entry's latest paragraph is the authority):
+  - **BL-1305 item 3**: the per-call cost of `snapshot-update.sh` on the consumer, which needs a graph-side reading.
+  - **BL-1306**: the 2026-12-04 refusal, whose weight sits in Open Items and Locked Decisions, where no mover reaches.
+  - **BL-1293 item 3** and BL-716's s325 reading: graph's s325 close now reads 1, so both are unblocked and unbuilt.
+  - **BL-1325** (pregate section a removal, section f's `*.sh`-only dispatch) and **BL-1326** (bundles against arm G): filed at this close, buildable.
+  - Carried unchanged from batch 283's record (`docs/plans/archive/graph-ledger-full-drain.md`):
+    - BL-974's `--mark-repair` record;
+    - BL-1268's two residue classes;
+    - BL-1274 item 9's tail (`283-RETROPUSH-b` `43ef0903e`, ships beside a release that edits `core/git-hooks/pre-push`);
+    - BL-878 items 1 and 7 and its done-condition clause.
+- **Operator questions from batch 283, still unanswered:**
+  - BL-806: close the two inseparable timestamp kinds (recommended).
+  - BL-845/847: brief graph to fill `docs/smoke-surface.txt` (recommended).
+  - BL-878: strike the hand-seeding done condition and defer the hermetic-run wrap (both recommended).
   - BL-1270: count class-5-only output as clean (recommended).
-  - BL-1276: read-only look at cycle-commits' 5 STAT LOSS rows (recommended) or file it new.
+  - BL-1276: a read-only look at cycle-commits' 5 STAT LOSS rows (recommended).
   - BL-1284: the `ledger-reverify.sh` trigger wording (recommended).
   - BL-809: meet the s317-hours condition on s319 only (recommended).
   - BL-1268: whether the installed-path residue is in scope.
@@ -924,9 +909,10 @@ candidate's surviving half is upstream's to file and build, never a question for
       Whoever pushes: Call the advisor once immediately before every push: a hook outside the repo denies the push otherwise.
    3. On a red attributed to your release alone, fix it on your branch and send `READY` again; it
       rides the next bundle.
-   4. Cleanup after <lead> confirms the landing: record `git status --porcelain` for each worktree you
-      created, remove only clean ones without `--force`, list dirty ones to <lead>, and delete a
-      branch only once its content is shown on `origin/main`.
+   4. Cleanup: remove your worktrees when you send `READY` (`CLAUDE.md` builder step 6); a red is
+      fixed on your branch in a fresh worktree. For each worktree, record `git status --porcelain`,
+      remove only clean ones without `--force`, and list dirty ones to <lead>. Delete a branch only
+      after <lead> confirms the landing and its content is shown on `origin/main`.
 
    **Reporting.** Message <lead> at READY and on every FAIL, before changing any declaration or
    budget. Absence claims and close verdicts carry their command and a control; status messages do
@@ -1445,6 +1431,12 @@ record names only that it added one. Never restate this list in a batch record.
      < <(awk '/^## BL-[0-9]+/{e=1} e && sub(/^[ \t]*verify: sh /,"")' docs/backlog.md) \
      | sort | uniq -c
    ```
+
+   Report the number of receipts the fence scanned beside the histogram. When it is 0 (every live
+   entry `verify: manual`), the histogram cannot fire: have a read-only hand intersect each live
+   entry's named owner files with `git diff --name-only <batch base>..origin/main`, read the diff of
+   every intersecting file against the entry's defect statement, and report one verdict per live
+   entry (incidental-close candidate, partial, unaffected), with the live-entry count as control.
 
    A 0 in that histogram is a HYPOTHESIS, exactly as `CLOSE-CANDIDATE` is: run that entry's
    receipt alone, read the raw exit, and ask what ELSE satisfies it before annotating anything.
