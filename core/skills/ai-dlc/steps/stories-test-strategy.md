@@ -303,6 +303,11 @@ The simulation of a request kind runs and its response is recorded before the fi
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: an AC passed against a test double that dropped a request field the real external system rejects, and a signed request first sent to a new chain failed in production for a precondition no AC had observed. False-positive cost: one `live_ops` AC per named double and one per request kind, each a read-only observation the story would otherwise run by hand after deploy. Removal condition: retire once the gate-3 adjudicator diffs every double's request against the request the code sends and records the real target's response to it.
 
+**A config leaf or threshold on a money path, Rule 11(a)'s UNBADGED value class, is read from live configuration.**
+An AC, trace or simulation that uses such a value uses the value the target's live configuration resolves, read when the AC is written and again when it is run, never a repo default or an intended value.
+Where the live value cannot be read, the AC names as its discharge predicate the read of that value from the running system (`qa.md` Deferred-AC discharge predicate), and the closing writer lists it in `deferred_acs` for `deploy-validate.md` §4b.
+`deploy-validate.md`'s "Config-gated feature activation check" is the deploy-time form of this rule.
+
 **A canonical run the requirement makes unmakeable is waived at planning.**
 A story whose own requirement leaves no canonical full collection to run carries a `## Canonical-run waivers` section from planning, one line per waiving AC: `- **<AC-id>** waives the canonical run: <reason>`.
 Write it before §4 stamps story provenance: `stamp-story-provenance.sh` hashes the story body, and an entry written once implementation starts is not in the story at the base the gates read it at.

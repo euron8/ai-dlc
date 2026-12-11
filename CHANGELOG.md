@@ -19,6 +19,13 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1339.0] - 2026-12-11
+
+### A money-path acceptance criterion, trace or simulation uses the value live configuration resolves, never a repo default (BL-1324)
+
+- For a consumer lead writing or running stories: `steps/stories-test-strategy.md` gains one paragraph under Layered AC Verification Accounting. An acceptance criterion, trace or simulation that uses a config leaf or threshold on a money path (Rule 11(a)'s operator-owned value class) uses the value the target's live configuration resolves, read when the criterion is written and again when it is run, never a repo default or an intended value. Where the live value cannot be read, the criterion names the read of that value from the running system as its discharge predicate, and the closing writer lists it in `deferred_acs` for `deploy-validate.md` §4b.
+- The paragraph applies `deploy-validate.md`'s "Config-gated feature activation check", which already read the running system at deploy, at the time a criterion is authored. No existing text changed; prose only, no new check.
+
 ## [0.1338.0] - 2026-12-11
 
 ### A QA or code-review seat now takes each artifact's provenance pin from `gate-validation.md` Check 17, so a correctly built bug-fix story passes its provenance check (BL-1320, `PC-S326-QA-STORY-PROVENANCE-PIN-IGNORES-BUG-FIX-CLASS`).
