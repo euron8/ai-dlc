@@ -52601,3 +52601,27 @@ Provenance: batch 284, consumer filing `PC-S326-QA-STORY-PROVENANCE-PIN-IGNORES-
 **LANDED (v0.1338.0).** Batch 284, cluster QA. Both role paragraphs take the pin from the gate-validation.md Check 17 arm, with the bug-fix class decided by Check 17's declaration before the story's block is read.
 
 verify: manual
+## BL-1324 — a money-path acceptance criterion or trace uses the repo's default for an operator-owned value instead of the value live configuration resolves
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from graph's push-candidate ledger entry `PC-S325-MONEY-PATH-TRACE-REPO-DEFAULTS`. Owner: `core/skills/ai-dlc/steps/stories-test-strategy.md`.
+
+Goal: an acceptance criterion, trace or simulation on a money path that uses a config leaf or a threshold uses the value the target's live configuration resolves, never a repo default or an intended value. One done condition: the test strategy states it as a generic rule on Rule 11(a)'s UNBADGED value class.
+
+Defect (graph, read-only, from the ledger entry): a story's route-trace criterion was computed from the repo's default values for two operator-owned thresholds, while the live configuration resolved one of them to a different value, and that live value was a recorded operator decision. `steps/deploy-validate.md`'s "Config-gated feature activation check" already reads the running system and never a repo default, but only at deploy; nothing bound the criterion when it was written or run.
+
+Work list:
+
+1. Add one paragraph to `steps/stories-test-strategy.md` under `### Layered AC Verification Accounting`, after the "Minimum mechanism (Rule 26(c))" paragraph: a config leaf or threshold on a money path (Rule 11(a)'s UNBADGED value class) used by an AC, trace or simulation is the value the target's live configuration resolves, read when the AC is written and when it is run; an unreadable live value makes that read the AC's discharge predicate, listed in `deferred_acs` for `deploy-validate.md` §4b; cite the deploy-time check rather than restate it.
+
+Contract: prose only; no validator, arm, hook or fixture is added. Zero load-dependent tests (BL-868): records-only, no test code added.
+
+Step: stories-test-strategy
+
+Related: `steps/deploy-validate.md` "Config-gated feature activation check" (the deploy-time form of the same rule).
+
+Provenance: batch 284, cluster MONEY, owner ai-dlc-ea, lead ai-dlc-02; the operator chose the smallest fix, a generic test-strategy rule.
+
+**LANDED (v0.1339.0).** Batch 284, cluster MONEY. Built: `core/skills/ai-dlc/steps/stories-test-strategy.md` gains one paragraph, "A config leaf or threshold on a money path, Rule 11(a)'s UNBADGED value class, is read from live configuration.", under `### Layered AC Verification Accounting` after the "Minimum mechanism (Rule 26(c))" paragraph; no existing byte changed. Verified: `bash core/fixtures/process-rule-pins/run.sh` exit 0, 679 assertions.
+
+verify: has core/skills/ai-dlc/steps/stories-test-strategy.md "UNBADGED value class, is read from live configuration.**"
+
