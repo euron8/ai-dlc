@@ -93,6 +93,18 @@
 #   blocking past the answer is still starvation. A record carrying no message.id
 #   joins nothing and is charged its full duration.
 #
+#   A call a PreToolUse hook HELD ON ITS OWN SAFETY NET is charged only for what it blocks
+#   after the hold. ai-dlc-recover-gate.sh and ai-dlc-advisor-gate.sh wait up to their net
+#   for the incoming call's own transcript line, and the harness records that wait as a
+#   `hook_success` attachment (hookEvent PreToolUse, stderr "did not land within the <n>s
+#   safety net", durationMs, toolUseID). The hook held the whole message, so the toolUseID's
+#   message.id is the join and every foreground call of that message is charged from
+#   start + the LONGEST hold recorded in it -- never the sum, as both gates can hold one
+#   message at once. Beside an AskUserQuestion the start is max(start + hold, answer). A call
+#   still blocking past the hold by more than the threshold is starvation. No matching hook
+#   record, or no message.id, discounts nothing. The `exempt from check A` line prints the
+#   number of discounted calls and the held seconds.
+#
 # NOT AN OPERATOR MESSAGE (excluded from check B)
 #   The auto-compaction resume prompt ("This session is being continued from a
 #   previous conversation..."). It is a HARNESS injection, not a human steer, and
@@ -932,33 +944,103 @@ if (CITE) {
   // record's citable text is taken, and each record's citableOperatorText -- the one predicate,
   // called here and nowhere else in this block -- is computed once; `cands` keeps the records it
   // accepts, in corpus order. Nothing in the memo depends on a pair's needle or bound.
+  //
+  // STREAMED, NEVER HELD. Each member is read synchronously in fixed chunks and split on the
+  // newline BYTE; a complete line is decoded alone (a newline byte never sits inside a UTF-8
+  // sequence, so this decodes exactly as the whole file did) and its record is dropped once the
+  // line is done. What survives a line is only what citePair reads: the record count, the
+  // AskUserQuestion tool_use ids, and per citable record a compact tuple. A record whose text
+  // can come only from an AskUserQuestion answer keeps its answer blocks unresolved, because
+  // the tool_use naming them may sit in a later member; every tuple is resolved against the
+  // final askIds after the last member, in corpus order. A member that fails to open, or fails
+  // part-way, contributes nothing, as an unreadable one always has. Synchronous on purpose:
+  // citePair and --cite-batch end in a synchronous process.exit.
   let citeMemo = null;
+  const CITE_CHUNK = 1 << 20;
+  const citeLines = (f, onLine) => {
+    const fd = fs.openSync(f, "r");
+    try {
+      const buf = Buffer.allocUnsafe(CITE_CHUNK);
+      let parts = [];
+      for (;;) {
+        const n = fs.readSync(fd, buf, 0, CITE_CHUNK, null);
+        if (n <= 0) break;
+        let at = 0;
+        for (;;) {
+          const nl = buf.indexOf(10, at);
+          if (nl < 0 || nl >= n) break;
+          parts.push(buf.subarray(at, nl));
+          onLine(parts.length === 1 ? parts[0].toString("utf8") : Buffer.concat(parts).toString("utf8"));
+          parts = [];
+          at = nl + 1;
+        }
+        if (at < n) parts.push(Buffer.from(buf.subarray(at, n)));
+      }
+      if (parts.length) onLine(Buffer.concat(parts).toString("utf8"));
+    } finally { fs.closeSync(fd); }
+  };
   const citeCorpus = () => {
     if (citeMemo) return citeMemo;
-    const recs = [];
-    for (const f of files) {
-      try {
-        const got = fs.readFileSync(f, "utf8").split("\n").filter(Boolean)
-          .map(l => { try { return JSON.parse(l); } catch { return null; } })
-          .filter(Boolean).filter(r => !r.isSidechain);
-        for (const r of got) recs.push(r);
-      } catch { /* an unreadable member is not a verdict; the count below shows the scan */ }
-    }
+    let count = 0;
     // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
     // result text: any subagent can emit a string that looks like an answer block, and only the
     // tool_use it replies to says what actually asked the operator.
     const askIds = new Set();
-    for (const r of recs) {
-      const c = r.message?.content;
-      if (!Array.isArray(c)) continue;
-      for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") askIds.add(b.id);
+    const pend = [];
+    for (const f of files) {
+      let fCount = 0, fAsk = [], fPend = [], perr = null;
+      try {
+        citeLines(f, (l) => {
+          if (!l) return;
+          let r;
+          try { r = JSON.parse(l); } catch { return; }
+          if (!r || r.isSidechain) return;
+          try {
+            fCount++;
+            const c = r.message?.content;
+            if (Array.isArray(c)) for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") fAsk.push(b.id);
+            // citableOperatorText's arms, with the AskUserQuestion arm left unresolved: its
+            // answers per tool_result block, kept only when a block yields one.
+            const g = genuineOperatorText(r);
+            const rest = commandArgsText(r) || queuedOperatorText(r);
+            const blocks = [];
+            if (r.type === "user" && Array.isArray(c)) {
+              for (const b of c) {
+                if (b.type !== "tool_result") continue;
+                // A block whose extraction throws keeps the error: it is re-thrown below only
+                // where citableOperatorText would have reached it (a block replying to an
+                // AskUserQuestion tool_use), and nowhere else.
+                let one;
+                try { one = askUserQuestionAnswerList({ type: "user", message: { content: [b] } }, { has: () => true }); }
+                catch (err) { blocks.push([b.tool_use_id, null, err]); continue; }
+                if (one.length) blocks.push([b.tool_use_id, one]);
+              }
+            }
+            if (g || rest || blocks.length) fPend.push({ ts: r.timestamp, g, rest, blocks });
+          } catch (e) { perr = { e }; throw e; }
+        });
+      } catch (e) {
+        if (perr) throw perr.e;
+        continue;   // an unreadable member is not a verdict; the count below shows the scan
+      }
+      count += fCount;
+      for (const id of fAsk) askIds.add(id);
+      for (const p of fPend) pend.push(p);
     }
+    // THE TUPLES, resolved against the whole corpus's askIds, in corpus order. `txt` is
+    // citableOperatorText's answer for the record; `answers` is askUserQuestionAnswerList's.
     const cands = [];
-    for (const r of recs) {
-      const txt = citableOperatorText(r, askIds);
-      if (txt) cands.push([r, txt]);
+    for (const p of pend) {
+      const answers = [];
+      for (const [id, one, err] of p.blocks) {
+        if (!askIds.has(id)) continue;
+        if (err) throw err;
+        for (const a of one) answers.push(a);
+      }
+      const txt = p.g || answers.join(" ").trim() || p.rest;
+      if (txt) cands.push({ timestamp: p.ts, ms: Date.parse(p.ts), txt: norm(txt), answers });
     }
-    citeMemo = { count: recs.length, askIds, cands };
+    citeMemo = { count, askIds, cands };
     return citeMemo;
   };
   // ONE PAIR'S ANSWER. `console` and `process` are PARAMETERS: the single form passes the real
@@ -1011,7 +1093,7 @@ if (CITE) {
   // a citation pointed at the wrong turn. Counted so the diagnostic can say which.
   let outsideWindow = 0;
   // THE CORPUS, not one file: citeCorpus() above, shared by every pair of one process.
-  const { count: nrecs, askIds, cands } = citeCorpus();
+  const { count: nrecs, cands } = citeCorpus();
   // THE TWO NOMATCHES CARRY DIFFERENT STDOUT TOKENS AND THE SAME EXIT CODE, and the split is
   // load-bearing exactly once -- on the convergence gate's --cycle-state path.
   //
@@ -1057,20 +1139,21 @@ if (CITE) {
   const unbadge = (s) => s.replace(/ \(recommended\)$/, "");
   const dispNeedle = unbadge(needle);
   const DISPOSITION = /^(strike|reword|confirm) lr-s[0-9]+-[0-9]+$/.test(dispNeedle);
-  const carriesQuote = (r, txt) => DISPOSITION
-    ? askUserQuestionAnswerList(r, askIds).some(a => unbadge(norm(a)) === dispNeedle)
-    : norm(txt).includes(needle);
-  for (const [r, txt] of cands) {
-    const ts = Date.parse(r.timestamp);
+  // A tuple's `txt` is already normalised and its `answers` already resolved (citeCorpus).
+  const carriesQuote = (t) => DISPOSITION
+    ? t.answers.some(a => unbadge(norm(a)) === dispNeedle)
+    : t.txt.includes(needle);
+  for (const t of cands) {
+    const ts = t.ms;
     if (!(ts >= sinceMs)) continue;
-    const carries = carriesQuote(r, txt);
+    const carries = carriesQuote(t);
     if (authMs !== null && Math.abs(ts - authMs) > authTolMs) {
       if (carries) outsideWindow++;
       continue;
     }
     if (carries) {
       console.error(`cite: scanned ${files.length} transcript(s) from ${CORPUS_ID}`);
-      console.log(`MATCH ${r.timestamp}`); process.exit(0);
+      console.log(`MATCH ${t.timestamp}`); process.exit(0);
     }
   }
   const windowNote = authMs === null ? ""
@@ -1224,6 +1307,10 @@ if (CITE) {
 }
 
 const starv = [], steam = [], unbounded = [], wrongjoin = [];
+// Check A's hook safety-net discount: the hold is the hook's own stderr line, and the totals
+// are printed on the `exempt from check A` line.
+const HOOK_NET = /did not land within the [0-9]+s safety net/;
+let netCalls = 0, netHeldMs = 0;
 
 // A TaskOutput handed an agent_id. The harness says so in the error, verbatim.
 const NO_TASK = /No task found with ID:\s*([^<\n"]+)/;
@@ -1292,12 +1379,34 @@ for (const f of files) {
     if (u.n !== "AskUserQuestion" || !u.mid || !res[id]) continue;
     if (!(answeredAt[u.mid] >= res[id])) answeredAt[u.mid] = res[id];
   }
+  // A CALL A PreToolUse HOOK HELD ON ITS OWN SAFETY NET IS CHARGED ONLY AFTER THE HOLD. The
+  // hook's `hook_success` attachment names the held call's toolUseID and its durationMs; the
+  // join to the message is that call's message.id, so every foreground call of the message is
+  // charged from start + the LONGEST hold recorded in it (both gates can hold one message; the
+  // holds overlap, so never their sum). Beside an AskUserQuestion the start is the later of
+  // that and the answer. No matching hook record, or a held call with no message.id, joins
+  // nothing and is charged as before.
+  const heldMs = {};
+  for (const r of recs) {
+    const a = r.type === "attachment" ? r.attachment : null;
+    if (!a || a.type !== "hook_success" || a.hookEvent !== "PreToolUse") continue;
+    if (typeof a.stderr !== "string" || !HOOK_NET.test(a.stderr)) continue;
+    if (typeof a.durationMs !== "number" || !(a.durationMs > 0)) continue;
+    const mid = use[a.toolUseID]?.mid;
+    if (!mid) continue;
+    if (!(heldMs[mid] >= a.durationMs)) heldMs[mid] = a.durationMs;
+  }
+  const heldUsed = new Set();
   for (const [id, u] of Object.entries(use)) {
     if (u.bg || EXEMPT.has(u.n) || (u.n === "Bash" && EXEMPT_PUSH(u.cmd)) || !res[id]) continue;
     const ans = u.mid ? answeredAt[u.mid] : undefined;
-    const s = (res[id] - (ans === undefined ? u.t : Math.max(u.t, ans))) / 1000;
+    const held = u.mid ? heldMs[u.mid] : undefined;
+    const t0 = held === undefined ? u.t : u.t + held;
+    if (held !== undefined) { netCalls++; heldUsed.add(u.mid); }
+    const s = (res[id] - (ans === undefined ? t0 : Math.max(t0, ans))) / 1000;
     if (s > TH) starv.push({ f: path.basename(f), n: u.n, s });
   }
+  for (const mid of heldUsed) netHeldMs += heldMs[mid];
 
   // ---- Check B: operator message steamrolled by a pipeline-advancing call --
   for (let i = 0; i < recs.length; i++) {
@@ -1399,7 +1508,7 @@ log(`transcripts scanned : ${files.length}${SINCE && !one ? ` (${skippedBySince}
 // (`steps/retro.md`), so this goes after it and changes none of its bytes.
 log(`corpus              : ${CORPUS_ID}`);
 log(`transcripts read    : ${files.length ? files.map(f => path.resolve(f)).join("\n                      ") : "(none)"}`);
-log(`exempt from check A : AskUserQuestion (human think-time, not starvation); a call sharing its message.id is charged only after the answer; advisor (Rule 29's named exception, every call); Yield (the harness's idle wait, ends on any arrival); the bare git push (the pipeline's mandated foreground push)`);
+log(`exempt from check A : AskUserQuestion (human think-time, not starvation); a call sharing its message.id is charged only after the answer; advisor (Rule 29's named exception, every call); Yield (the harness's idle wait, ends on any arrival); the bare git push (the pipeline's mandated foreground push); a call whose message a PreToolUse hook held on its own safety net is charged only after the longest hold (${netCalls} call(s) discounted, ${(netHeldMs / 1000).toFixed(1)}s held)`);
 log("");
 
 let bad = false;

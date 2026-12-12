@@ -590,6 +590,87 @@ q1="$(AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" d
 if [ "$q1rc" = 0 ] && grep -q '^PASS function-verification:' <<<"$q1"; then
   okf '%-18s a controlled event prints PASS function-verification, exit 0' "e-quiet-pass"
 else badf '%-18s a controlled event did not read PASS with exit 0 (rc=%s: %s)' "e-quiet-pass" "$q1rc" "$q1"; fi
+# --- arm g world: the gate log's discharge rows (§4b), seeded in $W before arm f so f's pvc run also renders the tally ---
+# Per arm one offender and one near-miss one property apart; the discriminating rows are never the first row.
+GL="$W/_bmad-output/implementation-artifacts/gate-log.md"
+DR='unit=u at=2026-01-01T00:00:00Z epoch=1 cmd -> out'
+mkdir -p "$W/_bmad-output/implementation-artifacts/s21" "$W/docs/escalations"
+{ printf '%s\n' '### deploy-validate 4b' '' 'deferred_ac_discharge:' '```'
+  printf '%s\n' "discharge: s-a AC1 $DR GREEN" '```'
+  printf '%s\n' "discharge: s-a AC2 $DR PASSED" "discharge: s-a AC3 $DR NOT-YET-DUE"
+  printf '%s\n' "FAIL literal: LIT_GONE (correct the predicate old -> new, or re-defer)"
+  printf '%s\n' "discharge: s-b AC1 $DR reread; old -> new: the clause is read as something else GREEN"
+  printf '%s\n' "discharge: s-b AC2 $DR old -> new: LIT_GONE -> LIT_NEW GREEN"
+  printf '%s\n' "discharge: s-b AC3 $DR reread; old -> new: a ruling rewrite GREEN" "discharge: s-b AC3 $DR FAIL"
+  printf '%s\n' "discharge: s-c AC1 $DR WAIVED-BY-RULING ESC-ONE" "discharge: s-c AC10 $DR WAIVED-BY-RULING ESC-ONE"
+  printf '%s\n' "  - discharge: s-z AC9 $DR GREEN"; } > "$GL"
+{ printf '%s\n' '# Pending' '' '### [ESC-ONE] [lead] - RESOLVED' '**Operator authorization:** "accept" naming s-c AC10' 'Lead note: no line here is an Operator authorization: naming s-c AC1.' ''
+  printf '%s\n' '### [ESC-TWO] [lead] - RESOLVED' '**Operator authorization:** "accept" naming s-c AC1'; } > "$W/docs/escalations/pending.md"
+gl_ln() { awk -v p="$1" '$0 ~ p { print NR; exit }' "$GL"; }
+LW10="$(gl_ln 's-c AC10 ')"; LW1="$(gl_ln 's-c AC1 ')"; LG="$(gl_ln 's-a AC3 ')"
+{ printf '%s\n' '## Production Validation Checkpoint' '### Escalation Log' "- ESC-ONE: delivered gate-log:$LW1" '### Locked-Requirement Coverage'
+  printf '%s\n' "- LR-1: operation -- partial -- delivered: rows gate-log:$LG, $LW10; descoped: gate-log:$LW1" \
+    "- LR-2: operation -- delivered: gate-log:$LW10; partial: gate-log:$LW1"; } \
+  > "$W/_bmad-output/implementation-artifacts/s21/production-validation-checkpoint.md"
+dch() { # <id> <args...>: one in-process discharge run -> $EQ/<id>.{out,rc}
+  local id="$1"; shift
+  AI_DLC_PROJECT_ROOT="$W" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main discharge "$@" > "$EQ/$id.out" 2>&1 </dev/null; echo "$?" > "$EQ/$id.rc"
+}
+dch g-main 21 --checkpoint
+gh() { grep -qxF -- "$1" "$EQ/g-main.out"; }
+gf() { grep -q -- "^FAIL discharge $1 line=$2:" "$EQ/g-main.out"; }
+if [ "$(cat "$EQ/g-main.rc")" = 1 ] && gh "rows=9 distinct=8" && gh "KEY s-a AC1 GREEN line=5" \
+   && gh "KEY s-c AC10 WAIVED-BY-RULING ESC-ONE line=$LW10" && gh "KEY s-b AC3 FAIL line=$(gl_ln 's-b AC3 .* FAIL$')" \
+   && gh "GREEN=3 FAIL=1 NOT-YET-DUE=1 WAIVED-BY-RULING=2"; then
+  okf '%-18s a fenced row counts, the latest row per (story, AC) governs, WAIVED-BY-RULING <id> is one two-token verdict, the tally sums the governing rows' "g-parse"
+else badf '%-18s the discharge parse is wrong (rc=%s: %s)' "g-parse" "$(cat "$EQ/g-main.rc")" "$(cat "$EQ/g-main.out")"; fi
+if gf 'verdict s-a AC2' 7 && ! grep -q '^FAIL discharge verdict s-a AC3 ' "$EQ/g-main.out"; then
+  okf '%-18s an unknown trailing verdict FAILs; NOT-YET-DUE does not' "g-verdict"
+else badf '%-18s the verdict arm is wrong: %s' "g-verdict" "$(cat "$EQ/g-main.out")"; fi
+if gf 'correction s-b AC1' "$(gl_ln 's-b AC1 ')" && ! grep -q '^FAIL discharge correction s-b AC[23] ' "$EQ/g-main.out"; then
+  okf '%-18s a GREEN old -> new quoting no FAIL literal FAILs; one quoting the FAIL literal, and one superseded by a FAIL row, do not' "g-correction"
+else badf '%-18s the correction arm is wrong: %s' "g-correction" "$(cat "$EQ/g-main.out")"; fi
+if gf 'waiver s-c AC1' "$LW1" && ! grep -q '^FAIL discharge waiver s-c AC10 ' "$EQ/g-main.out"; then
+  okf '%-18s a waiver whose entry authorizes AC10 only FAILs AC1 (AC1 named in another entry, or in a prose line mentioning the field mid-line, does not count) and passes AC10' "g-waiver"
+else badf '%-18s the waiver arm is wrong: %s' "g-waiver" "$(cat "$EQ/g-main.out")"; fi
+if gf 'delivered-cites-waiver s-c AC10' "$LW10" && ! grep -q '^FAIL discharge delivered-cites-waiver s-c AC1 ' "$EQ/g-main.out" \
+   && ! grep -q "^FAIL discharge delivered-cites-waiver s-a " "$EQ/g-main.out"; then
+  okf '%-18s a delivered clause citing a WAIVED row FAILs; a descoped or partial clause and the Escalation Log citing one, and a delivered NOT-YET-DUE cite, do not' "g-delivered"
+else badf '%-18s the delivered-cites-waiver arm is wrong: %s' "g-delivered" "$(cat "$EQ/g-main.out")"; fi
+if gf 'unparsed - -' "$(gl_ln '  - discharge: s-z')" && ! grep -q '^FAIL discharge unparsed - - line=3:' "$EQ/g-main.out"; then
+  okf '%-18s a row-shaped line outside the grammar FAILs in a log with rows; the deferred_ac_discharge: heading does not' "g-unparsed"
+else badf '%-18s the unparsed arm is wrong: %s' "g-unparsed" "$(cat "$EQ/g-main.out")"; fi
+dch g-nocp 22 --checkpoint
+if [ "$(cat "$EQ/g-nocp.rc")" = 1 ] && grep -q '^FAIL discharge checkpoint - - line=0: .*s22/production-validation-checkpoint.md is absent' "$EQ/g-nocp.out"; then
+  okf '%-18s --checkpoint with no checkpoint file FAILs, exit 1' "g-cp-absent"
+else badf '%-18s a missing checkpoint did not FAIL (rc=%s: %s)' "g-cp-absent" "$(cat "$EQ/g-nocp.rc")" "$(cat "$EQ/g-nocp.out")"; fi
+W0="$WORK/dvworld0"; mkdir -p "$W0/_bmad-output/implementation-artifacts"
+printf '%s\n' 'deferred_ac_discharge:' "  - discharge: 1.1 AC1 $DR OWED-AT-PRESS" "  - discharge: 1.2 AC3 $DR NOT-DUE" > "$W0/_bmad-output/implementation-artifacts/gate-log.md"
+AI_DLC_PROJECT_ROOT="$W0" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main discharge 5 --checkpoint > "$EQ/g-skip.out" 2>&1 </dev/null; echo "$?" > "$EQ/g-skip.rc"
+if [ "$(cat "$EQ/g-skip.rc")" = 0 ] && grep -qxF "SKIP discharge: 0 rows in grammar, 2 unparsed" "$EQ/g-skip.out" && ! grep -q '^FAIL' "$EQ/g-skip.out"; then
+  okf '%-18s a pre-grammar log (indented rows only) SKIPs with exit 0, before the checkpoint is asked for' "g-skip"
+else badf '%-18s the pre-grammar log did not SKIP (rc=%s: %s)' "g-skip" "$(cat "$EQ/g-skip.rc")" "$(cat "$EQ/g-skip.out")"; fi
+# not-yet-due world: AC1 offender; AC2 superseded by a later GREEN; AC3 records its item-2 CO id; AC4's CO-id row keys
+# (story, CO id) and never supersedes AC4; a row against an earlier sprint's CO id is no owed AC.
+W2="$WORK/dvworld2"; mkdir -p "$W2/_bmad-output/implementation-artifacts/s23"
+{ printf '%s\n' 'deferred_ac_discharge:' "discharge: s-n AC1 $DR NOT-YET-DUE" "discharge: s-n AC2 $DR NOT-YET-DUE"
+  printf '%s\n' "discharge: s-n AC3 $DR precondition unmet; item 2 filed CO-S23-N-AC3-WAIT NOT-YET-DUE" "discharge: s-n AC4 $DR NOT-YET-DUE"
+  printf '%s\n' "discharge: s-n CO-S23-N-AC4-WAIT $DR GREEN" "discharge: s-n CO-S9-OLD $DR NOT-YET-DUE" "discharge: s-n AC2 $DR GREEN"; } \
+  > "$W2/_bmad-output/implementation-artifacts/gate-log.md"
+printf '%s\n' '## Production Validation Checkpoint' > "$W2/_bmad-output/implementation-artifacts/s23/production-validation-checkpoint.md"
+for m in ck pl; do
+  ckf=--checkpoint; [ "$m" = ck ] || ckf=
+  AI_DLC_PROJECT_ROOT="$W2" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main discharge 23 $ckf > "$EQ/g-nyd-$m.out" 2>&1 </dev/null; echo "$?" > "$EQ/g-nyd-$m.rc"
+done
+nyd="$(grep -c '^FAIL discharge not-yet-due ' "$EQ/g-nyd-ck.out")" || nyd=0
+if [ "$(cat "$EQ/g-nyd-ck.rc")" = 1 ] && [ "$nyd" = 2 ] && grep -q '^FAIL discharge not-yet-due s-n AC1 line=2:' "$EQ/g-nyd-ck.out" \
+   && grep -q '^FAIL discharge not-yet-due s-n AC4 line=5:' "$EQ/g-nyd-ck.out"; then
+  okf '%-18s --checkpoint FAILs a governing NOT-YET-DUE with no item-2 CO id (and one whose CO-id row only follows it); a later GREEN, a CO-S<N>- id on the row, and a row against an earlier CO id do not' "g-not-yet-due"
+else badf '%-18s the not-yet-due arm is wrong (rc=%s: %s)' "g-not-yet-due" "$(cat "$EQ/g-nyd-ck.rc")" "$(cat "$EQ/g-nyd-ck.out")"; fi
+if [ "$(cat "$EQ/g-nyd-pl.rc")" = 0 ] && grep -qxF 'GREEN=2 FAIL=0 NOT-YET-DUE=4 WAIVED-BY-RULING=0' "$EQ/g-nyd-pl.out" && ! grep -q '^FAIL' "$EQ/g-nyd-pl.out"; then
+  okf '%-18s plain discharge (the §4b call) leaves the same NOT-YET-DUE rows quiet, exit 0' "g-nyd-plain"
+else badf '%-18s plain discharge failed on NOT-YET-DUE rows (rc=%s: %s)' "g-nyd-plain" "$(cat "$EQ/g-nyd-pl.rc")" "$(cat "$EQ/g-nyd-pl.out")"; fi
+
 # --- arm f: `pvc` renders the layer-entry audit record into the Deployment block; twins one property apart ---
 mkdir -p "$W/_bmad-output/implementation-artifacts/s11"
 printf '%s\n' "exit 1" "validate-layer-entries: 1 error, 0 warnings" "ERROR extensions/x.md: bad entry" > "$W/_bmad-output/implementation-artifacts/s11/layer-entry-audit.txt"
@@ -600,6 +681,9 @@ if grep -qxF -- "- Layer-entry audit: exit 1 | validate-layer-entries: 1 error, 
    && grep -qxF -- "- Layer-entry audit: not run" "$EQ/f-absent.out"; then
   okf '%-18s pvc prints the layer-entry audit record on the Deployment block, and "not run" when the record is absent' "f-pvc-layer"
 else badf '%-18s pvc did not render the layer-entry audit line (present: %s; absent: %s)' "f-pvc-layer" "$(cat "$EQ/f-present.out")" "$(cat "$EQ/f-absent.out")"; fi
+if grep -qxF -- "- Deferred-AC discharge: rows=9 distinct=8; GREEN 3 / FAIL 1 / NOT-YET-DUE 1 / WAIVED-BY-RULING 2" "$EQ/f-present.out"; then
+  okf '%-18s pvc renders the discharge tally from the same parse into the Deployment block' "g-pvc-tally"
+else badf '%-18s pvc did not render the discharge tally: %s' "g-pvc-tally" "$(cat "$EQ/f-present.out")"; fi
 fi
 
 echo

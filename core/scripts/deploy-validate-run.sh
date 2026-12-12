@@ -20,7 +20,14 @@
 #                               of <ids-file> (the ids the harness reported passing on its own in-run retry;
 #                               pytest nodeids accepted); else persistent. Both sources at once exit 2.
 #   quiet <attempts> <event-id|none>   step 3b: a zero-activity window never PASSes; PASS needs a controlled event
-#   literals <deployed-sha> <literal>...   step 4b: PASS|FAIL per literal, git grep -F at that sha
+#   literals <deployed-sha> <literal>...   step 4b: PASS|FAIL per literal, git grep -F at that sha, outside the
+#                               state dir and docs/reviews (a story file quoting a literal is not the literal)
+#   discharge <N> [--checkpoint]   step 4b/5: reads the gate log's `discharge:` rows, the latest row per (story, AC)
+#                               governing; prints rows/distinct, one KEY line per AC and a verdict tally; FAIL on an
+#                               unknown verdict, a GREEN `old -> new` quoting no FAIL literal, a WAIVED-BY-RULING id with
+#                               no escalation entry whose Operator authorization names the AC; --checkpoint also FAILs a
+#                               `delivered` Locked-Requirement Coverage clause citing a WAIVED-BY-RULING row, and a
+#                               governing NOT-YET-DUE row whose key records no item-2 CO-S<N>- id
 #   cluster <N>                 step 5: the fix-forward enumeration after the sprint-PR squash, by subject, and its count
 #   escalations                 step 5: counts of docs/escalations/pending.md entries by status token
 #   coverage <N>                step 5: Locked-Requirement Coverage skeleton, one line per LOCKED_REQUIREMENTS bullet
@@ -275,12 +282,17 @@ cmd_quiet() {
 
 cmd_literals() {
   [ "$#" -ge 2 ] || die "literals <deployed-sha> <literal>..."
-  local sha="$1" rc=0 lit; shift
+  local sha="$1" rc=0 lit g; shift
   git cat-file -e "${sha}^{commit}" 2>/dev/null || die "deployed sha '$sha' is not a local commit"
   echo "deployed_sha: $sha"
   for lit in "$@"; do
-    if git grep -qF -e "$lit" "$sha" -- 2>/dev/null; then echo "PASS literal: $lit"
-    else echo "FAIL literal: $lit (correct the predicate old -> new, or re-defer)"; rc=1; fi
+    # The state dir and docs/reviews quote every predicate literal; a match there is not the deployed code carrying it.
+    git grep -qF -e "$lit" "$sha" -- . ":(exclude)$STATE" ":(exclude)docs/reviews" 2>/dev/null; g=$?
+    case "$g" in
+      0) echo "PASS literal: $lit" ;;
+      1) echo "FAIL literal: $lit (correct the predicate old -> new, or re-defer)"; rc=1 ;;
+      *) die "git grep exited $g searching '$lit' at $sha (state dir '$STATE'): an error is not a missing literal" ;;
+    esac
   done
   exit "$rc"
 }
@@ -323,6 +335,161 @@ cmd_coverage() {
   grep '^- ' <<<"$blocks" | awk '{print "- " substr($0,3) ": <kind>: <delivered|deferred|descoped|phased|partial> - <evidence>"}'
 }
 
+# dvr_discharge_parse <check|checkpoint|pvc> <N> [<checkpoint>]: the ONE parser of the gate log's discharge rows
+# (deploy-validate.md §4b, "Each discharge row ends in one verdict from a closed set"). One awk pass over the gate
+# log, then (check mode) the escalation files, then the checkpoint. A row is a line opening `discharge: <story> <AC> `,
+# fenced or not; the latest row per (story, AC) governs; the verdict is the last token, or the last two for
+# `WAIVED-BY-RULING <id>`; ` -> ` is never split on (nine real rows carry none). pvc mode prints the one Deployment
+# line and returns 0; check mode prints KEY, tally and FAIL lines and returns 1 on any FAIL; checkpoint mode is
+# check mode plus the not-yet-due arm (§5 only: rows legitimately sit NOT-YET-DUE during §4b).
+dvr_discharge_parse() {
+  local mode="$1" n="$2" cp="${3:-}" log="$STATE/implementation-artifacts/gate-log.md" f
+  if [ ! -r "$log" ]; then
+    [ "$mode" = pvc ] && { echo "- Deferred-AC discharge: gate log absent ($log)"; return 0; }
+    die "$log is not readable"
+  fi
+  set -- part=log "$log"
+  if [ "$mode" != pvc ]; then
+    set -- "$@" part=esc
+    for f in docs/escalations/pending.md docs/escalations/pending-archive.md; do [ -r "$f" ] && set -- "$@" "$f"; done
+    [ -z "$cp" ] || set -- "$@" part=cp "$cp"
+  fi
+  awk -v mode="$mode" -v sn="$n" '
+    function wholetok(s, t,   p, rest, off, b, a) {
+      # t occurs in s with no id character on either side: AC1 never matches AC10, AC7 matches AC7`s.
+      off = 0; rest = s
+      while ((p = index(rest, t)) > 0) {
+        b = (off + p > 1) ? substr(s, off + p - 1, 1) : ""
+        a = substr(s, off + p + length(t), 1)
+        if (b !~ /[A-Za-z0-9_-]/ && a !~ /[A-Za-z0-9]/) return 1
+        off += p; rest = substr(s, off + 1)
+      }
+      return 0
+    }
+    { sub(/\r$/, "") }
+    part == "log" {
+      if ($0 ~ /^discharge: [^ \t]+ [^ \t]+[ \t]/) {
+        line = $0; sub(/[ \t]+$/, "", line)
+        nw = split(line, w, /[ \t]+/)
+        v = w[nw]; wid = ""
+        if (nw > 4 && w[nw - 1] == "WAIVED-BY-RULING") { v = "WAIVED-BY-RULING " w[nw]; wid = w[nw] }
+        rows++; k = w[2] SUBSEP w[3]
+        if (!(k in last)) { order[++nk] = k }
+        last[k] = FNR; rv[FNR] = v; rs[FNR] = w[2]; ra[FNR] = w[3]; rid[FNR] = wid; if (wid != "") want[wid] = 1
+        if (index(line, "old -> new")) rt[FNR] = line
+        # §4b item 2 records the CO id against the AC; a row recorded against the CO id (:609) keys (story, CO id),
+        # so it never supersedes the AC row: the CO-S<N>- token on any row of the key is the item-2 record.
+        if (index(line, "CO-S" sn "-")) co[k] = 1
+        next
+      }
+      # UNPARSED is narrowed to ROW-SHAPED lines: `discharge:` opening the line after blanks and an optional `- `
+      # bullet. That keeps `deferred_ac_discharge:` headings and prose mentions out (s326 dbe939707: 751, 831 read 0)
+      # and catches the pre-grammar indented `  - discharge:` rows (s325).
+      if ($0 ~ /^[ \t]*(-[ \t]+)?discharge:/) { un[++nu] = FNR; next }
+      if ($0 ~ /^[ \t]*(-[ \t]+)?FAIL literal: /) {
+        l = $0; sub(/^[ \t]*(-[ \t]+)?FAIL literal: /, "", l)
+        sfx = " (correct the predicate old -> new, or re-defer)"
+        if (length(l) > length(sfx) && substr(l, length(l) - length(sfx) + 1) == sfx) l = substr(l, 1, length(l) - length(sfx))
+        if (l != "") lit[++nl] = l
+      }
+      next
+    }
+    part == "esc" {
+      if (FNR == 1) { delete act }
+      if ($0 ~ /^#+ /) {
+        lv = index($0, " ") - 1
+        for (i in act) if (act[i] >= lv) delete act[i]
+        if (lv == 2 || lv == 3) for (i in want) if (index($0, "[" i "]")) { act[i] = lv; found[i] = 1 }
+        next
+      }
+      # Only a line OPENING with the field (after blanks, an optional `-`/`>` and `**`) authorizes: a prose line that
+      # mentions or negates the field mid-line ("no single entry has an Operator authorization: naming AC10") is not one.
+      if ($0 ~ /^[ \t]*([->][ \t]*)?(\*\*)?Operator authorization:/) for (i in act) auth[i] = auth[i] "\n" $0
+      next
+    }
+    part == "cp" {
+      cpseen = 1
+      if ($0 ~ /^#+ /) { inlr = ($0 ~ /^### Locked-Requirement Coverage[ \t]*$/); next }
+      if (!inlr) next
+      s = $0; off = 0
+      while ((p = index(s, "delivered")) > 0) {
+        b = (off + p > 1) ? substr($0, off + p - 1, 1) : ""
+        if (b ~ /[A-Za-z]/) { off += p + 8; s = substr($0, off + 1); continue }
+        cl = substr(s, p + 9)
+        if (match(cl, /descoped|deferred|phased|partial|operator-owned|undelivered/)) cl = substr(cl, 1, RSTART - 1)
+        c = cl
+        while (match(c, /gate-log:[0-9]+([ \t]*,[ \t]*[0-9]+)*/)) {
+          g = substr(c, RSTART + 9, RLENGTH - 9); c = substr(c, RSTART + RLENGTH)
+          ng = split(g, gs, /[ \t]*,[ \t]*/)
+          for (j = 1; j <= ng; j++) {
+            ln = gs[j] + 0
+            if ((ln in rv) && rv[ln] ~ /^WAIVED-BY-RULING/) {
+              cpout = cpout sprintf("FAIL discharge delivered-cites-waiver %s %s line=%d: checkpoint line %d cites this WAIVED-BY-RULING row inside a delivered clause (a waived AC is never evidence for delivered)\n", rs[ln], ra[ln], ln, FNR)
+              bad++
+            }
+          }
+        }
+        off += p + 8 + length(cl); s = substr($0, off + 1)
+      }
+      next
+    }
+    END {
+      distinct = nk
+      for (i = 1; i <= nk; i++) {
+        r = last[order[i]]; v = rv[r]
+        if (v == "GREEN") tg++; else if (v == "FAIL") tf++; else if (v == "NOT-YET-DUE") tn++; else if (v ~ /^WAIVED-BY-RULING /) tw++
+      }
+      if (mode == "pvc") {
+        printf "- Deferred-AC discharge: rows=%d distinct=%d; GREEN %d / FAIL %d / NOT-YET-DUE %d / WAIVED-BY-RULING %d\n", rows, distinct, tg, tf, tn, tw
+        exit 0
+      }
+      if (rows == 0) { printf "SKIP discharge: 0 rows in grammar, %d unparsed\n", nu; exit 0 }
+      printf "rows=%d distinct=%d\n", rows, distinct
+      for (i = 1; i <= nk; i++) { r = last[order[i]]; printf "KEY %s %s %s line=%d\n", rs[r], ra[r], rv[r], r }
+      printf "GREEN=%d FAIL=%d NOT-YET-DUE=%d WAIVED-BY-RULING=%d\n", tg, tf, tn, tw; printf "%s", cpout
+      for (i = 1; i <= nu; i++) { printf "FAIL discharge unparsed - - line=%d: a discharge: line outside the row grammar in a log that has rows\n", un[i]; bad++ }
+      for (i = 1; i <= nk; i++) {
+        r = last[order[i]]; v = rv[r]
+        if (v != "GREEN" && v != "FAIL" && v != "NOT-YET-DUE" && v !~ /^WAIVED-BY-RULING [^ ]/) {
+          printf "FAIL discharge verdict %s %s line=%d: verdict \"%s\" is outside GREEN, FAIL, NOT-YET-DUE, WAIVED-BY-RULING <id>\n", rs[r], ra[r], r, v; bad++
+        }
+        if (mode == "checkpoint" && v == "NOT-YET-DUE" && !(order[i] in co) && ra[r] !~ /^CO-S[0-9]+-/) {
+          printf "FAIL discharge not-yet-due %s %s line=%d: NOT-YET-DUE never clears an id; before §5 presents, a later row for the AC is GREEN, FAIL or WAIVED-BY-RULING, or a row records its item-2 CO-S%s- id\n", rs[r], ra[r], r, sn; bad++
+        }
+        if (v == "GREEN" && (r in rt)) {
+          q = 0; for (j = 1; j <= nl; j++) if (index(rt[r], lit[j])) q = 1
+          if (!q) { printf "FAIL discharge correction %s %s line=%d: a GREEN row carries old -> new but quotes no literal this gate log records as FAIL literal; a ruling-rewritten conjunct is WAIVED-BY-RULING, never GREEN\n", rs[r], ra[r], r; bad++ }
+        }
+        if (rid[r] != "") {
+          i2 = rid[r]
+          if (!(i2 in found)) { printf "FAIL discharge waiver %s %s line=%d: no ## or ### escalation entry headed [%s] in docs/escalations/pending.md or pending-archive.md\n", rs[r], ra[r], r, i2; bad++ }
+          else if (!wholetok(auth[i2], ra[r])) { printf "FAIL discharge waiver %s %s line=%d: entry [%s] carries no Operator authorization: line naming %s\n", rs[r], ra[r], r, i2, ra[r]; bad++ }
+        }
+      }
+      exit (bad ? 1 : 0)
+    }
+  ' "$@"
+}
+
+cmd_discharge() {
+  num "${1:-}"; local n="$1" cp="" m=check
+  case "${2:-}" in
+    '') ;;
+    --checkpoint) m=checkpoint; cp="$STATE/implementation-artifacts/s$n/production-validation-checkpoint.md" ;;
+    *) die "discharge <N> [--checkpoint]" ;;
+  esac
+  if [ -n "$cp" ] && [ ! -r "$cp" ]; then
+    # A pre-grammar log (rows=0) SKIPs before the checkpoint is asked for: the check never wedges a pre-migration sprint.
+    local out rc
+    out="$(dvr_discharge_parse "$m" "$n")"; rc=$?
+    printf '%s\n' "$out"
+    case "$out" in "SKIP discharge:"*) return 0 ;; esac
+    [ "$rc" -le 1 ] || exit "$rc"
+    echo "FAIL discharge checkpoint - - line=0: $cp is absent; §5 writes the checkpoint there before it is presented"; exit 1
+  fi
+  dvr_discharge_parse "$m" "$n" "$cp" || exit 1
+}
+
 cmd_pvc() {
   num "${1:-}"; local n="$1" rec="$STATE/implementation-artifacts/s$1/smoke-record.txt" lea="$STATE/implementation-artifacts/s$1/layer-entry-audit.txt"
   echo "## Production Validation Checkpoint"
@@ -333,6 +500,7 @@ cmd_pvc() {
   echo "### Deployment"
   if [ -r "$rec" ]; then sed 's/^/- /' "$rec"; else echo "- smoke record absent: run the smoke subcommand"; fi
   if [ -s "$lea" ]; then awk 'NR==1{printf "- Layer-entry audit: "} NR>1{printf " | "} {printf "%s",$0} END{print ""}' "$lea"; else echo "- Layer-entry audit: not run"; fi
+  dvr_discharge_parse pvc "$n"
   echo
   echo "### Fix-Forward Cluster"
   cmd_cluster "$n"
@@ -364,7 +532,8 @@ dvr_main() {
     escalations) cmd_escalations ;;
     coverage) cmd_coverage "$@" ;;
     pvc) cmd_pvc "$@" ;;
-    *) sed -n '2,26p' "$0" >&2; exit 2 ;;
+    discharge) cmd_discharge "$@" ;;
+    *) awk 'NR == 1 { next } !/^#/ { exit } { print }' "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" >&2; exit 2 ;;
   esac
 }
 

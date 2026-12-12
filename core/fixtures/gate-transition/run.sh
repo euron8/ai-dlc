@@ -2113,7 +2113,10 @@ else bad "WKS partition-review-diff.sh: two blanks rc=$WKS2RC ($(head -c 300 "$W
 # --- SIC: the implementation-close suite summary (sprint-integration-check.sh --suite) ---------------------
 # One committed tree with one story file; the REAL script runs three times: a clean suite (PASS), a suite printing
 # 1000 long failing lines (FAIL, 40 of them in the summary; the volume far exceeds a pipe buffer, so a reader that
-# stops at 40 lines leaves its writer blocked), and a summary path that is a directory (the one refusal).
+# stops at 40 lines leaves its writer blocked), and a summary path that is a directory (the one refusal). A fourth,
+# in process only, is a suite exiting 1 whose failures match no failing-line pattern: one `unmatched:` line names the
+# exit and the kept log, which the cell then removes (sic-pass, exit 0, and sic-fail, exit 1 with `not ok` lines, are
+# its two near-misses).
 SICW="$T/sic"; mkdir -p "$SICW/repo" "$SICW/isdir"
 printf '# s\n## Dev Agent Record\n' > "$SICW/repo/s.md"
 gitw "$SICW/repo" init -q && gitw "$SICW/repo" add -A && gitw "$SICW/repo" commit -qm one
@@ -2125,6 +2128,8 @@ sicrun() { # <cell> <suite> <summary>: one start of the real script, output in $
 sicrun sic-pass 'printf "ok 1 a\nok 2 b\n"' "$SICW/pass/summary"; SICRP="$SICRC"
 sicrun sic-fail 'awk "BEGIN { s = sprintf(\"%1000s\", \"\"); gsub(/ /, \"x\", s); for (i = 1; i <= 1000; i++) print \"not ok \" i \" \" s; exit 1 }"' "$SICW/fail/summary"; SICRF="$SICRC"
 sicrun sic-dir 'printf "ok 1 a\n"' "$SICW/isdir"; SICRD="$SICRC"
+( cd "$SICW/repo" && ip_pass sic-unm 0 "$T/sic-unm.out" "$T/sic-unm.err" "$SCR/sprint-integration-check.sh" sic_main --story-file s.md \
+    --suite 'printf "E   assert 1 == 2\n=== 1 failed in 0.1s ===\n"; exit 1' --suite-summary "$SICW/unm/summary" ); SICRU=$?
 SICS="$SICW/pass/summary"
 if [ "$SICRP" = 0 ] && grep -qxF "SUITE-SUMMARY $SICS" "$T/sic-pass.out" && grep -qE '^RESULT PASS .* suites=1$' "$T/sic-pass.out" \
    && [ "$(cat "$SICS" 2>/dev/null)" = "$(printf 'suite_exit: 0\npass_lines: 2\nfail_lines: 0')" ]; then
@@ -2134,12 +2139,20 @@ SICS="$SICW/fail/summary"
 SICN="$(grep -c '^failing: not ok ' "$SICS" 2>/dev/null)" || SICN=0
 SICL="$(awk 'length($0) > m { m = length($0) } END { print m + 0 }' "$SICS" 2>/dev/null)" || SICL=0
 if [ "$SICRF" = 1 ] && grep -qxF 'SUITE-FAIL 1' "$T/sic-fail.out" && grep -qE '^RESULT FAIL 1 .* suites=1$' "$T/sic-fail.out" \
-   && grep -qxF 'fail_lines: 1000' "$SICS" && grep -qx 'failing: not ok 40 x*' "$SICS" && [ "$SICN" = 40 ] && [ "$SICL" = 209 ]; then
-  ok "SIC 1000 failing lines: SUITE-FAIL 1, RESULT FAIL exit 1, fail_lines 1000, the first 40 failing lines cut to 200 columns"
+   && grep -qxF 'fail_lines: 1000' "$SICS" && grep -qx 'failing: not ok 40 x*' "$SICS" && [ "$SICN" = 40 ] && [ "$SICL" = 209 ] \
+   && [ "$(grep -c '^unmatched: ' "$SICS")" = 0 ] && [ "$(wc -l < "$SICS" | tr -d ' ')" = 43 ]; then
+  ok "SIC 1000 failing lines: SUITE-FAIL 1, RESULT FAIL exit 1, fail_lines 1000, the first 40 failing lines cut to 200 columns, no unmatched: line"
 else bad "SIC 1000 failing lines rc=$SICRF failing=$SICN longest=$SICL: $(tr '\n' '|' < "$T/sic-fail.out" | cut -c1-300) $(head -c 200 "$T/sic-fail.err")"; fi
 if [ "$SICRD" = 2 ] && ! grep -q '^RESULT ' "$T/sic-dir.out"; then
   ok "SIC unwritable summary: a directory as --suite-summary refuses, exit 2 and no RESULT line"
 else bad "SIC unwritable summary rc=$SICRD: $(tr '\n' '|' < "$T/sic-dir.out") $(head -c 200 "$T/sic-dir.err")"; fi
+SICS="$SICW/unm/summary"; SICUL="$(sed -n 's/^unmatched: the suite exited 1 but no line matched the failing-line pattern .*; read the full suite log at //p' "$SICS" 2>/dev/null)"
+if [ "$SICRU" = 1 ] && grep -qxF 'SUITE-FAIL 1' "$T/sic-unm.out" && grep -qE '^RESULT FAIL 1 .* suites=1$' "$T/sic-unm.out" \
+   && [ "$(sed -n '1,3p' "$SICS")" = "$(printf 'suite_exit: 1\npass_lines: 0\nfail_lines: 0')" ] && [ "$(wc -l < "$SICS" | tr -d ' ')" = 4 ] \
+   && case "$SICUL" in /?*/suite.log) true ;; *) false ;; esac && grep -qxF '=== 1 failed in 0.1s ===' "$SICUL"; then
+  ok "SIC unmatched failures: a suite exiting 1 with no failing-line match: SUITE-FAIL 1, RESULT FAIL, one unmatched: line naming exit 1 and the kept log holding the suite's output"
+else bad "SIC unmatched failures rc=$SICRU log=${SICUL:-none}: $(tr '\n' '|' < "$T/sic-unm.out") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+case "$SICUL" in /?*/suite.log) rm -f -- "$SICUL"; rmdir -- "${SICUL%/suite.log}" 2>/dev/null ;; esac
 
 # --- C5: check 5's --story filter over a frozen tree (BL-1186) ---------------------------------------------
 # Two stories in both canonical copies; neither key spells its file's index (story-1-9 is story-1-2-b.md, the gated
@@ -2537,7 +2550,9 @@ WT="$N7WT0"; N7RV="$N7RV0"
 #   PFS   a commit to the plan's story-file past the pin, inside its Dev Agent Record, persists and starts.
 #   PFA   gates pinned at a story carrying an Acceptance Criteria section, then AC1's text reworded: FREEZE-VOID.
 #   PFF   the story file gaining a deferred_acs front-matter line past the pin: FREEZE-VOID.
-#   PFD4  gate 1 re-ran (g1 p2) at a code commit past the gate-2 pin: PERSIST-DEFERRED: waiting for qa, not VOID.
+#   PFD4  gate 1 re-ran (g1 p2) at a code commit past the gate-2 pin: PERSIST-DEFERRED: waiting for qa naming the gate-2
+#         re-pin command, not VOID. twin PFD4R: g1 p2 at a records-only commit past the pin does not defer; HEAD then
+#         carries app10.py, so the freeze reads FREEZE-VOID naming it (no gate-3 start in either).
 #   PFD7  the same void with the QA record absent: PERSIST-DEFERRED (the earlier reason first), not VOID.
 #   PFP   g2 p1 at WK, g2 p2 at a code commit S' past it with its QA -p2 record, HEAD = S': the newest g2 pin, PERSISTED.
 #   PFR   the root dev-report.md, the story's flat dev-s1-<idx>.md, s1/dev-<idx>.md and a repair record past the pin: persists.
@@ -2607,10 +2622,18 @@ pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 62-1" 
 n7_story 58-1 1 && pf_code app4.py && ng_plan "$P" 58-1 1 2 "$(n7_head)" && n7_srv 58-1 "$N7RV/58-1-code-review-p2.md" \
   || { echo "FIXTURE BROKEN: N7's story 58-1 did not seed" >&2; exit 2; }
 H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfd4 "$N7MG" --transcript-dir "$WD/td"
-[ "$N7RC" = 0 ] && n7_has pfd4 "PERSIST-DEFERRED: 58-1 waiting for qa" && ! grep -q 'FREEZE-VOID\|^PERSISTED: \|^GATE3-' "$WD/n7-pfd4.out" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] \
-  && ok "PFD4 gate 1's pass 2 at a code commit past the gate-2 pin: PERSIST-DEFERRED: 58-1 waiting for qa, not FREEZE-VOID, no commit" \
+[ "$N7RC" = 0 ] && n7_has pfd4 "PERSIST-DEFERRED: 58-1 waiting for qa (gate-1 pass 2 reviewed $H0, past the gate-2 pin $WK with a change outside the sprint records: re-pin gate 2 at $H0, gate-transition.sh 58-1 2 --pass 2 -C $WT --base $B --sprint 1 --story-file $STORY)" && ! grep -q 'FREEZE-VOID\|^PERSISTED: \|^GATE3-' "$WD/n7-pfd4.out" && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] \
+  && ok "PFD4 gate 1's pass 2 at a code commit past the gate-2 pin: PERSIST-DEFERRED: 58-1 waiting for qa naming the gate-2 re-pin at that sha (--pass 2), not FREEZE-VOID, no commit" \
   || bad "PFD4 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfd4.out" | cut -c1-500)"
 pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 58-1" >&2; exit 2; }
+n7_story 72-1 1 && pf_code docs/reviews/s1/72-1-mark.md && PFR1="$(n7_head)" && ng_plan "$P" 72-1 1 2 "$PFR1" && n7_srv 72-1 "$N7RV/72-1-code-review-p2.md" \
+  && pf_code app10.py || { echo "FIXTURE BROKEN: N7's story 72-1 did not seed" >&2; exit 2; }
+H0="$(n7_head)"; R0="$(n7_nrec)"; n7_ser pfd4r "$N7MG" --transcript-dir "$WD/td"
+[ "$N7RC" = 0 ] && n7_has pfd4r "$(pf_void "$H0" "$WK" app10.py "$P/72-1-g2-p1.plan")" && ! grep -q 'PERSIST-DEFERRED\|^PERSISTED: \|^GATE3-' "$WD/n7-pfd4r.out" \
+  && [ "$(n7_head)" = "$H0" ] && [ "$(n7_nrec)" = "$R0" ] \
+  && ok "PFD4R gate 1's pass 2 at a records-only commit past the gate-2 pin does not defer: the freeze judges HEAD and reads FREEZE-VOID naming app10.py (PFD4 its defer twin)" \
+  || bad "PFD4R rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pfd4r.out" | cut -c1-500)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 72-1" >&2; exit 2; }
 n7_story 59-1 0 && pf_code app5.py || { echo "FIXTURE BROKEN: N7's story 59-1 did not seed" >&2; exit 2; }
 n7_ser pfd7 "$N7MG" --transcript-dir "$WD/td"
 [ "$N7RC" = 0 ] && n7_has pfd7 "PERSIST-DEFERRED: 59-1 waiting for qa" && ! grep -q 'FREEZE-VOID\|^PERSISTED: \|^GATE3-' "$WD/n7-pfd7.out" \

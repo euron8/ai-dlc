@@ -365,7 +365,10 @@ W_SUP3="[S400 gate — a three-gate waiver of Check 32] [lead] - ${A0}"
 W_OTHER="[S400 gate — a different entry] [lead] - ${A0}"
 W_DEC="[S400 gate — decided by the lead] [lead] - ${A0}"
 W_ARCH="[S399 gate — archived at retro] [lead] - 2026-04-01T00:00:00Z"
-GM_W_OVR="$WORK/gm-waived-ovr.jsonl";     gm_waived "$GM_W_OVR" "$W_OVR" spaced
+# W_OVR's rows carry the id as gate_run.py's json.dumps writes it (ensure_ascii): the em dash as `\u2014`.
+# Every other timeline carries it raw, so both spellings reach the reader (arm wesc).
+W_OVR_ESC='[S400 gate \u2014 the operator waived Check 32] [lead] - '"${A0}"
+GM_W_OVR="$WORK/gm-waived-ovr.jsonl";     gm_waived "$GM_W_OVR" "$W_OVR_ESC" spaced
 GM_W_OTHER="$WORK/gm-waived-other.jsonl"; gm_waived "$GM_W_OTHER" "$W_OTHER" unspaced
 GM_W_SUP1="$WORK/gm-waived-sup1.jsonl";   gm_waived "$GM_W_SUP1" "$W_SUP1" unspaced
 GM_W_SUP3="$WORK/gm-waived-sup3.jsonl";   gm_waived "$GM_W_SUP3" "$W_SUP3" spaced

@@ -53248,3 +53248,284 @@ catches real defects, which the rule forbids. An entry whose mechanism has shipp
 measured is PARTIAL, whatever its `verify:` line says. BL-817 makes this a mechanism.
 
 
+## BL-1305 — the retro finish writes the terminal snapshot in up to eight separate calls and names no phase while it runs
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-FINISH-SNAPSHOT-LOCK-SUBSHELL`. Owner: `core/scripts/retro-close.sh` (`cmd_finish`).
+
+Goal: `retro-close.sh finish` writes the terminal Pipeline Position in one snapshot-update.sh call, and a stalled finish names the phase it stalled in. One done condition: a snapshot carrying routing-record keys is finalized by one snapshot-update.sh start, and each phase prints a `FINISH:` line before it runs.
+
+Defect (read on `7ac61c2ff`): `cmd_finish` (`core/scripts/retro-close.sh:378-387`) makes one `snapshot-update.sh --set ... --set ...` call, then one `--key-delete` call per routing-record key the snapshot carries, up to seven: at runtime 1 `--set` call plus up to 7 `--key-delete` calls, 8 calls, each taking the snapshot lock and running the stamp validator. All 7 keys were present on the consumer at `c9ea0c40a^`.
+
+The filing's root cause, a child waiting on the parent's lock, is refuted. From the consumer lead's transcript (`686d3690-8276-4b59-bc90-7a659acfb4ae.jsonl`, each tool_use paired with its tool_result): snapshot-update.sh takes its lock in one place, the main-shell `mkdir` loop, and no subshell or validator re-enters it; the installed copy is cmp-identical to `core/`. The child with identical arguments is the `BEFORE="$(snapsum)"` command-substitution subshell, whose own child is `cksum`. A replay on a scratch copy of the consumer's snapshot at `c9ea0c40a^` ran all 8 calls to exit 0 with no LOCK TIMEOUT. The lead ran finish with `run_in_background: true`, as `retro.md` says, and the harness never ended it: the lead read the substitution subshell as a deadlock and killed it (`kill 66924`, then `kill 66901 45842`, the finish process), which orphaned in-flight writer 75435 still holding the lock. The only LOCK TIMEOUT on record is the lead's own manual call, queued behind that orphan. At the kill 3 of 8 calls had written. Each call was visible in `ps` for 20-47 s; that per-call cost is unexplained and was not timed.
+
+Work list:
+
+1. Fold the terminal write into one snapshot-update.sh call: the two `--set` ops, then a `--key-delete` op for each routing key present, in order.
+2. Print a `FINISH:` progress line before each phase (commentary, rotation, adjudication rotation, anchor backfill, terminal snapshot, push); the terminal-snapshot line says its identical-argument children are command substitutions, not a second writer, and must not be killed.
+3. OWED: the per-call cost of snapshot-update.sh on the consumer. Each call was visible in `ps` for 20-47 s on graph, cause unmeasured; with one call it is now the whole cost of the terminal write in finish. The lock wait is already bounded at 10 s (`AI_DLC_SNAPSHOT_LOCK_TENTHS`, default 100 tenths, then `LOCK TIMEOUT` and exit 3), so the cost is not a lock wait.
+
+The steering-budget half of the report is not built: finish ran backgrounded, and Check A skips backgrounded calls, so there was nothing for the budget to account for. `validate-steering-budget.sh` and `ai-dlc-foreground-budget.sh` are unchanged.
+
+Step: retro
+
+Related: BL-1303 (0.1333.0, finish's push decision).
+
+Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis by a read-only hand of the owner; id allocated by the lead.
+
+**PARTIAL (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1 and 2 are delivered; item 3 is owed and the entry stays open: one snapshot-update.sh call where there were up to eight, so one lock and one validator pass; six `FINISH: phase ...` lines. Result: in a hand-run world whose snapshot carries 3 routing keys, finish started snapshot-update.sh 4 times on the old script and once on the new one, every key dropped and the terminal line written on both; the mutant that restores one call per key started it 4 times. The filing's other direction, bounding each call, is not built: snapshot-update.sh already bounds its lock wait (`AI_DLC_SNAPSHOT_LOCK_TENTHS`, default 100 tenths, 10 s, then `LOCK TIMEOUT` and exit 3), and the per-call cost it would bound is item 3, owed. Fixture: `retro-branch-behind-main` part 5 arm (f) seeds two routing keys, one with a continuation line, and requires one `snapshot-update: 4 op(s) written` call and neither key in the committed snapshot.
+
+**LANDED (v0.1343.0).** Batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4; records only, closed by OPERATOR RULING (batch 285, 2026-12-12). Items 1-2 were delivered in v0.1341.0. Result, read only on graph: graph's s326 finish wrote the terminal snapshot in one 9-op snapshot-update.sh call, rc 0. Direct evidence: graph's finish log `test-results/s326-finish.txt`, untracked in graph's working tree (not in `git ls-files`; it is ignored), holds the line `snapshot-update: 9 op(s) written to /Users/n8/git/graph/_bmad-output/pipeline-snapshot.md (stamp check passed on 1 added line(s))` exactly once (its line 88; control, same file: `FINISH` matches 9 lines). The count agrees with the code and the record: graph's installed `scripts/ai-dlc/retro-close.sh` (at graph `afec3a889`, lines 413-422) builds one call of 2 `--set` ops plus one `--key-delete` per routing key present, and `_bmad-output/pipeline-snapshot.md` at `afec3a889^` carries all 7 routing keys (its lines 10 and 12-17), at `afec3a889` ("chore(s326): finalize snapshot — sprint 326 closed") none. The lead's transcript `822ff83c-d383-4b7d-9735-53386f50a4ef.jsonl` line 26889 (tool_result of `toolu_01AKZUjGShxHB5ksFZdLj4Dv`, not an error, 2026-12-12T19:46:25Z) shows `rc=0`, `FINISH: phase terminal snapshot (one snapshot-update.sh call; ...)`, `FINISH: terminal snapshot committed` and `FINISH: sprint 326 closed and pushed`. The lead's view filtered snapshot-update.sh's own `op(s) written` line out, so the literal `9 op(s) written` is in neither graph main nor the transcripts (control, same searches: `op(s) written` in 4 recent transcripts, `2 op(s) written` once in graph's ledger); it is only in the untracked log above. Item 3's per-call timing is dropped under the no-timing-runs ruling.
+
+verify: manual
+
+## BL-1306 — the snapshot budget mover cannot move a date-only Recent Activity entry, so an over-budget write is refused with room it could have freed
+
+**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-INFLIGHT-ROW-BUDGET-REFUSED`. Owner: `core/scripts/snapshot-update.sh` (THE BUDGET MOVE).
+
+Goal: a snapshot write over the budget ceiling frees room from every Recent Activity entry the mover may move, date-only entries included, before it refuses. One done condition: a candidate whose Recent Activity holds only date-only entries moves the oldest of them and is written, with every pin kept.
+
+The report's "silently dropped" is wrong: `say_unwritten` (`core/hooks/ai-dlc-inflight-row.sh:269-281`) writes its text to stderr and exits 2, which a PostToolUse hook surfaces to the session.
+
+Cause (reproduced byte-exact by a read-only hand on the consumer's installed snapshot-update.sh, cmp-identical to `core/`): the 0.1289.0 budget mover was present and ran (`BM_RE` non-empty, the hook found) and moved 0 entries. Date-only stamps left its movable set empty: the three Recent Activity entries left carry `- 2026-12-06 ...` stamps, and the mover keyed only `- YYYY-MM-DDTHH:MM[:SS]Z` (`core/scripts/snapshot-update.sh:911` at `7ac61c2ff`); the one timed 2026-12-07 entry was already gone in the replayed state. The replay printed the ledger's exact refusal: 26501 bytes against 26364, 6625 tok. The two lines the lead moved by hand were date-only entries, not a pinned class.
+
+Not delivered by this entry: a second consumer refusal, on 2026-12-04 (against 26309), was cleared from Open Items and Locked Decisions, sections no mover reaches.
+
+Work list:
+
+1. The mover keys a Recent Activity entry whose first line is `- YYYY-MM-DD ` (the date, then a space) as `YYYY-MM-DDT00:00:00`; `- 2026-12-06: x` and `- 2026-12-06T21:44 x` (no Z) stay unmovable, and `- 2026-12-06 18:34Z x` keys at midnight.
+2. Equal keys move bottom-first, for every key: Recent Activity is newest-first because `--activity` inserts at the top.
+3. Every pin unchanged (a handoff-record line anywhere in the entry, `operator source:`, lines this call added, anything outside Recent Activity); an entry with neither stamp form stays unmovable.
+4. The program's header (THE BUDGET MOVE) and the budget-at-write comment name the date-only form, its midnight key, the bottom-first tie and the two grammar edges.
+5. A seeded arm in `core/fixtures/snapshot-update-stamps` cell BUDGET. `core/hooks/ai-dlc-inflight-row.sh` is not edited.
+
+Step: implementation
+
+Related: BL-1305 (same batch).
+
+Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis by a read-only hand of the owner, contract reviewed by the contract adversary; id allocated by the lead.
+
+**PARTIAL (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1-5 are built; the entry stays open on the 2026-12-04 refusal, whose weight sat in Open Items and Locked Decisions where no mover reaches. `snapshot-update.sh`'s mover keys a `- YYYY-MM-DD ` entry at `T00:00:00` and breaks equal keys bottom-first (`K[x] <= K[b]`). Fixture: `snapshot-update-stamps` BUDGET, a world whose Recent Activity holds only date-only and unstamped entries, padded to about 27080 bytes. Result: one drive moves 2 entries, the older date-only entry and the bottom of two same-day entries; the newer date-only entry, the top same-day entry, a handoff-record entry, an `operator source:` entry and an unstamped entry, all older or unkeyed, stay. Against the unpatched program the same world is refused (rc 1, `REFUSED by the budget`, 6770 tok past 6600); against a strict `<` tie the top same-day entry moves instead. The grammar edges, by hand: of `- 2026-12-06:`, `- 2026-12-06T21:44 ` and `- 2026-12-06 18:34Z` only the last moved.
+
+**LANDED (v0.1343.0).** Batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4; records only, closed by OPERATOR RULING (batch 285, 2026-12-12). Items 1-5 were built in v0.1341.0. Result: the open remainder, the 2026-12-04 refusal, concerned Open Items and Locked Decisions, sections no mover reaches, and on the PostToolUse `--row-add`/`--row-status` path the hook reports such a refusal loudly rather than dropping it: `say_unwritten` writes the refusal to stderr and exits 2 (`core/hooks/ai-dlc-inflight-row.sh:269-281 "say_unwritten() {"`, called at :283-297), which a PostToolUse hook surfaces to the session. The SubagentStop branch (`core/hooks/ai-dlc-inflight-row.sh:196-208 "SubagentStop ]; then"`) runs `--row-status ... > /dev/null 2>&1 || true` then `exit 0`, so its refusal is silent by design (header :44-49: SubagentStop output lands in the subagent's transcript, and exit 2 blocks the subagent from stopping); its recovery is the waiter's `--dispatch` beat, which writes the same status on DELIVERED. No test code is added.
+
+verify: manual
+
+## BL-1330 — gate adjudication's subjects and merge paths pass every planning file on one argv, so a large tree crashes `--subjects` and `--merge` reports MERGED with no subjects record
+
+**DEFECT.** Filed 2026-12-12 (batch 285), from a consumer report, `PC-S326-GATE-ADJ-SUBJECTS-ARGLIST-TOO-LONG`. Owner: `core/scripts/gate_adjudication.py`.
+
+Goal: `validate-gate-adjudication.sh --subjects` and `--merge` finish on a planning tree of any size, and a merge never reports MERGED without its merge-subjects record. One done condition: on a root whose subject paths exceed ARG_MAX, `--subjects` and `--merge` both write their records with every file hashed, and a merge whose subjects record cannot be written refuses and writes no verdict.
+
+Defect (read on `2b7522bff`): `_derived_operands` (`core/scripts/gate_adjudication.py:1311`) starts the derived-operands lister as `subprocess.run(["bash", sc, "--list"] + sorted(md_files), ...)` (`:1319`), the whole markdown corpus on one argv. On the consumer's s326 sprint-review tree (1514 diff paths) that raised `OSError: [Errno 7] Argument list too long: 'bash'`: `--subjects` died with a traceback, and `--merge` printed `NOTE: no merge-subjects record written ([Errno 7] ...)` beside `MERGED`, because `write_merge_subjects` (`:1802`) runs after the verdict and swallows every failure in `except Exception` (`:1821-1822`). With no subjects record the lead carried nothing and dispatched all 8 escalated checks.
+
+Work list:
+
+1. Start the lister once per bounded chunk of operand bytes and union the outputs; a small corpus stays one start. The `--carry-plan` whole-list run takes the same path.
+2. A start the OS refuses is a named refusal, not a traceback.
+3. `--merge` writes the merge-subjects record before the verdict, and a failure there refuses the merge with no verdict and no MERGED.
+4. Fixture arms in `core/fixtures/gate-adjudication`: a corpus past ARG_MAX, and a merge whose subjects record cannot be written.
+
+Step: pipeline
+
+Provenance: batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4; id allocated by the lead.
+
+**LANDED (v0.1343.0).** Batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4. Items 1-4 are delivered. Result: on a planning root holding 1600 `.md` subject paths of about 770 bytes each (about 1.2 MiB, over the 1 MiB ARG_MAX), `--subjects` and `--merge` now finish and write both records, with all 1600 files hashed. They start `validate-artifact-derivations.sh --list` once per 128 KiB of paths and join the outputs; a small corpus is still one start. The `--carry-plan` whole-list run had the same overflow and uses the same chunking. A start the OS refuses is a named `DERIVATION-START` refusal, not a traceback. `--merge` writes the merge-subjects record before the verdict: if it cannot, the merge refuses with `MERGE-SUBJECTS-UNWRITTEN` (exit 2), writes no verdict and prints no MERGED; the swallowing `except Exception` in `write_merge_subjects` is gone. Before: `--subjects` crashed with E2BIG and `--merge` printed MERGED with no record. Fixture `gate-adjudication` arms `CARRY-argv` and `CARRY-merge-no-record`: against the base script 3 failed, at the tip 191 pass; the mutants with no chunk bound and with the swallow restored are both killed.
+
+verify: manual
+
+## BL-1331 — suppression-lifetime compares a waiver id still JSON-escaped against its escalation heading, so a waiver whose heading carries an em dash names no entry
+
+**DEFECT.** Filed 2026-12-12 (batch 285), from a consumer report, `PC-S326-SUPPRESSION-LIFETIME-WAIVER-ID-JSON-ESCAPE`. Owner: `core/scripts/validate-suppression-lifetime.sh`.
+
+Goal: a gate-metrics row's `waiver_id` is read as the text it encodes before it is joined to an escalation heading. One done condition: a waiver whose heading carries an em dash, written escaped as the producer writes it, resolves to its entry, and a near-miss heading does not.
+
+Defect (read on `2b7522bff`): every metrics field is read through `jstr()` (`core/scripts/validate-suppression-lifetime.sh:664`), which returns the raw JSON text; the header says so (`:129`). `gate_run.py` writes the rows with `json.dumps` (ASCII escapes), so the waiver id read at `:738` carries a six-character `\u2014` where the heading in `docs/escalations/pending.md` carries an em dash. On the consumer's s326 retro gate the check printed `FAIL: check '1' [core] is recorded FAIL_WAIVED ... under waiver_id 'S326-SPRINT-REVIEW-CHECK1-HELD-STORY-1-3 — sprint-review (lead), …'` naming NO entry, for a waiver whose decoded id equals the heading exactly.
+
+Work list:
+
+1. `jstr()` decodes the JSON string escapes into UTF-8 bytes, fork-free; an escape it cannot decode fails closed.
+2. The waiver-key joins compare bytes, never collation.
+3. The header states the decoding. The producer `gate_run.py` is not changed.
+4. Fixture `core/fixtures/suppression-lifetime`: a waiver timeline carrying the id escaped as the producer writes it.
+
+Step: pipeline
+
+Provenance: batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4; id allocated by the lead.
+
+**LANDED (v0.1343.0).** Batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4. Items 1-4 are delivered. Result: `validate-suppression-lifetime.sh` `jstr()` decodes `\"`, `\\`, `\/` and `\uXXXX` (surrogate pairs joined) into UTF-8 in plain awk under `LC_ALL=C`, so a waiver whose heading has an em dash (written `\u2014` by `gate_run.py`) matches its entry; before, it failed falsely with "names NO entry". Control-character escapes and lone surrogates are left undecoded and still fail closed. The waiver-key lookups (`sl_lookup`, `sl_superseder`) now run under `LC_ALL=C`: under a UTF-8 locale macOS awk `==` treated U+2014 and U+2500 as equal, so a near-miss header could resolve a waiver. The header is corrected. The producer `gate_run.py` is unchanged; its jq and Python readers already decode. Fixture `suppression-lifetime`: the W1 and W3 timeline now writes the id escaped, and a new arm `wesc` asserts it; against the base validator 3 failed, at the tip 149 pass; the mis-encoding mutant is killed, and survived before the `LC_ALL=C` key joins.
+
+verify: manual
+
+## BL-1332 — the integration summary reports `fail_lines: 0` and no failing line for a failed suite whose failures match none of its patterns
+
+**DEFECT.** Filed 2026-12-12 (batch 285), from a consumer report, `PC-S326-INTEGRATION-SUMMARY-GREP-MISSES-RAN-FLAGGED`. Owner: `core/scripts/sprint-integration-check.sh` (`--suite`).
+
+Goal: a suite summary never reads as a failure with no evidence. One done condition: a suite that exits non-zero with no line matching the failing-line pattern writes a summary line naming the exit and the full suite log, which is kept; exit 0, and a non-zero exit with a matched line, write no such line.
+
+Defect (read on `2b7522bff`): the summary's failure evidence is `grep -E '^(not ok |FAIL|FAILED)'` alone (`core/scripts/sprint-integration-check.sh:113` for `nfail`, `:118` for the failing lines, written at `:120-121`); `SUITE-FAIL <rc>` is raised at `:123`. A consumer suite that reports failures in its own words (graph's `scripts/ci-local.sh`: `  RAN, FLAGGED <name>`) exits 1 with `fail_lines: 0` and no `failing:` line, and the suite log is deleted with its temp directory, so the first dispatch for the failure set sees an empty failure report. Observed twice in graph s326 (8 `RAN, FLAGGED` lines in the same suite's kept log).
+
+Work list:
+
+1. A non-zero suite exit with no matched line writes an `unmatched:` summary line naming the exit, the pattern and the kept full suite log; no consumer vocabulary is hard-coded.
+2. `RESULT FAIL` and `SUITE-FAIL` are unchanged.
+3. Fixture cells in `core/fixtures/gate-transition` SIC: the unmatched case, with the clean suite and the 1000-failing-line suite as near-misses.
+
+Step: implementation
+
+Related: BL-1189 item 13 (this entry delivers its remaining half).
+
+Provenance: batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4; id allocated by the lead.
+
+**LANDED (v0.1343.0).** Batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4. Items 1-3 are delivered. Result: when the suite exits non-zero and no line matches `^(not ok |FAIL|FAILED)`, the summary carries `unmatched: the suite exited <N> but no line matched the failing-line pattern ^(not ok |FAIL|FAILED); read the full suite log at <path>`, and only then is the full log kept. No consumer vocabulary is hard-coded; `RESULT FAIL` and `SUITE-FAIL` are unchanged; exit 0 and a matched non-zero exit write no such line. Fixture `gate-transition` cells `SIC unmatched` (new), `SIC clean suite`, and `SIC 1000 failing lines`, which now asserts no unmatched line and 43 summary lines. Against the base scripts `SIC unmatched` fails (rc 1, no log); the mutant that writes the line on any non-zero exit is killed by `SIC 1000 failing lines`.
+
+verify: manual
+
+## BL-1333 — artifact-path-migration's clone worlds carry no auto-gc guard, so a detached gc can pack objects under a concurrent copy
+
+**DEFECT.** Filed 2026-12-12 (batch 285), from a consumer report, `PC-S326-APMIG-CLONE-WORLD-GC-GUARD-MISSING`. Owner: `core/fixtures/artifact-path-migration/run.sh`.
+
+Goal: no world the fixture builds can start a detached `git gc` or maintenance while another world is copied from it. One done condition: every world, `clone_world` and `small_world` included, reads `gc.auto 0` and `maintenance.auto false`.
+
+Defect (read on `2b7522bff`): every world is a `cp -R` of the one seeded template `$TPL` (`core/fixtures/artifact-path-migration/run.sh:122`), but only four set the guard: `ab_base` (`:751`), `mkd` (`:766`), `crlf` (`:779`) and `quote_build` (`:925`). `clone_world` (`:123`) and `small_world` (`:641`) set none, and the case-only world copies a `small_world` world with `cp -R`. Under the consumer's pre-push run (91 fixtures) the copy failed with `cp: .../.git/objects/46: unable to copy extended attributes ...: No such file or directory` for 11 object directories, then `FIXTURE BROKEN: the case-only worlds could not be built` (rc 2); three solo re-runs passed.
+
+Work list:
+
+1. Set both configs once on `$TPL` right after `seed.sh`, so every `cp -R` world inherits them through `.git/config`.
+2. Remove the four per-world settings it makes redundant; keep `core.autocrlf` and `core.quotePath`.
+
+Step: n/a
+
+Related: BL-868 (zero tests depend on load).
+
+Provenance: batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4; id allocated by the lead.
+
+**LANDED (v0.1343.0).** Batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4. Items 1-2 are delivered. Result: `artifact-path-migration` sets `gc.auto 0` and `maintenance.auto false` once on `$TPL` after `seed.sh`; `cp -R` carries `.git/config`, so every world inherits them, including `clone_world` and `small_world`, which had none. The four redundant per-world settings are removed (`ab_base`, `mkd`, `crlf`, `quote_build`). Probe, a clone world's local config: base unset, tip `0`/`false`, the mutant with the `$TPL` line removed unset. Fixture: 131 assertions pass.
+
+verify: manual
+
+## BL-1327 — the steering-budget citation reader loads the whole transcript directory into memory, and node dies on a large consumer corpus, so every escalation citation reads unverifiable
+
+**DEFECT.** Filed 2026-12-12 (batch 285, release STEER), from the consumer's filing PC-S326-STEERING-CITE-OOM-TRANSCRIPT-DIR (graph, S326). Owner: `core/scripts/validate-steering-budget.sh` (`citeCorpus`).
+
+Goal: `--cite` and `--cite-batch` answer on a transcript directory of any size within node's default heap. One done condition: a corpus larger than a deliberately small heap, with the cited quote in its last file, reads MATCH (rc 0) where the unpatched reader dies rc 134, and `--cite` and `--cite-batch` output on a small mixed corpus is byte-identical before and after.
+
+Defect (read on `2b7522bff`): `citeCorpus` (`core/scripts/validate-steering-budget.sh:936-963`) reads every top-level `*.jsonl` whole, splits it on newlines, `JSON.parse`s every line and pushes every record into one array (memoized as `citeMemo`). Node runs with its default heap, so on graph's transcript directory (269 top-level transcripts, about 2.5 GB; 12 GB with subdirectories) it dies rc 134. `validate-escalation-resolution.sh:625` sends every in-scope citation in one `--cite-batch` call and treats a non-zero exit as no verdict, so every entry reads unverifiable; the `--cite` callers (`validate-adversarial-convergence.sh:1552`, `validate-gate-adjudication.sh:835`, `ai-dlc-gate-remediation-guard.sh:1670` and `:2064`) are exposed the same way. `validate-escalation-resolution.sh:625` passes no `--since`, so the whole directory is read; that call is unchanged by this entry. Cost on the guard side: `ai-dlc-gate-remediation-guard.sh:1757-1760` runs one `--cite --dir` per in-force row when its cache is rebuilt (graph: 3 rows); the contract adversary measured the streamed reader at about 600 MB/s (a 170 MB file in 273 ms), and no new timing run was taken.
+
+Evidence (graph, read-only): the escalation-resolution check's `--cite-batch` call over graph's whole transcript directory, 269 top-level transcripts, about 2.5 GB (12 GB with subdirectories), exited rc 134 and reported every citation unverifiable.
+
+Work list:
+
+1. `citeCorpus` streams each file in one synchronous pass (`fs.openSync`/`readSync` into a Buffer, split on the newline byte, each complete line decoded as utf8, never per chunk; no async readline) and keeps only what `citePair` needs: the AskUserQuestion tool_use id set, the record count, and per citable record a compact tuple (timestamp, parsed ms, normalized citable text, normalized AskUserQuestion answer list). Records citable only through an AskUserQuestion answer are held unresolved and resolved against the final id set at the end, in corpus order.
+2. Preserved exactly: file order (readdir, `--since` mtime filter), first-match-wins, the `outsideWindow` count up to the first match, `nrecs` semantics (truthy non-object JSON lines included; a file that fails to open skipped silently; a file that fails mid-read contributes nothing), the `cite: scanned N transcript(s)` line, the pruned-transcript log branch, and every output byte on the existing fixtures. The heap is not raised.
+3. A probe run once by hand: a synthetic corpus over a small `--max-old-space-size`, plus a `cmp` of base and fixed output on a mixed corpus carrying an AskUserQuestion answer whose tool_use is in a later file, a sidechain record, a disposition-shaped needle, an outside-window hit, a line longer than the read buffer and a multibyte character across a buffer boundary.
+
+**LANDED (v0.1343.0).** (batch 285, release STEER.) Items 1-3 are delivered: the citation reader streams each transcript once and keeps one compact tuple per citable record, so memory is bounded by the citable text, not by the corpus. Provenance: PC-S326-STEERING-CITE-OOM-TRANSCRIPT-DIR.
+
+Failure caught: graph's escalation-resolution check read every escalation citation as unverifiable on its S326 transcript directory, because the citation reader ran out of heap before it could answer.
+
+Result: not an efficiency entry; no outcome line owed. A transcript directory that killed the reader now gets a verdict, and on every corpus the reader could already read its output is unchanged byte for byte. Unit probe, run once by hand: a 40-file 161 MB synthetic corpus with the quote in its last file, under a 24 MB heap, reads rc 134 on the base reader, rc 0 MATCH on the streamed one, and rc 134 on a mutant that re-holds every record. On a mixed corpus (an answer whose tool_use is in a later file, a sidechain record, a disposition needle, an outside-window hit, non-object and unparseable lines, a 3 MiB line, a 3-byte character across the 1 MiB read boundary, a last line with no newline, a directory named `*.jsonl`), 12 `--cite` queries, one `--transcript` query and a `--cite-batch` of the same 12 rows are byte-identical base against fixed. Fixtures: `escalation-citation` and `check-25-steering-conduct` hold every existing citation verdict. Real corpus, run once by hand with node's default heap, `--cite --dir` over graph's transcript directory: the ledger's own quote `Waive gate for held story` reads rc 0, MATCH 2026-12-12T12:18:04.465Z, 269 scanned, 5.2 s, 220 MB max RSS, and a second quote reads rc 0, MATCH, 269 scanned, 4.4 s, 191 MB max RSS; the base reader needed an 8 GB heap there.
+
+Step: pipeline
+
+Related: BL-1189 (item 5b's one `--cite-batch` corpus parse is this reader's origin; this entry bounds its memory). BL-868: zero tests depend on load.
+
+Provenance: batch 285, release STEER, owner ai-dlc-37, lead ai-dlc-b4; contract reviewed by the contract adversary; id allocated by the lead.
+
+verify: sh bash core/fixtures/escalation-citation/run.sh >/dev/null 2>&1 && bash core/fixtures/check-25-steering-conduct/run.sh >/dev/null 2>&1
+
+## BL-1328 — steering-budget check A charges a foreground call for the time a gate hook's own 300 s safety net held it
+
+**DEFECT.** Filed 2026-12-12 (batch 285, release STEER), from the consumer's filing PC-S326-STEERING-A-RECOVERY-GATE-NET (graph, S326). Owner: `core/scripts/validate-steering-budget.sh` (Check A), `core/skills/ai-dlc/rule-bodies/rule-29.md`.
+
+Goal: check A charges a foreground call only for the time the session spent on it, not the time a PreToolUse gate hook held it before it ran. One done condition: in `check-25-steering-conduct`, a call held by a hook net and otherwise under the budget is not charged, a call with no matching hook record is charged as before, and a call whose remainder after the hold still exceeds the budget is charged.
+
+Defect (read on `2b7522bff`): check A (`core/scripts/validate-steering-budget.sh:1245-1299`, budget 120 s plus 30 s grace) charges the whole gap of a foreground call. A PreToolUse hook that waits out its own safety net holds the call before it runs: `ai-dlc-recover-gate.sh` (`R_NET=300`, `:497`, loop `:513`) and `ai-dlc-advisor-gate.sh` (`_netcap=300`, `:707`). The gap then includes up to 300 s the session never spent, and the call is charged.
+
+Evidence (graph, read-only): s326 lead transcript `e0e421e9-9f94-44c1-b35e-5258225dee47.jsonl`, 7 check A failures of 301-315 s. Rows 2-7 are the recover gate's net after a compaction. The one row the filing could not explain, at 02:45:06Z, is the advisor gate's own net (`ai-dlc-advisor-gate.sh:707`): its hook record at 02:50:06.893Z carries 301660 ms and a toolUseID naming the call's background sibling, not the charged call. The held time is real: s326 shows 4 net expiries, about 20 minutes, and the gates typically paid the full net. The 4 holds account for the 7 rows because every foreground call of a held message was charged: on `e0e421e9` check A's own line reads `(7 call(s) discounted, 1205.8s held)`, base `FAIL (A -- STARVATION): 7`, fixed `PASS (A)`.
+
+Work list:
+
+1. Check A reads `attachment` records with `type:"hook_success"`, `hookEvent:"PreToolUse"`, stderr matching `did not land within the [0-9]+s safety net` and a numeric `durationMs`; it maps the hook's `toolUseID` to its assistant `message.id` and subtracts the hook's `durationMs` from the charged gap of every foreground call in that message. Several net records in one message subtract the MAX, never the sum. Where an AskUserQuestion sibling rule applies, the discount starts at the later of the hold's end and the answer. No matching record: charged as today.
+2. The discount is reported on the existing `exempt from check A` line, with the number of discounted calls and the total held seconds; no new line.
+3. Rule 29's body gains the exception as its own paragraph, and the script header states it.
+4. Fixture arms in `check-25-steering-conduct`: `hook-net`, `hook-net-bgsib`, `hook-net-none`, `hook-net-excess`, `hook-net-two`, `hook-net-ask`.
+
+The gate nets stay at 300 s: lowering them below the budget stands the gates down on the long messages BL-630 measured. The cost the nets put on a session is real and is not addressed here; it is reported to the lead as a candidate filing on the gate side.
+
+**LANDED (v0.1343.0).** (batch 285, release STEER.) Items 1-4 are delivered: check A subtracts a gate hook's recorded safety-net hold from the calls of the message it held, and reports the discount on its `exempt from check A` line. Provenance: PC-S326-STEERING-A-RECOVERY-GATE-NET.
+
+Failure caught: graph's s326 lead was charged 7 check A failures, each a call a gate hook had held for its full 300 s net, one of them by the advisor gate's net through a background sibling.
+
+Result: not an efficiency entry; no outcome line owed. A call held by a gate net is charged only for its remainder after the hold; a call with no matching hook record is charged as before. Unit measurement, shipping code run once by hand with `--transcript` on each of the 12 graph transcripts carrying a net expiry: 57 check A rows (each 296-315 s; 2, 5, 6, 2, 7, 3, 8, 3, 11, 3, 7 and 0 per file) on the base read 0 on the fixed check, and s326's `e0e421e9` goes from 7 to 0. Fixture: `check-25-steering-conduct`, the six `hook-net` arms; counts base, fixed and a summing mutant: `hook-net` 2/0/0, `hook-net-bgsib` 1/0/0, `hook-net-none` 1/1/1, `hook-net-excess` 1/1/1, `hook-net-two` 1/1/0, so `hook-net-two` kills the sum. `hook-net-ask` (two held calls beside AskUserQuestions, one answered inside the hold and one past it) reads 0 fixed and 1 on a mutant that ignores the hold beside an answer (`Math.max(u.t, ans)`).
+
+Step: pipeline
+
+Related: BL-630 (the gate nets' 300 s). BL-1329 (same release, the recover gate's grant). BL-868: zero tests depend on load.
+
+Provenance: batch 285, release STEER, owner ai-dlc-37, lead ai-dlc-b4; contract reviewed by the contract adversary; id allocated by the lead.
+
+verify: sh bash core/fixtures/check-25-steering-conduct/run.sh >/dev/null 2>&1
+
+## BL-1329 — the recover and advisor gates keep a built-in advisor grant after the operator switches the lead to a non-Anthropic model, and refuse its calls until a consult that cannot clear them
+
+**DEFECT.** Filed 2026-12-12 (batch 285, release STEER), from the consumer's filing PC-S326-RECOVERY-GATE-STALE-GRANT-CELL (graph, S326). Owner: `core/hooks/ai-dlc-advisor-detect.sh` (`adv_fold`), its two readers `core/hooks/ai-dlc-recover-gate.sh` and `core/hooks/ai-dlc-advisor-gate.sh`.
+
+Goal: a lead switched to a model that cannot run the built-in advisor tool is treated as holding no built-in grant until the next grant line. One done condition: in `postcompact-rulebook-recovery`, a world whose granted lead switches to a non-Anthropic model has its Agent call denied naming `mcp__advisor__consult`, and a consult clears it; a world that is re-granted, or that switches only among Anthropic models, keeps the built-in grant.
+
+Defect (read on `2b7522bff`): the grant is a last-write-wins fold over `advisor_tool` attachments (`core/hooks/ai-dlc-advisor-detect.sh:35-41`), shared by the recover gate's scan (`ai-dlc-recover-gate.sh:429-439`) and the advisor gate's reduce (`ai-dlc-advisor-gate.sh:587`). A model switch writes no withdrawal line, so a grant taken under a Claude model survives a switch to a model that cannot run the server tool; both gates then demand the built-in advisor, and a consult does not clear them. The headers' "0 recorded instances" was false.
+
+Evidence (graph, read-only): lead transcript `822ff83c-d383-4b7d-9735-53386f50a4ef.jsonl`: grant at 13:33:23Z on claude-sonnet-5-5; operator `/model` to `qwen38flash` at 14:53:56Z, no withdrawal line; the lead held only `mcp__advisor__consult`; the gate refused Agent calls at 16:04:17, 16:05:30, 17:04:25, 17:08:24 and 17:08:31, plus Bash calls; a grant line at 17:11:36Z restored the grant. Measured by the contract adversary over the whole graph corpus (140 of 269 transcripts carry `advisor_tool`): the void rule fires exactly once, in 822ff83c from 14:53:56Z to 17:11:36Z, with 0 built-in advisor attempts while voided; the models seen after a live grant are claude-sonnet-5-5, claude-opus-5-5, `<synthetic>`, qwen38flash (the only void) and amway/claude-sonnet-5-5. Negative control: `e0e421e9` has no void.
+
+Work list:
+
+1. `adv_model($l)` in `ai-dlc-advisor-detect.sh`: an assistant line whose `message.model` is a non-empty string, not `<synthetic>`, and matches none of `claude|opus|sonnet|haiku|fable` voids the grant until the next `advisor_tool` grant line. A later Anthropic-model line does not restore it; a switch among Anthropic models leaves it untouched. A consult never clears a lead whose grant is live.
+2. Both readers apply it before their existing test, `adv_attach` and the if/else unchanged.
+3. The detect, recover-gate and advisor-gate headers record the measured instance and the fail-open: an Anthropic model id matching none of the five words voids a real grant.
+4. Cells in `postcompact-rulebook-recovery` (`a_stalegrant` and its twins: re-granted, Anthropic-only switch, `<synthetic>`).
+
+**LANDED (v0.1343.0).** (batch 285, release STEER.) Items 1-4 are delivered: both gates void a built-in advisor grant when the lead's model is not an Anthropic one, until the next grant line. Provenance: PC-S326-RECOVERY-GATE-STALE-GRANT-CELL.
+
+Failure caught: graph's lead, switched from claude-sonnet-5-5 to qwen38flash, was refused five Agent calls between 16:04 and 17:08, and several Bash calls, by a gate demanding a built-in advisor tool the new model could not run.
+
+Result: not an efficiency entry; no outcome line owed. On graph's corpus the new rule voids the one stale grant on record and no other; a lead re-granted, or switched among Anthropic models, keeps its grant. Unit probes, run once by hand on the advisor gate itself: a voided world's consult goes from deny to allow; a granted world's built-in attempt is allowed and its consult denied on both base and fixed; a `<synthetic>` world's consult is denied on both. A widened `adv_attach` mutant, a mutant dropping the `<synthetic>` exclusion and an identity `adv_model` are each killed. On `822ff83c` the base fold moves only at 13:33:23Z (none to granted); the fixed fold adds 14:53:56Z (granted to voided) and 17:11:36Z (voided to granted). Fixture: `postcompact-rulebook-recovery`, the stale-grant cells, the only behavioural pin of the shared library.
+
+Step: pipeline
+
+Related: BL-1328 (same release). BL-868: zero tests depend on load.
+
+Provenance: batch 285, release STEER, owner ai-dlc-37, lead ai-dlc-b4; contract reviewed by the contract adversary; id allocated by the lead.
+
+verify: sh bash core/fixtures/postcompact-rulebook-recovery/run.sh >/dev/null 2>&1
+
+## BL-1334 — deploy-validate's discharge-row grammar and literal-correction rule have no program reading them
+
+**DEFECT.** Filed 2026-12-12 (batch 285, cluster DISCHARGE), from the consumer's filing PC-S326-DISCHARGE-ROW-VALIDATOR (graph, S326, `_bmad-output/ai-dlc-update/push-candidate-ledger.md:670`). Owner: `core/scripts/deploy-validate-run.sh`.
+
+Goal: a §4b discharge record that breaks `core/skills/ai-dlc/steps/deploy-validate.md`'s verdict grammar (`:601-610`) or its literal-correction rule (`:629-634`) is refused by a program before §5 presents the checkpoint. One done condition: on scratch copies of graph's S326 gate log as it stood at the checkpoint, with graph's escalation files and checkpoint, `deploy-validate-run.sh discharge 326 --checkpoint` reports rows=38 distinct=35 (40/35 on the archived log on graph main) and FAILs exactly: correction 867, 885, 886; waiver 845, 868, 872; delivered-cites-waiver 868 and 872 at checkpoint line 50; not-yet-due fires on none of the nine governing NOT-YET-DUE rows (853-861), each of which records its item-2 `CO-S326-` id; graph's pre-grammar S325 log reads SKIP.
+
+Defect: S326 passed §4b and the checkpoint with two GREEN rows whose clause "did not run as written" and was re-read `old -> new` by the lead (gate log 885, 886), with 40 rows read as 40 ACs where 35 distinct (story, AC) pairs exist, and with LR-S326-3's `delivered` clause citing WAIVED-BY-RULING rows (868, 872), which `:607` bars.
+
+Work list:
+
+1. `deploy-validate-run.sh discharge <N> [--checkpoint]`: one awk parse of the gate log; a row opens `discharge: <story> <AC> ` fenced or not; the latest row per (story, AC) governs; the verdict is the last token, or the last two for `WAIVED-BY-RULING <id>`. It prints `rows= distinct=`, one KEY line per AC and a tally; a log with no row in grammar prints SKIP and exits 0; a row-shaped line outside the grammar in a log with rows FAILs.
+2. Arms on governing rows: `verdict` (outside the closed set), `correction` (a GREEN `old -> new` that quotes no `FAIL literal` this gate log records), `waiver` (no `##`/`###` escalation entry headed `[<id>]` carrying a line that opens with `Operator authorization:` and names the AC as a whole token), and with `--checkpoint` `delivered-cites-waiver` (a `gate-log:<n>` cite inside a `delivered` clause (ending at the next descoped, deferred, phased, partial, operator-owned or undelivered label) of `### Locked-Requirement Coverage` naming a WAIVED-BY-RULING row; a missing checkpoint file FAILs).
+3. `pvc <N>` renders the tally into `### Deployment` from the same parse.
+4. `literals` excludes the state dir and `docs/reviews` from its `git grep`, so a story file quoting a literal no longer PASSes it; a `git grep` error exits 2, never FAIL literal.
+5. The usage text is derived from the header block, not a fixed line range.
+6. §4b and §5 prose name the subcommand and its exit; `core/fixtures/deploy-validate-smoke-classification` carries an offender and a near-miss per arm.
+7. With `--checkpoint` only, `not-yet-due`: a governing NOT-YET-DUE row FAILs unless a row of its (story, AC) carries a `CO-S<N>-` id (§4b item 2 records the CO id against the AC, `:571`, `:606`) or the row's AC slot is itself a CO id. A row recorded against the CO id (`:609`) keys (story, CO id), so latest-row-governs never lets it supersede the AC row. Plain `discharge <N>` (§4b) never fires it.
+
+**LANDED (v0.1343.0).** (batch 285, cluster DISCHARGE.) Items 1-7 are delivered. Provenance: PC-S326-DISCHARGE-ROW-VALIDATOR.
+
+Failure caught: graph's S326 discharge record and checkpoint, read by the shipping subcommand on scratch copies: rows=38 distinct=35 at checkpoint time (40/35 on main's archive); correction FAILs 867, 885, 886; waiver FAILs 845, 868, 872 (no `Operator authorization:` line opening with the field names AC10, AC5 or AC7 in the entry each row cites); delivered-cites-waiver FAILs 868 and 872 on checkpoint line 50 (LR-S326-3). not-yet-due: 0 FAILs; the nine governing NOT-YET-DUE rows 853-861 each name their `CO-S326-` id, and all nine are `##` entries in graph's carry-over backlog at dbe939707; with the CO-id exemption removed the arm fires on all nine, every one a false positive under `:606`.
+
+Not built (tip-adversary NOTEs the lead left out of scope): (a) the waiver arm matches the authorization line on the AC id only, never the story, so an authorization naming another story's AC5 clears this story's AC5; (b) the correction arm passes a GREEN `old -> new` row that quotes any `FAIL literal` the log records, not only the literal of its own predicate.
+
+Result: not an efficiency entry; no outcome line owed.
+
+Step: deploy-validate
+
+Provenance: batch 285, owner ai-dlc-59, lead ai-dlc-b4; id allocated by the lead.
+
+verify: manual
+

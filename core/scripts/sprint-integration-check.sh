@@ -17,7 +17,10 @@
 #                          matches test_*, *_test.*, *.test.* or *.spec.*) must be named in it; needs --base
 #     --suite <command>    run once after the merges with `bash -c`; a non-zero exit is a failure
 #     --suite-summary <p>  required with --suite: the short summary file written there (suite exit code, pass and fail
-#                          line counts, up to 40 failing lines), never the suite's log; the caller commits it
+#                          line counts, up to 40 failing lines), never the suite's log; the caller commits it. A
+#                          non-zero exit with no line matching the failing-line pattern adds one `unmatched:` line
+#                          naming the exit and the full log (kept in its temporary directory for that case only), so
+#                          a suite printing its failures in another vocabulary never reads as clean
 # OUTPUT  one line per finding, then `RESULT PASS examined ...` or `RESULT FAIL <n> examined ...` where examined
 #         names the counts of branches, story files, append-only logs, new test files and suites it looked at:
 #     ANCESTOR <b> | MERGED <b> | CONFLICT <b> <files> | NO-REF <b> | LOST-LINE <path> <line>
@@ -28,7 +31,7 @@
 sic_main() {
 set -uo pipefail
 
-base=""; suite=""; registry=""; onto=""; sumfile=""; ntests=0
+base=""; suite=""; registry=""; onto=""; sumfile=""; ntests=0; keeplog=0
 appends=(); stories=(); branches=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -117,13 +120,19 @@ if [ -n "$suite" ]; then
   # opened for writing refuses.
   grep -E '^(not ok |FAIL|FAILED)' "$slog" > "$tmp/failing"; grc=$?
   [ "$grc" -le 1 ] || exit 2
+  # The failing-line pattern is one vocabulary; a suite may print its failures in another. A non-zero exit with no
+  # matched line writes one `unmatched:` line saying so and naming the full log, which is then kept (outside the tree,
+  # never committed), so the summary never reads clean for a failed suite. The verdict is the exit code's either way.
   { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"
-    head -n 40 "$tmp/failing" | cut -c1-200 | sed 's/^/failing: /'; } > "$sumfile" || exit 2
+    head -n 40 "$tmp/failing" | cut -c1-200 | sed 's/^/failing: /'
+    if [ "$src" -ne 0 ] && [ "$nfail" -eq 0 ]; then
+      keeplog=1; echo "unmatched: the suite exited $src but no line matched the failing-line pattern ^(not ok |FAIL|FAILED); read the full suite log at $slog"
+    fi; } > "$sumfile" || exit 2
   echo "SUITE-SUMMARY $sumfile"
   [ "$src" -eq 0 ] || finding "SUITE-FAIL $src"
 fi
 
-rm -f "$tmp/base" "$tmp/head" "$tmp/suite.log" "$tmp/failing"; rmdir "$tmp" 2>/dev/null
+rm -f "$tmp/base" "$tmp/head" "$tmp/failing"; [ "$keeplog" = 1 ] || { rm -f "$tmp/suite.log"; rmdir "$tmp" 2>/dev/null; }
 ex="examined branches=${#branches[@]} story-files=${#stories[@]} logs=${#appends[@]} test-files=$ntests suites=$([ -n "$suite" ] && echo 1 || echo 0)"
 if [ "$nfind" -eq 0 ]; then echo "RESULT PASS $ex"; exit 0; fi
 echo "RESULT FAIL $nfind $ex"; exit 1

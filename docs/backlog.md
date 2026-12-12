@@ -3237,6 +3237,8 @@ NOT BUILT, numbered:
 
 BL-868: no added cell depends on load or timing. This entry's `Outcome measured:` line stays owed.
 
+**PARTIAL (v0.1343.0).** batch 285, cluster SMALLFIX, owner ai-dlc-59, lead ai-dlc-b4. NOT BUILT item 4 is built; the entry stays open, its `Outcome measured:` line still owed, and NOT BUILT items 1, 2, 3 and 5 are unchanged. Result: D4 defers only when the pin..gate-1-sha diff touches a path outside the story's sprint records, reusing the freeze's existing `fz_diff`/`fz_accepted` set (no second definition). A records-only gate-1 re-run past the pin no longer defers; a code commit still defers and its line names the re-pin: `PERSIST-DEFERRED: <idx> waiting for qa (gate-1 pass <K> reviewed <sha>, past the gate-2 pin <pin> with a change outside the sprint records: re-pin gate 2 at <sha>, gate-transition.sh <idx> 2 --pass <K2+1> -C <wt> --base <base> --sprint <N> --story-file <f>)`. `implementation.md`'s sentence is updated to match. Cells in `gate-transition`: PFD4 asserts the full line; PFD4R (new) re-runs gate 1 on a records-only commit past the pin with HEAD also carrying `app10.py`, so FREEZE-VOID names `app10.py` and no defer line is printed. Against the base script PFD4 and PFD4R fail; the mutant removing the records-only test is killed by PFD4R. Not exercised end to end: the no-defer path on to persist and the gate-3 start.
+
 verify: manual
 
 
@@ -3382,6 +3384,10 @@ Design for item 5c (batch 273, cluster Q3, session ai-dlc-2b; `docs/analysis/pip
 **PARTIAL (v0.1294.0).** E5, item 5b (the gate loop's escalation check). `core/scripts/validate-escalation-resolution.sh` sends every in-scope citation to `validate-steering-budget.sh` in one `--cite-batch` call, which parses the transcript corpus once, where it used to start one `--cite` per entry and parse the corpus each time; counted starts per run went from N bash plus N node to 1 plus 1, with every verdict and output line unchanged. `core/scripts/gate_run.py` builds a failing legacy check's one REMEDY line from every failing line of its output, so the lead sees every failing entry in one run. Baseline: in s324 the check ran 66 calls, about 4,300 s, 50 to 120 s per call, against 11 s per call in s323; the 2a gate loop took 7 arms attempts, each run naming one failing entry. Cause: not an engine change (`bd2935936..3adf6453e`, 0.1235.0 to 0.1281.0, has 0 commits on `validate-escalation-resolution.sh`, and its 1 commit on `validate-steering-budget.sh`, 821023247, changes only `isPausedExploreAllowed`, outside the `if (CITE) {` block; control: the same range has 2 commits on `validate-suppression-lifetime.sh`), but input growth (2 entries over about 1.7 GB in s323, 18 entries over about 2.2 GB in s324) multiplied by one corpus parse per entry. Waste per fix removed: N-1 corpus parses per call, and the re-runs that discovered the next failing entry.
 
 **PARTIAL (v0.1308.0).** batch 274, cluster O. Item 5a's open clause, that the carry still conflicts when the trunk appended to the same state-dir log after the sprint's squash, is recorded as unfounded and is not built: no graph sprint on record shows that world (read only on graph: s324 has no trunk commit between its squash and its retro, `git rev-list --count 53f4d670b..f81ff305d^` = 0; s323's trunk changed 8 files after its squash, none under `_bmad-output/`; s322's trunk changed one state-dir file, `s322/live-ops-observation.md`, which no sprint commit touched after the squash). The one recorded carry refusal, graph's `[S324-RETRO-OPEN-CARRY-CONFLICT]` escalation, was replayed on a scratch `file://` clone of graph with origin removed (trunk `53f4d670b`, sprint tip `7e25809cb`, PR head `49f12cccb` from the sprint-merge record, `git fetch` stubbed). On a clean tree, both graph's installed 0.1194.0 script and the current one carry all 33 commits and exit 0. With one tracked line of state-dir dirt, the 0.1194.0 script's two checkouts refuse, its pick runs on the sprint branch, `82c2c8111` picks empty, and it prints `CARRY: HARD_BLOCK conflict` (exit 3). The current script commits the dirt as one BOOKKEEPING commit and carries 34 commits (exit 0). So that refusal was the unguarded-checkout defect that 0.1294.0 removed, not an empty pick on a trunk-cut branch, and no skip-empty path is built. Which file was dirty at the s324 run cannot be recovered from graph's record. Also in this release: the two v0.1294.0 paragraphs' stale `Owed:` sentences are struck, because the `Outcome measured:` line above them exists; retro Step 1's script and step text now state what it writes (BL-1274 item 7).
+
+**PARTIAL (v0.1343.0).** batch 285, cluster SMALLFIX. Item 13's remaining half, a suite that exits non-zero with no line matching the failing-line grep, is delivered by BL-1332 in this release: the summary then carries an `unmatched:` line naming the exit and the kept full suite log, where it read `fail_lines: 0` with no `failing:` line. `gate-transition`'s SIC cells run the shipped script on that case and on its two near-misses. The entry stays open.
+
+Relation (batch 285): item 5b's one `--cite-batch` corpus parse, memoized for the whole call, is the origin of BL-1327. That entry streams the corpus and bounds the parse's memory, after node ran out of heap on graph's 12 GB transcript directory.
 
 Step: pipeline
 
@@ -3904,64 +3910,6 @@ Provenance: batch 277 close, lead ai-dlc-07; diagnosis by ai-dlc-27 (reserve); i
 
 verify: manual
 
-## BL-1305 — the retro finish writes the terminal snapshot in up to eight separate calls and names no phase while it runs
-
-**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-FINISH-SNAPSHOT-LOCK-SUBSHELL`. Owner: `core/scripts/retro-close.sh` (`cmd_finish`).
-
-Goal: `retro-close.sh finish` writes the terminal Pipeline Position in one snapshot-update.sh call, and a stalled finish names the phase it stalled in. One done condition: a snapshot carrying routing-record keys is finalized by one snapshot-update.sh start, and each phase prints a `FINISH:` line before it runs.
-
-Defect (read on `7ac61c2ff`): `cmd_finish` (`core/scripts/retro-close.sh:378-387`) makes one `snapshot-update.sh --set ... --set ...` call, then one `--key-delete` call per routing-record key the snapshot carries, up to seven: at runtime 1 `--set` call plus up to 7 `--key-delete` calls, 8 calls, each taking the snapshot lock and running the stamp validator. All 7 keys were present on the consumer at `c9ea0c40a^`.
-
-The filing's root cause, a child waiting on the parent's lock, is refuted. From the consumer lead's transcript (`686d3690-8276-4b59-bc90-7a659acfb4ae.jsonl`, each tool_use paired with its tool_result): snapshot-update.sh takes its lock in one place, the main-shell `mkdir` loop, and no subshell or validator re-enters it; the installed copy is cmp-identical to `core/`. The child with identical arguments is the `BEFORE="$(snapsum)"` command-substitution subshell, whose own child is `cksum`. A replay on a scratch copy of the consumer's snapshot at `c9ea0c40a^` ran all 8 calls to exit 0 with no LOCK TIMEOUT. The lead ran finish with `run_in_background: true`, as `retro.md` says, and the harness never ended it: the lead read the substitution subshell as a deadlock and killed it (`kill 66924`, then `kill 66901 45842`, the finish process), which orphaned in-flight writer 75435 still holding the lock. The only LOCK TIMEOUT on record is the lead's own manual call, queued behind that orphan. At the kill 3 of 8 calls had written. Each call was visible in `ps` for 20-47 s; that per-call cost is unexplained and was not timed.
-
-Work list:
-
-1. Fold the terminal write into one snapshot-update.sh call: the two `--set` ops, then a `--key-delete` op for each routing key present, in order.
-2. Print a `FINISH:` progress line before each phase (commentary, rotation, adjudication rotation, anchor backfill, terminal snapshot, push); the terminal-snapshot line says its identical-argument children are command substitutions, not a second writer, and must not be killed.
-3. OWED: the per-call cost of snapshot-update.sh on the consumer. Each call was visible in `ps` for 20-47 s on graph, cause unmeasured; with one call it is now the whole cost of the terminal write in finish. The lock wait is already bounded at 10 s (`AI_DLC_SNAPSHOT_LOCK_TENTHS`, default 100 tenths, then `LOCK TIMEOUT` and exit 3), so the cost is not a lock wait.
-
-The steering-budget half of the report is not built: finish ran backgrounded, and Check A skips backgrounded calls, so there was nothing for the budget to account for. `validate-steering-budget.sh` and `ai-dlc-foreground-budget.sh` are unchanged.
-
-Step: retro
-
-Related: BL-1303 (0.1333.0, finish's push decision).
-
-Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis by a read-only hand of the owner; id allocated by the lead.
-
-**PARTIAL (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1 and 2 are delivered; item 3 is owed and the entry stays open: one snapshot-update.sh call where there were up to eight, so one lock and one validator pass; six `FINISH: phase ...` lines. Result: in a hand-run world whose snapshot carries 3 routing keys, finish started snapshot-update.sh 4 times on the old script and once on the new one, every key dropped and the terminal line written on both; the mutant that restores one call per key started it 4 times. The filing's other direction, bounding each call, is not built: snapshot-update.sh already bounds its lock wait (`AI_DLC_SNAPSHOT_LOCK_TENTHS`, default 100 tenths, 10 s, then `LOCK TIMEOUT` and exit 3), and the per-call cost it would bound is item 3, owed. Fixture: `retro-branch-behind-main` part 5 arm (f) seeds two routing keys, one with a continuation line, and requires one `snapshot-update: 4 op(s) written` call and neither key in the committed snapshot.
-
-verify: manual
-
-## BL-1306 — the snapshot budget mover cannot move a date-only Recent Activity entry, so an over-budget write is refused with room it could have freed
-
-**DEFECT.** Filed 2026-12-11 (batch 284), from a consumer report, `PC-S325-INFLIGHT-ROW-BUDGET-REFUSED`. Owner: `core/scripts/snapshot-update.sh` (THE BUDGET MOVE).
-
-Goal: a snapshot write over the budget ceiling frees room from every Recent Activity entry the mover may move, date-only entries included, before it refuses. One done condition: a candidate whose Recent Activity holds only date-only entries moves the oldest of them and is written, with every pin kept.
-
-The report's "silently dropped" is wrong: `say_unwritten` (`core/hooks/ai-dlc-inflight-row.sh:269-281`) writes its text to stderr and exits 2, which a PostToolUse hook surfaces to the session.
-
-Cause (reproduced byte-exact by a read-only hand on the consumer's installed snapshot-update.sh, cmp-identical to `core/`): the 0.1289.0 budget mover was present and ran (`BM_RE` non-empty, the hook found) and moved 0 entries. Date-only stamps left its movable set empty: the three Recent Activity entries left carry `- 2026-12-06 ...` stamps, and the mover keyed only `- YYYY-MM-DDTHH:MM[:SS]Z` (`core/scripts/snapshot-update.sh:911` at `7ac61c2ff`); the one timed 2026-12-07 entry was already gone in the replayed state. The replay printed the ledger's exact refusal: 26501 bytes against 26364, 6625 tok. The two lines the lead moved by hand were date-only entries, not a pinned class.
-
-Not delivered by this entry: a second consumer refusal, on 2026-12-04 (against 26309), was cleared from Open Items and Locked Decisions, sections no mover reaches.
-
-Work list:
-
-1. The mover keys a Recent Activity entry whose first line is `- YYYY-MM-DD ` (the date, then a space) as `YYYY-MM-DDT00:00:00`; `- 2026-12-06: x` and `- 2026-12-06T21:44 x` (no Z) stay unmovable, and `- 2026-12-06 18:34Z x` keys at midnight.
-2. Equal keys move bottom-first, for every key: Recent Activity is newest-first because `--activity` inserts at the top.
-3. Every pin unchanged (a handoff-record line anywhere in the entry, `operator source:`, lines this call added, anything outside Recent Activity); an entry with neither stamp form stays unmovable.
-4. The program's header (THE BUDGET MOVE) and the budget-at-write comment name the date-only form, its midnight key, the bottom-first tie and the two grammar edges.
-5. A seeded arm in `core/fixtures/snapshot-update-stamps` cell BUDGET. `core/hooks/ai-dlc-inflight-row.sh` is not edited.
-
-Step: implementation
-
-Related: BL-1305 (same batch).
-
-Provenance: batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02; diagnosis by a read-only hand of the owner, contract reviewed by the contract adversary; id allocated by the lead.
-
-**PARTIAL (v0.1341.0).** Batch 284, cluster RETRO, owner ai-dlc-ea, lead ai-dlc-02. Items 1-5 are built; the entry stays open on the 2026-12-04 refusal, whose weight sat in Open Items and Locked Decisions where no mover reaches. `snapshot-update.sh`'s mover keys a `- YYYY-MM-DD ` entry at `T00:00:00` and breaks equal keys bottom-first (`K[x] <= K[b]`). Fixture: `snapshot-update-stamps` BUDGET, a world whose Recent Activity holds only date-only and unstamped entries, padded to about 27080 bytes. Result: one drive moves 2 entries, the older date-only entry and the bottom of two same-day entries; the newer date-only entry, the top same-day entry, a handoff-record entry, an `operator source:` entry and an unstamped entry, all older or unkeyed, stay. Against the unpatched program the same world is refused (rc 1, `REFUSED by the budget`, 6770 tok past 6600); against a strict `<` tie the top same-day entry moves instead. The grammar edges, by hand: of `- 2026-12-06:`, `- 2026-12-06T21:44 ` and `- 2026-12-06 18:34Z` only the last moved.
-
-verify: manual
-
 ## BL-1325 — the pregate re-runs the push hook's whole prefix, and its fixture section cannot see a change to a Python script
 
 **DEFECT (efficiency).** Filed 2026-12-11 (batch 284), by the lead ai-dlc-02, on an operator ruling given at batch 284: "skip now + file fix". Owner: `scripts/pregate-self-check.sh`.
@@ -4011,6 +3959,42 @@ Step: n/a
 Related: BL-1156 (stacked releases).
 
 Provenance: batch 284, lead ai-dlc-02. Measured on bundles A and B, recorded in the batch's rulings log. The id was allocated by the lead.
+
+verify: manual
+
+## BL-1336 — the recover and advisor gates hold a multi-call message for their full 300 s safety net, because the harness writes its lines only after the hooks return
+
+**DEFECT.** Filed 2026-12-12 (batch 285, release STEER), awaiting an operator ruling. Owners: `core/hooks/ai-dlc-recover-gate.sh`, `core/hooks/ai-dlc-advisor-gate.sh`.
+
+Goal: a gate call in a message with several tool_use blocks is decided as fast as a single-block one, and is never held for the full safety net. One done condition: on the s326 transcript the held calls are decided without waiting out the net, with the BL-630 case still enforced or the operator's ruling on it recorded here.
+
+Defect (read on `2b7522bff`): both PreToolUse gates wait for the incoming call's own tool_use_id to appear in `transcript_path` (`grep -cF`, 0.25 s ticks x8 then 1 s): `ai-dlc-recover-gate.sh` (`R_NET=300`, `:497`, wait loop `:513-520`, stand-down `:529-541`) and `ai-dlc-advisor-gate.sh` (`_netcap=300`, `:707`, loop `:723-732`, stand-down `:734-737`). From Claude Code 2.1.307 the harness writes a multi-tool_use assistant message's lines only after its PreToolUse hooks return, so the gate cannot see its own line, waits out the full net, then stands down silent and uncounted. The recover-gate header (`:190-193`, `:209-214`: "lines reached disk TOGETHER, at message end", measured on CC 2.1.295) predates this. Cost: graph's s326 lead (`e0e421e9`) took 4 holds, about 20 min of lead idle, plus 2 stand-downs per recovery (the second deletes the owed file).
+
+Evidence (graph, read-only). s326 holds, each 301.0-301.9 s:
+
+| time (Z) | gate | message | transcript lines |
+|---|---|---|---|
+| 02:45:06 | advisor | Bash (background) + Bash (foreground) after an advisor server_tool_use | 3223-3226 |
+| 03:14:39 | recover | Bash + ctx_search | 3938-3940 |
+| 08:06:01 | recover | advisor, then Bash + ctx_search | 13465-13468 |
+| 11:17:28 | recover | Bash + ctx_search | 18828-18831 |
+
+- Across the 12 graph transcripts carrying the 300 s notice: 26 held gate calls, 24 in messages with 2 or more tool_use blocks, 2 single-block (`dd2df1d7`, CC 2.1.312; `fb5560b7`, 2.1.332, unexplained). Control: 10 gate calls denied normally, all single-block, in 0.1-1 s (5 of them in s326).
+- Late write: in 7 of the 15 holds examined, a queue-operation record stamped minutes into the hold precedes the held message's first line (the s326 11:17:28Z hold: line 18827, a queue-operation at 11:21:32, before 18828; also `38d6a63b`, `dd2df1d7`, `d22c7889`).
+- Multi-block denies under CC 2.1.292-2.1.300 landed in 0.1-11.1 s; holds appear from 2.1.307; none were seen under 2.1.301-2.1.306.
+- Replay: the shipping advisor gate on `head -n 3226` of `e0e421e9` with `ADVISOR_GATE_NET=6` exits in 0 s; on `head -n 3222` it waits 8 s and prints the same "did not land" text. This refutes a grep, id or path defect.
+- Unexplained: the 2 single-block holds, and one multi-block deny after the change, in `6192971c` (CC 2.1.330, non-toolu id format).
+
+Options for the operator ruling:
+
+- (A) Shorten `R_NET` and `_netcap` to about 15-30 s (the longest observed landing is 11.1 s); the shorten-only knobs `RECOVER_GATE_NET` and `ADVISOR_GATE_NET` stay. Removes about 5 min of idle per hold. All 26 holds already ended silent and uncounted, so the enforcement outcome on them is unchanged. Cost: it reopens BL-630's case, the 131 s 19-call message (CC 2.1.295) whose late lines the 300 s net was sized to enforce.
+- (B) A state-dir pending marker, so a sibling hook starting while one waits releases both. Cost: a new mechanism; its false-positive set is measured before it ships (`CLAUDE.md`, "Before adding a check, measure its false-positive set").
+
+Step: pipeline
+
+Related: BL-1328 (check A now discounts these holds, so the idle is no longer charged to the lead, but it is still spent). BL-630 (the 300 s nets).
+
+Provenance: batch 285, release STEER. Diagnosis by a read-only hand over graph's transcripts, read-only.
 
 verify: manual
 

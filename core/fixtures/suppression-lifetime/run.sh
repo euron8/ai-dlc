@@ -482,6 +482,11 @@ ar_w5()  { dv "$1" wnone; [ "$DV_RC" = "1" ] && has "which names NO entry"; }
 ar_w6()  { dv "$1" wdec; [ "$DV_RC" = "1" ] && has "neither OVERRIDDEN nor SUPPRESSED"; }
 ar_w7()  { dv "$1" warch; w_quiet 1 && has "names an entry archived"; }
 ar_w8()  { dv "$1" wempty; [ "$DV_RC" = "1" ] && has "with NO waiver_id"; }
+# wesc: W1's timeline writes the id JSON-escaped (`\u2014`, no raw em dash in any row) and still resolves.
+ar_wesc() {
+  [ "$(grep -cF '\u2014' "$GM_W_OVR")" -eq 3 ] && ! grep -qF '—' "$GM_W_OVR" || return 1
+  dv "$1" wm_ovr; w_quiet 1
+}
 # ---- whose waiver is it (C1: the expiry arm; C2: the terminal arm for OVERRIDDEN) ----------------
 # Each arm keys on ITS OWN message: C1 on "past its lifetime", C2 on the terminal arm's line for the
 # one entry naming Check 32. The quiet arms carry a positive conjunct a silent copy cannot print.
@@ -635,7 +640,7 @@ ARCH_ARMS="arch_sup arch_over arch_mis arch_ovr"
 ARCHG_ARMS="arch_gx arch_bx arch_gi arch_gd"
 SL_ARMS="sl1 sl1b sl2 sl3 sl3b sl4 sl5 sl5e sl5s sl6 sl6b sl6c sl7 sl8a sl8b slf3 sl9 sl11 sl11b sl11c sl11d sl11e slq1 slq2 slq3 slq4 sl12 slvd sl10i sl10w slinf slinfx slw3"
 
-ARMS="s1 s2 s2m s3 s4 s4m s5 s6 s7 s8 s9 s9z s11 s12 s13a s13b s14 s15 s16 s17 s18 t18a t18b t18c t18d ident cand att17a att17b att17c att18 att19 att20 cwA_gates cwA_inf cwA_met cwA_agree cwA_root cwB_note cwB_inf cwB_gates c31 sen_A sen_B sen_C sen_D sen_E sen_F sr_Ag sr_Ai sr_Bg sr_Bi sr_Cg sr_Dg sr_Di sr_Eg sr_Ei sr_Fg w1 w1b w2 w3 w4 w5 w6 w7 w8 c1 c1b c1u c2ab c2ba c2a c2s c2x c2xi c2x18 c2xu c2xt c2u c2r c2m wsd $SL_ARMS $CLK_ARMS $ARCH_ARMS $ARCHG_ARMS $GL_ARMS $IL_ARMS"
+ARMS="s1 s2 s2m s3 s4 s4m s5 s6 s7 s8 s9 s9z s11 s12 s13a s13b s14 s15 s16 s17 s18 t18a t18b t18c t18d ident cand att17a att17b att17c att18 att19 att20 cwA_gates cwA_inf cwA_met cwA_agree cwA_root cwB_note cwB_inf cwB_gates c31 sen_A sen_B sen_C sen_D sen_E sen_F sr_Ag sr_Ai sr_Bg sr_Bi sr_Cg sr_Dg sr_Di sr_Eg sr_Ei sr_Fg w1 w1b w2 w3 w4 w5 w6 w7 w8 wesc c1 c1b c1u c2ab c2ba c2a c2s c2x c2xi c2x18 c2xu c2xt c2u c2r c2m wsd $SL_ARMS $CLK_ARMS $ARCH_ARMS $ARCHG_ARMS $GL_ARMS $IL_ARMS"
 
 reg() { printf -v "OK_$1" '%s' "$2"; printf -v "BAD_$1" '%s' "$3"; }
 reg s1 "a SUPPRESSED entry inside its lifetime does not fire (exit 0)" "in-force suppression FAILED — the arm has no green state and would wedge every gate"
@@ -707,6 +712,7 @@ reg w5 "W5: a FAIL_WAIVED whose waiver_id names no pending.md entry FIRES with i
 reg w6 "W6: a waiver_id resolving to a DECIDED_AUTONOMOUSLY entry FIRES" "W6: a waiver resolving to a non-waiving status did not fire"
 reg w7 "W7: a waiver_id resolving only in pending-archive.md is acquitted with a NOTE, not silently" "W7: the archived waiver was not acquitted with its NOTE"
 reg w8 "W8: a FAIL_WAIVED row with an empty waiver_id FIRES" "W8: an empty waiver_id did not fire"
+reg wesc "WESC: a waiver_id written JSON-escaped (\\u2014 for the header's em dash) decodes to the header's bytes and resolves, 1 waived row counted" "WESC: the escaped waiver_id did not resolve to its entry -- jstr() does not decode \\uXXXX, or the seed lost its escapes"
 reg c1 "C1: an expired SUPPRESSED entry of 32 does not re-fire when 32 is FAIL_WAIVED under ANOTHER entry's waiver" "C1: an unrelated waiver re-fired an expired suppression of the same check"
 reg c1b "C1: with that acquittal, a baselined EXPIRED:32 is reported as no longer reproducing" "C1: the stale EXPIRED baseline line was not reported, or the expiry still fired"
 reg c1u "C1: the acquittal holds for an id that resolves nowhere; section 6c still fails that id" "C1: an unresolvable other id re-fired the expiry, or 6c went quiet on it"

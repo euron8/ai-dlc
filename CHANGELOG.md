@@ -19,6 +19,58 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1343.0] - 2026-12-12
+
+### Gate adjudication finishes on a large planning tree, and a merge with no subjects record is refused instead of reported MERGED (BL-1330)
+
+- For a consumer whose sprint-review or planning tree holds more files than fit on one command line: `validate-gate-adjudication.sh --subjects` used to crash with "Argument list too long", and `--merge` printed MERGED while writing no merge-subjects record, so the lead had nothing to narrow its dispatch and re-ran every escalated check. Both now finish and write their records.
+- The derived-operands lister starts once per 128 KiB of paths and the outputs are joined; a small corpus is still one start. The `--carry-plan` run uses the same path.
+- A start the operating system refuses is reported as a named `DERIVATION-START` refusal, not a Python traceback.
+- `--merge` writes the merge-subjects record before the verdict. If it cannot, the merge refuses with `MERGE-SUBJECTS-UNWRITTEN` (exit 2), writes no verdict and prints no MERGED.
+
+### The suppression-lifetime check matches a waiver whose escalation heading carries an em dash or other non-ASCII text (BL-1331)
+
+- For a consumer whose escalation headings use an em dash: the gate-metrics row stores the waiver id JSON-escaped, and the check compared that escaped text with the heading, so a valid waiver failed with "names NO entry" at the next gate. The check now decodes the id (`\"`, `\\`, `\/`, `\uXXXX`, surrogate pairs included) before the comparison.
+- Escapes it cannot decode to text (control characters, a lone surrogate) are left as they are and still fail closed. The id comparison is byte-exact, so a heading that only looks alike (U+2500 for U+2014) no longer resolves a waiver under a UTF-8 locale.
+- The metrics producer is unchanged.
+
+### The implementation-close suite summary says so when a failed suite's failures match none of its patterns (BL-1332)
+
+- For a consumer whose test suite reports failures in its own words (for example `RAN, FLAGGED <name>`): a failed run used to produce a summary with `fail_lines: 0` and no failing line, and the full log was deleted, so the first fix dispatch saw an empty failure report. The summary now carries an `unmatched:` line naming the exit code and the path of the full suite log, which is kept for that case.
+- No consumer vocabulary is built in. `RESULT FAIL` and `SUITE-FAIL` are unchanged, and a passing suite or a failure with a matched line writes no new line.
+
+### A records-only gate-1 re-run no longer holds a story at persist, and the hold names the gate-2 re-pin (BL-1186)
+
+- For a consumer lead at the implementation gates: when gate 1 re-ran on a commit past the gate-2 pin that changes only the sprint's records, persist used to defer the story with a bare "waiting for qa". It now defers only when that range changes a path outside the sprint records, using the same records set the freeze check uses.
+- When it does defer, the line names the remedy: re-pin gate 2 at the reviewed sha, with the exact `gate-transition.sh <idx> 2 --pass ...` command. The implementation step text says the same.
+
+### artifact-path-migration fixture worlds can no longer be broken by a background git gc (BL-1333)
+
+- For anyone running the fixture suite under load (the consumer's pre-push included): two world builders carried no guard against a detached `git gc` or maintenance run, and one copy failed with `FIXTURE BROKEN` when objects were packed mid-copy. The guard is now set once on the seeded template, so every world inherits it.
+
+### Records
+
+- BL-1305 and BL-1306 are closed by operator ruling: the consumer's sprint 326 finish wrote its terminal snapshot in one call with exit 0, and the remaining snapshot-budget refusal concerned sections no mover reaches and is reported to the session, not dropped.
+- BL-1189 item 13's remaining half is delivered by BL-1332.
+
+### The steering-budget citation check answers on a transcript directory of any size, check A stops charging a call for a gate hook's safety-net hold, and a lead switched to a non-Anthropic model is no longer held to a built-in advisor grant it cannot use (BL-1327, BL-1328, BL-1329)
+
+- For a consumer with a large transcript directory: the citation reader behind `--cite` and `--cite-batch` read every transcript whole and held every record in memory, so node ran out of heap on graph's 269 top-level transcripts (about 2.5 GB; 12 GB with subdirectories) and every escalation citation read unverifiable. It now streams each transcript once and keeps one compact entry per citable record; on every corpus it could already read, its output is unchanged byte for byte. Consumer filing PC-S326-STEERING-CITE-OOM-TRANSCRIPT-DIR (BL-1327).
+- For a lead whose calls wait on the recover or advisor gate: steering-budget check A charged a foreground call for the up to 300 s a PreToolUse gate held it while waiting out its own safety net. Check A now reads the hook's recorded hold, subtracts the longest hold in that message from each foreground call in it, and reports the discount on its existing `exempt from check A` line. A call with no matching hook record is charged as before. On graph's 12 transcripts carrying a net expiry, 57 rows charged for a gate's hold now read 0. The gate nets themselves stay at 300 s. Consumer filing PC-S326-STEERING-A-RECOVERY-GATE-NET (BL-1328).
+- For an operator who switches the lead's model: a built-in advisor grant taken under a Claude model outlived a switch to a non-Anthropic model, and both gates kept demanding the built-in advisor and refusing Agent and Bash calls that a consult could not clear. An assistant line on a model matching none of claude, opus, sonnet, haiku or fable now voids the grant until the next grant line; switches among Anthropic models and `<synthetic>` lines leave it alone. Across graph's transcripts this voids the one stale grant on record and no other. Consumer filing PC-S326-RECOVERY-GATE-STALE-GRANT-CELL (BL-1329).
+
+### deploy-validate checks its own discharge record: a ruling rewrite recorded as GREEN, a waiver no operator authorized for that AC, and a waived row cited as delivered are refused before the checkpoint is presented (BL-1334)
+
+- Who it's for: a consumer lead running deploy-validate §4b and §5. The discharge rows' verdict grammar and the literal-correction rule had no program reading them, so a sprint could pass §4b with a lead's re-reading of a clause recorded as GREEN, count 40 rows as 40 ACs where 35 distinct ACs existed, and cite waived rows as delivered evidence in the checkpoint.
+- `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N>` reads the gate log's `discharge:` rows (inside code fences too), lets the latest row per story and AC govern, and prints the row count, the distinct AC count, one line per AC and a tally by verdict. It FAILs a verdict outside GREEN, FAIL, NOT-YET-DUE and `WAIVED-BY-RULING <id>`; a GREEN row carrying `old -> new` that quotes no literal the `literals` subcommand recorded as FAIL in the same log; and a `WAIVED-BY-RULING` row whose escalation entry carries no line opening with `Operator authorization:` that names that AC (AC1 never matches AC10; a prose line mentioning the field mid-line does not count).
+- On graph's S326 record (38 rows, 35 distinct ACs) it FAILs the three GREEN rows recorded `old -> new` without a FAIL literal (867, 885, 886), three waivers whose entries never authorize the AC (845, 868, 872), and the two waived rows the checkpoint cites as delivered (868, 872).
+- `--checkpoint` also reads `s<N>/production-validation-checkpoint.md` and FAILs a `delivered` clause under `### Locked-Requirement Coverage` that cites a waived row by `gate-log:<line>`; the clause ends at the next `descoped`, `deferred`, `phased`, `partial`, `operator-owned` or `undelivered` label. A missing checkpoint FAILs.
+- `--checkpoint` also FAILs a governing NOT-YET-DUE row whose AC has no row recording its re-deferral `CO-S<N>-` id: NOT-YET-DUE never clears an id. Plain `discharge <N>`, run during §4b, leaves NOT-YET-DUE rows alone. On S326 it fires on none of the nine NOT-YET-DUE rows (853-861): each records the carry-over id it was re-deferred to.
+- A gate log with no row in the grammar (written before it) prints SKIP and exits 0, so older sprints are not blocked. In a log that has rows, a row-shaped line outside the grammar FAILs.
+- `pvc <N>` adds the tally line to the checkpoint's `### Deployment` block from the same parse.
+- `literals` no longer counts a match inside the state directory or `docs/reviews`: a story file quoting the literal used to make every literal PASS in a consumer that commits its state directory. A `git grep` error now exits 2 instead of printing FAIL literal.
+- The usage text now prints the whole header, so the `pvc`, `route` and `discharge` lines are no longer cut off.
+
 ## [0.1342.0] - 2026-12-11
 
 ### A consumer can declare its own ids that look like a sprint (`s3`, `s93-2`, `adr-s162`), so the path validator, the migration and the path guard stop reading them as a second sprint (BL-1317)

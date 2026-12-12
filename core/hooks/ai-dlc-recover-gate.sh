@@ -129,7 +129,10 @@
 #
 # THE DETECTION IS THE ADVISOR GATE'S, loaded from the sibling library both gates source,
 # `ai-dlc-advisor-detect.sh` (BL-1136): an attempt is a `server_tool_use` named `advisor`, the
-# grant is the latest `advisor_tool` attachment, a latest `advisor_tool_result` whose
+# grant is the latest `advisor_tool` attachment, voided by a later assistant line whose
+# `message.model` is non-Anthropic (`adv_model`, applied before the attachment test; a model id that
+# is set, not `<synthetic>`, and matches none of claude|opus|sonnet|haiku|fable) until the next
+# grant line (BL-1329), a latest `advisor_tool_result` whose
 # `error_code` is `unavailable` means the harness withdrew the tool, a consult is a `tool_use`
 # named `mcp__advisor__consult`, and the lead HOLDS the consult when the latest
 # `deferred_tools_delta` naming it adds it, or none names it and a consult is on disk. A block is
@@ -148,13 +151,18 @@
 # `session_id` from the one recorded -> the file is stale; deleted, allowed. No readable
 # transcript -> allowed. A LEAD THAT HOLDS NEITHER ADVISOR IS NEVER HELD.
 #
-# THE BOUNDED ESCAPE, because one state is not covered by the grant line: a lead granted the
-# tool that then switches to a model without it, where the harness may write no withdrawal.
-# Measured on the reference consumer's 174 lead transcripts: 181 grant lines and 0 remove
-# lines; 6 transcripts change model, every one local -> Anthropic and none Anthropic -> local
-# after a live grant, so the wedge state has 0 recorded instances there -- which is a corpus
-# fact, not a guarantee (the advisor gate's header measured a remove line on a `--resume`
-# switch to a local model; a `/model` switch was not measured). So the stage refuses at most
+# THE STALE GRANT, and the bounded escape behind it: a lead granted the tool that then switches
+# to a model without it, where the harness writes no withdrawal. Recorded instance: the reference
+# consumer's lead 822ff83c (s326), granted on claude-sonnet-5-5 at 13:33:23Z, `/model` to
+# qwen38flash at 14:53:56Z with no withdrawal line; the lead held only `mcp__advisor__consult`
+# and this stage demanded the built-in tool, refusing Agent calls at 16:04:17, 16:05:30,
+# 17:04:25, 17:08:24 and 17:08:31 until the 17:11:36Z grant. `adv_model` now voids the grant on
+# that first qwen38flash line, so the consult clears. Over the whole consumer corpus (140 of 269
+# transcripts carry a grant) the void rule fires exactly there, with 0 built-in attempts while
+# voided; the models seen after a live grant are claude-sonnet-5-5, claude-opus-5-5,
+# `<synthetic>`, amway/claude-sonnet-5-5 and qwen38flash. FAIL-OPEN: an Anthropic model id that
+# matches none of the five words voids a real grant. A switch the void rule cannot see still
+# wedges, so the stage refuses at most
 # R_MAX_DENIES (3) MESSAGES per recovery and then stands down; each deny says so and names the
 # `RECOVERY-SKIP: advisor -- <why>` disclosure for a lead that holds no advisor tool. It counts
 # messages, not calls (BL-730, THE RACE below): every call of a refused message is refused, and
@@ -405,6 +413,8 @@ if [ ! -f "$MARKER" ] && [ -f "$OWED" ]; then
   _AI_DLC_DETECT="${BASH_SOURCE[0]:-$0}"; case "$_AI_DLC_DETECT" in */*) _AI_DLC_DETECT="${_AI_DLC_DETECT%/*}/ai-dlc-advisor-detect.sh" ;; *) _AI_DLC_DETECT=./ai-dlc-advisor-detect.sh ;; esac
   ADV_DETECT_JQ=""
   { [ -r "$_AI_DLC_DETECT" ] && . "$_AI_DLC_DETECT"; } 2>/dev/null
+  # A library older than this gate (no adv_model) is read as an unreadable one: same warning, same exit.
+  case "$ADV_DETECT_JQ" in *"def adv_model("*) ;; *) ADV_DETECT_JQ="" ;; esac
   [ -n "$ADV_DETECT_JQ" ] || { echo "WARN: ai-dlc-recover-gate: the advisor detection library is unreadable ($_AI_DLC_DETECT); touchpoint R is not enforced on this call" >&2; exit 0; }
   # One pass: grant (latest advisor_tool attachment), dig (see below), adv (line of the last advisor
   # attempt), res (U when the latest advisor result is `unavailable`), seen (the incoming call's own
@@ -429,7 +439,8 @@ if [ ! -f "$MARKER" ] && [ -f "$OWED" ]; then
       reduce (inputs | (fromjson? // empty) as $l | select(($l | type) == "object") | [input_line_number, $l]) as [$n, $l]
         ({grant: null, dig: 0, adv: 0, res: "-", seen: 0, mid: "-", roster: null, mcp: 0,
           dtry: 0, dids: {}, drng: [], dtot: 0, dnx: 1, dpath: ""};
-         if adv_attach($l) then adv_fold($l)
+         (if $l.type == "assistant" then adv_model($l) else . end)
+         | if adv_attach($l) then adv_fold($l)
          elif ($l.type == "system" and $l.subtype == "compact_boundary") then
            .dig = 0 | .dtry = 0 | .dids = {} | .drng = [] | .dtot = 0 | .dnx = 1 | .dpath = ""
          else

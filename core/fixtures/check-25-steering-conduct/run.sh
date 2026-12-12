@@ -702,6 +702,49 @@ w sib-g-sibling-written-first "$(sib sib-g)" "0/no" \
 w sib-h-unanswered-charged "$(sib sib-h)" "1/yes" \
   "an AskUserQuestion with no answer acquits nothing: its Bash sibling is charged in full"
 # ===========================================================================
+# A PreToolUse HOOK'S OWN SAFETY-NET HOLD (seed.sh, hook-net-*). Check A charges every foreground
+# call of the held call's message from start + the LONGEST hold in it, and prints the discount on
+# its `exempt from check A` line. One token per case: "<count>/<STARVATION?>|<discount clause>".
+#   hook-net         302s Bash + 306s sibling, hold 300.5s on the Bash      0, 2 calls, 300.5s
+#   hook-net-bgsib   hold on a BACKGROUND sibling, 305s Read charged         0, 1 call,  301.7s
+#   hook-net-none    301s Bash, a same-size hook record naming no net        1, 0 calls, 0.0s
+#   hook-net-excess  hold 300s, Bash 500s                                    1, 1 call,  300.0s
+#   hook-net-two     holds 300.1s and 300.9s, Bash 650s: MAX leaves 349.1s   1, 1 call,  300.9s
+#   hook-net-ask     two held Bash beside AskUserQuestions, answered inside   0, 2 calls, 600.0s
+#                    and past the 300s hold
+# bgsib is the arm a join keyed on the held call (not its message) fails, none the arm a join on
+# any PreToolUse hook_success fails, excess the arm an unbounded acquittal fails, two the arm a
+# SUM of holds fails (it leaves 49s), ask the arm max(start, answer) fails (hold ignored beside
+# an answer) and the arm start + hold fails (answer ignored beside a hold).
+echo
+echo "  -- hook safety-net holds --"
+hnet() { # hnet <case> -> "<count>/<yes|no>|<discount clause>"
+  local c o st=no d
+  o="$(sbv --transcript "$ROOT/$1/session.jsonl" 2>&1)"
+  case "$o" in
+    *"FAIL (A -- STARVATION): "*) st=yes; c="${o#*FAIL (A -- STARVATION): }"; c="${c%% *}" ;;
+    *"PASS  (D)"*) c=0 ;;
+    *) c=EMPTY ;;
+  esac
+  case "$o" in
+    *"charged only after the longest hold ("*) d="${o#*charged only after the longest hold (}"; d="${d%%s held)*}s held" ;;
+    *) d=NOLINE ;;
+  esac
+  printf '%s/%s|%s' "$c" "$st" "$d"
+}
+w hook-net "$(hnet hook-net)" "0/no|2 call(s) discounted, 300.5s held" \
+  "a Bash and its sibling held by a hook's own 300s safety net are charged only after the hold"
+w hook-net-bgsib "$(hnet hook-net-bgsib)" "0/no|1 call(s) discounted, 301.7s held" \
+  "a hold recorded on a BACKGROUND sibling discounts the foreground call sharing its message.id"
+w hook-net-none "$(hnet hook-net-none)" "1/yes|0 call(s) discounted, 0.0s held" \
+  "a PreToolUse hook record naming no safety net discounts nothing: the 301s Bash is charged in full"
+w hook-net-excess "$(hnet hook-net-excess)" "1/yes|1 call(s) discounted, 300.0s held" \
+  "a call blocking 200s past a 300s hold is still starvation"
+w hook-net-two "$(hnet hook-net-two)" "1/yes|1 call(s) discounted, 300.9s held" \
+  "two holds in one message discount their MAX, never their sum: 349.1s remain and are charged"
+w hook-net-ask "$(hnet hook-net-ask)" "0/no|2 call(s) discounted, 600.0s held" \
+  "beside an AskUserQuestion a held call is charged from max(start + hold, answer): the hold and the answer each decide one message"
+# ===========================================================================
 # SERVER-SIDE TOOLS. Two layers, and they cover each other on the advisor seed, which is why
 # a second seed exists. The READER must see a server_tool_use / *_tool_result pair at all; the
 # EXEMPT set then excuses `advisor` by name. Reverting the reader makes the advisor seed read 0

@@ -653,6 +653,10 @@ predicate names a different comparison time, record the change as
 `old -> new` under the literal-correction rule above ("Never a silent
 substitution").
 
+Append each `FAIL literal:` line that `literals` prints under `deferred_ac_discharge`; a GREEN row carrying `old -> new` quotes one of those literals.
+
+`bash scripts/ai-dlc/deploy-validate-run.sh discharge <N>` runs after the last discharge row is appended; a non-zero exit blocks §5.
+
 **Minimum mechanism (Rule 26(c)).** Failure caught: an AC deferred to
 "verify after deploy" that no step ever re-checks, so the sprint closes
 with an unverified acceptance criterion. False-positive cost: one
@@ -741,6 +745,8 @@ before proceeding to Sprint 2."]
 ```
 
 **The checkpoint is rendered from records.** `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` prints the checkpoint skeleton: the smoke fields from `smoke-record.txt`, the fix-forward enumeration and count after the sprint-PR squash, the escalation counts, and one Locked-Requirement Coverage line per LOCKED_REQUIREMENTS bullet. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
+
+The checkpoint is written to `_bmad-output/implementation-artifacts/s<N>/production-validation-checkpoint.md`, and `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N> --checkpoint` exits 0 before it is presented; it fails a governing `NOT-YET-DUE` row whose AC has no row recording its item-2 CO id.
 
 **Plain language in the checkpoint.** `SKILL.md` Rule 11(a)'s
 plain-language duty binds every line of this checkpoint: every id and

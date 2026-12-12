@@ -141,6 +141,65 @@ use_rec "$F" msg_01SibAlpha u-h1 "$T0"  q1 AskUserQuestion "$AUQ"
 use_rec "$F" msg_01SibAlpha u-h2 "$T0B" b1 Bash "$BASH_IN"
 res_rec "$F" u-h3 "$TSIB" b1 "ok"
 
+# --- hook-net-*: a PreToolUse hook held the call on its own safety net ----------
+# The producer's shape (graph lead transcripts): an `attachment` record of type `hook_success`,
+# hookEvent PreToolUse, whose stderr says the call's own line "did not land within the 300s
+# safety net", carrying the hook's toolUseID and durationMs. Every foreground call in the
+# message of that toolUseID is charged from start + the LONGEST such hold in the message.
+hook_rec() { # hook_rec <file> <uuid> <ts> <tool-id> <duration-ms> <stderr>
+  printf '%s\n' "{\"type\":\"attachment\",\"uuid\":\"$2\",\"timestamp\":\"$3\",\"isSidechain\":false,\"attachment\":{\"type\":\"hook_success\",\"hookName\":\"PreToolUse:Bash\",\"toolUseID\":\"$4\",\"hookEvent\":\"PreToolUse\",\"content\":\"\",\"stdout\":\"\",\"stderr\":\"$6\",\"exitCode\":0,\"command\":\"\$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-recover-gate.sh\",\"durationMs\":$5}}" >> "$1"
+}
+NET_ERR="ai-dlc-recover-gate: the incoming call's own transcript line did not land within the 300s safety net (/x/s.jsonl); its message may still hold the advisor attempt, so touchpoint R is not enforced on this call\\n"
+NET_ADV="ai-dlc-advisor-gate: the incoming call's own transcript line did not land within the 300s safety net (/x/s.jsonl); its message may still hold an advisor attempt, so the gate is silent\\n"
+TH0="2026-07-13T16:00:00.000Z"; TH0B="2026-07-13T16:00:00.200Z"
+# hook-net: a 302s Bash and a 306s ctx_search sibling, the hold (300.5s) on the Bash. Count 0.
+mkdir -p "$ROOT/hook-net"; F="$ROOT/hook-net/session.jsonl"; : > "$F"
+use_rec "$F" msg_01HookNet u-n1 "$TH0"  b1 Bash "$BASH_IN"
+use_rec "$F" msg_01HookNet u-n2 "$TH0B" c1 mcp__plugin_context-mode_context-mode__ctx_search '{"queries":["x"]}'
+hook_rec "$F" u-n3 "2026-07-13T16:05:00.700Z" b1 300500 "$NET_ERR"
+res_rec "$F" u-n4 "2026-07-13T16:05:02.000Z" b1 "ok"
+res_rec "$F" u-n5 "2026-07-13T16:05:06.200Z" c1 "ok"
+# hook-net-bgsib: the hold is on a BACKGROUND sibling; the charged Read (305s) shares its message. Count 0.
+mkdir -p "$ROOT/hook-net-bgsib"; F="$ROOT/hook-net-bgsib/session.jsonl"; : > "$F"
+use_rec "$F" msg_01HookBg u-g1 "$TH0"  bg1 Bash '{"command":"sleep 1","run_in_background":true}'
+use_rec "$F" msg_01HookBg u-g2 "$TH0B" r1 Read '{"file_path":"docs/plan.md"}'
+hook_rec "$F" u-g3 "2026-07-13T16:05:01.860Z" bg1 301660 "$NET_ADV"
+res_rec "$F" u-g4 "2026-07-13T16:05:02.000Z" bg1 "started"
+res_rec "$F" u-g5 "2026-07-13T16:05:05.200Z" r1 "ok"
+# hook-net-none: a 301s Bash beside a PreToolUse hook_success record of the same size whose stderr
+# names NO safety net -- every property of the hold record but the one that makes it one. Count 1.
+mkdir -p "$ROOT/hook-net-none"; F="$ROOT/hook-net-none/session.jsonl"; : > "$F"
+use_rec "$F" msg_01HookNone u-o1 "$TH0" b1 Bash "$BASH_IN"
+hook_rec "$F" u-o2 "2026-07-13T16:05:00.000Z" b1 300000 ""
+res_rec "$F" u-o3 "2026-07-13T16:05:01.000Z" b1 "ok"
+# hook-net-excess: held 300s, the Bash blocks 500s: 200s remain past the hold. Count 1.
+mkdir -p "$ROOT/hook-net-excess"; F="$ROOT/hook-net-excess/session.jsonl"; : > "$F"
+use_rec "$F" msg_01HookExc u-x1 "$TH0" b1 Bash "$BASH_IN"
+hook_rec "$F" u-x2 "2026-07-13T16:05:00.000Z" b1 300000 "$NET_ERR"
+res_rec "$F" u-x3 "2026-07-13T16:08:20.000Z" b1 "ok"
+# hook-net-two: BOTH gates held the same 650s Bash (300.1s and 300.9s). The MAX leaves 349.1s,
+# charged; a SUM would leave 49s and acquit it. Count 1.
+mkdir -p "$ROOT/hook-net-two"; F="$ROOT/hook-net-two/session.jsonl"; : > "$F"
+use_rec "$F" msg_01HookTwo u-w1 "$TH0" b1 Bash "$BASH_IN"
+hook_rec "$F" u-w2 "2026-07-13T16:05:00.100Z" b1 300100 "$NET_ERR"
+hook_rec "$F" u-w3 "2026-07-13T16:05:00.900Z" b1 300900 "$NET_ADV"
+res_rec "$F" u-w4 "2026-07-13T16:10:50.000Z" b1 "ok"
+# hook-net-ask: a held Bash beside an AskUserQuestion, charged from max(start + hold, answer),
+# in two messages. A: answered at +100s, inside the 300s hold; the Bash ends at +400s: 99.8s
+# from start + hold, 300s from the answer alone. B: answered at +500s, past the hold; the Bash
+# ends at +600s: 100s from the answer, 299.8s from start + hold alone. Count 0.
+mkdir -p "$ROOT/hook-net-ask"; F="$ROOT/hook-net-ask/session.jsonl"; : > "$F"
+use_rec "$F" msg_01HookAskA u-k1 "$TH0"  q1 AskUserQuestion "$AUQ"
+use_rec "$F" msg_01HookAskA u-k2 "$TH0B" b1 Bash "$BASH_IN"
+use_rec "$F" msg_01HookAskB u-k3 "$TH0"  q2 AskUserQuestion "$AUQ"
+use_rec "$F" msg_01HookAskB u-k4 "$TH0B" b2 Bash "$BASH_IN"
+res_rec "$F" u-k5 "2026-07-13T16:01:40.000Z" q1 "$ANS"
+hook_rec "$F" u-k6 "2026-07-13T16:05:00.200Z" b1 300000 "$NET_ERR"
+hook_rec "$F" u-k7 "2026-07-13T16:05:00.200Z" b2 300000 "$NET_ERR"
+res_rec "$F" u-k8 "2026-07-13T16:06:40.000Z" b1 "ok"
+res_rec "$F" u-k9 "2026-07-13T16:08:20.000Z" q2 "$ANS"
+res_rec "$F" u-k10 "2026-07-13T16:10:00.000Z" b2 "ok"
+
 # --- srv-*: SERVER-SIDE tools, in the shape the harness writes them -------------
 # A server tool is a `server_tool_use` block and a `<kind>_tool_result` block, BOTH in
 # ASSISTANT records sharing one message.id, never a user-record tool_result. Lifted from the

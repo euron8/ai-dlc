@@ -120,6 +120,10 @@ echo "artifact-path-migration:"
 # once and `cp -R`'d; seeding it nine times answered the same question nine times. The clone is a
 # whole git work tree, so each arm still mutates its own.
 TPL="$(bash "$HERE/seed.sh" "$GRAMMAR")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
+# No automatic gc or maintenance in any world: a detached one packing objects while a world is
+# copied removes directories from under `cp -R`. Set once here; `cp -R` carries `.git/config`.
+git -C "$TPL" config gc.auto 0 && git -C "$TPL" config maintenance.auto false \
+  || { echo "FIXTURE ERROR: could not disable gc on the template world" >&2; exit 2; }
 clone_world() {
   local d; d="$(mktemp -d "${TMPDIR:-/tmp}/apmig-cl-XXXXXX")" || return 1
   cp -R "$TPL/." "$d" || return 1
@@ -746,10 +750,7 @@ h16() { local h; h="$(shasum -a 256 < "$1")" || return 1; printf '%s' "${h:0:16}
 ab_base() { # -> the 300-move world, committed
   local d i=1000; d="$ABW/base"
   mkdir "$d" && cp -R "$TPL/." "$d" || return 1
-  # No automatic gc or maintenance: a detached one packing objects while the world is copied
-  # removes directories from under `cp -R`.
-  ( cd "$d" && git config gc.auto 0 && git config maintenance.auto false \
-      && git rm -rq _bmad-output docs && mkdir -p "$PA" \
+  ( cd "$d" && git rm -rq _bmad-output docs && mkdir -p "$PA" \
       && while [ "$i" -lt 1300 ]; do i=$((i + 1)); printf 'f%s\n' "$i" > "$PA/x$i-s$i.md" || exit 1; done \
       && git add -A && git commit -qm abort-base ) >/dev/null 2>&1
 }
@@ -763,8 +764,7 @@ ab_commit() { ( cd "$ABW/$1" && git add -A && git commit -qm "$1" ) >/dev/null 2
      && ln -s x1280-target.md "$ABW/verify/$PA/x1280-s1280.md" && ab_commit verify \
   && ab_world stage && : > "$ABW/stage/.git/index.lock" \
   && mkdir "$ABW/mkd" && cp -R "$TPL/." "$ABW/mkd" \
-  && ( cd "$ABW/mkd" && git config gc.auto 0 && git config maintenance.auto false \
-       && git rm -rq _bmad-output docs && mkdir -p "$PA/foo-s5" "$PA/foo" \
+  && ( cd "$ABW/mkd" && git rm -rq _bmad-output docs && mkdir -p "$PA/foo-s5" "$PA/foo" \
        && printf 'bar\n' > "$PA/foo-s5/bar.md" && printf 'five\n' > "$PA/foo/s5" \
        && git add -A && git commit -qm mkd ) >/dev/null 2>&1; } \
   || { echo "FIXTURE BROKEN: the abort-path worlds could not be built" >&2; exit 2; }
@@ -776,7 +776,7 @@ else
   bad "abort-mkd-order: ls-files order is '$_mkd_ls'; the mkd world cannot reach apply's exists branch"
 fi
 mkdir "$ABW/crlf" && cp -R "$TPL/." "$ABW/crlf" \
-  && ( cd "$ABW/crlf" && git config core.autocrlf false && git config gc.auto 0 && git config maintenance.auto false && git rm -rq _bmad-output docs && mkdir -p "$PA" \
+  && ( cd "$ABW/crlf" && git config core.autocrlf false && git rm -rq _bmad-output docs && mkdir -p "$PA" \
        && printf 'a\r\nb\r\n' > "$PA/crlf-s1500.md" && git add -A && git commit -qm crlf \
        && printf '* text=auto\n' > .gitattributes && git add .gitattributes && git commit -qm attr ) >/dev/null 2>&1 \
   || { echo "FIXTURE BROKEN: the CRLF world could not be built" >&2; exit 2; }
@@ -922,7 +922,6 @@ QN_CTAB="docs/retro/s3/notes"$'\t'"x.md"; QN_TNL="docs/retro/readme"$'\n'".md"
 quote_build() { # <dir> -> the quoted-name world, committed, at <dir>
   mkdir "$1" && cp -R "$TPL/." "$1" \
     && ( cd "$1" && git config core.quotePath true && git config core.autocrlf false \
-         && git config gc.auto 0 && git config maintenance.auto false \
          && git rm -rq _bmad-output docs && mkdir -p "$PA" \
          && printf 'cafe\n' > "$QN_CAFE" && printf 'bsl\n' > "$QN_BSL" && printf 'dq\n' > "$QN_DQ" \
          && printf 'tab\n' > "$QN_TAB" && printf 'nl\n' > "$QN_NL" \

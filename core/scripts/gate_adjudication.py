@@ -1297,6 +1297,39 @@ def _deriv_script():
 
 
 _OPS_MEMO = {}
+# The operand bytes one validate-artifact-derivations.sh start may carry: far under ARG_MAX (1 MiB on macOS,
+# 2 MiB on Linux, both shared with the environment), so a corpus of any size is chunked and a small one is one start.
+DERIV_ARGV_BYTES = 128 * 1024
+
+
+def _argv_chunks(paths):
+    chunk, size = [], 0
+    for p in paths:
+        n = len(os.fsencode(p)) + 1
+        if chunk and size + n > DERIV_ARGV_BYTES:
+            yield chunk
+            chunk, size = [], 0
+        chunk.append(p)
+        size += n
+    if chunk:
+        yield chunk
+
+
+def run_derivations(root, sc, lead, paths, fail):
+    """validate-artifact-derivations.sh <lead> over <paths>, one start per DERIV_ARGV_BYTES of operands; returns
+    (the first non-zero exit or 0, the starts' stdout joined). A start the OS refuses (E2BIG) is a named fail."""
+    rc, out = 0, []
+    for ch in _argv_chunks(paths):
+        try:
+            r = subprocess.run(["bash", sc] + list(lead) + ch, capture_output=True, text=True, cwd=root,
+                               env=dict(os.environ, AI_DLC_PROJECT_ROOT=root), stdin=subprocess.DEVNULL)
+        except OSError as exc:
+            fail(f"DERIVATION-START: validate-artifact-derivations.sh could not be started over {len(ch)} "
+                 f"file(s) ({exc}); the files the subjects' derivations name cannot be derived.")
+        out.append(r.stdout)
+        if r.returncode != 0 and rc == 0:
+            rc = r.returncode
+    return rc, "".join(out)
 
 
 def derived_operands(root, md_files, fail):
@@ -1316,12 +1349,11 @@ def _derived_operands(root, md_files, fail):
     if not sc:
         fail("CARRY-NO-DERIVATION-VALIDATOR: validate-artifact-derivations.sh is not beside this script, so "
              "the files a subject's `derived` blocks name cannot be hashed.")
-    r = subprocess.run(["bash", sc, "--list"] + sorted(md_files), capture_output=True, text=True, cwd=root,
-                       env=dict(os.environ, AI_DLC_PROJECT_ROOT=root), stdin=subprocess.DEVNULL)
-    if r.returncode != 0:
-        fail(f"CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited {r.returncode}; the "
+    lrc, lout = run_derivations(root, sc, ["--list"], sorted(md_files), fail)
+    if lrc != 0:
+        fail(f"CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited {lrc}; the "
              f"files the subjects' derivations name cannot be derived.")
-    for line in r.stdout.splitlines():
+    for line in lout.splitlines():
         m = re.match(r"^  (.*?):([0-9]+)  (.*)$", line)
         if not m:
             continue
@@ -1725,9 +1757,8 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
         mdset = subject_md_files(root, gt, cand, sprint, map_path, fail)
         ops = derived_operands(root, mdset, fail)
         md = sorted(mdset)
-        dr = subprocess.run(["bash", _deriv_script()] + md, capture_output=True, text=True, cwd=root,
-                            env=dict(os.environ, AI_DLC_PROJECT_ROOT=root), stdin=subprocess.DEVNULL) if md else None
-        if dr is not None and dr.returncode != 0:
+        drc = run_derivations(root, _deriv_script(), [], md, fail)[0] if md else 0
+        if drc != 0:
             plevel = "CARRY-DERIVATIONS-FAIL"
     if plevel:
         for c in cand:
@@ -1800,8 +1831,9 @@ def carried_envelope_ok(gd, state, nonce, gt, V_carried, E, schema_path, map_pat
 
 
 def write_merge_subjects(gd, state, nonce, gt, E, schema_path, map_path):
-    """<nonce>.merge-subjects.tsv: every declared check's combined hash at merge time. A merge with no arms
-    record to read the sprint from, or with no declared check, writes none."""
+    """<nonce>.merge-subjects.tsv: every declared check's combined hash at merge time, written BEFORE the verdict.
+    A merge with no arms record to read the sprint from, or with no declared check, writes none; any other
+    failure to derive or write it refuses the merge (MERGE-SUBJECTS-UNWRITTEN), so no verdict stands without it."""
     decl = [c for c in E if gt in CARRY_BY_GATE.get(c, {})]
     arms = load_arms(state, nonce)
     if gt == "implementation" or not decl or arms is None:
@@ -1812,14 +1844,10 @@ def write_merge_subjects(gd, state, nonce, gt, E, schema_path, map_path):
         return    # a re-merge after the verdict was removed: the first record stands, and a stale one only ever fails safe
 
     def fail(m):
-        sys.stderr.write(f"NOTE: no merge-subjects record written: {m}\n")
-        raise ValueError(m)
-    try:
-        ops = derived_operands(root, subject_md_files(root, gt, decl, arms.get("sprint"), map_path, fail), fail)
-        per = {c: check_subjects(root, gt, c, arms.get("sprint"), schema_path, map_path, ops, fail) for c in decl}
-        write_once(out, tsv_text(per), state, ACT_MERGE_SUBJECTS, fail, "MERGE-SUBJECTS-EXISTS")
-    except Exception as exc:    # the verdict is already written; this record is never a reason to fail the merge
-        sys.stderr.write(f"NOTE: no merge-subjects record written ({exc})\n")
+        refuse(f"--merge: MERGE-SUBJECTS-UNWRITTEN: {out} cannot be produced, so no verdict is written: {m}")
+    ops = derived_operands(root, subject_md_files(root, gt, decl, arms.get("sprint"), map_path, fail), fail)
+    per = {c: check_subjects(root, gt, c, arms.get("sprint"), schema_path, map_path, ops, fail) for c in decl}
+    write_once(out, tsv_text(per), state, ACT_MERGE_SUBJECTS, fail, "MERGE-SUBJECTS-EXISTS")
 
 
 def main():
@@ -2145,6 +2173,7 @@ def main():
         }
         if carry:
             merged["carried"] = {c: o for c, (o, _s) in sorted(carry.items(), key=lambda kv: (len(kv[0]), kv[0]))}
+        write_merge_subjects(gdm, stm, mnonce, gate_type, E, schema_path, map_path)
         try:
             fd = os.open(verdict_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except OSError as exc:
@@ -2161,7 +2190,6 @@ def main():
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
                 sys.stderr.write(f"NOTE: the program seal row for {verdict_path} was not appended\n")
             _seal_forget()
-        write_merge_subjects(gdm, stm, mnonce, gate_type, E, schema_path, map_path)
         print(f"VALIDATE-GATE-ADJUDICATION: MERGED ({verdict_path}, {pn} part(s), "
               f"{len(E)} escalated check(s) for {gate_type})")
         mode = "coverage"
