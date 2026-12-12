@@ -2278,7 +2278,47 @@ if [ "$CARRY_OK" -eq 1 ]; then
      && cvhas "ADJUDICATE 1 CARRY-EMPTY-SUBJECT" && cvhas "ADJUDICATE 29 CARRY-EMPTY-SUBJECT" && ! cvhas "CARRY 1 " && [ ! -e "$CG/$CP2.carry.tsv" ]; then
     ok "CARRY-empty-subject: with the prior's subjects and merge records both reading check 1 as EMPTY, the plan reads ADJUDICATE 1 and 29 CARRY-EMPTY-SUBJECT, none carried, no record written"
   else bad "CARRY-empty-subject: an empty subject over an empty prior did not read CARRY-EMPTY-SUBJECT (rc=$CVRC): $CVO"; fi
+  # DENY twin of CARRY-world (empty-subject world) (BL-1330): the same merge from the copy whose
+  # validate-artifact-derivations.sh --list exits 3 cannot derive its merge-subjects record, so it is refused before the
+  # verdict is written: no MERGED, no verdict, no record. run-log.md is the .md under the root that --list is asked about.
+  CPM="planning-$(cts -90 %Y%m%dT%H%M%SZ)"
+  c_arms "$CPM"; c_part "$CPM" - - $CE
+  cvf "$CXL" "$CMAP" --merge planning "$CG/$CPM.verdict.json" "$CG/$CPM.part-1of1.jsonl"
+  if [ "$CVRC" -eq 2 ] && cvhas "REFUSED: --merge: MERGE-SUBJECTS-UNWRITTEN" && cvhas "CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited 3" \
+     && ! cvhas "MERGED (" && [ ! -e "$CG/$CPM.verdict.json" ] && [ ! -e "$CG/$CPM.merge-subjects.tsv" ]; then
+    ok "CARRY-merge-no-record: a merge whose merge-subjects record cannot be derived is refused (rc 2, MERGE-SUBJECTS-UNWRITTEN naming CARRY-DERIVATION-LIST), no MERGED, no verdict"
+  else bad "CARRY-merge-no-record: a merge with no derivable merge-subjects record was not refused before its verdict (rc=$CVRC): $CVO"; fi
 fi
+
+# ARGV world (BL-1330): the planning root holds more .md paths than one argv can carry (1600 paths of ~770 bytes, over
+# the 1 MiB ARG_MAX by bytes alone, so the overflow does not depend on the environment's size). --subjects and --merge
+# ask validate-artifact-derivations.sh --list over them; one start over the whole list is E2BIG. The file that sorts
+# LAST carries a `derived` block naming fxout/b.md and the file that sorts FIRST one naming fxout/c.md, both outside
+# every root, so their rows in both records can only come from the first and final chunks' --list outputs, unioned.
+CP1="planning-$(cts -120 %Y%m%dT%H%M%SZ)"
+c_setw
+python3 - "$CW/fxsubj/s1" <<'PY' || { echo "FIXTURE ERROR: argv world" >&2; exit 2; }
+import os, sys
+base = sys.argv[1]
+d = os.path.join(base, "d" * 200, "e" * 200, "f" * 200)
+os.makedirs(d)
+for i in range(1600):
+    with open(os.path.join(d, "%04d-" % i + "g" * 140 + ".md"), "w") as fh:
+        fh.write("n%d\n" % i)
+with open(os.path.join(base, "zz-last.md"), "w") as fh:
+    fh.write("```derived\n$ cat fxout/b.md\noutside\n```\n")
+with open(os.path.join(base, "0first.md"), "w") as fh:
+    fh.write("```derived\n$ cat fxout/c.md\nfirst\n```\n")
+with open(os.path.join(base, "..", "..", "fxout", "c.md"), "w") as fh:
+    fh.write("first\n")
+PY
+c_prior "$CMAP" - - " (argv world)"
+CAN="$(awk -F'\t' '$1 == "1" && $2 ~ /^fxsubj\/s1\/d/' "$CG/$CP1.merge-subjects.tsv" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CARRY_OK" -eq 1 ] && [ "$CAN" -eq 1600 ] && grep -q "^1	fxout/b\.md	" "$CG/$CP1.subjects.tsv" \
+   && grep -q "^1	fxout/b\.md	" "$CG/$CP1.merge-subjects.tsv" && grep -q "^1	fxout/c\.md	" "$CG/$CP1.subjects.tsv" \
+   && grep -q "^1	fxout/c\.md	" "$CG/$CP1.merge-subjects.tsv"; then
+  ok "CARRY-argv: 1600 subject paths past ARG_MAX -- --subjects and --merge both write their records, check 1 hashes all 1600 files, and fxout/c.md and fxout/b.md (named only by the first and last files' derived blocks) are in both"
+else bad "CARRY-argv: the over-ARG_MAX world did not record every subject (merge ok $CARRY_OK, $CAN of 1600 rows): $CVO"; fi
 
 echo
 report_end gate-adjudication

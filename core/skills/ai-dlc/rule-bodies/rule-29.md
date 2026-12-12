@@ -30,6 +30,11 @@ name from Check A, wherever it occurs; confining the call to Rule 32's touchpoin
 A `Yield` is the harness's idle wait: it ends the moment anything arrives, an operator's
 queued message included, and `validate-steering-budget.sh` exempts it by name from Check A.
 
+**A hook's own safety-net hold is not charged.** When a PreToolUse gate holds a call on its
+own safety net waiting for that call's transcript line, `validate-steering-budget.sh` charges
+every foreground call of that message only for the time it blocks after the longest such
+hold. Time past the hold is charged as usual.
+
 **Bounded-join dispatch.** Spawn teammates with `run_in_background: true`, then
 JOIN them by arming a bounded, **backgrounded** wait-beat and ENDING YOUR TURN.
 The beat's exit re-invokes you -- the harness re-invokes a session when a

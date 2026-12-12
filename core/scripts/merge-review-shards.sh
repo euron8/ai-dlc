@@ -207,8 +207,12 @@
 #                                                  file, an index.lock, or a failed
 #                                                  commit (the consumer's commit hooks run; the index is restored). The
 #                                                  `next:` lines print and gate 3 does not start.
-#     PERSIST-DEFERRED: <idx> waiting for qa       also when the newest gate-1 plan's sha strictly descends from the
-#                                                  gate-2 plan's sha: QA re-runs at that sha first.
+#     PERSIST-DEFERRED: <idx> waiting for qa (gate-1 pass <K> reviewed <sha1>, past the gate-2 pin <pin> with a change
+#                       outside the sprint records: re-pin gate 2 at <sha1>, gate-transition.sh <idx> 2 --pass <K2+1> ...)
+#                                                  also when the newest gate-1 plan's sha strictly descends from the
+#                                                  gate-2 plan's sha and pin..<sha1> changes a path outside fz_accepted's
+#                                                  records (a records-only gate-1 re-run does not defer): QA re-runs at
+#                                                  that sha first, through the gate-2 re-pin the line names.
 #     PERSIST-REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)
 #                                                  after every reason above, committing or not: the frozen worktree's
 #                                                  HEAD is not the gate-2 plan's `sha:` and not a chain past it whose
@@ -1053,7 +1057,8 @@ EOF
 }
 # ps_freeze: mrs_persist_do's freeze over its values (ps_2p_ the newest gate-2 plan, ps_wt_ its worktree, ps_n_, ps_i_,
 # ng_1p_ the newest gate-1 plan when ng_nf_ is 1, ps_qr_ the QA record). 0 when the freeze holds. 1 after printing
-# PERSIST-DEFERRED: <idx> waiting for qa (the gate-1 plan's sha strictly descends from the gate-2 pin), or
+# PERSIST-DEFERRED: <idx> waiting for qa (...re-pin gate 2...) (the gate-1 plan's sha strictly descends from the gate-2
+# pin through a change outside fz_accepted's records), or
 # PERSIST-REFUSED: FREEZE-VOID: ... with PS_VOID=1 (HEAD is neither the pin nor a chain past it of fz_accepted paths and
 # the plan's story-file:, or the QA record's column-0 reviewed-sha: is not the pin; a record with none is not read).
 ps_freeze() {
@@ -1061,9 +1066,15 @@ ps_freeze() {
   ng3_get "$ps_2p_" story-file || NG3V=""; pf_sf_="$NG3V"
   pf_git_=(git --no-replace-objects -C "$ps_wt_")
   case "$pf_pin_" in '' | -*) pf_pin_="" ;; esac
+  # D4: a gate-1 pass past the pin defers only when pin..<its sha> changes a path outside the sprint's records
+  # (fz_diff with no story file: fz_accepted's set alone, so no 7-reads start); a records-only re-run does not.
   if [ -n "$pf_pin_" ] && [ "$ng_nf_" = 1 ] && ng3_get "$ng_1p_" sha && [ -n "$NG3V" ] && [ "$NG3V" != "$pf_pin_" ] \
-    && "${pf_git_[@]}" merge-base --is-ancestor "$pf_pin_" "$NG3V" > /dev/null 2>&1 < /dev/null; then
-    printf 'PERSIST-DEFERRED: %s waiting for qa\n' "$ps_i_"; return 1
+    && "${pf_git_[@]}" merge-base --is-ancestor "$pf_pin_" "$NG3V" > /dev/null 2>&1 < /dev/null \
+    && ! fz_diff "$ps_wt_" "$NG3V" "$pf_pin_" "$ps_n_" "" "$ps_i_"; then
+    pf_g1_="$NG3V"; ng3_get "$ps_2p_" base || NG3V=""
+    printf 'PERSIST-DEFERRED: %s waiting for qa (gate-1 pass %s reviewed %s, past the gate-2 pin %s with a change outside the sprint records: re-pin gate 2 at %s, gate-transition.sh %s 2 --pass %s -C %s --base %s --sprint %s --story-file %s)\n' \
+      "$ps_i_" "$ng_1k_" "$pf_g1_" "$pf_pin_" "$pf_g1_" "$ps_i_" "$((ps_2k_ + 1))" "$ps_wt_" "${NG3V:-<base>}" "$ps_n_" "${pf_sf_:-<story file>}"
+    return 1
   fi
   pf_h_=""; pf_p_=""; pf_o_=""; pf_why_=""
   if [ -n "$pf_pin_" ]; then

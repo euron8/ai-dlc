@@ -1198,6 +1198,8 @@ tline() {
     grantoff) printf '{"type":"attachment","attachment":{"type":"advisor_tool","available":false,"model":"m","toolChange":"remove"}}\n' ;;
     roster)   printf '{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__advisor__consult"],"removedNames":[]}}\n' ;;
     consult)  printf '{"type":"assistant","message":{"id":"m-con%s","content":[{"type":"tool_use","id":"t-con%s","name":"mcp__advisor__consult","input":{"question":"q"}}]}}\n' "$RANDOM" "$RANDOM" ;;
+    asst-*)   # an assistant text line on model ${1#asst-} (the harness writes message.model on each)
+              printf '{"type":"assistant","message":{"id":"m-asst%s","type":"message","role":"assistant","model":"%s","content":[{"type":"text","text":"t"}]},"isSidechain":false}\n' "$RANDOM" "${1#asst-}" ;;
     blobadv)  printf '{"type":"api-request-blob","hash":"h","sessionId":"sess-A","message":{"role":"user","content":[{"type":"server_tool_use","id":"s-adv","name":"advisor","input":{}}]}}\n' ;;
   esac
 }
@@ -1434,6 +1436,39 @@ a_grantcons() {
   grep -q 'call mcp__advisor__consult' <<<"${d#*|}" || { printf 'FAIL:the withdrawn-grant deny does not name mcp__advisor__consult\n'; return; }
   printf 'PASS\n'
 }
+# A13b. A STALE GRANT (BL-1329): granted on claude, then an in-session switch to a local model that
+#       writes no withdrawal line. The local-model assistant line voids the grant, so the lead holding
+#       the consult is held naming mcp__advisor__consult and a consult after the digest clears it and
+#       removes the owed file; a later claude line with no grant line keeps it voided.
+#       Twins, one property apart, each still naming the built-in tool: a grant
+#       line after the switch restores it; a claude -> claude switch leaves it; a `<synthetic>` line
+#       leaves it.
+a_stalegrant() {
+  _p="$(a_world "$1" grant asst-claude-sonnet-5-5 asst-qwen38flash roster boundary digest)"
+  [ -e "$_p/$OW" ] || { printf 'FAIL:SEED CANNOT EXPRESS THE CASE: the lead Reads did not arm the advisor stage\n'; return; }
+  d="$(acall "$1" "$_p" Agent "$_p/t.jsonl")"
+  allowed "$d" && { printf 'FAIL:a lead whose grant went stale on a local model was not held\n'; return; }
+  grep -q 'call mcp__advisor__consult' <<<"${d#*|}" || { printf 'FAIL:the stale-grant deny does not name mcp__advisor__consult\n'; return; }
+  _p="$(a_world "$1" grant asst-claude-sonnet-5-5 asst-qwen38flash roster boundary digest consult)"
+  d="$(acall "$1" "$_p" Agent "$_p/t.jsonl")"
+  allowed "$d" || { printf 'FAIL:a consult after the digest Read did not clear the stale-grant lead\n'; return; }
+  [ -e "$_p/$OW" ] && { printf 'FAIL:the consult cleared the stale-grant lead but left its file\n'; return; }
+  # A switch BACK to claude with no grant line does not restore the voided grant.
+  _p="$(a_world "$1" grant asst-claude asst-qwen38flash asst-claude-sonnet-5-5 roster boundary digest)"
+  d="$(acall "$1" "$_p" Agent "$_p/t.jsonl")"
+  allowed "$d" && { printf 'FAIL:a switch back to claude after the local model left the lead unheld\n'; return; }
+  grep -q 'call mcp__advisor__consult' <<<"${d#*|}" || { printf 'FAIL:a switch back to claude with no grant line restored the voided grant\n'; return; }
+  for _w in "grant asst-claude-sonnet-5-5 asst-qwen38flash grant roster boundary digest|a re-grant after the switch" \
+            "grant asst-claude-opus-5-5 asst-claude-sonnet-5-5 roster boundary digest|a claude -> claude switch" \
+            "grant asst-claude-sonnet-5-5 asst-<synthetic> roster boundary digest|a <synthetic> line"; do
+    # shellcheck disable=SC2086
+    _p="$(a_world "$1" ${_w%%|*})"
+    d="$(acall "$1" "$_p" Agent "$_p/t.jsonl")"
+    allowed "$d" && { printf 'FAIL:%s left the lead unheld\n' "${_w#*|}"; return; }
+    grep -q 'You hold the built-in advisor tool' <<<"${d#*|}" || { printf 'FAIL:%s voided the grant (deny does not name the built-in tool)\n' "${_w#*|}"; return; }
+  done
+  printf 'PASS\n'
+}
 # A14. An advisor attempt re-carried on an `api-request-blob` line clears nothing (BL-1137). The
 #      ALLOW twin is A2: the same attempt on an assistant line clears.
 a_blob() {
@@ -1540,7 +1575,7 @@ r_re="$(a_reclear "$HOOK")"
 if [ "$r_re" = PASS ]; then ok "R: a new recovery clears the advisor window the previous one left"
 else bad "R: a new recovery clears the advisor window the previous one left — ${r_re#FAIL:}"; fi
 
-APREDS="deny bashhold slice after before unavail nogrant mate nodigest bound session holder grantcons blob digcov nolib"
+APREDS="deny bashhold slice after before unavail nogrant mate nodigest bound session holder grantcons stalegrant blob digcov nolib"
 
 a_tpl "$GATE"
 for _n in $APREDS; do
@@ -1555,6 +1590,7 @@ for _n in $APREDS; do
     nogrant)  label="R: a lead holding neither advisor is never held" ;;
     holder)   label="R: a no-grant lead holding mcp__advisor__consult is held until a consult after the digest Read" ;;
     grantcons) label="R: a granted lead's consult does not clear it; a withdrawn grant with the consult held is held" ;;
+    stalegrant) label="R: a grant gone stale on a local model (no withdrawal line) is held on the consult and a consult clears it; a re-grant, a claude -> claude switch and a <synthetic> line keep the built-in demand" ;;
     blob)     label="R: an advisor attempt on an api-request-blob line clears nothing" ;;
     digcov)   label="R: only an EXECUTED digest Read covering the digest counts; C3 shape (denied whole + 1-130 of 220) is held naming offset 131, denied-only offset 1, a boundary resets coverage, chunks to the last line but one count, an advisor call in the digest Read's own message clears R" ;;
     nolib)    label="R: the detection library unreadable -> stderr WARN, silent, owed file kept" ;;

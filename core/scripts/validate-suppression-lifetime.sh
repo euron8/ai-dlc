@@ -126,9 +126,10 @@
 # every MESSAGE and every `--baseline` line, unchanged, so no baseline on disk moves. The waiver
 # join uses `wkey`, the FULL header stripped as above, because a 92-character prefix is not the
 # spelling the producer copies and two entries sharing a prefix would be one waiver. The join is
-# on BYTES: the metrics row is read by jstr(), which does not decode JSON escapes, so a producer
-# writing `—` for an em dash, or `\"` inside the id, yields an id that matches nothing and
-# fails closed as unresolvable.
+# on BYTES after jstr() decodes the row's JSON escapes (section 4): a producer writing `\u2014`
+# for an em dash, or `\"` inside the id, yields the header's own bytes and resolves. An id holding
+# a control-character escape or a lone surrogate stays undecoded, matches nothing and fails closed
+# as unresolvable.
 #
 # SUPERSESSION: A FRESH AUTHORIZATION STANDS AN EXPIRED ONE DOWN
 # The latest row is the PREVIOUS gate's, so for a check the current gate does not re-run it keeps
@@ -660,21 +661,61 @@ fi
 # against a live snapshot. Every field is read through jstr(), which tolerates whitespace
 # on both sides of the colon; no offset arithmetic on RSTART, because the prefix length
 # is exactly what varies.
+#
+# jstr() DECODES the value's JSON escapes, because the producer writes JSON: gate_run.py's json.dumps
+# keeps ensure_ascii, so an em dash in a waiver id is on disk as `\u2014`. `\"` `\\` `\/` become their
+# character and `\uXXXX` (a surrogate pair joined) becomes its UTF-8 bytes. A control character
+# (below U+0020, `\n` `\t` and the rest) and a lone surrogate stay as their escape text: no `## `
+# header can hold either, and the reader's own records are tab- and newline-delimited, so such an id
+# names no entry and fails closed with the unresolvable-waiver FAIL, which prints it. Every awk that
+# loads JSTR_AWK runs under LC_ALL=C, where `%c` of 0..255 is that one byte in every awk. The two
+# awk joins on the waiver key (sl_lookup, sl_superseder) run under LC_ALL=C too: in a UTF-8 locale
+# macOS awk compares strings by collation, which reads an em dash and U+2500 as EQUAL.
 JSTR_AWK='
+  function jhex(h,   i, n) {
+    n = 0
+    for (i = 1; i <= 4; i++) n = n * 16 + index("0123456789abcdef", tolower(substr(h, i, 1))) - 1
+    return n
+  }
+  function jutf8(n) {
+    if (n < 128) return sprintf("%c", n)
+    if (n < 2048) return sprintf("%c%c", 192 + int(n / 64), 128 + n % 64)
+    if (n < 65536) return sprintf("%c%c%c", 224 + int(n / 4096), 128 + int(n / 64) % 64, 128 + n % 64)
+    return sprintf("%c%c%c%c", 240 + int(n / 262144), 128 + int(n / 4096) % 64, 128 + int(n / 64) % 64, 128 + n % 64)
+  }
+  function junesc(s,   o, i, n, c, e, h, lo) {
+    o = ""; n = length(s); i = 1
+    while (i <= n) {
+      c = substr(s, i, 1)
+      if (c != "\\" || i == n) { o = o c; i++; continue }
+      e = substr(s, i + 1, 1)
+      if (e == "\"" || e == "\\" || e == "/") { o = o e; i += 2; continue }
+      h = substr(s, i + 2, 4)
+      if (e != "u" || h !~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { o = o c e; i += 2; continue }
+      c = jhex(h)
+      if (c >= 55296 && c < 56320 && substr(s, i + 6, 2) == "\\u" && substr(s, i + 8, 4) ~ /^[dD][c-fC-F][0-9A-Fa-f][0-9A-Fa-f]$/) {
+        lo = jhex(substr(s, i + 8, 4))
+        o = o jutf8(65536 + (c - 55296) * 1024 + (lo - 56320)); i += 12; continue
+      }
+      if (c < 32 || (c >= 55296 && c < 57344)) { o = o substr(s, i, 6); i += 6; continue }
+      o = o jutf8(c); i += 6
+    }
+    return o
+  }
   function jstr(line, key,   re, s) {
-    re = "\"" key "\"[[:space:]]*:[[:space:]]*\"[^\"]*\""
+    re = "\"" key "\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\""
     if (!match(line, re)) return ""
     s = substr(line, RSTART, RLENGTH)
     sub(/^"[^"]*"[[:space:]]*:[[:space:]]*"/, "", s)
     sub(/"$/, "", s)
-    return s
+    return junesc(s)
   }
 '
 
 # Distinct gate events, ascending. One gate emits many per-check rows sharing a `ts`.
 GATE_TS=""
 if [ -n "$GATE_METRICS" ] && [ -f "$GATE_METRICS" ]; then
-  GATE_TS="$(awk "$JSTR_AWK"'
+  GATE_TS="$(LC_ALL=C awk "$JSTR_AWK"'
     { t = jstr($0, "ts"); if (t != "") print t }
   ' "$GATE_METRICS" | sort -u)"
 fi
@@ -726,7 +767,7 @@ latest_verdict() {
   local cat="${2:-}"
   [ -n "$cat" ] || cat="core"
   [ -n "$GATE_METRICS" ] && [ -f "$GATE_METRICS" ] || { printf '%s\n' ""; return 0; }
-  awk -v want="$id" -v wantcat="$cat" "$JSTR_AWK"'
+  LC_ALL=C awk -v want="$id" -v wantcat="$cat" "$JSTR_AWK"'
     {
       c = jstr($0, "check")
       if (c != want) next
@@ -748,7 +789,7 @@ latest_verdict() {
 # applies, so the two can never disagree about which row a check's verdict is.
 waived_latest() {
   [ -n "$GATE_METRICS" ] && [ -f "$GATE_METRICS" ] || return 0
-  awk "$JSTR_AWK"'
+  LC_ALL=C awk "$JSTR_AWK"'
     {
       c = jstr($0, "check"); if (c == "") next
       g = jstr($0, "catalog"); if (g == "") g = "core"
@@ -771,7 +812,7 @@ sl_lookup() {
   local r
   LK_STATUS=""; LK_SUPPCAT=""; LK_SUPP=""; LK_SRC=""; LK_EXPIRES=""; LK_AUTHTS=""
   [ -n "$1" ] || return 1
-  r="$(K="$1" awk -F "$US" '$9 != "" && $9 == ENVIRON["K"] { print $2 FS $7 FS $3 FS $10 FS $4 FS $5; exit }' <<<"$SL_TABLE")"
+  r="$(K="$1" LC_ALL=C awk -F "$US" '$9 != "" && $9 == ENVIRON["K"] { print $2 FS $7 FS $3 FS $10 FS $4 FS $5; exit }' <<<"$SL_TABLE")"
   [ -n "$r" ] || return 1
   IFS="$US" read -r LK_STATUS LK_SUPPCAT LK_SUPP LK_SRC LK_EXPIRES LK_AUTHTS <<<"$r"
   return 0
@@ -788,7 +829,7 @@ gates_since() {
   local since="$1" id="$2" cat="${3:-}"
   [ -n "$cat" ] || cat="core"
   [ -n "$GATE_TS" ] || { printf '0\n'; return 0; }
-  awk -v s="$since" -v want="$id" -v wantcat="$cat" "$JSTR_AWK"'
+  LC_ALL=C awk -v s="$since" -v want="$id" -v wantcat="$cat" "$JSTR_AWK"'
     {
       t = jstr($0, "ts")
       if (t > s && !(t in allseen)) { allseen[t] = 1; na++ }
@@ -851,7 +892,7 @@ sl_superseder() {
   local cands x a h g="$2"
   SS_SHORT=""
   [ -n "$g" ] || g=core
-  cands="$(C="$1" G="$g" W="$3" T="$4" awk -F "$US" '
+  cands="$(C="$1" G="$g" W="$3" T="$4" LC_ALL=C awk -F "$US" '
     $10 "" == "P" && $11 "" == "" && $2 "" == "SUPPRESSED" && $9 "" != ENVIRON["W"] "" && $3 "" == ENVIRON["C"] "" \
       && ($7 == "" ? "core" : $7 "") == ENVIRON["G"] "" && $5 "" != ENVIRON["T"] "" { print $4 FS $5 FS $1 }
   ' <<<"$SL_TABLE")"

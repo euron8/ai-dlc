@@ -10,9 +10,22 @@
 # THE DEFINITIONS, each over one transcript line `$l` or one content block:
 #   adv_attach($l)   true for an attachment line either fold below reads.
 #   adv_fold($l)     folds such a line into `.grant` (the latest `advisor_tool` attachment:
-#                    true unless `available: false` or `toolChange: "remove"`) and `.roster`
+#                    true unless `available: false` or `toolChange: "remove"`; voided by adv_model
+#                    below until the next one) and `.roster`
 #                    (the latest `deferred_tools_delta` naming `mcp__advisor__consult`: true in
 #                    `addedNames`, false in `removedNames`).
+#   adv_model($l)    applied to every `type == "assistant"` line BEFORE the adv_attach test: a live
+#                    grant (`.grant == true`) is VOIDED (set false) by an assistant line whose
+#                    `message.model` is a non-empty string, not `<synthetic>`, and matching none of
+#                    `claude|opus|sonnet|haiku|fable` (case-insensitive): a non-Anthropic model cannot
+#                    run the built-in server tool, and a `/model` switch to one writes no withdrawal
+#                    line (BL-1329). Only the next `advisor_tool` grant line restores it; a later
+#                    Anthropic-model line does not, and changes among Anthropic models leave it alone.
+#                    FAIL-OPEN: an Anthropic model id matching none of those words voids a real grant,
+#                    so a granted lead holding the consult is then cleared by a consult. With the
+#                    grant voided, the advisor gate gates only a lead holding the consult.
+#                    Both gates treat a library without adv_model as unreadable: they warn on
+#                    stderr and stay silent.
 #   adv_blocks($l)   the content blocks a gate may CREDIT on that line: every block of a
 #                    `type == "assistant"` line except a `tool_result`, and only the `tool_result`
 #                    blocks of a `type == "user"` line. Every other line type yields none: an
@@ -39,6 +52,10 @@ def adv_fold($l):
     (if adv_names($l.attachment; "removedNames") then .roster = false else . end)
     | (if adv_names($l.attachment; "addedNames") then .roster = true else . end)
   end;
+def adv_model($l): ($l.message.model? // null) as $m
+  | if .grant == true and ($m | type) == "string" and $m != "" and $m != "<synthetic>"
+       and ($m | test("claude|opus|sonnet|haiku|fable"; "i") | not)
+    then .grant = false else . end;
 def adv_blocks($l): ($l.message.content? // []) | if type == "array" then .[] else empty end
   | select(type == "object")
   | if $l.type == "assistant" then select(.type != "tool_result")

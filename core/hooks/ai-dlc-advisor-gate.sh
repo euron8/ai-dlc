@@ -48,7 +48,9 @@
 #     "toolChange":"remove","byBase":true}` at line 47, BEFORE its Bash call's PreToolUse fired at 47
 #     lines; resuming on claude-opus-5-5 again wrote a new grant with `"abbreviated":true` at line 68.
 #     A switch between Anthropic models that both carry the tool (opus-5, sonnet-5, haiku-4-5 each
-#     granted fresh) writes no line at all, which is correct: nothing was withdrawn.
+#     granted fresh) writes no line at all, which is correct: nothing was withdrawn. An in-session
+#     `/model` switch to a local model also writes no line, so an assistant line on a non-Anthropic
+#     model voids the grant until the next grant line (`adv_model`, BL-1329).
 #   - The judged file is one the agent could write, so a write onto a transcript is denied
 #     (below) BEFORE and INDEPENDENT of the grant test -- deleting the grant line is the attack.
 #   - THE TESTS ABOVE ARE ONE SOURCE, `ai-dlc-advisor-detect.sh` (BL-1136): the grant, the roster,
@@ -566,11 +568,14 @@ WIN=$((10#$WIN))
 _AI_DLC_DETECT="${BASH_SOURCE[0]:-$0}"; case "$_AI_DLC_DETECT" in */*) _AI_DLC_DETECT="${_AI_DLC_DETECT%/*}/ai-dlc-advisor-detect.sh" ;; *) _AI_DLC_DETECT=./ai-dlc-advisor-detect.sh ;; esac
 ADV_DETECT_JQ=""
 { [ -r "$_AI_DLC_DETECT" ] && . "$_AI_DLC_DETECT"; } 2>/dev/null
+# A library older than this gate (no adv_model) is read as an unreadable one: same warning, same exit.
+case "$ADV_DETECT_JQ" in *"def adv_model("*) ;; *) ADV_DETECT_JQ="" ;; esac
 [ -n "$ADV_DETECT_JQ" ] || { say "WARN: the advisor detection library is unreadable ($_AI_DLC_DETECT); gate skipped"; exit 0; }
 
 # One pass over the judged transcript. Lines that are not JSON are skipped, never fatal. A content
 # block is credited only through `adv_blocks` (assistant blocks; `tool_result` on user lines).
-#   grant: the latest `advisor_tool` attachment (null = never granted)
+#   grant: the latest `advisor_tool` attachment (null = never granted), voided by a later assistant
+#          line on a non-Anthropic model (`adv_model`, BL-1329)
 #   adv:   line of the last advisor attempt;  res: U (`unavailable`) or R, the last result
 #   g:     tool_use id -> [line, path, kind] of every gated call; a call that did not ship is removed.
 #          The last gated action is the last one OF THE INCOMING CALL'S KIND.
@@ -584,6 +589,7 @@ jq -n -R -r --arg home "${HOME:-}" --arg proj "$PROJ" --arg role "$ROLE" --arg t
     ({grant: null, adv: 0, res: "-", g: {}, last: 0, seen: 0, order: [], madv: {}, cur: null,
       roster: null, mcp: 0, mmadv: {}};
      .last = $n
+     | (if $l.type == "assistant" then adv_model($l) else . end)
      | if adv_attach($l) then adv_fold($l)
      else
        (if $l.type == "assistant" then ((($l.message.id? // "") | tostring) | if . == "" then "L\($n)" else . end) else null end) as $mk

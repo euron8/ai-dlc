@@ -546,7 +546,8 @@ answers it with the freeze's re-pin and re-dispatch (the worktree gate-verificat
 pass, `gate-transition.sh <story> 2 --pass <K+1> <flags>`; never by re-running the same call, by running a `next:` line
 by hand, or by `merge-review-shards.sh --next-gate3 <N>` without `--transcript-dir`. A gate-3 remedy whose repair
 commits code or tests in the frozen worktree is answered the same way. `PERSIST-DEFERRED: <story> waiting for qa` also
-prints when the newest gate-1 pass sits at a sha past the gate-2 plan's: QA re-runs at that sha first.
+prints when the newest gate-1 pass sits at a sha past the gate-2 plan's with a change outside the sprint's records (a
+records-only gate-1 re-run does not defer): QA re-runs at that sha first, through the gate-2 re-pin the line names.
 
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file
