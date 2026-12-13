@@ -35,6 +35,7 @@
 #
 # usage:
 #   snapshot-update.sh [--snapshot <path>] <op> [<op> ...]
+#   snapshot-update.sh --help [<op>]   this header, or only <op>'s usage lines below; a refused op prints them too
 # ops, applied in order to one candidate. <section> is the heading text after `## ` (a prefix match
 # that must hit ONE heading). A "match" is a substring that must hit exactly ONE line.
 #   --activity <text>            insert `- <text>` as the newest line under Recent Activity
@@ -200,7 +201,25 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 SU_SELF_DIR="$AI_DLC_SELF_DIR"
 SU_ROOT="$AI_DLC_ROOT"
 
-refuse() { printf 'snapshot-update: REFUSED: %s\nsnapshot-update: nothing written.\n' "$1" >&2; exit 2; }
+# su_usage <op> -- that op's usage lines from the header above (its `#   <op> ` line(s) and their deeper-indented
+# continuations), the one source --help reads; prints nothing for a name no usage line carries.
+su_usage() {
+  LC_ALL=C awk -v op="$1" 'NR == 1 { next } /^set -u$/ { exit }
+    { if (on && substr($0, 1, 6) == "#     ") { print; next }
+      on = 0
+      if ($0 == "#   " op || index($0, "#   " op " ") == 1) { on = 1; print } }' "${BASH_SOURCE[0]}"
+}
+SU_PARSING=0
+# A refusal while the ops are parsed is a malformed op: it also prints that op's usage lines, so the
+# caller needs no separate --help call.
+refuse() {
+  printf 'snapshot-update: REFUSED: %s\n' "$1" >&2
+  if [ "$SU_PARSING" = 1 ]; then
+    _su_u="$(su_usage "${OPFLAG:-}")"
+    [ -z "$_su_u" ] || printf 'snapshot-update: usage of %s:\n%s\n' "$OPFLAG" "$_su_u" >&2
+  fi
+  printf 'snapshot-update: nothing written.\n' >&2; exit 2
+}
 
 # The status column's closed set, as the `tok == "<member>"` chain I110 extracts from this file and
 # compares with the owner (validate-artifact-budget.sh). Every machine writer routes through it.
@@ -297,7 +316,9 @@ nohash() { # a text-taking argument must not begin `#` (a column-0 `#` line can 
   local t="${1#"${1%%[![:space:]]*}"}"
   case "$t" in "#"*) refuse "$OPFLAG: the text begins with '#', which a reader can take for a section heading" ;; esac
 }
-need() { [ $# -ge "$1" ] || refuse "$OPFLAG needs $1 argument(s)"; }
+# need <n> "$@" -- the op and its arguments are <n> words; the count excludes need's own <n>.
+need() { local n="$1"; shift; [ $# -ge "$n" ] || refuse "$OPFLAG needs $((n - 1)) argument(s)"; }
+SU_PARSING=1
 while [ $# -gt 0 ]; do
   OPFLAG="$1"
   case "$1" in
@@ -351,12 +372,18 @@ while [ $# -gt 0 ]; do
                     GP_BR="$(git -C "$SU_ROOT" branch --show-current 2>/dev/null || true)"
                     if [ -n "$GP_BR" ]; then nl "$GP_BR"; rec set-in 'Pipeline Position' branch "$GP_BR"; fi
                     rec activity "${4%:??Z}Z gate $2 passed (nonce $3)"; NEEDSKEL=1; shift 5 ;;
-    -h|--help)      sed -n '/^set -u$/q;2,$p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    # `-h` is re-read as `--help`: a `--help)` arm of its own is the form I60's dispatch reader sees.
+    -h)             shift; set -- --help "$@"; continue ;;
+    --help)         [ -n "${2:-}" ] || { sed -n '/^set -u$/q;2,$p' "${BASH_SOURCE[0]}"; exit 0; }
+                    OPFLAG="--${2#--}"; _su_u="$(su_usage "$OPFLAG")"
+                    [ -n "$_su_u" ] || { SU_PARSING=0; refuse "--help: no op '$2'; the ops are: $(sed -n 's/^#   \(--[a-z-]*\).*/\1/p' "${BASH_SOURCE[0]}" | tr '\n' ' ')"; }
+                    printf '%s\n' "$_su_u"; exit 0 ;;
     # The op names come from this header's usage lines, so a lead that guessed a name (s322:
     # `--activity-add`) is shown every real one and does not spend a further call on --help.
     *)              refuse "unknown argument '$1'; the ops are: $(sed -n 's/^#   \(--[a-z-]*\).*/\1/p' "${BASH_SOURCE[0]}" | tr '\n' ' ')" ;;
   esac
 done
+SU_PARSING=0
 [ "$nops" -gt 0 ] || refuse "no op given; pass at least one op (see --help)"
 [ -n "$SNAP" ] || SNAP="${SU_ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md"
 if [ ! -f "$SNAP" ]; then

@@ -203,7 +203,8 @@ it writes. Both halves of Check 17's bug-fix arm and its fold architecture gate
 run at the end of section 4, right after the stamp and the architect dispatch
 and before any dev dispatch; every later implementation gate runs Check 17's
 implementation gate arm for the story. The other options are yours to frame within
-Rule 3's 2-4 per question.
+Rule 3's 2-4 per question; mark one option `(Recommended)`, and cite the defect
+report and the carry-over item by `path:line` in the question text.
 
 Do NOT ask if the variant is clear from the project state + input.
 
@@ -235,13 +236,16 @@ Before starting the pipeline, determine the correct branch strategy:
    - Announce: "Created branch `<branch-name>` for this work."
 
 3. **If on an existing `ai-dlc/*` branch:** This is likely a resumed
-   pipeline. Ask the user: "You're on branch `<name>`. Continue on
-   this branch, or create a new one?" If continuing, proceed. If new,
-   create as above.
+   pipeline. Ask the user: "You're on branch `<name>` (`.git/HEAD:1`).
+   Continue on this branch, or create a new one?" with the options
+   `Continue on <name> (Recommended)` and `Create a new branch`. If
+   continuing, proceed. If new, create as above.
 
 4. **If on any other branch:** The user is on a custom branch. Ask:
-   "You're on branch `<name>`. Use this branch for AI/DLC work, or
-   create a new branch?" Respect their choice.
+   "You're on branch `<name>` (`.git/HEAD:1`). Use this branch for
+   AI/DLC work, or create a new branch?" with the options
+   `Use <name> (Recommended)` and `Create a new ai-dlc/* branch`.
+   Respect their choice.
 
 5. **If git is not initialized:** Skip branching entirely. Do not
    initialize a git repo — that is the user's decision.
@@ -358,7 +362,7 @@ freeze live state.
 Before initializing the snapshot, and before any planning step loads, ask the
 operator ONE `AskUserQuestion` that puts the scope you resolved in front of
 them to confirm or correct.
-The scope question carries no `(Recommended)` option; its text states `UNBADGED: <reason>`.
+The scope question marks one option `(Recommended)` and cites its scope source by `path:line` (below); the operator still chooses.
 The 2-4 option constraint on every `AskUserQuestion` is stated in `SKILL.md`'s
 Rule 3 pause-point section and is not restated here.
 
@@ -421,26 +425,23 @@ the keep/strike answer is the citation.
   operator-owned in the confirmed scope. Do not file it or list it in
   `scope_deferred_items`.
 
-**Option labels carry no recommendation.** Do not append `(Recommended)`, or
-any equivalent, to an option. The skill asks for that token in three other
-places — a Rule 11(a) question whose options leave no operator-owned value in
-force, a checkpoint's `### Decisions for You` item (`deploy-validate.md` §5),
-and the adversarial STOP's adjudication when no locked requirement is
-touched (`_gate-procedures.md` step 2(c)) — and this pause point is none of
-them. Say in the question that its options carry no recommendation, and why.
-On the corpus where it was measured here, the operator took the option
-carrying it in 3 of 5 turns. A lead that has already
-misresolved the scope will label the misreading `(Recommended)`, and the
-badge does its most damage in exactly the case this pause point exists to
-catch. Present the options flat and let the operator choose.
+**One option carries the lead's recommendation, and the operator still chooses.**
+Mark exactly one option `(Recommended)` at the end of its label, as on every
+other question (`SKILL.md` Rule 11(a)); every other option states what it
+changes in the scope carried forward. Cite the scope source each premise
+rests on by `path:line` in the question text: the heading line of the
+operator's request entry in `_bmad-output/operator-requests-history.md`, and
+the line of each carve-out the question quotes. Nothing proceeds on the
+recommendation: the scope stands confirmed only on the operator's answer,
+which `scope_confirmed_cite` cites.
 
 **Search, derive and gloss before asking.** This question takes the three
 steps `SKILL.md` Rule 11(a) puts on every operator question: a value already
 answered in `operator-answers-history.md`, the requests history or the
 LOCKED block is applied with its citation; a value the tree or config can
-give is derived and offered for veto, UNBADGED when it is a config leaf, a
-money threshold or literal, an address, or an `LR-` or `D-<n>` value (a value no operator words fix); every check number, band or `LR-`,
-`D-<n>` id in the question carries a plain-language gloss. The veto question badges one option `(Recommended)` or ends its text with `UNBADGED: <reason>`.
+give is derived and offered for veto, and when it is a config leaf, a
+money threshold or literal, an address, or an `LR-` or `D-<n>` value (a value no operator words fix) the operator decides it; every check number, band or `LR-`,
+`D-<n>` id in the question carries a plain-language gloss. The veto question badges one option `(Recommended)` and cites the derivation by `path:line`.
 
 **No pause flag here.** Rule 3 tells you to `touch
 _bmad-output/pipeline-paused.flag` at a pause point; pause point (d) is one

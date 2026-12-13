@@ -534,10 +534,10 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 2. ADJUDICATE. Put this to the operator. Present the finding, the repair that caused it,
    whether that repair weakened something LOAD-BEARING (an AC, a predicate, a guard, a
    LOCKED_REQUIREMENTS entry -- test: after the edit, can the check still FAIL?), and your
-   recommended resolution KIND, badged `(Recommended)` on exactly one option -- UNLESS an
-   option touches a LOCKED_REQUIREMENTS entry. Then mark no option (Recommended) and write
-   `UNBADGED: <reason>` in the question text: state each option's effect on that entry,
-   including the value it leaves in force, and record recommended_option: none.
+   recommended resolution KIND, badged \`(Recommended)\` on exactly one option, an option that
+   touches a LOCKED_REQUIREMENTS entry included: state each option's effect on that entry,
+   including the value it leaves in force, badge the one you recommend, and record it as
+   recommended_option: <that option>. The operator decides.
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope. That is what
    diverged; doing it again is not a resolution. A resolution changes WHAT IS UNDER REVIEW:
      REVERT_REPAIR    put the artifact back to a state an earlier pass actually reviewed

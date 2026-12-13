@@ -937,15 +937,14 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       harness enforces it are in `SKILL.md`'s Rule 3 pause-point section)**.** Each option carries its resolution KIND, the
       concrete edit it authorizes, and what it costs. An option the lead has not worked out well
       enough to state that way is not an option yet — work it out or drop it.
-   c. **When no option touches a `LOCKED_REQUIREMENTS` entry: exactly one option marked
-      `(Recommended)`, with the one reason.** A menu with no recommendation hands the judgment
-      back and is a defect of the presentation, not a display of neutrality; the lead has read
-      the artifact and the operator has not.
-      When an option touches a `LOCKED_REQUIREMENTS` entry, no option is marked `(Recommended)` and the question text states `UNBADGED: <reason>`.
-      **When an option touches one** — the record's `locked_requirements_touched:` names an
-      entry — **mark NO option `(Recommended)`.** State each option's effect on that entry
-      instead, including the value it leaves in force (SKILL.md Rule 11(a)). The locked value is
-      the operator's, and a badge on it is the lead deciding it in the operator's name.
+   c. **Exactly one option marked `(Recommended)`, with the one reason.** A menu with no
+      recommendation hands the judgment back and is a defect of the presentation, not a display
+      of neutrality; the lead has read the artifact and the operator has not.
+      **When an option touches a `LOCKED_REQUIREMENTS` entry** — the record's
+      `locked_requirements_touched:` names an entry — **still mark one option
+      `(Recommended)`, and state each option's effect on that entry**, including the value it
+      leaves in force (SKILL.md Rule 11(a)). The locked value is an operator-owned value: the
+      operator decides it. Cite the pass artifact the decision arises from by `path:line`.
 
    Where a repair weakened something LOAD-BEARING — an AC, a predicate, a guard, a
    `LOCKED_REQUIREMENTS` entry; test: *after the edit, can the check still FAIL?* — say so in (a),
@@ -979,7 +978,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    locked_requirements_touched: <none | entries + the operator's authorization>   # absent reads as none
    operator_authorization: <ISO-8601 UTC ts of the operator's message> | "<verbatim quote of it, >=12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>"
    options_presented: <int, >=2>   # how many resolution options step 2(b) put to the operator
-   recommended_option: <the one you marked (Recommended), named so the operator's reply identifies it | none when locked_requirements_touched names an entry>
+   recommended_option: <the one you marked (Recommended), named so the operator's reply identifies it>
    archive: <dir>            # RESTART_CYCLE only
    ADVERSARIAL_RESOLUTION_END -->
    ```
@@ -1848,7 +1847,7 @@ the dedupe and the recurrence arithmetic (50,000-token / 20-turn
 delta). This gate check therefore **reads** the result; it does not
 compute one.
 
-Read `_bmad-output/.context-sensor-state`. It is a flat key=value
+The sidecar `_bmad-output/.context-sensor-state` is a flat key=value
 file:
 
 ```
@@ -1863,20 +1862,11 @@ effective_window=<int>
 window_source=<string>
 ```
 
-Reconcile the snapshot's Context Reminders fields to it with
-`snapshot-update.sh --set <key> <value> 'Context Reminders'`:
-
-- `context_reminders_sent` := `last_level`
-- `last_yellow_fire_tokens` / `last_yellow_fire_turns` := the
-  sidecar's `last_fire_tokens` / `last_fire_turn` when `last_level`
-  is `yellow`
-- `last_red_fire_tokens` / `last_red_fire_turns` := likewise when
-  `last_level` is `red`
-
-If the sidecar is absent, the sensor has not fired this pipeline (a
-fresh session, or context still below yellow). Leave the snapshot
-fields at `none` / `null`. Do **not** substitute an estimate: a guess
-beside an authoritative number is worse than silence.
+`gate-run.sh close` copies it into the Context Reminders fields in its
+one `snapshot-update.sh` call (`context_reminders_sent` := `last_level`,
+with `imminent` recorded as `red`; the yellow or red fire pair :=
+`last_fire_tokens` / `last_fire_turn`), and writes nothing when the
+sidecar is absent; do not copy the sidecar yourself.
 
 If `window_declared=0`, no context window is declared for the lead
 model's family and the sensor is assuming a 200,000-token ceiling,

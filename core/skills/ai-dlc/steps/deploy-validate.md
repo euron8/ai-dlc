@@ -390,19 +390,23 @@ the gate log.
    recorded operator disposition, never the lead's own reading of the
    failure, is the only thing that releases the checkpoint, and it
    releases the checkpoint without changing the verdict: the smoke
-   result is FAILED under every one of the three. The lead asks for the
+   result is FAILED under every one of the three. The disposition
+   question marks one of `approved-deferral`, `do-now` and `descope`
+   `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
+   The lead asks for the
    disposition by `AskUserQuestion` with a second question in the same
    call, asking the last sprint a deferral covers, whose options are exactly
    `Deferred through S<N>` to `Deferred through S<N+3>`, N the current
-   sprint, which the entry's header names as `S<N>`, and whose question text ends with
-   `UNBADGED: the deferral's lifetime is the operator's to set`; its
+   sprint, which the entry's header names as `S<N>`, one of them marked
+   `(Recommended)`, and whose question text cites the `HARD_BLOCK` entry by
+   `path:line`; the deferral's lifetime is the operator's to set. Its
    answer is used only when the first answer is `approved-deferral`. On
    an `approved-deferral` the lead writes
    `**Deferred through:** S<n> | <id>[, <id>...]` on the entry, in the
    same edit as its status, with n from that answer and each failing
    test id the deferral covers as the smoke output reports it, and the
    entry's first `Operator authorization:` line quotes both answers
-   whole, in question order, as its one quoted text,
+   whole, a ` (Recommended)` suffix included, in question order, as its one quoted text,
    `"<disposition answer> Deferred through S<n>"` (for example
    `"approved-deferral Deferred through S<n>"`). No other disposition writes the
    field.
@@ -741,7 +745,7 @@ See: _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 ### Decisions for You
 [One item per decision owed at this checkpoint, or "none":]
 - [The decision asked, one sentence; the escalation entry id it comes from, with a plain-language clause saying what it is, if any]
-  - [Option] (Recommended, unless unbadged under Rule 11(a)): [its effect and the value it leaves in force] — [the consequence of choosing it]
+  - [Option] (Recommended): [its effect and the value it leaves in force] — [the consequence of choosing it]
   - [Option]: [its effect and the value it leaves in force] — [the consequence of choosing it]
 
 ### For Your Information
@@ -751,6 +755,7 @@ See: _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 [If multi-sprint: "Sprint 1 of N complete. Awaiting your validation
 before proceeding to Sprint 2."]
 [If single sprint: "Sprint complete. Retro will run next."]
+Operator action: [the exact reply that validates the sprint, or the fixes to name first, and an answer to each item under Decisions for You]
 ```
 
 **The checkpoint is rendered from records.** `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` prints the checkpoint skeleton: the smoke fields from `smoke-record.txt`, the fix-forward enumeration and count after the sprint-PR squash, the escalation counts, and one Locked-Requirement Coverage line per LOCKED_REQUIREMENTS bullet. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
@@ -881,6 +886,10 @@ carry-over backlog the deferral parks. A deferral that parks no `CO-` item
 is scoped to the sprint its header names, `S<N>`, and writes
 `**Deferred through:** S<N>` with no ids. `steps/carry-over-evaluation.md`
 §4 asks the operator again about each parked item once its sprint has passed.
+
+**Disposition asks known at the same point go in one `AskUserQuestion` call.** Before the first disposition ask of section 3 item 6 or §4b, run `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` and mark its Locked-Requirement Coverage lines by the rules above, so every locked requirement that owes a `HARD_BLOCK` disposition is known together with the smoke and deferred-AC dispositions. Put every disposition known at that point, and any live-mutation authorization known at the same point, in one `AskUserQuestion` call of up to 4 questions, and use a further call only for what does not fit. These are pre-checkpoint asks: the rule that checkpoint items are not each put by `AskUserQuestion` (Decisions for the operator, below) does not reach them. An ask known earlier is never held back to batch it (`rule-bodies/rule-11.md`, dispatch, then ask).
+
+**A question whose options do not change what happens next is not asked.** "No action needed — proceed?" is such a question: report the item under `### For Your Information` and proceed.
 
 **Decisions for the operator.** The checkpoint asks the operator for the
 validation in `### Next Steps`, which stays its closing ask, and for the

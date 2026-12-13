@@ -14,7 +14,7 @@ Rule 12 Tier 2 do not reach it, because Tier 2 covers choices the lead
 can carry out itself.
 
 **Put the question to the operator with `AskUserQuestion`, the
-recommended option first unless the question is unbadged (below), and set
+recommended option first, and set
 NO pause flag for it.** The option
 constraint on every `AskUserQuestion` is stated in Rule 3's pause-point
 section and is not restated here.
@@ -22,14 +22,15 @@ section and is not restated here.
 **Every option states its concrete effect, INCLUDING the value it leaves
 in force** -- on the option itself, not only in the question: *"inherit
 the offramp leaves: swap skipped for balances <= 0.01 token0"*, not
-*"inherit and say so"*. **A question is UNBADGED -- options presented
-neutrally, none marked `(Recommended)` and none placed first as the
-pick -- when it decides a value the operator alone owns and no operator
+*"inherit and say so"*. **A question decides an OPERATOR-OWNED VALUE
+when it decides a value the operator alone owns and no operator
 words fix: its options set, relax, inherit or leave in force a config
 leaf, a threshold or literal on a money path, a byte-pin, an `LR-` or
-`LRC-` id, or a `D-<n>` operator decision in the spine.** Those values
-are the operator's to own, and a badge on one hands the
-operator's decision back to the lead under the operator's name. A question typed as prose at the end
+`LRC-` id, or a `D-<n>` operator decision in the spine.** It is asked
+like every other question, with one option marked `(Recommended)` and
+every option's effect, and the operator decides it: the lead never
+decides it, files it as a pending decision or proceeds on it in the
+operator's place. A question typed as prose at the end
 of a reply, followed by ending the turn, reads as narration: the
 operator sees a paragraph of recap, not a decision that is theirs to
 take, and the decision is never taken. The tool holds the turn open, so
@@ -46,7 +47,8 @@ the config or a read-only chain or API read can give -- an address, a
 band, a list of entries -- and put the derivation to the operator for
 veto instead of asking for the value; when the derived value is a config
 leaf, a money threshold or literal, an address, or an `LR-` or `D-<n>`
-value, that veto question goes out UNBADGED, as above. (3) Gloss every project-internal
+value, that veto question decides an operator-owned value, as above: the
+derived value is the `(Recommended)` option and the operator decides. (3) Gloss every project-internal
 term in the question text itself: a check number, a band, a gap or
 evaluation id, a `D-<n>`, `LR-` or `FR-` id gets a plain-language clause
 saying what it is, because the operator reads the question, not the
@@ -71,7 +73,7 @@ verbatim quote of a requirement bullet, a cited entry id, a disposition
 key, failing output -- keep it unchanged and put the plain-language
 clause beside it or after the quotation, never inside the quoted text. The plain-language gloss sits beside an item's id and never replaces it.
 
-**One shape for every operator decision, the sort before asking, and no re-ask of an attested act** -- stated in full under the four `#### Operator decisions` subsections that close this file; apply all four to every question you put to the operator.
+**One shape for every operator decision, the sort before asking, and no re-ask of an attested act** -- stated in full under the first four of the `#### Operator decisions` subsections that close this file; apply all four to every question you put to the operator. The last two say when a decision is filed and proceeded on instead of asked.
 
 **(b) In-flight interpretation preamble.** The first line of the
 agent's response to ANY user message that arrives during or after an
@@ -125,7 +127,7 @@ Decision/Question line carries the same marker; `ruling:` is the reply
 verbatim. This holds on a money path, a config leaf or a pinned span, PROVIDED the
 choice leaves every operator-owned value in force or sets it to the
 operator's verbatim value or that value exactly converted between units.
-Such a choice decides no value, so Rule 11(a)'s UNBADGED trigger does
+Such a choice decides no value, so Rule 11(a)'s operator-owned value class does
 not reach it. A choice that otherwise sets, relaxes or widens a value, a
 limit or an authority is settled by no source. (ii) **A design choice no
 source settles is decided on the lead's recommendation only when every
@@ -135,7 +137,7 @@ does is a Rule 11(a) ambiguity and is asked); it needs no fact only the
 operator holds (what they meant, intend or observed); none of its
 options sets, relaxes or widens a value, a limit or an authority, or
 keeps one in force that another option would change, where a value is
-any value Rule 11(a)'s UNBADGED trigger names (a config leaf, a
+any value in Rule 11(a)'s operator-owned value class (a config leaf, a
 threshold or literal on a money path, a byte-pin, an `LR-` or `LRC-` id,
 a `D-<n>` decision), an address, an enable flag, a cap, a ceiling, a
 timeout, a retry count or a rate, and an authority is who or what may
@@ -152,10 +154,10 @@ checkpoint. Record it as a Rule 12 Tier 2
 reason; it reaches the operator under
 `### For Your Information` at the checkpoint, not as a question. Any
 other design choice no source settles is asked with one option
-`(Recommended)`. (iii) **Only
-a value the operator alone owns and no operator words fix is asked
-UNBADGED, as Rule 11(a) says** -- a number, an address, a limit, an
-enable flag, a secret, wallet or security config. **The tree never
+`(Recommended)`. (iii) **A value the operator alone owns and no operator
+words fix is asked as an operator-owned value, as Rule 11(a) says** --
+a number, an address, a limit, an enable flag, a secret, wallet or
+security config: one option `(Recommended)`, and the operator decides. **The tree never
 settles a value**: a literal found in config, code or a staged artifact
 is a derivation to put for veto under Rule 11(a)'s item (2), not a
 source; and words a lead wrote into a `LOCKED_REQUIREMENTS` entry are no
@@ -175,6 +177,16 @@ row records it as `- expires: S<n>` (`optional_fields.expires`). `lookup`
 finds a row only while the current sprint is at most n, so a row with no
 `expires:` or an earlier one is not consulted and its question is asked.
 
+**A question the record shows answered before is decided from that answer
+or re-asked as a proposal.** Search `_bmad-output/operator-answers-history.md`
+for an earlier answer to the same decision, whatever header it was asked
+under. When that answer decides the question, apply it with its citation as
+(i) says. When it does not, re-ask the question carrying the proposal marker
+in its text, `Standing ruling proposal: match=<match>; class=<class>; expires=S<n>`,
+with `<class>` `pipeline-family` or `update-family`, so the operator's
+answer becomes a row. A question whose class is on this sort's Outside list
+is re-asked without the marker; it is never proposed.
+
 #### Operator decisions: one shape (Rule 11(a))
 
 **Every decision put to the operator has one shape, wherever it is
@@ -182,14 +194,18 @@ asked** -- an `AskUserQuestion`, a checkpoint's `### Decisions for You`
 item (`steps/deploy-validate.md` §5), a disposition at any step. It names
 the decision asked,
 gives every option with its effect and the consequence of choosing it,
-and marks exactly one option `(Recommended)`. A question that carries no
-badge -- an UNBADGED question (Rule 11(a)), or the sprint-scope confirmation
-(`steps/route-fresh-start.md` Step 6) --
-says so in its own text, with the reason,
-so the missing badge does not read as an omission.
-The statement is written `UNBADGED: <reason>` at the end of the question text, and `ai-dlc-ask-shape.sh` denies a question that carries neither a `(Recommended)` label ending nor `UNBADGED:`.
+and marks exactly one option `(Recommended)`, at the end of its label.
+That holds for an operator-owned value (Rule 11(a)) and for the
+sprint-scope confirmation (`steps/route-fresh-start.md` Step 6) too; the
+operator still decides them. `ai-dlc-ask-shape.sh` denies a question
+none of whose option labels ends in `(Recommended)`, and no statement in
+the question text clears that.
 Each premise the question states as fact carries one `path:line`
-evidence locator.
+evidence locator, in the question text or in an option's description:
+the record, artifact or command-output file that shows it, a live state
+included. A question that states no premise says so in its own text, with the reason,
+as `No premise: <reason>` at the end of the question text; the hook
+denies a question that carries neither a locator nor that statement.
 
 #### Operator decisions: an attested act is not raised again (Rule 11(a))
 
@@ -222,6 +238,16 @@ fold it into a later one, to suit the lanes.
 
 #### Operator decisions: proceed on the recommendation (Rule 11(a))
 
-**A decision whose work is cheap to redo may be put as a pending decision instead of a question.** Number it `DP-<sprint>-<n>`, file a Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, and `**Veto window:** open — DP-<sprint>-<n>`, dispatch the work under the `(Recommended)` option, then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) unless you veto`, followed only by the option lines. The Stop hook then does not raise the Rule 11(a) warning for that turn. The window stays open until you close it: read the operator's reply, clear the pause flag, record the answer, and set the window to `closed — DP-<sprint>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`. The window has no age limit and survives a resume; a resumed lead may re-ask an open decision with `AskUserQuestion`, and that answer closes it. A decision whose work is not cheap to redo is asked with `AskUserQuestion`.
+**A decision whose work is cheap to redo may be put as a pending decision instead of a question.** Number it `DP-<sprint>-<n>`, file a Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, and `**Veto window:** open — DP-<sprint>-<n>`, dispatch the work under the `(Recommended)` option, then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) unless you veto`, followed only by the option lines. The Stop hook then does not raise the Rule 11(a) warning for that turn. The window stays open until you close it: read the operator's reply, clear the pause flag, record the answer, and set the window to `closed — DP-<sprint>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`. The window has no age limit and survives a resume; a resumed lead may re-ask an open decision with `AskUserQuestion`, and that answer closes it. A decision whose work is not cheap to redo is asked with `AskUserQuestion`, or filed under the next subsection when it is reversible.
 
-Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), a value Rule 11(a)'s UNBADGED trigger names, a fact only the operator holds, a question marked UNBADGED, or a change that touches a live system, a money path, a locked requirement or sprint scope; those are asked with `AskUserQuestion`.
+Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), an operator-owned value (Rule 11(a)), a fact only the operator holds, or a change that touches a live system, a money path, a locked requirement or sprint scope; those are asked with `AskUserQuestion`.
+
+#### Operator decisions: proceed after 30 minutes on a reversible decision (Rule 11(a))
+
+**A reversible decision whose work is not cheap to redo is filed as a timed pending decision, and the lead proceeds on its recommendation after 30 minutes without an answer.** Reversible means a revert, a re-run or a later operator answer undoes it. It is never a merge, a money path, a delete or a live mutation; never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator, a locked requirement, sprint scope); never an operator-owned value (Rule 11(a)); and never a fact only the operator holds. Those are asked with `AskUserQuestion`.
+
+**File it exactly as route A files, plus its proceed time, and dispatch nothing under it yet.** Number it `DP-<sprint>-<n>`; file the Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, `**Veto window:** open — DP-<sprint>-<n>`, and `**Proceeds at:** <UTC ISO>`, the filing time plus 30 minutes. Arm one beat in the background (Rule 29) that sleeps until that time: `AI_DLC_WAIT_BEAT_SECS=1800 scripts/ai-dlc/wait-for-deliverable.sh _bmad-output/.dp/<DP-id>.closed`, never setting `AI_DLC_MAX_WAIT_BEATS`. Then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`, followed only by the option lines. The Stop hook accepts that block only while the entry carries `**Proceeds at:**` and the beat is in flight; a timed block with no live beat draws the Rule 11(a) warning.
+
+**When the beat returns with the window still open, proceed.** Dispatch the work under the `(Recommended)` option, record `**Proceeded:** <UTC ISO>` in the entry, and report it under `### For Your Information`. The operator reverses it by answering; apply that answer and close the window as route A does. An answer that arrives before the proceed time closes the window as route A does, and in the same turn write the closing time into `_bmad-output/.dp/<DP-id>.closed` (`mkdir -p _bmad-output/.dp && date -u +%Y-%m-%dT%H:%M:%SZ > _bmad-output/.dp/<DP-id>.closed`; the beat returns only on a non-empty file), so the beat returns at its next poll and its return is a no-op.
+
+**A resumed lead reads every open timed pending decision.** For each whose `**Proceeds at:**` has passed with the window still open, proceed on it as above. For each whose time is still ahead, arm the beat again with `AI_DLC_WAIT_BEAT_SECS` set to the seconds left.

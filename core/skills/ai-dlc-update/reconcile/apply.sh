@@ -277,7 +277,8 @@ ra_recorded() {
   [ -n "$3" ] && [ -f "$1" ] || return 1
   # The digest must stand alone: the characters either side of it are not hex, so a question
   # quoting `ab<digest>cd` (a longer hex string that merely contains it) does not match. The
-  # answer's first body line must EQUAL the label, so `<label> -- no wait` does not re-approve.
+  # answer's first body line must EQUAL the label, or the label with its ` (Recommended)` badge (the
+  # ask badges it), so `<label> -- no wait` does not re-approve.
   awk -v dg="$2" -v lb="$3" '
     function alone(s, d,   i, a, b) {
       i = index(s, d)
@@ -292,7 +293,7 @@ ra_recorded() {
     /^## / { inrec = ($0 ~ /^## [^ ]+ -- AskUserQuestion$/); q = 0; fence = 0; next }
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
     inrec && q && fence == 0 && $0 == "```text" { fence = 1; next }
-    inrec && q && fence == 1 { if ($0 == lb || (lb == "*" && $0 != "")) found = 1; fence = 2; next }
+    inrec && q && fence == 1 { if ($0 == lb || $0 == lb " (Recommended)" || (lb == "*" && $0 != "")) found = 1; fence = 2; next }
     END { exit !found }' "$1"
 }
 # ra_short_cited <answers-history> <digest> -> 0 when ONE record of ra_recorded's row shape (a header
@@ -642,7 +643,7 @@ if [ "$FINISH" = 0 ] && [ "$CLASSIFY_CHECK" = 0 ]; then
         _ra_un="${_ra#* unseen=}"; _ra_un="${_ra_un%% *}"
         _ra_lb="${_ra#* label=\"}"; _ra_lb="${_ra_lb%\"}"
         _ra_hist="$CONSUMER/_bmad-output/operator-answers-history.md"
-        _ra_q="Re-approve the reconcile report for this pull? Its region changed after approval (blockers resolved, or re-rendered), and it now renders ${_ra_un} finding row(s) the approval did not show (the unseen: lines). Region digest ${_ra_dg}."
+        _ra_q="Re-approve the reconcile report for this pull (${UNION_REPORT#"${CONSUMER}"/}:1)? Its region changed after approval (blockers resolved, or re-rendered), and it now renders ${_ra_un} finding row(s) the approval did not show (the unseen: lines). Region digest ${_ra_dg}."
         case "$_ra_un" in ''|*[!0-9]*) _ra_ok=bad ;; *) _ra_ok=ok ;; esac
         case "$_ra" in digest=*" unseen="*" label=\""*\") ;; *) _ra_ok=bad ;; esac
         if [ "$_ra_ok" = bad ]; then
@@ -671,8 +672,8 @@ if [ "$FINISH" = 0 ] && [ "$CLASSIFY_CHECK" = 0 ]; then
           {
             echo "apply: RE-APPROVAL OWED. Ask the operator with AskUserQuestion, exactly:"
             echo "  question: ${_ra_q}"
-            echo "  option label: ${_ra_lb}"
-            echo "  (any other options are yours to add; only an answer that is exactly that label re-approves)"
+            echo "  option label: ${_ra_lb} (Recommended)"
+            echo "  (badge it as printed; any other options are yours to add; only an answer that is exactly that label, badged or not, re-approves)"
             echo "  (the answer must be recorded under ${_ra_hist}: ask from a session whose project is this consumer)"
             echo "  unseen rows it covers:"
             printf '%s\n' "$_ug_verr" | sed -n 's/^[[:space:]]*unseen: /    /p'

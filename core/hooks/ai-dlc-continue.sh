@@ -317,16 +317,26 @@ PUSH_BG_ID=""; PUSH_BG_AGE=""
 # -----------------------------------------------------------------------------
 AGENT_BG_ID=""; AGENT_BG_AGE=""
 AGENT_BG_QCEIL=120
+# THE ONE RESOLVER of the harness-origin declaration (schemas/harness-origin.json), read by agent_bg_read
+# and by the pause-turn arm's write scan. Sets HO_DECL_PATH (no subshell); empty when neither layout carries
+# it, and a reader then sees no prefix.
+HO_DECL_PATH=""
+harness_origin_path() {
+  local _hc
+  HO_DECL_PATH=""
+  for _hc in "${PROJECT_DIR}/.claude/schemas/harness-origin.json" \
+             "${PROJECT_DIR}/core/schemas/harness-origin.json"; do
+    [ -f "$_hc" ] && { HO_DECL_PATH="$_hc"; return 0; }
+  done
+  return 0
+}
 agent_bg_read() {
   AGENT_BG_ID=""; AGENT_BG_AGE=""
   [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
-  local _o _ho="" _hc
-  for _hc in "${PROJECT_DIR}/.claude/schemas/harness-origin.json" \
-             "${PROJECT_DIR}/core/schemas/harness-origin.json"; do
-    [ -f "$_hc" ] && { _ho="$_hc"; break; }
-  done
-  _o="$(jq -Rrn --slurpfile ho "${_ho:-/dev/null}" --argjson now "$NOW" --argjson qceil "$AGENT_BG_QCEIL" --arg q "'" "$HK_CMD_JQ"'
+  local _o
+  harness_origin_path
+  _o="$(jq -Rrn --slurpfile ho "${HO_DECL_PATH:-/dev/null}" --argjson now "$NOW" --argjson qceil "$AGENT_BG_QCEIL" --arg q "'" "$HK_CMD_JQ"'
     ([$ho[0].prefixes? // [] | .[] | select(type == "string" and ltrimstr("<") == "task-notification")] | first // null) as $tn
     | reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r
       ({l: {}, ack: {}, aid: {}, fin: {}, enq: {}, tenq: {}, bc: {}, o: {}, tu: {}, own: {}, qi: []};
@@ -1218,6 +1228,8 @@ The \`/ai-dlc resume\` line MUST sit BETWEEN two delimiter lines (four or more h
       exit 0
     else
       rm -f "$HANDOFF_STATE"   # every arm satisfied: the handoff is complete
+      # The resume block this branch just read is the operator-action line for the pause-turn arm.
+      [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] && [ "${RESUME_OK:-}" = "1" ] && HANDOFF_RESUME_READ=1
       # THE ARMING RECORD IS CLEARED ONLY WHEN THE RESUME ARM WAS ACTUALLY READ. With no transcript
       # RESUME_OK is forced to 1 because the block is UNKNOWN, not present; removing the sticky
       # record on that Stop let the next Stop -- transcript present, no resume block -- arrive
@@ -1589,9 +1601,9 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
    caused it; (b) whether that repair deleted or weakened something LOAD-BEARING -- an AC,
    a predicate, a guard, a LOCKED_REQUIREMENTS entry. A repair that makes a check
    unfalsifiable is the defect, not the fix; (c) your recommended resolution KIND, badged
-   `(Recommended)` on exactly one option, unless an option touches a LOCKED_REQUIREMENTS
-   entry -- then mark no option (Recommended) and write `UNBADGED: <reason>` in the question
-   text: each option's effect on that entry, including the value it leaves in force.
+   \`(Recommended)\` on exactly one option, an option that touches a LOCKED_REQUIREMENTS entry
+   included: state each option's effect on that entry, including the value it leaves in
+   force, badge the one you recommend, and the operator decides.
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope -- that is
    what diverged, and doing it again is not a resolution. A resolution changes WHAT IS
    UNDER REVIEW:
@@ -1720,17 +1732,25 @@ PQ_PROG="${PQ_PRE}"'| if (($final_line | index("?")) != null) and $n == 0 then "
 # recommendation`. pq_fire then returns 1 (silent); no stop-allow branch is added, Check 1, 2b, 3 and the
 # default block are untouched. Every other case -- no entry, two entries, a closed window, a trailing
 # question after the block, an unreadable file -- leaves pq_fire at its verdict above.
+# THE TIMED HEADING (a reversible decision the lead proceeds on after 30 minutes) reads
+# `DECISION PENDING -- DP-<s>-<n> -- proceeding on (Recommended) at <HH:MMZ> unless you answer`. It joins
+# only when that one open entry ALSO carries a `**Proceeds at:**` line AND the wait-beat lease
+# (`.beat-inflight`, beat_lease_live) holds a future epoch: a timed block with no live beat has nothing to
+# wake the lead at the stated time, so it keeps its warning. The program prints `<token>` for route A and
+# `<token> timed` for the timed heading. It is reachable with the pause flag UP only: with the flag down a
+# live lease exits at Check 2b first.
 PQ_DP_PROG="${PQ_PRE}"'| ($last | split("\n")) as $L
-| ([ range(0; ($L|length)) | select($L[.] | test("^\\s*DECISION PENDING \u2014 DP-[0-9]+-[0-9]+ \u2014 proceeding on \\(Recommended\\) unless you veto\\s*$")) ] | last) as $h
+| ([ range(0; ($L|length)) | select($L[.] | test("^\\s*DECISION PENDING \u2014 DP-[0-9]+-[0-9]+ \u2014 proceeding on \\(Recommended\\) (unless you veto|at [0-9]{2}:[0-9]{2}Z unless you answer)\\s*$")) ] | last) as $h
 | if $h == null then ""
   else (([ $L[($h+1):][] | select(blank|not) ] | map(test("^\\s*([-*\u2022]|[0-9]+[.)]|[A-Za-z][.)])\\s+\\S")) | all) as $ok
-        | if $ok then ($L[$h] | capture("(?<t>DP-[0-9]+-[0-9]+)").t) else "" end)
+        | if $ok then ($L[$h] | capture("(?<t>DP-[0-9]+-[0-9]+)").t) + (if ($L[$h] | test("unless you answer\\s*$")) then " timed" else "" end) else "" end)
   end
 '
-pq_dp_open() { # $1 = token -> 0 when exactly one entry names it open under the recommendation shape
+pq_dp_open() { # $1 = token, $2 = "timed" or empty -> 0 when exactly one entry names it open under the recommendation shape
   [ -f "${PROJECT_DIR}/docs/escalations/pending.md" ] || return 1
-  awk -v t="$1" '
-    function flush() { if (hit) { n++; if (st && src && op) ok++ } hit = 0; st = 0; src = 0; op = 0 }
+  if [ "${2:-}" = "timed" ]; then beat_lease_live || return 1; fi
+  awk -v t="$1" -v timed="${2:-}" '
+    function flush() { if (hit) { n++; if (st && src && op && (timed == "" || pa)) ok++ } hit = 0; st = 0; src = 0; op = 0; pa = 0 }
     /^## / { flush(); next }
     { v = $0; sub(/[ \t\r]+$/, "", v) }
     index(v, "**Veto window:**") == 1 {
@@ -1740,6 +1760,7 @@ pq_dp_open() { # $1 = token -> 0 when exactly one entry names it open under the 
     }
     v == "**Status:** DECIDED_AUTONOMOUSLY" { st = 1 }
     index(v, "**Decision/Question:** source: recommendation") == 1 { src = 1 }
+    index(v, "**Proceeds at:** ") == 1 && length(v) > 17 { pa = 1 }
     END { flush(); exit !(n == 1 && ok == 1) }
   ' "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null
 }
@@ -1782,7 +1803,7 @@ pq_fire() { # -> 0 when the pause-question predicate holds, 1 otherwise
         PQ_FIRE="$(jq -rs "$PQ_PROG" "$TRANSCRIPT" 2>/dev/null)" || PQ_FIRE=0
         if [ "$PQ_FIRE" = "1" ]; then
           _pq_t="$(jq -rs "$PQ_DP_PROG" "$TRANSCRIPT" 2>/dev/null)" || _pq_t=""
-          if [ -n "$_pq_t" ] && pq_dp_open "$_pq_t"; then PQ_FIRE=0; fi
+          if [ -n "$_pq_t" ] && pq_dp_open ${_pq_t}; then PQ_FIRE=0; fi
         fi
       fi
       [ "$PQ_FIRE" = "1" ] || PQ_FIRE=0
@@ -1791,10 +1812,132 @@ pq_fire() { # -> 0 when the pause-question predicate holds, 1 otherwise
   [ "$PQ_FIRE" = "1" ]
 }
 
+# THE SESSION-SKILL SCAN, ONE COPY (I126): is this Stop's session an /ai-dlc lead, the updater, or neither.
+# Check 2a and Check 1's pause-turn arm both ask it; memoised in STOP_SESSION_SKILL so a Stop pays the
+# whole-transcript grep once. An unreadable or missing transcript leaves `unknown` (see Check 2a).
+STOP_SESSION_SKILL=""
+stop_session_skill_scan() {
+  [ -z "$STOP_SESSION_SKILL" ] || return 0
+  STOP_SESSION_SKILL="unknown"
+  if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
+    # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
+    LAST_SKILL=$(grep -oE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"' "$TRANSCRIPT" 2>/dev/null | tail -1)
+    case "$LAST_SKILL" in
+      *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') STOP_SESSION_SKILL="ai-dlc-update" ;;
+      *'/ai-dlc</command-name>'|*'"skill":"ai-dlc"')               STOP_SESSION_SKILL="ai-dlc" ;;
+      *)                                                           STOP_SESSION_SKILL="none" ;;
+    esac
+  fi
+}
+
+# -----------------------------------------------------------------------------
+# THE PAUSE-TURN ARM: a pause the LEAD made must say what it needs from the operator
+# -----------------------------------------------------------------------------
+# A Stop on the pause-flag path is BLOCKED ONCE when the lead WROTE the pause flag in this turn
+# (a Bash `touch` or `rm` of pipeline-paused.flag in one simple command, a redirect into it,
+# `handoff-run.sh finish|blocked`, or a Write/Edit of the flag; a read such as `[ -f ... ]`, `ls` or
+# `cat` is not a touch) and the turn ends without saying what the operator must do. The reason tells the lead to
+# end on an AskUserQuestion carrying a (Recommended) option, or on a final line opening
+# `Operator action:` naming the exact action.
+#
+# EXEMPT, each read from the transcript this hook already holds:
+#   (a) the final line names `/ai-dlc resume`, opens `Operator action:`, or closes a block (`----`
+#       or a code fence); or a handoff whose resume block Check 0 read (HANDOFF_RESUME_READ);
+#   (b) a `?` anywhere in the reply's last paragraph;
+#   (c) a live wait-beat lease; a background Agent/Task (or bounded Bash, or queued notification) that
+#       agent_bg_read -- Check 2c's one reader, with its AGENT_BG_CEIL age bound -- reads OPEN; or a
+#       run_in_background Bash or Monitor launched in the write-scan window (below) whose
+#       task-notification, matched by tool-use id, has not arrived (an earlier turn's job exempts nothing);
+#   (d) a `DECISION PENDING -- DP-` block in the last paragraph;
+#   an executed AskUserQuestion in the turn ($n, PQ_PRE: a denied ask is not an ask);
+#   `stop_hook_active` true (the once-guard: the forced turn is never blocked again);
+#   a session Check 2a's scan does not read as `/ai-dlc` (stop_session_skill_scan, I126).
+# FAIL-OPEN: no jq, an unparseable payload, a missing or unreadable transcript, or a jq error in the
+# full parse each ALLOWS; only a literal `1` from the full parse blocks.
+#
+# THE TURN IS PQ_PRE's for the final text, `?`, DP block and ask: bounded by the last user record
+# carrying genuine text. THE FLAG-WRITE SCAN AND THE BACKGROUND-JOB SET read a wider window, from the
+# last genuine user record that is an operator prompt, a typed command or a task-notification: a record
+# the harness-origin declaration (schemas/harness-origin.json, harness_origin_path) marks as
+# harness-raised otherwise -- Stop-hook feedback, a teammate or agent message -- does not open a new
+# turn there, so a lead that wrote the flag and was then re-stopped by hook feedback is still read as
+# having written it, and a hook-feedback re-stop does not reopen the job set. Leading
+# `<system-reminder>` blocks are stripped before the prefix test, as the declaration says; a record
+# that is nothing but such blocks (hook-injected context) is no boundary either. With no readable
+# declaration every genuine record carrying text outside those blocks is a boundary.
+#
+# COST AND SOUNDNESS. The verdict is the full-file one. A 200-record tail runs first and answers
+# only EXEMPT: (a), (b) and (d) read the last assistant text, identical in the tail and the file; an
+# ask inside the tail is inside the file too, and a dispatch inside the tail has any notification
+# after it, so the tail reads its notification ids from its own records. Lead-touch is NOT read on
+# the tail (a tail can miss it), so a tail that finds no exemption goes on to the scan, agent_bg_read
+# and the full-file parse, whose notification ids come from one grep of the file.
+H13_PROG="${PQ_PRE}"'
+| ($last | sub("\\s+$"; "") | [splits("\n[ \t]*\n")] | last // "") as $lastp
+| ([ ($ho[0].prefixes? // [])[] | select(type == "string" and ((ltrimstr("<") | IN("task-notification", "command-")) | not)) ]) as $skip
+| ([ range(0; ($r|length)) | select(($r[.] | genuine)
+     and (($r[.] | txt | sub("^(\\s*<system-reminder>[\\s\\S]*?</system-reminder>)+\\s*"; "")) as $t
+          | ($t | test("\\S")) and (([ $skip[] | . as $p | $t | startswith($p) ] | any) | not))) ] | last) as $wi
+| (if $wi == null then $r else $r[($wi+1):] end) as $wturn
+| ([ $wturn[] | select(.message.role=="assistant") | (.message.content | if type=="array" then .[] else empty end)
+     | select(.type=="tool_use")
+     | select( (.name=="Bash" and (((.input.command // "") | tostring) | test("(^|[^A-Za-z0-9_.-])(touch|rm)\\s[^;&|\\n]*pipeline-paused\\.flag|>>?\\s*[\"'"'"']?[^\\s;&|]*pipeline-paused\\.flag|handoff-run\\.sh[\"'"'"']?\\s+(finish|blocked)\\b")))
+            or ((.name=="Write" or .name=="Edit") and (((.input.file_path // "") | tostring) | test("pipeline-paused\\.flag"))) ) ] | length) as $touch
+| ([ $wturn[] | select(.message.role=="assistant") | (.message.content | if type=="array" then .[] else empty end)
+     | select(.type=="tool_use")
+     | select((.name=="Bash" and .input.run_in_background==true) or .name=="Monitor")
+     | (.id // "") ] | map(select(. != ""))) as $bg
+| ([ $r[] | errids[] | {key: ., value: true} ] | from_entries) as $bgerr
+| (if $scope then ($notified | split("\n"))
+   else [ $r[] | tostring | select(index("<tool-use-id>") != null) | scan("<tool-use-id>([^<]+)</tool-use-id>") | .[0] ] end
+   | map(select(. != "") | {key: ., value: true}) | from_entries) as $nt
+| ([ $bg[] | select(($nt[.] | not) and ($bgerr[.] | not)) ] | length) as $pending
+| ( ($final_line | test("/ai-dlc resume"))
+    or ($final_line | test("^\\s*Operator action:"))
+    or ($final_line | test("^\\s*(-{4,}|```+|~~~+)\\s*$"))
+    or (($lastp | index("?")) != null)
+    or ($lastp | test("DECISION PENDING \u2014 DP-"))
+    or ($n > 0)
+    or ($pending > 0) ) as $exempt
+| if $exempt then "0" elif ($scope and $touch == 0) then "0" else "1" end
+'
+H13_FIRE=""
+h13_fire() { # -> 0 when the pause-turn arm blocks this Stop
+  if [ -z "$H13_FIRE" ]; then
+    H13_FIRE=0
+    [ "${HANDOFF_RESUME_READ:-0}" = "1" ] && return 1
+    [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] || return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    [ "$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)" = "false" ] || return 1
+    beat_lease_live && return 1
+    harness_origin_path
+    _h13_w="$(tail -n 200 "$TRANSCRIPT" 2>/dev/null | jq -rs --slurpfile ho "${HO_DECL_PATH:-/dev/null}" --argjson scope false --arg notified "" "$H13_PROG" 2>/dev/null)" || _h13_w=0
+    [ "$_h13_w" = "1" ] || return 1
+    stop_session_skill_scan
+    [ "$STOP_SESSION_SKILL" = "ai-dlc" ] || return 1
+    if agent_bg_read && [ -n "$AGENT_BG_ID" ] && [ "${AGENT_BG_AGE:-0}" -le "$AGENT_BG_CEIL" ]; then return 1; fi
+    _h13_nt="$(grep -oE '<tool-use-id>[^<]+</tool-use-id>' "$TRANSCRIPT" 2>/dev/null | sed -e 's/<[^>]*>//g')" || _h13_nt=""
+    H13_FIRE="$(jq -rs --slurpfile ho "${HO_DECL_PATH:-/dev/null}" --argjson scope true --arg notified "$_h13_nt" "$H13_PROG" "$TRANSCRIPT" 2>/dev/null)" || H13_FIRE=0
+    [ "$H13_FIRE" = "1" ] || H13_FIRE=0
+  fi
+  [ "$H13_FIRE" = "1" ]
+}
+
 # -----------------------------------------------------------------------------
 # Check 1: Pause flag (user-initiated pause)
 # -----------------------------------------------------------------------------
 if [ -f "$PAUSE_FLAG" ]; then
+  if h13_fire; then
+    {
+      echo "## ${TIMESTAMP} -- PAUSE_WITHOUT_OPERATOR_ACTION"
+      echo "- Session: ${SESSION_ID}"
+      echo "- The lead touched the pause flag this turn and the reply names no operator action; blocked once"
+      echo ""
+    } >> "$LOG_FILE"
+    jq -n --arg r "AI/DLC: you paused the pipeline in this turn, and the reply does not say what you need from the operator. End the turn on what you need: put a decision with AskUserQuestion, one option badged (Recommended) and each premise cited by path:line; or end the reply with a final line opening \`Operator action:\` that names the exact action (for a handoff, the \`/ai-dlc resume\` block). This block fires once; the next Stop is allowed." \
+      '{decision:"block",reason:$r,suppressOutput:true}'
+    exit 0
+  fi
   {
     echo "## ${TIMESTAMP} -- ALLOWED_BY_PAUSE"
     echo "- Session: ${SESSION_ID}"
@@ -1850,16 +1993,9 @@ fi
 #
 # SITED AFTER Check 2, not before it: with no snapshot the stop is allowed anyway, and the
 # scan reads the whole transcript, so a project with no pipeline must not pay for it.
-STOP_SESSION_SKILL="unknown"
-if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
-  # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
-  LAST_SKILL=$(grep -oE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"' "$TRANSCRIPT" 2>/dev/null | tail -1)
-  case "$LAST_SKILL" in
-    *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') STOP_SESSION_SKILL="ai-dlc-update" ;;
-    *'/ai-dlc</command-name>'|*'"skill":"ai-dlc"')               STOP_SESSION_SKILL="ai-dlc" ;;
-    *)                                                           STOP_SESSION_SKILL="none" ;;
-  esac
-fi
+# The scan is stop_session_skill_scan, defined above Check 1, whose pause-turn arm asks the same
+# question; it runs once per Stop whichever of the two asks first.
+stop_session_skill_scan
 case "$STOP_SESSION_SKILL" in
   none|ai-dlc-update)
     {
@@ -2100,7 +2236,7 @@ FIDELITY CHECK: Do NOT pattern-match on prior sprint execution. Re-read the curr
 if pq_fire; then
   REASON="RULE 11(a) -- THE LAST LINE OF YOUR REPLY IS A QUESTION AND THIS TURN CARRIES NO AskUserQuestion. A question left in prose with no pause flag is not a pause: the pipeline blocks, you are told to create the flag, and a flag on its own does not make the question visible. Take whichever of the two readings you are in.
 
-(i) A Rule 11(a) AMBIGUITY QUESTION: put it with AskUserQuestion, every option stating its effect and the value it leaves in force, recommended option first unless an option sets or leaves in force an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) -- then no option is badged; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked unbadged -- and set NO pause flag -- the tool holds the turn open, so a flag there is a pause nobody clears. Every question badges exactly one option `(Recommended)` or carries `UNBADGED: <reason>` in its question text; `ai-dlc-ask-shape.sh` denies a question carrying neither.
+(i) A Rule 11(a) AMBIGUITY QUESTION: put it with AskUserQuestion, every option stating its effect and the value it leaves in force, the option you recommend badged \`(Recommended)\` -- an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) included: you recommend, the operator decides; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked -- and set NO pause flag -- the tool holds the turn open, so a flag there is a pause nobody clears. Every question badges one option \`(Recommended)\` and cites each premise it states as fact by path:line, or carries \`No premise: <reason>\`; \`ai-dlc-ask-shape.sh\` denies a question missing either.
 
 (ii) The PRODUCTION VALIDATION CHECKPOINT: that is asked in prose, so touch _bmad-output/pipeline-paused.flag and end the turn again (Rule 3).
 

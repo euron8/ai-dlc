@@ -111,7 +111,31 @@ command -v ra_recorded >/dev/null 2>&1 || refuse "ra_recorded-unloadable" 2
 eval "$(awk '/^ra_short_cited\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
 command -v ra_short_cited >/dev/null 2>&1 || refuse "ra_short_cited-unloadable" 2
 
-question_of() { awk -F'\t' -v f="$1" '!/^#/ && $1 == f {print $4; exit}' "$ASKS" 2>/dev/null; }
+# question_of <family> [path] -- the family's question (ask-families.tsv column 4), then, given the row's
+# path, the locator of the row's premise, so the printed ask passes ai-dlc-ask-shape.sh's premise arm: the
+# first conflict marker line of the consumer file the row names; else the row's line in the reconcile
+# report (the first line naming the path); else line 1 of the consumer file; else line 1 of the report.
+# The path is tried as written, then through map_consumer as given and under `core/`.
+question_of() {
+  local q c l="" n
+  q="$(awk -F'\t' -v f="$1" '!/^#/ && $1 == f {print $4; exit}' "$ASKS" 2>/dev/null)"
+  [ -n "${2:-}" ] || { printf '%s\n' "$q"; return 0; }
+  for c in "$2" "$(map_consumer "$2")" "$(map_consumer "core/$2")"; do
+    [ -n "$c" ] && [ -f "$CONSUMER/$c" ] && break
+    c=""
+  done
+  if [ -n "$c" ]; then
+    n="$(grep -n -m1 '^<<<<<<< ' "$CONSUMER/$c" 2>/dev/null | cut -d: -f1)"
+    [ -n "$n" ] && l="$c:$n"
+  fi
+  if [ -z "$l" ] && [ -f "$CONSUMER/$REPORT_REL" ]; then
+    n="$(grep -n -m1 -F -- "$2" "$CONSUMER/$REPORT_REL" 2>/dev/null | cut -d: -f1)"
+    [ -n "$n" ] && l="$REPORT_REL:$n"
+  fi
+  [ -n "$l" ] || { [ -n "$c" ] && l="$c:1"; }
+  [ -n "$l" ] || l="$REPORT_REL:1"
+  printf '%s (premise: %s)\n' "$q" "$l"
+}
 gitdir_of() { git -C "$1" rev-parse --absolute-git-dir 2>/dev/null; }
 # pl_short_note <path> <digest> -- beside a re-asked ASK row: the answer the history holds cites a
 # short digest, so it did not count (ra_recorded is unchanged).
@@ -142,7 +166,7 @@ pl_resolve() {
   [ -n "$base" ] || base="$(head -1 "$st" | awk '{print $NF}')"
   up="$(sed -n 's/^upstream:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$st" | head -1)"
   sk="$(sed -n 's/^skill_commit:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$st" | head -1)"
-  [ -n "$up" ] || { echo "ASK upstream-url .claude/.ai-dlc-version - The stamp records no upstream: which URL or local path should the distribution be cloned from?"; exit 3; }
+  [ -n "$up" ] || { echo "ASK upstream-url .claude/.ai-dlc-version - The stamp records no upstream: which URL or local path should the distribution be cloned from? (premise: .claude/.ai-dlc-version:1)"; exit 3; }
   [ -n "$base" ] || refuse "resolve stamp-commit" 2
   if [ -n "$ref" ]; then
     out="$(bash "$R/dist-clone.sh" --theirs "$ref" "$c" "$up" "$base" ${sk:+"$sk"})" || refuse "resolve dist-clone" "$?"
@@ -329,14 +353,14 @@ pl_print_asks() {
   while IFS="$TAB" read -r f p d row; do
     [ -n "$d" ] || continue
     ra_recorded "$hist" "$d" "*" && continue
-    echo "ASK $f $p $d $(question_of "$f")"; ASK_N=$((ASK_N + 1))
+    echo "ASK $f $p $d $(question_of "$f" "$p")"; ASK_N=$((ASK_N + 1))
     pl_short_note "$p" "$d"
   done < "$stg"
   [ -f "$LEDGER" ] || return 0
   while IFS="$TAB" read -r f p d st; do
     [ -n "$d" ] || continue
     ra_recorded "$hist" "$d" "*" && continue
-    echo "ASK $f $p $d $(question_of "$f")"; ASK_N=$((ASK_N + 1))
+    echo "ASK $f $p $d $(question_of "$f" "$p")"; ASK_N=$((ASK_N + 1))
     pl_short_note "$p" "$d"
   done < "$LEDGER"
 }
@@ -1009,7 +1033,7 @@ pl_apply() {
   if grep -q '^ASK-UNANSWERED' "$RUN/apply.err"; then
     awk -F'\t' '$1 == "ASK-UNANSWERED" {print $2 "\t" $3 "\t" $4}' "$RUN/apply.err" > "$RUN/apply.asks" || refuse "apply-asks" 2
     while IFS="$TAB" read -r f p d; do
-      echo "ASK $f $p $d $(question_of "$f")"
+      echo "ASK $f $p $d $(question_of "$f" "$p")"
       pl_short_note "$p" "$d"
     done < "$RUN/apply.asks"
     exit 3
@@ -1031,7 +1055,7 @@ pl_apply() {
     blob="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$cp" 2>/dev/null)" || blob=MISSING
     grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null || printf 'delete-consumer-modified\t%s\t%s\t%s\n' "$p" "$d" "$blob" >> "$LEDGER"
     ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" && continue
-    echo "ASK delete-consumer-modified $p $d $(question_of delete-consumer-modified)"
+    echo "ASK delete-consumer-modified $p $d $(question_of delete-consumer-modified "$p")"
     pl_short_note "$p" "$d"
     del_n=$((del_n + 1))
   done < "$RUN/deletions"
@@ -1119,7 +1143,7 @@ pl_finish() {
     awk -F'\t' '$1 == "ASK-UNANSWERED"' "$RUN/finish.err" >&2
     awk -F'\t' '$1 == "ASK-UNANSWERED" {print $2 "\t" $3 "\t" $4}' "$RUN/finish.err" > "$RUN/finish.asks" || refuse "finish-asks" 2
     while IFS="$TAB" read -r f p d; do
-      echo "ASK $f $p $d $(question_of "$f")"
+      echo "ASK $f $p $d $(question_of "$f" "$p")"
       pl_short_note "$p" "$d"
     done < "$RUN/finish.asks"
     exit 3
@@ -1162,7 +1186,7 @@ pl_merge() {
   if [ "$rc" -eq 1 ] && grep -q 'CONFLICT' "$RUN/merge.err" && grep -q '^<<<<<<< ' "$ovr"; then
     # readopt-override.sh already appended the ledger row; the same writer, first-wins, names its digest.
     d="$(pk_conflict_ledger "$CONSUMER" "$ovr")" || refuse "merge-ledger" 2
-    echo "ASK conflict-hunk $rel $d $(question_of conflict-hunk)"
+    echo "ASK conflict-hunk $rel $d $(question_of conflict-hunk "$rel")"
     exit 3
   fi
   refuse "readopt-override" "$rc"
@@ -1665,7 +1689,7 @@ pl_deliver() {
     echo "DECIDE pr $pru updated"
     exit 0
   fi
-  [ -n "$cut" ] || { echo "ASK base-confirm $br - No reflog line names the branch this one was cut from: which branch should the PR merge into?"; exit 3; }
+  [ -n "$cut" ] || { echo "ASK base-confirm $br - No reflog line names the branch this one was cut from: which branch should the PR merge into? (premise: $(git -C "$CONSUMER" rev-parse --git-path logs/HEAD 2>/dev/null || echo .git/logs/HEAD):1)"; exit 3; }
   url="$(gh pr create --base "$cut" --head "$br" --title "$subj" --body-file "$RUN/pr-body.md" 2>"$RUN/pr.err")" || { echo "DECIDE pr-failed $RUN/pr.err"; exit 3; }
   echo "DECIDE pr $url opened"
   exit 0

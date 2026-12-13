@@ -14,7 +14,7 @@
 # path<TAB>sha lines in the runner's universe as traced; the runner clears a stale key record when
 # it recomputes the same value over the tree it is pushing.
 #
-# fixtures mapped: 2    entries: 66
+# fixtures mapped: 2    entries: 67
 hook-registration-join	core
 hook-registration-join	core/.claude
 hook-registration-join	core/.git
@@ -46,6 +46,7 @@ hook-registration-join	core/hooks/ai-dlc-gate-remediation-guard.sh
 hook-registration-join	core/hooks/ai-dlc-handoff-entry.sh
 hook-registration-join	core/hooks/ai-dlc-handoff-pending.sh
 hook-registration-join	core/hooks/ai-dlc-inflight-row.sh
+hook-registration-join	core/hooks/ai-dlc-listagents-poll.sh
 hook-registration-join	core/hooks/ai-dlc-pause.sh
 hook-registration-join	core/hooks/ai-dlc-postcompact.sh
 hook-registration-join	core/hooks/ai-dlc-precompact.sh
@@ -81,5 +82,5 @@ retro-compliance-workflow	core/fixtures/retro-compliance-workflow/run.sh
 retro-compliance-workflow	core/fixtures/retro-compliance-workflow/seed.sh
 retro-compliance-workflow	core/schemas/provenance-block.json
 retro-compliance-workflow	core/scripts/validate-provenance-block.sh
-# digest hook-registration-join 99e1e0630ad2cabf8cf78963b93df9c065b3cf5d8f796c5fc9c4563cec5d438d
+# digest hook-registration-join 3966edc15c8fad08fd36f33c5a83ff8f8dacb8a2bde341af66cf74ac817470b7
 # digest retro-compliance-workflow f4f7886405b20d6ffe8f0477995c170af5ca4078d8f32cd194f9cab2713e6fdb

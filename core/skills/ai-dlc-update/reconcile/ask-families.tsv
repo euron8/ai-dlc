@@ -6,6 +6,8 @@
 #   source `bucket`         match is an ERE over a whitespace-normalised region row (`BUCKET path`)
 #   source `readopt-merge`  match is the `readopt-override.sh --merge` outcome word
 #   source `classify-block` match is `<field>: <value>` in a classify block (reconcile/classify-block.md)
+# The lead puts each question with one option marked `(Recommended)` and a `path:line` for the row's
+# premise (SKILL.md, "Every pull question carries a recommendation and a locator").
 conflict-hunk	readopt-merge	CONFLICT	readopt-override.sh --merge left a conflict hunk in this override: how should the hunk be resolved?
 classify-conflict	classify-block	bucket: conflict	Upstream and this consumer changed the same rule incompatibly: which side, or what combination, should the file carry?
 blend	classify-block	confirmation_kind: blend	This block needs a 3-way blend (part theirs, part ours): confirm the blend?

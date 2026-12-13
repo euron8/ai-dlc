@@ -3171,11 +3171,15 @@ ar_flowA() {
   ar_flowA_f "$r" "$w" "$dg2"
 }
 # ar_flowA_f <rec-dir> <world after A> <dg2> -- the R3 tail of flow A: the record built from exactly the question
-# and label apply PRINTED, then the re-run. Appends F1 / F1! to AR_V. Split out so unit ar can run it on a COPY of
+# and label apply PRINTED, then the re-run. The printed label carries the ` (Recommended)` badge and the printed
+# question cites the union report as `<report>:1)?`, or ai-dlc-ask-shape.sh would deny the ask as printed; the
+# badged answer is what ra_recorded must accept (the bare label is the RA cells' record). Appends F1 / F1! to AR_V. Split out so unit ar can run it on a COPY of
 # the world flow A already built to its refusal, rather than building a second world to the same state.
 ar_flowA_f() {
   local r="$1" w="$2" dg2="$3" q l rc
   q="$(sed -n 's/^  question: //p' "$w/a.err")"; l="$(sed -n 's/^  option label: //p' "$w/a.err")"
+  case "$l" in *' (Recommended)') ;; *) l="" ;; esac
+  case "$q" in *"reconcile-report.md:1)? "*) ;; *) q="" ;; esac
   if [ -n "$q" ] && [ -n "$l" ] && ra_answer "$w/c" "$q" "$l"; then
     ar_app "$r" "$w"; rc=$?
     ar_went "$w" "$rc" blockers-resolved "were re-approved" && ar_note_has "$w" blockers-resolved "$dg2" \
@@ -3500,7 +3504,7 @@ else
   if tk "$FF1" A && tk "$FF1" F1; then
     ok "AR-f1 R3 on the BLOCKERS-RESOLVED path: a record built from exactly the question and option label apply PRINTED lets the re-run write"
   else
-    bad "AR-f1 apply's own printed question and label do not satisfy its own gate on the BLOCKERS-RESOLVED path [$FF1]"
+    bad "AR-f1 apply's own printed question and label (badged, the report cited at :1) do not satisfy its own gate on the BLOCKERS-RESOLVED path [$FF1]"
   fi
   fi
   # AR-f2 (flow F2), AR-g (flow G) and AR-i3 were cut by the BL-918 kill matrix: cells F2A, F2, G1, G2 and I3

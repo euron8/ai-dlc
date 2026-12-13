@@ -549,6 +549,10 @@ cmd_pvc() {
   echo
   echo "### Decisions for You"
   echo "<<LEAD WRITES>>"
+  echo
+  echo "### Next Steps"
+  echo "<<LEAD WRITES: multi-sprint \"Sprint 1 of N complete. Awaiting your validation before proceeding to Sprint 2.\" or single sprint \"Sprint complete. Retro will run next.\">>"
+  echo "Operator action: <<LEAD WRITES: the exact reply that validates the sprint, or the fixes to name first, and an answer to each item under Decisions for You>>"
 }
 
 dvr_main() {

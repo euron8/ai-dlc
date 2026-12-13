@@ -49,7 +49,7 @@ produced the growth, not for the one about to begin, and the closed sprint is th
 whose corpus the pass is draining. If the snapshot holds no `sprint_id` at all, STOP
 and ask the operator which sprint to stamp — **do not fall back to the area root**,
 which is the defect this section exists to prevent.
-That question states `UNBADGED: <reason>`.
+That question marks the sprint the lead recommends `(Recommended)` and cites the line of the snapshot's Sprint Context section it read, `_bmad-output/pipeline-snapshot.md:<line>`; the operator decides.
 
 **THE AREA ROOT IS FOR DURABLE ARTIFACTS ONLY** — the four this step targets, and their
 `*-history.md` / `*-archive.md` companions. Measured in the reference consumer before

@@ -313,10 +313,11 @@ are the lead's under Rule 11/13, and they are decisions, not edits. Return them 
 `escalated` with the evidence you gathered and your recommendation. Do not quietly widen or
 narrow the sprint inside a repair.
 
-**For an item that is locked or operator-owned, give no recommendation.** That is a
+**For an item that is locked or operator-owned, the operator decides.** That is a
 `LOCKED_REQUIREMENTS` entry, an `LR-`/`LRC-` id, a `D-<n>` decision, a config leaf, a
 money-path threshold or literal, or a byte-pin. State each option with its concrete effect,
-including the value it leaves in force, and stop there.
+including the value it leaves in force, name the option you recommend, and make no edit
+applying any of them.
 
 **Applying such a decision to a case its words do not cover is choosing for the operator.** A fix
 whose rule the `D-<n>`, `LR-` or `LRC-` text does not state, a gap fill or a choice "the lead

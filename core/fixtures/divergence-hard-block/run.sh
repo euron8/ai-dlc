@@ -261,13 +261,17 @@ case "$OUT" in
 esac
 rm -rf "$W"
 
-# --- THE EFFECTS CLAUSE. On a locked entry ADJUDICATE recommends nothing and states each
-# option's effect, INCLUDING the value it leaves in force -- the half an unbadged menu needs
-# for the operator to see what each option does. Both hooks carry it; each is pinned on its
-# own message. Classified PRESENCE-first: `none` = no deny/block to inspect, never a pass.
+# --- THE EFFECTS CLAUSE. On a locked entry ADJUDICATE still badges the option it recommends and
+# states each option's effect, INCLUDING the value it leaves in force -- what the operator needs
+# to decide the locked value. Both hooks carry it; each is pinned on its own message. The
+# message is read with its whitespace runs (a wrapped line's newline and indent, JSON's `\n`)
+# collapsed to one space, as the lead reads it. Classified PRESENCE-first: `none` = no
+# deny/block to inspect, never a pass.
 effects_class() { # <out> -> yes | no | none
+  local t
   case "$1" in *'"permissionDecision": "deny"'*|*'"permissionDecision":"deny"'*|*'"decision":"block"'*|*'"decision": "block"'*) ;; *) echo none; return ;; esac
-  case "$1" in *"value it leaves in force"*) echo yes ;; *) echo no ;; esac
+  t="$(printf '%s' "$1" | tr '\n' ' ' | sed -e 's/\\n/ /g' -e 's/[[:space:]][[:space:]]*/ /g')"
+  case "$t" in *"value it leaves in force"*) echo yes ;; *) echo no ;; esac
 }
 drive_effects() { # <ack-hook> <stop-hook> -> "<ack-class> <stop-class>"
   local w a s

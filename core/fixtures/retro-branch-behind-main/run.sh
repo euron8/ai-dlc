@@ -639,6 +639,7 @@ subject_state() { # <subject> <retro.md> -> absent | present
     fallback) n="$(extract_block "$2" | grep -cE 'GH_WHY|GH_ROWS|PR_SRC|command -v gh|gh pr list')" || n=0 ;;
     land) a="$(grep -c '^# retro 7a-post step 1:' "$RETRO_CLOSE")" || a=0; b="$(grep -c 'LAND: ' "$RETRO_CLOSE")" || b=0; n=$((a + b)) ;;
     merge) a="$(grep -c '^# retro 7a:' "$RETRO_CLOSE")" || a=0; b="$(grep -c 'MERGE: ' "$RETRO_CLOSE")" || b=0; n=$((a + b)) ;;
+    hookdirt) n="$(grep -c 'LAND-HOOK-DIRT' "$RETRO_CLOSE")" || n=0 ;;
   esac
   if [ "$n" -eq 0 ]; then printf absent; else printf present; fi
 }
@@ -646,6 +647,7 @@ ST_CARRY="$(subject_state carry "$RETRO")"
 ST_FB="$(subject_state fallback "$RETRO")"
 ST_LAND="$(subject_state land "$RETRO")"
 ST_MERGE="$(subject_state merge "$RETRO")"
+ST_HOOKDIRT="$(subject_state hookdirt "$RETRO")"
 [ "$ST_CARRY" = absent ] && ST_FB=absent
 # P2MODE: full (fallback present) | prefb (carry block present, fallback absent) | absent
 if [ "$ST_CARRY" = absent ]; then P2MODE=absent; elif [ "$ST_FB" = absent ]; then P2MODE=prefb; else P2MODE=full; fi
@@ -1335,6 +1337,152 @@ fi
 fi
 
 # ============================================================================
+# PART 3b — LAND over hook dirt. The session's hooks append to `_bmad-output/compaction-log.md` and rewrite
+# `_bmad-output/pipeline-snapshot.md` while land runs, and `git checkout main` refused on them. land sets a
+# dirty hook-written file aside (the partition `pipeline-state-paths.json`, seeded into each world's
+# .claude/schemas/), lands, and restores it; any other dirty path that the checkout must replace keeps the
+# refusal. Each world: one retro-branch clone whose local main is behind a file:// origin that gained the squash.
+#
+# SIX WORLDS, one in-process run each, under one farm (part 3's tools plus jq date mkdir cp cmp rm, which the set-aside
+# needs; without jq the partition is unreadable and every world would read as today's refusal):
+#   hd-log      the log differs HEAD vs main (main appended M), dirty with H -> lands; main's log + H; beside
+#               it notes.txt is dirty but equal on HEAD, main and origin/main, so not in D: carried, still n-wip
+#   hd-snap     the snapshot differs HEAD vs local main, origin/main's blob == HEAD's, dirty -> verbatim
+#   hd-nonhook  notes.txt (not hook-written) differs and is dirty, beside a dirty log -> today's refusal,
+#               both files untouched, nothing set aside
+#   hd-grow     as hd-log with main == HEAD, and origin's upload-pack stub appends G to the log during the
+#               second fetch, i.e. after the set-aside and before the checkout -> HARD_BLOCK hook-dirt, still on
+#               the retro branch, the log = the working copy + G
+#   hd-rewrite  main appended M to the log and the working log is rewritten (HEAD's blob is no prefix of it)
+#               -> today's refusal, the log untouched, nothing set aside
+#   hd-lock     as hd-log with main == HEAD and .git/index.lock held, so the per-file reset fails -> HARD_BLOCK
+#               naming the set-aside, the log untouched (not written twice), the restore list empty (nothing)
+#
+# TOKEN: <land>/<head>/<bytes>/<how>/<rc>
+#   land   ok | HB (the worktree HARD_BLOCK) | HBD (the hook-dirt HARD_BLOCK) | HBA (the set-aside failed) |
+#          NONE | OTHER[<line>]
+#   head   main | retro | other;  bytes y when every file the world names has its expected bytes
+#   how    the LAND-HOOK-DIRT: set aside line's list, `_bmad-output/` dropped, a space as `=`; - when absent
+# ============================================================================
+echo
+echo "retro-branch-behind-main: part 3b — LAND over hook dirt (subject $RETRO_CLOSE)"
+if [ "$ST_LAND" = absent ] || [ "$ST_HOOKDIRT" = absent ]; then
+  pending "part 3b" "the LAND-HOOK-DIRT set-aside in retro-close.sh land" "the worlds hd-log hd-snap hd-nonhook hd-grow hd-rewrite hd-lock are not asserted" 1
+else
+P3B="$WORK/p3b"; mkdir -p "$P3B"
+FARM3B="$P3B/farm"; mkdir -p "$FARM3B"
+for t in bash git awk grep sed cat dirname basename head tail tr cut sort jq date mkdir cp cmp rm; do
+  _tp="$(command -v "$t")" || { echo "FIXTURE ERROR: declared tool $t is not on PATH" >&2; exit 2; }
+  ln -s "$_tp" "$FARM3B/$t"
+done
+HD_SCHEMA="$SCHEMAS/pipeline-state-paths.json"
+[ -f "$HD_SCHEMA" ] || { echo "FIXTURE ERROR: $HD_SCHEMA not found" >&2; exit 2; }
+cat > "$P3B/upstub.sh" <<STUB
+#!$BASH
+# origin's upload-pack: once the set-aside exists, a hook appends G to the log, once.
+d="\$(pwd)"
+if [ -d "\$d/.git/ai-dlc-land-hook-dirt" ] && [ ! -e "\$d/.git/hd-grew" ]; then
+  printf 'G\n' >> "\$d/_bmad-output/compaction-log.md"; : > "\$d/.git/hd-grew"
+fi
+exec git upload-pack "\$@"
+STUB
+chmod +x "$P3B/upstub.sh"
+build_hd() { # <world> -> $P3B/<world>/{src,remote.git,clone}
+  local w="$1" s="$P3B/$1/src" cl="$P3B/$1/clone" mainlog
+  mkdir -p "$s/_bmad-output"
+  git -c init.defaultBranch=main init -q "$s" || { echo "FIXTURE ERROR: part 3b init failed ($w)" >&2; exit 2; }
+  git -C "$s" config user.email f@example.com; git -C "$s" config user.name Fixture
+  git -C "$s" config commit.gpgsign false
+  printf 'L1\n' > "$s/_bmad-output/compaction-log.md"; printf 'snap1\n' > "$s/_bmad-output/pipeline-snapshot.md"
+  printf 'n1\n' > "$s/notes.txt"
+  git -C "$s" add -A && git -C "$s" commit -q -m C1
+  git clone -q --bare "$s" "$P3B/$w/remote.git" 2>/dev/null || { echo "FIXTURE ERROR: part 3b bare clone failed ($w)" >&2; exit 2; }
+  git clone -q "file://$P3B/$w/remote.git" "$cl" 2>/dev/null || { echo "FIXTURE ERROR: part 3b clone failed ($w)" >&2; exit 2; }
+  git -C "$cl" config user.email f@example.com; git -C "$cl" config user.name Fixture
+  git -C "$cl" config commit.gpgsign false
+  git -C "$cl" checkout -q -b "$RB"
+  case "$w" in
+    hd-snap)    printf 'snap2\n' > "$cl/_bmad-output/pipeline-snapshot.md" ;;
+    hd-nonhook) printf 'n2\n' > "$cl/notes.txt"; printf 'L1\nL2\n' > "$cl/_bmad-output/compaction-log.md" ;;
+    *)          printf 'L1\nL2\n' > "$cl/_bmad-output/compaction-log.md" ;;
+  esac
+  git -C "$cl" add -A && git -C "$cl" commit -q -m "retro work"
+  # The squash lands on the remote after the clone; in hd-log main's log carries one more line than HEAD's.
+  cp "$cl/_bmad-output/compaction-log.md" "$cl/_bmad-output/pipeline-snapshot.md" "$s/_bmad-output/"
+  cp "$cl/notes.txt" "$s/notes.txt"
+  case "$w" in hd-log|hd-rewrite) printf 'M\n' >> "$s/_bmad-output/compaction-log.md" ;; esac
+  echo merged > "$s/retro.txt"; git -C "$s" add -A && git -C "$s" commit -q -m "retro (squashed)"
+  git -C "$P3B/$w/remote.git" fetch -q "$s" +main:main 2>/dev/null || { echo "FIXTURE ERROR: part 3b remote advance failed ($w)" >&2; exit 2; }
+  # the dirt
+  case "$w" in
+    hd-snap)    printf 'snap3 rewritten\n' > "$cl/_bmad-output/pipeline-snapshot.md" ;;
+    hd-nonhook) printf 'n-dirty\n' > "$cl/notes.txt"; printf 'H\n' >> "$cl/_bmad-output/compaction-log.md" ;;
+    hd-rewrite) printf 'X-rewritten\n' > "$cl/_bmad-output/compaction-log.md" ;;
+    *)          printf 'H\n' >> "$cl/_bmad-output/compaction-log.md" ;;
+  esac
+  [ "$w" = hd-log ] && printf 'n-wip\n' > "$cl/notes.txt"
+  [ "$w" = hd-grow ] && git -C "$cl" config remote.origin.uploadpack "$P3B/upstub.sh"
+  mkdir -p "$cl/.claude/schemas" && cp "$HD_SCHEMA" "$cl/.claude/schemas/"
+  case "$w" in
+    hd-log)     printf 'L1\nL2\nM\nH\n' ;;
+    hd-snap)    printf 'snap3 rewritten\n' ;;
+    hd-rewrite) printf 'X-rewritten\n' ;;
+    *)          printf 'L1\nL2\nH\n' ;;
+  esac > "$P3B/$w.want"
+  [ "$w" = hd-grow ] && printf 'G\n' >> "$P3B/$w.want"
+  # A world that cannot express the defect: HEAD on the retro branch, the hook file tracked and dirty.
+  [ "$(git -C "$cl" symbolic-ref -q --short HEAD)" = "$RB" ] && [ -n "$(git -C "$cl" status --porcelain --untracked-files=no)" ] \
+    && PATH="$FARM3B" command -v jq >/dev/null 2>&1 \
+    || { echo "FIXTURE ERROR: part 3b world $w does not hold the relations the arms are written against" >&2; exit 2; }
+  [ "$w" = hd-lock ] && : > "$cl/.git/index.lock"
+  return 0
+}
+WORLDS3B="hd-log hd-snap hd-nonhook hd-grow hd-rewrite hd-lock"
+for w in $WORLDS3B; do build_hd "$w"; done
+run_hd() { # <world> -> token: `land` asked in process of the loaded engine copy, cwd and root the world's clone
+  local w="$1" d out line ld hd by how rc
+  d="$P3B/run-$w"
+  cp -R "$P3B/$w" "$d" || { echo "FIXTURE ERROR: could not copy world $w" >&2; exit 2; }
+  ( cd "$d/clone" && AI_DLC_PROJECT_ROOT="$d/clone" PATH="$FARM3B" inproc_run "$T5/retro-close.sh" rc_main land ) > "$d.o" 2> "$d.e"; rc=$?
+  out="$(cat "$d.o" "$d.e")"
+  [ "$rc" = 0 ] || rc=nz
+  printf '%s\n' "$out" > "$d.out"
+  line="$(grep -m1 '^LAND: ' <<<"$out")"
+  case "$line" in
+    "LAND: main at origin/main") ld=ok ;;
+    "LAND: HARD_BLOCK — not on main at origin/main; main is checked out in worktree: "*) ld=HB ;;
+    "LAND: HARD_BLOCK hook-dirt — a hook wrote "*) ld=HBD ;;
+    "LAND: HARD_BLOCK hook-dirt — could not set "*) ld=HBA ;;
+    "") ld=NONE ;;
+    *)  ld="OTHER[$line]" ;;
+  esac
+  case "$(git -C "$d/clone" symbolic-ref -q --short HEAD)" in main) hd=main ;; "$RB") hd=retro ;; *) hd=other ;; esac
+  by=n
+  case "$w" in
+    hd-snap) cmp -s "$P3B/$w.want" "$d/clone/_bmad-output/pipeline-snapshot.md" && by=y ;;
+    hd-rewrite)
+      cmp -s "$P3B/$w.want" "$d/clone/_bmad-output/compaction-log.md" && [ ! -e "$d/clone/.git/ai-dlc-land-hook-dirt" ] && by=y ;;
+    hd-nonhook)
+      cmp -s "$P3B/$w.want" "$d/clone/_bmad-output/compaction-log.md" && [ "$(cat "$d/clone/notes.txt")" = n-dirty ] \
+        && [ ! -e "$d/clone/.git/ai-dlc-land-hook-dirt" ] && by=y ;;
+    hd-log)
+      cmp -s "$P3B/$w.want" "$d/clone/_bmad-output/compaction-log.md" && [ "$(cat "$d/clone/notes.txt")" = n-wip ] && by=y ;;
+    *) cmp -s "$P3B/$w.want" "$d/clone/_bmad-output/compaction-log.md" && by=y ;;
+  esac
+  how="$(grep -m1 '^LAND-HOOK-DIRT: set aside in ' <<<"$out")"
+  if [ -n "$how" ]; then how="${how##*: }"; how="${how//_bmad-output\//}"; how="${how// /=}"; else how=-; fi
+  printf '%s/%s/%s/%s/%s' "$ld" "$hd" "$by" "$how" "$rc"
+}
+GOT3B=""; for w in $WORLDS3B; do GOT3B="$GOT3B $w:$(run_hd "$w")"; done; GOT3B="${GOT3B# }"
+EXPECTED3B="hd-log:ok/main/y/compaction-log.md=appended/0 hd-snap:ok/main/y/pipeline-snapshot.md=verbatim/0 hd-nonhook:HB/retro/y/-/nz hd-grow:HBD/retro/y/compaction-log.md=verbatim+hook-writes/nz hd-rewrite:HB/retro/y/-/nz hd-lock:HBA/retro/y/nothing/nz"
+if [ "$GOT3B" = "$EXPECTED3B" ]; then
+  ok "part 3b, 6 worlds: land sets a dirty hook-written file aside and lands, re-appending a log's own lines to main's copy and restoring a snapshot verbatim; a dirty non-hook path, and a rewritten log main also changed, keep the refusal with nothing set aside; a hook write between the set-aside and the checkout refuses with the write kept; a failed reset refuses with the file written once"
+else
+  bad "part 3b battery: expected [$EXPECTED3B], got [$GOT3B]"
+fi
+fi
+
+# ============================================================================
 # PART 4 — retro.md 7a's MERGE. `gh pr merge` exits non-zero after a remote-successful squash
 # whenever its LOCAL cleanup fails, so the block decides from the PR's state on GitHub: on a
 # non-zero merge exit it asks `gh pr view <n> --json state --jq .state` and only an exact MERGED
@@ -1817,4 +1965,4 @@ echo
 if [ "$PENDN" -gt 0 ]; then
   echo "retro-branch-behind-main: $PENDN PENDING row(s) skipping $SKIPPED -- their subjects have not arrived in this retro.md"
 fi
-report_end retro-branch-behind-main "$((31 - SKIPPED + PENDBAD))"
+report_end retro-branch-behind-main "$((32 - SKIPPED + PENDBAD))"

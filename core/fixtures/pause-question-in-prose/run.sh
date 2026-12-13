@@ -36,6 +36,11 @@ command -v jq >/dev/null 2>&1 || { echo "FIXTURE ERROR: jq required" >&2; exit 2
 SCHEMA="$(pick "$HERE/../../schemas/pause-routing.json" \
                "$HERE/../../../core/schemas/pause-routing.json" \
                "$HERE/../../../.claude/schemas/pause-routing.json")"
+# The harness-origin declaration, copied into a project only by drive's `ho` argument (H13): the pause-turn arm's
+# write scan reads it to tell Stop-hook feedback from an operator prompt.
+HO="$(pick "$HERE/../../schemas/harness-origin.json" \
+           "$HERE/../../../core/schemas/harness-origin.json" \
+           "$HERE/../../../.claude/schemas/harness-origin.json")"
 
 ROOT="$(bash "$HERE/seed.sh")"
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
@@ -82,11 +87,17 @@ mkproj() { # <dir> <flag 0|1> <snapshot 0|1> [pending.md to copy under docs/esca
   [ "$3" = "1" ] && cp "$ROOT/snapshot.md" "$1/_bmad-output/pipeline-snapshot.md"
   return 0
 }
+# drive's 8th argument `ho` copies the harness-origin declaration into the project's .claude/schemas/.
+# drive's 7th argument `lease` writes a wait-beat lease (`.beat-inflight`) an hour ahead; STOP_ACTIVE=true sends
+# `stop_hook_active: true` (the harness's forced-continuation flag).
+STOP_ACTIVE=false
 drive() {
-  local case="$1" t="$2" flag="$3" snap="$4" hk="${5:-$HOOK}" pend="${6:-}"
+  local case="$1" t="$2" flag="$3" snap="$4" hk="${5:-$HOOK}" pend="${6:-}" lease="${7:-}" ho="${8:-}"
   local proj="$ROOT/proj-$case"
   mkproj "$proj" "$flag" "$snap" "$pend"
-  jq -nc --arg t "$t" --arg s "fx-$case" '{transcript_path:$t,session_id:$s}' \
+  [ "$ho" = ho ] && mkdir -p "$proj/.claude/schemas" && cp "$HO" "$proj/.claude/schemas/harness-origin.json"
+  [ "$lease" = lease ] && echo "$(( $(date +%s) + 3600 ))" > "$proj/_bmad-output/.beat-inflight"
+  jq -nc --arg t "$t" --arg s "fx-$case" --argjson sa "$STOP_ACTIVE" '{transcript_path:$t,session_id:$s} + (if $sa then {stop_hook_active:true} else {} end)' \
     | CLAUDE_PROJECT_DIR="$proj" AI_DLC_PAUSE_ROUTING_SCHEMA="${SCHEMA:-}" \
       inproc_run "$hk" hkcont_main > "$ROOT/out-$case.json" 2>"$ROOT/err-$case.txt"
   printf '%s' "$?" > "$ROOT/rc-$case"
@@ -132,8 +143,9 @@ case "$(reason f2)" in
   *) bad "F2 the block reason does NOT name Rule 11(a). This is the motivating turn: the reason text told the lead to create the pause flag, it did, and the question stayed prose" ;;
 esac
 case "$(reason f2)" in
-  *"AskUserQuestion, every option stating its effect and the value it leaves in force, recommended option first unless an option sets or leaves in force an operator-owned value"*"then no option is badged"*) ok "F2 the paragraph names the tool, the effects clause, the option order and the unbadged case" ;;
-  *) bad "F2 the paragraph does not name AskUserQuestion with each option's effect, the recommended option first, and no badge on an operator-owned value — the lead is told it is wrong and not what to do instead" ;;
+  *UNBADGED*|*"no option is badged"*) bad "F2 the paragraph still offers an unbadged ask: $(reason f2)" ;;
+  *"AskUserQuestion, every option stating its effect and the value it leaves in force, the option you recommend badged \`(Recommended)\`"*"an operator-owned value"*"you recommend, the operator decides"*"No premise: <reason>"*) ok "F2 the paragraph names the tool, the effects clause, the badge on every question (an operator-owned value included) and the premise rule" ;;
+  *) bad "F2 the paragraph does not name AskUserQuestion with each option's effect, the recommended option badged on every question, an operator-owned value included, and the premise rule — the lead is told it is wrong and not what to do instead" ;;
 esac
 case "$(reason f2)" in
   *"PRODUCTION VALIDATION CHECKPOINT: that is asked in prose"*)
@@ -358,6 +370,83 @@ drive p6 "$ROOT/dpopen.jsonl" 1 0 "$HOOK" "$ROOT/p-two.md"
 haskey p6 systemMessage \
   && ok "P6 two entries naming the token -> fires (fail closed)" \
   || bad "P6 two matching entries went silent"
+
+# --- T1-T3: the TIMED DECISION PENDING heading joins only with a Proceeds-at line AND a live wait-beat lease ----------
+# Seeded with the pause flag UP: with the flag down a live lease exits at Check 2b first, so a flag-down world would pass
+# vacuously. T1 is silent; T2 drops the lease and T3 the Proceeds-at line, one property apart, and both still warn.
+mkentry "$ROOT/t-open.md" DECIDED_AUTONOMOUSLY "open $DASH DP-308-1"
+printf '**Proceeds at:** 2026-11-20T14:30:00Z\n' >> "$ROOT/t-open.md"
+drive t1 "$ROOT/dptimed.jsonl" 1 0 "$HOOK" "$ROOT/t-open.md" lease
+if ! haskey t1 systemMessage && logged t1 '^## .*-- ALLOWED_BY_PAUSE$'; then
+  ok "T1 timed heading + one open entry with Proceeds at + a live lease (flag UP) -> allowed, no systemMessage"
+else bad "T1 the timed DECISION PENDING block with its entry and a live beat still warned, or the stop was not allowed: $(cat "$ROOT/out-t1.json")"; fi
+drive t2 "$ROOT/dptimed.jsonl" 1 0 "$HOOK" "$ROOT/t-open.md"
+haskey t2 systemMessage \
+  && ok "T2 the same timed block with NO lease -> still warns (nothing wakes the lead at the stated time)" \
+  || bad "T2 a timed block with no live beat went silent"
+drive t3 "$ROOT/dptimed.jsonl" 1 0 "$HOOK" "$ROOT/p-open.md" lease
+haskey t3 systemMessage \
+  && ok "T3 the timed block with a live lease but no Proceeds at line in the entry -> still warns" \
+  || bad "T3 a timed block whose entry carries no Proceeds at line went silent"
+
+# --- H1-H13: THE PAUSE-TURN ARM. The lead touched the pause flag this turn and the reply names no operator action:
+# the Stop is BLOCKED ONCE. Every silent cell is one property away from H1 and asserts the stop was allowed by pause.
+h13_blocked() { jq -e '.decision=="block"' < "$ROOT/out-$1.json" >/dev/null 2>&1 && logged "$1" '^## .*-- PAUSE_WITHOUT_OPERATOR_ACTION$'; }
+h13_quiet() { # <case> <why>
+  if ! blocked "$1" && logged "$1" '^## .*-- ALLOWED_BY_PAUSE$' && ! logged "$1" '^## .*-- PAUSE_WITHOUT_OPERATOR_ACTION$'; then ok "$2"
+  else bad "$2 -- the stop was blocked or not allowed by pause: $(cat "$ROOT/out-$1.json")"; fi; }
+drive h1 "$ROOT/h13fire.jsonl" 1 0
+if h13_blocked h1; then ok "H1 the lead touched the flag this turn and named no operator action -> BLOCKED, PAUSE_WITHOUT_OPERATOR_ACTION logged"
+else bad "H1 the pause-turn arm did not block its own subject: $(cat "$ROOT/out-h1.json")"; fi
+case "$(reason h1)" in
+  *"Operator action:"*"(Recommended)"*|*"(Recommended)"*"Operator action:"*) ok "H1 the reason names both ways out: an AskUserQuestion badged (Recommended), or an Operator action: line" ;;
+  *) bad "H1 the block reason does not say how to comply: $(reason h1)" ;;
+esac
+logged h1 '^## .*-- ALLOWED_BY_PAUSE$' && bad "H1 an ALLOWED_BY_PAUSE row was written beside the block" || ok "H1 no ALLOWED_BY_PAUSE row beside the block"
+STOP_ACTIVE=true; drive h2 "$ROOT/h13fire.jsonl" 1 0; STOP_ACTIVE=false
+h13_quiet h2 "H2 stop_hook_active true (the forced turn) -> allowed: the block fires once"
+drive h3 "$ROOT/h13opaction.jsonl" 1 0
+h13_quiet h3 "H3 a final line opening Operator action: -> allowed"
+drive h4 "$ROOT/h13resume.jsonl" 1 0
+h13_quiet h4 "H4 a final /ai-dlc resume block closed by ---- -> allowed"
+drive h4b "$ROOT/h13resline.jsonl" 1 0
+h13_quiet h4b "H4b a final line naming /ai-dlc resume, no fence after it -> allowed"
+drive h5 "$ROOT/h13lastq.jsonl" 1 0
+h13_quiet h5 "H5 a ? in the last paragraph -> allowed"
+drive h6 "$ROOT/h13earlyq.jsonl" 1 0
+h13_blocked h6 && ok "H6 twin: a ? in an EARLIER paragraph only -> still BLOCKED" \
+  || bad "H6 a ? outside the last paragraph exempted the turn: $(cat "$ROOT/out-h6.json")"
+drive h7 "$ROOT/h13plain.jsonl" 1 0
+h13_quiet h7 "H7 the same turn in a session with no /ai-dlc marker -> allowed"
+drive h8 "$ROOT/h13bg.jsonl" 1 0
+h13_quiet h8 "H8 a run_in_background Bash of the lead's with no task-notification yet -> allowed"
+drive h9 "$ROOT/h13notouch.jsonl" 1 0
+h13_quiet h9 "H9 the same reply with no flag touch in the turn -> allowed (the arm keys on the lead's touch)"
+drive h10 "$ROOT/h13oldbg.jsonl" 1 0
+h13_blocked h10 && ok "H10 twin of H8: the never-notified background Bash was launched in an EARLIER turn -> still BLOCKED" \
+  || bad "H10 a background job from an earlier turn exempted this turn: $(cat "$ROOT/out-h10.json")"
+drive h11 "$ROOT/h13readflag.jsonl" 1 0
+h13_quiet h11 "H11 the lead only READ the flag ([ -f ... ]) -> allowed (a read is not a touch)"
+drive h12 "$ROOT/h13deepbad.jsonl" 1 0
+h13_quiet h12 "H12 an unparseable line beyond the 200-record tail: the full parse fails -> allowed (fail-open)"
+drive h12ok "$ROOT/h13deepok.jsonl" 1 0
+h13_blocked h12ok && ok "H12 twin: the same file without the bad line -> BLOCKED (the full parse was reached)" \
+  || bad "H12 twin: the padded firing turn did not block, so H12 proves nothing: $(cat "$ROOT/out-h12ok.json")"
+if [ -n "$HO" ]; then
+  echo "HERMETIC-CONSUMED core/schemas/harness-origin.json"
+  drive h13 "$ROOT/h13hookfb.jsonl" 1 0 "$HOOK" "" "" ho
+  h13_blocked h13 && ok "H13 a flag write, then a Stop-hook feedback record, then a stop naming no action -> BLOCKED (feedback opens no turn for the write scan)" \
+    || bad "H13 a Stop-hook feedback record hid the lead's flag write: $(cat "$ROOT/out-h13.json")"
+  drive h13d "$ROOT/h13hookctx.jsonl" 1 0 "$HOOK" "" "" ho
+  h13_blocked h13d && ok "H13 a flag write, then a record holding only hook-injected <system-reminder> context -> BLOCKED (no turn opens)" \
+    || bad "H13 a hook-injected context record hid the lead's flag write: $(cat "$ROOT/out-h13d.json")"
+  drive h13b "$ROOT/h13opprompt.jsonl" 1 0 "$HOOK" "" "" ho
+  h13_quiet h13b "H13 twin: the record after the write is an operator prompt -> allowed (the write was the previous turn's)"
+  drive h13c "$ROOT/h13notif.jsonl" 1 0 "$HOOK" "" "" ho
+  h13_quiet h13c "H13 twin: the record after the write is a task-notification -> allowed (a notification opens a turn)"
+else
+  bad "H13 the harness-origin declaration (schemas/harness-origin.json) was not found beside the hook"
+fi
 
 # --- the cli cells (cells.decl): the hook started as a PROGRAM once per distinct outcome -----------------------
 # The hook exits 0 on every path; its outcomes are a block verdict, an allow carrying an operator systemMessage, and

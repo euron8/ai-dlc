@@ -31,3 +31,5 @@ core/scripts/validate-artifact-derivations.sh
 core/scripts/validate-escalation-status-vocabulary.sh
 core/scripts/label-source-check.sh
 core/skills/ai-dlc/escalations.md
+# Part 3b: the pipeline-state partition seeded into each hook-dirt world, read by retro-close.sh land.
+core/schemas/pipeline-state-paths.json

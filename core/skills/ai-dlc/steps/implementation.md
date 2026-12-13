@@ -276,7 +276,7 @@ Monitor task progress:
 - When a QA `NEEDS_REWORK` names a `requirement divergence` HARD_BLOCK
   (`qa.md` Validation Checklist), ask the operator by `AskUserQuestion`
   under Rule 3(a), with no flag, before dispatching any dev rework.
-  The question marks one option `(Recommended)` or states `UNBADGED: <reason>`.
+  The question marks one option `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
 - Gate progress is recorded in each gate's `gate-transition.sh` plan and the story's gate log;
   `sprint-status.yaml` carries no gate fields.
 - Every implementation gate 3 is dispatched for exactly one story (its adjudicator brief carries a

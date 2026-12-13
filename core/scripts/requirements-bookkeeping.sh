@@ -210,20 +210,21 @@ EOF
     [ -s "${TMPDIR:-/tmp}/rb.quote.$$" ] && { cat "${TMPDIR:-/tmp}/rb.quote.$$"; found=1; }
     rm -f "${TMPDIR:-/tmp}/rb.quote.$$"
   fi
-  # ANSWERED: a decision heading in the PRD (`- **D-<n> ...` or `#... D-<n>`) carrying no word ANSWERED, whose D-<n>
-  # is named, word-bounded, by an `- LR-S<N>-<m>` bullet of the PRD or the slot (the slot is read too: the precheck
-  # can run before --mirror-lr). A D-<n> no PRD heading carries is another series' and is not read. FP set measured
-  # on graph s320-s324 PRD release states: 0, with no narrowing; the s320 bullets naming D-2 and D-6 meet headings
-  # already marked ANSWERED.
+  # ANSWERED: a decision heading in the PRD (`- **<id> ...` or `#... <id>`) carrying no word ANSWERED, whose <id> is
+  # named, word-bounded, by an `- LR-S<N>-<m>` bullet of the PRD or the slot (the slot is read too: the precheck can
+  # run before --mirror-lr). An id is `D-(S[0-9]+-)?[0-9]+`: `D-<n>` or the sprint-qualified `D-S<k>-<n>`. A heading
+  # id is followed by a non-digit; a bullet id is the longest match, so `D-S9-12` never names `D-S9-1`. An id no PRD
+  # heading carries is another series' and is not read. FP set measured on graph PRD states of s320-s325 (every
+  # commit touching prd.md from the s320 authoring chain to the s325 landing): 0, with no narrowing.
   awk -v n="$n" -v prd="$PRD" -v rel="${PRD#"$ROOT"/}" -v root="$ROOT/" '
-    FILENAME == prd && ($0 ~ /^(- )?\*\*D-[0-9]+([^0-9]|$)/ || $0 ~ /^#+[ ]+D-[0-9]+([^0-9]|$)/) {
-      match($0, /D-[0-9]+/); hn++; HD[hn] = substr($0, RSTART, RLENGTH); HL[hn] = FNR
+    FILENAME == prd && ($0 ~ /^(- )?\*\*D-(S[0-9]+-)?[0-9]+([^0-9]|$)/ || $0 ~ /^#+[ ]+D-(S[0-9]+-)?[0-9]+([^0-9]|$)/) {
+      match($0, /D-(S[0-9]+-)?[0-9]+/); hn++; HD[hn] = substr($0, RSTART, RLENGTH); HL[hn] = FNR
       HA[hn] = ($0 ~ /(^|[^A-Za-z])ANSWERED([^A-Za-z]|$)/)
     }
     $0 ~ ("^- LR-S" n "-[0-9]+([^0-9]|$)") {
       id = $2; sub(/:$/, "", id); lab = $0
       t = lab; off = 0
-      while (match(t, /D-[0-9]+/)) {
+      while (match(t, /D-(S[0-9]+-)?[0-9]+/)) {
         b = (off + RSTART > 1) ? substr(lab, off + RSTART - 1, 1) : ""
         if (b !~ /[A-Za-z0-9_-]/) { d = substr(t, RSTART, RLENGTH)
           if (!(d in BY)) { f = FILENAME; if (index(f, root) == 1) f = substr(f, length(root) + 1); BY[d] = id " (" f ":" FNR ")" } }
