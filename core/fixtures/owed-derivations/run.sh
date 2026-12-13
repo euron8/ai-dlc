@@ -214,9 +214,19 @@ trap 'rm -rf "$WORK"' EXIT
 # battery drives this file) sits in a directory that holds the stub. The stub answers from
 # `<root>/.sprint-id` and exits 1 when that file is absent, which is the unresolvable-sprint world.
 # The stub is generated here, so it is not an input to declare.
-BIN="$WORK/bin"; mkdir -p "$BIN"
+# The copy's directory ends in core/scripts so the invocation judge reads each start as one of the reader's;
+# AI_DLC_PROJECT_ROOT is set at every start, so the copy never resolves a root by walking up from itself.
+BIN="$WORK/rdbin/core/scripts"; mkdir -p "$BIN"
 write_stub() { # <dir>
   printf '#!/usr/bin/env bash\n[ "${1:-}" = sprint-id ] || exit 2\nshift; r=""; [ "${1:-}" = --root ] && r="${2:-}"\n[ -f "$r/.sprint-id" ] || exit 1\ncat "$r/.sprint-id"\n' > "$1/sprint-status.sh"
+}
+# cod_n -> CODTAG, the next `cli-<shard>-cod-<n>` cell for one start of a reader copy. The counter is a file, so a
+# start inside $( ) or ( ) still advances it; the shard's cells.decl declares cli-<shard>-cod-1 .. N.
+cod_n() {
+  local n=0
+  { read -r n < "$WORK/.codtag.n"; } 2>/dev/null || n=0
+  n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.codtag.n"
+  CODTAG="cli-$GROUP-cod-$n"
 }
 write_stub "$BIN"
 cp "$READER" "$BIN/check-owed-derivations.sh"
@@ -242,12 +252,12 @@ TAB="$(printf '\t')"
 # rd <root> <record> -> sets OUT (stdout), ERR (stderr), RC
 rd() {
   local o="$WORK/rd.out" e="$WORK/rd.err"
-  ( cd / && AI_DLC_PROJECT_ROOT="$1" bash "$BIN/check-owed-derivations.sh" "$2" > "$o" 2> "$e" ); RC=$?
+  cod_n; ( cd / && AI_DLC_PROJECT_ROOT="$1" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" "$2" > "$o" 2> "$e" ); RC=$?
   OUT="$(cat "$o")"; ERR="$(cat "$e")"
 }
 # scope_in <root> <rel path> -> sets SC (stdout) and RC for the reader's --scope mode
 scope_in() {
-  SC="$( cd / && AI_DLC_PROJECT_ROOT="$1" bash "$BIN/check-owed-derivations.sh" --scope "$2" 2>"$WORK/sc.err" )"; RC=$?
+  cod_n; SC="$( cd / && AI_DLC_PROJECT_ROOT="$1" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --scope "$2" 2>"$WORK/sc.err" )"; RC=$?
 }
 # info_count -> how many INFO past-sprint lines OUT carries
 info_count() { awk -F'\t' '$1 == "INFO" && $2 == "past-sprint" { n++ } END { print n + 0 }' <<<"$OUT"; }
@@ -308,10 +318,12 @@ done
 if sg rec; then
 # ---- B0: the seed is what the world claims -------------------------------------------------------
 # CONTROL: the real validator, run on the same files, must FAIL the stale ones and PASS the fresh one.
-v_rc() { ( cd "$R" && AI_DLC_PROJECT_ROOT="$R" bash "$R/scripts/ai-dlc/validate-artifact-derivations.sh" "$R/$1" >/dev/null 2>"$WORK/v.err" ); echo $?; }
-rc_is "B0a control: the validator FAILS the stale prd fence" 1 "$(v_rc "$PRD")"
-rc_is "B0b control: the validator PASSES the fresh later copy's file once the stale one is gone" 0 "$(printf '# x\n\n'"$(fence 1)"'\n' > "$R/fresh.md"; v_rc fresh.md)"
-ck "B0c the s<N> record with a later copy prints SUPERSEDED on the verdict stream" "SUPERSEDED: $R/$REC3:" "$(cd "$R" && AI_DLC_PROJECT_ROOT="$R" bash scripts/ai-dlc/validate-artifact-derivations.sh "$R/$REC3" 2>&1 >/dev/null)"
+# v_rc <file> <cell id>: the validator started from R's INSTALLED copy, which the invocation judge counts against
+# core/scripts/validate-artifact-derivations.sh, so each start carries its own FXCELL (cells.decl).
+v_rc() { ( cd "$R" && AI_DLC_PROJECT_ROOT="$R" FXCELL="$2" bash "$R/scripts/ai-dlc/validate-artifact-derivations.sh" "$R/$1" >/dev/null 2>"$WORK/v.err" ); echo $?; }
+rc_is "B0a control: the validator FAILS the stale prd fence" 1 "$(v_rc "$PRD" cli-v-b0a)"
+rc_is "B0b control: the validator PASSES the fresh later copy's file once the stale one is gone" 0 "$(printf '# x\n\n'"$(fence 1)"'\n' > "$R/fresh.md"; v_rc fresh.md cli-v-b0b)"
+ck "B0c the s<N> record with a later copy prints SUPERSEDED on the verdict stream" "SUPERSEDED: $R/$REC3:" "$(cd "$R" && AI_DLC_PROJECT_ROOT="$R" FXCELL=cli-v-b0c bash scripts/ai-dlc/validate-artifact-derivations.sh "$R/$REC3" 2>&1 >/dev/null)"
 
 # ---- B1: two rows, both still failing -> exactly those two keys OPEN ------------------------------
 { row "$K_PRD" "$CMD"; row "$K_STORY" "$CMD"; } > "$WORK/b1.tsv"
@@ -352,12 +364,13 @@ rc_is "B3a prd.md and party-mode rows both OPEN" 0 "$([ "$(open_keys)" = "$K_PRD
 # call. Only the reader runs between the two listings, so the fixture's own seeding (empty.tsv,
 # repointed-only.tsv, closed-row.tsv, dir.tsv, dangling.tsv, mal1.tsv, mal2.tsv, each written BEFORE its
 # call) is in both and cancels. rd.out and rd.err are pruned: rd's own redirects rewrite them on every
-# call, so they are the harness's writes, not the reader's. The reader's scratch goes to ${TMPDIR:-/tmp}
+# call, so they are the harness's writes, not the reader's; cod_n's counter .codtag.n is pruned for the same
+# reason. The reader's scratch goes to ${TMPDIR:-/tmp}
 # via mktemp, a sibling of $WORK and never under it. A name, a type or a size the reader changes anywhere
 # under $WORK (the record's directory, or a root it judges) is recorded in B4_WROTE.
 b4_tree() {
-  { find "$WORK" \( -path "$WORK/rd.out" -o -path "$WORK/rd.err" \) -prune -o -print
-    find "$WORK" \( -path "$WORK/rd.out" -o -path "$WORK/rd.err" \) -prune -o -type f -exec wc -c {} +
+  { find "$WORK" \( -path "$WORK/rd.out" -o -path "$WORK/rd.err" -o -path "$WORK/.codtag.n" \) -prune -o -print
+    find "$WORK" \( -path "$WORK/rd.out" -o -path "$WORK/rd.err" -o -path "$WORK/.codtag.n" \) -prune -o -type f -exec wc -c {} +
   } 2>/dev/null | LC_ALL=C sort
 }
 B4_WROTE=""
@@ -443,7 +456,7 @@ rc_is "B6a superseded by a STALE later copy -> OPEN" 0 "$([ "$(open_keys)" = "$K
 row "$K_REC3E" "$CMD" > "$WORK/b6b.tsv"
 rd "$R" "$WORK/b6b.tsv"
 rc_is "B6b superseded by a FRESH later copy -> closed, exit 0" 0 "$RC"
-ck "B6c control: the same file's SUPERSEDED line names this key, so the closure is by the later copy" "SUPERSEDED: $R/$REC3:${K_REC3E##*:} by $R/$REC3:${K_REC3L##*:}" "$(cd "$R" && AI_DLC_PROJECT_ROOT="$R" bash scripts/ai-dlc/validate-artifact-derivations.sh "$R/$REC3" 2>&1 >/dev/null)"
+ck "B6c control: the same file's SUPERSEDED line names this key, so the closure is by the later copy" "SUPERSEDED: $R/$REC3:${K_REC3E##*:} by $R/$REC3:${K_REC3L##*:}" "$(cd "$R" && AI_DLC_PROJECT_ROOT="$R" FXCELL=cli-v-b6c bash scripts/ai-dlc/validate-artifact-derivations.sh "$R/$REC3" 2>&1 >/dev/null)"
 
 # ---- B7: STAYS-OPEN seeds that do not depend on supersession ---------------------------------------
 { row "$K_REC1" "$CMD"; row "$K_STORY" "$CMD"; row "$K_PRD" "$CMD"; } > "$WORK/b7.tsv"
@@ -458,7 +471,7 @@ cp "$R/$LIVE2" "$R4/$LIVE2"
 # it answers `--list` with a valid listing for its file (the real validator's shape), so B8b isolates the
 # no-verdict run from the listing
 printf '#!/usr/bin/env bash\nif [ "${1:-}" = --list ]; then printf "  %%s:%%s  %%s\\n" "%s/%s" "%s" "%s"; exit 0; fi\necho "REFUSED: seeded" >&2\nexit 2\n' "$R4" "$LIVE2" "${K_LIVE2##*:}" "$CMD" > "$R4/scripts/ai-dlc/validate-artifact-derivations.sh"
-v8="$(cd "$R4" && bash scripts/ai-dlc/validate-artifact-derivations.sh "$R4/$LIVE2" >/dev/null 2>&1; echo $?)"
+v8="$(cd "$R4" && FXCELL=cli-v-b8a bash scripts/ai-dlc/validate-artifact-derivations.sh "$R4/$LIVE2" >/dev/null 2>&1; echo $?)"
 rc_is "B8a control: the seeded validator exits 2" 2 "$v8"
 row "$K_LIVE2" "$CMD" > "$WORK/b8.tsv"
 rd "$R4" "$WORK/b8.tsv"
@@ -541,7 +554,7 @@ done
 # `scope_batch tokens` over the one line <p> (check-owed-derivations.sh), so each arm reads the function the CLI
 # runs. The Sc arms above are the per-path CLI drives, and Bt1 below byte-compares a batch with per-path --scope.
 smap_load() { # <root> <newline-separated paths> -> SMAP (the batch's `TOKEN<TAB>path` lines), SMAP_RC
-  SMAP="$( cd / && printf '%s\n' "$2" | AI_DLC_PROJECT_ROOT="$1" bash "$BIN/check-owed-derivations.sh" --scope-batch 2>"$WORK/smap.err" )"; SMAP_RC=$?
+  cod_n; SMAP="$( cd / && printf '%s\n' "$2" | AI_DLC_PROJECT_ROOT="$1" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --scope-batch 2>"$WORK/smap.err" )"; SMAP_RC=$?
 }
 scope_of() { # <root> <rel path> -> SC and RC, read from that root's batch; a path no batch was given runs --scope
   local m="" rc=1
@@ -623,7 +636,7 @@ scope_of "$RH" "_bmad-output/planning-artifacts/s1/x.md"; rc_is "Hc2 control: s<
 # ---- Bt: --scope-batch is the SAME classification, resolved once -------------------------------------
 BPATHS="$(printf '%s\n' $HSHAPES "$LIVEGA" $NEARS "$PASTDOC" "$S19DOC" "_bmad-output/specs/s317/x.md" "_bmad-output/specs/s1/x.md" "_bmad-output/party-mode/s1/seat.md" "_bmad-output/planning-artifacts/s319.md" "_bmad-output/planning-artifacts/s1/x.md" "_bmad-output/planning-artifacts/prd.md")"
 batch_in() { # <root> <stdin text> -> BOUT, BRC, BERR
-  BOUT="$( cd / && printf '%s' "$2" | AI_DLC_PROJECT_ROOT="$1" bash "$BIN/check-owed-derivations.sh" --scope-batch 2>"$WORK/b.err" )"; BRC=$?
+  cod_n; BOUT="$( cd / && printf '%s' "$2" | AI_DLC_PROJECT_ROOT="$1" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --scope-batch 2>"$WORK/b.err" )"; BRC=$?
   BERR="$(cat "$WORK/b.err")"
 }
 batch_in "$RH" "$BPATHS
@@ -673,13 +686,13 @@ rc_is "Sp7 an s19 stale row with current sprint 1 -> exit 0, INFO, no OPEN" 0 "$
 # Sm1/Sm2: --summary prints the count line and every OPEN line, writes the full output (INFO lines too) to the file.
 row "$K_STORY" "$CMD" > "$WORK/sm1.tsv"; row "$K_PAST" "$CMD" >> "$WORK/sm1.tsv"; row "$K_S19" "$CMD" >> "$WORK/sm1.tsv"
 SMF="$WORK/sm/deep/owed.last"
-SMO="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF" "$WORK/sm1.tsv" 2>/dev/null )"; SMRC=$?
+cod_n; SMO="$( cd / && AI_DLC_PROJECT_ROOT="$R" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --summary "$SMF" "$WORK/sm1.tsv" 2>/dev/null )"; SMRC=$?
 ck "Sm1a offender: the summary line counts one OPEN and two past-sprint rows" "owed-derivations: OPEN 1, INFO past-sprint 2, INFO history 0, UNMEASURED 0, exit 1, full output $SMF" "$SMO"
 rc_is "Sm1b offender: exit 1, one OPEN line on stdout, no INFO line on stdout" 0 "$([ "$SMRC" = 1 ] && [ "$(grep -c "^OPEN${TAB}" <<<"$SMO")" = 1 ] && ! grep -q '^INFO' <<<"$SMO" && echo 0 || echo 1)"
 rc_is "Sm1c offender: the file holds the OPEN line and both INFO past-sprint lines" 0 "$([ "$(grep -c "^OPEN${TAB}" "$SMF")" = 1 ] && [ "$(grep -c "^INFO${TAB}past-sprint" "$SMF")" = 2 ] && echo 0 || echo 1)"
 row "$K_PAST" "$CMD" > "$WORK/sm2.tsv"; row "$K_S19" "$CMD" >> "$WORK/sm2.tsv"
 SMF2="$WORK/sm2.last"
-SMO2="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF2" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC2=$?
+cod_n; SMO2="$( cd / && AI_DLC_PROJECT_ROOT="$R" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --summary "$SMF2" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC2=$?
 ck "Sm2a near-miss: INFO rows only -> OPEN 0, INFO past-sprint 2" "owed-derivations: OPEN 0, INFO past-sprint 2, INFO history 0, UNMEASURED 0, exit 0, full output $SMF2" "$SMO2"
 rc_is "Sm2b near-miss: exit 0, no OPEN line and no INFO line on stdout, INFO lines in the file" 0 "$([ "$SMRC2" = 0 ] && ! grep -q "^OPEN${TAB}" <<<"$SMO2" && ! grep -q '^INFO' <<<"$SMO2" && [ "$(grep -c "^INFO${TAB}past-sprint" "$SMF2")" = 2 ] && echo 0 || echo 1)"
 # Sm3-Sm5: --summary on its three non-count outcomes. Sm3 the reader's exit 2 (sprint unresolvable with a row to judge) is
@@ -688,16 +701,16 @@ rc_is "Sm2b near-miss: exit 0, no OPEN line and no INFO line on stdout, INFO lin
 # for all three: a present record gives UNMEASURED 0.
 R5s="$WORK/rd5s"; mkroot "$R5s"; rm -f "$R5s/.sprint-id"; cp "$R/$STORY" "$R5s/$STORY"
 SMF3="$WORK/sm3.last"
-SMO3="$( cd / && AI_DLC_PROJECT_ROOT="$R5s" bash "$BIN/check-owed-derivations.sh" --summary "$SMF3" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC3=$?
+cod_n; SMO3="$( cd / && AI_DLC_PROJECT_ROOT="$R5s" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --summary "$SMF3" "$WORK/sm2.tsv" 2>/dev/null )"; SMRC3=$?
 ck "Sm3a exit 2: the summary line reports exit 2 with no count" "owed-derivations: OPEN 0, INFO past-sprint 0, INFO history 0, UNMEASURED 0, exit 2, full output $SMF3" "$SMO3"
 rc_is "Sm3b exit 2: the call exits 2 with the file written" 0 "$([ "$SMRC3" = 2 ] && [ -e "$SMF3" ] && echo 0 || echo 1)"
 SMF4="$WORK/sm4.last"
-SMO4="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF4" "$WORK/no-such-record.tsv" 2>/dev/null )"; SMRC4=$?
+cod_n; SMO4="$( cd / && AI_DLC_PROJECT_ROOT="$R" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --summary "$SMF4" "$WORK/no-such-record.tsv" 2>/dev/null )"; SMRC4=$?
 ck "Sm4a absent record: UNMEASURED 1, exit 0" "owed-derivations: OPEN 0, INFO past-sprint 0, INFO history 0, UNMEASURED 1, exit 0, full output $SMF4" "$SMO4"
 rc_is "Sm4b absent record: exit 0 and the file holds exactly one UNMEASURED line" 0 "$([ "$SMRC4" = 0 ] && [ "$(grep -c '^UNMEASURED:' "$SMF4")" = 1 ] && echo 0 || echo 1)"
 SMF5="$WORK/sm5.last"
 [ ! -e "$R/_bmad-output/ai-dlc-update/owed-derivations.tsv" ] || { echo "FIXTURE ERROR: Sm5 needs the default record absent under $R" >&2; exit 2; }
-SMO5="$( cd / && AI_DLC_PROJECT_ROOT="$R" bash "$BIN/check-owed-derivations.sh" --summary "$SMF5" 2>/dev/null )"; SMRC5=$?
+cod_n; SMO5="$( cd / && AI_DLC_PROJECT_ROOT="$R" FXCELL="$CODTAG" bash "$BIN/check-owed-derivations.sh" --summary "$SMF5" 2>/dev/null )"; SMRC5=$?
 ck "Sm5a a call with no record argument: UNMEASURED 1, exit 0" "owed-derivations: OPEN 0, INFO past-sprint 0, INFO history 0, UNMEASURED 1, exit 0, full output $SMF5" "$SMO5"
 rc_is "Sm5b a call with no record argument: exit 0 and the file names the default record" 0 "$([ "$SMRC5" = 0 ] && grep -qF '_bmad-output/ai-dlc-update/owed-derivations.tsv' "$SMF5" && echo 0 || echo 1)"
 # Sn: an unresolvable sprint is a refusal, never a guess and never PAST
@@ -975,25 +988,25 @@ for k in "$K_LS1" "$K_LS1C" "$K_LS4C" "$K_LS6" "$K_LS8A" "$K_LS8B"; do
   case "$k" in *:|*::*) echo "FIXTURE ERROR: a seeded LIVING derivation line was not found ($k)" >&2; exit 2 ;; esac
 done
 # CONTROLS, reader-independent: each seed is what its world claims, by the real validator.
-lv() { ( cd "$1" && AI_DLC_PROJECT_ROOT="$1" bash "$1/scripts/ai-dlc/validate-artifact-derivations.sh" "$1/$2" 2>&1 >/dev/null ); }
-rc_is "S1c control: the validator FAILS both the core and the consumer fence in the S1 world" 2 "$(lv "$LS1" "$LPRD" | grep -c '^FAIL (STALE): ')"
-rc_is "S2c control: the validator FAILS the past-sprint core fence" 1 "$(lv "$LS2" "$LPAST" | grep -c '^FAIL (STALE): ')"
-rc_is "S4c control: the validator prints an UNRUN line for each awk-137 fence (core, consumer)" 11 "$(lv "$LS4C" "$LPRD" | grep -c '^UNRUN: ')$(lv "$LS4S" "$LPRD" | grep -c '^UNRUN: ')"
-rc_is "S8c control: neither deleted core file exists, and the validator FAILS all three fences" 3 "$([ ! -e "$LS8/scripts/ai-dlc/gone.sh" ] && [ ! -e "$LS8/scripts/ai-dlc/deleted.sh" ] && lv "$LS8" "$LPRD" | grep -c '^FAIL (STALE): ')"
-rc_is "S6bc control: the validator FAILS only the first ledger fence in S6b (the later copy reproduces)" 1 "$(lv "$LS6B" "$LLEDGER" | grep -c '^FAIL (')"
-rc_is "S11c0 control: the validator gives a FAIL or UNRUN line for all nineteen S11/S12/CH fences" 19 "$(lv "$LS11" "$LPRD" | grep -cE '^(FAIL \(|UNRUN: )')"
-rc_is "CHc control: the validator FAILs exactly the seven CH chain fences as ALLOWLIST (a chain is never run)" 7 "$(lv "$LS11" "$LPRD" | grep -c '^FAIL (ALLOWLIST): ')"
-rc_is "S15c0 control: the validator gives a FAIL or UNRUN line for all eighteen G/RP/SL/CD fences" 18 "$(lv "$LS15" "$LPRD" | grep -cE '^(FAIL \(|UNRUN: )')"
+lv() { ( cd "$1" && AI_DLC_PROJECT_ROOT="$1" FXCELL="$3" bash "$1/scripts/ai-dlc/validate-artifact-derivations.sh" "$1/$2" 2>&1 >/dev/null ); }
+rc_is "S1c control: the validator FAILS both the core and the consumer fence in the S1 world" 2 "$(lv "$LS1" "$LPRD" cli-lv-s1c | grep -c '^FAIL (STALE): ')"
+rc_is "S2c control: the validator FAILS the past-sprint core fence" 1 "$(lv "$LS2" "$LPAST" cli-lv-s2c | grep -c '^FAIL (STALE): ')"
+rc_is "S4c control: the validator prints an UNRUN line for each awk-137 fence (core, consumer)" 11 "$(lv "$LS4C" "$LPRD" cli-lv-s4c | grep -c '^UNRUN: ')$(lv "$LS4S" "$LPRD" cli-lv-s4s | grep -c '^UNRUN: ')"
+rc_is "S8c control: neither deleted core file exists, and the validator FAILS all three fences" 3 "$([ ! -e "$LS8/scripts/ai-dlc/gone.sh" ] && [ ! -e "$LS8/scripts/ai-dlc/deleted.sh" ] && lv "$LS8" "$LPRD" cli-lv-s8c | grep -c '^FAIL (STALE): ')"
+rc_is "S6bc control: the validator FAILS only the first ledger fence in S6b (the later copy reproduces)" 1 "$(lv "$LS6B" "$LLEDGER" cli-lv-s6bc | grep -c '^FAIL (')"
+rc_is "S11c0 control: the validator gives a FAIL or UNRUN line for all nineteen S11/S12/CH fences" 19 "$(lv "$LS11" "$LPRD" cli-lv-s11c0 | grep -cE '^(FAIL \(|UNRUN: )')"
+rc_is "CHc control: the validator FAILs exactly the seven CH chain fences as ALLOWLIST (a chain is never run)" 7 "$(lv "$LS11" "$LPRD" cli-lv-chc | grep -c '^FAIL (ALLOWLIST): ')"
+rc_is "S15c0 control: the validator gives a FAIL or UNRUN line for all eighteen G/RP/SL/CD fences" 18 "$(lv "$LS15" "$LPRD" cli-lv-s15c0 | grep -cE '^(FAIL \(|UNRUN: )')"
 s6ec=""
 for d in "$LS6E" "$LS6F" "$LS6G"; do
-  v6="$(lv "$d" "$LLEDGER")"; l6="$( cd "$d" && AI_DLC_PROJECT_ROOT="$d" bash scripts/ai-dlc/validate-artifact-derivations.sh --list "$d/$LLEDGER" 2>/dev/null )"
+  v6="$(lv "$d" "$LLEDGER" "cli-lv-${d##*/}")"; l6="$( cd "$d" && AI_DLC_PROJECT_ROOT="$d" FXCELL="cli-list-${d##*/}" bash scripts/ai-dlc/validate-artifact-derivations.sh --list "$d/$LLEDGER" 2>/dev/null )"
   n6="$(grep -c "^FAIL (STALE): $d/$LLEDGER:${K_LS6E##*:} " <<<"$v6")" || n6=0
   m6="$(grep -cF "  $LCMD" <<<"$l6")" || m6=0
   s6ec="$s6ec$n6$m6 "
 done
 rc_is "S6ec control: in S6e-S6g the validator FAILS the first ledger fence and lists no later copy of its command" "11 11 11 " "$s6ec"
-rc_is "PUc control: the validator lists NO command in the PU file (its only copy is in an unclosed fence), and a raw scan sees one" "0 1 " "$( { ( cd "$LSPU" && AI_DLC_PROJECT_ROOT="$LSPU" bash scripts/ai-dlc/validate-artifact-derivations.sh --list "$LSPU/$LPRD" 2>/dev/null ) | grep -c '^  '; grep -cxF "\$ $LCMD" "$LSPU/$LPRD"; } | tr '\n' ' ')"
-v13="$( ( cd "$LS13" && AI_DLC_PROJECT_ROOT="$LS13" bash scripts/ai-dlc/validate-artifact-derivations.sh "$LS13/$LPRD" "$LS13/_bmad-output/planning-artifacts/notes.md" > /dev/null 2> "$WORK/v13.err" ); echo $?)"
+rc_is "PUc control: the validator lists NO command in the PU file (its only copy is in an unclosed fence), and a raw scan sees one" "0 1 " "$( { ( cd "$LSPU" && AI_DLC_PROJECT_ROOT="$LSPU" FXCELL=cli-list-pu bash scripts/ai-dlc/validate-artifact-derivations.sh --list "$LSPU/$LPRD" 2>/dev/null ) | grep -c '^  '; grep -cxF "\$ $LCMD" "$LSPU/$LPRD"; } | tr '\n' ' ')"
+v13="$( ( cd "$LS13" && AI_DLC_PROJECT_ROOT="$LS13" FXCELL=cli-v-s13c0 bash scripts/ai-dlc/validate-artifact-derivations.sh "$LS13/$LPRD" "$LS13/_bmad-output/planning-artifacts/notes.md" > /dev/null 2> "$WORK/v13.err" ); echo $?)"
 rc_is "S13c0 control: the wrapper's run exits 2 with NO UNRUN line, and the removed file is back afterwards" 0 "$([ "$v13" = 2 ] && ! grep -q '^UNRUN: ' "$WORK/v13.err" && [ -f "$LS13/_bmad-output/planning-artifacts/notes.md" ] && echo 0 || echo 1)"
 
 # SC1's subject is the here-string `--scope` dispatch. A consumer's installed reader may predate it, because this
@@ -1016,11 +1029,11 @@ open_lines() { awk -F'\t' '$1 == "OPEN"' <<<"$OUT"; }
 lopen() { printf 'OPEN\t%s\tLIVING-%s\t$ %s\t-\tliving-sweep' "$1" "$2" "$3"; }
 lw_rd() { # <bin> <root> <record>
   local o="$WORK/lw.out" e="$WORK/lw.err"
-  ( cd / && AI_DLC_PROJECT_ROOT="$2" bash "$1/check-owed-derivations.sh" "$3" > "$o" 2> "$e" ); RC=$?
+  cod_n; ( cd / && AI_DLC_PROJECT_ROOT="$2" FXCELL="$CODTAG" bash "$1/check-owed-derivations.sh" "$3" > "$o" 2> "$e" ); RC=$?
   OUT="$(cat "$o")"; ERR="$(cat "$e")"
 }
 lw_batch() { # <bin> <root> -> BOUT BRC
-  BOUT="$( cd / && printf '%s\n' "$LIN" | AI_DLC_PROJECT_ROOT="$2" bash "$1/check-owed-derivations.sh" --scope-batch 2>/dev/null )"; BRC=$?
+  cod_n; BOUT="$( cd / && printf '%s\n' "$LIN" | AI_DLC_PROJECT_ROOT="$2" FXCELL="$CODTAG" bash "$1/check-owed-derivations.sh" --scope-batch 2>/dev/null )"; BRC=$?
 }
 lw_arm() { # <id> <description> <0 holds | 1 does not>
   if [ "$3" = 0 ]; then ok "$1 $2"; else bad "$1 $2 (exit $RC)"; printf '%s\n%s\n' "$OUT" "$ERR" | sed 's/^/        | /' | head -8; fi
@@ -1035,7 +1048,7 @@ sc_entries() {
   if [ -z "$l" ]; then echo 0; else awk 'END { print NR + 0 }' <<<"$l"; fi
 }
 lw_all() { # <reader> <tag>
-  local b="$WORK/lw.$2/bin" b5="$WORK/lw.$2/bin5" lone="$WORK/lw.$2/lone" none="$WORK/lw.$2/no-record.tsv" st="$WORK/lw.$2/scope-tmp"
+  local b="$WORK/lw.$2/bin/core/scripts" b5="$WORK/lw.$2/bin5/core/scripts" lone="$WORK/lw.$2/lone" none="$WORK/lw.$2/no-record.tsv" st="$WORK/lw.$2/scope-tmp"
   mkdir -p "$b" "$b5" "$lone/scripts" "$lone/schemas"
   cp "$1" "$b/check-owed-derivations.sh"; cp "$COREPATHS" "$b/"; write_stub "$b"
   cp "$1" "$b5/check-owed-derivations.sh"; write_stub "$b5"
@@ -1138,9 +1151,9 @@ $(lopen "$K_LS6C2" STALE "$LCMD")" ]; } && echo 0 || echo 1)"
   # dir of this pass's own; afterwards that dir must exist, be readable and hold nothing.
   if [ "$SC1_RUN" = 1 ]; then
   mkdir -p "$st"
-  OUT="$( cd / && TMPDIR="$st" AI_DLC_PROJECT_ROOT="$LS3" bash "$b/check-owed-derivations.sh" --scope "$LPRD" 2>"$st.err1" )"; RC=$?
+  cod_n; OUT="$( cd / && TMPDIR="$st" AI_DLC_PROJECT_ROOT="$LS3" FXCELL="$CODTAG" bash "$b/check-owed-derivations.sh" --scope "$LPRD" 2>"$st.err1" )"; RC=$?
   local sc1o="$OUT" sc1r="$RC"
-  OUT="$( cd / && TMPDIR="$st" AI_DLC_PROJECT_ROOT="$LS3" bash "$b/check-owed-derivations.sh" --scope "$LPAST" 2>"$st.err2" )"; RC=$?
+  cod_n; OUT="$( cd / && TMPDIR="$st" AI_DLC_PROJECT_ROOT="$LS3" FXCELL="$CODTAG" bash "$b/check-owed-derivations.sh" --scope "$LPAST" 2>"$st.err2" )"; RC=$?
   local sc1n="$(sc_entries "$st" || echo REFUSED)"
   lw_arm SC1 "--scope leaves no scratch directory: after 2 rc-0 --scope calls the fixture-owned TMPDIR exists, find reads it and it holds 0 entries (read: $sc1n)" "$([ "$sc1n" = 0 ] && echo 0 || echo 1)"
   lw_arm SC1t "twin, the same 2 --scope calls: $LPRD -> exit 0 LIVING, $LPAST -> exit 0 PAST" "$({ [ "$sc1r" = 0 ] && [ "$sc1o" = LIVING ] && [ "$RC" = 0 ] && [ "$OUT" = PAST ]; } && echo 0 || echo 1)"
@@ -1221,14 +1234,25 @@ mkdir -p "$C/_bmad-output/planning-artifacts/s1/archive"
 K_WHIST="_bmad-output/planning-artifacts/s1/archive/old.md:4"
 g "$C" add -A; g "$C" commit -qm "pull to 1.0.0"
 g "$DIST" show "${THEIRS}:core/scripts/toy.sh" > "$C/scripts/ai-dlc/toy.sh"
-dd() { OUTD="$(cd / && export TMPDIR="$WORK" && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$C" "$THEIRS" "$@" 2>&1)"; RCD=$?; }
+# wr_mark: one `#inproc` row per in-process differential pass (the apl_mark shape of receipt-bl706.sh), appended inside the
+# pass's own subshell, which also exports FXCOUNT_PARENT as its id: dd_main starts the consumer's installed reader and
+# validator as children, covered by the nested rows only when their logged parent is the differential. One marker per
+# pass, so the markers equal the differential's `.inproc` rows; the id's counter is a FILE (builtins only).
+wr_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  local n=0 p="$DDS"; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  { read -r n < "$WORK/.wrmark.n"; } 2>/dev/null || n=0; n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.wrmark.n"
+  printf '#inproc\t%s\t\t%s\t%s\n' "w$$.$n" "${FXCOUNT_PARENT:-}" "$p" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="w$$.$n"
+}
+dd() { OUTD="$(cd / && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$C" "$THEIRS" "$@" 2>&1)"; RCD=$?; }
 OWED="$WORK/owed.tsv"
 # THE cli CELL (cells.decl): W0's in-process run, stdout and stderr kept apart, is the in-process twin of the writer run
 # as a PROGRAM once, for the one CLI outcome this unit reaches (exit 1 naming the broken derivation), on the same input,
 # cwd and TMPDIR: stdout, stderr and exit compared separately, byte for byte, plus the outcome itself (and an empty
 # stderr, so OUTD -- stdout then stderr -- reads as dd's `2>&1` would), so two runs that printed nothing cannot agree.
 EQ="$WORK/eq"; mkdir -p "$EQ"
-(cd / && export TMPDIR="$WORK" && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$C" "$THEIRS") > "$EQ/ip.out" 2> "$EQ/ip.err"; RCD=$?; echo "$RCD" > "$EQ/ip.rc"
+(cd / && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$C" "$THEIRS") > "$EQ/ip.out" 2> "$EQ/ip.err"; RCD=$?; echo "$RCD" > "$EQ/ip.rc"
 OUTD="$(cat "$EQ/ip.out" "$EQ/ip.err")"; PRINTED_PLAIN="$OUTD"
 rc_is "W0 control: the differential finds the broken derivation -> exit 1" 1 "$RCD"
 (cd / && TMPDIR="$WORK" FXCELL=cli-broke bash "$DDS" "$DIST" "$BASE" "$C" "$THEIRS") > "$EQ/cl.out" 2> "$EQ/cl.err"; echo "$?" > "$EQ/cl.rc"

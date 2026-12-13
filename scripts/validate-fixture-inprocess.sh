@@ -112,11 +112,18 @@
 #       text of a `bash -c` string is not.
 #       EXCLUSIONS. (1) INSTALL PATH: the destination ends in the subject's installed path instead (core/scripts/X ->
 #       scripts/ai-dlc/X, core/skills/ -> .claude/skills/, core/hooks/ -> .claude/hooks/, core/git-hooks/pre-push ->
-#       .githooks/pre-push, core/schemas/ -> .claude/schemas/): a consumer-world install, owed in BL-1268. The five rows
-#       are hand-listed in cp_arm's BEGIN and BOUND to scripts/install.sh: a row whose `/../<source>` or
+#       .githooks/pre-push, core/schemas/ -> .claude/schemas/, core/session-driver/ -> .claude/session-driver/,
+#       core/fixtures/ -> tests/fixtures/): a consumer-world install, whose starts the invocation judge counts against
+#       the core/ row (BL-1268 item 12). The seven rows are NOT listed here: cp_arm's awk reads the
+#       judge's marked `FXC_INSTALL_MAP='...'` line as data (exactly one, else REFUSED), the same line the judge's
+#       fxc_count and subj() map through. Each row is BOUND to scripts/install.sh: a row whose `/../<source>` or
 #       `$PROJECT_ROOT/<destination>` no longer appears on a non-comment install.sh line FAILs as CP-I; with no
-#       install.sh (a probe world) no row applies and every such copy fires. A copy to any other path under .claude/
-#       still fires. (2) IN PROCESS: the fixture loads the subject in process (an `inproc_load` operand or an
+#       install.sh (a probe world) no row applies and every such copy fires. The file row (`.githooks/pre-push`) is
+#       excused only for a fixture whose inputs.decl does not list `.githooks/pre-push` under any marker, the judge's
+#       own condition (its mode `dir` there), so CP never excuses a copy the judge does not count. A copy to any other
+#       path under .claude/ still fires. NOT MAPPED: install.sh's three classes that ship no started program --
+#       core/rules/ -> .claude/rules/, core/team-roles/ -> .claude/team-roles/, core/ci-templates/ -> .github/workflows/
+#       -- whose copies to those destinations still fire here. (2) IN PROCESS: the fixture loads the subject in process (an `inproc_load` operand or an
 #       `INPROC_LOADED=` value, resolved through its own file then any file of the fixture, naming the row) AND the
 #       subject's path in the copy appears in none of its *.sh as a command word, an operand of `bash`, `sh`, `exec`, `env`,
 #       `command`, `nohup`, `timeout`, `nice` or `xargs` (WRAP; not after -c or -n, a duration skipped) or a `hook_drive --hook` operand, `$( )` and backtick bodies included. It cannot see a start
@@ -174,7 +181,7 @@ cp_arm() {
   [ -f "$r/$3" ] && al="$r/$3"
   [ "$nd" -gt 0 ] || { printf 'CPN 0 0 0 0 0 0 0\nCPE\n' > "$out"; return 0; }
   # shellcheck disable=SC2086 # paths carry no whitespace; the split is the point
-  awk -v INS="$ins" -v AL="$al" -v WANT="$nd $ns" '
+  awk -v INS="$ins" -v AL="$al" -v WANT="$nd $ns" -v JF="${JUDGE:-}" '
   function nws(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
   function unq(s) { gsub(/["\047]/, "", s); return s }
   function bn(p) { sub(/\/+$/, "", p); sub(/.*\//, "", p); return p }
@@ -202,7 +209,9 @@ cp_arm() {
       if (c == "*") o = o "[^/]*"; else if (c == "?") o = o "[^/]"; else if (index(".+()^$|{}\\", c)) o = o "\\" c; else o = o c }
     return o "$" }
   function inst(p,   i) {
-    for (i = 1; i <= NM; i++) if ((i in MOK) && (p == MS[i] || (MS[i] ~ /\/$/ && index(p, MS[i]) == 1))) return MD[i] substr(p, length(MS[i]) + 1)
+    # The file class (`.githooks/pre-push`) is excused only where the judge maps it: never for a fixture whose
+    # inputs.decl lists `.githooks/pre-push` (PPL, read at its invocations.decl): the judge reads it in mode dir.
+    for (i = 1; i <= NM; i++) if ((i in MOK) && (p == MS[i] || (MS[i] ~ /\/$/ && index(p, MS[i]) == 1)) && (MS[i] ~ /\/$/ || !PPL)) return MD[i] substr(p, length(MS[i]) + 1)
     return "" }
   # toks <line>: the shell words and operators of one joined line, quote-, $( )- and ${ }-aware, into TK/TT; a `#`
   # opening a word ends the line; a digit word glued to a redirect (2>) is dropped.
@@ -351,7 +360,13 @@ cp_arm() {
   BEGIN {
     WRAP = "^(bash|sh|exec|env|command|nohup|timeout|nice|xargs)$"
     NT = split("core/ scripts/ .githooks/ templates/", TOP, " ")
-    NM = split("core/scripts/>scripts/ai-dlc/ core/skills/>.claude/skills/ core/hooks/>.claude/hooks/ core/git-hooks/pre-push>.githooks/pre-push core/schemas/>.claude/schemas/", mp, " ")
+    # THE INSTALL MAP is the marked FXC_INSTALL_MAP line of the judge, read here as data (exactly one such line, else REFUSED).
+    nmap = 0; mline = ""
+    if (JF != "") { while ((g = (getline l < JF)) > 0) if (l ~ /^FXC_INSTALL_MAP=\047[^\047]*\047$/) { nmap++; mline = l }
+      close(JF); if (g < 0) { print "CPX could not read the judge " JF; exit 2 } }
+    if (nmap != 1) { print "CPX found " nmap " FXC_INSTALL_MAP line(s) in the judge " JF ", want exactly one"; exit 2 }
+    sub(/^FXC_INSTALL_MAP=\047/, "", mline); sub(/\047$/, "", mline)
+    NM = split(mline, mp, " ")
     for (i = 1; i <= NM; i++) { split(mp[i], q, ">"); MS[i] = q[1]; MD[i] = q[2] }
     if (INS != "") {
       while ((g = (getline l < INS)) > 0) { if (l ~ /^[[:space:]]*#/) continue
@@ -368,7 +383,11 @@ cp_arm() {
   FNR == 1 {
     fx = FILENAME; sub(/\/[^\/]*$/, "", fx); sub(/.*\//, "", fx); base = FILENAME; sub(/.*\//, "", base)
     if (fx != CUR) { if (CUR != "") fin(); CUR = fx; FX = fx }
-    if (base == "invocations.decl") { ND++; ISD = 1 } else { NS++; ISD = 0; fid = ++NFID; FNM[fid] = base; if (!FID0) FID0 = fid } }
+    if (base == "invocations.decl") { ND++; ISD = 1
+      # PPL: the inputs.decl of this fixture lists .githooks/pre-push under any marker (the judge reads it in mode dir).
+      PPL = 0; ip = FILENAME; sub(/[^\/]*$/, "inputs.decl", ip)
+      while ((getline l < ip) > 0) { sub(/\r$/, "", l); sub(/^[!+]+/, "", l); if (l == ".githooks/pre-push") PPL = 1 }
+      close(ip) } else { NS++; ISD = 0; fid = ++NFID; FNM[fid] = base; if (!FID0) FID0 = fid } }
   ISD { if ($0 !~ /^[[:space:]]*#/ && NF >= 2 && $1 ~ /^[0-9]+$/ && $2 != "*" && $2 !~ /^inproc:/) { r = $2; sub(/^(\.\/)+/, "", r); if (!(r in RW)) { RW[r] = 1; RWL[++NRW] = r } }; next }
   NRW > 0 { RAW[fid, ++RN[fid]] = $0 }
   END {

@@ -2,8 +2,10 @@
 # receipt-bl997.sh [retro.md] -- the BL-997 receipt. Both landing sites in retro.md move the checkout
 # onto main at origin/main: Step 1's carry block and 7a-post step 1's LAND block. A path origin/main
 # tracks and HEAD does not, held on disk as an operator's IGNORED file, is overwritten by
-# `git checkout main && git merge --ff-only origin/main` with exit 0. Each cell builds a world here,
-# extracts the shipping block from retro.md and RUNS it (never a grep of the prose).
+# `git checkout main && git merge --ff-only origin/main` with exit 0. Each cell builds a world here and
+# RUNS the shipping program (never a grep of the prose): retro-open.sh STARTED from an engine copy at
+# $W/eng/core/scripts, tagged FXCELL=r997-<cell> (run.sh's cells.decl e2e rows), and retro-close.sh's `land`
+# asked IN PROCESS (rc_main) of the same copy, which run.sh's pre-wrap gate has already found wrapped.
 #
 #   step1-ignored  Step 1 on a sprint branch already on origin/main, with `e.log`, `é.log` and
 #                  `sub/x.log` ignored (`*.log`) and holding the operator's bytes, each force-added
@@ -59,11 +61,18 @@ LOGS='e.log é.log sub/x.log'
 
 [ -n "${RETRO_OPEN:-}" ] && [ -f "$RETRO_OPEN" ] && [ -n "${RETRO_CLOSE:-}" ] && [ -f "$RETRO_CLOSE" ] \
   || die "RETRO_OPEN and RETRO_CLOSE (retro-open.sh, retro-close.sh) are not set to files"
-{ printf "set -- '<sprint-branch>' '<N>'\n"; cat "$RETRO_OPEN"; } \
-  | sed -e "s@<sprint-branch>@$SB@g" -e 's@<N>@900@g' > "$W/step1.sh"
-[ -s "$W/step1.sh" ] || die "retro-open.sh did not load from $RETRO_OPEN"
-{ printf 'set -- land\n'; cat "$RETRO_CLOSE"; } > "$W/land.sh"
-[ -s "$W/land.sh" ] || die "retro-close.sh did not load from $RETRO_CLOSE"
+ENG="$W/eng/core/scripts"
+mkdir -p "$ENG" && cp "$RETRO_OPEN" "$ENG/retro-open.sh" && cp "$RETRO_CLOSE" "$ENG/retro-close.sh" \
+  || die "could not copy retro-open.sh and retro-close.sh to the engine copy $ENG"
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+inproc_load "$ENG/retro-close.sh" || die "inproc_load of $ENG/retro-close.sh failed (not the wrapped rc_main?)"
+step1() { # <cell> <clone> -> retro-open.sh's output, started from the engine copy
+  ( cd "$2" && FXCELL="r997-$1" bash "$ENG/retro-open.sh" "$SB" 900 2>&1 )
+}
+land() { # <clone> -> `land` asked in process of the loaded copy, cwd and root the clone
+  ( cd "$1" && AI_DLC_PROJECT_ROOT="$1" inproc_run "$ENG/retro-close.sh" rc_main land 2>&1 )
+}
 
 # world <name> <branch to stand on> <seed: logs|none|untracked> -> $W/<name>/c, a clone whose
 # origin/main (after the block's own fetch) force-adds the three logs and adds u.txt.
@@ -106,25 +115,25 @@ cell() { if [ "$2" = 0 ]; then echo "CELL $1 PASS $3"; else echo "CELL $1 FAIL $
 world s-ign sprint logs; world s-cln sprint none
 world l-ign retro logs;  world l-cln retro none; world l-unt retro untracked
 
-o="$( cd "$W/s-ign/c" && bash "$W/step1.sh" 2>&1 )"; hd="$(git -C "$W/s-ign/c" symbolic-ref -q --short HEAD)"
+o="$(step1 step1-ignored "$W/s-ign/c")"; hd="$(git -C "$W/s-ign/c" symbolic-ref -q --short HEAD)"
 grep -q '^CARRY: HARD_BLOCK on-disk' <<<"$o" && named "$o" && kept "$W/s-ign/c" && [ "$hd" = "$SB" ]
 cell step1-ignored $? "Step 1 refuses before the checkout, names e.log, é.log and sub/x.log, and the operator's bytes survive" \
   "head=$hd kept=$(kept "$W/s-ign/c" && echo y || echo n) $(grep -m1 '^CARRY: ' <<<"$o" || echo 'no CARRY line')"
 
-o="$( cd "$W/s-cln/c" && bash "$W/step1.sh" 2>&1 )"
+o="$(step1 step1-clean "$W/s-cln/c")"
 grep -qxF 'CARRY: none — the sprint tip is already on origin/main' <<<"$o"
 cell step1-clean $? "with nothing on disk Step 1 lands and reports no carry" "$(grep -m1 '^CARRY: ' <<<"$o" || echo 'no CARRY line')"
 
-o="$( cd "$W/l-ign/c" && bash "$W/land.sh" 2>&1 )"; rc=$?; hd="$(git -C "$W/l-ign/c" symbolic-ref -q --short HEAD)"
+o="$(land "$W/l-ign/c")"; rc=$?; hd="$(git -C "$W/l-ign/c" symbolic-ref -q --short HEAD)"
 grep -q '^LAND: HARD_BLOCK on-disk' <<<"$o" && named "$o" && kept "$W/l-ign/c" && [ "$rc" != 0 ] && [ "$hd" = "$RB" ]
 cell land-ignored $? "the LAND block refuses non-zero before the checkout, names all three paths, and the operator's bytes survive" \
   "rc=$rc head=$hd kept=$(kept "$W/l-ign/c" && echo y || echo n) $(grep -m1 '^LAND: ' <<<"$o" || echo 'no LAND line')"
 
-o="$( cd "$W/l-cln/c" && bash "$W/land.sh" 2>&1 )"
+o="$(land "$W/l-cln/c")"
 grep -qxF 'LAND: main at origin/main' <<<"$o"
 cell land-clean $? "with nothing on disk the LAND block lands on main" "$(grep -m1 '^LAND: ' <<<"$o" || echo 'no LAND line')"
 
-o="$( cd "$W/l-unt/c" && bash "$W/land.sh" 2>&1 )"
+o="$(land "$W/l-unt/c")"
 [ "$(cat "$W/l-unt/c/u.txt")" = operator ] && ! grep -qxF 'LAND: main at origin/main' <<<"$o"
 cell land-untracked $? "an untracked, non-ignored u.txt keeps its bytes and the block does not report landing" \
   "u.txt=$(cat "$W/l-unt/c/u.txt") $(grep -m1 '^LAND: ' <<<"$o" || echo 'no LAND line')"

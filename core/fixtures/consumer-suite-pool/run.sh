@@ -243,8 +243,8 @@ new_retained() {               # new_retained <tree>
 # Drive the hook. stdin is /dev/null, never a terminal: on a terminal the hook's own
 # `[ -t 0 ]` guard leaves PUSH_REFS empty and arm 0 says so, which is a different run
 # from the one a real push makes.
-drive() {                      # drive <tree> <outfile>  -> rc
-  hook_drive "$1" "$2"
+drive() {                      # drive <tree> <outfile> <cell>  -> rc
+  hook_drive "$1" "$2" FXCELL="$3"
 }
 
 # ------------------------------------------------- world cells, builders and the drive ---
@@ -373,7 +373,7 @@ cw_pool() {
 }
 cw_run() {                     # cw_run <world> <tree> <hook> -> builds, drives and loads the world's state
   "cw_$1" "$2" "$3"
-  csp_load "$2" "$(drive "$2" "$2.out")" "$2.out"
+  csp_load "$2" "$(drive "$2" "$2.out" "e2e-hook-$1")" "$2.out"
   at_snap "$2"
   [ "$1" = lock ] && lock_snap "$2" "$2.out"
   unset CSP_OBSERVE
@@ -443,7 +443,7 @@ seed "$T" "$HOOK" || broken "seed failed"
 mkdir -p "$T/tests/fixtures/pend" "$T/tests/fixtures/near"
 printf '#!/usr/bin/env bash\necho "  PENDING  csp: the subject is absent"\necho "PENDING  csp: a second absent part"\nexit 0\n' > "$T/tests/fixtures/pend/run.sh"
 printf '#!/usr/bin/env bash\necho "near: not PENDING  here"\necho "PENDING (one space, a different row)"\nexit 0\n' > "$T/tests/fixtures/near/run.sh"
-p_rc="$(drive "$T" "$WORK/pend.out")"
+p_rc="$(drive "$T" "$WORK/pend.out" e2e-hook-pend)"
 if [ "$p_rc" = 0 ] \
    && grep -qxF '   ok    pend  (2 PENDING row(s): its subject is absent, so those parts checked nothing)' "$WORK/pend.out" \
    && grep -qxF '   ok    near' "$WORK/pend.out" \
@@ -560,7 +560,7 @@ fi
 # ------------------------------------------------- 3. the empty-suite guard, twice --
 # FORM 1: tests/fixtures exists and the glob matches no directory.
 T="$WORK/empty1"; seed "$T" "$HOOK" || broken "seed failed"
-rc="$(drive "$T" "$WORK/empty1.out")"
+rc="$(drive "$T" "$WORK/empty1.out" e2e-hook-empty1)"
 if [ "$rc" = 1 ] && grep -q 'no fixtures found' "$WORK/empty1.out"; then
   ok "an empty tests/fixtures/ FAILS the push (glob matches nothing)"
 else
@@ -611,7 +611,7 @@ T="$WORK/serial"; seed "$T" "$HOOK" || broken "seed failed"
 export CSP_OBSERVE="$T/observe" CSP_BARRIER_N=12; mkdir -p "$CSP_OBSERVE"
 for n in alpha bravo charlie delta; do mkfx_observe "$T" "$n"; done
 csp_head "$T"
-rc="$(hook_drive "$T" "$WORK/serial.out" AI_DLC_FIXTURE_JOBS=1)"
+rc="$(hook_drive "$T" "$WORK/serial.out" FXCELL=e2e-hook-serial AI_DLC_FIXTURE_JOBS=1)"
 max_ser="$(sort -n "$T/observe/../seen" 2>/dev/null | tail -1)"
 if [ "$rc" = 0 ] && [ "${max_ser:-0}" = 1 ]; then
   ok "AI_DLC_FIXTURE_JOBS=1 runs them one at a time (max observed in flight: 1) — the knob is live and the observation is real"
@@ -768,7 +768,7 @@ st_world() {                   # st_world <tree> <hook> <stubs...> : seed, expor
   export CSP_PIDS="$t/pids" CSP_FIFO="$t/fifo" CSP_STALL="$ST" CSP_GATE="$t/gate"
 }
 st_drive() {                   # st_drive <tree> <outfile> -> rc
-  hook_drive "$1" "$2" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST"
+  hook_drive "$1" "$2" FXCELL="$3" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST"
 }
 # st_alive <tree> <stub>: count the stub's RECORDED pids still alive, and kill each by that pid.
 st_alive() {
@@ -784,7 +784,7 @@ st_refused() { grep -q "REFUSED  $2  (no progress for $ST polls; a refusal costs
 
 T="$WORK/stall"; st_world "$T" "$HOOK" h p s w g gh f
 csp_head "$T"
-rc="$(st_drive "$T" "$WORK/stall.out")"
+rc="$(st_drive "$T" "$WORK/stall.out" e2e-hook-stall)"
 # SEED VALIDITY FIRST: (gh)'s grandchild must really sit in another group, or the kill arm below
 # would pass against a walk that never leaves the leader's group.
 g_pp="$(cat "$T/pids/gh.pgid.parent" 2>/dev/null)"; g_gc="$(cat "$T/pids/gh.pgid.gc" 2>/dev/null)"
@@ -838,7 +838,7 @@ fi
 T="$WORK/stall2"; st_world "$T" "$HOOK" h
 mkfx_g "$T" alpha 0
 csp_head "$T"
-rc="$(st_drive "$T" "$WORK/stall2.out")"
+rc="$(st_drive "$T" "$WORK/stall2.out" e2e-hook-stall2)"
 h2_live="$(st_alive "$T" h)"
 if [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ] \
    && ! grep -q '^pre-push: REFUSED\. A fixture unit made no progress and was killed;' "$WORK/stall2.out"; then
@@ -1072,19 +1072,19 @@ bl_mk() {                      # bl_mk <tree> <hook> <runner>: the declared, com
   printf 'src/a.sh\n' > "$1/tests/fixtures/pend/inputs.decl"; printf 'src/a.sh\n' > "$1/tests/fixtures/near/inputs.decl"
   ( cd "$1" && git add -A && git commit -qm seed ) >/dev/null 2>&1
 }
-bl_drv() {                     # bl_drv <tree> <outfile> -> rc; the store is <tree>.vs, the counter never armed inside
-  ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE; hook_drive "$1" "$2" AI_DLC_VERDICT_STORE="$1.vs" )
+bl_drv() {                     # bl_drv <tree> <outfile> <cell> -> rc; the store is <tree>.vs, the counter never armed inside
+  ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE; hook_drive "$1" "$2" FXCELL="$3" AI_DLC_VERDICT_STORE="$1.vs" )
 }
 bl_k() { printf '%s.vs/fixture-keys/%s' "$1" "$(git -C "$1" rev-list --max-parents=0 HEAD | LC_ALL=C sort | sed -n 1p)"; } # bl_k <tree>: its key records
 bl_entry() { grep -lx '#fixture pend' "$1.vs"/*/* 2>/dev/null; }   # bl_entry <tree>: pend's store entry
 bl_p1() {                      # bl_p1 <prefix> <hook> <runner>: builds and drives P1 at <prefix>.p1
   mkdir -p "$1.p1.vs" && bl_mk "$1.p1" "$2" "$3" || broken "BL-998 world seed failed"
-  printf '%s' "$(bl_drv "$1.p1" "$1.p1.out")" > "$1.p1.rc"
+  printf '%s' "$(bl_drv "$1.p1" "$1.p1.out" e2e-hook-bl-p1)" > "$1.p1.rc"
 }
 bl_seed() {                    # bl_seed <seed> <prefix> <post-P1 tree> [<hook>]: copies, seeds and drives <prefix>.<seed>
   local s="$1" p="$2" b="$3" t="$2.$1" k e n
-  if [ "$s" = s4 ]; then [ -f "$p.s2.out" ] || bl_seed s2 "$p" "$b" "${4:-}"; bl_drv "$p.s2" "$p.s4.out" > "$p.s4.rc"; return; fi
-  if [ "$s" = s5 ]; then [ -f "$p.su.out" ] || bl_seed su "$p" "$b" "${4:-}"; bl_drv "$p.su" "$p.s5.out" > "$p.s5.rc"; return; fi
+  if [ "$s" = s4 ]; then [ -f "$p.s2.out" ] || bl_seed s2 "$p" "$b" "${4:-}"; bl_drv "$p.s2" "$p.s4.out" e2e-hook-bl-s4 > "$p.s4.rc"; return; fi
+  if [ "$s" = s5 ]; then [ -f "$p.su.out" ] || bl_seed su "$p" "$b" "${4:-}"; bl_drv "$p.su" "$p.s5.out" e2e-hook-bl-s5 > "$p.s5.rc"; return; fi
   if [ "$s" = cl ]; then cl_seed "$p" "$b" "${4:-}"; return; fi
   if [ "$s" = cd ]; then cd_seed "$p" "$b" "${4:-}"; return; fi
   cp -Rp "$b" "$t" && cp -Rp "$b.vs" "$t.vs" || broken "BL-998 seed $s: copying the post-P1 world failed"
@@ -1106,7 +1106,7 @@ bl_seed() {                    # bl_seed <seed> <prefix> <post-P1 tree> [<hook>]
         sed '$d' "$e" > "$t.e"; cp "$t.e" "$e" ;;
     *) broken "BL-998: unknown seed $s" ;;
   esac
-  bl_drv "$t" "$p.$s.out" > "$p.$s.rc"
+  bl_drv "$t" "$p.$s.out" "e2e-hook-bl-$s" > "$p.$s.rc"
 }
 cl_strip() {                   # cl_strip <cl tree> <fx>...: drops `#modes v1`/`#mode` lines from each named consumer-layout record (a record written before mode keys)
   local t="$1" f b n=0; shift
@@ -1151,7 +1151,7 @@ cl_seed() {                    # cl_seed <prefix> <post-P1 tree> [<hook>]: the c
     || broken "BL-998 seed cl: the census did not select both fixtures: $(tr '\n' '|' < "$p.cl0.out" | tail -c 300)"
   for i in a b x a2; do   # x: a tree whose keys differ, pushed over a's records; a2: a's content again (the content-keyed record)
     ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE
-      hook_drive "$t" "$p.cl$i.out" PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$t.ct$i" AI_DLC_VERDICT_STORE="$t.vs" ) > "$p.cl$i.rc"
+      hook_drive "$t" "$p.cl$i.out" FXCELL="e2e-hook-bl-cl-$i" PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$t.ct$i" AI_DLC_VERDICT_STORE="$t.vs" ) > "$p.cl$i.rc"
     if [ "$i" = x ]; then   # D2: the foreign tree's record now says 9; a2's skip must still name the side record's own 2
       for f in "$t.vs/consumer-placement-keys"/*/pend.key; do [ -f "$f" ] && sed '4s/.*/#pending 9/' "$f" > "$f.t" && mv "$f.t" "$f" || broken "BL-1221 seed cl: no pend.key to poison after push x"; done
       # BL-1155 D1: both records lose their mode header, so a2's `h` skips meet header-less records (snapshot m0).
@@ -1220,7 +1220,7 @@ cd_seed() {                    # cd_seed <prefix> <post-P1 tree> [<hook>]: BL-11
       && fx_inproc "$HOOK" && cl_write "$o" ) || broken "BL-1155 seed cd: the census over tree d0 failed: $(tr '\n' '|' < "$p.cd0.out" | tail -c 300)"
   cl_strip "$w" pend && cl_snap "$w" "$p.m4" || broken "BL-1155 seed cd: stripping pend.key's mode header after the d0 census failed"
   ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE
-    hook_drive "$w" "$p.cd.out" PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$w.ctd1" AI_DLC_VERDICT_STORE="$w.vs" ) > "$p.cd.rc"
+    hook_drive "$w" "$p.cd.out" FXCELL=e2e-hook-bl-cd PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$w.ctd1" AI_DLC_VERDICT_STORE="$w.vs" ) > "$p.cd.rc"
   cl_snap "$w" "$p.m5" || broken "BL-1155 seed cd: snapshotting the records after the d1 push failed"
 }
 bl_cell() {                    # bl_cell <seed>.<observable>, read off the loaded prefix C_T

@@ -1,0 +1,160 @@
+== per sprint: calls, model h, tool h, compactions, median gap min, per story n/a
+323 calls 11744 active h 39.8 model 23.8 tool 5.8 compactions 135 med gap min 18.6 preTokens med 229835 {'qwen38flash': 10683, 'deepseek41': 1061}
+324 calls 14828 active h 50.0 model 28.9 tool 9.4 compactions 89 med gap min 26.5 preTokens med 244916 {'qwen38flash': 10000, 'deepseek41': 4828}
+325 calls 8997 active h 24.8 model 17.3 tool 4.1 compactions 52 med gap min 37.5 preTokens med 239073 {'deepseek41': 4712, 'qwen38flash': 2364, 'qwen4a3b': 1383, 'qwen4a3b-8bit': 538}
+326 calls 4865 active h 16.2 model 8.9 tool 2.3 compactions 40 med gap min 42.0 preTokens med 231356 {'claude-opus-5-5': 1946, '<synthetic>': 21, 'qwen38flash': 2144, 'claude-sonnet-5-5': 754}
+== per step (grp base step)
+-- s323
+  gate-validation                calls  4060 model 8.16h tool 2.20h active 12.31h comp  65 out 2.84Mtok
+  stories-test-strategy          calls  1266 model 2.32h tool 0.27h active 4.63h comp  11 out 0.93Mtok
+  implementation                 calls  1183 model 2.28h tool 0.70h active 5.21h comp  12 out 0.84Mtok
+  deploy-validate                calls  1154 model 1.78h tool 0.56h active 3.02h comp   9 out 0.76Mtok
+  requirements                   calls  1062 model 2.58h tool 0.42h active 3.75h comp  11 out 0.72Mtok
+  sprint-review                  calls   806 model 1.85h tool 0.30h active 2.88h comp   8 out 0.63Mtok
+  architecture                   calls   748 model 1.43h tool 0.22h active 2.82h comp   7 out 0.59Mtok
+  carry-over-evaluation          calls   702 model 1.70h tool 0.34h active 2.48h comp   6 out 0.46Mtok
+  retro                          calls   489 model 1.16h tool 0.31h active 1.68h comp   6 out 0.41Mtok
+  route                          calls   139 model 0.27h tool 0.12h active 0.40h comp   0 out 0.11Mtok
+  handoff                        calls   104 model 0.20h tool 0.31h active 0.59h comp   0 out 0.06Mtok
+  pre-step                       calls    17 model 0.02h tool 0.00h active 0.02h comp   0 out 0.01Mtok
+  ui-direction                   calls    14 model 0.03h tool 0.00h active 0.04h comp   0 out 0.01Mtok
+-- s324
+  gate-validation                calls  6519 model 12.27h tool 4.93h active 22.47h comp  40 out 3.65Mtok
+  stories-test-strategy          calls  2377 model 4.71h tool 0.64h active 7.67h comp  23 out 1.86Mtok
+  implementation                 calls  1745 model 4.39h tool 1.03h active 7.02h comp   8 out 1.28Mtok
+  architecture                   calls  1192 model 1.78h tool 0.54h active 2.61h comp   5 out 0.65Mtok
+  requirements                   calls   738 model 1.21h tool 0.28h active 2.36h comp   2 out 0.48Mtok
+  carry-over-evaluation          calls   681 model 1.29h tool 0.22h active 2.02h comp   2 out 0.48Mtok
+  sprint-review                  calls   333 model 1.00h tool 0.19h active 1.41h comp   1 out 0.26Mtok
+  retro                          calls   328 model 0.60h tool 0.38h active 1.06h comp   2 out 0.17Mtok
+  deploy-validate                calls   309 model 0.57h tool 0.11h active 1.01h comp   2 out 0.15Mtok
+  handoff                        calls   304 model 0.58h tool 0.54h active 1.35h comp   3 out 0.19Mtok
+  route                          calls   157 model 0.28h tool 0.44h active 0.75h comp   0 out 0.08Mtok
+  pre-step                       calls    90 model 0.14h tool 0.01h active 0.15h comp   0 out 0.04Mtok
+  route-fresh-start              calls    30 model 0.06h tool 0.08h active 0.14h comp   0 out 0.02Mtok
+  ui-direction                   calls    25 model 0.02h tool 0.01h active 0.03h comp   1 out 0.01Mtok
+-- s325
+  gate-validation                calls  2495 model 4.15h tool 1.07h active 6.00h comp  16 out 1.22Mtok
+  architecture                   calls  1185 model 1.88h tool 0.75h active 3.03h comp   2 out 0.52Mtok
+  requirements                   calls  1136 model 2.30h tool 0.32h active 2.80h comp   9 out 0.85Mtok
+  stories-test-strategy          calls  1077 model 2.27h tool 0.30h active 2.87h comp  10 out 0.86Mtok
+  implementation                 calls   718 model 1.64h tool 0.32h active 2.85h comp   3 out 0.52Mtok
+  deploy-validate                calls   620 model 1.09h tool 0.25h active 1.57h comp   3 out 0.29Mtok
+  handoff                        calls   447 model 0.90h tool 0.38h active 1.58h comp   5 out 0.28Mtok
+  retro                          calls   388 model 0.95h tool 0.25h active 1.24h comp   1 out 0.23Mtok
+  carry-over-evaluation          calls   324 model 0.93h tool 0.20h active 1.22h comp   1 out 0.24Mtok
+  sprint-review                  calls   264 model 0.50h tool 0.11h active 0.72h comp   2 out 0.14Mtok
+  route-fresh-start              calls   162 model 0.40h tool 0.09h active 0.60h comp   0 out 0.15Mtok
+  route                          calls   110 model 0.22h tool 0.02h active 0.24h comp   0 out 0.08Mtok
+  pre-step                       calls    71 model 0.11h tool 0.00h active 0.12h comp   0 out 0.02Mtok
+-- s326
+  gate-validation                calls  2089 model 3.50h tool 0.81h active 6.63h comp  16 out 1.04Mtok
+  sprint-review                  calls   836 model 1.76h tool 0.26h active 2.34h comp   9 out 0.75Mtok
+  implementation                 calls   626 model 0.98h tool 0.12h active 2.51h comp   6 out 0.40Mtok
+  deploy-validate                calls   585 model 1.33h tool 0.40h active 2.02h comp   6 out 0.54Mtok
+  bug-investigation              calls   313 model 0.55h tool 0.13h active 1.24h comp   0 out 0.17Mtok
+  retro                          calls   264 model 0.50h tool 0.29h active 0.85h comp   2 out 0.17Mtok
+  handoff                        calls    95 model 0.18h tool 0.17h active 0.43h comp   0 out 0.04Mtok
+  route-fresh-start              calls    32 model 0.06h tool 0.10h active 0.16h comp   1 out 0.03Mtok
+  route                          calls    13 model 0.04h tool 0.00h active 0.04h comp   0 out 0.01Mtok
+  pre-step                       calls    12 model 0.01h tool 0.00h active 0.01h comp   0 out 0.00Mtok
+-- median gap min by step s323 {'gate-validation': (64, 13.6), 'stories-test-strategy': (11, 35.6), 'implementation': (12, 15.4), 'sprint-review': (8, 20.8), 'requirements': (10, 45.1), 'architecture': (6, 35.0), 'carry-over-evaluation': (4, 60.3), 'deploy-validate': (9, 34.0), 'retro': (5, 19.4)}
+-- median gap min by step s324 {'gate-validation': (35, 33.8), 'deploy-validate': (2, 367.9), 'retro': (2, 132.5), 'carry-over-evaluation': (1, 55.3), 'stories-test-strategy': (22, 20.5), 'ui-direction': (1, 23.2), 'implementation': (5, 14.2), 'handoff': (2, 253.9), 'architecture': (4, 58.9), 'requirements': (2, 69.8)}
+-- median gap min by step s325 {'gate-validation': (14, 38.3), 'implementation': (2, 89.4), 'handoff': (2, 389.9), 'requirements': (7, 26.0), 'sprint-review': (1, 38.1), 'deploy-validate': (3, 685.3), 'stories-test-strategy': (9, 16.9), 'architecture': (1, 42.4)}
+-- median gap min by step s326 {'implementation': (5, 87.8), 'gate-validation': (15, 42.5), 'sprint-review': (9, 31.6), 'deploy-validate': (6, 28.8), 'retro': (1, 58.1), 'route-fresh-start': (1, 25.8)}
+== s per 1k out tokens by model and context band
+-- s323
+  ('ALL', '120-160k')                      n  3280 model h 6.66 out 2.44M s/1k out 9.83 median call 4.1s
+  ('ALL', '160-200k')                      n  3286 model h 6.49 out 2.42M s/1k out 9.67 median call 4.0s
+  ('ALL', '80-120k')                       n  2342 model h 3.63 out 1.46M s/1k out 8.97 median call 3.0s
+  ('ALL', '<80k')                          n   450 model h 0.51 out 0.31M s/1k out 5.99 median call 2.4s
+  ('ALL', '>200k')                         n  2383 model h 6.49 out 1.76M s/1k out 13.29 median call 5.4s
+  ('ALL',)                                 n 11741 model h 23.77 out 8.38M s/1k out 10.22 median call 4.0s
+  ('deepseek41', '120-160k')               n   263 model h 0.64 out 0.15M s/1k out 15.24 median call 5.6s
+  ('deepseek41', '160-200k')               n   277 model h 0.66 out 0.18M s/1k out 13.22 median call 5.7s
+  ('deepseek41', '80-120k')                n   306 model h 0.50 out 0.12M s/1k out 15.11 median call 4.1s
+  ('deepseek41', '<80k')                   n    62 model h 0.08 out 0.02M s/1k out 14.00 median call 3.4s
+  ('deepseek41', '>200k')                  n   151 model h 0.46 out 0.11M s/1k out 15.30 median call 5.5s
+  ('deepseek41',)                          n  1059 model h 2.34 out 0.58M s/1k out 14.55 median call 5.0s
+  ('qwen38flash', '120-160k')              n  3017 model h 6.01 out 2.29M s/1k out 9.47 median call 4.0s
+  ('qwen38flash', '160-200k')              n  3009 model h 5.84 out 2.24M s/1k out 9.38 median call 3.9s
+  ('qwen38flash', '80-120k')               n  2036 model h 3.13 out 1.34M s/1k out 8.43 median call 2.8s
+  ('qwen38flash', '<80k')                  n   388 model h 0.43 out 0.29M s/1k out 5.41 median call 2.3s
+  ('qwen38flash', '>200k')                 n  2232 model h 6.02 out 1.65M s/1k out 13.16 median call 5.4s
+  ('qwen38flash',)                         n 10682 model h 21.44 out 7.80M s/1k out 9.89 median call 3.9s
+-- s324
+  ('ALL', '120-160k')                      n  2483 model h 4.77 out 1.67M s/1k out 10.28 median call 4.0s
+  ('ALL', '160-200k')                      n  2680 model h 5.05 out 1.77M s/1k out 10.27 median call 4.0s
+  ('ALL', '80-120k')                       n  1390 model h 1.94 out 0.75M s/1k out 9.27 median call 2.7s
+  ('ALL', '<80k')                          n   452 model h 0.68 out 0.22M s/1k out 11.21 median call 3.1s
+  ('ALL', '>200k')                         n  7792 model h 16.46 out 4.90M s/1k out 12.08 median call 4.6s
+  ('ALL',)                                 n 14797 model h 28.91 out 9.32M s/1k out 11.17 median call 4.2s
+  ('deepseek41', '120-160k')               n   760 model h 1.87 out 0.45M s/1k out 14.95 median call 5.5s
+  ('deepseek41', '160-200k')               n   781 model h 1.82 out 0.41M s/1k out 16.19 median call 5.2s
+  ('deepseek41', '80-120k')                n   472 model h 0.89 out 0.23M s/1k out 13.91 median call 4.2s
+  ('deepseek41', '<80k')                   n   265 model h 0.40 out 0.09M s/1k out 15.59 median call 3.3s
+  ('deepseek41', '>200k')                  n  2526 model h 6.12 out 1.43M s/1k out 15.46 median call 6.0s
+  ('deepseek41',)                          n  4804 model h 11.10 out 2.60M s/1k out 15.35 median call 5.5s
+  ('qwen38flash', '120-160k')              n  1723 model h 2.90 out 1.22M s/1k out 8.56 median call 3.4s
+  ('qwen38flash', '160-200k')              n  1899 model h 3.23 out 1.36M s/1k out 8.51 median call 3.5s
+  ('qwen38flash', '80-120k')               n   918 model h 1.06 out 0.53M s/1k out 7.25 median call 2.2s
+  ('qwen38flash', '<80k')                  n   187 model h 0.28 out 0.13M s/1k out 7.99 median call 2.8s
+  ('qwen38flash', '>200k')                 n  5266 model h 10.34 out 3.48M s/1k out 10.70 median call 3.9s
+  ('qwen38flash',)                         n  9993 model h 17.81 out 6.71M s/1k out 9.55 median call 3.5s
+-- s325
+  ('ALL', '120-160k')                      n  1472 model h 2.83 out 0.98M s/1k out 10.36 median call 4.0s
+  ('ALL', '160-200k')                      n  1531 model h 3.04 out 1.07M s/1k out 10.23 median call 4.6s
+  ('ALL', '80-120k')                       n   848 model h 1.47 out 0.56M s/1k out 9.40 median call 2.9s
+  ('ALL', '<80k')                          n   347 model h 0.57 out 0.20M s/1k out 10.40 median call 3.2s
+  ('ALL', '>200k')                         n  4783 model h 9.42 out 2.58M s/1k out 13.13 median call 4.5s
+  ('ALL',)                                 n  8981 model h 17.34 out 5.40M s/1k out 11.56 median call 4.3s
+  ('deepseek41', '120-160k')               n   614 model h 1.26 out 0.33M s/1k out 13.92 median call 3.9s
+  ('deepseek41', '160-200k')               n   604 model h 1.29 out 0.34M s/1k out 13.67 median call 4.7s
+  ('deepseek41', '80-120k')                n   271 model h 0.57 out 0.16M s/1k out 12.76 median call 3.4s
+  ('deepseek41', '<80k')                   n   134 model h 0.24 out 0.06M s/1k out 14.94 median call 3.7s
+  ('deepseek41', '>200k')                  n  3077 model h 5.68 out 1.38M s/1k out 14.82 median call 4.0s
+  ('deepseek41',)                          n  4700 model h 9.05 out 2.27M s/1k out 14.37 median call 4.0s
+  ('qwen38flash', '120-160k')              n   650 model h 1.15 out 0.50M s/1k out 8.31 median call 3.5s
+  ('qwen38flash', '160-200k')              n   625 model h 1.14 out 0.50M s/1k out 8.24 median call 3.9s
+  ('qwen38flash', '80-120k')               n   474 model h 0.71 out 0.32M s/1k out 7.95 median call 2.5s
+  ('qwen38flash', '<80k')                  n   141 model h 0.19 out 0.10M s/1k out 6.82 median call 2.4s
+  ('qwen38flash', '>200k')                 n   474 model h 1.38 out 0.37M s/1k out 13.60 median call 5.1s
+  ('qwen38flash',)                         n  2364 model h 4.57 out 1.79M s/1k out 9.22 median call 3.6s
+  ('qwen4a3b', '120-160k')                 n   141 model h 0.29 out 0.11M s/1k out 9.63 median call 6.0s
+  ('qwen4a3b', '160-200k')                 n   222 model h 0.43 out 0.16M s/1k out 9.91 median call 5.4s
+  ('qwen4a3b', '80-120k')                  n    74 model h 0.15 out 0.06M s/1k out 8.54 median call 4.9s
+  ('qwen4a3b', '<80k')                     n    45 model h 0.10 out 0.03M s/1k out 13.43 median call 6.4s
+  ('qwen4a3b', '>200k')                    n   898 model h 1.52 out 0.53M s/1k out 10.41 median call 4.8s
+  ('qwen4a3b',)                            n  1380 model h 2.50 out 0.88M s/1k out 10.19 median call 5.1s
+  ('qwen4a3b-8bit', '120-160k')            n    67 model h 0.12 out 0.05M s/1k out 9.04 median call 5.7s
+  ('qwen4a3b-8bit', '160-200k')            n    80 model h 0.18 out 0.08M s/1k out 8.52 median call 6.2s
+  ('qwen4a3b-8bit', '80-120k')             n    29 model h 0.04 out 0.02M s/1k out 8.09 median call 5.0s
+  ('qwen4a3b-8bit', '<80k')                n    27 model h 0.03 out 0.01M s/1k out 12.01 median call 2.0s
+  ('qwen4a3b-8bit', '>200k')               n   334 model h 0.84 out 0.31M s/1k out 9.71 median call 8.3s
+  ('qwen4a3b-8bit',)                       n   537 model h 1.21 out 0.46M s/1k out 9.42 median call 7.1s
+-- s326
+  ('<synthetic>', '<80k')                  n    17 model h 0.01 out 0.00M s/1k out 53734.00 median call 2.3s
+  ('<synthetic>',)                         n    17 model h 0.01 out 0.00M s/1k out 53734.00 median call 2.3s
+  ('ALL', '120-160k')                      n   695 model h 1.12 out 0.56M s/1k out 7.23 median call 2.7s
+  ('ALL', '160-200k')                      n   953 model h 1.57 out 0.72M s/1k out 7.87 median call 3.2s
+  ('ALL', '80-120k')                       n   447 model h 0.72 out 0.34M s/1k out 7.64 median call 2.5s
+  ('ALL', '<80k')                          n   116 model h 0.11 out 0.08M s/1k out 5.17 median call 1.1s
+  ('ALL', '>200k')                         n  2605 model h 5.39 out 1.45M s/1k out 13.38 median call 3.2s
+  ('ALL',)                                 n  4816 model h 8.91 out 3.14M s/1k out 10.20 median call 3.1s
+  ('claude-opus-5-5', '120-160k')          n   105 model h 0.07 out 0.03M s/1k out 7.36 median call 1.8s
+  ('claude-opus-5-5', '160-200k')          n   251 model h 0.31 out 0.12M s/1k out 9.36 median call 2.6s
+  ('claude-opus-5-5', '80-120k')           n    31 model h 0.03 out 0.02M s/1k out 7.66 median call 1.9s
+  ('claude-opus-5-5', '<80k')              n     9 model h 0.00 out 0.00M s/1k out 11.56 median call 1.5s
+  ('claude-opus-5-5', '>200k')             n  1513 model h 2.42 out 0.65M s/1k out 13.33 median call 2.6s
+  ('claude-opus-5-5',)                     n  1909 model h 2.83 out 0.82M s/1k out 12.40 median call 2.4s
+  ('claude-sonnet-5-5', '120-160k')        n    37 model h 0.03 out 0.01M s/1k out 7.79 median call 2.3s
+  ('claude-sonnet-5-5', '160-200k')        n    76 model h 0.08 out 0.04M s/1k out 8.38 median call 2.8s
+  ('claude-sonnet-5-5', '80-120k')         n     3 model h 0.00 out 0.00M s/1k out 2.11 median call 0.5s
+  ('claude-sonnet-5-5', '>200k')           n   631 model h 1.58 out 0.42M s/1k out 13.37 median call 3.8s
+  ('claude-sonnet-5-5',)                   n   747 model h 1.69 out 0.47M s/1k out 12.81 median call 3.5s
+  ('qwen38flash', '120-160k')              n   553 model h 1.02 out 0.51M s/1k out 7.21 median call 3.2s
+  ('qwen38flash', '160-200k')              n   626 model h 1.18 out 0.57M s/1k out 7.52 median call 3.5s
+  ('qwen38flash', '80-120k')               n   413 model h 0.69 out 0.32M s/1k out 7.65 median call 2.7s
+  ('qwen38flash', '<80k')                  n    90 model h 0.09 out 0.08M s/1k out 4.38 median call 0.5s
+  ('qwen38flash', '>200k')                 n   461 model h 1.39 out 0.37M s/1k out 13.48 median call 4.9s
+  ('qwen38flash',)                         n  2143 model h 4.37 out 1.85M s/1k out 8.53 median call 3.5s

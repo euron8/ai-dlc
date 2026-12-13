@@ -4,7 +4,7 @@
 # :141 first, before the checker). The wrapper is run three times in process (the inproc: row) and started three times
 # as a program (the cli twins). Every other bash start is a world builder, the gate, the hook shims and apply.sh.
 28 *
-9 core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
-3 core/skills/ai-dlc-update/reconcile/self-update-push.sh
+10 core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
+4 core/skills/ai-dlc-update/reconcile/self-update-push.sh
 51 inproc:core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
 3 inproc:core/skills/ai-dlc-update/reconcile/self-update-push.sh

@@ -1,0 +1,4 @@
+export EXTRACT_WIN_END=2026-12-12T20:00:00Z
+cd /private/tmp/claude-501/s/585330788598/scratchpad/lead-time.sYSPxB/lt
+python3 -I build.py > build.out 2>&1
+echo rc=$? >> build.out

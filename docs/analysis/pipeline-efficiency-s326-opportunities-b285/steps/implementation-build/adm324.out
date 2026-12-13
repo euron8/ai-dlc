@@ -1,0 +1,15 @@
+sprint 324 files scanned 1431 REFUSED results 23 ADMITTED results 44 never-token control 0
+distinct (unit,predicate line) 21  units 10
+by day {'2026-11-20': 2, '2026-11-24': 1, '2026-11-26': 1, '2026-11-27': 13, '2026-11-28': 4, '2026-11-29': 2}
+by role {'lead': 11, 'qa': 3, 'dev-escalated': 6, 'dev': 1, 'analyst': 2}
+11-20T11:20 11-20T11:26 n=2 span_min=6 ?  
+11-24T23:04 11-24T23:04 n=1 span_min=0 qa QA gate-2 story 5-6 life=4
+11-26T20:02 11-26T20:02 n=1 span_min=0 dev-escalated 2-2 dev rework life=28
+11-27T02:34 11-27T03:00 n=5 span_min=25 dev-escalated Dev story 1-3 base offramp config life=53
+11-27T02:35 11-27T02:36 n=3 span_min=1 ?  
+11-27T14:58 11-27T15:24 n=4 span_min=27 ?  
+11-27T15:19 11-27T15:19 n=1 span_min=0 dev Remove pytest memory constraint life=5
+11-28T20:11 11-28T20:33 n=2 span_min=22 qa Dispatch QA gate-2 pass-2 for 4-1 life=74
+11-28T20:35 11-28T20:35 n=2 span_min=0 ?  
+11-29T19:03 11-29T19:03 n=2 span_min=0 analyst 4a close-out gather tables life=19
+sum first-to-last refused span (lower bound agent-min): 81

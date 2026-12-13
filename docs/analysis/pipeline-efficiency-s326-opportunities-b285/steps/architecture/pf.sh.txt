@@ -1,0 +1,9 @@
+cd /Users/n8/git/graph
+tot=0; maj=0
+for f in $(git ls-tree -r --name-only bf1685482 | grep -E 'party-mode/s325/architecture'); do
+  t=$(git show bf1685482:$f)
+  n=$(printf '%s\n' "$t" | grep -cE '^(#+ |- |\*\*)?\[?F-[0-9]+' ) || n=0
+  m=$(printf '%s\n' "$t" | grep -ciE 'severity: *(major|critical)|\bMAJOR\b' ) || m=0
+  tot=$((tot+n)); maj=$((maj+m))
+done
+echo findings_lines=$tot majorlines=$maj

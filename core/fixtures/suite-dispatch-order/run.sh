@@ -92,14 +92,14 @@ FX
 
 # NO_SKIP: every drive here re-runs one tree and expects the whole suite dispatched. Without it the
 # per-fixture key records the first green drive writes would skip every unit on the next one.
-drive() {                      # drive <tree> <outfile>  -> rc
-  hook_drive "$1" "$2" AI_DLC_FIXTURE_NO_SKIP=1
+drive() {                      # drive <tree> <outfile> <cell>  -> rc
+  hook_drive "$1" "$2" FXCELL="$3" AI_DLC_FIXTURE_NO_SKIP=1
 }
 
 # THE READ-SET SKIP ON, for the arms whose subject is a unit the skip did not dispatch while its
 # directory stayed on disk. The verdict store is a sibling of the tree, never `$HOME/.cache`.
-drive_skip() {                 # drive_skip <tree> <outfile>  -> rc
-  hook_drive "$1" "$2" AI_DLC_VERDICT_STORE="$1.vs"
+drive_skip() {                 # drive_skip <tree> <outfile> <cell>  -> rc
+  hook_drive "$1" "$2" FXCELL="$3" AI_DLC_VERDICT_STORE="$1.vs"
 }
 
 # A committed read-set map giving aaa, mmm and zzz one source file each, so changing src/mmm.txt
@@ -116,14 +116,14 @@ seed_mapped() {                # seed_mapped <tree>
 
 # Narrow by the skip: record keys on a green run, install the seeded record, change mmm's and
 # zzz's sources, and run again. Refuses unless exactly mmm and zzz were dispatched.
-narrow_by_skip() {             # narrow_by_skip <tree> <label> <seed record>  -> rc of the narrowed run, or "broken:<why>"
+narrow_by_skip() {             # narrow_by_skip <tree> <label> <seed record> <cell prefix>  -> rc of the narrowed run, or "broken:<why>"
   local t="$1" l="$2" s="$3" r nd
-  r="$(drive_skip "$t" "$WORK/$l.keys.out")"
+  r="$(drive_skip "$t" "$WORK/$l.keys.out" "$4-keys")"
   [ "$r" = 0 ] || { echo "broken:key-recording run rc=$r"; return 0; }
   cp "$s" "$t/.git/ai-dlc-fixture-durations" || { echo "broken:could not install the seeded record"; return 0; }
   printf 'v2\n' > "$t/src/mmm.txt"; printf 'v2\n' > "$t/src/zzz.txt"
   : > "$SDO_TRACE"
-  r="$(drive_skip "$t" "$WORK/$l.out")"
+  r="$(drive_skip "$t" "$WORK/$l.out" "$4-narrow")"
   nd="$(grep -c . "$SDO_TRACE")" || nd=0
   if [ "$nd" != 2 ] || grep -qx aaa "$SDO_TRACE"; then
     echo "broken:the skip dispatched $nd unit(s) ($(tr '\n' ' ' < "$SDO_TRACE")), not mmm and zzz alone"; return 0
@@ -135,8 +135,8 @@ narrow_by_skip() {             # narrow_by_skip <tree> <label> <seed record>  ->
 # workers overlap and the trace records a race; at width 1 execution order IS dispatch
 # order, so the trace reads the schedule directly rather than inferring it from a wall
 # clock — the timing-sensitive assertion §7's gate warns about.
-drive1() {                     # drive1 <tree> <outfile>  -> rc
-  hook_drive "$1" "$2" AI_DLC_FIXTURE_JOBS=1 AI_DLC_FIXTURE_NO_SKIP=1
+drive1() {                     # drive1 <tree> <outfile> <cell>  -> rc
+  hook_drive "$1" "$2" FXCELL="$3" AI_DLC_FIXTURE_JOBS=1 AI_DLC_FIXTURE_NO_SKIP=1
 }
 
 SEEDREC="$WORK/seed.durations"
@@ -174,7 +174,7 @@ w_lpt() { # w_lpt <tag> <hook>
   mkfx_trace "$T" aaa; mkfx_trace "$T" mmm; mkfx_trace "$T" zzz
   cp "$LPTREC" "$T/.git/ai-dlc-fixture-durations" || broken "could not install the seeded durations record"
   : > "$SDO_TRACE"
-  rc="$(drive1 "$T" "$WORK/$tag-lpt2.out")"
+  rc="$(drive1 "$T" "$WORK/$tag-lpt2.out" e2e-hook-lpt-order)"
   order="$(tr '\n' ' ' < "$SDO_TRACE")"
   p=1; [ "$rc" = 0 ] && [ "$order" = "zzz mmm aaa " ] && p=0
   chk "$tag" order "$p" \
@@ -183,7 +183,7 @@ w_lpt() { # w_lpt <tag> <hook>
   # CONTROL. Same tree, same fixtures, same width — only the record removed.
   rm -f "$T/.git/ai-dlc-fixture-durations"
   : > "$SDO_TRACE"
-  rc="$(drive1 "$T" "$WORK/$tag-lpt3.out")"
+  rc="$(drive1 "$T" "$WORK/$tag-lpt3.out" e2e-hook-lpt-glob)"
   ctl_order="$(tr '\n' ' ' < "$SDO_TRACE")"
   p=1; [ "$rc" = 0 ] && [ "$ctl_order" = "aaa mmm zzz " ] && p=0
   chk "$tag" glob "$p" \
@@ -199,7 +199,7 @@ w_lpt() { # w_lpt <tag> <hook>
     "the written record does not join to the reader's parse (accepted '$bound', expected 'aaa mmm zzz '; near-miss yielded '$nearmiss') — a writer/reader format split makes every cost lookup miss and degrades the reorder to glob order in silence"
   # The record is written OUTSIDE the working tree.
   : > "$SDO_TRACE"
-  rc="$(drive "$T" "$WORK/$tag-lpt4.out")"
+  rc="$(drive "$T" "$WORK/$tag-lpt4.out" e2e-hook-lpt-outside)"
   n_rec="$(grep -c . "$T/.git/ai-dlc-fixture-durations" 2>/dev/null)"
   case "$n_rec" in ''|*[!0-9]*) n_rec=0 ;; esac
   n_last="$(grep -c . "$T/.git/ai-dlc-fixture-durations.last" 2>/dev/null)"
@@ -219,7 +219,7 @@ w_bad() { # w_bad <tag> <hook>   a record that makes no sense loses no fixture
   seed "$T" "$h" || broken "seed failed"
   mkfx "$T" alpha 0; mkfx "$T" bravo 0; mkfx "$T" charlie 0
   printf 'this is not a record line\nghost 42\nalpha\n\n' > "$T/.git/ai-dlc-fixture-durations"
-  rc="$(drive "$T" "$WORK/$tag-badrec.out")"
+  rc="$(drive "$T" "$WORK/$tag-badrec.out" e2e-hook-badrec)"
   p=1
   if [ "$rc" = 0 ] && grep -q 'ok    alpha' "$WORK/$tag-badrec.out" \
                    && grep -q 'ok    bravo' "$WORK/$tag-badrec.out" \
@@ -236,7 +236,7 @@ w_merge() { # w_merge <tag> <hook>   a run that dispatches a SUBSET keeps the co
   export SDO_TRACE="$WORK/$tag-merge.trace"
   mkfx_trace "$T" aaa; mkfx_trace "$T" mmm; mkfx_trace "$T" zzz
   seed_mapped "$T" || broken "could not seed the read-set map for arm 4"
-  rc="$(narrow_by_skip "$T" "$tag-merge2" "$SEEDREC")"
+  rc="$(narrow_by_skip "$T" "$tag-merge2" "$SEEDREC" e2e-hook-merge)"
   case "$rc" in broken:*) world_broken "$tag" "arm 4 ${rc#broken:}" merge mergeorder; unset SDO_TRACE; return 0 ;; esac
   if [ "$rc" != 0 ]; then world_broken "$tag" "the narrowed run did not pass (rc=$rc)" merge mergeorder; unset SDO_TRACE; return 0; fi
   n1="$(grep -c . "$T/.git/ai-dlc-fixture-durations" 2>/dev/null)"
@@ -251,7 +251,7 @@ w_merge() { # w_merge <tag> <hook>   a run that dispatches a SUBSET keeps the co
   awk '$1 == "mmm" || $1 == "zzz" { print $1, 5; next } { print }' "$T/.git/ai-dlc-fixture-durations" > "$WORK/$tag-merge.rec" \
     && cp "$WORK/$tag-merge.rec" "$T/.git/ai-dlc-fixture-durations" || broken "could not re-seed mmm/zzz in the merged record"
   : > "$SDO_TRACE"
-  rc="$(drive1 "$T" "$WORK/$tag-merge3.out")"
+  rc="$(drive1 "$T" "$WORK/$tag-merge3.out" e2e-hook-mergeorder)"
   mg_order="$(tr '\n' ' ' < "$SDO_TRACE")"
   mg_last="$(tail -1 "$SDO_TRACE")"
   p=1; [ "$rc" = 0 ] && [ "$mg_last" = aaa ] && p=0
@@ -271,7 +271,7 @@ w_prune() { # w_prune <tag> <hook>   a row whose fixture DIRECTORY IS GONE is pr
   # Red-run rows are pruned on the same test with `@red` stripped, `@consumer@red` included: aaa's two
   # red rows survive (its run.sh exists), the gone/dead ones go.
   printf 'aaa 1\naaa@consumer@red 2\naaa@red 4\nmmm 5\nzzz 9\ngone 777\ngone@red 7\ngone@consumer@red 8\ndead 555\ndead@red 6\n' > "$WORK/prune.seed" || broken "could not write the arm 4c seed"
-  rc="$(narrow_by_skip "$T" "$tag-prune" "$WORK/prune.seed")"
+  rc="$(narrow_by_skip "$T" "$tag-prune" "$WORK/prune.seed" e2e-hook-prune)"
   case "$rc" in broken:*) world_broken "$tag" "arm 4c ${rc#broken:}" prune; unset SDO_TRACE; return 0 ;; esac
   pr_gone="$(awk '$1 ~ /^(gone|dead)(@|$)/' "$T/.git/ai-dlc-fixture-durations" 2>/dev/null)"
   pr_aaa="$(awk '$1 == "aaa" || $1 == "aaa@red" || $1 == "aaa@consumer@red" { print $1 "=" $2 }' "$T/.git/ai-dlc-fixture-durations" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
@@ -288,7 +288,7 @@ w_red() { # w_red <tag> <hook>   a RED pool records every verdict-giving unit un
   seed "$T" "$h" || broken "seed failed"
   mkfx "$T" good 0; mkfx "$T" sick 1
   printf 'good 900\nsick 900\n' > "$T/.git/ai-dlc-fixture-durations" || broken "could not seed the red-run record"
-  rc="$(drive "$T" "$WORK/$tag-red.out")"
+  rc="$(drive "$T" "$WORK/$tag-red.out" e2e-hook-red)"
   r_clean="$(awk '$1 == "good" || $1 == "sick" { print $1 "=" $2 }' "$T/.git/ai-dlc-fixture-durations" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
   r_red="$(awk '($1 == "good@red" || $1 == "sick@red") && $2 ~ /^[0-9]+$/ && $2 != 900 { print $1 }' "$T/.git/ai-dlc-fixture-durations" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
   r_n="$(grep -c . "$T/.git/ai-dlc-fixture-durations" 2>/dev/null)" || r_n=0
@@ -306,7 +306,7 @@ w_red() { # w_red <tag> <hook>   a RED pool records every verdict-giving unit un
     "the same red pool published .last with one line per timed unit (good and sick), so the pole line has a run to read after a red push" \
     ".last holds $l_n line(s) (units '$l_names') after a red pool, want good and sick — a red push prints (no suite run, no pole)"
   mkfx "$T" sick 0
-  rc="$(drive "$T" "$WORK/$tag-green.out")"
+  rc="$(drive "$T" "$WORK/$tag-green.out" e2e-hook-green)"
   g_good="$(awk '$1 == "good" { print $2 }' "$T/.git/ai-dlc-fixture-durations" 2>/dev/null)"
   g_red="$(awk '$1 == "good@red" || $1 == "sick@red" { print $1 }' "$T/.git/ai-dlc-fixture-durations" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
   p=1; [ "$rc" = 0 ] && [ -n "$g_good" ] && [ "$g_good" != 900 ] && [ "$g_red" = "good@red sick@red " ] && p=0

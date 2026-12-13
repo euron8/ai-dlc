@@ -1,0 +1,14 @@
+#!/bin/bash
+M=/private/tmp/claude-501/s/585330788598/scratchpad/requirements.M37yq4
+for s in pm architect dev tea; do
+  for sev in CRITICAL MAJOR MINOR; do
+    n=$(/usr/bin/grep -cE "^### ${s}-[0-9a-z]+[#-]F-[0-9]+ .* ${sev}" "$M/pr.md")
+    printf '%s %s=%s  ' "$s" "$sev" "$n"
+  done
+  echo
+done
+echo cross-or-other:
+/usr/bin/grep -E '^### ' "$M/pr.md" | /usr/bin/grep -vE '^### (pm|architect|dev|tea)-' | /usr/bin/grep -oE '— (CRITICAL|MAJOR|MINOR)' | sort | uniq -c
+echo disposition:
+/usr/bin/grep -E '^- disposition:' "$M/pr.md" | sort | uniq -c
+echo control-bad-seat=$(/usr/bin/grep -cE "^### zzseat-" "$M/pr.md")

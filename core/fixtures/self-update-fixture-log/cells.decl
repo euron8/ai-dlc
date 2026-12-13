@@ -17,3 +17,7 @@ cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-first
 cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-same
 cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-new
 nested core/skills/ai-dlc-update/reconcile/self-update-push.sh core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh why=the wrapper starts the gate-record checker beside itself as a program (bash "$CHECKER") before the hook, in the program and under each pass's #inproc marker
+# Part D12p drives the REAL wrapper once from a consumer's installed reconcile directory
+# (.claude/skills/ai-dlc-update/reconcile/self-update-push.sh), which the invocation judge's install map counts against its core/
+# row (BL-1268 item 12); its checker child is covered by the nested row above.
+cli core/skills/ai-dlc-update/reconcile/self-update-push.sh cli-d12p-push

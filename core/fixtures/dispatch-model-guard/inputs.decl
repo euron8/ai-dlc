@@ -14,6 +14,8 @@ core/scripts/content-seal.sh
 # CHECK (e) ACROSS A GATE CLOSED EARLY AND RESUMED (BL-1009): the handoff-entry hook (under
 # core/hooks/ above) closes through the checkpoint script, which the fixture installs into its world.
 !core/scripts/gate-checkpoint.sh
+# the handoff-entry hook itself is started by the LEAVE cells (lvleft, lvback), so it is a subject with its own row.
+!core/hooks/ai-dlc-handoff-entry.sh
 core/scripts/validate-adversarial-convergence.sh
 # the DELIVERABLE-LINE bind compares render-brief.sh's deliverable_of with the guard's, and MARK-LINE runs it
 !core/scripts/render-brief.sh

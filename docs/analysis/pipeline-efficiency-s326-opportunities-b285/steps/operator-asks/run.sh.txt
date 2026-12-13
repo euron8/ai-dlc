@@ -1,0 +1,4 @@
+export EXTRACT_WIN_END=2026-12-12T20:00:00Z
+cd /Users/n8/git/ai-dlc-285-efficiency
+python3 -I /private/tmp/claude-501/s/585330788598/scratchpad/operator-asks.VushqZ/extract_oplog.py /private/tmp/claude-501/s/585330788598/scratchpad/operator-asks.VushqZ/ex > /private/tmp/claude-501/s/585330788598/scratchpad/operator-asks.VushqZ/ex/extract.log 2>&1
+echo rc=$? > /private/tmp/claude-501/s/585330788598/scratchpad/operator-asks.VushqZ/ex/done

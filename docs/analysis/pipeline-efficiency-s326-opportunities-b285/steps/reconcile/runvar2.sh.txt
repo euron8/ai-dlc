@@ -1,0 +1,19 @@
+#!/bin/bash
+# runvar2.sh NAME PIN [VAR=val ...]: defaults at PIN with the given overrides (val 0/1/unset), chain with the dump extractor.
+set -u
+R=$(cat /private/tmp/claude-501/s/585330788598/scratchpad/reconcile.path)
+name=$1; pin=$2; shift; shift
+V=$R/w_$name; mkdir -p "$V"
+cd /Users/n8/git/ai-dlc-285-efficiency || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+export EXTRACT_WIN_END=$pin
+for kv in "$@"; do
+  k=${kv%%=*}; v=${kv#*=}
+  if [ "$v" = unset ]; then unset "$k"; else export "$k=$v"; fi
+done
+{
+python3 -I "$R/extract_dump.py" "$V" && python3 -I $A/spawns.py "$V" && python3 -I $A/analyze.py "$V" && python3 -I $B/roll.py "$V" > "$V/roll.txt"
+echo "rc=$?"
+} > "$V/chain.log" 2>&1
+echo "$name done"

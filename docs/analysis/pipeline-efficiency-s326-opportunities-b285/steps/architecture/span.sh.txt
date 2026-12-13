@@ -1,0 +1,6 @@
+cd /Users/n8/git/graph
+for i in 1 2 3 4 5 6 7; do git show bf1685482:_bmad-output/planning-artifacts/s325/rounds/architecture-party/dev-$i.brief | grep -m1 -E '^shard:|Your span' | cut -c1-120; git show bf1685482:_bmad-output/planning-artifacts/s325/rounds/architecture-party/dev-$i.brief | grep -m1 -oE 'lines [0-9]+-[0-9]+'; done
+# base: the sprint branch start = parent of first s325 architecture-chain commit
+base=$(git log --format=%H --diff-filter=A -1 bf1685482 -- _bmad-output/planning-artifacts/s325/architecture-chain.md)
+echo chain-commit $base
+git log --format='%h %ci %s' -n3 $base | cut -c1-120

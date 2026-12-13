@@ -7,3 +7,14 @@ cli core/hooks/ai-dlc-inflight-row.sh cli-nodl
 cli core/hooks/ai-dlc-inflight-row.sh cli-nested
 cli core/scripts/wait-for-deliverable.sh cli-wdts
 cli core/scripts/wait-for-deliverable.sh cli-wbeat
+# The hook starts the waiter as a program from the world's installed scripts/ai-dlc/wait-for-deliverable.sh, which the invocation
+# judge's install map counts against core/scripts/wait-for-deliverable.sh (BL-1268 item 12): under the hook's cli cells, and under
+# each in-process hook pass through that pass's #inproc parent marker (run.sh hook()).
+nested core/hooks/ai-dlc-inflight-row.sh core/scripts/wait-for-deliverable.sh why=the hook starts the world's installed waiter as a program (--dispatch-ts) on a dispatch, both in its cli cells and inside every marked in-process pass
+# The stamp chain (BL-1268 item 12): the hook's row write runs snapshot-update.sh, which runs the stamp validator
+# validate-artifact-budget.sh, which resolves a LATE candidate through wait-for-deliverable.sh; the waiter's delivered-reachable
+# row runs snapshot-update.sh too. Each start is that parent's own, under a cli cell or a marked in-process pass (hook(), waiter()).
+nested core/hooks/ai-dlc-inflight-row.sh core/scripts/snapshot-update.sh why=the hook writes its In-Flight row through the world's installed snapshot-update.sh, started as a program
+nested core/scripts/wait-for-deliverable.sh core/scripts/snapshot-update.sh why=the waiter sets a delivered row reachable through its sibling snapshot-update.sh --row-status, started as a program
+nested core/scripts/snapshot-update.sh core/scripts/validate-artifact-budget.sh why=snapshot-update.sh validates the stamp of every row it writes by starting its sibling validate-artifact-budget.sh
+nested core/scripts/validate-artifact-budget.sh core/scripts/wait-for-deliverable.sh why=the stamp validator resolves a LATE candidate's start through its sibling wait-for-deliverable.sh, started as a program

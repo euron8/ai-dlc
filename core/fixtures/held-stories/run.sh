@@ -313,7 +313,7 @@ arm() {
          [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' \
            && ! grep -q 'MISSING-HOLD\|UNDECLARED-HOLD\|HOLD-UNEVALUABLE' <<<"$OUT" ;;
     e6)  OUT=""; RC=1; cp -R "$WORK/ew-base" "$w" && mkdir -p "$w/scripts/ai-dlc" && cp "${SU%/*}"/*.sh "$w/scripts/ai-dlc/" && snap "$w" "$(held_on story-320-3 'the gas probe passes')" "" && le "$w" --holds && [ "$RC" = 0 ] \
-           && ( cd "$w" && AI_DLC_PROJECT_ROOT="$w" eval "$OUT" ) > "$WORK/e6.run" 2>&1 \
+           && ( cd "$w" && AI_DLC_PROJECT_ROOT="$w" FXCELL=cli-snu-e6 eval "$OUT" ) > "$WORK/e6.run" 2>&1 \
            && grep -qxF -- "- held: story-320-4 until $T13 since $NOW" "$w/_bmad-output/pipeline-snapshot.md" && drive "$pr" "$w"
          [ "$RC" = 0 ] && ! grep -q 'MISSING-HOLD' <<<"$OUT" && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
     e2)  cp -R "$WORK/ew-base" "$w" && snap "$w" "$(held_on story-320-4 "$T13")"$'\n'"$(held_on story-320-4 dev/sprint-320/story-1-1)" "$ROW_DELIV" && drive "$pr" "$w"

@@ -15,6 +15,10 @@ core/schemas/sprint-status.json
 # The preamble sourced first by run.sh.
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+# The in-process wrap: inproc_load/inproc_run (run.sh, receipt-bl997.sh), the fx_inproc it sources, and fx_skip_exit.
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
 # Part 5: the refusal-record parser copied into each world, and the siblings finish runs beside its copy.
 core/hooks/ai-dlc-prepush-refusal.sh
 core/scripts/snapshot-update.sh

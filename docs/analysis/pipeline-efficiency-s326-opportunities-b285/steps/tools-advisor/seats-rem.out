@@ -1,0 +1,35 @@
+remediator by binding; LONG = 45 min
+sprint | binding | spawns | median min | p90 min | min/call | sum h | $ | $/spawn | over LONG
+s324 | sonnet/medium | 387 | 1.7 | 5.6 | 0.14 | 18.3 | 267 | 0.69 | 1
+s325 | sonnet/medium | 210 | 1.9 | 6.3 | 0.14 | 11.2 | 167 | 0.80 | 0
+s326 | sonnet/medium | 40 | 2.6 | 9.3 | 0.16 | 3.7 | 61 | 1.52 | 1
+
+remediator and remediator by pass kind (spawns, hours, $)
+s324 architecture: remediator:elicit n8 0.4h $6; remediator:other n34 2.1h $32; remediator:p2 n10 0.2h $4; remediator:p3 n4 0.1h $2; remediator:p5 n1 1.2h $2
+s324 carry-over-evaluation: remediator:other n45 2.0h $29; remediator:p2 n1 0.0h $1
+s324 gate-validation[architecture]: remediator:other n1 0.1h $1; remediator:p2 n1 0.1h $2; remediator:p4 n1 0.1h $1
+s324 gate-validation[implementation]: remediator:elicit n1 0.1h $1; remediator:other n19 1.7h $15; remediator:p1 n2 0.1h $2; remediator:p2 n2 0.0h $1; remediator:p3 n1 0.1h $1
+s324 gate-validation[requirements]: remediator:other n13 0.2h $4
+s324 gate-validation[sprint-review]: remediator:other n3 0.1h $2
+s324 gate-validation[stories-test-strategy]: remediator:other n1 0.0h $0
+s324 implementation: remediator:other n8 0.3h $4
+s324 requirements: remediator:elicit n1 0.1h $2; remediator:other n36 1.7h $26; remediator:p2 n2 0.1h $1
+s324 sprint-review: remediator:other n8 0.4h $12
+s324 stories-test-strategy: remediator:other n128 5.5h $96; remediator:p1 n7 0.3h $4; remediator:p2 n33 0.5h $12; remediator:p3 n11 0.2h $4; remediator:p4 n5 0.4h $3
+s325 architecture: remediator:elicit n11 0.4h $6; remediator:other n26 1.5h $26; remediator:p1 n1 0.0h $1; remediator:p2 n7 0.1h $3; remediator:p4 n7 0.2h $3
+s325 carry-over-evaluation: remediator:other n27 1.6h $28; remediator:p1 n1 0.1h $2; remediator:p2 n1 0.1h $1; remediator:p3 n1 0.1h $1
+s325 deploy-validate: remediator:other n7 0.2h $3
+s325 gate-validation[architecture]: remediator:other n3 0.0h $1; remediator:p1 n1 0.0h $0; remediator:p6 n1 0.0h $1
+s325 gate-validation[implementation]: remediator:other n1 0.1h $1
+s325 gate-validation[retro]: remediator:other n1 0.1h $0
+s325 gate-validation[stories-test-strategy]: remediator:other n2 0.6h $2
+s325 requirements: remediator:elicit n12 0.6h $10; remediator:other n10 1.0h $15; remediator:p1 n10 0.5h $9; remediator:p2 n9 0.7h $6; remediator:p3 n1 0.1h $1
+s325 route-fresh-start: remediator:other n4 0.1h $1; remediator:p2 n1 0.0h $0
+s325 sprint-review: remediator:other n13 0.7h $12; remediator:p2 n1 0.0h $1; remediator:p3 n1 0.0h $0
+s325 stories-test-strategy: remediator:elicit n11 0.7h $8; remediator:other n35 1.3h $19; remediator:p1 n4 0.4h $8
+s326 bug-investigation: remediator:other n8 1.6h $25
+s326 deploy-validate: remediator:other n2 0.1h $1
+s326 gate-validation[implementation]: remediator:other n7 0.2h $6
+s326 gate-validation[sprint-review]: remediator:other n3 0.0h $1; remediator:p2 n1 0.0h $0
+s326 implementation: remediator:other n2 0.3h $4
+s326 sprint-review: remediator:other n17 1.4h $23

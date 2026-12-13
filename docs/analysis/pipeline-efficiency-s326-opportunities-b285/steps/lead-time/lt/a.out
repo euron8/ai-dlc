@@ -1,0 +1,83 @@
+== 1. per sprint active (<=300 s intervals) by sub-kind, pipeline bucket
+323 calls 11744 (652/story) active 48.6 h model 25.19 harness 10.57 idle-wait 7.03 tool 5.75 wake 0.08 | model h/story 1.40 tool h/story 0.32
+324 calls 14828 (780/story) active 61.2 h model 30.05 harness 11.52 idle-wait 9.76 tool 9.41 wake 0.48 | model h/story 1.58 tool h/story 0.50
+325 calls 8997 (900/story) active 33.2 h model 18.09 idle-wait 7.47 tool 4.06 harness 3.35 wake 0.20 | model h/story 1.81 tool h/story 0.41
+326 calls 4865 (486/story) active 23.5 h model 9.18 idle-wait 6.80 harness 5.11 tool 2.29 wake 0.13 | model h/story 0.92 tool h/story 0.23
+== 2. per model group: calls, model h, out Mtok, mean s/call, median s/call, s/1k, LS fit time=a+b*out (calls with 0<t<=300)
+(323, 'deepseek41') n 1059 model h 2.34 out 0.58M mean 8.0s median 5.0s s/1k 14.55 | fit a=4.01s b=7.21 s/1k | median out tok 292 mean ctx 145k
+(323, 'qwen38flash') n 10682 model h 21.44 out 7.80M mean 7.2s median 3.9s s/1k 9.89 | fit a=5.02s b=3.02 s/1k | median out tok 378 mean ctx 157k
+(324, 'deepseek41') n 4804 model h 11.10 out 2.60M mean 8.3s median 5.5s s/1k 15.35 | fit a=4.77s b=6.56 s/1k | median out tok 349 mean ctx 214k
+(324, 'qwen38flash') n 9993 model h 17.81 out 6.71M mean 6.4s median 3.5s s/1k 9.55 | fit a=4.42s b=2.97 s/1k | median out tok 346 mean ctx 218k
+(325, 'deepseek41') n 4700 model h 9.05 out 2.27M mean 6.9s median 4.0s s/1k 14.37 | fit a=4.06s b=5.96 s/1k | median out tok 249 mean ctx 235k
+(325, 'qwen38flash') n 2364 model h 4.57 out 1.79M mean 7.0s median 3.6s s/1k 9.22 | fit a=5.17s b=2.38 s/1k | median out tok 339 mean ctx 153k
+(325, 'qwen4a3b') n 1917 model h 3.71 out 1.35M mean 7.0s median 5.5s s/1k 9.92 | fit a=4.56s b=3.43 s/1k | median out tok 557 mean ctx 233k
+(326, 'opus') n 1909 model h 2.83 out 0.82M mean 5.3s median 2.4s s/1k 12.40 | fit a=2.42s b=6.78 s/1k | median out tok 280 mean ctx 264k
+(326, 'qwen38flash') n 2143 model h 4.37 out 1.85M mean 7.3s median 3.5s s/1k 8.53 | fit a=5.62s b=2.01 s/1k | median out tok 381 mean ctx 157k
+(326, 'sonnet') n 747 model h 1.69 out 0.47M mean 8.1s median 3.5s s/1k 12.81 | fit a=5.59s b=4.03 s/1k | median out tok 419 mean ctx 315k
+== 3. step x model groups: calls, model h, mean s/call, out tok/call (s325, s326)
+(325, 'architecture', 'deepseek41') calls 1089 model 1.65h tool 0.73h s/call 5.5 out/call 394
+(325, 'architecture', 'qwen38flash') calls 96 model 0.23h tool 0.01h s/call 8.5 out/call 914
+(325, 'carry-over-evaluation', 'deepseek41') calls 324 model 0.93h tool 0.20h s/call 10.3 out/call 730
+(325, 'deploy-validate', 'deepseek41') calls 620 model 1.09h tool 0.25h s/call 6.4 out/call 471
+(325, 'gate-validation', 'deepseek41') calls 1388 model 2.26h tool 0.37h s/call 5.9 out/call 373
+(325, 'gate-validation', 'qwen38flash') calls 336 model 0.74h tool 0.16h s/call 8.0 out/call 815
+(325, 'gate-validation', 'qwen4a3b') calls 771 model 1.15h tool 0.54h s/call 5.4 out/call 551
+(325, 'handoff', 'deepseek41') calls 222 model 0.41h tool 0.18h s/call 6.6 out/call 473
+(325, 'handoff', 'qwen38flash') calls 180 model 0.32h tool 0.12h s/call 6.4 out/call 747
+(325, 'handoff', 'qwen4a3b') calls 45 model 0.18h tool 0.08h s/call 14.0 out/call 972
+(325, 'implementation', 'deepseek41') calls 165 model 0.65h tool 0.08h s/call 14.2 out/call 964
+(325, 'implementation', 'qwen4a3b') calls 553 model 0.99h tool 0.25h s/call 6.4 out/call 654
+(325, 'requirements', 'deepseek41') calls 160 model 0.40h tool 0.12h s/call 9.0 out/call 642
+(325, 'requirements', 'qwen38flash') calls 976 model 1.90h tool 0.20h s/call 7.0 out/call 762
+(325, 'retro', 'deepseek41') calls 388 model 0.95h tool 0.25h s/call 8.8 out/call 602
+(325, 'route', 'qwen38flash') calls 61 model 0.12h tool 0.01h s/call 7.0 out/call 810
+(325, 'route-fresh-start', 'qwen4a3b') calls 125 model 0.30h tool 0.03h s/call 8.5 out/call 998
+(325, 'sprint-review', 'deepseek41') calls 264 model 0.50h tool 0.11h s/call 6.8 out/call 523
+(325, 'stories-test-strategy', 'qwen38flash') calls 691 model 1.24h tool 0.19h s/call 6.5 out/call 702
+(325, 'stories-test-strategy', 'qwen4a3b') calls 386 model 1.03h tool 0.11h s/call 9.6 out/call 964
+(326, 'bug-investigation', 'opus') calls 307 model 0.55h tool 0.13h s/call 6.4 out/call 540
+(326, 'deploy-validate', 'qwen38flash') calls 476 model 1.06h tool 0.11h s/call 8.0 out/call 1006
+(326, 'deploy-validate', 'sonnet') calls 109 model 0.27h tool 0.28h s/call 9.0 out/call 540
+(326, 'gate-validation', 'opus') calls 1230 model 1.77h tool 0.38h s/call 5.2 out/call 398
+(326, 'gate-validation', 'qwen38flash') calls 500 model 0.89h tool 0.15h s/call 6.4 out/call 677
+(326, 'gate-validation', 'sonnet') calls 347 model 0.83h tool 0.28h s/call 8.7 out/call 610
+(326, 'handoff', 'opus') calls 81 model 0.15h tool 0.14h s/call 6.5 out/call 456
+(326, 'implementation', 'opus') calls 305 model 0.35h tool 0.06h s/call 4.2 out/call 427
+(326, 'implementation', 'qwen38flash') calls 314 model 0.62h tool 0.06h s/call 7.1 out/call 840
+(326, 'retro', 'sonnet') calls 264 model 0.50h tool 0.29h s/call 6.8 out/call 655
+(326, 'sprint-review', 'qwen38flash') calls 836 model 1.76h tool 0.26h s/call 7.6 out/call 901
+== 4. class: calls and active h per sprint
+compaction-recovery  s323   563 0.16h | s324   429 0.13h | s325   246 0.08h | s326   168 0.04h
+dispatch             s323   390 2.55h | s324   435 2.23h | s325   289 1.18h | s326   196 0.79h
+gate-run             s323   662 2.61h | s324   575 2.35h | s325   336 1.02h | s326   237 0.81h
+merge                s323  3502 8.21h | s324  2940 6.74h | s325  1272 2.68h | s326  1373 3.56h
+other                s323  4520 19.94h | s324  8016 31.81h | s325  5303 15.42h | s326  2134 9.15h
+repair               s323   168 1.10h | s324   132 0.90h | s325    87 0.33h | s326    43 0.27h
+snapshot             s323  1255 3.57h | s324  1648 4.79h | s325  1070 3.24h | s326   493 1.35h
+step-reread          s323   684 1.69h | s324   653 1.09h | s325   394 0.89h | s326   221 0.27h
+== 4b. activity (first tool name of the call) : calls, active h (model+tool+wake of that call)
+Bash               s323  6694 16.91h(m 12.44 t 2.77) | s324  8700 22.04h(m 15.34 t 5.36) | s325  4641 11.26h(m 8.13 t 2.31) | s326  2914 7.39h(m 5.56 t 1.32)
+Read               s323  2106 3.80h(m 2.98 t 0.19) | s324  2465 4.42h(m 4.00 t 0.21) | s325  1509 3.06h(m 2.85 t 0.09) | s326   674 1.06h(m 0.90 t 0.06)
+(text-only)        s323   572 5.61h(m 0.78 t 0.00) | s324   801 6.42h(m 1.40 t 0.00) | s325   640 2.63h(m 1.19 t 0.00) | s326   698 4.02h(m 0.56 t 0.00)
+ctx_execute        s323   862 2.61h(m 2.10 t 0.28) | s324   955 3.19h(m 2.77 t 0.36) | s325   658 2.11h(m 1.96 t 0.12) | s326   115 0.55h(m 0.47 t 0.07)
+Agent              s323   421 3.14h(m 2.31 t 0.54) | s324   400 2.52h(m 1.79 t 0.58) | s325   262 1.03h(m 0.74 t 0.22) | s326   169 0.82h(m 0.60 t 0.16)
+Edit               s323   268 0.69h(m 0.50 t 0.07) | s324   329 0.90h(m 0.62 t 0.13) | s325   186 0.60h(m 0.46 t 0.09) | s326    40 0.16h(m 0.09 t 0.06)
+mcp__advisor__consult s323   197 2.50h(m 0.65 t 1.63) | s324   332 2.96h(m 0.79 t 2.07) | s325   143 1.29h(m 0.41 t 0.84) | s326    37 0.33h(m 0.10 t 0.22)
+ListAgents         s323     9 0.02h(m 0.02 t 0.00) | s324     3 0.01h(m 0.01 t 0.00) | s325   585 0.27h(m 0.24 t 0.00) | s326     1 0.00h(m 0.00 t 0.00)
+ctx_search         s323   234 0.66h(m 0.59 t 0.05) | s324   161 0.34h(m 0.27 t 0.03) | s325    63 0.14h(m 0.12 t 0.02) | s326    26 0.05h(m 0.04 t 0.01)
+Write              s323   109 0.64h(m 0.60 t 0.01) | s324   156 0.68h(m 0.57 t 0.02) | s325   137 0.58h(m 0.52 t 0.00) | s326    34 0.17h(m 0.14 t 0.00)
+SendMessage        s323   106 0.38h(m 0.31 t 0.03) | s324   113 0.35h(m 0.31 t 0.01) | s325    71 0.26h(m 0.20 t 0.03) | s326    69 0.20h(m 0.16 t 0.01)
+Yield              s323     0 0.00h(m 0.00 t 0.00) | s324   248 3.63h(m 0.19 t 0.00) | s325     0 0.00h(m 0.00 t 0.00) | s326     0 0.00h(m 0.00 t 0.00)
+ToolSearch         s323    66 0.29h(m 0.21 t 0.00) | s324    56 0.59h(m 0.51 t 0.00) | s325    51 0.46h(m 0.32 t 0.00) | s326    33 0.16h(m 0.15 t 0.00)
+AskUserQuestion    s323    25 2.46h(m 0.18 t 0.19) | s324    47 1.86h(m 0.22 t 0.62) | s325    33 1.13h(m 0.17 t 0.32) | s326    36 1.32h(m 0.12 t 0.39)
+== 5. idle-wait (<=300 s intervals after a turn end) overlapped by a running subagent
+323 idle intervals 357 total 7.03 h; overlapped by a running agent 6.25 h; NO agent running 0.79 h (11%)
+324 idle intervals 541 total 9.76 h; overlapped by a running agent 8.04 h; NO agent running 1.73 h (18%)
+325 idle intervals 466 total 7.47 h; overlapped by a running agent 6.10 h; NO agent running 1.37 h (18%)
+326 idle intervals 448 total 6.80 h; overlapped by a running agent 5.88 h; NO agent running 0.92 h (14%)
+control: merged spawn intervals 805 positive-overlap idle intervals present: 4
+== 6. compactions (cs=summary record excluded) per sprint, recovery
+323 compactions 135 preTokens median 229835 max 248742 recovery calls 563 active 0.16 h (0.1 min/compaction)
+324 compactions 89 preTokens median 244916 max 391875 recovery calls 429 active 0.13 h (0.1 min/compaction)
+325 compactions 52 preTokens median 239073 max 390679 recovery calls 246 active 0.08 h (0.1 min/compaction)
+326 compactions 40 preTokens median 231356 max 380107 recovery calls 168 active 0.04 h (0.1 min/compaction)

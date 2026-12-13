@@ -44,6 +44,7 @@ if [ -z "$PWG" ]; then
   echo "SKIP: subject absent — reconcile/post-write-gates.sh predates this fixture's pull"
   fx_skip_exit "$HERE"
 fi
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/post-write-gates.sh"
 RDIR="$(cd "$(dirname "$PWG")" && pwd)"
 # The hook-registration gate runs the CONSUMER's installed validator, so the seeded consumer gets a
 # copy of the real one: core/scripts/ in the distribution, scripts/ai-dlc/ on a consumer.
@@ -159,7 +160,7 @@ ts_region() { printf '# Taught\n\n<!-- BEGIN GENERATED: provenance-block/adversa
 ts_region '' > "$RC/.claude/skills/ai-dlc/steps/taught.md"
 ts_region $'stale example\n' > "$RX/.claude/skills/ai-dlc/steps/taught.md"
 # Rendered by the real producer, never hand-written: sync mode fills the empty region in the consumer.
-AI_DLC_PROJECT_ROOT="$RC" bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" > "$W/ts-render.o" 2>&1; ts_rr=$?
+AI_DLC_PROJECT_ROOT="$RC" FXCELL=e2e-ts-render bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" > "$W/ts-render.o" 2>&1; ts_rr=$?
 [ "$ts_rr" = 0 ] && grep -qF 'rendered 1 example(s) from the taught schemas; 1 file(s) updated.' "$W/ts-render.o" \
   || { echo "FIXTURE BROKEN: sync-taught-schema.sh sync mode did not render the seeded region (rc=$ts_rr)" >&2; sed 's/^/  /' "$W/ts-render.o" >&2; exit 2; }
 cp "$RC/.claude/skills/ai-dlc/steps/taught.md" "$RD/core/skills/ai-dlc/steps/taught.md"
@@ -191,7 +192,7 @@ RS_ARGS="$RD $R_BASE $RCS $R_THEIRS"
 # The taught-schema stub is $TS when set (A9), else the passing one.
 drive() {
   local r="$1" t="$2" ssd="$3" hb="$4" ts="${TS:-$S/ok-ts.sh}"; shift 4
-  bash "$r" --out "$W/out-$t" --stub "$OK_LT" --stub "setup-site-drift=$ssd" --stub "$OK_HR" \
+  FXCELL="e2e-pwg-$t" bash "$r" --out "$W/out-$t" --stub "$OK_LT" --stub "setup-site-drift=$ssd" --stub "$OK_HR" \
        --stub "taught-schema=$ts" --stub "hard-blockers=$hb" "$@" $ARGS > "$W/$t.o" 2>&1
   echo $? > "$W/$t.rc"
 }
@@ -202,7 +203,7 @@ drive_real() {
   for a in $GATE_NAMES; do
     [ "$g" = all ] || [ "$a" = "$g" ] || sa="$sa --stub $a=$(okstub "$a")"
   done
-  AI_DLC_PROJECT_ROOT="$RX" bash "$r" --out "$W/out-$t" $sa $ra > "$W/$t.o" 2>&1
+  AI_DLC_PROJECT_ROOT="$RX" FXCELL="e2e-pwg-$t" bash "$r" --out "$W/out-$t" $sa $ra > "$W/$t.o" 2>&1
   echo $? > "$W/$t.rc"
 }
 hasre() { grep -qE -- "$2" "$W/$1.o"; }
@@ -246,11 +247,11 @@ arm_A6d() { local t="$2A6d"; drive "$1" "$t" "$S/ok-ssd.sh" "$S/hb-deg.sh"
 arm_A9() { local t="$2A9"; TS="$S/ts-fail.sh" drive "$1" "$t" "$S/ok-ssd.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE taught-schema FAIL rc=1 ' \
   && hasre "$t" '^POST-WRITE-GATES FAIL gates=5/5 pass=4 fail=1 undecided=0 ' && echo A9; }
-arm_A7() { local t="$2A7"; bash "$1" --stub "no-such-gate=$S/ok-ssd.sh" $ARGS > "$W/$t.o" 2>&1; local a7=$?
+arm_A7() { local t="$2A7"; FXCELL="e2e-pwg-$t" bash "$1" --stub "no-such-gate=$S/ok-ssd.sh" $ARGS > "$W/$t.o" 2>&1; local a7=$?
   [ "$a7" = 2 ] && grep -q "names no gate 'no-such-gate'" "$W/$t.o" && echo A7; }
 # A8d: grep's own 2 with the directory PRESENT — one unreadable file under it. The readable file is
 # clean, so a runner that took grep's 2 as "no match" would print `LEFTOVER-TOKENS none` and exit 0.
-arm_A8d() { local t="$2A8d"; bash "$1" --leftover-tokens "$LT/unread" > "$W/$t.o" 2>&1; echo $? > "$W/$t.rc"
+arm_A8d() { local t="$2A8d"; FXCELL="e2e-pwg-$t" bash "$1" --leftover-tokens "$LT/unread" > "$W/$t.o" 2>&1; echo $? > "$W/$t.rc"
   [ "$(rc_of "$t")" = 2 ] && hasre "$t" '^LEFTOVER-TOKENS REFUSED — grep exited 2 reading ' && echo A8d; }
 # R arms. Each asserts the GATE line AND a line only the REAL program prints, read off its out file.
 arm_RLT() { local t="$2RLT"; drive_real "$1" "$t" leftover-tokens
@@ -314,7 +315,7 @@ bash "$RC/scripts/ai-dlc/validate-hook-registration.sh" --root "$RX" > "$W/wc-de
 [ "$wc_x" = 1 ] && grep -qF 'ai-dlc-gone.sh' "$W/wc-decoy.o" \
   && ok "WORLD: the decoy tree fails hook-registration (DANGLING), so RHR can see a dropped --root" \
   || bad "WORLD: the decoy tree read rc=$wc_x, not 1 with a DANGLING row — RHR cannot discriminate"
-AI_DLC_PROJECT_ROOT="$RX" bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" --check > "$W/wc-ts-decoy.o" 2>&1; wc_t=$?
+AI_DLC_PROJECT_ROOT="$RX" FXCELL=e2e-ts-decoy bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" --check > "$W/wc-ts-decoy.o" 2>&1; wc_t=$?
 [ "$wc_t" = 1 ] && grep -qF 'taught.md: the generated' "$W/wc-ts-decoy.o" \
   && ok "WORLD: the consumer's taught-schema check under the decoy root reads STALE, so RTS can see a dropped AI_DLC_PROJECT_ROOT" \
   || bad "WORLD: the consumer's taught-schema check under the decoy root read rc=$wc_t, not 1 with a STALE row — RTS cannot discriminate"
@@ -324,9 +325,9 @@ for a in $ALL_ARMS; do
   case "$got" in *" $a "*) ok "$a on the shipped runner" ;; *) bad "$a on the shipped runner"; sed 's/^/        /' "$W/t-$a.o" 2>/dev/null ;; esac
 done
 
-bash "$PWG" --leftover-tokens "$LT/live" > "$W/lt-live.o" 2>&1; r1=$?
-bash "$PWG" --leftover-tokens "$LT/comment" > "$W/lt-comment.o" 2>&1; r2=$?
-bash "$PWG" --leftover-tokens "$LT/none" > "$W/lt-none.o" 2>&1; r3=$?
+FXCELL=e2e-pwg-lt-live bash "$PWG" --leftover-tokens "$LT/live" > "$W/lt-live.o" 2>&1; r1=$?
+FXCELL=e2e-pwg-lt-comment bash "$PWG" --leftover-tokens "$LT/comment" > "$W/lt-comment.o" 2>&1; r2=$?
+FXCELL=e2e-pwg-lt-none bash "$PWG" --leftover-tokens "$LT/none" > "$W/lt-none.o" 2>&1; r3=$?
 [ "$r1" = 1 ] && grep -qF '{ownership_paths}' "$W/lt-live.o" && ok "A8a a live {token} line exits 1 and is named" || bad "A8a live token: rc=$r1"
 [ "$r2" = 0 ] && grep -qxF 'LEFTOVER-TOKENS none' "$W/lt-comment.o" && ok "A8b a {token} inside an HTML comment exits 0" || bad "A8b comment token: rc=$r2"
 [ "$r3" = 2 ] && grep -qF 'LEFTOVER-TOKENS REFUSED' "$W/lt-none.o" && ok "A8c no team-roles dir is a refusal (2), never a clean" || bad "A8c no dir: rc=$r3"

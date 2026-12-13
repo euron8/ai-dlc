@@ -1,0 +1,44 @@
+s323: fixed first-request $5m 370.8 of 1335.2 = 28% ; $1h 452.3 of 1585.0 = 29%; mean F0 37.3K tokens, F0 sum 42.8M
+   remediator               n  258 fixed$5m   83.3 of  258.1 (32%)  fixed$1h  100.5
+   adversary                n  149 fixed$5m   48.6 of  267.7 (18%)  fixed$1h   59.9
+   qa                       n   99 fixed$5m   35.7 of   98.6 (36%)  fixed$1h   42.2
+   architect                n   76 fixed$5m   35.5 of  124.5 (29%)  fixed$1h   44.7
+   dev                      n  114 fixed$5m   33.7 of   93.1 (36%)  fixed$1h   41.3
+   tea                      n   66 fixed$5m   29.4 of  100.2 (29%)  fixed$1h   36.3
+   gate-adjudicator         n  168 fixed$5m   24.5 of   76.7 (32%)  fixed$1h   30.4
+   code-reviewer-escalated  n   24 fixed$5m   17.3 of   70.1 (25%)  fixed$1h   20.4
+   code-reviewer            n   58 fixed$5m   16.2 of   37.3 (43%)  fixed$1h   20.0
+   spawns carrying the project block: 804 of 1147; block $5m 131.6 $1h 160.1; roles [('remediator', 258), ('dev', 114), ('qa', 99), ('architect', 76), ('tea', 66), ('code-reviewer', 58)]; median block bytes 48820
+s324: fixed first-request $5m 361.4 of 1436.1 = 25% ; $1h 448.0 of 1700.5 = 26%; mean F0 30.6K tokens, F0 sum 43.2M
+   adversary                n  234 fixed$5m   96.8 of  359.3 (27%)  fixed$1h  122.5
+   remediator               n  387 fixed$5m   80.1 of  228.7 (35%)  fixed$1h   99.2
+   dev                      n  116 fixed$5m   35.5 of   90.1 (39%)  fixed$1h   44.0
+   architect                n   90 fixed$5m   31.3 of  146.2 (21%)  fixed$1h   39.2
+   qa                       n  137 fixed$5m   23.0 of   70.9 (32%)  fixed$1h   28.1
+   tea                      n   77 fixed$5m   20.9 of   91.7 (23%)  fixed$1h   26.8
+   dev-escalated            n   17 fixed$5m   20.8 of  150.2 (14%)  fixed$1h   22.9
+   gate-adjudicator         n   74 fixed$5m   11.4 of   65.8 (17%)  fixed$1h   13.2
+   code-reviewer            n   75 fixed$5m    9.6 of   24.2 (40%)  fixed$1h   12.3
+   spawns carrying the project block: 175 of 1412; block $5m 19.9 $1h 23.9; roles [('dev', 116), ('general-purpose', 37), ('dev-escalated', 17), ('qa', 2), ('elicitation-dispatcher', 1), ('code-reviewer', 1)]; median block bytes 33875
+s325: fixed first-request $5m 186.9 of 801.8 = 23% ; $1h 231.4 of 950.9 = 24%; mean F0 29.3K tokens, F0 sum 21.4M
+   adversary                n  141 fixed$5m   58.1 of  217.6 (27%)  fixed$1h   73.5
+   remediator               n  210 fixed$5m   45.4 of  145.1 (31%)  fixed$1h   55.3
+   architect                n   51 fixed$5m   18.0 of   82.3 (22%)  fixed$1h   22.3
+   tea                      n   49 fixed$5m   15.5 of   84.2 (18%)  fixed$1h   19.2
+   dev                      n   61 fixed$5m   11.5 of   27.7 (41%)  fixed$1h   14.9
+   qa                       n   43 fixed$5m    7.4 of   21.9 (34%)  fixed$1h    9.0
+   dev-escalated            n    6 fixed$5m    6.3 of   78.2 (8%)  fixed$1h    6.9
+   gate-adjudicator         n   31 fixed$5m    5.1 of   27.6 (18%)  fixed$1h    5.9
+   pm                       n   39 fixed$5m    4.5 of   10.3 (43%)  fixed$1h    6.0
+   spawns carrying the project block: 78 of 729; block $5m 8.3 $1h 10.1; roles [('dev', 61), ('general-purpose', 7), ('dev-escalated', 6), ('adj-gatevalidation', 1), ('adj-implementation', 1), ('adj-skill', 1)]; median block bytes 35445
+s326: fixed first-request $5m 82.5 of 534.7 = 15% ; $1h 97.7 of 618.5 = 16%; mean F0 23.9K tokens, F0 sum 7.9M
+   remediator               n   40 fixed$5m   11.8 of   54.1 (22%)  fixed$1h   13.7
+   qa                       n   59 fixed$5m    9.9 of   28.3 (35%)  fixed$1h   12.1
+   dev-escalated            n   11 fixed$5m    8.2 of   75.3 (11%)  fixed$1h    9.2
+   ops                      n   20 fixed$5m    8.0 of  119.8 (7%)  fixed$1h    9.0
+   adversary                n   14 fixed$5m    7.5 of   35.8 (21%)  fixed$1h    9.0
+   dev                      n   27 fixed$5m    6.7 of   15.9 (42%)  fixed$1h    8.2
+   analyst                  n   23 fixed$5m    4.8 of   48.7 (10%)  fixed$1h    5.3
+   architect                n   12 fixed$5m    4.7 of   25.6 (18%)  fixed$1h    5.7
+   gate-adjudicator         n   33 fixed$5m    4.7 of   21.0 (22%)  fixed$1h    5.5
+   spawns carrying the project block: 39 of 332; block $5m 6.9 $1h 8.0; roles [('dev', 27), ('dev-escalated', 11), ('general-purpose', 1)]; median block bytes 36626

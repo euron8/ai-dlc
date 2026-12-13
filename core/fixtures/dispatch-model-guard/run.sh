@@ -2396,7 +2396,7 @@ LV_CKP=""; for _c in "$REM_ROOT/core/scripts/gate-checkpoint.sh" "$REM_ROOT/scri
   [ -f "$_c" ] && { LV_CKP="$_c"; break; }; done
 [ -n "$LV_CKP" ] && echo "HERMETIC-CONSUMED $LV_CKP" || bad "LEAVE FIXTURE BROKEN: gate-checkpoint.sh not found beside $HOOK"
 LV_HE="$HOOKS_SRC/ai-dlc-handoff-entry.sh"
-[ -f "$LV_HE" ] || bad "LEAVE FIXTURE BROKEN: ai-dlc-handoff-entry.sh not found beside $HOOK"
+[ -f "$LV_HE" ] && echo "HERMETIC-CONSUMED $LV_HE" || bad "LEAVE FIXTURE BROKEN: ai-dlc-handoff-entry.sh not found beside $HOOK"
 # THE FIXTURE SHIPS AHEAD OF ITS SUBJECT (consumer-boundary.md): a delivering pull can carry this
 # section while the installed handoff-entry hook still predates the gate-leave close. Such a hook is
 # detected by CODE, never by a comment: no line reads or writes `${<dir>}/STEP` before any `#`. Then
@@ -2421,9 +2421,9 @@ lv_cell() { # lv_cell <gate-checkpoint script> <cell> -- a fresh copy per call (
   case "$2" in lvleft|lvback)
     jq -nc --arg f "$w/.claude/skills/ai-dlc/steps/deploy-validate.md" --arg s "$LV_SID" \
       '{session_id:$s,hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:$f},tool_response:{}}' \
-      | CLAUDE_PROJECT_DIR="$w" bash "$LV_HE" >/dev/null 2>&1 ;;
+      | CLAUDE_PROJECT_DIR="$w" FXCELL="e2e-lv-he-$2" bash "$LV_HE" >/dev/null 2>&1 ;;
   esac
-  [ "$2" = lvback ] && bash "$w/scripts/ai-dlc/gate-checkpoint.sh" --root "$w" --nonce "$GP_NS" record c1 PASS >/dev/null 2>&1
+  [ "$2" = lvback ] && FXCELL=cli-lv-ckpt-record bash "$w/scripts/ai-dlc/gate-checkpoint.sh" --root "$w" --nonce "$GP_NS" record c1 PASS >/dev/null 2>&1
   o=0; [ "$(cat "$w/_bmad-output/.gate-checkpoint/OPEN" 2>/dev/null)" = "$GP_NS" ] && o=1
   l=0; [ -f "$w/_bmad-output/.gate-checkpoint/LEFT" ] && l=1
   printf '%s|o%s|l%s' "$(gp_run "$HOOK" "$w" gate-adjudicator "gate_nonce: $GP_NS" 'story: 7-2' "gate-plan: $GP_PD/7-2-g3-p1.plan")" "$o" "$l"

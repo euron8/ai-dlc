@@ -3,3 +3,113 @@
 # inproc_run. The one CLI outcome unit wr reaches (exit 1 naming the broken derivation) is one cli cell, started as
 # FXCELL=cli-broke bash "$DDS" and compared byte for byte with the in-process call on the same input.
 cli core/skills/ai-dlc-update/reconcile/derivation-differential.sh cli-broke
+# A root's or consumer's INSTALLED validator and reader (scripts/ai-dlc/validate-artifact-derivations.sh,
+# scripts/ai-dlc/check-owed-derivations.sh) are counted against their core rows (the invocation judge's install map). Unit rec
+# starts the validator itself five times (B0a, B0b, B0c, B6c, and B8a's seeded copy at the installed path); unit wr's
+# differential, CLI or in process (marked by wr_mark), runs the consumer's reader and validator as its children.
+cli core/scripts/validate-artifact-derivations.sh cli-v-b0a
+cli core/scripts/validate-artifact-derivations.sh cli-v-b0b
+cli core/scripts/validate-artifact-derivations.sh cli-v-b0c
+cli core/scripts/validate-artifact-derivations.sh cli-v-b6c
+cli core/scripts/validate-artifact-derivations.sh cli-v-b8a
+nested core/skills/ai-dlc-update/reconcile/derivation-differential.sh core/scripts/check-owed-derivations.sh why=the differential runs the consumer's installed reader as a program over the record it writes
+nested core/skills/ai-dlc-update/reconcile/derivation-differential.sh core/scripts/validate-artifact-derivations.sh why=the differential runs the consumer's installed validator as a program on each fence it re-derives
+# Every start of a reader copy ($WORK/rdbin/core/scripts, lw.*/bin/core/scripts, lw.*/bin5/core/scripts) is one
+# cell, tagged by cod_n in run.sh in start order: cli-a-cod-1 .. cli-a-cod-94.
+cli core/scripts/check-owed-derivations.sh cli-a-cod-1
+cli core/scripts/check-owed-derivations.sh cli-a-cod-2
+cli core/scripts/check-owed-derivations.sh cli-a-cod-3
+cli core/scripts/check-owed-derivations.sh cli-a-cod-4
+cli core/scripts/check-owed-derivations.sh cli-a-cod-5
+cli core/scripts/check-owed-derivations.sh cli-a-cod-6
+cli core/scripts/check-owed-derivations.sh cli-a-cod-7
+cli core/scripts/check-owed-derivations.sh cli-a-cod-8
+cli core/scripts/check-owed-derivations.sh cli-a-cod-9
+cli core/scripts/check-owed-derivations.sh cli-a-cod-10
+cli core/scripts/check-owed-derivations.sh cli-a-cod-11
+cli core/scripts/check-owed-derivations.sh cli-a-cod-12
+cli core/scripts/check-owed-derivations.sh cli-a-cod-13
+cli core/scripts/check-owed-derivations.sh cli-a-cod-14
+cli core/scripts/check-owed-derivations.sh cli-a-cod-15
+cli core/scripts/check-owed-derivations.sh cli-a-cod-16
+cli core/scripts/check-owed-derivations.sh cli-a-cod-17
+cli core/scripts/check-owed-derivations.sh cli-a-cod-18
+cli core/scripts/check-owed-derivations.sh cli-a-cod-19
+cli core/scripts/check-owed-derivations.sh cli-a-cod-20
+cli core/scripts/check-owed-derivations.sh cli-a-cod-21
+cli core/scripts/check-owed-derivations.sh cli-a-cod-22
+cli core/scripts/check-owed-derivations.sh cli-a-cod-23
+cli core/scripts/check-owed-derivations.sh cli-a-cod-24
+cli core/scripts/check-owed-derivations.sh cli-a-cod-25
+cli core/scripts/check-owed-derivations.sh cli-a-cod-26
+cli core/scripts/check-owed-derivations.sh cli-a-cod-27
+cli core/scripts/check-owed-derivations.sh cli-a-cod-28
+cli core/scripts/check-owed-derivations.sh cli-a-cod-29
+cli core/scripts/check-owed-derivations.sh cli-a-cod-30
+cli core/scripts/check-owed-derivations.sh cli-a-cod-31
+cli core/scripts/check-owed-derivations.sh cli-a-cod-32
+cli core/scripts/check-owed-derivations.sh cli-a-cod-33
+cli core/scripts/check-owed-derivations.sh cli-a-cod-34
+cli core/scripts/check-owed-derivations.sh cli-a-cod-35
+cli core/scripts/check-owed-derivations.sh cli-a-cod-36
+cli core/scripts/check-owed-derivations.sh cli-a-cod-37
+cli core/scripts/check-owed-derivations.sh cli-a-cod-38
+cli core/scripts/check-owed-derivations.sh cli-a-cod-39
+cli core/scripts/check-owed-derivations.sh cli-a-cod-40
+cli core/scripts/check-owed-derivations.sh cli-a-cod-41
+cli core/scripts/check-owed-derivations.sh cli-a-cod-42
+cli core/scripts/check-owed-derivations.sh cli-a-cod-43
+cli core/scripts/check-owed-derivations.sh cli-a-cod-44
+cli core/scripts/check-owed-derivations.sh cli-a-cod-45
+cli core/scripts/check-owed-derivations.sh cli-a-cod-46
+cli core/scripts/check-owed-derivations.sh cli-a-cod-47
+cli core/scripts/check-owed-derivations.sh cli-a-cod-48
+cli core/scripts/check-owed-derivations.sh cli-a-cod-49
+cli core/scripts/check-owed-derivations.sh cli-a-cod-50
+cli core/scripts/check-owed-derivations.sh cli-a-cod-51
+cli core/scripts/check-owed-derivations.sh cli-a-cod-52
+cli core/scripts/check-owed-derivations.sh cli-a-cod-53
+cli core/scripts/check-owed-derivations.sh cli-a-cod-54
+cli core/scripts/check-owed-derivations.sh cli-a-cod-55
+cli core/scripts/check-owed-derivations.sh cli-a-cod-56
+cli core/scripts/check-owed-derivations.sh cli-a-cod-57
+cli core/scripts/check-owed-derivations.sh cli-a-cod-58
+cli core/scripts/check-owed-derivations.sh cli-a-cod-59
+cli core/scripts/check-owed-derivations.sh cli-a-cod-60
+cli core/scripts/check-owed-derivations.sh cli-a-cod-61
+cli core/scripts/check-owed-derivations.sh cli-a-cod-62
+cli core/scripts/check-owed-derivations.sh cli-a-cod-63
+cli core/scripts/check-owed-derivations.sh cli-a-cod-64
+cli core/scripts/check-owed-derivations.sh cli-a-cod-65
+cli core/scripts/check-owed-derivations.sh cli-a-cod-66
+cli core/scripts/check-owed-derivations.sh cli-a-cod-67
+cli core/scripts/check-owed-derivations.sh cli-a-cod-68
+cli core/scripts/check-owed-derivations.sh cli-a-cod-69
+cli core/scripts/check-owed-derivations.sh cli-a-cod-70
+cli core/scripts/check-owed-derivations.sh cli-a-cod-71
+cli core/scripts/check-owed-derivations.sh cli-a-cod-72
+cli core/scripts/check-owed-derivations.sh cli-a-cod-73
+cli core/scripts/check-owed-derivations.sh cli-a-cod-74
+cli core/scripts/check-owed-derivations.sh cli-a-cod-75
+cli core/scripts/check-owed-derivations.sh cli-a-cod-76
+cli core/scripts/check-owed-derivations.sh cli-a-cod-77
+cli core/scripts/check-owed-derivations.sh cli-a-cod-78
+cli core/scripts/check-owed-derivations.sh cli-a-cod-79
+cli core/scripts/check-owed-derivations.sh cli-a-cod-80
+cli core/scripts/check-owed-derivations.sh cli-a-cod-81
+cli core/scripts/check-owed-derivations.sh cli-a-cod-82
+cli core/scripts/check-owed-derivations.sh cli-a-cod-83
+cli core/scripts/check-owed-derivations.sh cli-a-cod-84
+cli core/scripts/check-owed-derivations.sh cli-a-cod-85
+cli core/scripts/check-owed-derivations.sh cli-a-cod-86
+cli core/scripts/check-owed-derivations.sh cli-a-cod-87
+cli core/scripts/check-owed-derivations.sh cli-a-cod-88
+cli core/scripts/check-owed-derivations.sh cli-a-cod-89
+cli core/scripts/check-owed-derivations.sh cli-a-cod-90
+cli core/scripts/check-owed-derivations.sh cli-a-cod-91
+cli core/scripts/check-owed-derivations.sh cli-a-cod-92
+cli core/scripts/check-owed-derivations.sh cli-a-cod-93
+cli core/scripts/check-owed-derivations.sh cli-a-cod-94
+nested core/scripts/check-owed-derivations.sh core/scripts/validate-artifact-derivations.sh why=the reader runs the validator beside it as a program on each LIVING fence it sweeps and each owed fence it re-checks
+nested core/scripts/check-owed-derivations.sh core/scripts/core-paths.sh why=the reader runs core-paths.sh beside it as a program, --list once per LIVING sweep and --is-core per candidate key, to decide which derivations read an ai-dlc core file
+nested core/scripts/check-owed-derivations.sh core/scripts/check-owed-derivations.sh why=--summary re-runs the reader itself (bash BASH_SOURCE) on the remaining arguments and summarises what that run printed

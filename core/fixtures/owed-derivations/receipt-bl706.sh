@@ -122,13 +122,26 @@ apl_mark() {
   export FXCOUNT_PARENT="i$$.$APN"
 }
 apply() { APN=$((APN + 1)); APPLY_OUT="$(cd / && export TMPDIR="$D" && apl_mark && inproc_run "$APPLY" apl_main "$DIST" "$BASE" "$1" "$THEIRS" 2>/dev/null)"; APPLY_RC=$?; }
-rd() { ( cd / && AI_DLC_PROJECT_ROOT="$1" bash "$1/scripts/ai-dlc/check-owed-derivations.sh" 2>&1 ); }
+# rd <consumer> <cell id>: the reader started from the consumer's INSTALLED copy, which the invocation judge counts against
+# core/scripts/check-owed-derivations.sh, so the start carries FXCELL=<cell id> (owed-derivations-c/cells.decl).
+rd() { ( cd / && AI_DLC_PROJECT_ROOT="$1" FXCELL="$2" bash "$1/scripts/ai-dlc/check-owed-derivations.sh" 2>&1 ); }
 owed_rows() { awk -F'\t' '$1 == "OWED" { n++ } END { print n + 0 }' "$1/$REC" 2>/dev/null || echo 0; }
 sent() { awk 'END { print NR + 0 }' "$1/validator.ran" 2>/dev/null || echo 0; }
 apply2() { APN=$((APN + 1)); APPLY_OUT="$(cd / && export TMPDIR="$D" && apl_mark && inproc_run "$APPLY" apl_main "$DIST2" "$BASE2" "$1" "$THEIRS2" 2>/dev/null)"; APPLY_RC=$?; }
-dd2() { ( cd / && export TMPDIR="$D" && INPROC_LOADED="" && inproc_run "$DDS" dd_main "$DIST2" "$BASE2" "$@" 2>&1 ); }
+dd2() { ( cd / && export TMPDIR="$D" && INPROC_LOADED="" && dd_mark && inproc_run "$DDS" dd_main "$DIST2" "$BASE2" "$@" 2>&1 ); }
 okeys() { awk -F'\t' '$1 == "OWED" { print $2 }' "$1" 2>/dev/null | sort | paste -sd, - ; }
-dd_direct() { ( cd / && export TMPDIR="$D" && INPROC_LOADED="" && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$@" 2>&1 ); }
+dd_direct() { ( cd / && export TMPDIR="$D" && INPROC_LOADED="" && dd_mark && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$@" 2>&1 ); }
+# dd_mark: apl_mark for an in-process differential pass (dd2, dd_direct): dd_main starts the reader and the validator as
+# children, covered by the nested rows only when their logged parent is the differential. The id is drawn from a counter FILE
+# (builtins only), because dd_direct is also called inside $( ), where a shell counter's increment is lost. One marker per pass,
+# so the markers equal the differential's `.inproc` rows.
+dd_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  local n=0 p="$DDS"; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  { read -r n < "$D/.ddmark.n"; } 2>/dev/null || n=0; n=$((n + 1)); printf '%s\n' "$n" > "$D/.ddmark.n"
+  printf '#inproc\t%s\t\t%s\t%s\n' "d$$.$n" "${FXCOUNT_PARENT:-}" "$p" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="d$$.$n"
+}
 
 # dd_rows <cell prefix> <apply output>: the differential's INFO stamps row and its NOTE row for the seeded untracked file
 # each reach the manifest as a 4-field NOTE row (cells <p>4 and <p>5), whatever the helper's exit
@@ -144,7 +157,7 @@ cell_a() {
   mkdir -p "$w"; mkc "$w/c" clean || exit 9
   # an untracked file outside the range's changed set, so the differential prints a NOTE row naming that path
   printf 'u\n' > "$w/c/zz-untracked.txt"
-  apply "$w/c"; out="$(rd "$w/c")"; n="$(sent "$w")"
+  apply "$w/c"; out="$(rd "$w/c" cli-rd-a)"; n="$(sent "$w")"
   dd_rows a "$APPLY_OUT"
   cell a6 "$([ "$(rows "$APPLY_OUT" NOTE derivation-summary)" = 1 ] && echo 0 || echo 1)" "the differential's SUMMARY row reaches the manifest as one NOTE derivation-summary row ($(rows "$APPLY_OUT" NOTE derivation-summary), want 1)"
   local ok=1
@@ -184,7 +197,7 @@ cell_bd() {
 cell_c() {
   local w="$D/wc" out
   mkdir -p "$w"; mkc "$w/c" nofence || exit 9
-  apply "$w/c"; out="$(rd "$w/c")"
+  apply "$w/c"; out="$(rd "$w/c" cli-rd-c)"
   cell c "$([ -f "$w/c/$REC" ] && [ "$(owed_rows "$w/c")" = 0 ] && echo 0 || echo 1)" "no fence in scope: record created with 0 OWED rows (reader: ${out:-<empty>})"
 }
 cell_e() {

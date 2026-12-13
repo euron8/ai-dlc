@@ -13,3 +13,12 @@ cli core/scripts/validate-gate-manifest.sh cli-resolve
 cli core/scripts/validate-gate-manifest.sh cli-missing
 cli core/scripts/validate-gate-manifest.sh cli-unreadable
 cli core/scripts/validate-gate-manifest.sh cli-noarg
+# receipt-bl977.sh (BL-1268 item 12): each world copies the hook to .githooks/pre-push and the audit to scripts/ai-dlc/ (the
+# install paths, counted against core/git-hooks/pre-push and core/scripts/audit-rule-files.sh). The hook carries no
+# source guard and its subject is the push's rule-file audit block over a scratch consumer repo, so each hook start is
+# an e2e cell; the audit start the hook makes is its own child, covered by the nested row. The drift world starts the
+# guarded audit directly, a cli cell.
+e2e core/git-hooks/pre-push e2e-hook-core-t1 why=an origin tag in a core rule file is reported by the hook's audit block and the push passes
+e2e core/git-hooks/pre-push e2e-hook-local-t1 why=an origin tag in a local rule file fails the hook's audit block
+nested core/git-hooks/pre-push core/scripts/audit-rule-files.sh why=the hook runs the installed rule-file audit once per push
+cli core/scripts/audit-rule-files.sh cli-local-drift

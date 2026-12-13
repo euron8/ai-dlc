@@ -40,6 +40,18 @@ MUT_LIB="$(cd "$HERE/../lib" 2>/dev/null && pwd)/mutant.sh"
 . "$MUT_LIB"
 # each in-process pass of a subject below is logged by fx_inproc (lib/mutant.sh) under its root-relative path
 UB_ROOT="$PWD"; RSJ_J=core/scripts/join-remediator-shards.sh; RSJ_H=core/hooks/ai-dlc-gate-remediation-guard.sh
+# ub_capmark: an `#inproc` marker for one in-process pass of the capture hook, written beside the fx_inproc row it
+# pairs with, so the validator the hook starts as a program names that pass as its parent. The counter is a file
+# because every pass runs in a subshell; UB_CAPMARK survives ub_scrub by its UB_ prefix.
+UB_CAPMARK="$WORK/.ub-capmark.n"
+ub_capmark() { # <subject path, exactly as fx_inproc was given it>
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  local n=0
+  { read -r n < "$UB_CAPMARK"; } 2>/dev/null || n=0
+  n=$((n + 1)); printf '%s\n' "$n" > "$UB_CAPMARK"
+  printf '#inproc\t%s\t\t%s\t%s\n' "c$$.$n" "${FXCOUNT_PARENT:-}" "$1" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="c$$.$n"
+}
 
 # ------------------------------------------------------------------------- the in-process route
 UB_V0=" $(compgen -v | tr '\n' ' ') "; UB_F0=" $(compgen -A function | tr '\n' ' ') "
@@ -62,7 +74,7 @@ ub_scrub() { # <keep vars> <keep funcs> -- this subshell's names reduced to a CL
     unset -v "$_uv" 2>/dev/null; unset -v "$_uv" 2>/dev/null
   done
   for _uv in $(compgen -A function); do
-    case " $2 bash fx_inproc ub_scrub " in *" $_uv "*) ;; *) unset -f "$_uv" ;; esac
+    case " $2 bash fx_inproc ub_scrub ub_capmark " in *" $_uv "*) ;; *) unset -f "$_uv" ;; esac
   done
 }
 bash() {
@@ -87,7 +99,7 @@ bash() {
       srw) ub_scrub "" ""; unset -v SRCDIR; . "${UB_F%/*}/serial-remediation-worklist.sh" || exit 125; fx_inproc "$UB_ROOT/core/scripts/serial-remediation-worklist.sh"; srw_main "$@" ;;
       join) fx_inproc $RSJ_J; ub_scrub "$UB_JV" "$UB_JF"; join_main "$@" ;;
       hook) fx_inproc $RSJ_H; ub_scrub "" ""; set --; ( . "$UB_F"; grg_config; fx_inproc "$UB_ROOT/core/hooks/ai-dlc-gate-remediation-guard.sh"; hook_pretool_head ) ;;
-      cap) ub_scrub "" ""; set --; . "${UB_F%/*}/ai-dlc-derivation-capture.sh"; [[ "$UB_F" != */core/* ]] || fx_inproc "$UB_ROOT/core/hooks/ai-dlc-derivation-capture.sh"; adc_main ;; # wrapped: sourcing defines adc_main only
+      cap) ub_scrub "" ""; set --; . "${UB_F%/*}/ai-dlc-derivation-capture.sh"; [[ "$UB_F" != */core/* ]] || { fx_inproc "$UB_ROOT/core/hooks/ai-dlc-derivation-capture.sh"; ub_capmark "$UB_ROOT/core/hooks/ai-dlc-derivation-capture.sh"; }; adc_main ;; # wrapped: sourcing defines adc_main only
       dval)
         # A pass is logged only when the file is the subject itself ($DVAL, $CONV): a world's installed copy and
         # p_vcrash's crash-injected copy are no pass of it. Decided before ub_scrub, which unsets DVAL and CONV.
@@ -156,13 +168,14 @@ if [ "${_cc%%|*}" = "2:0" ] && [ "$_ci" = "$_cc" ] && grep -qF "is not backed by
 else
   bad "SEAM-B-CAPTURE: in=[${_ci%%|*}] cli=[${_cc%%|*}] equal=$([ "$_ci" = "$_cc" ] && echo y || echo n)"
 fi
-ub_dval() { # <cli 0|1> <world> <target> -> "rc|output"
-  local o rc; o="$( cd "$2" && UB_CLI="${1#0}" AI_DLC_PROJECT_ROOT="$2" bash "$2/scripts/ai-dlc/validate-artifact-derivations.sh" "$3" 2>&1 )"; rc=$?
+ub_dval() { # <cli 0|1> <world> <target> [<cell id>] -> "rc|output"; the CLI start (the world's installed copy, which the
+  # invocation judge counts against core/scripts/validate-artifact-derivations.sh) carries FXCELL=<cell id>
+  local o rc; o="$( cd "$2" && FXCELL="${4:-}" UB_CLI="${1#0}" AI_DLC_PROJECT_ROOT="$2" bash "$2/scripts/ai-dlc/validate-artifact-derivations.sh" "$3" 2>&1 )"; rc=$?
   printf '%s|%s' "$rc" "${o//$2/WORLD}"
 }
 _dw="$(deriv_world)" && printf '```derived\n$ grep -c Goals %s\n7\n```\n' "$DOCREL" > "$_dw/$SLOT/stale.md"
-_vpi="$(ub_dval 0 "$_dw" "$SLOT/architecture-impact.md")"; _vpc="$(ub_dval 1 "$_dw" "$SLOT/architecture-impact.md")"
-_vri="$(ub_dval 0 "$_dw" "$SLOT/stale.md")"; _vrc="$(ub_dval 1 "$_dw" "$SLOT/stale.md")"
+_vpi="$(ub_dval 0 "$_dw" "$SLOT/architecture-impact.md")"; _vpc="$(ub_dval 1 "$_dw" "$SLOT/architecture-impact.md" cli-b-dval-pass)"
+_vri="$(ub_dval 0 "$_dw" "$SLOT/stale.md")"; _vrc="$(ub_dval 1 "$_dw" "$SLOT/stale.md" cli-b-dval-stale)"
 if [ "${_vpc%%|*}" = 0 ] && [ "${_vrc%%|*}" = 1 ] && [ "$_vpi" = "$_vpc" ] && [ "$_vri" = "$_vrc" ]; then
   ok "SEAM-B-DVAL: validate-artifact-derivations.sh sourced in process answers a reproducing file (rc 0) and a stale one (rc 1) byte-identically to the CLI"
 else

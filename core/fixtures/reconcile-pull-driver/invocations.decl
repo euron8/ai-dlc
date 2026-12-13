@@ -8,4 +8,4 @@
 114 core/skills/ai-dlc-update/reconcile/pull.sh
 6 core/skills/ai-dlc-update/reconcile/readopt-override.sh
 9 core/hooks/ai-dlc-answer-capture.sh
-0 core/scripts/core-paths.sh
+3 core/scripts/core-paths.sh

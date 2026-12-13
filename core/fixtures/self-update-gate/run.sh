@@ -3483,7 +3483,10 @@ hu_post() { # hu_post <world> -> the post-write hook's exit
       core/scripts/*) git -C "$1/dist" show "$(cat "$1/T"):$p" > "$c/scripts/ai-dlc/${p#core/scripts/}" ;;
     esac
   done < "$c.slice"
-  hook_drive "$c" /dev/null -- origin x
+  # The hook is hu_world's own stub, never core/git-hooks/pre-push: it is started from a name the invocation judge's
+  # install map does not read (a `.githooks/pre-push` start counts against core/git-hooks/pre-push), same bytes, same cwd.
+  cp "$c/.githooks/pre-push" "$c/.githooks/hu-stub-hook"
+  hook_drive --hook .githooks/hu-stub-hook "$c" /dev/null -- origin x
 }
 hu_sig() { # hu_sig <gate> [<worlds>] -> one token per world, `+absent` when the row names the absence
   local n r out=""

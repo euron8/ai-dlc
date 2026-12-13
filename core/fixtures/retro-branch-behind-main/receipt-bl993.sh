@@ -2,7 +2,8 @@
 # receipt-bl993.sh [retro.md] [deploy-validate.md] -- the BL-993 receipt. Deploy-validate Step 2's
 # record block writes the sprint PR number, its head and its squash sha to the sprint branch, and
 # retro Step 1 reads that record instead of deriving the PR head. Each cell builds a world here,
-# extracts the shipping blocks from the two step files and RUNS them (never a grep of the prose).
+# extracts deploy-validate.md's record block and RUNS it, and starts retro-open.sh from an engine copy
+# (never a grep of the prose).
 #
 # Every world is the RE-POINTED shape: the sprint branch is reset onto its own squash and committed
 # on afterwards, so no sprint tree equals a trunk tree and the tree match finds nothing. A gh stub on
@@ -70,9 +71,10 @@ exit 97
 STUB
 chmod +x "$W/gh/gh" || exit 9
 
-{ printf "set -- '<sprint-branch>' '<N>'\n"; cat "$RETRO_OPEN"; } \
-  | sed -e "s@<sprint-branch>@$SB@g" -e 's@<N>@900@g' > "$W/step1.sh"
-[ -s "$W/step1.sh" ] || die "retro-open.sh did not load from $RETRO_OPEN"
+# retro-open.sh is STARTED from an engine copy at $W/eng/core/scripts, tagged FXCELL=r993-<world> (run.sh's
+# cells.decl e2e rows).
+ENG="$W/eng/core/scripts"
+mkdir -p "$ENG" && cp "$RETRO_OPEN" "$ENG/retro-open.sh" || die "could not copy retro-open.sh to the engine copy $ENG"
 DVRUN="$(dirname "$RETRO_OPEN")/deploy-validate-run.sh"
 [ -f "$DVRUN" ] || { echo "receipt-bl993: deploy-validate-run.sh is not beside $RETRO_OPEN" >&2; exit 9; }
 { awk '/^# deploy-validate Step 2: record the sprint-PR merge$/{on=1} on && /^```$/{exit} on{print}' "$DV" \
@@ -119,7 +121,7 @@ world() {
 }
 step1() { # <name> -> Step 1's output; the gh log is $W/gh/calls
   rm -f "$W/gh/calls"
-  ( cd "$W/$1-c" && PATH="$W/gh:$PATH" env ${SD:+AI_DLC_STATE_DIR="$SD"} bash "$W/step1.sh" 2>&1 )
+  ( cd "$W/$1-c" && PATH="$W/gh:$PATH" env FXCELL="r993-$1" ${SD:+AI_DLC_STATE_DIR="$SD"} bash "$ENG/retro-open.sh" "$SB" 900 2>&1 )
 }
 ghcalls() { if [ -s "$W/gh/calls" ]; then echo asked; else echo silent; fi; }
 

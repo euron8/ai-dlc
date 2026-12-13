@@ -8,3 +8,14 @@ cli core/scripts/render-agent-definitions.sh cli-check-current
 cli core/scripts/render-agent-definitions.sh cli-check-drifted
 cli core/scripts/render-agent-definitions.sh cli-refuse
 cli core/scripts/render-agent-definitions.sh cli-not-applicable
+# The consumer pre-push battery (BL-1268 item 12): run.sh copies the hook to a scratch consumer's .githooks/pre-push and
+# the renderer to its scripts/ai-dlc/ (the install paths, counted against core/git-hooks/pre-push and
+# core/scripts/render-agent-definitions.sh) and drives the hook through hook_drive. The hook carries no source guard and
+# its subject is the push's agent-definitions step over a real consumer tree, so each world is one e2e cell; the
+# renderer starts the hook makes there are its own children, covered by the nested row.
+e2e core/git-hooks/pre-push e2e-hook-ran why=the unmutated hook passes a current scratch consumer, so the battery below is about the agent-definitions step
+e2e core/git-hooks/pre-push e2e-hook-A why=an absent .claude/agents/ is rendered and the push passes
+e2e core/git-hooks/pre-push e2e-hook-D why=a drifted definition blocks the push and is left byte-identical
+e2e core/git-hooks/pre-push e2e-hook-C why=a current tree is checked and not written
+e2e core/git-hooks/pre-push e2e-hook-U why=unparseable settings block the push with no directory created
+nested core/git-hooks/pre-push core/scripts/render-agent-definitions.sh why=the hook renders an absent .claude/agents/ and then checks it with the installed renderer, one or two starts per push

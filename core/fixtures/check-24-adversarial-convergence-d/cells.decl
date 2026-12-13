@@ -1,0 +1,7 @@
+# check-24-adversarial-convergence-d's starts (BL-879 grammar; BL-1268 item 12). Shard d runs units k3 and k3c of
+# core/fixtures/check-24-adversarial-convergence/run.sh; the pinned worlds ask the installed copy in force at
+# scripts/ai-dlc/validate-adversarial-convergence.sh, which the invocation judge's install map counts against the core/scripts/
+# row. k3_cell starts that copy as a program through vac_run, tagged cli-<label>.
+cli core/scripts/validate-adversarial-convergence.sh cli-k3-pin
+cli core/scripts/validate-adversarial-convergence.sh cli-k3-pin-ctl
+cli core/scripts/validate-adversarial-convergence.sh cli-k3c-pinold

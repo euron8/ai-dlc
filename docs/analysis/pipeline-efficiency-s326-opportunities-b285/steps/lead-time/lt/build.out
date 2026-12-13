@@ -1,0 +1,47 @@
+leads 269 subs 0
+edge sprint=314 derived=2026-09-28T19:07:38Z hand=2026-09-28T19:10:00Z diff_min=-2.4
+edge sprint=315 derived=2026-09-30T20:14:44Z hand=2026-09-30T20:58:00Z diff_min=-43.3
+edge sprint=316 derived=2026-10-05T13:58:26Z hand=2026-10-05T14:00:00Z diff_min=-1.6
+edge sprint=317 derived=2026-10-12T02:28:00.058Z hand=2026-10-12T02:30:00Z diff_min=-2.0
+edge sprint=318 derived=2026-10-14T22:21:28.395Z hand=2026-10-14T22:00:00Z diff_min=21.5
+edge sprint=319 derived=2026-10-23T10:01:54.119Z hand=2026-10-23T09:53:00Z diff_min=8.9
+edge sprint=320 derived=2026-10-29T23:39:19.012Z hand=2026-10-30T00:10:03Z diff_min=-30.7
+edge sprint=321 derived=2026-11-08T20:32:04.358Z hand=2026-11-09T00:00:00Z diff_min=-207.9
+edge sprint=322 derived=2026-11-12T13:45:38.211Z hand=2026-11-13T08:00:00Z diff_min=-1094.4
+edge sprint=323 derived=2026-11-20T04:17:36.019Z hand=2026-11-20T04:20:00Z diff_min=-2.4
+edge sprint=324 derived=2026-11-29T22:01:02.570Z hand=2099-01-01T00:00:00Z diff_min=-37915319.0
+edge sprint=325 derived=2026-12-08T00:28:00.308Z hand=- diff_min=-
+edge sprint=326 derived=2026-12-12T19:46:46.494Z hand=- diff_min=-
+edge sprint=327 derived=2099-01-01T00:00:00Z hand=- diff_min=-
+gate-terminator sprint=317 opens=27 closed=18 unclosed=9 left=1
+gate-terminator sprint=318 opens=16 closed=10 unclosed=6 left=2
+gate-terminator sprint=319 opens=23 closed=13 unclosed=10 left=0
+gate-terminator sprint=320 opens=18 closed=15 unclosed=3 left=0
+gate-terminator sprint=321 opens=40 closed=27 unclosed=13 left=1
+gate-terminator sprint=322 opens=33 closed=20 unclosed=13 left=3
+gate-terminator sprint=323 opens=52 closed=24 unclosed=28 left=4
+gate-terminator sprint=324 opens=48 closed=2 unclosed=46 left=2
+gate-terminator sprint=325 opens=19 closed=1 unclosed=18 left=2
+gate-terminator sprint=326 opens=14 closed=2 unclosed=12 left=3
+boundary-source sprint=317 declared=3 inferred=49
+boundary-source sprint=318 declared=2 inferred=33
+boundary-source sprint=319 declared=3 inferred=43
+boundary-source sprint=320 declared=3 inferred=37
+boundary-source sprint=321 declared=7 inferred=38
+boundary-source sprint=322 declared=6 inferred=33
+boundary-source sprint=323 declared=14 inferred=22
+boundary-source sprint=324 declared=2 inferred=56
+boundary-source sprint=325 declared=1 inferred=47
+boundary-source sprint=326 declared=1 inferred=18
+cache-tier seat=lead sprint=317 records=7128 breakdown=7126 no-breakdown=2 mismatch=0 cw>0=3581 nonzero-5m=81 nonzero-1h=3581
+cache-tier seat=lead sprint=318 records=4844 breakdown=4844 no-breakdown=0 mismatch=0 cw>0=4812 nonzero-5m=87 nonzero-1h=4812
+cache-tier seat=lead sprint=319 records=8105 breakdown=8105 no-breakdown=0 mismatch=26 cw>0=8074 nonzero-5m=156 nonzero-1h=8048
+cache-tier seat=lead sprint=320 records=5878 breakdown=5878 no-breakdown=0 mismatch=0 cw>0=5876 nonzero-5m=154 nonzero-1h=5876
+cache-tier seat=lead sprint=321 records=8005 breakdown=8005 no-breakdown=0 mismatch=0 cw>0=7529 nonzero-5m=238 nonzero-1h=7529
+cache-tier seat=lead sprint=322 records=10128 breakdown=10128 no-breakdown=0 mismatch=0 cw>0=130 nonzero-5m=3 nonzero-1h=130
+cache-tier seat=lead sprint=323 records=14015 breakdown=14015 no-breakdown=0 mismatch=0 cw>0=255 nonzero-5m=3 nonzero-1h=255
+cache-tier seat=lead sprint=324 records=20279 breakdown=20278 no-breakdown=1 mismatch=0 cw>0=228 nonzero-5m=7 nonzero-1h=228
+cache-tier seat=lead sprint=325 records=11709 breakdown=11709 no-breakdown=0 mismatch=0 cw>0=71 nonzero-5m=3 nonzero-1h=71
+cache-tier seat=lead sprint=326 records=5127 breakdown=5127 no-breakdown=0 mismatch=0 cw>0=2700 nonzero-5m=73 nonzero-1h=2700
+done
+rc=0

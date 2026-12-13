@@ -46,7 +46,10 @@
 # Locates siblings beside itself; works from core/scripts/ and scripts/ai-dlc/. Resolves the repository root by walking
 # up for a marker and runs there from any working directory; AI_DLC_STATE_DIR names the state directory; a relative
 # file argument (ids file, commentary file) is read against the caller's directory.
+# Loadable: sourced, it defines rc_main and runs nothing. rc_main sets its EXIT trap in the process that runs it,
+# so a source-and-call outside a subshell (inproc_run's) replaces the caller's trap and ends the caller on exit.
 
+rc_main() {
 # --- AI_DLC_ROOT ------------------------------------------------------------
 # Resolve the project root by walking UP for a marker, never by a fixed number of
 # `..` hops. Inline on purpose: a shared lib cannot fix this, because locating the lib is the
@@ -454,3 +457,6 @@ case "$sub" in
   blocked)             [ -z "${2:-}" ] || { echo "usage: blocked (no arguments)" >&2; exit 64; }; cmd_blocked; exit $? ;;
   *) echo "usage: retro-close.sh merge|land|archive-backlog|archive-escalations|sprint-close|anchor|commit|finish|blocked ...  (exit: 0 done; 2 refused; 3 failed; 4 repush; 5 paused-refused; 6 paused-no-verdict; 64 usage)" >&2; exit 64 ;;
 esac
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+rc_main "$@"

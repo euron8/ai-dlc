@@ -1,0 +1,1 @@
+operator-asks reader scratch. extract_oplog.py = current extract.py + oplog patch (patch.py); run.sh -> ex/oplog.jsonl (segs.jsonl cmp-identical to out/). dump.py -> asks.jsonl; view*.py readable; mech.py/final.py classification (manual class map in final.py); lanes*.py liveness; night.py; pw*.py non-ask waits.
