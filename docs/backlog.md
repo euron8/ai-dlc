@@ -3440,6 +3440,10 @@ Provenance: batch 273, close filing (rulings.log :317, :329, :350, :357, :374, :
 - Exec counts on a fixture whose judgement does not move (apply-drift-refile-b), base to this release: `--key-rows` 6 to 6, the judge 26 to 26, `validate-fixture-inprocess.sh` 2399 to 2398.
 - Second class: none of its sites ran `retro.md`'s text; the `extract_*` helpers return the subject's own text. The `retro-close.sh` sites (`extract_land` in part 3, `extract_merge` in part 4, `receipt-bl997.sh` `land.sh`) now run in process (BL-878's PARTIAL (v0.1345.0) paragraph). Three `retro-open.sh` sites not in this entry's list (`run.sh` `extract_block`, `receipt-bl997.sh` `step1.sh`, `receipt-bl993.sh` `step1.sh`) now start an engine copy at a suffix path, so their 32 starts are counted as `e2e` cells. `retro-open.sh` is not wrapped: that is a residue, not a conversion.
 
+**Records (batch 285 close).** Two `inputs.decl` gaps, each a fixture that cannot fire on an edit to a file its subject loads. They move here from BL-1155, which is archived. Both were read on `4b24df9fa`.
+- `core/fixtures/pause-hook-origin` declares `core/hooks/ai-dlc-continue.sh`, which sources `core/hooks/ai-dlc-handoff-pending.sh`, but does not declare that library (`grep -c handoff-pending` on its `inputs.decl` reads 0; gate-resume's reads 1). Moved from archived BL-1335's NOTE.
+- `core/fixtures/gate-resume` and `core/fixtures/gate-transition` declare `ai-dlc-continue.sh`, which loads `core/hooks/ai-dlc-prepush-refusal.sh` (`ai-dlc-continue.sh:1015`), but neither declares it (`grep -c prepush-refusal` reads 0 in both; handoff-run's and retro-branch-behind-main's read 1).
+
 verify: manual
 
 ## BL-1272 — snapshot-update-stamps@consumer read rc 1 on a content key that had just read green
