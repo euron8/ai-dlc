@@ -1811,7 +1811,7 @@ spec_render_check() {
     # remedy is a re-dispatch of that part, not --rerun; the record modes (--sources, --escalations) refuse a stale SPEC.
     SPEC_LINE="SPEC-RENDER: DEFERRED -- ${m}:${f}: ${n} (decision) entry(ies) after the last render (line ${r}); the SPEC part marked without rendering: re-dispatch it, with its generated brief, as a NEW agent, to re-derive SPEC.md from .memlog.md and append its Render line before any serial remediator, which renders only what it appends; this join is not run again; --sources/--escalations refuse a stale SPEC"
   elif [ "$n" -gt 0 ]; then
-    refuse "${m}:${f}: ${n} (decision) entry(ies) after the last render (line ${r}), so SPEC.md does not carry them; re-derive SPEC.md whole from .memlog.md under bmad-spec and append '- (event) Render <pass>: ${SPEC_RENDER_PHRASE} <last decision>' (a change applied with Edit is '(event) Hand-edit', never Render)"
+    refuse "${m}:${f}: ${n} (decision) entry(ies) after the last render (line ${r}), so SPEC.md does not carry them; re-derive SPEC.md whole from .memlog.md under the instructions Read from .claude/skills/bmad-spec/SKILL.md and append '- (event) Render <pass>: ${SPEC_RENDER_PHRASE} <last decision>' (a change applied with Edit is '(event) Hand-edit', never Render)"
   else
     SPEC_LINE="SPEC-RENDER: ${m} -- rendered through its last decision (line ${r})"
   fi

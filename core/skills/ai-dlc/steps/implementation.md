@@ -527,13 +527,11 @@ at a time, because `gate-checkpoint.sh open` overwrites the OPEN marker without 
 
 The lead passes `--transcript-dir <transcript dir>` on the merge, on the serial re-check and on `gate-transition.sh
 <story> close`. With it, the call that completes a story's pair of gate records commits them in the frozen worktree
-(`PERSISTED: <story> sha=<new> parent=<HEAD before the commit> paths=<n>`) and starts gate 3 on that commit
+and starts gate 3 on that commit
 (`GATE3-STARTED: <story>`); the lead dispatches the adjudicator from that line. `GATE3-REFUSED: <story> rc=<n>` carries
 gate-transition.sh's own refusal, which the lead corrects. `GATE3-QUEUED: <story> (...)` means a gate is in flight or
-another start is running, and the printed `next:` lines are run by hand once it closes. `PERSIST-DEFERRED: <story>
-waiting for <gate>` means the other gate's record is not written yet: nothing is committed. `PERSIST-REFUSED: <reason>`
-names a review file outside the frozen worktree, a change that is no review record, an `index.lock` or a failed commit:
-the lead corrects the named cause, re-runs the same call, and runs a printed `next:` line by hand only when the program
+another start is running, and the printed `next:` lines are run by hand once it closes. On a `PERSIST-REFUSED: <reason>`
+other than FREEZE-VOID (below) the lead corrects the named cause, re-runs the same call, and runs a printed `next:` line by hand only when the program
 printed it instead of starting.
 
 **A void freeze at persist.** `PERSIST-REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)` means the
@@ -545,9 +543,7 @@ judged. Nothing is committed, gate 3 does not start, and the story's own `next:`
 answers it with the freeze's re-pin and re-dispatch (the worktree gate-verification freeze below) as the NEXT gate-2
 pass, `gate-transition.sh <story> 2 --pass <K+1> <flags>`; never by re-running the same call, by running a `next:` line
 by hand, or by `merge-review-shards.sh --next-gate3 <N>` without `--transcript-dir`. A gate-3 remedy whose repair
-commits code or tests in the frozen worktree is answered the same way. `PERSIST-DEFERRED: <story> waiting for qa` also
-prints when the newest gate-1 pass sits at a sha past the gate-2 plan's with a change outside the sprint's records (a
-records-only gate-1 re-run does not defer): QA re-runs at that sha first, through the gate-2 re-pin the line names.
+commits code or tests in the frozen worktree is answered the same way.
 
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file

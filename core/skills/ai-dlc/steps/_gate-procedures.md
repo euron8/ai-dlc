@@ -1076,8 +1076,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       items 3 and 4 (one `REOPEN_AFTER_MET` record plus ONE verify pass). Check 24 arm J2 refuses
       a repair chain that changes that set.
    2. A scope change — a later step rewording a capability: append a `(decision)` entry to the
-      spec's `.memlog.md` and re-render `SPEC.md` through `bmad-spec`; update the `prd.md`
-      sprint-block FR in the same dispatch.
+      spec's `.memlog.md` and re-derive `SPEC.md` WHOLE from `.memlog.md` under the instructions Read
+      from `.claude/skills/bmad-spec/SKILL.md`; update the `prd.md` sprint-block FR in the same dispatch.
    3. For that scope change, write ONE `REOPEN_AFTER_MET` record above, `artifact_sha_before` =
       the notarized sha and `artifact_sha_after` = the disk sha, whose `scope_delta` names the
       `CAP-<n>` or `FR-S<N>-<n>` it moves. It is operator-authorized under F6; a Tier-2
@@ -1374,7 +1374,8 @@ in this order:
    A section part's shard edits ONLY its section file, as "Shard by section" step 2
    describes. A whole-file part's shard edits its file in place. The SPEC part's shard never
    edits `SPEC.md` by hand: it appends a `(decision)` entry to the spec's `.memlog.md` and
-   re-renders `SPEC.md` through `bmad-spec` (the amendment procedure's item 2 path, "Divergence
+   re-derives `SPEC.md` WHOLE from `.memlog.md` under the instructions Read from
+   `.claude/skills/bmad-spec/SKILL.md` (the amendment procedure's item 2 path, "Divergence
    resolution dispatch"). It then appends one
    `- (event) Render <pass>: re-derived from memlog through <last decision>` line to `.memlog.md`;
    a change applied with Edit is recorded as `- (event) Hand-edit <pass>`, never as Render.
