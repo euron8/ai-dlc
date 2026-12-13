@@ -1134,6 +1134,10 @@ fi
 #      fell` is held to its own before and after figures, which must fall (FELL-ROSE otherwise,
 #      eff_fell_ok); a `fell` whose figures cannot be read needs the value citation a `did not
 #      fall` owes (NO-VALUE-CITATION).
+#      THE OUTCOME LINE JUDGED is the LAST `Outcome measured:` paragraph of the entry (the entry awk's
+#      `oc`): the outcome line a close adds, never an earlier sprint's line kept above it. Every
+#      per-outcome check of E1 and E2 reads it, NO-TOKENS and VERDICT-CONFLICT included; CITE1 has its
+#      own reader of every outcome paragraph.
 #      ONE ISOLATED BRANCH, eff_nostep_ok, accepts a SPRINTLESS line, and only when it says there
 #      is no graph pipeline step AND names where the cost lives (operator ruling). It is one
 #      function so a mutant widening it is one edit.
@@ -1325,7 +1329,8 @@ function efield(l, name,   s) {
   if (backlog_efficiency_tagged($0)) tagged = 1
   if ($0 ~ /^(<br>)?\*\*LANDED \(v[0-9]/) landed = 1
   if (inoc) { if ($0 ~ /^[ \t]*$/) inoc = 0; else oc = oc " " $0 }
-  if (ocn == 0 && $0 ~ /^(<br>)?(\*\*)?Outcome measured:/) { ocn = 1; inoc = 1; oc = $0 }
+  # THE LAST OUTCOME PARAGRAPH (E1's header): each `Outcome measured:` line restarts `oc`.
+  if ($0 ~ /^(<br>)?(\*\*)?Outcome measured:/) { ocn = 1; inoc = 1; oc = $0 }
   f = efield($0, "Removal catch search"); if (f != "@NONE@") rmv = rmv "@@S:" f
   f = efield($0, "Removal absent"); if (f != "@NONE@") rmv = rmv "@@A:" f
   f = efield($0, "Baseline"); if (f != "@NONE@" && f ~ /^`?s3[0-9][0-9]([^0-9]|$)/) bas = 1

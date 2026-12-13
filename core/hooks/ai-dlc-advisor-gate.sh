@@ -347,7 +347,7 @@ def segs: [splits("&&|\\|\\||[;|\\n()]")] | map(sub("^\\s+"; "") | strip);
 # alternation `x|git push -u origin HEAD|y` must not split into a push segment (measured, 4 graph
 # rows). A heredoc body is data too. A `-c` body keeps its quotes and is re-split by strip.
 def qmask: gsub("<<-?\\s*[\"\\x27]?(?<t>[A-Za-z_][A-Za-z0-9_]*)[\"\\x27]?(?<r>[^\\n]*)\\n(?:[^\\n]*\\n)*?\\s*\\k<t>(?=\\n|$)"; "<<H" + .r)
-  | gsub("(?<p>-[A-Za-z]*c\\s+)?(?<q>\\x27[^\\x27]*\\x27|\"[^\"]*\")";
+  | gsub("(?<p>-[A-Za-z]*c\\s+)?(?<q>\\x27[^\\x27]*\\x27|\"(?:[^\"\\\\]|\\\\[\\s\\S])*\")";
     if .p != null then .p + .q elif (.q | test("[;&|()\\n]")) then "Q" else .q end);
 def csegs: (qmask | segs) as $s | if test("(^|[\\s;&|(])(\\S*/)?(bash|sh|zsh)(\\s+-[A-Za-z]+)*\\s+-[A-Za-z]*c\\s")
   then $s | map(sub("[\"\\x27]\\s*&?\\s*$"; "")) else $s end;

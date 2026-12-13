@@ -169,5 +169,61 @@ n9c="$(grep -c called "$WORK/race-j-ctl/validator.calls" 2>/dev/null)" || n9c=0
 if [ "$n9" -ge 1 ] && [ "$n9c" = 0 ]; then ok "CS-J9v: the replay ran on the mark (validator called ${n9}x; 0x on a record the prefilter skips)"
 else bad "CS-J9v: [$m9] validator calls: $n9 on the replayed-record mark (want >=1), $n9c on a prefilter-skipped one (want 0)"; fi
 
+# ---- CS-J10: the seal judges a PARTY repair record's source: grammar with the join's own scan (wait-for-deliverable.sh
+# header "--mark", term 9). Worlds from remediator-shard-join/lib.sh seal_src_world; the s325 shape is the offender.
+# src_in <record>... -> RC, $JO: join --sources over the records, in process (the join's own join_main).
+src_in() { ( set +o pipefail; export AI_DLC_PROJECT_ROOT="$SSW"; _a=(); for _r in "$@"; do _a+=(--sources "$_r"); done; set --
+  fx_inproc core/scripts/join-remediator-shards.sh; . "$JOIN" || exit 125; join_main "${_a[@]}" --sprint 305 ) > "$JO" 2>&1; RC=$?; }
+BF="architecture-party-serial-repair-p1.md: '- source: n/a' names no <seat-file>.md#<finding-id>"
+seal_src_world off || { echo "FIXTURE BROKEN: CS-J10 world" >&2; exit 2; }
+cp "$SSR2" "$WORK/j10.before"
+mark_rep "$WFD" "$SSR2"
+if [ "$MRC" = 64 ] && grep -qxF "REFUSED: $BF" "$WORK/mark.out" && has "$WORK/mark.out" "written as prose under its section heading with no field lines at all" \
+   && cmp -s "$SSR2" "$WORK/j10.before" && ! grep -q '^repair-complete:' "$SSR2"; then
+  ok "CS-J10: --mark-repair on the s325 party record (a sweep entry carrying '- source: n/a'): 64, the join's BADFORM line relayed, the remedy, the file byte-identical, no marker"
+else bad "CS-J10: --mark-repair over a BADFORM source: line in a party record: rc=$MRC: $(head -3 "$WORK/mark.out")"; fi
+# CS-J10a: the offender with EXACTLY the lines the relayed remedy names deleted -> marked, and --sources accepts it.
+seal_src_world rem || { echo "FIXTURE BROKEN: CS-J10a world" >&2; exit 2; }
+grep -q '^### sweep' "$SSR2" && ! grep -q 'source: n/a' "$SSR2" || { echo "FIXTURE BROKEN: CS-J10a's remedied record" >&2; exit 2; }
+mark_rep "$WFD" "$SSR2"; src_in "$SSR1" "$SSR2"
+if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && [ "$RC" -eq 0 ] && has "$JO" "SOURCES: " && ! has "$JO" "REFUSED:"; then
+  ok "CS-J10a: the sweep rewritten as the remedy says (no field lines): --mark-repair marks it and join --sources accepts the marked record"
+else bad "CS-J10a: the remedied record: mark rc=$MRC, --sources rc=$RC: $(head -2 "$WORK/mark.out") / $(grep REFUSED "$JO" | head -2)"; fi
+# CS-J10b: a NON-party name whose src_kind reads PARTY (a seat token) and a `source: gate arithmetic` line -> marked.
+seal_src_world np || { echo "FIXTURE BROKEN: CS-J10b world" >&2; exit 2; }
+mark_rep "$WFD" "$SSR2"
+if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && ! has "$WORK/mark.out" "names no"; then
+  ok "CS-J10b: a non-party serial record (requirements-elicitation-serial-repair-p1.md) carrying a seat token and 'source: gate arithmetic' is marked; the name rule, not src_kind, decides"
+else bad "CS-J10b: a non-party record was judged by the source grammar: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+# CS-J10f: the same body under stories-party-escalation-repair-p1.md, which carries `-party` (past the seal's pre-filter)
+# and which the join's name rule does not admit -> marked: party_name, not the pre-filter, decides.
+seal_src_world npp || { echo "FIXTURE BROKEN: CS-J10f world" >&2; exit 2; }
+mark_rep "$WFD" "$SSR2"
+if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && ! has "$WORK/mark.out" "names no"; then
+  ok "CS-J10f: a name carrying -party that party_name does not admit (stories-party-escalation-repair-p1.md) with 'source: gate arithmetic' is marked"
+else bad "CS-J10f: a -party name the name rule rejects was judged by the source grammar: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+# CS-J10c: the remedied record with '- source: n/a' inside the sweep's fence -> marked.
+seal_src_world fen || { echo "FIXTURE BROKEN: CS-J10c world" >&2; exit 2; }
+grep -q '^- source: n/a$' "$SSR2" || { echo "FIXTURE BROKEN: CS-J10c carries no fenced source: line" >&2; exit 2; }
+mark_rep "$WFD" "$SSR2"
+if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && ! has "$WORK/mark.out" "names no"; then
+  ok "CS-J10c: a '- source: n/a' line inside a fence is not judged: marked"
+else bad "CS-J10c: a fenced source: line was judged: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+# CS-J10d: the BADFORM line in an EARLIER segment (closed by repair-complete:), this call's segment clean -> marked, one WARN.
+seal_src_world seg || { echo "FIXTURE BROKEN: CS-J10d world" >&2; exit 2; }
+mark_rep "$WFD" "$SSR2"
+if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && grep -qxF "WARN: the join will refuse: $BF -- a line above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it." "$WORK/mark.out"; then
+  ok "CS-J10d: a BADFORM line in an earlier writer's sealed segment: marked, with the join's text as one WARN line"
+else bad "CS-J10d: an earlier segment's BADFORM line: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+
+# CS-J10e: a joined lane part carrying the BADFORM line, sealed by its own seat-complete: line, then this call's clean
+# serial segment -> marked, one WARN (the lane part is another writer's sealed segment).
+seal_src_world lane || { echo "FIXTURE BROKEN: CS-J10e world" >&2; exit 2; }
+grep -q '^seat-complete: ' "$SSR2" || { echo "FIXTURE BROKEN: CS-J10e carries no seat-complete: line" >&2; exit 2; }
+mark_rep "$WFD" "$SSR2"; _w="$(grep -c "^WARN: the join will refuse: $BF" "$WORK/mark.out")" || _w=0
+if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && [ "$_w" = 1 ]; then
+  ok "CS-J10e: a BADFORM line in a joined lane part sealed by its seat-complete: line: the serial writer's mark succeeds, with one WARN"
+else bad "CS-J10e: a lane part's BADFORM line refused the serial writer or gave no WARN: rc=$MRC warn=$_w: $(head -2 "$WORK/mark.out")"; fi
+
 echo "$NAME: $fails failure(s)"
 [ "$fails" -eq 0 ]

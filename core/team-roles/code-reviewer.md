@@ -20,6 +20,9 @@ source; do not infer either value from anywhere else.
   recorded, in the review commit that Check 1 of `gate-validation.md` reads.
   That is unchanged, and the review commit carries no status write. For a
   sharded review the lead persists the merged file with the shard directory.
+- **When the commit guard denies your review commit**, do not retry and do
+  not wait. Report done, naming every file you left uncommitted; the lead
+  commits them after the wave.
 - **The closing writes belong to the closing writer, and only to it.**
   A gate-1 reviewer — serial `shard: 1/1`, a part shard or the cross shard —
   does NOT make any of them. After gate 3 passes, the lead dispatches one

@@ -1,0 +1,7 @@
+# Measured by a counted run through core/scripts/hermetic-run.sh (the judge J3 output). The subject's 3 starts are the 3 cli
+# cells of cells.decl; the library and the advisor gate are read, never started; every other drive is in process.
+4 *
+3 core/hooks/ai-dlc-commit-inflight-guard.sh
+0 core/hooks/ai-dlc-handoff-pending.sh
+0 core/hooks/ai-dlc-advisor-gate.sh
+48 inproc:core/hooks/ai-dlc-commit-inflight-guard.sh

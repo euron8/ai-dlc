@@ -19,6 +19,60 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1344.0] - 2026-12-12
+
+### Graph sprints 325 and 326 are read against sixteen backlog entries, and four entries close; no engine change, and one fix to this repository's backlog check (BL-1293, BL-839, BL-1175 and BL-1270 close; readings in BL-508, BL-538, BL-716, BL-809, BL-812, BL-819, BL-972, BL-1186, BL-1187, BL-1189, BL-1190, BL-1265, BL-1276; owed items added to BL-1265, BL-1268 and BL-1274)
+
+- For the maintainers deciding what to build next: each entry now carries what the reference consumer's sprints 325 and 326 measured, on the same instrument as the entry's baseline, with the controls that reproduce the earlier figures. Nothing a consumer installs changes.
+- BL-1293 closes: replaying every executed lead write of sprints 319 to 325 against the subject-file rule recorded 664 of 3,153 writes; 88 were subject-file writes and 0 were missed. The other 576 are non-subject files the rule's path glob matches, each listed; none moves a join verdict.
+- BL-839 closes: both sprints held stories in the hold grammar, the held-stories validator's findings on real holds were acted on, and no ready-for-dev story was left undispatched and unheld at either close.
+- BL-1175 closes by operator ruling, on its sprint 325 planning reading (elapsed 39.6 h to 33.3 h against sprint 323), the item 6 reading, the P1J census (the 16 series from s303 to s325, 0 FAIL) and the sprint 326 party round (1 of 1 judged). Three stale line citations in its v0.1311.0 paragraph are corrected.
+- BL-1270 closes by operator ruling: the catch no tree or diff reading can print is struck from its done condition, and the stack check reproduces the other three.
+- Still open, with the reading recorded and what is owed: BL-508 (the four planning steps per story did not fall against sprint 323), BL-538 (idle lead wakes 28% against 49% in sprint 321; no value citation exists for the pipeline bucket's rise), BL-716 (the serial tail fell against sprint 323 and is flat against sprint 324; the committed `serial_tail.py` misbuckets sprint 325), BL-809 and BL-812 (re-review passes still above sprint 317), BL-819 (item 8 and item 3 closed by recording; other items owed), BL-972 (ADJ-DISPATCH 7.0% against the 9.5% bar), BL-1186, BL-1187 (escalated roles still re-read their role files), BL-1189, BL-1190 (per update session fell against sprint 323, stayed above sprint 321, and calls and compactions rose against sprint 324; the refused-round minutes are owed), BL-1265 and BL-1276.
+- BL-1268 gains an item: E1's null test reads a catch cell such as `none found (...)` as a catch. BL-1274 gains an item: arm 2L's header in the remediation guard says it records subject-file writes, but its glob records every non-shard lead write under `planning-artifacts/` and `specs/s<N>/`; and an operator ruling declines item 3's parts (b) and (c).
+- An efficiency close is now judged on the outcome line it adds: the backlog check (`scripts/validate-backlog-receipts.sh`, E1) read the first `Outcome measured:` line of an entry, so BL-1175's close was held to its older sprint 324 figures and read as a rise. It now reads the last one in every per-outcome check. Recorded in BL-1268. This script runs only in this repository and is not installed.
+- BL-1265 gains two items: the efficiency roll-up leaves subagents' advisor-iteration dollars out of every total, and prices sonnet cache reads at twice the list price. The absolute dollar figures in this release's BL-1187, BL-538 and BL-1175 paragraphs carry both, on both sides of each comparison.
+
+### Seal-time source grammar for party repair records; recommendation tag in SKILL.md (batch 285, SEAL)
+
+- `wait-for-deliverable.sh --mark-repair` judges a party repair record's `source:` lines with the join's exposed
+  `src_tokens`/`src_badform` scan (sentinel `# SRC-TOKENS-MARK v1`) and its `party_name` rule, refusing a BADFORM
+  line in the segment the call closes (exit 64, the join's text, a remedy that clears both seal and join) and
+  WARNing on one in an earlier segment. Records without `-party` in their name never open the join. An older join
+  without the sentinel gives one WARN and today's behaviour. (BL-974, PARTIAL)
+- SKILL.md Rule 11(a) names the `source: recommendation` tag for a design choice decided on the lead's
+  recommendation; the postcompact digest is re-rendered and a process-rule-pins row holds the sentence. (BL-972,
+  PARTIAL)
+
+### A commit into the lead tree waits until the dispatched teammates are done, so a pre-commit stash can no longer roll back their files (BL-1335)
+
+- Who it's for: a consumer whose pre-commit framework stashes unstaged files around its hooks.
+  When the lead committed while teammates were still writing, the stash rolled back their
+  in-flight files, the spawn ledger and artifact-write journals included
+  (PC-S326-JOURNAL-STASH-LIVE-WRITERS).
+- A new PreToolUse `Bash` hook, `ai-dlc-commit-inflight-guard.sh`, refuses a `git commit` into the
+  lead tree while a dispatched teammate is live. "Live" is the test the Stop hook's handoff guard
+  uses, now one shared function: an `in-flight` row in the snapshot's In-Flight Teammates table,
+  or a dispatch with no stop record, no completed notification and no row carrying its id.
+- These pass: a commit whose target resolves to another tree, and `git commit --dry-run`.
+  `--no-verify` does not pass. A target that cannot be resolved is judged as the caller's
+  working directory.
+- The refusal names each live teammate and the snapshot op that clears it. The lead is told to
+  keep working and commit between waves. A teammate whose own commit is refused is told not to
+  retry and not to wait, and to report done naming its uncommitted files. The dev, dev-escalated
+  and code-reviewer roles say the same. Gate validation's Check 1 reads review files on disk; the
+  lead commits a left review file once the wave drains.
+- Not covered:
+  - commits a pipeline script makes in its own process (for example the sprint-status view sync
+    in `story-transition.sh`);
+  - commits through `eval`, a variable, `xargs`, a git alias, or a single `&`;
+  - revert, merge, cherry-pick, am and `git stash`.
+
+  A post-commit check that the journals only grew was not built.
+- Existing installs: the hook file lands on pull. Its `Bash` registration arrives when the operator
+  applies the TEMPLATE-JSON-MERGE worklist row; until then no commit is refused. `/ai-dlc-update`
+  sessions are exempt.
+
 ## [0.1343.0] - 2026-12-12
 
 ### Gate adjudication finishes on a large planning tree, and a merge with no subjects record is refused instead of reported MERGED (BL-1330)

@@ -8358,7 +8358,7 @@ fi
 #
 # THE SPAN MUST BE FOUND IN EVERY BOUND HOOK, exactly once, and be a LAST_SKILL= scan, so a
 # broken extractor (two empty strings compare equal) reports OPENERS or EMPTY, never SAME.
-i126_hooks="core/hooks/ai-dlc-acknowledge.sh core/hooks/ai-dlc-pause.sh core/hooks/ai-dlc-continue.sh core/hooks/ai-dlc-advisor-gate.sh core/hooks/ai-dlc-recover.sh core/hooks/ai-dlc-recover-gate.sh core/hooks/ai-dlc-postcompact.sh core/hooks/ai-dlc-gate-remediation-guard.sh core/hooks/ai-dlc-inflight-row.sh core/hooks/ai-dlc-dispatch-guard.sh"
+i126_hooks="core/hooks/ai-dlc-acknowledge.sh core/hooks/ai-dlc-pause.sh core/hooks/ai-dlc-continue.sh core/hooks/ai-dlc-advisor-gate.sh core/hooks/ai-dlc-recover.sh core/hooks/ai-dlc-recover-gate.sh core/hooks/ai-dlc-postcompact.sh core/hooks/ai-dlc-gate-remediation-guard.sh core/hooks/ai-dlc-inflight-row.sh core/hooks/ai-dlc-dispatch-guard.sh core/hooks/ai-dlc-commit-inflight-guard.sh"
 i126_open='>>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>'
 # ONE awk, ONE fork: the bound hooks are its file arguments, and it prints one `real <verdict>`
 # line. Every assignment and read here is a builtin.
