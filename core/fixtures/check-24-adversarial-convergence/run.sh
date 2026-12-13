@@ -538,34 +538,44 @@ expect adjudication-no-recommendation 1 "a menu with no recommendation hands the
 expect_says adjudication-no-recommendation s1-adversarial-p "F7-no-recommendation" \
   "names no 'recommended_option:'" "who has not read the artifact"
 
-# F7b: the locked branch, keyed on the record's `locked_requirements_touched:`. Each world is
-# divergent-resolved with only the adjudication fields changed, so each exit is F7b's alone.
-expect adjudication-locked-badged 1 "a locked requirement touched AND a badge recorded -- FAIL (F7b)" s1-adversarial-p
-expect_says adjudication-locked-badged s1-adversarial-p "F7b-locked-badged" \
-  "names a locked requirement" "PRESENTED" "UNBADGED" "'recommended_option: none'"
-expect adjudication-locked-none   0 "a locked requirement touched, recommended_option: none -- PASS" s1-adversarial-p
-expect adjudication-locked-absent 0 "a locked requirement touched, no recommended_option line -- PASS" s1-adversarial-p
+# F7b: EVERY adjudication names a recommendation, a locked requirement touched or not. The record's
+# `locked_requirements_touched:` decides nothing. Each world is divergent-resolved with only the
+# adjudication fields changed, so each exit is F7's alone. The locked worlds flip: a badge PASSES and a
+# missing recommendation (`none`, or no line) FAILS with the unlocked branch's finding.
+expect adjudication-locked-badged 0 "a locked requirement touched AND a recommendation named -- PASS (F7b)" s1-adversarial-p
+expect adjudication-locked-none   1 "a locked requirement touched, recommended_option: none -- the recommendation is owed, FAIL (F7b)" s1-adversarial-p
+expect_says adjudication-locked-none s1-adversarial-p "F7b-locked-none" \
+  "names no 'recommended_option:'" "who has not read the artifact" "A locked requirement touched is no exception"
+expect adjudication-locked-absent 1 "a locked requirement touched, no recommended_option line -- FAIL (F7b)" s1-adversarial-p
+expect_says adjudication-locked-absent s1-adversarial-p "F7b-locked-absent" \
+  "names no 'recommended_option:'" "still" "recommend one"
+# `no` was once read on its first token as a LOCK, so a record with no recommendation passed. It must FAIL.
+expect adjudication-locked-no     1 "locked_requirements_touched: no, no recommendation -- FAIL (F7b)" s1-adversarial-p
+expect_says adjudication-locked-no s1-adversarial-p "F7b-locked-no" \
+  "names no 'recommended_option:'"
 expect adjudication-unlocked-badged 0 "locked_requirements_touched: none and one badge -- the unlocked rule holds, PASS" s1-adversarial-p
 expect adjudication-unlocked-none 1 "locked_requirements_touched: none with recommended_option: none -- the badge is owed, FAIL (F7)" s1-adversarial-p
 expect_says adjudication-unlocked-none s1-adversarial-p "F7b-unlocked-none" \
   "names no 'recommended_option:'" "who has not read the artifact"
-# The locked finding must NOT fire on an unlocked record, and the control proves it can fire.
-expect_silent adjudication-unlocked-badged "names a locked requirement" adjudication-locked-badged \
-  "locked_requirements_touched: none is the unlocked branch"
-expect_silent divergent-resolved "names a locked requirement" adjudication-locked-badged \
-  "a record with no locked_requirements_touched line reads as none"
-# The field is read on its FIRST TOKEN. Each unlocked spelling below carries one badge and must
-# take the unlocked branch: exit 0 AND silent on the locked finding, against the badged control.
+# The missing-recommendation finding must NOT fire on a badged locked record; the control proves it can fire.
+expect_silent adjudication-locked-badged "names no 'recommended_option:'" adjudication-locked-none \
+  "a locked record naming its recommendation is accepted"
+expect_silent adjudication-locked-lr-paren "names no 'recommended_option:'" adjudication-locked-absent \
+  "an LR- id with a parenthetical and a badge is accepted"
+# Each unlocked spelling below carries one badge and must PASS.
 for _sp in emdash nonedot na list dash; do
-  expect "adjudication-unlocked-$_sp" 0 "locked_requirements_touched spelled '$_sp' is unlocked, one badge -- PASS" s1-adversarial-p
-  expect_silent "adjudication-unlocked-$_sp" "names a locked requirement" adjudication-locked-badged \
-    "the first token of the '$_sp' spelling is in the unlocked set"
+  expect "adjudication-unlocked-$_sp" 0 "locked_requirements_touched spelled '$_sp', one badge -- PASS" s1-adversarial-p
 done
 unset _sp
-# A real id with a parenthetical after it is LOCKED: its first token is `lr`, and the badge FAILS.
-expect adjudication-locked-lr-paren 1 "LR-S1-1 (...) is a locked entry, a badge recorded -- FAIL (F7b)" s1-adversarial-p
-expect_says adjudication-locked-lr-paren s1-adversarial-p "F7b-locked-lr-paren" \
-  "names a locked requirement" "mark NO option (Recommended)"
+expect adjudication-locked-lr-paren 0 "LR-S1-1 (...) is a locked entry, a badge recorded -- PASS (F7b)" s1-adversarial-p
+# A recommended_option VALUE that names no option is the missing recommendation: each spelling FAILS with
+# F7's finding. The quoted real option beside them PASSES, so the stripping of ()"' cannot read every value as none.
+for _sp in paren-none null quoted-none no-rec unbadged dash; do
+  expect "adjudication-rec-$_sp" 1 "recommended_option spelled '$_sp' names no option -- FAIL (F7)" s1-adversarial-p
+  expect_says "adjudication-rec-$_sp" s1-adversarial-p "F7-rec-$_sp" "names no 'recommended_option:'"
+done
+unset _sp
+expect adjudication-rec-quoted-badged 0 "recommended_option a quoted real option with a parenthetical -- PASS" s1-adversarial-p
 
 # D4/G: the dead cycle's tail.
 expect restart-cycle 1 "restart left p4-p6 of the dead cycle on disk -- FAIL (G)" s1-adversarial-p
@@ -851,9 +861,17 @@ expect_state restart-cycle              s1-adversarial-p    REOPENED  3 "a RESTA
 expect_state adjudication-no-options        s1-adversarial-p DIVERGENT 3 "a record presenting no options denies dispatch"
 expect_state adjudication-one-option        s1-adversarial-p DIVERGENT 3 "a menu of one denies dispatch"
 expect_state adjudication-no-recommendation s1-adversarial-p DIVERGENT 3 "a menu with no recommendation denies dispatch"
-expect_state adjudication-locked-badged     s1-adversarial-p DIVERGENT 3 "a badge on a locked requirement denies dispatch"
+expect_state adjudication-locked-badged     s1-adversarial-p CONVERGED 0 "a badge on a locked requirement must not deny"
+expect_state adjudication-locked-none       s1-adversarial-p DIVERGENT 3 "recommended_option: none on a locked record denies dispatch"
+expect_state adjudication-locked-absent     s1-adversarial-p DIVERGENT 3 "no recommendation on a locked record denies dispatch"
+expect_state adjudication-locked-no         s1-adversarial-p DIVERGENT 3 "'no' with no recommendation denies dispatch"
 expect_state adjudication-unlocked-none     s1-adversarial-p DIVERGENT 3 "recommended_option: none on an unlocked record denies dispatch"
-expect_state adjudication-locked-lr-paren   s1-adversarial-p DIVERGENT 3 "a badge on LR-S1-1 (...) denies dispatch"
+expect_state adjudication-rec-paren-none   s1-adversarial-p DIVERGENT 3 "recommended_option spelled 'paren-none' denies dispatch"
+expect_state adjudication-rec-null         s1-adversarial-p DIVERGENT 3 "recommended_option spelled 'null' denies dispatch"
+expect_state adjudication-rec-quoted-none  s1-adversarial-p DIVERGENT 3 "recommended_option spelled 'quoted-none' denies dispatch"
+expect_state adjudication-rec-no-rec       s1-adversarial-p DIVERGENT 3 "recommended_option spelled 'no-rec' denies dispatch"
+expect_state adjudication-rec-unbadged     s1-adversarial-p DIVERGENT 3 "recommended_option spelled 'unbadged' denies dispatch"
+expect_state adjudication-rec-dash         s1-adversarial-p DIVERGENT 3 "recommended_option spelled 'dash' denies dispatch"
 expect_state adjudication-unlocked-emdash   s1-adversarial-p CONVERGED 0 "'none — <prose>' is unlocked: one badge must not deny"
 expect_state reopen-same-bytes  s1-adversarial-p CONVERGED 0 "a same-bytes re-review must not be denied"
 expect_state reopen-moved-clean s1-adversarial-p REOPENED  3 "the hooks must deny on a re-open even when the successor pass found nothing"

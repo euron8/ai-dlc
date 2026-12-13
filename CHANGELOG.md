@@ -19,6 +19,33 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1349.0] - 2026-12-12
+
+### Planning catches SPEC defects earlier and wastes fewer rounds on decisions the operator already answered (BL-819)
+
+- On a carry-over sprint, the requirements review now grades the SPEC against the architecture gate's SPEC check (Check 29 clauses 2, 5 and 8), so a SPEC defect is repaired where the SPEC is written instead of failing the architecture gate later. In graph sprint 325, 5 of the 7 SPEC sites that failed the architecture gate were already present when requirements finished.
+- Carry-over evaluation folds each operator answer into the document before the next review round runs, and asks an operator-owned question when it is recorded rather than at the gate.
+- A SPEC repair that changes a capability carries the same change to the PRD requirements that cite it, or hands it off when the repair is split across agents.
+- The requirements bookkeeping check now reads sprint-qualified decision ids (`D-S325-4`), which it previously skipped.
+- The requirements party round names the four seats it actually runs (Architect, Dev, PM, TEA); the stories step says a round stamped met with a major finding open stays open until a record closes it.
+
+### Fewer lead calls at gates, resumes and the retro close (BL-819)
+
+- Gate close copies the context-reminder fields from the context sensor into the snapshot itself; the lead no longer does it by hand. With no sensor file, nothing is written.
+- `snapshot-update.sh --help <op>` prints only that option's usage, and a refused option shows its usage, so the lead stops paging the whole header.
+- A resume shows the owed-derivation counts without ordering a read of the whole 50 KB file.
+- `retro-close.sh land` no longer stops on log and snapshot files the hooks wrote: it sets them aside, lands, and puts their contents back. Any other dirty file, or a case it cannot restore safely, still refuses as before.
+
+### Every question the pipeline puts to you now carries the lead's recommendation and the evidence behind it; a reversible decision no longer stalls a sprint waiting for an answer; a paused turn always says what it needs from you (BL-972 items 10 to 14, PARTIAL)
+
+- For operators: every `AskUserQuestion` now marks one option `(Recommended)`, including money-path thresholds, config values, byte-pins, `LR-`/`LRC-` ids, `D-<n>` decisions and the sprint-scope confirmation. You still decide those; the lead no longer presents them without a recommendation. The ask-shape hook refuses a question with no recommended option, and the old `UNBADGED: <reason>` escape no longer clears one.
+- Every fact a question states as its premise carries a `path:line` to the record that shows it, in the question or an option's description. A question that states no premise says so with `No premise: <reason>`. The hook refuses a question with neither.
+- A reversible decision whose work is not cheap to redo is filed as a timed pending decision. The lead ends the turn on `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`, and proceeds on its recommendation after 30 minutes if you have not answered. It records when it proceeded and reports it under For Your Information; your answer reverses it. Merges, money paths, deletes, live changes, locked requirements, sprint scope and operator-owned values are never decided this way. A resumed session proceeds on every open timed decision whose time has passed.
+- A paused or handoff turn ends on what it needs from you: a question with a recommendation, or a final line opening `Operator action:` naming the exact action (at a handoff, the `/ai-dlc resume` block). The Stop hook blocks a pause turn that ends on neither, once, and only when the lead wrote the pause flag in that turn of an `/ai-dlc` session with no background job it started in that turn still running; a Stop-hook feedback message after the write does not reset the turn. On the reference consumer's recorded pause turns it blocks 19 of the 23 that named no operator action, including the 9.11-hour stall, and 7 that already named one. The Production Validation Checkpoint's Next Steps block closes on an `Operator action:` line.
+- At deploy-validate, the disposition questions known at the same point (smoke failures, deferred acceptance criteria and locked requirements) come in one question call of up to four, and a "no action needed, proceed?" question is reported for information instead of asked.
+- A question asked before is decided from the recorded answer, or asked again carrying a standing-ruling proposal so your answer becomes a standing ruling. A hook that would refuse a repeated question header was measured and not built: header equality caught none of the five repeated questions in the reference consumer's sprints 325 and 326.
+- BL-972 stays open: its close is a reading on a later sprint of the reference consumer.
+
 ## [0.1348.0] - 2026-12-12
 
 ### Gate 3 tells the lead which rows it must record, a failed gate 3 closes itself, overlapping gates are refused, and a local lead can no longer poll ListAgents back to back (BL-1186 items 15 to 19, PARTIAL)

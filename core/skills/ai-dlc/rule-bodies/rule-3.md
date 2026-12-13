@@ -25,6 +25,8 @@ call, pushing you past the very checkpoint you stopped at.
 A flag set there is a pause nobody clears. (b) sets the flag and
 ends the turn.
 
+A pause or handoff turn ends on what it needs from the operator: an `AskUserQuestion` with one option `(Recommended)`, a `DECISION PENDING — DP-<sprint>-<n>` block (`rule-bodies/rule-11.md`), or a final line opening `Operator action:` that names the exact action; at a handoff the final `/ai-dlc resume` block stands for that line.
+
 **EVERY `AskUserQuestion` CARRIES 2-4 OPTIONS PER QUESTION. A question with one
 option is REJECTED BY THE HARNESS**, not by this rule -- `InputValidationError`,
 `"code":"too_small"`, `"minimum":2` -- and the decision it carried is lost unless

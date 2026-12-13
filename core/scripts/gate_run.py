@@ -719,7 +719,7 @@ def snapshot_apply(root, snapshot, gate_label, ts, step, nonce):
     cur = open(snapshot, encoding="utf-8", errors="replace").read()
     if ("(nonce %s)" % nonce) in cur:
         return 0, "already written by this nonce's earlier close"
-    rc, out = run(["bash", su, "--snapshot", snapshot, "--gate-passed", gate_label, nonce, ts, step], cwd=root)
+    rc, out = run(["bash", su, "--snapshot", snapshot, "--gate-passed", gate_label, nonce, ts, step] + reminder_ops(root, cur), cwd=root)
     msg = out.strip()[:300]
     if rc != 0 and "REFUSED by the budget" in out:
         msg += " -- moving every movable stamped Recent Activity entry would not bring the snapshot under the ceiling, and nothing was written; trim other sections with --move-to-history, then re-run close"
@@ -926,6 +926,35 @@ def story_status(path):
 
 
 REMINDER_CORE = {"context_reminders_sent", "last_yellow_fire_tokens", "last_yellow_fire_turns", "last_red_fire_tokens", "last_red_fire_turns"}
+# The sensor's `last_level` -> the snapshot's `context_reminders_sent` (none | yellow | red). `imminent` is the
+# sensor's band above red (it fires only at or past T_imminent, which is above T_red), so the red band was crossed:
+# it is recorded as `red` with the red fire pair.
+REMINDER_LEVEL = {"none": "none", "yellow": "yellow", "red": "red", "imminent": "red"}
+
+
+def reminder_ops(root, sn):
+    """Check 14's copy of the context sensor's sidecar into the snapshot's Context Reminders fields, as extra
+    snapshot-update.sh ops for close's one --gate-passed call. No sidecar (the recover hook deletes it on every
+    compaction, and a fresh session has none) writes NOTHING, so recorded fires are never reset; nor does a
+    snapshot whose `## Context Reminders` heading is absent or duplicated (the op would refuse the whole write)
+    or a level outside REMINDER_LEVEL. A fire value that is not digits is skipped."""
+    p = os.path.join(state_dir(root), ".context-sensor-state")
+    if not os.path.isfile(p) or len(re.findall(r"^## Context Reminders", sn, re.M)) != 1:
+        return []
+    kv = {}
+    for l in open(p, encoding="utf-8", errors="replace").read().split("\n"):
+        k, eq, v = l.partition("=")
+        if eq and k not in kv:
+            kv[k] = v.strip()
+    lvl = REMINDER_LEVEL.get(kv.get("last_level", ""))
+    if lvl is None:
+        return []
+    ops = ["--set", "context_reminders_sent", lvl, "Context Reminders"]
+    if lvl != "none":
+        for key, src in (("tokens", "last_fire_tokens"), ("turns", "last_fire_turn")):
+            if re.match(r"^[0-9]+$", kv.get(src, "")):
+                ops += ["--set", "last_%s_fire_%s" % (lvl, key), kv[src], "Context Reminders"]
+    return ops
 ENTRY_HEADER = {"Timestamp", "Gate", "nonce", "validation_intensity", "steering_violations", "hard_block_fail", "story_status"}
 
 

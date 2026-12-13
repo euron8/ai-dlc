@@ -322,7 +322,7 @@ The simulation of a request kind runs and its response is recorded before the fi
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: an AC passed against a test double that dropped a request field the real external system rejects, and a signed request first sent to a new chain failed in production for a precondition no AC had observed. False-positive cost: one `live_ops` AC per named double and one per request kind, each a read-only observation the story would otherwise run by hand after deploy. Removal condition: retire once the gate-3 adjudicator diffs every double's request against the request the code sends and records the real target's response to it.
 
-**A config leaf or threshold on a money path, Rule 11(a)'s UNBADGED value class, is read from live configuration.**
+**A config leaf or threshold on a money path, in Rule 11(a)'s operator-owned value class, is read from live configuration.**
 An AC, trace or simulation that uses such a value uses the value the target's live configuration resolves, read when the AC is written and again when it is run, never a repo default or an intended value.
 Where the live value cannot be read, the AC names as its discharge predicate the read of that value from the running system (`qa.md` Deferred-AC discharge predicate), and the closing writer lists it in `deferred_acs` for `deploy-validate.md` §4b.
 `deploy-validate.md`'s "Config-gated feature activation check" is the deploy-time form of this rule.
@@ -794,6 +794,10 @@ strategy.
      `s<N>/test-strategy-repair-p<M>.md`. The terminating pass stamps
      `verdict: EXIT_CONDITION_MET`. **Gate Check 24 reads it** with
      `--series _bmad-output/planning-artifacts/s<N>/test-strategy-adversarial-p`.
+   - **A MET stamp does not close an open MAJOR.** A pass that stamps `EXIT_CONDITION_MET`
+     with a MAJOR still open leaves Check 24 arm J3 open until a repair or a deferral record
+     closes that MAJOR (`_gate-procedures.md`, "Every MAJOR the terminal MET pass leaves is
+     closed on a record").
    - **Retired one-shot residue is not a pass.** Any residue of the retired one-shot
      test-strategy review, whatever path it sits under, is not a pass of this series and is
      never stamped into it: it carries no verdict envelope and was not scoped to

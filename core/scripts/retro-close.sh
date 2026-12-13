@@ -2,7 +2,8 @@
 # retro-close.sh <subcommand> ... -- the retro step's mutations and close, one program.
 #
 #   merge <pr>                       7a: merge the retro PR, then read its state from GitHub
-#   land                             7a-post: land on the merged trunk
+#   land                             7a-post: land on the merged trunk; a dirty hook-written file the checkout
+#                                    would replace is set aside and restored (see LAND HOOK DIRT)
 #   archive-backlog <ids-file>       4a: move the listed carry-over entries to the archive, byte-verified
 #   archive-escalations <ids-file>   4a: move the listed escalation entries to the archive, byte-verified
 #   sprint-close <N> <evidence>      4a: close the sprint-status envelope (sprint-status.sh close)
@@ -103,6 +104,141 @@ cmd_merge() {
   fi
 }
 
+# LAND HOOK DIRT. The session's hooks append to their logs and rewrite the snapshot under the state directory
+# while land runs, so `git checkout main` refuses on a dirty hook file it must replace. D is the dirty tracked
+# paths whose blob differs between HEAD and main or origin/main (only those block the checkout or the
+# fast-forward). When every path in D is a hook-written file (an entry of pipeline-state-paths.json whose
+# producer is under core/hooks/), each is copied to <git common dir>/ai-dlc-land-hook-dirt/<utc stamp>-<pid>/
+# and reset to HEAD; any other path in D, a file main changed whose HEAD blob is not a byte prefix of the working
+# copy, or a partition that cannot be read, leaves today's refusal unchanged. A path enters the restore list only
+# once its reset succeeded.
+# Right before the checkout each file must still be HEAD's blob, else a hook wrote meanwhile and land refuses.
+# lh_restore runs on every exit after the first reset (explicitly, and from the EXIT/INT/TERM/HUP traps): main's
+# blob equal to HEAD's restores the working copy verbatim; HEAD's blob opening the working copy appends the rest
+# to main's copy; otherwise main's version stays and the saved copy is named. Bytes a hook wrote after the reset
+# are appended back. One LAND-HOOK-DIRT: line lists every path and how it was restored.
+LH_DIR=""; LH_PATHS=""; LH_DONE=1; LH_GREW=""; LH_FAIL=""
+# rc_state_schema: the pipeline-state partition, installed under .claude/schemas/, upstream under core/schemas/.
+rc_state_schema() {
+  local c top
+  top="$(git rev-parse --show-toplevel)" || return 2
+  for c in "$top/.claude/schemas/pipeline-state-paths.json" "$top/core/schemas/pipeline-state-paths.json"; do
+    [ -f "$c" ] && { printf '%s\n' "$c"; return 0; }
+  done
+  return 2
+}
+# rc_state_root <schema>: the partition's root, read as the state directory SD.
+rc_state_root() {
+  local root
+  command -v jq >/dev/null 2>&1 || return 2
+  root="$(jq -r '.root // empty' "$1")" || return 2
+  [ -n "$root" ] || return 2
+  [ "$root" = "_bmad-output" ] && root="$SD"
+  printf '%s\n' "$root"
+}
+lh_hook_owned() { # one <root>/<name> per partition entry a hook produces
+  local schema root names nm
+  schema="$(rc_state_schema)" || return 2
+  root="$(rc_state_root "$schema")" || return 2
+  names="$(jq -r '.paths[] | select(.producer | startswith("core/hooks/")) | .name' "$schema")" || return 2
+  while IFS= read -r nm; do [ -n "$nm" ] && printf '%s/%s\n' "$root" "$nm"; done <<<"$names"
+  return 0
+}
+lh_opens() { # <blob> <file>: the blob's bytes are a prefix of the file
+  local n
+  n="$(git cat-file -s "$1" 2>/dev/null)" || return 1
+  [ "$(head -c "$n" "$2" | git hash-object --stdin)" = "$1" ]
+}
+lh_aside() {
+  local dirty moving own p d="" nl gd hb tb
+  nl='
+'
+  dirty="$(git diff --name-only --no-renames HEAD --)" || return 0
+  [ -n "$dirty" ] || return 0
+  moving="$( { git rev-parse -q --verify refs/heads/main >/dev/null && git diff --name-only --no-renames HEAD main --
+    git diff --name-only --no-renames HEAD origin/main --; } | sort -u )"
+  while IFS= read -r p; do
+    case "$nl$moving$nl" in *"$nl$p$nl"*) d="$d$p$nl" ;; esac
+  done <<<"$dirty"
+  [ -n "$d" ] || return 0
+  own="$(lh_hook_owned)" || return 0
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$nl$own$nl" in *"$nl$p$nl"*) ;; *) return 0 ;; esac
+    [ -f "$p" ] && [ ! -L "$p" ] || return 0
+    hb="$(git rev-parse -q --verify "HEAD:$p")" && tb="$(git rev-parse -q --verify "origin/main:$p")" || return 0
+    # main moved the file and HEAD's copy does not open the working copy: no restore can keep both, so refuse
+    [ "$tb" = "$hb" ] || lh_opens "$hb" "$p" || return 0
+  done <<<"$d"
+  gd="$(cd "$(git rev-parse --git-common-dir)" && pwd)" || return 0
+  LH_DIR="$gd/ai-dlc-land-hook-dirt/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  mkdir -p "$LH_DIR" || { echo "LAND: HARD_BLOCK hook-dirt — could not create $LH_DIR; nothing set aside"; LH_FAIL=1; return 1; }
+  LH_DONE=0
+  trap 'lh_restore' EXIT
+  trap 'lh_restore; exit 130' INT
+  trap 'lh_restore; exit 143' TERM
+  trap 'lh_restore; exit 129' HUP
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if mkdir -p "$LH_DIR/$(dirname "$p")" && cp -p "$p" "$LH_DIR/$p" && cmp -s "$p" "$LH_DIR/$p"; then
+      hb="$(git rev-parse "HEAD:$p")" && git checkout -q HEAD -- "$p" && { LH_PATHS="$LH_PATHS$p	$hb$nl"; continue; }
+    fi
+    echo "LAND: HARD_BLOCK hook-dirt — could not set $p aside into $LH_DIR"
+    LH_FAIL=1; return 1
+  done <<<"$d"
+  return 0
+}
+lh_settled() { # every set-aside file is still HEAD's blob right before the checkout
+  local p hb
+  while IFS='	' read -r p hb; do
+    [ -n "$p" ] || continue
+    [ "$(git hash-object -- "$p" 2>/dev/null)" = "$hb" ] || LH_GREW="$LH_GREW $p"
+  done <<<"$LH_PATHS"
+  [ -z "$LH_GREW" ]
+}
+lh_restore() {
+  [ "$LH_DONE" = 0 ] || return 0
+  LH_DONE=1
+  trap - EXIT INT TERM HUP
+  local p hb nb cur sv how rep="" t="$LH_DIR/.final" g="$LH_DIR/.grown"
+  while IFS='	' read -r p hb; do
+    [ -n "$p" ] || continue
+    sv="$LH_DIR/$p"
+    nb="$(git rev-parse -q --verify "HEAD:$p" 2>/dev/null)" || nb=""
+    : > "$g"
+    if [ -f "$p" ]; then cur="$(git hash-object -- "$p")"; else cur=""; fi
+    # never reset (or already restored): the working copy is on disk as saved
+    if [ -n "$cur" ] && [ "$cur" = "$(git hash-object -- "$sv")" ]; then rep="$rep; $p untouched"; continue; fi
+    if [ -n "$cur" ] && [ "$cur" != "$nb" ]; then
+      # a hook wrote after the reset: keep its bytes past the checked-out blob, or keep the file if it was rewritten
+      if [ -n "$nb" ] && lh_opens "$nb" "$p"; then
+        tail -c "+$(( $(git cat-file -s "$nb") + 1 ))" "$p" > "$g"
+      else
+        rep="$rep; $p kept-current"
+        echo "LAND-HOOK-DIRT: NOT RESTORED $p — a hook rewrote it while it was set aside; that version stays, the working copy is saved at $sv"
+        continue
+      fi
+    fi
+    if [ "$nb" = "$hb" ]; then
+      cat "$sv" > "$t"; how=verbatim
+    elif [ -n "$nb" ] && lh_opens "$hb" "$sv"; then
+      git cat-file blob "$nb" > "$t" && tail -c "+$(( $(git cat-file -s "$hb") + 1 ))" "$sv" >> "$t"; how=appended
+    else
+      rep="$rep; $p not-restored"
+      echo "LAND-HOOK-DIRT: NOT RESTORED $p — main changed it and HEAD's copy is not a prefix of the working copy; main's version stays, the working copy is saved at $sv"
+      [ -s "$g" ] && cat "$g" >> "$p"
+      continue
+    fi
+    cat "$g" >> "$t"
+    [ -s "$g" ] && how="$how+hook-writes"
+    if cat "$t" > "$p"; then rep="$rep; $p $how"
+    else rep="$rep; $p FAILED"; echo "LAND-HOOK-DIRT: NOT RESTORED $p — the write failed; the working copy is saved at $sv"; fi
+  done <<<"$LH_PATHS"
+  rm -f "$t" "$g"
+  rep="${rep#; }"
+  echo "LAND-HOOK-DIRT: set aside in $LH_DIR: ${rep:-nothing}"
+}
+
 # retro 7a-post step 1: land on the merged trunk
 cmd_land() {
 git fetch origin main
@@ -116,10 +252,17 @@ if [ -n "$LAND_HOLD" ]; then
   echo "LAND: HARD_BLOCK on-disk — main at origin/main tracks these paths, HEAD does not, and a file is on disk at each; move each aside and re-run the block"
   printf '%s\n' "$LAND_HOLD"
   return 1
-elif git fetch origin main && git checkout main && git merge --ff-only origin/main \
+elif lh_aside && git fetch origin main && lh_settled && git checkout main && git merge --ff-only origin/main \
     && [ "$(git symbolic-ref -q --short HEAD)" = main ]; then
+  lh_restore
   echo "LAND: main at origin/main"
 else
+  lh_restore
+  if [ -n "$LH_GREW" ]; then
+    echo "LAND: HARD_BLOCK hook-dirt — a hook wrote${LH_GREW} while it was set aside; each file is restored with that write; main was not checked out: re-run land"
+    return 1
+  fi
+  [ -z "$LH_FAIL" ] || return 1
   MAIN_WT="$(git worktree list --porcelain | awk '/^worktree /{w=substr($0,10)} $0=="branch refs/heads/main"{print w}')"
   SELF_WT="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
   [ -n "$MAIN_WT" ] && [ "$(cd "$MAIN_WT" 2>/dev/null && pwd -P)" = "$SELF_WT" ] && MAIN_WT=""
@@ -254,16 +397,9 @@ cmd_anchor() {
 }
 
 durable_paths() {
-  local schema="" c root top names nm
-  top="$(git rev-parse --show-toplevel)" || return 2
-  for c in "$top/.claude/schemas/pipeline-state-paths.json" "$top/core/schemas/pipeline-state-paths.json"; do
-    [ -f "$c" ] && { schema="$c"; break; }
-  done
-  [ -n "$schema" ] || return 2
-  command -v jq >/dev/null 2>&1 || return 2
-  root="$(jq -r '.root // empty' "$schema")" || return 2
-  [ -n "$root" ] || return 2
-  [ "$root" = "_bmad-output" ] && root="$SD"
+  local schema root names nm
+  schema="$(rc_state_schema)" || return 2
+  root="$(rc_state_root "$schema")" || return 2
   names="$(jq -r '.paths[] | select(.transient == false) | .name' "$schema")" || return 2
   while IFS= read -r nm; do
     [ -n "$nm" ] && printf '%s/%s\n' "$root" "$nm"

@@ -17,7 +17,8 @@
 # forms, the undelivered clause owing a HARD_BLOCK (arms LOCKED-KIND .. LOCKED-PARTIAL-CARRY, one arm
 # per sentence). After that block the template carries `### Decisions for You` (each item badged
 # `(Recommended` and stating the consequence of each option) and then `### For Your Information`,
-# both before `### Next Steps`; §5's **Decisions for the operator.** paragraph puts every item,
+# both before `### Next Steps`, and `pvc`'s skeleton closes on `### Next Steps` and an `Operator action:` line
+# (arm f-pvc-opaction); §5's **Decisions for the operator.** paragraph puts every item,
 # whatever its source, under exactly one of the two blocks, presents no other list, gives each
 # decision Rule 11(a)'s shape, keeps a no-ask item out of Decisions for You, keeps validation as the
 # closing ask and does not put each item by AskUserQuestion; §6 waits for an answer to each
@@ -284,8 +285,9 @@ check() {
   # second AskUserQuestion answer; the first Operator authorization line quotes both answers as one text. Reads
   # ITEM 6 ONLY (item6()).
   item6 "$body"
-  case "$I6" in *'On an `approved-deferral` the lead writes `Deferred through: S<n> | <id>[, <id>...]` on the entry, in the same edit as its status, with n from that answer and each failing test id the deferral covers as the smoke output reports it, and the entry'"'"'s first `Operator authorization:` line quotes both answers whole, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`). No other disposition writes the field'*) : ;; *) echo "ITEM6-DEFERRED: item 6 does not write the Deferred through field on an approved-deferral, both answers quoted on the first Operator authorization line" ;; esac
+  case "$I6" in *'On an `approved-deferral` the lead writes `Deferred through: S<n> | <id>[, <id>...]` on the entry, in the same edit as its status, with n from that answer and each failing test id the deferral covers as the smoke output reports it, and the entry'"'"'s first `Operator authorization:` line quotes both answers whole, a ` (Recommended)` suffix included, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`). No other disposition writes the field'*) : ;; *) echo "ITEM6-DEFERRED: item 6 does not write the Deferred through field on an approved-deferral, both answers quoted on the first Operator authorization line" ;; esac
   case "$I6" in *'The lead asks for the disposition by `AskUserQuestion` with a second question in the same call, asking the last sprint a deferral covers, whose options are exactly `Deferred through S<N>` to `Deferred through S<N+3>`'*) : ;; *) echo "ITEM6-ASK: item 6 does not ask the through-sprint as a second question with options S<N> to S<N+3>" ;; esac
+  case "$I6" in *'one of them marked `(Recommended)`, and whose question text cites the `HARD_BLOCK` entry by `path:line`'*) : ;; *) echo "ITEM6-BADGE: item 6 does not badge one through-sprint option and cite the HARD_BLOCK entry by path:line" ;; esac
   # VISUAL: §4 must tell the writer to record the tokens Check 5 of validate-mandatory-rules.sh
   # reads in the gate-log section. Keyed on §4, so a mention elsewhere does not satisfy it.
   fl="$(sec4 "$f" | flat)"
@@ -438,6 +440,7 @@ case "$_wd$_wg" in
 esac
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 . "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$DIR/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
 inproc_load "$DVR" || { echo "FIXTURE BROKEN: sourcing $DVR defined nothing" >&2; exit 2; }
 declare -F dvr_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $DVR defined no dvr_main (the subject must be loadable)" >&2; exit 2; }
 declare -F dvr_junit_id >/dev/null || { echo "FIXTURE BROKEN: sourcing $DVR defined no dvr_junit_id" >&2; exit 2; }
@@ -684,6 +687,20 @@ else badf '%-18s pvc did not render the layer-entry audit line (present: %s; abs
 if grep -qxF -- "- Deferred-AC discharge: rows=9 distinct=8; GREEN 3 / FAIL 1 / NOT-YET-DUE 1 / WAIVED-BY-RULING 2" "$EQ/f-present.out"; then
   okf '%-18s pvc renders the discharge tally from the same parse into the Deployment block' "g-pvc-tally"
 else badf '%-18s pvc did not render the discharge tally: %s' "g-pvc-tally" "$(cat "$EQ/f-present.out")"; fi
+# --- arm f-pvc-opaction: the whole skeleton closes on `### Next Steps`, after `### Decisions for You`, and its LAST
+# line opens `Operator action:` (steps/deploy-validate.md's template). $W carries no merge record, so pvc stops at the
+# Fix-Forward Cluster there; this world is the smallest that renders every block: a repo whose origin/main is the
+# recorded squash, no escalations and no locked requirements.
+PW="$WORK/pvcworld"
+if world_repo "$PW" >/dev/null 2>&1 && _sq="$(world_git -C "$PW" rev-parse HEAD)" && world_git -C "$PW" update-ref refs/remotes/origin/main "$_sq" \
+   && mkdir -p "$PW/_bmad-output/implementation-artifacts/s13" && printf 'pr 1 %s\n' "$_sq" > "$PW/_bmad-output/implementation-artifacts/s13/sprint-pr-merge.txt"; then
+  AI_DLC_PROJECT_ROOT="$PW" AI_DLC_STATE_DIR=_bmad-output inproc_run "$DVR" dvr_main pvc 13 > "$EQ/f-full.out" 2> "$EQ/f-full.err" </dev/null
+  if grep -qxF 'Cluster count: 0 (before the exclusions the lead records with PR and rationale)' "$EQ/f-full.out" \
+     && awk '$0 == "### Decisions for You" { d = NR } $0 == "### Next Steps" { n = NR } { last = $0 }
+             END { exit !(d > 0 && n > d && index(last, "Operator action: ") == 1) }' "$EQ/f-full.out"; then
+    okf '%-18s pvc renders every block and closes on ### Next Steps after ### Decisions for You, its last line opening Operator action:' "f-pvc-opaction"
+  else badf '%-18s pvc does not render the whole skeleton closing on ### Next Steps and an Operator action: line: %s' "f-pvc-opaction" "$(tail -n 5 "$EQ/f-full.out"; cat "$EQ/f-full.err")"; fi
+else badf '%-18s FIXTURE BROKEN: could not seed the pvc world' "f-pvc-opaction"; fi
 fi
 
 echo

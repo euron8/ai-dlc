@@ -115,8 +115,8 @@ escalate() {
   printf '**Context:** Running the suite through suite-admission.sh; the consumer-declared admission probe refused %s consecutive slices.\n' "$MAX_REFUSALS"
   printf '**Evidence observed:** probe `%s` refused %s slices for ticket %s; command: %s\n' "$PROBE" "$MAX_REFUSALS" "$ticket" "$(printf '%q ' "$@")"
   printf '**Assertion (beyond evidence):** none -- assertion equals evidence.\n'
-  printf '**Decision/Question:** Wait longer, free capacity, or run the suite without admission?\n'
-  printf '**Options:** (Recommended) free capacity then re-invoke; wait; run without admission.\n**Impact if skipped:** the suite run, and the story that needs it, does not happen.\n'
+  printf '**Decision/Question:** Wait longer, free capacity, or run the suite without admission? (premise: the probe refusals above; cite this entry by docs/escalations/pending.md:<line> when asking)\n'
+  printf '**Options:** free capacity then re-invoke (Recommended); wait; run without admission.\n**Impact if skipped:** the suite run, and the story that needs it, does not happen.\n'
   echo "SUITE-ADMISSION: ESCALATE ticket=$ticket (append the entry above to docs/escalations/pending.md)"
   exit "$ESCALATE_RC"
 }

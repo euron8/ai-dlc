@@ -1489,6 +1489,8 @@ if [ "$GRC" = 2 ] && grep -qF "gate-run: $GRN is not the open gate ($GRXO is): c
   ok "GRCX close under another nonce's OPEN: exit 2 naming both, snapshot byte-identical, no gate log, no metrics, OPEN untouched"
 else bad "GRCX rc=$GRC snapshot=$(cmp -s "$GRW/snap.pre" "$GRR/_bmad-output/pipeline-snapshot.md" && echo same || echo changed) gate-log=$([ -e "$GRG" ] && echo written || echo absent): $(head -2 "$GRW/grcx.out" | tr '\n' ' ' | cut -c1-300)"; fi
 printf '%s\n' "$GRN" > "$GROF"
+# GRCS: the context sensor's sidecar as the sensor writes it, at its imminent level; close copies it (asserted below).
+printf 'last_level=imminent\nlast_fire_tokens=160000\nlast_fire_turn=55\nturn_counter=60\nlast_measured=160000\n' > "$GRR/_bmad-output/.context-sensor-state"
 gr_run grc2 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ ! -e "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -qx -- '- current_step_file: requirements.md' "$GRR/_bmad-output/pipeline-snapshot.md"; then
   ok "GRC2 the retry once the snapshot exists: exit 0, exactly one gate-log entry, OPEN cleared, current_step_file=requirements.md (D4)"
@@ -1508,6 +1510,21 @@ z = g.reminder_fields("## Context Reminders\n" + sys.argv[3] + "\n- `hard_block_
 print("%d %d" % (len(z), len(g.reminder_fields(open(sys.argv[2]).read()))))' "$GRW/core/scripts" "$GRR/_bmad-output/pipeline-snapshot.md" "$GRCORE5")"
 [ "$GRCZ" = "0 2" ] && ok "GRCZ a Context Reminders section of core fields only copies nothing (0), against the GRC2 snapshot's 2" \
   || bad "GRCZ copied/control = [$GRCZ], not [0 2]"
+# GRCS: GRC2's close copied the imminent sidecar as red with the red fire pair; the yellow pair stays as seeded.
+GRCSB="$(sed -n '/^## Context Reminders/,$p' "$GRR/_bmad-output/pipeline-snapshot.md")"
+if grep -qx -- '- context_reminders_sent: red' <<< "$GRCSB" && grep -qx -- '- last_red_fire_tokens: 160000' <<< "$GRCSB" \
+   && grep -qx -- '- last_red_fire_turns: 55' <<< "$GRCSB" && grep -qx -- '- last_yellow_fire_tokens: none' <<< "$GRCSB" \
+   && grep -qx -- '- last_yellow_fire_turns: none' <<< "$GRCSB"; then
+  ok "GRCS close copies an imminent sidecar (160000/55) as context_reminders_sent red with the red pair 160000/55; the yellow pair is untouched"
+else bad "GRCS Context Reminders after close: $(tr '\n' ' ' <<< "$GRCSB")"; fi
+# GRCA: with the sidecar gone (the recover hook deletes it at every compaction) close's snapshot write carries no
+# Context Reminders op, so the fields stay byte-unchanged; the same call with the GRCS sidecar present is its control.
+GRCA="$(python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import gate_run as g
+r = sys.argv[2]; sn = open(r + "/_bmad-output/pipeline-snapshot.md").read(); p = r + "/_bmad-output/.context-sensor-state"
+with_side = len(g.reminder_ops(r, sn)); os.remove(p)
+print("%d %d" % (len(g.reminder_ops(r, sn)), with_side))' "$GRW/core/scripts" "$GRR")"
+[ "$GRCA" = "0 12" ] && ok "GRCA an absent sidecar gives close no Context Reminders op (0), against 12 argv words with the GRCS sidecar present" \
+  || bad "GRCA ops absent/present = [$GRCA], not [0 12]"
 
 GRM="$GRR/_bmad-output/implementation-artifacts/gate-metrics.jsonl"
 if [ -s "$GRM" ] && grep -q '"check":"26".*"verdict":"PASS"' "$GRM" && grep -q '"check":"H1".*"verdict":"PASS"' "$GRM" && ! grep -q 'DEFERRED' "$GRM"; then

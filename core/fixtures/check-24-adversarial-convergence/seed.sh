@@ -98,7 +98,7 @@ record() {
       one-option)        printf 'options_presented: 1\n'
                          printf 'recommended_option: revert\n' ;;
       no-recommendation) printf 'options_presented: 3\n' ;;
-      # F7b: the locked branch. A record whose options touch a LOCKED_REQUIREMENTS entry.
+      # F7b: a record whose options touch a LOCKED_REQUIREMENTS entry still names a recommendation.
       locked-badged)     printf 'locked_requirements_touched: LR-S1-3 (operator authorized the revert)\n'
                          printf 'options_presented: 3\n'
                          printf 'recommended_option: %s\n' "$kind" ;;
@@ -107,14 +107,17 @@ record() {
                          printf 'recommended_option: none\n' ;;
       locked-absent)     printf 'locked_requirements_touched: LR-S1-3 (operator authorized the revert)\n'
                          printf 'options_presented: 3\n' ;;
+      # `no` once read as a LOCK on its first token, so this record passed with no recommendation.
+      locked-no)         printf 'locked_requirements_touched: no\n'
+                         printf 'options_presented: 3\n' ;;
       unlocked-none)     printf 'locked_requirements_touched: none\n'
                          printf 'options_presented: 3\n'
                          printf 'recommended_option: none\n' ;;
       unlocked-badged)   printf 'locked_requirements_touched: none\n'
                          printf 'options_presented: 3\n'
                          printf 'recommended_option: %s\n' "$kind" ;;
-      # The value is read on its FIRST TOKEN. Each of these is an unlocked record the consumer
-      # wrote with prose or punctuation after the word, carrying one badge: every one must PASS.
+      # Unlocked records the consumer wrote with prose or punctuation after the word, carrying one
+      # badge: every one must PASS.
       unlocked-emdash|unlocked-nonedot|unlocked-na|unlocked-list|unlocked-dash)
                          case "$adj" in
                            unlocked-emdash)  printf 'locked_requirements_touched: none — the edit was a non-load-bearing wording fix\n' ;;
@@ -125,7 +128,21 @@ record() {
                          esac
                          printf 'options_presented: 3\n'
                          printf 'recommended_option: %s\n' "$kind" ;;
-      # A real id with a parenthetical after it: the first token is `lr`, so it is LOCKED.
+      # A recommended_option VALUE that names no option, spelled the ways a lead writes it: each must FAIL.
+      # rec-quoted-badged is their near-miss: a real option in quotes with a parenthetical must PASS.
+      rec-paren-none|rec-null|rec-quoted-none|rec-no-rec|rec-unbadged|rec-dash|rec-quoted-badged)
+                         printf 'locked_requirements_touched: none\n'
+                         printf 'options_presented: 3\n'
+                         case "$adj" in
+                           rec-paren-none)    printf 'recommended_option: (none)\n' ;;
+                           rec-null)          printf 'recommended_option: null\n' ;;
+                           rec-quoted-none)   printf 'recommended_option: "none"\n' ;;
+                           rec-no-rec)        printf 'recommended_option: no recommendation -- the options are equal\n' ;;
+                           rec-unbadged)      printf 'recommended_option: UNBADGED (operator-owned value)\n' ;;
+                           rec-dash)          printf 'recommended_option: -\n' ;;
+                           rec-quoted-badged) printf 'recommended_option: "%s" (the p1 repair reverted)\n' "$kind" ;;
+                         esac ;;
+      # A real id with a parenthetical after it, carrying one badge: it must PASS.
       locked-lr-paren)   printf 'locked_requirements_touched: LR-S1-1 (amended in place)\n'
                          printf 'options_presented: 3\n'
                          printf 'recommended_option: %s\n' "$kind" ;;
@@ -448,13 +465,13 @@ pass "$TARGET/divergent-resolved/s1-adversarial-p3.md" 3 0 0 2 EXIT_CONDITION_ME
 #
 # The operator adjudicating `divergent-resolved` chose in 91 seconds. The operator handed
 # the `no-options` shape spent four round-trips arriving at the same kind.
-# F7b adds the five locked-branch shapes on the same differential: each world differs from
-# `divergent-resolved` only in the record's adjudication fields.
-# The unlocked-<spelling> shapes and locked-lr-paren hold the first-token reading of the field.
+# F7b adds the locked and unlocked shapes on the same differential: each world differs from
+# `divergent-resolved` only in the record's adjudication fields, and a recommendation is owed on each.
 for _shape in no-options one-option no-recommendation \
-              locked-badged locked-none locked-absent unlocked-none unlocked-badged \
+              locked-badged locked-none locked-absent locked-no unlocked-none unlocked-badged \
               unlocked-emdash unlocked-nonedot unlocked-na unlocked-list \
-              unlocked-dash locked-lr-paren; do
+              unlocked-dash locked-lr-paren \
+              rec-paren-none rec-null rec-quoted-none rec-no-rec rec-unbadged rec-dash rec-quoted-badged; do
   mkdir -p "$TARGET/adjudication-$_shape"
   pass "$TARGET/adjudication-$_shape/s1-adversarial-p1.md" 1 2 1 1 EXIT_CONDITION_NOT_MET 2 aaa1
   pass "$TARGET/adjudication-$_shape/s1-adversarial-p2.md" 2 3 1 2 DIVERGENT_HARD_BLOCK   3 bbb2

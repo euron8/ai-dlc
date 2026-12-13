@@ -143,6 +143,93 @@ $BLOCK"; } > "$ROOT/dpopen.jsonl"
 
 Should I also rerun gate 3?"; } > "$ROOT/dptrail.jsonl"
 
+# (T1-T3) the TIMED DECISION PENDING heading (a reversible decision the lead proceeds on after 30 minutes).
+#          The option lines end on a `?`, so the base predicate fires and only the timed join can silence it.
+THEAD="$(printf 'DECISION PENDING \xe2\x80\x94 DP-308-1 \xe2\x80\x94 proceeding on (Recommended) at 14:30Z unless you answer')"
+{ u_text "$ASK"; a_text "Gate 3 is green.
+
+$THEAD
+1. Keep the 30-day window (Recommended)
+2. Use a 7-day window instead?"; } > "$ROOT/dptimed.jsonl"
+
+# (H1-H9) THE PAUSE-TURN ARM: the lead touches the pause flag in this turn and the reply names no operator
+# action. Every case shares HTEXT's shape and differs from h13fire in one property.
+a_bgbash() { jq -nc --arg i "$1" --arg c "$2" '{message:{role:"assistant",content:[{type:"tool_use",id:$i,name:"Bash",input:{command:$c,run_in_background:true}}]}}'; }
+HTEXT="Gate 3 is green. Checks 10 and 11 need a look.
+
+Pausing here; the gate waits on the review."
+h13() { # <file> <final text> [touch command]
+  { u_text "$ASK"
+    a_bash "tu_h13" "${3:-touch _bmad-output/pipeline-paused.flag}"
+    u_result "tu_h13" ""
+    a_text "$2"; } > "$ROOT/$1.jsonl"
+}
+h13 h13fire "$HTEXT"
+h13 h13opaction "$HTEXT
+Operator action: review checks 10 and 11, then reply validated."
+h13 h13resume "$HTEXT
+
+----
+/ai-dlc resume
+----"
+# the resume line itself as the final line, no closing fence after it
+h13 h13resline "$HTEXT
+Next: /ai-dlc resume"
+# a `?` in the LAST paragraph, on a line that is not the final line (so the prose-question warning stays quiet)
+h13 h13lastq "Gate 3 is green.
+
+Shall I wait for the review of checks 10 and 11?
+The gate waits on the review."
+# its twin: the `?` in an EARLIER paragraph only
+h13 h13earlyq "Shall I wait for the review of checks 10 and 11?
+
+Pausing here; the gate waits on the review."
+# the same reply, no flag touch in the turn
+h13 h13notouch "$HTEXT" "bash scripts/ai-dlc/gate-check.sh 3"
+# a run_in_background Bash of the lead's with no task-notification yet
+{ u_text "$ASK"
+  a_bgbash "tu_h13bg" "bash scripts/ai-dlc/wait-for-deliverable.sh x"
+  u_result "tu_h13bg" "Command running in background"
+  a_bash "tu_h13" "touch _bmad-output/pipeline-paused.flag"
+  u_result "tu_h13" ""
+  a_text "$HTEXT"; } > "$ROOT/h13bg.jsonl"
+# the same never-notified background Bash launched in an EARLIER turn: it exempts nothing in this one
+{ u_text "start the beat"
+  a_bgbash "tu_h13bg" "bash scripts/ai-dlc/wait-for-deliverable.sh x"
+  u_result "tu_h13bg" "Command running in background"
+  a_text "Started the beat."
+  u_text "$ASK"
+  a_bash "tu_h13" "touch _bmad-output/pipeline-paused.flag"
+  u_result "tu_h13" ""
+  a_text "$HTEXT"; } > "$ROOT/h13oldbg.jsonl"
+# a READ of the flag is not a touch
+h13 h13readflag "$HTEXT" "[ -f _bmad-output/pipeline-paused.flag ] && echo paused"
+# the lead writes the flag, a Stop-hook feedback record re-stops it, and it stops again naming no action: the
+# write is still this turn's (H13); so is a record holding only hook-injected <system-reminder> context (H13d). Its twin: the record after the write is an operator prompt, so the write
+# belongs to the previous turn (H13b); likewise a task-notification, which the declaration lists as harness-raised
+# but which opens a turn (H13c).
+for _k in hookfb hookctx opprompt notif; do
+  case "$_k" in
+    hookctx)  _u="<system-reminder>
+Stop hook additional context: resident context is high.
+</system-reminder>" ;;
+    notif)    _u="<task-notification>
+<tool-use-id>toolu_other</tool-use-id>
+<status>completed</status>
+</task-notification>" ;;
+    hookfb)   _u="Stop hook feedback:
+HANDOFF GUARD: the teammate sweep is not recorded yet." ;;
+    opprompt) _u="ok, what now" ;;
+  esac
+  { u_text "$ASK"
+    a_bash "tu_h13" "touch _bmad-output/pipeline-paused.flag"
+    u_result "tu_h13" ""
+    a_text "Paused."
+    u_text "$_u"
+    a_text "$HTEXT"; } > "$ROOT/h13$_k.jsonl"
+done
+unset _k _u
+
 # EVERY CASE ABOVE IS AN /ai-dlc SESSION. The Stop hook's Check 2a lets a session that is NOT an
 # /ai-dlc session stop (its transcript's last ai-dlc marker absent or ai-dlc-update), so a flag-DOWN
 # case seeded without one reaches an ALLOW before the default block and F2/A7 would test nothing.
@@ -150,13 +237,23 @@ Should I also rerun gate 3?"; } > "$ROOT/dptrail.jsonl"
 # opens the transcript as an earlier turn -- a genuine-text user record, so it is a turn boundary
 # and never inside the turn the pause-question predicate reads.
 u_cmd() { jq -nc --arg n "$1" '{type:"user",message:{role:"user",content:("<command-message>"+$n+"</command-message>\n<command-name>/"+$n+"</command-name>")}}'; }
-for _c in fire asked midq prevturn answered othertool noq dpopen dpnohead dptrail; do
+for _c in fire asked midq prevturn answered othertool noq dpopen dpnohead dptrail dptimed \
+          h13fire h13opaction h13resume h13resline h13lastq h13earlyq h13notouch h13bg h13oldbg h13readflag h13hookfb h13hookctx h13opprompt h13notif; do
   { u_cmd ai-dlc; cat "$ROOT/$_c.jsonl"; } > "$ROOT/$_c.jsonl.tmp"
   cat "$ROOT/$_c.jsonl.tmp" > "$ROOT/$_c.jsonl"; rm -f "$ROOT/$_c.jsonl.tmp"
 done
 
+# (H12) FAIL-OPEN on the full parse: one unparseable line, then 250 records, then the firing turn, so the
+# 200-record tail parses and says yes and only the whole-file parse fails. Its twin is the same file without
+# the bad line, which must BLOCK (it proves the path reaches the full parse).
+{ i=0; while [ "$i" -lt 250 ]; do echo '{"type":"system","content":"x"}'; i=$((i+1)); done; cat "$ROOT/h13fire.jsonl"; } > "$ROOT/h13deepok.jsonl"
+{ printf '{"broken\n'; cat "$ROOT/h13deepok.jsonl"; } > "$ROOT/h13deepbad.jsonl"
+
 # (S1) a PLAIN session -- no ai-dlc marker at all -- with the flag down and a snapshot present.
 { u_text "$ASK"; a_text "$NOQTEXT"; } > "$ROOT/plain.jsonl"
+# (H) the pause-turn firing shape in a session with no ai-dlc marker.
+cat "$ROOT/h13fire.jsonl" > "$ROOT/h13plain.jsonl"
+sed -n '2,$p' "$ROOT/h13plain.jsonl" > "$ROOT/h13plain.jsonl.tmp"; cat "$ROOT/h13plain.jsonl.tmp" > "$ROOT/h13plain.jsonl"; rm -f "$ROOT/h13plain.jsonl.tmp"
 # (S2) an /ai-dlc session that then ran /ai-dlc-update: the LAST marker decides, so it is the updater.
 { u_cmd ai-dlc; u_cmd ai-dlc-update; u_text "$ASK"; a_text "$NOQTEXT"; } > "$ROOT/updater.jsonl"
 

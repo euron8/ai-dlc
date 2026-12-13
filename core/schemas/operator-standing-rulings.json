@@ -37,7 +37,7 @@
       "name": "update-re-approval",
       "pattern": "^Re-approve",
       "emitter": "core/skills/ai-dlc-update/reconcile/apply.sh",
-      "anchor": "Re-approve the reconcile report for this pull?"
+      "anchor": "Re-approve the reconcile report for this pull"
     },
     {
       "name": "sprint-scope-confirmation",

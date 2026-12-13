@@ -1106,8 +1106,10 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      arguments, and that `--finish` is not the next step. This is the one path where a re-render
      is still the remedy, because this run already wrote the tree. Re-run apply: it compares the
      re-rendered region against the one step 5 recorded, and when a re-approval is owed it prints
-     the question and the option label. Ask exactly that question with AskUserQuestion, offering
-     exactly that label, wait for the answer, and re-run apply. The finisher re-checks those rows
+     the question and the option label. Ask that question with AskUserQuestion, its words
+     unchanged and followed by the report's `path:line` that shows the changed region, offering
+     exactly that label badged `(Recommended)` (`Re-approve <12hex>, run apply (Recommended)`;
+     apply accepts the label with or without that suffix), wait for the answer, and re-run apply. The finisher re-checks those rows
      and withholds while they are undone. It does not re-check a `scaffold-ignored` row; take that row's own exit, or the next pull raises it again.
 
      **`restamp-withheld` on a stamped tree.** Under `--finish` on a tree whose stamp already reads

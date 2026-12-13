@@ -2,20 +2,26 @@
 #
 # AI/DLC Ask Shape  (PreToolUse: AskUserQuestion)
 #
-# Rule 11 "one shape": every question an AskUserQuestion call puts to the operator badges one
-# option `(Recommended)` or says why it badges none with `UNBADGED: <reason>` in the question text. The hook tests for AT LEAST ONE badged option and never counts them: two or more pass.
-# This hook holds the call to that shape; it decides nothing about the content of an option.
+# Rule 11 "one shape": every question an AskUserQuestion call puts to the operator badges one option
+# `(Recommended)` and carries a locator for each premise it states as fact. The hook tests for AT LEAST ONE
+# badged option and never counts them: two or more pass. It decides nothing about the content of an option.
 #
 # CONTRACT
 #
 #   ARM R (DENY). Question i is refused when NO option label ends with exactly `(Recommended)` (case
-#   sensitive, at the end of the label) AND its question text carries no `UNBADGED:` followed by a
-#   non-space reason. ANY refused question denies the WHOLE call; the reason names each refused
-#   question by index and header, states the two ways to comply, and the lead re-asks the call.
+#   sensitive, at the end of the label). No text in the question clears it: every ask carries a
+#   recommendation, an operator-owned value included (the lead recommends, the operator decides).
 #
-#   ARM P (WARN, never deny). On an ALLOWED call, when some question text carries no `path:line`
-#   locator, one `additionalContext` line reminds the lead that each premise a question states as fact
-#   carries one `path:line`. When arm R denies, the reminder rides inside the deny reason (one output).
+#   ARM P (DENY). Question i is refused when neither its question text nor any of its option
+#   descriptions carries a premise locator, and its question text does not END with `No premise: <reason>`
+#   (a non-blank reason running to the end of the text, its last line). A locator is `<path>:<N>` or `<name>.<ext>:<N>`, or a file name (a path holding a
+#   `/`, or `<name>.<ext>`) followed on the same line, within 160 characters, by `~<N>` or `line <N>` /
+#   `lines <N>`. `~<N>` followed by a digit or `:` is a time or an estimate, not a line. `No premise:`
+#   clears ARM P only, never ARM R.
+#
+#   ONE DENY. Any refused question denies the WHOLE call. The one reason names each refused question by
+#   index and header, says which arm refused it and how to comply, and the lead re-asks the call. An
+#   allowed call is silent.
 #
 #   FAIL OPEN. Nothing is denied or said when jq is absent, the payload does not parse, the tool is not
 #   AskUserQuestion, or the call carries no questions array.
@@ -31,50 +37,36 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 INPUT="$(cat)"
 
-# One jq read: per question a line `<index>\t<badged>\t<unbadged>\t<locator>\t<header>`, each flag 0 or 1. The header
-# is the LAST field: tab is IFS whitespace, so an empty field before the end would shift every field after it.
-# Tabs and newlines inside a header become spaces.
-QS="$(jq -r 'if .tool_name == "AskUserQuestion" and ((.tool_input.questions // null) | type) == "array" then
+# One jq read: per question a line `<index>\t<badged>\t<locator>\t<nopremise>\t<header>`, each flag 0 or 1. The
+# header is the LAST field: tab is IFS whitespace, so an empty field before the end would shift every field
+# after it. Tabs and newlines inside a header become spaces. The locator is tested on the question text and
+# on each option description separately, so a file name in one text never pairs with a line in another.
+QS="$(jq -r 'def loc: test("[A-Za-z0-9_.-]*/[A-Za-z0-9_./-]*:[0-9]+|[A-Za-z0-9_-]+\\.[A-Za-z][A-Za-z0-9]*:[0-9]+|[A-Za-z0-9_./-]*[A-Za-z0-9_-]\\.[A-Za-z][A-Za-z0-9]+[^\n]{0,160}?(?:~[0-9]+(?![0-9:]|\\s?(?:(?:ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)\\b|%))|\\blines? [0-9]+)");
+  if .tool_name == "AskUserQuestion" and ((.tool_input.questions // null) | type) == "array" then
     .tool_input.questions | to_entries[] | .key as $i | .value as $q |
     ((($i + 1) | tostring) + "\t" +
      (if ([($q.options // [])[] | (.label // "" | tostring) | test("\\(Recommended\\)$")] | any) then "1" else "0" end) + "\t" +
-     (if (($q.question // "") | tostring | test("UNBADGED:[ \t\n]*[^ \t\n]")) then "1" else "0" end) + "\t" +
-     (if (($q.question // "") | tostring | test("[A-Za-z0-9_.-]*/[A-Za-z0-9_./-]*:[0-9]+|[A-Za-z0-9_-]+\\.[A-Za-z][A-Za-z0-9]*:[0-9]+")) then "1" else "0" end) + "\t" +
+     (if ([(($q.question // "") | tostring), (($q.options // [])[] | (.description // "") | tostring)] | map(loc) | any) then "1" else "0" end) + "\t" +
+     (if (($q.question // "") | tostring | test("No premise:[ \t]*[^ \t\n][^\n]*\\s*$")) then "1" else "0" end) + "\t" +
      (($q.header // "") | tostring | gsub("[\t\n\r]"; " ")))
   else empty end' <<<"$INPUT" 2>/dev/null)" || exit 0
 [ -n "$QS" ] || exit 0
 
-REFUSED=""; NOLOC=""
-while IFS=$'\t' read -r idx badged unbadged loc hdr; do
+REFUSED=""
+while IFS=$'\t' read -r idx badged loc noprem hdr; do
   [ -n "$idx" ] || continue
-  if [ "$badged" != "1" ] && [ "$unbadged" != "1" ]; then
-    REFUSED="${REFUSED}ask-shape: question ${idx} \"${hdr}\": mark one option \"(Recommended)\" or end the question text with \"UNBADGED: <reason>\"."$'\n'
+  if [ "$badged" != "1" ]; then
+    REFUSED="${REFUSED}ask-shape: question ${idx} \"${hdr}\": no option label ends in exactly \"(Recommended)\" -- badge the option you recommend."$'\n'
   fi
-  if [ "$loc" != "1" ]; then NOLOC="${NOLOC}${idx}, "; fi
+  if [ "$loc" != "1" ] && [ "$noprem" != "1" ]; then
+    REFUSED="${REFUSED}ask-shape: question ${idx} \"${hdr}\": no premise locator -- cite each premise stated as fact as path:line (or <file> ~N, or <file> ... line N) in the question or an option description, or end the question text with \"No premise: <reason>\"."$'\n'
+  fi
 done <<<"$QS"
 
-REMIND=""
-if [ -n "$NOLOC" ]; then
-  REMIND="Rule 11 (advisory; not required to pass): each premise a question states as fact carries one path:line; question(s) ${NOLOC%, } carry none."
-fi
-
 if [ -n "$REFUSED" ]; then
-  REASON="${REFUSED}Nothing was asked: AI/DLC ask shape (Rule 11, one shape) holds each question to a badge or a stated reason. Re-ask the call; the badge is on an option whose label ends in exactly \`(Recommended)\`, and \`UNBADGED: <reason>\` in the question text clears any question whatever its options say. Never edit an option label a program printed: end the question text with \`UNBADGED: <reason>\`.
-The two escapes combine with the standing-rulings hook's \`not SR-<n>: <reason>\`. For an \`LR-S<N>-<m> (lead interpretation): \` question, put \`UNBADGED:\` after that opening and name no other LR id."
-  [ -z "$REMIND" ] || REASON="${REASON}
-${REMIND}"
+  REASON="${REFUSED}Nothing was asked: AI/DLC ask shape (Rule 11, one shape) holds every question to a recommendation and a premise locator. Re-ask the call. ARM R: one option label ends in exactly \`(Recommended)\`, on every question, an operator-owned value included: state each option's effect, including the value it leaves in force, recommend one, and the operator decides; a program-printed option label is badged by appending \` (Recommended)\`, and its reader accepts the badged label. ARM P: each premise the question states as fact carries a locator to the file, record or command output that shows it; a question that states no premise ends its question text with \`No premise: <reason>\`, which clears ARM P only.
+Both combine with the standing-rulings hook's \`not SR-<n>: <reason>\`. An \`LR-S<N>-<m> (lead interpretation): \` question keeps that opening, names no other LR id, and badges the option you recommend."
   jq -nc --arg r "$REASON" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}' 2>/dev/null || exit 0
-  exit 0
-fi
-
-if [ -n "$REMIND" ]; then
-  # PROVENANCE MARKER -- the library is a SIBLING in both layouts (core/hooks/, .claude/hooks/).
-  # Fail-open: a hook that cannot mark its output still emits it.
-  _AI_DLC_PROV="$(dirname "${BASH_SOURCE[0]}")/ai-dlc-context-provenance.sh"
-  if [ -r "$_AI_DLC_PROV" ]; then . "$_AI_DLC_PROV"
-  else ai_dlc_provenance_wrap() { printf %s "${3:-}"; }; fi
-  ctx="$(ai_dlc_provenance_wrap ai-dlc-ask-shape PreToolUse "$REMIND")"
-  jq -nc --arg r "$ctx" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $r}}' 2>/dev/null || exit 0
 fi
 exit 0
 }

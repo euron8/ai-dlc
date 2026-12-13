@@ -1141,7 +1141,7 @@ HARD_BLOCK ID from `docs/escalations/pending.md`.
 ### 14. Update pipeline snapshot.
 <!-- CHECK_LOADED: 14 -->
 
-**At every gate `gate-run.sh close` writes this check's rows.** It makes ONE `snapshot-update.sh` call that sets `last_gate_passed` (`<gate-id> <UTC timestamp>`), `current_step_file` (the `--step` the gate was opened with, the step that invoked the gate), `branch` (from `git branch --show-current`) and the Recent Activity entry, then measures the budget with `verdict.sh validate-artifact-budget --only pipeline-snapshot.md` and puts that verdict line in the Check 14 row's `evidence` cell. A refusal there writes nothing else. The context reminder threshold check below stays the lead's. The rest of the prose below is what the program implements: the sections, the single-valued `current_step_file` and the budget rule.
+**At every gate `gate-run.sh close` writes this check's rows.** It makes ONE `snapshot-update.sh` call that sets `last_gate_passed` (`<gate-id> <UTC timestamp>`), `current_step_file` (the `--step` the gate was opened with, the step that invoked the gate), `branch` (from `git branch --show-current`), the Recent Activity entry and the Context Reminders fields copied from the context sensor's sidecar (`_gate-procedures.md` "Context reminder threshold check"), then measures the budget with `verdict.sh validate-artifact-budget --only pipeline-snapshot.md` and puts that verdict line in the Check 14 row's `evidence` cell. A refusal there writes nothing else. With a sidecar present it writes `context_reminders_sent` and the fired colour's fire pair, creating any of those keys the snapshot lacks; with no sidecar it writes no Context Reminders field, and initializing a field the snapshot lacks stays the lead's (`_gate-procedures.md` "Context reminder threshold check"). The rest of the prose below is what the program implements: the sections, the single-valued `current_step_file` and the budget rule.
 
 Update `_bmad-output/pipeline-snapshot.md` to reflect the gate passage
 and current pipeline state. The snapshot is a living document maintained
@@ -1157,8 +1157,8 @@ of the file: `--set current_step_file <step-file> 'Pipeline Position'` (and
 `last_completed_step_file`, `last_gate_passed`, `branch` likewise),
 `--activity <text>` for the Recent Activity entry,
 `--line-add 'Locked Decisions' <text> --bottom` for a new locked decision, and
-`--set context_reminders_sent <value> 'Context Reminders'` for the reminder
-fields:
+`--set <key> <value> 'Context Reminders'` for a reminder field the snapshot
+lacks:
 
 - **Pipeline Position** — variant; update `current_step_file` (just
   completed), `last_completed_step_file`, `last_gate_passed` (gate name +
@@ -1253,9 +1253,9 @@ fields:
   the dispatch with the path stated, not to invent a path for the row.
 - **Context Reminders** — `context_reminders_sent` (none | yellow |
   red), `last_yellow_fire_tokens`, `last_yellow_fire_turns`,
-  `last_red_fire_tokens`, `last_red_fire_turns`. Reconcile these from
-  the context sensor's sidecar per the procedure in
-  `_gate-procedures.md` "Context reminder threshold check". The sensor
+  `last_red_fire_tokens`, `last_red_fire_turns`. `gate-run.sh close`
+  copies these from the context sensor's sidecar
+  (`_gate-procedures.md` "Context reminder threshold check"). The sensor
   measures and fires; this gate only records what it did.
 
 A lead that cannot address a teammate must not conclude the teammate
@@ -1266,12 +1266,12 @@ the file IS the handle).
 
 **Context reminder threshold check (required at every gate).** The
 `ai-dlc-context-sensor.sh` Stop hook measures resident context every turn,
-fires the Rule 2(b)/(c) reminder, and owns dedupe and recurrence. This gate
-check reconciles the snapshot's Context Reminders fields to the hook's
-sidecar `_bmad-output/.context-sensor-state`; it does not evaluate a
-threshold or produce an estimate. The reconciliation procedure is in
-`_gate-procedures.md` "Context reminder threshold check". Run it at every
-gate. The fields and thresholds remain authoritative here.
+fires the Rule 2(b)/(c) reminder, and owns dedupe and recurrence.
+`gate-run.sh close` copies the hook's sidecar
+`_bmad-output/.context-sensor-state` into the snapshot's Context Reminders
+fields at every gate; nothing evaluates a threshold or produces an
+estimate. The copy rule is in `_gate-procedures.md` "Context reminder
+threshold check". The fields and thresholds remain authoritative here.
 
 The canonical section structure is defined above in this check; see the
 SKILL.md Handoff Protocol and Pipeline Snapshot section for the

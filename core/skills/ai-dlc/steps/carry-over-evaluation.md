@@ -224,6 +224,19 @@ repair records a derivation fence, so no fence is recorded over a file the lead 
 (one the operator answered at an `AskUserQuestion`) is never re-decided by a repair or an adjudication: every adjudication
 and repair brief states this, and a repair that would change one files an escalation instead.
 
+**An operator answer is in the evaluation before the next round dispatches.** Every operator answer recorded before a
+round of this cycle opens, elicitation included, is written into the evaluation before that round dispatches: into the
+section 2 entry of the item it decides (the entry where section 2 item 4 records the item's decision), citing the
+operator's reply. A remediator writes it, never the lead: the answers ride in the brief of the repair that precedes that
+round (the party repair's before elicitation, the previous pass's repair before a review pass). An operator-owned question is asked in the turn it is recorded, in the
+form Rule 11(a) gives it and UNBADGED where Rule 11(a) says so, after the dispatch that
+`rule-bodies/rule-11.md` "Operator decisions: dispatch, then ask (Rule 11(a))" names; it is never held for the gate. An
+answer to a question asked mid-series is folded by this paragraph before the next round. An answer recorded after the
+repair that precedes a round was dispatched goes into that round's focus file (`--focus`, which `gen-round-briefs.sh`
+copies verbatim into every brief) as an answered-decision list, one line per decision with its id, the answer and the
+cite of the operator's reply, so that round does not report it open; the repair that follows that round writes it into
+the section 2 entry.
+
 **Pass 2 is ONE final adversary pass, no shards.** Pass 1 is the sharded pass of `_gate-procedures.md`, "Adversarial review
 dispatch". Commit the analyst draft the moment its join completes and keep that sha as `<draft_sha>`. After pass 1's repair
 is written and Check 24's `P1J` arm (`validate-adversarial-convergence.sh`) holds, dispatch one adversary, with no shard
@@ -263,7 +276,7 @@ is a Rule 12 HARD_BLOCK, not a `DEFERRAL_REQUEST`. File it with `**Status:** HAR
 put it to the operator with `AskUserQuestion` before this step proceeds, and record the
 answer on the entry with its `Operator authorization:` line. The item stays in the sprint
 until that answer exists.
-That question marks one option `(Recommended)` or states `UNBADGED: <reason>`.
+That question marks one option `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
 *Catches:* a confirmed item deferred mid-sprint and surfaced only after deploy — a scope
 cut the operator learns of after the sprint shipped without it.
 *Removed when:* a gate can key every deferral on an item id — Check 34's locked-scope arm

@@ -188,3 +188,5 @@ belongs in the snapshot (step 2), not the resume line.
 /ai-dlc resume
 ----
 ```
+
+**The handoff turn ends on what it needs from the operator.** The `/ai-dlc resume` block that step 4 emits last is that line, and nothing follows it. On step 3's blocked path, which emits no resume line, end after the report `blocked` prints on a final line opening `Operator action:` that names the exact action the operator takes.

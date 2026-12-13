@@ -3,6 +3,5 @@
 14 *
 3 core/hooks/ai-dlc-ask-shape.sh
 2 core/hooks/ai-dlc-standing-rulings.sh
-0 core/hooks/ai-dlc-context-provenance.sh
-29 inproc:core/hooks/ai-dlc-ask-shape.sh
+42 inproc:core/hooks/ai-dlc-ask-shape.sh
 6 inproc:core/hooks/ai-dlc-standing-rulings.sh

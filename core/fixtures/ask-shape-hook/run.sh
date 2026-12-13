@@ -2,28 +2,30 @@
 . "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "FIXTURE BROKEN: cannot source lib/preamble.sh" >&2; exit 2; }
 # ask-shape-hook — drive the REAL ai-dlc-ask-shape.sh hook (PreToolUse: AskUserQuestion) with synthesized payloads.
 #
-# THE DEFECT. Rule 11 says each question badges exactly one option `(Recommended)` or states `UNBADGED: <reason>`, and
-# nothing held a call to it: asks reached the operator carrying neither. The hook DENIES a call with a question that
-# carries neither (arm R) and WARNS, without denying, when an allowed question carries no `path:line` (arm P).
+# THE DEFECT. Rule 11 says every question badges one option `(Recommended)` and cites each premise it states as fact, and
+# nothing held a call to it: asks reached the operator carrying neither. The hook DENIES a call with a question that has no
+# badged option (arm R, no escape) or no premise locator and no closing `No premise: <reason>` (arm P), in one reason.
 #
 # EVERY DENY CELL HAS ITS ALLOW TWIN ONE PROPERTY APART, in the same run, and a deny must never wedge a correct ask:
-#   R1  badged question                                  -> silent (twin of every deny below)
+#   R1  badged question with a path:line                 -> silent (twin of every deny below)
 #   R2  two questions, the second unbadged               -> deny naming question 2 and its header, not question 1
-#   R3  `UNBADGED: <reason>` in the question text        -> silent, whatever the labels say (lowercase badge,
-#       an option label a program printed, an LR- opening)
-#   R4  `UNBADGED:` with no reason, or a space only      -> deny
+#   R3  `UNBADGED: <reason>` in the question text        -> deny: it is no escape (twin: the same question badged, silent;
+#       a program-printed label badged by appending ` (Recommended)`, silent)
 #   R5  `(recommended)` lowercase                        -> deny
 #   R6  `(Recommended)` mid-label                        -> deny
 #   R7  EMPTY header: unbadged -> deny, badged -> silent  (an empty field must not shift the tab-split fields)
-#   P1  allowed call, no path:line                       -> additionalContext JSON naming the index, no decision
-#   P2  allowed call, a path:line present                -> silent
-#   P3  the deny reason carries the reminder only when a question lacks a locator
+#   P1  badged, no locator                               -> deny on arm P alone, no additionalContext
+#   P2  a path:line / dotted file present -> silent; a timestamp or ratio is no locator -> deny
+#   P3  unbadged and no locator                          -> ONE deny carrying both arms for the question
+#   P4  `No premise: <reason>` ending the text -> silent; blank reason, or the escape mid-text -> deny; it never clears R
+#   P5  widened grammar: `<file> ~N`, `<file> ... lines N` -> silent; `<file> ... ~03:00Z` (a time), `~30 min` and
+#       `~5%` after a file, `CI/CD ~30min` and `e.g. ~20 min` (no file), `line N` with no file, and a file with its
+#       `line N` on the next line -> deny
+#   P6  a locator in an option DESCRIPTION -> silent; a locator in an option LABEL only -> deny
 #   F   fail open: jq absent, malformed payload, no questions array, another tool -> exit 0, no output
 #   CLI the program's own start gives the in-process answer byte for byte (cells.decl)
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
-# The provenance library the hook marks its context with keeps a nonce store under CLAUDE_PROJECT_DIR; point it at a scratch dir.
-unset CLAUDE_PROJECT_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
@@ -59,11 +61,11 @@ if [ "$_wd$_wg" != 00 ]; then echo "SKIP: $SR is not yet wrapped (srh_main and t
 echo "HERMETIC-CONSUMED $SR"
 WORK="$(mktemp -d)" || exit 2
 trap 'rm -rf "$WORK"' EXIT
-export CLAUDE_PROJECT_DIR="$WORK/proj"; mkdir -p "$CLAUDE_PROJECT_DIR"
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$HOOK")" && pwd)/ai-dlc-context-provenance.sh"
 
-# q <header> <question text> <label>... -> one question object
+# q <header> <question text> <label>... -> one question object (every description "d")
 q() { local h="$1" t="$2"; shift 2; printf '%s\n' "$@" | jq -R . | jq -sc --arg h "$h" --arg t "$t" '{header:$h, question:$t, options:(map({label:., description:"d"}))}'; }
+# qd <header> <question text> <label> <description> [<label> <description>]... -> one question object
+qd() { local h="$1" t="$2"; shift 2; printf '%s\n' "$@" | jq -R . | jq -sc --arg h "$h" --arg t "$t" '{header:$h, question:$t, options:([range(0; length; 2) as $i | {label: .[$i], description: .[$i+1]}])}'; }
 # call <question-json>... -> OUT, RC (in process)
 call() {
   local qs; qs="$(printf '%s,' "$@")"
@@ -72,73 +74,107 @@ call() {
 }
 decision() { printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // empty'; }
 reason() { printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'; }
-context() { printf '%s' "$OUT" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
 # silent <name>: rc 0 and no output (the twin cells), after a positive control that the hook ran is supplied by the deny cells
 silent() { if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "$1"; else bad "$1 (rc=$RC out=[$OUT])"; fi; }
 denies() { if [ "$RC" -eq 0 ] && [ "$(decision)" = deny ]; then ok "$1"; else bad "$1 (rc=$RC out=[$OUT])"; fi; }
+# arms <idx>: which arms the reason names for question <idx> -> "R", "P", "RP" or ""
+arms() { local r a=""; r="$(reason)"
+  case "$r" in *"question $1 \""*'": no option label ends in exactly "(Recommended)"'*) a="R" ;; esac
+  case "$r" in *"question $1 \""*'": no premise locator'*) a="${a}P" ;; esac
+  printf '%s' "$a"; }
+# denies_on <idx> <arms> <name>: a deny whose reason names exactly those arms for question <idx>
+denies_on() { local got; got="$(arms "$1")"
+  if [ "$RC" -eq 0 ] && [ "$(decision)" = deny ] && [ "$got" = "$2" ]; then ok "$3"; else bad "$3 (want arms=$2 got=$got rc=$RC out=[$OUT])"; fi; }
 
 LOC="see core/a.sh:12"
+R_LINE='": no option label ends in exactly "(Recommended)" -- badge the option you recommend.'
 # R1: badged
 call "$(q H1 "keep it? $LOC" 'Keep (Recommended)' 'Drop')"
 silent "R1 a badged question with a path:line is silent"
 # R2: two questions, second unbadged
 call "$(q H1 "keep it? $LOC" 'Keep (Recommended)' 'Drop')" "$(q H2 "which? $LOC" 'A' 'B')"
-denies "R2 a call carrying one unbadged question is denied"
+denies_on 2 R "R2 a call carrying one unbadged question is denied on arm R for question 2"
 R="$(reason)"
-case "${R%%$'\n'*}" in 'ask-shape: question 2 "H2": mark one option "(Recommended)" or end the question text with "UNBADGED: <reason>".') ok "R2 the deny's FIRST line alone is the fix, naming question 2 and its header" ;; *) bad "R2 reason does not name question 2/H2: $R" ;; esac
+case "${R%%$'\n'*}" in "ask-shape: question 2 \"H2${R_LINE}") ok "R2 the deny's FIRST line alone is the fix, naming question 2 and its header" ;; *) bad "R2 reason does not name question 2/H2: $R" ;; esac
 case "$R" in *'question 1 "'*) bad "R2 the deny names the BADGED question 1: $R" ;; *) ok "R2 the deny does not name the badged question 1" ;; esac
-case "$R" in *'UNBADGED: <reason>'*'(Recommended)'*|*'(Recommended)'*'UNBADGED: <reason>'*) ok "R2 the reason states both ways to comply" ;; *) bad "R2 reason lacks the two ways: $R" ;; esac
-case "$R" in *'never edit an option label a program printed'*|*'Never edit an option label a program printed'*) ok "R2 the reason forbids editing a program-printed label" ;; *) bad "R2 reason lacks the printed-label sentence" ;; esac
+case "$R" in *'(Recommended)'*'No premise: <reason>'*) ok "R2 the reason states how to comply with both arms" ;; *) bad "R2 reason lacks the two arms' remedies: $R" ;; esac
+case "$R" in *UNBADGED*|*'ever edit an option label'*) bad "R2 the reason still offers UNBADGED or forbids badging a printed label: $R" ;; *'appending ` (Recommended)`'*) ok "R2 the reason badges a printed label by appending, and offers no UNBADGED escape" ;; *) bad "R2 reason lacks the printed-label badge sentence: $R" ;; esac
 case "$R" in *'SR-<n>'*) ok "R2 the reason names the standing-rulings escape combination" ;; *) bad "R2 reason lacks the SR escape note" ;; esac
 case "$R" in *'route A'*|*'DP-'*) bad "R2 the reason mentions route A" ;; *) ok "R2 the reason does not mention route A" ;; esac
 if printf '%s' "$OUT" | jq -e '.hookSpecificOutput.hookEventName == "PreToolUse" and (.hookSpecificOutput | has("additionalContext") | not)' >/dev/null 2>&1; then
   ok "R2 the deny JSON has the sibling's shape (PreToolUse, permissionDecision, reason)"; else bad "R2 deny JSON shape differs: $OUT"; fi
-# P3: the deny carries the reminder only when a question lacks a locator
-case "$R" in *'carry none'*) bad "P3 the deny reminds about path:line although every question carries one" ;; *) ok "P3 deny with locators present carries no path:line reminder" ;; esac
-call "$(q H2 "which?" 'A' 'B')"
-denies "P3 an unbadged question with no locator is denied"
-case "$(reason)" in *'(advisory; not required to pass)'*'question(s) 1 carry none'*) ok "P3 the deny reason carries the path:line reminder, marked advisory (one output)" ;; *) bad "P3 deny reason lacks the reminder: $(reason)" ;; esac
-# R3: UNBADGED escape clears the deny, whatever the options say
+# R3: UNBADGED is no escape; its badged twin passes; a program-printed label passes once badged
 call "$(q H3 "keep it? UNBADGED: locks LR-2 $LOC" 'A' 'B')"
-silent "R3 UNBADGED: <reason> clears an unbadged question"
+denies_on 1 R "R3 UNBADGED: <reason> no longer clears an unbadged question"
+call "$(q H3 "keep it? UNBADGED: locks LR-2 $LOC" 'A (Recommended)' 'B')"
+silent "R3 twin: the same question with a badge is silent"
 call "$(q H3 "keep it? UNBADGED: locks LR-2 $LOC" 'Keep (recommended)' 'Drop')"
-silent "R3 UNBADGED: clears a question whose only badge is lowercase"
-call "$(q H3 "UNBADGED: re-approval of the printed set $LOC" 'Approve 3 rows exactly as printed' 'Reject')"
-silent "R3 UNBADGED: clears a question whose label a program printed"
-call "$(q H3 "LR-S1-2 (lead interpretation): UNBADGED: owner value $LOC not SR-4: other" 'Yes' 'No')"
-silent "R3 UNBADGED: after an LR- opening, combined with not SR-<n>:, clears"
-# R4: empty reason
-call "$(q H4 "keep it? UNBADGED: $LOC" 'A' 'B')"
-silent "R4 twin: UNBADGED: then a locator word is a reason"
-call "$(q H4 "keep it? UNBADGED:" 'A' 'B')"
-denies "R4 UNBADGED: with nothing after it is denied"
-call "$(q H4 "keep it? UNBADGED:   " 'A' 'B')"
-denies "R4 UNBADGED: followed by spaces only is denied"
+denies_on 1 R "R3 UNBADGED: beside a lowercase badge is denied"
+call "$(q H3 "LR-S1-2 (lead interpretation): owner value $LOC not SR-4: other" 'Re-approve 0123456789ab, run apply (Recommended)' 'No')"
+silent "R3 a program-printed label badged by appending, after an LR- opening and a not SR-<n>:, is silent"
 # R5, R6
 call "$(q H5 "keep it? $LOC" 'Keep (recommended)' 'Drop')"
-denies "R5 a lowercase (recommended) is denied"
+denies_on 1 R "R5 a lowercase (recommended) is denied"
 call "$(q H6 "keep it? $LOC" 'Keep (Recommended) as is' 'Drop')"
-denies "R6 (Recommended) mid-label is denied"
+denies_on 1 R "R6 (Recommended) mid-label is denied"
 # R7: an EMPTY header must not shift the tab-split fields (tab is IFS whitespace): deny twin and allow twin, one property apart
 call "$(q '' "keep it? $LOC" 'A' 'B')"
-denies "R7 an unbadged question with an EMPTY header and a path:line is denied"
-case "$(reason)" in 'ask-shape: question 1 "": mark one option'*) ok "R7 the deny names question 1 with its empty header" ;; *) bad "R7 deny does not name question 1 \"\": $(reason)" ;; esac
+denies_on 1 R "R7 an unbadged question with an EMPTY header and a path:line is denied on arm R only"
+case "$(reason)" in "ask-shape: question 1 \"${R_LINE}"*) ok "R7 the deny names question 1 with its empty header" ;; *) bad "R7 deny does not name question 1 \"\": $(reason)" ;; esac
 call "$(q '' "keep it? $LOC" 'A (Recommended)' 'B')"
 silent "R7 twin: a badged question with an EMPTY header and a path:line is silent"
-# P1, P2
+# P1: badged, no locator -> deny on P alone; the twin R1 carries the locator
 call "$(q H7 "keep it?" 'Keep (Recommended)' 'Drop')" "$(q H8 "and this? $LOC" 'A (Recommended)' 'B')"
-if [ "$RC" -eq 0 ] && [ -z "$(decision)" ] && [[ "$(context)" == *'question(s) 1 carry none'* ]]; then
-  ok "P1 an allowed call with a locator-free question 1 yields additionalContext naming index 1 and no decision"
-  case "$(context)" in '[AI-DLC-HOOK-PROVENANCE '*) ok "P1 the context opens with the provenance marker line" ;; *) bad "P1 the context is not marked: $(context)" ;; esac
-else bad "P1 no reminder / a decision was given: $OUT"; fi
-call "$(q H7 "keep it? $LOC" 'Keep (Recommended)' 'Drop')"
-silent "P2 every question carrying a path:line gives no output"
+denies_on 1 P "P1 a badged question with no locator is denied on arm P alone"
+case "$(reason)" in *'question 2 "'*) bad "P1 the deny names question 2, which carries a locator: $(reason)" ;; *) ok "P1 the deny does not name the located question 2" ;; esac
+if printf '%s' "$OUT" | jq -e '.hookSpecificOutput | has("additionalContext") | not' >/dev/null 2>&1; then ok "P1 the P deny carries no additionalContext (the advisory path is gone)"; else bad "P1 additionalContext present: $OUT"; fi
+# P2
 call "$(q H7 "kept at T20:36 with ratio 3:1, still keep it?" 'Keep (Recommended)' 'Drop')"
-if [ "$RC" -eq 0 ] && [ -z "$(decision)" ] && [[ "$(context)" == *'question(s) 1 carry none'* ]]; then
-  ok "P2 near-miss: a timestamp (T20:36) and a ratio (3:1) are not a path:line, so the warning still fires"
-else bad "P2 near-miss: a timestamp or ratio was read as a locator: $OUT"; fi
+denies_on 1 P "P2 near-miss: a timestamp (T20:36) and a ratio (3:1) are not a path:line, so arm P denies"
 call "$(q H7 "kept in Makefile:7 and src/x:9, still keep it?" 'Keep (Recommended)' 'Drop')"
 silent "P2 a slash path and a dotted file each count as a locator"
+# P3: both arms in one reason
+call "$(q H2 "which?" 'A' 'B')"
+denies_on 1 RP "P3 an unbadged question with no locator is denied with both arms in one reason"
+# P4: No premise:
+call "$(q H4 "keep the default? No premise: a preference, no fact is stated" 'Keep (Recommended)' 'Change')"
+silent "P4 No premise: <reason> ending the question text clears arm P"
+call "$(q H4 "keep the default? No premise:   " 'Keep (Recommended)' 'Change')"
+denies_on 1 P "P4 No premise: with a blank reason is denied"
+call "$(q H4 "No premise: a preference
+keep the default?" 'Keep (Recommended)' 'Change')"
+denies_on 1 P "P4 No premise: on the first line with the question after it does not end the text: denied"
+call "$(q H4 "keep the default? No premise: a preference" 'Keep' 'Change')"
+denies_on 1 R "P4 No premise: never clears arm R: unbadged is denied on R alone"
+# P5: the widened grammar
+call "$(q H5 "the loop in execution.py ~3958 retries, keep it?" 'Keep (Recommended)' 'Drop')"
+silent "P5 <file> ~N is a locator"
+call "$(q H5 "strategy-rows.sh writes it at lines 110 and 112, keep it?" 'Keep (Recommended)' 'Drop')"
+silent "P5 <file> ... lines N is a locator"
+call "$(q H5 "deploy.yml runs at ~03:00Z, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: <file> ... ~03:00Z is a time, not a line: denied"
+call "$(q H5 "CI/CD takes ~30min, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: CI/CD ~30min, a slash word with no file extension, is denied"
+call "$(q H5 "the check is quick, e.g. ~20 min, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: e.g. ~20 min, an abbreviation, is no file name: denied"
+call "$(q H5 "CI/CD stage ~3 fails, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: CI/CD ~3 with no unit: a slash word with no extension is no file name, denied"
+call "$(q H5 "the check is quick, e.g. ~20 of them, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: e.g. ~20 with no unit: an abbreviation is no file name, denied"
+call "$(q H5 "deploy.yml takes ~30 min to run, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: <file> ... ~30 min is a duration, not a line: denied"
+call "$(q H5 "deploy.yml fails ~5% of runs, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: <file> ... ~5% is a ratio, not a line: denied"
+call "$(q H5 "the snapshot line 36 says so, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: line N with no file name is denied"
+call "$(q H5 "strategy-rows.sh says so
+at line 40, keep it?" 'Keep (Recommended)' 'Drop')"
+denies_on 1 P "P5 near-miss: the file name and its line N on different lines is denied"
+# P6: option descriptions
+call "$(qd H6 "keep it?" 'Keep (Recommended)' "the guard at core/a.sh:12 stays" 'Drop' 'd')"
+silent "P6 a locator in an option description clears arm P"
+call "$(qd H6 "keep it?" 'Keep core/a.sh:12 (Recommended)' 'd' 'Drop' 'd')"
+denies_on 1 P "P6 near-miss: a locator in an option label only is denied"
 # F: fail open
 OUT="$(printf '%s' '{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"header":"x","questi' | inproc_run "$HOOK" ashape_main 2>/dev/null)"; RC=$?
 silent "F1 a malformed payload fails open"
@@ -171,14 +207,14 @@ SRD="$(printf '%s' "$SROUT" | jq -r '.hookSpecificOutput.permissionDecisionReaso
 SRN="$(printf '%s' "$SRD" | grep -o 'not SR-[0-9]*:' | head -n 1)"
 if [ "$SRRC" -eq 0 ] && [ -n "$SRD" ] && [ "$SRN" = 'not SR-7:' ]; then ok "RT1 the standing-rulings hook denies a matched header and prescribes the \`not SR-7:\` re-ask"
 else bad "RT1 no standing-rulings deny to round-trip from (rc=$SRRC out=[$SROUT])"; fi
-case "$SRD" in *'(Recommended)'*'UNBADGED: <reason>'*'ai-dlc-ask-shape.sh'*) ok "RT1 the deny text tells the lead the re-ask also needs a badge or UNBADGED: <reason>" ;; *) bad "RT1 the standing-rulings deny text does not mention the badge/UNBADGED requirement: $SRD" ;; esac
-# the re-ask the deny prescribes, plus UNBADGED: -> both hooks allow
-RQ="$(q 'Delete 3/5' "delete? $SRN the ruling does not decide this $LOC UNBADGED: owner value" 'Yes' 'No')"
-srcall sr-reask-unbadged "$(mkp "$RQ")"
+case "$SRD" in *UNBADGED*) bad "RT1 the standing-rulings deny text still offers UNBADGED: $SRD" ;; *'(Recommended)'*'No premise: <reason>'*'ai-dlc-ask-shape.sh'*) ok "RT1 the deny text tells the lead the re-ask also needs a badge and a locator or No premise: <reason>" ;; *) bad "RT1 the standing-rulings deny text does not mention the badge and locator requirement: $SRD" ;; esac
+# the re-ask the deny prescribes, badged, stating no premise -> both hooks allow
+RQ="$(q 'Delete 3/5' "delete? $SRN the ruling does not decide this. No premise: a preference" 'Yes (Recommended)' 'No')"
+srcall sr-reask-nopremise "$(mkp "$RQ")"
 [ "$SRRC" -eq 0 ] && [ -z "$SROUT" ] && SRA=ok || SRA=bad
 call "$RQ"
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ASA=ok || ASA=bad
-if [ "$SRA$ASA" = okok ]; then ok "RT2 the prescribed re-ask plus UNBADGED: is allowed by BOTH hooks"; else bad "RT2 re-ask with UNBADGED: refused (SR=$SRA ask-shape=$ASA out=[$SROUT$OUT])"; fi
+if [ "$SRA$ASA" = okok ]; then ok "RT2 the prescribed re-ask, badged and ending on No premise:, is allowed by BOTH hooks"; else bad "RT2 re-ask with No premise: refused (SR=$SRA ask-shape=$ASA out=[$SROUT$OUT])"; fi
 # ... or plus a badge
 RQ="$(q 'Delete 3/5' "delete? $SRN the ruling does not decide this $LOC" 'Yes (Recommended)' 'No')"
 srcall sr-reask-badged "$(mkp "$RQ")"
@@ -191,7 +227,7 @@ RQ="$(q 'Delete 3/5' "delete? $SRN the ruling does not decide this $LOC" 'Yes' '
 srcall sr-reask-bare "$(mkp "$RQ")"
 [ "$SRRC" -eq 0 ] && [ -z "$SROUT" ] && SRA=ok || SRA=bad
 call "$RQ"
-if [ "$SRA" = ok ] && [ "$(decision)" = deny ]; then ok "RT4 control: the escape alone clears standing-rulings but ask-shape still denies, so RT2/RT3 needed the badge or UNBADGED:"
+if [ "$SRA" = ok ] && [ "$(decision)" = deny ]; then ok "RT4 control: the escape alone clears standing-rulings but ask-shape still denies, so RT2/RT3 needed the badge"
 else bad "RT4 control: expected SR allow + ask-shape deny (SR=$SRA decision=$(decision))"; fi
 
 # --- the cli cells (cells.decl): the hook started as a PROGRAM once per distinct outcome ---------------------------
@@ -211,17 +247,17 @@ eqv() { # <id> <payload>
   cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
 }
 mk() { jq -nc --argjson qs "[$1]" '{tool_name:"AskUserQuestion", tool_input:{questions:$qs}}'; }
-if eqv cli-deny "$(mk "$(q H1 "keep it?" 'A' 'B')")" && [ "$(jq -r '.hookSpecificOutput.permissionDecision' "$EQ/cli-deny.cl.out")" = deny ]; then
+if eqv cli-deny "$(mk "$(q H1 "keep it? $LOC" 'A' 'B')")" && [ "$(jq -r '.hookSpecificOutput.permissionDecision' "$EQ/cli-deny.cl.out")" = deny ]; then
   ok "cli-deny: the program denies exactly as the in-process call does (stdout, stderr, exit)"
 else bad "cli-deny: the program and the in-process call differ, or no deny"; fi
-if eqv cli-warn "$(mk "$(q H1 "keep it?" 'A (Recommended)' 'B')")" && grep -q 'carry none' "$EQ/cli-warn.cl.out"; then
-  ok "cli-warn: the program warns exactly as the in-process call does"
-else bad "cli-warn: the program and the in-process call differ, or no warning"; fi
+if eqv cli-deny-p "$(mk "$(q H1 "keep it?" 'A (Recommended)' 'B')")" && [ "$(jq -r '.hookSpecificOutput.permissionDecision' "$EQ/cli-deny-p.cl.out")" = deny ] && grep -q 'no premise locator' "$EQ/cli-deny-p.cl.out"; then
+  ok "cli-deny-p: the program denies on arm P exactly as the in-process call does"
+else bad "cli-deny-p: the program and the in-process call differ, or no arm-P deny"; fi
 if eqv cli-silent "$(mk "$(q H1 "keep it? $LOC" 'A (Recommended)' 'B')")" && [ ! -s "$EQ/cli-silent.cl.out" ] && [ "$(cat "$EQ/cli-silent.cl.rc")" = 0 ]; then
   ok "cli-silent: the program is silent exactly as the in-process call is"
 else bad "cli-silent: the program and the in-process call differ, or it printed"; fi
-if ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-silent.cl.out" && ! cmp -s "$EQ/cli-warn.cl.out" "$EQ/cli-silent.cl.out"; then
-  ok "cli cells discriminate: deny, warn and silent give three different outputs"
+if ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-silent.cl.out" && ! cmp -s "$EQ/cli-deny-p.cl.out" "$EQ/cli-silent.cl.out" && ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-deny-p.cl.out"; then
+  ok "cli cells discriminate: an R deny, a P deny and silence give three different outputs"
 else bad "cli cells do not discriminate"; fi
 SRQ="$(q 'Delete 3/5' "delete? $LOC" 'Yes (Recommended)' 'No')"
 if eqs cli-sr-deny "$(mkp "$SRQ")" && [ "$(jq -r '.hookSpecificOutput.permissionDecision' "$EQ/cli-sr-deny.cl.out")" = deny ]; then

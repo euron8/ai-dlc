@@ -1,9 +1,9 @@
 # ask-shape-hook's starts of core/hooks/ai-dlc-ask-shape.sh (BL-879 grammar). Every other drive, the standing-rulings hook's (srh_main) included, is in process: run.sh
 # loads the hook once and calls ashape_main through inproc_run (lib/inproc.sh). One cli cell per distinct output class
-# (a deny, a path:line warning, silence), each started as FXCELL=<id> bash "$HOOK" in eqv() and compared byte for byte
+# (an arm-R deny, an arm-P deny, silence), each started as FXCELL=<id> bash "$HOOK" in eqv() and compared byte for byte
 # with the in-process call on the same payload.
 cli core/hooks/ai-dlc-ask-shape.sh cli-deny
-cli core/hooks/ai-dlc-ask-shape.sh cli-warn
+cli core/hooks/ai-dlc-ask-shape.sh cli-deny-p
 cli core/hooks/ai-dlc-ask-shape.sh cli-silent
 cli core/hooks/ai-dlc-standing-rulings.sh cli-sr-deny
 cli core/hooks/ai-dlc-standing-rulings.sh cli-sr-pass

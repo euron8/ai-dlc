@@ -195,6 +195,14 @@ answer-capture hook records the answer in
 act on the answer and re-run the subcommand that printed the row. A typed operator message is not
 that answer, and neither is a decisions row.
 
+**Every pull question carries a recommendation and a locator.** Mark exactly one option
+`(Recommended)` at the end of its label, the default the row's question names when it names one,
+and cite the line that shows the row's premise by `path:line`: the conflict hunk or block in the
+row's file, or, for a whole-file row, the row's line in
+`_bmad-output/ai-dlc-update/reconcile-report.md`. The digest is the answer's key, not its locator.
+A re-approval label that `apply.sh` prints is offered with ` (Recommended)` appended
+(`reconcile/detector-rows.md`, `restamp-withheld`).
+
 **Every other decision is yours or the script's, and it is RECORDED, never asked.** That covers
 override drift with a clean merge, extension additivity, an in-place edit of an engine-owned file,
 a red push, a ledger close-candidate, a derivation-unassessable row, a setup token given its

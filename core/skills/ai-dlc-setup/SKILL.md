@@ -499,8 +499,8 @@ it is not divergence and needs no override.
 
 Ask the user:
 
-> **Which API provider are you using?**
-> 1. **Personal** — Direct Anthropic API (default)
+> **Which API provider are you using? No premise: only you know which account this project bills.**
+> 1. **Personal (Recommended)** — Direct Anthropic API (default)
 > 2. **AWS Bedrock**
 > 3. **Both** — Configure both, switch per session
 

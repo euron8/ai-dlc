@@ -23,3 +23,5 @@ paste
 sort
 mkdir
 basename
+head
+tail
