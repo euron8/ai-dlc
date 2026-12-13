@@ -221,6 +221,13 @@
       "reason": "Written by the recovery gate on the lead's call that satisfies the second mandated Read, holding the session id, a deny count, the message id last refused and a safety-net expiry count; while it exists the gate refuses the lead's dispatches and writes until an advisor attempt follows the postcompact-digest Read (Rule 32 touchpoint R). Deleted on that attempt, on any stand-down, and by ai-dlc-recover.sh when a new recovery starts. The gate writes it as a sibling temp file, .recover-advisor-owed.<pid>, renamed into place, so a hook killed between the write and the rename can leave that temp file behind; the trailing * ignores it too, and ai-dlc-recover.sh clears both. A tracked copy would hold a fresh checkout's lead on a touchpoint it never owed."
     },
     {
+      "name": ".gate-pending",
+      "transient": true,
+      "producer": "core/hooks/ai-dlc-gate-pending.sh",
+      "ignore": "_bmad-output/.gate-pending/",
+      "reason": "One marker per gate call still waiting for its own transcript line, <session_id>.<tool_use_id>.<gate> holding the hook's pid and the epoch it started waiting, written by the recovery gate and the advisor gate through the library they source and removed when the hook exits (EXIT, HUP, INT and TERM). A waiter that sees another live marker of its session keeps the whole safety net; one that sees none stands down after 15s. A tracked copy would hold a fresh checkout's gate calls for the whole net whenever its pid happens to be alive and its epoch is recent."
+    },
+    {
       "name": ".agent-definitions",
       "transient": true,
       "producer": "core/hooks/ai-dlc-rules-floor.sh",

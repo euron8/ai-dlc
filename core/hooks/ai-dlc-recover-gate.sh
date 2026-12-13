@@ -192,40 +192,58 @@
 # the PARENT's sessionId, and what a teammate's PreToolUse stdin carries was never measured.
 #
 # THE RACE. The incoming call's own message is not on disk when PreToolUse fires, so an advisor
-# call in the same message may not be visible yet. MEASURED (BL-730, graph transcript a367e62c):
-# one message carried 19 Agent calls; the harness ran each call's PreToolUse as that block
-# finished streaming, about 7s apart and overlapping the earlier calls' hooks, while the message
-# still streamed; and the message's lines reached disk TOGETHER, at message end. Calls 1-17 each
-# hit the old 10s net and were dispatched uncounted; only calls 18 and 19, still waiting at the
-# flush around 05:57:24, were refused. So no sibling line lands before a call's own line -- they
-# flush together -- and the wait has to outlast the message, not a clock.
+# call in the same message may not be visible yet. The harness runs a multi-call message's hooks in
+# one of two regimes, and the gate tells them apart by a pending marker:
+#
+#   - CONCURRENT (BL-730, graph transcript a367e62c, CC 2.1.304): one message carried 19 Agent
+#     calls; the harness ran each call's PreToolUse as that block finished streaming, about 7s apart
+#     and overlapping the earlier calls' hooks, and the message's lines reached disk TOGETHER, at
+#     message end. Calls 1-17 each hit the old 10s net and were dispatched uncounted; only calls 18
+#     and 19, still waiting at the flush around 05:57:24, were refused. The wait has to outlast the
+#     message, not a clock.
+#   - SERIAL (BL-1336): the harness runs the hooks one after another and writes the message's lines
+#     only after they return, so a waiting call can never see its own line. Graph's s326 lead
+#     (e0e421e9) was held four times for the whole net, each ending silent and uncounted.
+#
+# THE PENDING MARKER (`ai-dlc-gate-pending.sh`, sourced as a sibling). Every waiting call writes
+# `<state>/.gate-pending/<session>.<tool_use_id>.<gate>` on its first tick and removes it on exit. A
+# waiter that sees another live marker of its session (a different tool_use_id: a recover-gate and
+# an advisor-gate call of ONE tool call share theirs) keeps the whole net, so the concurrent shape is
+# still judged at the flush. A waiter that has seen none when R_W (15s) passes stands down exactly as
+# an expiry does, because in the serial regime no other hook can be pending: no message is ever
+# held for R_NET. 15s is above the longest landing on record for a multi-call message's own line
+# (11.1s; 10.6s since the 300s net). No marker can be written (no state directory, an id outside
+# [A-Za-z0-9_-], the library unreadable) -> the whole net, as before.
 #
 # So a DENY waits for the incoming call's own `tool_use` line, polled with a cheap `grep -F` of
 # its id (0.25s ticks for 2s, then 1s) and re-judged with the full scan only once the id is on
 # disk; an ALLOW is final at once. R_NET bounds the wait, default 300s: below the harness's 600s
 # default hook timeout, so the hook answers before the harness abandons it, and above graph's
-# 131s 19-call message. The net is a BOUND, not a ceiling whose expiry denies: expiry with the
-# line still absent stands the stage down for that call, uncounted (BL-630), and two expiries in
-# one recovery delete the owed file, which bounds the stall at 2 x R_NET. A call whose input
-# carries no `tool_use_id` can never be seen and is let through at once.
+# 131s 19-call message. The net is a BOUND, not a ceiling whose expiry denies: expiry (at R_NET, or
+# at R_W with no other call pending) with the line still absent stands the stage down for that
+# call, uncounted (BL-630), and two expiries in one recovery delete the owed file, which bounds the
+# stall at 2 x R_NET. A call whose input carries no `tool_use_id` can never be seen and is let
+# through at once.
 #
 # ONE DECISION PER MESSAGE. The scan also reports the `message.id` of the incoming call's line,
 # and a deny records it as `denied_msg=`. After the wait the hook RE-READS the owed file: a call
 # whose message is the one already refused is denied without counting again, and the bounded
 # escape is checked there too, so it stands down only for a NEW message. The concurrent hooks of
 # one message wake on the same flush and write identical content, so their race is idempotent. A
-# line with no message id counts every time. COST: in an owed message the dispatches start when
-# the message's lines land, up to R_NET later, rather than as each block streams. A same-message
-# advisor call lands in the same flush and acquits as before. LIMIT: at ~7s per streamed block,
-# the 300s net covers a message of about 43 calls; past that the first calls expire, and after the
-# second expiry the stage stands down for the recovery. The deny reason says to call the advisor
-# in a message of its own, which is the shape that never races.
+# line with no message id counts every time. COST: in an owed concurrent message the dispatches
+# start when the message's lines land, up to R_NET later, rather than as each block streams; a
+# serial message waits R_W. A same-message advisor call lands in the same flush and acquits as
+# before. LIMIT: at ~7s per streamed block, the 300s net covers a message of about 43 calls; past
+# that the first calls expire, and after the second expiry the stage stands down for the recovery.
+# The deny reason says to call the advisor in a message of its own, which is the shape that never
+# races.
 #
-# THE KNOB. `RECOVER_GATE_NET=<n>`, an integer 1..300, can only SHORTEN the net; anything else is
-# 300. Shortening LOOSENS the stage -- more expiries, so more silent stand-downs -- which departs
-# from `ADVISOR_GATE_REREADS` in `ai-dlc-advisor-gate.sh`, whose knob may only make that gate
-# stricter. It is acceptable here because every expiry already fails open, so the knob adds no
-# deny path; it exists so fixtures do not pay the full net.
+# THE KNOB. `RECOVER_GATE_NET=<n>`, an integer 1..300, can only SHORTEN the net, and R_W with it
+# (R_W is 15 clamped to the net); anything else is 300. Shortening LOOSENS the stage -- more
+# expiries, so more silent stand-downs -- which departs from `ADVISOR_GATE_REREADS` in
+# `ai-dlc-advisor-gate.sh`, whose knob may only make that gate stricter. It is acceptable here
+# because every expiry already fails open, so the knob adds no deny path; it exists so fixtures do
+# not pay the full net.
 #
 # It does not read the lead's prose, so the RECOVERY-SKIP disclosure the block
 # requires is not verifiable here -- that disclosure covers exactly the cases where this gate
@@ -519,16 +537,33 @@ if [ ! -f "$MARKER" ] && [ -f "$OWED" ]; then
   # SECONDS clause, so the wait ends on the slept-tick bound or the verdict alone and a fixture that
   # drives the loop through its own `sleep` shim reaches a fixed tick however loaded the box is. It
   # never widens `_rq` or R_NET. Only fixtures set it; unset, the bounds, output and exit are unchanged.
+  # THE PENDING MARKER (header: THE RACE). The first tick writes this call's marker; every tick asks
+  # whether another gate call of this session is pending, and one sighting sets R_OVL=1 for good.
+  # R_OVL=0 ends the wait at R_W (15s, clamped to R_NET) in slept quarter seconds; R_OVL=1 keeps
+  # R_NET. The library missing: R_OVL is set on the first tick, so the whole net is kept.
+  _AI_DLC_GP="${BASH_SOURCE[0]:-$0}"; case "$_AI_DLC_GP" in */*) _AI_DLC_GP="${_AI_DLC_GP%/*}/ai-dlc-gate-pending.sh" ;; *) _AI_DLC_GP=./ai-dlc-gate-pending.sh ;; esac
+  AI_DLC_GP_LOADED=""
+  { [ -r "$_AI_DLC_GP" ] && . "$_AI_DLC_GP"; } 2>/dev/null
+  if [ "$AI_DLC_GP_LOADED" != 1 ]; then
+    pending_mark() { :; }; pending_clear() { :; }; pending_overlap() { return 0; }
+  fi
+  R_W=15; [ "$R_W" -le "$R_NET" ] || R_W="$R_NET"
+  R_OVL=0; _rpm=0
   _rt0=$SECONDS; _rq=0; _rw=1
   case "${AI_DLC_TEST_RECOVER_GATE_NO_WALL:-}" in 1) _rw=0 ;; esac
-  while [ "$R_V" = owed ] && [ "${R_SEEN:-0}" != 1 ] && [ "$_rq" -lt $((R_NET * 4)) ] && { [ "$_rw" = 0 ] || [ $((SECONDS - _rt0)) -le "$R_NET" ]; }; do
+  while [ "$R_V" = owed ] && [ "${R_SEEN:-0}" != 1 ] && [ "$_rq" -lt $((R_NET * 4)) ] && { [ "$R_OVL" = 1 ] || [ "$_rq" -lt $((R_W * 4)) ]; } && { [ "$_rw" = 0 ] || [ $((SECONDS - _rt0)) -le "$R_NET" ]; }; do
+    if [ "$_rpm" = 0 ]; then _rpm=1; pending_mark recover "$R_SID" "$R_TUID"; fi
     if [ "$_rq" -lt 8 ]; then sleep 0.25; _rq=$((_rq + 1)); else sleep 1; _rq=$((_rq + 4)); fi
+    [ "$R_OVL" = 1 ] || { pending_overlap && R_OVL=1; }
     _rn="$(grep -cF -- "$R_TUID" "$R_TP" 2>/dev/null)" || _rn=0
     [ "${_rn:-0}" -gt 0 ] 2>/dev/null || continue
     R_S2="$(r_scan)" || R_S2=""
     [ -n "$R_S2" ] && R_STATE="$R_S2"
     r_judge
   done
+  pending_clear
+  # The bound that ended an unseen wait, as the stand-down messages print it.
+  if [ "$R_OVL" = 1 ]; then R_BOUND="${R_NET}s safety net"; else R_BOUND="${R_W}s safety net (no other gate call of this session was pending)"; fi
   if [ "$R_V" = clear ]; then rm -f "$OWED" 2>/dev/null || true; exit 0; fi
   # A GRANT WITHDRAWN DURING THE WAIT: the loop refreshed R_ARMED through r_judge, so a remove-grant attachment that landed with the call's own line allows the call unless the lead holds the consult.
   [ "$R_ARMED" = 1 ] || { rm -f "$OWED" 2>/dev/null || true; exit 0; }
@@ -544,11 +579,11 @@ if [ ! -f "$MARKER" ] && [ -f "$OWED" ]; then
     R_EXP=$((R_EXP + 1))
     if [ "$R_EXP" -ge 2 ]; then
       rm -f "$OWED" 2>/dev/null || true
-      echo "ai-dlc-recover-gate: the incoming call's own transcript line did not land within the ${R_NET}s safety net ($R_TP) for the second time in this recovery, so touchpoint R stands down for the rest of it" >&2
+      echo "ai-dlc-recover-gate: the incoming call's own transcript line did not land within the ${R_BOUND} ($R_TP) for the second time in this recovery, so touchpoint R stands down for the rest of it" >&2
       exit 0
     fi
     owed_put "$R_OSID" "$R_DENIES" "$R_DMSG" "$R_EXP"
-    echo "ai-dlc-recover-gate: the incoming call's own transcript line did not land within the ${R_NET}s safety net ($R_TP); its message may still hold the advisor attempt, so touchpoint R is not enforced on this call" >&2
+    echo "ai-dlc-recover-gate: the incoming call's own transcript line did not land within the ${R_BOUND} ($R_TP); its message may still hold the advisor attempt, so touchpoint R is not enforced on this call" >&2
     exit 0
   fi
   # ONE COUNT PER MESSAGE (header: THE RACE). A call of the message already refused is refused at

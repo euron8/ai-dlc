@@ -19,3 +19,6 @@ cli core/hooks/ai-dlc-recover.sh cli-rec-refuse
 cli core/hooks/ai-dlc-recover.sh cli-rec-silent
 cli core/hooks/ai-dlc-recover-gate.sh cli-gate-deny
 cli core/hooks/ai-dlc-recover-gate.sh cli-gate-allow
+# the advisor gate (BL-1336): an owed push whose line is on disk (deny) and the same push after an advisor attempt (silent).
+cli core/hooks/ai-dlc-advisor-gate.sh cli-agate-deny
+cli core/hooks/ai-dlc-advisor-gate.sh cli-agate-allow

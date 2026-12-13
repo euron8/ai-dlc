@@ -49,6 +49,20 @@ agg = collections.defaultdict(lambda: collections.defaultdict(float))
 def add(key, **kv):
     for k, v in kv.items(): agg[key][k] += v
 
+# ROLL_ADVISOR (BL-1265 item 13; also read by extract.py and roll.py): ON, a segment's `adv` advisor-iteration tokens
+# become steps.csv columns adv_<lead|sub>_<family>_<i|w|r|o|n> (input, cache write, cache read, output, iterations).
+# The suffixes are not _in/_cw/_cr/_out/_calls and the prefix is not lead_/sub_, so no existing roll.py sum reads them.
+# 0 (or segs with no `adv`) writes no such column. The advisor family is keyed by version where the price differs:
+# claude-fable-5-2 iterations go to <family> fable52, apart from fable (Fable 5.1); roll.py prices each.
+ADVISOR = os.environ.get("ROLL_ADVISOR") != "0"
+def adv_fam(m):
+    return "fable52" if "fable-5-2" in (m or "").lower() else fam(m)
+def add_adv(key, seat, s):
+    if not ADVISOR: return
+    for m, d in (s.get("adv") or {}).items():
+        f = adv_fam(m)
+        add(key, **{f"adv_{seat}_{f}_{n}": d[i] for i, n in enumerate(("i", "w", "r", "o", "n"))})
+
 for s in segs:
     sp = s["sprint"]
     if sp is None: continue
@@ -61,6 +75,7 @@ for s in segs:
         for m, d in (s.get("tok") or {}).items():
             f = fam(m)
             add(key, **{f"lead_{f}_in": d[0], f"lead_{f}_cw": d[1], f"lead_{f}_cr": d[2], f"lead_{f}_out": d[3], f"lead_{f}_calls": d[4], f"lead_{f}_cw5m": d[5] if len(d) > 5 else 0, f"lead_{f}_cw1h": d[6] if len(d) > 6 else 0})
+        add_adv(key, "lead", s)
     else:
         key = (sp, bucket.get(s["sess"], "?"), sub_step.get(s["unit"], "unjoined"))
         add(key, sub_active_h=s["active"] / 3600, sub_tool_kb=s["tool_bytes"] / 1024, sub_hook_kb=s["hook_bytes"] / 1024,
@@ -68,6 +83,7 @@ for s in segs:
         for m, d in (s.get("tok") or {}).items():
             f = fam(m)
             add(key, **{f"sub_{f}_in": d[0], f"sub_{f}_cw": d[1], f"sub_{f}_cr": d[2], f"sub_{f}_out": d[3], f"sub_{f}_calls": d[4], f"sub_{f}_cw5m": d[5] if len(d) > 5 else 0, f"sub_{f}_cw1h": d[6] if len(d) > 6 else 0})
+        add_adv(key, "sub", s)
 
 # Per-role subagent rollup, keyed by sprint/step/role/model.
 role = collections.defaultdict(lambda: collections.defaultdict(float))

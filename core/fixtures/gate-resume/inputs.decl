@@ -34,6 +34,7 @@ core/hooks/ai-dlc-dispatch-guard.sh
 core/hooks/ai-dlc-driver-signal.sh
 core/hooks/ai-dlc-escalation-delivery.sh
 core/hooks/ai-dlc-foreground-budget.sh
+core/hooks/ai-dlc-gate-pending.sh
 core/hooks/ai-dlc-gate-remediation-guard.sh
 core/hooks/ai-dlc-inflight-row.sh
 core/hooks/ai-dlc-pause.sh

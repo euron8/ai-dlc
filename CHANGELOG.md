@@ -19,6 +19,23 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1347.0] - 2026-12-12
+
+### Every agent records what each advisor consult changed (BL-1265)
+
+- After each advisor consult that returns without an error, every agent role now writes one line saying what the consult did: `caught` (it found an error the agent then fixed), `adjusted` (the agent changed its approach with no error found), `confirmed` (it agreed with what the agent was doing) or `ignored` (with the reason). The line goes in the agent's own transcript only, never in a file, a message or a fixed-form reply. The advice itself comes back encrypted, so these lines are the only record of what consults are worth. The first sprint run after this release decides whether agent consults stay or go.
+
+### The efficiency analysis tools count advisor costs and attribute steps correctly (BL-1265)
+
+- These changes are to the analysis scripts in this repository only; nothing they change is installed in a consumer. Each correction except the lead-time edges is on by default and can be turned off with its own switch set to 0, which gives the previous output exactly; the lead-time edges are used when `LEAD_TIME_EDGES` names an extraction's `edges.tsv`.
+- Advisor dollars are counted and printed on their own line per sprint, Fable 5.2 advisor calls at their own list price; sonnet cache reads are priced at the $0.10 per million list price; server-side advisor calls appear in the tool counts; the lead-time script reads the sprint edges of an extraction instead of a stale hand-written list; a pause that ends in a typed bare `/ai-dlc resume` is booked as handoff idle, not operator wait; a per-story row without operator and long agent waits is printed; and a passage read part-way into an earlier or unordered step file no longer moves the step label.
+- A new reader counts the consult-outcome lines per sprint and agent role.
+
+### A gate call that no other gate call of the session overlaps is no longer held for 300 s (BL-1336)
+
+- For a consumer's pipeline lead: a gate call that no other gate call of the session overlaps is no longer held for 300 s; it stands down after 15 s, as the 300 s expiry did. Graph's sprint 326 lead lost about 20 minutes to four such holds. A call whose sibling call is still pending (the message shape BL-630 enforces) keeps the 300 s wait and is still refused when its line lands.
+- New: core/hooks/ai-dlc-gate-pending.sh, a library both gates source (installed with the hooks; nothing to register). The markers live under _bmad-output/.gate-pending/, declared transient, so the consumer's .gitignore block gains that line.
+
 ## [0.1346.0] - 2026-12-12
 
 ### Remediator and tea agents stop loading the skills list, and the implementation step drops lines its merge script already prints (BL-1187 items 8 and 12, PARTIAL)

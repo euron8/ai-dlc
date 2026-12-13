@@ -11,6 +11,10 @@ OUT = sys.argv[1]
 ROOT = os.path.expanduser("~/.claude/projects/-Users-n8-git-graph")
 LEDGER = os.path.expanduser("~/git/graph/_bmad-output/spawn-ledger.jsonl")
 P = {"opus": (4, 8, 0.20, 20), "sonnet": (2, 4, 0.20, 10), "haiku": (0.10, 0.20, 0.01, 0.50), "fable": (10, 20, 0.25, 50)}
+# Columns are (in, cache write, cache read, out), $ per million tokens, matching the token rows [in, cw, cr, out].
+# ROLL_PRICE_FIX (BL-1265 item 14, the switch roll.py reads): ON, sonnet cache reads are $0.10, the list price (claude-api
+# skill model table, cached 2026-11-03); 0 keeps the $0.20 carried before (output byte-for-byte as before).
+if os.environ.get("ROLL_PRICE_FIX") != "0": P["sonnet"] = (2, 4, 0.10, 10)
 T = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 def fam(m):
