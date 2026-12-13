@@ -1,0 +1,22 @@
+#!/bin/bash
+# runvar.sh NAME [VAR=1 ...]: all-off baseline + the named switches ON (or "defaults" = no overrides), chain with the dump extractor.
+set -u
+R=$(cat /private/tmp/claude-501/s/585330788598/scratchpad/reconcile.path)
+name=$1; shift
+V=$R/v_$name; mkdir -p "$V"
+cd /Users/n8/git/ai-dlc-285-efficiency || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+export EXTRACT_WIN_END=2026-12-12T20:00:00Z
+if [ "$name" != "defaults" ]; then
+  export EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0
+  for kv in "$@"; do
+    k=${kv%%=*}; v=${kv#*=}
+    if [ "$v" = unset ]; then unset "$k"; else export "$k=$v"; fi
+  done
+fi
+{
+python3 -I "$R/extract_dump.py" "$V" && python3 -I $A/spawns.py "$V" && python3 -I $A/analyze.py "$V" && python3 -I $B/roll.py "$V" > "$V/roll.txt"
+echo "rc=$?"
+} > "$V/chain.log" 2>&1
+echo "$name done $(grep -c . $V/chain.log)"

@@ -1,0 +1,10 @@
+#!/bin/bash
+D=/private/tmp/claude-501/s/585330788598/scratchpad/tools-advisor.Sc6dLc
+O=/private/tmp/claude-501/s/585330788598/scratchpad/out
+A=/Users/n8/git/ai-dlc-285-efficiency/docs/analysis/pipeline-efficiency-s317-s322/scripts
+export EXTRACT_WIN_END=2026-12-12T20:00:00Z
+python3 -I $A/poles.py $O 324,325,326 > $D/poles.out 2>&1 &
+python3 -I $A/serial_tail.py $O 324 > $D/serial_tail.out 2>&1 &
+python3 -I $A/seats.py $O remediator 324,325,326 > $D/seats-rem.out 2>&1 &
+wait
+echo done > $D/runp.done

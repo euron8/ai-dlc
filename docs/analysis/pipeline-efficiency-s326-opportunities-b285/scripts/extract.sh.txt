@@ -1,0 +1,16 @@
+#!/bin/bash
+set -u
+cd /Users/n8/git/ai-dlc-285-efficiency || exit 2
+B=docs/analysis/pipeline-efficiency-s317-s320/scripts
+A=docs/analysis/pipeline-efficiency-s317-s318/scripts
+S=/private/tmp/claude-501/s/585330788598/scratchpad
+OUT0=$S/out0; OUT=$S/out; rm -rf "$OUT0" "$OUT"; mkdir -p "$OUT0" "$OUT"
+chain() { python3 -I $B/extract.py "$1" && python3 -I $A/spawns.py "$1" && python3 -I $A/analyze.py "$1" && python3 -I $B/roll.py "$1" > "$1/roll.txt"; }
+( export EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0; chain "$OUT0" ) > $S/chain0.log 2>&1; echo "chain0 rc=$?"
+R=docs/analysis/pipeline-efficiency-s323-complete-b261/out
+cmp -s "$OUT0/roll.txt" "$R/roll.monotone-clock.txt"; echo "cmp monotone (want 0): $?"
+cmp -s "$OUT0/roll.txt" "$R/roll.default-clock.txt"; echo "cmp default (want 1): $?"
+( export EXTRACT_WIN_END=2026-12-12T20:00:00Z; chain "$OUT" ) > $S/chain.log 2>&1; echo "chain rc=$?"
+( export EXTRACT_WIN_END=2026-12-12T20:00:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0; mkdir -p $S/outoff; chain $S/outoff ) > $S/chainoff.log 2>&1; echo "chainoff rc=$?"
+cmp -s "$OUT/roll.txt" "$S/outoff/roll.txt"; echo "cmp new defaults vs all-off (want 1): $?"
+cat "$OUT/edges.tsv" 2>/dev/null | tail -6

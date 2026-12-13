@@ -138,6 +138,53 @@ trap 'rm -rf "$WORK"' EXIT
 
 # shellcheck source=/dev/null
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$DIR/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+
+# THE ENGINE COPY. Parts 2-5 start or load the retro programs from copies at $T5 = $WORK/eng/core/scripts, a
+# directory with no root marker above it that ends in the subjects' own repo path, so the path rows see a start, and
+# retro-close.sh's siblings (part 5's finish) resolve beside the copy, never in this tree. retro-close.sh is LOADABLE
+# (rc_main): parts 3, 4 and 5 ask it in process through one inproc_load of the copy here, and keep one CLI start per
+# distinct exit as a cli cell compared byte for byte (stdout, stderr, exit) with its in-process twin. retro-open.sh
+# is not wrapped: part 2 starts its copy, one e2e cell per start (cells.decl).
+T5="$WORK/eng/core/scripts"; mkdir -p "$T5" || { echo "FIXTURE ERROR: mkdir $T5 failed" >&2; exit 2; }
+for _s in retro-open.sh retro-close.sh snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budget.sh validate-snapshot-conservation.sh validate-held-stories.sh; do
+  [ ! -f "$TOOLS/$_s" ] || cp "$TOOLS/$_s" "$T5/$_s" || { echo "FIXTURE ERROR: could not copy $_s to the engine copy" >&2; exit 2; }
+done
+# THE PRE-WRAP GATE. A consumer whose installed retro-close.sh predates the in-process wrap carries neither half
+# (`rc_main() {`, the column-0 source guard) and SKIPs; exactly one half is a respelled subject this fixture cannot
+# drive, and FAILs. An absent retro-close.sh (/dev/null) is the PENDING path below, never this gate.
+rc_halves() { # rc_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF 'rc_main() {' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+if [ "$RETRO_CLOSE" != /dev/null ]; then
+  _rh="$(rc_halves "$RETRO_CLOSE")" || exit 2
+  case "$_rh" in
+    11) : ;;
+    00) echo "SKIP: retro-branch-behind-main: $RETRO_CLOSE predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+    *) bad "$RETRO_CLOSE carries one half of the in-process wrap (rc_main line, column-0 source guard: $_rh) -- a respelled subject this fixture cannot drive"
+       report_end retro-branch-behind-main ;;
+  esac
+  inproc_load "$T5/retro-close.sh" || { echo "FIXTURE ERROR: inproc_load of the engine copy $T5/retro-close.sh failed" >&2; exit 2; }
+fi
+# twin_cmp <cli prefix> <in-process prefix> -> `same` when <p>.o, <p>.e and <p>.rc are byte-identical on both sides and
+# the in-process side printed something; else what differs.
+twin_cmp() {
+  local k r=""
+  for k in o e rc; do cmp -s "$1.$k" "$2.$k" || r="$r ${k}differs"; done
+  [ -s "$2.o" ] || [ -s "$2.e" ] || r="$r empty"
+  [ -n "$r" ] || r=same
+  printf '%s' "${r# }"
+}
 
 echo "retro-branch-behind-main:"
 echo "MODE: PUSH"
@@ -542,7 +589,8 @@ fi
 echo
 echo "retro-branch-behind-main: part 2 — retro.md Step 1 carry (subject $RETRO)"
 
-extract_block() { # <ignored> -> retro-open.sh behind its two placeholders (the argument is retro.md, kept for the callers)
+extract_block() { # <ignored> -> retro-open.sh's text behind its two placeholders, read by the shape checks only and never
+  # started (the argument is retro.md, kept for the callers); part 2 starts the engine copy $T5/retro-open.sh (run_block)
   [ "$RETRO_OPEN" = /dev/null ] && return 0
   printf "set -- '<sprint-branch>' '<N>'\n"; cat "$RETRO_OPEN"
 }
@@ -870,10 +918,11 @@ if [ "$(_t carry "$SB~2")" != "$(_sq carry)" ] \
 fi
 fi
 
-# run_block <block-file> <world> -> token
+# run_block <tag> <world> [<sprint argument>] -> token: the engine copy $T5/retro-open.sh started on a copy of <world>
+# with <sprint argument> (default $SB) and 900, tagged FXCELL=p2-<tag>-<world> (a cells.decl e2e row)
 run_block() {
-  local b="$1" w="$2" d out line cr n ld ev pk br gs gh nl pth hs
-  d="$P2/run-$(basename "$b" .sh)-$w"
+  local tag="$1" w="$2" sa="${3:-$SB}" d out line cr n ld ev pk br gs gh nl pth hs
+  d="$P2/run-$tag-$w"
   cp -R "$P2/$w/clone" "$d" || { echo "FIXTURE ERROR: could not copy world $w" >&2; exit 2; }
   # Every run has a gh on PATH that is the stub, or a PATH with no gh at all: never the real one.
   if [ -f "$P2/$w.nogh" ]; then
@@ -883,7 +932,7 @@ run_block() {
       || { echo "FIXTURE ERROR: could not place the gh stub for world $w" >&2; exit 2; }
     pth="$d.gh:$PATH"
   fi
-  out="$( cd "$d" && PATH="$pth" "$BASH" "$b" 2>&1 )"
+  out="$( cd "$d" && PATH="$pth" FXCELL="p2-$tag-$w" "$BASH" "$T5/retro-open.sh" "$sa" 900 2>&1 )"
   printf '%s' "$?" > "$d.rc"
   printf '%s\n' "$out" > "$d.out"
   line="$(grep -m1 '^CARRY: ' <<<"$out")"
@@ -934,13 +983,10 @@ run_block() {
 }
 # battery2 <retro.md copy> <tag> [worlds] -> one token per world driven
 battery2() {
-  local f="$1" tag="$2" worlds="${3:-$W2ACT}" b t="" w
-  b="$P2/$tag.sh"
-  extract_block "$f" | sed -e "s@<sprint-branch>@$SB@g" -e 's@<N>@900@g' > "$b"
-  bash -n "$b" 2>/dev/null || { printf 'PARSE-ERROR'; return; }
+  local tag="$2" worlds="${3:-$W2ACT}" t="" w
   for w in $WORLDS2; do
     case " $worlds " in *" $w "*) ;; *) continue ;; esac
-    t="$t $w:$(run_block "$b" "$w")"
+    t="$t $w:$(run_block "$tag" "$w")"
   done
   printf '%s' "${t# }"
 }
@@ -1037,7 +1083,7 @@ if [ -n "$(git -C "$P2/dw-staged/clone" diff --name-only HEAD)" ] || [ "$(git -C
   exit 2
 fi
 _dw() { # <world> -> "<rc> <token>"; the run's output is $P2/run-ship-<world>.out
-  local t; t="$(run_block "$P2/ship.sh" "$1")"; printf '%s %s' "$(cat "$P2/run-ship-$1.rc")" "$t"
+  local t; t="$(run_block ship "$1")"; printf '%s %s' "$(cat "$P2/run-ship-$1.rc")" "$t"
 }
 _hd() { git -C "$P2/run-ship-$1" symbolic-ref -q --short HEAD || echo detached; }
 _rref() { git -C "$P2/run-ship-$1" rev-parse -q --verify refs/heads/ai-dlc/retro/sprint-900 || echo none; }
@@ -1087,14 +1133,13 @@ fi
 # dw-det: HEAD detached at the sprint tip and the sprint argument given as that sha.
 _dclone dw-det; git -C "$P2/dw-det/clone" checkout -q --detach; printf 'DIRT-DET\n' >> "$P2/dw-det/clone/$GL"
 _dt="$(git -C "$P2/dw-det/clone" rev-parse HEAD)"; _drefs dw-det
-sed "1s@'$SB'@'$_dt'@" "$P2/ship.sh" > "$P2/det.sh"
-if [ "$(sed -n 1p "$P2/det.sh")" != "set -- '$_dt' '900'" ] || [ "$_dt" != "$(cat "$P2/dw-det.T")" ] \
+if [ -z "$_dt" ] || [ "$_dt" != "$(cat "$P2/dw-det.T")" ] \
    || git -C "$P2/dw-det/clone" symbolic-ref -q HEAD >/dev/null || [ "$(git -C "$P2/dw-det/clone" diff --name-only HEAD)" != "$GL" ] \
    || [ -z "$(git -C "$P2/dw-det/clone" diff --name-only HEAD origin/main -- "$GL")" ]; then
   echo "FIXTURE ERROR: the dw-det world does not hold the relations its arm is written against." >&2
   exit 2
 fi
-_dk="$(run_block "$P2/det.sh" dw-det)"; _d="$P2/run-det-dw-det"; _o="$_d.out"; _v="$(cat "$_d.rc") $_dk"
+_dk="$(run_block det dw-det "$_dt")"; _d="$P2/run-det-dw-det"; _o="$_d.out"; _v="$(cat "$_d.rc") $_dk"
 _hn="$(git -C "$_d" for-each-ref --format='%(refname) %(objectname)' refs/heads)"
 _nb="$(git -C "$_d" log --all --reflog --grep=bookkeeping --format=%H | grep -c .)" || _nb=0
 if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $GL" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 1 ] \
@@ -1134,7 +1179,7 @@ fi
 # checkout. The fenced block that opens with `# retro 7a-post step 1: land on the merged trunk`
 # fetches, checks out main and fast-forwards it, and then asserts HEAD is the BRANCH main; it
 # prints `LAND: main at origin/main` or a `LAND: HARD_BLOCK` naming the worktree holding main.
-# The block is extracted from the resolved retro.md (either layout) and run in a clone of a
+# retro-close.sh's `land` is asked in process of the loaded engine copy (rc_main), cwd and root a clone of a
 # `file://` remote whose main gained the merged retro commit AFTER the clone was taken.
 #
 # FOUR WORLDS:
@@ -1158,7 +1203,7 @@ fi
 echo
 echo "retro-branch-behind-main: part 3 — retro.md 7a-post step 1 land (subject $RETRO)"
 
-extract_land() { # <retro.md> -> the 7a-post step 1 block, fences excluded
+extract_land() { # <ignored> -> retro-close.sh's text behind `set -- land`, read by the shape checks only and never started
   [ "$RETRO_CLOSE" = /dev/null ] && return 0
   printf 'set -- land\n'; cat "$RETRO_CLOSE"
 }
@@ -1232,10 +1277,10 @@ if [ "$(git -C "$P3/land-ok/clone" symbolic-ref -q --short HEAD)" != "$RB" ] \
   exit 2
 fi
 
-# run_land <block-file> <world> -> token
+# run_land <tag> <world> -> token: `land` asked in process of the loaded engine copy, cwd and root the world's clone
 run_land() {
-  local b="$1" w="$2" d out line ld hd at wt nl p rc
-  d="$P3/run-$(basename "$b" .sh)-$w"
+  local tag="$1" w="$2" d out line ld hd at wt nl p rc
+  d="$P3/run-$tag-$w"
   cp -R "$P3/$w" "$d" || { echo "FIXTURE ERROR: could not copy world $w" >&2; exit 2; }
   # cp -R leaves the linked worktree's admin files naming the ORIGINAL paths; re-link the copy.
   if [ -d "$d/holder" ]; then
@@ -1243,7 +1288,8 @@ run_land() {
       && [ "$(git -C "$d/holder" rev-parse --git-common-dir 2>/dev/null)" = "$(cd "$d/clone/.git" && pwd -P)" ] \
       || { echo "FIXTURE ERROR: could not re-link the copied worktree of world $w" >&2; exit 2; }
   fi
-  out="$( cd "$d/clone" && PATH="$FARM" "$BASH" "$b" 2>&1 )"; rc=$?
+  ( cd "$d/clone" && AI_DLC_PROJECT_ROOT="$d/clone" PATH="$FARM" inproc_run "$T5/retro-close.sh" rc_main land ) > "$d.o" 2> "$d.e"; rc=$?
+  out="$(cat "$d.o" "$d.e")"
   [ "$rc" = 0 ] || rc=nz
   printf '%s\n' "$out" > "$d.out"
   line="$(grep -m1 '^LAND: ' <<<"$out")"
@@ -1271,13 +1317,10 @@ run_land() {
 }
 # battery3 <retro.md copy> <tag> [worlds] -> one token per world driven
 battery3() {
-  local f="$1" tag="$2" worlds="${3:-$WORLDS3}" b t="" w
-  b="$P3/$tag.sh"
-  extract_land "$f" > "$b"
-  bash -n "$b" 2>/dev/null || { printf 'PARSE-ERROR'; return; }
+  local tag="$2" worlds="${3:-$WORLDS3}" t="" w
   for w in $WORLDS3; do
     case " $worlds " in *" $w "*) ;; *) continue ;; esac
-    t="$t $w:$(run_land "$b" "$w")"
+    t="$t $w:$(run_land "$tag" "$w")"
   done
   printf '%s' "${t# }"
 }
@@ -1295,9 +1338,9 @@ fi
 # PART 4 — retro.md 7a's MERGE. `gh pr merge` exits non-zero after a remote-successful squash
 # whenever its LOCAL cleanup fails, so the block decides from the PR's state on GitHub: on a
 # non-zero merge exit it asks `gh pr view <n> --json state --jq .state` and only an exact MERGED
-# counts. The block is extracted by its comment anchor, `<pr-number>` substituted with 42, and run
-# with the same gh stub (the `pr merge` and `pr view` shapes) in an empty directory: the block
-# runs no git. The view bytes are the real producer's: `MERGED` and a newline (7 bytes, captured
+# counts. retro-close.sh's `merge 42` is asked in process of the loaded engine copy (rc_main), with the
+# same gh stub (the `pr merge` and `pr view` shapes) in an empty directory: it runs no git; one CLI start
+# of the copy on merge-open is the exit-1 cli twin. The view bytes are the real producer's: `MERGED` and a newline (7 bytes, captured
 # read-only); a failing view prints 0 bytes to stdout and its error to stderr, at exit 1.
 #
 # SIX WORLDS (the state is ALWAYS read, whatever gh pr merge exits):
@@ -1316,7 +1359,7 @@ fi
 # ============================================================================
 echo
 echo "retro-branch-behind-main: part 4 — retro.md 7a merge (subject $RETRO)"
-extract_merge() { # <retro.md> -> the 7a block, fences excluded
+extract_merge() { # <ignored> -> retro-close.sh's text behind `set -- merge '<pr-number>'`, read by the shape checks only, never started
   [ "$RETRO_CLOSE" = /dev/null ] && return 0
   printf "set -- merge '<pr-number>'\n"; cat "$RETRO_CLOSE"
 }
@@ -1358,12 +1401,14 @@ for w in $WORLDS4; do
   esac
 done
 
-run_merge() { # <block-file> <world> -> token
-  local b="$1" w="$2" d out line mg nl cl rc
-  d="$P4/run-$(basename "$b" .sh)-$w"
+run_merge() { # <tag> <world> -> token: `merge 42` asked in process of the loaded engine copy in an empty directory
+  local tag="$1" w="$2" d out line mg nl cl rc
+  d="$P4/run-$tag-$w"
   cp -R "$P4/$w" "$d" && write_gh_stub "$d" || { echo "FIXTURE ERROR: could not copy world $w" >&2; exit 2; }
   mkdir "$d/cwd"
-  out="$( cd "$d/cwd" && AI_DLC_PROJECT_ROOT="$d/cwd" PATH="$d:$PATH" "$BASH" "$b" 2>&1 )"; rc=$?
+  ( cd "$d/cwd" && AI_DLC_PROJECT_ROOT="$d/cwd" PATH="$d:$PATH" inproc_run "$T5/retro-close.sh" rc_main merge 42 ) > "$d.o" 2> "$d.e"; rc=$?
+  printf '%s' "$rc" > "$d.rc"
+  out="$(cat "$d.o" "$d.e")"
   [ "$rc" = 0 ] || rc=nz
   printf '%s\n' "$out" > "$d.out"
   line="$(grep -m1 '^MERGE: ' <<<"$out")"
@@ -1382,23 +1427,27 @@ run_merge() { # <block-file> <world> -> token
   printf '%s/%s/%s' "$mg" "$cl" "$rc"
 }
 battery4() {
-  local f="$1" tag="$2" worlds="${3:-$WORLDS4}" b t="" w
-  b="$P4/$tag.sh"
-  extract_merge "$f" | sed -e 's@<pr-number>@42@g' > "$b"
-  bash -n "$b" 2>/dev/null || { printf 'PARSE-ERROR'; return; }
+  local tag="$2" worlds="${3:-$WORLDS4}" t="" w
   for w in $WORLDS4; do
     case " $worlds " in *" $w "*) ;; *) continue ;; esac
-    t="$t $w:$(run_merge "$b" "$w")"
+    t="$t $w:$(run_merge "$tag" "$w")"
   done
   printf '%s' "${t# }"
 }
 
 EXPECTED4="merge-ok:merged/mv/0 merge-exit0-open:HB[OPEN]/mv/nz merge-cleanup-failed:merged-cleanup/mv/0 merge-open:HB[OPEN]/mv/nz merge-view-fails:HB[state-unreadable]/mv/nz merge-view-lowercase:HB[merged]/mv/nz"
 GOT4="$(battery4 "$RETRO" ship)"
-if [ "$GOT4" = "$EXPECTED4" ]; then
+# cli cell p4-merge-open-cli: exit 1 (a refusal) started from the engine copy on its own copy of merge-open, byte
+# for byte against the in-process run-ship-merge-open (the output names no path).
+_c4="$P4/run-cli-merge-open"
+cp -R "$P4/merge-open" "$_c4" && write_gh_stub "$_c4" && mkdir "$_c4/cwd" || { echo "FIXTURE ERROR: could not copy world merge-open" >&2; exit 2; }
+( cd "$_c4/cwd" && AI_DLC_PROJECT_ROOT="$_c4/cwd" PATH="$_c4:$PATH" FXCELL=p4-merge-open-cli "$BASH" "$T5/retro-close.sh" merge 42 ) > "$_c4.o" 2> "$_c4.e"
+printf '%s' "$?" > "$_c4.rc"
+_t4="$(twin_cmp "$_c4" "$P4/run-ship-merge-open")"
+if [ "$GOT4" = "$EXPECTED4" ] && [ "$_t4" = same ]; then
   ok "part 4, ${NW4} worlds: a merge that exits 0 is merged without asking for the state; a merge that exits 1 is merged only when gh pr view prints exactly MERGED, and an OPEN, an unreadable and a lower-case state are each a HARD_BLOCK naming what was read"
 else
-  bad "part 4 battery: expected [$EXPECTED4], got [$GOT4]"
+  bad "part 4 battery: expected [$EXPECTED4], got [$GOT4]; cli twin p4-merge-open-cli: $_t4"
 fi
 
 fi
@@ -1406,7 +1455,7 @@ fi
 # ============================================================================
 # BL-997's RECEIPT. Both landing blocks refuse before the checkout when a file sits on disk at a
 # path the trunk would write, so an operator's IGNORED file at a path origin/main force-adds keeps
-# its bytes. It builds its own five worlds from the resolved retro.md: the ignored e.log, é.log and
+# its bytes. It builds its own five worlds and runs retro-open.sh and retro-close.sh from its own engine copy: the ignored e.log, é.log and
 # sub/x.log at Step 1 and at the LAND block, each with a clean twin, and an untracked, non-ignored
 # control. Its subject is the on-disk check: ABSENT when retro.md carries no `ON-DISK ` token, and
 # then PENDING (RED in the distribution), like every subject above.
@@ -1462,8 +1511,9 @@ fi
 # verdict). Each world is a clone of a bare origin whose pre-push hook is a STUB at a relative
 # core.hooksPath: it appends the producer's line `<epoch> <KIND> <HEAD sha>` to
 # `<git common dir>/ai-dlc-prepush-refusals` (or writes nothing), prints its own marker and NO
-# verdict line, and exits with the producer's code for that kind. retro-close.sh runs as a copy at
-# $P5/eng/core/scripts/retro-close.sh, one FXCELL cell per start (cells.decl)
+# verdict line, and exits with the producer's code for that kind. retro-close.sh is asked IN PROCESS of the
+# loaded engine copy $T5/retro-close.sh (rc_main), one CLI start of that copy per distinct exit as a cli cell
+# (cells.decl) compared byte for byte with its in-process twin on the same world at the same path
 # (`blocked` after `git push -u origin HEAD`; `finish` driving its own push) with the parser copied
 # into the world's .claude/hooks/ and AI_DLC_PROJECT_ROOT naming the world, so the pause flag the
 # Stop guard reads is <world>/_bmad-output/pipeline-paused.flag.
@@ -1496,11 +1546,7 @@ if [ $((_pd + _rp)) -eq 0 ] || [ -z "$PARSER" ] || [ "$_sib_ok" = 0 ]; then
     "the worlds blk ref memo green noline nofile noparser fin arc arcbad are not asserted" 9
 else
 echo "  resolved parser: $PARSER"
-P5="$WORK/p5"; T5="$P5/eng/core/scripts"; mkdir -p "$T5"
-cp "$RETRO_CLOSE" "$T5/retro-close.sh" || { echo "FIXTURE ERROR: part 5 could not copy retro-close.sh" >&2; exit 2; }
-for _s in snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budget.sh validate-snapshot-conservation.sh validate-held-stories.sh; do
-  cp "$TOOLS/$_s" "$T5/$_s" || { echo "FIXTURE ERROR: part 5 could not copy $_s" >&2; exit 2; }
-done
+P5="$WORK/p5"; mkdir -p "$P5"
 FARM5="$P5/farm"; mkdir -p "$FARM5"
 for t in bash git awk grep sed cat dirname basename head tail tr cut sort wc mkdir rmdir touch rm mv cp jq date mktemp cksum; do
   _tp="$(command -v "$t")" || { echo "FIXTURE ERROR: declared tool $t is not on PATH" >&2; exit 2; }
@@ -1556,40 +1602,53 @@ push5() {
   [ "$r" = 0 ] && r=0 || r=nz
   printf 'push[%s%s%s%s]' "$m" "$f" "$v" "$r"
 }
-# run5 <cell id> <world> <args...>: the copy of retro-close.sh at $P5/eng/core/scripts (a dir holding no
-# root marker, beside its sibling copies), root = the world, tagged FXCELL=<cell id> (a cells.decl cli row);
-# output to <world>.out -> rc
+# run5 <world> <args...>: rc_main asked in process of the loaded engine copy ($T5, a dir holding no root marker,
+# beside its sibling copies), root = the world; stdout to <world>.o, stderr to <world>.e, the exit to <world>.rc,
+# both streams to <world>.out -> rc
 run5() {
+  local w="$1" r; shift
+  ( cd "$P5" && AI_DLC_PROJECT_ROOT="$P5/$w/clone" PATH="$FARM5" inproc_run "$T5/retro-close.sh" rc_main "$@" ) > "$P5/$w.o" 2> "$P5/$w.e"; r=$?
+  printf '%s' "$r" > "$P5/$w.rc"; cat "$P5/$w.o" "$P5/$w.e" > "$P5/$w.out"
+  return "$r"
+}
+# cli5 <cell id> <world> <args...>: the cli twin, run BEFORE run5 on the same state: the engine copy STARTED, tagged
+# FXCELL=<cell id> (a cells.decl cli row), on a snapshot of <world> at <world>'s own path (its output names that
+# path), streams to <world>.cli.{o,e,rc}; the started world is then set aside and the snapshot put back for run5.
+cli5() {
   local id="$1" w="$2"; shift 2
-  ( cd "$P5" && AI_DLC_PROJECT_ROOT="$P5/$w/clone" PATH="$FARM5" FXCELL="$id" bash "$T5/retro-close.sh" "$@" ) > "$P5/$w.out" 2>&1
+  cp -R "$P5/$w" "$P5/$w.pre" || { echo "FIXTURE ERROR: part 5 could not snapshot world $w" >&2; exit 2; }
+  ( cd "$P5" && AI_DLC_PROJECT_ROOT="$P5/$w/clone" PATH="$FARM5" FXCELL="$id" "$BASH" "$T5/retro-close.sh" "$@" ) > "$P5/$w.cli.o" 2> "$P5/$w.cli.e"
+  printf '%s' "$?" > "$P5/$w.cli.rc"
+  mv "$P5/$w" "$P5/$w.started" && mv "$P5/$w.pre" "$P5/$w" || { echo "FIXTURE ERROR: part 5 could not restore world $w" >&2; exit 2; }
 }
 flag5() { [ -f "$P5/$1/clone/_bmad-output/pipeline-paused.flag" ] && printf y || printf n; }
 PUSHOK='push[110nz]'
 
 # (a) BLOCKED
-_pa="$(push5 blk)"; run5 p5-blk blk blocked; _ra=$?
-if [ "$_pa" = "$PUSHOK" ] && [ "$_ra" = 0 ] && [ "$(flag5 blk)" = y ] \
+_pa="$(push5 blk)"; cli5 p5-blk-cli blk blocked; run5 blk blocked; _ra=$?; _ta="$(twin_cmp "$P5/blk.cli" "$P5/blk")"
+if [ "$_pa" = "$PUSHOK" ] && [ "$_ra" = 0 ] && [ "$(flag5 blk)" = y ] && [ "$_ta" = same ] \
    && grep -q "^PUSH: HARD_BLOCK push refused by the pre-push hook (its record's newest line for HEAD reads BLOCKED); pause flag set at $P5/blk/clone/_bmad-output/pipeline-paused.flag" "$P5/blk.out" \
    && grep -q '^REPORT to the operator in ONE line' "$P5/blk.out"; then
   ok "part 5 (a): a BLOCKED line for HEAD, behind a push whose output carries no verdict line, pauses: blocked exits 0, the pause flag is set at the root the Stop guard reads, and the decided line names BLOCKED"
 else
-  bad "part 5 (a) BLOCKED: push $_pa (want $PUSHOK), rc $_ra, flag $(flag5 blk): $(head -c 600 "$P5/blk.out" | tr '\n' ' ')"
+  bad "part 5 (a) BLOCKED: push $_pa (want $PUSHOK), rc $_ra, flag $(flag5 blk), cli twin $_ta: $(head -c 600 "$P5/blk.out" | tr '\n' ' ')"
 fi
 
 # (c) then (b): one REFUSED -> REPUSH and nothing paused; the re-push REFUSED again -> pause.
-_pc="$(push5 ref)"; run5 p5-ref-once ref blocked; _rc=$?; cp "$P5/ref.out" "$P5/ref.1.out"; _fc="$(flag5 ref)"
+_pc="$(push5 ref)"; cli5 p5-ref-once-cli ref blocked; run5 ref blocked; _rc=$?; cp "$P5/ref.out" "$P5/ref.1.out"; _fc="$(flag5 ref)"
+_tc="$(twin_cmp "$P5/ref.cli" "$P5/ref")"
 _seen="$(cat "$P5/ref/clone/.git/ai-dlc-retro-repush" 2>/dev/null)"; _last="$(tail -1 "$P5/ref/clone/.git/ai-dlc-prepush-refusals" 2>/dev/null)"
-if [ "$_pc" = "$PUSHOK" ] && [ "$_rc" = 4 ] && [ "$_fc" = n ] && grep -q '^PUSH: REPUSH the pre-push hook refused HEAD once' "$P5/ref.1.out" \
+if [ "$_pc" = "$PUSHOK" ] && [ "$_rc" = 4 ] && [ "$_fc" = n ] && [ "$_tc" = same ] && grep -q '^PUSH: REPUSH the pre-push hook refused HEAD once' "$P5/ref.1.out" \
    && ! grep -q 'HARD_BLOCK' "$P5/ref.1.out" && [ -n "$_last" ] && [ "$_seen" = "$_last" ]; then
   ok "part 5 (c): one REFUSED line for HEAD answers REPUSH, exit 4, with no HARD_BLOCK and no pause flag, and the answered line is recorded for the next decision"
 else
-  bad "part 5 (c) REFUSED once: push $_pc, rc $_rc, flag $_fc, repush record [$_seen] vs newest [$_last]: $(head -c 600 "$P5/ref.1.out" | tr '\n' ' ')"
+  bad "part 5 (c) REFUSED once: push $_pc, rc $_rc, flag $_fc, cli twin $_tc, repush record [$_seen] vs newest [$_last]: $(head -c 600 "$P5/ref.1.out" | tr '\n' ' ')"
 fi
 # (c2) the REPUSH answered, then the re-push cannot reach its remote: git never runs the hook, so the
 # record's newest line is still the one REPUSH answered. A copy of `ref` at that state, origin unreachable.
 cp -R "$P5/ref" "$P5/memo" && git -C "$P5/memo/clone" remote set-url origin "file://$P5/none.git" \
   || { echo "FIXTURE ERROR: part 5 world memo failed" >&2; exit 2; }
-_pm="$(push5 memo)"; run5 p5-memo memo blocked; _rm=$?
+_pm="$(push5 memo)"; run5 memo blocked; _rm=$?
 _nm="$(grep -c . "$P5/memo/clone/.git/ai-dlc-prepush-refusals")" || _nm=0
 case "$_pm" in push\[0?0nz\]) _pmk=y ;; *) _pmk=n ;; esac
 if [ "$_pmk" = y ] && [ "$_nm" = 1 ] && [ "$_rm" = 6 ] && [ "$(flag5 memo)" = y ] \
@@ -1598,7 +1657,7 @@ if [ "$_pmk" = y ] && [ "$_nm" = 1 ] && [ "$_rm" = 6 ] && [ "$(flag5 memo)" = y 
 else
   bad "part 5 (c2) repush memo: push $_pm (want the stub not run), $_nm record line(s), rc $_rm, flag $(flag5 memo): $(head -c 600 "$P5/memo.out" | tr '\n' ' ')"
 fi
-_pb="$(push5 ref)"; run5 p5-ref-twice ref blocked; _rb=$?
+_pb="$(push5 ref)"; run5 ref blocked; _rb=$?
 _nref="$(grep -c " REFUSED $(git -C "$P5/ref/clone" rev-parse HEAD)\$" "$P5/ref/clone/.git/ai-dlc-prepush-refusals")" || _nref=0
 if [ "$_pb" = "$PUSHOK" ] && [ "$_rb" = 0 ] && [ "$(flag5 ref)" = y ] && [ "$_nref" = 2 ] \
    && grep -q "^PUSH: HARD_BLOCK push refused by the pre-push hook (its record's newest two lines for HEAD read REFUSED)" "$P5/ref.out"; then
@@ -1610,7 +1669,9 @@ fi
 # (d) no verdict: GREEN with the remote rejecting, a record with no line for HEAD, no record file.
 _d=""
 for w in green noline nofile; do
-  _p="$(push5 "$w")"; run5 "p5-$w" "$w" blocked; _r=$?
+  _p="$(push5 "$w")"; _tw=same
+  if [ "$w" = nofile ]; then cli5 p5-nofile-cli nofile blocked; run5 nofile blocked; _r=$?; _tw="$(twin_cmp "$P5/nofile.cli" "$P5/nofile")"
+  else run5 "$w" blocked; _r=$?; fi
   _rec="$(cd "$P5/$w/clone/.git" && pwd -P)/ai-dlc-prepush-refusals"
   case "$w" in
     green)  _want="the newest line for HEAD in $_rec is GREEN" ;;
@@ -1619,9 +1680,9 @@ for w in green noline nofile; do
   esac
   _l="$(grep '^PUSH: ' "$P5/$w.out")"
   case "$_l" in "PUSH: HARD_BLOCK push failed and the pre-push hook recorded no refusal ($_want"*) _t=y ;; *) _t=n ;; esac
-  _d="$_d $w:$_p/$_r/$(flag5 "$w")/$_t"
+  _d="$_d $w:$_p/$_r/$(flag5 "$w")/$_t/$_tw"
 done
-_D="green:$PUSHOK/6/y/y noline:$PUSHOK/6/y/y nofile:$PUSHOK/6/y/y"
+_D="green:$PUSHOK/6/y/y/same noline:$PUSHOK/6/y/y/same nofile:$PUSHOK/6/y/y/same"
 if [ "${_d# }" = "$_D" ]; then
   ok "part 5 (d): GREEN behind a remote rejection, a record holding no line for HEAD, and no record file each pause with exit 6, each decided line naming its own cause"
 else
@@ -1629,7 +1690,7 @@ else
 fi
 
 # (e) the parser absent: the BLOCKED line is not read, and the run still pauses as no-verdict.
-_pe="$(push5 noparser)"; run5 p5-noparser noparser blocked; _re=$?
+_pe="$(push5 noparser)"; run5 noparser blocked; _re=$?
 if [ "$_pe" = "$PUSHOK" ] && [ "$_re" = 6 ] && [ "$(flag5 noparser)" = y ] \
    && grep -q '^PUSH: HARD_BLOCK push failed and the pre-push hook recorded no refusal (no verdict recorded for HEAD: the refusal-record parser ai-dlc-prepush-refusal.sh is missing' "$P5/noparser.out"; then
   ok "part 5 (e): with the parser not installed the record is unread, and blocked pauses with exit 6 naming the missing parser"
@@ -1639,8 +1700,8 @@ fi
 
 # (f) finish end to end: its own push REFUSED -> REPUSH, nothing paused; the re-run commits nothing,
 # pushes the same HEAD, and the second REFUSED on that sha pauses with exit 5.
-run5 p5-fin-first fin finish 7 42; _rf1=$?; cp "$P5/fin.out" "$P5/fin.1.out"; _ff1="$(flag5 fin)"; _hf1="$(git -C "$P5/fin/clone" rev-parse HEAD)"
-run5 p5-fin-rerun fin finish 7 42; _rf2=$?; _hf2="$(git -C "$P5/fin/clone" rev-parse HEAD)"
+run5 fin finish 7 42; _rf1=$?; cp "$P5/fin.out" "$P5/fin.1.out"; _ff1="$(flag5 fin)"; _hf1="$(git -C "$P5/fin/clone" rev-parse HEAD)"
+cli5 p5-fin-rerun-cli fin finish 7 42; run5 fin finish 7 42; _rf2=$?; _tf2="$(twin_cmp "$P5/fin.cli" "$P5/fin")"; _hf2="$(git -C "$P5/fin/clone" rev-parse HEAD)"
 _nf="$(grep -c " REFUSED $_hf2\$" "$P5/fin/clone/.git/ai-dlc-prepush-refusals")" || _nf=0
 _vf="$(cat "$P5/fin.1.out" "$P5/fin.out" | grep -cE 'pre-push: (GREEN|BLOCKED|REFUSED|PASS)')" || _vf=0
 _mf="$(cat "$P5/fin.1.out" "$P5/fin.out" | grep -c 'stub-prepush: ran')" || _mf=0
@@ -1648,12 +1709,12 @@ _kf="$(git -C "$P5/fin/clone" show HEAD:_bmad-output/pipeline-snapshot.md 2>/dev
 _tf="$(git -C "$P5/fin/clone" show HEAD:_bmad-output/pipeline-snapshot.md 2>/dev/null | grep -c '^- last_completed_step_file: retro.md (sprint 7 closed')" || _tf=0
 if [ "$_rf1" = 4 ] && [ "$_ff1" = n ] && grep -q '^FINISH: terminal snapshot committed$' "$P5/fin.1.out" \
    && grep -q '^FINISH: REPUSH the pre-push hook refused HEAD once' "$P5/fin.1.out" && ! grep -q 'HARD_BLOCK' "$P5/fin.1.out" \
-   && [ "$_rf2" = 5 ] && [ "$_hf2" = "$_hf1" ] && ! grep -q '^FINISH: .* committed$' "$P5/fin.out" && [ "$_nf" = 2 ] && [ "$(flag5 fin)" = y ] \
+   && [ "$_rf2" = 5 ] && [ "$_tf2" = same ] && [ "$_hf2" = "$_hf1" ] && ! grep -q '^FINISH: .* committed$' "$P5/fin.out" && [ "$_nf" = 2 ] && [ "$(flag5 fin)" = y ] \
    && [ "$_vf" = 0 ] && [ "$_mf" = 2 ] && [ "$_kf" = 0 ] && [ "$_tf" = 1 ] && grep -q '^snapshot-update: 4 op(s) written' "$P5/fin.1.out" \
    && grep -q "^FINISH: HARD_BLOCK push refused by the pre-push hook (its record's newest two lines for HEAD read REFUSED)" "$P5/fin.out"; then
   ok "part 5 (f): finish drops both routing keys and the continuation in ONE 4-op snapshot-update.sh call; its own push REFUSED answers FINISH: REPUSH, exit 4, no flag; the re-run commits nothing, keeps HEAD, stacks the second REFUSED on that sha and pauses with exit 5"
 else
-  bad "part 5 (f) finish: rc $_rf1/$_rf2, flag $_ff1/$(flag5 fin), HEAD $_hf1 -> $_hf2, $_nf REFUSED line(s), $_vf verdict line(s), $_mf stub run(s), $_kf routing line(s) committed (want 0), $_tf terminal line(s): $(cat "$P5/fin.1.out" "$P5/fin.out" | grep -E '^(FINISH|snapshot-update)' | head -c 900 | tr '\n' ' ')"
+  bad "part 5 (f) finish: rc $_rf1/$_rf2, cli twin $_tf2, flag $_ff1/$(flag5 fin), HEAD $_hf1 -> $_hf2, $_nf REFUSED line(s), $_vf verdict line(s), $_mf stub run(s), $_kf routing line(s) committed (want 0), $_tf terminal line(s): $(cat "$P5/fin.1.out" "$P5/fin.out" | grep -E '^(FINISH|snapshot-update)' | head -c 900 | tr '\n' ' ')"
 fi
 
 # (g) archive-backlog moves a `##` entry whole: its non-id `###` subheading travels with it, the `### CO-`
@@ -1669,7 +1730,7 @@ printf '# Carry-Over Backlog\n\n## Open\n\n## CO-T1-TARGET — a level-2 entry\n
 printf '# Carry-Over Backlog Archive\n\n### CO-T0-DONE\n- archived earlier\n' > "$_as/carry-over-backlog-archive.md"
 cp -R "$P5/arcseed" "$P5/arc" && cp -R "$P5/arcseed" "$P5/arcbad" || { echo "FIXTURE ERROR: part 5 archive worlds failed" >&2; exit 2; }
 printf 'CO-T1-TARGET\nCO-T0-DONE\n' > "$P5/arc.ids"; printf 'CO-T3-OTHER\nCO-T9-ABSENT\n' > "$P5/arcbad.ids"
-run5 p5-arc-move arc archive-backlog "$P5/arc.ids"; _rg=$?
+run5 arc archive-backlog "$P5/arc.ids"; _rg=$?
 _gl="$P5/arc/clone/_bmad-output/planning-artifacts/carry-over-backlog.md"; _ga="$P5/arc/clone/_bmad-output/planning-artifacts/carry-over-backlog-archive.md"
 _gk="$(grep -c -e '^## CO-T1-TARGET' -e '^### Members' "$_gl")" || _gk=0
 _gm="$(grep -c -e '^## CO-T1-TARGET' -e '^### Members' -e '^- m1$' "$_ga")" || _gm=0
@@ -1680,13 +1741,14 @@ if [ "$_rg" = 0 ] && [ "$_gk" = 0 ] && [ "$_gm" = 3 ] && [ "$_gn" = 2 ] \
 else
   bad "part 5 (g) archive: rc $_rg, $_gk target line(s) left live, $_gm moved line(s) in the archive (want 3), $_gn neighbour heading(s) live (want 2): $(head -c 600 "$P5/arc.out" | tr '\n' ' ')"
 fi
-run5 p5-arc-unmatched arcbad archive-backlog "$P5/arcbad.ids"; _rh=$?
-if [ "$_rh" = 2 ] && grep -q '^ARCHIVE: HARD_BLOCK backlog — listed id(s) match no heading in .*: CO-T9-ABSENT; nothing written$' "$P5/arcbad.out" \
+cli5 p5-arc-unmatched-cli arcbad archive-backlog "$P5/arcbad.ids"; run5 arcbad archive-backlog "$P5/arcbad.ids"; _rh=$?
+_th="$(twin_cmp "$P5/arcbad.cli" "$P5/arcbad")"
+if [ "$_rh" = 2 ] && [ "$_th" = same ] && grep -q '^ARCHIVE: HARD_BLOCK backlog — listed id(s) match no heading in .*: CO-T9-ABSENT; nothing written$' "$P5/arcbad.out" \
    && cmp -s "$_as/carry-over-backlog.md" "$P5/arcbad/clone/_bmad-output/planning-artifacts/carry-over-backlog.md" \
    && cmp -s "$_as/carry-over-backlog-archive.md" "$P5/arcbad/clone/_bmad-output/planning-artifacts/carry-over-backlog-archive.md"; then
   ok "part 5 (h): a listed id neither live nor archived refuses archive-backlog with exit 2 naming it, and the live id beside it is not moved"
 else
-  bad "part 5 (h) unmatched id: rc $_rh (want 2): $(head -c 600 "$P5/arcbad.out" | tr '\n' ' ')"
+  bad "part 5 (h) unmatched id: rc $_rh (want 2), cli twin $_th: $(head -c 600 "$P5/arcbad.out" | tr '\n' ' ')"
 fi
 fi
 fi

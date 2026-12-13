@@ -1,0 +1,11 @@
+#!/bin/bash
+M=/private/tmp/claude-501/s/585330788598/scratchpad/requirements.M37yq4
+R=afec3a889
+P=_bmad-output/planning-artifacts/s325
+cd /Users/n8/git/graph || exit 2
+for f in requirements-adversarial-p1 requirements-adversarial-p2 requirements-adversarial-p3 requirements-elicitation requirements-party-repair requirements-elicitation-repair requirements-repair-p1 requirements-repair-p2 requirements-repair-p3 requirements-serial-repair-p1 requirements-serial-repair-p2 requirements-party-serial-repair-p1 requirements-elicitation-serial-repair-p1 requirements-render-repair-p1 requirements-render-repair-p2 requirements-context requirements-subject; do
+  git show "${R}:${P}/${f}.md" > "$M/x.md" 2>/dev/null || { echo "$f MISSING"; continue; }
+  echo "$f bytes=$(wc -c < "$M/x.md") CRIT=$(/usr/bin/grep -ci 'critical' "$M/x.md") MAJOR=$(/usr/bin/grep -ci 'major' "$M/x.md") introduced=$(/usr/bin/grep -ciE 'repair-introduced|introduced by' "$M/x.md")"
+done
+echo control-absent:
+git show "${R}:${P}/zz-no-such.md" >/dev/null 2>&1; echo rc=$?

@@ -94,8 +94,8 @@ check6() { # <root> -> the Check 6 verdict line
 check6_detail() { # <root> -> the Check6_DEV_AGENT_RECORD failure detail line
   ( cd "$1" && bash "$1/scripts/ai-dlc/validate-mandatory-rules.sh" 302 2>&1 ) | grep -E '^\[Check6_DEV_AGENT_RECORD\]'
 }
-stories_check() { # <root> -> stdout+stderr, sets SC_RC
-  SC_OUT="$(bash "$1/scripts/ai-dlc/sprint-status.sh" check-stories --root "$1" 2>&1)"; SC_RC=$?
+stories_check() { # <root> <cell id> -> stdout+stderr, sets SC_RC; the start is tagged FXCELL=<cell id> (cells.decl)
+  SC_OUT="$(FXCELL="$2" bash "$1/scripts/ai-dlc/sprint-status.sh" check-stories --root "$1" 2>&1)"; SC_RC=$?
 }
 
 MIG="_bmad-output/planning-artifacts/s302/stories"
@@ -118,7 +118,7 @@ arm_mig() { # A1 A2 A13 — a migrated tree resolves, Check 6 verifies the files
   story "$t/$MIG" story-1-alpha done
   story "$t/$MIG" story-2-beta  in_progress
   # --- A1: a migrated tree resolves, and says how many comparisons it made.
-  stories_check "$t"
+  stories_check "$t" cli-sc-mig
   if [ "$SC_RC" -eq 0 ] && grep -q 'PASS — 4 comparison(s)' <<<"$SC_OUT"; then res A1 PASS; else res A1 FAIL; fi
   # --- A2: and Check 6 verifies the files rather than a name-matching subset of them. The file
   # names carry NO sprint token, which is the whole point: the old glob keyed on one.
@@ -140,7 +140,7 @@ arm_flat() { # A3 A4 — an UNMIGRATED tree: a FINDING on the story join, and Ch
   story "$t/$FLAT" story-302-2-beta  in_progress
   # --- A3: the finding names the remedy. Silence here is the pull reporting success on a consumer
   # whose readers see nothing.
-  stories_check "$t"
+  stories_check "$t" cli-sc-flat
   if [ "$SC_RC" -eq 1 ] && grep -q 'names no readable story file' <<<"$SC_OUT" \
      && grep -q 'migrate-artifact-paths.sh' <<<"$SC_OUT"; then
     res A3 PASS; else res A3 FAIL; fi
@@ -195,7 +195,7 @@ arm_A8() { # the KEY still spells the sprint and the FILE does not: a capital-S 
   sed -i.bak 's/^  story-302-1:$/  story-S302-1:/; /^  story-302-2:$/,+1d' \
     "$t/_bmad-output/planning-artifacts/sprint-status.yaml"
   rm -f "$t"/_bmad-output/*/sprint-status.yaml.bak
-  stories_check "$t"
+  stories_check "$t" cli-sc-a8
   if [ "$SC_RC" -eq 0 ] && grep -q 'PASS — 2 comparison(s)' <<<"$SC_OUT"; then res A8 PASS; else res A8 FAIL; fi
 }
 
@@ -205,7 +205,7 @@ arm_A9() { # index-prefix collision: key `story-302-1` must never resolve to `st
   local t
   fresh "$1"; t="$FRESH_DIR"
   story "$t/$MIG" story-10-late-arrival review
-  stories_check "$t"
+  stories_check "$t" cli-sc-a9
   if ! grep -q 'story-10-late-arrival' <<<"$SC_OUT"; then res A9 PASS; else res A9 FAIL; fi
 }
 
@@ -219,7 +219,7 @@ arm_A10() { # the corpus location is the SCHEMA's: move the declaration and both
   rm -f "$t/.claude/schemas/sprint-status.json.bak"
   story "$t/_bmad-output/elsewhere/s302/tales" story-1-alpha done
   story "$t/_bmad-output/elsewhere/s302/tales" story-2-beta  in_progress
-  stories_check "$t"
+  stories_check "$t" cli-sc-a10
   if [ "$SC_RC" -eq 0 ] && grep -q 'PASS — 4 comparison(s)' <<<"$SC_OUT"; then res A10 PASS; else res A10 FAIL; fi
 }
 

@@ -1,0 +1,12 @@
+#!/bin/bash
+M=/private/tmp/claude-501/s/585330788598/scratchpad/requirements.M37yq4
+cd /Users/n8/git/graph || exit 2
+git show afec3a889:_bmad-output/planning-artifacts/s325/requirements-party-repair.md > "$M/pr.md"
+git show afec3a889:_bmad-output/planning-artifacts/s325/requirements-party-serial-repair-p1.md > "$M/ps.md"
+head -c 2500 "$M/pr.md"
+echo; echo ====
+for s in pm architect dev tea cross; do
+  echo "$s mentions(repair)=$(/usr/bin/grep -ciE "(^|[^a-z])${s}[-_ ]?(0?[0-9]|cross)?\.md|source: *${s}|${s}-[0-9]+\.md#" "$M/pr.md") (serial)=$(/usr/bin/grep -ciE "source: *${s}|${s}-?[0-9]*\.md#" "$M/ps.md")"
+done
+echo control-absent=$(/usr/bin/grep -c 'ZZQX-NOPE-9917' "$M/pr.md")
+/usr/bin/grep -nE "^### |^## " "$M/pr.md" | head -30 | cut -c1-160

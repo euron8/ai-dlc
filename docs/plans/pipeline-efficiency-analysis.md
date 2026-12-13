@@ -24,9 +24,13 @@ first reader's brief are the only state that changes between runs.
 
 ## Current state
 
-The s324 analysis is landed at `docs/analysis/pipeline-efficiency-s324-opportunities-b273.md`, with its directory. The
-instrument defects that run found are BL-1265. The next run covers the sprints after s324 and writes a new
-report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<batch>.md`, with its directory.
+The latest analysis is at `docs/analysis/pipeline-efficiency-s326-opportunities-b285.md`, with its directory. It reads
+graph sprints s325 (carry-over variant, local lead, 21 engine pulls) and s326 (`bug` variant, hosted opus and sonnet lead
+plus local `qwen38flash`, one pull) against s324, at the pin `EXTRACT_WIN_END=2026-12-12T20:00:00Z`; neither sprint is the
+joint measurement sprint. The s324 analysis is at `docs/analysis/pipeline-efficiency-s324-opportunities-b273.md`; its
+totals are restated in the s326 report's section 9. The instrument defects both runs found are BL-1265. The next run
+covers the sprints after s326 and writes a new report named
+`docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<batch>.md`, with its directory.
 
 ## Next actions
 
@@ -69,6 +73,19 @@ report named `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<ba
    from the all-off `roll.txt`. The derived sprint edges read the first-parent main of `EXTRACT_GRAPH_REPO` (default
    `/Users/n8/git/graph`, read-only), so that checkout must be current before either run. Do not proceed on a failed
    control.
+   Instrument defects open in BL-1265 (items 13 to 18), none corrected by a switch yet; state each where it moves a figure:
+   - Item 13, `roll.py` omits advisor dollars: the server-side `advisor` tool's tokens sit in
+     `usage.iterations[type=advisor_message]`, outside the top-level usage. Measure them from those iterations,
+     deduplicated by message id, and report them beside the roll figures.
+   - Item 14, `roll.py` prices sonnet cache reads at 0.2 per million tokens; the list price is 0.10. State the overstatement beside
+     every subagent dollar figure.
+   - Item 15, `out/tools.csv` misses the server-side `advisor` tool; never take an advisor count from it.
+   - Item 16, `lead_time.py` reads a stale hand-written EDGES list whose last sprint runs to 2099; take lead figures from the
+     `steps/lead-time` pipeline of the s324 and s326 report directories, built on `extract.py`'s derived edges.
+   - Item 17, no switch excludes a pause span that ends in a typed `/ai-dlc resume` (handoff idle). Derive the exclusion by hand
+     from the operator-asks reader's resume-adjacent gaps and state it beside the totals.
+   - Item 18, the per-story row without operator and long agent waits is (elapsed − operator wait − long agent wait) / stories;
+     state the formula beside the row.
 
 4. Dispatch one reader per step from action 2, in parallel, each as a read-only background `Agent`. Each
    brief carries the time sentence of action 0 and the preamble of the previous run (`steps/` README of the

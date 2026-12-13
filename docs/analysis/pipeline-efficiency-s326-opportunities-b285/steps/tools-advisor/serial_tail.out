@@ -1,0 +1,21 @@
+s317 remediator-solo 2.99 h = width-1 2.37 + width-2+ 0.63
+s318 remediator-solo 7.79 h = width-1 6.79 + width-2+ 1.00
+s319 remediator-solo 11.94 h = width-1 10.62 + width-2+ 1.32
+s320 remediator-solo 9.37 h = width-1 7.08 + width-2+ 2.28
+s321 remediator-solo 9.62 h = width-1 7.37 + width-2+ 2.26
+s322 remediator-solo 9.24 h = width-1 7.36 + width-2+ 1.88
+s323 remediator-solo 9.89 h = width-1 8.55 + width-2+ 1.34
+s324 remediator-solo 5.88 h = width-1 4.59 + width-2+ 1.30
+     2.59 h  LANES=1 round (one document or one lane)
+     1.06 h  no round-one join in the session
+     0.69 h  fan-in after a multi-lane round
+     0.14 h  other, after a multi-lane round
+     0.11 h  straggler lane of a multi-lane round
+    turns: writer 2.00 h (44%), adjudication 2.59 h | predicted width-1 tail (upper bound) k=2 3.29 h, k=4 2.65 h
+s325 remediator-solo 5.64 h = width-1 4.60 + width-2+ 1.04
+     4.60 h  no round-one join in the session
+    turns: writer 1.96 h (42%), adjudication 2.65 h | predicted width-1 tail (upper bound) k=2 3.28 h, k=4 2.62 h
+s326 remediator-solo 2.12 h = width-1 1.97 + width-2+ 0.15
+     1.97 h  no round-one join in the session
+    turns: writer 0.59 h (30%), adjudication 1.37 h | predicted width-1 tail (upper bound) k=2 1.28 h, k=4 0.94 h
+self-check: the remediator-solo figures above must equal poles.py's `solo-role h: remediator` per sprint

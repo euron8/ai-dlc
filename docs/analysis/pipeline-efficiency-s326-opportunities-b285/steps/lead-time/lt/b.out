@@ -1,0 +1,149 @@
+== (325, 'dispatch') calls 289 1.18 h
+   Agent                                176 0.71 h
+   SendMessage                           69 0.25 h
+   Write                                 38 0.20 h
+   Bash:echo                              4 0.01 h
+   Bash:cd                                1 0.01 h
+   Bash:git add                           1 0.00 h
+== (325, 'gate-run') calls 336 1.02 h
+   Bash:cd                              152 0.48 h
+   Bash:ls                               15 0.07 h
+   Bash:gate-checkpoint.sh               30 0.07 h
+   Bash:gate-transition.sh               16 0.06 h
+   Bash:validate-gate-adjudication.sh    23 0.06 h
+   Bash:tail                             14 0.04 h
+   Bash:validate-artifact-derivations    10 0.03 h
+   Bash:echo                              8 0.03 h
+   Bash:grep                             12 0.03 h
+   Bash:gate-slice.sh                     5 0.02 h
+   Bash:validate-held-stories.sh          5 0.01 h
+   Bash:join-remediator-shards.sh         2 0.01 h
+   Bash:validate-escalation-resolutio     4 0.01 h
+   Read                                   3 0.01 h
+== (325, 'merge') calls 1272 2.68 h
+   Bash:cd                              435 0.93 h
+   Read                                 112 0.35 h
+   Bash:grep                            155 0.27 h
+   Bash:wait-for-deliverable.sh         126 0.18 h
+   Bash:echo                            101 0.16 h
+   Bash:ls                               55 0.10 h
+   Bash:render-brief.sh                  36 0.06 h
+   Bash:sed                              20 0.06 h
+   Bash:merge-review-shards.sh            6 0.04 h
+   Bash:date                             19 0.04 h
+   Bash:cat                              14 0.03 h
+   Bash:mkdir                            11 0.03 h
+   Bash:join-remediator-shards.sh         9 0.03 h
+   Bash:check-sprint-review-verdicts.     1 0.03 h
+== (325, 'other') calls 5303 15.42 h
+   (text-only)                          639 2.61 h
+   ctx_execute                          656 2.09 h
+   Read                                 757 1.77 h
+   mcp__advisor__consult                143 1.29 h
+   AskUserQuestion                       33 1.13 h
+   Bash:grep                            449 0.73 h
+   Bash:until                            37 0.70 h
+   Bash:cd                              314 0.68 h
+   Edit                                 183 0.55 h
+   ToolSearch                            48 0.45 h
+   Write                                 98 0.38 h
+   Bash:git push                         27 0.30 h
+   ListAgents                           585 0.27 h
+   Bash:ls                              152 0.24 h
+== (325, 'snapshot') calls 1070 3.24 h
+   Bash:snapshot-update.sh              332 0.94 h
+   Bash:cd                              237 0.75 h
+   Bash:date                             67 0.21 h
+   Bash:rm                               29 0.12 h
+   Bash:test                             20 0.11 h
+   Bash:echo                             20 0.09 h
+   Bash:ls                               28 0.09 h
+   Bash:grep                             40 0.08 h
+   Bash:git add                          38 0.08 h
+   Bash:ps                               30 0.08 h
+   Bash:sed                              23 0.08 h
+   Bash:cat                              24 0.07 h
+   Bash:rg                               11 0.06 h
+   Edit                                   3 0.05 h
+== (325, 'step-reread') calls 394 0.89 h
+   Read                                 390 0.87 h
+   ctx_execute                            1 0.01 h
+   Bash:verdict.sh                        1 0.00 h
+   Bash:sed                               1 0.00 h
+   Bash:git add                           1 0.00 h
+== (326, 'dispatch') calls 196 0.79 h
+   Agent                                119 0.52 h
+   SendMessage                           58 0.17 h
+   Write                                 12 0.05 h
+   Bash:echo                              1 0.02 h
+   Bash:gate-run.sh                       1 0.02 h
+   Bash:merge-review-shards.sh            1 0.01 h
+   Bash:gate-transition.sh                1 0.00 h
+   Bash:rm                                1 0.00 h
+   Bash:ps                                1 0.00 h
+   Bash:wait-for-deliverable.sh           1 0.00 h
+== (326, 'gate-run') calls 237 0.81 h
+   Bash:gate-checkpoint.sh               22 0.14 h
+   Bash:cat                              21 0.08 h
+   Bash:validate-steering-budget.sh       7 0.08 h
+   Bash:grep                             16 0.07 h
+   Bash:validate-gate-adjudication.sh    26 0.06 h
+   Bash:rm                               13 0.03 h
+   Bash:gate-slice.sh                     3 0.03 h
+   Bash:python3 -I                        4 0.03 h
+   Bash:git diff                          1 0.03 h
+   Bash:gate-transition.sh               17 0.03 h
+   Bash:sed                              11 0.02 h
+   Bash:validate-gate-manifest.sh         1 0.02 h
+   Bash:validate-h2-attestation.sh        2 0.02 h
+   Bash:python3 -                         9 0.02 h
+== (326, 'merge') calls 1373 3.56 h
+   Bash:grep                            304 0.66 h
+   Read                                 113 0.32 h
+   Bash:sed                             121 0.28 h
+   Bash:python3 -                        38 0.24 h
+   Bash:cat                              64 0.22 h
+   Bash:wait-for-deliverable.sh         167 0.20 h
+   Bash:ls                               68 0.13 h
+   Bash:ps                               21 0.12 h
+   Bash:echo                             31 0.12 h
+   Bash:git fetch                         5 0.11 h
+   Bash:tail                             36 0.10 h
+   Bash:awk                              22 0.09 h
+   Bash:gate-run.sh                      14 0.08 h
+   Bash:rm                               20 0.07 h
+== (326, 'other') calls 2134 9.15 h
+   (text-only)                          695 4.02 h
+   AskUserQuestion                       36 1.32 h
+   ctx_execute                          114 0.54 h
+   Read                                 180 0.44 h
+   Bash:grep                            196 0.35 h
+   mcp__advisor__consult                 36 0.31 h
+   Bash:git push                         10 0.18 h
+   ToolSearch                            33 0.16 h
+   Edit                                  38 0.15 h
+   Bash:cat                              86 0.15 h
+   Bash:sed                              77 0.15 h
+   Bash:ls                               78 0.15 h
+   Bash:rm                               50 0.14 h
+   Write                                 22 0.11 h
+== (326, 'snapshot') calls 493 1.35 h
+   Bash:snapshot-update.sh              231 0.54 h
+   Bash:date                             69 0.15 h
+   Bash:sed                              16 0.11 h
+   Bash:grep                             37 0.10 h
+   Bash:git log                           3 0.05 h
+   Bash:git add                          29 0.04 h
+   Agent                                  8 0.04 h
+   Bash:awk                               5 0.03 h
+   Bash:git status                        2 0.03 h
+   Bash:cat                              12 0.03 h
+   SendMessage                           11 0.03 h
+   Bash:gate-checkpoint.sh                5 0.02 h
+   Bash:wait-for-deliverable.sh           8 0.02 h
+   Bash:ps                                8 0.02 h
+== (326, 'step-reread') calls 221 0.27 h
+   Read                                 216 0.26 h
+   Bash:rm                                3 0.00 h
+   Bash:retro-close.sh                    1 0.00 h
+   Bash:grep                              1 0.00 h

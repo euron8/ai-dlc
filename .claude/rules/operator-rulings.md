@@ -55,6 +55,8 @@ discriminating probe, and CLAUDE.md's builder steps; the gate runs everything el
 
 Load from peer ai-dlc sessions on the lead's batch is the lead's to schedule.
 
+- An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; it is never left only as backlog items.
+
 ## No needless timing runs
 
 Cost evidence for a routine change is the gate's recorded counts (invocations.decl, exec, fork, render). Where the stated goal IS wall clock or box load, the push gate that delivers the change is the

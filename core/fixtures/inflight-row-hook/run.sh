@@ -71,6 +71,7 @@ GATEPROC="$(pick "$ROOT/core/skills/ai-dlc/steps/_gate-procedures.md" "$ROOT/.cl
 SIBS="snapshot-update.sh validate-artifact-budget.sh wait-for-deliverable.sh validate-adversarial-convergence.sh merge-adversarial-shards.sh wfd-start-of.sh"
 for f in $SIBS; do [ -f "$SDIR/$f" ] || { echo "FIXTURE ERROR: $SDIR/$f is absent; the hook and the waiter run it as a sibling" >&2; exit 2; }; done
 printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$HOOK" "$WFD" "$GATEPROC"
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$SDIR/snapshot-update.sh" "$SDIR/validate-artifact-budget.sh"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/inflight-row-hook.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
@@ -144,17 +145,39 @@ stop_payload() { jq -n --arg ag "$AGENT" '{hook_event_name:"SubagentStop", sessi
 
 RC=""; OUT=""; ERR=""
 # hook <program> <world> <tag> <payload>: one in-process pass of the hook (ifrow_main); <tag> names the cell for the reader
+# Under a counted run each pass first appends an `#inproc` parent marker (id i<pid>.h<n>, the previous FXCOUNT_PARENT, the hook's
+# path) and exports FXCOUNT_PARENT as that id inside its own subshell, so the waiter the hook starts as a program from the world's
+# installed scripts/ai-dlc/ names the pass as its parent and is covered by cells.decl's nested row. Every in-process hook pass is
+# this one, so the markers equal the hook's .inproc rows (the judge's marker-row equality).
+# The id's counter lives in $WORK/.ifn (builtins only), so a pass inside a command substitution never reuses an id.
 hook() {
-  local pr="$1" w="$2"
-  printf '%s' "$4" | ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" inproc_run "$pr" ifrow_main > "$w/.out" 2> "$w/.err" ); RC=$?
+  local pr="$1" w="$2" n=0
+  if [ -n "${FXCOUNT_LOG:-}" ]; then
+    [ -f "$WORK/.ifn" ] && read -r n < "$WORK/.ifn"; n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.ifn"
+  fi
+  printf '%s' "$4" | ( cd "$w" || exit 125
+    if [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.h$n" "${FXCOUNT_PARENT:-}" "$pr" 2>/dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.h$n"
+    fi
+    HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" inproc_run "$pr" ifrow_main > "$w/.out" 2> "$w/.err" ); RC=$?
   OUT="$(cat "$w/.out")"; ERR="$(cat "$w/.err")"
 }
 # waiter <program> <world> <tag> <argv...>: one in-process pass of the waiter (wfd_beat_main). It reads its AI_DLC_* tuning when
 # it is sourced, so it is sourced afresh per call (INPROC_LOADED empty: the copy is sourced in the subshell and logged as a pass of
 # <program>). Every call here delivers on its first check, so none sleeps.
+# Under a counted run it appends an `#inproc` marker for the waiter (id i<pid>.w<n>) the way hook() does, so the snapshot-update.sh
+# the pass starts names the pass as its parent; every in-process waiter pass is this one, so the markers equal its .inproc rows.
 waiter() {
-  local pr="$1" w="$2"; shift 3
-  ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" AI_DLC_TEAMMATE_DIR="$w/td" \
+  local pr="$1" w="$2" n=0; shift 3
+  if [ -n "${FXCOUNT_LOG:-}" ]; then
+    [ -f "$WORK/.ifn" ] && read -r n < "$WORK/.ifn"; n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.ifn"
+  fi
+  ( if [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.w$n" "${FXCOUNT_PARENT:-}" "$pr" 2>/dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.w$n"
+    fi
+    cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" AI_DLC_TEAMMATE_DIR="$w/td" \
       AI_DLC_WAIT_BEAT_SECS=2 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=1 INPROC_LOADED="" \
       inproc_run "$pr" wfd_beat_main "$@" > "$w/.out" 2>&1 ); RC=$?
   OUT="$(cat "$w/.out")"; ERR=""

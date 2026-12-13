@@ -1,17 +1,48 @@
-# retro-branch-behind-main's starts of retro-close.sh: part 5's run5, each a start of the copy at
-# $P5/eng/core/scripts/retro-close.sh tagged FXCELL=<id>, the id named for its world and call site. Every other part
-# and receipt-bl997.sh runs retro-close.sh's text with a `set --` line prepended, written to another file name,
-# which is no start of the subject's path. The cells are e2e: retro-close.sh carries no source guard, and each
-# cell decides from a refusal record a real push into the world's own origin wrote.
-e2e core/scripts/retro-close.sh p5-blk why=blocked after a BLOCKED push reads the hook's refusal record in a git world and sets the pause flag
-e2e core/scripts/retro-close.sh p5-ref-once why=blocked after one REFUSED push answers REPUSH and records the answered line in the world
-e2e core/scripts/retro-close.sh p5-memo why=blocked after a re-push that never reached the hook reads the record REPUSH already answered
-e2e core/scripts/retro-close.sh p5-ref-twice why=blocked after a second REFUSED push on one sha pauses
-e2e core/scripts/retro-close.sh p5-green why=blocked after a GREEN record behind a remote rejection pauses as no verdict
-e2e core/scripts/retro-close.sh p5-noline why=blocked over a record holding no line for HEAD pauses as no verdict
-e2e core/scripts/retro-close.sh p5-nofile why=blocked over an absent record pauses as no verdict
-e2e core/scripts/retro-close.sh p5-noparser why=blocked with the refusal-record parser not installed pauses naming it
-e2e core/scripts/retro-close.sh p5-fin-first why=finish commits the terminal snapshot through its sibling programs and drives its own refused push
-e2e core/scripts/retro-close.sh p5-fin-rerun why=finish re-run on the committed snapshot pushes the same HEAD and pauses on the second REFUSED
-e2e core/scripts/retro-close.sh p5-arc-move why=archive-backlog moves a level-2 entry whole in a seeded world and reads an archived id as already archived
-e2e core/scripts/retro-close.sh p5-arc-unmatched why=archive-backlog refuses a listed id that is neither live nor archived and writes nothing
+# retro-branch-behind-main's starts of the retro programs. Parts 2-5 and both receipts copy them to an engine
+# directory ending in core/scripts/ ($WORK/eng/core/scripts in run.sh, $W/eng/core/scripts in each receipt), so the
+# path rows see every start. No site runs a subject's text under another file name: the extract_* helpers in run.sh
+# return retro-open.sh's or retro-close.sh's text for the shape checks only, and nothing starts it.
+# retro-close.sh is loadable (rc_main): parts 3, 4 and 5 and receipt-bl997.sh's LAND cells ask it in process, and one
+# CLI start of the engine copy per distinct exit is a cli cell, compared byte for byte (stdout, stderr, exit) with
+# its in-process twin on the same world at the same path: 0, 1, 2, 4, 5 and 6.
+cli core/scripts/retro-close.sh p5-blk-cli
+cli core/scripts/retro-close.sh p4-merge-open-cli
+cli core/scripts/retro-close.sh p5-arc-unmatched-cli
+cli core/scripts/retro-close.sh p5-ref-once-cli
+cli core/scripts/retro-close.sh p5-fin-rerun-cli
+cli core/scripts/retro-close.sh p5-nofile-cli
+# retro-open.sh is not wrapped (no source guard, no entry function), so it cannot be asked in process and every
+# start is an e2e cell: part 2's ship battery (p2-ship-<world>), its working-tree worlds and the detached-HEAD world,
+# and the Step 1 cells of receipt-bl997.sh (r997-) and receipt-bl993.sh (r993-).
+e2e core/scripts/retro-open.sh p2-ship-carry why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-empty why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-synced why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-conflict why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-underivable why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-direct why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-unresolved why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-repointed why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-repointed-nogh why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-repointed-ghfail why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-repointed-empty why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-repointed-badrow why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-wrong-pr why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-reused-branch why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-tree-mismatch why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-head-absent why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-head-fetched why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-log why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-staged why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-out why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-near why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-div why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-rerun why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-dw-wip why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-ship-ffdirt why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on the world's clone
+e2e core/scripts/retro-open.sh p2-det-dw-det why=retro-open.sh carries no source guard, so retro Step 1 runs as a program on a detached HEAD named by its sha
+e2e core/scripts/retro-open.sh r997-step1-ignored why=retro-open.sh carries no source guard, so receipt-bl997's Step 1 cell runs it as a program
+e2e core/scripts/retro-open.sh r997-step1-clean why=retro-open.sh carries no source guard, so receipt-bl997's Step 1 cell runs it as a program
+e2e core/scripts/retro-open.sh r993-rec why=retro-open.sh carries no source guard, so receipt-bl993's Step 1 cell runs it as a program
+e2e core/scripts/retro-open.sh r993-bad why=retro-open.sh carries no source guard, so receipt-bl993's Step 1 cell runs it as a program
+e2e core/scripts/retro-open.sh r993-ml why=retro-open.sh carries no source guard, so receipt-bl993's Step 1 cell runs it as a program
+e2e core/scripts/retro-open.sh r993-sd why=retro-open.sh carries no source guard, so receipt-bl993's Step 1 cell runs it as a program

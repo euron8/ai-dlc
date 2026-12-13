@@ -1,0 +1,121 @@
+root /Users/n8/.claude/projects/-Users-n8-git-graph; lead transcripts 269; window 2026-10-05T14:00:00Z .. 2026-12-12T20:00:00Z
+s317: active 51.3 h = model 22.6 h (44%) + tool 4.4 h (9%) + idle-wait 14.2 h (28%, 931 turn ends) + wake 0.3 h + harness 9.8 h | API calls 7143, output 8.1M tok, model s/call 11.4, output tok/call 1128
+   model                                           17508 intervals  22.62 h    4.7 s each
+   idle-wait                                         742 intervals  14.22 h   69.0 s each
+   harness:queue-operation                          2673 intervals   5.09 h    6.8 s each
+   harness:attachment                              16755 intervals   3.61 h    0.8 s each
+   harness:system                                   1899 intervals   0.89 h    1.7 s each
+   tool:mcp__advisor__consult                         46 intervals   0.68 h   52.9 s each
+   tool:Bash:sleep                                    88 intervals   0.51 h   20.7 s each
+   wake                                              920 intervals   0.26 h    1.0 s each
+   tool:Bash:git push                                 85 intervals   0.22 h    9.3 s each
+   tool:Bash:emit-report.sh                           30 intervals   0.19 h   22.9 s each
+   tool:Edit                                         900 intervals   0.18 h    0.7 s each
+   harness:file-history-delta                        133 intervals   0.16 h    4.2 s each
+   tool:Bash:validate-artifact-derivations.sh         59 intervals   0.16 h    9.5 s each
+   tool:Bash:validate-spawn-ledger.sh                 37 intervals   0.15 h   14.7 s each
+s318: active 32.3 h = model 7.6 h (24%) + tool 2.3 h (7%) + idle-wait 14.5 h (45%, 1039 turn ends) + wake 0.2 h + harness 7.7 h | API calls 4806, output 3.7M tok, model s/call 5.7, output tok/call 769
+   idle-wait                                         919 intervals  14.46 h   56.7 s each
+   model                                           11766 intervals   7.63 h    2.3 s each
+   harness:attachment                              12059 intervals   3.81 h    1.1 s each
+   harness:queue-operation                          2578 intervals   3.39 h    4.7 s each
+   tool:AskUserQuestion                               14 intervals   0.41 h  104.6 s each
+   harness:system                                   2004 intervals   0.35 h    0.6 s each
+   wake                                             1004 intervals   0.24 h    0.8 s each
+   tool:Bash:sleep                                   139 intervals   0.14 h    3.7 s each
+   harness:file-history-delta                        123 intervals   0.13 h    3.9 s each
+   tool:Bash:validate-artifact-derivations.sh        100 intervals   0.11 h    3.8 s each
+   tool:Agent                                        830 intervals   0.10 h    0.4 s each
+   tool:Bash:verdict.sh                              111 intervals   0.10 h    3.3 s each
+   tool:Bash:sweep-tea.sh                             37 intervals   0.09 h    8.5 s each
+   tool:Edit                                         481 intervals   0.08 h    0.6 s each
+s319: active 60.4 h = model 15.9 h (26%) + tool 5.1 h (8%) + idle-wait 26.3 h (44%, 2158 turn ends) + wake 0.2 h + harness 12.9 h | API calls 8120, output 6.7M tok, model s/call 7.0, output tok/call 826
+   idle-wait                                        1935 intervals  26.32 h   49.0 s each
+   model                                           19265 intervals  15.87 h    3.0 s each
+   harness:queue-operation                          5245 intervals   6.67 h    4.6 s each
+   harness:attachment                              10924 intervals   4.54 h    1.5 s each
+   tool:AskUserQuestion                               49 intervals   1.03 h   76.0 s each
+   harness:api-request                              7746 intervals   0.80 h    0.4 s each
+   harness:system                                   3784 intervals   0.56 h    0.5 s each
+   tool:Bash:layer-drift.sh                           61 intervals   0.29 h   16.8 s each
+   tool:Bash:git push                                 61 intervals   0.27 h   15.7 s each
+   tool:Agent                                       1256 intervals   0.26 h    0.7 s each
+   tool:Bash:verdict.sh                              211 intervals   0.23 h    3.9 s each
+   tool:Bash:sleep                                    93 intervals   0.21 h    8.0 s each
+   tool:Bash:validate-spawn-ledger.sh                 16 intervals   0.20 h   45.8 s each
+   wake                                              517 intervals   0.18 h    1.3 s each
+s320: active 45.4 h = model 12.1 h (27%) + tool 3.5 h (8%) + idle-wait 19.8 h (44%, 1308 turn ends) + wake 0.1 h + harness 9.9 h | API calls 5886, output 5.1M tok, model s/call 7.4, output tok/call 872
+   idle-wait                                        1182 intervals  19.82 h   60.4 s each
+   model                                           14457 intervals  12.11 h    3.0 s each
+   harness:queue-operation                          3369 intervals   4.83 h    5.2 s each
+   harness:attachment                               8195 intervals   3.77 h    1.7 s each
+   tool:AskUserQuestion                               37 intervals   0.80 h   78.1 s each
+   harness:api-request                              5730 intervals   0.57 h    0.4 s each
+   harness:file-history-delta                        118 intervals   0.29 h    8.8 s each
+   harness:system                                   2378 intervals   0.29 h    0.4 s each
+   tool:Edit                                        1037 intervals   0.27 h    0.9 s each
+   tool:Bash:check-owed-derivations.sh                19 intervals   0.25 h   47.1 s each
+   tool:Bash:layer-drift.sh                           36 intervals   0.19 h   18.6 s each
+   tool:Agent                                       1032 intervals   0.16 h    0.6 s each
+   harness:pr-link                                   770 intervals   0.16 h    0.7 s each
+   tool:Bash:git push                                 40 intervals   0.16 h   14.3 s each
+s321: active 56.4 h = model 16.6 h (29%) + tool 4.7 h (8%) + idle-wait 21.7 h (39%, 1401 turn ends) + wake 0.2 h + harness 13.1 h | API calls 8005, output 6.8M tok, model s/call 7.5, output tok/call 845
+   idle-wait                                        1192 intervals  21.74 h   65.7 s each
+   model                                           19519 intervals  16.60 h    3.1 s each
+   harness:queue-operation                          4512 intervals   6.59 h    5.3 s each
+   harness:attachment                              10723 intervals   4.47 h    1.5 s each
+   tool:AskUserQuestion                               37 intervals   1.12 h  108.7 s each
+   harness:api-request                              7862 intervals   0.76 h    0.3 s each
+   harness:system                                   2632 intervals   0.59 h    0.8 s each
+   tool:Bash:sleep                                    71 intervals   0.40 h   20.2 s each
+   harness:file-history-delta                        205 intervals   0.38 h    6.7 s each
+   harness:pr-link                                   728 intervals   0.31 h    1.5 s each
+   tool:Agent                                        945 intervals   0.29 h    1.1 s each
+   tool:Bash:gate-transition.sh                      148 intervals   0.28 h    6.9 s each
+   tool:Bash:snapshot-update.sh                      751 intervals   0.25 h    1.2 s each
+   wake                                              423 intervals   0.21 h    1.8 s each
+s322: active 42.4 h = model 20.7 h (49%) + tool 4.1 h (10%) + idle-wait 11.3 h (27%, 726 turn ends) + wake 0.2 h + harness 6.1 h | API calls 10631, output 6.6M tok, model s/call 7.0, output tok/call 623
+   model                                           25082 intervals  20.67 h    3.0 s each
+   idle-wait                                         561 intervals  11.30 h   72.5 s each
+   harness:queue-operation                          2167 intervals   3.19 h    5.3 s each
+   harness:api-request                             10567 intervals   1.19 h    0.4 s each
+   harness:system                                   1464 intervals   0.99 h    2.4 s each
+   tool:Bash:git push                                 46 intervals   0.43 h   33.5 s each
+   harness:attachment                               2355 intervals   0.42 h    0.6 s each
+   tool:AskUserQuestion                               15 intervals   0.41 h   98.5 s each
+   tool:Bash:snapshot-update.sh                     1057 intervals   0.32 h    1.1 s each
+   tool:mcp__advisor__consult                         46 intervals   0.32 h   24.8 s each
+   harness:pr-link                                   562 intervals   0.30 h    1.9 s each
+   tool:mcp__plugin_context-mode_context-mode__ct    647 intervals   0.25 h    1.4 s each
+   tool:Bash:gate-transition.sh                       69 intervals   0.19 h   10.1 s each
+   tool:Bash:wait-for-deliverable.sh                 460 intervals   0.19 h    1.5 s each
+s323: active 56.8 h = model 29.2 h (51%) + tool 6.9 h (12%) + idle-wait 8.9 h (16%, 538 turn ends) + wake 0.2 h + harness 11.5 h | API calls 13512, output 9.5M tok, model s/call 7.8, output tok/call 701
+   model                                           33501 intervals  29.19 h    3.1 s each
+   idle-wait                                         446 intervals   8.94 h   72.2 s each
+   harness:queue-operation                          3899 intervals   8.51 h    7.9 s each
+   tool:mcp__advisor__consult                        222 intervals   1.84 h   29.9 s each
+   harness:system                                   1253 intervals   0.99 h    2.8 s each
+   harness:api-request                             13492 intervals   0.84 h    0.2 s each
+   harness:attachment                               3515 intervals   0.81 h    0.8 s each
+   tool:Agent                                       1033 intervals   0.49 h    1.7 s each
+   tool:Bash:gate-transition.sh                      141 intervals   0.36 h    9.3 s each
+   tool:Bash:snapshot-update.sh                      938 intervals   0.36 h    1.4 s each
+   tool:Bash:sleep                                    77 intervals   0.34 h   15.7 s each
+   tool:Bash:git push                                 60 intervals   0.33 h   20.0 s each
+   tool:mcp__plugin_context-mode_context-mode__ct   1198 intervals   0.33 h    1.0 s each
+   harness:pr-link                                   707 intervals   0.33 h    1.7 s each
+s324: active 149.4 h = model 75.3 h (50%) + tool 19.2 h (13%) + idle-wait 30.3 h (20%, 2079 turn ends) + wake 1.2 h + harness 23.4 h | API calls 37115, output 23.2M tok, model s/call 7.3, output tok/call 625
+   model                                           94154 intervals  75.28 h    2.9 s each
+   idle-wait                                        1746 intervals  30.28 h   62.4 s each
+   harness:queue-operation                          9000 intervals  18.21 h    7.3 s each
+   tool:mcp__advisor__consult                        636 intervals   3.90 h   22.1 s each
+   harness:attachment                               9938 intervals   1.79 h    0.7 s each
+   harness:system                                   4440 intervals   1.70 h    1.4 s each
+   tool:Bash:git push                                149 intervals   1.65 h   39.8 s each
+   tool:AskUserQuestion                               75 intervals   1.62 h   77.9 s each
+   tool:Bash:snapshot-update.sh                     2401 intervals   1.51 h    2.3 s each
+   harness:api-request                             37098 intervals   1.26 h    0.1 s each
+   wake                                             2415 intervals   1.20 h    1.8 s each
+   tool:Agent                                       2095 intervals   0.95 h    1.6 s each
+   tool:mcp__plugin_context-mode_context-mode__ct   2596 intervals   0.84 h    1.2 s each
+   tool:Bash:check-owed-derivations.sh                61 intervals   0.71 h   41.9 s each

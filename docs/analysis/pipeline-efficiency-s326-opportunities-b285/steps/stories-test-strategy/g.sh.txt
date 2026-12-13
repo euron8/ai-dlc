@@ -1,0 +1,13 @@
+cd /Users/n8/git/graph
+for pair in "s324 4a66b7ce2" "s325 be223c647"; do set -- $pair; sp=$1; R=$2
+ echo "== $sp @ $R"
+ for f in stories-adversarial-p1 stories-adversarial-p2 stories-adversarial-p3 stories-adversarial-p4 stories-adversarial-p5 test-strategy-adversarial-p1 test-strategy-adversarial-p2 test-strategy-adversarial-p3 test-strategy-adversarial-p4 test-strategy-adversarial-p5; do
+  t=$(git show "$R:_bmad-output/planning-artifacts/$sp/$f.md" 2>/dev/null) || continue
+  c=$(grep -c -E '^### F-[0-9]+ . CRITICAL' <<<"$t") ; m=$(grep -c -E '^### F-[0-9]+ . MAJOR' <<<"$t"); n=$(grep -c -E '^### F-[0-9]+ . MINOR' <<<"$t")
+  echo "$f C=$c M=$m m=$n"
+ done
+ for f in stories-party-repair-p1 stories-elicitation-repair-p1 stories-party-serial-repair-p1; do
+  t=$(git show "$R:_bmad-output/planning-artifacts/$sp/$f.md" 2>/dev/null) || continue
+  echo "$f disposition-lines=$(grep -c 'disposition:' <<<"$t") bytes=${#t}"
+ done
+done

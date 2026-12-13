@@ -1,0 +1,9 @@
+cd /Users/n8/git/graph
+pre=$(git log -1 --format=%H --before='2026-12-02 04:00:00 -0500' bf1685482 -- docs/architecture.md)
+rev=$(git log -1 --format=%H --before='2026-12-02 05:33:00 -0500' bf1685482 -- docs/architecture.md)
+fin=$(git log -1 --format=%H bf1685482 -- docs/architecture.md)
+echo pre=$pre rev=$rev fin=$fin
+for x in $pre $rev $fin; do echo $x $(git show $x:docs/architecture.md | wc -l) lines; done
+git log --format='%h %ci %s' $pre..$fin -- docs/architecture.md | cut -c1-110
+echo "--- hunks changed pre->rev (new coords), then rev->fin"
+for pair in "$pre $rev" "$rev $fin" "$pre $fin"; do set -- $pair; echo "# $1..$2"; git diff -U0 $1 $2 -- docs/architecture.md | grep -E '^@@' | sed -E 's/^@@ -[0-9,]+ \+([0-9]+),?([0-9]*) @@.*/\1 \2/' | awk '{n=($2==""?1:$2); s=$1; if(s<=553)a+=n; else if(s<=930)b+=n; else if(s<=1321)c+=n; else if(s<=1602)d+=n; else if(s<=1677)e+=n; else if(s<=1965)f+=n; else g+=n} END{print "added/changed lines by span s1..s7:",a+0,b+0,c+0,d+0,e+0,f+0,g+0}'; done

@@ -511,14 +511,26 @@ fi
 # THE HOOK RUNS STAY END TO END (arms G, G2, G3 and BL-457), item 7: why=the three hooks carry no source guard and
 # this conversion does not edit them, so each is started as the program the harness starts, reading its payload on
 # stdin and its siblings, and the world's own scripts/ai-dlc/gate-checkpoint.sh, from the world it is copied into.
-# Those starts are of world copies under .claude/hooks/, which are no start of a declared core/hooks/ path (the
-# decl's 0 rows), so they take no cells.decl row. Every checkpoint call this fixture makes itself is in process.
+# Those starts are of world copies under .claude/hooks/, the hooks' INSTALLED path, which the invocation judge counts
+# against the core/hooks/ row (BL-1268 item 12): each carries a cell (cli for the two guarded hooks, e2e for
+# handoff-entry), its id from gr_cell (the world's path under
+# $WORK and a per-world sequence, kept in a counter file outside the world, so a start inside `$( )` still advances it),
+# and each hook's own gate-checkpoint.sh starts are covered by a nested row. Every checkpoint call this fixture makes
+# itself is in process.
 # The recover hook sources its two libraries from ITS OWN directory, so they are copied from
 # beside $HOOK, which seed.sh resolved in both layouts. A `${ROOT}/core/hooks/` source exists
 # only in the distribution: on a consumer the copy failed silently, the hook fell back to its
 # no-op provenance wrap, and arm G and the BL-457 arms measured an unwrapped hook. A missing
 # library is therefore FIXTURE BROKEN with the path named, never a quiet skip.
 _HOOKDIR="$(dirname "$HOOK")"
+mkdir -p "$WORK/.fxcell" || { echo "FIXTURE ERROR: mkdir .fxcell" >&2; exit 2; }
+gr_cell() { # gr_cell <world dir> <rec|hed|rgt> -> the next cell id of that hook in that world
+  local k="${1#"$WORK"/}" n=0
+  k="${k//\//.}"
+  [ -f "$WORK/.fxcell/$k.$2" ] && read -r n < "$WORK/.fxcell/$k.$2"
+  n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.fxcell/$k.$2"
+  printf 'hk-%s-%s-%s' "$2" "$k" "$n"
+}
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover.sh"
 echo "HERMETIC-CONSUMED core/skills/ai-dlc/steps/gate-validation.md"
 _cp_hook_libs() { # _cp_hook_libs <consumer-dir>
@@ -550,7 +562,7 @@ MD
   }
   fire_recover() { # fire_recover <dir> -> additionalContext
     printf '{"source":"compact","session_id":"fixture"}' \
-      | CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
+      | CLAUDE_PROJECT_DIR="$1" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
       | python3 -c 'import sys,json
 try: print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])
 except Exception: pass'
@@ -655,7 +667,7 @@ if [ -n "$CKPT" ] && grep -q 'GATE_LEFT' "$HOOK"; then
         esac; } > "$d/t.jsonl"
       fi
       c="$(printf '{"source":"compact","session_id":"fixture","transcript_path":"%s"}' "$d/t.jsonl" \
-        | CLAUDE_PROJECT_DIR="$d" bash "$d/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
+        | CLAUDE_PROJECT_DIR="$d" FXCELL="$(gr_cell "$d" rec)" bash "$d/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
         | python3 -c 'import sys,json
 try: print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])
 except Exception: pass')"
@@ -783,12 +795,12 @@ if [ -z "$_G3_SKIP" ]; then
     local a=""; [ -n "${5:-}" ] && a=",\"agent_id\":\"$5\""
     printf '{"session_id":"%s","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md"%s},"tool_response":{}%s}' \
       "$3" "$1" "$2" "${4:-}" "$a" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" hed)" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
   }
   g3_ch() { # g3_ch <dir> <step> <start> <num> -> session S's executed chunk (totalLines 4: the 3-line file plus one trailing empty line)
     printf '{"session_id":"S","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md","offset":%s,"limit":%s},"tool_response":{"type":"text","file":{"filePath":"x","content":"x","startLine":%s,"numLines":%s,"totalLines":4}}}' \
       "$1" "$2" "$3" "$4" "$3" "$4" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" hed)" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
   }
   g3_ri() { # g3_ri <dir> -> y when session S's lead read-intent record of a step file stands
     local f v=n
@@ -797,12 +809,12 @@ if [ -z "$_G3_SKIP" ]; then
   }
   g3_pre() { # g3_pre <dir> <abs path> [extra tool_input] -- recover-gate's PreToolUse on session S's Read
     printf '{"session_id":"S","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"%s"%s}}' "$2" "${3:-}" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-recover-gate.sh" >/dev/null 2>&1
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" rgt)" bash "$1/.claude/hooks/ai-dlc-recover-gate.sh" >/dev/null 2>&1
   }
   g3_fire() { # g3_fire <dir> [transcript] -> N<note>R<resume> from the recover hook (compact, session S)
     local tp="" c; [ -n "${2:-}" ] && tp=",\"transcript_path\":\"$2\""
     c="$(printf '{"source":"compact","session_id":"S"%s}' "$tp" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" bash "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null)"
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null)"
     local n=n r=n
     case "$c" in *'A gate left open was closed'*"$_g3N"*'record|done'*) n=y ;; esac
     case "$c" in *'RESUME it, do not restart it'*) r=y ;; esac
@@ -1100,10 +1112,10 @@ if [ -n "$CKPT" ]; then
   _fire457() {
     if [ -n "${2:-}" ]; then
       printf '{"source":"compact","session_id":"fixture"}' \
-        | AI_DLC_HOOK_EXCERPT_RESERVE="$2" CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
+        | AI_DLC_HOOK_EXCERPT_RESERVE="$2" CLAUDE_PROJECT_DIR="$1" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
     else
       printf '{"source":"compact","session_id":"fixture"}' \
-        | CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
+        | CLAUDE_PROJECT_DIR="$1" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
     fi
     python3 -c 'import sys,json
 try: c = json.load(open(sys.argv[1]))["hookSpecificOutput"]["additionalContext"]

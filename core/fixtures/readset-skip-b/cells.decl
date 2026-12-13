@@ -1,0 +1,5 @@
+# readset-skip-b (shard b of readset-skip). The launching worlds put a STUB deriver at the consumer layout path
+# scripts/ai-dlc/derive-fixture-readsets.sh (readset-skip/run.sh LT_DVP), which the hook's readset_deriver_path resolves
+# first and starts as it starts a real deriver. Those starts are the stub, not core/scripts/derive-fixture-readsets.sh,
+# so the install map is not applied to that row; a start at the repo path still counts against it.
+stub core/scripts/derive-fixture-readsets.sh why=the launching worlds place a fixture stub at the installed deriver path the hook resolves first (readset-skip/run.sh LT_DVP); it records what it was handed and is not the deriver

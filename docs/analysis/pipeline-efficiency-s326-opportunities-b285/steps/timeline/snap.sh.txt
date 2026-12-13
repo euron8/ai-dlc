@@ -1,0 +1,8 @@
+cd /Users/n8/git/graph
+for br in ai-dlc/carry-over/base-coinbase-offramp ai-dlc/bug/rebalance-trigger-inconsistency; do
+echo "## $br"
+git log --reverse --format='%h %cI' 4a66b7ce2..$br -- _bmad-output/pipeline-snapshot.md | while read c t; do
+  f=$(git show "${c}:_bmad-output/pipeline-snapshot.md" 2>/dev/null | grep -m1 'current_step_file' | cut -c1-60)
+  echo "$t $f"
+done | awk '{k=$2" "$3" "$4; if(k!=p) print; p=k}'
+done

@@ -220,6 +220,44 @@ FXC_REMEDY_TAIL="otherwise this is the regrowth fixture-mutants.md 'One run per 
 FXC_GUARD_A='[ "${BASH_SOURCE[0]}" = "$0" ] || return 0'
 FXC_GUARD_B='if [ "${BASH_SOURCE[0]}" = "$0" ]; then'
 
+# THE INSTALL MAP (BL-1268 item 12), ONE marked line, `<core/ path>><installed path>` per class: scripts/install.sh copies
+# each core/ path on the left to the consumer path on the right. A start logged from an INSTALLED path is counted
+# against its core/ row: fxc_count and fxc_cells_judge's subj() read this line through FXC_IMAP_AWK, and
+# scripts/validate-fixture-inprocess.sh's arm CP reads the SAME line as data (its awk, from this file) for its
+# install-path exclusion, binding each class to scripts/install.sh (CP-I). Never restated: edit this line.
+FXC_INSTALL_MAP='core/scripts/>scripts/ai-dlc/ core/skills/>.claude/skills/ core/hooks/>.claude/hooks/ core/git-hooks/pre-push>.githooks/pre-push core/schemas/>.claude/schemas/ core/session-driver/>.claude/session-driver/ core/fixtures/>tests/fixtures/'
+# FXC_IMAP_AWK, one awk function string, read by fxc_count and fxc_cells_judge; never copied. The caller exports
+# FXC_IM="$FXC_INSTALL_MAP" and calls imap_init(<mode>) in BEGIN. THE MODE is an explicit argument of both readers:
+#   -    no class maps (a `<log>.inproc` file: an fx_inproc row names the path the fixture SOURCED, never an install).
+#   dir  the six directory classes map; `.githooks/pre-push` does not. The judge passes it for a fixture whose
+#        inputs.decl lists `.githooks/pre-push` under any marker: that fixture starts the DISTRIBUTION hook, a file of
+#        its own, so a `.githooks/pre-push` start is never core/git-hooks/pre-push there.
+#   all  every class maps (any other fixture, and J2's no-declaration fixture alike: the condition reads inputs.decl).
+# imap(f) returns f with its RIGHTMOST installed segment replaced by its core/ path, or "" when none applies. A
+# directory class matches only as whole segments (`/<d>` with a `/` before it, or at the start of a relative path):
+# `x.claude/hooks/`, `myscripts/ai-dlc/` and `<other>/ai-dlc-update/` are no installed path, and an agent tree's
+# `.claude/worktrees/<a>/core/scripts/X` carries no installed segment, so it stays on its repo path. The file class
+# matches only as the whole tail (`/.githooks/pre-push` at the end). The reader counts a start when f OR imap(f)
+# matches the row; the two are disjoint (no row is an installed path, and `.githooks/pre-push` maps only where no
+# row can name it), so no precedence is needed.
+FXC_IMAP_AWK='
+function imap_init(mode,   n, i, q, mp) {
+  NIM = 0; if (mode != "dir" && mode != "all") return
+  n = split(ENVIRON["FXC_IM"], mp, " ")
+  for (i = 1; i <= n; i++) { split(mp[i], q, ">"); if (q[2] !~ /\/$/ && mode != "all") continue; NIM++; IMS[NIM] = q[1]; IMD[NIM] = q[2] }
+}
+function imap(f,   s, i, d, k, p, bp, bi) {
+  if (NIM == 0) return ""
+  s = "/" f; bp = 0
+  for (i = 1; i <= NIM; i++) { d = "/" IMD[i]
+    if (IMD[i] ~ /\/$/) { p = 0; while ((k = index(substr(s, p + 1), d)) > 0) p += k
+                          if (p > bp) { bp = p; bi = i } }
+    else if (length(s) >= length(d) && substr(s, length(s) - length(d) + 1) == d) { p = length(s) - length(d) + 1; if (p > bp) { bp = p; bi = i } } }
+  if (bp == 0) return ""
+  return substr(substr(s, 1, bp) IMS[bi] substr(s, bp + length(IMD[bi]) + 1), 2)
+}
+'
+
 # THE HEREDOC TRACKER, one awk function string read by P2's scan; never copied. A heredoc
 # body is data. A `<<` outside quotes on a non-comment line, not `<<<`, opens a body whose delimiter is the next word
 # (quoted, backslashed or bare; `<<-` strips leading tabs); a word that cannot start a name opens nothing; several
@@ -293,8 +331,10 @@ RC
 # and `..` removes the segment before it; a `..` with nothing before it is dropped on an absolute path (`/..` is `/`) and
 # kept on a relative one. A segment merely CONTAINING `..` (`x..`, `..b`) is a name, never a `..`. A field with no `.`/`..`
 # segment and no `//` is compared untouched. Why textual resolution is the physical one here: see THE DECLARATION.
+# The third argument is THE MODE of FXC_IMAP_AWK (`-`, `dir` or `all`), passed by every caller: a start counts when its
+# normalised path or that path's imap() matches.
 fxc_count() {
-  P="$2" awk -F'\t' 'function nrm(s,   lead, n, a, i, k, o, r) {
+  P="$2" FXC_IM="$FXC_INSTALL_MAP" awk -F'\t' -v imode="${3:--}" "$FXC_IMAP_AWK"'function nrm(s,   lead, n, a, i, k, o, r) {
       lead = (substr(s, 1, 1) == "/"); n = split(s, a, "/"); k = 0
       for (i = 1; i <= n; i++) {
         if (a[i] == "" || a[i] == ".") continue
@@ -304,9 +344,10 @@ fxc_count() {
       r = ""; for (i = 1; i <= k; i++) r = r (i > 1 ? "/" : "") o[i]
       return (lead ? "/" : "") r
     }
-    BEGIN { p = ENVIRON["P"]; s = "/" p; ls = length(s) }
+    function hit(f) { return f == p || f == s || (length(f) > ls && substr(f, length(f) - ls + 1) == s) }
+    BEGIN { p = ENVIRON["P"]; s = "/" p; ls = length(s); imap_init(imode) }
     { f = ($1 ~ /(^|\/)\.\.?(\/|$)/ || index($1, "//") > 0) ? nrm($1) : $1 }
-    f == p || f == s || (length(f) > ls && substr(f, length(f) - ls + 1) == s) { n++ } END { print n + 0 }' "$1"
+    hit(f) || (NIM && (g = imap(f)) != "" && hit(g)) { n++ } END { print n + 0 }' "$1"
 }
 
 # fxc_glob_n <root> <glob>: number of paths the glob matches under root
@@ -335,8 +376,18 @@ fxc_impl_of() {
 # fixture's own content key does not hold. The key is the judged key (the shard stub's IMPL through fxc_impl_of, else
 # the fixture); the last field is always `unlisted`, the row format being kept for the verdict stores written under it.
 # One awk resolves every stub.
+# THE INSTALL-MAP MARKER (BL-1268 item 12): the key field reads `<key>+imap` for a fixture whose judgement the install
+# map can move: its own invocations.decl carries a PATH row (never `*` or `inproc:`) in a mapped class (a left side of
+# FXC_INSTALL_MAP: under a directory class, or equal to the file class), AND its population SPELLS an installed path:
+# a right side of FXC_INSTALL_MAP (trailing `/` dropped), `install.sh`, or one of the two lib entry points that start
+# one without spelling it, `hook_drive` (default hook `.githooks/pre-push`) and `world_install` (runs install.sh).
+# THE POPULATION: every regular file at the top of the fixture's directory and of its shard IMPL's (fxc_impl_of), and
+# every file its inputs.decl names under core/fixtures/ (a `core/fixtures/<x>/` line: that directory's top-level
+# files), core/fixtures/lib/ excepted (its two entry points are the tokens above). Comments count: a spelling is enough.
+# A fixture with no such row cannot move (the map only adds starts to a path row's count, its C1 population and its
+# J6 measure); one with a row whose population never spells an installed path starts none.
 fxc_key_rows() {
-  local root="$1" w f; shift
+  local root="$1" w f d l x; shift
   w="$(mktemp -d "${TMPDIR:-/tmp}/fxc-keyrows.XXXXXX")" || return 2
   if [ $# -eq 0 ]; then
     for f in "$root"/core/fixtures/*/run.sh; do [ -f "$f" ] && printf '%s\n' "$f"; done > "$w/runs"
@@ -346,9 +397,44 @@ fxc_key_rows() {
   set --
   while IFS= read -r f; do set -- "$@" "$f"; done < "$w/runs"
   fxc_impl_of "$@" > "$w/impl" 2>/dev/null || :
-  FMT="$FXC_FORMAT" awk -F'\t' 'FILENAME == ARGV[1] { I[$1] = $2; next }
-    { fx = $0; sub(/\/run\.sh$/, "", fx); sub(/.*\//, "", fx); k = ($0 in I && I[$0] != "") ? I[$0] : fx
-      printf "%s\t#judge f%s %s unlisted\n", fx, ENVIRON["FMT"], k }' "$w/impl" "$w/runs"
+  # THE POPULATION, `<run.sh>\t<file>` rows, by globs and builtins alone (no fork).
+  while IFS= read -r f; do
+    d="${f%/run.sh}"
+    for x in "$d"/*; do [ -f "$x" ] && printf '%s\t%s\n' "$f" "$x"; done
+    if [ -f "$d/inputs.decl" ]; then
+      while IFS= read -r l || [ -n "$l" ]; do
+        l="${l%$'\r'}"; while :; do case "$l" in '!'*|'+'*) l="${l#?}" ;; *) break ;; esac; done
+        case "$l" in
+          core/fixtures/lib/*|core/fixtures/*'*'*|*..*) ;;
+          core/fixtures/*/) for x in "$root/$l"*; do [ -f "$x" ] && printf '%s\t%s\n' "$f" "$x"; done ;;
+          core/fixtures/?*) [ -f "$root/$l" ] && printf '%s\t%s\n' "$f" "$root/$l" ;;
+        esac
+      done < "$d/inputs.decl"
+    fi
+  done < "$w/runs" > "$w/pop"
+  while IFS=$'\t' read -r f x; do
+    case "$x" in ''|'!') continue ;; esac
+    for l in "$root/core/fixtures/$x"/*; do [ -f "$l" ] && printf '%s\t%s\n' "$f" "$l"; done
+  done < "$w/impl" >> "$w/pop"
+  FMT="$FXC_FORMAT" FXC_IM="$FXC_INSTALL_MAP" awk -F'\t' 'BEGIN { n = split(ENVIRON["FXC_IM"], mp, " ")
+      for (i = 1; i <= n; i++) { split(mp[i], q, ">"); NC++; CS[NC] = q[1]; t = q[2]; sub(/\/$/, "", t); TK[NC] = t }
+      TK[++NC] = "install.sh"; TK[++NC] = "hook_drive"; TK[++NC] = "world_install" }
+    function rowed(dc,   l, a, r, i) { r = 0
+      while ((getline l < dc) > 0) { if (l ~ /^[[:blank:]]*#/ || split(l, a, /[[:blank:]]+/) < 2) continue
+        if (a[1] == "") { a[1] = a[2]; a[2] = a[3] }
+        if (a[2] == "*" || a[2] ~ /^inproc:/) continue
+        for (i = 1; i <= n; i++) if ((CS[i] ~ /\/$/ && index(a[2], CS[i]) == 1) || a[2] == CS[i]) r = 1 }
+      close(dc); return r }
+    function spells(run,   j, l, i, hit) {
+      for (j = 1; j <= PN[run]; j++) { hit = 0
+        while (!hit && (getline l < PF[run, j]) > 0) for (i = 1; i <= NC; i++) if (index(l, TK[i])) { hit = 1; break }
+        close(PF[run, j]); if (hit) return 1 }
+      return 0 }
+    FILENAME == ARGV[1] { I[$1] = $2; next }
+    FILENAME == ARGV[2] { PF[$1, ++PN[$1]] = $2; next }
+    { fx = $0; sub(/\/run\.sh$/, "", fx); d = fx; sub(/.*\//, "", fx); k = ($0 in I && I[$0] != "") ? I[$0] : fx
+      if (rowed(d "/invocations.decl") && spells($0)) k = k "+imap"
+      printf "%s\t#judge f%s %s unlisted\n", fx, ENVIRON["FMT"], k }' "$w/impl" "$w/pop" "$w/runs"
   rm -rf "$w"
 }
 
@@ -513,6 +599,12 @@ fxc_census() {
 #   drives <fixture>                             this fixture runs <fixture>'s run.sh as a child (not a shard stub's
 #                                                exec or spawn of its parent): a tag the inner run emits is credited to
 #                                                <fixture>'s own cells.decl, which the sandbox must also hold (inputs.decl)
+#   stub <subject> why=<reason>                  (BL-1268 item 12) a start of <subject> made from its INSTALLED path is a
+#                                                fixture stub standing in that slot, not the subject: THE INSTALL MAP
+#                                                (FXC_INSTALL_MAP) is not applied to <subject>'s row, in J2, J3, J6 and
+#                                                C1-C3 alike. A start at its REPO path still counts. Refused (C2) where the
+#                                                same file declares a cli, e2e or nested-child cell of <subject>, and
+#                                                then never honoured: a stub row can exempt no start a cell covers.
 # `#` comments and blank lines ignored. A cell id matches [A-Za-z0-9_.-]+ and is unique within the file. A missing
 # cells.decl reads as an EMPTY one (lead ruling): a fixture that starts no subject passes with nothing to tag.
 # THE EMISSION SITE: the fixture starts a subject as `FXCELL=<id> bash <subject>`. The counter rc logs `${FXCELL:-}`
@@ -531,12 +623,22 @@ fxc_census() {
 # A file that cannot be opened prints no F row; the caller compares F rows with the list it handed over.
 fxc_cells_parse() {
   [ $# -gt 0 ] || return 0
-  awk 'FNR == 1 { print "F\t" FILENAME; delete ID }
+  awk 'FNR == 1 { print "F\t" FILENAME; delete ID; delete ST; delete CS }
     { sub(/\r$/, "") } $0 ~ /^[[:blank:]]*$/ || $0 ~ /^[[:blank:]]*#/ { next }
     { raw = $0; k = $1
       if (k == "drives") { if (NF != 2 || $2 !~ /^[A-Za-z0-9_.-]+$/) { print "E\t" FILENAME "\t" FNR "\tC2\ta drives row is exactly `drives <fixture>`\t" raw; next }
         print "R\t" FILENAME "\tdrives\t" $2 "\t-\t\t" FNR; next }
-      if (k != "cli" && k != "e2e" && k != "nested") { print "E\t" FILENAME "\t" FNR "\tC2\tunknown row kind " k " (want cli, e2e, nested or drives)\t" raw; next }
+      if (k == "stub") {
+        if (NF < 3 || substr($3, 1, 4) != "why=") { print "E\t" FILENAME "\t" FNR "\tC2\ta stub row is `stub <subject> why=<reason>`\t" raw; next }
+        why = raw; sub(/^[[:blank:]]*[^[:blank:]]+[[:blank:]]+[^[:blank:]]+[[:blank:]]+why=/, "", why)
+        g = why; gsub(/[[:blank:]]/, "", g)
+        if (g == "") { print "E\t" FILENAME "\t" FNR "\tC4\tan empty why= on a stub row\t" raw; next }
+        if ($2 in CS) { print "E\t" FILENAME "\t" FNR "\tC2\ta stub row names " $2 ", which this file declares a cell of (line " CS[$2] "): a stub row exempts no start a cell covers\t" raw; next }
+        ST[$2] = FNR; print "R\t" FILENAME "\tstub\t" $2 "\t-\t" why "\t" FNR; next }
+      if (k != "cli" && k != "e2e" && k != "nested") { print "E\t" FILENAME "\t" FNR "\tC2\tunknown row kind " k " (want cli, e2e, nested, drives or stub)\t" raw; next }
+      s = (k == "nested") ? $3 : $2
+      if (s in ST) { print "E\t" FILENAME "\t" FNR "\tC2\ta " k " cell of " s ", which a stub row of this file names (line " ST[s] "): a stub row exempts no start a cell covers\t" raw }
+      if (!(s in CS)) CS[s] = FNR
       if (k == "cli") { if (NF != 3) { print "E\t" FILENAME "\t" FNR "\tC2\ta cli row is exactly `cli <subject> <cell-id>`\t" raw; next } why = "" }
       else {
         if (NF < 4 || substr($4, 1, 4) != "why=") { print "E\t" FILENAME "\t" FNR "\tC2\tan " k " row ends in why=<reason>\t" raw; next }
@@ -592,11 +694,13 @@ fxc_guarded() {
 # `env -i`) is absent, so its child reads as having no parent. THE MARKER-ROW EQUALITY: for a subject with at least one
 # `#inproc` marker, the marker count must equal the <log>.inproc row count for that subject, or every start covered only
 # through one of its markers reads C1. The 6th argument is that file; absent, missing or unreadable it reads as empty
-# (/dev/null). The J7 call passes none.
+# (/dev/null). The J7 call passes none. The 7th argument is THE MODE of FXC_IMAP_AWK for the START rows of <log>
+# (fxc_count's, `-`, `dir` or `all`; absent reads `-`): the J7 call, whose <log> is a `<log>.inproc` file, passes `-`.
+# The <log>.inproc rows (6th argument) and an `#inproc` marker's subject path are always matched unmapped (subj(x, 0)).
 fxc_cells_judge() {
   local ip="${6:-}"; [ -n "$ip" ] || ip=/dev/null
   # An .inproc operand awk cannot open (missing, unreadable) is replaced by /dev/null before the main loop reads it.
-  awk -F'\t' -v outer="${4:-}" -v root="${5:-}" 'BEGIN { if ((getline ipl < ARGV[3]) < 0) ARGV[3] = "/dev/null"; else close(ARGV[3]) }
+  FXC_IM="$FXC_INSTALL_MAP" awk -F'\t' -v outer="${4:-}" -v root="${5:-}" -v imode="${7:--}" "$FXC_IMAP_AWK"'BEGIN { imap_init(imode); if ((getline ipl < ARGV[3]) < 0) ARGV[3] = "/dev/null"; else close(ARGV[3]) }
     function strip(p) { sub(/^\/private\//, "/", p); return p }
     function nrm(s,   lead, n, a, i, k, o, r) {
       lead = (substr(s, 1, 1) == "/"); n = split(s, a, "/"); k = 0
@@ -609,7 +713,7 @@ fxc_cells_judge() {
       return (lead ? "/" : "") r
     }
     FILENAME == ARGV[1] { if ($0 != "" && $0 != "*") T[++nt] = $0; next }
-    FILENAME == ARGV[2] { if ($1 == "R") { if ($3 == "nested") N[$4 SUBSEP $5] = 1; else if ($3 == "drives") { } else if ($3 == "inner") { x = $2; sub(/\/cells\.decl$/, "", x); sub(/.*\//, "", x); IN[$4 SUBSEP $5 SUBSEP x] = 1 } else C[$4 SUBSEP $5] = 0 } next }
+    FILENAME == ARGV[2] { if ($1 == "R") { if ($3 == "nested") { N[$4 SUBSEP $5] = 1; HC[$5] = 1 } else if ($3 == "drives") { } else if ($3 == "stub") NM[$4] = 1; else if ($3 == "inner") { x = $2; sub(/\/cells\.decl$/, "", x); sub(/.*\//, "", x); IN[$4 SUBSEP $5 SUBSEP x] = 1 } else { C[$4 SUBSEP $5] = 0; HC[$4] = 1 } } next }
     # innerok: a tag is an INNER run tag only when a start in its parent chain is the run.sh of another fixture X (not the
     # judged one) whose cells.decl declares it for this subject: credited to the process that emitted it, by the start log.
     # A pid whose FIRST logged start is the judged fixture run.sh and which later logs another run.sh is that fixture exec of
@@ -621,18 +725,22 @@ fxc_cells_judge() {
         if (substr(q, 1, length(rt)) == rt && substr(q, length(rt) + 1) ~ /^[^\/]+\/run\.sh$/ && f0 !~ ("(^|/)core/fixtures/" outer "/run[.]sh$")) { x = substr(q, length(rt) + 1); sub(/\/run\.sh$/, "", x); if (x != outer && ((s SUBSEP t SUBSEP x) in IN)) return 1 }
         p = PP[p] }
       return 0 }
-    function subj(x,   f, s, best, i, p, lp) { f = (x ~ /(^|\/)\.\.?(\/|$)/ || index(x, "//") > 0) ? nrm(x) : x; s = ""; best = 0
+    # subj(x, m): the longest target x matches; with m set and a mode other than `-`, imap(x) is matched too, except
+    # against a target a `stub` row names (NM) that no cli, e2e or nested-child row of the same parse names (HC).
+    function subj(x, m,   f, g, s, best, i, p, lp) { f = (x ~ /(^|\/)\.\.?(\/|$)/ || index(x, "//") > 0) ? nrm(x) : x; s = ""; best = 0
+      g = (m && NIM) ? imap(f) : ""
       for (i = 1; i <= nt; i++) { p = T[i]; lp = length(p)
-        if ((f == p || f == "/" p || (length(f) > lp + 1 && substr(f, length(f) - lp) == "/" p)) && lp > best) { best = lp; s = p } }
+        if ((f == p || f == "/" p || (length(f) > lp + 1 && substr(f, length(f) - lp) == "/" p) ||
+             (g != "" && !((p in NM) && !(p in HC)) && (g == p || g == "/" p || (length(g) > lp + 1 && substr(g, length(g) - lp) == "/" p)))) && lp > best) { best = lp; s = p } }
       return s }
     # An `#inproc` marker (THE IN-PROCESS PARENT MARKER, beside THE EMISSION SITE) is no start: it names its id as a parent
-    # whose subject is field 5 matched as a start path is, and links to field 4 for innerok, then stops.
+    # whose subject is field 5 matched, unmapped, as a start path is, and links to field 4 for innerok, then stops.
     # THE MARKER-ROW EQUALITY: per subject, the `#inproc` markers must equal the <log>.inproc rows (6th argument, matched
     # by the same longest-target match). A start covered only through a marker of a subject whose counts differ is held
     # and printed as C1 in END; a subject with no marker is never held, so a log with no marker judges as before.
-    FILENAME == ARGV[3] { if ($0 != "") IR[subj($0)]++; next }
-    $1 == "#inproc" { LP[$2] = subj($5); PP[$2] = $4; MK[$2] = 1; MC[LP[$2]]++; next }
-    { s = subj($1)
+    FILENAME == ARGV[3] { if ($0 != "") IR[subj($0, 0)]++; next }
+    $1 == "#inproc" { LP[$2] = subj($5, 0); PP[$2] = $4; MK[$2] = 1; MC[LP[$2]]++; next }
+    { s = subj($1, 1)
       par = ($4 != "" && ($4 in LP)) ? LP[$4] : ""
       LP[$2] = s; if (!($2 in PA0)) PA0[$2] = $1; PA[$2] = $1; if ($4 != $2) PP[$2] = $4
       if (s == "") { if ($3 != "") print "C2\t-\t" $3 "\t" $1; next }
@@ -1294,6 +1402,7 @@ fxc_static_join() {
       FILENAME == ARGV[3] { if ($1 == "E" && $2 == fx) { print "E\t" fx "\tP2\t" $3 "\t" $4 "\t" $5; bad = 1 } next }
       $1 == "E" { print "E\t" fx "\t" $4 "\t" $3 "\t" $5; bad = 1; next }
       $1 == "R" && $3 == "drives" { next }
+      $1 == "R" && $3 == "stub" { if (!($4 in N)) { print "E\t" fx "\tC2\t" $7 "\tstub row names " $4 ", which is no path row of invocations.decl"; bad = 1 }; next }
       $1 == "R" && $3 == "inner" { INN[$4]++; next }
       $1 == "R" { if (!($4 in N)) { print "E\t" fx "\tC2\t" $7 "\t" $3 " row names " $4 ", which is no path row of invocations.decl"; bad = 1 }
                   if ($3 == "nested") { if (!($5 in N)) { print "E\t" fx "\tC2\t" $7 "\tnested row names child " $5 ", which is no path row of invocations.decl"; bad = 1 } else NEST[$5] = 1 }
@@ -1322,6 +1431,12 @@ fxc_inproc_listed() {
 }
 FXC_CELLS_REMEDY="build the fixture in-process (.claude/rules/fixture-mutants.md 'One run per distinct state'; the reference fixtures BL-878 names: ledger-reverify-unfalsifiable, story-evidence-scaffold), and declare each remaining start in cells.decl -- \`cli <subject> <cell-id>\`, \`e2e <subject> <cell-id> why=<reason>\`, \`nested <parent> <child> why=<reason>\` -- started as \`FXCELL=<cell-id> bash <subject>\`"
 
+# fxc_rmode <row>: sets FXC_RM to the map mode for one row of fxc_judge (its imode, or `-` for a row a stub row takes off
+# the map); reads fxc_judge's imode, fxc_ns and fxc_nc. No subshell.
+fxc_rmode() {
+  FXC_RM="$imode"
+  case "$fxc_ns" in *" $1 "*) case "$fxc_nc" in *" $1 "*) ;; *) FXC_RM=- ;; esac ;; esac
+}
 # fxc_judge <fixture> <decl> <log> <root>: messages on stdout; returns 0 pass, 1 FAIL, 2 BROKEN.
 fxc_judge() {
   local fx="$1" decl="$2" log="$3" root="$4" jl fd inp w rc=0 tot kind c k g tgt raw dcl m n rows p nb nd ns T=$'\t'
@@ -1338,13 +1453,33 @@ fxc_judge() {
   jl="$w/log"
   : > "$w/req"
   [ -f "$inp" ] && fxc_req "$inp" > "$w/req"
+  # THE MODE of every start-log match below (FXC_IMAP_AWK): `dir` when inputs.decl lists `.githooks/pre-push` under any
+  # marker, else `all` -- read the same with or without an invocations.decl (J2), and `all` with no inputs.decl.
+  # String work only: no fork.
+  local imode=all il
+  if [ -f "$inp" ]; then
+    while IFS= read -r il || [ -n "$il" ]; do
+      il="${il%$'\r'}"
+      while :; do case "$il" in '!'*|'+'*) il="${il#?}" ;; *) break ;; esac; done
+      [ "$il" = .githooks/pre-push ] && { imode=dir; break; }
+    done < "$inp"
+  fi
+  # A `stub` row (fxc_cells_parse) takes its subject's row off the map (fxc_rmode sets `-` for it) unless a cli, e2e
+  # or nested-child row of the same cells.decl names that subject. Read here by string work alone, as the C arms read it.
+  local fxc_ns=" " fxc_nc=" " cl ck ca cb
+  if [ -f "$fd/cells.decl" ]; then
+    while IFS= read -r cl || [ -n "$cl" ]; do
+      cl="${cl%$'\r'}"; read -r ck ca cb _ <<< "$cl"
+      case "$ck" in stub) fxc_ns="$fxc_ns$ca " ;; cli|e2e) fxc_nc="$fxc_nc$ca " ;; nested) fxc_nc="$fxc_nc$cb " ;; esac
+    done < "$fd/cells.decl"
+  fi
   tot="$(awk -F'\t' '$1 != "#inproc" { n++ } END { print n + 0 }' "$jl")"
   if [ ! -f "$decl" ]; then
     printf '%s: FAIL (J2): no invocations.decl in the fixture directory. Measured on this run -- write this as %s/invocations.decl:\n' "$fx" "${fd#"$root"/}"
     printf '  %s *\n' "$tot"
     # A bash subject this run never started is printed with its 0, so the printed declaration, written, passes J6.
     while IFS= read -r p; do
-      n="$(fxc_count "$jl" "$p")"; fxc_subject_kind "$root/$p"
+      fxc_rmode "$p"; n="$(fxc_count "$jl" "$p" "$FXC_RM")"; fxc_subject_kind "$root/$p"
       { [ "$n" -gt 0 ] || [ "$FXC_KIND" = bash ]; } && printf '  %s %s\n' "$n" "$p"
     done < "$w/req"
     rc=1
@@ -1373,12 +1508,12 @@ EOF
         if ! grep -qxF -- "$tgt" "$w/req"; then
           printf '%s: FAIL (J4): row "%s" names %s, which is not a `!` (REQUIRED) file line of %s -- an inproc: row binds to the declaration, never a second list\n' "$fx" "$raw" "$tgt" "${inp#"$root"/}"; rc=1; continue
         fi
-        m=0; [ -f "$log.inproc" ] && m="$(fxc_count "$log.inproc" "$tgt")"
+        m=0; [ -f "$log.inproc" ] && m="$(fxc_count "$log.inproc" "$tgt" -)"
       elif [ "$tgt" != '*' ]; then
         if ! grep -qxF -- "$tgt" "$w/req"; then
           printf '%s: FAIL (J4): row "%s" names %s, which is not a `!` (REQUIRED) file line of %s -- a path row binds to the declaration, never a second list\n' "$fx" "$raw" "$tgt" "${inp#"$root"/}"; rc=1; continue
         fi
-        m="$(fxc_count "$jl" "$tgt")"
+        fxc_rmode "$tgt"; m="$(fxc_count "$jl" "$tgt" "$FXC_RM")"
       else
         m="$tot"
       fi
@@ -1401,7 +1536,7 @@ EOF
     while IFS="$T" read -r kind p; do
       case "$kind" in
         B) nb=$((nb + 1)) ;; D) nd=$((nd + 1)) ;; S) ns=$((ns + 1)) ;;
-        G) printf '%s: FAIL (J6): %s is a `!` bash subject with no invocations.decl row -- row to add, measured on this run: %s %s\n' "$fx" "$p" "$(fxc_count "$jl" "$p")" "$p"; rc=1; printf '%s\n' "$p" >> "$w/tgts" ;;
+        G) fxc_rmode "$p"; printf '%s: FAIL (J6): %s is a `!` bash subject with no invocations.decl row -- row to add, measured on this run: %s %s\n' "$fx" "$p" "$(fxc_count "$jl" "$p" "$FXC_RM")" "$p"; rc=1; printf '%s\n' "$p" >> "$w/tgts" ;;
       esac
     done < "$w/b2"
     printf 'J6: %s: %s bash subject(s) rowed; outside the population: %s data file(s), %s non-shell script(s)\n' "$fx" "$nb" "$nd" "$ns"
@@ -1420,7 +1555,7 @@ EOF
       # or ending in /<path>), through fxc_cells_judge's longest-target match: with no cells declared, every matched
       # row is printed as one C1 row naming its logged path, and an unmatched row prints nothing.
       : > "$w/ipc"
-      fxc_cells_judge "$w/ipt" "$w/ipc" "$log.inproc" > "$w/ipj" 2>/dev/null
+      fxc_cells_judge "$w/ipt" "$w/ipc" "$log.inproc" "" "" "" - > "$w/ipj" 2>/dev/null
       awk -F'\t' 'FILENAME == ARGV[1] { if ($1 == "C1") M[$3] = 1; next } !($1 in M) && !S[$1]++ { print }' "$w/ipj" "$log.inproc" 2>/dev/null > "$w/ipu"
       if [ ! -s "$w/ipt" ]; then
         printf '%s: FAIL (J7): fx_inproc logged %s in-process pass(es) (%s) and invocations.decl carries no `inproc:` row -- declare each subject as `<N> inproc:<path>`; a fixture never opts out of counting while it still logs\n' \
@@ -1451,7 +1586,7 @@ EOF
       [ -n "$p" ] && [ "$p" != "$ck" ] && [ -f "$root/core/fixtures/$p/cells.decl" ] || continue
       fxc_cells_parse "$root/core/fixtures/$p/cells.decl" | awk -F'\t' -v OFS='\t' '$1 == "R" && ($3 == "cli" || $3 == "e2e") { $3 = "inner"; print }' >> "$w/cells"
     done < "$w/inner"
-    fxc_cells_judge "$w/tgts" "$w/cells" "$jl" "$ck" "$root" "$log.inproc" > "$w/cj"
+    fxc_cells_judge "$w/tgts" "$w/cells" "$jl" "$ck" "$root" "$log.inproc" "$imode" > "$w/cj"
     nf="$(grep -cE '^C[123]	' "$w/cj")" || nf=0
     ne="$(grep -c '^E	' "$w/cells")" || ne=0
     awk -F'\t' '$1 == "R" && $3 == "cli" { print $4 }' "$w/cells" | LC_ALL=C sort -u > "$w/cli"
@@ -1621,6 +1756,67 @@ fxc_cells_self_probe() {
     END { print NR ":" ok + 0 }' "$S/cel.log" 2>/dev/null)"
   [ "$g" = "4:4" ] && sp_ok "E2E the real rc logs the tag and the parent pid, and a grandchild of a tagged start logs an empty tag" \
     || sp_bad "E2E the real rc's cell fields: rows:matched = $g, want 4:4"
+  # THE INSTALL MAP (FXC_INSTALL_MAP, BL-1268 item 12), both directions, per class, as sp_seed cells (the pinned cell
+  # count is unchanged while green). im <dir> <inputs.decl rows> <invocations.decl rows> <cells.decl rows or ->, `|`-separated.
+  im() { mkdir -p "$SPR/$1"; printf '%s\n' "$2" | tr '|' '\n' > "$SPR/$1/inputs.decl"; rm -f "$SPR/$1/invocations.decl" "$SPR/$1/cells.decl"
+    [ "$3" = - ] || printf '%s\n' "$3" | tr '|' '\n' > "$SPR/$1/invocations.decl"; [ "$4" = - ] || printf '%s\n' "$4" | tr '|' '\n' > "$SPR/$1/cells.decl"; }
+  mkdir -p "$SPR/core/skills/s" "$SPR/core/hooks" "$SPR/core/schemas" "$SPR/core/git-hooks" "$SPR/core/session-driver" "$SPR/core/fixtures/fx"
+  printf ':\n' > "$SPR/core/session-driver/sd.sh"; printf ':\n' > "$SPR/core/fixtures/fx/l.sh"
+  printf ':\n' > "$SPR/core/skills/s/sk.sh"; printf ':\n' > "$SPR/core/hooks/hk.sh"; printf ':\n' > "$SPR/core/schemas/sc.sh"
+  printf '#!/usr/bin/env bash\n:\n' > "$SPR/core/git-hooks/pre-push"
+  local spec cls row ip
+  for spec in "s:core/scripts/gsub.sh:/w/cons/scripts/ai-dlc/gsub.sh" "k:core/skills/s/sk.sh:/w/cons/.claude/skills/s/sk.sh" \
+              "h:core/hooks/hk.sh:/w/cons/.claude/hooks/hk.sh" "m:core/schemas/sc.sh:/w/cons/.claude/schemas/sc.sh" \
+              "p:core/git-hooks/pre-push:/w/cons/.githooks/pre-push" "d:core/session-driver/sd.sh:/w/cons/.claude/session-driver/sd.sh" \
+              "f:core/fixtures/fx/l.sh:/w/cons/tests/fixtures/fx/l.sh"; do
+    cls="${spec%%:*}"; row="${spec#*:}"; ip="${row#*:}"; row="${row%%:*}"
+    im "imf$cls" "!$row" "2 *|1 $row" -; CL="limf$cls"; cl "$R0" "$ip${T}101${T}${T}100"
+    sp_seed "IMAP an untagged start from the installed path $ip FIRES C1 against $row" 1 "imf$cls" "$SPR/limf$cls" "p: FAIL (C1): $row started as a separate program with no FXCELL tag ($ip)"
+    im "imq$cls" "!$row" "2 *|1 $row" "e2e $row a why=probe"; CL="limq$cls"; cl "$R0" "$ip${T}101${T}a${T}100"
+    sp_seed "IMAP a tagged start from $ip counts 1 against $row (J3) and passes" 0 "imq$cls" "$SPR/limq$cls" "ok C: p: 1 subject start(s), 1 tagged"
+  done
+  # Near-misses, each a 0 row that a start of the subject would FAIL: no installed SEGMENT (x.claude/hooks/,
+  # myscripts/ai-dlc/, <other>/ai-dlc-x/, x.claude/session-driver/, mytests/fixtures/), and a pre-push name that is not the whole tail.
+  for spec in "h1:core/hooks/hk.sh:/w/x.claude/hooks/hk.sh" "s1:core/scripts/gsub.sh:/w/myscripts/ai-dlc/gsub.sh" \
+              "s2:core/scripts/gsub.sh:/w/scripts/ai-dlc""-x/gsub.sh" "p1:core/git-hooks/pre-push:/w/cons/.githooks/pre-push.d" \
+              "d1:core/session-driver/sd.sh:/w/x.claude/session-driver/sd.sh" "f1:core/fixtures/fx/l.sh:/w/mytests/fixtures/fx/l.sh"; do
+    cls="${spec%%:*}"; row="${spec#*:}"; ip="${row#*:}"; row="${row%%:*}"
+    im "imn$cls" "!$row" "2 *|0 $row" -; CL="limn$cls"; cl "$R0" "$ip${T}101${T}${T}100"
+    sp_seed "IMAP the near-miss $ip is no start of $row" 0 "imn$cls" "$SPR/limn$cls" "ok C: p: 0 subject start(s), 0 tagged"
+  done
+  # An agent tree's .claude/worktrees/<a>/core/scripts/ path carries no installed segment: it counts on its repo path.
+  im imwt '!core/scripts/gsub.sh' '2 *|1 core/scripts/gsub.sh' 'e2e core/scripts/gsub.sh a why=probe'; CL=limwt
+  cl "$R0" "/w/.claude/worktrees/agent-1/core/scripts/gsub.sh${T}101${T}a${T}100"
+  sp_seed "IMAP a .claude/worktrees/<a>/core/scripts start stays on its repo path and counts" 0 imwt "$SPR/limwt" "ok C: p: 1 subject start(s), 1 tagged"
+  # THE PRE-PUSH CONDITION: with `.githooks/pre-push` listed in inputs.decl (any marker) the file class does not map,
+  # while a directory class still does (mode dir).
+  im impl '!core/git-hooks/pre-push|+.githooks/pre-push' '2 *|0 core/git-hooks/pre-push' -; CL=limpl; cl "$R0" "/w/cons/.githooks/pre-push${T}101${T}${T}100"
+  sp_seed "IMAP a .githooks/pre-push start is no start of core/git-hooks/pre-push where inputs.decl lists .githooks/pre-push" 0 impl "$SPR/limpl" "ok C: p: 0 subject start(s), 0 tagged"
+  im impd '!core/scripts/gsub.sh|+.githooks/pre-push' '2 *|1 core/scripts/gsub.sh' -; CL=limpd; cl "$R0" "/w/cons/scripts/ai-dlc/gsub.sh${T}101${T}${T}100"
+  sp_seed "IMAP a directory class still maps where inputs.decl lists .githooks/pre-push" 1 impd "$SPR/limpd" "p: FAIL (C1): core/scripts/gsub.sh started as a separate program with no FXCELL tag (/w/cons/scripts/ai-dlc/gsub.sh)"
+  # J2 (no declaration) reads the same condition: the printed row counts the installed start.
+  im imj2 '!core/scripts/gsub.sh' - -; CL=limj2; cl "$R0" "/w/cons/scripts/ai-dlc/gsub.sh${T}101${T}${T}100"
+  sp_seed "IMAP J2's printed declaration counts an installed start" 1 imj2 "$SPR/limj2" "  1 core/scripts/gsub.sh"
+  # .inproc is unmapped (mode -): an fx_inproc row naming the installed path matches no inproc: row (J7) and counts 0.
+  im imip '!core/scripts/gsub.sh' '1 *|0 core/scripts/gsub.sh|1 inproc:core/scripts/gsub.sh' -; CL=limip; cl "$R0"
+  printf '%s\n' /w/cons/scripts/ai-dlc/gsub.sh > "$SPR/limip.inproc"
+  sp_seed "IMAP an installed path in <log>.inproc stays unmapped: the inproc: row measures 0" 1 imip "$SPR/limip" 'row "1 inproc:core/scripts/gsub.sh": measured 0, declared 1'
+  sp_seed "IMAP an installed path in <log>.inproc stays unmapped: J7 names it" 1 imip "$SPR/limip" "name no \`inproc:\` row's path (/w/cons/scripts/ai-dlc/gsub.sh)"
+  # THE STUB ROW, both directions: it exempts an installed-path start (J3 measures 0, C1 quiet); it never exempts the
+  # repo-path start of the same subject; beside a cell of the subject it is not honoured (stub first, so its R row is
+  # parsed). A fixture without the row counts the installed start: the IMAP FIRES cell above (imfs).
+  im imst '!core/scripts/gsub.sh' '2 *|0 core/scripts/gsub.sh' 'stub core/scripts/gsub.sh why=a fixture stub in the installed slot'
+  CL=limst; cl "$R0" "/w/cons/scripts/ai-dlc/gsub.sh${T}101${T}${T}100"
+  sp_seed "STUB a stub row exempts an installed-path start of its subject" 0 imst "$SPR/limst" "ok C: p: 0 subject start(s), 0 tagged"
+  im imsr '!core/scripts/gsub.sh' '2 *|0 core/scripts/gsub.sh' 'stub core/scripts/gsub.sh why=a fixture stub in the installed slot'
+  CL=limsr; cl "$R0" "$G${T}101${T}${T}100"
+  sp_seed "STUB a stub row does not exempt the repo-path start (J3 counts it)" 1 imsr "$SPR/limsr" 'row "0 core/scripts/gsub.sh": measured 1, declared 0'
+  sp_seed "STUB a stub row does not exempt the repo-path start (C1 fires)" 1 imsr "$SPR/limsr" "p: FAIL (C1): core/scripts/gsub.sh started as a separate program with no FXCELL tag ($G)"
+  im imsc '!core/scripts/gsub.sh' '2 *|1 core/scripts/gsub.sh' 'stub core/scripts/gsub.sh why=a fixture stub|e2e core/scripts/gsub.sh a why=probe'
+  CL=limsc; cl "$R0" "/w/cons/scripts/ai-dlc/gsub.sh${T}101${T}${T}100"
+  sp_seed "STUB a stub row beside a cell of its subject is not honoured: the installed start counts and FIRES C1" 1 imsc "$SPR/limsc" "p: FAIL (C1): core/scripts/gsub.sh started as a separate program with no FXCELL tag (/w/cons/scripts/ai-dlc/gsub.sh)"
+  out="$(fxc_cells_parse "$SPR/imsc/cells.decl" 2>/dev/null)"
+  if grep -q '^E	.*	C2	a e2e cell of core/scripts/gsub.sh, which a stub row of this file names' <<<"$out"; then :; else sp_bad "STUB the parse did not refuse a cell beside a stub row: $(tr '\n' ' ' <<<"$out")"; fi
   FXC_CELLS=1
 }
 
@@ -2028,3 +2224,4 @@ fiv_main "$@"
 # FXC-IDENTITY 1 17a359540cd196b6ce314909831e12f242f41864336963fe337cae7591930a57 remedy text only: FXC_CELLS_REMEDY no longer names the deleted push-drain-refusals (BL-583); no fixture's judgement moves
 # FXC-IDENTITY 1 a804b71737686f09f6522cbe465f3e176cc4211644a2af878cbae36b705f91af the #inproc parent marker (BL-878 (a)): fxc_cells_judge reads it as a parent id and the `*` count skips it; a log with no marker judges byte-identically
 # FXC-IDENTITY 1 d91b30051e8486048545c43bd8dd34c117456e80c994a7dd54c7de811cbb9eb4 C1 also judges the starts of a `!` bash subject with no invocations.decl row (BL-1268 item 2); that fixture already FAILs J6, so no passing fixture's judgement moves (--b2-census: 0 gaps over 239 fixtures)
+# FXC-IDENTITY 1 75c0add4a661dbe5eef2ad2812cf94531b2ec0f0a7261fa371e20cbc12655755 the install map (all seven started-program classes of install.sh) and the cells.decl stub row (BL-1268 item 12): a start from an installed path counts against its core/ row in fxc_count and C1-C3, so a judgement can move; FXC_FORMAT stays 1 because every fixture whose judgement can move is re-keyed by the +imap marker its --key-rows row carries (a mapped-class path row and a population spelling an installed path), and every other row is byte-identical

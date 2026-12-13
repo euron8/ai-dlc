@@ -1,0 +1,10 @@
+# story-corpus-sprint-slot's starts of sprint-status.sh (BL-879 grammar; BL-1268 item 12). Every arm drives the tool exactly as a
+# consumer does, from the world's installed copy scripts/ai-dlc/sprint-status.sh, which the invocation judge's install map counts
+# against core/scripts/sprint-status.sh. stories_check is the one start site; each arm that reads the check-stories verdict calls it
+# once with its own cell id, so one start per distinct corpus state: a migrated tree, an unmigrated tree, a capital-S legacy key,
+# an index-prefix collision and a moved schema declaration. The subject carries the column-0 source guard, so each is a cli cell.
+cli core/scripts/sprint-status.sh cli-sc-mig
+cli core/scripts/sprint-status.sh cli-sc-flat
+cli core/scripts/sprint-status.sh cli-sc-a8
+cli core/scripts/sprint-status.sh cli-sc-a9
+cli core/scripts/sprint-status.sh cli-sc-a10

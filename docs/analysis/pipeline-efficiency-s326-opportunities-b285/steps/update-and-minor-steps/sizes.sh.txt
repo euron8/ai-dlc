@@ -1,0 +1,17 @@
+#!/bin/bash
+cd /Users/n8/git/ai-dlc-285-efficiency
+for s in 3adf6453e 2b7522bff; do
+  echo "== $s"
+  git ls-tree --name-only "${s}:core/skills/ai-dlc/steps" | tr '\n' ' '; echo
+  echo "SKILL.md bytes $(git cat-file -s "${s}:core/skills/ai-dlc-update/SKILL.md") pull.sh lines $(git show "${s}:core/skills/ai-dlc-update/reconcile/pull.sh" | wc -l)"
+  for f in codebase-inventory deep-codebase-analysis doc-reconciliation doc-repair-backfill bug-investigation artifact-consolidation; do
+    echo "$f $(git cat-file -s "${s}:core/skills/ai-dlc/steps/$f.md") B $(git show "${s}:core/skills/ai-dlc/steps/$f.md" | wc -l) L $(git show "${s}:core/skills/ai-dlc/steps/$f.md" | grep -c '^```') fences"
+  done
+done
+git ls-tree --name-only 3adf6453e:core/skills/ai-dlc/steps > /private/tmp/claude-501/s/585330788598/scratchpad/update-and-minor-steps.sn11ex/steps_a.txt
+git ls-tree --name-only 2b7522bff:core/skills/ai-dlc/steps > /private/tmp/claude-501/s/585330788598/scratchpad/update-and-minor-steps.sn11ex/steps_b.txt
+echo diff:; diff /private/tmp/claude-501/s/585330788598/scratchpad/update-and-minor-steps.sn11ex/steps_a.txt /private/tmp/claude-501/s/585330788598/scratchpad/update-and-minor-steps.sn11ex/steps_b.txt && echo IDENTICAL
+echo rename/add/delete across range:
+git log -M --diff-filter=ADR --name-status --format='%h %s' 3adf6453e..2b7522bff -- core/skills/ai-dlc/steps | cut -c1-110
+echo size changes of minor steps:
+git diff --stat 3adf6453e 2b7522bff -- core/skills/ai-dlc/steps/{codebase-inventory,deep-codebase-analysis,doc-reconciliation,doc-repair-backfill,bug-investigation,artifact-consolidation}.md

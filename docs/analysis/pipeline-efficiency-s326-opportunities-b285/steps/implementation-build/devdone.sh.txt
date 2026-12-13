@@ -1,0 +1,4 @@
+cd /Users/n8/git/graph
+for b in 1-1 1-2 1-3 2-1 2-2 2-3 3-1 3-2 3-3 3-4; do
+ echo -n "s325 $b: "; git log --reverse --format='%cI|%s' b626f21e0..dev/sprint-325/story-$b | grep -i -m1 'dev report\|dev-[0-9]-[0-9] report\|Dev Agent Record\|to review' | cut -c1-110 | while IFS='|' read t s; do echo "$(date -u -j -f '%Y-%m-%dT%H:%M:%S%z' "$(echo $t | sed 's/:\([0-9][0-9]\)$/\1/')" +%m-%dT%H:%MZ) $s"; done
+done

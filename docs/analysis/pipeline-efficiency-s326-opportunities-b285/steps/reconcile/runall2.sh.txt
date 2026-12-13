@@ -1,0 +1,13 @@
+#!/bin/bash
+R=$(cat /private/tmp/claude-501/s/585330788598/scratchpad/reconcile.path)
+cd "$R" || exit 2
+P=2026-11-29T22:00:00Z
+N7="EXTRACT_EDGE_CROSS EXTRACT_PAUSE_IDLE_ONLY EXTRACT_BG_WAIT EXTRACT_SET_QUOTED EXTRACT_LABEL_IN_FORCE EXTRACT_QUEUED_HUMAN ROLL_DERIVE_CONSTANTS"
+OFF7=""; for k in $N7; do OFF7="$OFF7 $k=0"; done
+{
+echo "p1_def $P"
+echo "p1_new7off $P $OFF7"
+for k in $N7; do echo "p1_add_$k $P $OFF7 $k=1"; done
+for k in $N7; do echo "p1_drop_$k $P $k=0"; done
+} | xargs -P 8 -L 1 bash "$R/runvar2.sh" > "$R/runall2.log" 2>&1
+echo ALLDONE >> "$R/runall2.log"

@@ -1,0 +1,5 @@
+sprint 326 files scanned 335 REFUSED results 0 ADMITTED results 0 never-token control 0
+distinct (unit,predicate line) 0  units 0
+by day {}
+by role {}
+sum first-to-last refused span (lower bound agent-min): 0

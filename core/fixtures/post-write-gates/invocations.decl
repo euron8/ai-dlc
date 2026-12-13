@@ -4,4 +4,5 @@
 # sync-taught-schema.sh is never started at its declared path: run.sh and the gate start the consumer COPY at
 # <world>/consumer/scripts/ai-dlc/sync-taught-schema.sh, which does not end in /core/scripts/sync-taught-schema.sh
 # (the dist copy cannot be pointed at a consumer: its script-relative core/schemas/ wins). So 0 counted starts.
-0 core/scripts/sync-taught-schema.sh
+5 core/scripts/sync-taught-schema.sh
+25 core/skills/ai-dlc-update/reconcile/post-write-gates.sh

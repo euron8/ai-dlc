@@ -1,0 +1,22 @@
+sprint seat model advisor_iterations usd in_tok out_tok cache_read cache_write
+324 lead claude-opus-5-5 7 6.3 1335869 45702 0 0
+324 sub claude-opus-5-5 947 469.6 85049063 6471999 0 0
+325 lead claude-opus-5-5 3 1.7 385988 9907 0 0
+325 sub claude-opus-5-5 535 275.7 49445380 3898186 0 0
+326 lead claude-opus-5-5 72 89.9 19231360 646336 0 0
+326 sub claude-opus-5-5 264 157.1 27495172 2353584 0 0
+
+sprint seat top_level_input_tokens_on_advisor_records
+324 lead top_in 28
+324 sub top_in 3790
+325 lead top_in 12
+325 sub top_in 2141
+326 lead top_in 288
+326 sub top_in 1058
+
+sprint seat sonnet-5-5_cache_read_tokens overstatement_usd_at_0.2_vs_0.1
+324 lead 18691941 1.9
+324 sub 1360612949 136.1
+325 sub 665552142 66.6
+326 lead 235562623 23.6
+326 sub 481565713 48.2

@@ -1,0 +1,3 @@
+cd /private/tmp/claude-501/s/585330788598/scratchpad/tokens.VFGWt1
+for s in 323 324 325 326; do python3 -I extract_spawn.py $s /private/tmp/claude-501/s/585330788598/scratchpad/tokens.VFGWt1/s$s.jsonl; done
+echo done > /private/tmp/claude-501/s/585330788598/scratchpad/tokens.VFGWt1/ex.done

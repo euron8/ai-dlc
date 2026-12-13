@@ -1,0 +1,1 @@
+timeline reader scratch (b285). eng.sh BR BASE -> eng325.txt/eng326.txt (first-parent .ai-dlc-version changes); se.py -> se.out (per-step engine share, pulls); vj.py verdict generated_at x engine; mod.py per-session model switches from transcripts; st.py per-step table from out/steps.csv; ss.py sprint-status stories; snap.sh snapshot current_step_file history.

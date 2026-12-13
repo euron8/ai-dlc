@@ -1268,7 +1268,7 @@ pp_drive() { # pp_drive <name> -> "mark=<n> landed=<0|1> rc=<n>"
   local c="$PP/$1/c" rc=0 n l=0
   ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-    cd / && bash "$c/.claude/skills/ai-dlc-update/reconcile/self-update-push.sh" "$c" origin su \
+    cd / && FXCELL=cli-d12p-push bash "$c/.claude/skills/ai-dlc-update/reconcile/self-update-push.sh" "$c" origin su \
       _bmad-output/ai-dlc-update/self-update-push-pp.md "$DIST" "$D_BASE" "$D_THEIRS" ) > "$PP/$1.out" 2> "$PP/$1.err" || rc=$?
   n="$(grep -c '^CHECKER-MARK written-by-the-slice$' "$PP/$1.err")" || n=0
   [ "$(git --git-dir="$PP/$1/o.git" rev-parse -q --verify refs/heads/su 2>/dev/null)" = "$(git -C "$c" rev-parse -q --verify refs/heads/su 2>/dev/null)" ] \

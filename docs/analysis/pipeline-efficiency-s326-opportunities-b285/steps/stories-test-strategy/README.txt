@@ -1,0 +1,1 @@
+a.py spawns/segs per sprint+step; ac.py story/AC counts at sprint close; b,c,d.py s325 timeline + route-fresh-start p2; e.py f.py j.py phases/gaps; g.sh findings per pass; h.py lead classes; k.py step section bytes; l.py tool latency

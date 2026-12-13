@@ -748,10 +748,10 @@ hook_world() { # <hook> -> a scratch consumer project with the renderer and the 
   printf '%s\n' "$p"
 }
 . "$HERE/../lib/hook-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/hook-drive.sh" >&2; exit 2; }
-drive_hook() { # <project> -> the hook's combined output; exit = the hook's
+drive_hook() { # <project> <cell> -> the hook's combined output; exit = the hook's
   local o rc
   o="$(mktemp)" || return 125
-  rc="$(hook_drive "$1" "$o")"
+  rc="$(hook_drive "$1" "$o" FXCELL="$2")"
   cat "$o"; rm -f "$o"
   return "$rc"
 }
@@ -766,7 +766,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     case "$w" in
     A) # absent. The seed's foreign definition is removed so the directory can go with it.
       rm -f "$p/.claude/agents/my-own-helper.md"; rmdir "$p/.claude/agents"
-      out="$(drive_hook "$p")"; rc=$?
+      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
       if [ "$rc" -eq 0 ] && [ -f "$p/.claude/agents/$WITH_EFFORT.md" ] \
          && render "$SUBJECT" "$p" --check >/dev/null 2>&1 && grep -q 'definition(s) written' <<<"$out"; then
         t="$t A:rendered"
@@ -776,7 +776,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
       render "$SUBJECT" "$p" >/dev/null
       printf 'effort: max\n' >> "$p/.claude/agents/$WITH_EFFORT.md"
       b="$(agents_digest "$p")"
-      out="$(drive_hook "$p")"; rc=$?
+      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
       a="$(agents_digest "$p")"
       if [ "$rc" -eq 1 ] && [ -n "$b" ] && [ "$b" = "$a" ]; then t="$t D:refused-untouched"
       elif [ "$b" != "$a" ]; then t="$t D:overwritten"
@@ -784,7 +784,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     C) # current. Presence-shaped: the check's own OK line must be THERE.
       render "$SUBJECT" "$p" >/dev/null
       b="$(agents_digest "$p")"
-      out="$(drive_hook "$p")"; rc=$?
+      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
       a="$(agents_digest "$p")"
       if [ "$rc" -eq 0 ] && grep -q 'OK: agent definitions current' <<<"$out" && [ "$b" = "$a" ] \
          && ! grep -q 'definition(s) written' <<<"$out"; then t="$t C:checked"
@@ -793,7 +793,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     U) # unparseable settings over an absent directory.
       rm -f "$p/.claude/agents/my-own-helper.md"; rmdir "$p/.claude/agents"
       printf '{ "aiDlcRoles": \n' > "$p/.claude/settings.json"
-      out="$(drive_hook "$p")"; rc=$?
+      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
       if [ "$rc" -ne 0 ] && [ ! -e "$p/.claude/agents" ]; then t="$t U:refused-nothing-written"
       elif [ -e "$p/.claude/agents" ]; then t="$t U:dir-created"
       else t="$t U:rc$rc"; fi ;;
@@ -818,7 +818,7 @@ else
   echo "HERMETIC-CONSUMED ${HOOK#"$ROOT"/}"
   HP="$(hook_world "$HOOK")" || { echo "FIXTURE BROKEN: could not build a scratch consumer for the hook" >&2; exit 2; }
   render "$SUBJECT" "$HP" >/dev/null
-  HOUT="$(drive_hook "$HP")"; HRC=$?
+  HOUT="$(drive_hook "$HP" e2e-hook-ran)"; HRC=$?
   drop "$HP"
   if [ "$HRC" -ne 0 ] || ! grep -q 'OK: agent definitions current' <<<"$HOUT"; then
     echo "FIXTURE BROKEN: the unmutated consumer hook did not pass a current scratch consumer (rc=$HRC) -- nothing below would be about the agent-definitions arm" >&2

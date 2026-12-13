@@ -21,3 +21,9 @@ cli core/scripts/wait-for-deliverable.sh cli-mk0-refuse
 # A CLI join starts the seal check and the serial worklist beside itself, and a CLI convergence validator starts the seal.
 nested core/scripts/join-remediator-shards.sh core/scripts/content-seal.sh why=the CLI join runs the seal library's check as a program beside itself on every record it reads or writes
 nested core/scripts/join-remediator-shards.sh core/scripts/serial-remediation-worklist.sh why=the CLI join runs the worklist as a program beside itself after a document or subject assembly
+# A world's INSTALLED validator copy (scripts/ai-dlc/validate-artifact-derivations.sh) is counted against the core row
+# (the invocation judge's install map): SEAM-B-DVAL's two CLI halves in unit-reader-b.sh, and the one the CLI capture hook
+# starts beside itself.
+cli core/scripts/validate-artifact-derivations.sh cli-b-dval-pass
+cli core/scripts/validate-artifact-derivations.sh cli-b-dval-stale
+nested core/hooks/ai-dlc-derivation-capture.sh core/scripts/validate-artifact-derivations.sh why=the CLI capture hook runs the project's installed validator as a program on the part it captures

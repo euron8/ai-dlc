@@ -1,0 +1,12 @@
+#!/bin/bash
+M=/private/tmp/claude-501/s/585330788598/scratchpad/requirements.M37yq4
+R=afec3a889
+P=_bmad-output/planning-artifacts/s325
+cd /Users/n8/git/graph || exit 2
+for f in requirements-elicitation requirements-adversarial-p1 requirements-adversarial-p2 requirements-adversarial-p3; do
+  git show "${R}:${P}/${f}.md" > "$M/x.md"
+  echo "== $f stale-open/answered headings: $(/usr/bin/grep -E '^#+ +F-' "$M/x.md" | /usr/bin/grep -ciE 'still (read|call|list|frame|carr|say|name)|answered|open')"
+  /usr/bin/grep -E '^#+ +F-' "$M/x.md" | /usr/bin/grep -E 'MAJOR|CRITICAL' | /usr/bin/grep -iE 'repair|pass-?[123]|introduc|still|answered' | cut -c1-230
+  echo "-- body mentions of prior-pass repair as cause:"
+  /usr/bin/grep -niE "(pass-?[12]|p[12]|elicitation|party) repair (wrote|added|introduced|created|left)|written by the .*repair|the repair('s)? (text|added|wrote|introduced)|repair-introduced|repair-written" "$M/x.md" | cut -c1-300 | head -12
+done

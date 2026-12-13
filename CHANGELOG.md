@@ -19,6 +19,21 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1345.0] - 2026-12-12
+
+### The retro close script runs in process, and every retro program start in its fixture is counted (BL-878, BL-1268)
+
+- The retro close script can now be loaded and run inside the test process. Its fixture runs it that way and compares six command-line runs, one for each distinct exit code, byte for byte with the in-process results. A consumer whose installed copy predates this change skips that fixture instead of failing it.
+- Fixtures that started a retro program from a copied file the start counter could not see now either run it in process (retro close) or start it from a path the counter matches (retro open). Those starts are now counted.
+
+### The start counter credits a core script started from its installed path (BL-1268)
+
+- The start counter now credits a core script started from where the installer puts it (`scripts/ai-dlc/`, `.claude/skills/`, `.claude/hooks/`, `.claude/schemas/`, `.claude/session-driver/`, `tests/fixtures/`, and `.githooks/pre-push` where a fixture does not declare the hook as an input) to that script's own row. Each fixture whose verdict this can change is re-keyed: 174 of 239 fixtures re-run once on their next push. A test stub placed at an installed path can be declared as a stub, so it is not counted as the real script.
+
+### Backlog record corrected: each distribution push records its skipped fixtures (BL-878)
+
+- Since 0.1212.0 each distribution push records which fixtures it skipped; the entry had still listed this as owed. A consumer's push records nothing.
+
 ## [0.1344.0] - 2026-12-12
 
 ### Graph sprints 325 and 326 are read against sixteen backlog entries, and four entries close; no engine change, and one fix to this repository's backlog check (BL-1293, BL-839, BL-1175 and BL-1270 close; readings in BL-508, BL-538, BL-716, BL-809, BL-812, BL-819, BL-972, BL-1186, BL-1187, BL-1189, BL-1190, BL-1265, BL-1276; owed items added to BL-1265, BL-1268 and BL-1274)

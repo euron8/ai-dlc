@@ -1,0 +1,6 @@
+cd /Users/n8/git/graph
+for pair in "325 c9ea0c40a" "326 afec3a889"; do set -- $pair
+ git ls-tree -r --name-only $2 _bmad-output/implementation-artifacts/s$1/gate-adjudication/ | grep 'verdict.json$' | while read f; do
+  echo "$1 $(basename $f) $(git show "$2:$f" | python3 -I -c 'import sys,json;d=json.load(sys.stdin);print({k:v for k,v in d.items() if "version" in k.lower() or "engine" in k.lower() or "stamp" in k.lower()})')"
+ done
+done

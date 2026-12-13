@@ -2,4 +2,4 @@
 194 *
 # BL-878 (c): ls_judge and the census cl_publish/cl_write calls are paired with fx_inproc; 9 -> 14, one counted run.
 14 inproc:core/git-hooks/pre-push
-0 core/git-hooks/pre-push
+27 core/git-hooks/pre-push

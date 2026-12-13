@@ -1,0 +1,10 @@
+#!/bin/bash
+R=$(cat /private/tmp/claude-501/s/585330788598/scratchpad/reconcile.path)
+cd "$R" || exit 2
+{
+echo "defaults"
+for k in EXTRACT_EDGES=unset EXTRACT_RELABEL=1 EXTRACT_OPWAIT=1 EXTRACT_FORK_DEDUPE=1 EXTRACT_IDLE_TAIL=1 EXTRACT_SPLIT_SEGS=1 EXTRACT_EDGE_CROSS=1 EXTRACT_PAUSE_IDLE_ONLY=1 EXTRACT_BG_WAIT=1 EXTRACT_SET_QUOTED=1 EXTRACT_LABEL_IN_FORCE=1 EXTRACT_QUEUED_HUMAN=1 ROLL_CACHE_TIER=1 ROLL_DERIVE_CONSTANTS=1; do
+  echo "on_${k%%=*} $k"
+done
+} | xargs -P 8 -L 1 bash "$R/runvar.sh" > "$R/runall.log" 2>&1
+echo ALLDONE >> "$R/runall.log"

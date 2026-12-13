@@ -163,7 +163,7 @@ esac
 vac_run() { # vac_run <script> <args...> -> the program's stdout, stderr and exit status
   case "$1" in
     "$VALIDATOR"|*/core/scripts/validate-adversarial-convergence.sh) ;;
-    *) bash "$@"; return ;;
+    *) FXCELL="${VAC_CELL:-}" bash "$@"; return ;;
   esac
   ( set +o pipefail +u
     _vr_keep='^(BASH.*|IFS|OPTIND|OPTERR|LINENO|RANDOM|SRANDOM|SECONDS|EPOCH.*|PIPESTATUS|FUNCNAME|GROUPS|EUID|UID|PPID|SHELLOPTS|HOSTNAME|HOSTTYPE|MACHTYPE|OSTYPE|DIRSTACK|PS[0-9]|SHLVL|PWD|OLDPWD|HOME|PATH|TMPDIR|_vr_.*)$'
@@ -1429,7 +1429,7 @@ fi
 K2H_WORLDS="old-serial old-splits terminal untracked merge-squash merge-true"
 K2H_REAL="SILENT FAIL FAIL FAIL/FB PENDING PENDING"
 k2h_cell() {  # $1 script basename  $2 world
-  local out v
+  local out v VAC_CELL=""; [ "$(cat "$K2H/$2/.layout")" = scripts/ai-dlc ] && [ "$1" = validate-adversarial-convergence.sh ] && VAC_CELL="cli-k2h-$2"
   out="$(vac_run "$K2H/$2/$(cat "$K2H/$2/.layout")/$1" --series "$K2H/$2/prd-adversarial-p" 2>&1)"
   case "$out" in
     *"FAIL (K2 -- SECTIONS)"*)    v=FAIL ;;
@@ -1452,7 +1452,8 @@ k2h_score() {  # $1 label  $2 script basename  $3 expected row
 }
 k2h_score "K2 in-force copy" validate-adversarial-convergence.sh "$K2H_REAL"
 expect_says_k2h() {  # $1 world  $2 label  $3... required substrings
-  local w="$1" label="$2" out missing="" want; shift 2
+  local w="$1" label="$2" out missing="" want VAC_CELL=""; shift 2
+  [ "$(cat "$K2H/$w/.layout")" = scripts/ai-dlc ] && VAC_CELL="cli-k2s-$w"
   ASSERTIONS=$((ASSERTIONS + 1))
   out="$(vac_run "$K2H/$w/$(cat "$K2H/$w/.layout")/validate-adversarial-convergence.sh" --series "$K2H/$w/prd-adversarial-p" 2>&1)"
   for want in "$@"; do grep -qF -- "$want" <<<"$out" || missing="$missing \"$want\""; done
@@ -1934,6 +1935,7 @@ k3_ask() {
   K3_RC="$VR_RC"; K3_TXT="$VR_OUT"
 }
 k3_cell() { # <label> <validator> <world> <want rc> <must-say | -> <must-not-say | ->
+  local VAC_CELL=""; case "$2" in */scripts/ai-dlc/validate-adversarial-convergence.sh) VAC_CELL="cli-$1" ;; esac
   ASSERTIONS=$((ASSERTIONS + 1))
   k3_ask "$2" "$3" requirements
   if [ "$K3_RC" -eq "$4" ] && { [ "$5" = - ] || grep -qF -- "$5" <<<"$K3_TXT"; } && { [ "$6" = - ] || ! grep -qF -- "$6" <<<"$K3_TXT"; }; then

@@ -1,0 +1,61 @@
+224f7afcd 2026-12-11T17:30:35-05:00 0.1342.0: a consumer can declare its own sprint-shaped ids, so path checks stop reading them as sprints (#1781)
+23183da88 2026-12-11T17:16:53-05:00 0.1341.0: deferrals of smoke tests, locked requirements and standing rulings expire, deploy-validate records waivers and not-yet-due checks as their own verdicts, a Bash-created misnamed artifact is reported, and the retro and artifact migration fixes land (#1780)
+e61438c23 2026-12-11T16:51:19-05:00 0.1340.0: story ACs gain a not_applicable layer and a per-outcome fixture rule, gate SKIPs cite their clause, gate-log entries carry extension fields, a corrected merge record names its fix, and an idle Yield is no steering violation (#1779)
+626a32eb8 2026-12-11T16:22:58-05:00 0.1339.0: a money-path acceptance criterion, trace or simulation uses the value live configuration resolves, never a repo default (#1778)
+b41ee19ce 2026-12-11T15:54:58-05:00 0.1338.0: a QA or code-review seat takes each artifact's provenance pin from gate-validation Check 17, so correctly built bug-fix stories pass and PRDs are pinned to bmad-prd (#1777)
+2ecd02458 2026-12-05T13:17:35-05:00 0.1337.0: a lead that re-derives a spec file itself is accepted by the subject join as a sanctioned re-render, and the party-repair seat check now judges stories, carry-over-evaluation and requirements rounds (#1775)
+d592b4996 2026-12-05T12:58:23-05:00 0.1336.0: this repository's own pre-push hook can be run in process, so its env-scrub fixture drives it without starting a new shell; consumer hooks are unchanged (#1774)
+3e617de82 2026-12-05T12:35:43-05:00 0.1335.0: a fixture that copies its subject with cp before starting it is now judged like one that starts it in place, and a cp copy that no path row sees is refused (#1773)
+ca8c093b4 2026-12-05T12:14:26-05:00 0.1334.0: a review brief must name its part's whole groups column, and sprint 325 readings close one efficiency entry (#1772)
+ff09cc200 2026-12-05T11:36:38-05:00 0.1333.0: a refused retro sprint-close push now pauses or re-pushes from the hook's record, not its output (#1771)
+3e9405486 2026-12-05T10:07:59-05:00 0.1332.0: a consumer handoff whose push the pre-push hook refused can now end, because the hook records its verdict and the Stop guard reads it (#1769)
+909685e7c 2026-12-05T09:43:21-05:00 0.1331.0: a review part whose partition key carries * or , now gets a brief, so a consumer gate no longer sticks on an undispatchable part (#1768)
+c78977f90 2026-12-04T12:27:08-05:00 0.1330.0: story checks no longer lose acceptance criteria or rows to a heading inside a code block, and strategy rows are lettered from a criterion's own list items (#1765)
+33c1f7a00 2026-12-04T11:15:07-05:00 0.1329.0: a consumer sprint in a phase before implementation no longer fails held-stories on its ready-for-dev stories (#1764)
+8d7041246 2026-12-02T23:27:16-05:00 0.1328.0: QA's gate-1 handoff check no longer requires the dev's Full-collection run and Dependency setup lines; gate Check 21 is kept on its recorded catch (#1762)
+b202f406d 2026-12-02T22:42:47-05:00 0.1327.0: a consumer pull's pre-gate repair also lists out-of-vocabulary escalation statuses, and two validators read inline entries (#1761)
+62ba4d232 2026-12-02T21:24:09-05:00 0.1326.0: a file-wait beat's bound resets only its own join, and an entry-less remediator lane seals with findings=0 (#1760)
+1124b8b36 2026-12-02T18:57:50-05:00 0.1325.0: a lead that backgrounds a long Bash call ends its turn and joins on the completion notification instead of polling (#1758)
+7b13d0f99 2026-12-02T04:30:21-05:00 0.1324.0: a consumer pull whose adjudication loop merges, stamps and retries the apply no longer ends in a refusal whose remedy re-fires the same HARD row (#1756)
+e32184235 2026-12-02T01:49:04-05:00 0.1323.0: a SPEC Render is a whole-file Write; a false Render has a Correction path; the join defers a Render no SPEC.md Write accounts for (#1754)
+d28b705e0 2026-12-02T00:58:04-05:00 0.1322.0: the steering-budget hook gives a push-specific reason for a cd-then-push written with a semicolon or newline, and its detector no longer counts the mandated push as starvation (#1753)
+22decb5a8 2026-12-01T13:21:33-05:00 0.1321.0: a party repair is refused before its briefs when a seat has no spawn-ledger row; the dispatch guard and the join share one seat check; fixture cells run in process
+7b62557e0 2026-12-01T12:28:43-05:00 0.1320.0: the receipts validator reads date ranges and tagged closes correctly and accepts a removal close; arm G finds bundles by CHANGELOG sections; rulebook folds in-file DEFECTs (#1749)
+9be9fe926 2026-12-01T11:55:26-05:00 0.1319.0: a pregate red keeps its output, one bad extension check no longer aborts the gate, seal reads are batched (#1748)
+ca1eea352 2026-12-01T10:12:22-05:00 0.1318.0: the update skill's split text is checked for role-model naming and broken load stubs, and two fixtures run more cells in process (#1747)
+5b2b378e6 2026-12-01T09:55:43-05:00 0.1317.0: a lead that resolves an ambiguity in installed AI/DLC files files a push candidate and the escalation validator checks the citation (#1746)
+5009d0a02 2026-12-01T08:52:41-05:00 0.1316.0: one SPEC render owner in a repaired requirements subject; DEFERRED names fix (#1745)
+27fcf92ec 2026-12-01T06:35:28-05:00 0.1315.0: ledger closer cuts an entry label at the first dash outside a parenthetical, so a renamed entry's slug is searched
+e1f0ebe8d 2026-12-01T05:33:02-05:00 0.1314.0: repair-round part briefs are generated on every axis
+40690a575 2026-12-01T04:11:33-05:00 0.1313.0: --dispatch joins work for hyphenated harness ids; two large-file Reads move to chunks, context-mode Read cap closed upstream (BL-1280, BL-1212)
+52a49832e 2026-12-01T03:43:26-05:00 0.1312.0: handoff-run commit no longer refuses when an excluded .claude path is gitignored
+f5e837e2d 2026-11-30T15:00:26-05:00 0.1311.0: freeze-check, handoff script, party-seat briefs, stop-hook replay, seal and join fixes, ops job rule, record checks
+a3da5afc4 2026-11-30T14:32:39-05:00 0.1310.0: the update skill a lead loads on every pull is about 16 KB smaller; rare remedy text loads on need (BL-1190)
+981169aba 2026-11-30T13:04:12-05:00 0.1309.0: update deliver and record hold the driver lock; a lost lock-takeover race refuses truthfully (BL-1273, BL-1190)
+20972cccf 2026-11-30T12:08:53-05:00 0.1308.0: extension checks fail alone, three validators judge their subject, big-step gate close, in-process rulings
+bea8fbbc2 2026-11-30T10:54:55-05:00 0.1307.0: the readopt check no longer reports adopted text as unadopted when a core line carries an inline comment (BL-1275)
+c9b8341f0 2026-11-30T07:59:23-05:00 0.1306.0: gate-transition declares look.sh, validate-spec-shape.sh; batch 273 close records (BL-1267..BL-1274, BL-878)
+5d93dc40f 2026-11-30T06:23:57-05:00 0.1305.0: a refused pull round reuses its detector store, apply prints a start line and holds a lock (BL-1190)
+dc899f6fe 2026-11-30T06:15:44-05:00 0.1304.0: the lead's review merge commits both gates' records and starts gate 3 on that commit (BL-1186)
+404df81a3 2026-11-30T05:44:14-05:00 0.1303.0: needs_tip story edges render their holds; the held-story check reports a missing or undeclared hold (BL-1186)
+93df15cdc 2026-11-30T05:30:47-05:00 0.1302.0: a gate re-adjudication carries a check's PASS forward when the files its gate reads are unchanged (BL-819)
+053dd9bdf 2026-11-30T05:20:12-05:00 0.1301.0: the lead's stop hook allows a stop while background work runs; look.sh answers state look-ups (BL-819)
+3a8b349e7 2026-11-30T05:12:30-05:00 0.1300.0: a retro no longer waits for commentary; deploy-validate audits layer entries before the checkpoint (BL-1189)
+a850fabfa 2026-11-30T04:51:26-05:00 0.1299.0: SPEC authors and the planning gate run a shape lint; Check 29 grades each bullet by one rule (BL-819)
+107cf97bf 2026-11-30T04:36:29-05:00 0.1298.0: dev's pre-reviewer dispatch drops the role-file line its rendered definition carries (BL-1175, BL-1187)
+3cd6952e5 2026-11-30T04:24:24-05:00 0.1297.0: a malformed GATE_ARM line in a consumer extension fails that one check, not every gate (BL-1266)
+49bebc760 2026-11-30T04:06:02-05:00 0.1296.0: gate 3 decides check 22 waivers and check 5 status by script, drops check 19, names next gate 3 (BL-1186)
+e1785cca9 2026-11-30T03:45:56-05:00 0.1295.0: a question with no (Recommended) option and no UNBADGED: reason is denied with a one-edit fix (BL-972)
+6de1c46ca 2026-11-30T03:33:10-05:00 0.1294.0: retro commits hook dirt; REMEDY names every failing line; escalation check parses transcripts once (BL-1189)
+584157766 2026-11-30T03:10:47-05:00 0.1293.0: a held story is released once its predecessor delivers; story-transition syncs both status views (BL-1186)
+620b37ee7 2026-11-30T02:31:25-05:00 0.1292.0: bare /ai-dlc-update no longer asks "Merge PR #n?", and driver pulls run no dry-run (BL-1190)
+92afa4e45 2026-11-30T01:38:59-05:00 0.1291.0: held-label check reads labels outside Status lines; one standing ruling cannot back every label (BL-1186)
+a912b1d1d 2026-11-30T01:05:13-05:00 0.1290.0: strategy ids keep their story and AC label, a MET pass with an open MAJOR gets a repair record (BL-1175)
+c85a82bd8 2026-11-30T00:30:20-05:00 0.1289.0: snapshot trims itself to budget at write; owed-derivations check runs in background (BL-819)
+e716298a3 2026-11-29T23:17:38-05:00 0.1288.0: dev and analyst subagents stop loading the Skill tool; dispatch runs a declared capacity probe
+3e11b7b50 2026-11-29T22:57:27-05:00 0.1287.0: a story with no locked-requirements citation fails the story gate; it read SKIP (BL-819)
+300c83929 2026-11-29T22:32:24-05:00 0.1286.0: a consumer extension check marked with a GATE_ARM line is decided by the consumer's own script (BL-819)
+23b156252 2026-11-29T21:59:29-05:00 0.1285.0: smoke records in-run retries as transient; repair briefs close with --mark-repair
+9555fd202 2026-11-29T21:21:53-05:00 0.1284.0: the rule-file audit stops flagging a mid-line heading mention; seven rule sentences give directions
+1c79baf0d 2026-11-29T20:24:33-05:00 0.1283.0: deploy-validate takes pre-deploy readings of deferred checks; --cite accepts operator message typed mid-turn
+7a5dcf91a 2026-11-29T19:23:33-05:00 0.1282.0: a green sprint suite passes the integration check instead of exiting 2; four consumer filings need no change

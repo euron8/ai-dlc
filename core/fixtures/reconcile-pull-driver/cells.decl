@@ -148,3 +148,4 @@ nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/rec
 nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/reconcile/emit-report.sh why=pull.sh starts emit-report.sh to render the report region and to verify it (--verify, --pull-record)
 nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/reconcile/readopt-override.sh why=pull.sh merge starts readopt-override.sh --merge on the named override
 nested core/skills/ai-dlc-update/reconcile/apply.sh core/skills/ai-dlc-update/reconcile/emit-report.sh why=apply.sh starts emit-report.sh --for-apply --verify on the union report
+nested core/skills/ai-dlc-update/reconcile/pull.sh core/scripts/core-paths.sh why=pull.sh starts the consumer's installed scripts/ai-dlc/core-paths.sh as a program in the hrd, hrm and hre deliver variants; the invocation judge's install map counts that start against core/scripts/core-paths.sh (BL-1268 item 12)

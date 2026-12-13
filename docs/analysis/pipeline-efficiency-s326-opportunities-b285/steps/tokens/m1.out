@@ -1,0 +1,60 @@
+=== s324: spawns 1412 total$5m(all spawns) 1436.1
+role                      n   medF0K   projblk  skills  rolectr  tools  other  ($5m)  of role$
+_ALL                     1412     0.0     18.7    94.8   114.5   63.8   31.4   1436.1
+adversary                 234    35.6      0.0    27.7    34.0   17.3    5.0    359.3
+remediator                387    32.7      0.0    26.6    29.7   11.6    4.7    228.7
+dev-escalated              17    39.7      7.0     6.3     1.5    3.9    1.9    150.2
+architect                  90    29.0      0.0    10.8     6.6    6.6    2.4    146.2
+tea                        77    25.6      0.0     8.3     3.8    3.5    2.2     91.7
+dev                       116    49.0      8.8     7.7     8.8    4.8    1.6     90.1
+qa                        137    24.8      0.1     0.1    13.4    3.8    3.2     70.9
+gate-adjudicator           74    16.7      0.0     0.0     5.1    3.0    3.0     65.8
+code-reviewer-escalated    20    13.4      0.0     0.0     1.1    1.6    1.9     54.1
+ops                        18    14.5      0.0     0.0     1.6    1.2    1.1     50.3
+general-purpose            37    38.3      2.6     2.3     0.2    1.4    0.8     26.3
+code-reviewer              75    23.4      0.1     0.0     5.5    1.8    1.5     24.2
+pm                         46    27.2      0.0     2.7     1.6    1.1    0.6     23.8
+analyst                    11    25.2      0.0     1.4     0.6    0.6    0.3     21.2
+pm-escalated                5    26.5      0.0     0.7     0.3    0.4    0.2     13.1
+sm                         40    13.0      0.0     0.0     0.5    0.5    0.5      8.6
+pre-reviewer               24    11.8      0.0     0.0     0.2    0.3    0.3      3.6
+   ALL components sum 323.2 (= fixed first-request context at 5m); skills 94.8 proj 18.7 role 114.5 tools 63.8 other 31.4
+=== s325: spawns 729 total$5m(all spawns) 801.8
+role                      n   medF0K   projblk  skills  rolectr  tools  other  ($5m)  of role$
+_ALL                      729     0.0      7.5    50.6    63.0   35.7   14.8    801.8
+adversary                 141    35.3      0.0    18.1    22.3   11.2    2.5    217.6
+remediator                210    31.2      0.0    16.5    16.8    7.3    2.6    145.1
+tea                        49    25.2      0.0     6.7     3.0    2.9    1.3     84.2
+architect                  51    28.7      0.0     6.7     4.1    4.1    1.0     82.3
+dev-escalated               6    29.0      3.1     0.0     0.6    1.5    1.0     78.2
+ops                        16    15.0      0.0     0.0     1.5    1.0    0.9     43.9
+dev                        61    37.1      3.6     0.0     3.3    1.7    0.9     27.7
+gate-adjudicator           31    16.5      0.0     0.0     2.3    1.3    1.2     27.6
+qa                         43    24.7      0.0     0.0     4.2    1.1    0.8     21.9
+code-reviewer-escalated     6    11.7      0.0     0.0     0.3    0.4    0.4     16.3
+analyst                     6    14.0      0.0     0.0     0.5    0.4    0.4     13.9
+sm                         22    13.2      0.0     0.0     0.5    0.6    0.6     11.2
+pm                         39    26.7      0.0     1.7     1.0    0.7    0.3     10.3
+code-reviewer              31    22.9      0.0     0.0     2.1    0.6    0.5      9.4
+general-purpose             7    38.9      0.6     0.5     0.0    0.3    0.2      4.9
+pre-reviewer                5    11.6      0.0     0.0     0.1    0.1    0.1      1.1
+   ALL components sum 171.6 (= fixed first-request context at 5m); skills 50.6 proj 7.5 role 63.0 tools 35.7 other 14.8
+=== s326: spawns 332 total$5m(all spawns) 534.7
+role                      n   medF0K   projblk  skills  rolectr  tools  other  ($5m)  of role$
+_ALL                      332     0.0      6.7    12.2    27.8   17.3   12.5    534.7
+ops                        20    15.6      0.0     0.0     3.3    2.2    2.3    119.8
+dev-escalated              11    29.5      4.0     0.0     0.8    1.8    1.4     75.3
+remediator                 40    32.2      0.0     4.3     4.4    1.8    0.9     54.1
+analyst                    23    14.4      0.0     0.0     1.7    1.4    1.5     48.7
+code-reviewer-escalated    24    12.3      0.0     0.0     1.0    1.4    1.5     47.5
+adversary                  14    36.2      0.0     2.3     2.9    1.4    0.4     35.8
+qa                         59    24.6      0.0     0.0     5.6    1.5    1.1     28.3
+architect                  12    28.0      0.0     1.8     1.1    1.1    0.2     25.6
+pm-escalated                4    28.3      0.0     1.0     0.4    0.6    0.3     25.4
+tea                        12    24.5      0.0     1.7     0.8    0.7    0.3     21.9
+gate-adjudicator           33    16.7      0.0     0.0     2.1    1.2    1.2     21.0
+dev                        27    37.3      2.5     0.0     2.1    1.1    0.6     15.9
+pm                         17    26.0      0.0     1.0     0.6    0.4    0.2      8.4
+code-reviewer              18    23.0      0.0     0.0     1.0    0.3    0.3      3.5
+pre-reviewer               17    12.1      0.0     0.0     0.2    0.2    0.3      1.9
+   ALL components sum 76.4 (= fixed first-request context at 5m); skills 12.2 proj 6.7 role 27.8 tools 17.3 other 12.5

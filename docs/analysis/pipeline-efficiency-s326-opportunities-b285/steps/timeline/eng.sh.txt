@@ -1,0 +1,7 @@
+cd /Users/n8/git/graph || exit 2
+BR=$1; BASE=$2
+prev=""
+git rev-list --first-parent --reverse $BASE..$BR | while read c; do
+  v=$(git show "${c}:.claude/.ai-dlc-version" 2>/dev/null | head -1 | cut -d' ' -f2)
+  if [ "$v" != "$prev" ]; then echo "$(git show -s --format='%cI %h' "$c") $v :: $(git show -s --format=%s "$c" | cut -c1-90)"; prev="$v"; fi
+done

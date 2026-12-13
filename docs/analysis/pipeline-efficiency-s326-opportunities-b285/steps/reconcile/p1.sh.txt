@@ -1,0 +1,5 @@
+for v in w_p1_new7off w_p1_def w_p1_add_* w_p1_drop_*; do
+  echo "== $v: $(grep -E '^s324 TOTAL' $v/roll.txt | sed -E 's/\| token-eq.*//' | cut -c1-200)"
+  grep -E '^s324 TOTAL' $v/roll.txt | grep -oE 'subagent-h [0-9]+ tokens [0-9.]+B compactions [0-9]+|per story \([0-9]+\)' | tr '\n' ' '; echo
+  grep -E '^s32[34] ' $v/roll_cachewrite.txt 2>/dev/null | cut -c1-120 | head -2
+done

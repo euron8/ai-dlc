@@ -1,0 +1,19 @@
+| | s321 | s322 | s323 | s324 | s325 | s326 |
+|---|--:|--:|--:|--:|--:|--:|
+| Stories (roll.py) | 25 | 8 | 18 | 19 | 10 | 10 |
+| In-session hours (gap-inclusive) | 100.1 | 65.2 | 75.4 | 133.8 | 106.0 | 43.6 |
+| of which lead model generating | 13.3 | 16.8 | 22.4 | 23.8 | 14.9 | 8.0 |
+| of which lead tool execution | 3.1 | 3.1 | 5.6 | 8.8 | 3.6 | 1.9 |
+| of which lead idle, no agent running | 5.7 | 3.0 | 3.0 | 7.1 | 3.9 | 2.0 |
+| of which lead waiting on running agents (<5 min) | 27.2 | 13.2 | 15.4 | 19.9 | 9.6 | 10.4 |
+| of which operator wait | 28.0 | 11.6 | 20.2 | 65.2 | 67.4 | 15.3 |
+| of which long waits on agents (>5 min) | 22.8 | 17.5 | 8.9 | 8.9 | 6.6 | 5.9 |
+| class sum - elapsed (h) | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| Hours per story | 4.0 | 8.1 | 4.2 | 7.0 | 10.6 | 4.4 |
+| Hours per story w/o operator and long agent waits | 1.97 | 4.51 | 2.57 | 3.14 | 3.20 | 2.23 |
+| Subagent $ 1 h / 5 min cache write (spawn-joined) | 1877.8 / 1647.3 | 989.4 / 878.8 | 1580.2 / 1331.8 | 1687.9 / 1426.0 | 947.2 / 798.8 | 618.5 / 534.7 |
+| roll.py API $ (lead hosted + subagents, tiered) | 2134 (lead 486 + sub 1647) | 879 (lead 0 + sub 879) | 1332 (lead 0 + sub 1332) | 1426 (lead 0 + sub 1426) | 799 (lead 0 + sub 799) | 756 (lead 221 + sub 535) |
+| Token-equivalent $ | $2154 | $1238 | $1825 | $2215 | $1162 | $870 |
+| Spawns (pipeline bucket) | 1230 | 657 | 1130 | 1390 | 719 | 332 |
+| Lead calls | 7082 | 9304 | 11744 | 14828 | 8997 | 4865 |
+| Lead compactions (pipeline sessions) | 56 | 71 | 135 | 89 | 52 | 40 |

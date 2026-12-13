@@ -11,3 +11,5 @@ core/fixtures/lib/world.sh
 !core/scripts/sync-taught-schema.sh
 !core/schemas/provenance-block.json
 !core/schemas/gate-adjudication-verdict.json
+# The runner itself is a subject of invocations.decl (its own path row): every start of it is an e2e cell in cells.decl.
+!core/skills/ai-dlc-update/reconcile/post-write-gates.sh

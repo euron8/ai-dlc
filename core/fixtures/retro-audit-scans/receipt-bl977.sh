@@ -70,9 +70,9 @@ world() { # <name> -> a scratch consumer git repo with the audit, its resolver a
   git -c init.defaultBranch=main init -q "$p" >/dev/null 2>&1 || return 1
   printf '%s\n' "$p"
 }
-block() { # <project> -> the hook's rule-file audit block, header through its closing PASS/FAIL
+block() { # <project> <cell> -> the hook's rule-file audit block, header through its closing PASS/FAIL
   local out
-  out="$( cd "$1" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE AI_DLC_READSET_LIVE_TRACE=0 \
+  out="$( cd "$1" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE AI_DLC_READSET_LIVE_TRACE=0 FXCELL="$2" \
           bash .githooks/pre-push </dev/null 2>&1 )"
   awk '/^── rule-file audit \(origin tags/ {on=1} on {print} on && /^   (PASS|FAIL)$/ {exit}' <<<"$out"
 }
@@ -82,21 +82,21 @@ fail=0
 
 p="$(world core)" || { echo "receipt-bl977: BROKEN -- world core not built" >&2; exit 2; }
 echo "$TAG" >> "$p/.claude/skills/ai-dlc/SKILL.md"
-b="$(block "$p")"; v="$(verdict "$b")"
+b="$(block "$p" e2e-hook-core-t1)"; v="$(verdict "$b")"
 c1=no; grep -q 'ORIGIN_TAG: FLAGGED.*\[core 1 / local 0' <<<"$b" && c1=yes
 echo "CELL core-t1 block=$v core1=$c1"
 { [ "$v" = PASS ] && [ "$c1" = yes ]; } || fail=1
 
 p="$(world local)" || { echo "receipt-bl977: BROKEN -- world local not built" >&2; exit 2; }
 echo "$TAG" >> "$p/docs/coding-conventions.md"
-b="$(block "$p")"; v="$(verdict "$b")"
+b="$(block "$p" e2e-hook-local-t1)"; v="$(verdict "$b")"
 l1=no; grep -q 'ORIGIN_TAG: FLAGGED.*\[core 0 / local 1' <<<"$b" && l1=yes
 echo "CELL local-t1 block=$v local1=$l1"
 { [ "$v" = FAIL ] && [ "$l1" = yes ]; } || fail=1
 
 p="$(world drift)" || { echo "receipt-bl977: BROKEN -- world drift not built" >&2; exit 2; }
 echo 'The dev MUST comply, because we lost a sprint to this.' >> "$p/docs/coding-conventions.md"
-o="$( cd "$p" && bash scripts/ai-dlc/audit-rule-files.sh --fail-on=local-deterministic 2>&1 )"; rc=$?
+o="$( cd "$p" && FXCELL=cli-local-drift bash scripts/ai-dlc/audit-rule-files.sh --fail-on=local-deterministic 2>&1 )"; rc=$?
 d1=no; grep -q 'NARRATIVE_DRIFT: FLAGGED.*\[core 0 / local 1' <<<"$o" && d1=yes
 echo "CELL local-t2 rc=$rc drift-local=$d1"
 { [ "$rc" = 0 ] && [ "$d1" = yes ]; } || fail=1

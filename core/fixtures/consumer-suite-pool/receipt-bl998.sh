@@ -66,13 +66,13 @@ git -c init.defaultBranch=main init -q "$T" && git -C "$T" config user.email r@e
   && git -C "$T" config user.name Receipt && git -C "$T" config commit.gpgsign false \
   && git -C "$T" add -A && git -C "$T" commit -q -m world || die "cannot build the world repository"
 
-drive() { # drive <outfile> -> rc
-  ( cd "$T" && AI_DLC_VERDICT_STORE="$W/store" AI_DLC_READSET_LIVE_TRACE=0 bash .githooks/pre-push </dev/null >"$1" 2>&1; echo $? )
+drive() { # drive <outfile> <cell> -> rc; the cell tags the hook start for the invocation judge (consumer-suite-pool cells.decl)
+  ( cd "$T" && AI_DLC_VERDICT_STORE="$W/store" AI_DLC_READSET_LIVE_TRACE=0 FXCELL="$2" bash .githooks/pre-push </dev/null >"$1" 2>&1; echo $? )
 }
 pline() { grep -E '^   PENDING: ' "$1"; }
 
 # ---- push 1: both fixtures dispatched -------------------------------------------------------------------
-r1="$(drive "$W/p1.out")"
+r1="$(drive "$W/p1.out" e2e-hook-r998-push1)"
 if [ "$r1" = 0 ] \
    && grep -qxF '   ok    pend  (2 PENDING row(s): its subject is absent, so those parts checked nothing)' "$W/p1.out" \
    && grep -qxF '   ok    near' "$W/p1.out" \
@@ -83,7 +83,7 @@ else
 fi
 
 # ---- push 2: the same tree, every fixture skipped on its recorded pass ------------------------------------
-r2="$(drive "$W/p2.out")"
+r2="$(drive "$W/p2.out" e2e-hook-r998-push2)"
 if [ "$r2" = 0 ] && grep -qF 'read-set keys: 0 of 2 fixture(s) run' "$W/p2.out" && ! grep -qF '   ok    pend' "$W/p2.out"; then
   cell push2-skipped 0 "rc 0, read-set keys: 0 of 2 run, pend not dispatched"
 else

@@ -1,0 +1,11 @@
+#!/bin/bash
+M=/private/tmp/claude-501/s/585330788598/scratchpad/requirements.M37yq4
+R=afec3a889
+P=_bmad-output/planning-artifacts/s325
+cd /Users/n8/git/graph || exit 2
+for f in requirements-elicitation requirements-adversarial-p1 requirements-adversarial-p2 requirements-adversarial-p3; do
+  git show "${R}:${P}/${f}.md" > "$M/x.md"
+  echo "$f CRIT=$(/usr/bin/grep -cE '^#+ +F-[0-9A-Za-z]+ +[—-]+ +CRITICAL' "$M/x.md") MAJOR=$(/usr/bin/grep -cE '^#+ +F-[0-9A-Za-z]+ +[—-]+ +MAJOR' "$M/x.md") MINOR=$(/usr/bin/grep -cE '^#+ +F-[0-9A-Za-z]+ +[—-]+ +MINOR' "$M/x.md") anyF=$(/usr/bin/grep -cE '^#+ +F-' "$M/x.md")"
+done
+echo control-token-absent: $(git show "${R}:${P}/requirements-adversarial-p1.md" | /usr/bin/grep -c 'ZZQX-NOPE-9917')
+git show "${R}:${P}/requirements-elicitation.md" | /usr/bin/grep -nE '^#+ ' | head -40 | cut -c1-160

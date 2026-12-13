@@ -1,0 +1,132 @@
+== s324 lead: Bash calls 12627 total 7.69 h ; all tools 20752 calls 81.49 h
+   git push                              104      4971s    47.8s/call
+   snapshot-update.sh                   1153      3043s     2.6s/call
+   check-owed-derivations.sh              31      2057s    66.4s/call
+   while                                  32      1608s    50.3s/call
+   validate-escalation-resolution.sh      34      1598s    47.0s/call
+   gate-run.sh                           160      1232s     7.7s/call
+   gate-transition.sh                    136      1100s     8.1s/call
+   layer-drift.sh                         97       943s     9.7s/call
+   check-orphaned-fn.sh                   10       589s    58.9s/call
+   git add                               450       564s     1.3s/call
+   wait-for-deliverable.sh               597       508s     0.9s/call
+   validate-escalation-status-vocabul     21       450s    21.4s/call
+   cd                                   1177       420s     0.4s/call
+   verdict.sh                             65       416s     6.4s/call
+   sprint-status.sh                       99       355s     3.6s/call
+   grep                                 1242       345s     0.3s/call
+   for                                    92       330s     3.6s/call
+   pull.sh                               428       282s     0.7s/call
+   ls                                    430       273s     0.6s/call
+   git branch                            134       273s     2.0s/call
+   -- by tool: AskUserQuestion 69x 219789s err0; Bash 12627x 27666s err491; Yield 294x 23937s err1; mcp__advisor__consult 418x 9752s err15; Agent 1039x 6572s err145; mcp__plugin_context-mode_context-mode__c 1480x 2175s err40; Edit 587x 1522s err30; Read 3336x 1177s err119; Write 291x 514s err5; mcp__plugin_context-mode_context-mode__c 210x 180s err32; SendMessage 146x 37s err1; Skill 30x 17s err2; mcp__plugin_context-mode_context-mode__c 15x 16s err1; ToolSearch 129x 7s err3
+== s324 sub: Bash calls 31284 total 15.77 h ; all tools 50961 calls 22.88 h
+   wait-for-deliverable.sh              1474     12299s     8.3s/call
+   pytest                               1272     12134s     9.5s/call
+   cd                                   5424      5753s     1.1s/call
+   validate-mutation-red.sh              379      4613s    12.2s/call
+   grep                                 9275      2942s     0.3s/call
+   validate-escalation-resolution.sh      33      2704s    81.9s/call
+   validate-artifact-derivations.sh     1216      1253s     1.0s/call
+   git worktree                          188      1114s     5.9s/call
+   merge-review-shards.sh                334      1023s     3.1s/call
+   bash                                   10       821s    82.1s/call
+   git diff                             1638       796s     0.5s/call
+   aws                                   208       775s     3.7s/call
+   s324-1-2-mutations.sh                  45       702s    15.6s/call
+   git status                            268       700s     2.6s/call
+   test                                  154       647s     4.2s/call
+   git rev-parse                         230       577s     2.5s/call
+   sed                                  1631       540s     0.3s/call
+   validate-spawn-ledger.sh               70       483s     6.9s/call
+   validate-handoff-evidence.sh          257       471s     1.8s/call
+   validate-escalation-status-vocabul     95       452s     4.8s/call
+   -- by tool: Bash 31284x 56787s err968; Yield 121x 12714s err0; Agent 521x 4706s err3; Edit 5139x 3827s err82; Read 10105x 1830s err610; Write 2056x 1360s err440; mcp__plugin_context-mode_context-mode__c 1103x 862s err54; ToolSearch 232x 155s err0; Skill 54x 57s err0; mcp__advisor__consult 2x 44s err0; SendMessage 269x 15s err0; WebSearch 2x 4s err0; Monitor 32x 3s err3; mcp__plugin_context-mode_context-mode__c 5x 3s err0
+== s325 lead: Bash calls 6551 total 3.30 h ; all tools 12081 calls 49.48 h
+   bash                                   36      2308s    64.1s/call
+   snapshot-update.sh                    874      2156s     2.5s/call
+   git push                               35      1298s    37.1s/call
+   gate-transition.sh                     72       635s     8.8s/call
+   gate-run.sh                            72       519s     7.2s/call
+   layer-drift.sh                         23       419s    18.2s/call
+   wait-for-deliverable.sh               346       306s     0.9s/call
+   check-owed-derivations.sh              22       246s    11.2s/call
+   pull.sh                               206       218s     1.1s/call
+   grep                                  667       204s     0.3s/call
+   gh pr merge                            28       176s     6.3s/call
+   merge-review-shards.sh                 41       168s     4.1s/call
+   join-remediator-shards.sh              88       159s     1.8s/call
+   cd                                    510       157s     0.3s/call
+   run.sh                                 29       156s     5.4s/call
+   merge-adversarial-shards.sh            34       152s     4.5s/call
+   git add                               148       136s     0.9s/call
+   gate-checkpoint.sh                    123       128s     1.0s/call
+   validate-steering-budget.sh             4       123s    30.8s/call
+   requirements-bookkeeping.sh            11       109s     9.9s/call
+   -- by tool: AskUserQuestion 43x 147660s err4; Bash 6551x 11866s err234; Yield 70x 8397s err0; Agent 758x 4206s err60; mcp__advisor__consult 178x 3912s err8; mcp__plugin_context-mode_context-mode__c 997x 841s err36; Read 2091x 456s err54; Edit 313x 442s err11; Write 185x 147s err1; mcp__plugin_context-mode_context-mode__c 78x 139s err4; mcp__plugin_context-mode_context-mode__c 9x 20s err1; ListAgents 588x 12s err0; Skill 24x 8s err1; ToolSearch 100x 8s err14
+== s325 sub: Bash calls 17169 total 5.08 h ; all tools 28154 calls 6.30 h
+   pytest                                610      4377s     7.2s/call
+   wait-for-deliverable.sh               809      3875s     4.8s/call
+   validate-artifact-derivations.sh      830      1774s     2.1s/call
+   grep                                 5811      1431s     0.2s/call
+   cd                                   2806       962s     0.3s/call
+   jq                                     12       886s    73.9s/call
+   aws                                    66       691s    10.5s/call
+   validate-escalation-status-vocabul     49       296s     6.0s/call
+   sed                                   989       186s     0.2s/call
+   cat                                   165       183s     1.1s/call
+   logs.sh                                 1       180s   180.4s/call
+   git log                               327       176s     0.5s/call
+   merge-review-shards.sh                101       170s     1.7s/call
+   verdict.sh                             21       148s     7.0s/call
+   check-owed-derivations.sh               1       139s   139.1s/call
+   date                                  191       136s     0.7s/call
+   python3                               152       130s     0.9s/call
+   suite-admission.sh                     15       119s     8.0s/call
+   git diff                              453       116s     0.3s/call
+   ls                                    523       116s     0.2s/call
+   -- by tool: Bash 17169x 18295s err499; Edit 3552x 1868s err60; Read 5595x 1195s err126; Write 1265x 707s err258; Yield 5x 352s err0; mcp__plugin_context-mode_context-mode__c 247x 149s err5; Skill 46x 45s err0; Agent 31x 36s err0; ToolSearch 82x 26s err0; TaskStop 10x 10s err0; SendMessage 111x 6s err0; Monitor 29x 2s err1; mcp__plugin_context-mode_context-mode__c 1x 0s err1; ctx_execute 11x 0s err11
+== s326 lead: Bash calls 3188 total 1.82 h ; all tools 4845 calls 17.16 h
+   snapshot-update.sh                    391      1816s     4.6s/call
+   cd                                    580       635s     1.1s/call
+   git push                               11       606s    55.1s/call
+   check-owed-derivations.sh              10       379s    37.9s/call
+   validate-h2-attestation.sh              3       302s   100.7s/call
+   ai-dlc-commit-inflight-guard.sh         4       221s    55.2s/call
+   validate-escalation-resolution.sh      13       203s    15.6s/call
+   validate-steering-budget.sh            18       203s    11.3s/call
+   merge-review-shards.sh                 39       157s     4.0s/call
+   render-brief.sh                        70       142s     2.0s/call
+   retro-close.sh                         14       141s    10.0s/call
+   gate-transition.sh                     54       135s     2.5s/call
+   validate-suppression-lifetime.sh       14        97s     6.9s/call
+   git stash                               3        85s    28.4s/call
+   gate-checkpoint.sh                     49        81s     1.7s/call
+   git fetch                              12        77s     6.4s/call
+   validate-artifact-budget.sh            14        63s     4.5s/call
+   grep                                  215        62s     0.3s/call
+   gate-run.sh                            36        57s     1.6s/call
+   sprint-status.sh                       42        55s     1.3s/call
+   -- by tool: AskUserQuestion 36x 51471s err2; Bash 3188x 6560s err139; mcp__plugin_context-mode_context-mode__c 39x 974s err3; Agent 298x 974s err38; mcp__advisor__consult 40x 863s err2; Edit 73x 286s err9; mcp__plugin_context-mode_context-mode__c 119x 278s err6; Read 858x 257s err22; Write 45x 94s err4; SendMessage 84x 9s err0; mcp__plugin_context-mode_context-mode__c 1x 5s err0; ToolSearch 40x 2s err3; Monitor 10x 1s err0; Skill 1x 1s err0
+== s326 sub: Bash calls 12061 total 10.61 h ; all tools 16621 calls 11.19 h
+   wait-for-deliverable.sh               374     17259s    46.1s/call
+   pytest                                667      4477s     6.7s/call
+   cd                                   2386      3725s     1.6s/call
+   python3                               327      2079s     6.4s/call
+   until                                  32      1172s    36.6s/call
+   grep                                 2398       686s     0.3s/call
+   validate-artifact-derivations.sh      432       633s     1.5s/call
+   date                                  143       496s     3.5s/call
+   validate-provenance-block.sh           84       483s     5.8s/call
+   git worktree                           47       399s     8.5s/call
+   check-owed-derivations.sh               8       318s    39.7s/call
+   git show                              269       299s     1.1s/call
+   cat                                   329       292s     0.9s/call
+   agg.sh                                  3       290s    96.7s/call
+   git diff                              662       232s     0.4s/call
+   git status                            124       226s     1.8s/call
+   run_agg.sh                              6       218s    36.4s/call
+   tail                                   65       208s     3.2s/call
+   aws                                   129       191s     1.5s/call
+   agg2.sh                                 2       182s    90.8s/call
+   -- by tool: Bash 12061x 38191s err268; Edit 1447x 759s err30; mcp__plugin_context-mode_context-mode__c 141x 427s err2; Read 2021x 400s err75; Write 577x 355s err77; ToolSearch 108x 59s err0; Agent 74x 35s err2; mcp__advisor__consult 1x 30s err0; SendMessage 124x 10s err0; Skill 16x 4s err0; Monitor 41x 4s err0; TaskStop 6x 0s err1; ctx_execute 1x 0s err1; bash 3x 0s err3

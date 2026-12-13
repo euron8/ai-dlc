@@ -154,7 +154,20 @@ if [ -n "$_ar_pre" ]; then echo "SKIP: apply-restamp-worklist:$_ar_pre predate(s
 apl() { # apl <apply.sh> [args...] -> apl_main's stdout, stderr and exit, logged as a pass of $APPLY (a copy is sourced after every function is removed)
   local _f="$1"; shift
   case "$_f" in */apply.sh) ;; *) echo "FIXTURE BROKEN: apl was handed $_f, not an apply.sh" >&2; return 125 ;; esac
-  ( [ "$_f" = "$APPLY" ] || INPROC_LOADED="$APPLY"; inproc_run "${_f%/*}/apply.sh" apl_main "$@" )
+  ( [ "$_f" = "$APPLY" ] || INPROC_LOADED="$APPLY"; apl_mark "${_f%/*}/apply.sh"; inproc_run "${_f%/*}/apply.sh" apl_main "$@" )
+}
+# apl_mark <apply.sh path>: under a counted run, appends one `#inproc` parent marker (id i<pid>.a<n>, the previous FXCOUNT_PARENT,
+# the path the pass is logged under) and exports FXCOUNT_PARENT as that id inside the pass's own subshell, so a program the pass
+# starts (apply.sh --finish starts the consumer's installed sync-taught-schema.sh --check) names the pass as its parent and is
+# covered by a nested row. Every in-process apply.sh pass is an apl call, so the markers equal its .inproc rows. Only shard c,
+# whose cells.decl declares that nested row, marks; the id's counter lives in $WORK/.apn (builtins only), so a pass inside a
+# command substitution never reuses an id.
+apl_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] && [ "${GROUP:-}" = c ] || return 0
+  local p="$1" n=0; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  [ -f "$WORK/.apn" ] && read -r n < "$WORK/.apn"; n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.apn"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.a$n" "${FXCOUNT_PARENT:-}" "$p" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.a$n"
 }
 aac() { # aac <hook> [args...] -> aac_main's stdout, stderr and exit (stdin and prefix assignments pass through), logged as a pass of $ANSWER_HOOK
   local _f="$1"; shift
@@ -1345,10 +1358,13 @@ ti_helpers() { # [apply-file] -- the staging helpers, extracted from <apply-file
   printf 'AP_TMP="$(mktemp -d "%s/ti-stage.XXXXXX")"; ap_stage_dead=0; FINISH=0; mech_fail=0\n' "$WORK"
   sed -n -e '/^ap_stage() {/,/^}$/p' -e '/^ap_staging_refused() {/,/^}$/p' -e '/^ap_rerun_remedy() {/,/^}$/p' -e '/^ap_stage_or_refuse() {/,/^}$/p' "${1:-$APPLY}"
 }
+# The row's one renderer start (`bash "$TI_RENDERER" --check`) is made inside the `bash -c` below, from the consumer's installed
+# scripts/ai-dlc/ copy: the -c body exports FXCELL from TI_CELL (cli-ti-row-<world> / cli-ti-text-<world>, cells.decl of shard c)
+# so that start carries the tag and the -c start itself carries none.
 ti_row_out() { # <consumer> [apply-file] -> the row types this consumer draws, or -NONE-
   local c="$1" a="${2:-$APPLY}" out
-  out="$( CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" bash -c '
-    handback=0; worklist_n=0
+  out="$( CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" TI_CELL="cli-ti-row-${c##*/}" bash -c '
+    export FXCELL="$TI_CELL"; handback=0; worklist_n=0
     say() { printf "%s|%s\n" "$1" "$2"; }
     '"$(ti_helpers "$a")"'
     '"$(sed -n '/^transient_ignore_row() {/,/^}$/p' "$a")"'
@@ -1357,8 +1373,8 @@ ti_row_out() { # <consumer> [apply-file] -> the row types this consumer draws, o
 }
 ti_row_text() { # <consumer> [apply-file] -> the row's PROSE, for the arms that discriminate on diagnosis
   local c="$1" a="${2:-$APPLY}"
-  CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" bash -c '
-    handback=0; worklist_n=0
+  CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" TI_CELL="cli-ti-text-${c##*/}" bash -c '
+    export FXCELL="$TI_CELL"; handback=0; worklist_n=0
     say() { printf "%s\n" "${4:-}"; }
     '"$(ti_helpers "$a")"'
     '"$(sed -n '/^transient_ignore_row() {/,/^}$/p' "$a")"'
@@ -1383,7 +1399,7 @@ mk_ti_consumer() { # <dir> <render yes|no> <ondisk yes|no> <tracked yes|no> <bre
   cp "$TI_RENDERER" "$c/scripts/ai-dlc/sync-transient-ignore.sh"   || return 1
   printf 'node_modules/\n' > "$c/.gitignore"
   [ "$g" = yes ] && { git -C "$c" add -A >/dev/null 2>&1; git -C "$c" commit -qm base >/dev/null 2>&1; }
-  [ "$rnd" = yes ] && GIT_CEILING_DIRECTORIES="$TI_CEIL" bash "$c/scripts/ai-dlc/sync-transient-ignore.sh" --root "$c" >/dev/null 2>&1
+  [ "$rnd" = yes ] && GIT_CEILING_DIRECTORIES="$TI_CEIL" FXCELL="cli-ti-render-${c##*/}" bash "$c/scripts/ai-dlc/sync-transient-ignore.sh" --root "$c" >/dev/null 2>&1
   [ "$od"  = yes ] && : > "$c/_bmad-output/.handoff-in-progress"
   if [ "$tr_" = yes ]; then
     git -C "$c" add -f _bmad-output/.handoff-in-progress >/dev/null 2>&1
@@ -1662,7 +1678,7 @@ else
       printf 'classify-hashes: 1\nclassify: %s 644\t%s\n' "$TS_H" "$TS_ROLE" >> "$W8/.claude/.ai-dlc-applying"
       # W2 is rendered by the REAL producer, the consumer's own sync; TS-S1 proves it wrote a region.
       cp "$W2/$TS_EXT" "$WORK/ts-w2-empty.md"
-      AI_DLC_PROJECT_ROOT="$W2" bash "$W2/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1; TS_R2=$?
+      AI_DLC_PROJECT_ROOT="$W2" FXCELL=e2e-ts-w2-render bash "$W2/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1; TS_R2=$?
       if [ "$TS_R2" = 0 ] && ! cmp -s "$W2/$TS_EXT" "$WORK/ts-w2-empty.md" && [ -n "$TS_H" ]; then
         ok "TS-S1 setup: the consumer's own sync rendered W2's region (rc 0, file moved) and W8's classify record holds the role file's blob"
       else
