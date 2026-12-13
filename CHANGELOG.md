@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1346.0] - 2026-12-12
+
+### Remediator and tea agents stop loading the skills list, and the implementation step drops lines its merge script already prints (BL-1187 items 8 and 12, PARTIAL)
+
+- For consumers: the remediator and tea agents no longer get the Skill tool, so they stop loading the skills list into every first request. Neither had run a Skill since the reference consumer's sprint 324. Your `.claude/settings.json` takes the change through the settings merge on the pull that delivers this release.
+- The remediator's instruction to render SPEC.md now tells it to Read `.claude/skills/bmad-spec/SKILL.md` (in chunks of at most 16 KB) instead of invoking the bmad-spec Skill, in the round brief, the shard-join refusal, the requirements step and the gate amendment procedure. The test-strategy step now says the lead runs `/bmad-testarch-test-design` itself.
+- The implementation step drops four explanations of persist lines that `merge-review-shards.sh` prints itself (61,180 to 60,620 bytes). The remedy for a void freeze stays, and the generic "correct the cause and re-run" remedy now says it does not apply to a void freeze.
+- general-purpose and pm keep the Skill tool, and items 9 to 11 (escalated-reviewer bounds, dev standby resumes, a sonnet ops read seat) are not built; BL-1187 records the counts and the reasons. BL-1187 stays open: its close is a reading on a later sprint of the reference consumer.
+
 ## [0.1345.0] - 2026-12-12
 
 ### The retro close script runs in process, and every retro program start in its fixture is counted (BL-878, BL-1268)

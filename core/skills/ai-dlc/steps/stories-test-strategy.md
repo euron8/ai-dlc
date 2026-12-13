@@ -747,7 +747,7 @@ strategy.
 
 **Execute back-to-back without pausing:**
 
-1. `/bmad-testarch-test-design` then select test strategy — risk-based test
+1. The lead runs `/bmad-testarch-test-design` itself, then selects the test strategy — risk-based test
    strategy for the sprint.
 
    **The strategy's ids and its mapping table are script output.** Produce the ids `ST<N>-<epic>.<story>-AC<label>` and the

@@ -352,8 +352,8 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   `scripts/ai-dlc/gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M>
   --deliverable <record> --findings <file> --subject <path>... --out-dir <dir>`, naming the `SPEC.md` among the
   subjects, and dispatches the `Brief: <path>` it prints; it never writes that brief by hand. The render is the amendment procedure's item 2
-  path in `_gate-procedures.md`, "Divergence resolution dispatch". Invoking the `bmad-spec` Skill
-  loads its instructions and renders nothing, and no render script exists, so the render IS that
+  path in `_gate-procedures.md`, "Divergence resolution dispatch". Invoking the `bmad-spec` Skill,
+  or a Read of `.claude/skills/bmad-spec/SKILL.md`, loads its instructions and renders nothing, and no render script exists, so the render IS that
   dispatch re-deriving `SPEC.md` WHOLE from `.memlog.md` under those instructions, never by Edits
   to the affected lines; no bookkeeping script renders it. It then appends one
   `- (event) Render <pass>: re-derived from memlog through <last decision>` line to `.memlog.md`;
