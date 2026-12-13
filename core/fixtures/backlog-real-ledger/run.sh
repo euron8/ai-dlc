@@ -59,10 +59,12 @@ LIBSRC="$(find_one "$DIR/../../skills/ai-dlc-update/reconcile/lib.sh" "$DIR/../.
 REVSRC="$(find_one "$DIR/../../skills/ai-dlc-update/reconcile/ledger-reverify.sh" "$DIR/../../../core/skills/ai-dlc-update/reconcile/ledger-reverify.sh")" || REVSRC=""
 # The could-not-measure rule both the classifier and the receipts validator source from beside them.
 RLIB="$(find_one "$DIR/../../scripts/backlog-receipt-lib.sh" "$DIR/../../../scripts/backlog-receipt-lib.sh")" || RLIB=""
+# The citation grammar the receipts validator sources from beside it.
+CGRAM="$(find_one "$DIR/../../scripts/cite-grammar.sh" "$DIR/../../../scripts/cite-grammar.sh")" || CGRAM=""
 # The frozen ledger (BL-872); see the header. REAL_LEDGER keeps its name: it is a real ledger, frozen.
 REAL_LEDGER=""
 [ -f "$DIR/ledger.snapshot" ] && REAL_LEDGER="$DIR/ledger.snapshot"
-for _p in RECEIPTS SIZE REVERIFY ROTATE LIBSRC REVSRC RLIB REAL_LEDGER; do
+for _p in RECEIPTS SIZE REVERIFY ROTATE LIBSRC REVSRC RLIB CGRAM REAL_LEDGER; do
   eval "_v=\${$_p}"
   [ -n "$_v" ] || { echo "FIXTURE BROKEN: backlog-real-ledger could not resolve $_p" >&2; exit 2; }
 done
@@ -165,6 +167,7 @@ seed_r() { # seed_r <dir>
     > "$d/docs/analysis/pipeline-efficiency-s317-s320/scripts/roll.py"
   : > "$d/core/skills/ai-dlc/steps/implementation.md"
   cp "$RLIB" "$d/scripts/backlog-receipt-lib.sh"
+  cp "$CGRAM" "$d/scripts/cite-grammar.sh"
   printf 'alpha\nbeta\n' > "$d/probe/subject.txt"
   printf 'delta\n' > "$d/probe/guarded.txt"
   printf '# Probe backlog\n' > "$d/docs/backlog.md"

@@ -201,15 +201,32 @@
 #      id across both ledger files, so a rotation that moves it is not a change.
 #        - A section no member changed equals the base's. One the release adds and no
 #          member carries is a NOTE (an integrator's filing), never silent.
+#        - A member's release text is its OWN CHANGELOG block, headed
+#          `## [VERSION_PLACEHOLDER] - <date>` with `### ` sections, compared as the release's
+#          `## [V]` block. A stacked member edits the placeholder block it inherits; a member
+#          tree holding two placeholder headings fails, and so does a release still carrying
+#          one: the integrator re-homes every member line verbatim under the one release heading.
+#        - The release's own CHANGELOG block carries every non-blank line its top-of-stack
+#          members add to it, byte for byte, as many times as they add it (two members writing
+#          one line need two copies). The integrator may reorder, add lines and set the date.
 #        - A section one member changed (the top of a stack of members, when a member is
-#          another's parent) equals that member's bytes. One substitution is acquitted: a
-#          member writes `vVERSION_PLACEHOLDER` on its status line (one opening `**LANDED`
-#          or `**PARTIAL`), and the integrator sets it to `v` and the release VERSION.
-#          Every other byte compares exactly, that line's included.
+#          another's parent) equals that member's bytes, line for line. Two substitutions are
+#          acquitted. A member writes `vVERSION_PLACEHOLDER` on its status line (one opening
+#          `**LANDED` or `**PARTIAL`), and the integrator sets it to `v` and the release
+#          VERSION. And a CITATION RESTAMP: on a CITE1 evidence line of a `## BL-` section
+#          (cite_ev in scripts/cite-grammar.sh: `**LANDED (v`, `**PARTIAL (v`, `Failure
+#          caught:`, an `Outcome measured:` paragraph; never `verify:`), the release may change
+#          the N or N-M of a `path:N "phrase"` citation and nothing else: same citations in the
+#          same order, path, phrase, range form and width M-N, and each release citation
+#          resolving on the release commit as CITE1 resolves it (its listing and blobs, never
+#          the working tree; the phrase in line N, or lines N..M joined). Every other byte
+#          compares exactly.
 #        - A section two members changed, or one member built on a base whose copy
 #          differs, carries per line the base's count plus each member's change, blank
-#          lines aside. That is where a union drops one of two identical lines.
-#        - The release's own CHANGELOG block carries every line its members add to it.
+#          lines aside. That is where a union drops one of two identical lines. A member
+#          line the release lacks cancels against one surplus release line that is a
+#          citation restamp of it (the rule above), paired greedily; a tie paired the wrong
+#          way leaves a count unequal and fails, never acquits.
 #        - A BL id or release heading twice in the release (and not at the base) fails, as
 #          does a bundle subject with no member, or a member that does not resolve.
 #
@@ -230,6 +247,26 @@
 #      rule intends. Every one of these is history; the arm judges only a pushed range.
 #      The narrowing that got it there: a subject merely naming a bundle (3ac0b54d2,
 #      `spec the export bundle format`) is out by the leading version.
+#
+#      MEASURED, THE MEMBER BLOCKS AND THE RESTAMP. The cases that motivated them: bundle A
+#      (0.1340.0, e61438c23) rebuilt on its real members e0ab8d717 and e77cdc4f7, each
+#      carrying its own placeholder block, read 9 arm G FAIL/NOTE lines under the old keying
+#      and PASS under this one; bundle B (0.1341.0, 23183da88) on its real members
+#      bde56dc2b and ab150b2e7 loses its BL-1311 FAIL (the PARTIAL line's citations restamped
+#      :811 to :837 and :1039 to :1044, each resolving on the release) and reads 5 FAIL,
+#      each a shape the rule refuses: ab150b2e7 carries two placeholder blocks (a stacked
+#      member adding a second), and 4 lines of bde56dc2b's block (its `### ` heading and
+#      3 bullets) the release rewrote rather than re-homed verbatim.
+#      FALSE-POSITIVE SET, old arm G against this one, over every first-parent commit of
+#      origin/main at 2b7522bff (2354) carrying a Members paragraph or a bundle subject
+#      (41), stdin /dev/null: 0 differ in exit or in arm G lines. 31 pass arm G (2 of them
+#      with the integrator-filing NOTE the old arm printed: 17714b321's BL-1133, 4dcea7dce's
+#      BL-1070), 9 print the same FAIL lines the old arm printed (B1 above; the seven Members-less
+#      bundles above and 809921d2b, 0.1194.0, each `the subject names a bundle and no
+#      Members paragraph names a member commit`), and 1 (30a78d884) adds no CHANGELOG
+#      sections. The narrowing:
+#      the restamp is scoped to CITE1's evidence lines of `## BL-` sections and to a
+#      citation that resolves, so a byte-equal bundle never pays the extra reads.
 #
 # A SIXTH BOUND, ON THE SUBJECT ITSELF.
 #
@@ -293,6 +330,13 @@
 set -uo pipefail
 
 SUBJECT_MAX_LEN=800  # arm H; derivation in the header
+
+# The evidence-citation grammar arm G's restamp acquittal shares with validate-backlog-receipts.sh's CITE1,
+# resolved beside this file.
+_rv_src="${BASH_SOURCE[0]:-$0}"
+case "$_rv_src" in */*) _rv_src="${_rv_src%/*}" ;; *) _rv_src=. ;; esac
+# shellcheck source=cite-grammar.sh
+. "$_rv_src/cite-grammar.sh" || { echo "FAIL: cannot source $_rv_src/cite-grammar.sh" >&2; exit 2; }
 
 # THE REPOSITORY ENVIRONMENT IS SCRUBBED BEFORE ANY GIT CALL. Git exports GIT_DIR
 # absolute into a hook run from a linked worktree, and this program is both
@@ -693,9 +737,11 @@ ledger_members_of() { # one message on stdin -> the first object name on each `-
 # The comparison, one awk over one `git cat-file --batch` stream. ENVIRON: G_ROLES ("<rev> <kind> <blob|->"
 # per line; rev R, P, m<i>, b<i>; kind V VERSION, B docs/backlog.md, A docs/backlog.archive.md, C
 # CHANGELOG.md), G_NM (member count), G_PAR (per member, the index of the member that is its parent, else
-# 0), G_SHORT (per member, its short name). A section is the text from one `## ` heading to the next, its
-# trailing newlines dropped; a `## BL-<n>` section is keyed by its id across both ledger files, so a
-# rotation that moves it is not a change; a CHANGELOG section is keyed by its `## [x.y.z]` version.
+# 0), G_SHORT (per member, its short name), G_CITE_ANS (the restamp answers, on the second pass only). A
+# section is the text from one `## ` heading to the next, its trailing newlines dropped; a `## BL-<n>` section
+# is keyed by its id across both ledger files, so a rotation that moves it is not a change; a CHANGELOG
+# section is keyed by its `## [x.y.z]` version, a `## [VERSION_PLACEHOLDER]` block by PHK. Loaded after
+# CITE_LIB_AWK (scripts/cite-grammar.sh).
 LEDGER_AWK='
 function strip(t) { while (substr(t, length(t), 1) == "\n") t = substr(t, 1, length(t) - 1); return t }
 function put(b, k, t) {
@@ -710,6 +756,7 @@ function line_in(t,   nk) {
     else if (t ~ /^## /) { OCC[CUR, t]++; nk = "@" KIND "@" t "@" OCC[CUR, t] }
   } else if (KIND == "C") {
     if (match(t, /^## \[[0-9]+\.[0-9]+\.[0-9]+\]/)) nk = "CL " substr(t, 5, RLENGTH - 5)
+    else if (t ~ /^## \[VERSION_PLACEHOLDER\]/) nk = PHK
   } else if (KIND == "V") { if (!((CUR) in VER)) { VER[CUR] = t; gsub(/[[:space:]]/, "", VER[CUR]) } return }
   if (nk != "") { put(CUR, KEY, BUF); KEY = nk; BUF = "" }
   BUF = BUF t "\n"
@@ -723,9 +770,9 @@ function look(rev, k,   kinds, x, b) {
   }
   return ""
 }
-# The one substitution the arm acquits: a member writes `vVERSION_PLACEHOLDER` in its status line (a line
-# opening `**LANDED` or `**PARTIAL`), and the integrator replaces it with `v` and the release VERSION. Every
-# other byte of every member line is compared as written.
+# The status-line substitution: a member writes `vVERSION_PLACEHOLDER` in its status line (a line opening
+# `**LANDED` or `**PARTIAL`), and the integrator replaces it with `v` and the release VERSION. The only other
+# acquittal is the citation restamp (rs_pair below); every other byte of every member line compares as written.
 function ren(t,   n, x, ln, out, s) {
   if (index(t, "vVERSION_PLACEHOLDER") == 0) return t
   n = split(t, ln, "\n"); out = ""
@@ -746,12 +793,75 @@ function firstdiff(w, g,   a, b, na, nb, x) {
   for (x = 1; x <= na || x <= nb; x++) if (a[x] != b[x]) return "line " x ": member [" cut(a[x]) "] release [" cut(b[x]) "]"
   return "the same lines, in a different order"
 }
+# THE CITATION RESTAMP (BL-1326). A member line and a release line are restamp-equivalent iff both are
+# evidence lines (cite_ev) of a `## BL-` section, they are byte-equal but for the N or N-M of their
+# `path:N "phrase"` citations (cite_toks: same count and order, path, phrase, range form and width M-N),
+# every citation carries a phrase, and each release citation resolves on the release commit as CITE1
+# resolves it. That last answer needs the release listing and blobs, which awk cannot read: a first pass
+# prints `G CITE <path>\001<n>\001<m>\001<phrase>` per release citation it needs, and the caller reruns
+# with G_CITE_ANS holding `OK <same key>` or `NO <same key>` per line. rs_pair: 1 equivalent, 0 not, 2 not yet known.
+function rs_pair(a, b,   na, nb, x, key, pend) {
+  if (a == b) return 1
+  na = cite_toks(a, CA); nb = cite_toks(b, CB)
+  if (na == 0 || na != nb || CA["sk"] != CB["sk"]) return 0
+  for (x = 1; x <= na; x++) {
+    if (CB[x, "ph"] == "" || CA[x, "m"] - CA[x, "n"] != CB[x, "m"] - CB[x, "n"]) return 0
+  }
+  pend = 0
+  for (x = 1; x <= nb; x++) {
+    key = CB[x, "p"] "\001" CB[x, "n"] "\001" CB[x, "m"] "\001" CB[x, "ph"]
+    if (HAVEANS) { if (ANS[key] != "OK") return 0; continue }
+    if (!(key in ASKED)) { ASKED[key] = 1; print "G CITE " key }
+    pend = 1
+  }
+  return pend ? 2 : 1
+}
+function evflags(t, F,   n, ln, x) { n = split(t, ln, "\n"); CEV_OC = 0; for (x = 1; x <= n; x++) F[x] = cite_ev(ln[x]); return n }
+function evmark(t, S,   n, x, F, ln) { n = evflags(t, F); split(t, ln, "\n"); for (x = 1; x <= n; x++) if (F[x]) S[ln[x]] = 1 }
+# The single-member rule: equal line counts, and every differing line pair restamp-equivalent.
+function rs_text(w, g, k,   na, nb, a, b, FA, FB, x, r, pend) {
+  if (k !~ /^BL-[0-9]+$/) return 0
+  na = split(w, a, "\n"); nb = split(g, b, "\n")
+  if (na != nb) return 0
+  evflags(w, FA); evflags(g, FB); pend = 0
+  for (x = 1; x <= na; x++) {
+    if (a[x] == b[x]) continue
+    if (!FA[x] || !FB[x]) return 0
+    r = rs_pair(a[x], b[x])
+    if (r == 0) return 0
+    if (r == 2) pend = 1
+  }
+  return !pend
+}
+# The multi-member rule: each member line the release lacks cancels against one surplus release line that is
+# restamp-equivalent to it, greedily, in the order awk walks the two sets. A tie paired the wrong way leaves a
+# count unequal, which fails; it never acquits a line no member wrote.
+function rs_cancel(   a, b, d, sv, r) {
+  for (a in W) {
+    d = W[a] - ((a in G) ? G[a] : 0)
+    if (d <= 0 || !(a in EVM)) continue
+    for (b in G) {
+      if (d <= 0) break
+      if (b == a || !(b in EVR)) continue
+      sv = G[b] - ((b in W) ? W[b] : 0)
+      if (sv <= 0) continue
+      r = rs_pair(a, b)
+      if (r != 1) continue
+      while (d > 0 && sv > 0) { W[a]--; G[b]--; d--; sv--; NRS++ }
+    }
+  }
+}
 function isanc(i, j) { j = PAR[j]; while (j > 0) { if (j == i) return 1; j = PAR[j] } return 0 }
 function root(i) { while (PAR[i] > 0) i = PAR[i]; return i }
 function lab(k) { return (k ~ /^@/) ? "section [" substr(k, 4) "]" : k }
 BEGIN {
   nr = split(ENVIRON["G_ROLES"], RL, "\n")
   for (x = 1; x <= nr; x++) { if (split(RL[x], f, " ") == 3) { BLOB[f[1], f[2]] = f[3]; if (f[3] != "-") BKIND[f[3]] = f[2] } }
+  PHK = "CL VERSION_PLACEHOLDER"
+  if (ENVIRON["G_CITE_ANS"] != "") {
+    HAVEANS = 1; na = split(ENVIRON["G_CITE_ANS"], al, "\n")
+    for (x = 1; x <= na; x++) if (al[x] ~ /^(OK|NO) /) ANS[substr(al[x], 4)] = substr(al[x], 1, 2)
+  }
   NM = ENVIRON["G_NM"] + 0
   split(ENVIRON["G_PAR"], pp, " "); split(ENVIRON["G_SHORT"], ss, " ")
   for (i = 1; i <= NM; i++) { PAR[i] = pp[i] + 0; SHORT[i] = ss[i] }
@@ -792,9 +902,14 @@ END {
     }
     NCH[i] = nch
     for (x = 1; x <= nch; x++) {
-      k = CH[i, x]
-      MT[i, k] = ren(CHT[i, x]); MH[i, k] = CHH[i, x]; RK[i, k] = k
-      TL[k] = TL[k] " " i; ALLK[k] = 1
+      k = CH[i, x]; nk = k
+      # A member release block is its own `## [VERSION_PLACEHOLDER]` block, compared as the release block.
+      if (k == PHK) {
+        if ((BLOB[m, "C"], PHK) in DUPN) { print "G FAIL CHANGELOG.md: member " SHORT[i] " carries " (DUPN[BLOB[m, "C"], PHK] + 1) " `## [VERSION_PLACEHOLDER]` blocks; a stacked member edits the block it inherits from its parent and never adds a second"; FAILS++; continue }
+        nk = "CL " V
+      }
+      MT[i, nk] = ren(CHT[i, x]); MH[i, nk] = CHH[i, x]; RK[i, nk] = k
+      TL[nk] = TL[nk] " " i; ALLK[nk] = 1
     }
   }
   for (rv = 1; rv <= 2; rv++) for (fk = 1; fk <= 3; fk++) {
@@ -802,9 +917,10 @@ END {
     if (bb == "-") continue
     for (x = 1; x <= NK[bb]; x++) ALLK[KEYS[bb, x]] = 1
   }
+  if ((BLOB["R", "C"], PHK) in SEC) { print "G FAIL CHANGELOG.md: the release still carries a `## [VERSION_PLACEHOLDER]` block; every member line belongs under the release heading `## [" V "]`"; FAILS++ }
   # A BL id twice in the release: within one file, or once in each.
   for (k in ALLK) {
-    if (k ~ /^@/) continue
+    if (k ~ /^@/ || k == PHK) continue
     rb = BLOB["R", "B"]; ra = BLOB["R", "A"]; pb = BLOB["P", "B"]; pa = BLOB["P", "A"]
     if (k ~ /^CL /) { rb = BLOB["R", "C"]; ra = "-"; pb = BLOB["P", "C"]; pa = "-" }
     rd = ((rb, k) in DUPN) + ((ra, k) in DUPN) + (((rb, k) in SEC) && ((ra, k) in SEC))
@@ -812,6 +928,7 @@ END {
     if (rd > 0 && pd == 0) { print "G FAIL " lab(k) ": its heading appears more than once in the release"; FAILS++ }
   }
   for (k in ALLK) {
+    if (k == PHK) continue
     pT = look("P", k); pH = LHAS; rT = look("R", k); rH = LHAS
     ne = 0; split("", E); n = split(TL[k], tl, " ")
     for (x = 1; x <= n; x++) {
@@ -842,7 +959,7 @@ END {
     if (ne == 1 && bH == pH && bT == ren(pT)) {
       NMEM++
       if (MH[j, k] != rH) { print "G FAIL " lab(k) ": member " SHORT[j] (MH[j, k] ? " carries it and the release does not" : " removed it and the release still carries it"); FAILS++ }
-      else if (MT[j, k] != rT) { print "G FAIL " lab(k) ": differs from member " SHORT[j] " at " firstdiff(MT[j, k], rT); FAILS++ }
+      else if (MT[j, k] != rT && !rs_text(MT[j, k], rT, k)) { print "G FAIL " lab(k) ": differs from member " SHORT[j] " at " firstdiff(MT[j, k], rT); FAILS++ }
       continue
     }
     NMULTI++
@@ -854,8 +971,14 @@ END {
       count_lines(MT[j, k], W, 1); count_lines(ren(look("b" rb, RK[j, k])), W, -1)
     }
     count_lines(rT, G, 1)
+    if (k ~ /^BL-[0-9]+$/) {
+      split("", EVM); split("", EVR)
+      for (x = 1; x <= ne; x++) evmark(MT[E[x], k], EVM)
+      evmark(rT, EVR)
+      rs_cancel()
+    }
     for (ln in W) if (W[ln] != G[ln] + 0) { print "G FAIL " lab(k) ": changed by" who ", and the release carries [" cut(ln) "] " (G[ln] + 0) " time(s) where the base plus each member change gives " W[ln]; FAILS++ }
-    for (ln in G) if (!(ln in W)) { print "G FAIL " lab(k) ": changed by" who ", and the release carries [" cut(ln) "], which neither the base nor any member change does"; FAILS++ }
+    for (ln in G) if (!(ln in W) && G[ln] > 0) { print "G FAIL " lab(k) ": changed by" who ", and the release carries [" cut(ln) "], which neither the base nor any member change does"; FAILS++ }
   }
   print "G STAT " (NMEM + 0) " " (NMULTI + 0) " " (NBASE + 0) " " (NNOTE + 0) " " (NTOP + 0) " " (FAILS + 0) " " (LOADED + 0)
 }'
@@ -943,9 +1066,69 @@ ledger_check() { # <repo-dir> <release sha> <message> -> `G FAIL|G NOTE|G STAT .
         if (B[o, k] != b) print b
       }
     }' | sort -u)"
+  # The comparison. A pass that asks for citation answers (`G CITE` rows) is rerun with them, so a bundle
+  # whose lines are byte-equal pays no read beyond the one stream.
+  local out ans=""
+  out="$(ledger_cmp "$d" "$loads" "$roles" "$cnt" "${par# }" "${short# }" "")"
+  case "$out" in
+    "G CITE "*|*$'\n'"G CITE "*)
+      ans="$(ledger_cite_answers "$d" "$rsha" "$out")" \
+        || { echo "G FAIL - the release listing or a cited file could not be read to judge a citation restamp"; return 0; }
+      out="$(ledger_cmp "$d" "$loads" "$roles" "$cnt" "${par# }" "${short# }" "$ans")" ;;
+  esac
+  printf '%s\n' "$out"
+}
+
+ledger_cmp() { # <dir> <loads> <roles> <count> <parents> <shorts> <answers> -> the comparison awk's lines
   # shellcheck disable=SC2086
-  printf '%s\n' $loads | git -C "$d" cat-file --batch 2>/dev/null \
-    | G_ROLES="$roles" G_NM="$cnt" G_PAR="${par# }" G_SHORT="${short# }" LC_ALL=C awk "$LEDGER_AWK"
+  printf '%s\n' $2 | git -C "$1" cat-file --batch 2>/dev/null \
+    | G_ROLES="$3" G_NM="$4" G_PAR="$5" G_SHORT="$6" G_CITE_ANS="$7" CITE_LOC="$CITE_LOC_ERE" CITE_TAIL="$CITE_TAIL_ERE" \
+      CITE_CONS="$CITE_CONS_PREFIXES" LC_ALL=C awk "$CITE_LIB_AWK$LEDGER_AWK"
+}
+
+# The answers a restamp needs, from the release commit only (its listing and blobs, never the working tree):
+# `OK <key>` when the release citation resolves as CITE1 resolves it (cres over the listing; the phrase,
+# whitespace collapsed, in line N, or in lines N..M joined), `NO <key>` otherwise. CHANGELOG.md and
+# docs/backlog.md move every release, so a line number into either never resolves.
+LEDGER_CITE_AWK='
+BEGIN {
+  n = split(ENVIRON["G_ASK"], al, "\n")
+  for (x = 1; x <= n; x++) if (substr(al[x], 1, 7) == "G CITE ") { nq++; QK[nq] = substr(al[x], 8); split(QK[nq], f, "\001"); QP[nq] = f[1]; QN[nq] = f[2] + 0; QM[nq] = f[3] + 0; QH[nq] = f[4] }
+  MODE = ENVIRON["G_MODE"]
+  if (MODE == "judge") {
+    n = split(ENVIRON["G_RES"], rl, "\n")
+    for (x = 1; x <= n; x++) { i = index(rl[x], " "); if (i) RES[substr(rl[x], 1, i - 1) + 0] = substr(rl[x], i + 1) }
+    for (q = 1; q <= nq; q++) { r = RES[q]; if (r != "" && r !~ /^@/ && r != "CHANGELOG.md" && r != "docs/backlog.md") NEED[r] = NEED[r] " " q }
+  }
+}
+MODE == "resolve" { cite_fl_add($0); next }
+MODE == "judge" && !INOBJ {
+  if ($0 ~ / missing$/ || split($0, h, " ") != 4) next
+  SIZE = h[3] + 0; GOT = 0; K = 0; CURP = h[4]; INOBJ = 1; next
+}
+MODE == "judge" {
+  if (GOT < SIZE) {
+    K++; nids = split(NEED[CURP], ids, " ")
+    for (y = 1; y <= nids; y++) { q = ids[y] + 0; if (K >= QN[q] && K <= QM[q]) QJ[q] = QJ[q] " " $0 }
+  }
+  GOT += length($0) + 1
+  if (GOT >= SIZE + 1) { nids = split(NEED[CURP], ids, " "); for (y = 1; y <= nids; y++) QC[ids[y] + 0] = K; INOBJ = 0 }
+}
+END {
+  for (q = 1; q <= nq; q++) {
+    if (MODE == "resolve") { print q " " cres(QP[q]); continue }
+    ok = (q in QC) && QN[q] <= QC[q] && cite_phrase_in(QJ[q], QH[q])
+    print (ok ? "OK " : "NO ") QK[q]
+  }
+}'
+
+ledger_cite_answers() { # <dir> <release sha> <first-pass output> -> `OK|NO <key>` lines; non-zero on a failed read
+  local d="$1" r="$2" res paths
+  res="$(git -C "$d" ls-tree -r --name-only "$r" 2>/dev/null \
+    | G_MODE=resolve G_ASK="$3" CITE_CONS="$CITE_CONS_PREFIXES" LC_ALL=C awk "$CITE_LIB_AWK$LEDGER_CITE_AWK")" || return 1
+  paths="$(printf '%s\n' "$res" | LC_ALL=C awk '$2 !~ /^@/ && $2 != "CHANGELOG.md" && $2 != "docs/backlog.md" && !s[$2]++ { print R ":" $2 " " $2 }' R="$r")"
+  printf '%s\n' "$paths" | git -C "$d" cat-file --batch='%(objectname) %(objecttype) %(objectsize) %(rest)' 2>/dev/null \
+    | G_MODE=judge G_ASK="$3" G_RES="$res" CITE_CONS="$CITE_CONS_PREFIXES" LC_ALL=C awk "$CITE_LIB_AWK$LEDGER_CITE_AWK"
 }
 
 arm_g() {
@@ -1176,15 +1359,22 @@ fi
 if [ "$ledger_fail" -ne 0 ]; then
   cat >&2 <<'EOF'
 
-      A bundle's ledger sections must be its members' bytes: each `## BL-` entry and each
-      CHANGELOG block a member changed is the member's text (a `vVERSION_PLACEHOLDER` on
-      its `**LANDED`/`**PARTIAL` line set to the release's version), an entry two members changed carries every line each of them added,
-      and an entry no member changed is the base's. A three-way union of the members'
-      appends can drop one of two identical lines where they meet, and no count notices.
+      A bundle's ledger sections must be its members' bytes. Each `## BL-` entry a member
+      changed is the member's text, with two changes allowed: a `vVERSION_PLACEHOLDER` on
+      its `**LANDED`/`**PARTIAL` line set to the release's version, and the line number of
+      a `path:N "phrase"` citation on an evidence line moved to the line the phrase is on
+      in the release commit, as CITE1 checks it. An entry two members changed carries
+      every line each of them added; an entry no member changed is the base's. Each
+      member's release text is its own `## [VERSION_PLACEHOLDER] - <date>` block, and the
+      release's `## [V]` block carries every line of every member's block.
 
       Remedy: rebuild docs/backlog.md, docs/backlog.archive.md and CHANGELOG.md from the
       base and each member's commit, entry by entry, never by a union merge, and amend.
-      `git show <member>:docs/backlog.md` has each member's text.
+      `git show <member>:docs/backlog.md` has each member's text. Move every line of each
+      member's `## [VERSION_PLACEHOLDER]` block, `### ` lines included, under the release
+      heading and leave no placeholder heading. A member carrying two placeholder blocks is
+      rebuilt so it edits the block it inherits from its parent. Restamp a citation's N
+      only; its path, phrase, range width and every other byte stay the member's.
 EOF
 fi
 
