@@ -493,9 +493,9 @@ PARSED="$(printf '%s' "$IN" | jq -r --arg home "${HOME:-}" "$CLASSIFY"'
   | (if $k == "push" and $call.name == "Bash" then (($ti.command // "") | tostring | l3push) else "" end) as $l3
   | (if $call.name == "Bash" then (($ti.command // "") | tostring | csegs | map(gitpush and nvflag and (isdelete | not) and (isdry | not)) | any) else false end) as $nv
   | (if $call.name == "Bash" and (($ti.command // "") | tostring | csegs | map(ghmerge) | any) then 1 else 0 end) as $hm
-  | @sh "TP=\($tp) AID=\((.agent_id // "") | tostring) CWD=\((.cwd // "") | tostring) PROJ=\($proj) ROLE=\($role) KIND=\($k) FP=\(($ti.file_path // "") | tostring) NEWN=\(($ti.content // "") | tostring | heads) TUID=\((.tool_use_id // "") | tostring) L3=\($l3) NV=\($nv) HASMERGE=\($hm)"' 2>/dev/null)" \
+  | @sh "TP=\($tp) AID=\((.agent_id // "") | tostring) CWD=\((.cwd // "") | tostring) PROJ=\($proj) ROLE=\($role) KIND=\($k) FP=\(($ti.file_path // "") | tostring) NEWN=\(($ti.content // "") | tostring | heads) TUID=\((.tool_use_id // "") | tostring) SID=\((.session_id // "") | tostring) L3=\($l3) NV=\($nv) HASMERGE=\($hm)"' 2>/dev/null)" \
   || { say "the tool call is not readable JSON; gate skipped"; exit 0; }
-TP=""; AID=""; CWD=""; PROJ=""; ROLE=""; KIND=""; FP=""; NEWN=0; TUID=""; L3=""; NV=false; HASMERGE=0
+TP=""; AID=""; CWD=""; PROJ=""; ROLE=""; KIND=""; FP=""; NEWN=0; TUID=""; SID=""; L3=""; NV=false; HASMERGE=0
 eval "$PARSED"
 
 # BL-562: a ref-moving push that skips the pre-push hook, from ANY agent on a layered consumer. It
@@ -694,14 +694,22 @@ if [ "$V" != allow ] && [ "$KIND" = push ] && l3_exempt; then exit 0; fi
 # past the incoming call and the advisor line is absent before it. The net only bounds the stall;
 # its expiry with SEEN still 0 is a state this hook cannot read and is SILENT with the reason on
 # stderr (PROTOCOL).
-# THE NET IS 300s, PORTED FROM `ai-dlc-recover-gate.sh` (BL-730, BL-752). The harness flushes a
-# message's transcript lines around the END of its streaming, not per call: measured on graph
-# transcript a367e62c, in a 19-Agent-call message streamed about 7s apart, calls 1-17 expired the
-# old 10s net and only 18 and 19 saw their own lines. At ~7s per streamed block 300s covers a
-# message of about 43 calls. It stays under the harness ceiling: the settings template sets no
+# THE NET IS 300s, PORTED FROM `ai-dlc-recover-gate.sh` (BL-730, BL-752), AND A SERIAL MESSAGE
+# WAITS 15s (BL-1336). The harness runs a multi-call message's hooks in one of two regimes (header
+# THE RACE in `ai-dlc-recover-gate.sh`). CONCURRENT: each call's hook starts as its block finishes
+# streaming, overlapping the earlier calls' hooks, and the message's lines land together at the end
+# (graph transcript a367e62c, CC 2.1.304: in a 19-Agent-call message streamed about 7s apart, calls
+# 1-17 expired the old 10s net and only 18 and 19 saw their own lines); at ~7s per streamed block
+# 300s covers a message of about 43 calls. SERIAL: the hooks run one after another and the lines
+# are written only after they return, so the waiting call never sees its own line. Each waiting
+# call at the default writes a pending marker (`ai-dlc-gate-pending.sh`); a waiter that sees another
+# live marker of its session keeps the 300s net, and one that has seen none after `_w` (15s, above
+# the 11.1s longest landing on record) is SILENT exactly as at expiry. No marker can be written ->
+# the whole net, as before. It stays under the harness ceiling: the settings template sets no
 # hook timeout, and a `command` hook on PreToolUse defaults to 600s (code.claude.com hooks docs;
 # 30s applies only to UserPromptSubmit, PreModelSwitch and PostModelSwitch), where a timed-out
-# PreToolUse hook does not block the call. `ADVISOR_GATE_NET` (an integer 1..300) can only shorten it.
+# PreToolUse hook does not block the call. `ADVISOR_GATE_NET` (an integer 1..300) can only shorten
+# it, and `_w` with it.
 # AN INPUT WITH NO `tool_use_id` CAN NEVER BE SEEN, so at the default an owed call stands down at
 # once rather than after the whole net (recover-gate does the same). `0` and `1` keep their own
 # exit below: they judge the last scan, so a call with no id is still denied there.
@@ -725,10 +733,33 @@ fi
 # have no id to wait for and re-scan every tick. The net is counted in slept quarter seconds
 # (`_rq`), because SECONDS ticks on wall-clock second boundaries and alone can cut the wait up to a
 # second short; SECONDS bounds only a box so loaded that the sleeps themselves overrun.
-_t0=$SECONDS; _rq=0
-while [ "$V" != allow ] && [ "${SEEN:-0}" != 1 ] && [ "$_rq" -lt $((_cap * 4)) ] && [ $((SECONDS - _t0)) -le "$_cap" ]; do
+# TEST-ONLY SEAM: AI_DLC_TEST_ADVISOR_GATE_NO_WALL=1 (the literal 1, nothing else) DROPS that SECONDS
+# clause, so the wait ends on the slept-tick bound or the verdict alone and a fixture that drives the
+# loop through its own `sleep` reaches a fixed tick however loaded the box is. It never widens `_cap`.
+# Only fixtures set it; unset, the bounds, output and exit are unchanged.
+# THE PENDING MARKER (header above; `ai-dlc-gate-pending.sh`), at the default only: the first tick
+# writes this call's marker, every tick asks whether another gate call of this session is pending,
+# and one sighting sets `_ovl=1` for good. `_ovl=0` ends the wait at `_w` (15s, clamped to `_cap`);
+# `_ovl=1` keeps `_cap`. `0` and `1` never mark and never stand down at `_w`. The library missing:
+# `_ovl` is set on the first tick, so the whole net is kept.
+_ovl=1; _apm=1
+if [ "$_net" = 1 ]; then
+  _ovl=0; _apm=0
+  _AI_DLC_GP="${BASH_SOURCE[0]:-$0}"; case "$_AI_DLC_GP" in */*) _AI_DLC_GP="${_AI_DLC_GP%/*}/ai-dlc-gate-pending.sh" ;; *) _AI_DLC_GP=./ai-dlc-gate-pending.sh ;; esac
+  AI_DLC_GP_LOADED=""
+  { [ -r "$_AI_DLC_GP" ] && . "$_AI_DLC_GP"; } 2>/dev/null
+  if [ "$AI_DLC_GP_LOADED" != 1 ]; then
+    pending_mark() { :; }; pending_clear() { :; }; pending_overlap() { return 0; }
+  fi
+fi
+_w=15; [ "$_w" -le "$_cap" ] || _w="$_cap"
+_t0=$SECONDS; _rq=0; _aw=1
+case "${AI_DLC_TEST_ADVISOR_GATE_NO_WALL:-}" in 1) _aw=0 ;; esac
+while [ "$V" != allow ] && [ "${SEEN:-0}" != 1 ] && [ "$_rq" -lt $((_cap * 4)) ] && { [ "$_ovl" = 1 ] || [ "$_rq" -lt $((_w * 4)) ]; } && { [ "$_aw" = 0 ] || [ $((SECONDS - _t0)) -le "$_cap" ]; }; do
+  if [ "$_apm" = 0 ]; then _apm=1; pending_mark advisor "$SID" "$TUID"; fi
   if [ "$_rq" -lt 8 ]; then sleep 0.25; _rq=$((_rq + 1)); else sleep 1; _rq=$((_rq + 4)); fi
   if [ "$_net" = 1 ]; then
+    [ "$_ovl" = 1 ] || { pending_overlap && _ovl=1; }
     _rn="$(grep -cF -- "$TUID" "$JUDGED" 2>/dev/null)" || _rn=0
     [ "${_rn:-0}" -gt 0 ] 2>/dev/null || continue
   fi
@@ -736,9 +767,11 @@ while [ "$V" != allow ] && [ "${SEEN:-0}" != 1 ] && [ "$_rq" -lt $((_cap * 4)) ]
   STATE="$STATE2"
   judge
 done
+[ "$_net" = 1 ] && pending_clear
 [ "$V" = allow ] && exit 0
 if [ "$_net" = 1 ] && [ "${SEEN:-0}" != 1 ]; then
-  say "the incoming call's own transcript line did not land within the ${_cap}s safety net ($JUDGED); its message may still hold an advisor attempt, so the gate is silent"
+  if [ "$_ovl" = 1 ]; then _bound="${_cap}s safety net"; else _bound="${_w}s safety net (no other gate call of this session was pending)"; fi
+  say "the incoming call's own transcript line did not land within the ${_bound} ($JUDGED); its message may still hold an advisor attempt, so the gate is silent"
   exit 0
 fi
 

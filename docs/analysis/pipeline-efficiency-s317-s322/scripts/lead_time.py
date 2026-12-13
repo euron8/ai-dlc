@@ -17,13 +17,37 @@ Walks every lead transcript in record order. Each inter-record interval of <= 30
 Also prints, per sprint: assistant API calls (unique message.id), output tokens, and the mean
 model seconds per call, so "fewer lead calls" can be priced in hours.
 
-usage: python3 -I lead_time.py [TOP]     (honours $EXTRACT_ROOT, $EXTRACT_WIN_END, $LEAD_TIME_MONOTONE)
+usage: LEAD_TIME_EDGES=<OUT>/edges.tsv python3 -I lead_time.py [TOP]
+       (honours $EXTRACT_ROOT, $EXTRACT_WIN_END, $LEAD_TIME_MONOTONE, $LEAD_TIME_EDGES)
+
+LEAD_TIME_EDGES (BL-1265 item 16): the sprint edges are read from an extraction's edges.tsv (extract.py with
+EXTRACT_EDGES=derived writes <OUT>/edges.tsv; take it from the same EXTRACT_WIN_END), compared as instants the way
+extract.py's sprint_of() compares them: a record is in sprint n when it is before n's edge, and an edge whose rule is
+active-lead-last or gap keeps that lead's own last record in sprint n (the edge plus 1 ms, as derive_edges() sets it). A
+record after the last edge (the open sprint's 2099 sentinel) is in no sprint. Unset, the hand EDGES list is read from
+extract.py by AST, as before (stdout byte-for-byte as before), and one stderr line says that list is stale from s324 on
+(it ends at the 2099 sentinel after s323, so its s324 row runs to 2099). LEAD_TIME_EDGES=0 reads the hand list with no
+warning.
 """
 import ast, collections, datetime as dt, glob, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 EX = os.path.join(HERE, "..", "..", "pipeline-efficiency-s317-s320", "scripts", "extract.py")
-EDGES = next(ast.literal_eval(n.value) for n in ast.parse(open(EX).read()).body
-             if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "EDGES")
+EDGES_SRC = os.environ.get("LEAD_TIME_EDGES")
+if not EDGES_SRC:
+    print("lead_time.py: hand EDGES list in use; it is stale from s324 on (its s324 row runs to 2099); "
+          "set LEAD_TIME_EDGES=<OUT>/edges.tsv for derived edges", file=sys.stderr)
+    EDGES_SRC = "0"
+EDGES = None if EDGES_SRC != "0" else next(ast.literal_eval(n.value) for n in ast.parse(open(EX).read()).body
+                                           if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "EDGES")
+EDGE_CMP = None
+if EDGES is None:
+    EDGE_CMP = []
+    for ln in open(EDGES_SRC).read().splitlines()[1:]:
+        f = ln.split("\t")
+        if len(f) < 4: continue
+        x = dt.datetime.fromisoformat(f[1].replace("Z", "+00:00")).timestamp()
+        EDGE_CMP.append((x + 0.001 if f[3] in ("active-lead-last", "gap") else x, int(f[0])))
+    if not EDGE_CMP: print(f"lead_time.py: no edge rows in {EDGES_SRC}", file=sys.stderr); sys.exit(2)
 ROOT = os.environ.get("EXTRACT_ROOT") or os.path.expanduser("~/.claude/projects/-Users-n8-git-graph")
 WIN_START = "2026-10-05T14:00:00Z"
 WIN_END = os.environ.get("EXTRACT_WIN_END") or "2099"
@@ -35,10 +59,15 @@ MONOTONE = os.environ.get("LEAD_TIME_MONOTONE") != "0"
 TOP = int(sys.argv[1]) if len(sys.argv) > 1 else 14
 FAM = re.compile(r"(?:pytest|npm (?:run )?\w+|npx \w+|[\w.-]+\.sh|git (?:push|fetch|merge|pull|rebase|commit|log|diff|status|worktree)|cargo \w+|python3? -m \w+|sleep|until|while)")
 
+def T(s): return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 def sprint_of(t):
+    if EDGE_CMP is not None:
+        x = T(t)
+        for e, n in EDGE_CMP:
+            if x < e: return n
+        return None
     for e, n in EDGES:
         if t < e: return n
-def T(s): return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 sec = collections.defaultdict(collections.Counter); cnt = collections.defaultdict(collections.Counter)
 mids = collections.defaultdict(set); outtok = collections.Counter(); files = 0; ends = collections.Counter()

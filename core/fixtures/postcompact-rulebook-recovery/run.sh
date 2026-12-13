@@ -55,6 +55,11 @@ echo "HERMETIC-CONSUMED $VAL"
 [ -f "$(dirname "$HOOK")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-context-provenance.sh"
 [ -f "$(dirname "$HOOK")/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-handoff-pending.sh"
 [ -f "$(dirname "$VAL")/verdict.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$VAL")/verdict.sh"
+# The advisor gate and the pending-marker library both gates source (BL-1336), siblings of the recover gate.
+AGATE=""; [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-advisor-gate.sh" ] && AGATE="$(dirname "$GATE")/ai-dlc-advisor-gate.sh"
+GP_LIB=""; [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-gate-pending.sh" ] && GP_LIB="$(dirname "$GATE")/ai-dlc-gate-pending.sh"
+[ -n "$AGATE" ] && echo "HERMETIC-CONSUMED $AGATE"
+[ -n "$GP_LIB" ] && echo "HERMETIC-CONSUMED $GP_LIB"
 _PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$(cd "$(dirname "$_c")" && pwd -P)/pause-routing.json"; break; }; done
 [ -n "$_PRS" ] && echo "HERMETIC-CONSUMED $_PRS"
 
@@ -91,6 +96,7 @@ pr_check "${POSTCOMPACT:-}" hpcm_main
 pr_check "$VAL" vrab_main
 pr_check "$HOOK" hrec_main
 pr_check "${GATE:-}" hrcg_main
+pr_check "${AGATE:-}" adg_main
 if [ -n "$_pr_pre" ]; then echo "SKIP: postcompact-rulebook-recovery:$_pr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 skip() { # skip <what> <why> — tolerated only where the subject legitimately has not arrived
   if [ "${IS_DIST:-0}" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
@@ -120,7 +126,7 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
   _hr_f="$1"; _hr_p="$2"; shift 2
   # `hash -r`: a shim PATH given for this call (the sed and sleep shims) must win over a command this
   # script already looked up, exactly as it does in a fresh bash that has looked up nothing.
-  # The postcompact hook, the recovery hook and the gate are wrapped: each entry (hpcm_main, hrec_main, hrcg_main) is
+  # The postcompact hook, the recovery hook and both gates are wrapped: each entry (hpcm_main, hrec_main, hrcg_main, adg_main) is
   # called after the source, paired with the fx_inproc on the line before it (a copy outside core/hooks logs no pass: FXCOUNT_LOG is emptied for that one line); ai-dlc-handoff-entry.sh is an unwrapped whole script, sourced
   # with no entry. Each source names its subject's basename literally (the directory is the caller's), so P2 reads it.
   ( set +u +e +o pipefail; hash -r; CLAUDE_PROJECT_DIR="$_hr_p"; export CLAUDE_PROJECT_DIR
@@ -132,6 +138,10 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
         _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
         fx_inproc "$_hr_f"
         . "${_hr_f%/*}/ai-dlc-recover-gate.sh" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && hrcg_main "$@" ;;
+      */ai-dlc-advisor-gate.sh)
+        _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        fx_inproc "$_hr_f"
+        . "${_hr_f%/*}/ai-dlc-advisor-gate.sh" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && adg_main "$@" ;;
       */ai-dlc-handoff-entry.sh)
         _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
         fx_inproc "$_hr_f"; [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"
@@ -1805,7 +1815,7 @@ else bad "R: the safety net's expiry with the incoming call's line unseen — ${
 # uncounted; calls 18 and 19, each still pending at the flush around 05:57:24, were refused. The
 # gate now waits up to R_NET (300s) for the call's own line and counts one refusal per message.
 #
-# Five predicates. They run in the BACKGROUND, every predicate
+# The predicates (R7PREDS) run in the BACKGROUND, every predicate
 # at once, because `rflush_ctl` waits out two short nets (`rflush` and `rwithdraw`
 # count the gate's ticks through a shim and wait no wall clock); serially the battery would pay that wall clock. Each child's pid is
 # recorded and `wait`ed, and each writes its verdict to a file named for the predicate.
@@ -1863,26 +1873,61 @@ a_rmsg_ctl() {
 R7_LATE_TICK=22
 # r7_shim <project> <tick> <line file> -> a shim dir whose `sleep` appends <line file> to the
 # project's transcript on call <tick>, in ONE write; every call is counted in <project>/ticks.
+# [own marker] -- a fourth argument, the gate's own pending-marker path: every tick on which it exists
+# is counted in <project>/own.
 r7_shim() {
-  _sd="$(mktemp -d "$WORK/r7shim.XXXXXX")"; : > "$1/ticks"
-  printf '#!/bin/bash\necho x >> "%s"\nn=0; while read -r _; do n=$((n + 1)); done < "%s"\n[ "$n" -ne %s ] || cat "%s" >> "%s"\nexit 0\n' \
-    "$1/ticks" "$1/ticks" "$2" "$3" "$1/t.jsonl" > "$_sd/sleep"
+  _sd="$(mktemp -d "$WORK/r7shim.XXXXXX")"; : > "$1/ticks"; : > "$1/own"
+  printf '#!/bin/bash\necho x >> "%s"\n[ ! -f "%s" ] || echo x >> "%s"\nn=0; while read -r _; do n=$((n + 1)); done < "%s"\n[ "$n" -ne %s ] || cat "%s" >> "%s"\nexit 0\n' \
+    "$1/ticks" "${4:-$1/no-own-marker}" "$1/own" "$1/ticks" "$2" "$3" "$1/t.jsonl" > "$_sd/sleep"
   chmod +x "$_sd/sleep"; printf '%s\n' "$_sd"
+}
+# THE PENDING MARKER (BL-1336). A waiting gate call writes <project>/_bmad-output/.gate-pending/
+# <session>.<tool_use_id>.<gate> holding `<pid> <epoch>`; a live marker of the same session with another
+# id keeps the whole net, and none ends the wait at 15s (tick 21: 8 quarter ticks, then 13 one-second
+# ticks). Seeded epochs sit about an hour from the library's 305s age bound on each side (fresh: an hour
+# in the future, which reads as age below the bound; stale: an hour past it), so no verdict moves with
+# the time a cell takes. The live pid is this script's; the dead one is above any pid the system issues,
+# so `kill -0` answers 1 for it whatever else runs (a reaped child's pid could be reused under load).
+GP_NOW="$(date +%s)"; GP_FRESH=$((GP_NOW + 3300)); GP_STALE=$((GP_NOW - 3900))
+GP_DEAD=99999999
+# gp_nolib <gate>... -> a mktemp dir holding copies of the named hooks, from beside the recover gate,
+# and NOT ai-dlc-gate-pending.sh: the gate's missing-library fallback.
+gp_nolib() {
+  _gd="$(mktemp -d "$WORK/gpnolib.XXXXXX")" || return 1
+  for _gh in "$@"; do [ -f "$(dirname "$GATE")/$_gh" ] && cp "$(dirname "$GATE")/$_gh" "$_gd/$_gh"; done
+  printf '%s\n' "$_gd"
+}
+gp_seed() { # gp_seed <project> <session> <tool_use_id> <gate> <pid> <epoch>
+  [ -d "$1/_bmad-output/.gate-pending" ] || mkdir "$1/_bmad-output/.gate-pending"
+  printf '%s %s\n' "$5" "$6" > "$1/_bmad-output/.gate-pending/$2.$3.$4"
+}
+gp_count() { _gn=0; [ -f "$1" ] && while read -r _; do _gn=$((_gn + 1)); done < "$1"; printf '%s\n' "$_gn"; } # gp_count <file> -> lines
+gp_left() { # gp_left <project> -> the names left in the marker directory, sorted, space-joined
+  _gl=""; for _gf in "$1/_bmad-output/.gate-pending/"*; do [ -e "$_gf" ] && _gl="$_gl ${_gf##*/}"; done; printf '%s\n' "${_gl# }"
 }
 r7_ticks() { _tn=0; while read -r _; do _tn=$((_tn + 1)); done < "$1/ticks"; printf '%s\n' "$_tn"; }
 a_rflush() {
   _p="$(a_world "$1" grant boundary digest)"
   [ -e "$_p/$OW" ] || { printf 'FAIL:SEED CANNOT EXPRESS THE CASE: the advisor stage did not arm\n'; return; }
   mline M-late toolu_rflush_late > "$_p/late.line"
-  _sd="$(r7_shim "$_p" "$R7_LATE_TICK" "$_p/late.line")"
+  # BL-1336 (arm b): the sibling call of the same message is still pending, a live marker of sess-A
+  # with another id, so the wait keeps the whole net and outlasts tick 21.
+  gp_seed "$_p" sess-A toolu_rflush_sib recover "$$" "$GP_FRESH"
+  _sd="$(r7_shim "$_p" "$R7_LATE_TICK" "$_p/late.line" "$_p/_bmad-output/.gate-pending/sess-A.toolu_rflush_late.recover")"
   d="$(PATH="$_sd:$PATH" rcall "$1" "$_p" toolu_rflush_late 30)"
   _tk="$(r7_ticks "$_p")"
   # A gate that never reached the tick never saw the line; it lands now, so every later check reads
   # one transcript whichever gate ran, and the verdict below is the one the gate gave without it.
   grep -qF toolu_rflush_late "$_p/t.jsonl" || cat "$_p/late.line" >> "$_p/t.jsonl"
-  [ "$d" = deny ] || { printf 'FAIL:a call whose own line landed on wait tick %s while its hook still waited was let through (the hook waited %s tick(s))\n' "$R7_LATE_TICK" "$_tk"; return; }
+  [ "$d" = deny ] || { printf 'FAIL:a call whose own line landed on wait tick %s while its hook still waited, with a sibling call pending, was let through (the hook waited %s tick(s))\n' "$R7_LATE_TICK" "$_tk"; return; }
   [ "$_tk" = "$R7_LATE_TICK" ] || { printf 'FAIL:SEED CANNOT EXPRESS THE CASE: the deny came after %s wait tick(s), not on tick %s, where the line landed\n' "$_tk" "$R7_LATE_TICK"; return; }
   [ "$(owv "$_p" denies)" = 1 ] || { printf 'FAIL:the late-flush refusal counted %s, not 1\n' "$(owv "$_p" denies)"; return; }
+  if [ -n "$GP_LIB" ]; then
+    # arm f: the gate's own marker existed on every wait tick, and only the seeded sibling is left after it exits.
+    _own="$(gp_count "$_p/own")"
+    [ "$_own" = "$R7_LATE_TICK" ] || { printf 'FAIL:the waiting gate'"'"'s own pending marker was present on %s of its %s wait ticks\n' "$_own" "$_tk"; return; }
+    [ "$(gp_left "$_p")" = sess-A.toolu_rflush_sib.recover ] || { printf 'FAIL:after the gate exited the marker directory holds [%s], not only the seeded sibling\n' "$(gp_left "$_p")"; return; }
+  fi
   printf 'PASS\n'
 }
 # R2c. CONTROL: the line never lands, RECOVER_GATE_NET=2. Silent, uncounted, file kept with a
@@ -1918,7 +1963,142 @@ a_rwithdraw() {
   printf 'PASS\n'
 }
 
-R7PREDS="rmsg rmsg_ctl rflush rflush_ctl rwithdraw"
+# R5. THE PENDING MARKER AT THE RECOVER GATE (BL-1336). The line never lands, RECOVER_GATE_NET=30, and
+# the tick is a shell FUNCTION `sleep` (no wall time, no start), which also counts the ticks on which the
+# gate's own marker exists. With no live sibling the wait ends after tick 21 (the 15s bound), silent,
+# uncounted and recorded as an expiry; its allow twin, one property apart, is a_rflush (arm b), whose live
+# sibling keeps the wait to tick 22. Four worlds: (a) no marker; (c) a marker with the SAME tool_use_id
+# (the other gate of this call); (d) a stale epoch with a live pid, and a fresh epoch with a dead pid;
+# (e) a fresh live marker of another session. (f) the gate's own marker exists on every tick of (a) and
+# the directory is empty after it exits. (k) a copy of the gate without ai-dlc-gate-pending.sh keeps the whole
+# net: 36 ticks, the 30s text, no marker directory.
+rp_run() { # rp_run <gate> <project> <tool_use_id> -> decision; <project>/rp.ticks, rp.own, rp.err
+  _rpp="$2"; _rpo="$2/_bmad-output/.gate-pending/sess-A.$3.recover"; : > "$_rpp/rp.ticks"; : > "$_rpp/rp.own"
+  _rpd="$( sleep() { echo x >> "$_rpp/rp.ticks"; [ ! -f "$_rpo" ] || echo x >> "$_rpp/rp.own"; }
+    printf '{"tool_name":"Agent","session_id":"sess-A","transcript_path":"%s","tool_use_id":"%s","tool_input":{}}' "$_rpp/t.jsonl" "$3" \
+      | AI_DLC_TEST_RECOVER_GATE_NO_WALL=1 RECOVER_GATE_NET=30 hook_run "$1" "$_rpp" 2>"$_rpp/rp.err" )"
+  _rpd="$(dec_of "$_rpd")"; printf '%s\n' "${_rpd%%|*}"
+}
+a_rpend() {
+  [ -n "$GP_LIB" ] || { printf 'SKIP\n'; return; }
+  for _c in a c d e; do
+    _p="$(a_world "$1" grant boundary digest)"
+    [ -e "$_p/$OW" ] || { printf 'FAIL:SEED CANNOT EXPRESS THE CASE: the advisor stage did not arm\n'; return; }
+    case "$_c" in
+      c) gp_seed "$_p" sess-A toolu_rp_c advisor "$$" "$GP_FRESH" ;;
+      d) gp_seed "$_p" sess-A toolu_rp_old recover "$$" "$GP_STALE"; gp_seed "$_p" sess-A toolu_rp_dead recover "$GP_DEAD" "$GP_FRESH" ;;
+      e) gp_seed "$_p" sess-B toolu_rp_other recover "$$" "$GP_FRESH" ;;
+    esac
+    _left0="$(gp_left "$_p")"
+    d="$(rp_run "$1" "$_p" "toolu_rp_$_c")"
+    _tk="$(gp_count "$_p/rp.ticks")"
+    [ "$d" = deny ] && { printf 'FAIL:(%s) an unseen call was denied\n' "$_c"; return; }
+    [ "$_tk" = 21 ] || { printf 'FAIL:(%s) with no live sibling marker the wait ran %s tick(s), not the 21 that end at 15s\n' "$_c" "$_tk"; return; }
+    grep -qF 'did not land within the 15s safety net (no other gate call of this session was pending)' "$_p/rp.err" \
+      || { printf 'FAIL:(%s) the stand-down did not name the 15s bound: [%s]\n' "$_c" "$(head -c 300 "$_p/rp.err")"; return; }
+    [ "$(owv "$_p" expired)" = 1 ] || { printf 'FAIL:(%s) the 15s stand-down was not recorded as an expiry (expired=%s)\n' "$_c" "$(owv "$_p" expired)"; return; }
+    [ "$(owv "$_p" denies)" = 0 ] || { printf 'FAIL:(%s) the 15s stand-down counted a refusal\n' "$_c"; return; }
+    [ "$(gp_count "$_p/rp.own")" = 21 ] || { printf 'FAIL:(%s) the gate'"'"'s own marker was present on %s of its 21 wait ticks\n' "$_c" "$(gp_count "$_p/rp.own")"; return; }
+    [ "$(gp_left "$_p")" = "$_left0" ] || { printf 'FAIL:(%s) after the gate exited the marker directory holds [%s], not the seeded [%s]\n' "$_c" "$(gp_left "$_p")" "$_left0"; return; }
+  done
+  # (k) THE MISSING LIBRARY: a copy of the gate beside its detection and protected-set libraries and
+  # WITHOUT ai-dlc-gate-pending.sh keeps the whole net (36 ticks at 30s), names the 30s bound, writes no marker.
+  _p="$(a_world "$1" grant boundary digest)"
+  _ld="$(gp_nolib ai-dlc-recover-gate.sh ai-dlc-advisor-detect.sh ai-dlc-protected-set.sh)"
+  [ -f "$_ld/ai-dlc-recover-gate.sh" ] && [ -f "$_ld/ai-dlc-advisor-detect.sh" ] && [ ! -e "$_ld/ai-dlc-gate-pending.sh" ] \
+    || { printf 'FAIL:(k) SEED CANNOT EXPRESS THE CASE: the copy is not the gate and its detection library without the pending library\n'; return; }
+  d="$(rp_run "$_ld/ai-dlc-recover-gate.sh" "$_p" toolu_rp_k)"
+  _tk="$(gp_count "$_p/rp.ticks")"
+  [ "$d" = deny ] && { printf 'FAIL:(k) an unseen call was denied by the gate without its pending library\n'; return; }
+  [ "$_tk" = 36 ] || { printf 'FAIL:(k) without ai-dlc-gate-pending.sh the wait ran %s tick(s), not the whole 30s net (36)\n' "$_tk"; return; }
+  grep -qF 'did not land within the 30s safety net (' "$_p/rp.err" \
+    || { printf 'FAIL:(k) the stand-down without the pending library did not name the 30s net: [%s]\n' "$(head -c 300 "$_p/rp.err")"; return; }
+  [ ! -e "$_p/_bmad-output/.gate-pending" ] || { printf 'FAIL:(k) the gate without its pending library made a marker directory\n'; return; }
+  printf 'PASS\n'
+}
+# R6. THE PENDING MARKER AT THE ADVISOR GATE (BL-1336), in process. The world: an `advisor_tool` grant,
+# no advisor attempt, an owed `git push` (no --no-verify) from a cwd under no repository, session_id and
+# tool_use_id set, ADVISOR_GATE_NET=30, both NO_WALL seams set, a FUNCTION `sleep` counting ticks and
+# landing the call's line on tick <n>. (g) a live sibling marker, line on tick 22 -> DENY on tick 22.
+# (h) no marker, the line never lands -> 21 ticks, silent, the 15s text, own marker on every tick, the
+# directory empty after. (i) ADVISOR_GATE_REREADS=1 -> 8 ticks and DENY with no marker ever written;
+# REREADS=0 -> no tick, DENY. (k) a copy without ai-dlc-gate-pending.sh -> the whole net, 36 ticks. (j) the
+# advisor seam's unset branch, an injected clock as in R4.
+ap_world() { # ap_world -> project with _bmad-output/ and a granted transcript
+  _p="$(mktemp -d "$WORK/ap.XXXXXX")" || return 1
+  mkdir "$_p/_bmad-output"; tline grant "$_p" > "$_p/t.jsonl"; printf '%s\n' "$_p"
+}
+apline() { printf '{"type":"assistant","message":{"id":"m-%s","content":[{"type":"tool_use","id":"%s","name":"Bash","input":{"command":"git push"}}]}}\n' "$1" "$1"; }
+apjson() { printf '{"tool_name":"Bash","session_id":"sess-A","transcript_path":"%s/t.jsonl","tool_use_id":"%s","cwd":"%s","tool_input":{"command":"git push"}}' "$1" "$2" "$1"; }
+ap_run() { # ap_run <gate> <project> <tool_use_id> <late tick|0> [VAR=value...] -> decision; <project>/ap.ticks, ap.own, ap.err
+  _app="$2"; _apo="$2/_bmad-output/.gate-pending/sess-A.$3.advisor"; _apt="$4"; : > "$_app/ap.ticks"; : > "$_app/ap.own"
+  apline "$3" > "$_app/ap.line"
+  _apj="$(apjson "$_app" "$3")"; _apg="$1"; shift 4
+  _apd="$( sleep() { echo x >> "$_app/ap.ticks"; [ ! -f "$_apo" ] || echo x >> "$_app/ap.own"
+      _apn=0; while read -r _; do _apn=$((_apn + 1)); done < "$_app/ap.ticks"; [ "$_apn" -ne "$_apt" ] || cat "$_app/ap.line" >> "$_app/t.jsonl"; }
+    for _apv in "$@"; do export "$_apv"; done
+    printf '%s' "$_apj" | GIT_CEILING_DIRECTORIES="$WORK" AI_DLC_TEST_ADVISOR_GATE_NO_WALL=1 ADVISOR_GATE_NET=30 hook_run "$_apg" "$_app" 2>"$_app/ap.err" )"
+  _apd="$(dec_of "$_apd")"; printf '%s\n' "${_apd%%|*}"
+}
+a_apend() {
+  [ -n "$GP_LIB" ] && [ -n "$AGATE" ] || { printf 'SKIP\n'; return; }
+  # (g) a live sibling marker (a recover-gate call of the same session), the line lands on tick 22.
+  _p="$(ap_world)"; gp_seed "$_p" sess-A toolu_ap_sib recover "$$" "$GP_FRESH"
+  d="$(ap_run "$AGATE" "$_p" toolu_ap_g 22)"; _tk="$(gp_count "$_p/ap.ticks")"
+  [ "$d" = deny ] || { printf 'FAIL:(g) a push whose own line landed on wait tick 22, with a sibling call pending, was let through after %s tick(s)\n' "$_tk"; return; }
+  [ "$_tk" = 22 ] || { printf 'FAIL:(g) SEED CANNOT EXPRESS THE CASE: the deny came after %s wait tick(s), not on tick 22\n' "$_tk"; return; }
+  [ "$(gp_count "$_p/ap.own")" = 22 ] || { printf 'FAIL:(g) the gate'"'"'s own marker was present on %s of its 22 wait ticks\n' "$(gp_count "$_p/ap.own")"; return; }
+  [ "$(gp_left "$_p")" = sess-A.toolu_ap_sib.recover ] || { printf 'FAIL:(g) after the gate exited the marker directory holds [%s]\n' "$(gp_left "$_p")"; return; }
+  # (h) no marker, the line never lands.
+  _p="$(ap_world)"
+  d="$(ap_run "$AGATE" "$_p" toolu_ap_h 0)"; _tk="$(gp_count "$_p/ap.ticks")"
+  [ "$d" = deny ] && { printf 'FAIL:(h) an unseen push was denied\n'; return; }
+  [ "$_tk" = 21 ] || { printf 'FAIL:(h) with no sibling marker the wait ran %s tick(s), not the 21 that end at 15s\n' "$_tk"; return; }
+  grep -qF 'did not land within the 15s safety net (no other gate call of this session was pending)' "$_p/ap.err" \
+    || { printf 'FAIL:(h) the stand-down did not name the 15s bound: [%s]\n' "$(head -c 300 "$_p/ap.err")"; return; }
+  [ "$(gp_count "$_p/ap.own")" = 21 ] || { printf 'FAIL:(h) the gate'"'"'s own marker was present on %s of its 21 wait ticks\n' "$(gp_count "$_p/ap.own")"; return; }
+  [ -z "$(gp_left "$_p")" ] || { printf 'FAIL:(h) after the gate exited the marker directory holds [%s]\n' "$(gp_left "$_p")"; return; }
+  # (i) the re-read knobs never mark and never stand down at 15s.
+  _p="$(ap_world)"
+  d="$(ap_run "$AGATE" "$_p" toolu_ap_i1 0 ADVISOR_GATE_REREADS=1)"; _tk="$(gp_count "$_p/ap.ticks")"
+  [ "$d" = deny ] && [ "$_tk" = 8 ] || { printf 'FAIL:(i) ADVISOR_GATE_REREADS=1 gave [%s] after %s tick(s), not a deny after 8\n' "$d" "$_tk"; return; }
+  [ "$(gp_count "$_p/ap.own")" = 0 ] && [ ! -e "$_p/_bmad-output/.gate-pending" ] || { printf 'FAIL:(i) ADVISOR_GATE_REREADS=1 wrote a pending marker\n'; return; }
+  _p="$(ap_world)"
+  d="$(ap_run "$AGATE" "$_p" toolu_ap_i0 0 ADVISOR_GATE_REREADS=0)"; _tk="$(gp_count "$_p/ap.ticks")"
+  [ "$d" = deny ] && [ "$_tk" = 0 ] || { printf 'FAIL:(i) ADVISOR_GATE_REREADS=0 gave [%s] after %s tick(s), not a deny after none\n' "$d" "$_tk"; return; }
+  # (k) THE MISSING LIBRARY: a copy of the advisor gate beside its detection library and WITHOUT
+  # ai-dlc-gate-pending.sh keeps the whole net (36 ticks at 30s), names the 30s bound, writes no marker.
+  _p="$(ap_world)"; _ld="$(gp_nolib ai-dlc-advisor-gate.sh ai-dlc-advisor-detect.sh)"
+  [ -f "$_ld/ai-dlc-advisor-gate.sh" ] && [ -f "$_ld/ai-dlc-advisor-detect.sh" ] && [ ! -e "$_ld/ai-dlc-gate-pending.sh" ] \
+    || { printf 'FAIL:(k) SEED CANNOT EXPRESS THE CASE: the copy is not the advisor gate and its detection library without the pending library\n'; return; }
+  d="$(ap_run "$_ld/ai-dlc-advisor-gate.sh" "$_p" toolu_ap_k 0)"; _tk="$(gp_count "$_p/ap.ticks")"
+  [ "$d" = deny ] && { printf 'FAIL:(k) an unseen push was denied by the advisor gate without its pending library\n'; return; }
+  [ "$_tk" = 36 ] || { printf 'FAIL:(k) without ai-dlc-gate-pending.sh the advisor wait ran %s tick(s), not the whole 30s net (36)\n' "$_tk"; return; }
+  grep -qF 'did not land within the 30s safety net (' "$_p/ap.err" \
+    || { printf 'FAIL:(k) the advisor stand-down without the pending library did not name the 30s net: [%s]\n' "$(head -c 300 "$_p/ap.err")"; return; }
+  [ ! -e "$_p/_bmad-output/.gate-pending" ] || { printf 'FAIL:(k) the advisor gate without its pending library made a marker directory\n'; return; }
+  printf 'PASS\n'
+}
+# (j) THE ADVISOR NO-WALL SEAM, as R4: an injected clock (a FUNCTION `sleep` that advances SECONDS by
+# 100), ADVISOR_GATE_NET=10, the line never lands. Unset, the SECONDS clause ends the wait after 1 tick;
+# set, only the slept bound does, after 16.
+an_run() { # an_run <gate> <project> <seam value|''> -> tick count
+  _ant="$2/anticks"; : > "$_ant"; _anj="$(apjson "$2" toolu_an_never)"
+  ( sleep() { echo x >> "$_ant"; SECONDS=$((SECONDS + 100)); }
+    printf '%s' "$_anj" \
+      | if [ -n "$3" ]; then GIT_CEILING_DIRECTORIES="$WORK" AI_DLC_TEST_ADVISOR_GATE_NO_WALL="$3" ADVISOR_GATE_NET=10 hook_run "$1" "$2"; else GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_NET=10 hook_run "$1" "$2"; fi ) >/dev/null 2>&1
+  gp_count "$_ant"
+}
+a_anowall() {
+  # The seam ships with the pending library; an older advisor gate beside no library predates both.
+  [ -n "$GP_LIB" ] && [ -n "$AGATE" ] || { printf 'SKIP\n'; return; }
+  _u="$(an_run "$AGATE" "$(ap_world)" '')"; _s="$(an_run "$AGATE" "$(ap_world)" 1)"
+  _nf=""; _nwhy=""
+  [ "$_u" = 1 ] || { _nf="unset"; _nwhy="with the seam unset the wall clause did not end the wait after 1 tick ($_u ticks)"; }
+  [ "$_s" = 16 ] || { _nf="${_nf:+$_nf+}set"; _nwhy="${_nwhy:+$_nwhy; }with the seam set the wait ran $_s tick(s), not the 16 the slept bound allows"; }
+  if [ -n "$_nf" ]; then printf 'FAIL:%s:%s\n' "$_nf" "$_nwhy"; else printf 'PASS\n'; fi
+}
+R7PREDS="rmsg rmsg_ctl rflush rflush_ctl rwithdraw rpend apend anowall"
 r7_launch() { # r7_launch <gate> <outdir> -- each predicate in the background, pids recorded
   a_tpl "$1"; mkdir -p "$2"; : > "$2/pids"
   for _n in $R7PREDS; do
@@ -1936,11 +2116,16 @@ for _n in $R7PREDS; do
   case "$_n" in
     rmsg)       label="R (BL-730): two calls of one message are both refused and the message counts once (a_rmsg)" ;;
     rmsg_ctl)   label="R (BL-730): CONTROL -- a second message counts again, 1 then 2 (a_rmsg_ctl)" ;;
-    rflush)     label="R (BL-730): a hook still pending when its own line lands on wait tick 22 DENIES, counted once (a_rflush)" ;;
+    rflush)     label="R (BL-730, BL-1336 b/f): a hook still pending, with a live sibling marker, when its own line lands on wait tick 22 DENIES, counted once; its own marker is present on every tick and gone after (a_rflush)" ;;
+    rpend)      label="R (BL-1336 a/c/d/e/f/k): with no live sibling marker (none, the same tool_use_id, stale or dead, another session) the recover gate stands down after tick 21 with the 15s text, uncounted, its own marker present on every tick and gone after; without its pending library it keeps the whole 30s net (a_rpend)" ;;
+    apend)      label="advisor gate (BL-1336 g/h/i/k): a live sibling marker keeps the wait to a DENY on tick 22; none stands down after tick 21 with the 15s text; REREADS=1 denies after 8 ticks and REREADS=0 at once, neither writing a marker; without its pending library it keeps the whole 30s net (a_apend)" ;;
+    anowall)    label="advisor gate (BL-1336 j): the no-wall seam drops only the SECONDS clause; unset it still bounds the wait (a_anowall)" ;;
     rwithdraw)  label="R (BL-730): a grant withdrawn during the wait allows the call and removes the owed file (a_rwithdraw)" ;;
     rflush_ctl) label="R (BL-730): CONTROL -- a line that never lands is silent and uncounted, and a second expiry stands the stage down (a_rflush_ctl)" ;;
   esac
-  if [ "$r" = PASS ]; then ok "$label"; else bad "$label — ${r#FAIL:}"; fi
+  if [ "$r" = PASS ]; then ok "$label"
+  elif [ "$r" = SKIP ]; then skip "$label" "the advisor gate or ai-dlc-gate-pending.sh has not arrived beside the recover gate"
+  else bad "$label — ${r#FAIL:}"; fi
 done
 
 # R4. THE NO-WALL SEAM (BL-868). rcall and a_net set AI_DLC_TEST_RECOVER_GATE_NO_WALL=1, which drops
@@ -3263,7 +3448,31 @@ if [ "$_vp_cli" = "$_vr_cli" ] || [ "${_vp_cli%%$'\n'*}" != rc=0 ] || [ "${_vr_c
 else
   eqv "validator, passing input" "$_vp_cli" "$_vp_in" && eqv "validator, refusing input" "$_vr_cli" "$_vr_in" && eq_n=$((eq_n + 1))
 fi
+# advisor gate (BL-1336): REFUSING = an owed push whose own line is on disk (deny); PASSING = the same
+# push after an advisor attempt (silent, exit 0). ADVISOR_GATE_REREADS=0, so neither waits; each answer
+# on its own copy, CLI and in process, compared with the marker directory left on disk.
+if [ -n "$AGATE" ] && command -v jq >/dev/null 2>&1; then
+  eq_agate() { # <project> <cli|inproc> -> raw stdout+stderr, exit, and the pending markers left on disk
+    _ej="$(apjson "$1" toolu_eq_a)"
+    if [ "$2" = cli ]; then
+      _eo="$(printf '%s' "$_ej" | CLAUDE_PROJECT_DIR="$1" GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 FXCELL="$EQ_CELL" bash "$AGATE" 2>&1)"; _er=$?
+    else
+      _eo="$(printf '%s' "$_ej" | GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 hook_run "$AGATE" "$1" 2>&1)"; _er=$?
+    fi
+    printf 'rc=%s\n%s\n--state--\npending=[%s]' "$_er" "$_eo" "$(gp_left "$1")"
+  }
+  _ewd="$(ap_world)"; apline toolu_eq_a >> "$_ewd/t.jsonl"
+  _ewa="$(ap_world)"; { tline adv "$_ewa"; apline toolu_eq_a; } >> "$_ewa/t.jsonl"
+  _ad_cli="$(EQ_CELL=cli-agate-deny eq_agate "$(cp_world "$_ewd")" cli)"; _ad_in="$(eq_agate "$(cp_world "$_ewd")" inproc)"
+  _aa_cli="$(EQ_CELL=cli-agate-allow eq_agate "$(cp_world "$_ewa")" cli)"; _aa_in="$(eq_agate "$(cp_world "$_ewa")" inproc)"
+  if [ "$_ad_cli" = "$_aa_cli" ] || ! grep -q '"permissionDecision": *"deny"' <<<"$_ad_cli" || [ "${_aa_cli%%$'\n'*}" != rc=0 ] || grep -q 'permissionDecision' <<<"$_aa_cli"; then
+    bad "EQUIVALENCE: advisor gate -- the deny and the allow did not separate under the CLI, so the comparison below measures nothing"
+  else
+    eqv "advisor gate, refusing input" "$_ad_cli" "$_ad_in" && eqv "advisor gate, passing input" "$_aa_cli" "$_aa_in" && eq_n=$((eq_n + 1))
+  fi
+fi
 _eq_want=2; [ -n "${GATE:-}" ] && _eq_want=3; [ -n "${GATE:-}" ] && [ -n "${POSTCOMPACT:-}" ] && _eq_want=4
+[ -n "$AGATE" ] && _eq_want=$((_eq_want + 1))
 if [ "$eq_n" = "$_eq_want" ]; then
   ok "equivalence: for each of the ${eq_n} subjects, \`bash <file>\` and the in-process call give byte-identical answers on a refusing and a passing input that differ"
 fi

@@ -151,7 +151,13 @@ no command-prefix allow rule and can stop an unattended sprint until a human app
 
 **Consult the `advisor` tool when it is available.** If an `advisor` tool is available to you,
 call it before your first edit or write, and again before you write your deliverable or verdict.
-It takes no parameters and forwards your whole transcript to a separate reviewer. If you hold no
+After each `advisor` or `mcp__advisor__consult` result that is not an error, write one text block
+before your next tool call, holding one line at column 0: `consult-outcome: <class> — <clause>`,
+where class is `caught` (the advice found an error you then fixed), `adjusted` (you changed your
+approach, deliverable or next action with no error found), `confirmed` (it agreed with what you
+were doing) or `ignored` (you did not act on it; the clause says why). Never write this line in a
+file, in a SendMessage, or in a reply whose form your contract fixes.
+`advisor` takes no parameters and forwards your whole transcript to a separate reviewer. If you hold no
 `advisor` tool but hold `mcp__advisor__consult`, call that at the same two points instead; while
 you hold `advisor`, a consult does not count. Weigh what either returns, and if it contradicts
 evidence you hold, say so in your deliverable rather than

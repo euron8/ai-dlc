@@ -66,26 +66,30 @@ covers the sprints after s326 and writes a new report named
    A=docs/analysis/pipeline-efficiency-s317-s318/scripts; python3 -I $B/extract.py $OUT && python3 -I
    $A/spawns.py $OUT && python3 -I $A/analyze.py $OUT && python3 -I $B/roll.py $OUT > $OUT/roll.txt`, where
    `$OUT` is a fresh `mktemp -d` under the scratchpad. Control, run before the reading, at the fixed observation point `EXTRACT_WIN_END=2026-11-20T04:20:00Z`: run the
-   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0`. Its whole-file `roll.txt` must `cmp` identical to the
+   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0 ROLL_ADVISOR=0 ROLL_PRICE_FIX=0 EXTRACT_ADVISOR_TOOL=0 EXTRACT_TYPED_RESUME=0 ROLL_PER_STORY_ROW=0 EXTRACT_SLICED_READ=0`. Its whole-file `roll.txt` must `cmp` identical to the
    committed `docs/analysis/pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt`, and a `cmp` against
    `roll.default-clock.txt` must report a difference; a pin later than that one adds the next sprint's rows and fails
    the whole-file `cmp`. Then take the reading from the run on the defaults at the new pin: its `roll.txt` must DIFFER
    from the all-off `roll.txt`. The derived sprint edges read the first-parent main of `EXTRACT_GRAPH_REPO` (default
    `/Users/n8/git/graph`, read-only), so that checkout must be current before either run. Do not proceed on a failed
    control.
-   Instrument defects open in BL-1265 (items 13 to 18), none corrected by a switch yet; state each where it moves a figure:
-   - Item 13, `roll.py` omits advisor dollars: the server-side `advisor` tool's tokens sit in
-     `usage.iterations[type=advisor_message]`, outside the top-level usage. Measure them from those iterations,
-     deduplicated by message id, and report them beside the roll figures.
-   - Item 14, `roll.py` prices sonnet cache reads at 0.2 per million tokens; the list price is 0.10. State the overstatement beside
-     every subagent dollar figure.
-   - Item 15, `out/tools.csv` misses the server-side `advisor` tool; never take an advisor count from it.
-   - Item 16, `lead_time.py` reads a stale hand-written EDGES list whose last sprint runs to 2099; take lead figures from the
-     `steps/lead-time` pipeline of the s324 and s326 report directories, built on `extract.py`'s derived edges.
-   - Item 17, no switch excludes a pause span that ends in a typed `/ai-dlc resume` (handoff idle). Derive the exclusion by hand
-     from the operator-asks reader's resume-adjacent gaps and state it beside the totals.
-   - Item 18, the per-story row without operator and long agent waits is (elapsed − operator wait − long agent wait) / stories;
-     state the formula beside the row.
+   Instrument defects of BL-1265 (items 13 to 18 and 20): items 13 to 15, 17, 18 and 20 are each corrected by a switch on
+   by default (0 restores the previous output); item 16 is corrected when `LEAD_TIME_EDGES` names an `edges.tsv` path.
+   State each where it moves a figure:
+   - Item 13, `roll.py` omitted advisor dollars: the server-side `advisor` tool's tokens sit in
+     `usage.iterations[type=advisor_message]`, outside the top-level usage; corrected by `ROLL_ADVISOR`, which prints
+     them on their own ADVISOR line per sprint in `roll.txt`.
+   - Item 14, `roll.py` and `spawns.py` priced sonnet cache reads at 0.2 per million tokens; the list price is 0.10;
+     corrected by `ROLL_PRICE_FIX`.
+   - Item 15, `out/tools.csv` missed the server-side `advisor` tool; corrected by `EXTRACT_ADVISOR_TOOL`.
+   - Item 16, `lead_time.py` read a stale hand-written EDGES list whose last sprint runs to 2099; corrected by
+     `LEAD_TIME_EDGES`. Run `LEAD_TIME_EDGES=$OUT/edges.tsv EXTRACT_WIN_END=<pin> python3 -I
+     docs/analysis/pipeline-efficiency-s317-s322/scripts/lead_time.py`; unset or `0` reproduces the committed outputs on
+     the hand list (unset also prints one stale-list warning to stderr).
+   - Item 17, a pause span that ends in a typed bare `/ai-dlc resume` is handoff idle; corrected by `EXTRACT_TYPED_RESUME`.
+   - Item 18, the per-story row without operator and long agent waits, (elapsed − operator wait − long agent wait) /
+     stories; corrected by `ROLL_PER_STORY_ROW`.
+   - Item 20, a sliced consult of a step file moved the step label; corrected by `EXTRACT_SLICED_READ`.
 
 4. Dispatch one reader per step from action 2, in parallel, each as a read-only background `Agent`. Each
    brief carries the time sentence of action 0 and the preamble of the previous run (`steps/` README of the
@@ -124,6 +128,11 @@ covers the sprints after s326 and writes a new report named
    (count distinct refusals as a floor, per-seat and per-hour, and the critical path with and without the
    waits), and the advisor calls (every post-compaction call read and classified CAUGHT, ADJUSTED,
    CONFIRMED or IGNORED).
+   Advisor consult outcomes (BL-1265 item 19). Run `EXTRACT_WIN_END=<snapshot> python3 -I
+   docs/analysis/pipeline-efficiency-s317-s320/scripts/consults.py <OUT> <sprints>`, where `<OUT>` is an `extract.py`
+   output directory with `edges.tsv` and `<sprints>` is a comma list. For each sprint and seat, read consults, success,
+   errors (left out of coverage), lines with each class's share, and coverage = successes with a line / successes. The
+   classes are the agent's self-report, not a catch value. A sprint before the role-contract line shipped reads 0 lines.
 
 6. Recover findings verbatim. Each reader's text is copied from its transcript into
    `docs/analysis/<report>/findings/<reader>.md` by the lead, never retyped. Check a payload cut at about
@@ -143,7 +152,7 @@ covers the sprints after s326 and writes a new report named
    spans) with a counted-read fallback (`EXTRACT_RELABEL`), operator wait over the whole span of every ask plus
    the pause flag to the next human prompt (`EXTRACT_OPWAIT`), forked sessions counted once
    (`EXTRACT_FORK_DEDUPE`), idle tails after a session's last tool call removed (`EXTRACT_IDLE_TAIL`), and
-   sprint edges derived from the consumer's sprint-close commits (`EXTRACT_EDGES`) and segments split at sprint edges (`EXTRACT_SPLIT_SEGS`), a gap that crosses a sprint edge not charged whole to the later sprint (`EXTRACT_EDGE_CROSS`), only the idle part of a pause span booked as operator wait (`EXTRACT_PAUSE_IDLE_ONLY`), the wait on a background command the lead started booked as tool wait (`EXTRACT_BG_WAIT`), a quoted `--set current_step_file` read as a mention and not a declaration (`EXTRACT_SET_QUOTED`), labels taken from the pointer in force at the record (`EXTRACT_LABEL_IN_FORCE`), operator text typed mid-turn (a `queued_command` attachment of origin `human`) counted as a human prompt (`EXTRACT_QUEUED_HUMAN`), and the story count and pricing sprint derived in `roll.py` instead of a hand constant per sprint (`ROLL_DERIVE_CONSTANTS`). The reconcile pass prints
+   sprint edges derived from the consumer's sprint-close commits (`EXTRACT_EDGES`) and segments split at sprint edges (`EXTRACT_SPLIT_SEGS`), a gap that crosses a sprint edge not charged whole to the later sprint (`EXTRACT_EDGE_CROSS`), only the idle part of a pause span booked as operator wait (`EXTRACT_PAUSE_IDLE_ONLY`), the wait on a background command the lead started booked as tool wait (`EXTRACT_BG_WAIT`), a quoted `--set current_step_file` read as a mention and not a declaration (`EXTRACT_SET_QUOTED`), labels taken from the pointer in force at the record (`EXTRACT_LABEL_IN_FORCE`), operator text typed mid-turn (a `queued_command` attachment of origin `human`) counted as a human prompt (`EXTRACT_QUEUED_HUMAN`), the story count and pricing sprint derived in `roll.py` instead of a hand constant per sprint (`ROLL_DERIVE_CONSTANTS`), a passage consult does not move the step label and a declaration wins over a sliced read of a file outside the step order (`EXTRACT_SLICED_READ`), advisor-iteration dollars on their own ADVISOR line (`ROLL_ADVISOR`), sonnet cache reads at the $0.10 list price, in `roll.py` and `spawns.py`, and Fable 5.2 advisor iterations at their own list price (`ROLL_PRICE_FIX`), server-side advisor calls counted in `tools.csv` (`EXTRACT_ADVISOR_TOOL`), a pause span closed by a typed bare `/ai-dlc resume` booked as handoff idle (`EXTRACT_TYPED_RESUME`), and the per-story row without operator and long agent waits (`ROLL_PER_STORY_ROW`). The reconcile pass prints
    the old table (all switches off) against the corrected one (defaults) per step, plus the
    `boundary-source sprint=N declared=X inferred=Y` lines. Control: every corrected row's classes sum to its elapsed hours, and spawns
    and lead calls are unchanged by relabelling.
@@ -153,7 +162,7 @@ covers the sprints after s326 and writes a new report named
    `current_step_file` sets and the gate open and close records. (b) The extractor takes step and gate
    boundaries from those records and sprint boundaries from the consumer's sprint-close commits, and writes the
    sprint edges to `$OUT/edges.tsv`, the one edge source for `extract.py` and its downstream chain (`spawns.py`, `analyze.py`, `roll.py`);
-   `lead_time.py` stays on the hand edge list, so its per-sprint figures are labelled hand edges, and older analysis scripts
+   `lead_time.py` reads `$OUT/edges.tsv` through `LEAD_TIME_EDGES`; run without it, it uses the hand list, which is stale from s324 on, and older analysis scripts
    carry their own edge lists only to reproduce their committed outputs. (c) Every item lands before the next graph sprint, so
    that sprint measures the items together: the per-step tables attribute an effect to a step, not to one
    change inside it. No pull is dispatched by this action.

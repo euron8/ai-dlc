@@ -21,6 +21,17 @@ Dollars come in two bases, always printed together:
 """
 import csv, collections, json, os, sys
 P = {'opus': (4, 20, 0.2, 8), 'sonnet': (2, 10, 0.2, 4), 'haiku': (.1, .5, .01, .2), 'fable': (10, 50, .25, 20)}
+# List prices, $ per million tokens (in, out, cache read, cache write at the one-hour rate = 2 x in). Source: the
+# claude-api skill's model table, cached 2026-11-03: Sonnet 5.5 $2/$10, cache reads $0.10; Opus 5.5 $4/$20, cache reads
+# $0.20; Fable 5.2 $8/$40, cache reads $0.20; Fable 5.1 $10/$50. The 'fable' row is Fable 5.1, the only fable model with
+# a message-level usage record in graph's transcripts (271 subagent calls, s317 and s318). claude-fable-5-2 carries no
+# message-level usage but does carry advisor iterations (666 messages, s322 to s323), which analyze.py keys as fable52.
+# ROLL_PRICE_FIX (BL-1265 item 14): ON, sonnet cache reads are $0.10, the list price, and the 'fable52' row prices Fable
+# 5.2 at its list price (cache write at the table's 2 x input); 0 keeps the $0.20 the table carried before and prices
+# fable52 advisor columns at the 'fable' row (output byte-for-byte as before).
+if os.environ.get("ROLL_PRICE_FIX") != "0":
+    P['sonnet'] = (2, 10, 0.1, 4)
+    P['fable52'] = (8, 40, 0.2, 16)
 # The same table at the five-minute cache-write rate (1.25 x input), derived from P so the two cannot drift. P's cw is
 # the one-hour rate (2 x input). Which rate is billed is not established, so roll_cachewrite.txt states both.
 P5 = {f: (i, o, cr, 1.25 * i) for f, (i, o, cr, cw) in P.items()}
@@ -67,6 +78,28 @@ TIER = os.environ.get("ROLL_CACHE_TIER") != "0"
 # A derived value replaces the constant; where a constant exists and differs, one "DERIVED-CONSTANTS DISAGREE" line is
 # printed. A sprint whose count cannot be read keeps its constant and prints a "DERIVED-CONSTANTS UNREAD" line.
 DERIVE = os.environ.get("ROLL_DERIVE_CONSTANTS") != "0"
+
+# ROLL_ADVISOR (BL-1265 item 13; extract.py and analyze.py read the same switch and carry the tokens into steps.csv's
+# adv_<seat>_<family>_<i|w|r|o|n> columns): ON, one "ADVISOR" line per sprint after its TOTAL line prices the server-side
+# advisor iterations' input and output tokens, each by its own model's family (P5 = P for those two). Their cache columns
+# are carried but not priced: the message's top-level cache_creation_input_tokens already sums over its iterations
+# (extract.py's tier_split note), so pricing them again would count them twice (graph's iterations carry 0 cache tokens),
+# for the pipeline bucket (the bucket every TOTAL figure covers, the TOTAL figures
+# themselves unchanged) and for every bucket, lead and subagent apart. 0 prints no such line.
+ADVISOR = os.environ.get("ROLL_ADVISOR") != "0"
+# ROLL_PER_STORY_ROW (BL-1265 item 18): ON, one line per sprint with stories prints "hours per story without operator and
+# long agent waits" = (elapsed - operator wait - long agent wait) / stories, from the TOTAL line's own columns (long agent
+# wait is agentwait, the gaps over 300 s not booked to the operator). 0 prints no such line.
+PER_STORY_ROW = os.environ.get("ROLL_PER_STORY_ROW") != "0"
+
+def adv_usd(r, seat):
+    """(dollars, iterations) of one steps.csv row's advisor-iteration columns for one seat (ROLL_ADVISOR)."""
+    t = n = 0
+    for f in list(P5) + ([] if 'fable52' in P5 else ['fable52']):
+        i, o = P5.get(f, P5['fable'])[:2]
+        g = lambda k: float(r.get(f"adv_{seat}_{f}_{k}", 0) or 0)
+        t += (g('i') * i + g('o') * o) / 1e6; n += g('n')
+    return t, n
 
 def derive_constants(out, rows):
     if not DERIVE: return
@@ -298,7 +331,15 @@ if __name__ == '__main__':
     PENDING = set(); FB = set()
     A = collections.defaultdict(lambda: collections.defaultdict(float))
     MIX = collections.defaultdict(collections.Counter)
+    ADV = collections.defaultdict(float)   # ROLL_ADVISOR: (sprint, scope, seat, '$' | 'n') -> sum; scope pipeline | all
     for r in rows:
+        if ADVISOR:
+            for seat in ('lead', 'sub'):
+                d, k = adv_usd(r, seat)
+                ni = sum(float(v or 0) for c, v in r.items() if c.startswith(f"adv_{seat}_") and c.endswith('_n'))
+                for scope in (('pipeline', 'all') if r['bucket'] == 'pipeline' else ('all',)):
+                    ADV[(int(r['sprint']), scope, seat, '$')] += d; ADV[(int(r['sprint']), scope, seat, 'n')] += k
+                    ADV[(int(r['sprint']), scope, seat, 'unpriced')] += ni - k
         if r['bucket'] != 'pipeline': continue
         st = r['step']; base = st.split('[')[0] if not st.startswith('gate-validation') else 'gate[' + st[16:-1] + ']'
         n = int(r['sprint'])
@@ -366,6 +407,17 @@ if __name__ == '__main__':
         print(f"s{n} TOTAL elapsed {T['el']:.1f}h gap-inclusive (active {T['act']:.1f}h + gap {T['aw'] + T['op']:.1f}h = agentwait {T['aw']:.1f}h + opwait {T['op']:.1f}h) "
               f"| API ${api:.0f} (lead {T['lead$']:.0f} sub {T['sub$']:.0f}) | token-eq {tes} "
               f"| subagent-h {T['subh']:.0f} tokens {T['tok']/1e9:.2f}B compactions {T['comp']:.0f}{per}")
+        if ADVISOR:
+            g = lambda sc, se, k: ADV[(n, sc, se, k)]
+            pl, ps, al, as_ = g('pipeline', 'lead', '$'), g('pipeline', 'sub', '$'), g('all', 'lead', '$'), g('all', 'sub', '$')
+            un = g('all', 'lead', 'unpriced') + g('all', 'sub', 'unpriced')
+            print(f"s{n} ADVISOR server-side advisor iterations (not in the TOTAL line) | pipeline ${pl + ps:.1f} (lead {pl:.1f} sub {ps:.1f}; "
+                  f"{g('pipeline', 'lead', 'n') + g('pipeline', 'sub', 'n'):.0f} iterations), API with advisor ${api + pl + ps:.0f} "
+                  f"| every bucket ${al + as_:.1f} (lead {al:.1f} sub {as_:.1f}; {g('all', 'lead', 'n') + g('all', 'sub', 'n'):.0f} iterations)"
+                  + (f" | UNPRICED iterations {un:.0f}" if un else ""))
+        if PER_STORY_ROW and sn:
+            print(f"s{n} hours per story without operator and long agent waits {(T['el'] - T['op'] - T['aw'])/sn:.2f} "
+                  f"((elapsed {T['el']:.1f}h - opwait {T['op']:.1f}h - agentwait {T['aw']:.1f}h) / {sn} stories)")
         for seat in ('lead', 'sub'):
             c = MIX[(n, seat)]; tot = sum(c.values()) or 1
             print(f"     {seat} model mix (calls): " + ', '.join(f"{f} {v:.0f} ({100*v/tot:.0f}%)" for f, v in c.most_common()))

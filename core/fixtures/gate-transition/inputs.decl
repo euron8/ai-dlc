@@ -61,6 +61,7 @@ core/hooks/ai-dlc-derivation-capture.sh
 core/hooks/ai-dlc-driver-signal.sh
 core/hooks/ai-dlc-escalation-delivery.sh
 core/hooks/ai-dlc-foreground-budget.sh
+core/hooks/ai-dlc-gate-pending.sh
 core/hooks/ai-dlc-gate-remediation-guard.sh
 core/hooks/ai-dlc-handoff-entry.sh
 core/hooks/ai-dlc-handoff-pending.sh

@@ -100,6 +100,42 @@ SET_QUOTED = os.environ.get("EXTRACT_SET_QUOTED") != "0"
 # declaration, a read of an EARLIER step (a consult) does not move the label back. A spawn recorded by a subagent that
 # has no spawn chain (an elicitation dispatcher, no meta toolUseId) takes the label its lead carried at that instant, not pre-step.
 LABEL_IN_FORCE = os.environ.get("EXTRACT_LABEL_IN_FORCE") != "0"
+# BL-1265 items 13, 15, 17 and 20, each ON by default; `0` turns one off, and with all four off every output file is
+# byte-identical to the extractor before them.
+# ROLL_ADVISOR (item 13; the same switch is read by analyze.py and roll.py): a server-side advisor call's tokens sit in
+# message.usage.iterations entries of type advisor_message, which the top-level usage (the tok rows) excludes. ON, each
+# segs.jsonl row also carries `adv`, {iteration model: [in, cache write, cache read, out, iterations]}, summed per
+# message.id of the unit (a message's last usage record wins, as for tok), so roll.py can price each iteration by its own
+# model. The tok rows are unchanged. 0 writes no `adv` key.
+ADVISOR = os.environ.get("ROLL_ADVISOR") != "0"
+# EXTRACT_ADVISOR_TOOL (item 15): a server-side advisor call is a `server_tool_use` block named `advisor` inside an
+# assistant message (the adv_attempt test of core/hooks/ai-dlc-advisor-detect.sh), answered by an advisor_tool_result
+# block, never by a tool_result user record, so tools.jsonl missed it. ON, the block is a tools.jsonl row of tool
+# `advisor` (latency to its result block, bytes of that block), once per block id, written when its result is seen.
+# 0 writes tool_result-answered calls only.
+ADVISOR_TOOL = os.environ.get("EXTRACT_ADVISOR_TOOL") != "0"
+# EXTRACT_TYPED_RESUME (item 17): a pause span (EXTRACT_OPWAIT) whose closing human prompt is a typed `/ai-dlc resume`
+# (a user record whose text carries <command-name>/ai-dlc</command-name> and <command-args>resume</command-args>, a bare
+# resume with no further argument) is handoff idle, not
+# operator wait: its gaps over 300 s are not charged, like EXTRACT_IDLE_TAIL; all its pieces go, including one that ends
+# at a compaction summary inside the span. A span closed by any other human prompt is unchanged. Needs EXTRACT_OPWAIT.
+# 0 books the span as before.
+TYPED_RESUME = os.environ.get("EXTRACT_TYPED_RESUME") != "0"
+TYPED_RESUME_RE = re.compile(r"<command-name>/ai-dlc</command-name>\s*<command-args>\s*resume\s*</command-args>")
+# EXTRACT_SLICED_READ (item 20): the step label (Rel, so EXTRACT_RELABEL must be on) follows a read-rule main that a
+# passage consult does not move. A consult is a Read whose `offset` is above 1 of a step file other than gate-validation,
+# made while the label is a step of STEP_ORDER, of a file that is not a LATER step of STEP_ORDER (a file outside the
+# order, the same step or an earlier one). A read from the head of a file (no offset, or offset 1, with or without a
+# limit) still enters as before, and so does an offset read of a later step (a resume reads its step file at an offset),
+# because graph's leads enter every step with a sliced read. While a declaration is in force (EXTRACT_LABEL_IN_FORCE's
+# last declared step, set by a `--set current_step_file` that SET_RE parses or by a snapshot edit, and cleared by the next
+# read that moves the label), a sliced Read of a step file outside STEP_ORDER moves nothing either: the declaration wins
+# over that read; a whole read moves the label as before. Interactions: with EXTRACT_LABEL_IN_FORCE=0 no declaration is
+# held, so only the consult rule acts; under EXTRACT_SET_QUOTED a quoted `--set current_step_file` is no declaration and
+# holds nothing; LABEL_IN_FORCE's own guard (after a declaration a read of an earlier step moves nothing) is unchanged.
+# The gate machinery (gate-validation spans, LEFT events, the plain read-rule step used when EXTRACT_RELABEL=0) is
+# unchanged. 0 lets every read move the label as before.
+SLICED_READ = os.environ.get("EXTRACT_SLICED_READ") != "0"
 os.makedirs(OUT, exist_ok=True)
 
 STEP_RE = re.compile(r"skills/ai-dlc(?:-update)?/steps/([A-Za-z0-9_.-]+)\.md")
@@ -322,6 +358,13 @@ def human_prompt(r):
     if not isinstance(c, str): return False
     c = c.lstrip()
     return not c.startswith(HUMAN_NOT)
+
+def typed_resume(r):
+    """True for a type "user" record whose text is a typed `/ai-dlc resume` (EXTRACT_TYPED_RESUME)."""
+    if r.get("type") != "user": return False
+    c = (r.get("message") or {}).get("content")
+    if isinstance(c, list): c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+    return isinstance(c, str) and bool(TYPED_RESUME_RE.search(c))
 
 def rbytes(c):
     if isinstance(c, str): return len(c.encode())
@@ -594,6 +637,9 @@ def scan(path, kind, meta):
     def ST():            # the label this record is charged to
         return rlab if rel is not None else step
     ri = -1; mine = []; bgids = set()
+    rmain = "pre-step"   # EXTRACT_SLICED_READ: main as the read rule sets it, unmoved by a passage consult
+    srv = {}             # EXTRACT_ADVISOR_TOOL: server_tool_use id -> (ts, label); srv_done: ids already written
+    srv_done = set()
     for line in open(path, errors="replace"):
         try: r = json.loads(line)
         except Exception: continue
@@ -623,7 +669,8 @@ def scan(path, kind, meta):
             if inpause and BG_WAIT and lead and bg_notice(r) in bgids: inpause = False   # tool wait, not operator wait
             force = OPWAIT and (ask or (inpause and (gap > 300 or not PAUSE_IDLE_ONLY)))
             if dup or (IDLE_TAIL and pre is not None and ri > pre["lt"] and gap > 300 and not ask) \
-                    or (EDGE_CROSS and lead and gap > 300 and not ask and sprint_of(prev_str) != sprint_of(t)):
+                    or (EDGE_CROSS and lead and gap > 300 and not ask and sprint_of(prev_str) != sprint_of(t)) \
+                    or (TYPED_RESUME and OPWAIT and pre is not None and ri in pre["hr"] and gap > 300 and not ask):
                 mode = "x"    # not charged
             else:
                 # "gap" is the time between consecutive records that exceeds 300 s, or any time inside an operator
@@ -654,6 +701,13 @@ def scan(path, kind, meta):
             if m.get("usage") and m.get("id") and not dup:
                 usage[m["id"]] = (m.get("model"), m["usage"], t, kk)
             for c in m.get("content") or []:
+                if ADVISOR_TOOL and isinstance(c, dict) and not dup:
+                    if c.get("type") == "server_tool_use" and c.get("name") == "advisor" and c.get("id") not in srv:
+                        srv[c.get("id")] = (tt, ST())
+                    elif c.get("type") == "advisor_tool_result" and c.get("tool_use_id") in srv and c.get("tool_use_id") not in srv_done:
+                        srv_done.add(c.get("tool_use_id")); p0 = srv[c.get("tool_use_id")]
+                        fh["tools"].write(json.dumps(dict(unit=unit, sess=sess, kind=kind, step=p0[1], tool="advisor",
+                            lat=round(tt - p0[0], 2), bytes=rbytes([c]), sprint=sprint_of(t))) + "\n")
                 if not isinstance(c, dict) or c.get("type") != "tool_use": continue
                 inp = json.dumps(c.get("input", {}))
                 pend[c["id"]] = (c.get("name"), tt, ST())
@@ -699,6 +753,14 @@ def scan(path, kind, meta):
                         else:
                             leave = gate is not None and (garmed or not isslice) and name != gmain and gmain != "pre-step"
                             main = name
+                            # EXTRACT_SLICED_READ: a passage consult (offset above 1), or any slice while a declaration
+                            # is in force, leaves the label's read-rule main where it was
+                            try: off = int(c.get("input", {}).get("offset") or 0)
+                            except (TypeError, ValueError): off = 0
+                            si = STEP_ORDER.get(name); ti = STEP_ORDER.get(rel.tm) if rel is not None else None
+                            consult = off > 1 and ti is not None and not (si is not None and si > ti)
+                            held = isslice and si is None and rel is not None and rel.dp is not None
+                            if not (consult or held): rmain = name
                             if leave:
                                 gate = None   # LEFT: a whole read of another step ends the span
                                 if not dup: GATE_EV.append((sprint_of(t), "left"))
@@ -730,7 +792,7 @@ def scan(path, kind, meta):
             sp = sprint_of(t)
             def bs(src):
                 if not dup: BSRC.setdefault(sp, {"declared": 0, "inferred": 0})[src] += 1
-            rel.update(main, rcmds, bs)
+            rel.update(rmain if SLICED_READ else main, rcmds, bs)
             rlab = rel.label(step.startswith("gate-validation"))
             if LABEL_IN_FORCE and lead and (not LTL.setdefault(sess, []) or LTL[sess][-1][1] != rlab): LTL[sess].append((tt, rlab))
         prev_type = typ
@@ -755,6 +817,16 @@ def scan(path, kind, meta):
         S = seg(s); S.setdefault("tok", {})[model or "?"] = d
         e = utok.setdefault(f"{s[0]}|{model}", [0, 0, 0, 0, 0, 0, 0])   # units.tok is per step, summed over its sprints
         for i in range(7): e[i] += d[i]
+    if ADVISOR:   # ROLL_ADVISOR: advisor iterations per (segment, iteration model)
+        for mid, (model, u, t, s) in usage.items():
+            for x in u.get("iterations") or []:
+                if not isinstance(x, dict) or x.get("type") != "advisor_message": continue
+                a = seg(s).setdefault("adv", {}).setdefault(x.get("model") or "?", [0, 0, 0, 0, 0])
+                a[0] += x.get("input_tokens", 0) or 0
+                a[1] += x.get("cache_creation_input_tokens", 0) or 0
+                a[2] += x.get("cache_read_input_tokens", 0) or 0
+                a[3] += x.get("output_tokens", 0) or 0
+                a[4] += 1
     fh["units"].write(json.dumps(dict(unit=unit, sess=sess, kind=kind, first=first, last=last,
         sprint=sprint_of(first), compactions=compactions, humans=humans, skills=skills, meta=meta,
         tok=utok)) + "\n")
@@ -805,7 +877,7 @@ def prescan(path):
         ri += 1
         if pending:
             buf.append(ri)
-            if human_prompt(r) and not r.get("isCompactSummary"): spans.append((buf, t0, t)); buf = []; pending = False
+            if human_prompt(r) and not r.get("isCompactSummary"): spans.append((buf, t0, t, typed_resume(r))); buf = []; pending = False
         c = (r.get("message") or {}).get("content") if r.get("type") == "assistant" else None
         if isinstance(c, list):
             for x in c:
@@ -885,9 +957,11 @@ if EDGES_MODE == "derived": EDGE_CMP = derive_edges(PRE)
 # a pause span marks operator wait only when its human prompt is in the sprint the touch was in (EXTRACT_OPWAIT): the
 # prompt that ends a sprint's closing pause, arriving in the next sprint, is not charged back to the closing sprint
 for _i in PRE.values():
-    _i["op"] = set()
-    for _idx, _a, _b in _i["spans"]:
-        if sprint_of(_a) == sprint_of(_b): _i["op"].update(_idx)
+    _i["op"] = set(); _i["hr"] = set()   # hr: the op indices of a span closed by a typed /ai-dlc resume (EXTRACT_TYPED_RESUME)
+    for _idx, _a, _b, _tr in _i["spans"]:
+        if sprint_of(_a) == sprint_of(_b):
+            _i["op"].update(_idx)
+            if _tr: _i["hr"].update(_idx)
 if FORK_DEDUPE:
     lead_order = sorted(leads, key=lambda p: ((PRE[p]["first"][0] if PRE[p]["first"] else float("inf")), p))
 else: lead_order = sorted(leads)
