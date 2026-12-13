@@ -12,6 +12,8 @@ You are a writing hand for an ai-dlc release. Your brief names the change, the b
 - Verify only your own change: `bash -n` on every edited script, one discriminating probe run once by hand, and
   `bash core/fixtures/<fx>/run.sh` from the worktree root for each fixture you edited.
 - NO HAND RUNS THE FIXTURE SUITE. Never run `.githooks/pre-push` or loop over fixtures.
+- Never write `git config`: a linked worktree shares the main checkout's `.git/config`. Pass a setting for one
+  command as `git -c <key>=<value> <cmd>`.
 - Commit only when your brief says to, and never push.
 - Report findings AS TEXT in your final reply: the sha, what changed, each probe's output. Never write a report file.
 
