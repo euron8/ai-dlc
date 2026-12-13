@@ -11,6 +11,7 @@ core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
 core/fixtures/backlog-real-ledger/ledger.snapshot
 core/skills/ai-dlc-update/reconcile/consumer-read.sh
 scripts/backlog-receipt-lib.sh
+scripts/cite-grammar.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/mutant.sh
 # The in-process cells and their twins: cells.decl, and inproc.sh (inproc_run), sourced here.

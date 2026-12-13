@@ -55,7 +55,7 @@ printf 'HERMETIC-CONSUMED core/fixtures/lib/mutant.sh\n'
 # PASS. Every assertion below reaches the validator through `$( )`, so the same
 # shape is available here. A failed assertion is loud; one that never executed is
 # not, and this is what tells them apart.
-EXPECTED_ASSERTIONS=36
+EXPECTED_ASSERTIONS=45
 
 cd "$WORK" || exit 2
 git init -q . 2>/dev/null || { echo "FIXTURE ERROR: git init failed" >&2; exit 2; }
@@ -722,6 +722,113 @@ if [ "$status" = 1 ] && grep -q 'arm G: BL-1: changed by' "$WORK/out.txt"; then
 else
   bad "arm G: one of two identical member lines dropped was not refused -- exit $status"; sed 's/^/        /' "$WORK/out.txt"
 fi
+cd "$WORK" || exit 2
+
+# --- 37-45. ARM G: MEMBER RELEASE BLOCKS AND CITATION RESTAMPS (BL-1326) ------------------------------------------
+# Each member writes its own `## [VERSION_PLACEHOLDER]` CHANGELOG block; the integrator re-homes every line under the
+# release heading. Member 1 closes BL-1 citing the range `notes.md:2-3 "the cited phrase"`; member 2 inserts two lines
+# above it, so the release restamps the citation to :4-5, the lines CITE1 resolves on the release. ALLOW: that bundle, and its
+# twin where a stacked member edits the block it inherits. DENY, one property from an allow world each: a member line
+# dropped, one altered, a stray placeholder block left, a member tree with two placeholder blocks, a restamp to lines
+# without the phrase, a non-citation byte changed on the restamped line, a range widened to lines that resolve. One rv_ip per state.
+H_DIR="$WORK/h"
+mkdir -p "$H_DIR/docs" || exit 2
+cd "$H_DIR" || exit 2
+git init -q . 2>/dev/null || { echo "FIXTURE ERROR: git init failed" >&2; exit 2; }
+git config user.email f@example.com
+git config user.name Fixture
+git config commit.gpgsign false
+H_OLD='## [0.1.0] - 2026-01-01\n\n- base\n'
+H_L1='fixed: notes.md:%s "the cited phrase" holds.'
+printf '0.1.0\n' > VERSION
+printf "# Changelog\n\n$H_OLD" > CHANGELOG.md
+printf '# Backlog\n\n## BL-1 — one\n\nverify: manual\n' > docs/backlog.md
+printf 'alpha\nthe cited phrase\nomega\nzeta\n' > notes.md
+git add -A && git commit -q -m 'base' 2>/dev/null || exit 2
+h_base="$(git rev-parse HEAD)"
+h_bl() { # <version token> <citation> [<line text format>] -> docs/backlog.md with BL-1 closed
+  printf "# Backlog\n\n## BL-1 — one\n\n**LANDED (v%s).** ${3:-$H_L1}\n\nverify: manual\n" "$1" "$2" > docs/backlog.md
+}
+h_member() { # <branch> <from> <commit subject> -- commits the working tree as it stands
+  git add -A && git commit -q -m "$3" 2>/dev/null || exit 2
+  git branch -q "$1" || exit 2
+}
+git checkout -q --detach "$h_base" || exit 2
+h_bl VERSION_PLACEHOLDER 2-3
+printf "# Changelog\n\n## [VERSION_PLACEHOLDER] - 2026-01-02\n\n### One (fx)\n\n- one line\n\n$H_OLD" > CHANGELOG.md
+h_member h1 "$h_base" 'member one'
+git checkout -q --detach "$h_base" || exit 2
+printf 'new1\nnew2\nalpha\nthe cited phrase\nomega\nzeta\n' > notes.md
+printf "# Changelog\n\n## [VERSION_PLACEHOLDER] - 2026-01-02\n\n### Two (fx)\n\n- two line\n\n$H_OLD" > CHANGELOG.md
+h_member h2 "$h_base" 'member two'
+# The stacked pair: s1 is member one; s2 (on s1) edits s1's block, sd (on s1) adds a second block instead.
+git checkout -q --detach h1 || exit 2
+printf "# Changelog\n\n## [VERSION_PLACEHOLDER] - 2026-01-02\n\n### One (fx)\n\n- one line\n\n### Two (fx)\n\n- two line\n\n$H_OLD" > CHANGELOG.md
+h_member s2 h1 'stacked member, edits the block'
+git checkout -q --detach h1 || exit 2
+printf "# Changelog\n\n## [VERSION_PLACEHOLDER] - 2026-01-02\n\n### Two (fx)\n\n- two line\n\n## [VERSION_PLACEHOLDER] - 2026-01-02\n\n### One (fx)\n\n- one line\n\n$H_OLD" > CHANGELOG.md
+h_member sd h1 'stacked member, second block'
+h_1="$(git rev-parse h1)"; h_2="$(git rev-parse h2)"; h_s2="$(git rev-parse s2)"; h_sd="$(git rev-parse sd)"
+h_rel() { # <branch> <citation> <release block body> <members> [<line text format>] -> a release commit off the base
+  git checkout -q --detach "$h_base" || exit 2
+  printf '0.2.0\n' > VERSION
+  printf "# Changelog\n\n## [0.2.0] - 2026-01-03\n\n%s\n\n$H_OLD" "$3" > CHANGELOG.md
+  printf 'new1\nnew2\nalpha\nthe cited phrase\nomega\nzeta\n' > notes.md
+  h_bl 0.2.0 "$2" "${5:-}"
+  git add -A && git commit -q -m "0.2.0 — fixture bundle
+
+Members:
+$4" 2>/dev/null || exit 2
+  git branch -q "$1" || exit 2
+}
+H_BLK="$(printf '### One (fx)\n\n- one line\n\n### Two (fx)\n\n- two line')"
+H_MEM="$(printf -- '- One (fx) %s\n- Two (fx) %s' "$h_1" "$h_2")"
+h_rel h-allow 4-5 "$H_BLK" "$H_MEM"
+h_rel h-drop 4-5 "$(printf '### One (fx)\n\n- one line\n\n### Two (fx)\n')" "$H_MEM"
+h_rel h-alter 4-5 "$(printf '### One (fx)\n\n- one line\n\n### Two (fx)\n\n- two line, altered')" "$H_MEM"
+h_rel h-stray 4-5 "$(printf '%s\n\n## [VERSION_PLACEHOLDER] - 2026-01-02' "$H_BLK")" "$H_MEM"
+h_rel h-noph 5-6 "$H_BLK" "$H_MEM"
+h_rel h-byte 4-5 "$H_BLK" "$H_MEM" 'Fixed: notes.md:%s "the cited phrase" holds.'
+h_rel h-wide 4-6 "$H_BLK" "$H_MEM"
+h_rel h-stack 2-3 "$H_BLK" "$(printf -- '- One (fx) %s\n- Two (fx) %s' "$h_1" "$h_s2")"
+h_rel h-dup 2-3 "$H_BLK" "$(printf -- '- One (fx) %s\n- Two (fx) %s' "$h_1" "$h_sd")"
+# The restamp worlds must carry the seed they claim: the cited phrase on line 4 at the release, line 2 in member one, and
+# lines 4-6 present at the release so the widened range resolves and only its width can refuse it.
+[ "$(git show h-allow:notes.md | sed -n 4p)" = 'the cited phrase' ] && [ "$(git show h-wide:notes.md | sed -n 6p)" = zeta ] \
+  && grep -qF 'notes.md:2-3 "the cited phrase"' <<< "$(git show h1:docs/backlog.md)" \
+  && grep -qF '**LANDED (v0.2.0).** fixed: notes.md:4-5 "the cited phrase" holds.' <<< "$(git show h-allow:docs/backlog.md)" \
+  || { echo "FIXTURE BROKEN: the restamp world does not carry its seed" >&2; exit 2; }
+h_run() { # <branch> -> rv_ip on it; output in $WORK/out.txt, status in $status
+  git checkout -q "$1" || exit 2
+  rv_ip --commit HEAD >"$WORK/out.txt" 2>&1; status=$?
+}
+h_run h-allow
+if [ "$status" = 0 ] && grep -q 'ledger sections match its members (' "$WORK/out.txt"; then
+  ok "arm G: two members' placeholder blocks re-homed under the release heading, and a citation restamped to the line CITE1 resolves, pass"
+else
+  bad "arm G: the re-homed, restamped bundle did not pass with arm G evaluated -- exit $status"; sed 's/^/        /' "$WORK/out.txt"
+fi
+h_run h-stack
+if [ "$status" = 0 ] && grep -q 'ledger sections match its members (' "$WORK/out.txt"; then
+  ok "arm G: a stacked member editing the placeholder block it inherits passes"
+else
+  bad "arm G: the stacked member editing its parent's block did not pass with arm G evaluated -- exit $status"; sed 's/^/        /' "$WORK/out.txt"
+fi
+for h_case in 'h-drop|arm G: CL 0.2.0: the release block carries \[- two line\] 0 time(s), its members add it 1|a dropped member CHANGELOG line' \
+              'h-alter|arm G: CL 0.2.0: the release block carries \[- two line\] 0 time(s), its members add it 1|an altered member CHANGELOG line' \
+              'h-stray|arm G: CHANGELOG.md: the release still carries a `## \[VERSION_PLACEHOLDER\]` block|a stray placeholder block left in the release' \
+              'h-dup|arm G: CHANGELOG.md: member [0-9a-f]* carries 2 `## \[VERSION_PLACEHOLDER\]` blocks; a stacked member edits the block it inherits|a member tree holding two placeholder blocks' \
+              'h-noph|arm G: BL-1: differs from member [0-9a-f]* at line 3|a restamp to lines where the phrase is not' \
+              'h-byte|arm G: BL-1: differs from member [0-9a-f]* at line 3|a non-citation byte changed on the restamped line' \
+              'h-wide|arm G: BL-1: differs from member [0-9a-f]* at line 3|a restamp that widens the cited range to lines that resolve'; do
+  h_br="${h_case%%|*}"; h_rest="${h_case#*|}"; h_re="${h_rest%%|*}"; h_what="${h_rest#*|}"
+  h_run "$h_br"
+  if [ "$status" = 1 ] && grep -q "$h_re" "$WORK/out.txt"; then
+    ok "arm G: $h_what fails, by name"
+  else
+    bad "arm G: $h_what was not refused by name -- exit $status"; sed 's/^/        /' "$WORK/out.txt"
+  fi
+done
 cd "$WORK" || exit 2
 
 # --- 27-28. ARM E: A COMMITTED CONFLICT IS REFUSED, AND EACH NEAR-MISS ONE PROPERTY AWAY IS NOT ----------------

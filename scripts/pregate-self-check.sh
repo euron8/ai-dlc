@@ -1,21 +1,12 @@
 #!/usr/bin/env bash
 # pregate-self-check.sh -- a builder's own diff, checked in seconds, before a push asks for a gate slot.
 #
-# WHY. The pre-push hook finds its classes of red only after minutes: every `step` above the fixture
-# suite (the enforcement map with I54 and I54b, shell portability, the fixture git-env scrub, and the rest),
-# and the diff-scoped spelling arm r1-r4 of the procsub-staged-refusal fixture, which runs inside the
-# fixture pool. A hand-written list of the first class drifted from the hook: a self-check rc 0 went red at
-# the gate on an above-pool step it never ran. So the list is DERIVED, not written.
+# WHAT. The pre-push hook finds some classes of red only after the fixture pool; this runs those checks before a push
+# asks for a slot. It never re-runs the hook's steps above the fixture suite: the push's own prefix is the one run of
+# them. Sections, in order:
 #
-#   a. the hook's own prefix: `.githooks/pre-push` of $ROOT from line 1 up to, NOT including, the single
-#      `step "fixture suite` line, with `exit $fail`, `}` and `pph_main "$@"` appended (the hook's body is the
-#      function pph_main), run as `bash <prefix> </dev/null` from $ROOT.
-#      Every above-pool step, its flags and its wrapper functions are the hook's own bytes, so "a step in the
-#      hook that the self-check does not run" is unconstructible. Guards, each a refusal (exit 2): the hook
-#      carries no NUL byte; the cut marker occurs exactly once; exactly one `pph_main() {` line sits above the cut; the prefix passes `bash -n`; it declares >= 1 `step` call; the PASS/FAIL
-#      verdicts printed equal the `step` calls declared (a run that stopped early is not a pass of the steps
-#      it never reached). The prefix's top-level code (function definitions, and `ssh_keepalive_warn` with no
-#      arguments, which returns at once) writes nothing into the tree.
+#   h. the hook a push runs equals this tree's hook (HOOK-RESOLVE, below): a refusal (exit 2) otherwise.
+#   rv. with a STACKED <base> only, the release triple over <base>..HEAD (see the usage block).
 #   c. core/fixtures/procsub-staged-refusal/procsub-spell.awk over `git diff -U0 <base> -- 'core/*.sh' ':(exclude)core/fixtures/**'`
 #      -- the diff the fixture builds, with <base> in place of its PIN. The grammar and its seeded
 #      probe (procsub-spell-probe.diff beside it) are SINGLE-SOURCED: the fixture reads the same two
@@ -24,6 +15,8 @@
 #      itself, the most frequent catcher in the failure captures, with its invocations.decl rows judged (J3) as
 #      the gate judges them; named `d:fork-budget`. On a clean tree it runs through scripts/seed-verdict-store.sh,
 #      so its pass is recorded in the counted store the push reads and the push does not run it again.
+#   e. the hook-driving fixtures, when the diff touches a pre-push hook or a script one names.
+#   f. the fixtures the push would run that reach a changed script or fixture path.
 #
 # THE SPELLING ARM'S SELF-PROBE RUNS FIRST, in both directions (the seeded offenders flagged r1-r4,
 # the six correct spellings not flagged). A grammar that cannot flag its seed has not scanned the diff.
@@ -31,18 +24,18 @@
 #
 # DISTRIBUTION-ONLY. This reads scripts/validate-*.sh and the enforcement map, none of which a consumer has.
 #
-# AI_DLC_PREGATE_ROOT, when set, names the tree whose hook prefix (a) is run and whose diff (c) is taken;
+# AI_DLC_PREGATE_ROOT, when set, names the tree whose hook (h) is compared and whose diff (c, e, f) is taken;
 # the grammar and probe are always loaded from THIS script's own tree. That split is what lets the self-check
 # be pointed at an older checkout (its validators judge that tree) while the grammar stays the current one.
 #
-# The hook run is the one git resolves for a push (core.hooksPath honoured); it must exist and be byte-identical to
+# The hook a push runs is the one git resolves (core.hooksPath honoured); it must exist and be byte-identical to
 # $ROOT/.githooks/pre-push, else exit 2. A scratch root with no core.hooksPath therefore refuses (no hook would run).
 #
 # Usage: pregate-self-check.sh [--member] [<base>]     (default base: origin/main)
 # A STACKED BASE (BL-1156): when <base> is absent from origin/main and a proper ancestor of HEAD (a release stacked on
-# an unlanded one; pass the predecessor's sha), section a's prefix runs with AI_DLC_PREGATE_RV_BASE=<base sha>, and the
-# hook's release-version step ranges from it rather than origin/main. That run scopes out arm D (local-main
-# inheritance); the push still judges in default mode. Any other <base> runs the step exactly as a ref-less run does.
+# an unlanded one; pass the predecessor's sha), section rv runs `scripts/validate-release-version.sh --range
+# <base sha>..HEAD` from $ROOT, so the release triple ranges from it rather than origin/main. That run scopes out arm D
+# (local-main inheritance); the push still judges in default mode. Any other <base> prints one rv line and runs nothing.
 # Exit: 0 = clean, 1 = at least one finding (the check and the lines are named), 2 = cannot run.
 # A RED UNIT'S WHOLE OUTPUT IS KEPT (BL-1272): the printed red shows only its evidence lines and a capped tail, and the
 # scratch dir is deleted on exit, so each red unit of sections d, e and f (a seeded unit, an `<fx>@consumer` unit, an
@@ -54,15 +47,15 @@
 # MANDATORY: .githooks/pre-push refuses a push of any tree this script has not recorded green (PREGATE_GATE span).
 #
 # --member: THE MEMBER MODE, for a release that edits .githooks/pre-push, whose tree hook can never equal the hook a
-# push runs until the main checkout holds it. Section a runs the TREE's own hook prefix ($ROOT/.githooks/pre-push, the
-# same cut) in place of the resolved one, and the byte-identity refusal is not applied; sections c and d run as above.
+# push runs until the main checkout holds it. Section h does not apply the byte-identity refusal (it still refuses an
+# absent hook); every other section runs as above.
 # It NEVER writes the pregate record, so its pass never stands in for the gate: the push still needs a run without
 # --member where the resolved hook equals the tree's.
 #
 # --stack-diff <owner-base> <owner-tip> <stacked>   (BL-1270; opt-in, read-only, its own exit code)
 # What a STACKED or re-parented release changes beyond its owner's range, printed by path instead of reported by the
 # hand that stacked it. <owner-base>..<owner-tip> is the owner's RANGE (not one commit); <stacked> is the stacking
-# commit, taken against its first parent. It runs none of sections a, c, d, never writes the pregate record, and the
+# commit, taken against its first parent. It runs none of sections h, rv, c, d, e, f, never writes the pregate record, and the
 # default path above is unchanged. One tab row per path the owner range touched or a finding names, ZERO rows included
 # so an absence prints (`docs/backlog.md ... deleted=0`) instead of silence:
 #   ROW <path> owner-del=N owner-add=N stack-del=N deleted=N nonowner-add=N lost-tokens=N
@@ -271,9 +264,12 @@ else
   exit 2
 fi
 
-# --- (a) every hook step above the fixture suite, DERIVED from the hook ---------------------------------
-# The prefix is cut from $ROOT's own hook, so AI_DLC_PREGATE_ROOT judges that tree's hook.
-printf '== a. hook steps above the fixture suite (derived from .githooks/pre-push)\n'
+# --- (h) the hook a push runs equals this tree's hook ---------------------------------------------------
+# Byte-identity is what makes this run's records the push's own: sections d, e and f seed through
+# scripts/seed-verdict-store.sh and scripts/predict-push-set.sh, which read $ROOT's hook (its fxcount_arm and its
+# composer), so the passes they record are the ones the push reuses; and the pregate record (the RECORD_HOME eval at the
+# foot) is resolved from $ROOT's hook, so it lands where the push looks. A mismatch fails safe: a refusal, no record.
+printf '== h. the hook a push runs equals this tree'"'"'s hook\n'
 # HOOK-RESOLVE-BEGIN
 # The hook a push from $ROOT would run is git's own answer (core.hooksPath honoured, absolute or relative, from a
 # linked worktree too), never a hand-built $ROOT/.githooks path. A relative answer is relative to the cwd `-C` sets,
@@ -310,13 +306,13 @@ if [ "$MEMBER" = 0 ] && ! cmp -s "$HOOK" "$TREE_HOOK"; then
       mb="$(git -C "$ROOT" merge-base HEAD "$BASE" 2>/dev/null)" || mb=""
       if [ -n "$mb" ] && git -C "$ROOT" show "${mb}:.githooks/pre-push" > "$W/mb-hook" 2>/dev/null; then
         if cmp -s "$TREE_HOOK" "$W/mb-hook"; then remedy="; the branch is behind: rebase onto ${BASE}"
-        else remedy="; the branch edited the hook, but the push will run ${HOOK}, not the edit: update the checkout holding it (the main checkout) or push from that checkout; before READY run this script with --member, which runs the tree's own hook and records nothing"; fi
+        else remedy="; the branch edited the hook, but the push will run ${HOOK}, not the edit: update the checkout holding it (the main checkout) or push from that checkout; before READY run this script with --member, which skips this byte-identity refusal and records nothing"; fi
       else
         remedy="; the merge-base with ${BASE} is unavailable, so behind cannot be told from edited: rebase onto ${BASE}, or update the checkout holding ${HOOK} if the edit is intended"
       fi
     else
       side="both hooks moved"
-      remedy="; the branch edited the hook while the checkout holding ${HOOK} (in this repo's setup, the main checkout) holds a different hook: if that checkout is detached at an unlanded hook-editing release for its push, or ${BASE} is a stacked base not yet landed, wait for it to land, then rebase and rerun; if the edit is this branch's own and must be gated, the push runs ${HOOK}, not the edit, so before READY run this script with --member, which runs the tree's own hook and records nothing; otherwise the checkout is stale or locally edited: ask the lead to re-detach it at origin/main"
+      remedy="; the branch edited the hook while the checkout holding ${HOOK} (in this repo's setup, the main checkout) holds a different hook: if that checkout is detached at an unlanded hook-editing release for its push, or ${BASE} is a stacked base not yet landed, wait for it to land, then rebase and rerun; if the edit is this branch's own and must be gated, the push runs ${HOOK}, not the edit, so before READY run this script with --member, which skips this byte-identity refusal and records nothing; otherwise the checkout is stale or locally edited: ask the lead to re-detach it at origin/main"
     fi
     side="$side relative to ${BASE}:.githooks/pre-push${remedy}"
   else
@@ -326,56 +322,28 @@ if [ "$MEMBER" = 0 ] && ! cmp -s "$HOOK" "$TREE_HOOK"; then
   exit 2
 fi
 # HOOK-RESOLVE-END
-# THE MEMBER MODE runs the tree's own hook, named by path here, outside the HOOK-RESOLVE block.
-if [ "$MEMBER" = 1 ]; then # member: the tree's own hook
+# THE MEMBER MODE skips the byte-identity refusal above; it names both hooks here, outside the HOOK-RESOLVE block.
+if [ "$MEMBER" = 1 ]; then # member: identity not applied
   m_rel="same bytes as"; cmp -s "$HOOK" "$ROOT/.githooks/pre-push" || m_rel="NOT the bytes of"
-  printf '   member mode: running the tree'"'"'s own hook %s (%s the hook a push would run, %s); no pregate record will be written\n' "$ROOT/.githooks/pre-push" "$m_rel" "$HOOK"
-  HOOK="$ROOT/.githooks/pre-push"
-fi
-# A NUL byte makes grep read the hook as binary: -c still counts the marker, but -n prints "Binary file ...
-# matches" in place of the line number. Refuse it before either grep runs.
-tr -d '\000' < "$HOOK" | cmp -s - "$HOOK" \
-  || { printf 'pregate-self-check: %s carries a NUL byte, so grep reads it as binary; refusing to cut it\n' "$HOOK" >&2; exit 2; }
-nm="$(grep -c '^step "fixture suite' "$HOOK")" || nm=0
-[ "$nm" -eq 1 ] || { printf 'pregate-self-check: the fixture-suite step marker occurs %s times in %s, expected exactly 1\n' "$nm" "$HOOK" >&2; exit 2; }
-cut="$(grep -n '^step "fixture suite' "$HOOK" | cut -d: -f1)"
-# The hook's body is the function pph_main, opened on its own column-0 line above the cut: the prefix closes it and calls
-# it. A hook with no such line, or with it at or below the cut, is refused.
-ne="$(grep -n '^pph_main() {$' "$HOOK" | cut -d: -f1)" || ne=""
-case "$ne" in
-  ''|*[!0-9]*) printf 'pregate-self-check: %s carries %s `pph_main() {` lines, expected exactly 1, so the prefix cannot be closed\n' "$HOOK" "$(grep -c '^pph_main() {$' "$HOOK")" >&2; exit 2 ;;
-esac
-[ "$ne" -lt "$cut" ] || { printf 'pregate-self-check: the `pph_main() {` line of %s (line %s) is not above the fixture-suite step (line %s)\n' "$HOOK" "$ne" "$cut" >&2; exit 2; }
-head -n "$((cut - 1))" "$HOOK" > "$W/prefix.sh"
-printf '\nexit $fail\n}\npph_main "$@"\n' >> "$W/prefix.sh"
-bash -n "$W/prefix.sh" 2> "$W/prefix.err" || { printf 'pregate-self-check: the extracted hook prefix does not parse: %s\n' "$(head -1 "$W/prefix.err")" >&2; exit 2; }
-ns="$(grep -cE '^[[:space:]]*step "' "$W/prefix.sh")" || ns=0
-[ "$ns" -ge 1 ] || { printf 'pregate-self-check: no step calls above the fixture suite in %s\n' "$HOOK" >&2; exit 2; }
-# No store override (BL-1066): the prefix runs under the caller's verdict store, as a push runs it. No step above
-# the cut writes a verdict (hermetic-run.sh is the store's only writer and runs below it), so this writes none.
-[ -z "$RV_BASE" ] || printf '   stacked base %s: the release-version step ranges from it, not origin/main (arm D scoped out)\n' "$RV_BASE"
-arm_start
-AI_DLC_PREGATE_RV_BASE="$RV_BASE" bash "$W/prefix.sh" < /dev/null > "$W/a.out" 2>&1
-a_rc=$?
-arm_took
-# One verdict per step: the hook prints "── <name>" then, after the step's own output, "   PASS" or "   FAIL".
-awk '/^── / { if (name != "") print "NOVERDICT\t" name; name = $0; sub(/^── /, "", name); next }
-     /^   PASS$/ && name != "" { print "PASS\t" name; name = ""; next }
-     /^   FAIL$/ && name != "" { print "FAIL\t" name; name = ""; next }
-     END { if (name != "") print "NOVERDICT\t" name }' "$W/a.out" > "$W/a.verdicts"
-nv="$(grep -cE '^(PASS|FAIL)	' "$W/a.verdicts")" || nv=0
-nf="$(grep -cE '^(FAIL|NOVERDICT)	' "$W/a.verdicts")" || nf=0
-if [ "$nv" -ne "$ns" ]; then
-  printf 'pregate-self-check: %s step call(s) declared above the fixture suite, %s verdict(s) printed -- the run did not reach every step:\n' "$ns" "$nv" >&2
-  tail -8 "$W/a.out" | sed 's/^/     /' >&2
-  exit 2
-fi
-if [ "$nf" -eq 0 ] && [ "$a_rc" -eq 0 ]; then
-  printf '   ok: %s step(s), every one PASS\n' "$ns"
+  printf '   member mode: byte-identity not applied; the tree'"'"'s hook %s is %s the hook a push would run (%s); no pregate record will be written\n' "$ROOT/.githooks/pre-push" "$m_rel" "$HOOK"
 else
-  printf '   FAIL (prefix exit %s, %s of %s step(s) failing):\n' "$a_rc" "$nf" "$ns"
-  awk -F'\t' '$1 == "FAIL" || $1 == "NOVERDICT" { printf "     %s: %s\n", $1, $2 }' "$W/a.verdicts"
-  note_fail "a:hook-steps"
+  printf '   ok: %s is byte-identical to the tree'"'"'s hook\n' "$HOOK"
+fi
+
+# --- (rv) the release triple from a STACKED base (BL-1156) ------------------------------------------------
+# The exact call the hook's rv_triple step makes, with the stacked base in place of origin/main. With no stacked base
+# nothing runs here: the push judges the release triple.
+printf '== rv. release version triple from a stacked base\n'
+if [ -n "$RV_BASE" ]; then
+  if bash scripts/validate-release-version.sh --range "$RV_BASE..HEAD" < /dev/null > "$W/rv.out" 2>&1; then
+    printf '   ok: validate-release-version.sh --range %s..HEAD (arm D scoped out; the push still judges in default mode)\n' "$RV_BASE"
+  else
+    printf '   FAIL: validate-release-version.sh --range %s..HEAD:\n' "$RV_BASE"
+    sed 's/^/     /' "$W/rv.out"
+    note_fail "rv:release-triple-stacked"
+  fi
+else
+  printf '   not stacked: %s is not a stacked base, so nothing runs here; the push judges the release triple\n' "$BASE"
 fi
 
 # --- (c) the spelling grammar over this diff ---------------------------------------------------------
@@ -645,9 +613,12 @@ fi
 # --- (f) every fixture the push would run that reaches a changed script or fixture path (BL-1122, BL-1129) ----------------------
 # A change to a script's child starts moves the `<n> *` J3 row of EVERY fixture that runs the script, whether its
 # invocations.decl rows the child or not, and whether it names the script or sweeps its whole directory. So when the
-# diff from the merge-base with <base> to the work tree touches a `*.sh` path under core/scripts, scripts, core/hooks, core/skills (nested included: a git pathspec `*` matches `/`), core/session-driver (added,
+# diff from the merge-base with <base> to the work tree touches a path under core/scripts, scripts, core/hooks, core/skills (nested included: a git pathspec `*` matches `/`), core/session-driver (added,
 # modified or deleted), every fixture of predict-push-set's RUN set that reaches one runs here, through this tree's
-# seed-verdict-store.sh at AI_DLC_FIXTURE_JOBS, and any red is a finding. Every pass lands in the counted store, so the
+# seed-verdict-store.sh at AI_DLC_FIXTURE_JOBS, and any red is a finding. The changed list under those five roots holds
+# every extension and is split inside F_AWK: every path in it feeds DECLFILE (a `.py` an F row names), and only its `*.sh`
+# paths feed DIR and NAME. The read-set map .ai-dlc-fixture-readsets.tsv contributes no route (none of its rows holds
+# gate_run.py). Every pass lands in the counted store, so the
 # push reuses it. The member set (a `<fx>@consumer` unit by its fixture's routes) is the RUN fixtures with any route:
 #   DIR       a D row of the composer's own parse (predict-push-set's out/.dparse, readset_decl_parse) is a directory
 #             holding a changed path;
@@ -659,8 +630,8 @@ fi
 #             name (a `/` before it is a directory prefix).
 # Units section e already ran are not run again. Its self-probe runs first, both directions. With no prediction, or a
 # non-empty RUN set and no parse, the section cannot know what the push measures: a refusal.
-printf '== f. fixtures that reach a changed script or fixture path (when the diff touches a *.sh under core/scripts, scripts, core/hooks, core/skills, core/session-driver, or any path under core/fixtures)\n'
-F_AWK='FILENAME == ARGV[1] { C[++nc] = $0; B[nc] = $0; sub(/.*\//, "", B[nc]); K[++nk] = $0; L[++nl] = $0; next }
+printf '== f. fixtures that reach a changed script or fixture path (when the diff touches any path under core/scripts, scripts, core/hooks, core/skills, core/session-driver, or core/fixtures)\n'
+F_AWK='FILENAME == ARGV[1] { K[++nk] = $0; if ($0 ~ /\.sh$/) { C[++nc] = $0; B[nc] = $0; sub(/.*\//, "", B[nc]); L[++nl] = $0 }; next }
 FILENAME == ARGV[2] { X[++nx] = $0; K[++nk] = $0; if ($0 ~ /\/cells\.decl$/) L[++nl] = $0; next }
 FILENAME == ARGV[3] { u = $0; b = u; sub(/@consumer$/, "", b); if (!(u in U)) { U[u] = 1; O[++no] = u; OB[no] = b; R[b] = 1 }; next }
 FILENAME == ARGV[4] { n = split($0, f, "\t"); if (n < 3 || !(f[1] in R)) next
@@ -685,19 +656,23 @@ END { for (i = 1; i <= nx; i++) { split(X[i], q, "/")
   ud = ((getline l < ("core/fixtures/" OB[k] "/.undeclarable")) >= 0); close("core/fixtures/" OB[k] "/.undeclarable")
   if (OB[k] in why) print O[k] "\t" substr(why[OB[k]], 2) (ud ? " UNDECLARABLE" : "")
   else if (ud) print O[k] "\tUNDECLARABLE" } }'
-mkdir -p "$W/f/keep" "$W/f/probe/core/fixtures/fname" "$W/f/probe/core/fixtures/fnear" "$W/f/probe/core/fixtures/fout" "$W/f/probe/core/fixtures/fund" || exit 2
+mkdir -p "$W/f/keep" "$W/f/probe/core/fixtures/fname" "$W/f/probe/core/fixtures/fnear" "$W/f/probe/core/fixtures/fout" "$W/f/probe/core/fixtures/fund" "$W/f/probe/core/fixtures/fmdn" || exit 2
 # fund is undeclarable and names no changed path: selected by UNDECLARABLE alone. fout carries .undeclarable too but is not in the RUN set.
 # The probe: fnear sorts LAST in the RUN set and carries every near-miss (a longer directory, a longer file name, a
 # longer basename on both sides); fout reaches x.sh by all three routes but is not in the RUN set.
-printf '%s\n' core/scripts/x.sh > "$W/f/probe.changed"
-printf '%s\n' fdir ffile fname fname@consumer fund fnear > "$W/f/probe.run0"; : > "$W/f/probe.nochanged"
-printf 'fdir\tN\nfdir\tD\tcore/scripts\t1\tcore/scripts\nffile\tF\tcore/scripts/x.sh\t0\tcore/scripts/x.sh\nfnear\tD\tcore/scriptsx\t1\tcore/scriptsx\nfnear\tF\tcore/scripts/x.shx\t1\tcore/scripts/x.shx\nfout\tD\tcore/scripts\t1\tcore/scripts\nfout\tF\tcore/scripts/x.sh\t1\tcore/scripts/x.sh\nfhold\tF\tcore/fixtures/fdecl/inputs.decl\t1\tx\nfnh\tF\tcore/fixtures/fdecl/inputs.decls\t1\tx\nfdh\tD\tcore/fixtures/fcell\t1\tx\nfdn\tD\tcore/fixtures/fcellx\t1\tx\nfdi\tD\tcore/fixtures/fdecl\t1\tx\nfshard\tF\tcore/fixtures/fpar/run.sh\t1\tx\n' > "$W/f/probe.dparse"
+# The extension split: fpy holds an F row for the changed core/scripts/y.py (selected by DECLFILE); fmdd holds a D row
+# over core/skills/doc, which holds the changed z.md, and fmdn's run.sh names z.md (neither selected: a non-.sh path
+# feeds DECLFILE alone).
+printf '%s\n' core/scripts/x.sh core/scripts/y.py core/skills/doc/z.md > "$W/f/probe.changed"
+printf '%s\n' fdir ffile fname fname@consumer fund fpy fmdd fmdn fnear > "$W/f/probe.run0"; : > "$W/f/probe.nochanged"
+printf 'fdir\tN\nfdir\tD\tcore/scripts\t1\tcore/scripts\nffile\tF\tcore/scripts/x.sh\t0\tcore/scripts/x.sh\nfnear\tD\tcore/scriptsx\t1\tcore/scriptsx\nfnear\tF\tcore/scripts/x.shx\t1\tcore/scripts/x.shx\nfout\tD\tcore/scripts\t1\tcore/scripts\nfout\tF\tcore/scripts/x.sh\t1\tcore/scripts/x.sh\nfhold\tF\tcore/fixtures/fdecl/inputs.decl\t1\tx\nfnh\tF\tcore/fixtures/fdecl/inputs.decls\t1\tx\nfdh\tD\tcore/fixtures/fcell\t1\tx\nfdn\tD\tcore/fixtures/fcellx\t1\tx\nfdi\tD\tcore/fixtures/fdecl\t1\tx\nfshard\tF\tcore/fixtures/fpar/run.sh\t1\tx\nfpy\tF\tcore/scripts/y.py\t1\tcore/scripts/y.py\nfmdd\tD\tcore/skills/doc\t1\tcore/skills/doc\n' > "$W/f/probe.dparse"
 printf '%s\n' 'bash "$ROOT/core/scripts/x.sh" --check' > "$W/f/probe/core/fixtures/fname/run.sh"
 printf '%s\n' 'bash core/scripts/wx.sh' 'cat core/scripts/x.shy' > "$W/f/probe/core/fixtures/fnear/run.sh"
 printf '%s\n' 'bash core/scripts/x.sh' > "$W/f/probe/core/fixtures/fout/run.sh"
 printf '%s\n' 'true' > "$W/f/probe/core/fixtures/fund/run.sh"
+printf '%s\n' 'cat core/skills/doc/z.md' > "$W/f/probe/core/fixtures/fmdn/run.sh"
 : > "$W/f/probe/core/fixtures/fund/.undeclarable"; : > "$W/f/probe/core/fixtures/fout/.undeclarable"
-f_probe="$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.changed" "$W/f/probe.nochanged" "$W/f/probe.run0" "$W/f/probe.dparse" core/fixtures/fname/run.sh core/fixtures/fnear/run.sh core/fixtures/fout/run.sh core/fixtures/fund/run.sh | cut -f1 | tr '\n' ' ')"
+f_probe="$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.changed" "$W/f/probe.nochanged" "$W/f/probe.run0" "$W/f/probe.dparse" core/fixtures/fname/run.sh core/fixtures/fnear/run.sh core/fixtures/fout/run.sh core/fixtures/fund/run.sh core/fixtures/fmdn/run.sh | cut -f1 | tr '\n' ' ')"
 # The DECLFILE feed: fhold holds an F row for fdecl/inputs.decl, fshard one for its parent fpar/run.sh (both selected), fnh a near-miss F.
 # The DIR feed: fdh holds a D row over fcell, whose cells.decl changed (selected); fdn is a near-miss D, and fdi a D over fdecl, whose
 # changed inputs.decl must not feed DIR (not selected).
@@ -711,21 +686,22 @@ printf '%s\n' core/fixtures/fdecl/inputs.decl core/fixtures/fcell/cells.decl cor
 printf '%s\n' core/fixtures/fdeclx/inputs.decl core/fixtures/fnone/inputs.decl > "$W/f/probe.decl2"
 f_probe="$f_probe|$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.nochanged" "$W/f/probe.decl1" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh | cut -f1 | tr '\n' ' ')"
 f_probe="$f_probe|$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.nochanged" "$W/f/probe.decl2" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh | cut -f1 | tr '\n' ' ')"
-f_want="fdir ffile fname fname@consumer fund |fund fdecl fcell fcell@consumer finv frun fhold fdh fshard |fund "
+f_want="fdir ffile fname fname@consumer fund fpy |fund fdecl fcell fcell@consumer finv frun fhold fdh fshard |fund "
 if [ "$f_probe" != "$f_want" ]; then
   printf '   cannot run: the route matcher read "%s" on its seeded probe, expected "%s" -- it cannot be trusted on the RUN set\n' "$f_probe" "$f_want" >&2
   exit 2
 fi
-git diff --name-only --no-renames "$E_MB" -- 'core/scripts/*.sh' 'scripts/*.sh' 'core/hooks/*.sh' 'core/skills/*.sh' 'core/session-driver/*.sh' > "$W/f/changed" 2> "$W/f/err" \
+git diff --name-only --no-renames "$E_MB" -- 'core/scripts/*' 'scripts/*' 'core/hooks/*' 'core/skills/*' 'core/session-driver/*' > "$W/f/changed" 2> "$W/f/err" \
   || { printf 'pregate-self-check: git diff against %s failed: %s\n' "$E_MB" "$(head -1 "$W/f/err")" >&2; exit 2; }
 git diff --name-only --no-renames "$E_MB" -- 'core/fixtures/*' > "$W/f/decl" 2> "$W/f/err" \
   || { printf 'pregate-self-check: git diff against %s failed: %s\n' "$E_MB" "$(head -1 "$W/f/err")" >&2; exit 2; }
 f_nc="$(awk 'END { print NR }' "$W/f/changed")"
+f_ns="$(awk '/[.]sh$/ { n++ } END { print n + 0 }' "$W/f/changed")"
 f_nd="$(awk 'END { print NR }' "$W/f/decl")"
 if [ "$f_nc" -eq 0 ] && [ "$f_nd" -eq 0 ]; then
-  printf '   SKIPPED: the diff from %s touches no shell path a fixture can reach (core/scripts, scripts, core/hooks, core/skills, core/session-driver: *.sh) and no fixture path under core/fixtures, so no changed script or fixture path is reached\n' "$(git rev-parse --short "$E_MB")"
+  printf '   SKIPPED: the diff from %s touches no path under core/scripts, scripts, core/hooks, core/skills or core/session-driver (so no *.sh and no file a fixture declares there) and no fixture path under core/fixtures, so no changed script or fixture path is reached\n' "$(git rev-parse --short "$E_MB")"
 else
-  printf '   %s changed script(s): %s\n' "$f_nc" "$(tr '\n' ' ' < "$W/f/changed")"
+  printf '   %s changed path(s) under the five roots, %s of them *.sh (DIR, NAME, DECLFILE; the rest DECLFILE only): %s\n' "$f_nc" "$f_ns" "$(tr '\n' ' ' < "$W/f/changed")"
   printf '   %s changed fixture path(s)\n' "$f_nd"
   pred_once
   [ "$P_OK" = 1 ] || { printf '   cannot run: no prediction of the RUN set (%s), so the fixtures a push measures are unknown\n' \

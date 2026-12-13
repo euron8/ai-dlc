@@ -19,6 +19,21 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1350.0] - 2026-12-12
+
+### The pregate no longer repeats the checks the push runs first, and it dispatches fixtures for changed Python scripts (BL-1325)
+
+- For a builder or lead running `scripts/pregate-self-check.sh`: the pregate no longer re-runs the push hook's steps above the fixture suite, because the push runs them anyway. This saves about 65-212 s on each pregate run; batch 284's seven lead pregates spent 930 s on it.
+- The hook-identity check stays, with its refusals. A stacked base's release triple (subject, `VERSION`, CHANGELOG heading) is now checked in its own pregate step.
+- The fixture section now dispatches a fixture when any changed file under the five script roots is a file the fixture declares, of any type. A diff that changes only a Python script a fixture runs used to dispatch nothing and print `SKIPPED`.
+
+### A bundle of READY releases passes the release validator without lead-made member commits (BL-1326)
+
+- For a lead bundling READY members into one release: each member's `## [VERSION_PLACEHOLDER]` CHANGELOG block is accepted when it is moved verbatim under the bundle's heading, so the lead no longer has to rewrite member commits to satisfy `validate-release-version.sh`.
+- A placeholder heading left in the bundle, or a member carrying two placeholder blocks, fails with a named remedy.
+- A citation restamp that `validate-backlog-receipts.sh`'s line check requires is accepted only where the cited phrase is on the new line of the release commit.
+- The citation grammar is now one shared file, `scripts/cite-grammar.sh`, that both validators load.
+
 ## [0.1349.0] - 2026-12-12
 
 ### Planning catches SPEC defects earlier and wastes fewer rounds on decisions the operator already answered (BL-819)

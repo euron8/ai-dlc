@@ -2,6 +2,7 @@
 # seeded tree (mkdist), and seeds its own worlds; it reads nothing else from the tree.
 !scripts/validate-backlog-receipts.sh
 scripts/backlog-receipt-lib.sh
+scripts/cite-grammar.sh
 scripts/backlog-reverify.sh
 core/skills/ai-dlc-update/reconcile/lib.sh
 core/skills/ai-dlc-update/reconcile/ledger-reverify.sh

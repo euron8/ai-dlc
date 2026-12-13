@@ -9,6 +9,8 @@ core/fixtures/lib/layout.sh
 # The validator under test. Distribution tooling in scripts/, not core/scripts/. The fixture
 # SKIP-and-PASSes when it is absent, so it is REQUIRED: absent, the verdict would still read PASS.
 !scripts/validate-release-version.sh
+# The citation grammar the validator sources from beside itself (arm G's restamp acquittal).
+scripts/cite-grammar.sh
 # The consumer engine whose citation regex arm F is bound to, byte for byte (assertions 20 and 21).
 !core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
 core/skills/ai-dlc-update/reconcile/consumer-read.sh

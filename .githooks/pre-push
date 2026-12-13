@@ -103,12 +103,13 @@ fi
 
 # PREGATE_GATE_BEGIN
 # A PUSH IS REFUSED UNTIL scripts/pregate-self-check.sh HAS PASSED ON THE EXACT TREE IT DELIVERS (BL-1055). That
-# script runs this hook's pre-suite prefix, the procsub spelling arm and the counted validator-fork-budget run in
-# minutes; the suite below finds the same reds only after the whole pool. On exit 0 over a clean work tree it writes
+# script checks that this hook equals the tree's, runs the procsub spelling arm, the counted validator-fork-budget run,
+# the hook-driving fixtures and the fixtures a changed path reaches; the suite below finds those reds only after the
+# whole pool, and the steps above it run here alone. On exit 0 over a clean work tree it writes
 # `<verdict store base>/pregate-green/<root commit>/<HEAD tree>` (RECORD_HOME); this gate reads that record and nothing else. It exits before
 # any step, so a refusal costs seconds. It applies to every push that delivers a tree (a ref line with a non-zero
 # local sha): the work tree must be clean, every delivered commit's tree must equal HEAD's (the hook judges the work
-# tree, not the pushed sha), and the record must exist. An empty stdin (a hand run, the self-check's own prefix run,
+# tree, not the pushed sha), and the record must exist. An empty stdin (a hand run,
 # a fixture driving this hook with </dev/null) delivers nothing and is not gated. A delete-only push exited above.
 pregate_gate() { # <ref lines>: 0 = the push may proceed; 1 = refused, the reason printed
   local lr ls rr rs n=0 tree st rec
@@ -568,20 +569,16 @@ step "no dead doc refs (core/ cites no unshipped dev-repo doc)" \
 #     seam: the last point before the version becomes a claim other people read.
 #     The push's remote and ref lines go in as arguments, never the environment (the keyed step hashes
 #     its argv), and only to a validator whose parser takes them; an older tree gets the bare call.
-#     ONE column-0 step line (the pre-suite step parser reads only those). A run with NO ref lines (the
-#     pregate's prefix) of a release STACKED on an unlanded one ranges from AI_DLC_PREGATE_RV_BASE, the
-#     base scripts/pregate-self-check.sh sets (BL-1156); a push always has ref lines and ignores it.
-RV_BASE="${AI_DLC_PREGATE_RV_BASE:-}"; unset AI_DLC_PREGATE_RV_BASE
-rv_triple() { # <push remote> <push ref lines> <pregate stacked base>
-  if [ -z "$2" ] && [ -n "$3" ]; then
-    bash scripts/validate-release-version.sh --range "$3..HEAD"
-  elif grep -qF -e '--push-refs)' scripts/validate-release-version.sh 2>/dev/null; then
+#     ONE column-0 step line (the pre-suite step parser reads only those). A release STACKED on an
+#     unlanded one is ranged from its base by scripts/pregate-self-check.sh's own rv section (BL-1156).
+rv_triple() { # <push remote> <push ref lines>
+  if grep -qF -e '--push-refs)' scripts/validate-release-version.sh 2>/dev/null; then
     bash scripts/validate-release-version.sh --push-remote "$1" --push-refs "$2"
   else
     bash scripts/validate-release-version.sh
   fi
 }
-step "release version triple (subject == VERSION == CHANGELOG heading)" rv_triple "$PUSH_REMOTE" "$PUSH_LINES" "$RV_BASE"
+step "release version triple (subject == VERSION == CHANGELOG heading)" rv_triple "$PUSH_REMOTE" "$PUSH_LINES"
 
 # 1d. A plan in docs/plans/ is a handoff to a session that has never seen this one. Push
 #     is the seam: it is the last point before the file becomes the thing someone else is

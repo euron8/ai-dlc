@@ -810,6 +810,11 @@ LIB="$SELF_ROOT/core/skills/ai-dlc-update/reconcile/lib.sh"
 BR_RECEIPT_LIB="$SELF_ROOT/scripts/backlog-receipt-lib.sh"
 [ -f "$BR_RECEIPT_LIB" ] || { echo "$(me): FAIL -- scripts/backlog-receipt-lib.sh missing; refusing to fall back to a private copy of the could-not-measure rule" >&2; exit 2; }
 export BR_RECEIPT_LIB
+# The evidence-citation grammar (CITE_LOC_ERE, CITE_TAIL_ERE, CITE_LIB_AWK), shared with
+# scripts/validate-release-version.sh's arm G.
+[ -f "$SELF_ROOT/scripts/cite-grammar.sh" ] || { echo "$(me): FAIL -- scripts/cite-grammar.sh missing; refusing to fall back to a private copy of the citation grammar" >&2; exit 2; }
+# shellcheck source=cite-grammar.sh
+. "$SELF_ROOT/scripts/cite-grammar.sh" || { echo "$(me): FAIL -- cannot source scripts/cite-grammar.sh" >&2; exit 2; }
 # WHAT lib.sh EXPORTS IS DERIVED, NOT LISTED, SO A RECEIPT CAN BE RUN WITHOUT IT. The same shape
 # as scripts/backlog-reverify.sh's BL-382 fix, duplicated rather than shared: the two files source
 # lib.sh for its entry grammar and share no helper file of their own. The set is the EXPORTED
@@ -1536,15 +1541,9 @@ EFF_BUCKETS="$(awk '/^GROUPS = \[/ { g = 1; next } g && /^\]/ { exit } g' "$EFF_
 eff_step_ok() {
   [ "$1" = 1 ]
 }
-# THE CITATION GRAMMAR, ONE SOURCE (BL-1217). eff_cite_ok's extraction below and the CITE1 arm
-# (cite_arm) both read these two strings and nothing else. LOC is a location: a path of two or more
-# `/`-joined segments (any extension or none, `.githooks/pre-push:N` included), or a bare basename
-# carrying one of the listed extensions, then `:N` or `:N-M`. TAIL is the phrase bound to it: an
-# optional closing backtick, then ONLY blanks, then a double-quoted phrase. A quote after any other
-# text is not that location's phrase (BL-976's `lib.sh:2622` (two `. "$1"` binds none). No interval
-# braces: awk reads both as dynamic regexes.
-CITE_LOC_ERE='([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+|[A-Za-z0-9_-][A-Za-z0-9_.-]*[.](md|sh|py|tsv|json|yml|yaml|awk)):[0-9]+(-[0-9]+)?'
-CITE_TAIL_ERE='`?[ ]*"[^"]+"'
+# THE CITATION GRAMMAR, ONE SOURCE (BL-1217, BL-1326): CITE_LOC_ERE and CITE_TAIL_ERE live in
+# scripts/cite-grammar.sh, sourced above. eff_cite_ok's extraction below and the CITE1 arm (cite_arm)
+# both read those two strings and nothing else.
 # eff_cite_ok <outcome-text> <root> [live|archive] -- 0 iff some `path:line "phrase"` citation's
 # phrase QUALIFIES; else 2 if some phrase resolved (hit a line of a file under <root>), else 1.
 # THE VALUE CITATION (b255 F2b item (d); BL-817). LIVE: a phrase qualifies iff it is non-empty, hits
@@ -1902,7 +1901,9 @@ eff_added_labels() { # eff_added_labels <ledger> <root> <out-file> [<step-base-n
 # a rotation that also stamps the LANDED version is. EVIDENCE LINES: a line of such an entry carrying
 # `**LANDED (v`, `**PARTIAL (v`, `Failure caught:` or `Outcome measured:`, plus the rest of an
 # `Outcome measured:` paragraph to the next blank line; never a `verify:` line. Citations are read with
-# CITE_LOC_ERE / CITE_TAIL_ERE above, the grammar eff_cite_ok shares.
+# cite_ev() of scripts/cite-grammar.sh. Citations are read with its cite_toks() (CITE_LOC_ERE /
+# CITE_TAIL_ERE, the grammar eff_cite_ok shares), resolved with its cres() and matched with its
+# cite_phrase_in(); arm G of scripts/validate-release-version.sh loads the same functions.
 # THE RULES (each an ERROR: the push fails):
 #   CITE-MOVING-LINE   (A) `CHANGELOG.md:N` or `docs/backlog.md:N`, with or without a phrase: both files
 #                      move every release. The accepted form is `<file> "phrase"` with no :N, which
@@ -1965,26 +1966,14 @@ cite_arm() {
     : > "$WORK/cite.barch"
   fi
   git -C "$2" ls-files > "$WORK/cite.files" || return 2
-  { ledger_entry_awk; backlog_entry_label_awk; printf '%s\n' "$CITE_PROG"; } > "$WORK/cite.awk" || return 2
+  { ledger_entry_awk; backlog_entry_label_awk; printf '%s\n' "$CITE_LIB_AWK" "$CITE_PROG"; } > "$WORK/cite.awk" || return 2
   CITE_LOC="$CITE_LOC_ERE" CITE_TAIL="$CITE_TAIL_ERE" CITE_ROOT="$2" CITE_LREL="$_rel" CITE_AREL="$_arel" \
   CITE_FL="$WORK/cite.files" CITE_BL="$3.blob" CITE_BA="$WORK/cite.barch" CITE_TL="$1" CITE_TA="$_ta" \
-  CITE_CONS="scripts/ai-dlc/ scripts/ai-dlc-local/ .claude/ _bmad-output/" \
+  CITE_CONS="$CITE_CONS_PREFIXES" \
     awk -f "$WORK/cite.awk" "$WORK/cite.files" "$3.blob" "$WORK/cite.barch" "$1" "$_ta"
 }
 # The program, a printf literal (no apostrophe may appear in it).
 CITE_PROG='
-function cws(s) { gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
-function cdq(s) { gsub(/"[^"]*"/, " ", s); return s }
-function cres(p,   i, n, c) {
-  if (p in FL) return p
-  if (index(p, "/")) {
-    n = split(ENVIRON["CITE_CONS"], c, " ")
-    for (i = 1; i <= n; i++) if (index(p, c[i]) == 1) return "@CONS@"
-    return "@NOFILE@"
-  }
-  if ((p in BN) && BN[p] != "@AMBIG@") return BN[p]
-  return "@NOFILE@"
-}
 function cfind(code, i, detail) {
   nf++
   printf "FAIL: CITE1\t%s\t%s\t%s:%d\t%s\n", code, EL[i], EF[i], EN[i], detail
@@ -2007,31 +1996,22 @@ function cscan(path, f, ids,   x, rc, k, n, j, q, d) {
   for (q = 1; q <= n; q++) { if (rc < 0) QRC[j[q]] = -1; QC[j[q]] += k }
 }
 BEGIN {
-  LOC = ENVIRON["CITE_LOC"]; TAIL = "^" ENVIRON["CITE_TAIL"]
   MOV = "(^|[^A-Za-z0-9_./-])(CHANGELOG[.]md|docs/backlog[.]md)" ENVIRON["CITE_TAIL"]
   TL = ENVIRON["CITE_TL"]; TA = ENVIRON["CITE_TA"]; BLF = ENVIRON["CITE_BL"]; BAF = ENVIRON["CITE_BA"]
   FLF = ENVIRON["CITE_FL"]; LREL = ENVIRON["CITE_LREL"]; AREL = ENVIRON["CITE_AREL"]; ROOT = ENVIRON["CITE_ROOT"]
 }
-FILENAME == FLF {
-  FL[$0] = 1
-  if ($0 ~ /^(core|scripts)\//) { b = $0; sub(/^.*\//, "", b); BN[b] = (b in BN) ? "@AMBIG@" : $0 }
-  next
-}
-FNR == 1 { cur = ""; inoc = 0 }
+FILENAME == FLF { cite_fl_add($0); next }
+FNR == 1 { cur = ""; CEV_OC = 0 }
 {
   lbl = backlog_entry_label($0)
-  if (lbl != "") { cur = lbl; inoc = 0 }
+  if (lbl != "") { cur = lbl; CEV_OC = 0 }
   else if (cur != "" && ledger_entry_shape($0) == "heading" && $0 ~ /^##[ \t]/) { cur = ""; next }
   if (cur == "") next
   isb = (FILENAME == BLF || FILENAME == BAF)
   if ($0 !~ /^[ \t]*$/) { if (isb) { BB[cur] = BB[cur] "\n" $0; BLN[cur SUBSEP $0] = 1 } else TB[cur] = TB[cur] "\n" $0 }
   if (!isb && $0 ~ /^(<br>)?\*\*LANDED \(v([0-9]|VERSION_PLACEHOLDER)/) CL[cur] = 1
   if (isb) next
-  if (inoc && $0 ~ /^[ \t]*$/) inoc = 0
-  ev = inoc
-  if ($0 ~ /\*\*(LANDED|PARTIAL) \(v/ || index($0, "Failure caught:")) ev = 1
-  if ($0 ~ /^(<br>)?(\*\*)?Outcome measured:/) { ev = 1; inoc = 1 }
-  if (ev && $0 !~ /^[ \t]*verify:/) { ne++; EL[ne] = cur; ET[ne] = $0; EN[ne] = FNR; EF[ne] = (FILENAME == TL ? LREL : AREL) }
+  if (cite_ev($0)) { ne++; EL[ne] = cur; ET[ne] = $0; EN[ne] = FNR; EF[ne] = (FILENAME == TL ? LREL : AREL) }
 }
 END {
   for (l in TB) if (!(l in BB) || TB[l] != BB[l]) { POP[l] = 1; np++ }
@@ -2039,13 +2019,10 @@ END {
     if (!(EL[i] in POP)) continue
     t = ET[i]; nw = !((EL[i] SUBSEP t) in BLN); s = t
     if (!nw && !(EL[i] in CL)) continue
-    while (match(s, LOC)) {
-      tok = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); ph = ""
-      if (match(s, TAIL)) { ph = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); sub(/^[^"]*"/, "", ph); sub(/"$/, "", ph) }
+    ntk = cite_toks(t, TK)
+    for (k = 1; k <= ntk; k++) {
+      p = TK[k, "p"]; nm = TK[k, "nm"]; n = TK[k, "n"]; m = TK[k, "m"]; ph = TK[k, "ph"]
       nc++
-      p = tok; sub(/:[0-9][0-9-]*$/, "", p)
-      nm = substr(tok, length(p) + 2); n = nm + 0; m = n
-      if (index(nm, "-")) m = substr(nm, index(nm, "-") + 1) + 0
       r = cres(p)
       if (r == "@CONS@") { ncons++; continue }
       if (r == "CHANGELOG.md" || r == LREL) { cfind("CITE-MOVING-LINE", i, r ":" nm " is a line number into a file that moves every release"); continue }
@@ -2070,7 +2047,7 @@ END {
     if (QRC[q] < 0) { cfind("CITE-NO-FILE", i, QF[q] " could not be read"); continue }
     if (QK[q] == "A") { if (!QH[q]) cfind("CITE-PHRASE-ABSENT", i, QF[q] " \"" QP[q] "\" is on no line of " QF[q] (QF[q] == LREL ? " or its archive" : "") " outside a quoted span"); continue }
     if (QN[q] > QC[q]) { cfind("CITE-STALE-LINE", i, QF[q] ":" QN[q] " is past the end of the file (" QC[q] " lines); the phrase is at line(s)" (QW[q] == "" ? " none" : QW[q])); continue }
-    if (!index(cws(QJ[q]), QP[q])) cfind("CITE-STALE-LINE", i, QF[q] ":" QN[q] (QM[q] > QN[q] ? "-" QM[q] : "") " holds \"" substr(cws(QL[q]), 1, 90) "\"; the phrase \"" QP[q] "\" is at line(s)" (QW[q] == "" ? " none" : QW[q]))
+    if (!cite_phrase_in(QJ[q], QP[q])) cfind("CITE-STALE-LINE", i, QF[q] ":" QN[q] (QM[q] > QN[q] ? "-" QM[q] : "") " holds \"" substr(cws(QL[q]), 1, 90) "\"; the phrase \"" QP[q] "\" is at line(s)" (QW[q] == "" ? " none" : QW[q]))
   }
   printf "CITE1-COUNTS %d %d %d %d\n", np, nc, ncons, nf
 }'
