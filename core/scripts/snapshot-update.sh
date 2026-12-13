@@ -52,7 +52,9 @@
 #                                lines when it is a wrapped bullet, with the one line <text>. In
 #                                In-Flight Teammates a table row <text> must carry a member status
 #                                cell (in-flight, delivered-reachable, stopped), as --row-replace
-#                                requires; the header line and a --- rule are not judged
+#                                requires; the header line and a --- rule are not judged. In Open
+#                                Items a <text> opening `held: ` is written as `- held: ...`, the
+#                                bullet --open-item adds
 #   --line-delete <section> <match>           delete the ONE matching line and its continuation lines
 #   --move-to-history <section> <match>       append the ONE matching line and its continuation
 #                                lines to pipeline-snapshot-history.md FIRST, then drop them
@@ -606,7 +608,10 @@ while IFS="$US" read -r op a b c; do
         if (SECT[HS] ~ /^In-Flight Teammates/) ifstatus_chk(B, 0)
         insafter((C == "1") ? bottom() : HS, B)
       } else if (op == "line-replace") {
-        h = oneline(A, B, "line-replace"); guard(C, 0, 0); nokey(SECT[HS], C)
+        h = oneline(A, B, "line-replace")
+        # an unbulleted hold line into Open Items gets the bullet --open-item adds (validate-held-stories.sh reads `- held:`)
+        if (SECT[HS] ~ /^Open Items/ && substr(C, 1, 6) == "held: ") C = "- " C
+        guard(C, 0, 0); nokey(SECT[HS], C)
         if (SECT[HS] ~ /^In-Flight Teammates/) ifstatus_chk(C, h)
         L[h] = C
         for (i = h + 1; i <= OE; i++) D[i] = 1

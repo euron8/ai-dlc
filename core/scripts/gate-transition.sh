@@ -67,13 +67,15 @@
 # and mv. So a plan on disk is a completion record. Lines, in order:
 #   story: <idx> / gate: <1|2|3|skip|close> / pass: <M> / sha: <frozen sha> / worktree: <abs> /
 #   manifest: <shard-dir>/.manifest, or none / route: <kind> <answer line> / nonce: <gate_nonce>
-#   (gate 3 and close only) / the --map stdout lines, byte-equal / the brief inputs, each
-#   `<key>: <value>`.
+#   (gate 3 and close only) / lead-rows: <ids>|none (gate 3 only: gate-run.sh arms's LEAD-ROWS line, the rows close
+#   demands) / the --map stdout lines, byte-equal / the brief inputs, each `<key>: <value>`.
 #
 # exit:
-#   0  every check passed; the plan is written and its path printed on stdout
+#   0  every check passed; the plan is written and its path printed on stdout (at gate 3 a last line follows it,
+#      `lead rows owed at <nonce>: <ids> -- record each: ...`, or `lead rows owed at <nonce>: none`)
 #   1  a REFUSAL: each refused check is printed on stderr with its remedy, and no plan exists
-#   2  it could not run: bad usage, a missing sibling script, an unresolvable root or worktree
+#   2  it could not run: bad usage, a missing sibling script, an unresolvable root or worktree, or (gate 3) gate-run.sh
+#      arms printed no LEAD-ROWS line
 
 gtr_main() {
 set -uo pipefail
@@ -288,7 +290,7 @@ $(grep -E '^(REFUSED|FAIL)' "$W.out" "$W.err" 2> /dev/null | sed -n '1,20p')" "s
   awk '/^(SKIP|WARN|SMOKE NO-SURFACE)/ { print "gate-log: " $0 }' "$W.out" 2> /dev/null >> "$W.inputs"
 }
 
-MANIFEST=none; ROUTE=""; NONCE=""; : > "$W.map"
+MANIFEST=none; ROUTE=""; NONCE=""; LEADROWS=""; : > "$W.map"
 # map <shard dir> <base> [extra args...]: one --map run. MAPRC is its exit; on 0 the map is in $W.map.
 map() {
   local sd="$1" b="$2"; shift 2
@@ -322,9 +324,16 @@ write_plan() {
     printf 'story: %s\ngate: %s\npass: %s\nsha: %s\nworktree: %s\nmanifest: %s\nroute: %s\n' \
       "$IDX" "$1" "$PASS" "$SHA" "$WT" "$MANIFEST" "$ROUTE"
     [ -z "$NONCE" ] || printf 'nonce: %s\n' "$NONCE"
+    [ -z "$LEADROWS" ] || printf 'lead-rows: %s\n' "$LEADROWS"
     cat "$W.map" "$W.inputs"
   } > "$W.plan" && mv "$W.plan" "$PLAN" || die "cannot write $PLAN"
   printf '%s\n' "$PLAN"
+  # Gate 3: the rows the lead owes at this nonce, as gate-run.sh arms printed them, on a last line of their own.
+  if [ -n "$LEADROWS" ] && [ "$LEADROWS" != none ]; then
+    printf 'lead rows owed at %s: %s -- record each: scripts/ai-dlc/gate-checkpoint.sh --nonce %s record <id> <PASS|FAIL|SKIP> <note; a SKIP cites the path:line of its clause>\n' "$NONCE" "$LEADROWS" "$NONCE"
+  elif [ -n "$LEADROWS" ]; then
+    printf 'lead rows owed at %s: none\n' "$NONCE"
+  fi
   exit 0
 }
 
@@ -730,8 +739,10 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   # Row 22's result, decided above, goes into the ledger gate-run.sh just opened.
   bash "$SELF/gate-checkpoint.sh" --root "$ROOT" --nonce "$NONCE" record 22 "$C22RES" "$C22NOTE" > /dev/null 2> "$W.err" < /dev/null \
     || { refuse check-22 "gate-checkpoint.sh record 22 $C22RES at nonce $NONCE failed: $(first_line "$W.err")" "repair the ledger directory, then re-run gate-transition.sh $IDX 3"; stop_if_refused; }
+  LRSEEN=0
   while IFS= read -r l; do
     case "$l" in
+      "LEAD-ROWS: "*) LEADROWS="${l#LEAD-ROWS: }"; LRSEEN=1 ;;
       "ADJUDICATE "*) input worklist "$(printf '%s' "$l" | sed 's/^ADJUDICATE \([^ ]*\) .*/\1/')" ;;
       "GATE-RESULT 25 PASS "*) input steering-count "$(printf '%s' "$l" | sed 's/^GATE-RESULT 25 PASS examined=[^ ]* evidence=[^ ]* //')" ;;
       "GATE-RESULT 25 SKIP "*) input gate-log "Check 25 SKIP: no transcript" ;;
@@ -740,6 +751,8 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
       "GATE-RESULT H2 PASS "*) input h2 "$(printf '%s' "$l" | sed 's/^GATE-RESULT H2 PASS examined=[^ ]* evidence=[^ ]* //')" ;;
     esac
   done < "$W.out"
+  # The lead's rows come only from gate-run.sh's LEAD-ROWS line (the list close demands); never a plan without it.
+  [ "$LRSEEN" = 1 ] && [ -n "$LEADROWS" ] || die "gate-run.sh printed no LEAD-ROWS line at nonce $NONCE; no plan stands at $PLAN"
   MANIFEST=none; ROUTE="gate3 adjudicator"
   write_plan 3
   ;;

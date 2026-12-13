@@ -257,6 +257,7 @@ core_manifest:
   - fixtures/foreground-budget-deny/**
   - fixtures/ask-shape-hook/**
   - fixtures/commit-inflight-guard/**
+  - fixtures/listagents-poll-deny/**
   - fixtures/inflight-row-shape/**
   - fixtures/inflight-row-hook/**
   - fixtures/snapshot-edit-deny/**

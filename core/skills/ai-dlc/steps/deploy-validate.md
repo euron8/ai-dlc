@@ -48,17 +48,6 @@ Check 5 of `gate-validation.md` does; neither is a pass. The flag keys on
 `status` only; a `done` story with no `deferred_acs` field is printed as a
 REPORT, and writing that field remains the closing writer's duty.
 
-**Sprint-overall PR pre-staging verification.** Per `sprint-review.md`
-"Sprint-Overall PR Incremental Pre-Staging" mandate, the sprint-overall PR is
-assembled incrementally throughout the sprint, not post-hoc at sprint-close:
-carry-over candidates and partial-close accounting MUST appear in
-`_bmad-output/implementation-artifacts/s<N>/*.md` files committed during the
-sprint, not added in the final sprint-overall commit, and final assembly is a
-merge and diff check only. `bash scripts/ai-dlc/deploy-validate-run.sh precheck <N>`
-runs the `check-stories` call above and this audit, and prints `PASS prestaging` or
-`FAIL prestaging` with the commit counts; a `FAIL` is a finding for the gate log. This
-rule applies UNIVERSALLY to all sprint-overall PRs.
-
 ### 2. Deploy
 
 SKILL.md Rule 32 touchpoint I applies before the deploy.
@@ -88,6 +77,16 @@ never ends `NOT-YET-DUE`: an arm whose precondition is unmet ends `held`
 not held. Before any later roll of a unit in this step (fix-forward,
 redeploy), the arms whose predicate binds that roll are read again the same
 way.
+
+**The marked arms come from a script.** `bash scripts/ai-dlc/deploy-validate-run.sh pre-roll <N>`
+prints one skeleton `pre_roll:` line per `pre-roll:` arm in each sprint
+story's `## Deferred ACs` section, every field `<<PRE-ROLL READ>>`; the
+lead pastes them into the `deferred_ac_discharge` block, the `ops` seat
+replaces every placeholder with its read, and the lead adds a line for each
+unmarked arm the script does not list. `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N>`
+prints `FAIL discharge pre-roll-skeleton` for every `pre_roll:` line still
+carrying `<<PRE-ROLL READ>>`; the lead runs it before `{deploy_command}`,
+and no unit rolls while one prints.
 
 <!-- {deploy_command}: Your project's deployment command.
      Examples:
@@ -229,6 +228,16 @@ four fields below FAILS the gate the same way.
 
 If live infrastructure is unreachable (VPN down, SSM broken, cloud
 outage), file HARD_BLOCK — do NOT present PVC without smoke evidence.
+
+**§3b's and §4b's read-only work is dispatched beside smoke, not after it.**
+When §2b's freshness gate passes, the lead dispatches §3b's telemetry and
+config-value reads and §4b's predicate reads and `literals` check to the
+`ops` seat, to run while §3's smoke run runs; every verdict stays the
+lead's. Each read records its own capture time. A §3b
+verdict and a §4b row are written only once what they need holds: §3b's
+`PASS` and a §4b `GREEN` row only after §3's smoke run is green, and a read
+taken against a build that a later roll replaced is taken again against the
+new roll before any verdict cites it.
 
 <!-- {smoke_test_command}: Your project's live smoke test command.
      Examples:
@@ -430,7 +439,7 @@ Verify the deployed build contains expected changes:
 evidence. Do not summarize — capture the actual output.
 
 **Layer-entry audit (Rule 27, layered consumers only).** When §3's smoke run is
-green, dispatch an `analyst` before starting §3b, to run beside the read-only §3b, §4 and §4b work:
+green, dispatch an `analyst` to run beside the read-only §3b, §4 and §4b work:
 it runs `scripts/ai-dlc/validate-layer-entries.sh` and writes its exit code, its summary line
 and every ERROR and WARN line to
 `_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. On a consumer with no
@@ -549,9 +558,9 @@ If `is_ui_epic == true`:
 
 Every AC deferred at an earlier gate with a `deploy-pending` discharge
 predicate (see `qa.md` "Deferred-AC discharge predicate") comes due here.
-For EACH such AC, the lead MUST run its named discharge predicate against
-production and confirm the stated result — GREEN — before the sprint is
-done. Capture each predicate's command/query and its live output in the
+For EACH such AC, its named discharge predicate MUST run against
+production (the `ops` seat runs it beside smoke, §3) and the lead MUST
+confirm the stated result — GREEN — before the sprint is done. Capture each predicate's command/query and its live output in the
 gate log under `deferred_ac_discharge`. A deferred AC whose predicate is
 not run, or runs non-green, BLOCKS done: it is either a HARD_BLOCK (the
 promised behavior is absent in production) or a re-deferral with a fresh

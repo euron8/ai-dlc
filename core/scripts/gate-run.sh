@@ -20,6 +20,7 @@
 #   GATE-RESULT <check-id> <PASS|FAIL|SKIP|PENDING> examined=<n|-> evidence=<path:line[,path:line]...|reason=tok|-> <message>
 # then, in `arms`, either
 #   REMEDY <check-id> <text>                (one per FAIL; exit 1; no nonce, no OPEN, no worklist)
+#   LEAD-ROWS: <id> <id>...|none            (the rows close demands the lead record PASS or SKIP; no nonce= token)
 #   ADJUDICATE <worklist-path> nonce=<n>    (judgment rows remain)   or   ADJUDICATE none
 # and last
 #   GATE-RUN <gate-id> <arms|close> <PASS|FAIL|ADJUDICATE> nonce=<n|-> pass=a fail=b skip=c pending=d
@@ -30,7 +31,9 @@
 #
 # exit: 0 the phase passed (ADJUDICATE included)   1 refusal, every FAIL reported at once
 #       2 could not run (bad usage, missing/empty .arms, unknown gate id, a core row's unfilled placeholder or
-#         undeclared GATE-ARM id; on an extension row either is a FAIL row for that check, exit 1)
+#         undeclared GATE-ARM id; on an extension row either is a FAIL row for that check, exit 1), arms while
+#         another gate id's nonce is open, or close of a nonce that is not the open one (both write nothing)
+# A close refused ONLY by Check 26's per-check FAIL verdict also closes its nonce's OPEN marker and says so.
 gr_main() {
 set -uo pipefail
 # --- AI_DLC_ROOT ------------------------------------------------------------

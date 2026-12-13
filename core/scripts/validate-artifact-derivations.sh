@@ -3,6 +3,14 @@
 #
 # Usage: ./scripts/ai-dlc/validate-artifact-derivations.sh [--all] <file-or-dir> [<file-or-dir>...]
 #        ./scripts/ai-dlc/validate-artifact-derivations.sh --list [--all] <file-or-dir>...
+#        ./scripts/ai-dlc/validate-artifact-derivations.sh --run-cmd '<command>'
+#
+# --run-cmd RUNS ONE COMMAND THROUGH THE SAME BOUNDARY AND RUNNER AS A DERIVATION: cmd_is_safe, then
+# vad_exec (the project root, the sentinel stdin, the pinned width and the unset variables run_pair
+# describes). It compares nothing. Ran: stdout is `EXIT <status>` and then the command's literal
+# stdout, exit 0 whatever the command's own status. Refused by the allowlist, or the command read its
+# stdin: one `REFUSED <reason>` line, exit 1, and for the allowlist nothing was executed. Killed or never
+# completed: one `UNRUN <reason>` line, exit 2. `retro-close.sh falsifiers` is its caller.
 #
 # A DIRECTORY target skips frozen records (under `shards/`, and a sprint slot's review/repair
 # records) and prints an `EXCLUDED:` count; `--all` walks them. A FILE target
@@ -1384,21 +1392,24 @@ fi
 }
 
 vad_args() {
-LIST_ONLY=0; WALK_ALL=0; EXPLAIN=0
+LIST_ONLY=0; WALK_ALL=0; EXPLAIN=0; RUNCMD=0
 USAGE="usage: ${BASH_SOURCE[0]} [--list] [--all] <file-or-dir>...
-       ${BASH_SOURCE[0]} --explain-cmd '<command>' | --explain-cmd -   (stdin: one '<id><TAB><command>' per line)"
-EXPLAIN_ARG=""
+       ${BASH_SOURCE[0]} --explain-cmd '<command>' | --explain-cmd -   (stdin: one '<id><TAB><command>' per line)
+       ${BASH_SOURCE[0]} --run-cmd '<command>'"
+EXPLAIN_ARG=""; RUNCMD_ARG=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --list) LIST_ONLY=1; shift ;;
     --all)  WALK_ALL=1; shift ;;
     --explain-cmd) [ "$#" -ge 2 ] || { echo "$USAGE" >&2; exit 2; }
                    EXPLAIN=1; EXPLAIN_ARG="$2"; shift 2 ;;
+    --run-cmd) [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "$USAGE" >&2; exit 2; }
+               RUNCMD=1; RUNCMD_ARG="$2"; shift 2 ;;
     -h|--help) echo "$USAGE" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-[ "$EXPLAIN" = 1 ] || [ "$#" -ge 1 ] || { echo "$USAGE" >&2; exit 2; }
+[ "$EXPLAIN" = 1 ] || [ "$RUNCMD" = 1 ] || [ "$#" -ge 1 ] || { echo "$USAGE" >&2; exit 2; }
 # AI_DLC_DERIV_SUPERSEDE_FROM names the ONE real file a single masked argument stands for (the
 # header's write-time rule). With two arguments, or a directory, which argument it stands for is
 # not stated, so it is refused rather than applied to all of them.
@@ -2630,13 +2641,8 @@ run_pair() { # $1 file  $2 line  $3 command  $4 the later line that supersedes i
   # (old GNU grep prepends it), RIPGREP_CONFIG_PATH (rg reads flags from that file, `--pre`
   # included), GIT_EXTERNAL_DIFF and GIT_PAGER. The option allowlist judges the text; these would
   # change what the text runs.
-  exec 3< "$TMP_SENT"
-  : > "$TMP_RAN"
-  ( cd "$AI_DLC_ROOT" && unset GREP_OPTIONS RIPGREP_CONFIG_PATH GIT_EXTERNAL_DIFF GIT_PAGER \
-      && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository \
-      GIT_CONFIG_VALUE_0=explicit && export COLUMNS=80 && { eval "$c" <&3 3<&-; printf '%s\n' "$?" > "$TMP_RAN"; } ) > "$TMP_OUT" 2>/dev/null
-  rc=""
-  IFS= read -r rc < "$TMP_RAN" || rc=""
+  vad_exec "$c"
+  rc="$VX_RC"
   case "$rc" in
     ''|*[!0-9]*|137|143)
       exec 3<&-
@@ -2718,6 +2724,44 @@ run_pair() { # $1 file  $2 line  $3 command  $4 the later line that supersedes i
   fi
 }
 
+# vad_exec <command>: the runner run_pair's comment describes, shared with --run-cmd. It opens fd 3 on the
+# sentinel and leaves it open for the caller's READS-STDIN read; the command's stdout is in TMP_OUT and the
+# marker's status in VX_RC ("" when the subshell died first). The caller has already passed cmd_is_safe.
+vad_exec() {
+  exec 3< "$TMP_SENT"
+  : > "$TMP_RAN"
+  ( cd "$AI_DLC_ROOT" && unset GREP_OPTIONS RIPGREP_CONFIG_PATH GIT_EXTERNAL_DIFF GIT_PAGER \
+      && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository \
+      GIT_CONFIG_VALUE_0=explicit && export COLUMNS=80 && { eval "$1" <&3 3<&-; printf '%s\n' "$?" > "$TMP_RAN"; } ) > "$TMP_OUT" 2>/dev/null
+  VX_RC=""
+  IFS= read -r VX_RC < "$TMP_RAN" || VX_RC=""
+}
+
+# run_one <command>: --run-cmd (the header's contract).
+run_one() {
+  local c="$1" sent_back=""
+  if ! cmd_is_safe "$c"; then
+    printf 'REFUSED %s\n' "$(printf '%s\n' "$REFUSED" | sed '/^[[:space:]]*$/d' | head -1 | sed 's/^[[:space:]]*//')"
+    exit 1
+  fi
+  vad_exec "$c"
+  case "$VX_RC" in
+    ''|*[!0-9]*|137|143)
+      exec 3<&-
+      printf 'UNRUN %s\n' "$( [ -n "$VX_RC" ] && printf 'the command exited %s, the status of a kill signal' "$VX_RC" || printf 'no exit status was recorded -- the subshell died before the command returned')"
+      exit 2 ;;
+  esac
+  IFS= read -r sent_back <&3 || sent_back=""
+  exec 3<&-
+  if [ "$sent_back" != "$STDIN_SENTINEL" ]; then
+    printf 'REFUSED the command reads its standard input; name the file it reads as an operand\n'
+    exit 1
+  fi
+  printf 'EXIT %s\n' "$VX_RC"
+  cat "$TMP_OUT"
+  exit 0
+}
+
 # --explain-cmd PRINTS WHAT THE BOUNDARY SEES AND RUNS NOTHING. For each command: one ARGV line per
 # segment (bash's words, each `%q`-quoted), one WORD line per word with its class -- opt, val,
 # operand, end, num, unlisted, never -- and a VERDICT line, OK or REFUSED with the refusal's first
@@ -2734,6 +2778,7 @@ explain_one() { # $1 id  $2 command
   fi
 }
 vad_run() {
+[ "$RUNCMD" = 0 ] || run_one "$RUNCMD_ARG"
 if [ "$EXPLAIN" = 1 ]; then
   if [ "$EXPLAIN_ARG" = "-" ]; then
     while IFS= read -r ex_line || [ -n "$ex_line" ]; do

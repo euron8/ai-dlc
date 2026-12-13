@@ -19,6 +19,28 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1348.0] - 2026-12-12
+
+### Gate 3 tells the lead which rows it must record, a failed gate 3 closes itself, overlapping gates are refused, and a local lead can no longer poll ListAgents back to back (BL-1186 items 15 to 19, PARTIAL)
+
+- For leads: at implementation gate 3 the gate program now prints the rows the lead itself must record (`LEAD-ROWS:` from `gate-run.sh arms`, repeated in the plan's `lead-rows:` line and as the last line `gate-transition.sh` prints, with the record command to run for each). The lead no longer learns its rows from close refusing them one at a time.
+- A gate-3 close whose only problem is the adjudicator's FAIL verdict now closes that gate, so a failed gate 3 no longer leaves its open marker behind for the next story's gate 3 to trip over. Any other refusal keeps the gate open as before.
+- A gate of a different kind cannot be opened over a live one: bug-investigation's gate no longer opens over a live implementation gate 3, or the reverse; the refusal names the open gate and how to close or abandon it. Re-arming the same gate works as before.
+- A close run against a gate that is not the open one now refuses before it writes anything (no snapshot, gate log, metric or ledger line).
+- For local-model leads: a new hook denies a `ListAgents` call made straight after another `ListAgents` call with nothing in between, and tells the lead to end its turn and wait for the notification. It never denies when it cannot tell.
+- Not built, with the measured reason in the entry: starting gates from the dev's final handoff check, and running several gate 3s at once. A held story's `UNBLOCKED` line was found to print as intended; nothing changed there.
+- BL-1186 stays open: its close is the outcome reading on the reference consumer's next complete sprint, and the consumer's own extension checks as script rows are owed through the operator.
+
+### The late steps carry more by script: an integration check that cannot pass on a suite it never saw pass, held stories outside the gates' checks, a retro commit that runs the rule-file audit, runnable deferral falsifiers, and a merge record checked against the real squash (BL-1189, PARTIAL)
+
+- For a lead closing implementation or opening sprint review: the story-integration check no longer reports a pass for a suite it cannot see pass. A suite command that is not the registry's runner reads SUITE-NOT-REGISTRY; a suite that exits 0 without printing any pass line reads SUITE-VACUOUS and names the kept log; pytest's `<n> passed` and ci-local's `RAN, CLEAN <check>` count as pass lines, and ci-local's `RAN, FLAGGED <check>` now counts as a failing line. The implementation and sprint-review steps say the suite is the registry runner.
+- For a lead at the sprint-review and retro gates: `validate-held-stories.sh --gate-population` says which held stories an operator ruling covers (HELD), which have none yet (HELD-UNRULED), and which hold lines are malformed. HELD stories are outside Check 1 and Check 4, so no waiver is filed or asked for them, and the gate text says how to file a ruling that lets a story leave the hold. `snapshot-update.sh --line-replace` now writes a `held:` line into Open Items with the bullet `--open-item` adds, and existing unbulleted hold lines are read as holds.
+- For a lead closing a retro: `retro-close.sh commit` runs the rule-file audit first and refuses (HARD_BLOCK) on a local or unknown tier-1 finding, naming it, instead of committing text the push will later refuse.
+- For a lead reconciling retro deferrals: a deferral entry may carry an optional `Falsifier:` line, one command; `retro-close.sh falsifiers <N>` runs each open entry's command through the read-only allowlist of `validate-artifact-derivations.sh` (new `--run-cmd`) and writes a falsifiers table to the sprint's retro artifacts, counting commands it would not run, malformed lines and unclassified results. A deferral with only a prose condition stays valid. Adopted by operator ruling.
+- For a lead running deploy-validate: the read-only work of §3b and §4b starts beside smoke, and its verdicts wait for green smoke; `deploy-validate-run.sh pre-roll <N>` writes a skeleton record line for every `pre-roll:`-marked deferred acceptance arm, which `discharge` refuses until it is filled in; `record-merge` refuses a merge record whose PR head does not reproduce the squash commit's tree, which catches a record naming a local tip the PR never squashed.
+- Cut: the sprint-review and deploy-validate pre-staging text and `deploy-validate-run.sh precheck`, unused in three sprints. The lead-commit guard of 0.1344.0 already carries item 15. Graph's own seams (the PR-approval ask, the retro start before production validation, its retro-branch checks and its sprint-review extension) are not changed here.
+- Existing installs: a consumer whose `--suite` command is not its `--registry` runner now reads SUITE-NOT-REGISTRY: pass the registry runner (e.g. `--suite 'scripts/ci-local.sh'`) as the suite. Deferral entries may carry an optional `Falsifier:` line; nothing existing changes. `deploy-validate-run.sh precheck` is removed; run `sprint-status.sh check-stories --require-done` directly. `record-merge` needs git 2.38 or later (`git merge-tree --write-tree`); an older git gets its own HARD_BLOCK.
+
 ## [0.1347.0] - 2026-12-12
 
 ### Every agent records what each advisor consult changed (BL-1265)

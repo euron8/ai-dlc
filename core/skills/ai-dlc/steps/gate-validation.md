@@ -176,10 +176,19 @@ sprint adversary cite (Check 1; `--gate 1` for a code-review file, `--gate 2` fo
 for a file cited for both). A `FAIL` line goes to Gate Failure now and is repaired before any shard runs, so
 the shards run once.
 
+**Held stories at a `sprint-review` or `retro` gate.** Before dispatching the adjudicator at a `sprint-review` or
+`retro` gate, the lead runs `scripts/ai-dlc/validate-held-stories.sh --gate-population` and, for every
+`HELD <key> (<e>.<i>)` line it prints, passes `--field held=<key>` to `render-brief.sh`, which writes a
+`held: <key>` line into the adjudicator brief. A story the brief names on a `held: <key>` line is outside the
+population of Check 1 and Check 4 at both gates, so no waiver is filed or asked for it. A `HELD-UNRULED` story
+stays in both populations. On exit 2 the brief carries no `held:` line and every story stays in. A held-exit
+ruling the operator gives is filed as an escalation entry whose heading names `S<N>`, this sprint, carrying an
+`Operator authorization:` line that names the story; `--gate-population` reads only such a line.
+
 **Implementation gate 3 runs the arms through `gate-transition.sh`.** Every implementation gate 3 is dispatched for exactly one story (its adjudicator brief carries a `story:` line). The lead runs
 `scripts/ai-dlc/gate-transition.sh <story> 3 -C <worktree> --base <sha> --sprint <N> --story-file <path> --transcript-dir <dir>` (`<N>` the snapshot `sprint_id`, `<path>` the story file's canonical path, `<dir>` the directory the lead's session `transcript_path` sits in, as Check 2a below passes it), which runs the script arms that no row of `gates/implementation-g3.arms` carries, then `gate-run.sh arms --gate implementation-g3` (every script row of that file, the nonce, `gate-checkpoint.sh open`, one ledger row per arm and the adjudicator worklist) in one call (see `implementation.md`, "One call per gate transition"); a refusal there is a **Gate Failure** and writes no plan. Implementation gates 1 and 2 run no gate validation: the lead records their plan's `gate-log:` lines and the verdict in the story's gate log (`implementation.md`).
 
-At implementation gate 3, do NOT mint a nonce and do NOT run `open`: `gate_nonce` is the plan's `nonce:` line, because `gate-transition.sh <story> 3 …` already minted it and ran `open`. `gate-run.sh arms` already recorded every script row and every judgment row (`PENDING`) at that nonce, so the `record` calls below are the lead's for the lead rows (13, H1) only, and Check 25 arrives in the plan as `steering-count:` for the lead to compare.
+At implementation gate 3, do NOT mint a nonce and do NOT run `open`: `gate_nonce` is the plan's `nonce:` line, because `gate-transition.sh <story> 3 …` already minted it and ran `open`. `gate-run.sh arms` already recorded every script row and every judgment row (`PENDING`) at that nonce, so the `record` calls below are the lead's for the rows the plan's `lead-rows:` line (beside `nonce:`) names only, and Check 25 arrives in the plan as `steering-count:` for the lead to compare.
 At every gate, then decide this dispatch's `gate_series_id` before the brief is written.
 
 **The series id is decided at dispatch, never from `close`.** Its form is exactly `<gate_type>-<slug>-s<N>-<TS>` for a gate dispatched for exactly one story and exactly `<gate_type>-s<N>-<TS>` for every other gate, with nothing between the fields: `<slug>` is `story` followed by lowercase `[a-z0-9]`, `<N>` is the `sprint_id` line of `_bmad-output/pipeline-snapshot.md` (not `sprint-status.sh sprint-id`) with no leading zero, and `<TS>` is the series-entry time as `YYYYMMDDTHHMMSSZ`, never later than the nonce of a pass that carries it. `scripts/ai-dlc/validate-gate-adjudication.sh` refuses any other form on a new pass. The field order is load-bearing because the dispatch guard's nonce regex is unanchored and cannot match a timestamp that directly follows `-s<N>-`, so the slug goes before the sprint field and never after it.
@@ -200,13 +209,13 @@ adjudicator `run_in_background`, join its verdict. While it runs, evaluate ONLY 
 `project` / `lead` checks below — the script checks are already done;
 inline-evaluating an `llm` check is a Rule 20 solo violation.
 
-**Record every verdict the moment it is reached.** At every gate, `gate-run.sh arms` (at implementation gate 3, called by `gate-transition.sh <story> 3`) has already recorded every script and judgment row; the lead records only the rows it owns, the `lead` rows of the gate's `.arms` file that `close` does not execute (13, H1, and every extension check without a `GATE_ARM` line), and every consumer-extension check without a `GATE_ARM` line. After each such check, run
+**Record every verdict the moment it is reached.** At every gate, `gate-run.sh arms` (at implementation gate 3, called by `gate-transition.sh <story> 3`) has already recorded every script and judgment row; the lead records only the rows it owns, the ones `gate-run.sh arms` prints on its `LEAD-ROWS:` line (the `lead` rows of the gate's `.arms` file that `close` does not execute, and every consumer-extension check without a `GATE_ARM` line), and `close` demands exactly those. After each such check, run
 `scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <check-id> <PASS|FAIL|SKIP|PENDING>`.
 A post-compaction resume reads this ledger to skip settled checks (Rule 21). Record a
 `FAIL` too. A `FAIL_WAIVED` check is checkpointed `PASS`: the checkpoint records gate progress,
 as `26 PASS` does, and the per-check `FAIL_WAIVED` lives in the verdict and in GATE_METRIC. On a re-dispatch at implementation gate 3, re-run `scripts/ai-dlc/gate-transition.sh <story> 3 <flags>` (the same call as above): it mints the fresh nonce, opens it, and writes the new g3 plan the dispatch guard checks. On a re-dispatch at any other gate, re-run `gate-run.sh arms`; the old ledger needs no clearing. At a planning, story, sprint-review, retro or bug-investigation gate, once the adjudicator's verdict is joined and the lead's rows are recorded, run (SKILL.md Rule 32 touchpoint G2 applies before it)
 `scripts/ai-dlc/gate-run.sh close --gate <gate-id> --nonce <gate_nonce> --sprint <N> --step <the same step file basename> --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`,
-which does Checks 26, 14, 12 and 15 and the checkpoint close in that order: the worklist ids must equal the escalated set `validate-gate-adjudication.sh --expected <gate_type>` derives, the verdict is adopted through Check 26 (fail-closed), the snapshot rows of Check 14 are written in one `snapshot-update.sh` call first (a refusal there changes nothing else), the Check 12 gate-log entry and the `GATE_METRIC v1` lines are appended once per nonce (a retry after a later refusal appends neither again), Check 15 runs `validate-artifact-budget.sh --check-evidence` on the candidate entry before it is appended, and `gate-checkpoint.sh close` runs last. A refusal prints a `REMEDY` line per cause and exits 1 with `OPEN` still set. At implementation gate 3, once the verdict is joined and 13 and H1 are recorded, run `scripts/ai-dlc/gate-run.sh close --gate implementation-g3 --nonce <gate_nonce> --sprint <N> --step implementation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`, which does the same (SKILL.md
+which does Checks 26, 14, 12 and 15 and the checkpoint close in that order: the worklist ids must equal the escalated set `validate-gate-adjudication.sh --expected <gate_type>` derives, the verdict is adopted through Check 26 (fail-closed), the snapshot rows of Check 14 are written in one `snapshot-update.sh` call first (a refusal there changes nothing else), the Check 12 gate-log entry and the `GATE_METRIC v1` lines are appended once per nonce (a retry after a later refusal appends neither again), Check 15 runs `validate-artifact-budget.sh --check-evidence` on the candidate entry before it is appended, and `gate-checkpoint.sh close` runs last. A refusal prints a `REMEDY` line per cause and exits 1 with `OPEN` still set, except a close refused only by Check 26 on the adjudicator's per-check `FAIL` verdict: it also closes that nonce, prints `gate-run: nonce <n> closed on a FAIL verdict`, and the re-dispatch below mints a fresh nonce. A close naming a nonce that is not the open one, and an `arms` while another gate id's nonce is open, exit 2 having written nothing. At implementation gate 3, once the verdict is joined and the plan's `lead-rows:` are recorded, run `scripts/ai-dlc/gate-run.sh close --gate implementation-g3 --nonce <gate_nonce> --sprint <N> --step implementation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`, which does the same (SKILL.md
 Rule 32 touchpoint G2 applies before it).
 Adopt the adjudicator's per-check verdicts through the terminal **Check 26** (fail-closed).
 A verdict is valid ONLY for the dispatch that produced it. A re-dispatch takes a fresh `gate_nonce` (at implementation gate 3, by re-running `gate-transition.sh <story> 3 <flags>`; at a planning, story, sprint-review, retro or bug-investigation gate, by re-running `gate-run.sh arms`) and re-derives every check from current state; it never cites or reconciles against a superseded verdict. At an implementation gate nothing is carried. The `gate_series_id` is exempt from that: the same-series rule above decides whether it carries forward. The nonce is that dispatch's identity, not a staleness comparator.
@@ -268,6 +277,11 @@ H1/H2 stay with the lead — a self-test is never escalated into the mechanism i
 - If any required validation was skipped, run it now before proceeding.
 - **Evidence:** Gate log must record which validations were run and their
   outcomes. "Completed" without evidence is not completed.
+
+**Held stories leave this check at the `sprint-review` and `retro` gates.** A story the adjudicator brief names on a
+`held: <key>` line, one per `HELD` line of `validate-held-stories.sh --gate-population`, is outside this check's
+population at both gates, so no waiver is filed or asked for it; a held story the mode prints without an operator
+ruling stays in.
 
 ### 1c. Research-invocation enforcement (research-requirements gate, and the requirements gate on the variants that replace it).
 <!-- CHECK_LOADED: 1c -->
@@ -632,6 +646,10 @@ a story inlines — to satisfy a tooling constraint.
   proceeding. This is not a warning — it is a hard gate blocker.
 - **Evidence:** Log the grep command and its output (or "0 matches") in
   the gate log entry.
+
+**Held stories leave this check at the `sprint-review` and `retro` gates.** A story the adjudicator brief names on a
+`held: <key>` line, one per `HELD` line of `validate-held-stories.sh --gate-population`, is outside this check's
+population at both gates, so no waiver is filed or asked for it; a `HELD-UNRULED` story stays in.
 
 ### 5. Story status consistency?
 <!-- CHECK_LOADED: 5 -->

@@ -1495,13 +1495,13 @@ if [ "$_recw" -eq 0 ] || [ "$_recr" -eq 0 ] || [ "$ST_CARRY" = absent ]; then
   pending "BL-993 receipt" "the sprint-merge record (deploy-validate.md's record block, retro.md's read of it)" "receipt-bl993.sh is not run" 1
 else
 bash "$RCPT993" "$RETRO" "$DVSTEP" > "$WORK/r993.out" 2>"$WORK/r993.err"; r993_rc=$?
-r993_pass="$(grep -cE '^CELL (record|carry|badrecord|multiline|statedir) PASS ' "$WORK/r993.out")" || r993_pass=0
+r993_pass="$(grep -cE '^CELL (record|stale|carry|badrecord|multiline|statedir) PASS ' "$WORK/r993.out")" || r993_pass=0
 if [ "$r993_rc" = 9 ]; then
   bad "FIXTURE BROKEN: receipt-bl993.sh refused to build its worlds: $(head -1 "$WORK/r993.err")"
-elif [ "$r993_rc" = 0 ] && [ "$r993_pass" = 5 ]; then
-  ok "BL-993 receipt: exit 0, all five cells PASS: $(grep '^CELL ' "$WORK/r993.out" | cut -d' ' -f2-3 | tr '\n' ' ')"
+elif [ "$r993_rc" = 0 ] && [ "$r993_pass" = 6 ]; then
+  ok "BL-993 receipt: exit 0, all six cells PASS: $(grep '^CELL ' "$WORK/r993.out" | cut -d' ' -f2-3 | tr '\n' ' ')"
 else
-  bad "BL-993 receipt: exit $r993_rc with $r993_pass of 5 CELL PASS lines: $(cat "$WORK/r993.out" "$WORK/r993.err" | head -c 600 | tr '\n' ' ')"
+  bad "BL-993 receipt: exit $r993_rc with $r993_pass of 6 CELL PASS lines: $(cat "$WORK/r993.out" "$WORK/r993.err" | head -c 600 | tr '\n' ' ')"
 fi
 fi
 
@@ -1543,7 +1543,7 @@ for _s in snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budge
 done
 if [ $((_pd + _rp)) -eq 0 ] || [ -z "$PARSER" ] || [ "$_sib_ok" = 0 ]; then
   pending "part 5" "the push decision (retro-close.sh rc_push_decide/REPUSH, the parser ai-dlc-prepush-refusal.sh, finish's siblings)" \
-    "the worlds blk ref memo green noline nofile noparser fin arc arcbad are not asserted" 9
+    "the worlds blk ref memo green noline nofile noparser fin arc arcbad fal falnone are not asserted" 11
 else
 echo "  resolved parser: $PARSER"
 P5="$WORK/p5"; mkdir -p "$P5"
@@ -1751,6 +1751,63 @@ else
   bad "part 5 (h) unmatched id: rc $_rh (want 2), cli twin $_th: $(head -c 600 "$P5/arcbad.out" | tr '\n' ' ')"
 fi
 fi
+
+# (i) falsifiers: each OPEN deferral's Falsifier line runs through validate-artifact-derivations.sh --run-cmd, a
+# closed or refused one never runs, and a malformed line exits 1; a Falsifier under the first inline occurrence of
+# an id RESOLVED later is that occurrence's, closed. (j) a backlog with no Falsifier line, only prose naming the
+# label without its colon, runs nothing and still counts what it examined. Both ask rc_main in process; their exits
+# (1, 0) are distinct exits the cli cells already compare, so neither carries a cli twin.
+_fesc="$(dirname "$RETRO")/../escalations.md"
+_fsib=1
+for _s in validate-artifact-derivations.sh:--run-cmd validate-escalation-status-vocabulary.sh:--open-entries label-source-check.sh:--entries; do
+  [ -f "$TOOLS/${_s%%:*}" ] && grep -q -e "${_s#*:}" "$TOOLS/${_s%%:*}" || _fsib=0
+done
+if ! grep -q 'cmd_falsifiers' "$RETRO_CLOSE" || [ "$_fsib" = 0 ] || [ ! -f "$_fesc" ]; then
+  pending "part 5 falsifiers" "retro-close.sh falsifiers and its siblings (cmd_falsifiers, validate-artifact-derivations.sh --run-cmd, validate-escalation-status-vocabulary.sh --open-entries, label-source-check.sh --entries)" \
+    "the worlds fal and falnone are not asserted" 2
+else
+cp "$TOOLS/validate-artifact-derivations.sh" "$TOOLS/validate-escalation-status-vocabulary.sh" "$TOOLS/label-source-check.sh" "$T5/" \
+  && mkdir -p "$T5/../skills/ai-dlc" && cp "$_fesc" "$T5/../skills/ai-dlc/escalations.md" \
+  || { echo "FIXTURE ERROR: part 5 could not copy the falsifier siblings" >&2; exit 2; }
+mk5 fal "none 1"; mk5 falnone "none 1"
+_fw="$P5/fal/clone"; mkdir -p "$_fw/_bmad-output/planning-artifacts" "$_fw/docs/escalations"
+printf 'aa\nbb\n' > "$_fw/seed.txt"
+printf '#!/usr/bin/env bash\ntouch "%s/STUB-RAN"\n' "$P5" > "$FARM5/fxstub"; chmod +x "$FARM5/fxstub"
+( PATH="$FARM5" fxstub ); _fctl=n; [ -e "$P5/STUB-RAN" ] && _fctl=y; rm -f "$P5/STUB-RAN"
+printf '%s\n' '# Carry-Over Backlog' '' '## CO-F1 open, punctuated' '**Status:** OPEN.' 'Falsifier: `grep -c zz seed.txt`' '' \
+  '## CO-F2 closed' '**Status:** CLOSED - delivered' 'Falsifier: `grep -c bb seed.txt`' '' \
+  '## CO-F3 two fields' '**Status:** OPEN' 'Falsifier: `grep -c aa seed.txt`' '- **Falsifier:** `grep -c bb seed.txt`' '' \
+  '## CO-F4 inline status' '**Filed:** s1 **Status:** IN SPRINT' '### notes, a non-id subheading' '**Falsifier**: `grep -c aa seed.txt`' '' \
+  '## CO-F5 out of set' '**Status:** WEIRD' 'Falsifier: `grep -c aa seed.txt`' '' \
+  '## CO-F6 refused' '**Status:** DEFERRED' 'Falsifier: `fxstub now`' '' \
+  '## CO-F7 field first' 'Falsifier: `grep -c aa seed.txt`' '**Status:** OPEN' > "$_fw/_bmad-output/planning-artifacts/carry-over-backlog.md"
+printf '%s\n' '# Pending' '' '## 2026-12-01 decided autonomously' '**Status:** DECIDED_AUTONOMOUSLY' '### Detail' 'Falsifier: `grep -c aa seed.txt`' '' \
+  '## 2026-12-02 resolved later' '**Status:** HARD_BLOCK' 'Falsifier: `grep -c bb seed.txt`' '**Status:** RESOLVED - fixed' '' \
+  '## 2026-12-03 inline ids' '**Status:** HARD_BLOCK' '' '**[X1]** Status: HARD_BLOCK - open' 'Falsifier: `grep -c aa seed.txt`' '' \
+  '**[X1]** Status: RESOLVED - fixed' > "$_fw/docs/escalations/pending.md"
+run5 fal falsifiers 9; _ri=$?
+_ff="$_fw/_bmad-output/retro-artifacts/s9/falsifiers.md"
+_fl="$(grep -E '^(FALSIFIER|NOT-RUN|MALFORMED|UNCLASSIFIED|SKIPPED-CLOSED|RESULT) ' "$P5/fal.out" | sed -e 's/ _bmad-output\/planning-artifacts\/carry-over-backlog.md:/ B:/' -e 's/ docs\/escalations\/pending.md:/ P:/' | cut -d' ' -f1-4 | tr '\n' '|')"
+_FL="FALSIFIER CO-F1 B:5 exit|SKIPPED-CLOSED CO-F2 B:9 (status|MALFORMED B:14 CO-F3: a|FALSIFIER CO-F4 B:19 exit|UNCLASSIFIED B:23 CO-F5: status|NOT-RUN CO-F6 B:27 (allowlist:|MALFORMED B:30 CO-F7: the|FALSIFIER 2026-12-01 decided autonomously|SKIPPED-CLOSED 2026-12-02 resolved later|SKIPPED-CLOSED **[X1]** P:17 (status|RESULT ran=3 not_run=1 malformed=2|"
+_fo="$(awk '/^## FALSIFIER CO-F1 /{f=1} f && /^````text$/{g=1; next} g{print; exit}' "$_ff" 2>/dev/null)"
+if [ "$_ri" = 1 ] && [ "$_fl" = "$_FL" ] && grep -q '^FALSIFIER CO-F1 .* exit 1$' "$P5/fal.out" && [ "$_fo" = 0 ] \
+   && grep -q '^RESULT ran=3 not_run=1 malformed=2 unclassified=1 closed=3 examined=12$' "$P5/fal.out" \
+   && [ ! -e "$P5/STUB-RAN" ] && [ "$_fctl" = y ]; then
+  ok "part 5 (i): falsifiers runs the OPEN. (punctuated), IN SPRINT and pending DECIDED_AUTONOMOUSLY entries' Falsifier lines through --run-cmd, records grep's exit 1 and its literal 0 as data, skips the CLOSED entry, the pending entry RESOLVED later and the Falsifier under an inline id's first occurrence RESOLVED later (not the open dated entry holding it), never executes a command the allowlist refuses (its stub, which writes when run directly, wrote nothing), names the out-of-set status UNCLASSIFIED, and exits 1 on a second field and a field above the Status line"
+else
+  bad "part 5 (i) falsifiers: rc $_ri (want 1), lines [$_fl] want [$_FL], CO-F1 output [$_fo] (want 0), stub control $_fctl, stub ran $([ -e "$P5/STUB-RAN" ] && echo y || echo n): $(head -c 900 "$P5/fal.out" | tr '\n' ' ')"
+fi
+_fn="$P5/falnone/clone"; mkdir -p "$_fn/_bmad-output/planning-artifacts"
+printf '%s\n' '# Carry-Over Backlog' '' '## CO-N1 open' '**Status:** OPEN' 'Falsifiers for this item were discussed.' '' '## CO-N2 closed' '**Status:** CLOSED' > "$_fn/_bmad-output/planning-artifacts/carry-over-backlog.md"
+run5 falnone falsifiers 9; _rj=$?
+if [ "$_rj" = 0 ] && grep -q '^RESULT ran=0 not_run=0 malformed=0 unclassified=0 closed=0 examined=2$' "$P5/falnone.out" \
+   && grep -q '^FALSIFIERS: docs/escalations/pending.md is absent; reading ' "$P5/falnone.out" \
+   && [ -f "$_fn/_bmad-output/retro-artifacts/s9/falsifiers.md" ]; then
+  ok "part 5 (j): with no Falsifier line falsifiers runs nothing, exits 0 (prose naming the label without its colon is no MALFORMED line), counts the 2 entries it examined, names the absent pending.md and writes its record"
+else
+  bad "part 5 (j) falsifiers with no field: rc $_rj (want 0): $(head -c 600 "$P5/falnone.out" | tr '\n' ' ')"
+fi
+fi
 fi
 
 echo
@@ -1760,4 +1817,4 @@ echo
 if [ "$PENDN" -gt 0 ]; then
   echo "retro-branch-behind-main: $PENDN PENDING row(s) skipping $SKIPPED -- their subjects have not arrived in this retro.md"
 fi
-report_end retro-branch-behind-main "$((29 - SKIPPED + PENDBAD))"
+report_end retro-branch-behind-main "$((31 - SKIPPED + PENDBAD))"

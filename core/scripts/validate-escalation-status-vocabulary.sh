@@ -54,6 +54,12 @@
 #           body over budget gets its own `TRUNCATED read lines X-Y` line.
 #           The vocabulary FAIL is unchanged. gate-validation.md Check 2 reads this instead
 #           of Reading pending.md whole.
+#   --open-entries  in place of --open's report, one line per entry, open or not:
+#           `ENTRY<TAB><first>-<last><TAB><status>|-<TAB>open|closed|unclassified<TAB><header>`, the
+#           entries and winning statuses --open reads, except that an inline `**[ID]** Status:` entry gets one
+#           line per OCCURRENCE (that line to its own end), each carrying the ID's winning status; closed = in the `**Terminal statuses**` set,
+#           unclassified = no Status or a token outside the vocabulary. The vocabulary FAIL and the exit
+#           are unchanged. retro-close.sh falsifiers reads it.
 #
 # CORE AMBIGUITY (`.claude/rules/upstream-routing.md`). Line-local and status-agnostic: a line on which
 #   `Core ambiguity:` (any case; plain, `**Core ambiguity:**` or `**Core ambiguity**:`) OPENS the line (after
@@ -87,11 +93,12 @@
 esv_main() {
 set -u
 
-ESV_OPEN=0
-if [ "${1:-}" = "--open" ]; then ESV_OPEN=1; shift; fi
+ESV_OPEN=0; ESV_ENTRIES=0
+if [ "${1:-}" = "--open" ]; then ESV_OPEN=1; shift
+elif [ "${1:-}" = "--open-entries" ]; then ESV_OPEN=1; ESV_ENTRIES=1; shift; fi
 ESCALATIONS="${1:-}"
 if [ -z "$ESCALATIONS" ]; then
-  echo "FAIL: usage: validate-escalation-status-vocabulary.sh [--open] <pending.md> [escalations.md]" >&2
+  echo "FAIL: usage: validate-escalation-status-vocabulary.sh [--open|--open-entries] <pending.md> [escalations.md]" >&2
   exit 2
 fi
 
@@ -282,7 +289,7 @@ RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
   }
   # INLINE ENTRY: see the INLINE paragraph above. Its span closes at a blank line, a `#{2,3} ` header or the
   # next inline line; no `next`, so the `## ` span and its status are read exactly as before.
-  icur != "" && (/^[[:space:]]*$/ || /^#{2,3} / || /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/) { iend[icur] = NR - 1; icur = "" }
+  icur != "" && (/^[[:space:]]*$/ || /^#{2,3} / || /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/) { iend[icur] = NR - 1; oend[ocur] = NR - 1; icur = "" }
   /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/ {
     iid = $0; sub(/^\*\*\[/, "", iid); sub(/\]\*\*.*$/, "", iid)
     s = $0; sub(/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:[[:space:]]*/, "", s)
@@ -291,6 +298,7 @@ RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
     printf "R\t%s:%d **[%s]**\t%s\t%d\n", ENVIRON["ESV_FILE"], NR, iid, itok, NR
     if (!(iid in istat)) iord[++ni] = iid
     istat[iid] = itok; istart[iid] = NR; iend[iid] = NR; icur = iid
+    no++; ostart[no] = NR; oend[no] = NR; oid[no] = iid; ocur = no
   }
   /^#{2,3} / {
     flush(); header = $0; status = ""; sline = 0; canon = 0
@@ -339,10 +347,12 @@ RECORDS="$(ESV_FILE="$ESCALATIONS" awk '
   }
   END {
     flush(); endentry(NR)
-    if (icur != "") iend[icur] = NR
-    if (open) for (i = 1; i <= ni; i++) printf "E\t%d\t%d\t%s\t**[%s]**\n", istart[iord[i]], iend[iord[i]], istat[iord[i]], iord[i]
+    if (icur != "") { iend[icur] = NR; oend[ocur] = NR }
+    # --open-entries: one record per inline OCCURRENCE (its own span), carrying the winning status of its ID.
+    if (open && entries) for (i = 1; i <= no; i++) printf "E\t%d\t%d\t%s\t**[%s]**\n", ostart[i], oend[i], istat[oid[i]], oid[i]
+    else if (open) for (i = 1; i <= ni; i++) printf "E\t%d\t%d\t%s\t**[%s]**\n", istart[iord[i]], iend[iord[i]], istat[iord[i]], iord[i]
   }
-' open="$ESV_OPEN" "$ESCALATIONS")"
+' open="$ESV_OPEN" entries="$ESV_ENTRIES" "$ESCALATIONS")"
 
 if [ -z "$RECORDS" ]; then
   echo "OK: n=[] no **Status:** entries found in $ESCALATIONS."
@@ -437,6 +447,18 @@ fi
 if [ "$ESV_OPEN" -eq 1 ]; then
   TERMINAL="$(awk '/^\*\*Terminal statuses\*\*/ { s = $0; sub(/^[^:]*:[[:space:]]*/, "", s); gsub(/`/, "", s)
     k = split(s, p, /[|]/); for (i = 1; i <= k; i++) { t = p[i]; gsub(/[^A-Z_]/, "", t); if (t != "") print t } }' "$SPEC")"
+fi
+if [ "$ESV_ENTRIES" -eq 1 ]; then
+  while IFS="$(printf '\t')" read -r kind a b c d; do
+    [ "$kind" = "E" ] || continue
+    if [ "$c" = "-" ] || ! grep -qx "$c" <<<"$VOCAB"; then cls=unclassified
+    elif grep -qx "$c" <<<"$TERMINAL"; then cls=closed
+    else cls=open; fi
+    printf 'ENTRY\t%s-%s\t%s\t%s\t%s\n' "$a" "$b" "$c" "$cls" "$d"
+  done <<EOF
+$RECORDS
+EOF
+elif [ "$ESV_OPEN" -eq 1 ]; then
   # ACTED_ON: the statuses whose entry BODIES gate-validation.md Check 2 branches on -- HARD_BLOCK (the blocking
   # clause) and DEFERRAL_REQUEST (the reopen-signal and deferred-item branches). escalations.md does not mark the
   # set, so it is stated here once; DECIDED_AUTONOMOUSLY and OPERATOR_DECISION are informational there and

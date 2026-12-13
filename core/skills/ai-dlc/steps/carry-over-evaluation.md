@@ -351,6 +351,9 @@ The stories-test-strategy step will:
 Every new item filed MUST include `**Status:** OPEN` at minimum.
 Item IDs MUST use `CO-S<sprint>-<descriptor>` format.
 
+A deferred item MAY carry one optional `Falsifier:` line after its Status line,
+spelled as `retro.md` 4a "Falsifier line (optional)" states.
+
 Run auto-handoff evaluation at `Seam B` with the label `carry-over-evaluation end-of-step pre-gate`
 (see `_gate-procedures.md` "Auto-handoff evaluation"). If evaluation returns CONTINUE, run
 gate validation [planning] (`gate-validation.md`), then:

@@ -12,6 +12,9 @@
 #   record     the deploy-validate block, run on the re-pointed sprint branch with PR #7, its head P
 #              and squash M. PASS when it prints `RECORD: PR #7 ...committed at <path>` and the
 #              sprint tip holds exactly `7 P M` at that path.
+#   stale      the same world's sprint branch gains a newer tip P2 after the squash M landed P, and the
+#              block runs first with P2 as <pr-head>. PASS when it prints `RECORD: HARD_BLOCK content`
+#              naming the merge-tree tree of M^1 and P2 and M's tree, and commits no record.
 #   carry      retro Step 1 on that branch after three more commits. PASS on exactly
 #              `CARRY: 4 commit(s) past PR head P (merged PR #7, from the sprint-merge record) ...`
 #              (the record commit and the three) with the gh log empty.
@@ -83,6 +86,7 @@ DVRUN="$(dirname "$RETRO_OPEN")/deploy-validate-run.sh"
 # world <name> <block|bad> -> builds $W/<name>-c (the retro clone) and sets P, M, ROUT. A non-empty
 # SD is the AI_DLC_STATE_DIR the record block and Step 1 run under; empty runs both on the default.
 SD=""
+STALE=""
 world() {
   local n="$1" mode="$2" s="$W/$1-src" r="$W/$1-remote.git" dc="$W/$1-d"
   mkdir -p "$s/gl" || die "$n: mkdir"
@@ -93,11 +97,22 @@ world() {
   P="$(git -C "$s" rev-parse HEAD)"
   git -C "$s" checkout -q main && git -C "$s" merge -q --squash "$SB" >/dev/null 2>&1 && cm "$s" "squash" || die "$n: squash"
   M="$(git -C "$s" rev-parse HEAD)"
+  P2=""
+  if [ -n "$STALE" ]; then
+    git -C "$s" checkout -q "$SB" && printf 'REVISION 1\nREVISION 2\nREVISION 3\n' > "$s/gl/log.md" \
+      && cm "$s" "newer local tip" && P2="$(git -C "$s" rev-parse HEAD)" && git -C "$s" checkout -q main || die "$n: stale tip"
+  fi
   git clone -q --bare "$s" "$r" 2>/dev/null || die "$n: bare clone"
   git -C "$r" update-ref refs/keep/p "$P" || die "$n: keep ref"
   git clone -q "file://$r" "$dc" 2>/dev/null && cfg "$dc" || die "$n: deploy clone"
   git -C "$dc" checkout -q -b "$SB" "origin/$SB" && git -C "$dc" reset -q --hard "$M" || die "$n: re-point"
-  ROUT=""
+  ROUT=""; SOUT=""; SREC=""
+  if [ -n "$P2" ]; then
+    sed -e 's@<N>@900@g' -e 's@<pr-number>@7@g' -e "s@<pr-head>@$P2@g" -e "s@<squash>@$M@g" \
+      "$W/record.tmpl" > "$W/$n-stale.sh" || die "$n: stale block"
+    SOUT="$( cd "$dc" && env AI_DLC_PROJECT_ROOT="$dc" bash "$W/$n-stale.sh" 2>&1 )"
+    SREC="$(git -C "$dc" show "HEAD:$REC" 2>/dev/null)"
+  fi
   case "$mode" in
     block|multi)
       sed -e 's@<N>@900@g' -e 's@<pr-number>@7@g' -e "s@<pr-head>@$P@g" -e "s@<squash>@$M@g" \
@@ -129,8 +144,18 @@ ghcalls() { if [ -s "$W/gh/calls" ]; then echo asked; else echo silent; fi; }
 if [ ! -s "$W/record.tmpl" ]; then
   echo "CELL record FAIL $DV has no '# deploy-validate Step 2: record the sprint-PR merge' block"; fail=1
   echo "CELL carry FAIL no record block to write the record retro Step 1 reads"; fail=1
+  echo "CELL stale FAIL no record block to refuse a PR head the squash did not land"; fail=1
 else
-  world rec block
+  STALE=1; world rec block; STALE=""
+  mt="$(git -C "$W/rec-d" merge-tree --write-tree "$M^1" "$P2" 2>/dev/null | sed -n 1p)"
+  st="$(git -C "$W/rec-d" rev-parse "$M^{tree}")"
+  if [ -n "$P2" ] && [ "$mt" != "$st" ] \
+      && grep -qxF "RECORD: HARD_BLOCK content — merging PR head $P2 into $M^1 gives tree $mt (merge-tree exit 0), the squash $M has tree $st: the squash did not land this head" <<<"$SOUT" \
+      && [ -z "$SREC" ]; then
+    echo "CELL stale PASS a PR head newer than the content the squash landed is refused naming both trees, and no record is committed"
+  else
+    echo "CELL stale FAIL block printed [$(grep -m1 '^RECORD: ' <<<"$SOUT" || echo 'no RECORD line')], tip holds [${SREC:-nothing}], trees ${mt:-none} vs ${st:-none}"; fail=1
+  fi
   have="$(git -C "$W/rec-c" show "origin/$SB:$REC" 2>/dev/null)"
   if grep -qxF "RECORD: PR #7 head $P squash $M committed at $REC" <<<"$ROUT" && [ "$have" = "7 $P $M" ]; then
     echo "CELL record PASS the deploy-validate block committed '7 <head> <squash>' at $REC on the sprint branch"

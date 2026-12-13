@@ -7,9 +7,8 @@
 # usage: deploy-validate-run.sh <subcommand> [args]
 #   enter                       the step-entry boundary write: current_step_file deploy-validate.md
 #   record-merge <N> <pr-number> <pr-head> <squash>
-#                               step 2: commit the sprint-PR merge record (HARD_BLOCK lines exit 1)
-#   precheck <N>              step 1 (sprint-status check-stories --require-done) and step 1b (pre-staging
-#                               audit: carry-over artifacts of s<N> committed before the tip commit)
+#                               step 2: commit the sprint-PR merge record (HARD_BLOCK lines exit 1); refused
+#                               unless `git merge-tree --write-tree <squash>^1 <pr-head>` writes <squash>'s tree
 #   freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>
 #                               step 2b: PASS only when the digests are equal and the rollout is after the merge
 #   smoke <N> <first.xml> [<retry.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]
@@ -27,7 +26,13 @@
 #                               unknown verdict, a GREEN `old -> new` quoting no FAIL literal, a WAIVED-BY-RULING id with
 #                               no escalation entry whose Operator authorization names the AC; --checkpoint also FAILs a
 #                               `delivered` Locked-Requirement Coverage clause citing a WAIVED-BY-RULING row, and a
-#                               governing NOT-YET-DUE row whose key records no item-2 CO-S<N>- id
+#                               governing NOT-YET-DUE row whose key records no item-2 CO-S<N>- id; both modes also FAIL
+#                               a `pre_roll:` line still carrying <<PRE-ROLL READ>>
+#   pre-roll <N>                step 2: one skeleton `pre_roll:` line per `pre-roll:` arm (never `pre-roll: none`) in
+#                               the `## Deferred ACs` section of each story-*.md in sprint <N>'s stories_dir
+#                               (schemas/sprint-status.json),
+#                               every field and the line's end the placeholder <<PRE-ROLL READ>>; an unmarked arm is
+#                               not printed
 #   cluster <N>                 step 5: the fix-forward enumeration after the sprint-PR squash, by subject, and its count
 #   escalations                 step 5: counts of docs/escalations/pending.md entries by status token
 #   coverage <N>                step 5: Locked-Requirement Coverage skeleton, one line per LOCKED_REQUIREMENTS bullet
@@ -77,7 +82,6 @@ dvr_init() {
   cd "$AI_DLC_ROOT" || exit 2
   STATE="${AI_DLC_STATE_DIR:-_bmad-output}"
   SNAP="$SELF_DIR/snapshot-update.sh"
-  SSTATUS="$SELF_DIR/sprint-status.sh"
 }
 
 die() { echo "deploy-validate-run: $*" >&2; exit 2; }
@@ -130,7 +134,19 @@ cmd_record_merge() {
     echo "RECORD: HARD_BLOCK squash — $r_m is not on origin/main"; exit 1
   elif ! git cat-file -e "${r_h}^{commit}" 2>/dev/null; then
     echo "RECORD: HARD_BLOCK head — PR head $r_h is not a local commit"; exit 1
-  elif [ "$(git show "HEAD:$rec" 2>/dev/null)" = "$row" ]; then
+  fi
+  # The squash landed the PR head's content: merging the head into the squash's parent writes the squash's own tree.
+  # The tree id is stdout line 1 only; stderr never joins it (read again, alone, only for the refusal text).
+  local mt mrc st me
+  mt="$(git merge-tree --write-tree "${r_m}^1" "$r_h" 2>/dev/null)"; mrc=$?
+  mt="$(sed -n 1p <<<"$mt")"; st="$(git rev-parse -q --verify "${r_m}^{tree}" 2>/dev/null)"
+  if [ "$mrc" != 0 ] && [ "$mrc" != 1 ]; then
+    me="$(git merge-tree --write-tree "${r_m}^1" "$r_h" 2>&1 >/dev/null | sed -n 1p)"
+    echo "RECORD: HARD_BLOCK content — git merge-tree --write-tree ${r_m}^1 $r_h exited $mrc (${me:-no output}); it needs git 2.38 or later, and this record is not checked"; exit 1
+  elif [ "$mrc" != 0 ] || [ -z "$st" ] || [ "$mt" != "$st" ]; then
+    echo "RECORD: HARD_BLOCK content — merging PR head $r_h into ${r_m}^1 gives tree ${mt:-none} (merge-tree exit $mrc), the squash $r_m has tree ${st:-none}: the squash did not land this head"; exit 1
+  fi
+  if [ "$(git show "HEAD:$rec" 2>/dev/null)" = "$row" ]; then
     echo "RECORD: PR #$r_n head $r_h squash $r_m already committed at $rec"
   elif mkdir -p "$(dirname "$rec")" && printf '%s\n' "$row" > "$rec" && git add -f -- "$rec" \
       && git commit -q -m "deploy-validate: sprint-merge record, PR #$r_n squash $r_m" -- "$rec"; then
@@ -149,30 +165,6 @@ cmd_route() {
     *) die "route takes retro or next" ;;
   esac
   snap_set last_completed_step_file deploy-validate.md
-}
-
-cmd_precheck() {
-  num "${1:-}"; local n="$1" rc=0 base total touch tip_only
-  if [ -f "$SSTATUS" ]; then
-    bash "$SSTATUS" check-stories --require-done; rc=$?
-    echo "CHECK-STORIES: exit $rc"
-  else
-    die "sprint-status.sh is not beside this script"
-  fi
-  base="$(git merge-base HEAD origin/main 2>/dev/null)" || base=""
-  [ -n "$base" ] || { echo "PRESTAGING: NOT_EVALUATED no merge-base with origin/main"; [ "$rc" = 0 ] || exit 1; return 0; }
-  total="$(git rev-list --count "$base..HEAD")"
-  touch="$(git rev-list --count "$base..HEAD" -- "$STATE/implementation-artifacts/s$n")"
-  tip_only=0
-  if [ "$touch" = 1 ] && [ "$total" -gt 1 ] \
-     && [ -n "$(git diff-tree --no-commit-id --name-only -r HEAD -- "$STATE/implementation-artifacts/s$n")" ]; then tip_only=1; fi
-  if [ "$touch" -ge 1 ] && [ "$tip_only" = 0 ]; then
-    echo "PASS prestaging: $touch of $total sprint commits touch $STATE/implementation-artifacts/s$n"
-  else
-    echo "FAIL prestaging: $touch of $total sprint commits touch $STATE/implementation-artifacts/s$n (none, or only the tip commit)"
-    rc=1
-  fi
-  [ "$rc" = 0 ] || exit 1
 }
 
 cmd_freshness() {
@@ -306,6 +298,47 @@ merge_squash() {
   printf '%s\n' "$3"
 }
 
+# cmd_pre_roll <N>: the §2 skeleton. An arm is one `pre-roll:` token inside a `- **<id>` entry (or its continuation lines)
+# of a story's `## Deferred ACs` section, the mark qa.md's "Deferred-AC live clauses" writes; `pre-roll: none`, with or
+# without a backtick before `none`, is no arm, and neither is a mention right after `no` ("no `pre-roll:` clause").
+# The stories directory is `stories_dir` of schemas/sprint-status.json with its sprint placeholder substituted, the schema
+# read script-relative first and then in the consumer and distribution layouts (validate-mandatory-rules.sh's order).
+cmd_pre_roll() {
+  num "${1:-}"; local sch="" t="" slot="" d f nf=0
+  for f in "$SELF_DIR/../schemas/sprint-status.json" ".claude/schemas/sprint-status.json" "core/schemas/sprint-status.json"; do
+    [ -f "$f" ] && { sch="$f"; break; }
+  done
+  [ -n "$sch" ] || die "no schemas/sprint-status.json beside this script or under .claude/schemas or core/schemas"
+  t="$(sed -n 's/.*"stories_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$sch" | head -1)"
+  slot="$(sed -n 's/.*"stories_dir_sprint_placeholder"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$sch" | head -1)"
+  [ -n "$t" ] && [ -n "$slot" ] || die "$sch declares no stories_dir and stories_dir_sprint_placeholder"
+  d="${t//"$slot"/$1}"
+  [ -d "$d" ] || die "$d is not a directory"
+  set --
+  for f in "$d"/story-*.md; do [ -f "$f" ] && { set -- "$@" "$f"; nf=$((nf + 1)); }; done
+  [ "$nf" -gt 0 ] || die "no story-*.md under $d (examined 0)"
+  awk -v nf="$nf" '
+    { sub(/\r$/, "") }
+    FNR == 1 { insec = 0; id = "" ; st = FILENAME; sub(/^.*\//, "", st); sub(/\.md$/, "", st) }
+    /^## / { insec = ($0 ~ /^## Deferred ACs[ \t]*$/); id = ""; next }
+    !insec { next }
+    /^- \*\*/ { id = substr($0, 5); sub(/[ (.,*].*$/, "", id) }
+    /^[^ \t]/ && !/^- \*\*/ { id = "" }
+    id == "" { next }
+    {
+      s = $0
+      while ((p = index(s, "pre-roll:")) > 0) {
+        pre = substr(s, 1, p - 1); s = substr(s, p + 9); t = s; sub(/^[ \t`]*/, "", t)
+        if (t ~ /^none([^A-Za-z0-9_-]|$)/) continue
+        if (pre ~ /(^|[^A-Za-z])[Nn]o[ \t]+`?$/) continue
+        n++
+        printf "pre_roll: %s %s unit=<<PRE-ROLL READ>> at=<<PRE-ROLL READ>> epoch=<<PRE-ROLL READ>> <<PRE-ROLL READ>> -> <<PRE-ROLL READ>>\n", st, id
+      }
+    }
+    END { printf "PRE-ROLL: %d marked arm(s) in %d story file(s); an unmarked arm whose result needs a read before the roll is not listed\n", n, nf }
+  ' "$@"
+}
+
 cmd_cluster() {
   num "${1:-}"; local sq cnt
   sq="$(merge_squash "$1")" || exit 2
@@ -368,6 +401,7 @@ dvr_discharge_parse() {
     }
     { sub(/\r$/, "") }
     part == "log" {
+      if ($0 ~ /^[ \t]*(-[ \t]+)?pre_roll: / && index($0, "<<PRE-ROLL READ>>")) ph[++nph] = FNR
       if ($0 ~ /^discharge: [^ \t]+ [^ \t]+[ \t]/) {
         line = $0; sub(/[ \t]+$/, "", line)
         nw = split(line, w, /[ \t]+/)
@@ -443,7 +477,9 @@ dvr_discharge_parse() {
         printf "- Deferred-AC discharge: rows=%d distinct=%d; GREEN %d / FAIL %d / NOT-YET-DUE %d / WAIVED-BY-RULING %d\n", rows, distinct, tg, tf, tn, tw
         exit 0
       }
-      if (rows == 0) { printf "SKIP discharge: 0 rows in grammar, %d unparsed\n", nu; exit 0 }
+      # A skeleton pre_roll: line is refused before the 0-row SKIP: skeletons exist exactly while no row does.
+      for (i = 1; i <= nph; i++) { printf "FAIL discharge pre-roll-skeleton - - line=%d: a pre_roll: line still carries <<PRE-ROLL READ>>; the ops read fills every field before the roll\n", ph[i]; bad++ }
+      if (rows == 0) { if (bad) exit 1; printf "SKIP discharge: 0 rows in grammar, %d unparsed\n", nu; exit 0 }
       printf "rows=%d distinct=%d\n", rows, distinct
       for (i = 1; i <= nk; i++) { r = last[order[i]]; printf "KEY %s %s %s line=%d\n", rs[r], ra[r], rv[r], r }
       printf "GREEN=%d FAIL=%d NOT-YET-DUE=%d WAIVED-BY-RULING=%d\n", tg, tf, tn, tw; printf "%s", cpout
@@ -523,7 +559,6 @@ dvr_main() {
     enter) cmd_enter ;;
     record-merge) cmd_record_merge "$@" ;;
     route) cmd_route "$@" ;;
-    precheck) cmd_precheck "$@" ;;
     freshness) cmd_freshness "$@" ;;
     smoke) cmd_smoke "$@" ;;
     quiet) cmd_quiet "$@" ;;
@@ -533,6 +568,7 @@ dvr_main() {
     coverage) cmd_coverage "$@" ;;
     pvc) cmd_pvc "$@" ;;
     discharge) cmd_discharge "$@" ;;
+    pre-roll) cmd_pre_roll "$@" ;;
     *) awk 'NR == 1 { next } !/^#/ { exit } { print }' "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" >&2; exit 2 ;;
   esac
 }

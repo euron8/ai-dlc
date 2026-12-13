@@ -6,6 +6,7 @@
 #   archive-backlog <ids-file>       4a: move the listed carry-over entries to the archive, byte-verified
 #   archive-escalations <ids-file>   4a: move the listed escalation entries to the archive, byte-verified
 #   sprint-close <N> <evidence>      4a: close the sprint-status envelope (sprint-status.sh close)
+#   falsifiers <N>                   4a: run each open deferral's Falsifier line; see cmd_falsifiers
 #   anchor <N>                       5b: re-seed the audit-anchors header, append the PENDING entry, prune to 3
 #   commit <N>                       6a: one commit of every tracked change, every DURABLE pipeline path and the
 #                                    retro, review and escalation documents
@@ -43,6 +44,8 @@
 #       sibling program failed, or the pause flag could not be touched; 64 bad usage.
 #       The push decision: 4 repush (blocked: push once more, then run blocked again; finish: re-run finish once);
 #       5 paused-refused (finish only; blocked exits 0 there); 6 paused-no-verdict. merge and land exit 1 on refusal.
+#       falsifiers: 1 a MALFORMED Falsifier line; 2 neither file exists; 3 a sibling is missing or a reader
+#       (the backlog or the escalation one) refused.
 # Locates siblings beside itself; works from core/scripts/ and scripts/ai-dlc/. Resolves the repository root by walking
 # up for a marker and runs there from any working directory; AI_DLC_STATE_DIR names the state directory; a relative
 # file argument (ids file, commentary file) is read against the caller's directory.
@@ -268,6 +271,28 @@ durable_paths() {
   return 0
 }
 
+# commit_rule_audit: the rule-file audit at the consumer pre-push threshold gates the retro commit. It scans the
+# working tree. Exit 1 prints each gating finding (tier 1, locally owned or unresolved) and refuses; any other
+# non-zero exit refuses as unevaluable. Either refusal leaves the staged changes uncommitted.
+commit_rule_audit() {
+  local ar="$RC_DIR/audit-rule-files.sh" out rc=0
+  [ -f "$ar" ] || { echo "COMMIT: HARD_BLOCK audit-rule-files.sh not found beside $RC_HERE; nothing committed"; return 2; }
+  out="$(bash "$ar" --fail-on=local-deterministic 2>&1)" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1)
+      echo "COMMIT: HARD_BLOCK rule-file audit — tier-1 finding(s) in locally-owned or unresolved rule files; nothing committed"
+      awk '/^  \[(local|unknown)\] /{buf = buf $0 "\n"; next}
+           /^  [A-Z0-9_]+: (CLEAN|FLAGGED)  n=/{if ($0 ~ /FLAGGED/ && $0 ~ /\(tier 1;/) printf "%s", buf; buf = ""}' <<<"$out"
+      echo "COMMIT: fix each finding in the working tree, then re-run commit"
+      return 3 ;;
+    *)
+      echo "COMMIT: HARD_BLOCK rule-file audit unevaluable — audit-rule-files.sh exited $rc; nothing committed"
+      tail -n 5 <<<"$out"
+      return 3 ;;
+  esac
+}
+
 cmd_commit() {
   local n="$1" p dp
   dp="$(durable_paths)" || { echo "COMMIT: HARD_BLOCK under $AI_DLC_ROOT: pipeline-state-paths.json or jq unavailable — the durable set cannot be derived"; return 2; }
@@ -276,6 +301,7 @@ cmd_commit() {
   while IFS= read -r p; do [ -e "$p" ] && git add -A -- "$p"; done <<<"$dp"
   for p in docs/retro docs/reviews docs/escalations docs/ai-dlc-feedback.md; do [ -e "$p" ] && git add -A -- "$p"; done
   if git diff --cached --quiet; then echo "COMMIT: none — nothing to commit"; return 0; fi
+  commit_rule_audit || return $?
   git commit -q -m "docs(retro): sprint ${n} retrospective, reviews, and process improvements" || { echo "COMMIT: HARD_BLOCK git commit refused"; return 3; }
   echo "COMMIT: $(git rev-parse HEAD)"
 }
@@ -436,10 +462,153 @@ cmd_finish() {
   echo "FINISH: sprint ${n} closed and pushed"
 }
 
+# 4a falsifiers <N>: run each OPEN deferral's one-line Falsifier through the derivation allowlist.
+# THE FIELD: one line in an entry, after its Status line: `Falsifier: `<command>`` (any case; the colon inside or
+# outside the bold, `**Falsifier:**`/`**Falsifier**:`; an optional `- `), the value ONE backtick span (a
+# double-backtick span for a command holding a backtick). A second field line, a field-shaped line not in that
+# grammar (the label at line start, optionally plural, bold or italic, then its colon), a value that is not one
+# span, or a field at or above the Status line: MALFORMED. Prose that names the label without its colon is not.
+# ENTRIES AND STATUS: pending.md's from validate-escalation-status-vocabulary.sh --open-entries (its entries,
+# winning status and terminal set, one entry per inline occurrence; a field line belongs to the narrowest entry
+# holding it). The carry-over backlog's from label-source-check.sh --entries (its ITEM and STATUS rules and the
+# normalised first Status token); OPEN, IN-SPRINT, PARTIAL and DEFERRED run (retro.md's live set), CLOSED does
+# not, anything else or no Status is UNCLASSIFIED.
+# RUN: validate-artifact-derivations.sh --run-cmd beside this script; a refused command is NOT-RUN, never executed.
+# Writes $SD/retro-artifacts/s<N>/falsifiers.md (one section per entry carrying the field, output capped at 40
+# lines of 200 characters). Exit 0 ran (a command's own status is data), 1 any MALFORMED, 2 neither file
+# exists, 3 a sibling is missing or a reader refused.
+RC_FAL_AWK='
+function trim(x) { sub(/^[[:space:]]+/, "", x); sub(/[[:space:]]+$/, "", x); return x }
+function fieldkind(line,   lc, v, inner) {
+  FCMD = ""; lc = tolower(line)
+  if (match(lc, /^[[:space:]]*(- )?(\*\*)?falsifier(:\*\*|\*\*:|:)/)) {
+    v = trim(substr(line, RLENGTH + 1))
+    if (v ~ /^``/ && length(v) > 4 && substr(v, length(v) - 1) == "``") {
+      inner = substr(v, 3, length(v) - 4)
+      if (inner ~ /^ / && inner ~ / $/) inner = substr(inner, 2, length(inner) - 2)
+      if (index(inner, "``") || trim(inner) == "") return "bad"
+      FCMD = inner; return "ok"
+    }
+    if (v ~ /^`[^`]+`$/) { FCMD = substr(v, 2, length(v) - 2); if (trim(FCMD) == "") return "bad"; return "ok" }
+    return "bad"
+  }
+  if (lc ~ /^[[:space:]]*(- )?[*_]*falsifiers?[*_]*[[:space:]]*[*_]*:/) return "near"
+  return ""
+}
+function addfield(i, ln, k, c) {
+  nf[i]++
+  if (nf[i] == 1) { fl1[i] = ln; fk1[i] = k; fc1[i] = c } else if (nf[i] == 2) fl2[i] = ln
+}
+mode == "pending" && FILENAME == efile {
+  split($0, f, "\t"); split(f[2], r, "-")
+  ne++; es[ne] = r[1] + 0; ee[ne] = r[2] + 0; est[ne] = f[3]; ecl[ne] = f[4]; eid[ne] = f[5]; sub(/^#+ /, "", eid[ne])
+  sl[ne] = (f[5] ~ /^\*\*\[/ ? es[ne] : 0); next
+}
+mode == "pending" {
+  best = 0
+  for (i = 1; i <= ne; i++) if (FNR >= es[i] && FNR <= ee[i] && (best == 0 || ee[i] - es[i] < ee[best] - es[best])) best = i
+  k = fieldkind($0)
+  if (best == 0) { if (k != "") printf "UNCLASSIFIED\t%s:%d\t(no entry)\toutside any dated entry\t\n", FILENAME, FNR; next }
+  if (!sl[best] && $0 ~ /\*\*[Ss]tatus:\*\*/) sl[best] = FNR
+  if (k != "") addfield(best, FNR, k, FCMD)
+  next
+}
+mode == "backlog" && FILENAME == efile {
+  split($0, f, "\t"); ne++; es[ne] = f[2] + 0; sl[ne] = f[3] + 0; est[ne] = f[4]; eid[ne] = f[5]
+  t = f[4]; ecl[ne] = "unclassified"
+  if (t == "OPEN" || t == "IN-SPRINT" || t == "PARTIAL" || t == "DEFERRED") ecl[ne] = "open"; else if (t == "CLOSED") ecl[ne] = "closed"
+  next
+}
+mode == "backlog" {
+  while (cur < ne && FNR >= es[cur + 1]) cur++
+  k = fieldkind($0); if (k == "") next
+  if (!cur) { printf "UNCLASSIFIED\t%s:%d\t(no entry)\toutside any entry\t\n", FILENAME, FNR; next }
+  addfield(cur, FNR, k, FCMD)
+}
+END {
+  for (i = 1; i <= ne; i++) {
+    print "E"
+    if (!nf[i]) continue
+    at = FILENAME ":" fl1[i]
+    if (nf[i] > 1) printf "MALFORMED\t%s:%d\t%s\ta second Falsifier line in one entry (the first is line %d)\t\n", FILENAME, fl2[i], eid[i], fl1[i]
+    else if (fk1[i] == "near") printf "MALFORMED\t%s\t%s\ta field-shaped line that is not Falsifier: followed by one backtick span\t\n", at, eid[i]
+    else if (fk1[i] == "bad") printf "MALFORMED\t%s\t%s\tthe value is not one backtick span\t\n", at, eid[i]
+    else if (!sl[i]) printf "UNCLASSIFIED\t%s\t%s\tthe entry has no Status line\t%s\n", at, eid[i], fc1[i]
+    else if (fl1[i] <= sl[i]) printf "MALFORMED\t%s\t%s\tthe Falsifier line is not after the entry Status line (line %d)\t\n", at, eid[i], sl[i]
+    else if (ecl[i] == "unclassified") printf "UNCLASSIFIED\t%s\t%s\tstatus %s is outside the open and closed sets\t%s\n", at, eid[i], est[i], fc1[i]
+    else if (ecl[i] == "closed") printf "SKIPPED-CLOSED\t%s\t%s\tstatus %s\t%s\n", at, eid[i], est[i], fc1[i]
+    else printf "RUN\t%s\t%s\tstatus %s\t%s\n", at, eid[i], est[i], fc1[i]
+  }
+}'
+rc_fal_cap() { awk 'NR <= 40 { if (length($0) > 200) print substr($0, 1, 200) " [truncated]"; else print } END { if (NR > 40) printf "[truncated: %d more line(s)]\n", NR - 40; if (NR == 0) print "(no output)" }'; }
+# rc_fal_fence: a backtick fence longer than any backtick run in stdin, at least four.
+rc_fal_fence() { awk '{ l = $0; while (match(l, /`+/)) { if (RLENGTH > m) m = RLENGTH; l = substr(l, RSTART + RLENGTH) } } END { n = (m >= 4 ? m + 1 : 4); f = ""; for (i = 0; i < n; i++) f = f "`"; print f }'; }
+rc_fal_span() { case "$1" in *'`'*) printf '`` %s ``' "$1" ;; *) printf '`%s`' "$1" ;; esac; }
+cmd_falsifiers() {
+  local n="$1" bl="$SD/planning-artifacts/carry-over-backlog.md" pe="docs/escalations/pending.md"
+  local v="$RC_DIR/validate-artifact-derivations.sh" esv="$RC_DIR/validate-escalation-status-vocabulary.sh" lsc="$RC_DIR/label-source-check.sh"
+  local od="$SD/retro-artifacts/s$1" recs="$RC_TMP/recs" ents="$RC_TMP/ents" kind at id det cmd res vrc body fence
+  local ran=0 notrun=0 mal=0 unc=0 closed=0 ex=0 erc
+  [ -f "$bl" ] || [ -f "$pe" ] || { echo "FALSIFIERS: HARD_BLOCK neither $bl nor $pe exists; nothing examined"; return 2; }
+  [ -f "$v" ] || { echo "FALSIFIERS: HARD_BLOCK validate-artifact-derivations.sh not found beside $RC_HERE"; return 3; }
+  : > "$recs"
+  if [ -f "$bl" ]; then
+    [ -f "$lsc" ] || { echo "FALSIFIERS: HARD_BLOCK label-source-check.sh not found beside $RC_HERE"; return 3; }
+    AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$lsc" --entries "$bl" > "$ents.b" 2>/dev/null \
+      || { echo "FALSIFIERS: HARD_BLOCK the backlog reader label-source-check.sh --entries refused $bl"; return 3; }
+    awk -v mode=backlog -v efile="$ents.b" "$RC_FAL_AWK" "$ents.b" "$bl" >> "$recs" || { echo "FALSIFIERS: HARD_BLOCK reading $bl failed"; return 3; }
+  else
+    echo "FALSIFIERS: $bl is absent; reading $pe only"
+  fi
+  if [ -f "$pe" ]; then
+    [ -f "$esv" ] || { echo "FALSIFIERS: HARD_BLOCK validate-escalation-status-vocabulary.sh not found beside $RC_HERE"; return 3; }
+    bash "$esv" --open-entries "$pe" > "$ents" 2>/dev/null; erc=$?
+    [ "$erc" -le 1 ] || { echo "FALSIFIERS: HARD_BLOCK the escalation reader refused $pe (exit $erc)"; return 3; }
+    grep "^ENTRY	" "$ents" > "$ents.e"
+    awk -v mode=pending -v efile="$ents.e" "$RC_FAL_AWK" "$ents.e" "$pe" >> "$recs" || { echo "FALSIFIERS: HARD_BLOCK reading $pe failed"; return 3; }
+  else
+    echo "FALSIFIERS: $pe is absent; reading $bl only"
+  fi
+  mkdir -p "$od" || { echo "FALSIFIERS: HARD_BLOCK cannot create $od"; return 3; }
+  { printf '# Falsifiers, sprint %s\n\nOne section per entry carrying a Falsifier line (retro-close.sh falsifiers %s).\n' "$n" "$n"; } > "$od/falsifiers.md"
+  while IFS="$(printf '\t')" read -r kind at id det cmd; do
+    case "$kind" in
+      E) ex=$((ex + 1)); continue ;;
+      RUN)
+        res="$(AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$v" --run-cmd "$cmd" 2>/dev/null </dev/null)"; vrc=$?
+        if [ "$vrc" -eq 0 ]; then
+          ran=$((ran + 1)); det="${res%%
+*}"; det="${det#EXIT }"
+          case "$res" in *'
+'*) body="${res#*
+}" ;; *) body="" ;; esac
+          echo "FALSIFIER $id $at exit $det"
+          if [ -n "$body" ]; then body="$(printf '%s\n' "$body" | rc_fal_cap)"; else body="(no output)"; fi
+          fence="$(printf '%s\n' "$body" | rc_fal_fence)"
+          printf '\n## FALSIFIER %s (%s)\n\n- command: %s\n- exit: %s\n- output:\n\n%stext\n%s\n%s\n' "$id" "$at" "$(rc_fal_span "$cmd")" "$det" "$fence" "$body" "$fence" >> "$od/falsifiers.md"
+          continue
+        fi
+        notrun=$((notrun + 1))
+        if [ "$vrc" -eq 1 ]; then det="allowlist: ${res#REFUSED }"; else det="unrun: ${res#UNRUN }"; fi
+        kind=NOT-RUN; echo "NOT-RUN $id $at ($det)" ;;
+      SKIPPED-CLOSED) closed=$((closed + 1)); echo "SKIPPED-CLOSED $id $at ($det)" ;;
+      MALFORMED) mal=$((mal + 1)); echo "MALFORMED $at $id: $det" ;;
+      UNCLASSIFIED) unc=$((unc + 1)); echo "UNCLASSIFIED $at $id: $det" ;;
+      *) continue ;;
+    esac
+    { printf '\n## %s %s (%s)\n\n- %s\n' "$kind" "$id" "$at" "$det"
+      [ -z "$cmd" ] || printf -- '- command: %s\n' "$(rc_fal_span "$cmd")"; } >> "$od/falsifiers.md"
+  done < "$recs"
+  echo "FALSIFIERS: wrote $od/falsifiers.md"
+  echo "RESULT ran=$ran not_run=$notrun malformed=$mal unclassified=$unc closed=$closed examined=$ex"
+  [ "$mal" -eq 0 ] || return 1
+  return 0
+}
+
 sub="${1:-}"
 RC_TMP=""
 case "$sub" in
-  archive-backlog|archive-escalations|anchor)
+  archive-backlog|archive-escalations|anchor|falsifiers)
     RC_TMP="$(mktemp -d)" && trap 'rm -rf "$RC_TMP"' EXIT ;;
 esac
 case "$sub" in
@@ -448,6 +617,7 @@ case "$sub" in
   archive-backlog)     archive_entries backlog "$SD/planning-artifacts/carry-over-backlog.md" "$SD/planning-artifacts/carry-over-backlog-archive.md" 2 3 CO- "$(rc_abs "${2:-/nonexistent}")"; exit $? ;;
   archive-escalations) archive_entries escalations docs/escalations/pending.md docs/escalations/pending-archive.md 2 2 "" "$(rc_abs "${2:-/nonexistent}")"; exit $? ;;
   sprint-close)        [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: sprint-close <N> <evidence>" >&2; exit 64; }; cmd_sprint_close "$2" "$3"; exit $? ;;
+  falsifiers)          [ -n "${2:-}" ] || { echo "usage: falsifiers <N>" >&2; exit 64; }; cmd_falsifiers "$2"; exit $? ;;
   anchor)              [ -n "${2:-}" ] || { echo "usage: anchor <N>" >&2; exit 64; }; cmd_anchor "$2"; exit $? ;;
   commit)              [ -n "${2:-}" ] || { echo "usage: commit <N>" >&2; exit 64; }; cmd_commit "$2"; exit $? ;;
   finish)
@@ -455,7 +625,7 @@ case "$sub" in
     if [ "${4:-}" = "--commentary-file" ]; then cmd_finish "$2" "$3" "$(rc_abs "${5:-}")"; else cmd_finish "$2" "$3"; fi
     exit $? ;;
   blocked)             [ -z "${2:-}" ] || { echo "usage: blocked (no arguments)" >&2; exit 64; }; cmd_blocked; exit $? ;;
-  *) echo "usage: retro-close.sh merge|land|archive-backlog|archive-escalations|sprint-close|anchor|commit|finish|blocked ...  (exit: 0 done; 2 refused; 3 failed; 4 repush; 5 paused-refused; 6 paused-no-verdict; 64 usage)" >&2; exit 64 ;;
+  *) echo "usage: retro-close.sh merge|land|archive-backlog|archive-escalations|sprint-close|falsifiers|anchor|commit|finish|blocked ...  (exit: 0 done; 2 refused; 3 failed; 4 repush; 5 paused-refused; 6 paused-no-verdict; 64 usage)" >&2; exit 64 ;;
 esac
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0

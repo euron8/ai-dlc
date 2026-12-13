@@ -125,6 +125,7 @@ core_manifest:
   - core/fixtures/foreground-budget-deny/**
   - core/fixtures/ask-shape-hook/**
   - core/fixtures/commit-inflight-guard/**
+  - core/fixtures/listagents-poll-deny/**
   - core/fixtures/inflight-row-shape/**
   - core/fixtures/inflight-row-hook/**
   - core/fixtures/snapshot-edit-deny/**
