@@ -24,19 +24,6 @@ an open `OPERATOR_DECISION` entry (`**Status:** OPERATOR_DECISION`) in `docs/esc
 `deploy-validate.md` §5's `### Decisions for You` and the step continues; this
 step issues no `AskUserQuestion` except for a scope decision:
 
-### Sprint-Overall PR Incremental Pre-Staging
-
-Sprint-overall PR MUST be assembled incrementally throughout the sprint:
-carry-over candidates and partial-close accounting are drafted in
-`_bmad-output/implementation-artifacts/s<N>/*.md` as anchors close,
-not post-hoc at sprint-close. Final sprint-overall PR assembly = merge +
-diff check only, not composition.
-
-This rule applies UNIVERSALLY to all sprint-overall PRs, not gated on
-anchor count or story count. Universality is the value — gating on
-story count would reintroduce the "surprise sprint-overall content"
-mode this rule prevents.
-
 ### 0. Local-tree freshness precondition
 
 Before any sprint code is read for review, the reviewer MUST assert the
@@ -61,8 +48,8 @@ retire only if read-time freshness becomes structurally guaranteed
 (reviews always run on a freshly-checked-out `origin/main`-current tree).
 
 Then re-run `scripts/ai-dlc/sprint-integration-check.sh` with the same arguments `implementation.md` §7 gives it, including `--onto <sprint branch>` and
-`--suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt` (commit the refreshed summary). A
-`RESULT FAIL` goes to dev teammates, and Step 1 starts only on a `RESULT PASS` tree.
+`--suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt` (commit the refreshed summary); its `--suite` is the
+registry's runner. A `RESULT FAIL` goes to dev teammates, and Step 1 starts only on a `RESULT PASS` tree.
 
 ### 1. Sprint-Level Adversarial Review
 

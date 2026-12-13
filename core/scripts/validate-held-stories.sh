@@ -122,7 +122,37 @@
 # In-Flight Teammates row naming it reads as not met, silently, never HOLD-UNEVALUABLE. A predecessor
 # a row names was dispatched, so its missing record stays HOLD-UNEVALUABLE.
 #
-# usage: validate-held-stories.sh [--root <dir>] [--snapshot <path>]
+# GATE POPULATION (`--gate-population`). Which holds leave the population of Checks 1 and 4 at the
+# sprint-review and retro gates (gate-validation.md). For each held story (hold lines naming one story
+# by different ids are one story), in snapshot order, it prints ONE line and evaluates nothing else
+# (no account, no age, no MET):
+#   HELD <key> (<e>.<i>)          an escalation entry of the story's sprint N (a `## ` or `### `
+#                                 heading of docs/escalations/pending.md, or of pending-archive.md
+#                                 when that file is readable, and its body; the heading names `S<N>`
+#                                 or `s<N>` not followed by a digit, the token
+#                                 validate-escalation-resolution.sh scopes by; N is the story file's
+#                                 `s<N>/stories/` directory) carries a line OPENING
+#                                 with `Operator authorization:` (after blanks, an optional `-`/`>` and
+#                                 `**`) that names the story by its hold id, yaml key, `<e>.<i>` or
+#                                 file stem, as a whole token: `1.3` is not `1.30`, and neither `1.3`
+#                                 nor `2.1` is inside `2.1.3` (deploy-validate-run.sh's waiver-AC rule,
+#                                 with a dotted neighbour also refused).
+#                                 Story ids restart per sprint, so another sprint's entry rules nothing
+#   HELD-UNRULED <key> (<e>.<i>)  no such line, or a story file outside any `s<N>/stories/`: the
+#                                 story stays in the population
+#   MALFORMED-HOLD <line>         a `- held:` or column-0 `held:` line outside the grammar, or an
+#                                 Open Items `held:` line indented or behind `*`/`+`: no story
+#                                 leaves for it
+# A column-0 `held:` line with no bullet (the line `snapshot-update.sh --line-replace` wrote before it
+# added the bullet) is read as its `- held:` form. An id that resolves to no story prints itself with
+# `(-)` as HELD-UNRULED. Then
+#   RESULT held=<n> unruled=<n> malformed=<n>
+# and exit 0. Exit 2 (one stderr line naming which) on no snapshot, no pending.md, no
+# `## Open Items`, an unclosed fence or a list-stories refusal. The default mode reads only the
+# bulleted `- held:` line, so the story an unbulleted line names reads UNACCOUNTED there while the
+# account is owed.
+#
+# usage: validate-held-stories.sh [--root <dir>] [--snapshot <path>] [--gate-population]
 #   --root defaults to the project root found by walking up for a marker (never by counting `..`);
 #   --snapshot defaults to <root>/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md.
 #   The stories come from the sibling `sprint-status.sh list-stories --root <root>` and `list-edges`; this
@@ -168,11 +198,12 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 
 unevaluable() { printf 'held-stories: UNEVALUABLE -- %s\n' "$1" >&2; exit 2; }
 
-ROOT=""; SNAP=""
+ROOT=""; SNAP=""; GP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --root)     [ $# -ge 2 ] && [ -n "$2" ] || unevaluable "--root needs a directory"; ROOT="$2"; shift 2 ;;
     --snapshot) [ $# -ge 2 ] && [ -n "$2" ] || unevaluable "--snapshot needs a path"; SNAP="$2"; shift 2 ;;
+    --gate-population) GP=1; shift ;;
     -h|--help)  awk '$0 == "vhs_main() {" { exit } NR >= 2' "${BASH_SOURCE[0]}"; exit 0 ;;
     *)          unevaluable "unknown argument '$1'" ;;
   esac
@@ -186,6 +217,15 @@ NOW="${AI_DLC_NOW:-$(date +%s)}"
 case "$NOW" in ''|*[!0-9]*) unevaluable "AI_DLC_NOW '$NOW' is not integer seconds" ;; esac
 MAXH="${AI_DLC_HOLD_MAX_HOURS:-4}"
 case "$MAXH" in ''|*[!0-9]*) unevaluable "AI_DLC_HOLD_MAX_HOURS '$MAXH' is not a whole number of hours" ;; esac
+
+# HS_FENCE: the snapshot's code-fence reader (header: FENCES; the grammar of join-remediator-shards.sh src_ids), the one
+# copy that evaluate and gate_population both splice into their awk program. It skips every line inside a fence, so each
+# program places it after the rules that read its other input files and end in `next`.
+HS_FENCE='
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+'
 
 # evaluate <stories.tsv> <snapshot> -> findings on stdout; awk exit 0 clean, 1 findings, 3 no Open Items,
 # 4 an unclosed fence
@@ -236,10 +276,7 @@ evaluate() {
     }
     FILENAME == ARGV[3] { ne++; ek[ne] = $1; ep[ne] = $2; et[ne] = $3; next }
     { sub(/\r$/, "") }
-    # header: FENCES; the grammar of join-remediator-shards.sh src_ids
-    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
-    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
-    fence { next }
+'"$HS_FENCE"'
     !csf &&/^-[ \t]*current_step_file:/ {
       csf = 1; v = $0; sub(/^-[ \t]*current_step_file:/, "", v); v = trim(v); sub(/.*\//, "", v)
       impl = (v == "implementation.md")
@@ -453,17 +490,106 @@ hs_content() {
   return "$hf"
 }
 
+# --- the gate population (header: GATE POPULATION) ---------------------------
+# gate_population -> HELD / HELD-UNRULED / MALFORMED-HOLD lines and the RESULT line; reads $TSV, $SNAP, $PEND, $PARC.
+# awk exit 0 evaluated, 3 no Open Items, 4 an unclosed fence.
+gate_population() {
+  awk -F '\t' '
+    # deploy-validate-run.sh wholetok, also refusing a dotted neighbour: 1.3 never matches 1.30 or 2.1.3
+    function wholetok(s, t,   p, rest, off, b, a) {
+      if (t == "") return 0
+      off = 0; rest = s
+      while ((p = index(rest, t)) > 0) {
+        b = (off + p > 1) ? substr(s, off + p - 1, 1) : ""
+        a = substr(s, off + p + length(t), 1)
+        # a dotted id is neither the tail nor the head of a longer one: 1.3 is not in 2.1.3, 2.1 not in 2.1.3
+        if (b !~ /[A-Za-z0-9_.-]/ && a !~ /[A-Za-z0-9]/ && !(a == "." && substr(s, off + p + length(t) + 1, 1) ~ /[0-9]/)) return 1
+        off += p; rest = substr(s, off + 1)
+      }
+      return 0
+    }
+    function hold_story(id,    k, x) {
+      for (k = 1; k <= n; k++) {
+        if (id == key[k] || id == ei[k] || id == stem[k]) return k
+        if (ei[k] != "") { x = ei[k]; sub(/\./, "-", x); if (id ~ ("^s[0-9]+-" x "$")) return k }
+      }
+      return 0
+    }
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    FILENAME == ARGV[1] {
+      n++; key[n] = $1; b = $3; sub(/.*\//, "", b); ei[n] = ""; stem[n] = ""; sn[n] = ""
+      if (match(b, /^story-[0-9]+-[0-9]+/)) { stem[n] = substr(b, 1, RLENGTH); x = substr(b, 7, RLENGTH - 6); split(x, q, "-"); ei[n] = q[1] "." q[2] }
+      # the story sprint N, from the file s<N>/stories/ directory (header: ACCOUNTED); none, no entry rules it
+      if (match($3, /(^|\/)s[0-9]+\/stories\//)) { y = substr($3, RSTART, RLENGTH); sub(/^\/?s/, "", y); sub(/\/.*/, "", y); sn[n] = y }
+      next
+    }
+    { sub(/\r$/, "") }
+    # an escalation entry is a ## or ### heading and its body; only a line OPENING with the field authorizes
+    # (the rule of deploy-validate-run.sh part esc), so a preamble line or a mid-line mention is not one.
+    # Each entry keeps its heading: only an entry whose heading names the story sprint rules it.
+    FILENAME != ARGV[2] {
+      if (FNR == 1) ent = 0
+      if ($0 ~ /^#+ /) { lv = index($0, " ") - 1; if (lv <= 3) { ent = (lv >= 2); if (ent) { ne++; eh[ne] = $0; ea[ne] = "" } }; next }
+      if (ent && $0 ~ /^[ \t]*([->][ \t]*)?(\*\*)?Operator authorization:/) ea[ne] = ea[ne] "\n" $0
+      next
+    }
+'"$HS_FENCE"'
+    /^## / { sec = trim(substr($0, 4)); if (sec == "Open Items") oi = 1; next }
+    # an unbulleted `held:` line at column 0 is read as the bulleted form (the shape snapshot-update.sh --line-replace wrote before it added the bullet)
+    sec == "Open Items" && /^(-[ \t]*)?held:/ {
+      L = $0; sub(/[ \t]+$/, "", L); G = L; if (substr(G, 1, 1) != "-") G = "- " G
+      if (G !~ /^- held: [^ ]+ until [^ ].* since [0-9]+$/) { bad[++nb] = L; next }
+      split(G, w, " "); k = hold_story(w[3]); u = k ? ("\001" k) : w[3]
+      if (!(u in seen)) { seen[u] = 1; hid[++nh] = w[3] }
+      next
+    }
+    sec == "Open Items" && /^[ \t]*([-*+][ \t]*)?held:/ { bad[++nb] = $0 }
+    END {
+      if (fence) exit 4
+      if (!oi) exit 3
+      for (h = 1; h <= nh; h++) {
+        id = hid[h]; k = hold_story(id); lab = id " (-)"; r = 0
+        if (k) {
+          lab = key[k] " (" (ei[k] == "" ? "-" : ei[k]) ")"
+          # the sprint token of validate-escalation-resolution.sh: S<N> (either case) not followed by a digit
+          if (sn[k] != "") for (e = 1; e <= ne && !r; e++) {
+            if (ea[e] == "" || eh[e] !~ ("[Ss]" sn[k] "([^0-9]|$)")) continue
+            r = wholetok(ea[e], id) || wholetok(ea[e], key[k]) || wholetok(ea[e], ei[k]) || wholetok(ea[e], stem[k])
+          }
+        }
+        if (r) { print "HELD " lab; nh1++ } else { print "HELD-UNRULED " lab; nu++ }
+      }
+      for (j = 1; j <= nb; j++) print "MALFORMED-HOLD " bad[j]
+      printf "RESULT held=%d unruled=%d malformed=%d\n", nh1, nu, nb
+      exit 0
+    }
+  ' "$TSV" "$SNAP" "$PEND" ${PARC:+"$PARC"}
+}
+
 TSV="$(mktemp "${TMPDIR:-/tmp}/held-stories-tsv.XXXXXX")" || unevaluable "no temp file"
 trap 'rm -f "$TSV" "$TSV.cand" "$TSV.edges" "$TSV.edgeerr" "$TSV.holds"' EXIT
 
 # --- the real read ----------------------------------------------------------
 [ -f "$SNAP" ] || unevaluable "no snapshot at $SNAP"
+PEND="$ROOT/docs/escalations/pending.md"
+[ "$GP" = 0 ] || [ -f "$PEND" ] || unevaluable "no escalations file at $PEND"
 LS="$AI_DLC_SELF_DIR/sprint-status.sh"
 [ -f "$LS" ] || unevaluable "sprint-status.sh is not beside this program ($AI_DLC_SELF_DIR)"
 AI_DLC_PROJECT_ROOT="$ROOT" bash "$LS" list-stories --root "$ROOT" > "$TSV"; lrc=$?
 [ "$lrc" -eq 0 ] || unevaluable "sprint-status.sh list-stories exited $lrc"
 bad="$(awk -F '\t' 'NF != 3 { print NR; exit }' "$TSV")"
 [ -z "$bad" ] || unevaluable "sprint-status.sh list-stories line $bad is not <key>TAB<status>TAB<file>"
+
+if [ "$GP" = 1 ]; then
+  PARC=""; [ -r "$ROOT/docs/escalations/pending-archive.md" ] && PARC="$ROOT/docs/escalations/pending-archive.md"
+  gate_population; rc=$?
+  case "$rc" in
+    0) exit 0 ;;
+    3) unevaluable "no '## Open Items' section in $SNAP" ;;
+    4) unevaluable "an unclosed code fence in $SNAP" ;;
+    *) unevaluable "the gate-population evaluator exited $rc" ;;
+  esac
+fi
 
 : > "$TSV.cand" || unevaluable "cannot write $TSV.cand"
 AI_DLC_PROJECT_ROOT="$ROOT" bash "$LS" list-edges --root "$ROOT" > "$TSV.edges" 2> "$TSV.edgeerr"; erc=$?

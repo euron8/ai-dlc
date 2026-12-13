@@ -399,6 +399,57 @@ def ext_checks(plan):
     return [(c["id"], c["entry"]) for c in plan.get("extension_checks", [])]
 
 
+def owed_lead_rows(order, kinds, ext):
+    """The rows the lead must record PASS or SKIP before close: the gate's `lead` rows close does not execute,
+    then every extension check that is not a script row (no GATE_ARM line, or a refused one is a FAIL script row).
+    Read from the arms record (order, kinds, ext), so arms prints exactly what close demands."""
+    ids = [c for c in order if kinds.get(c) == "lead" and c not in ("12", "14", "15", "failure")]
+    return ids + [c for c, _ in ext if kinds.get(c) != "script" and c not in ids]
+
+
+def open_nonce(root):
+    """The OPEN marker's nonce as gate-checkpoint.sh reads it (first line, whitespace stripped), or None with no marker."""
+    p = os.path.join(state_dir(root), ".gate-checkpoint", "OPEN")
+    if not os.path.isfile(p):
+        return None
+    try:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            return re.sub(r"\s", "", fh.readline())
+    except OSError:
+        return None
+
+
+# A Check 26 refusal clears OPEN only when the validator's one blocking arm is the per-check FAIL arm with nothing
+# appended: no carve-out status, citation, suppression or waiver clause. The message is gate_adjudication.py's block().
+VGA_FAIL_ARM = re.compile(r"  - gate check\(s\) FAILED per the adjudicator: \[([^\]]*)\]\. "
+                          r"The lead owns the block; this verdict is what it adopts\.")
+
+
+def sole_verdict_fail(refused, rc, out, verdict, nonce):
+    """True when close's only refusal is Check 26's validator exit 1 on the per-check FAIL arm alone, the verdict
+    parses, carries gate_nonce == nonce, and every blocking row's verdict is exactly FAIL."""
+    if rc != 1 or len(refused) != 1 or refused[0][0] != "26":
+        return False
+    # validate-suppression-lifetime.sh --in-force's own summary line is the one other line a bare FAIL block carries
+    lines = [l for l in out.split("\n") if l.strip() and not l.startswith("IN-FORCE: ")]
+    if len(lines) != 2 or not lines[0].startswith("VALIDATE-GATE-ADJUDICATION: FAIL ("):
+        return False
+    m = VGA_FAIL_ARM.fullmatch(lines[1])
+    if not m:
+        return False
+    ids = re.findall(r"'([^']*)'", m.group(1))
+    if not ids:
+        return False
+    try:
+        doc = json.load(open(verdict))
+    except (ValueError, OSError):
+        return False
+    if not isinstance(doc, dict) or doc.get("gate_nonce") != nonce:
+        return False
+    rows = {str(v.get("check_id")): v for v in doc.get("verdicts", []) if isinstance(v, dict)}
+    return all(rows.get(c, {}).get("verdict") == "FAIL" for c in ids)
+
+
 def cmd_arms(argv, root):
     o = arg_parse(argv, ["gate", "sprint", "step", "story", "base", "sha", "transcript", "transcript-dir", "series", "root", "worktree", "review"],
                   multi=("story", "series"))
@@ -413,6 +464,20 @@ def cmd_arms(argv, root):
     plan = slice_plan(root, arms["gate_type"])
     st = state_dir(root)
     now = utc_now()
+    # A live gate of ANOTHER gate id is never overwritten: refuse before the stage dir or any .out is written. The same
+    # gate id re-arms over it (a re-dispatch); an OPEN with no readable arms record, or an empty one, proceeds.
+    live = open_nonce(root)
+    if live and live != "%s-%s" % (arms["gate_type"], now.strftime("%Y%m%dT%H%M%SZ")):
+        try:
+            lmeta = json.load(open(os.path.join(gate_run_dir(root), live + ".json")))
+            lgate = lmeta.get("gate")
+        except (ValueError, OSError, AttributeError):
+            lmeta, lgate = {}, None
+        if lgate and lgate != o["gate"]:
+            die(2, "gate-run: nonce %s of gate %s is open; arms --gate %s would overwrite it, so nothing was written. "
+                   "Finish it first: gate-run.sh close --gate %s --nonce %s --sprint %s --step %s ..., or, "
+                   "if it is abandoned, SKILL.md Rule 32 touchpoint G2 then gate-checkpoint.sh --nonce %s close" % (
+                       live, lgate, o["gate"], lgate, live, lmeta.get("sprint", "<N>"), lmeta.get("step", "<its step file>"), live))
     run_id = now.strftime("%Y%m%dT%H%M%S") + "-%d" % os.getpid()
     stage = os.path.join(gate_run_dir(root), run_id)
     os.makedirs(stage, exist_ok=True)
@@ -626,6 +691,8 @@ def cmd_arms(argv, root):
             "kinds": kind_of, "arms": arms["path"]}
     json.dump(meta, open(os.path.join(gate_run_dir(root), nonce + ".json"), "w"), indent=1)
     final = "ADJUDICATE" if judg else "PASS"
+    # the rows close will demand, from the record close reads; no nonce= token (callers take the last nonce=)
+    print("LEAD-ROWS: %s" % (" ".join(owed_lead_rows(order, kind_of, ext)) or "none"))
     if judg:
         print("ADJUDICATE %s nonce=%s" % (wl, nonce))
     else:
@@ -668,6 +735,11 @@ def cmd_close(argv, root):
             die(2, "gate-run: close needs --%s" % k)
     nonce = o["nonce"]
     st = state_dir(root)
+    # Only the open nonce may close, and the test runs before any snapshot, gate-log, metric or ledger write;
+    # gate-checkpoint.sh close repeats it last, since another arms can open between. No marker: proceeds.
+    live = open_nonce(root)
+    if live is not None and live != nonce:
+        die(2, "gate-run: %s is not the open gate (%s is): close %s first; nothing was written" % (nonce, live or "unknown", live or "it"))
     mp = os.path.join(gate_run_dir(root), nonce + ".json")
     if not os.path.isfile(mp):
         print("gate-run: no arms record for nonce %s (%s): run `gate-run.sh arms` first" % (nonce, mp), file=sys.stderr)
@@ -693,9 +765,7 @@ def cmd_close(argv, root):
         if len(f) >= 2:
             ledger[f[0]] = f[1]
             lnote[f[0]] = f[3] if len(f) >= 4 else ""
-    lead_ids = [r["id"] for r in arms["rows"] if r["kind"] == "lead" and r["id"] not in ("12", "14", "15", "failure")]
-    lead_ids += [c for c, _ in meta["ext"] if kinds.get(c) != "script"]
-    for c in lead_ids:
+    for c in owed_lead_rows(order, kinds, meta["ext"]):
         if ledger.get(c) not in ("PASS", "SKIP"):
             refused.append((c, "the lead has not recorded %s PASS or SKIP at this nonce" % c))
 
@@ -716,6 +786,7 @@ def cmd_close(argv, root):
     if not os.path.isfile(verdict) and judg:
         refused.append(("26", "no verdict at %s" % verdict))
     vdoc = None
+    vrc, vout = None, ""
     if judg and os.path.isfile(verdict):
         a = ["bash", os.path.join(SELF, "validate-gate-adjudication.sh"), gtype, verdict]
         if o["transcript"]:
@@ -723,6 +794,7 @@ def cmd_close(argv, root):
         if o["transcript-dir"]:
             a += ["--transcript-dir", o["transcript-dir"]]
         rc, out = run(a, cwd=root, env={"AI_DLC_PROJECT_ROOT": root})
+        vrc, vout = rc, out
         n, l = first_line(out, r"FAIL|BLOCK|REFUSED|VALIDATE-GATE-ADJUDICATION")
         if rc != 0:
             refused.append(("26", "validate-gate-adjudication.sh exited %d: %s" % (rc, l)))
@@ -732,9 +804,31 @@ def cmd_close(argv, root):
             except ValueError:
                 refused.append(("26", "the verdict is not JSON"))
     if refused:
+        # A sole per-check FAIL verdict ends this nonce: the re-dispatch mints a fresh one, so OPEN is closed here
+        # rather than left naming a nonce no pass resumes. Every other refusal keeps OPEN for the retry. Decided before
+        # the REMEDY lines: once OPEN is cleared, "re-run gate-run.sh close" can never succeed.
+        closed, closing = False, None
+        if open_nonce(root) == nonce and sole_verdict_fail(refused, vrc, vout, verdict, nonce):
+            crc, cout = run(["bash", gck, "--root", root, "--nonce", nonce, "close"], cwd=root)
+            if crc == 0:
+                closed = True
+                closing = "gate-run: nonce %s closed on a FAIL verdict; the next pass mints a fresh nonce (gate-validation.md re-dispatch)" % nonce
+            else:
+                closing = "gate-run: nonce %s carries a FAIL verdict but gate-checkpoint.sh close failed (%s); OPEN is unchanged" % (
+                    nonce, cout.strip()[:200])
         for c, why in refused:
             print("GATE-RESULT %s FAIL examined=- evidence=- %s" % (c, why))
-            print("REMEDY %s %s; fix it and re-run gate-run.sh close" % (c, why))
+            if closed:
+                ids = ", ".join(re.findall(r"'([^']*)'", VGA_FAIL_ARM.fullmatch(
+                    [l for l in vout.split("\n") if l.strip() and not l.startswith("IN-FORCE: ")][1]).group(1)))
+                redo = ("gate-transition.sh <story> 3 <flags>" if o["gate"] == "implementation-g3" else
+                        "gate-run.sh arms --gate %s" % o["gate"])
+                print("REMEDY %s the adjudicator FAILed check(s) %s and nonce %s is closed: take them through Gate Failure, "
+                      "then re-dispatch, which mints a fresh nonce: %s (gate-validation.md re-dispatch)" % (c, ids, nonce, redo))
+            else:
+                print("REMEDY %s %s; fix it and re-run gate-run.sh close" % (c, why))
+        if closing:
+            print(closing)
         print("GATE-RUN %s close FAIL nonce=%s pass=0 fail=%d skip=0 pending=0" % (o["gate"], nonce, len(refused)))
         return 1
     vrows = {v["check_id"]: v for v in (vdoc or {}).get("verdicts", [])}

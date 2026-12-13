@@ -1,0 +1,14 @@
+bash
+jq
+grep
+awk
+head
+sed
+env
+cat
+cmp
+dirname
+mktemp
+mkdir
+rm
+ln

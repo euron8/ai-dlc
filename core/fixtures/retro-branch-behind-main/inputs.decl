@@ -26,3 +26,8 @@ core/scripts/rotate-gate-adjudication.sh
 core/scripts/validate-artifact-budget.sh
 core/scripts/validate-snapshot-conservation.sh
 core/scripts/validate-held-stories.sh
+# Part 5 (i)/(j): the falsifiers subcommand's siblings and the vocabulary its escalation reader derives from.
+core/scripts/validate-artifact-derivations.sh
+core/scripts/validate-escalation-status-vocabulary.sh
+core/scripts/label-source-check.sh
+core/skills/ai-dlc/escalations.md

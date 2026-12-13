@@ -1,0 +1,7 @@
+# The hook is driven in process and as a program; every transcript it reads is seeded by run.sh.
+!core/hooks/ai-dlc-listagents-poll.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh

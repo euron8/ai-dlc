@@ -14,7 +14,7 @@
 # path<TAB>sha lines in the runner's universe as traced; the runner clears a stale key record when
 # it recomputes the same value over the tree it is pushing.
 #
-# fixtures mapped: 2    entries: 63
+# fixtures mapped: 2    entries: 66
 hook-registration-join	core
 hook-registration-join	core/.claude
 hook-registration-join	core/.git
@@ -30,6 +30,7 @@ hook-registration-join	core/hooks/ai-dlc-advisor-gate.sh
 hook-registration-join	core/hooks/ai-dlc-answer-capture.sh
 hook-registration-join	core/hooks/ai-dlc-artifact-path-guard.sh
 hook-registration-join	core/hooks/ai-dlc-ask-shape.sh
+hook-registration-join	core/hooks/ai-dlc-commit-inflight-guard.sh
 hook-registration-join	core/hooks/ai-dlc-content-seal.sh
 hook-registration-join	core/hooks/ai-dlc-context-provenance.sh
 hook-registration-join	core/hooks/ai-dlc-context-sensor.sh
@@ -40,6 +41,7 @@ hook-registration-join	core/hooks/ai-dlc-dispatch-guard.sh
 hook-registration-join	core/hooks/ai-dlc-driver-signal.sh
 hook-registration-join	core/hooks/ai-dlc-escalation-delivery.sh
 hook-registration-join	core/hooks/ai-dlc-foreground-budget.sh
+hook-registration-join	core/hooks/ai-dlc-gate-pending.sh
 hook-registration-join	core/hooks/ai-dlc-gate-remediation-guard.sh
 hook-registration-join	core/hooks/ai-dlc-handoff-entry.sh
 hook-registration-join	core/hooks/ai-dlc-handoff-pending.sh
@@ -47,6 +49,7 @@ hook-registration-join	core/hooks/ai-dlc-inflight-row.sh
 hook-registration-join	core/hooks/ai-dlc-pause.sh
 hook-registration-join	core/hooks/ai-dlc-postcompact.sh
 hook-registration-join	core/hooks/ai-dlc-precompact.sh
+hook-registration-join	core/hooks/ai-dlc-prepush-refusal.sh
 hook-registration-join	core/hooks/ai-dlc-protect.sh
 hook-registration-join	core/hooks/ai-dlc-protected-set.sh
 hook-registration-join	core/hooks/ai-dlc-recover-gate.sh
@@ -78,5 +81,5 @@ retro-compliance-workflow	core/fixtures/retro-compliance-workflow/run.sh
 retro-compliance-workflow	core/fixtures/retro-compliance-workflow/seed.sh
 retro-compliance-workflow	core/schemas/provenance-block.json
 retro-compliance-workflow	core/scripts/validate-provenance-block.sh
-# digest hook-registration-join 3ffe56e49443bef3068a94d92eb5814aa10b7a13d5deea312b0fa991b490f75c
+# digest hook-registration-join 99e1e0630ad2cabf8cf78963b93df9c065b3cf5d8f796c5fc9c4563cec5d438d
 # digest retro-compliance-workflow f4f7886405b20d6ffe8f0477995c170af5ca4078d8f32cd194f9cab2713e6fdb

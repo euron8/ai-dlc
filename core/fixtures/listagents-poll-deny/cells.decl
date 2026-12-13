@@ -1,0 +1,7 @@
+# listagents-poll-deny's starts of core/hooks/ai-dlc-listagents-poll.sh (BL-879 grammar). Every other drive is in
+# process: run.sh loads the hook once and calls lap_main (and lap_wait_own_line) through inproc_run (lib/inproc.sh).
+# One cli cell per distinct output class (a deny, silence, the jq-absent allow with its stderr line), each started as
+# FXCELL=<id> "$BASH" "$HOOK" in eqv() and compared byte for byte (stdout, stderr, exit) with the in-process call.
+cli core/hooks/ai-dlc-listagents-poll.sh cli-deny
+cli core/hooks/ai-dlc-listagents-poll.sh cli-allow
+cli core/hooks/ai-dlc-listagents-poll.sh cli-nojq

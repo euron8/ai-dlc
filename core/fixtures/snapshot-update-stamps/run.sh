@@ -89,6 +89,8 @@
 #              dated activity line with a colon is written (near-miss); after the --set create all
 #              three read route.md, the same activity line is then written (the counted state), and
 #              `* current_step_file: wrong.md` into Recent Activity is still exit 2
+#   HELDLINE   --line-replace of graph's s326 unbulleted `held:` line into Open Items writes it as `- held:`;
+#              an unbulleted non-hold line there and a `held:` line into Recent Activity are written as given
 #   IFADDREFUSE  --line-add into In-Flight Teammates of a row whose status is free text or `done`: exit 2,
 #              the value named, unchanged (BL-963)
 #   IFADDWRITE   the twin: a member-status row and a --- rule are written by --line-add there; a header
@@ -774,6 +776,19 @@ cell() {
       { [ "$RC" = 0 ] && grep -qxF -- "agent  |  role | deliverable | dispatched-at | status" "$s"; } || miss="$miss header rc=$RC $OUT"
       [ -z "$miss" ] && return 0
       CELL_MSG="$miss"; return 1 ;;
+    HELDLINE)
+      # An unbulleted `held:` line written by --line-replace into Open Items gets the `- ` bullet --open-item adds (the
+      # shape graph's s326 snapshot carried without it); an unbulleted non-hold line into Open Items and an unbulleted
+      # `held:` line into Recent Activity are written as given.
+      local w="$WORK/$t-held" miss="" hl="held: story-326-3 until operator per-command graphman confirmations for sgd133 retirement, run only after the release (re-confirmed by the operator at the deploy-validate approval 'Approve merge and deploy (Recommended)' with 1.3 held, 13:48:10Z; the operator's release-time action, unchanged) since 1797086521"
+      s="$(seed "$w" 0)"
+      drive "$pr" "$s" --line-replace "Open Items" "story-1 since" "$hl" --line-replace "Open Items" "story-2 since" "fan-out round story-2 resumed" \
+        --line-replace "Recent Activity" "older entry" "held: story-1 until noted since 1792960000"
+      { [ "$RC" = 0 ] && [ "$(sect "$s" "Open Items" | grep -cxF -- "- $hl")" = 1 ]; } || miss="$miss bullet rc=$RC $OUT"
+      [ "$(sect "$s" "Open Items" | grep -cxF -- "fan-out round story-2 resumed")" = 1 ] || miss="$miss nonhold"
+      [ "$(sect "$s" "Recent Activity" | grep -cxF -- "held: story-1 until noted since 1792960000")" = 1 ] || miss="$miss othersection"
+      [ -z "$miss" ] && return 0
+      CELL_MSG="$miss"; return 1 ;;
     IFADDREFUSE)
       # BL-963. --line-add into In-Flight Teammates applies the status vocabulary to the row it adds:
       # free text and `done` are exit 2 with the cell VALUE named in quotes, file unchanged.
@@ -917,6 +932,7 @@ if cell SECDUP "$PROG" ship; then ok "SECDUP: a duplicated Open Items heading lo
 if cell POSLINE "$PROG" ship; then ok "POSLINE: \`* current_step_file:\` and bare \`current_step_file:\` lines are refused, and the shipped continue, recover and Check 8 readers read no wrong position"; else bad "POSLINE: $CELL_MSG"; fi
 if cell IFLINEREFUSE "$PROG" ship; then ok "IFLINEREFUSE: --line-replace into In-Flight Teammates refuses a free-text and a done status cell, names the value, file unchanged"; else bad "IFLINEREFUSE: $CELL_MSG"; fi
 if cell IFLINEWRITE "$PROG" ship; then ok "IFLINEWRITE: --line-replace writes a member status row, a Recent Activity line and a rewritten --- rule"; else bad "IFLINEWRITE: $CELL_MSG"; fi
+if cell HELDLINE "$PROG" ship; then ok "HELDLINE: --line-replace writes an unbulleted held: line into Open Items as \`- held:\`, a non-hold line and a held: line into Recent Activity as given"; else bad "HELDLINE: $CELL_MSG"; fi
 if cell IFADDREFUSE "$PROG" ship; then ok "IFADDREFUSE: --line-add into In-Flight Teammates refuses a free-text and a done status cell, names the value, file unchanged"; else bad "IFADDREFUSE: $CELL_MSG"; fi
 if cell IFADDWRITE "$PROG" ship; then ok "IFADDWRITE: --line-add into In-Flight Teammates writes a member status row and a --- rule"; else bad "IFADDWRITE: $CELL_MSG"; fi
 if cell IFADDDUPHDR "$PROG" ship; then ok "IFADDDUPHDR: --line-add of a second header beside the present one is refused, file unchanged"; else bad "IFADDDUPHDR: $CELL_MSG"; fi

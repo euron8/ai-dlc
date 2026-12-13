@@ -1913,6 +1913,32 @@ t_arms "$VALIDATOR" 0
 bat_base "t-control" T
 
 
+# --- V. --run-cmd RUNS ONE COMMAND THROUGH THE SAME BOUNDARY AND RUNNER, AND COMPARES NOTHING ----------
+# retro-close.sh falsifiers runs each Falsifier line through `--run-cmd`. v-ran: an allowed command's own non-zero
+# exit is data (`EXIT 1`, then its literal `0`), exit 0. v-refuse: a first word off the allowlist is refused with
+# exit 1 and NEVER executed: its PATH stub writes a sentinel, proven able to by a direct run in the same arm.
+# v-stdin: a command that reads its stdin is refused, exit 1, through the same sentinel check as READS-STDIN.
+VR="$WORK/v"; mkdir -p "$VR/bin"
+printf 'aa\nbb\n' > "$VR/seed.txt"
+printf '#!/usr/bin/env bash\ntouch "%s/STUB-RAN"\n' "$VR" > "$VR/bin/fxstub"; chmod +x "$VR/bin/fxstub"
+v_run() { ( cd "$VR" && vad_call "$VALIDATOR" AI_DLC_PROJECT_ROOT="$VR" PATH="$VR/bin:$PATH" -- --run-cmd "$1" 2>&1 ); }
+out="$(v_run 'grep -c zz seed.txt')"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "EXIT 1
+0" ] \
+  && ok "v-ran     --run-cmd runs an allowed command from the root and prints its own exit 1 and literal output 0, exit 0" \
+  || bad "v-ran --run-cmd on an allowed command: rc $rc (want 0), output [$out] (want EXIT 1 then 0)"
+rm -f "$VR/STUB-RAN"; ( PATH="$VR/bin:$PATH" fxstub ); v_ctl=n; [ -e "$VR/STUB-RAN" ] && v_ctl=y; rm -f "$VR/STUB-RAN"
+out="$(v_run 'fxstub now')"; rc=$?
+v_ran=n; [ -e "$VR/STUB-RAN" ] && v_ran=y
+[ "$rc" = 1 ] && [ "$out" = "REFUSED 'fxstub' is not on the read-only allowlist" ] && [ "$v_ran" = n ] && [ "$v_ctl" = y ] \
+  && ok "v-refuse  --run-cmd refuses a command off the allowlist with exit 1 and its reason, and never executes it (the stub writes when run directly)" \
+  || bad "v-refuse --run-cmd on a refused command: rc $rc (want 1), output [$out], stub ran $v_ran (want n), stub control $v_ctl (want y)"
+out="$(v_run 'grep -c aa')"; rc=$?
+[ "$rc" = 1 ] && grep -q '^REFUSED the command reads its standard input' <<< "$out" \
+  && ok "v-stdin   --run-cmd refuses a command that reads its standard input, exit 1" \
+  || bad "v-stdin --run-cmd on a stdin reader: rc $rc (want 1), output [$out]"
+
+
 # --- U. THE IN-PROCESS CALL IS THE CLI ---------------------------------------------------------
 # Every cell above asks the validator through vad_call (unit.sh): the file sourced in a subshell,
 # vad_load, one vad_invoke. That is only the same question as `bash validate-artifact-derivations.sh

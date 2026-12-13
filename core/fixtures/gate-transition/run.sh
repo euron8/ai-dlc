@@ -76,6 +76,8 @@
 #           control: G3.
 #   G3      gate 3 with every arm passing exits 0, its plan carries `nonce: <N>`, and OPEN now reads <N>.
 #           control: G3X.
+#   G3L     that plan's next line is `lead-rows: 13 H1` (gate-run.sh arms's LEAD-ROWS), and G3's stdout ends on
+#           `lead rows owed at <N>: 13 H1 -- record each: ...`, the plan path printed once before it.
 #   G3Q     gate 3 with the Check 22 arm exiting 1 exits 1 and prints `REFUSED check-22`; any non-zero Check 22 exit but 3 refuses.
 #           control: G3P.
 #   G3P     gate 3 with the Check 22 arm exiting 3 (PRE-LEDGER, not a FAIL) still exits 0, writes the g3 plan, and the plan
@@ -844,6 +846,11 @@ st_g3() { # gate 3, every arm passing: G3, G3A (the argv gate 3 hands rows 7 and
   [ "$RC" = 0 ] && [ -n "$X" ] && [ "$(head -1 "$OPEN")" = "$X" ] && [ "$X" != "$(head -1 "$WD/open.pre")" ] \
     && WLP="$(sed -n 's/^worklist: //p' "$P/1-1-g3-p1.plan")" && [ "$(cut -f1 "$WLP" 2> /dev/null | tr '\n' ' ')" = "1 2 3 5j 6 8 9 10 11 11a 22r " ] \
     && grep -q '^steering-count: ' "$P/1-1-g3-p1.plan" && [ "$(led22 "$X")" = "PASS validate-spawn-ledger.sh --sprint 1 exit 0" ] && V_G3=1
+  # G3L: the plan carries gate-run.sh arms's LEAD-ROWS as `lead-rows:` right after `nonce:`, and stdout ends on the owed line.
+  V_G3L=0
+  [ "$V_G3" = 1 ] && [ "$(grep -A1 '^nonce: ' "$P/1-1-g3-p1.plan" | tail -1)" = "lead-rows: 13 H1" ] \
+    && [ "$(tail -1 "$WD/g3.out")" = "lead rows owed at $X: 13 H1 -- record each: scripts/ai-dlc/gate-checkpoint.sh --nonce $X record <id> <PASS|FAIL|SKIP> <note; a SKIP cites the path:line of its clause>" ] \
+    && [ "$(grep -cxF "$P/1-1-g3-p1.plan" "$WD/g3.out")" = 1 ] && V_G3L=1
   V_OPENC=0; [ "$OPEN_SAME" = 0 ] && V_OPENC=1
 }
 st_cx() { # close over a 26 FAIL ledger: CLOSEX
@@ -1215,6 +1222,8 @@ st_g3q g3q "$GT3"
 st_g3 g3 "$GT3"
 [ "$V_G3" = 1 ] && ok "G3 gate 3 passing: exit 0, the plan carries nonce: $X, and OPEN now reads it" \
   || bad "G3 rc=$RC nonce=[$X]: $(head -3 "$WD/g3.err" | tr '\n' ' ')"
+[ "$V_G3L" = 1 ] && ok "G3L the gate-3 plan carries lead-rows: 13 H1 after nonce:, and stdout ends on 'lead rows owed at $X: 13 H1 -- record each: ...' after the plan path" \
+  || bad "G3L plan: $(grep -E '^(nonce|lead-rows):' "$P/1-1-g3-p1.plan" 2> /dev/null | tr '\n' ' ') last stdout line: $(tail -1 "$WD/g3.out" | cut -c1-200)"
 [ "$V_G3A" = 1 ] && ok "G3A gate 3 hands 19m --review the seeded review ($(printf '%s' "$G3A_REV" | sed "s#^$L/##")), row 7 --sprint $G3A_SPR --lead-root the lead root, and check 5's check-stories and derive-stories --root the worktree --story the gated story" \
   || bad "G3A 19m --review [$G3A_REV] (want $L/docs/reviews/s1/1-1-code-review.md), 7 --sprint [$G3A_SPR] --lead-root [$G3A_LR] (want $L), check 5 on the worktree [$G3A_5] (want check-stories derive-stories); argv log: $(tr '\n' '|' < "$WD/g3.argv" 2> /dev/null | cut -c1-400)"
 [ "$V_OPENC" = 1 ] && ok "OPEN12 control: the gate-3 open moves OPEN" || bad "OPEN12 control: gate 3 left OPEN unchanged, so OPEN12 cannot discriminate"
@@ -1345,6 +1354,19 @@ grep '^next: ' "$WD/ngm.out" > "$WD/ngm.got"
 #        against the transcript dir close is given) as waived=2, appended after pending=, apart from pass=4.
 #   GRFW that close keeps row 1's FAIL_WAIVED verdict FAIL_WAIVED with its waiver_id in GATE_METRIC and the gate log;
 #        the ledger records it PASS. control: GRM (26 PASS).
+#   GRLR the arms run that GRC1/GRC2 close prints `LEAD-ROWS: H1` (toy's one lead row; 12/14/15/failure never owed) before
+#        its ADJUDICATE line. GXA below holds the extension half (armed ZA absent, unarmed ZU owed).
+#   GRCX close GRN while OPEN names another nonce, the snapshot on disk: exit 2 naming both nonces, and the snapshot is
+#        byte-identical, no gate log and no metrics exist (nothing was written). control: GRC2 (OPEN = GRN closes).
+#   GA*  a second toy nonce GAN (fixed, past) seeded from GRN's arms record, its verdict FAILing judgment row 1:
+#        GAL  H1 unrecorded beside the FAIL (two refusals): exit 1, OPEN kept.  GAE  a verdict with a foreign
+#        schema_id (an envelope refusal, validator exit 1): OPEN kept.  GAC  an in-force SUPPRESSED entry naming 1,
+#        close given no transcript dir (the carve-out cannot verify): OPEN kept.  GAS  the per-check FAIL alone: exit 1,
+#        OPEN cleared, the `closed on a FAIL verdict` line, a REMEDY 26 naming the re-dispatch and never
+#        `re-run gate-run.sh close`, no gate-log entry added. Each near-miss is GAS's control (GAL and GAE keep the
+#        `re-run gate-run.sh close` REMEDY).
+#   GB1  arms --gate toy4 (gate_type story) while toy's GAN is open: exit 2 naming GAN and toy, OPEN and the gate-run
+#        directory unchanged.  GB2  arms --gate toy over GAN (a same-gate re-arm): exit 0, OPEN moves. control of GB1.
 #   GMX  validate-gate-manifest.sh over a skill tree whose planning.arms lost row 37: exit 1, GM3 names 37. control: GMO.
 #   GMO  the same tree with the row restored: exit 0.
 GRW="$T/gr"; GRR="$GRW/root"
@@ -1452,8 +1474,21 @@ gr_run grc1 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --
 if [ "$GRC" = 1 ] && [ "$(gr_entries)" = 0 ] && [ -s "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -q '^REMEDY 14 ' "$GRW/grc1.out"; then
   ok "GRC1 close with no snapshot: exit 1, REMEDY 14, no gate-log entry, OPEN still set"
 else bad "GRC1 rc=$GRC entries=$(gr_entries): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc1.out" | head -2 | tr '\n' ' ')"; fi
+if grep -qxF 'LEAD-ROWS: H1' "$GRW/gra.out" && [ "$(grep -A1 '^LEAD-ROWS: ' "$GRW/gra.out" | tail -1 | cut -c1-11)" = "ADJUDICATE " ]; then
+  ok "GRLR arms prints LEAD-ROWS: H1 (the one lead row close demands) on the line before ADJUDICATE"
+else bad "GRLR: $(grep -E '^(LEAD-ROWS|ADJUDICATE)' "$GRW/gra.out" | tr '\n' ' ')"; fi
 GRCORE5="$(printf -- '- %s: none\n' context_reminders_sent last_yellow_fire_tokens last_yellow_fire_turns last_red_fire_tokens last_red_fire_turns)"
 printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: old.md\n- last_gate_passed: none\n- branch: main\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n- 2026-10-25T20:00Z older entry\n\n## Context Reminders\n%s\n- hard_block_count: 1\n- 2026-12-01T00:00:00Z note\n- hard_block_class[]: [spec_ambiguity]\n- `last_red_fire_turns`: 3\n' "$GRCORE5" > "$GRR/_bmad-output/pipeline-snapshot.md"
+# GRCX: OPEN names another nonce; close GRN refuses before the snapshot op, the gate log and the metrics.
+GROF="$GRR/_bmad-output/.gate-checkpoint/OPEN"; GRXO="planning-20261120T150000Z"
+cp "$GRR/_bmad-output/pipeline-snapshot.md" "$GRW/snap.pre"; printf '%s\n' "$GRXO" > "$GROF"
+gr_run grcx close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
+if [ "$GRC" = 2 ] && grep -qF "gate-run: $GRN is not the open gate ($GRXO is): close $GRXO first; nothing was written" "$GRW/grcx.out" \
+   && cmp -s "$GRW/snap.pre" "$GRR/_bmad-output/pipeline-snapshot.md" && [ ! -e "$GRG" ] && [ ! -e "$GRR/_bmad-output/implementation-artifacts/gate-metrics.jsonl" ] \
+   && [ "$(head -1 "$GROF")" = "$GRXO" ]; then
+  ok "GRCX close under another nonce's OPEN: exit 2 naming both, snapshot byte-identical, no gate log, no metrics, OPEN untouched"
+else bad "GRCX rc=$GRC snapshot=$(cmp -s "$GRW/snap.pre" "$GRR/_bmad-output/pipeline-snapshot.md" && echo same || echo changed) gate-log=$([ -e "$GRG" ] && echo written || echo absent): $(head -2 "$GRW/grcx.out" | tr '\n' ' ' | cut -c1-300)"; fi
+printf '%s\n' "$GRN" > "$GROF"
 gr_run grc2 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ ! -e "$GRR/_bmad-output/.gate-checkpoint/OPEN" ] && grep -qx -- '- current_step_file: requirements.md' "$GRR/_bmad-output/pipeline-snapshot.md"; then
   ok "GRC2 the retry once the snapshot exists: exit 0, exactly one gate-log entry, OPEN cleared, current_step_file=requirements.md (D4)"
@@ -1507,6 +1542,73 @@ gr_run grc3 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ "$(gr_act)" = 1 ]; then
   ok "GRC3 a close retried after the snapshot op had succeeded: exit 0, still one gate-log entry and one activity line (the op is not called twice)"
 else bad "GRC3 rc=$GRC entries=$(gr_entries) activity=$(gr_act): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc3.out" | head -2 | tr '\n' ' ')"; fi
+
+# GA*/GB*: a second toy nonce at a fixed past time (no clock read), its arms record and worklist copied from GRN's.
+GAN="planning-20261120T142000Z"; GAD="$GRR/_bmad-output/gate-adjudication"; GARD="$GRR/_bmad-output/gate-run"
+cp "$GAD/$GRN.worklist" "$GAD/$GAN.worklist" && cp "$GRR/_bmad-output/pipeline-snapshot.md" "$GRW/snap.ga" \
+  && cp "$GRR/docs/escalations/pending.md" "$GRW/pending.ga" || { echo "FIXTURE BROKEN: GA world copies" >&2; exit 2; }
+ga_verdict() { # <schema_id>: GAN's verdict, judgment row 1 FAIL and every other escalated id PASS, and its dispatch write
+  python3 - "$GRR" "$GRN" "$GAN" "$1" $GRALL <<'PYE'
+import json, sys, time
+r, old, n, sid = sys.argv[1:5]
+m = json.load(open(r + "/_bmad-output/gate-run/" + old + ".json"))
+m["nonce"] = n
+json.dump(m, open(r + "/_bmad-output/gate-run/" + n + ".json", "w"), indent=1)
+d = r + "/_bmad-output/gate-adjudication/"
+doc = {"schema_id": sid, "gate_type": "planning", "gate_series_id": "planning-s7-20261120T142000Z", "gate_nonce": n,
+       "generated_at": "2026-11-20T14:20:00Z", "adjudicator_agent_id": "probe", "catalog": "core",
+       "verdicts": [{"check_id": i, "verdict": "FAIL" if i == "1" else "PASS", "evidence": "probe:1 seeded"} for i in sys.argv[5:]]}
+json.dump(doc, open(d + n + ".verdict.json", "w"))
+open(d + ".verdict-writes.jsonl", "w").write(json.dumps({"v": 1, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "stem": n, "agent_id": "probe", "session": "t", "tool": "Write"}) + "\n")
+PYE
+}
+ga_close() { gr_run "$1" close --gate toy --nonce "$GAN" --sprint 7 --step requirements.md "${@:2}"; }
+ga_open() { [ -f "$GROF" ] && head -1 "$GROF" || echo ABSENT; }
+ga_verdict "GATE_ADJUDICATION_VERDICT v1"
+bash "$GRW/core/scripts/gate-checkpoint.sh" --root "$GRR" --nonce "$GAN" open > /dev/null 2>&1 || { echo "FIXTURE BROKEN: GA open" >&2; exit 2; }
+ga_close gal --transcript-dir "$GRTD"
+if [ "$GRC" = 1 ] && [ "$(ga_open)" = "$GAN" ] && grep -q '^GATE-RESULT H1 FAIL .*has not recorded H1' "$GRW/gal.out" && grep -q '^GATE-RESULT 26 FAIL ' "$GRW/gal.out" \
+   && ! grep -q 'closed on a FAIL verdict' "$GRW/gal.out" && grep -q '^REMEDY 26 .*; fix it and re-run gate-run.sh close$' "$GRW/gal.out"; then
+  ok "GAL a FAIL verdict beside an unrecorded H1 (two refusals): exit 1, OPEN still $GAN"
+else bad "GAL rc=$GRC OPEN=$(ga_open): $(grep -E '^(GATE-RESULT|gate-run:)' "$GRW/gal.out" | tr '\n' ' ' | cut -c1-300)"; fi
+bash "$GRW/core/scripts/gate-checkpoint.sh" --root "$GRR" --nonce "$GAN" record H1 PASS > /dev/null 2>&1
+ga_verdict "NOT_A_VERDICT v1"
+ga_close gae --transcript-dir "$GRTD"
+if [ "$GRC" = 1 ] && [ "$(ga_open)" = "$GAN" ] && [ "$(grep -c '^GATE-RESULT ' "$GRW/gae.out")" = 1 ] && grep -q '^GATE-RESULT 26 FAIL ' "$GRW/gae.out" \
+   && ! grep -q 'closed on a FAIL verdict' "$GRW/gae.out" && grep -q '^REMEDY 26 .*; fix it and re-run gate-run.sh close$' "$GRW/gae.out"; then
+  ok "GAE a FAIL verdict under a foreign schema_id (the envelope arm, validator exit 1, sole refusal): exit 1, OPEN kept"
+else bad "GAE rc=$GRC OPEN=$(ga_open): $(grep -E '^(GATE-RESULT|gate-run:)' "$GRW/gae.out" | tr '\n' ' ' | cut -c1-300)"; fi
+ga_verdict "GATE_ADJUDICATION_VERDICT v1"
+printf '\n## [S7 gate - the operator dispositioned this finding] [lead] - 2026-11-20T14:00:00Z\n**Status:** SUPPRESSED\n**Suppresses:** [core] 1 - the check the operator waved through\n**Expires after:** 3 gates\n**Operator authorization:** 2026-11-20T14:00:00Z | "proceed past this one, file a backlog item"\n' >> "$GRR/docs/escalations/pending.md"
+ga_close gac
+cp "$GRW/pending.ga" "$GRR/docs/escalations/pending.md"
+if [ "$GRC" = 1 ] && [ "$(ga_open)" = "$GAN" ] && [ "$(grep -c '^GATE-RESULT ' "$GRW/gac.out")" = 1 ] && grep -q '^GATE-RESULT 26 FAIL ' "$GRW/gac.out" \
+   && ! grep -q 'closed on a FAIL verdict' "$GRW/gac.out"; then
+  ok "GAC the FAIL under an in-force SUPPRESSED entry, close given no transcript dir (the carve-out cannot verify): exit 1, OPEN kept"
+else bad "GAC rc=$GRC OPEN=$(ga_open): $(grep -E '^(GATE-RESULT|gate-run:)' "$GRW/gac.out" | tr '\n' ' ' | cut -c1-300)"; fi
+# GB1/GB2 while GAN (gate toy) is open.
+printf '# gate_type: story\n30\tscript\tstub-ok.sh\tlegacy\n' > "$GRR/.claude/skills/ai-dlc/gates/toy4.arms"
+GBL0="$(ls "$GARD" | wc -l | tr -d ' ')"
+gr_run gb1 arms --gate toy4 --sprint 7 --step stories-test-strategy.md
+if [ "$GRC" = 2 ] && grep -qF "gate-run: nonce $GAN of gate toy is open; arms --gate toy4 would overwrite it, so nothing was written" "$GRW/gb1.out" \
+   && grep -qF "gate-checkpoint.sh --nonce $GAN close" "$GRW/gb1.out" && [ "$(ga_open)" = "$GAN" ] && [ "$(ls "$GARD" | wc -l | tr -d ' ')" = "$GBL0" ]; then
+  ok "GB1 arms --gate toy4 over toy's open $GAN: exit 2 naming the nonce, its gate and the close, OPEN and gate-run/ ($GBL0 entries) unchanged"
+else bad "GB1 rc=$GRC OPEN=$(ga_open) entries=$GBL0->$(ls "$GARD" | wc -l | tr -d ' '): $(head -2 "$GRW/gb1.out" | tr '\n' ' ' | cut -c1-300)"; fi
+gr_run gb2 arms "${GRX[@]}"
+if [ "$GRC" = 0 ] && [ "$(ga_open)" != "$GAN" ] && [ "$(ga_open)" != ABSENT ] && grep -q '^GATE-RUN toy arms ADJUDICATE nonce=' "$GRW/gb2.out"; then
+  ok "GB2 a same-gate re-arm over $GAN proceeds: exit 0, OPEN moves to the new nonce"
+else bad "GB2 rc=$GRC OPEN=$(ga_open): $(grep -E '^(GATE-RUN|gate-run:)' "$GRW/gb2.out" | tr '\n' ' ' | cut -c1-300)"; fi
+bash "$GRW/core/scripts/gate-checkpoint.sh" --root "$GRR" --nonce "$GAN" open > /dev/null 2>&1 || { echo "FIXTURE BROKEN: GA re-open" >&2; exit 2; }
+GAE0="$(gr_entries)"
+ga_close gas --transcript-dir "$GRTD"
+if [ "$GRC" = 1 ] && [ "$(ga_open)" = ABSENT ] && grep -qxF "gate-run: nonce $GAN closed on a FAIL verdict; the next pass mints a fresh nonce (gate-validation.md re-dispatch)" "$GRW/gas.out" \
+   && grep -q '^GATE-RUN toy close FAIL ' "$GRW/gas.out" && [ "$(grep -c '^GATE-RESULT ' "$GRW/gas.out")" = 1 ] && [ "$(gr_entries)" = "$GAE0" ] \
+   && grep -qxF "REMEDY 26 the adjudicator FAILed check(s) 1 and nonce $GAN is closed: take them through Gate Failure, then re-dispatch, which mints a fresh nonce: gate-run.sh arms --gate toy (gate-validation.md re-dispatch)" "$GRW/gas.out" \
+   && ! grep -q 're-run gate-run.sh close' "$GRW/gas.out" \
+   && cmp -s "$GRW/snap.ga" "$GRR/_bmad-output/pipeline-snapshot.md"; then
+  ok "GAS the per-check FAIL verdict as close's only refusal: exit 1, OPEN cleared with its line, no gate-log entry, snapshot unchanged"
+else bad "GAS rc=$GRC OPEN=$(ga_open) entries=$GAE0->$(gr_entries): $(grep -E '^(GATE-RESULT|GATE-RUN|gate-run:)' "$GRW/gas.out" | tr '\n' ' ' | cut -c1-300)"; fi
+rm -f "$GRR/.claude/skills/ai-dlc/gates/toy4.arms"
 
 # GM3: the binding over a copy of the real skill tree
 GMS="$GRW/gm"; mkdir -p "$GMS/skills/ai-dlc" && skx_list && cp -R "${SKX[@]}" "$GMS/skills/ai-dlc/" || { echo "FIXTURE BROKEN: gm copy" >&2; exit 2; }
@@ -1644,9 +1746,10 @@ gx_run() { rm -rf "$GRR/_bmad-output/.gate-checkpoint" "$GRR/_bmad-output/gate-a
 
 gx_ext '<!-- GATE_ARM: za.sh | native -->'; gx_run gxa
 if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT ZA PASS examined=3 .*za:1' "$GRW/gxa.out" \
-   && grep -qxF 'GATE-RESULT ZU PENDING examined=- evidence=- lead (extension extensions/zx.md)' "$GRW/gxa.out"; then
-  ok "GXA armed ZA is a script PASS (examined=3, evidence za:1) and unarmed ZU is the exact PENDING lead line, exit 0"
-else bad "GXA rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZU)|GATE-RUN)' "$GRW/gxa.out" | tr '\n' ' ')"; fi
+   && grep -qxF 'GATE-RESULT ZU PENDING examined=- evidence=- lead (extension extensions/zx.md)' "$GRW/gxa.out" \
+   && grep -qxF 'LEAD-ROWS: ZU' "$GRW/gxa.out"; then
+  ok "GXA armed ZA is a script PASS (examined=3, evidence za:1) and unarmed ZU is the exact PENDING lead line, exit 0; LEAD-ROWS: ZU (armed ZA not owed)"
+else bad "GXA rc=$GRC: $(grep -E '^(GATE-RESULT (ZA|ZU)|GATE-RUN|LEAD-ROWS)' "$GRW/gxa.out" | tr '\n' ' ')"; fi
 
 gx_ext ''; gx_run gxo
 if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT ZA PENDING examined=- evidence=- lead (extension extensions/zx.md)$' "$GRW/gxo.out" && ! cmp -s "$GRW/gxa.out" "$GRW/gxo.out"; then
@@ -2119,6 +2222,7 @@ else bad "WKS partition-review-diff.sh: two blanks rc=$WKS2RC ($(head -c 300 "$W
 # its two near-misses).
 SICW="$T/sic"; mkdir -p "$SICW/repo" "$SICW/isdir"
 printf '# s\n## Dev Agent Record\n' > "$SICW/repo/s.md"
+mkdir -p "$SICW/repo/scripts" && printf '#!/usr/bin/env bash\n' > "$SICW/repo/scripts/ci-local.sh"
 gitw "$SICW/repo" init -q && gitw "$SICW/repo" add -A && gitw "$SICW/repo" commit -qm one
 printf 'HERMETIC-CONSUMED core/scripts/sprint-integration-check.sh\n'
 sicrun() { # <cell> <suite> <summary>: one start of the real script, output in $T/<cell>.out, exit in SICRC
@@ -2153,6 +2257,61 @@ if [ "$SICRU" = 1 ] && grep -qxF 'SUITE-FAIL 1' "$T/sic-unm.out" && grep -qE '^R
   ok "SIC unmatched failures: a suite exiting 1 with no failing-line match: SUITE-FAIL 1, RESULT FAIL, one unmatched: line naming exit 1 and the kept log holding the suite's output"
 else bad "SIC unmatched failures rc=$SICRU log=${SICUL:-none}: $(tr '\n' '|' < "$T/sic-unm.out") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
 case "$SICUL" in /?*/suite.log) rm -f -- "$SICUL"; rmdir -- "${SICUL%/suite.log}" 2>/dev/null ;; esac
+
+# --- SICR: the suite is the registry runner, read in its own vocabularies (in process, one run per state) -----------
+# --registry scripts/ci-local.sh (committed in the SIC tree) with --base HEAD, so no new test file is examined.
+#   sic-nr   the suite names no registry and exits 1 printing a ci-local `RAN, FLAGGED y` line and its summary `✗ y`
+#            row: SUITE-NOT-REGISTRY and SUITE-FAIL, fail_lines 1 (one failed check counts once), no unmatched: line.
+#   sic-py   names the registry, exits 0 printing only pytest's `6703 passed in 12.3s`: PASS, pass_lines 1.
+#   sic-rc   names the registry, exits 0 printing ci-local's ANSI `RAN, CLEAN x` and its summary rows
+#            (`RAN, CLEAN:   1`, `RAN, FLAGGED: 0`): PASS, pass_lines 1, fail_lines 0.
+#   sic-vac  names the registry, exits 0 printing nothing: SUITE-VACUOUS, a vacuous: line naming the kept log.
+#   sic-fl   names the registry, exits 1 printing ANSI `RAN, FLAGGED x`, its summary row and its `✗ x` row: fail_lines 1.
+#   sic-zp   names the registry, exits 0 printing only pytest's `0 passed in 0.1s`: SUITE-VACUOUS, pass_lines 0.
+sicreg() { # <cell> <suite>: summary in $SICW/<cell>/summary, exit in SICRC
+  ( cd "$SICW/repo" && ip_pass "$1" 0 "$T/$1.out" "$T/$1.err" "$SCR/sprint-integration-check.sh" sic_main --story-file s.md --base HEAD \
+      --registry scripts/ci-local.sh --suite "$2" --suite-summary "$SICW/$1/summary" ); SICRC=$?
+}
+sicreg sic-nr 'printf "  \033[0;31mRAN, FLAGGED\033[0m y (1s)\n    \033[0;31m✗\033[0m y\n"; exit 1'; SICRN="$SICRC"
+sicreg sic-py ': scripts/ci-local.sh; printf "6703 passed in 12.3s\n"'; SICRY="$SICRC"
+sicreg sic-rc ': scripts/ci-local.sh; printf "  \033[0;32mRAN, CLEAN\033[0m x (1s)\n\n  \033[0;32mRAN, CLEAN\033[0m:   1\n  \033[0;31mRAN, FLAGGED\033[0m: 0\n"'; SICRR="$SICRC"
+sicreg sic-vac ': scripts/ci-local.sh'; SICRV="$SICRC"
+sicreg sic-fl ': scripts/ci-local.sh; printf "  \033[0;31mRAN, FLAGGED\033[0m x (1s)\n  \033[0;31mRAN, FLAGGED\033[0m: 1\n    \033[0;31m✗\033[0m x\n"; exit 1'; SICRL="$SICRC"
+sicreg sic-zp ': scripts/ci-local.sh; printf "0 passed in 0.1s\n"'; SICRZ="$SICRC"
+SICS="$SICW/sic-nr/summary"
+if [ "$SICRN" = 1 ] && grep -qxF 'SUITE-NOT-REGISTRY scripts/ci-local.sh' "$T/sic-nr.out" && grep -qxF 'SUITE-FAIL 1' "$T/sic-nr.out" \
+   && grep -qE '^RESULT FAIL 2 .* suites=1$' "$T/sic-nr.out" \
+   && [ "$(cat "$SICS" 2>/dev/null)" = "$(printf 'suite_exit: 1\npass_lines: 0\nfail_lines: 1\nfailing:   RAN, FLAGGED y (1s)')" ]; then
+  ok "SICR suite not the registry: SUITE-NOT-REGISTRY scripts/ci-local.sh beside SUITE-FAIL 1, RESULT FAIL 2; the failed check is fail_lines 1, its ✗ row not counted again, no unmatched: line"
+else bad "SICR suite not the registry rc=$SICRN: $(tr '\n' '|' < "$T/sic-nr.out") $(head -c 200 "$T/sic-nr.err") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+SICS="$SICW/sic-py/summary"
+if [ "$SICRY" = 0 ] && grep -qE '^RESULT PASS .* suites=1$' "$T/sic-py.out" && ! grep -q '^SUITE-NOT-REGISTRY' "$T/sic-py.out" \
+   && [ "$(cat "$SICS" 2>/dev/null)" = "$(printf 'suite_exit: 0\npass_lines: 1\nfail_lines: 0')" ]; then
+  ok "SICR pytest summary: a suite naming the registry and printing only '6703 passed in 12.3s' is RESULT PASS, pass_lines 1, no SUITE-NOT-REGISTRY"
+else bad "SICR pytest summary rc=$SICRY: $(tr '\n' '|' < "$T/sic-py.out") $(head -c 200 "$T/sic-py.err") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+SICS="$SICW/sic-rc/summary"
+if [ "$SICRR" = 0 ] && grep -qE '^RESULT PASS .* suites=1$' "$T/sic-rc.out" \
+   && [ "$(cat "$SICS" 2>/dev/null)" = "$(printf 'suite_exit: 0\npass_lines: 1\nfail_lines: 0')" ]; then
+  ok "SICR ci-local RAN, CLEAN: ANSI-coloured per-check line is pass_lines 1; the RAN, CLEAN: and RAN, FLAGGED: 0 summary rows count as neither; RESULT PASS"
+else bad "SICR ci-local RAN, CLEAN rc=$SICRR: $(tr '\n' '|' < "$T/sic-rc.out") $(head -c 200 "$T/sic-rc.err") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+SICS="$SICW/sic-vac/summary"; SICVL="$(sed -n 's/^vacuous: the suite exited 0 but no line matched the pass-line pattern .*; read the full suite log at //p' "$SICS" 2>/dev/null)"
+if [ "$SICRV" = 1 ] && grep -qxF 'SUITE-VACUOUS' "$T/sic-vac.out" && grep -qE '^RESULT FAIL 1 .* suites=1$' "$T/sic-vac.out" \
+   && [ "$(sed -n '1,3p' "$SICS")" = "$(printf 'suite_exit: 0\npass_lines: 0\nfail_lines: 0')" ] && [ "$(wc -l < "$SICS" | tr -d ' ')" = 4 ] \
+   && case "$SICVL" in /?*/suite.log) [ -f "$SICVL" ] ;; *) false ;; esac; then
+  ok "SICR vacuous suite: exit 0 with no pass line is SUITE-VACUOUS, RESULT FAIL 1, one vacuous: line naming the kept log"
+else bad "SICR vacuous suite rc=$SICRV log=${SICVL:-none}: $(tr '\n' '|' < "$T/sic-vac.out") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+case "$SICVL" in /?*/suite.log) rm -f -- "$SICVL"; rmdir -- "${SICVL%/suite.log}" 2>/dev/null ;; esac
+SICS="$SICW/sic-fl/summary"
+if [ "$SICRL" = 1 ] && grep -qxF 'SUITE-FAIL 1' "$T/sic-fl.out" && grep -qE '^RESULT FAIL 1 .* suites=1$' "$T/sic-fl.out" \
+   && [ "$(cat "$SICS" 2>/dev/null)" = "$(printf 'suite_exit: 1\npass_lines: 0\nfail_lines: 1\nfailing:   RAN, FLAGGED x (1s)')" ]; then
+  ok "SICR ci-local RAN, FLAGGED: the ANSI-stripped per-check line is fail_lines 1 and the summary's failing line; the RAN, FLAGGED: 1 row and the ✗ x row are not; no unmatched: line"
+else bad "SICR ci-local RAN, FLAGGED rc=$SICRL: $(tr '\n' '|' < "$T/sic-fl.out") $(head -c 200 "$T/sic-fl.err") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+SICS="$SICW/sic-zp/summary"; SICZL="$(sed -n 's/^vacuous: the suite exited 0 but no line matched the pass-line pattern .*; read the full suite log at //p' "$SICS" 2>/dev/null)"
+if [ "$SICRZ" = 1 ] && grep -qxF 'SUITE-VACUOUS' "$T/sic-zp.out" && grep -qE '^RESULT FAIL 1 .* suites=1$' "$T/sic-zp.out" \
+   && [ "$(sed -n '1,3p' "$SICS")" = "$(printf 'suite_exit: 0\npass_lines: 0\nfail_lines: 0')" ] && case "$SICZL" in /?*/suite.log) true ;; *) false ;; esac; then
+  ok "SICR zero passed: an exit-0 suite printing only '0 passed in 0.1s' is SUITE-VACUOUS, pass_lines 0"
+else bad "SICR zero passed rc=$SICRZ: $(tr '\n' '|' < "$T/sic-zp.out") summary: $(tr '\n' '|' < "$SICS" 2>/dev/null)"; fi
+case "$SICZL" in /?*/suite.log) rm -f -- "$SICZL"; rmdir -- "${SICZL%/suite.log}" 2>/dev/null ;; esac
 
 # --- C5: check 5's --story filter over a frozen tree (BL-1186) ---------------------------------------------
 # Two stories in both canonical copies; neither key spells its file's index (story-1-9 is story-1-2-b.md, the gated

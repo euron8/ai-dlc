@@ -522,6 +522,33 @@ joined per Rule 24's Dispatch contract into the one tables file). It writes its 
 - **Artifact-size audit.** Measures the live artifacts and returns
   sizes-vs-thresholds.
 
+**Falsifier line (optional).** A deferral entry in
+`_bmad-output/planning-artifacts/carry-over-backlog.md` or
+`docs/escalations/pending.md` MAY name, on one line after its Status line, the
+single command whose output would falsify its justification:
+``Falsifier: `<command>` `` (also `**Falsifier:**` or `**Falsifier**:`, an
+optional leading `- `), the value one backtick span (a double-backtick span
+when the command holds a backtick), at most one per entry. It fills that
+item's CONDITION slot in the deferral-justification triple below. An entry
+without one keeps its prose CONDITION.
+
+**Falsifier run.** The gather analyst runs
+`bash scripts/ai-dlc/retro-close.sh falsifiers <N>` FIRST. It runs each OPEN
+entry's Falsifier through the read-only derivation allowlist and writes
+`_bmad-output/retro-artifacts/s<N>/falsifiers.md`, one section per entry
+carrying the field, and prints one `FALSIFIER`, `NOT-RUN`, `MALFORMED`,
+`UNCLASSIFIED` or `SKIPPED-CLOSED` line per entry carrying the field and a
+`RESULT` line. The analyst copies each `FALSIFIER` section's command, exit and
+literal output into the reconciliation table as that item's LIVE result; the
+lead's triple record in the retro `## Close-Out Sweep` section carries it from
+there. For an entry with no Falsifier, and for every `NOT-RUN`,
+`UNCLASSIFIED` or `MALFORMED` row, the analyst RUNS the live condition as the
+reconciliation bullet states. Exit 1 means at least one `MALFORMED` line: the
+lead rewrites each named line to the grammar above, or deletes it, in the
+sweep's mutations, then re-runs the subcommand. Exit 2 means neither file
+exists; exit 3 means a sibling program is missing or a reader refused: on
+either, the analyst runs every deferral's live condition itself.
+
 The layer-entry audit (Rule 27) is not a surface of this gather: deploy-validate ran it
 before the PVC and recorded its result at
 `_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. Read that record and
@@ -1094,8 +1121,11 @@ It stages every tracked change, every DURABLE path that `.claude/schemas/pipelin
 declares under the pipeline output directory, and `docs/retro`, `docs/reviews`, `docs/escalations` and
 `docs/ai-dlc-feedback.md`, and makes ONE commit
 `docs(retro): sprint N retrospective, reviews, and process improvements`. TRANSIENT paths are neither
-committed nor deleted. With nothing to commit it prints `COMMIT: none`. A refusal prints
-`COMMIT: HARD_BLOCK` and commits nothing. Do not hand-copy the declaration's lists into a command.
+committed nor deleted. With nothing to commit it prints `COMMIT: none`. Before committing it runs
+`audit-rule-files.sh --fail-on=local-deterministic` over the working tree. A tier-1 finding in a locally-owned or
+unresolved rule file refuses the commit with `COMMIT: HARD_BLOCK rule-file audit` and the finding lines; fix each
+finding and re-run `commit`. An audit that cannot evaluate, or is absent beside `retro-close.sh`, refuses too. A
+refusal prints `COMMIT: HARD_BLOCK` and commits nothing. Do not hand-copy the declaration's lists into a command.
 
 **6b. Push the branch.**
 

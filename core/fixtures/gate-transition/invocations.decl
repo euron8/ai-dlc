@@ -11,12 +11,12 @@
 # process, so the starts are the real gate 3 of STA, REF and POP, the two closes, the recorder starts of the other cells, and their gate-checkpoint reads).
 # BL-1186 cluster M (freeze-check fold; SPC, FZU, FZC, FZS, FZA cells): `*` 1511 -> 1522, gate-transition.sh 75 -> 76, record-only-diff.sh 197 -> 195, inproc:merge-review-shards.sh 24 -> 29; measured on one counted seed of the rebased tree.
 # BL-1300 (WILDCARD): the render-brief arms (wildcard part, cross seat, two keys at one <i>/<N>, the refusals, the old-class control) add 23 bash starts: `*` 1304 -> 1327, from the pregate J3 line on the unit tree.
-1342 *
+1377 *
 24 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 19 core/scripts/gate-run.sh
 2 core/scripts/validate-gate-manifest.sh
-31 core/scripts/validate-gate-adjudication.sh
+40 core/scripts/validate-gate-adjudication.sh
 60 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh
 # BL-1186 3c (stack build, 0.1304.0): re-counted on the stack, whose sprint-status.sh runs (E3's filtered check 5) the N7 cells also reach: sprint-status.sh 101 -> 117, validate-handoff-evidence.sh 111 -> 113, record-only-diff.sh 195 -> 197. Measured by the counted seed on the stacked commit.
@@ -26,9 +26,9 @@
 44 core/scripts/merge-review-shards.sh
 57 inproc:core/scripts/merge-review-shards.sh
 6 inproc:core/hooks/ai-dlc-dispatch-guard.sh
-39 inproc:core/scripts/gate-run.sh
+46 inproc:core/scripts/gate-run.sh
 61 inproc:core/scripts/gate-transition.sh
-4 inproc:core/scripts/sprint-integration-check.sh
+10 inproc:core/scripts/sprint-integration-check.sh
 9 inproc:core/scripts/sprint-status.sh
 5 inproc:core/scripts/validate-gate-adjudication.sh
 6 inproc:core/scripts/validate-gate-manifest.sh

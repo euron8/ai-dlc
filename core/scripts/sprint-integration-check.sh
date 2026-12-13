@@ -15,16 +15,23 @@
 #     --story-file <p>     a story file: exactly one `## Dev Agent Record` heading
 #     --registry <path>    the test registry (`ci-local`): every test file added in <base>..HEAD (a path whose basename
 #                          matches test_*, *_test.*, *.test.* or *.spec.*) must be named in it; needs --base
-#     --suite <command>    run once after the merges with `bash -c`; a non-zero exit is a failure
+#     --suite <command>    run once after the merges with `bash -c`; a non-zero exit is a failure. The suite is the
+#                          registry's runner: with --registry, a command that names neither the registry's path nor
+#                          its basename is a SUITE-NOT-REGISTRY finding
 #     --suite-summary <p>  required with --suite: the short summary file written there (suite exit code, pass and fail
-#                          line counts, up to 40 failing lines), never the suite's log; the caller commits it. A
-#                          non-zero exit with no line matching the failing-line pattern adds one `unmatched:` line
-#                          naming the exit and the full log (kept in its temporary directory for that case only), so
-#                          a suite printing its failures in another vocabulary never reads as clean
+#                          line counts, up to 40 failing lines), never the suite's log; the caller commits it. Lines
+#                          are counted with ANSI colour escapes stripped. Pass lines: `ok `, `PASS`, an indented `ok `,
+#                          a pytest summary `<n> passed` with <n> non-zero, a ci-local `RAN, CLEAN <check>`. Failing
+#                          lines: `not ok `, `FAIL`, `FAILED`, a ci-local `RAN, FLAGGED <check>` (its summary `✗` row
+#                          names the same check and is not counted again). A non-zero exit with no
+#                          failing line adds one `unmatched:` line, and a zero exit with no pass line adds one
+#                          `vacuous:` line and a SUITE-VACUOUS finding; each names the full log (kept in its temporary
+#                          directory for those cases only), so a suite printing in another vocabulary never reads clean
 # OUTPUT  one line per finding, then `RESULT PASS examined ...` or `RESULT FAIL <n> examined ...` where examined
 #         names the counts of branches, story files, append-only logs, new test files and suites it looked at:
-#     ANCESTOR <b> | MERGED <b> | CONFLICT <b> <files> | NO-REF <b> | LOST-LINE <path> <line>
+#     ANCESTOR <b> | MERGED <b> | CONFLICT <b> <files> | NO-REF <b> | LOST-LINE <path> <line> | ABSENT-AT-BASE <path>
 #     DUP-RECORD <file> <count> | NO-RECORD <file> | UNREGISTERED <test-file> | SUITE-FAIL <rc>
+#     SUITE-NOT-REGISTRY <registry> | SUITE-VACUOUS
 # EXIT    0 = no finding, 1 = at least one finding, 2 = refusal (not a git tree, dirty tree, bad option, nothing
 #         supplied to examine, --onto missing or not the checked-out sprint tree).
 # The sprint tree is the working directory; a clean tree is required because a merge needs one.
@@ -109,16 +116,27 @@ if [ -n "$registry" ]; then
   fi
 fi
 
+if [ -n "$suite" ] && [ -n "$registry" ]; then
+  case "$suite" in *"$registry"*|*"${registry##*/}"*) ;; *) finding "SUITE-NOT-REGISTRY $registry" ;; esac
+fi
+
 if [ -n "$suite" ]; then
   slog="$tmp/suite.log"
   bash -c "$suite" > "$slog" 2>&1; src=$?
-  npass="$(grep -cE '^(ok |PASS|[[:space:]]+ok )' "$slog")" || npass=0
-  nfail="$(grep -cE '^(not ok |FAIL|FAILED)' "$slog")" || nfail=0
+  # Counted over the log with ANSI colour escapes stripped; a ci-local summary row (`RAN, CLEAN:`, `RAN, FLAGGED:`)
+  # carries a colon where a per-check line carries a space and a name, so a summary row is neither pass nor failing.
+  esc="$(printf '\033')"
+  LC_ALL=C sed "s/${esc}\[[0-9;]*m//g" "$slog" > "$tmp/plain" || exit 2
+  # `0 passed` is no pass line; ci-local's `✗` row repeats a check its `RAN, FLAGGED` line already counted.
+  passre='^(ok |PASS|[[:space:]]+ok )|(^|[^[:alnum:]_.])[1-9][0-9]* passed|^[[:space:]]*RAN, CLEAN '
+  failre='^(not ok |FAIL|FAILED)|^[[:space:]]*RAN, FLAGGED '
+  npass="$(LC_ALL=C grep -cE "$passre" "$tmp/plain")" || npass=0
+  nfail="$(LC_ALL=C grep -cE "$failre" "$tmp/plain")" || nfail=0
   mkdir -p "$(dirname "$sumfile")" || exit 2
   # Collected into a file first: a clean log's grep exits 1 and an early-closing head SIGPIPEs it, and under
   # pipefail either would turn into exit 2. Only an unreadable log (grep exit 2) or a summary path that cannot be
   # opened for writing refuses.
-  grep -E '^(not ok |FAIL|FAILED)' "$slog" > "$tmp/failing"; grc=$?
+  LC_ALL=C grep -E "$failre" "$tmp/plain" > "$tmp/failing"; grc=$?
   [ "$grc" -le 1 ] || exit 2
   # The failing-line pattern is one vocabulary; a suite may print its failures in another. A non-zero exit with no
   # matched line writes one `unmatched:` line saying so and naming the full log, which is then kept (outside the tree,
@@ -126,13 +144,17 @@ if [ -n "$suite" ]; then
   { echo "suite_exit: $src"; echo "pass_lines: $npass"; echo "fail_lines: $nfail"
     head -n 40 "$tmp/failing" | cut -c1-200 | sed 's/^/failing: /'
     if [ "$src" -ne 0 ] && [ "$nfail" -eq 0 ]; then
-      keeplog=1; echo "unmatched: the suite exited $src but no line matched the failing-line pattern ^(not ok |FAIL|FAILED); read the full suite log at $slog"
+      keeplog=1; echo "unmatched: the suite exited $src but no line matched the failing-line pattern $failre; read the full suite log at $slog"
+    fi
+    if [ "$src" -eq 0 ] && [ "$npass" -eq 0 ]; then
+      keeplog=1; echo "vacuous: the suite exited 0 but no line matched the pass-line pattern $passre; read the full suite log at $slog"
     fi; } > "$sumfile" || exit 2
   echo "SUITE-SUMMARY $sumfile"
   [ "$src" -eq 0 ] || finding "SUITE-FAIL $src"
+  [ "$src" -ne 0 ] || [ "$npass" -ne 0 ] || finding "SUITE-VACUOUS"
 fi
 
-rm -f "$tmp/base" "$tmp/head" "$tmp/failing"; [ "$keeplog" = 1 ] || { rm -f "$tmp/suite.log"; rmdir "$tmp" 2>/dev/null; }
+rm -f "$tmp/base" "$tmp/head" "$tmp/failing" "$tmp/plain"; [ "$keeplog" = 1 ] || { rm -f "$tmp/suite.log"; rmdir "$tmp" 2>/dev/null; }
 ex="examined branches=${#branches[@]} story-files=${#stories[@]} logs=${#appends[@]} test-files=$ntests suites=$([ -n "$suite" ] && echo 1 || echo 0)"
 if [ "$nfind" -eq 0 ]; then echo "RESULT PASS $ex"; exit 0; fi
 echo "RESULT FAIL $nfind $ex"; exit 1

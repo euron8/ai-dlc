@@ -20,6 +20,11 @@
 #   h3   2.1 moved to review, hold kept -> exit 1, STALE-HOLD story-320-4 (2.1)
 #   h4   a hold line with no `since` -> exit 1, MALFORMED-HOLD
 #   h5   no snapshot -> exit 2; also no `## Open Items` -> exit 2, an unclosed code fence -> exit 2, and no yaml (list-stories exit 2) -> exit 2
+#   g1-g4 --gate-population: an authorized hold reads HELD once for two hold lines, an unnamed one HELD-UNRULED (g1);
+#        an archived authorization rules 2.1 and `story 1.30` does not rule 1.3
+#        (g2); no pending.md -> exit 2 (g3); an S319 entry naming 2.1 and an S320 one naming 2.1.3 rule neither hold, an
+#        unbulleted held: line in graph's s326 shape is a hold (HELD-UNRULED for 1.3, HELD for 2.2 an S320 entry names),
+#        an unbulleted one with no `since` is MALFORMED-HOLD (g4)
 #   h6   1.3 accounted by a row whose ROLE names `story 1.3` -> exit 0
 #   h6b  the row names `story 1.30` instead -> exit 1, UNACCOUNTED story-320-3 (1.3) (boundary near-miss)
 #   h6n  1.3 dispatched in spawn-ledger.jsonl only, no row, no hold -> exit 1, UNACCOUNTED (the ledger is never read)
@@ -446,6 +451,42 @@ w="$WORK/h5-noyaml"; world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV
 rm "$w/_bmad-output/implementation-artifacts/sprint-status.yaml"
 drive "$VAL" "$w"
 [ "$RC" = 2 ] && grep -q 'list-stories exited 2' <<<"$OUT" && ok "h5: list-stories unevaluable (no yaml) is exit 2" || bad "h5: no yaml rc=$RC $OUT"
+
+# g-arms: --gate-population (the Check 1/4 population at the sprint-review and retro gates). Each world holds 2.1 by yaml key
+# and again as `2.1` (one story, one line), and 1.3 by `<e>.<i>`; an entry authorizes 2.1 as `story 2.1`. g1: that entry is in
+# pending.md and nothing names 1.3; g2: that entry is in pending-archive.md and pending.md's one entry names `story 1.30`;
+# g3: no pending.md.
+gpw() { # <dir> <file for the 2.1 entry: pending.md or pending-archive.md> <second pending.md entry body, may be empty>
+  world "$1" ready-for-dev
+  snap "$1" "$HOLD_KEY"$'\n'"$(held_on 1.3 'the gas probe passes')"$'\n'"$(held_on 2.1 "$T13")" "$ROW_DELIV" sprint-review.md
+  mkdir -p "$1/docs/escalations"; printf '# Escalations\n' > "$1/docs/escalations/pending.md"
+  printf '\n## [S320-ESC-1] hold story 2.1\n- **Status:** RESOLVED\n**Operator authorization:** 2026-12-01 hold story 2.1 out of the sprint\n' >> "$1/docs/escalations/$2"
+  [ -z "$3" ] || printf '\n## [S320-ESC-2] defer\n%s\n' "$3" >> "$1/docs/escalations/pending.md"
+}
+gdrive() { OUT="$(AI_DLC_PROJECT_ROOT="$1" vhs_drive --root "$1" --gate-population 2>&1)"; RC=$?; }
+gone() { [ "$(grep -c '^HELD story-320-4 ' <<<"$OUT")" = 1 ]; } # the two 2.1 hold lines print one line
+w="$WORK/g1"; gpw "$w" pending.md ""; gdrive "$w"
+[ "$RC" = 0 ] && has 'HELD story-320-4 (2.1)' && gone && has 'HELD-UNRULED story-320-3 (1.3)' && has 'RESULT held=1 unruled=1 malformed=0' \
+  && ok "g1: a hold an entry authorizes reads HELD once for its two hold lines, a hold no entry names reads HELD-UNRULED" || bad "g1: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
+w="$WORK/g2"; gpw "$w" pending-archive.md '**Operator authorization:** 2026-12-01 story 1.30 deferred'; gdrive "$w"
+[ "$RC" = 0 ] && has 'HELD story-320-4 (2.1)' && gone && has 'HELD-UNRULED story-320-3 (1.3)' && has 'RESULT held=1 unruled=1 malformed=0' \
+  && ok "g2: an archived authorization rules 2.1; one naming story 1.30 does not rule the 1.3 hold" || bad "g2: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
+w="$WORK/g3"; gpw "$w" pending.md ""; rm "$w/docs/escalations/pending.md"; gdrive "$w"
+[ "$RC" = 2 ] && grep -q 'UNEVALUABLE -- no escalations file at .*/docs/escalations/pending.md' <<<"$OUT" && ! grep -q '^HELD' <<<"$OUT" \
+  && ok "g3: no pending.md is exit 2 naming it" || bad "g3: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
+# g4: another sprint's entry (S319) authorizes `story 2.1` (ids restart per sprint), this sprint's entry names `2.1.3` and
+# `story 2.2`. 1.3 and 2.2 are held only by unbulleted `held:` lines in the shape graph's s326 snapshot carried (written by
+# snapshot-update.sh --line-replace before it added the bullet): each is a hold, 1.3 unruled (2.1.3 does not name it) and
+# 2.2 ruled. An unbulleted `held:` line with no `since` is MALFORMED-HOLD.
+G4ACT="operator per-command graphman confirmations for sgd133 retirement, run only after the release (re-confirmed by the operator at the deploy-validate approval 'Approve merge and deploy (Recommended)' with 1.3 held, 13:48:10Z; the operator's release-time action, unchanged)"
+w="$WORK/g4"; world "$w" ready-for-dev with22
+snap "$w" "$HOLD_KEY"$'\n'"held: story-320-3 until $G4ACT since 1797086521"$'\n'"held: story-320-5 until $G4ACT since 1797086521"$'\n'"held: story-320-1 until the gas probe passes" "$ROW_DELIV" sprint-review.md
+mkdir -p "$w/docs/escalations"
+printf '# Escalations\n\n## [S319-ESC-9] hold story 2.1\n**Operator authorization:** 2026-11-01 hold story 2.1 out of the sprint\n\n## [S320-ESC-2] defer\n**Operator authorization:** 2026-12-01 story 2.1.3 deferred\n**Operator authorization:** 2026-12-01 hold story 2.2 until the release\n' > "$w/docs/escalations/pending.md"
+gdrive "$w"
+[ "$RC" = 0 ] && has 'HELD-UNRULED story-320-4 (2.1)' && has 'HELD-UNRULED story-320-3 (1.3)' && has 'HELD story-320-5 (2.2)' \
+  && has "MALFORMED-HOLD held: story-320-1 until the gas probe passes" && has 'RESULT held=1 unruled=2 malformed=1' \
+  && ok "g4: an S319 entry naming 2.1 rules no S320 hold, 2.1.3 does not rule 1.3, an unbulleted s326-shape held: line is a hold (unruled 1.3, ruled 2.2), one with no since is MALFORMED-HOLD" || bad "g4: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
 
 # l-arms: sprint-status.sh list-edges, through the shim's in-process entry. Each refusal is exit 2 with ONE stderr line naming its
 # reason; the allow twin is the declared edge, which prints its line and exits 0.

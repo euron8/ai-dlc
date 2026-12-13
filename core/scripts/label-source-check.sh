@@ -3,6 +3,7 @@
 #
 #   label-source-check.sh --items ID[,ID...] [--sprint N] [--backlog FILE] [--history-dir DIR]
 #   label-source-check.sh --all              [--sprint N] [--backlog FILE] [--history-dir DIR]   (measurement; reads every item)
+#   label-source-check.sh --entries FILE     (the ITEM and STATUS rules alone, for retro-close.sh falsifiers)
 #
 # Called at two sites with one program: carry-over evaluation (items a sprint takes into scope, whatever
 # sprint wrote the label) and implementation exit (items whose label this sprint wrote). It never blocks:
@@ -31,6 +32,10 @@
 #         `## `). The SHA locator resolves when the file holds `- SHA256: <hex>`.
 # SNAPSHOT  pass the item token `pipeline-snapshot` to also check every line of the pipeline snapshot that names an
 #         operator-held, operator-deferred, operator-labelled or operator directive label (id pipeline-snapshot:<line>).
+# ENTRIES  --entries FILE prints, per ITEM in FILE, `ENTRY<TAB><heading line><TAB><Status line, 0 when none><TAB>
+#         <token, - when none><TAB><id>` and exits 0 (2 when FILE is unreadable). <token> is the first word of the
+#         STATUS text, backticks, bold and edge punctuation stripped, upper-cased; `IN SPRINT` reads IN-SPRINT. An
+#         item's lines run from its heading to the next ITEM's heading.
 # BACKED  at least one operator locator and every one resolves.   STALE  a locator does not resolve.
 # UNBACKED  a label with no operator locator.
 #
@@ -67,7 +72,7 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 [ -n "$AI_DLC_ROOT" ] || { echo "label-source-check: cannot resolve the project root; set AI_DLC_PROJECT_ROOT" >&2; exit 2; }
 # --- end AI_DLC_ROOT --------------------------------------------------------
 
-ITEMS=""; ALL=0; SPRINT="<sprint>"; VERBOSE=0
+ITEMS=""; ALL=0; SPRINT="<sprint>"; VERBOSE=0; ENTRIES=""
 BACKLOG="$AI_DLC_ROOT/_bmad-output/planning-artifacts/carry-over-backlog.md"
 HDIR="$AI_DLC_ROOT/_bmad-output"
 SNAP="$AI_DLC_ROOT/_bmad-output/pipeline-snapshot.md"
@@ -76,6 +81,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --items)       [ $# -ge 2 ] || { echo "label-source-check: --items needs a value" >&2; exit 2; }; ITEMS="$2"; shift 2 ;;
     --all)         ALL=1; shift ;;
+    --entries)     [ $# -ge 2 ] || { echo "label-source-check: --entries needs a value" >&2; exit 2; }; ENTRIES="$2"; shift 2 ;;
     --sprint)      [ $# -ge 2 ] || { echo "label-source-check: --sprint needs a value" >&2; exit 2; }; SPRINT="$2"; shift 2 ;;
     --backlog)     [ $# -ge 2 ] || { echo "label-source-check: --backlog needs a value" >&2; exit 2; }; BACKLOG="$2"; shift 2 ;;
     --history-dir) [ $# -ge 2 ] || { echo "label-source-check: --history-dir needs a value" >&2; exit 2; }; HDIR="$2"; shift 2 ;;
@@ -84,29 +90,47 @@ while [ $# -gt 0 ]; do
     *) echo "label-source-check: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
-if [ "$ALL" -eq 0 ] && [ -z "$ITEMS" ]; then
-  echo "usage: label-source-check.sh (--items ID[,ID...] | --all) [--sprint N] [--backlog FILE] [--snapshot FILE] [--history-dir DIR] [-v]" >&2
-  exit 2
-fi
-[ -f "$BACKLOG" ] || [ -f "$SNAP" ] || { echo "LABEL-SOURCE: SKIPPED -- no backlog at $BACKLOG and no snapshot at $SNAP"; exit 0; }
-
-# id <TAB> 1 when the item has an operator line, else 0 <TAB> collapsed row text (Status text, then operator lines)
-rows="$(awk '
-  function flush() { if (id != "" && (have || ol != "")) print id "\t" (ol != "" ? 1 : 0) "\t" st ol }
+# THE ITEM AND STATUS RULES (header ITEM, STATUS, ENTRIES), one awk for the rows below and for --entries.
+# mode=entries: one ENTRY line per item (see ENTRIES); otherwise: id <TAB> 1 when the item has an operator line,
+# else 0 <TAB> collapsed row text (Status text, then operator lines).
+LSC_ITEM_AWK='
+  function stok(s,   w, n, t, u) {
+    n = split(s, w, /[[:space:]]+/); t = ""; u = ""
+    if (n >= 1) { t = w[1]; if (t == "" && n >= 2) { t = w[2]; u = (n >= 3 ? w[3] : "") } else u = (n >= 2 ? w[2] : "") }
+    gsub(/[`*]/, "", t); gsub(/^[^A-Za-z0-9_-]+|[^A-Za-z0-9_-]+$/, "", t); t = toupper(t)
+    gsub(/[`*]/, "", u); gsub(/^[^A-Za-z0-9_-]+|[^A-Za-z0-9_-]+$/, "", u); u = toupper(u)
+    if (t == "IN" && u == "SPRINT") t = "IN-SPRINT"
+    return t
+  }
+  function flush() {
+    if (mode == "entries") { if (hl) printf "ENTRY\t%d\t%d\t%s\t%s\n", hl, sln, (tok == "" ? "-" : tok), (id == "" ? "-" : id); return }
+    if (id != "" && (have || ol != "")) print id "\t" (ol != "" ? 1 : 0) "\t" st ol
+  }
   /^##+ / { h = $0; match(h, /^#+/); lv = RLENGTH; sub(/^##+ +/, "", h)
             if (id != "" && lv > ilv && h !~ /CO-[A-Za-z0-9_.-]+/) next
-            flush(); id = ""; ilv = lv; st = ""; ol = ""
+            flush(); id = ""; ilv = lv; st = ""; ol = ""; hl = FNR; sln = 0; tok = ""
             if (match(h, /CO-[A-Za-z0-9_.-]+/)) id = substr(h, RSTART, RLENGTH); else { split(h, w, " "); id = w[1] }
             have = 0; next }
   id == "" { next }
-  !have && (p = index($0, "**Status:**")) > 0 { st = substr($0, p); gsub(/[ \t]+/, " ", st); have = 1
+  !have && (p = index($0, "**Status:**")) > 0 { st = substr($0, p); gsub(/[ \t]+/, " ", st); have = 1; sln = FNR; tok = stok(substr($0, p + 11))
     pre = tolower(substr($0, 1, p - 1)); if ($0 ~ /^\*\*Filed:\*\*/) gsub(/operator[- ]directive/, "", pre)
     if (pre ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/) { s = substr($0, 1, p - 1); gsub(/[ \t]+/, " ", s); ol = ol " " s }
     next }
   { l = tolower($0); if ($0 ~ /^\*\*Filed:\*\*/) gsub(/operator[- ]directive/, "", l)
     if (l ~ /operator[- ](held|hold|deferred|labelled|labeled|directive)|held by operator/) { s = $0; gsub(/[ \t]+/, " ", s); ol = ol " " s } }
   END { flush() }
-' "$BACKLOG" 2>/dev/null)"
+'
+if [ -n "$ENTRIES" ]; then
+  [ -f "$ENTRIES" ] && [ -r "$ENTRIES" ] || { echo "label-source-check: --entries: cannot read $ENTRIES" >&2; exit 2; }
+  awk -v mode=entries "$LSC_ITEM_AWK" "$ENTRIES" || exit 2
+  exit 0
+fi
+if [ "$ALL" -eq 0 ] && [ -z "$ITEMS" ]; then
+  echo "usage: label-source-check.sh (--items ID[,ID...] | --all) [--sprint N] [--backlog FILE] [--snapshot FILE] [--history-dir DIR] [-v] | --entries FILE" >&2
+  exit 2
+fi
+[ -f "$BACKLOG" ] || [ -f "$SNAP" ] || { echo "LABEL-SOURCE: SKIPPED -- no backlog at $BACKLOG and no snapshot at $SNAP"; exit 0; }
+rows="$(awk "$LSC_ITEM_AWK" "$BACKLOG" 2>/dev/null)"
 # The pipeline snapshot carries sprint-state labels in prose (id pipeline-snapshot:<line>; selected by the
 # item token `pipeline-snapshot`): a line naming an operator hold, deferral or directive is one labelled row.
 if [ -f "$SNAP" ]; then

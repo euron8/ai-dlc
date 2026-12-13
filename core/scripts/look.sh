@@ -345,7 +345,7 @@ lk_gate() {
       gt="$LK_IA/s$LK_SPRINT/gate-transition"
       if [ -n "$g" ]; then f="$(lk_newest "$gt/$subj-g$g"-p*.plan)"; else f="$(lk_newest "$gt/$subj"-g*-p*.plan)"; fi
       if [ -n "$f" ] && [ -f "$f" ]; then
-        lk_numbered "$f" '^(story|gate|pass|sha|base|route|worktree|story-file|captures|prior|shard-dir|manifest):' 20 || :
+        lk_numbered "$f" '^(story|gate|pass|sha|base|route|worktree|story-file|captures|prior|shard-dir|manifest|lead-rows):' 20 || :
         lk_row "$(lk_rel "$f"): gate-log lines=$(grep -c '^gate-log: ' "$f")"
       else lk_absent "gate-transition plan $(lk_rel "$gt")/$subj-g${g:-<N>}-p<K>.plan"; fi
       ;;
