@@ -870,6 +870,37 @@ src_rec() { # <world> <body> -- a record no join wrote, checked by --sources
   printf '%b' "$2" > "$1/rec.md"
   AI_DLC_PROJECT_ROOT="$1" bash "$3" --sources "$1/rec.md" --sprint 305 > "$JO" 2>&1; RC=$?
 }
+# ---- THE SEAL'S SOURCE GRAMMAR (BL-974, wait-for-deliverable.sh header "--mark", term 9). seal_src_world <variant> ->
+# SSW (a world with s305 seats), SSR1 (the round-1 party record) and SSR2 (the record --mark-repair seals). Variants:
+#   off  the s325 shape: a party-named lane record, a joined lane part with one seat-sourced entry, then the serial
+#        block's triple and check lines and an appended `## Sweep` entry carrying `- source: n/a` (BADFORM)
+#   rem  off with EXACTLY the field lines the seal's remedy names deleted (source:, disposition:, edit:, derivation:)
+#   fen  rem with `- source: n/a` inside the sweep's fence
+#   seg  off closed by an earlier `repair-complete: serial` line, then a clean seat-sourced segment of this call
+#   lane a joined lane part with a BADFORM line, sealed by its column-0 seat-complete: line, then a clean serial segment
+#   np   a NON-party name (requirements-elicitation-serial-repair-p1.md) carrying a seat token AND `- source: gate
+#        arithmetic` -- src_kind reads it PARTY, the join's name rule does not
+#   npp  the np body under a name carrying `-party` that the name rule does not admit (graph s325's
+#        stories-party-escalation-repair-p1.md): past the seal's `-party` pre-filter, so party_name itself decides
+SSW_SWEEP='\n- artifact: _bmad-output/planning-artifacts/s305/architecture.md\n- artifact_sha_before: 0\n- artifact_sha_after: 0\n- advisor: called\n- derivations: deferred to the join\n\n## Sweep\n\n### sweep — after every lane\n- source: n/a\n- disposition: repaired\n- edit: n/a (no change)\n- derivation:\n\n```text\n$ grep -c sweep architecture.md\n```\n'
+seal_src_world() {
+  local s
+  SSW="$(mktemp -d "$WORK/ssw.XXXXXX")" && mkdir -p "$SSW/.claude" "$SSW/_bmad-output/planning-artifacts/s305" && seat_seed "$SSW" 305 || return 1
+  s="$SSW/_bmad-output/planning-artifacts/s305"; SSR1="$s/architecture-party-repair-p1.md"; SSR2="$s/architecture-party-serial-repair-p1.md"
+  printf '### F-1 — MAJOR\n- disposition: repaired\n- source: architecture-dev-1.md#F-1\n' > "$SSR1"
+  { printf '<!-- shard: lane-1.md -->\n### lane F-2 — MAJOR\n- source: architecture-dev-1.md#F-2\n- disposition: repaired\n- edit: n/a (no edit)\n'
+    printf "$SSW_SWEEP"; } > "$SSR2"
+  case "$1" in
+    off) ;;
+    rem|fen) awk -v f="$1" '/^- (source: n\/a|disposition: repaired|edit: n\/a \(no change\)|derivation:)$/ && seen { next }
+                  /^### sweep/ { seen = 1 } { print } f == "fen" && seen && /^```text$/ { print "- source: n/a" }' "$SSR2" > "$SSR2.t" && mv "$SSR2.t" "$SSR2" ;;
+    seg) printf 'repair-complete: serial 1 sha=0\n\n### lane F-3 — MINOR\n- source: architecture-dev-1.md#F-3\n- disposition: repaired\n' >> "$SSR2" ;;
+    lane) printf '<!-- shard: lane-1.md -->\n### lane F-2 — MAJOR\n- source: n/a\n- disposition: repaired\n\nseat-complete: architecture-party-serial remediator lane-1 sha=0 findings=1\n\n## Serial\n\n### F-3 — MINOR\n- source: architecture-dev-1.md#F-3\n- disposition: repaired\n' > "$SSR2" ;;
+    np|npp) SSR2="$s/requirements-elicitation-serial-repair-p1.md"; [ "$1" = np ] || SSR2="$s/stories-party-escalation-repair-p1.md"
+        printf '### E-1\n- source: architecture-dev-1.md#F-1\n- disposition: repaired\n\n### E-2\n- source: gate arithmetic\n- disposition: repaired\n' > "$SSR2" ;;
+    *) return 1 ;;
+  esac
+}
 p_srcok() { # --sources: colliding ids keyed by file -> rc 0, the count line names 2 entries and 3 sources
   local w; w="$(mktemp -d "$WORK/src.XXXXXX")" && mkdir -p "$w/.claude" && seat_seed "$w" 305 || return 1
   src_rec "$w" '### F-1\n- disposition: repaired\n- source: architecture-dev-1.md#F-1 architecture-tea-1.md#F-1\n\n### F-4\n- disposition: repaired\n- source: architecture-tea-1.md#F-4\n' "$1"

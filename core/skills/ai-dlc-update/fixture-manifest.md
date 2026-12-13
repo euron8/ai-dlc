@@ -124,6 +124,7 @@ core_manifest:
   - core/fixtures/fold-architect-ledger-join/**
   - core/fixtures/foreground-budget-deny/**
   - core/fixtures/ask-shape-hook/**
+  - core/fixtures/commit-inflight-guard/**
   - core/fixtures/inflight-row-shape/**
   - core/fixtures/inflight-row-hook/**
   - core/fixtures/snapshot-edit-deny/**

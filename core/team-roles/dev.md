@@ -96,6 +96,10 @@ carries the same instruction; this section is its standing copy.
   contains only story-level tasks created by the lead.
 - Commit your story's changes before you report it done. Never leave
   uncommitted changes in the worktree when you go idle.
+- **When the commit guard denies your commit**, this is the exception to the
+  bullet above and to the handoff check: do not retry and do not wait. Report
+  done, naming every file you left uncommitted; the lead commits them after
+  the wave.
 - **Atomic refactor commits (death-recovery).** For a multi-file refactor,
   commit each phase atomically — in particular, a symbol-removal commit BEFORE
   the commit that updates its callers — so a mid-flight interruption leaves an

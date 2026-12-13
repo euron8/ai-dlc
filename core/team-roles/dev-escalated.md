@@ -59,6 +59,9 @@ every role contract, so they add nothing either. There is no second copy of the 
 `dev.md` is the single source of truth for how a Dev teammate behaves. This role is
 that same teammate on the key this file names.
 
+When the commit guard denies your commit, do not retry and do not wait. Report done, naming every
+file you left uncommitted; the lead commits them after the wave.
+
 Do not weigh, down-shift, or re-request a model, and do not compare your key or effort
 to `dev.md`'s — they may be identical. The lead bound your role by routing the story
 here; the dispatch guard binds the key; what it resolves to is operator config.

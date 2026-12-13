@@ -432,6 +432,22 @@ lane_name() {
     *) return 1 ;;
   esac
 }
+# party_name <record basename, shard dir name or artifact> -> 0 iff the join reads it as a PARTY round's:
+# `.md`, then `-repair-p<M>` or `-repair` (the lane_name grammar) stripped, the artifact ends `-party` or
+# `-party-serial` (the subject's `requirements-party-repair` strips to `requirements-party`). The ONE name
+# rule: the parts-mode dir derivation and the --artifact derivation below call it, and
+# wait-for-deliverable.sh --mark-repair loads it behind the SRC-TOKENS-MARK sentinel. Builtins only.
+# Every name it admits contains `-party`: the seal opens this file only for such a basename, a necessary
+# condition of this rule, never a second rule. Keep it so.
+party_name() {
+  local pn_="${1%.md}"
+  case "$pn_" in
+    *-repair-p[0-9]*) pn_="${pn_%-repair-p*}" ;;
+    *-repair) pn_="${pn_%-repair}" ;;
+  esac
+  case "$pn_" in *-party|*-party-serial) return 0 ;; esac
+  return 1
+}
 
 SPRINT=""; ARTIFACT=""; PASS=""; APATH=""; SINCE=""; UNTIL=""; DOCUMENT=""; REPDIR=""; DOCMODE=0; KEEPSEC=0
 SUBJMODE=0; SUBJ_BASE=""; SRCMODE=0; SRC_REC=""; SRC_MORE=""; RERUN=""; AGENTMODE=0; AGENT_ID=""; SEATROUND=""
@@ -510,26 +526,7 @@ src_check() {
     while [ "$n_" -gt 0 ]; do g_=$((g_ + 1)); set -- "$@" "G_=$g_" "$1"; shift; n_=$((n_ - 1)); done
   fi
   sdp="$(cd "$sd" 2>/dev/null && pwd -P)" || sdp="$sd"
-  toks="$(awk -v DK="$DISP_KEY_ERE" -v NG_="$g_" '
-    function flush() { if (disp && !nsrc && !ruled) print "NOSOURCE\t" cf "\t" cur; if (disp) ne++; disp = 0; nsrc = 0; ruled = 0 }
-    # THE BATCH BOUNDARY: the last group tail, then its counts reset.
-    FNR == 1 && G_ != pg { if (ng_++) { flush(); print "N\t" ne + 0 "\t" ns + 0; print "\034"; ne = 0; ns = 0 }; pg = G_ }
-    FNR == 1 { flush(); cur = "(before any heading)"; cf = FILENAME; sub(/.*\//, "", cf); fence = 0 }
-    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
-    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
-    fence { next }
-    /^#+[ \t]/ { flush(); cur = $0; sub(/^#+[ \t]+/, "", cur); next }
-    $0 ~ DK { disp = 1; v = tolower($0); sub(/^[^:]*:/, "", v); gsub(/[*_`]/, "", v); sub(/^[ \t]+/, "", v)
-      sub(/[^a-z-].*$/, "", v); ruled = (v == "operator-ruling"); next }
-    /^[[:space:]-]*[*_`]*source[*_`]*:/ {
-      nsrc++; v = $0; sub(/^[^:]*:/, "", v); n = 0
-      while (match(v, /[A-Za-z0-9_.\/-]+[.]md#[A-Za-z0-9][A-Za-z0-9.-]*/)) {
-        t = substr(v, RSTART, RLENGTH); v = substr(v, RSTART + RLENGTH); sub(/[.-]+$/, "", t); n++; ns++
-        gsub(/\/\/+/, "/", t); print "T\t" cf "\t" t
-      }
-      if (!n) { l = $0; sub(/^[ \t]+/, "", l); print "BADFORM\t" cf "\t" l }
-      next }
-    END { flush(); if (NG_ > 0 && ng_ != NG_) print "BATCHLOST"; print "N\t" ne + 0 "\t" ns + 0 }' "$@")"
+  toks="$(src_tokens "$g_" "$@")"
   # One awk over every seat file of the sprint; a glob that matched nothing leaves no file, and
   # every source then reads NOFILE -- a refusal, never a pass.
   set -- "$sd"/*.md
@@ -550,6 +547,39 @@ src_check() {
       next }
     { print }'
 }
+# THE TOKEN SCAN, exposed (BL-974): src_check calls src_tokens, and wait-for-deliverable.sh --mark-repair
+# extracts src_tokens and src_badform below this sentinel (with party_name and DISP_KEY_ERE) and relays the
+# join's own BADFORM text at the seal. Column 0, one line: the seal reads support from it with builtins.
+# SRC-TOKENS-MARK v1
+# src_tokens <groups> <record>... -> per record "T\t<rec>\t<token>" per seat token, "BADFORM\t<rec>\t<line>" per
+# `source:` line naming none, "NOSOURCE\t<rec>\t<heading>" per dispositioned entry with no `source:` line, then
+# "N\t<entries>\t<sources>"; fences skipped. <groups> is 0 for one question, else the batch group count (G_=).
+src_tokens() {
+  awk -v DK="$DISP_KEY_ERE" -v NG_="$1" '
+    function flush() { if (disp && !nsrc && !ruled) print "NOSOURCE\t" cf "\t" cur; if (disp) ne++; disp = 0; nsrc = 0; ruled = 0 }
+    # THE BATCH BOUNDARY: the last group tail, then its counts reset.
+    FNR == 1 && G_ != pg { if (ng_++) { flush(); print "N\t" ne + 0 "\t" ns + 0; print "\034"; ne = 0; ns = 0 }; pg = G_ }
+    FNR == 1 { flush(); cur = "(before any heading)"; cf = FILENAME; sub(/.*\//, "", cf); fence = 0 }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    /^#+[ \t]/ { flush(); cur = $0; sub(/^#+[ \t]+/, "", cur); next }
+    $0 ~ DK { disp = 1; v = tolower($0); sub(/^[^:]*:/, "", v); gsub(/[*_`]/, "", v); sub(/^[ \t]+/, "", v)
+      sub(/[^a-z-].*$/, "", v); ruled = (v == "operator-ruling"); next }
+    /^[[:space:]-]*[*_`]*source[*_`]*:/ {
+      nsrc++; v = $0; sub(/^[^:]*:/, "", v); n = 0
+      while (match(v, /[A-Za-z0-9_.\/-]+[.]md#[A-Za-z0-9][A-Za-z0-9.-]*/)) {
+        t = substr(v, RSTART, RLENGTH); v = substr(v, RSTART + RLENGTH); sub(/[.-]+$/, "", t); n++; ns++
+        gsub(/\/\/+/, "/", t); print "T\t" cf "\t" t
+      }
+      if (!n) { l = $0; sub(/^[ \t]+/, "", l); print "BADFORM\t" cf "\t" l }
+      next }
+    END { flush(); if (NG_ > 0 && ng_ != NG_) print "BATCHLOST"; print "N\t" ne + 0 "\t" ns + 0 }' "${@:2}"
+}
+# src_badform <record> <line> -> SRC_BADFORM, the join's BADFORM refusal text (a variable, so no fork per line).
+src_badform() {
+  SRC_BADFORM="${1}: '${2}' names no <seat-file>.md#<finding-id>"
+}
 # src_refusals <src_check output> -> calls refuse per defect; SRC_E / SRC_S carry the counts.
 src_refusals() {
   local k r d b i w c
@@ -558,7 +588,7 @@ src_refusals() {
     case "$k" in
       N) SRC_E="$r"; SRC_S="$d" ;;
       NOSOURCE)   refuse "${r}: the entry '${d}' carries a disposition and no 'source:' line; a party repair names the seat finding it applies as 'source: <seat-file>#<finding-id>'" ;;
-      BADFORM)    refuse "${r}: '${d}' names no <seat-file>.md#<finding-id>" ;;
+      BADFORM)    src_badform "$r" "$d"; refuse "$SRC_BADFORM" ;;
       FOREIGN)    refuse "${r}: source ${d} names a file outside ${SEAT_DIR}; a party repair applies its own sprint's seat findings" ;;
       NOFILE)     refuse "${r}: source ${d} names no seat file (${SEAT_DIR}/${b} does not exist)" ;;
       UNRESOLVED) if [ "${c:-0}" = 0 ]; then
@@ -2082,7 +2112,7 @@ if [ "$PARTMODE" = 1 ]; then
            SPRINT="$_cpk"
            case "${_cpd##*/}" in
              *-repair-p[0-9]*) ARTIFACT="${_cpd##*/}"; ARTIFACT="${ARTIFACT%-repair-p*}" ;;
-             requirements-party-repair) PARTY=1 ;;
+             *) ! party_name "${_cpd##*/}" || PARTY=1 ;;
            esac
          fi ;;
     esac
@@ -2161,7 +2191,7 @@ SPRINT="${SPRINT#s}"
 # --escalations reads one record and no seat directory, so its --sprint is optional.
 [ "$SRCMODE" = 2 ] && [ -z "$SPRINT" ] && SPRINT=0
 case "$SPRINT" in ''|*[!0-9]*) die "--sprint must be a sprint number (got '${SPRINT}')" ;; esac
-case "$ARTIFACT" in *-party|*-party-serial) PARTY=1 ;; esac
+[ -z "$ARTIFACT" ] || ! party_name "$ARTIFACT" || PARTY=1
 # Set before the mode split: the record modes read it too (an operator-ruling cite is an ISO stamp).
 if [ "$SRCMODE" != 0 ] || [ "$PARTMODE" = 1 ] || [ -n "$SEATROUND" ]; then
   :

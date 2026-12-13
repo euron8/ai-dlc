@@ -234,6 +234,9 @@ H1/H2 stay with the lead — a self-test is never escalated into the mechanism i
   A `FAIL` line fails this check. Never source a verdict from recollection: a lead-asserted gate
   claim is how a sprint ran deploy as APPROVED while its gate-1 review file on disk still read
   NEEDS_REWORK.
+- **A review commit the commit guard denied.** The lead commits a review file a reviewer
+  reported as left uncommitted once the wave has drained. `check-sprint-review-verdicts.sh`
+  reads the file on disk, so Check 1 does not wait on that commit.
 - **The verdict line.** `grep -inE '^[-#*[:space:]]*([A-Za-z][A-Za-z-]*[[:space:]]+)?(verdict|decision)[*[:space:]]*(:.*)?$' <review-file>`
 - **The gate comes from the citation, not the filename.** A file the story's
   Gate-status line cites for gate 1 is read against `code-reviewer.md`'s set; a

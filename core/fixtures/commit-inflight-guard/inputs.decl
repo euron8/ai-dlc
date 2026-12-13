@@ -1,0 +1,13 @@
+# The guard is driven in process and as a program; it sources the shared live-set library beside it; the advisor gate
+# is read for the COMMIT-GRAMMAR byte-identity binding (arm B).
+!core/hooks/ai-dlc-commit-inflight-guard.sh
+!core/hooks/ai-dlc-handoff-pending.sh
+!core/hooks/ai-dlc-advisor-gate.sh
+# The harness-origin declaration the guard resolves its notification prefix from; copied into the world.
+core/schemas/harness-origin.json
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/world.sh

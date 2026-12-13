@@ -1,0 +1,7 @@
+# commit-inflight-guard's starts of core/hooks/ai-dlc-commit-inflight-guard.sh (BL-879 grammar). Every other drive is in
+# process: run.sh loads the hook once and calls cig_main through inproc_run (lib/inproc.sh). One cli cell per distinct
+# output class (the jq deny, silence, the jq-absent raw deny), each started as FXCELL=<id> "$BASH" "$HOOK" in eqv() and
+# compared byte for byte (stdout, stderr, exit) with the in-process call on the same payload.
+cli core/hooks/ai-dlc-commit-inflight-guard.sh cli-deny
+cli core/hooks/ai-dlc-commit-inflight-guard.sh cli-pass
+cli core/hooks/ai-dlc-commit-inflight-guard.sh cli-nojq
