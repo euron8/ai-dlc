@@ -21,8 +21,8 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `2` | 2. Deploy | check the deploy state with the section's own evidence command before deploying again, and check that the `pre_roll:` lines (or `pre_roll: none`) were written before any deploy command ran |
 | `3` | 3. Smoke Tests | re-run the smoke tests |
 | `4` | 4. Visual Verification | read the evidence directory and capture only the missing screens |
-| `4b` | 4b. Deferred-AC discharge verification | read the discharge rows written so far and verify every owed AC whose latest row is not GREEN or WAIVED-BY-RULING; join the layer-entry audit dispatched after smoke (its teammate row, record `layer-entry-audit.txt`) before §5 |
-| `5` | 5. Production Validation Checkpoint | join the layer-entry audit if its record `layer-entry-audit.txt` is absent, then read the checkpoint document written so far in `offset`/`limit` chunks of at most 16 KB and finish it |
+| `4b` | 4b. Deferred-AC discharge verification | read the discharge rows written so far and verify every owed AC whose latest row is not GREEN or WAIVED-BY-RULING; join the layer-entry audit, if one was dispatched after smoke (its teammate row, record `layer-entry-audit.txt`), before §5 |
+| `5` | 5. Production Validation Checkpoint | if the layer-entry audit's record `layer-entry-audit.txt` is absent, join the audit, or on a consumer with no `extensions/` or `overrides/` directories write `n/a (unlayered)` to the record; then read the checkpoint document written so far in `offset`/`limit` chunks of at most 16 KB and finish it |
 | `6` | 6. Wait for Human | re-read the checkpoint's Decisions for You block and wait; do not route |
 | `7` | 7. Post-Validation Routing | route from the operator's recorded decision |
 
@@ -446,9 +446,10 @@ evidence. Do not summarize — capture the actual output.
 green, dispatch an `analyst` to run beside the read-only §3b, §4 and §4b work:
 it runs `scripts/ai-dlc/validate-layer-entries.sh` and writes its exit code, its summary line
 and every ERROR and WARN line to
-`_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. On a consumer with no
-`extensions/` or `overrides/` directories it writes `n/a (unlayered)`. It reads and
-reports only; the lead repairs any ERROR it returns.
+`_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. It reads and
+reports only; the lead repairs any ERROR it returns. On a consumer with no
+`extensions/` or `overrides/` directories, dispatch nobody: the lead writes
+`n/a (unlayered)` to that file.
 
 ### 3b. Function Verification (Hard Gate — Non-Skippable)
 
@@ -678,7 +679,7 @@ one `git grep` per literal that predicate names, run against the deployed sha.
 Removal condition: retire once deferred-AC predicates are collected and
 run automatically at deploy time.
 
-Join the layer-entry audit dispatched at §3's green smoke exit (`_gate-procedures.md`, "Bounded-join beat") before §5 presents the
+If a layer-entry audit was dispatched at §3's green smoke exit, join it (`_gate-procedures.md`, "Bounded-join beat") before §5 presents the
 checkpoint; retro's close-out gather reads the record and does not run the audit again.
 
 ### 5. Production Validation Checkpoint

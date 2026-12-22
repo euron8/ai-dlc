@@ -212,8 +212,9 @@
 # THE TEST, PER KIND (operator ruling, batch 201). In the judged transcript, the line of the most
 # recent advisor attempt must come AFTER the line of the most recent gated action OF THE SAME
 # KIND as the incoming call. The kinds are push, PR merge (`gh pr merge` and the MCP merge), gate
-# `close`, Check 12 gate-log append, and a teammate's verdict/repair-record write. So one call
-# before a release's push also covers that release's merge, while the next push owes its own.
+# `close`, gate entry (`gate-run.sh arms` or Check 12 gate-log append), and a teammate's
+# verdict/repair-record write. So one call before a release's push also covers that release's
+# merge, while the next push owes its own.
 # The kind rides on each recorded call in the same single pass; there is no new file, and no knob
 # bears on the kinds (the re-read knobs, `ADVISOR_GATE_REREADS` and `ADVISOR_GATE_NET` under THE
 # RE-READ, bound only the wait and never acquit a call whose line is on disk). ONE classifier decides the incoming call and every `tool_use` already recorded, so a
@@ -795,9 +796,9 @@ case "$KIND" in
   gatelog) _what="gate entry (gate-run.sh arms or Check 12 gate-log append)" ;; verdict) _what="verdict or repair-record write" ;; *) _what="$KIND" ;;
 esac
 if [ "${GRANT:-none}" != on ]; then
-  deny "ai-dlc-advisor-gate: DENIED -- call mcp__advisor__consult in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent has no built-in advisor grant but holds mcp__advisor__consult, with no consult since its last ${_what}. Each kind (push, PR merge, gate close, gate-log append, verdict write) owes its own consult; one consult covers the next action of every kind. Any consult clears this, including one that errors. This is not a push or merge failure: do not record it as one."
+  deny "ai-dlc-advisor-gate: DENIED -- call mcp__advisor__consult in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent has no built-in advisor grant but holds mcp__advisor__consult, with no consult since its last ${_what}. Each kind (push, PR merge, gate close, gate entry (gate-run.sh arms or Check 12 gate-log append), verdict or repair-record write) owes its own consult; one consult covers the next action of every kind. Any consult clears this, including one that errors. This is not a push or merge failure: do not record it as one."
 fi
-deny "ai-dlc-advisor-gate: DENIED -- call the advisor in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent holds the advisor tool with no advisor attempt since its last ${_what}. Each kind (push, PR merge, gate close, gate-log append, verdict write) owes its own call; one call covers the next action of every kind. Any attempt clears this, including one that errors; if the advisor answers 'unavailable' the gate drops to a warning. This is not a push or merge failure: do not record it as one. This agent holds the built-in advisor tool, so call the built-in advisor tool itself; a call to mcp__advisor__consult does not clear this gate."
+deny "ai-dlc-advisor-gate: DENIED -- call the advisor in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent holds the advisor tool with no advisor attempt since its last ${_what}. Each kind (push, PR merge, gate close, gate entry (gate-run.sh arms or Check 12 gate-log append), verdict or repair-record write) owes its own call; one call covers the next action of every kind. Any attempt clears this, including one that errors; if the advisor answers 'unavailable' the gate drops to a warning. This is not a push or merge failure: do not record it as one. This agent holds the built-in advisor tool, so call the built-in advisor tool itself; a call to mcp__advisor__consult does not clear this gate."
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 adg_main "$@"
