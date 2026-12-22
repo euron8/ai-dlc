@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1355.0] - 2026-12-22
+
+### A consumer without the layer directories no longer sends an analyst for the layer-entry audit, and three texts say what the programs do (BL-1274)
+
+- For a consumer with neither an `extensions/` nor an `overrides/` directory: deploy-validate used to send an analyst for the layer-entry audit only to write `n/a (unlayered)`. It now sends nobody, and the lead writes that line to the record. `install.sh` always creates both directories, so an installed consumer still sends the analyst, even with no entries of its own. Nothing changes for any consumer that has the directories.
+- The retro step said the layer-entry check exits clean on a consumer without the layer directories. That is not always true: the checks that need no layer entry still run, and can report an ERROR. The step now says so.
+- When the advisor gate refuses an action, its message lists the kinds of action that each need their own advisor call. The list now includes `gate-run.sh arms`, which the gate already counted as a gate entry. What the gate refuses does not change.
+- The 0.1298.0 note below left out one case, and now names it: a pre-reviewer dispatch is also refused when the rendered definition's model or effort differs from the consumer's configuration, until the definitions are re-rendered.
+- BL-1274 stays open for one comment in the consumer pre-push hook and two readings still owed under its item 5. The lines where step text and scripts disagree about the state directory move to BL-1353. No path changes in this release.
+
 ## [0.1354.0] - 2026-12-22
 
 ### A repair round that splits one document into section lanes now joins, and writes the document itself (BL-1340)
