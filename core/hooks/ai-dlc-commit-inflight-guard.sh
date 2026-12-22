@@ -251,7 +251,7 @@ ai_dlc_live_dispatches "$TRANSCRIPT" "$STATE_DIR"
 
 # THE OPEN SET IS A NO-ROW DETECTOR, as Check 0 uses it (header: A ROW IS AUTHORITATIVE).
 ALLROW=" $(awk '/^##[[:space:]]+In-Flight Teammates/ { inb=1; next } inb && /^##[[:space:]]/ { inb=0 }
-  inb { s = $0; while (match(s, /toolu_[A-Za-z0-9_]+/)) { printf "%s ", substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) } }' "$SNAP" 2>/dev/null) "
+  inb { s = $0; while (match(s, /(toolu|call)_[A-Za-z0-9_-]+/)) { printf "%s ", substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) } }' "$SNAP" 2>/dev/null) "
 OPEN_REST=""
 while IFS= read -r oid; do
   [ -n "$oid" ] || continue

@@ -499,7 +499,7 @@ p_dw_straddle_draft "$MERGE" && ok "RR6g: the straddle's late row is on 2.md.dra
 # the meta file is corroborated by the probe ledger (D4). Each refusal beside its MERGED twin.
 p_rerun_role "$MERGE" && ok "RR4: --rerun superseding a stalled adversary AND a remediator -> REFUSED as a role violation; the same world with that writer an adversary MERGES superseded=2" \
   || bad "RR4: (rc=$RC) $(cat "$MO")"
-p_xdir "$MERGE" && ok "XD1: shard 2's writer also wrote stories-p2/1.md, or stories-p10/1.md -> REFUSED 'under another shard dir', and under --rerun too; its own 2.md.draft, an unrelated agent in stories-p10, and --rerun without the p2 row each MERGE" \
+p_xdir "$MERGE" && ok "XD1: shard 2's writer also wrote stories-p2/1.md, or stories-p10/1.md -> REFUSED 'under another shard dir', and under --rerun too, and with a rounds/ row before the stories-p2 one; its own 2.md.draft, an unrelated agent in stories-p10, its own row under s1/rounds/requirements-p1/shards/stories-p2/, and --rerun without the p2 row each MERGE" \
   || bad "XD1: (rc=$RC) $(cat "$MO")"
 p_probe_disagree "$MERGE" && ok "PR2: shard 2's meta file rewritten to another adversary dispatch after its adversary, or remediator, stopped -> each REFUSED 'the meta file was rewritten'; the unforged twin MERGES" \
   || bad "PR2: (rc=$RC) $(cat "$MO")"

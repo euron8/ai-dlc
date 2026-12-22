@@ -17,7 +17,7 @@
 #   W   the target is the payload cwd, never the process cwd: both swapped, the verdict follows the payload
 #   A   caller's own row -> pass; a sibling's row -> deny, with the subagent's do-not-retry text
 #   O   open dispatch (transcript + ledger + meta, no stop record): no row, no notification -> deny; a row of any
-#       status -> pass; a stop record -> pass; a completed task-notification (user record, request-blob text) -> pass;
+#       status -> pass, a hyphenated or `call_` id included; a stop record -> pass; a completed task-notification (user record, request-blob text) -> pass;
 #       a failed one -> deny; no readable harness-origin schema -> the notification does not count, deny; the
 #       caller is that dispatch -> pass; the deny prescribes the --row-add row that clears
 #       it, and that row applied -> pass; a name-only in-flight row and its dispatch -> one teammate, --row-replace;
@@ -165,29 +165,41 @@ ADD="$(printf '%s\n' "$R" | sed -n "s/.*--row-add '\([^']*\)'.*/\1/p")"
 { printf '# Pipeline Snapshot\n\n## In-Flight Teammates\n\n| Agent | Role | Deliverable | Dispatched | Status |\n|---|---|---|---|---|\n'
   printf '| z9 toolu_Z9 | dev | docs/x.md | 2026-12-12T05:40:00Z | stopped |\n| %s |\n\n## Next Action\n\nwork\n' "$ADD"; } > "$S/pipeline-snapshot.md"
 call "git commit -m x" "" "$TR"; is PASS "O1b the prescribed --row-add row, applied, clears the open dispatch"
+# From here to O3 the dispatch's id is a local-model lead's, `call_` and 32 hex; O9 is O3's control (no row carries it: open).
+CID=call_0123456789abcdef0123456789abcdef
+reid() { # <old id> <new id>: the open dispatch's id, in the transcript, its base copy, the spawn meta and the ledger
+  local _f _t
+  for _f in "$TR" "$WORK/sess.base" "$WORK/sess/subagents/agent-c3.meta.json" "$S/spawn-ledger.jsonl"; do
+    _t="$(cat "$_f")" && printf '%s\n' "${_t//$1/$2}" > "$_f" || exit 2
+  done
+}
+reid toolu_C3 "$CID"
 snap 'dev-c3 | in-flight'
 call "git commit -m x" "" "$TR"; is DENY "O9 a name-only in-flight row and its open dispatch are denied"
 R="$(reason)"
-case "$R" in *'while 1 dispatched teammate(s) are live'*"--row-replace dev-c3 'c3 toolu_C3 | dev | docs/c3.md"*) ok "O9 they count as ONE teammate, cleared by --row-replace of that row" ;; *) bad "O9 not joined: $R" ;; esac
+case "$R" in *'while 1 dispatched teammate(s) are live'*"--row-replace dev-c3 'c3 $CID | dev | docs/c3.md"*) ok "O9 they count as ONE teammate, cleared by --row-replace of that row" ;; *) bad "O9 not joined: $R" ;; esac
 snap 'dev-c3 | in-flight' 'dev-c3 | in-flight'
 call "git commit -m x" "" "$TR"; is DENY "O9b two rows sharing the ledger name are denied"
 case "$(reason)" in *'while 3 dispatched teammate(s) are live'*'may be counted twice'*) ok "O9b an ambiguous name is not joined: 3 entries, and the text says so" ;; *) bad "O9b ambiguous text: $(reason)" ;; esac
 snap 'z9 toolu_Z9 | stopped'
 call "git commit -m x" c3 "$TR"; is PASS "O2 the caller is that open dispatch: passes"
-snap 'z9 toolu_Z9 | stopped' 'c3 toolu_C3 | delivered-reachable'
-call "git commit -m x" "" "$TR"; is PASS "O3 a delivered-reachable row for the open dispatch passes"
-snap 'z9 toolu_Z9 | stopped' 'c3 toolu_C3 | stopped'
-call "git commit -m x" "" "$TR"; is PASS "O4 a stopped row for the open dispatch passes"
+snap 'z9 toolu_Z9 | stopped' "c3 $CID | delivered-reachable"
+call "git commit -m x" "" "$TR"; is PASS "O3 a delivered-reachable row carrying a call_ id clears its open dispatch"
+# From here the dispatch's id carries a hyphen, as real tool-use ids do; O6 is O4's control (the same dispatch, no row: open).
+reid "$CID" toolu_C3-h9
+snap 'z9 toolu_Z9 | stopped' 'c3 toolu_C3-h9 | stopped'
+call "git commit -m x" "" "$TR"; is PASS "O4 a stopped row carrying a hyphenated id clears its open dispatch"
 snap 'z9 toolu_Z9 | stopped'
-printf '%s\n' '{"tool_use_id":"toolu_C3"}' > "$S/subagent-context.jsonl"
+printf '%s\n' '{"tool_use_id":"toolu_C3-h9"}' > "$S/subagent-context.jsonl"
 call "git commit -m x" "" "$TR"; is PASS "O5 a stop record closes the open dispatch"
 rm -f "$S/subagent-context.jsonl"
-jq -cn '{type:"user", message:{role:"user", content:"<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>toolu_C3</tool-use-id>\n<status>failed</status>\n</task-notification>"}}' >> "$TR"
+jq -cn '{type:"user", message:{role:"user", content:"<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>toolu_C3-h9</tool-use-id>\n<status>failed</status>\n</task-notification>"}}' >> "$TR"
 call "git commit -m x" "" "$TR"; is DENY "O6 a failed task-notification leaves the dispatch live"
-jq -cn '{type:"user", message:{role:"user", content:"<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>toolu_C3</tool-use-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>"}}' >> "$TR"
+case "$(reason)" in *'toolu_C3-h9'*) ok "O6 the deny names the open dispatch by its whole hyphenated id" ;; *) bad "O6 the hyphenated id is not named: $(reason)" ;; esac
+jq -cn '{type:"user", message:{role:"user", content:"<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>toolu_C3-h9</tool-use-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>"}}' >> "$TR"
 call "git commit -m x" "" "$TR"; is PASS "O7 a completed task-notification (user record) passes"
 cp "$WORK/sess.base" "$TR" || exit 2
-jq -cn '{type:"api-request-blob", message:{role:"system", content:[{type:"text", text:"<task-notification>\n<tool-use-id>toolu_C3</tool-use-id>\n<status>completed</status>\n</task-notification>"}]}}' >> "$TR"
+jq -cn '{type:"api-request-blob", message:{role:"system", content:[{type:"text", text:"<task-notification>\n<tool-use-id>toolu_C3-h9</tool-use-id>\n<status>completed</status>\n</task-notification>"}]}}' >> "$TR"
 call "git commit -m x" "" "$TR"; is PASS "O8 a completed task-notification (request-blob text block) passes"
 mv "$P/.claude/schemas/harness-origin.json" "$WORK/ho.held" || exit 2
 call "git commit -m x" "" "$TR"; is DENY "O8b no readable harness-origin schema: the completed notification does not subtract (fail closed)"

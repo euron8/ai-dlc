@@ -19,6 +19,49 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1351.0] - 2026-12-22
+
+### A gate close no longer skips its snapshot update because the lead mentioned the gate's nonce (BL-1345, `PC-S327-GATE-PASSED-IDEMPOTENCE-GUARD-MATCHES-BARE-NONCE-PARENTHETICAL-AND-LEADS-OWN-PROSE-ROW-MAKES-CLOSE-SKIP-ITS-SNAPSHOT-WRITE`)
+
+- For a lead closing a gate: if your own Recent Activity line quoted `(nonce <n>)` for the gate being closed, the close printed PASS and logged "snapshot updated" but left `last_gate_passed` at the previous gate. The close now skips its write only when the snapshot already holds a line that write produced: this gate's own `last_gate_passed` value, or its own activity entry.
+- A close run twice still writes the gate's activity line once, and re-closing an earlier gate does not move the position back while that line is in Recent Activity.
+
+### The commit guard accepts the In-Flight row for a dispatch whose id contains a hyphen or starts with `call_` (BL-1346, `PC-S327-COMMIT-INFLIGHT-GUARD-ALLROW-REGEX-TRUNCATES-HYPHENATED-TOOL-IDS-THE-STOPPED-ROW-CAN-NEVER-CLEAR-THEM`)
+
+- For a lead whose commit is refused because a teammate is live: a `stopped` or `delivered-reachable` row now clears the dispatch when its `toolu_` id contains a hyphen. The guard used to cut the id at the hyphen, so the row it told you to write never matched. A stop record or a completed notification cleared the dispatch before and still does.
+- For a local-model lead: rows carrying a `call_` dispatch id now clear their dispatch too; the guard never read those ids.
+
+### Carry-over evaluation no longer asks for a question form the ask hook refuses (BL-1347, `PC-S327-CARRY-OVER-EVAL-INVOKES-UNBADGED-THAT-THE-SAME-COMMIT-DELETED-FROM-RULE-11A`)
+
+- For a lead asking an operator-owned question during carry-over evaluation: the step told you to leave the question `UNBADGED` where Rule 11(a) said so. Rule 11(a) dropped that form in 0.1349.0, and the hook denies it. The clause is gone: every question marks one option `(Recommended)`.
+
+### The spec join reads the memlog's shorthand for locked requirements (BL-1348, `PC-S327-SPEC-JOIN-LR-CAP-ARM-READS-ONLY-THE-FULL-LR-ID-AND-THE-BMAD-MEMLOG-EMITS-TRAILING-NUMBER-SHORTHAND-ON-ITS-OWN-CAPABILITY-LINES-SO-MAPPED-REQUIREMENTS-FAIL-AS-NEVER-MAPPED`)
+
+- For a lead running `validate-spec-join.sh`: a capability line that cites `(LR-S327-2, -8, -12; ...)` now maps all three requirements. The join used to read only the first and fail the others as unmapped, so the lead had to append a full-id restatement.
+- Shorthand counts directly after a full id, in or out of parentheses, separated by a comma, a slash, `and` or a comma and `and`. `-20%`, `-2.5` and `-2026-12` are left alone; a number followed by a space or an en dash, such as `-20 percent`, is read as an id.
+- Shorthand in front of `NO-CAPABILITY` excuses no requirement; write one entry per requirement, with its full id directly before the token.
+- A requirement that appears in the memlog only in shorthand, with no capability line, now fails; it used to be reported as a note that the memlog never mentions it, or not counted at all.
+
+### The brief generator now writes the requirements subject's review and elicitation briefs (BL-1337, `PC-S327-GEN-ROUND-BRIEFS-REFUSES-SUBJECT-AXIS-ON-REVIEW-AND-ELICITATION-ROUNDS`)
+
+- For a lead running the requirements step: `gen-round-briefs.sh` takes `--axis subject` for `--round review` and `--round elicitation`. The procedure requires generated briefs for every round, but the script refused these two, so there was no permitted way to write them.
+- Each part brief names the real file and line range, the cross brief carries the whole map, and every brief states the exact `artifact:` and `artifact_sha:` lines the merge checks.
+- On a later pass that reviews only some parts, briefs on the sections and subject axes state the full part count, and the cross brief may cite any part. Sections briefs used to count only the parts in that pass.
+- A map that no longer matches the document is refused before any brief is written.
+
+### An adversary's closing command works as written (BL-1338, `PC-S327-GEN-ROUND-BRIEFS-MARK-EMITS-RAW-HEADING-IN-UNQUOTED-ONELINE-AND-BASH-DROPS-THE-TRAILING-FINDINGS-ARG`)
+
+- For adversary members of a review or elicitation round: the `--mark` command in the brief now names the shard by its bare key (`<ordinal>` or `cross`). It used to carry the section heading, whose `##` made bash drop `findings=<n>`, so the command was refused with exit 64 until the member quoted the line by hand. The refused command never records a wrong count.
+- `_gate-procedures.md` now gives the same key for `<shard>` in both places that describe the command.
+
+### A stray first copy under `rounds/` no longer blocks an adversarial merge (BL-1339, `PC-S327-MERGE-ADVERSARIAL-CROSS-DIR-REFUSES-ONE-SHARD-MISFIRE-ROW-FROM-RELATIVE-BRIEF-PATH-THE-NO-REMEDY-REFUSAL-IS-UNRECOVERABLE-BY-DESIGN`)
+
+- For a lead merging a sharded review: `merge-adversarial-shards.sh` refused the whole pass when a member had first written its own shard under the sprint's `rounds/` directory, and neither deleting the copy nor `--rerun` cleared it. Rows under `rounds/` are now ignored by that check. A member that wrote in a second real shard directory is still refused.
+- A pass that only such rows blocked can be merged by running the merge again on this version, provided no other check refuses it.
+- `gen-round-briefs.sh` now refuses a `--shard-dir` that is not the sprint's `planning-artifacts/s<N>/shards/<name>`, before it writes anything, and names the command that prints the right one.
+
+### The brief generator's `--plan-file` run no longer prints a lane join command, or a note that two rounds of edits are stale, when no lane of the plan carries an item
+
 ## [0.1350.0] - 2026-12-12
 
 ### The pregate no longer repeats the checks the push runs first, and it dispatches fixtures for changed Python scripts (BL-1325)

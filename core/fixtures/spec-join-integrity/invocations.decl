@@ -1,5 +1,7 @@
 # Measured by an armed run through core/scripts/hermetic-run.sh (the judge J2/J3 output) at the committed tip, then verified by a second armed run.
 # Re-measured (BL-878, batch 259 C3) by one counted run: the subject runs in process through inproc_run of vsj_main (inproc row); it starts only in its cli cells (cells.decl). `*` keeps the settled-tree net's two end-to-end stubs (st-stop.sh, st-exit.sh).
-28 *
+# BL-1348 (counted run): `*` 28 -> 31, the shorthand arms' two declared-population runs each start validate-locked-anchor.sh, and the
+# expansion pass is one more awk under the fixture's bash awk-shim; inproc 194 -> 198, the shorthand and invalid-byte arms' four distinct runs.
+31 *
 3 core/scripts/validate-spec-join.sh
-194 inproc:core/scripts/validate-spec-join.sh
+198 inproc:core/scripts/validate-spec-join.sh

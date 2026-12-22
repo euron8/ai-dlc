@@ -820,7 +820,39 @@ note=0
 # the type itself is free text on the producer's side and a narrower predicate would have to
 # track its wording. The `[[:space:]]` inside the optional group is load-bearing: without it
 # the group also swallows `(capability-review)`, and the join widens to a different type.
-CAP_ENTRIES="$(grep -E '^[[:space:]]*[-*][[:space:]]*\((capability|capabilities)([[:space:]][^)]*)?\)' "$MEMLOG")"
+# THE MEMLOG ABBREVIATES A RUN OF IDS -- `(LR-S327-2, -8, -12; ...)` -- so join (1) reads one
+# expanded copy: its population scan, its journalled test and CAP_ENTRIES. DISP_ENTRIES
+# stays RAW: `LR-S1-2, -8 NO-CAPABILITY <reason>` excuses neither id. ANCHOR: directly after a
+# full id, separators `, -n`, `, and -n`, `/-n`, ` and -n`, parentheses NOT required. Measured
+# over the reference consumer's 26 memlogs: 33 runs, 12 outside any parentheses and 3 more
+# inside but not first; every one is genuine. A number (one-letter suffix included) with a letter,
+# digit, `_`, `%` or `-` directly after it, or a `.` and then a digit or dot, stays as it is (`-20%`, `-2.5`, `-2026-12`).
+# Any other number after a separator IS read as an id: `-20 percent`, `-3 dB`, an en-dash range.
+# LC_ALL=C: a UTF-8 locale aborts this awk at an invalid byte and leaves a truncated copy.
+MEMLOG_FULL_IDS="$(LC_ALL=C awk '
+  { s = $0; out = ""; prev = ""
+    while (match(s, /LR-[A-Za-z0-9]+-[0-9]+[a-z]?/)) {
+      if (RSTART > 1) prev = substr(s, RSTART - 1, 1)
+      stem = substr(s, RSTART, RLENGTH)
+      out = out substr(s, 1, RSTART + RLENGTH - 1)
+      s = substr(s, RSTART + RLENGTH)
+      embedded = (prev ~ /[A-Za-z0-9_-]/)
+      prev = substr(stem, length(stem), 1)
+      if (embedded) continue
+      sub(/[0-9]+[a-z]?$/, "", stem)
+      while (match(s, /^(,[ \t]*(and[ \t]+)?|\/|[ \t]+and[ \t]+)-[0-9]+[a-z]?/)) {
+        num = substr(s, 1, RLENGTH); rest = substr(s, RLENGTH + 1)
+        if (rest ~ /^([A-Za-z0-9_%-]|\.[0-9.])/) break
+        sep = num; sub(/-[0-9]+[a-z]?$/, "", sep); sub(/^.*-/, "", num)
+        out = out sep stem num; s = rest; prev = substr(num, length(num), 1)
+      }
+    }
+    print out s
+  }' "$MEMLOG")" || {
+  echo "$PROG: DISARMED — the pass that expands $MEMLOG's id shorthand failed, so join (1) would read a truncated memlog and print the same PASS line as one it read whole." >&2
+  exit 2
+}
+CAP_ENTRIES="$(grep -E '^[[:space:]]*[-*][[:space:]]*\((capability|capabilities)([[:space:]][^)]*)?\)' <<<"$MEMLOG_FULL_IDS")"
 if [ -z "$CAP_ENTRIES" ]; then
   echo "$PROG: DISARMED — EXAMINED NOTHING — $MEMLOG contains no '(capability)' entries. The LR->CAP join reads those entries and only those; with none present it would close against an empty set. An optional qualifier after the type — '(capability by <author>)' — is legal and is read here; a memlog with neither form has no capability entries at all. If bmad-spec's memlog entry TYPES change, this predicate must change with them rather than fall back to scanning every line." >&2
   exit 2
@@ -964,7 +996,7 @@ if [ -n "$LOCKED_REQS" ]; then
   LR_POP_SOURCE="$LOCKED_REQS (declared in its LOCKED_REQUIREMENTS block)"
 fi
 if [ -z "$LOCKED_REQS" ]; then
-  LRS="$(grep -ohE '\bLR-[A-Za-z0-9]+-[0-9]+[a-z]?\b' "$MEMLOG" | sort -u)"
+  LRS="$(grep -ohE '\bLR-[A-Za-z0-9]+-[0-9]+[a-z]?\b' <<<"$MEMLOG_FULL_IDS" | sort -u)"
 fi
 NLRS="$(printf '%s\n' "$LRS" | grep -c . )"
 if [ "$NLRS" -eq 0 ]; then
@@ -985,7 +1017,7 @@ for lr in $LRS; do
   # demonstrably reaches, which is how a correct check gets switched off. LR-S303-7 is
   # the other kind -- an operator-locked defect that appears in no s303 spec file at all.
   # A NOTE names both, and the join keeps its failures for what it can actually prove.
-  if [ -n "$LOCKED_REQS" ] && ! grep -qE "(^|[^A-Za-z0-9-])$lr([^A-Za-z0-9-]|\$)" "$MEMLOG"; then
+  if [ -n "$LOCKED_REQS" ] && ! grep -qE "(^|[^A-Za-z0-9-])$lr([^A-Za-z0-9-]|\$)" <<<"$MEMLOG_FULL_IDS"; then
     echo "  note  $lr is declared in $LOCKED_REQS but appears nowhere in $MEMLOG — the spec never journalled it, so this join has no evidence either way about whether it reaches a capability."
     note=$((note+1))
     lr_unjournalled=$((lr_unjournalled+1))

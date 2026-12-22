@@ -1698,6 +1698,26 @@ else
   bad "ARMS-RAN: expected 48 BL-079 arms, counted $LRJ_ARMS — the block is unreachable, truncated, or short-circuited"
 fi
 
+# --- (7b) THE MEMLOG'S SHORTHAND, `LR-S303-0/-1 and -2` -------------------------
+says "SHORTHAND: ids mapped only by shorthand on a capability line PASS, with no note" \
+  "PASS (3 locked requirement(s), 2 capability(ies), 0 story(ies), 0 recorded note(s), 0 baselined)" \
+  --spec "$R/lr-short" --prd "$R/prd-ok.md" --locked-requirements "$R/lr-decl.md"
+says "SHORTHAND: an id journalled only by shorthand (', and -7b') on a NON-capability line FAILS, not a never-journalled note" \
+  "LR-S303-7b appears in the memlog but no capability entry cites it" \
+  --spec "$R/lr-short-drop" --prd "$R/prd-ok.md" --locked-requirements "$R/lr-short-drop.md"
+says "SHORTHAND: 'LR-S303-2, -8 NO-CAPABILITY <reason>' excuses neither id: LR-S303-8 still fails" \
+  "LR-S303-8 appears in the memlog but no capability entry cites it" \
+  --spec "$R/lr-short-drop" --prd "$R/prd-ok.md" --locked-requirements "$R/lr-short-drop.md"
+says "SHORTHAND NEAR MISS: 'LR-S303-1, -20%' is a percentage, so LR-S303-20 stays never journalled" \
+  "LR-S303-20 is declared in" \
+  --spec "$R/lr-short-drop" --prd "$R/prd-ok.md" --locked-requirements "$R/lr-short-drop.md"
+says "SHORTHAND: the memlog SCAN counts the shorthand ids into its population, and not the percentage" \
+  "join (1) reads 5 locked requirement(s) from" \
+  --spec "$R/lr-short-drop" --prd "$R/prd-ok.md"
+LC_ALL=en_US.UTF-8 says "INVALID BYTE: under a UTF-8 locale an invalid byte in the memlog hides no later id: LR-S303-9 FAILS" \
+  "LR-S303-9 appears in the memlog but no capability entry cites it" \
+  --spec "$R/lr-badbyte" --prd "$R/prd-ok.md"
+
 # --- (8) CORPUS IDENTITY on the PASS line --------------------------------------
 # THE DEFECT. Every input this check joins is caller-supplied — a spec DIRECTORY, a PRD,
 # and zero or more story files — and the PASS line reported only a TALLY:

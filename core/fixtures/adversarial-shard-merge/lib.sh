@@ -1366,22 +1366,29 @@ p_rerun_role() { # D1: a REMEDIATOR among the writers --rerun supersedes -> REFU
 XP_A=a0000000000xpass; XP_D=toolu_01CrossPassAdversary000
 p_xdir() { # D2: shard 2's sole writer also wrote under ANOTHER shards/<x>-p<M>/ dir -> REFUSED, with and
            # without --rerun, and stories-p10 is another dir than stories-p1. Twins: a .draft in this
-           # dir, and an UNRELATED agent's row in stories-p10, each MERGE; --rerun without the p2 row MERGES
-  local d sh o
-  for o in stories-p2/1.md stories-p10/1.md own-draft other-agent-p10; do
-    d="$(tw)"; sh="$(dirname "$d")"
+           # dir, an UNRELATED agent's row in stories-p10, and the writer's own row under s1/rounds/.../shards/stories-p2/
+           # (no merge reads rounds/) each MERGE; that rounds/ row FOLLOWED by a real stories-p2 row REFUSES naming the
+           # real one; --rerun without the p2 row MERGES
+  local d sh o rf w=_bmad-output/planning-artifacts/s1
+  for o in stories-p2/1.md stories-p10/1.md own-draft other-agent-p10 rounds rounds+p2; do
+    d="$(tw)"; sh="$(dirname "$d")"; rf="$(dirname "$sh")/rounds/requirements-p1/shards/stories-p2/1.md"
     mkdir -p "$sh/stories-p3" "$sh/stories-p2" "$sh/stories-p10" || return 1
     harness_record "$sh/stories-p3/1.md"
     HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" s2 "$d"
     case "$o" in
       own-draft) HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" harness_record "$d/2.md.draft" ;;
       other-agent-p10) harness_record "$sh/stories-p10/1.md" ;;
+      rounds|rounds+p2)
+        HR_FP_O="$rf" HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" harness_record "$sh/stories-p2/1.md"
+        grep -qF "\"path\":\"$w/rounds/requirements-p1/shards/stories-p2/1.md\"" "$(dirname "$(dirname "$sh")")/.artifact-writes.jsonl" || return 1
+        [ "$o" = rounds ] || HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" harness_record "$sh/stories-p2/1.md" ;;
       *) HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" harness_record "$sh/$o" ;;
     esac
     run_merge "$1" "$d"
     case "$o" in
-      own-draft|other-agent-p10) [ "$RC" -eq 0 ] && has "$MO" "MERGED:" && grep -q " 2=$XP_D " "$(out_of "$d")" || return 1 ;;
-      *) refused_clean "agent $XP_A wrote in _bmad-output/planning-artifacts/s1/shards/stories-p1/ and also wrote _bmad-output/planning-artifacts/s1/shards/$o at " "$d" \
+      own-draft|other-agent-p10|rounds) [ "$RC" -eq 0 ] && has "$MO" "MERGED:" && grep -q " 2=$XP_D " "$(out_of "$d")" || return 1 ;;
+      *) [ "$o" != rounds+p2 ] || o=stories-p2/1.md
+         refused_clean "agent $XP_A wrote in $w/shards/stories-p1/ and also wrote $w/shards/$o at " "$d" \
            && has "$MO" "under another shard dir; one dispatch delivers one shard of one pass" || return 1 ;;
     esac
   done

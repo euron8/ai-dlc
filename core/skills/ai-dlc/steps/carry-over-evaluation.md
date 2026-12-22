@@ -229,7 +229,7 @@ round of this cycle opens, elicitation included, is written into the evaluation 
 section 2 entry of the item it decides (the entry where section 2 item 4 records the item's decision), citing the
 operator's reply. A remediator writes it, never the lead: the answers ride in the brief of the repair that precedes that
 round (the party repair's before elicitation, the previous pass's repair before a review pass). An operator-owned question is asked in the turn it is recorded, in the
-form Rule 11(a) gives it and UNBADGED where Rule 11(a) says so, after the dispatch that
+form Rule 11(a) gives it, after the dispatch that
 `rule-bodies/rule-11.md` "Operator decisions: dispatch, then ask (Rule 11(a))" names; it is never held for the gate. An
 answer to a question asked mid-series is folded by this paragraph before the next round. An answer recorded after the
 repair that precedes a round was dispatched goes into that round's focus file (`--focus`, which `gen-round-briefs.sh`

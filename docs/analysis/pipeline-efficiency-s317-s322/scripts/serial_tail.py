@@ -7,7 +7,7 @@ poles.py's `solo-role h: remediator` (the self-check line says whether it does).
 
   width        the remediator-solo time split by how many remediators were alive (1, or 2 and more)
   after-join   each width-1 second, joined to the LAST round-one join the same lead session printed
-               before that spawn started (a tool_result carrying `LANE-COUNT: <n>`): LANES=1 rounds,
+               before that spawn started (its own `LANE-COUNT: <n>` line; the rule is at JOIN_LINE): LANES=1 rounds,
                the fan-in after a multi-lane round, a straggler lane, or no join in that session
   turns        each width-1 agent's model and tool time split into WRITER turns (an Edit/Write of an
                artifact or record, --mark-repair, the join) and every other turn (adjudication:
@@ -65,27 +65,37 @@ for (s, st), sp in sorted(by.items()):
         if d > 0: live.add(i)
         else: live.discard(i)
         last = t
-# round-one joins: every lead tool_result carrying a LANE-COUNT: and a SERIAL-REQUIRED: line (a lane round's join prints neither)
-def texts(c):
-    if isinstance(c, str): yield c
-    elif isinstance(c, list):
-        for x in c:
-            if isinstance(x, dict):
-                if x.get("type") == "tool_result": yield from texts(x.get("content"))
-                elif x.get("type") == "text": yield x.get("text", "")
+# Round-one joins. The mark is the join's own `LANE-COUNT: <n>` line, alone on its line (a Read or grep line number may
+# precede it); a lane round's join prints none. Text that quotes the words mid-line and a compaction summary (not a
+# tool_result) never match. The line counts when
+#   the call names join-remediator-shards.sh: the join printed it, tail-cut output included; or
+#   the lead read it back from a file, while the last join it ran hid the line (redirected or backgrounded), or before
+#   any join in this session (the round was joined in an earlier one).
+# Any other read-back shows a round already counted, or an older round's plan, and is skipped.
+JOIN = "join-remediator-shards.sh"
+JOIN_LINE = re.compile(r"^\s*(?:\d+[\t:])?LANE-COUNT:[ \t]*(\d+)[ \t]*$", re.M)
+def text(c):
+    if isinstance(c, str): return c
+    return "\n".join(x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
 J = collections.defaultdict(list)
 for f in glob.glob(ROOT + "/*.jsonl"):
-    sess = os.path.basename(f)[:8]
+    sess = os.path.basename(f)[:8]; cmds = {}; hidden = False
     for l in open(f, errors="replace"):
-        if "LANE-COUNT" not in l: continue
+        if "tool_use" not in l and "tool_result" not in l: continue
         try: r = json.loads(l)
         except Exception: continue
-        t = r.get("timestamp") or ""
-        if r.get("type") != "user" or t > WIN_END: continue
-        for s in texts((r.get("message") or {}).get("content")):
-            m = re.search(r"LANE-COUNT:\s*(\d+)", s)  # unanchored: lead outputs can carry a line prefix
-            if m and re.search(r"SERIAL-REQUIRED:\s*\d", s):
-                J[sess].append((t, int(m.group(1))))
+        t = r.get("timestamp"); c = (r.get("message") or {}).get("content")
+        if not t or t > WIN_END or not isinstance(c, list): continue
+        for x in c:
+            if not isinstance(x, dict): continue
+            if x.get("type") == "tool_use":
+                inp = x.get("input") or {}; cmds[x["id"]] = str(inp.get("command") or inp.get("code") or "")
+            elif x.get("type") == "tool_result":
+                cmd = cmds.get(x.get("tool_use_id"), ""); out = text(x.get("content")); m = JOIN_LINE.search(out)
+                if m and (JOIN in cmd or hidden or not J[sess]):
+                    J[sess].append((t, int(m.group(1)))); hidden = False
+                elif re.search(re.escape(JOIN) + r"[\"']?\s+[^\s|;&>]", cmd) and "REFUSED" not in out:
+                    if "serial" not in cmd.split(JOIN, 1)[1]: hidden = True   # a serial artifact is a lane round
 for v in J.values(): v.sort()
 WR = {"Edit", "Write", "MultiEdit"}
 def writer(name, inp):

@@ -371,8 +371,8 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    when it has finished and only then, close it with ONE Bash call,
    `<lead engine>/wait-for-deliverable.sh --mark <file> <step> <seat> <shard> findings=<n>`,
    which appends `seat-complete: <step> <seat> <shard> key=<k> sha=<hex> findings=<n>` (`key=<k>` on a review shard only), where `<shard>`
-   is the brief's `shard:` value (for a review shard, the shard's own key: the file basename
-   without `.md`; for a repair part under `shards/<dir>-repair[-p<M>]/`, any words: `--mark` ignores `<step> <seat> <shard>` and writes `<dir>` without its `-repair[-p<M>]` suffix, `remediator` and the part's file name from the path), `<n>` the number of findings in the file, and `sha=` the digest
+   is the brief's `shard:` value (for an adversary shard or a review shard, the shard file's own key, its basename
+   without `.md`: `<ordinal>` or `cross`; for a repair part under `shards/<dir>-repair[-p<M>]/`, any words: `--mark` ignores `<step> <seat> <shard>` and writes `<dir>` without its `-repair[-p<M>]` suffix, `remediator` and the part's file name from the path), `<n>` the number of findings in the file, and `sha=` the digest
    of every line above the marker. A code-review or QA shard checks itself first with
    `scripts/ai-dlc/merge-review-shards.sh <shard dir> --gate <gate> --check-shard <shard file>`
    until SHARD-OK; `--mark` runs the same check and refuses a shard that fails it. After a
@@ -655,7 +655,7 @@ SKILL_INVOCATION_PROVENANCE_END -->
    Every elicitation shard notarizes exactly what an adversarial subject shard does ("Shard the
    requirements subject" below): `artifact:` = the subject manifest
    `_bmad-output/planning-artifacts/s<N>/requirements-subject.md`, `artifact_sha:` as one
-   `<stem>=<sha>` token for each of the four subject stems, each equal to that file's sha256 on
+   `<stem>=<sha>` token for every stem the manifest lists, each equal to that file's sha256 on
    disk, and one `sections:` line citing map ordinals on every finding (a part shard only its own,
    a cross shard two or more, any of them). The merge refuses a shard missing any of them.
    Write each token's separator as `@` only if
@@ -774,7 +774,7 @@ which appends `seat-complete: <step> adversary <shard> sha=<hex> findings=<n>`. 
 one sanctioned Bash write to a shard; every other write is Write or Edit, never Bash (the merge
 refuses a shard written or amended through Bash after its last Write or Edit, by its content
 seal; `content-seal.sh` owns the check, and `--mark` re-seals what it writes). `<shard>` is
-the brief's `shard:` value (`none` when it carries none) and
+the shard file's own key, its basename without `.md` (`<ordinal>` or `cross`; `none` when the brief carries no `shard:` value) and
 `<n>` its `### ` findings, each a `### ` heading inside `## Findings` with an UPPERCASE severity word (FINDING GRAMMAR in `merge-adversarial-shards.sh`'s header; item 1's `##` seat example does not apply to a shard), and on the convergence axis each CRITICAL or MAJOR one carrying its id (THE FINDING ID, same header). On every axis, once ANY shard in the directory carries a
 `seat-complete:` line anywhere, the merge refuses every shard in it that does not end in
 exactly one, or whose `findings=<n>` differs from the findings it parses there. Its limit: a directory where no shard carries the marker merges

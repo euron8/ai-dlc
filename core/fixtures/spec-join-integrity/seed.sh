@@ -1889,4 +1889,32 @@ cat > "$ROOT/lr-wrong-sprint-partial.md" <<'LRWRONGP'
 <!-- END LOCKED_REQUIREMENTS -->
 LRWRONGP
 
+# THE MEMLOG'S OWN SHORTHAND (`(LR-S327-2, -8, -12; ...)` in the reference consumer's s327).
+# (a) LR-S303-1 and -2 are journalled in full and mapped ONLY by shorthand.
+mk_spec "$ROOT/lr-short" '- (capability by bmad-spec) CAP-1 the create-execution seam (LR-S303-0/-1 and -2; story one)
+- (capability by bmad-spec) CAP-2 the decimals silent default (LR-S303-0)
+- (event by bmad-spec) every locked bullet lands unchanged: LR-S303-0, LR-S303-1, LR-S303-2
+'
+# (b) -7b is journalled only by shorthand on an event; -8 is shorthand in front of a
+# NO-CAPABILITY token that disposes no full id; `-20%` is a percentage, not an id.
+mk_spec "$ROOT/lr-short-drop" "$LR_MEMLOG_HEAD- (capability by bmad-spec) CAP-2 the pre-push scrub (LR-S303-2)
+- (event by bmad-spec) preservation pass: LR-S303-0, -2, and -7b land unchanged
+- (disposition) LR-S303-2, -8 NO-CAPABILITY it constrains how the other entries are read
+- (note) the operator bounded LR-S303-1, -20% at worst
+"
+# (c) an invalid UTF-8 byte ahead of an unmapped id: a UTF-8 awk stops at it and loses the rest.
+mk_spec "$ROOT/lr-badbyte" "$LR_MEMLOG_HEAD- (event by bmad-spec) caf$(printf '\351') LR-S303-0 lands
+- (event by bmad-spec) LR-S303-9 lands unmapped
+"
+cat > "$ROOT/lr-short-drop.md" <<'LRSHORT'
+<!-- LOCKED_REQUIREMENTS -->
+- **LR-S303-0** — "Fix the create-position capital-sizing seam."
+- **LR-S303-1** — "Fold the decimals silent default in."
+- LR-S303-2: "Upstream the pre-push GIT_DIR scrub."
+- LR-S303-7b: "The pool card renders a stale TVL."
+- LR-S303-8: "These bullets state WHAT, never HOW."
+- LR-S303-20: "Never journalled."
+<!-- END LOCKED_REQUIREMENTS -->
+LRSHORT
+
 printf '%s\n' "$ROOT"

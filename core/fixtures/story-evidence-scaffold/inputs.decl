@@ -2,6 +2,8 @@ core/scripts/
 !core/scripts/validate-handoff-evidence.sh
 !core/scripts/sprint-status.sh
 !core/schemas/sprint-status.json
+# merge-adversarial-shards.sh --pair-sep, which gen-round-briefs.sh asks, answers `@` only when validate-provenance-block.sh reads this schema.
+core/schemas/provenance-block.json
 !core/skills/ai-dlc/steps/stories-test-strategy.md
 !core/skills/ai-dlc/steps/gate-validation.md
 !core/skills/ai-dlc/steps/implementation.md

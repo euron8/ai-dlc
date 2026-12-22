@@ -709,15 +709,32 @@ def rows_by(rows, cid):
 
 
 # ------------------------------------------------------------------ close
+def gate_passed_written(cur, gate_label, ts, nonce):
+    """True when the snapshot holds a whole line the op itself wrote for this gate: `- last_gate_passed:
+    <gate_label> (<ts>)` in Pipeline Position, or its activity entry in Recent Activity. The field is replaced
+    when a later gate passes and the entry rotates out, so either one alone is enough. An indented copy (a
+    quoted operator request), a line that only quotes the text, or one in another section does not count."""
+    want = {"Pipeline Position": "- last_gate_passed: %s (%s)" % (gate_label, ts),
+            "Recent Activity": "- %sZ gate %s passed (nonce %s)" % (ts[:-4], gate_label, nonce)}
+    line = None
+    for l in cur.split("\n"):
+        if l.startswith("## "):
+            line = next((v for k, v in want.items() if l[3:].strip().startswith(k)), None)
+        elif line is not None and l == line:
+            return True
+    return False
+
+
 def snapshot_apply(root, snapshot, gate_label, ts, step, nonce):
     """The snapshot-update.sh `--gate-passed` op: one atomic call per nonce. It is not idempotent on its
-    Recent Activity line, so a retry skips it when the snapshot already carries `(nonce <n>)`, the text
-    the op itself wrote. Returns (rc, message)."""
+    Recent Activity line, and a repeat after a later gate passed would rewind the position, so a retry skips
+    it when gate_passed_written() finds either line the op wrote; `ts` is the arms record's, so it is the
+    same on every retry. Returns (rc, message)."""
     su = os.path.join(SELF, "snapshot-update.sh")
     if not os.path.isfile(snapshot):
         return 1, "no pipeline snapshot at %s" % snapshot
     cur = open(snapshot, encoding="utf-8", errors="replace").read()
-    if ("(nonce %s)" % nonce) in cur:
+    if gate_passed_written(cur, gate_label, ts, nonce):
         return 0, "already written by this nonce's earlier close"
     rc, out = run(["bash", su, "--snapshot", snapshot, "--gate-passed", gate_label, nonce, ts, step] + reminder_ops(root, cur), cwd=root)
     msg = out.strip()[:300]

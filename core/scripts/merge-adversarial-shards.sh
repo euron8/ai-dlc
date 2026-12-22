@@ -97,7 +97,8 @@
 #   for, or names another dispatch than its probe rows; a pre-upgrade writer with no probe row; a
 #   dispatch id with no spawn row; a writer of any role other than `adversary` (a remediator, an sm,
 #   ...); two or more adversary dispatches writing one shard; one dispatch deriving for two shards;
-#   one dispatch writing in this shard dir and under any OTHER `shards/<x>-p<M>/` dir; a row under
+#   one dispatch writing in this shard dir and under any OTHER `shards/<x>-p<M>/` dir outside
+#   `planning-artifacts/s<N>/rounds/`; a row under
 #   this shard dir written in ANOTHER TREE (ONE TREE, below); and a self-reported id that is REAL
 #   (`DISPATCH_ID_ERE`, declared beside the ceilings in validate-adversarial-convergence.sh and read
 #   from there: `toolu_` and 24 base64url characters, `toolu_` with 13 digits and a counter, or `call_`
@@ -132,9 +133,13 @@
 #   ONE DISPATCH, ONE SHARD DIR: the agents with a row in this dir, superseded writers included, are
 #   then looked up across the whole write ledger, and a row of theirs under another `shards/*-p<M>/`
 #   dir refuses. Rows outside every `-p<M>` dir are not read, so a `.draft` beside its shard is this
-#   dir's. False-positive set, measured on the reference consumer's ledger as it stood: 71 (agent,
-#   shard dir) pairs would refuse, every one a remediator the role hop already refuses, and 0 an
-#   adversary. The write ledger is transient, so that is one snapshot and a floor, not a census.
+#   dir's. Nor is a row under `<state>/planning-artifacts/s<N>/rounds/` read, whatever directories it
+#   names below that: no merge reads `rounds/`, so nothing written there is a shard of a second merge.
+#   False-positive set, measured on the reference consumer's ledger as it stood, `rounds/` rows left
+#   out: 28 agents have rows under two or more `-p<M>` dirs, 21 of them remediators the role hop
+#   already refuses and 7 adversaries, each of which wrote under `architecture-adversarial-p1/` and
+#   then under `architecture-p1/`. A merge of either dir refuses for such an agent, and no option of
+#   this script clears it. The write ledger is transient, so that is one snapshot and a floor, not a census.
 #   ONE TREE. A row's `path` is normalised to start at the state dir's name, so a write to a
 #   worktree's or a scratch clone's copy of this shard reads byte-identical to one in this tree. The
 #   hook records `root`, the physical directory holding the state dir the write landed in; a row
@@ -2639,13 +2644,15 @@ esac
 # writer included -- must sit under this dir: a row under ANOTHER `shards/<x>-p<M>/` (another pass,
 # another artifact, another sprint) means one dispatch delivered for two merges, which the per-shard
 # join above cannot see because it reads this dir's prefix only. Rows outside every `-p<M>` shard
-# dir are not read, and a `.draft` sibling in this dir is this dir.
+# dir are not read, a row under `<state>/planning-artifacts/s<N>/rounds/` is not read (no merge reads
+# `rounds/`), and a `.draft` sibling in this dir is this dir.
 if [ -s "$T/wagents" ] && [ -f "$REC_WRITES" ]; then
   XD="$(jq -rn --rawfile ag "$T/wagents" --arg p "$REC_PREFIX" '
       ($ag | split("\n") | map(select(. != "")) | map({key: ., value: 1}) | from_entries) as $A
       | first(inputs | select(type == "object") | select(.kind == "artifact-write")
         | select((.agent_id // "") | type == "string" and $A[.] == 1)
         | (.path // "") as $q | select($q | type == "string")
+        | select($q | test("^[^/]+/planning-artifacts/s[0-9]+/rounds/") | not)
         | ($q | capture("^(?<d>.*/shards/[^/]+-p[0-9]+/)")? | .d) as $d
         | select($d != null and $d != $p)
         | [.agent_id, $q, (.ts // "" | tostring)] | @tsv)' "$REC_WRITES" 2>/dev/null)" \
