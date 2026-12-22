@@ -19,6 +19,13 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1356.0] - 2026-12-22
+
+### A test of the gate-repair guard no longer fails because of how the temp directory is named (BL-1356)
+
+- For anyone running the fixture suite, here or on a project: the `gate-remediation-deny` test failed one check, `cli-deny`, when the session's `TMPDIR` ended in a slash, or when the temp path held 10 or more digits in a row. The guard it tests was working; the test compares two folders and did not recognise a folder's own name in the guard's log. It now passes in both cases.
+- No change to the guard itself, or to what it allows and denies.
+
 ## [0.1355.0] - 2026-12-22
 
 ### A consumer without the layer directories no longer sends an analyst for the layer-entry audit, and three texts say what the programs do (BL-1274)
