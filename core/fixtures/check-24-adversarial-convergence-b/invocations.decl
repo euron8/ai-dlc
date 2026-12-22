@@ -2,7 +2,9 @@
 # Re-measured (two agreeing counted runs) when receipt-bl814 gained nestfence, findp2 and keyless and J3-14/J3-15 were added (BL-958),
 # and again when it gained ordk10, ordpad and ordctl and J3-16 was added (BL-962),
 # and again when it gained unshrep and J3-17 was added, and unshrep joined J3-2's and J3-11's deciding worlds (BL-958, unsharded pass).
-187 *
+# 187 to 186 and inproc 122 to 123, BL-1268 item 15: the k2-program-absent copy sits at a path ending in core/scripts/, so vac_run
+# sources it in process and its one pass is counted.
+186 *
 8 core/scripts/validate-adversarial-convergence.sh
 # Re-measured (BL-878, item b) by one counted seed: the receipts ask the validator in process through vac-inproc.sh (inproc row), so no start of it remains and its start row is gone.
-122 inproc:core/scripts/validate-adversarial-convergence.sh
+123 inproc:core/scripts/validate-adversarial-convergence.sh

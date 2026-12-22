@@ -116,7 +116,7 @@ INSTALL="$DIST/scripts/install.sh"
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 # IN PROCESS (BL-878). install.sh is driven through lib/inproc.sh's inproc_run, which calls ai_dlc_install_main in a
 # subshell made to look like a fresh `bash install.sh`. No call sits under if, !, && or ||: install.sh's own `set -e`
-# would be suspended there, and the in-process answer would stop being the program's. The program runs only in the
+# would be suspended there, and the in-process answer would stop being the program's. The program runs only in its
 # two cli cells (cells.decl). Both halves of the wrap must be present: sourcing a subject with neither would run its
 # body in the subshell, and one half alone is a respelled subject this fixture cannot drive.
 grep -qx 'ai_dlc_install_main() {' "$INSTALL"; _gm=$?
@@ -158,6 +158,59 @@ token_of() {
     validate-write-format-steering) printf '%s' '^validate-write-format-steering: PASS ' ;;
     validate-gate-adjudication)     printf '%s' '^[0-9]+[a-z]?$' ;;
   esac
+}
+# IN PROCESS (BL-878). The five are driven by sif_run, which sources the COPY it is handed, at that copy's own path, in
+# inproc_run's subshell: each finds its schema by walking up from BASH_SOURCE, so core/'s definitions would answer from
+# core/ and empty arms A, B and C. INPROC_LOADED is set in that subshell alone and names only the core/scripts/ path the
+# pass is logged under; it never equals the copy, which is under $WORK. The programs run only in the cli cells.
+entry_of() {
+  case "$1" in
+    sprint-status)                  printf '%s' ss_main ;;
+    sync-taught-schema)             printf '%s' sts_main ;;
+    validate-audit-anchors)         printf '%s' vaa_main ;;
+    validate-write-format-steering) printf '%s' vwfs_main ;;
+    validate-gate-adjudication)     printf '%s' vga_main ;;
+  esac
+}
+# sif_at <copy> <override root or ""> -> in the calling SUBSHELL: the cwd is the copy's tree and AI_DLC_PROJECT_ROOT is
+# the root, or absent when there is none (an exported one from the caller included).
+sif_at() {
+  cd "${1%/scripts/*}" || exit 125
+  if [ -n "$2" ]; then export AI_DLC_PROJECT_ROOT="$2"; else unset AI_DLC_PROJECT_ROOT; fi
+}
+# sif_run <copy> <override root or ""> [args...] -> the copy's own answer, in process: stdout, stderr, exit.
+sif_run() {
+  local _p="$1" _r="$2" _s _e; shift 2
+  _s="${_p##*/}"; _s="${_s%.sh}"; _e="$(entry_of "$_s")"
+  case "$_p" in "$WORK"/*/scripts/ai-dlc/*.sh|"$WORK"/*/scripts/*.sh) ;; *) _e="" ;; esac
+  [ -n "$_e" ] && [ -f "$_p" ] || { echo "FIXTURE BROKEN: sif_run was handed $_p, no copy of a subject under $WORK" >&2; return 125; }
+  ( sif_at "$_p" "$_r"; INPROC_LOADED="$ROOT_DIR/core/scripts/$_s.sh"; inproc_run "$_p" "$_e" "$@" )
+}
+# sum_docs <world> -> one checksum over the install's docs, the files write mode renders.
+sum_docs() { find "$1/t/.claude/skills" "$1/t/.claude/team-roles" -type f -exec cksum {} + 2>/dev/null | sort | cksum; }
+# sif_files <override root or ""> -> the checksum of every file under the root, and of the base install's docs.
+sif_files() { [ -z "$1" ] || find "$1" -type f -exec cksum {} + | LC_ALL=C sort; sum_docs "$BASE"; }
+# sif_prog <id> <copy> <override root or ""> [args...] -> $EQ/<id>.cl.{out,err,rc}: the copy run as a PROGRAM, a cli cell.
+sif_prog() {
+  local id="$1" p="$2" r="$3"; shift 3
+  ( sif_at "$p" "$r"; FXCELL="$id" bash "$p" "$@" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
+}
+# sif_save <prefix> <copy> <override root or ""> [args...] -> <prefix>.{out,err,rc}, the in-process run's raw answer; returns its exit.
+sif_save() {
+  local k="$1" rc; shift
+  sif_run "$@" > "$k.out" 2> "$k.err"; rc=$?; echo "$rc" > "$k.rc"
+  return "$rc"
+}
+# sif_verdict <id> <prefix of the in-process run> <want rc> <positive regex over stdout and stderr> <what>
+sif_verdict() {
+  local d="" x xs="out err rc"
+  [ "$1" != cli-sts-write ] || xs="out err rc tree"
+  for x in $xs; do cmp -s "$EQ/$1.cl.$x" "$2.$x" || d="${d:+$d }$x"; done
+  if [ -z "$d" ] && [ "$(cat "$EQ/$1.cl.rc")" = "$3" ] && grep -Eq "$4" "$EQ/$1.cl.out" "$EQ/$1.cl.err"; then
+    ok "$1: the installed program $5 exactly as the in-process run does ($xs; exit $3)"
+  else
+    bad "$1: the installed program and the in-process run differ (${d:-none}) or the outcome is not exit $3 with /$4/ (program exit $(cat "$EQ/$1.cl.rc"), in process $(cat "$2.rc" 2>/dev/null))"
+  fi
 }
 # The expected answer per script, over arms A B C D E M N P ('-' = the arm is not this script's).
 want_base() {
@@ -214,7 +267,17 @@ fi
 for s in $SCRIPTS; do
   [ -f "$BASE/t/scripts/ai-dlc/$s.sh" ] && [ -f "$BASE/t/.claude/schemas/$(schema_of "$s")" ] || {
     echo "FIXTURE ERROR: the install lacks scripts/ai-dlc/$s.sh or .claude/schemas/$(schema_of "$s")" >&2; exit 2; }
+  # Both halves of the wrap, as for install.sh above: a copy without them would run its body when sourced.
+  grep -qxF "$(entry_of "$s")() {" "$BASE/t/scripts/ai-dlc/$s.sh"; _gm=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$BASE/t/scripts/ai-dlc/$s.sh"; _gg=$?
+  if [ "$_gm" -gt 1 ] || [ "$_gg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $BASE/t/scripts/ai-dlc/$s.sh" >&2; exit 2; fi
+  if [ "$_gm" -ne 0 ] || [ "$_gg" -ne 0 ]; then
+    echo "  FAIL  core/scripts/$s.sh is not loadable: \`$(entry_of "$s")() {\` line $([ "$_gm" -eq 0 ] && echo present || echo MISSING), column-0 source guard $([ "$_gg" -eq 0 ] && echo present || echo MISSING)" >&2
+    echo "schema-install-fallback: FAILED" >&2; exit 1
+  fi
+  echo "HERMETIC-CONSUMED core/scripts/$s.sh"
 done
+unset _gm _gg
 [ -f "$BASE/t/.claude/skills/ai-dlc/enforcement-map.yaml" ] || {
   echo "FIXTURE ERROR: the install lacks .claude/skills/ai-dlc/enforcement-map.yaml" >&2; exit 2; }
 # N's verdict: every escalated check of the install's map, the first one FAILed, so adjudicate mode
@@ -224,9 +287,12 @@ done
 GA_NONCE="implementation-20260715T140322Z"
 GA_VERDICT="$WORK/gate-adjudication/$GA_NONCE.verdict.json"
 mkdir -p "$WORK/gate-adjudication" || exit 2
-GA_IDS="$(cd "$BASE/t" && bash "$BASE/t/scripts/ai-dlc/validate-gate-adjudication.sh" --expected implementation 2>/dev/null)"
-[ -n "$GA_IDS" ] || { echo "FIXTURE ERROR: --expected implementation derived no escalated set from the install" >&2; exit 2; }
-python3 - "$GA_VERDICT" "$GA_NONCE" $GA_IDS <<'PY' || { echo "FIXTURE ERROR: verdict not written" >&2; exit 2; }
+# The set is the stdout of vector's own no-override control of that script, so the state is run once.
+ga_verdict() { # <file holding the escalated set> -> 0 written; 1 not
+  local GA_IDS
+  GA_IDS="$(cat "$1")"
+  [ -n "$GA_IDS" ] || return 1
+  python3 - "$GA_VERDICT" "$GA_NONCE" $GA_IDS <<'PY'
 import json, sys
 out, nonce, ids = sys.argv[1], sys.argv[2], sys.argv[3:]
 doc = {"schema_id": "GATE_ADJUDICATION_VERDICT v1", "gate_type": "implementation",
@@ -236,6 +302,7 @@ doc = {"schema_id": "GATE_ADJUDICATION_VERDICT v1", "gate_type": "implementation
                      "evidence": "fixture: check %s" % c} for i, c in enumerate(ids)]}
 open(out, "w").write(json.dumps(doc, indent=2) + "\n")
 PY
+}
 # The script-relative candidate must be ABSENT, or this tree cannot express the defect.
 [ ! -e "$BASE/t/scripts/schemas" ] || {
   echo "FIXTURE ERROR: the install carries scripts/schemas/ — the consumer layout this fixture defends is not the one install.sh builds" >&2; exit 2; }
@@ -315,26 +382,28 @@ mk_roots() { # $1 world
   [ ! -e "$w/FP/.claude/schemas/pipeline-state-paths.json" ] || return 1
 }
 
-# drive <world> <ai|legacy> <script> <override root or ""> -> "rc=<n>" then the normalized output
+# drive_key <world> <ai|legacy> <script> <override root or ""> -> the prefix drive saves that state's raw .out, .err and .rc under
+drive_key() { printf '%s' "$EQ/d.${1##*/}.$2.$3.${4##*/}"; }
+# drive <world> <ai|legacy> <script> <override root or ""> -> "rc=<n>" then the normalized output: stdout, then stderr. No
+# state driven here prints on both, so that is also the order the two would have reached one stream in.
 drive() {
-  local w="$1" s="$3" p out rc
+  local w="$1" s="$3" p out rc k
+  k="$(drive_key "$@")"
   if [ "$2" = legacy ]; then p="$w/t/scripts/$s.sh"; else p="$w/t/scripts/ai-dlc/$s.sh"; fi
-  if [ -n "$4" ]; then
-    out="$(cd "$w/t" && AI_DLC_PROJECT_ROOT="$4" bash "$p" $(argv_for "$s") 2>&1)"; rc=$?
-  else
-    out="$(cd "$w/t" && bash "$p" $(argv_for "$s") 2>&1)"; rc=$?
-  fi
+  sif_save "$k" "$p" "$4" $(argv_for "$s"); rc=$?
+  out="$(cat "$k.out" "$k.err")"
   printf 'rc=%s\n' "$rc"
   printf '%s\n' "$out" | sed -e "s@$w/t/scripts/ai-dlc@SCRIPTDIR@g" -e "s@$w/t/scripts@SCRIPTDIR@g" -e "s@$w@WORLD@g"
 }
 first_line() { printf '%s' "${1%%$'\n'*}"; }
 decl_rows() { sed -n 's/.*(\([0-9][0-9]*\) declaration row(s) total.*/\1/p' <<<"$1" | sed -n 1p; }
-sum_docs() { find "$1/t/.claude/skills" "$1/t/.claude/team-roles" -type f -exec cksum {} + 2>/dev/null | sort | cksum; }
 
 # adjudicate <world> <override root> -> the escalations path adjudicate mode names, WORLD-relative
 adjudicate() {
-  local w="$1" out
-  out="$(cd "$w/t" && AI_DLC_PROJECT_ROOT="$2" bash "$w/t/scripts/ai-dlc/validate-gate-adjudication.sh" implementation "$GA_VERDICT" 2>&1)"
+  local w="$1" out k
+  k="$(drive_key "$w" ai adjudicate "$2")"
+  sif_save "$k" "$w/t/scripts/ai-dlc/validate-gate-adjudication.sh" "$2" implementation "$GA_VERDICT"
+  out="$(cat "$k.out" "$k.err")"
   printf '%s\n' "$out" | sed -e "s@$w@WORLD@g" | grep -oE '\((no-escalations-file|ok):[^)]*' | sed -n 's/^([a-z-]*://p' | sed -n 1p
 }
 
@@ -369,7 +438,7 @@ vector() {
   fi
   if [ "$s" = sync-taught-schema ]; then
     d0="$(cksum < "$w/FE/.claude/skills/ai-dlc/decoy.md")"; i0="$(sum_docs "$w")"
-    ( cd "$w/t" && AI_DLC_PROJECT_ROOT="$w/FE" bash "$w/t/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1 )
+    sif_run "$w/t/scripts/ai-dlc/sync-taught-schema.sh" "$w/FE" >/dev/null 2>&1
     d1="$(cksum < "$w/FE/.claude/skills/ai-dlc/decoy.md")"; i1="$(sum_docs "$w")"
     e=1; [ "$d0" = "$d1" ] && [ "$i0" = "$i1" ] && e=0
   fi
@@ -378,6 +447,7 @@ vector() {
     m=1
     if [ "$(first_line "$gm")" = rc=0 ] && grep -qx SIFPROBE <<<"$gm" && ! grep -qx SIFPROBE <<<"$ctl"; then m=0; fi
     n=1
+    ga_verdict "$(drive_key "$w" ai "$s" "").out" || { echo "BROKEN: no verdict written: --expected implementation derived no escalated set, or the write failed"; return; }
     if [ "$(adjudicate "$w" "$w/F")" = "WORLD/t/docs/escalations/pending.md" ] \
        && [ "$(adjudicate "$w" "$w/GE")" = "WORLD/GE/docs/escalations/pending.md" ]; then n=0; fi
   fi
@@ -406,11 +476,19 @@ mk_roots "$BASE" || { echo "FIXTURE ERROR: foreign roots not built" >&2; exit 2;
 # when the root carrying it legitimately owns the schemas. Without this, "the decoy was not
 # modified" is satisfied by a decoy write mode could never have touched.
 mkdir -p "$BASE/FE2/.claude/skills/ai-dlc" "$BASE/FE2/.claude/schemas" || exit 2
-cp "$BASE/FE/.claude/skills/ai-dlc/decoy.md" "$BASE/FE2/.claude/skills/ai-dlc/decoy.md" || exit 2
+fe2_reset() { cp "$BASE/FE/.claude/skills/ai-dlc/decoy.md" "$BASE/FE2/.claude/skills/ai-dlc/decoy.md"; }
+fe2_reset || exit 2
 cp "$BASE/t/.claude/schemas/provenance-block.json" "$BASE/t/.claude/schemas/gate-adjudication-verdict.json" \
    "$BASE/FE2/.claude/schemas/" || exit 2
 _d0="$(cksum < "$BASE/FE2/.claude/skills/ai-dlc/decoy.md")"
-( cd "$BASE/t" && AI_DLC_PROJECT_ROOT="$BASE/FE2" bash "$BASE/t/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1 )
+# base_files -> the checksum of every file of the base install and of the roots the cli cells below run under.
+base_files() { find "$BASE/t" "$BASE/F" "$BASE"/Gbad-* -path "$BASE/t/.git" -prune -o -type f -exec cksum {} + | LC_ALL=C sort; }
+base_files > "$EQ/files.before"
+# This control is also cli-sts-write's in-process run. The program writes first, fe2_reset puts the stale decoy back, and
+# the files compared are FE2's and the install's docs.
+sif_prog cli-sts-write "$BASE/t/scripts/ai-dlc/sync-taught-schema.sh" "$BASE/FE2"; sif_files "$BASE/FE2" > "$EQ/cli-sts-write.cl.tree"
+fe2_reset || exit 2
+sif_save "$EQ/cli-sts-write.ip" "$BASE/t/scripts/ai-dlc/sync-taught-schema.sh" "$BASE/FE2"; sif_files "$BASE/FE2" > "$EQ/cli-sts-write.ip.tree"
 if [ "$(cksum < "$BASE/FE2/.claude/skills/ai-dlc/decoy.md")" != "$_d0" ]; then
   ok "CONTROL (E): write mode rewrites the decoy region when its root carries the schemas — the decoy is live"
 else
@@ -432,6 +510,44 @@ for s in $SCRIPTS; do
     bad "$s: vector $got, want $want (A B C D E M N P)"
   fi
 done
+
+base_files > "$EQ/files.inproc"
+
+# The cli cells of the five (cells.decl): the installed copy as a program, compared with the in-process run vector already
+# made of the same state and drive or adjudicate saved: exit 0 with no override, exit 1 under the root whose schema is
+# unparseable, and adjudicate mode, where a FAILed check blocks. cli-sts-write ran as CONTROL (E) above.
+echo ""
+for _c in ss:sprint-status sts:sync-taught-schema vaa:validate-audit-anchors vwfs:validate-write-format-steering vga:validate-gate-adjudication; do
+  _i="cli-${_c%%:*}"; s="${_c#*:}"
+  sif_prog "$_i-ok" "$BASE/t/scripts/ai-dlc/$s.sh" "" $(argv_for "$s")
+  sif_verdict "$_i-ok" "$(drive_key "$BASE" ai "$s" "")" 0 "$(token_of "$s")" "answers from the install's schema"
+  sif_prog "$_i-bad" "$BASE/t/scripts/ai-dlc/$s.sh" "$BASE/Gbad-$s" $(argv_for "$s")
+  sif_verdict "$_i-bad" "$(drive_key "$BASE" ai "$s" "$BASE/Gbad-$s")" 1 'JSONDecodeError|FAIL — ' "refuses a root whose schema is unparseable"
+  if [ "$(cat "$EQ/$_i-ok.cl.rc")" != "$(cat "$EQ/$_i-bad.cl.rc")" ] && ! cmp -s "$EQ/$_i-ok.cl.out" "$EQ/$_i-bad.cl.out"; then
+    ok "cli cells discriminate: $s exits 0 and 1 with different output"
+  else
+    bad "cli cells do not discriminate: $s's two cells share an exit code or a stdout"
+  fi
+done
+sif_verdict cli-sts-write "$EQ/cli-sts-write.ip" 0 '; 1 file\(s\) updated\.$' "rewrites a stale region"
+if ! cmp -s "$EQ/cli-sts-write.cl.out" "$EQ/cli-sts-ok.cl.out"; then
+  ok "cli cells discriminate: sync-taught-schema's write mode and --check both exit 0 and print different answers"
+else
+  bad "cli cells do not discriminate: sync-taught-schema's write mode prints what --check prints"
+fi
+sif_prog cli-vga-adj "$BASE/t/scripts/ai-dlc/validate-gate-adjudication.sh" "$BASE/F" implementation "$GA_VERDICT"
+sif_verdict cli-vga-adj "$(drive_key "$BASE" ai adjudicate "$BASE/F")" 1 '\(no-escalations-file:' "blocks on a FAILed check"
+if ! cmp -s "$EQ/cli-vga-adj.cl.out" "$EQ/cli-vga-bad.cl.out" || ! cmp -s "$EQ/cli-vga-adj.cl.err" "$EQ/cli-vga-bad.cl.err"; then
+  ok "cli cells discriminate: validate-gate-adjudication's blocking verdict and unparseable schema both exit 1 and print different answers"
+else
+  bad "cli cells do not discriminate: validate-gate-adjudication's blocking verdict prints what an unparseable schema prints"
+fi
+base_files > "$EQ/files.program"
+if [ -s "$EQ/files.before" ] && cmp -s "$EQ/files.before" "$EQ/files.inproc" && cmp -s "$EQ/files.inproc" "$EQ/files.program"; then
+  ok "neither the in-process runs nor the programs of the exit-0 and exit-1 cells wrote a file in the install or in their roots"
+else
+  bad "a run that should only read changed a file: $(cat "$EQ/files.before" "$EQ/files.inproc" "$EQ/files.program" | sort | uniq -c | awk '$1 != 3 { print $4 }' | sort -u | head -3 | tr '\n' ' ')"
+fi
 
 # --- the whole-tree copy that E2 and Q write into -------------------------------------------
 echo ""
@@ -464,19 +580,20 @@ open(out, "w").write(s[:i] + "\nSTALE — BL-332 seed, not what the schema rende
 PY
   cmp -s "$seed" "$r" && { echo "1 BROKEN: the seed is byte-identical to the shipped retro.md"; return; }
   cp "$seed" "$r" || { echo "1 BROKEN: seed copy failed"; return; }
-  out="$(cd "$w/t" && AI_DLC_PROJECT_ROOT="$w/FE" bash "$w/t/scripts/ai-dlc/sync-taught-schema.sh" --check 2>&1)"; rc=$?
+  out="$(sif_run "$w/t/scripts/ai-dlc/sync-taught-schema.sh" "$w/FE" --check 2>&1)"; rc=$?
   [ "$rc" = 1 ] && grep -q 'steps/retro.md' <<<"$out" || { echo "1 BROKEN: --check under the foreign root did not flag the seeded retro.md (rc=$rc)"; return; }
-  ( cd "$w/t" && bash "$w/t/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1 ) || { echo "1 BROKEN: the no-override write failed"; return; }
+  sif_run "$w/t/scripts/ai-dlc/sync-taught-schema.sh" "" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 0 ] || { echo "1 BROKEN: the no-override write failed"; return; }
   cp "$r" "$exp" || { echo "1 BROKEN: expected copy failed"; return; }
   cmp -s "$exp" "$seed" && { echo "1 BROKEN: the no-override write left the seed unchanged"; return; }
   cp "$seed" "$r" || { echo "1 BROKEN: re-seed failed"; return; }
   d0="$(cksum < "$w/FE/.claude/skills/ai-dlc/decoy.md")"
-  out="$(cd "$w/t" && AI_DLC_PROJECT_ROOT="$w/FE" bash "$w/t/scripts/ai-dlc/sync-taught-schema.sh" 2>&1)"; rc=$?
+  out="$(sif_run "$w/t/scripts/ai-dlc/sync-taught-schema.sh" "$w/FE" 2>&1)"; rc=$?
   [ "$rc" = 0 ] || { echo "1 foreign-root write exited $rc"; return; }
   grep -q '; 1 file(s) updated\.$' <<<"$out" || { echo "1 foreign-root write did not report 1 file updated"; return; }
   cmp -s "$r" "$exp" || { echo "1 foreign-root write left retro.md differing from the no-override render"; return; }
   [ "$(cksum < "$w/FE/.claude/skills/ai-dlc/decoy.md")" = "$d0" ] || { echo "1 foreign-root write modified the foreign decoy"; return; }
-  ( cd "$w/t" && bash "$w/t/scripts/ai-dlc/sync-taught-schema.sh" --check >/dev/null 2>&1 ); sc=$?
+  sif_run "$w/t/scripts/ai-dlc/sync-taught-schema.sh" "" --check >/dev/null 2>&1; sc=$?
   [ "$sc" = 0 ] || { echo "1 --check after the write exited $sc"; return; }
   echo 0
 }

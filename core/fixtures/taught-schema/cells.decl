@@ -1,0 +1,12 @@
+# taught-schema's program starts (BL-879 grammar). Every arm asks its subject in process (pb -> pb_main, sts -> sts_main), on the
+# sandbox copy. One program start per distinct outcome remains, compared with its in-process twin by T1 (validator), T2 and T3
+# (renderer; T3 compares the files the writing mode rewrites).
+cli core/scripts/validate-provenance-block.sh cli-v1
+cli core/scripts/validate-provenance-block.sh cli-v2
+cli core/scripts/validate-provenance-block.sh cli-v3
+cli core/scripts/validate-provenance-block.sh cli-v3.allow
+cli core/scripts/validate-provenance-block.sh cli-v4
+cli core/scripts/sync-taught-schema.sh cli-v5
+cli core/scripts/sync-taught-schema.sh cli-v6
+cli core/scripts/sync-taught-schema.sh cli-render
+cli core/scripts/sync-taught-schema.sh cli-clean

@@ -47,6 +47,18 @@ if [ -z "$HOOK" ]; then
 fi
 [ -n "$HOOK" ] && [ -f "$HOOK" ] || { echo "receipt-bl998: no pre-push hook (given: ${1:-none}; none beside $HERE in either layout)" >&2; exit 9; }
 HOOK="$(cd "$(dirname "$HOOK")" && pwd -P)/${HOOK##*/}"
+# The hook is asked in process (BL-878): pph_main through lib/inproc.sh, over the world's own copy, counted against $HOOK.
+# A hook with neither half of the wrap is started as a program instead; one with exactly one half FAILs.
+. "$HERE/../lib/inproc.sh" || { echo "receipt-bl998: cannot source lib/inproc.sh beside $HERE" >&2; exit 9; }
+grep -qxF 'pph_main() {' "$HOOK"; pw1=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; pw2=$?
+[ "$pw1" -le 1 ] && [ "$pw2" -le 1 ] || { echo "receipt-bl998: cannot read $HOOK (grep exit $pw1/$pw2)" >&2; exit 9; }
+WRAP=0
+case "$pw1$pw2" in
+  00) WRAP=1 ;;
+  11) echo "receipt-bl998: $HOOK predates the in-process wrap: both pushes start it as a program" ;;
+  *) echo "CELL wrap FAIL $HOOK carries one half of the in-process wrap (pph_main line: rc $pw1, column-0 source guard: rc $pw2)"; exit 1 ;;
+esac
 command -v git >/dev/null 2>&1 || { echo "receipt-bl998: git not on PATH" >&2; exit 9; }
 echo "receipt-bl998: hook $HOOK"
 
@@ -66,13 +78,17 @@ git -c init.defaultBranch=main init -q "$T" && git -C "$T" config user.email r@e
   && git -C "$T" config user.name Receipt && git -C "$T" config commit.gpgsign false \
   && git -C "$T" add -A && git -C "$T" commit -q -m world || die "cannot build the world repository"
 
-drive() { # drive <outfile> <cell> -> rc; the cell tags the hook start for the invocation judge (consumer-suite-pool cells.decl)
-  ( cd "$T" && AI_DLC_VERDICT_STORE="$W/store" AI_DLC_READSET_LIVE_TRACE=0 FXCELL="$2" bash .githooks/pre-push </dev/null >"$1" 2>&1; echo $? )
+drive() { # drive <outfile> <rc file>; never inside `$( )`, where bash 3.2 undoes the redirections before the hook's EXIT trap runs
+  ( cd "$T" || exit 9
+    export AI_DLC_VERDICT_STORE="$W/store" AI_DLC_READSET_LIVE_TRACE=0
+    if [ "$WRAP" = 1 ]; then INPROC_LOADED="$HOOK"; inproc_run "$T/.githooks/pre-push" pph_main </dev/null >"$1" 2>&1
+    else bash .githooks/pre-push </dev/null >"$1" 2>&1; fi
+    echo $? ) > "$2"
 }
 pline() { grep -E '^   PENDING: ' "$1"; }
 
 # ---- push 1: both fixtures dispatched -------------------------------------------------------------------
-r1="$(drive "$W/p1.out" e2e-hook-r998-push1)"
+drive "$W/p1.out" "$W/p1.rc"; r1="$(cat "$W/p1.rc")"
 if [ "$r1" = 0 ] \
    && grep -qxF '   ok    pend  (2 PENDING row(s): its subject is absent, so those parts checked nothing)' "$W/p1.out" \
    && grep -qxF '   ok    near' "$W/p1.out" \
@@ -83,7 +99,7 @@ else
 fi
 
 # ---- push 2: the same tree, every fixture skipped on its recorded pass ------------------------------------
-r2="$(drive "$W/p2.out" e2e-hook-r998-push2)"
+drive "$W/p2.out" "$W/p2.rc"; r2="$(cat "$W/p2.rc")"
 if [ "$r2" = 0 ] && grep -qF 'read-set keys: 0 of 2 fixture(s) run' "$W/p2.out" && ! grep -qF '   ok    pend' "$W/p2.out"; then
   cell push2-skipped 0 "rc 0, read-set keys: 0 of 2 run, pend not dispatched"
 else

@@ -1,4 +1,4 @@
-# apply-restamp-theirs sources the shared preamble, the in-process lib (inproc.sh, and mutant.sh for its fx_inproc counter, layout.sh), drives apply.sh from copies of the reconcile directory (apply.sh reads many siblings of it), and runs the real pre-push hook in a seeded tree.
+# apply-restamp-theirs sources the shared preamble, the in-process lib (inproc.sh, and mutant.sh for its fx_inproc counter, layout.sh), drives apply.sh from copies of the reconcile directory (apply.sh reads many siblings of it), and asks the real pre-push hook in process in a seeded tree.
 core/fixtures/lib/preamble.sh
 core/skills/ai-dlc-update/reconcile/
 !core/skills/ai-dlc-update/reconcile/apply.sh

@@ -70,8 +70,6 @@
 #       bodies (18 at this commit, gate-resume among them) FAILs unless its non-comment code carries a source-guard line
 #       and an entry-line (`() {` closed by a quote or `$`) line anywhere. File order against the function is NOT read:
 #       the first-call widening read 11 ungated, 6 or more of them false (a gate present, a name collision on the way).
-#       One is exempt by name, and its subject is not one this arm could gate: consumer-suite-pool loads UNWRAPPED
-#       subjects (the pre-push hooks carry neither the entry line nor the guard).
 #       Measured gap, fixed in this change: review-reroute and wait-beat-liveness sourced a WRAPPED subject with no gate.
 #       W3 (operand count): each wrapped subject (guard line plus `<p>_main() {` line) a loader has an `inproc:` row for
 #       needs one gate of its own: a non-comment source-guard grep line, a call of a helper function whose body (or
@@ -721,7 +719,7 @@ awk -v sgf="$w_sg" '
     if (!L && !FB) return
     nl++
     if (L && !(G1 && G2) && !GS) printf "W %s:%d: the first in-process load has no pre-wrap gate before it (source-guard grep line %s, entry-line grep line %s)\n", fn, L, (G1 ? G1 : "absent"), (G2 ? G2 : "absent")
-    if (!L && !(A1 && A2 && A3) && fn !~ /\/consumer-suite-pool\/run\.sh$/) printf "W %s: loads only inside function bodies and carries no source-guard line and entry-line pair anywhere, or no emitted line (SKIP or note) naming a subject that predates the in-process wrap\n", fn
+    if (!L && !(A1 && A2 && A3)) printf "W %s: loads only inside function bodies and carries no source-guard line and entry-line pair anywhere, or no emitted line (SKIP or note) naming a subject that predates the in-process wrap\n", fn
     o = O + OL + GS
     for (h in H) if (CALL[h] > 1) o += CALL[h] - 1
     printf "WO %s %d\n", fn, o }

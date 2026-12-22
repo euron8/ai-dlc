@@ -1007,6 +1007,33 @@ wfd_eq_arm WFDQ1 64 "REFUSED: $wq/2.md declares lead_role" "--mark refused by th
 wq="$(subj_b3_world)" || bad "WFDQ: FIXTURE BROKEN -- cannot build the marking world"
 wfd_eq_arm WFDQ2 0 "MARKED " "--mark marking a shard" "$wq/1.md" 1 1
 
+# PB1/PB2: THE BLOCK TOKEN IN A SHARD BODY (BL-974). Only the two marker forms open or close a block. PB1: prose naming
+# the bare token (graph s327's own line) passes the seal's check AND the merge, which writes one block and keeps the line. PB2, its twin: a
+# second real block is refused by both, on the block count.
+p_pb_token() {
+  local m="$1" d o n1 n2 l='- **Gate-2 #13 (provenance block).** The story carries no `SKILL_INVOCATION_PROVENANCE` block today (`grep -c` printed 0).'
+  d="$(b3_world)" || return 1; o="$(out_of "$d")"
+  awk -v l="$l" '{ print } $0 == "Nothing further." { print ""; print l }' "$d/1.md" > "$d/1.t" && mv "$d/1.t" "$d/1.md"
+  grep -qxF -- "$l" "$d/1.md" || return 1
+  cs "$m" "$d/1.md" 2; [ "$RC" -eq 0 ] && has "$MO" "SHARD-OK" || return 1
+  run_merge "$m" "$d"; [ "$RC" -eq 0 ] && [ -f "$o" ] || return 1
+  n1="$(grep -c 'SKILL_INVOCATION_PROVENANCE v1' "$o")" || n1=0
+  n2="$(grep -c 'SKILL_INVOCATION_PROVENANCE_END' "$o")" || n2=0
+  [ "$n1" = 1 ] && [ "$n2" = 1 ] && grep -qxF -- "$l" "$o"
+}
+p_pb_two() {
+  local m="$1" d t; d="$(b3_world)" || return 1
+  t="REFUSED: $d/1.md carries 2 provenance block opening(s) and 2 closing(s)"
+  awk '{ print } /SKILL_INVOCATION_PROVENANCE v1/ { b = 1 } b { k = k $0 "\n" } /SKILL_INVOCATION_PROVENANCE_END/ { b = 0 } END { printf "\n%s", k }' \
+    "$d/1.md" > "$d/1.t" && mv "$d/1.t" "$d/1.md"
+  cs "$m" "$d/1.md" 2; [ "$RC" -eq 2 ] && has "$MO" "$t" || return 1
+  run_merge "$m" "$d"; refused_clean "$t" "$d"
+}
+p_pb_token "$MERGE" && ok "PB1: a shard whose prose names the bare SKILL_INVOCATION_PROVENANCE token -> --check-shard SHARD-OK, the merge exits 0, and the pass holds one opening marker, one closing marker and the prose line" \
+  || bad "PB1: (rc=$RC) $(head -3 "$MO")"
+p_pb_two "$MERGE" && ok "PB2: a shard carrying a second real provenance block -> --check-shard and the merge both exit 2 on the block count (2 openings, 2 closings), and no pass is written" \
+  || bad "PB2: (rc=$RC) $(head -3 "$MO")"
+
 fi # sg cs
 if sg b726; then
 # ---- BL726: a shard's invoked_at sits between its dispatch's spawn-ledger ts and its last write row,

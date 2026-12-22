@@ -1,6 +1,24 @@
-# schema-install-fallback's starts of scripts/install.sh (BL-879 grammar). Every other drive is in process: run.sh
+# schema-install-fallback's starts of scripts/install.sh (BL-879 grammar). Every other install is in process: run.sh
 # calls ai_dlc_install_main through lib/inproc.sh's inproc_run. One cli cell per distinct CLI outcome (exit 0 installs,
 # exit 1 refuses a target with no _bmad/), each started as FXCELL=<id> bash "$INSTALL" in eq_run() and compared byte
 # for byte with the in-process call on the same input. cli-install-ok's in-process twin builds the tree the arms read.
 cli scripts/install.sh cli-install-ok
 cli scripts/install.sh cli-install-refuse
+# The five scripts under test are driven in process too (run.sh sif_run sources the installed or legacy copy at its own path).
+# Each keeps one program start per distinct outcome, of the installed scripts/ai-dlc/ copy, which the judge's install map counts
+# against the core/scripts/ row: exit 0 with no override root, exit 1 under a root whose schema is unparseable, and
+# sync-taught-schema.sh's write mode (exit 0, one file rewritten) and validate-gate-adjudication.sh's adjudicate mode (exit 1, a FAILed check blocks). Each is compared (stdout, stderr,
+# exit) with the in-process run of the same state that an arm already makes; only the write cell resets its files in between.
+# None of the five starts another of them in a mode this fixture drives, so there is no nested row.
+cli core/scripts/sprint-status.sh cli-ss-ok
+cli core/scripts/sprint-status.sh cli-ss-bad
+cli core/scripts/sync-taught-schema.sh cli-sts-ok
+cli core/scripts/sync-taught-schema.sh cli-sts-bad
+cli core/scripts/sync-taught-schema.sh cli-sts-write
+cli core/scripts/validate-audit-anchors.sh cli-vaa-ok
+cli core/scripts/validate-audit-anchors.sh cli-vaa-bad
+cli core/scripts/validate-write-format-steering.sh cli-vwfs-ok
+cli core/scripts/validate-write-format-steering.sh cli-vwfs-bad
+cli core/scripts/validate-gate-adjudication.sh cli-vga-ok
+cli core/scripts/validate-gate-adjudication.sh cli-vga-bad
+cli core/scripts/validate-gate-adjudication.sh cli-vga-adj

@@ -9,5 +9,11 @@ scripts/install-scaffold-ignore.sh
 core/
 patterns/
 templates/
+# The five scripts under test, sourced or started from the install's copies of them.
+!core/scripts/sprint-status.sh
+!core/scripts/sync-taught-schema.sh
+!core/scripts/validate-audit-anchors.sh
+!core/scripts/validate-write-format-steering.sh
+!core/scripts/validate-gate-adjudication.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh

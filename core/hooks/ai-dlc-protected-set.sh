@@ -6,7 +6,8 @@
 # deny context-mode consolidation of these paths; the read-intent guard sources it in
 # `ai-dlc-recover-gate.sh` (to record a whole Read of one of them, with AI_DLC_PSET_LAZY=1) and in
 # `ai-dlc-handoff-entry.sh` (to name the record). All read the same arrays and the same predicate,
-# so they can never disagree about what is protected.
+# so they can never disagree about what is protected. The last two also share is_whole_read_norm,
+# the wider set of files a native Read must deliver whole.
 #
 # Defines, and does nothing else (reads no stdin, never exits; only ps_load_ext_cached writes,
 # into the directory its caller names):
@@ -14,7 +15,8 @@
 #   EXT_JSON, EXT_BAD                       -- the layer file found, and that file when malformed
 #   ROOT_SEGMENTS                           -- the literal root segments normalize() cuts on
 #   normalize <path>, normalize_to <path> (sets _PS_N, no fork), is_excluded <path>,
-#   is_protected <path>, is_protected_norm <normalized path>, ps_load_ext, ps_load_ext_cached <dir>
+#   is_protected <path>, is_protected_norm <normalized path>, is_whole_read_norm <normalized path> <raw path>,
+#   ps_load_ext, ps_load_ext_cached <dir>
 #
 # A caller sources it as a sibling and decides what its absence means: the protect hook fails
 # CLOSED (denies every call carrying a path), the read-intent guard fails SILENT.
@@ -287,4 +289,25 @@ is_protected_norm() {
   done
 
   return 1
+}
+
+# is_whole_read_norm <normalized path> <raw path>: true when a native Read of the path must deliver the file and
+# not a context-mode stub. The set is every protected path, everything under the pipeline output
+# directory and the installed AI/DLC directories, and the same paths inside a story worktree. The
+# archive exclusions do not apply: they permit consolidation, and a Read that was asked for still
+# has to return the file. Images, PDFs and notebooks are not line-addressed, so they are left out.
+# The raw path is tested for the output directory because normalize_to cuts at the first root segment it
+# finds, so a `docs` or `.claude` anywhere in the path can hide the `_bmad-output/` in it.
+is_whole_read_norm() {
+  local path="$1"
+  case "$path" in .claude/worktrees/*/*) path="${path#.claude/worktrees/*/}" ;; esac
+  case "$path" in
+    *.[Pp][Nn][Gg]|*.[Jj][Pp][Gg]|*.[Jj][Pp][Ee][Gg]|*.[Gg][Ii][Ff]|*.[Ww][Ee][Bb][Pp]|*.[Pp][Dd][Ff]|*.[Ii][Pp][Yy][Nn][Bb]) return 1 ;;
+  esac
+  case "${2:-}" in _bmad-output/*|*/_bmad-output/*) return 0 ;; esac
+  case "$path" in
+    _bmad-output/*) return 0 ;;
+    .claude/skills/*|.claude/team-roles/*|.claude/schemas/*|.claude/agents/*|.claude/rules/*|.claude/hooks/*|.claude/commands/*) return 0 ;;
+  esac
+  is_protected_norm "$path"
 }

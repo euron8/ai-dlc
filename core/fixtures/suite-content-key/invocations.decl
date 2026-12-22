@@ -1,6 +1,8 @@
 # BL-878: set from one counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); base was * 40 and
 # scripts/suite-content-key.sh 30. The subject starts are the four cli cells of cells.decl. The inproc row is one pass
 # per sck_main call: run.sh's key calls, the four cli_eqv in-process sides and the hook-driver worlds' answers. BL-1192: the ranges world adds five range.sh bash starts and six in-process passes.
+# BL-1351: the submodule and path-name arms add ten in-process passes, one each for gl1, gl3, gl4, gl5, gl6, gl7, gl8 and gl9 and
+# two for gl2 (before and after its tracked edit): 40 to 50, one counted run.
 19 *
 4 scripts/suite-content-key.sh
-40 inproc:scripts/suite-content-key.sh
+50 inproc:scripts/suite-content-key.sh

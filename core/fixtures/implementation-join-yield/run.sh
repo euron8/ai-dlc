@@ -198,7 +198,7 @@ ag_tr() { # ag_tr <out> <age-seconds> <variant>
       bg-watcher)
         printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG2","name":"Bash","input":{"command":"until grep -q DONE /tmp/x.log; do sleep 15; done; scripts/ai-dlc/gate-run.sh arms","run_in_background":true}}]}}\n' "$_ts"
         printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bw1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG2","content":"Command running in background with ID: bw1"}]}}\n' "$_ts" ;;
-      open|notified|resulted|tid-notified)
+      open|blob-open|notified|resulted|tid-notified)
         printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_AG1","name":"Agent","input":{"run_in_background":true,"prompt":"x"}}]}}\n' "$_ts"
         printf '{"type":"user","timestamp":"%s","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","content":"launched"}]}}\n' "$_ts" ;;
       noflag-*)
@@ -207,10 +207,20 @@ ag_tr() { # ag_tr <out> <age-seconds> <variant>
         printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_SM1","name":"SendMessage","input":{"to":"a7","message":"x"}}]}}\n' "$_ts"
         printf '{"type":"user","timestamp":"%s","toolUseResult":{"success":true,"message":"Resuming agent a7","resumedAgentId":"a7r"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_SM1","content":"resumed"}]}}\n' "$_ts" ;;
       bg-*)
-        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG1","name":"Bash","input":{"command":"scripts/ai-dlc/gate-run.sh arms","run_in_background":true}}]}}\n' "$_ts"
+        case "$3" in
+          bg-retro) _bc='bash scripts/ai-dlc/retro-close.sh land 12' ;;
+          bg-sic)   _bc="scripts/ai-dlc/sprint-integration-check.sh --onto sprint-1 --base main --suite 'npm test'" ;;
+          bg-near)  _bc='bash scripts/ai-dlc/pre-retro-close.sh land 12; scripts/ai-dlc/sprint-integration-check-all.sh --onto sprint-1' ;;
+          *)        _bc='scripts/ai-dlc/gate-run.sh arms' ;;
+        esac
+        printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_BG1","name":"Bash","input":{"command":"%s","run_in_background":true}}]}}\n' "$_ts" "$_bc"
         printf '{"type":"user","timestamp":"%s","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bq1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_BG1","content":"Command running in background with ID: bq1"}]}}\n' "$_ts" ;;
     esac
     case "$3" in
+      blob-open)
+        # The harness's copy of the launch and its ack: two consecutive records, no timestamp, no toolUseResult.
+        printf '{"type":"api-request-blob","sessionId":"t","hash":"h1","message":{"role":"assistant","content":[{"type":"text","text":"Dispatching."},{"type":"tool_use","id":"toolu_AG1","name":"Agent","input":{"run_in_background":true,"prompt":"x"}}]}}\n'
+        printf '{"type":"api-request-blob","sessionId":"t","hash":"h2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","content":[{"type":"text","text":"launched"}]}]}}\n' ;;
       notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a1x</task-id>\\n<tool-use-id>toolu_AG1</tool-use-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
       tid-notified) printf '{"type":"queue-operation","operation":"enqueue","timestamp":"%s","content":"<task-notification>\\n<task-id>a1</task-id>\\n<status>completed</status>\\n</task-notification>"}\n' "$_ts" ;;
       resulted) printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_AG1","is_error":true,"content":"stopped"}]}}\n' "$_ts" ;;
@@ -262,6 +272,10 @@ ag_drive 60 open
 if ! blocked "$AG_OUT" && ag_fired; then ok "open background agent (launch ack, no notification): the stop is ALLOWED via Check 2c (ALLOWED_BY_LIVE_AGENT logged)"
 else bad "open background agent: not allowed by Check 2c -- the lead is forced to burn turns while its agent runs"; fi
 rm -rf "$AG_W"
+ag_drive 60 blob-open
+if ! blocked "$AG_OUT" && ag_named toolu_AG1; then ok "open background agent whose launch and ack are copied by api-request-blob records: ALLOWED via Check 2c, named toolu_AG1"
+else bad "open background agent with api-request-blob copies: not allowed -- a copied record closed the running agent"; fi
+rm -rf "$AG_W"
 ag_drive 60 notified
 if blocked "$AG_OUT" && ! ag_fired; then ok "background agent with a task-notification: BLOCKED (completed work is not a live agent)"
 else bad "background agent with a task-notification: allowed -- the notification cross-check is gone"; fi
@@ -309,6 +323,18 @@ rm -rf "$AG_W"
 ag_drive 60 bg-open
 if ! blocked "$AG_OUT" && ag_named bq1; then ok "background Bash task (backgroundTaskId), no enqueue: ALLOWED via Check 2c, named bq1"
 else bad "background Bash task: not allowed -- Check 2c does not read backgroundTaskId"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-retro
+if ! blocked "$AG_OUT" && ag_named bq1; then ok "background retro-close.sh, no enqueue: ALLOWED via Check 2c, named bq1"
+else bad "background retro-close.sh: not allowed -- bounded_cmd does not list retro-close"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-sic
+if ! blocked "$AG_OUT" && ag_named bq1; then ok "background sprint-integration-check.sh with a quoted --suite, no enqueue: ALLOWED via Check 2c, named bq1"
+else bad "background sprint-integration-check.sh: not allowed -- bounded_cmd does not list sprint-integration-check"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-near
+if blocked "$AG_OUT" && ! ag_fired; then ok "background pre-retro-close.sh and sprint-integration-check-all.sh: BLOCKED (a name that only contains a listed name is not in the set)"
+else bad "background script whose name only contains a listed name: allowed -- bounded_cmd matches a partial script name"; fi
 rm -rf "$AG_W"
 ag_drive 4000 bg-open
 if blocked "$AG_OUT" && ! ag_fired; then ok "background Bash task past the 3600 s ceiling: falls through to BLOCK"
@@ -732,7 +758,14 @@ arm_8k() { # CONTROL: a different session_id over the same unreadable transcript
   # always-increment reading releases on the 4th Stop (the first jy2 one) instead, `bbba`.
   [ "$_d" = bbbbbba ]
 }
-ARMS_8="8a 8b 8c 8d 8e 8f 8g 8h 8i 8j 8k"
+arm_8l() { # an api-request-blob copy of an EARLIER tool call after the last real one: still no new call, so BACKOFF
+  _w="$(tx_world transcript)"; tx_state "$_w" $((T0 - 4000)) 3 "jy:toolu_seed"
+  printf '%s\n' '{"type":"api-request-blob","sessionId":"jy","hash":"h1","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_older","name":"Bash","input":{}}]}}' >> "$_w/transcript.jsonl"
+  _d="$(tx_seq "$_w" "$1" - T S)"; _ev="$(tx_events "$_w")"
+  ARM_MSG="[$_d | $_ev]"; rm -rf "$_w"
+  [ "$_d" = a ] && [ "$_ev" = 'BACKOFF ' ]
+}
+ARMS_8="8a 8b 8c 8d 8e 8f 8g 8h 8i 8j 8k 8l"
 arm_desc() {
   case "$1" in
     8a) echo "text-only stall at 45s and 300s: blocks then BACKOFF on the 4th Stop, detail names the no-tool-call signal" ;;
@@ -745,6 +778,7 @@ arm_desc() {
     8h) echo "the same run with the pause flag DOWN releases by the 4th Stop via a 'Handoff guard:' BACKOFF, never more than 3 blocks in a row over 9 Stops" ;;
     8j) echo "an unreadable transcript in one session, 31s apart, blocks three times and releases on the 4th Stop (never resets on the gap)" ;;
     8k) echo "control: a changed session_id over the unreadable transcript resets the run to 1 (the release comes two Stops after the change, not before)" ;;
+    8l) echo "an api-request-blob copy of an earlier tool call is not a new call: the run at EFF_MAX still releases (BACKOFF)" ;;
     8i) echo "three Stops on handoff.md step 1's live beat are deferred (aaa) and the first Stop past the lease is the guard's block at 1/3 (H)" ;;
   esac
 }

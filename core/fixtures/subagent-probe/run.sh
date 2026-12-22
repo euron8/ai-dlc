@@ -262,6 +262,30 @@ fire "$PROJ" advisor-nomsg.jsonl >/dev/null
 chk "P3 an advisor turn with no message-type iteration falls back to its top level (90000)" \
   "$(last .peak_tokens)" "90000"
 
+# --- 4e. api-request-blob LINES DO NOT CONSUME THE TAIL WINDOW ---------------------
+# One small window for all four fires. blobs.jsonl and blobfree.jsonl hold the same real records.
+BLOBWIN=2048
+blobrow() { jq -c '[.turns,.peak_tokens,.compactions]' "$OUT" 2>/dev/null || echo no-row; }
+chk "4e SEED CONTROL: the blob seed exceeds the window (else 4e-a is vacuous)" \
+  "$([ "$(wc -c < "$WORKDIR/blobs.jsonl" | tr -d ' ')" -gt "$BLOBWIN" ] && echo over || echo under)" "over"
+reset
+AI_DLC_PROBE_TAIL_BYTES=$BLOBWIN fire "$PROJ" blobfree.jsonl blob-s291 >/dev/null
+chk "4e-c no blobs: every real record is inside the window [turns,peak,compactions]" "$(blobrow)" "[4,286000,1]"
+ROW_FREE="$(jq -cS 'del(.ts)' "$OUT" 2>/dev/null)"
+reset
+AI_DLC_PROBE_TAIL_BYTES=$BLOBWIN fire "$PROJ" blobs.jsonl blob-s291 >/dev/null
+chk "4e-a blobs between and after the real records lose none of them [turns,peak,compactions]" "$(blobrow)" "[4,286000,1]"
+chk "4e-a  and the whole row equals the blob-free one (ts excluded)" "$(jq -cS 'del(.ts)' "$OUT" 2>/dev/null)" "${ROW_FREE:-<no blob-free row>}"
+# PAIRED: "no row" is also what a dead hook leaves, so the blobs-only fire is asserted together with the
+# same file plus two real records, one of them quoting the blob prefix mid-line.
+reset
+AI_DLC_PROBE_TAIL_BYTES=$BLOBWIN fire "$PROJ" blobonly.jsonl blob-s291 >/dev/null
+_blobonly="$(blobrow)"
+reset
+AI_DLC_PROBE_TAIL_BYTES=$BLOBWIN fire "$PROJ" blobquote.jsonl blob-s291 >/dev/null
+chk "4e-b/d blobs alone record NOTHING, and two real records beside them, one quoting the blob prefix, are both counted" \
+  "only=$_blobonly quote=$(blobrow)" "only=no-row quote=[2,71000,0]"
+
 # --- 5. silence cases --------------------------------------------------------
 reset
 fire "$PROJ" nousage.jsonl >/dev/null

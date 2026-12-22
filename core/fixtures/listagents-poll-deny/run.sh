@@ -5,7 +5,8 @@
 #
 # THE DEFECT. A lead polls the roster with ListAgents call after call while nothing arrives. The hook denies a
 # ListAgents whose previous tool call was ListAgents with no boundary between. Every DENY cell has its ALLOW twin one
-# property apart, in the same run. AI_DLC_LISTAGENTS_WAIT=0 in every cell: no cell sleeps or depends on timing.
+# property apart, in the same run. AI_DLC_LISTAGENTS_WAIT=0 in every cell but W, whose `sleep` is a counting stub: no
+# cell sleeps or depends on timing.
 #   D1  ListAgents, its result, ListAgents -> deny; the reason says to end the turn
 #   A1  the same with an executed Bash between whose result is a non-hook error (a non-zero exit) -> allow
 #   A2  a task notification (user string record) between -> allow
@@ -19,6 +20,12 @@
 #   M4  one line holding [ListAgents (incoming), ListAgents] after a Bash -> allow (a later sibling is not previous)
 #   M3  the M1 world with the own message NOT on disk (a multi-call message's lines land after its hooks) -> allow,
 #       empty stdout; lap_wait_own_line answers 1 there and 0 on the M1 world
+#   W   the own line NOT on disk and a non-zero wait; `sleep` is a stub that counts its calls and can land lines:
+#       Wa  the last call on disk is a Bash, or a notification follows the ListAgents -> allow with 0 sleeps
+#       Wb  the last call on disk is a ListAgents with no boundary -> the wait is reached; the line never lands ->
+#           allow; the same world with the own line landing during the wait -> deny
+#       Wc  the EARLIER ListAgents line is not on disk either, only an older Bash -> allow (the stated fail-open)
+#       Wd  a hook-denied Bash after the ListAgents whose denial result is not on disk -> allow (the same fail-open)
 #   S1  agent_id with its subagent file holding a back-to-back pair -> deny; the lead's file holding the same pair
 #       is not read for it: agent_id with no subagent file -> allow
 #   N   a non-ListAgents tool_name, a payload with no tool_use_id, a missing transcript -> allow, empty stdout
@@ -124,6 +131,40 @@ inproc_run "$HOOK" lap_wait_own_line "$T/m3.jsonl" toolu_L2; _w3=$?
 inproc_run "$HOOK" lap_wait_own_line "$T/m1.jsonl" toolu_L2; _w1=$?
 [ "$_w3$_w1" = 10 ] && ok "M3 lap_wait_own_line answers 1 for an absent line and 0 for a present one at a 0 bound" \
   || bad "M3 lap_wait_own_line answered $_w3 (absent) and $_w1 (present), expected 1 and 0"
+
+# --- W: the own line absent at a non-zero wait: what is on disk is judged first, and only a DENY waits -------------
+SB="$WORK/sleepbin"; mkdir -p "$SB" || exit 2
+# The stub logs one line per call; with LAND_TO set it appends LAND_LINES there on its first call.
+cat > "$SB/sleep" <<'STUB'
+#!/bin/bash
+echo tick >> "$SLEEP_LOG"
+[ -z "${LAND_TO:-}" ] || [ -e "$SLEEP_LOG.landed" ] || { : > "$SLEEP_LOG.landed"; printf '%s\n' "$LAND_LINES" >> "$LAND_TO"; }
+STUB
+chmod +x "$SB/sleep" || exit 2
+# wcall <world> [<lines the stub lands>] -> call's OUT, RC, V, and SLEPT, the number of sleeps
+wcall() {
+  export SLEEP_LOG="$WORK/$1.sleeps" LAND_LINES="${2:-}" LAND_TO=""
+  [ -z "$LAND_LINES" ] || LAND_TO="$T/$1.jsonl"
+  : > "$SLEEP_LOG"
+  PATH="$SB:$PATH" AI_DLC_LISTAGENTS_WAIT=1 call "$T/$1.jsonl"
+  SLEPT="$(grep -c tick "$SLEEP_LOG")" || SLEPT=0
+}
+wis() { # <expected verdict> <none|some> <name>
+  local s=none; [ "$SLEPT" -eq 0 ] || s=some
+  if [ "$V/$s" = "$1/$2" ]; then ok "$3"; else bad "$3 (expected $1 with $2 slept, got $V with $SLEPT sleep(s), rc=$RC out=[$OUT] err=[$(cat "$WORK/err")])"; fi
+}
+{ pre; use m2 toolu_B1 Bash; res toolu_B1 ok; } > "$T/wa.jsonl"
+wcall wa; wis ALLOW none "Wa own line absent, the last call on disk a Bash (multi-call message): allowed without a sleep"
+{ pre; note; } > "$T/wan.jsonl"
+wcall wan; wis ALLOW none "Wa own line absent, a notification after the ListAgents on disk: allowed without a sleep"
+cp "$T/m3.jsonl" "$T/wb.jsonl"
+wcall wb; wis ALLOW some "Wb own line absent, the last call on disk a ListAgents: the wait is reached and its expiry allows"
+cp "$T/m3.jsonl" "$T/wbl.jsonl"
+wcall wbl "$(use m2 toolu_L2 ListAgents)"; wis DENY some "Wb the same world with the own line landing during the wait: denied"
+{ note; use m0 toolu_B0 Bash; res toolu_B0 ok; } > "$T/wc.jsonl"
+wcall wc "$(pre; use m2 toolu_L2 ListAgents)"; wis ALLOW none "Wc the EARLIER ListAgents line not on disk when the hook judges: allowed (the hook's stated fail-open)"
+{ pre; use m2 toolu_BD Bash; } > "$T/wd.jsonl"
+wcall wd "$(err toolu_BD "PreToolUse:Bash hook error: some-hook: denied"; use m3 toolu_L2 ListAgents)"; wis ALLOW none "Wd the denial result of a hook-denied Bash not on disk when the hook judges: allowed (the hook's stated fail-open)"
 
 # --- S1: a teammate is judged on its own transcript --------------------------------------------------------------
 mkdir -p "$T/lead/subagents" || exit 2

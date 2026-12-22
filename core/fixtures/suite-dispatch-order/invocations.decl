@@ -1,3 +1,5 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-70 *
-11 core/git-hooks/pre-push
+59 *
+# Every drive of the hook is an in-process pass of pph_main (BL-878): 3 lpt, 1 badrec, 3 merge, 2 prune, 2 red.
+0 core/git-hooks/pre-push
+11 inproc:core/git-hooks/pre-push

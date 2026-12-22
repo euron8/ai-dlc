@@ -2,8 +2,10 @@
 # Re-measured for the stub scripts/install.sh (the distribution hook's consumer-layout build in the world, the drive at a
 # push's depth 0): one counted run through scripts/seed-verdict-store.sh, real store, AI_DLC_FIXTURE_JOBS=9, 49.
 # Re-measured for the in-process conversion (BL-878): one counted run through scripts/seed-verdict-store.sh. The hook
-# rows are 2 cli starts plus the s2 start, and 5 in-process passes (s1, the two BL-1048 pushes, the two cli twins).
-15 *
-3 .githooks/pre-push
+# rows are 2 cli starts, 5 in-process passes of the distribution hook (s1, the two BL-1048 pushes, the two cli twins)
+# and 1 of the consumer hook (s2).
+14 *
+2 .githooks/pre-push
 0 core/git-hooks/pre-push
 5 inproc:.githooks/pre-push
+1 inproc:core/git-hooks/pre-push

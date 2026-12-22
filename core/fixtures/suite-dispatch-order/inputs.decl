@@ -1,6 +1,9 @@
-# suite-dispatch-order sources the shared preamble and copies the pre-push hook (distribution layout) into every seeded tree.
+# suite-dispatch-order sources the shared preamble, copies the pre-push hook (distribution layout) into every seeded tree and
+# asks it in process as pph_main.
 !core/git-hooks/pre-push
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/hook-drive.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh

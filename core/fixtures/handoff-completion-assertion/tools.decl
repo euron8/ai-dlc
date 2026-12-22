@@ -1,4 +1,4 @@
-# The tools run.sh, seed.sh and the three hooks (plus the sibling libraries they source) invoke,
+# The tools run.sh, seed.sh and the four hooks (plus the sibling libraries they source) invoke,
 # keyed on their binaries. No node: this fixture runs none.
 awk
 basename

@@ -54,7 +54,7 @@ broken() { printf '  FAIL  %s\n' "$1" >&2; echo "${NAME:-readset-skip}: FIXTURE 
 # the declared set exactly, so no unit can fall out of every shard, and every declared shard must have
 # a driver directory. The join proves it can fire first, on a seeded duplicate and a seeded omission.
 #   a  arms ign man merge slot   pool selection worlds, the manifest, the deriver's merge and control, the trace-window slot (slot-world.sh)
-#   b  loc hr tk dg              local map and trace report, hash rows, tool keys, committed digests
+#   b  loc hr tk dg gl           local map and trace report, hash rows, tool keys, committed digests, submodules
 #   c  tracer rc                 trace tree, lossy window, --tracer both and its stub worlds, --reconcile
 #   d  ckw vs                    shared verdict store (vs), checksum-key worlds (fourteen against the first hook, one wiring world on the second -- the only hook-2 world of the whole fixture)
 # The per-fixture checksum-key section (contract k1) is the unit ckw, its worlds.
@@ -72,7 +72,7 @@ broken() { printf '  FAIL  %s\n' "$1" >&2; echo "${NAME:-readset-skip}: FIXTURE 
 # (LT_DVP, beside seed_lt), so the hook's own launches of them are no start of the deriver.
 SHARDS="a b c d"
 UNITS_a="arms ign man merge slot"
-UNITS_b="loc hr tk dg"
+UNITS_b="loc hr tk dg gl"
 UNITS_c="tracer rc"
 UNITS_d="ckw vs"
 GROUP=a
@@ -1093,6 +1093,51 @@ fi
 # stall window (AW_STALL polls of 0.1s) is NOT the cost here: a lower window gives false failures on a loaded box (the waits count
 # polls, so load widens them), and every wait that can end on an event already does. Shortening any of these reads a slow correct
 # subject as a defect, so the waits stay.
+# THE SUBMODULE SEED, shared by loc's (gl-pool) arm and the gl unit. `$GL_UP/sub` holds a.sh (a script calling gltool),
+# b.txt, `* text=auto`, an ignore rule for gen.out and a nested submodule at nest; its second commit, on `next`, only
+# ADDS a file. `$GL_UP/own` is a fixture directory: a run.sh and its inputs.decl. Built once: identities, dates
+# and git config are fixed, and the first commit's message number is raised until its sha begins with `e`, because a
+# gitlink value is parsed on `:e` and a sha beginning with `e` puts one right after `gitlink`.
+GL_UP="$WORK/gl.up"
+gl_up() {
+  local d="$GL_UP" ns t1 t2 s="" n=16
+  [ ! -f "$d/ok" ] || return 0
+  mkdir -p "$d/nest" "$d/sub" "$d/own" || return 1
+  ( export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=f GIT_AUTHOR_EMAIL=f@f GIT_COMMITTER_NAME=f \
+      GIT_COMMITTER_EMAIL=f@f GIT_AUTHOR_DATE='1000000000 +0000' GIT_COMMITTER_DATE='1000000000 +0000'
+    cd "$d/nest" && git init -q . && printf 'v1\n' > n.txt && git add -A && git commit -qm nest && ns="$(git rev-parse HEAD)" || exit 1
+    cd "$d/own" && git init -q . && printf 'exit 0\n' > run.sh && printf 'src/c.sh\n' > inputs.decl && git add -A && git commit -qm own || exit 1
+    cd "$d/sub" && git init -q . && printf '* text=auto\n' > .gitattributes && printf 'gen.out\n' > .gitignore && printf 'gltool v1\n' > a.sh && printf 'v1\n' > b.txt \
+      && printf '[submodule "nest"]\n\tpath = nest\n\turl = ../nest\n' > .gitmodules && git add -A \
+      && git update-index --add --cacheinfo "160000,$ns,nest" && t1="$(git write-tree)" || exit 1
+    while [ "$n" -lt 999 ]; do
+      s="$(git commit-tree -m "sub $n" "$t1")" || exit 1
+      case "$s" in e*) break ;; esac
+      n=$((n+1))
+    done
+    printf 'new\n' > added.txt && git add added.txt && t2="$(git write-tree)" && git update-ref HEAD "$s" \
+      && git update-ref refs/heads/next "$(git commit-tree -p "$s" -m next "$t2")" ) >/dev/null 2>&1 && : > "$d/ok"
+}
+gl_add() { # <tree>: a committed, populated submodule at lib/sub, its nested one populated too
+  gl_up || return 1
+  ( cd "$1" && git -c protocol.file.allow=always submodule -q add "$GL_UP/sub" lib/sub \
+      && git -c protocol.file.allow=always submodule -q update --init --recursive \
+      && git add -A && git -c user.email=f@f -c user.name=f commit -qm submodule ) >/dev/null 2>&1
+}
+gl_idx() { git -C "$1" ls-files -s -- "$2" | awk '{ print $1 " " $2 }'; } # <repo> <path>: "<mode> <sha>" in its index
+gl_full() { # <tree>: 0 when lib/sub and its nest are gitlinks checked out at the recorded commits, lib/sub's beginning `e`
+  local a b
+  a="$(gl_idx "$1" lib/sub)"; b="$(gl_idx "$1/lib/sub" nest)"
+  case "$a" in '160000 e'*) ;; *) return 1 ;; esac
+  [ "$a" = "160000 $(git -C "$1/lib/sub" rev-parse HEAD)" ] && [ "$b" = "160000 $(git -C "$1/lib/sub/nest" rev-parse HEAD)" ] \
+    && [ "$(cat "$1/lib/sub/b.txt" "$1/lib/sub/nest/n.txt")" = "v1
+v1" ]
+}
+gl_empty() { # <tree>: lib/sub stays a gitlink and becomes an empty directory, its files kept in <tree>.sub
+  mv "$1/lib/sub" "$1.sub" && mkdir "$1/lib/sub" && [ -z "$(ls -A "$1/lib/sub")" ] || return 1
+  case "$(gl_idx "$1" lib/sub)" in '160000 e'*) return 0 ;; esac; return 1
+}
+
 LT_ARMS=0
 lt_arm() { LT_ARMS=$((LT_ARMS+1)); }
 if sg loc; then
@@ -1478,6 +1523,35 @@ rf_drive() { # <pool> <name> <setup>; prints "<rc>|<lock held>|<invoked>|<verifi
       esac ;;
     *) bad "(f) a failed unmapped fixture landed a row or was stashed: '$RRG'" ;;
   esac
+  # (gl-pool) A RUN IN THE DERIVER'S COPY IS NEVER THE VERDICT WHILE A SUBMODULE IS POPULATED. gamma, unmapped and so
+  # queued for a trace, fails on an edited lib/sub/b.txt and passes where that file is absent. The stub stands in for the
+  # deriver's `--in-pool` mode: it runs the fixture in a copy whose submodule is empty and leaves `rc` and `log`. The
+  # second drive empties the submodule in the tree itself: the in-pool run is then the verdict, as without a gitlink, and
+  # gamma's own record of where it ran, once and in the copy, shows a stub's verdict does reach the push.
+  GLP_STUB='#!/bin/bash
+ls=""; ip=""
+while [ $# -gt 0 ]; do case "$1" in --list) ls="$2"; shift ;; --in-pool) ip="$2"; shift ;; esac; shift; done
+[ -n "$ip" ] || exit 0
+c="$AI_DLC_READSET_TRACE_ROOT/m"; mkdir -p "$ip" "$c" || exit 1
+git ls-files --cached --others --exclude-standard | while IFS= read -r p; do
+  if [ -d "$p" ]; then mkdir -p "$c/$p"; else mkdir -p "$c/$(dirname "$p")" && cp -p "$p" "$c/$p"; fi
+done
+( cd "$c" && bash "$GLP_FX/$ls/run.sh" ) > "$ip/log" 2>&1; echo "$?" > "$ip/rc"'
+  GLP_SET='export GLP_FX="$FXROOT" GLP_RAN="$o/ran"; printf "%s\n" "$GLP_STUB" > "$LT_DVP"
+    printf "%s\n" "pwd >> \"\$GLP_RAN\"" "[ ! -f lib/sub/b.txt ] || grep -qx v1 lib/sub/b.txt" > "$FXROOT/gamma/run.sh"
+    gl_add "$PWD" && gl_full "$PWD"'
+  glp_line() { grep -cE "$2" "$WORK/rfo.$1/out" 2>/dev/null; } # <drive> <ERE>
+  GP="$(rf_drive "$POOL" glp "$GLP_SET"' && printf "v2\n" > lib/sub/b.txt && : > "$o/seeded"')"; lt_arm
+  [ -f "$WORK/rfo.glp/seeded" ] || broken "(gl-pool) the populated, edited submodule was not seeded"
+  if [ "${GP%%|*}" = 1 ] && [ "$(glp_line glp '^   FAIL  gamma$')" = 1 ] && [ "$(glp_line glp '^   ok    alpha$')" = 1 ]; then
+    ok "(gl-pool) an inner edit that breaks a fixture queued for a trace is FAIL gamma, exit 1, though the fixture passes where the submodule is empty; alpha is ok"
+  else bad "(gl-pool) an inner edit that breaks a queued fixture must be FAIL gamma, exit 1, beside ok alpha: '$GP' — $(grep -E 'in-pool|^   (ok|FAIL) ' "$WORK/rfo.glp/out" | tr '\n' ' ')"; fi
+  GP="$(rf_drive "$POOL" gle "$GLP_SET"' && gl_empty "$PWD" && : > "$o/seeded"')"; lt_arm
+  [ -f "$WORK/rfo.gle/seeded" ] || broken "(gl-pool) the empty submodule was not seeded"
+  if [ "${GP%%|*}" = 0 ] && [ "$(glp_line gle '^   ok    gamma$')" = 1 ] && [ "$(glp_line gle 'read-set in-pool trace: 1 fixture\(s\) traced in the pool: gamma$')" = 1 ] \
+     && [ "$(grep -c '' "$WORK/rfo.gle/ran")" = 1 ] && grep -q '/ai-dlc-readset-pool\.[0-9]*\.gamma/m$' "$WORK/rfo.gle/ran"; then
+    ok "(gl-pool) with the submodule empty the same fixture is traced in the pool and that run is its verdict: ok gamma, exit 0"
+  else bad "(gl-pool) with the submodule empty gamma must be traced in the pool and pass: '$GP' ran in '$(cat "$WORK/rfo.gle/ran" 2>/dev/null)' — $(grep -E 'in-pool|^   (ok|FAIL) ' "$WORK/rfo.gle/out" | tr '\n' ' ')"; fi
   # (k) THE LOCK ROUND TRIP (BL-463). The real readset_live_trace takes the lock while STUB_GO holds
   # the stub deriver, so the trace subshell is alive when the pid file is read. A verdict alone cannot
   # tell a right writer from a wrong one -- a lock with no start line reads HELD by design, and a
@@ -2278,6 +2352,18 @@ case "$_wg1$_wg2" in
      report_end "$NAME" ;;
 esac
 fi
+# THE CONSUMER HOOK, read for the same two halves. This fixture only extracts spans from it and never runs it in
+# process, so a hook that predates the wrap is noted and every arm runs.
+RS_CHOOK="$ROOT/core/git-hooks/pre-push"; [ -f "$RS_CHOOK" ] || RS_CHOOK="$ROOT/.githooks/pre-push"
+grep -qxF 'pph_main() {' "$RS_CHOOK"; _cw1=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$RS_CHOOK"; _cw2=$?
+[ "$_cw1" -le 1 ] && [ "$_cw2" -le 1 ] || { echo "FIXTURE ERROR: cannot read $RS_CHOOK (grep exit $_cw1/$_cw2)" >&2; exit 2; }
+case "$_cw1$_cw2" in
+  00) : ;;
+  11) printf '  ..    %s predates the in-process wrap: its spans are extracted as before\n' "$RS_CHOOK" ;;
+  *) bad "$RS_CHOOK carries one half of the in-process wrap (pph_main line: rc $_cw1, column-0 source guard: rc $_cw2) -- a respelled hook"
+     report_end "$NAME" ;;
+esac
 # THE DERIVER IS CONSUMED in every shard: its LOCALMAP span is read by the digest worlds and by hr, and
 # the sentinel is printed only when the span is really there, so a deriver declared but not read fails.
 if [ -n "$DERIVER" ] && grep -q '^# READSET_LOCALMAP_BEGIN$' "$DERIVER"; then
@@ -5467,6 +5553,149 @@ fi
 
 fi
 
+# ------------------------------------- a submodule is keyed whole, for every reader ----
+# A SUBMODULE'S READERS RUN WHEN ANYTHING INSIDE IT MOVES, AND SKIP WHEN NOTHING DOES. One world, one decision
+# (apply_readset_skip, read off `.kdec`; no fixture runs) per state, each against the records the state before it left.
+# Six readers, one per way a read set can name the submodule, then two fixtures that read nothing in it:
+#   gin  a committed row naming an inner file      gln  a committed row naming the submodule itself
+#   gcd  committed inner rows under a `# digest`   glt  local rows only
+#   gdf  inputs.decl naming an inner file          gdd  inputs.decl naming the submodule directory
+#   alpha (committed rows)  gun (inputs.decl)      they must be a PRESENT `skip` in every decision after the first
+# gsm is declared, reads nothing in lib/sub, and its OWN directory is a second submodule: it skips until that one moves.
+# gcd and glt carry `#state stale`, so they skip only while their trace is valid. Both traces are taken by the deriver's
+# own functions in a copy whose submodule is EMPTY, as the deriver's is, over the gitlink, which is what the deriver
+# collapses an inner path to. The other records read `#state ok`, so a run is a key that moved, never a stale record.
+# EVERY EDIT IS TO A FILE NO MAP ROW NAMES, except where the state is about the named file.
+GL_ARMS=0
+if sg gl; then
+if [ -z "$DERIVER" ]; then
+  printf '  SKIP  submodule worlds: derive-fixture-readsets.sh is in neither layout yet, so no trace can be seeded the way it writes one\n'
+else
+GL_T="$CK_W/gl"; GL_M=.ai-dlc-fixture-readsets.tsv; GL_KD="$GL_T/.git/ai-dlc-fixture-keys"; GL_G="$GL_T/.git/modules/lib/sub"
+gl_commit() { ( cd "$1" && git add -A && git -c user.email=f@f -c user.name=f commit -qm "$2" ) >/dev/null 2>&1; }
+gl_dec() { # <tag>: one decision over the tree as it stands, left in $GL_T.dd.<tag>
+  local o="$GL_T.dd.$1" d
+  mkdir -p "$o" || broken "(gl) mkdir failed"
+  ( cd "$GL_T" || exit 1
+    export AI_DLC_READSET_LIVE_TRACE=0
+    fx_inproc "$ROOT/core/git-hooks/pre-push"
+    # shellcheck disable=SC1090
+    . "$CK_P1" 2>/dev/null
+    READSET_TOOL_DIRS="$GL_T.bin"; READSET_TOOL_XP="$GL_T.xp"
+    [ -z "${GL_LSFAIL:-}" ] || git() { case " $* " in *' ls-files -s '*) : > "$o/refused"; return 128 ;; esac; command git "$@"; }
+    for d in "$FXROOT"*/; do printf '%s\n' "$d"; done > "$o/list"; cp "$o/list" "$o/all"
+    fx_inproc "$ROOT/core/git-hooks/pre-push"
+    apply_readset_skip "$o/list" "$o" > "$o/ann" 2>&1
+    printf '%s\n' "${READSET_NO_CHANGE:-0}" > "$o/flag" )
+}
+gl_pass() { # <tag>: record a pass for every fixture that decision ran, as a push does
+  local f s
+  for f in "$GL_T.dd.$1/.k"/*; do
+    [ -f "$f" ] || broken "(gl) decision $1 left no record to publish"
+    case "${f##*/}" in gcd|glt) s=stale ;; *) s=ok ;; esac
+    awk -v s="$s" 'NR == 2 { $0 = "#state " s } { print } NR == 3 { print "#pending 0" }' "$f" > "$GL_KD/${f##*/}.key"
+  done
+}
+gl_clean() { cp "$GL_T.clean"/*.key "$GL_KD/" || broken "(gl) could not restore the clean records"; } # the clean tree's records
+gl_is() { # <tag> <want> <text>: the decisions as "gin gln gcd glt gdf gdd | alpha gun gsm"
+  local g
+  g="$(awk -F'\t' '{ d[$1] = $2 } END { n = split("gin gln gcd glt gdf gdd | alpha gun gsm", f, " ")
+    for (i = 1; i <= n; i++) printf "%s%s", (i > 1 ? " " : ""), (f[i] == "|" ? "|" : (f[i] in d) ? d[f[i]] : "none") }' "$GL_T.dd.$1/.kdec" 2>/dev/null)"
+  GL_ARMS=$((GL_ARMS+1))
+  if [ "$g" = "$2" ]; then ok "(gl-$1) $3: $g"; else bad "(gl-$1) $3: want '$2' got '$g'"; fi
+}
+GL_RUN='run run run run run run | skip skip skip'
+
+ck_seed "$GL_T" "$CK_X1" && gl_add "$GL_T" && gl_full "$GL_T" && dg_deriver "$GL_T" \
+  || broken "(gl) the submodule world was not seeded: lib/sub and its nest must be populated gitlinks (mode 160000), lib/sub's sha beginning with e"
+# An external diff that reports no difference: the decision must not depend on git config.
+printf '[diff]\n\texternal = true\n' >> "$GL_G/config"
+printf '#!/bin/sh\nexit 0\n' > "$GL_T.bin/gltool" && chmod +x "$GL_T.bin/gltool"
+for _f in gin gln gcd glt gdf gdd gun; do mkdir -p "$GL_T/$CK_X1/$_f" && printf 'exit 0\n' > "$GL_T/$CK_X1/$_f/run.sh"; done
+printf 'lib/sub/b.txt\n' > "$GL_T/$CK_X1/gdf/inputs.decl"; printf 'lib/sub/\n' > "$GL_T/$CK_X1/gdd/inputs.decl"
+printf 'src/c.sh\n' > "$GL_T/$CK_X1/gun/inputs.decl"
+printf 'gin\tlib/sub/a.sh\ngin\tlib/sub/gen.out\ngln\tlib/sub\n' >> "$GL_T/$GL_M"
+printf 'v1\n' > "$GL_T/lib/sub/gen.out"; git -C "$GL_T/lib/sub" check-ignore -q gen.out || broken "(gl) the submodule does not ignore gen.out"
+( cd "$GL_T" && git -c protocol.file.allow=always submodule -q add "$GL_UP/own" "$CK_X1/gsm" ) >/dev/null 2>&1
+case "$(gl_idx "$GL_T" "$CK_X1/gsm")" in '160000 '*) ;; *) broken "(gl) gsm's own directory is not a gitlink" ;; esac
+[ -f "$GL_T/$CK_X1/gsm/run.sh" ] && [ -f "$GL_T/$CK_X1/gsm/inputs.decl" ] || broken "(gl) gsm's own directory is not populated"
+gl_commit "$GL_T" readers && cp -Rp "$GL_T" "$GL_T.copy" && gl_empty "$GL_T.copy" || broken "(gl) could not seed the unpopulated trace copy"
+printf 'gcd\tlib/sub\nglt\tlib/sub\n' >> "$GL_T.copy/$GL_M"
+_r="$(dg_local_rows "$CK_P1" "$GL_T.copy" glt)" && dg_digest "$CK_P1" "$GL_T.copy" gcd || broken "(gl) the deriver's functions gave no trace of the unpopulated copy"
+{ printf '%s\n' "$_r"; printf 'glt\t#deriver\t%s\n' "$(ck_sha "$GL_T/core/scripts/derive-fixture-readsets.sh")"; } > "$GL_T/.git/ai-dlc-fixture-readsets.local"
+{ printf 'gcd\tlib/sub/a.sh\ngcd\tlib/sub/nest/n.txt\n'; grep '^# digest gcd ' "$GL_T.copy/$GL_M"; } >> "$GL_T/$GL_M"
+gl_commit "$GL_T" traces && mkdir -p "$GL_KD" "$GL_T.clean" || broken "(gl) could not commit the traced maps"
+
+# A pass recorded while the submodule was EMPTY, then the populated tree.
+gl_empty "$GL_T" || broken "(gl) could not empty the submodule"
+gl_dec empty; gl_pass empty
+rmdir "$GL_T/lib/sub" && mv "$GL_T.sub" "$GL_T/lib/sub" && gl_full "$GL_T" || broken "(gl) could not populate the submodule again"
+gl_dec populated; gl_is populated "$GL_RUN" "a pass recorded with the submodule empty does not clear the populated tree"
+gl_pass populated; cp "$GL_KD"/*.key "$GL_T.clean/"
+
+gl_dec same; gl_is same 'skip skip skip skip skip skip | skip skip skip' "nothing moved: every reader skips, the two whose trace was taken with the submodule empty included"
+
+printf 'v2\n' > "$GL_T/lib/sub/b.txt"
+gl_dec edit; gl_is edit "$GL_RUN" "an edit inside the submodule runs every reader"
+gl_pass edit
+gl_dec held; gl_is held 'skip skip run run skip skip | skip skip skip' "the same edit, recorded: nothing moved since, so only the two whose trace predates it run"
+printf 'v3\n' > "$GL_T/lib/sub/b.txt"
+gl_dec again; gl_is again "$GL_RUN" "a second edit to the same file runs every reader again"
+printf 'v1\n' > "$GL_T/lib/sub/b.txt"; gl_clean
+
+_s="$(gl_idx "$GL_T" lib/sub)"
+git -C "$GL_T/lib/sub" checkout -q origin/next 2>/dev/null; _h="160000 $(git -C "$GL_T/lib/sub" rev-parse HEAD)"
+[ "$_h" != "$_s" ] && [ "$(gl_idx "$GL_T" lib/sub)" = "$_s" ] || broken "(gl) the submodule's HEAD did not move away from its recorded commit"
+gl_dec head; gl_is head "$GL_RUN" "an unstaged move of the submodule's HEAD, adding one file, runs every reader"
+git -C "$GL_T" add lib/sub && [ "$(gl_idx "$GL_T" lib/sub)" = "$_h" ] || broken "(gl) the submodule bump was not staged"
+gl_dec bump; gl_is bump "$GL_RUN" "the same move, staged, runs every reader"
+git -C "$GL_T/lib/sub" checkout -q "${_s#* }" 2>/dev/null; git -C "$GL_T" add lib/sub; gl_full "$GL_T" || broken "(gl) could not restore the recorded commit"
+
+printf 'v2\n' > "$GL_T/lib/sub/nest/n.txt"; gl_dec nest; gl_pass nest
+printf 'v3\n' > "$GL_T/lib/sub/nest/n.txt"
+gl_dec nest2; gl_is nest2 "$GL_RUN" "a second edit in a NESTED submodule, the first one recorded, runs every reader"
+printf 'v1\n' > "$GL_T/lib/sub/nest/n.txt"; gl_clean
+
+# A CHANGE GIT DOES NOT REPORT IS STILL A CHANGE: the bytes a fixture reads moved. Each seed asserts an empty git status.
+gl_quiet() { [ -z "$(git -C "$GL_T/lib/sub" status --porcelain 2>&1)" ]; }
+printf 'v2\n' > "$GL_T/lib/sub/gen.out"; gl_quiet || broken "(gl) git reports the edit to the ignored file"
+gl_dec ignored; gl_is ignored "$GL_RUN" "an edit to a mapped file the submodule's own .gitignore covers runs every reader"
+printf 'v1\n' > "$GL_T/lib/sub/gen.out"
+printf 'gltool v1\r\n' > "$GL_T/lib/sub/a.sh"; git -C "$GL_T/lib/sub" add a.sh >/dev/null 2>&1
+gl_quiet && [ "$(wc -c < "$GL_T/lib/sub/a.sh" | tr -d ' ')" = 11 ] || broken "(gl) the CRLF rewrite is not an added change git reports nothing for"
+gl_dec crlf; gl_is crlf "$GL_RUN" "a mapped file rewritten from LF to CRLF and staged, so git status is empty, runs every reader"
+printf 'gltool v1\n' > "$GL_T/lib/sub/a.sh"; git -C "$GL_T/lib/sub" add a.sh; gl_quiet || broken "(gl) could not restore a.sh"
+
+printf 'exit 0 # moved\n' > "$GL_T/$CK_X1/gsm/run.sh"
+gl_dec own; gl_is own 'skip skip skip skip skip skip | skip skip run' "run.sh of a declared fixture whose own directory is a submodule, edited, runs that fixture alone"
+printf 'exit 0\n' > "$GL_T/$CK_X1/gsm/run.sh"
+
+# git status fails and HEAD still resolves. The record is taken DURING the failure, so a fixed value for it would skip.
+mv "$GL_G/index" "$GL_T.index" && printf 'not an index\n' > "$GL_G/index"
+if git -C "$GL_T/lib/sub" status >/dev/null 2>&1 || ! git -C "$GL_T/lib/sub" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+  broken "(gl) git status inside the submodule was not made to fail"; fi
+gl_dec fail; gl_pass fail
+gl_dec fail2; gl_is fail2 "$GL_RUN" "git fails inside the submodule, and a pass recorded during the same failure clears nothing"
+mv "$GL_T.index" "$GL_G/index"; gl_clean; gl_full "$GL_T" || broken "(gl) could not restore the submodule's index"
+
+# A FAILING `git ls-files -s` IS NEVER "NO SUBMODULES". The map names only the submodule here: a row naming an inner file
+# makes check-ignore refuse, which runs everything by itself and would hide the listing's failure.
+cp "$GL_T/$GL_M" "$GL_T.map" && grep -v 'lib/sub/' "$GL_T.map" > "$GL_T/$GL_M"; grep -qx 'gln	lib/sub' "$GL_T/$GL_M" || broken "(gl) the map lost its row on the submodule"
+GL_LSFAIL=1; gl_dec listing; GL_LSFAIL=""; cp "$GL_T.map" "$GL_T/$GL_M"; _o="$GL_T.dd.listing"
+[ -f "$_o/refused" ] || broken "(gl) the hook never asked git ls-files -s, so its failure was not seeded"
+GL_ARMS=$((GL_ARMS+1)); _g="selected $(grep -c . "$_o/list") of $(grep -c . "$_o/all"), no-change $(cat "$_o/flag"), $(grep -o 'running all [0-9]*' "$_o/ann")"
+if cmp -s "$_o/list" "$_o/all" && [ "$(cat "$_o/flag")" = 0 ] && grep -q "running all $(grep -c . "$_o/all")\$" "$_o/ann"; then ok "(gl-listing) git ls-files -s fails: every fixture runs, the unrelated ones included: $_g"
+else bad "(gl-listing) git ls-files -s fails, so every fixture must run: $_g"; fi
+
+# gltool is called by lib/sub/a.sh alone. gin's row names that script; gln's names only the submodule, so it skips.
+printf '# grown\n' >> "$GL_T.bin/gltool"
+gl_dec tool; GL_ARMS=$((GL_ARMS+1))
+_g="$(awk -F'\t' '$1 == "gin" || $1 == "gln" || $1 == "alpha" || $1 == "gun" { print $1 "=" $2 ":" $3 }' "$GL_T.dd.tool/.kdec" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
+if [ "$_g" = 'alpha=skip: gin=run:tools changed gln=skip: gun=skip: ' ]; then ok "(gl-tool) a tool the mapped inner script calls changed: its fixture runs: $_g"
+else bad "(gl-tool) a tool the mapped inner script calls changed: want 'alpha=skip: gin=run:tools changed gln=skip: gun=skip: ' got '$_g'"; fi
+fi
+fi
+
 # ------------------------------------------------- `--reconcile` derives what to trace (BL-472) ----
 # Five fixtures in a seeded repo whose runner carries the resolved hook's READSET_UNIVERSE span:
 #   un  a run.sh and no committed row                         -> unmapped
@@ -6221,7 +6450,7 @@ aw_gate
 # which the suite's worker records as `ok`. A fixture that dies silently reads exactly like one
 # that passed, so the arm count is asserted against the number this file actually carries.
 BASE_ARMS=0; sg arms && BASE_ARMS=16
-EXPECTED=$(( BASE_ARMS + PRE_ARMS + ${IGN_ARMS:-0} + ${NEW_ARMS:-0} + ${MERGE_ARMS:-0} + ${CONTROL_ARMS:-0} + ${TRACE_ARMS:-0} + ${BOTH_ARMS:-0} + ${LT_ARMS:-0} + ${CK_ARMS:-0} + ${TK_ARMS:-0} + ${DG_ARMS:-0} + ${RC_ARMS:-0} + ${VS_ARMS:-0} + ${SLOT_ARMS:-0} ))
+EXPECTED=$(( BASE_ARMS + PRE_ARMS + ${IGN_ARMS:-0} + ${NEW_ARMS:-0} + ${MERGE_ARMS:-0} + ${CONTROL_ARMS:-0} + ${TRACE_ARMS:-0} + ${BOTH_ARMS:-0} + ${LT_ARMS:-0} + ${CK_ARMS:-0} + ${TK_ARMS:-0} + ${DG_ARMS:-0} + ${GL_ARMS:-0} + ${RC_ARMS:-0} + ${VS_ARMS:-0} + ${SLOT_ARMS:-0} ))
 if [ $((oks + fails)) -lt "$EXPECTED" ]; then
   bad "only $((oks + fails)) assertions ran; this fixture carries $EXPECTED — it exited early and a short green run reads exactly like a passing one"
 fi

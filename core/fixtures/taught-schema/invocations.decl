@@ -1,2 +1,6 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-14 *
+# Batch 286 (BL-878): both subjects asked in process. `*` is run.sh plus the nine cli cells of cells.decl.
+10 *
+5 core/scripts/validate-provenance-block.sh
+4 core/scripts/sync-taught-schema.sh
+8 inproc:core/scripts/validate-provenance-block.sh
+5 inproc:core/scripts/sync-taught-schema.sh

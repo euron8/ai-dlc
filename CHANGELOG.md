@@ -19,6 +19,151 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1359.0] - 2026-12-22
+
+### A push now runs the tests that read a submodule when anything inside the submodule changes (BL-1351)
+
+- For anyone who runs a repo with a git submodule, such as graph with `hook/lib/v4-core`: the pre-push hook skips a test when nothing the test reads has changed, and it could not see most changes inside a submodule. It noticed a changed file there only if the recorded read list named that exact file. A test could be skipped, and the push could pass, after a move or a staged bump of the submodule that only added files, or after an edit to a file the list did not name, such as one in a nested submodule. A test that declares a submodule file or directory as its input could be skipped the same way, and so could one whose own directory is a submodule.
+- The hook now records each submodule as one value: its commit, any edit or untracked file inside it, its nested submodules, and whether it is checked out at all. When that value changes, every test that reads anything in the submodule runs. This is deliberately coarse: a change to one file runs the tests that read a different file there too.
+- The value includes the actual bytes of every tracked file, nested submodules included, and of every ignored file a recorded read list names. So the hook also sees edits git does not report: a staged line-ending change, a file marked `assume-unchanged` or `skip-worktree`, a change a clean filter hides, and a link to a file outside the submodule whose content changed.
+- A pass recorded while the submodule was empty no longer counts for a tree where it is checked out, or the reverse.
+- If git cannot read the submodule, the tests that read it run on every push until it can. If git cannot list the repo's files at all, the push runs every test and says why.
+- When nothing in the submodule moved, a read list that names files inside it no longer makes a test look out of date by itself.
+
+### While a submodule is checked out, a test due for a trace is judged in the real tree (BL-1351)
+
+- When the hook has no usable read list for a test, it traces the test in a copy of the repo, and the submodule is empty in that copy. The copy's result used to be the push's verdict, so a test broken by an edit inside the submodule could be reported as passing.
+- With a checked-out submodule, those tests now run in the real tree and that result decides the push. The trace runs in the background after a green suite, so such a test runs a second time.
+- With an empty submodule, tracing works as before.
+
+### What this costs a repo with a submodule
+
+- On every push that selects tests with the submodule checked out, the hook reads the submodule's files. For graph's `hook/lib/v4-core` that is 932 files, nested submodules included, and roughly 70 more process starts. Both are counted from the code and graph's checkout, not timed. A repo without a submodule adds none.
+- The figures below are what to expect on graph, from runs of this hook in clones of graph with the records its last push on 2026-12-22 left. Every seconds figure is recorded fixture time, summed, from graph's `.git/ai-dlc-fixture-durations` after that push. It is not wall clock.
+- Tests run once on the first push after this release: 37 tests, 4,933 s, against 2 tests and 150 s with the installed hook. Of the 37, 15 (4,748 s) run because the hook file changed, as with any hook release; 20 (35 s) are added by the submodule value; and 2 (`check-31-cited-sha` and `exclusion-importer`) run under the installed hook anyway. The total is measured. The split, and the installed hook's 2 tests and 150 s, are derived: the total was measured on clones that lack ignored directories that graph has, such as `.pytest_cache`, and it was re-split from graph's own tree.
+- Tests run again by the background trace after that push: 21 tests, 182 s, against 1 test and 147 s with the installed hook.
+- Tests that repeat because their trace is always discarded: `check-31-cited-sha`. Its trace is discarded each time as incomplete (`STAT LOSS`), so it runs on every push, before and after this release. `exclusion-importer` is a different case: today it runs on every push even when its trace is kept. With this release it stops after the second push if its trace is kept, and otherwise keeps running.
+- Any later change inside the submodule selects 22 tests, 185 s. This is a separate case, not a part of the 37.
+- Re-runs when pushes alternate between worktrees, one with the submodule checked out and one without: 22 tests, 185 s, at each switch, the same tests as with the installed hook. Graph's push history from 2026-10-11 to 2026-12-22 holds at most 28 such switches in 439 pushes.
+
+### A repo without a submodule sees no change
+
+- The hook computes the same values and makes the same skip decisions as before, and starts no extra process. The one exception is the failure above: if git cannot list the repo's files, every test runs. Tests that read the hook file itself run once, as after any hook update.
+
+### This repo only: the whole-suite key no longer ignores a submodule
+
+- `scripts/suite-content-key.sh` decides whether a push may skip the whole suite, and is not installed in consumers. With a checked-out submodule, `git check-ignore` stopped partway and the script built its key from the files listed so far, so a later edit could leave the key unchanged. It now refuses the key, and the push selects tests one by one.
+- A staged submodule bump now changes the key, unless the submodule sits under a directory the key excludes.
+- An edit to some files left the whole-suite key unchanged, and now moves it: a file in a top-level folder with a space in its name, a file with a non-ASCII character, a double quote or a backslash in its name, a top-level name that starts with a dash, and an untracked file that a `!` ignore pattern re-includes. An unignored name that holds a newline refuses the key.
+- This repo has no submodule today, so this guards against a future one.
+
+### Known gaps
+
+Needless runs that remain:
+
+- A test whose verdict lines differ when the submodule is empty never keeps its trace. If the committed read-list map has no rows for it, it runs whenever any file in its whole-tree key changes. If the map has rows for it, it runs on every push.
+- On graph, a few tests may run on every push for a while after the first one. The first push queues 20 tests for a background trace at once, and if macOS drops trace reports, a test loses its recorded read list. It then runs on every push until a later trace is kept or, after three failures in a row, until its own `run.sh` file or `derive-fixture-readsets.sh` changes. A change to a script that `run.sh` calls does not end it, so in practice it lasts until the next update that changes the trace script. Expect 2 or 3 of the 20, inferred from one log. If all 20 were hit, the total would be 35 s per push on the record used above, or 689 s on the record from that morning. This never skips a test that should run.
+- The background trace runs only in the main checkout. In a linked worktree with the submodule checked out, a test due for a trace runs but gets no trace.
+
+Changes that can still be missed:
+
+- A test that reads a file outside the submodule only when a submodule file exists, and prints the same verdict lines either way, is traced without that outer file. A later edit to the outer file can skip the test. This is not new. The fix is recorded as BL-1351's work item 4.
+- An ignored file inside the submodule that no recorded read list names is not seen, as in the main repo.
+- A link inside the submodule to a directory outside it is not followed, so a change in that directory is not seen.
+- Changes in a nested repository that is not registered as a submodule, and sits outside one, are not seen. This is not new.
+
+
+### The consumer push hook can be tested without starting it each time (BL-878)
+
+- For anyone who maintains or runs the fixture suite: `core/git-hooks/pre-push`, installed in a project as `.githooks/pre-push`, can now be loaded by a test and called directly. Run by git, it makes the same checks as before.
+- Six fixtures that started the hook as a program 48 times now call it directly: `consumer-suite-pool`, `suite-dispatch-order`, `agent-definition-render`, `apply-restamp-theirs`, `retro-audit-scans` and `prepush-worktree-env-scrub`.
+- Three real starts are kept in `consumer-suite-pool`, one for each way the hook ends: passed, blocked and refused. Each is compared with the direct call on output, errors and exit code.
+
+### What a project will notice
+
+- On each push: no added process starts and the same checks. One message is reworded: the `NOT CHECKED` line for `validate-hook-registration.sh` names the script without its `scripts/ai-dlc/` prefix. The self-update gate reads that prefix, inside a function, as a script the hook may run, and would have deferred the project's self-update. Run on scratch copies of the reference consumer, its installed gate accepts this hook and defers on the same hook with the old wording. Bash now reads the whole hook before running its first command; the time for that was not measured.
+- A project whose own `pre-push` shim sources the hook, rather than starting it, still gets every check. A blocked push stops the shim, and a passing one lets the shim go on to its own later steps, as before. A script with any other name that sources the hook now loads it without running a check, so such a script must start the hook instead.
+- Once, after the pull: up to 15 installed fixtures re-run, because they declare the hook file as an input. In the reference consumer's record of 2026-12-22 those 15 sum to 4,748 s of fixture time, which is not wall clock. This is the same re-run as the one for the submodule change (BL-1351), so a pull that brings both pays it once.
+- If the installed hook is older than this change, the fixtures that drive it say so and start it as a program, as before. If it carries only half of this change, they fail and name the hook.
+
+### Checks that got stricter
+
+- The `apply-restamp-theirs` check that a normal push is not blocked now also requires the suite to have run its fixture. A hook that did nothing used to pass it.
+- The `consumer-suite-pool` check that a lock held by another push is left alone now compares the lock's whole pid file, not only the pid.
+- This repo only: `scripts/validate-fixture-inprocess.sh` no longer exempts `consumer-suite-pool` by name from the rule that a fixture must handle an installed program older than the wrap.
+- Known gap in that rule: it notices if the fixture stops checking the hook for the source guard, but not if it stops checking for the `pph_main` function itself. The WRAPRETRO release closes this.
+
+
+### Three tests call the scripts they check directly, and the starts that remain are counted by script (BL-878)
+
+- For a project that runs the shipped tests: `handoff-completion-assertion` and `taught-schema` now call the hooks and scripts they check directly instead of starting each one as a program. No shipped script changes. If an installed copy is older than the change that made it callable, the test prints a SKIP that names it.
+- For anyone maintaining the tests in this repo: these two and `schema-install-fallback`, which does not ship, started eight scripts and hooks 114 times without counting the starts against any of them. They now make 31 counted starts, each compared with the direct call. In total the tests now run those scripts more often, 144 times against 114, and 113 of those are direct calls.
+
+
+### Two more test fixtures notice when one of their checks stops running (BL-1268)
+
+- For anyone reading or changing the test suite: the convergence-validator fixture and the repair-join fixture made seven program runs, inside two of their checks, on copies that the suite's run counter could not tell apart from any other script. One of those runs could disappear, with something unrelated in its place, and the count still matched. Each run is now counted against the program it tests, so losing one fails the fixture and names the program.
+- What the two fixtures check is unchanged, and they start seven fewer processes. No shipped program changes.
+
+
+### The snapshot check does far less work when a snapshot is written or a gate closes (BL-819, partial)
+
+- For a lead updating the snapshot or closing a gate: the check that removed snapshot lines still exist somewhere asked git about the same gate commit once for every gate record that named it. It now asks once per commit, and still compares against the same one. On one retro commit that is 136 git calls instead of 5,976.
+- The same check sorted every line of every tracked markdown file to look up a few removed lines. It still reads every line, and sorts only those that could match a removed one.
+- When that lookup, the sort or the ordering of the gate commits fails, the check now says it could not judge (exit 2). It does not report the lines as destroyed.
+- Verdicts are unchanged in the UTF-8 cases tested. In some old non-UTF-8 encodings (seen with Shift-JIS and GBK), a changed line that used to count as still present now counts as removed, so a gate close or a snapshot write can newly fail there. An unchanged line is always found. In the check's output, `corpus_lines` now counts the lines it read, where it used to count distinct lines.
+
+### An over-full snapshot can now move activity entries that carry no stamp (BL-819, partial)
+
+- For a lead whose snapshot write is refused by the budget: the automatic move to history took only Recent Activity entries that open with a date or time, so a snapshot full of unstamped entries was refused again and again. Unstamped entries now move too, each right after the stamped entry below it, or first of all when no stamped entry is below it.
+- A new entry added by hand at the bottom of the section reads as the oldest and moves first. It goes to the history file word for word, and the move is printed.
+- Handoff records, `operator source:` lines in any letter case, a recorded branch line and the lines of the call itself still stay. A snapshot whose bulk is in Locked Decisions, Open Items or In-Flight Teammates is still refused.
+
+### The snapshot check's judgement before a write is now tested (BL-819, partial)
+
+- For anyone changing the check: the fixture now covers a write that would destroy lines (refused), the same lines also sent to the history file (accepted), a snapshot that was already over the limit (not blocked further), and a write that keeps nothing (refused). It also counts the git calls and checks which gate commit is chosen when records repeat.
+
+
+### The record of each subagent's run counts more of its turns (BL-1357)
+
+- When a subagent stops, a hook records how many turns it took, its peak context size and how often it compacted. Claude Code also writes large copies of earlier messages into the transcript, and those copies crowded real turns out of the part the hook reads. The hook now drops the copies first. On graph's transcripts over 1 MiB that hold such copies, that changes the turn count in 1,676 of 2,872.
+- The counts are still too low for a very long run: the hook reads only the last 1 MB of real lines, and in 1,123 of those 2,872 runs that still misses turns.
+- No gate or script was found that reads these counts, so no decision changes. The hook starts one more process per subagent stop, three at most.
+- BL-1357 stays open for one more reader of the same copies, a check shared by 11 hooks. No real session was found where its answer changes.
+- BL-1358 is filed, not fixed: `wait-for-deliverable.sh` can report a teammate as STALLED when it is about to answer.
+
+
+### AI/DLC files arrive whole when an agent reads them with the context-mode plugin active (BL-1354)
+
+- For every project that runs AI/DLC with the context-mode plugin: a plain Read of a file between 4 and 16 KB used to come back as a pointer of about 300 bytes instead of the file. That hit step files, briefs, stories and role files, for the lead and for subagents. A hook now adds `offset: 1` to such a Read, which the plugin leaves alone, and the whole file arrives. In a live run a 10 KB brief came back as 10,222 bytes, against 368 without the hook.
+- Files of the project's own source are not touched, and for an agent that has the plugin's `ctx_*` tools, a file over 16 KB is still refused by the plugin with its usual advice to read in parts.
+- If a Read of an AI/DLC file still arrives without an offset, one line tells the agent that the result may be a stub and to read again.
+- At session start, AI/DLC checks once per installed plugin build that the plugin still behaves this way, and keeps the answer in `_bmad-output/.context-mode-canary` (ignored by git). If a plugin update breaks it, or the check gets no clear answer, you see a warning at every start, resume or compaction. A plugin that does not answer within 15 seconds is stopped, so it cannot hold up a session. Proven on context-mode 2.2.24.
+
+
+### A lead can end its turn while the retro close or the sprint integration check runs in the background (BL-819)
+
+- For a lead that starts `retro-close.sh` or `sprint-integration-check.sh` in the background: the Stop hook now counts either one as work in flight, so you can end your turn and be woken when it finishes. Before, the hook forced you to continue with nothing to do. As with the other listed scripts, this holds for an hour after the launch; after that the hook asks you to continue again.
+- For a lead waiting on a background agent: the hook no longer loses track of a running agent when Claude Code writes its own copy of the launch into the transcript. It used to force you to continue in that case; it did so five times in graph's sprint 326.
+- For a lead that pauses: a stop is no longer blocked because Claude Code copied an old message into the transcript after your reply. The hook took the copy for a new turn and did not see that your reply already said what you need.
+- For an operator: a handoff you type while the lead is working is now recognised by the Stop hook as a handoff request, so the lead's stop is checked against the handoff steps. If a push is still running, the check waits for it, as before.
+
+### A ListAgents call sent together with other calls is no longer held for a second (BL-1186)
+
+- For a lead that sends `ListAgents` in one message with other calls: the poll guard now reads the transcript already on disk first, and waits up to a second for your call's own line only when it is about to refuse. Most such calls now go through at once.
+- Repeated polling is still refused: a `ListAgents` straight after another one, with nothing in between, gets the same deny as before.
+- Two cases are now allowed that could be refused before, both because the transcript is behind when the guard reads it. One: the earlier `ListAgents` call is not written yet. Two: a hook refused another call you made after that `ListAgents`, and the refusal is not written yet, so the guard takes the refused call for real work in between.
+
+
+### An adversary's finding file may mention the provenance block by name (BL-974)
+
+- For a lead merging an adversarial pass: a finding file whose prose names `SKILL_INVOCATION_PROVENANCE`, for example to say a story carries no such block, now merges. Before, the file passed its own check when it was sealed and the merge then refused the whole pass, which happened three times in graph's sprints 324 and 327 and cost messages to reword the line or a repeat adversary.
+- A file that carries two real provenance blocks is still refused, both when it is sealed and at the merge.
+
+### Remediators are told how to record a finding that needed no edit (BL-974)
+
+- The remediator role now says it where every remediator reads it: an entry that changed nothing carries `edit: n/a (<reason>)`, and an `edit:` line names only files edited for that entry. Before, only the lead's recovery text said so, and lanes that wrote a path with "no change" beside it, or named other files on the line, were refused at the join.
+
 ## [0.1358.0] - 2026-12-22
 
 ### Gate 3 no longer starts on work QA has not judged (BL-1186)

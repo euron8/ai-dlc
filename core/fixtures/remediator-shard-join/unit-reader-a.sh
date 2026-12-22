@@ -10,11 +10,12 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # runs: the `bash` function below catches the two subjects by path and runs each in a subshell of this process --
 #   the join                 join_main, the join sourced ONCE here
 #   a join copy              join_main of the copy: SJ1o scores each copy inside ONE subshell that sourced it once
-#                            (ua_oldsib)
+#                            (ua_oldsib); the seal and the worklist beside that copy run in process too, from the copy's files
 #   the remediation guard    hook_pretool_head, the hook sourced in the subshell of each drive:
 #                            its top level binds CLAUDE_PROJECT_DIR, AI_DLC_STATE_DIR and TIMESTAMP (through `date`,
 #                            which the drive's shim pins) per call, so it cannot be sourced once
-# -- and every other program, and every program a subject itself starts, as a child, exactly as before. The subshell
+# -- and the seal, the worklist and the derivation validator a routed subject starts beside itself; every other program,
+# SJ1o's merge copies included, as a child, exactly as before. The subshell
 # first reduces its names to what a CLI child starts with (ua_scrub): the exported environment, a VAR=x prefix
 # included, plus the join's own measured top-level names; `set +o pipefail`, which lib.sh sets and no subject does;
 # and LC_ALL as the subject itself sets it (the join exports C, the hook inherits the caller's).
@@ -77,15 +78,16 @@ ua_scrub() { # <keep vars> <keep funcs> -- this subshell's names reduced to a CL
 bash() {
   [ -z "${UA_CLI:-}" ] || { command bash "$@"; return; }
   # a start a routed subject makes from inside its own in-process call (the join runs the seal, the worklist and the derivation validator) is
-  # routed the same way, in a subshell of that call; every other child start is a real one
-  if [ -n "${UA_IN:-}" ]; then case "${1:-}" in "${SRCDIR:-/nonexistent/rj}/content-seal.sh"|"${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh"|"${SRCDIR:-/nonexistent/rj}/validate-artifact-derivations.sh") ;; *) command bash "$@"; return ;; esac; fi
+  # routed the same way, in a subshell of that call; so are the seal and the worklist beside SJ1o's join copy (UA_OLDDIR), each
+  # sourced from the copy's own file. Every other child start is a real one, the merge beside that copy included
+  if [ -n "${UA_IN:-}" ]; then case "${1:-}" in "${SRCDIR:-/nonexistent/rj}/content-seal.sh"|"${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh"|"${SRCDIR:-/nonexistent/rj}/validate-artifact-derivations.sh"|"${UA_OLDDIR:-/nonexistent/ua}/content-seal.sh"|"${UA_OLDDIR:-/nonexistent/ua}/serial-remediation-worklist.sh") ;; *) command bash "$@"; return ;; esac; fi
   case "${1:-}" in
     "${UA_OLDSIB:-/nonexistent/ua}") UA_K=join ;;
     "${JOIN:-/nonexistent/rj}") if [ -n "${UA_OLDSIB:-}" ]; then command bash "$@"; return; fi; UA_K=join ;;
     */ai-dlc-gate-remediation-guard.sh) UA_K=hook ;;
     "${DVAL:-/nonexistent/rj}"|"${SRCDIR:-/nonexistent/rj}/validate-artifact-derivations.sh") UA_K=vad ;;
-    "${SRCDIR:-/nonexistent/rj}/content-seal.sh") UA_K=seal ;;
-    "${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh") UA_K=srw ;;
+    "${SRCDIR:-/nonexistent/rj}/content-seal.sh"|"${UA_OLDDIR:-/nonexistent/ua}/content-seal.sh") UA_K=seal ;;
+    "${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh"|"${UA_OLDDIR:-/nonexistent/ua}/serial-remediation-worklist.sh") UA_K=srw ;;
     *) command bash "$@"; return ;;
   esac
   UA_F="$1"; shift
@@ -105,7 +107,8 @@ bash() {
   )
 }
 # ua_oldsib <join copy> <command...> -- the command in ONE subshell that sourced the copy once; a call naming
-# the copy runs its join_main, a call naming the current join runs a CLI child. RC and the p_lc results come back.
+# the copy runs its join_main, whose calls of the seal and the worklist beside it run in process; a call naming the
+# current join runs a CLI child. RC and the p_lc results come back.
 UA_ST="$WORK/ua.state"
 # A hook drive that returns from hook_pretool_head instead of exiting in it was a lead (or non-edit) payload.
 UA_LEADF="$WORK/ua.lead"
@@ -114,6 +117,8 @@ ua_oldsib() {
   [ -f "$m" ] || { echo "FIXTURE BROKEN: $NAME: the join copy $m is absent" >&2; exit 2; }
   (
     UA_OLDSIB="$m"
+    # resolved as the join resolves JR_SCRIPT_DIR, or the sibling paths it builds would not match
+    UA_OLDDIR="$(cd "${m%/*}" && pwd)" || exit 97
     # shellcheck source=/dev/null
     . "$m" > /dev/null 2>&1 || exit 97
     declare -F join_main > /dev/null || exit 97

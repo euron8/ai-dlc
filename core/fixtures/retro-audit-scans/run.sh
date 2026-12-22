@@ -1335,12 +1335,15 @@ elif [ "$HLAYOUT" = installed ] && ! grep -q -- '--fail-on=local-deterministic' 
 else
   echo "  hook:    ${HOOK#"$ROOT"/} ($HLAYOUT)"
   echo "HERMETIC-CONSUMED ${HOOK#"$ROOT"/}"
+  # The receipt asks the hook in process where it carries both wrap halves and starts it where it carries neither.
+  wrap_state "$HOOK" pph
+  [ "$WS_STATE" != none ] || echo "  note: the hook predates the in-process wrap; the receipt starts it as a process"
   ro="$(bash "$HERE/receipt-bl977.sh" --root "$ROOT" --hook "$HOOK" 2>&1)"; rrc=$?
   if [ "$rrc" = 0 ] && has '^CELL core-t1 block=PASS core1=yes$' "$ro" && has '^CELL local-t1 block=FAIL local1=yes$' "$ro" \
      && has '^CELL local-t2 rc=0 drift-local=yes$' "$ro"; then
     ok "the WHOLE consumer hook: core-owned tier-1 -> audit block PASS with [core 1 printed; local tier-1 -> block FAIL (receipt-bl977 rc 0)"
   else
-    bad "the consumer hook's rule-file audit block did not gate on ownership (receipt rc=$rrc): $(grep -E '^CELL|BROKEN' <<<"$ro" | paste -sd';' -)"
+    bad "the consumer hook's rule-file audit block did not gate on ownership (receipt rc=$rrc, hook wrap: $WS_STATE): $(grep -E '^CELL|BROKEN' <<<"$ro" | paste -sd';' -)"
   fi
 fi
 

@@ -563,5 +563,99 @@ RGK2="$(printf 'range @range.sh scripts\n' > "$RG/git.decl"; key)"
 if [ "$RGRC" -eq 1 ] && [ ! -s "$WORK/rg.out" ] && grep -q 'readset_decl_ranges refuses a range line of rg' "$WORK/rg.err" && [ "$RGK2" = "$KR1" ]; then
   ok "rg4 an unresolvable range refuses the key (exit 1, no key, rg named) and the restored line keys as before"
 else bad "rg4 refusal rc=$RGRC stdout bytes=$(wc -c < "$WORK/rg.out" | tr -d ' ') stderr=$(head -c 200 "$WORK/rg.err") restored=$([ "$RGK2" = "$KR1" ] && echo same || echo different)"; fi
+# --- GITLINKS. A SUBMODULE EITHER REFUSES THE KEY OR MOVES IT ----------------------------------------------------------
+# One world of its own, two gitlinks in its index: docs/sub, under an EXCLUDE top, and yy/sub, whose directory first holds
+# a repository (populated) and is then emptied (unpopulated) with the index untouched, so gl1 and gl2 differ in that alone.
+#   gl1  populated: `git check-ignore` stops at the first path inside it, and the key is refused naming its `rc 128`
+#   gl2  unpopulated: the same index keys, and an ordinary tracked edit moves the key
+#   gl3  a staged bump of yy/sub, which has no file to hash, moves the key
+#   gl4  a staged bump of docs/sub does not, over the tree gl3's bump did move
+#   gl5  an edit inside `my dir`, a top-level directory with a space in its name, moves the key
+#   gl7  an edit of a file with a non-ASCII name moves the key
+#   gl8  an unignored file with a newline in its name refuses the key, naming the path; it is removed before gl6
+#   gl9  one --explain run hashes the names a walk can lose, and no ignored file; one ignored name holds a newline and does
+#        not refuse. Its files are written after gl8, so gl1 to gl5, gl7 and gl8 run on a world without them
+#   gl6  gl1's submodule checked out at `my sub` refuses the key as gl1 does; yy/sub is still empty, so only `my sub` can
+# Each key is one sck_main call of this world's own copy, sourced in the subshell so its root is this world.
+GL="$WORK/gl"; GLK="$GL/scripts/suite-content-key.sh"
+gl_git() { git -c protocol.file.allow=always -c maintenance.auto=false -c user.name=f -c user.email=f@x "$@"; }
+gl_key() { ( fx_inproc "$GLK"; . "$GLK" && sck_main "$@" ) > "$WORK/gl.out" 2> "$WORK/gl.err"; GLRC=$?; GLOUT="$(cat "$WORK/gl.out")"; }
+gl_row() { gl_git -C "$GL" ls-files -s -- "$1" | awk '{ print $1, $2 }'; } # <path> -> `<mode> <sha>` as the index holds it
+gl_bump() { # <path> <sha>: stage the gitlink at that commit, and require the index to hold it
+  gl_git -C "$GL" update-index --add --cacheinfo "160000,$2,$1" && [ "$(gl_row "$1")" = "160000 $2" ] || broken "gl: could not stage the gitlink $1 at $2"
+}
+gl_keyed() { [ "$GLRC" -eq 0 ] && [ "${#GLOUT}" -eq 64 ]; }
+GL1=1111111111111111111111111111111111111111; GL2=2222222222222222222222222222222222222222
+GLNA="$GL/zz/$(printf 'n\303\251')"; GLLF="$GL/zz/a
+b"
+mkdir -p "$GL/scripts" "$GL/core/fixtures/f" "$GL/zz" "$GL/docs/sub" "$GL/yy/sub" "$GL/my dir" && cp "$DIST/scripts/suite-content-key.sh" "$GLK" \
+  && printf 'body\n' > "$GL/core/fixtures/f/run.sh" && printf 'z\n' > "$GL/zz/z" && printf 'm\n' > "$GL/my dir/f" && printf 'n\n' > "$GLNA" && printf 'a\n' > "$GL/yy/sub/a" || broken "gl: could not write the world"
+gl_git -C "$GL/yy/sub" init -q && gl_git -C "$GL/yy/sub" add -A && gl_git -C "$GL/yy/sub" commit -q -m sub || broken "gl: could not build the submodule"
+gl_git -C "$GL" init -q && gl_git -C "$GL" add -A 2>/dev/null || broken "gl: could not index the world"
+gl_bump docs/sub "$GL1"
+gl_git -C "$GL" commit -q -m base || broken "gl: could not commit the world"
+GLSUB="$(gl_git -C "$GL/yy/sub" rev-parse HEAD)"
+[ -d "$GL/yy/sub/.git" ] && [ -f "$GL/yy/sub/a" ] && [ "$(gl_row yy/sub)" = "160000 $GLSUB" ] || broken "gl: yy/sub is not a populated gitlink (index row '$(gl_row yy/sub)')"
+
+gl_key
+if [ "$GLRC" -ne 0 ] && [ ! -s "$WORK/gl.out" ] && grep -q 'rc 128' "$WORK/gl.err"; then
+  ok "gl1 a populated submodule refuses the key (exit $GLRC, no key, stderr names rc 128)"
+else bad "gl1 a populated submodule: exit $GLRC, stdout '$GLOUT', stderr '$(head -c 200 "$WORK/gl.err")'; want non-zero, empty, naming rc 128"; fi
+
+mv "$GL/yy/sub" "$WORK/gl.sub" && mkdir "$GL/yy/sub" || broken "gl: could not empty yy/sub"
+[ -z "$(ls -A "$GL/yy/sub")" ] && [ "$(gl_row yy/sub)" = "160000 $GLSUB" ] || broken "gl: yy/sub is not an unpopulated gitlink (index row '$(gl_row yy/sub)')"
+gl_key; GLA="$GLOUT"; GLAOK=n; gl_keyed && GLAOK=y
+printf 'edit\n' >> "$GL/zz/z"
+gl_key; GLB="$GLOUT"
+if [ "$GLAOK" = y ] && gl_keyed && [ "$GLB" != "$GLA" ]; then ok "gl2 the same world with the submodule unpopulated gives a key, and an ordinary tracked edit moves it"
+else bad "gl2 unpopulated: first key '$GLA', after the edit exit $GLRC key '$GLB' stderr '$(head -c 200 "$WORK/gl.err")'; want two different keys"; fi
+
+gl_bump yy/sub "$GL2"
+gl_key; GLC="$GLOUT"; GLMOVED=n; gl_keyed && [ "$GLC" != "$GLB" ] && GLMOVED=y
+if [ "$GLMOVED" = y ]; then ok "gl3 a staged bump of an unpopulated submodule moves the key"
+else bad "gl3 a staged bump of an unpopulated submodule: exit $GLRC, key '$GLB' before and '$GLC' after; want two different keys"; fi
+
+gl_bump docs/sub "$GL2"
+gl_key
+if [ "$GLMOVED" = y ] && gl_keyed && [ "$GLOUT" = "$GLC" ]; then ok "gl4 a staged bump of a gitlink under an excluded top (docs/) leaves the key, where yy/sub's bump moved it"
+else bad "gl4 docs/sub bump: exit $GLRC, key '$GLC' before and '$GLOUT' after, yy/sub bump moved the key=$GLMOVED; want the key unmoved and =y"; fi
+
+GLD="$GLOUT"; GLDOK=n; gl_keyed && GLDOK=y
+printf 'edit\n' >> "$GL/my dir/f"
+gl_key
+if [ "$GLDOK" = y ] && gl_keyed && [ "$GLOUT" != "$GLD" ]; then ok "gl5 an edit inside a top-level directory with a space in its name moves the key"
+else bad "gl5 an edit of 'my dir/f': exit $GLRC, key '$GLD' before and '$GLOUT' after; want two different keys"; fi
+
+GLE="$GLOUT"; GLEOK=n; gl_keyed && GLEOK=y
+printf 'edit\n' >> "$GLNA"
+gl_key
+if [ "$GLEOK" = y ] && gl_keyed && [ "$GLOUT" != "$GLE" ]; then ok "gl7 an edit of a file with a non-ASCII name moves the key"
+else bad "gl7 an edit of a file with a non-ASCII name: exit $GLRC, key '$GLE' before and '$GLOUT' after; want two different keys"; fi
+
+printf 'n\n' > "$GLLF" || broken "gl: could not write the file with a newline in its name"
+gl_key
+if [ "$GLRC" -ne 0 ] && [ ! -s "$WORK/gl.out" ] && grep -qF "the path 'zz/a<LF>b' holds a newline" "$WORK/gl.err"; then
+  ok "gl8 an unignored file with a newline in its name refuses the key (exit $GLRC, no key, stderr names the path)"
+else bad "gl8 an unignored file with a newline in its name: exit $GLRC, stdout '$GLOUT', stderr '$(head -c 200 "$WORK/gl.err")'; want non-zero, empty, naming the path"; fi
+rm -f "$GLLF"; [ ! -e "$GLLF" ] || broken "gl: could not remove the file with a newline in its name"
+
+mkdir "$GL/ig" && printf 'ig/*\n!ig/keep\n' > "$GL/.gitignore" && printf 'k\n' > "$GL/ig/keep" && printf 'd\n' > "$GL/ig/drop" \
+  && printf 'l\n' > "$GL/ig/a${GLLF#"$GL/zz/a"}" && printf 'f\n' > "$GL/\"f\"" && printf 'x\n' > "$GL/-x" \
+  && printf 'q\n' > "$GL/zz/q\"q" && printf 'b\n' > "$GL/zz/b\\s" || broken "gl: could not write the gl9 names"
+printf '%s\n' './"f"' './-x' './zz/q"q' './zz/b\s' './ig/keep' > "$WORK/gl.want"
+gl_key --explain
+awk '/^### / { on = ($0 == "### contents"); next } on && sub(/^\\?[0-9a-f]+  /, "")' "$WORK/gl.out" | sed 's/\\\\/\\/g' > "$WORK/gl.names"
+GLN="$(grep -cxF -f "$WORK/gl.want" "$WORK/gl.names")" || GLN=0
+if [ "$GLRC" -eq 0 ] && [ "$GLN" = 5 ] && ! grep -q '^\./ig/[^k]' "$WORK/gl.names"; then
+  ok "gl9 the contents section hashes a top-level \"f\" and -x, a name with a quote, one with a backslash and an untracked file a ! pattern re-includes, and no ignored file"
+else bad "gl9 exit $GLRC, $GLN of 5 names hashed, ignored rows '$(grep '^\./ig/[^k]' "$WORK/gl.names")', stderr '$(head -c 200 "$WORK/gl.err")'; want exit 0, 5 and none"; fi
+
+mv "$WORK/gl.sub" "$GL/my sub" || broken "gl: could not move the submodule to 'my sub'"
+gl_bump "my sub" "$GLSUB"
+[ -d "$GL/my sub/.git" ] && [ -f "$GL/my sub/a" ] && [ -z "$(ls -A "$GL/yy/sub")" ] || broken "gl: 'my sub' is not the one populated gitlink"
+gl_key
+if [ "$GLRC" -ne 0 ] && [ ! -s "$WORK/gl.out" ] && grep -q 'rc 128' "$WORK/gl.err"; then
+  ok "gl6 a populated submodule at a path with a space refuses the key (exit $GLRC, no key, stderr names rc 128)"
+else bad "gl6 a populated submodule at 'my sub': exit $GLRC, stdout '$GLOUT', stderr '$(head -c 200 "$WORK/gl.err")'; want non-zero, empty, naming rc 128"; fi
 echo
 report_end suite-content-key

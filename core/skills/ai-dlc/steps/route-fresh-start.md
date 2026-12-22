@@ -82,7 +82,7 @@ script names per artifact — they are not interchangeable:
   `pipeline-snapshot.md`, with `snapshot-update.sh --move-to-history <section> <match>`
   (one call per line; it appends to the history first). Never delete it outright. The live file keeps all seven
   sections: a section is trimmed by moving its superseded entries out, never by
-  dropping the section. `snapshot-update.sh` moves stamped Recent Activity entries to history itself
+  dropping the section. `snapshot-update.sh` moves the oldest Recent Activity entries to history itself
   when a growing write passes the budget; an entry already in the history is not moved again. Then run:
 
       bash scripts/ai-dlc/rotate-snapshot-archive.sh \

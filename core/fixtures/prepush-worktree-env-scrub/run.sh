@@ -27,8 +27,8 @@
 # the dispatch — and textual line order is not execution order in a file that
 # defines functions at the top and invokes them at the bottom.
 #
-# WHAT IT DRIVES. The shipping hook itself, as pph_main in process for the distribution hook and as a started program
-# for the consumer hook (see below), in a sandbox that is a
+# WHAT IT DRIVES. The shipping hook itself, as pph_main in process (see below; a started program only on a
+# consumer whose hook predates the wrap), in a sandbox that is a
 # real repository with a real linked worktree, with GIT_DIR exported the way git
 # exports it. Nothing here re-implements the hook.
 #
@@ -66,6 +66,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/hook-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/hook-drive.sh" >&2; exit 2; }
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 broken() {
   printf '  FAIL  %s\n' "$1" >&2
   echo "prepush-worktree-env-scrub: FIXTURE BROKEN" >&2
@@ -96,25 +97,55 @@ if [ -f "$SUBJ_PATH_1" ] && [ ! -f "$SUBJ_PATH_2" ]; then
   SUBJ_LABEL_1=".githooks/pre-push (installed consumer hook)"
 fi
 
-# THE DISTRIBUTION HOOK IS ASKED IN PROCESS (BL-878). `.githooks/pre-push` carries its body as pph_main and runs it only
-# when started, so the s1 drive, both BL-1048 pushes and the cli twins call `pph_main` through lib/inproc.sh's
-# inproc_run, which sources the hook inside its own subshell on each run. It is never sourced at file level: a source
-# here would be read by name as one of `core/git-hooks/pre-push`, which shares the basename and is unwrapped. Both wrap
-# halves are checked first. On a consumer, `.githooks/pre-push` is the consumer hook, which predates the in-process
-# wrap, so s1 there stays the end-to-end start. In the distribution a hook missing either half is FIXTURE BROKEN.
+# BOTH HOOKS ARE ASKED IN PROCESS (BL-878). Each carries its body as pph_main and runs it only when started, so the s1 and
+# s2 drives, both BL-1048 pushes and the cli twins call `pph_main` through lib/inproc.sh's inproc_run, which sources the
+# hook inside its own subshell on each run. Neither is sourced at file level: the two share a basename and an entry
+# name, so one load would stand in for the other. Both wrap halves of each are checked first. On a consumer,
+# `.githooks/pre-push` is the consumer hook: with neither half it predates the wrap and is started end to end as s1; with
+# exactly one half it is a respelled hook this fixture cannot drive, and FAILs. In the distribution a hook missing either
+# half is FIXTURE BROKEN, and so is an unreadable hook in both layouts.
+pph_halves() { # <hook>: PPH_HALVES = both, neither, or the one half that is missing
+  local g m
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; g=$?
+  grep -qxF 'pph_main() {' "$1"; m=$?
+  case "$g$m" in
+    00) PPH_HALVES=both ;;
+    11) PPH_HALVES=neither ;;
+    10) PPH_HALVES='the column-0 source guard' ;;
+    01) PPH_HALVES='the pph_main() { line' ;;
+    *) broken "cannot read $1 (grep exit $g/$m), so the in-process wrap cannot be judged" ;;
+  esac
+}
+# pph_as <declared subject> <hook> [args...]: pph_main of <hook>, the file the caller was about to start, never the
+# declared subject in its place. The pass is counted against the declared subject through INPROC_LOADED, which stays
+# empty when the two are one file: inproc_run would take it for a loaded one. The path is made absolute because the
+# distribution hook refuses a relative source. Called only inside a subshell, so INPROC_LOADED ends with it.
+pph_as() {
+  local s="$1" f="$2"; shift 2
+  case "$f" in /*) ;; *) f="$PWD/$f" ;; esac
+  INPROC_LOADED=""; [ "$f" = "$s" ] || INPROC_LOADED="$s"
+  inproc_run "${f%/*}/pre-push" pph_main "$@"
+}
 PPH_INPROC=0
 PPH_HOOK=""
 if [ -f "$SUBJ_PATH_1" ]; then
   PPH_HOOK="$(cd "$(dirname "$SUBJ_PATH_1")" && pwd -P)/pre-push"
-  if grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PPH_HOOK" \
-    && grep -qxF 'pph_main() {' "$PPH_HOOK"; then
-    . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+  pph_halves "$PPH_HOOK"
+  if [ "$PPH_HALVES" = both ]; then
     PPH_INPROC=1
   elif [ -f "$SUBJ_PATH_2" ]; then
     broken "$PPH_HOOK lacks the pph_main() { line or the column-0 source guard, so it cannot be asked in process"
-  else
+  elif [ "$PPH_HALVES" = neither ]; then
     printf '  ..    %s predates the in-process wrap: s1 is driven end to end\n' "$SUBJ_LABEL_1"
+  else
+    bad "$PPH_HOOK carries one half of the in-process wrap and lacks $PPH_HALVES -- a respelled hook this fixture cannot drive"
+    report_end prepush-worktree-env-scrub
   fi
+fi
+if [ -f "$SUBJ_PATH_2" ]; then
+  pph_halves "$SUBJ_PATH_2"
+  [ "$PPH_HALVES" = both ] \
+    || broken "$SUBJ_PATH_2 lacks the pph_main() { line or the column-0 source guard, so it cannot be asked in process"
 fi
 
 # ------------------------------------------------------------------ the harness --
@@ -184,11 +215,11 @@ EOF
   # The world's own verdict store: a consumer-layout pass the drive records lands here, never in the caller's store.
   # The drive is a PUSH, so it runs at a push's pool depth 0 whatever depth this fixture runs at (plain, or in the
   # gate's pool at depth 1): one world, one verdict and one invocation count either way.
-  # Route `inproc` asks the loaded hook in a subshell with the same working directory, environment and stdin.
+  # Route `inproc` asks the planted copy, counted as <hook-source>, in a subshell with the same working directory, environment and stdin.
   if [ "$route" = inproc ]; then
     ( cd "$sb/wt" && unset PREPUSH_POOL_DEPTH \
       && export GIT_DIR="$gd" AI_DLC_FIXTURE_NO_SKIP=1 AI_DLC_READSET_LIVE_TRACE=0 AI_DLC_VERDICT_STORE="$sb/vs" \
-      && inproc_run "$PPH_HOOK" pph_main ) </dev/null > "$sb/hook.log" 2>&1
+      && pph_as "$hooksrc" "$hookfile" ) </dev/null > "$sb/hook.log" 2>&1
   else
     ( cd "$sb/wt" && env -u PREPUSH_POOL_DEPTH FXCELL="e2e-$tag" GIT_DIR="$gd" AI_DLC_FIXTURE_NO_SKIP=1 AI_DLC_READSET_LIVE_TRACE=0 AI_DLC_VERDICT_STORE="$sb/vs" \
         bash "$hookfile" ) </dev/null > "$sb/hook.log" 2>&1
@@ -228,8 +259,8 @@ run_subject() { # run_subject <slug> <hook-source> <fixture-dir> <label> <route 
   esac
 
   # PRINT THE FILE THIS RUN ACTUALLY RESOLVED. The resolved path is printed, the SAME
-  # path is what `seed_and_drive` copies into the sandbox, and the sandbox copy is what
-  # `bash` is handed by absolute path.
+  # path is what `seed_and_drive` copies into the sandbox; the in-process route sources
+  # that sandbox copy and the end-to-end route hands it to `bash`.
   printf '  ..    %s: RESOLVED %s\n' "$label" "$hooksrc"
 
   # AND THE SAME SUBJECT MUST NOT BE DRIVEN TWICE. Two candidates that resolved to
@@ -301,7 +332,7 @@ fi
 if [ -f "$SUBJ_PATH_2" ]; then
   echo "HERMETIC-CONSUMED core/git-hooks/pre-push"
   run_subject s2 "$(cd "$(dirname "$SUBJ_PATH_2")" && pwd -P)/$(basename "$SUBJ_PATH_2")" \
-    "$SUBJ_FXDIR_2" "$SUBJ_LABEL_2" e2e
+    "$SUBJ_FXDIR_2" "$SUBJ_LABEL_2" inproc
 else
   printf '  ..    %s absent in this layout — not exercised\n' "$SUBJ_LABEL_2"
 fi
@@ -345,10 +376,10 @@ rcpt_drive() { # <tag> <hook-source> <pristine>
   return 0
 }
 # hook_drive_inproc: hook_drive's own scrub, working directory, stdin and output, with its one `bash <hook> <args>`
-# answered by the loaded hook in process. A `bash` function in this subshell takes that call; inproc_run removes it
-# again, so the hook's own `bash` calls reach the real program.
-hook_drive_inproc() { # same arguments as hook_drive; the hook path is replaced by the loaded hook
-  ( bash() { shift; inproc_run "$PPH_HOOK" pph_main "$@"; }
+# answered in process by the hook at the path hook_drive passes, the world's own copy (pph_as). A `bash` function in this
+# subshell takes that call; inproc_run removes it again, so the hook's own `bash` calls reach the real program.
+hook_drive_inproc() { # same arguments as hook_drive
+  ( bash() { pph_as "$PPH_HOOK" "$@"; }
     hook_drive "$@" )
 }
 rcpt_push() { # <tag> <n>: one push of the world; log in <tag>/log.<n>, exit in <tag>/rc.<n>
@@ -402,8 +433,8 @@ eq_side() { # <cell> <route c|i> <stdin file> [hook args...]: one side, in a fre
       bash() { command bash "$@" < "$EQ_IN" 2> "$EQ_ERR"; }
       hook_drive --hook "$PPH_HOOK" "$w" "$o.out" FXCELL="$cell" -- "$@"
     else
-      bash() { shift; inproc_run "$PPH_HOOK" pph_main "$@" < "$EQ_IN" 2> "$EQ_ERR"; }
-      hook_drive "$w" "$o.out" -- "$@"
+      bash() { pph_as "$PPH_HOOK" "$@" < "$EQ_IN" 2> "$EQ_ERR"; }
+      hook_drive --hook "$PPH_HOOK" "$w" "$o.out" -- "$@"
     fi ) > "$o.rc"
   mv "$w" "$o.w" || return 1
   [ ! -e "$w.vs" ] || mv "$w.vs" "$o.vs" || return 1

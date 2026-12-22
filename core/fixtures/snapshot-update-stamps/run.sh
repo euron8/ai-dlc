@@ -267,6 +267,11 @@ GSKEL="$HERE/graph-skeleton.md"; SWALLOW="$HERE/swallowed-row.md"
 [ -s "$GSKEL" ] && [ -s "$SWALLOW" ] || { echo "FIXTURE ERROR: graph-skeleton.md or swallowed-row.md is missing beside run.sh" >&2; exit 2; }
 XSEC="Deploy Baseline,Operator Identity"
 
+# seed_hook <project root> -> install the shipped handoff hook, whose record expression the budget move reads
+seed_hook() {
+  local h; h="$(hookpick ai-dlc-handoff-pending.sh)" || { echo "FIXTURE BROKEN: no ai-dlc-handoff-pending.sh to copy" >&2; exit 2; }
+  mkdir -p "$1/.claude/hooks" && cp "$h" "$1/.claude/hooks/ai-dlc-handoff-pending.sh"
+}
 # padsnap <snapshot> <bytes> -> append a Locked Decisions section of numbered 100-byte lines up to <bytes>
 padsnap() {
   local sz; sz="$(wc -c < "$1" | tr -d ' ')"
@@ -825,9 +830,10 @@ cell() {
       CELL_MSG="$miss"; return 1 ;;
     BUDGET)
       # BL-819 item 5. The budget is enforced at write: a candidate past budget + grace (6000 + 10% tokens)
-      # AND larger than the file it replaces first moves its oldest-stamped Recent Activity entries to
-      # history down to budget x 4 bytes (never a handoff record, an operator-source line or the bottom
-      # line; a date-only `- YYYY-MM-DD ` entry keyed at midnight, equal keys bottom first); with no movable entry
+      # AND larger than the file it replaces first moves its oldest-keyed Recent Activity entries to
+      # history down to budget x 4 bytes (never a handoff record, an operator-source line or a stamped
+      # line for sitting at the bottom; a date-only `- YYYY-MM-DD ` entry keyed at midnight, an unstamped entry keyed as the stamped
+      # one below it, equal keys bottom first); with no movable entry
       # left it is exit 1 with the file byte-identical and no history; the same call that
       # also moves a line to history (net shrink) is written; a candidate that grows inside the grace band
       # is written; --gate-passed writes the gate facts from its arguments and never current_step_file.
@@ -853,10 +859,10 @@ cell() {
         && grep -qF 'moved to history (budget): Recent Activity: - 2026-10-02T00:01Z pad001' <<<"$OUT" \
         && grep -qE 'snapshot-update: [0-9]+ entr\(ies\) moved to history by the budget' <<<"$OUT"; } || miss="$miss over-move rc=$RC $OUT"
       # Date-only stamps (BL-1306). Recent Activity holds no timed entry (the seed's two are dropped), as on the consumer; Locked
-      # Decisions pads the candidate to ~27080 bytes (padsnap lines are 97 bytes), so about 3080 must go: the older date-only entry, then of
-      # the two big same-day entries the BOTTOM one, and the loop stops. The newer date-only entry, the top
+      # Decisions pads the candidate to ~27080 bytes (padsnap lines are 97 bytes), so about 3080 must go: the unstamped entry at the very
+      # bottom first (nothing stamped below it, so it is the oldest), then the older date-only entry, then of the two big same-day entries the BOTTOM one, and the loop stops. The newer date-only entry, the top
       # same-day entry and the oldest-dated pinned entries (a handoff record continuation, an operator-source
-      # line) and an unstamped entry stay.
+      # line) stay.
       s="$(seed "$w-do" 0)"; mkdir -p "$w-do/.claude/hooks"; cp "$hk" "$w-do/.claude/hooks/ai-dlc-handoff-pending.sh"
       local dh="$w-do/_bmad-output/pipeline-snapshot-history.md" dhp='  - **HANDOFF POINT 2026-09-01T00:00Z** sess older' \
         dos='- 2026-09-01 operator source: for "row y" held by the operator' big
@@ -870,12 +876,48 @@ cell() {
         print "- an unstamped entry, oldest of all" }' "$s" > "$s.new" && mv "$s.new" "$s"
       padsnap "$s" 27700
       drive "$pr" "$s" --activity "$T_OK grow"
-      { [ "$RC" = 0 ] && grep -qxF 'snapshot-update: 2 entr(ies) moved to history by the budget' <<<"$OUT" \
+      { [ "$RC" = 0 ] && grep -qxF 'snapshot-update: 3 entr(ies) moved to history by the budget' <<<"$OUT" \
         && grep -qF 'older date-only entry moves' "$dh" && ! grep -qF 'older date-only entry moves' "$s" \
         && grep -qF 'same-day BOTTOM entry moves' "$dh" && ! grep -qF 'same-day BOTTOM entry moves' "$s" \
         && grep -qF 'same-day TOP entry stays' "$s" && grep -qF 'newer date-only entry stays' "$s" \
-        && grep -qxF -- "$dhp" "$s" && grep -qxF -- "$dos" "$s" && grep -qxF -- '- an unstamped entry, oldest of all' "$s" \
+        && grep -qxF -- "$dhp" "$s" && grep -qxF -- "$dos" "$s" \
+        && grep -qxF -- '- an unstamped entry, oldest of all' "$dh" && ! grep -qF 'an unstamped entry, oldest of all' "$s" \
+        && grep -qxF 'moved to history (budget): Recent Activity: - an unstamped entry, oldest of all' <<<"$OUT" \
         && grep -qF -- "$T_OK grow" "$s"; } || miss="$miss date-only rc=$RC $OUT"
+      # Unstamped entries. (i) Graph's shape: 23 of them, about 16 KB, and no stamped one. The bottom ones go, the top ones stay.
+      local un="$w-un" uh big3="${big:0:2950}" side='- 2026-10-20T00:00Z newer stamped entry stays'
+      s="$(seed "$un" 0)"; seed_hook "$un"; uh="$un/_bmad-output/pipeline-snapshot-history.md"
+      awk -v f="${big:0:680}" '/^- 2026-10-25T2[03]:[0-9][0-9]Z / { next } { print } /^## Recent Activity/ {
+        for (i = 1; i <= 23; i++) printf "- entry u%02d %s\n", i, f }' "$s" > "$s.new" && mv "$s.new" "$s"
+      padsnap "$s" 26300
+      drive "$pr" "$s" --activity "$T_OK grow ${big:0:500}"
+      { [ "$RC" = 0 ] && grep -qF -- '- entry u23 ' "$uh" && grep -qF -- '- entry u22 ' "$uh" && ! grep -qF 'entry u23 ' "$s" \
+        && grep -qF -- '- entry u01 ' "$s" && grep -qF -- '- entry u02 ' "$s" && ! grep -qF 'entry u02 ' "$uh" \
+        && [ "$(wc -c < "$s" | tr -d ' ')" -le 24000 ]; } || miss="$miss unstamped-only rc=$RC $OUT"
+      # (ii) An unstamped entry above a stamped one, about 2960 bytes each: at about 26700 bytes one must go, the stamped one; at
+      # about 28000 both go. The newer stamped entry above them stays.
+      for n in 27200 28500; do
+        s="$(seed "$un$n" 0)"; seed_hook "$un$n"; uh="$un$n/_bmad-output/pipeline-snapshot-history.md"
+        awk -v f="$big3" -v side="$side" '/^- 2026-10-25T2[03]:[0-9][0-9]Z / { next } { print } /^## Recent Activity/ {
+          print side; print "- unstamped above " f; print "- 2026-10-05T00:00Z stamped below " f }' "$s" > "$s.new" && mv "$s.new" "$s"
+        padsnap "$s" "$n"
+        drive "$pr" "$s" --activity "$T_OK grow"
+        { [ "$RC" = 0 ] && grep -qF 'stamped below ' "$uh" && ! grep -qF 'stamped below ' "$s" && grep -qxF -- "$side" "$s"; } || miss="$miss mixed-$n rc=$RC $OUT"
+        if [ "$n" = 27200 ]; then grep -qF -- '- unstamped above ' "$s" && grep -qF 'snapshot-update: 1 entr(ies) moved' <<<"$OUT" || miss="$miss mixed-one $OUT"
+        else grep -qF -- '- unstamped above ' "$uh" && grep -qF 'snapshot-update: 2 entr(ies) moved' <<<"$OUT" || miss="$miss mixed-both $OUT"; fi
+      done
+      # (iii) What an unstamped line keeps its place for. The one movable entry frees less than the budget asks, so every movable
+      # entry goes, and each line still there is one the mover may not take.
+      s="$(seed "$un-keep" 0)"; seed_hook "$un-keep"; uh="$un-keep/_bmad-output/pipeline-snapshot-history.md"
+      printf '%s\n' '- branch: x' '- **`git_branch`**: y' '- HANDOFF POINT sess unstamped' '- operator source: for "row z" held by the operator' \
+        '- Operator Source: for "row w" held by the operator' 'a bare column-0 line' > "$WORK/$t-keep.txt"
+      awk -v f="${big:0:2400}" -v kf="$WORK/$t-keep.txt" '/^- 2026-10-25T2[03]:[0-9][0-9]Z / { next } { print } /^## Recent Activity/ {
+        print "- movable unstamped " f; while ((getline l < kf) > 0) print l }' "$s" > "$s.new" && mv "$s.new" "$s"
+      padsnap "$s" 27250
+      drive "$pr" "$s" --activity "own unstamped entry"
+      { [ "$RC" = 0 ] && grep -qF -- '- movable unstamped ' "$uh" && grep -qxF 'snapshot-update: 1 entr(ies) moved to history by the budget' <<<"$OUT" \
+        && grep -qxF -- '- own unstamped entry' "$s"; } || miss="$miss keep rc=$RC $OUT"
+      while IFS= read -r n; do grep -qxF -- "$n" "$s" || miss="$miss moved($n)"; done < "$WORK/$t-keep.txt"
       s="$ov"
       drive "$pr" "$s" --activity "$T_OK trim" --move-to-history 'Locked Decisions' 'locked 001 '
       { [ "$RC" = 0 ] && grep -qF -- "$T_OK trim" "$s" && ! grep -qF 'locked 001 ' "$s"; } || miss="$miss over-shrink rc=$RC $OUT"

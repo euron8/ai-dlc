@@ -1,5 +1,5 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge J3 output). The subject's 3 starts are the 3 cli
-# cells of cells.decl; every other drive is in process (lap_main, and lap_wait_own_line twice).
-4 *
+# cells of cells.decl; every other drive is in process (lap_main, and lap_wait_own_line twice). The other 6 are the W cells' `sleep` stub: 5 polls to the 1 s bound in Wb, 1 where the line lands.
+10 *
 3 core/hooks/ai-dlc-listagents-poll.sh
-25 inproc:core/hooks/ai-dlc-listagents-poll.sh
+31 inproc:core/hooks/ai-dlc-listagents-poll.sh

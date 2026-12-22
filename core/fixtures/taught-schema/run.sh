@@ -58,10 +58,11 @@ else
     # scripts/ as a pre-relocation fallback. Assigning bare scripts/ here made this
     # fixture fail in every installed tree while passing in the distribution.
     if [ -f "$UP3/scripts/ai-dlc/validate-provenance-block.sh" ]; then
-        SCRIPTS="$UP3/scripts/ai-dlc"
+        CONSUMER_SCRIPTS="$UP3/scripts/ai-dlc"
     else
-        SCRIPTS="$UP3/scripts"
+        CONSUMER_SCRIPTS="$UP3/scripts"
     fi
+    SCRIPTS="$CONSUMER_SCRIPTS"
     SCHEMA="$UP3/.claude/schemas/provenance-block.json"
     ROLE="$UP3/.claude/team-roles/adversary.md"
 fi
@@ -74,6 +75,48 @@ for f in "$VALIDATOR" "$SYNC" "$SCHEMA" "$ROLE"; do
 done
 # Reached only once both subjects were found under it; the directory is what gets copied below.
 echo "HERMETIC-CONSUMED $(cd "$SCRIPTS" && pwd -P)/"
+
+# shellcheck source=/dev/null
+. "$FIXTURE_DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$FIXTURE_DIR/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
+
+# The two subjects under their OWN paths: VALIDATOR and SYNC are reassigned to the sandbox copies below, and every
+# in-process pass of a copy is logged under the program it is a copy of.
+VALIDATOR_LIVE="$(cd "$SCRIPTS" && pwd -P)/validate-provenance-block.sh"
+SYNC_LIVE="$(cd "$SCRIPTS" && pwd -P)/sync-taught-schema.sh"
+
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A subject with neither its `<p>_main() {` line nor the column-0 source guard
+# predates the in-process wrap, and loading it would run its whole body: SKIP (FIXTURE BROKEN in the distribution).
+# Exactly one half FAILS; an unreadable subject is FIXTURE ERROR. Read on the installed files, before anything is loaded.
+wrap_halves() { # wrap_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+    local d=0 g=0 x
+    grep -qxF "$2() {" "$1"; x=$?
+    [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+    [ "$x" -ne 0 ] || d=1
+    grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+    [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+    [ "$x" -ne 0 ] || g=1
+    printf '%s%s' "$d" "$g"
+}
+_pbh="$(wrap_halves "$VALIDATOR_LIVE" pb_main)" || exit 2
+_sth="$(wrap_halves "$SYNC_LIVE" sts_main)" || exit 2
+for _h in "$_pbh $VALIDATOR_LIVE" "$_sth $SYNC_LIVE"; do
+    case "$_h" in
+        01\ *|10\ *) bad "${_h#* } carries one half of the in-process wrap (entry line, column-0 source guard: ${_h%% *}) -- a respelled subject this fixture cannot drive"
+                     report_end taught-schema; exit 1 ;;
+    esac
+done
+for _h in "$_pbh $VALIDATOR_LIVE" "$_sth $SYNC_LIVE"; do
+    case "$_h" in
+        11\ *) : ;;
+        *) echo "SKIP: taught-schema: ${_h#* } predates the in-process wrap"; fx_skip_exit "$FIXTURE_DIR" ;;
+    esac
+done
+# shellcheck source=/dev/null
+. "$FIXTURE_DIR/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+echo "HERMETIC-CONSUMED $VALIDATOR_LIVE"
+echo "HERMETIC-CONSUMED $SYNC_LIVE"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -100,13 +143,14 @@ if [ "$SCRIPTS" = "$UP2/scripts" ]; then
     SCHEMA="$PKG/core/schemas/provenance-block.json"
     ROLE="$PKG/core/team-roles/adversary.md"
 else
-    # consumer: scripts/ai-dlc/ beside .claude/{schemas,skills,team-roles}
+    # consumer: scripts/ai-dlc/ beside .claude/{schemas,skills,team-roles}. The copy always takes the installed path, the
+    # one the invocation judge counts a start of; both subjects find their root by walking up to .claude/.
     mkdir -p "$PKG/root/.claude" "$PKG/root/scripts"
-    cp -R "$SCRIPTS" "$PKG/root/scripts/$(basename "$SCRIPTS")"
+    cp -R "$CONSUMER_SCRIPTS" "$PKG/root/scripts/ai-dlc"
     for d in schemas skills team-roles; do
         [ -d "$UP3/.claude/$d" ] && cp -R "$UP3/.claude/$d" "$PKG/root/.claude/$d"
     done
-    SCRIPTS="$PKG/root/scripts/$(basename "$SCRIPTS")"
+    SCRIPTS="$PKG/root/scripts/ai-dlc"
     SCHEMA="$PKG/root/.claude/schemas/provenance-block.json"
     ROLE="$PKG/root/.claude/team-roles/adversary.md"
 fi
@@ -120,8 +164,51 @@ for f in "$VALIDATOR" "$SYNC" "$SCHEMA" "$ROLE"; do
     [ -e "$f" ] || { echo "FIXTURE BROKEN: the sandbox copy is missing $f" >&2; exit 2; }
 done
 
-# shellcheck source=/dev/null
-. "$FIXTURE_DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# ---------------------------------------------------------------------------------------
+# IN PROCESS (BL-878). Every arm asks the sandbox COPY through pb or sts: the copy is sourced at its own path inside the
+# subshell, so it finds the sandbox's schemas and docs, and the pass is logged under the installed program. One program
+# start per distinct outcome (`cli`) is compared with its in-process twin on stdout, stderr and exit by T1 and T2.
+# ---------------------------------------------------------------------------------------
+drive() { # drive <id> <installed subject> <copy> <entry> [args...] -> $TMP/<id>.ip.{out,err,rc}, both streams in $TMP/<id>; the exit
+    local id="$1" live="$2" copy="$3" entry="$4" rc
+    shift 4
+    ( INPROC_LOADED="$live"; inproc_run "$copy" "$entry" "$@" ) >"$TMP/$id.ip.out" 2>"$TMP/$id.ip.err"
+    rc=$?
+    echo "$rc" >"$TMP/$id.ip.rc"
+    cat "$TMP/$id.ip.out" "$TMP/$id.ip.err" >"$TMP/$id"
+    return "$rc"
+}
+pb()  { local id="$1"; shift; drive "$id" "$VALIDATOR_LIVE" "$VALIDATOR" pb_main "$@"; }
+sts() { local id="$1"; shift; drive "$id" "$SYNC_LIVE" "$SYNC" sts_main "$@"; }
+cli() { # cli <id> <copy> [args...] -> $TMP/<id>.cl.{out,err,rc}: the same question, asked of the program
+    local id="$1" copy="$2"
+    shift 2
+    FXCELL="cli-$id" bash "$copy" "$@" >"$TMP/$id.cl.out" 2>"$TMP/$id.cl.err"
+    echo "$?" >"$TMP/$id.cl.rc"
+}
+twins() { # twins <arm> <what> <id>|<exit>|<words only this outcome prints>...
+    local arm="$1" what="$2" row other id want tok x why="" n=0
+    shift 2
+    for row in "$@"; do
+        id="${row%%|*}"; want="${row#*|}"; tok="${want#*|}"; want="${want%%|*}"; n=$((n + 1))
+        for x in out err rc; do
+            diff "$TMP/$id.ip.$x" "$TMP/$id.cl.$x" >/dev/null 2>&1 || why="$why; $id: the two answers differ on $x"
+        done
+        [ "$(cat "$TMP/$id.cl.rc")" = "$want" ] || why="$why; $id: the program exited $(cat "$TMP/$id.cl.rc"), not $want"
+        for other in "$@"; do
+            other="${other%%|*}"
+            case "$(cat "$TMP/$other.cl.out" "$TMP/$other.cl.err")" in
+                *"$tok"*) [ "$other" = "$id" ] || why="$why; $other also prints '$tok', so it is not a distinct outcome from $id" ;;
+                *) [ "$other" != "$id" ] || why="$why; $id does not print '$tok'" ;;
+            esac
+        done
+    done
+    if [ -z "$why" ]; then
+        ok "$arm $what: the in-process answer is the program's on stdout, stderr and exit for $n outcomes, each printing words no other prints"
+    else
+        bad "$arm $what: ${why#; }"
+    fi
+}
 
 # ---------------------------------------------------------------------------------------
 # V1. THE ROUND TRIP. Lift the example adversary.md TEACHES, feed it to the parser the gate
@@ -172,7 +259,8 @@ open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 PYEOF
 [ $? -eq 0 ] || { echo "FIXTURE BROKEN: could not lift the taught example" >&2; exit 2; }
 
-if bash "$VALIDATOR" "$TMP/taught.md" >"$TMP/v1" 2>&1; then
+cli v1 "$VALIDATOR" "$TMP/taught.md"
+if pb v1 "$TMP/taught.md"; then
     ok "V1 the example adversary.md TEACHES parses in the validator the gate RUNS"
 else
     bad "V1 the taught example does NOT parse in the reader — the teaching and the reading have diverged again"
@@ -193,7 +281,8 @@ mode: subagent
 verdict: EXIT_CONDITION_NOT_MET
 ```
 EOF
-if bash "$VALIDATOR" "$TMP/fenced.md" >"$TMP/v2" 2>&1; then
+cli v2 "$VALIDATOR" "$TMP/fenced.md"
+if pb v2 "$TMP/fenced.md"; then
     bad "V2 a fenced block (no delimiters) PASSED — malformed is being read as absent again"
 else
     if grep -q "MALFORMED, not absent" "$TMP/v2"; then
@@ -220,20 +309,21 @@ fi
 #
 #     BOTH DIRECTIONS IN ONE ARM, WITH A CONTROL. "The message does not carry MALFORMED" is
 #     satisfied by a validator that emits nothing at all, so the same grammar is fired at
-#     V2's fenced file in this same run: if it does not match THERE, the absence here is a
+#     V2's answer for the fenced file, taken in this same run: if it does not match THERE, the absence here is a
 #     scan that cannot spell its own subject.
 # ---------------------------------------------------------------------------------------
 printf '# a doc\n\nNo provenance here.\n' >"$TMP/none.md"
-bash "$VALIDATOR" "$TMP/none.md" >"$TMP/v3" 2>&1
+cli v3 "$VALIDATOR" "$TMP/none.md"
+pb v3 "$TMP/none.md"
 v3_rc=$?
-bash "$VALIDATOR" "$TMP/none.md" --allow-missing >"$TMP/v3.allow" 2>&1
+cli v3.allow "$VALIDATOR" "$TMP/none.md" --allow-missing
+pb v3.allow "$TMP/none.md" --allow-missing
 v3_allow_rc=$?
-bash "$VALIDATOR" "$TMP/fenced.md" >"$TMP/v3.malctl" 2>&1
 if [ "$v3_rc" -eq 0 ]; then
     bad "V3 an artifact with no block at all PASSED flagless — a reader that answers OK to 'I examined nothing' puts the burden of remembering a flag on every gate"
 elif ! grep -q -- '--allow-missing' "$TMP/v3"; then
     bad "V3 the flagless-absent deny fired but never names --allow-missing, so the caller is told it failed and not what to do about it: $(head -1 "$TMP/v3")"
-elif ! grep -qE 'MALFORMED|CANNOT PARSE' "$TMP/v3.malctl"; then
+elif ! grep -qE 'MALFORMED|CANNOT PARSE' "$TMP/v2"; then
     bad "V3 CONTROL — the MALFORMED grammar did not match on the fenced file either, so the 'not malformed' half of this arm is a scan that cannot spell its own subject"
 elif grep -qE 'MALFORMED|CANNOT PARSE' "$TMP/v3"; then
     bad "V3 the ABSENT case is reported with the MALFORMED wording — the two verdicts have different fixes and the caller is being sent to re-wrap a block that is not there"
@@ -247,7 +337,8 @@ fi
 # V4. mode: solo is refused. v0.58.0's only teeth. Unreachable while the block did not parse.
 # ---------------------------------------------------------------------------------------
 sed 's/^mode: subagent/mode: solo/' "$TMP/taught.md" >"$TMP/solo.md"
-if bash "$VALIDATOR" "$TMP/solo.md" >"$TMP/v4" 2>&1; then
+cli v4 "$VALIDATOR" "$TMP/solo.md"
+if pb v4 "$TMP/solo.md"; then
     bad "V4 mode: solo PASSED — Rule 20's only enforcement is dark"
 else
     ok "V4 mode: solo is refused (v0.58.0's rung is reachable again)"
@@ -261,7 +352,7 @@ fi
 #      check_value enforces it for every field that declares one.
 # ---------------------------------------------------------------------------------------
 sed 's/^tool_use_id: .*/tool_use_id: toolu_PLACEHOLDER/' "$TMP/taught.md" >"$TMP/placeholder.md"
-if bash "$VALIDATOR" "$TMP/placeholder.md" >"$TMP/v4b" 2>&1; then
+if pb v4b "$TMP/placeholder.md"; then
     bad "V4b a placeholder tool_use_id (toolu_PLACEHOLDER) PASSED — a forged evidence cell is unpoliced"
 elif grep -q "is forbidden" "$TMP/v4b"; then
     ok "V4b a placeholder tool_use_id is refused as forbidden (clears the charset, not from the run)"
@@ -282,15 +373,24 @@ sed 's/^tool_use_id: .*/tool_use_id: toolu_PLACEHOLDER_LEAD_TO_FILL/' \
     "$TMP/taught.md" >"$TMP/decorated.md"
 sed 's/^tool_use_id: .*/tool_use_id: toolu_01ABCdefGHIjklMNOpqrST/' \
     "$TMP/taught.md" >"$TMP/nearmiss.md"
-if bash "$VALIDATOR" "$TMP/decorated.md" >"$TMP/v4c" 2>&1; then
+if pb v4c "$TMP/decorated.md"; then
     bad "V4c a DECORATED placeholder (toolu_PLACEHOLDER_LEAD_TO_FILL) PASSED — decoration defeats the forbidden list"
 elif ! grep -q "is forbidden" "$TMP/v4c"; then
     bad "V4c failed, but not as forbidden — the diagnosis is wrong: $(head -1 "$TMP/v4c")"
-elif ! bash "$VALIDATOR" "$TMP/nearmiss.md" >"$TMP/v4c.near" 2>&1; then
+elif ! pb v4c.near "$TMP/nearmiss.md"; then
     bad "V4c NEAR-MISS a real-shaped tool_use_id was REJECTED — the match is too wide: $(head -2 "$TMP/v4c.near" | tail -1)"
 else
     ok "V4c a decorated placeholder is refused and a real-shaped id is not (the match is by prefix, and it discriminates)"
 fi
+
+# T1. The validator's outcomes: a passing block, an unparseable one, none at all, none and declared acceptable, and a
+#     parsed block refused on a field (V4b, V4c are that same outcome).
+twins T1 validate-provenance-block.sh \
+    'v1|0|VALIDATE-PROVENANCE-BLOCK: PASS' \
+    'v2|1|MALFORMED, not absent' \
+    'v3|1|carries no SKILL_INVOCATION_PROVENANCE v1 block' \
+    'v3.allow|0|--allow-missing declared that acceptable' \
+    'v4|1|mode: solo is forbidden'
 
 # ---------------------------------------------------------------------------------------
 # V5. INVARIANT: no hand-written example may exist in an agent-read file. This is the one
@@ -307,7 +407,8 @@ skill: ai-dlc-adversary-review
 SKILL_INVOCATION_PROVENANCE_END -->
 ```
 EOF
-if bash "$SYNC" --check >"$TMP/v5" 2>&1; then
+cli v5 "$SYNC" --check
+if sts v5 --check; then
     bad "V5 a HAND-WRITTEN example in an agent-read file was NOT caught — the schema can fork again"
 else
     if grep -q "HAND-WRITTEN" "$TMP/v5"; then
@@ -332,7 +433,8 @@ for f in S["fields"]:
         f["placeholder"] = "<MUTANT_PLACEHOLDER_THE_DOCS_HAVE_NOT_SEEN>"
 json.dump(S, open(p, "w"), indent=2, ensure_ascii=False)
 PYEOF
-if bash "$SYNC" --check >"$TMP/v6" 2>&1; then
+cli v6 "$SYNC" --check
+if sts v6 --check; then
     bad "V6 the schema changed and every taught example still passed --check — the docs are NOT derived from it"
 else
     if grep -q "STALE" "$TMP/v6"; then
@@ -341,14 +443,54 @@ else
         bad "V6 --check failed for the wrong reason: $(head -1 "$TMP/v6")"
     fi
 fi
+
+# T3. THE WRITING MODE, while the schema edit above still makes the docs stale. The docs are put back to that same stale
+#     state, at the same path, between the two renders, and the two rewritten trees are compared whole.
+DOCS="$(dirname "$(dirname "$ROLE")")"
+mkdir -p "$TMP/docs.stale" "$TMP/docs.ip"
+for d in skills team-roles; do
+    [ -d "$DOCS/$d" ] || continue
+    cp -R "$DOCS/$d" "$TMP/docs.stale/$d" || { echo "FIXTURE BROKEN: could not copy $DOCS/$d" >&2; exit 2; }
+done
+sts render
+for d in skills team-roles; do
+    [ -d "$DOCS/$d" ] || continue
+    mv "$DOCS/$d" "$TMP/docs.ip/$d" && mv "$TMP/docs.stale/$d" "$DOCS/$d" \
+        || { echo "FIXTURE BROKEN: could not put the stale $DOCS/$d back" >&2; exit 2; }
+done
+if grep -rqF MUTANT_PLACEHOLDER_THE_DOCS_HAVE_NOT_SEEN "$DOCS"/skills "$DOCS"/team-roles; then
+    echo "FIXTURE BROKEN: the docs were not stale before the program's render" >&2; exit 2
+fi
+cli render "$SYNC"
+t3=""
+for d in skills team-roles; do
+    [ -d "$DOCS/$d" ] || continue
+    diff -r "$TMP/docs.ip/$d" "$DOCS/$d" >"$TMP/t3.$d" 2>&1 || t3="$t3 $d"
+done
+if [ -n "$t3" ]; then
+    bad "T3 the in-process render and the program's wrote different files under:$t3"
+elif ! grep -qF MUTANT_PLACEHOLDER_THE_DOCS_HAVE_NOT_SEEN "$ROLE"; then
+    bad "T3 sync mode did not write the edited schema into adversary.md -- the two renders agree on having written nothing"
+else
+    ok "T3 sync mode renders the edited schema into the stale docs, and the in-process render writes the same files as the program"
+fi
+
 cp "$TMP/schema.bak" "$SCHEMA"
 
-# Leave the tree exactly as we found it.
-bash "$SYNC" >/dev/null 2>&1
-if ! bash "$SYNC" --check >/dev/null 2>&1; then
+# Leave the tree exactly as we found it: the docs T3 rendered from the edited schema are rendered back from the restored one.
+sts restore
+if ! sts clean --check; then
     echo "FIXTURE BROKEN: could not restore the tree to a synced state" >&2
     exit 2
 fi
+cli clean "$SYNC" --check
+
+# T2. The renderer's outcomes: a hand-written example, a stale region, a render, and a clean check.
+twins T2 sync-taught-schema.sh \
+    'v5|1|a HAND-WRITTEN provenance-block example' \
+    'v6|1|example is STALE' \
+    'render|0|example(s) from the taught schemas' \
+    'clean|0|sync-taught-schema: PASS'
 
 echo ""
 report_end taught-schema

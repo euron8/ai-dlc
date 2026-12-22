@@ -52,6 +52,8 @@ echo "HERMETIC-CONSUMED $VAL"
 [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-advisor-detect.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$GATE")/ai-dlc-advisor-detect.sh"
 [ -n "${POSTCOMPACT:-}" ] && [ -f "$POSTCOMPACT" ] && echo "HERMETIC-CONSUMED $POSTCOMPACT"
 [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-handoff-entry.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$GATE")/ai-dlc-handoff-entry.sh"
+RF_HOOK=""; [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-rules-floor.sh" ] && RF_HOOK="$(dirname "$GATE")/ai-dlc-rules-floor.sh"
+[ -n "$RF_HOOK" ] && echo "HERMETIC-CONSUMED $RF_HOOK"
 [ -f "$(dirname "$HOOK")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-context-provenance.sh"
 [ -f "$(dirname "$HOOK")/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-handoff-pending.sh"
 [ -f "$(dirname "$VAL")/verdict.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$VAL")/verdict.sh"
@@ -98,6 +100,7 @@ pr_check "$HOOK" hrec_main
 pr_check "${GATE:-}" hrcg_main
 pr_check "${AGATE:-}" adg_main
 pr_check "${GATE:+${GATE%/*}/ai-dlc-handoff-entry.sh}" hed_main
+pr_check "$RF_HOOK" arf_main
 if [ -n "$_pr_pre" ]; then echo "SKIP: postcompact-rulebook-recovery:$_pr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 skip() { # skip <what> <why> — tolerated only where the subject legitimately has not arrived
   if [ "${IS_DIST:-0}" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
@@ -127,7 +130,7 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
   _hr_f="$1"; _hr_p="$2"; shift 2
   # `hash -r`: a shim PATH given for this call (the sed and sleep shims) must win over a command this
   # script already looked up, exactly as it does in a fresh bash that has looked up nothing.
-  # Every hook is wrapped: each entry (hpcm_main, hrec_main, hrcg_main, adg_main, hed_main) is
+  # Every hook is wrapped: each entry (hpcm_main, hrec_main, hrcg_main, adg_main, hed_main, arf_main) is
   # called after the source, paired with the fx_inproc on the line before it (a copy outside core/hooks logs no pass: FXCOUNT_LOG is emptied for that one line).
   # Each source names its subject's basename literally (the directory is the caller's), so P2 reads it.
   ( set +u +e +o pipefail; hash -r; CLAUDE_PROJECT_DIR="$_hr_p"; export CLAUDE_PROJECT_DIR
@@ -148,6 +151,8 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
         . "${_hr_f%/*}/ai-dlc-handoff-entry.sh" || exit
         fx_inproc "$_hr_f"; [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"
         hed_main "$@" ;;
+      */ai-dlc-rules-floor.sh)
+        . "${_hr_f%/*}/ai-dlc-rules-floor.sh" && fx_inproc "$_hr_f" && arf_main "$@" ;;
       */ai-dlc-recover.sh)
         _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
         fx_inproc "$_hr_f"
@@ -493,6 +498,10 @@ gate_call() { # gate_call <gate> <project> <json> -> "<decision>|<reason on one 
   _go="$(printf '%s' "$3" | hook_run "$1" "$2" 2>/dev/null)"
   dec_of "$_go"
 }
+# rw_json <stdout> -> every JSON object the hook printed, as one compact array; rw_want <path> -> the one
+# object a rewritten whole Read prints: the input plus offset 1, and no decision.
+rw_json() { printf '%s' "$1" | jq -cs . 2>/dev/null; }
+rw_want() { printf '[{"hookSpecificOutput":{"hookEventName":"PreToolUse","updatedInput":{"file_path":"%s","offset":1}}}]' "$1"; }
 allowed() { case "$1" in "|"*) return 0 ;; *) return 1 ;; esac; }
 
 jcall() { # jcall <tool> <file_path|-> — `-` is a tool that carries no file_path at all
@@ -1305,6 +1314,7 @@ a_slice() {
   _sf="$(marker_step "$_p")"
   _o="$(printf '{"tool_name":"Read","session_id":"sess-A","tool_input":{"file_path":"%s"}}' "$_sl" | hook_run "$1" "$_p" 2>/dev/null)"
   allowed "$(dec_of "$_o")" || { printf 'FAIL:the slice Read was denied\n'; return; }
+  [ "$(rw_json "$_o")" = "$(rw_want "$_sl")" ] || { printf 'FAIL:the credited slice Read was not given offset 1: %s\n' "$_o"; return; }
   printf '%s' "$(jfull "$_p/$_sf")" | hook_run "$1" "$_p" >/dev/null 2>&1
   [ -e "$_p/$mk" ] && { printf 'FAIL:slice plus step Read left the recovery unsatisfied (marker kept)\n'; return; }
   [ -e "$_p/$OW" ] || { printf 'FAIL:a slice-covered recovery did not arm the advisor stage\n'; return; }
@@ -1319,6 +1329,12 @@ a_slice() {
   printf '%s' "$(jfull "$_p/$_sf")" | hook_run "$1" "$_p" >/dev/null 2>&1
   [ -e "$_p/$mk" ] || { printf 'FAIL:a STALE slice satisfied the recovery\n'; return; }
   [ -e "$_p/$OW" ] && { printf 'FAIL:a stale slice armed the advisor stage\n'; return; }
+  # near-miss: a fresh slice Read this hook does not rewrite (another key in tool_input) may be answered with a stub
+  _p="$(a_slice_world)"; _sl="$_p/_bmad-output/.recover-snapshot-slice.md"; _sf="$(marker_step "$_p")"
+  _o="$(printf '{"tool_name":"Read","session_id":"sess-A","tool_input":{"file_path":"%s","pages":"1"}}' "$_sl" | hook_run "$1" "$_p" 2>/dev/null)"
+  [ -z "$_o" ] || { printf 'FAIL:a slice Read carrying another key printed: %s\n' "$_o"; return; }
+  printf '%s' "$(jfull "$_p/$_sf")" | hook_run "$1" "$_p" >/dev/null 2>&1
+  [ -e "$_p/$mk" ] || { printf 'FAIL:a slice Read that was not rewritten credited the snapshot\n'; return; }
   printf 'PASS\n'
 }
 # A2. An advisor attempt AFTER the digest Read clears the stage and removes its file.
@@ -3232,8 +3248,8 @@ fi
 # payload whose transcript_path pushes "tool_name" past the gate's 1024-character head still arms.
 # =============================================================================
 RI_HE="${GATE:+$(dirname "$GATE")/ai-dlc-handoff-entry.sh}"
-if [ -z "$RI_HE" ] || [ ! -f "$RI_HE" ] || ! grep -qF '.read-intent' "$RI_HE" || ! grep -qF 'rg_ri_arm' "$GATE" || ! command -v jq >/dev/null 2>&1; then
-  skip "read-intent guard" "the gate carries no read-intent arm or handoff-entry no hint, or jq is absent"
+if [ -z "$RI_HE" ] || [ ! -f "$RI_HE" ] || ! grep -qF '.read-intent' "$RI_HE" || ! grep -qF 'rg_ri_arm' "$GATE" || ! grep -qF 'rg_rw_emit' "$GATE" || ! command -v jq >/dev/null 2>&1; then
+  skip "read-intent guard" "the gate carries no read-intent arm or whole-Read rewrite, or handoff-entry no hint, or jq is absent"
 else
   ri_proj() { # a plain project: state dir, a 220-line digest, a second protected file; no recovery marker
     _rp="$(mktemp -d "$WORK/ri.XXXXXX")" || return 1
@@ -3262,8 +3278,8 @@ else
     _r2f="$_rq/_bmad-output/.read-intent/$_r1"; _r2="$(grep -cx '1 130' "$_r2f" 2>/dev/null)" || _r2=0
     _o3="$(ri_post "$_rq" "$RI_DIG" 131 90 221)"; _c3="$(ctx_of "$_o3")"
     _r3="$(ri_rec "$_rq" postcompact-digest.md)"
-    if [ -n "$_r1" ] && [ -z "$_o1" ]; then ok "read-intent: a refused whole Read of a protected file arms a record for the session and lead, and prints nothing"
-    else bad "read-intent: the whole Read did not arm a silent record (record [$_r1], stdout [$(printf '%s' "$_o1" | head -c 200)])"; fi
+    if [ -n "$_r1" ] && [ "$(rw_json "$_o1")" = "$(rw_want "$_rq/$RI_DIG")" ]; then ok "read-intent: a whole Read of a protected file arms a record for the session and lead, and prints only the offset 1 rewrite"
+    else bad "read-intent: the whole Read did not arm a record and print only the rewrite (record [$_r1], stdout [$(printf '%s' "$_o1" | head -c 200)])"; fi
     if grep -qF 'is 221 lines; read so far 1-130' <<<"$_c2" && grep -qF 'offset=131 limit=90' <<<"$_c2" && [ "$_r2" = 1 ]; then
       ok "read-intent: an armed file read 1-130 of 221 hints 'offset=131 limit=90' (the 90 lines left, 9000 bytes) and records the range"
     else bad "read-intent: the partial Read after the arm gave [$(printf '%s' "$_c2" | head -c 300)], range rows $_r2"; fi
@@ -3326,6 +3342,201 @@ else
       ok "read-intent: on 400 lines of 200 bytes read 1-50 the hint names offset 51 limit ${_bl}, ${_bb} bytes (at most 16384, at least one line)"
     else bad "read-intent: the hint on 400 lines of 200 bytes read 1-50 named offset=${_bo:-none} limit=${_bl:-none}, ${_bb} bytes (want offset 51, 1..16384 bytes): [$(printf '%s' "$_cb" | head -c 200)]"; fi
   else bad "read-intent byte cap: SEED CANNOT EXPRESS THE CASE (the wide file did not arm, or is not 80000 bytes)"; fi
+
+  # ---------------------------------------------------------------------------
+  # THE WHOLE-READ REWRITE. context-mode answers a Read carrying neither offset nor limit with a stub and
+  # leaves one carrying either alone, so the gate gives a whole Read of an AI/DLC file `offset: 1`.
+  # ---------------------------------------------------------------------------
+  rw_pre() { # rw_pre <project> <absolute path> [more tool_input] [more payload] -> the gate's raw stdout
+    printf '{"session_id":"sess-A","transcript_path":"%s/t.jsonl","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"%s"%s},"tool_use_id":"toolu_rw"%s}' \
+      "$1" "$1" "$2" "${3:-}" "${4:-}" | hook_run "$GATE" "$1" 2>/dev/null
+  }
+  _rw="$(ri_proj)"; mkdir -p "$_rw/.claude/skills/ai-dlc/steps"
+  awk 'BEGIN { for (i = 1; i <= 200; i++) printf "%-99s\n", "step line " i }' > "$_rw/.claude/skills/ai-dlc/steps/big.md"
+  _miss=""; _n=0
+  # (a) one path per scope class; the last two are output files behind a `docs` segment, where the root-segment cut
+  # hides `_bmad-output/`; the three before them are an archive the protect exclusions name, a worktree's output
+  # file, and (e) a file over the plugin's 16 KB cap, which this hook still rewrites.
+  for _f in .claude/skills/ai-dlc/steps/dev.md _bmad-output/planning-artifacts/product-brief.md \
+            _bmad-output/implementation-artifacts/stories/s1.md _bmad-output/.recover-snapshot-slice.md \
+            .claude/worktrees/w1/.claude/skills/ai-dlc/steps/dev.md .claude/agents/dev.md docs/escalations/pending.md \
+            _bmad-output/gate-log-archive.md .claude/worktrees/w1/_bmad-output/x.md .claude/skills/ai-dlc/steps/big.md \
+            docs/proj/_bmad-output/pipeline-snapshot.md _bmad-output/planning-artifacts/docs/x.md; do
+    _n=$((_n + 1)); _o="$(rw_pre "$_rw" "$_rw/$_f")"
+    [ "$(rw_json "$_o")" = "$(rw_want "$_rw/$_f")" ] || _miss="$_miss $_f=[$_o]"
+  done
+  if [ -z "$_miss" ] && [ "$(wc -c < "$_rw/.claude/skills/ai-dlc/steps/big.md")" -gt 16384 ]; then
+    ok "rewrite: a whole Read of each of ${_n} in-scope paths, a 20000-byte step file among them, prints one object: the input plus offset 1, no decision"
+  else bad "rewrite: in-scope whole Reads not rewritten:$(head -c 600 <<<"$_miss")"; fi
+  # (b) the near-misses, on the same project: an in-scope Read with one more key, and paths out of scope.
+  _miss=""; _f="$_rw/.claude/skills/ai-dlc/steps/dev.md"
+  for _x in ',"offset":5' ',"limit":40' ',"view_range":[1,40]' ',"pages":"1"' ',"offset":null'; do
+    _o="$(rw_pre "$_rw" "$_f" "$_x")"; [ -z "$_o" ] || _miss="$_miss {$_x}=[$_o]"
+  done
+  for _f in src/app.ts .claude/worktrees/w1/src/app.ts .claude/projects/p/tool-results/r.txt _bmad-output/shot.PNG; do
+    _o="$(rw_pre "$_rw" "$_rw/$_f")"; [ -z "$_o" ] || _miss="$_miss $_f=[$_o]"
+  done
+  _o="$(rw_pre "$_rw" "$_rw/_bmad-output/shot.md")"; [ "$(rw_json "$_o")" = "$(rw_want "$_rw/_bmad-output/shot.md")" ] || _miss="$_miss twin-not-rewritten"
+  if [ -z "$_miss" ]; then ok "rewrite twins: a Read carrying offset, limit, view_range, pages or a null offset, a source file, a worktree source file, a tool result and an image print nothing; the image's .md twin is rewritten"
+  else bad "rewrite twins:$(head -c 600 <<<"$_miss")"; fi
+  # (c), (h) a recovery in flight: the lead's whole Read of a governed file is one deny and no rewrite, and a teammate's
+  # Read of the same file is the rewrite.
+  _rc="$(armed_proj "$HOOK" architecture.md consumer digest)"; _miss=""
+  for _f in _bmad-output/pipeline-snapshot.md "$(marker_step "$_rc")" .claude/skills/ai-dlc/postcompact-digest.md; do
+    _o="$(rw_pre "$_rc" "$_rc/$_f")"
+    [ "$(printf '%s' "$_o" | jq -rs '"\(length) \(.[0].hookSpecificOutput.permissionDecision) \(.[0].hookSpecificOutput | has("updatedInput"))"' 2>/dev/null)" = "1 deny false" ] || _miss="$_miss lead:$_f=[$_o]"
+  done
+  _f="$_rc/_bmad-output/pipeline-snapshot.md"; _o="$(rw_pre "$_rc" "$_f" '' ',"agent_id":"mate-1"')"
+  [ "$(rw_json "$_o")" = "$(rw_want "$_f")" ] || _miss="$_miss teammate=[$_o]"
+  if [ -e "$_rc/$mk" ] && [ -z "$_miss" ]; then ok "rewrite in a recovery: the lead's whole Read of the snapshot, step file or digest is one deny with no updatedInput; a teammate's is the rewrite"
+  else bad "rewrite in a recovery (marker $([ -e "$_rc/$mk" ] && echo present || echo ABSENT)):$(head -c 600 <<<"$_miss")"; fi
+  # (d) touchpoint R owed: a whole Read passes that stage's own exit and is still rewritten.
+  _rd="$(a_world "$GATE" grant boundary digest)"; _f="$_rd/.claude/skills/ai-dlc/SKILL.md"; _o="$(rw_pre "$_rd" "$_f")"
+  if [ -e "$_rd/$OW" ] && [ ! -e "$_rd/$mk" ] && [ "$(rw_json "$_o")" = "$(rw_want "$_f")" ]; then ok "rewrite with the advisor stage owed: a whole in-scope Read is one object, the rewrite"
+  else bad "rewrite with the advisor stage owed: owed=$([ -e "$_rd/$OW" ] && echo y || echo n) stdout [$_o]"; fi
+
+  # (g) THE ENTRY HOOK. The rewritten Read arrives with offset 1 and clears its record; one that arrives with neither
+  # offset nor limit was not rewritten, so the record stays and one line says so.
+  rw_post() { # rw_post <project> <file> <more tool_input> <numLines> <totalLines> -> the entry hook's raw stdout
+    printf '{"session_id":"sess-A","transcript_path":"%s/t.jsonl","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s"%s},"tool_response":{"type":"text","file":{"filePath":"%s","content":"lines","numLines":%s,"startLine":1,"totalLines":%s}},"tool_use_id":"toolu_rwp"}' \
+      "$1" "$1/$2" "$3" "$1/$2" "$4" "$5" | hook_run "$RI_HE" "$1" 2>/dev/null
+  }
+  _rg="$(ri_proj)"; ri_pre "$_rg" "$RI_DIG" >/dev/null; _g0="$(ri_rec "$_rg" postcompact-digest.md)"
+  _o1="$(rw_post "$_rg" "$RI_DIG" '' 220 221)"; _g1="$(ri_rec "$_rg" postcompact-digest.md)"
+  _o2="$(rw_post "$_rg" "$RI_DIG" ',"offset":1' 220 221)"; _g2="$(ri_rec "$_rg" postcompact-digest.md)"
+  _o3="$(rw_post "$_rg" src/app.ts '' 220 221)"
+  if [ -n "$_g0" ] && [ -n "$_g1" ] && [ "$(printf '%s' "$_o1" | jq -s length 2>/dev/null)" = 1 ] && grep -qF 'Read it again with offset=1' <<<"$(ctx_of "$_o1")"; then
+    ok "entry hook: a whole Read that arrives unrewritten keeps its record and prints one line naming offset=1"
+  else bad "entry hook: an unrewritten Read gave [$(head -c 300 <<<"$_o1")], record before [$_g0] after [$_g1]"; fi
+  if [ -n "$_g1" ] && [ -z "$_g2" ] && [ -z "$_o2" ] && [ -z "$_o3" ]; then ok "entry hook: the same Read arriving with offset 1 clears the record silently, and an unrewritten source file prints nothing"
+  else bad "entry hook: offset 1 left record [$_g2], printed [$(head -c 200 <<<"$_o2")]; the source file printed [$(head -c 200 <<<"$_o3")]"; fi
+
+  # (i) A STEP READ WITH OFFSET 1 IS WHOLE. With a gate open, a WHOLE Read of STEP's own step rebinds STEP to the
+  # reading session and a bounded one does not. A foreign session's recovery marker naming the step keeps the chunk
+  # record out, so there the label alone decides.
+  _ri="$(ri_proj)"; mkdir -p "$_ri/.claude/skills/ai-dlc/steps" "$_ri/_bmad-output/.gate-checkpoint"; _f=.claude/skills/ai-dlc/steps/dev-story.md
+  awk 'BEGIN { for (i = 1; i <= 100; i++) print "step line " i }' > "$_ri/$_f"; printf 'n1\n' > "$_ri/_bmad-output/.gate-checkpoint/OPEN"
+  rw_step() { # rw_step <more tool_input> <numLines> -> STEP after the Read, from STEP held by another session
+    printf 'dev-story\tsess-OLD\n' > "$_ri/_bmad-output/.gate-checkpoint/STEP"
+    rw_post "$_ri" "$_f" "$1" "$2" 101 >/dev/null; tr '\t' ' ' < "$_ri/_bmad-output/.gate-checkpoint/STEP"
+  }
+  _i1="$(rw_step ',"offset":1' 100)"
+  printf 'session_id=sess-Z\nstep_file_resolved=1\nsnapshot_path=_bmad-output/pipeline-snapshot.md\nstep_file=%s\n' "$_f" > "$_ri/$mk"
+  _i2="$(rw_step ',"offset":1' 100)"; _i3="$(rw_step ',"offset":1,"limit":40' 40)"
+  if [ "$_i1" = 'dev-story sess-A' ] && [ "$_i2" = 'dev-story sess-A' ] && [ "$_i3" = 'dev-story sess-OLD' ]; then
+    ok "entry hook: a step Read with offset 1 is whole, beside a foreign session's marker too; offset 1 with limit 40 is not"
+  else bad "entry hook: STEP after offset 1 [$_i1], with a foreign marker [$_i2], with limit 40 [$_i3] (want sess-A, sess-A, sess-OLD)"; fi
+fi
+
+# =============================================================================
+# THE PLUGIN CANARY (ai-dlc-rules-floor.sh). `node` is a stub on PATH that logs which hook.mjs it was given and
+# answers by payload, in the shape the plugin prints. AI_AGENT is set, so no `claude` is started.
+# =============================================================================
+if [ -z "$RF_HOOK" ] || ! grep -qF 'cm_ask()' "$RF_HOOK" || ! command -v jq >/dev/null 2>&1; then
+  skip "plugin canary" "ai-dlc-rules-floor.sh is absent or predates the canary, or jq is absent"
+else
+  CN="$WORK/canary"; mkdir -p "$CN/bin" "$CN/tmp"
+  cat > "$CN/bin/node" <<'STUB'
+#!/usr/bin/env bash
+# CN_MODE names the results it cuts: any of `ranged`, `bare`, `bash`; `stderr` and `exit` are failures on the bare Read;
+# `hang` never answers
+p="$(cat)"
+printf '%s\n' "$1" >> "$CN_LOG"
+case " $CN_MODE " in *" hang "*) printf '%s\n' "$$" > "$CN_LOG.pid"; exec tail -f /dev/null ;; esac
+case "$p" in *'"tool_name":"Bash"'*) k=bash ;; *'"offset":1'*) k=ranged ;; *) k=bare ;; esac
+case "$CN_MODE" in
+  *stderr*) [ "$k" = bare ] && echo "warning" >&2 ;;
+  *exit*) [ "$k" = bare ] && exit 3 ;;
+esac
+case " $CN_MODE " in *" $k "*) printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"type":"text","file":{"content":"Cut"}}}}\n' ;; esac
+exit 0
+STUB
+  chmod +x "$CN/bin/node"
+  cn_world() { # cn_world <norule|rule> <entry>... -> a world: proj/, cfg/, plugins A (9.9.1) and B (9.9.2). An entry is <user|project|foreign>:<A|B>
+    _cw="$(mktemp -d "$CN/w.XXXXXX")" || return 1
+    mkdir -p "$_cw/proj/_bmad-output" "$_cw/proj/.claude/rules" "$_cw/cfg/plugins" "$_cw/A" "$_cw/B"
+    printf '// build A\n' > "$_cw/A/hook.mjs"; printf '// build B, another\n' > "$_cw/B/hook.mjs"
+    [ "$1" = norule ] || printf '# rule\n' > "$_cw/proj/.claude/rules/ai-dlc-x.md"
+    shift; _cl=""
+    for _ce in "$@"; do
+      case "${_ce#*:}" in A) _cv=9.9.1 ;; *) _cv=9.9.2 ;; esac
+      case "${_ce%:*}" in
+        user) _cs='"scope":"user"' ;;
+        project) _cs="\"scope\":\"project\",\"projectPath\":\"$_cw/proj\"" ;;
+        *) _cs='"scope":"project","projectPath":"/ai-dlc-another-project"' ;;
+      esac
+      _cl="$_cl${_cl:+,}{$_cs,\"installPath\":\"$_cw/${_ce#*:}\",\"version\":\"$_cv\"}"
+    done
+    printf '{"version":2,"plugins":{"context-mode@context-mode":[%s]}}\n' "$_cl" > "$_cw/cfg/plugins/installed_plugins.json"
+    : > "$_cw/log"; printf '%s\n' "$_cw"
+  }
+  cn_fire() { # cn_fire <world> <source> <stub mode> [seconds allowed, default far out of reach] -> the hook's raw stdout
+    printf '{"source":"%s","session_id":"sess-A"}' "$2" \
+      | PATH="$CN/bin:$PATH" TMPDIR="$CN/tmp" CN_LOG="$1/log" CN_MODE="$3" AI_DLC_CANARY_LIMIT="${4:-3600}" CLAUDE_CONFIG_DIR="$1/cfg" AI_AGENT=claude-code_2-1-226_agent hook_run "$RF_HOOK" "$1/proj" 2>/dev/null
+  }
+  cn_runs() { _cr="$(grep -c "^$1/$2/hook.mjs\$" "$1/log")" || _cr=0; printf '%s' "$_cr"; } # cn_runs <world> <A|B> -> node starts on that build
+  cn_rec() { cat "$1/proj/_bmad-output/.context-mode-canary" 2>/dev/null; }
+  # cn_says <stdout> -> quiet, cut, nocut, unresolved or unrun: what BOTH channels say, or the two when they differ.
+  # quiet still needs the hook's ordinary additionalContext, so a hook that printed nothing is `none`.
+  cn_says() {
+    printf '%s' "$1" | jq -rs 'def k: if test("CANARY -- AI/DLC files may arrive as stubs") then "cut" elif test("CANARY -- context-mode [^ ]+ no longer cuts") then "nocut"
+        elif test("CANARY -- UNRESOLVED.*got no clear answer: it failed.*, or the plugin did not cut") then "unresolved" elif test("CANARY -- UNRESOLVED.*could not run") then "unrun" elif test("CANARY") then "other" else "quiet" end;
+      if length != 1 then "none" else (.[0].hookSpecificOutput.additionalContext // "" | if . == "" then "none" else k end) as $a | (.[0].systemMessage // "" | k) as $m | if $a == $m then $a else "\($a)/\($m)" end end' 2>/dev/null
+  }
+
+  # Each verdict on a build of its own: <stub mode>|<verdict recorded>|<first start says>|<second start says>|<node starts>.
+  # The second start's stub would answer `ranged`, a cut, so a second start that asked again cannot print the recorded answer.
+  _miss=""; _n=0
+  while IFS='|' read -r _m _v _s1 _s2 _k; do
+    _n=$((_n + 1)); _w="$(cn_world rule foreign:B user:A)"; _bp="ranged"; [ "$_v" = cut ] && _bp="bare"
+    _a="$(cn_says "$(cn_fire "$_w" startup "$_m")")"; _l="$(cn_rec "$_w")"; _b="$(cn_says "$(cn_fire "$_w" compact "$_bp")")"
+    grep -qE "^9\.9\.1 [0-9]+-[0-9]+ $_v\$" <<<"$_l" || _miss="$_miss {$_m}:record=[$_l]"
+    [ "$_a,$_b,A$(cn_runs "$_w" A),B$(cn_runs "$_w" B)" = "$_s1,$_s2,A$_k,B0" ] || _miss="$_miss {$_m}:$_a,$_b,A$(cn_runs "$_w" A),B$(cn_runs "$_w" B)"
+  done <<'ROWS'
+bare bash|clean|quiet|quiet|2
+ranged bare bash|cut|cut|cut|2
+bash|nocut|nocut|quiet|3
+nothing|unresolved|unresolved|unresolved|3
+bare bash stderr|unresolved|unresolved|unresolved|2
+bare bash exit|unresolved|unresolved|unresolved|2
+ROWS
+  if [ "$_n" = 6 ] && [ -z "$_miss" ]; then ok "canary: clean, cut, nocut and unresolved (nothing cut, stderr alone, a non-zero exit) are each recorded; a second start runs no node and repeats only cut and unresolved; another project's entry listed first is skipped"
+  else bad "canary verdicts ($_n rows):$_miss"; fi
+  # The last world's record is for this build: a changed hook.mjs, and then a malformed record, each run the check again.
+  _miss=""; printf '// build A, changed\n' > "$_w/A/hook.mjs"
+  _s="$(cn_says "$(cn_fire "$_w" resume 'bare bash')")"; [ "$_s $(cn_runs "$_w" A)" = "quiet 4" ] || _miss="$_miss changed-build=$_s,$(cn_runs "$_w" A)-starts"
+  printf 'garbage\n' > "$_w/proj/_bmad-output/.context-mode-canary"
+  _s="$(cn_says "$(cn_fire "$_w" resume 'ranged bare')")"; [ "$_s $(cn_runs "$_w" A)" = "cut 6" ] || _miss="$_miss malformed-record=$_s,$(cn_runs "$_w" A)-starts"
+  if [ -z "$_miss" ]; then ok "canary record: a changed hook.mjs and a malformed record each run the check again"
+  else bad "canary record:$_miss"; fi
+  # The check that cannot run: no node on PATH, then no hook.mjs. It says so, starts nothing and records nothing.
+  _w2="$(cn_world rule user:A)"; mkdir -p "$CN/nonode"
+  for _t in bash cat jq sed tr dirname basename paste cksum mktemp mkdir rm cp find grep head; do ln -s "$(command -v "$_t")" "$CN/nonode/$_t" 2>/dev/null; done
+  _a="$(cn_says "$(printf '{"source":"startup","session_id":"sess-A"}' | PATH="$CN/nonode" CLAUDE_CONFIG_DIR="$_w2/cfg" AI_AGENT=claude-code_2-1-226_agent hook_run "$RF_HOOK" "$_w2/proj" 2>/dev/null)")"
+  rm -f "$_w2/A/hook.mjs"; _b="$(cn_says "$(cn_fire "$_w2" startup 'bare bash')")"
+  if [ "$_a $_b" = "unrun unrun" ] && [ ! -s "$_w2/log" ] && [ -z "$(cn_rec "$_w2")" ]; then ok "canary: with node or hook.mjs missing it says the check could not run and records nothing"
+  else bad "canary not runnable: no node [$_a], no hook.mjs [$_b], record [$(cn_rec "$_w2")], $(wc -l < "$_w2/log") starts"; fi
+  # A plugin that never answers: stopped at the bound, one start only, nothing left behind, and the hook's own text stands.
+  _w8="$(cn_world rule user:A)"; _o="$(cn_fire "$_w8" startup hang 1)"; _s="$(cn_says "$_o")"; _p="$(cat "$_w8/log.pid" 2>/dev/null)"
+  _a=gone; [ -n "$_p" ] || _a=never-started; [ -z "$_p" ] || ! kill -0 "$_p" 2>/dev/null || _a=alive
+  if [ "$_s,$(cn_runs "$_w8" A),$_a" = "unrun,1,gone" ] && [ -z "$(cn_rec "$_w8")" ] && [ -z "$(ls -A "$CN/tmp")" ] \
+     && grep -qF 'did not answer in 1 s' <<<"$_o" && grep -qF 'ai-dlc-rules-floor' <<<"$(ctx_of "$_o")"; then
+    ok "canary: a plugin that never answers is stopped at the bound after one start, says the check could not run, and leaves no record, directory or process"
+  else bad "canary, no answer: [$_s], $(cn_runs "$_w8" A) starts, process $_a, record [$(cn_rec "$_w8")], left [$(ls -A "$CN/tmp")], [$(head -c 300 <<<"$_o")]"; fi
+  # THE ACTIVE BUILD is the first applicable entry in file order, whichever scope it has.
+  _w3="$(cn_world rule user:A project:B)"; _w4="$(cn_world rule project:B user:A)"
+  cn_fire "$_w3" startup 'bare bash' >/dev/null; cn_fire "$_w4" startup 'bare bash' >/dev/null
+  _a="A$(cn_runs "$_w3" A),B$(cn_runs "$_w3" B)"; _b="A$(cn_runs "$_w4" A),B$(cn_runs "$_w4" B)"
+  if [ "$_a $_b" = "A2,B0 A0,B2" ]; then ok "canary: with a user and a project entry the one listed first is asked, in both orders"
+  else bad "canary: user entry first ran [$_a] (want A2,B0), project entry first ran [$_b] (want A0,B2)"; fi
+  # Not asked: no applicable entry, or the plugin turned off for the project. The asked world above is the control.
+  _w5="$(cn_world rule foreign:A)"; _w6="$(cn_world rule user:A)"; printf '{"enabledPlugins":{"context-mode@context-mode":false}}\n' > "$_w6/proj/.claude/settings.json"
+  _a="$(cn_says "$(cn_fire "$_w5" resume ranged)")"; _b="$(cn_says "$(cn_fire "$_w6" resume ranged)")"
+  if [ "$_a $_b" = "quiet quiet" ] && [ ! -s "$_w5/log" ] && [ ! -s "$_w6/log" ]; then ok "canary: a plugin installed only for another project, or turned off here, is not asked"
+  else bad "canary: not installed here [$_a, $(wc -l < "$_w5/log") starts], turned off [$_b, $(wc -l < "$_w6/log") starts]"; fi
+  _w7="$(cn_world norule user:A)"; _s="$(cn_says "$(cn_fire "$_w7" startup ranged)")"
+  if [ "$_s" = cut ]; then ok "canary: with no AI/DLC rule file shipped the alarm still reaches both channels"
+  else bad "canary, no rule file: $_s"; fi
 fi
 
 # =============================================================================

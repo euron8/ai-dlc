@@ -81,8 +81,8 @@ SCHEMA="$(pick "$HERE/../../schemas/pause-routing.json" \
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 broken() { printf '  FAIL  %s\n' "$1"; echo ""; echo "handoff-completion-assertion: FIXTURE BROKEN" >&2; exit 2; }
 
-for _f in ai-dlc-continue.sh ai-dlc-recover.sh ai-dlc-handoff-pending.sh; do
-  [ -f "$HOOKS_DIR/$_f" ] || broken "$_f is not in the resolved hooks directory ($HOOKS_DIR) — this fixture drives all three and cannot report on any of them"
+for _f in ai-dlc-continue.sh ai-dlc-recover.sh ai-dlc-handoff-pending.sh ai-dlc-handoff-entry.sh ai-dlc-recover-gate.sh; do
+  [ -f "$HOOKS_DIR/$_f" ] || broken "$_f is not in the resolved hooks directory ($HOOKS_DIR) — this fixture drives all five and cannot report on any of them"
 done
 # The vocabulary declaration gates Check 0 entirely and is key 3's whole grammar: with it
 # unreachable both callers stand down and every assertion below passes for the wrong reason.
@@ -91,13 +91,15 @@ done
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-continue.sh"
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover.sh"
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-pending.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-entry.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover-gate.sh"
 echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
 
-# IN PROCESS (BL-878). ai-dlc-continue.sh is wrapped (hkcont_main behind the column-0 source guard); ai-dlc-recover.sh is
-# wrapped too (hrec_main), and its `exit` ends only the subshell. Both are asked through the
-# `bash` shim below, which every `bash <hook>` start of this file reaches; any other start (the entry hook, the gate, the
-# seed, a sibling a hook starts itself) is real. A core fixture ships ahead of its subject: a continue hook with neither the
-# `hkcont_main() {` line nor the column-0 source guard predates the wrap and SKIPs (FIXTURE BROKEN in the distribution);
+# IN PROCESS (BL-878). ai-dlc-continue.sh is wrapped (hkcont_main behind the column-0 source guard); ai-dlc-recover.sh
+# (hrec_main), ai-dlc-handoff-entry.sh (hed_main) and ai-dlc-recover-gate.sh (hrcg_main) are wrapped too, and an `exit` ends
+# only the subshell. All four are asked through the `bash` shim below, which every `bash <hook>` start of this file reaches;
+# any other start (the seed, a stub on PATH, a sibling a hook starts itself) is real. A core fixture ships ahead of its subject: a hook with neither its
+# `<entry>() {` line nor the column-0 source guard predates the wrap and SKIPs (FIXTURE BROKEN in the distribution);
 # exactly one half FAILs; an unreadable subject is FIXTURE ERROR.
 hca_halves() { # <file> <entry> -> "<def><guard>"
   local d=0 g=0 x
@@ -123,13 +125,29 @@ case "$_h" in
   *) bad "$HOOKS_DIR/ai-dlc-recover.sh carries one half of the in-process wrap (hrec_main line, column-0 source guard: $_h) -- a respelled subject this fixture cannot drive"
      report_end handoff-completion-assertion ;;
 esac
+_h="$(hca_halves "$HOOKS_DIR/ai-dlc-handoff-entry.sh" hed_main)" || exit 2
+case "$_h" in
+  11) : ;;
+  00) echo "SKIP: subject predates the in-process wrap: $HOOKS_DIR/ai-dlc-handoff-entry.sh"; fx_skip_exit "$HERE" ;;
+  *) bad "$HOOKS_DIR/ai-dlc-handoff-entry.sh carries one half of the in-process wrap (hed_main line, column-0 source guard: $_h) -- a respelled subject this fixture cannot drive"
+     report_end handoff-completion-assertion ;;
+esac
+_h="$(hca_halves "$HOOKS_DIR/ai-dlc-recover-gate.sh" hrcg_main)" || exit 2
+case "$_h" in
+  11) : ;;
+  00) echo "SKIP: subject predates the in-process wrap: $HOOKS_DIR/ai-dlc-recover-gate.sh"; fx_skip_exit "$HERE" ;;
+  *) bad "$HOOKS_DIR/ai-dlc-recover-gate.sh carries one half of the in-process wrap (hrcg_main line, column-0 source guard: $_h) -- a respelled subject this fixture cannot drive"
+     report_end handoff-completion-assertion ;;
+esac
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
-export FX_CONT="$HOOKS_DIR/ai-dlc-continue.sh" FX_REC="$HOOKS_DIR/ai-dlc-recover.sh" # exported: the shim's subshell keeps exported variables and drops the rest
-bash() { # `bash <continue|recover>` runs the hook in a fresh-options subshell, one fx_inproc pass per call; any other start is real
+export FX_CONT="$HOOKS_DIR/ai-dlc-continue.sh" FX_REC="$HOOKS_DIR/ai-dlc-recover.sh" FX_ENT="$HOOKS_DIR/ai-dlc-handoff-entry.sh" FX_GATE="$HOOKS_DIR/ai-dlc-recover-gate.sh" # exported: the shim's subshell keeps exported variables and drops the rest
+bash() { # `bash <continue|recover|entry|gate>` runs the hook in a fresh-options subshell, one fx_inproc pass per call; any other start is real
   local _p="${1:-}" _e=""
   case "$_p" in
     "$FX_CONT") _e=hkcont_main ;;
     "$FX_REC") _e=hrec_main ;;
+    "$FX_ENT") _e=hed_main ;;
+    "$FX_GATE") _e=hrcg_main ;;
   esac
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
@@ -151,6 +169,8 @@ bash() { # `bash <continue|recover>` runs the hook in a fresh-options subshell, 
     case "$_e" in
       hkcont_main) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hkcont_main "$@" ;;
       hrec_main) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hrec_main "$@" ;;
+      hed_main) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hed_main "$@" ;;
+      hrcg_main) fx_inproc "$_p"; unset -f fx_inproc; . "$_p" && hrcg_main "$@" ;;
     esac
   )
 }
@@ -224,6 +244,21 @@ drive() { # drive <projdir> <session> <transcript> [hooksdir] -> raw stdout
   jq -nc --arg t "$t" --arg s "$sess" '{transcript_path:$t,session_id:$s}' \
   | PATH="${HCA_PATH:-$PATH}" CLAUDE_PROJECT_DIR="$proj" AI_DLC_PAUSE_ROUTING_SCHEMA="$SCHEMA" bash "$hd/ai-dlc-continue.sh" 2>/dev/null
 }
+# hook_in: the start edrive, tdrive and gdrive share. With no cell named it is the bare `bash <hook>`. A caller that sets
+# CAP_ENT or CAP_GATE to a cell id (unexported, in a subshell, around ONE drive of that hook) keeps the drive as that cell's
+# in-process side: the payload, the environment, the state directory before and after, stdout, stderr and exit. The cells at
+# the end of the file (eqv_cap) run the program from that saved state and compare.
+EQ="$ROOT/.eqv"; mkdir -p "$EQ"
+unset CAP_ENT CAP_GATE
+hook_in() { # hook_in <cell-id|""> <state-dir> <hook>   (payload on stdin)
+  if [ -z "$1" ]; then bash "$3"; return; fi
+  local b="$EQ/$1" x
+  cat > "$b.in"; export -p > "$b.env"; cp -Rp "$2" "$b.pre"
+  bash "$3" < "$b.in" > "$b.ip.out" 2> "$b.ip.err"; x=$?
+  echo "$x" > "$b.ip.rc"; cp -Rp "$2" "$b.post"
+  cat "$b.ip.out"; cat "$b.ip.err" >&2
+  return "$x"
+}
 # ai-dlc-handoff-entry.sh: a PostToolUse payload in, a marker file on disk out. It is the
 # PRODUCER of key 1, so every key-1 seed in this fixture is made by driving it -- never by
 # touching `.handoff-in-progress` here. A seed a fixture writes itself proves the reader
@@ -232,7 +267,7 @@ edrive() { # edrive <projdir> <tool> <file-path> [hooksdir] -> hook exit code
   local proj="$1" tool="$2" fp="$3" hd="${4:-$HOOKS_DIR}"
   jq -nc --arg t "$tool" --arg p "$fp" --arg id "${GD_ID:-}" \
     '{tool_name:$t,tool_input:{file_path:$p}} + (if $id != "" then {tool_use_id:$id} else {} end)' \
-  | CLAUDE_PROJECT_DIR="$proj" bash "$hd/ai-dlc-handoff-entry.sh" >/dev/null 2>&1
+  | CLAUDE_PROJECT_DIR="$proj" hook_in "${CAP_ENT:-}" "$proj/_bmad-output" "$hd/ai-dlc-handoff-entry.sh" >/dev/null 2>&1
   printf '%s' "$?"
 }
 mkmarker() { # mkmarker <projdir> [hooksdir] -> produce key 1 the way the machinery does
@@ -1523,6 +1558,7 @@ _fc0=""
 ok "(fc0) premise: the no-jq PATH has no jq and has git and sed; the absent transcript names nothing"
 fc_drive() { # fc_drive <transcript> [PATH] [hooksdir] -> raw stdout; P_UNPUSHED, pause flag up, driver signal on disk
   reset_state "$P_UNPUSHED"; touch "$P_UNPUSHED/_bmad-output/pipeline-paused.flag"
+  [ -z "${FC_STAMP:-}" ] || printf 'completed_at: %s\nsession: %s\n' "$FC_STAMP" "$SESS_A" > "$P_UNPUSHED/_bmad-output/.handoff-complete"
   jq -nc --arg t "$1" --arg s "$SESS_A" '{transcript_path:$t,session_id:$s}' \
   | PATH="${2:-$PATH}" CLAUDE_PROJECT_DIR="$P_UNPUSHED" AI_DLC_PAUSE_ROUTING_SCHEMA="$SCHEMA" \
     bash "${3:-$HOOKS_DIR}/ai-dlc-continue.sh" 2>/dev/null
@@ -1633,6 +1669,54 @@ _fc7ap="$(grep -c -- '-- ALLOWED_BY_PAUSE$' "$(fc_log)" 2>/dev/null)" || _fc7ap=
 { [ "$_fc7" = bbbaa ] && [ "$_fc7bo" = 1 ] && [ "$_fc7ap" = 2 ]; } \
   && ok "(fc7) no jq, a stale driver signal, five Stops of one session spaced past the 30 s window -> bbbaa, one BACKOFF row, and ALLOWED_BY_PAUSE on both releases (bounded by session, and the release falls through to Check 1)" \
   || bad "(fc7) the fail-closed guard read $_fc7 with $_fc7bo BACKOFF and $_fc7ap ALLOWED_BY_PAUSE row(s), not bbbaa / 1 / 2 — the bound does not hold per session, or the release skips Check 1"
+
+# (fc8)-(fc10) WHICH RECORDS CARRY THE OPERATOR'S LAST MESSAGE, in fc6's world, where nothing on disk arms the
+#       guard. Record shapes are the harness's: an api-request-blob is a copy (type, sessionId, hash, message); a
+#       message typed mid-turn is an attachment of type queued_command whose origin kind is "human".
+FC_Q='{"type":"user","message":{"role":"user","content":"did the full handoff steps run"}}'
+fc_queued() { # fc_queued <origin json> <commandMode> <prompt> -> one queued_command record
+  jq -nc --argjson o "$1" --arg m "$2" --arg p "$3" '{isSidechain:false,attachment:{type:"queued_command",prompt:$p,commandMode:$m,origin:$o},type:"attachment"}'
+}
+{ printf '%s\n' "$FC_U" '{"type":"api-request-blob","sessionId":"fx","hash":"h1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fc","content":"loaded"},{"type":"text","text":"Tool loaded."}]}}' "$FC_A"; } > "$ROOT/fc-blob.jsonl"
+{ printf '%s\n' "$FC_Q"; fc_queued '{"kind":"human"}' prompt handoff; printf '%s\n' "$FC_A"; } > "$ROOT/fc-queued.jsonl"
+{ printf '%s\n' "$FC_Q"; fc_queued '{"kind":"task-notification","producer":"session-task"}' task-notification "<task-notification>
+<task-id>afc</task-id>
+<status>completed</status>
+<result>Next: hand off the sprint.</result>
+</task-notification>"; printf '%s\n' "$FC_A"; } > "$ROOT/fc-notif.jsonl"
+for _fc in "fc8|blob|a typed request followed by an api-request-blob user copy" "fc9|queued|a request typed mid-turn (a human queued_command) after an ordinary message"; do
+  _id="${_fc%%|*}"; _r="${_fc#*|}"; _t="${_r%%|*}"; _l="${_r#*|}"
+  o="$(fc_drive "$ROOT/fc-$_t.jsonl")"
+  if has "$(reason "$o")" "$PUSH_MARK" && ! has "$o" "$FC_MARK"; then
+    ok "($_id) $_l -> the request is read: BLOCK on the step-3 PUSH text"
+  else
+    bad "($_id) $_l was not answered with the PUSH text ($(fc_isblock "$o" && echo "a different block" || echo "ALLOWED")) — the guard did not see the operator's last message"
+  fi
+done
+o="$(fc_drive "$ROOT/fc-notif.jsonl")"
+if ! fc_isblock "$o" && grep -qF -- "-- ALLOWED_BY_PAUSE" "$(fc_log)"; then
+  ok "(fc10) twin of fc9: a queued task-notification whose text matches the request pattern -> ALLOWED_BY_PAUSE (it is not the operator speaking)"
+else
+  bad "(fc10) a queued task-notification armed the handoff guard — a machine record was read as the operator's request"
+fi
+# (fc11)/(fc12) THE COMPLETION STAMP DISCHARGES THE TRANSCRIPT'S REQUEST TOO. fc12's request falls in the stamp's own
+#       second, with milliseconds, so it holds the tie and the whole-second comparison as well as the later request.
+fc_req() { printf '%s\n' "{\"type\":\"user\",\"timestamp\":\"$1\",\"message\":{\"role\":\"user\",\"content\":\"handoff\"}}"; }
+FC_B='{"type":"api-request-blob","sessionId":"fx","hash":"h2","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>\nresident rules\n</system-reminder>"}]}}'
+{ fc_req 2026-12-01T10:00:00.500Z; printf '%s\n' "$FC_B" "$FC_A"; } > "$ROOT/fc-done.jsonl"
+{ fc_req 2026-12-01T10:00:00.500Z; fc_req 2026-12-01T10:05:00.250Z; printf '%s\n' "$FC_B" "$FC_A"; } > "$ROOT/fc-again.jsonl"
+o="$(FC_STAMP=2026-12-01T10:05:00Z fc_drive "$ROOT/fc-done.jsonl")"
+if ! fc_isblock "$o" && grep -qF -- "-- ALLOWED_BY_PAUSE" "$(fc_log)"; then
+  ok "(fc11) a request older than this session's completion stamp, then a plain reply -> ALLOWED_BY_PAUSE (the finished handoff is not asked for twice)"
+else
+  bad "(fc11) a request older than this session's completion stamp was BLOCKED — a finished handoff is demanded again"
+fi
+o="$(FC_STAMP=2026-12-01T10:05:00Z fc_drive "$ROOT/fc-again.jsonl")"
+if has "$(reason "$o")" "$PUSH_MARK"; then
+  ok "(fc12) twin: a new request 250 ms into the stamp's second -> BLOCK on the step-3 PUSH text"
+else
+  bad "(fc12) a request made after the completion stamp was ALLOWED — the stamp discharged a request it does not cover"
+fi
 reset_state "$P_UNPUSHED"
 
 # =============================================================================
@@ -2219,7 +2303,7 @@ gdrive() { # gdrive <projdir> <tool> <file-path> [hooksdir] -> raw decision JSON
   # whole of a small file) unless GD_UNBOUNDED=1; GD_ID gives the call a tool_use_id.
   jq -nc --arg t "$tool" --arg p "$fp" --arg id "${GD_ID:-}" --arg ub "${GD_UNBOUNDED:-0}" \
     '{tool_name:$t,tool_input:({file_path:$p} + (if $t == "Read" and $ub != "1" then {offset:1,limit:2000} else {} end))} + (if $id != "" then {tool_use_id:$id} else {} end)' \
-  | CLAUDE_PROJECT_DIR="$proj" bash "$hd/ai-dlc-recover-gate.sh" 2>/dev/null
+  | CLAUDE_PROJECT_DIR="$proj" hook_in "${CAP_GATE:-}" "$proj/_bmad-output" "$hd/ai-dlc-recover-gate.sh" 2>/dev/null
 }
 gdenied() { printf '%s' "$1" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null 2>&1; }
 # `reset_state` PREDATES BOTH OF THESE FILES AND DOES NOT CLEAR THEM, and that leak is not
@@ -2234,6 +2318,9 @@ gdenied() { printf '%s' "$1" | jq -e '.hookSpecificOutput.permissionDecision=="d
 # would change what every one of them is seeded with, and the two files are this section's.
 rclean() { rm -f "$1/_bmad-output/.recover-gate-progress" "$1/_bmad-output/.recover-satisfied" \
                  "$1/_bmad-output/.recover-fired" 2>/dev/null || true; }
+# A world whose drive hook_in keeps starts from an EMPTY state directory: a stray file an earlier in-process drive of the same
+# hook left there would be in the kept state, so the program would start with it too and the cell could not see it.
+fresh_state() { rm -rf "$1/_bmad-output"; reset_state "$1"; }
 seq_read() { # seq_read <projdir> <read-path> [hooksdir] -> marker|no-marker
   local proj="$1" fp="$2" hd="${3:-$HOOKS_DIR}"
   rm -f "$proj/_bmad-output/.handoff-in-progress"
@@ -2284,11 +2371,11 @@ else
   # never created, the recovery then mandates the INTERRUPTED step instead of handoff.md, and
   # the sequence below arms — reported as (e6) failing, which is a true statement about a
   # world the fixture built wrong rather than about the hook. Measured exactly that way.
-  reset_state "$P_REC"; rclean "$P_REC"
+  fresh_state "$P_REC"
   cp "$SNAP_PLAIN" "$P_REC/_bmad-output/pipeline-snapshot.md"
   touch "$P_REC/_bmad-output/pipeline-paused.flag"
   mkmarker "$P_REC"; arm_to_step "$P_REC" "$SESS_A"
-  if [ "$(seq_read "$P_REC" "$P_REC/$STEP_HANDOFF")" = no-marker ]; then
+  if [ "$(CAP_GATE=cli-gate-done; CAP_ENT=cli-ent-forced; seq_read "$P_REC" "$P_REC/$STEP_HANDOFF")" = no-marker ]; then
     ok "(e6) driven in SHIPPED ORDER (gate -> Read -> entry), a recovery-mandated Read does NOT write the entry marker"
     B_e6=1
   else
@@ -2300,10 +2387,10 @@ fi
 # No recovery at all: a lead opening the procedure of their own accord, where the marker is
 # REQUIRED. A fix keyed on anything other than the satisfying call agrees with the correct one
 # on (e6) and diverges only here.
-reset_state "$P_REC"; rclean "$P_REC"
+fresh_state "$P_REC"
 cp "$SNAP_PLAIN" "$P_REC/_bmad-output/pipeline-snapshot.md"
 touch "$P_REC/_bmad-output/pipeline-paused.flag"
-if [ "$(seq_read "$P_REC" "$P_REC/$STEP_HANDOFF")" = marker ]; then
+if [ "$(CAP_GATE=cli-gate-quiet; seq_read "$P_REC" "$P_REC/$STEP_HANDOFF")" = marker ]; then
   ok "(e7) with NO recovery in flight the same sequence DOES write the marker — a genuine initiation still arms"
 else
   bad "(e7) a genuine handoff initiation no longer writes the marker. The suppression has swallowed the mandate rather than one distinguishable state, and the routing this hook exists to provide is gone: a compaction now sends the successor to the interrupted step instead of to the procedure"
@@ -2340,7 +2427,7 @@ fi
 # the recovery mandated. The gate keeps that one Read denied; a gate that let it through fails here.
 e8g_run() { # e8g_run <projdir> [hooksdir] -> pre:<why> | <deny|allow> <marker|no-marker>
   local proj="$1" hd="${2:-$HOOKS_DIR}" st dec g=deny
-  reset_state "$proj"; rclean "$proj"
+  fresh_state "$proj"
   cp "$SNAP_PLAIN" "$proj/_bmad-output/pipeline-snapshot.md"
   touch "$proj/_bmad-output/pipeline-paused.flag"
   mkmarker "$proj" "$hd"
@@ -2353,7 +2440,7 @@ e8g_run() { # e8g_run <projdir> [hooksdir] -> pre:<why> | <deny|allow> <marker|n
   if ! gdenied "$dec"; then g=allow; edrive "$proj" Read "$proj/$st" "$hd" >/dev/null; fi
   if marker_at "$proj"; then printf '%s marker' "$g"; else printf '%s no-marker' "$g"; fi
 }
-_E8G="$(e8g_run "$P_REC")"
+_E8G="$(CAP_GATE=cli-gate-first; e8g_run "$P_REC")"
 case "$_E8G" in
   pre:*) bad "(e8g-pre) not a first-call recovery toward handoff.md (${_E8G#pre:}), so (e8g) would measure nothing" ;;
   *' no-marker') ok "(e8g) driven gate-then-entry only when the gate allows, a first-call handoff.md Read during a recovery does not arm key 1 (gate: ${_E8G% *})"; B_e8g=1 ;;
@@ -2365,7 +2452,7 @@ case "$_E8G" in
   'deny '*) ok "(e8g) the bounded handoff.md Read at stage snapshot is DENIED by the gate" ;;
   *) bad "(e8g) the bounded handoff.md Read at stage snapshot was not denied (${_E8G})" ;;
 esac
-_E8GU="$(GD_UNBOUNDED=1 e8g_run "$P_REC")"
+_E8GU="$(CAP_GATE=cli-gate-unbounded; GD_UNBOUNDED=1 e8g_run "$P_REC")"
 case "$_E8GU" in
   'deny no-marker') ok "(e8g) the UNBOUNDED handoff.md Read at stage snapshot is also DENIED and arms nothing" ;;
   *) bad "(e8g) the unbounded handoff.md Read at stage snapshot answered '${_E8GU}', expected 'deny no-marker'" ;;
@@ -2389,7 +2476,7 @@ fi
 # voluntary re-open moments after the mandated one would be read as the mandated one and
 # silently fail to arm. The consumer deletes it as it reads it; this asserts that directly by
 # running the sequence TWICE against a single breadcrumb.
-reset_state "$P_REC"; rclean "$P_REC"
+fresh_state "$P_REC"
 cp "$SNAP_PLAIN" "$P_REC/_bmad-output/pipeline-snapshot.md"
 touch "$P_REC/_bmad-output/pipeline-paused.flag"
 mkmarker "$P_REC"; arm_to_step "$P_REC" "$SESS_A"
@@ -2398,7 +2485,7 @@ mkmarker "$P_REC"; arm_to_step "$P_REC" "$SESS_A"
 # is driven in two halves so the breadcrumb is observed on disk between the hooks.
 _E10_DIR="$P_REC/_bmad-output"
 rm -f "$_E10_DIR/.handoff-in-progress"
-GD_ID=toolu_e10a gdrive "$P_REC" Read "$P_REC/$STEP_HANDOFF" >/dev/null
+( CAP_GATE=cli-gate-doneid; GD_ID=toolu_e10a gdrive "$P_REC" Read "$P_REC/$STEP_HANDOFF" >/dev/null )
 _E10_CRUMB=absent; [ -e "$_E10_DIR/.recover-satisfied.toolu_e10a" ] && _E10_CRUMB=present
 GD_ID=toolu_e10a edrive "$P_REC" Read "$P_REC/$STEP_HANDOFF" >/dev/null
 _E10_LEFT=absent; [ -e "$_E10_DIR/.recover-satisfied.toolu_e10a" ] && _E10_LEFT=present
@@ -2412,11 +2499,11 @@ else
 fi
 
 # --- (e11) CONTROL FOR (e6): the SAME state, a DIFFERENT file read ------------------------
-reset_state "$P_REC"; rclean "$P_REC"
+fresh_state "$P_REC"
 cp "$SNAP_PLAIN" "$P_REC/_bmad-output/pipeline-snapshot.md"
 touch "$P_REC/_bmad-output/pipeline-paused.flag"
-mkmarker "$P_REC"; arm_to_step "$P_REC" "$SESS_A"
-if [ "$(seq_read "$P_REC" "$P_REC/$STEP_IMPL")" = no-marker ]; then
+mkmarker "$P_REC"; ( CAP_GATE=cli-gate-snap; arm_to_step "$P_REC" "$SESS_A" )
+if [ "$(CAP_GATE=cli-gate-second; seq_read "$P_REC" "$P_REC/$STEP_IMPL")" = no-marker ]; then
   ok "(e11) control: in (e6)'s exact state, a Read of a DIFFERENT step file is also unmarked"
 else
   bad "(e11) reading an ordinary step file in the suppressed state wrote the marker — the path match and the suppression are interacting, and (e6)'s silence cannot be attributed to either"
@@ -2487,14 +2574,13 @@ tdrive() { # tdrive <projdir> <agent_id|-> <agent_type|-> <path> [hooksdir] -> h
     '{tool_name:"Read",tool_input:{file_path:$p}}
      + (if $i == "-" then {} else {agent_id:$i} end)
      + (if $y == "-" then {} else {agent_type:$y} end)' \
-  | CLAUDE_PROJECT_DIR="$proj" bash "$hd/ai-dlc-handoff-entry.sh" >/dev/null 2>&1
+  | CLAUDE_PROJECT_DIR="$proj" hook_in "${CAP_ENT:-}" "$proj/_bmad-output" "$hd/ai-dlc-handoff-entry.sh" >/dev/null 2>&1
   printf '%s' "$?"
 }
 # tcase <projdir> <agent_id|-> <agent_type|-> <hooksdir> <breadcrumb: yes|no> -> "<marker|no-marker> <crumb|no-crumb> <rc>"
 tcase() {
   local proj="$1" sd="$1/_bmad-output" rc
-  mkdir -p "$sd"
-  rm -f "$sd/.handoff-in-progress" "$sd/.recover-satisfied"
+  rm -rf "$1/_bmad-output"; mkdir -p "$sd"   # empty, as fresh_state: two of these drives are kept by hook_in
   [ "$5" = yes ] && printf 'step_file=steps/handoff.md\n' > "$sd/.recover-satisfied"
   rc="$(tdrive "$proj" "$2" "$3" "$proj/$STEP_HANDOFF" "$4")"
   local m=no-marker c=no-crumb
@@ -2504,9 +2590,9 @@ tcase() {
   printf '%s %s %s' "$m" "$c" "$rc"
 }
 _a1="$(tcase "$P_ENTRY" agent-0123456789abcdef general-purpose "$HOOKS_DIR" no)"
-_a2="$(tcase "$P_ENTRY" - - "$HOOKS_DIR" no)"
+_a2="$(CAP_ENT=cli-ent-marker; tcase "$P_ENTRY" - - "$HOOKS_DIR" no)"
 _a2b="$(tcase "$P_ENTRY" - general-purpose "$HOOKS_DIR" no)"
-_a3="$(tcase "$P_ENTRY" agent-0123456789abcdef general-purpose "$HOOKS_DIR" yes)"
+_a3="$(CAP_ENT=cli-ent-quiet; tcase "$P_ENTRY" agent-0123456789abcdef general-purpose "$HOOKS_DIR" yes)"
 if [ "$_a1" = "no-marker no-crumb 0" ]; then
   ok "(A1) a TEAMMATE's Read (agent_id set) of steps/handoff.md -> no marker"; B_A1=1
 else
@@ -2550,10 +2636,10 @@ fi
 
 # =============================================================================
 # EQUIVALENCE: the in-process answer is the command line's, byte for byte (stdout, stderr, exit), on a refusing and a
-# passing input of each hook. One real start per cell, tagged FXCELL=<id> (cells.decl). ai-dlc-continue.sh is a `cli`
-# subject and so is ai-dlc-recover.sh (hrec_main).
+# passing input of each hook. One real start per cell, tagged FXCELL=<id> (cells.decl). ai-dlc-continue.sh, ai-dlc-recover.sh,
+# ai-dlc-handoff-entry.sh and ai-dlc-recover-gate.sh are `cli` subjects; the last two also answer in files, so their cells
+# (eqv_cap) compare those too, and take a drive an arm above already made as the in-process side.
 # =============================================================================
-EQ="$ROOT/.eqv"; mkdir -p "$EQ"
 eqv() { # eqv <cell-id> <hook> <projdir> <payload-file> <want-pattern> <want-label>
   local id="$1" hook="$2" proj="$3" pl="$4" want="$5" lbl="$6" k
   for k in ip cl; do
@@ -2564,8 +2650,8 @@ eqv() { # eqv <cell-id> <hook> <projdir> <payload-file> <want-pattern> <want-lab
     else
       ( CLAUDE_PROJECT_DIR="$proj" AI_DLC_PAUSE_ROUTING_SCHEMA="$SCHEMA" FXCELL="$id" command bash "$hook" < "$pl" > "$EQ/$id.$k.out" 2> "$EQ/$id.$k.err"; echo "$?" > "$EQ/$id.$k.rc" )
     fi
-    # each emission opens with a provenance marker carrying a per-emission nonce; only the nonce is normalised
-    sed 's/nonce=[0-9a-f]*/nonce=N/' "$EQ/$id.$k.out" > "$EQ/$id.$k.outn"
+    # each emission opens with a provenance marker carrying a nonce, which a SessionStart mints anew; only a nonce that is there is normalised
+    sed 's/nonce=[0-9a-f][0-9a-f]*/nonce=N/' "$EQ/$id.$k.out" > "$EQ/$id.$k.outn"
   done
   if [ "$want" = QUIET ]; then
     [ ! -s "$EQ/$id.ip.out" ] || { bad "(eqv $id) $lbl: the in-process run was expected to emit nothing"; return; }
@@ -2586,6 +2672,80 @@ eqv cli-cont-block "$FX_CONT" "$P_UNPUSHED" "$EQ/stop-block.json" '"decision"' "
 eqv cli-cont-allow "$FX_CONT" "$P_NOGIT" "$EQ/stop-allow.json" QUIET "continue, passing input (not a git repo)"
 eqv cli-rec-ctx "$FX_REC" "$P_REC" "$EQ/rec-compact.json" 'additionalContext' "recover, a compact SessionStart over a snapshot"
 eqv cli-rec-quiet "$FX_REC" "$P_REC" "$EQ/rec-startup.json" QUIET "recover, a non-compact SessionStart"
+
+# THE TWO HOOKS THAT ANSWER IN FILES. For the entry inputs driven here (no gate open, no read-intent record) the entry hook prints
+# nothing and exits 0, so its answer is what it leaves in the state directory: the marker it creates and the breadcrumb it
+# consumes. The gate's answer is its decision and that directory. The in-process side of each cell is a drive an arm above made and
+# hook_in kept; the program starts from that drive's own state (restored with its mtimes, which the gate's credits are keyed on,
+# at the same path), payload and environment. Every name and byte left there is compared. One value varies between runs and is
+# normalised: the <pid>.<random> tail of a credit record's NAME, both parts required (its role, content and the number of records
+# are compared as they are). A cell whose drive was never kept fails by name.
+st_list() { # st_list <dir> -> each entry's name, a file's content bracketed after it, a directory's entries after it
+  local n
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    if [ -f "$1/$n" ]; then printf 'file %s <' "$n"; cat "$1/$n"; printf '>\n'
+    else printf 'dir %s\n' "$n"; st_list "$1/$n"; fi
+  done <<<"$(ls -A "$1")"
+}
+ent_outcome() { # ent_outcome <id.side> <state-dir> -> "<marker|no-marker> <crumb|no-crumb>"
+  local m=no-marker c=no-crumb
+  [ -f "$2/.handoff-in-progress" ] && m=marker
+  [ -f "$2/.recover-satisfied" ] && c=crumb
+  printf '%s %s' "$m" "$c"
+}
+gate_outcome() { # gate_outcome <id.side> <state-dir> -> "<decision> <fired|cleared> credits=<n> crumb=<none|shared|id>"
+  local d f=cleared n=0 c=none x
+  d="$(jq -r '.hookSpecificOutput | .permissionDecision + ":" + (.permissionDecisionReason | if test("your FIRST tool call") then "first" elif test("your SECOND tool call") then "second" elif test("an unbounded Read of") then "unbounded" else "?" end)' "$EQ/$1.out" 2>/dev/null)"
+  [ -s "$EQ/$1.out" ] || d=silent
+  [ -f "$2/.recover-fired" ] && f=fired
+  for x in "$2"/.recover-credit.*; do [ -f "$x" ] && n=$((n + 1)); done
+  [ -f "$2/.recover-satisfied" ] && c=shared
+  [ -f "$2/.recover-satisfied.toolu_e10a" ] && c=id
+  printf '%s %s credits=%s crumb=%s' "$d" "$f" "$n" "$c"
+}
+: > "$EQ/ent.outcomes"; : > "$EQ/gate.outcomes"
+eqv_cap() { # eqv_cap <cell-id> <ent|gate> <projdir> <want: an outcome line> <label>
+  local id="$1" h="$2" proj="$3" want="$4" lbl="$5" b="$EQ/$1" sd="$3/_bmad-output" hook="$FX_ENT" k d got x
+  [ "$h" = ent ] || hook="$FX_GATE"
+  { [ -s "$b.in" ] && [ -s "$b.env" ] && [ -d "$b.pre" ] && [ -d "$b.post" ] && [ -s "$b.ip.rc" ]; } \
+    || { bad "(eqv $id) $lbl: no in-process drive was kept for this cell, so there is nothing to compare the program with"; return; }
+  rm -rf "$proj/_bmad-output"; cp -Rp "$b.pre" "$sd"
+  ( eval "$(cat "$b.env")"; FXCELL="$id" command bash "$hook" < "$b.in" > "$b.cl.out" 2> "$b.cl.err"; echo "$?" > "$b.cl.rc" )
+  for k in ip cl; do
+    d="$sd"; [ "$k" = cl ] || d="$b.post"
+    st_list "$d" | sed 's/^file \(\.recover-credit\.[a-z]*\)\.[0-9][0-9]*\.[0-9][0-9]* </file \1.P.R </' > "$b.$k.st"
+    got="$("${h}_outcome" "$id.$k" "$d")"
+    [ "$got" = "$want" ] || { bad "(eqv $id) $lbl: the $k run gave '$got', expected '$want'"; return; }
+  done
+  printf '%s\n' "$got" >> "$EQ/$h.outcomes"
+  for x in out err rc st; do
+    cmp -s "$b.ip.$x" "$b.cl.$x" || { bad "(eqv $id) $lbl: the in-process $x differs from the CLI's"; return; }
+  done
+  ok "(eqv $id) $lbl: the in-process answer is the command line's (stdout, stderr, exit $(cat "$b.cl.rc"), state files: $want)"
+}
+eqv_cap cli-ent-marker ent "$P_ENTRY" "marker no-crumb" "entry, the lead's Read of handoff.md (A2)"
+eqv_cap cli-ent-forced ent "$P_REC" "no-marker no-crumb" "entry, the same Read when the breadcrumb says recovery compelled it (e6)"
+eqv_cap cli-ent-quiet ent "$P_ENTRY" "no-marker crumb" "entry, a teammate's Read over a breadcrumb (A3)"
+_eo="$(sort -u "$EQ/ent.outcomes" | grep -c .)" || _eo=0
+if [ "$_eo" = 3 ]; then
+  ok "(eqv entry-differ) the entry hook's three cells reached three different outcomes"
+else
+  bad "(eqv entry-differ) the entry hook's three cells reached $_eo distinct outcomes, not 3 -- two cells compare one outcome, or one was never reached"
+fi
+eqv_cap cli-gate-quiet gate "$P_REC" "silent cleared credits=0 crumb=none" "gate, a Read with no recovery in flight (e7)"
+eqv_cap cli-gate-first gate "$P_REC" "deny:first fired credits=0 crumb=none" "gate, handoff.md before the snapshot (e8g)"
+eqv_cap cli-gate-unbounded gate "$P_REC" "deny:unbounded fired credits=0 crumb=none" "gate, an unbounded Read of handoff.md (e8g)"
+eqv_cap cli-gate-snap gate "$P_REC" "silent fired credits=1 crumb=none" "gate, the snapshot Read, credited (e11's arm_to_step)"
+eqv_cap cli-gate-second gate "$P_REC" "deny:second fired credits=1 crumb=none" "gate, another step file while handoff.md is owed (e11)"
+eqv_cap cli-gate-done gate "$P_REC" "silent cleared credits=0 crumb=shared" "gate, the satisfying Read without a tool_use_id (e6)"
+eqv_cap cli-gate-doneid gate "$P_REC" "silent cleared credits=0 crumb=id" "gate, the satisfying Read with a tool_use_id (e10)"
+_go="$(sort -u "$EQ/gate.outcomes" | grep -c .)" || _go=0
+if [ "$_go" = 7 ]; then
+  ok "(eqv gate-differ) the gate's seven cells reached seven different outcomes"
+else
+  bad "(eqv gate-differ) the gate's seven cells reached $_go distinct outcomes, not 7 -- two cells compare one outcome, or one was never reached"
+fi
 
 rm -rf "$ROOT"
 echo ""

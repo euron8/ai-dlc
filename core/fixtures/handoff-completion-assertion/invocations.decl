@@ -1,10 +1,16 @@
 # Measured by an armed counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), repeated; the counts are the
-# bash starts of one real run: run.sh itself, seed.sh and the git/jq children are in the `*` total, and the two hooks the
+# bash starts of one real run: run.sh itself, seed.sh and the git/jq children are in the `*` total, and the hooks the
 # mutant battery and the live pass drive are counted by path (a mutant copy ending in the same suffix counts too).
-97 *
+45 *
 2 core/hooks/ai-dlc-continue.sh
+3 core/hooks/ai-dlc-handoff-entry.sh
 0 core/hooks/ai-dlc-handoff-pending.sh
+7 core/hooks/ai-dlc-recover-gate.sh
 2 core/hooks/ai-dlc-recover.sh
-126 inproc:core/hooks/ai-dlc-continue.sh
+131 inproc:core/hooks/ai-dlc-continue.sh
 37 inproc:core/hooks/ai-dlc-recover.sh
+45 inproc:core/hooks/ai-dlc-handoff-entry.sh
+17 inproc:core/hooks/ai-dlc-recover-gate.sh
 # BL-1301 (BLOCKED): the blocked-shape arms bk1-bk6 add guard drives: `*` 93 -> 97, inproc:ai-dlc-continue.sh 120 -> 126, from the pregate J3 lines on the rebased unit tree.
+# BL-878: the entry hook's 45 drives and the gate's 17 moved in process, with 3 and 7 cli cells: `*` 97 -> 45 (97 - 45 + 3 - 17 + 7),
+# inproc:ai-dlc-handoff-entry.sh 45 and inproc:ai-dlc-recover-gate.sh 17, the drives alone.

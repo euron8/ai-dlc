@@ -44,6 +44,11 @@ source; do not infer either value from anywhere else.
    produce the ledger row the join requires. Write your part through Write too, so the
    derivation-capture hook checks its fences as you write them.
 
+   An entry for which you changed nothing, because the fix was already in place or a check found
+   nothing owed, carries `edit: n/a (<reason>)`, never a path with "no change" beside it. An `edit:`
+   line names only files you edited for that entry; name any other file in another field. An
+   `escalated` entry keeps its own `edit:` form, given below.
+
    **As a section shard** of one document, your brief names a section file
    `s<N>/shards/<artifact>-repair-p<M>/sections/<ordinal>.md` and its first-line offset. Edit
    ONLY that section file, never the document itself: the assembler refuses a document that
