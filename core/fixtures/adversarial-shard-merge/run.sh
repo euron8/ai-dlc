@@ -414,6 +414,8 @@ p_xdoc "$MERGE" && ok "X2: --document, K=8: the same five cells (the lone cross 
   || bad "X2: --document cross groups (rc=$RC): $(cat "$MO")"
 p_xelicit "$MERGE" && ok "X3: --subject --elicitation over the 6-part subject: cross-1..6 merges, cross.md alone MERGES (under '## Shard: cross-part'), a partial set REFUSED, the non-owner duplicate REFUSED, the owner alone counted once" \
   || bad "X3: elicitation cross groups (rc=$RC): $(cat "$MO")"
+p_xelicit_dir "$MERGE" && ok "XD3: an elicitation shard's writer also wrote requirements-p1/1.md -> REFUSED, the text ending at 'never shards for two merges' with no next-pass remedy (one fixed dir, no pass number)" \
+  || bad "XD3: (rc=$RC) $(cat "$MO")"
 p_xmix "$MERGE" && ok "X4: cross.md beside cross-1..3.md -> REFUSED as a mix, nothing written" || bad "X4: (rc=$RC) $(cat "$MO")"
 p_xunknown "$MERGE" && ok "X5: cross-7.md at K=3 -> REFUSED, the table does not print group 7, nothing written" || bad "X5: (rc=$RC) $(cat "$MO")"
 p_xcomplete "$MERGE" && ok "X6: one shard ending in seat-complete: makes an unmarked shard an unfinished REFUSAL; every shard marked with its findings=<n> merges with the markers dropped; findings=3 over 2 findings REFUSED as truncated" \
@@ -501,6 +503,8 @@ p_rerun_role "$MERGE" && ok "RR4: --rerun superseding a stalled adversary AND a 
   || bad "RR4: (rc=$RC) $(cat "$MO")"
 p_xdir "$MERGE" && ok "XD1: shard 2's writer also wrote stories-p2/1.md, or stories-p10/1.md -> REFUSED 'under another shard dir', and under --rerun too, and with a rounds/ row before the stories-p2 one; its own 2.md.draft, an unrelated agent in stories-p10, its own row under s1/rounds/requirements-p1/shards/stories-p2/, and --rerun without the p2 row each MERGE" \
   || bad "XD1: (rc=$RC) $(cat "$MO")"
+p_xadv "$MERGE" && ok "XD2: shard 2's writer also wrote stories-adversarial-p1/2.md, a dir no merge reads -> MERGED, and MERGED when --rerun supersedes that writer; with a stories-p2/1.md row beside it in either order -> REFUSED naming stories-p2; stories-adversarial-notes-p1/1.md and stories-adversarial-p1/shards/stories-p2/1.md -> each REFUSED; the refusal states the next-pass remedy, and NEW adversaries in the dir --shard-dir prints for pass 3 -> MERGED, no pass file for p1 or p2" \
+  || bad "XD2: (rc=$RC) $(cat "$MO")"
 p_probe_disagree "$MERGE" && ok "PR2: shard 2's meta file rewritten to another adversary dispatch after its adversary, or remediator, stopped -> each REFUSED 'the meta file was rewritten'; the unforged twin MERGES" \
   || bad "PR2: (rc=$RC) $(cat "$MO")"
 p_probe_absent "$MERGE" && ok "PR1: a legitimate writer with no probe row, and a remediator with a forged meta and no probe row -> each REFUSED 'has not stopped'; the legitimate writer with its row MERGES" \

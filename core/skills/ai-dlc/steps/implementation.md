@@ -534,16 +534,18 @@ another start is running, and the printed `next:` lines are run by hand once it 
 other than FREEZE-VOID (below) the lead corrects the named cause, re-runs the same call, and runs a printed `next:` line by hand only when the program
 printed it instead of starting.
 
-**A void freeze at persist.** `PERSIST-REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)` means the
+**A void freeze at persist.** `PERSIST-REFUSED: FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)` at the persist,
+or `REFUSED freeze: FREEZE-VOID: ...` from `gate-transition.sh <story> 3`, which asks the same freeze before its first check, means the
 frozen worktree's HEAD is neither the gate-2 plan's `sha:` nor a chain past it that changes only the sprint's review and
 test records, the sprint-status copies, the dev deliverable and dev reports, gate repair records, the docs gate 3's Check 7
-reads (`validate-gate3-tables.sh 7-reads`) and the story file outside its
+reads (`validate-gate3-tables.sh 7-reads`), comments alone in a Python or shell file, and the story file outside its
 Acceptance Criteria section and its front-matter list of deferred ACs, or the QA record reviewed another sha: the tree holds a change QA never
 judged. Nothing is committed, gate 3 does not start, and the story's own `next:` line is not printed. The lead
 answers it with the freeze's re-pin and re-dispatch (the worktree gate-verification freeze below) as the NEXT gate-2
-pass, `gate-transition.sh <story> 2 --pass <K+1> <flags>`; never by re-running the same call, by running a `next:` line
-by hand, or by `merge-review-shards.sh --next-gate3 <N>` without `--transcript-dir`. A gate-3 remedy whose repair
-commits code or tests in the frozen worktree is answered the same way.
+pass, the `gate-transition.sh <story> 2 --pass <K+1> <flags>` command a gate-3 refusal prints; never by re-running the same call, by running a `next:` line
+by hand, or by `merge-review-shards.sh --next-gate3 <N>` without `--transcript-dir`. `REFUSED freeze: FREEZE-DEFERRED: ...` is
+answered by its printed remedy. After a gate-3 remedy whose repair commits in the frozen worktree the lead re-runs
+`gate-transition.sh <story> 3`, and the freeze decides whether gate 2 re-pins.
 
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file
@@ -729,7 +731,7 @@ merge-commit) instead of a live worktree HEAD.
 
 The HEAD re-confirm is `scripts/ai-dlc/merge-review-shards.sh --freeze-check <worktree> <pinned sha>`, run before any
 gate verdict is recorded. `FREEZE-HELD` and `FREEZE-HELD records-only <HEAD>` (HEAD descends from the pinned sha and
-every path changed since it is a record of the story's own sprint) hold the freeze, and the lead re-pins to that `<HEAD>`; `FREEZE-VOID` voids the verdict.
+every path changed since it is one the freeze admits, "A void freeze at persist" above) hold the freeze, and the lead re-pins to that `<HEAD>`; `FREEZE-VOID` voids the verdict.
 
 **Per-story bookkeeping during implementation.** The lead MUST run
 `bash scripts/ai-dlc/story-transition.sh <story-id> <from-status> <to-status> <teammate> [-- <snapshot-update.sh op> ...]`

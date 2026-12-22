@@ -19,6 +19,33 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1358.0] - 2026-12-22
+
+### Gate 3 no longer starts on work QA has not judged (BL-1186)
+
+- For a lead running implementation gates: `gate-transition.sh <story> 3` now asks, before its first check, whether the worktree is still what gate 2 judged. Before, only the automatic start asked, so running gate 3 by hand skipped the question. In graph's sprint 325 one story reached gate 3 that way with production code and a test changed after QA's commit.
+- If something QA never judged has changed, gate 3 refuses with `REFUSED freeze` and prints the gate-2 command to run next. That command may come with a first step: copy the QA record to the file name gate 2 looks for. No check runs, and nothing is opened or written for that gate.
+- Documents count too. A report or capture committed after gate 2 under a name the freeze does not list also makes gate 3 refuse. In the replay below, 8 of the 13 refused runs changed no code or test. Of those 8, 3 were correct refusals, 2 had evidence QA had not seen, 2 had report files under names no longer used, and 1 is a known false refusal.
+- Gate 3 also refuses when QA's record names a different commit than the gate-2 plan, and when it is run from a worktree the plan does not name.
+- If the QA file for that gate-2 pass is missing, gate 3 waits. The refusal names the file and both ways to supply it: dispatch QA from the named plan, or copy the record QA already wrote on that commit to the named path. This can stop a sprint whose QA file was saved under another name.
+- A story with no gate-2 plan goes on as before, with a line in the gate-3 plan saying the question was not asked.
+- When a story's gate-2 plans sit under two index forms (`1-1` and `1.1`), the automatic start now also takes the highest pass. It used to take the first in file order.
+- After a gate-3 re-run is refused, gates 1 and 2 still judge from the last commit gate 3 started on, not the refused one.
+- Cost: one more script start for each gate 3, and a gate-2 pass where the new refusal applies. Replayed over 115 of graph's past gate-3 runs, it refuses 13 and makes 4 wait for a QA file. 26 of graph's 27 record-only gate-2 passes have that file.
+
+### Rewording a comment no longer sends a story back to gate 2 (BL-1186)
+
+- A change to nothing but comments in a Python or shell file, made after gate 2, no longer counts as a change QA must judge. Neither does deleting the story's dev draft. Comments in any other language still count, and so does a comment a tool obeys, such as `noqa` or `shellcheck`.
+- Only rewording an existing comment is let through. Adding or removing a comment, on its own line or at the end of a line, still counts as a change, unless the line itself and any spaces before the comment stay in place.
+- A program that reads comment text, its own or another file's, can behave differently after such an edit, and the freeze will not notice. Examples are a script that prints its help from its own header, and a test that searches another file's comments.
+- When Check 16 fails at gate 3, its remedy is now to commit the repair and re-run gate 3. The lead repeats gate 2 only if gate 3 says so.
+
+
+### An adversarial pass merges after its writers first wrote under a misnamed directory, and the refusal that remains says what to do (BL-1352)
+
+- For a lead merging an adversarial pass: if adversaries first wrote under `shards/<artifact>-adversarial-p<M>/`, because the brief named that directory, and then wrote their shards in the right one, the merge now accepts the pass. No merge reads a directory with that name, so nothing there is a shard of a second merge. Until now the merge refused the pass, and neither deleting the stray files nor `--rerun` cleared it.
+- A writer with a row under any directory a merge can read is still refused. That refusal now states the way forward: re-dispatch every shard of the pass to new adversaries under the next unused pass number, in the directory `partition-document.sh --shard-dir` prints, and merge that directory. In an elicitation round, which has one fixed directory and no pass number, the refusal reads as before.
+
 ## [0.1357.0] - 2026-12-22
 
 ### The check that every core script finds its own project root starts 56 fewer programs (BL-1268)

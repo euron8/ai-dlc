@@ -11,23 +11,24 @@
 # process, so the starts are the real gate 3 of STA, REF and POP, the two closes, the recorder starts of the other cells, and their gate-checkpoint reads).
 # BL-1186 cluster M (freeze-check fold; SPC, FZU, FZC, FZS, FZA cells): `*` 1511 -> 1522, gate-transition.sh 75 -> 76, record-only-diff.sh 197 -> 195, inproc:merge-review-shards.sh 24 -> 29; measured on one counted seed of the rebased tree.
 # BL-1300 (WILDCARD): the render-brief arms (wildcard part, cross seat, two keys at one <i>/<N>, the refusals, the old-class control) add 23 bash starts: `*` 1304 -> 1327, from the pregate J3 line on the unit tree.
-1377 *
-24 core/scripts/gate-transition.sh
+# BL-1186 items 2 and 3 (the FSA, FS* and CM* cells, and one merge-review-shards.sh --freeze-story start in every gate 3 that reaches the freeze, older cells included): the ten rows this change moved, measured by one counted seed. sprint-status.sh +14: three check-5 starts in each of FSR, FSD2 and FSL (their gate 3 goes past the freeze), row 5 of FSR's gate-run.sh, and the story-status read of four validate-handoff-evidence.sh runs. validate-handoff-evidence.sh +11: gate 2 runs it 3 times in FSA, once in FSC before the copy, and 3 times after it, where the gate 1 that gate 2 starts runs it 4 more.
+1496 *
+25 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
-19 core/scripts/gate-run.sh
+20 core/scripts/gate-run.sh
 2 core/scripts/validate-gate-manifest.sh
-40 core/scripts/validate-gate-adjudication.sh
-60 core/scripts/validate-gate3-tables.sh
+41 core/scripts/validate-gate-adjudication.sh
+66 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh
 # BL-1186 3c (stack build, 0.1304.0): re-counted on the stack, whose sprint-status.sh runs (E3's filtered check 5) the N7 cells also reach: sprint-status.sh 101 -> 117, validate-handoff-evidence.sh 111 -> 113, record-only-diff.sh 195 -> 197. Measured by the counted seed on the stacked commit.
-119 core/scripts/sprint-status.sh
-116 core/scripts/validate-handoff-evidence.sh
+133 core/scripts/sprint-status.sh
+127 core/scripts/validate-handoff-evidence.sh
 0 core/scripts/record-only-diff.sh
-44 core/scripts/merge-review-shards.sh
-57 inproc:core/scripts/merge-review-shards.sh
+74 core/scripts/merge-review-shards.sh
+81 inproc:core/scripts/merge-review-shards.sh
 6 inproc:core/hooks/ai-dlc-dispatch-guard.sh
 46 inproc:core/scripts/gate-run.sh
-61 inproc:core/scripts/gate-transition.sh
+73 inproc:core/scripts/gate-transition.sh
 10 inproc:core/scripts/sprint-integration-check.sh
 9 inproc:core/scripts/sprint-status.sh
 5 inproc:core/scripts/validate-gate-adjudication.sh

@@ -195,7 +195,8 @@
 #   means gate 3 already ran there: nothing. An older one adds `--pass <K+1>`. Every unreadable value (a missing file,
 #   line or sha, an ancestry git cannot answer) prints nothing for that story. The same lines follow the `MERGED:`
 #   and `SERIAL-OK:` success lines, for the sprint the review path files under, and gate-transition.sh close prints
-#   them after a successful close; a failure there never changes the caller's exit or its other output.
+#   them after a successful close; a failure there never changes the caller's exit or its other output. It asks no freeze:
+#   gate 3 asks it (FREEZE-STORY) and may refuse a printed line.
 # PERSIST-START. The merge (`<shard-dir> --gate ... --out <file>`), `--check-serial` and `--next-gate3 <N>` accept
 #   `--transcript-dir <dir>`; only the lead's call carries it, and without it every line and exit above is unchanged. After
 #   MERGED:, UNCHANGED: or SERIAL-OK: it reads the story's newest gate-1 and gate-2 plans (the NEXT-GATE3 index forms),
@@ -219,7 +220,7 @@
 #                                                  one diff changes only fz_accepted's records and the plan's
 #                                                  `story-file:` outside its Acceptance Criteria section and
 #                                                  `deferred_acs` (fz_story) and the paths gate 3's Check 7 reads (the
-#                                                  FREEZE-CHECK reasons), or the QA record carries a column-0
+#                                                  FREEZE-CHECK reasons) and comment-only edits (COMMENT-ONLY), or the QA record carries a column-0
 #                                                  `reviewed-sha:` whose first value is not that sha. Nothing is committed, gate 3
 #                                                  does not start, and this story's own `next:` line is not printed: the
 #                                                  cure is a gate-2 re-pin at the next pass (implementation.md).
@@ -246,9 +247,38 @@
 #   dev-report.md; fz_accepted lists them), plus, read from the gate-2 plans that name this worktree at the pinned sha
 #   when they all agree, their `story-file:` outside its Acceptance Criteria section and `deferred_acs` (fz_story) and
 #   their story's flat dev-s<N>-<idx>.md and every path gate 3's Check 7 reads at HEAD (a regular file or deletion, never
-#   carry-over-backlog.md; the list is `validate-gate3-tables.sh 7-reads`, check 7's own code), the persist's set: <N> is the one s<N> whose
+#   carry-over-backlog.md; the list is `validate-gate3-tables.sh 7-reads`, check 7's own code), and comment-only edits
+#   (COMMENT-ONLY), the persist's set: <N> is the one s<N> whose
 #   gate-transition plans' `worktree:` (resolved from the root) is this worktree, none or two is FREEZE-VOID. Otherwise exit 1
 #   `FREEZE-VOID: <reason>`, naming the first path outside the set or the failed condition. Usage errors exit 2.
+# COMMENT-ONLY. For every reader of the freeze, a changed path nothing else admits holds when it is modified, a regular file of
+#   unchanged mode, and only its comments differ (fz_comment):
+#     .py          `python3 -I` tokenize finds each side's comments; with their characters cut out, the rest is byte-equal
+#                  (nothing is stripped, so a blank added before a new comment is a change). A tokenize error or no python3 is VOID.
+#     .sh, .bash   each side passes `bash -n` with nothing on stderr; the line counts are equal and each differing line is equal
+#                  before its first word-starting `#`; each side wrapped as the body of a function passes `bash -n` the same way;
+#                  then a bare bash defines that function, never calls it, and the two `declare -f` texts are equal and non-empty.
+#     any other    VOID.
+#   A changed comment that carries a directive on either side is VOID (FZ_DIRECTIVES: `#!`, a coding line, noqa, type:, pragma,
+#   pylint, mypy, pyright, ty: ignore, pyre-, pyrefly, ruff, yapf, autopep8, fmt:, isort, cython:, nosec, nosemgrep,
+#   shellcheck), and so is any change inside a `# ///` block.
+#   RESIDUAL: a program that reads comment text, its own (a help printer or a list over "$0") or another file's, can behave
+#   differently after an edit admitted here.
+# FREEZE-STORY. `--freeze-story <N> <story-index> <worktree>` is the question gate 3 asks before its first arm (gate-transition.sh):
+#   the persist's own freeze (ps_freeze over mrs_story_plans), read-only. It commits, writes and starts nothing. The gate-2 plan is
+#   the highest pass across the story's index forms; on a tie the plan whose sha descends from the other's, else the form
+#   <story-index> spells. The QA file is that plan's pass, under the plan's own form (the worktree, then the root), then the other
+#   forms (the same order). First line and exit:
+#     FREEZE-HELD: <idx> (...)                                   0
+#     FREEZE-VOID: <reason> (the gate-2 plan <plan> pins <sha>)  1  also when <worktree> is not that plan's (compared physically)
+#     FREEZE-DEFERRED: <reason>                                  1  the PERSIST-START gate-1 reason, or <idx> waiting for qa: the plan is
+#                                                                   no `gate: skip` plan and its QA file is under no form in either tree
+#     FREEZE-UNPINNED: no gate-2 plan for <idx> in sprint <N>    3
+#     REFUSED: ...                                               2  usage, or it could not run
+#   On 1 the second line is the remedy: `repin: gate-transition.sh <idx> 2 --pass <K+1> ...`, opened by `first copy <found file> to
+#   <path>, then` when gate 2 would not find that QA file (it reads the plan's own form alone, in its -C worktree or the root); or,
+#   waiting for qa, `remedy: ...` naming the QA dispatch and the copy of a record filed under another name. Gate-1 plans under more than one index form skip the
+#   gate-1 question alone, with a `note:` line; the persist refuses them.
 #   THE LEAD'S RE-RUN. `--check-serial <file> --gate qa [--story <f>] --lead-range <seat base> <go-signal>` is the
 #   same check run by the lead on its own inputs (implementation.md, "The lead re-runs a serial QA's check"), so a
 #   seat's SERIAL-OK binds nothing it chose. The base is the `dispatch:` line of the story's LEAD RECORD,
@@ -1055,25 +1085,75 @@ EOF
   [ -z "$g3_rest_" ] || printf '%s' "$g3_rest_"
   return 0
 }
-# ps_freeze: mrs_persist_do's freeze over its values (ps_2p_ the newest gate-2 plan, ps_wt_ its worktree, ps_n_, ps_i_,
-# ng_1p_ the newest gate-1 plan when ng_nf_ is 1, ps_qr_ the QA record). 0 when the freeze holds. 1 after printing
-# PERSIST-DEFERRED: <idx> waiting for qa (...re-pin gate 2...) (the gate-1 plan's sha strictly descends from the gate-2
-# pin through a change outside fz_accepted's records), or
-# PERSIST-REFUSED: FREEZE-VOID: ... with PS_VOID=1 (HEAD is neither the pin nor a chain past it of fz_accepted paths and
-# the plan's story-file:, or the QA record's column-0 reviewed-sha: is not the pin; a record with none is not read).
+# mrs_story_plans <sprint number> <story>: the ONE plan resolution, of the persist and of --freeze-story. Sets ps_n_, ps_st_, ps_d_;
+# ps_2p_ the story's newest gate-2 plan across the index forms, ps_2k_ its pass, ps_i_ its form, ps_wt_ its worktree, ps_g2_ its
+# gate; ng3_g1's values for its gate-1 plans and ps_g1_ the newest one's gate; ps_qr_ the QA record that pass writes (empty for a
+# `gate: skip` plan). 1 when the sprint has no plan directory, 2 when the story has no gate-2 plan, 3 when that plan names no
+# worktree. ps_tie decides two forms at one pass: the plan whose sha descends from the other's, else the form <story> spells.
+ps_tie() { # ps_tie <plan> <form>: 0 when <plan> replaces ps_2p_
+  ng3_get "$ps_2p_" sha || NG3V=""; ps_ta_="$NG3V"
+  ng3_get "$1" sha || NG3V=""; ps_tb_="$NG3V"
+  if [ -n "$ps_ta_" ] && [ -n "$ps_tb_" ] && [ "$ps_ta_" != "$ps_tb_" ]; then
+    ng3_anc "$ps_ta_" "$ps_tb_" && return 0
+    ng3_anc "$ps_tb_" "$ps_ta_" && return 1
+  fi
+  [ "$2" = "$ps_st_" ]
+}
+mrs_story_plans() {
+  ps_n_="$1"; ps_st_="$2"
+  ps_i_=""; ps_2p_=""; ps_2k_=0; ps_wt_=""; ps_g2_=""; ps_g1_=""; ps_qr_=""; ps_qf_=""; ng_nf_=0
+  ps_d_="$ROOT/_bmad-output/implementation-artifacts/s$ps_n_/gate-transition"
+  [ -d "$ps_d_" ] || return 1
+  for ps_f_ in "$ps_d_"/*-g2-p*.plan; do
+    [ -f "$ps_f_" ] || continue
+    ps_c_="${ps_f_##*/}"; ps_c_="${ps_c_%-g2-p*.plan}"
+    ps_c2_="$ps_c_"; ps_c3_="$ps_c_"
+    case "$ps_c_" in *-*) ps_c2_="${ps_c_%%-*}.${ps_c_#*-}" ;; esac
+    case "$ps_c_" in *.*) ps_c3_="${ps_c_%%.*}-${ps_c_#*.}" ;; esac
+    case "$ps_st_" in "$ps_c_" | "$ps_c2_" | "$ps_c3_") ;; *) continue ;; esac
+    ps_k_="${ps_f_##*-g2-p}"; ps_k_="${ps_k_%.plan}"
+    case "$ps_k_" in '' | *[!0-9]* | 0*) continue ;; esac
+    [ "$ps_k_" -ge "$ps_2k_" ] || continue
+    if [ "$ps_k_" = "$ps_2k_" ]; then ps_tie "$ps_f_" "$ps_c_" || continue; fi
+    ps_i_="$ps_c_"; ps_2k_="$ps_k_"; ps_2p_="$ps_f_"
+  done
+  [ -n "$ps_i_" ] || return 2
+  ng3_get "$ps_2p_" gate || NG3V=""; ps_g2_="$NG3V"
+  if [ "$ps_g2_" != skip ]; then
+    ps_sx_=""; [ "$ps_2k_" -ge 2 ] && ps_sx_="-p$ps_2k_"
+    ps_qr_="docs/reviews/s$ps_n_/$ps_i_-qa-validation$ps_sx_.md"
+  fi
+  ng3_g1 "$ps_d_" "$ps_i_"
+  if [ "$ng_nf_" = 1 ]; then ng3_get "$ng_1p_" gate || NG3V=""; ps_g1_="$NG3V"; fi
+  ng3_get "$ps_2p_" worktree && [ -n "$NG3V" ] || return 3
+  ps_wt_="$NG3V"
+  return 0
+}
+# ps_repin: PF_CMD, the gate-2 re-pin at the next pass over the plan's own values.
+ps_repin() {
+  ng3_get "$ps_2p_" base || NG3V=""; pf_b_="$NG3V"
+  ng3_get "$ps_2p_" story-file || NG3V=""
+  PF_CMD="gate-transition.sh $ps_i_ 2 --pass $((ps_2k_ + 1)) -C $ps_wt_ --base ${pf_b_:-<base>} --sprint $ps_n_ --story-file ${NG3V:-<story file>}"
+}
+# ps_freeze: the freeze over mrs_story_plans' values and ps_qf_, the QA record file to read (absent or empty: not read). It prints
+# nothing. 0 when the freeze holds. 1 with PF_CLASS, PF_WHY (the reason) and PF_CMD (ps_repin):
+#   deferred  the gate-1 plan's sha strictly descends from the gate-2 pin through a change fz_diff does not admit
+#             (asked only when ng_nf_ is 1);
+#   void      HEAD is neither the pin nor a chain past it of paths fz_diff admits, or the QA record's column-0
+#             reviewed-sha: is not the pin (a record with none is not read).
 ps_freeze() {
+  PF_CLASS=held; PF_WHY=""; PF_CMD=""
   ng3_get "$ps_2p_" sha || NG3V=""; pf_pin_="$NG3V"
   ng3_get "$ps_2p_" story-file || NG3V=""; pf_sf_="$NG3V"
   pf_git_=(git --no-replace-objects -C "$ps_wt_")
   case "$pf_pin_" in '' | -*) pf_pin_="" ;; esac
   # D4: a gate-1 pass past the pin defers only when pin..<its sha> changes a path outside the sprint's records
-  # (fz_diff with no story file: fz_accepted's set alone, so no 7-reads start); a records-only re-run does not.
+  # (fz_diff with no story file: no 7-reads start); a records-only or comment-only re-run does not.
   if [ -n "$pf_pin_" ] && [ "$ng_nf_" = 1 ] && ng3_get "$ng_1p_" sha && [ -n "$NG3V" ] && [ "$NG3V" != "$pf_pin_" ] \
     && "${pf_git_[@]}" merge-base --is-ancestor "$pf_pin_" "$NG3V" > /dev/null 2>&1 < /dev/null \
     && ! fz_diff "$ps_wt_" "$NG3V" "$pf_pin_" "$ps_n_" "" "$ps_i_"; then
-    pf_g1_="$NG3V"; ng3_get "$ps_2p_" base || NG3V=""
-    printf 'PERSIST-DEFERRED: %s waiting for qa (gate-1 pass %s reviewed %s, past the gate-2 pin %s with a change outside the sprint records: re-pin gate 2 at %s, gate-transition.sh %s 2 --pass %s -C %s --base %s --sprint %s --story-file %s)\n' \
-      "$ps_i_" "$ng_1k_" "$pf_g1_" "$pf_pin_" "$pf_g1_" "$ps_i_" "$((ps_2k_ + 1))" "$ps_wt_" "${NG3V:-<base>}" "$ps_n_" "${pf_sf_:-<story file>}"
+    pf_g1_="$NG3V"; PF_CLASS=deferred; ps_repin
+    PF_WHY="gate-1 pass $ng_1k_ reviewed $pf_g1_, past the gate-2 pin $pf_pin_ with a change outside the sprint records: re-pin gate 2 at $pf_g1_"
     return 1
   fi
   pf_h_=""; pf_p_=""; pf_o_=""; pf_why_=""
@@ -1088,51 +1168,77 @@ ps_freeze() {
   elif [ "$pf_h_" != "$pf_p_" ]; then
     if fz_anc "$ps_wt_" "$pf_h_" "$pf_p_" && fz_diff "$ps_wt_" "$pf_h_" "$pf_p_" "$ps_n_" "$pf_sf_" "$ps_i_"; then :; else pf_why_="$FZL"; fi
   fi
-  if [ -z "$pf_why_" ] && [ -n "$ps_qr_" ] && [ -f "$ps_wt_/$ps_qr_" ]; then
+  if [ -z "$pf_why_" ] && [ -n "$ps_qf_" ] && [ -f "$ps_qf_" ]; then
     # The merge's own per-shard reader (parse_shard's R line: the count, then the first value, `-` when empty).
-    pf_rl_="$(CRIT_NAME="${CRIT_NAME:-}" IMP_NAME="${IMP_NAME:-}" parse_shard "$ps_wt_/$ps_qr_" | awk '$1 == "R" { print $2 " " $3; exit }')" || pf_rl_=""
+    pf_rl_="$(CRIT_NAME="${CRIT_NAME:-}" IMP_NAME="${IMP_NAME:-}" parse_shard "$ps_qf_" | awk '$1 == "R" { print $2 " " $3; exit }')" || pf_rl_=""
     case "${pf_rl_%% *}" in
       '' | 0) ;;
       *) [ "${pf_rl_#* }" = "$pf_p_" ] || pf_why_="the QA record $ps_qr_ reviewed ${pf_rl_#* }, not the pinned sha $pf_p_" ;;
     esac
   fi
   [ -n "$pf_why_" ] || return 0
-  PS_VOID=1
-  printf 'PERSIST-REFUSED: FREEZE-VOID: %s (the gate-2 plan %s pins %s)\n' "$pf_why_" "$ps_2p_" "${pf_pin_:-<none>}"
+  PF_CLASS=void; ps_repin
+  PF_WHY="$pf_why_ (the gate-2 plan $ps_2p_ pins ${pf_pin_:-<none>})"
   return 1
+}
+fs_repin() { # print PF_CMD, after the copy gate 2's own prior-pass lookup needs: the found QA file to the plan's form in ps_wt_
+  if [ -n "$ps_qf_" ] && [ ! -f "$ps_wt_/$fs_q_" ] && [ ! -f "$ROOT/$fs_q_" ]; then printf 'repin: first copy %s to %s, then %s\n' "$ps_qf_" "$ps_wt_/$fs_q_" "$PF_CMD"
+  else printf 'repin: %s\n' "$PF_CMD"; fi
+}
+# mrs_freeze_story <sprint> <story> <worktree> (header: FREEZE-STORY): prints the answer; returns 0, 1 or 3.
+mrs_freeze_story() {
+  fs_wp_="$(cd "$3" 2> /dev/null && pwd -P)" || refuse "--freeze-story: the worktree $3 is not enterable"
+  mrs_story_plans "$1" "$2"
+  case "$?" in 1 | 2) printf 'FREEZE-UNPINNED: no gate-2 plan for %s in sprint %s\n' "$2" "$1"; return 3 ;; esac
+  ng3_get "$ps_2p_" sha || NG3V=""; fs_pin_="${NG3V:-<none>}"
+  fs_q_="$ps_qr_"
+  if [ -n "$ps_qr_" ]; then
+    # The QA file at the plan's own pass: the plan's own form first (the worktree, then the root), then each other form.
+    fs_t_="${ps_qr_#"docs/reviews/s$ps_n_/$ps_i_"}"; fs_f2_="$ps_i_"; fs_f3_="$ps_i_"
+    case "$ps_i_" in *-*) fs_f2_="${ps_i_%%-*}.${ps_i_#*-}" ;; esac
+    case "$ps_i_" in *.*) fs_f3_="${ps_i_%%.*}-${ps_i_#*.}" ;; esac
+    for fs_f_ in "$ps_i_" "$fs_f2_" "$fs_f3_"; do
+      ps_qr_="docs/reviews/s$ps_n_/$fs_f_$fs_t_"
+      if [ -f "$ps_wt_/$ps_qr_" ]; then ps_qf_="$ps_wt_/$ps_qr_"; break; fi
+      if [ -f "$ROOT/$ps_qr_" ]; then ps_qf_="$ROOT/$ps_qr_"; break; fi
+    done
+  fi
+  fs_pp_=""
+  [ -z "$ps_wt_" ] || fs_pp_="$(cd "$ROOT" 2> /dev/null && cd "$ps_wt_" 2> /dev/null && pwd -P)" || fs_pp_=""
+  if [ "$fs_pp_" != "$fs_wp_" ]; then
+    printf 'FREEZE-VOID: %s is not the worktree the gate-2 plan names, %s (the gate-2 plan %s pins %s)\n' "$3" "${ps_wt_:-<none>}" "$ps_2p_" "$fs_pin_"
+    ps_wt_="$3"; ps_repin; fs_repin; return 1
+  fi
+  if [ -n "$ps_qr_" ] && [ -z "$ps_qf_" ]; then
+    printf 'FREEZE-DEFERRED: %s waiting for qa: no %s in %s or %s\n' "$ps_i_" "$fs_q_" "$ps_wt_" "$ROOT"
+    printf 'remedy: dispatch QA from %s (its run writes that file); or, when QA already ran on %s and its record sits under another name, copy THAT record to %s; then re-run gate 3\n' \
+      "$ps_2p_" "$fs_pin_" "$ps_wt_/$fs_q_"
+    return 1
+  fi
+  if ps_freeze; then fs_rc_=0; printf 'FREEZE-HELD: %s (the gate-2 plan %s pins %s)\n' "$ps_i_" "$ps_2p_" "$fs_pin_"
+  else
+    fs_rc_=1
+    if [ "$PF_CLASS" = deferred ]; then printf 'FREEZE-DEFERRED: %s\n' "$PF_WHY"; else printf 'FREEZE-VOID: %s\n' "$PF_WHY"; fi
+    fs_repin
+  fi
+  [ "$ng_nf_" -le 1 ] || printf 'note: gate-1 plans of %s sit under more than one index form, so no gate-1 pass past the gate-2 pin was looked for\n' "$ps_i_"
+  return "$fs_rc_"
 }
 # mrs_persist_do <sprint number> <story>: the records commit shared by the merge and the close pop. Returns 0 when gate 3
 # may start (PERSISTED printed, or nothing to commit) and 1 after printing the PERSIST-DEFERRED or PERSIST-REFUSED line.
 mrs_persist_do() {
-  PS_VOID=0; ps_qr_=""
-  ps_n_="$1"; ps_st_="$2"
-  ps_d_="$ROOT/_bmad-output/implementation-artifacts/s$ps_n_/gate-transition"
-  [ -d "$ps_d_" ] || return 1
-  ps_i_=""
-  for ps_f_ in "$ps_d_"/*-g2-p*.plan; do
-    [ -f "$ps_f_" ] || continue
-    ps_c_="${ps_f_##*/}"; ps_c_="${ps_c_%-g2-p*.plan}"
-    ps_c2_="$ps_c_"; ps_c3_="$ps_c_"
-    case "$ps_c_" in *-*) ps_c2_="${ps_c_%%-*}.${ps_c_#*-}" ;; esac
-    case "$ps_c_" in *.*) ps_c3_="${ps_c_%%.*}-${ps_c_#*.}" ;; esac
-    case "$ps_st_" in "$ps_c_" | "$ps_c2_" | "$ps_c3_") ps_i_="$ps_c_"; break ;; esac
-  done
-  [ -n "$ps_i_" ] || { printf 'PERSIST-DEFERRED: %s waiting for qa\n' "$ps_st_"; return 1; }
-  ng3_newest "$ps_d_" "$ps_i_" 2
-  ps_2p_="$NG3P"; ps_2k_="$NG3K"
-  ng3_get "$ps_2p_" worktree && [ -n "$NG3V" ] || { printf 'PERSIST-REFUSED: %s names no worktree\n' "$ps_2p_"; return 1; }
-  ps_wt_="$NG3V"
-  ng3_get "$ps_2p_" gate || NG3V=""; ps_g2_="$NG3V"
-  ng3_g1 "$ps_d_" "$ps_i_"
+  PS_VOID=0
+  mrs_story_plans "$1" "$2"
+  case "$?" in
+    1) return 1 ;;
+    2) printf 'PERSIST-DEFERRED: %s waiting for qa\n' "$ps_st_"; return 1 ;;
+    3) printf 'PERSIST-REFUSED: %s names no worktree\n' "$ps_2p_"; return 1 ;;
+  esac
   if [ "$ng_nf_" -gt 1 ]; then printf 'PERSIST-REFUSED: gate-1 plans of %s sit under more than one index form\n' "$ps_i_"; return 1; fi
-  ps_g1_=""
-  if [ "$ng_nf_" = 1 ]; then ng3_get "$ng_1p_" gate || NG3V=""; ps_g1_="$NG3V"; fi
   # Each gate's record is a `gate: skip` plan or its review file, worktree first, else the root (ng3_reads' order).
   ps_rels_=""; ps_wait_=""
-  if [ "$ps_g2_" != skip ]; then
-    ps_sx_=""; [ "$ps_2k_" -ge 2 ] && ps_sx_="-p$ps_2k_"
-    ps_r_="docs/reviews/s$ps_n_/$ps_i_-qa-validation$ps_sx_.md"
-    ps_qr_="$ps_r_"
+  if [ -n "$ps_qr_" ]; then
+    ps_r_="$ps_qr_"; ps_qf_="$ps_wt_/$ps_qr_"
     if [ -f "$ps_wt_/$ps_r_" ] || [ -f "$ROOT/$ps_r_" ]; then ps_rels_="$ps_rels_$ps_r_
 "; else ps_wait_="qa"; fi
   fi
@@ -1188,7 +1294,11 @@ EOF
   fi
   if [ -n "$ps_why_" ]; then printf 'PERSIST-REFUSED: %s\n' "$ps_why_"; return 1; fi
   # THE FREEZE (header: PERSIST-START), committing or not: HEAD is the gate-2 plan's sha or a records-only chain past it.
-  ps_freeze || return 1
+  if ! ps_freeze; then
+    if [ "$PF_CLASS" = deferred ]; then printf 'PERSIST-DEFERRED: %s waiting for qa (%s, %s)\n' "$ps_i_" "$PF_WHY" "$PF_CMD"
+    else PS_VOID=1; printf 'PERSIST-REFUSED: FREEZE-VOID: %s\n' "$PF_WHY"; fi
+    return 1
+  fi
   if [ "$#" -gt 0 ]; then
     # A live gate of this story (busy's nonce on one of its g3 plans) or an unreadable ledger: no commit under it.
     ps_ck_="$AI_DLC_SELF_DIR/gate-checkpoint.sh"; ps_bz_=""
@@ -2448,10 +2558,10 @@ OWNER="lead"
 # --check-shard target), so one pass names every duplicate (header: OWNER TAILS).
 DUP_N=0
 CG_NOTE=""
-USAGE="usage: merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file> [--story <f>] [--transcript-dir <dir>] | <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>] | --check-serial <file> --gate code-review|qa [--story <f> --range <base> <frozen>] [--transcript-dir <dir>] | --check-serial <absolute file> --gate qa [--story <f>] --lead-range <seat base> <go-signal sha> | --read-verdict <file> --gate code-review|qa | --next-gate3 <N> [--transcript-dir <dir>] | --freeze-check <worktree> <pinned sha> | --record-dispatch s<N>-<story-index> <sha> | --sprint-dispatched <N> | --record-partition <qa shard-dir> | --record-run <qa shard-dir> [--dir <subdir>] -- <invocation...> | --record-run <serial review file> --frozen <go-signal sha> [--dir <subdir>] -- <invocation...>"
+USAGE="usage: merge-review-shards.sh <shard-dir> --gate code-review|qa --out <review-file> [--story <f>] [--transcript-dir <dir>] | <shard-dir> --gate code-review|qa --check-shard <file>.md [--findings <n>] | --check-serial <file> --gate code-review|qa [--story <f> --range <base> <frozen>] [--transcript-dir <dir>] | --check-serial <absolute file> --gate qa [--story <f>] --lead-range <seat base> <go-signal sha> | --read-verdict <file> --gate code-review|qa | --next-gate3 <N> [--transcript-dir <dir>] | --freeze-check <worktree> <pinned sha> | --freeze-story <N> <story-index> <worktree> | --record-dispatch s<N>-<story-index> <sha> | --sprint-dispatched <N> | --record-partition <qa shard-dir> | --record-run <qa shard-dir> [--dir <subdir>] -- <invocation...> | --record-run <serial review file> --frozen <go-signal sha> [--dir <subdir>] -- <invocation...>"
 
 SDIR=""; GATE=""; OUT=""; CHECK=""; CHECK_N=""; CHECK_N_SET=0; SERIAL=""; STORY_F=""; R_BASE=""; R_FROZEN=""; LEAD=0
-SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""; NG3=""; TDIR=""; FZ_WT=""; FZ_SHA=""; NG3_ROWS=""
+SEAT_B=""; RD_NAME=""; RD_SHA=""; RV=""; SD_N=""; NG3=""; TDIR=""; FZ_WT=""; FZ_SHA=""; NG3_ROWS=""; FS_N=""; FS_I=""; FS_WT=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) awk 'NR > 1 && /^set -u/ { exit } NR > 1' "$0"; exit 0 ;;
@@ -2463,6 +2573,7 @@ while [ "$#" -gt 0 ]; do
     --next-gate3) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; NG3="$2"; shift 2 ;;
     --transcript-dir) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; TDIR="$2"; shift 2 ;;
     --freeze-check) [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || refuse "$USAGE"; FZ_WT="$2"; FZ_SHA="$3"; shift 3 ;;
+    --freeze-story) [ "$#" -ge 4 ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || refuse "$USAGE"; FS_N="$2"; FS_I="$3"; FS_WT="$4"; shift 4 ;;
     --findings) [ "$#" -ge 2 ] || refuse "$USAGE"; CHECK_N="$2"; CHECK_N_SET=1; shift 2 ;;
     --story) [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "$USAGE"; STORY_F="${2#./}"; shift 2 ;;
     --range) [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] && [ "$LEAD$R_BASE" = 0 ] || refuse "$USAGE"; R_BASE="$2"; R_FROZEN="$3"; shift 3 ;;
@@ -2476,7 +2587,7 @@ done
 # ---- --record-dispatch (header: CHECK-SERIAL, THE LEAD'S RE-RUN): the dispatch step writes the story's dispatch sha to
 # its lead record, once (a rework keeps the original), through the shared record helpers. Run from the lead checkout.
 if [ -n "$RD_NAME" ]; then
-  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3$TDIR$FZ_WT" ] && [ "$LEAD" = 0 ] || refuse "--record-dispatch takes no other argument; $USAGE"
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3$TDIR$FZ_WT$FS_N" ] && [ "$LEAD" = 0 ] || refuse "--record-dispatch takes no other argument; $USAGE"
   rd_sha_="$(git --no-replace-objects rev-parse -q --verify "${RD_SHA}^{commit}" 2> /dev/null < /dev/null)" \
     || refuse "--record-dispatch: $RD_SHA is not a commit in $(pwd); pass the commit the dev worktree was cut from: the sprint-branch HEAD, or the predecessor story's dev-branch tip (a branch name or sha) when this story depends on its content"
   rd_f_="$(lead_record_path . "$RD_NAME")" || refuse "--record-dispatch: '$RD_NAME' is not s<N>-<story-index> (the index joins its parts with '-', never '.': story 3.1 of sprint 323 is s323-3-1), or $(pwd) is not in a git repository"
@@ -2490,7 +2601,7 @@ fi
 # The directory comes from lead_record_path and every key read from lead_record_get; a name those helpers refuse
 # (a leftover `.tmp.<pid>` file) is skipped, and no other key counts.
 if [ -n "$SD_N" ]; then
-  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$RD_NAME$NG3" ] && [ "$LEAD" = 0 ] || refuse "--sprint-dispatched takes no other argument; $USAGE"
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$RD_NAME$NG3$FS_N" ] && [ "$LEAD" = 0 ] || refuse "--sprint-dispatched takes no other argument; $USAGE"
   case "$SD_N" in *[!0-9]*) refuse "--sprint-dispatched: '$SD_N' is not digits" ;; esac
   sd_p_="$(lead_record_path . "s$SD_N-x")" || refuse "--sprint-dispatched: $(pwd) is not in a git repository"
   sd_d_="${sd_p_%/*}"
@@ -2506,7 +2617,8 @@ fi
 # case list, where a new admitted path class is one line: a regular file or deletion (never mode 120000 or 160000) under
 # docs/reviews/s<N>/, test-results/s<N>/ or test-results/s<N>-<name>/ (<name> non-empty), or a flat
 # test-results/s<N>-<name> with no `/` in <name>, that is not collectable; one of the two sprint-status.yaml paths; the
-# dev seat's deliverable _bmad-output/implementation-artifacts/s<N>/dev-<idx>.md (dispatch-story.sh); a gate repair
+# dev seat's deliverable _bmad-output/implementation-artifacts/s<N>/dev-<idx>.md (dispatch-story.sh) and the DELETION of its
+# dev-<idx>.md.draft; a gate repair
 # record _bmad-output/planning-artifacts/s<N>/<artifact>-repair-p<K>.md (gate-validation.md Gate Failure); the dev
 # report forms consumers write, the root dev-report.md and, for the persist's story only,
 # _bmad-output/implementation-artifacts/dev-s<N>-<idx>.md. The story file is fz_story's, never this list's.
@@ -2521,6 +2633,10 @@ fz_accepted() {
     _bmad-output/implementation-artifacts/sprint-status.yaml | _bmad-output/planning-artifacts/sprint-status.yaml) return 0 ;;
     dev-report.md) return 0 ;;
     "_bmad-output/implementation-artifacts/dev-s$1-${4:-}.md") [ -n "${4:-}" ] && return 0; return 1 ;;
+    "_bmad-output/implementation-artifacts/s$1/dev-"*.md.draft)
+      [ "$2" = 000000 ] || return 1
+      case "${3#"_bmad-output/implementation-artifacts/s$1/dev-"}" in .md.draft | */*) return 1 ;; esac
+      return 0 ;;
     "_bmad-output/implementation-artifacts/s$1/dev-"*.md)
       case "${3#"_bmad-output/implementation-artifacts/s$1/dev-"}" in .md | */*) return 1 ;; esac
       return 0 ;;
@@ -2580,9 +2696,78 @@ fz_story() {
 }
 fz_nl_='
 '
+# fz_comment <worktree> <head> <pin> <raw diff line> (header: COMMENT-ONLY): 0 when the one path of that `git diff --raw` line is
+# modified at an unchanged regular mode and differs in comments alone. Both blobs are read through `cat-file` (no textconv).
+# FZ_DIRECTIVES is one lower-case pattern for both languages, matched case-insensitively; it holds no backslash (awk -v).
+FZ_DIRECTIVES='#!|coding[=:]|noqa|type:|pragma|pylint|mypy|pyright|ty: ignore|pyre-|pyrefly|ruff|yapf|autopep8|fmt:|isort|cython:|nosec|nosemgrep|shellcheck'
+FZ_PY='import io, re, sys, tokenize
+def side(path):
+    raw = open(path, "rb").read()
+    enc = tokenize.detect_encoding(io.BytesIO(raw).readline)[0]
+    lines = raw.decode(enc).split("\n")
+    block, inside = [], False
+    for l in lines:
+        inside = l.startswith("# ///") or (inside and l.startswith("#"))
+        block.append(inside)
+    found = {}
+    for t in tokenize.tokenize(io.BytesIO(raw).readline):
+        if t.type != tokenize.COMMENT: continue
+        i, a, b = t.start[0] - 1, t.start[1], t.end[1]
+        if i in found or t.end[0] != t.start[0] or lines[i][a:b] != t.string or t.string[:1] != "#": raise ValueError(i)
+        found[i] = t.string
+        lines[i] = lines[i][:a] + lines[i][b:]
+    return enc, lines, found, block
+directive = re.compile(sys.argv[3], re.I)
+ea, la, ca, ba = side(sys.argv[1])
+eb, lb, cb, bb = side(sys.argv[2])
+if ea != eb or la != lb: sys.exit(1)
+for i in set(ca) | set(cb):
+    x, y = ca.get(i, ""), cb.get(i, "")
+    if x != y and (directive.search(x) or directive.search(y) or ba[i] or bb[i]): sys.exit(1)
+print("comment-only")'
+FZ_SH='function pre(s,  i, c, p) { for (i = 1; i <= length(s); i++) { c = substr(s, i, 1)
+         if (c == "#" && (i == 1 || index(" \t;&|()<>", p))) return i - 1; p = c } return length(s) }
+FILENAME == ARGV[1] { a[++n] = $0; ia = ($0 ~ /^# \/\/\//) || (ia && $0 ~ /^#/); ba[n] = ia; next }
+{ m++; ib = ($0 ~ /^# \/\/\//) || (ib && $0 ~ /^#/); if (m > n) exit; if ($0 == a[m]) next
+  k++; x = pre(a[m]); y = pre($0)
+  if (substr(a[m], 1, x) != substr($0, 1, y) || ba[m] || ib) bad = 1
+  if (tolower(substr(a[m], x + 1)) ~ d || tolower(substr($0, y + 1)) ~ d) bad = 1 }
+END { exit !(k > 0 && !bad && m == n) }'
+# fz_bash <args>: the bare bash every shell step runs under, its stdout to the caller; 0 only with exit 0 AND nothing on stderr
+# (bash 3.2 answers 0 on some syntax errors and says so on stderr alone).
+fz_bash() { env -i PATH=/usr/bin:/bin LC_ALL=C bash --noprofile --norc "$@" 2> "$fz_cd_/err" < /dev/null && [ ! -s "$fz_cd_/err" ]; }
+fz_comment_sh() { # over $fz_cd_/a and /b, each step only after the one before it holds: no blob runs unless it parses as one body
+  fz_bash -n "$fz_cd_/a" > /dev/null && fz_bash -n "$fz_cd_/b" > /dev/null || return 1
+  LC_ALL=C awk -v d="$FZ_DIRECTIVES" "$FZ_SH" "$fz_cd_/a" "$fz_cd_/b" 2> /dev/null < /dev/null || return 1
+  for fz_cs_ in a b; do
+    { printf 'f() {\n'; cat "$fz_cd_/$fz_cs_"; printf '\n}\n'; } > "$fz_cd_/w$fz_cs_" || return 1
+    fz_bash -n "$fz_cd_/w$fz_cs_" > /dev/null || return 1
+  done
+  for fz_cs_ in a b; do
+    printf 'declare -f f\n' >> "$fz_cd_/w$fz_cs_" && fz_bash "$fz_cd_/w$fz_cs_" > "$fz_cd_/d$fz_cs_" && [ -s "$fz_cd_/d$fz_cs_" ] || return 1
+  done
+  cmp -s "$fz_cd_/da" "$fz_cd_/db"
+}
+fz_comment() {
+  fz_cm_="${4%%$'\t'*}"; fz_cp_="${4#*$'\t'}"
+  case "$fz_cm_" in ":100644 100644 "*" M" | ":100755 100755 "*" M") ;; *) return 1 ;; esac
+  case "$fz_cp_" in *.py | *.sh | *.bash) ;; *) return 1 ;; esac
+  fz_cd_="$(mktemp -d "${TMPDIR:-/tmp}/mrs-comment.XXXXXX")" || return 1
+  fz_cr_=1
+  if git --no-replace-objects -C "$1" cat-file blob "$3:$fz_cp_" > "$fz_cd_/a" 2> /dev/null < /dev/null \
+    && git --no-replace-objects -C "$1" cat-file blob "$2:$fz_cp_" > "$fz_cd_/b" 2> /dev/null < /dev/null; then
+    case "$fz_cp_" in
+      *.py) fz_co_="$(python3 -I -c "$FZ_PY" "$fz_cd_/a" "$fz_cd_/b" "$FZ_DIRECTIVES" 2> /dev/null < /dev/null)" && [ "$fz_co_" = comment-only ] && fz_cr_=0 ;;
+      *) fz_comment_sh && fz_cr_=0 ;;
+    esac
+  fi
+  rm -rf "$fz_cd_"
+  return "$fz_cr_"
+}
 # fz_diff <worktree> <head> <pin> <sprint N> [story file] [story idx]: ONE diff pinned..HEAD, whatever the chain length; 0 when every
 # changed path is inside fz_accepted's set (the story file: fz_story; with a story file, also a path gate 3's Check 7
-# reads, from `validate-gate3-tables.sh 7-reads`, never mode 120000/160000 and never carry-over-backlog.md), else 1 with
+# reads, from `validate-gate3-tables.sh 7-reads`, never mode 120000/160000 and never carry-over-backlog.md) or changes comments
+# alone (fz_comment, asked last), else 1 with
 # FZL naming the first path outside it (or the failed diff).
 fz_diff() {
   FZL=""; fz_tab_=$'\t'; fz_c7d_=0; fz_c7_=""; fz_c7e_=""
@@ -2610,6 +2795,7 @@ fz_diff() {
     case "$fz_m_" in 120000 | 160000) ;; *)
       case "${fz_x_##*/}" in carry-over-backlog.md) ;; *)
         case "$fz_nl_$fz_c7_$fz_nl_" in *"$fz_nl_$fz_x_$fz_nl_"*) continue ;; esac ;; esac ;; esac
+    fz_comment "$1" "$2" "$3" "$fz_l_" && continue
     FZL="HEAD $2 is past the pinned sha $3 and $fz_x_ (mode $fz_m_) is no record of sprint $4"
     [ -z "$fz_c7e_" ] || FZL="$FZL; gate 3's Check 7 read set is unknown: $fz_c7e_"
     return 1
@@ -2619,7 +2805,7 @@ EOF
   return 0
 }
 if [ -n "$FZ_WT" ]; then
-  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3$TDIR$RD_NAME" ] && [ "$LEAD" = 0 ] && [ "$CHECK_N_SET" = 0 ] \
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3$TDIR$RD_NAME$FS_N" ] && [ "$LEAD" = 0 ] && [ "$CHECK_N_SET" = 0 ] \
     || refuse "--freeze-check takes no other argument; $USAGE"
   fz_h_="$(git --no-replace-objects -C "$FZ_WT" rev-parse -q --verify 'HEAD^{commit}' 2> /dev/null < /dev/null)" \
     || { printf 'FREEZE-VOID: %s has no readable HEAD\n' "$FZ_WT"; exit 1; }
@@ -2680,7 +2866,14 @@ if [ -n "$FZ_WT" ]; then
 fi
 [ -z "$TDIR" ] || [ -n "$NG3$SERIAL" ] || { [ -n "$SDIR" ] && [ -n "$OUT" ] && [ -z "$CHECK$RV" ]; } \
   || refuse "--transcript-dir is read only by the merge, --check-serial and --next-gate3; $USAGE"
-if [ -n "$NG3" ]; then
+if [ -n "$FS_N" ]; then
+  # FREEZE-STORY (header): a read, like NEXT-GATE3. GATE is set only so the role-file lift below runs.
+  OWNER="lead"
+  [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV$NG3$TDIR" ] && [ "$CHECK_N_SET$LEAD" = 00 ] \
+    || refuse "--freeze-story takes no other argument; $USAGE"
+  case "$FS_N" in *[!0-9]*) refuse "--freeze-story takes the sprint number, not '$FS_N'; $USAGE" ;; esac
+  GATE=code-review
+elif [ -n "$NG3" ]; then
   # NEXT-GATE3 (header): a read of the plan and review files. GATE is set only so the role-file lift below runs.
   OWNER="lead"
   [ -z "$SERIAL$SDIR$GATE$OUT$CHECK$STORY_F$R_BASE$R_FROZEN$RV" ] && [ "$CHECK_N_SET$LEAD" = 00 ] \
@@ -2734,7 +2927,7 @@ one_sprint() {
     || refuse "STORY-BIND: the review path names two sprints: the logical directory $1 reads sprint ${os_l_:-<none>} and the physical directory $2 reads sprint ${os_p_:-<none>}; write the review at the path qa.md names, with no symlink choosing its sprint"
 }
 [ -z "$SERIAL" ] || [ "$GATE" != qa ] || one_sprint "$(cd "$(dirname "$SERIAL")" 2> /dev/null && pwd)" "$(cd "$(dirname "$SERIAL")" 2> /dev/null && pwd -P)"
-if [ -n "$SERIAL$RV$NG3" ]; then :
+if [ -n "$SERIAL$RV$NG3$FS_N" ]; then :
 else
 SDIR="${SDIR%/}"
 [ -d "$SDIR" ] || refuse "shard directory $SDIR does not exist"
@@ -2787,6 +2980,7 @@ VSET="$(awk '/^## Verdict$/ { on = 1; next }
     | LC_ALL=C sort -u | tr '\n' ' ')"
 [ "$VSET" = "$WANT_VSET" ] \
   || refuse "$ROLE_NAME's ## Verdict template declares '${VSET% }', not exactly $RANKED; the worst-of ranking orders only those $NWORD"
+if [ -n "$FS_N" ]; then mrs_freeze_story "$FS_N" "$FS_I" "$FS_WT"; exit $?; fi
 if [ -n "$NG3" ]; then
   if [ -n "$TDIR" ]; then g3_pop "$NG3"; else next_gate3 "$NG3"; fi
   exit 0
