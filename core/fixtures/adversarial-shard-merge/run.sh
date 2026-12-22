@@ -669,10 +669,11 @@ cs_seal() { asm_sub "$WFD" --mark "$1" requirements adversary "$2" "findings=$3"
 # The shipped mark now runs --check-shard (wait-for-deliverable.sh header term 7), so a SECOND sealed sibling that
 # disagrees with the first is refused at its seal. That world is still reachable: a shard sealed by an engine half
 # whose mark has no merge beside it (term 7's absent-sibling case, today's behaviour). cs_seal_presib is that mark,
-# the shipped wait-for-deliverable.sh and content-seal.sh in a dir that holds no merge.
-CS_PRESIB="$WORK/cs-presib"; mkdir -p "$CS_PRESIB" && cp "$WFD" "$SRCDIR/content-seal.sh" "$CS_PRESIB/" \
+# the shipped wait-for-deliverable.sh and content-seal.sh in a dir that holds no merge. The dir ends in core/scripts, so
+# each start counts against the subject's row; its cell id is made of the call's own shard and count.
+CS_PRESIB="$WORK/cs-presib/core/scripts"; mkdir -p "$CS_PRESIB" && cp "$WFD" "$SRCDIR/content-seal.sh" "$CS_PRESIB/" \
   || { echo "FIXTURE BROKEN: cannot build the pre-sibling mark dir" >&2; exit 2; }
-cs_seal_presib() { bash "$CS_PRESIB/wait-for-deliverable.sh" --mark "$1" requirements adversary "$2" "findings=$3" >/dev/null 2>&1; }
+cs_seal_presib() { FXCELL="cli-presib-$2-$3" bash "$CS_PRESIB/wait-for-deliverable.sh" --mark "$1" requirements adversary "$2" "findings=$3" >/dev/null 2>&1; }
 p_cs_lead() { # lead_role against a SEALED sibling, both directions; an unsealed one and self are never the reference
   local m="$1" d w ok=1
   for w in "requirements|requirements.md" "requirements.md|requirements"; do
@@ -903,7 +904,8 @@ p_rd_missing() {
   local m="$1" d s c ok=1; d="$(doc_b3_world)" || return 1; s="$(dirname "$(dirname "$d")")"
   printf 'record\n' > "$s/test-strategy-resolution-p1.md" || return 1
   rd_set "$d/1.md" test-strategy-resolution-p1.md; rd_set "$d/2.md" "$s/test-strategy-resolution-p1.md"; rd_set "$d/3.md" "$s/test-strategy-resolution-p1.md"
-  c="$WORK/rd-missing-copy"; mkdir -p "$c" && for sb in merge-adversarial-shards resolve-record era-token content-seal validate-artifact-budget partition-document partition-subject validate-adversarial-convergence; do
+  # A path ending in core/scripts: mx answers the copy's content-seal.sh calls in process and counts the passes.
+  c="$WORK/rd-missing-copy/core/scripts"; mkdir -p "$c" && for sb in merge-adversarial-shards resolve-record era-token content-seal validate-artifact-budget partition-document partition-subject validate-adversarial-convergence; do
     cp "$(dirname "$m")/$sb.sh" "$c/" || return 1; done
   [ -f "$c/resolve-record.sh" ] || return 1
   run_doc_merge "$c/$(basename "$m")" "$d"                                  # near-miss: every sibling present

@@ -26,7 +26,7 @@
 #   K   listed, --complete   rc 1, `INCOMPLETE  1 allowlist row(s) remain`
 #   DG  both pre-push hooks: the READSET_VS span, extracted and sourced the way core/scripts/hermetic-run.sh does it,
 #       gives a listed fixture's digest input `#inproc listed <its cells.decl sha256>` and an unlisted one's
-#       `#inproc unlisted none` (dg.sh, no bash start beyond its own)
+#       `#inproc unlisted none` (dg_drive, in process, no bash start)
 #   DS  the same span extracts with readset_vs_store, readset_vs_input and readset_vs_inproc defined
 #
 # THE IN-PROCESS CELLS: every validator run is an in-process pass (drive -> inproc_run <probe copy> vip_main), logged as a
@@ -90,26 +90,26 @@ mk_world "$WORK/w-dirty" dirty && mk_world "$WORK/w-clean" clean && mk_world "$W
   || { echo "FIXTURE BROKEN: could not build the probe worlds byte-identical" >&2; exit 2; }
 
 # --- THE #inproc DIGEST ROW (arms DG, DS), read through each hook's READSET_VS span ----------------------------------
-# dg.sh <hooks dir> <seed root>: for each of the two hooks, the span is extracted and sourced exactly as
-# core/scripts/hermetic-run.sh does it (the sed span, then the `^readset_vs_store() ` guard, then `.` in a subshell, no
-# new bash), and readset_vs_input is driven over a LISTED fixture with a cells.decl and an UNLISTED one with none.
+# dg_drive <hooks dir> <seed root>: for each of the two hooks, the span is extracted as core/scripts/hermetic-run.sh does
+# it (the sed span, then the `^readset_vs_store() ` guard), and readset_vs_input is driven over a LISTED fixture with a
+# cells.decl and an UNLISTED one with none. IN PROCESS: inproc_run sources the span in a subshell stripped of this file's
+# functions and unexported variables, so a definition the span lacks is absent, and logs each pass under the hook the span
+# was cut from. `set -u` heads the cut file because inproc_run clears the options.
 # Prints `DS ok <hook>` when the span extracts with readset_vs_store and readset_vs_input defined,
 # and `DG ok <hook>` when both digest inputs carry their exact `#inproc` row.
-cat > "$WORK/dg.sh" <<'DG'
-#!/usr/bin/env bash
-set -u
-H="$1"; S="$2"
-sha="$(shasum -a 256 < "$S/core/fixtures/vl/cells.decl" | cut -d' ' -f1)"
-: > "$S/rows"
-for h in .githooks/pre-push core/git-hooks/pre-push; do
-  sed -n '/^# READSET_VS_BEGIN$/,/^# READSET_VS_END$/p' "$H/$h" > "$S/vs.$$.sh"
-  grep -q '^readset_vs_store() ' "$S/vs.$$.sh" || { echo "DS BAD $h no span"; continue; }
-  ( . "$S/vs.$$.sh"; type readset_vs_input > /dev/null 2>&1 && type readset_vs_inproc > /dev/null 2>&1 ) && echo "DS ok $h" || echo "DS BAD $h"
-  gl="$( . "$S/vs.$$.sh" && readset_vs_input vl "a b" "$S/rows" "$S" | grep '^#inproc ')"
-  gu="$( . "$S/vs.$$.sh" && readset_vs_input vu "a b" "$S/rows" "$S" | grep '^#inproc ')"
-  if [ "$gl" = "#inproc listed $sha" ] && [ "$gu" = "#inproc unlisted none" ]; then echo "DG ok $h"; else echo "DG BAD $h [$gl] [$gu]"; fi
-done
-DG
+dg_drive() {
+  local H="$1" S="$2" h sha gl gu
+  sha="$(shasum -a 256 < "$S/core/fixtures/vl/cells.decl" | cut -d' ' -f1)"
+  : > "$S/rows"
+  for h in .githooks/pre-push core/git-hooks/pre-push; do
+    { echo 'set -u'; sed -n '/^# READSET_VS_BEGIN$/,/^# READSET_VS_END$/p' "$H/$h"; } > "$S/vs.sh"
+    grep -q '^readset_vs_store() ' "$S/vs.sh" || { echo "DS BAD $h no span"; continue; }
+    INPROC_LOADED="$ROOT/$h" inproc_run "$S/vs.sh" declare -F readset_vs_input readset_vs_inproc > /dev/null 2>&1 && echo "DS ok $h" || echo "DS BAD $h"
+    gl="$(INPROC_LOADED="$ROOT/$h" inproc_run "$S/vs.sh" readset_vs_input vl "a b" "$S/rows" "$S" | grep '^#inproc ')"
+    gu="$(INPROC_LOADED="$ROOT/$h" inproc_run "$S/vs.sh" readset_vs_input vu "a b" "$S/rows" "$S" | grep '^#inproc ')"
+    if [ "$gl" = "#inproc listed $sha" ] && [ "$gu" = "#inproc unlisted none" ]; then echo "DG ok $h"; else echo "DG BAD $h [$gl] [$gu]"; fi
+  done
+}
 DGS="$WORK/dg-seed"; mkdir -p "$DGS/scripts" "$DGS/core/fixtures/vl" "$DGS/core/fixtures/vu" \
   && printf 'cli core/scripts/g.sh a\n' > "$DGS/core/fixtures/vl/cells.decl" \
   && printf '# probe\nvl\tseeded\n' > "$DGS/scripts/fixture-inprocess-allowlist.txt" \
@@ -174,7 +174,7 @@ dv() {
 # --- the unmutated arms ---------------------------------------------------------------------------------------------
 drive dirty "$WORK/w-dirty" & drive clean "$WORK/w-clean" & drive k "$WORK/w-listed" --complete &
 dv derive "$WORK/w-dirty" &
-bash "$WORK/dg.sh" "$DGH" "$DGS" > "$WORK/c.dg.out" 2>&1 &
+dg_drive "$DGH" "$DGS" > "$WORK/c.dg.out" 2>&1 &
 wait
 B_DR=0; B_C=0
 dfail() { bad "$1 fails on the dirty world (rc $(cat "$WORK/c.dirty.rc")): $(head -c 600 "$WORK/c.dirty.out" | tr '\n' ' ')"; }

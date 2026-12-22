@@ -46,12 +46,14 @@
 # every NDP, NDC and document-self-probe figure in the history above describes the tree before that, and only the rows below are current.
 # 480 to 463, BL-1059: T1's four SELF_ID worlds are copies of the cached B3 world with the self line rewritten (self_world; SELF_ID enters a world only through self_line,
 # never the hook payload), WC0 compares its copy against EQ1's fresh CLI pass instead of building and merging a second fresh world, and A1 reads WC0's copy merge.
-331 *
+# 331 to 330, BL-1268 item 15: the ceiling copy (p_ceiling) sits at a path ending in core/scripts/, so its gate
+# validator is asked in process: inproc validate-adversarial-convergence 6 to 7, and its merge pass now counts, 80 to 81.
+330 *
 11 core/scripts/merge-adversarial-shards.sh
 8 core/scripts/content-seal.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-80 inproc:core/scripts/merge-adversarial-shards.sh
+81 inproc:core/scripts/merge-adversarial-shards.sh
 2 core/scripts/validate-adversarial-convergence.sh
 0 core/scripts/wait-for-deliverable.sh
 122 inproc:core/scripts/content-seal.sh
-6 inproc:core/scripts/validate-adversarial-convergence.sh
+7 inproc:core/scripts/validate-adversarial-convergence.sh

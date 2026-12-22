@@ -19,7 +19,9 @@
 #   partition-document.sh --reassemble <dir>
 #       after an --assemble --keep: writes the kept copies over the document once, only while the document is
 #       still the bytes that assembly wrote; the out-of-scope gaps are read from `sections/.before`. Prints
-#       `REASSEMBLED:`; removes the copies.
+#       `REASSEMBLED: <doc> sha256=<new> from=<first assembly>` and removes the copies. Run again it prints
+#       `UNCHANGED: <doc> sha256=<new> from=<first assembly>`, exit 0; a run that died part way is finished by
+#       the next one. join-remediator-shards.sh calls it from the section-lane join.
 #   partition-document.sh --part-sha <doc> [--expect-sha <sha256>]
 #   partition-document.sh --part-sha --rows <root> [--scope-ref <sha>]
 #       stdout: one `<ordinal>=<sha256>` line per part, in map order, then one `run:<o>,<o>,...` line per
@@ -183,7 +185,11 @@
 #   gap\t<first>\t<last>\t<sha256 of those lines>   scoped only: one per out-of-scope range,
 #                                                   interleaved with the parts in line order, so
 #                                                   part and gap rows together tile the document
-#   assembled\t<hex of the document as assembled>   appended by a successful --assemble
+#   assembled\t<hex of the document as assembled>   appended by a successful --assemble, rewritten by
+#                                                   --reassemble to the document as reassembled
+#   reassembled_from\t<hex>                         written by --reassemble: the `assembled` sha it replaced
+#   copy\t<ordinal>\t<hex>                         written by --reassemble, one per part: the section copy as staged;
+#                                                   a copy is deleted only while it is at this sha
 #   Beside it, `<dir>/sections/.before`: the document's bytes as split, never removed here.
 #
 # ASSEMBLY, IN THIS ORDER, AND EACH STEP IS WHY THE NEXT IS SAFE
@@ -846,40 +852,113 @@ EOF
 
   --reassemble)
     # THE SECOND ASSEMBLY of a join that kept its section copies (`--assemble <dir> --keep`): serial lanes
-    # edit `sections/<ordinal>.md`, section-local, and this writes them over the document once. It refuses
-    # unless the document is still the bytes the first assembly wrote, and rewrites the `assembled` row.
+    # edit `sections/<ordinal>.md`, section-local, and this writes them over the document once, then rewrites
+    # the `assembled` row. ORDER OF EFFECTS: the document, the manifest, the copies. A run that
+    # died between two of them is finished by the next:
+    #   (a) `reassembled_from` present and the document at the `assembled` sha: only copies can be left. Each is
+    #       deleted when it is still at its `copy` row; any other is a late edit, so it is kept and refused.
+    #   (b) the document already holds the bytes the copies make: the manifest was not written. Finish.
+    #   (c) otherwise the document must still be the bytes the first assembly wrote; a foreign write refuses.
     [ "$#" -eq 2 ] || refuse "usage: --reassemble <dir>"
     DIR="$2"; MF="$DIR/sections/.manifest"
     [ -f "$MF" ] || refuse "no manifest at $MF"
     DOC="$(manifest_field "$MF" document)"; DONE="$(manifest_field "$MF" assembled)"
     [ -n "$DOC" ] && [ -f "$DOC" ] || refuse "the document the manifest names is gone"
     [ -n "$DONE" ] || refuse "$MF has no assembled row; --reassemble follows an --assemble --keep"
-    [ "$(sha_of "$DOC")" = "$DONE" ] || refuse "$DOC is no longer the bytes the first assembly wrote (sha256 $DONE); something wrote it while the lanes edited"
-    [ -f "$DIR/sections/.before" ] || refuse "no $DIR/sections/.before to read the out-of-scope ranges from"
     TAB="$(printf '\t')"
+    NL=$'\n'
+    RFROM=""
+    while IFS="$TAB" read -r kind f1 f2; do [ "$kind" != reassembled_from ] || RFROM="$f1"; done < "$MF"
+    NOW="$(sha_of "$DOC")"
     ORDS="$(awk -F'\t' '$1 == "part" { print $2 }' "$MF")"
-    for o in $ORDS; do [ -f "$DIR/sections/$o.md" ] || refuse "kept section $o is missing from $DIR/sections; --assemble was not run with --keep"; done
+    [ -n "$ORDS" ] || refuse "$MF lists no part"
+    HAVE=""; MISS=""
+    for o in $ORDS; do
+      if [ -f "$DIR/sections/$o.md" ]; then HAVE="$HAVE $o"; else MISS="${MISS:-$o}"; fi
+    done
+    T="$(dirname "$DOC")/.$(basename "$DOC").reassemble.$$"
+    # restage: the manifest's rows into T, a part from its copy, a gap from `.before`.
+    restage() {
+      : > "$T" || return 1
+      while IFS="$TAB" read -r kind f1 f2 f3; do
+        case "$kind" in
+          part) cat "$DIR/sections/$f1.md" >> "$T" 2>/dev/null || { RS_AT="section $f1"; return 1; } ;;
+          gap) tail -n "+$f1" "$DIR/sections/.before" | head -n "$((f2 - f1 + 1))" >> "$T" || { RS_AT="gap lines $f1-$f2"; return 1; } ;;
+        esac
+      done < "$MF"
+    }
+    # copy_rows <ordinal>...: CROWS = one `copy` row per named section copy, by its bytes now, from one hash process.
+    # Status 1 when any copy could not be hashed.
+    copy_rows() {
+      local o h out; local -a cr_f
+      CROWS=""; cr_f=()
+      for o in "$@"; do cr_f+=("$DIR/sections/$o.md"); done
+      if command -v shasum >/dev/null 2>&1; then out="$(shasum -a 256 "${cr_f[@]}" 2>/dev/null)" || return 1
+      else out="$(sha256sum "${cr_f[@]}" 2>/dev/null)" || return 1; fi
+      while IFS=' ' read -r h _; do
+        [ "$#" -gt 0 ] && [ -n "$h" ] || return 1
+        CROWS="${CROWS}copy$TAB$1$TAB${h#\\}$NL"; shift
+      done <<CR_OUT
+$out
+CR_OUT
+      [ "$#" -eq 0 ]
+    }
+    # drop_copies <sha the document holds> <ordinal>...: delete each copy still at its `copy` row; keep and refuse the rest.
+    drop_copies() {
+      local at="$1" o h rows stay=""; local -a dc_f
+      shift; dc_f=(); rows="$NL$(grep '^copy	' "$MF")$NL"
+      copy_rows "$@" || refuse "cannot hash the section copies left in $DIR/sections; nothing deleted, run --reassemble again"
+      while IFS="$TAB" read -r _ o h; do
+        [ -n "$o" ] || continue
+        case "$rows" in
+          *"${NL}copy$TAB$o$TAB$h$NL"*) dc_f+=("$DIR/sections/$o.md") ;;
+          *) stay="$stay $o.md" ;;
+        esac
+      done <<DC_ROWS
+$CROWS
+DC_ROWS
+      [ "${#dc_f[@]}" -eq 0 ] || rm -f "${dc_f[@]}"
+      [ -z "$stay" ] || refuse "$DOC is reassembled (sha256 $at), and these copies in $DIR/sections were written after their bytes were read for it:$stay. They are kept, and their late edits may not be in $DOC. Move them out of $DIR/sections and keep them, run the same command again, then make their edits in $DOC after the lane join has written its record"
+    }
+    RS_AT="$T"
+    if [ -n "$RFROM" ] && [ "$NOW" = "$DONE" ]; then
+      if [ -n "$HAVE" ]; then
+        # shellcheck disable=SC2086
+        drop_copies "$DONE" $HAVE
+      fi
+      printf 'UNCHANGED: %s sha256=%s from=%s\n' "$DOC" "$DONE" "$RFROM"
+      exit 0
+    fi
+    MOVED="$DOC is no longer the bytes the first assembly wrote (sha256 $DONE); something wrote it while the lanes edited"
+    if [ -n "$MISS" ]; then
+      [ "$NOW" = "$DONE" ] || refuse "$MOVED"
+      refuse "kept section $MISS is missing from $DIR/sections; --assemble was not run with --keep"
+    fi
+    [ -f "$DIR/sections/.before" ] || refuse "no $DIR/sections/.before to read the out-of-scope ranges from"
     LAST="$(printf '%s\n' "$ORDS" | tail -n 1)"
     for o in $ORDS; do
       [ "$o" = "$LAST" ] && continue
       [ -s "$DIR/sections/$o.md" ] || continue
       [ "$(tail -c 1 "$DIR/sections/$o.md" | wc -l | tr -d ' ')" -eq 1 ] || refuse "section $o does not end in a newline; it would glue onto the heading of the next section"
     done
-    T="$(dirname "$DOC")/.$(basename "$DOC").reassemble.$$"
-    : > "$T" || refuse "cannot stage $T"
-    while IFS="$TAB" read -r kind f1 f2 f3; do
-      case "$kind" in
-        part) cat "$DIR/sections/$f1.md" >> "$T" || { rm -f "$T"; refuse "cannot stage section $f1"; } ;;
-        gap) tail -n "+$f1" "$DIR/sections/.before" | head -n "$((f2 - f1 + 1))" >> "$T" || { rm -f "$T"; refuse "cannot stage gap lines $f1-$f2"; } ;;
-      esac
-    done < "$MF"
-    [ "$(sha_of "$DOC")" = "$DONE" ] || { rm -f "$T"; refuse "$DOC moved while it was being reassembled; nothing written"; }
-    cp -p "$DOC" "$T.m" && cat "$T" > "$T.m" && mv "$T.m" "$DOC" || { rm -f "$T" "$T.m"; refuse "cannot write $DOC"; }
+    # Hashed BEFORE the staging read: a copy written at any point after this differs from its row and is kept.
+    # shellcheck disable=SC2086
+    copy_rows $ORDS || refuse "cannot hash the section copies in $DIR/sections; nothing written"
+    STAGED="$CROWS"
+    restage || { rm -f "$T"; refuse "cannot stage $RS_AT"; }
+    if [ "$NOW" != "$DONE" ]; then
+      cmp -s "$T" "$DOC" || { rm -f "$T"; refuse "$MOVED"; }
+    else
+      [ "$(sha_of "$DOC")" = "$DONE" ] || { rm -f "$T"; refuse "$DOC moved while it was being reassembled; nothing written"; }
+      cp -p "$DOC" "$T.m" && cat "$T" > "$T.m" && mv "$T.m" "$DOC" || { rm -f "$T" "$T.m"; refuse "cannot write $DOC"; }
+    fi
     rm -f "$T"
     NEW="$(sha_of "$DOC")"
-    { grep -v '^assembled	' "$MF"; printf 'assembled\t%s\n' "$NEW"; } > "$MF.$$" && mv "$MF.$$" "$MF" || refuse "$DOC was written but $MF could not record it (sha256 $NEW)"
-    for o in $ORDS; do rm -f "$DIR/sections/$o.md"; done
-    printf 'REASSEMBLED: %s sha256=%s\n' "$DOC" "$NEW"
+    [ -n "$NEW" ] || refuse "$DOC was written but cannot be hashed; run --reassemble again"
+    { grep -vE '^(assembled|reassembled_from|copy)	' "$MF" && printf '%sreassembled_from\t%s\nassembled\t%s\n' "$STAGED" "$DONE" "$NEW"; } > "$MF.$$" && mv "$MF.$$" "$MF" || refuse "$DOC was written but $MF could not record it (sha256 $NEW)"
+    # shellcheck disable=SC2086
+    drop_copies "$NEW" $ORDS
+    printf 'REASSEMBLED: %s sha256=%s from=%s\n' "$DOC" "$NEW" "$DONE"
     exit 0 ;;
 
   --assemble)

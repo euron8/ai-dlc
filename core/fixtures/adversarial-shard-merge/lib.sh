@@ -510,8 +510,8 @@ bind_scratch "$WORK"
 # PATH=) reach it as they reach the CLI; redirections stay at the call site. Every arm drives the merge
 # through ASM_RUN, `bash` (the CLI, the default and content-seal/merge-arms.sh's) or `mx` (run.sh sets it).
 ASM_RUN="${ASM_RUN:-bash}"
-# asm_sub <script> <args...> -- ask the gate validator or wait-for-deliverable.sh. The shipped sibling under core/scripts/ is asked IN
-# PROCESS when the fixture runs under mx (vac_main, wfd_mark_main: see mx); a copy in a world, and every other layout, is started as `bash`.
+# asm_sub <script> <args...> -- ask the gate validator or wait-for-deliverable.sh. A path ending in core/scripts/<name>, the shipped
+# sibling or a copy built there, is asked IN PROCESS when the fixture runs under mx (vac_main, wfd_mark_main: see mx); every other path is started as `bash`.
 # The CLI half of the validator is driven once per distinct outcome by vac_eq_arm; content-seal/merge-arms.sh, which sources this lib
 # with ASM_RUN=bash, starts it as a program.
 asm_sub() {
@@ -645,7 +645,8 @@ p_clean() { # every shard stamped NOT_MET, summed blocking == the ceiling -> MET
 }
 p_ceiling() { # the ceiling is READ from the sibling: a copy whose sibling says 6 merges B3 as MET
   local m="$1" sd d o
-  sd="$(mktemp -d "$WORK/ceil.XXXXXX")" || return 1
+  # The copy sits at a path ending in core/scripts, so asm_sub asks its gate validator in process and the passes count.
+  sd="$(mktemp -d "$WORK/ceil.XXXXXX")/core/scripts" && mkdir -p "$sd" || return 1
   cp "$m" "$sd/merge-adversarial-shards.sh"
   sed 's/^MAJOR_EXIT_CEILING=3$/MAJOR_EXIT_CEILING=6/' "$(dirname "$m")/validate-adversarial-convergence.sh" \
     > "$sd/validate-adversarial-convergence.sh"

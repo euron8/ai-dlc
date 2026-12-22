@@ -973,7 +973,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    artifact: <path of the artifact under review>
    artifact_sha_before: <MUST equal the resolved pass's artifact_sha>
    artifact_sha_after:  <sha256 after the resolution>
-   artifact_bytes_before / artifact_bytes_after: <int>
+   artifact_bytes_before: <int>
+   artifact_bytes_after: <int>
    scope_delta: <what changed, concretely>
    locked_requirements_touched: <none | entries + the operator's authorization>   # absent reads as none
    operator_authorization: <ISO-8601 UTC ts of the operator's message> | "<verbatim quote of it, >=12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>"
@@ -998,6 +999,27 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    stem: every stem's after sha equals that stem's sha in one earlier pass's `artifact_sha`.
    Write the separator as `@` only if `scripts/ai-dlc/merge-adversarial-shards.sh --pair-sep`
    prints exactly `@`, otherwise `=`; both are accepted.
+
+   **A `CHANGE_APPROACH` or `CUT_SCOPE` record is written BEFORE its repair, with its after fields
+   `PENDING`.** Follow this order:
+   1. Write the record with the literal `PENDING`, alone, as the whole value of
+      `artifact_sha_after` and of `artifact_bytes_after`. Fill every other field. No other kind
+      accepts `PENDING`.
+   2. Clear the pause flag (`rm -f _bmad-output/pipeline-paused.flag`), then dispatch the repair the
+      record authorizes.
+   3. When the repair is done, replace both `PENDING` values with the sha256 and the byte count of
+      the files on disk, in the form the record's `artifact_sha_before` and `artifact_bytes_before`
+      use.
+   4. Confirm that no `PENDING` is left in the record, and that
+      `bash scripts/ai-dlc/validate-adversarial-convergence.sh --series <the series prefix> --cycle-state --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`
+      answers `RESOLVED`. It answers `RESOLVED` on a `PENDING` record too, so check both.
+   5. Dispatch the verification pass (step 4, VERIFY).
+   When a record's after-state is the only thing wrong with it, `--cycle-state` answers `UNFILLED`
+   (exit 3) and every dispatch is denied. That covers the last pass's own record (`PENDING` on a kind
+   that does not accept it, or a value that only opens with `PENDING`) and a record a later pass has
+   followed (a field still `PENDING`, or an `artifact_sha_after` that is not the sha that pass
+   reviewed). Make the fix that answer names, in that same record or files; no operator decision is
+   owed, and no second record is written.
 
    **THE CYCLE GETS ONE SANCTIONED RESOLUTION; A SECOND MUST BE ANCHORED.** Arms C, D and E
    each STOP the cycle and all three take this same exit, so a cycle stopped and released
@@ -1209,25 +1231,26 @@ from round one's record name; copy LANE-ARTIFACT, never infer it from `--artifac
 which names the subject pass-1 round's lane record).
 Beside it the round-one join prints `LANE-ARTIFACT-PATH: <path>`, the lane join's `--artifact-path`
 spelled as the write ledger spells it: the slot `<state basename>/planning-artifacts/s<N>` after a
-files round, the assembled document after a sections round (project-relative when it lies outside the
-state dir, `<state basename>/...` when inside it), the state basename after a subject round. Copy
+files round, the assembled document after a sections round joined without `--keep-sections`
+(project-relative when it lies outside the state dir, `<state basename>/...` when inside it), round
+one's `<shard dir>/sections` after a sections round joined with `--keep-sections`, the state basename after a subject round. Copy
 LANE-ARTIFACT-PATH, never infer it from the slot, the state dir or the document's location. Below,
 `<lane artifact>`, `<M>` and `<path>` are those lines' values.
-Dispatch ONE serial remediator per lane, in parallel, each brief carrying its `LANE:` line, its
+Dispatch ONE serial remediator per lane, in parallel, for each lane that has a `LANE-ITEM:` line or a
+finding the lead routed to it by hand, and none for a lane with neither, each brief carrying its `LANE:` line, its
 `LANE-ITEM:` lines and every `ESCALATED:` line verbatim, the text of `cross.brief` when a `LANE-ITEM:` is a `CROSS:` item, and the line `shard: none (authoring-chain)`
 (Rule 28 exception 3: it reads the joined record the shards produced; commentary goes after the
 closing parenthesis), as a second PARTS-MODE round: lane `<n>`
 writes its part `s<N>/shards/<lane artifact>-repair-p<M>/lane-<n>.md` and edits only its lane's
 files; the part opens with its own
 `- artifact:` / `- artifact_sha_before:` / `- artifact_sha_after:` triple per file it edits, each
-before equal to the bytes round one's join left, so Check 24 arm J2 chains the lanes between the
-join and the fan-in. Beat-join the lanes with `--complete`
+before equal to the bytes round one's join left. Beat-join the lanes with `--complete`
 and run the same join over them, files mode, `--artifact <lane artifact> --pass <M>
 --artifact-path <path>` (`<path>` copied from `LANE-ARTIFACT-PATH:`), so a file two lanes wrote, or one no lane cites, refuses exactly as in round
 one; it writes `s<N>/<lane artifact>-repair-p<M>.md` and prints no `LANE:` line. Then dispatch
 ONE fan-in serial remediator, briefed with the same `shard: none (authoring-chain)` line, every `FANIN:` line of ROUND ONE's `.join-plan`, every `ESCALATED:` line the
-lane join printed and the text of `cross.brief`, which appends to that record as above. A round whose join prints `LANE-COUNT: 1` and `FANIN-COUNT: 0`
-is one lane with no fan-in. A round whose join prints `LANE-COUNT: 0` and a `FANIN-COUNT` above 0 has no lane round and no lane remediator: ONE serial remediator, briefed with the same `shard: none (authoring-chain)` line, every `FANIN:` and `ESCALATED:` line of round one's `.join-plan` and the text of `cross.brief`, appends to round one's record. In `--sources` mode the
+lane join printed and the text of `cross.brief`, which appends to that record as above. A round whose join prints one `LANE:` line and `FANIN-COUNT: 0`,
+and whose lane has a `LANE-ITEM:` line or a finding the lead routed to it by hand, is one lane with no fan-in. A round whose join prints no `LANE-ITEM:` line has no lane round and no lane remediator when the lead routed no finding to a lane by hand: where its `FANIN-COUNT` is above 0, or the lead routed a finding serial by hand, ONE serial remediator, briefed with the same `shard: none (authoring-chain)` line, the path of round one's record, every `FANIN:` and `ESCALATED:` line of round one's `.join-plan`, every finding the lead routed serial by hand and the text of `cross.brief`, appends to round one's record. In `--sources` mode the
 `ESCALATED:` lines are the lead's to adjudicate, never a re-dispatch of the serial remediator:
 that record may be the serial remediator's own, so no `LANE:` or `FANIN:` line. An
 escalated entry is closed only by a later `repaired` entry carrying `- closes: <part> <entry>`
@@ -1245,13 +1268,23 @@ serial writer's `source:` token carries across the records passed (a shard's own
 the lead's to adjudicate, as an open escalation is, and is never a refusal. The join also refuses a `repaired` MAJOR or CRITICAL whose claim sets part of the
 fix aside as outside the shard or not required without naming a hand-off.
 
+**Hand-routed lanes owe the sweep.** When the lead routes findings by hand to any lane of a plan with two or more lanes and no `FANIN: sweep` line, dispatch the fan-in after the lane join even at `FANIN-COUNT: 0`, and write the sweep into its brief: `grep -rn -F` the text each lane replaced over the assembled files, and repair every hit a lane edit left in another lane.
+
+**Join a hand-routed lane round from the plan's lines.** For a plan with no `LANE-ITEM:` line, `gen-round-briefs.sh` prints no `lane join:` command. When the lead routed a finding to a lane of that plan by hand, run this after every lane remediator has delivered:
+`scripts/ai-dlc/join-remediator-shards.sh --sprint <N> --artifact <lane artifact> --pass <M> --artifact-path <path> --since <ISO> --until <ISO>`
+Copy `<lane artifact>` and `<M>` from the plan's `LANE-ARTIFACT:` line and `<path>` from its `LANE-ARTIFACT-PATH:` line. `--since` is the time of the first lane dispatch, and `--until` is a time after the last lane delivered.
+
 **Every lane and fan-in brief carries the SPEC render rule.** When a remediator in the round may append a `(decision)` to a spec's `.memlog.md`, its brief tells it to re-derive `SPEC.md` and append its Render line before its own `--mark` (a lane) or `--mark-repair` (the fan-in), and carries these two sentences verbatim:
 A Render is one whole-file write of `SPEC.md` with the Write tool, by the writer that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose writer made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.
 When a finding, or a `SPEC-RENDER: DEFERRED` line, names a Render line, whether or not a `(decision)` follows it, the remediator it reaches appends `- (event) Correction <pass>: line <n> "<false Render line>" was a Hand-edit` to `.memlog.md` (`<n>` is the memlog's whole-file line number, frontmatter included), walks every `(decision)` since the last true Render, Writes `SPEC.md` whole, and appends `- (event) Render <pass>-render: re-derived from memlog through <last decision>`, a pass label not already in `.memlog.md`.
 
 **Commit each round before the next opens.** One commit per round holds the round's repair record and the artifact it repaired, made after the serial tail's last write to that artifact (`requirements-bookkeeping.sh`, a render, a seal) and before the next round's partition. `partition-document.sh --shard-dir` for round M and the join of round M refuse while round M-1's record is uncommitted; commit it and rerun. A series whose pass-1 shard directory carries no `.era` token prints `ROUND-COMMIT: SKIP pre-era <name>` and is not judged; leave that series' commits as they are.
 
-**Section lanes for a single-document round.** Join with `--keep-sections`: the plan's lanes are section copies (the `LANE-SECTIONS:` line names them); each lane edits only its `sections/<n>.md`, with section-local lines; after the last lane run `partition-document.sh --reassemble <repair-dir>` once.
+**Section lanes for a single-document round.** Join with `--keep-sections`: the plan's lanes are section copies (the `LANE-SECTIONS:` line names them). Each lane edits only its `sections/<n>.md`, with section-local lines, never the document. After every lane has delivered, run the lane join with the `--artifact-path` that the plan's `LANE-ARTIFACT-PATH:` line prints, round one's `sections` directory. That join writes the document once from the copies, removes the copies and writes the lanes' record; never run `partition-document.sh --reassemble` by hand. Dispatch the fan-in only after that join exits 0. The fan-in edits the document, never a copy: it reads a `sections/<n>.md:<l>` cite in a `FANIN:` line as section `<n>` of the document and finds the place by the text the line quotes. A `--keep-sections` round with no lane round needs no reassembly: round one's join already wrote the document, and its one serial remediator edits the document.
+
+**A section lane defers the derivations that read the document.** Each section lane's brief says: a `derivation:` fence that reads the document names it by its project-relative path, never `sections/<n>.md`, and records the output expected after the lane join reassembles it; a part with such a fence states `- derivations: deferred to the join (section/subject shard)`. The lane join replays the derivations of every lane part, deferred or not, after it reassembles the document.
+
+**When the section-lane join refuses stale fences**, the document is already reassembled, the copies are gone and no record is written. The refusal names every stale part and fence. Send ONE fresh remediator, which corrects each named fence in its part against the document, states `- derivations: replayed <n>` in each part it corrected and closes each of those parts with `--mark`. It leaves every part the refusal does not name as it is, one that still states the deferral included. Then run the same lane join again with the same `--since` and `--until`.
 
 **The SPEC renders where it is decided.** Whoever appends a `(decision)` to the spec's `.memlog.md` re-derives `SPEC.md` and appends its Render line before its own `--mark` or `--mark-repair`: the SPEC part's shard, and any serial, lane, fan-in or single remediator whose block appended one. No render agent is dispatched; a lead that Writes `SPEC.md` whole itself and appends its own Render line has rendered. A subject-mode join prints `SPEC-RENDER: DEFERRED` when the SPEC part marked without rendering, and still writes its record, so it is never run again and "After a join refusal" item 1b ("Re-run one part with `--rerun`") does not apply: re-dispatch the SPEC part, with its generated brief, as a NEW agent, to re-derive `SPEC.md` whole from `.memlog.md` and append its Render line before the serial remediator is dispatched. `--sources` and `--escalations` over the finished records refuse a stale SPEC. A `SPEC-RENDER: DEFERRED` that names "uncorrected Render line(s)" goes to the `repair-single` Correction path, never to a re-dispatch of the SPEC part.
 A Render is one whole-file write of `SPEC.md` with the Write tool, by the writer that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose writer made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.
@@ -1340,8 +1373,9 @@ document in place. Otherwise, in this order:
    runs `partition-document.sh --assemble <that dir>`, which refuses when the document moved since
    the split, a section is missing or a foreign file is present; on any refusal the join exits 2
    and writes neither the document nor the record. Otherwise the document is written atomically
-   from the sections, the manifest records the assembled sha, the section copies are removed, and
-   the join writes the one repair record.
+   from the sections, the manifest records the assembled sha, and
+   the join writes the one repair record. The section copies are removed at this join, or, after a
+   join with `--keep-sections`, at the lane join; with no lane round they stay, and nothing reads them.
 4. **Cross-section.** The serial cross-section remediator then edits the ASSEMBLED document in
    place and APPENDS its entries to the joined record, opening them with its own `- artifact:` /
    `- artifact_sha_before:` / `- artifact_sha_after:` triple, its before equal to the join's after.
@@ -1441,12 +1475,12 @@ adversarial pass, or at
 failure. Both open with `- artifact:`, `- artifact_sha_before:` and `- artifact_sha_after:` —
 the repaired file and its whole-file sha256 on each side, as `team-roles/remediator.md` teaches.
 A serial remediator appending to a joined record opens its entries with its own such triple,
-its before equal to the join's after, so Check 24 arm J2 chains the join and the serial edit.
+its before equal to the join's after.
 Per finding — or per failed check — the disposition, the edit site, and the command
 that derives every factual claim the repair asserts, with its output. The next adversarial pass
 verifies against that record; so does the gate's re-run of the failed checks.
 
-**At a gate failure, give the remediator its own agent id.** When the caller is a gate failure, the id goes to ONE remediator, never to a shard, and that brief names the live `gate_nonce`, the remediator's own id, and the pass's FAILed check ids for its `repaired_checks:`. The id is one token of at least 8 characters, carrying a digit, made of letters, digits and `_@.:-` only, its first character a letter or digit: the teammate name you dispatch it under, or, when no name is known at dispatch, the agentId the spawn result returns, sent to it after the spawn. Unsharded, it is the remediator, and it writes the id into the gate's record `s<N>/gate-<type>-repair-p<M>.md`, the only remediator record the gate reads. The guard reads that record and a second home, `${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<nonce>.repair.md`, lifting on either only when it carries the live nonce; the gate never reads the second home, so writing it never discharges the gate's record. Sharded, the join's record carries no agent id, and the one is a serial-round remediator: the fan-in remediator when the round-one join prints `FANIN-COUNT:` above 0, otherwise the lane-1 remediator; in the sharded case only it writes `gate-adjudication/<nonce>.repair.md`, carrying its own id. When none of ESCALATED-COUNT, CROSS-COUNT and WORKLIST-COUNT is above 0 and the lead routed no finding serial, no serial remediator runs and the guard has no record to lift on: the deny stands until a re-run of the failed check per `gate-validation.md` "Gate Failure" writes a newest pass bound to a dispatch that records no FAIL, every FAIL is covered by an in-force SUPPRESSED entry or a verified waiver, or an operator authorization lifts it. The remediator writes its id as `remediator_agent_id:`, and the gate-remediation guard (`.claude/hooks/ai-dlc-gate-remediation-guard.sh`) lifts on that record when this session's transcript carries the id, refuses when the transcript is readable and does not carry it, and lifts unverified, logged, when no transcript is readable at all; a record with no id lifts nothing. The record's fields and their line grammar are `team-roles/remediator.md`'s paragraph **A gate repair record carries the live gate nonce**.
+**At a gate failure, give the remediator its own agent id.** When the caller is a gate failure, the id goes to ONE remediator, never to a shard, and that brief names the live `gate_nonce`, the remediator's own id, and the pass's FAILed check ids for its `repaired_checks:`. The id is one token of at least 8 characters, carrying a digit, made of letters, digits and `_@.:-` only, its first character a letter or digit: the teammate name you dispatch it under, or, when no name is known at dispatch, the agentId the spawn result returns, sent to it after the spawn. Unsharded, it is the remediator, and it writes the id into the gate's record `s<N>/gate-<type>-repair-p<M>.md`, the only remediator record the gate reads. The guard reads that record and a second home, `${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<nonce>.repair.md`, lifting on either only when it carries the live nonce; the gate never reads the second home, so writing it never discharges the gate's record. Sharded, the join's record carries no agent id, and the one is a serial-round remediator: the fan-in remediator when one is dispatched, otherwise the one serial remediator of a round with no lane round, otherwise the lowest-numbered lane remediator dispatched; in the sharded case only it writes `gate-adjudication/<nonce>.repair.md`, carrying its own id. When none of ESCALATED-COUNT, CROSS-COUNT and WORKLIST-COUNT is above 0 and the lead routed no finding serial, no serial remediator runs and the guard has no record to lift on: the deny stands until a re-run of the failed check per `gate-validation.md` "Gate Failure" writes a newest pass bound to a dispatch that records no FAIL, every FAIL is covered by an in-force SUPPRESSED entry or a verified waiver, or an operator authorization lifts it. The remediator writes its id as `remediator_agent_id:`, and the gate-remediation guard (`.claude/hooks/ai-dlc-gate-remediation-guard.sh`) lifts on that record when this session's transcript carries the id, refuses when the transcript is readable and does not carry it, and lifts unverified, logged, when no transcript is readable at all; a record with no id lifts nothing. The record's fields and their line grammar are `team-roles/remediator.md`'s paragraph **A gate repair record carries the live gate nonce**.
 
 **Repair record name, again.** The adversarial repair record is `<artifact>-repair-p<M>.md` with no round word, never `<artifact>-adversarial-repair-p<M>.md` or `<artifact>-adversarial-p<k>-repair-p<M>.md`, whether a join or a serial remediator writes it; the join refuses the first of those wrong shapes.
 
@@ -1461,7 +1495,7 @@ synchronously, and needs no beat until the serial remediator appends to it. A se
 remediator whose block appended a `(decision)` entry to a spec's `.memlog.md` re-renders
 `SPEC.md` and appends its `- (event) Render <pass>: re-derived from memlog through <last decision>`
 line before its `--mark-repair`, so the render lies inside the dispatch this beat joins; the lead
-dispatches no separate render agent. The brief of a serial or unsharded remediator names `--mark-repair`, never `--mark`.
+dispatches no separate render agent. The brief of a remediator that writes or appends to a top-level repair record, `s<N>/<name>-repair-p<M>.md` (the fan-in, the one serial remediator of a round with no lane round, or an unsharded remediator), names `--mark-repair`, never `--mark`; the brief of a lane remediator, or of any other remediator that writes a part under `s<N>/shards/`, names `--mark`, never `--mark-repair`.
 
 **A serial render is a whole-file write with the Write tool.** A serial or unsharded remediator's Render follows the same definition:
 A Render is one whole-file write of `SPEC.md` with the Write tool, by the writer that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose writer made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.

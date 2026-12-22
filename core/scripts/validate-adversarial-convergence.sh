@@ -179,8 +179,16 @@ ac_resolve_record() {
 # pipeline continuously -- a guard that fires on COMPLIANCE, which is the failure
 # ai-dlc-continue.sh's own Check 0 comment names as worse than having no guard at all.
 #
-# stdout: exactly one line, "<STATE>\t<terminal-pass-file>"
+# stdout: exactly one line, "<STATE>\t<terminal-pass-file>"; UNFILLED alone adds a third field, the one-line
+# instruction that lifts it (record, field, value), which the hooks print as written.
 #
+#   UNFILLED   a resolution record's ONLY failure is its after-state (AFTER-STATE, above validate_record).
+#              Walked: a pass followed the record, and an after field still opens with PENDING or
+#              artifact_sha_after differs from the bytes the pass declaring it reviewed. Ranked before
+#              every other state. Terminal: the record resolves the LAST pass and its after-state is one
+#              its kind does not accept, where a filled record would answer RESOLVED. Ranked after
+#              REOPENED and CEILING. No operator adjudication is owed: the record is completed and the
+#              state lifts.
 #   CONTINUE   the cycle is running and healthy. Another pass is permitted.
 #   CONVERGED  the terminal pass stamps EXIT_CONDITION_MET. Nothing left to do.
 #   RESOLVED   the terminal pass STOPPED (divergent or stalled) AND a valid
@@ -194,7 +202,7 @@ ac_resolve_record() {
 #   CEILING    arm I fires: the resolution ceiling is spent on unanchored resolution kinds.
 #
 # exit 0  CONTINUE | CONVERGED | RESOLVED  -- another pass is permitted
-# exit 3  DIVERGENT | STALLED | CAPPED | REOPENED | CEILING  -- another pass is NOT the remedy
+# exit 3  UNFILLED | DIVERGENT | STALLED | CAPPED | REOPENED | CEILING  -- another pass is NOT the remedy
 # exit 1  no series, or the series is un-adjudicable (ordering/vocabulary broken)
 #
 # THE HOOKS HOLD NO LOGIC. They shell out, read the exit code, and deny on 3. They
@@ -213,12 +221,15 @@ ac_resolve_record() {
 # and the gate fails on a HEALTHY cycle) or are adjudicated as a verdict-less pass
 # (arm A fails). Either way the failure is undiagnosable and lands on a cycle that
 # did nothing wrong. Exclude them by name, here, once.
+# NOT A PASS EITHER: a name that does not end `.md`, or a `*-focus.*` brief written beside the pass it
+# scopes. Both carry the pass number and neither carries a verdict.
 if [ -n "$SERIES_PREFIX" ]; then
   for f in "$SERIES_PREFIX"*; do
     [ -f "$f" ] || continue
     case "$(basename "$f")" in
       *-resolution-p*|*-repair-p*|*-repair-*) continue ;;
     esac
+    case "${f##*/}" in *-focus.*) continue ;; *.md) ;; *) continue ;; esac
     FILES+=("$f")
   done
 fi
@@ -554,8 +565,10 @@ UNADJUDICABLE=0   # ordering/vocabulary broken: we cannot say anything about thi
 # citation for a reason that is not about whether the operator spoke. COUNTED, and printed on the
 # PASS line, so a gate log tells a bounded pass from an unbounded one.
 CITE_UNBOUNDED=0
+ERR_SEEN=""   # every message err printed, so the gate can tell a reported after-state failure from a silent one
 err() {
   ERRORS=$((ERRORS + 1))
+  ERR_SEEN="$ERR_SEEN$2"
   [ "$CYCLE_STATE" -eq 1 ] && { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; return; }
   printf 'FAIL (%s): %s\n' "$1" "$2"
 }
@@ -1307,7 +1320,100 @@ cite_ts() { # $1 authline
         printf "%s", substr($0, RSTART, RLENGTH); got = 1 } }'
 }
 
+# AFTER-STATE. The record is written BEFORE the repair it authorizes, so its after fields may not be known
+# yet. validate_record is record_core (everything the record says about itself) and then, only when that
+# passes, the after-state:
+#   PENDING    the literal, in artifact_sha_after or artifact_bytes_after, is accepted for CHANGE_APPROACH
+#              and CUT_SCOPE only, in --cycle-state only, and only while the resolved pass is the LAST in
+#              the series. At the gate, once a later pass exists, or on any other kind it is a failure.
+#   PENDING... any other value opening with PENDING is a failure naming the literal.
+#   EQUALITY   when the next pass declares this record and carries an artifact_sha, artifact_sha_after must
+#              be that sha. An absent artifact_sha on that pass exempts.
+# record_core reads the RAW after values, before sha_key and the digit filter: `PENDING` holds hex letters
+# and `PENDING-000` holds digits, so a filtered marker reads as a value. It leaves what the after-state
+# needs in the REC_* globals, so the wrapper reads no file.
+# F_AFTER is 1 iff the after-state is the only failure. AFTER_BAD holds the first such failure a pass
+# followed and TERM_AFTER the first on the terminal pass's own record; --cycle-state answers UNFILLED on
+# either. AFTER_LIST holds every walked one by record name, for the gate to report those no arm did.
+F_AFTER=0
+AFTER_BAD=""
+TERM_AFTER=""
+AFTER_LIST=()
+AFTER_FULL=()
+AFTER_N=0
+AFTER_NOTED=""
+REC_KIND=""; REC_SHA_B=""; REC_SHA_A=""; REC_AFTER=""; REC_BYTES_AFTER=""
 validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -> 0 ok, 1 bad
+  local rec="$1" n=$(($3 + 1)) px="" pxsha="" bad="" put="" f v want marker=0 aside again restore i
+  F_AFTER=0
+  record_core "$@" || return 1
+  if [ "$n" -lt "$N" ] && [ -n "${P_SHA[$n]}" ]; then
+    v="${P_RESOLVES[$n]}"
+    [ "${v##*/}" = "${rec##*/}" ] && { px="${P_FILE[$n]##*/}"; pxsha="${P_SHA[$n]}"; }
+  fi
+  for f in artifact_sha_after artifact_bytes_after; do
+    if [ "$f" = artifact_sha_after ]; then
+      v="$REC_AFTER"; want="${pxsha:-the sha256 of the repaired artifact on disk (shasum -a 256)}"
+    else
+      v="$REC_BYTES_AFTER"; want="the byte count of the repaired artifact on disk (wc -c)"
+    fi
+    case "$v" in
+      PENDING)
+        case "$REC_KIND" in
+          CHANGE_APPROACH|CUT_SCOPE)
+            [ "$CYCLE_STATE" -eq 1 ] && [ "$n" -eq "$N" ] && continue
+            bad="${bad:+$bad; }$f still reads PENDING" ;;
+          *) bad="${bad:+$bad; }$f reads PENDING, which $REC_KIND does not accept (CHANGE_APPROACH and CUT_SCOPE only)" ;;
+        esac ;;
+      PENDING*) bad="${bad:+$bad; }$f reads '$v'; the only legal unfilled value is the literal PENDING, on CHANGE_APPROACH and CUT_SCOPE"; marker=1 ;;
+      *) continue ;;
+    esac
+    put="${put:+$put; }write $f: $want"
+  done
+  if [ -z "$bad" ] && [ -n "$px" ] && [ "$REC_SHA_A" != "$pxsha" ]; then
+    bad="artifact_sha_after is ${REC_SHA_A:-<none>}, but $px declares this record and reviewed $pxsha"
+    put="write artifact_sha_after: $pxsha"
+  fi
+  [ -n "$bad" ] || return 0
+  # A value copied from a pass that did not read the repaired bytes is never the fix: that pass goes aside.
+  if [ -n "$px" ]; then
+    aside="move $px out of $(dirname "${P_FILE[$n]}")/ with Bash (into a subdirectory)"
+    again="dispatch the verification pass under the next free pass number (\`partition-document.sh --shard-dir\` names it)"
+    restore="restore with Bash the bytes of the pass whose sha the record names (artifact_sha_after)"
+    case "$REC_AFTER" in PENDING*) restore="restore with Bash the bytes of the earlier pass being reverted to, write that pass's artifact_sha as artifact_sha_after and the byte count (wc -c) as artifact_bytes_after" ;; esac
+    if [ "$pxsha" = "$REC_SHA_B" ]; then
+      bad="$px declares this record and reviewed $pxsha, which is its artifact_sha_before: that pass read the UNREPAIRED bytes"
+      if [ "$REC_KIND" = REVERT_REPAIR ]; then put="$aside, $restore, then $again"
+      else put="$aside, repair the artifact, fill the after fields from disk, then $again"; fi
+    elif [ "$REC_KIND" = REVERT_REPAIR ]; then
+      f=0
+      for ((i = 0; i < $3; i++)); do [ "${P_SHA[$i]}" = "$pxsha" ] && { f=1; break; }; done
+      if [ "$f" -eq 0 ]; then
+        bad="$px declares this record and reviewed $pxsha, which no pass before ${2##*/} reviewed: that pass did not read the reverted bytes"
+        put="$aside, $restore, then $again"
+      fi
+    fi
+  elif [ "$n" -eq "$N" ] || [ "$REC_KIND" = REVERT_REPAIR ]; then
+    # No pass has notarized the after-state, so the fix is what the KIND says it is.
+    case "$REC_KIND" in
+      REVERT_REPAIR) put="restore with Bash the bytes of the earlier pass being reverted to, then write that pass's artifact_sha as artifact_sha_after and the byte count (wc -c) as artifact_bytes_after" ;;
+      RESTART_CYCLE) put="move this series' pass files into the archive: directory the record names, with Bash; that ends the stop. Fill the after fields once the restarted artifact exists" ;;
+      REOPEN_AFTER_MET) put="write the sha256 (shasum -a 256) of the artifact on disk as artifact_sha_after and its byte count (wc -c) as artifact_bytes_after" ;;
+      *) [ "$marker" -eq 0 ] || put="if the repair has not run, write the literal PENDING, alone, as artifact_sha_after and artifact_bytes_after; if it has, write the sha256 (shasum -a 256) and the byte count (wc -c) of the artifact on disk" ;;
+    esac
+  fi
+  F_AFTER=1
+  F_WHY="$rec: $bad. Fix: $put."
+  if [ "$n" -eq "$N" ]; then
+    F_WHY="$F_WHY Do not write a second record."
+  else
+    [ -n "$AFTER_BAD" ] || AFTER_BAD="$F_WHY"
+    AFTER_LIST[AFTER_N]="${rec##*/}: $bad."; AFTER_FULL[AFTER_N]="$F_WHY"; AFTER_N=$((AFTER_N + 1))
+  fi
+  return 1
+}
+
+record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is the caller's
   local rec="$1" div="$2" idx="$3"
   local resolves kind sha_b sha_a b_b b_a delta auth arch i
 
@@ -1350,9 +1456,18 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
   fi
 
   sha_key "$(record_field "$rec" 'artifact_sha_before')"; sha_b="$SHA_KEY"
-  sha_key "$(record_field "$rec" 'artifact_sha_after')";  sha_a="$SHA_KEY"
+  REC_AFTER="$(record_field "$rec" 'artifact_sha_after')"
+  REC_AFTER="${REC_AFTER%"${REC_AFTER##*[![:space:]]}"}"
+  sha_key "$REC_AFTER";  sha_a="$SHA_KEY"
   b_b="$(record_field "$rec" 'artifact_bytes_before' | tr -cd '0-9')"
-  b_a="$(record_field "$rec" 'artifact_bytes_after'  | tr -cd '0-9')"
+  REC_BYTES_AFTER="$(record_field "$rec" 'artifact_bytes_after')"
+  REC_BYTES_AFTER="${REC_BYTES_AFTER%"${REC_BYTES_AFTER##*[![:space:]]}"}"
+  b_a="${REC_BYTES_AFTER//[!0-9]/}"
+  REC_KIND="$kind"; REC_SHA_B="$sha_b"; REC_SHA_A="$sha_a"
+  # 1 = the raw after value opens with PENDING: the comparison it would feed is validate_record's.
+  local sha_pend=0 bytes_pend=0
+  case "$REC_AFTER" in PENDING*) sha_pend=1 ;; esac
+  case "$REC_BYTES_AFTER" in PENDING*) bytes_pend=1 ;; esac
   delta="$(record_field "$rec" 'scope_delta')"
   auth="$(record_field "$rec" 'operator_authorization')"
 
@@ -1375,7 +1490,7 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
   case "$kind" in
     CUT_SCOPE)
       # You said you cut. Bytes must fall. A repair that rewrites prose cannot pass this.
-      if [ -z "$b_b" ] || [ -z "$b_a" ] || [ "$b_a" -ge "$b_b" ]; then
+      if [ -z "$b_b" ] || { [ "$bytes_pend" -eq 0 ] && { [ -z "$b_a" ] || [ "$b_a" -ge "$b_b" ]; }; }; then
         F_WHY="$rec declares CUT_SCOPE but the artifact did not shrink
       (before=${b_b:-<none>} bytes, after=${b_a:-<none>}). A cut removes scope. If you rewrote
       the artifact to close the findings, that is a REPAIR, and a repair is what diverged."
@@ -1390,7 +1505,7 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
       # You said you reverted. Then the artifact must be back at a state some EARLIER
       # PASS ACTUALLY NOTARIZED. A repair does not land on a previously-reviewed sha.
       # Closed by construction.
-      local matched=0
+      local matched="$sha_pend"
       for ((i = 0; i < idx; i++)); do
         [ -n "${P_SHA[$i]}" ] && [ "${P_SHA[$i]}" = "$sha_a" ] && matched=1 && break
       done
@@ -1415,7 +1530,7 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
       #
       # This is the same standard `findings_critical_prior_scope` already runs on, and
       # it is the honest ceiling for what a gate can buy here.
-      if [ -z "$sha_a" ] || [ "$sha_a" = "$sha_b" ]; then
+      if [ "$sha_pend" -eq 0 ] && { [ -z "$sha_a" ] || [ "$sha_a" = "$sha_b" ]; }; then
         F_WHY="$rec declares $kind but the artifact did not change
       (sha_before=${sha_b:-<none>}, sha_after=${sha_a:-<none>}). A resolution changes WHAT IS
       UNDER REVIEW. An unchanged artifact is not a resolution -- it is the divergence, restated."
@@ -1446,7 +1561,7 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
       # moved. A SPEC.md record names the capability or requirement it moves (a CAP-<n> or an
       # FR-S<N>-<n>), because a spec amendment is a scope change and a scope change that names
       # nothing is a repair wearing a resolution's name.
-      if [ -z "$sha_a" ] || [ "$sha_a" = "$sha_b" ]; then
+      if [ "$sha_pend" -eq 0 ] && { [ -z "$sha_a" ] || [ "$sha_a" = "$sha_b" ]; }; then
         F_WHY="$rec declares REOPEN_AFTER_MET but the artifact did not change
       (sha_before=${sha_b:-<none>}, sha_after=${sha_a:-<none>}). A re-open records bytes that
       MOVED after the series notarized them; unchanged bytes are not an amendment."
@@ -1686,6 +1801,13 @@ terminal_record_resolves() {   # terminal_record_resolves <index> -> 0 if a vali
   local ti="$1" rec
   for rec in $(ls "$(dirname "${P_FILE[$ti]}")"/*-resolution-p*.md 2>/dev/null); do
     if validate_record "$rec" "${P_FILE[$ti]}" "$ti"; then return 0; fi
+    # No arm prints why a TERMINAL pass's record was refused. A refused after-state is named here, once,
+    # and kept for --cycle-state to answer UNFILLED on.
+    [ "$F_AFTER" -eq 1 ] && [ -z "$TERM_AFTER" ] && TERM_AFTER="$F_WHY"
+    if [ "$F_AFTER" -eq 1 ] && [ "$F_WHY" != "$AFTER_NOTED" ]; then
+      AFTER_NOTED="$F_WHY"
+      if [ "$CYCLE_STATE" -eq 1 ]; then echo "NOTE (RESOLUTION): $F_WHY" >&2; else echo "NOTE (RESOLUTION): $F_WHY"; fi
+    fi
   done
   return 1
 }
@@ -1923,7 +2045,9 @@ if [ "$N" -gt 0 ]; then
     [ "$ceil_idx" -ge 0 ] || continue
     # Only a VALID record counts. An invalid one is arm F's failure, not a release, and
     # counting it here would fail a cycle twice for one defect.
-    validate_record "$ceil_rec" "${P_FILE[$ceil_idx]}" "$ceil_idx" || continue
+    # A record whose only failure is its AFTER-STATE is still a release: leaving it unfilled must not lower
+    # the count.
+    validate_record "$ceil_rec" "${P_FILE[$ceil_idx]}" "$ceil_idx" || [ "$F_AFTER" -eq 1 ] || continue
     CEILING_COUNT=$((CEILING_COUNT + 1))
     if [ "$ceil_idx" -gt "$ceil_top" ]; then
       ceil_top="$ceil_idx"
@@ -2151,10 +2275,19 @@ if [ "$CYCLE_STATE" -eq 1 ]; then
   # that was RESOLVED on the record and then ran to MET has converged, and must keep
   # saying so -- hoisting the resolved states too would relabel every healthy recovered
   # series as RESOLVED and lose the distinction the hooks report to the operator.
-  if [ "$REOPEN_LIVE" -eq 1 ]; then
+  #
+  # A WALKED UNFILLED IS FIRST. An unfilled record also fails the arm that reads it, so any state ranked
+  # above it would send the lead to the operator for a field the lead can fill. A TERMINAL one is ranked
+  # where filling the record gives RESOLVED: below REOPENED and CEILING, which a filled record does not
+  # lift, and not while a pass walked past an earlier capped one with no valid record.
+  if [ -n "$AFTER_BAD" ]; then
+    STATE="UNFILLED"; RC=3
+  elif [ "$REOPEN_LIVE" -eq 1 ]; then
     STATE="REOPENED"; RC=3
   elif [ "$CEILING_LIVE" -eq 1 ]; then
     STATE="CEILING"; RC=3
+  elif [ -n "$TERM_AFTER" ] && [ "$RESOLVED_TERMINAL" -ne 1 ] && [ "$CAP_UNRESOLVED" -eq 0 ]; then
+    STATE="UNFILLED"; RC=3; AFTER_BAD="$TERM_AFTER"
   elif [ "$DIV_LIVE" -eq 1 ] && [ "$RESOLVED_TERMINAL" -ne 1 ]; then
     STATE="DIVERGENT"; RC=3
   elif [ "$STALL_LIVE" -eq 1 ] && [ "$RESOLVED_TERMINAL" -ne 1 ]; then
@@ -2166,9 +2299,17 @@ if [ "$CYCLE_STATE" -eq 1 ]; then
   elif [ "$DIV_LIVE" -eq 1 ] || [ "$STALL_LIVE" -eq 1 ] || [ "$CAP_LIVE" -eq 1 ]; then
     STATE="RESOLVED"
   fi
-  printf '%s\t%s\n' "$STATE" "$LAST_FILE"
+  printf '%s\t%s%s\n' "$STATE" "$LAST_FILE" "${AFTER_BAD:+	$AFTER_BAD}"
   exit "$RC"
 fi
+
+# AN AFTER-STATE FAILURE NO ARM REPORTED IS REPORTED HERE, ONCE. Arms F, C, J and M print the record a pass
+# cites; arm I reads every record of the series and prints none, so an unfilled record no pass cites would
+# leave the gate silent. Matched on the record's file name, because a citation may spell its path another way.
+for ((i = 0; i < AFTER_N; i++)); do
+  case "$ERR_SEEN" in *"${AFTER_LIST[$i]}"*) continue ;; esac
+  err "F -- RESOLUTION" "${AFTER_FULL[$i]}"
+done
 
 # =============================================================================
 # K. SHARD -- a pass over a MULTI-FILE artifact is the merge of a sharded review.
@@ -4076,7 +4217,9 @@ done
 #              pass directory whose `artifact:` resolves to the same file, whose
 #              `artifact_sha_before:` / `artifact_sha_after:` are each one sha256, and which is
 #              structured for arm H (disposition, edit, derivation). Each link's before is the
-#              previous link's after.
+#              previous link's after. A record's FIRST triple is its link; when those do not complete the
+#              chain, the walk is repeated with every LATER triple whose own segment is structured
+#              (j2_segments), identity and repeated pairs dropped.
 #   FAIL       no complete chain; or two links share the before the walk stands on (a fork --
 #              both are named). The series' FIRST pass is at or after the first commit stamping
 #              `.claude/.ai-dlc-version` at J2_RELEASE or later (`k_stamp_parse`, K_RELEASE
@@ -4202,7 +4345,8 @@ repair_value() {  # $1 label  $2 file
         sub(/[[:space:]].*$/, "", v); print v; exit } }' "$2"
 }
 # THE CHAIN WALK. $1 start sha  $2 target sha  $3 links file (`<before>\t<after>\t<record>`).
-# Sets J2_END to complete | incomplete | fork, and J2_FORK to the two records of a fork.
+# Sets J2_END to complete | incomplete | fork, and J2_FORK to the records of the two forking
+# triples (one record named twice when it carries both).
 j2_walk() {
   local cur="$1" steps=0 hits next first b a r
   J2_END=incomplete; J2_FORK=""
@@ -4241,6 +4385,23 @@ repair_entries() {  # $1 file
     match($0, /^[[:space:]-]*[*_`]?[*_`]?artifact[*_`]?[*_`]?:/) { flush(); a = val(); sub(/[[:space:]].*$/, "", a); next }
     match($0, /^[[:space:]-]*[*_`]?[*_`]?artifact_sha_before[*_`]?[*_`]?:/) { if (a != "" && b == "") b = low(val()); next }
     match($0, /^[[:space:]-]*[*_`]?[*_`]?artifact_sha_after[*_`]?[*_`]?:/) { if (a != "" && f == "") f = low(val()); next }
+    END { flush() }' "$1"
+}
+# THE LATER TRIPLES of a single-file record (arm J2's second walk). Prints the triple lines of every entry
+# of $1 whose OWN segment -- its `artifact:` line up to the next one -- carries disposition, edit and
+# derivation. Lines inside a code fence are a quotation and are not read. repair_entries reads the output.
+# No apostrophe may appear in the awk text below.
+j2_segments() {  # $1 record
+  awk '
+    function lab(k) { return match($0, "^[[:space:]-]*[*_`]?[*_`]?" k "[*_`]?[*_`]?:") }
+    function flush() { if (d && e && v) printf "%s", s; s = ""; d = e = v = 0 }
+    /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+    fence { next }
+    lab("artifact") { flush(); s = $0 "\n"; next }
+    lab("artifact_sha_before") || lab("artifact_sha_after") { s = s $0 "\n"; next }
+    lab("disposition") { d = 1 }
+    lab("edit") { e = 1 }
+    lab("derivation") { v = 1 }
     END { flush() }' "$1"
 }
 # One stem's sha out of a `<stem>=<sha>` (or `<stem>@<sha>`) list, fork-free. Prints nothing when
@@ -4284,6 +4445,26 @@ if ac_on J2 && [ "$N" -gt 0 ] && [ "$LAST_VERDICT" = "EXIT_CONDITION_MET" ]; the
         printf '%s\t%s\t%s\n' "$j2_b" "$j2_a" "${j2_rec##*/}" >> "$AC_T/j2-links"
       done
       j2_walk "$j2_sha" "$j2_disk" "$AC_T/j2-links"
+      # THE FALLBACK. Each record's FIRST triple is its link; only when those do not reach the disk sha is
+      # the walk repeated with the LATER triples added. Never one pass over all of them: a record may carry
+      # a triple another record supersedes, and beside a chain that already completes it reads as a fork.
+      if [ "$J2_END" != complete ]; then
+        awk '{ print "f\t" $0 }' "$AC_T/j2-links" > "$AC_T/j2-all"
+        for j2_rec in "$(dirname "$LAST_FILE")"/*-repair-p*.md; do
+          [ -f "$j2_rec" ] || continue
+          j2_segments "$j2_rec" > "$AC_T/j2-seg"
+          repair_entries "$AC_T/j2-seg" > "$AC_T/j2-ent"
+          while IFS="$(printf '\t')" read -r j2_ra j2_b j2_a; do
+            j2_b="${j2_b%% *}"; j2_a="${j2_a%% *}"
+            j2_is_sha "$j2_b" && j2_is_sha "$j2_a" || continue
+            k2_resolve_file "$j2_rec" "$j2_ra"
+            [ "$K2_FILE" = "$j2_file" ] || continue
+            printf 'f\t%s\t%s\t%s\n' "$j2_b" "$j2_a" "${j2_rec##*/}" >> "$AC_T/j2-all"
+          done < "$AC_T/j2-ent"
+        done
+        j2s_links f "$AC_T/j2-all" > "$AC_T/j2-links"
+        j2_walk "$j2_sha" "$j2_disk" "$AC_T/j2-links"
+      fi
       if [ "$J2_END" = complete ] && [ "${j2_file##*/}" = "test-strategy.md" ]; then
         # THE STORY-ID SET (BL-736, header at J2T_RELEASE): the row id keeps `2.3` while the story column
         # says `2.3a`, so only the column reader gets `2.3a`.
@@ -4353,7 +4534,7 @@ if ac_on J2 && [ "$N" -gt 0 ] && [ "$LAST_VERDICT" = "EXIT_CONDITION_MET" ]; the
           *) j2_atok=0 ;;
         esac
         if [ "$J2_END" = fork ]; then
-          j2_what="two repair records both start from the same sha (${J2_FORK}), so the file's history forks and neither can be the one that produced the bytes on disk"
+          j2_what="two repair triples both start from the same sha (${J2_FORK}), so the file's history forks and neither can be the one that produced the bytes on disk"
         else
           j2_what="no chain of repair records runs from the notarized sha to the disk sha"
         fi
@@ -4449,7 +4630,7 @@ J2SEOF
           j2_walk "$j2s_n" "$j2s_d" "$AC_T/j2s-links"
           [ "$J2_END" = complete ] && continue
           if [ "$J2_END" = fork ]; then
-            j2s_what="two repair records both start from the same sha (${J2_FORK}), so its history forks"
+            j2s_what="two repair triples both start from the same sha (${J2_FORK}), so its history forks"
           else
             j2s_what="no chain of repair records runs from the notarized sha to the disk sha"
           fi

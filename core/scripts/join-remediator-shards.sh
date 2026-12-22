@@ -57,7 +57,8 @@
 #         states the rules), and the join and this check acquit the same bytes. The join's CF_DEFER comes from --document/--subject, which
 #         a part cannot pass, so it is derived from the part's dir: `sections/.manifest` (the join
 #         refuses that dir without --document) or `.subject` (the join refuses --subject without it)
-#         reads deferral-legal; neither, inside the layout, reads files mode; outside the layout it
+#         reads deferral-legal, and so does a `<x>-serial-repair-p<M>/` dir whose round one still holds its
+#         kept section copies (lane_copies_kept); neither, inside the layout, reads files mode; outside the layout it
 #         reads deferral-legal. Residual, fail-open: a dir carrying `.subject` that the lead joins in
 #         files mode accepts `deferred to the join` here and is refused at the join. Two
 #       more arms read the part's own tree, located from the PART PATH the way the join locates
@@ -263,9 +264,22 @@
 #   the one document: two sections no edit set and no MOVED-CITE joins are two lanes. The worklist's document lines are
 #   re-spelled section-local (a HIT or a citing line by its post-edit section, a cited line by the section holding it
 #   before the repair); a line in an out-of-scope gap stays as written and lands in the fan-in. A hit spanning lanes is
-#   one FANIN item, as everywhere. `LANE-SECTIONS:` names the copies; the lanes edit them, then
-#   `partition-document.sh --reassemble <repair-dir>` writes the document once. Without the flag the report is one
-#   lane over the document, as before.
+#   one FANIN item, as everywhere. `LANE-SECTIONS:` names the copies and `LANE-ARTIFACT-PATH:` prints their directory.
+#   A MOVED-CITE line whose citing file is the document ends in ` "<the citing line's text>"`: its line number moves when
+#   a lane edits a copy, its text is what the fan-in finds the place by. Without the flag the report is one lane over the
+#   document.
+# THE SECTION-LANE JOIN. A files-mode join of `<x>-serial` pass M whose --artifact-path is exactly round one's
+#   `<state>/planning-artifacts/s<N>/shards/<x>-repair-p<M>/sections` proves one writer per COPY (rows under shards/ count
+#   there and nowhere else in files mode), seals the copies beside the parts, and after every refusal has cleared runs
+#   `partition-document.sh --reassemble` on round one's dir, which writes the document once and removes the copies. A
+#   reassembly that refuses writes no record. THEN THE JOIN REPLAYS THE LANES: validate-artifact-derivations.sh, beside
+#   this script, runs once over every part of the round, whatever its `derivations:` line says, because a fence over the
+#   document was written before the document held any lane's edit. A stale fence or no verdict writes no record. The
+#   parts are then corrected against the reassembled document and the same join is run again: the reassembly answers
+#   UNCHANGED, and a part still stating the deferral is accepted, because this replay covers it. The record opens with the document's sha triple, first assembly ->
+#   reassembly; no lane changed a copy, no triple. A run that died after the reassembly is run again as it was. While
+#   round one's `sections/` still holds a numbered copy, a lane join given any other --artifact-path refuses and prints
+#   the right one: it would write a record over lane edits the document never received.
 # THE PER-ROUND COMMIT. A join of round M >= 2 refuses while round M-1's joined record is uncommitted
 #   (`git status` on the record); `partition-document.sh --shard-dir` refuses the same for that record and the
 #   artifact. FORWARD-ONLY: only a series whose opening pass carries the era token (era-token.sh's ai_dlc_era_open, the one
@@ -449,7 +463,21 @@ party_name() {
   return 1
 }
 
-SPRINT=""; ARTIFACT=""; PASS=""; APATH=""; SINCE=""; UNTIL=""; DOCUMENT=""; REPDIR=""; DOCMODE=0; KEEPSEC=0
+# lane_copies_kept <shard dir>: 0 iff <dir> is a lane round's (`<x>-serial-repair-p<M>`) and round one's dir beside it
+# (`<x>-repair-p<M>`) still holds a split manifest and a numbered section copy, so its lanes edit copies. Builtins only.
+# ai-dlc-derivation-capture.sh restates this test (lane_sections), because a hook cannot source this file: the two must agree.
+lane_copies_kept() {
+  local b_="${1##*/}" f_
+  case "$b_" in *-serial-repair-p*) ;; *) return 1 ;; esac
+  b_="${1%/*}/${b_%-serial-repair-p*}-repair-p${b_##*-serial-repair-p}/sections"
+  [ -f "$b_/.manifest" ] || return 1
+  for f_ in "$b_"/[0-9]*.md; do
+    [ -f "$f_" ] || continue
+    case "${f_##*/}" in *[!0-9]*.md) ;; *) return 0 ;; esac
+  done
+  return 1
+}
+SPRINT=""; ARTIFACT=""; PASS=""; APATH=""; SINCE=""; UNTIL=""; DOCUMENT=""; REPDIR=""; DOCMODE=0; KEEPSEC=0; LSEC=0; LSEC_DIR=""
 SUBJMODE=0; SUBJ_BASE=""; SRCMODE=0; SRC_REC=""; SRC_MORE=""; RERUN=""; AGENTMODE=0; AGENT_ID=""; SEATROUND=""
 PARTMODE=0; CHKPART=""; CP_PATH=""; CP_STATE=""
 FP_ROWS=""; FP_PRESENT=0; FP_N=0
@@ -1024,8 +1052,9 @@ src_probe() {
 #       becomes a node: the escalation is the item of the one lane its other files are in, or a lane
 #       of its own (graph s322 stories party: 5 of 7 fan-in escalations named one unedited story).
 #       Lanes never merge on an escalation, so a file is never in two lanes. The lane or fan-in
-#       writer decides and applies every one of its items. The fan-in runs after every lane, so with two or more lanes it also owes one sweep over the assembled
-#       files -- a lane's edit can create a hit elsewhere. Lines: `LANE-ARTIFACT: <name> --pass <M>`
+#       writer decides and applies every one of its items. The fan-in runs after every lane, so with two or more lanes, at least
+#       one of them holding a LANE-ITEM, it also owes one sweep over the assembled
+#       files -- a lane's edit can create a hit elsewhere. No LANE-ITEM, no lane edits, no sweep. Lines: `LANE-ARTIFACT: <name> --pass <M>`
 #       (the lane round's `--artifact` and `--pass`, from lane_name), `LANE-EDGES:`, one `LANE: <n> files:
 #       ... parts: ...` per lane, `LANE-ITEM: <n> <item>`, `FANIN: <item>`, `LANE-COUNT:`,
 #       `FANIN-COUNT:`. Not printed in a record mode, nor for a lane round's own join (`--artifact
@@ -1139,16 +1168,18 @@ src_probe() {
 #       lone advisor line and no derivations line, so each would refuse where the base passes.
 #       THE SERIAL BLOCKS ARE SEGMENTED BY THEIR TERMINATORS, and the lines are counted PER SEGMENT,
 #       never per file. After the last shard marker, the last part runs to the first
-#       `- artifact:` triple that follows one of ITS ENTRIES -- an entry is its `disposition:`
-#       line, and a non-entry `### ` heading is not one -- because the serial remediator opens
-#       its block with its own triple (remediator.md) and the part's own triple sits above its
-#       first entry. The serial block opens BY POSITION, never by counting triples. The first
+#       `- artifact:` triple that follows one of ITS ENTRIES or ITS OWN SEAL -- an entry is its
+#       `disposition:` line, and a non-entry `### ` heading is not one; the seal is the whole
+#       column-0 line `--mark` writes, `seat-complete: <...> sha=<64 hex> findings=<n>`, outside a
+#       fence -- because the serial remediator opens its block with its own triple (remediator.md)
+#       and the part's own triple sits above its first entry and above its seal. A part with no
+#       entry (a lane that repaired nothing) ends at its seal. The serial block opens BY POSITION, never by counting triples. The first
 #       block runs from that triple to the first column-0 `repair-complete:` line, and each later
 #       block from the previous terminator to its own. A block closed by `repair-complete:
 #       serial ...` OWES BOTH LINES whatever any era says: that line and the check-fields rule
 #       shipped together, so a record carrying it was written under the rule. A
 #       `repair-complete: spec-render ...` block owes neither; an unterminated tail is era-gated
-#       like a part. A serial terminator before any triple that follows an entry of the last
+#       like a part. A serial terminator before any triple that follows an entry or the seal of the last
 #       part is refused by name: that block's lines cannot be told from the last part's. An
 #       unmarked record owes the lines only in a block its serial terminator closes; with none
 #       it is one era-gated segment, as before. The parts' lines never satisfy a serial block.
@@ -1577,7 +1608,8 @@ CHK	ktitle.md	no derivations: line (the block closed at line 19 by 'repair-compl
 # `called before the first write ...` sixteen times, and `called the advisor but every call
 # errored` or `replayed 3 of 5, two STALE` must not read as the keyword (the second tip adversary
 # found the open form accepting both). `deferred to the join` is read only where a part may defer:
-# a files-mode part may not, so there it is a value outside the grammar. A line whose value leads with no
+# a files-mode part may not, so there it is a value outside the grammar, unless it is a section lane's: its
+# fence over the document reads stale until the lane join reassembles it, and that join replays every part. A line whose value leads with no
 # keyword is PROSE: graph writes `- derivations: the validator reports OK on the PRD ...` and
 # `- advisor: one attempt was made ...`, and such a line neither opens a record's era nor counts as
 # the field. So a record binds only from its first GRAMMAR line, and inside a bound file a prose
@@ -1643,6 +1675,8 @@ checks_field() {
     fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
     !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
     fence { next }
+    # THE SEAL OF A PART ends it, entries or none: the whole line --mark writes, never a prose mention of one.
+    rec == 1 && /^seat-complete: / && match($0, / sha=[0-9a-f]+ findings=[0-9]+$/) && index(substr($0, RSTART + 5), " ") == 65 { sawe = 1 }
     function eflush(   i) { if (edp !~ /^escalat/) for (i = 1; i <= nev; i++) print "EDT\t" ev[i]
       if (edp ~ /^(repaired|operator-ruling)/ && !esaw) print "EDT\t(no edit: line)"
       nev = 0; edp = ""; esaw = 0 }
@@ -1684,7 +1718,8 @@ checks_field() {
       } else {
         # The head and every shard segment, era-gated per segment. THE SERIAL BLOCK OPENS BY POSITION:
         # at the first `- artifact:` triple after the last marker that follows one of the entries of
-        # that part (its `disposition:` line, outside a fence). A `### ` heading alone is not an entry: a
+        # that part (its `disposition:` line, outside a fence) or its seal (the `seat-complete:` line of --mark),
+        # so a part that holds no entry still ends where it was sealed. A `### ` heading alone is not an entry: a
         # part titled `### Repair record -- shard 01` above its own triple would otherwise hand that
         # triple to the serial block, whose missing lines the part then satisfies (the ktitle probe).
         # The own triple of a part opens its record (team-roles/remediator.md:
@@ -2452,7 +2487,7 @@ if [ "$PARTMODE" = 1 ]; then
   contract_refusals 0 "$(contract_check 0 "$CHKPART")"
   rf_load
   CF_DEFER=1
-  [ -n "$CP_STATE" ] && [ ! -f "${_cpd}/sections/.manifest" ] && [ ! -f "${_cpd}/.subject" ] && CF_DEFER=0
+  [ -n "$CP_STATE" ] && [ ! -f "${_cpd}/sections/.manifest" ] && [ ! -f "${_cpd}/.subject" ] && ! lane_copies_kept "$_cpd" && CF_DEFER=0
   part_fields "$CHKPART" "$CP_PATH"
 # CHECK-PART-MARK v1
   _cpb="${CP_PATH##*/}"
@@ -2652,6 +2687,24 @@ elif [ "$DOCMODE" = 1 ]; then
   fi
 else
   [ -e "$MANIFEST" ] && die "${SHARD_DIR} was split by section (${MANIFEST}); join it with --document, or its document is never assembled"
+  # THE SECTION-LANE JOIN (header): the lane round of a --keep-sections round, whose file set is round one's kept copies.
+  if [ "${ARTIFACT%-serial}" != "$ARTIFACT" ]; then
+    _r1="${ARTIFACT%-serial}-repair-p${PASS}"
+    if [ "$APATH" = "${SHARD_REL}/${_r1}/sections" ]; then
+      LSEC=1; LSEC_DIR="${PA}/s${SPRINT}/shards/${_r1}"
+      PARTITION="${JR_SCRIPT_DIR}/partition-document.sh"
+      [ -f "$PARTITION" ] || die "partition-document.sh is not beside this script (${PARTITION}); reinstall ai-dlc"
+      DERIVV="${JR_SCRIPT_DIR}/validate-artifact-derivations.sh"
+      [ -f "$DERIVV" ] || die "validate-artifact-derivations.sh is not beside this script (${DERIVV}), so no lane's derivation can be replayed; reinstall ai-dlc"
+      [ -f "${LSEC_DIR}/sections/.manifest" ] || die "no split manifest at ${LSEC_DIR}/sections/.manifest; --artifact-path ${APATH} names the section copies of round ${_r1}, which only its own join (--document <doc> --keep-sections) keeps"
+    else
+      for _f in "${PA}/s${SPRINT}/shards/${_r1}/sections"/[0-9]*.md; do
+        [ -f "$_f" ] || continue
+        case "${_f##*/}" in *[!0-9]*.md) continue ;; esac
+        die "round ${_r1} kept its section copies (${_f}) for this lane round, and a join under ${APATH} would never write them into the document; run it again with --artifact-path ${SHARD_REL}/${_r1}/sections"
+      done
+    fi
+  fi
 fi
 
 rf_load
@@ -2670,11 +2723,11 @@ PARTS="$(printf '%s' "$PARTS" | sort)"
 # refused. `content-seal.sh`, beside this script, owns the sealed set, the row and the comparison; this
 # site hands it every `*.md` under the repair dir (the parts and, in document and subject mode, the
 # section copies the assembler reads). Seal rows are `kind: "content-seal"` and are read there with no
-# agent_id filter; every ledger read below keys on `kind == "artifact-write"`, so neither sees the
+# agent_id filter; a section-lane join hands it round one's kept copies too. Every ledger read below keys on `kind == "artifact-write"`, so neither sees the
 # other's rows. A file with no seal row is not compared. The joined record this program writes is
 # sealed too, and compared where it is read: `--sources` and `--escalations`, at mode entry above.
 if [ -f "$SEAL" ]; then
-  _seal_out="$(find "$SHARD_DIR" -type f -name '*.md' | LC_ALL=C sort | bash "$SEAL" --check "$STATE" - 2>&1)"; _seal_rc=$?
+  _seal_out="$(find "$SHARD_DIR" ${LSEC_DIR:+"$LSEC_DIR/sections"} -type f -name '*.md' | LC_ALL=C sort | bash "$SEAL" --check "$STATE" - 2>&1)"; _seal_rc=$?
   case "$_seal_rc" in
     0) ;;
     1) while IFS= read -r _sl; do [ -n "$_sl" ] && refuse "$_sl"; done <<SEALEOF
@@ -2690,7 +2743,7 @@ fi
 
 # --- the ledger: per-file distinct writers inside the window, under the artifact path.
 [ -f "$LEDGER" ] || die "no write ledger at ${LEDGER}; disjointness cannot be proven"
-_jdoc="$DOCMODE"; [ "$SUBJMODE" = 1 ] && _jdoc=1
+_jdoc="$DOCMODE"; [ "$SUBJMODE$LSEC" = 00 ] || _jdoc=1
 ROWS="$(jq -rn --arg since "$SINCE" --arg until "$UNTIL" --arg ap "$APATH" --arg sh "$SHARD_REL" --arg rd "$ROUNDS_REL" --arg doc "$_jdoc" '
   [inputs | select(type == "object") | select(.kind == "artifact-write")
    | select((.agent_id // "") != "") | select((.ts | type) == "string")
@@ -2815,8 +2868,10 @@ lane_report() {
     _lan="${_la%%	*}"; _lap="${_la##*	}"
     echo "LANE-ARTIFACT: ${_lan} --pass ${_lap}"
     # THE LANE JOIN'S --artifact-path, in the ledger's spelling, so the lead copies it: the slot after
-    # a files round, the document after a sections round, the state dir after a subject round.
+    # a files round, the document after a sections round (the kept copies' directory under --keep-sections),
+    # the state dir after a subject round.
     if [ "$SUBJMODE" = 1 ]; then echo "LANE-ARTIFACT-PATH: ${STATE_NAME}"
+    elif [ "$KEEPSEC" = 1 ]; then echo "LANE-ARTIFACT-PATH: ${APATH}"
     elif [ "$DOCMODE" = 1 ]; then echo "LANE-ARTIFACT-PATH: $(ledger_rel "$DOC_ABS")"
     else echo "LANE-ARTIFACT-PATH: ${SHARD_REL%/shards}"; fi
   fi
@@ -2845,32 +2900,37 @@ lane_report() {
   fi
   # THE SLOT a files-mode lane round may edit (its LANE-ARTIFACT-PATH), so an escalation naming a file
   # no part edited can be a lane of its own there. Document and subject mode keep it empty: their
-  # lane join's artifact path is the one assembled document or the state dir's own parts.
+  # lane join's artifact path is the one assembled document, its kept section copies, or the state dir's own parts.
   [ "$DOCMODE$SUBJMODE" = 00 ] && _slotp="${SHARD_REL%/shards}/"
   # The worklist speaks in document lines (post for a hit or a citing line, pre for the cited line); a section-keyed
   # round re-spells each in the section copy it falls in, section-local, from the manifest's pre ranges and the
   # kept copies' own lengths. A line in no section (an out-of-scope gap) is left as the worklist wrote it.
+  # A citing line in the document carries its text, read at the post line before the re-spelling, tabs as blanks.
   if [ "$KEEPSEC" = 1 ] && [ "$DOCMODE" = 1 ] && [ "$_wrc" = 0 ]; then
     _zt="$(for _o in $(awk -F'\t' '$1 == "part" { print $2 }' "$MANIFEST"); do printf 'Z\t%s\t%s\n' "$_o" "$(awk 'END { print NR }' "${SHARD_DIR}/sections/${_o}.md" 2>/dev/null)"; done)"
-    _wl="$({ awk -F'\t' '$1 == "part" || $1 == "gap" { print }' "$MANIFEST"; printf '%s\n' "$_zt"; printf 'L\n'; printf '%s\n' "$_wl"; } | awk -F'\t' -v dr="$DOC_REL" -v sk="${APATH}" '
+    _wl="$({ awk -F'\t' '$1 == "part" || $1 == "gap" { print }' "$MANIFEST"; printf '%s\n' "$_zt"; printf 'L\n'; printf '%s\n' "$_wl"; } | JR_DOC="$DOC_ABS" awk -F'\t' -v dr="$DOC_REL" -v sk="${APATH}" '
       function suf(a, b) { return a == b || (length(a) > length(b) && substr(a, length(a) - length(b)) == "/" b) || (length(b) > length(a) && substr(b, length(b) - length(a)) == "/" a) }
       function pre_of(n,  i) { for (i = 1; i <= nr; i++) if (K[i] == "p" && n >= F[i] && n <= E[i]) return i; return 0 }
       function post_of(n,  i) { for (i = 1; i <= nr; i++) if (K[i] == "p" && n >= PS[i] && n <= PE[i]) return i; return 0 }
       function split_cite(t, o,  c) { c = t; sub(/:[0-9,-]+$/, "", c); o[1] = c; c = t; sub(/^.*:/, "", c); o[2] = c }
-      BEGIN { nr = 0; run = 1; inw = 0 }
+      function quoted(n) { return (n in DL) ? " \"" DL[n] "\"" : "" }
+      BEGIN { nr = 0; run = 1; inw = 0; nd = 0
+              while ((getline t < ENVIRON["JR_DOC"]) > 0) { sub(/\r$/, "", t); gsub(/\t/, " ", t); DL[++nd] = t } }
       inw { if ($0 ~ /^ +HIT /) { t = $0; sub(/^ +HIT /, "", t); split_cite(t, q)
               if (suf(q[1], dr) && q[2] ~ /^[0-9]+$/ && (i = post_of(q[2] + 0))) { print "    HIT " sk "/" O[i] ".md:" (q[2] - PS[i] + 1); next } }
             else if ($0 ~ /^MOVED-CITE /) { n = split($0, m, " ")
-              split_cite(m[2], a); split_cite(m[3], b)
+              split_cite(m[2], a); split_cite(m[3], b); qt = ""
+              if (suf(a[1], dr) && a[2] ~ /^[0-9]+$/) qt = quoted(a[2] + 0)
               if (suf(a[1], dr) && suf(b[1], dr) && a[2] ~ /^[0-9]+$/ && b[2] ~ /^[0-9]+$/ && (i = post_of(a[2] + 0)) && (j = pre_of(b[2] + 0))) {
                 to = m[5]; if (to ~ /^[0-9]+$/) { if ((k = post_of(to + 0)) == j) to = to - PS[j] + 1; else to = "doc:" to }
-                print "MOVED-CITE " sk "/" O[i] ".md:" (a[2] - PS[i] + 1) "  " sk "/" O[j] ".md:" (b[2] - F[j] + 1) " -> " to; next } }
+                print "MOVED-CITE " sk "/" O[i] ".md:" (a[2] - PS[i] + 1) "  " sk "/" O[j] ".md:" (b[2] - F[j] + 1) " -> " to qt; next }
+              print $0 qt; next }
             print; next }
       $0 == "L" { inw = 1; at = 1; for (i = 1; i <= nr; i++) { if (K[i] == "p") { PS[i] = at; PE[i] = at + Z[O[i]] - 1; at = PE[i] + 1 } else at += E[i] - F[i] + 1 } next }
       $1 == "part" { nr++; K[nr] = "p"; O[nr] = $2; F[nr] = $3; E[nr] = $4; next }
       $1 == "gap" { nr++; K[nr] = "g"; F[nr] = $2; E[nr] = $3; next }
       $1 == "Z" { Z[$2] = $3 + 0; next }')"
-    echo "LANE-SECTIONS: kept -- lanes edit ${SHARD_REL}/${ARTIFACT}-repair-p${PASS}/sections/<n>.md, section-local lines; then bash scripts/ai-dlc/partition-document.sh --reassemble ${SHARD_DIR#"${JR_ROOT}"/}"
+    echo "LANE-SECTIONS: kept -- lanes edit ${SHARD_REL}/${ARTIFACT}-repair-p${PASS}/sections/<n>.md, section-local lines; the lane join (--artifact ${_lan:-} --pass ${_lap:-} --artifact-path ${APATH}) reassembles the document once"
   fi
   _e=""
   while IFS= read -r _p; do
@@ -2996,14 +3056,17 @@ LPEOF
         ls = lanes_of(cl)
         if (ls ~ /^[0-9]+$/) item[ls] = item[ls] "LANE-ITEM: " ls " CROSS: " rk[i] " files: " rf[i] "\n"
         else fan = fan "FANIN: CROSS: " rk[i] " files: " rf[i] " (lanes " ls ")\n" }
-      if (nl >= 2) fan = fan "FANIN: sweep -- after every lane, grep -rn -F the text each lane replaced over the assembled files; a lane edit can leave a hit in another lane\n"
+      # THE SWEEP follows lane edits: a plan with no LANE-ITEM dispatches no lane, so it owes none.
+      nit = 0; for (l in item) if (item[l] != "") nit = 1
+      if (nl >= 2 && nit) fan = fan "FANIN: sweep -- after every lane, grep -rn -F the text each lane replaced over the assembled files; a lane edit can leave a hit in another lane\n"
       print "LANE-EDGES: " edges
       for (l = 1; l <= nl; l++) { s = lp[l]; ns = split(s, sp, " "); for (i = 2; i <= ns; i++) { v = sp[i]; for (j = i - 1; j >= 1 && sp[j] > v; j--) sp[j + 1] = sp[j]; sp[j + 1] = v }
         s = ""; for (i = 1; i <= ns; i++) s = s " " sp[i]
         print "LANE: " l " files:" lf[l] " parts:" s; printf "%s", item[l] }
       printf "%s", fan
       print "LANE-COUNT: " nl
-      nf = gsub(/FANIN: /, "&", fan); print "FANIN-COUNT: " nf
+      # Counted at line starts: an item may quote text of the document.
+      fan = "\n" fan; nf = gsub(/\nFANIN: /, "&", fan); print "FANIN-COUNT: " nf
       # THE MOVED-CITE WORKLIST ITEMS (a HIT fragment or a MOVED-CITE line, counted once each, from the one worklist call
       # above, plus the one WORKLIST UNASSESSED item when it did not exit 0): above 0 dispatches the serial round beside ESCALATED-COUNT and CROSS-COUNT.
       print "WORKLIST-COUNT: " nwk + 0
@@ -3472,7 +3535,7 @@ WRITERS="$(printf '%s\n' "$ROWS" | awk -F'\t' '{print $2}' | sort -u)"
 # and backticks around it fall away because the token grammar cannot spell them.
 CITES=""
 EDITS=""
-CF_DEFER=1; [ "$DOCMODE$SUBJMODE" = 00 ] && CF_DEFER=0
+CF_DEFER=1; [ "$DOCMODE$SUBJMODE$LSEC" = 000 ] && CF_DEFER=0
 while IFS= read -r p; do
   [ -n "$p" ] || continue
   part_fields "$p"
@@ -3833,6 +3896,30 @@ elif [ "$DOCMODE" = 1 ]; then
   if command -v shasum >/dev/null 2>&1; then DOC_AFTER="$(shasum -a 256 "$DOC_ABS" | cut -d' ' -f1)"
   else DOC_AFTER="$(sha256sum "$DOC_ABS" | cut -d' ' -f1)"; fi
   DOC_REL="$(root_rel "$DOC_ABS")"
+elif [ "$LSEC" = 1 ]; then
+  # The section-lane join: the lanes' copies become the document here, once, and both shas are read off
+  # the one line the reassembler prints (`REASSEMBLED:` or, on a rerun, `UNCHANGED:`).
+  ASM_LINE="$(bash "$PARTITION" --reassemble "$LSEC_DIR" 2>&1)" || {
+    printf '%s\n' "$ASM_LINE" >&2
+    die "the section copies under ${APATH} did not reassemble; no repair record was written"
+  }
+  DOC_AFTER="${ASM_LINE##* sha256=}"; DOC_BEFORE="${DOC_AFTER##* from=}"; DOC_AFTER="${DOC_AFTER%% from=*}"
+  [ "${#DOC_BEFORE}" = 64 ] && [ "${#DOC_AFTER}" = 64 ] || die "partition-document.sh --reassemble answered without both shas (${ASM_LINE}); no repair record was written"
+  DOC_REL="${ASM_LINE#*: }"; DOC_REL="$(root_rel "${DOC_REL% sha256=*}")"
+  # THE REPLAY (header): one validator run over every part. Exit 0 is a pass, a part with no fence included; exit 1
+  # beside the validator's own `FAIL: <n> stale` summary is a verdict; anything else is none.
+  _dvp=(); while IFS= read -r p; do [ -z "$p" ] || _dvp+=("$p"); done <<DVEOF
+$PARTS
+DVEOF
+  _dvo="$(AI_DLC_PROJECT_ROOT="$JR_ROOT" bash "$DERIVV" "${_dvp[@]}" 2>&1)"; _dvrc=$?
+  if [ "$_dvrc" -ne 0 ]; then
+    printf '%s\n' "$_dvo" >&2
+    _dvn=""
+    case "$_dvo" in *"FAIL: "[0-9]*" stale or unrunnable derivation"*) [ "$_dvrc" -ne 1 ] || for p in "${_dvp[@]}"; do
+      case "$_dvo" in *"): ${p}:"[0-9]*) _dvn="${_dvn} ${p##*/}" ;; esac; done ;; esac
+    [ -n "$_dvn" ] || die "${DOC_REL} is reassembled, and the replay of the lanes' derivations over it gave no verdict (validate-artifact-derivations.sh exit ${_dvrc}, its output above); no repair record was written. Clear the fault, then run this same join again"
+    die "${DOC_REL} is reassembled, and these parts of ${SHARD_DIR#"${JR_ROOT}"/} carry a derivation that does not hold over it (each FAIL line above names the part, the line and the command):${_dvn}. No repair record was written. In each named part correct the fence against ${DOC_REL} as it now is, state 'derivations: replayed <n>' and --mark it again; edit neither ${DOC_REL} nor any other part; then run this same join again"
+  fi
 fi
 
 # --- write the single record every reader globs for.
@@ -3865,6 +3952,16 @@ TMP="${OUT}.join.$$"
     echo "- artifact: ${DOC_REL}"
     echo "- artifact_sha_before: ${DOC_BEFORE}"
     echo "- artifact_sha_after: ${DOC_AFTER}"
+  elif [ "$LSEC" = 1 ]; then
+    if [ -n "$NOLANE_LINE" ]; then echo "${NOLANE_LINE};"; else echo "every section copy written under ${APATH} was written by exactly one agent ${_inwin};"; fi
+    echo "partition-document.sh: ${ASM_LINE}"
+    # An unchanged document is no repair link: an identity triple would stop a chain walk that follows shas.
+    if [ "$DOC_BEFORE" != "$DOC_AFTER" ]; then
+      echo ""
+      echo "- artifact: ${DOC_REL}"
+      echo "- artifact_sha_before: ${DOC_BEFORE}"
+      echo "- artifact_sha_after: ${DOC_AFTER}"
+    fi
   else
     if [ -n "$NOLANE_LINE" ]; then echo "${NOLANE_LINE}."; else echo "every file under ${APATH} outside ${SHARD_REL}/ and ${ROUNDS_REL}/ was written by exactly one agent ${_inwin}."; fi
   fi

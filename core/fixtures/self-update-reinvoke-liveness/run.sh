@@ -47,6 +47,24 @@ W="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 
 trap 'rm -rf "$W"' EXIT
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
+
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. preclassify.sh with neither its `prec_main() {` line nor the column-0
+# source guard predates the in-process wrap: SKIP (FIXTURE BROKEN in the distribution). Exactly one half is a
+# respelled subject, which FAILS. An unreadable subject is FIXTURE ERROR.
+PRE="$RECON/preclassify.sh"
+grep -qxF 'prec_main() {' "$PRE"; _gd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PRE"; _gg=$?
+case "$_gd$_gg" in
+  00) : ;;
+  11) echo "SKIP: self-update-reinvoke-liveness: $PRE predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  01|10) bad "$PRE carries one half of the in-process wrap (grep status: prec_main line $_gd, source guard $_gg) -- a respelled subject this fixture cannot drive"
+         report_end self-update-reinvoke-liveness ;;
+  *) echo "FIXTURE ERROR: cannot read $PRE (grep exit $_gd/$_gg)" >&2; exit 2 ;;
+esac
 eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got [$2] want [$3]"; fi; }
 G()    { git -c user.name=fx -c user.email=fx@fx -c commit.gpgsign=false "$@"; }
 
@@ -63,14 +81,16 @@ grep -q '^map_consumer() {' "$RECON/preclassify.sh" && grep -q '^machinery_paths
   || { echo "FIXTURE ERROR: cannot lift map_consumer()/machinery_paths() from preclassify.sh" >&2; exit 2; }
 
 # ---- the real functions, lifted the way the shipped scripts lift them ------------------------------
-mkdrv() { # <dir> <setup-sites.md source>
-  mkdir -p "$1"; cp "$2" "$1/setup-sites.md"
-  { echo 'set -u'
-    awk '/^map_consumer\(\) \{/,/^\}/' "$RECON/preclassify.sh"
-    awk '/^machinery_paths\(\) \{/,/^\}/' "$RECON/preclassify.sh"
-    echo 'DIST="$1"; BASE="$2"; THEIRS="$3"; machinery_paths'
-  } > "$1/mp.sh"
-  { awk '/^map_consumer\(\) \{/,/^\}/' "$RECON/preclassify.sh"; echo 'map_consumer "$1"'; } > "$1/mc.sh"
+# Both are defined inside prec_main, so sourcing preclassify.sh defines neither: each body is evaluated from the
+# shipped file. machinery_paths() finds setup-sites.md beside "$0"; the rewrite to the shipped file's own path is
+# gate_load_preclassify's in self-update-gate.sh. Every call is paired with fx_inproc (the `inproc:` row).
+MP_BODY="$(awk '/^machinery_paths\(\) \{/,/^\}/' "$PRE" | awk '{ gsub(/"\$0"/, "\"$PRE\""); print }')"
+MC_BODY="$(awk '/^map_consumer\(\) \{/,/^\}/' "$PRE")"
+eval "$MP_BODY" && eval "$MC_BODY" && declare -F machinery_paths >/dev/null && declare -F map_consumer >/dev/null \
+  || { echo "FIXTURE ERROR: the lifted map_consumer()/machinery_paths() bodies define no function" >&2; exit 2; }
+mc() { # <core path> -> consumer path
+  fx_inproc "$PRE"
+  map_consumer "$1"
 }
 
 # ---- the distribution: A (old) and B (new) ----------------------------------------------------------
@@ -85,26 +105,28 @@ mk A; git -C "$D" add -A; G -C "$D" commit -qm A; A="$(git -C "$D" rev-parse HEA
 mk B; git -C "$D" add -A; G -C "$D" commit -qm B; B="$(git -C "$D" rev-parse HEAD)"
 [ "$A" != "$B" ] || { echo "FIXTURE ERROR: A and B are the same commit" >&2; exit 2; }
 
-mkdrv "$W/drv" "$RECON/setup-sites.md"
 ENGINE_C=".claude/skills/ai-dlc-update/reconcile/engine-probe.sh"
 STEP1_C="scripts/ai-dlc/step1-probe.sh"
-[ "$(bash "$W/drv/mc.sh" core/skills/ai-dlc-update/reconcile/engine-probe.sh)" = "$ENGINE_C" ] \
-  && [ "$(bash "$W/drv/mc.sh" core/scripts/step1-probe.sh)" = "$STEP1_C" ] \
+[ "$(mc core/skills/ai-dlc-update/reconcile/engine-probe.sh)" = "$ENGINE_C" ] \
+  && [ "$(mc core/scripts/step1-probe.sh)" = "$STEP1_C" ] \
   || { echo "FIXTURE ERROR: lifted map_consumer() does not map the probes as the model assumes" >&2; exit 2; }
 
-# slice <drv dir>: base->theirs diff intersected with machinery_paths. One core path per line.
+# slice: base->theirs diff intersected with machinery_paths. One core path per line.
 slice() {
-  local drv="$1" mset p
-  mset="$(bash "$drv/mp.sh" "$D" "$A" "$B" 2>/dev/null)" || return 1
+  local mset p
+  mset="$(DIST="$D"; BASE="$A"; THEIRS="$B"; fx_inproc "$PRE"; machinery_paths 2>/dev/null)" || return 1
   git -C "$D" diff --name-only "$A" "$B" | while IFS= read -r p; do
     if grep -qxF -- "$p" <<<"$mset"; then printf '%s\n' "$p"; fi
   done
 }
+# One run for all three flows: they share the distribution, both refs and the machinery list. A failed run leaves it
+# empty, and the slice assertions of the base flow fail on it.
+SLICE="$(slice)"
 mkcons() { # <dir> : the consumer at A
   local c="$1" p dest
   mkdir -p "$c"; git -C "$c" init -q; git -C "$c" symbolic-ref HEAD refs/heads/main
   for p in core/skills/ai-dlc-update/reconcile/engine-probe.sh core/scripts/step1-probe.sh core/skills/ai-dlc/steps/x.md; do
-    dest="$(bash "$W/drv/mc.sh" "$p")"; mkdir -p "$c/$(dirname "$dest")"
+    dest="$(mc "$p")"; mkdir -p "$c/$(dirname "$dest")"
     git -C "$D" show "${A}:${p}" > "$c/$dest"
   done
   git -C "$c" add -A; G -C "$c" commit -qm A
@@ -117,7 +139,7 @@ write_slice() { # <consumer> <slice list> : the cycle writes on a branch, then m
   G -C "$c" checkout -q -b self-update
   printf '%s\n' "$2" | while IFS= read -r p; do
     [ -n "$p" ] || continue
-    dest="$(bash "$W/drv/mc.sh" "$p")"; mkdir -p "$c/$(dirname "$dest")"
+    dest="$(mc "$p")"; mkdir -p "$c/$(dirname "$dest")"
     git -C "$D" show "${B}:${p}" > "$c/$dest"
   done
   git -C "$c" add -A; G -C "$c" commit -qm "self-update"
@@ -127,23 +149,22 @@ not_at_theirs() { # <consumer> <slice list> : the content question that makes st
   local c="$1" p dest
   printf '%s\n' "$2" | while IFS= read -r p; do
     [ -n "$p" ] || continue
-    dest="$(bash "$W/drv/mc.sh" "$p")"
+    dest="$(mc "$p")"
     if ! git -C "$D" show "${B}:${p}" | cmp -s - "$c/$dest" 2>/dev/null; then printf '%s\n' "$p"; fi
   done
 }
 run_probe() { bash "$1" 2>&1; }
 cnt() { grep -c . || true; }
 
-# flow <name> <setup-sites.md> <defer 0|1|2> ; key=value lines into $W/<name>.out
+# flow <name> <defer 0|1|2> ; key=value lines into $W/<name>.out
 flow() {
-  local name="$1" ss="$2" defer="$3" c out s1 s2 sl left
+  local name="$1" defer="$2" c out s1 s2 sl left
   c="$W/$name.cons"; out="$W/$name.out"; s1="$W/$name.s1"; s2="$W/$name.s2"
   : > "$out"
-  mkdrv "$W/$name.drv" "$ss"
   mkcons "$c"
   snapshot "$c" "$s1"                                                    # invocation 1 loads A
   echo "inv1.step1=$(run_probe "$s1/$STEP1_C")" >> "$out"
-  sl="$(slice "$W/$name.drv")"
+  sl="$SLICE"
   echo "slice.n=$(printf '%s\n' "$sl" | cnt)" >> "$out"
   echo "slice.has_engine=$(printf '%s\n' "$sl" | grep -cxF core/skills/ai-dlc-update/reconcile/engine-probe.sh || true)" >> "$out"
   echo "slice.has_step1=$(printf '%s\n' "$sl" | grep -cxF core/scripts/step1-probe.sh || true)" >> "$out"
@@ -175,7 +196,7 @@ flow() {
 val() { grep -m1 "^$2=" "$W/$1.out" | cut -d= -f2-; }
 
 # ---- the cases ------------------------------------------------------------------------------------
-flow base "$RECON/setup-sites.md" 0
+flow base 0
 if [ "$(val base slice.has_engine)" = "1" ]; then ok "slice derived from the real machinery list: reconcile engine is in it"
 else bad "slice derived from the real machinery list: reconcile engine is in it: got [$(val base slice.has_engine)] want [1]"; fi
 if [ "$(val base slice.has_step1)" = "1" ]; then ok "slice derived from the real machinery list: core/scripts step-1 probe is in it"
@@ -190,7 +211,7 @@ else bad "re-invoke: step 3 runs the NEW reconcile engine on the delivering pull
 eq "re-invoke: the fresh invocation's own step 1 is the new probe"                   "$(val base inv2.step1)" "STEP1-MARKER B"
 eq "second invocation's slice is empty by CONTENT (the cycle terminates)"            "$(val base inv2.slice_left)" "0"
 
-flow defer "$RECON/setup-sites.md" 1
+flow defer 1
 eq "DEFER: step 2 wrote nothing, the tree still holds the old engine"             "$(val defer tree_after_step2.engine)" "ENGINE-MARKER A"
 eq "DEFER: step 3 of the delivering invocation runs the OLD engine"                "$(val defer inv1.step3)" "ENGINE-MARKER A"
 eq "DEFER: the carried slice is live once step 7 has landed it"                   "$(val defer after7.step3)" "ENGINE-MARKER B"
@@ -202,7 +223,7 @@ eq "DEFER: the carried slice is live once step 7 has landed it"                 
 # "No self-update landed, so the re-invoke rule below does not fire and steps 3-5 run on this invocation's logic."
 n="$(grep -cF -- "On a branch step 1 left UN-SYNCED, step 2 DEFERS a non-empty slice" "$SKILL")" || n=0
 eq "SKILL.md carries the UN-SYNCED passage" "$n" "1"
-flow unsynced "$RECON/setup-sites.md" 2
+flow unsynced 2
 eq "UN-SYNCED: slice is non-empty (2) yet nothing is written" "$(val unsynced slice.n) $(val unsynced tree_after_step2.engine)" "2 ENGINE-MARKER A"
 eq "UN-SYNCED: step 3 of the delivering invocation runs the OLD engine, no re-invoke" "$(val unsynced inv1.step3)" "ENGINE-MARKER A"
 eq "UN-SYNCED: no self-update branch cut (main only) and both slice paths still unwritten" "$(val unsynced branches) $(val unsynced slice_left_unwritten)" "1 2"

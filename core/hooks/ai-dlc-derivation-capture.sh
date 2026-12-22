@@ -166,9 +166,29 @@ grep -q '^[[:blank:]]*```derived' "$FILE" 2>/dev/null || exit 0
 #   - every OTHER pair this edit wrote is witnessed exactly as anywhere else, so a guessed
 #     `grep -c` over some other file is still refused at write time.
 #
+# A SECTION LANE'S PART (`*/shards/<x>-serial-repair-p<M>/<part>.md`) IS TREATED AS A ROUND-ONE PART WHILE
+# ROUND ONE'S COPIES ARE KEPT: its lane edits `<x>-repair-p<M>/sections/<n>.md`, and the document holds the
+# edit only after the lane join reassembles it. The `assembled` line is already there, so the test is the
+# kept copies themselves (lane_sections). Any other lane's part is witnessed as anywhere else.
+# The lane join re-runs every fence of the round's parts over the reassembled document before it writes its record.
+# For a lane's part the pair must READ the document, not only name it: `reads` in the mask program below.
+#
 # AND A PART'S PAIR THAT NAMES THE SPLIT'S `sections/` DIR IS REFUSED OUTRIGHT, reproducing or not:
 # that file is removed at assembly, so the derivation is stale by construction at the gate.
-SELF_DOC=""; SELF_REL=""; SELF_LOG=""; SEC_DIR=""
+SELF_DOC=""; SELF_REL=""; SELF_LOG=""; SEC_DIR=""; LANE_SEC=""
+# lane_sections <part dir>: sets LANE_SEC to round one's kept sections dir when <part dir> is a lane round's and that
+# dir holds a split manifest and a numbered copy; else empty. Builtins only. join-remediator-shards.sh's
+# lane_copies_kept is the same test: the two must agree.
+lane_sections() {
+  local b="${1##*/}" f
+  case "$b" in *-serial-repair-p*) ;; *) return 0 ;; esac
+  b="${1%/*}/${b%-serial-repair-p*}-repair-p${b##*-serial-repair-p}/sections"
+  [ -f "$b/.manifest" ] || return 0
+  for f in "$b"/[0-9]*.md; do
+    [ -f "$f" ] || continue
+    case "${f##*/}" in *[!0-9]*.md) ;; *) LANE_SEC="$b"; return 0 ;; esac
+  done
+}
 case "$FILE" in
   */shards/*-repair-p*/sections/*.md)
     SEC_MF="$(dirname "$FILE")/.manifest"
@@ -186,6 +206,12 @@ case "$FILE" in
     if [ -n "$PART_DIR" ] && [ -f "$SEC_MF" ] && awk -F'\t' -v o="$SEC_ORD" '$1 == "part" && $2 == o { f = 1 } $1 == "assembled" { a = 1 } END { exit !(f && !a) }' "$SEC_MF" 2>/dev/null; then
       SELF_DOC="$(awk -F'\t' '$1 == "document" { print $2; exit }' "$SEC_MF" 2>/dev/null)"
       SEC_DIR="${PART_DIR}/sections"
+    elif [ -n "$PART_DIR" ] && [ ! -f "$SEC_MF" ]; then
+      lane_sections "$PART_DIR"
+      if [ -n "$LANE_SEC" ]; then
+        SELF_DOC="$(awk -F'\t' '$1 == "document" { print $2; exit }' "$LANE_SEC/.manifest" 2>/dev/null)"
+        SEC_DIR="$LANE_SEC"
+      fi
     fi ;;
 esac
 # Resolved only inside a split: a write anywhere else pays no fork for it.
@@ -303,7 +329,7 @@ printf '%s\n' "$PAYLOAD" > "$TMPD/payload.txt" 2>/dev/null || exit 0
 # index because nearly every payload has one and it would touch every pair.
 MASK="$TMPD/$(basename "$FILE")"
 DOOMED="$TMPD/doomed"
-SELF_ALIASES="$SELF_ALIASES" SEC_ALIASES="$SEC_ALIASES" awk -v sa="$SELF_DOC" -v sr="$SELF_REL" -v sl="$SELF_LOG" \
+SELF_ALIASES="$SELF_ALIASES" SEC_ALIASES="$SEC_ALIASES" awk -v lane="${LANE_SEC:+1}" -v sa="$SELF_DOC" -v sr="$SELF_REL" -v sl="$SELF_LOG" \
     -v da="${SEC_PHYS:+$SEC_PHYS/}" -v dr="${SEC_REL:+$SEC_REL/}" -v dl="${SEC_LOG:+$SEC_LOG/}" -v dout="$DOOMED" '
 # lead(s): the leading blanks of s. shed(s, ind): s with the block indent removed -- exactly
 # `ind` when s carries it, else whatever leading blanks s has. The same two rules the
@@ -356,6 +382,81 @@ function aliased(s,   a) {
   for (a = 1; a <= NAL; a++) if (names(s, AL[a])) return 1
   return 0
 }
+# isdoc(w): the unquoted word w IS the document, under one of the spellings above.
+function isdoc(w,   a) {
+  while (substr(w, 1, 2) == "./") w = substr(w, 3)
+  if (w == "") return 0
+  if (w == sa || w == sr || w == sl) return 1
+  for (a = 1; a <= NAL; a++) { p = AL[a]; while (substr(p, 1, 2) == "./") p = substr(p, 3); if (w == p) return 1 }
+  return 0
+}
+# reads(s): the output of command s depends on the document as a FILE it reads. Words are split as the shell splits
+# them, and an unquoted # at a word start ends the command. Anything this scan cannot decide answers 0: another
+# shell operator, an expansion, an open quote, a command or a long option it does not know.
+function reads(s,   i, c, d, q, w, on, n, dep) {
+  n = 0; w = ""; on = 0; q = ""; dep = 0
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1); d = substr(s, i + 1, 1)
+    if (q == SQ) { if (c == SQ) q = ""; else w = w c; continue }
+    if (c == "`" || (c == "$" && d ~ /[A-Za-z0-9_({@*#?!$-]/)) return 0
+    if (c == "\\") {
+      if (d == "") return 0
+      if (q == "" || index("$`\"\\", d)) { w = w d; on = 1; i++ } else w = w c
+      continue
+    }
+    if (q != "") { if (c == q) q = ""; else w = w c; continue }
+    if (c == SQ || c == "\"") { q = c; on = 1; continue }
+    if (c == "$" && (d == SQ || d == "\"")) return 0
+    if (c ~ /[;&<>()]/) return 0
+    if (c == "#" && !on) break
+    if (c ~ /[ \t|]/) {
+      if (on) { W[++n] = w; w = ""; on = 0 }
+      if (c == "|") { if ((dep = stage(n, dep)) < 0) return 0; n = 0 }
+      continue
+    }
+    w = w c; on = 1
+  }
+  if (q != "") return 0
+  if (on) W[++n] = w
+  return stage(n, dep) > 0
+}
+# stage(n, dep): one pipeline stage, words W[1..n], its input depending on the document when dep. 1 when its output
+# does, 0 when it does not, -1 when undecidable. OPTV holds the short options of each command that take a value;
+# grep, rg, sed and awk take their first operand as a pattern or program unless an option in PATV gave one.
+function stage(n, dep,   c, k, m, o, v, w, pat, files, doc, inp, dd) {
+  if (n == 0) return -1
+  c = W[1]
+  if (c ~ /^(echo|printf|ls|find|test|basename|dirname)$/) return 0
+  if (!(c in OPTV)) return -1
+  pat = !(c in PATV); files = 0; doc = 0; inp = 0; dd = 0
+  for (k = 2; k <= n; k++) {
+    w = W[k]
+    if (!dd && w == "--") { dd = 1; continue }
+    if (!dd && w ~ /^--/) {
+      if (w ~ /^--(regexp|file|expression)=/ && c in PATV) { pat = 1; continue }
+      if (w ~ /^--(regexp|file|expression)$/ && c in PATV) { pat = 1; if (++k > n) return -1; continue }
+      if (w ~ /^--[a-z-]+=/ || w ~ LONGF) continue
+      return -1
+    }
+    if (!dd && w ~ /^-./) {
+      for (m = 2; m <= length(w); m++) {
+        o = substr(w, m, 1)
+        if (!index(OPTV[c], o)) continue
+        v = substr(w, m + 1)
+        if (v == "") { if (++k > n) return -1; v = W[k] }
+        if (c in PATV && index(PATV[c], o)) { pat = 1; if (o == "f" && c ~ /grep$|^rg$/ && isdoc(v)) doc = 1 }
+        break
+      }
+      continue
+    }
+    if (!pat) { pat = 1; continue }
+    if (w == "-") { inp = 1; continue }
+    files++
+    if (isdoc(w)) doc = 1
+  }
+  if (!pat) return -1
+  return (doc || (dep && (inp || !files))) ? 1 : 0
+}
 # secaliased(s): s names a file under the split sections/ dir by a spelling sec_aliases found.
 function secaliased(s,   a) {
   for (a = 1; a <= NSA; a++) if (names(s, SA[a])) return 1
@@ -363,6 +464,13 @@ function secaliased(s,   a) {
 }
 BEGIN {
   NAL = (ENVIRON["SELF_ALIASES"] == "" ? 0 : split(ENVIRON["SELF_ALIASES"], AL, "\n"))
+  SQ = "\047"
+  OPTV["grep"] = OPTV["egrep"] = OPTV["fgrep"] = "ABCDdmef"; OPTV["rg"] = "ABCEMTdefgjmrt"
+  OPTV["sed"] = "ef"; OPTV["awk"] = "Fvf"; OPTV["cat"] = ""; OPTV["wc"] = ""; OPTV["comm"] = ""
+  OPTV["head"] = "nc"; OPTV["tail"] = "ncb"; OPTV["cut"] = "bcdf"; OPTV["sort"] = "ktoTS"; OPTV["uniq"] = "fsw"
+  OPTV["nl"] = "bdfhilnpsvw"; OPTV["diff"] = "CFILSUWxX"; OPTV["shasum"] = "a"; OPTV["sha256sum"] = ""
+  PATV["grep"] = PATV["egrep"] = PATV["fgrep"] = PATV["rg"] = PATV["sed"] = "ef"; PATV["awk"] = "f"
+  LONGF = "^--(count|ignore-case|fixed-strings|extended-regexp|word-regexp|line-regexp|invert-match|only-matching|line-number|no-filename|with-filename|quiet|text|lines|words|bytes|unique|reverse)$"
   NSA = (ENVIRON["SEC_ALIASES"] == "" ? 0 : split(ENVIRON["SEC_ALIASES"], SA, "\n"))
 }
 FNR==NR { if ($0 != "") PAY[$0]=1; next }
@@ -387,8 +495,9 @@ END {
       }
       # A part pair naming the split sections/ dir is doomed at assembly: recorded, refused below.
       for (k in tch) if (tch[k] && (under(L[k], da) || under(L[k], dr) || under(L[k], dl) || secaliased(L[k]))) print k > dout
-      # The section-copy exemption: a touched pair whose command names the split document.
-      for (k in tch) if (tch[k] && (names(L[k], sa) || names(L[k], sr) || names(L[k], sl) || aliased(L[k]))) tch[k]=0
+      # The section-copy exemption: a touched pair whose command names the split document; from a lane, reads it.
+      for (k in tch) if (tch[k] && lane) { if (reads(substr(shed(L[k], ind), 3))) tch[k]=0 }
+      else if (tch[k] && (names(L[k], sa) || names(L[k], sr) || names(L[k], sl) || aliased(L[k]))) tch[k]=0
       any=0
       for (k=i+1;k<j;k++) if (pid[k]>0 && tch[pid[k]]) any=1
       print (any ? L[i] : "")
@@ -414,8 +523,15 @@ if [ -s "$DOOMED" ]; then
     awk -v r="$REL" 'FNR == NR { want[$1] = 1; next } FNR in want { printf "  %s:%s  %s\n", r, FNR, $0 }' "$DOOMED" "$FILE"
     echo
     echo "Name the DOCUMENT by its project-relative path, ${SELF_REL}, in the command instead."
-    echo "At write time the document does not hold your edit yet, so that pair is not re-run"
-    echo "here; the gate re-runs it against the assembled document after the join."
+    if [ -n "$LANE_SEC" ]; then
+      echo "Record the output expected after the lane join reassembles the document, and state"
+      echo "\`- derivations: deferred to the join (section/subject shard)\` in this part. That pair is"
+      echo "not re-run here; the lane join re-runs it against the reassembled document and writes no"
+      echo "record while it does not reproduce."
+    else
+      echo "At write time the document does not hold your edit yet, so that pair is not re-run"
+      echo "here; the gate re-runs it against the assembled document after the join."
+    fi
   } >&2
   exit 2
 fi

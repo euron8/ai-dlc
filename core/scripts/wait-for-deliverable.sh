@@ -251,7 +251,8 @@
 #                      `seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>`; on a
 #                      review shard `seat-complete: <step> <seat> <shard> key=<k> sha=<hex> findings=<n>`
 #                      (header: "--mark", term 4).
-#   --mark-repair      the same for a repair record: `repair-complete: serial <pass> sha=<hex>`.
+#   --mark-repair      the same for a repair record: `repair-complete: serial <pass> sha=<hex>`. A
+#                      remediator's part (`shards/<x>-repair-p<M>/<part>.md`) is refused; it closes with --mark.
 #   --complete         DELIVERED also needs a last line `seat-complete: ` whose sha= matches
 #                      (a marker with no sha= must instead have settled).
 #   --complete-repair  the same, keyed on `repair-complete: serial ` -- the serial
@@ -671,6 +672,10 @@ seal_of() {
 #      seal_of reads sha=) and a lead brief produces `shard: i/N`, which a refusal would reject. These
 #      directory names cannot overlap term 4: a review directory ends in 12 hex digits (optionally
 #      -p<M>), and `repair` is not 12 hex digits. Every other path writes the caller's words.
+#      `--mark-repair` ON SUCH A PART IS REFUSED (64) before anything is written, printing the `--mark`
+#      line to run: the join would accept a part closed by `repair-complete: serial`, and `--escalations`
+#      would then refuse the record it writes, reading that line as a serial block with no triple. A
+#      joined or unsharded record sits in `s<N>/` itself, never two levels below it, so none is a part.
 #   6. A REMEDIATOR FILE (`--mark-repair`, or `--mark` on a term-5 part) stating `derivations: not
 #      replayed` is REPLAYED here, because the join refuses that line and a refusal there costs a whole
 #      re-dispatch (BL-804). Which lines count is the JOIN's own judgment: the sibling
@@ -684,7 +689,8 @@ seal_of() {
 #      what is sealed: after term 1, before the seal, so term 3's row records the rewritten bytes and
 #      nothing is laundered. <n> is the WHOLE FILE's count, one figure for every rewritten line. Exit 1
 #      refuses (64) relaying the FAIL line, with the deferral remedy only where the join lets the
-#      record defer (a `sections/.manifest` or `.subject` in its shard dir); any other exit, or an
+#      record defer (a `sections/.manifest` or `.subject` in its shard dir, or, for a lane part, round
+#      one's kept section copies beside it: the join's lane_copies_kept); any other exit, or an
 #      exit 0 with no OK line, refuses as no verdict. Either sibling absent is a 64 naming reinstall.
 #      `replayed <n>` and `deferred to the join` lines, and a file with no derivations line, are never touched.
 #      A CLAIMED REPLAY IS CHECKED, NEVER REWRITTEN (BL-816). When the segment this call closes states
@@ -849,7 +855,8 @@ $MK_OUT
     # `/planning-artifacts/` is the state dir's; a later one is a directory inside the sprint.
     MK_PHYS="$(cd "$(dirname "$MK_FILE")" 2>/dev/null && pwd)/$(basename "$MK_FILE")"
     # REMEDIATOR PART (header: "--mark", term 5): the words are derived from the path, the caller's are dropped.
-    if [ "$MK_MODE" = "--mark" ] && [ -z "$MK_REVIEW" ]; then
+    # --mark-repair on a part is refused here, before anything is written.
+    if [ -z "$MK_REVIEW" ]; then
       mk_pd_="${MK_PHYS%/*}"; mk_dn_="${mk_pd_##*/}"; mk_gp_="${mk_pd_%/*}"; mk_pb_="${MK_PHYS##*/}"
       case "$mk_gp_" in */planning-artifacts/s[0-9]*/shards) mk_rs_=""
         case "$mk_dn_" in
@@ -857,6 +864,7 @@ $MK_OUT
           *-repair) mk_rs_="${mk_dn_%-repair}" ;;
         esac
         case "$mk_pb_" in *.md) [ -n "${mk_pb_%.md}" ] || mk_rs_="" ;; *) mk_rs_="" ;; esac
+        [ -z "$mk_rs_" ] || [ "$MK_MODE" = "--mark" ] || mark_refuse "'$MK_FILE' is one remediator's part of the round $mk_dn_, not a repair record: --escalations refuses the record joined from a part closed with --mark-repair. A part closes with --mark; run: scripts/ai-dlc/wait-for-deliverable.sh --mark $MK_FILE $mk_rs_ remediator ${mk_pb_%.md} findings=<n>."
         if [ -n "$mk_rs_" ]; then MK_F="$mk_rs_ remediator ${mk_pb_%.md}"; fi ;;
       esac
     fi
@@ -978,7 +986,8 @@ $MK_OUT
             mk_pd_="${MK_PHYS%/*}"
             if [ "$MK_REM" = 1 ]; then mk_sh_="$mk_pd_/shards/$(basename "$MK_PHYS" .md)"; else mk_sh_="$mk_pd_"; fi
             MK_DEFER=""
-            if [ -f "$mk_sh_/sections/.manifest" ] || [ -f "$mk_sh_/.subject" ]; then
+            if [ -f "$mk_sh_/sections/.manifest" ] || [ -f "$mk_sh_/.subject" ] \
+              || { [ "$MK_REM" = 0 ] && eval "$(sed -n '/^lane_copies_kept() {/,/^}/p' "$MK_JOIN")" && declare -F lane_copies_kept > /dev/null && lane_copies_kept "$mk_sh_"; }; then
               MK_DEFER=" Where a fence names your own section file or the document assembled from it, which reads stale until assembly, write 'derivations: deferred to the join (section/subject shard)' instead."
             fi
             MK_RESTORE="fix the stale derivation(s) (validate-artifact-derivations.sh $MK_FILE names each), then mark again.$MK_DEFER"

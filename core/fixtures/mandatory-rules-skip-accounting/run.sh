@@ -82,9 +82,9 @@ echo "mandatory-rules-skip-accounting:"
 # designed behaviour and not something to work around — the fixture simply has to build a tree
 # that has the schema, which every real layout does.
 # ============================================================================
-mkdir -p "$WORK/schemas" "$WORK/proj/_bmad-output/implementation-artifacts"
-cp "$ANCHOR_SCHEMA" "$WORK/schemas/audit-anchors.json"
-cp "$STATUS_SCHEMA" "$WORK/schemas/sprint-status.json"
+mkdir -p "$WORK/core/schemas" "$WORK/proj/_bmad-output/implementation-artifacts"
+cp "$ANCHOR_SCHEMA" "$WORK/core/schemas/audit-anchors.json"
+cp "$STATUS_SCHEMA" "$WORK/core/schemas/sprint-status.json"
 
 P="$WORK/proj"
 export AI_DLC_SPRINT_STATUS_SCHEMA="$STATUS_SCHEMA"
@@ -156,41 +156,42 @@ evidence_rc() { printf '#!/bin/bash\nexit %s\n' "$2" > "$1/validate-retro-eviden
 # Each arm withdraws exactly one input, so one check's skip moves its own arms and nothing else.
 battery() {
   local D="$1" out rc t=""
-  run() { out="$( cd "$P" && bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?; }
+  # run <cell-id>: an argument, because battery runs in $( ) and a counter set there is lost.
+  run() { out="$( cd "$P" && FXCELL="$1" bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?; }
   summary() { grep -E 'checks (passed|verified)' <<<"$out" | head -1 | sed 's/^ *//'; }
 
   # A — every input present: six checks run, and the sentence says so.
   anchors_on; cyclelog_on; prereq_on "$D"; evidence_rc "$D" 0
-  run
+  run cli-arm-A
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: all 8 checks passed" ]; then t="A:6"; else t="A:[$(summary)]/$rc"; fi
 
   # B — no validation-cycle-log.md: Check 2 alone skips.
   cyclelog_off
-  run
+  run cli-arm-B
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 2)." ]; then t="$t B:5-2"; else t="$t B:[$(summary)]/$rc"; fi
   cyclelog_on
 
   # C — no validate-retro-prereq.sh sibling: Check 4 alone skips.
   prereq_off "$D"
-  run
+  run cli-arm-C
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 4)." ]; then t="$t C:5-4"; else t="$t C:[$(summary)]/$rc"; fi
   prereq_on "$D"
 
   # D — no audit-anchors.md: Check 5's diff base will not resolve, so Check 5 alone skips.
   anchors_off
-  run
+  run cli-arm-D
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 5)." ]; then t="$t D:5-5"; else t="$t D:[$(summary)]/$rc"; fi
 
   # E — the reference consumer's real shape: three inputs absent at once.
   cyclelog_off; prereq_off "$D"
-  run
+  run cli-arm-E
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 5 of 8 checks verified; 3 SKIPPED (check 2 4 5)." ]; then t="$t E:3-245"; else t="$t E:[$(summary)]/$rc"; fi
 
   # F — a skip AND a real failure. The failure has to win, on wording and on exit code, or the
   #     accounting has bought a nicer sentence at the cost of the verdict. This is also the
   #     control that the stubs are live: flipping ONE of them changes the answer.
   evidence_rc "$D" 1
-  run
+  run cli-arm-F
   if [ "$rc" -eq 1 ] && grep -q 'VALIDATE-MANDATORY-RULES: FAIL' <<<"$out" \
      && ! grep -q 'checks verified' <<<"$out"; then t="$t F:fail"; else t="$t F:$rc"; fi
 
@@ -201,8 +202,9 @@ battery() {
 EXPECTED="A:6 B:5-2 C:5-4 D:5-5 E:3-245 F:fail"
 
 # --- 1. the shipping validator answers every arm ------------------------------
-toolchain "$WORK/bin" "$VMR"
-GOT="$(battery "$WORK/bin")"
+# The copy sits at a path ending in core/scripts, so each start is counted against the subject's row.
+toolchain "$WORK/core/scripts" "$VMR"
+GOT="$(battery "$WORK/core/scripts")"
 if [ "$GOT" = "$EXPECTED" ]; then
   ok "all six arms: zero skips says 'all 8 checks passed', each of checks 2/4/5 skipping alone names ITSELF and reports a floor of 7, three at once reports a floor of 5, and a real failure still FAILs at rc=1"
 else
@@ -212,8 +214,8 @@ fi
 # --- 2. the skip verdict is its own headline, not a footnote ------------------
 # `PASS` and `PASS WITH SKIPS` are different facts, and retro.md reads this script's output as
 # well as its exit code. A floor buried under an unchanged headline is the defect one layer up.
-cyclelog_off; anchors_on; prereq_on "$WORK/bin"; evidence_rc "$WORK/bin" 0
-OUT="$( cd "$P" && bash "$WORK/bin/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+cyclelog_off; anchors_on; prereq_on "$WORK/core/scripts"; evidence_rc "$WORK/core/scripts" 0
+OUT="$( cd "$P" && FXCELL=cli-headline-skip bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
 if [ "$RC" -eq 0 ] && grep -q '^VALIDATE-MANDATORY-RULES: PASS WITH SKIPS$' <<<"$OUT" \
    && grep -q 'A skipped check is not a passed one' <<<"$OUT" \
    && grep -q 'the verified floor here is 7, not 8' <<<"$OUT"; then
@@ -223,7 +225,7 @@ else
 fi
 
 cyclelog_on
-OUT="$( cd "$P" && bash "$WORK/bin/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+OUT="$( cd "$P" && FXCELL=cli-headline-zero-skip bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
 if [ "$RC" -eq 0 ] && grep -q '^VALIDATE-MANDATORY-RULES: PASS$' <<<"$OUT" \
    && ! grep -q 'WITH SKIPS' <<<"$OUT" && ! grep -q 'SKIPPED' <<<"$OUT"; then
   ok "and the zero-skip run does NOT carry it — the two roads to exit 0 are separable by a reader and by a grep"

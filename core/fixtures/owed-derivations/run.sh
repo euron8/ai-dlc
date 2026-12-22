@@ -1049,12 +1049,12 @@ sc_entries() {
 }
 lw_all() { # <reader> <tag>
   local b="$WORK/lw.$2/bin/core/scripts" b5="$WORK/lw.$2/bin5/core/scripts" lone="$WORK/lw.$2/lone" none="$WORK/lw.$2/no-record.tsv" st="$WORK/lw.$2/scope-tmp"
-  mkdir -p "$b" "$b5" "$lone/scripts" "$lone/schemas"
+  mkdir -p "$b" "$b5" "$lone/core/scripts" "$lone/core/schemas"
   cp "$1" "$b/check-owed-derivations.sh"; cp "$COREPATHS" "$b/"; write_stub "$b"
   cp "$1" "$b5/check-owed-derivations.sh"; write_stub "$b5"
   # S10's caller shape (apply.sh's scope join): the reader ALONE beside the real sprint-status.sh and its
   # schema, with no core-paths.sh and no validator.
-  cp "$1" "$lone/scripts/check-owed-derivations.sh"; cp "$SPRINTSTATUS" "$lone/scripts/sprint-status.sh"; cp "$SSSCHEMA" "$lone/schemas/sprint-status.json"
+  cp "$1" "$lone/core/scripts/check-owed-derivations.sh"; cp "$SPRINTSTATUS" "$lone/core/scripts/sprint-status.sh"; cp "$SSSCHEMA" "$lone/core/schemas/sprint-status.json"
   lw_rd "$b" "$LS1" "$none"
   lw_arm S1 "acquittal probe: no record, one LIVING doc with a stale CORE fence and a stale CONSUMER fence -> exit 1 and exactly ONE OPEN line, the core one, LIVING-STALE living-sweep" \
     "$({ [ "$RC" = 1 ] && [ "$(open_lines)" = "$(lopen "$K_LS1" STALE "$LCMD")" ] && grep -qF 'UNMEASURED: no owed-derivations record' <<<"$OUT"; } && echo 0 || echo 1)"
@@ -1163,9 +1163,9 @@ $(lopen "$K_LS6C2" STALE "$LCMD")" ]; } && echo 0 || echo 1)"
   lw_arm S9 "--scope-batch output and exit are byte-identical with (S1 root) and without (S3 root) a stale LIVING core fence" \
     "$({ [ "$s9r" = 0 ] && [ "$BRC" = 0 ] && [ "$s9a" = "$BOUT" ] && [ "$(printf '%s\n' "$BOUT" | cut -f1 | tr '\n' ' ')" = "LIVING PAST CURRENT LIVING " ]; } && echo 0 || echo 1)"
   local s10full="$s9a"
-  BOUT="$( cd / && printf '%s\n' "$LIN" | AI_DLC_PROJECT_ROOT="$LS1" bash "$lone/scripts/check-owed-derivations.sh" --scope-batch 2>/dev/null )"; BRC=$?
+  cod_n; BOUT="$( cd / && printf '%s\n' "$LIN" | AI_DLC_PROJECT_ROOT="$LS1" FXCELL="$CODTAG" bash "$lone/core/scripts/check-owed-derivations.sh" --scope-batch 2>/dev/null )"; BRC=$?
   lw_arm S10 "apply.sh's copy shape (reader + real sprint-status.sh + schema, NO core-paths.sh, no validator): --scope-batch over a root with a stale LIVING core fence -> exit 0, byte-identical to the full sibling set" \
-    "$({ [ ! -e "$lone/scripts/core-paths.sh" ] && [ "$BRC" = 0 ] && [ -n "$s10full" ] && [ "$BOUT" = "$s10full" ]; } && echo 0 || echo 1)"
+    "$({ [ ! -e "$lone/core/scripts/core-paths.sh" ] && [ "$BRC" = 0 ] && [ -n "$s10full" ] && [ "$BOUT" = "$s10full" ]; } && echo 0 || echo 1)"
 }
 lw_all "$BIN/check-owed-derivations.sh" real
 # SC1c/SC1m: the counter SC1 reads, proven in this run. A seeded entry reads 1, so SC1's 0 is a reading; a missing

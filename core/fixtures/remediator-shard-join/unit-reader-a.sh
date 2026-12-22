@@ -4,8 +4,8 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # remediator-shard-join/unit-reader-a.sh -- the reader-level cells of half A, asked IN PROCESS. Driven by run.sh;
 # the header block is run.sh's.
 #
-# Families: SJ1-SJ9 and SJ1o; EC19 EC25 EC32 EC36 EC37 EC38; RR1-RR20; AL1-AL9; NW1-NW2; LN1-LN8, LN13, LN14 and LN17-LN22;
-# LP1-LP5; NL1-NL8c. Each cell asserts the decision its end-to-end cell in
+# Families: SJ1-SJ9 and SJ1o; EC19 EC25 EC32 EC36 EC37 EC38; RR1-RR20; AL1-AL9; NW1-NW2; LN1-LN8, LN13, LN14 and LN17-LN23;
+# LP1-LP5; SL1-SL4, SL6, SL7, SL9-SL11, SL13, SL14; SO1; NL1-NL8c. Each cell asserts the decision its end-to-end cell in
 # run.sh asserted, through the SAME lib.sh predicate, unchanged. What changes is how a predicate's `bash <subject>`
 # runs: the `bash` function below catches the two subjects by path and runs each in a subshell of this process --
 #   the join                 join_main, the join sourced ONCE here
@@ -76,14 +76,14 @@ ua_scrub() { # <keep vars> <keep funcs> -- this subshell's names reduced to a CL
 }
 bash() {
   [ -z "${UA_CLI:-}" ] || { command bash "$@"; return; }
-  # a start a routed subject makes from inside its own in-process call (the join runs the seal and the worklist) is
+  # a start a routed subject makes from inside its own in-process call (the join runs the seal, the worklist and the derivation validator) is
   # routed the same way, in a subshell of that call; every other child start is a real one
-  if [ -n "${UA_IN:-}" ]; then case "${1:-}" in "${SRCDIR:-/nonexistent/rj}/content-seal.sh"|"${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh") ;; *) command bash "$@"; return ;; esac; fi
+  if [ -n "${UA_IN:-}" ]; then case "${1:-}" in "${SRCDIR:-/nonexistent/rj}/content-seal.sh"|"${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh"|"${SRCDIR:-/nonexistent/rj}/validate-artifact-derivations.sh") ;; *) command bash "$@"; return ;; esac; fi
   case "${1:-}" in
     "${UA_OLDSIB:-/nonexistent/ua}") UA_K=join ;;
     "${JOIN:-/nonexistent/rj}") if [ -n "${UA_OLDSIB:-}" ]; then command bash "$@"; return; fi; UA_K=join ;;
     */ai-dlc-gate-remediation-guard.sh) UA_K=hook ;;
-    "${DVAL:-/nonexistent/rj}") UA_K=vad ;;
+    "${DVAL:-/nonexistent/rj}"|"${SRCDIR:-/nonexistent/rj}/validate-artifact-derivations.sh") UA_K=vad ;;
     "${SRCDIR:-/nonexistent/rj}/content-seal.sh") UA_K=seal ;;
     "${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh") UA_K=srw ;;
     *) command bash "$@"; return ;;
@@ -98,7 +98,8 @@ bash() {
       srw) if [ -n "${UA_SRW_RC:-}" ]; then printf '%s\n' "$UA_SRW_OUT"; exit "$UA_SRW_RC"; fi
            ua_scrub "" ""; unset -v SRCDIR; . "${UA_F%/*}/serial-remediation-worklist.sh" || exit 125; fx_inproc "$UA_ROOT/core/scripts/serial-remediation-worklist.sh"; srw_main "$@" ;;
       join) fx_inproc $RSJ_J; ua_scrub "$UA_JV" "$UA_JF"; export LC_ALL=C; join_main "$@" ;;
-      hook) fx_inproc $RSJ_H; ua_scrub "" ""; ua_lc0; set --; ( . "$UA_F"; grg_config; fx_inproc "$UA_ROOT/core/hooks/ai-dlc-gate-remediation-guard.sh"; hook_pretool_head
+      # A pinned drive's clock is a function here: the date shim on PATH (lib.sh DSHIM) is a bash start per drive.
+      hook) fx_inproc $RSJ_H; ua_scrub "" ""; ua_lc0; set --; [ -z "${FIX_DRIVE_TS:-}" ] || date() { printf '%s\n' "$FIX_DRIVE_TS"; }; ( . "$UA_F"; grg_config; fx_inproc "$UA_ROOT/core/hooks/ai-dlc-gate-remediation-guard.sh"; hook_pretool_head
             : > "$UA_LEADF" ) ;;
     esac
   )
@@ -387,8 +388,10 @@ if ua_on LN; then
 # kills "one LANE per part": its three prd parts share prd.md, and a MOVED-CITE joins architecture-impact to it.
 [ -f "${SRCDIR:-/nonexistent/rj}/serial-remediation-worklist.sh" ] || { echo "FIXTURE BROKEN: serial-remediation-worklist.sh is not beside the join; the lane arms would read every edge UNASSESSED" >&2; exit 2; }
 echo "HERMETIC-CONSUMED core/scripts/serial-remediation-worklist.sh"
-p_lanefiles "$JOIN" && ok "LN1: files mode, three disjoint parts -> 3 lanes, each file-less escalation and the sweep to FANIN, no worklist edge" \
+p_lanefiles "$JOIN" && ok "LN1: files mode, three disjoint parts -> 3 lanes, no LANE-ITEM, each file-less escalation to FANIN, no sweep, FANIN-COUNT: 3, no worklist edge" \
   || bad "LN1: files-mode lanes answered wrongly (rc=$RC): $(grep -E '^(LANE|FANIN)' "$JO")"
+p_lanesweep "$JOIN" && ok "LN23: LN1 one property apart, one escalation naming lane 1's story -> one LANE-ITEM, and the fan-in owes the sweep (FANIN-COUNT: 4)" \
+  || bad "LN23: a plan with a LANE-ITEM did not owe the sweep (rc=$RC): $(grep -E '^(LANE|FANIN)' "$JO")"
 p_lanedoc "$JOIN" && ok "LN2: document mode, three section parts of one document -> ONE lane (a shared file), the worklist ran, FANIN-COUNT: 0" \
   || bad "LN2: section parts of one document were not one lane (rc=$RC): $(grep -E '^(LANE|FANIN)' "$JO")"
 if p_lanesubj "$JOIN"; then ok "LN3: subject mode, prd's three sections one lane and a MOVED-CITE from the SPEC joining it -> 1 lane, the cite that lane's item"
@@ -462,6 +465,52 @@ if [ "$LC_LAP" = "$LP_OUT" ] && [ "$RC" = 2 ] && has "$JO" "$LP_OUT was written 
 else
   bad "LP5: two writers of the lane's document were not refused ($(lc_why))"
 fi
+fi
+
+# ------------------------------------------------------------------------- SL: section lanes, and the serial opener
+if ua_on SL; then
+# ---- the lane round of a --keep-sections round. One world, walked in order: round one (SL1, SL2), the lane join given the
+# wrong path (SL3), given the printed one (SL4), then the reassembler and the join over the states a dead or repeated run leaves.
+sl_why() { printf 'rc=%s: %s' "$RC" "$(grep -E 'REFUSED|JOINED|REASSEMBLED|UNCHANGED|^FAIL|^partition' "$JO" | head -3 | tr '\n' ' ')"; }
+ks_round "$JOIN" || { echo "FIXTURE BROKEN: the --keep-sections world did not build" >&2; exit 2; }
+if p_ksprint; then ok "SL1: --document --keep-sections -> LANE-ARTIFACT-PATH is the kept copies' directory; two lanes over the copies, the MOVED-CITE from section 3 joining section 2"
+else bad "SL1: the keep-sections round did not print its copies as the lane path (rc=$RC, printed [$KS_LAP]): $(grep -E '^(LANE|FANIN|REFUSED)' "$JO.r1")"; fi
+if p_kscite; then ok "SL2: a section's MOVED-CITE and an out-of-scope line's each end in the citing line's text, a tab as a blank; the fan-in item quoting 'FANIN: ' counts once"
+else bad "SL2: a MOVED-CITE lacks its citing text, or the quoted text moved the count: $(grep -E 'MOVED-CITE |^FANIN' "$JO.r1")"; fi
+# The arms below follow the path the contract gives, so a round one that printed another fails SL1 and not all of them.
+KS_LAP="$RDREL/sections"
+ks_lanes "$SRCDIR/wait-for-deliverable.sh" || { echo "FIXTURE BROKEN: the lane round's edits did not build" >&2; exit 2; }
+if [ "$(grep -c '^MARKED ' "$KS_MARK")" = 3 ]; then ok "SL11: --mark closes two lane parts stating 'derivations: deferred to the join' while round one's copies are kept, and one stating replayed 1"
+else bad "SL11: --mark refused a section lane's part: $(grep -v '^MARKED ' "$KS_MARK" | head -2)"; fi
+if p_ksnear "$JOIN"; then ok "SL3: the lane join given the document's path -> REFUSED printing --artifact-path $KS_LAP; copies kept, document untouched, no record"
+else bad "SL3: a lane join under the document's path was not refused with the right path ($(sl_why))"; fi
+if p_ksreplay "$JOIN"; then ok "SL4: the same join given the printed path -> the document is the gap plus the edited copies, the copies gone; the join's own replay REFUSES naming lane-2 (deferred, a fence over the document and another file) and lane-3 (replayed 1, stale at the reassembly), not lane-1; no record"
+else bad "SL4: the section-lane join did not reassemble and refuse the two stale parts ($(sl_why))"; fi
+if p_ksjoin "$JOIN" "$SRCDIR/wait-for-deliverable.sh"; then ok "SL8: only the two named parts corrected, the join run again as it was -> JOINED 3 parts / 2 writers, lane-1 still deferring; the second --reassemble answers UNCHANGED with the same sha256= and from=, the record opens with the before -> after triple"
+else bad "SL8: the corrected round did not join ($(sl_why))"; fi
+if p_ksgone "$JOIN"; then ok "SL13: the same sealed part once the copies are gone -> --check-part REFUSES the deferral"
+else bad "SL13: --check-part took a lane part's deferral with no copies kept ($(sl_why))"; fi
+if p_deferfiles "$JOIN"; then ok "SL14: an ordinary files-mode lane's part deferring -> its join REFUSES it, no record"
+else bad "SL14: a files-mode lane join took a deferral ($(sl_why))"; fi
+ks_reasm keep keep 3
+if ks_line UNCHANGED; then ok "SL6: a run that died deleting left the last copy -> UNCHANGED, that copy removed"
+else bad "SL6: a leftover copy holding the document's own tail was not finished ($(sl_why))"; fi
+ks_reasm keep keep 3 cut
+if [ "$RC" -eq 2 ] && has "$JO" "were written after their bytes were read for it: 3.md." \
+   && [ "$(cat "$KS_W/$RDREL/sections/3.md")" = "$(sed 1d "$KS_SNAP/3.md")" ] && ks_docsame; then
+  ok "SL7: SL6 one line apart, the copy's first line deleted after the reassembly -> REFUSED, the copy and the document kept"
+else bad "SL7: a copy written after the reassembly was not refused ($(sl_why))"; fi
+rm -f "$KS_W/$RDREL/sections/3.md"
+ks_reasm snap keep
+if ks_line REASSEMBLED && grep -qx "reassembled_from	$KS_SHA1" "$KS_W/$RDREL/sections/.manifest" && grep -qx "assembled	$(dsha "$KS_W/want.md")" "$KS_W/$RDREL/sections/.manifest"; then
+  ok "SL9: the document written and the manifest not (a run that died between them) -> finished: REASSEMBLED with from= the first assembly, both manifest rows, copies gone"
+else bad "SL9: a reassembly that died before its manifest was not finished ($(sl_why))"; fi
+ks_reasm snap foreign
+if [ "$RC" -eq 2 ] && has "$JO" "is no longer the bytes the first assembly wrote" && ks_copies && ks_docsame; then
+  ok "SL10: SL9 one line apart, a foreign line in the document -> REFUSED, the document and the copies kept"
+else bad "SL10: a foreign write to the document was not refused ($(sl_why))"; fi
+if p_serialopen "$JOIN" "$SRCDIR/wait-for-deliverable.sh"; then ok "SO1: an entry-less lane sealed findings=0 and joined last, then a serial block with its own triple -> --escalations rc 0, the block's closes: read; the same block with no triple REFUSED; the seal line only quoted does not open the block"
+else bad "SO1: the serial opener after an entry-less last lane failed at case ${RSO:-?} (rc=$RC): $(grep -m2 -E 'REFUSED|ESCALATED|refus' "$JO")"; fi
 fi
 
 # ------------------------------------------------------------------------- NL: a round in which no lane wrote the subject

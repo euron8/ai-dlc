@@ -211,9 +211,9 @@ echo "MODE: PUSH"
 # `schemas/` sits beside every toolchain dir because validate-audit-anchors.sh and Check 6 both
 # resolve their schema at $SCRIPT_DIR/../schemas, the relative shape both shipped layouts have.
 # ============================================================================
-mkdir -p "$WORK/schemas"
-cp "$ANCHOR_SCHEMA" "$WORK/schemas/audit-anchors.json"
-cp "$STATUS_SCHEMA" "$WORK/schemas/sprint-status.json"
+mkdir -p "$WORK/core/schemas"
+cp "$ANCHOR_SCHEMA" "$WORK/core/schemas/audit-anchors.json"
+cp "$STATUS_SCHEMA" "$WORK/core/schemas/sprint-status.json"
 
 B="$WORK/base"
 mkdir -p "$B/_bmad-output/implementation-artifacts"
@@ -411,7 +411,8 @@ D_SUMMARY="Sprint 900: $((8 - 1)) of 8 checks verified; 1 SKIPPED (check 7)."
 A_ORDER="a b c d e f g h"
 battery() {
   local D="$1" tag="$2" worlds="${3:-$A_ORDER}" out rc t="" cur="" w wp
-  run()  { out="$( cd "$1" && bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?
+  # The cell id is the world's letter: battery runs in $( ), where a counter is lost.
+  run()  { out="$( cd "$1" && FXCELL="cli-bat-$cur" bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?
            printf '%s\n' "$out" > "$WORK/out-$tag-$cur"; printf '%s' "$rc" > "$WORK/out-$tag-$cur.rc"; }
   c7()   { awk '/^  CHECK 7: /{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   summ() { awk '/checks (passed|verified)/{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
@@ -464,8 +465,9 @@ battery() {
 EXPECTED="a:PASS/-/X/-/all7/0 b:FAIL/${BEHIND}/X/m/nosumm/1 c:PASS/-/X/-/all7/0 d:SKIP/-/X/-/skip7/0 e:PASS/-/X/-/all7/0 f:PASS/-/X/-/all7/0 g:FAIL/${BEHIND}/R/m/nosumm/1 h:PASS/-/N/-/all7/0"
 
 # --- 1. the shipping validator answers every arm ------------------------------
-toolchain "$WORK/bin" "$VMR"
-GOT="$(battery "$WORK/bin" ship)"
+# The copy sits at a path ending in core/scripts, so each start is counted against the subject's row.
+toolchain "$WORK/core/scripts" "$VMR"
+GOT="$(battery "$WORK/core/scripts" ship)"
 if [ "$GOT" = "$EXPECTED" ]; then
   ok "all eight arms: a trunk-cut branch PASSes, the feature-cut branch FAILs naming ${BEHIND} commit(s) behind and the remedy, the remedy CLEARS it, a missing origin/main SKIPs and is counted as check 7, neither being ahead of origin/main nor trailing a local main that ran on moves the verdict, a clone whose stale ref hides the defect is REFRESHED and then fails at ${BEHIND}, and a clone that cannot reach its remote still decides and says the ref may be stale"
 else

@@ -56,7 +56,8 @@ fi
 # file's own `if sg <unit>; then` lines, the dealt lists must be disjoint and their union must equal the
 # declared set exactly, so no unit can fall out of every shard, and every declared shard must have a
 # driver directory. The join proves it can fire first, on a seeded duplicate and a seeded omission.
-#   a  core corp pair   the v0.52-v0.103 cases, --cycle-state and the stall exit, the corpus third state, pairing
+#   a  core corp after pair   the v0.52-v0.103 cases, --cycle-state and the stall exit, the corpus third state, files
+#         beside the passes and a record's after-state (in the pairing shard: pairing asks each of its states anyway), pairing
 #   b  hook k2 elic j3  the live-series derivation, H-BIND, exit ceiling, arm K, arm K2, arm L, arm J3 (BL-814)
 #   c  arms_ij pass1 j2h  arm J and I, the pass-1 guard, arm J2 and J's door, arm H by series
 #   d  k3 k3c           arm K3 (the subject worlds), K3 cross groups and the lone cross (every world a git repository)
@@ -64,7 +65,7 @@ fi
 #   f  j2s p1j          arm J2 per stem (J2S_RELEASE), arm P1J's opening-pass join (synthetic coe worlds)
 # The K3 family's shared helpers and world-free preparation sit under one `k3fam` guard; each unit builds only its own worlds.
 SHARDS="a b c d e f"
-UNITS_a="core corp pair"
+UNITS_a="core corp after pair"
 UNITS_b="hook k2 elic j3"
 UNITS_c="arms_ij pass1 j2h"
 UNITS_d="k3 k3c"
@@ -309,7 +310,7 @@ expect_says() {
 expect_state() {
   local case_dir="$1" prefix="$2" want_state="$3" want_rc="$4" why="$5" out state rc
   ASSERTIONS=$((ASSERTIONS + 1))
-  vrun out "$VALIDATOR" --series "$ROOT/$case_dir/$prefix" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
+  vrun split "$VALIDATOR" --series "$ROOT/$case_dir/$prefix" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
   out="$VR_OUT"; rc="$VR_RC"
   state="$(printf '%s' "$out" | cut -f1)"
   if [ "$state" = "$want_state" ] && [ "$rc" -eq "$want_rc" ]; then
@@ -682,7 +683,7 @@ expect_says cdiv-terminal-resolved s1-adversarial-p "cdiv-terminal-names-C" "C -
 # record stops counting and the stall re-deadlocks. Add the DIRECTORY the transcripts
 # actually live in and the same record verifies. Same tree, same record, same citation.
 cs_state() {  # cs_state <extra-args...> -> prints the state
-  vrun out "$VALIDATOR" --series "$ROOT/stalled-resolved/s1-adversarial-p" --cycle-state \
+  vrun split "$VALIDATOR" --series "$ROOT/stalled-resolved/s1-adversarial-p" --cycle-state \
     --transcript "$TRANSCRIPT" "$@"
   printf '%s' "$VR_OUT" | cut -f1
 }
@@ -836,6 +837,100 @@ gate_corp gate-corpus-no-records "$CORP/no-records" 1 "the gate still fails CLOS
 gate_corp gate-corpus-sidechain  "$CORP/sidechain"  1 "same, by the other route to zero records"
 
 echo
+fi
+if sg after; then
+echo
+# --- A FILE BESIDE THE PASSES IS NOT A PASS -----------------------------------------------------------------
+expect_state capped-focus-md   s1-adversarial-p       CAPPED 3 "a -focus.md brief beside the capped p3 is not a pass: the cap still stands"
+expect_state capped-txt        s1-adversarial-p       CAPPED 3 "a .txt carrying the next pass number is not a pass: the cap still stands"
+expect_state capped-focus-stem s1-focus-adversarial-p CAPPED 3 "NEAR-MISS: an artifact NAMED focus -- its passes are passes, not briefs"
+
+# --- THE AFTER-STATE OF A RESOLUTION RECORD -----------------------------------------------------------------
+# expect_out reads ONE --cycle-state run split by stream. $3 is the number of tab fields stdout's one line must have:
+# UNFILLED carries the fix as its third, every other state has two. $4 names the stream the substrings must be in.
+expect_out() { # <case> <label> <fields> <out|err> <substring>...
+  local c="$1" label="$2" nf="$3" on="$4" text got want missing=""; shift 4
+  ASSERTIONS=$((ASSERTIONS + 1))
+  vrun split "$VALIDATOR" --series "$ROOT/$c/s1-adversarial-p" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
+  got="$(awk -F'\t' 'END { print NR ":" NF }' <<<"$VR_OUT")"
+  [ "$got" = "1:$nf" ] || missing=" stdout is $got lines:fields, want 1:$nf;"
+  if [ "$on" = out ]; then text="$(cut -f3 <<<"$VR_OUT")"; else text="$VR_ERR"; fi
+  for want in "$@"; do grep -qF -- "$want" <<<"$text" || missing="$missing missing: \"$want\";"; done
+  if [ -z "$missing" ]; then
+    printf '  ok    %-28s says what it must (%s)\n' "$label" "$on"
+  else
+    FAILURES=$((FAILURES + 1)); printf '  FAIL  %-28s%s got: %s\n' "$label" "$missing" "$text"
+    return 1
+  fi
+}
+# The record on the TERMINAL pass: PENDING legalises the dispatch of the repair for two kinds, and nothing else does.
+expect_state after-term-change       s1-adversarial-p RESOLVED  0 "CHANGE_APPROACH with both after fields PENDING, no pass behind it"
+expect_state after-term-cut          s1-adversarial-p RESOLVED  0 "CUT_SCOPE with both after fields PENDING, no pass behind it"
+expect_state after-term-filled       s1-adversarial-p RESOLVED  0 "the same record filled in"
+expect_state after-term-revert       s1-adversarial-p UNFILLED  3 "REVERT_REPAIR never accepts PENDING, and the after-state is the record's only failure"
+expect_state after-term-restart      s1-adversarial-p UNFILLED  3 "RESTART_CYCLE never accepts PENDING"
+expect_state after-term-prefix-sha   s1-adversarial-p UNFILLED  3 "PENDING-REPAIR-000 is not the literal PENDING, though it holds hex letters"
+expect_state after-term-prefix-bytes s1-adversarial-p UNFILLED  3 "PENDING-REPAIR-000 is not a byte count, though its digits read as 0"
+expect_state after-term-falsecite    s1-adversarial-p DIVERGENT 3 "the same refused value under a citation nobody typed: filling the record would not release it"
+expect_state capped-prefix           s1-adversarial-p UNFILLED  3 "the terminal stop is the cap: its record fails on the after value alone"
+expect_state capped-prefix-walked    s1-adversarial-p CAPPED    3 "NEAR-MISS: the same record, with an earlier capped pass walked past without one"
+# Each kind is told what IT must do; none may be told to write a second record.
+expect_out after-term-revert       "after-revert-why"       3 out "artifact_sha_after reads PENDING, which REVERT_REPAIR does not accept" "restore" "earlier pass" "byte count" "second record"
+expect_out after-term-restart      "after-restart-why"      3 out "artifact_sha_after reads PENDING, which RESTART_CYCLE does not accept" "archive" "Bash" "second record"
+expect_out after-term-prefix-sha   "after-prefix-sha-why"   3 out "artifact_sha_after reads 'PENDING-REPAIR-000'" "literal PENDING" "sha256" "second record"
+expect_out after-term-prefix-bytes "after-prefix-bytes-why" 3 out "artifact_bytes_after reads 'PENDING-REPAIR-000'" "literal PENDING" "byte count" "second record"
+# At the GATE no PENDING stands. The exit cannot be the assertion (a terminal hard block fails arm D either way).
+expect_says after-term-change s1-adversarial-p "after-gate-change" "artifact_sha_after still reads PENDING" "artifact_bytes_after still reads PENDING"
+expect_says after-term-cut    s1-adversarial-p "after-gate-cut"    "artifact_sha_after still reads PENDING" "artifact_bytes_after still reads PENDING"
+expect_silent after-term-filled "NOTE (RESOLUTION)" after-term-change "a filled record has no after-state to refuse"
+# A pass followed the record.
+expect_state after-next-filled     s1-adversarial-p CONTINUE 0 "THE TWIN: artifact_sha_after is the sha the verification pass read"
+expect_state after-next-pending    s1-adversarial-p UNFILLED 3 "PENDING once a pass followed"
+expect_state after-next-bytes      s1-adversarial-p UNFILLED 3 "artifact_bytes_after alone still PENDING"
+expect_state after-next-mismatch   s1-adversarial-p UNFILLED 3 "artifact_sha_after is not the sha the pass read"
+expect_state after-next-nosha      s1-adversarial-p CONTINUE 0 "the same record, and a pass with no artifact_sha to compare"
+expect_state after-next-unrepaired s1-adversarial-p UNFILLED 3 "the pass read the before bytes"
+expect_state after-list-match      s1-adversarial-p CONTINUE 0 "the same pairs, reversed and written = against @"
+expect_state after-list-mismatch   s1-adversarial-p UNFILLED 3 "the same lists with story 2 at another sha"
+expect_state after-reopen          s1-adversarial-p UNFILLED 3 "REOPEN_AFTER_MET with PENDING; reopen-recorded is its filled twin"
+expect_out after-next-filled     "after-filled-two-fields" 2 out
+expect_out after-next-pending    "after-pending-fix"   3 out "s1-resolution-p2.md: artifact_sha_after still reads PENDING" "Fix: write artifact_sha_after: c003."
+expect_out after-next-bytes      "after-bytes-fix"     3 out "artifact_bytes_after still reads PENDING" "write artifact_bytes_after: the byte count"
+expect_out after-next-mismatch   "after-mismatch-fix"  3 out "artifact_sha_after is c009" "reviewed c003" "Fix: write artifact_sha_after: c003."
+expect_out after-next-unrepaired "after-unrepaired-fix" 3 out "that pass read the UNREPAIRED bytes" "move s1-adversarial-p3.md out of" "next free pass number" "--shard-dir"
+expect_out after-reopen          "after-reopen-fix"    3 out "artifact_sha_after reads PENDING, which REOPEN_AFTER_MET does not accept"
+# A revert is anchored on an EARLIER pass: the sha of a pass that read other bytes is never the value to write.
+expect_state after-revert-read-ok    s1-adversarial-p CONTINUE 0 "REVERT_REPAIR to p1's bytes, and the pass read them"
+expect_state after-revert-read-other s1-adversarial-p UNFILLED 3 "the same record, and the pass read bytes no earlier pass notarized"
+expect_state after-revert-pending    s1-adversarial-p UNFILLED 3 "the pass read p1's bytes and the record was never filled"
+expect_out after-revert-read-other "after-revert-other-fix"   3 out "did not read the reverted bytes" "move s1-adversarial-p3.md out of" "restore" "next free pass number"
+expect_out after-revert-pending    "after-revert-pending-fix" 3 out "write artifact_sha_after: c001"
+# UNFILLED ranks first, over the ceiling and over a MET, and the gate refuses what it names.
+expect_state after-ceiling-unfilled s1-adversarial-p UNFILLED  3 "over the ceiling with the first record unfilled: the lead can fill it, so no ceiling is reported"
+expect_state after-ceiling-filled   s1-adversarial-p CEILING   3 "THE TWIN: the first record filled, the terminal one PENDING"
+expect_state after-ceiling-refused  s1-adversarial-p CEILING   3 "a release with a refused after-state still counts"
+expect_state after-met-pending      s1-adversarial-p UNFILLED  3 "the verification pass stamped MET over an unfilled record"
+expect_state after-met-filled       s1-adversarial-p CONVERGED 0 "THE TWIN: the same series, the record filled"
+expect after-met-pending 1 "gate: a MET series over an unfilled record does not pass" s1-adversarial-p
+expect after-met-filled  0 "gate: the same series, the record filled" s1-adversarial-p
+# At the gate the after-state is reported ONCE: by arm F where it reads the record of a hard block, and on its own where
+# no arm reads the record.
+expect_once() { # <case> <label> -> exactly one FAIL (F -- RESOLUTION) line in the gate run, naming the unfilled field
+  local n
+  ASSERTIONS=$((ASSERTIONS + 1))
+  vrun both "$VALIDATOR" --series "$ROOT/$1/s1-adversarial-p" --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
+  n="$(grep -c '^FAIL (F -- RESOLUTION)' <<<"$VR_OUT")" || n=0
+  if [ "$n" -eq 1 ] && grep -qF 'artifact_sha_after still reads PENDING' <<<"$VR_OUT"; then
+    printf '  ok    %-28s one FAIL (F -- RESOLUTION) naming the field\n' "$2"
+  else
+    FAILURES=$((FAILURES + 1)); printf '  FAIL  %-28s %s FAIL (F -- RESOLUTION) line(s), want 1 naming the field\n' "$2" "$n"
+  fi
+}
+expect_state after-unread-pending s1-adversarial-p UNFILLED 3 "an unfilled record on a pass that never stopped"
+expect after-unread-pending 1 "gate: no arm reads this record, and its after-state is still refused" s1-adversarial-p
+expect after-unread-filled  0 "gate: the same series, the record filled" s1-adversarial-p
+expect_once after-unread-pending "after-unread-once"
+expect_once after-met-pending    "after-met-once"
 fi
 if sg arms_ij; then
 # --- arm J: RE-OPEN ------------------------------------------------------------
@@ -1572,13 +1667,20 @@ expect drift-repair-chain-two-links 0 "two links v1->v2->v3, the first link in t
 expect drift-chain-broken 1 "only the v2->v3 link: no chain from the notarized sha -- FAIL (J2)" "$J2P"
 expect drift-repair-fork 1 "two links from the same sha -- FAIL (J2), even though one of them reaches the disk sha" "$J2P"
 expect_says drift-repair-fork "$J2P" "J2-fork-names-both" \
-  "FAIL (J2 -- DRIFT)" "gate-planning-repair-p1.md gate-planning-repair-p2.md"
+  "FAIL (J2 -- DRIFT)" "two repair triples" "gate-planning-repair-p1.md gate-planning-repair-p2.md"
 expect drift-repair-unstructured 1 "a link with both shas and no derivation: arm H would refuse it -- FAIL (J2)" "$J2P"
 expect drift-reopen-verified 0 "REOPEN_AFTER_MET record + ONE verify pass: the verify pass is terminal -- PASS" "$J2P"
 expect drift-reopen-no-verify 1 "the REOPEN record without the verify pass is not a link -- FAIL (J2)" "$J2P"
 expect drift-reopen-after-not-disk 1 "verified at v2, then moved to v3 with no record -- FAIL (J2)" "$J2P"
 expect drift-cumulative 0 "RESIDUE: prd.md is cumulative and not in the subject -- J2 silent" "$J2P"
 expect drift-list 0 "RESIDUE: a comma list is not one file, even when its first member moved -- J2 silent" "$J2P"
+# ONE RECORD MAY CARRY SEVERAL TRIPLES, each covered by the entry that follows it.
+expect drift-triples-own 0 "one record, v1->v2 and v2->v3, each triple with its own entry -- PASS" "$J2P"
+expect drift-triples-fenced 1 "the same record with the second triple quoted in a code fence -- FAIL (J2)" "$J2P"
+expect drift-triples-bare 1 "the same record with no entry after the second triple -- FAIL (J2)" "$J2P"
+expect_says drift-triples-fenced "$J2P" "J2-triples-fenced" "FAIL (J2 -- DRIFT)"
+expect_says drift-triples-bare "$J2P" "J2-triples-bare" "FAIL (J2 -- DRIFT)"
+expect drift-triples-shortcut 0 "a first triple v1->v3 beside later triples v1->v2 and v2->v3: the first reaches the disk, not a fork -- PASS" "$J2P"
 
 # THE SKIP IS IN THE PROCEDURE BECAUSE A BARE --series MATCHING NOTHING FAILS. gate-validation.md
 # tells the gate to skip a sprint dir holding no *-adversarial-p series; this pins why.
@@ -2705,8 +2807,8 @@ for _d in "$ROOT"/*/; do
     break
   done
   [ -n "$_pfx" ] || continue
-  # The exit code does not depend on where stderr goes, so this shares expect_state's `out` runs.
-  vrun out "$VALIDATOR" --series "$_pfx" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
+  # The exit code does not depend on where stderr goes, so this shares expect_state's `split` runs.
+  vrun split "$VALIDATOR" --series "$_pfx" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
   [ "$VR_RC" -eq 3 ] || continue
   grep -qE "^expect_state[[:space:]]+${_c}([[:space:]]|\$)" "$DIR/run.sh" \
     || PAIR_MISSING="$PAIR_MISSING $_c"

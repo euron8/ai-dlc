@@ -1,3 +1,4 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 173 *
-0 core/skills/ai-dlc-update/reconcile/predicate-differential.sh
+# BL-1268 item 15: every case starts its copy at the subject's own repo path, one cells.decl cell each.
+24 core/skills/ai-dlc-update/reconcile/predicate-differential.sh

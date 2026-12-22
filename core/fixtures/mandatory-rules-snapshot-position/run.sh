@@ -110,9 +110,9 @@ echo "mandatory-rules-snapshot-position:"
 # toolchain dir because validate-audit-anchors.sh and Check 6 both resolve their schema at
 # $SCRIPT_DIR/../schemas — the relative shape both shipped layouts have.
 # ============================================================================
-mkdir -p "$WORK/schemas" "$WORK/proj/_bmad-output/implementation-artifacts"
-cp "$ANCHOR_SCHEMA" "$WORK/schemas/audit-anchors.json"
-cp "$STATUS_SCHEMA" "$WORK/schemas/sprint-status.json"
+mkdir -p "$WORK/core/schemas" "$WORK/proj/_bmad-output/implementation-artifacts"
+cp "$ANCHOR_SCHEMA" "$WORK/core/schemas/audit-anchors.json"
+cp "$STATUS_SCHEMA" "$WORK/core/schemas/sprint-status.json"
 
 P="$WORK/proj"
 export AI_DLC_SPRINT_STATUS_SCHEMA="$STATUS_SCHEMA"
@@ -220,7 +220,8 @@ ALL8_SUMMARY="Sprint 900: all 8 checks passed"
 
 battery() {
   local D="$1" out rc t=""
-  run()  { out="$( cd "$P" && bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?; }
+  # run <cell-id>: an argument, because battery runs in $( ) and a counter set there is lost.
+  run()  { out="$( cd "$P" && FXCELL="$1" bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?; }
   c8()   { awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   summ() { awk '/checks (passed|verified)/{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   tok() {
@@ -245,36 +246,36 @@ battery() {
   }
 
   # a — the position deploy-validate.md advanced to. Check 8 passes and nothing skips.
-  snap_at 'retro.md';                         run; t="a:$(tok)"
+  snap_at 'retro.md';                         run cli-arm-a; t="a:$(tok)"
   # b — THE DEFECT: the position nobody advanced. FAIL, rc 1, and the line names the value.
-  snap_at 'deploy-validate.md';               run; t="$t b:$(tok)"
+  snap_at 'deploy-validate.md';               run cli-arm-b; t="$t b:$(tok)"
   # c — the section is there and the field is not: an older snapshot format. SKIP, counted.
-  snap_nofield;                               run; t="$t c:$(tok)"
+  snap_nofield;                               run cli-arm-c; t="$t c:$(tok)"
   # d — no snapshot at all. SKIP, counted, exit unaffected.
-  snap_none;                                  run; t="$t d:$(tok)"
+  snap_none;                                  run cli-arm-d; t="$t d:$(tok)"
   # e — the consumer's REAL spelling, trailing em-dash prose and all (s309). Must PASS.
-  snap_at 'retro.md — Steps 1/2/3 COMPLETE, retro doc written, PR open'; run; t="$t e:$(tok)"
+  snap_at 'retro.md — Steps 1/2/3 COMPLETE, retro doc written, PR open'; run cli-arm-e; t="$t e:$(tok)"
   # f — the defect WITH `retro.md` named INSIDE the same Pipeline Position section, which is the
   #     shape 31 real revisions carry. A section-wide or file-wide grammar acquits this and only
   #     this.
   snap_at 'deploy-validate.md' '- routing to retro.md (Step 7) next.'
-  run; t="$t f:$(tok)"
+  run cli-arm-f; t="$t f:$(tok)"
   # g/h — TWO LIVE BULLETS naming DIFFERENT step files, the same pair in BOTH orders. A
   #     first-match-wins reader answers PASS on one and FAIL on the other from the same tree,
   #     so a fixture seeding one order alone cannot tell a correct reader from a lucky one.
   #     Both must SKIP, counted, and the reason must name both values.
   snap_line '- **Current step file:** retro.md' '- **Current step file:** deploy-validate.md'
-  run; t="$t g:$(tok)"
+  run cli-arm-g; t="$t g:$(tok)"
   snap_line '- **Current step file:** deploy-validate.md' '- **Current step file:** retro.md'
-  run; t="$t h:$(tok)"
+  run cli-arm-h; t="$t h:$(tok)"
   # i/j — the SAME basename twice, in two key spellings: agreement, not a duplicate. This is
   #     the common stale-plus-live state and the one the check exists for, so it stays DECIDED
   #     — i PASSes because the position is retro.md and j FAILs because it is not. A refusal
   #     here would un-gate the defect while reporting a floor.
   snap_line '- **Current step file:** retro.md' '- current_step_file: retro.md'
-  run; t="$t i:$(tok)"
+  run cli-arm-i; t="$t i:$(tok)"
   snap_line '- **Current step file:** deploy-validate.md' '- current_step_file: deploy-validate.md'
-  run; t="$t j:$(tok)"
+  run cli-arm-j; t="$t j:$(tok)"
 
   snap_at 'retro.md'
   printf '%s' "$t"
@@ -284,8 +285,9 @@ EXPECTED="a:PASS/-/all8/0 b:FAIL/d/nosumm/1 c:SKIP/-/skip8/0 d:SKIP/-/skip8/0 e:
 
 # --- 1. the shipping validator answers every arm ------------------------------
 echo "HERMETIC-CONSUMED $VMR"
-toolchain "$WORK/bin" "$VMR"
-GOT="$(battery "$WORK/bin")"
+# The copy sits at a path ending in core/scripts, so each start is counted against the subject's row.
+toolchain "$WORK/core/scripts" "$VMR"
+GOT="$(battery "$WORK/core/scripts")"
 if [ "$GOT" = "$EXPECTED" ]; then
   ok "all ten arms: a position at retro.md PASSes (bare and with trailing prose), a position at deploy-validate.md FAILs at rc=1 naming the value it found, a missing field and a missing snapshot each SKIP and are counted in the summary, \`retro.md\` sitting in another section does not acquit the defect, two live bullets naming DIFFERENT step files SKIP in BOTH orders, and the SAME basename twice is still decided — PASS at retro.md and FAIL at deploy-validate.md"
 else
@@ -296,7 +298,7 @@ fi
 # retro.md accepts this validator on its exit code, and an operator reads the text. A FAIL that
 # says only "wrong" leaves the reader to rediscover which field to write and where.
 snap_at 'deploy-validate.md'
-OUT="$( cd "$P" && bash "$WORK/bin/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+OUT="$( cd "$P" && FXCELL=cli-fail-remedy bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
 if [ "$RC" -eq 1 ] && grep -q '^VALIDATE-MANDATORY-RULES: FAIL$' <<<"$OUT" \
    && grep -q 'Check8_SNAPSHOT_POSITION' <<<"$OUT" \
    && grep -q 'current_step_file: retro.md' <<<"$OUT" \
@@ -310,7 +312,7 @@ fi
 # A skip is legitimate. Blocking a retro because the consumer's snapshot predates the field
 # would be a gate that can never pass on that tree.
 snap_none
-OUT="$( cd "$P" && bash "$WORK/bin/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+OUT="$( cd "$P" && FXCELL=cli-skip-exit bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
 if [ "$RC" -eq 0 ] && grep -q '^VALIDATE-MANDATORY-RULES: PASS WITH SKIPS$' <<<"$OUT" \
    && grep -q 'the verified floor here is 7, not 8' <<<"$OUT"; then
   ok "a Check 8 skip reports the floor and still exits 0 — the accounting bought a truer sentence, not a harder gate"
@@ -323,15 +325,15 @@ fi
 # history. None names a step file; a check that FAILED them would fire on a closed sprint's own
 # record, and the `✅` and `NONE —` lines both carry the word `retro.md` further along, so they
 # are also the inputs a value test keyed on containment would wrongly PASS.
-t4=""
+t4=""; n=0
 for v in \
   '- current_step_file: STOP -- sprint 900 fully closed. Retro merged.' \
   '- current_step_file: CLOSED (Sprint 900 pipeline complete)' \
   '- **Current step file:** NONE — **`retro.md` COMPLETE, Steps 1 through 7d. SPRINT CLOSED.**' \
   '- **Current step file:** ✅ **NONE — SPRINT 900 IS CLOSED.** `retro.md` reached **STOP**.' \
   '- current_step_file: (none — pipeline finished)' ; do
-  snap_line "$v"
-  OUT="$( cd "$P" && bash "$WORK/bin/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+  n=$((n + 1)); snap_line "$v"
+  OUT="$( cd "$P" && FXCELL="cli-terminal-$n" bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
   L="$(awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$OUT")"
   case "$L" in "CHECK 8: SKIP"*) [ "$RC" -eq 0 ] && t4="$t4 ok" || t4="$t4 rc$RC" ;; *) t4="$t4 [$L]" ;; esac
 done
@@ -347,11 +349,12 @@ fi
 # are the ones a narrowed grammar silently stops reading — and the dominant unread spelling,
 # `- **Current step file:** deploy-validate.md`, is the DEFECT. A check blind to it reports a
 # skip floor where it owes a failure, which is indistinguishable from a clean tree.
-t5=""
-verdict8() { # verdict8 <verbatim-position-line> -> PASS|FAIL|SKIP|NONE
-  snap_line "$1"
+t5=""; n=0
+# The cell id is an argument: verdict8 runs in $( ), where a counter set is lost.
+verdict8() { # verdict8 <cell-id> <verbatim-position-line> -> PASS|FAIL|SKIP|NONE
+  snap_line "$2"
   local o l
-  o="$( cd "$P" && bash "$WORK/bin/validate-mandatory-rules.sh" 900 2>&1 )"
+  o="$( cd "$P" && FXCELL="$1" bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"
   l="$(awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$o")"
   case "$l" in
     "CHECK 8: PASS"*) printf 'PASS' ;;
@@ -367,12 +370,12 @@ for v in \
   '- **`current_step_file`:** `retro.md`, Step 4a in flight' \
   '- current_step_file: `.claude/skills/ai-dlc/steps/retro.md`' \
   '- **Current step file:** retro.md' ; do
-  t5="$t5 $(verdict8 "$v")"
+  n=$((n + 1)); t5="$t5 $(verdict8 "cli-spelling-$n" "$v")"
 done
 for v in \
   '- **Current step file:** deploy-validate.md' \
   '- **`current_step_file`:** `deploy-validate.md`' ; do
-  t5="$t5 $(verdict8 "$v")"
+  n=$((n + 1)); t5="$t5 $(verdict8 "cli-spelling-$n" "$v")"
 done
 if [ "$t5" = " PASS PASS PASS PASS PASS PASS FAIL FAIL" ]; then
   ok "all six real retro spellings PASS (bare, em-dash prose, backticked value, backticked KEY, fully qualified steps/ path, and the prose 'Current step file:' key) and both real deploy-validate spellings FAIL — including the prose key, which is the dominant spelling in the consumer's history and the one the defect is written in"

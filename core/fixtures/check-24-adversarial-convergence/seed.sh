@@ -1033,6 +1033,123 @@ pass "$TARGET/ceiling-converged/s1-adversarial-p6.md" 6 0 0 1 EXIT_CONDITION_MET
 repair "$TARGET/ceiling-converged/s1-brief-repair-p5.md"
 
 # =============================================================================
+# FILES BESIDE THE PASSES, AND THE AFTER-STATE OF A RESOLUTION RECORD
+# =============================================================================
+# --- capped-*: a CAPPED series with a file beside it that carries a pass number and is no pass ---
+# p3 does not stamp EXIT_CONDITION_MET and nothing diverges or stalls, so the cap (arm M) alone holds the stop.
+# The cap binds under the era token in the installed rulebook; outside git the token alone binds it.
+#   focus-md    `...-p3-focus.md`: only the `*-focus.*` skip covers it
+#   txt         `...-p4.txt`: only the `.md` test covers it
+#   focus-stem  NEAR-MISS: the artifact is NAMED focus, so every PASS carries `-focus-`. A skip keyed on the bare
+#               word drops the whole series and answers un-adjudicable.
+capped() { # <case> <stem>
+  mkdir -p "$TARGET/$1/.claude/skills/ai-dlc/steps"
+  printf 'A p3 that does not stamp `EXIT_CONDITION_MET` is a STOP.\n' > "$TARGET/$1/.claude/skills/ai-dlc/steps/_gate-procedures.md"
+  pass "$TARGET/$1/$2-adversarial-p1.md" 1 2 1 1 EXIT_CONDITION_NOT_MET 2 f001
+  pass "$TARGET/$1/$2-adversarial-p2.md" 2 1 1 1 EXIT_CONDITION_NOT_MET 1 f002
+  pass "$TARGET/$1/$2-adversarial-p3.md" 3 1 1 1 EXIT_CONDITION_NOT_MET 1 f003
+}
+capped capped-focus-md s1
+printf 'Focus for the next pass: the two sections p3 left open.\n' > "$TARGET/capped-focus-md/s1-adversarial-p3-focus.md"
+capped capped-txt s1
+printf 'Focus for p4: the two sections p3 left open.\n' > "$TARGET/capped-txt/s1-adversarial-p4.txt"
+capped capped-focus-stem s1-focus
+# capped-prefix: the record resolving the capped p3 fails on its after value alone. capped-prefix-walked: the same
+# record on p4, with p3 capped and walked past by a p4 that declares nothing -- filling the record would not lift that.
+capped capped-prefix s1
+record "$TARGET/capped-prefix/s1-resolution-p3.md" s1-adversarial-p3.md CHANGE_APPROACH f003 PENDING-REPAIR-000 4000 4100 \
+  "reframed the disputed section" '2026-07-12T05:00:00Z | "Cut the claim and re-verify"'
+capped capped-prefix-walked s1
+pass "$TARGET/capped-prefix-walked/s1-adversarial-p4.md" 4 1 1 1 EXIT_CONDITION_NOT_MET 1 f004
+record "$TARGET/capped-prefix-walked/s1-resolution-p4.md" s1-adversarial-p4.md CHANGE_APPROACH f004 PENDING-REPAIR-000 4000 4100 \
+  "reframed the disputed section" '2026-07-12T05:00:00Z | "Cut the claim and re-verify"'
+
+# --- after-*: the record's after fields ------------------------------------------------------------------
+# after_head writes p1 and a hard-blocked p2; after_rec writes the record resolving p2. The two operator quotes are
+# the ones the ceiling cases cite. Each refused case has a twin that differs from it in the after value alone.
+AFTER_A2='2026-07-12T03:00:00Z | "Revert the p1 to p2 repair wholesale"'
+AFTER_A4='2026-07-12T05:00:00Z | "Cut the claim and re-verify"'
+after_head() { # <case>
+  mkdir -p "$TARGET/$1"
+  pass "$TARGET/$1/s1-adversarial-p1.md" 1 2 1 3 EXIT_CONDITION_NOT_MET 2 c001
+  pass "$TARGET/$1/s1-adversarial-p2.md" 2 3 1 2 DIVERGENT_HARD_BLOCK   3 "${2:-c002}"
+}
+after_rec() { # <case> <kind> <sha after> <bytes after> [archive] [sha before]
+  record "$TARGET/$1/s1-resolution-p2.md" s1-adversarial-p2.md "$2" "${6:-c002}" "$3" 4000 "$4" \
+    "reframed the disputed section" "$AFTER_A2" "${5:-}"
+}
+after_p3() { # <case> <artifact_sha|NOSHA> [verdict]
+  if [ "${3:-}" = MET ]; then pass "$TARGET/$1/s1-adversarial-p3.md" 3 0 0 2 EXIT_CONDITION_MET 0 "$2" s1-resolution-p2.md
+  else pass "$TARGET/$1/s1-adversarial-p3.md" 3 1 1 2 EXIT_CONDITION_NOT_MET 1 "$2" s1-resolution-p2.md; fi
+}
+# The record on the TERMINAL pass.
+after_head after-term-change;       after_rec after-term-change       CHANGE_APPROACH PENDING PENDING
+after_head after-term-cut;          after_rec after-term-cut          CUT_SCOPE       PENDING PENDING
+after_head after-term-filled;       after_rec after-term-filled       CHANGE_APPROACH c003 4100
+after_head after-term-revert;       after_rec after-term-revert       REVERT_REPAIR   PENDING PENDING
+after_head after-term-restart;      mkdir -p "$TARGET/after-term-restart/archive"
+after_rec after-term-restart RESTART_CYCLE PENDING PENDING "$TARGET/after-term-restart/archive"
+after_head after-term-prefix-sha;   after_rec after-term-prefix-sha   CHANGE_APPROACH PENDING-REPAIR-000 4100
+after_head after-term-prefix-bytes; after_rec after-term-prefix-bytes CUT_SCOPE       c003 PENDING-REPAIR-000
+# The same refused after value under a citation no operator typed: the record has a second failure, so filling it lifts nothing.
+after_head after-term-falsecite
+record "$TARGET/after-term-falsecite/s1-resolution-p2.md" s1-adversarial-p2.md CHANGE_APPROACH c002 PENDING-REPAIR-000 4000 4100 \
+  "reframed the disputed section" '2026-07-12T03:00:00Z | "Ship the brief exactly as it stands"'
+# A verification pass followed. after-next-filled is the accepting twin of every UNFILLED case here.
+after_head after-next-filled;   after_rec after-next-filled   CHANGE_APPROACH c003 4100;    after_p3 after-next-filled c003
+after_head after-next-pending;  after_rec after-next-pending  CHANGE_APPROACH PENDING 4100; after_p3 after-next-pending c003
+after_head after-next-bytes;    after_rec after-next-bytes    CUT_SCOPE c003 PENDING;       after_p3 after-next-bytes c003
+after_head after-next-mismatch; after_rec after-next-mismatch CHANGE_APPROACH c009 4100;    after_p3 after-next-mismatch c003
+# No artifact_sha on the verification pass: nothing to compare, exempt. One property from after-next-mismatch.
+after_head after-next-nosha;    after_rec after-next-nosha    CHANGE_APPROACH c009 4100;    after_p3 after-next-nosha NOSHA
+# The verification pass read the BEFORE bytes: the pass is what must be redone, not the record.
+after_head after-next-unrepaired; after_rec after-next-unrepaired CHANGE_APPROACH PENDING PENDING; after_p3 after-next-unrepaired c002
+# A sharded artifact: the pass lists `<stem>@<sha>` in ordinal order, the record `<stem>=<sha>` in reverse.
+_a=$(printf 'a%.0s' $(seq 64)); _b=$(printf 'b%.0s' $(seq 64)); _c=$(printf 'c%.0s' $(seq 64)); _d=$(printf 'd%.0s' $(seq 64))
+for _w in "after-list-match $_d" "after-list-mismatch $_a"; do
+  after_head "${_w% *}" "story-1-a@$_a story-2-b@$_b"
+  after_rec "${_w% *}" CHANGE_APPROACH "story-2-b=${_w#* } story-1-a=$_c" 4100 "" "story-2-b=$_b story-1-a=$_a"
+  after_p3 "${_w% *}" "story-1-a@$_c story-2-b@$_d"
+done
+unset _a _b _c _d _w
+# REVERT_REPAIR back to p1's bytes (c001). read-ok: the pass read them. read-other: it read bytes no earlier pass
+# notarized, so its sha is not the value to write. pending: the pass read them and the record was never filled.
+after_head after-revert-read-ok;    after_rec after-revert-read-ok    REVERT_REPAIR c001 4100;    after_p3 after-revert-read-ok c001
+after_head after-revert-read-other; after_rec after-revert-read-other REVERT_REPAIR c001 4100;    after_p3 after-revert-read-other c005
+after_head after-revert-pending;    after_rec after-revert-pending    REVERT_REPAIR PENDING 4100; after_p3 after-revert-pending c001
+# A record on a pass that neither hard-blocks, stalls nor caps: no arm reads it at the gate. pending and filled differ
+# in the after values alone; the delegated repair records keep arm H quiet, so the after-state is the only finding.
+for _w in "pending PENDING PENDING" "filled c003 4100"; do
+  set -- $_w; _n="after-unread-$1"; mkdir -p "$TARGET/$_n"
+  pass "$TARGET/$_n/s1-adversarial-p1.md" 1 2 1 3 EXIT_CONDITION_NOT_MET 2 c001
+  pass "$TARGET/$_n/s1-adversarial-p2.md" 2 1 1 2 EXIT_CONDITION_NOT_MET 1 c002
+  after_rec "$_n" CHANGE_APPROACH "$2" "$3"; after_p3 "$_n" c003 MET
+  repair "$TARGET/$_n/s1-brief-repair-p1.md"; repair "$TARGET/$_n/s1-brief-repair-p2.md"
+done
+set --; unset _w _n
+# The verification pass MET: the gate would close the series over an unfilled record.
+after_head after-met-pending; after_rec after-met-pending CHANGE_APPROACH PENDING PENDING; after_p3 after-met-pending c003 MET
+after_head after-met-filled;  after_rec after-met-filled  CHANGE_APPROACH c003 4100;       after_p3 after-met-filled c003 MET
+# Two unanchored releases, the second on the terminal p4: over the ceiling. The three differ only in the after values.
+#   unfilled  p2's record PENDING with p3 behind it, p4's PENDING -> UNFILLED, never CEILING
+#   filled    p2's record filled, p4's PENDING                     -> CEILING
+#   refused   p2's record filled, p4's after value refused         -> CEILING still: a refused after-state is a
+#             release all the same, so leaving a record unfilled never lowers the count
+for _w in "unfilled PENDING PENDING" "filled c003 PENDING" "refused c003 PENDING-REPAIR-000"; do
+  set -- $_w; _n="after-ceiling-$1"
+  after_head "$_n"; after_rec "$_n" CHANGE_APPROACH "$2" 4100; after_p3 "$_n" c003
+  pass "$TARGET/$_n/s1-adversarial-p4.md" 4 2 1 2 DIVERGENT_HARD_BLOCK 2 c004
+  record "$TARGET/$_n/s1-resolution-p4.md" s1-adversarial-p4.md CHANGE_APPROACH c004 "$3" 4100 4200 \
+    "reframed it again" "$AFTER_A4"
+done
+set --; unset _w _n
+# REOPEN_AFTER_MET takes no PENDING: `reopen-recorded` with its record's after sha unfilled.
+mkdir -p "$TARGET/after-reopen"; cp "$TARGET"/reopen-recorded/*.md "$TARGET/after-reopen/"
+record "$TARGET/after-reopen/s1-resolution-p2.md" s1-adversarial-p2.md REOPEN_AFTER_MET ccc1 PENDING 4000 4300 \
+  "advanced elicitation edited the artifact after it was notarised" \
+  '2026-07-12T03:00:00Z | "re-open the series and carry the elicitation edits"'
+
+# =============================================================================
 # THE MAJOR SPLIT -- findings_major_underived.
 #
 # `adversary.md` grades an underived factual claim a MAJOR "whether or not you can yet
@@ -1536,6 +1653,49 @@ j2_spec 1 > "$J2T/_bmad-output/planning-artifacts/prd.md"
 j2_pass "$J2T" 1 2026-09-29T11:00:00Z "$(j2_v "$J2T" 1),$(j2_v "$J2T" 1)" "" \
   "_bmad-output/specs/s1/x/SPEC.md,_bmad-output/planning-artifacts/prd.md"
 j2_disk "$J2T" 2
+
+# A SECOND TRIPLE IN ONE RECORD. A record that repaired a file twice, or two files, carries one triple per repair,
+# each followed by its own disposition/edit/derivation entry. j2_more appends one to a record j2_link opened.
+# $5 mode: "" the triple then its own entry | "fenced" the triple inside a code fence, its entry after the fence |
+# "bare" the triple and no entry. $1 may not exist yet: the record then OPENS with this triple.
+j2_more() {  # $1 file  $2 before  $3 after  $4 artifact ("" = SPEC.md)  $5 mode
+  local art="${4:-_bmad-output/specs/s1/x/SPEC.md}"
+  [ -f "$1" ] || printf '# Repair record\n' > "$1"
+  {
+    printf '\n'
+    [ "${5:-}" = fenced ] && printf '```\n'
+    printf -- '- artifact: `%s`\n' "$art"
+    printf -- '- artifact_sha_before: %s\n' "$2"
+    printf -- '- artifact_sha_after: %s\n' "$3"
+    [ "${5:-}" = fenced ] && printf '```\n'
+    [ "${5:-}" = bare ] || { printf '\n### G2 — MAJOR\n'
+      printf -- '- **disposition:** repaired\n- **edit:** `%s:6`\n- **derivation:** n/a (no factual claim)\n' "$art"; }
+  } >> "$1"
+}
+# drift-triples-*: ONE record, v1 -> v2 with its entry, then v2 -> v3; the pass notarized v1 and the disk holds v3.
+#   own     the second triple has its own entry -> PASS
+#   fenced  the second triple is quoted in a code fence -> FAIL (J2)
+#   bare    the second triple has no entry of its own; the first one's does not cover it -> FAIL (J2)
+for _m in own fenced bare; do
+  J2T="$TARGET/drift-triples-$_m"; j2_world "$J2T"
+  j2_pass "$J2T" 1 2026-09-29T11:00:00Z "$(j2_v "$J2T" 1)" ""
+  j2_link "$J2T/$J2D/gate-planning-repair-p1.md" "$(j2_v "$J2T" 1)" "$(j2_v "$J2T" 2)"
+  j2_more "$J2T/$J2D/gate-planning-repair-p1.md" "$(j2_v "$J2T" 2)" "$(j2_v "$J2T" 3)" "" "${_m#own}"
+  j2_disk "$J2T" 3
+done
+unset _m
+# drift-triples-shortcut: record A opens with v1 -> v3; B and C each open with ANOTHER file's triple and carry
+# v1 -> v2 and v2 -> v3 as their second. A alone reaches the disk, so the later triples must not read as a fork. PASS.
+J2T="$TARGET/drift-triples-shortcut"; j2_world "$J2T"
+j2_pass "$J2T" 1 2026-09-29T11:00:00Z "$(j2_v "$J2T" 1)" ""
+j2_link "$J2T/$J2D/gate-planning-repair-p1.md" "$(j2_v "$J2T" 1)" "$(j2_v "$J2T" 3)"
+for _m in "2 1 2" "3 2 3"; do
+  set -- $_m
+  j2_more "$J2T/$J2D/gate-planning-repair-p$1.md" "$(j2_v "$J2T" 4)" "$(j2_v "$J2T" 5)" _bmad-output/planning-artifacts/prd.md
+  j2_more "$J2T/$J2D/gate-planning-repair-p$1.md" "$(j2_v "$J2T" "$2")" "$(j2_v "$J2T" "$3")"
+done
+set --; unset _m
+j2_disk "$J2T" 3
 
 # drift-empty-sprint -- a sprint directory holding no adversarial series. Check 24 skips the
 # sprint; this case pins WHY that skip is in the procedure: a bare --series matching nothing

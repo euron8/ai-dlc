@@ -19,6 +19,70 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1354.0] - 2026-12-22
+
+### A repair round that splits one document into section lanes now joins, and writes the document itself (BL-1340)
+
+- For a lead repairing a single document with `--keep-sections`: the lane join now works. Before, it refused every such round, because it could not see the lanes' edits to the section copies. Graph's sprint 327 hit this on its first such round, and the lead had to fold the edits in by hand and re-word three lane records.
+- Run the lane join with the `LANE-ARTIFACT-PATH:` the plan prints, as for any other round. That path is now round one's `sections` directory. The join writes the document from the sections and then writes the record, so you no longer run `partition-document.sh --reassemble` yourself.
+- A lane join given the wrong path while section copies are still waiting refuses and prints the right one. A join that died part-way can be run again; a section copy edited after the document was written is refused and kept, not deleted.
+- A moved-citation line in a section-lane plan now quotes the line it means, so the last writer can find the place in the finished document.
+- A section lane can now record a derivation that reads the document: it names the document, records the output expected once the sections are put back together, and defers the check to the lane join. Before, no form of such a derivation passed every check. The lane join replays the derivations of every lane itself, deferred or not, and one refusal names every stale lane and derivation; the step text says how to clear it.
+- Check 24 read only the first before/after pair of a repair record outside the requirements subject; BL-1350 fixes that in this release. For that one point, BL-1340 only corrects the step text, which had said the check already chained the lanes' edits, or the serial agent's, to the join. The join changes above are BL-1340's own.
+
+### A lane that had nothing to fix no longer blocks the round's close (BL-1341)
+
+- When the last lane in a joined record held no entry, `join-remediator-shards.sh --escalations` refused the last writer's block even though it was correct. It now accepts it. A block with no before/after shas of its own still refuses.
+- The last writer's open escalations are still listed under the last lane's name. Renaming them would break links in records already written.
+
+### A lane's part can no longer be sealed with the wrong marker (BL-1341)
+
+- `wait-for-deliverable.sh --mark-repair` now refuses a remediator's part under `shards/` and prints the `--mark` command to run instead. Before, it sealed the part, the join accepted it, and the refusal came only when the round was closed.
+- The step text now says which marker a brief names: `--mark-repair` for a repair record at the top of the sprint folder, `--mark` for a lane's or any other part under `shards/`.
+
+### No more serial agent dispatched to sweep after lanes that never ran (BL-1342)
+
+- When a repair round leaves no lane any work, the join no longer asks for a sweep, so a clean round ends without another agent. Three rounds of graph's sprint 327 stories repair were asked for one.
+- The step text now covers a round with lanes but no lane items: one serial agent takes the remaining items and appends to the first record. No agent is sent to a lane with nothing to do.
+
+
+### A stray file beside the adversarial passes no longer switches off the guard that stops a capped review (BL-1343)
+
+- For a lead running an adversarial series: a focus brief, or any file that is not a `.md` pass, no longer joins the series, so a capped or diverging series still stops the next dispatch. In graph's sprint 327 a focus file turned the guard off with nothing said, and a fourth pass was dispatched over an unresolved cap.
+- A resolution or repair record named after its pass is no longer mistaken for the live series, which turned the guard off the same way. An artifact whose own name contains `-repair-` or `-resolution-p` (for example `conflict-resolution-plan`) is still not guarded, but you are now told so.
+- When the validator cannot read a series, the dispatch is still allowed, but you are now told: the hook names the series and the validator's first failure, says the guard is not armed, and logs it once. Repair the file it names before the next pass.
+- Consumer candidate: PC-S327-CONVERGENCE-SERIES-GLOB-SWEEPS-FOCUS-TXT-INTO-THE-SERIES-AND-THE-RC1-ORDER-FAIL-SILENTLY-FAILS-THE-HOOK-GUARD-OPEN.
+
+### A resolution record can be written before its repair, and must then be filled in (BL-1344)
+
+- For a lead resolving a stopped series by `CHANGE_APPROACH` or `CUT_SCOPE`: write `PENDING` in `artifact_sha_after` and `artifact_bytes_after`, clear the pause flag, dispatch the repair, fill both fields from the files on disk, then dispatch the verification pass. Before, the guard blocked the repair until the record stated its result: a `CUT_SCOPE` record needed an invented byte count, and a `CHANGE_APPROACH` record took a placeholder only by accident.
+- When the after fields are the only thing wrong with a record, `--cycle-state` answers `UNFILLED` and dispatches stop. That covers a record a later pass ran over without its being filled in, an after-sha that is not what that pass reviewed, and a bad placeholder on the last pass's own record. The message names the record, the field and the fix for that kind of resolution. It is yours to fix; no operator decision is needed and the pipeline is not paused for it.
+- An existing record that carries another marker, such as `PENDING-REPAIR-000`, answers `UNFILLED` with the legal value named. The gate does not accept a `PENDING` record as a resolution. As before, a record that also fails an earlier check, such as a missing `options_presented`, can go unreported there.
+- The record template now puts `artifact_bytes_before` and `artifact_bytes_after` on separate lines, because the validator reads one field per line.
+- `artifact_bytes_after` is still your own statement: no pass records a byte count to check it against.
+- Consumer candidate: PC-S327-CAP-DENY-FORCES-AN-ARTIFACT-SHA-AFTER-THAT-NO-BYTES-EXIST-FOR-CHANGE-APPROACH-RECORDS-AND-VALIDATE-RECORD-NEVER-VERIFIES-IT-AGAINST-DISK-AT-ACCEPT-TIME.
+
+### Check 24 follows every repair a record states, not only the first (BL-1350)
+
+- For a lead whose document moved after its last clean pass: when the first before/after pair of each repair record does not connect the reviewed bytes to the bytes on disk, Check 24 now also reads the later pairs, such as the one a serial remediator appends. You no longer need an extra record that restates the net change. A series that passed before still passes.
+
+
+### In twelve more test fixtures, dropping a run of the program under test now fails the push (BL-1268, PARTIAL)
+
+- For anyone changing a fixture in this repo: these twelve started a copy of the program they test, or text cut out of it, under a path the start counter did not recognise. Each such start showed only in the fixture's total. You could drop one, add an unrelated start, and the push stayed green. The push now fails and names the program and both numbers.
+- Six fixtures now keep their copy at a path the counter recognises: mandatory-rules-skip-accounting, mandatory-rules-snapshot-position, predicate-reclassification, owed-derivations-b, wait-beat-liveness and retro-branch-behind-main. Five run it inside the fixture's own process: layer-entry-unreadable, self-update-reinvoke-liveness, adversarial-shard-merge, emit-report-refusal and fixture-inprocess. adversarial-shard-merge-d does both. Together they start 32 fewer programs.
+
+### What a project sees after the pull (BL-1268)
+
+- Eleven of the twelve fixtures ship, with the same assertions as before. fixture-inprocess is for this repo only and is not installed. No shipped program changes.
+- On a project whose installed `preclassify.sh` is older than its in-process form, self-update-reinvoke-liveness prints a named SKIP until the pull delivers it.
+
+### Some starts still show only in a fixture's total (BL-1268)
+
+- Two fixtures are still to be converted, because other releases are editing them: check-24-adversarial-convergence-b and remediator-shard-join-b.
+- Most of the rest start a program that their fixture does not list as a required file, and the counter accepts a row only for a required file. In others, a shipped program makes the copy itself, a wrapper is counted in the copy's place, the driver needs its own process, or the started file is a stand-in and not a copy. validator-path-resolution starts each program from the old install path, which the counter does not recognise, to compare it with the current one, and its starts from the current path have no row because the fixture requires the whole script directory and not each file.
+- BL-1268 lists the fixtures under each reason, and says what the search could not see.
+
 ## [0.1353.0] - 2026-12-22
 
 ### The program that runs a pull's five post-write gates can be tested without starting it each time (BL-878)

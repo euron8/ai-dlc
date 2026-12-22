@@ -1455,7 +1455,11 @@ CYCLE_STATE=""; CYCLE_RC=0; CYCLE_PASS=""
 # siblings), each one a live opportunity for that silent pass. Filtering INSIDE the pick makes
 # the state unrepresentable -- a non-conforming name is never a candidate and the newest
 # CONFORMING series wins -- rather than detecting it afterwards, which is a second thing to
-# keep in sync. `head -1` closing the pipe early is safe here: no hook sets `pipefail`.
+# keep in sync. The last stage prints the newest name and quits; closing the pipe early is safe here: no
+# hook sets `pipefail`. IT SKIPS A NAME CARRYING `-resolution-` OR `-repair-` AFTER `adversarial`: that is a
+# record beside the passes, not a series, and its prefix resolves no pass. An ARTIFACT name may carry either
+# word, before `adversarial`, and stays a candidate. `[^/]*$` keeps the test on the file NAME, so a project
+# directory carrying either word does not empty the pick.
 # >>> I81 LIVE-SERIES BLOCK >>>
 SPRINT_N="$("${PROJECT_DIR}/scripts/ai-dlc/sprint-status.sh" sprint-id --root "${PROJECT_DIR}" 2>/dev/null | head -1)"
 case "$SPRINT_N" in ''|*[!0-9]*) SPRINT_N="" ;; esac
@@ -1468,7 +1472,7 @@ if [ "$SERIES_UNSCOPED" -eq 1 ] && [ -n "$SPRINT_N" ]; then
 for _d in "${ART_DIR}"/s[0-9]*/; do _k="${_d%/}"; _k="${_k##*/s}"; case "$_k" in ''|*[!0-9]*) continue ;; esac; [ "$((10#$_k))" -gt "$((10#$SPRINT_N))" ] && _later=1; done
 [ "$((10#$SPRINT_N))" -gt 1 ] && [ -d "${ART_DIR}/s$((10#$SPRINT_N - 1))" ] && [ "$_later" -eq 0 ] && SPRINT_PENDING=1
 fi
-SERIES="$(ls -t "${SPRINT_DIR}"/*adversarial*p*.md 2>/dev/null | sed -E -n 's/(pass|p)[0-9]+\.md$//p' | head -1)"
+SERIES="$(ls -t "${SPRINT_DIR}"/*adversarial*p*.md 2>/dev/null | sed -E -n 's/(pass|p)[0-9]+\.md$//p' | sed -E -n '/adversarial[^/]*-(resolution|repair)-[^/]*$/!{p;q;}')"
 # <<< I81 LIVE-SERIES BLOCK <<<
 # PENDING vs MIS-DECLARED (BL-571). The scope directory is absent in two states, and only one of
 # them is a wrong declaration. SPRINT_PENDING (in the I81 block, so both hooks decide it alike) is
@@ -1534,8 +1538,34 @@ if [ -n "$SERIES" ]; then
     # unverifiable across a handoff or /clear and the stall re-deadlocks.
     [ -n "$TRANSCRIPT" ] && [ -d "$(dirname "$TRANSCRIPT")" ] && \
       CYCLE_ARGS+=(--transcript-dir "$(dirname "$TRANSCRIPT")")
-    OUT="$(bash "$CONVERGENCE_VALIDATOR" "${CYCLE_ARGS[@]}" 2>/dev/null)"
+    # stderr is read with stdout: the state line is the LAST line the validator prints, and when it gives
+    # no state (any code but 0 and 3) its FAIL lines are what the log entry below names.
+    OUT="$(bash "$CONVERGENCE_VALIDATOR" "${CYCLE_ARGS[@]}" 2>&1)"
     CYCLE_RC=$?
+    if [ "$CYCLE_RC" -eq 0 ] || [ "$CYCLE_RC" -eq 3 ]; then
+      _nl=$'\n'; OUT="${OUT##*"$_nl"}"
+    else
+      CYCLE_WHY=""; CYCLE_LINE1=""
+      while IFS= read -r _l; do
+        case "$_l" in "FAIL ("*) CYCLE_WHY="$_l"; break ;; esac
+        [ -n "$CYCLE_LINE1" ] || CYCLE_LINE1="$_l"
+      done <<< "$OUT"
+      CYCLE_WHY="${CYCLE_WHY:-${CYCLE_LINE1:-no file in the series was a pass}}"
+      OUT=""
+      # Skipped when the last entry of its kind, from either hook, carries the same line.
+      UNADJ_ID="- Series: ${SERIES} | validator rc: ${CYCLE_RC} | ${CYCLE_WHY}"
+      if ! U="$UNADJ_ID" LC_ALL=C awk '/^## / { on = ($0 ~ / -- ADVERSARIAL_STATE_UNADJUDICABLE$/); if (on) hit = 0; next }
+          on && $0 == ENVIRON["U"] { hit = 1 } END { exit !hit }' "$LOG_FILE" 2>/dev/null; then
+        mkdir -p "$LOG_DIR"
+        {
+          echo "## ${TIMESTAMP} -- ADVERSARIAL_STATE_UNADJUDICABLE"
+          echo "- Session: ${SESSION_ID}"
+          echo "$UNADJ_ID"
+          echo "- The convergence validator could not adjudicate this series, so the Rule 8 DENY is NOT armed for it."
+          echo ""
+        } >> "$LOG_FILE"
+      fi
+    fi
     CYCLE_STATE="$(printf '%s' "$OUT" | cut -f1)"
     CYCLE_PASS="$(printf '%s' "$OUT" | cut -f2)"
   fi
@@ -1553,6 +1583,27 @@ fi
 # must not fight it -- but a NEW stop, on a NEW pass, is a new escalation and raises again.
 if [ "$CYCLE_RC" -eq 3 ] && [ "$(cat "$ADVERSARIAL_STOP" 2>/dev/null)" != "${CYCLE_STATE}	${CYCLE_PASS}" ]; then
   printf '%s\t%s\n' "$CYCLE_STATE" "$CYCLE_PASS" > "$ADVERSARIAL_STOP"
+  # UNFILLED raises NO pause: the pause waits on the operator, and a record's unfilled after-state is the
+  # lead's to complete. It is told once per (state, pass) like every other stop.
+  if [ "$CYCLE_STATE" = UNFILLED ]; then
+    {
+      echo "## ${TIMESTAMP} -- ADVERSARIAL_STOP"
+      echo "- Session: ${SESSION_ID}"
+      echo "- ${CYCLE_STATE} at $(basename "$CYCLE_PASS"); the resolution record's after-state is not filled; no pause raised (Rule 8)"
+      echo ""
+    } >> "$LOG_FILE"
+    jq -n --arg r "RULE 8 -- A RESOLUTION RECORD IS NOT FILLED IN (UNFILLED).
+
+${OUT##*	}
+
+The record's after-state is the only thing wrong with it. NO OPERATOR
+DECISION IS OWED: the pipeline is not paused for it, do not escalate it, and do not write a second
+record. The PreToolUse hook denies every dispatch until the fix above is made. Make it, confirm that
+\`scripts/ai-dlc/validate-adversarial-convergence.sh --series ${SERIES} --cycle-state\` no longer
+answers UNFILLED, and continue." \
+      '{decision:"block",reason:$r,suppressOutput:true}'
+    exit 0
+  fi
   printf '%s: %s\n' "$CYCLE_STATE" "$(basename "$CYCLE_PASS")" > "$PAUSE_FLAG"
   {
     echo "## ${TIMESTAMP} -- ADVERSARIAL_STOP"
@@ -1614,6 +1665,9 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
    Write the resolution record -- planning-artifacts/<sprint>-<artifact>-resolution-p<N>.md
    -- and then clear the pause flag. Writing that record is ALLOWED while paused; it is the
    one write the pause is waiting for.
+   For CHANGE_APPROACH and CUT_SCOPE, artifact_sha_after and artifact_bytes_after may read the
+   literal PENDING while the repair runs. Fill both from disk BEFORE dispatching the
+   verification pass; no other kind accepts PENDING.
    (FREEZE is NOT on this list. A hard block means CRITICALs rose in text that is ALREADY
    frozen, so freezing it again removes nothing and the gate can never pass over it.)
 4. VERIFY. Run ONE pass on the resolved artifact, as the NEXT PASS NUMBER IN THIS SAME
