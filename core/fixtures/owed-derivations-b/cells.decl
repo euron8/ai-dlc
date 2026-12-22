@@ -20,8 +20,8 @@ cli core/scripts/validate-artifact-derivations.sh cli-list-ls6f
 cli core/scripts/validate-artifact-derivations.sh cli-list-ls6g
 cli core/scripts/validate-artifact-derivations.sh cli-list-pu
 cli core/scripts/validate-artifact-derivations.sh cli-v-s13c0
-# Every start of a reader copy ($WORK/rdbin/core/scripts, lw.*/bin/core/scripts, lw.*/bin5/core/scripts) is one
-# cell, tagged by cod_n in run.sh in start order: cli-b-cod-1 .. cli-b-cod-27.
+# Every start of a reader copy ($WORK/rdbin/core/scripts, lw.*/bin/core/scripts, lw.*/bin5/core/scripts, lw.*/lone/core/scripts) is one
+# cell, tagged by cod_n in run.sh in start order: cli-b-cod-1 .. cli-b-cod-28.
 cli core/scripts/check-owed-derivations.sh cli-b-cod-1
 cli core/scripts/check-owed-derivations.sh cli-b-cod-2
 cli core/scripts/check-owed-derivations.sh cli-b-cod-3
@@ -49,6 +49,8 @@ cli core/scripts/check-owed-derivations.sh cli-b-cod-24
 cli core/scripts/check-owed-derivations.sh cli-b-cod-25
 cli core/scripts/check-owed-derivations.sh cli-b-cod-26
 cli core/scripts/check-owed-derivations.sh cli-b-cod-27
+# BL-1268 item 15: S10's lone copy, the last start of the unit.
+cli core/scripts/check-owed-derivations.sh cli-b-cod-28
 nested core/scripts/check-owed-derivations.sh core/scripts/validate-artifact-derivations.sh why=the reader runs the validator beside it as a program on each LIVING fence it sweeps and each owed fence it re-checks
 nested core/scripts/check-owed-derivations.sh core/scripts/core-paths.sh why=the reader runs core-paths.sh beside it as a program, --list once per LIVING sweep and --is-core per candidate key, to decide which derivations read an ai-dlc core file
 nested core/scripts/check-owed-derivations.sh core/scripts/sprint-status.sh why=the reader resolves the current sprint only from sprint-status.sh sprint-id, run as a program beside it, before it scopes a sweep

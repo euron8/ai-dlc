@@ -5,13 +5,17 @@
 # unsharded 53. The older measurement history above belongs to the unsharded fixture.
 # Re-measured for BL-1099 (units re-dealt so the dist-only shards hold no placement-dependent unit): one counted run (scripts/seed-verdict-store.sh).
 # 635 to 607, BL-1059: T1 builds its four SELF_ID worlds as copies of the cached B3 world (self_world). One counted run through core/scripts/hermetic-run.sh.
-450 *
+# 450 to 445, BL-1268 item 15: the missing-sibling copy (p_rd_missing) sits at a path ending in core/scripts/, so its five
+# content-seal calls are answered in process (inproc content-seal 183 to 188) and its two merge passes count (115 to 117).
+445 *
 2 core/scripts/merge-adversarial-shards.sh
 1 core/scripts/content-seal.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-115 inproc:core/scripts/merge-adversarial-shards.sh
+117 inproc:core/scripts/merge-adversarial-shards.sh
 2 core/scripts/validate-adversarial-convergence.sh
-2 core/scripts/wait-for-deliverable.sh
-183 inproc:core/scripts/content-seal.sh
+# BL-1268 item 15: the mark copy with no merge beside it (cs_seal_presib) sits at a path ending in core/scripts/, so its
+# three starts count here (cells cli-presib-*).
+5 core/scripts/wait-for-deliverable.sh
+188 inproc:core/scripts/content-seal.sh
 7 inproc:core/scripts/validate-adversarial-convergence.sh
 17 inproc:core/scripts/wait-for-deliverable.sh

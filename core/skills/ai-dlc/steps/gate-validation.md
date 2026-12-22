@@ -2362,6 +2362,8 @@ diverged. A resolution changes WHAT IS UNDER REVIEW:* `REVERT_REPAIR` |
 number **in the same series**. Procedure and record schema:
 `steps/_gate-procedures.md` § *Divergence resolution dispatch*.
 
+**An after field still reading `PENDING` FAILS this check**; `--cycle-state` answers `UNFILLED` (exit 3) for a record whose after-state is the only thing wrong with it, whether it resolves the last pass or a later pass has followed it, and the fix is the one that answer names.
+
 **FREEZE is not a resolution and is rejected by name.** A hard block means CRITICALs
 rose in text a previous pass had already reviewed — text that is *already frozen*.
 Freezing it again removes nothing, so the verification pass finds the same CRITICALs

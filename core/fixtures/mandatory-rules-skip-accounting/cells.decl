@@ -1,0 +1,11 @@
+# mandatory-rules-skip-accounting (BL-879 grammar; BL-1268 item 15): run.sh starts one relocated copy of the validator, at a
+# path ending in core/scripts/. One cli cell per start: battery arms A-F, then assertion 2's skipping run and its zero-skip
+# twin. The subject carries the source guard.
+cli core/scripts/validate-mandatory-rules.sh cli-arm-A
+cli core/scripts/validate-mandatory-rules.sh cli-arm-B
+cli core/scripts/validate-mandatory-rules.sh cli-arm-C
+cli core/scripts/validate-mandatory-rules.sh cli-arm-D
+cli core/scripts/validate-mandatory-rules.sh cli-arm-E
+cli core/scripts/validate-mandatory-rules.sh cli-arm-F
+cli core/scripts/validate-mandatory-rules.sh cli-headline-skip
+cli core/scripts/validate-mandatory-rules.sh cli-headline-zero-skip

@@ -306,7 +306,11 @@ run undeferred coe; [ "$RC" -eq 1 ] && [[ "$OUT" == *"FAIL (J3 -- OPEN MAJOR)"* 
   && [[ "$OUT" == *"DEFER    dispatch a remediator to write "*"coe-deferral-p1.md"* ]] || bad="$bad undeferred(rc=$RC)"
 run p12 coe;        [ "$RC" -eq 1 ] && [[ "$OUT" == *"FAIL (J3 -- OPEN MAJOR)"* ]] || bad="$bad p12(rc=$RC)"
 run pxp2 coe;       nj && [[ "$OUT" != *"FAIL (ORDER)"* ]] || bad="$bad pxp2(rc=$RC)"
-run ptxt coe;       nj && [[ "$OUT" != *"FAIL (ORDER)"* ]] || bad="$bad ptxt(rc=$RC)"
+# --series resolves no .txt, so ptxt's pass is handed over by path, and the walk must say it read the one pass:
+# a run that read none prints no J3 line either.
+OUT="$(GIT_CEILING_DIRECTORIES="$B" rcpt_vac "$SUBJ" --transcript "$B/transcript.jsonl" --transcript-dir "$B" \
+       "$B/ptxt/$D/coe-adversarial-p1.txt" 2>&1)"; RC=$?
+[[ "$OUT" == *" 1 pass artifact(s)"* ]] && nj && [[ "$OUT" != *"FAIL (ORDER)"* ]] || bad="$bad ptxt(rc=$RC)"
 run deferred coe;   [ "$RC" -eq 0 ] && nj || bad="$bad deferred(rc=$RC)"
 run deferbold coe;  [ "$RC" -eq 0 ] && nj || bad="$bad deferbold(rc=$RC)"
 run rideferred coe; [ "$RC" -eq 1 ] && [[ "$OUT" == *"FAIL (J3 -- OPEN MAJOR)"* ]] \

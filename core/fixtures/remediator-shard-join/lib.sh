@@ -2700,14 +2700,23 @@ p_bl734prose() { # <remediator.md> <pm-escalated.md> -> each writer paragraph ca
 # or naming no lane's file, is ONE FANIN item. Every world is built by the REAL splitters, the REAL hook
 # and the REAL worklist beside the join; the counts are read off the join's own lines.
 lane_n() { local n; n="$(grep -c "^$2" "$1")" || n=0; printf '%s' "$n"; }
-p_lanefiles() { # files mode, three disjoint story parts -> 3 lanes; each escalation names no file -> FANIN, plus the sweep
+p_lanefiles() { # files mode, three disjoint story parts -> 3 lanes, no LANE-ITEM; each escalation names no file -> FANIN, and no sweep is owed
   local w; w="$(new_world)"; three_writers "$w"
   sibpart "$w" 01 "$S21"; sibpart "$w" 02 "$S22"; sibpart "$w" 03 "$S31"
   run_join "$1" "$w"
   [ "$RC" -eq 0 ] && has "$JO" "LANE-COUNT: 3" && [ "$(lane_n "$JO" 'LANE: ')" = 3 ] \
     && has "$JO" "LANE: 1 files: $REL/$S21 parts: 01.md" && has "$JO" "FANIN: ESCALATED: 02.md F-2 — MINOR (lanes out)" \
-    && has "$JO" "FANIN: sweep" && has "$JO" "FANIN-COUNT: 4" && has "$JO" "files mode keeps no pre-repair copy" \
+    && ! has "$JO" "LANE-ITEM:" && ! has "$JO" "FANIN: sweep" && has "$JO" "FANIN-COUNT: 3" && has "$JO" "files mode keeps no pre-repair copy" \
     && ! has "$JO" "UNASSESSED" && ! has "$JO" "CROSS"
+}
+p_lanesweep() { # p_lanefiles plus one escalation naming lane 1's own story -> that LANE-ITEM, and the fan-in owes the sweep
+  local w; w="$(new_world)"; three_writers "$w"
+  sibpart "$w" 01 "$S21"; sibpart "$w" 02 "$S22"; sibpart "$w" 03 "$S31"
+  escpart "$w/$SLOT/shards/stories-repair-p1/01.md" 1 "\`$REL/$S21:4\` (escalated: a second sentence of that story)"
+  run_join "$1" "$w"
+  [ "$RC" -eq 0 ] && has "$JO" "LANE-COUNT: 3" && [ "$(lane_n "$JO" 'LANE-ITEM: ')" = 1 ] \
+    && has "$JO" "LANE-ITEM: 1 ESCALATED: 01.md E-1 — MINOR" && [ "$(lane_n "$JO" 'FANIN: sweep -- after every lane')" = 1 ] \
+    && has "$JO" "FANIN-COUNT: 4"
 }
 p_lanedoc() { # document mode, three section parts of ONE document -> ONE lane (they share the file), no sweep owed
   local w; w="$(doc_world)" || return 1
@@ -2823,7 +2832,7 @@ p_planfile() {
   case "$last" in "PLAN-FILE: "*/shards/stories-repair-p1/.join-plan) ;; *) return 1 ;; esac
   [ "${last#PLAN-FILE: }" -ef "$p" ] || return 1
   RPLAN=bytes; body="$(sed -n '/^JOINED: /,$p' "$o" | sed '$d')"
-  [ -n "$body" ] && [ "$body" = "$(cat "$p")" ] && has "$p" "LANE-COUNT: 3" && has "$p" "FANIN-COUNT: 5" \
+  [ -n "$body" ] && [ "$body" = "$(cat "$p")" ] && has "$p" "LANE-COUNT: 3" && has "$p" "FANIN-COUNT: 4" \
     && has "$p" "FANIN: ESCALATED: 01.md E-1 — MINOR" || return 1
   RPLAN=rejoin; run_join "$1" "$w"
   [ "$RC" -eq 2 ] && has "$JO" "already exists; a join never overwrites a repair record. Its serial plan" \
@@ -3026,6 +3035,184 @@ lc_joined() { # <the LANE-ARTIFACT-PATH the ledger spells> -- round one joined a
     && [ -f "$LC_OUT" ] && [ "$LC_N" = 1 ] && [ "$LC_NA" = 1 ]
 }
 lc_why() { printf 'r1 rc=%s LANE-ARTIFACT-PATH=%s lane rc=%s rows-at-path=%s rows=%s: %s' "$LC_RC1" "$LC_LAP" "$RC" "$LC_N" "$LC_NA" "$(grep -m 2 -E 'REFUSED|JOINED' "$JO" 2>/dev/null | tr '\n' ' ')"; }
+
+# ---- THE SECTION LANES (--document --keep-sections). One git world whose prd.md opened with a committed `## Background`,
+# so the scoped split leaves it an out-of-scope gap, and the sprint's three sections are the three parts. Two lines cite the
+# Scope line `prd.md:12`: one in Risks (part 3), one in the gap, which also carries a TAB and the text `FANIN: `. Part 1's
+# edit adds a line above Scope, so both cites move: the Risks one joins sections 2 and 3 into one lane, the gap one is a
+# FANIN item. Real splitter, hook, worklist and join. ks_round <join> -> RC, $JO.r1, KS_W, KS_LAP, KS_SHA1 (the document as
+# first assembled). Round one's rows are pinned at 00:10 and the lanes' at 00:50, and the lane window opens at 00:30, as a
+# lead opens it after round one joined. ks_lanes sets KS_SNAP (its sections/ with BOTH lanes' edits in the copies, taken before any lane join ran).
+KS_SER=$SLOT/shards/prd-serial-repair-p1
+KS_GAP='The scope is at `prd.md:12`, tab FANIN: kept by hand.'
+KS_RISK='The first risk is the one `prd.md:12` names, "quoted" here.'
+ks_copies() { [ -f "$KS_W/$RDREL/sections/1.md" ] && [ -f "$KS_W/$RDREL/sections/2.md" ] && [ -f "$KS_W/$RDREL/sections/3.md" ]; }
+ks_nocopy() { [ -z "$(find "$KS_W/$RDREL/sections" -name '[0-9]*.md')" ] && [ -f "$KS_W/$RDREL/sections/.manifest" ]; }
+ks_round() {
+  local w; KS_LAP=""; KS_W=""; KS_SHA1=""; w="$(new_world)" && w="$(cd "$w" && pwd -P)" || return 1; KS_W="$w"
+  printf '# PRD\n\n## Background\n%s\n\n' "${KS_GAP/, tab /,$(printf '\t')}" > "$w/$DOCREL"
+  { SJG "$w" init -q . && SJG "$w" add -A && SJG "$w" commit -qm base; } >/dev/null 2>&1 || return 1
+  { printf '## Goals\nThe first goal, in one line of prose.\nThe second goal, in one line of prose.\n\n'
+    printf '\n## Scope\nThe first scope item, in one line of prose.\nThe second scope item, in one line of prose.\n\n'
+    printf '## Risks\n%s\nThe second risk, in one line of prose.\n' "$KS_RISK"; } >> "$w/$DOCREL"
+  [ "$(sed -n 12p "$w/$DOCREL")" = "The first scope item, in one line of prose." ] || return 1
+  bash "$PARTITION" --split "$w/$DOCREL" "$w/$RDREL" --scope-ref HEAD >/dev/null 2>&1 && ks_copies \
+    && [ ! -e "$w/$RDREL/sections/4.md" ] && grep -q '^gap	1	' "$w/$RDREL/sections/.manifest" || return 1
+  DTS=2026-06-01T00:10:00Z; sec_edit "$w" 1 "$AG1"; sec_edit "$w" 2 "$AG2"; sec_edit "$w" 3 "$AG3"; DTS=""
+  docpart "$w" 1; docpart "$w" 2; docpart "$w" 3
+  run_docjoin "$1" "$w" --keep-sections; cp "$JO" "$JO.r1"
+  KS_LAP="$(sed -n 's/^LANE-ARTIFACT-PATH: //p' "$JO.r1")"; KS_SHA1="$(dsha "$w/$DOCREL")"
+}
+# The lane parts, each closed by the real --mark while the copies are kept (KS_MARK: one MARKED or refusal line per call):
+#   lane-1  edits section 1, defers; its fence holds what the document answers after the lane join
+#   lane-2  edits section 3, defers; its fence reads the document AND docs/notes.md, and its notes count is wrong
+#   lane-3  edits nothing, `replayed 1`: its fence counts the document's lines and reproduces until the lanes' edits land
+KS_DEFER='- derivations: deferred to the join (section/subject shard)'
+ks_part() { # <wfd> <lane n> <derivations line> <edit value> <command> <output> -- writes and marks lane-<n>.md
+  local p="$KS_W/$KS_SER/lane-$2.md"
+  { printf -- '- advisor: called\n%s\n\n### LANE-%s — MINOR\n- disposition: repaired\n- edit: %s\n%s\n' "$3" "$2" "$4" "$SIB_INS"
+    printf -- '- derivation:\n\n```derived\n$ %s\n%s\n```\n' "$5" "$6"; } > "$p"
+  AI_DLC_PROJECT_ROOT="$KS_W" wfd_run "$1" --mark "$p" prd-serial remediator "lane-$2" findings=1 >> "$KS_MARK" 2>&1
+}
+ks_part2() { # <wfd> <derivations line> <notes count>
+  ks_part "$1" 2 "$2" "\`$KS_LAP/3.md:3\`" "grep -c -F \"Lane 2 edited section 3.\" $DOCREL docs/notes.md" "$DOCREL:1
+docs/notes.md:$3"
+}
+ks_part3() { # <wfd> -- the line count as the document stands at this call
+  ks_part "$1" 3 '- derivations: replayed 1' 'n/a (no edit)' "grep -c '' $DOCREL" "$(grep -c '' "$KS_W/$DOCREL")"
+}
+ks_lanes() { # <wfd> -- the lane round: lane 1 edits section 1's copy, lane 2 section 3's
+  local w="$KS_W"
+  mkdir -p "$w/$KS_SER" "$w/docs" || return 1; KS_MARK="$w/mark.out"; : > "$KS_MARK"
+  printf 'Notes beside the document.\n' > "$w/docs/notes.md"
+  printf 'Lane 1 edited section 1.\n' >> "$w/$RDREL/sections/1.md"; printf 'Lane 2 edited section 3.\n' >> "$w/$RDREL/sections/3.md"
+  drive "$w" Edit "$w/$RDREL/sections/1.md" "$AG4" "" "" 2026-06-01T00:50:00Z
+  drive "$w" Edit "$w/$RDREL/sections/3.md" "$AGD" "" "" 2026-06-01T00:50:00Z
+  ks_part "$1" 1 "$KS_DEFER" "\`$KS_LAP/1.md:3\`" "grep -c -F \"Lane 1 edited section 1.\" $DOCREL" 1
+  ks_part2 "$1" "$KS_DEFER" 5; ks_part3 "$1"; cp "$w/$KS_SER/lane-1.md" "$w/lane-1.sealed"
+  # What the document must hold: the gap as it stands, then the three copies.
+  { sed -n "1,$(awk -F'\t' '$1 == "gap" { print $3; exit }' "$w/$RDREL/sections/.manifest")p" "$w/$DOCREL"
+    cat "$w/$RDREL/sections/1.md" "$w/$RDREL/sections/2.md" "$w/$RDREL/sections/3.md"; } > "$w/want.md"
+  KS_SNAP="$w/sections.snap"; cp -Rp "$w/$RDREL/sections" "$KS_SNAP"
+}
+ks_lanejoin() { # <join> <artifact path> -> RC, $JO; KS_OUT the lane record
+  KS_OUT="$KS_W/$SLOT/prd-serial-repair-p1.md"
+  AI_DLC_PROJECT_ROOT="$KS_W" bash "$1" --sprint 305 --artifact prd-serial --pass 1 --artifact-path "$2" \
+    --since 2026-06-01T00:30:00Z --until "$(jnow)" > "$JO" 2>&1; RC=$?
+}
+ks_triple() { # the record's FIRST triple, above every shard marker: the document, first assembly -> what the document holds now
+  [ "$KS_SHA1" != "$(dsha "$KS_W/$DOCREL")" ] || return 1
+  [ "$(sed '/^<!-- shard: /,$d' "$KS_OUT" | grep '^- artifact')" = "- artifact: $DOCREL
+- artifact_sha_before: $KS_SHA1
+- artifact_sha_after: $(dsha "$KS_W/$DOCREL")" ]
+}
+p_ksprint() { # round one prints the kept copies' directory, and its MOVED-CITE lines carry the citing line's text, routed as before
+  [ "$RC" -eq 0 ] && ks_copies && [ "$KS_LAP" = "$RDREL/sections" ] || return 1
+  has "$JO.r1" "1 MOVED-CITE edge(s)" && has "$JO.r1" "LANE-COUNT: 2" \
+    && has "$JO.r1" "LANE: 1 files: $KS_LAP/1.md parts: 1.md" && has "$JO.r1" "LANE: 2 files: $KS_LAP/2.md $KS_LAP/3.md parts: 2.md 3.md"
+}
+p_kscite() { # reads ks_round's output: the two MOVED-CITE items end in the citing line's text (a tab as a blank), and the one
+  # FANIN item that quotes `FANIN: ` counts once
+  local q="${KS_GAP/, tab /, }" items
+  items="$(grep '^LANE-ITEM: 2 MOVED-CITE ' "$JO.r1")" || return 1
+  grep -qF -- "$KS_LAP/3.md:2  $KS_LAP/2.md:2 -> 2 \"$KS_RISK\"" <<< "$items" || return 1
+  [ "$(grep '^FANIN: MOVED-CITE ' "$JO.r1" | grep -cF -- " \"$q\"")" = 1 ] || return 1
+  [ "$(grep '^FANIN-COUNT: ' "$JO.r1")" = "FANIN-COUNT: $(lane_n "$JO.r1" 'FANIN: ')" ]
+}
+p_ksnear() { # the lane join given the DOCUMENT's path -> refused, the right --artifact-path printed, copies and document kept, no record
+  ks_lanejoin "$1" "$DOCREL"
+  [ "$RC" -eq 2 ] && has "$JO" "run it again with --artifact-path $KS_LAP" && ks_copies && [ ! -e "$KS_OUT" ] \
+    && [ "$(dsha "$KS_W/$DOCREL")" = "$KS_SHA1" ]
+}
+p_ksreplay() { # the lane join given the PRINTED path -> the document reassembled with both lanes' edits, the copies gone, and the join's
+  # own replay refusing: lane-2 (a deferral) and lane-3 (a claimed replay) named, lane-1 not, no record
+  ks_lanejoin "$1" "$KS_LAP"
+  [ "$RC" -eq 2 ] && has "$JO" "$DOCREL is reassembled, and these parts of $KS_SER carry a derivation that does not hold over it" \
+    && has "$JO" "the command): lane-2.md lane-3.md. No repair record was written" && [ ! -e "$KS_OUT" ] || return 1
+  cmp -s "$KS_W/$DOCREL" "$KS_W/want.md" && [ "$(grep -c '^Lane [12] edited section ' "$KS_W/$DOCREL")" = 2 ] && ks_nocopy
+}
+KS_NODEFER="lane-1.md: a value outside the grammar: derivations: deferred in a files-mode part"
+p_ksgone() { # <join> -- lane 1's sealed part, byte for byte, after the join removed the copies: --check-part refuses the deferral
+  AI_DLC_PROJECT_ROOT="$KS_W" bash "$1" --check-part "$KS_W/$KS_SER/lane-1.md" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && has "$JO" "REFUSED: $KS_NODEFER"
+}
+p_deferfiles() { # an ordinary files-mode lane round, no round-one copies: its join refuses a part that defers
+  local w d; w="$(new_world)"; d="$w/$SLOT/shards/stories-serial-repair-p1"; mkdir -p "$d" || return 1
+  drive "$w" Edit "$w/$REL/$S21" "$AG1"
+  { printf -- '- advisor: called\n%s\n\n' "$KS_DEFER"; sed "s/@STORY@/$S21/g" "$HERE/seed.block-sib.md"; } > "$d/lane-1.md"
+  run_join "$1" "$w" --artifact stories-serial
+  [ "$RC" -eq 2 ] && has "$JO" "REFUSED: $KS_NODEFER" && [ ! -e "$w/$SLOT/stories-serial-repair-p1.md" ]
+}
+p_ksjoin() { # <join> <wfd> -- the two named parts corrected against the document and marked again, the same join run again -> JOINED.
+  # Its replay passes lane-1's fence too, still deferring and byte for byte as sealed. The record quotes the reassembler's one
+  # line, so this is also the second --reassemble with no copy left, and it opens with the first assembly -> reassembly triple.
+  : > "$KS_MARK"; ks_part2 "$2" '- derivations: replayed 1' 0; ks_part3 "$2"
+  [ "$(grep -c '^MARKED ' "$KS_MARK")" = 2 ] || return 1
+  ks_lanejoin "$1" "$KS_LAP"
+  [ "$RC" -eq 0 ] && has "$JO" "prd-serial-repair-p1.md (3 parts, 2 writers)" && [ -f "$KS_OUT" ] || return 1
+  grep -qxF "partition-document.sh: UNCHANGED: $KS_W/$DOCREL sha256=$(dsha "$KS_W/want.md") from=$KS_SHA1" "$KS_OUT" && ks_triple \
+    && cmp -s "$KS_W/$KS_SER/lane-1.md" "$KS_W/lane-1.sealed" && [ "$(grep -cxF -- "$KS_DEFER" "$KS_OUT")" = 1 ]
+}
+# ks_reasm <keep|snap> <document: keep|foreign> [<ordinal> [cut]] -> RC, $JO: the reassembler alone. snap puts back the
+# copies AND the manifest as they stood before the reassembly (over the reassembled document: the state of a run that died
+# between the two writes); an ordinal puts back that one copy, `cut` without its first line, so what is left is still
+# the document's tail.
+ks_reasm() {
+  local d="$KS_W/$RDREL/sections"
+  if [ "$1" = snap ]; then mv "$d" "$(mktemp -d "$KS_W/used.XXXXXX")/s" && cp -Rp "$KS_SNAP" "$d" || return 1; fi
+  [ -z "${3:-}" ] || cp -p "$KS_SNAP/$3.md" "$d/$3.md" || return 1
+  [ -z "${4:-}" ] || sed 1d "$KS_SNAP/$3.md" > "$d/$3.md"
+  [ "$2" = keep ] || printf 'A foreign line.\n' >> "$KS_W/$DOCREL"
+  cp "$KS_W/$DOCREL" "$KS_W/doc.in" || return 1
+  bash "$PARTITION" --reassemble "$KS_W/$RDREL" > "$JO" 2>&1; RC=$?
+}
+ks_docsame() { cmp -s "$KS_W/$DOCREL" "$KS_W/doc.in"; }
+ks_line() { # <word> -- the one line --reassemble prints, both shas this fixture's own
+  [ "$RC" -eq 0 ] && [ "$(cat "$JO")" = "$1: $KS_W/$DOCREL sha256=$(dsha "$KS_W/want.md") from=$KS_SHA1" ] && ks_docsame && ks_nocopy
+}
+
+# ---- AN ENTRY-LESS LANE PART LAST, THEN THE SERIAL BLOCK (graph s327 requirements-serial-repair-p5.md: a lane with no
+# finding, sealed `findings=0`; the fan-in's block opens with a comment and a heading, then its triples, the check lines, its
+# entries and `repair-complete: serial`). There the entry-less lane joined first; joined last it held no entry for the block's
+# triple to follow. The parts are sealed by the real --mark and joined by the real join; so_esc reads the lane record beside a
+# round-one record whose F-1 the block closes.
+SO_NOTE='# Lane 2 serial repair\n\nThe join routed no item to this lane. I read its file whole; no file was edited.\n'
+SO_TRIPLE='- artifact: _bmad-output/planning-artifacts/s305/stories/a.md\n- artifact_sha_before: 5dc37443afe88d1296f42204d72f4c1d96bf847e2f6d872ab38da9a17887b3b1\n- artifact_sha_after: af78143e48f01e71b2abdee3e74a962655d28ff5ee4bb1b72ea4ef6cfaad7a62\n'
+so_block() { # <triple or ""> -- the fan-in's block
+  printf '\n<!-- fan-in: serial remediator -->\n# Stories serial repair p1 — fan-in\n\nshard: none (authoring-chain)\n\n'
+  printf -- "$1"
+  printf -- '- advisor: called\n- derivations: replayed 47\n\n### ESC-1 — MAJOR\n- disposition: repaired\n- closes: 01.md F-1 — MAJOR\n- edit: n/a\n- derivation: n/a (no factual claim)\n\nrepair-complete: serial 1 sha=ae360ebe2a2b92d7c3235ac626548ad4b3b98719694d6105d06249be2b6b4076\n'
+}
+so_esc() { # <join> <case> <lane record body file> <triple or ""> -> RC, $JO
+  local d="$SO_W/$2"; mkdir -p "$d/.claude" || return 1
+  printf '<!-- shard: 01.md -->\n### F-1 — MAJOR\n- disposition: escalated\n- edit: n/a\n' > "$d/stories-repair-p1.md"
+  { cat "$3"; so_block "$4"; } > "$d/stories-serial-repair-p1.md"
+  AI_DLC_PROJECT_ROOT="$d" bash "$1" --escalations "$d/stories-repair-p1.md" --escalations "$d/stories-serial-repair-p1.md" --sprint 305 > "$JO" 2>&1; RC=$?
+}
+SO_NOTRIP="opens with no sha triple of its own"
+p_serialopen() { # <join> <wfd> -- RSO names the failing case
+  local d s; RSO=world; SO_W="$(new_world)"; d="$SO_W/$SLOT/shards/stories-serial-repair-p1"; mkdir -p "$d" || return 1
+  drive "$SO_W" Edit "$SO_W/$REL/$S22" "$AG2"
+  { sed "s/@STORY@/$S22/g" "$HERE/seed.block-sib.md"; printf '\n%s\n' "$CHK_LINES"; } > "$d/lane-1.md"
+  printf "$SO_NOTE" > "$d/lane-2.md"
+  AI_DLC_PROJECT_ROOT="$SO_W" wfd_run "$2" --mark "$d/lane-1.md" stories-serial remediator lane-1 findings=3 > "$JO" 2>&1 \
+    && AI_DLC_PROJECT_ROOT="$SO_W" wfd_run "$2" --mark "$d/lane-2.md" stories-serial remediator lane-2 findings=0 > "$JO" 2>&1 || return 1
+  # No stamp: an entry-less part states no check line (a list line would make it a part with content).
+  RSO=join; AI_DLC_PROJECT_ROOT="$SO_W" bash "$1" --sprint 305 --artifact stories-serial --pass 1 --artifact-path "$SLOT" \
+    --since 2000-01-01T00:00:00Z --until "$(jnow)" > "$JO" 2>&1; RC=$?; s="$SO_W/$SLOT/stories-serial-repair-p1.md"
+  [ "$RC" -eq 0 ] && [ "$(grep '^<!-- shard: ' "$s" | tail -n 1)" = "<!-- shard: lane-2.md -->" ] \
+    && grep -qE '^seat-complete: stories-serial remediator lane-2 sha=[0-9a-f]{64} findings=0$' "$s" || return 1
+  RSO=opens; so_esc "$1" a "$s" "$SO_TRIPLE"
+  [ "$RC" -eq 0 ] && has "$JO" "ESCALATED-CLOSED: 01.md F-1 — MAJOR" && ! has "$JO" "REFUSED" || return 1
+  RSO=no-triple; so_esc "$1" b "$s" ""
+  [ "$RC" -eq 2 ] && has "$JO" "$SO_NOTRIP" && has "$JO" "'repair-complete: serial 1 sha=" || return 1
+  # The seal line quoted, never written: the full line with prose after it, a sha that is not 64 hex, and the bare opening.
+  RSO=quoted; awk '/^seat-complete: stories-serial remediator lane-2 / { print $0 " is the line --mark writes"
+      print "seat-complete: stories-serial remediator lane-2 sha=0 findings=0"; print "seat-complete: lane-2, once it is sealed"; next } { print }' "$s" > "$SO_W/quoted.md"
+  [ "$(grep -c '^seat-complete: ' "$SO_W/quoted.md")" = 4 ] || return 1
+  so_esc "$1" c "$SO_W/quoted.md" "$SO_TRIPLE"
+  [ "$RC" -eq 2 ] && has "$JO" "$SO_NOTRIP"
+}
 
 # ---- A ROUND IN WHICH NO LANE WROTE THE SUBJECT (BL-807, claim 1). Every row is the REAL hook's, its clock
 # pinned; the window is [NL_S, NL_U]. Each lane writes its own part record in the window (a shards/ row files

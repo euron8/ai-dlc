@@ -135,13 +135,20 @@ if [ "$MRC" = 64 ] && cmp -s "$RREC" "$WORK/j7.before" && [ "$na7" = "$nb7" ] &&
   ok "CS-J7: a Bash-amended sealed record: --mark-repair refuses (64), writes nothing, appends no row"
 else bad "CS-J7: --mark-repair over a Bash-amended record: rc=$MRC, rows $nb7 -> $na7: $(head -1 "$WORK/mark.out")"; fi
 
-# CS-J8: a part record with NO seal row, beside a sealed one -> marked, and left with no row.
+# CS-J8: an unsharded repair record with NO seal row, beside a sealed part -> marked, and left with no row.
+# CS-J8p: the same bytes at their part path -> refused (64) printing the --mark line to run, the part byte-identical, no row.
 w8="$(world3)"; seal_hook "$w8" Write "$w8/$PD/02.md" "$AG2"; L8="$w8/$ST/planning-artifacts/.artifact-writes.jsonl"
+R8="$(out_of "$w8")"; cp "$w8/$PD/01.md" "$R8"; cp "$R8" "$WORK/j8.before"
 nb8="$(seal_count "$L8")"; mark_rep "$WFD" "$w8/$PD/01.md"; na8="$(seal_count "$L8")"
-r8="$(bash "$SEAL" --row "$w8/$ST" "$w8/$PD/01.md" 2>/dev/null)"
-if [ "$MRC" = 0 ] && [ "$r8" = null ] && [ "$na8" = "$nb8" ] && [ "$nb8" -ge 1 ]; then
+if [ "$MRC" = 64 ] && has "$WORK/mark.out" "run: scripts/ai-dlc/wait-for-deliverable.sh --mark $w8/$PD/01.md stories remediator 01 findings=<n>" \
+   && cmp -s "$w8/$PD/01.md" "$WORK/j8.before" && [ "$na8" = "$nb8" ]; then
+  ok "CS-J8p: --mark-repair on a remediator's part: 64, the --mark command printed, the part byte-identical, no row"
+else bad "CS-J8p: --mark-repair on a part was not refused: rc=$MRC, rows $nb8 -> $na8: $(head -1 "$WORK/mark.out")"; fi
+mark_rep "$WFD" "$R8"; na8="$(seal_count "$L8")"
+r8="$(bash "$SEAL" --row "$w8/$ST" "$R8" 2>/dev/null)"
+if [ "$MRC" = 0 ] && tail -1 "$R8" | grep -q '^repair-complete: serial 1 sha=' && [ "$r8" = null ] && [ "$na8" = "$nb8" ] && [ "$nb8" -ge 1 ]; then
   ok "CS-J8: a repair file with no seal row is marked and stays with none (rows $nb8 -> $na8)"
-else bad "CS-J8: --mark-repair on an unsealed part: rc=$MRC, its row ${r8:-none}, rows $nb8 -> $na8"; fi
+else bad "CS-J8: --mark-repair on an unsealed record: rc=$MRC, its row ${r8:-none}, rows $nb8 -> $na8"; fi
 
 # CS-J9: a Bash write between --mark-repair's move and its row (stub sibling) -> no program row,
 # 64, and --escalations refuses the record on the join's own seal row.

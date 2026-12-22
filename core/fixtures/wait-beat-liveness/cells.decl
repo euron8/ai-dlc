@@ -6,10 +6,11 @@ cli core/scripts/wait-for-deliverable.sh wiring-del
 cli core/scripts/wait-for-deliverable.sh wiring-nondel
 cli core/scripts/wait-for-deliverable.sh wiring-refuse
 cli core/scripts/wait-for-deliverable.sh wiring-status
+# --dispatch-ts runs on a copy whose path ends in core/scripts/, its sibling grammar beside it (BL-1268 item 15).
+cli core/scripts/wait-for-deliverable.sh wiring-dts
 cli core/scripts/wait-for-deliverable.sh wiring-mark
 # merge-adversarial-shards.sh --check-header: the passing and the refusing outcome, each compared with the in-process answer.
 cli core/scripts/merge-adversarial-shards.sh cli-header-pass
 cli core/scripts/merge-adversarial-shards.sh cli-header-refuse
-# --dispatch-ts is run as a program on a sib.* copy of the subject (its sibling grammar sits beside the copy), which takes no
-# cell. A --shard-header beat on the real subject asks the merge in process (the `bash` shim in wbl_ip), so its header
+# A --shard-header beat on the real subject asks the merge in process (the `bash` shim in wbl_ip), so its header
 # checks are inproc: passes of the merge, not starts.

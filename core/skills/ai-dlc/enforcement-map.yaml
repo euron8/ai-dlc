@@ -639,7 +639,7 @@ checks:
           it happens. It adjudicates nothing: it shells out to the validator, which owns
           ordering (mtime picks the SERIES; the validator picks the PASS)
     resume_contract:
-      states: [CONTINUE, CONVERGED, RESOLVED, DIVERGENT, STALLED]
+      states: [CONTINUE, CONVERGED, RESOLVED, UNFILLED, DIVERGENT, STALLED, CAPPED, REOPENED, CEILING]
       record: planning-artifacts/s<N>/<artifact>-resolution-p<M>.md
       kinds: [REVERT_REPAIR, CHANGE_APPROACH, CUT_SCOPE, RESTART_CYCLE, REOPEN_AFTER_MET]
       why_no_freeze: a hard block means CRITICALs rose in text a previous pass had

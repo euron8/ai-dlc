@@ -375,6 +375,7 @@ fi
 # original bug. The validator owns ordering, and it answers the only question this hook asks:
 # may I dispatch? Exit 3 means no.
 ADVANCING_TOOL=0
+UNADJ_CTX=""   # set when the live series could not be adjudicated; emitted only at Check 2b's allow
 case "$TOOL_NAME" in Agent|Task|Skill|TaskCreate) ADVANCING_TOOL=1 ;; esac
 
 if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
@@ -408,7 +409,11 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
   # siblings), each one a live opportunity for that silent pass. Filtering INSIDE the pick makes
   # the state unrepresentable -- a non-conforming name is never a candidate and the newest
   # CONFORMING series wins -- rather than detecting it afterwards, which is a second thing to
-  # keep in sync. `head -1` closing the pipe early is safe here: no hook sets `pipefail`.
+  # keep in sync. The last stage prints the newest name and quits; closing the pipe early is safe here: no
+  # hook sets `pipefail`. IT SKIPS A NAME CARRYING `-resolution-` OR `-repair-` AFTER `adversarial`: that is a
+  # record beside the passes, not a series, and its prefix resolves no pass. An ARTIFACT name may carry either
+  # word, before `adversarial`, and stays a candidate. `[^/]*$` keeps the test on the file NAME, so a project
+  # directory carrying either word does not empty the pick.
   # >>> I81 LIVE-SERIES BLOCK >>>
   SPRINT_N="$("${PROJECT_DIR}/scripts/ai-dlc/sprint-status.sh" sprint-id --root "${PROJECT_DIR}" 2>/dev/null | head -1)"
   case "$SPRINT_N" in ''|*[!0-9]*) SPRINT_N="" ;; esac
@@ -421,7 +426,7 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
   for _d in "${ART_DIR}"/s[0-9]*/; do _k="${_d%/}"; _k="${_k##*/s}"; case "$_k" in ''|*[!0-9]*) continue ;; esac; [ "$((10#$_k))" -gt "$((10#$SPRINT_N))" ] && _later=1; done
   [ "$((10#$SPRINT_N))" -gt 1 ] && [ -d "${ART_DIR}/s$((10#$SPRINT_N - 1))" ] && [ "$_later" -eq 0 ] && SPRINT_PENDING=1
   fi
-  SERIES="$(ls -t "${SPRINT_DIR}"/*adversarial*p*.md 2>/dev/null | sed -E -n 's/(pass|p)[0-9]+\.md$//p' | head -1)"
+  SERIES="$(ls -t "${SPRINT_DIR}"/*adversarial*p*.md 2>/dev/null | sed -E -n 's/(pass|p)[0-9]+\.md$//p' | sed -E -n '/adversarial[^/]*-(resolution|repair)-[^/]*$/!{p;q;}')"
   # <<< I81 LIVE-SERIES BLOCK <<<
   # PENDING vs MIS-DECLARED (BL-571): `ai-dlc-continue.sh` Check 0b states the rule and its
   # measurement beside the same block. SPRINT_PENDING=1 is a new sprint before its first artifact,
@@ -491,6 +496,32 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
         echo ""
       } >> "$LOG_FILE"
     fi
+    # AN UN-ADJUDICABLE SERIES IS ALLOWED AND SAID. Any code but 0 and 3 means the validator gave no
+    # answer, so nothing below denies: the log names the series, the code and the first FAIL line (else
+    # the first line it printed; else no file in the series was a pass), and the lead is told on the
+    # allow. The entry is skipped when the last one of its kind, from either hook, carries the same line.
+    if [ "$CYCLE_RC" -ne 0 ] && [ "$CYCLE_RC" -ne 3 ]; then
+      CYCLE_WHY=""; CYCLE_LINE1=""
+      while IFS= read -r _l; do
+        case "$_l" in "FAIL ("*) CYCLE_WHY="$_l"; break ;; esac
+        [ -n "$CYCLE_LINE1" ] || CYCLE_LINE1="$_l"
+      done < "$CYCLE_ERRF"
+      CYCLE_WHY="${CYCLE_WHY:-${CYCLE_LINE1:-no file in the series was a pass}}"
+      UNADJ_ID="- Series: ${SERIES} | validator rc: ${CYCLE_RC} | ${CYCLE_WHY}"
+      if ! U="$UNADJ_ID" LC_ALL=C awk '/^## / { on = ($0 ~ / -- ADVERSARIAL_STATE_UNADJUDICABLE$/); if (on) hit = 0; next }
+          on && $0 == ENVIRON["U"] { hit = 1 } END { exit !hit }' "$LOG_FILE" 2>/dev/null; then
+        mkdir -p "$LOG_DIR"
+        {
+          echo "## ${TIMESTAMP} -- ADVERSARIAL_STATE_UNADJUDICABLE"
+          echo "- Session: ${SESSION_ID}"
+          echo "$UNADJ_ID"
+          echo "- The convergence validator could not adjudicate this series, so the Rule 8 DENY is NOT armed for it."
+          echo ""
+        } >> "$LOG_FILE"
+      fi
+      while [ "$CYCLE_WHY" != "${CYCLE_WHY%.}" ]; do CYCLE_WHY="${CYCLE_WHY%.}"; done   # the sentence adds its own
+      UNADJ_CTX="AI/DLC Rule 8: the adversarial series \`${SERIES}\` could not be adjudicated, so the divergence/stall DENY is NOT armed and this \`${TOOL_NAME}\` was allowed without that check. The convergence validator exited ${CYCLE_RC}: ${CYCLE_WHY}. Repair the file it names, then confirm with \`scripts/ai-dlc/validate-adversarial-convergence.sh --series ${SERIES} --cycle-state\` before dispatching another adversarial pass."
+    fi
     rm -f "$CYCLE_ERRF" 2>/dev/null
 
     # FAIL OPEN on anything but an explicit STOP. A hook that fails CLOSED on its own bug
@@ -503,10 +534,12 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
     # exactly what should be dispatched now. The validator decides that; this hook does not
     # know what a resolution record is.
     if [ "$CYCLE_RC" -eq 3 ]; then
+      STOP_LOG="no resolution record present"
       # ONE BRANCH PER STATE THE VALIDATOR CAN EMIT AT rc=3. This was a two-way `if`
       # whose `else` assumed STALLED, so a new exit-3 state arrived describing itself
       # as a plateau -- a wrong remedy delivered with a confident verdict, which is
       # worse than no message. Any future state added there must land here too.
+      # UNFILLED has its own whole reason, below: its remedy is not the STOP/ADJUDICATE sequence.
       case "$CYCLE_STATE" in
         DIVERGENT)
           STOP_WHAT="\`$(basename "$CYCLE_PASS")\` stamps \`verdict: DIVERGENT_HARD_BLOCK\` -- it found CRITICALs in scope a previous pass had ALREADY cleared. Those are defects the REPAIR injected. The next pass finds the next wave." ;;
@@ -547,6 +580,11 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
    Write the record: ${ART_DIR}/<sprint>-<artifact>-resolution-p<N>.md
    That write is ALLOWED right now, paused or not. It is the one write this pause is
    waiting for, and it is what lifts this denial.
+   Once the record is written, and before dispatching the repair, clear the pause flag:
+   rm -f _bmad-output/pipeline-paused.flag
+   For CHANGE_APPROACH and CUT_SCOPE, artifact_sha_after and artifact_bytes_after may read
+   the literal PENDING while the repair runs. Fill both from disk BEFORE dispatching the
+   verification pass; no other kind accepts PENDING.
    (FREEZE is deliberately NOT on the list. A hard block means CRITICALs rose in text that
    is ALREADY frozen -- freezing it again removes nothing, and no gate can pass over it.)
 4. VERIFY. Dispatch ONE pass on the resolved artifact, as the NEXT PASS NUMBER IN THIS SAME
@@ -556,12 +594,27 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 
 Clearing the pause flag does NOT lift this. It is not a stall and Rule 3 does not override it."
 
+      if [ "$CYCLE_STATE" = UNFILLED ]; then
+        STOP_LOG="the resolution record's after-state is not filled"
+        STOP_REASON="AI/DLC Rule 8: A RESOLUTION RECORD IS NOT FILLED IN (UNFILLED). \`${TOOL_NAME}\` is DENIED until it is.
+
+${CYCLE_OUT##*	}
+
+The record's after-state is the only thing wrong with it. NO OPERATOR
+DECISION IS OWED: do not escalate this and do not write a second record. Make the fix above
+(editing the record is allowed, paused or not), confirm that
+\`scripts/ai-dlc/validate-adversarial-convergence.sh --series ${SERIES} --cycle-state\` no longer
+answers UNFILLED, and retry.
+
+Clearing the pause flag does NOT lift this."
+      fi
+
       mkdir -p "$LOG_DIR"
       {
         echo "## ${TIMESTAMP} -- ADVERSARIAL_STOP_DENIED"
         echo "- Session: ${SESSION_ID}"
         echo "- Tool denied: ${TOOL_NAME}"
-        echo "- ${CYCLE_STATE} at $(basename "$CYCLE_PASS"); no resolution record present"
+        echo "- ${CYCLE_STATE} at $(basename "$CYCLE_PASS"); ${STOP_LOG}"
         echo ""
       } >> "$LOG_FILE"
 
@@ -593,6 +646,18 @@ fi
 # -----------------------------------------------------------------------------
 # Check 2b: not paused -> allow (the common path; keep it cheap)
 # -----------------------------------------------------------------------------
+if [ -n "$UNADJ_CTX" ] && [ ! -f "$PAUSE_FLAG" ]; then
+  # Emitted HERE and nowhere above: past this line a paused call may be denied, and one call never puts
+  # two JSON objects on stdout.
+  # PROVENANCE MARKER -- the library is a SIBLING in both layouts (core/hooks/, .claude/hooks/).
+  # Fail-open: a hook that cannot mark its output still emits it.
+  _AI_DLC_PROV="$(dirname "${BASH_SOURCE[0]}")/ai-dlc-context-provenance.sh"
+  if [ -r "$_AI_DLC_PROV" ]; then . "$_AI_DLC_PROV"
+  else ai_dlc_provenance_wrap() { printf %s "${3:-}"; }; fi
+  UNADJ_CTX="$(ai_dlc_provenance_wrap ai-dlc-acknowledge PreToolUse "$UNADJ_CTX")"
+  jq -n --arg ctx "$UNADJ_CTX" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $ctx}}'
+  exit 0
+fi
 [ -f "$PAUSE_FLAG" ] || exit 0
 
 # -----------------------------------------------------------------------------

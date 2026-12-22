@@ -54545,3 +54545,181 @@ Provenance: batch 286, from the "Not fixed" list of the batch 285 efficiency rep
 
 verify: manual
 
+## BL-1340 — a `--keep-sections` round has no lane join that works, so its lanes' edits reach the document only through a lead's hand fold
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owners: `core/scripts/join-remediator-shards.sh`, `core/scripts/partition-document.sh`, the section-lanes paragraph of `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: the lane join a section-lane plan names joins the lanes' edits of the section copies and writes the document. One done condition: over real hook rows, the lane join run with the printed `LANE-ARTIFACT-PATH:` exits 0, and the document's bytes equal the edited sections.
+
+Defect: a round-one join with `--keep-sections` keys its lanes on `sections/<n>.md`, but printed the document as `LANE-ARTIFACT-PATH:`. The lane join is a files-mode join, and files mode drops every ledger row under `s<N>/shards/`, where the copies live. So every lane part cited a file the join could see no write for, and it refused. Pointing `--artifact-path` at the copies hit the same exclusion, and document mode looked for the split manifest in the lane round's own dir.
+
+Evidence: graph s327 `architecture-repair-p1` (2026-12-15), the only one of the 138 `.join-plan` files in graph at 197c2dfde (2026-12-22) that carries a `LANE-SECTIONS:` line. Its plan printed `LANE-ARTIFACT-PATH: docs/architecture.md` over 8 lanes. By the candidate's account, the first lane join refused the section cites of lanes 2, 4 and 5, and the lead ran `--reassemble` by hand and re-worded those three lane records to a no-edit spelling. `rounds/architecture-repair-p1/lane-join-1.txt` holds the re-run made after lanes 2 and 5 were re-worded, which still refused lane 4. The record on disk says "no lane wrote the subject".
+
+Second work item, a section lane's derivations. A section lane's edit reaches the document only at the lane join, so a derivation fence over the document reads stale while the lane writes. By the release's fix hand's test, none of the three possible forms of such a fence passed the write hook, `--mark`, the lane join and `validate-artifact-derivations.sh` together.
+
+**LANDED (v0.1354.0).** batch 286, release LANES.
+
+Delivered:
+- `LANE-ARTIFACT-PATH:` after a `--keep-sections` join is round one's `sections` directory. A lane join given exactly that path sees the copies' rows and applies the content seal to them; a lane join given any other path while numbered copies remain there refuses and prints the right one.
+- That join runs `partition-document.sh --reassemble` itself, once every check on the parts and the copies has passed and before it writes the record. The lead no longer runs it. `--reassemble` run again prints `UNCHANGED:` or finishes a run that died part-way. The manifest records a sha per copy: a copy that no longer matches its sha is refused and kept, never deleted. A document changed by anyone else still refuses.
+- The record opens with the document's own triple, first assembly to reassembled, omitted when no lane changed a copy.
+- A `MOVED-CITE` line whose citing file is the document now quotes that line's text, so the fan-in can find the place after the copies are gone.
+- A section lane's part may state `- derivations: deferred to the join (section/subject shard)` for a fence that names the document and records the output expected after reassembly. An ordinary files-mode lane still may not. The lane join itself replays the derivations of every lane part, deferred or not, after it reassembles the document and before it writes the record. Any stale fence refuses with exit 2 and no record written, and the one refusal names every stale part and fence. The step text says how the lead clears that refusal.
+- The step text states the lane join, the one write of the document, and the fan-in's reading of a section cite. Its two claims that Check 24 arm J2 chains the lanes, or the serial edit, to the join are removed.
+
+Check 24 arm J2 read only the first sha triple of a repair record that is not the requirements subject's, so a fan-in's own later triple was no link. BL-1350 fixes that read in this release. On the J2 read, this entry corrects only the step text; everything else under Delivered is this entry's own change.
+
+Related: BL-716 item 5 (section-keyed lanes).
+
+Provenance: PC-S327-KEEP-SECTIONS-LANE-JOIN-FILES-MODE-DROPS-SHARD-ROWS-AND-DOCUMENT-MODE-KEYS-THE-MANIFEST-ON-THE-LANE-DIR; batch 286; id allocated by the lead. The remedies were attacked by the release's contract adversary before the build.
+
+verify: manual
+
+## BL-1341 — an entry-less last lane, or a lane part sealed with `--mark-repair`, makes `--escalations` refuse a record the join accepted
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owners: `core/scripts/join-remediator-shards.sh` (`checks_field`), `core/scripts/wait-for-deliverable.sh` (`--mark-repair`), and the marker sentence of the **Join** paragraph in `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: a record the lane join accepted is not refused by `--escalations` for how its lane parts end. One done condition: a record whose last lane part holds no entry, followed by a sealed fan-in block with its own triple, exits 0 while the same block without a triple still refuses; and `--mark-repair` on a part under `shards/<x>-repair-p<M>/` refuses and names `--mark`.
+
+Work list:
+
+1. The serial opener is found after a last lane part that holds no entry.
+2. A remediator part cannot be sealed with `--mark-repair`, the marker of a top-level repair record.
+
+Item 1, defect: `checks_field` took a `- artifact:` triple as the serial block's opener only after a `disposition:` line in the last part. A lane part may hold no entry (BL-974), and the lane join writes parts in lane order. With such a part last, the fan-in's triple was read as the part's own, and the join refused the block with "opens with no sha triple of its own after the entries of the last shard".
+
+Item 1, evidence: graph s327 `requirements-serial-repair-p5`. The record on disk now holds `lane-2.md` (`findings=0`, no entry) before `lane-1.md` (12 entries). By the candidate's own run, the original order refused (rc 2), and the swapped order passed (rc 0) after the consumer re-sealed it.
+
+Item 2, defect: `--mark-repair` sealed any file it was given, a lane's part included, with the `repair-complete: serial` line that belongs to a top-level record. The step text said a "serial" remediator's brief names `--mark-repair`, and lanes are also called serial remediators. The item 1 fix does not cover this.
+
+Item 2, evidence, by the release's reader hand: in graph s327 `architecture-serial-repair-p2` the lead's hand-written brief ordered `--mark-repair` on `lane-1.md` (2026-12-15T19:26:10Z). The join accepted the part, `--escalations` refused the record at 19:28:13Z, and the final form passed at 19:36:43Z: 8 min 30 s elapsed from the refusal, a span that also holds a context compaction. In graph at 197c2dfde (2026-12-22), 1 of 1,633 parts ends in `repair-complete:`, this one; control, 1,359 end in `seat-complete:`. Population: the `*.md` files directly inside a `s<N>/shards/<dir>/` whose path holds `-repair`, s317 to s327, read by each file's last non-blank line; the reader hand's earlier run of the same script read 1,631 and 1,357.
+
+**LANDED (v0.1354.0).** batch 286, release LANES.
+
+Item 1, delivered: the part's own `seat-complete:` line, in its full grammar, at column 0 and outside a fence, now also ends the part. The first triple after it is the serial opener whether or not the part held an entry. A part with no such line is judged as before.
+
+Item 2, delivered: `wait-for-deliverable.sh --mark-repair` refuses a remediator part under `shards/<x>-repair-p<M>/` and prints the `--mark` command to run instead. The step text now says which marker a brief names by the file it is for: `--mark-repair` for a top-level repair record, `--mark` for a part under `shards/`.
+
+Declined: the candidate's second symptom, that the fan-in's `ESCALATED:` line names the last shard and should name the fan-in. Relabelling breaks links already written:
+- graph `s319/stories-party-repair-p1.md` line 4455 reads `- supersedes: 9.md Passive-monitor ceiling anchor and disposition for the Epic 3 and 4 ACs — MAJOR`. That entry is a serial entry (line 3674, after the seal of part 9 at line 3104), reachable only by the last shard's label; under a new label the link would refuse as DANGLING.
+- 66 of 1,356 `closes:` and 5 of 346 `supersedes:` tokens name a fan-in entry by the last shard's label, and they resolve today. Population: the lines outside fences in the top-level `s<N>/*.md` files of graph s317 to s327 that carry a `<!-- shard:` line (275 files at the contract adversary's run; 276 at 197c2dfde, 2026-12-22, the same four counts). A token counts when it equals the label of an `escalated` entry written after the `seat-complete:` line of the part it sits under.
+
+The label stays the last shard's name. It is the token to copy into `closes:` and `supersedes:`.
+
+Related: BL-974 (the entry-less lane part).
+
+Provenance: PC-S327-SERIAL-OPENER-POSITION-SCAN-NEEDS-AN-ENTRY-AND-BL-974-ENTRYLESS-LANE-MAKES-ONE-LAST-REFUSED-AT-ESCALATIONS; batch 286; id allocated by the lead.
+
+verify: manual
+
+## BL-1342 — a repair round whose lanes have no item still orders a fan-in to sweep edits no lane made
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owners: `core/scripts/join-remediator-shards.sh` (the lane report) and the serial-lane paragraphs of `core/skills/ai-dlc/steps/_gate-procedures.md`.
+
+Goal: a serial agent is dispatched only for work, and a round with lanes but no lane item has a stated route. One done condition: a clean plan of two or more lanes and no item prints `FANIN-COUNT: 0`, and the step text names the one serial remediator and its record for a plan with fan-in items and no `LANE-ITEM:` line.
+
+Defect: the join printed `FANIN: sweep` for every plan of two or more lanes, though the sweep looks for text the lanes replaced. Where no lane had an item, no lane ran and there was nothing to sweep, yet FANIN-COUNT 1 dispatched the round.
+
+Evidence, read from graph's `.join-plan` files, each with 0 `LANE-ITEM:` lines:
+
+| Plan | LANE-COUNT | FANIN-COUNT | Fan-in items |
+|---|---|---|---|
+| s327 `stories-repair-p4` | 3 | 1 | the sweep only |
+| s327 `stories-repair-p5` | 5 | 1 | the sweep only |
+| s327 `stories-repair-p6` | 2 | 1 | the sweep only |
+| s325 `stories-repair-p1` | 9 | 4 | 3 `CROSS:` items and the sweep |
+| s325 `stories-repair-p2` | 3 | 2 | 1 `CROSS:` item and the sweep |
+| s327 `architecture-elicitation-repair-p1` | 1 | 18 | 13 `ESCALATED:` and 5 `CROSS:` items |
+
+Refuted: the candidate's claim that the documented round still requires the lane join. For `LANE-COUNT: 0` the step already said there is no lane round and that ONE serial remediator appends to round one's record, a record round one's join has written. The real gap: that sentence was keyed on `LANE-COUNT: 0`, so a plan with lanes and no lane item matched no sentence. The candidate's claim that every earlier round had a lane with an item is also wrong: the two s325 plans above had none.
+
+**LANDED (v0.1354.0).** batch 286, release LANES.
+
+Delivered: the join prints the sweep only when there are two or more lanes and at least one has a `LANE-ITEM:` line. The step text keys the no-lane route on the absence of a `LANE-ITEM:` line, dispatches no remediator for a lane with neither an item nor a hand-routed finding, and keeps the sweep owed where the lead routes findings by hand to any lane of a plan with two or more lanes. At a sharded gate failure, the gate nonce goes to a remediator the round dispatches, never to a lane 1 that has no work.
+
+The generator half shipped in 0.1351.0. On a plan with no `LANE-ITEM:` line, the `--plan-file` run of `core/scripts/gen-round-briefs.sh` prints no `lane join:` command, and its `cross.brief` says the cross findings are at least one round of edits stale and that the plan lists no lane item, not that they are two rounds stale. Both key on a `LANE-ITEM:` line; the script does not read LANE-COUNT. The step text gives the lane-join command for a lane the lead routed findings to by hand in such a plan.
+
+Not shipped: the candidate's option (a), a fan-in that writes the whole serial record itself. Round one's record exists and takes the entries, so no second record is needed.
+
+Provenance: PC-S327-SERIAL-REPAIR-ROUND-HAS-NO-PATH-WHEN-ALL-LANES-ARE-EMPTY-THE-LANE-JOIN-REFUSES-NO-PARTS-AND-THE-FAN-IN-APPEND-CONTRACT-NEEDS-A-RECORD-THAT-WAS-NEVER-WRITTEN; batch 286; id allocated by the lead.
+
+verify: manual
+
+## BL-1343 — a file written beside the adversarial passes silently disarms the Rule 8 dispatch guard
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owners: `core/scripts/validate-adversarial-convergence.sh` (the `--series` glob), `core/hooks/ai-dlc-acknowledge.sh` and `core/hooks/ai-dlc-continue.sh` (the live-series pick and the exit-code branch). Consumer candidate: PC-S327-CONVERGENCE-SERIES-GLOB-SWEEPS-FOCUS-TXT-INTO-THE-SERIES-AND-THE-RC1-ORDER-FAIL-SILENTLY-FAILS-THE-HOOK-GUARD-OPEN.
+
+Goal: a file that is not a pass cannot switch the guard off, and a series the validator cannot adjudicate is never passed over in silence. One done condition: a capped series still answers `CAPPED` (exit 3) and is still denied with a focus file or a resolution record beside it, and a series that answers exit 1 leaves a log entry and a message to the lead.
+
+Defect, two ways to the same silence:
+
+1. `--series <prefix>` took every file with the prefix, so `requirements-adversarial-p2-focus.txt` joined the series as a second pass 2 with no `verdict:`. `--cycle-state` then exited 1. Both hooks deny only on exit 3, so the dispatch went through with nothing said. On copies of graph's s327 requirements p1-p3: `CAPPED` (exit 3) without the focus file, exit 1 with it. graph dispatched p4 over the unresolved cap.
+2. The hooks pick the live series from the newest `*adversarial*p*.md` file. A record named after its pass, `stories-adversarial-resolution-p3.md` for example, won that pick, and its prefix holds no pass. In graph's s302-s327, 28 of 139 series prefixes have that shape; none is in s327.
+
+Claims in the filing that the tree refutes:
+
+- "the brief generator writes these focus files": it does not.
+- the flow log holds no `CAPPED` entry: it does. The control is graph's own `pipeline-continuation-log.md`, which records `CAPPED at stories-adversarial-p3.md`.
+- no workaround exists: naming the pass files explicitly instead of `--series` adjudicates the series correctly.
+
+Why an un-adjudicable series is logged and allowed, not denied: of the 139 prefixes, 39 answer exit 1. 28 of those are the record-named shape of item 2, which the hooks no longer pick, and 11 remain. A denial would stop every dispatch on those with no resolution record that could lift it.
+
+Measured, the folded validator at c1c46b5cf against 841ec0b49 over graph's committed history (479 distinct states, s300-s327): the 18 s327 requirements states that hold a focus file went from exit 1 to a real answer (10 `RESOLVED`, 4 `CAPPED`, 2 `CONVERGED`, 1 `DIVERGENT`, 1 `CONTINUE` at ceiling 5).
+
+**LANDED (v0.1354.0).** batch 286, release CAPGUARD.
+
+Delivered: `--series` skips a name that does not end `.md` and a `*-focus.*` name, on a line of its own; the existing record exclusion is unchanged, and the explicit file list is unchanged. When they pick the live series, both hooks skip a file name that carries `-resolution-` or `-repair-` after the word `adversarial`. The words before it belong to the artifact's own name, so `conflict-resolution-spec-adversarial-p3.md` is still a series. The validator's own exclusion is wider and drops the passes of an artifact so named with `-repair-`; that series answers exit 1 and gets the message below. On any exit code but 0 and 3 both hooks write one `ADVERSARIAL_STATE_UNADJUDICABLE` entry naming the series, the code and the validator's first FAIL line, and saying the Rule 8 deny is not armed; an entry that would repeat the last one of its kind is skipped. `ai-dlc-acknowledge.sh` also tells the lead on the call it allows.
+
+Residue: a file that ends `.md`, carries a pass number and is neither a record nor a focus file (`p3-notes.md`) still makes the series un-adjudicable. An artifact whose own name carries `-repair-` or `-resolution-p` (for example `conflict-resolution-plan`) is still not guarded, because the validator drops its passes as records. Both are now announced to the lead, not silent.
+
+verify: manual
+
+## BL-1344 — the Rule 8 deny asks for the sha of a repair that the deny itself blocks
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owners: `core/scripts/validate-adversarial-convergence.sh` (`validate_record`), step 3 of the exit text in `core/hooks/ai-dlc-acknowledge.sh` and `core/hooks/ai-dlc-continue.sh`, and the resolution-record section of `core/skills/ai-dlc/steps/_gate-procedures.md`. Consumer candidate: PC-S327-CAP-DENY-FORCES-AN-ARTIFACT-SHA-AFTER-THAT-NO-BYTES-EXIST-FOR-CHANGE-APPROACH-RECORDS-AND-VALIDATE-RECORD-NEVER-VERIFIES-IT-AGAINST-DISK-AT-ACCEPT-TIME.
+
+Goal: a lead can write a true resolution record before the repair it authorizes, and a record whose after-state is not true is caught. One done condition: a `CHANGE_APPROACH` or `CUT_SCOPE` record reading `PENDING` lifts the deny while its pass is the last one, and an after-sha that differs from the bytes the verification pass reviewed is refused.
+
+Defect: on exit 3 the hook denies every dispatch until a valid record exists. A valid `CHANGE_APPROACH` record needed an `artifact_sha_after` different from the before-sha, and a valid `CUT_SCOPE` record needed a smaller `artifact_bytes_after`. Both come only from the repair, which is a denied dispatch. On `CUT_SCOPE` the lead had to invent a byte count. On `CHANGE_APPROACH` a bare `PENDING` sha already passed, but by accident: it was read as a value that differs from the before-sha, no text allowed it, and nothing required it to be filled. Nothing compared an after-sha with the bytes the next pass reviewed: the filing's run lifted the deny on a sha of no bytes. In graph s327 the lead wrote a `PENDING-REPAIR-000...` marker.
+
+**LANDED (v0.1354.0).** batch 286, release CAPGUARD.
+
+Delivered:
+
+- `PENDING`: the literal, in `artifact_sha_after` and `artifact_bytes_after`, is accepted for `CHANGE_APPROACH` and `CUT_SCOPE` only, in `--cycle-state` only, and only while the resolved pass is the last in the series. At the gate, once a later pass exists, or on another kind, it is refused. Any other value that opens with `PENDING` is refused, naming the literal.
+- `UNFILLED`: a new `--cycle-state` answer (exit 3) for a record whose only failure is its after-state. It carries the record, the field and the fix. When a later pass has followed the record it ranks before every other state. When the record resolves the last pass it is given only where filling the record would answer `RESOLVED`, and `REOPENED` and `CEILING` outrank it. Both hooks print the fix and say no operator decision is owed; `ai-dlc-continue.sh` raises no pause for it.
+- The fix is worded by kind for the last pass's record. `CHANGE_APPROACH` and `CUT_SCOPE`: the literal `PENDING` if the repair has not run, else the sha and byte count from disk. `REVERT_REPAIR`: restore the earlier pass's bytes and write that pass's sha. `RESTART_CYCLE`: move the pass files into the record's `archive:` directory. `REOPEN_AFTER_MET`: the sha and byte count on disk. Every form says not to write a second record.
+- Equality: when the next pass declares the record and carries an `artifact_sha`, the record's `artifact_sha_after` must equal it. When that pass reviewed the before-sha, the message says it read unrepaired bytes. When a `REVERT_REPAIR` is followed by a pass whose sha matches no pass before the resolved one, it says that pass did not read the reverted bytes, and does not offer that pass's sha as the fix. Both remedies move the pass aside and dispatch the verification pass under the next free pass number.
+- At the gate, an after-state failure that no arm reported is reported once.
+- An unfilled record still counts toward the resolution ceiling.
+
+Measured, the folded validator at c1c46b5cf against 841ec0b49, over graph's 479 distinct committed states (171 series, 271 commits, s300-s327) and the 158 series on disk:
+
+- Gate exit codes: 0 changed in 618 comparisons on disk and 0 in 1,892 in history (with transcripts, without them, and with every citation assumed good).
+- Control: `PENDING` written into 17 real records of passing series, citations assumed good. 11 went to fail, 5 already failed on the base, and 1 stayed passing.
+- `--cycle-state` on disk: 0 of 618 changed. In history, besides the 18 states of BL-1343: s327 stories at 40344fd5 went from `RESOLVED` to `UNFILLED`, because its after value is `PENDING-REPAIR-000...`; 5 s300 architecture states and 6 s300 coe states went to `UNFILLED`, only without the transcripts directory.
+- Equality false-positive set: 51 distinct comparisons, 49 equal, 2 mismatched, both in s300. In architecture the record's sha is not the one p4 reviewed; in coe the field still reads "PENDING — filled after remediator dispatch". s302-s327: 0 mismatches. The s300 changes appear only without the transcripts directory; with it those records already fail an earlier check.
+
+Residue: `artifact_bytes_after` stays self-declared, because no pass carries a byte count to compare it with. A `PENDING` record that also fails an earlier check (for example, no `options_presented`) can still pass the gate, as it could on the base, because no arm reports that refusal; seen on `s300-coe-adversarial-resolution-p3.md` in 7 committed states. No s302-s327 gate that passes holds a `PENDING` record in its own series.
+
+verify: manual
+
+## BL-1350 — Check 24 arm J2 reads only the first sha triple of a repair record
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/scripts/validate-adversarial-convergence.sh`, arm J2's single-file walk. No consumer candidate.
+
+Goal: every repair a record states can be a link in the chain from the notarized bytes to the bytes on disk. One done condition: a chain whose missing link is a record's second triple passes, and every series that passes today still passes.
+
+Defect: outside the requirements subject, arm J2 took one `artifact:` / `artifact_sha_before:` / `artifact_sha_after:` triple from each repair record, the first. A serial remediator appends its own triple to the joined record, so its edit was invisible to the chain.
+
+Evidence: graph s323, the `coe` series, whose reviewed file is `carry-over-evaluation.md`. Of the four links that carry it from the notarized bytes to the disk bytes, two are second triples: `11d48234` to `bad5cc9b` in `stories-elicitation-serial-repair-p1.md` and `bad5cc9b` to `52130ff6` in `stories-serial-repair-p1.md`. The remediator wrote `gate-story-repair-p1.md`, a net-link record from `11d48234` to `52130ff6`, around them. At graph commit `45bed5dc6` (2026-11-18) both joined records exist and carry `bad5cc9b`, and the net-link record is absent; it is present in `eabdc576e` (2026-11-19), which does not descend from `45bed5dc6`. On the `45bed5dc6` state the old arm refuses the series and the new one passes it, over the chain `374d866b` > `083f6544` > `11d48234` > `bad5cc9b` > `52130ff6`. NOT proven: that a gate ran on that saved state.
+
+Measured on the committed code. On disk, 200 series: 7 J2 FAILs before and after, 0 exit codes changed, and one reason changed (s324 ARCHITECTURE-SPINE, from a fork to no chain). In history, 447 commits and 1,633 readings: one exit code changed, the `45bed5dc6` state above.
+
+**LANDED (v0.1354.0).** batch 286, release CAPGUARD.
+
+Delivered: a fallback read. The walk over first triples runs as before; only when it does not reach the disk sha is it repeated with the later triples added. A later triple counts only when its own segment carries `disposition`, `edit` and `derivation`, and text inside a code fence is not read. Reading every triple in one pass was rejected: it turns the s323 `coe` series, which passes, into a FAIL, because the net-link record and a second triple both start from `11d48234`, which reads as a fork.
+
+Residue: s324 test-strategy (14 readings) still FAILs, but now names a fork instead of a missing link, because its serial record states its own step and also a summary triple. The real problem there is a missing record.
+
+verify: manual

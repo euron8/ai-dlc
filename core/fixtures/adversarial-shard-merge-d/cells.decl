@@ -11,5 +11,9 @@ cli core/scripts/validate-adversarial-convergence.sh cli-CSV1
 cli core/scripts/validate-adversarial-convergence.sh cli-CSV2
 cli core/scripts/wait-for-deliverable.sh cli-WFDQ1
 cli core/scripts/wait-for-deliverable.sh cli-WFDQ2
+# BL-1268 item 15: cs_seal_presib's three marks, by the copy that has no merge beside it; the id is cli-presib-<shard>-<findings>.
+cli core/scripts/wait-for-deliverable.sh cli-presib-3-1
+cli core/scripts/wait-for-deliverable.sh cli-presib-3-2
+cli core/scripts/wait-for-deliverable.sh cli-presib-2-0
 nested core/scripts/merge-adversarial-shards.sh core/scripts/content-seal.sh why=the CLI merge hands every marked shard and the seal rows to content-seal.sh, which an in-process merge answers with seal_main
 nested core/scripts/wait-for-deliverable.sh core/scripts/content-seal.sh why=--mark seals the shard through content-seal.sh; its logged parent is a start of wait-for-deliverable.sh

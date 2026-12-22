@@ -344,9 +344,11 @@ PERM_ERRS="$(footer_field "$SR_OUT" errors)"
 # building this: `awk 'END{}'` on a 000 file exits 0, not 2 — a program with no input-reading
 # rule never opens its operand. The shipped grammar is the only faithful probe.)
 FM_BODY="$(sed -n '/^fm() {/,/^}/p' "$LINTER")"
-{ printf '%s\n' "$FM_BODY"; printf 'fm "$1" "$2"\n'; } > "$TMP/fmprobe.sh"
-FM_U_OUT="$(bash "$TMP/fmprobe.sh" "$UNR/.claude/skills/ai-dlc/extensions/subject.md" conforms_to 2>/dev/null)"; FM_U_RC=$?
-FM_K_OUT="$(bash "$TMP/fmprobe.sh" "$KEY/.claude/skills/ai-dlc/extensions/subject.md" conforms_to 2>/dev/null)"; FM_K_RC=$?
+# The probe file holds the body alone and is sourced in the capturing subshell, so each call is a counted pass of the
+# validator (the `inproc:` row) and its fm() never reaches this shell.
+printf '%s\n' "$FM_BODY" > "$TMP/fmprobe.sh"
+FM_U_OUT="$( ( . "$TMP/fmprobe.sh"; fx_inproc "$LINTER"; fm "$UNR/.claude/skills/ai-dlc/extensions/subject.md" conforms_to ) 2>/dev/null)"; FM_U_RC=$?
+FM_K_OUT="$( ( . "$TMP/fmprobe.sh"; fx_inproc "$LINTER"; fm "$KEY/.claude/skills/ai-dlc/extensions/subject.md" conforms_to ) 2>/dev/null)"; FM_K_RC=$?
 say "$([ -n "$FM_BODY" ] && [ -z "$FM_U_OUT" ] && [ "$FM_U_RC" -ne 0 ] \
        && [ -z "$FM_K_OUT" ] && [ "$FM_K_RC" -eq 0 ] && echo 1 || echo 0)" \
   "the shipped fm() answers empty/non-zero on an unreadable file and empty/ZERO on a keyless one — the pair the seal imitates"

@@ -1,0 +1,29 @@
+# mandatory-rules-snapshot-position (BL-879 grammar; BL-1268 item 15): run.sh starts one relocated copy of the validator, at
+# a path ending in core/scripts/. One cli cell per start: battery arms a-j, assertion 2 (cli-fail-remedy), assertion 3
+# (cli-skip-exit), assertion 4's five terminal spellings and assertion 5's eight real spellings, each numbered in the
+# order of its loop's list. The subject carries the source guard.
+cli core/scripts/validate-mandatory-rules.sh cli-arm-a
+cli core/scripts/validate-mandatory-rules.sh cli-arm-b
+cli core/scripts/validate-mandatory-rules.sh cli-arm-c
+cli core/scripts/validate-mandatory-rules.sh cli-arm-d
+cli core/scripts/validate-mandatory-rules.sh cli-arm-e
+cli core/scripts/validate-mandatory-rules.sh cli-arm-f
+cli core/scripts/validate-mandatory-rules.sh cli-arm-g
+cli core/scripts/validate-mandatory-rules.sh cli-arm-h
+cli core/scripts/validate-mandatory-rules.sh cli-arm-i
+cli core/scripts/validate-mandatory-rules.sh cli-arm-j
+cli core/scripts/validate-mandatory-rules.sh cli-fail-remedy
+cli core/scripts/validate-mandatory-rules.sh cli-skip-exit
+cli core/scripts/validate-mandatory-rules.sh cli-terminal-1
+cli core/scripts/validate-mandatory-rules.sh cli-terminal-2
+cli core/scripts/validate-mandatory-rules.sh cli-terminal-3
+cli core/scripts/validate-mandatory-rules.sh cli-terminal-4
+cli core/scripts/validate-mandatory-rules.sh cli-terminal-5
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-1
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-2
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-3
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-4
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-5
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-6
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-7
+cli core/scripts/validate-mandatory-rules.sh cli-spelling-8

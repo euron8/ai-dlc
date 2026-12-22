@@ -216,6 +216,31 @@ the same sha.
 The old `tr -cd '0-9a-fA-F'` read glued the hex letters of the stem names onto the shas, so the
 reordered case read F4 "never saw" while the partial case still failed on F5.
 
+## Files beside the passes, and a record's after-state (unit `after`)
+
+`capped-focus-md` and `capped-txt` put a file that carries a pass number and is no pass beside a capped
+series: each is covered by one of the two name tests alone, and `--cycle-state` must still answer CAPPED/3.
+`capped-focus-stem` is the near-miss: an artifact named `focus`, whose passes are passes.
+
+The `after-*` cases are one series, a hard-blocked p2 and its resolution record, varied in the record's after
+fields and in the pass behind it.
+
+| Cases | Shape | `--cycle-state` |
+|---|---|---|
+| `after-term-change`, `-cut` | PENDING on the terminal pass's record, CHANGE_APPROACH and CUT_SCOPE | RESOLVED/0; the gate names it as unfilled |
+| `after-term-revert`, `-restart`, `-prefix-sha`, `-prefix-bytes` | PENDING on a kind that takes none; `PENDING-REPAIR-000` | UNFILLED/3, the fix per kind in a third tab field |
+| `after-term-falsecite` | the refused value under a citation nobody typed | DIVERGENT/3 |
+| `capped-prefix`, `capped-prefix-walked` | the refused value on a capped last pass, without and with an earlier capped pass walked past | UNFILLED/3, CAPPED/3 |
+| `after-revert-read-ok`, `-read-other`, `-pending` | a revert to p1, and what the next pass read | CONTINUE/0, UNFILLED/3, UNFILLED/3 |
+| `after-unread-pending`, `-filled` | the record of a pass no arm reads | UNFILLED/3 and gate 1, once; gate 0 |
+| `after-next-pending`, `-bytes`, `-mismatch`, `-unrepaired`, `after-list-mismatch`, `after-reopen` | a pass followed a record that is unfilled or names other bytes | UNFILLED/3, the fix in a third tab field |
+| `after-next-filled`, `-nosha`, `after-list-match` | their accepting twins | CONTINUE/0, two fields |
+| `after-ceiling-unfilled`, `-filled`, `-refused` | two unanchored releases | UNFILLED, CEILING, CEILING |
+| `after-met-pending`, `-filled` | the verification pass stamped MET | UNFILLED/3 and gate 1; CONVERGED/0 and gate 0 |
+
+The unit runs in the shard that holds `pair`, which asks `--cycle-state` of every seeded case: each of these states
+is run once and both read it.
+
 ## The prose-only arms live in `requirements-step`
 
 Three arms read step prose and nothing this fixture seeds: the test-strategy series bound from

@@ -71,6 +71,14 @@
 #       defer_plus_bg, a lead that drains its lanes and then dispatches a background Agent in the ask's own
 #       message, reads ADJ 1 and HELD 0, so ADJ does not exclude it. DRAINED-AT-ASK (reported, never a close
 #       guard) reads 1 on that seed, 0 on a compliant dispatch-then-ask seed and 0 on an ask with no lanes.
+#       TEAMMATES: DISPATCHED reads 1 on a teammate that goes idle only after the ask and on one whose TaskStop was
+#       refused, 0 on one that went idle before the ask (its message received after it) and 0 on a stopped one.
+#       ADDED COLUMNS: DENIED-BY-HOOK reads 1 on a hook-refused ask, 0 on an operator rejection. HELD-OPENED-TURN
+#       reads 1 on a notice carried by the user record that began the turn, 0 on one absorbed as an attachment (HELD
+#       is 1 on both). HELD-PAST-DENIED reads 1 at the retry of a hook-denied ask (HELD 0 there), and 0 at a retry
+#       after an operator rejection or after another lead message.
+#   Each self-probe builds its seeds in one temp dir of its own and removes that dir on success, on a failing
+#   control's exit and on an exception (a signal that kills the interpreter outright still leaves it).
 #   (r) real asks: s319 10-15T10:44:03 DISPATCHED 1 and ADJ 1; s321 10-30T03:20:41 DISPATCHED 0; four s321 race
 #       asks HELD 0. (s) exactly one api-anchored ask in the pinned window reads HELD > 0,
 #       named; later ones are listed on a NOTE (s) line. (t) s321 reads 56 deduplicated asks.
@@ -91,6 +99,12 @@
 # DEDUP: an ask whose tool_use id appears in more than one lead file (a session carried into a second file)
 # is counted ONCE, its subagent intervals the union of every file's session, so the per-sprint call count
 # differs from operator_asks.py's by the DEDUP line's rows.
+#
+# TEAMMATE LANES. A launch whose toolUseResult.status is `teammate_spawned` returns no isAsync and its agent never
+# sends a task notification, so its lane stays open past the launch result until the teammate's first idle
+# notification, placed at the payload's OWN timestamp (the lead can receive it hours later), or a successful
+# TaskStop that names it (name, agent id or teammate id). NOT COVERED: a teammate woken again by SendMessage is not
+# reopened, so its later work reads as not running; one that dies with neither signal stays open to the end of the file.
 #
 # WHAT THIS CANNOT SAY. Whether a READY action existed undispatched at an ask is not in a transcript, and
 # a ready, undispatched lane can sit inside a wait of ANY bucket: the buckets say what was dispatched,
@@ -155,6 +169,14 @@ def session_asks(path, win_end):
     # BL-972 columns. Every position is (timestamp, file index): file order is not time order (an api-request
     # record can sit before attachments stamped earlier), so time decides and the index breaks ties.
     ENQT = []; NOTE = []; ASST = []; DISP = {}; SM = {}; RES = {}
+    STOP = {}       # TaskStop tool_use id -> the task it names
+    MATE_END = []   # (position, teammate name or id): an idle notification or a successful TaskStop
+    USRN = []       # (position, task-id) of the agent terminal notices a `user` record carries
+    def hook_denied(x):
+        """A tool_result that is a PreToolUse hook's refusal; an operator's rejection is an error of another text."""
+        c = x.get("content")
+        c = c if isinstance(c, str) else "".join(str(y.get("text") or "") for y in (c or []) if isinstance(y, dict))
+        return x.get("is_error") is True and re.match(r"PreToolUse:\S+ hook error", c) is not None
     first = {}; anchor = {}; fallback = {}; prev_mid = {}
     last_api = last_user = last_mid = None
     i = -1
@@ -177,9 +199,13 @@ def session_asks(path, win_end):
             cont = m.get("content")
             txt = cont if isinstance(cont, str) else "".join(
                 str(x.get("text") or "") for x in (cont or []) if isinstance(x, dict) and x.get("type") == "text")
-            for tid in agent_terminal(txt): NOTE.append((pos, tid, "carrier"))
+            for tid in agent_terminal(txt): NOTE.append((pos, tid, "carrier")); USRN.append((pos, tid))
+            for who, it in re.findall(r'\{"type":"idle_notification","from":"([^"]+)","timestamp":"([^"]+)"', txt):
+                MATE_END.append(((ts(it), i), who))
             if isinstance(cont, list):
                 for x in cont:
+                    if isinstance(x, dict) and x.get("tool_use_id") in STOP and not x.get("is_error"):
+                        MATE_END.append((pos, STOP[x["tool_use_id"]]))
                     if isinstance(x, dict) and (x.get("tool_use_id") in DISP or x.get("tool_use_id") in SM):
                         RES[x["tool_use_id"]] = (r.get("toolUseResult"), pos)
         if typ == "assistant":
@@ -193,6 +219,7 @@ def session_asks(path, win_end):
                     if c.get("name") in ("Agent", "Task"):
                         DISP[c["id"]] = (pos, mid, bg_flag((c.get("input") or {}).get("run_in_background")))
                     elif c.get("name") == "SendMessage": SM[c["id"]] = pos
+                    elif c.get("name") == "TaskStop": STOP[c["id"]] = str((c.get("input") or {}).get("task_id") or "")
         if typ == "queue-operation":
             content = str(r.get("content") or "")
             if TN in content and r.get("operation") == "enqueue":
@@ -212,9 +239,9 @@ def session_asks(path, win_end):
                                          dlv=0, rmv=0, act=0, mid=m.get("id"), pos=pos)
         elif typ == "user":
             cont = m.get("content")
-            done = [x.get("tool_use_id") for x in cont if isinstance(x, dict) and x.get("tool_use_id") in pend] if isinstance(cont, list) else []
-            for k in done:
-                a = pend.pop(k); a["a0"] = ts(a["t"]); a["a1"] = ts(t); a["id"] = k; asks.append(a)
+            done = {x["tool_use_id"]: x for x in cont if isinstance(x, dict) and x.get("tool_use_id") in pend} if isinstance(cont, list) else {}
+            for k, x in done.items():
+                a = pend.pop(k); a["denied"] = int(hook_denied(x)); a["a0"] = ts(a["t"]); a["a1"] = ts(t); a["id"] = k; asks.append(a)
             if TN in (cont if isinstance(cont, str) else json.dumps(cont)):
                 for k in pend: pend[k]["dlv"] += 1
     subs = []; ivs = []
@@ -236,18 +263,25 @@ def session_asks(path, win_end):
     # launch (toolUseResult.agentId; a refused dispatch returns an error string and opens nothing) or at a
     # SendMessage whose result names toolUseResult.resumedAgentId, and closes at the agent's first terminal
     # notice carrier (enqueue, attachment or user record) after it opened. A launch that is not async closes at
-    # its own tool_result. Subagent record timestamps and the 300 s tail are not used.
-    ev = []
+    # its own tool_result, except a teammate's (TEAMMATE LANES in the header). Subagent record timestamps and the 300 s tail are not used.
+    ev = []; mates = []   # mates: (launch position, agent id, every name it goes by)
     for k, (p0, _mid, _fl) in DISP.items():
         u, rp = RES.get(k, (None, None))
         if isinstance(u, dict) and u.get("agentId"):
             ev.append((p0, 1, u["agentId"]))
-            if u.get("isAsync") is not True: ev.append((rp, 0, u["agentId"]))
+            if u.get("status") == "teammate_spawned":
+                mates.append((p0, u["agentId"], (u.get("name"), u["agentId"], u.get("teammate_id"))))
+            elif u.get("isAsync") is not True: ev.append((rp, 0, u["agentId"]))
+    for p0, who in MATE_END:
+        # a name can be spawned twice in one session: the signal is about the latest launch before it
+        hit = max([(p1, aid) for p1, aid, names in mates if p1 < p0 and who in names], default=None)
+        if hit: ev.append((p0, 0, hit[1]))
     for k, p0 in SM.items():
         u, _rp = RES.get(k, (None, None))
         if isinstance(u, dict) and u.get("resumedAgentId"): ev.append((p0, 1, u["resumedAgentId"]))
     for p0, tid, _kind in NOTE: ev.append((p0, 0, tid))
     ev.sort(key=lambda e: e[0])
+    denied_mids = {a["mid"] for a in asks if a["denied"]}
     def bl972(a):
         ap = a["pos"]; mid = a["mid"]
         L = max([p for p, md in ASST if md != mid and p < ap], default=(float("-inf"), -1))
@@ -256,6 +290,14 @@ def session_asks(path, win_end):
             h = sum(1 for p in ENQT if L < p < anc)
             return h, sum(1 for p in ENQT if L < p and anc <= p < ap)
         ha, race = held(anchor.get(mid)); hf, _ = held(fallback.get(mid))
+        # HELD-OPENED-TURN: the HELD notices whose carrier is a `user` record between L and the ask. No lead message
+        # of another id sits in that span, so the record began the turn; one absorbed mid-turn is an `attachment`.
+        def opened_turn(anc):
+            return None if anc is None else sum(1 for p, tid, k in NOTE if k == "enqueue" and L < p < anc
+                                                and any(q > p and q < ap and t2 == tid for q, t2 in USRN))
+        # HELD-PAST-DENIED: HELD, with L not advanced by a lead message whose own ask a hook denied.
+        L3 = max([p for p, md in ASST if md != mid and md not in denied_mids and p < ap], default=(float("-inf"), -1))
+        def held_past(anc): return None if anc is None else sum(1 for p in ENQT if L3 < p < anc)
         st = {}; opened = {}
         for p, op, aid in ev:
             if p >= ap: break
@@ -277,7 +319,9 @@ def session_asks(path, win_end):
         old_run = [k for k in run if opened[k] < ws]
         drained = int(bool(rcv) and not old_run)
         return dict(held_api=ha, held_fb=hf, race=race, running=run, adj=adj, adj_flag=int(any(fl for _u, fl in ds)),
-                    drained=drained, drained_carrier=int(drained and "carrier" in rcv))
+                    drained=drained, drained_carrier=int(drained and "carrier" in rcv), denied=a["denied"],
+                    open_api=opened_turn(anchor.get(mid)), open_fb=opened_turn(fallback.get(mid)),
+                    past_api=held_past(anchor.get(mid)), past_fb=held_past(fallback.get(mid)))
     out = []
     for a in asks:
         a0, a1 = a["a0"], a["a1"]
@@ -311,9 +355,12 @@ def lane_idle(r):
     r["idle_c"] = r["w"] - covered(r["fl"], a0, a1)
     r["idle_t"] = r["w"] - covered([(s, e + TAIL) for s, e in r["ivs"]], a0, a1)
 
+def in_tmp(probe, prefix):
+    """Run probe(dir) in a fresh temp dir that is removed however the probe leaves, sys.exit included."""
+    with tempfile.TemporaryDirectory(prefix=prefix) as d: probe(d)
+
 # (p) SELF-PROBE, before the corpus.
-def _probe():
-    d = tempfile.mkdtemp(prefix="ask_split_probe.")
+def _probe(d):
     J = json.dumps
     def ask(q, mid, t): return J(dict(type="assistant", timestamp=t, message=dict(id=mid, content=[dict(
         type="tool_use", id=q, name="AskUserQuestion", input=dict(questions=[dict(header="P")]))])))
@@ -351,11 +398,10 @@ def _probe():
         print(f"CONTROL FAIL (p) self-probe: got {got}, want {want}"); sys.exit(1)
     print(f"CONTROL (p) OK: self-probe fired {want[0]} on the seeded ask and {want[1]} on the near-miss;"
           f" lane-idle (claim, bucket, first-to-last, tail) minutes {want[2]}")
-_probe()
+in_tmp(_probe, "ask_split_probe.")
 
 # (q) BL-972 SELF-PROBE, before the corpus, on its own seeded files (the (p) seeds above are untouched).
-def _probe972():
-    d = tempfile.mkdtemp(prefix="ask_split_probe972.")
+def _probe972(d):
     J = json.dumps
     def T(s): return f"2026-11-01T00:{s}Z"
     def usr(s, txt="x"): return J(dict(type="user", timestamp=T(s), message=dict(content=txt)))
@@ -371,6 +417,22 @@ def _probe972():
         message=dict(content=[dict(type="tool_result", tool_use_id=uid, content="x")])))
     def ans(s, q): return res(s, q, None)
     A = lambda aid: dict(isAsync=True, status="async_launched", agentId=aid)
+    def note(tid): return f"{TN}\n<task-id>{tid}</task-id>\n<status>completed</status>\n</task-notification>"
+    def err(s, uid, text): return J(dict(type="user", timestamp=T(s), message=dict(content=[dict(
+        type="tool_result", tool_use_id=uid, is_error=True, content=text)])))
+    def stop(uid, who): return dict(type="tool_use", id=uid, name="TaskStop", input=dict(task_id=who))
+    def idle(s, at): return usr(s, 'Another Claude session sent a message:\n<teammate-message teammate_id="mate">\n'
+                                   + '{"type":"idle_notification","from":"mate","timestamp":"' + T(at) + '","idleReason":"available"}')
+    # a teammate launch (no isAsync), two lead messages before the ask at 02:05
+    mate = [usr("00:00.000"), api("00:00.500"), tu("m0", "00:01.000", agent("u1", False)),
+            res("00:01.100", "u1", dict(status="teammate_spawned", name="mate", agentId="amate-1", teammate_id="mate@session-1")),
+            say("m1", "00:02.000")]
+    mask = [usr("02:02.000"), api("02:03.000"), tu("m3", "02:05.000", askc("q"))]
+    HOOK = "PreToolUse:AskUserQuestion hook error: ask-shape: question 1 has no recommended option"
+    REJECT = "The user doesn't want to proceed with this tool use. The tool use was rejected"
+    # finish notice, an ask that comes back as an error, then the retry
+    first_ask = [say("m0", "00:01.000"), enq("00:03.000", "aH"), usr("00:03.500"), api("00:04.000"), tu("m1", "00:05.000", askc("q0"))]
+    retry = [api("00:08.000"), tu("m3", "00:09.000", askc("q")), ans("09:00.000", "q")]
     files = {
         # visible: an agent notice enqueued before the api-request began the ask's response -> held 1; an older
         # notice followed by a lead message of another id was already answered -> not held
@@ -418,14 +480,33 @@ def _probe972():
                tu("m1", "00:05.000", askc("q")), ans("09:00.000", "q")],
         "a1": [usr("00:00.000"), api("00:00.500"), tu("m0", "00:01.000", agent("u1", True)),
                res("00:01.100", "u1", A("aB")), api("00:02.500"), tu("m1", "00:05.000", askc("q")), ans("09:00.000", "q")],
+        # teammate still running at the ask, idle inside the wait -> running
+        "tr": mate + mask + [idle("05:01.000", "05:00.000"), ans("09:00.000", "q")],
+        # teammate idle at 01:00, a minute before the ask, its message received only inside the wait -> not running
+        "ti": mate + mask + [idle("05:01.000", "01:00.000"), ans("09:00.000", "q")],
+        # teammate stopped before the ask -> not running; the same stop refused -> running
+        "ts": mate + [tu("m2", "01:00.000", stop("k1", "mate")), res("01:00.100", "k1", dict(message="stopped"))] + mask + [ans("09:00.000", "q")],
+        "te": mate + [tu("m2", "01:00.000", stop("k1", "mate")), err("01:00.100", "k1", "No task found")] + mask + [ans("09:00.000", "q")],
+        # the held notice is the user record that began the ask's turn -> opened 1; absorbed as an attachment -> 0
+        "ot": [say("m0", "00:01.000"), enq("00:03.000", "aO"), usr("00:03.100", note("aO")), api("00:04.000"),
+               tu("m1", "00:05.000", askc("q")), ans("09:00.000", "q")],
+        "oa": [usr("00:00.000"), say("m0", "00:01.000"), enq("00:03.000", "aO"), usr("00:03.050"), J(dict(type="attachment",
+               timestamp=T("00:03.100"), attachment=dict(type="queued_command", prompt=note("aO")))), api("00:04.000"),
+               tu("m1", "00:05.000", askc("q")), ans("09:00.000", "q")],
     }
-    for nm, recs in files.items(): open(os.path.join(d, nm + ".jsonl"), "w").write("\n".join(recs) + "\n")
+    # two asks each, read at the second: denied by a hook; rejected by the operator; denied, then another lead message
+    twice = {"rh": first_ask + [err("00:05.200", "q0", HOOK)] + retry,
+             "ro": first_ask + [err("00:05.200", "q0", REJECT)] + retry,
+             "rw": first_ask + [err("00:05.200", "q0", HOOK), api("00:05.500"), say("m2", "00:06.000"), usr("00:07.000")] + retry}
+    for nm, recs in [*files.items(), *twice.items()]: open(os.path.join(d, nm + ".jsonl"), "w").write("\n".join(recs) + "\n")
     for nm, tl in (("dd", ("00:05.300",)), ("df", ("00:01.200", "01:05.000"))):
         os.makedirs(os.path.join(d, nm, "subagents"))
         open(os.path.join(d, nm, "subagents", "x.jsonl"), "w").write("".join(J(dict(timestamp=T(x))) + "\n" for x in tl))
     g = {}
     for nm in files:
         (g[nm],), _ = session_asks(os.path.join(d, nm + ".jsonl"), "9999")
+    g0 = {}
+    for nm in twice: (g0[nm], g[nm]), _ = session_asks(os.path.join(d, nm + ".jsonl"), "9999")
     def H(nm): return g[nm]["held_api"]
     def D(nm): return int(H(nm) == 0 and bool(g[nm]["running"]))
     got = dict(held_visible=H("hv"), held_race=(H("hr"), g["hr"]["race"]), held_killed_not_bash=H("hk"),
@@ -434,14 +515,23 @@ def _probe972():
                resumed=g["rs"]["running"], adj_fg_bg=((g["a0"]["adj"], g["a0"]["adj_flag"]), (g["a1"]["adj"], g["a1"]["adj_flag"])),
                defer_plus_bg=(g["dp"]["adj"], H("dp"), g["dp"]["running"]),
                drained_defer_plus_bg=g["dp"]["drained"], drained_compliant=(g["cp"]["drained"], g["cp"]["adj"], g["cp"]["running"]),
-               drained_no_lanes=g["nl"]["drained"])
+               drained_no_lanes=g["nl"]["drained"],
+               teammate_running=D("tr"), teammate_idle=D("ti"), teammate_stopped=D("ts"), teammate_stop_refused=D("te"),
+               denied_hook_not_operator=(g0["rh"]["denied"], g0["ro"]["denied"], g["rh"]["denied"]),
+               opened_turn=(H("ot"), g["ot"]["open_api"]), opened_absorbed=(H("oa"), g["oa"]["open_api"]),
+               past_denied_retry=(H("rh"), g["rh"]["past_api"]), past_operator_rejection=(H("ro"), g["ro"]["past_api"]),
+               past_other_message=(H("rw"), g["rw"]["past_api"]))
     want = dict(held_visible=1, held_race=(0, 1), held_killed_not_bash=1, held_fb_agrees=True,
                 dispatched=(1, 1, 0), deferral=(0, 0, 1), resumed=["aR1"], adj_fg_bg=((0, 0), (1, 1)),
                 defer_plus_bg=(1, 0, ["aTriv"]), drained_defer_plus_bg=1, drained_compliant=(0, 1, ["aL1", "aNew"]),
-                drained_no_lanes=0)
+                drained_no_lanes=0,
+                teammate_running=1, teammate_idle=0, teammate_stopped=0, teammate_stop_refused=1,
+                denied_hook_not_operator=(1, 0, 0), opened_turn=(1, 1), opened_absorbed=(1, 0),
+                past_denied_retry=(0, 1), past_operator_rejection=(0, 0), past_other_message=(0, 0))
     got_df = g["df"]["drained"]   # pure deferral: reported, not asserted
     if got != want:
-        print(f"CONTROL FAIL (q) BL-972 self-probe: got {got}, want {want}"); sys.exit(1)
+        print("CONTROL FAIL (q) BL-972 self-probe: " + "; ".join(f"{k} got {got[k]}, want {want[k]}" for k in want if got[k] != want[k])
+              + f"; all: got {got}, want {want}"); sys.exit(1)
     Q_MSG.append("CONTROL (q) OK: BL-972 self-probe " + "; ".join(f"{k} {v}" for k, v in got.items()
                                                                      if k in ("held_visible", "held_race", "held_killed_not_bash",
                                                                               "held_fb_agrees", "dispatched", "deferral", "resumed", "adj_fg_bg"))
@@ -452,8 +542,14 @@ def _probe972():
     Q_MSG.append(f"CONTROL (q) OK: DRAINED-AT-ASK self-probe defer_plus_bg {got['drained_defer_plus_bg']}; compliant"
                  f" dispatch-then-ask (DRAINED, ADJ, running) {got['drained_compliant']}; no lanes {got['drained_no_lanes']};"
                  f" pure deferral (reported, not asserted) {got_df}")
+    Q_MSG.append("CONTROL (q) OK: teammate lanes, DISPATCHED: running at the ask {teammate_running}; idle before it"
+                 " {teammate_idle}; stopped before it {teammate_stopped}; stop refused {teammate_stop_refused}".format(**got))
+    Q_MSG.append("CONTROL (q) OK: added columns: DENIED-BY-HOOK (hook, operator, retry) {denied_hook_not_operator}; (HELD,"
+                 " HELD-OPENED-TURN) turn-opening {opened_turn}, absorbed {opened_absorbed}; (HELD, HELD-PAST-DENIED) at the retry:"
+                 " hook-denied {past_denied_retry}, operator-rejected {past_operator_rejection}, another lead message"
+                 " {past_other_message}".format(**got))
 Q_MSG = []   # printed after every old line, so the old output keeps its line order
-_probe972()
+in_tmp(_probe972, "ask_split_probe972.")
 
 EDGE_CMP = load_edges(sys.argv[1] if len(sys.argv) > 1 else None)
 UNDERIVED = set()   # (ask start, tool_use id) of asks with no derivable sprint
@@ -491,7 +587,8 @@ for k, R in byid.items():
 for r in rows: lane_idle(r)
 rows.sort(key=lambda r: (r["t"], r["sess"]))
 print("sprint\task_start\twait_min\tlane_idle_min\tbucket\tactive_at_ask\tfinished_inside\tenq_inside\tenq_agent_inside\trmv_inside\tdlv_inside\tact_inside\tstep\theader"
-      "\theld_at_ask\tlanes_running_at_ask\tdispatched_at_ask\tadj_dispatch\tadj_dispatch_input_flag\theld_anchor\tdrained_at_ask")
+      "\theld_at_ask\tlanes_running_at_ask\tdispatched_at_ask\tadj_dispatch\tadj_dispatch_input_flag\theld_anchor\tdrained_at_ask"
+      "\tdenied_by_hook\theld_opened_turn\theld_past_denied")
 # BL-972 per-ask values. HELD uses the api-request anchor; an ask with none (an older harness) uses the fallback,
 # the last user record before its message began, which is admitted only if it agrees with the api anchor on EVERY
 # api-anchored ask (FB-DISAGREE below); otherwise those asks read "-" for HELD and DISPATCHED.
@@ -500,11 +597,13 @@ for r in rows:
     if r["held_api"] is not None: r["held"], r["anc"] = r["held_api"], "api"
     elif r["held_fb"] is not None and not FBD: r["held"], r["anc"] = r["held_fb"], "fallback"
     else: r["held"], r["anc"] = None, "none"
+    r["opn"], r["past"] = {"api": (r["open_api"], r["past_api"]), "fallback": (r["open_fb"], r["past_fb"])}.get(r["anc"], (None, None))
     r["disp"] = None if r["held"] is None else int(r["held"] == 0 and bool(r["running"]))
 def dash(v): return "-" if v is None else v
 for r in rows:
     print(f"s{r['n']}\t{r['t']}\t{r['w']/60:.0f}\t{r['idle']/60:.1f}\t{r['b']}\t{r['active']}\t{r['fin']}\t{r['enq']}\t{r['enqa']}\t{r['rmv']}\t{r['dlv']}\t{r['act']}\t{r['step']}\t{r['hdr']}"
-          f"\t{dash(r['held'])}\t{len(r['running'])}\t{dash(r['disp'])}\t{r['adj']}\t{r['adj_flag']}\t{r['anc']}\t{r['drained']}")
+          f"\t{dash(r['held'])}\t{len(r['running'])}\t{dash(r['disp'])}\t{r['adj']}\t{r['adj_flag']}\t{r['anc']}\t{r['drained']}"
+          f"\t{r['denied']}\t{dash(r['opn'])}\t{dash(r['past'])}")
 print()
 for keep, ss in DUPS:
     print(f"DEDUP: s{keep['n']} ask {keep['id']} at {keep['t']} ({keep['w']/60:.1f} min) is in {len(ss)} lead files"
@@ -581,6 +680,16 @@ print(f"CONTROL (f) OK: {len(TR)} tail rows, none NONE-RUNNING; CONTROL (c) OK: 
 #               harness launched in the background (toolUseResult.isAsync true). The input flag run_in_background
 #               is printed beside it for comparison only: 1099 of 1140 unflagged dispatches returned isAsync true,
 #               and the 41 that did not are hook refusals.
+# Three ADDED columns, each with its own per-sprint line; none changes a column or a line above it:
+# DENIED-BY-HOOK    the ask's tool_result is an error whose text is a PreToolUse hook's refusal, so the question never
+#               reached the operator. An operator's rejection is a real wait and is not flagged. The line gives
+#               ADJ-DISPATCH over the asks that are not flagged.
+# HELD-OPENED-TURN  of the HELD notices, those delivered by the `user` record that began the ask's own turn, where the
+#               ask can be about that lane's result. A notice absorbed mid-turn arrives as an `attachment` record.
+# HELD-PAST-DENIED  HELD, except that a lead message whose ask a hook denied does not count as the last lead message:
+#               a lane finished before a denied ask is still held at the retry. Any other lead message, an
+#               operator-rejected ask's included, counts as before. A hook-denied message that also did other work
+#               is skipped whole.
 for m in Q_MSG: print(m)
 print(f"BL-972 anchors: {sum(1 for r in rows if r['anc'] == 'api')} asks on the api-request anchor,"
       f" {sum(1 for r in rows if r['anc'] == 'fallback')} on the fallback, {sum(1 for r in rows if r['anc'] == 'none')} on none;"
@@ -601,6 +710,16 @@ for n in sorted({r["n"] for r in rows}):
     R = [r for r in rows if r["n"] == n]; N = len(R); DR = [r for r in R if r["drained"]]
     print(f"s{n}: BL-972 DRAINED-AT-ASK {len(DR)} of {N} ({100*len(DR)/N:.1f}%), {sum(r['drained_carrier'] for r in DR)} of them"
           f" received by an attachment/user carrier; ADJ-DISPATCH AND DRAINED-AT-ASK {sum(1 for r in DR if r['adj'])} of {N}")
+for n in sorted({r["n"] for r in rows}):
+    R = [r for r in rows if r["n"] == n]; K = [r for r in R if not r["denied"]]; A = sum(r["adj"] for r in K)
+    print(f"s{n}: BL-972 DENIED-BY-HOOK {len(R) - len(K)} of {len(R)}; ADJ-DISPATCH excluding them {A} of {len(K)}"
+          + (f" ({100*A/len(K):.1f}%)" if K else ""))
+for tag, k_ in (("HELD-OPENED-TURN", "opn"), ("HELD-PAST-DENIED", "past")):
+    for n in sorted({r["n"] for r in rows}):
+        R = [r for r in rows if r["n"] == n]; H = [r for r in R if r[k_]]
+        print(f"s{n}: BL-972 {tag} {len(H)} asks > 0 (sum {sum(r[k_] for r in H)}), beside HELD-AT-ASK"
+              f" {sum(1 for r in R if r['held'])} (sum {sum(r['held'] or 0 for r in R)})"
+              + (": " + ", ".join(f"{r['t']} {r[k_]}" for r in H) if H else ""))
 fail = []
 for pre, k_, want in (("2026-10-15T10:44:03", "disp", 1), ("2026-10-15T10:44:03", "adj", 1), ("2026-10-30T03:20:41", "disp", 0),
                       ("2026-10-30T02:38:16", "held", 0), ("2026-11-07T15:41:25", "held", 0), ("2026-11-07T18:07:52", "held", 0),

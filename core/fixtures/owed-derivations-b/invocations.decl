@@ -1,6 +1,7 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (scripts/seed-verdict-store.sh, the judge's own J3 output), once, after the owed-derivations shard split.
 200 *
-27 core/scripts/check-owed-derivations.sh
+# BL-1268 item 15: S10 starts its lone reader copy at a core/scripts path, and that reader starts the sprint-status.sh beside it.
+28 core/scripts/check-owed-derivations.sh
 66 core/scripts/core-paths.sh
 72 core/scripts/validate-artifact-derivations.sh
-27 core/scripts/sprint-status.sh
+28 core/scripts/sprint-status.sh

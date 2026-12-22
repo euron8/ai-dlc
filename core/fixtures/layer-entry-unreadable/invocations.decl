@@ -1,6 +1,8 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output). The validator is
 # sourced once and called in process (inproc row); it starts only in its cli cells (cells.decl).
-7 *
+# The two fm() probes source the lifted body and call it in process, so no start is hidden in `*` (BL-1268 item 15).
+5 *
 0 core/scripts/artifact-path-config.sh
 3 core/scripts/validate-layer-entries.sh
-19 inproc:core/scripts/validate-layer-entries.sh
+# The 21 include the two fm() probe calls (BL-1268 item 15).
+21 inproc:core/scripts/validate-layer-entries.sh

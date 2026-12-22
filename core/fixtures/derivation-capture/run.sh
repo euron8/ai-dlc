@@ -667,6 +667,55 @@ else
   bad "a part after assembly exited $RC (expected 2) — the part exemption outlives the join"
 fi
 
+# A80-A84: A SECTION LANE'S PART. prd-repair-p7 is now round one after its join: an assembled manifest and the numbered
+# copies still there. Its lane round's part is exempt for the document while the copies are kept, and only then.
+LANE_DIR="$CONSUMER/_bmad-output/planning-artifacts/s1/shards/prd-serial-repair-p7"
+# The same edit carries A84's twin: the document read beside another file, through a pipe.
+PAIR_PIPE="$(printf '```derived\n$ cat %s VERSION | grep -c item\n97\n```' "$SELF_REL")"
+sec_write "$LANE_DIR/lane-1.md" "$PAIR_SELF
+
+$PAIR_PIPE"
+if [ "$RC" = 0 ] && [ ! -s "$ERR" ] && seeded "$LANE_DIR/lane-1.md" "$PAIR_SELF" && seeded "$LANE_DIR/lane-1.md" "$PAIR_PIPE" && [ -f "$ADIR/sections/2.md" ]; then
+  ok "A80: a lane part beside round one's kept copies, two stale pairs reading the document, one of them with another file through a pipe -> exit 0 (exempt until the lane join)"
+else
+  bad "A80: a section lane's pair over its document exited $RC — the lane cannot record a derivation of the reassembled document"
+fi
+# A84: a lane's pair that only NAMES the document, in a comment and as grep's pattern, is witnessed. Both in one edit: the
+# validator reports each stale pair on its own line, so neither hides the other.
+printf 'third\n' > "$CONSUMER/third.txt"
+sec_write "$LANE_DIR/lane-2.md" "$(printf '```derived\n$ cat VERSION # %s\n9.9.9\n```\n\n```derived\n$ grep -c %s VERSION third.txt\nVERSION:9\nthird.txt:9\n```' "$SELF_REL" "$SELF_REL")"
+if [ "$RC" = 2 ] && grep -q 'is not backed by' "$ERR" && grep -q 'FAIL (STALE): .*prd-serial-repair-p7/lane-2.md:3' "$ERR" \
+   && grep -q 'FAIL (STALE): .*prd-serial-repair-p7/lane-2.md:8' "$ERR" && [ -f "$ADIR/sections/2.md" ]; then
+  ok "A84: a lane part, the document only in a comment (:3) and only as grep's pattern (:8) -> exit 2 naming both"
+else
+  bad "A84: a lane's stale pair that names the document without reading it exited $RC, or one was not named: $(grep 'FAIL (' "$ERR" | tr '\n' ' ')"
+fi
+# A81: the pair reproduces now, and the lane join removes the copy it reads.
+SEC7_REL="_bmad-output/planning-artifacts/s1/shards/prd-repair-p7/sections/2.md"
+SEC7_N="$( ( cd "$CONSUMER" && grep -c 'scope item' "$SEC7_REL" ) )" || SEC7_N=0
+sec_write "$LANE_DIR/lane-1.md" "$(printf '```derived\n$ grep -c %s %s\n%s\n```' "'scope item'" "$SEC7_REL" "$SEC7_N")"
+if [ "$SEC7_N" -gt 0 ] && [ "$RC" = 2 ] && grep -q 'reads the section copy' "$ERR" && grep -q 'prd-serial-repair-p7/lane-1.md:' "$ERR" \
+   && grep -qF -- '`- derivations: deferred to the join (section/subject shard)`' "$ERR"; then
+  ok "A81: the lane part, a REPRODUCING pair over the section copy -> exit 2 'reads the section copy', printing the deferral line"
+else
+  bad "A81: a lane part's pair over the section copy exited $RC (count $SEC7_N), or the deferral line was not printed"
+fi
+# A82: an ordinary files-mode lane of the same pass, no round-one split beside it (prd-repair-p7's copies are still kept).
+sec_write "$CONSUMER/_bmad-output/planning-artifacts/s1/shards/stories-serial-repair-p7/lane-1.md" "$PAIR_SELF"
+if [ "$RC" = 2 ] && grep -q 'is not backed by' "$ERR" && [ -f "$ADIR/sections/2.md" ]; then
+  ok "A82: an ordinary lane part (stories-serial-repair-p7), the same pair -> exit 2"
+else
+  bad "A82: a files-mode lane's stale pair exited $RC (expected 2) — the exemption reaches a lane whose own round kept no copies"
+fi
+# A83: A80's part once the copies are gone, the manifest left as the lane join leaves it.
+rm -f "$ADIR/sections/1.md" "$ADIR/sections/2.md" "$ADIR/sections/3.md"
+sec_write "$LANE_DIR/lane-1.md" "$PAIR_SELF"
+if [ "$RC" = 2 ] && grep -q 'is not backed by' "$ERR" && [ -f "$ADIR/sections/.manifest" ]; then
+  ok "A83: A80's part and pair with the copies gone -> exit 2 (the exemption ends at the lane join)"
+else
+  bad "A83: a lane part's stale pair exited $RC after the copies were removed (expected 2)"
+fi
+
 # A32: a matching path with NO manifest is a user file, not a section copy.
 sec_write "$CONSUMER/_bmad-output/planning-artifacts/s1/shards/notes-repair-p1/sections/2.md" "$PAIR_SELF"
 if [ "$RC" = 2 ] && grep -q 'is not backed by' "$ERR"; then

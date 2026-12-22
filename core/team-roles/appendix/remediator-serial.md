@@ -13,6 +13,13 @@ cite into each edited file. An entry of yours that resolves an escalated one car
 the join closes an escalation only by that line, never by a shared `source:` token, so a half
 repair of another conjunct leaves it open for the lead.
 
+**When the round ran no lane round**, your brief names round one's joined record: append your entries to
+that record, opening them with your own triple.
+
+**As the fan-in after section lanes**, edit the document, never a `sections/<n>.md` copy. Read a
+`sections/<n>.md:<l>` cite in a `FANIN:` line as section `<n>` of the document, and find the place by the
+text the line quotes.
+
 **An item that carries `CROSS: <key> files: <files | ->`** is a finding the lead routed serial. As the
 lane or fan-in writer you decide it yourself: read the finding from the file its key names
 (`<shard-file>#<id>` or `<seat-basename>.md#<id>`), re-read its cited text in the assembled files,

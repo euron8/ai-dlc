@@ -1,11 +1,15 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output).
 # 5 validator runs (dirty, clean, k, derive twice); each calls the judge for
-# --static-join and --b2-census on the corpus; plus two dg.sh
-# starts (arm DG). The hygiene validator and both hooks are only READ (spans extracted), never started.
-24 *
+# --static-join and --b2-census on the corpus. The hygiene validator is only READ and both hooks' spans
+# are sourced in process (arms DG, DS), never started.
+# dg_drive runs in this fixture's own process, so no start is hidden in `*` (BL-1268 item 15).
+23 *
 4 scripts/validate-fixture-inprocess.sh
 18 scripts/validate-fixture-invocations.sh
 0 scripts/validate-fixture-hygiene.sh
 0 .githooks/pre-push
 0 core/git-hooks/pre-push
 5 inproc:scripts/validate-fixture-inprocess.sh
+# Three passes per hook over its READSET_VS span: arm DS once, arm DG twice (BL-1268 item 15).
+3 inproc:.githooks/pre-push
+3 inproc:core/git-hooks/pre-push

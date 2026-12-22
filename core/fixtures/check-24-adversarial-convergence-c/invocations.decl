@@ -2,4 +2,5 @@
 94 *
 0 core/scripts/validate-adversarial-convergence.sh
 # Re-measured (BL-878, item b) by one counted seed: the receipts ask the validator in process through vac-inproc.sh (inproc row), so no start of it remains and its start row is gone.
-102 inproc:core/scripts/validate-adversarial-convergence.sh
+# CAPGUARD (102 -> 106), by one counted run: the 4 new in-process runs are unit j2h's `drift-triples-*` worlds, and they start no program.
+106 inproc:core/scripts/validate-adversarial-convergence.sh

@@ -1,3 +1,5 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 128 *
-0 core/scripts/validate-mandatory-rules.sh
+# BL-1268 item 15: the validator copy sits at a path ending in core/scripts/, so its starts count here: battery
+# arms a-j (10), assertions 2 and 3, five terminal and eight real spellings (cells.decl).
+25 core/scripts/validate-mandatory-rules.sh

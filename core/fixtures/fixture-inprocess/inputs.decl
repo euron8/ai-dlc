@@ -5,7 +5,7 @@
 !scripts/validate-fixture-hygiene.sh
 # preamble.sh is sourced here.
 core/fixtures/lib/preamble.sh
-# Both pre-push hooks, READ for arm DG: the READSET_VS span is extracted and sourced, never run as a program.
+# Both pre-push hooks, READ for arm DG: the READSET_VS span is extracted and sourced in process, never run as a program.
 !.githooks/pre-push
 !core/git-hooks/pre-push
 core/fixtures/lib/report.sh

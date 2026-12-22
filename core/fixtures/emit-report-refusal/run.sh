@@ -553,10 +553,12 @@ else
   # the forcing it must refuse 5 of 5; anything else means this bash keeps the fd open, the forcing
   # reproduces no race, and the engine's 0 refusals measure nothing.
   printf '%s\n' 'd="$(diff "$local_ours" <(printf '"'"'%s\n'"'"' "$t") 2>/dev/null)"; d_rc=$?' > "$R/race-ref.sh"
+  # IN PROCESS: inproc_run gives race_main a fresh bash's functions, variables, options and command hash, so a helper
+  # the cut missed is still absent, and logs the one pass under $EMIT (the inproc: row).
   cat > "$R/race.sh" <<'RACE'
-#!/usr/bin/env bash
-# race.sh <body> <ours> <iterations> <calls-file> <fn> <ref body>
+# race_main <body> <ours> <iterations> <calls-file> <fn> <ref body>
 #   -> "<refused> <shadow-calls> <ref refused> <ref shadow-calls>"
+race_main() {
 t="$(printf 'shared line\nSENTINEL-THEIRS-ONLY upstream process class\n')"; local_ours="$2"
 . "$5"; _er_tmp="$(mktemp -d)" || exit 3
 CALLS="$4"
@@ -567,8 +569,9 @@ for b in "$1" "$6"; do
   printf '%s %s ' "$n" "$(grep -c . "$CALLS")"
 done
 rm -rf "$_er_tmp"; echo
+}
 RACE
-  _rr="$(bash "$R/race.sh" "$RB" "$R/race-ours" 5 "$R/calls.s" "$RF" "$R/race-ref.sh")"
+  _rr="$(inproc_run "$R/race.sh" race_main "$RB" "$R/race-ours" 5 "$R/calls.s" "$RF" "$R/race-ref.sh")"
   read -r _ra _rb _rc _rd <<<"$_rr"; _rs="$_ra $_rb"; _rref="$_rc $_rd"
   # A bash that holds the substitution's fd open across the call (bash 5) reads the reference `0 5`:
   # a fact about that shell, so INCONCLUSIVE, not a failure. Any other reading but `5 5` is a broken harness.

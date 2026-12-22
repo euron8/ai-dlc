@@ -3267,15 +3267,14 @@ wr_env() {  # the tuning both sides run under
   export AI_DLC_WAIT_BEAT_SECS=2 AI_DLC_WAIT_SETTLE_SECS=1 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=0 \
     AI_DLC_MAX_WAIT_BEATS=1 AI_DLC_TEAMMATE_DIR="${WR_TD:-$TMPROOT/does-not-exist}" AI_DLC_PROJECT_ROOT="$PWD"
 }
-wr_pair() {  # $1 = label, $2 = world; rest = argv -> WR_<label> = "rc|<stdout cksum>|<stderr cksum>"; 1 on a mismatch
-  wp_l_="$1" wp_w_="$2"; shift 2
+wr_pair() {  # $1 = label, $2 = subject, $3 = world; rest = argv -> WR_<label> = "rc|<stdout cksum>|<stderr cksum>"; 1 on a mismatch
+  wp_l_="$1" wp_subj_="$2" wp_w_="$3"; shift 3
   wp_s_="$TMPROOT/wr-snap.$wp_l_"; rm -rf "$wp_s_"; cp -Rp "$wp_w_" "$wp_s_" || broken "wiring: cannot snapshot $wp_w_"
   wp_o_="$(fx_offset "$wp_w_")"
-  wp_t_="wiring-$wp_l_"; case "$SUBJ" in "$TMPROOT"/sib.*) wp_t_="" ;; esac   # --dispatch-ts runs on a sib.* copy of the subject: no cell
-  ( cd "$wp_w_" && wr_env && FXCELL="$wp_t_" bash "$SUBJ" "$@" ) > "$TMPROOT/wr.$wp_l_.cli.out" 2> "$TMPROOT/wr.$wp_l_.cli.err"; wp_rc1_=$?
+  ( cd "$wp_w_" && wr_env && FXCELL="wiring-$wp_l_" bash "$wp_subj_" "$@" ) > "$TMPROOT/wr.$wp_l_.cli.out" 2> "$TMPROOT/wr.$wp_l_.cli.err"; wp_rc1_=$?
   rm -rf "$wp_w_" && cp -Rp "$wp_s_" "$wp_w_" || broken "wiring: cannot restore $wp_w_"
   printf '%s' "$wp_o_" > "$(fx_clock_file "$wp_w_")"
-  ( cd "$wp_w_" && wr_env && wbl_ip "$SUBJ" "$@" ) > "$TMPROOT/wr.$wp_l_.ip.out" 2> "$TMPROOT/wr.$wp_l_.ip.err"; wp_rc2_=$?
+  ( cd "$wp_w_" && wr_env && wbl_ip "$wp_subj_" "$@" ) > "$TMPROOT/wr.$wp_l_.ip.out" 2> "$TMPROOT/wr.$wp_l_.ip.err"; wp_rc2_=$?
   eval "WR_$wp_l_=\"$wp_rc1_|$(cksum < "$TMPROOT/wr.$wp_l_.cli.out" | tr -d ' \t')|$(cksum < "$TMPROOT/wr.$wp_l_.cli.err" | tr -d ' \t')\""
   [ "$wp_rc1_" = "$wp_rc2_" ] && cmp -s "$TMPROOT/wr.$wp_l_.cli.out" "$TMPROOT/wr.$wp_l_.ip.out" \
     && cmp -s "$TMPROOT/wr.$wp_l_.cli.err" "$TMPROOT/wr.$wp_l_.ip.err"
@@ -3284,34 +3283,37 @@ wiring_e2e() {
   wr_bad_=""
   # (1) beat rc 0, DELIVERED: a fresh file written after the --since epoch.
   W="$(mk_work)"; printf 'answer\n' > "$W/deliv.md"
-  wr_pair del "$W" --since "$(( $(fx_now "$W") - 30 ))" deliv.md || wr_bad_="$wr_bad_ del"
+  wr_pair del "$SUBJ" "$W" --since "$(( $(fx_now "$W") - 30 ))" deliv.md || wr_bad_="$wr_bad_ del"
   grep -q '^DELIVERED deliv.md' "$TMPROOT/wr.del.cli.out" || wr_bad_="$wr_bad_ del-shape"
   rm -rf "$W"
   # (2) beat rc 1, NON-DELIVERY: the only beat already charged (the bound file and the counter at 1).
   W="$(mk_work)"; mkdir -p "$W/_bmad-output/.wait-beats"
   printf '1' > "$W/_bmad-output/.wait-beats/.bound"; printf '1' > "$W/_bmad-output/.wait-beats/$(fx_key deliv.md)"
-  wr_pair nondel "$W" deliv.md || wr_bad_="$wr_bad_ nondel"
+  wr_pair nondel "$SUBJ" "$W" deliv.md || wr_bad_="$wr_bad_ nondel"
   grep -q '^NON-DELIVERY deliv.md' "$TMPROOT/wr.nondel.cli.out" || wr_bad_="$wr_bad_ nondel-shape"
   rm -rf "$W"
   # (3) rc 64, an argv refusal (one that prints no $0).
   W="$(mk_work)"
-  wr_pair refuse "$W" --complete --progress-path . deliv.md || wr_bad_="$wr_bad_ refuse"
+  wr_pair refuse "$SUBJ" "$W" --complete --progress-path . deliv.md || wr_bad_="$wr_bad_ refuse"
   grep -q 'cannot be combined' "$TMPROOT/wr.refuse.cli.err" || wr_bad_="$wr_bad_ refuse-shape"
   rm -rf "$W"
   # (4) --status rc 0.
   W="$(mk_work)"; printf '%s\n%s\n' "$SKELETON" "$MARKER" > "$W/s.md"
-  wr_pair status "$W" --status --complete --since "$(( $(fx_now "$W") - 30 ))" s.md gone.md || wr_bad_="$wr_bad_ status"
+  wr_pair status "$SUBJ" "$W" --status --complete --since "$(( $(fx_now "$W") - 30 ))" s.md gone.md || wr_bad_="$wr_bad_ status"
   grep -q '^STATUS -- ' "$TMPROOT/wr.status.cli.out" || wr_bad_="$wr_bad_ status-shape"
   rm -rf "$W"
-  # (5) --dispatch-ts rc 0 (beside its sibling grammar).
-  r28_world; WR_SD="$(sib_dir "$SUBJ")"
-  ( SUBJ="$WR_SD/wait-for-deliverable.sh"; WR_TD="$W/sub" wr_pair dts "$W" --dispatch-ts "$R28_TUI" ) || wr_bad_="$wr_bad_ dts"
+  # (5) --dispatch-ts rc 0 (beside its sibling grammar). The copy's path ends in the subject's declared path, so the
+  # start counter and wbl_ip's fx_inproc guard both see it.
+  r28_world; WR_SD="$TMPROOT/wr-sib/core/scripts"; mkdir -p "$WR_SD" || broken "wiring: cannot create $WR_SD"
+  cp "$SUBJ" "$WR_SD/wait-for-deliverable.sh" || broken "wiring: cannot copy the subject"
+  cp "$MERGE" "$GRAMMAR" "$WR_SD/" || broken "wiring: cannot copy the subject's siblings beside it"
+  ( WR_TD="$W/sub" wr_pair dts "$WR_SD/wait-for-deliverable.sh" "$W" --dispatch-ts "$R28_TUI" ) || wr_bad_="$wr_bad_ dts"
   [ "$(cat "$TMPROOT/wr.dts.cli.out")" = "$R28_D" ] || wr_bad_="$wr_bad_ dts-shape"
   eval "WR_dts=\"0|$(cksum < "$TMPROOT/wr.dts.cli.out" | tr -d ' \t')|x\""
   rm -rf "$W"
   # (6) --mark rc 0 (a relative path, so the MARKED line names the same file on both sides).
   W="$(mk_work)"; printf '%s\n' "$SKELETON" > "$W/m.md"
-  wr_pair mark "$W" --mark m.md requirements pm cross-1 findings=1 || wr_bad_="$wr_bad_ mark"
+  wr_pair mark "$SUBJ" "$W" --mark m.md requirements pm cross-1 findings=1 || wr_bad_="$wr_bad_ mark"
   grep -q '^MARKED m.md' "$TMPROOT/wr.mark.cli.out" || wr_bad_="$wr_bad_ mark-shape"
   rm -rf "$W"
   wr_all_="$(printf '%s\n' "$WR_del" "$WR_nondel" "$WR_refuse" "$WR_status" "$WR_dts" "$WR_mark")"
