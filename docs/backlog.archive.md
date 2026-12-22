@@ -54723,3 +54723,26 @@ Delivered: a fallback read. The walk over first triples runs as before; only whe
 Residue: s324 test-strategy (14 readings) still FAILs, but now names a fork instead of a missing link, because its serial record states its own step and also a summary triple. The real problem there is a missing record.
 
 verify: manual
+## BL-1356 — `gate-remediation-deny` fails one cell when TMPDIR ends in a slash or its path holds 10 or more digits in a row
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/fixtures/gate-remediation-deny/run.sh`.
+
+Goal: the fixture's verdict does not depend on the temp path. One done condition: the fixture passes with the same assertion count with TMPDIR ending in a slash, with no trailing slash, and with a run of 10 or more digits in its path.
+
+Defect: the cell `cli-deny` went red for anyone whose session TMPDIR ends in a slash, or whose temp path holds 10 or more digits in a row, such as a session directory named by a long number. The fixture ships, so that includes a consumer's suite. The guard under test was right in every case; only the fixture's comparison was wrong.
+
+Cause: the cell runs the hook once in-process and once as a program, each on its own copy of a workspace, and replaces each copy's path with `DIR` before comparing the two trees. The hook logs an artifact-write row whose `root` is the physical path (`pwd -P`, `core/hooks/ai-dlc-gate-remediation-guard.sh:684`). The replacement is a literal match, and it missed that row in two ways, so the two trees differed by their own names. stdout, stderr and exit were equal.
+- Trailing slash: the path came straight from `mktemp` under `${TMPDIR:-/tmp}`, which gave `/var/.../T//grd-cli.X` where the hook logs `/private/var/.../T/grd-cli.X`.
+- Digits: `proj_sig` replaced timestamps and 10-digit epochs before the path, so a digit run inside the logged path had already become `EPOCH` when the path rule ran.
+
+**LANDED (v0.1356.0).** Batch 286, cluster TMPSLASH; filed and closed in one release. The fixture resolves the directory to its physical path on its own line after the guarded `mktemp`, and exits 2 with a FIXTURE ERROR if it cannot. `proj_sig` replaces the path before its timestamp and epoch rules. The hook is unchanged.
+
+Result: the fixed fixture exits 0 with 284 assertions in all three cases: TMPDIR ending in a slash, no trailing slash, and a directory named `344027240163`. Before, each cause gave exit 1 with 1 failed and 283 passed: the slash on the base, and the digits on this release's first build, which had only the slash fix.
+
+Step: n/a
+
+Related: BL-868: zero tests depend on load; this verdict moved with the environment, not with load, and no load-dependent test is added.
+
+Provenance: batch 286, cluster TMPSLASH; the slash found by ai-dlc-3f, the digits by the release's tip adversary; id allocated by lead ai-dlc-99.
+
+verify: manual

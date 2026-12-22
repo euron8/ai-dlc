@@ -1923,9 +1923,11 @@ rm -rf "$RR" "$RR_BASE"
 # its own outcome, so two runs that both did nothing cannot read as equal.
 seed open-fail
 CLI_BASE="$W"; CLI_EQ="$(mktemp -d "${TMPDIR:-/tmp}/grd-cli.XXXXXX")" || { echo "FIXTURE ERROR: mktemp" >&2; exit 2; }
+# The hook logs the workspace's physical path, so CLI_EQ is one too: proj_sig replaces it as a literal string, before its digit rules.
+CLI_EQ="$(cd -P "$CLI_EQ" && pwd -P)" || { echo "FIXTURE ERROR: could not resolve the cli workspace path" >&2; exit 2; }
 proj_sig() { # <dir> -> the tree's file list and contents, timestamps, epochs and the dir path normalised
   ( cd "$1" && find . -type f | sort | while read -r f; do printf '== %s\n' "$f"; cat "$f"; done ) \
-    | sed -E -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z?/TS/g' -e 's/^TS [0-9a-f]{16}$/TS NONCE/' -e 's/[0-9]{10}/EPOCH/g' -e "s|$1|DIR|g"
+    | sed -E -e "s|$1|DIR|g" -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z?/TS/g' -e 's/^TS [0-9a-f]{16}$/TS NONCE/' -e 's/[0-9]{10}/EPOCH/g'
 }
 cli_cell() { # <id> <file under the workspace> <outcome test on $CLI_EQ/<id>/cl.out> <outcome words>
   local id="$1" ip="$CLI_EQ/$1/ip" cl="$CLI_EQ/$1/cl" d
