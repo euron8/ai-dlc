@@ -1,6 +1,6 @@
 # validator-path-resolution installs EVERY core script into a seeded consumer tree in both layouts
 # (a glob over the directory) and runs each bare, so the directory is declared whole.
-# reason: core/scripts/ is enumerated -- for f in "$SRC"/*.sh, core/fixtures/validator-path-resolution/run.sh:113 and :375.
+# reason: core/scripts/ is enumerated -- for f in "$SRC"/*.sh, in run.sh's install loop and its layout-comparison loop.
 !core/scripts/
 # schemas copied into the seeded tree; the fixture exits 2 without a schemas directory.
 core/schemas/

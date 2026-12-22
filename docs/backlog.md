@@ -2270,6 +2270,11 @@ Outcome against that baseline (batch 274, from the skip-set record `.git/ai-dlc-
 - Hand-run once, each killed, none committed: the source guard deleted (the fixture fails at the wrap gate); a stderr line printed only when sourced (all three twins); `126|127` read as FAIL (A5b); `SELF` broken only on a program start (the R0 twin alone); the taught-schema gate's `AI_DLC_PROJECT_ROOT` prefix removed (RTS, R0 and the R0 twin).
 - BL-868: no arm depends on load or time.
 
+**PARTIAL (v0.1357.0).** Batch 286, cluster PATHRES.
+
+- **validator-path-resolution is an operator-ruled exception** (2026-12-22, "Keep real starts, 373"). Every core script keeps its real starts from `scripts/` and `scripts/ai-dlc/`, under the wrong root, and, for a root-reading script, under a `CLAUDE_PROJECT_DIR` naming another repo. Nothing in it is converted.
+- Reason: the install location is what it tests, and an in-process pass can hide that defect. Reproduction: with a root taken from `$0` planted in `standing-rulings.sh`, the two layouts differ as programs (caught) and agree in process (hidden, because `$0` is the harness both times). With `${BASH_SOURCE[0]}` both ways catch it.
+
 verify: manual
 
 ## BL-974 — a record-format error in a shard or repair part is found by the lead's join, so one malformed line costs a resume round trip
@@ -3417,6 +3422,15 @@ Provenance: batch 273, close filing (rulings.log :317, :329, :350, :357, :374, :
   - adversarial-shard-merge-d was not proved separately.
 - **Owed, so the entry stays open:** item 15's two held fixtures, check-24-adversarial-convergence-b and remediator-shard-join-b.
 - No shipped program, judge or validator is edited. BL-868: no load-dependent test is added.
+
+**PARTIAL (v0.1357.0).** Batch 286, cluster PATHRES.
+
+- **validator-path-resolution no longer repeats a run it already has.** Its WRONG REPO loop started each root-reading script a second time with the same command as the layout comparison. The count row goes 429 -> 373 with all 167 assertions kept. A root-reading script whose `CLAUDE_PROJECT_DIR` run is missing now fails by name.
+- **The `CLAUDE_PROJECT_DIR` run still sits directly after the run it is compared with, as before this release.** Reusing the clean answer across the whole loop was tried and not built: there a seeded script that prints a 10-second clock bucket and has no root defect read a false `WRONG REPO`. It passes in the form built.
+- The row is a plain number: `scripts/seed-triage.sh --apply` refuses the `<c>+<k>x<glob>` form.
+- Two accepted limits, which no current script meets. A script that writes state beside itself on its first run now fails `WRONG REPO`. A script that reports an earlier run's `CLAUDE_PROJECT_DIR` now passes the wrong-root check. Each was seeded once, on the old and the new fixture. A script that writes that state under the project root fails the layout comparison on both.
+- The COPYSTARTS note on validator-path-resolution under work item 15 cites `run.sh` line numbers from before this release. The clean run it lists at `:479` is gone, and the later lines have moved.
+- BL-868: no load-dependent test is added.
 
 verify: manual
 
