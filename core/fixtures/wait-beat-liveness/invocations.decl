@@ -9,7 +9,8 @@
 # and the S9 dashed case run the subject in process.
 # BL-975 delta fold: 374 -> 375, two agreeing counted runs on a clean detached worktree. The new mutant
 # failed-per-agent-key (M73) costs mutant()'s one `bash -n` (+1); the new seed S17 (S29q) runs the subject in process.
-193 *
+# BL-1358: sections 23, 27 and 29 seed spaced sends and reuse worlds; 193 -> 182, one counted run.
+182 *
 2 core/scripts/merge-adversarial-shards.sh
 0 core/scripts/validate-adversarial-convergence.sh
 # BL-1268 item 15: the wiring section's --dispatch-ts copy sits under core/scripts/, so its one start counts here; 5 -> 6.
@@ -18,5 +19,6 @@
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
 # BL-878 (c): fb_probe pairs its two wfd_start_of calls with fx_inproc; 334 -> 336, one counted run.
 # BL-1268 item 15: the wbl_ip run paired with that start logs its two passes (source, wfd_beat_main); 337 -> 339.
-339 inproc:core/scripts/wait-for-deliverable.sh
+# BL-1358: the same change; 339 -> 337, one counted run.
+337 inproc:core/scripts/wait-for-deliverable.sh
 35 inproc:core/scripts/merge-adversarial-shards.sh

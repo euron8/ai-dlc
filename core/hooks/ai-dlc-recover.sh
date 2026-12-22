@@ -716,15 +716,15 @@ snapshot's \`In-Flight Teammates\` section:
 - **Deliverable exists but PREDATES \`dispatched-at\`** -> it is a previous sprint's
   file at a reused path, not your teammate's answer. Existence alone is not
   delivery. Treat it as absent and re-arm, exactly as below.
-- **Deliverable absent** -> not yet delivered, which is not dead. The wait-beat
+- **Deliverable absent** -> not yet delivered, not dead. The wait-beat
   did NOT survive this compaction, so resume Rule 29's join by ARMING A FRESH
   beat (\`wait-for-deliverable.sh\`, \`run_in_background: true\`) over the
-  undelivered paths BEFORE you end your turn. The teammate may have delivered
-  while you were compacting, so pass the row's dispatch time:
+  undelivered paths BEFORE you end your turn. Pass the row's dispatch time:
   \`--since <dispatched-at>\`. Ending your turn with no live beat armed is the
   one dead-pipeline case (Rule 29). Re-dispatch ONLY on Rule 20 non-delivery,
   after \`max_wait_beats\` is exhausted; on a \`LIVE DISPATCH\` or
-  \`STOPPED DISPATCH\` beat, read its transcript first.
+  \`STOPPED DISPATCH\` beat, read its transcript first; on \`TEAMMATE STALLED\`
+  for that teammate, tell the operator first and do not re-dispatch it.
 
 Re-dispatching a live or already-delivered teammate is a lead-conduct retro
 finding. A snapshot with no \`In-Flight Teammates\` section predates it: treat

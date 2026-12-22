@@ -8,7 +8,8 @@
 # copy of the validator, run from the copy's tree in its cheap mode `--r13-drive <corpus|score>` (the
 # validator's header beside DEFAULT_MAX_R13), and every worker that start launches (--score-one, --closed-one,
 # --r13-one) is covered by the ONE self-nested row of cells.decl. The in-process passes that remain (fx_inproc) are
-# r13_untraced and m1_driver_absent called as functions, and vbr_sec_setup alone for the --base states; none of them reaches score_ledger, score_closed or r13_removals, so none starts a worker. ONE end-to-end
+# r13_untraced and m1_driver_absent called as functions, vbr_sec_setup alone for the --base states, and
+# vbr_sec_args alone for the flag with no value; none of them reaches score_ledger, score_closed or r13_removals, so none starts a worker. ONE end-to-end
 # CLI run (cell cli-wire) proves the corpus wiring and the --traced-removal flag.
 # THE WORLDS ARE BUILT ONCE: the one-receipt worlds g/u/o/x/e as templates copied per drive (a drive that commits or writes a record gets its own
 # copy and its own record store, so no drive replays a green another drive wrote).
@@ -208,6 +209,22 @@ base_setup() {
     fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_setup; echo "SETUP-OK" ) > "$2" 2>&1
   echo "$?" > "$2.rc"
 }
+# args_only <copy> <out> <args...> -- vbr_sec_env and vbr_sec_args alone, then the sentinel with the parsed BASE_REF. A
+# parser that never returns is ended by its own CPU-time limit, which does not move with the box's load; the limit is
+# never the verdict: the cells read the exit code, the usage text and the sentinel.
+args_only() {
+  local c="$1" o="$2"; shift 2
+  ( cd "$(dirname "$(dirname "$c")")" && ulimit -t 5 || exit 3
+    fx_inproc scripts/validate-backlog-receipts.sh
+    # shellcheck source=/dev/null
+    . scripts/validate-backlog-receipts.sh || exit 3
+    # Each in-process call is paired with its own fx_inproc (P2): vbr_sec_env by the line before the source above.
+    vbr_sec_env; fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_args "$@"
+    printf 'ARGS-OK BASE_REF=%s\n' "$BASE_REF" ) > "$o" 2>&1
+  echo "$?" > "$o.rc"
+}
+cell_args_novalue() { [ "$(rcof "$1")" = 2 ] && has "$1" "usage: validate-backlog-receipts.sh" && ! has "$1" "ARGS-OK"; }
+cell_args_value() { [ "$(rcof "$1")" = 0 ] && [ "$(cat "$1")" = "ARGS-OK BASE_REF=X" ]; }
 # m1_chain_fn <copy> <out> -- m1_driver_absent over the chain `bash w/a.sh && bash w/gone.sh`, where a PRESENT w/a.sh
 # exits 1 after printing w/gone.sh's own "No such file" line. Three states, one property apart:
 #   (i)   exit 1, no option before w/gone.sh: w/gone.sh never ran, so the guard admits nothing (empty);
@@ -403,6 +420,15 @@ cli base3-3 "$D" "$C/base3.3" "$(store)" - --r13-drive score --base "$XB" "$WX/d
 if cell_m1_base3 "$C/base3.1" "$C/base3.2" "$C/base3.3"; then ok "m1-base3 -- a resolving --base passes, an unresolvable one refuses with M1-BASE-UNRESOLVED (exit 2), and a removed driver reads DRIVER-REMOVED"
 else bad "m1-base3 -- rc $(rcof "$C/base3.1")/$(rcof "$C/base3.2")/$(rcof "$C/base3.3"): $(grep -hE 'M1-BASE|SETUP-OK|base-exit' "$C/base3.1" "$C/base3.2" "$C/base3.3" | tr '\n' ' ')"; fi
 
+# args-novalue / args-value: a value-taking flag as the last argument refuses with the usage; the same flag with a value
+# parses.
+args_only "$D" "$C/args.1" "$WX/docs/backlog.md" --base
+if cell_args_novalue "$C/args.1"; then ok "args-novalue -- --base with no value refused with the usage (exit 2)"
+else bad "args-novalue -- rc $(rcof "$C/args.1"): $(head -c 300 "$C/args.1" | tr '\n' ' ')"; fi
+args_only "$D" "$C/args.2" "$WX/docs/backlog.md" --base X
+if cell_args_value "$C/args.2"; then ok "args-value -- --base X parsed as BASE_REF=X"
+else bad "args-value -- rc $(rcof "$C/args.2"): $(head -c 300 "$C/args.2" | tr '\n' ' ')"; fi
+
 # cli-wire: the one end-to-end run -- the CLI's own path, vbr_sec_corpus's R13 call lines, the --traced-removal flag.
 WC="$(world g)"; wcheck "$WC"
 mkdir -p "$WC/scripts" "$WC/core/skills/ai-dlc-update/reconcile" "$WC/core/skills/ai-dlc/steps" \
@@ -434,4 +460,4 @@ if cmp -s "$TMP/cells.used.s" "$TMP/cells.decl.s"; then
   ok "cells -- the $(grep -c . "$TMP/cells.used.s") tagged starts are exactly the cli cells of cells.decl, each once"
 else bad "cells -- tagged and declared differ: $(diff "$TMP/cells.decl.s" "$TMP/cells.used.s" | grep '^[<>]' | tr '\n' ' ')"; fi
 
-report_end "$NAME" 28
+report_end "$NAME" 30

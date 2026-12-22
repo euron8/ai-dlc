@@ -21,6 +21,7 @@
 # variable-built reads, each removed alone), plus the seeded receipt runs those removals make. Measured by one counted
 # run (scripts/seed-verdict-store.sh, the judge's own J3 output) at AI_DLC_FIXTURE_JOBS=12.
 # 264-C: DEFAULT_MAX_R13 3 -> 0 (c-committed follows it): 116 -> 110 *, 77 -> 74 validator.
+# BL-1362: 12 -> 16 inproc. args_only makes 2 passes (vbr_sec_env, vbr_sec_args) x 2 states = 4, and starts nothing.
 110 *
 74 scripts/validate-backlog-receipts.sh
-12 inproc:scripts/validate-backlog-receipts.sh
+16 inproc:scripts/validate-backlog-receipts.sh

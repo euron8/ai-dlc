@@ -1,0 +1,3 @@
+# The one part of gate_run.py read here: look.sh takes the worklist's path from WORKLIST_REL in this span, and run.sh
+# executes the span to plant the worklist where the writer puts it.
+core/scripts/gate_run.py WORKLIST_PATH

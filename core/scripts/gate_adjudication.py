@@ -1729,7 +1729,6 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
     cand = [c for c in E if c not in reasons]
     carried = {}
     plevel = ""
-    pv = os.path.join(gd, prior + ".verdict.json")
     ptsv = os.path.join(gd, prior + ".subjects.tsv")
     pmerge = os.path.join(gd, prior + ".merge-subjects.tsv")
     if cand:
@@ -1766,13 +1765,13 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
         cand = []
     pt, pm = (read_tsv(ptsv), read_tsv(pmerge)) if cand else ({}, {})
     ledger = _rows(os.path.join(state, "planning-artifacts", ".artifact-writes.jsonl"))
-    v = json.load(open(pv, "r", encoding="utf-8"))
-    win_lo, win_hi = _nonce_iso(prior), str(v.get("generated_at"))
+    win_lo = _nonce_iso(prior)
     for c in cand:
         row, series, catalog, why = origin_row(gd, state, gt, prior, c)
         if why:
             reasons[c] = why
             continue
+        win_hi = str(_origin_load(gd, state, gt, prior)["ov"].get("generated_at"))
         rows, comb = check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail)
         if comb == "EMPTY":
             reasons[c] = "CARRY-EMPTY-SUBJECT"
@@ -1790,7 +1789,7 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
         text = "".join(f"{c}\t{o}\t{s}\n" for c, (o, s) in sorted(carried.items(), key=lambda kv: (len(kv[0]), kv[0])))
         write_once(out, text, state, ACT_CARRY, fail, "CARRY-EXISTS")
     for c in E:
-        print(f"CARRY {c} {carried[c][0]}" if c in carried else f"ADJUDICATE {c} {reasons.get(c, 'CARRY-UNKNOWN')}")
+        print(f"CARRY {c} {carried[c][0]}" if c in carried else f"ADJUDICATE {c} {reasons[c]}")
     print(f"UNCARRIED-COUNT {len(E) - len(carried)}")
     sys.exit(0)
 

@@ -16,7 +16,7 @@
 #      the gate judges them; named `d:fork-budget`. On a clean tree it runs through scripts/seed-verdict-store.sh,
 #      so its pass is recorded in the counted store the push reads and the push does not run it again.
 #   e. the hook-driving fixtures, when the diff touches a pre-push hook or a script one names.
-#   f. the fixtures the push would run that reach a changed script or fixture path.
+#   f. the fixtures the push would run that reach a changed path.
 #
 # THE SPELLING ARM'S SELF-PROBE RUNS FIRST, in both directions (the seeded offenders flagged r1-r4,
 # the six correct spellings not flagged). A grammar that cannot flag its seed has not scanned the diff.
@@ -610,31 +610,31 @@ else
   seed_set "$W/e" "$E_JOBS" "$e_k" e:hook-fixtures "" "$e_reused"
 fi
 
-# --- (f) every fixture the push would run that reaches a changed script or fixture path (BL-1122, BL-1129) ----------------------
+# --- (f) every fixture the push would run that reaches a changed path (BL-1122, BL-1129) ----------------------
 # A change to a script's child starts moves the `<n> *` J3 row of EVERY fixture that runs the script, whether its
-# invocations.decl rows the child or not, and whether it names the script or sweeps its whole directory. So when the
-# diff from the merge-base with <base> to the work tree touches a path under core/scripts, scripts, core/hooks, core/skills (nested included: a git pathspec `*` matches `/`), core/session-driver (added,
-# modified or deleted), every fixture of predict-push-set's RUN set that reaches one runs here, through this tree's
-# seed-verdict-store.sh at AI_DLC_FIXTURE_JOBS, and any red is a finding. The changed list under those five roots holds
-# every extension and is split inside F_AWK: every path in it feeds DECLFILE (a `.py` an F row names), and only its `*.sh`
-# paths feed DIR and NAME. The read-set map .ai-dlc-fixture-readsets.tsv contributes no route (none of its rows holds
-# gate_run.py). Every pass lands in the counted store, so the
-# push reuses it. The member set (a `<fx>@consumer` unit by its fixture's routes) is the RUN fixtures with any route:
+# invocations.decl rows the child or not, and whether it names the script or sweeps its whole directory. So every fixture
+# of predict-push-set's RUN set that reaches a path of the diff from the merge-base with <base> to the work tree (added,
+# modified or deleted, anywhere in the tree) runs here, through this tree's seed-verdict-store.sh at
+# AI_DLC_FIXTURE_JOBS, and any red is a finding. F_AWK reads the one `status<TAB>path` listing and alone decides which
+# route a path feeds. The read-set map .ai-dlc-fixture-readsets.tsv contributes no route (none of its rows holds
+# gate_run.py). Every pass lands in the counted store, so the push reuses it. The member set (a `<fx>@consumer` unit by its fixture's routes) is the RUN fixtures with any route:
 #   DIR       a D row of the composer's own parse (predict-push-set's out/.dparse, readset_decl_parse) is a directory
-#             holding a changed path;
+#             holding a changed path. A core/fixtures/<fx>/inputs.decl or invocations.decl feeds it only when added or
+#             deleted: the push keys neither file's content through a directory, only its presence;
 #   DECLFILE  an F row of that parse is a changed path;
-#   OWN       a changed path under core/fixtures/<base>/ (a D row never names a fixture's own directory); every changed
-#             core/fixtures path also feeds DECLFILE (a shard's F row for its parent's run.sh), changed cells.decl paths
-#             DIR (another fixture's inputs.decl is not keyed through a directory), never NAME;
-#   NAME      a shell file under core/fixtures/<fx>/ names a changed script's basename, bounded as section e bounds a
-#             name (a `/` before it is a directory prefix).
+#   OWN       a changed path under core/fixtures/<base>/;
+#   NAME      a shell file under core/fixtures/<fx>/ names the basename of a changed *.sh under core/scripts, scripts,
+#             core/hooks, core/skills or core/session-driver (nested included), bounded as section e bounds a name (a `/`
+#             before it is a directory prefix).
 # Units section e already ran are not run again. Its self-probe runs first, both directions. With no prediction, or a
 # non-empty RUN set and no parse, the section cannot know what the push measures: a refusal.
-printf '== f. fixtures that reach a changed script or fixture path (when the diff touches any path under core/scripts, scripts, core/hooks, core/skills, core/session-driver, or core/fixtures)\n'
-F_AWK='FILENAME == ARGV[1] { K[++nk] = $0; if ($0 ~ /\.sh$/) { C[++nc] = $0; B[nc] = $0; sub(/.*\//, "", B[nc]); L[++nl] = $0 }; next }
-FILENAME == ARGV[2] { X[++nx] = $0; K[++nk] = $0; if ($0 ~ /\/cells\.decl$/) L[++nl] = $0; next }
-FILENAME == ARGV[3] { u = $0; b = u; sub(/@consumer$/, "", b); if (!(u in U)) { U[u] = 1; O[++no] = u; OB[no] = b; R[b] = 1 }; next }
-FILENAME == ARGV[4] { n = split($0, f, "\t"); if (n < 3 || !(f[1] in R)) next
+printf '== f. fixtures that reach a changed path (when the diff is not empty)\n'
+F_AWK='FILENAME == ARGV[1] { st = substr($0, 1, 1); p = substr($0, index($0, "\t") + 1); K[++nk] = p
+  if (st == "A" || st == "D" || p !~ /^core\/fixtures\/[^\/]+\/(inputs|invocations)\.decl$/) L[++nl] = p
+  if (p ~ /^(core\/(scripts|hooks|skills|session-driver)|scripts)\/.*\.sh$/) { B[++nc] = p; sub(/.*\//, "", B[nc]) }
+  next }
+FILENAME == ARGV[2] { u = $0; b = u; sub(/@consumer$/, "", b); if (!(u in U)) { U[u] = 1; O[++no] = u; OB[no] = b; R[b] = 1 }; next }
+FILENAME == ARGV[3] { n = split($0, f, "\t"); if (n < 3 || !(f[1] in R)) next
   for (i = 1; i <= nl; i++) if (f[2] == "D" && index(L[i], f[3] "/") == 1 && !((f[1], "D", f[3]) in G)) { G[f[1], "D", f[3]] = 1; why[f[1]] = why[f[1]] " DIR:" f[3] }
   for (i = 1; i <= nk; i++) if (f[2] == "F" && K[i] == f[3] && !((f[1], "F", f[3]) in G)) { G[f[1], "F", f[3]] = 1; why[f[1]] = why[f[1]] " DECLFILE:" f[3] }
   next }
@@ -649,60 +649,72 @@ function named(t, p,   s, k, b, a) {
   }
   return 0
 }
-END { for (i = 1; i <= nx; i++) { split(X[i], q, "/")
-    # OWN: a changed path under core/fixtures/<base>/ selects that RUN unit (narrow to inputs.decl and cells.decl by testing q[4]).
-    if (q[1] == "core" && q[2] == "fixtures" && q[4] != "" && (q[3] in R) && !((q[3], "O", X[i]) in G)) { G[q[3], "O", X[i]] = 1; why[q[3]] = why[q[3]] " OWN:" X[i] } }
+END { for (i = 1; i <= nk; i++) { split(K[i], q, "/")
+    # OWN: a changed path under core/fixtures/<base>/ selects that RUN unit.
+    if (q[1] == "core" && q[2] == "fixtures" && q[4] != "" && (q[3] in R) && !((q[3], "O", K[i]) in G)) { G[q[3], "O", K[i]] = 1; why[q[3]] = why[q[3]] " OWN:" K[i] } }
   for (k = 1; k <= no; k++) {
   ud = ((getline l < ("core/fixtures/" OB[k] "/.undeclarable")) >= 0); close("core/fixtures/" OB[k] "/.undeclarable")
   if (OB[k] in why) print O[k] "\t" substr(why[OB[k]], 2) (ud ? " UNDECLARABLE" : "")
   else if (ud) print O[k] "\tUNDECLARABLE" } }'
-mkdir -p "$W/f/keep" "$W/f/probe/core/fixtures/fname" "$W/f/probe/core/fixtures/fnear" "$W/f/probe/core/fixtures/fout" "$W/f/probe/core/fixtures/fund" "$W/f/probe/core/fixtures/fmdn" || exit 2
+mkdir -p "$W/f/keep" "$W/f/probe/core/fixtures/fname" "$W/f/probe/core/fixtures/fnear" "$W/f/probe/core/fixtures/fout" "$W/f/probe/core/fixtures/fund" "$W/f/probe/core/fixtures/fmdn" "$W/f/probe/core/fixtures/fdecl" "$W/f/probe/core/fixtures/fnrun" || exit 2
 # fund is undeclarable and names no changed path: selected by UNDECLARABLE alone. fout carries .undeclarable too but is not in the RUN set.
 # The probe: fnear sorts LAST in the RUN set and carries every near-miss (a longer directory, a longer file name, a
 # longer basename on both sides); fout reaches x.sh by all three routes but is not in the RUN set.
-# The extension split: fpy holds an F row for the changed core/scripts/y.py (selected by DECLFILE); fmdd holds a D row
-# over core/skills/doc, which holds the changed z.md, and fmdn's run.sh names z.md (neither selected: a non-.sh path
-# feeds DECLFILE alone).
-printf '%s\n' core/scripts/x.sh core/scripts/y.py core/skills/doc/z.md > "$W/f/probe.changed"
-printf '%s\n' fdir ffile fname fname@consumer fund fpy fmdd fmdn fnear > "$W/f/probe.run0"; : > "$W/f/probe.nochanged"
-printf 'fdir\tN\nfdir\tD\tcore/scripts\t1\tcore/scripts\nffile\tF\tcore/scripts/x.sh\t0\tcore/scripts/x.sh\nfnear\tD\tcore/scriptsx\t1\tcore/scriptsx\nfnear\tF\tcore/scripts/x.shx\t1\tcore/scripts/x.shx\nfout\tD\tcore/scripts\t1\tcore/scripts\nfout\tF\tcore/scripts/x.sh\t1\tcore/scripts/x.sh\nfhold\tF\tcore/fixtures/fdecl/inputs.decl\t1\tx\nfnh\tF\tcore/fixtures/fdecl/inputs.decls\t1\tx\nfdh\tD\tcore/fixtures/fcell\t1\tx\nfdn\tD\tcore/fixtures/fcellx\t1\tx\nfdi\tD\tcore/fixtures/fdecl\t1\tx\nfshard\tF\tcore/fixtures/fpar/run.sh\t1\tx\nfpy\tF\tcore/scripts/y.py\t1\tcore/scripts/y.py\nfmdd\tD\tcore/skills/doc\t1\tcore/skills/doc\n' > "$W/f/probe.dparse"
+# A changed non-.sh script path: fpy holds an F row for core/scripts/y.py (selected by DECLFILE), fmdd a D row over
+# core/skills/doc, whose only change is z.md (selected by DIR), and fmdn's run.sh names z.md (not selected).
+printf 'M\t%s\n' core/scripts/x.sh core/scripts/y.py core/skills/doc/z.md > "$W/f/probe.changed"
+printf '%s\n' fdir ffile fname fname@consumer fund fpy fmdd fmdn fnear > "$W/f/probe.run0"
+printf 'fdir\tN\nfdir\tD\tcore/scripts\t1\tcore/scripts\nffile\tF\tcore/scripts/x.sh\t0\tcore/scripts/x.sh\nfnear\tD\tcore/scriptsx\t1\tcore/scriptsx\nfnear\tF\tcore/scripts/x.shx\t1\tcore/scripts/x.shx\nfout\tD\tcore/scripts\t1\tcore/scripts\nfout\tF\tcore/scripts/x.sh\t1\tcore/scripts/x.sh\nfhold\tF\tcore/fixtures/fdecl/inputs.decl\t1\tx\nfnh\tF\tcore/fixtures/fdecl/inputs.decls\t1\tx\nfshard\tF\tcore/fixtures/fpar/run.sh\t1\tx\nfpy\tF\tcore/scripts/y.py\t1\tcore/scripts/y.py\nfmdd\tD\tcore/skills/doc\t1\tcore/skills/doc\n' > "$W/f/probe.dparse"
+printf '%s\tD\t%s\t1\tx\n' fdh core/fixtures/fcell fdn core/fixtures/fcellx fdi core/fixtures/fdecl fdv core/fixtures/finv \
+  fdr core/fixtures/frun fds core/fixtures/fseed fdt core/fixtures/ftool fda core/fixtures/fadd fdd core/fixtures/fdel \
+  fdq core/fixtures/fnest fdm core/team-roles ftpl templates >> "$W/f/probe.dparse"
+printf 'fver\tF\tVERSION\t1\tx\n' >> "$W/f/probe.dparse"
 printf '%s\n' 'bash "$ROOT/core/scripts/x.sh" --check' > "$W/f/probe/core/fixtures/fname/run.sh"
 printf '%s\n' 'bash core/scripts/wx.sh' 'cat core/scripts/x.shy' > "$W/f/probe/core/fixtures/fnear/run.sh"
 printf '%s\n' 'bash core/scripts/x.sh' > "$W/f/probe/core/fixtures/fout/run.sh"
 printf '%s\n' 'true' > "$W/f/probe/core/fixtures/fund/run.sh"
 printf '%s\n' 'cat core/skills/doc/z.md' > "$W/f/probe/core/fixtures/fmdn/run.sh"
 : > "$W/f/probe/core/fixtures/fund/.undeclarable"; : > "$W/f/probe/core/fixtures/fout/.undeclarable"
-f_probe="$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.changed" "$W/f/probe.nochanged" "$W/f/probe.run0" "$W/f/probe.dparse" core/fixtures/fname/run.sh core/fixtures/fnear/run.sh core/fixtures/fout/run.sh core/fixtures/fund/run.sh core/fixtures/fmdn/run.sh | cut -f1 | tr '\n' ' ')"
-# The DECLFILE feed: fhold holds an F row for fdecl/inputs.decl, fshard one for its parent fpar/run.sh (both selected), fnh a near-miss F.
-# The DIR feed: fdh holds a D row over fcell, whose cells.decl changed (selected); fdn is a near-miss D, and fdi a D over fdecl, whose
-# changed inputs.decl must not feed DIR (not selected).
-# The OWN probe (.sh list empty): fdecl, fcell, fcell@consumer, finv, frun are RUN units; fdeclx and fnone are not. Own inputs.decl,
-# cells.decl, invocations.decl and run.sh select their unit; a neighbour fdeclx and an outside-RUN fnone select nothing, and
-# fdecl/run.sh naming inputs.decl is no NAME hit.
-mkdir -p "$W/f/probe/core/fixtures/fdecl" || exit 2
+f_probe="$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.changed" "$W/f/probe.run0" "$W/f/probe.dparse" core/fixtures/fname/run.sh core/fixtures/fnear/run.sh core/fixtures/fout/run.sh core/fixtures/fund/run.sh core/fixtures/fmdn/run.sh | cut -f1 | tr '\n' ' ')"
+# The DECLFILE feed: fhold holds an F row for fdecl/inputs.decl, fshard one for its parent fpar/run.sh, fver one for
+# VERSION, a path with no directory (all selected), fnh a near-miss F.
+# The DIR feed, one D row per unit, each over a directory holding one change. Selected: fdh (cells.decl), fdr (run.sh), fds
+# (seed.txt), fdt (tools.decl), fda (an added inputs.decl), fdd (a deleted invocations.decl), fdq (an inputs.decl one level
+# deeper), fdm (a file under core/team-roles), ftpl (a deleted file outside core/). Not selected: fdi (a modified inputs.decl), fdv (a modified
+# invocations.decl), fdn (a near-miss directory).
+# The OWN probe: fdecl, fcell, fcell@consumer, finv, frun are RUN units; fdeclx and fnone are not. Own inputs.decl,
+# cells.decl, invocations.decl and run.sh select their unit; a neighbour fdeclx and an outside-RUN fnone select nothing.
+# fown (its seed.txt deleted) and fnew (its seed.txt added) are selected by OWN alone.
+# No fixture path feeds NAME: fnrun's run.sh names the changed frun/run.sh, fdecl's names inputs.decl (neither a hit).
+# The NAME roots beside core/scripts: fnsc names a changed script under scripts, fnhk core/hooks, fnsk core/skills, fnsd
+# core/session-driver, each by basename alone (selected by NAME).
 printf '%s\n' 'cat core/fixtures/fdeclx/inputs.decl inputs.decl' > "$W/f/probe/core/fixtures/fdecl/run.sh"
-printf '%s\n' fdir ffile fname fname@consumer fund fnear fdecl fcell fcell@consumer finv frun fhold fnh fdh fdn fdi fshard > "$W/f/probe.run"
-printf '%s\n' core/fixtures/fdecl/inputs.decl core/fixtures/fcell/cells.decl core/fixtures/finv/invocations.decl core/fixtures/frun/run.sh core/fixtures/fpar/run.sh > "$W/f/probe.decl1"
-printf '%s\n' core/fixtures/fdeclx/inputs.decl core/fixtures/fnone/inputs.decl > "$W/f/probe.decl2"
-f_probe="$f_probe|$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.nochanged" "$W/f/probe.decl1" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh | cut -f1 | tr '\n' ' ')"
-f_probe="$f_probe|$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.nochanged" "$W/f/probe.decl2" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh | cut -f1 | tr '\n' ' ')"
-f_want="fdir ffile fname fname@consumer fund fpy |fund fdecl fcell fcell@consumer finv frun fhold fdh fshard |fund "
+printf '%s\n' 'bash core/fixtures/frun/run.sh' > "$W/f/probe/core/fixtures/fnrun/run.sh"
+for f_d in fnsc:v fnhk:h fnsk:k fnsd:d; do
+  mkdir -p "$W/f/probe/core/fixtures/${f_d%:*}" && printf 'bash %s.sh\n' "${f_d#*:}" > "$W/f/probe/core/fixtures/${f_d%:*}/run.sh" || exit 2
+done
+printf '%s\n' fdir ffile fname fname@consumer fund fnear fdecl fcell fcell@consumer finv frun fhold fnh fdh fdn fdi fshard fdv fdr fds fdt fda fdd fdq fdm fnrun ftpl fver fown fnew fnsc fnhk fnsk fnsd > "$W/f/probe.run"
+printf '%s\t%s\n' M core/fixtures/fdecl/inputs.decl M core/fixtures/fcell/cells.decl M core/fixtures/finv/invocations.decl \
+  M core/fixtures/frun/run.sh M core/fixtures/fpar/run.sh M core/fixtures/fseed/seed.txt M core/fixtures/ftool/tools.decl \
+  A core/fixtures/fadd/inputs.decl D core/fixtures/fdel/invocations.decl M core/fixtures/fnest/sub/inputs.decl \
+  M core/team-roles/dev.md D templates/t.md M VERSION D core/fixtures/fown/seed.txt A core/fixtures/fnew/seed.txt \
+  M scripts/v.sh M core/hooks/h.sh M core/skills/k/k.sh M core/session-driver/d.sh > "$W/f/probe.decl1"
+printf 'M\t%s\n' core/fixtures/fdeclx/inputs.decl core/fixtures/fnone/inputs.decl > "$W/f/probe.decl2"
+for f_d in decl1 decl2; do
+  f_probe="$f_probe|$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.$f_d" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh core/fixtures/fnrun/run.sh core/fixtures/fnsc/run.sh core/fixtures/fnhk/run.sh core/fixtures/fnsk/run.sh core/fixtures/fnsd/run.sh | cut -f1 | tr '\n' ' ')"
+done
+f_want="fdir ffile fname fname@consumer fund fpy fmdd |fund fdecl fcell fcell@consumer finv frun fhold fdh fshard fdr fds fdt fda fdd fdq fdm ftpl fver fown fnew fnsc fnhk fnsk fnsd |fund "
 if [ "$f_probe" != "$f_want" ]; then
   printf '   cannot run: the route matcher read "%s" on its seeded probe, expected "%s" -- it cannot be trusted on the RUN set\n' "$f_probe" "$f_want" >&2
   exit 2
 fi
-git diff --name-only --no-renames "$E_MB" -- 'core/scripts/*' 'scripts/*' 'core/hooks/*' 'core/skills/*' 'core/session-driver/*' > "$W/f/changed" 2> "$W/f/err" \
-  || { printf 'pregate-self-check: git diff against %s failed: %s\n' "$E_MB" "$(head -1 "$W/f/err")" >&2; exit 2; }
-git diff --name-only --no-renames "$E_MB" -- 'core/fixtures/*' > "$W/f/decl" 2> "$W/f/err" \
+git diff --name-status --no-renames "$E_MB" -- > "$W/f/changed" 2> "$W/f/err" \
   || { printf 'pregate-self-check: git diff against %s failed: %s\n' "$E_MB" "$(head -1 "$W/f/err")" >&2; exit 2; }
 f_nc="$(awk 'END { print NR }' "$W/f/changed")"
-f_ns="$(awk '/[.]sh$/ { n++ } END { print n + 0 }' "$W/f/changed")"
-f_nd="$(awk 'END { print NR }' "$W/f/decl")"
-if [ "$f_nc" -eq 0 ] && [ "$f_nd" -eq 0 ]; then
-  printf '   SKIPPED: the diff from %s touches no path under core/scripts, scripts, core/hooks, core/skills or core/session-driver (so no *.sh and no file a fixture declares there) and no fixture path under core/fixtures, so no changed script or fixture path is reached\n' "$(git rev-parse --short "$E_MB")"
+if [ "$f_nc" -eq 0 ]; then
+  printf '   SKIPPED: the diff from %s to the work tree is empty, so no changed path is reached\n' "$(git rev-parse --short "$E_MB")"
 else
-  printf '   %s changed path(s) under the five roots, %s of them *.sh (DIR, NAME, DECLFILE; the rest DECLFILE only): %s\n' "$f_nc" "$f_ns" "$(tr '\n' ' ' < "$W/f/changed")"
-  printf '   %s changed fixture path(s)\n' "$f_nd"
+  printf '   %s changed path(s): %s\n' "$f_nc" "$(tr '\t\n' '  ' < "$W/f/changed")"
   pred_once
   [ "$P_OK" = 1 ] || { printf '   cannot run: no prediction of the RUN set (%s), so the fixtures a push measures are unknown\n' \
     "$( [ -f "$E_PRED" ] && { head -1 "$W/e/pred.err" 2>/dev/null; true; } || echo "no $E_PRED")" >&2; exit 2; }
@@ -715,7 +727,7 @@ else
   sed 's/@consumer$//' "$W/e/predrun" | sort -u | sed 's|.*|core/fixtures/&/*.sh|' > "$W/f/globs"
   set -f
   if [ -s "$W/f/globs" ]; then git ls-files -- $(cat "$W/f/globs") > "$W/f/sh" || { set +f; exit 2; }; else : > "$W/f/sh"; fi
-  awk "$F_AWK" "$W/f/changed" "$W/f/decl" "$W/e/predrun" "$W/f/dparse" $(cat "$W/f/sh") > "$W/f/sel" || { set +f; exit 2; }
+  awk "$F_AWK" "$W/f/changed" "$W/e/predrun" "$W/f/dparse" $(cat "$W/f/sh") > "$W/f/sel" || { set +f; exit 2; }
   set +f
   f_sel="$(awk 'END { print NR }' "$W/f/sel")"
   : > "$W/f/done"; [ -f "$W/e/torun" ] && cp "$W/e/torun" "$W/f/done"
@@ -725,12 +737,12 @@ else
   F_JOBS="${AI_DLC_FIXTURE_JOBS:-12}"
   # The drop runs before the count line, so "to run" excludes undeclared units; its lines print after the selection.
   drop_undeclared "$W/f" > "$W/f/undeclared"
-  printf '   predict-push-set.sh: %s of %s RUN unit(s) reach a changed script or fixture path (DIR %s, DECLFILE %s, NAME %s, OWN %s); %s already run in section e; %s to run, %s-way\n' \
+  printf '   predict-push-set.sh: %s of %s RUN unit(s) reach a changed path (DIR %s, DECLFILE %s, NAME %s, OWN %s); %s already run in section e; %s to run, %s-way\n' \
     "$f_sel" "$f_run" "$(grep -c 'DIR:' "$W/f/sel")" "$(grep -c 'DECLFILE:' "$W/f/sel")" "$(grep -c 'NAME:' "$W/f/sel")" "$(grep -c 'OWN:' "$W/f/sel")" \
     "$((f_sel - f_k))" "$((f_k - u_drop))" "$F_JOBS"
   awk -F'\t' '{ printf "     %s  %s\n", $1, $2 }' "$W/f/sel"
   while IFS= read -r u_line; do printf '%s\n' "$u_line"; done < "$W/f/undeclared"
-  f_why="no RUN unit that reaches a changed script is left to run"
+  f_why="no RUN unit that reaches a changed path is left to run"
   [ "$u_drop" -eq 0 ] || f_why="every selected unit is undeclared and runs plain in the push"
   seed_set "$W/f" "$F_JOBS" "$((f_k - u_drop))" f:reached-fixtures "$f_why"
   # An `.undeclarable` fixture has no inputs.decl, so the drop above leaves it out of the seed: it runs plain here, as

@@ -18,11 +18,8 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 #                     CODE gates (want_cells), so a dead or partly dead want() gate fails here, not silently.
 #   INPROC            every subject call above was answered in process (UT_FALLBACK_LOG empty, and present).
 #
-# THE MUTATION BATTERY IS NOT HERE. Its mutants edit copies of core's own validator and of the receipts, so it is
-# distribution-only and lives in story-evidence-receipts-mutants (a `.dist-only` fixture), which SOURCES this file:
-# everything above the BASH_SOURCE guard below (the control tree, the receipt paths, the run functions and the C3
-# extractor) is defined, and the guard returns to it before this file makes its own control calls. That fixture
-# makes its OWN four control calls, so each mutant's baseline flag is set in the file that scores it.
+# SOURCED, this file defines everything above its BASH_SOURCE guard (the control tree, the receipt paths, the run
+# functions and the C3 extractor) and returns there, before the control calls.
 #
 # Exit: 0 every arm passed, 1 an arm failed, 2 the fixture could not run.
 set -u
@@ -56,16 +53,33 @@ done
 # The control tree: the whole scripts directory and the schema, laid out as the shipped one is.
 HECTL="$(mk_tree control)" && [ -f "$(dirname "$HECTL")/record-only-diff.sh" ] \
   || { echo "story-evidence-receipts: FIXTURE BROKEN -- the control tree (scripts dir + schema) could not be built" >&2; exit 2; }
+# PRE-WRAP CONSUMER GATE: a consumer can receive this file one pull before the three subjects. he-inproc.sh starts a copy
+# from before the in-process wrap as a program instead of asking it in process, and the INPROC arm then fails. Neither half
+# of the wrap is a SKIP (FIXTURE BROKEN in the distribution); exactly one half, or a file grep cannot read, is FIXTURE BROKEN.
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+_wpre=""
+ser_gate() { # ser_gate <installed subject> <entry function>
+  grep -qxF "$2() {" "$1"; _wg1=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; _wg2=$?
+  case "$_wg1$_wg2" in
+    00) : ;;
+    11) _wpre="$_wpre ${1##*/}" ;;
+    01|10) echo "story-evidence-receipts: FIXTURE BROKEN -- $1 carries one half of the in-process wrap ($2 line: grep exit $_wg1, column-0 source guard: grep exit $_wg2)" >&2; exit 2 ;;
+    *) echo "story-evidence-receipts: FIXTURE BROKEN -- cannot read $1 (grep exit $_wg1/$_wg2)" >&2; exit 2 ;;
+  esac
+}
+ser_gate "$HE" he_main
+ser_gate "$(dirname "$HE")/record-only-diff.sh" ro_main
+ser_gate "$SSH" ss_main
+[ -z "$_wpre" ] || { echo "SKIP: story-evidence-receipts: predates the in-process wrap:$_wpre"; fx_skip_exit "$DIR"; }
 
-# --- BL-979 RAN SET (C3) AND RAN-TIED KILL CREDIT (C2) ---------------------------------------------
+# --- BL-979 RAN SET (C3) ---------------------------------------------------------------------------
 # A receipt's want() gate decides which cells a call runs; a dead want() ran NONE of them on the full call
 # and every receipt still exited 0. So each gated block prints `RAN <cell>`, and the full control call's
 # RAN set must EQUAL the set the receipt's own CODE gates (want_cells: comment lines stripped, then every
 # `want <cell>` behind a line start or an `if `, `! `, `|| `, `&& `, `then `, `; ` or `{ ` prefix, and every
 # call site `<helper> <cell>` behind the same prefixes, where a helper is any function whose body calls
-# `want "$1"`; the helper names are derived from the receipt, never listed). A mutant's kill on a gated cell
-# is credited only when that cell's RAN line is in the full control call's output (kill_credit, defined in
-# story-evidence-receipts-mutants beside the mutants it credits); an ungated cell (no `want` site) keeps its B_x.
+# `want "$1"`; the helper names are derived from the receipt, never listed).
 want_cells() { # <receipt> -> its want-gated cell names, one per line, sorted and unique
   LC_ALL=C awk '
     /^[[:space:]]*#/ { next }
@@ -106,8 +120,7 @@ SMW="$WORK/sm-worlds"
 sm_run() { rcpt_run - "$R845" "$1" "$SMW" "${2:-}" 2>&1; } # <validator> [<cells>]: a mutant run names its one deciding cell (plus clean)
 b43_run() { rcpt_run "$WORK/rw-bl843" "$R843" "$1" "${2:-}" 2>&1; } # <validator> [<cells>]: a mutant run names its one deciding cell (plus ctl)
 
-# Sourced by story-evidence-receipts-mutants: hand it the control tree, the receipts, the run functions and the C3
-# extractor, and run nothing further here.
+# Sourced: the control tree, the receipts, the run functions and the C3 extractor are defined; run nothing further here.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 echo "story-evidence-receipts:"

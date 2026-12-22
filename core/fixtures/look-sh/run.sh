@@ -10,7 +10,8 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/preamble.sh"
 # ONE WORLD, built once: a consumer-layout repository (.claude/skills/ai-dlc/steps/) with a sprint-7 implementation
 # view of two stories, the second the one asked for (not first); a spawn ledger, escalation and gate-log headings
 # naming it beside a near-miss id (11-2); two passes of a round, the newer one asked for by default; two gate plans
-# for one story, the newer one by mtime; a checkpoint ledger with one FAIL row; a task output directory. Each
+# for one story, the newer one by mtime; a checkpoint ledger with one FAIL row, and its worklist at the path
+# gate_run.py's own worklist_path returns (its WORKLIST_PATH span, executed); a task output directory. Each
 # subcommand is called once per distinct state, in process (lk_main in a subshell), always with --root, and one
 # call is repeated from a different working directory and compared byte for byte.
 set -uo pipefail
@@ -31,6 +32,7 @@ for c in "$HERE/../../hooks/ai-dlc-protected-set.sh" "$HERE/../../../.claude/hoo
   [ -f "$c" ] && { PSET="$c"; break; }
 done
 [ -n "$PSET" ] || { echo "FIXTURE BROKEN: cannot locate ai-dlc-protected-set.sh in either layout" >&2; exit 2; }
+[ -f "$SIB/gate_run.py" ] || { echo "FIXTURE BROKEN: no gate_run.py beside $SUBJ" >&2; exit 2; }
 
 WORK="$(mktemp -d)" || { echo "FIXTURE BROKEN: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
@@ -62,7 +64,7 @@ world_repo "$R" || { echo "FIXTURE BROKEN: world_repo failed" >&2; exit 2; }
 IA="$R/_bmad-output/implementation-artifacts"; PA="$R/_bmad-output/planning-artifacts"; SK="$R/.claude/skills/ai-dlc"
 mkdir -p "$SK/steps" "$SK/rule-bodies" "$R/.claude/hooks" "$IA/s7/gate-transition" "$PA/s7/stories" \
   "$PA/s7/shards/demo-p1" "$PA/s7/shards/demo-p2" "$PA/s7/shards/demo-repair-p2" "$R/docs/reviews/s7" \
-  "$R/docs/escalations" "$R/_bmad-output/.gate-checkpoint" "$R/_bmad-output/gate-run" "$WORK/tasks" "$WORK/elsewhere" \
+  "$R/docs/escalations" "$R/_bmad-output/.gate-checkpoint" "$WORK/tasks" "$WORK/elsewhere" \
   || { echo "FIXTURE BROKEN: mkdir failed" >&2; exit 2; }
 cp "$PSET" "$R/.claude/hooks/ai-dlc-protected-set.sh" || { echo "FIXTURE BROKEN: cp failed" >&2; exit 2; }
 cat > "$IA/sprint-status.yaml" <<'Y'
@@ -104,7 +106,17 @@ printf 'story: 1-2\ngate: 1\npass: 2\nsha: 2222\nroute: narrowed\ngate-log: WARN
 touch -t 202601010000 "$IA/s7/gate-transition/1-2-g1-p1.plan"; touch -t 202601020000 "$IA/s7/gate-transition/1-2-g1-p2.plan"
 printf '2a\tPASS\t2026-01-01T00:00:00Z\t_bmad-output/gate-run/n/2a.out:1\n17\tFAIL\t2026-01-01T00:00:00Z\treason=broken\n' \
   > "$R/_bmad-output/.gate-checkpoint/retro-20260101T000000Z.tsv"
-printf 'check 9 judgment row\n' > "$R/_bmad-output/gate-run/retro-20260101T000000Z.worklist"
+# The worklist goes where the WRITER puts it: gate_run.py's WORKLIST_PATH span is executed and its function called.
+WL="$(python3 -c '
+import os, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+span = src.split("\n# WORKLIST_PATH_BEGIN\n")[1].split("\n# WORKLIST_PATH_END\n")[0]
+ns = {"os": os}
+exec(span, ns)
+print(ns["worklist_path"](sys.argv[2], sys.argv[3]))
+' "$SIB/gate_run.py" "$R/_bmad-output" retro-20260101T000000Z)" || WL=""
+case "$WL" in "$R/_bmad-output/"?*) : ;; *) echo "FIXTURE BROKEN: gate_run.py's worklist_path gave no path under the state directory: [$WL]" >&2; exit 2 ;; esac
+mkdir -p "$(dirname "$WL")" && printf 'check 9 judgment row\n' > "$WL" || { echo "FIXTURE BROKEN: cannot plant $WL" >&2; exit 2; }
 printf 'started\nGATE-RESULT 2a PASS examined=1 evidence=- ok\nGATE-RESULT 17 FAIL examined=1 evidence=- broken\nGATE-RUN retro arms FAIL nonce=- pass=1 fail=1 skip=0 pending=0\n' > "$WORK/tasks/t1.output"
 printf 'plain output, no gate\n' > "$WORK/tasks/t0.output"
 touch -t 202601010000 "$WORK/tasks/t0.output"; touch -t 202601020000 "$WORK/tasks/t1.output"
@@ -236,8 +248,8 @@ else bad "gate 1-2: rc=$RC out=[$OUT]"; fi
 lk gatestep gate retro --tasks-dir "$WORK/tasks"
 if [ "$RC" -eq 0 ] && has "_bmad-output/.gate-checkpoint/retro-20260101T000000Z.tsv: rows=2 pass=1" \
    && hasre '^_bmad-output/.gate-checkpoint/retro-20260101T000000Z.tsv:2:17.FAIL' \
-   && has "_bmad-output/gate-run/retro-20260101T000000Z.worklist:1: check 9 judgment row"; then
-  ok "gate retro: the newest checkpoint ledger's counts and non-PASS row, and its worklist head"
+   && has "_bmad-output/gate-adjudication/retro-20260101T000000Z.worklist:1: check 9 judgment row"; then
+  ok "gate retro: the newest checkpoint ledger's counts and non-PASS row, and its worklist head from the path gate_run.py writes"
 else bad "gate retro: rc=$RC out=[$OUT]"; fi
 lk gatex gate 9-9 --tasks-dir "$WORK/elsewhere"
 if [ "$RC" -eq 0 ] && has "ABSENT gate-transition plan _bmad-output/implementation-artifacts/s7/gate-transition/9-9-g<N>-p<K>.plan" \

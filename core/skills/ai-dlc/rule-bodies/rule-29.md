@@ -153,17 +153,20 @@ brief closes with the `--mark` line; `steps/_gate-procedures.md`, "Bounded-join 
               `DELIVERED <path>` lines are yours to consume; `WAITING
               <path>` lines are still out -- beat again over those.
               Exit 0 does NOT mean everything landed.
-              `TEAMMATE STALLED <transcript>` means that teammate's
-              model has stopped answering it (usage limit, auth or
-              network): TELL THE OPERATOR FIRST, in plain words, that the
-              account may be out of usage. Stop the teammate (TaskStop)
-              only on the operator's word, or when the next beat reports
-              it STALLED again. Never re-dispatch on the same account.
+              `TEAMMATE STALLED <transcript>` means that teammate keeps
+              re-sending its request and the model does not answer (usage
+              limit, auth or network): TELL THE OPERATOR FIRST, in
+              plain words, that the account may be out of usage. Stop
+              the teammate (TaskStop) only on the operator's word, or
+              when the next beat reports it STALLED again. Never
+              re-dispatch on the same account.
     exit 1 -- NON-DELIVERY. Sequence exhausted: re-dispatch ONCE (then
               re-run with --reset), and if it fails again, HARD_BLOCK --
               unless the beat prints `LIVE DISPATCH` or `STOPPED DISPATCH`,
               in which case read that agent's transcript first, as the
-              block says.
+              block says, or `TEAMMATE STALLED` for that teammate, in
+              which case tell the operator first, as above, and do not
+              re-dispatch it.
               `DISPATCH FAILED agent-<id>` (printed at every beat end) means
               that dispatched agent died before delivering (the harness
               reported it failed, or its last record is an api-request with

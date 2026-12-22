@@ -54825,3 +54825,80 @@ Related: BL-1212 (the read-intent record this shares a hook with). BL-868: no lo
 Provenance: batch 286, cluster READFULL; id allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1358 — a live teammate can be reported STALLED by `wait-for-deliverable.sh`, and the comment that says it cannot is false
+
+**LANDED (v0.1360.0).** Batch 286, cluster STALL. All five work items are done.
+
+1. One STALLED report reached a lead in the transcripts kept, and it was for one of the 20 live runs: session 5ccc89cc, 5 requests in. The lead told the operator the teammate was stalled and beat again; the deliverable arrived about 3 minutes later.
+2. The signal is the spacing of the requests. A transcript is stalled when its last 5 gaps between unanswered requests were each 120 s or longer. The longest such streak in a run a real reply closed is 3, over about 226,000 runs; the one that never answered has 7. That side is a single case, so 5 is a margin and not a measured rate.
+3. The report and `dispatch_live` read the same verdict. At the cap a stalled agent gets the instruction to tell the operator, in place of the bare re-dispatch. A live agent whose last turn is old but whose request was re-sent recently reads as waiting on the model, not as stopped: 9 of the 20 would otherwise have read as stopped.
+4. The comment is corrected, and so is the text in `rule-bodies/rule-29.md`, `steps/_dispatch-protocol.md` and `steps/_gate-procedures.md`, and the recovery text in `core/hooks/ai-dlc-recover.sh`.
+5. `core/fixtures/wait-beat-liveness` sections 23, 27 and 29 cover the three teammates named above.
+
+Not built: a STALLED report for a run that ends in an API-error line. A beat without `--dispatch` reads every transcript of the session, so it would name each dead agent on every beat (36 in session 64926214). `DISPATCH FAILED` already reports such an agent when the beat names its dispatch.
+
+Limit: with no `--dispatch`, or with several targets or agents, the cap still prints the re-dispatch remedy beside a STALLED report, because the stalled teammate may not be the one whose file is missing.
+
+Result: the shipped script was run on copies of the 68 transcripts, each cut at every point from its run's third request to its last (558 cuts: 511 requests and 47 error lines). Live runs reported STALLED: 0 of 20, against 20 of 20 before. Runs that end in an API-error line: 0 of 47, against 47 of 47. The one that never answered is reported from its sixth request.
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/scripts/wait-for-deliverable.sh`.
+
+Goal: the beat's STALLED report never costs a teammate that is going to answer. One done condition: with each transcript below cut at every point from its run's third request to its last, none of the 20 teammates that went on to answer is reported STALLED at any cut, and the one that never answered is reported at some cut. The cut matters: the beat counts only a run that ends the file, and every one of these runs has a later line, so on the finished files today's code reports none of them.
+
+Defect: the comment above `STALL_K=3` (`core/scripts/wait-for-deliverable.sh:2118-2125` at de07c75c7) says a run of 3 `api-request` lines has no false positive. That is false on today's transcripts. Reading, 10,467 graph subagent transcripts, about 226,000 runs, counting a run as the shipped awk does:
+
+| What followed a run of 3 or more | Runs | Length |
+|---|---|---|
+| a real model reply | 20 | 3 to 9 |
+| an API-error line | 47 | 11, every one |
+| no reply, ended by a user interrupt | 1 | 8 |
+
+- Real replies, for example: session 0ef7ba46, agent-ad4a0d4184fc533cd, lines 358-360, reply at 361; session 888e1365, agent-ab718c08561d1d6c7, lines 129-132, reply at 133; session 5ccc89cc, agent-a862b47b8a19ec14b, lines 223-231, reply at 232.
+- No value of `STALL_K` works. Zero live runs needs 10, and 10 misses the 8-long run that never answered.
+- Elapsed time does not separate them either: first to last request took 1,386 s in the run that never answered, and 19 to 1,607 s in the 20 that did.
+
+What it costs, read from the code and not observed:
+- The report (`:2801-2805`) tells the lead to alert the operator, and allows stopping the teammate when the next beat reports it STALLED again.
+- `dispatch_live` (`:2205`) treats a stalled run as out of scope, so the beat prints the bare re-dispatch remedy, which the comment at `:2188-2190` says can start a second writer. It also withholds the grant, although the comment at `:2124-2125` says a STALLED report changes no grant.
+
+Work list:
+
+1. Count, from the leads' transcripts, how often a STALLED report was printed for one of the 20 live runs, and what the lead did next.
+2. Find a signal that separates a teammate that will still answer from one that will not. The run length and the elapsed time cannot decide it alone; the API-error line that ends an exhausted run is one signal to weigh.
+3. Make the report and `dispatch_live` both use it.
+4. Correct the comment at `:2118-2125`: the false-positive claim, and the claim that a grant is unchanged.
+5. Cover it in the fixture that already owns the beat's liveness report: a teammate that will still answer, one whose requests end in an API-error line, and one that never answers, each cut while its run ends the file.
+
+Step: n/a
+
+Related: BL-1357. BL-868: zero tests depend on load.
+
+Provenance: batch 286, cluster BLOBREAD, found while reading BL-1357; id allocated by lead ai-dlc-99.
+
+verify: manual
+
+## BL-1361 — `look.sh gate <step>` looks for a gate's worklist in a directory nothing writes it to
+
+**DEFECT.** Found in batch 286 by reading. Owner: `core/scripts/look.sh`.
+
+Record: `gate_run.py` writes and reads the worklist of a gate's judgment checks at `<state>/gate-adjudication/<nonce>.worklist`. `look.sh` read `<state>/gate-run/<nonce>.worklist`. Reproduced: a real `gate-run.sh arms` run wrote `gate-adjudication/planning-<stamp>.worklist`, and `look.sh gate planning` on the same tree printed `ABSENT worklist _bmad-output/gate-run/planning-<stamp>.worklist`. `core/fixtures/look-sh` planted its own worklist in `gate-run/` and expected it there, so it passed over the defect.
+
+Cost: a lead who asks for a step's gate state is told the worklist is absent at every gate that has one.
+
+Work:
+
+1. `gate_run.py` states the path once, in its `WORKLIST_PATH` span, and both of its sites call `worklist_path`.
+2. `look.sh` reads the constant from that span and never restates the directory. A constant it cannot read is its own `ABSENT` row, worded apart from a missing worklist.
+3. The look-sh fixture plants the worklist at the path `worklist_path` returns, by executing the span.
+
+Done condition: `look.sh gate <step>` prints the head of a worklist `gate-run.sh arms` wrote. `core/fixtures/look-sh` holds `look.sh` to the location declared in `gate_run.py`'s `WORKLIST_PATH` span, and `core/fixtures/gate-transition` holds `gate_run.py`'s own arms and close call sites to that location.
+
+**LANDED (v0.1360.0).** Batch 286, cluster LOOKPATH; filed and closed in one release. All three work items are built. The gate retro arm of `core/fixtures/look-sh` holds `look.sh` to the location the span declares. It executes only the span, so it does not see a call site in `gate_run.py` that builds another path, or a second assignment after the span; `core/fixtures/gate-transition`, which runs arms and close, covers those.
+
+Result: probed by hand. After the fix the same `gate-run.sh arms` world prints the worklist's first row. The look-sh fixture fails on the old `look.sh`, on a copy that drops the state directory, and on a rename of the constant in `gate_run.py`; it passes in a tree built by `install.sh`.
+
+Step: n/a
+
+Provenance: batch 286, cluster LOOKPATH; id allocated by lead ai-dlc-99.
+
+verify: manual

@@ -328,8 +328,18 @@ lk_task() {
 }
 
 # --- gate -----------------------------------------------------------------------------------------------------------
+# lk_worklist_rel: gate_run.py's own WORKLIST_REL (the worklist's path under the state directory, holding `<nonce>`),
+# read from its WORKLIST_PATH span; prints nothing unless exactly one assignment line there has that form.
+lk_worklist_rel() {
+  awk '
+    $0 == "# WORKLIST_PATH_BEGIN" { on = 1; next }
+    $0 == "# WORKLIST_PATH_END" { on = 0 }
+    on && /^WORKLIST_REL = "[^"]*<nonce>[^"]*"$/ { n++; v = $0 }
+    END { if (n == 1) { sub(/^[^"]*"/, "", v); sub(/"$/, "", v); print v } }
+  ' "$LK_SELF/gate_run.py" 2>/dev/null
+}
 lk_gate() {
-  local subj="" g="" f nonce gt
+  local subj="" g="" f nonce gt wl
   while [ $# -gt 0 ]; do
     case "$1" in
       --gate) [ $# -ge 2 ] || lk_usage; g="$2"; shift 2 ;;
@@ -355,9 +365,14 @@ lk_gate() {
         lk_row "$(lk_rel "$f"): rows=$(grep -c . "$f") pass=$(awk -F'\t' '$2 == "PASS"' "$f" | grep -c .)"
         lk_numbered "$f" "$(printf '\t')(FAIL|PENDING|SKIP)$(printf '\t')" 15 || lk_row "$(lk_rel "$f"): every row PASS"
         nonce="$(basename "$f" .tsv)"
-        if [ -f "$LK_STATE/gate-run/$nonce.worklist" ]; then
-          awk -v p="$(lk_rel "$LK_STATE/gate-run/$nonce.worklist")" 'NR <= 5 { print p ":" NR ": " substr($0, 1, 170) }' "$LK_STATE/gate-run/$nonce.worklist" >> "$LK_OUT"
-        else lk_absent "worklist $(lk_rel "$LK_STATE/gate-run")/$nonce.worklist"; fi
+        wl="$(lk_worklist_rel)" || wl=""
+        if [ -z "$wl" ]; then lk_absent "worklist location: cannot read WORKLIST_REL in $(lk_rel "$LK_SELF/gate_run.py")"
+        else
+          wl="$LK_STATE/${wl%%"<nonce>"*}$nonce${wl#*"<nonce>"}"
+          if [ -f "$wl" ]; then
+            awk -v p="$(lk_rel "$wl")" 'NR <= 5 { print p ":" NR ": " substr($0, 1, 170) }' "$wl" >> "$LK_OUT"
+          else lk_absent "worklist $(lk_rel "$wl")"; fi
+        fi
       else lk_absent "checkpoint ledger $(lk_rel "$LK_STATE/.gate-checkpoint")/$subj-<nonce>.tsv"; fi
       ;;
   esac
