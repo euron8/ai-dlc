@@ -97,8 +97,8 @@
 #   for, or names another dispatch than its probe rows; a pre-upgrade writer with no probe row; a
 #   dispatch id with no spawn row; a writer of any role other than `adversary` (a remediator, an sm,
 #   ...); two or more adversary dispatches writing one shard; one dispatch deriving for two shards;
-#   one dispatch writing in this shard dir and under any OTHER `shards/<x>-p<M>/` dir outside
-#   `planning-artifacts/s<N>/rounds/`; a row under
+#   one dispatch writing in this shard dir and under any OTHER `shards/<x>-p<M>/` dir a merge can read
+#   (ONE DISPATCH, ONE SHARD DIR, below, names the two shapes none can); a row under
 #   this shard dir written in ANOTHER TREE (ONE TREE, below); and a self-reported id that is REAL
 #   (`DISPATCH_ID_ERE`, declared beside the ceilings in validate-adversarial-convergence.sh and read
 #   from there: `toolu_` and 24 base64url characters, `toolu_` with 13 digits and a counter, or `call_`
@@ -135,11 +135,22 @@
 #   dir refuses. Rows outside every `-p<M>` dir are not read, so a `.draft` beside its shard is this
 #   dir's. Nor is a row under `<state>/planning-artifacts/s<N>/rounds/` read, whatever directories it
 #   names below that: no merge reads `rounds/`, so nothing written there is a shard of a second merge.
+#   Nor is a file directly under `<state>/planning-artifacts/s<N>/shards/<x>-adversarial-p<M>/`: merge_name
+#   refuses that dir name in every mode that reads a `-p<M>` dir, so no merge can deliver a row there. A
+#   writer that first wrote under the misnamed dir and then under the right one merges.
+#   LIMIT: a row in a misnamed dir of any other shape still refuses.
 #   False-positive set, measured on the reference consumer's ledger as it stood, `rounds/` rows left
-#   out: 28 agents have rows under two or more `-p<M>` dirs, 21 of them remediators the role hop
-#   already refuses and 7 adversaries, each of which wrote under `architecture-adversarial-p1/` and
-#   then under `architecture-p1/`. A merge of either dir refuses for such an agent, and no option of
-#   this script clears it. The write ledger is transient, so that is one snapshot and a floor, not a census.
+#   out: 28 agents have rows under two or more `-p<M>` dirs. 7 are adversaries, each of which wrote under
+#   `architecture-adversarial-p1/` and then under `architecture-p1/`; the exclusion above exempts all 7.
+#   The other 21 are remediators and remain: the role hop refuses one that wrote a shard first, and one
+#   with only a `.draft` row in this dir reaches this check. The write ledger is transient, so that is one
+#   snapshot and a floor, not a census.
+#   THE WAY FORWARD, stated by the refusal itself: a ledger row never expires and --rerun still reads a
+#   superseded writer's rows, so no option of this script and no file deletion clears the refusal. The pass is
+#   re-dispatched to NEW adversaries under the next unused pass number, in the dir `partition-document.sh
+#   --shard-dir` prints for it, and that dir is merged; the refused number keeps no pass file.
+#   LIMIT: an elicitation round (--subject <N> --elicitation) has one fixed dir and no pass number, so its
+#   refusal states no way forward.
 #   ONE TREE. A row's `path` is normalised to start at the state dir's name, so a write to a
 #   worktree's or a scratch clone's copy of this shard reads byte-identical to one in this tree. The
 #   hook records `root`, the physical directory holding the state dir the write landed in; a row
@@ -2645,7 +2656,9 @@ esac
 # another artifact, another sprint) means one dispatch delivered for two merges, which the per-shard
 # join above cannot see because it reads this dir's prefix only. Rows outside every `-p<M>` shard
 # dir are not read, a row under `<state>/planning-artifacts/s<N>/rounds/` is not read (no merge reads
-# `rounds/`), and a `.draft` sibling in this dir is this dir.
+# `rounds/`), a file directly under `s<N>/shards/<x>-adversarial-p<M>/` is not read (merge_name refuses
+# that dir, so no merge delivers it), and a `.draft` sibling in this dir is this dir. An elicitation round
+# has no pass number, so only a convergence merge names the next-pass remedy.
 if [ -s "$T/wagents" ] && [ -f "$REC_WRITES" ]; then
   XD="$(jq -rn --rawfile ag "$T/wagents" --arg p "$REC_PREFIX" '
       ($ag | split("\n") | map(select(. != "")) | map({key: ., value: 1}) | from_entries) as $A
@@ -2653,13 +2666,16 @@ if [ -s "$T/wagents" ] && [ -f "$REC_WRITES" ]; then
         | select((.agent_id // "") | type == "string" and $A[.] == 1)
         | (.path // "") as $q | select($q | type == "string")
         | select($q | test("^[^/]+/planning-artifacts/s[0-9]+/rounds/") | not)
+        | select($q | test("^[^/]+/planning-artifacts/s[0-9]+/shards/[^/]+-adversarial-p[0-9]+/[^/]+$") | not)
         | ($q | capture("^(?<d>.*/shards/[^/]+-p[0-9]+/)")? | .d) as $d
         | select($d != null and $d != $p)
         | [.agent_id, $q, (.ts // "" | tostring)] | @tsv)' "$REC_WRITES" 2>/dev/null)" \
     || refuse "the write ledger $REC_WRITES does not parse as JSON lines"
   if [ -n "$XD" ]; then
     IFS="$(printf '\t')" read -r _xa _xp _xt <<< "$XD"
-    refuse "agent ${_xa} wrote in ${REC_PREFIX} and also wrote ${_xp} at ${_xt}, under another shard dir; one dispatch delivers one shard of one pass, never shards for two merges"
+    _xr=""
+    [ "$ELICIT" -eq 1 ] || _xr=" -- no --rerun and no file deletion clears a ledger row: re-dispatch every shard of this pass to NEW adversaries under the next unused pass number, in the dir partition-document.sh --shard-dir prints for it, and merge that dir"
+    refuse "agent ${_xa} wrote in ${REC_PREFIX} and also wrote ${_xp} at ${_xt}, under another shard dir; one dispatch delivers one shard of one pass, never shards for two merges${_xr}"
   fi
 fi
 # ---- the tolerance, read on EVERY merge (BL-598, BL-726) -----------------------------------

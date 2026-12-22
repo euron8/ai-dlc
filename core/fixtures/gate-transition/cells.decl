@@ -28,7 +28,7 @@ nested core/scripts/gate-run.sh core/scripts/sprint-status.sh why=gate-run.sh ru
 nested core/scripts/validate-gate3-tables.sh core/scripts/sprint-status.sh why=validate-gate3-tables.sh check 7 arm C lists the lead resolved stories through the sibling sprint-status.sh, once per cell that reaches it
 cli core/scripts/validate-handoff-evidence.sh hecap
 nested core/scripts/merge-review-shards.sh core/scripts/record-only-diff.sh why=the merge's STORY-BIND and canonical-run checks start record-only-diff.sh (paths, waiver, RUN-FILTER); --freeze-check and the persist freeze decide records in-process (fz_accepted) and start it never
-nested core/scripts/merge-review-shards.sh core/scripts/validate-gate3-tables.sh why=--freeze-check and the persist freeze ask validate-gate3-tables.sh 7-reads for the paths gate 3's Check 7 reads, once per diff that carries a path fz_accepted refuses
+nested core/scripts/merge-review-shards.sh core/scripts/validate-gate3-tables.sh why=--freeze-check, --freeze-story and the persist freeze ask validate-gate3-tables.sh 7-reads for the paths gate 3's Check 7 reads, once per diff that carries a path fz_accepted refuses
 nested core/scripts/gate-transition.sh core/scripts/validate-handoff-evidence.sh why=gate-transition.sh starts the handoff-evidence validator in every gate it runs, once per call
 nested core/scripts/record-only-diff.sh core/scripts/record-only-diff.sh why=record-only-diff.sh starts itself as a child for its own sub-queries
 nested core/scripts/validate-handoff-evidence.sh core/scripts/sprint-status.sh why=the handoff-evidence validator reads the implementation-view row through sprint-status.sh story-status
@@ -36,4 +36,4 @@ nested core/scripts/record-only-diff.sh core/scripts/sprint-status.sh why=record
 cli core/scripts/merge-review-shards.sh m-recp
 cli core/scripts/merge-review-shards.sh m-ngm
 nested core/scripts/merge-review-shards.sh core/scripts/gate-transition.sh why=the lead merge starts gate 3 through g3_run and g3_pop; each in-process pass logs an #inproc parent marker naming the merge
-nested core/scripts/gate-transition.sh core/scripts/merge-review-shards.sh why=gate-transition.sh calls the merge for read-verdict, the next-gate3 lines and the close pop
+nested core/scripts/gate-transition.sh core/scripts/merge-review-shards.sh why=gate-transition.sh calls the merge for read-verdict, the next-gate3 lines, the close pop and the freeze question of every gate 3 (--freeze-story)

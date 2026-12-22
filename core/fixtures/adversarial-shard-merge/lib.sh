@@ -1407,6 +1407,54 @@ p_xdir() { # D2: shard 2's sole writer also wrote under ANOTHER shards/<x>-p<M>/
     fi
   done
 }
+XA_REMEDY='never shards for two merges -- no --rerun and no file deletion clears a ledger row: re-dispatch every shard of this pass to NEW adversaries under the next unused pass number, in the dir partition-document.sh --shard-dir prints for it, and merge that dir'
+xa_row() { # <shards dir> <path under it> -- shard 2's writer XP_A also wrote there; 0 iff the hook recorded that path
+  mkdir -p "$1/stories-p2" "$(dirname "$1/$2")" || return 1
+  HR_FP_O="$1/$2" HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" harness_record "$1/stories-p2/1.md"
+  grep -qF "\"path\":\"_bmad-output/planning-artifacts/s1/shards/$2\"" "$(dirname "$(dirname "$1")")/.artifact-writes.jsonl"
+}
+p_xadv() { # shard 2's writer has a second row in a dir no merge reads, shards/<x>-adversarial-p<M>/<file> -> MERGES, also
+           # as the writer --rerun supersedes. REFUSES still: a stories-p2 row beside it, in either order, naming the
+           # stories-p2 path; a misnamed dir a merge can read (stories-adversarial-notes-p1); a -p2 dir nested below it.
+           # The refusal's stated way forward is then followed on one refused world
+  local d sh o x n k a=stories-adversarial-p1/2.md b=stories-p2/1.md
+  for o in adv adv+p2 notes nested p2+adv; do
+    d="$(tw)"; sh="$(dirname "$d")"; HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" s2 "$d"; x="$b"
+    case "$o" in
+      adv) xa_row "$sh" "$a" ;;
+      adv+p2) xa_row "$sh" "$a" && xa_row "$sh" "$b" ;;
+      p2+adv) xa_row "$sh" "$b" && xa_row "$sh" "$a" ;;
+      notes) x=stories-adversarial-notes-p1/1.md; xa_row "$sh" "$x" ;;
+      nested) x=stories-adversarial-p1/shards/stories-p2/1.md; xa_row "$sh" "$x" ;;
+    esac || return 1
+    run_merge "$1" "$d"
+    if [ "$o" = adv ]; then [ "$RC" -eq 0 ] && has "$MO" "MERGED:" && grep -q " 2=$XP_D " "$(out_of "$d")" || return 1
+    else refused_clean "also wrote _bmad-output/planning-artifacts/s1/shards/$x at " "$d" && has "$MO" "$XA_REMEDY" || return 1; fi
+  done
+  # The last world is refused, and stories-p2 already holds a ledger row, so the next UNUSED pass is 3.
+  n="$(bash "$PARTITION" --shard-dir "$(stories_of "$d")" 3)" && [ "${n##*/}" = stories-p3 ] || return 1
+  for k in 1 2 3; do shard "$n" "$k" 2 EXIT_CONDITION_MET "$k"; done
+  for k in $(xkeys 3); do shard "$n" "$k" 0 EXIT_CONDITION_MET "1, 3"; done
+  run_merge "$1" "$n"; o="$(dirname "$(out_of "$d")")"
+  [ "$RC" -eq 0 ] && has "$MO" "MERGED:" && [ -f "$o/stories-adversarial-p3.md" ] \
+    && [ ! -e "$o/stories-adversarial-p1.md" ] && [ ! -e "$o/stories-adversarial-p2.md" ] || return 1
+  d="$(tw)"; sh="$(dirname "$d")"; WORLD_SHARD="$d/2.md"
+  HR_AGENT_O="$XP_A" HR_DID_O="$XP_D" hr_at 2026-10-15T20:00:00Z s2 "$d" && hr_at 2026-10-15T20:01:00Z xa_row "$sh" "$a" || return 1
+  HR_SPAWN_TS="$RR_S" hr_at 2026-10-15T21:00:00Z s2 "$d" "$RR_S" || return 1
+  hr_ids "$d/2.md"
+  $ASM_RUN "$1" --rerun "2.md@$RR_S" "$d" > "$MO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$MO" "MERGED:" && has "$MO" "superseded=1" && grep -q " 2=$HR_DID " "$(out_of "$d")"
+}
+p_xelicit_dir() { # the same refusal in an elicitation round, which has one fixed dir and no pass number: REFUSED with no
+                  # next-pass remedy. The world is X3's cached 6-part groups world plus one row of shard 1's writer
+  local d sh a i; d="$(xg_world elicit 6 groups)" || return 1; sh="$(dirname "$d")"
+  hr_ids "$d/1.md"; a="$HR_AGENT"; i="$HR_DID"; mkdir -p "$sh/requirements-p1" || return 1
+  HR_AGENT_O="$a" HR_DID_O="$i" harness_record "$sh/requirements-p1/1.md"
+  xmerge "$1" elicit "$d"
+  [ "$RC" -eq 2 ] && [ ! -e "$(dirname "$sh")/requirements-elicitation.md" ] \
+    && has "$MO" "REFUSED: agent $a wrote in $SUBJ_PA/s9/shards/requirements-elicitation/ and also wrote $SUBJ_PA/s9/shards/requirements-p1/1.md at " \
+    && grep -q 'one dispatch delivers one shard of one pass, never shards for two merges$' "$MO" && ! has "$MO" "next unused pass number"
+}
 forge_meta() { # <shard file> <agent id> <toolUseId> -- rewrite that agent's meta file, as a lead Write would
   printf '{"agentType":"adversary","description":"rewritten","toolUseId":"%s","spawnDepth":1}\n' "$3" \
     > "$(dirname "$(hr_state "$1")")/.harness/fx-session/subagents/agent-$2.meta.json"

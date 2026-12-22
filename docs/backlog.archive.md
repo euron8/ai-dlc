@@ -54746,3 +54746,35 @@ Related: BL-868: zero tests depend on load; this verdict moved with the environm
 Provenance: batch 286, cluster TMPSLASH; the slash found by ai-dlc-3f, the digits by the release's tip adversary; id allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1352 — the adversarial merge refuses a whole pass because its writers first wrote under a misnamed `<artifact>-adversarial-p<M>` directory that no merge reads
+
+**DEFECT.** Found in batch 286's reading of graph s321. Owner: `core/scripts/merge-adversarial-shards.sh`.
+
+Record: in graph s321 the lead, not an adversary, named the pass-1 directory `architecture-adversarial-p1`. Seven adversaries wrote there, and the merge refused the name. They rewrote their shards into `architecture-p1`. The merge then refused again, because each writer had a write-ledger row under another `shards/<name>-p<M>/` directory (ONE DISPATCH, ONE SHARD DIR). Neither deleting the files nor `--rerun` clears that refusal.
+
+Cost: a second full review of the same bytes, by seven adversaries. The s321 gate log (`gate-log-archive.md:141`) records no pass-1 series artifact and both directories as unmergeable. Pass 2 reviewed what pass 1 had: all 14 shards notarize `bed2fca238d8`. From the refusal (09:24:05Z) to the pass-2 merge run (10:30:05Z) is about 66 minutes. The pass-2 repair records carry 7 pass-1 findings by hand (`carry:architecture-adversarial-p1/...`); pass 1's MAJOR `3.md#F-2` is not among them, and pass 2's `cross.md#F-4` found part of it again. No dollar figure was measured.
+
+Already on main: BL-908 (0.996.0) prints the directory name, and BL-976 (0.1055.0) makes the dispatch guard deny an adversary brief that names such a directory, inline or through a `Brief:` file. A check that refuses earlier was therefore not built.
+
+Work:
+
+1. The cross-directory check does not read a row for a file directly under `s<N>/shards/<x>-adversarial-p<M>/`. The merge refuses that directory name in every mode that reads a `-p<M>` directory, so no merge can deliver a row there.
+2. The refusal that remains states its way forward: re-dispatch every shard of the pass to NEW adversaries under the next unused pass number, in the directory `partition-document.sh --shard-dir` prints for it, and merge that directory.
+
+Done condition: a pass whose writers also have rows under a directory no merge reads merges; a row under any directory a merge can read still refuses.
+
+**LANDED (v0.1358.0).** Batch 286, cluster SHARDDIR; filed and closed in one release. Both work items are built. `core/fixtures/adversarial-shard-merge` arms XD2 and XD3 hold them.
+
+Limits, not built here:
+
+- A row in a misnamed directory of any other shape still refuses. None of the 7 adversaries in graph's ledger with rows under two directories has that shape.
+- An elicitation round has one fixed directory and no pass number, so the refusal states no remedy there.
+- A `SendMessage` to a live adversary does not pass the dispatch guard, and `gen-round-briefs.sh` accepts the misnamed directory (exit 0).
+
+Result: probed by hand by running the merge. A writer's extra row at `stories-adversarial-p1/2.md` refuses on the base and merges on the fix, also when `--rerun` supersedes that writer. A `stories-p2/1.md` row beside it, in either order, `stories-adversarial-notes-p1/1.md` and `stories-adversarial-p1/shards/stories-p2/1.md` still refuse. The stated remedy was followed in files, `--document` and `--subject` mode: the next unused pass merges, with no pass file for the refused number. On a scratch clone of the real s321 pass, with stand-in document bytes and the ledger root rewritten for the clone, the base prints the filed refusal and the fixed merge gets past it to the document-sha refusal. The original document bytes were not found in the commits searched, so no end-to-end replay was run.
+
+Step: n/a
+
+Provenance: batch 286, cluster SHARDDIR; ids allocated by lead ai-dlc-99.
+
+verify: manual

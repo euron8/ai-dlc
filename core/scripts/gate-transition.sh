@@ -44,7 +44,11 @@
 #            VERIFIED and never performed; handoff --gate2; --smoke; pass M >= 2: --route;
 #            --map; merge-review-shards.sh --record-partition, AFTER --map and only when --map
 #            wrote a manifest; pass M >= 2: the carried-findings list.
-#   gate 3   the script arms that no row of gates/implementation-g3.arms carries: Check 2's suppression lifetimes, 5
+#   gate 3   first the freeze: `merge-review-shards.sh --freeze-story <N> <idx> <worktree>` (its header, FREEZE-STORY) asks whether
+#            HEAD is still what gate 2 judged. Held goes on, its `note:` line, if any, a
+#            `gate-log:` line; no gate-2 plan goes on with a `gate-log:` line; void or deferred is
+#            `REFUSED freeze` with the printed remedy, before any arm (no nonce, OPEN unchanged, no plan); any other answer is
+#            `REFUSED freeze` as could-not-run, quoting it. No flag skips it. Then the script arms that no row of gates/implementation-g3.arms carries: Check 2's suppression lifetimes, 5
 #            (check-stories, derive-stories --check on the lead checkout; derive-stories --check --story on the frozen
 #            worktree), 17's implementation fold arm and 22; then `gate-run.sh arms
 #            --gate implementation-g3` runs the arms file's script rows (2a, 2c, 4, 5, 7, 16, 19m, 25, H2), mints the
@@ -338,7 +342,7 @@ write_plan() {
 }
 
 # g1_after_g3 (header, gate 1 pass M >= 2): RULE A AT GATE 1, after a gate-3 rework. It applies when the story's
-# newest g3 plan (the highest p<K> in $PDIR) names a sha that the pass M-1 review's PSHA is an ancestor of or equal
+# newest g3 plan (g3_newest_any: current or set aside) names a sha that the pass M-1 review's PSHA is an ancestor of or equal
 # to, so gate 3 judged on or after gate 1's last review. A gate-1 pass at the very sha gate 3 judged (no new commit)
 # is the re-review gate 3 asked for against the gate-1 record, and always runs. A pass M-1 whose verdict is not
 # APPROVED is a same-gate re-review, and always runs. Otherwise it asks --gate1-rerun from PSHA: GATE1-SKIP writes a
@@ -358,9 +362,27 @@ g3_newest() {
     G3K="$k"; G3SHA="$v"; G3NONCE="$n"; G3PLAN="$p"
   done
 }
+# g3_newest_any: g3_newest, then the set-aside plans (`<plan>.<nonce>`, each naming that nonce itself, so a leftover work file
+# is none). The highest pass wins; at one pass the current plan wins, then the highest nonce. A gate-3 re-arm sets its pass's
+# plan aside before any check, so a refused one leaves only the aside to say what gate 3 judged. Read by Rule A at gates 1
+# and 2; `close` reads g3_newest alone.
+g3_newest_any() {
+  local p k x l v n ck
+  g3_newest; ck="$G3K"
+  for p in "$PDIR/${IDX}-g3-p"*.plan.*; do
+    [ -f "$p" ] || continue
+    k="${p##*/}"; k="${k#"${IDX}-g3-p"}"; x="${k#*.plan.}"; k="${k%%.plan.*}"
+    case "$k" in '' | *[!0-9]* | 0*) continue ;; esac
+    [ "$k" -gt "$ck" ] && [ "$k" -ge "$G3K" ] || continue
+    v=""; n=""; while IFS= read -r l; do case "$l" in 'sha: '*) [ -n "$v" ] || v="${l#sha: }" ;; 'nonce: '*) [ -n "$n" ] || n="${l#nonce: }" ;; esac; done < "$p"
+    [ -n "$n" ] && [ "$n" = "$x" ] || continue
+    if [ "$k" = "$G3K" ] && ! [[ "$n" > "$G3NONCE" ]]; then continue; fi
+    G3K="$k"; G3SHA="$v"; G3NONCE="$n"; G3PLAN="$p"
+  done
+}
 g1_after_g3() {
   local l g3k g3sha
-  g3_newest; g3k="$G3K"; g3sha="$G3SHA"
+  g3_newest_any; g3k="$G3K"; g3sha="$G3SHA"
   [ "$g3k" -gt 0 ] || return 0
   is_anc "$PSHA" "$g3sha"
   [ "$ANC" = yes ] || { input gate-log "Rule A at gate 1: the g3 plan p$g3k names $g3sha, which does not descend from the pass $((PASS - 1)) reviewed-sha $PSHA (ancestry $ANC); not a gate-3 rework, so the pass is a re-review"; return 0; }
@@ -391,12 +413,12 @@ g1_after_g3() {
 
 # g2_after_g3 (header, gate 2 pass M >= 2): GATE 2 AFTER A GATE-3 REWORK. It applies when the story has a g3 plan and the
 # QA pass M-1 file ($PRIOR) reads PASS. It asks partition-review-diff.sh --route-g3 from GO, that file's reviewed-sha,
-# through the newest g3 plan's sha to the frozen sha: ROUTE writes a `gate: skip` plan (GATE2-SKIP) with no shard lines,
+# through the newest g3 plan's sha (g3_newest_any) to the frozen sha: ROUTE writes a `gate: skip` plan (GATE2-SKIP) with no shard lines,
 # which authorizes no seat, and the lead runs its `next:` gate-3 command, never close. FULL, any refusal, a PRIOR that
 # is not read as PASS, or no g3 plan is recorded and the pass goes on exactly as without it. Returns 0 unless it wrote a plan.
 g2_after_g3() {
   local l
-  g3_newest
+  g3_newest_any
   [ "$G3K" -gt 0 ] || return 0
   ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --read-verdict "$PRIOR" --gate qa ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   l="$(first_line "$W.out")"; [ -n "$l" ] || l="$(first_line "$W.err")"
@@ -572,6 +594,16 @@ case "$GATE" in
   write_plan 2
   ;;
 3)
+  # THE FREEZE (header, gate 3), before the first arm: one read-only question to the persist's own freeze.
+  ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --freeze-story "$SPRINT" "$IDX" "$WT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  l="$(first_line "$W.out")"
+  case "$RC:$l" in
+    0:FREEZE-HELD*) r="$(sed -n '2p' "$W.out")"; case "$r" in "note: "*) input gate-log "$r" ;; esac ;;
+    3:FREEZE-UNPINNED*) input gate-log "$l: the gate-2 freeze was not checked" ;;
+    1:FREEZE-VOID:* | 1:FREEZE-DEFERRED:*) r="$(sed -n '2p' "$W.out")"; refuse freeze "$l" "${r#remedy: }" ;;
+    *) refuse freeze "merge-review-shards.sh --freeze-story $SPRINT $IDX $WT could not run (exit $RC): $(tail_of)" "repair what it names, then re-run gate-transition.sh $IDX 3" ;;
+  esac
+  stop_if_refused
   # Each arm runs from the project root, as the lead runs it there.
   arm() { # <check id> <sibling> <args...>
     local id="$1" s="$2"; shift 2
@@ -724,10 +756,10 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   ( cd "$ROOT" && bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --review "$G3REV" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   case "$RC" in
     0) ;;
-    # Check 16's repair (the stub audit) commits code or test text in $WT after the gate-2 pin, which voids the freeze:
-    # its remedy is the gate-2 re-pin, never a gate-3 re-run. Every other check keeps gate-run.sh's remedy.
+    # Check 16's repair (the stub audit) commits code or test text in $WT after the gate-2 pin: the re-run's own freeze decides
+    # whether that voids it. Every other check keeps gate-run.sh's remedy.
     1) while IFS= read -r l; do case "$l" in
-         "REMEDY 16 "*) refuse check-16 "gate-run.sh arms: $(grep -m1 "^GATE-RESULT 16 " "$W.out")" "take Check 16 through gate-validation.md Gate Failure now, while no adjudicator runs; its repair commits code or test text in $WT, which voids the gate-2 freeze: commit it, then re-pin gate 2 at the next pass (gate-transition.sh $IDX 2 --pass <next QA pass> -C $WT --base $BASE --sprint $SPRINT --story-file $STORY); gate 1 re-runs under Rule A when code moved, and gate 3 starts only after that" ;;
+         "REMEDY 16 "*) refuse check-16 "gate-run.sh arms: $(grep -m1 "^GATE-RESULT 16 " "$W.out")" "take Check 16 through gate-validation.md Gate Failure now, while no adjudicator runs; commit its repair in $WT, then re-run gate-transition.sh $IDX 3: the freeze decides whether the gate-2 pin still holds, and on REFUSED freeze re-pin gate 2 as that refusal says" ;;
          "REMEDY "*) l="${l#REMEDY }"; refuse "check-${l%% *}" "gate-run.sh arms: $(grep -m1 "^GATE-RESULT ${l%% *} " "$W.out")" "${l#* }; then re-run gate-transition.sh $IDX 3" ;;
        esac; done < "$W.out"
        [ "$NREF" -gt 0 ] || refuse gate-run "gate-run.sh arms exited 1: $(tail_of)" "re-run gate-transition.sh $IDX 3"

@@ -116,6 +116,10 @@
 #   ARULE   a same-pass gate-3 re-arm over a seeded g3 plan naming G1, then gate 1 pass 2 over the rework: the aside
 #           names G1, the current plan names WK, and Rule A reads WK (`gate: 1`, "does not descend"); read from the
 #           aside it would be G3K's GATE1-SKIP. control: G3K.
+#   FSA     THE SET-ASIDE g3 PLAN (BL-1186): story 15-1 with a current g3 p1 plan naming WK and a g3 p2 plan naming RSHA. Gate 3
+#           --pass 2 over RSHA2 is REFUSED freeze (a docs .md past the gate-2 pin), which leaves p2 set aside; gate 2 pass 2 then
+#           answers GATE2-SKIP from p2's sha. Read from p1 it would be G2R4's full validation. control: ARULE, G2R4.
+#   FS*     gate 3's freeze question (merge-review-shards.sh --freeze-story) and CM* the comment-only rule: headers beside the cells.
 #   WC      render-brief.sh over a part key the REAL partition-review-diff.sh writes with `*` and `,` (FIXTURE BROKEN when
 #           the map carries none). WCK: the part brief renders from the key verbatim, exit 0, a file name with neither
 #           byte, the shard line `<i>/<N> <key>` byte for byte, the --mark shard word the ordinal. WCM: the REAL
@@ -1211,6 +1215,8 @@ st_sw3 sw3 "$GTR"; [ "$V_OPEN" = 1 ] || O12=0
   || bad "G2W3 rc=$RC: $(head -3 "$WD/sw3.err" | tr '\n' ' ' | cut -c1-300) plan $([ -e "$P/12-10-g2-p3.plan" ] && echo present || echo absent)"
 [ "$O12" = 1 ] && ok "OPEN12 the live OPEN is byte-identical across every gate-1 and gate-2 run" || bad "OPEN12 a gate-1 or gate-2 run moved the live OPEN"
 
+# Gate 3 asks the gate-2 freeze: 1-1's newest gate-2 plan is pass 2 at WK, so its QA record stands before any gate 3.
+qa_one "$RV/1-1-qa-validation-p2.md" "$WK" PASS || { echo "FIXTURE BROKEN: 1-1's pass-2 QA record" >&2; exit 2; }
 st_g3x g3x "$GT3"
 [ "$V_G3X" = 1 ] && ok "G3X gate 3 with the H2 arm refusing: exit 1, no g3 plan, OPEN byte-identical" \
   || bad "G3X rc=$RC: plan $([ -e "$P/1-1-g3-p1.plan" ] && echo present || echo absent), OPEN same=$OPEN_SAME"
@@ -1262,6 +1268,9 @@ c22_entry || { echo "FIXTURE BROKEN: cannot seed docs/escalations/pending.md" >&
 st_g3w g3w "$GT3"
 [ "$V_G3W" = 1 ] && ok "G3W gate 3 with the Check 22 arm exiting 4 (RECORDED, one named VIOLATION line, the header new to the sprint): exit 0, nonce: $Y in the plan and OPEN, the RECORDED gate-log line, one 'check22-waiver: $C22HDR digest=<entry digest>' line, ledger row 22 SKIP reason=new-waiver" \
   || bad "G3W rc=$RC nonce=[$Y] row22=[$(led22 "$Y")]: $(grep -E '^(gate-log: Check 22|check22-waiver)' "$P/1-4-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3w.err" | tr '\n' ' ')"
+grep -qxF "gate-log: FREEZE-UNPINNED: no gate-2 plan for 1-4 in sprint 1: the gate-2 freeze was not checked" "$P/1-4-g3-p1.plan" && ! grep -q 'FREEZE-UNPINNED' "$P/1-1-g3-p1.plan" \
+  && ok "FSU gate 3 for a story with no gate-2 plan (G3W's 1-4) goes on, its plan carrying the FREEZE-UNPINNED gate-log line; 1-1's, with one, carries none" \
+  || bad "FSU 1-4: $(grep 'FREEZE' "$P/1-4-g3-p1.plan" 2> /dev/null) 1-1: $(grep 'FREEZE' "$P/1-1-g3-p1.plan" 2> /dev/null)"
 st_g3u g3u
 [ "$V_G3U" = 1 ] && ok "G3U gate 3 on the header 1-4 recorded with the same digest while 1-4 has not closed (another story's close plan stands): row 22 SKIP reason=new-waiver, not WAIVED" \
   || bad "G3U rc=$RC row22=[$V22]: $(grep '^check22-waiver' "$P/1-5-g3-p1.plan" 2> /dev/null | tr '\n' ' ') $(head -3 "$WD/g3u.err" | tr '\n' ' ')"
@@ -1299,6 +1308,15 @@ st_cten cten "$GTR"
 st_arule arule
 [ "$V_ARULE" = 1 ] && ok "ARULE gate 1 pass 2 after a same-pass gate-3 re-arm: Rule A reads the current plan's sha, not the set-aside plan's" \
   || bad "ARULE g3 rc=$V_ARULE3 g1 rc=$RC: $(cd "$P" && ls 13-1-* 2> /dev/null | tr '\n' ' ') $(grep -E '^(gate|gate-log: Rule A)' "$P/13-1-g1-p2.plan" 2> /dev/null | tr '\n' ' ' | cut -c1-300) $(head -2 "$WD/arule3.err" "$WD/arule1.err" | tr '\n' ' ' | cut -c1-300)"
+N15=implementation-20260313T000000Z; WT0="$WT"; WT="$WR2"
+ng_plan "$P" 15-1 2 1 "$G1" && qa_one "$RV/15-1-qa-validation.md" "$G1" PASS && g3pl 15-1 1 "$WK" implementation-20260312T120000Z && g3pl 15-1 2 "$RSHA" "$N15" \
+  || { echo "FIXTURE BROKEN: FSA's story 15-1 did not seed" >&2; exit 2; }
+gtrun fsa3 "$GT3" fsa3 2 - 15-1 3 --pass 2 --transcript-dir "$WD/td"; FSA3="$RC$OPEN_SAME"
+gtrun fsa2 "$GTR" fsa2 2 - 15-1 2 --pass 2; WT="$WT0"
+[ "$FSA3" = 11 ] && grep -q 'REFUSED freeze: FREEZE-VOID: ' "$WD/fsa3.err" && [ -f "$P/15-1-g3-p1.plan" ] && [ ! -e "$P/15-1-g3-p2.plan" ] && [ -f "$P/15-1-g3-p2.plan.$N15" ] \
+  && [ "$RC" = 0 ] && grep -qx 'gate: skip' "$P/15-1-g2-p2.plan" && grep -qxF "g3-base: gate2 go=$G1 g3=$RSHA p2" "$P/15-1-g2-p2.plan" \
+  && ok "FSA a refused gate-3 --pass 2 re-arm leaves p2 set aside beside a current p1: gate 2 pass 2 answers GATE2-SKIP from the set-aside p2's sha" \
+  || bad "FSA gate 3 rc/open=$FSA3 gate 2 rc=$RC: $(cd "$P" && ls 15-1-* | tr '\n' ' ') $(grep -E '^(gate|g3-base|gate-log: Rule A at gate 2)' "$P/15-1-g2-p2.plan" 2> /dev/null | tr '\n' ' ' | cut -c1-300) $(head -2 "$WD/fsa3.err" "$WD/fsa2.err" | tr '\n' ' ' | cut -c1-400)"
 
 # --- NEXT-GATE3 (BL-1186 3c): the real merge-review-shards.sh merge, its MERGED: line followed by the gate-3 next: lines -----
 #   NGM  sprint 7, eight stories, one property apart: the merge writes story 1-1's gate-1 review (APPROVED, its gate 2
@@ -2764,7 +2782,8 @@ WT="$N7WT0"; N7RV="$N7RV0"
 #   PFO   --freeze-check from a worktree no plan names, HEAD not descending from the pin: the ancestry line, not the scan's.
 #   PFG   --next-gate3 1 --transcript-dir (g3_pop) whose first line is a void story: no own next: line, the rest as printed
 #         by the plain --next-gate3 (PFG0, the control that the story's line is first).
-#   PF16  a real gate 3 whose Check 16 refuses: its remedy is the gate-2 re-pin. twin: REF's H2 remedy, unchanged.
+#   PF16  a real gate 3 whose Check 16 refuses: its remedy is commit the repair and re-run gate 3, whose freeze decides the
+#         re-pin. twin: REF's H2 remedy, unchanged.
 #   PFC   --freeze-check pinned at WK over a Dev Agent Record edit of the gate-2 plans' story file: HELD, as the persist.
 PFB="$(n7_head)"
 pf_back() { gitw "$WT" reset -q --hard "$PFB" && n7_reset && [ "$(n7_head)" = "$PFB" ]; }
@@ -2891,13 +2910,127 @@ pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 0-1" >
 n7_story 67-1 1 && n7_commit || { echo "FIXTURE BROKEN: N7's story 67-1 did not seed" >&2; exit 2; }
 GT_FX_REFUSE=validate-stub-audit.sh n7_ser pf16 "$N7SC/merge-review-shards.sh" --transcript-dir "$WD/td"
 [ "$N7RC" = 0 ] && n7_has pf16 "GATE3-REFUSED: 67-1 rc=1" && grep -q 'REFUSED check-16' "$WD/n7-pf16.out" \
-  && grep -qF '  remedy: take Check 16 through gate-validation.md Gate Failure now, while no adjudicator runs; its repair commits code or test text in' "$WD/n7-pf16.out" \
-  && grep -qF 're-pin gate 2 at the next pass (gate-transition.sh 67-1 2 --pass <next QA pass> -C ' "$WD/n7-pf16.out" && ! grep -qF 're-run gate-transition.sh 67-1 3' "$WD/n7-pf16.out" \
+  && grep -qF "  remedy: take Check 16 through gate-validation.md Gate Failure now, while no adjudicator runs; commit its repair in $WT, then re-run gate-transition.sh 67-1 3: the freeze decides whether the gate-2 pin still holds, and on REFUSED freeze re-pin gate 2 as that refusal says" "$WD/n7-pf16.out" \
   && grep -q '^  remedy: .*; then re-run gate-transition.sh 52-1 3$' "$WD/n7-ref.out" && ! grep -q 're-pin' "$WD/n7-ref.out" \
-  && ok "PF16 a real gate 3 whose Check 16 (stub audit) refuses: its remedy names the gate-2 re-pin at the next pass, never a gate-3 re-run; REF's check-H2 remedy is unchanged (then re-run gate-transition.sh 52-1 3)" \
+  && ok "PF16 a real gate 3 whose Check 16 (stub audit) refuses: its remedy is commit the repair, then re-run gate 3, whose freeze decides the re-pin; REF's check-H2 remedy is unchanged (then re-run gate-transition.sh 52-1 3)" \
   || bad "PF16 rc=$N7RC: $(tr '\n' '|' < "$WD/n7-pf16.out" | cut -c1-700) REF: $(grep 'remedy' "$WD/n7-ref.out" | head -2 | tr '\n' '|')"
 rm -f "$P/67-1-g1-p1.plan" "$P/67-1-g2-p1.plan"
 pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 67-1" >&2; exit 2; }
+# FS*: gate 3 asks the freeze before its first arm. fs_gt runs the real gate 3 by hand over a live OPEN, its first arm (Check 2)
+# refusing unless the 4th word says `-`: `REFUSED check-2` with no `REFUSED freeze` is a run that went past the freeze, and
+# `REFUSED freeze` with no `REFUSED check-2` one that stopped before any arm.
+#   FSV   app11.py past the pin: REFUSED freeze naming it with the re-pin remedy, exit 1, OPEN unchanged, no plan.
+#   FSR   its records-only twin runs to a written plan; gate-1 plans under two forms put the freeze's note: in it.
+#   FSC   app14.py past the pin and the QA file under the other index form alone: gate 2 pass 2 is REFUSED prior-validation, and
+#         after the copy the refusal prints it is not, and writes its plan.
+#   FSD   the QA file absent: FREEZE-DEFERRED with both ways out on one line. FSD2 the same call with the file written goes past.
+#   FSL   a gate 2 passed before the freeze reached gate 3: plan at pass 1, the QA file under the other index form in the root,
+#         no reviewed-sha line: goes past.
+#   FSQ   the QA record reviewed another sha: FREEZE-VOID.
+#   FSX   a merge-review-shards.sh that exits 0 silently: REFUSED freeze, could not run.
+# On the function alone (--freeze-story):
+#   FSW   another worktree than the plan's: VOID, exit 1. FSH its twin, the plan's own worktree: HELD.
+#   FSK   a `gate: skip` pass 2 pinned past pass 1, no QA file at its pass: HELD at the skip plan's pin.
+#   FSN   gate-2 plans under 87-1 (p1) and 87.1 (p2, HEAD): the higher pass binds. FST the same pass under both forms, 86.1's
+#         sha descending from 86-1's: the descendant binds, not the glob's first and not the caller's form.
+#   FSO   the plan's own form holds the right QA record in the root, the other form a wrong one in the worktree: HELD.
+#   FSG   gate 1 re-ran at a code commit past the pin: DEFERRED with the re-pin. FSM gate-1 plans under two forms: HELD, a note:.
+fs_gt() { # fs_gt <tag> <idx> <gate-transition.sh copy> <refused arm|->
+  printf 'implementation-20260102T000000Z\n' > "$N7CK/OPEN"
+  gtrun "$1" "$3" "$1" 2 "$4" "$2" 3 --transcript-dir "$WD/td"
+}
+fs_past() { [ "$RC" = 1 ] && grep -q 'REFUSED check-2: ' "$WD/$1.err" && ! grep -q 'REFUSED freeze' "$WD/$1.err"; }
+fs_ref() { # fs_ref <tag> <idx> <reason> <remedy>
+  [ "$RC$OPEN_SAME" = 11 ] && grep -qxF "gate-transition: REFUSED freeze: $3" "$WD/$1.err" && grep -qxF "  remedy: $4" "$WD/$1.err" \
+    && ! grep -q 'REFUSED check-' "$WD/$1.err" && [ ! -e "$P/$2-g3-p1.plan" ]
+}
+fs_pin() { printf 'repin: gate-transition.sh %s 2 --pass %s -C %s --base %s --sprint 1 --story-file %s' "$1" "$2" "${3:-$WT}" "$B" "$STORY"; }
+fs_say() { printf 'rc=%s open-same=%s: %s' "$RC" "$OPEN_SAME" "$(tr '\n' '|' < "$WD/$1.err" | cut -c1-600)"; }
+N7GT="$N7SC/gate-transition.sh"
+n7_story 81-1 1 && pf_code app11.py || { echo "FIXTURE BROKEN: N7's story 81-1 did not seed" >&2; exit 2; }
+fs_gt fsv 81-1 "$N7GT" verdict.sh
+fs_ref fsv 81-1 "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $WK and app11.py (mode 100644) is no record of sprint 1 (the gate-2 plan $P/81-1-g2-p1.plan pins $WK)" "$(fs_pin 81-1 2)" \
+  && ok "FSV gate 3 by hand with app11.py past the gate-2 pin: exit 1, REFUSED freeze naming it and the re-pin at pass 2, no arm ran, OPEN byte-identical, no plan" || bad "FSV $(fs_say fsv)"
+gitw "$WT" reset -q --hard HEAD^ && n7_commit && ng_plan "$P" 81.1 1 1 "$WK" || { echo "FIXTURE BROKEN: FSR's records commit" >&2; exit 2; }
+fs_gt fsr 81-1 "$N7GT" -
+[ "$RC$OPEN_SAME" = 00 ] && grep -qxF "sha: $(n7_head)" "$P/81-1-g3-p1.plan" && grep -q '^nonce: ' "$P/81-1-g3-p1.plan" && [ "$(n7_head)" != "$WK" ] \
+  && grep -qxF "gate-log: note: gate-1 plans of 81-1 sit under more than one index form, so no gate-1 pass past the gate-2 pin was looked for" "$P/81-1-g3-p1.plan" \
+  && ok "FSR twin: records only past the pin: the same gate 3 goes on to a written plan at HEAD, which carries the freeze's note: on its two gate-1 index forms as a gate-log line" || bad "FSR $(fs_say fsr)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 81-1" >&2; exit 2; }
+n7_story 82-1 0 || { echo "FIXTURE BROKEN: N7's story 82-1 did not seed" >&2; exit 2; }
+fs_gt fsd 82-1 "$N7GT" verdict.sh; FSDQ="docs/reviews/s1/82-1-qa-validation.md"
+fs_ref fsd 82-1 "FREEZE-DEFERRED: 82-1 waiting for qa: no $FSDQ in $WT or $L" \
+  "dispatch QA from $P/82-1-g2-p1.plan (its run writes that file); or, when QA already ran on $WK and its record sits under another name, copy THAT record to $WT/$FSDQ; then re-run gate 3" \
+  && ok "FSD gate 3 with the gate-2 pass's QA file absent: REFUSED freeze: FREEZE-DEFERRED, one remedy naming the QA dispatch and the copy of the record QA wrote on the pin, no plan, OPEN byte-identical" || bad "FSD $(fs_say fsd)"
+qa_one "$N7RV/82-1-qa-validation.md" "$WK" PASS; fs_gt fsd2 82-1 "$N7GT" verdict.sh
+fs_past fsd2 && ok "FSD2 twin: the QA file written, the same gate 3 goes past the freeze to its first arm" || bad "FSD2 $(fs_say fsd2)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 82-1" >&2; exit 2; }
+n7_story 83-1 0 && printf '# QA Validation: 83.1\n\n## Verdict\n\nPASS\n' > "$L/docs/reviews/s1/83.1-qa-validation.md" || { echo "FIXTURE BROKEN: N7's story 83-1 did not seed" >&2; exit 2; }
+fs_gt fsl 83-1 "$N7GT" verdict.sh
+fs_past fsl && ok "FSL a gate 2 passed earlier (plan at pass 1, its QA file under the other index form in the root, no reviewed-sha line): gate 3 goes past the freeze" || bad "FSL $(fs_say fsl)"
+rm -f "$L/docs/reviews/s1/83.1-qa-validation.md"
+n7_story 92-1 0 && qa_one "$N7RV/92.1-qa-validation.md" "$WK" PASS && pf_code app14.py || { echo "FIXTURE BROKEN: N7's story 92-1 did not seed" >&2; exit 2; }
+FSCQ="docs/reviews/s1/92-1-qa-validation.md"
+fs_gt fsc 92-1 "$N7GT" verdict.sh
+fs_ref fsc 92-1 "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $WK and app14.py (mode 100644) is no record of sprint 1 (the gate-2 plan $P/92-1-g2-p1.plan pins $WK)" \
+  "repin: first copy $N7RV/92.1-qa-validation.md to $WT/$FSCQ, then $(fs_pin 92-1 2 | sed 's/^repin: //')"; FSC1=$?
+gtrun fsc2 "$N7GT" fsc2 2 - 92-1 2 --pass 2; FSC2="$RC$(grep -c 'REFUSED prior-validation: ' "$WD/fsc2.err")"
+FSCC="$(sed -n 's/^  remedy: repin: first copy \(.*\), then gate-transition.sh .*$/\1/p' "$WD/fsc.err")"
+cp "$L/$STORY" "$WD/fsc.story" && cp "$WT/$STORY" "$L/$STORY" || { echo "FIXTURE BROKEN: FSC's story copy" >&2; exit 2; }
+cp "${FSCC%% to *}" "${FSCC##* to }" 2> /dev/null || FSCC="did not run: $FSCC"
+gtrun fsc3 "$N7GT" fsc3 2 - 92-1 2 --pass 2; cp "$WD/fsc.story" "$L/$STORY"
+[ "$FSC1$FSC2" = 011 ] && ! grep -q 'REFUSED prior-validation' "$WD/fsc3.err" && [ "$RC" = 0 ] && grep -qxF "sha: $(n7_head)" "$P/92-1-g2-p2.plan" \
+  && ok "FSC the QA file under the other index form alone, code past the pin: gate 3's re-pin opens with the copy gate 2 needs; gate 2 pass 2 is refused prior-validation before that copy and writes its plan after it" \
+  || bad "FSC gate 3 match=$FSC1 before-copy=$FSC2 copy=[$FSCC] $(fs_say fsc3) $(cut -c1-500 "$WD/fsc.err" | tr '\n' '|')"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 92-1" >&2; exit 2; }
+n7_story 84-1 0 && qa_one "$N7RV/84-1-qa-validation.md" "$N7MID" PASS || { echo "FIXTURE BROKEN: N7's story 84-1 did not seed" >&2; exit 2; }
+fs_gt fsq 84-1 "$N7GT" verdict.sh
+fs_ref fsq 84-1 "FREEZE-VOID: the QA record docs/reviews/s1/84-1-qa-validation.md reviewed $N7MID, not the pinned sha $WK (the gate-2 plan $P/84-1-g2-p1.plan pins $WK)" "$(fs_pin 84-1 2)" \
+  && ok "FSQ gate 3 by hand over a QA record that reviewed another sha: REFUSED freeze: FREEZE-VOID naming both shas" || bad "FSQ $(fs_say fsq)"
+mkdir -p "$T/n7fx/core/scripts" && cp -R "$N7SC/." "$T/n7fx/core/scripts/" && printf '#!/usr/bin/env bash\nexit 0\n' > "$T/n7fx/core/scripts/merge-review-shards.sh" \
+  || { echo "FIXTURE BROKEN: FSX's tree" >&2; exit 2; }
+fs_gt fsx 82-1 "$T/n7fx/core/scripts/gate-transition.sh" verdict.sh
+[ "$RC$OPEN_SAME" = 11 ] && grep -q "REFUSED freeze: merge-review-shards.sh --freeze-story 1 82-1 $WT could not run (exit 0): " "$WD/fsx.err" && ! grep -q 'REFUSED check-' "$WD/fsx.err" \
+  && ok "FSX a freeze question that exits 0 and prints nothing: REFUSED freeze, could not run, before any arm" || bad "FSX $(fs_say fsx)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 84-1" >&2; exit 2; }
+fs_ask() { n7_run "$1" "$SCR/merge-review-shards.sh" --freeze-story 1 "$2" "${3:-$WT}"; } # <tag> <idx> [worktree]
+fs_is() { [ "$N7RC" = "$2" ] && printf '%s\n' "$3" | cmp -s - "$WD/n7-$1.out"; } # <tag> <exit> <the whole output>
+fs_held() { printf 'FREEZE-HELD: %s (the gate-2 plan %s pins %s)' "$1" "$P/$1-g2-p$2.plan" "$3"; }
+fs_out() { printf 'rc=%s: %s' "$N7RC" "$(tr '\n' '|' < "$WD/n7-$1.out" | cut -c1-600)"; }
+n7_story 85-1 1 || { echo "FIXTURE BROKEN: N7's story 85-1 did not seed" >&2; exit 2; }
+fs_ask fsw 85-1 "$PFOW"
+fs_is fsw 1 "FREEZE-VOID: $PFOW is not the worktree the gate-2 plan names, $WT (the gate-2 plan $P/85-1-g2-p1.plan pins $WK)
+repin: first copy $N7RV/85-1-qa-validation.md to $PFOW/docs/reviews/s1/85-1-qa-validation.md, then $(fs_pin 85-1 2 "$PFOW" | sed 's/^repin: //')" \
+  && ok "FSW --freeze-story from another worktree than the gate-2 plan's: FREEZE-VOID naming both, exit 1, the re-pin there after a copy of the QA file it lacks" || bad "FSW $(fs_out fsw)"
+fs_ask fsh 85-1
+fs_is fsh 0 "$(fs_held 85-1 1 "$WK")" && ok "FSH twin: the plan's own worktree: FREEZE-HELD, exit 0" || bad "FSH $(fs_out fsh)"
+pf_code app12.py && FSC="$(n7_head)" && ng_plan "$P" 85-1 2 2 "$FSC" skip || { echo "FIXTURE BROKEN: FSK's skip plan" >&2; exit 2; }
+fs_ask fsk 85-1
+fs_is fsk 0 "$(fs_held 85-1 2 "$FSC")" && ok "FSK a gate: skip pass 2 pinned at a code commit past pass 1, no QA file at its pass: FREEZE-HELD at the skip plan's pin" || bad "FSK $(fs_out fsk)"
+n7_story 87-1 1 && ng_plan "$P" 87.1 2 2 "$FSC" && qa_one "$N7RV/87.1-qa-validation-p2.md" "$FSC" PASS || { echo "FIXTURE BROKEN: FSN's plans" >&2; exit 2; }
+fs_ask fsn 87-1
+fs_is fsn 0 "$(fs_held 87.1 2 "$FSC")" && ok "FSN gate-2 plans under 87-1 (pass 1) and 87.1 (pass 2): the higher pass binds, FREEZE-HELD at its pin" || bad "FSN $(fs_out fsn)"
+n7_story 86-1 1 && ng_plan "$P" 86.1 2 1 "$FSC" && qa_one "$N7RV/86.1-qa-validation.md" "$FSC" PASS || { echo "FIXTURE BROKEN: FST's plans" >&2; exit 2; }
+fs_ask fst 86-1
+fs_is fst 0 "$(fs_held 86.1 1 "$FSC")" && ok "FST gate-2 plans at pass 1 under 86-1 and 86.1, the second's sha descending from the first's: the descendant binds" || bad "FST $(fs_out fst)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 86-1" >&2; exit 2; }
+n7_story 88-1 0 && qa_one "$L/docs/reviews/s1/88-1-qa-validation.md" "$WK" PASS && qa_one "$N7RV/88.1-qa-validation.md" "$N7MID" PASS || { echo "FIXTURE BROKEN: N7's story 88-1 did not seed" >&2; exit 2; }
+fs_ask fso 88-1
+fs_is fso 0 "$(fs_held 88-1 1 "$WK")" && ok "FSO the plan's own form holds the right QA record (root), the other form a record of another sha (worktree): FREEZE-HELD, the own form is read" || bad "FSO $(fs_out fso)"
+rm -f "$L/docs/reviews/s1/88-1-qa-validation.md"
+n7_story 89-1 1 && pf_code app13.py && FSC="$(n7_head)" && ng_plan "$P" 89-1 1 2 "$FSC" || { echo "FIXTURE BROKEN: N7's story 89-1 did not seed" >&2; exit 2; }
+fs_ask fsg 89-1
+fs_is fsg 1 "FREEZE-DEFERRED: gate-1 pass 2 reviewed $FSC, past the gate-2 pin $WK with a change outside the sprint records: re-pin gate 2 at $FSC
+$(fs_pin 89-1 2)" \
+  && ok "FSG gate 1's pass 2 at a code commit past the gate-2 pin: FREEZE-DEFERRED naming both passes' shas, the re-pin on the second line, exit 1" || bad "FSG $(fs_out fsg)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 89-1" >&2; exit 2; }
+n7_story 90-1 1 && ng_plan "$P" 90.1 1 1 "$WK" || { echo "FIXTURE BROKEN: N7's story 90-1 did not seed" >&2; exit 2; }
+fs_ask fsm 90-1
+fs_is fsm 0 "$(fs_held 90-1 1 "$WK")
+note: gate-1 plans of 90-1 sit under more than one index form, so no gate-1 pass past the gate-2 pin was looked for" \
+  && ok "FSM gate-1 plans under 90-1 and 90.1: FREEZE-HELD with a note: line (the persist alone refuses them)" || bad "FSM $(fs_out fsm)"
+for _i in 81 82 83 84 85 86 87 88 89 90 92; do rm -f "$P/$_i-1-"g[123]-p*.plan "$P/$_i.1-"g[123]-p*.plan; done
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 90-1" >&2; exit 2; }
 printf '\nDev note.\n' >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm dar || { echo "FIXTURE BROKEN: PFC's story commit" >&2; exit 2; }
 n7_run pfc0 "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$WK"
 [ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pfc0.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $WK and the story file $STORY (mode 100644) changes its Acceptance Criteria section or deferred_acs" ] \
@@ -2970,6 +3103,41 @@ n7_run pf7o "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$PFK"
   || bad "PF7O rc=$N7RC line=$PF7OL: $(tr '\n' '|' < "$WD/n7-pf7o.out" | cut -c1-400)"
 rm -f "$P/71-1-g1-p1.plan" "$P/71-1-g2-p1.plan"
 pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after PF7O" >&2; exit 2; }
+
+# CM*: a comment-only change past the pin (merge-review-shards.sh header, COMMENT-ONLY), one commit per row over one base commit,
+# asked through --freeze-check. Each VOID row changes text a line-by-line reader could take for a comment, or a comment a tool obeys.
+CMD="_bmad-output/implementation-artifacts/s1/dev-91-1.md.draft"
+mkdir -p "$WT/cm" "$WT/${CMD%/*}" && printf 'x = 1  # keep\n' > "$WT/cm/c.py" && printf 'def f():\n    """doc"""\n    return 1\n' > "$WT/cm/d.py" && printf 's = """a\nb"""\n' > "$WT/cm/t.py" \
+  && printf 'echo a # one\n' > "$WT/cm/s.sh" && printf 'cat <<E\nbody #one\nE\n' > "$WT/cm/h.sh" && printf 'x=a\necho ${x/ #a/b}\n' > "$WT/cm/p.sh" \
+  && printf 'x="open\nbody #one\n"\n' > "$WT/cm/q.sh" && printf 'x=(1 & 2)\nf() { :; }\necho a # one\ncat <<\047}\047\nbody\n' > "$WT/cm/y.sh" && printf 'puts 1 # one\n' > "$WT/cm/j.rb" && printf '# /// script\n# deps = "a"\n# ///\nx = 1\n' > "$WT/cm/b.py" && printf '# /// script\n# deps = "a"\n# ///\necho a\n' > "$WT/cm/b.sh" && printf 'draft\n' > "$WT/$CMD" \
+  && gitw "$WT" add -f -- cm "$CMD" && gitw "$WT" commit -qm cm && CMP="$(n7_head)" || { echo "FIXTURE BROKEN: CM's base commit" >&2; exit 2; }
+cm_row() { # cm_row <id> <HELD|VOID> <path under the worktree> <printf text, or - to delete it> <what> [new mode]
+  local want
+  if [ "$4" = - ]; then rm -f "$WT/$3"; else printf "$4" > "$WT/$3"; fi
+  [ -z "${6:-}" ] || chmod "${6#100}" "$WT/$3" || exit 2
+  [ -n "$(gitw "$WT" status --porcelain)" ] && gitw "$WT" commit -qam "$1" || { echo "FIXTURE BROKEN: $1 changes nothing" >&2; exit 2; }
+  n7_run "$1" "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$CMP"
+  if [ "$2" = HELD ]; then want="0 FREEZE-HELD records-only $(n7_head)"; else want="1 FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $CMP and $3 (mode ${6:-100644}) is no record of sprint 1"; fi
+  [ "$N7RC $(cat "$WD/n7-$1.out")" = "$want" ] && ok "$1 $5: FREEZE-$2" || bad "$1 $5: want [$want] got rc=$N7RC $(tr '\n' '|' < "$WD/n7-$1.out" | cut -c1-300)"
+  gitw "$WT" reset -q --hard "$CMP" || { echo "FIXTURE BROKEN: $1's restore" >&2; exit 2; }
+}
+cm_row CMP1 HELD cm/c.py 'x = 1  # kept\n' 'a reworded trailing Python comment'
+cm_row CMP2 VOID cm/c.py 'x = 2  # keep\n' 'a Python code token'
+cm_row CMP3 VOID cm/d.py 'def f():\n    """dox"""\n    return 1\n' 'a Python docstring'
+cm_row CMP4 VOID cm/c.py 'x = 1  # NOQA\n' 'a Python comment gaining a directive'
+cm_row CMP5 VOID cm/t.py 's = """a  \nb"""\n' 'trailing blanks inside a triple-quoted string'
+cm_row CMS1 HELD cm/s.sh 'echo a # two\n' 'a reworded trailing shell comment'
+cm_row CMS2 VOID cm/h.sh 'cat <<E\nbody #two\nE\n' 'a # line in a heredoc body'
+cm_row CMS3 VOID cm/p.sh 'x=a\necho ${x/ #q/b}\n' 'a # inside a parameter expansion'
+cm_row CMS4 VOID cm/q.sh 'x="open\nbody #two\n"\n' 'a # inside a multi-line quoted string'
+cm_row CMS5 VOID cm/y.sh 'x=(1 & 2)\nf() { :; }\necho a # two\ncat <<\047}\047\nbody\n' 'a comment beside a syntax error bash -n reports on stderr alone (its wrapped form would run)'
+cm_row CMS6 VOID cm/s.sh 'echo a # ShellCheck disable=SC2086\n' 'a shell comment gaining a directive'
+cm_row CMJ VOID cm/j.rb 'puts 1 # two\n' 'a # comment in any other language, in text that parses as shell'
+cm_row CMM VOID cm/s.sh 'echo a # two\n' 'a reworded shell comment with a mode change' 100755
+cm_row CMB1 VOID cm/b.py '# /// script\n# deps = "b"\n# ///\nx = 1\n' 'a Python edit inside a # /// block'
+cm_row CMB2 VOID cm/b.sh '# /// script\n# deps = "b"\n# ///\necho a\n' 'a shell edit inside a # /// block'
+cm_row CMD HELD "$CMD" - "the dev draft's deletion"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after CM" >&2; exit 2; }
 
 # FRZ: merge-review-shards.sh --freeze-check <worktree> <pinned sha>, in the frozen worktree at the pinned sha.
 #   HEAD = pinned: FREEZE-HELD. HEAD one commit past it carrying review records only: FREEZE-HELD records-only <HEAD>.
