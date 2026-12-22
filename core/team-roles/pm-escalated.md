@@ -91,14 +91,13 @@ the paragraph above names.
 
 ## Contract
 
-Read `.claude/team-roles/pm.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) and follow it IN FULL — identity, ownership,
-responsibilities, constraints, and escalation. This role adds nothing to and
-removes nothing from the PM contract except the session-setup declarations
+Read `.claude/team-roles/pm.md` unless your task prompt opens with the line `base-contract-current: pm` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`). With that line, the file's current text is already in your system prompt, between `<!-- ROLE-CONTRACT BEGIN .claude/team-roles/pm.md -->` and the `<!-- ROLE-CONTRACT END -->` that closes it. Without that line, Read the file even if you see that region: the copy may be stale. Either way follow it IN FULL — identity, ownership, responsibilities, constraints, and escalation.
+This role adds nothing to and removes nothing from the PM contract except the session-setup declarations
 (model and effort) above. The verification, advisor and chunked-write
 paragraphs above are byte-identical copies of the ones in `pm.md`, carried in every role
-contract, so they add nothing either. There is no second copy of the PM rules here on
-purpose: `pm.md` is the single source of truth for how a PM teammate behaves,
-and this role is that same teammate on the key this file names.
+contract, so they add nothing either.
+`pm.md` is the single source of truth for how a PM teammate behaves; any copy in your
+system prompt is rendered from it. This role is that same teammate on the key this file names.
 
 `bmad-spec` is the SOLE writer of `SPEC.md`. It re-derives the kernel from
 `.memlog.md` on every run, so anything you edit directly in `SPEC.md` is

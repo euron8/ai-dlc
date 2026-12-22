@@ -26,4 +26,6 @@ nested core/scripts/join-remediator-shards.sh core/scripts/serial-remediation-wo
 # starts beside itself.
 cli core/scripts/validate-artifact-derivations.sh cli-b-dval-pass
 cli core/scripts/validate-artifact-derivations.sh cli-b-dval-stale
+# EC43 (lib.sh p_vcrash): the crash-injected copy, at a path ending in core/scripts/, started once.
+e2e core/scripts/validate-artifact-derivations.sh e2e-vcrash-alone why=the cell asserts that the crash-injected copy, started as a program, dies under set -u with exit 1 and prints no FAIL line; the in-process mark cells after it rely on that
 nested core/hooks/ai-dlc-derivation-capture.sh core/scripts/validate-artifact-derivations.sh why=the CLI capture hook runs the project's installed validator as a program on the part it captures

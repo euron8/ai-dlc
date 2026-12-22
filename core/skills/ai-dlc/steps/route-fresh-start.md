@@ -612,6 +612,10 @@ Pipeline Snapshot section for its role and rationale. The snapshot is
 maintained throughout the pipeline and is the source of truth for state
 on handoff, post-`/compact` recovery, and lead self-orientation.
 
+**For each bug investigation Step 4 already began whose close condition in
+`bug-investigation.md` section 0 is not yet met, write its Open Item now**, as that section
+spells it.
+
 Announce the detected variant and pipeline to the user, then **READ AND
 FOLLOW** the first step file at:
 `{project-root}/.claude/skills/ai-dlc/steps/<first-step-filename>`

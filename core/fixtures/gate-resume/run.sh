@@ -76,6 +76,7 @@ gr_check() { # gr_check <file> <entry>
 }
 gr_check "$SLICE" gsl_main
 gr_check "$CKPT" gck_main
+gr_check "$HED" hed_main
 if [ -n "$_gr_pre" ]; then echo "SKIP: gate-resume:$_gr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 # gr_mark <subject path>: in the pass's own subshell, the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS
 # PARENT"): a child the subject starts as a program (--self-probe) is logged under it, and cells.decl's nested rows cover it. EVERY
@@ -97,6 +98,11 @@ gck_f() { # gck_f <file> [args...] -> gck_main's stdout, stderr and exit, logged
   local _f="$1"; shift
   case "$_f" in */gate-checkpoint.sh) ;; *) echo "FIXTURE BROKEN: gck_f was handed $_f, not a gate-checkpoint.sh" >&2; return 125 ;; esac
   ( [ "$_f" = "$CKPT" ] || INPROC_LOADED="$CKPT"; gr_mark "$CKPT"; inproc_run "${_f%/*}/gate-checkpoint.sh" gck_main "$@" )
+}
+hed_f() { # hed_f <file> -> hed_main's stdout, stderr and exit (stdin is the payload), logged as a pass of $HED
+  local _f="$1"; shift
+  case "$_f" in */ai-dlc-handoff-entry.sh) ;; *) echo "FIXTURE BROKEN: hed_f was handed $_f, not an ai-dlc-handoff-entry.sh" >&2; return 125 ;; esac
+  ( [ "$_f" = "$HED" ] || INPROC_LOADED="$HED"; gr_mark "$HED"; inproc_run "${_f%/*}/ai-dlc-handoff-entry.sh" hed_main "$@" )
 }
 gsl() { gsl_f "$SLICE" "$@"; }
 gck() { gck_f "$CKPT" "$@"; }
@@ -508,12 +514,12 @@ fi
 # ai-dlc-recover.sh with source=compact, and assert the resume text names the nonce and
 # gate-slice.sh, under the 10000-char cliff. Control: no ledger dir -> "no gate in flight".
 # ============================================================================
-# THE HOOK RUNS STAY END TO END (arms G, G2, G3 and BL-457), item 7: why=the three hooks carry no source guard and
-# this conversion does not edit them, so each is started as the program the harness starts, reading its payload on
+# THE HANDOFF-ENTRY HOOK RUNS IN PROCESS (hed_f, arm G3), each call on the world's own copy with its payload on stdin; its
+# two program starts are the cli-hed cells at the end. THE RECOVER AND RECOVER-GATE RUNS STAY PROGRAM STARTS (arms G, G2,
+# G3 and BL-457): each is started as the program the harness starts, reading its payload on
 # stdin and its siblings, and the world's own scripts/ai-dlc/gate-checkpoint.sh, from the world it is copied into.
 # Those starts are of world copies under .claude/hooks/, the hooks' INSTALLED path, which the invocation judge counts
-# against the core/hooks/ row (BL-1268 item 12): each carries a cell (cli for the two guarded hooks, e2e for
-# handoff-entry), its id from gr_cell (the world's path under
+# against the core/hooks/ row (BL-1268 item 12): each carries a cli cell, its id from gr_cell (the world's path under
 # $WORK and a per-world sequence, kept in a counter file outside the world, so a start inside `$( )` still advances it),
 # and each hook's own gate-checkpoint.sh starts are covered by a nested row. Every checkpoint call this fixture makes
 # itself is in process.
@@ -524,7 +530,7 @@ fi
 # library is therefore FIXTURE BROKEN with the path named, never a quiet skip.
 _HOOKDIR="$(dirname "$HOOK")"
 mkdir -p "$WORK/.fxcell" || { echo "FIXTURE ERROR: mkdir .fxcell" >&2; exit 2; }
-gr_cell() { # gr_cell <world dir> <rec|hed|rgt> -> the next cell id of that hook in that world
+gr_cell() { # gr_cell <world dir> <rec|rgt> -> the next cell id of that hook in that world
   local k="${1#"$WORK"/}" n=0
   k="${k//\//.}"
   [ -f "$WORK/.fxcell/$k.$2" ] && read -r n < "$WORK/.fxcell/$k.$2"
@@ -791,16 +797,18 @@ if [ -z "$_G3_SKIP" ]; then
       printf '# %s\n\nstep body\n' "$_s" > "$1/.claude/skills/ai-dlc/steps/$_s.md"
     done
   }
-  g3_rd() { # g3_rd <dir> <step> <session> [extra tool_input] [agent_id] -> the PostToolUse hook's stdout
+  g3_pl() { # g3_pl <dir> <step> <session> [extra tool_input] [agent_id] -> the PostToolUse payload of that Read
     local a=""; [ -n "${5:-}" ] && a=",\"agent_id\":\"$5\""
     printf '{"session_id":"%s","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md"%s},"tool_response":{}%s}' \
-      "$3" "$1" "$2" "${4:-}" "$a" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" hed)" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
+      "$3" "$1" "$2" "${4:-}" "$a"
+  }
+  g3_rd() { # g3_rd <g3_pl args> -> the PostToolUse hook's stdout
+    g3_pl "$@" | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" hed_f "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
   }
   g3_ch() { # g3_ch <dir> <step> <start> <num> -> session S's executed chunk (totalLines 4: the 3-line file plus one trailing empty line)
     printf '{"session_id":"S","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md","offset":%s,"limit":%s},"tool_response":{"type":"text","file":{"filePath":"x","content":"x","startLine":%s,"numLines":%s,"totalLines":4}}}' \
       "$1" "$2" "$3" "$4" "$3" "$4" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" hed)" bash "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" hed_f "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
   }
   g3_ri() { # g3_ri <dir> -> y when session S's lead read-intent record of a step file stands
     local f v=n
@@ -1287,6 +1295,33 @@ if [ -n "$CKPT" ]; then
      && grep -q 'refusing to open non-canonical nonce' "$EQ/cli-ckpt-refuse.cl.err" && [ "$(gck --root "$_qroot" current 2>/dev/null)" = "$_qn" ]; then
     ok "cli-ckpt-refuse: the program refuses a non-canonical open on stderr, exit 2, exactly as the in-process call does, and the open gate is unchanged"
   else bad "cli-ckpt-refuse: the program and the in-process call differ, or the outcome is not the exit-2 refusal ($(eq_twin cli-ckpt-refuse))"; fi
+fi
+if [ -z "$_G3_SKIP" ]; then
+  # The hook writes, so each twin runs on its own copy of T0; both copies carry one provenance nonce, which the hook reuses.
+  # Its exit is 0 on every path, so its two outcomes are the printed note (the leave) and silence (handoff.md, armed).
+  _GR_EQ=$((_GR_EQ + 2))
+  _hqi="$WORK/hed-eq-ip"; _hqc="$WORK/hed-eq-cl"
+  for _d in "$_hqi" "$_hqc"; do
+    cp -R "$_g3_T0" "$_d" && printf '2026-11-13T00:00:00Z 0123456789abcdef\n' > "$_d/_bmad-output/.ai-dlc-context-nonce" \
+      || { echo "FIXTURE ERROR: cannot build $_d" >&2; exit 2; }
+  done
+  hq_st() { # hq_st <dir> -> OPEN/LEFT/STEP as g3_st reads them, and H when .handoff-in-progress stands
+    printf '%s' "$(g3_st "$1" "")"; [ ! -f "$1/_bmad-output/.handoff-in-progress" ] || printf H
+  }
+  heqv() { # heqv <cell-id> <step> -> 0 when the program and the in-process call agree on stdout, stderr, exit and the state left
+    g3_pl "$_hqi" "$2" S | CLAUDE_PROJECT_DIR="$_hqi" hed_f "$_hqi/.claude/hooks/ai-dlc-handoff-entry.sh" > "$EQ/$1.ip.out" 2> "$EQ/$1.ip.err"; echo "$?" > "$EQ/$1.ip.rc"
+    g3_pl "$_hqc" "$2" S | CLAUDE_PROJECT_DIR="$_hqc" FXCELL="$1" bash "$_hqc/.claude/hooks/ai-dlc-handoff-entry.sh" > "$EQ/$1.cl.out" 2> "$EQ/$1.cl.err"; echo "$?" > "$EQ/$1.cl.rc"
+    cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.err" "$EQ/$1.cl.err" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc" \
+      && [ "$(hq_st "$_hqi")" = "$(hq_st "$_hqc")" ]
+  }
+  if heqv cli-hed-quiet handoff && [ "$(cat "$EQ/cli-hed-quiet.cl.rc")" = 0 ] && [ ! -s "$EQ/cli-hed-quiet.cl.out" ] \
+     && [ "$(hq_st "$_hqc")" = "OyLnJ0Screate-story.SH" ]; then
+    ok "cli-hed-quiet: the program prints nothing on a whole Read of handoff.md, keeps N open and arms .handoff-in-progress, exit 0, exactly as the in-process call does"
+  else bad "cli-hed-quiet: the program and the in-process call differ, or the outcome is not a silent arm [$(hq_st "$_hqi") / $(hq_st "$_hqc")] ($(eq_twin cli-hed-quiet))"; fi
+  if heqv cli-hed-note dev-story && [ "$(cat "$EQ/cli-hed-note.cl.rc")" = 0 ] && grep -qF "$_g3N" "$EQ/cli-hed-note.cl.out" \
+     && grep -q 'nonce=0123456789abcdef' "$EQ/cli-hed-note.cl.out" && [ "$(hq_st "$_hqc")" = "OnLyJ0Sdev-story.SH" ]; then
+    ok "cli-hed-note: the program closes N on a whole Read of dev-story, writes LEFT and prints the one note, exit 0, exactly as the in-process call does"
+  else bad "cli-hed-note: the program and the in-process call differ, or the outcome is not the close and its note [$(hq_st "$_hqi") / $(hq_st "$_hqc")] ($(eq_twin cli-hed-note))"; fi
 fi
 
 # 41, plus the gate-left assertion (G2), the 30 gate-leave assertions (G3) and the cli cells when their subjects are

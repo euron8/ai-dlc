@@ -145,20 +145,21 @@ trap 'rm -rf "$WORK"' EXIT
 
 # THE ENGINE COPY. Parts 2-5 start or load the retro programs from copies at $T5 = $WORK/eng/core/scripts, a
 # directory with no root marker above it that ends in the subjects' own repo path, so the path rows see a start, and
-# retro-close.sh's siblings (part 5's finish) resolve beside the copy, never in this tree. retro-close.sh is LOADABLE
-# (rc_main): parts 3, 4 and 5 ask it in process through one inproc_load of the copy here, and keep one CLI start per
-# distinct exit as a cli cell compared byte for byte (stdout, stderr, exit) with its in-process twin. retro-open.sh
-# is not wrapped: part 2 starts its copy, one e2e cell per start (cells.decl).
+# retro-close.sh's siblings (part 5's finish) resolve beside the copy, never in this tree. Both programs are LOADABLE:
+# parts 3, 4 and 5 ask retro-close.sh (rc_main) in process through one inproc_load of the copy here, and part 2 asks
+# retro-open.sh (rop_main) by path with INPROC_LOADED empty, so each run sources that copy alone. Each program keeps one
+# CLI start per distinct exit as a cli cell compared byte for byte (stdout, stderr, exit) with its in-process twin.
 T5="$WORK/eng/core/scripts"; mkdir -p "$T5" || { echo "FIXTURE ERROR: mkdir $T5 failed" >&2; exit 2; }
 for _s in retro-open.sh retro-close.sh snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budget.sh validate-snapshot-conservation.sh validate-held-stories.sh; do
   [ ! -f "$TOOLS/$_s" ] || cp "$TOOLS/$_s" "$T5/$_s" || { echo "FIXTURE ERROR: could not copy $_s to the engine copy" >&2; exit 2; }
 done
-# THE PRE-WRAP GATE. A consumer whose installed retro-close.sh predates the in-process wrap carries neither half
-# (`rc_main() {`, the column-0 source guard) and SKIPs; exactly one half is a respelled subject this fixture cannot
-# drive, and FAILs. An absent retro-close.sh (/dev/null) is the PENDING path below, never this gate.
-rc_halves() { # rc_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+# THE PRE-WRAP GATE. A consumer whose installed retro-close.sh or retro-open.sh predates the in-process wrap carries
+# neither half of it (`rc_main() {` or `rop_main() {`, the column-0 source guard) and SKIPs; exactly one half is a
+# respelled subject this fixture cannot drive, and FAILs, also beside a program that predates the wrap. An absent
+# program (/dev/null) is the PENDING path below, never this gate.
+rc_halves() { # rc_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
-  grep -qxF 'rc_main() {' "$1"; x=$?
+  grep -qxF "$2() {" "$1"; x=$?
   [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
   [ "$x" -ne 0 ] || d=1
   grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
@@ -166,14 +167,17 @@ rc_halves() { # rc_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2
   [ "$x" -ne 0 ] || g=1
   printf '%s%s' "$d" "$g"
 }
+_rh=11; _oh=11
+[ "$RETRO_CLOSE" = /dev/null ] || _rh="$(rc_halves "$RETRO_CLOSE" rc_main)" || exit 2
+[ "$RETRO_OPEN" = /dev/null ] || _oh="$(rc_halves "$RETRO_OPEN" rop_main)" || exit 2
+case "$_rh/$_oh" in
+  11/11) : ;;
+  01/*|10/*|*/01|*/10)
+    bad "$RETRO_CLOSE (rc_main: $_rh) or $RETRO_OPEN (rop_main: $_oh) carries one half of the in-process wrap (entry line, column-0 source guard) -- a respelled subject this fixture cannot drive"
+    report_end retro-branch-behind-main ;;
+  *) echo "SKIP: retro-branch-behind-main: $RETRO_CLOSE (rc_main: $_rh) or $RETRO_OPEN (rop_main: $_oh) predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+esac
 if [ "$RETRO_CLOSE" != /dev/null ]; then
-  _rh="$(rc_halves "$RETRO_CLOSE")" || exit 2
-  case "$_rh" in
-    11) : ;;
-    00) echo "SKIP: retro-branch-behind-main: $RETRO_CLOSE predates the in-process wrap"; fx_skip_exit "$DIR" ;;
-    *) bad "$RETRO_CLOSE carries one half of the in-process wrap (rc_main line, column-0 source guard: $_rh) -- a respelled subject this fixture cannot drive"
-       report_end retro-branch-behind-main ;;
-  esac
   inproc_load "$T5/retro-close.sh" || { echo "FIXTURE ERROR: inproc_load of the engine copy $T5/retro-close.sh failed" >&2; exit 2; }
 fi
 # twin_cmp <cli prefix> <in-process prefix> -> `same` when <p>.o, <p>.e and <p>.rc are byte-identical on both sides and
@@ -590,7 +594,7 @@ echo
 echo "retro-branch-behind-main: part 2 — retro.md Step 1 carry (subject $RETRO)"
 
 extract_block() { # <ignored> -> retro-open.sh's text behind its two placeholders, read by the shape checks only and never
-  # started (the argument is retro.md, kept for the callers); part 2 starts the engine copy $T5/retro-open.sh (run_block)
+  # started (the argument is retro.md, kept for the callers); part 2 asks the engine copy $T5/retro-open.sh (run_block)
   [ "$RETRO_OPEN" = /dev/null ] && return 0
   printf "set -- '<sprint-branch>' '<N>'\n"; cat "$RETRO_OPEN"
 }
@@ -920,22 +924,36 @@ if [ "$(_t carry "$SB~2")" != "$(_sq carry)" ] \
 fi
 fi
 
-# run_block <tag> <world> [<sprint argument>] -> token: the engine copy $T5/retro-open.sh started on a copy of <world>
-# with <sprint argument> (default $SB) and 900, tagged FXCELL=p2-<tag>-<world> (a cells.decl e2e row)
-run_block() {
-  local tag="$1" w="$2" sa="${3:-$SB}" d out line cr n ld ev pk br gs gh nl pth hs
-  d="$P2/run-$tag-$w"
-  cp -R "$P2/$w/clone" "$d" || { echo "FIXTURE ERROR: could not copy world $w" >&2; exit 2; }
-  # Every run has a gh on PATH that is the stub, or a PATH with no gh at all: never the real one.
-  if [ -f "$P2/$w.nogh" ]; then
-    pth="$FARM"
+# place2 <dir> <world> -> <dir>, a copy of <world>'s clone, and PTH2, the PATH a run there gets: every run has a gh on
+# PATH that is the stub, or a PATH with no gh at all, never the real one.
+place2() {
+  cp -R "$P2/$2/clone" "$1" || { echo "FIXTURE ERROR: could not copy world $2" >&2; exit 2; }
+  if [ -f "$P2/$2.nogh" ]; then
+    PTH2="$FARM"
   else
-    mkdir "$d.gh" && write_gh_stub "$d.gh" && cp "$P2/$w.rows" "$d.gh/list.out" && cp "$P2/$w.ghrc" "$d.gh/list.rc" \
-      || { echo "FIXTURE ERROR: could not place the gh stub for world $w" >&2; exit 2; }
-    pth="$d.gh:$PATH"
+    mkdir "$1.gh" && write_gh_stub "$1.gh" && cp "$P2/$2.rows" "$1.gh/list.out" && cp "$P2/$2.ghrc" "$1.gh/list.rc" \
+      || { echo "FIXTURE ERROR: could not place the gh stub for world $2" >&2; exit 2; }
+    PTH2="$1.gh:$PATH"
   fi
-  out="$( cd "$d" && PATH="$pth" FXCELL="p2-$tag-$w" "$BASH" "$T5/retro-open.sh" "$sa" 900 2>&1 )"
+}
+# cli2 <world> -> twin_cmp's answer: cli cell p2-<world>-cli, the engine copy $T5/retro-open.sh STARTED on its own copy
+# of <world>, against the in-process run-ship-<world> (its output names no run directory, only the shared remote).
+cli2() {
+  local d="$P2/run-cli-$1"
+  place2 "$d" "$1"
+  ( cd "$d" && PATH="$PTH2" FXCELL="p2-$1-cli" "$BASH" "$T5/retro-open.sh" "$SB" 900 ) > "$d.o" 2> "$d.e"
   printf '%s' "$?" > "$d.rc"
+  twin_cmp "$d" "$P2/run-ship-$1"
+}
+# run_block <tag> <world> [<sprint argument>] -> token: the engine copy $T5/retro-open.sh asked in process (rop_main) on
+# a copy of <world> with <sprint argument> (default $SB) and 900
+run_block() {
+  local tag="$1" w="$2" sa="${3:-$SB}" d out line cr n ld ev pk br gs gh nl hs
+  d="$P2/run-$tag-$w"
+  place2 "$d" "$w"
+  ( cd "$d" && INPROC_LOADED="" && PATH="$PTH2" inproc_run "$T5/retro-open.sh" rop_main "$sa" 900 ) > "$d.o" 2> "$d.e"
+  printf '%s' "$?" > "$d.rc"
+  out="$(cat "$d.o" "$d.e")"
   printf '%s\n' "$out" > "$d.out"
   line="$(grep -m1 '^CARRY: ' <<<"$out")"
   gs="$(sed -n 's/.*(merged PR #\([0-9][0-9]*\), from gh).*/\1/p' <<<"$line")"
@@ -1010,10 +1028,13 @@ EXPECTED2="$(fbmap "$EXPECTED2")"
 
 if [ "$P2MODE" != absent ]; then
 GOT2="$(battery2 "$RETRO" ship)"
-if [ "$GOT2" = "$EXPECTED2" ]; then
+# cli cells p2-empty-cli (exit 0) and p2-conflict-cli (exit 3); p2-dw-out-cli (exit 2) sits in the dw-out arm. Each
+# world's output is a function of the world: none prints the sha of a commit the run itself makes.
+_t2="empty:$(cli2 empty) conflict:$(cli2 conflict)"
+if [ "$GOT2" = "$EXPECTED2" ] && [ "$_t2" = "empty:same conflict:same" ]; then
   ok "part 2, ${NW2} worlds: the retro branch is trunk-cut and 0 behind in every world, carries both post-squash commits (also when the sprint branch merged the trunk after the squash), reports an empty carry as none without error, and stops on a conflict, an underivable PR head and a missing sprint branch with a named HARD_BLOCK and no pick left in progress; gh is never asked on a tree-match hit; a sprint branch re-pointed onto its squash carries its 3 post-squash commits from the PR head gh names by mergeCommit == fork point, and every gh failure (absent, non-zero, empty, malformed row, no exact row, a newer PR, a non-local head, a tree mismatch) is a named underivable HARD_BLOCK"
 else
-  bad "part 2 battery: expected [$EXPECTED2], got [$GOT2]"
+  bad "part 2 battery: expected [$EXPECTED2], got [$GOT2]; cli twins: $_t2"
 fi
 # head-absent: the not-local stop must be the ONLY stop. A head that is not an object must never
 # reach the pick (a HARD_BLOCK conflict would be the carry running on a PR head it never resolved).
@@ -1099,13 +1120,13 @@ for _w in dw-log dw-staged; do
     bad "$_w: want [0 n3/0/y/2/n/y/-], 1 BOOKKEEPING line, $_m on the retro branch's $GL, HEAD the retro branch; got [$_v], $(_bk "$_w") BOOKKEEPING, $_g marker, HEAD $(_hd "$_w"): $(tr '\n' ' ' < "$P2/run-ship-$_w.out" | head -c 600)"
   fi
 done
-_v="$(_dw dw-out)"; _o="$P2/run-ship-dw-out.out"
-if [ "${_v%%/*}" = "2 HB-dirty" ] && grep -qxF "DIRTY $ESC" "$_o" && grep -qxF "DIRTY docs/two.md" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 2 ] \
+_v="$(_dw dw-out)"; _o="$P2/run-ship-dw-out.out"; _tw="$(cli2 dw-out)"
+if [ "${_v%%/*}" = "2 HB-dirty" ] && [ "$_tw" = same ] && grep -qxF "DIRTY $ESC" "$_o" && grep -qxF "DIRTY docs/two.md" "$_o" && [ "$(grep -c '^DIRTY ' "$_o")" = 2 ] \
    && [ "$(grep -c '^CARRY: ' "$_o")" = 1 ] && [ "$(_bk dw-out)" = 0 ] && [ "$(_rref dw-out)" = none ] && [ "$(_hd dw-out)" = "$SB" ] \
    && [ "$(git -C "$P2/run-ship-dw-out" rev-parse "$SB")" = "$(cat "$P2/dw-out.T")" ] && grep -q '^DIRT-OUTLOG$' "$P2/run-ship-dw-out/$GL"; then
   ok "dw-out: tracked dirt outside the state dir at a path origin/main changes is refused, unstaged or staged only: exit 2, one HARD_BLOCK dirty line, DIRTY $ESC and docs/two.md and no state-dir path, no bookkeeping commit, no retro branch, HEAD and the sprint tip unmoved"
 else
-  bad "dw-out: want exit 2 HB-dirty, DIRTY $ESC and docs/two.md only, no BOOKKEEPING, no retro ref, HEAD $SB at its tip; got [$_v], retro ref $(_rref dw-out), HEAD $(_hd dw-out): $(tr '\n' ' ' < "$_o" | head -c 600)"
+  bad "dw-out: want exit 2 HB-dirty, DIRTY $ESC and docs/two.md only, no BOOKKEEPING, no retro ref, HEAD $SB at its tip; got [$_v], retro ref $(_rref dw-out), HEAD $(_hd dw-out), cli twin p2-dw-out-cli: $_tw: $(tr '\n' ' ' < "$_o" | head -c 600)"
 fi
 for _w in dw-near dw-div; do
   _v="$(_dw "$_w")"; _k=y
@@ -1603,7 +1624,7 @@ fi
 # ============================================================================
 # BL-997's RECEIPT. Both landing blocks refuse before the checkout when a file sits on disk at a
 # path the trunk would write, so an operator's IGNORED file at a path origin/main force-adds keeps
-# its bytes. It builds its own five worlds and runs retro-open.sh and retro-close.sh from its own engine copy: the ignored e.log, é.log and
+# its bytes. It builds its own five worlds and asks retro-open.sh and retro-close.sh in process from its own engine copy: the ignored e.log, é.log and
 # sub/x.log at Step 1 and at the LAND block, each with a clean twin, and an untracked, non-ignored
 # control. Its subject is the on-disk check: ABSENT when retro.md carries no `ON-DISK ` token, and
 # then PENDING (RED in the distribution), like every subject above.

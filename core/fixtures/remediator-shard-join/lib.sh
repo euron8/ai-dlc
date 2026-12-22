@@ -1678,7 +1678,8 @@ p_vcrash() {
     if [ -f "$1/$_c" ]; then _f+=("$1/$_c"); else _miss="$_miss $_c"; fi
   done
   [ -z "$_miss" ] || { echo "FIXTURE BROKEN: p_vcrash: sibling(s)$_miss absent from $1; nothing was asserted" >&2; return 1; }
-  c="$w/crash"; mkdir -p "$c" && cp "${_f[@]}" "$c/" || return 1
+  # The copy sits at a path ending in core/scripts, so its one start is counted against the subject's row.
+  c="$w/crash/core/scripts"; mkdir -p "$c" && cp "${_f[@]}" "$c/" || return 1
   awk '{ print } /^set -uo pipefail$/ && !d { print "echo \"$AI_DLC_NO_SUCH_VAR_X\" > /dev/null"; d = 1 }' \
     "$1/validate-artifact-derivations.sh" > "$c/validate-artifact-derivations.sh" || return 1
   RVC=inject; cmp -s "$1/validate-artifact-derivations.sh" "$c/validate-artifact-derivations.sh" && return 1
@@ -1688,7 +1689,7 @@ p_vcrash() {
   f="$pa/s9/a-repair-p1.md"; r816_rec "$f" 0 0 0; RVC=ctl-clean; r816_mark a "$1/wait-for-deliverable.sh" "$f" pass || return 1
   f="$pa/s9/c-repair-p1.md"; r816_rec "$f" 0 1 0; RVC=ctl-stale; r816_mark c "$1/wait-for-deliverable.sh" "$f" refuse || return 1
   f="$pa/s9/k-repair-p1.md"; r816_rec "$f" 0 1 0; cp "$f" "$f.before"; RVC=crash-alone
-  AI_DLC_PROJECT_ROOT="$w" bash "$c/validate-artifact-derivations.sh" "$f" > /dev/null 2> "$w/k.verr"; rc=$?
+  AI_DLC_PROJECT_ROOT="$w" FXCELL=e2e-vcrash-alone bash "$c/validate-artifact-derivations.sh" "$f" > /dev/null 2> "$w/k.verr"; rc=$?
   [ "$rc" = 1 ] && has "$w/k.verr" 'AI_DLC_NO_SUCH_VAR_X' && ! grep -q '^FAIL' "$w/k.verr" || return 1
   RVC=crash-serial; wfd_run "$c/wait-for-deliverable.sh" --mark-repair "$f" 1 > "$f.out" 2>&1; rc=$?
   [ "$rc" = 64 ] && cmp -s "$f" "$f.before" && has "$f.out" "states 'derivations: replayed', and the replay this call ran gave no verdict (exit 1)" || return 1

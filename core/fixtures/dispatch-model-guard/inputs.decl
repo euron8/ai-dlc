@@ -1,5 +1,9 @@
 core/hooks/
 !core/team-roles/gate-adjudicator.md
+# THE BASE-CURRENCY LINE cells render the shipped escalated role and its base with the real renderer.
+!core/team-roles/dev-escalated.md
+!core/team-roles/dev.md
+!core/scripts/render-agent-definitions.sh
 # Section 15q-15t: the guard walks up to the ledger validator for --remediated-keys, and 15t runs it
 # and the gate validator's --series directly; the gate validator fails closed without the arm-H
 # sibling it runs for repair_field, its verdict schema and the enforcement map.

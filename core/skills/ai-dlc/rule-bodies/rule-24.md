@@ -55,6 +55,9 @@ and only then the canonical `<area>/s<N>/<base>.md` as the lead's `cat`
 of the parts in surface order. A missing part is non-delivery of that
 surface alone. A single-surface scope stays one analyst.
 
+A bug analysis writes its parts and its join to the paths
+`bug-investigation.md` section 0 names, never under `s<N>/`.
+
 **Sprint-stamped drafts.** A per-sprint analyst draft is written to a
 sprint-stamped path — `<area>/s<N>/<base>.md`, where `<N>` is `sprint_id`
 from the pipeline snapshot's Sprint Context (resolved at `route.md`
@@ -67,8 +70,8 @@ per-sprint drafts: `carry-over-evaluation.md`, `discovery-context.md`,
 one-shot onboarding artifacts (`codebase-analysis.md`,
 `brownfield-inventory.md`, `doc-reconciliation.md`) — those are written
 once at the area root, are read by path downstream, and have no sprint
-key — nor to `bug-analysis.md` and its `bug-analysis-adversarial.md` sibling
-(`bug-investigation.md` §2c), which are bug-keyed rather than sprint-keyed.
+key — nor to `bug-analysis-<bug-slug>.md` and its `bug-analysis-oneshot-<bug-slug>.md` sibling
+(`bug-investigation.md` §0 and §2c), which are bug-keyed rather than sprint-keyed.
 
 **AND IT APPLIES TO `test-strategy.md`, WHICH IS NOT A DRAFT — THE LIST ABOVE
 ENUMERATED PRODUCERS AND THE RULE IS ABOUT PATHS.** It is a TEA deliverable
@@ -78,7 +81,7 @@ the three classes above for 72 sprints. Its write path is
 
 **THE CRITERION, so the next artifact is decided rather than discovered.** An
 area-root path is legitimate iff the project holds exactly ONE instance of that
-basename for its whole life, and there are exactly three ways that is true, each
+basename for its whole life, and there are exactly four ways that is true, each
 naming the mechanism that keeps it true:
 
 - **durable/consolidated** — every sprint appends to one file and
@@ -87,7 +90,10 @@ naming the mechanism that keeps it true:
 - **live + rotated** — one live copy, epochs archived into `s<N>/` by a named
   rotation, Rule 25(c) (`sprint-status.yaml`, `gate-log.md`,
   `pipeline-snapshot.md`, `audit-anchors.md`);
-- **one-shot** — written once at onboarding and never again (the three above).
+- **one-shot** — written once at onboarding and never again (the three above);
+- **bug-keyed** — written for one bug investigation, under a slug
+  `bug-investigation.md` §0 chooses so that no existing file carries it
+  (`bug-analysis-<bug-slug>.md`, `bug-analysis-oneshot-<bug-slug>.md`).
 
 Anything else is written once per sprint with nothing draining it and nothing
 archiving it, so sprint N+1's write DESTROYS sprint N's — and it belongs in

@@ -9,11 +9,15 @@ cli core/scripts/gate-checkpoint.sh cli-ckpt-refuse
 # The self-probes run in process; their child starts are covered by the nested rows through the #inproc parent marker.
 nested core/scripts/gate-slice.sh core/scripts/gate-slice.sh why=--self-probe re-runs the slicer as a program on its own seed, once per probed direction
 nested core/scripts/gate-checkpoint.sh core/scripts/gate-checkpoint.sh why=--self-probe re-runs the checkpoint as a program once per probed action, including twenty concurrent writers
-# The three hooks run end to end from world copies under .claude/hooks/, their INSTALLED path, which the judge counts
-# against the core/hooks/ rows (BL-1268 item 12). Every start carries its own cell, id hk-<hook>-<world under $WORK>-<n>
-# (run.sh gr_cell): cli for ai-dlc-recover.sh and ai-dlc-recover-gate.sh, which carry the source guard; e2e for
-# ai-dlc-handoff-entry.sh, which carries none. The recover and handoff-entry hooks start the world's own
-# scripts/ai-dlc/gate-checkpoint.sh, the checkpoint's installed path; those child starts are the nested rows.
+# ai-dlc-handoff-entry.sh runs in process (hed_f -> hed_main); its exit is 0 on every path, so its two cli cells are its two
+# outcomes (the printed note, silence), each compared byte for byte with the in-process call on a copy of the same world.
+cli core/hooks/ai-dlc-handoff-entry.sh cli-hed-quiet
+cli core/hooks/ai-dlc-handoff-entry.sh cli-hed-note
+# The recover and recover-gate hooks run as programs from world copies under .claude/hooks/, their INSTALLED path, which the
+# judge counts against the core/hooks/ rows (BL-1268 item 12). Every start carries its own cli cell, id
+# hk-<hook>-<world under $WORK>-<n> (run.sh gr_cell). The recover and handoff-entry hooks start the world's own
+# scripts/ai-dlc/gate-checkpoint.sh, the checkpoint's installed path; those child starts are the nested rows (an in-process
+# handoff-entry pass is the parent through its #inproc marker).
 cli core/hooks/ai-dlc-recover.sh hk-rec-e2e-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-e2e-noledger-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-g2-ship-left-1
@@ -29,70 +33,31 @@ cli core/hooks/ai-dlc-recover.sh hk-rec-g2-ship-route-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-g2-ship-arms-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-g2-ship-armsneg-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-g2-ship-armsnear-1
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-T0-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-TL-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-leave-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-leave-1
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-left-compact-twice-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-left-compact-twice-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-left-compact-twice-2
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-own-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-gv-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-route-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-handoff-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-under-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-slice-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-sub-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-nostep-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-nodir-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-forced-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-2
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-forced-offset1-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-offset1-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-offset1-2
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-offset1-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-offset1-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-forced-noopen-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-noopen-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-noopen-2
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-noopen-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-noopen-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-noopen-3 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-forced-statedir-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-statedir-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-forced-statedir-2
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-statedir-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-forced-statedir-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-backstop-left-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-backstop-left-2
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-sub-forced-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-sub-forced-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-sub-forced-2
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-sub-forced-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-sub-forced-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-chunk-close-1
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-chunk-close-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-chunk-close-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-chunk-forced-1
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-chunk-forced-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-chunk-forced-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-chunk-only-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-chunk-only-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-g3-ship-snapchunk-1
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-snapchunk-1
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-snapchunk-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover-gate.sh hk-rgt-g3-ship-stale-1
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-stale-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-stale-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-stale-3 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-new-session-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-rebind-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-rebind-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-return-own-1 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh hk-hed-g3-ship-return-own-2 why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 cli core/hooks/ai-dlc-recover.sh hk-rec-b457-probe-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-b457-fix.sw168-1
 cli core/hooks/ai-dlc-recover.sh hk-rec-b457-fix.sw264-1

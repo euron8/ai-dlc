@@ -2,6 +2,13 @@
 # plus the shared preamble. Map rows under core/, core/fixtures and the many core/scripts are walk-up or hook-run probes.
 !core/scripts/render-agent-definitions.sh
 !core/git-hooks/pre-push
+# The base-contract arms render the shipped escalated roles and their base files.
+!core/team-roles/dev-escalated.md
+!core/team-roles/dev.md
+!core/team-roles/pm-escalated.md
+!core/team-roles/pm.md
+!core/team-roles/code-reviewer-escalated.md
+!core/team-roles/code-reviewer.md
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/hook-drive.sh

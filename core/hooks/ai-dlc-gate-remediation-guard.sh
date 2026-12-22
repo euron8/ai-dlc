@@ -493,8 +493,8 @@ log_event() { # <event> <line>...
 # declares for the repair record, for the same reason: this hook can prove a dispatch touched
 # the path and cannot prove authorship of the bytes. What it removes is the case BL-176's
 # subject is made of, where nothing at all binds the file to any dispatch. A lead write never
-# reaches this ledger; arm 2L records only the lead's subject-file writes, and only in the
-# planning-artifact ledger below.
+# reaches this ledger; arm 2L records the lead's writes under `planning-artifacts/` and
+# `specs/s<N>/` (exclusions: "A LEAD RE-RENDER"), and only in the planning-artifact ledger below.
 #
 # THE THREE EVIDENCE FIELDS, shared with `record_artifact_write` below and built by
 # `record_evidence`. Each is RECORD-ONLY: no reader in this hook keys on it and no allow or
@@ -555,9 +555,10 @@ record_verdict_write() { # $1 file_path -- silent no-op unless this is a verdict
 # silence, as `record_verdict_write` above.
 #
 # A LEAD RE-RENDER. A lead write to a subject file is a sanctioned lead re-render, recorded and
-# accepted. Arm 2L records a lead (no agent_id) Edit, Write or MultiEdit of `specs/s<N>/...` or of a
-# planning-artifacts file outside `s<N>/shards/`, `-repair` records and this ledger, as the same row
-# with `agent_id` "". It is written BEFORE arms 3b..7, so it is an intent a later arm may deny (arm 7
+# accepted. Arm 2L does not tell a subject file from any other: it records every lead (no agent_id)
+# Edit, Write or MultiEdit under `specs/s<N>/` or `planning-artifacts/`, except, under
+# `planning-artifacts/`, a shard file (`s<N>/shards/`), a `-repair` path and this ledger, as the same
+# row with `agent_id` "". It is written BEFORE arms 3b..7, so it is an intent a later arm may deny (arm 7
 # guards `planning-artifacts/`); a reader that needs a COMPLETED lead write reads the lead's content-seal
 # row (`content-seal.sh`, actor `session`), which PostToolUse writes only after the write ran. A lead row
 # is never a second distinct writer: every reader that counts writers or attributes a file selects
@@ -729,7 +730,7 @@ lpe_lex() { # $1 absolute path -> the same path with `.`, `..` and empty segment
   printf '%s' "${_ll_out:-/}"
 }
 
-hook_pretool_head() {  # arms 0, 1, 1b, 2 and 2L: parse the payload, record a dispatched agent write and exit, or record a lead subject-file write
+hook_pretool_head() {  # arms 0, 1, 1b, 2 and 2L: parse the payload, record a dispatched agent write and exit, or record a lead planning-artifact or spec write
 # --- 0. jq. Everything below parses JSON; without it nothing can be adjudicated.
 if ! command -v jq >/dev/null 2>&1; then
   SESSION_ID=""
@@ -834,11 +835,12 @@ if [ -n "$AGENT_ID" ]; then
   exit 0
 fi
 
-# --- 2L. THE LEAD'S SUBJECT-FILE WRITE IS A SANCTIONED LEAD RE-RENDER. Header: "A LEAD RE-RENDER".
-# A lead (no agent_id) Edit, Write or MultiEdit of a spec kernel file (`specs/s<N>/...`) or of a
-# planning-artifacts subject file records the row arm 2 records, `agent_id` "", and falls through to
-# the arms below unchanged: the row is an INTENT, and an arm below may still deny the write. Shard
-# files, `-repair` records and the ledger itself are not subject files. The path list is
+# --- 2L. THE LEAD'S PLANNING-ARTIFACT AND SPEC WRITES ARE RECORDED. Header: "A LEAD RE-RENDER".
+# A lead (no agent_id) Edit, Write or MultiEdit of any file under `specs/s<N>/` or
+# `planning-artifacts/` records the row arm 2 records, `agent_id` "", and falls through to
+# the arms below unchanged: the row is an INTENT, and an arm below may still deny the write. Under
+# `planning-artifacts/`, shard files, `-repair` paths and the ledger itself are not recorded. A lead
+# re-render of a subject file is one of these rows; the glob does not single it out. The path list is
 # `record_artifact_write`'s first two subjects in its three spellings, so its gate-part and
 # sections-document arms are never reached from here, and neither is `record_verdict_write`.
 # Every other lead write pays these two `case`s and nothing else.

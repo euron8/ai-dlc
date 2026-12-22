@@ -19,6 +19,42 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1352.0] - 2026-12-22
+
+### A new bug investigation no longer overwrites the last one's analysis (BL-1349)
+
+- For a lead investigating a bug: each investigation now gets its own short name, chosen before the analysis starts and kept in the snapshot's Open Items. The analysis is written to `bug-analysis-<name>.md` and its review to `bug-analysis-oneshot-<name>.md`. Both used to go to one fixed file each, so the next bug replaced them and older fix stories pointed at another bug's text. In graph, `bug-analysis.md` was replaced this way seven times.
+- Each fix story cites its analysis by full path, and a resumed session finds the investigation's name in Open Items.
+- `bug-analysis.md` and `bug-analysis-adversarial.md` files already in a project are left where they are. No step writes them any more, and Check 23 does not flag them.
+
+### Escalated agents start with their base contract instead of reading it (BL-1187)
+
+- For projects that use the escalated dev, PM and code-reviewer roles: each of these agents used to open its base role file first, in several reads. The text is now part of the agent's definition, and the dispatch guard tells the agent when that copy is current. If it is not current, or the guard cannot tell, the agent reads the file as before.
+- In graph's sprints 325 and 326 all 52 such agents made these reads, 164 in total. The estimated saving is small: about $0.71 and $2.89.
+- After the pull, re-render the agent definitions once. The three escalated definitions grow, the largest from 7 KB to 43 KB.
+- The guard also compared a role's own contract too loosely: a copy that differed only as `10` against `10.0`, or in one Chinese, Japanese or Korean character, could pass as current. It now compares exact bytes.
+
+### An efficiency close can no longer cite "none found (...)" as a catch (BL-1268)
+
+- For anyone closing an efficiency entry in this repo's backlog: `validate-backlog-receipts.sh` accepted a table cell such as `none found (searched ...)` as proof that a step catches something. It now reads as no catch. A cell such as `no catch at round 1; round 2 caught X`, which it used to refuse, is now accepted.
+- After an opening such as `none`, a catch described without one of the listed catch words still reads as no catch: `none; F-3`, or `none; s326 refused a double payout`. The words are caught, catch, found, raised, flagged, detected, surfaced, exposed, introduced, blocker, major, critical, stopped, prevented and blocked.
+- Two fixtures, gate-resume and gate-transition, now re-run when either of two hook libraries they depend on changes.
+- In the `remediator-shard-join` fixture, the start of the deliberately crashing validator copy is now counted against that validator. Other fixtures still start copies the counter does not credit; the backlog entry lists them.
+
+### The remediation guard's comments say what it records (BL-1274)
+
+- For anyone reading the write ledger: the hook's comments and the ledger's description in `pipeline-state-paths.json` said only a lead's spec and subject-file writes are recorded. In fact every lead write under `planning-artifacts/` or `specs/s<N>/` is, apart from shard files, repair files and the ledger itself. Text only; the hook behaves as before.
+
+### Three more programs can be tested without starting them each time (BL-878)
+
+- `retro-open.sh`, `sync-taught-schema.sh` and the handoff-entry hook can now be loaded by a test and called directly. 76 program starts in the fixtures became direct calls, and seven are kept as real starts and compared with the direct call. Run as programs, all three behave as before.
+- On a project whose installed copy is older than this change, the affected tests print a named SKIP until the pull delivers it.
+
+### Two causes found for a graph test that runs on every push, and a push-hook defect filed (BL-1276, BL-1351)
+
+- Records only. `exclusion-importer` runs on every graph push because its own script lists the whole repo, and because the push hook cannot compare a submodule's recorded state. Graph's own edit, with a re-record of its committed map, ends both; the brief for graph gives the steps.
+- The hook's part is a defect in its own right, and is not fixed here: the hook can skip a test whose submodule input changed. BL-1351 records the cases, a prototype and the work owed.
+
 ## [0.1351.0] - 2026-12-22
 
 ### A gate close no longer skips its snapshot update because the lead mentioned the gate's nonce (BL-1345, `PC-S327-GATE-PASSED-IDEMPOTENCE-GUARD-MATCHES-BARE-NONCE-PARENTHETICAL-AND-LEADS-OWN-PROSE-ROW-MAKES-CLOSE-SKIP-ITS-SNAPSHOT-WRITE`)

@@ -462,7 +462,7 @@
         {
           "name": ".artifact-writes.jsonl",
           "producer": "core/hooks/ai-dlc-gate-remediation-guard.sh",
-          "reason": "One row per dispatched agent's write to a planning artifact, a sprint spec, a gate-adjudication part file, or the document a sections split manifest names wherever it lives (arm 2), one row with an empty agent_id per lead write to a sprint spec or a planning-artifacts subject file (arm 2L, a sanctioned lead re-render), plus content-seal rows. Read by time window by join-remediator-shards.sh and merge-adversarial-shards.sh, whose writer arms select a non-empty agent_id; the seal readers read only content-seal rows. Not rotated."
+          "reason": "One row per dispatched agent's write to a planning artifact, a sprint spec, a gate-adjudication part file, or the document a sections split manifest names wherever it lives (arm 2), one row with an empty agent_id per lead Edit, Write or MultiEdit under `specs/s<N>/` or `planning-artifacts/`, except, under `planning-artifacts/`, a shard file, a `-repair` path and this ledger (arm 2L; a lead re-render of a subject file is one of these), plus content-seal rows. Read by time window by join-remediator-shards.sh and merge-adversarial-shards.sh, whose writer arms select a non-empty agent_id; the seal readers read only content-seal rows. Not rotated."
         }
       ]
     },

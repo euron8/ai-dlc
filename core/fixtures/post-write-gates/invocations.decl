@@ -6,3 +6,5 @@
 # (the dist copy cannot be pointed at a consumer: its script-relative core/schemas/ wins). So 0 counted starts.
 5 core/scripts/sync-taught-schema.sh
 25 core/skills/ai-dlc-update/reconcile/post-write-gates.sh
+# Batch 286 (BL-878, two cells in process): set from one counted run (scripts/seed-verdict-store.sh) on 5b2ceb778.
+2 inproc:core/scripts/sync-taught-schema.sh

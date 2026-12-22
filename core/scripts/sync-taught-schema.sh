@@ -35,6 +35,7 @@
 # Invariant 2 is the load-bearing one. Without it, the next author hand-writes one more
 # example beside the generated one and we are back to three copies with a fresh coat of paint.
 
+sts_main() {
 set -uo pipefail
 
 MODE="sync"
@@ -337,3 +338,6 @@ else:
         f"their schemas; 0 hand-written."
     )
 PYEOF
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+sts_main "$@"

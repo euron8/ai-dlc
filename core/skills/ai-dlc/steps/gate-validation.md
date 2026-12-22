@@ -2230,8 +2230,8 @@ parsed — observed H1s include `Sprint 288`, `Sprint S286`,
 **Out of scope by design** (the script will not flag these): the
 one-shot onboarding artifacts `codebase-analysis.md`,
 `brownfield-inventory.md`, `doc-reconciliation.md` (written once, read
-by path downstream, no sprint key), and `bug-analysis.md` with its
-`bug-analysis-adversarial.md` sibling (bug-keyed, not sprint-keyed).
+by path downstream, no sprint key), and `bug-analysis-<bug-slug>.md` with its
+`bug-analysis-oneshot-<bug-slug>.md` sibling (bug-keyed, one pair per investigation).
 
 **PASS:** exit 0. **FAIL:** exit 1 — an unstamped draft on disk, or a
 layer declaring an unstamped write path.

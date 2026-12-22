@@ -1553,7 +1553,18 @@ eff_step_ok() {
 #   (b) a table row that is not its table's header (the first `|` line of a contiguous block), where
 #       the header has a column matching `Failure caught|[Uu]nique|[Cc]atch` and the row's cell in
 #       at least one such column is non-null.
-# Null: empty, none, n/a, -, an em dash, 0, no, nothing, or a cell starting `no ` or `0 `. A phrase
+# Null: empty, none, n/a, -, an em dash, 0, no, nothing, a cell starting `no ` or `0 ` (unless scopedcatch:
+# `no catch at round 1; round 2 caught X` is a catch), or a cell
+# opening with none / nothing / n/a whose detail names no catch (nodetail, BL-1268 item 13): `none
+# found (...)`, `none survived`, `none; <context>`. It stays a catch when the detail carries an
+# un-negated catch word (`none unique; one ... catch`), an exception word (`none but F-3`), or a scoped
+# opening followed by more (`none at round 1; F-3 at round 2`),
+# because a wrong null would also let a removal close through (`removal` mode wants every catch cell null).
+# LIMIT: a catch described without one of the listed catch words (namescatch) reads null: `none; F-3`,
+# `none; s326 refused a double payout`.
+# Measured over the 440 catch cells and `Failure caught:` tails of the tracked *.md files: 7 turn null, all
+# stating no catch, and 4 `none ...` cells stay a catch because their detail carries a catch word.
+# A phrase
 # that resolves with no qualifying line is VALUE-NULL; none resolving is NO-VALUE-CITATION. ARCHIVE
 # judges as before: any hit line that is a `Failure caught:` line or a table row.
 # THE LIMIT, stated because the arm header says a figure's VALUE is never judged: this checks the
@@ -1593,7 +1604,39 @@ EOF
 EFFCITE="$WORK/effcite.awk"
 cat > "$EFFCITE" <<'AWK'
 function trim(s) { gsub(/^[ \t*`]+|[ \t*`.]+$/, "", s); return s }
-function isnull(s) { s = tolower(trim(s)); return (s == "" || s ~ /^(none|n\/a|-|—|0|no|nothing)$/ || s ~ /^(no|0) /) }
+function isnull(s) { s = tolower(trim(s)); return (s == "" || s ~ /^(none|n\/a|-|—|0|no|nothing)$/ || (s ~ /^(no|0) / && !scopedcatch(s)) || nodetail(s)) }
+# scopedcatch(<lowered, trimmed cell opening `no ` or `0 `>) -- 1 iff its first clause is scoped (a preposition)
+# and a later clause names a catch. An unscoped `no catch; property: ... is caught` is not one.
+function scopedcatch(s,   n, i, P) {
+  gsub(/[*`]/, "", s); gsub(/—|–/, ";", s); gsub(/\. /, ";", s); sub(/ on record/, "", s); n = split(s, P, /[;:,()]/)
+  if ((P[1] " ") !~ / (at|in|on|from|during|before|after|by|for) /) return 0
+  for (i = 2; i <= n; i++) if (namescatch(P[i])) return 1
+  return 0
+}
+# nodetail(<lowered, trimmed cell>) -- 1 iff the cell opens with none / nothing / n/a and its detail names no catch.
+function nodetail(s,   n, i, P, scoped) {
+  gsub(/[*`]/, "", s); gsub(/—|–/, ";", s)
+  if (s !~ /^(none|nothing|n\/a)([^a-z0-9_-]|$)/) return 0
+  sub(/^(none|nothing|n\/a)/, "", s)
+  sub(/^ (found|caught|raised|recorded|on record|unique|survived|attributed|on the subject|((stopped|prevented|blocked|major|critical)( or |\/)?)+)/, "", s)
+  if ((" " s " ") ~ /[^a-z](but|except|besides|save|other than|apart from|until|then|however|though|yet|while|whereas)[^a-z]/) return 0
+  scoped = (s ~ /^ *[a-z0-9]/)
+  gsub(/\. /, ";", s); n = split(s, P, /[;:,()]/)
+  if (scoped && n > 1) return 0
+  for (i = 1; i <= n; i++) if (namescatch(P[i])) return 0
+  return 1
+}
+# namescatch(<clause>) -- 1 iff some catch word has no negation between it and the catch word before it.
+function namescatch(t,   pre) {
+  t = " " t " "
+  gsub(/ (found|caught|raised|stopped|prevented|blocked) (nothing|none|no|0) /, " no ", t)
+  while (sub(/ (major|critical|blockers?|stopped|prevented|blocked)( or | nor |\/)(major|critical|blockers?|stopped|prevented|blocked)/, " blocked", t)) ;
+  while (match(t, /[^a-z](caught|catch|catches|found|refound|raised|flagged|detected|surfaced|exposed|introduced|blocker|blockers|major|critical|stopped|prevented|blocked)[^a-z]/)) {
+    pre = substr(t, 1, RSTART); t = substr(t, RSTART + RLENGTH - 1)
+    if (pre !~ /[^a-z0-9.](no|none|not|nothing|never|nor|neither|without|zero|0)[^a-z0-9.]/) return 1
+  }
+  return 0
+}
 BEGIN {
   c = ENVIRON["EFF_CITE"]; ph = ""; i = index(c, "\"")
   if (i) { r = substr(c, i + 1); j = index(r, "\""); if (j > 1) ph = substr(r, 1, j - 1) }
@@ -2098,7 +2141,7 @@ EFF_N="$(printf '%s' "$EFF_OUT" | grep -c .)" || EFF_N=0
 eff_report() {
   [ "$EFF_N" -eq 0 ] && return 0
   printf '%s\n' "$EFF_OUT" | awk -F'\t' '{ printf "FAIL: E\t%s\t%s\n", $2, $1 }' >&2
-  echo "FAIL: E: $EFF_N efficiency finding(s) in $LEDGER (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer sprint, the token-equivalent \$ with API \$ beside, gap-inclusive hours, a lead figure and a subagent figure reported separately (each seat word -- lead, subagent(s) -- followed first by '<n> h' or '\$<n>', not a percentage or a count, and not one figure shared by both seats), and 'fell' or 'did not fall' -- the latter with a path:line \"phrase\" citation whose phrase hits exactly one line, that line not saying 'did not fall' and being either a 'Failure caught:' line under core/skills/ai-dlc/steps/ with a non-null tail or a non-header table row with a non-null cell under a 'Failure caught' / 'Unique' / 'Catch' column (VALUE-NULL when the phrase resolves but its line does not qualify; null is empty, none, n/a, -, an em dash, 0, no, nothing, or a cell starting 'no ' or '0 '; --archive keeps the old any-hit rule); or, with no sprint, the explicit 'no graph pipeline step' wording naming where 'the cost lives in'. F-RULING: cite \"A step with no measured value goes\" in .claude/rules/operator-rulings.md. NO-SCRIPT/NO-FIGURES: a sprint-naming outcome line also names the script that measured it (a resolving path ending .py or .sh, or a resolving directory token plus a bare basename under it; a path:line value citation does not count) and gives a before and an after figure (both words 'before' and 'after', or a '<num> to <num>' pair). NO-TOKENS/NO-STEP-BOUND/NO-DIRECTION/OFF-STEP/STEP-AT-CLOSE/VERDICT-CONFLICT (sprint-naming line, on the live ledger and, under --archive, on every archive entry added since the merge-base with origin/main; an archive entry present at the merge-base keeps the archive rule): the outcome line carries a token figure ('<n> tokens', '<n>M tokens', '<n> K tokens'; roll.py prints '<x>M tokens'; an 'sNNN tokens' sprint token does not count); the entry carries a 'Step: <token>' line whose token is a step (as F-STEP below; no Basis: fallback); the direction is read ONLY from a 'Verdict: <group> fell' or 'Verdict: <group> did not fall' line, the whole field, where <group> is '<step>( plus <step>)*', never from 'fell' elsewhere in the prose; the group names the entry's own Step token and no bucket token (roll.py GROUPS rows with no step set: $(printf '%s' "$EFF_BUCKETS" | tr '\n' ' ')) other than it, so 'Step: pipeline' is the only way to close on the whole-pipeline bucket; and the Step line was already present, unchanged, at the merge-base with origin/main, so the step is declared before the close, never at it; and a 'fell' Verdict field may not stand beside outcome prose saying 'did not fall' (VERDICT-CONFLICT: the field cannot cancel the value citation that prose owes). FELL-ROSE: a 'Verdict: <group> fell' close needs its own figures to fall (the first number after 'before' above the first after 'after', or, in EVERY '<num> to <num>' pair on the line, the left above the right); a 'fell' whose figures cannot be read that way needs the value citation a 'did not fall' owes (NO-VALUE-CITATION). F-TARGET: a tagged entry added, or whose 'Expected movement:' changed, since the merge-base states no target number: no 'Expected movement:' comparator-then-figure ('at or below 15', 'at most 3', '<= 4') and no 'target of 30' wording (operator-rulings.md; 'no target number' and 'not a target' disclaimers are fine). F-BASELINE/F-STEP/F-MOVEMENT: a tagged efficiency entry ADDED on this branch carries a 'Baseline: s3NN' line, a 'Step: <token>' line whose token is a step of extract.py's STEP_RE (less SUBPROC), 'pre-step', 'gate-validation[<step>]' or a roll.py bucket token, and a non-empty 'Expected movement:' line, unless it says there is no graph pipeline step. F-UNTAGGED: an entry citing docs/analysis/ carries a bold efficiency tag (**DEFECT (efficiency).**, **DEFECT, efficiency.**, **NOTE (efficiency).** or **DEFECT. [efficiency rank N]**) or the 'no graph pipeline step' line." >&2
+  echo "FAIL: E: $EFF_N efficiency finding(s) in $LEDGER (codes above). NO-OUTCOME/NO-SPRINT/NO-DIRECTION/NO-VALUE-CITATION/SHAPE: an efficiency close needs an 'Outcome measured:' line naming the consumer sprint, the token-equivalent \$ with API \$ beside, gap-inclusive hours, a lead figure and a subagent figure reported separately (each seat word -- lead, subagent(s) -- followed first by '<n> h' or '\$<n>', not a percentage or a count, and not one figure shared by both seats), and 'fell' or 'did not fall' -- the latter with a path:line \"phrase\" citation whose phrase hits exactly one line, that line not saying 'did not fall' and being either a 'Failure caught:' line under core/skills/ai-dlc/steps/ with a non-null tail or a non-header table row with a non-null cell under a 'Failure caught' / 'Unique' / 'Catch' column (VALUE-NULL when the phrase resolves but its line does not qualify; null is empty, none, n/a, -, an em dash, 0, no, nothing, a cell starting 'no ' or '0 ' unless a scoped opening is followed by a named catch ('no catch at round 1; round 2 caught X'), or a cell opening with none, nothing or n/a whose detail names no catch, such as 'none found (...)'; --archive keeps the old any-hit rule); or, with no sprint, the explicit 'no graph pipeline step' wording naming where 'the cost lives in'. F-RULING: cite \"A step with no measured value goes\" in .claude/rules/operator-rulings.md. NO-SCRIPT/NO-FIGURES: a sprint-naming outcome line also names the script that measured it (a resolving path ending .py or .sh, or a resolving directory token plus a bare basename under it; a path:line value citation does not count) and gives a before and an after figure (both words 'before' and 'after', or a '<num> to <num>' pair). NO-TOKENS/NO-STEP-BOUND/NO-DIRECTION/OFF-STEP/STEP-AT-CLOSE/VERDICT-CONFLICT (sprint-naming line, on the live ledger and, under --archive, on every archive entry added since the merge-base with origin/main; an archive entry present at the merge-base keeps the archive rule): the outcome line carries a token figure ('<n> tokens', '<n>M tokens', '<n> K tokens'; roll.py prints '<x>M tokens'; an 'sNNN tokens' sprint token does not count); the entry carries a 'Step: <token>' line whose token is a step (as F-STEP below; no Basis: fallback); the direction is read ONLY from a 'Verdict: <group> fell' or 'Verdict: <group> did not fall' line, the whole field, where <group> is '<step>( plus <step>)*', never from 'fell' elsewhere in the prose; the group names the entry's own Step token and no bucket token (roll.py GROUPS rows with no step set: $(printf '%s' "$EFF_BUCKETS" | tr '\n' ' ')) other than it, so 'Step: pipeline' is the only way to close on the whole-pipeline bucket; and the Step line was already present, unchanged, at the merge-base with origin/main, so the step is declared before the close, never at it; and a 'fell' Verdict field may not stand beside outcome prose saying 'did not fall' (VERDICT-CONFLICT: the field cannot cancel the value citation that prose owes). FELL-ROSE: a 'Verdict: <group> fell' close needs its own figures to fall (the first number after 'before' above the first after 'after', or, in EVERY '<num> to <num>' pair on the line, the left above the right); a 'fell' whose figures cannot be read that way needs the value citation a 'did not fall' owes (NO-VALUE-CITATION). F-TARGET: a tagged entry added, or whose 'Expected movement:' changed, since the merge-base states no target number: no 'Expected movement:' comparator-then-figure ('at or below 15', 'at most 3', '<= 4') and no 'target of 30' wording (operator-rulings.md; 'no target number' and 'not a target' disclaimers are fine). F-BASELINE/F-STEP/F-MOVEMENT: a tagged efficiency entry ADDED on this branch carries a 'Baseline: s3NN' line, a 'Step: <token>' line whose token is a step of extract.py's STEP_RE (less SUBPROC), 'pre-step', 'gate-validation[<step>]' or a roll.py bucket token, and a non-empty 'Expected movement:' line, unless it says there is no graph pipeline step. F-UNTAGGED: an entry citing docs/analysis/ carries a bold efficiency tag (**DEFECT (efficiency).**, **DEFECT, efficiency.**, **NOTE (efficiency).** or **DEFECT. [efficiency rank N]**) or the 'no graph pipeline step' line." >&2
   return 1
 }
 if [ -n "$EFF_MODE" ]; then

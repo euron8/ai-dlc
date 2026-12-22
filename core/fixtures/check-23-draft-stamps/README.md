@@ -48,8 +48,10 @@ Three separate false-positive traps, all in one tree:
    `brownfield-inventory.md`, `doc-reconciliation.md` are written once, are read
    by path downstream (`discovery.md`, `doc-repair-backfill.md`), and have no
    sprint key. They are unstamped **by design**.
-3. **`bug-analysis.md` and its `bug-analysis-adversarial.md` sibling.** Bug-keyed,
-   not sprint-keyed — two bugs in one sprint would collide on the same stamp.
+3. **`bug-analysis-<bug-slug>.md` and its `bug-analysis-oneshot-<bug-slug>.md` sibling.**
+   Bug-keyed, one pair per investigation — two bugs in one sprint would collide on a
+   sprint stamp. The unslugged `bug-analysis.md`, which a consumer's root can still
+   hold and no step writes, is in the tree too.
 4. **A layer entry hooking `steps/stories-test-strategy.md`.** The step file's own
    name contains `test-strategy`, which entered scope at v0.324.0. This trap sits
    in `extensions/`, which the layer half **does** scan — putting it under
@@ -71,8 +73,8 @@ anyway. It is a TEA deliverable, it IS read downstream, and the failure mode is
 identical because it does not depend on the producer: one basename, one area
 root, one write per sprint, nothing consolidating and nothing rotating.
 
-Out: the three onboarding artifacts, `bug-analysis` and `bug-analysis-adversarial`
-(see above).
+Out: the three onboarding artifacts, `bug-analysis-<bug-slug>` and
+`bug-analysis-oneshot-<bug-slug>`, and an unslugged `bug-analysis` left at a root (see above).
 
 ## Two mutants, and what each proves
 

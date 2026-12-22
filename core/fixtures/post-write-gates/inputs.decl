@@ -6,6 +6,8 @@ core/scripts/validate-hook-registration.sh
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh
 core/fixtures/lib/world.sh
 # The taught-schema gate runs the consumer copy of sync-taught-schema.sh over the two taught schemas.
 !core/scripts/sync-taught-schema.sh
