@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1353.0] - 2026-12-22
+
+### The program that runs a pull's five post-write gates can be tested without starting it each time (BL-878)
+
+- For anyone running this repo's fixture suite, here or on a project: `post-write-gates.sh` can now be loaded by a test and called directly. Its test used to start it as a program 23 times. It now makes three such starts, one for each exit code, and compares each byte for byte with the direct call. All program starts in that test, counted, fell from 124 to 116.
+- For a project pulling an update: no change in how the gates run. The command, its output and its exit codes are the same; only a line number in an error message that bash itself prints about this file can read 3 higher.
+- On a project whose installed copy is older than this change, the test prints a named SKIP until the pull delivers it.
+
 ## [0.1352.0] - 2026-12-22
 
 ### A new bug investigation no longer overwrites the last one's analysis (BL-1349)

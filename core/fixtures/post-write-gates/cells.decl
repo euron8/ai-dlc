@@ -6,31 +6,13 @@
 # (render) and exit 1 (decoy). The remaining starts are made by reconcile/post-write-gates.sh itself (the nested row at the end).
 cli core/scripts/sync-taught-schema.sh cli-ts-render
 cli core/scripts/sync-taught-schema.sh cli-ts-decoy
-# The runner, reconcile/post-write-gates.sh, has no source guard, so each start the fixture makes is an e2e cell: drive and
-# drive_real tag e2e-pwg-<arm tag> (one start per arm, `arms "$PWG" t-` runs once), A7 and A8d tag their own direct start, and
-# the three leftover-token runs tag e2e-pwg-lt-<world>.
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A1 why=the runner has no source guard; arm A1 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A2 why=the runner has no source guard; arm A2 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A3 why=the runner has no source guard; arm A3 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A4 why=the runner has no source guard; arm A4 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A5 why=the runner has no source guard; arm A5 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A5b why=the runner has no source guard; arm A5b reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A6a why=the runner has no source guard; arm A6a reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A6b why=the runner has no source guard; arm A6b reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A6c why=the runner has no source guard; arm A6c reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A6d why=the runner has no source guard; arm A6d reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A7 why=the runner has no source guard; arm A7 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A8d why=the runner has no source guard; arm A8d reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-A9 why=the runner has no source guard; arm A9 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-RLT why=the runner has no source guard; arm RLT reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-RSSD why=the runner has no source guard; arm RSSD reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-RHR why=the runner has no source guard; arm RHR reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-RHB why=the runner has no source guard; arm RHB reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-RTS why=the runner has no source guard; arm RTS reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-RTSF why=the runner has no source guard; arm RTSF reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-t-R0 why=the runner has no source guard; arm R0 reads the runner's own exit and GATE lines, which only a real start prints
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-lt-live why=the runner has no source guard; the --leftover-tokens subcommand's exit on the live tree is read from a real start
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-lt-comment why=the runner has no source guard; the --leftover-tokens subcommand's exit on the comment tree is read from a real start
-e2e core/skills/ai-dlc-update/reconcile/post-write-gates.sh e2e-pwg-lt-none why=the runner has no source guard; the --leftover-tokens subcommand's exit on the none tree is read from a real start
-nested core/skills/ai-dlc-update/reconcile/post-write-gates.sh core/skills/ai-dlc-update/reconcile/post-write-gates.sh why=the real leftover-tokens gate (arms RLT and R0) is the runner starting itself with --leftover-tokens
-nested core/skills/ai-dlc-update/reconcile/post-write-gates.sh core/scripts/sync-taught-schema.sh why=the real taught-schema gate (arms RTS, RTSF and R0) starts the consumer's installed scripts/ai-dlc/sync-taught-schema.sh --check, counted against core/scripts/ by the judge's install map
+# The runner, reconcile/post-write-gates.sh, is loadable (pwg_main), so every arm asks it in process (pwg_ip in run.sh) and
+# one CLI start per distinct exit is a cli cell, compared byte for byte (stdout, stderr, exit, the per-gate .out files) with
+# that arm's own in-process pass on the same --out path: R0 = 0 (all five gates real), A1 = 1, A7 = 2.
+cli core/skills/ai-dlc-update/reconcile/post-write-gates.sh cli-R0
+cli core/skills/ai-dlc-update/reconcile/post-write-gates.sh cli-A1
+cli core/skills/ai-dlc-update/reconcile/post-write-gates.sh cli-A7
+# The programs the runner starts. The parent is an in-process pass, recorded in the start log by the `#inproc` marker pwg_ip
+# appends, or the cli-R0 start.
+nested core/skills/ai-dlc-update/reconcile/post-write-gates.sh core/skills/ai-dlc-update/reconcile/post-write-gates.sh why=the real leftover-tokens gate is the runner starting itself with --leftover-tokens; the parent is an in-process pass recorded by a marker (arms RLT and R0) or the cli-R0 start
+nested core/skills/ai-dlc-update/reconcile/post-write-gates.sh core/scripts/sync-taught-schema.sh why=the real taught-schema gate starts the consumer's installed scripts/ai-dlc/sync-taught-schema.sh --check, counted against core/scripts/ by the judge's install map; the parent is an in-process pass recorded by a marker (arms RTS, RTSF and R0) or the cli-R0 start
