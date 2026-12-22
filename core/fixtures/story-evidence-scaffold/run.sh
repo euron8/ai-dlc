@@ -1320,7 +1320,7 @@ if gsel rbriefs; then
     # rb_in <cwd> <gen-round-briefs args...>: one in-process pass of grb_main; prints stdout and stderr merged, returns its status.
     # The cwd matters: a default-role run asks the sibling renderer about "$PWD".
     rb_in() { se_in "$1" "$RB_D/gen-round-briefs.sh" grb_main "${@:2}"; }
-    RB_W="$WORK/world-rbriefs"; RB_S="$RB_W/shards/stories-repair-p2"
+    RB_W="$WORK/world-rbriefs"; RB_SH="$RB_W/_bmad-output/planning-artifacts/s9/shards"; RB_S="$RB_SH/stories-repair-p2"
     mkdir -p "$RB_W/stories" "$RB_W/find" "$RB_S" "$RB_W/lane/shards/stories-serial-repair-p2" || bad "RBRIEFS: FIXTURE BROKEN -- cannot make the world"
     printf '1\tstory-1-1.md\n2\tstory-1-2.md\n3\tstory-2-1.md\n' > "$RB_W/map"
     printf 'stories-p2/1.md#F-1 (MAJOR)\n' > "$RB_W/find/1.txt"
@@ -1343,15 +1343,25 @@ if gsel rbriefs; then
     printf 'JOINED: %s (2 parts, 2 writers)\nESCALATED-COUNT: 0\nLANE-ARTIFACT: stories-serial --pass 2\nLANE-ARTIFACT-PATH: _bmad-output/planning-artifacts/s9\nLANE-EDGES: files, by edit set\nLANE: 1 files: a.md parts: 1.md\nLANE-COUNT: 1\nFANIN-COUNT: 1\nFANIN: CROSS: stories-p2/cross.md#F-1 files: - (lanes out)\n' "$RB_W/stories-repair-p2.md" > "$RB_S/.join-plan"
     rb_lout="$(rb_in "$RB_W" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/lane-out" --plan-file "$RB_S/.join-plan")"; rb_lrc=$?
     if [ "$rb_lrc" -eq 0 ] && grep -qxF 'stories-p2/cross.md#F-1 (MAJOR)' "$RB_W/lane-out/cross.brief" \
-       && grep -qF 'two rounds of edits stale' "$RB_W/lane-out/cross.brief" \
+       && grep -qF 'one round of edits stale' "$RB_W/lane-out/cross.brief" && ! grep -qF 'two rounds of edits stale' "$RB_W/lane-out/cross.brief" \
        && ! grep -qE '^(Deliverable|shard):' "$RB_W/lane-out/cross.brief" && [ ! -e "$RB_W/lane-out/lane.cmd" ] \
-       && grep -qF -- '--artifact stories-serial --pass 2 --artifact-path _bmad-output/planning-artifacts/s9 ' <<< "$rb_lout"; then
-      ok "RBRIEFS: --plan-file briefs cross as fan-in text for the lane round stories-serial --pass 2: the token line, the stale-derivation note, no deliverable, no lane.cmd, the lane join still printed"
+       && grep -qF 'fan-in briefs of the round stories-serial --pass 2)' <<< "$rb_lout" && ! grep -qF 'lane join:' <<< "$rb_lout"; then
+      ok "RBRIEFS: --plan-file on a plan whose one LANE: line carries no LANE-ITEM: briefs cross as fan-in text for the round stories-serial --pass 2: the token line, the one-round staleness note, no deliverable, no lane.cmd and no lane join line"
     else
       bad "RBRIEFS: lane rc=$rb_lrc brief=[$(head -n 3 "$RB_W/lane-out/cross.brief" 2>/dev/null | cut -c1-120 | tr '\n' ' ')] lane.cmd=$([ -e "$RB_W/lane-out/lane.cmd" ] && echo present || echo absent) out=[$rb_lout]"
     fi
     sed '/^FANIN: CROSS: /d' "$RB_S/.join-plan" > "$RB_W/plan-zero"
     { cat "$RB_S/.join-plan"; printf 'LANE-ITEM: 1 CROSS: cross.md#F-1 files: a.md\n'; } > "$RB_W/plan-two"
+    # The twin of the lane cell above: the same cross item owned by a LANE-ITEM: line, so a lane round exists and is joined.
+    { cat "$RB_W/plan-zero"; printf 'LANE-ITEM: 1 CROSS: cross.md#F-1 files: a.md\n'; } > "$RB_W/plan-item"
+    rb_iout="$(rb_in "$RB_W" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/item-out" --plan-file "$RB_W/plan-item")"; rb_irc=$?
+    if [ "$rb_irc" -eq 0 ] && grep -qxF 'stories-p2/cross.md#F-1 (MAJOR)' "$RB_W/item-out/cross.brief" \
+       && grep -qF 'two rounds of edits stale' "$RB_W/item-out/cross.brief" && ! grep -qF 'one round of edits stale' "$RB_W/item-out/cross.brief" \
+       && grep -qxF 'lane join: scripts/ai-dlc/join-remediator-shards.sh --sprint 9 --artifact stories-serial --pass 2 --artifact-path _bmad-output/planning-artifacts/s9 --since <ISO> --until <ISO>' <<< "$rb_iout"; then
+      ok "RBRIEFS: --plan-file on a plan whose lane carries a LANE-ITEM: line prints the lane join of stories-serial --pass 2 and briefs cross with the two-rounds staleness note"
+    else
+      bad "RBRIEFS: lane-item plan rc=$rb_irc out=[$rb_iout] stale=[$(grep -oE '(one round|two rounds) of edits stale' "$RB_W/item-out/cross.brief" 2>/dev/null)]"
+    fi
     TW_STATE="$RB_S $RB_W/zero-out"
     se_twin rbriefs-zero "$RB_W" "$RB_D/gen-round-briefs.sh" grb_main cli-rbriefs-zero $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/zero-out" --plan-file "$RB_W/plan-zero"
     rb_z="$TW_OUT"; rb_zrc=$TW_RC; TW_STATE=""
@@ -1668,7 +1678,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       echo "HERMETIC-CONSUMED core/team-roles/adversary.md"
       printf 'focus\n' > "$RB_W/focus"
       printf '2\tstory-1-2.md\n3\tstory-2-1.md\n' > "$RB_W/map-derived"
-      rb_e="$(rb_in "$PWD" --round elicitation --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map-derived" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" --shard-dir "$RB_W/shards/stories-elicitation" --out-dir "$RB_W/elic-out")"; rb_erc=$?
+      rb_e="$(rb_in "$PWD" --round elicitation --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map-derived" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" --shard-dir "$RB_SH/stories-elicitation" --out-dir "$RB_W/elic-out")"; rb_erc=$?
       rb_m='Method: invoke `/bmad-advanced-elicitation` with the Skill tool, scoped to your part; it supplies the method. Record findings and edit nothing.'
       rb_sk="$(grep -c '^skill: bmad-advanced-elicitation ' "$RB_W/elic-out/2.brief" 2>/dev/null)" || rb_sk=0
       rb_xs="$(grep -c '^skill: bmad-advanced-elicitation ' "$RB_W/elic-out/cross.brief" 2>/dev/null)" || rb_xs=0
@@ -1701,9 +1711,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       printf '# stories adversarial pass 1\n' > "$RB_W/stories-adversarial-p1.md"
       printf '# stories adversarial pass 2\n' > "$RB_W/stories-adversarial-p2.md"
       printf '# stories repair pass 1\n' > "$RB_W/stories-repair-p1.md"
-      printf '# doc\n\n## A\n\n## B\n' > "$RB_W/doc.md"
-      printf '1\t1\t3\tA\n2\t4\t5\tB\n' > "$RB_W/map-sec"
-      rb_w="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_W/shards/stories-p2" --out-dir "$RB_W/whole-out")"; rb_wrc=$?
+      rb_w="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_SH/stories-p2" --out-dir "$RB_W/whole-out")"; rb_wrc=$?
       rb_wn=0
       for rb_o in 1 2 3; do
         rb_c="$(grep -cF "$rb_ws" "$RB_W/whole-out/$rb_o.brief" 2>/dev/null)" || rb_c=0
@@ -1719,7 +1727,7 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       fi
       # One run, three properties: graph's artifact name (--artifact stories-adversarial), a gap (--pass 4 with no p3 among
       # the priors) and a decoy (p1 beside p2) -> the p2 prior path verbatim: the highest k below M, never literal M-1.
-      rb_3="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories-adversarial --pass 4 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --prior "$RB_W/stories-adversarial-p2.md" --shard-dir "$RB_W/shards/stories-p4" --out-dir "$RB_W/whole3-out")"; rb_3rc=$?
+      rb_3="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories-adversarial --pass 4 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --prior "$RB_W/stories-adversarial-p2.md" --shard-dir "$RB_SH/stories-p4" --out-dir "$RB_W/whole3-out")"; rb_3rc=$?
       rb_3p2="$(grep -cF "$rb_n2" "$RB_W/whole3-out/1.brief" 2>/dev/null)" || rb_3p2=0
       rb_3p1="$(grep -cF "$rb_n1" "$RB_W/whole3-out/1.brief" 2>/dev/null)" || rb_3p1=0
       if [ "$rb_3rc" -eq 0 ] && [ "$rb_3p2" -eq 1 ] && [ "$rb_3p1" -eq 0 ]; then
@@ -1728,19 +1736,107 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
         bad "RBRIEFS: whole-story pass 4 gap rc=$rb_3rc p2-named=$rb_3p2 p1-named=$rb_3p1 out=[$rb_3]"
       fi
       # No pass record among the priors (a repair record only): the prior records line, no whole-story sentence.
-      rb_z="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-repair-p1.md" --shard-dir "$RB_W/shards/stories-none-p2" --out-dir "$RB_W/wholenone-out")"; rb_zrc=$?
+      rb_z="$(rb_in "$PWD" --round review --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-repair-p1.md" --shard-dir "$RB_SH/stories-none-p2" --out-dir "$RB_W/wholenone-out")"; rb_zrc=$?
       rb_zx="$(cat "$RB_W/wholenone-out/1.brief" "$RB_W/wholenone-out/2.brief" "$RB_W/wholenone-out/3.brief" 2>/dev/null | grep -cF "$rb_ws")" || rb_zx=0
       if [ "$rb_zrc" -eq 0 ] && [ "$rb_zx" -eq 0 ] && grep -qF "$rb_pl" "$RB_W/wholenone-out/1.brief" 2>/dev/null; then
         ok "RBRIEFS: a files-axis pass 2 whose only prior is a repair record briefs its part shards with the prior records line and no whole-story sentence"
       else
         bad "RBRIEFS: whole-story no pass record rc=$rb_zrc sentences=$rb_zx part-prior=$(grep -cF "$rb_pl" "$RB_W/wholenone-out/1.brief" 2>/dev/null) out=[$rb_z]"
       fi
-      rb_s="$(rb_in "$PWD" --round review --axis sections --sprint 9 --artifact prd --pass 2 --map "$RB_W/map-sec" --doc "$RB_W/doc.md" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_W/shards/prd-p2" --out-dir "$RB_W/whole-sec")"; rb_src=$?
-      rb_sx="$(cat "$RB_W/whole-sec/1.brief" "$RB_W/whole-sec/2.brief" "$RB_W/whole-sec/cross.brief" 2>/dev/null | grep -cF "$rb_ws")" || rb_sx=0
-      if [ "$rb_src" -eq 0 ] && [ "$rb_sx" -eq 0 ] && grep -qF "$rb_pl" "$RB_W/whole-sec/1.brief" 2>/dev/null; then
-        ok "RBRIEFS: a sections-axis pass 2 with --prior briefs its part shard with the prior records line and no whole-story sentence"
+      # The sections and subject axes check --map against the REAL full map, so both cells read the sectioned subject world RS1
+      # that partition-subject.sh and partition-document.sh built above: the prd of four ## sections (map-sec) and the
+      # five-part subject (map: SPEC whole, then prd's four sections). Nothing above edited its SPEC.md or prd.md.
+      if [ ! -f "$RB_D/partition-subject.sh" ] || [ ! -f "$RB_D/partition-document.sh" ] || [ ! -f "$RB_D/merge-adversarial-shards.sh" ]; then
+        case "$HE" in
+          */core/scripts/*) bad "RBRIEFS-REVIEW: FIXTURE BROKEN -- partition-subject.sh, partition-document.sh or merge-adversarial-shards.sh is absent in the distribution" ;;
+          *) echo "SKIP RBRIEFS-REVIEW: partition-subject.sh, partition-document.sh or merge-adversarial-shards.sh is not installed in this consumer yet; nothing was checked" ;;
+        esac
+      elif [ "$(grep -c . "$RS1/map-sec" 2>/dev/null)" != 4 ] || [ "$(grep -c . "$RS1/map" 2>/dev/null)" != 5 ]; then
+        bad "RBRIEFS-REVIEW: FIXTURE BROKEN -- the sectioned subject world holds no 4-row section map and 5-row subject map"
       else
-        bad "RBRIEFS: whole-story sections control rc=$rb_src sentences=$rb_sx part-prior=$(grep -cF "$rb_pl" "$RB_W/whole-sec/1.brief" 2>/dev/null) out=[$rb_s]"
+        # The sections run takes a derived map, rows 2 and 4 of the real four-row one, so K (4) differs from its row count (2).
+        sed -n '2p;4p' "$RS1/map-sec" > "$RS1/map-sec-der"
+        rb_s="$(rb_in "$RS1" --round review --axis sections --sprint 900 --artifact prd --pass 2 --map map-sec-der --doc "$RPRD" --focus "$RB_W/focus" --role-file "$RB_ROLE" --prior "$RB_W/stories-adversarial-p1.md" --shard-dir "$RB_PR/s900/shards/prd-p2" --out-dir "$RB_W/whole-sec")"; rb_src=$?
+        rb_sx="$(cat "$RB_W/whole-sec/2.brief" "$RB_W/whole-sec/4.brief" "$RB_W/whole-sec/cross.brief" 2>/dev/null | grep -cF "$rb_ws")" || rb_sx=0
+        if [ "$rb_src" -eq 0 ] && [ "$rb_sx" -eq 0 ] && grep -qF "$rb_pl" "$RB_W/whole-sec/4.brief" 2>/dev/null; then
+          ok "RBRIEFS: a sections-axis pass 2 with --prior briefs its part shard with the prior records line and no whole-story sentence"
+        else
+          bad "RBRIEFS: whole-story sections control rc=$rb_src sentences=$rb_sx part-prior=$(grep -cF "$rb_pl" "$RB_W/whole-sec/4.brief" 2>/dev/null) out=[$rb_s]"
+        fi
+        if [ "$(cd "$RB_W/whole-sec" 2>/dev/null && ls *.brief 2>/dev/null | tr '\n' ' ')" = "2.brief 4.brief cross.brief " ] \
+           && grep -qxF 'shard: 2/4 ## Beta' "$RB_W/whole-sec/2.brief" && grep -qxF 'shard: 4/4 ## Delta' "$RB_W/whole-sec/4.brief" \
+           && grep -qxF 'shard: cross/4 g1/1 1, 2, 3, 4' "$RB_W/whole-sec/cross.brief" \
+           && grep -qF 'citing two or more of the map ordinals (1, 2, 3, 4).' "$RB_W/whole-sec/cross.brief"; then
+          ok "RBRIEFS-SEC-DERIVED: a derived sections map (ordinals 2, 4) briefs those two parts and cross with K = 4, the full map's count: 2/4, 4/4 and cross/4 covering 1..4, any of which the cross brief may cite"
+        else
+          bad "RBRIEFS-SEC-DERIVED: rc=$rb_src shards=[$(cat "$RB_W/whole-sec/"*.brief 2>/dev/null | grep '^shard:' | tr '\n' '|')] cite=[$(grep -oE 'map ordinals \([0-9, ]*\)' "$RB_W/whole-sec/cross.brief" 2>/dev/null)]"
+        fi
+        # --mark KEY: every heading of this map opens with `## `, which bash reads as a comment in the closing command. The command
+        # carries the shard's key alone; the shard: line keeps the heading.
+        rb_mk="scripts/ai-dlc/wait-for-deliverable.sh --mark $RB_PR/s900/shards/prd-p2"
+        if grep -qE '^shard: 4/[0-9]+ ## Delta$' "$RB_W/whole-sec/4.brief" && grep -qF "$rb_bq$rb_mk/4.md convergence adversary 4 findings=<n>$rb_bq" "$RB_W/whole-sec/4.brief" \
+           && grep -qF "$rb_bq$rb_mk/cross.md convergence adversary cross findings=<n>$rb_bq" "$RB_W/whole-sec/cross.brief"; then
+          ok "RBRIEFS-MARK: an adversary brief whose heading starts with '## ' closes with --mark <dir>/4.md convergence adversary 4 findings=<n>, and the cross brief with cross; the shard: line keeps the heading"
+        else
+          bad "RBRIEFS-MARK: part 4 shard=[$(grep -m1 '^shard:' "$RB_W/whole-sec/4.brief" 2>/dev/null)] mark=[$(grep -oE 'adversary [^`]*findings=<n>' "$RB_W/whole-sec/4.brief" 2>/dev/null)] cross mark=[$(grep -oE 'adversary [^`]*findings=<n>' "$RB_W/whole-sec/cross.brief" 2>/dev/null)]"
+        fi
+        # SUBJECT AXIS, one run per round kind. Elicitation is briefed from the full map; review pass 2 from a derived one, the
+        # full map's own rows 3 and 5 under a comment line, so K and the cross cover (5) differ from its row count (2).
+        rb_sub() { # <round> <pass> <map> <shard dir> <out dir>: one in-process pass in RS1
+          rb_in "$RS1" --round "$1" --axis subject --sprint 900 --artifact requirements --pass "$2" --map "$3" --shard-dir "$4" --out-dir "$5" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC"
+        }
+        { echo '# derived from requirements-p1'; sed -n '3p;5p' "$RS1/map"; } > "$RS1/map-der"
+        rb_sr="$RB_PR/s900/rounds"; rb_ss="$RB_PR/s900/shards"
+        rb_na="artifact: $RB_PR/s900/requirements-subject.md"
+        rb_ns="$(cd "$RS1" && shasum -a 256 "$RSPEC/SPEC.md" "$RPRD" | awk '{ s = s (NR == 1 ? " SPEC@" : " prd@") $1 } END { print "artifact_sha:" s }')"
+        rb_se="$(rb_sub elicitation elicitation map "$rb_ss/requirements-elicitation" "$rb_sr/elic")"; rb_serc=$?
+        rb_ed="$RS1/$rb_sr/elic"; rb_nn=0
+        for rb_o in 1 2 3 4 5 cross; do
+          if grep -qxF "$rb_na" "$rb_ed/$rb_o.brief" 2>/dev/null && grep -qxF "$rb_ns" "$rb_ed/$rb_o.brief"; then rb_nn=$((rb_nn + 1)); fi
+        done
+        if [ "$rb_serc" -eq 0 ] && [ "$rb_nn" -eq 6 ] && [ "${#rb_ns}" -eq 152 ] \
+           && grep -qxF 'shard: 1/5 SPEC (whole file)' "$rb_ed/1.brief" && grep -qF "Your part: the WHOLE file $RSPEC/SPEC.md, lines 1-3, part 1 of" "$rb_ed/1.brief" \
+           && grep -qxF 'shard: 3/5 prd ## Beta' "$rb_ed/3.brief" && grep -qF "Your span: lines 23-40 of the REAL file $RPRD, part 3 of" "$rb_ed/3.brief" \
+           && grep -qxF 'shard: cross/5 g1/1 1, 2, 3, 4, 5' "$rb_ed/cross.brief" && grep -qxF "$rb_m" "$rb_ed/3.brief" \
+           && grep -qF '`lead_role: requirements.md`' "$rb_ed/3.brief" && grep -qF '`lead_role: requirements.md`' "$rb_ed/cross.brief" \
+           && [ "$(cat "$rb_ed/join.cmd")" = "scripts/ai-dlc/wait-for-deliverable.sh --complete --shard-header elicitation $rb_ss/requirements-elicitation/1.md $rb_ss/requirements-elicitation/2.md $rb_ss/requirements-elicitation/3.md $rb_ss/requirements-elicitation/4.md $rb_ss/requirements-elicitation/5.md $rb_ss/requirements-elicitation/cross.md" ]; then
+          ok "RBRIEFS-SUBJ-ELIC: a subject elicitation round briefs the 5 parts and cross: shard lines 1/5 SPEC (whole file), 3/5 prd ## Beta and cross/5 g1/1 1..5, each part's real file and lines, the manifest and both stems' shas in all 6 briefs, lead_role: requirements.md, join flag elicitation"
+        else
+          bad "RBRIEFS-SUBJ-ELIC: rc=$rb_serc notarized=$rb_nn/6 want=[$rb_ns] lead_role=[$(grep -oE 'lead_role: [a-z.-]+' "$rb_ed/3.brief" 2>/dev/null | head -n 1)] shards=[$(cat "$rb_ed/1.brief" "$rb_ed/3.brief" "$rb_ed/cross.brief" 2>/dev/null | grep '^shard:' | tr '\n' '|')] join=[$(cat "$rb_ed/join.cmd" 2>/dev/null)] out=[$rb_se]"
+        fi
+        rb_sd="$(rb_sub review 2 map-der "$rb_ss/requirements-p2" "$rb_sr/rev")"; rb_sdrc=$?
+        rb_rd="$RS1/$rb_sr/rev"
+        if [ "$rb_sdrc" -eq 0 ] && [ "$(cd "$rb_rd" && ls *.brief 2>/dev/null | tr '\n' ' ')" = "3.brief 5.brief cross.brief " ] \
+           && grep -qxF 'shard: 3/5 prd ## Beta' "$rb_rd/3.brief" && grep -qxF 'shard: 5/5 prd ## Delta' "$rb_rd/5.brief" \
+           && grep -qxF 'shard: cross/5 g1/1 1, 2, 3, 4, 5' "$rb_rd/cross.brief" && grep -qF 'citing two or more of the map ordinals (1, 2, 3, 4, 5).' "$rb_rd/cross.brief" \
+           && grep -qxF "$(sed -n 2p "$RS1/map")" "$rb_rd/cross.brief" && grep -qxF "$rb_na" "$rb_rd/5.brief" && grep -qxF "$rb_ns" "$rb_rd/5.brief" \
+           && [ "$(cat "$rb_rd/join.cmd")" = "scripts/ai-dlc/wait-for-deliverable.sh --complete --shard-header convergence $rb_ss/requirements-p2/3.md $rb_ss/requirements-p2/5.md $rb_ss/requirements-p2/cross.md" ]; then
+          ok "RBRIEFS-SUBJ-REVIEW: a derived subject map (ordinals 3, 5) briefs those two parts and cross with K = 5, the full map's count: 3/5, 5/5 and cross/5 covering 1..5 with the full map's rows; join flag convergence"
+        else
+          bad "RBRIEFS-SUBJ-REVIEW: rc=$rb_sdrc shards=[$(cat "$rb_rd"/*.brief 2>/dev/null | grep '^shard:' | tr '\n' '|')] join=[$(cat "$rb_rd/join.cmd" 2>/dev/null)] out=[$rb_sd]"
+        fi
+        # Refusals, each one property apart from the review run above, which wrote briefs: nothing is written, not even --out-dir.
+        # The foreign row is row 5 one line short, a row the full map does not print.
+        awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "5" { $4 = $4 - 1 } { print }' "$RS1/map-der" > "$RS1/map-foreign"
+        rb_f1="$(rb_sub review 2 map-der "$rb_sr/rev/shards/requirements-p2" "$rb_sr/no-rounds")"; rb_f1rc=$?
+        rb_f2="$(rb_sub review 2 map-der "$rb_ss/requirements-p3" "$rb_sr/no-name")"; rb_f2rc=$?
+        rb_f3="$(rb_sub review 2 map-foreign "$rb_ss/requirements-p2" "$rb_sr/no-row")"; rb_f3rc=$?
+        if [ "$rb_f1rc" -eq 2 ] && [ ! -e "$RS1/$rb_sr/no-rounds" ] && [ ! -e "$RS1/$rb_sr/rev/shards" ] \
+           && grep -qF -- "--shard-dir '$rb_sr/rev/shards/requirements-p2' is not [<project root>/]_bmad-output/planning-artifacts/s900/shards/<name>" <<< "$rb_f1"; then
+          ok "RBRIEFS-REFUSE-DIR: a --shard-dir under rounds/ refuses with exit 2 naming the shape, and writes nothing"
+        else
+          bad "RBRIEFS-REFUSE-DIR: rc=$rb_f1rc [$rb_f1]"
+        fi
+        if [ "$rb_f2rc" -eq 3 ] && [ ! -e "$RS1/$rb_sr/no-name" ] && grep -qF "is not named requirements-p2;" <<< "$rb_f2"; then
+          ok "RBRIEFS-REFUSE-NAME: a subject review of pass 2 into requirements-p3 refuses with exit 3 naming requirements-p2, and writes nothing"
+        else
+          bad "RBRIEFS-REFUSE-NAME: rc=$rb_f2rc [$rb_f2]"
+        fi
+        if [ "$rb_f3rc" -eq 3 ] && [ ! -e "$RS1/$rb_sr/no-row" ] && grep -qF "row '$(tail -n 1 "$RS1/map-foreign")' is not a row of the full map partition-subject.sh --map prints" <<< "$rb_f3"; then
+          ok "RBRIEFS-REFUSE-ROW: a --map whose second row is not in the full map refuses with exit 3 naming that row, and writes nothing"
+        else
+          bad "RBRIEFS-REFUSE-ROW: rc=$rb_f3rc [$rb_f3]"
+        fi
       fi
     fi
     # BL-1187 ROLE LINE and the bound-definition omission. A part brief names its role on a `role: <r>` line and omits the
@@ -1790,11 +1886,11 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
           local w="$WORK/rv-$1" r adv o="$WORK/rv-$1/out-$2" rv_foc="$RB_W/focus"
           [ "$1" != focus ] || rv_foc="$WORK/focus-role"
           if [ "$2" = review ]; then
-            r=adversary; mkdir -p "$w/shards"
-            ( cd "$w" && rv_gen "$1" "$2" --round review --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$rv_foc" --shard-dir "$w/shards/rev" --out-dir "$o" >/dev/null 2>&1 )
+            r=adversary
+            ( cd "$w" && rv_gen "$1" "$2" --round review --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$rv_foc" --shard-dir "$w/_bmad-output/planning-artifacts/s9/shards/rev" --out-dir "$o" >/dev/null 2>&1 )
           else
             r=remediator
-            ( cd "$w" && rv_gen "$1" "$2" --round repair --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --findings-dir "$RB_W/find" --shard-dir "$w/shards/rep" --out-dir "$o" >/dev/null 2>&1 )
+            ( cd "$w" && rv_gen "$1" "$2" --round repair --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --findings-dir "$RB_W/find" --shard-dir "$w/_bmad-output/planning-artifacts/s9/shards/rep" --out-dir "$o" >/dev/null 2>&1 )
           fi
           printf 'sent=%s role=%s deliv=%s shard=%s' "$(grep -cF ".claude/team-roles/$r.md (whole file" "$o/1.brief" 2>/dev/null)" "$(grep -cxF "role: $r" "$o/1.brief" 2>/dev/null)" \
             "$(grep -c '^Deliverable: ' "$o/1.brief" 2>/dev/null)" "$(grep -c '^shard: ' "$o/1.brief" 2>/dev/null)"

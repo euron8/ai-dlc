@@ -1348,6 +1348,10 @@ grep '^next: ' "$WD/ngm.out" > "$WD/ngm.got"
 #   GRN  a native arm printing PASS with examined=0: exit 1, `examined-nothing`, no nonce. control: GRO (examined=4 passes).
 #   GRC1 close with no snapshot on disk: exit 1, no gate-log entry, OPEN still set. control: GRC2.
 #   GRC2 the same close once the snapshot exists: exit 0, exactly ONE `## Gate Log:` entry, OPEN cleared (D4). control: GRC1.
+#   GRCP that close's snapshot held a lead activity line quoting `(nonce <n>)` and the last_gate_passed text: the op still
+#        ran (last_gate_passed set, its activity line written). control: GRC3 (the op's own write is what skips a retry).
+#   GRCE the snapshot after GRC3 moved on to a later gate: re-applying GRN's op leaves both position fields and the one
+#        activity line as they are. Twin: that line gone and the field still GRN's: skipped too. control: GRCP (the op runs).
 #   GRW22 the ledger carries `22 WAIVED` (gate-transition.sh's row, on no arms row): GRC2 still exits 0, and the
 #        close writes one GATE_METRIC row 22 FAIL_WAIVED naming the first header, and a gate-log row. control: GRM.
 #   GRWT that close's GATE-RUN line counts row 22 WAIVED and judgment row 1's FAIL_WAIVED (its waiver verified
@@ -1477,8 +1481,11 @@ else bad "GRC1 rc=$GRC entries=$(gr_entries): $(grep -E '^(GATE-RUN|REMEDY)' "$G
 if grep -qxF 'LEAD-ROWS: H1' "$GRW/gra.out" && [ "$(grep -A1 '^LEAD-ROWS: ' "$GRW/gra.out" | tail -1 | cut -c1-11)" = "ADJUDICATE " ]; then
   ok "GRLR arms prints LEAD-ROWS: H1 (the one lead row close demands) on the line before ADJUDICATE"
 else bad "GRLR: $(grep -E '^(LEAD-ROWS|ADJUDICATE)' "$GRW/gra.out" | tr '\n' ' ')"; fi
+# GRCP: the lead's own mid-gate activity line quotes both texts the op writes for this nonce, before any op has run.
+GRTS="${GRN#planning-}"; GRTS="${GRTS:0:4}-${GRTS:4:2}-${GRTS:6:5}:${GRTS:11:2}:${GRTS:13:3}"
+GRPROSE="- 2026-10-25T21:00Z GATE MERGE LANDED (nonce $GRN): both parts delivered; close writes - last_gate_passed: toy ($GRTS)"
 GRCORE5="$(printf -- '- %s: none\n' context_reminders_sent last_yellow_fire_tokens last_yellow_fire_turns last_red_fire_tokens last_red_fire_turns)"
-printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: old.md\n- last_gate_passed: none\n- branch: main\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n- 2026-10-25T20:00Z older entry\n\n## Context Reminders\n%s\n- hard_block_count: 1\n- 2026-12-01T00:00:00Z note\n- hard_block_class[]: [spec_ambiguity]\n- `last_red_fire_turns`: 3\n' "$GRCORE5" > "$GRR/_bmad-output/pipeline-snapshot.md"
+printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: old.md\n- last_gate_passed: none\n- branch: main\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n%s\n- 2026-10-25T20:00Z older entry\n\n## Context Reminders\n%s\n- hard_block_count: 1\n- 2026-12-01T00:00:00Z note\n- hard_block_class[]: [spec_ambiguity]\n- `last_red_fire_turns`: 3\n' "$GRPROSE" "$GRCORE5" > "$GRR/_bmad-output/pipeline-snapshot.md"
 # GRCX: OPEN names another nonce; close GRN refuses before the snapshot op, the gate log and the metrics.
 GROF="$GRR/_bmad-output/.gate-checkpoint/OPEN"; GRXO="planning-20261120T150000Z"
 cp "$GRR/_bmad-output/pipeline-snapshot.md" "$GRW/snap.pre"; printf '%s\n' "$GRXO" > "$GROF"
@@ -1553,12 +1560,32 @@ if grep -qF '"verdict":"FAIL_WAIVED"' <<< "$GRFWR" && grep -qF "\"waiver_id\":\"
   ok "GRFW close keeps judgment row 1's FAIL_WAIVED verdict FAIL_WAIVED with its waiver_id in GATE_METRIC and the gate log; ledger row 1 PASS"
 else bad "GRFW metrics: $(cut -c1-300 <<< "$GRFWR") ledger=[$GRFWL]"; fi
 GRSN="$GRR/_bmad-output/pipeline-snapshot.md"
-gr_act() { grep -cF "(nonce $GRN)" "$GRSN"; }
+gr_act() { grep -cF "Z gate toy passed (nonce $GRN)" "$GRSN"; }
+if [ "$(grep -cxF -- "$GRPROSE" "$GRSN")" = 1 ] && grep -qxF -- "- last_gate_passed: toy ($GRTS)" "$GRSN" && [ "$(gr_act)" = 1 ]; then
+  ok "GRCP a lead prose line quoting (nonce <n>) and the last_gate_passed text did not stand in for the op: GRC2's close set last_gate_passed and wrote its activity line"
+else bad "GRCP prose=$(grep -cxF -- "$GRPROSE" "$GRSN") activity=$(gr_act) want last_gate_passed: toy ($GRTS), got: $(grep '^- last_gate_passed' "$GRSN")"; fi
 [ "$(gr_act)" = 1 ] || bad "GRC2 the op wrote $(gr_act) activity line(s) naming the nonce, not one"
 gr_run grc3 close --gate toy --nonce "$GRN" --sprint 7 --step requirements.md --transcript-dir "$GRTD"
 if [ "$GRC" = 0 ] && [ "$(gr_entries)" = 1 ] && [ "$(gr_act)" = 1 ]; then
   ok "GRC3 a close retried after the snapshot op had succeeded: exit 0, still one gate-log entry and one activity line (the op is not called twice)"
 else bad "GRC3 rc=$GRC entries=$(gr_entries) activity=$(gr_act): $(grep -E '^(GATE-RUN|REMEDY)' "$GRW/grc3.out" | head -2 | tr '\n' ' ')"; fi
+# GRCE: the guard close calls (snapshot_apply, on scratch copies of the GRC3 snapshot, with GRN's arms record): a later gate has
+# since replaced the position; then the op's activity line has rotated out. Neither re-close writes.
+mkdir -p "$GRW/re" || { echo "FIXTURE BROKEN: GRCE dir" >&2; exit 2; }
+GRCE="$(python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import gate_run as g
+r, src, d, n = sys.argv[2:6]; ts = json.load(open(r + "/_bmad-output/gate-run/" + n + ".json"))["ts"]; s = open(src).read()
+act = "- %sZ gate toy passed (nonce %s)" % (ts[:-4], n)
+later = s.replace("\n- last_gate_passed: toy (%s)" % ts, "\n- last_gate_passed: later (2026-12-31T00:00:00Z)").replace("\n- current_step_file: requirements.md", "\n- current_step_file: later.md")
+out = [s.count(act), later.count("later")]
+for t in (later, s.replace(act + "\n", "")):
+    p = d + "/pipeline-snapshot.md"; open(p, "w").write(t)
+    rc = g.snapshot_apply(r, p, "toy", ts, "requirements.md", n)[0]; a = open(p).read()
+    pos = [l.split(": ", 1)[1].split(" ")[0] for l in a.split("\n") if l.startswith(("- current_step_file: ", "- last_gate_passed: "))]
+    out += [rc, ",".join(pos), a.count(act)]
+print(*out)' "$GRW/core/scripts" "$GRR" "$GRSN" "$GRW/re" "$GRN")"
+[ "$GRCE" = "1 2 0 later.md,later 1 0 requirements.md,toy 0" ] \
+  && ok "GRCE a gate re-closed after a later gate passed moves neither last_gate_passed nor current_step_file and adds no second activity line; with the activity line rotated out, the field alone skips it" \
+  || bad "GRCE [$GRCE], not [1 2 0 later.md,later 1 0 requirements.md,toy 0]"
 
 # GA*/GB*: a second toy nonce at a fixed past time (no clock read), its arms record and worklist copied from GRN's.
 GAN="planning-20261120T142000Z"; GAD="$GRR/_bmad-output/gate-adjudication"; GARD="$GRR/_bmad-output/gate-run"

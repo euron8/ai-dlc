@@ -5,6 +5,9 @@
 #          --pass <M> --shard-dir <dir> --map <file> --out-dir <dir> [--role-file <path>] [--focus <file>]
 #          [--gated <file>] [--subject-dir <dir>] [--doc <path>] [--findings-dir <dir>] [--step-label <step file>]
 #          [--procedures-file <path>] [--prior <path>]...
+#        gen-round-briefs.sh --round review|elicitation --axis subject --sprint <N> --artifact <name> --pass <M>|elicitation
+#          --shard-dir <dir> --map <file> --out-dir <dir> --focus <file> [--gated <file>] [--role-file <path>]
+#          [--step-label <step file>] [--procedures-file <path>] [--prior <path>]... (SUBJECT AXIS REVIEW below)
 #        gen-round-briefs.sh --round repair --axis subject --sprint <N> --artifact <name> --pass <M>|party|elicitation
 #          --shard-dir <split dir> --map <file> --findings-dir <dir> --out-dir <dir> [--gated <file>] [--role-file <path>]
 #          [--plan-file <path>] (the requirements subject's part briefs; SUBJECT AXIS REPAIR below)
@@ -21,13 +24,24 @@
 # INPUTS
 #   --map FILE       files axis: one `<ordinal><TAB><basename>` per line (`merge-adversarial-shards.sh --map|--derived-map <dir>`).
 #                    sections axis: `<ordinal><TAB><first-line><TAB><last-line><TAB><heading>` (`partition-document.sh --map`).
-#                    subject axis (repair only): `<ordinal><TAB><file><TAB><first><TAB><last><TAB><stem heading>`
-#                    (`partition-subject.sh --map <N>`).
+#                    subject axis: `<ordinal><TAB><file><TAB><first><TAB><last><TAB><stem heading>`
+#                    (`partition-subject.sh --map <N>`). A later review pass takes the rows of `merge-adversarial-shards.sh
+#                    [--document <path> | --subject <N>] --derived-map <shard dir>`. On a review or elicitation round a
+#                    line opening with `#` is no row.
+#                    Sections and subject axes, review and elicitation: one brief per --map row, but <K>, the cross cover and
+#                    the ordinals the cross brief may cite are the FULL map's, read once from the sibling
+#                    `partition-document.sh --map <--doc>` or `partition-subject.sh --map <N> --manifest <subject manifest>`
+#                    (the merge's own calls). Exit 3, nothing written: a sibling absent, a subject that does not partition
+#                    (SERIAL), or a --map row that is not byte for byte a row of the full map.
 #   --shard-dir DIR  the pass directory `partition-document.sh --shard-dir` printed; each shard's deliverable is DIR/<ordinal>.md.
-#                    A trailing `/` is dropped once, at parse, so no path the run writes carries `//`.
+#                    A trailing `/` is dropped once, at parse, so no path the run writes carries `//`. It ends in
+#                    `planning-artifacts/s<--sprint>/shards/<one name>`, has no `..` segment and no second `planning-artifacts/`
+#                    above that one; a relative one starts at `${AI_DLC_STATE_DIR:-_bmad-output}/planning-artifacts/`. Any other
+#                    is exit 2 before anything is read or written, on every round that takes the option.
 #   --subject-dir D  files axis: the directory the map's basenames live in (stories/).   --doc P  sections axis: the document.
 #   --focus FILE     review and elicitation: the round's declared focus, copied verbatim into every brief (required).
-#   --gated FILE     optional locked-facts block, copied verbatim into every review brief and every subject-axis repair brief.
+#   --gated FILE     optional locked-facts block, copied verbatim into every review or elicitation brief and every subject-axis
+#                    repair brief.
 #   --findings-dir D repair: D/<ordinal>.txt holds that shard's finding tokens, one `<seat-file>#<id> (<severity>)` per line;
 #                    a shard with no file has no findings and gets no brief.
 #   --role-file P   the role contract the brief tells the member to read (default `.claude/team-roles/adversary.md`, or
@@ -44,7 +58,8 @@
 #   --procedures-file P  elicitation only: the file holding the generated `provenance-block/elicitation` region (default
 #                    `.claude/skills/ai-dlc/steps/_gate-procedures.md`). Elicitation briefs copy that region, which carries
 #                    the sub-skill's `skill:` and no `verdict:`, and name that skill as the shard's method.
-#   --step-label S   `lead_role:` value and the `--mark` step word's owner (default stories-test-strategy.md).
+#   --step-label S   `lead_role:` value (default requirements.md for a review or elicitation round on the subject axis,
+#                    stories-test-strategy.md for any other).
 #   --prior P        pass 2+ review: a prior pass's findings or a repair record the member must read (repeatable).
 #   --plan-file P    repair, SECOND run: the `PLAN-FILE:` path the parallel join printed (`<shard dir>/.join-plan`). This run
 #                    checks that every `--findings-dir`/cross.txt token is the key of EXACTLY ONE `CROSS:` item of the plan (a
@@ -55,11 +70,11 @@
 #                    and the join's CROSS-OPEN report sees it. No cross.md is dispatched: a file a cross shard and a lane part both
 #                    wrote is refused ("written by more than one agent").
 #
-# OUTPUT (--out-dir): one `<ordinal>.brief` per shard, `cross.brief` for a review or elicitation round, `join.cmd` holding the
+# OUTPUT (--out-dir): one `<ordinal>.brief` per --map row, `cross.brief` for a review or elicitation round, `join.cmd` holding the
 # beat-join command with every deliverable path and the flag the round kind owns; the join command is also printed. A repair
 # run without --plan-file never briefs cross; with a non-empty cross.txt it routes it and prints `cross: ...` naming the second run.
-# The --plan-file run writes `cross.brief` (the CROSS NOTE; no deliverable, no `lane.cmd`) and prints the lane join's `--artifact`,
-# `--pass` and `--artifact-path`.
+# The --plan-file run writes `cross.brief` (the CROSS NOTE; no deliverable, no `lane.cmd`) and, only when the plan has a
+# `LANE-ITEM:` line, prints the lane join with its `--artifact`, `--pass` and `--artifact-path`.
 # Loadable: the body is grb_main, behind a column-0 BASH_SOURCE guard, so sourcing defines functions and runs nothing.
 # PARTY REPAIR SEAT CHECK (--round repair --artifact <artifact>-party, or --axis subject --pass party): before any brief or out dir
 #   is written it runs the sibling join's `--seat-round <step> --sprint <N>`, <step> the word on the `seat-complete:` line of each
@@ -69,7 +84,9 @@
 #   seat file, its role and shard and the ledger it was looked up in. The remedy is to re-dispatch those seats as role-bound Agent
 #   spawns, then run this again. A step with no sharded seat file, a legacy or undatable round, a missing jq, an older join with
 #   no --seat-round and any join verdict other than 0 or 2 are NOTE lines on stderr and leave the exit as it was.
-# Exit: 0 written, 2 usage or an unreadable input, 3 a refusal (empty map, ordinal gap, provenance region absent or naming no skill; a repair
+# An adversary brief's closing `--mark` names the shard by its KEY, `<ordinal>` or `cross`, the shard file's basename without `.md`;
+# the `shard:` line alone carries the part's heading.
+# Exit: 0 written, 2 usage or an unreadable input, 3 a refusal (empty map, repeated ordinal, provenance region absent or naming no skill; a repair
 # run whose cross.txt token is also listed in a part's <ordinal>.txt; with --plan-file: no LANE-ARTIFACT line in the plan,
 # no cross.txt findings, or a cross.txt token with no or two CROSS items in the plan).
 #
@@ -88,6 +105,17 @@
 #   `.subject`; a --map row (ordinal, file, first, last) that differs from its part row; a column-7 copy not on disk; a
 #   findings file other than cross.txt named by no map ordinal (padding included); a SPEC part with no `.memlog.md` beside
 #   SPEC.md; an --out-dir outside the brief area; a brief over 16384 bytes.
+#
+# SUBJECT AXIS REVIEW (--round review|elicitation --axis subject): the requirements subject's adversary briefs.
+#   --pass is numeric for review and the word `elicitation` for elicitation (anything else is exit 2); the --shard-dir name is
+#   `requirements-p<--pass>` or `requirements-elicitation`, the only two `merge-adversarial-shards.sh --subject` reads (exit 3).
+#   --doc and --subject-dir are not taken. The subject manifest is `requirements-subject.md` in the sprint directory above
+#   --shard-dir. Every brief states the shard's whole notarization: `artifact:` the manifest's project-relative path and
+#   `artifact_sha:` one `<stem><sep><sha256>` pair per `file:` row of the manifest, hashed from disk at generation, <sep> being `@`
+#   only when the sibling `merge-adversarial-shards.sh --pair-sep` prints exactly `@`, else `=`. A part brief names the real file
+#   and its line range, read-only; the cross brief carries the full map. --out-dir must lie under
+#   _bmad-output/planning-artifacts/ and each brief is at most 16384 bytes, as on a party round. Exit 3, nothing written: no
+#   manifest, a listed file missing, an --out-dir outside the brief area, a brief over 16384 bytes.
 #
 # SINGLE REMEDIATOR (--round repair-single): the brief of the ONE remediator of a serial, unsharded or J3 repair, rendered by
 # the sibling render-brief.sh so it closes with `--mark-repair <record> <pass>`, never `--mark`.
@@ -159,6 +187,19 @@ grb_area_post() {
   ga_c="$(cd "$1" && pwd -P)" || grb_die "cannot enter $1"
   case "$ga_c" in "$GRB_AR/_bmad-output/planning-artifacts/"?*) ;; *) grb_die "$GRB_AMSG (it resolves to $ga_c)" 3 ;; esac
 }
+# grb_sdir_ok: --shard-dir is a directory the merge and the join read, `planning-artifacts/s<--sprint>/shards/<one name>`.
+grb_sdir_ok() {
+  gd_p="$SDIR"; gd_s="${AI_DLC_STATE_DIR:-_bmad-output}"
+  while :; do case "$gd_p" in ./*) gd_p="${gd_p#./}" ;; *) break ;; esac; done
+  while :; do case "$gd_s" in ./*) gd_s="${gd_s#./}" ;; ?*/) gd_s="${gd_s%/}" ;; *) break ;; esac; done
+  gd_n="${gd_p##*/}"; gd_h="${gd_p%"planning-artifacts/s$SPRINT/shards/$gd_n"}"; gd_bad=0
+  case "$gd_n" in ''|.) gd_bad=1 ;; esac
+  [ "$gd_h" != "$gd_p" ] || gd_bad=1
+  case "/$gd_p/" in */../*) gd_bad=1 ;; esac
+  case "/$gd_h" in */planning-artifacts/*) gd_bad=1 ;; esac
+  case "$gd_p" in /*) case "$gd_h" in */) ;; *) gd_bad=1 ;; esac ;; "$gd_s"/planning-artifacts/*) ;; *) gd_bad=1 ;; esac
+  [ "$gd_bad" -eq 0 ] || grb_die "--shard-dir '$SDIR' is not [<project root>/]$gd_s/planning-artifacts/s$SPRINT/shards/<name>, the only shape the merge and the join read; pass the directory scripts/ai-dlc/partition-document.sh --shard-dir <artifact path> <M> --sprint $SPRINT printed, or for an elicitation or repair round a directory beside it"
+}
 # grb_size_ok <brief name> <brief text> <remedy>: the text is written with one trailing newline.
 grb_size_ok() {
   ga_sz=$(( ${#2} + 1 ))
@@ -221,7 +262,7 @@ grb_rad_check() {
 # one event that says a sharded party round goes on to a repair join (a round whose findings dispatch no repair is never
 # joined), so the join's own `--seat-round <step> --sprint <N>` runs here, once, in process (a subshell, as the renderer is
 # asked), and a refusal (exit 2) refuses this generator (exit 3) with the join's REFUSED lines and writes nothing. The state dir is
-# the one the shard dir sits in (`<state>/planning-artifacts/s<N>/shards/<dir>`); a shard dir of another shape, an older
+# the one the shard dir sits in (`<state>/planning-artifacts/s<N>/shards/<dir>`, the shape grb_sdir_ok holds); an older
 # join with no --seat-round, or a join that gives no verdict (any exit but 0 or 2) leaves the generator as it was, the
 # last with a NOTE on stderr. The join's SKIP lines are relayed on stderr.
 # The <step> it checks is the party round's own step word (grb_party's --step), read by the join's own seat_marked (last
@@ -232,8 +273,7 @@ grb_rad_check() {
 # seat file (`stories-party` over `stories-*` seats).
 grb_seat_round_check() {
   local sr_st="$1" sr_sp="$SPRINT" sr_state sr_js sr_t="" sr_out sr_rc sr_ln sr_f sr_k sr_cited=""
-  case "$SDIR" in */planning-artifacts/s[0-9]*/shards/*) sr_state="${SDIR%%/planning-artifacts/s[0-9]*}" ;; *) return 0 ;; esac
-  sr_state="$(cd "$sr_state" 2>/dev/null && pwd)" || return 0
+  sr_state="$(cd "${SDIR%/planning-artifacts/s*}" 2>/dev/null && pwd)" || return 0
   sr_js="$(dirname "${BASH_SOURCE[0]:-$0}")/join-remediator-shards.sh"
   [ -f "$sr_js" ] || return 0
   IFS= read -r -d '' sr_t < "$sr_js" || true
@@ -434,7 +474,7 @@ set -u
 LC_ALL=C; export LC_ALL
 
 ROUND=""; AXIS=""; SPRINT=""; ART=""; PASS=""; SDIR=""; MAP=""; OUTD=""; ROLE=""; FOCUS=""; GATED=""; SUBJ=""; DOC=""; FIND=""
-STEP="stories-test-strategy.md"; PRIOR=""; PLANF=""; PROCF=".claude/skills/ai-dlc/steps/_gate-procedures.md"
+STEP=""; PRIOR=""; PLANF=""; PROCF=".claude/skills/ai-dlc/steps/_gate-procedures.md"
 SDELIV=""; SFIND=""; SSUBJ=""; PSTEP=""; PSEATS=""; PCITED=""; PSINCE=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -474,24 +514,31 @@ grb_die() { echo "gen-round-briefs: $1" >&2; exit "${2:-2}"; }
 [ "$ROUND" != party ] || { grb_party; exit $?; }
 case "$ROUND" in review|elicitation) KIND=adv ;; repair) KIND=rep ;; *) grb_die "--round must be review, elicitation, repair, repair-single or party" ;; esac
 case "$AXIS" in
-  files|sections) ;;
-  subject) [ "$KIND" = rep ] || grb_die "--axis subject takes --round repair or party; a $ROUND round takes --axis files or sections" ;;
-  *) grb_die "--axis must be files, sections or subject (subject: --round repair or party only)" ;;
+  files|sections|subject) ;;
+  *) grb_die "--axis must be files, sections or subject" ;;
 esac
 case "$SPRINT" in ''|*[!0-9]*) grb_die "--sprint <N> is required and numeric" ;; esac
-if [ "$AXIS" = subject ]; then
+if [ "$AXIS" = subject ] && [ "$ROUND" = elicitation ]; then
+  [ "$PASS" = elicitation ] || grb_die "--pass elicitation is required for an elicitation round on the subject axis"
+elif [ "$AXIS" = subject ] && [ "$KIND" = rep ]; then
   # The subject join's own pass set (join-remediator-shards.sh --subject --pass <M>|party|elicitation).
   case "$PASS" in party|elicitation) ;; ''|*[!0-9]*) grb_die "--pass <M>|party|elicitation is required on the subject axis (the join's --subject --pass set)" ;; esac
 else
   case "$PASS" in ''|*[!0-9]*) grb_die "--pass <M> is required and numeric" ;; esac
 fi
 [ -n "$ART" ] && [ -n "$SDIR" ] && [ -n "$OUTD" ] || grb_die "--artifact, --shard-dir and --out-dir are required"
+grb_sdir_ok
+[ -n "$STEP" ] || { [ "$AXIS" = subject ] && STEP="requirements.md" || STEP="stories-test-strategy.md"; }
+if [ "$KIND" = adv ] && [ "$AXIS" = subject ]; then
+  if [ "$ROUND" = elicitation ]; then SDN=requirements-elicitation; SDA=an; else SDN="requirements-p$PASS"; SDA=a; fi
+  [ "${SDIR##*/}" = "$SDN" ] || grb_die "--shard-dir '$SDIR' is not named $SDN; merge-adversarial-shards.sh --subject $SPRINT merges $SDA $ROUND round's shards from no other directory" 3
+fi
 if [ "$KIND" = rep ]; then
   if [ "$AXIS" = subject ]; then [ "$PASS" != party ] || grb_seat_round_check "${ART%-party}"
   else case "$ART" in ?*-party) grb_seat_round_check "${ART%-party}" ;; esac
   fi
 fi
-[ -f "$MAP" ] || grb_die "--map '$MAP' is not a file; pass the map merge-adversarial-shards.sh --map <shard dir> (files axis) or partition-document.sh --map (sections axis) printed"
+[ -f "$MAP" ] || grb_die "--map '$MAP' is not a file; pass the map merge-adversarial-shards.sh --map <shard dir> (files axis), partition-document.sh --map (sections axis) or partition-subject.sh --map (subject axis) printed"
 [ -n "$ROLE" ] || { [ "$KIND" = adv ] && ROLE=".claude/team-roles/adversary.md" || ROLE=".claude/team-roles/remediator.md"; }
 if [ "$KIND" = adv ]; then
   [ -f "$FOCUS" ] || grb_die "--focus FILE is required for a $ROUND round; write the round's declared focus to a file and pass it"
@@ -504,7 +551,9 @@ fi
 if [ "$AXIS" = files ]; then [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is required on the files axis; pass the directory the map's basenames live in (stories/)"; elif [ "$AXIS" = sections ]; then [ -f "$DOC" ] || grb_die "--doc FILE is required on the sections axis; pass the document the map was partitioned from"; fi
 # The subject axis's first run writes briefs the dispatch guard expands: judged before --out-dir is created.
 [ "$AXIS" != subject ] || [ -n "$PLANF" ] || grb_area_pre "$OUTD"
-mkdir -p "$OUTD" || grb_die "cannot create $OUTD; pass an --out-dir under a writable directory"
+# A review or elicitation round creates --out-dir only when its briefs are written, after the last refusal.
+grb_mkout() { mkdir -p "$OUTD" || grb_die "cannot create $OUTD; pass an --out-dir under a writable directory"; }
+[ "$KIND" = adv ] || grb_mkout
 ROLE_NAME="${ROLE##*/}"; ROLE_NAME="${ROLE_NAME%.md}"
 ROLE_SENT=1
 if [ "$ROLE" = ".claude/team-roles/$ROLE_NAME.md" ]; then
@@ -515,23 +564,75 @@ ADV_FULL=" FIRST read your full role contract: $ROLE (whole file, in consecutive
 REP_FULL=" FIRST action: Read $ROLE (whole file, consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it exactly."
 ADV_SENT=""; REP_SENT=""
 if [ "$ROLE_SENT" -eq 1 ]; then ADV_SENT="$ADV_FULL"; REP_SENT="$REP_FULL"; fi
-# A brief whose embedded text names a `team-roles/` path keeps the sentence: the dispatch guard binds the FIRST such path in
-# the prompt, so the brief's own sentence must come first. Decided per brief over the written file, no fork.
-grb_keep_sent() { # $1 brief file, $2 the sentence
-  [ "$ROLE_SENT" -eq 0 ] || return 0
-  gb_t=""; IFS= read -r -d '' gb_t < "$1" || true
-  case "$gb_t" in *team-roles/*) ;; *) return 0 ;; esac
-  { printf '%s%s\n' "${gb_t%%$'\n'*}" "$2"; printf '%s' "${gb_t#*$'\n'}"; } > "$1"
-}
+TAB="$(printf '\t')"; NL='
+'
 
 # The map: ordinals in file order, K = their count; ordinals must be unique.
-ORD="$(awk -F'\t' 'NF >= 2 && $1 != "" { print $1 }' "$MAP")"
+ORD="$(awk -F'\t' 'NF >= 2 && $1 != "" && $1 !~ /^#/ { print $1 }' "$MAP")"
 K="$(printf '%s\n' "$ORD" | grep -c .)" || K=0
-[ "$K" -gt 0 ] || grb_die "--map $MAP has no row; regenerate it with merge-adversarial-shards.sh --map <shard dir> or partition-document.sh --map" 3
+[ "$K" -gt 0 ] || grb_die "--map $MAP has no row; regenerate it with merge-adversarial-shards.sh --map <shard dir>, partition-document.sh --map or partition-subject.sh --map" 3
 dup="$(printf '%s\n' "$ORD" | sort | uniq -d | head -1)"
-[ -z "$dup" ] || grb_die "--map $MAP repeats ordinal $dup; regenerate it with merge-adversarial-shards.sh --map <shard dir> or partition-document.sh --map" 3
+[ -z "$dup" ] || grb_die "--map $MAP repeats ordinal $dup; regenerate it with merge-adversarial-shards.sh --map <shard dir>, partition-document.sh --map or partition-subject.sh --map" 3
 ALLORD="$(printf '%s\n' "$ORD" | paste -sd, - | sed 's/,/, /g')"
-# The cross shard line's cover is POSITIONAL, 1..K (rule-28 <ordinals>); a derived map's own ordinals are not.
+# SUBJECT AXIS REVIEW: the manifest above --shard-dir, its files (the `file:` rows of its REQUIREMENTS_SUBJECT block) and their
+# shas. SMF is the manifest's physical path, SMR its project-relative one, SFL the files' paths, SNOT the notarization lines.
+grb_subject() {
+  gb_d="${SDIR%/shards/*}"
+  SMF="$(cd "$gb_d" 2>/dev/null && pwd -P)/requirements-subject.md"
+  [ -f "$gb_d/requirements-subject.md" ] || grb_die "no subject manifest at $gb_d/requirements-subject.md; the subject's first partition-subject.sh --map $SPRINT writes it" 3
+  gb_in=0; gb_n=0; SFL=""
+  while read -r gb_k gb_st gb_rel || [ -n "$gb_k" ]; do
+    case "$gb_k $gb_st $gb_rel" in *"REQUIREMENTS_SUBJECT v1"*) gb_in=1; continue ;; *REQUIREMENTS_SUBJECT_END*) gb_in=0 ;; esac
+    [ "$gb_in" -eq 1 ] && [ "$gb_k" = "file:" ] || continue
+    GB_S[$gb_n]="$gb_st"; GB_R[$gb_n]="$gb_rel"; gb_n=$((gb_n + 1)); SFL="${SFL:+$SFL, }$gb_rel"
+  done < "$SMF"
+  [ "$gb_n" -gt 0 ] || grb_die "$SMF lists no subject file" 3
+  gb_r="${SMF%/*}"
+  while [ -n "$gb_r" ] && [ ! -f "$gb_r/${GB_R[0]}" ]; do gb_r="${gb_r%/*}"; done
+  [ -n "$gb_r" ] || grb_die "no directory above $SMF holds ${GB_R[0]}, which it lists as a subject file" 3
+  SMR="${SMF#"$gb_r"/}"
+  set --; i=0
+  while [ "$i" -lt "$gb_n" ]; do
+    [ -f "$gb_r/${GB_R[$i]}" ] || grb_die "$SMF lists ${GB_R[$i]}, which is not a file under $gb_r" 3
+    set -- "$@" "$gb_r/${GB_R[$i]}"; i=$((i + 1))
+  done
+  gb_m="$(dirname "${BASH_SOURCE[0]:-$0}")/merge-adversarial-shards.sh"
+  [ -f "$gb_m" ] || grb_die "merge-adversarial-shards.sh is not installed beside gen-round-briefs.sh ($gb_m)" 3
+  gb_sep="$(bash "$gb_m" --pair-sep 2>/dev/null)" || gb_sep="="
+  [ "$gb_sep" = "@" ] || gb_sep="="
+  if command -v shasum >/dev/null 2>&1; then gb_o="$(shasum -a 256 "$@")"; else gb_o="$(sha256sum "$@")"; fi || grb_die "cannot hash the subject files $SFL" 3
+  gb_l=""; i=0
+  while read -r gb_h _; do gb_l="$gb_l ${GB_S[$i]}$gb_sep${gb_h#\\}"; i=$((i + 1)); done <<GRB_SHAS
+$gb_o
+GRB_SHAS
+  SNOT="Your provenance block notarizes the whole subject. Write these two lines in it exactly as they stand here, both values whole, whatever file your findings cite:
+artifact: $SMR
+artifact_sha:$gb_l"
+}
+# THE FULL MAP of a sections or subject review or elicitation round, from the partitioner the merge asks, once: K and the
+# ordinals a cross finding may cite are its rows, and every --map row must be one of them.
+grb_full_map() {
+  if [ "$AXIS" = subject ]; then fm_p=partition-subject.sh; fm_w="the sprint $SPRINT requirements subject"; set -- --map "$SPRINT" --manifest "$SMF"
+  else fm_p=partition-document.sh; fm_w="$DOC"; set -- --map "$DOC"; fi
+  fm_b="$(dirname "${BASH_SOURCE[0]:-$0}")/$fm_p"
+  [ -f "$fm_b" ] || grb_die "$fm_p is not installed beside gen-round-briefs.sh ($fm_b)" 3
+  FULLM="$(bash "$fm_b" "$@")"; fm_x=$?
+  [ "$fm_x" -ne 3 ] || grb_die "$fm_w does not partition (${FULLM%%"$NL"*}); it is reviewed by one adversary with \`shard: none (serial-document)\`, never by round briefs" 3
+  [ "$fm_x" -eq 0 ] && [ -n "$FULLM" ] || grb_die "$fm_p --map gave no full map of $fm_w (exit $fm_x)" 3
+  while IFS= read -r fm_l || [ -n "$fm_l" ]; do
+    case "$fm_l" in ''|'#'*) continue ;; esac
+    case "$NL$FULLM$NL" in *"$NL$fm_l$NL"*) ;; *) grb_die "--map $MAP row '$fm_l' is not a row of the full map $fm_p --map prints for $fm_w now; the map is of other bytes: regenerate it" 3 ;; esac
+  done < "$MAP"
+  K=0; ALLORD=""
+  while IFS="$TAB" read -r o _; do K=$((K + 1)); ALLORD="${ALLORD:+$ALLORD, }$o"; done <<GRB_FULLM
+$FULLM
+GRB_FULLM
+}
+if [ "$KIND" = adv ] && [ "$AXIS" != files ]; then
+  [ "$AXIS" != subject ] || grb_subject
+  grb_full_map
+fi
+# The cross shard line's cover is POSITIONAL, 1..K (rule-28 <ordinals>); a files-axis derived map's own ordinals are not.
 COVER=""; i=1
 while [ "$i" -le "$K" ]; do COVER="${COVER:+$COVER, }$i"; i=$((i + 1)); done
 
@@ -546,19 +647,20 @@ if [ "$KIND" = adv ]; then
     METHOD="Method: invoke \`/$ESKILL\` with the Skill tool, scoped to your part; it supplies the method. Record findings and edit nothing."
   fi
   FOCUS_TXT="$(cat "$FOCUS")"
+  [ "$AXIS" != subject ] || [ -z "$GATED" ] || [ -f "$GATED" ] || grb_die "--gated '$GATED' is not a file"
   GATED_TXT=""; [ -z "$GATED" ] || GATED_TXT="$(cat "$GATED")"
 fi
 
 if [ "$ROUND" = elicitation ]; then HDR="elicitation"; else HDR="convergence"; fi
 SUBJ_LABEL="$ART"; STEPWORD="$HDR"
-PRIORBLK=""; [ -z "$PRIOR" ] || PRIORBLK="Pass $PASS reviews the REPAIR, not the document again. Read these prior records first:$PRIOR
-"
+PRIORBLK=""; PRIORHEAD="Pass $PASS reviews the REPAIR, not the document again. "; [ "$PASS" != elicitation ] || PRIORHEAD=""
+[ -z "$PRIOR" ] || PRIORBLK="${PRIORHEAD}Read these prior records first:$PRIOR"
 # A files-axis PART shard of a later pass reviews its story WHOLE when the story is unchanged since the previous pass.
 # The previous pass record is taken from the --prior paths themselves: the one whose basename is *-adversarial-p<k>.md
 # with the highest k below --pass (the engine's predecessor is the highest existing k < M, never literal M-1). With no
 # such prior there is no sentence.
 PREDREC=""; PREDK=-1
-while IFS= read -r grb_p; do
+[ "$AXIS" != files ] || while IFS= read -r grb_p; do
   grb_b="${grb_p##*/}"
   case "$grb_b" in *-adversarial-p*.md) ;; *) continue ;; esac
   grb_k="${grb_b##*-adversarial-p}"; grb_k="${grb_k%.md}"
@@ -570,36 +672,29 @@ GRB_PRIOR
 WHOLEBLK=""
 [ -z "$PREDREC" ] || WHOLEBLK="Your story is reviewed WHOLE, not only the repair, when it is unchanged since the previous pass. Decide it this way: read the previous pass record \`$PREDREC\` (one of the prior records above) and its \`artifact_sha:\` line, a list of \`<stem>@<sha>\` or \`<stem>=<sha>\` pairs; take the pair whose \`<stem>\` is your story file's basename without \`.md\`; run \`shasum -a 256 <your story file>\` as one read-only Bash call. When the two shas match, the story is unchanged: review the WHOLE story, not only the repair. When they differ, or your stem has no pair, review the repair."
 
-grb_adv_tail() { # $1 deliverable path, $2 shard value
-  cat <<EOF
+# Every brief of a run is built in memory (BR_O its name, BR_T its text) and every refusal is judged before the first one is
+# written: a refused run writes no brief and no join.cmd.
+n=0; RD="$SDIR"
+# The closing --mark passes the shard's KEY, $1, never the `shard:` value: a heading on a shell line is shell syntax.
+grb_adv_add() { # $1 ordinal-or-cross, $2 shard value, $3 subject text
+  aa_b="Deliverable: $SDIR/$1.md${NL}shard: $2${NL}role: $ROLE_NAME$NL$NL$3$NL${NL}Review focus: $FOCUS_TXT"
+  [ -z "$PRIORBLK" ] || aa_b="$aa_b$NL$NL$PRIORBLK"
+  [ -z "$PRIORBLK" ] || [ -z "$WHOLEBLK" ] || [ "$1" = cross ] || aa_b="$aa_b$NL$NL$WHOLEBLK"
+  [ -z "$GATED_TXT" ] || aa_b="$aa_b$NL$NL$GATED_TXT"
+  aa_b="$aa_b
 
 Record shape: the merge's grammar is the contract (\`merge-adversarial-shards.sh\` header: FINDING GRAMMAR and THE FINDING ID). Write the header EARLY: the title line, the \`shard:\` line, then the provenance block. Each finding is a \`### \` heading inside \`## Findings\` with an UPPERCASE severity word; on the convergence axis each CRITICAL or MAJOR finding carries its id. You are a SHARD: write the literal \`NOT_ACCESSIBLE\` for tool_use_id, \`mode: subagent\`, \`lead_role: $STEP\`; delete each line's trailing \` #\` comment because the merge reads every value literally. Fill \`invoked_at\` with the real UTC time and the counts truthfully.
 
 $PROV
 
-Write the deliverable with Write or Edit, never Bash. Once you have finished, and only then, close with ONE Bash call: \`scripts/ai-dlc/wait-for-deliverable.sh --mark $1 $STEPWORD adversary $2 findings=<n>\` where <n> is the number of \`### \` findings you wrote.
-EOF
-}
-
-grb_write_adv() { # $1 ordinal-or-cross, $2 shard value, $3 subject text
-  f="$OUTD/$1.brief"
-  {
-    echo "You are an AI/DLC ADVERSARIAL $ROUND shard for sprint $SPRINT's $SUBJ_LABEL ($AXIS axis, pass $PASS).$ADV_SENT"
-    [ -z "$METHOD" ] || { echo; echo "$METHOD"; }
-    echo
-    echo "Deliverable: $SDIR/$1.md"
-    echo "shard: $2"
-    echo "role: $ROLE_NAME"
-    echo
-    printf '%s\n' "$3"
-    echo
-    echo "Review focus: $FOCUS_TXT"
-    [ -z "$PRIORBLK" ] || { echo; printf '%s' "$PRIORBLK"; }
-    [ -z "$PRIORBLK" ] || [ -z "$WHOLEBLK" ] || [ "$AXIS" != files ] || [ "$1" = cross ] || { echo; printf '%s\n' "$WHOLEBLK"; }
-    [ -z "$GATED_TXT" ] || { echo; printf '%s\n' "$GATED_TXT"; }
-    grb_adv_tail "$SDIR/$1.md" "$2"
-  } > "$f"
-  grb_keep_sent "$f" "$ADV_FULL"
+Write the deliverable with Write or Edit, never Bash. Once you have finished, and only then, close with ONE Bash call: \`scripts/ai-dlc/wait-for-deliverable.sh --mark $SDIR/$1.md $STEPWORD adversary $1 findings=<n>\` where <n> is the number of \`### \` findings you wrote."
+  aa_l="You are an AI/DLC ADVERSARIAL $ROUND shard for sprint $SPRINT's $SUBJ_LABEL ($AXIS axis, pass $PASS).$ADV_SENT"
+  # A brief whose embedded text names a `team-roles/` path keeps the role-file sentence: the dispatch guard binds the FIRST such
+  # path in the prompt, so the brief's own sentence must come first.
+  [ "$ROLE_SENT" -eq 1 ] || case "$aa_b" in *team-roles/*) aa_l="$aa_l$ADV_FULL" ;; esac
+  aa_t="$aa_l$NL$NL${METHOD:+$METHOD$NL$NL}$aa_b"
+  [ "$AXIS" != subject ] || grb_size_ok "$1.brief" "$aa_t" "shorten the --focus or --gated text, or pass fewer --prior records"
+  BR_O[$n]="$1"; BR_T[$n]="$aa_t"; n=$((n + 1))
 }
 
 # ONE OWNER PER FINDING: a cross.txt token must not also sit in a part's <ordinal>.txt (compared by `<file>.md#<id>`), or
@@ -639,9 +734,10 @@ if [ -n "$PLANF" ]; then
     [ "$c" -eq 1 ] || BADOWN="${BADOWN}${BADOWN:+; }$tok has $c owner line(s)"
   done < "$FIND/cross.txt"
   [ -z "$BADOWN" ] || grb_die "--plan-file $PLANF: a cross finding needs exactly one CROSS item in the plan (a LANE-ITEM or FANIN line): $BADOWN; the route file the first run wrote was overwritten or deleted before the join: re-run the FIRST gen-round-briefs run (without --plan-file) and the join, or brief each cross finding by hand as _gate-procedures.md 'Adversarial repair dispatch' says for a lead-written route file" 3
-  LCNT="$(awk '$1 == "LANE-COUNT:" { print $2; exit }' "$PLANF")"; case "$LCNT" in ''|*[!0-9]*) LCNT=0 ;; esac
-  if [ "$LCNT" -gt 0 ]; then STALE_WHO="the bytes from BEFORE the parallel part repairs, and the lane remediators' edits come after those: they are two rounds of edits stale"
-  else STALE_WHO="the bytes from BEFORE the parallel part repairs: they are one round of edits stale (this round has no lane remediators)"; fi
+  # The lane join is printed only for a plan that lists a lane item: a plan of itemless LANE: lines names no lane part to join.
+  LITEM="$(awk '$1 == "LANE-ITEM:" { print 1; exit }' "$PLANF")"
+  if [ -n "$LITEM" ]; then STALE_WHO="the bytes from BEFORE the parallel part repairs, and the lane remediators' edits come after those: they are two rounds of edits stale"
+  else STALE_WHO="the bytes from BEFORE the parallel part repairs: they are at least one round of edits stale (the plan lists no lane item)"; fi
   {
     echo "CROSS NOTE of the AI/DLC $ART repair (sprint $SPRINT, $AXIS axis, pass $LPASS): append this text to the brief of every lane remediator and of the fan-in remediator whose plan lines carry a \`CROSS:\` item. The plan line owns each cross finding; no cross.md repair deliverable exists and no separate agent writes one (each token's source is the adversary pass's cross shard record, \`shards/<stem>-p<M>/cross.md\`, the token's directory)."
     echo
@@ -652,33 +748,34 @@ if [ -n "$PLANF" ]; then
     echo "Each entry you write for a CROSS item carries a \`source:\` line naming that finding's token, so the join's CROSS-OPEN report closes it."
   } > "$OUTD/cross.brief"
   echo "gen-round-briefs: wrote cross.brief (the CROSS NOTE for the lane and fan-in briefs of the round $LNAME --pass $LPASS) under $OUTD"
-  [ "$LCNT" -gt 0 ] && echo "lane join: scripts/ai-dlc/join-remediator-shards.sh --sprint $SPRINT --artifact $LNAME --pass $LPASS --artifact-path ${LPATH:-<LANE-ARTIFACT-PATH>} --since <ISO> --until <ISO>"
+  [ -z "$LITEM" ] || echo "lane join: scripts/ai-dlc/join-remediator-shards.sh --sprint $SPRINT --artifact $LNAME --pass $LPASS --artifact-path ${LPATH:-<LANE-ARTIFACT-PATH>} --since <ISO> --until <ISO>"
   exit 0
 fi
 
 PATHS=""
 if [ "$KIND" = adv ]; then
-  while IFS="$(printf '\t')" read -r o a b c; do
-    [ -n "$o" ] || continue
+  while IFS="$TAB" read -r o a b c d || [ -n "$o" ]; do
+    case "$o" in ''|'#'*) continue ;; esac
     if [ "$AXIS" = files ]; then
-      grb_write_adv "$o" "$o/$K $a" "Subject: ONE story file, $SUBJ/$a. Read it fully (in one Read; a file over 16 KB in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit), plus the locked-requirements block and the sources it cites. Cite ONLY your own ordinal in \`stories:\` lines; cross-story defects are the cross shard's job."
+      grb_adv_add "$o" "$o/$K $a" "Subject: ONE story file, $SUBJ/$a. Read it fully (in one Read; a file over 16 KB in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit), plus the locked-requirements block and the sources it cites. Cite ONLY your own ordinal in \`stories:\` lines; cross-story defects are the cross shard's job."
+    elif [ "$AXIS" = subject ]; then
+      # Column 5 is `<stem> <heading>`, the part key as the map spells it.
+      if [ "${d#* }" = "(whole file)" ]; then AS="Your part: the WHOLE file $a, lines $b-$c, part $o of the requirements subject"; else AS="Your span: lines $b-$c of the REAL file $a, part $o of the requirements subject"; fi
+      grb_adv_add "$o" "$o/$K $d" "$AS (read that range of the real file, read-only, never a copy, in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit; you may read the subject's files whole for context, but raise findings only on your span). Every finding carries exactly one \`sections:\` line citing ONLY your own ordinal ($o).$NL$NL$SNOT"
     else
-      grb_write_adv "$o" "$o/$K $c" "Your span: lines $a-$b of the REAL document $DOC (read that range of the real file, read-only, never a copy; you may read the whole document for context, in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit, but raise findings only on your span). Every finding carries exactly one \`sections:\` line citing ONLY your own ordinal ($o)."
+      grb_adv_add "$o" "$o/$K $c" "Your span: lines $a-$b of the REAL document $DOC (read that range of the real file, read-only, never a copy; you may read the whole document for context, in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit, but raise findings only on your span). Every finding carries exactly one \`sections:\` line citing ONLY your own ordinal ($o)."
     fi
-    PATHS="$PATHS $SDIR/$o.md"
   done < "$MAP"
   if [ "$AXIS" = files ]; then CS="Subject: EVERY story file under $SUBJ (the whole map). Read them all (each in one Read; a file over 16 KB in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit). Raise cross-story defects only; every finding carries one \`stories:\` line citing two or more of the map ordinals ($ALLORD)."
+  elif [ "$AXIS" = subject ]; then CS="Subject: the whole requirements subject, every file of it: $SFL (read each whole and read-only, in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit). Raise cross-part defects only, within one file or across files; every finding carries one \`sections:\` line citing two or more of the map ordinals ($ALLORD).
+The map ($K parts; ordinal, file, first line, last line, part):
+$FULLM
+
+$SNOT"
   else CS="Subject: the whole document $DOC (read it in consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line, and when a chunk is refused for size, halve its limit). Raise cross-section defects only; every finding carries one \`sections:\` line citing two or more of the map ordinals ($ALLORD)."; fi
-  grb_write_adv cross "cross/$K g1/1 $COVER" "$CS"
-  PATHS="$PATHS $SDIR/cross.md"
+  grb_adv_add cross "cross/$K g1/1 $COVER" "$CS"
   FLAG="--shard-header $HDR"
 else
-  # Every part brief is built in memory and every refusal is judged before the first one is written: a refused run writes
-  # no brief and no join.cmd.
-  TAB="$(printf '\t')"; NL='
-'
-  n=0
-  RD="$SDIR"
   grb_step_of "$SDIR"; RSTEP="$GRB_STEP"
   grb_rep_add() { # $1 ordinal, $2 shard value, $3 part text, $4 closing text; reads $FIND/$1.txt and RGATED
     ra_f=""; IFS= read -r -d '' ra_f < "$FIND/$1.txt" || true
@@ -687,7 +784,7 @@ else
     [ -z "$RGATED" ] || ra_b="$ra_b${NL}${NL}$RGATED"
     ra_b="$ra_b${NL}${NL}$4"
     ra_l="You are one shard of the AI/DLC $ART repair (sprint $SPRINT, $AXIS axis, pass $PASS).$REP_SENT"
-    # The role-file sentence follows grb_keep_sent's rule: kept in a brief whose own text names a team-roles/ path.
+    # The role-file sentence follows grb_adv_add's rule: kept in a brief whose own text names a team-roles/ path.
     [ "$ROLE_SENT" -eq 1 ] || case "$ra_b" in *team-roles/*) ra_l="$ra_l$REP_FULL" ;; esac
     ra_t="$ra_l${NL}${NL}$ra_b"
     [ "$AXIS" != subject ] || grb_size_ok "$1.brief" "$ra_t" "shorten the --gated text, or route some of this part's findings to the serial remediator"
@@ -772,13 +869,16 @@ GRB_SECM
     done < "$MAP"
   fi
   [ "$n" -gt 0 ] || grb_die "no shard has a findings file under $FIND; write <ordinal>.txt for each shard with findings, then rerun" 3
-  [ "$AXIS" != subject ] || grb_area_post "$OUTD"
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    printf '%s\n' "${BR_T[$i]}" > "$OUTD/${BR_O[$i]}.brief"
-    PATHS="$PATHS $RD/${BR_O[$i]}.md"; i=$((i + 1))
-  done
   FLAG=""
+fi
+[ "$KIND" = rep ] || grb_mkout
+[ "$AXIS" != subject ] || grb_area_post "$OUTD"
+i=0
+while [ "$i" -lt "$n" ]; do
+  printf '%s\n' "${BR_T[$i]}" > "$OUTD/${BR_O[$i]}.brief"
+  PATHS="$PATHS $RD/${BR_O[$i]}.md"; i=$((i + 1))
+done
+if [ "$KIND" = rep ]; then
   if [ -s "$FIND/cross.txt" ]; then
     # The cross findings are never a part of this join: each becomes a `serial` row of the route file (join header 4d) with files `-`
     # unless the lead's own row already names the finding, so the join deals it to exactly one lane or to the fan-in.

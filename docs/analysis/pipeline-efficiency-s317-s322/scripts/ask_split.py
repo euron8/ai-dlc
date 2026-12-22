@@ -3,7 +3,7 @@
 # usage: EXTRACT_WIN_END=<iso> python3 -I ask_split.py [<extract-out-dir>]   (EXTRACT_ROOT overrides the root)
 #
 # Pairs every lead AskUserQuestion tool_use with its tool_result exactly as operator_asks.py does, and
-# assigns the sprint from extract.py's EDGES (read out of its source, as operator_asks.py does). Records
+# assigns the sprint from the extraction's derived edges (SPRINT EDGES below). Records
 # later than $EXTRACT_WIN_END are ignored everywhere (asks, subagent records, queue records), so a
 # committed output reproduces after graph has moved on; unset, the window is open-ended.
 # For each ask it reads the SAME lead session's subagent transcripts (<session>/subagents/*.jsonl: first
@@ -34,6 +34,14 @@
 # With <extract-out-dir> (an extract.py OUT), each ask's step is read from tools.jsonl -- the row of the
 # same session with tool AskUserQuestion and the same latency to 0.05 s -- else "-".
 #
+# SPRINT EDGES. With an <extract-out-dir> that holds edges.tsv (extract.py's default, EXTRACT_EDGES=derived: each
+# sprint's end from graph's close commits and the lead transcripts), an ask is in sprint n when it is before n's
+# edge, compared as instants the way extract.py's sprint_of() and lead_time.py do. The last row, the open sprint,
+# holds only up to the extraction's own last record (segs.jsonl). Without edges.tsv (an older extract, or no
+# directory) the hand EDGES list in extract.py is used up to its last real edge; its 2099 sentinel row labels nothing.
+# A gap in edges.tsv's sprint numbers makes the span up to the next edge unlabelled, never the next sprint's.
+# An ask no edge covers is in no sprint: it is listed on the closing UNDERIVED line and the run exits 1.
+#
 # CONTROLS, each exits 1 when it does not hold:
 #   (p) SELF-PROBE, run before the corpus on a seeded root built under a fresh temp dir: an ask whose window
 #       holds an agent enqueue, a notification attachment and an assistant record of ANOTHER message.id
@@ -48,8 +56,9 @@
 #   (f) TAIL-ROWS: the asks active ONLY through the 300 s tail (no subagent record at or after the ask's
 #       start, one within 300 s before it) are printed and must number at least one and all read
 #       RUNNING-NO-FINISH or FINISHED-INSIDE -- catches a rule that drops the tail;
-#   (c) every FINISHED-INSIDE ask has ENQ-AGENT-INSIDE above 0: a lane that finished inside a wait
-#       notified the lead, so a FINISHED-INSIDE row with no agent notification is a bucket the rule made up;
+#   (c) in the pinned window (PIN_END, the s317-s322 population (c) and (s) were calibrated on), every FINISHED-INSIDE ask has ENQ-AGENT-INSIDE above 0: a lane that finished inside a wait
+#       notified the lead, so a FINISHED-INSIDE row with no agent notification is a bucket the rule made up; later
+#       such rows are listed on a NOTE (c) line and fail nothing;
 #   (d) at least one notification enqueue was seen at all, else ENQ-INSIDE cannot fire;
 #   (i) the (a) ask reads 89 +/-1 lane-idle minutes, BL-841's recorded figure (95 waited, 89 idle). The
 #       self-probe (p) also seeds two overlapping lanes and one split lane, and must read lane-idle
@@ -63,7 +72,8 @@
 #       message, reads ADJ 1 and HELD 0, so ADJ does not exclude it. DRAINED-AT-ASK (reported, never a close
 #       guard) reads 1 on that seed, 0 on a compliant dispatch-then-ask seed and 0 on an ask with no lanes.
 #   (r) real asks: s319 10-15T10:44:03 DISPATCHED 1 and ADJ 1; s321 10-30T03:20:41 DISPATCHED 0; four s321 race
-#       asks HELD 0. (s) exactly one api-anchored ask reads HELD > 0, named. (t) s321 reads 56 deduplicated asks.
+#       asks HELD 0. (s) exactly one api-anchored ask in the pinned window reads HELD > 0,
+#       named; later ones are listed on a NOTE (s) line. (t) s321 reads 56 deduplicated asks.
 # (a), (b), (e) and (i) apply only when the window contains them; (q)-(t) print after every old line.
 #
 # LANE-IDLE (BL-841 claim 1, docs/backlog.md's "lane-idle minutes" definition). lane_idle_min is the ask's
@@ -97,10 +107,34 @@ _src = open(os.path.join(HERE, "..", "..", "pipeline-efficiency-s317-s320", "scr
 EDGES = next(ast.literal_eval(n.value) for n in ast.parse(_src).body
              if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "EDGES")
 E = [("2026-10-05T14:00:00Z", None)] + [(e, n) for e, n in EDGES if n >= 317]
-def sp(t):
-    for e, n in E:
-        if t < e: return n
+PIN_END = "2026-11-11T10:30:00Z"   # the window controls (c) and (s) were calibrated on
 def ts(s): return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+FIRST_SPRINT = 317   # the first sprint read here (E above); an edges.tsv that starts later leaves its first span unlabelled
+def load_edges(out):
+    """[(instant, sprint)] in order: OUT/edges.tsv when there is one, else the hand list without its sentinel."""
+    path = os.path.join(out, "edges.tsv") if out else ""
+    if not os.path.exists(path):
+        real = [(e, n) for e, n in E[1:] if e < "2099"]
+        if WIN_END > real[-1][0]:
+            print(f"ask_split.py: no edges.tsv; the hand EDGES list ends at s{real[-1][1]} ({real[-1][0]}) and labels no"
+                  " later ask. Pass an extract.py OUT directory for derived edges", file=sys.stderr)
+        return [(ts(e), n) for e, n in real]
+    rows = [ln.split("\t") for ln in open(path).read().splitlines()[1:]]
+    got = []; last = FIRST_SPRINT - 1
+    for n, e, _sha, rule in rows:
+        # active-lead-last and gap edges are that lead's own last record, which is still in the sprint
+        if rule == "open-sprint":
+            x = max(ts(json.loads(l)["last"]) for l in open(os.path.join(out, "segs.jsonl"))) + 0.001
+        else: x = ts(e) + (0.001 if rule in ("active-lead-last", "gap") else 0)
+        if int(n) < FIRST_SPRINT: continue
+        # a sprint with no edge row: its asks cannot be told from the next sprint's, so the span labels nothing
+        got.append((x, int(n) if int(n) == last + 1 else None)); last = int(n)
+    if not got: print(f"ask_split.py: no edge rows in {path}", file=sys.stderr); sys.exit(2)
+    return got
+def sp(t):
+    x = ts(t)
+    for e, n in EDGE_CMP:
+        if x < e: return n
 TN = "<task-notification>"
 def is_agent_note(content): return "<task-id>a" in content
 TERMINAL = ("completed", "failed", "killed")
@@ -421,6 +455,8 @@ def _probe972():
 Q_MSG = []   # printed after every old line, so the old output keeps its line order
 _probe972()
 
+EDGE_CMP = load_edges(sys.argv[1] if len(sys.argv) > 1 else None)
+UNDERIVED = set()   # (ask start, tool_use id) of asks with no derivable sprint
 STEPS = collections.defaultdict(list)
 if len(sys.argv) > 1:
     for line in open(os.path.join(sys.argv[1], "tools.jsonl")):
@@ -439,7 +475,7 @@ for p in glob.glob(ROOT + "/*.jsonl"):
     ALLENQ += ne
     for r in got:
         r["n"] = sp(r["t"])
-        if r["n"] is None: continue
+        if r["n"] is None: UNDERIVED.add((r["t"], r["id"])); continue
         r["step"] = step_of(r["sess"], r["w"]); rows.append(r)
 # DEDUP by tool_use id: keep the copy from the lowest session id, its intervals the union of every copy's.
 byid = collections.defaultdict(list)
@@ -506,6 +542,9 @@ print(f"TAIL-ROWS: {len(TR)} asks active only through the {TAIL} s tail: " + ", 
 fail = []
 if ALLENQ == 0: fail.append("(d) no notification enqueue seen at all; ENQ-INSIDE cannot fire")
 c = [r for r in rows if r["b"] == "FINISHED-INSIDE" and r["enqa"] == 0]
+late_c = [r for r in c if r["t"] > PIN_END]; c = [r for r in c if r["t"] <= PIN_END]
+if late_c: print(f"NOTE (c): {len(late_c)} FINISHED-INSIDE rows after the pinned window have no agent notification enqueued inside: "
+                 + ", ".join(f"s{r['n']} {r['t']}" for r in late_c))
 if c: fail.append(f"(c) FINISHED-INSIDE rows with no agent notification enqueued inside: {[r['t'] for r in c]}")
 if not TR or any(r["b"] == "NONE-RUNNING" for r in TR):
     fail.append(f"(f) tail rows must be at least one and none NONE-RUNNING, got {[(r['t'], r['b']) for r in TR]}")
@@ -529,7 +568,8 @@ if "2026-10-27T06:57" <= WIN_END:
 if fail:
     for f in fail: print("CONTROL FAIL " + f)
     sys.exit(1)
-print(f"CONTROL (f) OK: {len(TR)} tail rows, none NONE-RUNNING; CONTROL (c) OK: every FINISHED-INSIDE ask has an agent notification enqueued inside; CONTROL (d) OK")
+print(f"CONTROL (f) OK: {len(TR)} tail rows, none NONE-RUNNING; CONTROL (c) OK: every FINISHED-INSIDE ask"
+      + (" in the pinned window" if late_c else "") + " has an agent notification enqueued inside; CONTROL (d) OK")
 
 # ---- BL-972: HELD-AT-ASK, DISPATCHED-AT-ASK, ADJ-DISPATCH (every line below is new; the lines above are unchanged)
 # HELD-AT-ASK   agent task notifications (task-id a..., <status> completed/failed/killed, queue-operation enqueue)
@@ -574,6 +614,9 @@ for pre, k_, want in (("2026-10-15T10:44:03", "disp", 1), ("2026-10-15T10:44:03"
         print(f"CONTROL (r) OK: s{r['n']} {r['t']} {k_} {want} (held {r['held']}, races {r['race']}, lanes {len(r['running'])},"
               f" adj {r['adj']}, old active_at_ask {r['active']})")
 HP = [r for r in rows if r["held"] and r["anc"] == "api"]
+late_s = [r for r in HP if r["t"] > PIN_END]; HP = [r for r in HP if r["t"] <= PIN_END]
+if late_s: print(f"NOTE (s): {len(late_s)} api-anchored asks after the pinned window read HELD > 0: "
+                 + ", ".join(f"s{r['n']} {r['t']} {r['held']}" for r in late_s))
 if "2026-11-11" > WIN_END: pass   # the (s) population is s317-s322 at the pinned window
 elif len(HP) != 1: fail.append(f"(s) exactly one api-anchored ask must read HELD > 0, got {[(r['t'], r['held']) for r in HP]}")
 else: print(f"CONTROL (s) OK: the one api-anchored ask with HELD > 0 is s{HP[0]['n']} {HP[0]['t']} ({HP[0]['sess'][:8]}, HELD {HP[0]['held']}, {HP[0]['hdr']})")
@@ -609,13 +652,18 @@ def session_dps(path, win_end):
                     if ln.startswith(DP_OPEN):
                         out.add((m.get("id") or r.get("uuid") or line[:40], ln[len(DP_OPEN):].split(" ")[0], t))
     return out
-DPS = {}
+DPS = {}; DP_UNDERIVED = set()
 for p in glob.glob(ROOT + "/*.jsonl"):
     if os.path.getmtime(p) < ts(E[0][0]): continue
     for mid, dpid, t in session_dps(p, WIN_END):
         n = sp(t)
-        if n is not None: DPS[(mid, dpid)] = n
+        if n is None: DP_UNDERIVED.add((t, dpid))
+        else: DPS[(mid, dpid)] = n
 for n in sorted({r["n"] for r in rows} | set(DPS.values())):
     N = sum(1 for r in rows if r["n"] == n)
     print(f"s{n}: BL-972 ROUTE-A DECISION-PENDING blocks {sum(1 for v in DPS.values() if v == n)}"
           f" (own column; AskUserQuestion asks {N}; not counted in HELD, DISPATCHED or ADJ-DISPATCH)")
+if UNDERIVED or DP_UNDERIVED:
+    print(f"UNDERIVED: {len(UNDERIVED)} asks and {len(DP_UNDERIVED)} DECISION-PENDING blocks have no derivable sprint"
+          " and are in no row or total above: " + ", ".join(t for t, _ in sorted(UNDERIVED) + sorted(DP_UNDERIVED)))
+    sys.exit(1)
