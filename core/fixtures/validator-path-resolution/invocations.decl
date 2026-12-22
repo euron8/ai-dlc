@@ -1,9 +1,5 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-# Re-measured after BL-913 added core/scripts/gate-transition.sh: +5, all of them that script (the two layouts, the wrong-root mutant, and the WRONG REPO clean and poisoned runs).
-# BL-1102: 343 -> 328. validate-artifact-budget.sh's late-dispatch self-probe, gone, started its sibling
-# wait-for-deliverable.sh 3 times per bare run; the script runs 5 times here (two layouts, the wrong root, and
-# the clean and poisoned wrong-repo runs). Measured by the push gate's counted run.
-# Re-measured after label-source-check.sh joined the argv table: +5, all of them that script (same five runs as gate-transition.sh). Measured by the push gate counted run.
-# BL-819 4e: validate-spec-shape.sh joined core/scripts/: 414 -> 419, the same five runs. Measured by scripts/seed-verdict-store.sh's counted run.
-# 419 -> 424, BL-819 N4: look.sh joined the argv table (`rule stories-test-strategy`): +5, the same five runs as gate-transition.sh. Measured by one counted run (scripts/seed-verdict-store.sh).
-429 *
+# Every bash start the counter logs, from one counted run: 3 per core script (scripts/, scripts/ai-dlc/, the
+# wrong root), 1 more per root-reading script (CLAUDE_PROJECT_DIR at another repo), plus the child starts
+# those scripts make, the control and decoy runs, and run.sh itself. Exception: resolve-record.sh is started
+# too, but it only defines functions and runs no command, so the counter logs none of its starts.
+373 *

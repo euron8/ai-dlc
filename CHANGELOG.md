@@ -19,6 +19,13 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1357.0] - 2026-12-22
+
+### The check that every core script finds its own project root starts 56 fewer programs (BL-1268)
+
+- For anyone pushing: `validator-path-resolution` ran each root-reading script twice with the same command. It now reuses the first answer, so it makes 373 starts instead of 429 and keeps all 167 assertions. Every script still really starts from both install locations and under a wrong root, and every root-reading script with `CLAUDE_PROJECT_DIR` naming another repo.
+- The run with `CLAUDE_PROJECT_DIR` set still comes directly after the run it is compared with. If that run is ever missing for a script, the check fails and names the script.
+
 ## [0.1356.0] - 2026-12-22
 
 ### A test of the gate-repair guard no longer fails because of how the temp directory is named (BL-1356)

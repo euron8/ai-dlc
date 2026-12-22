@@ -416,14 +416,47 @@ got="$(resolve_src "$LAY/none" || echo "")"
               || bad "resolve_src invented a subject dir — got '$got'"
 echo ""
 
+# The other repository the WRONG REPO runs point CLAUDE_PROJECT_DIR at. Built before the loop
+# below, which takes those runs, so every run in the loop sees the same $WORK.
+WORK2="$WORK/.otherrepo"
+mkdir -p "$WORK2/.git" "$WORK2/.claude/skills/ai-dlc/steps" "$WORK2/docs/retro" \
+         "$WORK2/tests/fixtures" "$WORK2/.github/workflows" || exit 2
+# Populated differently ON PURPOSE: if both roots looked alike, a script that read
+# the wrong one would agree and the assertion would pass without looking.
+printf 'CI gate `other-gate-never-declared-here`\n' > "$WORK2/docs/retro/sprint-99.md"
+printf '{"autoCompactWindow":"1m"}\n' > "$WORK2/.claude/settings.json"
+
 sensitive_list=""
 inert_list=""
+wrong_repo_same=""
+wrong_repo_diff=""
 
 for f in "$SRC"/*.sh; do
   name="$(basename "$f")"
 
   legacy="$(run_one "scripts"        "$name")"
   current="$(run_one "scripts/ai-dlc" "$name")"
+
+  # THE WRONG REPO RUN, reported in its own section after this loop. It is compared with
+  # `current`, so it runs directly after it: with other runs between the two, a clock or any
+  # other run-order difference would read as a root defect. Nothing is saved to a file, because
+  # a file under $WORK is visible to the scripts under test.
+  #
+  # CLAUDE_PROJECT_DIR is deliberately the ONLY channel poisoned here.
+  # AI_DLC_PROJECT_ROOT is an operator override and outranking the walk is its job;
+  # poisoning it too would assert the opposite of the contract.
+  case " $SENSITIVE_REQUIRED " in
+    *" $name "*)
+      poisoned="$(cd "$WORK" && CLAUDE_PROJECT_DIR="$WORK2" \
+                  bash "$WORK/scripts/ai-dlc/$name" $(argv_for "$name") 2>&1 | norm; )"
+      # Compare OUTPUT only, so `current` drops its rc line: the output is what names the
+      # tree. A script that read $WORK2 mentions it or reports its contents.
+      if [ "$(printf '%s\n' "$current" | tail -n +2)" = "$poisoned" ]; then
+        wrong_repo_same="$wrong_repo_same $name"
+      else
+        wrong_repo_diff="$wrong_repo_diff $name"
+      fi ;;
+  esac
 
   # THE ASSERTION. Same tree, same argv, same cwd — only the install path differs.
   if [ "$legacy" = "$current" ]; then
@@ -461,40 +494,23 @@ done
 # real pair of trees, two of them then answered rc=0 about a repository they were
 # not run against — a pass reachable by two structurally different roads.
 #
-# CLAUDE_PROJECT_DIR is deliberately the ONLY channel poisoned here.
-# AI_DLC_PROJECT_ROOT is an operator override and outranking the walk is its job;
-# poisoning it too would assert the opposite of the contract.
-WORK2="$WORK/.otherrepo"
-mkdir -p "$WORK2/.git" "$WORK2/.claude/skills/ai-dlc/steps" "$WORK2/docs/retro" \
-         "$WORK2/tests/fixtures" "$WORK2/.github/workflows" || exit 2
-# Populated differently ON PURPOSE: if both roots looked alike, a script that read
-# the wrong one would agree and the assertion would pass without looking.
-printf 'CI gate `other-gate-never-declared-here`\n' > "$WORK2/docs/retro/sprint-99.md"
-printf '{"autoCompactWindow":"1m"}\n' > "$WORK2/.claude/settings.json"
-
+# The runs were taken in the loop above, each beside the clean run it is compared with.
+# A name in neither list was never run, and that is a failure, not a pass.
 wrong_repo_checked=0
-wrong_repo_bad=0
 for name in $SENSITIVE_REQUIRED; do
-  [ -f "$WORK/scripts/ai-dlc/$name" ] || continue
-  clean="$(run_one "scripts/ai-dlc" "$name")"
-  poisoned="$(cd "$WORK" && CLAUDE_PROJECT_DIR="$WORK2" \
-              bash "$WORK/scripts/ai-dlc/$name" $(argv_for "$name") 2>&1 | norm; )"
-  poisoned="rc=?
-$poisoned"
-  # Compare OUTPUT only: rc is captured differently above, and the output is what
-  # names the tree. A script that read $WORK2 mentions it or reports its contents.
-  if [ "$(printf '%s\n' "$clean" | tail -n +2)" = "$(printf '%s\n' "$poisoned" | tail -n +2)" ]; then
-    wrong_repo_checked=$((wrong_repo_checked+1))
-  else
-    bad "WRONG REPO: $name changed its answer when CLAUDE_PROJECT_DIR pointed at another tree — it outranked the script's own install path"
-    wrong_repo_bad=$((wrong_repo_bad+1))
-  fi
+  case " $wrong_repo_same " in
+    *" $name "*) wrong_repo_checked=$((wrong_repo_checked+1)); continue ;;
+  esac
+  case " $wrong_repo_diff " in
+    *" $name "*) bad "WRONG REPO: $name changed its answer when CLAUDE_PROJECT_DIR pointed at another tree — it outranked the script's own install path" ;;
+    *)           bad "WRONG REPO: the poisoned run of $name never happened — nothing was compared for it" ;;
+  esac
 done
 [ "$wrong_repo_checked" -gt 0 ] \
   && ok "WRONG REPO: $wrong_repo_checked script(s) ignored a CLAUDE_PROJECT_DIR pointing at a different consumer" \
   || bad "WRONG REPO: the probe checked ZERO scripts — a zero here is not a finding"
 
-# Non-vacuity control for the loop above. The probe must still be able to SEE a
+# Non-vacuity control for the WRONG REPO runs. The probe must still be able to SEE a
 # script that reads CLAUDE_PROJECT_DIR: a copy with the walk removed has to be
 # caught, or the run of oks above is the probe failing to look.
 PROBE="$WORK/scripts/ai-dlc/.wrongrepo-probe.sh"
