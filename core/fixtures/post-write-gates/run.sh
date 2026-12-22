@@ -30,7 +30,13 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # stubbed, and says `overrides-in-force` on its summary otherwise; every A and R arm but R0 is a
 # stubbed run and expects exactly that.
 #
-# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an absent runner prints SKIP and exits 0, never an ok.
+# THE RUNNER IS ASKED IN PROCESS. It is loadable (pwg_main), so every arm reads one inproc_run pass of it (pwg_ip below).
+# Three CLI starts remain, one per distinct exit (R0 = 0, A1 = 1, A7 = 2), each compared byte for byte with that arm's own
+# in-process pass: stdout, stderr, exit and the per-gate .out files. The real leftover-tokens gate is still a program: the
+# runner starts itself for it.
+#
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an absent runner, or one that carries neither half of the in-process wrap,
+# prints SKIP and exits 0 on a consumer, never an ok; in the distribution either is FIXTURE BROKEN.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -64,6 +70,27 @@ SGV="$(pick "$HERE/../../schemas/gate-adjudication-verdict.json" \
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+
+# THE PRE-WRAP GATE. A runner with neither half of the wrap (`pwg_main() {`, the column-0 source guard) predates it and
+# SKIPs; exactly one half is a respelled subject this fixture cannot drive, and FAILs before anything is loaded.
+pwg_halves() { # pwg_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF 'pwg_main() {' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_ph="$(pwg_halves "$PWG")" || exit 2
+case "$_ph" in
+  11) : ;;
+  00) echo "SKIP: post-write-gates: $PWG predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$PWG carries one half of the in-process wrap (pwg_main line, column-0 source guard: $_ph) -- a respelled subject this fixture cannot drive"
+     report_end post-write-gates ;;
+esac
+inproc_load "$PWG" || { echo "FIXTURE BROKEN: inproc_load of $PWG failed" >&2; exit 2; }
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/pwg-fx-XXXXXX")" || { echo "FIXTURE BROKEN: mktemp failed" >&2; exit 2; }
 trap 'chmod -R u+rwx "$W" 2>/dev/null; rm -rf "$W"' EXIT
@@ -224,23 +251,38 @@ RCS="$RW/consumer-stale"; cp -R "$RC" "$RCS"
 ts_region $'stale example\n' > "$RCS/.claude/skills/ai-dlc/steps/taught.md"
 RS_ARGS="$RD $R_BASE $RCS $R_THEIRS"
 
-# drive <runner> <tag> <ssd-stub> <hb-stub> [extra stub args] — every gate stubbed; writes $W/<tag>.{o,rc}
+# pwg_ip <tag> [<runner args>] — ONE in-process pass of the runner: its stdout, stderr and exit are the runner's. Under a
+# counted run the pass first appends one `#inproc` parent marker to the start log (id i<fixture pid>.<tag>, the previous
+# FXCOUNT_PARENT, the runner's path) and exports FXCOUNT_PARENT as that id inside its own subshell, so a program the runner
+# starts names the pass as its parent. The id is the caller's tag, unique per pass: the arms run inside $( ), where a
+# counter's increment is lost. Every pass goes through here, so the markers equal the runner's `inproc:` passes.
+pwg_ip() { (
+  _pt="$1"; shift
+  if [ -n "${FXCOUNT_LOG:-}" ]; then
+    printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$_pt" "${FXCOUNT_PARENT:-}" "$PWG" 2> /dev/null >> "$FXCOUNT_LOG" || :
+    export FXCOUNT_PARENT="i$$.$_pt"
+  fi
+  inproc_run "$PWG" pwg_main "$@"
+) }
+# merged <tag> — $W/<tag>.o, the text the arms grep, from the pass's two captures $W/<tag>.{out,err}.
+merged() { cat "$W/$1.out" "$W/$1.err" > "$W/$1.o"; }
+# drive <tag> <ssd-stub> <hb-stub> [extra stub args] — every gate stubbed; writes $W/<tag>.{out,err,o,rc}
 # The taught-schema stub is $TS when set (A9), else the passing one.
 drive() {
-  local r="$1" t="$2" ssd="$3" hb="$4" ts="${TS:-$S/ok-ts.sh}"; shift 4
-  FXCELL="e2e-pwg-$t" bash "$r" --out "$W/out-$t" --stub "$OK_LT" --stub "setup-site-drift=$ssd" --stub "$OK_HR" \
-       --stub "taught-schema=$ts" --stub "hard-blockers=$hb" "$@" $ARGS > "$W/$t.o" 2>&1
-  echo $? > "$W/$t.rc"
+  local t="$1" ssd="$2" hb="$3" ts="${TS:-$S/ok-ts.sh}"; shift 3
+  pwg_ip "$t" --out "$W/out-$t" --stub "$OK_LT" --stub "setup-site-drift=$ssd" --stub "$OK_HR" \
+       --stub "taught-schema=$ts" --stub "hard-blockers=$hb" "$@" $ARGS > "$W/$t.out" 2> "$W/$t.err"
+  echo $? > "$W/$t.rc"; merged "$t"
 }
-# drive_real <runner> <tag> <gate|all> [<runner args>] — that gate real (or all five), the rest stubbed,
+# drive_real <tag> <gate|all> [<runner args>] — that gate real (or all five), the rest stubbed,
 # in the world (default args: the current consumer).
 drive_real() {
-  local r="$1" t="$2" g="$3" ra="${4:-$R_ARGS}" a sa=""
+  local t="$1" g="$2" ra="${3:-$R_ARGS}" a sa=""
   for a in $GATE_NAMES; do
     [ "$g" = all ] || [ "$a" = "$g" ] || sa="$sa --stub $a=$(okstub "$a")"
   done
-  AI_DLC_PROJECT_ROOT="$RX" FXCELL="e2e-pwg-$t" bash "$r" --out "$W/out-$t" $sa $ra > "$W/$t.o" 2>&1
-  echo $? > "$W/$t.rc"
+  AI_DLC_PROJECT_ROOT="$RX" pwg_ip "$t" --out "$W/out-$t" $sa $ra > "$W/$t.out" 2> "$W/$t.err"
+  echo $? > "$W/$t.rc"; merged "$t"
 }
 hasre() { grep -qE -- "$2" "$W/$1.o"; }
 rc_of() { cat "$W/$1.rc"; }
@@ -249,83 +291,84 @@ SUM_ALL_STUBBED='^POST-WRITE-GATES PASS gates=5/5 pass=5 fail=0 undecided=0 over
 SUM_ONE_REAL='^POST-WRITE-GATES PASS gates=5/5 pass=5 fail=0 undecided=0 overridden=4 overrides-in-force out='
 
 # --- the arms: each prints its own id when it holds -----------------------------------------------
-arm_A2() { local t="$2A2"; drive "$1" "$t" "$S/ok-ssd.sh" "$S/ok-hb.sh"
+arm_A2() { local t="$1A2"; drive "$t" "$S/ok-ssd.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && [ "$(grep -c '^GATE ' "$W/$t.o")" = 5 ] \
   && hasre "$t" '^GATE leftover-tokens PASS rc=0 ' && hasre "$t" '^GATE setup-site-drift PASS rc=0 ' \
   && hasre "$t" '^GATE hook-registration PASS rc=0 ' && hasre "$t" '^GATE taught-schema PASS rc=0 ' && hasre "$t" '^GATE hard-blockers PASS rc=0 hard=0 refused=0 degenerate=0 ' \
   && hasre "$t" "$SUM_ALL_STUBBED" && echo A2; }
-arm_A1() { local t="$2A1"; drive "$1" "$t" "$S/cleanlast.sh" "$S/ok-hb.sh"
+arm_A1() { local t="$1A1"; drive "$t" "$S/cleanlast.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE setup-site-drift FAIL rc=1 ' \
   && hasre "$t" '^POST-WRITE-GATES FAIL gates=5/5 pass=4 fail=1 undecided=0 ' && echo A1; }
-arm_A3() { local t="$2A3"; drive "$1" "$t" "$S/buried.sh" "$S/ok-hb.sh"
+arm_A3() { local t="$1A3"; drive "$t" "$S/buried.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE setup-site-drift FAIL rc=1 ' \
   && grep -qF 'SETUP-SITE-DRIFT steps/deploy-validate.md:26' "$(outf "$t" setup-site-drift)" && echo A3; }
-arm_A4() { local t="$2A4"; drive "$1" "$t" "$S/prosefail.sh" "$S/ok-hb.sh"
+arm_A4() { local t="$1A4"; drive "$t" "$S/prosefail.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE setup-site-drift PASS rc=0 ' \
   && hasre "$t" "$SUM_ALL_STUBBED" && echo A4; }
-arm_A5() { local t="$2A5"; drive "$1" "$t" "$S/no-such-gate.sh" "$S/ok-hb.sh"
+arm_A5() { local t="$1A5"; drive "$t" "$S/no-such-gate.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE setup-site-drift UNDECIDED rc=none ' \
   && hasre "$t" '^POST-WRITE-GATES UNDECIDED gates=5/5 pass=4 fail=0 undecided=1 ' && echo A5; }
-arm_A5b() { local t="$2A5b"; drive "$1" "$t" "$S/gate127.sh" "$S/ok-hb.sh"
+arm_A5b() { local t="$1A5b"; drive "$t" "$S/gate127.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE setup-site-drift UNDECIDED rc=127 ' \
   && hasre "$t" '^POST-WRITE-GATES UNDECIDED gates=5/5 pass=4 fail=0 undecided=1 ' && echo A5b; }
-arm_A6a() { local t="$2A6a"; drive "$1" "$t" "$S/ok-ssd.sh" "$S/hb-rc1.sh"
+arm_A6a() { local t="$1A6a"; drive "$t" "$S/ok-ssd.sh" "$S/hb-rc1.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE hard-blockers FAIL rc=1 ' && echo A6a; }
-arm_A6b() { local t="$2A6b"; drive "$1" "$t" "$S/ok-ssd.sh" "$S/hb-ref.sh"
+arm_A6b() { local t="$1A6b"; drive "$t" "$S/ok-ssd.sh" "$S/hb-ref.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE hard-blockers FAIL rc=0 hard=0 refused=1 degenerate=0 ' && echo A6b; }
-arm_A6c() { local t="$2A6c"; drive "$1" "$t" "$S/ok-ssd.sh" "$S/hb-hard.sh"
+arm_A6c() { local t="$1A6c"; drive "$t" "$S/ok-ssd.sh" "$S/hb-hard.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE hard-blockers PASS rc=0 hard=1 refused=0 degenerate=0 ' \
   && hasre "$t" "$SUM_ALL_STUBBED" && echo A6c; }
-arm_A6d() { local t="$2A6d"; drive "$1" "$t" "$S/ok-ssd.sh" "$S/hb-deg.sh"
+arm_A6d() { local t="$1A6d"; drive "$t" "$S/ok-ssd.sh" "$S/hb-deg.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE hard-blockers FAIL rc=0 hard=0 refused=0 degenerate=1 ' \
   && hasre "$t" '^POST-WRITE-GATES FAIL gates=5/5 pass=4 fail=1 undecided=0 ' && echo A6d; }
 # A9: a failing taught-schema gate is a FAIL; A2 is its passing twin, one stub apart.
-arm_A9() { local t="$2A9"; TS="$S/ts-fail.sh" drive "$1" "$t" "$S/ok-ssd.sh" "$S/ok-hb.sh"
+arm_A9() { local t="$1A9"; TS="$S/ts-fail.sh" drive "$t" "$S/ok-ssd.sh" "$S/ok-hb.sh"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE taught-schema FAIL rc=1 ' \
   && hasre "$t" '^POST-WRITE-GATES FAIL gates=5/5 pass=4 fail=1 undecided=0 ' && echo A9; }
-arm_A7() { local t="$2A7"; FXCELL="e2e-pwg-$t" bash "$1" --stub "no-such-gate=$S/ok-ssd.sh" $ARGS > "$W/$t.o" 2>&1; local a7=$?
+arm_A7() { local t="$1A7"; pwg_ip "$t" --stub "no-such-gate=$S/ok-ssd.sh" $ARGS > "$W/$t.out" 2> "$W/$t.err"; local a7=$?
+  echo "$a7" > "$W/$t.rc"; merged "$t"
   [ "$a7" = 2 ] && grep -q "names no gate 'no-such-gate'" "$W/$t.o" && echo A7; }
 # A8d: grep's own 2 with the directory PRESENT — one unreadable file under it. The readable file is
 # clean, so a runner that took grep's 2 as "no match" would print `LEFTOVER-TOKENS none` and exit 0.
-arm_A8d() { local t="$2A8d"; FXCELL="e2e-pwg-$t" bash "$1" --leftover-tokens "$LT/unread" > "$W/$t.o" 2>&1; echo $? > "$W/$t.rc"
+arm_A8d() { local t="$1A8d"; pwg_ip "$t" --leftover-tokens "$LT/unread" > "$W/$t.o" 2>&1; echo $? > "$W/$t.rc"
   [ "$(rc_of "$t")" = 2 ] && hasre "$t" '^LEFTOVER-TOKENS REFUSED — grep exited 2 reading ' && echo A8d; }
 # R arms. Each asserts the GATE line AND a line only the REAL program prints, read off its out file.
-arm_RLT() { local t="$2RLT"; drive_real "$1" "$t" leftover-tokens
+arm_RLT() { local t="$1RLT"; drive_real "$t" leftover-tokens
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE leftover-tokens PASS rc=0 ' && hasre "$t" "$SUM_ONE_REAL" \
   && grep -qxF 'LEFTOVER-TOKENS none' "$(outf "$t" leftover-tokens)" && echo RLT; }
-arm_RSSD() { local t="$2RSSD"; drive_real "$1" "$t" setup-site-drift
+arm_RSSD() { local t="$1RSSD"; drive_real "$t" setup-site-drift
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE setup-site-drift PASS rc=0 ' && hasre "$t" "$SUM_ONE_REAL" \
   && grep -qE '^SETUP-SITE-SCANNED.*across 4 file\(s\)' "$(outf "$t" setup-site-drift)" \
   && grep -qE '^SETUP-SITE-OK[[:space:]]+\.claude/team-roles/dev\.md[[:space:]]+differs from theirs only inside declared spans' "$(outf "$t" setup-site-drift)" \
   && echo RSSD; }
-arm_RHR() { local t="$2RHR"; drive_real "$1" "$t" hook-registration
+arm_RHR() { local t="$1RHR"; drive_real "$t" hook-registration
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE hook-registration PASS rc=0 ' && hasre "$t" "$SUM_ONE_REAL" \
   && grep -qxF "hook-registration: root $RC" "$(outf "$t" hook-registration)" \
   && grep -qF 'UNREGISTERED: none (1 present hook(s) checked)' "$(outf "$t" hook-registration)" && echo RHR; }
-arm_RHB() { local t="$2RHB"; drive_real "$1" "$t" hard-blockers
+arm_RHB() { local t="$1RHB"; drive_real "$t" hard-blockers
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE hard-blockers PASS rc=0 hard=0 refused=0 degenerate=0 ' \
   && hasre "$t" "$SUM_ONE_REAL" && grep -qxF '0 HARD blockers.' "$(outf "$t" hard-blockers)" && echo RHB; }
 # RTS: the real taught-schema gate PASSes on the consumer while the exported root is the stale decoy,
 # so it holds only if the gate passes its own AI_DLC_PROJECT_ROOT=<consumer>.
-arm_RTS() { local t="$2RTS"; drive_real "$1" "$t" taught-schema
+arm_RTS() { local t="$1RTS"; drive_real "$t" taught-schema
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE taught-schema PASS rc=0 ' && hasre "$t" "$SUM_ONE_REAL" \
   && grep -qF 'sync-taught-schema: PASS — 1 taught example(s), all rendered from their schemas; 0 hand-written.' \
        "$(outf "$t" taught-schema)" && echo RTS; }
 # RTSF: the real gate against a consumer whose region is stale reads FAIL and names the file.
-arm_RTSF() { local t="$2RTSF"; drive_real "$1" "$t" taught-schema "$RS_ARGS"
+arm_RTSF() { local t="$1RTSF"; drive_real "$t" taught-schema "$RS_ARGS"
   [ "$(rc_of "$t")" = 1 ] && hasre "$t" '^GATE taught-schema FAIL rc=1 ' \
   && hasre "$t" '^POST-WRITE-GATES FAIL gates=5/5 pass=4 fail=1 undecided=0 ' \
   && grep -qF "FAIL  .claude/skills/ai-dlc/steps/taught.md: the generated 'provenance-block/adversary-pass' example is STALE" \
        "$(outf "$t" taught-schema)" && echo RTSF; }
-arm_R0() { local t="$2R0"; drive_real "$1" "$t" all
+arm_R0() { local t="$1R0"; drive_real "$t" all
   [ "$(rc_of "$t")" = 0 ] && ! grep -q '^OVERRIDE ' "$W/$t.o" && [ "$(grep -c ' PASS rc=0 ' "$W/$t.o")" = 5 ] \
   && hasre "$t" '^GATE taught-schema PASS rc=0 ' \
   && hasre "$t" '^POST-WRITE-GATES PASS gates=5/5 pass=5 fail=0 undecided=0 overridden=0 out=' && echo R0; }
 
 ALL_ARMS="A1 A2 A3 A4 A5 A5b A6a A6b A6c A6d A7 A8d A9 RLT RSSD RHR RHB RTS RTSF R0"
-# arms <runner> <tag-prefix> [arm ids] — runs the named arms (default: all); prints the ids that held.
-arms() { local r="$1" p="$2" a; shift 2; [ $# -gt 0 ] || set -- $ALL_ARMS
-  for a in "$@"; do "arm_$a" "$r" "$p"; done; }
+# arms <tag-prefix> [arm ids] — runs the named arms (default: all); prints the ids that held.
+arms() { local p="$1" a; shift; [ $# -gt 0 ] || set -- $ALL_ARMS
+  for a in "$@"; do "arm_$a" "$p"; done; }
 
 # --- A8: the leftover-tokens subcommand, against real team-role trees -------------------------
 LT="$W/lt"; mkdir -p "$LT/live/.claude/team-roles" "$LT/comment/.claude/team-roles" "$LT/none" "$LT/unread"
@@ -365,17 +408,50 @@ ts_same cli-ts-decoy && [ "$(cat "$W/cli-ts-decoy.cl.rc")" = 1 ] && [ -s "$W/cli
   && ok "cli-ts-decoy: the program refuses the stale region on stderr, exit 1, exactly as the in-process call does" \
   || bad "cli-ts-decoy: the program and the in-process call differ, or the outcome is not the exit-1 refusal (program rc=$(cat "$W/cli-ts-decoy.cl.rc"))"
 
-got=" $(echo $(arms "$PWG" t-)) "
+got=" $(echo $(arms t-)) "
 for a in $ALL_ARMS; do
   case "$got" in *" $a "*) ok "$a on the shipped runner" ;; *) bad "$a on the shipped runner"; sed 's/^/        /' "$W/t-$a.o" 2>/dev/null ;; esac
 done
 
-FXCELL=e2e-pwg-lt-live bash "$PWG" --leftover-tokens "$LT/live" > "$W/lt-live.o" 2>&1; r1=$?
-FXCELL=e2e-pwg-lt-comment bash "$PWG" --leftover-tokens "$LT/comment" > "$W/lt-comment.o" 2>&1; r2=$?
-FXCELL=e2e-pwg-lt-none bash "$PWG" --leftover-tokens "$LT/none" > "$W/lt-none.o" 2>&1; r3=$?
+pwg_ip lt-live --leftover-tokens "$LT/live" > "$W/lt-live.o" 2>&1; r1=$?
+pwg_ip lt-comment --leftover-tokens "$LT/comment" > "$W/lt-comment.o" 2>&1; r2=$?
+pwg_ip lt-none --leftover-tokens "$LT/none" > "$W/lt-none.o" 2>&1; r3=$?
 [ "$r1" = 1 ] && grep -qF '{ownership_paths}' "$W/lt-live.o" && ok "A8a a live {token} line exits 1 and is named" || bad "A8a live token: rc=$r1"
 [ "$r2" = 0 ] && grep -qxF 'LEFTOVER-TOKENS none' "$W/lt-comment.o" && ok "A8b a {token} inside an HTML comment exits 0" || bad "A8b comment token: rc=$r2"
 [ "$r3" = 2 ] && grep -qF 'LEFTOVER-TOKENS REFUSED' "$W/lt-none.o" && ok "A8c no team-roles dir is a refusal (2), never a clean" || bad "A8c no dir: rc=$r3"
+
+# --- the CLI starts, each against its arm's in-process pass ----------------------------------------
+# twin <arm> <exit> <n .out files> <the arm's runner args> — the runner as a program under FXCELL=cli-<arm>, against the pass
+# arm_<arm> made: $W/t-<arm>.{out,err,rc} and its --out directory $W/out-t-<arm>, which that pass alone has written. Holds
+# when both exit <exit>, stdout, stderr and the --out directory are byte-identical, the directory holds <n> .out files (0:
+# neither side made one) and the run printed something. The runner truncates its .out files, so the arm's directory is moved
+# aside before the program writes the same path.
+twin() {
+  local a="$1" want="$2" nf="$3" p="$W/t-$1" d="$W/out-t-$1" k f n=0 r=""; shift 3
+  [ ! -e "$d" ] || mv "$d" "$d.ip"
+  FXCELL="cli-$a" bash "$PWG" "$@" > "$p.cli.out" 2> "$p.cli.err"; echo $? > "$p.cli.rc"
+  for k in out err rc; do cmp -s "$p.$k" "$p.cli.$k" || r="$r $k-differs"; done
+  [ "$(cat "$p.cli.rc")" = "$want" ] || r="$r exit-$(cat "$p.cli.rc")-not-$want"
+  [ -s "$p.cli.out" ] || [ -s "$p.cli.err" ] || r="$r printed-nothing"
+  for f in "$d"/*.out; do [ ! -f "$f" ] || n=$((n + 1)); done
+  [ "$n" = "$nf" ] || r="$r $n-out-files-not-$nf"
+  if [ "$nf" = 0 ]; then
+    [ ! -e "$d" ] && [ ! -e "$d.ip" ] || r="$r out-dir-made"
+  else
+    diff -r "$d.ip" "$d" > "$p.dirs" 2>&1 || r="$r out-files-differ"
+  fi
+  if [ -z "$r" ]; then
+    ok "TWIN-$a the runner started as a program exits $want and is byte-identical to its in-process pass (stdout, stderr, $nf .out files)"
+  else
+    bad "TWIN-$a the runner started as a program and its in-process pass:$r"
+    for k in out err rc; do diff "$p.$k" "$p.cli.$k" | sed 's/^/        /'; done
+    [ ! -s "$p.dirs" ] || sed 's/^/        /' "$p.dirs"
+  fi
+}
+AI_DLC_PROJECT_ROOT="$RX" twin R0 0 5 --out "$W/out-t-R0" $R_ARGS
+twin A1 1 5 --out "$W/out-t-A1" --stub "$OK_LT" --stub "setup-site-drift=$S/cleanlast.sh" --stub "$OK_HR" \
+     --stub "taught-schema=$S/ok-ts.sh" --stub "$OK_HB" $ARGS
+twin A7 2 0 --stub "no-such-gate=$S/ok-ssd.sh" $ARGS
 
 echo
 report_end post-write-gates

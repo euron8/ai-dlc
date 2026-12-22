@@ -53,10 +53,13 @@
 #   0  every gate PASS and no gate overridden (`overridden=0`)
 #   1  at least one gate FAIL or UNDECIDED, fewer verdicts than gates, or any `--stub` in force
 #   2  usage
+# Loadable: sourced, it defines pwg_main and runs nothing. pwg_main sets an EXIT trap under --leftover-tokens and
+# ends in `exit`, so a caller that sources this file runs pwg_main in a subshell.
+pwg_main() {
 set -uo pipefail
 
 PROG=post-write-gates
-SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 GATES="leftover-tokens setup-site-drift hook-registration taught-schema hard-blockers"
 N_GATES=5
 
@@ -206,3 +209,6 @@ ovr=""
 echo "POST-WRITE-GATES $overall gates=$n_seen/$N_GATES pass=$n_pass fail=$n_fail undecided=$n_undecided overridden=$n_over${ovr} out=$OUT"
 [ "$overall" = PASS ] && [ "$n_over" -eq 0 ] && exit 0
 exit 1
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+pwg_main "$@"

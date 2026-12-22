@@ -13,5 +13,6 @@ core/fixtures/lib/world.sh
 !core/scripts/sync-taught-schema.sh
 !core/schemas/provenance-block.json
 !core/schemas/gate-adjudication-verdict.json
-# The runner itself is a subject of invocations.decl (its own path row): every start of it is an e2e cell in cells.decl.
+# The runner itself is a subject of invocations.decl (its own path row): each start run.sh makes is a cli cell in
+# cells.decl, each start the runner makes of itself is covered by a nested row there, and every other run is an in-process pass.
 !core/skills/ai-dlc-update/reconcile/post-write-gates.sh
