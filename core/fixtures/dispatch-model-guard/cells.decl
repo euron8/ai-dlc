@@ -14,11 +14,11 @@ cli core/hooks/ai-dlc-dispatch-guard.sh cli-dg-quiet
 cli core/scripts/render-brief.sh cli-rb-md
 cli core/scripts/render-brief.sh cli-rb-refuse
 # The guard's own starts of the ledger validator and the merge run in process (dg_bash routes them to vsl_main / merge_main), section 15's stand-in validator that exits 2 included (a vsl_main-wrapped stub).
-# THE LEAVE CELLS (BL-1009) start the handoff-entry hook end to end, as the PostToolUse program the harness starts, once
+# THE LEAVE CELLS (BL-1009) run the handoff-entry hook in process (lv_he -> hed_main; gate-resume holds its two cli cells), once
 # per cell that leaves the gate; the hook closes it through the world's INSTALLED checkpoint (scripts/ai-dlc/), which the
 # judge counts against core/scripts/gate-checkpoint.sh (BL-1268 item 12): those child starts are the nested row. lvback
 # then re-opens the gate by starting that installed checkpoint itself, its one cli cell.
-e2e core/hooks/ai-dlc-handoff-entry.sh e2e-lv-he-lvleft why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
-e2e core/hooks/ai-dlc-handoff-entry.sh e2e-lv-he-lvback why=the hook carries no source guard, so it runs as the PostToolUse program the harness starts, its payload on stdin
 nested core/hooks/ai-dlc-handoff-entry.sh core/scripts/gate-checkpoint.sh why=the hook closes the open gate through the world's installed checkpoint when the session reads another step whole
 cli core/scripts/gate-checkpoint.sh cli-lv-ckpt-record
+# render-agent-definitions.sh runs in process only (bc_rad -> rad_main), to write the definitions the BASE-LINE cells snapshot; its
+# distinct CLI outcomes are agent-definition-render's cells.

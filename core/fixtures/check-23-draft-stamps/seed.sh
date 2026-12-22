@@ -104,7 +104,9 @@ EOF
 #         Every step file's own name collides with its artifact's name.
 #     (b) The one-shot ONBOARDING artifacts, which are deliberately out of scope:
 #         they are written once, read by path downstream, and have no sprint key.
-#     (c) bug-analysis.md — bug-keyed, not sprint-keyed; also out of scope.
+#     (c) bug-analysis-<bug-slug>.md and bug-analysis-oneshot-<bug-slug>.md —
+#         bug-keyed, one pair per investigation; also out of scope. So is an
+#         unslugged bug-analysis.md left at a root, which no step writes.
 #     (d) A LAYER entry hooking `steps/stories-test-strategy.md` — the step file
 #         whose own name contains the `test-strategy` basename added to scope at
 #         v0.324.0. This one sits in `extensions/`, which the layer half DOES
@@ -145,6 +147,14 @@ EOF
 cat > "$DEST/decoy/$PA/bug-analysis.md" <<'EOF'
 # Bug Analysis — L1 rebalance repeatedly hits "partial burn"
 Bug-keyed, not sprint-keyed. Out of scope.
+EOF
+cat > "$DEST/decoy/$PA/bug-analysis-partial-burn.md" <<'EOF'
+# Bug Analysis — partial burn
+Bug-keyed, one per investigation. Unstamped by design — out of scope.
+EOF
+cat > "$DEST/decoy/$PA/bug-analysis-oneshot-partial-burn.md" <<'EOF'
+# Bug Analysis One-Shot — partial burn
+Findings on the analysis above, under the same slug. Out of scope.
 EOF
 cat > "$DEST/decoy/$STEPS/route.md" <<'EOF'
 | Variant | Pipeline Sequence | First Step |

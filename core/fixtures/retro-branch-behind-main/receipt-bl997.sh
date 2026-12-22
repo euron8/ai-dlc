@@ -3,9 +3,9 @@
 # onto main at origin/main: Step 1's carry block and 7a-post step 1's LAND block. A path origin/main
 # tracks and HEAD does not, held on disk as an operator's IGNORED file, is overwritten by
 # `git checkout main && git merge --ff-only origin/main` with exit 0. Each cell builds a world here and
-# RUNS the shipping program (never a grep of the prose): retro-open.sh STARTED from an engine copy at
-# $W/eng/core/scripts, tagged FXCELL=r997-<cell> (run.sh's cells.decl e2e rows), and retro-close.sh's `land`
-# asked IN PROCESS (rc_main) of the same copy, which run.sh's pre-wrap gate has already found wrapped.
+# RUNS the shipping program (never a grep of the prose): retro-open.sh (rop_main) and retro-close.sh's `land`
+# (rc_main), each asked IN PROCESS of an engine copy at $W/eng/core/scripts; run.sh's pre-wrap gate has already found
+# both wrapped.
 #
 #   step1-ignored  Step 1 on a sprint branch already on origin/main, with `e.log`, `é.log` and
 #                  `sub/x.log` ignored (`*.log`) and holding the operator's bytes, each force-added
@@ -67,8 +67,8 @@ mkdir -p "$ENG" && cp "$RETRO_OPEN" "$ENG/retro-open.sh" && cp "$RETRO_CLOSE" "$
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$ENG/retro-close.sh" || die "inproc_load of $ENG/retro-close.sh failed (not the wrapped rc_main?)"
-step1() { # <cell> <clone> -> retro-open.sh's output, started from the engine copy
-  ( cd "$2" && FXCELL="r997-$1" bash "$ENG/retro-open.sh" "$SB" 900 2>&1 )
+step1() { # <clone> -> retro-open.sh's output, asked in process: INPROC_LOADED empty, the run sources that copy alone
+  ( cd "$1" && INPROC_LOADED="" && inproc_run "$ENG/retro-open.sh" rop_main "$SB" 900 2>&1 )
 }
 land() { # <clone> -> `land` asked in process of the loaded copy, cwd and root the clone
   ( cd "$1" && AI_DLC_PROJECT_ROOT="$1" inproc_run "$ENG/retro-close.sh" rc_main land 2>&1 )
@@ -115,12 +115,12 @@ cell() { if [ "$2" = 0 ]; then echo "CELL $1 PASS $3"; else echo "CELL $1 FAIL $
 world s-ign sprint logs; world s-cln sprint none
 world l-ign retro logs;  world l-cln retro none; world l-unt retro untracked
 
-o="$(step1 step1-ignored "$W/s-ign/c")"; hd="$(git -C "$W/s-ign/c" symbolic-ref -q --short HEAD)"
+o="$(step1 "$W/s-ign/c")"; hd="$(git -C "$W/s-ign/c" symbolic-ref -q --short HEAD)"
 grep -q '^CARRY: HARD_BLOCK on-disk' <<<"$o" && named "$o" && kept "$W/s-ign/c" && [ "$hd" = "$SB" ]
 cell step1-ignored $? "Step 1 refuses before the checkout, names e.log, é.log and sub/x.log, and the operator's bytes survive" \
   "head=$hd kept=$(kept "$W/s-ign/c" && echo y || echo n) $(grep -m1 '^CARRY: ' <<<"$o" || echo 'no CARRY line')"
 
-o="$(step1 step1-clean "$W/s-cln/c")"
+o="$(step1 "$W/s-cln/c")"
 grep -qxF 'CARRY: none — the sprint tip is already on origin/main' <<<"$o"
 cell step1-clean $? "with nothing on disk Step 1 lands and reports no carry" "$(grep -m1 '^CARRY: ' <<<"$o" || echo 'no CARRY line')"
 

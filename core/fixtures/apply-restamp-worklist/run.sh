@@ -1631,7 +1631,18 @@ ts_any()  { awk -F'\t' 'index($2, "taught-schema") == 1 {n++} END {print n+0}' <
 ts_has()  { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
 ts_stamped() { [ "$(stamp_ver "$1")" = "$THEIRS_VER" ] && [ "$(marker "$1")" = GONE ] && has_row "$2" RESOLVED consistent; }
 
-if [ -z "$TS_SCRIPT" ] || [ -z "$TS_PROV" ] || [ -z "$TS_GATE" ]; then
+# The consumer's sync runs in process (sts_f -> sts_main, a pass of $TS_SCRIPT). Its wrap gate sits here, not with ar_check's calls
+# above, because only the shard running this unit declares the script.
+ar_check "$TS_SCRIPT" sts_main
+sts_f() { # sts_f <installed copy> [args...] -> sts_main's stdout, stderr and exit
+  local _f="$1"; shift
+  case "$_f" in */sync-taught-schema.sh) ;; *) echo "FIXTURE BROKEN: sts_f was handed $_f, not a sync-taught-schema.sh" >&2; return 125 ;; esac
+  ( [ "$_f" = "$TS_SCRIPT" ] || INPROC_LOADED="$TS_SCRIPT"; inproc_run "${_f%/*}/sync-taught-schema.sh" sts_main "$@" )
+}
+if [ -n "$_ar_pre" ]; then
+  if [ "$IS_DIST" = 1 ]; then bad "TS setup:$_ar_pre predates the in-process wrap. HARD in the distribution: the subject must be wrapped here."
+  else printf '  SKIP  %s\n' "TS --$_ar_pre predates the in-process wrap; it lands with this same pull"; fi
+elif [ -z "$TS_SCRIPT" ] || [ -z "$TS_PROV" ] || [ -z "$TS_GATE" ]; then
   if [ "$IS_DIST" = 1 ]; then
     bad "TS setup: sync-taught-schema.sh / provenance-block.json / gate-adjudication-verdict.json not found under $ROOT in either layout (script='$TS_SCRIPT' prov='$TS_PROV' gate='$TS_GATE'). HARD in the distribution: the row's inputs must be here."
   else
@@ -1678,7 +1689,7 @@ else
       printf 'classify-hashes: 1\nclassify: %s 644\t%s\n' "$TS_H" "$TS_ROLE" >> "$W8/.claude/.ai-dlc-applying"
       # W2 is rendered by the REAL producer, the consumer's own sync; TS-S1 proves it wrote a region.
       cp "$W2/$TS_EXT" "$WORK/ts-w2-empty.md"
-      AI_DLC_PROJECT_ROOT="$W2" FXCELL=e2e-ts-w2-render bash "$W2/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1; TS_R2=$?
+      AI_DLC_PROJECT_ROOT="$W2" sts_f "$W2/scripts/ai-dlc/sync-taught-schema.sh" >/dev/null 2>&1; TS_R2=$?
       if [ "$TS_R2" = 0 ] && ! cmp -s "$W2/$TS_EXT" "$WORK/ts-w2-empty.md" && [ -n "$TS_H" ]; then
         ok "TS-S1 setup: the consumer's own sync rendered W2's region (rc 0, file moved) and W8's classify record holds the role file's blob"
       else

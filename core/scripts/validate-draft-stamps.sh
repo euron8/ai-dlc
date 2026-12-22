@@ -33,7 +33,7 @@
 #
 # THE CRITERION, so the next artifact is decided rather than discovered. An
 # area-root path is legitimate iff the project holds exactly ONE instance of that
-# basename for its whole life. Three ways that is true, each with a named
+# basename for its whole life. Four ways that is true, each with a named
 # mechanism, and one way it is false:
 #
 #   (a) DURABLE/CONSOLIDATED — every sprint appends to one file and
@@ -46,6 +46,9 @@
 #       pipeline-snapshot.md · audit-anchors.md.
 #   (c) ONE-SHOT — written once at onboarding and never again. See the scope
 #       note below.
+#   (d) BUG-KEYED — written for one bug investigation, under a <bug-slug> that
+#       bug-investigation.md §0 chooses so that no existing file carries it.
+#       bug-analysis-<bug-slug> · bug-analysis-oneshot-<bug-slug>.
 #   (x) NONE OF THESE — one write per sprint, nothing draining and nothing
 #       archiving. That is this check's subject, and the five drafts plus
 #       test-strategy are the whole of it on today's tree.
@@ -56,7 +59,7 @@
 #   grep -rhoE '_bmad-output/planning-artifacts/[A-Za-z0-9_.-]+\.(md|yaml|jsonl?)' \
 #     core --exclude-dir=fixtures | sort -u
 #
-# It returns 14 basenames, and every one is classified:
+# It returns 12 basenames, and every one is classified:
 #
 #   (a) 4 — prd · product-brief · architecture · carry-over-backlog.
 #   (b) 1 — sprint-status.yaml (route.md Step 1).
@@ -64,9 +67,9 @@
 #       spec-adoption, the operator's single adoption declaration, whose one
 #       instance is held by `validate-spec-adoption.sh` refusing a redeclaration
 #       once the floor is in force rather than by onboarding.
-#   (x) 2 — bug-analysis and its sibling bug-analysis-adversarial
-#       (bug-investigation.md §2c), both exempt for a stated reason below, which
-#       is the one place the criterion and the exemption disagree.
+#   (d) 0 — the slugged pair is spelled with a placeholder, which this grammar
+#       does not match; bug-investigation.md §0 and §2c write it.
+#   (x) 0.
 #   not a prescribed write, 3 — test-strategy (named only as the stranded path
 #       NOT to read, bug-investigation.md §1; it is written at `s<N>/`),
 #       gate-log (a legacy fallback `validate-h2-attestation.sh` probes; Check 12
@@ -74,7 +77,7 @@
 #       (a hook ledger declared transient in `schemas/pipeline-state-paths.json`,
 #       not a planning artifact).
 #
-# No unexempt (x) basename remains at the root: the five drafts and
+# No (x) basename remains at the root: the five drafts and
 # test-strategy are written at `s<N>/`, which is what this script guards.
 #
 # TWO HALVES, because the drift has two surfaces:
@@ -105,19 +108,13 @@
 #     reference consumer: brownfield-inventory 1 root / 0 slots, the other two
 #     0 / 0 — prescribed and never written, so there is no evidence either way
 #     and "leave it and say why" is the honest outcome.
-#   - bug-analysis — bug-keyed, not sprint-keyed. Two bugs in one sprint would
-#     collide on the same stamp, and the bug pipeline runs an `implementation`
-#     gate, never a `planning` one, so this check could not fire for it anyway.
-#     THIS IS THE ONE EXEMPTION THE CRITERION ABOVE DOES NOT ENDORSE, and it is
-#     left standing on its own terms rather than quietly widened: bug-analysis
-#     is shape (x), a second bug sprint DOES destroy the first's analysis (1 root
-#     + 1 slot on the reference consumer), and the reason it stays out is that a
-#     bug KEY does not exist to stamp with. Inventing one to satisfy this check
-#     is the speculative mechanism Rule 26(a) forbids. Reopen it when the bug
-#     route carries an id a path can be composed from — not before. The same
-#     exemption, on the same terms, covers bug-analysis-adversarial — the §2c
-#     findings file of `bug-investigation.md`, keyed to the one bug-analysis it
-#     reviews and carrying no sprint key of its own.
+#   - bug-analysis-<bug-slug> and bug-analysis-oneshot-<bug-slug> — class (d),
+#     bug-keyed, not sprint-keyed: one pair per investigation. Two investigations
+#     in one sprint would collide on a sprint stamp; the slug keeps them apart.
+#     The second file is the §2c findings file of `bug-investigation.md`, keyed
+#     to the one analysis it reviews. An unslugged bug-analysis or
+#     bug-analysis-adversarial file already at a consumer's root is written by no
+#     step any more, and this check does not flag it.
 #
 # MATCHING IS PATH-ANCHORED, NEVER BASENAME-ANCHORED. `route.md`'s pipeline
 # table legitimately names the STEP FILE `carry-over-evaluation.md`, and every

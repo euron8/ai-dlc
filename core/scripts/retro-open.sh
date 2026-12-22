@@ -17,6 +17,10 @@
 # state dir, a gate-log change included. The carry moves sprint commits as they are, whatever files
 # they touch.
 # Runs from inside the repository (cwd); it locates no sibling file.
+# Loadable: sourced, it defines rop_main and runs nothing. rop_main exits, so a source-and-call outside a subshell
+# (inproc_run's) ends the caller.
+
+rop_main() {
 SPRINT_BRANCH="${1:-}"; SPRINT_N="${2:-}"
 case "$SPRINT_N" in ''|*[!0-9]*) echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64 ;; esac
 [ -n "$SPRINT_BRANCH" ] || { echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64; }
@@ -173,3 +177,6 @@ else
 fi
 printf '%s\n' "$CL"
 exit "$OPEN_RC"
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+rop_main "$@"

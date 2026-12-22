@@ -202,17 +202,31 @@ role_file() {
   fi
 }
 
-# contract_region < <definition> -> the lines between the ROLE-CONTRACT markers, builtins only.
+# base_role <role> -> the base role an escalated definition embeds beside its own contract, else nothing. The role is
+# `<r>-escalated` AND its own role file has a line that starts with the sentence below, which is what tells the teammate
+# when it may use the copy: a role file without it gets no second region, so its definition renders as it always has.
+base_role() {
+  local _r _s _l _of
+  case "$1" in ?*-escalated) _r="${1%-escalated}" ;; *) return 0 ;; esac
+  _of="$(role_file "$1")"
+  [ -n "$_of" ] || return 0
+  _s="Read \`.claude/team-roles/$_r.md\` unless your task prompt opens with the line \`base-contract-current: $_r\`"
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in "$_s"*) printf '%s' "$_r"; return 0 ;; esac
+  done 2>/dev/null < "$_of"
+  return 0
+}
+
+# contract_region <role> < <definition> -> the lines between that role's own ROLE-CONTRACT BEGIN line and the END that
+# closes it, then a `.` line, so a trailing blank line survives a command substitution. Builtins only.
 contract_region() {
   local _l _f=0
   while IFS= read -r _l || [ -n "$_l" ]; do
-    case "$_l" in
-      '<!-- ROLE-CONTRACT BEGIN '*) _f=1; continue ;;
-      '<!-- ROLE-CONTRACT END -->') _f=0; continue ;;
-    esac
+    if [ "$_l" = "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$1.md -->" ]; then _f=1; continue; fi
+    if [ "$_l" = '<!-- ROLE-CONTRACT END -->' ]; then _f=0; continue; fi
     [ "$_f" = 1 ] && printf '%s\n' "$_l"
   done
-  return 0
+  printf '.\n'
 }
 
 # render_one <role> <model-key> <effort-or-empty> <omit-true-or-empty> <disallowedTools-or-empty>
@@ -231,6 +245,11 @@ contract_region() {
 # on. The harness loads definitions once per process, so a re-render reaches only later sessions;
 # the guard credits the embedded copy only from the session's SessionStart snapshot and otherwise
 # cites the role file in the prompt. A role-file edit is therefore drift, and --check names it.
+#
+# AN ESCALATED ROLE'S DEFINITION ALSO EMBEDS ITS BASE CONTRACT (base_role above), in a second region
+# of the same shape directly after its own. The teammate uses that copy only when the dispatch guard
+# opened its prompt with `base-contract-current: <r>`; otherwise it Reads the base file. A base that
+# is missing, unreadable or empty is named on stderr and embeds nothing.
 render_one() {
   printf -- '---\n'
   printf 'name: %s\n' "$1"
@@ -250,6 +269,21 @@ render_one() {
     # Builtins only: each line as read, a final newline added only where the file lacks one.
     while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$_rf"
     printf '<!-- ROLE-CONTRACT END -->\n'
+    _br="$(base_role "$1")"
+    if [ -n "$_br" ]; then
+      _bf="$(role_file "$_br")"
+      # Asked by reading, not by file metadata: no first line is an unreadable or an empty file.
+      _l=""
+      if [ -n "$_bf" ] && { { IFS= read -r _l; } 2>/dev/null < "$_bf" || [ -n "$_l" ]; }; then
+        printf 'The next region is a copy of the base contract. Use it only as the contract above says.\n'
+        printf '<!-- ROLE-CONTRACT BEGIN .claude/team-roles/%s.md -->\n' "$_br"
+        while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$_bf"
+        printf '<!-- ROLE-CONTRACT END -->\n'
+      else
+        _bf="${_bf:-.claude/team-roles/$_br.md}"
+        echo "render-agent-definitions.sh: base role file ${_bf#"$PROJECT_ROOT"/} is missing, unreadable or empty, so the $1 definition embeds no copy of it" >&2
+      fi
+    fi
   else
     printf 'FIRST action before any other work, reading it with native Read in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`.\n'
   fi
@@ -370,13 +404,19 @@ EOR
       rc=1
     elif ! printf '%s\n' "$want" | cmp -s - "$target"; then
       _rf="$(role_file "$role")"
-      # The region is compared against the region THIS render would write, never against the file
-      # bytes, so a role file without a final newline is not reported forever.
-      if [ -n "$_rf" ] && [ "$(printf '%s\n' "$want" | contract_region)" != "$(contract_region < "$target")" ]; then
-        drift_rf="$drift_rf ${role}(${_rf#"$PROJECT_ROOT"/})"
-      else
-        drift="$drift $role"
+      _named=""
+      # Each region is compared against the region THIS render would write, never against the file
+      # bytes, so a role file without a final newline is not reported forever. The own and the base
+      # region are compared separately, so the line names the file that moved.
+      if [ -n "$_rf" ] && [ "$(printf '%s\n' "$want" | contract_region "$role")" != "$(contract_region "$role" < "$target")" ]; then
+        drift_rf="$drift_rf ${role}(${_rf#"$PROJECT_ROOT"/})"; _named=1
       fi
+      _br="$(base_role "$role")"
+      if [ -n "$_br" ] && [ "$(printf '%s\n' "$want" | contract_region "$_br")" != "$(contract_region "$_br" < "$target")" ]; then
+        _bf="$(role_file "$_br")"; _bf="${_bf:-.claude/team-roles/$_br.md}"
+        drift_rf="$drift_rf ${role}(${_bf#"$PROJECT_ROOT"/})"; _named=1
+      fi
+      [ -n "$_named" ] || drift="$drift $role"
       rc=1
     fi
   else

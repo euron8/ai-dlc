@@ -61,7 +61,11 @@ role read it from the prompt cache. The harness loads definitions once
 per session, so the dispatch guard credits a definition only when the
 copy this session loaded (its SessionStart snapshot) embeds the current
 role file; otherwise the guard puts the line at the head of the prompt
-itself and the teammate Reads the file. The guard records which carrier
+itself and the teammate Reads the file. An escalated role's definition
+(`<r>-escalated`) also embeds its base role file: the guard opens the
+prompt with the line `base-contract-current: <r>` only when this
+session's copy of that base is current, and without the line the
+teammate Reads the base file. The guard records which carrier
 delivered it (`role_contract_cited`, `contract_via`), at PreToolUse. That
 record is of delivery as selected: it does not prove the spawn launched,
 and it does not prove the teammate read the contract. Delivery puts the

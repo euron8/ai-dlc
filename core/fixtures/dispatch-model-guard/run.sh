@@ -54,6 +54,7 @@ MRG=""; for _c in "$REM_ROOT/core/scripts/merge-adversarial-shards.sh" "$REM_ROO
   [ -f "$_c" ] && { MRG="$_c"; break; }; done
 DL_RB=""; for _c in "$REM_ROOT/core/scripts/render-brief.sh" "$REM_ROOT/scripts/ai-dlc/render-brief.sh" "$REM_ROOT/.claude/scripts/ai-dlc/render-brief.sh"; do
   [ -f "$_c" ] && { DL_RB="$_c"; break; }; done
+LV_HE="${HOOK%/*}/ai-dlc-handoff-entry.sh"
 dm_halves() { # dm_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
   grep -qxF "$2() {" "$1"; x=$?
@@ -80,6 +81,7 @@ dm_check "$VSL" vsl_main
 dm_check "$VGA" vga_main
 dm_check "$MRG" merge_main
 dm_check "$DL_RB" rbf_main
+[ ! -f "$LV_HE" ] || dm_check "$LV_HE" hed_main
 if [ -n "$_dm_pre" ]; then echo "SKIP: dispatch-model-guard:$_dm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 vsl_f() { # vsl_f <file> [args...] -> vsl_main's stdout, stderr and exit, logged as a pass of $VSL
   local _f="$1"; shift
@@ -711,7 +713,7 @@ SN_SM="$(snapcell "$CONSUMER" "$(jq -c '.session_id = "s-dmg-nosnap"' <<<"$CW_A"
 SS_W="$WORK/snapstale"
 rm -rf "$SS_W"; cp -R "$CONSUMER" "$SS_W"
 printf 'A clause added mid-session.\n' >> "$SS_W/.claude/team-roles/defok.md"
-awk -v rf="$SS_W/.claude/team-roles/defok.md" '/^<!-- ROLE-CONTRACT BEGIN /{print; while ((getline l < rf) > 0) print l; skip=1; next}
+awk -v rf="$SS_W/.claude/team-roles/defok.md" '$0 == "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/defok.md -->"{print; while ((getline l < rf) > 0) print l; skip=1; next}
   /^<!-- ROLE-CONTRACT END -->$/{skip=0} !skip' "$CONSUMER/.claude/agents/defok.md" > "$SS_W/.claude/agents/defok.md"
 grep -qxF 'A clause added mid-session.' "$SS_W/.claude/agents/defok.md" \
   && ! grep -qxF 'A clause added mid-session.' "$SS_W/_bmad-output/.agent-definitions/s-dmg-1/defok.md" \
@@ -721,6 +723,100 @@ SN_SS="$(snapcell "$SS_W" "$CW_A")"
 [ "$SN_SS" = "allow:prompt:line" ] \
   && ok "(ss) role file edited and re-rendered after the snapshot -> the snapshot body is stale, the role line is put at the head of the prompt" \
   || bad "(ss) scored '$SN_SS', expected 'allow:prompt:line' — a body this session does not hold was credited"
+
+# --- THE BASE-CURRENCY LINE: an escalated definition carries its base contract, and the guard says when it is current ------
+# The SHIPPED dev-escalated.md orders a Read of dev.md unless the prompt opens with `base-contract-current: dev`. The guard
+# writes that line only when this session's snapshot embeds exactly one base region equal to the installed dev.md; every
+# other state, an unreadable or missing input included, sends no line. The definitions are rendered by the REAL renderer
+# from the shipped role files, once; each world is a copy of that one, and only the snapshot or the installed files move.
+# Both role files carry two extra lines, `10` and a one-character CJK line, so an awk that compares numbers or collation
+# keys calls an edited base (bn, bu) or an edited own contract (on, ou) current. Scored on the prompt the teammate gets (updatedInput.prompt, else the one sent):
+#   <decision>|<ledger role>|<contract_via>|<line 1>|<line 3>|<lines that start with the token's key, decorated or not>
+# with a line as tok (the line quoted in the SHIPPED role file), rule (the Rule 19(b) line) or text.
+BC_RAD=""; for _c in "$REM_ROOT/core/scripts/render-agent-definitions.sh" "$REM_ROOT/scripts/ai-dlc/render-agent-definitions.sh"; do
+  [ -f "$_c" ] && { BC_RAD="$_c"; break; }; done
+BC_TOK="$(sed -n 's/^Read `\.claude\/team-roles\/dev\.md` unless your task prompt opens with the line `\([^`]*\)`.*/\1/p' "$SRC_ROLES/dev-escalated.md" 2>/dev/null)"
+BC_WHY=""
+[ -r "$SRC_ROLES/dev.md" ] || BC_WHY="$BC_WHY dev.md is not readable;"
+[ -n "$BC_TOK" ] || BC_WHY="$BC_WHY the installed dev-escalated.md quotes no base-currency line;"
+{ [ -n "$BC_RAD" ] && grep -qxF 'base_role() {' "$BC_RAD"; } || BC_WHY="$BC_WHY the installed renderer embeds no base contract;"
+_dm_pre=""
+dm_check "$BC_RAD" rad_main
+[ -z "$_dm_pre" ] || BC_WHY="$BC_WHY the installed renderer predates the in-process wrap;"
+grep -q '^DG_BASE_TI=' "$HOOK" || BC_WHY="$BC_WHY the installed guard writes no base-currency line;"
+bc_rad() { # bc_rad <root> -> rad_main's exit, logged as a pass of $BC_RAD
+  ( INPROC_LOADED=""; inproc_run "${BC_RAD%/*}/render-agent-definitions.sh" rad_main --root "$1" ) >/dev/null 2>&1
+}
+bc_new() { # bc_new <tag> -> a fresh copy of the rendered world, its path in BC_W
+  BC_W="$WORK/bc-$1"; cp -R "$BC_BASE" "$BC_W" || bad "BASE-LINE FIXTURE BROKEN: cannot copy the $1 world"
+  BC_S="$BC_W/_bmad-output/.agent-definitions/bc-sid/dev-escalated.md"; BC_R="$BC_W/.claude/team-roles"
+}
+bc_word() { case "$1" in "$BC_TOK") printf tok ;; 'Your operating contract is `.claude/team-roles/'*) printf rule ;; *) printf text ;; esac; }
+bc_cell() { # bc_cell <prompt> [subagent_type] -> the score above, in the world BC_W
+  local o p d r n
+  rm -f "$BC_W/_bmad-output/spawn-ledger.jsonl"
+  o="$(jq -nc --arg p "$1" --arg t "${2:-dev-escalated}" '{session_id:"bc-sid",tool_name:"Agent",tool_input:{subagent_type:$t,description:"d",prompt:$p}}' \
+    | LC_ALL=en_US.UTF-8 CLAUDE_PROJECT_DIR="$BC_W" dgrun "$HOOK" 2>/dev/null)"
+  d="$(jq -r '.hookSpecificOutput.permissionDecision // "none"' <<<"$o" 2>/dev/null)"; [ -n "$d" ] || d=none
+  p="$(jq -r '.hookSpecificOutput.updatedInput.prompt // empty' <<<"$o" 2>/dev/null)"; [ -n "$p" ] || p="$1"
+  r="$(tail -1 "$BC_W/_bmad-output/spawn-ledger.jsonl" 2>/dev/null | jq -r '"\(.role)|\(.contract_via)"' 2>/dev/null)"
+  n="$(grep -c '^[^A-Za-z0-9]*base-contract-current:' <<<"$p")" || n=0
+  printf '%s|%s|%s|%s|%s' "$d" "${r:--}" "$(bc_word "$(sed -n 1p <<<"$p")")" "$(bc_word "$(sed -n 3p <<<"$p")")" "$n"
+}
+bc_is() { # bc_is <id> <want> <got> <label>
+  [ "$3" = "$2" ] && ok "BASE-LINE $1: $4 ($2)" || bad "BASE-LINE $1: $4 -- scored '$3', expected '$2'"
+}
+BC_P="$(printf 'Do the story.\n\nThen report.')"
+BC_M="$(printf 'The route is described in .claude/team-roles/dev-escalated.md; do the story.\n\nThen report.')"
+if [ -n "$BC_WHY" ] && [ ! -d "$REM_ROOT/core/skills/ai-dlc" ]; then
+  echo "  SKIP  BASE-LINE --$BC_WHY these cells checked NOTHING"
+elif [ -n "$BC_WHY" ]; then
+  bad "BASE-LINE --$BC_WHY (HARD in the distribution: every half must be present here)"
+else
+  BC_BASE="$WORK/bc-base"
+  mkdir -p "$BC_BASE/.claude/team-roles" "$BC_BASE/_bmad-output/.agent-definitions/bc-sid"
+  cp "$CONSUMER/.claude/.ai-dlc-version" "$BC_BASE/.claude/"
+  printf '{"aiDlcModels":{"opus":"claude-opus-5[1m]"},"aiDlcRoles":{"dev":{"model":"opus","effort":"high"},"dev-escalated":{"model":"opus","effort":"high"}}}\n' > "$BC_BASE/.claude/settings.json"
+  for _c in dev dev-escalated; do { cat "$SRC_ROLES/$_c.md" && echo "HERMETIC-CONSUMED core/team-roles/$_c.md" >&3; printf '10\n\344\270\200\n'; } > "$BC_BASE/.claude/team-roles/$_c.md"; done 3>&1
+  bc_rad "$BC_BASE"; _bcrc=$?
+  [ "$_bcrc" != 0 ] || echo "HERMETIC-CONSUMED core/scripts/render-agent-definitions.sh"
+  cp "$BC_BASE/.claude/agents/"*.md "$BC_BASE/_bmad-output/.agent-definitions/bc-sid/" 2>/dev/null
+  [ "$_bcrc" = 0 ] && [ "$(grep -c '^<!-- ROLE-CONTRACT BEGIN ' "$BC_BASE/_bmad-output/.agent-definitions/bc-sid/dev-escalated.md" 2>/dev/null)" = 2 ] \
+    && ok "BASE-LINE CONTROL: the real renderer wrote the escalated definition with two contract regions" \
+    || bad "BASE-LINE CONTROL: the render exited $_bcrc or the escalated definition does not hold two contract regions"
+
+  bc_new g1
+  bc_is g1 'allow|dev-escalated|definition|tok|text|1' "$(bc_cell "$BC_P")" "all current, no citation: the prompt opens with the line the shipped role file quotes"
+  bc_is g4 'allow|dev-escalated|prompt|tok|text|1' "$(bc_cell "$BC_M")" "base current, the prompt only mentions the role path: the line is there and the role is unchanged"
+  bc_is g11 'none|dev|definition|text|text|0' "$(bc_cell "$BC_P" dev)" "a role without the suffix: no decision, the prompt as sent"
+  bc_new g2; printf 'A clause added mid-session.\n' >> "$BC_R/dev.md"
+  bc_is g2 'none|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_P")" "base edited after the snapshot: no line"
+  bc_is g3 'none|dev-escalated|prompt|text|text|0' "$(bc_cell "$BC_M")" "base edited and the role path mentioned with no Read order: no line"
+  bc_is g5 'allow|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_TOK"$'\n\n'"$BC_P")" "base edited and the prompt already carries the line: it is removed"
+  bc_is g5b 'allow|dev-escalated|definition|text|text|0' "$(bc_cell "\`$BC_TOK\`"$'\n\n'"$BC_P")" "base edited and the prompt carries the line in backticks: it is removed"
+  bc_rad "$BC_W"   # the on-disk definition is current again; the snapshot this session loaded is not
+  bc_is g2r 'none|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_P")" "base edited and re-rendered mid-session: the snapshot decides, no line"
+  bc_new bn; sed 's/^10$/10.0/' "$BC_R/dev.md" > "$BC_W/x" && mv "$BC_W/x" "$BC_R/dev.md"
+  bc_is bn 'none|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_P")" "base differs by 10 against 10.0: no line"
+  bc_new bu; { sed '$d' "$BC_BASE/.claude/team-roles/dev.md"; printf '\344\270\201\n'; } > "$BC_R/dev.md"
+  bc_is bu 'none|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_P")" "base differs by one CJK character under a UTF-8 locale: no line"
+  bc_new on; sed 's/^10$/10.0/' "$BC_R/dev-escalated.md" > "$BC_W/x" && mv "$BC_W/x" "$BC_R/dev-escalated.md"
+  bc_is on 'allow|dev-escalated|prompt|tok|rule|1' "$(bc_cell "$BC_P")" "own file differs by 10 against 10.0: the Rule 19(b) line is injected, contract_via is not definition"
+  bc_new ou; { sed '$d' "$BC_BASE/.claude/team-roles/dev-escalated.md"; printf '\344\270\201\n'; } > "$BC_R/dev-escalated.md"
+  bc_is ou 'allow|dev-escalated|prompt|tok|rule|1' "$(bc_cell "$BC_P")" "own file differs by one CJK character under a UTF-8 locale: the Rule 19(b) line is injected, contract_via is not definition"
+  bc_new g6; printf 'An own clause added mid-session.\n' >> "$BC_R/dev-escalated.md"
+  bc_is g6 'allow|dev-escalated|prompt|tok|rule|1' "$(bc_cell "$BC_P")" "own file edited, base current: the line first, then the Rule 19(b) line"
+  bc_new g7; rm -f "$BC_S"
+  bc_is g7 'allow|dev-escalated|prompt|rule|text|0' "$(bc_cell "$BC_P")" "no snapshot, on-disk definition current: no line, the Rule 19(b) line injected"
+  bc_new g8; awk '$0 == "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/dev.md -->" { s = 1 } !s { print } s && $0 == "<!-- ROLE-CONTRACT END -->" { s = 0 }' "$BC_BASE/.claude/agents/dev-escalated.md" > "$BC_S"
+  bc_is g8 'none|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_P")" "snapshot without a base region: no line"
+  bc_new g9; rm -f "$BC_R/dev.md"
+  bc_is g9 'none|dev-escalated|definition|text|text|0' "$(bc_cell "$BC_P")" "base file missing, snapshot has its region: no line, no deny"
+  bc_new g10; sed 's/"dev-escalated":{"model":"opus","effort":"high"}/"dev-escalated":{"model":"opus","effort":"low"}/' "$BC_BASE/.claude/settings.json" > "$BC_W/.claude/settings.json"
+  bc_is g10 'allow|dev-escalated|prompt|text|text|0' "$(bc_cell "$BC_M")" "frontmatter disagrees with settings, the prompt cites the role: the model is bound, no line"
+  bc_new own; rm -f "$BC_R/dev-escalated.md"
+  bc_is own 'allow|dev-escalated|prompt|text|text|0' "$(bc_cell "$BC_TOK"$'\n\n'"$BC_M")" "own role file missing and the prompt carries the line: it is removed"
+fi
 
 # --- THE ROLE LINE: a brief names its role on one `role: <r>` line, and a bound definition then carries the contract --------
 # gen-round-briefs.sh writes `role: <r>` into every adversary and remediator brief and omits the role-file Read sentence
@@ -2395,7 +2491,6 @@ gp_remedy remedyno 'shard: 3/3 x' -
 LV_CKP=""; for _c in "$REM_ROOT/core/scripts/gate-checkpoint.sh" "$REM_ROOT/scripts/ai-dlc/gate-checkpoint.sh"; do
   [ -f "$_c" ] && { LV_CKP="$_c"; break; }; done
 [ -n "$LV_CKP" ] && echo "HERMETIC-CONSUMED $LV_CKP" || bad "LEAVE FIXTURE BROKEN: gate-checkpoint.sh not found beside $HOOK"
-LV_HE="$HOOKS_SRC/ai-dlc-handoff-entry.sh"
 [ -f "$LV_HE" ] && echo "HERMETIC-CONSUMED $LV_HE" || bad "LEAVE FIXTURE BROKEN: ai-dlc-handoff-entry.sh not found beside $HOOK"
 # THE FIXTURE SHIPS AHEAD OF ITS SUBJECT (consumer-boundary.md): a delivering pull can carry this
 # section while the installed handoff-entry hook still predates the gate-leave close. Such a hook is
@@ -2414,6 +2509,15 @@ LV_SID='lv-session-0001'
 if [ "$LV_M1" = 1 ]; then
 LV_BASE="$(gp_world leave "$(printf '# Implementation\n%s\nbody' "$GP_SENT")" "$GP_POS")"
 printf 'implementation\t%s\n' "$LV_SID" > "$LV_BASE/_bmad-output/.gate-checkpoint/STEP"
+# The entry hook runs in process (hed_main, a pass of $LV_HE), its payload on stdin. Under a counted run each pass logs an #inproc
+# parent marker first (scripts/validate-fixture-invocations.sh, AN IN-PROCESS PARENT), so the nested row covers the close it starts.
+lv_he() { # lv_he <marker id tail, one per pass> -> hed_main's stdout, stderr and exit
+  ( if [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.he-$1" "${FXCOUNT_PARENT:-}" "$LV_HE" 2> /dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.he-$1"
+    fi
+    inproc_run "${LV_HE%/*}/ai-dlc-handoff-entry.sh" hed_main )
+}
 lv_cell() { # lv_cell <gate-checkpoint script> <cell> -- a fresh copy per call (it runs inside $( ), so no counter survives)
   local w o l
   w="$(mktemp -d "$WORK/lv-$2.XXXXXX")" && cp -R "$LV_BASE/." "$w/" && mkdir -p "$w/scripts/ai-dlc" && cp "$1" "$w/scripts/ai-dlc/gate-checkpoint.sh" \
@@ -2421,7 +2525,7 @@ lv_cell() { # lv_cell <gate-checkpoint script> <cell> -- a fresh copy per call (
   case "$2" in lvleft|lvback)
     jq -nc --arg f "$w/.claude/skills/ai-dlc/steps/deploy-validate.md" --arg s "$LV_SID" \
       '{session_id:$s,hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:$f},tool_response:{}}' \
-      | CLAUDE_PROJECT_DIR="$w" FXCELL="e2e-lv-he-$2" bash "$LV_HE" >/dev/null 2>&1 ;;
+      | CLAUDE_PROJECT_DIR="$w" lv_he "$2" >/dev/null 2>&1 ;;
   esac
   [ "$2" = lvback ] && FXCELL=cli-lv-ckpt-record bash "$w/scripts/ai-dlc/gate-checkpoint.sh" --root "$w" --nonce "$GP_NS" record c1 PASS >/dev/null 2>&1
   o=0; [ "$(cat "$w/_bmad-output/.gate-checkpoint/OPEN" 2>/dev/null)" = "$GP_NS" ] && o=1

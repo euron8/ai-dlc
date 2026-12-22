@@ -2,4 +2,5 @@
 25 *
 5 core/git-hooks/pre-push
 12 core/scripts/render-agent-definitions.sh
-38 inproc:core/scripts/render-agent-definitions.sh
+# Batch 286 (BL-1187, the base-contract arms): set from one counted run (scripts/seed-verdict-store.sh) on 5b2ceb778.
+44 inproc:core/scripts/render-agent-definitions.sh

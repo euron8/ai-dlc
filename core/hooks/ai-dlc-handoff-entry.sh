@@ -111,6 +111,7 @@
 #       "hooks": [{ "type": "command",
 #                   "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-handoff-entry.sh" }] }]
 
+hed_main() {
 set -u
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
@@ -528,3 +529,6 @@ fi
 [ -d "$STATE_DIR" ] || exit 0
 : > "${STATE_DIR}/.handoff-in-progress" 2>/dev/null || true
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+hed_main "$@"

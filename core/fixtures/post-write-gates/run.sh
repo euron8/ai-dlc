@@ -62,6 +62,8 @@ SGV="$(pick "$HERE/../../schemas/gate-adjudication-verdict.json" \
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/pwg-fx-XXXXXX")" || { echo "FIXTURE BROKEN: mktemp failed" >&2; exit 2; }
 trap 'chmod -R u+rwx "$W" 2>/dev/null; rm -rf "$W"' EXIT
@@ -72,7 +74,37 @@ done
 [ -n "$HRV" ] || { echo "FIXTURE BROKEN: validate-hook-registration.sh found in neither layout" >&2; exit 2; }
 [ -n "$STS" ] && [ -n "$SPB" ] && [ -n "$SGV" ] \
   || { echo "FIXTURE BROKEN: sync-taught-schema.sh or its two schemas found in neither layout (script='$STS' schemas='$SPB' '$SGV')" >&2; exit 2; }
+STS="$(cd "${STS%/*}" && pwd)/sync-taught-schema.sh"
 echo "post-write-gates: taught-schema from $STS, $SPB, $SGV"
+# IN PROCESS (BL-878). The fixture's own drives of sync-taught-schema.sh are sts_f calls (sts_main, a pass of $STS); one program
+# start per distinct outcome (cli-ts-render, cli-ts-decoy) is compared byte for byte with its in-process twin.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A script with neither the `sts_main() {` line nor the column-0 source guard
+# predates the wrap: SKIP and exit 0 (FIXTURE BROKEN in the distribution). Exactly one half FAILS; an unreadable one is FIXTURE ERROR.
+ts_halves() { # ts_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF 'sts_main() {' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_th="$(ts_halves "$STS")" || exit 2
+case "$_th" in
+  11) : ;;
+  00) echo "SKIP: post-write-gates: $STS predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$STS carries one half of the in-process wrap (sts_main line, column-0 source guard: $_th) -- a respelled subject this fixture cannot drive"
+     report_end post-write-gates ;;
+esac
+sts_f() { # sts_f <installed copy> [args...] -> sts_main's stdout, stderr and exit, logged as a pass of $STS
+  local _f="$1"; shift
+  case "$_f" in */sync-taught-schema.sh) ;; *) echo "FIXTURE BROKEN: sts_f was handed $_f, not a sync-taught-schema.sh" >&2; return 125 ;; esac
+  ( [ "$_f" = "$STS" ] || INPROC_LOADED="$STS"; inproc_run "${_f%/*}/sync-taught-schema.sh" sts_main "$@" )
+}
+ts_same() { # ts_same <cell-id> -> 0 when $W/<id>.{ip,cl}.{out,err,rc} agree
+  cmp -s "$W/$1.ip.out" "$W/$1.cl.out" && cmp -s "$W/$1.ip.err" "$W/$1.cl.err" && cmp -s "$W/$1.ip.rc" "$W/$1.cl.rc"
+}
 
 stub() { # stub <name> <exit> <line>... — a gate that prints the lines and exits <exit>
   local n="$1" x="$2"; shift 2
@@ -160,9 +192,13 @@ ts_region() { printf '# Taught\n\n<!-- BEGIN GENERATED: provenance-block/adversa
 ts_region '' > "$RC/.claude/skills/ai-dlc/steps/taught.md"
 ts_region $'stale example\n' > "$RX/.claude/skills/ai-dlc/steps/taught.md"
 # Rendered by the real producer, never hand-written: sync mode fills the empty region in the consumer.
-AI_DLC_PROJECT_ROOT="$RC" FXCELL=e2e-ts-render bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" > "$W/ts-render.o" 2>&1; ts_rr=$?
-[ "$ts_rr" = 0 ] && grep -qF 'rendered 1 example(s) from the taught schemas; 1 file(s) updated.' "$W/ts-render.o" \
-  || { echo "FIXTURE BROKEN: sync-taught-schema.sh sync mode did not render the seeded region (rc=$ts_rr)" >&2; sed 's/^/  /' "$W/ts-render.o" >&2; exit 2; }
+# The program renders a copy of the consumer taken before the write; cli-ts-render, below, compares the two.
+RCC="$RW/consumer-cli"; cp -R "$RC" "$RCC"
+AI_DLC_PROJECT_ROOT="$RC" sts_f "$RC/scripts/ai-dlc/sync-taught-schema.sh" > "$W/cli-ts-render.ip.out" 2> "$W/cli-ts-render.ip.err"; ts_rr=$?
+echo "$ts_rr" > "$W/cli-ts-render.ip.rc"
+AI_DLC_PROJECT_ROOT="$RCC" FXCELL=cli-ts-render bash "$RCC/scripts/ai-dlc/sync-taught-schema.sh" > "$W/cli-ts-render.cl.out" 2> "$W/cli-ts-render.cl.err"; echo "$?" > "$W/cli-ts-render.cl.rc"
+[ "$ts_rr" = 0 ] && grep -qF 'rendered 1 example(s) from the taught schemas; 1 file(s) updated.' "$W/cli-ts-render.ip.out" \
+  || { echo "FIXTURE BROKEN: sync-taught-schema.sh sync mode did not render the seeded region (rc=$ts_rr)" >&2; sed 's/^/  /' "$W/cli-ts-render.ip.out" "$W/cli-ts-render.ip.err" >&2; exit 2; }
 cp "$RC/.claude/skills/ai-dlc/steps/taught.md" "$RD/core/skills/ai-dlc/steps/taught.md"
 gd() { git -C "$RD" -c user.email=f@f -c user.name=fixture "$@" >/dev/null 2>&1; }
 world_git -C "$RD" init -q && gd add -A && gd commit -q -m base || { echo "FIXTURE BROKEN: could not commit the world's base" >&2; exit 2; }
@@ -315,10 +351,19 @@ bash "$RC/scripts/ai-dlc/validate-hook-registration.sh" --root "$RX" > "$W/wc-de
 [ "$wc_x" = 1 ] && grep -qF 'ai-dlc-gone.sh' "$W/wc-decoy.o" \
   && ok "WORLD: the decoy tree fails hook-registration (DANGLING), so RHR can see a dropped --root" \
   || bad "WORLD: the decoy tree read rc=$wc_x, not 1 with a DANGLING row — RHR cannot discriminate"
-AI_DLC_PROJECT_ROOT="$RX" FXCELL=e2e-ts-decoy bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" --check > "$W/wc-ts-decoy.o" 2>&1; wc_t=$?
-[ "$wc_t" = 1 ] && grep -qF 'taught.md: the generated' "$W/wc-ts-decoy.o" \
+AI_DLC_PROJECT_ROOT="$RX" sts_f "$RC/scripts/ai-dlc/sync-taught-schema.sh" --check > "$W/cli-ts-decoy.ip.out" 2> "$W/cli-ts-decoy.ip.err"; wc_t=$?
+echo "$wc_t" > "$W/cli-ts-decoy.ip.rc"
+[ "$wc_t" = 1 ] && grep -qF 'taught.md: the generated' "$W/cli-ts-decoy.ip.err" \
   && ok "WORLD: the consumer's taught-schema check under the decoy root reads STALE, so RTS can see a dropped AI_DLC_PROJECT_ROOT" \
   || bad "WORLD: the consumer's taught-schema check under the decoy root read rc=$wc_t, not 1 with a STALE row — RTS cannot discriminate"
+AI_DLC_PROJECT_ROOT="$RX" FXCELL=cli-ts-decoy bash "$RC/scripts/ai-dlc/sync-taught-schema.sh" --check > "$W/cli-ts-decoy.cl.out" 2> "$W/cli-ts-decoy.cl.err"; echo "$?" > "$W/cli-ts-decoy.cl.rc"
+ts_same cli-ts-render && [ "$(cat "$W/cli-ts-render.cl.rc")" = 0 ] && [ -s "$W/cli-ts-render.cl.out" ] \
+  && cmp -s "$RC/.claude/skills/ai-dlc/steps/taught.md" "$RCC/.claude/skills/ai-dlc/steps/taught.md" \
+  && ok "cli-ts-render: the program renders the same region and prints the same summary, exit 0, exactly as the in-process call does" \
+  || bad "cli-ts-render: the program and the in-process call differ, or the outcome is not exit 0 (program rc=$(cat "$W/cli-ts-render.cl.rc"))"
+ts_same cli-ts-decoy && [ "$(cat "$W/cli-ts-decoy.cl.rc")" = 1 ] && [ -s "$W/cli-ts-decoy.cl.err" ] \
+  && ok "cli-ts-decoy: the program refuses the stale region on stderr, exit 1, exactly as the in-process call does" \
+  || bad "cli-ts-decoy: the program and the in-process call differ, or the outcome is not the exit-1 refusal (program rc=$(cat "$W/cli-ts-decoy.cl.rc"))"
 
 got=" $(echo $(arms "$PWG" t-)) "
 for a in $ALL_ARMS; do

@@ -660,7 +660,9 @@ fi
 # region equals the installed role file line for line. One awk reads both files. A missing
 # snapshot (a session older than the snapshot step, a `/clear`, a bad session id), a stale
 # region or a body without the line credits nothing here, and THE CITATION INJECTION below
-# carries the line in the prompt instead: the dispatch is never refused for it.
+# carries the line in the prompt instead: the dispatch is never refused for it. An escalated
+# role's snapshot also embeds its BASE role file in a second region, which this awk does not
+# judge: THE BASE-CURRENCY LINE below does.
 #
 # A FOREIGN BODY IS REFUSED, NOT PATCHED. A body (the snapshot, else the on-disk file when no
 # snapshot exists) whose Rule 19(b) line or ROLE-CONTRACT BEGIN marker names ANOTHER role file,
@@ -668,14 +670,24 @@ fi
 # into a role-Y teammate whatever the prompt says. The awk exits 3 for it; no line is injected,
 # the dispatch stays uncited, and THE CITATION DENY refuses it with its re-render remedy. The
 # other installed role files are read only when the region differs from this role's own.
+#
+# LINES ARE COMPARED AS BYTES, here and at THE BASE-CURRENCY LINE below: under LC_ALL=C, because a
+# UTF-8 locale calls two different lines equal when they collate alike, and with `""` operands where
+# both sides were read from a file, because awk compares two numeric-looking lines as numbers.
 DG_INJECT_TI=""
-if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
-  _dg_line="$(printf 'Your operating contract is `.claude/team-roles/%s.md`. Read it and follow it as your' "$ROLE")"
+_dg_base=""   # the base role of an escalated role, else empty
+case "$ROLE" in ?*-escalated) _dg_base="${ROLE%-escalated}" ;; esac
+_dg_sid=""; _dg_snap=""; _dg_have_snap=false
+if [ "$DEFINITION_BOUND" = true ] && { [ "$ROLE_CONTRACT_CITED" = false ] || [ -n "$_dg_base" ]; }; then
   _dg_sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
   case "$_dg_sid" in ''|*[!A-Za-z0-9_-]*) _dg_sid="" ;; esac
   _dg_snap="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}/.agent-definitions/${_dg_sid:-/nonexistent}/$ROLE.md"
-  _dg_src="$DEF_FILE"; _dg_have_snap=false
-  if [ -n "$_dg_sid" ] && [ -r "$_dg_snap" ]; then _dg_src="$_dg_snap"; _dg_have_snap=true; fi
+  if [ -n "$_dg_sid" ] && [ -r "$_dg_snap" ]; then _dg_have_snap=true; fi
+fi
+if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
+  _dg_line="$(printf 'Your operating contract is `.claude/team-roles/%s.md`. Read it and follow it as your' "$ROLE")"
+  _dg_src="$DEF_FILE"
+  [ "$_dg_have_snap" = false ] || _dg_src="$_dg_snap"
   _dg_others=""
   for _dg_o in "$ROLES_DIR"/*.md; do
     [ -f "$_dg_o" ] && [ "$_dg_o" != "$ROLE_FILE" ] && _dg_others="${_dg_others}${_dg_o}
@@ -683,14 +695,14 @@ if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
   done
   _dg_rc=1
   if [ -r "$ROLE_FILE" ]; then
-    DG_OTHERS="$_dg_others" awk -v rf="$ROLE_FILE" -v want="$_dg_line" -v role="$ROLE" '
+    DG_OTHERS="$_dg_others" LC_ALL=C awk -v rf="$ROLE_FILE" -v want="$_dg_line" -v role="$ROLE" '
           BEGIN { n = 0; while ((r = (getline l < rf)) > 0) R[++n] = l; if (r < 0) bad = 1
                   pre = "Your operating contract is `.claude/team-roles/"; suf = ".md`. Read it and follow it as your"
                   beg = "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/" }
           NR == 1 { if ($0 != "---") bad = 1; next }
           !body { if ($0 == "---") body = 1; next }
           inr == 1 && $0 == "<!-- ROLE-CONTRACT END -->" { inr = 2; next }
-          inr == 1 { m++; G[m] = $0; if (m > n || $0 != R[m]) bad = 1; next }
+          inr == 1 { m++; G[m] = $0; if (m > n || ($0 "") != (R[m] "")) bad = 1; next }
           $0 == want { cited = 1; next }
           index($0, pre) == 1 && substr($0, length($0) - length(suf) + 1) == suf { foreign = 1 }
           inr == 0 && index($0, beg) == 1 { inr = 1; if ($0 != beg role ".md -->") foreign = 1 }
@@ -701,7 +713,7 @@ if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
               for (i = 1; i <= k; i++) {
                 if (O[i] == "") continue
                 j = 0; same = 1
-                while ((r = (getline l < O[i])) > 0) { j++; if (j > m || l != G[j]) { same = 0; break } }
+                while ((r = (getline l < O[i])) > 0) { j++; if (j > m || (l "") != (G[j] "")) { same = 0; break } }
                 close(O[i])
                 if (r < 0) same = 0
                 if (same && j == m) exit 3
@@ -730,6 +742,56 @@ if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
       *) DG_INJECT_TI="" ;;
     esac
   fi
+fi
+
+# THE BASE-CURRENCY LINE. An escalated role's file orders a Read of its base role file unless the
+# prompt opens with `base-contract-current: <r>`, so the line is written only for a copy PROVEN
+# current, and its absence always means Read: this session's snapshot must hold exactly one region
+# for the base, equal to the installed base file line for line. It is asked whatever
+# ROLE_CONTRACT_CITED says, because a prompt that only mentions the role path is cited too, and never
+# of the on-disk definition. The comparison is on BYTES, as above.
+#
+# ONLY THE GUARD WRITES THE LINE: one the prompt already carries is removed first, for an escalated
+# role or `subagent_type`, bound or not. A carried line is one with no ASCII letter or digit before
+# the key, so a backticked, quoted (`> `), bold or indented copy goes too, with the blank (or bare `>`)
+# line after it; a mention inside a sentence stays.
+# LIMIT: a sentence with only non-Latin text before the key counts as decoration and loses its line.
+# The line never contains the role-file directory, whose first
+# mention in a prompt is read as the role. DG_BASE_TI is the amended tool_input, built on top of
+# DG_INJECT_TI, and empty when nothing changed or jq failed.
+DG_BASE_TI=""; DG_BASE_CURRENT=false; _dg_strip=false
+if [ -n "$_dg_base" ] && [ "$DEFINITION_BOUND" = true ] && [ "$ROLE_FILE_READABLE" = true ] && [ "$_dg_have_snap" = true ]; then
+  LC_ALL=C awk -v bf="$ROLES_DIR/$_dg_base.md" -v beg="<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$_dg_base.md -->" -v en="<!-- ROLE-CONTRACT END -->" '
+    BEGIN { while ((x = (getline l < bf)) > 0) B[++n] = l; if (x < 0 || n == 0) bad = 1 }
+    k && k <= n { if (($0 "") != (B[k] "")) bad = 1; k++; if ($0 == beg) c++; next }
+    k { if ($0 == en) ok = 1; else bad = 1; k = 0 }
+    $0 == beg { c++; k = 1 }
+    END { exit !(ok && !bad && c == 1 && !k) }' "$_dg_snap" 2>/dev/null && DG_BASE_CURRENT=true
+fi
+case "$PROMPT" in
+  *base-contract-current:*)
+    _dg_strip=true
+    [ -n "$_dg_base" ] || case "$(printf '%s' "$INPUT" | jq -r '.tool_input.subagent_type // empty' 2>/dev/null)" in
+      *-escalated) ;; *) _dg_strip=false ;; esac ;;
+esac
+if [ "$DG_BASE_CURRENT" = true ] || [ "$_dg_strip" = true ]; then
+  _dg_tok=""; [ "$DG_BASE_CURRENT" = false ] || _dg_tok="base-contract-current: $_dg_base"
+  DG_BASE_TI="$(printf '%s' "${DG_INJECT_TI:-$INPUT}" | jq -c --arg t "$_dg_tok" '
+    (if has("tool_input") then .tool_input else . end)
+    | (.prompt // "") as $p
+    | ($p | split("\n") | reduce .[] as $l ({o: [], d: false};
+        if ($l | test("^[^A-Za-z0-9]*base-contract-current:")) then .d = true
+        elif .d and ($l | test("^[ \t\r>]*$")) then .d = false
+        else .o += [$l] | .d = false end) | .o | join("\n")) as $q
+    | (if $t == "" then $q else $t + "\n\n" + $q end) as $n
+    | if $n == $p then empty else .prompt = $n end' 2>/dev/null || true)"
+  case "$DG_BASE_TI" in
+    *"
+"*) DG_BASE_TI="" ;;
+    '{'*'}') ;;
+    *) DG_BASE_TI="" ;;
+  esac
+  [ -n "$DG_BASE_TI" ] || DG_BASE_CURRENT=false
 fi
 
 # TWO THINGS CAN NEED SETTING, and a role may need either, both, or neither.
@@ -2145,15 +2207,15 @@ dg_gp_note_only() {
   jq -n --arg ctx "$c" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $ctx}}' 2>/dev/null
   exit 0
 }
+# An unreadable role file is recorded above and never corrected blind: the one amendment left is the
+# removal of an incoming base-currency line.
+[ "$ROLE_FILE_READABLE" = true ] || { NEEDS_MODEL=false; NEEDS_TYPE=false; }
 if [ -n "$DG_GP_NOTE" ]; then
-  [ "$ROLE_FILE_READABLE" = true ] || dg_gp_note_only
-  [ "$NEEDS_MODEL" = true ] || [ "$NEEDS_TYPE" = true ] || [ -n "$DG_INJECT_TI" ] || dg_gp_note_only
+  [ "$NEEDS_MODEL" = true ] || [ "$NEEDS_TYPE" = true ] || [ -n "$DG_INJECT_TI" ] || [ -n "$DG_BASE_TI" ] || dg_gp_note_only
 fi
 
-[ "$ROLE_FILE_READABLE" = true ] || exit 0   # recorded above; never correct blind
-
 # Nothing to set — exit 0 with no decision.
-[ "$NEEDS_MODEL" = true ] || [ "$NEEDS_TYPE" = true ] || [ -n "$DG_INJECT_TI" ] || exit 0
+[ "$NEEDS_MODEL" = true ] || [ "$NEEDS_TYPE" = true ] || [ -n "$DG_INJECT_TI" ] || [ -n "$DG_BASE_TI" ] || exit 0
 
 # OTHERWISE the model is ABSENT, a WRONG key, or a value that does not carry the pinned key —
 # none of which is what the role file pins. SET it, do not deny it. This is the v0.79.x flip:
@@ -2167,12 +2229,13 @@ fi
 # most-restrictive-first — deny > defer > ask > allow (hooks docs). `allow` is the LEAST restrictive,
 # so it cannot override another hook's `deny` (the Rule 29 pause hook still blocks a spawn while
 # paused) nor a settings `permissions.deny` rule. We emit `allow` ONLY on the correcting path, and
-# ONLY to carry `updatedInput`; a dispatch that was already correct never reaches here, so its
-# approval posture is untouched. If jq cannot build the corrected input, FAIL OPEN (exit 0) rather
+# ONLY to carry `updatedInput`; a dispatch with nothing to amend never reaches here, so its
+# approval posture is untouched. An escalated dispatch whose base copy is current is always amended,
+# with the base-currency line. If jq cannot build the corrected input, FAIL OPEN (exit 0) rather
 # than emit a broken decision.
 emit() {
   local note reason ctx updated jqargs
-  updated="${DG_INJECT_TI:-$(printf '%s' "$INPUT" | jq -c '.tool_input' 2>/dev/null)}"
+  updated="${DG_BASE_TI:-${DG_INJECT_TI:-$(printf '%s' "$INPUT" | jq -c '.tool_input' 2>/dev/null)}}"
   [ -n "$updated" ] || exit 0
 
   note=""
@@ -2199,15 +2262,24 @@ emit() {
   fi
 
   reason="AI/DLC dispatch guard: bound \`${ROLE}\` from \`aiDlcRoles.${ROLE}\` in .claude/settings.json."
+  [ "$ROLE_FILE_READABLE" = true ] || reason="AI/DLC dispatch guard: the role file of \`${ROLE}\` is not readable, so nothing was bound."
   [ "$NEEDS_MODEL" = true ] && reason="${reason} Set \`model\` to \"${EXPECT}\" (${PIN_MODEL}) — ${note}."
   [ "$NEEDS_TYPE" = true ] && reason="${reason} Set \`subagent_type\` to \"${ROLE}\" and removed \`name\` and \`model\`, so .claude/agents/${ROLE}.md is selected: a definition binds the role's effort, which no tool parameter can, and a \`name\` routes the spawn to the teammate runner that drops it."
   [ -n "$DG_INJECT_TI" ] && reason="${reason} Added the Rule 19(b) role-contract line for \`.claude/team-roles/${ROLE}.md\` to the head of the prompt, because the selected .claude/agents/${ROLE}.md is not a current carrier for this session (no snapshot of it taken at this session's start, or its embedded contract differs from the role file)."
+  if [ "$DG_BASE_CURRENT" = true ]; then
+    reason="${reason} Opened the prompt with \`base-contract-current: ${_dg_base}\`, because the copy of the base contract this session loaded equals the installed role file."
+  elif [ -n "$DG_BASE_TI" ]; then
+    reason="${reason} Removed a \`base-contract-current:\` line from the prompt: only this guard writes it, and it did not find the base copy current."
+  fi
   reason="${reason} Config is authoritative for both; a call site does not override it. To change either value, edit that config entry."
 
   ctx="dispatch-guard: ${ROLE} bound from aiDlcRoles.${ROLE}"
+  [ "$ROLE_FILE_READABLE" = true ] || ctx="dispatch-guard: ${ROLE} not bound, its role file is not readable"
   [ "$NEEDS_MODEL" = true ] && ctx="${ctx} — model=${EXPECT} (${PIN_MODEL}), requested: ${REQUESTED:-<absent>}"
   [ "$NEEDS_TYPE" = true ] && ctx="${ctx} — subagent_type=${ROLE} (definition .claude/agents/${ROLE}.md: model=${DEF_MODEL}, effort=${DEF_EFFORT:-<none>}); name and model params removed"
   [ -n "$DG_INJECT_TI" ] && ctx="${ctx} — the Rule 19(b) line for .claude/team-roles/${ROLE}.md was added to the prompt: the definition is not a current role-contract carrier for this session"
+  if [ "$DG_BASE_CURRENT" = true ]; then ctx="${ctx} — the prompt opens with base-contract-current: ${_dg_base}"
+  elif [ -n "$DG_BASE_TI" ]; then ctx="${ctx} — an incoming base-contract-current: line was removed from the prompt"; fi
   # THE MISSING DEFINITION IS REPORTED, NOT SILENTLY TOLERATED, and the remedy is NAMED.
   # On these paths the configured effort reaches the teammate through NOTHING, so a lead
   # reading its own context can see that the binding did not happen and can run the

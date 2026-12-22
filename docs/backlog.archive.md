@@ -54516,3 +54516,32 @@ Step: n/a
 Provenance: batch 286, cluster BRIEFS; ids allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1349 — a second bug investigation overwrites the first one's analysis and its review
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/skills/ai-dlc/steps/bug-investigation.md`; its carriers `core/skills/ai-dlc/rule-bodies/rule-24.md`, `core/skills/ai-dlc/steps/gate-validation.md` (Check 23), `core/skills/ai-dlc/steps/route-fresh-start.md` and `core/scripts/validate-draft-stamps.sh`.
+
+Goal: every bug investigation keeps its own analysis and review on disk. One done condition: no shipped step writes the shared `bug-analysis.md` or `bug-analysis-adversarial.md`; each path carries a `<bug-slug>` that the step chooses so that no existing file has it, and each fix story cites its analysis by that full path.
+
+Defect: the step wrote both files at one fixed path under `_bmad-output/planning-artifacts/`, so the next investigation, in the same sprint or a later one, replaced them.
+
+Evidence, from graph's history (read only):
+- `bug-analysis-adversarial.md` held s298's review, was replaced by s322's (squash `e0ebaf019`), then by s326's (squash `978424f3f`).
+- `bug-analysis.md` was replaced by a different investigation seven times (s265, s268, s294, s298, s303, s306, s326).
+- Citations written before a replacement now resolve to another investigation's text. No evidence was found that an agent acted on one.
+- The batch 285 efficiency report says s326 "overwrote the s322 files". That is half right: the `bug-analysis.md` that s326 replaced held s306's analysis.
+
+**LANDED (v0.1352.0).** Batch 286, cluster BACKLOGFIX.
+- The lead names the investigation before the analysis starts and records the name in the snapshot's Open Items, so a re-dispatch or a resumed session reuses it. The line is closed when every fix story, or on the design-flaw route the discovery artifact, cites the analysis.
+- The analysis is `bug-analysis-<bug-slug>.md`, its one-shot review `bug-analysis-oneshot-<bug-slug>.md`, and the parts of a sharded analysis go under `bug-analysis-<bug-slug>-parts/`. The fix story's own `<slug>` is unchanged and is never the investigation's.
+- Rule 24, Check 23's scope note and `validate-draft-stamps.sh` name the bug-keyed class. Rule 24's shard paragraph sends a bug analysis to the paths section 0 names, never under `s<N>/`. Check 23 still flags neither the new names nor an old unslugged file.
+- Probe: process-rule-pins with `bug-investigation.md` reverted fails `bug-2c-path` and the corpus count that follows from it; with the change all 715 pins pass. No file under `core/skills` names the two shared paths any more.
+- Limits: the slug's uniqueness is the step's instruction, with no program checking it. Files already at a consumer's root are left alone; no migration ships.
+
+Step: n/a
+
+Related: BL-868: no load-dependent test is added.
+
+Provenance: batch 286, from the "Not fixed" list of the batch 285 efficiency report; id allocated by lead ai-dlc-99.
+
+verify: manual
+

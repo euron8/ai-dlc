@@ -9,7 +9,8 @@
 2 core/hooks/ai-dlc-derivation-capture.sh
 0 core/scripts/serial-remediation-worklist.sh
 2 core/scripts/wait-for-deliverable.sh
-5 core/scripts/validate-artifact-derivations.sh
+# Batch 286 (BL-1268, the crash copy is counted): set from one counted run (scripts/seed-verdict-store.sh) on 5b2ceb778.
+6 core/scripts/validate-artifact-derivations.sh
 4 core/scripts/content-seal.sh
 0 core/hooks/ai-dlc-content-seal.sh
 2 core/scripts/validate-adversarial-convergence.sh

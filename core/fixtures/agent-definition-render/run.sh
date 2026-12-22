@@ -583,6 +583,82 @@ arm_role_contract_embedded_and_named_on_drift() {
   [ "$rc" -eq 1 ] && grep -q "embeds a stale copy of its role file.*$WITH_EFFORT(.claude/team-roles/$WITH_EFFORT.md)" <<<"$out"
 }
 
+# THE BASE CONTRACT OF AN ESCALATED ROLE. A role named `<r>-escalated` whose own file starts a line with the sentence that
+# names the base-currency line gets a second region holding its base file; every other file renders one region. esc_world
+# builds one project per run_arms from the SHIPPED role files (renders once), plus three seeded roles: `old-escalated` (the
+# superseded wording, which names the base path), `oldx` (that file's twin without the suffix) and `sent` (the sentence in
+# a role without the suffix). Each arm that edits copies it.
+ESC_ROLES="dev pm code-reviewer"
+esc_world() {
+  local r
+  [ -z "${ESC_P:-}" ] || return 0
+  ESC_P="$(clone "$PRE" esc)" || return 1
+  mkdir -p "$ESC_P/.claude/team-roles" || return 1
+  for r in $ESC_ROLES; do cp "$TEAM_ROLES/$r.md" "$TEAM_ROLES/$r-escalated.md" "$ESC_P/.claude/team-roles/" || return 1; done
+  printf '# Role\n\nRead `.claude/team-roles/old.md` (native Read) and follow it IN FULL.\n' > "$ESC_P/.claude/team-roles/old-escalated.md"
+  cp "$ESC_P/.claude/team-roles/old-escalated.md" "$ESC_P/.claude/team-roles/oldx.md"
+  printf '# Role: base of the old wording\n' > "$ESC_P/.claude/team-roles/old.md"
+  printf 'Read `.claude/team-roles/old.md` unless your task prompt opens with the line `base-contract-current: old`.\n' > "$ESC_P/.claude/team-roles/sent.md"
+  jq '.aiDlcRoles = ({"dev-escalated":1,"pm-escalated":1,"code-reviewer-escalated":1,"old-escalated":1,"oldx":1,"sent":1} | map_values({model:"opus",effort:"high"}))' \
+    "$PRE/.claude/settings.json" > "$ESC_P/.claude/settings.json" || return 1
+  ESC_OUT="$(render "$SUBJECT" "$ESC_P")" || return 1
+}
+esc_regions() { # esc_regions <definition> -> the line number of each region's BEGIN line, one per line
+  sed -n '/^<!-- ROLE-CONTRACT BEGIN /=' "$1"
+}
+esc_body() { # esc_body <definition> <role> -> the text of that role's region
+  awk -v b="<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$2.md -->" 'f && $0 == "<!-- ROLE-CONTRACT END -->" {exit} f {print} $0 == b {f=1}' "$1"
+}
+arm_base_embedded_second() {
+  local r f o b
+  esc_world || return 1
+  for r in $ESC_ROLES; do
+    f="$ESC_P/.claude/agents/$r-escalated.md"
+    [ "$(esc_regions "$f" | grep -c .)" = 2 ] || return 1
+    o="$(grep -nxF "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$r-escalated.md -->" "$f" | cut -d: -f1)"
+    b="$(grep -nxF "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$r.md -->" "$f" | cut -d: -f1)"
+    [ -n "$o" ] && [ -n "$b" ] && [ "$o" -lt "$b" ] || return 1
+    esc_body "$f" "$r-escalated" | cmp -s - "$TEAM_ROLES/$r-escalated.md" || return 1
+    esc_body "$f" "$r" | cmp -s - "$TEAM_ROLES/$r.md" || return 1
+  done
+  render "$SUBJECT" "$ESC_P" --check >/dev/null
+}
+arm_base_old_wording_unchanged() {
+  esc_world || return 1
+  [ "$(esc_regions "$ESC_P/.claude/agents/old-escalated.md" | grep -c .)" = 1 ] || return 1
+  sed 's/old-escalated/oldx/g' "$ESC_P/.claude/agents/old-escalated.md" | cmp -s - "$ESC_P/.claude/agents/oldx.md"
+}
+arm_base_needs_the_suffix() {
+  esc_world || return 1
+  [ "$(esc_regions "$ESC_P/.claude/agents/sent.md" | grep -c .)" = 1 ] && ! grep -q '^The next region' "$ESC_P/.claude/agents/sent.md"
+}
+esc_drift() { # esc_drift <tag> <role file edited> -> --check's output for dev-escalated, exit in ESC_RC
+  local p
+  p="$(clone "$ESC_P" "$1")" || return 1
+  printf 'A clause added later.\n' >> "$p/.claude/team-roles/$2.md"
+  ESC_CHK="$(render "$SUBJECT" "$p" --check --role dev-escalated)"; ESC_RC=$?
+}
+arm_base_drift_names_the_base() {
+  esc_world && esc_drift escb dev || return 1
+  [ "$ESC_RC" = 1 ] && grep -qF 'dev-escalated(.claude/team-roles/dev.md)' <<<"$ESC_CHK" && ! grep -qF '(.claude/team-roles/dev-escalated.md)' <<<"$ESC_CHK"
+}
+arm_own_drift_names_the_own() {
+  esc_world && esc_drift esco dev-escalated || return 1
+  [ "$ESC_RC" = 1 ] && grep -qF 'dev-escalated(.claude/team-roles/dev-escalated.md)' <<<"$ESC_CHK" && ! grep -qF '(.claude/team-roles/dev.md)' <<<"$ESC_CHK"
+}
+arm_base_missing_or_empty_embeds_nothing() {
+  local p o k
+  esc_world || return 1
+  ! grep -q 'base role file' <<<"$ESC_OUT" || return 1
+  p="$(clone "$ESC_P" escm)" || return 1
+  for k in missing empty; do
+    rm -f "$p/.claude/team-roles/dev.md"; [ "$k" = missing ] || : > "$p/.claude/team-roles/dev.md"
+    o="$(render "$SUBJECT" "$p" --role dev-escalated)" || return 1
+    [ "$(grep -c 'base role file .claude/team-roles/dev.md is missing, unreadable or empty' <<<"$o")" = 1 ] || return 1
+    [ "$(esc_regions "$p/.claude/agents/dev-escalated.md" | grep -c .)" = 1 ] || return 1
+  done
+}
+
 # THE CLI CELLS (cells.decl). The subject run as a PROGRAM once per distinct CLI outcome, each compared with the in-process
 # call on the same input: stdout, stderr, exit and the definitions left on disk, separately, byte for byte. Both sides get
 # a fresh copy of the same seed at the SAME path, because the report names the settings path and a write leaves files. A
@@ -642,6 +718,19 @@ check_joins_declaration_to_projection
 foreign_definition_untouched stale_projection_is_caught_and_cleared check_never_writes
 three_states_are_distinct idempotent body_carries_protected_read_line role_contract_embedded_and_named_on_drift
 cli_write cli_check_current cli_check_drifted cli_refuse cli_not_applicable cli_cells_discriminate"
+# THE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a consumer can hold these arms before the renderer or the role files they need.
+# There they print SKIP; in the distribution every half must be present.
+TEAM_ROLES=""; for _c in "$ROOT/core/team-roles" "$ROOT/.claude/team-roles"; do [ -d "$_c" ] && { TEAM_ROLES="$_c"; break; }; done
+ESC_WHY=""
+grep -qxF 'base_role() {' "$SUBJECT" || ESC_WHY=" the renderer embeds no base contract;"
+for _r in $ESC_ROLES; do
+  [ -r "$TEAM_ROLES/$_r.md" ] && grep -qF "Read \`.claude/team-roles/$_r.md\` unless your task prompt opens with" "$TEAM_ROLES/$_r-escalated.md" 2>/dev/null \
+    || ESC_WHY="$ESC_WHY $_r-escalated.md or its base does not carry the base-currency sentence;"
+done
+if [ -z "$ESC_WHY" ]; then
+  ARMS="$ARMS base_embedded_second base_old_wording_unchanged base_needs_the_suffix base_drift_names_the_base own_drift_names_the_own base_missing_or_empty_embeds_nothing"
+elif [ -d "$ROOT/core/team-roles" ]; then bad "base contract arms --$ESC_WHY (HARD in the distribution)"
+else echo "  SKIP  base contract arms --$ESC_WHY they checked NOTHING"; fi
 
 run_arms() { # <subject> [arms...] -> "<name>:<0|1>" per arm. ONE seed and ONE render per subject.
   local subj="$1" name rc SP ARMS="$ARMS"
@@ -663,6 +752,8 @@ run_arms() { # <subject> [arms...] -> "<name>:<0|1>" per arm. ONE seed and ONE r
 LIVE="$(run_arms "$SUBJECT")"
 while IFS=: read -r name rc; do
   [ -n "$name" ] || continue
+  # This arm compares each embedded region byte for byte with its shipped role file, so its pass is the read of all six.
+  [ "$name:$rc" != base_embedded_second:0 ] || for _r in $ESC_ROLES; do printf 'HERMETIC-CONSUMED core/team-roles/%s.md\nHERMETIC-CONSUMED core/team-roles/%s-escalated.md\n' "$_r" "$_r"; done
   case "$name" in
     renders_model_bearing_roles)         msg="every role with a resolvable model gets a definition naming that model KEY ($N_WITH_MODEL role(s))" ;;
     persona_with_model_is_defined)       msg="a party persona ($PERSONA_WITH_MODEL) that SETS a model gets a definition carrying its model key and effort, like any role" ;;
@@ -683,6 +774,12 @@ while IFS=: read -r name rc; do
     body_carries_protected_read_line)    msg="the rendered body carries the line telling a teammate to read a protected path with native Read, never a context-mode tool" ;;
     role_contract_embedded_and_named_on_drift) msg="the installed role file is embedded byte-identical between the ROLE-CONTRACT markers below the role line, --check is green after the render, and a role-file edit is reported naming that role file"
                                          ;;
+    base_embedded_second)                msg="each SHIPPED escalated role ($ESC_ROLES) renders its own contract first and its base file, byte for byte, in a second region; --check is green" ;;
+    base_old_wording_unchanged)          msg="an escalated file with the superseded wording renders one region, byte-identical to a role without the suffix" ;;
+    base_needs_the_suffix)               msg="a role without the -escalated suffix renders one region even when its file carries the sentence" ;;
+    base_drift_names_the_base)           msg="a base role-file edit fails --check and the line names the base file, not the own file" ;;
+    own_drift_names_the_own)             msg="an own role-file edit fails --check and the line names the own file, not the base file" ;;
+    base_missing_or_empty_embeds_nothing) msg="a missing and an empty base file each embed no second region and are named on stderr; a present one is not" ;;
     idempotent)                          msg="four renders are byte-identical and leave no duplicate" ;;
     cli_write)                           msg="cli-write: the program writes the definitions exactly as the in-process call does (stdout, stderr, exit 0, files)" ;;
     cli_check_current)                   msg="cli-check-current: the program says OK over a current tree exactly as the in-process call does (exit 0)" ;;

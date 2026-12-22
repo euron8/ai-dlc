@@ -15,7 +15,7 @@ core/schemas/sprint-status.json
 # The preamble sourced first by run.sh.
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
-# The in-process wrap: inproc_load/inproc_run (run.sh, receipt-bl997.sh), the fx_inproc it sources, and fx_skip_exit.
+# The in-process wrap: inproc_load/inproc_run (run.sh and both receipts), the fx_inproc it sources, and fx_skip_exit.
 core/fixtures/lib/inproc.sh
 core/fixtures/lib/mutant.sh
 core/fixtures/lib/layout.sh

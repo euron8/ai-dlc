@@ -97,6 +97,7 @@ pr_check "$VAL" vrab_main
 pr_check "$HOOK" hrec_main
 pr_check "${GATE:-}" hrcg_main
 pr_check "${AGATE:-}" adg_main
+pr_check "${GATE:+${GATE%/*}/ai-dlc-handoff-entry.sh}" hed_main
 if [ -n "$_pr_pre" ]; then echo "SKIP: postcompact-rulebook-recovery:$_pr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 skip() { # skip <what> <why> — tolerated only where the subject legitimately has not arrived
   if [ "${IS_DIST:-0}" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
@@ -126,9 +127,9 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
   _hr_f="$1"; _hr_p="$2"; shift 2
   # `hash -r`: a shim PATH given for this call (the sed and sleep shims) must win over a command this
   # script already looked up, exactly as it does in a fresh bash that has looked up nothing.
-  # The postcompact hook, the recovery hook and both gates are wrapped: each entry (hpcm_main, hrec_main, hrcg_main, adg_main) is
-  # called after the source, paired with the fx_inproc on the line before it (a copy outside core/hooks logs no pass: FXCOUNT_LOG is emptied for that one line); ai-dlc-handoff-entry.sh is an unwrapped whole script, sourced
-  # with no entry. Each source names its subject's basename literally (the directory is the caller's), so P2 reads it.
+  # Every hook is wrapped: each entry (hpcm_main, hrec_main, hrcg_main, adg_main, hed_main) is
+  # called after the source, paired with the fx_inproc on the line before it (a copy outside core/hooks logs no pass: FXCOUNT_LOG is emptied for that one line).
+  # Each source names its subject's basename literally (the directory is the caller's), so P2 reads it.
   ( set +u +e +o pipefail; hash -r; CLAUDE_PROJECT_DIR="$_hr_p"; export CLAUDE_PROJECT_DIR
     case "$_hr_f" in
       */ai-dlc-postcompact.sh)
@@ -144,8 +145,9 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
         . "${_hr_f%/*}/ai-dlc-advisor-gate.sh" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && adg_main "$@" ;;
       */ai-dlc-handoff-entry.sh)
         _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        . "${_hr_f%/*}/ai-dlc-handoff-entry.sh" || exit
         fx_inproc "$_hr_f"; [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"
-        . "${_hr_f%/*}/ai-dlc-handoff-entry.sh" "$@" ;;
+        hed_main "$@" ;;
       */ai-dlc-recover.sh)
         _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
         fx_inproc "$_hr_f"

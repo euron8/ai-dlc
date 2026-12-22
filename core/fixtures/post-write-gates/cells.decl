@@ -1,12 +1,11 @@
 # post-write-gates' starts of sync-taught-schema.sh (BL-879 grammar; BL-1268 item 12). The fixture installs the subject into its
-# seeded consumer and starts it there from scripts/ai-dlc/sync-taught-schema.sh, an installed path the invocation judge's install
-# map counts against core/scripts/sync-taught-schema.sh. Two starts are the fixture's own: the sync-mode render that fills the
-# consumer's taught region (the world every RTS arm reads) and the --check under the decoy root that proves RTS can discriminate.
-# The subject carries no column-0 BASH_SOURCE source guard, so neither can be a cli cell; both are e2e. The remaining starts are
-# made by reconcile/post-write-gates.sh itself, which is declared only under a `!` directory line and so has no path row a
-# nested row could name.
-e2e core/scripts/sync-taught-schema.sh e2e-ts-render why=the subject has no source guard, so the render that seeds the consumer taught region is one real start of the installed copy
-e2e core/scripts/sync-taught-schema.sh e2e-ts-decoy why=the subject has no source guard, so the decoy-root --check that shows RTS can see a dropped AI_DLC_PROJECT_ROOT is one real start of the installed copy
+# seeded consumer and drives it there from scripts/ai-dlc/sync-taught-schema.sh, an installed path the invocation judge's install
+# map counts against core/scripts/sync-taught-schema.sh. The fixture's own two drives are in process (sts_f -> sts_main): the
+# sync-mode render that fills the consumer's taught region (the world every RTS arm reads) and the --check under the decoy root
+# that proves RTS can discriminate. Each keeps one program start, compared byte for byte with the in-process answer: exit 0
+# (render) and exit 1 (decoy). The remaining starts are made by reconcile/post-write-gates.sh itself (the nested row at the end).
+cli core/scripts/sync-taught-schema.sh cli-ts-render
+cli core/scripts/sync-taught-schema.sh cli-ts-decoy
 # The runner, reconcile/post-write-gates.sh, has no source guard, so each start the fixture makes is an e2e cell: drive and
 # drive_real tag e2e-pwg-<arm tag> (one start per arm, `arms "$PWG" t-` runs once), A7 and A8d tag their own direct start, and
 # the three leftover-token runs tag e2e-pwg-lt-<world>.

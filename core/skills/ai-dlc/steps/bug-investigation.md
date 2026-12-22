@@ -16,17 +16,55 @@ fix story, then route to implementation.
 
 ### 0. Exploration dispatch (Rule 24)
 
+**Name the investigation first.** Do this whether `planning_offload` is `on` or `off`.
+`<bug-slug>` names one bug investigation, and every path below that carries it uses the
+same value.
+
+1. Read `Open Items` in `_bmad-output/pipeline-snapshot.md`, if that file exists. If a
+   `bug investigation <bug-slug>:` line is there for this bug, reuse its `<bug-slug>`, also when
+   you re-dispatch the analyst, and skip items 2 and 3.
+2. Otherwise choose a new `<bug-slug>`. It must meet every one of these:
+   - it matches `[a-z0-9]+(-[a-z0-9]+)*`;
+   - it carries no sprint token (`s<digits>` or `sprint-<digits>`);
+   - it does not start with `oneshot-`;
+   - it does not contain `adversarial`, `repair`, `archive` or `history`;
+   - `_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md` does not exist, and no other
+     investigation you have begun uses the slug.
+3. Record it:
+   `bash scripts/ai-dlc/snapshot-update.sh --open-item 'bug investigation <bug-slug>: _bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md'`.
+   When `route-fresh-start.md` Step 4 sent you here, do not run this command. The snapshot is
+   not initialized yet, and Step 6 of that file writes the line. Do not run the close command
+   below before that line exists.
+
+A second analysis inside one investigation takes its own `<bug-slug>` and its own `Open Items`
+line, through items 2 and 3.
+
+**Close the line when the analysis is cited.** Run
+`bash scripts/ai-dlc/snapshot-update.sh --close-item 'bug investigation <bug-slug>:'` at one of
+these two points, and not at section 2c:
+- Implementation error: every fix story of the investigation is written, and each cites
+  `_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`.
+- Design flaw: the discovery artifact, `_bmad-output/planning-artifacts/s<N>/discovery-context.md`,
+  cites that path. Name the path in the discovery analyst's brief.
+
 If `planning_offload: on` (default), do NOT run sections 1–2 inline.
 Spawn an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model` and the standing role-contract Read line) scoped to
 sections 1–2 — it loads context, investigates, reproduces, and traces
 root cause, then writes its findings (root cause, repro, affected
 files/call-sites, and any relief the operator can apply without a
 deploy — or `operator relief: none found`) to
-`_bmad-output/planning-artifacts/bug-analysis.md`,
+`_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`,
 returning only `{artifact_path, summary, gaps}` (gaps travel in the `## Gaps` section of the artifact; the return may still carry them). Then resume at section
 2b (Operator Relief) using the analysis — NOT at section 3. The lead authors the fix
 story, validates, and owns it. If `planning_offload: off`, run all
 sections inline. Per SKILL.md Rule 24.
+
+With `planning_offload: off`, write the findings of sections 1–2 to the same
+`_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`.
+
+**When you shard the analysis by surface (Rule 24)**, each analyst writes its part to
+`_bmad-output/planning-artifacts/bug-analysis-<bug-slug>-parts/<surface>.md`. Join the parts into
+`_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`. Put neither under `s<N>/`.
 
 ### 1. Context Loading
 
@@ -111,7 +149,7 @@ held back behind any review between section 2 and section 3, §2c included.
 **The root-cause claim gets an adversarial pass before section 3.** Dispatch ONE
 `adversary` (Agent tool, bound to `.claude/team-roles/adversary.md` per SKILL.md
 Rule 19) to run `/bmad-review lenses=adversarial` on
-`_bmad-output/planning-artifacts/bug-analysis.md`, one-shot and `mode: subagent`, with the lens
+`_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`, one-shot and `mode: subagent`, with the lens
 run inline in the adversary's own context and no per-lens subagent; the review's plan is
 auto-approved, never an operator question. It targets the SOUNDNESS of the root cause:
 - For each falsification-ladder rung, does the evidence rule the layer out?
@@ -121,14 +159,14 @@ auto-approved, never an operator question. It targets the SOUNDNESS of the root 
 - Is the defect placed where it is observed rather than where the wrong value is
   produced?
 
-It writes findings to `_bmad-output/planning-artifacts/bug-analysis-adversarial.md`.
+It writes findings to `_bmad-output/planning-artifacts/bug-analysis-oneshot-<bug-slug>.md`.
 The file carries a `SKILL_INVOCATION_PROVENANCE v1` block with
 `skill: bmad-review` plus `lens: adversarial`, `mode: subagent`, `artifact:` naming
-`_bmad-output/planning-artifacts/bug-analysis.md`, and the three `findings_*` counts
+`_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`, and the three `findings_*` counts
 — and **no `verdict`**, which a one-shot never stamps.
 
 **Dispose of every CRITICAL and MAJOR before section 3**, by amending
-`bug-analysis.md` or by recording the counter-evidence in the fix story. An
+`bug-analysis-<bug-slug>.md` or by recording the counter-evidence in the fix story. An
 assertion without evidence is not a disposition.
 
 **A one-shot finding that yields relief the operator can apply** — an existing
@@ -139,7 +177,8 @@ operator through section 2b's question WHEN IT IS FOUND, not after the dispositi
 
 Create a bug-fix story in `_bmad-output/planning-artifacts/s<N>/stories/`:
 - Source Requirements section quoting the bug report verbatim
-- Root cause description
+- Root cause description, in a root-cause section that cites
+  `_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md` by that full path
 - Fix approach
 - Acceptance criteria (what "fixed" looks like)
 - Regression scope (existing tests, new tests needed)
@@ -149,6 +188,10 @@ Create a bug-fix story in `_bmad-output/planning-artifacts/s<N>/stories/`:
 
 **If the user specified a particular fix approach or scope, preserve it
 (Rule 13). Do not substitute a different approach.**
+
+One investigation can produce several fix stories. Each one cites the same
+`bug-analysis-<bug-slug>.md`. When the last one is written, close the `Open Items` line as
+section 0 spells it.
 
 ### 4. Validation
 
@@ -176,6 +219,8 @@ the fix story, and the three `findings_*` counts — and **no `verdict`**, which
 one-shot never stamps. That `artifact:` line is what routes the story to Check
 17's bug-fix arm. The path must not carry an `-adversarial-p<M>` suffix: Check 24
 globs that prefix and a verdict-less pass swept into a series fails rung A.
+
+`<slug>` names the fix story. It is never the investigation's `<bug-slug>`.
 
 Apply all improvements through the **Adversarial repair dispatch** sub-routine
 (`_gate-procedures.md`), which sets the remediator count and any section sharding (Rule 28,
@@ -308,7 +353,8 @@ in parallel.** On any FAIL, before routing:
 
 Then:
 
-If design flaw detected:
+If design flaw detected, keep the `Open Items` line open. Name the analysis path in the discovery
+analyst's brief, and close the line once the discovery artifact cites that path (section 0):
 **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/discovery.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 If implementation error:
