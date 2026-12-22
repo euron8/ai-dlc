@@ -37,8 +37,8 @@ echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
 # the fixture's one state is one vle_main call inside a subshell, so its `exit`, `set -u`, EXIT trap and function
 # definitions stay there. It starts as a program only in the cli cell (cells.decl). A CORE FIXTURE SHIPS AHEAD OF ITS
 # SUBJECT: a subject with neither its `vle_main() {` line nor the column-0 source guard predates the wrap and reads
-# SKIP (exit 0, never an ok); exactly one half is a respelled subject and FAILs; a subject grep cannot READ (exit 2)
-# is FIXTURE ERROR.
+# SKIP through fx_skip_exit (exit 0 on a consumer, FIXTURE BROKEN in the distribution; never an ok); exactly one half
+# is a respelled subject and FAILs; a subject grep cannot READ (exit 2) is FIXTURE ERROR.
 wrap_gate() { # wrap_gate <file> <entry> -> 0 wrapped, 3 predates the wrap, 1 one half only (FAIL printed), 2 unreadable
   local d g
   grep -q "^$2() {\$" "$1"; d=$?
@@ -56,7 +56,8 @@ wrap_gate() { # wrap_gate <file> <entry> -> 0 wrapped, 3 predates the wrap, 1 on
 wrap_gate "$LINTER" vle_main; g_vle=$?
 [ "$g_vle" = 2 ] && exit 2
 [ "$g_vle" = 1 ] && { echo "layer-artifact-path-prescriptions: 1 FAILED"; exit 1; }
-[ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; exit 0; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+[ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
 
 ROOT="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT

@@ -137,7 +137,7 @@ ap_eng() { inproc_run "$AP_S" apl_main "$@"; } # AP_S=<apply.sh> ap_eng [args...
 #
 # In the DISTRIBUTION the subject is always present, so an absent one is a hard error and
 # upstream can never go green vacuously. Only a consumer layout skips.
-IS_DIST=0; [ -d "$ROOT/core/skills/ai-dlc" ] && IS_DIST=1
+IS_DIST=0; fx_dist_layout "$HERE" && IS_DIST=1
 skip() { # skip <what> <why>
   if [ "$IS_DIST" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
   else printf '  SKIP  %s -- %s\n' "$1" "$2"; fi

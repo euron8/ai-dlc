@@ -62,15 +62,11 @@ done
 #
 # In the DISTRIBUTION it is always present, so its absence stays a hard exit 2 and upstream
 # can never go green without running the real thing. Only a consumer skips.
-IS_DIST=0; [ -d "$HERE/../../../core/skills/ai-dlc" ] && IS_DIST=1
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 if [ -z "$AUDIT" ]; then
-  if [ "$IS_DIST" = 1 ]; then
-    echo "FAIL: no validate-stub-audit.sh found walking up from $HERE — in the distribution the check MUST be evaluable, and passing without it would report the elements as working when they were never run." >&2
-    exit 2
-  fi
-  echo "SKIP  check-15-bypass: validate-stub-audit.sh is not installed in this consumer yet;"
-  echo "      it lands with this same pull. Nothing was asserted."
-  exit 0
+  echo "SKIP  check-15-bypass: no validate-stub-audit.sh found walking up from $HERE;"
+  echo "      on a consumer it lands with this same pull. Nothing was asserted."
+  fx_skip_exit "$HERE"
 fi
 echo "HERMETIC-CONSUMED $AUDIT"
 
@@ -82,7 +78,6 @@ echo "HERMETIC-CONSUMED $AUDIT"
 # source guard predates the wrap and reads SKIP through fx_skip_exit (exit 0 on a consumer, never an ok; FIXTURE
 # BROKEN in the distribution); exactly one half FAILs; an unreadable one is FIXTURE ERROR.
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
-. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 grep -q '^vstub_main() {$' "$AUDIT"; _wd=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$AUDIT"; _wg=$?
 if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then

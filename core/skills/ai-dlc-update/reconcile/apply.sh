@@ -363,8 +363,11 @@ if [ -n "$PR_RUN" ]; then
   if [ "$FINISH" = 0 ] && pk_reuse_ok "$PR_RUN/raw" "$DIST" "$BASE" "$CONSUMER" "$THEIRS"; then PR_REUSE_OK=1; fi
 fi
 # pr_decide <kind> <path> <digest> <decider> <verdict> <evidence> -- one decisions row for the run.
+# A row the run already holds is not written again: the ask ledger is read twice in one apply (the check before
+# the union gate, then the CONFLICT GUARD), and each answered row is one decision.
 pr_decide() {
   [ -n "$PR_RUN" ] || return 0
+  ! grep -qxF -- "$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$1" "$2" "$3" "$4" "$5" "$6")" "$PR_RUN/decisions.tsv" 2>/dev/null || return 0
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$PR_RUN/decisions.tsv" 2>/dev/null \
     || echo "apply: NOTE -- a decisions row ($1 $2) could not be written to $PR_RUN/decisions.tsv; the PR body will lack it" >&2
 }
@@ -417,7 +420,7 @@ pr_unseen_ask_count() {
 #   (1) every ASK-family row in the FIRST-WINS approved-region record: pending while the driver's
 #       current render (`$PR_RUN/region`) still carries it;
 #   (2) every row of the pull's ask ledger, `<git-dir>/ai-dlc-pull/asks.tsv`, which pull.sh appends
-#       (conflict hunks, classify blocks tagged conflict or blend): `family path digest state`.
+#       (conflict hunks, classify blocks tagged conflict or blend): `family path digest state theirs`.
 #       A conflict hunk is pending while its file still carries a `<<<<<<<` marker; a classify block
 #       while its consumer file's blob still equals the recorded state.
 # Anything else -- a conflict resolved by hand, a modified file deleted or taken as theirs -- with no

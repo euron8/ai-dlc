@@ -82,9 +82,8 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped
 # preclassify.sh, and sourcing a pre-wrap subject would run its whole body in this shell. So the shape is checked
 # first, on its two halves: neither the `prec_main() {` line nor the column-0 source guard is a subject that predates
-# the wrap, which prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled subject this fixture can no
-# longer drive, which FAILS. The distribution cannot reach the SKIP unnoticed: C5 (validate-fixture-inprocess.sh)
-# refuses a cli subject without the guard, and J3 refuses the start count moving.
+# the wrap, which prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution,
+# never an ok. Exactly one half is a respelled subject this fixture can no longer drive, which FAILS.
 PCS="$RECON/preclassify.sh"
 prec_def=0; prec_guard=0
 grep -q '^prec_main() {$' "$PCS"; _gx=$?
@@ -93,7 +92,8 @@ grep -q '^prec_main() {$' "$PCS"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PCS"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $PCS (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || prec_guard=1
-if [ "$prec_def$prec_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$prec_def$prec_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$prec_def" = 0 ]; then echo "   FAIL  $PCS carries the column-0 source guard but no \`prec_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "preclassify-rename-row: FAIL (1)" >&2; exit 1; fi
 if [ "$prec_guard" = 0 ]; then echo "   FAIL  $PCS defines \`prec_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run prec_main in this shell" >&2; echo "preclassify-rename-row: FAIL (1)" >&2; exit 1; fi
 fx_inproc "$PCS"

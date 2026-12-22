@@ -1,7 +1,7 @@
 # fold-architect-ledger-join drives four shipped programs and reads three step files. The fixture's OWN directory
 # (run.sh, graph-ledger.jsonl, graph-oneshot-s313.block) is copied by the runner, so it is not declared.
-# The subject: run.sh exits at its SUBJECT ABSENT guard before driving anything when the layout is a consumer's
-# and the mode is missing. REQUIRED, and its HERMETIC-CONSUMED line is printed after that guard.
+# The subject: run.sh ends through fx_skip_exit before driving anything when the mode is missing (exit 0 on a
+# consumer, FIXTURE BROKEN in the distribution). REQUIRED, and its HERMETIC-CONSUMED line is printed after that guard.
 !core/scripts/validate-spawn-ledger.sh
 # The subject's sibling: --fold-architect runs it on the residue (FA_VPB), and run.sh drives it directly.
 core/scripts/validate-provenance-block.sh
@@ -27,7 +27,7 @@ core/skills/ai-dlc/extensions/
 core/fixtures/lib/settled-net.sh
 core/fixtures/lib/report.sh
 # inproc_run, which runs each in-process pass; fx_inproc (inproc.sh sources mutant.sh), which logs it (the inproc: rows);
-# and fx_skip_exit for the pre-wrap consumer gate.
+# and fx_skip_exit for the missing-mode skip and the pre-wrap gate.
 core/fixtures/lib/inproc.sh
 core/fixtures/lib/mutant.sh
 core/fixtures/lib/layout.sh

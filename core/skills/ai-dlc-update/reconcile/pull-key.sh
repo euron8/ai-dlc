@@ -232,9 +232,10 @@ pk_region_asks() {
   return "$rc"
 }
 
-# pk_conflict_ledger <consumer> <override> -- the ONE writer of a `conflict-hunk` ask-ledger row. For
-# an override whose body carries merge markers it appends `conflict-hunk<TAB><rel><TAB><digest><TAB>markers`
-# to <consumer git-dir>/ai-dlc-pull/asks.tsv, first-wins per digest, and prints the digest. The digest
+# pk_conflict_ledger <consumer> <override> <theirs commit> -- the ONE writer of a `conflict-hunk` ask-ledger
+# row. For an override whose body carries merge markers it appends
+# `conflict-hunk<TAB><rel><TAB><digest><TAB>markers<TAB><theirs commit>` (the full commit id pull.sh's
+# pl_theirs_sha prints) to <consumer git-dir>/ai-dlc-pull/asks.tsv, first-wins per digest, and prints the digest. The digest
 # is the sha256 of `conflict-hunk<TAB><rel>` and every line from each `<<<<<<< ` to its `>>>>>>> `.
 # readopt-override.sh --merge calls it on every CONFLICT, whoever invoked it, so apply.sh's CONFLICT
 # GUARD and `pull.sh finish` see a hunk resolved by hand. Status 1, nothing written, when no git-dir
@@ -252,7 +253,7 @@ pk_conflict_ledger() {
   d="$( { printf 'conflict-hunk\t%s\n' "$rel"; awk '/^<<<<<<< /{f=1} f{print} /^>>>>>>> /{f=0}' "$oa"; } | pk_sha256)" || return 1
   mkdir -p "$gd/ai-dlc-pull" 2>/dev/null || return 1
   if ! grep -q "	${d}	" "$gd/ai-dlc-pull/asks.tsv" 2>/dev/null; then
-    printf 'conflict-hunk\t%s\t%s\tmarkers\n' "$rel" "$d" >> "$gd/ai-dlc-pull/asks.tsv" 2>/dev/null || return 1
+    printf 'conflict-hunk\t%s\t%s\tmarkers\t%s\n' "$rel" "$d" "$3" >> "$gd/ai-dlc-pull/asks.tsv" 2>/dev/null || return 1
   fi
   printf '%s\n' "$d"
 }

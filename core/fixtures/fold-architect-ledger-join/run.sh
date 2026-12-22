@@ -61,14 +61,11 @@ printf '  subject: %s\n' "$VSL"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer whose installed validator predates the
 # mode has nothing here to drive; that is reported by name and is not a pass. In the
 # DISTRIBUTION the mode must exist — there, its absence is the regression.
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 if ! grep -q -- '--fold-architect)' "$VSL"; then
-  if [ "$LAYOUT" = consumer ]; then
-    echo "  SUBJECT ABSENT: the installed validate-spawn-ledger.sh has no --fold-architect mode;"
-    echo "  nothing was driven. Not a pass: pull the release that ships it."
-    exit 0
-  fi
-  echo "FIXTURE BROKEN: core/scripts/validate-spawn-ledger.sh has no --fold-architect mode" >&2
-  exit 1
+  echo "SKIP: fold-architect-ledger-join: $VSL has no --fold-architect mode; nothing was driven, and this is not a pass"
+  fx_skip_exit "$HERE"
 fi
 # THE SUBJECT IS DRIVEN IN PROCESS (BL-878): vsl_f hands validate-spawn-ledger.sh to lib/inproc.sh's inproc_run, which
 # runs vsl_main in a subshell made to look like a fresh `bash <subject>`. A present subject with neither the
@@ -78,8 +75,6 @@ fi
 # of the subject.
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
-# shellcheck source=/dev/null
-. "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
 vsl_halves() { # vsl_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
   grep -qxF 'vsl_main() {' "$1"; x=$?

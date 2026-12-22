@@ -13,7 +13,8 @@
 #          H6 an unguarded `. "$HERE/../lib/mutant.sh"`, H9 a top-level `sleep 5` carrying a `# bl868-allow:` marker in
 #          a world with no H9 allowlist file (it fires, and so does its marker as W-ALLOW-STALE), H14 a hand repository init
 #          (git, then init) at fa:12 and a second in fb/lib.sh behind `-C <dir> -c init.defaultBranch=main`, in a world with no
-#          world-adoption-allowlist.txt.
+#          world-adoption-allowlist.txt, H15 a SKIP ending in a bare `exit 0` on the next line (fa:3-4), on the same line
+#          (fa:6), and three lines below a printf whose format opens with %s (fa:13-16).
 #   clean  the near-miss of each, carrying the property a regression would key on: a `-d …/.git` that exits 2, a
 #          declared tool that exits 2, `sh` inside an awk program, the same chmod'ed stub run as `bash P` (which
 #          ignores the shebang), a run.sh that only MENTIONS a retired battery helper in a comment and a string, the
@@ -23,17 +24,19 @@
 #          a wrapper `git -c init.defaultBranch=main "$@"`, `git log --grep=init`, and the hand init spelled in a
 #          comment, an echo string and a heredoc body of prose (a heredoc body that runs a repository init is an H14 hit).
 #          (No line above the preamble spells the hand init itself: scripts/validate-fixture-git-env.sh reads raw lines.)
+#          For H15: the same SKIP ended by fx_skip_exit with `exit 0` inside its message and an unrelated `exit 0` two
+#          lines below, a SKIP in a comment above that `exit 0`, an `exit 0` four lines below its SKIP, and the offender itself in fb, which is .dist-only here.
 # THE ARMS, each one read of a validator run:
-#   D1 D2 D3 D6 D12 DE1 DW D14  the dirty run (rc 1) names exactly its arm's seeded line under `FAIL H<n>:` /
+#   D1 D2 D3 D6 D12 DE1 DW D14 D15  the dirty run (rc 1) names exactly its arm's seeded line under `FAIL H<n>:` /
 #       `FAIL E1:` (DW reads `FAIL H9:`; D12 reads `FAIL H12:` and its reasons `def mkmut:2, mkmut:2`; D14 reads
-#       `FAIL H14:`, one row each for fa and fb, `H14 <fx>: <file>:<line>: <text>`)
+#       `FAIL H14:`, one row each for fa and fb, `H14 <fx>: <file>:<line>: <text>`; D15 reads `FAIL H15:`, one row per exit line)
 #   D8  IS receipt-bl929.sh, D9 IS receipt-bl930.sh: each seeds its OWN world and drives the validator (BL-929: a
 #       scrubbed fixture and a scrubbed-IMPL stub read SCRUBBED, an unscrubbed unlisted one FAILs H8, a listed one
 #       passes; BL-930: the GIT_-only hook driver I10 acquitted, and a listed hook driver, FAIL H8). The dirty and clean
 #       worlds' fa and fb carry no scrub and are rows of the world's own H8 list, so H8 is quiet there.
 #   C   the clean run is rc 0 with the OK line, which counts 1 receipt and 0 inert and exactly 1 hand init line,
 #       every one allowlisted (the positive control: a run that scanned nothing cannot print it; the listed cell and
-#       every H14 near-miss are read in this one run)
+#       every H14 and H15 near-miss are read in this one run)
 #   R   the clean run's OK line names the probe's corpus count (3 files), so the root walk resolved to the probe
 #
 # Usage: run.sh     Exit: 0 pass, 1 FAIL, 2 FIXTURE BROKEN.
@@ -104,6 +107,9 @@ EOF
     # fa:12, the H14 offender: a hand git init in a world with NO world-adoption-allowlist.txt. fb/lib.sh:1, its second
     # shape, outside run.sh and behind global options whose `-c` argument names `init`.
     printf '%s\n' 'git init -q "$d"' >> "$w/core/fixtures/fa/run.sh"
+    # the H15 offenders: fa:3-4 (two lines) and fa:6 (one line) above, and fa:13-16, a printf whose format opens with
+    # %s and whose exit stands exactly three lines below. fa:17 is the call the arm's zero-calls refusal needs.
+    printf '%s\n' "printf '  %s\\n' \"SKIP  no subject\"" ':' ':' 'exit 0' 'fx_skip_exit "$HERE"' >> "$w/core/fixtures/fa/run.sh"
     put "$w/core/fixtures/fb/run.sh" <<'EOF'
 #!/usr/bin/env bash
 mkmut() { :; }
@@ -125,7 +131,17 @@ bash "$W/stub"
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 until [ -s "$W/stub" ]; do sleep 0.1; done
 git init -q "$d"
+[ -f "$S" ] || { echo "SKIP: no subject; exit 0 would read as a pass"; fx_skip_exit "$HERE"; }
+# echo "SKIP: no subject"
+[ -z "$DONE" ] || exit 0
+echo "SKIP  one cell"
+:
+:
+:
+exit 0
 EOF
+    # fb is .dist-only here, and its bare SKIP exit is the shape H15 fails in a shipping fixture
+    printf 'probe: distribution-only subject\n' | put "$w/core/fixtures/fb/.dist-only"
     put "$w/core/fixtures/fb/run.sh" <<'EOF'
 #!/usr/bin/env bash
 # mutant_killed and mkmut were retired with the batteries; this fixture only drives its subject
@@ -140,6 +156,7 @@ echo "git init"
 cat > "$W/body" <<'BODY'
 run git init to start a repository
 BODY
+[ -f "$S" ] || { echo "SKIP: no subject"; exit 0; }
 EOF
     # fa's hand git init is the LISTED cell: a row of the clean world's own H14 list (no origin/main, so H14-M4 SKIPs)
     printf '# probe\nfa\tlisted cell: a hand init on the list\n' > "$w/world-adoption-allowlist.txt"
@@ -192,10 +209,14 @@ verdict() { # <arm> <tag>
     D9) rcis "$t" 0 && has "$t" 'receipt-bl930: PASS' ;;
     D14) rcis "$t" 1 && [ "$(section "$t" H14)" = '    H14 fa: core/fixtures/fa/run.sh:12: git init -q "$d"
     H14 fb: core/fixtures/fb/lib.sh:1: git -C "$d" -c init.defaultBranch=main init -q' ] ;;
+    D15) rcis "$t" 1 && [ "$(section "$t" H15)" = '    core/fixtures/fa/run.sh:16: ends the SKIP printed at :13: printf '"'  %s\\n'"' "SKIP  no subject"
+    core/fixtures/fa/run.sh:4: ends the SKIP printed at :3: echo "SKIP no history"
+    core/fixtures/fa/run.sh:6: ends the SKIP printed at :6: command -v jq >/dev/null 2>&1 || { echo "SKIP no jq"; exit 0; }' ] ;;
     # H14's clause counts exactly fa's ONE listed line: an unread list is H14 fa, a stale one H14STALE, a near-miss read
     # as a hand init H14 fb or a count of 2 or more
     C)  rcis "$t" 0 && has "$t" 'OK: validate-fixture-hygiene -- ' && has "$t" 'E1 1 receipt(s), 0 inert' \
-          && has "$t" 'H14 1 hand git init line(s), every one allowlisted.' ;;
+          && has "$t" 'H14 1 hand git init line(s), every one allowlisted.' \
+          && has "$t" 'H15 1 fx_skip_exit call(s), no SKIP ending in a bare exit 0;' ;;
     R)  rcis "$t" 0 && has "$t" '-- 3 fixture .sh scanned;' ;;
     *) return 1 ;;
   esac
@@ -204,7 +225,7 @@ H9MK="# bl868-allow: fa-wait"
 
 drive dirty "$WORK/w-dirty" & drive clean "$WORK/w-clean" & drive usage "$WORK/w-clean" --bogus & d8drive d8 & d9drive d9 &
 wait
-for a in D1 D2 D3 D6 D12 DE1 DW D14; do
+for a in D1 D2 D3 D6 D12 DE1 DW D14 D15; do
   if verdict "$a" dirty; then ok "$a the dirty world names exactly its seeded line"; : > "$WORK/base.$a"
   else bad "$a fails on the validator (rc $(cat "$WORK/c.dirty.rc")): $(head -c 800 "$WORK/c.dirty.out" | tr '\n' ' ')"; fi
 done

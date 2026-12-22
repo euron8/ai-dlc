@@ -70,7 +70,9 @@ fixture.
 6. **One end-to-end run per distinct outcome proves the wiring.** The remaining cells exercise the function directly.
 7. **A fixture never SKIPs with exit 0 on a condition true in normal use**, such as a linked-worktree `.git` or a
    missing declared tool. The skip reads as a pass. Exit 2 with FIXTURE BROKEN instead.
+   A shipping fixture that ends its run because its subject is absent ends it through `fx_skip_exit`
+   (`core/fixtures/lib/layout.sh`; arm H15).
 
 Clauses 1 and 3 through 6 have one mechanism, the invocation budget (`scripts/validate-fixture-invocations.sh`, run
 inside `core/scripts/hermetic-run.sh`): it refuses the regrowth of a fixture's start count. Clause 7 is held by
-`scripts/validate-fixture-hygiene.sh` arms H1, H2 and H3.
+`scripts/validate-fixture-hygiene.sh` arms H1, H2, H3 and H15.

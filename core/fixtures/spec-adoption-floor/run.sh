@@ -49,9 +49,9 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # and globals stay there. One fx_inproc pass (the inproc: row).
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped subject, and
 # sourcing a pre-wrap one would run its option loop and `exit 2` in this shell. Neither the `vsa_main() {` line nor the
-# column-0 source guard is a subject that predates the wrap: SKIP and exit 0, never an ok. Exactly one half is a
-# respelled subject this fixture can no longer drive: FAIL. The distribution cannot reach the SKIP unnoticed: C5
-# (validate-fixture-inprocess.sh) refuses a cli subject without the guard, and J3 refuses the start count moving.
+# column-0 source guard is a subject that predates the wrap: SKIP through fx_skip_exit (exit 0 on a consumer, FIXTURE
+# BROKEN in the distribution), never an ok. Exactly one half is a respelled subject this fixture can no longer drive:
+# FAIL.
 w_def=0; w_guard=0
 grep -q '^vsa_main() {$' "$V"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $V (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
@@ -59,7 +59,8 @@ grep -q '^vsa_main() {$' "$V"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$V"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $V (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || w_guard=1
-if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR"; fi
 if [ "$w_def" = 0 ]; then echo "  FAIL  $V carries the column-0 source guard but no \`vsa_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "spec-adoption-floor: FAILED" >&2; exit 1; fi
 if [ "$w_guard" = 0 ]; then echo "  FAIL  $V defines \`vsa_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vsa_main in this shell" >&2; echo "spec-adoption-floor: FAILED" >&2; exit 1; fi
 fx_inproc "$V"

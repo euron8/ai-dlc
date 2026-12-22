@@ -39,8 +39,8 @@ echo "HERMETIC-CONSUMED $(cd "$(dirname "$WRITER")" && pwd)/$(basename "$WRITER"
 # the copy exactly as `bash <copy>` would. The cli cells (cells.decl) run each subject as a program once per distinct
 # CLI outcome and compare stdout, stderr and exit byte for byte with the in-process call. A CORE FIXTURE SHIPS AHEAD
 # OF ITS SUBJECT: a subject with neither its `<p>_main() {` line nor the column-0 source guard predates the wrap and
-# reads SKIP (exit 0, never an ok); exactly one half is a respelled subject and FAILs; a subject grep cannot READ
-# (exit 2) is FIXTURE ERROR.
+# reads SKIP through fx_skip_exit (exit 0 on a consumer, FIXTURE BROKEN in the distribution; never an ok); exactly one
+# half is a respelled subject and FAILs; a subject grep cannot READ (exit 2) is FIXTURE ERROR.
 wrap_gate() { # wrap_gate <file> <entry> -> 0 wrapped, 3 predates the wrap, 1 one half only (FAIL printed), 2 unreadable
   local d g
   grep -q "^$2() {\$" "$1"; d=$?
@@ -60,7 +60,8 @@ wrap_gate "$WRITER" sp_main; g_sp=$?
 wrap_gate "$READER" pb_main; g_pb=$?
 if [ "$g_sp" = 2 ] || [ "$g_pb" = 2 ]; then exit 2; fi
 if [ "$g_sp" = 1 ] || [ "$g_pb" = 1 ]; then echo "story-provenance: 1 FAILED"; exit 1; fi
-if [ "$g_sp" = 3 ] || [ "$g_pb" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$g_sp" = 3 ] || [ "$g_pb" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR"; fi
 
 ROOT="$(bash "$DIR/seed.sh" | tail -1)"
 NM_EXTRA=""
