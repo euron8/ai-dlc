@@ -66,6 +66,8 @@
 #       that is a grep for an entry line `<p>_main() {` -- FAILs: a consumer one pull behind carries the fixture with a
 #       subject that predates the wrap, and the load would run its whole body (the gate is gate-resume's, through
 #       lib/layout.sh fx_skip_exit). Bound to the emission site: a comment, or a gate AFTER the load, does not satisfy it.
+#       ENTRY NAME: every entry-line pattern takes a name ending in `_main` or `_cli` or a shell variable, never any quoted `name() {`.
+#       The variable forms are what brought its false-positive set to zero: gate helpers grep `$2_main() {` or `$var() {`.
 #       W2 (the blind route, measured): a shipping fixture whose in-process loads sit ONLY inside column-0 function
 #       bodies (18 at this commit, gate-resume among them) FAILs unless its non-comment code carries a source-guard line
 #       and an entry-line (`() {` closed by a quote or `$`) line anywhere. File order against the function is NOT read:
@@ -75,6 +77,11 @@
 #       needs one gate of its own: a non-comment source-guard grep line, a call of a helper function whose body (or
 #       whose callee) carries one (one per call line, so a gate spelled as a helper called once per subject counts per
 #       call, a loop counts once), a `name '<guard literal>'` helper line, or a seed.sh credit. No fixture is owed.
+#       W3 ALSO JUDGES THE NON-LOADERS: a shipping fixture whose run.sh loads nothing itself, but which has an `inproc:` row
+#       for a wrapped subject, needs both greps on non-comment lines of its own run.sh, seed.sh or lib.sh, or of those of
+#       its parent, which is the last `$HERE/../<x>/run.sh` a non-comment line of its run.sh names. That proves the text is present, not that a gate runs, and it is per fixture, not per subject.
+#       Its false-positive set reached zero by gating story-evidence-receipts, the one fixture it flagged.
+#       For W3 and the seed credit the entry grep must be quiet (`q` in a short option cluster): a `grep -c` in hk_extract had satisfied it.
 #       SEED CREDIT: a run.sh whose non-comment line before its first load runs `$HERE/seed.sh`, or `$V/seed.sh` with
 #       `V="$HERE/../<fixture>"` assigned, is credited the gate (and one gate operand) when that seed.sh carries both
 #       greps (emit-report-refusal runs reconcile-emit-report's).
@@ -86,7 +93,7 @@
 #       reconcile-emit-report/seed.sh:32-43, which this arm does not read; each now also carries a redundant run.sh gate
 #       the arm requires) and 4 genuine (ledger-reverify, ledger-reverify-unfalsifiable, story-evidence-scaffold,
 #       readset-skip); review-reroute and wait-beat-liveness, found by the widening, were genuine too. readset-skip-b, -c and -d load nothing in
-#       their own run.sh (they exec the parent) and are no population. A gate that is a library call is not read.
+#       their own run.sh (it names the parent), so only W3 judges them, through the parent's files. A gate that is a library call is not read.
 #
 #   CP  a fixture that copies a declared subject to a path no path row can see FAILs. The judges match a start only
 #       when its path equals or ends in `/<row>` (validate-fixture-invocations.sh fxc_norm), so a copy started from
@@ -680,18 +687,25 @@ for d in "$ROOT"/core/fixtures/*/; do
   w_files="$w_files ${d}run.sh"; w_n=$((w_n + 1))
 done
 [ "$w_n" -gt 0 ] || { echo "validate-fixture-inprocess: REFUSED -- arm W found zero shipping run.sh under $ROOT" >&2; exit 2; }
-# W credits a gate in a seed.sh the run.sh runs before its first load (emit-report-refusal runs its sibling's): the seeds that carry
-# both wrap-half greps are listed first, by fixture directory name.
+# One awk over every fixture's run.sh, seed.sh and lib.sh, for two readers. SG: W credits a gate in a seed.sh the run.sh runs
+# before its first load (emit-report-refusal runs its sibling's), so the seeds that carry both wrap-half greps are listed by
+# fixture directory name. DG: per file, which half greps it carries and which parent run.sh it names, for W3's non-loaders.
 w_sg="$WORK/w.seedgate"; : > "$w_sg"
+w_dg="$WORK/w.dirgate"; : > "$w_dg"
 w_seeds=""
-for d in "$ROOT"/core/fixtures/*/; do [ -f "${d}seed.sh" ] && w_seeds="$w_seeds ${d}seed.sh"; done
+for f in "$ROOT"/core/fixtures/*/run.sh "$ROOT"/core/fixtures/*/seed.sh "$ROOT"/core/fixtures/*/lib.sh; do [ -f "$f" ] && w_seeds="$w_seeds $f"; done
 # shellcheck disable=SC2086
-[ -z "$w_seeds" ] || awk '
-  FNR == 1 { if (fn != "" && g && e) { n = split(fn, p, "/"); print p[n - 1] }; fn = FILENAME; g = 0; e = 0 }
+[ -z "$w_seeds" ] || awk -v DG="$w_dg" '
+  function w_flush(   n, p, d) { if (fn == "") return; n = split(fn, p, "/"); d = p[n - 1]
+    if (p[n] == "seed.sh" && g && e) print d
+    if (g || e || par != "") print "D\t" d "\t" g "\t" e "\t" par > DG }
+  FNR == 1 { w_flush(); fn = FILENAME; g = 0; e = 0; par = "" }
+  !index($0, "grep") && !index($0, "run.sh") { next }
   /^[[:space:]]*#/ { next }
   /grep[^|]*BASH_SOURCE\[0\]\}" = "\$0"/ { g = 1 }
-  /grep[^|]*\(\) \{/ { e = 1 }
-  END { if (fn != "" && g && e) { n = split(fn, p, "/"); print p[n - 1] } }' $w_seeds > "$w_sg" || { echo "validate-fixture-inprocess: REFUSED -- arm W's seed awk failed" >&2; exit 2; }
+  /grep[^|]* -[A-Za-z]*q[A-Za-z]* [^|]*(_(main|cli)\}?|\$[0-9A-Za-z_]+|\$\{[^}]*\})\(\) \{/ { e = 1 }
+  fn ~ /\/run\.sh$/ && match($0, /\$\{?HERE\}?\/\.\.\/[A-Za-z0-9_-]+\/run\.sh/) { t = substr($0, RSTART, RLENGTH); sub(/\/run\.sh$/, "", t); sub(/^.*\//, "", t); par = t }
+  END { w_flush() }' $w_seeds > "$w_sg" || { echo "validate-fixture-inprocess: REFUSED -- arm W's seed awk failed" >&2; exit 2; }
 # shellcheck disable=SC2086 # paths carry no whitespace; the split is the point
 awk -v sgf="$w_sg" '
   BEGIN { while ((getline sg < sgf) > 0) SG[sg] = 1 }
@@ -708,9 +722,9 @@ awk -v sgf="$w_sg" '
     if (line ~ /^[A-Za-z_][A-Za-z0-9_]*="\$[A-Za-z_{}]+\/\.\.\/[A-Za-z0-9_-]+"/) { nm = line; sub(/=.*/, "", nm); tg = line; sub(/^.*\/\.\.\//, "", tg); sub(/".*/, "", tg); SV[nm] = tg }
     if (!L && !GS && match(line, /\$\{?[A-Za-z_]+\}?\/seed\.sh/)) { tk = substr(line, RSTART + 1, RLENGTH - 1); sub(/\/seed\.sh$/, "", tk); gsub(/[{}]/, "", tk); np = split(fn, pp, "/"); tgt = (tk == "HERE") ? pp[np - 1] : SV[tk]; if (tgt != "" && (tgt in SG)) GS = 1 }
     if (!G1 && !L && line ~ /grep[^|]*BASH_SOURCE\[0\]\}" = "\$0"/) G1 = FNR
-    if (!G2 && !L && line ~ /grep[^|]*\(\) \{/) G2 = FNR
+    if (!G2 && !L && line ~ /grep[^|]*(_(main|cli)\}?|\$[0-9A-Za-z_]+|\$\{[^}]*\})\(\) \{/) G2 = FNR
     if (!A1 && line ~ /BASH_SOURCE\[0\]\}" = "\$0"/) A1 = FNR
-    if (!A2 && line ~ /\(\) \{(["\047$\\])/) A2 = FNR
+    if (!A2 && line ~ /(_(main|cli)\}?|\$[0-9A-Za-z_]+|\$\{[^}]*\})\(\) \{(["\047$\\])/) A2 = FNR
     if (!A3 && line ~ /predate[^ ]* the in-process wrap/) A3 = FNR
     if (line ~ /(^|[^A-Za-z_])(inproc_load|inproc_run|fx_inproc)([^A-Za-z_]|$)/) { if (infn) FB = 1; else if (!L) L = FNR }
     if (infn && line ~ /^\}/) infn = 0
@@ -728,6 +742,7 @@ w_sc="$(awk '$1 == "WSCAN" { print $2 }' "$WORK/w.out")"; w_ld="$(awk '$1 == "WS
 [ "$w_sc" = "$w_n" ] || { echo "validate-fixture-inprocess: REFUSED W: listed $w_n shipping run.sh, awk scanned ${w_sc:-none}" >&2; exit 2; }
 # W, operand count: a loader's invocations.decl names each wrapped subject (guard line and a `<p>_main() {` line) it has an
 # inproc: row for; the fixture needs at least as many source-guard greps as wrapped subjects, so one gate cannot cover two.
+# A fixture with such a row that is no loader needs both greps in its own files or its parent's (w.dirgate); WNL counts them.
 w_decls=""
 for d in "$ROOT"/core/fixtures/*/; do
   [ -f "${d}run.sh" ] && [ ! -e "${d}.dist-only" ] && [ -f "${d}invocations.decl" ] && w_decls="$w_decls ${d}invocations.decl"
@@ -739,21 +754,27 @@ for s in $(cut -f2 "$WORK/w.pairs" | LC_ALL=C sort -u); do [ -f "$ROOT/$s" ] && 
 # shellcheck disable=SC2086
 awk 'FNR == 1 { if (f != "" && g && e) print substr(f, length(R) + 2); f = FILENAME; g = 0; e = 0 }
   $0 == "[ \"${BASH_SOURCE[0]}\" = \"$0\" ] || return 0" { g = 1 }
-  /^[a-z_]+_main\(\) \{/ { e = 1 }
+  /^[a-z0-9_]+_main\(\) \{/ { e = 1 }
   END { if (f != "" && g && e) print substr(f, length(R) + 2) }' R="$ROOT" $w_subj | LC_ALL=C sort -u > "$WORK/w.wrapped"
 grep -q . "$WORK/w.wrapped" || [ -z "$w_subj" ] || { echo "validate-fixture-inprocess: REFUSED W: no wrapped subject among the inproc: rows" >&2; exit 2; }
 awk -F'\t' 'FILENAME == ARGV[1] { W[$1] = 1; next }
-  FILENAME == ARGV[2] { if (($2 in W)) S[$1]++; next }
+  FILENAME == ARGV[2] { if (($2 in W)) { S[$1]++; N[$1] = N[$1] " " $2 }; next }
+  FILENAME == ARGV[4] { if ($3) G[$2] = 1; if ($4) E[$2] = 1; if ($5 != "") P[$2] = $5; next }
   FILENAME == ARGV[3] { split($0, a, " "); nm = a[2]; sub(/\/run\.sh$/, "", nm); n = split(nm, q, "/"); O[q[n]] = a[3] + 0 }
-  END { for (f in O) if (S[f] > O[f]) printf "%s\tW core/fixtures/%s/run.sh: %d wrapped subject(s) with an inproc: row, %d source-guard grep(s) -- one gate cannot cover them all\n", f, f, S[f], O[f] }' \
-  "$WORK/w.wrapped" "$WORK/w.pairs" <(grep '^WO ' "$WORK/w.out") | LC_ALL=C sort > "$WORK/w3.raw"
+  END { for (f in S) if (!(f in O)) { nj++; p = (f in P) ? P[f] : f; g = ((f in G) || (p in G)); e = ((f in E) || (p in E))
+      if (!(g && e)) printf "%s\tW core/fixtures/%s/run.sh: not an in-process loader, inproc: row(s) for%s, and no %s%s%s line in its run.sh, seed.sh or lib.sh, or in those of a parent named as $HERE/../<x>/run.sh\n", f, f, N[f], g ? "" : "source-guard grep", (g || e) ? "" : " and no ", e ? "" : "entry-line grep" }
+    printf "\tWNL %d\n", nj + 0
+    for (f in O) if ((f in S) && S[f] > O[f]) printf "%s\tW core/fixtures/%s/run.sh: %d wrapped subject(s) with an inproc: row, %d source-guard grep(s) -- one gate cannot cover them all\n", f, f, S[f], O[f] }' \
+  "$WORK/w.wrapped" "$WORK/w.pairs" <(grep '^WO ' "$WORK/w.out") "$w_dg" | LC_ALL=C sort > "$WORK/w3.raw"
 cut -f2 "$WORK/w3.raw" >> "$WORK/w.out"
+w_nl="$(awk '$1 == "WNL" { print $2 }' "$WORK/w3.raw")"
+[ -n "$w_nl" ] || { echo "validate-fixture-inprocess: REFUSED W: the operand-count awk failed" >&2; exit 2; }
 if grep -q '^W ' "$WORK/w.out"; then
   rc=1
   grep '^W ' "$WORK/w.out" | LC_ALL=C sort | sed -e "s#$ROOT/##" -e 's/^/  FAIL  /'
   echo "  Remedy: before the first load, grep -qxF the subject for its \`<p>_main() {\` line and for the column-0 source guard, and on neither half SKIP through lib/layout.sh fx_skip_exit (core/fixtures/gate-resume/run.sh gr_halves); exactly one half FAILs."
 fi
-echo "validate-fixture-inprocess: arm W scanned $w_n shipping run.sh, $w_ld in-process loader(s)"
+echo "validate-fixture-inprocess: arm W scanned $w_n shipping run.sh, $w_ld in-process loader(s), $w_nl non-loader(s) with an inproc: row for a wrapped subject"
 # ARM CP (header above): one awk (cp_arm), its output read by one loop, then the CP allowlist's down-only m4.
 cp_arm "$ROOT" "$WORK/cp.out" "$CP_ALLOW_REL" || { echo "validate-fixture-inprocess: REFUSED -- arm CP's awk failed: $(head -c 400 "$WORK/cp.out")" >&2; exit 2; }
 cp_x=""; cp_f=""; cp_e=""; cp_stat=""

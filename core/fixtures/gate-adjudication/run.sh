@@ -1950,8 +1950,9 @@ if [ "$CARRY_OK" -eq 1 ]; then
     ok "CARRY-tsv-edited: a hand-edited subjects record is refused by the seal -- check 1 reads ADJUDICATE CARRY-SUBJECTS-UNATTESTED, none carried"
   else bad "CARRY-tsv-edited: an edited subjects record did not read CARRY-SUBJECTS-UNATTESTED (rc=$CVRC): $CVO"; fi
   cp "$CW/save/subjects.tsv" "$CG/$CP1.subjects.tsv"
-  # DENY: a subjects record stamped after the first adjudicator spawn is late.
-  c_spawn "$(cts -119 %Y-%m-%dT%H:%M:%SZ)"
+  # DENY: a subjects record stamped after the first adjudicator spawn is late. The spawn is CP1's own time plus one second,
+  # inside the dispatch window; the record was written after CP1 was minted 120 s in the past, so it is always the later.
+  c_spawn "$(python3 -c 'import sys,datetime as d; print((d.datetime.strptime(sys.argv[1][-16:],"%Y%m%dT%H%M%SZ")+d.timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$CP1")"
   cv "$CMAP" --carry-plan planning "$CP2"
   if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECTS-LATE" && ! cvhas "CARRY 1 "; then
     ok "CARRY-tsv-late: a subjects record stamped after the first adjudicator spawn reads CARRY-SUBJECTS-LATE, none carried"
@@ -1976,6 +1977,79 @@ if [ "$CARRY_OK" -eq 1 ]; then
   if [ "$CVRC" -eq 0 ] && cvhas "NOTE: CARRY-NO-SEAL: content-seal.sh is not beside this script" && cvhas "CARRY none" && ! cvhas "CARRY 1 " && [ ! -e "$CG/$CP2.carry.tsv" ] && ! cvhas "$GA_SD/"; then
     ok "CARRY-sibling-no-seal: --carry-plan from a copy with no content-seal.sh beside it notes CARRY-NO-SEAL and carries nothing (CARRY none, rc 0), no record written"
   else bad "CARRY-sibling-no-seal: --carry-plan from a seal-less copy did not degrade with CARRY-NO-SEAL (rc=$CVRC): $CVO"; fi
+  # --- PLAN REFUSALS (BL-1268 item 6): each arm moves one file of the prior pass or of this one, and crst puts every file
+  # back by copy. CP2 holds no carry record here, so each plan judges rather than re-prints. ALLOW twin of them all:
+  # CARRY-allow below, the same plan over the restored files.
+  cp "$CG/$CP1.part-1of1.jsonl" "$CW/save/part.jsonl"; cp "$CG/$CP1.merge-subjects.tsv" "$CW/save/merge-subjects.tsv"
+  cp "$CLED" "$CW/save/ledger.jsonl"
+  crst() { # crst -> the prior pass, the subject and both ledgers as saved, and no part, verdict or carry record at CP2
+    cp "$CW/save/verdict.json" "$CG/$CP1.verdict.json"; cp "$CW/save/part.jsonl" "$CG/$CP1.part-1of1.jsonl"
+    cp "$CW/save/merge-subjects.tsv" "$CG/$CP1.merge-subjects.tsv"; cp "$CW/save/spawn-ledger.jsonl" "$CS/spawn-ledger.jsonl"
+    cp "$CW/save/a.md" "$CSUB"; cp "$CW/save/ledger.jsonl" "$CLED"
+    rm -f "$CG/$CP2.carry.tsv" "$CG/$CP2.part-1of1.jsonl" "$CG/$CP2.verdict.json"
+  }
+  cpd() { # cpd <label> <code> <why> -- plan CP2: checks 1 and 29 read <code>, nothing carries, no record; then crst
+    cv "$CMAP" --carry-plan planning "$CP2"
+    if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 $2" && cvhas "ADJUDICATE 29 $2" && ! grep -q '^CARRY ' <<<"$CVO" && [ ! -e "$CG/$CP2.carry.tsv" ]; then
+      ok "CARRY-plan-$1: $3 -- ADJUDICATE 1 and 29 $2, none carried, no record written"
+    else bad "CARRY-plan-$1: $3 did not read $2 with nothing carried (rc=$CVRC): $CVO"; fi
+    crst
+  }
+  cpn() { # cpn <label> <nonce> <note> <why> -- the last cv noted <note>, printed CARRY none and wrote no record at <nonce>
+    if [ "$CVRC" -eq 0 ] && cvhas "NOTE: $3" && cvhas "CARRY none" && [ ! -e "$CG/$2.carry.tsv" ]; then
+      ok "CARRY-plan-$1: $4 carries nothing (NOTE $3, CARRY none, rc 0), no record written"
+    else bad "CARRY-plan-$1: $4 did not read [NOTE: $3] with CARRY none (rc=$CVRC): $CVO"; fi
+  }
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["gate_nonce"]="planning-20200101T000000Z"; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP1.verdict.json"
+  cpd prior-mismatch CARRY-PRIOR-MISMATCH "a prior verdict naming another gate_nonce"
+  # A damaged prior verdict still leaves a plan: the two files below are not a verdict object at all.
+  printf '{bad' > "$CG/$CP1.verdict.json"
+  cpd prior-not-json CARRY-PRIOR-NO-VERDICT "a prior verdict that is not valid JSON"
+  printf '[]\n' > "$CG/$CP1.verdict.json"
+  cpd prior-not-object CARRY-PRIOR-MISMATCH "a prior verdict that is valid JSON and not an object"
+  rm -f "$CG/$CP1.part-1of1.jsonl"
+  cpd prior-unsharded CARRY-PRIOR-UNSHARDED "a prior pass whose part file is absent"
+  echo >> "$CG/$CP1.part-1of1.jsonl"
+  cpd part-unsealed CARRY-PART-UNSEALED "a prior part one byte longer than its seal"
+  C_SERIES=planning-s1-20261102T000000Z c_part "$CP1" 20 27 $CE
+  cpd series-moved CARRY-SERIES-MOVED "a prior part resealed under another series than its verdict's"
+  rm -f "$CG/$CP1.merge-subjects.tsv"
+  cpd merge-record CARRY-MERGE-RECORD-UNATTESTED "a prior pass with no merge-subjects record"
+  # The added row is check 7's, so check 1's combined hash still agrees and only the seal can refuse.
+  echo "7	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.merge-subjects.tsv"
+  cpd merge-record-edited CARRY-MERGE-RECORD-UNATTESTED "a prior merge-subjects record with a hand-added row"
+  : > "$CS/spawn-ledger.jsonl"
+  cpd no-dispatch CARRY-NO-DISPATCH-WINDOW "a prior pass with no adjudicator spawn on the ledger"
+  printf '```derived\n$ cat fxout/b.md\nwrong\n```\n' >> "$CSUB"
+  cpd derivations-fail CARRY-DERIVATIONS-FAIL "a subject whose derived block records output its command does not print"
+  # Its near-miss: the same block recording what the command does print is only an edit to the subject.
+  printf '```derived\n$ cat fxout/b.md\noutside\n```\n' >> "$CSUB"
+  cpd derivations-true CARRY-SUBJECT-MOVED "a subject that gained a derived block whose recorded output is right"
+  # A check the prior part never judged is refused alone: check 1 of the same part is the ALLOW twin in the same output.
+  c_part "$CP1" 20 27 $(printf '%s\n' "$CE" | grep -vx 29)
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 29 CARRY-NOT-IN-PRIOR" && cvhas "CARRY 1 $CP1" && [ "$(cut -f1 "$CG/$CP2.carry.tsv")" = 1 ]; then
+    ok "CARRY-plan-not-in-prior: a check with no row in the prior's sealed part reads ADJUDICATE 29 CARRY-NOT-IN-PRIOR; check 1 of the same part carries and is the record's only row"
+  else bad "CARRY-plan-not-in-prior: a check absent from the prior part did not read CARRY-NOT-IN-PRIOR beside CARRY 1 (rc=$CVRC): $CVO"; fi
+  crst
+  cv "$CMAP" --carry-plan implementation "implementation-${CP2#planning-}"
+  cpn gate "implementation-${CP2#planning-}" "CARRY-GATE: implementation is not one of" "a plan on an implementation gate"
+  cv "$CMAP" --carry-plan planning "story-${CP2#planning-}"
+  cpn nonce "story-${CP2#planning-}" "CARRY-NONCE: 'story-${CP2#planning-}' is not a planning gate_nonce" "a planning plan with a story nonce"
+  cv "$CMAP" --carry-plan planning "$CP3"   # CP3 has no arms record until the third pass below
+  cpn no-arms "$CP3" "CARRY-NO-ARMS: gate-run/$CP3.json is absent" "a plan for a pass with no arms record"
+  printf '{"gate":"planning","gate_type":"story","sprint":"1","stories":[],"nonce":"%s"}\n' "$CP2" > "$CS/gate-run/$CP2.json"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  cpn no-arms-other-gate "$CP2" "CARRY-NO-ARMS: gate-run/$CP2.json is absent or names another gate type" "a plan for a pass whose arms record names another gate type"
+  c_arms "$CP2"; crst
+  c_part "$CP2" - - $CE
+  cv "$CMAP" --carry-plan planning "$CP2"
+  cpn late "$CP2" "CARRY-LATE: pass $CP2 already has a verdict or a part and no carry record" "a plan run after a part of the pass exists"
+  crst
+  cp "$CG/$CP1.verdict.json" "$CG/$CP2.verdict.json"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  cpn late-verdict "$CP2" "CARRY-LATE: pass $CP2 already has a verdict or a part and no carry record" "a plan run after a verdict of the pass exists, with no part"
+  crst
   # A LEAD ROW IN THE WINDOW (BL-1293): a lead write to a subject file is a sanctioned lead re-render, recorded by the
   # remediation guard as an artifact-write row with agent_id "" (an intent, written before any deny). Such a row on the
   # subject, stamped inside [prior nonce, prior generated_at], does not refuse the carry; the same row with a dispatched
@@ -2042,6 +2116,13 @@ if [ "$CARRY_OK" -eq 1 ]; then
   rm -f "$CG/$CP1.merge-subjects.tsv" "$CG/$CP1.verdict.json"
   cv "$CMAP" --merge planning "$CG/$CP1.verdict.json" "$CG/$CP1.part-1of1.jsonl"
   if [ "$CVRC" -ne 0 ]; then bad "CARRY-moved-plan-hash: the origin did not re-merge over the restored subject (rc=$CVRC): $CVO"; fi
+  # DENY: the origin's verdict gone between the plan and the merge. ALLOW twin: CARRY-merge, the same merge with it back.
+  mv "$CG/$CP1.verdict.json" "$CW/save/v1.json"
+  cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
+  if [ "$CVRC" -eq 2 ] && cvhas "REFUSED: --merge: CARRY-PRIOR-NO-VERDICT: check 1 cannot be carried from $CP1" && [ ! -e "$CG/$CP2.verdict.json" ]; then
+    ok "CARRY-merge-no-verdict: a merge whose origin verdict is absent is refused (rc 2, REFUSED: --merge: CARRY-PRIOR-NO-VERDICT), no verdict written"
+  else bad "CARRY-merge-no-verdict: the merge over an absent origin verdict was not refused by name (rc=$CVRC): $CVO"; fi
+  mv "$CW/save/v1.json" "$CG/$CP1.verdict.json"
   cv "$CMAP" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP2.part-1of1.jsonl"
   CENV="$(c_venv "$CG/$CP2.verdict.json" 2>&1)"
   if [ "$CVRC" -eq 0 ] && cvhas "MERGED ($CG/$CP2.verdict.json" && [ "$CENV" = "$CP1|carried from $CP1, subjects unchanged: judged 1" ]; then
@@ -2117,6 +2198,15 @@ if [ "$CARRY_OK" -eq 1 ]; then
   cm_merge 1 "3${TAB}$CP1${TAB}$CH
 " "3"
   cer merge-not-expected 2 "carry record names check(s) outside the escalated set" "a carry record naming check 3, which is never carried, is refused at the merge"
+  # The same record at the shard slice. ALLOW twin: CARRY-shard.
+  cv "$CMAP" --expected planning --shard 1/1 --nonce "$CMN"
+  cer shard-not-expected 2 "REFUSED: CARRY-NOT-EXPECTED: $CMN.carry.tsv names check(s) outside the escalated set or never carried" "a carry record naming check 3 is refused by --expected --shard --nonce"
+  # A part never records a carry. The part is a copy of CP2's with the key on its LAST row; ALLOW twin: CARRY-merge, which
+  # read the unedited part through the same row contract.
+  CPF="$CW/save/$CP2.part-1of1.jsonl"
+  python3 -c 'import json,sys; L=[json.loads(x) for x in open(sys.argv[1])]; L[-1]["carried"]=sys.argv[3]; open(sys.argv[2],"w").write("".join(json.dumps(r)+"\n" for r in L)); print(len(L))' "$CG/$CP2.part-1of1.jsonl" "$CPF" "$CP1" > "$CW/save/part-n"
+  cv "$CMAP" --check-part "$CPF"
+  cer part-field 2 "$CPF:$(cat "$CW/save/part-n") carries a \`carried\` field. CARRY-PART-FIELD" "a part whose last row carries a \`carried\` key is refused by --check-part" "PART-OK"
   cm_merge 5 "20${TAB}$CP1${TAB}$CH
 " "20"
   cer merge-origin-row 2 "--merge: CARRY-NOT-PASS: check 20 cannot be carried from $CP1" "a carry record over an origin row that is a FAIL is refused at the merge"
@@ -2170,6 +2260,16 @@ $CK${TAB}$CP1${TAB}$CH
   cv "$CMAP" planning "$CG/$CP2.verdict.json"
   cer close-no-arms 1 "CARRY-NO-ARMS: gate-run/$CP2.json is absent" "a carried verdict whose pass has no arms record is refused at the close"
   cp "$CW/save/arms2.json" "$CS/gate-run/$CP2.json"
+  rm -f "$CG/$CP2.carry.tsv"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer close-no-record 1 "CARRY-UNATTESTED: the verdict names carried checks and $CP2.carry.tsv is absent" "a carried verdict whose carry record is absent is refused at the close"
+  cp "$CW/save/carry.tsv" "$CG/$CP2.carry.tsv"
+  # The origin's merge record edited, not absent: the added row is check 7's, so only the seal can refuse.
+  cp "$CG/$CP1.merge-subjects.tsv" "$CW/save/origin-merge.tsv"
+  echo "7	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.merge-subjects.tsv"
+  cv "$CMAP" planning "$CG/$CP2.verdict.json"
+  cer merge-record-edited 1 "CARRY-MERGE-RECORD-UNATTESTED: $CG/$CP1.merge-subjects.tsv is absent or not the file the origin's merge wrote" "a carried verdict whose origin merge-subjects record has a hand-added row is refused at the close"
+  cp "$CW/save/origin-merge.tsv" "$CG/$CP1.merge-subjects.tsv"
   printf '3\t%s\t%s\n' "$CP1" "$CH" > "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
   python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["carried"]={"3":sys.argv[2]}; json.dump(d,open(p,"w"),indent=2)' "$CG/$CP2.verdict.json" "$CP1"
   cv "$CMAP" planning "$CG/$CP2.verdict.json"
@@ -2198,6 +2298,20 @@ $CK${TAB}$CP1${TAB}$CH
   cv "$CMAP" --subjects planning "$CSN"
   cer subjects-unreadable 2 "CARRY-UNREADABLE: subject fxsubj/s1/dangling" "a subject that cannot be read (a dangling link under a read root) is refused"
   rm -f "$CW/fxsubj/s1/dangling"
+  # The program finds no bash to start the derivation validator with: a python3 first on PATH hands the real interpreter a
+  # PATH of one empty directory, so the shell half keeps its tools. ALLOW twin: the same --subjects with the normal PATH, next.
+  python3 - "$CW/nobash" <<'PY' || { echo "FIXTURE ERROR: python3 shim" >&2; exit 2; }
+import os, sys
+d = sys.argv[1]
+os.makedirs(os.path.join(d, "empty"))
+with open(os.path.join(d, "python3"), "w") as fh:
+    fh.write('#!/bin/bash\nPATH="%s/empty" exec "%s" "$@"\n' % (d, sys.executable))
+os.chmod(os.path.join(d, "python3"), 0o755)
+PY
+  PATH="$CW/nobash:$PATH" cv "$CMAP" --subjects planning "$CSN"
+  if [ "$CVRC" -eq 2 ] && cvhas "REFUSED: DERIVATION-START: validate-artifact-derivations.sh could not be started over" && [ ! -e "$CG/$CSN.subjects.tsv" ]; then
+    ok "CARRY-refuse-derivation-start: --subjects that cannot start validate-artifact-derivations.sh is refused (rc 2, DERIVATION-START), no subjects record written"
+  else bad "CARRY-refuse-derivation-start: --subjects with no bash to start did not read DERIVATION-START (rc=$CVRC): $CVO"; fi
   cv "$CMAP" --subjects planning "$CSN"
   if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CSN.subjects.tsv"; then ok "CARRY-subjects-unreadable-allow: the same pass without the dangling link writes its subjects record (rc 0)"
   else bad "CARRY-subjects-unreadable-allow: the pass without the link did not write its record (rc=$CVRC): $CVO"; fi
@@ -2239,8 +2353,8 @@ if [ "$CARRY_OK" -eq 1 ]; then
   # ALLOW/DENY twins on the roots: a map with no roots block carries nothing and --read-roots says NONE; the same map with
   # an override file beside it prints the override (the roots come from the override file or the map, never from the core).
   cv "$CMAP_NONE" --carry-plan planning "$CP2"
-  if [ "$CVRC" -eq 0 ] && cvhas "CARRY none" && [ ! -e "$CG/$CP2.carry.tsv" ]; then ok "CARRY-no-roots: a map with no read_roots carries nothing (CARRY none, rc 0) and writes no carry record"
-  else bad "CARRY-no-roots: a map with no read_roots did not read CARRY none (rc=$CVRC): $CVO"; fi
+  if [ "$CVRC" -eq 0 ] && cvhas "NOTE: CARRY-NO-ROOTS" && cvhas "CARRY none" && [ ! -e "$CG/$CP2.carry.tsv" ]; then ok "CARRY-no-roots: a map with no read_roots carries nothing (NOTE: CARRY-NO-ROOTS, CARRY none, rc 0) and writes no carry record"
+  else bad "CARRY-no-roots: a map with no read_roots did not read CARRY-NO-ROOTS with CARRY none (rc=$CVRC): $CVO"; fi
   cv "$CMAP_NONE" --read-roots planning --sprint 1
   if [ "$CVRC" -eq 0 ] && [ "${CVO%%:*}" = "NONE" ]; then ok "CARRY-no-roots-print: --read-roots planning over a map with no roots prints NONE, rc 0"
   else bad "CARRY-no-roots-print: --read-roots over a map with no roots did not print NONE (rc=$CVRC): $CVO"; fi
@@ -2258,6 +2372,9 @@ if [ "$CARRY_OK" -eq 1 ]; then
   printf '%s\n' "$CALL" > "$CG/$CP2.carry.tsv"; c_seal "$CG/$CP2.carry.tsv" gate-adjudication-carry
   cv "$CMAP_ALL" --merge planning "$CG/$CP2.verdict.json" "$CG/$CP1.part-1of1.jsonl"
   cer merge-all 2 "--merge: CARRY-ALL: the carry record covers every escalated check" "a carry record naming every escalated check is refused at the merge"
+  # The same record at the shard slice. ALLOW twin: CARRY-shard.
+  cv "$CMAP_ALL" --expected planning --shard 1/1 --nonce "$CP2"
+  cer shard-all 2 "REFUSED: CARRY-ALL: the carry record leaves nothing to adjudicate" "a carry record naming every escalated check is refused by --expected --shard --nonce"
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["gate_nonce"]=sys.argv[2]; d["carried"]={c:sys.argv[3] for c in sys.argv[5:]}; json.dump(d,open(sys.argv[4],"w"),indent=2)' "$CG/$CP1.verdict.json" "$CP2" "$CP1" "$CG/$CP2.verdict.json" $CE
   cv "$CMAP_ALL" planning "$CG/$CP2.verdict.json"
   cer close-all 1 "CARRY-ALL: every check of this pass is carried; nothing was adjudicated" "a verdict whose carry record covers every escalated check is refused at the close"

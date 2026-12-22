@@ -377,7 +377,15 @@ def arg_parse(argv, spec, multi=("story",)):
 
 
 GATE_RUN_REL = "_bmad-output/gate-run"
-WORKLIST_TMPL = "/<nonce>.worklist"
+# WORKLIST_PATH_BEGIN
+# look.sh reads WORKLIST_REL from this span by its text: one column-0 assignment of a double-quoted literal.
+WORKLIST_REL = "gate-adjudication/<nonce>.worklist"
+
+
+def worklist_path(st, nonce):
+    """The gate's judgment worklist, under the pipeline state directory <st>."""
+    return os.path.join(st, WORKLIST_REL.replace("<nonce>", nonce))
+# WORKLIST_PATH_END
 
 
 def gate_run_dir(root):
@@ -674,9 +682,8 @@ def cmd_arms(argv, root):
             gck_run("record", cid, "PENDING")
     wl = "none"
     if judg:
-        d = os.path.join(st, "gate-adjudication")
-        os.makedirs(d, exist_ok=True)
-        wl = d + WORKLIST_TMPL.replace("<nonce>", nonce)
+        wl = worklist_path(st, nonce)
+        os.makedirs(os.path.dirname(wl), exist_ok=True)
         spans = {}
         for rd in plan.get("reads", []):
             for c in rd.get("checks", []):
@@ -787,7 +794,7 @@ def cmd_close(argv, root):
             refused.append((c, "the lead has not recorded %s PASS or SKIP at this nonce" % c))
 
     # Check 26: the worklist equals the derived set, then the verdict is adopted fail-closed
-    wl = os.path.join(st, "gate-adjudication") + WORKLIST_TMPL.replace("<nonce>", nonce)
+    wl = worklist_path(st, nonce)
     verdict = o["verdict"] or os.path.join(st, "gate-adjudication", nonce + ".verdict.json")
     judg = meta["judgment"]
     if judg:

@@ -198,8 +198,8 @@ case "$_gtd$_gtg" in
 esac
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 # --- IN PROCESS (BL-878 item 7, validators and readers): validate-gate-adjudication.sh, validate-gate-manifest.sh,
-# validate-gate3-tables.sh, sprint-integration-check.sh, sprint-status.sh, validate-handoff-evidence.sh and merge-review-shards.sh
-# are asked through inproc_run of their entry function (a pass of no bash). The pre-wrap SKIP below holds a consumer that receives this
+# validate-gate3-tables.sh, sprint-integration-check.sh, sprint-status.sh, validate-handoff-evidence.sh, merge-review-shards.sh
+# and gate-run.sh are asked through inproc_run of their entry function (a pass of no bash). The pre-wrap SKIP below holds a consumer that receives this
 # fixture one pull before those subjects: each carries its `<p>_main() {` line and its column-0 source guard, or neither.
 # One command-line cell per distinct CLI outcome stays (cells.decl `cli`): ip_pass runs the subject both ways, and the
 # `CLI` block before report_end compares stdout, stderr and exit status of the two separately. ip_pass is also called
@@ -226,6 +226,7 @@ ip_halves sprint-integration-check.sh sic_main
 ip_halves sprint-status.sh ss_main
 ip_halves validate-handoff-evidence.sh he_main
 ip_halves merge-review-shards.sh mrs_main
+ip_halves gate-run.sh gr_main
 [ -z "$_ip_pre" ] || { echo "SKIP: gate-transition: predates the in-process wrap of:$_ip_pre"; fx_skip_exit "$HERE"; }
 # JOIN asks the dispatch guard in process (gdg_pass: dg_main). A guard that predates its wrap carries neither its `dg_main() {`
 # line nor the column-0 source guard and SKIPs; exactly one half is FIXTURE BROKEN.

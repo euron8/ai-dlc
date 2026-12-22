@@ -19,6 +19,76 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1360.0] - 2026-12-22
+
+### Two tests check their programs before loading them (BL-878, PARTIAL)
+
+- For anyone running the fixture suite on a project: the `gate-transition` test loads `gate-run.sh` into its own process, and now first checks that the installed copy can be loaded that way, as it already did for the other programs it loads. A copy that cannot is a named SKIP on a project.
+  This is a consistency fix. `gate-run.sh` could be loaded that way from its first release, so no project was affected.
+- The `story-evidence-receipts` test now makes the same check for `validate-handoff-evidence.sh`, `record-only-diff.sh` and `sprint-status.sh`. A project whose copies are older than 0.971.0 sees a named SKIP where the test used to fail. A copy that is only half converted, or cannot be read, is reported as FIXTURE BROKEN.
+
+### The push is stricter about fixtures that must check for an older program (BL-878, PARTIAL)
+
+- For anyone changing a fixture in this repo: a shipping fixture must check that a program can be loaded before loading it, because a project can receive the fixture one pull before the program. The push looked for that check, but any quoted function name on a nearby line satisfied half of it, so that half could be deleted and the push stayed green. It now needs the name of the program's entry function, or a variable holding it.
+- The push now also judges fixtures that load a program through a side file, or by running another fixture's test. It looks for both halves of the check in the fixture's own files or in those of the parent test its `run.sh` names.
+- Some losses still pass. The push checks that the text is there, not that the check runs or that it names the right program, and in a fixture that loads several programs it only counts the checks. For example, `agent-definition-render`, `apply-restamp-theirs` and `readset-skip` can each lose the check for the push hook's entry function and stay green. BL-878 lists what it still misses.
+- The wider check found one fixture without the check, `story-evidence-receipts`, and this release adds it, as described above. With that, every shipping fixture passes. The check itself runs only in this repo; the two test changes above reach projects.
+
+
+### `look.sh gate <step>` shows the gate's worklist instead of calling it absent (BL-1361)
+
+- For a lead looking up a step's gate: `look.sh gate <step>` now prints the first rows of the worklist that `gate-run.sh arms` wrote for the adjudicator. Before, it looked in `gate-run/`, while the file is in `gate-adjudication/`, so it said `ABSENT worklist` even when the worklist was there.
+- `look.sh` now takes the location from `gate_run.py`, the program that writes the file. If it cannot read the location there, it says so in a row of its own, so that is not mistaken for a gate with no worklist.
+- The shipped `look-sh` test had the same wrong directory and passed. It now takes the location `gate_run.py` declares, and fails if `look.sh` looks anywhere else.
+
+
+### A damaged verdict from the last gate pass no longer stops the next one
+
+- For anyone who re-runs a planning, story or sprint-review gate: before the second pass, `validate-gate-adjudication.sh --carry-plan` reads the last pass's verdict to see which checks need no new judgement. When that verdict file was not valid JSON, or was JSON but not an object, the command ended in a Python traceback with exit 1.
+- It now says why nothing can be carried from that pass (`CARRY-PRIOR-NO-VERDICT` or `CARRY-PRIOR-MISMATCH`), lists every check as one to adjudicate, and exits 0. You lose the saving, not the gate.
+- Other damage can still end in a traceback, as before. The cases known today are a sealed verdict whose `verdicts` is null, very deeply nested JSON, and a byte that is not UTF-8 in a sealed part file, in `spawn-ledger.jsonl` or in `.artifact-writes.jsonl`.
+
+### Every reason for not carrying a check forward is now tested (BL-1268)
+
+- The gate-adjudication program can refuse to carry a check's PASS into the next pass for about forty named reasons. Seventeen of the places that refuse had no test, so one could have stopped working with every test green. Each now has a test that fails when the refusal is taken out. The one exception, `CARRY-EXISTS`, needs two runs racing each other.
+- The refusal printed when the program cannot start the derivation checker (`DERIVATION-START`) is tested too.
+- One existing test compared two clock times and could fail on a slow machine. It no longer can.
+- The shipped `gate-adjudication` test carries these, so it runs in your suite after you pull.
+
+### What you need to do
+
+- Nothing.
+
+
+### The pregate runs every fixture the push would run because of a file it declares (BL-1268)
+
+- For a builder or lead running `scripts/pregate-self-check.sh`: a green pregate could be followed by a push that ran fixtures the pregate had never selected. After 0.1355.0's green pregate, the push ran 12 such units, because only shell scripts and `cells.decl` files counted as changes inside a directory a fixture declares. Any changed file in such a directory now selects the fixture.
+- Changed files outside the script folders and `core/fixtures` now count too. A change to one role file used to print `SKIPPED` while the push ran 31 units.
+- Another fixture's `inputs.decl` or `invocations.decl` counts only when it is added or deleted, as in the push.
+- Cost: the added units are ones the push runs anyway, and it reuses their stored passes, except for a fixture that cannot be declared, which runs in both. A change to documents alone now waits for one prediction where it printed `SKIPPED`.
+- No change for a consumer: the script is not installed. BL-1268 stays open; its entry names what is left.
+
+
+### The backlog receipt check refuses a flag with no value instead of running forever (BL-1362)
+
+- For anyone who runs `scripts/validate-backlog-receipts.sh` by hand or from a script in this repo. When the last argument was a flag that needs a value, such as `--base`, and the value was missing, the script looped forever: it printed nothing and held one core until someone stopped it. Eleven flags did this.
+- It now prints its usage line and exits 2 for every such flag. A flag given a value, an empty one included, is read as before.
+- The usage line now also names `--max-unstable`, which the script already accepted.
+- The script is not installed on consumers, so nothing changes there. Other scripts with the same fault, shipped ones included, are not changed by this release; BL-1362 stays open for them.
+
+
+### A teammate whose requests are being retried is no longer reported as stalled (BL-1358)
+
+- For a lead waiting on a teammate: a beat printed `TEAMMATE STALLED` as soon as a transcript ended in three unanswered requests, and told you to alert the operator about an account limit. Teammates that then answered were reported that way too. A teammate is now STALLED only when its last five gaps between unanswered requests were each 120 seconds or longer. Checked against 68 recorded runs of three or more requests: all 20 that a real reply closed were called STALLED at some point before, and none is now. The one real wedge is still reported, from its sixth request.
+- An attachment or other harness line between two requests no longer resets the count.
+- A teammate that `DISPATCH FAILED` already names gets no second, contradicting STALLED block, and one whose harness gave up is not called STALLED.
+
+### When the wait runs out, a stalled or waiting teammate no longer gets the wrong instruction (BL-1358)
+
+- For a lead joining one dispatched teammate: if it is stalled when the beats run out, the script prints `STALLED DISPATCH` and tells you to tell the operator, where it used to say to re-dispatch once. The exit code is still 1.
+- If its last turn is old but its request was re-sent recently and is still open, the script says it is waiting on the model and gives both ages. It used to say the teammate had stopped.
+- Rule 29 now says to tell the operator, and not to re-dispatch, when the wait runs out on a STALLED teammate. The dispatch protocol, the gate procedures and the text a lead reads after a compaction now say the same.
+
 ## [0.1359.0] - 2026-12-22
 
 ### A push now runs the tests that read a submodule when anything inside the submodule changes (BL-1351)

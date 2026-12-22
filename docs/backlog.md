@@ -2339,6 +2339,29 @@ Outcome against that baseline (batch 274, from the skip-set record `.git/ai-dlc-
 - Not claimed: that no other fixture starts a wrapped script without a row. validator-path-resolution still does, by operator ruling: it keeps its real starts because the install location is what it tests. v0.1357.0 (cluster PATHRES) only removed repeated runs, 429 starts to 373; its own PARTIAL paragraph in this entry gives the reason.
 - The `invocations.decl` rows are set from one counted run. BL-868: no load-dependent test is added.
 
+**PARTIAL (v0.1360.0).** Batch 286, cluster WRAPRETRO. The entry stays PARTIAL, `verify:` unchanged, no LANDED line. Arm W of `scripts/validate-fixture-inprocess.sh` no longer takes an unrelated quoted function name as the entry half of a wrap check, and its W3 rule now judges fixtures that are not loaders. gate-transition checks `gate-run.sh`'s wrap before loading it, and story-evidence-receipts checks the wrap of its three subjects.
+- Built: the arm's three entry-line patterns (the seed credit, the check before a top-level load, and the check for loads that sit only inside functions) now require a name ending in `_main` or `_cli`, or a shell variable. Before, any quoted `name() {` line satisfied them, so a deleted entry check stayed green where such a line remained. Read on this tree with the arm's awk alone, on copies with every `_main` or variable entry line removed: 8 fixtures passed the old patterns and fail the new ones (apply-restamp-worklist, check-24-adversarial-convergence, dispatch-model-guard, layer-crosswalk-home, readset-skip, remediator-shard-join, self-update-reinvoke-liveness, wait-beat-liveness).
+- Arm W has no fixture coverage of its findings: no world in `core/fixtures/fixture-inprocess/run.sh` holds a loader or a wrapped subject. The evidence is the hand proof of each site, a seed and near-misses run through the whole validator.
+- The arm W3 binding note (batch 276 close, above) stays open, with three known limits. A check that names the wrong subject's `x_main` passes. W3 only counts, so a surplus check can hide a missing one. The function-only site does not require a grep on the line, so any quoted `x_main() {` or `x_cli() {` satisfies it.
+  - Measured on this tree (base 0.1359.0), whole validator, one scratch copy. Removing only the `pph_main() {` grep still passes in agent-definition-render, apply-restamp-theirs and readset-skip. In consumer-suite-pool it now FAILs, where the validator of 0.1359.0 passes.
+  - In gate-transition, deleting the `gr_main` line alone or the `vg3_main` line alone still passes, because one check is surplus. Deleting both FAILs on the count (10 wrapped subjects, 9 source-guard greps).
+- Record of misses. Among the pairs arm W judges, a scan of the 91 commits that add an `inproc:` row, of the 219 commits from b27839405 to 475f01c32, found no real miss; the motivating case was seeded. Among the pairs it does not judge there was one: content-seal, remediator-shard-join, review-shard-merge and adversarial-shard-merge, with their shards, sourced wrapped subjects with no guard check while arm W passed, from b27839405 (0.1179.0) until 08d9c6b3d (0.1189.0) gated them by hand. (At that commit's parent its own validator exits 0 with no arm W finding; for the earlier commits it is inferred from their being on main.) They load through a variable in a side file, so arm W does not count them as loaders. Both scans skipped entry names with a digit, which changes no figure: the two such pairs (gate-transition with `validate-gate3-tables.sh`, h2-attest-scripts-dir with `validate-h2-attestation.sh`) are loaders that arm W judges, and both were gated in every one of those commits that has their row.
+- A rule that the entry name must be the subject's own was measured and not built, for lack of a catch.
+- Not judged by arm W before this release: 54 (fixture, subject) pairs in 20 shipping fixtures, measured on 0.1354.0's tree. 38 are gated by the parent `run.sh` the shard execs, 12 by their own `run.sh`, and 3 were caught only at run time (story-evidence-receipts with `record-only-diff.sh`, `sprint-status.sh` and `validate-handoff-evidence.sh`). The last, remediator-shard-join and its `-b` with `gen-round-briefs.sh`, has no wrap gate, and no version in history reaches it.
+- Built: W3 now judges a shipping fixture whose `run.sh` loads nothing itself but which has an `inproc:` row for a wrapped subject. Both greps, the source guard and the entry line, must be present in its own `run.sh`, `seed.sh` or `lib.sh`, or in those of its parent: the last `$HERE/../<x>/run.sh` that a non-comment line of its `run.sh` names. For this rule and the seed credit the entry grep must be quiet (`q` in a short option cluster). 21 fixtures are judged this way on this tree (base 0.1359.0), and the summary line prints the count. The pattern that finds wrapped subjects now also takes a digit in the entry name, so `vg3_main` (`validate-gate3-tables.sh`) and `vh2_main` (`validate-h2-attestation.sh`) count as wrapped.
+- Run on the history: at the parent of 08d9c6b3d the wider W3 flags the four fixtures and each of their shipping shards, and at 08d9c6b3d it flags none of them. Their `.dist-only` shards are outside arm W. It still flags smoke-surface-ignored and story-evidence-receipts there.
+- What the wider W3 still misses:
+  - It is per fixture, not per subject: remediator-shard-join and its `-b` with `gen-round-briefs.sh` stay ungated and unflagged.
+  - It proves that the text is present, not that a gate runs. A helper left in place with its calls deleted passes, and so does a heredoc or an unrelated grep.
+  - A gate that is not a grep is not seen.
+  - A subject whose entry function does not end in `_main` is not judged by W3, although the arm accepts a `_cli` name in a gate's entry grep: `validate-artifact-derivations.sh` (`vad_cli`, gated by hand), `pull-key.sh` and `scripts/validate-enforcement-map.sh` (`vem_entry`; it carries the source guard, and all 10 fixtures with an `inproc:` row for it are `.dist-only`).
+  - `content-seal.sh` writes its guard as `if [ "${BASH_SOURCE[0]}" = "$0" ]; then`, so W3 does not count it as wrapped. 8 shipping fixtures have an `inproc:` row for it: adversarial-shard-merge with its `-c` and `-d`, content-seal, remediator-shard-join with its `-b`, and review-shard-merge with its `-c`.
+  - apply-restamp-worklist: when its real entry grep (`run.sh:132`) goes, its shards `-b` and `-c` are flagged but the parent stays silent, because its loads sit inside functions and that site does not require a grep.
+- A correct gate would be flagged wrongly in these shapes, none of which exists today: a parent spelled without `$HERE`; a shard of a shard; a second `$HERE/../<x>/run.sh` mention after the real parent; a gate in any other side file; `grep --quiet`.
+- story-evidence-receipts is gated in this release for those 3 subjects, so a consumer whose copies predate their wrap (902d6f7e0, 0.971.0) sees a named SKIP where it would have seen an INPROC red.
+- Installed versions, read 2026-12-22 from `.claude/.ai-dlc-version` in every checkout under `/Users/n8/git`: graph is past 0.971.0. `ai-group-review`, which the CHANGELOG's 0.4.1 section names as a consumer, is stamped 0.373.0 (last pull 2026-08-17), and one more installed tree, named in no file here, is stamped 0.4.2. Neither of those two has story-evidence-receipts installed. No consumer outside that directory was checked.
+- BL-868: no load-dependent test is added.
+
 verify: manual
 
 ## BL-974 — a record-format error in a shard or repair part is found by the lead's join, so one malformed line costs a resume round trip
@@ -3357,7 +3380,7 @@ verify: manual
 
 **DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `scripts/validate-enforcement-map.sh`, `scripts/validate-fixture-invocations.sh`, `.claude/rules/fixture-ship-decl.md`, `core/scripts/strategy-rows.sh`, `core/scripts/validate-spec-shape.sh`.
 
-Goal: every arm named below fires on its own seeded subject, or is deleted. One done condition: each item's arm is shown once by hand to report a seeded offender and stay quiet on a seeded near-miss, or the arm is removed with its reader; items 10 and 11 (added at the batch 274 close, not arms) are each built or recorded with the reading that decides them; item 12 (added by operator ruling, batch 284) is built; item 15 (batch 286) meets its own done condition; item 16 (batch 286) meets its own done condition.
+Goal: every arm named below fires on its own seeded subject, or is deleted. One done condition: each item's arm is shown once by hand to report a seeded offender and stay quiet on a seeded near-miss, or the arm is removed with its reader; items 10 and 11 (added at the batch 274 close, not arms) are each built or recorded with the reading that decides them; item 12 (added by operator ruling, batch 284) is built; item 15 (batch 286) meets its own done condition; item 16 (batch 286) meets its own done condition; item 17 (batch 286) meets its own done condition.
 
 Work list:
 
@@ -3415,6 +3438,7 @@ Work list:
     - **How the search was closed.** The scan was rerun on this release and its base: 1,322 starts against 1,330, 67 candidates against 81, 754 unresolved against 756. It cannot list a program with no row, a start made inside a program that runs from a copy, or a start inside a wrapper written at run time, and an unresolved start can hold a copy: context-mode-protect, context-sensor, ledger-rotate and reconcile-emit-report were in that bucket. So a start log of each of the 239 fixtures with an `invocations.decl` was read too, each started path matched by program name against the rows, and each started file whose name no repo program has was opened. Limits: the logs come from pushes and counted runs of several nearby trees, not of one tree, and a start that no logged run made is not in them.
     - The sites by file and line, the scan and its limits: `/Users/n8/.cache/ai-dlc/handoffs/batch-286/BL-1268-residue/` (`README.md` first); the log reading is in `copystarts-logscan/` there.
 16. The pregate's section f misses a fixture that declares a directory in `inputs.decl` (another fixture's, or a wider one such as `core/`) when a file the push keys through that directory changed there and is not a `cells.decl`, because only `cells.decl` paths under `core/fixtures` feed its DIR route (`scripts/pregate-self-check.sh:635`; the header says so at `:627-628`). Found by COPYSTARTS (v0.1354.0): it changed `run.sh`, `lib.sh` and `invocations.decl` in `core/fixtures/adversarial-shard-merge/`, which content-seal declares, and the pregate selected 0 of 2 units while `predict-push-set.sh` listed content-seal and content-seal@consumer to run; `run.sh` and `lib.sh` moved content-seal's key, `invocations.decl` did not. The push does not key the content of another fixture's `inputs.decl` or `invocations.decl` through a declared directory, only their presence (`.githooks/pre-push:2150-2153`). Cluster PREGATEDIR reports the same miss for a step `.md` changed in a declared `core/skills` directory; that reading is its own. Done when a changed file that the push keys through a declared directory selects the declaring fixture, and a changed file in a near-miss directory does not.
+17. The pregate runs `scripts/validate-fixture-hygiene.sh` when the diff touches a `.sh` under `core/fixtures/`. Today it never runs it, and the push does (the hook step "fixture hygiene"), so a pregate can be green on a tree the push refuses. Catch on record: v0.1359.0's bundle. Two owner pregates and the bundle pregate were green on b0b150f5c while the validator's arm H3 failed on the stubs written at `core/fixtures/listagents-poll-deny/run.sh:138-139` and `core/fixtures/snapshot-conservation/run.sh:207`; ai-dlc-b2 found it by running the validator by hand. Cost: 18 s in one solo run, 119 s under the load of v0.1358.0's push. This amends BL-1325's done condition (a pregate prints no section that re-runs the push hook's prefix) for this one step; the rest of the prefix is not restored. The in-process cells check is not included until it has a recorded catch of its own. Done when a pregate of a diff that breaks a hygiene arm in a fixture `.sh` fails and names the arm, and a diff with no `.sh` under `core/fixtures/` does not run the validator.
 
 **PARTIAL (v0.1308.0).** Batch 274, cluster V1. Items 1, 2 and 7 are built; item 3 is narrowed. Item 1: I79 now derives its band once from byte offsets, a heading that straddles the cut counts in the band, and the self-disagreement refusal is removed. Item 7: `i109_batch_ok` reads `+=`, `printf -v`, `printf -vNAME` and quoted `printf -v "NAME"` fills, pins the writer line's tail to one newline variable that the file initialises (so a second row or a command tail cannot ride on it) and requires whitespace before a trailing comment; the entry's claim that `CB_ROWS` lives in `validate-enforcement-map.sh` is wrong, it is `core/scripts/validate-escalation-resolution.sh:620 "CB_ROWS"`. Item 2: C1 now judges an unrowed `!` bash subject's untagged starts. Item 3: `fixture-ship-decl.md` now names `reconcile-pull-driver` and `reconcile-pull-driver-b` as known offenders owed conversion to in-process cells: both run `pull.sh` from a `$WORK` copy that the C arms' and arm R's path match (equals or ends in the row path) does not see, so they carry no `cells.decl` and no allowlist row. Owed: items 4, 5, 6 and 8 (cluster W); an arm that sees a subject started from a copy, which is not built because it is a new mechanism that would turn both reconcile-pull-driver fixtures red until they are converted.
 
@@ -3531,6 +3555,76 @@ Provenance: batch 273, close filing (rulings.log :317, :329, :350, :357, :374, :
   - Item 16.
   - Item 6. The v0.1326.0 paragraph says every carry refusal the subject can reach deterministically has an arm; that is wrong. Two refusals in `core/scripts/gate_adjudication.py` have none: CARRY-PART-FIELD (`:919`), and CARRY-NOT-EXPECTED on the `--shard --nonce` path (`:1963`; the same code has an arm at the merge and at the close, `core/fixtures/gate-adjudication/run.sh:2119` and `:2176`). Twelve more codes are named by no fixture, so whether an arm reaches them is unchecked: CARRY-PRIOR-NO-VERDICT, CARRY-PRIOR-MISMATCH, CARRY-PRIOR-UNSHARDED, CARRY-PART-UNSEALED, CARRY-NOT-IN-PRIOR, CARRY-GATE, CARRY-NO-ROOTS, CARRY-NONCE, CARRY-LATE, CARRY-NO-DISPATCH-WINDOW, CARRY-DERIVATIONS-FAIL and CARRY-UNKNOWN. That was a search by code name; an arm that asserts only the message would not show in it. The same search also returns CARRY-EXISTS, which has no arm by ruling. Done when each of the fourteen has an arm, or is recorded with the reason it cannot.
   - Item 15's bullet "Not converted by this item: a program started from its normal path with no row": 27 fixtures, a floor; releases in flight under BL-878 may cover some of them.
+
+**PARTIAL (v0.1360.0).** Batch 286, cluster CARRYARMS. Item 6. The entry stays PARTIAL, `verify:` unchanged, no LANDED line. Every carry refusal that an input can reach now has an arm, and item 6 is done.
+- **This paragraph's table replaces the v0.1359.0 paragraph's item 6 list of fourteen codes and its "Done when each of the fourteen" sentence.** That list was a search by code name, and it was wrong in three ways.
+  - It missed five sites whose code has an arm elsewhere: CARRY-SERIES-MOVED, CARRY-NO-ARMS and CARRY-MERGE-RECORD-UNATTESTED on the plan path, CARRY-UNATTESTED with the record absent at the close, and CARRY-ALL on `--shard --nonce`.
+  - It counted CARRY-NO-ROOTS as unarmed. The arm CARRY-no-roots already read its outcome; it now asserts the code too.
+  - It counted CARRY-UNKNOWN as reachable.
+- **How it was measured.** The sites are the CARRY-* codes in the string constants of `core/scripts/gate_adjudication.py`: 53 sites and 40 codes on `dd4a536c8`. A line log of one plain run of the fixture showed which of them ran.
+  - 34 were armed.
+  - 17 were not. A seed was driven to each one, and each is in the table.
+  - CARRY-EXISTS stays unarmed by the v0.1326.0 ruling: only a race reaches it.
+  - CARRY-UNKNOWN was a default no input reaches. It is deleted, which leaves 52 sites and 39 codes.
+- **The arms**, all in `core/fixtures/gate-adjudication/run.sh`. The first 17 rows are the 17 sites. DERIVATION-START is not a CARRY-* code; it had no arm either. The last seven came with the defect below and the reviews of this release.
+
+| Arm | Code | What is seeded, and what it reads |
+|---|---|---|
+| CARRY-plan-prior-mismatch | CARRY-PRIOR-MISMATCH | the prior verdict names another nonce; nothing carries |
+| CARRY-plan-prior-unsharded | CARRY-PRIOR-UNSHARDED | the prior part file is absent; nothing carries |
+| CARRY-plan-part-unsealed | CARRY-PART-UNSEALED | the prior part is one byte longer than its seal; nothing carries |
+| CARRY-plan-series-moved | CARRY-SERIES-MOVED | the prior part is resealed under another series; nothing carries |
+| CARRY-plan-merge-record | CARRY-MERGE-RECORD-UNATTESTED | the prior merge-subjects record is absent; nothing carries |
+| CARRY-plan-no-dispatch | CARRY-NO-DISPATCH-WINDOW | the spawn ledger is empty; nothing carries |
+| CARRY-plan-derivations-fail | CARRY-DERIVATIONS-FAIL | the subject gains a `derived` block with wrong output; nothing carries |
+| CARRY-plan-not-in-prior | CARRY-NOT-IN-PRIOR | the prior part has no row for check 29; check 29 is refused and check 1 carries |
+| CARRY-plan-gate | CARRY-GATE | a plan on an implementation gate; `CARRY none` |
+| CARRY-plan-nonce | CARRY-NONCE | a planning plan with a story nonce; `CARRY none` |
+| CARRY-plan-no-arms | CARRY-NO-ARMS | a plan for a pass with no arms record; `CARRY none` |
+| CARRY-plan-late | CARRY-LATE | the pass already has a part and no carry record; `CARRY none` |
+| CARRY-merge-no-verdict | CARRY-PRIOR-NO-VERDICT | the origin verdict is gone at `--merge`; rc 2, no verdict written |
+| CARRY-refuse-part-field | CARRY-PART-FIELD | the last row of a part has a `carried` key, `--check-part`; rc 2 |
+| CARRY-refuse-close-no-record | CARRY-UNATTESTED | the carry record of a carried verdict is absent at the close; rc 1 |
+| CARRY-refuse-shard-not-expected | CARRY-NOT-EXPECTED | a sealed record names check 3, `--shard --nonce`; rc 2 |
+| CARRY-refuse-shard-all | CARRY-ALL | a sealed record names every escalated check, `--shard --nonce`; rc 2 |
+| CARRY-refuse-derivation-start | DERIVATION-START | the program finds no `bash`, `--subjects`; rc 2, no record written |
+| CARRY-plan-prior-not-json | CARRY-PRIOR-NO-VERDICT | the prior verdict is not valid JSON; nothing carries |
+| CARRY-plan-prior-not-object | CARRY-PRIOR-MISMATCH | the prior verdict is `[]`; nothing carries |
+| CARRY-plan-derivations-true | CARRY-SUBJECT-MOVED | near-miss of CARRY-plan-derivations-fail: the same block with the right output |
+| CARRY-plan-late-verdict | CARRY-LATE | the pass already has a verdict, no part and no carry record; `CARRY none` |
+| CARRY-plan-merge-record-edited | CARRY-MERGE-RECORD-UNATTESTED | the prior merge-subjects record has a hand-added row, so only its seal refuses; nothing carries |
+| CARRY-plan-no-arms-other-gate | CARRY-NO-ARMS | the pass's arms record names another gate type; `CARRY none` |
+| CARRY-refuse-merge-record-edited | CARRY-MERGE-RECORD-UNATTESTED | the origin's merge-subjects record has a hand-added row at the close, so only its seal refuses; rc 1 |
+
+- **Shown once by hand:** with a refusal in the table neutralized in a copy of the program, only arms for that refusal fail. CARRY-PRIOR-NO-VERDICT, CARRY-PRIOR-MISMATCH, CARRY-LATE, CARRY-NO-ARMS and CARRY-MERGE-RECORD-UNATTESTED have more than one arm each; the others have one. CARRY-SUBJECTS-LATE, an older arm whose stamp changed here, is different: neutralizing it also fails four later arms, because that program writes a carry record they then read. The two arms on a damaged prior verdict fail on the program without the fix below.
+- **Defect fixed.** `--carry-plan` ended in a traceback, rc 1, when the prior verdict was not valid JSON or was not an object. It now reads CARRY-PRIOR-NO-VERDICT or CARRY-PRIOR-MISMATCH, carries nothing and exits 0. Other damage still ends in a traceback as before. The known states are an attested verdict whose `verdicts` is null, very deeply nested JSON, a sealed part with invalid UTF-8, and a byte that is not UTF-8 in `spawn-ledger.jsonl` or in `.artifact-writes.jsonl`; there may be others. The two ledgers are left so on purpose: reading a damaged write ledger as empty would hide a write that must block a carry.
+- **CARRY-tsv-late no longer depends on load (BL-868).** Its spawn stamp was the time of the arm minus 119 s, so a slow run could put it after the subjects record. It is now the prior nonce's own time plus one second.
+- **Conditions no arm tests alone.** Each refusal below has an arm, but that arm does not show this part of its condition working. Found by removing them from a copy of the program: every carry arm still passed.
+  - CARRY-PRIOR-MISMATCH: `ov.get("gate_type") != gt`.
+  - CARRY-SERIES-MOVED: `row.get("gate_nonce") != origin` and `len(series) != 1`.
+  - CARRY-PRIOR-ROW-MISMATCH: `vrow is None`, `vrow.get("verdict") != row.get("verdict")`, `vrow.get("evidence") != row.get("evidence")`, `"carried" in row` and `"carried_from" in row`.
+  - CARRY-NONCE: `not re.match(PATTERNS["gate_nonce"], nonce)`.
+  - CARRY-NOT-EXPECTED, at the merge, the close and `--shard --nonce`: the half that refuses a check outside the escalated set (`not set(carry) <= set(E)`, and `_carry` in the third).
+  - CARRY-ROW: `_e.get("verdict") == "PASS"`.
+  - CARRY-SUBJECT-MOVED at the plan: the subjects-record half, `pt.get(c, {}).get("*") == comb`.
+  - CARRY-WRITTEN-IN-WINDOW: the path, `r.get("path") in {p for p, _ in rows}`, and the time window, `win_lo <= str(r.get("ts")) <= win_hi`.
+  - The dispatch window that CARRY-NO-DISPATCH-WINDOW and CARRY-SUBJECTS-LATE read: both bounds of `t0 <= t <= t0 + 900`, and the role, `(r.get("role") or "") == "gate-adjudicator"`.
+  - CARRY-PART-FIELD: `"carried_from" in row`.
+- **The rest of item 6 was built earlier.** The `comb != s` guard got its own subject in v0.1311.0. The note on A2's excluded paths belongs to the pull driver and is bound by the pk-bind arm of `core/fixtures/reconcile-pull-driver/run.sh`: `layer-drift.sh` must read the register at the path `pull-key.sh` excludes ("pk-bind: layer-drift.sh reads the register at the path pull-key.sh excludes"), and no other seedable program may name the register or the decisions file ("pk-bind: no seedable reconcile program names an excluded file"). Its limit is unchanged: it sees literal basenames in `reconcile/*.sh` only.
+- **Owed, so the entry stays open:** item 17. Item 15's remainder, the 27 fixtures that start a program with no row, is an accepted limit by the operator's batch-286 ruling and is not built.
+
+**PARTIAL (v0.1360.0).** Batch 286, cluster PREGATEDIR. Item 16 is built, in `scripts/pregate-self-check.sh` section f. The entry stays PARTIAL, `verify:` unchanged, no LANDED line. Item 16 is no longer open; what stays open is named below.
+- What changes: section f reads one listing of the whole diff. DIR takes every changed path except a modified `core/fixtures/<fx>/inputs.decl` or `invocations.decl`; an added or deleted one feeds it, because it moves the directory's listing row. DECLFILE and OWN take every changed path; NAME still takes only `*.sh` of the five script roots. The candidates are still the push's own RUN set, so no unit is selected that the push would not run.
+- The catch: v0.1355.0's pregate was green, and its push then ran 12 units the pregate had not selected: bmad-invocation-resolve, changelog-sprint-slot, handoff-record-carries-return, layer-crosswalk-home, requirements-step and taught-schema, each also `@consumer`. Each declares a directory under `core/skills` in which a step file had changed.
+- Measured on saved predictions, the push's set against the old and the new selection: 0.1354.0 165, 159, 165; 0.1355.0 to 0.1357.0 together 54, 42, 54; SHARDDIR 74, 74, 74; 0.1354.0's adversarial-shard-merge files alone 20, 9, 20; 0.1355.0 50, 38, 50.
+- A second catch, scored on the logs of a real pregate and push: v0.1358.0's pregate selected 45 of 53 units, and its push then ran the other 8 (bmad-invocation-resolve, changelog-sprint-slot, handoff-record-carries-return and layer-crosswalk-home, each also `@consumer`; all passed), because `core/skills/ai-dlc/steps/implementation.md` had changed. On those 53 the old selection gives the same 45 and the new one all 53.
+- A declared directory outside the old roots was missed too. One changed line in `core/team-roles/dev.md` alone: the push runs 31 units, section f printed SKIPPED; it now selects 31. In history: feeding DIR only the five roots and `core/fixtures` would still have missed at most 49 of 781 pairs of a directory-declaring fixture and a commit, over the last 200 commits; counted with the current declarations and without the NAME route, so an upper estimate.
+- An added or deleted decl file was missed too. `content-seal/invocations.decl` deleted alone: the push runs 13 units, section f selected 4; it now selects 13. No harm on record: 27 of the last 400 commits add or delete a decl, and each also changed another path that selects the same fixtures.
+- Cost: every added unit is one the push runs. A counted pass is reused by the push; an undeclarable unit runs plain and the push runs it again. A diff touching only paths the section used to ignore now runs one prediction, 41 to 45 seconds each in one recorded run of three, and most of a script of 5 min 52 s with the box at load 31 to 46, where it printed SKIPPED. A release that edits only `VERSION`, `CHANGELOG.md` and `docs/backlog*.md` adds no unit of its own: they are outside the push's manifest. The 77 `+` lines of three fixtures (`CLAUDE.md`, `docs/roll-call.md`, and scripts kept with past analyses and reviews) are keyed despite that, and section f selects on each through DECLFILE. Fixtures declaring `VERSION`, with their recorded loaded seconds: backlog-rotate-fence-guard 14, plan-rotate 15, shell-portability 15, vocabulary-index 30, validator-fork-budget 136, all counted; none declares `CHANGELOG.md` or `docs/backlog*.md`.
+- Not covered by section f: an edit inside `core/scripts/hermetic-run.sh`'s sandbox span or exit tail, which moves every declared fixture's key; and self-update-join-gate's git-range key.
+- **Accepted limit, by operator ruling (batch 286, 2026-12-22):** item 15's 27 fixtures, a floor, that start a program from its normal path with no row for that program are not work to build. Such a fixture's total still fails the push when a run is dropped. The failure does not name the program, and a dropped run balanced by an extra one passes. This rests on item 15's own reading of the code, not on a counted run.
+- **Owed, so the entry stays open:** item 17, filed here and not built. Item 6 is built by CARRYARMS in this same release.
+- BL-868: no load-dependent test is added; the self-probe is awk over seeded files.
 
 verify: manual
 
@@ -3928,42 +4022,103 @@ Provenance: batch 286, cluster BLOBREAD; found by READINGS2, audited by STOPHOOK
 
 verify: manual
 
-## BL-1358 — a live teammate can be reported STALLED by `wait-for-deliverable.sh`, and the comment that says it cannot is false
+## BL-1362 — a script loops forever, silently, when its last argument is a flag with no value
 
-**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/scripts/wait-for-deliverable.sh`.
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: the argument loop of each script in the work list.
 
-Goal: the beat's STALLED report never costs a teammate that is going to answer. One done condition: with each transcript below cut at every point from its run's third request to its last, none of the 20 teammates that went on to answer is reported STALLED at any cut, and the one that never answered is reported at some cut. The cut matters: the beat counts only a run that ends the file, and every one of these runs has a later line, so on the finished files today's code reports none of them.
+Not an efficiency filing: a correctness defect; the docs/analysis path names a file that has the fault.
 
-Defect: the comment above `STALL_K=3` (`core/scripts/wait-for-deliverable.sh:2118-2125` at de07c75c7) says a run of 3 `api-request` lines has no false positive. That is false on today's transcripts. Reading, 10,467 graph subagent transcripts, 226,354 runs, counting a run as the shipped awk does:
+Goal: no tracked script loops forever when a value-taking flag is last with no value. One done condition: items 1 to 4 are built, and the item 4 arm reports none in the tracked tree.
 
-| What followed a run of 3 or more | Runs | Length |
-|---|---|---|
-| a real model reply | 20 | 3 to 9 |
-| an API-error line | 47 | 11, every one |
-| no reply, ended by a user interrupt | 1 | 8 |
+Defect: a run of `scripts/validate-backlog-receipts.sh` with `--base` last and no value held one core for about 10 minutes and printed nothing.
 
-- Real replies, for example: session 0ef7ba46, agent-ad4a0d4184fc533cd, lines 358-360, reply at 361; session 888e1365, agent-ab718c08561d1d6c7, lines 129-132, reply at 133; session 5ccc89cc, agent-a862b47b8a19ec14b, lines 223-231, reply at 232.
-- No value of `STALL_K` works. Zero live runs needs 10, and 10 misses the 8-long run that never answered.
-- Elapsed time does not separate them either: first to last request took 1,386 s in the run that never answered, and 19 to 1,607 s in the 20 that did.
-
-What it costs, read from the code and not observed:
-- The report (`:2801-2805`) tells the lead to alert the operator, and allows stopping the teammate when the next beat reports it STALLED again.
-- `dispatch_live` (`:2205`) treats a stalled run as out of scope, so the beat prints the bare re-dispatch remedy, which the comment at `:2188-2190` says can start a second writer. It also withholds the grant, although the comment at `:2124-2125` says a STALLED report changes no grant.
+Cause: the parser loops while arguments remain, and each value-taking arm ends in `shift 2`. With one argument left, `shift 2` fails and shifts nothing, so the loop reads the same flag again.
 
 Work list:
 
-1. Count, from the leads' transcripts, how often a STALLED report was printed for one of the 20 live runs, and what the lead did next.
-2. Find a signal that separates a teammate that will still answer from one that will not. The run length and the elapsed time cannot decide it alone; the API-error line that ends an exhausted run is one signal to weigh.
-3. Make the report and `dispatch_live` both use it.
-4. Correct the comment at `:2118-2125`: the false-positive claim, and the claim that a grant is unchanged.
-5. Cover it in the fixture that already owns the beat's liveness report: a teammate that will still answer, one whose requests end in an API-error line, and one that never answers, each cut while its run ends the file.
+1. `scripts/validate-backlog-receipts.sh`, 11 arms, with its fixture arm: `--root`, `--max-prose-closable`, `--max-unscorable`, `--max-out-of-population`, `--max-unstable`, `--max-cannot-measure`, `--max-unanchored`, `--max-unguarded`, `--base`, `--min-sh-receipts`, `--min-entries`.
+2. The 26 scripts under `core/scripts/` and `core/skills/ai-dlc-update/reconcile/` that ship to consumers (132 arms).
+3. The 6 other files (16 arms), and `core/scripts/validate-compact-window.sh`, which ships: its `--skill` and `--row` arms `shift 2` without reading `$2`. Also `core/fixtures/predicate-reclassification/seed.sh:236`, in a fixture that ships: `write_toy` writes a stub script whose one-line loop has a `--series) S="$2"; shift 2` arm with no guard and no errexit. It is outside the 32-file count and was not run.
+4. A mechanism so the shape cannot come back: an arm in `scripts/validate-shell-portability.sh` keyed on a value-taking arm with `shift 2` and no count guard, its false-positive set measured first. The arm must read a value-taking arm that spans several lines, such as `--sources|--escalations` at `core/scripts/join-remediator-shards.sh:2094-2099`. Under errexit the same arm does not loop: `core/scripts/gate-checkpoint.sh` and `core/scripts/gate-slice.sh` exit 1 with no message.
+
+**PARTIAL (v0.1360.0).** Batch 286, cluster ARGLOOP. Item 1 is built; items 2, 3 and 4 are open, for a later release based after STATEDIR (BL-1353). The loop saves the argument count at the top of each pass and refuses with the usage and exit 2 unless the pass lowered it. The guard names no flag, so a new arm is covered. `--r13-drive` has the same shape as the others and no guard of its own. The usage line names `--max-unstable`.
+
+Result, item 1: all twelve value-taking flags, each given last with no value, exit 2 with the usage. Before, `--base` last was still looping when a CPU-time limit ended it. `core/fixtures/backlog-receipt-traced-removal` cells `args-novalue` and `args-value` hold both sides.
+
+Arms per file for items 2 and 3, on tree 62cd5d6f4:
+
+| Where | Files | Arms |
+|---|---|---|
+| `core/scripts` | 23 | architecture-close 3, architecture-prenonce 3, audit-upstream-routing 1, gen-round-briefs 25, join-remediator-shards 12, resume-preflight 1, retro-gate 2, sprint-status 8, stamp-story-provenance 4, strategy-rows 4, strategy-self-check 11, suite-admission 3, validate-adversarial-convergence 2, validate-artifact-budget 7, validate-gate3-tables 9, validate-h2-attestation 4, validate-locked-anchor 1, validate-request-coverage 6, validate-snapshot-conservation 7, validate-steering-budget 6, validate-suppression-lifetime 4, validate-trunk-audit-gate 2, validate-write-format-steering 1 |
+| `core/skills/ai-dlc-update/reconcile` | 3 | retired-tokens 1, unregistered-drift 1, warn-shadowed-local-validators 4 |
+| Not shipped | 4 | `scripts/validate-fixture-git-env.sh` 1, `scripts/validate-fixture-invocations.sh` 4, `scripts/validate-release-version.sh` 4, `docs/analysis/dispatch-death-bl975/scan.sh` 4 |
+| Fixtures that ship (no `.dist-only`) | 2 | `core/fixtures/check-17-bypass/run.sh` 1, `core/fixtures/retro-audit-scans/receipt-bl977.sh` 2 |
+
+Method: a static scan for a `${2:-}` arm with `shift 2` and no count guard, value guard or errexit; then one arm per file, not every arm, run once in a scratch copy under a 1 s CPU limit. All 32 died on the limit, rc 152 (SIGXCPU). The scan missed the multi-line `--sources|--escalations` arm of `join-remediator-shards`; the table counts it, and both spellings, run under the same limit, died with rc 152. `sprint-status`, `validate-gate3-tables` and `validate-locked-anchor` loop only after their leading positional argument.
+
+Controls: `validate-backlog-receipts.sh --base` died, rc 152; its `--r13-drive` (count guard) exited 2; `validate-artifact-paths.sh --root` (value guard) exited 2.
+
+Recommended fix for items 2 and 3: the one-line guard after `esac` that refuses unless `$#` went down. `core/scripts/validate-escalation-resolution.sh:283` already has it (`[ $# -lt "$_argc" ]`); it covers every arm of the loop without a flag list.
 
 Step: n/a
 
-Related: BL-1357. BL-868: zero tests depend on load.
+Related: BL-1353, which items 2 to 4 are based after. BL-868: zero tests depend on load; the fixture bounds a regressed parser by CPU time, and its verdict reads the exit code and the text.
 
-Provenance: batch 286, cluster BLOBREAD, found while reading BL-1357; id allocated by lead ai-dlc-99.
+Provenance: batch 286, cluster ARGLOOP; found by ai-dlc-3f; id allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1359 — 21 shipping fixtures end a pre-wrap SKIP with exit 0 in the distribution too, where it should read FIXTURE BROKEN
 
+**DEFECT.** Filed 2026-12-22 (batch 286), not built. Owner: the `run.sh` of the 21 fixtures listed below.
 
+Goal: in the distribution, no fixture passes because its subject lacks the in-process wrap. One done condition: each of the 21, run in a distribution copy whose subject has neither wrap half, prints FIXTURE BROKEN and exits 2, and on a consumer tree still prints its SKIP and exits 0.
+
+Defect. A subject with neither half predates the wrap, which can happen only on a consumer. These fixtures print `SKIP: subject predates the in-process wrap` and then a bare `exit 0` in either layout. `fx_skip_exit` in `core/fixtures/lib/layout.sh` exits 0 on a consumer and gives FIXTURE BROKEN, exit 2, in the distribution.
+
+The 21, with the line of the SKIP, read on the 0.1359.0 tree:
+
+- `core/fixtures/artifact-path-conformance/run.sh:96`
+- `core/fixtures/carried-findings/run.sh:143`
+- `core/fixtures/check-25-steering-conduct/run.sh:64`
+- `core/fixtures/consumer-machinery-inventory/run.sh:66`
+- `core/fixtures/core-write-guard/run.sh:52`
+- `core/fixtures/escalation-status-vocabulary/run.sh:89`
+- `core/fixtures/layer-anchor-declaration/run.sh:61`
+- `core/fixtures/layer-artifact-path-prescriptions/run.sh:59`
+- `core/fixtures/layer-conforms-to/run.sh:53`
+- `core/fixtures/layer-entry-unreadable/run.sh:97`
+- `core/fixtures/layer-extends-grain/run.sh:78`
+- `core/fixtures/layer-reference-resolution/run.sh:97`
+- `core/fixtures/layer-retired-id-crosswalk/run.sh:65`
+- `core/fixtures/preclassify-rename-row/run.sh:96`
+- `core/fixtures/retired-contract-token/run.sh:66`
+- `core/fixtures/retro-audit-scans/run.sh:55`
+- `core/fixtures/self-update-fixture-log/run.sh:71`
+- `core/fixtures/spec-adoption-floor/run.sh:62`
+- `core/fixtures/story-provenance/run.sh:63`
+- `core/fixtures/upstream-routing/run.sh:117`
+- `core/fixtures/wait-stale-deliverable/run.sh:56`
+
+A sweep of every `*.sh` in a shipping fixture on that tree, for a non-comment SKIP line about the wrap with an `exit 0` within three lines, found these 21 and no other.
+
+Measured, by hand, once each, before the rebase onto 0.1359.0:
+
+| Fixtures | Normal run | Both wrap halves removed, distribution copy |
+|---|---|---|
+| upstream-routing, retro-audit-scans, self-update-fixture-log | exit 0 and PASS, no SKIP | the SKIP line, exit 0 |
+| all 21 (the release's tip reviewer) | not stated | the SKIP line, exit 0; the control gate-resume exits 2 |
+
+Reach: a normal run does not get there, because the subjects are wrapped. The push would still fail: in the reviewer's copy `bash scripts/validate-fixture-inprocess.sh` names all 21 through C5. Whether J3 would also refuse the moved start count was not checked: no counted run was taken. What is wrong is the fixture's own verdict, which reads as a pass to anyone running it alone.
+
+Work list:
+
+1. In each of the 21, end the SKIP through `fx_skip_exit`. Only self-update-fixture-log already sources `lib/layout.sh` and declares it. The other 20 need the guarded source before the SKIP and the `core/fixtures/lib/layout.sh` line in `inputs.decl`.
+2. Correct any comment in the 21 that says the SKIP exits 0 without naming the layout, such as `core/fixtures/self-update-fixture-log/run.sh:62-63`.
+
+Step: n/a
+
+Related: BL-878 (the pre-wrap consumer gate). BL-868: zero tests depend on load.
+
+Provenance: batch 286, cluster WRAPRETRO; id allocated by the lead.
+
+verify: manual

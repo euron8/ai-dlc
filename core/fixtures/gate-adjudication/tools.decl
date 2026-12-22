@@ -30,3 +30,5 @@ paste
 basename
 shasum
 jq
+# validate-artifact-derivations.sh, which --carry-plan runs over a subject holding a `derived` block, compares with this.
+diff

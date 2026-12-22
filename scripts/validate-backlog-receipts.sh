@@ -766,8 +766,8 @@ fi
 vbr_sec_args() {
 QUIET=0; LEDGER=""; ROOT_ARG=""; EFF_MODE=""; BASE_REF="origin/main"; BASE_GIVEN=0
 MAX_PC=""; MAX_UNSC=""; MAX_OOP=""; MAX_UNSTABLE=""; MIN_SH=""; MIN_ENTRIES=""; MAX_CM=""; MAX_R10=""; MAX_R13=""; R13_OPT=0; R13_DRIVE=""
-usage() { echo "usage: validate-backlog-receipts.sh [<ledger>] [--archive | --efficiency-only] [--root <dir>] [--base <ref>] [--quiet] [--max-prose-closable N] [--max-unscorable N] [--max-out-of-population N] [--max-cannot-measure N] [--max-unanchored N] [--traced-removal] [--max-unguarded N] [--min-sh-receipts N] [--min-entries N]" >&2; }
-while [ "$#" -gt 0 ]; do
+usage() { echo "usage: validate-backlog-receipts.sh [<ledger>] [--archive | --efficiency-only] [--root <dir>] [--base <ref>] [--quiet] [--max-prose-closable N] [--max-unscorable N] [--max-out-of-population N] [--max-unstable N] [--max-cannot-measure N] [--max-unanchored N] [--traced-removal] [--max-unguarded N] [--min-sh-receipts N] [--min-entries N]" >&2; }
+while [ "$#" -gt 0 ]; do _vbr_left=$#
   case "$1" in
     --quiet) QUIET=1; shift ;;
     --archive) EFF_MODE=archive; shift ;;
@@ -780,14 +780,14 @@ while [ "$#" -gt 0 ]; do
     --max-cannot-measure) MAX_CM="${2:-}"; shift 2 ;;
     --max-unanchored) MAX_R10="${2:-}"; shift 2 ;;
     --traced-removal) R13_OPT=1; shift ;;
-    --r13-drive) [ "$#" -ge 2 ] || { usage; exit 2; }; R13_DRIVE="$2"; shift 2 ;;
+    --r13-drive) R13_DRIVE="${2:-}"; shift 2 ;;
     --max-unguarded) MAX_R13="${2:-}"; shift 2 ;;
     --base) BASE_REF="${2:-}"; BASE_GIVEN=1; shift 2 ;;
     --min-sh-receipts) MIN_SH="${2:-}"; shift 2 ;;
     --min-entries) MIN_ENTRIES="${2:-}"; shift 2 ;;
     -*) usage; exit 2 ;;
     *)  LEDGER="$1"; shift ;;
-  esac
+  esac; [ "$#" -lt "$_vbr_left" ] || { usage; exit 2; }  # `shift 2` past the last argument shifts nothing
 done
 }
 

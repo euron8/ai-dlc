@@ -422,8 +422,8 @@ beat() {  # $1=subject $2=workdir $3=idle_secs $4=teammate_dir ; rest = extra ar
 # this fixture's $PPID (a subshell keeps it), so the marker is `.shell-$PPID`, stamped
 # with the real clock and no start time -- the one-field marker the CLI wrapper wrote
 # -- and WBL_CHAIN keeps wbl_ip from clearing it. Section 7b asserts it landed.
-chained_beat() {  # $1=subject $2=workdir $3=idle_secs $4=teammate_dir
-  c_subj="$1" c_w="$2" c_idle="$3" c_td="$4"
+chained_beat() {  # $1=subject $2=workdir $3=idle_secs $4=teammate_dir ; rest = extra argv
+  c_subj="$1" c_w="$2" c_idle="$3" c_td="$4"; shift 4
   ( cd "$c_w" && unset CLAUDE_CODE_SESSION_ID && export \
         AI_DLC_WAIT_BEAT_SECS=60 \
         AI_DLC_WAIT_POLL_SECS=1 \
@@ -432,7 +432,7 @@ chained_beat() {  # $1=subject $2=workdir $3=idle_secs $4=teammate_dir
         AI_DLC_TEAMMATE_IDLE_SECS="$c_idle" \
         AI_DLC_TEAMMATE_DIR="$c_td" \
     && { printf "%s" "$("$WBL_REAL_DATE" +%s)" > "_bmad-output/.wait-beats/.shell-$PPID" || exit 3; } \
-    && export AI_DLC_PROJECT_ROOT="$PWD" WBL_CHAIN=1 && wbl_ip "$c_subj" deliv.md ) > "$BEATOUT" 2>&1
+    && export AI_DLC_PROJECT_ROOT="$PWD" WBL_CHAIN=1 && wbl_ip "$c_subj" "$@" deliv.md ) > "$BEATOUT" 2>&1
   RC=$?
   OUT="$(cat "$BEATOUT")"
 }
@@ -2183,30 +2183,48 @@ S22c_no_perl_states_clock_fallback() {
 # 23. A TEAMMATE WHOSE MODEL IS NOT ANSWERING IS STALLED, NOT LIVE.
 #     The harness appends a `{"type":"api-request"` line per request it sends, answered or not.
 #     Keyed on mtime, seven unanswered retries read as seven fresh turns. Every seed below has a
-#     FRESH mtime; only its lines differ. 3 trailing requests after the last assistant line is
-#     STALLED; 2 is not (live runs of 2 occur); `api-request-blob` lines do not count; a recent
-#     assistant line last is the control. A wedged transcript's last TURN is old even though the
-#     file is new, so with a short idle threshold it also reads IDLE -- which the mtime sensor
-#     could never say. Under --dispatch the dispatched agent's transcript is judged by name, so a
-#     live sibling does not hide it.
+#     FRESH mtime; only its lines differ. STALLED is an open run whose last five gaps between
+#     consecutive sends are each 120 s or longer, never a count of sends: live agents were answered
+#     after runs of nine. The offenders are the wedge on record (eight sends, WEDGE_GAPS), the same
+#     run with an attachment line inside it, and five slow gaps across a month end. Each near-miss is
+#     one property away: fast gaps, four slow gaps, blob lines at the wedge's gaps, five slow gaps
+#     broken by a fast one at the month end, a run the harness gave up on, and the wedge answered. A
+#     wedged transcript's last TURN is old even though the file is new, so with a short idle threshold
+#     it also reads IDLE -- which the mtime sensor could never say. Under --dispatch the dispatched
+#     agent's transcript is judged by name, so a live sibling does not hide it.
 # ===========================================================================
-mk_wedged() {  # $1 = dir, $2 = basename, $3 = trailing request lines, $4 = line type (api-request|api-request-blob)
-  mkdir -p "$1" || broken "cannot create $1"
-  mw_e_="$(fx_seed_now)"; mw_old_="$(fx_iso $(( mw_e_ - 3600 )))"; mw_now_="$(fx_iso "$mw_e_")"
-  { printf '{"parentUuid":"u1","isSidechain":true,"agentId":"a1","message":{"role":"assistant","content":[{"type":"tool_use","name":"Skill"}]},"type":"assistant","timestamp":"%s.300Z"}\n' "$mw_old_"
-    mw_i_=0; while [ "$mw_i_" -lt "$3" ]; do
-      printf '{"type":"%s","sessionId":"s","agentId":"a1","id":"r%s","timestamp":"%s.200Z","shapeHash":"7d7e1ada"}\n' "$4" "$mw_i_" "$mw_now_"
-      mw_i_=$(( mw_i_ + 1 )); done
-  } > "$1/$2" || broken "cannot write $1/$2"
+WEDGE_GAPS="193 191 191 197 201 200 214"
+send_run() {  # $1 = line type, $2 = agent id, $3 = epoch of the LAST send; rest = the gaps between sends, in order
+              # (an `a` between two gaps puts one harness attachment line there) -> the run's lines on stdout
+  sr_k_="$1" sr_a_="$2" sr_t_="$3"; shift 3
+  for sr_g_ in "$@"; do [ "$sr_g_" = a ] || sr_t_=$(( sr_t_ - sr_g_ )); done
+  sr_i_=0
+  for sr_g_ in 0 "$@"; do
+    [ "$sr_g_" = a ] || sr_t_=$(( sr_t_ + sr_g_ ))
+    # The real date binary, as df_iso_ms: the clockbin shim is a bash start per call.
+    sr_s_="$("$WBL_REAL_DATE" -u -r "$sr_t_" +%Y-%m-%dT%H:%M:%S 2>/dev/null || "$WBL_REAL_DATE" -u -d "@$sr_t_" +%Y-%m-%dT%H:%M:%S 2>/dev/null)"
+    [ -n "$sr_s_" ] || return 1
+    if [ "$sr_g_" = a ]; then
+      printf '{"parentUuid":"u1","isSidechain":true,"agentId":"%s","attachment":{"type":"deferred_tools_delta","addedNames":["SendMessage"]},"type":"attachment","uuid":"u3","timestamp":"%s.250Z"}\n' "$sr_a_" "$sr_s_"
+    else
+      printf '{"type":"%s","sessionId":"s","agentId":"%s","id":"r%s","timestamp":"%s.200Z","shapeHash":"7d7e1ada"}\n' "$sr_k_" "$sr_a_" "$sr_i_" "$sr_s_"
+      sr_i_=$(( sr_i_ + 1 ))
+    fi
+  done
 }
-mk_recovered() {  # $1 = dir, $2 = basename: 3 requests, then a fresh assistant line -- the run was answered
-  mkdir -p "$1" || broken "cannot create $1"
-  mr_e_="$(fx_seed_now)"; mr_old_="$(fx_iso $(( mr_e_ - 3600 )))"; mr_now_="$(fx_iso "$mr_e_")"
-  { printf '{"isSidechain":true,"agentId":"a1","message":{"role":"assistant"},"type":"assistant","timestamp":"%s.300Z"}\n' "$mr_old_"
-    for mr_i_ in 0 1 2; do
-      printf '{"type":"api-request","sessionId":"s","agentId":"a1","id":"r%s","timestamp":"%s.200Z"}\n' "$mr_i_" "$mr_now_"; done
-    printf '{"isSidechain":true,"agentId":"a1","message":{"role":"assistant"},"type":"assistant","timestamp":"%s.400Z"}\n' "$mr_now_"
-  } > "$1/$2" || broken "cannot write $1/$2"
+mk_wedged() {  # $1 = dir, $2 = basename, $3 = line type (api-request|api-request-blob), $4 = the last send's age; rest = gaps
+  mw_f_="$1/$2" mw_k_="$3" mw_g_="$4"; mkdir -p "$1" || broken "cannot create $1"; shift 4
+  mw_e_="$(fx_seed_now)"; mw_old_="$(fx_iso $(( mw_e_ - 3600 )))"
+  { printf '{"parentUuid":"u1","isSidechain":true,"agentId":"a1","message":{"role":"assistant","content":[{"type":"tool_use","name":"Skill"}]},"type":"assistant","timestamp":"%s.300Z"}\n' "${mw_old_%Z}"
+    send_run "$mw_k_" a1 $(( mw_e_ - mw_g_ )) "$@"
+  } > "$mw_f_" || broken "cannot write $mw_f_"
+}
+mk_closed() {  # $1 = dir, $2 = basename, $3 = reply|apierr: a fresh assistant line of that kind closes the run in the file
+  mc_t_="$(fx_iso "$(fx_seed_now)")"; mc_t_="${mc_t_%Z}"
+  case "$3" in
+    reply) printf '{"isSidechain":true,"agentId":"a1","message":{"role":"assistant"},"type":"assistant","timestamp":"%s.400Z"}\n' "$mc_t_" ;;
+    apierr) printf '{"isSidechain":true,"agentId":"a1","type":"assistant","timestamp":"%s.400Z","message":{"model":"<synthetic>","role":"assistant","type":"message","content":[{"type":"text","text":"API Error: Connection refused"}]},"isApiErrorMessage":true}\n' "$mc_t_" ;;
+  esac >> "$1/$2" || broken "cannot write $1/$2"
 }
 mk_transcript_bare() {  # $1 = dir, $2 = age seconds, $3 = basename: no timestamp on any line
   mkdir -p "$1" || broken "cannot create $1"
@@ -2215,29 +2233,48 @@ mk_transcript_bare() {  # $1 = dir, $2 = age seconds, $3 = basename: no timestam
   return 0
 }
 STALL_LINE='TEAMMATE STALLED '
-S23a_stalled_after_three_requests() {
-  W="$(mk_work)"; MAXB=60; TD="$TMPROOT/s23a.$$"; mk_wedged "$TD" agent-awedge.jsonl 3 api-request
+S23a_stalled_on_five_slow_gaps() {
+  # One session, one beat: three stalled transcripts beside five near-misses, every last TURN old.
+  W="$(mk_work)"; MAXB=60; TD="$TMPROOT/s23a.$$"
+  mk_wedged "$TD" agent-awedge.jsonl api-request 0 $WEDGE_GAPS
+  mk_wedged "$TD" agent-aattach.jsonl api-request 0 193 191 191 a 197 201 200 214
+  mk_wedged "$TD" agent-afast.jsonl api-request 0 5 7 8 10 14 23 40 41
+  # Four slow gaps, one below the rule; three of them (181 423 301) are the longest streak seen on a live agent.
+  mk_wedged "$TD" agent-afour.jsonl api-request 0 190 181 423 301
+  mk_wedged "$TD" agent-ablob.jsonl api-request-blob 0 $WEDGE_GAPS
+  # 1772323670 is 2026-03-01T00:07:50Z: six sends 190 s apart open at 2026-02-28T23:52:00Z. In the near-miss the
+  # gap that crosses the month end is 10 s, so arithmetic that gives February a 29th day calls it slow.
+  for sn_ in "amonth 190 190 190 190 190" "amonthfast 190 190 10 190 275"; do
+    { printf '{"isSidechain":true,"agentId":"a1","message":{"role":"assistant"},"type":"assistant","timestamp":"2026-02-28T23:40:00.300Z"}\n'
+      send_run api-request a1 1772323670 ${sn_#* }; } > "$TD/agent-${sn_%% *}.jsonl" || broken "cannot write the month-end runs"
+  done
   beat "$SUBJ" "$W" 60 "$TD"
-  if has "${STALL_LINE}agent-awedge.jsonl" && [ "$RC" -eq 0 ]; then ok "stalled: 3 unanswered api-request lines after the last assistant line report STALLED (rc 0)"
-  else bad "stalled: a transcript ending in 3 unanswered requests was not reported STALLED (rc=$RC): $OUT"; fi
-  if has "$IDLE_BANNER" && ! has "$LIVE_LINE"; then ok "stalled: its last TURN is an hour old though the file is fresh — not reported as a live turn"
+  if has "${STALL_LINE}agent-awedge.jsonl -- its last 8 requests have had no reply, and the last 7 gaps" && has "each 120s or longer" \
+     && has "Tell the operator now" && [ "$RC" -eq 0 ]; then ok "stalled: the wedge's 8 sends, seven slow gaps, report STALLED with both counts and the operator instruction (rc 0)"
+  else bad "stalled: the wedge's 8 sends were not reported STALLED (rc=$RC): $OUT"; fi
+  if has "${STALL_LINE}agent-aattach.jsonl -- its last 8 requests"; then ok "stalled: an attachment line inside the wedge's run does not close it — STALLED, all 8 sends counted"
+  else bad "stalled: an attachment line inside the run reset it: $OUT"; fi
+  if has "${STALL_LINE}agent-amonth.jsonl -- its last 6 requests have had no reply, and the last 5 gaps"; then ok "stalled: five slow gaps across a month end report STALLED"
+  else bad "stalled: a slow run crossing a month end was not reported STALLED: $OUT"; fi
+  for sn_ in "afast:9 sends at gaps 5 7 8 10 14 23 40 41" "afour:four slow gaps (190 181 423 301), one below the rule," \
+             "ablob:api-request-blob lines at the wedge's gaps" "amonthfast:a 10s gap across the month end between slow ones"; do
+    if has "${STALL_LINE}agent-awedge.jsonl" && ! has "${STALL_LINE}agent-${sn_%%:*}.jsonl"; then ok "stalled: NEAR-MISS — ${sn_#*:} is not STALLED, beside the wedge that is"
+    else bad "stalled: NEAR-MISS FAILED — ${sn_#*:} was called STALLED, or the wedge beside it was not: $OUT"; fi
+  done
+  if has "$IDLE_BANNER" && ! has "$LIVE_LINE"; then ok "stalled: every last TURN is an hour old though the files are fresh — not reported as a live turn"
   else bad "stalled: a fresh mtime over an hour-old last turn still read as live: $OUT"; fi
   rm -rf "$TD"
-  TD="$TMPROOT/s23b.$$"; mk_wedged "$TD" agent-atwo.jsonl 2 api-request
+  # The harness gave up: eleven sends, then an API-error line, and no --dispatch. That line closes the run.
+  TD="$TMPROOT/s23x.$$"; mk_wedged "$TD" agent-aerr.jsonl api-request 5 1 1 2 4 8 16 32 34 36 38; mk_closed "$TD" agent-aerr.jsonl apierr
   beat "$SUBJ" "$W" 60 "$TD"
-  if ! has "$STALL_LINE"; then ok "stalled: 2 trailing api-request lines do NOT report STALLED (live runs of 2 occur)"
-  else bad "stalled: 2 trailing requests were called STALLED: $OUT"; fi
+  if has "$LIVE_LINE" && ! has "$STALL_LINE"; then ok "stalled: 11 sends the harness gave up on (an API-error line after them) are NOT STALLED"
+  else bad "stalled: a run closed by an API-error line was called STALLED: $OUT"; fi
   rm -rf "$TD"
-  TD="$TMPROOT/s23c.$$"; mk_wedged "$TD" agent-ablob.jsonl 5 api-request-blob
+  # The wedge's own gaps, then a real reply: a recovered teammate, and the run resets.
+  TD="$TMPROOT/s23r.$$"; mk_wedged "$TD" agent-arecov.jsonl api-request 5 $WEDGE_GAPS; mk_closed "$TD" agent-arecov.jsonl reply
   beat "$SUBJ" "$W" 60 "$TD"
-  if ! has "$STALL_LINE"; then ok "stalled: api-request-blob lines are not requests and do NOT count"
-  else bad "stalled: api-request-blob lines were counted as unanswered requests: $OUT"; fi
-  rm -rf "$TD"
-  # A run of 3 that an assistant line then ANSWERED is a recovered teammate: the run resets.
-  TD="$TMPROOT/s23r.$$"; mk_recovered "$TD" agent-arecov.jsonl
-  beat "$SUBJ" "$W" 60 "$TD"
-  if has "$LIVE_LINE" && ! has "$STALL_LINE"; then ok "stalled: 3 requests followed by an assistant line read live, NOT STALLED (the run resets)"
-  else bad "stalled: a teammate that answered after 3 requests was called STALLED or not live: $OUT"; fi
+  if has "$LIVE_LINE" && ! has "$STALL_LINE"; then ok "stalled: the wedge's slow run closed by an assistant line reads live, NOT STALLED (the run resets)"
+  else bad "stalled: a teammate that answered after a slow run was called STALLED or not live: $OUT"; fi
   rm -rf "$TD"
   TD="$TMPROOT/s23d.$$"; mk_transcript "$TD" 0 agent-alive.jsonl
   beat "$SUBJ" "$W" 60 "$TD"
@@ -2261,7 +2298,7 @@ S23b_quiet_fallback_without_timestamps() {
 }
 S23c_dispatch_judges_its_own_transcript() {
   W="$(mk_work)"; TD="$TMPROOT/s23g.$$"
-  mk_wedged "$TD" agent-awedge.jsonl 3 api-request
+  mk_wedged "$TD" agent-awedge.jsonl api-request 0 $WEDGE_GAPS
   mk_transcript "$TD" 0 agent-alive.jsonl
   printf '{"agentType":"dev","toolUseId":"toolu_wbl578"}' > "$TD/agent-awedge.meta.json"
   mk_ledger_row "$W" toolu_wbl578 $(( $(date +%s) - 30 ))
@@ -2452,14 +2489,12 @@ r27_world() {  # $1 = workdir -> ledger row, meta.json joining R27_AG to R27_TUI
   mk_ledger_row "$1" "$R27_TUI" $(( $(date +%s) - 300 ))
   printf '{"agentType":"dev","toolUseId":"%s"}' "$R27_TUI" > "$1/td/agent-$R27_AG.meta.json" || broken "cannot write meta.json"
 }
-r27_transcript() {  # $1 = workdir, $2 = age of the last turn (s), $3 = trailing api-request lines
+r27_transcript() {  # $1 = workdir, $2 = age of the last turn (s), $3 = 0, or the gaps of a trailing api-request run, $4 = its last send's age
   rt_ts_="$(fx_iso $(( $(fx_now "$1") - $2 )))"; [ -n "$rt_ts_" ] || broken "neither BSD nor GNU date can format an epoch"
-  rt_ts_="${rt_ts_%Z}"; rt_now_="$(fx_iso "$(fx_now "$1")")"; rt_now_="${rt_now_%Z}"
+  rt_ts_="${rt_ts_%Z}"
   { printf '{"isSidechain":true,"agentId":"%s","type":"user","message":{"role":"user"},"timestamp":"%s.100Z"}\n' "$R27_AG" "$rt_ts_"
     printf '{"isSidechain":true,"agentId":"%s","message":{"role":"assistant"},"type":"assistant","timestamp":"%s.300Z"}\n' "$R27_AG" "$rt_ts_"
-    rt_i_=0; while [ "$rt_i_" -lt "$3" ]; do
-      printf '{"type":"api-request","sessionId":"s","agentId":"%s","id":"r%s","timestamp":"%s.200Z"}\n' "$R27_AG" "$rt_i_" "$rt_now_"
-      rt_i_=$(( rt_i_ + 1 )); done
+    [ "$3" = 0 ] || send_run api-request "$R27_AG" $(( $(fx_now "$1") - ${4:-0} )) $3
   } > "$1/td/agent-$R27_AG.jsonl" || broken "cannot write the section 27 transcript"
 }
 r27_cap() {  # $1 = workdir, $2 = grants already spent ('' none) -- the counters beat 2 of 2 leaves
@@ -2478,6 +2513,7 @@ r27_beat() {  # $1 = subject (in a sibling dir), $2 = workdir ; rest = argv
 R27_REMEDY='Re-dispatch the'
 R27_LIVE="LIVE DISPATCH agent-$R27_AG"
 R27_STOP="STOPPED DISPATCH agent-$R27_AG"
+R27_STALL="STALLED DISPATCH agent-$R27_AG"
 S27a_repair_dispatch_live_extends_cap() {
   R27_S="$(sib_dir "$SUBJ")/wait-for-deliverable.sh"
   W="$(mk_work)"; r27_world "$W"; r27_cap "$W" ""; r27_transcript "$W" 0 0
@@ -2517,12 +2553,24 @@ S27a_repair_dispatch_live_extends_cap() {
     ok "repair-live: CONTROL — without --dispatch a live session reads LIVENESS only, and the remedy is today's (rc 1)"
   else bad "repair-live: CONTROL FAILED — the session-wide reading granted or withheld the remedy (rc=$RC): $OUT"; fi
   rm -rf "$W"
-  # NEAR-MISS: a fresh turn followed by a stalled run is not live.
-  W="$(mk_work)"; r27_world "$W"; r27_cap "$W" ""; r27_transcript "$W" 0 3
-  r27_beat "$R27_S" "$W" --complete-repair --dispatch "$R27_AG" rec.md
-  if [ "$RC" -eq 1 ] && has "$R27_REMEDY" && has "${STALL_LINE}agent-$R27_AG.jsonl" && ! has "PROGRESS"; then
-    ok "repair-live: NEAR-MISS — a dispatch ending in 3 unanswered api-requests is not granted (rc 1, STALLED)"
-  else bad "repair-live: NEAR-MISS FAILED — a stalled dispatch was granted (rc=$RC): $OUT"; fi
+  # THE SAME AGE, ONE PROPERTY APART: a run of fast re-sends is still open, so the agent is waiting on
+  # the model. RECENT through the open send: its text names the turn and the re-send, each with its own age.
+  W="$(mk_work)"; r27_world "$W"; r27_cap "$W" ""; r27_transcript "$W" 1300 "5 7 8 10 14 23 40 41" 35
+  R27_IDLE=1200 r27_beat "$R27_S" "$W" --complete-repair --dispatch "$R27_AG" rec.md
+  if [ "$RC" -eq 1 ] && has "$R27_LIVE -- it is waiting on the model: last turn 1300s ago, request re-sent 35s ago:" && has "no grant" \
+     && ! has "took a turn 35s" && ! has "long tool call" && ! has "$R27_STOP" && ! has "$STALL_LINE" && ! has "$R27_REMEDY" && ! has "PROGRESS"; then
+    ok "repair-live: RECENT THROUGH AN OPEN SEND — a turn past IDLE_SECS with a request re-sent 35s ago waits on the model: LIVE DISPATCH, not STOPPED, no grant (rc 1)"
+  else bad "repair-live: a live retry run past IDLE_SECS read STOPPED or STALLED, was granted, or misnamed its last turn (rc=$RC): $OUT"; fi
+  rm -rf "$W"
+  # NEAR-MISS: the wedge under a quantum wide enough that its turn alone reads LIVE (1500s of 2000s) is STALLED:
+  # no grant, and the cap prints the operator instruction in place of the re-dispatch.
+  W="$(mk_work)"; r27_world "$W"; r27_cap "$W" ""; r27_transcript "$W" 1500 "$WEDGE_GAPS"
+  R27_BUDGET=2000 r27_beat "$R27_S" "$W" --complete-repair --dispatch "$R27_AG" rec.md
+  if [ "$RC" -eq 1 ] && has "$R27_STALL" && has "Tell the operator now: only the operator can switch accounts. Do not re-dispatch it" \
+     && has "${STALL_LINE}agent-$R27_AG.jsonl" && ! has "$R27_REMEDY" && ! has "ONCE" && ! has "$R27_LIVE" && ! has "PROGRESS" \
+     && [ ! -e "$W/_bmad-output/.wait-beats/$(r27_key rec.md).grants" ]; then
+    ok "repair-live: NEAR-MISS — a stalled dispatch at the cap gets the STALLED instruction, no re-dispatch ONCE and no grant (rc 1)"
+  else bad "repair-live: NEAR-MISS FAILED — a stalled dispatch was granted, or handed a re-dispatch (rc=$RC): $OUT"; fi
   rm -rf "$W"
 }
 S27b_repair_dispatch_live_grantspent() {
@@ -2817,13 +2865,16 @@ df_snapshot() {  # rest = agent:deliverable rows -> the In-Flight Teammates tabl
   } > "$W/_bmad-output/pipeline-snapshot.md" || broken "cannot write the pipeline snapshot"
 }
 # THE POLL HOOK. Sourced by the in-process sleep in a subshell of the beat, where wck_n_ is the virtual
-# now the sleep just reached: `reply` answers the open request once, `retry` sends one more request.
+# now the sleep just reached: `reply` answers the open request once, `retry` sends one more request on
+# every fourth poll (120 s at section 29's 30 s poll, so the re-sends keep the wedge's slow gaps).
 df_on_sleep() {  # $1 = transcript, $2 = agent id, $3 = reply|retry
   dos_t_="$("$WBL_REAL_DATE" -u -r "$wck_n_" +%Y-%m-%dT%H:%M:%S 2>/dev/null || "$WBL_REAL_DATE" -u -d "@$wck_n_" +%Y-%m-%dT%H:%M:%S 2>/dev/null)"
   case "$3" in
     reply) [ -e "$1.replied" ] && return 0; : > "$1.replied"
       printf '{"parentUuid":"u1","isSidechain":true,"agentId":"%s","message":{"model":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}]},"type":"assistant","uuid":"u5","timestamp":"%s.300Z"}\n' "$2" "$dos_t_" >> "$1" ;;
-    retry) printf '{"type":"api-request","sessionId":"s","agentId":"%s","id":"r9","timestamp":"%s.300Z","shapeHash":"c349"}\n' "$2" "$dos_t_" >> "$1" ;;
+    retry) dos_n_=0; [ -e "$1.polls" ] && read -r dos_n_ < "$1.polls"; dos_n_=$(( dos_n_ + 1 )); printf '%s\n' "$dos_n_" > "$1.polls"
+      [ $(( dos_n_ % 4 )) -eq 0 ] || return 0
+      printf '{"type":"api-request","sessionId":"s","agentId":"%s","id":"r9","timestamp":"%s.300Z","shapeHash":"c349"}\n' "$2" "$dos_t_" >> "$1" ;;
   esac
 }
 df_beat() {  # $1 = subject (in a sibling dir); rest = argv -> OUT, RC, DF_EL (virtual seconds the beat took)
@@ -2887,22 +2938,34 @@ S29c_answered_request_is_not_failed() {
     ok "dispatch-failed: TWIN — the same 1100s request never answered is FAILED at the first rescan past the bound (1220s, beat ended at 120s virtual)"
   else bad "dispatch-failed: TWIN FAILED — an unanswered request crossing the bound mid-beat was not named at 1220s (rc=$RC, ${DF_EL}s virtual): $OUT"; fi
 }
-# S4. A wedge: the run's FIRST request is 2400 s old and its newest 1100 s, and every poll sends another.
+# S4. A wedge: the run's FIRST request is 2400 s old and its newest 1100 s, and every fourth poll sends another.
 # Keyed on the newest send it is STALLED and never FAILED; keyed on the first of the run it would be.
-# Twin: the same run with no fresh retries crosses the bound and is FAILED.
+# Twin: the same run with no fresh retries crosses the bound and is FAILED, and its five slow gaps then get no
+# STALLED block, because DISPATCH FAILED speaks for it.
 S29d_wedge_is_stalled_not_failed() {
   DFS="$(sib_dir "$SUBJ")/wait-for-deliverable.sh"
-  df_world; df_agent "$DF_DEAD" 4; df_tx "$DF_DEAD" assistant:3600 req:2400 req:1700 req:1100
+  df_world; df_agent "$DF_DEAD" 4; df_tx "$DF_DEAD" assistant:3600 req:2400 req:2200 req:2000 req:1800 req:1500 req:1100
   fx_onsleep "$W" "df_on_sleep '$TD/agent-$DF_DEAD.jsonl' '$DF_DEAD' retry"
   df_beat "$DFS" --dispatch "toolu_df_$DF_DEAD" p4.md
   if [ "$RC" -eq 0 ] && has "${STALL_LINE}agent-$DF_DEAD.jsonl" && ! has "$DF_HDR" && [ "$DF_EL" -eq 270 ]; then
     ok "dispatch-failed: a wedge whose retries keep its newest send fresh is TEAMMATE STALLED, not FAILED (first of the run 2400s old)"
   else bad "dispatch-failed: a retrying wedge was named FAILED, or not STALLED (rc=$RC, ${DF_EL}s virtual): $OUT"; fi
-  df_world; df_agent "$DF_DEAD" 4; df_tx "$DF_DEAD" assistant:3600 req:2400 req:1700 req:1100
+  df_world; df_agent "$DF_DEAD" 4; df_tx "$DF_DEAD" assistant:3600 req:2400 req:2200 req:2000 req:1800 req:1500 req:1100
   df_beat "$DFS" --dispatch "toolu_df_$DF_DEAD" p4.md
-  if has "${DF_HDR}$DF_DEAD" && has "sent 1220s ago with no reply"; then
-    ok "dispatch-failed: TWIN — the same run with no fresh retry is FAILED once its newest send passes the bound"
-  else bad "dispatch-failed: TWIN FAILED — a run whose newest send went stale was not named (rc=$RC): $OUT"; fi
+  if has "${DF_HDR}$DF_DEAD" && has "sent 1220s ago with no reply" && ! has "$STALL_LINE"; then
+    ok "dispatch-failed: TWIN — the same run with no fresh retry is FAILED once its newest send passes the bound, with no STALLED block"
+  else bad "dispatch-failed: TWIN FAILED — a run whose newest send went stale was not named, or was also called STALLED (rc=$RC): $OUT"; fi
+}
+# S4b. A chained sibling beat ends without polling, so no poll-loop scan has run before its reports: the scan at
+# the beat's end is the only one that can name the agent FAILED and keep the STALLED block off it.
+S29r_chained_beat_scans_before_liveness() {
+  DFS="$(sib_dir "$SUBJ")/wait-for-deliverable.sh"
+  df_world; df_agent "$DF_DEAD" 4; df_tx "$DF_DEAD" assistant:3600 req:2300 req:2100 req:1900 req:1700 req:1500 req:1300
+  chained_beat "$DFS" "$W" 3600 "$TD" --dispatch "toolu_df_$DF_DEAD"
+  if [ "$RC" -eq 0 ] && has "a sibling beat already ran in this same Bash call" && has "${DF_HDR}$DF_DEAD" \
+     && has "sent 1300s ago with no reply" && ! has "$STALL_LINE"; then
+    ok "dispatch-failed: a chained beat, which never polls, scans at its end — five slow gaps past the bound are DISPATCH FAILED with no STALLED block (rc 0)"
+  else bad "dispatch-failed: a chained beat did not name the dead agent FAILED, or called it STALLED too (rc=$RC): $OUT"; fi
 }
 # S5. Arm A: the harness's failed notice, and nothing in the agent's transcript newer -> FAILED; the same
 # agent then resumed (a user line and a reply newer than the notice) -> not FAILED, and the sidecar STAYS:

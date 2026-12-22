@@ -200,21 +200,22 @@
 #     The reason for the second band: a remediator inside one long tool call takes no turn
 #     for longer than a quantum and is STILL A WRITER on its record, and a re-dispatch then
 #     puts two writers on one record. That collision is judged on its consequence, not on
-#     how rarely a live teammate goes that quiet. At IDLE_SECS or older there is no grant;
-#     with the path absent the cap prints STOPPED DISPATCH (read that transcript's last
-#     message before any re-dispatch), and only an unresolved, stalled or session-wide beat
-#     keeps the bare re-dispatch -- silence that long is the measured mark of a teammate
-#     that finished or wrote elsewhere.
+#     how rarely a live teammate goes that quiet. At IDLE_SECS or older there is no grant. If
+#     the agent's newest request is still open and was sent inside IDLE_SECS, it is waiting on
+#     the model and reads RECENT too; otherwise, with the path absent, the cap prints STOPPED
+#     DISPATCH (read that transcript's last message before any re-dispatch) -- silence that
+#     long is the measured mark of a teammate that finished or wrote elsewhere. A STALLED
+#     transcript gets no grant, and the cap prints STALLED DISPATCH (tell the operator).
 #     THE GRANT IS --complete-repair's ALONE; THE REMEDY IS EVERY RESOLVED DISPATCH'S. A plain
 #     `--dispatch <id> <path>` beat whose dispatch resolves to ONE agent gets the same LIVE and
 #     RECENT answers at the cap (no grant, still exit 1), because a remediator whose work has no
 #     deliverable file -- an inline changelog append -- gives the join a path that never
 #     appears, and the bare remedy then fired against a live writer (BL-721). Past IDLE_SECS,
-#     with the path absent, the cap prints STOPPED in place of the bare remedy: that writer
+#     with no such open request and the path absent, the cap prints STOPPED in its place: that writer
 #     finishes WITHOUT writing the path, so absence plus silence is the shape of a finished
 #     teammate as much as a failed one, and its last message decides which.
 #     A dispatch that did not resolve to an agent, several dispatches, several targets, a
-#     stalled transcript, or no --dispatch at all keep the session-wide reading and the bare
+#     FAILED agent, or no --dispatch at all keep the session-wide reading and the bare
 #     remedy, and decide nothing.
 #
 #     THE THRESHOLD IS MEASURED, NOT PICKED. Over 1,337 real teammate transcripts from
@@ -2115,27 +2116,61 @@ row_on_delivery() {  # $1 = the delivered target
 # timestamps are not monotonic in a transcript), and a transcript with no such timestamp falls
 # back to its mtime, which is exactly the old reading.
 #
-# STALL_K (3) BOUNDS ONE PROPERTY: HOW MANY CONSECUTIVE `{"type":"api-request"` LINES MUST END A
-# TRANSCRIPT BEFORE THE BEAT SAYS ITS MODEL IS NOT ANSWERING. Measured over 3,349 real teammate
-# transcripts: runs of api-request lines between two assistant lines were 1 long 7,400 times, 2
-# long 7 times (all live: a reply followed in 3-108s), 4 long once and 8 long once (the wedge).
-# So 3 has no false positive in that corpus. The match carries its closing quote, because
-# `api-request-blob` and `api-request-shape` lines open the same way and are not requests.
-# WHEN HIT: a STALLED report, per transcript. Like IDLE it changes no exit code, beat count or
-# grant -- it tells the lead to tell the operator. LOAD-FREE: a count of lines, not of seconds.
+# STALLED: the transcript ends in an open run of unanswered `{"type":"api-request"` sends whose last
+# STALL_SLOW (5) gaps between consecutive sends are each STALL_GAP (120 s) or longer. Nothing else is
+# STALLED. The two BOUND ONE PROPERTY: HOW LONG THE HARNESS KEEPS RE-SENDING SLOWLY BEFORE THE BEAT
+# SAYS THE MODEL IS NOT ANSWERING. A count of sends alone does not separate the two: live agents were
+# answered after runs of up to 9 sends. Measured over about 226,000 runs in the reference consumer's
+# transcripts: the longest streak of such gaps in a run that a real reply closed is 3, and the one
+# wedge on record has 7. The positive side is ONE case, so 5 is a margin between them and not a
+# measured rate. Any gap bound from 60 to 180 s gives the same 3 and 7.
+# ONLY AN ASSISTANT OR USER LINE CLOSES A RUN. The harness writes attachment, system,
+# `api-request-blob` and `api-request-shape` lines between two sends of one run, and none of them is an
+# answer. The match carries its closing quote, because the blob and shape lines open the same way.
+# NOT STALLED: an agent whose harness gave up (its run closed by an API-error assistant line). Arm A of
+# DISPATCH FAILED reports it. Subagent transcripts older than Claude Code 2.1.300 carry no api-request
+# lines, so the rule never fires on them.
+# WHEN HIT: a STALLED report, per transcript, and at the cap STALLED DISPATCH in place of the
+# re-dispatch remedy. It changes no exit code or beat count, and it never grants: it tells the lead to
+# tell the operator. LOAD-FREE: both ends of every gap are stamps in the transcript, not this clock.
 # ---------------------------------------------------------------------------
-STALL_K=3
-transcript_turn() {  # $1 = transcript -> "<newest turn YYYY-MM-DDTHH:MM:SS|-> <trailing api-request run>"
-  awk '
-    index($0, "{\"type\":\"api-request\"") == 1 { run++; next }
-    NF { run = 0 }
-    index($0, "\"type\":\"assistant\"") || index($0, "\"type\":\"user\"") {
-      if (match($0, /"timestamp":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) {
-        t = substr($0, RSTART + 13, 19); if (t > mx) mx = t
-      }
+STALL_GAP=120
+STALL_SLOW=5
+# $1 = transcript -> "<newest turn|-> <newest open send|-> <open run length> <trailing slow-gap streak>",
+# the two stamps as YYYY-MM-DDTHH:MM:SS. A send with no stamp makes the gaps on both its sides not slow.
+# ep() is days-from-civil by hand (a March-based year, so the leap day comes last): awk has no portable mktime.
+transcript_turn() {
+  LC_ALL=C awk -v gap="$STALL_GAP" '
+    function stamp() {
+      if (!match($0, /"timestamp":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) return ""
+      return substr($0, RSTART + 13, 19)
     }
-    END { print (mx == "" ? "-" : mx), run + 0 }' "$1" 2>/dev/null
+    function ep(t,  y, m) {
+      y = substr(t, 1, 4) + 0; m = substr(t, 6, 2) + 0
+      if (m < 3) { y--; m += 12 }
+      return (365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + substr(t, 9, 2)) * 86400 \
+        + substr(t, 12, 2) * 3600 + substr(t, 15, 2) * 60 + substr(t, 18, 2)
+    }
+    index($0, "{\"type\":\"api-request\"") == 1 {
+      t = stamp(); slow = (t != "" && sent != "" && ep(t) - ep(sent) >= gap) ? slow + 1 : 0
+      sent = t; run++; next
+    }
+    index($0, "{\"type\":\"api-request") == 1 { next }
+    index($0, "\"type\":\"assistant\"") || index($0, "\"type\":\"user\"") {
+      run = 0; slow = 0; sent = ""
+      t = stamp(); if (t > mx) mx = t
+    }
+    END { print (mx == "" ? "-" : mx), (sent == "" ? "-" : sent), run + 0, slow + 0 }' "$1" 2>/dev/null
 }
+# The one parse of those four fields, by position: $1 = transcript -> TT_TURN, TT_OPEN, TT_RUN, TT_SLOW.
+tt_load() {
+  IFS=' ' read -r TT_TURN TT_OPEN TT_RUN TT_SLOW <<< "$(transcript_turn "$1")"
+  [ -n "$TT_TURN" ] || TT_TURN="-"
+  [ -n "$TT_OPEN" ] || TT_OPEN="-"
+  case "$TT_RUN" in ''|*[!0-9]*) TT_RUN=0 ;; esac
+  case "$TT_SLOW" in ''|*[!0-9]*) TT_SLOW=0 ;; esac
+}
+tt_stalled() { [ "$TT_SLOW" -ge "$STALL_SLOW" ]; }  # reads the last tt_load
 # Under --dispatch the sensor reads ONLY the dispatched agents' own transcripts, by name: across a
 # session the newest turn of ANY teammate would let a live one hide the wedged one being joined.
 in_liveness_scope() {  # $1 = transcript path -> 0 when it is read
@@ -2144,22 +2179,27 @@ in_liveness_scope() {  # $1 = transcript path -> 0 when it is read
   return 1
 }
 teammate_quiet_for() {  # prints seconds since the most recent teammate turn in this session,
-                        # then ` STALLED <file>...` for each transcript ending in a stalled run;
+                        # then ` STALLED <file>:<sends>:<slow gaps>...` for each stalled transcript
+                        # whose agent is not in DF_FAILED (DISPATCH FAILED speaks for that one);
                         # returns 1 and prints nothing when there is no signal
   [ -n "$TEAMMATE_DIR" ] && [ -d "$TEAMMATE_DIR" ] || return 1
   tq_now_="$(date +%s)"; tq_best_=""; tq_stall_=""
   for tq_f_ in "$TEAMMATE_DIR"/*.jsonl; do
     [ -f "$tq_f_" ] || continue
     in_liveness_scope "$tq_f_" || continue
-    tq_r_="$(transcript_turn "$tq_f_")"
-    tq_t_="${tq_r_%% *}"; tq_k_="${tq_r_##* }"
-    case "$tq_k_" in ''|*[!0-9]*) tq_k_=0 ;; esac
-    tq_m_=""; [ "$tq_t_" = "-" ] || tq_m_="$(to_epoch "${tq_t_}Z")" || tq_m_=""
+    tt_load "$tq_f_"
+    tq_m_=""; [ "$TT_TURN" = "-" ] || tq_m_="$(to_epoch "${TT_TURN}Z")" || tq_m_=""
     [ -n "$tq_m_" ] || tq_m_="$(mtime_of "$tq_f_")"
     [ "$tq_m_" -gt 0 ] || continue
     tq_a_=$(( tq_now_ - tq_m_ ))
     [ "$tq_a_" -lt 0 ] && tq_a_=0   # clock skew must not manufacture a future turn
-    [ "$tq_k_" -ge "$STALL_K" ] && tq_stall_="${tq_stall_} ${tq_f_##*/}:${tq_k_}"
+    if tt_stalled; then
+      tq_i_="${tq_f_##*/agent-}"; tq_i_="${tq_i_%.jsonl}"
+      case " ${DF_FAILED:-} " in
+        *" $tq_i_ "*) ;;
+        *) tq_stall_="${tq_stall_} ${tq_f_##*/}:${TT_RUN}:${TT_SLOW}" ;;
+      esac
+    fi
     if [ -z "$tq_best_" ] || [ "$tq_a_" -lt "$tq_best_" ]; then tq_best_="$tq_a_"; fi
   done
   [ -n "$tq_best_" ] || return 1
@@ -2170,17 +2210,22 @@ teammate_quiet_for() {  # prints seconds since the most recent teammate turn in 
 # NO DECISION", which states the split). Scope: ONE target and ONE resolved agent, in any mode
 # -- DP_AGENTS_ is already empty when any dispatch failed to resolve, or when there is no
 # --dispatch, which is the session-wide case and decides nothing -- whose own
-# `agent-<id>.jsonl` exists and does not end in a stalled run. Inside that scope THREE answers,
-# by the age of that transcript's newest turn:
+# `agent-<id>.jsonl` exists and whose agent is not FAILED. Inside that scope FOUR answers. A FINISHED
+# agent is 3 and then a stalled one is 4, whatever the age; the rest go by the age of the newest turn:
 #   0  LIVE     younger than one quantum (BUDGET)        -- replaces the remedy; grants ONLY under
 #                                                            --complete-repair (the caller gates it)
 #   2  RECENT   BUDGET or older, younger than IDLE_SECS  -- NO grant, but replaces the remedy
+#               or IDLE_SECS or older with its newest       (DL_SENT is set only on this second path)
+#               open send younger than IDLE_SECS
 #   3  STOPPED  IDLE_SECS or older                       -- NO grant; with the path absent, the
 #                                                            STOPPED line replaces the remedy
-#   1  out of scope, or stalled                          -- the bare remedy, as before
-# The age is read exactly as teammate_quiet_for reads it (transcript_turn, the epoch, the mtime
-# fallback, the skew clamp); this is not a second parser. Sets DL_AGENT and DL_AGE for the lines
-# that name it.
+#   4  STALLED  tt_stalled                               -- NO grant; the STALLED line replaces the
+#                                                            remedy
+#   1  out of scope, or FAILED                           -- the bare remedy, as before
+# The age is read exactly as teammate_quiet_for reads it (tt_load, the epoch, the mtime
+# fallback, the skew clamp); this is not a second parser. Sets DL_AGENT, DL_AGE and DL_SENT (the
+# newest open send's age) for the lines that name them. dl_m_ stays the newest TURN on every path:
+# live_extend compares it with the quantum's start, and a re-sent request is not a turn.
 #
 # TWO BANDS, BECAUSE THE TWO DECISIONS FAIL IN OPPOSITE DIRECTIONS. A grant extends the wait, so
 # it asks the strict question -- did the teammate take a turn inside the beat that just ran? --
@@ -2190,34 +2235,40 @@ teammate_quiet_for() {  # prints seconds since the most recent teammate turn in 
 # re-dispatch then starts a second one. That collision is judged on consequence, not frequency:
 # up to IDLE_SECS -- the measured point where silence starts to mean "finished elsewhere" -- the
 # cap prints the liveness-check block instead, and still exits 1, so the wait stays bounded.
-DL_AGENT=""; DL_AGE=""
+DL_AGENT=""; DL_AGE=""; DL_SENT=""
 dispatch_live() {
-  DL_AGENT=""; DL_AGE=""
+  DL_AGENT=""; DL_AGE=""; DL_SENT=""
   dl_a_="${DP_AGENTS_:-}"
   case "$dl_a_" in ''|*' '*) return 1 ;; esac
   case "$TARGETS" in *'|'*) return 1 ;; esac
   [ -n "$TEAMMATE_DIR" ] || return 1
   dl_f_="$TEAMMATE_DIR/agent-${dl_a_}.jsonl"
   [ -f "$dl_f_" ] || return 1
-  dl_r_="$(transcript_turn "$dl_f_")"
-  dl_t_="${dl_r_%% *}"; dl_k_="${dl_r_##* }"
-  case "$dl_k_" in ''|*[!0-9]*) dl_k_=0 ;; esac
-  [ "$dl_k_" -lt "$STALL_K" ] || return 1
   # A FAILED agent (dispatch_failed, below) is never LIVE or RECENT: its last turn may be an API
   # error line, which reads as a fresh turn, and a grant on it would wait on a dead writer.
   df_is_failed "$dl_a_" && return 1
-  dl_m_=""; [ "$dl_t_" = "-" ] || dl_m_="$(to_epoch "${dl_t_}Z")" || dl_m_=""
+  tt_load "$dl_f_"
+  dl_m_=""; [ "$TT_TURN" = "-" ] || dl_m_="$(to_epoch "${TT_TURN}Z")" || dl_m_=""
   [ -n "$dl_m_" ] || dl_m_="$(mtime_of "$dl_f_")"
   [ "$dl_m_" -gt 0 ] || return 1
-  dl_g_=$(( $(date +%s) - dl_m_ ))
+  dl_n_="$(date +%s)"; dl_g_=$(( dl_n_ - dl_m_ ))
   [ "$dl_g_" -lt 0 ] && dl_g_=0
   # LIVE is decided first and on BUDGET alone, so an IDLE_SECS retuned below BUDGET can only
   # narrow the RECENT band, never take away a grant.
   DL_AGENT="$dl_a_"; DL_AGE="$dl_g_"
   # A FINISHED agent (DISPATCH FINISHED, below) is STOPPED, whatever its age: no grant, no extension.
   df_is_finished "$dl_a_" && return 3
+  tt_stalled && return 4
   if [ "$dl_g_" -lt "$BUDGET" ]; then return 0; fi
-  [ "$dl_g_" -lt "$IDLE_SECS" ] || return 3
+  [ "$dl_g_" -ge "$IDLE_SECS" ] || return 2
+  # The turn age alone says STOPPED. A request re-sent inside IDLE_SECS and still open says the agent
+  # is waiting on the model, so it is still a writer.
+  [ "$TT_OPEN" != "-" ] || return 3
+  dl_o_="$(to_epoch "${TT_OPEN}Z")" || dl_o_=""
+  [ -n "$dl_o_" ] || return 3
+  dl_o_=$(( dl_n_ - dl_o_ )); [ "$dl_o_" -lt 0 ] && dl_o_=0
+  [ "$dl_o_" -lt "$IDLE_SECS" ] || return 3
+  DL_SENT="$dl_o_"
   return 2
 }
 
@@ -2227,8 +2278,9 @@ dispatch_live() {
 # polling in the same call instead of returning WAITING. Each such return woke the lead for a
 # turn whose only work was to re-arm. $1 = the epoch the current quantum started. Returns 0 to
 # extend, and charges the pending counter one beat, exactly as the re-armed call would have.
-# Scope is dispatch_live's: one target, one resolved agent, not stalled, not FAILED, LIVE. On top
-# of LIVE, the newest turn (dispatch_live's dl_m_) must be strictly AFTER the quantum's start: a
+# Scope is dispatch_live's LIVE (0) alone: one target, one resolved agent, not FAILED, FINISHED or
+# STALLED, its newest TURN inside the quantum; an open send never extends. On top of
+# LIVE, the newest turn (dispatch_live's dl_m_) must be strictly AFTER the quantum's start: a
 # transcript that exists, or whose last turn predates this quantum, is not an advancing writer,
 # so a hung agent returns at the quantum as before. ONE EXTENDER PER RECORD: nothing refuses a
 # second beat on a target that already has a live one, and two extending beats would both charge
@@ -2349,6 +2401,7 @@ live_extend() {
 OPEN_REQUEST_SECS="${AI_DLC_OPEN_REQUEST_SECS:-1200}"
 case "$OPEN_REQUEST_SECS" in ''|*[!0-9]*) OPEN_REQUEST_SECS=1200 ;; esac
 DF_AT=""; DF_FAILED=""; DF_BROKE_IDS=""; DF_FINISHED=""; DF_FREC=""
+DF_HOLD=0  # 1 once say_beat_end has scanned: every later report of that beat reads the same scan
 # DF_REC: one `<id><TAB><arm B seconds|-><TAB><arm A value|->` line per FAILED agent of the last
 # scan. An empty value is stored as `-` (a tab IFS collapses empty fields); a real arm A value
 # always carries `|`, so it is never `-`.
@@ -2370,6 +2423,7 @@ df_sc_() { DF_SC_="${COUNTER_DIR}/failed-$1-$2"; }
 DF_KEYS_=""; DF_TKEYS_=""
 df_scan() {  # $1 = 1 to rescan regardless of the memo; $2 = now (optional) -> sets DF_FAILED, DF_REC
   [ -n "$DP_ROW_AGENTS_" ] && [ -n "$TEAMMATE_DIR" ] || { DF_FAILED=""; DF_FINISHED=""; DF_FREC=""; return 0; }
+  [ "$DF_HOLD" -eq 0 ] || return 0
   ds_now_="${2:-}"; [ -n "$ds_now_" ] || ds_now_="$(date +%s)"
   if [ "${1:-0}" != 1 ] && [ -n "$DF_AT" ]; then
     ds_q_=60; [ "$POLL" -gt 60 ] && ds_q_="$POLL"
@@ -2784,7 +2838,7 @@ say_review_seats() {  # $1 = |-separated targets NOT delivered
   return 0
 }
 
-# ONE function, called from all THREE places a beat can end -- the exhaustion path,
+# ONE function, called (through say_beat_end) from all THREE places a beat can end -- the exhaustion path,
 # the chained-sibling path and the post-sleep report. A lead that reads only one of
 # them has to get the same three-way answer, and three copies of this ladder would
 # be three chances for one of them to stop agreeing.
@@ -2798,9 +2852,10 @@ say_liveness() {
   case "$sl_r_" in *' STALLED '*) sl_st_="${sl_r_#* STALLED }" ;; esac
   # echo, not say, for the reason the IDLE banner below gives: the wait itself is the wrong action.
   for sl_s_ in $sl_st_; do
-    echo "TEAMMATE STALLED ${sl_s_%:*} -- its transcript ends in ${sl_s_##*:} api-request lines with no reply"
-    echo "  after them: the model is not answering this teammate (account usage limit, auth or network),"
-    echo "  and it is not thinking. Beating again cannot fix that. Tell the operator now: only the"
+    sl_n_="${sl_s_#*:}"
+    echo "TEAMMATE STALLED ${sl_s_%%:*} -- its last ${sl_n_%%:*} requests have had no reply, and the last ${sl_n_##*:} gaps"
+    echo "  between them were each ${STALL_GAP}s or longer: the model is not answering this teammate (account"
+    echo "  usage limit, auth or network), and it is not thinking. Beating again cannot fix that. Tell the operator now: only the"
     echo "  operator can switch accounts, and a re-dispatch on the same account wedges again. Stop the"
     echo "  teammate only on the operator's word, or when the next beat reports it STALLED again."
   done
@@ -2818,6 +2873,16 @@ say_liveness() {
   else
     say "LIVENESS  a teammate in this session took a turn $(human_age "$sl_q_") ago."
   fi
+}
+# Every place a beat ends with something still out. $1 = the |-separated targets NOT delivered. The
+# failure scan runs FIRST and is then held, so say_liveness (no STALLED block for a FAILED agent) and
+# say_dispatch_failed read one scan, however long the reports between them take.
+say_beat_end() {
+  df_scan 0
+  DF_HOLD=1
+  say_liveness
+  say_dispatch_failed "$1"
+  say_review_seats "$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -2986,7 +3051,7 @@ GRANTED=""
 GRANTSPENT=""
 # dispatch_live's verdict, taken once in the exhaustion arm (the only place it decides anything)
 # and read again by the final print, so an awk over a long transcript runs at most once per beat:
-# 0 none, 1 LIVE, 2 RECENT, 3 STOPPED. DL_GRANT is 1 when the transcript alone bought this beat's grant.
+# 0 none, 1 LIVE, 2 RECENT, 3 STOPPED, 4 STALLED. DL_GRANT is 1 when the transcript alone bought this beat's grant.
 DISPATCH_LIVE=0
 DL_GRANT=0
 OLDIFS="$IFS"; IFS='|'
@@ -3110,8 +3175,8 @@ for t in $TARGETS; do
     # work (dispatch_live), read here for the grant and in live_extend for the in-call extension
     # (LIVE EXTENSION). A pure read, so a chained sibling and a
     # fresh arm after the cap get the same answer as a sleeping beat.
-    # LIVE (0) replaces the remedy, and grants only under --complete-repair; RECENT (2) and
-    # STOPPED (3) never grant (dispatch_live). Only the GRANT is gated on the mode: any resolved
+    # LIVE (0) replaces the remedy, and grants only under --complete-repair; RECENT (2),
+    # STOPPED (3) and STALLED (4) never grant (dispatch_live). Only the GRANT is gated on the mode: any resolved
     # --dispatch gets the remedy its own transcript supports (BL-721).
     # DL_GRANT marks a grant the transcript alone bought, so its PROGRESS line names the transcript.
     dispatch_live; dl_v_=$?
@@ -3120,6 +3185,7 @@ for t in $TARGETS; do
          if [ "$COMPLETE_REPAIR" -eq 1 ]; then [ "$PROGRESSED" -eq 1 ] || DL_GRANT=1; PROGRESSED=1; fi ;;
       2) DISPATCH_LIVE=2 ;;
       3) DISPATCH_LIVE=3 ;;
+      4) DISPATCH_LIVE=4 ;;
     esac
 
     if [ "$PROGRESSED" -eq 1 ] && [ "$g" -lt "$MAX_BEATS" ]; then
@@ -3215,7 +3281,7 @@ if [ -n "$EXHAUSTED" ]; then
       echo "  still working. Read it and the teammate's own last turns before you decide."
     fi
   fi
-  # The NOTE's "Decide: re-dispatch" contradicts the LIVE/RECENT block, so those two suppress it;
+  # The NOTE's "Decide: re-dispatch" contradicts the LIVE/RECENT and STALLED blocks, so those suppress it;
   # STOPPED does not, because the transcript then says nothing about the progress path's writes.
   if [ -n "$GRANTSPENT" ] && { [ "$DISPATCH_LIVE" -eq 0 ] || [ "$DISPATCH_LIVE" -eq 3 ]; }; then
     IFS='|'; for t in $GRANTSPENT; do
@@ -3236,7 +3302,11 @@ if [ -n "$EXHAUSTED" ]; then
     # IDLE_SECS -- one long tool call looks exactly like this): a bare re-dispatch would start a
     # second writer on the record the first may still be writing.
     # echo, not say, for the reason the PROGRESS line gives: --quiet must not hide what not to do.
-    echo "  LIVE DISPATCH agent-${DL_AGENT} -- its own transcript took a turn ${DL_AGE}s ago:"
+    if [ -n "$DL_SENT" ]; then
+      echo "  LIVE DISPATCH agent-${DL_AGENT} -- it is waiting on the model: last turn ${DL_AGE}s ago, request re-sent ${DL_SENT}s ago:"
+    else
+      echo "  LIVE DISPATCH agent-${DL_AGENT} -- its own transcript took a turn ${DL_AGE}s ago:"
+    fi
     echo "    ${TEAMMATE_DIR}/agent-${DL_AGENT}.jsonl"
     if [ "$DISPATCH_LIVE" -eq 1 ] && [ "$COMPLETE_REPAIR" -eq 1 ]; then
       echo "  That teammate is still writing, and all $MAX_BEATS grants are spent. A re-dispatch now"
@@ -3244,6 +3314,9 @@ if [ -n "$EXHAUSTED" ]; then
       echo "  That teammate is still working, and a turn in its transcript buys no grant outside"
       echo "  --complete-repair: a writer whose work has no file at the joined path (an inline"
       echo "  changelog append) never makes it appear. A re-dispatch now"
+    elif [ -n "$DL_SENT" ]; then
+      echo "  No turn inside the last beat, so no grant; but its request is still open, so it goes on"
+      echo "  with its work when the model answers and is still a writer on its record. A re-dispatch now"
     else
       echo "  No turn inside the last beat, so no grant; but a teammate inside one long tool call is"
       echo "  silent exactly like this and is still a writer on its record. A re-dispatch now"
@@ -3255,6 +3328,15 @@ if [ -n "$EXHAUSTED" ]; then
     fi
     echo "  re-run with --reset and beat again, or STOP that teammate first and only then"
     echo "  re-dispatch it ONCE (then re-run with --reset); if it fails again, HARD_BLOCK."
+  elif [ "$DISPATCH_LIVE" -eq 4 ]; then
+    # THIS dispatch's model is not answering it. A second agent on the same account gets no answer
+    # either, and the first may still write once the account is restored.
+    echo "  STALLED DISPATCH agent-${DL_AGENT} -- the model is not answering it; last turn ${DL_AGE}s ago:"
+    echo "    ${TEAMMATE_DIR}/agent-${DL_AGENT}.jsonl"
+    echo "  Tell the operator now: only the operator can switch accounts. Do not re-dispatch it: a new"
+    echo "  agent on the same account wedges too. Once the operator says the account is restored, re-run"
+    echo "  with --reset and beat again. Stop that teammate only on the operator's word, or when the"
+    echo "  next beat reports it STALLED again."
   elif [ "$DISPATCH_LIVE" -eq 3 ] && [ "$EX_ABSENT" -eq 1 ]; then
     # THIS dispatch's own transcript has been silent past IDLE_SECS and the path is absent. A
     # writer with no deliverable file finishes without ever writing the joined path, so this is
@@ -3290,7 +3372,7 @@ if [ -n "$EXHAUSTED" ]; then
     fi
   fi
   [ "$OWN_JOB" -eq 1 ] || echo "  Do NOT keep beating: the wait never runs forever (Rule 29, Check C)."
-  if [ -z "$PROGRESS_PATHS" ] && [ "$COMPLETE" -eq 0 ] && [ "$OWN_JOB" -eq 0 ]; then
+  if [ -z "$PROGRESS_PATHS" ] && [ "$COMPLETE" -eq 0 ] && [ "$OWN_JOB" -eq 0 ] && [ "$DISPATCH_LIVE" -ne 4 ]; then
     echo "  Before you re-dispatch: an exhausted clock is not evidence of death. If the"
     echo "  teammate may still be working, re-arm with --reset --progress-path <its"
     echo "  worktree> and this beat will extend the sequence while it keeps writing."
@@ -3299,10 +3381,8 @@ if [ -n "$EXHAUSTED" ]; then
   # re-dispatch, and "no teammate has taken a turn in an hour" is the fact that says
   # the deliverable diverged rather than the teammate being slow. Re-dispatching on a
   # path typo repeats the typo.
-  say_liveness
   # Every resolved agent, fan-out included: the not-delivered set is everything the sweep left out.
-  say_dispatch_failed "${PENDING}${PENDING:+${EXHAUSTED:+|}}${EXHAUSTED}"
-  say_review_seats "${PENDING}${PENDING:+${EXHAUSTED:+|}}${EXHAUSTED}"
+  say_beat_end "${PENDING}${PENDING:+${EXHAUSTED:+|}}${EXHAUSTED}"
   exit 1
 fi
 
@@ -3341,9 +3421,7 @@ if [ "$MAY_SLEEP" -eq 0 ]; then
     IFS='|'
   done
   IFS="$OLDIFS"
-  say_liveness
-  say_dispatch_failed "$PENDING"
-  say_review_seats "$PENDING"
+  say_beat_end "$PENDING"
   echo "  NOTE: a sibling beat already ran in this same Bash call, so this one did"
   echo "  NOT sleep and did NOT consume a beat -- two beats in one call serialize"
   echo "  into 2 x ${BUDGET}s for a wave that ONE call polls concurrently. Do not loop"
@@ -3487,9 +3565,7 @@ if [ "$N_WAITING" -eq 0 ]; then
 else
   # Only when something is STILL OUT. A join that closed needs no liveness report,
   # and printing one there would train the lead to skip the line.
-  say_liveness
-  say_dispatch_failed "$PL_OUT"
-  say_review_seats "$PL_OUT"
+  say_beat_end "$PL_OUT"
   say "BEAT COMPLETE -- ${N_DELIVERED} delivered, ${N_WAITING} still out. Consume only the DELIVERED paths, then beat again."
 fi
 

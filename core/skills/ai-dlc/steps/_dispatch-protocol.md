@@ -158,7 +158,8 @@ harness re-invokes you with its result. Branch on the exit code THEN:
              A beat that is still waiting exits 0; that is not a failure.
     exit 1 — NON-DELIVERY. Re-dispatch ONCE (--reset), then HARD_BLOCK — unless the
              beat prints `LIVE DISPATCH` or `STOPPED DISPATCH`, in which case read
-             that agent's transcript first, as the block says.
+             that agent's transcript first, as the block says, or `TEAMMATE STALLED` for
+             that teammate, in which case tell the operator first and do not re-dispatch it.
              `DISPATCH FAILED agent-<id>` — that dispatched agent died before delivering
              (harness failed notice, or an api-request with no reply past the bound):
              resume THAT agent by its id (a harness failed notice also allows
