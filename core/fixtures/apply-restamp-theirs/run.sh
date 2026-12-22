@@ -108,8 +108,8 @@ printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$STAMP"
 # apply.sh is loadable: sourcing it defines `apl_main` and returns at its column-0 source guard. It is sourced ONCE
 # here, and `AP_S=<apply.sh> ap_eng <args>` answers what `bash <apply.sh> <args>` prints and exits with, in a subshell
 # made to look like a fresh bash (core/fixtures/lib/inproc.sh). A copy of the reconcile directory is sourced inside
-# that run's own subshell. KEPT END TO END: the two `cli` cells (cli-pass, cli-refuse), each byte-compared with the
-# in-process answer, and the real pre-push hook (EXIT trap, set -m pool, top-level exit), which cells.decl names.
+# that run's own subshell. KEPT END TO END: the `cli` cells (cli-pass, cli-refuse, cli-error), each byte-compared with the
+# in-process answer. The real pre-push hook is asked in process too (pp_drive below).
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" 2>/dev/null || { echo "FIXTURE BROKEN: core/fixtures/lib/inproc.sh absent beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
@@ -374,22 +374,42 @@ if ! grep -q 'ai-dlc-applying' "$PREPUSH" 2>/dev/null; then
   skip "pre-push mid-pull refusal" "the resolved pre-push ($PREPUSH) predates the in-flight marker; it lands with this same pull"
 else
 echo "HERMETIC-CONSUMED $PREPUSH"
+# The hook is asked in process (BL-878): inproc_run sources it in its own subshell, where its top-level exit, its EXIT
+# trap and its `set -m` pool groups all live and end. INPROC_LOADED is cleared for that pass, or it would be logged under
+# apply.sh. A hook that predates the wrap is started as a process; one carrying half of it FAILs.
+PP_INPROC=0
+grep -qxF 'pph_main() {' "$PREPUSH"; _pd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PREPUSH"; _pg=$?
+case "$_pd$_pg" in
+  00) PP_INPROC=1 ;;
+  11) echo "  note  $PREPUSH predates the in-process wrap: both marker drives start it as a process" ;;
+  01|10) bad "$PREPUSH carries one half of the in-process wrap (pph_main line: rc $_pd, column-0 source guard: rc $_pg) -- a respelled hook this fixture cannot drive"
+     report_end apply-restamp-theirs ;;
+  *) echo "FIXTURE ERROR: cannot read $PREPUSH (grep exit $_pd/$_pg)" >&2; exit 2 ;;
+esac
+# pp_drive <out>: the hook over $PP, in a subshell, so the cd, the export and the cleared INPROC_LOADED end with it. Never
+# call it inside $( ): bash 3.2 undoes the redirections there before the hook's EXIT trap runs, and its line leaks to stderr.
+pp_drive() (
+  cd "$PP" || return 125
+  export AI_DLC_READSET_LIVE_TRACE=0
+  if [ "$PP_INPROC" = 1 ]; then INPROC_LOADED=""; inproc_run "$PREPUSH" pph_main; else bash "$PREPUSH"; fi
+) </dev/null > "$1" 2>&1
 PP="$WORK/pptree"
 mkdir -p "$PP/.claude" "$PP/tests/fixtures/x" || exit 2
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PP/tests/fixtures/x/run.sh"
 : > "$PP/.claude/.ai-dlc-applying"
-pp_out="$(cd "$PP" && FXCELL=e2e-marker-refuses AI_DLC_READSET_LIVE_TRACE=0 bash "$PREPUSH" </dev/null 2>&1)"; pp_rc=$?
+pp_drive "$WORK/pp1.out"; pp_rc=$?; pp_out="$(cat "$WORK/pp1.out")"
 if grep -q 'ai-dlc-applying' <<<"$pp_out" && [ "$pp_rc" -ne 0 ]; then
   ok "pre-push REFUSES the fixture suite while the marker exists, and names the file"
 else
   bad "pre-push ran the suite on a mid-pull tree (rc=$pp_rc) — the marker is written but nothing reads it"
 fi
 rm -f "$PP/.claude/.ai-dlc-applying"
-pp_out2="$(cd "$PP" && FXCELL=e2e-marker-absent AI_DLC_READSET_LIVE_TRACE=0 bash "$PREPUSH" </dev/null 2>&1)"
-if ! grep -q 'ai-dlc-applying' <<<"$pp_out2"; then
+pp_drive "$WORK/pp2.out"; pp_out2="$(cat "$WORK/pp2.out")"
+if ! grep -q 'ai-dlc-applying' <<<"$pp_out2" && grep -qE '^ +ok +x$' <<<"$pp_out2"; then
   ok "  control: with no marker the suite runs normally (the guard is not always-on)"
 else
-  bad "  the guard fires with no marker present — it would block every push forever"
+  bad "  with no marker present the guard fired (it would block every push forever) or the suite did not run fixture x: $(tail -5 <<<"$pp_out2" | tr '\n' ' ')"
 fi
 fi
 

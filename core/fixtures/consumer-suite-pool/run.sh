@@ -55,6 +55,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/pool-span.sh" || { echo "FIXTURE BROKEN: cannot source lib/pool-span.sh" >&2; exit 2; }
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 broken() { printf '  FAIL  %s\n' "$1" >&2; echo "consumer-suite-pool: FIXTURE BROKEN" >&2; exit 2; }
 
 echo "consumer-suite-pool:"
@@ -82,6 +83,21 @@ while [ -n "$d" ] && [ "$d" != "/" ] && [ "$d" != "." ]; do
   d="$(dirname "$d")"
 done
 [ -n "$HOOK" ] || broken "cannot locate the pre-push hook in either layout (core/git-hooks/pre-push or .githooks/pre-push) above $HERE"
+
+# THE HOOK IS ASKED IN PROCESS (BL-878): it carries its body as pph_main and runs it only when started, so every drive
+# below calls pph_main through lib/inproc.sh's inproc_run, and only the three cli cells start it. A consumer one pull
+# behind holds a hook that predates the wrap, and sourcing that one would run a push here, so both halves are read
+# first: with neither, every drive starts the hook, and the cli cells, which would compare two starts, do not run.
+grep -qxF 'pph_main() {' "$HOOK"; _pw1=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _pw2=$?
+[ "$_pw1" -le 1 ] && [ "$_pw2" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_pw1/$_pw2)" >&2; exit 2; }
+CSP_WRAP=0; CSP_EXPECT=54
+case "$_pw1$_pw2" in
+  00) CSP_WRAP=1; CSP_EXPECT=57 ;;
+  11) printf '  ..    %s predates the in-process wrap: every drive starts it as a program, and the three cli cells do not run\n' "$HOOK" ;;
+  *) bad "$HOOK carries one half of the in-process wrap (pph_main line: rc $_pw1, column-0 source guard: rc $_pw2) -- a respelled subject this fixture cannot drive"
+     report_end consumer-suite-pool ;;
+esac
 
 echo "HERMETIC-CONSUMED $(cd "$(dirname "$HOOK")" && pwd -P)/${HOOK##*/}"
 # The hermetic runner, installed into the BL-998 world (arm 7b) as a consumer holds it.
@@ -243,8 +259,69 @@ new_retained() {               # new_retained <tree>
 # Drive the hook. stdin is /dev/null, never a terminal: on a terminal the hook's own
 # `[ -t 0 ]` guard leaves PUSH_REFS empty and arm 0 says so, which is a different run
 # from the one a real push makes.
-drive() {                      # drive <tree> <outfile> <cell>  -> rc
-  hook_drive "$1" "$2" FXCELL="$3"
+# hook_run takes hook_drive's arguments and leaves its rc in HOOK_RC. hook_drive's one `bash <hook> <args>` is answered by a `bash`
+# function in this subshell: inproc_run sources the WORLD'S copy of the hook, removes this function with every other one
+# the hook did not define (so the hook's own `bash` calls reach the real program), keeps the exported values hook_drive
+# set, and runs pph_main. INPROC_LOADED names the shipped hook, so the pass is counted against its declared path and
+# never the world's. `$$` in the hook is this fixture's pid, so drives stay sequential. EQ_ERR, when set, takes stderr.
+# NEVER CALL IT INSIDE `$( )`: under a command substitution bash 3.2 undoes the redirections around the call before the
+# hook's EXIT trap runs, so a push that ends in `exit` prints its refusal-record line on this fixture's stderr.
+EQ_ERR=""
+hook_run() {
+  (
+    if [ "$CSP_WRAP" = 1 ]; then
+      bash() {
+        local _f="$1"; shift
+        INPROC_LOADED="$HOOK"
+        if [ -n "$EQ_ERR" ]; then inproc_run "${_f%/*}/pre-push" pph_main "$@" 2> "$EQ_ERR"
+        else inproc_run "${_f%/*}/pre-push" pph_main "$@"; fi
+      }
+    fi
+    hook_drive "$@"
+  ) > "$WORK/hook.rc"
+  read -r HOOK_RC < "$WORK/hook.rc" || HOOK_RC=""
+}
+
+# THE STARTED HOOK AGAINST pph_main (BL-878), one cli cell per exit the hook has. An arm's own drive is the in-process
+# side: eq_in copies its world before the drive, and eq_cell later puts that copy at the SAME path, starts the hook over
+# it, and compares stdout, stderr and exit byte for byte.
+#   cli-green    exit 0  the lock world (one unit)
+#   cli-blocked  exit 1  the empty1 world (no unit)
+#   cli-refused  exit 2  the stall2 world, at one worker so the units finish in one order
+eq_in() {                      # eq_in <tree> <outfile> [NAME=value ...]: one in-process drive, its rc in EQ_RC
+  local t="$1" o="$2"
+  if [ "$CSP_WRAP" != 1 ]; then hook_run "$@"; EQ_RC="$HOOK_RC"; return 0; fi
+  [ ! -e "$t.verdicts" ] && cp -Rp "$t" "$t.w0" || broken "eq_in: could not copy the world $t before its drive"
+  EQ_ERR="$t.i.err"; hook_run "$@"; EQ_RC="$HOOK_RC"; EQ_ERR=""
+  # The arms read one merged file, as from any other drive.
+  cp "$o" "$t.i.out" && cat "$t.i.err" >> "$o" || broken "eq_in: the in-process drive of $t left no output"
+}
+eq_swap() {                    # eq_swap <from> <to>: renames a world and, where it has one, its verdict store
+  mv "$1" "$2" && { [ ! -e "$1.verdicts" ] || mv "$1.verdicts" "$2.verdicts"; } || broken "eq_swap: could not rename $1 to $2"
+}
+# eq_norm <file>: what two runs of one program cannot share, and nothing else. (1) a step's elapsed whole seconds;
+# (2) the UTC stamp and the pid that name a red run's retained copy;
+# (3) the line bash prints when macOS refuses a job's second setpgid: the hook's shell and the pool it launches under
+# `set -m` both set the pool's group, and which call loses follows the scheduler, started or in process alike.
+eq_norm() {
+  sed -E -e 's/^(   \.\.    step elapsed )[0-9]+s$/\1<N>s/' \
+    -e 's/(ai-dlc-fixture-failures\.)[0-9]{8}T[0-9]{6}Z\.[0-9]+$/\1<STAMP>.<PID>/' \
+    -e '/: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$/d' "$1"
+}
+eq_cell() {                    # eq_cell <cell> <tree> <want rc> <positive line> [NAME=value ...]
+  local c="$1" t="$2" want="$3" pos="$4" irc="$EQ_RC" crc s
+  shift 4
+  [ "$CSP_WRAP" = 1 ] || return 0
+  eq_swap "$t" "$t.i"; eq_swap "$t.w0" "$t"
+  crc="$( bash() { command bash "$@" 2> "$t.c.err"; }; hook_drive "$t" "$t.c.out" FXCELL="$c" "$@" )"
+  eq_swap "$t" "$t.c"; eq_swap "$t.i" "$t"
+  for s in i c; do eq_norm "$t.$s.out" > "$t.$s.nout" && eq_norm "$t.$s.err" > "$t.$s.nerr" || broken "$c: side $s left no output"; done
+  if [ "$irc" = "$want" ] && [ "$crc" = "$want" ] && grep -qxF -- "$pos" "$t.i.nout" && grep -qxF -- "$pos" "$t.c.nout" \
+     && cmp -s "$t.i.nout" "$t.c.nout" && cmp -s "$t.i.nerr" "$t.c.nerr"; then
+    ok "$c: the started hook and pph_main in process agree on exit $want, stdout ($(grep -c . < "$t.c.nout") lines) and stderr"
+  else
+    bad "$c: the started hook (exit $crc) and pph_main in process (exit $irc) disagree, or one lacks exit $want or the line '$pos': $(diff "$t.c.nout" "$t.i.nout" | head -4 | tr '\n' '|') stderr: $(diff "$t.c.nerr" "$t.i.nerr" | head -4 | tr '\n' '|')"
+  fi
 }
 
 # ------------------------------------------------- world cells, builders and the drive ---
@@ -309,19 +386,22 @@ at_snap() {                    # at_snap <tree>: read each held descriptor once,
 # with a LIVE pid (this fixture's own) on a green suite: the record must come back byte-identical, the
 # run must say it skipped the merge, and the lock must still be the holder's. The green world is its
 # ALLOW twin: no lock, and the record is merged (at_dur atomic).
+# In process the hook's own pid is this fixture's too, so the pid alone cannot name the holder: the lock is taken an hour
+# ago, and "still the holder's" is the whole pid file, byte for byte. A hook that rewrote it would write its own time.
 C_LOCK=""
 cw_lock() {
   seed "$1" "$2" || broken "seed failed"
   mkfx "$1" alpha 0
   printf 'alpha 777\n' > "$1/.git/ai-dlc-fixture-durations" || broken "could not seed the durations record"
-  mkdir "$1/.git/ai-dlc-fixture-durations.lock" && printf '%s %s\n' "$$" "$(date +%s)" > "$1/.git/ai-dlc-fixture-durations.lock/pid" \
+  mkdir "$1/.git/ai-dlc-fixture-durations.lock" && printf '%s %s\n' "$$" "$(($(date +%s) - 3600))" > "$1/.git/ai-dlc-fixture-durations.lock/pid" \
+    && cp "$1/.git/ai-dlc-fixture-durations.lock/pid" "$1.lockpid" \
     || broken "could not take the durations lock for the lock world"
 }
 lock_snap() {                  # lock_snap <tree> <outfile>
   C_LOCK=no
   [ "$(cat "$1/.git/ai-dlc-fixture-durations" 2>/dev/null)" = 'alpha 777' ] \
     && grep -q 'durations record: another push holds' "$2" \
-    && [ "$(cut -d' ' -f1 "$1/.git/ai-dlc-fixture-durations.lock/pid" 2>/dev/null)" = "$$" ] && C_LOCK=yes
+    && [ -s "$1.lockpid" ] && cmp -s "$1.lockpid" "$1/.git/ai-dlc-fixture-durations.lock/pid" && C_LOCK=yes
 }
 # AN EMPTY PID FILE IS A WRITER MID-WRITE, NOT A MALFORMED LOCK. readset_lock_stale, cut from the hook
 # under test, judges a lock dir holding an empty pid file: a fresh one must read HELD (a concurrent push
@@ -373,7 +453,8 @@ cw_pool() {
 }
 cw_run() {                     # cw_run <world> <tree> <hook> -> builds, drives and loads the world's state
   "cw_$1" "$2" "$3"
-  csp_load "$2" "$(drive "$2" "$2.out" "e2e-hook-$1")" "$2.out"
+  if [ "$1" = lock ]; then eq_in "$2" "$2.out"; csp_load "$2" "$EQ_RC" "$2.out"
+  else hook_run "$2" "$2.out"; csp_load "$2" "$HOOK_RC" "$2.out"; fi
   at_snap "$2"
   [ "$1" = lock ] && lock_snap "$2" "$2.out"
   unset CSP_OBSERVE
@@ -443,7 +524,7 @@ seed "$T" "$HOOK" || broken "seed failed"
 mkdir -p "$T/tests/fixtures/pend" "$T/tests/fixtures/near"
 printf '#!/usr/bin/env bash\necho "  PENDING  csp: the subject is absent"\necho "PENDING  csp: a second absent part"\nexit 0\n' > "$T/tests/fixtures/pend/run.sh"
 printf '#!/usr/bin/env bash\necho "near: not PENDING  here"\necho "PENDING (one space, a different row)"\nexit 0\n' > "$T/tests/fixtures/near/run.sh"
-p_rc="$(drive "$T" "$WORK/pend.out" e2e-hook-pend)"
+hook_run "$T" "$WORK/pend.out"; p_rc="$HOOK_RC"
 if [ "$p_rc" = 0 ] \
    && grep -qxF '   ok    pend  (2 PENDING row(s): its subject is absent, so those parts checked nothing)' "$WORK/pend.out" \
    && grep -qxF '   ok    near' "$WORK/pend.out" \
@@ -549,6 +630,7 @@ if [ "$C_RC" = 0 ] && [ "$C_LOCK" = yes ]; then
 else
   bad "a held durations lock was not honoured (rc=$C_RC, lockheld=$C_LOCK): $(grep 'durations record' "$WORK/lock.out" | head -1)"
 fi
+eq_cell cli-green "$WORK/lock" 0 'pre-push: all gates green.'
 C_HOOK="$HOOK"
 BASE_ls="$(csp_vec lsf lso)"
 if [ "$BASE_ls" = "$(printf 'lsf=held\nlso=stale')" ]; then
@@ -560,12 +642,13 @@ fi
 # ------------------------------------------------- 3. the empty-suite guard, twice --
 # FORM 1: tests/fixtures exists and the glob matches no directory.
 T="$WORK/empty1"; seed "$T" "$HOOK" || broken "seed failed"
-rc="$(drive "$T" "$WORK/empty1.out" e2e-hook-empty1)"
+eq_in "$T" "$WORK/empty1.out"; rc="$EQ_RC"
 if [ "$rc" = 1 ] && grep -q 'no fixtures found' "$WORK/empty1.out"; then
   ok "an empty tests/fixtures/ FAILS the push (glob matches nothing)"
 else
   bad "an empty tests/fixtures/ did not fail (rc=$rc) — an empty suite passes every assertion it never made"
 fi
+eq_cell cli-blocked "$T" 1 '   FAIL  no fixtures found -- an empty suite passes every assertion it never made'
 
 # FORM 2: directories exist, none carries a run.sh. This is the form the old loop
 # returned 0 on with no output at all, and it is the likelier one in practice: a
@@ -611,7 +694,7 @@ T="$WORK/serial"; seed "$T" "$HOOK" || broken "seed failed"
 export CSP_OBSERVE="$T/observe" CSP_BARRIER_N=12; mkdir -p "$CSP_OBSERVE"
 for n in alpha bravo charlie delta; do mkfx_observe "$T" "$n"; done
 csp_head "$T"
-rc="$(hook_drive "$T" "$WORK/serial.out" FXCELL=e2e-hook-serial AI_DLC_FIXTURE_JOBS=1)"
+hook_run "$T" "$WORK/serial.out" AI_DLC_FIXTURE_JOBS=1; rc="$HOOK_RC"
 max_ser="$(sort -n "$T/observe/../seen" 2>/dev/null | tail -1)"
 if [ "$rc" = 0 ] && [ "${max_ser:-0}" = 1 ]; then
   ok "AI_DLC_FIXTURE_JOBS=1 runs them one at a time (max observed in flight: 1) — the knob is live and the observation is real"
@@ -767,8 +850,8 @@ st_world() {                   # st_world <tree> <hook> <stubs...> : seed, expor
   for n in "$@"; do st_stub "$t" "$n"; case "$n" in p|s|w|g|f) mkdir -p "$t/gate/$n" ;; esac; done
   export CSP_PIDS="$t/pids" CSP_FIFO="$t/fifo" CSP_STALL="$ST" CSP_GATE="$t/gate"
 }
-st_drive() {                   # st_drive <tree> <outfile> -> rc
-  hook_drive "$1" "$2" FXCELL="$3" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST"
+st_drive() {                   # st_drive <tree> <outfile> -> rc in HOOK_RC
+  hook_run "$1" "$2" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST"
 }
 # st_alive <tree> <stub>: count the stub's RECORDED pids still alive, and kill each by that pid.
 st_alive() {
@@ -784,7 +867,7 @@ st_refused() { grep -q "REFUSED  $2  (no progress for $ST polls; a refusal costs
 
 T="$WORK/stall"; st_world "$T" "$HOOK" h p s w g gh f
 csp_head "$T"
-rc="$(st_drive "$T" "$WORK/stall.out" e2e-hook-stall)"
+st_drive "$T" "$WORK/stall.out"; rc="$HOOK_RC"
 # SEED VALIDITY FIRST: (gh)'s grandchild must really sit in another group, or the kill arm below
 # would pass against a walk that never leaves the leader's group.
 g_pp="$(cat "$T/pids/gh.pgid.parent" 2>/dev/null)"; g_gc="$(cat "$T/pids/gh.pgid.gc" 2>/dev/null)"
@@ -838,7 +921,8 @@ fi
 T="$WORK/stall2"; st_world "$T" "$HOOK" h
 mkfx_g "$T" alpha 0
 csp_head "$T"
-rc="$(st_drive "$T" "$WORK/stall2.out" e2e-hook-stall2)"
+# One worker: the `done k/N` lines print in completion order, which two workers would leave to the scheduler.
+eq_in "$T" "$WORK/stall2.out" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST" AI_DLC_FIXTURE_JOBS=1; rc="$EQ_RC"
 h2_live="$(st_alive "$T" h)"
 if [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ] \
    && ! grep -q '^pre-push: REFUSED\. A fixture unit made no progress and was killed;' "$WORK/stall2.out"; then
@@ -853,6 +937,9 @@ if [ "$rc" = 2 ] && csp_rec_is "$T" REFUSED; then
 else
   bad "after the exit-$rc refusal the refusal record is not one REFUSED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
 fi
+# The started side's stub pids land in its own copy ($T.c/pids), which the leak arm at the end reads too.
+eq_cell cli-refused "$T" 2 "   REFUSED  h  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" \
+  "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST" AI_DLC_FIXTURE_JOBS=1
 
 # THE WATCHER DIES WITH ITS WORKER. The hook's worker body is extracted and run as a lone worker over
 # one hanging stub; the worker is then SIGKILLed by its recorded pid. The watcher pid the worker recorded
@@ -1072,19 +1159,19 @@ bl_mk() {                      # bl_mk <tree> <hook> <runner>: the declared, com
   printf 'src/a.sh\n' > "$1/tests/fixtures/pend/inputs.decl"; printf 'src/a.sh\n' > "$1/tests/fixtures/near/inputs.decl"
   ( cd "$1" && git add -A && git commit -qm seed ) >/dev/null 2>&1
 }
-bl_drv() {                     # bl_drv <tree> <outfile> <cell> -> rc; the store is <tree>.vs, the counter never armed inside
-  ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE; hook_drive "$1" "$2" FXCELL="$3" AI_DLC_VERDICT_STORE="$1.vs" )
+bl_drv() {                     # bl_drv <tree> <outfile> > <rc file> (never `$( )`, see hook_run); the store is <tree>.vs, the counter never armed inside
+  ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE; hook_run "$1" "$2" AI_DLC_VERDICT_STORE="$1.vs"; printf '%s\n' "$HOOK_RC" )
 }
 bl_k() { printf '%s.vs/fixture-keys/%s' "$1" "$(git -C "$1" rev-list --max-parents=0 HEAD | LC_ALL=C sort | sed -n 1p)"; } # bl_k <tree>: its key records
 bl_entry() { grep -lx '#fixture pend' "$1.vs"/*/* 2>/dev/null; }   # bl_entry <tree>: pend's store entry
 bl_p1() {                      # bl_p1 <prefix> <hook> <runner>: builds and drives P1 at <prefix>.p1
   mkdir -p "$1.p1.vs" && bl_mk "$1.p1" "$2" "$3" || broken "BL-998 world seed failed"
-  printf '%s' "$(bl_drv "$1.p1" "$1.p1.out" e2e-hook-bl-p1)" > "$1.p1.rc"
+  bl_drv "$1.p1" "$1.p1.out" > "$1.p1.rc"
 }
 bl_seed() {                    # bl_seed <seed> <prefix> <post-P1 tree> [<hook>]: copies, seeds and drives <prefix>.<seed>
   local s="$1" p="$2" b="$3" t="$2.$1" k e n
-  if [ "$s" = s4 ]; then [ -f "$p.s2.out" ] || bl_seed s2 "$p" "$b" "${4:-}"; bl_drv "$p.s2" "$p.s4.out" e2e-hook-bl-s4 > "$p.s4.rc"; return; fi
-  if [ "$s" = s5 ]; then [ -f "$p.su.out" ] || bl_seed su "$p" "$b" "${4:-}"; bl_drv "$p.su" "$p.s5.out" e2e-hook-bl-s5 > "$p.s5.rc"; return; fi
+  if [ "$s" = s4 ]; then [ -f "$p.s2.out" ] || bl_seed s2 "$p" "$b" "${4:-}"; bl_drv "$p.s2" "$p.s4.out" > "$p.s4.rc"; return; fi
+  if [ "$s" = s5 ]; then [ -f "$p.su.out" ] || bl_seed su "$p" "$b" "${4:-}"; bl_drv "$p.su" "$p.s5.out" > "$p.s5.rc"; return; fi
   if [ "$s" = cl ]; then cl_seed "$p" "$b" "${4:-}"; return; fi
   if [ "$s" = cd ]; then cd_seed "$p" "$b" "${4:-}"; return; fi
   cp -Rp "$b" "$t" && cp -Rp "$b.vs" "$t.vs" || broken "BL-998 seed $s: copying the post-P1 world failed"
@@ -1106,7 +1193,7 @@ bl_seed() {                    # bl_seed <seed> <prefix> <post-P1 tree> [<hook>]
         sed '$d' "$e" > "$t.e"; cp "$t.e" "$e" ;;
     *) broken "BL-998: unknown seed $s" ;;
   esac
-  bl_drv "$t" "$p.$s.out" "e2e-hook-bl-$s" > "$p.$s.rc"
+  bl_drv "$t" "$p.$s.out" > "$p.$s.rc"
 }
 cl_strip() {                   # cl_strip <cl tree> <fx>...: drops `#modes v1`/`#mode` lines from each named consumer-layout record (a record written before mode keys)
   local t="$1" f b n=0; shift
@@ -1151,7 +1238,7 @@ cl_seed() {                    # cl_seed <prefix> <post-P1 tree> [<hook>]: the c
     || broken "BL-998 seed cl: the census did not select both fixtures: $(tr '\n' '|' < "$p.cl0.out" | tail -c 300)"
   for i in a b x a2; do   # x: a tree whose keys differ, pushed over a's records; a2: a's content again (the content-keyed record)
     ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE
-      hook_drive "$t" "$p.cl$i.out" FXCELL="e2e-hook-bl-cl-$i" PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$t.ct$i" AI_DLC_VERDICT_STORE="$t.vs" ) > "$p.cl$i.rc"
+      hook_run "$t" "$p.cl$i.out" PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$t.ct$i" AI_DLC_VERDICT_STORE="$t.vs"; printf '%s\n' "$HOOK_RC" ) > "$p.cl$i.rc"
     if [ "$i" = x ]; then   # D2: the foreign tree's record now says 9; a2's skip must still name the side record's own 2
       for f in "$t.vs/consumer-placement-keys"/*/pend.key; do [ -f "$f" ] && sed '4s/.*/#pending 9/' "$f" > "$f.t" && mv "$f.t" "$f" || broken "BL-1221 seed cl: no pend.key to poison after push x"; done
       # BL-1155 D1: both records lose their mode header, so a2's `h` skips meet header-less records (snapshot m0).
@@ -1220,7 +1307,7 @@ cd_seed() {                    # cd_seed <prefix> <post-P1 tree> [<hook>]: BL-11
       && fx_inproc "$HOOK" && cl_write "$o" ) || broken "BL-1155 seed cd: the census over tree d0 failed: $(tr '\n' '|' < "$p.cd0.out" | tail -c 300)"
   cl_strip "$w" pend && cl_snap "$w" "$p.m4" || broken "BL-1155 seed cd: stripping pend.key's mode header after the d0 census failed"
   ( unset FXCOUNT_DIR FXCOUNT_RC FXCOUNT_JUDGE
-    hook_drive "$w" "$p.cd.out" FXCELL=e2e-hook-bl-cd PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$w.ctd1" AI_DLC_VERDICT_STORE="$w.vs" ) > "$p.cd.rc"
+    hook_run "$w" "$p.cd.out" PREPUSH_POOL_DEPTH=0 AI_DLC_FIXTURE_JOBS=2 AI_DLC_FX_CL_TREE="$w.ctd1" AI_DLC_VERDICT_STORE="$w.vs"; printf '%s\n' "$HOOK_RC" ) > "$p.cd.rc"
   cl_snap "$w" "$p.m5" || broken "BL-1155 seed cd: snapshotting the records after the d1 push failed"
 }
 bl_cell() {                    # bl_cell <seed>.<observable>, read off the loaded prefix C_T
@@ -1424,4 +1511,4 @@ fi
 # emitted from inside a conditional: an assertion that never executed prints nothing,
 # and a short green report reads exactly like a complete one. This is the same
 # property the hook itself now asserts about its own workers, one layer out.
-report_end consumer-suite-pool 54
+report_end consumer-suite-pool "$CSP_EXPECT"

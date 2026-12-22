@@ -154,6 +154,12 @@ r="$(drive "$(cat "$ROOT/.p_core4")")"
 [ "$r" = allow ] && ok "resume block in CORE's mandated '----' form -> ALLOW" \
                  || bad "BLOCKED a handoff that follows steps/handoff.md step 4 verbatim ($r) — the check fires on COMPLIANCE"
 
+{ cat "$(cat "$ROOT/.p_core4")"
+  printf '%s\n' '{"type":"api-request-blob","sessionId":"fx","hash":"h1","message":{"role":"assistant","content":[{"type":"text","text":"Pushing the branch now."}]}}'; } > "$ROOT/core4blob.jsonl"
+r="$(drive "$ROOT/core4blob.jsonl")"
+[ "$r" = allow ] && ok "the same resume block followed by an api-request-blob copy of an earlier reply -> ALLOW" \
+                 || bad "BLOCKED ($r): a copied earlier reply was read as the last one, so the resume block went unseen"
+
 r="$(drive "$(cat "$ROOT/.p_six")")"
 [ "$r" = allow ] && ok "resume block with six hyphens -> ALLOW (delimiter is -{4,}, not a count)" \
                  || bad "six-hyphen delimiter rejected ($r) — this is what the consumer emits today"

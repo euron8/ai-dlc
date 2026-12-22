@@ -54778,3 +54778,50 @@ Step: n/a
 Provenance: batch 286, cluster SHARDDIR; ids allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1354 — with context-mode active, a whole native Read of a 4 to 16 KB AI/DLC file returns a short stub instead of the file
+
+**LANDED (v0.1359.0).** Batch 286, cluster READFULL; filed and closed in one release.
+- `core/hooks/ai-dlc-recover-gate.sh` adds `offset: 1` to a whole Read of an AI/DLC file, through `updatedInput` and with no permission decision. The plugin leaves a Read with an offset alone, so the same whole file arrives. A Read the recovery gate refuses is refused as before, with no rewrite.
+- The scope is one predicate, `is_whole_read_norm` in `core/hooks/ai-dlc-protected-set.sh`: every protected path, everything under a `_bmad-output/` directory wherever it sits in the path, the installed `.claude/` directories AI/DLC uses, and the same paths inside `.claude/worktrees/<id>/`. Images, PDFs and notebooks are left out.
+- `core/hooks/ai-dlc-handoff-entry.sh` counts a step Read with offset 1 and no limit as a whole Read unless its response shows it came back in part; a partial one closes the gate only when the rest has been read. An in-scope Read that still arrives with neither offset nor limit is not merged into the read-intent record, and one line tells the reader to read again with offset 1. For the gate such a step Read still counts as whole, as before.
+- `core/hooks/ai-dlc-rules-floor.sh` checks the installed plugin once per build, at session start, resume or compaction: it runs the plugin's own hook on a synthetic Read with offset 1 and on the same Read bare, and on a Bash result when neither was cut. The verdict (`clean`, `cut`, `nocut` or `unresolved`) is recorded in `_bmad-output/.context-mode-canary`. `cut` and `unresolved` warn at every start, resume and compaction. Each run of the plugin is stopped at 15 s; that ends the check, warns, and records nothing.
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: the four hooks above, `core/schemas/pipeline-state-paths.json`.
+
+Goal: a native Read with no offset, limit or view_range of an AI/DLC file delivers the file, not a context-mode stub. One done condition: with context-mode 2.2.24 active, a bare in-scope Read of a 4,097 to 16,384 B file returns the whole text to the lead and to a subagent, and a later plugin or harness change that breaks this is reported.
+
+Evidence, driven by ai-dlc-b5 on the plugin's own `hook.mjs`:
+- A bare Read of 4,096 B arrives intact. At 4,097 B and over the result is replaced: `pm.md`, 15,560 B, gave 319 B. Over 16,384 B the Read is denied at PreToolUse for an agent that holds the `ctx_*` tools. With offset 1 the result was intact in every case.
+- graph's 19 agent definitions, at 10,000 B: plugin 2.1.7 left 19 of 19 intact, 2.2.24 cut 19 of 19. The lead and general-purpose agents are cut on both.
+- Live `claude -p` runs, lead and subagent, on a 10,641 B file: a stub without the rewrite, the whole file with it.
+
+Evidence from one hand's count of graph transcripts, NOT re-derived by the owner: 10,745 transcripts, 2026-10-07 to 2026-12-22. 833 Reads were cut since 2026-11-09, all before 2.2.24; they asked for 7,183,699 B and got 204,232 B. After the first cut, bare Reads in the size band were cut 638 of 641 times for the lead, 184 of 184 for subagents with no role file and 0 of 5,172 for role agents. 98 cuts have no later path-matched Read; that is not a count of harm.
+
+Evidence from one hand's audit at 2da072af3, only the main rows re-checked by the owner: 16 groups of instructions are exposed, and 32 shipped `.md` files are in the size band.
+
+No committed graph record was found that names a cut Read as the cause of a failure.
+
+Result, on a tree built by `scripts/install.sh`, live `claude -p` runs on Claude Code 2.1.356 with context-mode 2.2.24: bare Reads of a 9,929 B file under `.claude/skills/ai-dlc/` and a 9,926 B file under `_bmad-output/` delivered 10,225 and 10,222 B (line numbers included) to the lead and the same to a general-purpose subagent. With only the recovery gate unregistered, the same Reads delivered 371 and 368 B. After a rewritten Read, an Edit and a full Write of the file both succeed, and a second identical Read returns the whole file again.
+
+Cost: no process start is added to the gate on any call. The entry hook starts one more `jq` on a whole step Read (8 to 9) and none on a ranged or source-file Read. A session start on a tree with a rule file, where the user settings file (`~/.claude/settings.json`) is the only one of the three present, goes from 15 process starts to 23 when the plugin build is new, two of them `node`; 16 when the build is already recorded `clean`, and 20 when it is recorded `unresolved`. A project `.claude/settings.json` and a `.claude/settings.local.json` each add one `jq` to the new-build and `unresolved` cases and none to `clean`.
+
+Which installed plugin is checked: the first entry in `installed_plugins.json`, in array order, that is user- or managed-scope or whose `projectPath` is this project. Measured on Claude Code 2.1.356 with 11 `claude -p` runs on scratch configurations, reading the loaded version from the init event: array order decides, scope and version number do not, and another project's entry is skipped. Not tested: interactive sessions, managed scope, other Claude Code versions.
+
+Limits:
+- Proven on context-mode 2.2.24 only.
+- `nocut` cannot fully tell "no longer cuts Reads" from "no longer recognises our Read payload": the Bash probe shares the plugin's decode, store and replace path but not its Read-specific code. The notice names both.
+- A harness that ignores `updatedInput` still credits the snapshot slice; the entry hook's line is the only signal.
+- Not rewritten: a path with a backslash, a Read with any other key, images.
+- In a project with an extensions layer file and no `_bmad-output/` directory yet, a path that only the layer protects is not rewritten, because the layer's cached copy has nowhere to live.
+- A plugin updated mid-session is seen at the next compaction, resume or start.
+- A file over 16,384 B is still denied by the plugin, on the original input, for an agent that holds the `ctx_*` tools.
+- A project that moves its state directory with `AI_DLC_STATE_DIR` gets no rewrite there, and its slice Read is not credited, until BL-1353 lands.
+- A plugin that never answers costs up to 15 s at each start, resume or compaction, because that result is not recorded.
+
+Step: n/a
+
+Related: BL-1212 (the read-intent record this shares a hook with). BL-868: no load-dependent test is added.
+
+Provenance: batch 286, cluster READFULL; id allocated by lead ai-dlc-99.
+
+verify: manual

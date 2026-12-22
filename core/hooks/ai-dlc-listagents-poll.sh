@@ -24,12 +24,17 @@
 #
 # FAIL OPEN, ALWAYS. This hook never denies on a state it could not read: no jq, an unparseable
 # payload, no `tool_use_id`, no transcript, no subagent file, and the incoming call's own line not
-# on disk within the wait (lap_wait_own_line) each ALLOW silently. A multi-call message's lines
-# reach the transcript only after its PreToolUse hooks return, so a ListAgents that shares its
-# message with another call is allowed after the wait; that is the stated cost.
+# on disk within the wait (lap_wait_own_line) each ALLOW silently.
 #
-# KNOB. `AI_DLC_LISTAGENTS_WAIT`: seconds to wait for the incoming call's own line, an integer
-# 0..10, default 1; anything else is 1. 0 reads once and never sleeps (fixtures set it). The default
+# JUDGE FIRST, THEN WAIT. A multi-call message's lines reach the transcript only after its
+# PreToolUse hooks return, so waiting for them buys nothing. When the own line is not on disk at the
+# first look, everything on disk is judged: a verdict other than DENY allows at once, without
+# sleeping; only a DENY waits for the own line, and is judged again once it lands.
+# ACCEPTED LIMIT: when the EARLIER ListAgents line, or the denial result of a hook-denied call after it,
+# is not on disk as the hook judges, the call is allowed.
+#
+# KNOB. `AI_DLC_LISTAGENTS_WAIT`: seconds to wait for the incoming call's own line once what is on
+# disk judges DENY, an integer 0..10, default 1; anything else is 1. 0 never sleeps. The default
 # rests on GATENET's measured own-line latency: p90 0.8 s over n=2311 single-call owed denies.
 #
 # PROTOCOL. Deny is `permissionDecision: "deny"` with exit 0. Allow is exit 0 with no output.
@@ -39,8 +44,8 @@
 
 # lap_wait_own_line <file> <tool_use_id> -> 0 when the incoming call's own `tool_use` line is on
 # disk within AI_DLC_LISTAGENTS_WAIT seconds (polled every 0.2 s), 1 when the bound expires.
-# The caller treats 1 as ALLOW. This is the one wait in the hook; it is to be replaced by the
-# shared marker-wait library when that lands, so keep the contract (args, 0/1) unchanged.
+# The caller treats 1 as ALLOW. This is the one wait in the hook. It stays separate from the shared
+# marker-wait library, which lengthens its wait on a sibling's marker and has no way to skip one.
 lap_wait_own_line() {
   local f="$1" id="$2" w="${AI_DLC_LISTAGENTS_WAIT:-1}" ticks=0
   case "$w" in ''|*[!0-9]*) w=1 ;; esac
@@ -55,8 +60,9 @@ lap_wait_own_line() {
 
 # lap_rows <file> <own line no> <tool_use_id> -> the walk, NEWEST FIRST: `B` for a boundary,
 # `U<TAB><id><TAB><name>` for a tool_use; on the incoming call's own line only the calls before it.
+# Own line no 0 walks the whole file (the own line is not on disk).
 lap_rows() {
-  awk -v n="$2" 'NR <= n { a[NR] = $0 } NR >= n { exit } END { for (i = n; i > 0; i--) print a[i] }' "$1" 2>/dev/null |
+  awk -v n="$2" '{ a[NR] = $0 } n > 0 && NR >= n { exit } END { for (i = NR; i > 0; i--) print a[i] }' "$1" 2>/dev/null |
     jq -R -r --arg id "$3" '
       (fromjson? // empty) as $r
       | if ($r | type) != "object" then empty
@@ -111,7 +117,10 @@ lap_main() {
   f="$tp"
   [ -z "$ag" ] || f="${tp%.jsonl}/subagents/agent-$ag.jsonl"
   [ -r "$f" ] || exit 0
-  lap_wait_own_line "$f" "$id" || exit 0
+  if ! grep -qF "\"id\":\"$id\"" "$f" 2>/dev/null; then
+    [ "$(lap_rows "$f" 0 "$id" | lap_judge "$f" "$id")" = DENY ] || exit 0
+    lap_wait_own_line "$f" "$id" || exit 0
+  fi
   n="$(grep -nF "\"id\":\"$id\"" "$f" 2>/dev/null | head -n 1)"
   n="${n%%:*}"
   case "$n" in ''|*[!0-9]*) exit 0 ;; esac

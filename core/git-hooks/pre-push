@@ -37,6 +37,7 @@
 # unmapped fixtures (readset_live_trace); default on. It needs sandbox-exec, /usr/bin/log and
 # python3, and without them the hook says so in one line and behaves as it did before.
 
+pph_main() {
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -430,9 +431,11 @@ fi
 #     A hook reaches a consumer in two halves and they are enforced differently. The FILE is
 #     a pure apply: `reconcile/apply.sh` writes `.claude/hooks/ai-dlc-<x>.sh` from theirs, in
 #     the driver, with a manifest row. The REGISTRATION is `reconcile/settings-merge.sh`
-#     rewriting `.claude/settings.json` -- and nothing CALLS it. Its only two invocation sites
-#     in the whole distribution are PROSE, in `ai-dlc-update/SKILL.md`. A pull that skips the
-#     prose leaves the hook sitting there, executable, looking installed, wired to nothing.
+#     rewriting `.claude/settings.json` -- and during a pull no program runs that write on the
+#     live file: `reconcile/apply.sh` runs the merge on a staged copy, and on the live file only
+#     with `--check`. The merge itself is an instruction the model follows, in
+#     `reconcile/template-sites.md` and `reconcile/apply-rows.md`. A pull that skips it leaves
+#     the hook sitting there, executable, looking installed, wired to nothing.
 #
 #     WHY THIS BELONGS HERE AND NOT ONLY IN THE PULL. The pull-time checks answer "did THIS
 #     pull register the hook". They cannot answer "is this consumer broken now", and the two
@@ -533,7 +536,7 @@ else
   # inheriting that shape would be the joke telling itself. A consumer that predates the
   # validator gets a named, visible NOT CHECKED instead.
   printf '\n── %s\n' "hook registration (a hook on disk that nothing registers never fires)"
-  printf '   NOT CHECKED -- scripts/ai-dlc/validate-hook-registration.sh is not in this tree.\n'
+  printf '   NOT CHECKED -- validate-hook-registration.sh is not in this tree.\n'
   printf '   This is not a pass. Nothing here verified that this project'"'"'s ai-dlc hooks are\n'
   printf '   registered in .claude/settings.json; any of them may be present and inert.\n'
   printf '   The validator arrives with the next /ai-dlc-update pull, and this arm starts working.\n'
@@ -901,21 +904,28 @@ readset_drop_excluded() { # reads stdin, writes stdout
 # such a file is untracked and ignored, and filtering the record would erase its vanish.
 # Exit 1 means "nothing
 # ignored". Any other exit fails CLOSED: <res> is emptied and the caller runs everything.
-# A PATH INSIDE A SUBMODULE IS NEVER ASKED, because one such path makes `check-ignore` die with
-# 128 ("Pathspec ... is in submodule") and that would fail closed on EVERY push. Measured on the
-# reference consumer: 397 of its 21034 map paths sit under its one gitlink. They are kept --
-# the superproject's ignore rules do not reach inside a submodule.
+# A PATH INSIDE A SUBMODULE IS NEVER ASKED AND NEVER KEPT: one such path makes `check-ignore` die with
+# 128 ("Pathspec ... is in submodule"), and the superproject's index lists none of them, so only a map row
+# can name one. The submodule is keyed whole on its gitlink's row (readset_gitlinks), and every reader maps an
+# inner path to that gitlink. Writes `<res>.gls`, `<gitlink>\t<index sha>` with the stages of a conflicted
+# gitlink joined into one value, and `<res>.gl`, the gitlinks alone. A listing that fails is not "no submodules": it
+# returns 2 with <res> emptied, and the caller runs everything.
 readset_drop_ignored() { # <in> <res>
   local in="$1" res="$2" ci_rc
-  git -c core.quotePath=false ls-files -s 2>/dev/null \
-    | awk '$1 == "160000" { sub(/^[^\t]*\t/, ""); print }' > "$res.gl"
+  : > "$res.gl"; : > "$res.gls"
+  git -c core.quotePath=false ls-files -s > "$res.s" 2>/dev/null || { : > "$res"; return 2; }
+  GL="$res.gl" awk '$1 == "160000" { h = $2 "/" $3; sub(/\/0$/, "", h); sub(/^[^\t]*\t/, "")
+        if ($0 in s) s[$0] = s[$0] "+" h; else { o[++n] = $0; s[$0] = h } }
+      END { for (i = 1; i <= n; i++) { print o[i] > ENVIRON["GL"]; print o[i] "\t" s[o[i]] } }' "$res.s" > "$res.gls" || { : > "$res"; return 2; }
   cut -f1 "$in" | awk -v gl="$res.gl" 'BEGIN { while ((getline l < gl) > 0) g[++n] = l "/" }
     { for (i = 1; i <= n; i++) if (index($0, g[i]) == 1) next; print }' > "$res.q"
   git -c core.quotePath=false check-ignore --stdin < "$res.q" > "$res.ign" 2>/dev/null
   ci_rc=$?
   if [ "$ci_rc" -ne 0 ] && [ "$ci_rc" -ne 1 ]; then : > "$res"; return 1; fi
-  awk -F'\t' -v ign="$res.ign" 'BEGIN { while ((getline l < ign) > 0) drop[l] = 1 }
-                                !($1 in drop)' "$in" > "$res"
+  awk -F'\t' -v ign="$res.ign" -v gl="$res.gl" 'BEGIN { while ((getline l < ign) > 0) drop[l] = 1
+      while ((getline l < gl) > 0) g[++n] = l "/" }
+    { for (i = 1; i <= n; i++) if (index($1, g[i]) == 1) next }
+    !($1 in drop)' "$in" > "$res"
 }
 
 # ONE HELPER EMITS THE MERGED ROW SET, AND EVERY SITE THAT READ THE COMMITTED MAP CALLS IT. A missed
@@ -923,18 +933,24 @@ readset_drop_ignored() { # <in> <res>
 # fixture "unmapped" on one side of a join and mapped on the other.
 #   paths  committed paths plus EVERY local candidate path -- the manifest's universe. Validity is
 #          NOT applied here: the manifest is what validity is computed FROM.
-#   rows   `<fx>\t<path>` for selection. A fixture with VALID local rows (`$out/.local.valid`)
-#          uses only those; every other fixture uses its committed rows.
-# The local rows are read FIRST, so the committed rows of a locally-traced fixture are dropped.
+#   rows   `<fx>\t<path>` for selection: every VALID local row (`$out/.local.valid`), then every committed
+#          row. A fixture with valid local rows has both sets.
 # Every `#` line of the committed map -- the header and each `# digest` line -- is dropped by the
 # `grep -v` before it can reach a row set.
-readset_rows() { # <out> <paths|rows>
+# In `rows` mode a path inside a gitlink becomes the gitlink (`.paths.gl`), once per fixture; `paths` runs before
+# that list exists, and readset_drop_ignored drops the inner paths it prints. `inner` prints only the rows `rows` rewrote,
+# with the path as it was written, for the tool scan alone (readset_tools): those paths are in no universe.
+readset_rows() { # <out> <paths|rows|inner>
   local out="$1" mode="$2"
-  { if [ "$mode" = rows ]; then [ -s "$out/.local.valid" ] && sed 's/^/V	/' "$out/.local.valid"
+  { if [ "$mode" != paths ]; then [ -s "$out/.local.valid" ] && sed 's/^/V	/' "$out/.local.valid"
     else [ -s "$READSET_LOCAL" ] && sed 's/^/L	/' "$READSET_LOCAL"; fi
     [ -s "$READSET_MAP" ] && grep -v '^#' "$READSET_MAP" | sed 's/^/C	/'
     :
-  } | awk -F'\t' -v mode="$mode" '
+  } | awk -F'\t' -v mode="$mode" -v gl="$out/.paths.gl" '
+    BEGIN { while (mode != "paths" && (getline l < gl) > 0) g[++n] = l }
+    mode == "inner" { for (i = 1; i <= n; i++) if (index($3, g[i] "/") == 1) { print $2 "\t" $3; break }
+      next }
+    { for (i = 1; i <= n; i++) if ($3 == g[i] || index($3, g[i] "/") == 1) { $3 = g[i]; if (($2, $3) in s) next; s[$2, $3] = 1; break } }
     $1 == "V" { loc[$2] = 1; print $2 "\t" $3; next }
     $1 == "L" { if (substr($3, 1, 1) != "#") print $3; next }
     $1 == "C" { if (mode != "rows") print $3; else print $2 "\t" $3 }'
@@ -998,11 +1014,96 @@ readset_manifest() {
   hash_rc=$?
   awk '{ path = $0; sub(/^[0-9a-f]+  /, "", path); print path "\t" $1 }' "$out/.sums" | sort > "$out/.now"
   if [ "$hash_rc" -ne 0 ]; then printf 'shasum failed (exit %s)\n' "$hash_rc" > "$out/.now.why"
+  elif [ "$ign_rc" -eq 2 ]; then printf 'the submodule listing failed (git ls-files -s)\n' > "$out/.now.why"
   elif [ "$ign_rc" -ne 0 ]; then printf 'the git-ignore filter failed (exit %s)\n' "$ign_rc" > "$out/.now.why"
   elif grep -q '^"' "$out/.lsf"; then printf 'git quotes the path %s (from git ls-files; rename it)\n' "$(grep -m1 '^"' "$out/.lsf")" > "$out/.now.why"
   elif [ "$(wc -l < "$out/.now")" -ne "$(wc -l < "$out/.files")" ]; then printf 'hashed %s of %s listed files (an unreadable file or a name xargs split)\n' "$(wc -l < "$out/.now" | tr -d ' ')" "$(wc -l < "$out/.files" | tr -d ' ')" > "$out/.now.why"
   fi
-  if [ -s "$out/.now.why" ]; then : > "$out/.now"; fi
+  if [ -s "$out/.now.why" ]; then : > "$out/.now"
+  elif [ -s "$out/.paths.gls" ]; then readset_gitlinks "$out" >> "$out/.now"; sort -o "$out/.now" "$out/.now"; fi
+}
+
+# A SUBMODULE IS ONE ROW, `<gitlink>\tgitlink:<S>[:d<sha256>][:e<sha256>]`, because the superproject's index holds only
+# its commit <S> and an edit inside it moves nothing else the manifest hashes.
+#   :d  the checkout differs from <S>: HEAD moved, a tracked change, or an untracked unignored file. It hashes HEAD,
+#       git's status rows and every changed file's raw bytes and mode, so a second edit moves it again.
+#   :e  what is on disk, whatever git reports: the raw bytes of every tracked file, nested submodules included, and of
+#       every file a map row names, with its mode or link target; or that a submodule directory is absent or empty. An
+#       edit git does not see (an ignored or assume-unchanged file, a filter, a line ending, a link's target) moves it,
+#       and a pass on an empty submodule never clears a populated tree. The two trace comparisons (readset_dir_values,
+#       readset_local_validate) strip it, because the deriver's trace copy never populates a submodule. They look for
+#       `:e` after `gitlink:<S>` has begun, because <S> itself may begin with an `e`.
+# A submodule that cannot be read is `gitlink:unreadable:<nonce>`, a value no record holds, so its readers run.
+# NO SETTING HIDES A TRACKED OR MAPPED FILE'S EDIT, because `:e` reads the bytes. `:d` is git's own answer, so filters,
+# attributes and index flags do reach it: never `git diff` (an external diff or a textconv hides an edit), and each
+# status setting that hides a change is overridden on the command line. An ignored file no map row names is in neither
+# part, as in the superproject.
+readset_gitlink_bytes() { # <prefix> <scratch>: NUL-ended paths on stdin; appends each file's bytes, mode and link target to <scratch>.e
+  local p
+  while IFS= read -r -d '' p; do
+    p="$1$p"; [ -f "$p" ] || continue
+    printf '%s\0' "$p" >&3
+    if [ -L "$p" ]; then printf 'l\t%s\t%s\n' "$p" "$(readlink "$p")"; elif [ -x "$p" ]; then printf 'x\t%s\n' "$p"; fi
+  done >> "$2.e" 3> "$2.f"
+  [ ! -s "$2.f" ] || xargs -0 -n 200 shasum -a 256 -- < "$2.f" >> "$2.e" 2>/dev/null
+}
+readset_gitlink_walk() { # <dir> <index sha> <scratch>: appends to <scratch>.d and <scratch>.e; fails when <dir> cannot be read
+  local d="$1" w="$3" h p g
+  local -a o=(-C "$d" -c core.fileMode=true -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c status.showStash=false -c core.quotePath=false)
+  [ ! -L "$d" ] || return 1
+  if [ ! -e "$d/.git" ]; then
+    p=absent
+    if [ -e "$d" ]; then p=empty; [ -d "$d" ] && g="$(ls -A -- "$d" 2>/dev/null)" && [ -z "$g" ] || return 1; fi
+    printf '%s\t%s\n' "$d" "$p" >> "$w.e"
+    return 0
+  fi
+  # The prefix is empty only at a work tree's own top, so a `.git` git ignores (it then answers for the superproject)
+  # and one whose work tree is elsewhere both fail here.
+  h="$(git "${o[@]}" rev-parse --is-inside-work-tree --show-prefix HEAD 2>/dev/null)" || return 1
+  case "$h" in true$'\n\n'*) h="${h##*$'\n'}" ;; *) return 1 ;; esac
+  [ "$h" = "$2" ] || printf '%s\tHEAD\t%s\n' "$d" "$h" >> "$w.d"
+  # `dirty` leaves a nested submodule's own edits to the recursion below and still shows its commit moving.
+  git "${o[@]}" status --porcelain=v2 -z --untracked-files=all --ignore-submodules=dirty --no-renames > "$w" 2>/dev/null || return 1
+  if [ -s "$w" ]; then
+    { printf '%s\tstatus\n' "$d"; cat "$w"; } >> "$w.d"
+    git "${o[@]}" ls-files -z --modified --others --exclude-standard > "$w" 2>/dev/null || return 1
+    # A trailing slash is an untracked repository, whose files git does not list.
+    while IFS= read -r -d '' p; do
+      if [ -L "$d/$p" ]; then printf 'l\t%s\t%s\n' "$p" "$(readlink "$d/$p")"
+      elif [ -f "$d/$p" ]; then printf '%s\0' "$d/$p" >&3; [ ! -x "$d/$p" ] || printf 'x\t%s\n' "$p"
+      else case "$p" in */) return 1 ;; esac; fi
+    done < "$w" >> "$w.d" 3> "$w.f"
+    [ ! -s "$w.f" ] || xargs -0 -n 200 shasum -a 256 -- < "$w.f" >> "$w.d" 2>/dev/null || return 1
+  fi
+  git "${o[@]}" ls-files -z > "$w" 2>/dev/null && readset_gitlink_bytes "$d/" "$w" < "$w" || return 1
+  git "${o[@]}" ls-files -s > "$w" 2>/dev/null || return 1
+  g="$(awk '$1 == "160000" { h = $2; sub(/^[^\t]*\t/, ""); print h "\t" $0 }' "$w")" || return 1
+  while IFS=$'\t' read -r h p; do
+    case "$p" in '') continue ;; \"*) return 1 ;; esac # a name git quotes is not its spelling on disk
+    readset_gitlink_walk "$d/$p" "$h" "$w" || return 1
+  done <<< "$g"
+  return 0
+}
+# Prints the row of every gitlink that is itself in `.paths`, so one under an excluded top has none. The git location
+# variables a hook inherits would point `git -C` back at the superproject, so they are unset, in a subshell; optional
+# locks are off, so status never rewrites the submodule's index. `.e` is sorted with one line per file, so a map row
+# that starts naming a file the walk already read moves nothing. A submodule's `.git` is left out, as the superproject's
+# is: a linked worktree writes a different one, and `:d` compares HEAD.
+readset_gitlinks() { # <out>
+  ( w="$1/.gl.w"; unset $(git rev-parse --local-env-vars); export GIT_OPTIONAL_LOCKS=0
+    awk -F'\t' 'FNR == NR { u[$0] = 1; next } ($1 in u)' "$1/.paths" "$1/.paths.gls" | while IFS=$'\t' read -r p i; do
+      : > "$w.d"; : > "$w.e"; v="gitlink:$i"; ok=1
+      readset_gitlink_walk "$p" "$i" "$w" || ok=0
+      while IFS= read -r h; do case "$h" in */.git|*/.git/*) ;; "$p"/*) printf '%s\0' "$h" ;; esac; done < "$1/.paths.all" > "$w.m"
+      readset_gitlink_bytes "" "$w" < "$w.m" || ok=0
+      [ ! -s "$w.e" ] || LC_ALL=C sort -u -o "$w.e" "$w.e" || ok=0
+      for k in d e; do
+        [ -s "$w.$k" ] || continue
+        h="$(shasum -a 256 < "$w.$k")"; h="${h%% *}"; [ "${#h}" -eq 64 ] || ok=0; v="$v:$k$h"
+      done
+      [ "$ok" = 1 ] || v="gitlink:unreadable:$$.$RANDOM$RANDOM.$(date +%s)"
+      printf '%s\t%s\n' "$p" "$v"
+    done )
 }
 
 # THE KEY RECORDS, ONE PARSE: `<fx>\t#state\t<state>`, `<fx>\t#tools\t<tools format>` and
@@ -1052,10 +1153,12 @@ readset_committed_digests() { # <out>
   : > "$out/.cdig"
   [ -s "$READSET_MAP" ] && [ -s "$out/.now" ] || return 0
   awk '$1 == "#" && $2 == "digest" && NF == 4 { print $3 "\t" $4 }' "$READSET_MAP" > "$out/.cdig.want"
-  RC_W="$out/.cdig.want" RC_N="$out/.now" awk -F'\t' '
+  RC_W="$out/.cdig.want" RC_N="$out/.now" awk -F'\t' -v gl="$out/.paths.gl" '
+    BEGIN { while ((getline l < gl) > 0) g[++n] = l }
     FILENAME == ENVIRON["RC_W"] { w[$1] = 1; next }
     FILENAME == ENVIRON["RC_N"] { now[$1] = $2; next }
     /^#/ { next }
+    { for (i = 1; i <= n; i++) if (index($2, g[i] "/") == 1) { $2 = g[i]; break } }
     ($1 in w) { print $1 "\t" $2 "\t" (($2 in now) ? now[$2] : "-") }' "$out/.cdig.want" "$out/.now" "$READSET_MAP" > "$out/.cdig.rows"
   : > "$out/.cdig.got"
   [ -s "$out/.cdig.rows" ] && { readset_dir_values "$out/.cdig.rows" "$out/.now" "$out/.paths" "$out/.cdig.rows2" && readset_digests "$out/.cdig.rows2" "$out/.cdig.rows2.keep" "$READSET_MAP" "$out/.dg" > "$out/.cdig.got" || : > "$out/.cdig.got"; }
@@ -1086,16 +1189,19 @@ readset_listings() { # <path list> <out file>
 # path joins the keep list (the universe holds files only, so readset_digests would otherwise drop the row),
 # so a committed digest sees an entry added to or removed from a directory a fixture reads. The deriver
 # (writing the digest) and the hook (recomputing it) both call this, so the two cannot disagree.
+# A GITLINK ROW TAKES <now>'S GITLINK VALUE WITHOUT `:e`: the deriver's copy has every submodule unpopulated.
 # Writes the rows to <out> and the widened keep list to <out>.keep.
 readset_dir_values() { # <rows> <now> <paths> <out>
   local w="$4.ls"
   cut -f1 "$2" > "$4.p" || return 1
   readset_listings "$4.p" "$w" || return 1
-  RV_L="$w" RV_P="$3" RV_K="$4.keep" awk -F'\t' '
+  RV_L="$w" RV_P="$3" RV_N="$2" RV_K="$4.keep" awk -F'\t' '
     FILENAME == ENVIRON["RV_L"] { l[$1] = $2; next }
+    FILENAME == ENVIRON["RV_N"] { if ($2 ~ /^gitlink:/) { if (i = index(substr($2, 9), ":e")) $2 = substr($2, 1, 7 + i); gk[$1] = $2 }; next }
     FILENAME == ENVIRON["RV_P"] { print > ENVIRON["RV_K"]; next }
+    ($2 in gk) { print $1 "\t" $2 "\t" gk[$2]; next }
     $3 == "-" && (($2 "/") in l) { print $1 "\t" $2 "\t" l[$2 "/"]; print $2 > ENVIRON["RV_K"]; next }
-    { print }' "$w" "$3" "$1" > "$4" || return 1
+    { print }' "$w" "$2" "$3" "$1" > "$4" || return 1
   [ -f "$4.keep" ] || : > "$4.keep"
 }
 # READSET_UNIVERSE_END
@@ -1125,7 +1231,8 @@ READSET_LOCAL="$GITDIR/ai-dlc-fixture-readsets.local"
 # DIRECTORY row carries `#listing:<sha>` (the deriver's readset_dir_values, the committed digest's own
 # substitution) and stays valid while this run's listing of that directory matches it; a `-` row is an
 # ABSENT name and stays valid while nothing of that name -- file or directory -- exists. A `-` row for
-# a path that is now a directory is stale: the trace never saw its listing.
+# a path that is now a directory is stale: the trace never saw its listing. A row inside a gitlink is compared as the
+# gitlink's own row, whose value is read without `:e` (readset_gitlinks).
 # Writes `$out/.local.valid` (`<fx>\t<path>`), `$out/.trace` (the dispatch-list fixtures with no
 # committed row and no valid local row) and `$out/.trace.held` (those of them discarded three times
 # in a row on their current key, which are not re-traced until the key changes).
@@ -1138,14 +1245,16 @@ readset_local_validate() { # <list> <out>
   [ -s "$rl_loc" ] || rl_loc=/dev/null
   if [ -n "$dsha" ] && [ -s "$out/.now" ] && [ "$rl_loc" != /dev/null ]; then
     if [ ! -s "$out/.ls.now" ]; then cut -f1 "$out/.now" > "$out/.is"; readset_listings "$out/.is" "$out/.ls.now"; fi
-    RL_C="$rc_map" RL_P="$out/.paths" RL_N="$out/.now" RL_L="$out/.ls.now" awk -F'\t' -v dsha="$dsha" '
+    RL_C="$rc_map" RL_P="$out/.paths" RL_N="$out/.now" RL_L="$out/.ls.now" awk -F'\t' -v dsha="$dsha" -v gl="$out/.paths.gl" '
+      BEGIN { while ((getline l < gl) > 0) g[++ng] = l }
       FILENAME == ENVIRON["RL_C"] { if ($0 !~ /^#/) com[$1] = 1; next }
       FILENAME == ENVIRON["RL_P"] { inu[$0] = 1; next }
-      FILENAME == ENVIRON["RL_N"] { now[$1] = $2; next }
+      FILENAME == ENVIRON["RL_N"] { if ($2 ~ /^gitlink:/ && (i = index(substr($2, 9), ":e"))) $2 = substr($2, 1, 7 + i); now[$1] = $2; next }
       FILENAME == ENVIRON["RL_L"] { now[substr($1, 1, length($1) - 1)] = $2; next }
       $2 == "#deriver" { dok[$1] = ($3 == dsha); next }
       substr($2, 1, 1) == "#" { next }
-      { f = $1; seen[f] = 1; rows[f] = rows[f] $2 "\n"
+      { for (i = 1; i <= ng; i++) if (index($2, g[i] "/") == 1) { $2 = g[i]; break }
+        f = $1; seen[f] = 1; rows[f] = rows[f] $2 "\n"
         if ($2 in inu) {
           if ($3 == "-") { if ($2 in now) bad[f] = 1 }
           else if (!(($2 in now) && now[$2] == $3)) bad[f] = 1
@@ -1431,8 +1540,10 @@ readset_trace_ceiling() { # <space-separated fixture names>
 # worker; readset_pool_trace_merge is the ONE writer of the local map afterwards, under the live trace's lock.
 # A LINKED WORKTREE TRACES TOO: the deriver builds the clone's `.git` standalone from the common dir and the
 # worktree's private gitdir, and the local map sits under `--git-common-dir`, the one file every worktree reads.
+# A POPULATED SUBMODULE TURNS IT OFF. The deriver's copy leaves every submodule empty, so a fixture that reads inside
+# one would be judged without the files the push is judging. It runs plainly here, and the detached trace follows.
 readset_pool_trace_prep() { # <out>
-  local out="$1" b why=""
+  local out="$1" b e why=""
   PT_ROOT=""; PT_LIST=""; PT_DV=""
   [ "${AI_DLC_READSET_LIVE_TRACE:-1}" = 0 ] && return 0
   [ -s "$out/.trace" ] || return 0
@@ -1446,6 +1557,13 @@ readset_pool_trace_prep() { # <out>
   command -v sandbox-exec >/dev/null 2>&1 || why="${why:+$why; }no sandbox-exec"
   [ -x /usr/bin/log ] || why="${why:+$why; }no /usr/bin/log"
   command -v python3 >/dev/null 2>&1 || why="${why:+$why; }no python3"
+  if [ -s "$out/.paths.gl" ]; then
+    while IFS= read -r b; do
+      for e in "$b"/* "$b"/.[!.]* "$b"/..?*; do
+        if [ -e "$e" ] || [ -L "$e" ]; then why="${why:+$why; }submodule $b is populated, and the trace copy leaves it empty"; break 2; fi
+      done
+    done < "$out/.paths.gl"
+  fi
   if [ -n "$why" ]; then
     printf '   ..    read-set in-pool trace: skipped (%s); %s run plainly: %s\n' "$why" "$(printf '%s\n' $PT_LIST | grep -c .)" "$PT_LIST"
     PT_LIST=""; PT_DV=""
@@ -1722,6 +1840,7 @@ readset_git_exec_path() {
 # VS-IDENTITY 1 746efba9d11a1197bda98bb7975dcaa74df97d66b77e8aef4890f0351a828e35 readset_excluded_re escapes each excluded name's dots with a parameter expansion, not a sed per name (BL-1124); the regex is byte-identical, so no entry changes meaning
 # VS-IDENTITY 1 168ce97fa31f560f8ee03b176d19aec6fa0eaa6fd20b789948bbe1a35a62ab2f readset_span_sha and readset_tail_sha are one awk and one shasum each, not a four-exec pipeline (BL-1124); every sha is byte-identical, so no entry changes meaning
 # VS-IDENTITY 1 ce67ecf996360cc3ca4cae76eef806c2cb576470a9fb3f8458ee8ebd848599b2 readset_manifest writes `.modes` and a key record's `#modes`/`#mode` lines are header lines to every record reader (BL-1155); no key row, digest input or store body changes, so no entry changes meaning
+# VS-IDENTITY 1 dba02c54107f93662dc811b5922440e98451138fefe20f10daa48c6022eaebd8 a submodule is one `gitlink:` manifest row and a path inside it is keyed on that row (BL-1351); without a gitlink every key row is byte-identical, and with one a new row matches no stored entry, so no entry changes meaning
 # READSET_VS_BEGIN
 READSET_VS_FORMAT=1
 readset_vs_store() { # <project root>: prints <base>/<root commit sha>, or NOTHING (store OFF)
@@ -1919,7 +2038,8 @@ readset_memo_on() { # the memo is on only at depth 0 (BL-1163); a hook a fixture
 #     `#listing:` value from <ls.now> for the declared directory and every directory between it and such a file
 #     (readset_listings' grammar: immediate entry names implied by the file list, never readdir), every file
 #     under the fixture's own directory, each T tool, and each P row (a `+` file). A declared path absent from
-#     <now> -- an excluded top, a git-ignored file -- has NO row on either side unless it is declared `+`.
+#     <now> -- an excluded top, a git-ignored file -- has NO row on either side unless it is declared `+`. One inside a
+#     submodule takes the gitlink's row.
 #     THE RUNNER ROW: every fixture is keyed on hermetic-run.sh (scripts/ai-dlc/ here, core/scripts/ in the
 #     distribution) whether or not its inputs.decl names it, under the key `<runner path>#HR_SANDBOX` with the sha256
 #     of the runner's HR_SANDBOX span (readset_span_sha, the value readset_vs_ident digests as `#runner`), and under
@@ -2492,6 +2612,13 @@ readset_decl_keys() { # <now> <ls.now> <parse rows> <tool hash file> <fixture ro
       if (p in RNS) for (f in FX) out(f, p "#HR_SANDBOX", RNS[p])
       if (p in RNT) for (f in FX) out(f, p "#HR_EXIT", RNT[p])
       if (p in FF) { n = split(FF[p], a, "\n"); for (j = 2; j <= n; j++) out(a[j], p, v) }
+      # A GITLINK ROW is the only row a path inside the submodule has, so it keys every fixture declaring a file inside
+      # it or a directory at or inside it, and every fixture whose own directory is it or is inside it; a directory
+      # above it reaches it through the walk below.
+      if (v ~ /^gitlink:/) {
+        for (f in FX) if (index(root f "/", p "/") == 1) out(f, p, v)
+        for (q in FF) if (index(q, p "/") == 1) { n = split(FF[q], a, "\n"); for (j = 2; j <= n; j++) out(a[j], p, v) }
+        for (q in DD) if (q == p || index(q, p "/") == 1) { n = split(DD[q], a, "\n"); for (j = 2; j <= n; j++) out(a[j], p, v) } }
       dk = ""
       if (index(p, root) == 1) { r = substr(p, length(root) + 1); i = index(r, "/"); if (i > 1 && (substr(r, 1, i - 1) in FX)) out(substr(r, 1, i - 1), p, (p in SK) ? SK[p] : v)
         if (r ~ /^[^\/]+\/(invocations|inputs)\.decl$/) dk = substr(r, 1, i - 1) }
@@ -2541,6 +2668,14 @@ readset_tools() { # <out>
     done ) > "$out/.pathcmds"
   readset_memo_id "$out"
   grep '\.sh$' "$out/.files" > "$out/.rt.sh"
+  # A SCRIPT INSIDE A SUBMODULE IS IN NO `.files`, so each one a fixture's rows name is added here from `.inner`, which
+  # the decision reads to give that fixture its tools. An absent one (an unpopulated submodule) gives none; the
+  # gitlink's own value moves when it appears.
+  : > "$out/.inner"
+  if [ -s "$out/.paths.gl" ]; then
+    readset_rows "$out" inner | awk -F'\t' '$2 ~ /\.sh$/' > "$out/.inner"
+    awk -F'\t' '!s[$2]++ { print $2 }' "$out/.inner" | while IFS= read -r p; do [ ! -f "$p" ] || printf '%s\n' "$p"; done >> "$out/.rt.sh"
+  fi
   [ -z "$READSET_MEMO_TOOLS" ] || [ ! -s "$out/.now" ] || tf="$READSET_MEMO/tools.${fr//\//_}"
   if [ -n "$tf" ]; then
     sc="$out/.rt.new"; ml="$out/.rt.miss"
@@ -2869,7 +3004,7 @@ readset_keys() { # <list> <out>
   KPN="$out/.kpn" KN="$out/.now" KLN="$out/.ls.now" KLP="$lp" KLV="$lv" KPP="$pp" KPV="$pv" KV2="$v2" KR="$out/.krows" \
   KM="$out/.mapped.all" KLOC="$out/.local.valid" KC="$out/.krecs" KF="$out/.kl" KH="$out/.khdr" KO="$out/.kout" \
   KQ="$out/.qfx" KT="$out/.tools" KFT="$out/.ftools" KDF="$out/.dfx" KDK="$out/.dkeys" KDU="$out/.dunres" KRL="$READSET_RUNNER_LEGACY" KRC="$READSET_RUNNER_CARRY" \
-  KMD="$out/.modes" awk -v seed="$seed" -v root="$FXROOT" '
+  KMD="$out/.modes" KIN="$out/.inner" awk -v seed="$seed" -v root="$FXROOT" '
     function rd(file, arr,   l, t) { while ((getline l < file) > 0) { t = index(l, "\t"); arr[substr(l, 1, t - 1)] = substr(l, t + 1) } }
     function kids(file, set,   l, t, p, i) { while ((getline l < file) > 0) { t = index(l, "\t"); p = (t ? substr(l, 1, t - 1) : l)
         while ((i = match(p, /\/[^\/]*$/)) > 0) { set[substr(p, 1, i - 1) SUBSEP substr(p, i + 1)] = 1; p = substr(p, 1, i - 1) } } }
@@ -2939,6 +3074,7 @@ readset_keys() { # <list> <out>
         else if (a[2] == "#mode") RMD[a[1] SUBSEP a[3]] = a[4]
         else { RK[a[1]] = RK[a[1]] "\n" a[2]; RV[a[1] SUBSEP a[2]] = a[3] } }
       while ((getline l < ENVIRON["KMD"]) > 0) { t = index(l, "\t"); MD[substr(l, 1, t - 1)] = substr(l, t + 1) }
+      while ((getline l < ENVIRON["KIN"]) > 0) { t = index(l, "\t"); f = substr(l, 1, t - 1); INR[f] = INR[f] "\n" substr(l, t + 1); INA = INA "\n" substr(l, t + 1) }
       while ((getline f < ENVIRON["KF"]) > 0) {
         delete K; delete R; delete X; delete LM
         um = !(f in MAPPED)
@@ -2948,6 +3084,9 @@ readset_keys() { # <list> <out>
                n = split(OWN[f], a, "\n"); for (j = 2; j <= n; j++) K[a[j]] = 1 }
         delete TK
         if (!(f in DECL)) for (k in K) if (k in FT) { n = split(FT[k], a, "\n"); for (j = 2; j <= n; j++) TK[a[j]] = 1 }
+        # The scripts inside a submodule: those this fixture names, and every named one for a whole-tree key.
+        if (!(f in DECL)) { ni = split(um ? INA : INR[f], ia, "\n")
+          for (ij = 2; ij <= ni; ij++) if (ia[ij] in FT) { n = split(FT[ia[ij]], a, "\n"); for (j = 2; j <= n; j++) TK[a[j]] = 1 } }
         for (k in TK) K[k] = 1
         has = 0; st = ""; rl = 0
         # A SEEDED WHOLE-TREE KEY ALSO COMPARES EVERY v2 PATH: one deleted since v2 is not in K.
@@ -4331,3 +4470,9 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 printf '\npre-push: all gates green.\n\n'
+}
+# Sourced, this file only defines pph_main; started as a program, it runs it.
+# A shim itself named pre-push that sources this file still gets the gate: a red push ends the shim, a green one returns to it.
+[ "${BASH_SOURCE[0]}" = "$0" ] || [ "${0##*/}" != pre-push ] || { pph_main "$@"; return; }
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+pph_main "$@"

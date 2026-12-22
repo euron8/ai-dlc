@@ -845,10 +845,44 @@ hook_world() { # <hook> -> a scratch consumer project with the renderer and the 
   printf '%s\n' "$p"
 }
 . "$HERE/../lib/hook-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/hook-drive.sh" >&2; exit 2; }
+# THE HOOK IS ASKED IN PROCESS (BL-878): hook_drive's own scrub, working directory, stdin and output, with its one
+# `bash <hook>` answered by pph_main through inproc_run, which sources the world's own copy (the path hook_drive passes) in
+# its own subshell and drops the `bash` function first, so the hook's own `bash` calls reach the real program.
+# INPROC_LOADED names $HOOK, the declared subject every copy is made from, so the pass is counted there.
+# A consumer can hold this fixture beside a hook that predates the wrap: there each world starts its copy as a process.
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+HOOK_INPROC=0
+if [ -n "$HOOK" ]; then
+  grep -qxF 'pph_main() {' "$HOOK"; _hd=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _hg=$?
+  case "$_hd$_hg" in
+    00) HOOK_INPROC=1 ;;
+    11) echo "  note  ${HOOK#"$ROOT"/} predates the in-process wrap: each world starts it as a process" ;;
+    01) bad "${HOOK#"$ROOT"/} defines \`pph_main() {\` but carries no column-0 source guard -- a respelled hook; sourcing it would run pph_main"; HOOK_INPROC=half ;;
+    10) bad "${HOOK#"$ROOT"/} carries the column-0 source guard but no \`pph_main() {\` line -- a respelled hook this fixture cannot drive"; HOOK_INPROC=half ;;
+    *) echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_hd/$_hg), so the in-process wrap cannot be judged" >&2; exit 2 ;;
+  esac
+fi
+# The hook starts the renderer, and a `nested` row covers that child only when its logged parent is the hook. hook_mark,
+# called inside the pass's own subshell under a counted run, appends one `#inproc` row to the start log (id i<pid>.<cell>,
+# unique because each cell is driven once; the previous FXCOUNT_PARENT; the hook's path) and exports that id as
+# FXCOUNT_PARENT.
+hook_mark() { # <cell>
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$1" "${FXCOUNT_PARENT:-}" "$HOOK" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$1"
+}
+# hook_drive_inproc runs inside `$( )`, where bash 3.2 undoes the redirections around the pass before the hook's EXIT trap
+# runs, so the subshell's own stderr is the out file too.
+hook_drive_inproc() { # <cell> <hook_drive arguments...>
+  ( hook_mark "$1"; shift
+    bash() { local _f="$1"; shift; INPROC_LOADED="$HOOK"; inproc_run "${_f%/*}/pre-push" pph_main "$@"; }
+    exec 2>> "$2"; hook_drive "$@" )
+}
 drive_hook() { # <project> <cell> -> the hook's combined output; exit = the hook's
   local o rc
   o="$(mktemp)" || return 125
-  rc="$(hook_drive "$1" "$o" FXCELL="$2")"
+  if [ "$HOOK_INPROC" = 1 ]; then rc="$(hook_drive_inproc "$2" "$1" "$o")"; else rc="$(hook_drive "$1" "$o")"; fi
   cat "$o"; rm -f "$o"
   return "$rc"
 }
@@ -863,7 +897,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     case "$w" in
     A) # absent. The seed's foreign definition is removed so the directory can go with it.
       rm -f "$p/.claude/agents/my-own-helper.md"; rmdir "$p/.claude/agents"
-      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
+      out="$(drive_hook "$p" "hook-$w")"; rc=$?
       if [ "$rc" -eq 0 ] && [ -f "$p/.claude/agents/$WITH_EFFORT.md" ] \
          && render "$SUBJECT" "$p" --check >/dev/null 2>&1 && grep -q 'definition(s) written' <<<"$out"; then
         t="$t A:rendered"
@@ -873,7 +907,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
       render "$SUBJECT" "$p" >/dev/null
       printf 'effort: max\n' >> "$p/.claude/agents/$WITH_EFFORT.md"
       b="$(agents_digest "$p")"
-      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
+      out="$(drive_hook "$p" "hook-$w")"; rc=$?
       a="$(agents_digest "$p")"
       if [ "$rc" -eq 1 ] && [ -n "$b" ] && [ "$b" = "$a" ]; then t="$t D:refused-untouched"
       elif [ "$b" != "$a" ]; then t="$t D:overwritten"
@@ -881,7 +915,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     C) # current. Presence-shaped: the check's own OK line must be THERE.
       render "$SUBJECT" "$p" >/dev/null
       b="$(agents_digest "$p")"
-      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
+      out="$(drive_hook "$p" "hook-$w")"; rc=$?
       a="$(agents_digest "$p")"
       if [ "$rc" -eq 0 ] && grep -q 'OK: agent definitions current' <<<"$out" && [ "$b" = "$a" ] \
          && ! grep -q 'definition(s) written' <<<"$out"; then t="$t C:checked"
@@ -890,7 +924,7 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     U) # unparseable settings over an absent directory.
       rm -f "$p/.claude/agents/my-own-helper.md"; rmdir "$p/.claude/agents"
       printf '{ "aiDlcRoles": \n' > "$p/.claude/settings.json"
-      out="$(drive_hook "$p" "e2e-hook-$w")"; rc=$?
+      out="$(drive_hook "$p" "hook-$w")"; rc=$?
       if [ "$rc" -ne 0 ] && [ ! -e "$p/.claude/agents" ]; then t="$t U:refused-nothing-written"
       elif [ -e "$p/.claude/agents" ]; then t="$t U:dir-created"
       else t="$t U:rc$rc"; fi ;;
@@ -907,6 +941,8 @@ HOOK_EXPECTED="A:rendered D:refused-untouched C:checked U:refused-nothing-writte
 
 if [ -z "$HOOK" ]; then
   echo "  skip  consumer pre-push hook not found (looked for core/git-hooks/pre-push, and .githooks/pre-push in the installed layout)"
+elif [ "$HOOK_INPROC" = half ]; then
+  echo "HERMETIC-CONSUMED ${HOOK#"$ROOT"/}"
 else
   echo "  hook:    ${HOOK#"$ROOT"/}"
   # THE HOOK RAN AT ALL, in a scratch consumer: an unmutated drive over a current world must
@@ -915,7 +951,7 @@ else
   echo "HERMETIC-CONSUMED ${HOOK#"$ROOT"/}"
   HP="$(hook_world "$HOOK")" || { echo "FIXTURE BROKEN: could not build a scratch consumer for the hook" >&2; exit 2; }
   render "$SUBJECT" "$HP" >/dev/null
-  HOUT="$(drive_hook "$HP" e2e-hook-ran)"; HRC=$?
+  HOUT="$(drive_hook "$HP" hook-ran)"; HRC=$?
   drop "$HP"
   if [ "$HRC" -ne 0 ] || ! grep -q 'OK: agent definitions current' <<<"$HOUT"; then
     echo "FIXTURE BROKEN: the unmutated consumer hook did not pass a current scratch consumer (rc=$HRC) -- nothing below would be about the agent-definitions arm" >&2

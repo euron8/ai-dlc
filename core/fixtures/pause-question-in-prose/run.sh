@@ -156,6 +156,26 @@ logged f2 '^- Question in prose: yes$' \
   && ok "F2 the BLOCKED row records the prose question" \
   || bad "F2 the BLOCKED row carries no \`- Question in prose: yes\` line, so the flag-down half of this population is invisible to retro"
 
+# --- F4: an api-request-blob record after the question -------------------------------------
+# The harness's copy of a message block: type, sessionId, hash and message only. Its user text opens no turn.
+BLOB='{"type":"api-request-blob","sessionId":"fx","hash":"h1","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>\nStop hook additional context: resident rules\n</system-reminder>"}]}}'
+{ cat "$ROOT/fire.jsonl"; printf '%s\n' "$BLOB"; } > "$ROOT/fireblob.jsonl"
+drive f4 "$ROOT/fireblob.jsonl" 1 0
+haskey f4 systemMessage \
+  && ok "F4 an api-request-blob user copy after the question -> still fires (a copied record opens no turn)" \
+  || bad "F4 did not fire: a copied user record after the reply was read as a new turn, so the question went unseen"
+
+# --- F5: A4's turn with a message the operator typed mid-turn after the answer -> must FIRE ---
+# The typed message is a queued_command attachment of origin kind "human"; it opens a turn, so the ask before it is
+# the earlier turn's. A4 is the twin without it.
+{ sed '$d' "$ROOT/answered.jsonl"
+  echo '{"isSidechain":false,"attachment":{"type":"queued_command","prompt":"why am i","commandMode":"prompt","origin":{"kind":"human"}},"type":"attachment"}'
+  tail -n 1 "$ROOT/answered.jsonl"; } > "$ROOT/typedafterask.jsonl"
+drive f5 "$ROOT/typedafterask.jsonl" 1 0
+haskey f5 systemMessage \
+  && ok "F5 an answered ask, then a message typed mid-turn, then a prose question -> fires (the typed message opens a turn)" \
+  || bad "F5 did not fire: an ask from before the operator's typed message silenced the warning"
+
 # --- F3: an ORDINARY turn -- a Bash tool_use and its result -- still fires -----------------
 # THE POPULATION IS THIS SHAPE, NOT F1'S. A turn that calls no tool at all is the exception; a
 # predicate keyed on any `tool_use` rather than on the tool's NAME passes F1, A1, A2, A3, A4,
@@ -409,6 +429,9 @@ drive h3 "$ROOT/h13opaction.jsonl" 1 0
 h13_quiet h3 "H3 a final line opening Operator action: -> allowed"
 drive h4 "$ROOT/h13resume.jsonl" 1 0
 h13_quiet h4 "H4 a final /ai-dlc resume block closed by ---- -> allowed"
+{ cat "$ROOT/h13resume.jsonl"; printf '%s\n' "$BLOB"; } > "$ROOT/h13resumeblob.jsonl"
+drive h4c "$ROOT/h13resumeblob.jsonl" 1 0
+h13_quiet h4c "H4c the same reply followed by an api-request-blob user copy -> allowed (the copy does not hide the reply)"
 drive h4b "$ROOT/h13resline.jsonl" 1 0
 h13_quiet h4b "H4b a final line naming /ai-dlc resume, no fence after it -> allowed"
 drive h5 "$ROOT/h13lastq.jsonl" 1 0

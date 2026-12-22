@@ -270,7 +270,7 @@ fi
 
 # Bounded reverse tail-read, same discipline as ai-dlc-context-sensor.sh: a
 # teammate transcript can be megabytes and a single tool_result line can be huge,
-# so escalate the window rather than reading the whole file. Unlike the sensor we
+# so escalate the window rather than handing jq the whole file. Unlike the sensor we
 # want the PEAK across the whole run, not the latest reading — a teammate that
 # compacted and came back down still spent time at the ceiling, and that peak is
 # the number the ceiling decision needs.
@@ -291,9 +291,14 @@ CTX_TOKENS_DEF=""
 _AI_DLC_USAGE_LIB="$(dirname "${BASH_SOURCE[0]}")/ai-dlc-usage-tokens.sh"
 [ -r "$_AI_DLC_USAGE_LIB" ] && . "$_AI_DLC_USAGE_LIB"
 [ -n "$CTX_TOKENS_DEF" ] || exit 0
+# `api-request-blob` LINES ARE DROPPED BEFORE THE TAIL. Each is a large copy of earlier messages that
+# no reading below selects, so left in they fill the byte window and push real records out of it;
+# dropped after the tail, the lost records stay lost. grep streams the whole file, and the window
+# still bounds what jq reads, so a run whose real records exceed it is still undercounted. `-a`: one
+# NUL byte otherwise makes grep print a "binary file" notice in place of every record.
 PEAK=0; TURNS=0; COMPACTIONS=0; MODEL=""; END_TS=""; EFFORT=""; TVERSION=""
 for N in ${AI_DLC_PROBE_TAIL_BYTES:-1048576} 4194304 16777216; do
-  READ="$(tail -c "$N" "$TRANSCRIPT" 2>/dev/null | jq -Rsc "${CTX_TOKENS_DEF}"'
+  READ="$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | tail -c "$N" | jq -Rsc "${CTX_TOKENS_DEF}"'
       (split("\n") | map(fromjson?)) as $a
       | {
           peak: ([ $a[]

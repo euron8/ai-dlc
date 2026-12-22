@@ -2903,6 +2903,9 @@ for key in $ORDINALS $CROSS_KEYS; do
   else printf '\n## Shard: story %s\n\n' "$key" >> "$T/body" || refuse "cannot stage the merged body"; fi
   # The provenance block and the seat-complete marker are both stripped: the merged file carries
   # one block of its own, and a marker inside it would read as the merge's own completion line.
+  # check_header_core already refused a shard whose opening or closing count is not 1, and this copy drops
+  # every line holding either marker, so no body line can open or close a second block. The bare token in
+  # prose is no marker, and is copied.
   awk '/SKILL_INVOCATION_PROVENANCE v1/ { skip = 1; next }
        /SKILL_INVOCATION_PROVENANCE_END/ { skip = 0; next }
        !skip && !/^seat-complete: /' "$sf" >> "$T/body" || refuse "cannot stage the body of $sf"
@@ -2976,9 +2979,6 @@ if [ -n "$DERIVED_FROM" ] && [ -z "$DOCUMENT" ] && [ -z "$SUBJECT" ]; then
     _s="$(sha_of "$STORIES_DIR/$_b")" || refuse "story file $STORIES_DIR/$_b is unreadable"
     SHA_LIST="$SHA_LIST ${_b%.md}${PAIR_OUT}$_s"
   done < "$T/map"
-fi
-if grep -q 'SKILL_INVOCATION_PROVENANCE' "$T/body"; then
-  refuse "a shard body mentions SKILL_INVOCATION_PROVENANCE outside its block; the merged file must carry exactly one"
 fi
 
 # THE REPAIR-INTRODUCED CLASS (header above): staged from the bytes this merge notarized, joined to the
@@ -3123,8 +3123,8 @@ fi
 # were notarized carries neither line in its provenance block. It is compared with this merge's output
 # minus those two lines, so an identical re-merge answers as it did under that engine (UNCHANGED), never
 # "differs": a live series is not wedged by the fields this release adds. A pass carrying either line in
-# its block can never equal the stripped output (the stripped block holds neither, and the merge refuses a
-# body mentioning SKILL_INVOCATION_PROVENANCE, so there is no second block), so it matches only byte for byte.
+# its block can never equal the stripped output (the stripped block holds neither, and the body copy drops every
+# line holding a block marker, so there is no second block), so it matches only byte for byte.
 # The same for a pass merged before THE REPAIR-INTRODUCED CLASS: its block carries none of the three lines
 # this release adds, so it is compared with this output minus them (and minus part_* where those apply).
 out_matches() {

@@ -200,6 +200,40 @@ iterrec() { # <type> <cache_read> -> one usage.iterations entry
   advrec 0 90000 "[$(iterrec advisor_message 300000)]"
 } > "$WORK/advisor-nomsg.jsonl"
 
+# `api-request-blob` LINES BETWEEN THE REAL RECORDS, in the shape Claude Code writes them: `type` is
+# the first key, and there is no timestamp, uuid, isSidechain or message.id. Read through a 2048-byte
+# window (BLOBWIN in run.sh), which holds every real record of blobfree.jsonl and, of blobs.jsonl
+# unfiltered, only the last assistant turn. That one turn matters: an unfiltered read that found no
+# turn at all would escalate to 4 MB and recover the lost records.
+blobrec() { # <role> <text bytes> <usage json|null> -> one api-request-blob line
+  jq -nc --arg r "$1" --argjson n "$2" --argjson u "$3" \
+    '{type:"api-request-blob", sessionId:"5eed0000-0000-4000-8000-000000000000", agentId:"5eed", hash:"sha256-5eed",
+      message:({role:$r, content:[{type:"text", text:("x" * $n)}]} + (if $u == null then {} else {usage:$u} end))}'
+}
+_R1="$(mkrec 1000 20000)"; _R2="$(mkrec 1000 285000)"; _RC="$(jq -nc '{type:"system", subtype:"compact_boundary"}')"
+_R3="$(mkrec 1000 40000)"; _R4="$(mkrec 1000 30000)"
+_BBIG="$(blobrec user 3000 null)"; _BEND="$(blobrec user 1000 null)"
+printf '%s\n' "$_R1" "$_R2" "$_RC" "$_R3" "$_R4" > "$WORK/blobfree.jsonl"
+printf '%s\n' "$_R1" "$_BBIG" "$_R2" "$_RC" "$_BBIG" "$_R3" "$_BBIG" "$_R4" "$_BEND" > "$WORK/blobs.jsonl"
+# One raw NUL byte: without `-a` the filter prints a "binary file" notice in place of every record.
+printf '{"type":"user","message":{"content":"a\000b"}}\n' >> "$WORK/blobs.jsonl"
+
+# BLOBS ONLY, each an assistant message carrying usage. Real blobs carry no usage; it is added here so
+# that a reader keyed on `.message.role` counts them. blobquote.jsonl is the same file plus two real
+# records, one of which QUOTES the blob prefix mid-line and holds the peak, so a filter that is not
+# anchored to the line start drops it.
+_BA="$(blobrec assistant 200 '{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":500000}')"
+printf '%s\n' "$_BA" "$_BA" > "$WORK/blobonly.jsonl"
+{ printf '%s\n' "$_BA" "$_BA"
+  mkrec 1000 20000
+  # JSON escapes the quotes inside a text value, so the text alone never holds the literal prefix. The
+  # record carries both spellings: escaped in its text, literal as a tool_use input object.
+  jq -nc '{type:"assistant", message:{model:"claude-opus-4-8",
+           content:[{type:"text", text:"the line opens {\"type\":\"api-request-blob\""},
+                    {type:"tool_use", name:"Write", input:{type:"api-request-blob"}}],
+           usage:{input_tokens:1000, cache_creation_input_tokens:0, cache_read_input_tokens:70000}}}'
+} > "$WORK/blobquote.jsonl"
+
 cat > "$WORK/env.sh" <<ENV
 HOOK="$HOOK"
 PROJ="$PROJ"

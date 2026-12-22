@@ -1,10 +1,26 @@
-# handoff-completion-assertion's starts of core/hooks/ai-dlc-continue.sh and core/hooks/ai-dlc-recover.sh (BL-878 item 7;
-# BL-879 grammar). Every drive is in process: the `bash` shim in run.sh runs continue's entry (hkcont_main) and recover's
-# entry (hrec_main) in a fresh-options subshell, one fx_inproc pass per call. One command-line start per distinct outcome,
+# handoff-completion-assertion's starts of core/hooks/ai-dlc-continue.sh, core/hooks/ai-dlc-recover.sh,
+# core/hooks/ai-dlc-handoff-entry.sh and core/hooks/ai-dlc-recover-gate.sh (BL-878 item 7; BL-879 grammar). Every drive is in
+# process: the `bash` shim in run.sh runs each hook's entry (hkcont_main, hrec_main, hed_main, hrcg_main) in a fresh-options subshell, one fx_inproc pass per call. One command-line start per distinct outcome,
 # started as FXCELL=<id> command bash <hook> and compared with the in-process answer on the same input by stdout, stderr
 # and exit: continue refuses (a Stop with no resume block on an unpushed tree) and allows (not a git repo); recover emits its
 # directive (a compact SessionStart over a snapshot) and stands down silent (a non-compact SessionStart).
+# For the inputs driven here the entry hook prints nothing, so its cells also compare the state directory it leaves: the marker created (the lead's Read),
+# the breadcrumb consumed and no marker (a recovery-compelled Read), and neither touched (a teammate's Read).
+# The in-process side of the entry hook's and the gate's cells is a drive an arm already makes, kept by hook_in.
+# The gate's cells compare its decision and the state directory: it stands down (no recovery in flight), denies (handoff.md before
+# the snapshot, an unbounded Read, another step file while handoff.md is owed), credits the snapshot Read, and clears the
+# recovery on the satisfying Read with the shared breadcrumb or, given a tool_use_id, the per-call one.
 cli core/hooks/ai-dlc-continue.sh cli-cont-block
 cli core/hooks/ai-dlc-continue.sh cli-cont-allow
 cli core/hooks/ai-dlc-recover.sh cli-rec-ctx
 cli core/hooks/ai-dlc-recover.sh cli-rec-quiet
+cli core/hooks/ai-dlc-handoff-entry.sh cli-ent-marker
+cli core/hooks/ai-dlc-handoff-entry.sh cli-ent-forced
+cli core/hooks/ai-dlc-handoff-entry.sh cli-ent-quiet
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-quiet
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-first
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-unbounded
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-snap
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-second
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-done
+cli core/hooks/ai-dlc-recover-gate.sh cli-gate-doneid

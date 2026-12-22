@@ -10,5 +10,7 @@ cmp
 dirname
 mktemp
 mkdir
+chmod
+cp
 rm
 ln

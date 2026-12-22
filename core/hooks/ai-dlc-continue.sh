@@ -220,7 +220,9 @@ beat_lease_live() {
 # (backgroundTaskId results over all graph lead transcripts, by first command-position program),
 # plus gate-checkpoint.sh and `git push`. A command outside the set is not counted. LIMITS: a
 # loop opened after `do`, `then` or `{` is not at command position and is not seen; a listed
-# script name matches at any path, so a consumer script of the same name counts.
+# script name matches at any path, so a consumer script of the same name counts; a loop inside a
+# quoted `--suite '...'` of sprint-integration-check.sh is blanked with its quotes and is not
+# seen, so only the age ceiling bounds it.
 HK_CMD_JQ='
     def blank_quotes:
       gsub($q + "[^" + $q + "]*" + $q; $q + $q) | gsub("\"([^\"\\\\]|\\\\.)*\""; "\"\"");
@@ -230,7 +232,7 @@ HK_CMD_JQ='
     def bounded_cmd:
       blank_quotes
       | (at_command("until|while") | not)
-        and at_command("((bash|sh)[ \t]+)?([^ \t;&|()]*/)?(wait-for-deliverable|gate-run|gate-checkpoint|gate-transition|snapshot-update|join-remediator-shards|pull|apply|emit-report|preclassify|self-update-gate|self-update-fixtures|self-update-push|post-write-gates|derivation-differential|dist-clone|hard-blockers|push-drain|layer-drift)\\.sh|git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push");
+        and at_command("((bash|sh)[ \t]+)?([^ \t;&|()]*/)?(wait-for-deliverable|gate-run|gate-checkpoint|gate-transition|snapshot-update|join-remediator-shards|pull|apply|emit-report|preclassify|self-update-gate|self-update-fixtures|self-update-push|post-write-gates|derivation-differential|dist-clone|hard-blockers|push-drain|layer-drift|retro-close|sprint-integration-check)\\.sh|git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push");
 '
 push_bg_read() {
   PUSH_BG_ID=""; PUSH_BG_AGE=""
@@ -291,6 +293,8 @@ PUSH_BG_ID=""; PUSH_BG_AGE=""
 # ack's `toolUseResult.agentId`: some notifications carry no tool-use-id). Sets AGENT_BG_ID and
 # AGENT_BG_AGE (seconds since the launch record); both empty when none is open. Sidechain
 # records are not the lead's. Fails open to "none open": no jq, no transcript, no timestamp.
+# An `api-request-blob` record is an untimestamped copy of earlier message blocks with no
+# toolUseResult, and is skipped: read as a real record it closes the launch it copies.
 # The launch counts whatever its input's `run_in_background`: the ack decides. Two more items
 # are OPEN, each in record order: a tool result whose toolUseResult carries `resumedAgentId`
 # (a SendMessage resume) until a LATER enqueue names it as `<task-id>` (the original launch's
@@ -338,7 +342,7 @@ agent_bg_read() {
   harness_origin_path
   _o="$(jq -Rrn --slurpfile ho "${HO_DECL_PATH:-/dev/null}" --argjson now "$NOW" --argjson qceil "$AGENT_BG_QCEIL" --arg q "'" "$HK_CMD_JQ"'
     ([$ho[0].prefixes? // [] | .[] | select(type == "string" and ltrimstr("<") == "task-notification")] | first // null) as $tn
-    | reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r
+    | reduce (inputs | fromjson? | select(type == "object" and .isSidechain != true and .type != "api-request-blob")) as $r
       ({l: {}, ack: {}, aid: {}, fin: {}, enq: {}, tenq: {}, bc: {}, o: {}, tu: {}, own: {}, qi: []};
        ($r.message | if type == "object" then .content else null end) as $c
        | ($r.toolUseResult | if type == "object" then . else {} end) as $u
@@ -584,7 +588,8 @@ HANDOFF_STATE="${LOG_DIR}/handoff-guard-state.txt"
 # transcript lines that carry no `type` at all, so a `.type=="assistant"` selector reads every
 # one of them as "no tool call ever" and pins the mark at `none`. And it reads the tool_use ID,
 # never a count: a raw `grep -c tool_use` moves when prose merely mentions the word, which is
-# exactly what a stalled lead explaining itself writes.
+# exactly what a stalled lead explaining itself writes. One type value is excluded: an
+# `api-request-blob` record copies earlier message blocks, so its tool_use is not a new call.
 #
 # LAZY AND ONCE. The tail form costs ~26ms; the whole-file fallback runs only when the last 400
 # lines hold no assistant tool_use at all. Nothing outside the two counter sites calls this, so
@@ -596,7 +601,7 @@ HANDOFF_STATE="${LOG_DIR}/handoff-guard-state.txt"
 # session is a tool call by construction.
 TOOL_MARK=""
 TOOL_MARK_READ=0
-TM_PROG='fromjson? | select(.message.role? == "assistant") | .message.content | arrays | .[] | select(.type? == "tool_use") | .id // empty'
+TM_PROG='fromjson? | select(.message.role? == "assistant" and .type? != "api-request-blob") | .message.content | arrays | .[] | select(.type? == "tool_use") | .id // empty'
 tool_mark() { # -> sets TOOL_MARK once per invocation; empty when the transcript cannot answer
   [ "$TOOL_MARK_READ" = "1" ] && return 0
   TOOL_MARK_READ=1
@@ -692,15 +697,13 @@ fi
 HANDOFF_VOCAB_OK=0
 [ -n "$HANDOFF_INTENT_RE" ] && [ -n "$HANDOFF_MENTION_RE" ] && HANDOFF_VOCAB_OK=1
 
-# THE TRANSCRIPT CANNOT SEE A HANDOFF ASKED FOR MID-TURN, AND THAT IS HOW THE REPORTED EPISODE
-# BEGAN. A message typed while the lead is working is stored by the harness as a
-# `queue-operation` record and never becomes a `message.role=="user"` entry, so `LAST_USER` below
-# is whatever the harness raised instead. Measured on the reference consumer's session
-# `21c0f322`: 18 queue-operation records, and the bare word the operator actually typed appears
-# ZERO times as a user text message against a control of 3,296 non-empty ones. Every guard in
-# this system keyed on the transcript was silent for that reason, this one included.
+# THE TRANSCRIPT IS NOT A DURABLE RECORD OF A HANDOFF REQUEST. A message typed while the lead is
+# working never becomes a `message.role=="user"` entry: the harness writes a `queue-operation`
+# record and, on delivery, an attachment of type `queued_command`. `LAST_USER` below is the last of
+# two kinds in file order, a user text record or an operator-typed `queued_command`, so any later
+# user record the harness raises replaces the request.
 #
-# `ai-dlc-pause.sh` is not, because it fires on UserPromptSubmit regardless of queuing and writes
+# `ai-dlc-pause.sh` does not lose it, because it fires on UserPromptSubmit regardless of queuing and writes
 # the request to the continuation log. So the DURABLE record of "the operator asked for a
 # handoff" is on disk, and this is the only channel that survives both a queued message and a
 # compaction. The log is read, never written, here.
@@ -713,7 +716,9 @@ HANDOFF_VOCAB_OK=0
 # one session id, and it changes at 13:45:38Z.
 #
 # THE IN-SESSION DISCHARGE IS THE VERIFIED COMPLETION STAMP this hook writes below: a row of this
-# session older than its `completed_at` no longer counts. The pause flag discharges nothing in-
+# session older than its `completed_at` no longer counts, and neither does `LAST_USER` when its
+# record's `timestamp` is older. Both compare whole seconds, a tie counts, and a record with no
+# readable timestamp counts. The pause flag discharges nothing in-
 # session, because every operator message re-raises it.
 #
 # THE ROW'S OPERATOR-PROSE FIELD IS THE SIGNAL, NOT THE WHOLE ROW. `- Question` is lead-authored
@@ -785,14 +790,22 @@ if [ "$HANDOFF_VOCAB_OK" = "1" ] && { [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] || [ "$
   # with `fromjson?` drops only the damaged line, the idiom push_bg_read and
   # ai-dlc-dispatch-guard.sh already use. On a well-formed transcript the output is unchanged.
   # A pretty-printed record spanning several lines is dropped too; the harness writes one per line.
+  # LAST_USER's second arm is a message the operator typed mid-turn, on the conditions of
+  # queuedOperatorText in scripts/validate-steering-budget.sh: origin kind "human", a string prompt.
+  # Any other origin is the harness or another session. An `api-request-blob` record is a copy, never a message.
+  # A message older than this session's completion stamp was answered by that handoff and reads as empty.
   if [ "$HANDOFF_TRANSCRIPT_OK" = "1" ]; then
-  LAST_USER=$({ jq -Rrn '[inputs|fromjson?|objects|select(.message.role=="user")|.message.content|(if type=="string" then . else (map(select(.type=="text")|.text)|join(" ")) end)]|map(select(length>0))|last // ""' "$TRANSCRIPT" 2>/dev/null || echo ""; } | tr '\n' ' ')
+  _lu_since=""
+  if [ -n "$SESSION_ID" ] && declare -F ai_dlc_handoff_stamp >/dev/null \
+     && ai_dlc_handoff_stamp "${LOG_DIR}/.handoff-complete" && [ "$AI_DLC_HC_SESS" = "$SESSION_ID" ]; then _lu_since="$AI_DLC_HC_AT"; fi
+  LAST_USER=$({ jq -Rrn --arg since "$_lu_since" '[inputs|fromjson?|objects|.timestamp as $ts|((select(.message.role=="user" and .type != "api-request-blob")|.message.content|(if type=="string" then . else (map(select(.type=="text")|.text)|join(" ")) end)),(select(.type=="attachment" and .isSidechain != true)|.attachment|objects|select(.type=="queued_command" and (.origin|type)=="object" and .origin.kind=="human")|.prompt|strings))|{t:.,ts:$ts}]|map(select(.t|length>0))|last // {t:""}|if $since != "" and (.ts|type)=="string" and (.ts|test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$")) and (.ts[0:19]+"Z") < $since then "" else .t end' "$TRANSCRIPT" 2>/dev/null || echo ""; } | tr '\n' ' ')
   # LAST_ASST is reconstructed with join("") (NOT " "): the format check below is
   # line-anchored, and a streaming split of one text block into chunks can land a
   # boundary mid-line — join(" ") then corrupts a `----` marker into `-- --` and the
   # lead's own well-formed block false-blocks. join("") rejoins contiguous text so
   # marker lines survive. LAST_USER keeps join(" ") (substring regex, spacing-tolerant).
-  LAST_ASST=$(jq -Rrn '[inputs|fromjson?|objects|select(.message.role=="assistant")|.message.content|(if type=="string" then . else (map(select(.type=="text")|.text)|join("")) end)]|map(select(length>0))|last // ""' "$TRANSCRIPT" 2>/dev/null || echo "")
+  # An `api-request-blob` record copies an earlier message, so its text is never the last reply.
+  LAST_ASST=$(jq -Rrn '[inputs|fromjson?|objects|select(.message.role=="assistant" and .type != "api-request-blob")|.message.content|(if type=="string" then . else (map(select(.type=="text")|.text)|join("")) end)]|map(select(length>0))|last // ""' "$TRANSCRIPT" 2>/dev/null || echo "")
   fi
 
   # Match REQUEST-shaped phrasings only — "handoff"/"hand off" as a VERB, a terse
@@ -1738,6 +1751,12 @@ fi
 # the lead wrote after the answer came back, so a question that WAS asked with the tool would
 # read as one that was not.
 #
+# AN `api-request-blob` RECORD IS NO PART OF A TURN. The harness writes it as a copy of an earlier message block
+# with no toolUseResult, so PQ_PRE drops it before it bounds the turn: a copied user text would otherwise open one.
+#
+# A MESSAGE THE OPERATOR TYPED MID-TURN OPENS A TURN. Its only record of its own is a `queued_command` attachment;
+# `typed` reads it on the conditions LAST_USER uses, so an AskUserQuestion before it belongs to the earlier turn.
+#
 # The transcript's record shape, and why assistant text is rebuilt with join("") rather than
 # join(" "), are stated at :253-306 and are not restated here.
 #
@@ -1758,17 +1777,20 @@ fi
 # flag-down seed whose block reason must stay byte-identical to the pre-arm hook's; and an
 # absent transcript.
 PQ_PRE='
-def txt: if (.message.content|type)=="string" then (.message.content // "")
+def typed: .type=="attachment" and .isSidechain != true and (.attachment|type)=="object" and .attachment.type=="queued_command"
+           and (.attachment.origin|type)=="object" and .attachment.origin.kind=="human" and (.attachment.prompt|type)=="string";
+def txt: if typed then .attachment.prompt
+         elif (.message.content|type)=="string" then (.message.content // "")
          else ((.message.content // []) | map(select(.type=="text") | (.text // "")) | join("")) end;
 def blank: (test("\\S") | not);
-def genuine: (.message.role=="user") and ((txt|blank)|not);
+def genuine: (typed or .message.role=="user") and ((txt|blank)|not);
 def auqids: if (.message.content|type)=="array"
          then [(.message.content // [])[] | select(.type=="tool_use" and .name=="AskUserQuestion") | (.id // "")]
          else [] end;
 def errids: if (.message.content|type)=="array"
          then [(.message.content // [])[] | select(.type=="tool_result" and .is_error==true and ((.content|type)=="string" and (.content|test("^The user doesn.t want to proceed with this tool use"))|not)) | (.tool_use_id // "")]
          else [] end;
-. as $r
+map(select((.type? // "") != "api-request-blob")) as $r
 | ([ range(0; ($r|length)) | select($r[.]|genuine) ] | last) as $i
 | (if $i == null then $r else $r[($i+1):] end) as $turn
 | ([ $turn[] | select(.message.role=="assistant") ]) as $a
@@ -1842,8 +1864,10 @@ pq_dp_open() { # $1 = token, $2 = "timed" or empty -> 0 when exactly one entry n
 #
 # THE PREFILTER IS SOUND IN ONE DIRECTION AND THAT IS THE ONE IT IS USED IN. Truncating the
 # front of the file can only make the windowed turn a SUBSET of the true turn, and both end on
-# the same record, so the last assistant text is identical and the AskUserQuestion count can
-# only fall. A window that says NO therefore guarantees the full file says no. A window that
+# the same record. While the turn's last assistant text is inside the 200 lines that text is
+# identical and the AskUserQuestion count can only fall, so a window that says NO guarantees the
+# full file says no. `api-request-blob` lines use up the window without supplying text; when the
+# last assistant text lies outside it, the window says NO and the warning is not given. A window that
 # says YES guarantees nothing, which is exactly why its yes is not taken as the verdict: a
 # tool_use further back than 200 records would otherwise manufacture a warning. The answer this
 # hook acts on is always the full-file one.
@@ -1910,7 +1934,7 @@ stop_session_skill_scan() {
 # full parse each ALLOWS; only a literal `1` from the full parse blocks.
 #
 # THE TURN IS PQ_PRE's for the final text, `?`, DP block and ask: bounded by the last user record
-# carrying genuine text. THE FLAG-WRITE SCAN AND THE BACKGROUND-JOB SET read a wider window, from the
+# carrying genuine text, a message typed mid-turn included. THE FLAG-WRITE SCAN AND THE BACKGROUND-JOB SET read a wider window, from the
 # last genuine user record that is an operator prompt, a typed command or a task-notification: a record
 # the harness-origin declaration (schemas/harness-origin.json, harness_origin_path) marks as
 # harness-raised otherwise -- Stop-hook feedback, a teammate or agent message -- does not open a new
@@ -1921,7 +1945,8 @@ stop_session_skill_scan() {
 # declaration every genuine record carrying text outside those blocks is a boundary.
 #
 # COST AND SOUNDNESS. The verdict is the full-file one. A 200-record tail runs first and answers
-# only EXEMPT: (a), (b) and (d) read the last assistant text, identical in the tail and the file; an
+# only EXEMPT: (a), (b) and (d) read the last assistant text, identical in the tail and the file when
+# the tail holds it (a tail with none exempts nothing on them); an
 # ask inside the tail is inside the file too, and a dispatch inside the tail has any notification
 # after it, so the tail reads its notification ids from its own records. Lead-touch is NOT read on
 # the tail (a tail can miss it), so a tail that finds no exemption goes on to the scan, agent_bg_read

@@ -1,32 +1,8 @@
-# consumer-suite-pool starts the shipped pre-push hook, copied into each seeded consumer tree as .githooks/pre-push (the
-# install path; the invocation judge counts it against core/git-hooks/pre-push, BL-1268 item 12), through hook_drive
-# and, in receipt-bl998.sh, as `bash .githooks/pre-push` from the world. The hook carries no source guard and each
-# start is one push over a real git tree whose pool, verdict store or consumer-layout records are the observable, so
-# every start is an e2e cell. The hook's FIXTURE_POOL span sourced in process is the `inproc:` row, not a cell.
-e2e core/git-hooks/pre-push e2e-hook-green why=one push over the seeded green world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-pend why=one push over the seeded pend world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-retain why=one push over the seeded retain world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-lock why=one push over the seeded lock world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-empty1 why=one push over the seeded empty1 world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-empty why=one push over the seeded empty world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-drop why=one push over the seeded drop world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-pool why=one push over the seeded pool world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-serial why=one push over the seeded serial world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-stall why=one push over the seeded stall world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-stall2 why=one push over the seeded stall2 world; the pool's dispatch and records in that git tree are what its arms read
-e2e core/git-hooks/pre-push e2e-hook-bl-p1 why=BL-998 P1 the declared world through the installed runner records its PENDING count
-e2e core/git-hooks/pre-push e2e-hook-bl-s1 why=BL-998 seed s1 a push over the recorded P1 world
-e2e core/git-hooks/pre-push e2e-hook-bl-s2 why=BL-998 seed s2 a push with the pend key record removed
-e2e core/git-hooks/pre-push e2e-hook-bl-s4 why=BL-998 seed s4 the push after s2 over the same tree
-e2e core/git-hooks/pre-push e2e-hook-bl-s3 why=BL-998 seed s3 a push with a moved near unit
-e2e core/git-hooks/pre-push e2e-hook-bl-su why=BL-998 seed su a push over a key record whose pending line is gone
-e2e core/git-hooks/pre-push e2e-hook-bl-s5 why=BL-998 seed s5 the push after su over the same tree
-e2e core/git-hooks/pre-push e2e-hook-bl-sv why=BL-998 seed sv a push over a stale key record state
-e2e core/git-hooks/pre-push e2e-hook-bl-sk why=BL-998 seed sk a push over a store entry with no pending line
-e2e core/git-hooks/pre-push e2e-hook-bl-cl-a why=BL-998 cl push a in the consumer layout after the census
-e2e core/git-hooks/pre-push e2e-hook-bl-cl-b why=BL-998 cl push b skips on the records push a wrote
-e2e core/git-hooks/pre-push e2e-hook-bl-cl-x why=BL-1221 cl push x a tree whose keys differ over the records of a
-e2e core/git-hooks/pre-push e2e-hook-bl-cl-a2 why=BL-1155 cl push a2 meets header-less records and adds the mode header
-e2e core/git-hooks/pre-push e2e-hook-bl-cd why=BL-1155 cd one push over tree d1 skips both units on the distribution twin
-e2e core/git-hooks/pre-push e2e-hook-r998-push1 why=receipt-bl998 push 1 dispatches both fixtures and records the PENDING count
-e2e core/git-hooks/pre-push e2e-hook-r998-push2 why=receipt-bl998 push 2 skips every fixture on its recorded pass
+# consumer-suite-pool asks the shipped pre-push hook in process, as pph_main over each seeded consumer tree's own copy
+# (hook_run in run.sh, drive in receipt-bl998.sh; the `inproc:` row). It STARTS the hook only for the equivalence cells:
+# one per exit, each byte-comparing stdout, stderr and exit with the in-process drive of an identical copy of the same
+# world at the same path. The started copy is .githooks/pre-push in the world, the install path the invocation judge
+# counts against core/git-hooks/pre-push (BL-1268 item 12).
+cli core/git-hooks/pre-push cli-green
+cli core/git-hooks/pre-push cli-blocked
+cli core/git-hooks/pre-push cli-refused

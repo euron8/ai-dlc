@@ -62,6 +62,7 @@ fi
 inproc_load "$VALIDATOR" || { echo "FIXTURE BROKEN: sourcing $VALIDATOR defined nothing" >&2; exit 2; }
 declare -F vsc_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $VALIDATOR defined no vsc_main" >&2; exit 2; }
 
+SNAP_REL="_bmad-output/pipeline-snapshot.md"
 LAST_OUT=""
 # Each case gets its own copy of the seeded repository, so a working-tree edit in one
 # case cannot leak into the next.
@@ -183,6 +184,36 @@ else
   bad "re-indenting on the way to history read as destruction (rc=$r) — only one side of the comparison is normalised: $LAST_OUT"
 fi
 
+# --- Assertion 6b: a moved line holding non-ASCII text is conserved --------------
+d="$(case_dir nonascii)"
+i=1; while [ "$i" -le 45 ]; do
+  printf -- '- \342\234\205 caf\303\251 record %02d \342\200\224 disposition \342\206\222 closed\n' "$i"; i=$((i+1))
+done > "$WORK/nonascii.txt"
+cat "$WORK/nonascii.txt" >> "$d/$SNAP_REL"
+git -C "$d" add -A && git -C "$d" commit --quiet -m "non-ASCII records" || { echo "FIXTURE BROKEN: commit" >&2; exit 2; }
+cp "$PROJ/$SNAP_REL" "$d/$SNAP_REL"
+cat "$WORK/nonascii.txt" >> "$d/_bmad-output/pipeline-snapshot-history.md"
+run_on "$d" --base "$(git -C "$d" rev-parse HEAD)"
+if [ "$RC" = 0 ] && [ "$(field lines_removed)" = 45 ] && [ "$(field lines_destroyed)" = 0 ]; then
+  ok "45 moved lines holding non-ASCII text are conserved"
+else
+  bad "moved non-ASCII lines did not read as conserved (rc=$RC, removed '$(field lines_removed)', destroyed '$(field lines_destroyed)'): $LAST_OUT"
+fi
+
+# --- Assertion 6c: a corpus sort that fails is exit 2, never destruction ---------
+# The moved case again, every removed line surviving. The first sort of a gate run orders the removed lines and works; the
+# second orders the corpus and fails.
+mkdir -p "$WORK/sortfail"; SORT_REAL="$(command -v sort)"
+printf '#!/usr/bin/env bash\nif [ -e "$0.first" ]; then cat > /dev/null; exit 2; fi\n: > "$0.first"\nexec %s "$@"\n' "$SORT_REAL" > "$WORK/sortfail/sort"
+chmod +x "$WORK/sortfail/sort"
+PATH="$WORK/sortfail:$PATH" run_on "$WORK/case-moved"
+if [ "$RC" = 2 ] && [ "$(field lines_removed)" = 50 ] \
+   && grep -qF 'the conservation corpus could not be built (lookup exit 0, sort exit 2)' <<<"$LAST_OUT"; then
+  ok "a corpus sort that fails exits 2 and says so, with every removed line surviving"
+else
+  bad "a failed corpus sort returned rc=$RC instead of 2 with its error: $LAST_OUT"
+fi
+
 # --- Assertion 7: a metrics file that cannot be parsed is exit 2, not a pass -----
 d="$(case_dir unparseable)"
 printf 'not json at all\nstill not json\n' > "$d/_bmad-output/implementation-artifacts/gate-metrics.jsonl"
@@ -251,6 +282,80 @@ if [ "$r" = "1" ]; then
   ok "--floor 5 makes the 10-line case block, so the floor is a real parameter"
 else
   bad "--floor 5 did not change the verdict (rc=$r) — the floor is not wired to the comparison: $LAST_OUT"
+fi
+
+# --- Assertions 13 and 14: the walk over repeated gate shas ----------------------
+# Rows oldest to newest: A, B, A, then N and an unresolvable sha alternating. A and B are both ancestors of HEAD, N is a
+# real commit that is not. The newest usable sha is A; keeping each sha's OLDEST position instead would answer B. git
+# writes its own command log (GIT_TRACE), so the calls are counted without a wrapper program.
+d="$(case_dir walk)"
+A_SHA="$BASE"; B_SHA="$(git -C "$d" rev-parse HEAD)"; BAD_SHA="1111111111111111111111111111111111111111"
+N_SHA="$(git -C "$d" commit-tree -m "not an ancestor" "HEAD^{tree}")"
+if [ -z "$N_SHA" ] || [ "$A_SHA" = "$B_SHA" ] || git -C "$d" merge-base --is-ancestor "$N_SHA" HEAD \
+   || ! git -C "$d" merge-base --is-ancestor "$A_SHA" HEAD || git -C "$d" cat-file -e "$BAD_SHA" 2>/dev/null; then
+  echo "FIXTURE BROKEN: the walk world does not hold two ancestors, a non-ancestor and an unresolvable sha" >&2; exit 2
+fi
+for s in "$A_SHA" "$B_SHA" "$A_SHA" "$N_SHA" "$BAD_SHA" "$N_SHA" "$BAD_SHA" "$N_SHA" "$BAD_SHA"; do
+  printf '{"v":1,"sprint":300,"gate":"planning","sha":"%s","check":"14","verdict":"PASS"}\n' "$s"
+done > "$d/_bmad-output/implementation-artifacts/gate-metrics.jsonl"
+cut_lines "$d" 10
+GIT_TRACE="$WORK/walk.trace" run_on "$d"
+if [ "$RC" = 0 ] && [ "$(field base_sha)" = "${A_SHA:0:9}" ]; then
+  ok "the base is the newest usable gate sha, not the one whose first row is latest"
+else
+  bad "expected base_sha ${A_SHA:0:9}, got '$(field base_sha)' (rc=$RC; the other ancestor is ${B_SHA:0:9}): $LAST_OUT"
+fi
+n_cat="$(grep -c 'git cat-file ' "$WORK/walk.trace")" || n_cat=0
+n_mb="$(grep -c 'git merge-base ' "$WORK/walk.trace")" || n_mb=0
+if [ "$n_cat" = 3 ] && [ "$n_mb" = 2 ]; then
+  ok "each distinct sha walked costs one cat-file (3) and, when it resolves, one merge-base (2)"
+else
+  bad "walking 3 distinct shas made $n_cat cat-file and $n_mb merge-base calls, not 3 and 2 -- repeated shas are asked again"
+fi
+
+# --- Assertions 15 to 18: --candidate, the judgement made BEFORE a snapshot is written -----
+# 15 and 16. The working copy lacks the first 30 items; the candidate restores them and drops the last 30. The restored
+# lines survive (the candidate carries them), so the working copy has destroyed nothing. A corpus narrowed to the
+# CANDIDATE's own removals would lose them, read the working copy as equally red, and pass the write.
+d="$(case_dir cand)"
+cut_lines "$d" 30; cp "$d/$SNAP_REL" "$WORK/cand.md"
+grep -vxFf "$WORK/cand.md" "$PROJ/$SNAP_REL" > "$WORK/cand-lost.txt"
+grep -- '^- OI-' "$WORK/cand.md" > "$WORK/cur-lost.txt"
+grep -vxFf "$WORK/cur-lost.txt" "$PROJ/$SNAP_REL" > "$d/$SNAP_REL"
+run_on "$d" --candidate "$WORK/cand.md" --floor 20
+if [ "$RC" = 1 ] && grep -qF ': 30 in the candidate, 0 in the working copy (floor 20)' <<<"$LAST_OUT" \
+   && grep -qF 'FAIL: this write leaves 30 line(s)' <<<"$LAST_OUT"; then
+  ok "--candidate: a write that destroys every line it removes is refused, and restored lines count as surviving"
+else
+  bad "--candidate: 30 destroyed lines should be refused with 0 in the working copy (rc=$RC): $LAST_OUT"
+fi
+run_on "$d" --candidate "$WORK/cand.md" --floor 20 --extra "$WORK/cand-lost.txt"
+if [ "$RC" = 0 ] && grep -qF ': 0 in the candidate, 0 in the working copy (floor 20)' <<<"$LAST_OUT"; then
+  ok "--extra: the same lines headed for the history file survive, and the write passes"
+else
+  bad "--extra: lines the write also appends to history read as destroyed (rc=$RC): $LAST_OUT"
+fi
+# 17. An already red working copy, and a write that removes one more line, which survives in the history file.
+d="$(case_dir candred)"
+cut_lines "$d" 50
+grep -- '^- OI-' "$d/$SNAP_REL" | head -1 > "$WORK/one.txt"
+cat "$WORK/one.txt" >> "$d/_bmad-output/pipeline-snapshot-history.md"
+grep -vxFf "$WORK/one.txt" "$d/$SNAP_REL" > "$WORK/candred.md"
+run_on "$d" --candidate "$WORK/candred.md"
+if [ "$RC" = 0 ] && grep -qF '51 line(s) of the base missing from it, 1 of them removed by this write' <<<"$LAST_OUT" \
+   && grep -qF ': 50 in the candidate, 50 in the working copy (floor 40)' <<<"$LAST_OUT"; then
+  ok "--candidate: a snapshot already red is not wedged by a write that conserves what it removes"
+else
+  bad "--candidate: expected 50 destroyed on both sides and a pass (rc=$RC): $LAST_OUT"
+fi
+# 18. No line of the base survives anywhere: destruction (1), never an empty corpus (2), which the writer does not refuse.
+d="$(case_dir candtotal)"
+printf '# Rewritten\n\nnothing of the old snapshot is kept here\n' > "$WORK/candtotal.md"
+run_on "$d" --candidate "$WORK/candtotal.md"
+if [ "$RC" = 1 ] && grep -qF ': 63 in the candidate, 0 in the working copy (floor 40)' <<<"$LAST_OUT"; then
+  ok "--candidate: a write that keeps no line of the base is refused, not reported as an empty corpus"
+else
+  bad "--candidate: total destruction should exit 1 with 63 destroyed (rc=$RC): $LAST_OUT"
 fi
 
 # --- The cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome --

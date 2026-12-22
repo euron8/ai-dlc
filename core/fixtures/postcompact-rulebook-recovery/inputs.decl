@@ -18,3 +18,5 @@ core/fixtures/lib/mutant.sh
 core/fixtures/lib/layout.sh
 !core/hooks/ai-dlc-handoff-entry.sh
 core/hooks/ai-dlc-protected-set.sh
+# The SessionStart hook whose plugin canary run.sh drives with a stub node.
+!core/hooks/ai-dlc-rules-floor.sh

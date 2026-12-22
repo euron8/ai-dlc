@@ -1,4 +1,4 @@
-# prepush-worktree-env-scrub drives the two shipping pre-push hooks end to end: it copies each into a
+# prepush-worktree-env-scrub drives the two shipping pre-push hooks, asked in process as pph_main: it copies each into a
 # sandbox repository with a linked worktree and runs them. Both are REQUIRED, since a
 # run that dropped one would still pass on the other. The runner's sentinel is printed at the point of use.
 !.githooks/pre-push

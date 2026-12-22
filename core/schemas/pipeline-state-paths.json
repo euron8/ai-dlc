@@ -235,6 +235,13 @@
       "reason": "One directory per session_id holding a copy of .claude/agents/*.md taken at SessionStart startup or resume, the bodies that session's process loaded. The dispatch guard credits a rendered definition as the role-contract carrier only from this copy. Transient because it describes one running process on one machine; a tracked copy would name sessions no checkout ran."
     },
     {
+      "name": ".context-mode-canary",
+      "transient": true,
+      "producer": "core/hooks/ai-dlc-rules-floor.sh",
+      "ignore": "_bmad-output/.context-mode-canary",
+      "reason": "One line, <plugin version> <cksum-size of its hook.mjs> <clean|cut|nocut|unresolved>: whether the installed context-mode build leaves a native Read carrying offset 1 alone, written by the SessionStart hook that asked it and read back by the same hook, so each build is asked once. A missing, malformed or other-build record runs the check again; deleting it does too. Transient because it describes the plugin installed on one machine; a tracked copy would answer for a build another machine does not run."
+    },
+    {
       "name": ".subagent-final",
       "transient": true,
       "producer": "core/hooks/ai-dlc-subagent-probe.sh",

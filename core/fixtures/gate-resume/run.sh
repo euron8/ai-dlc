@@ -736,6 +736,9 @@ fi
 #                    forced chunk drops the record, and the last chunk keeps N
 #   chunk-only       no whole-Read attempt: S's executed chunks 1-2 and 3 of dev-story -> the first arms
 #                    the record (no hint), the last closes N, LEFT, one note
+#   offset1-whole    dev-story read with offset 1 and no limit, 1498 of 1499 lines (the last is empty) -> closed
+#   offset1-nocounts the same Read with no line counts in its response -> closed
+#   offset1-partial  the same Read returning 800 of 1499 lines -> N and STEP kept; then 801 to the end -> closed
 #   snapchunk        the recover hook (compact, marker naming dev-story), recover-gate PreToolUse on S's
 #                    chunk 1-3 of dev-story at stage snapshot (allowed, no breadcrumb), then that chunk's
 #                    PostToolUse -> no record armed, N kept
@@ -761,7 +764,7 @@ fi
 if [ -z "$_G3_SKIP" ]; then
   echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-entry.sh"
   echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover-gate.sh"
-  _G3_N=30
+  _G3_N=33
 
   # --- the step regex: one copy in each of the two hooks, byte-identical, and no third ---------
   g3_rx_join() { # g3_rx_join <hook dir> -> ok | differ | copies <n>
@@ -804,6 +807,11 @@ if [ -z "$_G3_SKIP" ]; then
   }
   g3_rd() { # g3_rd <g3_pl args> -> the PostToolUse hook's stdout
     g3_pl "$@" | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" hed_f "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
+  }
+  g3_o1() { # g3_o1 <dir> <step> <start> <num> -> session S's executed Read with that offset and no limit, of a file of 1499 lines
+    printf '{"session_id":"S","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md","offset":%s},"tool_response":{"type":"text","file":{"filePath":"x","content":"x","startLine":%s,"numLines":%s,"totalLines":1499}}}' \
+      "$1" "$2" "$3" "$3" "$4" \
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" hed_f "$1/.claude/hooks/ai-dlc-handoff-entry.sh" 2>/dev/null
   }
   g3_ch() { # g3_ch <dir> <step> <start> <num> -> session S's executed chunk (totalLines 4: the 3-line file plus one trailing empty line)
     printf '{"session_id":"S","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"%s/.claude/skills/ai-dlc/steps/%s.md","offset":%s,"limit":%s},"tool_response":{"type":"text","file":{"filePath":"x","content":"x","startLine":%s,"numLines":%s,"totalLines":4}}}' \
@@ -872,7 +880,7 @@ if [ -z "$_G3_SKIP" ]; then
     bad "g3-seed: templates read [$_g3_t0 -> $_g3_tl], expected [OyLnJ0Screate-story.S -> OnLyJ1Sdev-story.S] -- every world below copies them"
   fi
 
-  G3_WORLDS="leave left-compact-twice own gv route handoff under slice sub nostep nodir forced forced-offset1 forced-noopen forced-statedir backstop-left sub-forced chunk-close chunk-forced chunk-only snapchunk stale new-session rebind return return-own return-done other transition-close close-clears"
+  G3_WORLDS="leave left-compact-twice own gv route handoff under slice sub nostep nodir forced forced-offset1 forced-noopen forced-statedir backstop-left sub-forced chunk-close chunk-forced chunk-only offset1-whole offset1-nocounts offset1-partial snapchunk stale new-session rebind return return-own return-done other transition-close close-clears"
   g3_battery() { # g3_battery <hed> <ckpt> <recover> <tag> <world...> -> "<world>=<token> ..."
     local hed="$1" ck="$2" rec="$3" tag="$4" w d o t ex out=""; shift 4
     for w in "$@"; do
@@ -951,6 +959,14 @@ if [ -z "$_G3_SKIP" ]; then
           cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
           t="$(g3_st "$d" "$(g3_ch "$d" dev-story 1 2)")R$(g3_ri "$d")"
           t="$t/$(g3_st "$d" "$(g3_ch "$d" dev-story 3 1)")" ;;
+        offset1-whole)
+          cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
+          t="$(g3_st "$d" "$(g3_o1 "$d" dev-story 1 1498)")" ;;
+        offset1-nocounts) t="$(g3_st "$d" "$(g3_rd "$d" dev-story S ',"offset":1')")" ;;
+        offset1-partial)
+          cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
+          t="$(g3_st "$d" "$(g3_o1 "$d" dev-story 1 800)")"
+          t="$t/$(g3_st "$d" "$(g3_o1 "$d" dev-story 801 699)")" ;;
         snapchunk)
           cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
           t="$(g3_fire "$d")"
@@ -1013,6 +1029,9 @@ if [ -z "$_G3_SKIP" ]; then
       chunk-close) echo "Ry/OyLnRybn/OnLyJ1Sdev-story.S|after recover-gate armed S's read-intent record on a whole Read of dev-story, S's executed chunks to the end close N, write LEFT and print one note" ;;
       chunk-forced) echo "Ry/OyLnRnbn/OyLnJ0Screate-story.S|a forced chunk of dev-story consumes the breadcrumb and drops S's read-intent record, so S's later chunks to the end keep N open" ;;
       chunk-only) echo "OyLnJ0Screate-story.SRy/OnLyJ1Sdev-story.S|with no whole-Read attempt, S's executed chunk of dev-story from line 1 arms a read-intent record and prints no hint, and S's chunk to the end closes N, writes LEFT and prints one note" ;;
+      offset1-whole) echo "OnLyJ1Sdev-story.S|a Read of dev-story with offset 1 that reached the end of the file closed N, wrote LEFT and printed one note" ;;
+      offset1-nocounts) echo "OnLyJ1Sdev-story.S|a Read of dev-story with offset 1 whose response carries no line counts is whole and closed N" ;;
+      offset1-partial) echo "OyLnJ0Screate-story.S/OnLyJ1Sdev-story.S|a Read of dev-story with offset 1 that returned 800 of 1499 lines keeps N and STEP, and the Read of the rest closes N" ;;
       snapchunk) echo "NnRy/Bn/OyLnJ0Screate-story.SRn|after a compaction whose marker names dev-story, S's chunk 1-3 of dev-story at stage snapshot (allowed, no breadcrumb) arms no read-intent record and keeps N open" ;;
       stale) echo "Ry/Rn/OyLnJ0Screate-story.S|a read-intent record of dev-story left partly read is dropped when S's whole Read of create-story records STEP, so after N opens one tail chunk of dev-story keeps N" ;;
       new-session) echo "OyLnJ0Screate-story.S|another session's whole Read of another step keeps N open" ;;
@@ -1035,10 +1054,10 @@ if [ -z "$_G3_SKIP" ]; then
       bad "g3-$_w: expected [${_wv%%|*}], got [$_wt]"
     fi
   done
-  if [ "$_g3_okn" -eq "$_g3_wn" ] && [ "$_g3_wn" -eq 30 ]; then
+  if [ "$_g3_okn" -eq "$_g3_wn" ] && [ "$_g3_wn" -eq 33 ]; then
     ok "g3-battery: all $_g3_wn worlds held under the shipped subjects"
   else
-    bad "g3-battery: $_g3_okn of $_g3_wn worlds held (30 declared)"
+    bad "g3-battery: $_g3_okn of $_g3_wn worlds held (33 declared)"
   fi
 else
   skip "g3: the next step's entry closes a gate the lead left, and a return re-opens it (BL-1009)" "$_G3_SKIP"

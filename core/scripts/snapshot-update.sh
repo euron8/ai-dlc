@@ -143,17 +143,21 @@
 # its own section; --set-block refuses content lines that read as either or begin `#`.
 #
 # THE BUDGET MOVE. A candidate over the snapshot ceiling and larger than the old file is not refused
-# while Recent Activity holds entries it may move: entries whose first line begins `- <UTC stamp>`
-# (`YYYY-MM-DDTHH:MM[:SS]Z`) or `- YYYY-MM-DD ` (a date-only stamp, the date then a space, keyed at
-# `YYYY-MM-DDT00:00:00`) go to the history file, oldest key first (ties: BOTTOM first, since --activity
-# inserts at the top and the section reads newest-first), until the file is at most budget x bytes per
-# token. Not a stamp, so never moved: `- 2026-12-06: x` (a colon after the date) and `- 2026-12-06T21:44 x`
-# (no Z); `- 2026-12-06 18:34Z x` is a date-only stamp, keyed at midnight. Never moved: an entry holding a
-# handoff record line (AI_DLC_HANDOFF_RECORD_RE, from ai-dlc-handoff-pending.sh under <root>/.claude/hooks/
-# or <root>/core/hooks/), an `operator source:` line, or a line this call added; an entry with neither
-# stamp form; anything outside Recent Activity. With the hook
-# file absent, or the movable set exhausted and the file still over the ceiling and larger, the call is
-# refused as before and nothing is written.
+# while Recent Activity holds entries it may move. An entry is a line opening `- ` at column 0, with its
+# indented continuation lines. Entries go to the history file, oldest key first (ties: BOTTOM first, since
+# --activity inserts at the top and the section reads newest-first), until the file is at most budget x bytes
+# per token. THE KEY of a stamped entry is its stamp: a first line beginning `- <UTC stamp>`
+# (`YYYY-MM-DDTHH:MM[:SS]Z`), or `- YYYY-MM-DD ` (a date-only stamp, the date then a space, keyed at
+# `YYYY-MM-DDT00:00:00`). Neither form, so unstamped: `- 2026-12-06: x` (a colon after the date) and
+# `- 2026-12-06T21:44 x` (no Z); `- 2026-12-06 18:34Z x` is a date-only stamp, keyed at midnight. The key of an
+# unstamped entry is that of the nearest stamped entry BELOW it in the section, one that may not move
+# included, so it goes right after that entry; with none below it is older than every stamped entry. Stamped
+# entries are ordered by stamp alone, never by position. Never moved: an entry holding a handoff record line
+# (AI_DLC_HANDOFF_RECORD_RE, from ai-dlc-handoff-pending.sh under <root>/.claude/hooks/ or
+# <root>/core/hooks/), an `operator source:` line in any letter case, or a line this call added; an unstamped entry holding a
+# line resume-preflight.sh check 5 reads as the recorded branch (`- branch: x`); a column-0 line with no
+# `- `; anything outside Recent Activity. With the hook file absent, or the movable set exhausted and the
+# file still over the ceiling and larger, the call is refused as before and nothing is written.
 #
 # A LOCK serializes writers: `mkdir <state dir>/.pipeline-snapshot.md.lock` (pid inside) before the
 # checksum is read, released on exit; a dead holder's lock is broken. Under the lock a checksum
@@ -910,8 +914,8 @@ done
 
 # THE BUDGET AT WRITE (header: exit 1, THE BUDGET MOVE). A candidate over the snapshot ceiling (budget plus
 # grace, the validator's own figures from --measure) AND larger than the file it replaces first gives up
-# its oldest-keyed Recent Activity entries (a UTC stamp, or a date-only stamp keyed at midnight; equal keys
-# bottom first) to history; it is refused, before anything is written, history
+# its oldest-keyed Recent Activity entries (the stamp, or for an unstamped entry the key of the stamped one
+# below it; equal keys bottom first) to history; it is refused, before anything is written, history
 # included, only when that leaves it over the ceiling and still larger. A write that keeps or shrinks the
 # size always goes through, so an over-ceiling snapshot can still be trimmed.
 # The measure is bytes / BPT, monotone in bytes: a candidate that is not larger than the file it
@@ -938,23 +942,32 @@ if [ "$BM_TOK" -gt "$BM_CEIL" ] && [ "$BM_NEW" -gt "$BM_OLD" ]; then
     BM_RES="$(SU_NOW="$NOW_UTC" LC_ALL=C awk -v pin="$CAND.pin" -v pay="$PAY" -v cur="$BM_NEW" -v tgt="$(( BM_BUD * BM_BPT ))" \
       -v out="$CAND.bud" -v hist="$CAND.bhist" -v sm="$CAND.bsum" '
       function ind(x) { match(x, /^[ \t]*/); return RLENGTH }
+      # The key of a stamped first line, or "" when the line carries neither stamp form.
+      function stampkey(x,   k) {
+        if (x ~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?Z/) {
+          match(x, /Z/); k = substr(x, 3, RSTART - 3)
+          return (length(k) == 16) ? k ":00" : k
+        }
+        return (x ~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] /) ? substr(x, 3, 10) "T00:00:00" : ""
+      }
+      # resume-preflight.sh check 5, its branch line; \140 is a backtick.
+      function isbranch(x) { return tolower(x) ~ /^[[:space:]]*[-*]*[[:space:]]*[*\140]*(current_|git_|finalized_)?branch[*\140]*[[:space:]]*:/ }
       FILENAME == pin { P[$1 + 0] = 1; next }
       FILENAME == pay { Y[$0] = 1; next }
       { L[++n] = $0 }
       END {
         ra = 0
         for (i = 1; i <= n; i++) { if (L[i] ~ /^## /) { t = L[i]; sub(/^##[ \t]*/, "", t); ra = (substr(t, 1, 15) == "Recent Activity") } SEC[i] = ra }
+        # BELOW[i]: the key of the nearest stamped entry under line i in its section, "" when there is none.
+        below = ""
+        for (i = n; i >= 1; i--) { BELOW[i] = below; if (L[i] ~ /^## /) below = ""; else if ((k = stampkey(L[i])) != "") below = k }
         for (i = 1; i <= n; i++) {
-          if (!SEC[i]) continue
-          if (L[i] ~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?Z/) {
-            match(L[i], /Z/); k = substr(L[i], 3, RSTART - 3)
-            if (length(k) == 16) k = k ":00"
-          } else if (L[i] ~ /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] /) k = substr(L[i], 3, 10) "T00:00:00"
-          else continue
+          if (!SEC[i] || substr(L[i], 1, 2) != "- ") continue
+          k = stampkey(L[i]); un = (k == ""); if (un) k = BELOW[i]
           e = i
           for (j = i + 1; j <= n; j++) { if (L[j] ~ /^[ \t]*$/) continue; if (ind(L[j]) > 0) e = j; else break }
           pinned = 0; sz = 0
-          for (j = i; j <= e; j++) { sz += length(L[j]) + 1; if ((j in P) || index(L[j], "operator source:") || (L[j] in Y)) pinned = 1 }
+          for (j = i; j <= e; j++) { sz += length(L[j]) + 1; if ((j in P) || index(tolower(L[j]), "operator source:") || (L[j] in Y) || (un && isbranch(L[j]))) pinned = 1 }
           if (!pinned) { m++; S[m] = i; E[m] = e; K[m] = k; Z[m] = sz }
           i = e
         }

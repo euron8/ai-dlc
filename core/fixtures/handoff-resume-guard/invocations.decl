@@ -2,4 +2,4 @@
 11 *
 2 core/hooks/ai-dlc-continue.sh
 0 core/hooks/ai-dlc-handoff-pending.sh
-40 inproc:core/hooks/ai-dlc-continue.sh
+41 inproc:core/hooks/ai-dlc-continue.sh

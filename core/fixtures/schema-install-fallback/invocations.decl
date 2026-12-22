@@ -1,5 +1,20 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output).
 # BL-878: install.sh runs in process (the inproc: row, one per inproc_run pass); the program runs only in the two cli cells.
-54 *
+# BL-878: the five scripts under test run in process; a program start is of the installed copy, counted here
+# by the judge's install map. `*` = 15 starts that are no start of the five + 12 cli cells. inproc: rows, one per sif_run pass:
+#   each script: 4 installed-copy drives (control, F, Ggood, Gbad) + 1 legacy drive = 5, and beyond those
+#   sync-taught-schema + 1 (arm E) + 1 (CONTROL E, the write cell's in-process run) + 4 (E2) = 11
+#   validate-write-format-steering + 1 (P) + 3 (Q) = 9;  validate-gate-adjudication + 1 (M) + 2 (N) = 8
+27 *
 2 scripts/install.sh
 3 inproc:scripts/install.sh
+2 core/scripts/sprint-status.sh
+5 inproc:core/scripts/sprint-status.sh
+3 core/scripts/sync-taught-schema.sh
+11 inproc:core/scripts/sync-taught-schema.sh
+2 core/scripts/validate-audit-anchors.sh
+5 inproc:core/scripts/validate-audit-anchors.sh
+2 core/scripts/validate-write-format-steering.sh
+9 inproc:core/scripts/validate-write-format-steering.sh
+3 core/scripts/validate-gate-adjudication.sh
+8 inproc:core/scripts/validate-gate-adjudication.sh

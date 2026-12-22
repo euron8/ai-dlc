@@ -232,13 +232,19 @@ if [ -z "$BASE" ]; then
     exit 2
   fi
 
-  # Newest-first, stopping at the first sha this repository can resolve.
+  # Newest-first, stopping at the first sha this repository can resolve. A gate writes one
+  # row per check, so a sha repeats; each is asked once, at its NEWEST position. Deduplicating
+  # before the reversal would keep the oldest position and could choose a different base.
+  WALK="$(printf '%s\n' "$SHAS" | awk '{a[NR]=$0} END{for(i=NR;i>0;i--) if (!seen[a[i]]++) print a[i]}')" || {
+    echo "ERROR: cannot evaluate -- the recorded gate shas could not be put in newest-first order, so no base was chosen." >&2
+    exit 2
+  }
   while read -r s; do
     [ -n "$s" ] || continue
     git -C "$ROOT" cat-file -e "${s}^{commit}" 2>/dev/null || continue
     git -C "$ROOT" merge-base --is-ancestor "$s" HEAD 2>/dev/null || continue
     BASE="$s"; break
-  done <<< "$(printf '%s\n' "$SHAS" | awk '{a[NR]=$0} END{for(i=NR;i>0;i--) print a[i]}')"
+  done <<< "$WALK"
 
   BASE_SOURCE="$GATE_METRICS"
 
@@ -271,6 +277,36 @@ CAND="$TMPROOT/candidates"
 CORPUS="$TMPROOT/corpus"
 DESTROYED="$TMPROOT/destroyed"
 
+# vsc_lookup <key file>: of the corpus lines on stdin, pass the ones that could match a key, so the
+# sort below orders those and not the whole corpus. comm decides survival by the locale's collation,
+# which can call two lines equal that differ only in non-ASCII characters, so this compares both sides
+# with every non-ASCII byte removed. An unchanged line always passes, in any locale. Under C and en_US.UTF-8
+# so does every line comm would match; in some non-UTF-8 encodings a line changed by a character the locale
+# collates as equal does not, and it counts as destroyed.
+# END writes the count of lines SCANNED to $TMPROOT/scanned. An empty corpus is judged on that count:
+# lines passed is 0 when everything was destroyed, which is a verdict and not an empty corpus.
+vsc_lookup() {
+  VSC_SCANNED="$TMPROOT/scanned" LC_ALL=C awk '
+    { t = $0; gsub(/[\200-\377]/, "", t) }
+    FILENAME == ARGV[1] { key[t] = 1; next }
+    { n++; if (t in key) print }
+    END { print n + 0 > ENVIRON["VSC_SCANNED"] }' "$1" -
+}
+# The count above, or 0 when the filter died before writing one.
+vsc_scanned() {
+  local n; n="$(cat "$TMPROOT/scanned" 2>/dev/null)"
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  printf '%s\n' "$n"
+}
+# vsc_built <lookup status> <sort status>: exit 2 when either stage failed, since a corpus cut short reads
+# as destruction. The stages before them are not judged: xargs cat fails on a tracked file missing from
+# disk, and the rest of the corpus still stands.
+vsc_built() {
+  [ "$1" -eq 0 ] && [ "$2" -eq 0 ] && return 0
+  echo "ERROR: the conservation corpus could not be built (lookup exit $1, sort exit $2), so nothing was judged." >&2
+  exit 2
+}
+
 if [ -n "$CANDIDATE" ]; then
   [ -f "$CANDIDATE" ] || { echo "ERROR: --candidate is not a file: $CANDIDATE" >&2; exit 2; }
   git -C "$ROOT" cat-file -e "${BASE}:${SNAPSHOT}" 2>/dev/null || {
@@ -288,10 +324,13 @@ if [ -n "$CANDIDATE" ]; then
     say "verdict             : PASS -- below the floor of $FLOOR, or nothing newly removed."
     exit 0
   fi
+  # Keyed on every line of the base, not on the candidate's removals alone: the working copy's
+  # removals are looked up in this corpus too.
   ( cd "$ROOT" && git ls-files -z -- '*.md' ":(exclude)$SNAPSHOT" 2>/dev/null | xargs -0 cat 2>/dev/null
     cat "$CANDIDATE"; [ -z "$EXTRA" ] || cat "$EXTRA" ) \
-    | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sort -u > "$CORPUS"
-  [ "$(wc -l < "$CORPUS" | tr -d ' ')" -gt 0 ] || { echo "ERROR: the conservation corpus is empty." >&2; exit 2; }
+    | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | vsc_lookup "$TMPROOT/base" | sort -u > "$CORPUS"
+  VSC_ST=("${PIPESTATUS[@]}"); vsc_built "${VSC_ST[2]}" "${VSC_ST[3]}"
+  [ "$(vsc_scanned)" -gt 0 ] || { echo "ERROR: the conservation corpus is empty." >&2; exit 2; }
   comm -23 "$TMPROOT/rc" "$CORPUS" > "$DESTROYED"
   GONE="$(wc -l < "$DESTROYED" | tr -d ' ')"
   GONE_CUR="$(comm -23 "$TMPROOT/rs" "$CORPUS" | wc -l | tr -d ' ')"
@@ -336,32 +375,26 @@ fi
 
 # The conservation corpus is every tracked markdown file in the WORKING TREE, which
 # is what makes an uncommitted move count as a move. It includes the snapshot
-# itself: content relocated within the file was never evicted.
+# itself: content relocated within the file was never evicted. Every line is read; only
+# those that could match a removed line are sorted.
 ( cd "$ROOT" && git ls-files -z -- '*.md' 2>/dev/null | xargs -0 cat 2>/dev/null ) \
   | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
-  | sort -u > "$CORPUS"
+  | vsc_lookup "$CAND" | sort -u > "$CORPUS"
+VSC_ST=("${PIPESTATUS[@]}"); vsc_built "${VSC_ST[2]}" "${VSC_ST[3]}"
 
-CORPUS_LINES="$(wc -l < "$CORPUS" | tr -d ' ')"
+CORPUS_LINES="$(vsc_scanned)"
 if [ "$CORPUS_LINES" -eq 0 ]; then
   echo "ERROR: the conservation corpus is empty -- no tracked *.md files under $ROOT." >&2
   echo "  Every removed line would score as destroyed against an empty corpus, so this" >&2
   echo "  is reported as unevaluable rather than as total destruction." >&2
   exit 2
 fi
-say "corpus_lines        : $CORPUS_LINES  (distinct lines, tracked *.md, working tree)"
+say "corpus_lines        : $CORPUS_LINES  (lines scanned, tracked *.md, working tree)"
 
 # Set membership, not pattern matching. Both sides are sorted, normalised line sets,
 # so a candidate is conserved exactly when it appears in the corpus set and the
-# whole verdict is one comm.
-#
-# The alternative -- grepping the corpus once per removed line -- was built first
-# and measured on the reference consumer at 114 SECONDS against an 87 MB corpus,
-# for a check that runs at every gate. This is 3. It is also strictly more
-# CONSERVATIVE, not merely faster: measured over the same 223 removed lines, it
-# reports 159 destroyed against the substring method's 161, and the set of lines it
-# accuses is a SUBSET -- there is no line this calls destroyed that grepping calls
-# conserved. The two it clears are lines that moved and were re-indented, which the
-# normalisation above sees and a raw substring match does not.
+# whole verdict is one comm. A line that moved and was re-indented is conserved,
+# which a raw substring search of the corpus would miss.
 comm -23 "$CAND" "$CORPUS" > "$DESTROYED" || true
 
 GONE="$(wc -l < "$DESTROYED" | tr -d ' ')"

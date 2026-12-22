@@ -4,4 +4,4 @@
 4 *
 2 core/hooks/ai-dlc-subagent-probe.sh
 0 core/hooks/ai-dlc-usage-tokens.sh
-63 inproc:core/hooks/ai-dlc-subagent-probe.sh
+67 inproc:core/hooks/ai-dlc-subagent-probe.sh

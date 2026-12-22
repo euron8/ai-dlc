@@ -1,6 +1,8 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); starts are run.sh plus the cli cells of cells.decl, every other drive in process (BL-878).
-25 *
-5 core/git-hooks/pre-push
+20 *
+# The consumer hook is asked in process: one pass per world (hook-ran, A, D, C, U), derived from run.sh.
+0 core/git-hooks/pre-push
+5 inproc:core/git-hooks/pre-push
 12 core/scripts/render-agent-definitions.sh
 # Batch 286 (BL-1187, the base-contract arms): set from one counted run (scripts/seed-verdict-store.sh) on 5b2ceb778.
 44 inproc:core/scripts/render-agent-definitions.sh

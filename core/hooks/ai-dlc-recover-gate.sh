@@ -312,8 +312,16 @@ chunk_of() {
 # limit of a protected path (ai-dlc-protected-set.sh, the protect hook's set) writes
 # ${STATE_DIR}/.read-intent/<session>__<agent|lead>__<normalized path, sanitised>, and
 # ai-dlc-handoff-entry.sh (PostToolUse Read) merges each later Read's lines into it and hints the
-# next offset until the file is covered. Side effect only: it never changes this hook's decision
-# or output, and every failure is silent.
+# next offset until the file is covered. The record is a side effect only: it never changes this
+# hook's decision, and every failure is silent.
+# THE WHOLE-READ REWRITE. context-mode replaces the result of a Read that carries neither offset nor
+# limit with a short stub, and leaves a Read that carries either one alone. So a Read whose
+# tool_input is exactly {"file_path":"<path>"}, of a path is_whole_read_norm accepts, is given
+# `offset: 1` through `updatedInput`, with no permission decision, and returns the same whole file.
+# The arm decides it (RG_RW) before any of the record's own early returns, and the one place it is
+# printed is the EXIT trap set below the arm, so it survives every `exit 0` in this hook. deny()
+# clears it, because a refused call has no input to rewrite. A file over the plugin's size cap is
+# still denied by the plugin, on the original input.
 # COST. This hook runs on every tool call. The payload's first 1024 characters are read by the
 # `read` builtin and tested with `case`; a call whose `"tool_name"` there is not Read leaves with
 # no further read, and the readers below take the head plus the rest by the same `cat` they always
@@ -323,10 +331,10 @@ chunk_of() {
 # payload, never skipped.
 # Not armed while a recovery is in flight for the files its read stage governs (snapshot, step
 # file, digest): that stage owns their coverage.
-RG_HEAD=""; RG_TAIL=""
+RG_HEAD=""; RG_TAIL=""; RG_RW=""
 IFS= read -r -d '' -n 1024 RG_HEAD 2>/dev/null || true
 rg_ri_arm() {
-  local _all _fp _sid _aid="" _l _v _n _d _lib _f _rec
+  local _all _fp _sid="" _aid="" _l _v _n _d _lib _f _rec _bare=0
   case "$RG_HEAD" in
     *'"tool_name":"Read"'*) ;;
     *'"tool_name":'*) return 0 ;;
@@ -339,22 +347,26 @@ rg_ri_arm() {
   case "$_all" in *'"file_path":"'*) ;; *) return 0 ;; esac
   _fp="${_all#*\"file_path\":\"}"; _fp="${_fp%%\"*}"
   case "$_fp" in ''|*\\*) return 0 ;; esac
-  case "$_all" in *'"session_id":"'*) ;; *) return 0 ;; esac
-  _sid="${_all#*\"session_id\":\"}"; _sid="${_sid%%\"*}"
+  case "$_all" in *"\"tool_input\":{\"file_path\":\"${_fp}\"}"*) _bare=1 ;; esac
+  case "$_all" in *'"session_id":"'*) _sid="${_all#*\"session_id\":\"}"; _sid="${_sid%%\"*}" ;; esac
   case "$_all" in *'"agent_id":"'*) _aid="${_all#*\"agent_id\":\"}"; _aid="${_aid%%\"*}" ;; esac
   _sid="${_sid//[^A-Za-z0-9._-]/_}"; _aid="${_aid//[^A-Za-z0-9._-]/_}"
-  [ -n "$_sid" ] && [ -d "$STATE_DIR" ] || return 0
+  # What only the record needs (a session, the state directory) is tested after the rewrite is decided.
+  [ "$_bare" = 1 ] || { [ -n "$_sid" ] && [ -d "$STATE_DIR" ]; } || return 0
   _lib="${BASH_SOURCE[0]:-$0}"; case "$_lib" in */*) _lib="${_lib%/*}/ai-dlc-protected-set.sh" ;; *) _lib=./ai-dlc-protected-set.sh ;; esac
   [ -r "$_lib" ] || return 0
   AI_DLC_PSET_LAZY=1
   . "$_lib" 2>/dev/null || return 0
   declare -F normalize_to >/dev/null && declare -F is_protected_norm >/dev/null && declare -F ps_load_ext_cached >/dev/null || return 0
   _d="${STATE_DIR}/.read-intent"
-  if [ -n "${EXT_JSON:-}" ]; then
-    [ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null || return 0
-    ps_load_ext_cached "$_d"
+  # The extensions layer is read only where its cached copy can be kept: without one every such call
+  # would fork jq. With no state directory the core set alone decides the rewrite.
+  if [ -n "${EXT_JSON:-}" ] && [ -d "$STATE_DIR" ]; then
+    if [ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null; then ps_load_ext_cached "$_d"; else _sid=""; fi
   fi
   normalize_to "$_fp"; _n="$_PS_N"
+  if [ "$_bare" = 1 ] && declare -F is_whole_read_norm >/dev/null && is_whole_read_norm "$_n" "$_fp"; then RG_RW="$_fp"; fi
+  [ -n "$_sid" ] && [ -d "$STATE_DIR" ] || return 0
   if [ -z "${EXT_BAD:-}" ]; then is_protected_norm "$_n" || return 0; fi
   if [ -f "$MARKER" ]; then
     case "$_n" in */postcompact-digest.md|postcompact-digest.md) return 0 ;; esac
@@ -377,6 +389,11 @@ rg_ri_arm() {
   return 0
 }
 rg_ri_arm 2>/dev/null
+# RG_RW is the path as the payload's own JSON spelled it, with no backslash and no quote in it.
+rg_rw_emit() {
+  [ -z "$RG_RW" ] || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","updatedInput":{"file_path":"%s","offset":1}}}\n' "$RG_RW"
+}
+[ -z "$RG_RW" ] || trap rg_rw_emit EXIT
 
 # --- THE ADVISOR STAGE (header: THE ADVISOR STAGE) ---------------------------------------
 # Runs only once the read stages have disarmed (no marker) and left the owed file behind, so
@@ -848,7 +865,9 @@ fi
 # THE SNAPSHOT SLICE (written by ai-dlc-recover.sh): a Read of `.recover-snapshot-slice.md`, the
 # snapshot without `## Recent Activity`, whole and in one call, is credited as snapshot COVERAGE
 # when the id file still names this snapshot's size-mtime and the slice's own size. A missing,
-# oversized or stale slice credits nothing and the full-read mandate stands. It feeds SNAP_COV only:
+# oversized or stale slice credits nothing and the full-read mandate stands. A slice Read with no
+# offset is credited only when this hook rewrites it (RG_RW): unrewritten, the plugin may answer it
+# with a stub, and a credit would record lines the lead never received. It feeds SNAP_COV only:
 # satisfaction exits through the SATISFIED block below and needs a Read of the step file.
 SLICE_ABS="$(norm "${STATE_DIR}/.recover-snapshot-slice.md")"
 ON_SLICE=0; SLICE_OK=0
@@ -860,7 +879,8 @@ if [ "$IS_READ" = 1 ] && [ "$FABS" = "$SLICE_ABS" ]; then
      && [ "$_sl_now" -le "$CHUNK_CAP" ] 2>/dev/null; then
     _sl_n="$(nlines "$SLICE_ABS")"
     _sl_whole=1
-    if [ "$HAS_OFF" = 1 ]; then isint "$OFFSET" && [ "$((10#$OFFSET))" -eq 1 ] || _sl_whole=0; fi
+    if [ "$HAS_OFF" = 1 ]; then isint "$OFFSET" && [ "$((10#$OFFSET))" -eq 1 ] || _sl_whole=0
+    else [ -n "$RG_RW" ] || _sl_whole=0; fi
     if [ "$HAS_LIM" = 1 ]; then isint "$LIMIT" && [ "$((10#$LIMIT))" -ge "$_sl_n" ] || _sl_whole=0; fi
     [ "$_sl_whole" = 1 ] && SLICE_OK=1
   fi
@@ -946,6 +966,7 @@ if [ -r "$_AI_DLC_PROV" ]; then . "$_AI_DLC_PROV"
 else ai_dlc_provenance_wrap() { printf %s "${3:-}"; }; fi
 
 deny() {
+  RG_RW=""
   jq -n --arg reason "$1" --arg context "$(ai_dlc_provenance_wrap ai-dlc-recover-gate PreToolUse "$2")" \
     '{
       hookSpecificOutput: {

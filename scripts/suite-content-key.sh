@@ -142,44 +142,54 @@ TOOLS="bash sh grep sed awk python3 git jq xargs sort find shasum mktemp cmp dif
 # The included path set.
 # ---------------------------------------------------------------------------
 
-# Top-level entries, minus EXCLUDE. Git-ignored entries are dropped in the same
-# pass that drops ignored paths deeper down, so this only has to prune the big
-# ones early: without it `find` walks node_modules for nothing.
-included_tops() {
-  local e keep x
-  for e in $(ls -A); do
-    keep=1
-    for x in $EXCLUDE; do [ "$e" = "$x" ] && keep=0; done
-    [ "$keep" = 1 ] && printf '%s\n' "$e"
-  done
-}
-
-# Every path under the included tops that git does not ignore.
+# Every path of the tree that git does not ignore, minus the EXCLUDE tops, one per line, sorted, with no leading `./`.
 #
-# `git check-ignore --stdin --verbose --non-matching` answers for a whole list in
-# ONE process. A path git ignores comes back with its source and pattern; a path
-# it does not comes back with all three fields empty, i.e. a line starting `::`.
-# Selecting on that prefix is the arm that keeps a path, so a git that failed to
-# run keeps nothing -- and an empty set is caught by the zero guard below rather
-# than hashing to a stable value over no files at all.
+# `find` prunes each EXCLUDE top and prints the rest NUL-terminated and starting `./`, so no name is split, unquoted or
+# taken for an option. Each EXCLUDE name reaches `-path` as a pattern: none may hold a glob character.
 #
-# NEVER READ THIS PIPELINE'S EXIT STATUS. `git check-ignore` exits 1 when NOTHING
-# in its input was ignored, which is a perfectly ordinary tree -- and under
-# `pipefail` that status became the pipeline's, so an earlier draft of this script
-# read a clean small tree as a failed walk and refused to emit a key at all. The
-# emptiness of the OUTPUT is the signal, and the caller's derived floor is what
-# decides whether the walk was complete. This is the repo's standing "never read
-# `$?` after a pipe" rule, met one layer out from where it usually bites.
+# `git check-ignore -z --stdin --verbose --non-matching` answers for the whole list in ONE process, four NUL-terminated
+# fields a path: source, line, pattern, path. A path is KEPT when no pattern matched it (the source is empty) or when the
+# deciding pattern starts with `!`, which re-includes it. A git that failed to run keeps nothing, and the zero guard
+# below catches that.
+#
+# A `check-ignore` THAT DIED REFUSES THE KEY. It exits 128 at the first path inside a populated submodule and answers for
+# nothing after it, and the floor below cannot see that: the walk counts directories, so a short list can still clear a
+# count of tracked files. Its own status follows its records as `rc <n>`, written by the group that ran it, and the awk
+# prints it as its last line; 0 and 1 are the two normal answers, and any other last line refuses.
+#
+# A NEWLINE IN A KEPT PATH REFUSES THE KEY, because every reader of this list takes one path a line. `tr` swaps NUL for
+# newline and newline for the byte \001, and the awk names the first kept path holding that byte in its last line, so a
+# name that holds a real \001 refuses too. An ignored path never refuses. Every other name is hashed.
+#
+# NEVER READ THIS PIPELINE'S EXIT STATUS. `git check-ignore` exits 1 when NOTHING in its input was ignored, an ordinary
+# tree, and `pipefail` makes that the pipeline's status. The last line is the signal, and the caller's derived floor
+# decides whether the walk was complete.
 included_paths() {
-  local tops out
-  tops="$(included_tops)"
-  [ -n "$tops" ] || return 0
-  # shellcheck disable=SC2086
-  out="$(find $tops \( -type d -o -type f -o -type l \) -print 2>/dev/null \
-         | git check-ignore --stdin --verbose --non-matching 2>/dev/null \
-         | sed -n 's/^:://p' | sed 's/^\t//' \
-         | LC_ALL=C sort)"
-  printf '%s\n' "$out"
+  local out x last nl="
+"
+  set --
+  for x in $EXCLUDE; do set -- "$@" -o -path "./$x"; done
+  shift
+  out="$(find . -mindepth 1 \( "$@" \) -prune -o \( -type d -o -type f -o -type l \) -print0 2>/dev/null \
+         | { git check-ignore -z --stdin --verbose --non-matching 2>/dev/null; printf 'rc %s\0' "$?"; } \
+         | LC_ALL=C tr '\n\0' '\001\n' \
+         | LC_ALL=C awk '{ last = $0 }
+             NR % 4 == 1 { src = $0 }
+             NR % 4 == 3 { pat = $0 }
+             NR % 4 == 0 && (src == "" || pat ~ /^!/) {
+               p = substr($0, 3)
+               if (index(p, "\001")) { if (bad == "") { gsub(/\001/, "<LF>", p); bad = p } }
+               else print p
+             }
+             END { if (bad != "") print "newline " bad; else if (NR % 4 != 1) print "rc missing"; else print last }')"
+  last="${out##*"$nl"}"
+  case "$last" in
+    'rc 0'|'rc 1') ;;
+    'newline '*) die "the path '${last#newline }' holds a newline, shown as <LF>, so it cannot be listed one path a line and its content would not be in the key. Rename or remove it. Fails closed." ;;
+    *) die "git check-ignore did not answer for the whole walk (last line '$last', wanted rc 0 or rc 1); a populated submodule does this. A key over the paths it did answer for would authorise a skip over files it never read. Fails closed." ;;
+  esac
+  case "$out" in *"$nl"*) out="${out%"$nl"*}" ;; *) out="" ;; esac
+  printf '%s\n' "$out" | LC_ALL=C sort
   return 0
 }
 
@@ -189,7 +199,7 @@ included_paths() {
 
 emit_components() {
   local paths n floor
-  paths="$(included_paths)"
+  paths="$(included_paths)" || exit 1
   n="$(printf '%s\n' "$paths" | grep -c . )"
 
   # THE ZERO GUARD, and its floor is DERIVED rather than a constant. A key over a
@@ -200,8 +210,9 @@ emit_components() {
   # untracked files on top, so this is a floor and never an equality. A constant
   # here would be wrong in both directions -- it fails on a small tree that is
   # entirely correct, and it passes on a large one that lost half its walk.
-  floor="$(git ls-files 2>/dev/null | while IFS= read -r f; do
-             top="${f%%/*}"; skip=0
+  # git still quotes a name holding a quote, a backslash or a control character: its leading `"` is not part of the top.
+  floor="$(git -c core.quotePath=false ls-files 2>/dev/null | while IFS= read -r f; do
+             top="${f#\"}"; top="${top%%/*}"; skip=0
              for x in $EXCLUDE; do [ "$top" = "$x" ] && skip=1; done
              [ "$skip" = 0 ] && printf '%s\n' "$f"
            done | grep -c . )"
@@ -227,13 +238,13 @@ emit_components() {
   # 3. SYMLINK TARGETS. The listing sees the link; only this sees where it points.
   printf '### symlinks\n'
   printf '%s\n' "$paths" | while IFS= read -r p; do
-    [ -L "$p" ] && printf '%s -> %s\n' "$p" "$(readlink "$p" 2>/dev/null)"
+    [ -L "$p" ] && printf '%s -> %s\n' "$p" "$(readlink -- "$p" 2>/dev/null)"
   done
 
-  # 4. CONTENTS.
+  # 4. CONTENTS. Hashed as `./<path>`, so a name starting with a dash is never an option.
   printf '### contents\n'
   printf '%s\n' "$paths" | while IFS= read -r p; do
-    [ -f "$p" ] && [ ! -L "$p" ] && printf '%s\0' "$p"
+    [ -f "$p" ] && [ ! -L "$p" ] && printf './%s\0' "$p"
   done | xargs -0 shasum -a 256 2>/dev/null
 
   # 5. THE TRACKED PATH SET, and it is here because a fixture reads it.
@@ -243,6 +254,16 @@ emit_components() {
   #    exclusion set: a new file under docs/ moves the key; editing one does not.
   printf '### tracked\n'
   git ls-files 2>/dev/null | LC_ALL=C sort
+
+  # 5b. THE GITLINKS. The listing above names a submodule's path and not the commit the index holds for it, and an
+  #     unpopulated one has no file to hash, so a staged bump moved nothing. Every mode-160000 row is hashed whole, all
+  #     stages of a conflicted one included, except under an EXCLUDE top. A tree with none contributes no byte, header
+  #     included. A `git ls-files -s` that failed refuses the key: it is not a tree without gitlinks.
+  local gl
+  gl="$(git -c core.quotePath=false ls-files -s 2>/dev/null)" || die "git ls-files -s failed, so the submodule commits in the index are unknown. Fails closed."
+  gl="$(GL_EX="$EXCLUDE" awk 'BEGIN { n = split(ENVIRON["GL_EX"], a); for (i = 1; i <= n; i++) ex[a[i]] = 1 }
+    $1 == "160000" { t = $0; sub(/^[^\t]*\t"?/, "", t); sub(/\/.*/, "", t); if (!(t in ex)) print }' <<< "$gl")" || die "could not read the gitlink rows of git ls-files -s. Fails closed."
+  [ -z "$gl" ] || printf '### gitlinks\n%s\n' "$gl"
 
   # 6. THE FIXTURE SET, named explicitly even though core/ already covers it.
   #    The row's stated condition is that a hit is refused when the fixture SET
@@ -404,7 +425,7 @@ case "${1:-}" in
     # pre-filter list would name node_modules and .claude as covered when they are
     # not, and this text is what the pre-push announce shows an operator who is
     # deciding whether to trust a skip.
-    _paths="$(included_paths)"
+    _paths="$(included_paths)" || exit 1
     printf 'included tops: %s\n' \
       "$(printf '%s\n' "$_paths" | awk -F/ 'NF{print $1}' | LC_ALL=C sort -u | tr '\n' ' ')"
     printf 'excluded:      %s\n' "$(printf '%s' "$EXCLUDE" | tr '\n' ' ' | sed 's/^ *//;s/ *$//')"

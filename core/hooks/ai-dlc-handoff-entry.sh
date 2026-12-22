@@ -61,13 +61,15 @@
 #     close on it would close a live gate because the lead resumed; `handoff` is the pause
 #     procedure, taken mid-gate (2 of the 7 measured leaves went to it, and one of those gates was
 #     recorded in later in the same session and closed deliberately by a later session).
-#   - WHOLE means no `offset` and no `limit` key, the rule ai-dlc-recover.sh's transcript reading
-#     uses. It is NOT recover-gate's `is_full_read`, which also accepts offset 0 or 1. A chunk is
-#     WHOLE too when it completes this session's read-intent record for the path (the guard above):
+#   - WHOLE means no `limit` key, and an `offset` that is absent, or 1 unless the response proves it
+#     partial (numeric startLine, numLines and totalLines, startLine + numLines < totalLines):
+#     recover-gate rewrites a whole Read of these files to `offset: 1`, this hook sees the rewritten
+#     input, and a long file can come back in part. A chunk is WHOLE too when it completes this session's read-intent record for the path (the guard above):
 #     the record is armed by a whole Read attempt or by the lead's executed chunk of the step starting
 #     at line 1 (THE CHUNK ARM below), and only EXECUTED Reads are credited into it,
 #     since a denied Read never reaches PostToolUse and a tool_response without numeric
-#     startLine/numLines/totalLines (an error) is skipped. A teammate's record never counts (LEAD ONLY).
+#     startLine/numLines/totalLines (an error) is skipped, and so is a Read that arrives with neither
+#     offset nor limit (THE UNREWRITTEN READ below). A teammate's record never counts (LEAD ONLY).
 #     Every write of STEP removes the session's lead records of the OTHER step files, so only a
 #     record armed since the lead's last recorded position can complete.
 #   - With no gate open, a Read of a non-excluded step records `.gate-checkpoint/STEP` =
@@ -121,10 +123,12 @@ INPUT="$(cat 2>/dev/null || true)"
 [ -n "$INPUT" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-# One jq for the tool name and the read-intent guard's keys (session, agent).
-_hd="$(printf '%s' "$INPUT" | jq -r '(.tool_name // "" | tostring), (.session_id // "" | tostring), (.agent_id // "" | tostring)' 2>/dev/null)"
-TOOL=""; _ri_sid=""; _ri_aid=""
-{ IFS= read -r TOOL; IFS= read -r _ri_sid; IFS= read -r _ri_aid; } <<<"$_hd"
+# One jq for the tool name, the read-intent guard's keys (session, agent) and whether the Read
+# arrived with neither offset nor limit.
+_hd="$(printf '%s' "$INPUT" | jq -r '(.tool_name // "" | tostring), (.session_id // "" | tostring), (.agent_id // "" | tostring),
+  (.tool_input | if type == "object" and .offset == null and .limit == null then "bare" else "ranged" end)' 2>/dev/null)"
+TOOL=""; _ri_sid=""; _ri_aid=""; _ri_shape=""
+{ IFS= read -r TOOL; IFS= read -r _ri_sid; IFS= read -r _ri_aid; IFS= read -r _ri_shape; } <<<"$_hd"
 [ "$TOOL" = "Read" ] || exit 0
 
 FPATH="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null)"
@@ -138,7 +142,8 @@ FPATH="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/nu
 # per-session, per-agent record. Here each Read of a path holding a record merges its line range
 # into it, deletes it once lines are covered contiguously from 1 to totalLines-1 (totalLines may
 # count one trailing empty line), and otherwise adds one additionalContext line naming the next
-# offset. A successful whole Read covers itself and clears its own record.
+# offset. A successful whole Read, which arrives here with offset 1, covers itself and clears its
+# own record.
 # Records: ${STATE_DIR}/.read-intent/<session>__<agent|lead>__<normalized path, sanitised>.
 # Every failure is silent: no library, no session, no record, no tool_response fields.
 _ri_sid="${_ri_sid//[^A-Za-z0-9._-]/_}"
@@ -149,7 +154,12 @@ _ri_lib() {
   local _l
   _l="${BASH_SOURCE[0]:-$0}"; case "$_l" in */*) _l="${_l%/*}/ai-dlc-protected-set.sh" ;; *) _l=./ai-dlc-protected-set.sh ;; esac
   [ -r "$_l" ] || return 1
-  . "$_l" 2>/dev/null && ps_load_ext 2>/dev/null
+  # The layer comes from recover-gate's cached copy when its directory exists, so a Read of an
+  # ordinary source file forks no jq for it.
+  AI_DLC_PSET_LAZY=1
+  . "$_l" 2>/dev/null || return 1
+  if [ -d "$_ri_dir" ] && declare -F ps_load_ext_cached >/dev/null; then ps_load_ext_cached "$_ri_dir" 2>/dev/null
+  else ps_load_ext 2>/dev/null; fi
   command -v normalize >/dev/null 2>&1
 }
 
@@ -157,6 +167,18 @@ _ri_lib() {
 _ri_hint=""
 # _ri_done: this call's executed chunk completed a read-intent record (the gate-leave block reads it as WHOLE).
 _ri_done=0
+# THE UNREWRITTEN READ. recover-gate gives every whole Read of an in-scope file `offset: 1`, so one
+# that still arrives with neither offset nor limit was not rewritten, and context-mode may have
+# replaced its result with a stub. This hook is handed the original response and cannot see which, so
+# the Read is not merged as coverage, its record stays, and one line tells the reader to read again.
+_ri_bare=0
+if [ "$_ri_shape" = bare ] && _ri_lib && declare -F is_whole_read_norm >/dev/null; then
+  normalize_to "$FPATH"
+  if is_whole_read_norm "$_PS_N" "$FPATH"; then
+    _ri_bare=1
+    _ri_hint="AI/DLC: this Read of ${FPATH} carried no offset, so its result may be a short context-mode stub and not the file. Read it again with offset=1 before relying on it."
+  fi
+fi
 # THE CHUNK ARM. The lead's executed bounded Read of a non-excluded step file (header: the rule) that
 # starts at line 1 arms the same record recover-gate's arm writes, marked `armed=chunk`, so a lead
 # that only ever reads a step in chunks completes a record too. A chunk-armed record carries no hint.
@@ -200,7 +222,7 @@ case "$FPATH" in
         fi ;;
     esac ;;
 esac
-if [ -n "$_ri_sid" ] && [ -d "$_ri_dir" ]; then
+if [ "$_ri_bare" = 0 ] && [ -n "$_ri_sid" ] && [ -d "$_ri_dir" ]; then
   for _ri_f in "$_ri_dir/${_ri_pfx}"*; do
     [ -f "$_ri_f" ] || continue
     _ri_lib || break
@@ -279,7 +301,13 @@ _m1_msg=""
 case "$FPATH" in
   *skills/ai-dlc*/steps/*.md)
     _m1="$(printf '%s' "$INPUT" | jq -r '(.agent_id // "" | tostring), (.session_id // "" | tostring),
-      (if ((.tool_input | has("offset")) or (.tool_input | has("limit"))) then "S" else "W" end),
+      (if (.tool_input | has("limit")) then "S"
+       elif (.tool_input | has("offset") | not) then "W"
+       elif .tool_input.offset != 1 then "S"
+       else (.tool_response | if type == "object" then (.file // .) else null end) as $f
+         | if ($f | type) == "object" and ([$f.startLine, $f.numLines, $f.totalLines] | map(type == "number") | all)
+              and ($f.startLine + $f.numLines < $f.totalLines) then "S" else "W" end
+       end),
       ([(.tool_input.file_path // "") | tostring | capture("skills/ai-dlc(-update)?/steps/(?<s>[A-Za-z0-9_.-]+)\\.md$")][0].s // "")' 2>/dev/null)"
     _m1_aid=""; _m1_sid=""; _m1_shape=""; _m1_x=""
     { IFS= read -r _m1_aid; IFS= read -r _m1_sid; IFS= read -r _m1_shape; IFS= read -r _m1_x; } <<<"$_m1"

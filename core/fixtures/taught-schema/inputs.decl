@@ -4,3 +4,9 @@ core/schemas/
 core/skills/
 core/team-roles/
 core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh
+# The two subjects of invocations.decl and cells.decl, named so their starts are counted per program.
+!core/scripts/validate-provenance-block.sh
+!core/scripts/sync-taught-schema.sh

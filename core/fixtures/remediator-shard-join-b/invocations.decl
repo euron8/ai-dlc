@@ -1,6 +1,8 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output), BL-1095: shard b of remediator-shard-join runs unit tail
 # (unit-reader-a, DK, BL-877's PC cells, the SR/CPS seat-row arms). Its derivation-capture row is absent: no drive of that hook is in this shard.
-155 *
+# 155 to 149, BL-1268 item 15: the seal (2 calls) and the worklist (1) beside each of SJ1o's two join copies run in process
+# (inproc content-seal 220 to 224, serial-remediation-worklist 25 to 27).
+149 *
 4 core/scripts/join-remediator-shards.sh
 2 core/hooks/ai-dlc-gate-remediation-guard.sh
 1 core/scripts/serial-remediation-worklist.sh
@@ -11,8 +13,8 @@
 724 inproc:core/hooks/ai-dlc-gate-remediation-guard.sh
 11 inproc:core/scripts/wait-for-deliverable.sh
 12 inproc:core/scripts/validate-artifact-derivations.sh
-220 inproc:core/scripts/content-seal.sh
-25 inproc:core/scripts/serial-remediation-worklist.sh
+224 inproc:core/scripts/content-seal.sh
+27 inproc:core/scripts/serial-remediation-worklist.sh
 3 core/scripts/content-seal.sh
 2 core/scripts/gen-round-briefs.sh
 13 inproc:core/scripts/gen-round-briefs.sh

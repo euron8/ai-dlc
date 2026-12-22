@@ -1,7 +1,5 @@
-# prepush-worktree-env-scrub's starts of the push hooks (BL-879 grammar). The distribution hook .githooks/pre-push is
-# asked in process as pph_main for the s1 drive and both BL-1048 pushes, and started only by its two cli equivalence
-# cells. The consumer hook core/git-hooks/pre-push carries no pph_main and stays a started program; its copy in the
-# s2 world sits at .githooks/pre-push, so that start is logged under this subject.
-e2e .githooks/pre-push e2e-s2-pristine why=the consumer hook copy is not wrapped as a loadable pph_main (wrapping it is a consumer cost), so it runs as a started program from a linked worktree with the repository env exported
+# prepush-worktree-env-scrub's starts of the push hooks (BL-879 grammar). Both hooks are asked in process as pph_main:
+# .githooks/pre-push for the s1 drive and both BL-1048 pushes, core/git-hooks/pre-push for the s2 drive. The distribution
+# hook is started only by its two cli equivalence cells; the consumer hook is not started.
 cli .githooks/pre-push cli-refuse
 cli .githooks/pre-push cli-pass
