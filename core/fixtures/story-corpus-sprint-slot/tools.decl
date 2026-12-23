@@ -5,6 +5,7 @@ cat
 chmod
 cmp
 cp
+cut
 dirname
 env
 find
@@ -18,4 +19,5 @@ python3
 rm
 sed
 sort
+tail
 tr

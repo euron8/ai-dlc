@@ -16,7 +16,6 @@ changelog-sprint-slot	run.sh carries no AI_DLC_* scrub; unexposed at the env-scr
 check-15-bypass	run.sh carries no AI_DLC_* scrub; unexposed at the env-scrub census, so it changed no verdict under a hostile environment
 check-17-bypass	run.sh carries no AI_DLC_* scrub; unexposed at the env-scrub census, so it changed no verdict under a hostile environment
 check-17-counts	run.sh carries no AI_DLC_* scrub; unexposed at the env-scrub census, so it changed no verdict under a hostile environment
-check-23-draft-stamps	run.sh carries no AI_DLC_* scrub; unexposed at the env-scrub census, so it changed no verdict under a hostile environment
 check-31-ac-falsifiability	run.sh carries no AI_DLC_* scrub; unexposed at the env-scrub census, so it changed no verdict under a hostile environment
 check-3b-locked-anchor	run.sh carries no AI_DLC_* scrub; unexposed at the env-scrub census, so it changed no verdict under a hostile environment
 consumer-machinery-inventory	its mutant battery selects the subject through AI_DLC_CMI_VALIDATOR; that channel must move to argv before run.sh can be scrubbed

@@ -67,17 +67,17 @@ if ! grep -q -- '--fold-architect)' "$VSL"; then
   echo "SKIP: fold-architect-ledger-join: $VSL has no --fold-architect mode; nothing was driven, and this is not a pass"
   fx_skip_exit "$HERE"
 fi
-# THE SUBJECT IS DRIVEN IN PROCESS (BL-878): vsl_f hands validate-spawn-ledger.sh to lib/inproc.sh's inproc_run, which
-# runs vsl_main in a subshell made to look like a fresh `bash <subject>`. A present subject with neither the
-# `vsl_main() {` line nor the column-0 source guard predates the wrap, and sourcing it would run its whole body: SKIP
-# and exit 0 on a consumer (FIXTURE BROKEN in the distribution), never an ok. Exactly one half is a respelled subject
-# this fixture cannot drive, which FAILS. An unreadable subject is FIXTURE ERROR. This gate runs before any source
-# of the subject.
+# THE FOUR SUBJECTS ARE DRIVEN IN PROCESS (BL-878): vsl_f, sp_f, pb_f and gsl_f hand each script to lib/inproc.sh's
+# inproc_run, which runs its entry function in a subshell made to look like a fresh `bash <subject>`. A present subject
+# with neither the `<p>_main() {` line nor the column-0 source guard predates the wrap, and sourcing it would run its
+# whole body: SKIP and exit 0 on a consumer (FIXTURE BROKEN in the distribution), never an ok. Exactly one half is a
+# respelled subject this fixture cannot drive, which FAILS. An unreadable subject is FIXTURE ERROR. The four gates run
+# before any source of a subject.
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
-vsl_halves() { # vsl_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+wrap_halves() { # wrap_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
-  grep -qxF 'vsl_main() {' "$1"; x=$?
+  grep -qxF "$2() {" "$1"; x=$?
   [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
   [ "$x" -ne 0 ] || d=1
   grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
@@ -85,16 +85,26 @@ vsl_halves() { # vsl_halves <file> -> "<def><guard>" (1 present, 0 absent); exit
   [ "$x" -ne 0 ] || g=1
   printf '%s%s' "$d" "$g"
 }
-_vsl_h="$(vsl_halves "$VSL")" || exit 2
-case "$_vsl_h" in
-  11) : ;;
-  00) echo "SKIP: fold-architect-ledger-join: $VSL predates the in-process wrap"; fx_skip_exit "$HERE" ;;
-  *) bad "$VSL carries one half of the in-process wrap (vsl_main line, column-0 source guard: $_vsl_h) -- a respelled subject this fixture cannot drive"
-     report_end fold-architect-ledger-join ;;
-esac
-# Reached only when the subject is present AND carries the mode, so the degenerate exits above cannot satisfy the
-# REQUIRED input `!core/scripts/validate-spawn-ledger.sh` in inputs.decl.
-echo "HERMETIC-CONSUMED core/scripts/validate-spawn-ledger.sh"
+wrap_gate() { # wrap_gate <file> <entry> -> returns only when both halves are present; called once per subject, never in $( )
+  local h
+  h="$(wrap_halves "$1" "$2")" || exit 2
+  case "$h" in
+    11) : ;;
+    00) echo "SKIP: fold-architect-ledger-join: $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    *) bad "$1 carries one half of the in-process wrap ($2 line, column-0 source guard: $h) -- a respelled subject this fixture cannot drive"
+       report_end fold-architect-ledger-join ;;
+  esac
+}
+wrap_gate "$VSL" vsl_main
+wrap_gate "$SS" sp_main
+wrap_gate "$VPB" pb_main
+wrap_gate "$GS" gsl_main
+# The gates above come first, so a consumer whose script predates the mode or the wrap ends on its SKIP line with no
+# consumed line printed. The validate-spawn-ledger.sh line follows its load below: a script that exits while it is
+# being loaded prints none.
+echo "HERMETIC-CONSUMED core/scripts/stamp-story-provenance.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-provenance-block.sh"
+echo "HERMETIC-CONSUMED core/scripts/gate-slice.sh"
 
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
@@ -108,6 +118,7 @@ sd()  { printf '  --    %s\n' "$1"; stood=$((stood+1)); }
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 inproc_load "$VSL" || { echo "FIXTURE ERROR: cannot load $VSL" >&2; exit 2; }
+echo "HERMETIC-CONSUMED core/scripts/validate-spawn-ledger.sh"
 echo "HERMETIC-CONSUMED core/fixtures/lib/settled-net.sh"
 
 # --- the real inputs, and the controls that they can express the defect --------------------
@@ -205,7 +216,7 @@ stamp() {
   mkdir -p "$(dirname "$W/$1")"
   printf '%s\n' '# Story 3.1: Rebalancer burn block fix' '' 'Status: ready-for-dev' '' \
     '## Acceptance Criteria' '' '1. The burn guard blocks a rebalance whose burn exceeds the cap.' > "$W/$1"
-  ( cd "$W" && bash "$SS" --terminal "$2" --profile bug-story-provenance "$1" ) > "$WORK/stamp.$WN.out" 2>&1 \
+  ( cd "$W" && sp_f --terminal "$2" --profile bug-story-provenance "$1" ) > "$WORK/stamp.$WN.out" 2>&1 \
     || { echo "FIXTURE BROKEN: the shipped stamp-story-provenance.sh refused $2 over $1" >&2; cat "$WORK/stamp.$WN.out" >&2; exit 1; }
   local st ot
   st="$(awk '/^tool_use_id:/ { print $2; exit }' "$W/$1")"; ot="$(awk '/^tool_use_id:/ { print $2; exit }' "$W/$2")"
@@ -217,8 +228,25 @@ rel() { printf '%s\n' "${1#"$W"/}"; }  # <absolute path inside the current world
 # relative to the cwd, so a drive from the caller's cwd would read a consumer's OWN snapshot when
 # this fixture runs there, and every no-snapshot arm would then assert about that sprint.
 # vsl_f <args>: vsl_main's stdout, stderr and exit, one in-process pass of $VSL (the operand is a literal tail: the
-# fixture's `inproc:` row counts it).
-vsl_f() { ( inproc_run "${VSL%/*}/validate-spawn-ledger.sh" vsl_main "$@" ); }
+# fixture's `inproc:` row counts it). The subject starts validate-provenance-block.sh as a program, so every pass first
+# logs the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS PARENT MARKER") in its own
+# subshell, and cells.decl's nested row covers those children. The id comes from a counter FILE, since every pass runs
+# in a subshell.
+VSLPF="$WORK/vsl-passes.n"; : > "$VSLPF"
+vsl_mark() {
+  local _n
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  _n="$(wc -l < "$VSLPF" | tr -d ' ')"; echo x >> "$VSLPF"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$_n" "${FXCOUNT_PARENT:-}" "$VSL" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$_n"
+}
+vsl_f() { ( vsl_mark; inproc_run "${VSL%/*}/validate-spawn-ledger.sh" vsl_main "$@" ); }
+# sp_f, pb_f, gsl_f <args>: the same answer from the other three subjects. None is loaded into this shell: INPROC_LOADED
+# holds one path, validate-spawn-ledger.sh, and inproc_run logs a pass under it, so each helper clears it in its own
+# subshell and inproc_run sources the script there and logs the pass under the script's own path.
+sp_f()  { ( INPROC_LOADED=; inproc_run "${SS%/*}/stamp-story-provenance.sh" sp_main "$@" ); }
+pb_f()  { ( INPROC_LOADED=; inproc_run "${VPB%/*}/validate-provenance-block.sh" pb_main "$@" ); }
+gsl_f() { ( INPROC_LOADED=; inproc_run "${GS%/*}/gate-slice.sh" gsl_main "$@" ); }
 drive() {  # args to the subject; sets RC, FIRST, NPASS, OUTF. DRIVE_PATH -> PATH override
   OUTF="$WORK/out.$WN.$RANDOM"
   ( cd "$W" && export PATH="${DRIVE_PATH:-$PATH}" && vsl_f "$@" ) > "$OUTF" 2>&1; RC=$?
@@ -335,11 +363,11 @@ mkworld 313; oneshot "$SLOT/$ONE"; residue "$SLOT/$RES" "$ARCH_AFTER" "$STORY"; 
 drive --fold-architect "$SLOT/$RES" "$SLOT/$ONE" --ledger "$W/_bmad-output/spawn-ledger.jsonl" $VARF
 expect A-ii 0 "PASS: $ONE -> $RES" "architect dispatch $ARCH_AFTER in S313" 0 "(ii) architect row after the one-shot -> PASS"
 # The residue shape section 4 prescribes is the one the gate's OTHER half accepts.
-bash "$VPB" "$SLOT/$RES" --require-skill bmad-review >/dev/null 2>&1; pbrc=$?
+pb_f "$SLOT/$RES" --require-skill bmad-review >/dev/null 2>&1; pbrc=$?
 if [ "$pbrc" -eq 0 ]; then ok "[A-ii-pb] validate-provenance-block.sh --require-skill bmad-review accepts the prescribed residue"
 else bad "[A-ii-pb] validate-provenance-block.sh --require-skill bmad-review accepts the prescribed residue -- rc=$pbrc"; fi
 # The reverse alias direction: a consumer override still pinning the OLD name accepts the current block.
-bash "$VPB" "$SLOT/$RES" --require-skill bmad-review-adversarial-general >/dev/null 2>&1; pbrc=$?
+pb_f "$SLOT/$RES" --require-skill bmad-review-adversarial-general >/dev/null 2>&1; pbrc=$?
 if [ "$pbrc" -eq 0 ]; then ok "[A-ii-pb-old] an old-name pin accepts the current bmad-review + lens: adversarial residue"
 else bad "[A-ii-pb-old] an old-name pin accepts the current bmad-review + lens: adversarial residue -- rc=$pbrc"; fi
 # Default ledger path resolves against the CWD the gate runs in, so drive it from the world root.
@@ -583,8 +611,8 @@ mkworld 313; residue "$SLOT/$RES" "$ARCH_AFTER" "$STORY" old
 sed 's/^skill: bmad-review-adversarial-general$/skill: ai-dlc-adversary-review/' "$SLOT/$RES" > "$WORK/d3.tmp" && mv "$WORK/d3.tmp" "$SLOT/$RES"
 cp "$SLOT/$RES" "$SLOT/story-review-$SLUG.md"
 grep -qx 'skill: ai-dlc-adversary-review' "$SLOT/$RES" || { echo "FIXTURE BROKEN: the D3 seed's skill rewrite did not apply" >&2; exit 1; }
-bash "$VPB" "$SLOT/$RES" --require-skill bmad-review-adversarial-general > "$WORK/d3f.out" 2>&1; d3f=$?
-bash "$VPB" "$SLOT/story-review-$SLUG.md" --require-skill bmad-review-adversarial-general > "$WORK/d3o.out" 2>&1; d3o=$?
+pb_f "$SLOT/$RES" --require-skill bmad-review-adversarial-general > "$WORK/d3f.out" 2>&1; d3f=$?
+pb_f "$SLOT/story-review-$SLUG.md" --require-skill bmad-review-adversarial-general > "$WORK/d3o.out" 2>&1; d3o=$?
 if [ "$d3f" = 1 ] && grep -qF 'the RESIDUE is wrong' "$WORK/d3f.out" && ! grep -qF 'Repoint' "$WORK/d3f.out"; then
   ok "[D3-fold] fold residue citing ai-dlc-adversary-review -> the residue is wrong, never Repoint"
 else bad "[D3-fold] fold residue citing ai-dlc-adversary-review -> the residue is wrong, never Repoint -- rc=$d3f"; fi
@@ -596,7 +624,7 @@ else bad "[D3-other] the same block outside a fold path -> Repoint -- rc=$d3o"; 
 # --- the manifest: an implementation gate loads Check 17 -----------------------------------------
 gs_planned() {  # <type> -> sets GSRC, GSSRC and GSIDS (planned ids, one per line). Not in $( ):
   # an assignment made inside a command substitution is lost to the subshell.
-  bash "$GS" --type "$1" --file "$GV" --format json > "$WORK/gs.$1.json" 2>/dev/null; GSRC=$?
+  gsl_f --type "$1" --file "$GV" --format json > "$WORK/gs.$1.json" 2>/dev/null; GSRC=$?
   GSSRC="$(jq -r '.manifest_source // ""' "$WORK/gs.$1.json" 2>/dev/null)"
   GSIDS="$(jq -r '.planned[]? | tostring' "$WORK/gs.$1.json" 2>/dev/null)"
 }
@@ -678,7 +706,8 @@ impl_cmds() {
 }
 # run_cmds <file of commands>: each executed from the world root $XW with its placeholders bound
 # to the X* globals (xbind sets them; the defaults are the S313 carry-over world); sets CRC (the
-# worst exit), CN (commands run), and writes each output to $WORK/cmd.<i>.out.
+# worst exit), CN (commands run), and writes each output to $WORK/cmd.<i>.out. Each command is asked in process, by its
+# script's name; a command naming a script with no helper here ends the fixture, it never starts a program.
 xbind() {  # <world> <sprint> <story> <one-shot rel> <residue rel>
   XW="$1"; XN="$2"; XSTORY="$3"; XONE="$4"; XRES="$5"
 }
@@ -694,7 +723,9 @@ run_cmds() {
     set -f; set -- $line; set +f
     case "$1" in
       */validate-spawn-ledger.sh) ( cd "$XW" && shift && vsl_f "$@" ) > "$WORK/cmd.$i.out" 2>&1; w=$? ;;
-      *) ( cd "$XW" && bash "$@" ) > "$WORK/cmd.$i.out" 2>&1; w=$? ;;
+      */stamp-story-provenance.sh) ( cd "$XW" && shift && sp_f "$@" ) > "$WORK/cmd.$i.out" 2>&1; w=$? ;;
+      */validate-provenance-block.sh) ( cd "$XW" && shift && pb_f "$@" ) > "$WORK/cmd.$i.out" 2>&1; w=$? ;;
+      *) echo "FIXTURE BROKEN: Check 17 documents a command this fixture has no in-process helper for: $line" >&2; exit 2 ;;
     esac
     [ "$w" -gt "$CRC" ] && CRC=$w
   done < "$1"

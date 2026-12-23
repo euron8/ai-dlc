@@ -1521,11 +1521,16 @@ SERIES="$(ls -t "${SPRINT_DIR}"/*adversarial*p*.md 2>/dev/null | sed -E -n 's/(p
 # 67 entries across one window, each resolving the next sprint correctly and each telling the lead
 # to "fix" it; 0 adversary dispatches ran in that window, and every prior-sprint series stood at
 # EXIT_CONDITION_MET. Anything else -- a skipped number, a sprint behind one that already wrote, no
-# resolution at all -- stays the loud form. Same event name in both: retro's audit counts it.
+# resolution at all -- stays the loud form. Same event name in both. No retro step reads these rows; the one
+# program that does is the dedupe in the two hooks, which compares a validator row with the last row of this name.
 if [ -z "$SPRINT_N" ] || [ "$SERIES_UNSCOPED" -eq 1 ]; then
-  # LOUD, not silent. A reader that finds nothing and says nothing is the defect this whole
-  # release removes; retro's Rule 25(c) audit reads this log.
-  if [ "$SPRINT_PENDING" -eq 1 ]; then
+  # LOUD, not silent: a reader that finds nothing and says nothing reads as a guard that is armed. LOUD FOR THE
+  # PIPELINE ONLY: an /ai-dlc-update session or a plain one has no pass to run past, so its Stop writes no row, and
+  # the state is recorded when a pipeline session stops. `unknown` writes it, as it asks for the cycle state below.
+  stop_session_skill_scan
+  case "$STOP_SESSION_SKILL" in none|ai-dlc-update) SCOPE_ROW=0 ;; *) SCOPE_ROW=1 ;; esac
+  if [ "$SCOPE_ROW" -eq 0 ]; then :
+  elif [ "$SPRINT_PENDING" -eq 1 ]; then
   {
     echo "## ${TIMESTAMP} -- ADVERSARIAL_STATE_UNADJUDICABLE"
     echo "- Session: ${SESSION_ID}"
@@ -1556,8 +1561,9 @@ fi
 # ONLY THE PIPELINE'S OWN STOP ASKS FOR THE CYCLE STATE. An /ai-dlc-update session or a plain one (the classes
 # Check 2a lets stop) is not the session that adjudicates the series, and the pause the block raises is
 # project-wide. `unknown` still asks: a lead whose transcript cannot be read is still a lead.
-# The scan is called with a live series only, so a Stop with none reads no transcript here, and never inside
-# `$( )`, which would lose the memo Check 1 and Check 2a read. It stays outside the I81 block, which both hooks carry verbatim.
+# The scan is called only where its answer is used, for a scope row above or a live series here, so a Stop with
+# neither reads no transcript in this check. It is never called inside `$( )`, which would lose the memo Check 1 and
+# Check 2a read. It stays outside the I81 block, which both hooks carry verbatim.
 # A SKIP IS NOT A CLEARED STATE. It leaves CYCLE_RC at 0 with nothing asked, so the marker removal below reads
 # CYCLE_SKIPPED too: a marker removed here would raise an already adjudicated stop again at the pipeline's next Stop.
 CYCLE_SKIPPED=0
@@ -1569,7 +1575,7 @@ if [ -n "$SERIES" ] && [ "$CYCLE_SKIPPED" -eq 0 ]; then
   if [ ! -f "$CONVERGENCE_VALIDATOR" ]; then
     # A partial install must not SILENTLY disable the hard block. That is the
     # `core/git-hooks/`-at-a-dead-path failure -- an enforcer at a path nothing reads, and
-    # nothing saying so for two minor releases. Leave a trace retro's Rule 25(c) audit reads.
+    # nothing saying so for two minor releases. Leave a trace in the log.
     {
       echo "## ${TIMESTAMP} -- ADVERSARIAL_STATE_UNADJUDICABLE"
       echo "- Session: ${SESSION_ID}"
@@ -2137,8 +2143,8 @@ fi
 # remedy text tells it to touch the flag, which pauses the REAL lead.
 #
 # SAME QUESTION, SAME SCAN as the pause hook and ai-dlc-acknowledge.sh: the LAST ai-dlc marker
-# in this session's own transcript. With no marker, the harness's attachment of the ai-dlc skill
-# decides, here and in the pause hook only. Neither, or `ai-dlc-update` -> not a lead, ALLOW the stop.
+# in this session's own transcript. With no marker, the harness's attachment of the ai-dlc skill decides, here and in the
+# pause hook; ai-dlc-acknowledge.sh reads it only for whether its cycle check runs, not for Check 2z. Neither, or `ai-dlc-update` -> not a lead, ALLOW the stop.
 # The scan line is bound byte-identical across those hooks by I126 (scripts/validate-enforcement-map.sh).
 #
 # AN UNREADABLE OR MISSING TRANSCRIPT BLOCKS, AS BEFORE -- the opposite default from the pause

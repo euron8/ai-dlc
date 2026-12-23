@@ -1,4 +1,9 @@
+# Both tools under test, copied by seed.sh into each world, and the schema both resolve the story corpus from.
 !core/scripts/sprint-status.sh
-core/scripts/validate-mandatory-rules.sh
+!core/scripts/validate-mandatory-rules.sh
 core/schemas/sprint-status.json
+core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh

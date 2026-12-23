@@ -2,7 +2,7 @@
 # and the detectors and lib it delegates to, setup-site-drift.sh with setup-sites.md and preclassify.sh,
 # and settings-merge.sh (copied into the seeded consumer, where the validator binds its pattern).
 !core/skills/ai-dlc-update/reconcile/
-core/scripts/validate-hook-registration.sh
+!core/scripts/validate-hook-registration.sh
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/layout.sh
@@ -16,3 +16,6 @@ core/fixtures/lib/world.sh
 # The runner itself is a subject of invocations.decl (its own path row): each start run.sh makes is a cli cell in
 # cells.decl, each start the runner makes of itself is covered by a nested row there, and every other run is an in-process pass.
 !core/skills/ai-dlc-update/reconcile/post-write-gates.sh
+# hard-blockers.sh is a subject of invocations.decl too (one in-process pass, and the starts the runner makes); the directory
+# line above does not name it for the judge.
+!core/skills/ai-dlc-update/reconcile/hard-blockers.sh

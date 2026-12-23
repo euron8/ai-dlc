@@ -17,12 +17,7 @@ cli core/scripts/retro-close.sh p5-nofile-cli
 cli core/scripts/retro-open.sh p2-empty-cli
 cli core/scripts/retro-open.sh p2-conflict-cli
 cli core/scripts/retro-open.sh p2-dw-out-cli
-# BL-1268 item 15: part 1's battery starts one relocated copy of the validator per world; the id is cli-bat-<world letter>.
+# validate-mandatory-rules.sh is loadable (vmr_main): part 1's battery asks it in process, once per world a-h. One relocated
+# copy is started as a program on world a (exit 0) and on world b (exit 1), compared the same way.
 cli core/scripts/validate-mandatory-rules.sh cli-bat-a
 cli core/scripts/validate-mandatory-rules.sh cli-bat-b
-cli core/scripts/validate-mandatory-rules.sh cli-bat-c
-cli core/scripts/validate-mandatory-rules.sh cli-bat-d
-cli core/scripts/validate-mandatory-rules.sh cli-bat-e
-cli core/scripts/validate-mandatory-rules.sh cli-bat-f
-cli core/scripts/validate-mandatory-rules.sh cli-bat-g
-cli core/scripts/validate-mandatory-rules.sh cli-bat-h

@@ -65,6 +65,36 @@ trap 'rm -rf "$T"' EXIT
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+# IN PROCESS (BL-878). Arms 1-10 ask the validator through run(), an in-process pass of its hr_main. Five program starts
+# remain, the `cli` cells after arm 10: one per exit status, plus the two exits the bash half takes by itself (--help and
+# an unknown flag), whose `$0` was respelled for the wrap.
+#
+# THE PRE-WRAP GATE. A core fixture ships ahead of its subject: a validator with neither half of the wrap (`hr_main() {`,
+# the column-0 source guard) predates it and SKIPs; exactly one half is a respelled subject this fixture cannot drive,
+# and FAILs before anything is loaded.
+hr_halves() { # hr_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF 'hr_main() {' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_hh="$(hr_halves "$VALIDATOR")" || exit 2
+case "$_hh" in
+  11) : ;;
+  00) echo "SKIP: hook-registration-join: $VALIDATOR predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$VALIDATOR carries one half of the in-process wrap (hr_main line, column-0 source guard: $_hh) -- a respelled subject this fixture cannot drive"
+     report_end hook-registration-join ;;
+esac
+# The load sources the validator in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'rm -rf "$T"; echo "FIXTURE BROKEN: loading $VALIDATOR ended the run" >&2; exit 2' EXIT
+inproc_load "$VALIDATOR" || { echo "FIXTURE BROKEN: inproc_load of $VALIDATOR failed" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
 
 # --- the unmutated base: two ai-dlc hooks, both registered, plus a third-party block ---------
 #
@@ -111,8 +141,23 @@ PY
   mv "$tmp" "$f"; return 0
 }
 
-run() { # run <dir> -> prints output, sets RC
-  OUT="$(bash "$VALIDATOR" --root "$1" 2>&1)"; RC=$?
+run() { # run <dir> -> one in-process pass over <dir>: sets OUT (stdout and stderr merged) and RC
+  OUT="$(inproc_run "$VALIDATOR" hr_main --root "$1" 2>&1)"; RC=$?
+  # 125 and 126 are inproc_run's own refusals and 127 is a missing entry or program: none is an answer of the validator.
+  case "$RC" in 125|126|127) echo "hook-registration-join: FIXTURE BROKEN — the in-process pass over $1 ended $RC: $OUT" >&2; exit 2 ;; esac
+}
+
+# cli <id> <exit> <out|err> <text> <args...> — the validator started as a program, against an in-process pass on the same
+# arguments. Holds when stdout, stderr and exit each agree, the exit is <exit>, and <text> is on the named stream.
+cli() {
+  local p="$T/cli-$1" id="$1" want="$2" where="$3" text="$4" k r=""; shift 4
+  inproc_run "$VALIDATOR" hr_main "$@" > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  bash "$VALIDATOR" "$@" > "$p.cl.out" 2> "$p.cl.err"; echo $? > "$p.cl.rc"
+  for k in out err rc; do cmp -s "$p.ip.$k" "$p.cl.$k" || r="$r $k-differs"; done
+  [ "$(cat "$p.cl.rc")" = "$want" ] || r="$r exit-$(cat "$p.cl.rc")-not-$want"
+  grep -qF -- "$text" "$p.cl.$where" || r="$r std$where-lacks-its-text"
+  if [ -z "$r" ]; then ok "CLI-$id: the program exits $want with its text on std$where, and stdout, stderr and exit each equal the in-process pass"
+  else bad "CLI-$id: the program and the in-process pass:$r"; for k in out err rc; do diff "$p.ip.$k" "$p.cl.$k" | sed 's/^/        /'; done; fi
 }
 
 # --- arm 1: the unmutated control ------------------------------------------------------------
@@ -215,6 +260,13 @@ if [ "$RC" = "0" ] && grep -q 'SKIP' <<<"$OUT"; then
   if [ "$RC" = "1" ]; then ok "SKIP: a tree with no settings.json says SKIP in words, and the SAME tree with it goes red"
   else bad "SKIP: the control tree did not go red once settings.json was restored (rc=$RC) — the skip arm proves nothing"; fi
 else bad "SKIP: a tree with no settings.json did not report SKIP (rc=$RC): $(printf '%s' "$OUT" | tr '\n' ' ')"; fi
+
+# --- the program starts: one per exit status, plus the two bash-side exits whose `$0` was respelled ---
+cli clean   0 out 'UNREGISTERED: none (2 present hook(s) checked)' --root "$T/base"
+cli finding 1 out 'ai-dlc-UNWIRED.sh' --root "$T/m2"
+cli closed  2 err 'FAIL-CLOSED — could not extract the ai-dlc hook-command pattern' --root "$T/m6"
+cli help    0 out 'USAGE' --help
+cli unknown 2 err 'usage: validate-hook-registration.sh [--root PATH] [--quiet]' --no-such-flag
 
 # --- arm 11: the AUTHORING side — every hook core ships is registered in the template ---------
 #

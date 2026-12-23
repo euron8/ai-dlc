@@ -21,11 +21,7 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-# HERMETIC-CONSUMED sentinels: the validator under test, then the two delegates it reads only if present.
 VMR_DIR="$(dirname "$VMR")"
-echo "HERMETIC-CONSUMED $VMR"
-[ -f "$VMR_DIR/validate-retro-evidence.sh" ] && echo "HERMETIC-CONSUMED $VMR_DIR/validate-retro-evidence.sh"
-[ -f "$VMR_DIR/validate-audit-anchors.sh" ] && echo "HERMETIC-CONSUMED $VMR_DIR/validate-audit-anchors.sh"
 
 P="$WORK/proj"
 export AI_DLC_SPRINT_STATUS_SCHEMA="$SCHEMA"
@@ -44,9 +40,10 @@ IMPL_YAML="$P/_bmad-output/implementation-artifacts/sprint-status.yaml"
 # tail, the shape arm P2 of scripts/validate-fixture-invocations.sh resolves. Both states below fail Check 1 (the
 # delegate is run by path and exits non-zero here), so no state drives the all-pass exit. vmr_main initialises
 # FAILURES, SKIPPED_CHECKS and FAILURE_MSGS itself, so the in-process call reads the same state the program does.
-# Check 1 EXECS validate-retro-evidence.sh directly by path ("$RETRO_EVIDENCE_SH" ...), so no fixture-side bash shim can
-# route it to vre_main: vmr_f exports FXCELL=<cell> around the in-process call and the exec'd child carries that tag,
-# one e2e cell per in-process call (cells.decl).
+# Check 1 runs validate-retro-evidence.sh by its full path ("$RETRO_EVIDENCE_SH" ...). vmr_f defines a shell function named
+# by that path, which bash finds before the file: it loads the script and calls vre_main, and appends one line to a witness
+# file. A name that does not match falls back to the real file with the same output, so each cell asserts the witness.
+# The command-line twin in eqv() still starts it as a program (the nested row of cells.decl).
 # CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a present subject with neither wrap half predates the wrap -- SKIP (exit 0 on
 # a consumer, FIXTURE BROKEN in the distribution); exactly one half is a respelled subject, which FAILS.
 vm_halves() { # vm_halves <file> <entry> -> "<def><guard>"; exit 2 on an unreadable file
@@ -72,15 +69,53 @@ vm_check() { # vm_check <file> <entry>
 }
 vm_check "$VMR" vmr_main
 vm_check "$VMR_DIR/validate-retro-evidence.sh" vre_main
+vm_check "$SS" ss_main
 if [ -n "$_vm_pre" ]; then echo "SKIP: validate-mandatory-rules-revive:$_vm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
-vmr_f() { # vmr_f <cell> <sprint> -> vmr_main's stdout, stderr and exit, in the project root; the exec'd delegate carries FXCELL=<cell>
-  local c="$1"; shift
-  ( cd "$P" && FXCELL="$c" inproc_run "${VMR%/*}/validate-mandatory-rules.sh" vmr_main "$@" )
+# HERMETIC-CONSUMED sentinels: the validator under test, the two delegates it reads only if present, the sprint-status
+# producer. They print after the pre-wrap gate, so a consumer whose scripts predate the wrap SKIPs before any required
+# input is reported consumed, and the runner records PENDING, not a pass.
+echo "HERMETIC-CONSUMED $VMR"
+[ -f "$VMR_DIR/validate-retro-evidence.sh" ] && echo "HERMETIC-CONSUMED $VMR_DIR/validate-retro-evidence.sh"
+[ -f "$VMR_DIR/validate-audit-anchors.sh" ] && echo "HERMETIC-CONSUMED $VMR_DIR/validate-audit-anchors.sh"
+echo "HERMETIC-CONSUMED $SS"
+# A root path that needs shell quoting cannot name a function: Check 1 then starts the file, and the run-once count is not asked.
+# Known limit: bash in POSIX mode refuses the function name, and the comparison is red.
+RE_SH="$(cd "$VMR_DIR" && pwd)/validate-retro-evidence.sh"   # spelled as vmr_main spells RETRO_EVIDENCE_SH
+vmr_f() { # vmr_f <witness file> <sprint> -> vmr_main's stdout, stderr and exit, in the project root
+  local q_re q_lib q_w def=""
+  printf -v q_re '%q' "$RE_SH"; printf -v q_lib '%q' "$HERE/../lib/inproc.sh"; printf -v q_w '%q' "$1"
+  [ "$q_re" != "$RE_SH" ] || def="function $q_re { echo x >> $q_w; . $q_lib; inproc_run $q_re vre_main \"\$@\"; }; "
+  ( cd "$P" && inproc_run "${VMR%/*}/validate-mandatory-rules.sh" eval "${def}vmr_main $2" )
+}
+vre_once() { # vre_once <cell-id>: Check 1 of the in-process call got the delegate's own FAIL, from one in-process run
+  [ -f "$RE_SH" ] || return 0
+  if ! grep -q 'CHECK 1: FAIL' "$EQ/$1.ip.out" || ! grep -qF 'VALIDATE-RETRO-EVIDENCE: FAIL' "$EQ/$1.ip.err"; then
+    bad "$1: Check 1 of the in-process call did not report validate-retro-evidence.sh's own FAIL -- a script exited while loading, or its body did not run"
+    return 0
+  fi
+  [ "$(printf '%q' "$RE_SH")" = "$RE_SH" ] || { echo "  note  $1: the root path needs shell quoting; Check 1 started the file"; return 0; }
+  if [ "$(grep -c . "$EQ/$1.vre" 2>/dev/null)" = 1 ]; then
+    ok "$1: Check 1 of the in-process call ran validate-retro-evidence.sh in process, once"
+  else
+    bad "$1: Check 1 of the in-process call did not run validate-retro-evidence.sh in process exactly once -- the function name does not match the path it calls"
+  fi
+}
+ss_step() { # ss_step <roll|close> [args...]: a setup step of sprint-status.sh, in process; its status is asserted
+  local rc
+  inproc_run "${SS%/*}/sprint-status.sh" ss_main "$@" --root "$P" > "$WORK/ss.out" 2>&1; rc=$?
+  case "$rc" in
+    0) ok "setup: sprint-status.sh $1 exits 0" ;;
+    125|126|127) echo "FIXTURE BROKEN: sprint-status.sh $1 did not run in process (exit $rc): $(cat "$WORK/ss.out")" >&2; exit 2 ;;
+    *) bad "setup: sprint-status.sh $1 exited $rc: $(cat "$WORK/ss.out")" ;;
+  esac
 }
 EQ="$WORK/eq"; mkdir -p "$EQ"
 eqv() { # eqv <cell-id> <sprint> -> $EQ/<id>.{ip,cl}.{out,err,rc}; 0 when all three agree
   local id="$1"
-  vmr_f "e2e-$id" "$2" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  vmr_f "$EQ/$id.vre" "$2" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  case "$(cat "$EQ/$id.ip.rc")" in
+    125|126|127) echo "FIXTURE BROKEN: $id: validate-mandatory-rules.sh did not run in process (exit $(cat "$EQ/$id.ip.rc"))" >&2; exit 2 ;;
+  esac
   ( cd "$P" && FXCELL="$id" bash "$VMR" "$2" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
   cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
 }
@@ -88,14 +123,15 @@ eqv() { # eqv <cell-id> <sprint> -> $EQ/<id>.{ip,cl}.{out,err,rc}; 0 when all th
 echo "validate-mandatory-rules-revive:"
 
 # Compliant tree: roll then close the envelope (Check 3's producer writes the housekeeping block).
-bash "$SS" roll  --sprint 900 --intensity full --root "$P" >/dev/null 2>&1
-bash "$SS" close --evidence "fixture: PR merged, deploy green, smoke pass" --root "$P" >/dev/null 2>&1
+ss_step roll --sprint 900 --intensity full
+ss_step close --evidence "fixture: PR merged, deploy green, smoke pass"
 
 if eqv cli-vmr-pass 900; then
   ok "cli-vmr-pass: the program and the in-process call agree byte for byte on the closed envelope (stdout, stderr, exit $(cat "$EQ/cli-vmr-pass.cl.rc"))"
 else
   bad "cli-vmr-pass: the program and the in-process call differ (rc ip=$(cat "$EQ/cli-vmr-pass.ip.rc") cl=$(cat "$EQ/cli-vmr-pass.cl.rc"))"
 fi
+vre_once cli-vmr-pass
 OUT="$(cat "$EQ/cli-vmr-pass.ip.out")"
 
 grep -q 'CHECK 2: SKIP' <<<"$OUT" \
@@ -118,6 +154,7 @@ if eqv cli-vmr-fail 900; then
 else
   bad "cli-vmr-fail: the program and the in-process call differ (rc ip=$(cat "$EQ/cli-vmr-fail.ip.rc") cl=$(cat "$EQ/cli-vmr-fail.cl.rc"))"
 fi
+vre_once cli-vmr-fail
 MUT="$(cat "$EQ/cli-vmr-fail.ip.out")"
 grep -q 'CHECK 3: FAIL' <<<"$MUT" \
   && [ "$(cat "$EQ/cli-vmr-fail.ip.rc")" = 1 ] \

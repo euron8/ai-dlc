@@ -578,6 +578,22 @@ case "$4" in none/none) ok "PRESENT: sprint-id 8 with s8/ present logs no UNADJU
 
 set --
 
+# WHOSE STOP, for a sprint with no directory: the row is the pipeline's. The two forms above, each stopped by a session
+# of each class; section 6b's line follows the row's class, so "no row" is read beside the allow row naming the class.
+# The unreadable class is `pend_cells`' own Stop drive, which gives no transcript and logs the row.
+for _s in "8 7:pending" "9 7:loud"; do
+  for c in ai-dlc-update none ai-dlc; do
+    # shellcheck disable=SC2086
+    w="$(pend_world ${_s%%:*})"
+    _g="$(class_stop "$w" "$c")"; _g="$(unadj_class "$w") $_g"
+    case "$c" in ai-dlc) _w="${_s#*:} other marker=- flag=- stops=0 allowed=-" ;; *) _w="none silent marker=- flag=- stops=0 allowed=$c" ;; esac
+    if [ "$_g" = "$_w" ]; then ok "WHOSE STOP, no sprint directory (${_s#*:} form): class $c gives '$_g'"
+    else bad "WHOSE STOP, no sprint directory (${_s#*:} form): class $c gave '$_g', want '$_w'"; fi
+    rm -rf "$w"
+  done
+done
+unset _s _g _w
+
 # =============================================================================
 # 10. THE CAP AND ITS ERA (BL-911) -- a series is bounded at p3, and the bound reaches the hooks.
 # =============================================================================
@@ -658,6 +674,45 @@ done
 if [ "$CAP_N" -eq "$CAP_WANT_N" ]; then ok "CAP row: all $CAP_WANT_N cap/era cells hold on the shipped validator and hooks"
 else bad "CAP row: $CAP_N of $CAP_WANT_N cap/era cells hold"; fi
 unset _c _g _w
+
+# =============================================================================
+# 10b. ONE CITATION QUESTION IS ASKED ONCE PER RUN.
+# =============================================================================
+# The validator checks one record from several arms, and each check asks validate-steering-budget.sh whether the
+# operator said the cited words. The world's copy of that program is replaced by a stub that writes one line per start
+# and exits with the given code. "<starts> <state> rc=<validator exit>":
+#   once    one record, checked by the ceiling count and by the cap arm: one question
+#   quotes  a second record of the same pass citing other words: two questions
+#   bounds  the ceiling series, whose two records cite the same words for two passes (another --since), plus a third
+#           record of the first pass citing them at another time (another --authorized-at): three questions
+#   error   `once` with a stub that fails as a tool: no answer to keep, so it is asked both times
+cite_cell() { # <seeded case> <stub exit> [edit function] -> that line
+  local w o rc n
+  w="$(seed_world "$1")" || { printf SEED; return 0; }
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/asked"\nexit %s\n' "$w" "$2" > "$w/scripts/ai-dlc/validate-steering-budget.sh"
+  printf '{"type":"user","message":{"role":"user","content":"x"}}\n' > "$w/t.jsonl"
+  [ -z "${3:-}" ] || "$3" "$w/_bmad-output/planning-artifacts/s7"
+  o="$(bash "$w/scripts/ai-dlc/validate-adversarial-convergence.sh" --series "$w/_bmad-output/planning-artifacts/s7/brief-adversarial-p" \
+        --cycle-state --transcript "$w/t.jsonl" 2>/dev/null)"; rc=$?
+  n="$(grep -c -- ' --cite ' "$w/asked" 2>/dev/null)" || n=0
+  printf '%s %s rc=%s' "$n" "$(printf '%s' "$o" | cut -f1)" "$rc"
+  rm -rf "$w"
+}
+cite_quotes() { sed 's/| "revert the repairs back/| "please revert the repairs back/' "$1/brief-resolution-p3.md" > "$1/brief-resolution-p3b.md"; }
+cite_bounds() { # a verified citation goes on to the options fields, which this case's records do not carry
+  local r
+  for r in "$1"/brief-resolution-p?.md; do
+    awk '/^ADVERSARIAL_RESOLUTION_END/ { print "options_presented: 3"; print "recommended_option: CHANGE_APPROACH" } { print }' "$r" > "$r.n" && mv "$r.n" "$r"
+  done
+  sed 's/^operator_authorization: 2026-07-12T03:00:00Z/operator_authorization: 2026-07-12T03:20:00Z/' "$1/brief-resolution-p2.md" > "$1/brief-resolution-p2b.md"
+}
+cite_want() { # <what> <got> <want>
+  if [ "$2" = "$3" ]; then ok "CITE $1: $2"; else bad "CITE $1: got '$2', want '$3'"; fi
+}
+cite_want "once: one record checked twice starts the citation check once" "$(cite_cell cap-record 0)" "1 CONVERGED rc=0"
+cite_want "quotes: two records citing different words start it twice" "$(cite_cell cap-record 0 cite_quotes)" "2 CONVERGED rc=0"
+cite_want "bounds: the same words for another pass and at another time are other questions" "$(cite_cell ceiling 0 cite_bounds)" "3 CEILING rc=3"
+cite_want "error: a tooling error is not an answer, so the repeat asks again" "$(cite_cell cap-record 1)" "2 CONVERGED rc=0"
 
 # =============================================================================
 # 11. A RECORD BESIDE THE PASSES IS NOT THE LIVE SERIES.

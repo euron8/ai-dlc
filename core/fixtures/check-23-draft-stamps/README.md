@@ -7,12 +7,14 @@ on the things that merely look like one.
 ## Run
 
 ```sh
-tests/fixtures/check-23-draft-stamps/run.sh
+bash tests/fixtures/check-23-draft-stamps/run.sh
 ```
 
-Exit 0 iff all five seeded trees get the correct verdict.
+Exit 0 iff all six trees get the correct verdict and the script, started as a program once per exit code
+(1, 0 and 2), answers byte for byte as it does when `run.sh` loads it and asks it in process. On a project it
+also exits 0, printing SKIP, when the installed script is absent or predates the wrap.
 
-## The five cases
+## The six cases
 
 | tree | what it is | expected |
 |---|---|---|
@@ -21,6 +23,7 @@ Exit 0 iff all five seeded trees get the correct verdict.
 | `bad-test-strategy` | An unstamped `test-strategy.md` at the area root, its own H1 naming one sprint (`# S272 Sprint Test Strategy`) while the path claims the durable root. Added v0.324.0. | **FAIL** |
 | `good` | Stamped artifacts on disk, and a layer that restates the *stamped* path. | PASS |
 | `decoy` | Everything a naive grep would wrongly flag. | PASS |
+| `bare` | An empty directory: no artifacts and no layer. | PASS WITH SKIPS |
 
 ## Why `bad-layer` is the case that matters
 
@@ -39,7 +42,7 @@ this even if the layer half's pattern ever misses the restatement.
 
 ## Why `decoy` decides whether the script ships
 
-Three separate false-positive traps, all in one tree:
+Four separate false-positive traps, all in one tree:
 
 1. **Step-file name collision.** `route.md`'s pipeline table legitimately names
    the *step* `carry-over-evaluation.md`. Every step file's own name collides
@@ -60,13 +63,13 @@ Three separate false-positive traps, all in one tree:
 
 The validator therefore anchors every match on the full
 `_bmad-output/planning-artifacts/` path prefix, never on a basename, and scopes
-itself to exactly the five per-sprint artifacts. A linter that errors on first
+itself to exactly the six per-sprint artifacts. A linter that errors on first
 contact gets disabled, and then catches nothing.
 
 ## Scope
 
 In: `carry-over-evaluation`, `discovery-context`, `research-notes`,
-`architecture-context` — the four drafts that are written per sprint, read by
+`requirements-context`, `architecture-context` — the five drafts that are written per sprint, read by
 nothing, and have no archive pair, so an unstamped overwrite is unrecoverable
 outside git — and `test-strategy`, which is none of those things and belongs
 anyway. It is a TEA deliverable, it IS read downstream, and the failure mode is
@@ -76,15 +79,17 @@ root, one write per sprint, nothing consolidating and nothing rotating.
 Out: the three onboarding artifacts, `bug-analysis-<bug-slug>` and
 `bug-analysis-oneshot-<bug-slug>`, and an unslugged `bug-analysis` left at a root (see above).
 
-## Two mutants, and what each proves
+## Two hand-run proofs, and what each shows
 
-- **Revert `DRAFTS` to the pre-v0.324.0 four.** `bad-test-strategy` flips to
-  accepted and **nothing else changes** — the arm fails only its own assertion.
+Each was run once, by hand, on a scratch copy; no mutant is committed.
+
+- **Take `test-strategy` out of `DRAFTS`.** `bad-test-strategy` is accepted, so
+  its cell goes red. `good`, `decoy` and the program comparison on `good` go red
+  with it, because a passing tree must report all six names checked on disk.
+  Taking out any other name turns those three red and leaves the refusing cells
+  green, unless it is the name a refusing tree seeds.
 - **Make the layer half basename-anchored** instead of path-anchored. `decoy`
   goes red on `hooks: steps/stories-test-strategy.md`, which is what makes trap 4
-  load-bearing. `good` goes red too, on `hooks: steps/carry-over-evaluation.md` —
-  that pairing predates v0.324.0 and is two independent witnesses of one
-  property, not two entangled assertions.
-
-Both are built as `cmp -s`-guarded copies with an unmutated control from the same
-directory, so a `sed` that matched nothing cannot pass as a mutation.
+  load-bearing. `good` goes red too, on `hooks: steps/carry-over-evaluation.md`:
+  two independent witnesses of one property, not two entangled assertions. The
+  program comparison on `good` goes red with it.

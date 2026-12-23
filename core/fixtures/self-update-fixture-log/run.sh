@@ -43,18 +43,17 @@ SUFL_RUNNER_ARG="${1:-}"
 [ -f "$HERE/lib.sh" ] || { echo "FIXTURE BROKEN: $HERE/lib.sh is absent; no world exists to assert against" >&2; exit 2; }
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh"
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE BROKEN: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: sourcing lib/mutant.sh failed" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 [ -f "$HERE/../lib/inproc.sh" ] || { echo "FIXTURE BROKEN: lib/inproc.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: sourcing lib/inproc.sh failed" >&2; exit 2; }
 [ -f "$HERE/../lib/layout.sh" ] || { echo "FIXTURE BROKEN: lib/layout.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: sourcing lib/layout.sh failed" >&2; exit 2; }
 # IN PROCESS (BL-878). The checker is SOURCED once into this shell (its guard returns after defining suf_main) and every
 # arm calls suf_main through suf_run (lib.sh) in a subshell. Each suf_run call (lib.sh) is one fx_inproc pass (the inproc: row); the
-# five cli cells at the end run it as a program.
+# five cli cells at the end run it as a program. The other three subjects are asked through inproc_run (lib/inproc.sh):
+# self-update-gate.sh in Part G4, self-update-push.sh in D12p and UD4 (each pass with its cli twin), apply.sh in UD6.
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped checker, and
 # sourcing a pre-wrap checker would run its argument refusal in this shell. So the shape is checked first, on its two
 # halves: neither the `suf_main() {` line nor the column-0 source guard is a checker that predates the wrap, which
@@ -70,11 +69,37 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$RUNNER"; _gx=$?
 if [ "$suf_def$suf_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$suf_def" = 0 ]; then echo "  FAIL  $RUNNER carries the column-0 source guard but no \`suf_main() {\` line -- a respelled checker this fixture cannot drive" >&2; echo "self-update-fixture-log: FAIL (1)" >&2; exit 1; fi
 if [ "$suf_guard" = 0 ]; then echo "  FAIL  $RUNNER defines \`suf_main() {\` but carries no column-0 source guard -- a respelled checker; sourcing it would run suf_main in this shell" >&2; echo "self-update-fixture-log: FAIL (1)" >&2; exit 1; fi
+# GATE FIRST: every `!` input is named only after the pre-wrap gate above, so a consumer run that SKIPs there names none and its runner records PENDING, not a pass.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh"
+echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-push.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-gate.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
 # The operand is the resolved path lib.sh picked, so this source takes its own pairing: one pass (the inproc: row).
 fx_inproc "$RUNNER"
 . "$RUNNER" || { echo "FIXTURE BROKEN: sourcing $RUNNER failed" >&2; exit 2; }
 declare -F suf_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $RUNNER defined no suf_main" >&2; exit 2; }
 echo "MODE: PUSH"
+# sufl_halves <subject> <its entry line> -> _wh: 11 = both wrap halves, 00 = it predates the wrap, 10 / 01 = one half only
+# (entry line, column-0 source guard). Asked before the first in-process pass of every subject other than the checker;
+# never call it in a command substitution, where its exit would end the substitution only.
+_wh=""
+sufl_halves() {
+  local d=0 g=0 x
+  grep -qxF "$2" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  _wh="$d$g"
+}
+# sufl_ran <part> <exit> <stderr file>: 125, 126 and 127 mean the pass did not run (125 from this fixture when a world
+# copy failed, or from inproc_run when a loaded function was redefined; a subject that would not source; an entry that
+# is not defined), so the part asked nothing: FIXTURE BROKEN, never a verdict.
+sufl_ran() {
+  case "$2" in 125|126|127|'') echo "FIXTURE BROKEN: $1: the in-process pass did not run (exit ${2:-none}): $(tail -n 1 "$3" 2>/dev/null)" >&2; exit 2 ;; esac
+}
 
 # --- Parts G1 to G5: the RECORDED GATE VERDICT is what authorises the cycle ------------------
 # Step 2 cuts a branch, writes the machinery slice, pushes and auto-merges with NO operator
@@ -175,12 +200,25 @@ fi
 # SELF-UPDATE-UNDECIDED ("no pre-push hook found") and records a verdict this runner correctly
 # refuses — the part would then fail for a reason that has nothing to do with the join.
 GATE_SH="$RECONCILE/self-update-gate.sh"
+g4_run=0
 rm -f "$GLOG"/self-update-gate-*.md "$GLOG"/self-update-fixtures-*.md
+# The gate is a `!` input, so its line prints before either SKIP below: a consumer's runner fails a run that never names it.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-gate.sh"
 if [ ! -f "$GATE_SH" ]; then
   # A consumer may hold this fixture before the gate, so there the part SKIPs and the run goes on.
   echo "  SKIP  Part G4: self-update-gate.sh is not beside the runner at $RECONCILE, so the record's WRITER cannot be driven and nothing here establishes that the two grammars agree"
   fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 else
+  sufl_halves "$GATE_SH" 'sug_main() {'
+  case "$_wh" in
+    11) g4_run=1 ;;
+    00) if fx_dist_layout "$HERE"; then echo "FIXTURE BROKEN: $GATE_SH predates the in-process wrap in the distribution layout, where it must carry sug_main" >&2; exit 2; fi
+        echo "  SKIP  Part G4 -- the installed self-update-gate.sh predates the in-process wrap (no sug_main, no source guard), so the record's writer was not driven; it lands with the pull that carries it" ;;
+    10) bad "Part G4: $GATE_SH defines \`sug_main() {\` but carries no column-0 source guard -- a respelled gate; sourcing it would run it" ;;
+    *)  bad "Part G4: $GATE_SH carries the column-0 source guard but no \`sug_main() {\` line -- a respelled gate this fixture cannot drive" ;;
+  esac
+fi
+if [ "$g4_run" = 1 ]; then
   G_OUT="$GCONS/out-g4-gate.txt"; G_ERR="$GCONS/err-g4-gate.txt"
   gin_restore
   # G4'S CONSUMER LACKS tests/fixtures/touched-deleted FOR THE GATE RUN. The range deletes
@@ -190,8 +228,10 @@ else
   G4_HELD="$CKD/g4-held-touched-deleted"
   mv "$GCONS/tests/fixtures/touched-deleted" "$G4_HELD" \
     || bad "FIXTURE ERROR: could not hold tests/fixtures/touched-deleted aside for G4's gate run"
-  bash "$GATE_SH" "$DIST" "$D_BASE" "$D_THEIRS" "$GCONS" >"$G_OUT" 2>"$G_ERR"
+  # In process; the gate run as a program is the self-update-gate fixture's (it ships) and self-update-join-gate's cli cells.
+  ( trap - EXIT; inproc_run "$GATE_SH" sug_main "$DIST" "$D_BASE" "$D_THEIRS" "$GCONS" ) >"$G_OUT" 2>"$G_ERR"
   g_rc=$?
+  sufl_ran "Part G4" "$g_rc" "$G_ERR"
   mv "$G4_HELD" "$GCONS/tests/fixtures/touched-deleted" \
     || bad "FIXTURE ERROR: could not restore tests/fixtures/touched-deleted after G4's gate run"
   G_REC="$(ls -t "$GLOG"/self-update-gate-*.md 2>/dev/null | head -1)"
@@ -1250,6 +1290,8 @@ fi
 # appears once.
 #   D12p-mark    the written checker's mark is on the wrapper's stderr, exactly once
 #   D12p-landed  rc 0 and origin's su is the local sha
+#   D12p-twin    the in-process sup_main pass over the same world at the same paths gives the program's stdout, stderr and
+#                exit, and its own push landed. The program run is kept: its stderr is an outcome no UD4 cell has
 PP="$(mktemp -d)"; sufl_tmp "$PP"
 pp_build() { # pp_build <name> <push-wrapper-source> -> 0 when built
   local c="$PP/$1/c" r
@@ -1268,24 +1310,78 @@ pp_build() { # pp_build <name> <push-wrapper-source> -> 0 when built
     pg -C "$c" add -A && pg -C "$c" commit -q --no-verify -m self-update || exit 1
   ) >/dev/null 2>&1
 }
-pp_drive() { # pp_drive <name> -> "mark=<n> landed=<0|1> rc=<n>"
-  local c="$PP/$1/c" rc=0 n l=0
+pp_landed() { # pp_landed <world dir holding c and o.git> -> 0 when refs/heads/su is non-empty and equal in both
+  local a b
+  a="$(git -C "$1/c" rev-parse -q --verify refs/heads/su 2>/dev/null)" || a=""
+  b="$(git --git-dir="$1/o.git" rev-parse -q --verify refs/heads/su 2>/dev/null)" || b=""
+  [ -n "$a" ] && [ "$a" = "$b" ]
+}
+# With <twin> 1 the world is copied aside, the in-process pass runs at the real paths, its result is moved to <name>.ip/
+# and the copy is moved back for the program, as ud4_push does below. The pass sources the INSTALLED wrapper; the core
+# path is set as INPROC_LOADED and named in the #inproc marker because the inproc: and nested rows are matched without
+# the install map. Outputs: $PP/<name>.ip.{out,err,rc} (the pass; rc 125 = the world was not set up) and
+# $PP/<name>.{out,err,rc} (the program).
+pp_drive() { # pp_drive <name> <twin: 1 or 0> -> "mark=<n> landed=<0|1> rc=<n>", the program's
+  local c="$PP/$1/c" s="$PP/$1.snap" t="$PP/$1.ip" rc=0 n l=0
   ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    if [ "$2" = 1 ]; then
+      mkdir "$s" "$t" && cp -R "$c" "$s/c" && cp -R "$PP/$1/o.git" "$s/o.git" || { echo 125 > "$t.rc"; exit 125; }
+      ( trap - EXIT; cd / || exit 125
+        if [ -n "${FXCOUNT_LOG:-}" ]; then
+          printf '#inproc\t%s\t\t%s\t%s\n' "i$$.d12p" "${FXCOUNT_PARENT:-}" "$PP_PUSH" 2>/dev/null >> "$FXCOUNT_LOG" || :
+          export FXCOUNT_PARENT="i$$.d12p"
+        fi
+        INPROC_LOADED="$PP_PUSH"
+        inproc_run "$c/.claude/skills/ai-dlc-update/reconcile/self-update-push.sh" sup_main "$c" origin su \
+          _bmad-output/ai-dlc-update/self-update-push-pp.md "$DIST" "$D_BASE" "$D_THEIRS" ) > "$t.out" 2> "$t.err"
+      echo "$?" > "$t.rc"
+      mv "$c" "$t/c" && mv "$PP/$1/o.git" "$t/o.git" && mv "$s/c" "$c" && mv "$s/o.git" "$PP/$1/o.git" || { echo 125 > "$t.rc"; exit 125; }
+    fi
     cd / && FXCELL=cli-d12p-push bash "$c/.claude/skills/ai-dlc-update/reconcile/self-update-push.sh" "$c" origin su \
       _bmad-output/ai-dlc-update/self-update-push-pp.md "$DIST" "$D_BASE" "$D_THEIRS" ) > "$PP/$1.out" 2> "$PP/$1.err" || rc=$?
+  echo "$rc" > "$PP/$1.rc"
   n="$(grep -c '^CHECKER-MARK written-by-the-slice$' "$PP/$1.err")" || n=0
-  [ "$(git --git-dir="$PP/$1/o.git" rev-parse -q --verify refs/heads/su 2>/dev/null)" = "$(git -C "$c" rev-parse -q --verify refs/heads/su 2>/dev/null)" ] \
-    && [ -n "$(git -C "$c" rev-parse -q --verify refs/heads/su 2>/dev/null)" ] && l=1
+  pp_landed "$PP/$1" && l=1
   printf 'mark=%s landed=%s rc=%s' "$n" "$l" "$rc"
 }
 PP_PUSH="$RECONCILE/self-update-push.sh"
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an installed wrapper with neither the `sup_main() {` line nor the column-0
+# source guard predates the wrap, and inproc_run would run its top level with the push arguments. D12p's in-process twin
+# and UD4 then print SKIP (never an ok) on a consumer, and D12p's program run is still asserted; in the distribution that
+# is FIXTURE BROKEN. Exactly one half FAILs, once, for both parts.
+sup_run=0; sup_halves=""
+if [ -f "$PP_PUSH" ]; then
+  echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-push.sh"
+  sufl_halves "$PP_PUSH" 'sup_main() {'; sup_halves="$_wh"
+  case "$sup_halves" in
+    11) sup_run=1 ;;
+    00) if fx_dist_layout "$HERE"; then echo "FIXTURE BROKEN: $PP_PUSH predates the in-process wrap in the distribution layout, where it must carry sup_main" >&2; exit 2; fi ;;
+    10) bad "Parts D12p and UD4: $PP_PUSH defines \`sup_main() {\` but carries no column-0 source guard -- a respelled wrapper; sourcing it would push" ;;
+    *)  bad "Parts D12p and UD4: $PP_PUSH carries the column-0 source guard but no \`sup_main() {\` line -- a respelled wrapper this fixture cannot drive" ;;
+  esac
+fi
 if [ -f "$PP_PUSH" ] && pp_build shipped "$PP_PUSH"; then
-  pp_got="$(pp_drive shipped)"
+  pp_got="$(pp_drive shipped "$sup_run")"
+  [ "$sup_run" != 1 ] || sufl_ran "Part D12p" "$(cat "$PP/shipped.ip.rc" 2>/dev/null)" "$PP/shipped.ip.err"
   if [ "$pp_got" = "mark=1 landed=1 rc=0" ]; then
     ok "Part D12p: through the real self-update-push.sh, step 2's push is judged by the checker the self-update commit wrote (its mark appears once) and lands"
   else
     bad "Part D12p: the real push wrapper read '$pp_got', want 'mark=1 landed=1 rc=0' ($PP/shipped.err)"
+  fi
+  if [ "$sup_run" = 1 ]; then
+    pp_diff=""; pp_ipl=0
+    cmp -s "$PP/shipped.ip.out" "$PP/shipped.out" || pp_diff="$pp_diff stdout"
+    cmp -s "$PP/shipped.ip.err" "$PP/shipped.err" || pp_diff="$pp_diff stderr"
+    cmp -s "$PP/shipped.ip.rc" "$PP/shipped.rc" || pp_diff="$pp_diff exit"
+    pp_landed "$PP/shipped.ip" && pp_ipl=1
+    if [ -z "$pp_diff" ] && [ "$pp_ipl" = 1 ]; then
+      ok "cli cli-d12p-push: the program and the in-process sup_main pass on the same world gave the same stdout, stderr and exit, and the in-process push landed too"
+    else
+      bad "cli cli-d12p-push: the in-process pass (exit $(cat "$PP/shipped.ip.rc"), push landed=$pp_ipl) and the program (exit $(cat "$PP/shipped.rc")) differ in:${pp_diff:- nothing} ($PP/shipped.ip.err vs $PP/shipped.err)"
+    fi
+  elif [ "$sup_halves" = 00 ]; then
+    echo "  SKIP  Part D12p's in-process twin -- the installed self-update-push.sh predates the in-process wrap (no sup_main, no source guard), so the program was not compared with an in-process pass; it lands with the pull that carries it"
   fi
 else
   bad "FIXTURE ERROR: Part D12p's consumer did not build, or self-update-push.sh is not beside the checker ($PP_PUSH)"
@@ -1421,25 +1517,8 @@ if [ "$ud_built" = 1 ]; then
 
   # UD4: the remedy, through the real push wrapper, on a consumer with a bare origin and a matching OK record.
   UD4C="$UDW/c4"; UD4_PUSH="$RECONCILE/self-update-push.sh"
-  echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/self-update-push.sh"
-  # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: an installed wrapper with neither the `sup_main() {` line nor the column-0
-  # source guard predates the wrap, and inproc_run would run its top level with the push arguments. UD4 then prints SKIP
-  # (never an ok) on a consumer and is FIXTURE BROKEN in the distribution; exactly one half FAILs.
-  sup_def=0; sup_guard=0
-  grep -q '^sup_main() {$' "$UD4_PUSH"; _gx=$?
-  [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $UD4_PUSH (grep exit $_gx) -- an unreadable wrapper is not one that predates the wrap" >&2; exit 2; }
-  [ "$_gx" -ne 0 ] || sup_def=1
-  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$UD4_PUSH"; _gx=$?
-  [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $UD4_PUSH (grep exit $_gx) -- an unreadable wrapper is not one that predates the wrap" >&2; exit 2; }
-  [ "$_gx" -ne 0 ] || sup_guard=1
-  ud4_run=0
-  case "$sup_def$sup_guard" in
-    11) ud4_run=1 ;;
-    00) if fx_dist_layout "$HERE"; then echo "FIXTURE BROKEN: $UD4_PUSH predates the in-process wrap in the distribution layout, where it must carry sup_main" >&2; exit 2; fi
-        echo "  SKIP  Part UD4 -- the installed self-update-push.sh predates the in-process wrap (no sup_main, no source guard); it lands with the pull that carries it" ;;
-    10) bad "Part UD4: $UD4_PUSH defines \`sup_main() {\` but carries no column-0 source guard -- a respelled wrapper; sourcing it would push" ;;
-    *)  bad "Part UD4: $UD4_PUSH carries the column-0 source guard but no \`sup_main() {\` line -- a respelled wrapper this fixture cannot drive" ;;
-  esac
+  # sup_run and sup_halves are read once, above Part D12p.
+  [ "$sup_halves" != 00 ] || echo "  SKIP  Part UD4 -- the installed self-update-push.sh predates the in-process wrap (no sup_main, no source guard); it lands with the pull that carries it"
   # ud4_push <out> <tag> -> the cli twin's exit. One world state, two runs at the SAME path, so the two compare byte for
   # byte: the world is copied aside, the in-process pass runs on it (inproc_run sup_main, logged under an #inproc parent
   # marker so the checker it starts is covered by cells.decl's nested row), its result is moved to ud4-<tag>.ip/, the
@@ -1466,7 +1545,7 @@ if [ "$ud_built" = 1 ]; then
   }
   ud4_ok=0
   # The write also ADDS new.sh, so the remedy's `git rm` step is exercised and the restored tree is compared whole.
-  if [ "$ud4_run" != 1 ]; then :
+  if [ "$sup_run" != 1 ]; then :
   elif udg init -q --bare "$UDW/o4.git" && udg -C "$UD4C" remote add origin "$UDW/o4.git" && udg -C "$UD4C" checkout -q -b su \
      && udput "$UD4C" tests/fixtures/udx/new.sh 'a file the write added' && udg -C "$UD4C" add -A \
      && udg -C "$UD4C" commit -q --amend --no-edit --no-verify \
@@ -1509,19 +1588,34 @@ if [ "$ud_built" = 1 ]; then
 
   # UD6: the DEFER path. apply.sh drives preclassify's rows only, so a file with no row is never written.
   UD6_APPLY="$RECONCILE/apply.sh"
+  ud6_run=0
   if [ -f "$UD6_APPLY" ]; then
     echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
+    sufl_halves "$UD6_APPLY" 'apl_main() { set -uo pipefail'
+    case "$_wh" in
+      11) ud6_run=1 ;;
+      00) if fx_dist_layout "$HERE"; then echo "FIXTURE BROKEN: $UD6_APPLY predates the in-process wrap in the distribution layout, where it must carry apl_main" >&2; exit 2; fi
+          echo "  SKIP  Part UD6 -- the installed apply.sh predates the in-process wrap (no apl_main, no source guard), so the DEFER path was not driven; it lands with the pull that carries it" ;;
+      10) bad "Part UD6: $UD6_APPLY defines \`apl_main() {\` but carries no column-0 source guard -- a respelled apply.sh; sourcing it would run it" ;;
+      *)  bad "Part UD6: $UD6_APPLY carries the column-0 source guard but no \`apl_main() { set -uo pipefail\` line -- a respelled apply.sh this fixture cannot drive" ;;
+    esac
+  else
+    bad "FIXTURE ERROR: Part UD6 has no apply.sh beside the checker ($UD6_APPLY)"
+  fi
+  if [ "$ud6_run" = 1 ]; then
+    # In process; apply.sh run as a program is apply-machinery-stamp's cli cells.
     ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
       export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-      bash "$UD6_APPLY" --carried-machinery-slice "$UDD" "$UD_B" "$UDW/c6" "$UD_T" ) > "$UDW/ud6.out" 2>&1
+      trap - EXIT
+      inproc_run "$UD6_APPLY" apl_main --carried-machinery-slice "$UDD" "$UD_B" "$UDW/c6" "$UD_T" ) > "$UDW/ud6.out" 2>&1
+    ud6_rc=$?
+    sufl_ran "Part UD6" "$ud6_rc" "$UDW/ud6.out"
     if [ "$(git hash-object "$UDW/c6/tests/fixtures/udx/run.sh" 2>/dev/null)" = "$(git -C "$UDD" rev-parse -q --verify "${UD_T}:core/fixtures/udx/run.sh")" ] \
        && [ "$(cat "$UDW/c6/tests/fixtures/udx/seed.sh" 2>/dev/null)" = 'udx seed, REPAIRED by the consumer' ]; then
       ok "Part UD6: the DEFER path's apply.sh writes the diffed run.sh at theirs and leaves the consumer's undiffed seed.sh repair in place"
     else
-      bad "Part UD6: apply.sh over the pre-write tree did not write run.sh at theirs with seed.sh's repair intact ($UDW/ud6.out)"
+      bad "Part UD6: apply.sh over the pre-write tree did not write run.sh at theirs with seed.sh's repair intact (exit $ud6_rc, $UDW/ud6.out)"
     fi
-  else
-    bad "FIXTURE ERROR: Part UD6 has no apply.sh beside the checker ($UD6_APPLY)"
   fi
 
 fi

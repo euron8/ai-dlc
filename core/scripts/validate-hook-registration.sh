@@ -94,6 +94,7 @@
 #      a clean one reports, so this fails closed rather than printing a pass it did not
 #      earn.
 
+hr_main() {
 set -uo pipefail
 
 # --- AI_DLC_ROOT ------------------------------------------------------------
@@ -146,8 +147,8 @@ while [ $# -gt 0 ]; do
     --root) ROOT="${2:-}"; shift 2 || exit 2 ;;
     --root=*) ROOT="${1#--root=}"; shift ;;
     --quiet) QUIET=1; shift ;;
-    -h|--help) sed -n '/^# USAGE/,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "usage: $(basename "$0") [--root PATH] [--quiet]" >&2; exit 2 ;;
+    -h|--help) sed -n '/^# USAGE/,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: $(basename "${BASH_SOURCE[0]}") [--root PATH] [--quiet]" >&2; exit 2 ;;
   esac
 done
 
@@ -448,3 +449,6 @@ if local_only:
 
 sys.exit(rc)
 PY
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+hr_main "$@"

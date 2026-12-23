@@ -1,7 +1,11 @@
-# fold-architect-ledger-join's starts of core/scripts/validate-spawn-ledger.sh (BL-879 grammar). Every other drive of the
-# subject is in process: run.sh asks vsl_main through vsl_f. One cli cell per distinct CLI outcome of --fold-architect
-# (exit 0 PASS, exit 1 FAIL, the exit-2 refusal), each started as FXCELL=<id> bash in eqv() and compared byte for byte
-# with the in-process call on the same input.
+# fold-architect-ledger-join's program starts of its four subjects (BL-879 grammar). run.sh asks every one of them in
+# process: validate-spawn-ledger.sh through vsl_f, stamp-story-provenance.sh through sp_f, validate-provenance-block.sh
+# through pb_f, gate-slice.sh through gsl_f. validate-spawn-ledger.sh keeps one cli cell per distinct CLI outcome of
+# --fold-architect (exit 0 PASS, exit 1 FAIL, the exit-2 refusal), each started as FXCELL=<id> bash in eqv() and compared
+# byte for byte with the in-process call on the same input. The other three have no cli cell here: their program outcomes
+# are held by the cells of story-provenance, taught-schema and gate-resume.
 cli core/scripts/validate-spawn-ledger.sh cli-fold-pass
 cli core/scripts/validate-spawn-ledger.sh cli-fold-fail
 cli core/scripts/validate-spawn-ledger.sh cli-fold-refuse
+# The only starts left of validate-provenance-block.sh are the gate's own children. vsl_f logs the #inproc parent marker for them.
+nested core/scripts/validate-spawn-ledger.sh core/scripts/validate-provenance-block.sh why=--fold-architect runs its sibling reader as a program to resolve the one-shot's skill aliases and to check the residue's shape: a shipped script starting its own child

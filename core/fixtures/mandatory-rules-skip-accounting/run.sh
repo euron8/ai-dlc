@@ -31,6 +31,9 @@
 # sibling contract those three checks publish is an exit code. Arm F flips the Check 1 stub to
 # exit 1, which is the control proving the stubs are live — without it every PASS here could be
 # a run in which no check ran at all.
+#
+# ONE RUN PER STATE, IN PROCESS. Each distinct tree is asked once: arm A is also assertion 2's zero-skip run and arm B
+# its skipping run. Arms A and F are asked of the program as well (assertion 3).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,7 +60,6 @@ fi
 for f in "$VAA" "$SS" "$ANCHOR_SCHEMA" "$STATUS_SCHEMA"; do
   [ -f "$f" ] || { echo "FIXTURE ERROR: required file not found: $f" >&2; exit 2; }
 done
-echo "HERMETIC-CONSUMED core/scripts/validate-mandatory-rules.sh"
 command -v git >/dev/null 2>&1 || { echo "FIXTURE ERROR: git not on PATH" >&2; exit 2; }
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
@@ -67,6 +69,42 @@ trap 'rm -rf "$WORK"' EXIT
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+
+# IN PROCESS (BL-878). The validator is asked through ask(), which hands it to inproc_run BY PATH: it is sourced inside the
+# subshell, never in this shell, and vmr_main runs there, so an exit while it loads ends that subshell only. The operand
+# is a literal tail, the shape arm P2 of scripts/validate-fixture-invocations.sh resolves. Two states, one per exit
+# status, are also asked of the program, and twin() compares stdout, stderr and exit byte for byte. FXCELL is set on that
+# command-line start alone: the validator runs its siblings by path, and an in-process call would hand them the tag.
+# CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a validator with neither wrap half predates the wrap -- SKIP (exit 0 on a
+# consumer, FIXTURE BROKEN in the distribution); exactly one half is a respelled subject, which FAILS.
+vm_halves() { # vm_halves <file> <entry> -> "<def><guard>"; exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_vm_pre=""
+vm_check() { # vm_check <file> <entry>
+  _gh="$(vm_halves "$1" "$2")" || exit 2
+  case "$_gh" in
+    11) : ;;
+    00) _vm_pre="$_vm_pre $1" ;;
+    *) bad "$1 carries one half of the in-process wrap ($2 line, column-0 source guard: $_gh) -- a respelled subject this fixture cannot drive"
+       report_end mandatory-rules-skip-accounting ;;
+  esac
+}
+vm_check "$VMR" vmr_main
+if [ -n "$_vm_pre" ]; then echo "SKIP: mandatory-rules-skip-accounting:$_vm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+# After the gate, so a pre-wrap SKIP leaves the REQUIRED input unnamed and the runner reports the skip as PENDING.
+echo "HERMETIC-CONSUMED core/scripts/validate-mandatory-rules.sh"
 
 echo "mandatory-rules-skip-accounting:"
 
@@ -152,59 +190,81 @@ prereq_on()   { printf '#!/bin/bash\nexit 0\n' > "$1/validate-retro-prereq.sh"; 
 prereq_off()  { rm -f "$1/validate-retro-prereq.sh"; }
 evidence_rc() { printf '#!/bin/bash\nexit %s\n' "$2" > "$1/validate-retro-evidence.sh"; chmod +x "$1/validate-retro-evidence.sh"; }
 
-# battery <toolchain-dir> -> six space-separated tokens, one per arm.
+# RUNS KEPT IN FILES. battery runs in $( ), so a result a later assertion shares is kept as $RUNS/<run>.{o,e,rc} (the
+# in-process call) and $RUNS/<run>.cli.{o,e,rc} (the command line).
+RUNS="$WORK/runs"; mkdir -p "$RUNS"
+ask() { # ask <run>: the validator in $TD, in process, in the project root as it stands now
+  ( cd "$P" && inproc_run "$TD/validate-mandatory-rules.sh" vmr_main 900 ) > "$RUNS/$1.o" 2> "$RUNS/$1.e"
+  echo "$?" > "$RUNS/$1.rc"
+}
+ask_cli() { # ask_cli <run> <cell-id>: the same state asked of the program
+  ( cd "$P" && FXCELL="$2" bash "$TD/validate-mandatory-rules.sh" 900 ) > "$RUNS/$1.cli.o" 2> "$RUNS/$1.cli.e"
+  echo "$?" > "$RUNS/$1.cli.rc"
+}
+answer() { cat "$RUNS/$1.o" "$RUNS/$1.e"; } # answer <run> -> stdout then stderr, the order the validator writes them in
+# twin <run> <cell-id> <exit>: the program and the in-process call answered <run>'s state alike, byte for byte, with
+# <exit> and with something on stdout -- two empty answers are not an agreement.
+twin() {
+  if cmp -s "$RUNS/$1.o" "$RUNS/$1.cli.o" && cmp -s "$RUNS/$1.e" "$RUNS/$1.cli.e" && cmp -s "$RUNS/$1.rc" "$RUNS/$1.cli.rc" \
+     && [ -s "$RUNS/$1.o" ] && [ "$(cat "$RUNS/$1.rc")" = "$3" ]; then
+    ok "$2: the program and the in-process call agree byte for byte (stdout, stderr, exit $3)"
+  else
+    bad "$2: the program and the in-process call differ, or the exit is not $3 (rc ip=$(cat "$RUNS/$1.rc") cli=$(cat "$RUNS/$1.cli.rc"))"
+  fi
+}
+
+# battery -> six space-separated tokens, one per arm.
 # Each arm withdraws exactly one input, so one check's skip moves its own arms and nothing else.
 battery() {
-  local D="$1" out rc t=""
-  # run <cell-id>: an argument, because battery runs in $( ) and a counter set there is lost.
-  run() { out="$( cd "$P" && FXCELL="$1" bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?; }
+  local D="$TD" out rc t=""
+  run() { ask "$1"; out="$(answer "$1")"; rc="$(cat "$RUNS/$1.rc")"; }
   summary() { grep -E 'checks (passed|verified)' <<<"$out" | head -1 | sed 's/^ *//'; }
 
   # A — every input present: six checks run, and the sentence says so.
   anchors_on; cyclelog_on; prereq_on "$D"; evidence_rc "$D" 0
-  run cli-arm-A
+  run A; ask_cli A cli-arm-A
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: all 8 checks passed" ]; then t="A:6"; else t="A:[$(summary)]/$rc"; fi
 
   # B — no validation-cycle-log.md: Check 2 alone skips.
   cyclelog_off
-  run cli-arm-B
+  run B
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 2)." ]; then t="$t B:5-2"; else t="$t B:[$(summary)]/$rc"; fi
   cyclelog_on
 
   # C — no validate-retro-prereq.sh sibling: Check 4 alone skips.
   prereq_off "$D"
-  run cli-arm-C
+  run C
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 4)." ]; then t="$t C:5-4"; else t="$t C:[$(summary)]/$rc"; fi
   prereq_on "$D"
 
   # D — no audit-anchors.md: Check 5's diff base will not resolve, so Check 5 alone skips.
   anchors_off
-  run cli-arm-D
+  run D
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 5)." ]; then t="$t D:5-5"; else t="$t D:[$(summary)]/$rc"; fi
 
   # E — the reference consumer's real shape: three inputs absent at once.
   cyclelog_off; prereq_off "$D"
-  run cli-arm-E
+  run E
   if [ "$rc" -eq 0 ] && [ "$(summary)" = "Sprint 900: 5 of 8 checks verified; 3 SKIPPED (check 2 4 5)." ]; then t="$t E:3-245"; else t="$t E:[$(summary)]/$rc"; fi
 
   # F — a skip AND a real failure. The failure has to win, on wording and on exit code, or the
   #     accounting has bought a nicer sentence at the cost of the verdict. This is also the
   #     control that the stubs are live: flipping ONE of them changes the answer.
   evidence_rc "$D" 1
-  run cli-arm-F
+  run F; ask_cli F cli-arm-F
   if [ "$rc" -eq 1 ] && grep -q 'VALIDATE-MANDATORY-RULES: FAIL' <<<"$out" \
      && ! grep -q 'checks verified' <<<"$out"; then t="$t F:fail"; else t="$t F:$rc"; fi
 
-  anchors_on; cyclelog_on; prereq_on "$D"; evidence_rc "$D" 0
   printf '%s' "$t"
 }
 
 EXPECTED="A:6 B:5-2 C:5-4 D:5-5 E:3-245 F:fail"
 
 # --- 1. the shipping validator answers every arm ------------------------------
-# The copy sits at a path ending in core/scripts, so each start is counted against the subject's row.
-toolchain "$WORK/core/scripts" "$VMR"
-GOT="$(battery "$WORK/core/scripts")"
+# The copy sits at a path ending in core/scripts, so each start and each in-process pass counts on the subject's rows.
+TD="$WORK/core/scripts"
+toolchain "$TD" "$VMR"
+GOT="$(battery)"
 if [ "$GOT" = "$EXPECTED" ]; then
   ok "all six arms: zero skips says 'all 8 checks passed', each of checks 2/4/5 skipping alone names ITSELF and reports a floor of 7, three at once reports a floor of 5, and a real failure still FAILs at rc=1"
 else
@@ -214,8 +274,8 @@ fi
 # --- 2. the skip verdict is its own headline, not a footnote ------------------
 # `PASS` and `PASS WITH SKIPS` are different facts, and retro.md reads this script's output as
 # well as its exit code. A floor buried under an unchanged headline is the defect one layer up.
-cyclelog_off; anchors_on; prereq_on "$WORK/core/scripts"; evidence_rc "$WORK/core/scripts" 0
-OUT="$( cd "$P" && FXCELL=cli-headline-skip bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+# The two trees are arm B's and arm A's, so this reads those runs.
+OUT="$(answer B)"; RC="$(cat "$RUNS/B.rc")"
 if [ "$RC" -eq 0 ] && grep -q '^VALIDATE-MANDATORY-RULES: PASS WITH SKIPS$' <<<"$OUT" \
    && grep -q 'A skipped check is not a passed one' <<<"$OUT" \
    && grep -q 'the verified floor here is 7, not 8' <<<"$OUT"; then
@@ -224,8 +284,7 @@ else
   bad "the skipping run did not carry the distinct headline and floor — rc=$RC, got: $OUT"
 fi
 
-cyclelog_on
-OUT="$( cd "$P" && FXCELL=cli-headline-zero-skip bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+OUT="$(answer A)"; RC="$(cat "$RUNS/A.rc")"
 if [ "$RC" -eq 0 ] && grep -q '^VALIDATE-MANDATORY-RULES: PASS$' <<<"$OUT" \
    && ! grep -q 'WITH SKIPS' <<<"$OUT" && ! grep -q 'SKIPPED' <<<"$OUT"; then
   ok "and the zero-skip run does NOT carry it — the two roads to exit 0 are separable by a reader and by a grep"
@@ -233,6 +292,11 @@ else
   bad "the zero-skip run was reported as a skipping one — rc=$RC, got: $OUT"
 fi
 
+# --- 3. the program and the in-process call answer alike -----------------------
+# One command-line start per exit status: arm A exits 0, arm F exits 1.
+twin A cli-arm-A 0
+twin F cli-arm-F 1
+
 echo
 # Liveness: a harness that silently stopped running assertions reads exactly like a clean pass.
-report_end mandatory-rules-skip-accounting 3
+report_end mandatory-rules-skip-accounting 5

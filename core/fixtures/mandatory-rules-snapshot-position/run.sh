@@ -62,6 +62,9 @@
 # fixture's subject is Check 8, and the contract those three publish is an exit code. Every arm is PRESENCE-shaped — each
 # demands a `  CHECK 8: ` verdict word parsed out of the output — so a subject that emits
 # nothing scores NONE and fails every arm rather than passing any.
+#
+# ONE RUN PER STATE, IN PROCESS. Each distinct snapshot is asked once: arm (a) is also assertion 5's first spelling, arm
+# (b) also assertion 2, arm (d) also assertion 3. Arms (a) and (b) are asked of the program as well (assertion 6).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -101,6 +104,40 @@ trap 'rm -rf "$WORK"' EXIT
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+
+# IN PROCESS (BL-878). The validator is asked through ask(), which hands it to inproc_run BY PATH: it is sourced inside the
+# subshell, never in this shell, and vmr_main runs there, so an exit while it loads ends that subshell only. The operand
+# is a literal tail, the shape arm P2 of scripts/validate-fixture-invocations.sh resolves. Two states, one per exit
+# status, are also asked of the program, and twin() compares stdout, stderr and exit byte for byte. FXCELL is set on that
+# command-line start alone: the validator runs its siblings by path, and an in-process call would hand them the tag.
+# CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a validator with neither wrap half predates the wrap -- SKIP (exit 0 on a
+# consumer, FIXTURE BROKEN in the distribution); exactly one half is a respelled subject, which FAILS.
+vm_halves() { # vm_halves <file> <entry> -> "<def><guard>"; exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_vm_pre=""
+vm_check() { # vm_check <file> <entry>
+  _gh="$(vm_halves "$1" "$2")" || exit 2
+  case "$_gh" in
+    11) : ;;
+    00) _vm_pre="$_vm_pre $1" ;;
+    *) bad "$1 carries one half of the in-process wrap ($2 line, column-0 source guard: $_gh) -- a respelled subject this fixture cannot drive"
+       report_end mandatory-rules-snapshot-position ;;
+  esac
+}
+vm_check "$VMR" vmr_main
+if [ -n "$_vm_pre" ]; then echo "SKIP: mandatory-rules-snapshot-position:$_vm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 
 echo "mandatory-rules-snapshot-position:"
 
@@ -207,7 +244,30 @@ toolchain() { # <dir> <script-to-install-as-validate-mandatory-rules.sh>
   chmod +x "$1"/*.sh
 }
 
-# battery <toolchain-dir> -> ten space-separated tokens, one per arm.
+# RUNS KEPT IN FILES. battery runs in $( ), so a result a later assertion shares is kept as $RUNS/<run>.{o,e,rc} (the
+# in-process call) and $RUNS/<run>.cli.{o,e,rc} (the command line).
+RUNS="$WORK/runs"; mkdir -p "$RUNS"
+ask() { # ask <run>: the validator in $TD, in process, in the project root as it stands now
+  ( cd "$P" && inproc_run "$TD/validate-mandatory-rules.sh" vmr_main 900 ) > "$RUNS/$1.o" 2> "$RUNS/$1.e"
+  echo "$?" > "$RUNS/$1.rc"
+}
+ask_cli() { # ask_cli <run> <cell-id>: the same state asked of the program
+  ( cd "$P" && FXCELL="$2" bash "$TD/validate-mandatory-rules.sh" 900 ) > "$RUNS/$1.cli.o" 2> "$RUNS/$1.cli.e"
+  echo "$?" > "$RUNS/$1.cli.rc"
+}
+answer() { cat "$RUNS/$1.o" "$RUNS/$1.e"; } # answer <run> -> stdout then stderr, the order the validator writes them in
+# twin <run> <cell-id> <exit>: the program and the in-process call answered <run>'s state alike, byte for byte, with
+# <exit> and with something on stdout -- two empty answers are not an agreement.
+twin() {
+  if cmp -s "$RUNS/$1.o" "$RUNS/$1.cli.o" && cmp -s "$RUNS/$1.e" "$RUNS/$1.cli.e" && cmp -s "$RUNS/$1.rc" "$RUNS/$1.cli.rc" \
+     && [ -s "$RUNS/$1.o" ] && [ "$(cat "$RUNS/$1.rc")" = "$3" ]; then
+    ok "$2: the program and the in-process call agree byte for byte (stdout, stderr, exit $3)"
+  else
+    bad "$2: the program and the in-process call differ, or the exit is not $3 (rc ip=$(cat "$RUNS/$1.rc") cli=$(cat "$RUNS/$1.cli.rc"))"
+  fi
+}
+
+# battery -> ten space-separated tokens, one per arm.
 #
 # TOKEN: <arm>:<verdict>/<names-the-value>/<summary-class>/<rc>
 #   verdict  PASS | FAIL | SKIP | NONE (no CHECK 8 line at all) | OTHER[<line>]
@@ -219,9 +279,8 @@ SKIP8_SUMMARY="Sprint 900: 7 of 8 checks verified; 1 SKIPPED (check 8)."
 ALL8_SUMMARY="Sprint 900: all 8 checks passed"
 
 battery() {
-  local D="$1" out rc t=""
-  # run <cell-id>: an argument, because battery runs in $( ) and a counter set there is lost.
-  run()  { out="$( cd "$P" && FXCELL="$1" bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?; }
+  local out rc t=""
+  run()  { ask "$1"; out="$(answer "$1")"; rc="$(cat "$RUNS/$1.rc")"; }
   c8()   { awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   summ() { awk '/checks (passed|verified)/{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   tok() {
@@ -246,38 +305,37 @@ battery() {
   }
 
   # a — the position deploy-validate.md advanced to. Check 8 passes and nothing skips.
-  snap_at 'retro.md';                         run cli-arm-a; t="a:$(tok)"
+  snap_at 'retro.md';                         run a; ask_cli a cli-arm-a; t="a:$(tok)"
   # b — THE DEFECT: the position nobody advanced. FAIL, rc 1, and the line names the value.
-  snap_at 'deploy-validate.md';               run cli-arm-b; t="$t b:$(tok)"
+  snap_at 'deploy-validate.md';               run b; ask_cli b cli-arm-b; t="$t b:$(tok)"
   # c — the section is there and the field is not: an older snapshot format. SKIP, counted.
-  snap_nofield;                               run cli-arm-c; t="$t c:$(tok)"
+  snap_nofield;                               run c; t="$t c:$(tok)"
   # d — no snapshot at all. SKIP, counted, exit unaffected.
-  snap_none;                                  run cli-arm-d; t="$t d:$(tok)"
+  snap_none;                                  run d; t="$t d:$(tok)"
   # e — the consumer's REAL spelling, trailing em-dash prose and all (s309). Must PASS.
-  snap_at 'retro.md — Steps 1/2/3 COMPLETE, retro doc written, PR open'; run cli-arm-e; t="$t e:$(tok)"
+  snap_at 'retro.md — Steps 1/2/3 COMPLETE, retro doc written, PR open'; run e; t="$t e:$(tok)"
   # f — the defect WITH `retro.md` named INSIDE the same Pipeline Position section, which is the
   #     shape 31 real revisions carry. A section-wide or file-wide grammar acquits this and only
   #     this.
   snap_at 'deploy-validate.md' '- routing to retro.md (Step 7) next.'
-  run cli-arm-f; t="$t f:$(tok)"
+  run f; t="$t f:$(tok)"
   # g/h — TWO LIVE BULLETS naming DIFFERENT step files, the same pair in BOTH orders. A
   #     first-match-wins reader answers PASS on one and FAIL on the other from the same tree,
   #     so a fixture seeding one order alone cannot tell a correct reader from a lucky one.
   #     Both must SKIP, counted, and the reason must name both values.
   snap_line '- **Current step file:** retro.md' '- **Current step file:** deploy-validate.md'
-  run cli-arm-g; t="$t g:$(tok)"
+  run g; t="$t g:$(tok)"
   snap_line '- **Current step file:** deploy-validate.md' '- **Current step file:** retro.md'
-  run cli-arm-h; t="$t h:$(tok)"
+  run h; t="$t h:$(tok)"
   # i/j — the SAME basename twice, in two key spellings: agreement, not a duplicate. This is
   #     the common stale-plus-live state and the one the check exists for, so it stays DECIDED
   #     — i PASSes because the position is retro.md and j FAILs because it is not. A refusal
   #     here would un-gate the defect while reporting a floor.
   snap_line '- **Current step file:** retro.md' '- current_step_file: retro.md'
-  run cli-arm-i; t="$t i:$(tok)"
+  run i; t="$t i:$(tok)"
   snap_line '- **Current step file:** deploy-validate.md' '- current_step_file: deploy-validate.md'
-  run cli-arm-j; t="$t j:$(tok)"
+  run j; t="$t j:$(tok)"
 
-  snap_at 'retro.md'
   printf '%s' "$t"
 }
 
@@ -285,9 +343,10 @@ EXPECTED="a:PASS/-/all8/0 b:FAIL/d/nosumm/1 c:SKIP/-/skip8/0 d:SKIP/-/skip8/0 e:
 
 # --- 1. the shipping validator answers every arm ------------------------------
 echo "HERMETIC-CONSUMED $VMR"
-# The copy sits at a path ending in core/scripts, so each start is counted against the subject's row.
-toolchain "$WORK/core/scripts" "$VMR"
-GOT="$(battery "$WORK/core/scripts")"
+# The copy sits at a path ending in core/scripts, so each start and each in-process pass counts on the subject's rows.
+TD="$WORK/core/scripts"
+toolchain "$TD" "$VMR"
+GOT="$(battery)"
 if [ "$GOT" = "$EXPECTED" ]; then
   ok "all ten arms: a position at retro.md PASSes (bare and with trailing prose), a position at deploy-validate.md FAILs at rc=1 naming the value it found, a missing field and a missing snapshot each SKIP and are counted in the summary, \`retro.md\` sitting in another section does not acquit the defect, two live bullets naming DIFFERENT step files SKIP in BOTH orders, and the SAME basename twice is still decided — PASS at retro.md and FAIL at deploy-validate.md"
 else
@@ -297,8 +356,8 @@ fi
 # --- 2. the FAIL names its remedy, not just its verdict ------------------------
 # retro.md accepts this validator on its exit code, and an operator reads the text. A FAIL that
 # says only "wrong" leaves the reader to rediscover which field to write and where.
-snap_at 'deploy-validate.md'
-OUT="$( cd "$P" && FXCELL=cli-fail-remedy bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+# The state is arm (b)'s, so this reads arm (b)'s run.
+OUT="$(answer b)"; RC="$(cat "$RUNS/b.rc")"
 if [ "$RC" -eq 1 ] && grep -q '^VALIDATE-MANDATORY-RULES: FAIL$' <<<"$OUT" \
    && grep -q 'Check8_SNAPSHOT_POSITION' <<<"$OUT" \
    && grep -q 'current_step_file: retro.md' <<<"$OUT" \
@@ -311,8 +370,8 @@ fi
 # --- 3. a Check 8 SKIP does not change the exit code ---------------------------
 # A skip is legitimate. Blocking a retro because the consumer's snapshot predates the field
 # would be a gate that can never pass on that tree.
-snap_none
-OUT="$( cd "$P" && FXCELL=cli-skip-exit bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+# The state is arm (d)'s, so this reads arm (d)'s run.
+OUT="$(answer d)"; RC="$(cat "$RUNS/d.rc")"
 if [ "$RC" -eq 0 ] && grep -q '^VALIDATE-MANDATORY-RULES: PASS WITH SKIPS$' <<<"$OUT" \
    && grep -q 'the verified floor here is 7, not 8' <<<"$OUT"; then
   ok "a Check 8 skip reports the floor and still exits 0 — the accounting bought a truer sentence, not a harder gate"
@@ -333,7 +392,7 @@ for v in \
   '- **Current step file:** ✅ **NONE — SPRINT 900 IS CLOSED.** `retro.md` reached **STOP**.' \
   '- current_step_file: (none — pipeline finished)' ; do
   n=$((n + 1)); snap_line "$v"
-  OUT="$( cd "$P" && FXCELL="cli-terminal-$n" bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"; RC=$?
+  ask "terminal-$n"; OUT="$(answer "terminal-$n")"; RC="$(cat "$RUNS/terminal-$n.rc")"
   L="$(awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$OUT")"
   case "$L" in "CHECK 8: SKIP"*) [ "$RC" -eq 0 ] && t4="$t4 ok" || t4="$t4 rc$RC" ;; *) t4="$t4 [$L]" ;; esac
 done
@@ -349,13 +408,10 @@ fi
 # are the ones a narrowed grammar silently stops reading — and the dominant unread spelling,
 # `- **Current step file:** deploy-validate.md`, is the DEFECT. A check blind to it reports a
 # skip floor where it owes a failure, which is indistinguishable from a clean tree.
-t5=""; n=0
-# The cell id is an argument: verdict8 runs in $( ), where a counter set is lost.
-verdict8() { # verdict8 <cell-id> <verbatim-position-line> -> PASS|FAIL|SKIP|NONE
-  snap_line "$2"
-  local o l
-  o="$( cd "$P" && FXCELL="$1" bash "$WORK/core/scripts/validate-mandatory-rules.sh" 900 2>&1 )"
-  l="$(awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$o")"
+# The first spelling, `- current_step_file: retro.md`, is arm (a)'s snapshot, so its verdict is read from arm (a)'s run.
+verdict8() { # verdict8 <run> -> PASS|FAIL|SKIP|NONE
+  local l
+  l="$(awk '/^  CHECK 8: /{ sub(/^[ ]+/,""); print; exit }' <<<"$(answer "$1")")"
   case "$l" in
     "CHECK 8: PASS"*) printf 'PASS' ;;
     "CHECK 8: FAIL"*) printf 'FAIL' ;;
@@ -363,19 +419,19 @@ verdict8() { # verdict8 <cell-id> <verbatim-position-line> -> PASS|FAIL|SKIP|NON
     *)                printf 'NONE' ;;
   esac
 }
+t5=" $(verdict8 a)"; n=1
 for v in \
-  '- current_step_file: retro.md' \
   '- current_step_file: retro.md — Steps 1/2/3 COMPLETE' \
   '- current_step_file: `retro.md`.' \
   '- **`current_step_file`:** `retro.md`, Step 4a in flight' \
   '- current_step_file: `.claude/skills/ai-dlc/steps/retro.md`' \
   '- **Current step file:** retro.md' ; do
-  n=$((n + 1)); t5="$t5 $(verdict8 "cli-spelling-$n" "$v")"
+  n=$((n + 1)); snap_line "$v"; ask "spelling-$n"; t5="$t5 $(verdict8 "spelling-$n")"
 done
 for v in \
   '- **Current step file:** deploy-validate.md' \
   '- **`current_step_file`:** `deploy-validate.md`' ; do
-  n=$((n + 1)); t5="$t5 $(verdict8 "cli-spelling-$n" "$v")"
+  n=$((n + 1)); snap_line "$v"; ask "spelling-$n"; t5="$t5 $(verdict8 "spelling-$n")"
 done
 if [ "$t5" = " PASS PASS PASS PASS PASS PASS FAIL FAIL" ]; then
   ok "all six real retro spellings PASS (bare, em-dash prose, backticked value, backticked KEY, fully qualified steps/ path, and the prose 'Current step file:' key) and both real deploy-validate spellings FAIL — including the prose key, which is the dominant spelling in the consumer's history and the one the defect is written in"
@@ -383,6 +439,11 @@ else
   bad "the real-spelling battery did not answer [PASS x6, FAIL x2]:$t5"
 fi
 
+# --- 6. the program and the in-process call answer alike -----------------------
+# One command-line start per exit status: arm (a) exits 0, arm (b) exits 1.
+twin a cli-arm-a 0
+twin b cli-arm-b 1
+
 echo
 # Liveness: a harness that silently stopped running assertions reads exactly like a clean pass.
-report_end mandatory-rules-snapshot-position 5
+report_end mandatory-rules-snapshot-position 7

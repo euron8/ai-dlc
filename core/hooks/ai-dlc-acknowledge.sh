@@ -380,7 +380,28 @@ ADVANCING_TOOL=0
 UNADJ_CTX=""   # set when the live series could not be adjudicated; emitted only at Check 2b's allow
 case "$TOOL_NAME" in Agent|Task|Skill|TaskCreate) ADVANCING_TOOL=1 ;; esac
 
-if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
+# A PLAIN SESSION HAS NO PASS TO RUN PAST A STOP, so this check is not asked for it. PLAIN_SESSION is set only on
+# positive evidence: a NON-EMPTY transcript that was read and holds no ai-dlc marker, no `Skill` call of ai-dlc in any
+# key order or plugin-qualified (SKILLED: the marker scan needs `skill` to be the input's first key), and no
+# `invoked_skills` attachment naming ai-dlc, which is all a lead continued after a compaction in a new transcript
+# carries; and a current call that is not `Skill ai-dlc`, plugin-qualified included. Matching too much only runs the
+# check. AIDLC_SESSION=0 IS NOT THAT EVIDENCE: it is also the value for a transcript that is unset, missing, empty or
+# unreadable, and for every form the marker scan does not match; each of those still runs the check.
+# The INVOKED line is the one ai-dlc-continue.sh and ai-dlc-pause.sh carry. Its answer stays in PLAIN_SESSION and never
+# sets AIDLC_SESSION: Check 2z reads that flag and would deny the continued lead's writes until it read the router again.
+PLAIN_SESSION=0
+if [ "$ADVANCING_TOOL" -eq 1 ]; then
+  if [ "$UPDATER_SESSION" -eq 0 ] && [ "$AIDLC_SESSION" -eq 0 ]; then
+    if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ] && [ -s "$TRANSCRIPT" ]; then
+      INVOKED=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -acE '"type":"invoked_skills".*\{"name":"ai-dlc","path":"') || INVOKED=0
+      SKILLED=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -acE '"name":"Skill","input":\{.*"skill":"([^":]*:)?ai-dlc"') || SKILLED=0
+      if [ "$INVOKED" -eq 0 ] && [ "$SKILLED" -eq 0 ]; then PLAIN_SESSION=1; fi
+      case "$(echo "$INPUT" | jq -r '.tool_input.skill // empty')" in *:ai-dlc) PLAIN_SESSION=0 ;; esac
+    fi
+  fi
+fi
+
+if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ] && [ "$PLAIN_SESSION" -eq 0 ]; then
   ART_DIR="${LOG_DIR}/planning-artifacts"
   CONVERGENCE_VALIDATOR="${PROJECT_DIR}/scripts/ai-dlc/validate-adversarial-convergence.sh"
   # --- LIVE-SERIES DERIVATION -- ONE definition; I81 asserts both hooks carry it verbatim ---
@@ -435,7 +456,7 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
   # with no pass to adjudicate; every other absent-directory state keeps the loud form below.
   if [ -z "$SPRINT_N" ] || [ "$SERIES_UNSCOPED" -eq 1 ]; then
     # LOUD, not silent. This hook owns the DENY, so an unscoped state it cannot adjudicate is
-    # exactly what must not pass unremarked; retro's Rule 25(c) audit reads this log.
+    # exactly what must not pass unremarked.
     mkdir -p "$LOG_DIR"
     if [ "$SPRINT_PENDING" -eq 1 ]; then
     {
@@ -487,7 +508,7 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
     CYCLE_PASS="$(printf '%s' "$CYCLE_OUT" | cut -f2)"
     # Fail-open trace: a resolution cited an operator but it could not be verified (no
     # transcript). A silent fail-open is indistinguishable from a verified pass -- the exact
-    # defect class this change is about -- so leave a mark retro's Rule 25(c) audit reads.
+    # defect class this change is about -- so leave a mark in the log.
     if grep -q 'ADVERSARIAL_CITATION_UNVERIFIABLE' "$CYCLE_ERRF" 2>/dev/null; then
       mkdir -p "$LOG_DIR"
       {
@@ -639,7 +660,7 @@ Clearing the pause flag does NOT lift this."
   elif [ -n "$SERIES" ]; then
     # A partial install must not SILENTLY disable the hard block -- that is the
     # `core/git-hooks/`-at-a-dead-path failure, an enforcer at a path nothing reads with
-    # nothing saying so. Leave a trace retro's Rule 25(c) audit reads, and fail open.
+    # nothing saying so. Leave a trace in the log, and fail open.
     mkdir -p "$LOG_DIR"
     {
       echo "## ${TIMESTAMP} -- ADVERSARIAL_STATE_UNADJUDICABLE"

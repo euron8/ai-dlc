@@ -7,14 +7,14 @@
 # setup-site-drift.sh is not declared: UD6 never runs it; apply.sh:1645-1646 calls setup_site_merge only in the *CLASSIFY* arm with rt_rc 0 and no retired tokens, and apply.sh:774 returns 1 unless the path is in setup-sites.md.
 core/skills/ai-dlc-update/reconcile/lib.sh
 core/skills/ai-dlc-update/reconcile/preclassify.sh
-core/skills/ai-dlc-update/reconcile/self-update-gate.sh
+!core/skills/ai-dlc-update/reconcile/self-update-gate.sh
 core/skills/ai-dlc-update/reconcile/setup-sites.md
 !core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
 core/fixtures/lib/preamble.sh
 core/skills/ai-dlc-update/SKILL.md
 core/skills/ai-dlc-update/reconcile/consumer-read.sh
 !core/skills/ai-dlc-update/reconcile/self-update-push.sh
-core/skills/ai-dlc-update/reconcile/apply.sh
+!core/skills/ai-dlc-update/reconcile/apply.sh
 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
 core/skills/ai-dlc-update/reconcile/emit-report.sh
 core/skills/ai-dlc-update/reconcile/layer-drift.sh
