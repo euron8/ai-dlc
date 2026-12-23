@@ -24,12 +24,14 @@ first reader's brief are the only state that changes between runs.
 
 ## Current state
 
-The latest analysis is at `docs/analysis/pipeline-efficiency-s326-opportunities-b285.md`, with its directory. It reads
-graph sprints s325 (carry-over variant, local lead, 21 engine pulls) and s326 (`bug` variant, hosted opus and sonnet lead
-plus local `qwen38flash`, one pull) against s324, at the pin `EXTRACT_WIN_END=2026-12-12T20:00:00Z`; neither sprint is the
-joint measurement sprint. The s324 analysis is at `docs/analysis/pipeline-efficiency-s324-opportunities-b273.md`; its
-totals are restated in the s326 report's section 9. The instrument defects both runs found are BL-1265. The next run
-covers the sprints after s326 and writes a new report named
+The latest analysis is at `docs/analysis/pipeline-efficiency-s327-opportunities-b286.md`, with its directory. It reads
+graph sprint s327 (carry-over variant, 14 stories, a wholly local lead, nine engine pulls) MID-FLIGHT at the pin
+`EXTRACT_WIN_END=2026-12-23T06:00:00Z`: carry-over evaluation, requirements and architecture done, stories in its seventh
+adversarial pass, every pipeline round on engine 0.1350.0. Implementation, its gates, sprint review, deploy-validate and
+retro had not run, so every change to them is built and unmeasured. The analysis before it is at
+`docs/analysis/pipeline-efficiency-s326-opportunities-b285.md` (s325 and s326, pin `EXTRACT_WIN_END=2026-12-12T20:00:00Z`);
+its totals are restated in the s327 report's section 9. The instrument defects these runs found are BL-1265. The next run
+re-reads s327 whole once it closes, with the sprints after it, and writes a new report named
 `docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<batch>.md`, with its directory.
 
 ## Next actions

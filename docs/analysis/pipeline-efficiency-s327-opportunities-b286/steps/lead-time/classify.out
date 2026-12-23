@@ -1,0 +1,146 @@
+== class, every s327 lead call (first tool decides; refused calls stay in their class)
+  b reading deliverables/subject                   calls  2927 model 4.56h tool 0.54h other 0.22h
+  d record bookkeeping                             calls  1074 model 1.33h tool 0.67h other 0.09h
+  c joins/gates/validators                         calls   817 model 1.29h tool 0.51h other 0.06h
+  a dispatch                                       calls   722 model 1.15h tool 0.21h other 0.05h
+  i push-candidate/engine                          calls   563 model 0.99h tool 0.18h other 0.09h
+  v advisor                                        calls   141 model 0.38h tool 0.82h other 0.01h
+  t text-only (d)                                  calls   163 model 0.22h tool 0.00h other 0.72h
+  r reading step/role/skill prose                  calls   505 model 0.57h tool 0.03h other 0.10h
+  h lead-authored edit                             calls   327 model 0.61h tool 0.04h other 0.05h
+  z other                                          calls   302 model 0.44h tool 0.02h other 0.01h
+  t text-only (b)                                  calls   120 model 0.20h tool 0.00h other 0.22h
+  j git                                            calls    97 model 0.14h tool 0.22h other 0.01h
+  f/r search for cut output                        calls   132 model 0.25h tool 0.03h other 0.04h
+  w wait/poll                                      calls   250 model 0.26h tool 0.03h other 0.01h
+  t text-only (w)                                  calls    69 model 0.12h tool 0.00h other 0.16h
+  g operator                                       calls    31 model 0.12h tool 0.14h other 0.00h
+  t text-only (c)                                  calls    30 model 0.03h tool 0.00h other 0.19h
+  t text-only (a)                                  calls    26 model 0.12h tool 0.00h other 0.07h
+  f post-compact recovery                          calls   354 model 0.12h tool 0.04h other 0.01h
+  d2 pause-flag                                    calls   142 model 0.13h tool 0.01h other 0.01h
+  t text-only (j)                                  calls     2 model 0.01h tool 0.00h other 0.09h
+  t text-only (z)                                  calls    20 model 0.03h tool 0.00h other 0.05h
+  t text-only (h)                                  calls     5 model 0.02h tool 0.00h other 0.01h
+  t text-only (i)                                  calls     7 model 0.02h tool 0.00h other 0.00h
+  t text-only (f)                                  calls    11 model 0.01h tool 0.00h other 0.01h
+  t text-only (v)                                  calls     1 model 0.00h tool 0.00h other 0.00h
+  t text-only (g)                                  calls     1 model 0.00h tool 0.00h other 0.00h
+== class with refused calls and their repair spans moved into e
+  b reading deliverables/subject                   calls  2678 model 4.20h tool 0.46h other 0.21h
+  e refusal+repair                                 calls  1184 model 1.58h tool 0.65h other 0.11h
+  d record bookkeeping                             calls   788 model 1.02h tool 0.52h other 0.07h
+  c joins/gates/validators                         calls   602 model 1.00h tool 0.34h other 0.03h
+  a dispatch                                       calls   627 model 1.01h tool 0.16h other 0.05h
+  i push-candidate/engine                          calls   511 model 0.91h tool 0.15h other 0.08h
+  v advisor                                        calls   125 model 0.34h tool 0.76h other 0.01h
+  t text-only (d)                                  calls   163 model 0.22h tool 0.00h other 0.72h
+  r reading step/role/skill prose                  calls   434 model 0.53h tool 0.03h other 0.09h
+  h lead-authored edit                             calls   283 model 0.53h tool 0.04h other 0.04h
+  t text-only (b)                                  calls   119 model 0.20h tool 0.00h other 0.22h
+  z other                                          calls   260 model 0.38h tool 0.02h other 0.01h
+  j git                                            calls    86 model 0.13h tool 0.16h other 0.00h
+  f/r search for cut output                        calls   112 model 0.22h tool 0.02h other 0.03h
+  t text-only (w)                                  calls    68 model 0.11h tool 0.00h other 0.16h
+  w wait/poll                                      calls   219 model 0.22h tool 0.03h other 0.01h
+  t text-only (c)                                  calls    30 model 0.03h tool 0.00h other 0.19h
+  t text-only (a)                                  calls    25 model 0.12h tool 0.00h other 0.07h
+  f post-compact recovery                          calls   354 model 0.12h tool 0.04h other 0.01h
+  g operator                                       calls    11 model 0.05h tool 0.12h other 0.00h
+  d2 pause-flag                                    calls   113 model 0.10h tool 0.01h other 0.00h
+  t text-only (j)                                  calls     2 model 0.01h tool 0.00h other 0.09h
+  t text-only (z)                                  calls    20 model 0.03h tool 0.00h other 0.05h
+  t text-only (h)                                  calls     5 model 0.02h tool 0.00h other 0.01h
+  t text-only (i)                                  calls     7 model 0.02h tool 0.00h other 0.00h
+  t text-only (f)                                  calls    11 model 0.01h tool 0.00h other 0.01h
+  t text-only (v)                                  calls     1 model 0.00h tool 0.00h other 0.00h
+  t text-only (g)                                  calls     1 model 0.00h tool 0.00h other 0.00h
+== e: refusal source (refused call + calls until it next succeeded, cap 12)
+  hook:post-compact-recovery                       calls   289 model 0.24h tool 0.07h other 0.03h
+  error:Bash                                       calls   100 model 0.14h tool 0.08h other 0.01h
+  script:snapshot-update                           calls   148 model 0.16h tool 0.04h other 0.01h
+  script:join-remediator-shards                    calls   109 model 0.14h tool 0.02h other 0.00h
+  script:merge-adversarial-shards                  calls    50 model 0.12h tool 0.03h other 0.00h
+  harness:heredoc on bash 3.2                      calls    45 model 0.05h tool 0.09h other 0.00h
+  hook:dispatch-guard(brief lacks Deliverable)     calls    44 model 0.07h tool 0.04h other 0.00h
+  hook:snapshot-write-guard                        calls    40 model 0.08h tool 0.02h other 0.00h
+  hook:ask-shape                                   calls    29 model 0.07h tool 0.02h other 0.00h
+  harness:input validation                         calls    17 model 0.07h tool 0.00h other 0.00h
+  hook:commit-inflight                             calls    16 model 0.03h tool 0.04h other 0.00h
+  hook:context-mode read size                      calls    35 model 0.07h tool 0.00h other 0.00h
+  hook:steering-budget(timeout)                    calls    23 model 0.02h tool 0.04h other 0.01h
+  script:validate-adversarial-convergence          calls    32 model 0.03h tool 0.02h other 0.00h
+  script:validate-gate-adjudication                calls     9 model 0.01h tool 0.03h other 0.00h
+  script:REFUSED                                   calls    24 model 0.04h tool 0.00h other 0.00h
+  script:validate-artifact-derivations             calls    20 model 0.02h tool 0.02h other 0.00h
+  script:verdict                                   calls     8 model 0.02h tool 0.00h other 0.02h
+  script:wait-for-deliverable                      calls    19 model 0.03h tool 0.00h other 0.00h
+  error:Read                                       calls    25 model 0.03h tool 0.01h other 0.00h
+  error:mcp__plugin_context-mode_context-mode__ctx_execute calls     9 model 0.01h tool 0.02h other 0.00h
+  script:validate-escalation-status-vocabulary     calls     8 model 0.01h tool 0.02h other 0.00h
+  script:FAIL                                      calls    20 model 0.02h tool 0.00h other 0.00h
+  hook:other(ai dlc advisor gate DENIED)           calls    11 model 0.01h tool 0.01h other 0.00h
+  error:Edit                                       calls    25 model 0.02h tool 0.00h other 0.00h
+  script:partition-subject                         calls    14 model 0.01h tool 0.00h other 0.00h
+  script:validate-escalation-resolution            calls     2 model 0.00h tool 0.01h other 0.00h
+  script:gate-checkpoint                           calls    11 model 0.01h tool 0.00h other 0.00h
+  error:join-remediator-shards                     calls     3 model 0.01h tool 0.00h other 0.00h
+  hook:dispatch-guard(other)                       calls     3 model 0.00h tool 0.00h other 0.00h
+  error:requirements-bookkeeping                   calls     2 model 0.01h tool 0.00h other 0.00h
+  error:gen-round-briefs                           calls     4 model 0.01h tool 0.00h other 0.00h
+  error:snapshot-update                            calls     2 model 0.00h tool 0.00h other 0.00h
+  script:partition-document                        calls     5 model 0.00h tool 0.00h other 0.00h
+  error:TaskStop                                   calls     1 model 0.00h tool 0.00h other 0.00h
+  hook:other(AI DLC Rule 8 THE ADVERSARIA)         calls     1 model 0.00h tool 0.00h other 0.00h
+  hook:other(AI DLC this Bash call writes)         calls     2 model 0.00h tool 0.00h other 0.00h
+  script:handoff-run                               calls     2 model 0.00h tool 0.00h other 0.00h
+  error:Agent                                      calls     2 model 0.00h tool 0.00h other 0.00h
+  script:validate-spec-shape                       calls     1 model 0.00h tool 0.00h other 0.00h
+== refused calls only, by source
+  hook:post-compact-recovery                       calls   133 model 0.11h tool 0.00h other 0.02h
+  error:Bash                                       calls    52 model 0.07h tool 0.05h other 0.00h
+  script:snapshot-update                           calls    68 model 0.09h tool 0.01h other 0.00h
+  script:merge-adversarial-shards                  calls    27 model 0.07h tool 0.02h other 0.00h
+  harness:heredoc on bash 3.2                      calls    20 model 0.03h tool 0.06h other 0.00h
+  harness:input validation                         calls    16 model 0.07h tool 0.00h other 0.00h
+  script:join-remediator-shards                    calls    51 model 0.06h tool 0.01h other 0.00h
+  hook:commit-inflight                             calls     6 model 0.01h tool 0.04h other 0.00h
+  hook:dispatch-guard(brief lacks Deliverable)     calls    19 model 0.03h tool 0.01h other 0.00h
+  script:verdict                                   calls     8 model 0.02h tool 0.00h other 0.02h
+  script:validate-adversarial-convergence          calls    18 model 0.02h tool 0.02h other 0.00h
+  error:mcp__plugin_context-mode_context-mode__ctx_execute calls     5 model 0.01h tool 0.01h other 0.00h
+  hook:steering-budget(timeout)                    calls    12 model 0.01h tool 0.01h other 0.00h
+  hook:ask-shape                                   calls    11 model 0.02h tool 0.00h other 0.00h
+  script:REFUSED                                   calls    10 model 0.02h tool 0.00h other 0.00h
+  script:validate-artifact-derivations             calls     5 model 0.01h tool 0.01h other 0.00h
+  script:validate-escalation-status-vocabulary     calls     3 model 0.00h tool 0.01h other 0.00h
+  script:wait-for-deliverable                      calls     5 model 0.01h tool 0.00h other 0.00h
+  hook:snapshot-write-guard                        calls     8 model 0.01h tool 0.00h other 0.00h
+  script:validate-escalation-resolution            calls     2 model 0.00h tool 0.01h other 0.00h
+  script:partition-subject                         calls     7 model 0.01h tool 0.00h other 0.00h
+  error:Edit                                       calls    10 model 0.01h tool 0.00h other 0.00h
+  hook:context-mode read size                      calls    16 model 0.01h tool 0.00h other 0.00h
+  script:FAIL                                      calls     9 model 0.01h tool 0.00h other 0.00h
+  error:Read                                       calls     7 model 0.01h tool 0.00h other 0.00h
+  error:TaskStop                                   calls     1 model 0.00h tool 0.00h other 0.00h
+  hook:other(AI DLC Rule 8 THE ADVERSARIA)         calls     1 model 0.00h tool 0.00h other 0.00h
+  error:gen-round-briefs                           calls     2 model 0.00h tool 0.00h other 0.00h
+  hook:dispatch-guard(other)                       calls     1 model 0.00h tool 0.00h other 0.00h
+  error:snapshot-update                            calls     2 model 0.00h tool 0.00h other 0.00h
+== step x class: hours(calls)
+  requirements a 0.54(252) b 1.74(970) c 0.41(160) d 0.49(269) e 0.73(362) f 0.17(146) g 0.10(4) h 0.21(86) i 0.25(105) j 0.09(34) r 0.18(124) t 0.71(212) v 0.35(39) w 0.10(74) z 0.08(61)
+  stories-test-strategy a 0.31(166) b 1.58(911) c 0.42(225) d 0.50(290) e 0.76(383) f 0.11(141) g 0.02(4) h 0.22(88) i 0.33(167) j 0.02(15) r 0.15(106) t 0.66(58) v 0.29(34) w 0.07(63) z 0.09(44)
+  architecture a 0.21(115) b 0.86(401) c 0.21(97) d 0.22(138) e 0.36(212) f 0.05(65) h 0.11(60) i 0.21(87) j 0.05(10) r 0.08(65) t 0.37(62) v 0.19(19) w 0.04(39) z 0.13(70)
+  gate-validation a 0.06(32) b 0.33(167) c 0.19(58) d 0.15(55) e 0.23(85) f 0.06(43) g 0.03(1) h 0.03(8) i 0.28(95) j 0.01(7) r 0.16(76) t 0.09(15) v 0.08(9) w 0.01(10) z 0.04(37)
+  carry-over-evaluation a 0.10(61) b 0.29(179) c 0.06(40) d 0.21(70) e 0.15(98) f 0.05(51) g 0.00(1) h 0.06(40) i 0.03(25) j 0.00(2) r 0.05(41) t 0.12(76) v 0.14(16) w 0.03(31) z 0.04(31)
+  handoff a 0.00(1) b 0.05(28) c 0.07(17) d 0.13(49) e 0.08(29) f 0.02(18) h 0.00(1) i 0.03(16) j 0.13(16) t 0.34(29) v 0.07(8) w 0.00(2) z 0.02(16)
+  route-fresh-start b 0.02(19) c 0.01(1) d 0.01(9) e 0.01(4) g 0.02(1) i 0.00(2) j 0.00(1) r 0.01(4) z 0.01(1)
+  pre-step b 0.00(1) d 0.01(14) e 0.01(5) f 0.01(2) i 0.01(10) j 0.00(1) r 0.01(9)
+  route b 0.00(2) c 0.01(4) d 0.01(7) e 0.01(6) i 0.00(4) r 0.01(9)
+-- sample z other [(('Bash', 'bash /private/tmp/claude-N/s/N/s'), 13), (('Bash', 'S=/private/tmp/claude-N/s/N/scra'), 10), (('Bash', ''), 6), (('Bash', 'cd /Users/nN/git/graph; date -u +%Y-%m-%dT%H:'), 5), (('Bash', 'cd /Users/nN/.claude/projects/-Users-nN-git-g'), 5), (('Skill', ''), 5), (('Bash', "cd /Users/nN/git/graph; pythonN - <<'EOF' imp"), 4), (('Bash', 'cd /Users/nN/git/graph; date -u +%s'), 4), (('Bash', "cd /Users/nN/git/graph; pythonN -I - <<'PYEOF"), 4), (('Bash', 'cd /Users/nN/git/graph pgrep -f "git commit" '), 4), (('Read', 'ledgerN.txt'), 3), (('Read', 'arms.out'), 3)]
+-- sample b reading deliverables/subject [(('Read', 'bnkrbajsp.output'), 78), (('Bash', 'cd /Users/nN/git/graph; ls _bmad-output/plann'), 68), (('Bash', 'cd /Users/nN/git/graph; S=_bmad-output/planni'), 48), (('mcp__plugin_', ''), 44), (('Bash', 'cd /Users/nN/git/graph/_bmad-output/planning-'), 40), (('Bash', 'tail -N /private/tmp/claude-N/-Users-nN-git'), 27), (('Bash', 'cd /Users/nN/git/graph; head -N _bmad-output'), 24), (('Bash', 'ls _bmad-output/planning-artifacts/sN/round'), 23), (('Bash', 'cat /private/tmp/claude-N/-Users-nN-git-gra'), 22), (('Bash', 'cd /Users/nN/git/graph; cat _bmad-output/plan'), 22), (('Read', 'prd.md'), 22), (('Bash', 'cd /Users/nN/git/graph; tail -N _bmad-output/'), 21)]
+-- sample h lead-authored edit [(('Edit', 'carry-over-backlog.md'), 32), (('Edit', 'prd.md'), 19), (('Edit', 'requirements-resolution-pN.md'), 19), (('Edit', 'architecture-serial-repair-pN.md'), 12), (('Edit', 'epics.md'), 12), (('Write', 'requirements-adversarial-pN-focus.txt'), 11), (('Edit', 'architecture-party-repair-pN.md'), 10), (('Edit', 'lane-N.md'), 9), (('Edit', 'stories-resolution-pN.md'), 8), (('Edit', 'requirements-repair-elicitation-pN.md'), 7), (('Write', 'stories-pN.focus.txt'), 7), (('Write', 'N.txt'), 6)]
+-- sample i push-candidate/engine [(('Read', 'validate-adversarial-convergence.sh'), 42), (('Read', 'join-remediator-shards.sh'), 32), (('Read', 'gen-round-briefs.sh'), 29), (('Read', 'gate-validation-domain.md'), 17), (('Read', 'rule-N.md'), 15), (('Edit', 'push-candidate-ledger.md'), 13), (('Read', 'merge-adversarial-shards.sh'), 11), (('Read', 'push-candidate-ledger.md'), 10), (('Read', 'gate-validation-push.md'), 10), (('Bash', 'core-paths'), 8), (('Bash', 'cd /Users/nN/git/graph; git add _bmad-output/'), 7), (('mcp__plugin_', "cd /Users/nN/git/graph; sed -n 'N,Np' s"), 6)]
+-- sample c joins/gates/validators [(('Bash', 'join-remediator-shards'), 287), (('Bash', 'validate-adversarial-convergence'), 168), (('Bash', 'merge-adversarial-shards'), 125), (('Bash', 'verdict'), 47), (('Bash', 'validate-artifact-derivations'), 40), (('Bash', 'handoff-run'), 21), (('Bash', 'gate-checkpoint'), 20), (('Bash', 'validate-escalation-status-vocabulary'), 19), (('Bash', 'validate-gate-adjudication'), 18), (('Bash', 'gate-run'), 17), (('Bash', 'gate-slice'), 8), (('Bash', 'validate-held-stories'), 6)]
+-- sample d record bookkeeping [(('Bash', 'snapshot-update'), 488), (('Read', 'pipeline-snapshot.md'), 124), (('Edit', 'pending.md'), 73), (('Read', 'pending.md'), 45), (('Bash', 'requirements-bookkeeping'), 26), (('Bash', 'date -u +%Y-%m-%dT%H:%M:%SZ'), 21), (('Bash', 'cd /Users/nN/git/graph; git add _bmad-output/'), 15), (('Read', 'handoff.md'), 14), (('Edit', 'pipeline-snapshot.md'), 10), (('Bash', "cd /Users/nN/git/graph; sed -n '/## In-Flight"), 9), (('Edit', 'changelog-architecture.md'), 8), (('Bash', 'git add _bmad-output/planning-artifacts/sN/'), 8)]
+-- sample a dispatch [(('Bash', 'gen-round-briefs'), 241), (('Read', 'N.brief'), 57), (('Bash', 'partition-subject'), 36), (('Bash', 'partition-document'), 29), (('SendMessage', ''), 25), (('Write', 'lane-N.brief'), 24), (('Bash', 'render-brief'), 14), (('Bash', 'strategy-rows'), 14), (('Read', 'fanin.brief'), 13), (('Read', 'lane-N.brief'), 12), (('Edit', 'N.brief'), 11), (('Write', 'fanin.brief'), 11)]

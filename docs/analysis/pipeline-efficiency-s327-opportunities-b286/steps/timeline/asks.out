@@ -1,0 +1,89 @@
+asks 31 answered 31 denied 11 wait>0.5h 15 sum>0.5h 161.8 sum all 162.0
+
+12-13T08:16 -> 12-13T09:45 1.49h fb59fa3a nQ=4 err=False subRecsInWait=0 lastSub=None
+  Q: Epic-FVS criterion (a) — the seeded-defect probe: the check population is unbounded (120 stub bodies; _bmad-output/planning-artifacts/s327/carry-over-evaluation.md:170) and the probe's own candidate set cannot be derived (carry-over-evaluation.md:268). What sh
+  opts: ['Enumerate + hand-triage (Recommended)', 'Build the probe', 'Close or re-scope the epic']
+  Q: Epic-FVS criterion (c) — the enforcement-marker count (398 lines / 62 of 118 files, carry-over-evaluation.md:868): the corpus and unit are undefined and the anchor artifact it was built against is CLOSED and cannot be located (carry-over-evaluation.md:302). Wh
+  opts: ["Project's own files only (Recommended)", 'Full corpus, defined unit', 'Drop criterion (c) (Recommended)']
+  Q: Backlog items 13/14 (base off-ramp headline seam + Coinbase press route): no automated path can write an OFFRAMP_SWEEP row — the row writer hard-codes trigger=manual_offramp (rebalancer/execution.py:26250, carry-over-evaluation.md:634) — and the one existing r
+  opts: ['Reword: operator-fired (Recommended)', 'Read as deployed row', 'Keep both open as written']
+  Q: Follow-up on your 2026-12-12 ruling (the manual_offramp rows count in published P&L and HODL — that ruling stands untouched): the question is the count basis, not whether to count. Booking the withdrawal's notional as a P&L delta moves net P&L by the amount wi
+  opts: ['Cost-only (Recommended)', 'Notional as P&L delta', 'Something else']
+
+12-13T09:46 -> 12-13T10:24 0.65h fb59fa3a nQ=2 err=False subRecsInWait=0 lastSub=None
+  Q: Item 3 (CO-S325-TESTUNIFIEDANALYSIS-13-READTIMEOUTS — the 13 ReadTimeouts in the unified-analysis test run): your existing disposition is 'Accept AC9 deferred, log defect' (operator-answers-history.md:10070, carry-over-evaluation.md:419), and the item's Action
+  opts: ['Accept + monitoring (Recommended)', 'Accept flat (Recommended)', 'Keep OPEN']
+  Q: Item 10 (CO-S325-34-AC2-FAIL-WINDOW-IMMUTABLE): its P5 check is zero-tolerance, but the S326 roll recorded Matic range_proximity FAILED 10 -> 10 (live-ops-deploy-rolls.md:876, carry-over-evaluation.md:586), so a 0 on BOTH instances is not assured and the monit
+  opts: ['Carve out filed defects (Recommended)', 'Keep zero tolerance', 'Waive the AC and close']
+
+12-13T16:11 -> 12-13T17:11 0.99h fb59fa3a nQ=4 err=False subRecsInWait=0 lastSub=None
+  Q: D-1 (expected-cost source): the deploy-validate re-derivation of the offramp cost term's expected value is locked to the live database (your LR-S327-11 confirmation, `operator-answers-history.md:10901`). The architect's ADR reads two things NOT in the database
+  opts: ['Receipts+price ok (Recommended)', 'Persisted data only']
+  Q: D-2 (which rows count in P&L): your ruling is that offramp rows' gas + slippage enter the published P&L as a cost term (`operator-answers-history.md:10862`). The PRD and SPEC currently count only SUCCESS rows (`prd.md:1415`). A row is written PARTIAL when one 
+  opts: ['Count every landed (Recommended)', 'Keep SUCCESS only', 'Hand to the ADR']
+  Q: D-3 (budget semantics): the three-capture smoke window is clean when the Overall: PASS anchor is present AND the absorbed-retry budget 'holds' (LR-S327-13, `operator-answers-history.md:10923`). Your wording does not say (a) whether a WARN-level breach (the bud
+  opts: ['WARN fails, 0 per cap (Recommended)', 'Only RED breaks', 'Threshold 6 total', '0 per endpoint']
+  Q: D-4 (budget class): the smoke harness retries three transport classes and prints `[RETRY] <class> on <path>` with the class name (`server/test_live_smoke.py:388`), so a slow response BODY can be logged as ConnectionError or TimeoutError instead of ReadTimeout.
+  opts: ['All three classes (Recommended)', 'Only ReadTimeout']
+
+12-13T18:13 -> 12-13T19:56 1.71h fb59fa3a nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The P&L basis you answered (D-2, `docs/escalations/pending.md:7301` / `operator-answers-history.md:10950`) says count the gas AND slippage of every transaction that landed in a row's tx_hashes, so a PARTIAL row counts. A swap leg that was mined but reverted (t
+  opts: ['Slippage zero, gas only (Recommended)', 'Full intended amount as slippage', 'Row excluded entirely']
+
+12-13T22:12 -> 12-13T23:21 1.15h fb59fa3a nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The p3 adversarial pass stamped EXIT_CONDITION_NOT_MET (`_bmad-output/planning-artifacts/s327/requirements-adversarial-p3.md:864`), and pass 3 caps the series — which resolution kind closes it?
+  opts: ['CHANGE_APPROACH (Recommended)', 'REVERT_REPAIR', 'CUT_SCOPE']
+
+12-13T23:54 -> 12-14T15:55 16.02h fb59fa3a nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The p4 verification pass (requirements-adversarial-p4.md:938) stamped EXIT_CONDITION_NOT_MET (1C/11M, 10 blocking), re-capping the series, and arm I (validate-adversarial-convergence.sh:1944-1960) says the single unanchored release was already spent (p3's CHAN
+  opts: ['CUT_SCOPE (Recommended)', 'REVERT_REPAIR']
+
+12-14T16:23 -> 12-14T21:11 4.81h fb59fa3a nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: p4 CUT arithmetic (premise: docs/escalations/pending.md:7619, the measured numbers at :7631-7644): the required p4 fixes grew the subject by 3,284 B (234,508 B now vs the 231,224 B the p4 pass notarized), and the only remaining in-scope removals are ~130 B of 
+  opts: ['Move derivation fences (Recommended)', 'Name a deferral instead', 'REVERT_REPAIR', 'Stop — ceiling call']
+
+12-14T23:29 -> 12-15T11:51 12.36h 4eb4a9a3 nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The p5 verification pass of the p4 CUT came back DIVERGENT: both CRITICALs are the same issue - the Epic-FVS requirement (FR-S327-1, `prd.md:1330`) still points at the carry-over-evaluation's backlog search, which only counts a status line that starts the line
+  opts: ['Re-ruling + p6 (Recommended)', 'REVERT_REPAIR', 'STOP and carry', 'Your own disposition']
+
+12-16T01:26 -> 12-17T02:14 24.81h 3616ea71 nQ=4 err=False subRecsInWait=0 lastSub=None
+  Q: The stories adversarial review (the pipeline's final independent check of the 14 story files) is stuck: pass 2's 15 reviews are all sealed but the merge tool refuses them permanently (`docs/escalations/pending.md:8085-8095`; the rule at `scripts/ai-dlc/merge-a
+  opts: ['Restart as pass 3 (Recommended)', 'Hold until the upstream fix', 'Skip the remaining review']
+  Q: The 2026-12-08 disposition ceiling (`CO-S325-35-AC6-CEILING-DISPOSITION`, `_bmad-output/planning-artifacts/carry-over-backlog.md:1680`, the staleness cap on the passive-monitoring items like the V4-leg2 branch at `:1674`) has expired and my ruling made its dis
+  opts: ['Renew to the next cycle (Recommended)', 'Accept as operator risk', 'Investigate now']
+  Q: The offramp capital-withdrawal valuation (`S327-REPAIR-STRIP-WITHDRAWAL-INPUT`, financial, `docs/escalations/pending.md:8061-8069`): the ruling that strips `destination_address` from the executions endpoints also strips the ADR's transfer-match key (`docs/adr/
+  opts: ['Emit derived value, keep strip (Recommended)', 'Carve out an internal route', 'Descope the withdrawal fields']
+  Q: Re-ask per your own entry: the story 1.3 AC2 parity values (`docs/escalations/pending.md:6876`, `S325-SR-AC2-PARITY-LIVE-VALUES`) — your last answer was "I have no ruling yet" (quoted at `_bmad-output/planning-artifacts/s327/locked-requirements.md:8`). This sp
+  opts: ['Still hold (Recommended)', "Rule now — I'll give the values"]
+
+12-17T02:20 -> 12-18T04:32 26.20h 3616ea71 nQ=4 err=False subRecsInWait=1074 lastSub=12-17T02:26
+  Q: Your own 2026-12-02 Option A decision required a Rule-(d)-checked restart of the Base service on every Base enable, because the live config file might lack the allowlist (`docs/escalations/pending.md:8037`). Your own ops report (`_bmad-output/planning-artifact
+  opts: ['Retire for Base enables (Recommended)', 'Keep the restart as-is']
+  Q: The Operating Constraints require one `execution_lock` read per database before a roll (Matic on `rebalancer`, Base on `rebalancer_base`); the S326 roll record carries no such read and no committed script does it, so the Base side's discharge is unrecorded (`d
+  opts: ['Retroactive read, recorded (Recommended)', 'Accept the gap']
+  Q: The smoke-capture retry budget's class set (the (f) question, `docs/escalations/pending.md:8007`, your D-S327-4): the three exact names you ruled (`ReadTimeout`, `ConnectionError`, `TimeoutError`) miss `SSLError` lines — the harness prints the caught exception
+  opts: ['Keep the three names (Recommended)', "Widen to the harness's printed names"]
+  Q: The ADR-S320-3 rollup-read tolerance has no number and no pre-statement path (`docs/architecture.md:2148`, `docs/escalations/pending.md:8007`): the threshold currently says 'the tolerance the read story pre-states', but story-320-5 is done and no such artifact
+  opts: ['Name a number (Recommended)', 'Pre-statement artifact path']
+
+12-18T04:41 -> 12-18T19:19 14.64h 3616ea71 nQ=2 err=False subRecsInWait=0 lastSub=None
+  Q: Your p3 restart ran and failed: the stories review record stamps `verdict: EXIT_CONDITION_NOT_MET` (`_bmad-output/planning-artifacts/s327/stories-adversarial-p3.md:985`) with 14 MAJOR (`_bmad-output/planning-artifacts/s327/stories-adversarial-p3.md:979`) and 1
+  opts: ['CHANGE_APPROACH (Recommended)', 'CUT_SCOPE', 'REVERT_REPAIR']
+  Q: You answered "Name a number (Recommended)" for the ADR-S320-3 disconfirmation threshold — the number is still owed, and the ADR requires it written and committed before the probe runs (`docs/architecture.md:2188`: the rebuilt `hodl_value_usd`, `fees_earned_usd
+  opts: ['$0.01 USD (Recommended)', '$1.00 USD', '$0.00 USD']
+
+12-18T20:22 -> 12-20T22:21 49.98h 3616ea71 nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The stories cycle is capped again: p4 stamped NOT_MET with 4 blocking MAJORs (`_bmad-output/planning-artifacts/s327/stories-adversarial-p4.md` verdict line, merge output `blocking=4 ceiling=3`), one over the ≤3 exit criterion (`scripts/ai-dlc/validate-adversar
+  opts: ['Raise ceiling, one final repair (Recommended)', 'CUT_SCOPE', 'REVERT_REPAIR', 'Hold the sprint']
+
+12-20T23:40 -> 12-21T01:05 1.42h 3616ea71 nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The final stories verification pass (p5) ended DIVERGENT_HARD_BLOCK (`_bmad-output/planning-artifacts/s327/stories-adversarial-p5.md:957`): 2 CRITICAL + 3 MAJOR, and the four fixes your last repair was to make are all confirmed repaired (`stories-adversarial-p
+  opts: ['Fix all five, restart (Recommended)', 'Fix the two CRITICALs only', 'Stop here — leave the record']
+
+12-21T01:15 -> 12-21T04:41 3.43h 3616ea71 nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: Your chosen ruling - `Fix all five, restart (Recommended)` (`_bmad-output/operator-answers-history.md:11181`) - cannot run as framed: the hook denies every dispatch until a resolution record for p5 exists (`_gate-procedures.md:909-911` denies `Agent`/`Skill`/`
+  opts: ['Raise ceiling to 3 (Recommended)', 'Keep ceiling 2 - stop here']
+
+12-22T11:37 -> 12-22T13:47 2.17h 41f7cec6 nQ=1 err=False subRecsInWait=0 lastSub=None
+  Q: The p6 verification pass merged `EXIT_CONDITION_NOT_MET` with two prior-scope CRITICALs and the series is CAPPED at ceiling 3 (`_bmad-output/planning-artifacts/s327/stories-adversarial-p6.md:877-886`; `.claude/settings.json:18`; `validate-adversarial-convergen
+  opts: ['Fix both, raise ceiling to 4 (Recommended)', 'Fix 5.1, amend ADR §1, ceiling 4', 'Stop the series here']

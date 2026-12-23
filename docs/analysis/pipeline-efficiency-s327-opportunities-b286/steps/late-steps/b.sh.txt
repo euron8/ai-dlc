@@ -1,0 +1,22 @@
+E=/private/tmp/claude-501/s/993211726063/scratchpad/eff; G=/Users/n8/git/graph; B=ai-dlc/carry-over/epic-fvs-closeout
+cd $E
+g(){ git grep -n -E "$1" 32812dc6d -- $2 | head -${3:-4} | cut -c1-190; }
+g 'UNBLOCKED' core/scripts/validate-held-stories.sh 4
+g 'gate-population' core/scripts/validate-held-stories.sh 2
+g 'SUITE-VACUOUS|SUITE-NOT-REGISTRY' core/scripts/sprint-integration-check.sh 6
+g 'audit-rule-files|cmd_falsifiers|cmd_commit\(\)|falsifiers\)' core/scripts/retro-close.sh 8
+g 'record-merge\)|merge-tree|pre-roll-skeleton|cmd_pre_roll|pre-roll\)' core/scripts/deploy-validate-run.sh 8
+g 'LEAD-ROWS' 'core/scripts/gate_run.py core/scripts/gate-transition.sh' 5
+g 'REFUSED freeze' core/scripts/gate-transition.sh 3
+g 'ListAgents' core/hooks/ai-dlc-listagents-poll.sh 3
+g 'one gate 3 at a time|Gate 3 once gates|one at a time' core/skills/ai-dlc/steps/implementation.md 6
+g 'git commit|commit' core/hooks/ai-dlc-commit-inflight-guard.sh 3
+for t in 'LEAD-ROWS' 'SUITE-VACUOUS' 'live-mutation authorization known' 'Falsifier run' 'pre-roll-skeleton' 'dispatched beside smoke' 'REFUSED freeze'; do
+ echo "REL [$t] $(git log --reverse --format='%h %s' -S"$t" 32812dc6d -- core | head -1 | cut -c1-60)"; done
+echo "== graph wiring"
+git -C $G show $B:.claude/settings.json | grep -c 'ai-dlc-listagents-poll\|ai-dlc-commit-inflight-guard'
+git -C $G show $B:.claude/settings.json | grep -o 'ai-dlc-[a-z-]*poll[a-z-]*\|ai-dlc-commit[a-z-]*' | sort | uniq -c
+for f in steps__sprint-review__fix-and-re-validate steps__retro__domain-sections steps__retro__ci-gates-enforcement-surface; do
+ echo "-- $f"; git -C $G show $B:.claude/skills/ai-dlc/overrides/$f.md | grep -n -m12 -i 'shadows\|^## \|^### \|base_sha'; done
+echo "-- ext retro/deploy"; git -C $G ls-tree -r --name-only $B .claude/skills/ai-dlc/extensions | grep -i 'retro\|deploy\|sprint\|implementation'
+echo "-- graph retro-start-before-checkpoint seam"; git -C $G grep -n -i 'before production validation\|retro.*beside\|start the retro' $B -- .claude/skills/ai-dlc/extensions .claude/skills/ai-dlc/overrides | head -5 | cut -c1-200

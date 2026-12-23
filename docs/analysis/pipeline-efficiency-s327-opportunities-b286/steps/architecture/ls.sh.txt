@@ -1,0 +1,5 @@
+cd /Users/n8/git/graph
+echo "branch: $(git branch --show-current)"
+git ls-files | grep -E 's327|sprint-327' | awk -F/ '{n=NF-1; p=$1; for(i=2;i<=n;i++)p=p"/"$i; c[p]++} END{for(k in c)print c[k], k}' | sort -k2
+echo ---
+git ls-files | grep -E 'planning-2026121[35]T|planning-20261213T12|adjudication.*327|327.*verdict'

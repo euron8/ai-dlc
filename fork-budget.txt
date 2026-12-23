@@ -78,4 +78,10 @@
 # `scripts/fork-profile.sh --section total`, each run from inside its own clean detached worktree:
 # base origin/main 323ce0939 read 2794, EXIT 0; the release tip b6ab71906 read 2673, EXIT 0. The
 # budget is the tip reading plus HEADROOM_MARGIN 2.
-FORK_BUDGET=2675
+#
+# Lowered 2675 -> 1896 for BL-1363, the release that reads the status of the tools item 8 lists. Measured
+# with `scripts/fork-profile.sh --section all`, each run from inside its own worktree: base 2224 at
+# 7dbae0f2a (the validator is byte-identical at the parent), EXIT 0; the release tip read 1892, EXIT 0. The
+# fall of 332 is the greps over text already in memory, the `tr`, `cut` and `basename` stages and the `cat`
+# reads that became builtins. The budget is the tip reading plus HEADROOM_MARGIN 2.
+FORK_BUDGET=1894

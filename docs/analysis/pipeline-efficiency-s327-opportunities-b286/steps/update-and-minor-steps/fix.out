@@ -1,0 +1,74 @@
+/private/tmp/claude-501/s/993211726063/scratchpad/eff-update.SEq3PL/fix.py:66: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+  print(s,'start',datetime.datetime.utcfromtimestamp(start).strftime('%H:%M'),'min %.0f cmd %.0f nocmd %.0f'%(tot,cmd,tot-cmd),'calls',calls,'applies',applies,{k:round(v,2) for k,v in money.items()})
+/private/tmp/claude-501/s/993211726063/scratchpad/eff-update.SEq3PL/fix.py:77: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+  print(f.split('/s/')[1],os.path.getsize(f),datetime.datetime.utcfromtimestamp(os.path.getmtime(f)).strftime('%m-%d %H:%M'),m[:3])
+3b0d6a60 start 03:15 min 44 cmd 31 nocmd 13 calls 168 applies [('03:18:07', 1.4), ('03:24:08', 6.9)] {'localeq1h': 4.47, 'localeq5m': 4.47}
+fd75c98a start 04:22 min 54 cmd 42 nocmd 12 calls 150 applies [('04:23:58', 6.6), ('04:37:25', 12.3)] {'localeq1h': 3.97, 'localeq5m': 3.97}
+a7434904 start 17:46 min 77 cmd 66 nocmd 11 calls 138 applies [('17:51:43', 8.3), ('18:05:17', 16.8)] {'localeq1h': 1.46, 'localeq5m': 1.46, 'hosted1h': 2.59, 'hosted5m': 2.16}
+5887f9ab start 20:06 min 133 cmd 130 nocmd 2 calls 75 applies [('20:09:08', 25.4), ('20:36:55', 71.0)] {'hosted1h': 1.95, 'hosted5m': 1.66}
+5f81c28a start 23:09 min 65 cmd 61 nocmd 4 calls 62 applies [('23:13:27', 10.3), ('23:24:36', 14.1)] {'hosted1h': 1.96, 'hosted5m': 1.66}
+27964268 start 01:07 min 36 cmd 33 nocmd 3 calls 57 applies [('01:08:48', 3.7), ('01:13:16', 11.1)] {'hosted1h': 1.85, 'hosted5m': 1.58}
+7b562f0e start 02:30 min 55 cmd 38 nocmd 17 calls 54 applies [('02:48:19', 18.3)] {'hosted1h': 3.53, 'hosted5m': 2.87}
+81b2c807 start 03:25 min 43 cmd 22 nocmd 21 calls 70 applies [('03:27:06', 9.5)] {'localeq1h': 1.35, 'localeq5m': 1.35}
+6611cc51 start 04:10 min 44 cmd 21 nocmd 23 calls 90 applies [('04:12:31', 16.5)] {'localeq1h': 1.67, 'localeq5m': 1.67}
+{'min': 551.9, 'cmd': 445.4, 'calls': 864, 'n_apply': 15, 'localeq1h': 12.9, 'localeq5m': 12.9, 'hosted1h': 11.9, 'hosted5m': 9.9}
+surviving apply outputs 47
+600306195910/scratchpad/apply1.out 3564 12-23 03:36 ['rc=0']
+719944112419/scratchpad/apply.out 562 12-22 18:00 ['HARD HARD-LAYER-ADJUDICATION-MISSING .claude/skills/ai-dlc/extensions/steps-domain/carry-o', 'rc=3']
+719944112419/scratchpad/apply2.out 2883 12-22 18:22 ['rc=0']
+700815175038/scratchpad/ws-taught-apply.sh 2475 12-22 18:12 []
+508113234400/scratchpad/apply.txt 4224 12-22 23:38 ['rc=0']
+616561135104/scratchpad/apply.txt 3107 12-23 03:06 ['rc=0']
+890435025100/scratchpad/apply.txt 3274 12-22 21:47 ['rc=0']
+919403668621/scratchpad/apply.out 3791 12-23 04:29 ['rc=0']
+350380849128/scratchpad/apply.txt 1808 12-23 01:12 ['HARD HARD-LAYER-ADJUDICATION-MISSING .claude/skills/ai-dlc/extensions/checks/gate-validati', 'HARD HARD-LAYER-ADJUDICATION-MISSING .claude/skills/ai-dlc/extensions/checks/gate-validati', 'HARD HARD-LAYER-ADJUDICATION-MISSING .claude/skills/ai-dlc/extensions/checks/gate-validati']
+350380849128/scratchpad/apply2.txt 3985 12-23 01:24 ['rc=0']
+095055211725/scratchpad/rot.apply 716 12-22 22:12 []
+948836616067/scratchpad/b28.rotate.apply 181 12-23 06:20 []
+948836616067/scratchpad/b11.apply2.err 0 12-22 22:58 []
+948836616067/scratchpad/b18.rotate.apply 181 12-23 02:57 []
+948836616067/scratchpad/rot.apply 2049 12-22 16:52 []
+948836616067/scratchpad/b11.apply5.err 0 12-22 22:58 []
+948836616067/scratchpad/b6.rotate.apply 557 12-22 19:57 []
+948836616067/scratchpad/b23.apply1.err 51 12-23 04:46 []
+948836616067/scratchpad/b11.apply4.err 51 12-22 22:58 []
+948836616067/scratchpad/b23.rotate.apply 181 12-23 04:46 []
+948836616067/scratchpad/b24.rotate.apply 181 12-23 05:20 []
+948836616067/scratchpad/b13.apply1.err 0 12-22 23:47 []
+948836616067/scratchpad/b6.apply.err 87 12-22 19:57 []
+948836616067/scratchpad/b12.rotate.apply 712 12-22 23:10 []
+948836616067/scratchpad/b15.rotate.apply 684 12-23 00:56 []
+948836616067/scratchpad/b10.apply8.err 102 12-22 21:49 []
+948836616067/scratchpad/b14.rotate.apply 701 12-23 00:24 []
+948836616067/scratchpad/b13.rotate.apply 181 12-22 23:48 []
+948836616067/scratchpad/rot2.apply 523 12-22 18:05 []
+948836616067/scratchpad/b20.rotate.apply 746 12-23 04:09 []
+948836616067/scratchpad/b15.apply2.err 0 12-23 00:56 []
+948836616067/scratchpad/b27.rotate.apply 600 12-23 06:12 []
+948836616067/scratchpad/b11.rotate.apply 534 12-22 22:59 []
+948836616067/scratchpad/b16.rotate.apply 740 12-23 01:24 []
+948836616067/scratchpad/b10.apply4.err 51 12-22 21:49 []
+948836616067/scratchpad/b21.rotate.apply 746 12-23 04:12 []
+948836616067/scratchpad/b9.rotate.apply 597 12-22 20:59 []
+948836616067/scratchpad/b10.apply3.err 51 12-22 21:49 []
+948836616067/scratchpad/b10.apply2.err 51 12-22 21:49 []
+948836616067/scratchpad/b17.rotate.apply 181 12-23 02:32 []
+948836616067/scratchpad/b10.rotate.apply 563 12-22 21:50 []
+948836616067/scratchpad/b4.rotate.apply 1329 12-22 19:26 []
+948836616067/scratchpad/b12.apply4.err 51 12-22 23:09 []
+948836616067/scratchpad/b12.apply5.err 0 12-22 23:09 []
+948836616067/scratchpad/b12.apply2.err 0 12-22 23:09 []
+948836616067/scratchpad/b28.apply1.err 51 12-23 06:20 []
+489964602438/scratchpad/dp-apply-restamp-theirs.out 4086 12-23 06:17 []
+9c4d3966f files 26 s327-planning 0 ctl stamp 1 owed 0
+8e0d9440e files 112 s327-planning 0 ctl stamp 1 owed 4
+72f118fd3 files 101 s327-planning 0 ctl stamp 1 owed 1
+c43f70ebc files 144 s327-planning 0 ctl stamp 1 owed 0
+a2ea5855c files 55 s327-planning 0 ctl stamp 1 owed 0
+f8a4ae15b files 7 s327-planning 0 ctl stamp 1 owed 1
+59f7d313a files 10 s327-planning 0 ctl stamp 1 owed 0
+ec7dc138d files 5 s327-planning 0 ctl stamp 1 owed 0
+59be15db6 files 171 s327-planning 0 ctl stamp 1 owed 9
+7b64668ce files 71 s327-planning 0 ctl stamp 1 owed 0
+disc 12-13T13:39:29 Agent {"description": "Authoring chain brief-spec-prd", "subagent_type": "pm-escalated", "prompt": "Deliverable: _bmad-output/planning-artifacts/s327/architecture-impact.md\n\nYou are the sprint-327 authori
+disc result err None [{'type': 'text', 'text': "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including 

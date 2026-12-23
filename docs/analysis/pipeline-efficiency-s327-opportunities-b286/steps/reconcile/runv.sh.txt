@@ -1,0 +1,10 @@
+#!/bin/bash
+# runv.sh NAME PIN [SWITCH=V ...] : full chain (dump-patched extractor) into $R/NAME
+S=/private/tmp/claude-501/s/993211726063/scratchpad; R=$S/reconciler.K6ng6F
+B=$S/eff/docs/analysis/pipeline-efficiency-s317-s320/scripts; A=$S/eff/docs/analysis/pipeline-efficiency-s317-s318/scripts
+n=$1; pin=$2; shift 2
+mkdir "$R/$n" || exit 2
+export EXTRACT_WIN_END=$pin "$@" PYTHONDONTWRITEBYTECODE=1
+cd "$S/eff" || exit 2
+python3 -I -B "$R/extract_dump.py" "$R/$n" > "$R/$n.log" 2>&1 && python3 -I -B $A/spawns.py "$R/$n" >> "$R/$n.log" 2>&1 && python3 -I -B $A/analyze.py "$R/$n" >> "$R/$n.log" 2>&1 && python3 -I -B $B/roll.py "$R/$n" > "$R/$n/roll.txt" 2>>"$R/$n.log"
+echo "$n rc=$?"

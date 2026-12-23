@@ -1,0 +1,36 @@
+3b0d6a60 GAPS ['03:24:10-03:31:00 bgwait 6.8', '03:42:00-03:57:37 bgwait 15.6']
+  H [('03:15:27', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('03:37:12', 'This session is being continued from a previous conversation that ran out of context. The summary be'), ('03:41:54', 'merge is approved when ready')]
+fd75c98a GAPS ['04:23:59-04:30:33 bgwait 6.6', '04:37:28-04:49:45 bgwait 12.3', '04:57:58-05:12:31 bgwait 14.6']
+  H [('04:22:35', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>')]
+a7434904 GAPS ['17:52:26-17:59:13 operator 6.8', '18:09:42-18:13:19 operator 3.6', '18:13:46-18:20:21 bgwait 6.6', '18:30:56-19:02:28 bgwait 31.5']
+  H [('17:46:05', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('17:59:13', '<command-name>/reload-plugins</command-name>             <command-message>reload-plugins</command-me'), ('18:13:19', '<command-name>/model</command-name>             <command-message>model</command-message>            '), ('18:13:19', '<local-command-stdout>Set model to `Sonnet 5.6` and saved as your default for new sessions\x1b[2m\x1b[22m '), ('18:13:36', 'eta?'), ('18:30:51', 'merge is approved when ready'), ('19:58:04', 'This session is being continued from a previous conversation that ran out of context. The summary be')]
+5887f9ab GAPS ['20:09:09-20:34:29 bgwait 25.3', '20:36:56-21:09:32 operator 32.6', '21:09:35-21:34:13 operator 24.6', '21:34:49-21:47:57 bgwait 13.1', '21:51:09-22:15:10 operator 24.0', '22:15:19-22:18:32 bgwait 3.2']
+  H [('20:06:26', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('21:09:32', 'eta?'), ('21:34:13', 'eta?'), ('21:34:47', 'merge is approved when ready'), ('22:15:10', 'eta?')]
+5f81c28a GAPS ['23:13:29-23:23:47 bgwait 10.3', '23:24:37-23:38:42 bgwait 14.1', '23:45:35-23:53:06 operator 7.5', '23:53:10-00:14:35 operator 21.4', '00:26:20-00:31:30 bgwait 5.2', '00:31:57-00:37:51 operator 5.9']
+  H [('23:09:57', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('23:53:06', 'merge is approved when ready'), ('00:14:35', 'eta?'), ('00:18:36', 'should we take up the older extension follow-ups now'), ('00:19:18', "let's take the core rule"), ('00:37:51', 'do it')]
+27964268 GAPS ['01:08:54-01:12:27 bgwait 3.6', '01:13:18-01:24:24 bgwait 11.1', '01:26:42-01:36:43 operator 10.0', '01:36:44-01:42:18 bgwait 5.6']
+  H [('01:07:04', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('01:36:43', 'merge is approved when ready')]
+7b562f0e GAPS ['02:31:44-02:46:46 bgwait 15.0', '02:48:20-03:06:38 bgwait 18.3', '03:11:40-03:24:17 operator 12.6']
+  H [('02:30:20', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('03:24:17', 'merge it')]
+81b2c807 GAPS ['03:27:59-03:32:52 bgwait 4.9', '03:33:09-03:36:39 bgwait 3.5', '03:37:59-03:48:00 bgwait 10.0', '03:55:15-04:05:15 bgwait 10.0']
+  H [('03:25:51', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('04:07:33', 'merge it')]
+6611cc51 GAPS ['04:12:58-04:29:01 bgwait 16.1', '04:36:09-04:53:15 operator 17.1', '04:55:23-05:05:25 model 10.0', '05:07:14-05:43:11 operator 35.9']
+  H [('04:10:20', '<command-message>ai-dlc-update</command-message> <command-name>/ai-dlc-update</command-name>'), ('04:53:15', 'merge it'), ('05:05:36', 'should the derivation-unassessable row be filed as an upstream push candidate?'), ('05:43:11', 'yes, file it')]
+3b0d6a60 12-13T03:15:27 12-13T03:59:12 merge 12-13T03:59:12 span 44 tomerge 44 {'model': 13.0, 'tool': 1.8, 'bgwait': 25.1, 'operator': 3.8} calls 177 sp 1 0.4 0.27 {'general-purpose': 1} {'qwen38flash-m5max': 443}
+     {'pull resolve': 1, 'err_or_denied': 14, 'pull gate': 1, 'pull apply': 2, 'pull finish': 1, 'push-drain': 1, 'pull cut-from': 1, 'pull deliver': 1, 'prmerge': 1}
+fd75c98a 12-13T04:22:35 12-13T05:16:46 merge 12-13T05:16:46 span 54 tomerge 54 {'model': 13.5, 'tool': 4.9, 'bgwait': 35.8} calls 153 sp 0 0 0 {} {'qwen38flash-m5max': 352}
+     {'pull resolve': 1, 'pull gate': 1, 'pull apply': 2, 'readopt': 3, 'err_or_denied': 1, 'pull merge': 1, 'push-drain': 1, 'pull finish': 1, 'decisions_write': 1, 'pull record': 2, 'pull deliver': 2, 'prmerge': 1}
+a7434904 12-22T17:46:05 12-22T19:03:29 merge 12-22T19:03:29 span 77 tomerge 77 {'model': 16.7, 'tool': 6.6, 'operator': 11.1, 'bgwait': 43.0} calls 140 sp 0 0 0 {} {'deepseek41': 177, 'claude-sonnet-5-6': 110}
+     {'pull resolve': 2, 'pull gate': 1, 'err_or_denied': 2, 'pull apply': 8, 'decisions_write': 2, 'pull finish': 1, 'push-drain': 2, 'pull cut-from': 1, 'pull deliver': 1, 'prmerge': 1}
+5887f9ab 12-22T20:06:26 12-22T22:19:17 merge 12-22T22:19:17 span 133 tomerge 133 {'model': 3.9, 'tool': 3.2, 'bgwait': 44.1, 'operator': 81.7} calls 77 sp 0 0 0 {} {'claude-sonnet-5-6': 147}
+     {'err_or_denied': 2, 'pull resolve': 1, 'pull gate': 1, 'pull apply': 2, 'decisions_write': 1, 'pull finish': 1, 'push-drain': 1, 'pull deliver': 1, 'gitpush': 1, 'prmerge': 1}
+5f81c28a 12-22T23:09:57 12-23T00:40:58 merge 12-23T00:40:58 span 91 tomerge 91 {'model': 8.7, 'tool': 13.0, 'bgwait': 33.1, 'operator': 36.2} calls 104 sp 0 0 0 {} {'claude-sonnet-5-6': 223}
+     {'err_or_denied': 2, 'pull resolve': 1, 'pull gate': 1, 'pull apply': 2, 'pull finish': 1, 'decisions_write': 2, 'push-drain': 1, 'pull pr-body': 1, 'pull deliver': 2, 'prmerge': 3, 'gitcommit': 2, 'gitpush': 4, 'prcreate': 2}
+27964268 12-23T01:07:04 12-23T01:43:05 merge 12-23T01:43:05 span 36 tomerge 36 {'model': 3.7, 'tool': 0.8, 'bgwait': 21.5, 'operator': 10.0} calls 59 sp 0 0 0 {} {'claude-sonnet-5-6': 117}
+     {'pull resolve': 1, 'pull gate': 1, 'pull apply': 2, 'decisions_write': 2, 'push-drain': 1, 'pull finish': 1, 'pull deliver': 1, 'prmerge': 1}
+7b562f0e 12-23T02:30:20 12-23T03:25:04 merge 12-23T03:25:04 span 55 tomerge 55 {'model': 4.4, 'tool': 2.9, 'bgwait': 34.8, 'operator': 12.6} calls 54 sp 0 0 0 {} {'claude-opus-5-6': 103}
+     {'pull resolve': 2, 'pull gate': 1, 'self-update-push': 2, 'err_or_denied': 3, 'gitcommit': 1, 'pull cut-from': 1, 'prcreate': 1, 'prmerge': 2, 'pull apply': 1, 'pull finish': 2, 'decisions_write': 1, 'push-drain': 1, 'pull deliver': 1}
+81b2c807 12-23T03:25:51 12-23T04:09:21 merge 12-23T04:09:21 span 44 tomerge 44 {'model': 8.1, 'tool': 3.3, 'bgwait': 30.1, 'operator': 2.1} calls 76 sp 0 0 0 {} {'deepseek41': 157}
+     {'pull resolve': 1, 'pull gate': 1, 'err_or_denied': 2, 'pull apply': 1, 'pull finish': 2, 'push-drain': 1, 'pull deliver': 1, 'prmerge': 1}
+6611cc51 12-23T04:10:20 12-23T05:47:57 merge 12-23T05:47:57 span 98 tomerge 98 {'model': 23.3, 'tool': 3.6, 'bgwait': 17.5, 'operator': 53.2} calls 159 sp 0 0 0 {} {'deepseek41': 383}
+     {'pull resolve': 2, 'pull gate': 1, 'err_or_denied': 5, 'pull apply': 1, 'pull finish': 1, 'decisions_write': 2, 'push-drain': 1, 'pull deliver': 1, 'prmerge': 2, 'gitcommit': 2, 'gitpush': 2, 'prcreate': 1}
