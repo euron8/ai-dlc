@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1372.0] - 2026-12-23
+
+### Fixed
+
+- A fenced `derived` command that quotes an XML or HTML tag, such as `grep -c '<a' file`, is now checked instead of refused. `validate-artifact-derivations.sh` refused any command holding `<`, `>`, `;` or `&`, even inside quotes, where bash reads them as plain text. It now refuses those four only where bash would act on them. A command that redirects or chains is refused with the same message as before. Reported as `PC-S327-VALIDATOR-QUOTE-BLIND-METACHAR-BAN-REFUSES-QUOTED-XML-EREGEX`.
+- `sed` scripts joined with a quoted `;`, such as `sed -n '1p;2p' file`, are accepted for the same reason. A script whose later part writes a file, such as `p;w out`, is still refused.
+- `$(`, `${` and `||` are still refused wherever they stand, inside quotes too.
+
+### Security
+
+- An `awk` command that holds a `>` anywhere is refused, because `print "x" > "file"` inside a quoted program writes that file. The old refusal of every `>` was the only thing that stopped it. This also refuses an `awk` program that only compares, such as `$1 > 2`, as before.
+- A command with a backslash at the end of a line is refused. The checker reads one line at a time and bash joins the two, so text after a `#` on the second line ran without being checked. With a `|` there, earlier versions accepted the command and ran it; with `;` or `>` they refused it. A `derived` fence holds one-line commands, so only the script's `--run-cmd` option could be given one.
+
 ## [0.1371.0] - 2026-12-23
 
 ### This repo only: the tests for a failed read in the update scripts load those scripts instead of starting them (BL-878)

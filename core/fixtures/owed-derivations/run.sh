@@ -868,7 +868,7 @@ C12D='find .claude/skills/ai-dlc -name a.md'
 C12E='git ls-files .claude/skills/ai-dlc/steps'
 C12N1='ls server/'
 C12N2='grep -rc qqalpha web/src'
-# CH1/CH1n/CH2: CHAINS the substring ban refuses, so each FAILs ALLOWLIST. The validator's --explain-cmd
+# CH1/CH1n/CH2: CHAINS the validator's allowlist refuses, so each FAILs ALLOWLIST. The validator's --explain-cmd
 # prints the ARGV/WORD lines of every safe segment (the `echo "exit:$?"` segment expands `$?` and prints
 # none). CH1 a core operand before `;`, CH1n its consumer twin, CH2 a core operand in the SECOND `&&` segment.
 C13A='grep -n x .claude/skills/ai-dlc/steps/retro.md; echo "exit:$?"'
