@@ -783,6 +783,8 @@ w yield-other-charged "$(srvc yield-other)" "1" \
 #   pb-skillupd    Skill(ai-dlc-update)                                                   0
 #   pb-updater     typed /ai-dlc-update, then the control's Edit                          0
 #   pb-recency     typed /ai-dlc-update, then typed /ai-dlc, then the control's Edit      1
+#   pb-blob        pb-recency plus an `api-request-blob` line holding the /ai-dlc-update
+#                  marker, before the operator message                                   1
 #   pb-wait        Check C: 4 wait beats, a snapshot Edit, 3 beats (the Edit no reset)   1
 echo
 echo "  -- pause-legal calls (BL-783) --"
@@ -790,6 +792,7 @@ PB="$AWORK/pb"; mkdir -p "$PB"
 pb_op='{"type":"user","timestamp":"2026-07-04T10:00:00Z","message":{"role":"user","content":"hold on, change the plan please"}}'
 pb_ai='{"type":"user","timestamp":"2026-07-04T09:00:00Z","message":{"role":"user","content":"<command-message>ai-dlc</command-message>\n<command-name>/ai-dlc</command-name>"}}'
 pb_up='{"type":"user","timestamp":"2026-07-04T09:30:00Z","message":{"role":"user","content":"<command-message>ai-dlc-update</command-message>\n<command-name>/ai-dlc-update</command-name>"}}'
+pb_blob='{"type":"api-request-blob","hash":"h","sessionId":"s","message":{"role":"user","content":"<command-message>ai-dlc-update</command-message>\n<command-name>/ai-dlc-update</command-name>"}}'
 pb_edit() { printf '{"type":"assistant","timestamp":"2026-07-04T10:00:05Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/Users/x/proj/_bmad-output/%s","old_string":"a","new_string":"b"}}]}}' "$1"; }
 pb_skill='{"type":"assistant","timestamp":"2026-07-04T10:00:05Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"ai-dlc-update","args":"abc apply"}}]}}'
 pb_seed() { local n="$1"; shift; printf '%s\n' "$@" > "$PB/$n.jsonl"; }
@@ -800,17 +803,18 @@ pb_seed control    "$pb_ai" "$pb_op" "$(pb_edit implementation-artifacts/x.md)"
 pb_seed skillupd   "$pb_ai" "$pb_op" "$pb_skill"
 pb_seed updater    "$pb_up" "$pb_op" "$(pb_edit implementation-artifacts/x.md)"
 pb_seed recency    "$pb_up" "$pb_ai" "$pb_op" "$(pb_edit implementation-artifacts/x.md)"
+pb_seed blob       "$pb_up" "$pb_ai" "$pb_blob" "$pb_op" "$(pb_edit implementation-artifacts/x.md)"
 # Check C shares the narrowed path test: 4 wait beats, a snapshot Edit, 3 more beats, no operator
 # message. The Edit is pause-legal, so it no longer resets the run, and 7 beats pass the 6 ceiling.
 # Under PB1 and PB2 the Edit is advancing again, resets the run, and the cell reads 0.
 pb_beat() { printf '{"type":"assistant","timestamp":"2026-07-04T10:0%s:00Z","message":{"content":[{"type":"tool_use","id":"w%s","name":"Bash","input":{"command":"sleep 30; [ -f _bmad-output/x.md ] && echo ok"}}]}}' "$1" "$1"; }
 pb_seed wait "$pb_ai" "$(pb_beat 1)" "$(pb_beat 2)" "$(pb_beat 3)" "$(pb_beat 4)" "$(pb_edit pipeline-snapshot.md)" "$(pb_beat 5)" "$(pb_beat 6)" "$(pb_beat 7)"
-PB_CELLS="snapshot resolution archive control skillupd updater recency wait"
-# One string per program: the eight counts in PB_CELLS order, EMPTY for a copy that emitted nothing.
+PB_CELLS="snapshot resolution archive control skillupd updater recency blob wait"
+# One string per program: the nine counts in PB_CELLS order, EMPTY for a copy that emitted nothing.
 pbv() { local o="" c n; for c in $PB_CELLS; do n="$(acount "$PB/$c.jsonl")"; o="$o${n:-E}"; done; printf '%s' "$o"; }
-PB_WANT=00110011
+PB_WANT=001100111
 w pb-shipped "$(pbv)" "$PB_WANT" \
-  "snapshot 0, nested resolution 0, archive 1, control 1, Skill(ai-dlc-update) 0, updater Edit 0, recency 1, Check C wait run across a snapshot Edit 1"
+  "snapshot 0, nested resolution 0, archive 1, control 1, Skill(ai-dlc-update) 0, updater Edit 0, recency 1, an updater marker in a request blob 1, Check C wait run across a snapshot Edit 1"
 # ===========================================================================
 # A LEAD'S Explore DISPATCH WHILE PAUSED IS NOT A STEAMROLL (BL-784). acknowledge.sh allows a lead
 # Agent/Task call whose subagent_type is exactly "Explore", that carries no `name` and no

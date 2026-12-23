@@ -80,7 +80,7 @@ run_on() {
   LAST_OUT="$(inproc_run "$VALIDATOR" vsc_main --root "$1" "${@:2}" 2>&1)"
   RC="$?"
 }
-field() { printf '%s\n' "$LAST_OUT" | sed -n "s/^$1 *: *\([^ ]*\).*/\1/p" | head -1; }
+field() { printf '%s\n' "$LAST_OUT" | LC_ALL=C sed -n "s/^$1 *: *\([^ ]*\).*/\1/p" | head -1; }
 
 # Drop the last N of the 60 seeded OI lines out of the snapshot.
 #
@@ -356,6 +356,141 @@ if [ "$RC" = 1 ] && grep -qF ': 63 in the candidate, 0 in the working copy (floo
   ok "--candidate: a write that keeps no line of the base is refused, not reported as an empty corpus"
 else
   bad "--candidate: total destruction should exit 1 with 63 destroyed (rc=$RC): $LAST_OUT"
+fi
+
+# 18b. The first sort of a run failing, and comm failing, in both modes: exit 2, never a pass over a short list.
+mkdir -p "$WORK/nosort" "$WORK/nocomm"
+printf '#!/usr/bin/env bash\ncat > /dev/null; exit 2\n' > "$WORK/nosort/sort"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$WORK/nocomm/comm"
+chmod +x "$WORK/nosort/sort" "$WORK/nocomm/comm"
+unjudged() { # <stub dir> <case> <error text> [<validator args>...]
+  PATH="$WORK/$1:$PATH" run_on "$WORK/case-$2" "${@:4}"
+  if [ "$RC" = 2 ] && grep -qF "ERROR: $3, so nothing was judged." <<<"$LAST_OUT"; then ok "$1, $2 case: exit 2 ($3)"
+  else bad "$1, $2 case: expected exit 2 and '$3' (rc=$RC): $LAST_OUT"; fi
+}
+unjudged nosort deleted "the removed lines could not be read"
+unjudged nocomm deleted "two line lists could not be compared (comm exit 2)"
+unjudged nosort cand "the lines of the base snapshot could not be read" --candidate "$WORK/cand.md" --floor 20
+unjudged nocomm cand "two line lists could not be compared (comm exit 2)" --candidate "$WORK/cand.md" --floor 20
+
+# --- Locale arms: a line survives only byte for byte, whatever the caller's locale collates as equal ---------
+# Each world is 50 record lines per form; a form is the bytes, as printf octal escapes, that set its lines apart.
+# REC, set as a prefix on lworld, replaces the lines' opening `- `; BASE_TAIL is added to the base snapshot only.
+LOCS="$(locale -a 2>/dev/null)" || LOCS=""
+need_loc() { # <locale> <arms it costs> -> LOC, spelled as this box lists it; status 1 when it is absent
+  LOC="$(awk -v w="$1" 'function n(s) { s = tolower(s); gsub(/-/, "", s); return s } n($0) == n(w) { print; exit }' <<<"$LOCS")"
+  [ -z "$LOC" ] || return 0
+  echo "SKIP: locale $1 is not installed, so these are not checked: $2"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
+  return 1
+}
+lines_of() { # <file> <form>... appends 50 record lines per form and checks the file holds exactly those
+  local f="$1" form i n; shift
+  for form in "$@"; do
+    i=1; while [ "$i" -le 50 ]; do printf -- "${REC:-- }record %02d $form disposition closed\n" "$i"; i=$((i+1)); done
+  done >> "$f"
+  n="$(LC_ALL=C grep -c 'record [0-9][0-9] ' "$f")" || n=0
+  [ "$n" -eq $(( 50 * $# )) ] || { echo "FIXTURE BROKEN: $f holds $n record lines, not $(( 50 * $# ))" >&2; exit 2; }
+}
+lworld() { # <name> <base forms> <working-copy forms> <history forms> [<candidate forms>]; the base sha goes to case-<name>.base
+  local w; w="$(case_dir "$1")" || { echo "FIXTURE BROKEN: cannot copy world $1" >&2; exit 2; }
+  lines_of "$w/$SNAP_REL" $2; printf "${BASE_TAIL:-}" >> "$w/$SNAP_REL"
+  git -C "$w" add -A && git -C "$w" commit --quiet -m "records" && git -C "$w" rev-parse HEAD > "$w.base" \
+    || { echo "FIXTURE BROKEN: commit in world $1" >&2; exit 2; }
+  cp "$PROJ/$SNAP_REL" "$w/$SNAP_REL"; lines_of "$w/$SNAP_REL" $3
+  lines_of "$w/_bmad-output/pipeline-snapshot-history.md" $4
+  [ $# -lt 5 ] || { cp "$PROJ/$SNAP_REL" "$w.cand"; lines_of "$w.cand" $5; }
+}
+# larm <world> <locale> <want> <label>. <want> is "<rc>: <removed> <destroyed>", or for a world with a candidate
+# "<rc>: <missing> <removed by this write> <destroyed in the candidate> <in the working copy>".
+larm() {
+  local w="$WORK/case-$1" got
+  if [ -f "$w.cand" ]; then LC_ALL="$2" run_on "$w" --base "$(cat "$w.base")" --candidate "$w.cand"
+  else LC_ALL="$2" run_on "$w" --base "$(cat "$w.base")"; fi
+  got="$RC:$(printf '%s\n' "$LAST_OUT" | LC_ALL=C sed -n \
+    -e 's/^lines_removed *: \([0-9]*\)  (substantive.*/ \1/p' -e 's/^lines_destroyed *: \([0-9]*\)  (present.*/ \1/p' \
+    -e 's/^candidate *: \([0-9]*\) line(s) of the base missing from it, \([0-9]*\) of them.*/ \1 \2/p' \
+    -e 's/^lines_destroyed *: \([0-9]*\) in the candidate, \([0-9]*\) in the working copy (floor 40)$/ \1 \2/p' | tr -d '\n')"
+  if [ "$got" = "$3" ]; then ok "$1 under $2: $4 ($got)"
+  else bad "$1 under $2: $4 -- expected '$3', got '$got': $LAST_OUT"; fi
+}
+whole12() { # <world>, right after its larm: the message names 12 destroyed Shift-JIS lines, none cut short
+  local n; n="$(LC_ALL=C grep -c "$(printf "^        - record [0-9][0-9] $SJ_A disposition closed\$")" <<<"$LAST_OUT")" || n=0
+  if [ "$n" = 12 ]; then ok "$1 under $LOC: the message names 12 destroyed lines whole"
+  else bad "$1 under $LOC: the message names $n whole lines, not 12: $LAST_OUT"; fi
+}
+tie_note() { # <form> <form> -> says so when the locale LOC does not collate the two as one line
+  [ "$(printf "record $1\nrecord $2\n" | LC_ALL="$LOC" sort -u | wc -l | tr -d ' ')" = 1 ] || printf '; this pair does not tie here'
+}
+EMO_A='\360\237\230\200'; EMO_B='\360\237\230\201'
+SJ_A='\201\273'; SJ_B='\204\102'; GBK_A='\376\117'; GBK_B='\250\222'
+EUC_A='\306\374\313\334'; SJ_TEXT='\223\372\226\173'; U8_TEXT='caf\303\251-\342\206\222'
+
+# 19. Fifty lines changed by one character, the old form nowhere else.
+lworld changed-utf8 "$EMO_A" "$EMO_B" ""
+lworld changed-sjis "$SJ_A" "$SJ_B" ""
+larm changed-utf8 C "1: 50 50" "changed lines count as destroyed"
+# 20. Fifty lines moved to the history file unchanged.
+lworld moved-utf8 "$U8_TEXT" "" "$U8_TEXT"
+lworld moved-euc "$EUC_A" "" "$EUC_A"
+lworld moved-sjis "$SJ_TEXT" "" "$SJ_TEXT"
+for _w in moved-utf8 moved-euc moved-sjis; do larm "$_w" C "0: 50 0" "moved lines are conserved"; done
+# 20b. Fifty lines deleted where git's default diff output would not show them as removed text.
+REC='-- ' lworld dashes x "" ""
+larm dashes C "1: 50 50" "deleted lines that open with -- count as destroyed"
+BASE_TAIL='a\000b\n' lworld nul x "" ""
+printf '[color]\n\tui = always\n[diff "fx"]\n\tcommand = true\n\ttextconv = true\n' >> "$WORK/case-nul/.git/config"
+mkdir -p "$WORK/case-nul/.git/info"; echo '*.md diff=fx' > "$WORK/case-nul/.git/info/attributes"
+larm nul C "1: 50 50" "a NUL byte, forced colour and a diff driver do not hide deleted lines"
+if need_loc ja_JP.SJIS "changed-sjis and moved-sjis under it"; then
+  larm changed-sjis "$LOC" "1: 50 50" "changed lines count as destroyed$(tie_note "$SJ_A" "$SJ_B")"
+  larm moved-sjis "$LOC" "0: 50 0" "moved lines are conserved"
+fi
+if need_loc zh_CN.GBK "changed-gbk"; then
+  lworld changed-gbk "$GBK_A" "$GBK_B" ""
+  larm changed-gbk "$LOC" "1: 50 50" "changed lines count as destroyed$(tie_note "$GBK_A" "$GBK_B")"
+fi
+if need_loc ja_JP.eucJP "moved-euc under it"; then
+  larm moved-euc "$LOC" "0: 50 0" "moved lines are conserved"
+fi
+if need_loc en_US.UTF-8 "changed-utf8 and moved-utf8 under it, the two-form worlds, --candidate on changed lines, and bytes the locale cannot read"; then
+  _tie="$(tie_note "$EMO_A" "$EMO_B")"
+  larm changed-utf8 "$LOC" "1: 50 50" "changed lines count as destroyed$_tie"
+  larm moved-utf8 "$LOC" "0: 50 0" "moved lines are conserved"
+  # 21. The same change judged before the write.
+  lworld cand-changed "$EMO_A" "$EMO_A" "" "$EMO_B"
+  larm cand-changed "$LOC" "1: 50 50 50 0" "--candidate: changed lines count as destroyed$_tie"
+  # 22. The base holds BOTH forms, so each comparison meets two lines the locale may call one.
+  lworld both-moved "$EMO_A $EMO_B" "" "$EMO_A $EMO_B"
+  larm both-moved "$LOC" "0: 100 0" "both forms moved are conserved$_tie"
+  lworld one-moved "$EMO_A $EMO_B" "" "$EMO_B"
+  larm one-moved "$LOC" "1: 100 50" "only the form that moved is conserved$_tie"
+  if LC_ALL=C grep -qF "$(printf "$EMO_A")" <<<"$LAST_OUT" && ! LC_ALL=C grep -qF "$(printf "$EMO_B")" <<<"$LAST_OUT"; then
+    ok "one-moved under $LOC: the lines named are the form that did not move"
+  else bad "one-moved under $LOC: the lines named are not the 50 that were destroyed: $LAST_OUT"; fi
+  lworld cand-swap "$EMO_A $EMO_B" "$EMO_A" "" "$EMO_B"
+  larm cand-swap "$LOC" "1: 50 50 50 0" "--candidate: a write that swaps one form for the other destroys the first$_tie"
+  lworld cand-both-moved "$EMO_A $EMO_B" "$EMO_A $EMO_B" "$EMO_A $EMO_B" ""
+  larm cand-both-moved "$LOC" "0: 100 100 0 0" "--candidate: both forms moved are conserved$_tie"
+  lworld cand-red "$EMO_A $EMO_B" "$EMO_B" "$EMO_B" ""
+  larm cand-red "$LOC" "0: 100 50 50 50" "--candidate: a form already destroyed is not charged to a write that conserves the other$_tie"
+  # 23. Bytes the locale cannot read: in the snapshot's own lines, then in an unrelated tracked file read before the
+  # history file.
+  larm changed-sjis "$LOC" "1: 50 50" "Shift-JIS lines are read in a UTF-8 locale"
+  whole12 changed-sjis
+  REC='\377 ' lworld first-byte x "" ""
+  larm first-byte "$LOC" "1: 50 50" "deleted lines whose first byte the locale cannot read count as destroyed"
+  lworld cand-sjis "$SJ_A" "$SJ_A" "" "$SJ_B"
+  larm cand-sjis "$LOC" "1: 50 50 50 0" "--candidate: Shift-JIS lines are read in a UTF-8 locale"
+  whole12 cand-sjis
+  w="$WORK/case-cand-both-moved"; printf 'one stray byte \377 here\n' > "$w/_bmad-output/a.md"
+  git -C "$w" add -A && [ "$(git -C "$w" ls-files -- '*.md' | sed -n 1p)" = _bmad-output/a.md ] \
+    || { echo "FIXTURE BROKEN: a.md is not first in the tracked markdown listing" >&2; exit 2; }
+  larm cand-both-moved "$LOC" "0: 100 100 0 0" "--candidate: a stray byte in a.md does not hide the history file"
+  w="$WORK/case-moved-utf8"; printf 'one stray byte \377 here\n' > "$w/_bmad-output/a.md"
+  git -C "$w" add -A && [ "$(git -C "$w" ls-files -- '*.md' | sed -n 1p)" = _bmad-output/a.md ] \
+    || { echo "FIXTURE BROKEN: a.md is not first in the tracked markdown listing" >&2; exit 2; }
+  larm moved-utf8 "$LOC" "0: 50 0" "a stray byte in a.md does not hide the history file"
 fi
 
 # --- The cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome --

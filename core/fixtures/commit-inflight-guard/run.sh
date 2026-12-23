@@ -22,7 +22,8 @@
 #       caller is that dispatch -> pass; the deny prescribes the --row-add row that clears
 #       it, and that row applied -> pass; a name-only in-flight row and its dispatch -> one teammate, --row-replace;
 #       a name two rows share -> not joined, and the text says so
-#   U   an /ai-dlc-update session (I126 marker) -> pass; an /ai-dlc session -> deny
+#   U   an /ai-dlc-update session (I126 marker) -> pass; an /ai-dlc session -> deny; an `api-request-blob` line
+#       carrying an older marker decides neither way
 #   S   a non-commit payload and a commit with nothing live write no stdout and 0 stderr bytes, in process and as a
 #       started program (the cli-pass cell)
 #   J   jq absent: an in-flight row -> deny (fail closed); the row delivered -> pass
@@ -212,6 +213,14 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id"
 call "git commit -m x" "" "$UT"; is DENY "U1 an /ai-dlc session (last skill ai-dlc) is denied"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_S2","name":"Skill","input":{"skill":"ai-dlc-update"}}]}}' >> "$UT"
 call "git commit -m x" "" "$UT"; is PASS "U2 an /ai-dlc-update session (last skill ai-dlc-update) passes"
+# An `api-request-blob` line copies earlier messages, so its marker is not an invocation. U3 also holds the order
+# /ai-dlc-update then /ai-dlc; U4 holds that a real marker after a blob still decides.
+u_real() { printf '{"type":"user","message":{"role":"user","content":"<command-message>%s</command-message>\\n<command-name>/%s</command-name>"}}\n' "$1" "$1"; }
+u_blob() { printf '{"type":"api-request-blob","hash":"h","sessionId":"s","message":{"role":"user","content":"<command-message>%s</command-message>\\n<command-name>/%s</command-name>"}}\n' "$1" "$1"; }
+{ u_real ai-dlc-update; u_real ai-dlc; u_blob ai-dlc-update; } > "$UT"
+call "git commit -m x" "" "$UT"; is DENY "U3 /ai-dlc-update, then /ai-dlc, then a request blob holding the /ai-dlc-update marker is denied"
+{ u_real ai-dlc; u_blob ai-dlc; u_real ai-dlc-update; } > "$UT"
+call "git commit -m x" "" "$UT"; is PASS "U4 /ai-dlc, then a request blob holding the /ai-dlc marker, then /ai-dlc-update passes"
 
 # --- J: jq absent fails closed -----------------------------------------------------------------------------------
 NJ="$WORK/nojq"; mkdir -p "$NJ" || exit 2

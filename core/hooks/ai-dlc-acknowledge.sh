@@ -163,10 +163,12 @@ UPDATER_SESSION=0
 # hook is installed, told to read a router they have no reason to read.
 AIDLC_SESSION=0
 if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
-  # STILL ONE SCAN, now over FOUR forms. The question is "whichever skill was
-  # invoked LAST", so the last line matching ANY marker is the whole answer --
-  # separate greps each read the file to EOF (all take `tail -1`) to reconstruct
-  # by line number what a single alternation reads once and answers directly.
+  # ONE PASS OVER THE FILE, FOUR FORMS. The first grep drops `api-request-blob` lines: the
+  # harness writes them as copies of EARLIER messages, so a marker in one is not a new
+  # invocation. The second prints every marker left, one per line, in file order. The
+  # question is "whichever skill was invoked LAST", and every `case` pattern below is
+  # `*<suffix>`, so the last marker in the value decides. `-a` on both: without it a NUL
+  # byte in the transcript makes grep treat the file as binary and hide a real marker.
   #
   # The closing tag is part of both command-name patterns and the closing QUOTE
   # is part of both tool_use patterns, so `/ai-dlc` cannot match an
@@ -205,7 +207,7 @@ if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
   # on a teammate's call (Check 2z) -- 0 of 225 marker-carrying reference-consumer transcripts
   # change class. The only 2 that do are both `subagents/` files, which this hook never reads.
   # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
-  LAST_SKILL=$(grep -oE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"' "$TRANSCRIPT" 2>/dev/null | tail -1)
+  LAST_SKILL=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -aoE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"')
   case "$LAST_SKILL" in
     *'/ai-dlc-update</command-name>') UPDATER_SESSION=1 ;;
     *'"skill":"ai-dlc-update"')       UPDATER_SESSION=1 ;;
@@ -259,8 +261,8 @@ esac
 # on the Read tool's `file_path` and not on the string.
 # NO `UPDATER_SESSION` CONJUNCT HERE, AND ITS ABSENCE IS DELIBERATE. It looks like it belongs
 # and it decided nothing on any reachable input: both flags are set from ONE first-match-wins
-# `case` over a single `LAST_SKILL` value whose `/ai-dlc` and `/ai-dlc-update` patterns are
-# mutually exclusive, so `AIDLC_SESSION=1` already implies the session is not the updater. The
+# `case` over a single `LAST_SKILL` value, decided by its last marker, whose `/ai-dlc` and
+# `/ai-dlc-update` patterns are mutually exclusive, so `AIDLC_SESSION=1` already implies the session is not the updater. The
 # payload arm is the only site that can set them independently, and `.tool_input.skill` is
 # populated only on a `Skill` call, which this surface never sees. Measured: removing the
 # conjunct moved no cell of the battery's probe table (seven cells when measured), against the control that removing the

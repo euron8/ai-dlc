@@ -4,4 +4,4 @@
 3 core/hooks/ai-dlc-commit-inflight-guard.sh
 0 core/hooks/ai-dlc-handoff-pending.sh
 0 core/hooks/ai-dlc-advisor-gate.sh
-48 inproc:core/hooks/ai-dlc-commit-inflight-guard.sh
+50 inproc:core/hooks/ai-dlc-commit-inflight-guard.sh

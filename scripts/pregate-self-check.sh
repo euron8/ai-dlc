@@ -2,7 +2,7 @@
 # pregate-self-check.sh -- a builder's own diff, checked in seconds, before a push asks for a gate slot.
 #
 # WHAT. The pre-push hook finds some classes of red only after the fixture pool; this runs those checks before a push
-# asks for a slot. Of the hook's steps above the fixture suite it runs three, and only when the diff can move them
+# asks for a slot. Of the hook's steps above the fixture suite it runs four, and only when the diff can move them
 # (section v); the push's own prefix is the one run of the others. Sections, in order:
 #
 #   h. the hook a push runs equals this tree's hook (HOOK-RESOLVE, below): a refusal (exit 2) otherwise.
@@ -11,14 +11,17 @@
 #      -- the diff the fixture builds, with <base> in place of its PIN. The grammar and its seeded
 #      probe (procsub-spell-probe.diff beside it) are SINGLE-SOURCED: the fixture reads the same two
 #      files, and neither reader restates them.
-#   v. the hook's fixture hygiene step and its two backlog receipts steps, each when the diff touches a path that can
-#      move it (v_fires), run with the command text read out of the tree's hook. LIMITS, each of which leaves a red for
+#   v. the hook's fixture hygiene step, its in-process cells step and its two backlog receipts steps, each when the diff
+#      touches a path that can move it (v_fires), run with the command text read out of the tree's hook. LIMITS, each of which leaves a red for
 #      the push to find: a changed tracked file outside the trigger lists that a ledger line cites, a receipt reads, or a
-#      fixture receipt is run from; origin/main moving after this run, since the receipts arms compare with it; and the
+#      fixture receipt is run from; origin/main moving after this run, since the receipts arms, the P2 ratchet and
+#      the allowlist arm M4 compare with it; a diff that adds or removes a file which an invocations.decl `<c>+<k>x<glob>`
+#      row counts, which does not fire the in-process step (no such row exists today); and the
 #      --archive form on an unstamped tip, which does not read the owner's own entries: they are still in docs/backlog.md.
 #      On such a tip neither form judges an efficiency close (E1, E2): the live form reads only `**LANDED (v<digit>`.
 #      On a stacked <base>, receipts arm R11 also accepts a `verified <sha>` naming an unlanded commit of the predecessor,
-#      an ancestor in the clone; the squash leaves it off main, so the push refuses it.
+#      an ancestor in the clone; the squash leaves it off main, so the push refuses it. There, too, a red that belongs to the
+#      predecessor is not reported here: every step of the section compares with the predecessor's tree.
 #   d. core/scripts/hermetic-run.sh validator-fork-budget, invocation counter armed -- the fork-budget fixture
 #      itself, the most frequent catcher in the failure captures, with its invocations.decl rows judged (J3) as
 #      the gate judges them; named `d:fork-budget`. On a clean tree it runs through scripts/seed-verdict-store.sh,
@@ -391,21 +394,26 @@ E_MB="$(git merge-base HEAD "$BASE" 2>/dev/null)" \
   || { printf 'pregate-self-check: no merge-base between HEAD and %s, so the diff sections v, e and f read is unknown\n' "$BASE" >&2; exit 2; }
 
 # --- (v) the pre-suite validators this diff can move (BL-1268 item 17) -------------------------------------
-# Three of the hook's own steps, each run only when a path of the diff from the merge-base to the work tree fires it:
+# Four of the hook's own steps, each run only when a path of the diff from the merge-base to the work tree fires it:
 #   hygiene    scripts/validate-fixture-hygiene.sh                 finding v:fixture-hygiene
+#   inprocess  scripts/validate-fixture-inprocess.sh               finding v:fixture-inprocess
 #   receipts   scripts/validate-backlog-receipts.sh, the live form  finding v:backlog-receipts
 #   archive    the same script, the --archive form                  finding v:backlog-archive
 # THE COMMAND IS THE HOOK'S. Each `step "` statement is read out of $ROOT/.githooks/pre-push and evaluated as the hook
-# evaluates it, in the caller's locale; no flag is restated here. The hook must hold exactly one hygiene statement and
-# two receipts statements, one of them --archive, none holding `$` or a backtick. That count, the allowlist names and
-# the matcher's self-probe are read on every run, triggered or not; anything else is a refusal (exit 2).
+# evaluates it, in the caller's locale; no flag is restated here. The hook must hold exactly one hygiene statement,
+# one in-process statement and two receipts statements, one of them --archive, none holding `$` or a backtick. That count,
+# the allowlist names, the declared subjects and the self-probes are read on every run, triggered or not; anything else is a refusal (exit 2).
 # THE TRIGGERS are v_fires, one path at a time. The hygiene allowlists are read from the validator's `*_ALLOW_REL=` lines.
 # core/fixtures/<f>/.dist-only fires hygiene: its arm H15 reads the marker to decide whether each fixture ships.
-# A STACKED BASE: the receipts forms compare with origin/main whatever <base> says, which would judge the unlanded
-# predecessor's entries as this release's own. There both run in a shared clone of HEAD under $W whose origin/main is the
-# stacked base, and a red is a finding as anywhere else. Hygiene always runs in $ROOT.
-printf '== v. pre-suite validators the diff can move (fixture hygiene, backlog receipts)\n'
+# The in-process step also reads each fixture's DECLARED SUBJECTS (its guard line, its entry functions, its presence), so
+# v_subjects derives them from the tree's inputs.decl files: each required (`!`) file line whose name ends in `.sh` or has no dot.
+# A STACKED BASE: the receipts forms, the P2 ratchet and M4 compare with origin/main whatever <base> says. That would judge
+# the unlanded predecessor's entries as this release's own, and pass a row the predecessor removed and this release restores.
+# There every step runs in one shared clone of HEAD under $W whose origin/main is the stacked base, and a red is a finding
+# as anywhere else.
+printf '== v. pre-suite validators the diff can move (fixture hygiene, fixture in-process cells, backlog receipts)\n'
 V_HYG=scripts/validate-fixture-hygiene.sh
+V_INP=scripts/validate-fixture-inprocess.sh
 V_REC=scripts/validate-backlog-receipts.sh
 mkdir -p "$W/v" || exit 2
 v_refuse() { printf 'pregate-self-check: section v cannot run: %s\n' "$1" >&2; [ -z "${2:-}" ] || sed 's/^/     /' "$2" >&2; exit 2; }
@@ -426,15 +434,32 @@ v_read() { # <validator path> <count> <file>
   ! grep -q '[$`]' "$3" || v_refuse "a step statement running $1 holds a \$ or a backtick, so it cannot be evaluated outside the hook; read:" "$3"
 }
 v_read "$V_HYG" 1 "$W/v/hygiene.stmt"
+v_read "$V_INP" 1 "$W/v/inprocess.stmt"
 v_read "$V_REC" 2 "$W/v/rec.stmt"
 grep -E -- ' --archive( |$)' "$W/v/rec.stmt" > "$W/v/archive.stmt"
 grep -vE -- ' --archive( |$)' "$W/v/rec.stmt" > "$W/v/receipts.stmt"
 [ "$(grep -c . "$W/v/archive.stmt")" = 1 ] || v_refuse "of the two step statements running $V_REC not exactly one is the --archive form; read:" "$W/v/rec.stmt"
-v_fires() { # <hygiene|receipts> <path> <allowlist names, one a line>
+v_subjects() { # <inputs.decl>...: the declared subjects, one a line; the parse is FXC_REQ_AWK's (validate-fixture-invocations.sh)
+  awk '{ sub(/\r$/, "") } $0 == "" || /^#/ { next }
+    { r = 0; while ((c = substr($0, 1, 1)) == "!" || c == "+") { if (c == "!") r = 1; $0 = substr($0, 2) }
+      b = $0; sub(/.*\//, "", b); if (r && b != "" && (b ~ /[.]sh$/ || b !~ /[.]/) && !S[$0]++) print }' "$@"
+}
+v_fires() { # <hygiene|inprocess|receipts> <path> <names, one a line: hygiene's allowlists, inprocess's declared subjects>
   case "$1" in
     hygiene) case "$2" in
         core/fixtures/*.sh|core/fixtures/*/tools.decl|core/fixtures/*/.dist-only|.githooks/*|scripts/receipt*.sh) return 0 ;;
         scripts/validate-fixture-hygiene.sh|scripts/validate-fixture-invocations.sh) return 0 ;;
+      esac
+      case "
+$3
+" in *"
+$2
+"*) return 0 ;; esac ;;
+    inprocess) case "$2" in
+        core/fixtures/*.sh|core/fixtures/*/inputs.decl|core/fixtures/*/invocations.decl|core/fixtures/*/cells.decl) return 0 ;;
+        core/fixtures/*/.dist-only|core/fixtures/*/.undeclarable|.githooks/pre-push|scripts/install.sh) return 0 ;;
+        scripts/validate-fixture-inprocess.sh|scripts/validate-fixture-invocations.sh|scripts/validate-fixture-hygiene.sh) return 0 ;;
+        scripts/fixture-inprocess-allowlist.txt|scripts/fixture-copystart-allowlist.txt) return 0 ;;
       esac
       case "
 $3
@@ -451,30 +476,46 @@ $2
   esac
   return 1
 }
-v_hits() { local p; while IFS= read -r p; do v_fires "$1" "$p" "$2" && printf '%s\n' "$p"; done; return 0; } # <kind> <allowlist names>, paths on stdin
-# The self-probe: every path of <kind>.yes fires and none of <kind>.no does.
+v_hits() { local p; while IFS= read -r p; do v_fires "$1" "$p" "$2" && printf '%s\n' "$p"; done; return 0; } # <kind> <names>, paths on stdin
+# The self-probe: v_subjects reads its seed exactly, then every path of <kind>.yes fires and none of <kind>.no does.
+printf '%s\n' '# !p/comment.sh' '!p/x.sh' '!.p/noext' '+p/plus.sh' '!p/dir/' '!p/x.md' '' > "$W/v/seed.decl"
+printf '!+p/cr.sh\r\n' >> "$W/v/seed.decl"
+v_subjects "$W/v/seed.decl" > "$W/v/seed.got" || v_refuse "the declared-subject derivation failed on its seeded inputs.decl"
+printf '%s\n' p/x.sh .p/noext p/cr.sh | cmp -s - "$W/v/seed.got" \
+  || v_refuse "the declared-subject derivation misread its seeded inputs.decl, so it cannot be trusted on the tree; it read:" "$W/v/seed.got"
 printf '%s\n' core/fixtures/a/run.sh core/fixtures/a/b/c.sh core/fixtures/a/tools.decl core/fixtures/f/.dist-only .githooks/pre-push .githooks/commit-msg \
   scripts/receipt-x.sh scripts/validate-fixture-hygiene.sh scripts/validate-fixture-invocations.sh p/allow.txt > "$W/v/hygiene.yes"
 printf '%s\n' core/fixturesx/a.sh core/fixtures/a/README.md core/fixtures/a/inputs.decl core/fixtures/a/tools.declx core/fixtures/f/.dist-onlyx core/git-hooks/pre-push \
   scripts/areceipt.sh scripts/validate-fixture-hygiene.sh.bak xp/allow.txt docs/backlog.md core/hooks/a.sh > "$W/v/hygiene.no"
+printf '%s\n' core/fixtures/a/run.sh core/fixtures/a/b/c.sh core/fixtures/a/inputs.decl core/fixtures/a/invocations.decl core/fixtures/a/cells.decl \
+  core/fixtures/f/.dist-only core/fixtures/f/.undeclarable .githooks/pre-push scripts/install.sh scripts/validate-fixture-inprocess.sh \
+  scripts/validate-fixture-invocations.sh scripts/validate-fixture-hygiene.sh scripts/fixture-inprocess-allowlist.txt \
+  scripts/fixture-copystart-allowlist.txt p/x.sh .p/noext p/cr.sh > "$W/v/inprocess.yes"
+printf '%s\n' core/fixturesx/a.sh core/fixtures/a/README.md core/fixtures/a/tools.decl core/fixtures/a/cells.declx core/fixtures/f/.dist-onlyx \
+  .githooks/pre-pushx .githooks/commit-msg scripts/uninstall.sh scripts/fixture-inprocess-allowlist.txt.bak xp/x.sh p/x.shx p/plus.sh p/x.md \
+  docs/backlog.md core/hooks/a.sh > "$W/v/inprocess.no"
 printf '%s\n' docs/backlog.md docs/backlog.archive.md CHANGELOG.md VERSION .githooks/pre-push docs/analysis/a.md core/skills/ai-dlc/steps/a.md \
   scripts/validate-backlog-receipts.sh scripts/cite-grammar.sh scripts/backlog-receipt-lib.sh scripts/backlog-reverify.sh scripts/backlog-rotate.sh \
   scripts/validate-backlog-size.sh core/skills/ai-dlc-update/reconcile/lib.sh core/skills/ai-dlc-update/reconcile/ledger-reverify.sh > "$W/v/receipts.yes"
 printf '%s\n' docs/backlog.md.bak docs/analysisx/a.md core/skills/ai-dlc/stepsx/a.md core/VERSION core/CHANGELOG.md .githooks/pre-pushx \
   scripts/cite-grammar.shx core/skills/ai-dlc-update/reconcile/apply.sh core/fixtures/a/run.sh core/hooks/a.sh > "$W/v/receipts.no"
-for v_k in hygiene receipts; do
-  cat "$W/v/$v_k.yes" "$W/v/$v_k.no" | v_hits "$v_k" p/allow.txt > "$W/v/$v_k.got"
+for v_k in hygiene inprocess receipts; do
+  v_n=p/allow.txt; [ "$v_k" != inprocess ] || v_n="$(cat "$W/v/seed.got")"
+  cat "$W/v/$v_k.yes" "$W/v/$v_k.no" | v_hits "$v_k" "$v_n" > "$W/v/$v_k.got"
   cmp -s "$W/v/$v_k.got" "$W/v/$v_k.yes" || v_refuse "the $v_k trigger matcher misread its seeded probe, so it cannot be trusted on the diff; it fired on:" "$W/v/$v_k.got"
 done
 V_ALLOW="$(sed -n 's/^[A-Z0-9]*_ALLOW_REL="\([^"$]*\)".*/\1/p' "$ROOT/$V_HYG")"
 v_n="$(grep -c '^[A-Z0-9]*_ALLOW_REL=' "$ROOT/$V_HYG")" || v_n=0
 [ -n "$V_ALLOW" ] && [ "$(grep -c . <<<"$V_ALLOW")" = "$v_n" ] \
   || v_refuse "$V_HYG has $v_n allowlist name line(s) (*_ALLOW_REL=), and these names were read from them: ${V_ALLOW:-none}"
+V_SUBJ="$(v_subjects "$ROOT"/core/fixtures/*/inputs.decl)" && [ -n "$V_SUBJ" ] \
+  || v_refuse "no declared subject could be read from $ROOT/core/fixtures/*/inputs.decl"
 git -c core.quotePath=false diff --name-only --no-renames "$E_MB" -- > "$W/v/changed" 2> "$W/v/err" \
   || v_refuse "git diff against $E_MB failed:" "$W/v/err"
 for v_k in hygiene receipts; do v_hits "$v_k" "$V_ALLOW" < "$W/v/changed" > "$W/v/$v_k.hits"; done
+v_hits inprocess "$V_SUBJ" < "$W/v/changed" > "$W/v/inprocess.hits"
 V_CLONE=""
-v_clone() { # the stacked receipts forms' tree: HEAD, with origin/main read as the stacked base; made at most once
+v_clone() { # a stacked release's tree for every step here: HEAD, with origin/main read as the stacked base; made at most once
   local d="" h
   [ -z "$V_CLONE" ] || return 0
   V_CLONE="$W/v/clone"
@@ -483,10 +524,10 @@ v_clone() { # the stacked receipts forms' tree: HEAD, with origin/main read as t
     && git -C "$V_CLONE" checkout -q --detach "$h" && git -C "$V_CLONE" update-ref refs/remotes/origin/main "$RV_BASE" \
     && [ "$(git -C "$V_CLONE" rev-parse --verify 'refs/remotes/origin/main^{commit}')" = "$RV_BASE" ]
   } < /dev/null > "$W/v/clone.err" 2>&1 \
-    || v_refuse "the clone of HEAD that judges the receipts of a stacked release could not be made with origin/main at $RV_BASE:" "$W/v/clone.err"
+    || v_refuse "the clone of HEAD that judges a stacked release could not be made with origin/main at $RV_BASE:" "$W/v/clone.err"
   [ -n "$PG_START" ] && [ "$PG_START" = "${PG_START%%
 *}" ] || d="; the work tree is not clean, and its uncommitted changes were not judged"
-  printf '   stacked: the receipts are judged at HEAD, on a clone with origin/main read as %s%s\n' "$RV_BASE" "$d"
+  printf '   stacked: every step of this section that runs is judged at HEAD, on a clone with origin/main read as %s%s\n' "$RV_BASE" "$d"
 }
 v_step() { # <statement name> <trigger kind> <finding name> <what it is>
   local n rc stmt dir="$ROOT"
@@ -497,7 +538,7 @@ v_step() { # <statement name> <trigger kind> <finding name> <what it is>
   printf '   %s, triggered by: %s' "$4" "$(head -5 "$W/v/$2.hits" | paste -sd ' ' -)"
   [ "$n" -le 5 ] || printf ' and %s more' "$((n - 5))"
   printf '\n'
-  if [ "$2" = receipts ] && [ -n "$RV_BASE" ]; then v_clone; dir="$V_CLONE"; fi
+  if [ -n "$RV_BASE" ]; then v_clone; dir="$V_CLONE"; fi
   stmt="$(cat "$W/v/$1.stmt")"
   arm_start
   ( trap '' PIPE; if [ "$PSC_LC" = unset ]; then unset LC_ALL; else LC_ALL="$PSC_LC"; fi
@@ -510,6 +551,7 @@ v_step() { # <statement name> <trigger kind> <finding name> <what it is>
   note_fail "$3"
 }
 v_step hygiene hygiene v:fixture-hygiene "$V_HYG"
+v_step inprocess inprocess v:fixture-inprocess "$V_INP"
 v_step receipts receipts v:backlog-receipts "$V_REC"
 v_step archive receipts v:backlog-archive "$V_REC --archive"
 

@@ -55586,3 +55586,102 @@ Provenance: batch 286, cluster WRAPRETRO; id allocated by the lead.
 
 verify: manual
 
+## BL-1357 — hooks and scripts that read a session transcript can treat an `api-request-blob` line as part of the conversation
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/hooks/ai-dlc-subagent-probe.sh`; for item 2, the 11 hooks bound by I126.
+
+**LANDED (v0.1366.0).** Batch 286, cluster BLOBSKILL. Delivered: item 2, the last one; item 1 shipped in 0.1359.0. All 11 hooks bound by I126 now drop blob lines before they look for the last skill, and gate check 25's steamroll check, which replays that decision, drops them too. No real session on record had its class changed by a blob, so this closes a case that can occur, not one that was seen.
+
+Goal: no program outside `core/hooks/ai-dlc-continue.sh` gives a wrong answer because a transcript holds blob lines. One done condition: work items 1 and 2 have shipped, or item 2 is closed by a reading that a blob cannot change a session's class.
+
+Defect: Claude Code also writes `{"type":"api-request-blob",...}` lines, large copies of earlier messages with no timestamp, `uuid`, `message.id` or `isSidechain`. They mislead a reader in two ways: it takes one for a message, or they fill a `tail -c` window and push real lines out of it. `ai-dlc-continue.sh` is left to a separate release of batch 286, STOPHOOK. `ai-dlc-commit-inflight-guard.sh` reads blobs on purpose when it looks for completed task notifications, and that read must not filter them; its last-skill scan does.
+
+Work list:
+
+1. BUILT. `core/hooks/ai-dlc-subagent-probe.sh` drops blob lines before it takes its tail window. Reading, the shipped hook on scratch copies of graph's 2,872 subagent transcripts that are over 1 MiB and hold blobs: blobs changed the recorded turns in 1,676, the peak in 5 and the compactions in 3, and never the model, effort, version, duration or role. The fix gives the blob-free row on all 2,872 and makes none worse.
+   - Not corrected: against a read of the whole file 1,693 rows were wrong, and the fix fully corrects 570. The other 1,123 stay short because their real lines alone exceed the 1 MB window.
+   - No program was found that reads the turns or peak fields, so this corrects a record, not a decision.
+   - Cost: one more process per window read, normally one per subagent stop and at most three.
+2. BUILT. The last-skill scan, one line bound byte-identically in 11 hooks by I126, also matched inside blobs, so a blob could bring back an older skill. The line now drops blob lines with one grep and prints every marker left with a second; each hook's `case` matches a suffix, so the last marker decides. Both greps carry `-a`, so a NUL byte in a transcript does not hide a real marker.
+   - `validate-steering-budget.sh` ignores a blob line when it decides whether a session is the updater. I128 reads the hook's pattern from its new place on the line.
+   - Cells: `commit-inflight-guard` U3 and U4, and the blob cell of `check-25-steering-conduct`.
+   - Reading, 278 graph lead transcripts, every line: the matched text differs at 8 of 19,713 stops, and the class the hooks act on (`ai-dlc`, `ai-dlc-update` or neither) differs at 0. Nine blob lines carry a marker, all `ai-dlc-update` in sessions already running `ai-dlc-update`.
+   - Limit: a blob can change the class only in a session that ran both skills. The corpus has one, and none of its blobs carries a marker. The replay reimplements the pattern in Python and does not run the hooks.
+   - All 11 `case` statements were read in full: each treats the typed command and the Skill call of one skill alike.
+   - Process count per scan is unchanged: two programs, a second `grep` in place of `tail`. All 11 lines changed together under I126.
+
+Read and not affected, with the method of each:
+
+| Reader | Method | Result |
+|---|---|---|
+| `ai-dlc-dispatch-guard.sh`, the 1 MB cap window | the shipped `--hold-status`, 173 later Agent calls in 5 sessions with real cap rejections | 0 answers changed |
+| `wait-for-deliverable.sh`, `transcript_turn`, `rs_state_`, `df_scan` | the awk programs, on 8,864 transcripts that hold blobs | same output |
+| `ai-dlc-context-sensor.sh` | a byte-offset model of the hook, not the hook, at about 136,000 points; the shipped loop on 5 prefixes | no blob after the last usage line |
+| `ai-dlc-acknowledge.sh`, the `steps/route.md` check | a scan of the lead transcripts | no blob matches before a real line |
+| `ai-dlc-gate-remediation-guard.sh`, the id check | a scan for id-shaped tokens, not the actual ids | none is found only in a blob |
+| `ai-dlc-listagents-poll.sh` | a Python scan for each ListAgents call id, and a reading of the code; the hook was not run | none appears in a blob before its real line |
+| `ai-dlc-handoff-pending.sh` | a Python scan for each Agent and Task call id, and a reading of the code; the hook was not run | none is found only in a blob |
+| `validate-steering-budget.sh`, which the gate and merge scripts traced hand their transcript to | the shipped script on 221 lead transcripts that hold blobs | same output and exit; its replay of the updater-session decision could still take a blob's marker, which item 2 fixes |
+| `ai-dlc-advisor-gate.sh`, `ai-dlc-recover-gate.sh`, their transcript reads other than the last-skill scan, which item 2 fixes | read only | the advisor scan credits only lines typed `assistant`, `user`, `attachment` or `system`; the wait's `grep` for the call id can match a blob, but that only runs the scan again |
+| `ai-dlc-recover.sh`, only the read near line 541, the scan for a gate the lead has already left; item 2 fixes its last-skill scan | read only | its jq keeps only `assistant` lines, so a blob line is dropped |
+
+Step: n/a
+
+Related: BL-1358 (found in the same reading). BL-868: zero tests depend on load.
+
+Provenance: batch 286, cluster BLOBREAD; found by READINGS2, audited by STOPHOOK; id allocated by lead ai-dlc-99.
+
+verify: manual
+
+## BL-1364 — a green pregate did not run the push's in-process cells step, so a push failed on a finding the pregate could have shown
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: section v of `scripts/pregate-self-check.sh`.
+
+Not an efficiency filing: a missed-red defect; a check the push makes was absent from the pregate.
+
+Goal: a green pregate means the push's step `bash scripts/validate-fixture-inprocess.sh` is green too, whenever the diff can move it. One done condition: the pregate runs that step on such a diff and reports its red.
+
+Defect: push 17, of the bundle for 0.1365.0, was refused on 2026-12-22 at 21:46 EST after two green pregates. Arm P2 of that step named three unrouted `readset_populate` calls, `core/fixtures/readset-skip/run.sh:3163`, `:3179` and `:5757`. It cost one push slot and a rebuild. The pregate never ran the step.
+
+What runs, when and why, all BUILT:
+
+1. Section v runs the step as `v:fixture-inprocess`, with the command text read out of the tree's hook, as it does for the other three.
+2. It runs only when the diff touches a path the step reads: a `.sh` file, an `inputs.decl`, `invocations.decl`, `cells.decl`, `.dist-only` or `.undeclarable` of a fixture; the validator and its two siblings; its two allowlists; `scripts/install.sh`; `.githooks/pre-push`; or a declared subject.
+3. A declared subject is a required (`!`) file line of any fixture's `inputs.decl` whose name ends in `.sh` or has no dot. The list is derived on every run, 166 paths on this tree. The derivation reads a seeded file first and must give the exact answer; a wrong answer, or no subject in the tree, stops the pregate with exit 2.
+4. On a stacked base every step of section v now runs in the clone whose `origin/main` is the predecessor. Before, only the receipts steps did. Against the landed main, a finding the predecessor removed and this release restores reads as already present and passes; the push would refuse it once the predecessor lands. The hygiene step's allowlist arm M4 had the same hole.
+
+Cost: 71 s for the step under push 17's load, from that push's log. The pregate pays it only when the trigger fires.
+
+Which real diffs fire it, read with the shipped matcher alone:
+
+| Diff | Fires | Paths that fire it |
+|---|---|---|
+| 23d8d9de4..e392b325b, the refused push | yes, 6 of 9 paths | `.githooks/pre-push`, `core/git-hooks/pre-push`, `core/scripts/derive-fixture-readsets.sh`, `readset-skip/run.sh`, two `invocations.decl` |
+| 4ede0f8da..959608879 | yes, 15 of 27 | ten files of six fixtures, three `core/` subjects, two validators |
+| de07c75c7^..de07c75c7 | yes, 1 of 6 | `core/hooks/ai-dlc-advisor-gate.sh`, a declared subject |
+| 841ec0b49^..841ec0b49, records only | no, 0 of 4 | none |
+
+Proved by hand, once each, on a copy of the script cut after section v:
+- On e392b325b the new script is red with `v:fixture-inprocess` and 12 P2 lines, the three calls in each of four fixtures. The old script is green there and does not name the validator.
+- A diff of a new docs file, a fixture README and an undeclared `core/` hook prints SKIPPED for the step.
+- A diff that only removes the source guard line of `core/scripts/audit-layer-debt.sh` fires the step, which is red with C5.
+- With the declared-subject arm removed from the matcher, or with the derivation keeping the `!`, the script exits 2.
+- Stacked, with the three calls present on `origin/main`, removed by the predecessor and restored by the release: red in the clone. The same run forced into the work tree passes.
+- On ffe4ec9c0 the hygiene step and this step each give the same output and exit 0 in such a clone as in a plain work tree.
+
+Limits:
+- A diff that adds or removes a file counted by a `<c>+<k>x<glob>` row of an `invocations.decl` does not fire the step. No such row exists today.
+- An untracked file is not in the diff.
+- `origin/main` moving after the pregate can still change the answer.
+- On a stacked base, a red that belongs to the predecessor is not reported.
+
+**LANDED (v0.1366.0).** Batch 286, cluster PREGATEVAL2; filed and closed in one release. All four items are built.
+
+Step: n/a
+
+Related: BL-1268 item 17, which built section v. BL-868: zero tests depend on load; no test is added.
+
+Provenance: batch 286, cluster PREGATEVAL2; id allocated by lead ai-dlc-99.
+
+verify: manual
+
