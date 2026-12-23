@@ -399,12 +399,12 @@ fi
 # --- validate-handoff-evidence.sh, driven ---------------------------------------
 # The worlds, the case table, the verdict function and the vector live in world.sh. The
 # BATTERY over this validator has been retired; this fixture keeps the control vector, the IN PLACE arm, the range and sibling-exit arms.
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 WORLDS_OK=1
 if [ "$WORLDS_OK" -eq 1 ] && ! HECTL="$(mk_tree control)"; then
   WORLDS_OK=0; bad "FIXTURE BROKEN: could not build the control tree (scripts dir + schema), or sprint-status.sh is not beside the validator in it"
 fi
 if [ "$WORLDS_OK" -eq 1 ]; then
-. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 # PRE-WRAP CONSUMER GATE (BL-878): the validator is sourced below (he_ro_label) and a pre-wrap file would run its body.
 # Neither half is SKIP (FIXTURE BROKEN in the distribution, exit 0 on a consumer); exactly one half FAILS.
 ses_gate() { # ses_gate <subject> <entry-fn>: neither half SKIP, exactly one half FAIL, unreadable FIXTURE ERROR
@@ -1055,10 +1055,8 @@ if gsel era; then
     if [ -f "$cand/strategy-rows.sh" ] && [ -f "$cand/strategy-self-check.sh" ] && [ -f "$cand/era-token.sh" ]; then ER_D="$cand"; break; fi
   done
   if [ -z "$ER_D" ]; then
-    case "$HE" in
-      */core/scripts/*) bad "ERA: FIXTURE BROKEN -- strategy-rows.sh, strategy-self-check.sh or era-token.sh is absent in the distribution" ;;
-      *) echo "SKIP ERA: the stories planning scripts are not installed in this consumer yet; nothing was checked" ;;
-    esac
+    echo "SKIP ERA: strategy-rows.sh, strategy-self-check.sh or era-token.sh is not in this tree; nothing was checked"
+    fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
   else
     for f in strategy-rows.sh strategy-self-check.sh; do echo "HERMETIC-CONSUMED core/scripts/$f"; done
     ses_gate "$ER_D/strategy-rows.sh" sr_main
@@ -1310,10 +1308,8 @@ if gsel rbriefs; then
     if [ -f "$cand/gen-round-briefs.sh" ]; then RB_D="$cand"; break; fi
   done
   if [ -z "$RB_D" ]; then
-    case "$HE" in
-      */core/scripts/*) bad "RBRIEFS: FIXTURE BROKEN -- gen-round-briefs.sh is absent in the distribution" ;;
-      *) echo "SKIP RBRIEFS: gen-round-briefs.sh is not installed in this consumer yet; nothing was checked" ;;
-    esac
+    echo "SKIP RBRIEFS: gen-round-briefs.sh is not in this tree; nothing was checked"
+    fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
   else
     echo "HERMETIC-CONSUMED core/scripts/gen-round-briefs.sh"
     ses_gate "$RB_D/gen-round-briefs.sh" grb_main
@@ -1429,10 +1425,8 @@ if gsel rbriefs; then
     # exit-3 refusal (one property apart from a run that writes briefs) in process.
     RB_PSU="$RB_D/partition-subject.sh"; RB_PDO="$RB_D/partition-document.sh"
     if [ ! -f "$RB_PSU" ] || [ ! -f "$RB_PDO" ]; then
-      case "$HE" in
-        */core/scripts/*) bad "RBRIEFS-SUBJ: FIXTURE BROKEN -- partition-subject.sh or partition-document.sh is absent in the distribution" ;;
-        *) echo "SKIP RBRIEFS-SUBJ: partition-subject.sh or partition-document.sh is not installed in this consumer yet; nothing was checked" ;;
-      esac
+      echo "SKIP RBRIEFS-SUBJ: partition-subject.sh or partition-document.sh is not in this tree; nothing was checked"
+      fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
     else
       rs_doc() { # <tag> sect|serial: a prd of four ## sections, or one with no section heading
         awk -v t="$1" -v k="$2" 'BEGIN {
@@ -1747,10 +1741,8 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       # that partition-subject.sh and partition-document.sh built above: the prd of four ## sections (map-sec) and the
       # five-part subject (map: SPEC whole, then prd's four sections). Nothing above edited its SPEC.md or prd.md.
       if [ ! -f "$RB_D/partition-subject.sh" ] || [ ! -f "$RB_D/partition-document.sh" ] || [ ! -f "$RB_D/merge-adversarial-shards.sh" ]; then
-        case "$HE" in
-          */core/scripts/*) bad "RBRIEFS-REVIEW: FIXTURE BROKEN -- partition-subject.sh, partition-document.sh or merge-adversarial-shards.sh is absent in the distribution" ;;
-          *) echo "SKIP RBRIEFS-REVIEW: partition-subject.sh, partition-document.sh or merge-adversarial-shards.sh is not installed in this consumer yet; nothing was checked" ;;
-        esac
+        echo "SKIP RBRIEFS-REVIEW: partition-subject.sh, partition-document.sh or merge-adversarial-shards.sh is not in this tree; nothing was checked"
+        fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
       elif [ "$(grep -c . "$RS1/map-sec" 2>/dev/null)" != 4 ] || [ "$(grep -c . "$RS1/map" 2>/dev/null)" != 5 ]; then
         bad "RBRIEFS-REVIEW: FIXTURE BROKEN -- the sectioned subject world holds no 4-row section map and 5-row subject map"
       else
@@ -1848,7 +1840,8 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
     RB_REND="$RB_D/render-agent-definitions.sh"
     RB_REM="$(locate team-roles/remediator.md)" || RB_REM=""
     if [ ! -f "$RB_REND" ]; then
-      echo "SKIP RBRIEFS-ROLE: render-agent-definitions.sh is not installed beside gen-round-briefs.sh in this consumer yet; nothing was checked"
+      echo "SKIP RBRIEFS-ROLE: render-agent-definitions.sh is not beside gen-round-briefs.sh in this tree; nothing was checked"
+      fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
     elif [ -z "$RB_ROLE" ] || [ -z "$RB_REM" ]; then
       bad "RBRIEFS-ROLE: FIXTURE BROKEN -- adversary.md or remediator.md not found (adv=[$RB_ROLE] rem=[$RB_REM])"
     else

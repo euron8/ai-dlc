@@ -242,6 +242,9 @@ done
 for cand in "$HERE/suite-content-key.seed"; do
   if [ -f "$cand" ] && grep -q '^# EXCLUDE_BEGIN$' "$cand"; then SCK_SRC="$cand"; fi
 done
+# The seed is this fixture's own tracked file and install.sh copies it with the directory, so in BOTH layouts its
+# absence, or the loss of its EXCLUDE span, is a broken fixture and never a subject still to arrive.
+[ -n "$SCK_SRC" ] || { echo "FIXTURE BROKEN: $HERE/suite-content-key.seed is absent or carries no '# EXCLUDE_BEGIN' line" >&2; exit 2; }
 [ -n "$HOOK_SRC" ] && echo "hermetic-runner: universe hook: $HOOK_SRC" || echo "hermetic-runner: no hook with a READSET_UNIVERSE span here; arm G is skipped"
 # THE SUBJECT FILES ARE READ FROM COPIES TAKEN ONCE, HERE. A sandbox read-set trace reports every open under the
 # repo tree, and the runner, its core-paths.sh, the hook and the content-key script are otherwise opened at every
@@ -258,7 +261,7 @@ sub_copy "$RUN" "$SUBJ/hermetic-run.sh"
 [ ! -f "$(dirname "$RUN")/core-paths.sh" ] || sub_copy "$(dirname "$RUN")/core-paths.sh" "$SUBJ/core-paths.sh"
 RUN="$SUBJ/hermetic-run.sh"; RUN_ORIG="$RUN"
 [ -z "$HOOK_SRC" ] || { sub_copy "$HOOK_SRC" "$SUBJ/pre-push"; HOOK_SRC="$SUBJ/pre-push"; }
-[ -z "$SCK_SRC" ] || { sub_copy "$SCK_SRC" "$SUBJ/suite-content-key.sh"; SCK_SRC="$SUBJ/suite-content-key.sh"; }
+sub_copy "$SCK_SRC" "$SUBJ/suite-content-key.sh"; SCK_SRC="$SUBJ/suite-content-key.sh"
 # mk_probe <dir> <stub function> <inputs.decl text> [tools.decl text]
 # Every probe's tools.decl carries PROBE_TOOLS, the externals the stubs fork, and then arg 4's lines: the
 # sandbox PATH is the declared farm alone, so an undeclared cat is `command not found`, and a SILENT arm whose
@@ -490,22 +493,14 @@ arm_G() {
   no "git-ignored file under a declared dir has no row" "$rows" "lib/ign.txt" "lib/x.txt${T}"
   # a declared dir under an excluded top (docs) yields no rows, with the control that the
   # exclusion declaration is what did it
-  if [ -n "$SCK_SRC" ]; then
-    mk_probe "$WK/G2" stub_named $'data/a.txt\ndocs/'
-    rows="$(bash "$RUN" --root "$WK/G2" --key-only probe 2>/dev/null)"
-    no "declared dir under an excluded top (docs/) yields no rows" "$rows" "docs/" "data/a.txt${T}"
-    PROBE_HOOK=1 SCK_SRC_SAVE="$SCK_SRC"; SCK_SRC=""
-    mk_probe "$WK/G3" stub_named $'data/a.txt\ndocs/'
-    SCK_SRC="$SCK_SRC_SAVE"
-    rows="$(bash "$RUN" --root "$WK/G3" --key-only probe 2>/dev/null)"
-    yes "control: with no content-key declaration docs/ IS keyed" "$rows" "docs/n.md${T}"
-  else
-    # A consumer has no scripts/suite-content-key.sh (install.sh does not ship it; the hook's
-    # exclusion set is EMPTY there by design), so the exclusion arm has no subject on a consumer.
-    # It SKIPs visibly rather than failing, and the skip line is itself asserted present so a
-    # silent fall-through cannot read as a pass.
-    echo "  SKIP  $CUR: exclusion arm -- no scripts/suite-content-key.sh with an EXCLUDE span here (consumer layout); the hook's exclusion set is empty on this tree"
-  fi
+  mk_probe "$WK/G2" stub_named $'data/a.txt\ndocs/'
+  rows="$(bash "$RUN" --root "$WK/G2" --key-only probe 2>/dev/null)"
+  no "declared dir under an excluded top (docs/) yields no rows" "$rows" "docs/" "data/a.txt${T}"
+  PROBE_HOOK=1 SCK_SRC_SAVE="$SCK_SRC"; SCK_SRC=""
+  mk_probe "$WK/G3" stub_named $'data/a.txt\ndocs/'
+  SCK_SRC="$SCK_SRC_SAVE"
+  rows="$(bash "$RUN" --root "$WK/G3" --key-only probe 2>/dev/null)"
+  yes "control: with no content-key declaration docs/ IS keyed" "$rows" "docs/n.md${T}"
   # no hook -> exit 2
   PROBE_HOOK=0 mk_probe "$WK/G4" stub_named 'data/a.txt'
   run_hr "$WK/G4" --key-only
@@ -621,9 +616,7 @@ arm_J() {
   run_hr "$PE"
   eq "near-miss, declared docs/n.md present on disk: runner exit 0" "$RC" 0
   eq "near-miss: the hook writes no .dunres row" "$(grep -c . "$WK/J6.o/.dunres")" 0
-  if [ -n "$SCK_SRC" ]; then
-    no "near-miss: docs/n.md is outside the universe, so it has no key row" "$(grep -v '^#' "$WK/J6.o/.k/probe" 2>/dev/null)" "docs/n.md" "data/a.txt${T}"
-  fi
+  no "near-miss: docs/n.md is outside the universe, so it has no key row" "$(grep -v '^#' "$WK/J6.o/.k/probe" 2>/dev/null)" "docs/n.md" "data/a.txt${T}"
   # (4) `..` shapes: refused by the runner before it maps, and by the hook before its mapper pre-pass.
   local dd dn
   for dd in '../x' 'core/scripts/../x' '/abs/x'; do

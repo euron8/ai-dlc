@@ -12,7 +12,7 @@
 # the fixture would exit 2 on every consumer push. Three levels up from this file
 # is the project root in BOTH layouts (I106). If `requirements.md` is absent in
 # the resolved steps dir this prints `SKIP requirements-step: subject not
-# installed` and exits 0 — but only after every arm's self-probe has run against
+# installed` and exits 0 (FIXTURE BROKEN, exit 2, in the distribution) — but only after every arm's self-probe has run against
 # a mktemp tree, so the SKIP is never printed by a fixture that could not fire.
 #
 # Arms, each proven against a seeded mktemp offender (fires) and a seeded

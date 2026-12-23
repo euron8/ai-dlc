@@ -79,7 +79,7 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped
 # render-agent-definitions.sh, and sourcing a pre-wrap subject would run its whole body in this shell. So the shape is
 # checked first, on its two halves: neither the `rad_main() {` line nor the column-0 source guard is a subject that
-# predates the wrap, which prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled subject this
+# predates the wrap, which prints SKIP and exits 0 (FIXTURE BROKEN, exit 2, in the distribution) -- never an ok. Exactly one half is a respelled subject this
 # fixture can no longer drive, which FAILS. The distribution cannot reach the SKIP unnoticed: C5
 # (validate-fixture-inprocess.sh) refuses a cli subject without the guard, and J3 refuses the start count moving.
 rad_def=0; rad_guard=0
@@ -940,7 +940,8 @@ hook_cell() { # <battery vector> <world> -> that world's token
 HOOK_EXPECTED="A:rendered D:refused-untouched C:checked U:refused-nothing-written"
 
 if [ -z "$HOOK" ]; then
-  echo "  skip  consumer pre-push hook not found (looked for core/git-hooks/pre-push, and .githooks/pre-push in the installed layout)"
+  echo "  SKIP  consumer pre-push hook not found (looked for core/git-hooks/pre-push, and .githooks/pre-push in the installed layout)"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 elif [ "$HOOK_INPROC" = half ]; then
   echo "HERMETIC-CONSUMED ${HOOK#"$ROOT"/}"
 else

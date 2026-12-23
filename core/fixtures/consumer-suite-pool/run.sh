@@ -56,6 +56,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 broken() { printf '  FAIL  %s\n' "$1" >&2; echo "consumer-suite-pool: FIXTURE BROKEN" >&2; exit 2; }
 
 echo "consumer-suite-pool:"
@@ -88,13 +89,15 @@ done
 # below calls pph_main through lib/inproc.sh's inproc_run, and only the three cli cells start it. A consumer one pull
 # behind holds a hook that predates the wrap, and sourcing that one would run a push here, so both halves are read
 # first: with neither, every drive starts the hook, and the cli cells, which would compare two starts, do not run.
+# In the distribution the hook always carries the wrap, so there neither half is FIXTURE BROKEN, exit 2.
 grep -qxF 'pph_main() {' "$HOOK"; _pw1=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _pw2=$?
 [ "$_pw1" -le 1 ] && [ "$_pw2" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_pw1/$_pw2)" >&2; exit 2; }
 CSP_WRAP=0; CSP_EXPECT=54
 case "$_pw1$_pw2" in
   00) CSP_WRAP=1; CSP_EXPECT=57 ;;
-  11) printf '  ..    %s predates the in-process wrap: every drive starts it as a program, and the three cli cells do not run\n' "$HOOK" ;;
+  11) printf '  SKIP  the three cli cells: %s predates the in-process wrap, so every drive starts it as a program\n' "$HOOK"
+      fx_dist_layout "$HERE" && fx_skip_exit "$HERE" ;;
   *) bad "$HOOK carries one half of the in-process wrap (pph_main line: rc $_pw1, column-0 source guard: rc $_pw2) -- a respelled subject this fixture cannot drive"
      report_end consumer-suite-pool ;;
 esac

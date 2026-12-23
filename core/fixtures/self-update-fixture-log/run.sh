@@ -177,7 +177,9 @@ fi
 GATE_SH="$RECONCILE/self-update-gate.sh"
 rm -f "$GLOG"/self-update-gate-*.md "$GLOG"/self-update-fixtures-*.md
 if [ ! -f "$GATE_SH" ]; then
-  bad "FIXTURE ERROR: self-update-gate.sh is not beside the runner at $RECONCILE, so the record's WRITER cannot be driven and nothing here establishes that the two grammars agree"
+  # A consumer may hold this fixture before the gate, so there the part SKIPs and the run goes on.
+  echo "  SKIP  Part G4: self-update-gate.sh is not beside the runner at $RECONCILE, so the record's WRITER cannot be driven and nothing here establishes that the two grammars agree"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 else
   G_OUT="$GCONS/out-g4-gate.txt"; G_ERR="$GCONS/err-g4-gate.txt"
   gin_restore
@@ -919,8 +921,10 @@ if [ -z "$J_SKILL" ] || [ -z "$J_GATE" ]; then
   # DISTINGUISHABLE, AND DELIBERATELY NOT AN `ok`. This is the mid-pull state: the fixture has
   # landed and its subject has not. `bad` would wedge the consumer's push on a state the pull
   # itself creates; silence would let a unit that checked nothing count toward a green suite.
+  # In the distribution both files are always present, so there the skip is FIXTURE BROKEN.
   printf '  SKIP  the verdict/record join: no ai-dlc-update %s resolves from %s in either layout, so this fixture landed ahead of its subject and asserted nothing here\n' \
     "$([ -z "$J_SKILL" ] && printf 'SKILL.md' || printf 'reconcile/self-update-gate.sh')" "$HERE"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 else
   # --- J1 and J2: THE SELF-PROBE, BOTH DIRECTIONS, UNDER mktemp AND BEFORE THE CORPUS --------
   # An arm reporting zero findings without first proving it can produce one has established that
@@ -1067,7 +1071,8 @@ W_SKILL="$(pick "$HERE/../../skills/ai-dlc-update/SKILL.md" \
                 "$HERE/../../../.claude/skills/ai-dlc-update/SKILL.md")"
 W_DIST=0; [ "$W_SKILL" = "$HERE/../../skills/ai-dlc-update/SKILL.md" ] && W_DIST=1
 if [ -z "$W_SKILL" ]; then
-  # The J arms' convention: the fixture has landed and its subject has not. Never an `ok`.
+  # The J arms' convention: the fixture has landed and its subject has not. Never an `ok`. Reached on a consumer
+  # only: the J arms look for the same SKILL.md and end the distribution run first.
   echo "  SKIP  Parts W1-W9 -- ai-dlc-update/SKILL.md resolves in neither layout from $HERE, so these assert nothing here"
 else
   w_got="$(wsig "$W_SKILL")"

@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1364.0] - 2026-12-22
+
+### A test that skips only some of its checks no longer passes in this repo (BL-1359)
+
+- For anyone changing AI/DLC itself: 12 shipped fixtures, at 22 places, skipped part of their checks when the program or file under test was missing or too old, and still passed. One said nothing at all. In this repo each now ends in FIXTURE BROKEN, exit 2.
+- On a project the skip stays: the fixture prints SKIP, names what it did not check, and runs the rest. Two places that failed there now skip as well: `readset-skip` without `derive-fixture-readsets.sh`, and `self-update-fixture-log` without `self-update-gate.sh`.
+- Two of the 22 are FIXTURE BROKEN on a project too, because the missing file is always there in a sound install: `hermetic-runner` without its own `suite-content-key.seed`, and `prepush-worktree-env-scrub` without `.githooks/pre-push`.
+- `self-update-gate` tested this repo's own push hook in place of the project's when the project's was missing. It now looks only for the project's.
+
 ## [0.1363.0] - 2026-12-22
 
 ### Shipped scripts refuse a flag with no value instead of running forever (BL-1362)

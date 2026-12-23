@@ -2659,7 +2659,10 @@ if [ -n "$DL_RB" ]; then
   [ "$_e" = 0 ] && [ "$(cat "$EQ/cli-rb-refuse.cl.rc")" = 2 ] && grep -qxF "render-brief: unknown argument '--rb-unknown'" "$EQ/cli-rb-refuse.cl.err" \
     && ok "  cli-rb-refuse: the program's stdout, stderr and exit equal rbf_main's, and both refuse the unknown argument (exit 2)" \
     || bad "  cli-rb-refuse: the program and rbf_main differ, or the program did not refuse the unknown argument (rc $(cat "$EQ/cli-rb-refuse.cl.rc"))"
-else printf '  SKIP  DELIVERABLE-LINE bind: render-brief.sh is not installed beside the hooks (the subject ships ahead of a consumer pull)\n'; fi
+else
+  printf '  SKIP  DELIVERABLE-LINE bind: render-brief.sh is not installed beside the hooks (the subject ships ahead of a consumer pull)\n'
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
+fi
 be_fn() { awk '/^brief_expand\(\) \{/ { f = 1 } f { print } f && /^\}$/ { exit }' "$1"; }
 DL_BE_G="$(be_fn "$HOOK")"; DL_BE_I="$(be_fn "$DL_IFR")"
 [ -n "$DL_BE_G" ] && [ "$(printf '%s\n' "$DL_BE_G" | tail -1)" = "}" ] && [ "$(dl_same "$DL_BE_G" "$DL_BE_I")" = SAME ] \

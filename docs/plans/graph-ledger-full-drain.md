@@ -832,7 +832,7 @@ candidate's surviving half is upstream's to file and build, never a question for
      the next bundle. A release that turns ready after a bundle starts gating rides the next one. A
      docs-only release (only `docs/`, `CHANGELOG.md`, `VERSION`) never gets a gate of its own: its
      owner runs `bash scripts/pregate-self-check.sh` and it rides the next bundle. The pregate does not
-     run the hook's pre-suite steps (backlog receipts, plan shape, enforcement map); a red there surfaces
+     run the hook's pre-suite steps (all but fixture hygiene and the two backlog receipts steps: plan shape, enforcement map and the rest); a red there surfaces
      at the bundle's push, and the release that caused it is dropped from the bundle. `scripts/seed-verdict-store.sh`
      stays available as an optional tool; seeding is not a step of the flow.
    - **The owner-rules block.** Each owner's brief sends it verbatim, names it by path and heading

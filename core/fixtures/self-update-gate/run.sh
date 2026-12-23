@@ -19,6 +19,15 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/../lib/hook-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/hook-drive.sh" >&2; exit 2; }
 . "$DIR/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# sg_hook: prints the physical path of the CONSUMER pre-push hook, or nothing when this tree has none. One candidate per
+# layout: in the distribution core/git-hooks/pre-push, never .githooks/pre-push, which there is the distribution's own
+# runner; on a consumer the installed .githooks/pre-push.
+sg_hook() {
+  local h="$DIR/../../../.githooks/pre-push"
+  ! fx_dist_layout "$DIR" || h="$DIR/../../git-hooks/pre-push"
+  [ ! -f "$h" ] || printf '%s/pre-push\n' "$(cd "$(dirname "$h")" && pwd -P)"
+}
 
 GATE=""; LOOKED=""
 for cand in \
@@ -311,6 +320,7 @@ vr_in() { sed -n 's/^# input: //p' "${1:-/dev/null}"; }
 vr_in_h() { vr_in "$1" | awk -F'\t' -v p="$2" '$1 == p {print $2; exit}'; }
 vr_in_c() { vr_in "$1" | awk -F'\t' -v p="$2" '$1 == p {print $3; exit}'; }
 AV="$(mktemp -d "${TMPDIR:-/tmp}/su-gate-av.XXXXXX")"
+trap 'rm -rf "$(dirname "$DIST")" "$AV"' EXIT
 av_git() { git -C "$1" -c user.email=f@x -c user.name=f -c commit.gpgsign=false "${@:2}"; }
 # av_render <file> <body> <comment> -- a renderer-shaped stub: bare exits 2, --root writes the body,
 # --check --root compares it.
@@ -2599,16 +2609,14 @@ ss_assert "pu-a1-restore-control" "bytes=$(wc -c < "$PU_A/W/$PU_A_UNC.ctl" | tr 
 # skipped and its `git` row present. CONTROL, one property apart: the same drive with the block's
 # tool dirs replaced by the inherited PATH must DIFFER, so the equality is one that can fail. The
 # hook exits 0 so the wrapper writes no record into the tree it is judging.
-# The hook is located the way the two later arms locate it (both layouts from this file's own
+# The hook is located by sg_hook, as the later arms locate it (from this file's own
 # directory), never through the enclosing repository: `git rev-parse --show-toplevel` answers
 # about whatever repository ENCLOSES the fixture, which in a sandbox is none, or a stranger's.
-PU_TK_HOOK=""
-for _c in "$DIR/../../git-hooks/pre-push" "$DIR/../../../.githooks/pre-push"; do
-  [ -f "$_c" ] && { PU_TK_HOOK="$(cd "$(dirname "$_c")" && pwd -P)/pre-push"; break; }
-done
+PU_TK_HOOK="$(sg_hook)"
 [ -n "$PU_TK_HOOK" ] && echo "HERMETIC-CONSUMED $PU_TK_HOOK"
 if [ -z "$PU_TK_HOOK" ] || ! grep -q '^readset_tools() ' "$PU_TK_HOOK"; then
-  printf '  SKIP  pu-readset-*   no pre-push hook with readset_tools in either layout yet\n'
+  printf '  SKIP  pu-readset-*   no consumer pre-push hook with readset_tools in this tree\n'
+  fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
 else
   PU_TK_P="$PU_D/tk.pool.sh"
   # pool_span's first line defaults the store to <world>.verdicts, so the world's pool run and its hook file no
@@ -3514,11 +3522,8 @@ else
   printf -v _m '%-16s hu_sig drifted from HU_SIG_FIX' "hu2-signature"; bad "$_m"
 fi
 # THE STACK BALANCES ON THE SHIPPED HOOK: scanning it ends at if-frame depth 0.
-HU_REAL=""
-for cand in "$DIR/../../git-hooks/pre-push" "$DIR/../../../.githooks/pre-push"; do
-  [ -f "$cand" ] && { HU_REAL="$cand"; break; }
-done
-[ -n "$HU_REAL" ] && echo "HERMETIC-CONSUMED $(cd "$(dirname "$HU_REAL")" && pwd -P)/pre-push"
+HU_REAL="$(sg_hook)"
+[ -n "$HU_REAL" ] && echo "HERMETIC-CONSUMED $HU_REAL"
 hu_depth() { # hu_depth <gate-file> -> the if-frame depth after scanning the shipped hook
   ( eval "$(awk '/^gate_argv_scan\(\) \{/,/^\}/' "$1" | sed 's/ifpost(r) } }$/ifpost(r) }; printf "DEPTH\\t%d\\n", NIF }/')"
     gate_argv_scan "$HU_REAL" render-agent-definitions.sh ) 2>/dev/null | awk -F'\t' '$1 == "DEPTH" {print $2}'
@@ -3597,11 +3602,8 @@ sh_sig() {
 # THE REAL HOOK TOO, in whichever layout this runs: the distribution's core/git-hooks/pre-push, or
 # a consumer's installed .githooks/pre-push. Its write-mode renderer line must scan D and its
 # --check line R, so the real-hook shape the near-miss copies is the one the scan actually sees.
-SH_HOOK=""
-for cand in "$DIR/../../git-hooks/pre-push" "$DIR/../../../.githooks/pre-push"; do
-  [ -f "$cand" ] && { SH_HOOK="$cand"; break; }
-done
-[ -n "$SH_HOOK" ] && echo "HERMETIC-CONSUMED $(cd "$(dirname "$SH_HOOK")" && pwd -P)/pre-push"
+SH_HOOK="$(sg_hook)"
+[ -n "$SH_HOOK" ] && echo "HERMETIC-CONSUMED $SH_HOOK"
 SH_RH="$( (eval "$(awk '/^gate_argv_scan\(\) \{/,/^\}/' "$GATE")"; gate_argv_scan "$SH_HOOK" render-agent-definitions.sh) 2>/dev/null \
   | awk -F'\t' '$1 == "D" || $1 == "R" {printf "%s%s[%s]", (n++ ? " " : ""), $1, $3}')"
 ss_assert "sh-real-229" "${SH_HOOK:+found} $SH_RH" "found D[--root .] R[--check --root .]" \
@@ -3745,11 +3747,8 @@ syntax_all() {
 }
 # SYNTAX_GLOB_END
 GLEOF
-GL_HOOK=""
-for cand in "$DIR/../../git-hooks/pre-push" "$DIR/../../../.githooks/pre-push"; do
-  [ -f "$cand" ] && { GL_HOOK="$cand"; break; }
-done
-[ -n "$GL_HOOK" ] && echo "HERMETIC-CONSUMED $(cd "$(dirname "$GL_HOOK")" && pwd -P)/pre-push"
+GL_HOOK="$(sg_hook)"
+[ -n "$GL_HOOK" ] && echo "HERMETIC-CONSUMED $GL_HOOK"
 ss_assert "gl-pre-span" "$(sed -n '/^# SYNTAX_GLOB_BEGIN$/,/^# SYNTAX_GLOB_END$/p' "${GL_HOOK:-/dev/null}" | cmp -s - "$GL/span" && echo same)" "same" \
   "the world's syntax step is the real hook's SYNTAX_GLOB span byte for byte"
 # PATHNAME SEMANTICS: the real span lists scripts/*.sh beside scripts/ai-dlc/*.sh, so a matcher whose
@@ -3859,7 +3858,6 @@ GL_D="$(av_run "$GATE" "$GL/drop")"
 ss_assert "gl-drop" "good=$(gl_st "$GL_D" scripts/ai-dlc/gl-good.sh) route=$(gl_st "$GL_D" syntax-route) all=$(gl_st "$GL_D" -)" "good=none route=none all=OK" \
   "theirs' hook drops the route: the push asks no syntax question, so nothing defers on it"
 fi
-rm -rf "$AV"
 
 echo "$NAME: shard $GROUP ran $((oks + fails)) assertions"
 echo
