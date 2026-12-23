@@ -122,7 +122,7 @@ part() { # <world> <name> <block...> -- a remediator part: real repair blocks, n
   for b in "$@"; do sibinject "$HERE/seed.block-$b.md"; printf '  (continued in the consumer record)\n\n'; done \
     > "$w/_bmad-output/planning-artifacts/s305/shards/stories-repair-p1/$n.md"
 }
-# THE CHECK FIELDS (BL-557). The join refuses, in every parts mode, a part holding a repaired entry
+# THE CHECK FIELDS (BL-557). The join refuses, in every parts mode, a part holding an entry of any disposition
 # and no `advisor:`/`derivations:` line under its triple, so every parts-mode invocation below is
 # preceded by `stamp <world>`, which APPENDS both lines to each part lacking them -- appended, so no
 # line number a predicate asserts moves, and found under the whole world, so a nested state dir is
@@ -1154,6 +1154,28 @@ p_cpfields() { # <join>
   AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
   [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:"
 }
+# CP9: A PART WHOSE ONLY ENTRY IS ESCALATED owes the two check lines (BL-1369). One world: 02.md a repaired part that
+# owes nothing more, 01.md one escalated entry with arm H's fields. a: 01.md stating neither line -> the join refuses it,
+# those two lines its only refusals, and --check-part prints the same two lines byte-for-byte; b: the same part with both
+# lines -> rc 0, CHECK-PART:. The join is asked with no stamp, which would write the lines.
+p_cpesconly() { # <join>
+  local j="$1" w d p jl
+  w="$(new_world)" || return 1
+  drive "$w" Edit "$w/$REL/$S21" "$AG1"
+  d="$w/$SLOT/shards/stories-repair-p1"; p="$d/01.md"
+  cp5_write "$d/02.md" "$CP5_DER" "$CHK_LINES"
+  printf '### F-5 — MAJOR\n- disposition: escalated\n- edit: %s/%s:4 (escalated)\n%s' "$REL" "$S22" "$CP5_DER" > "$p"
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --sprint 305 --artifact stories --pass 1 --artifact-path "$SLOT" \
+    --since 2000-01-01T00:00:00Z --until "$(jnow)" > "$JO" 2>&1; RC=$?
+  jl="$(grep '^REFUSED: ' "$JO")" || jl=""
+  [ "$RC" -eq 2 ] && [ "$(grep -c '^REFUSED: ' "$JO")" = 2 ] && has "$JO" "REFUSED: 01.md: no advisor: line; " \
+    && has "$JO" "REFUSED: 01.md: no derivations: line; " || { echo "CP9 a: the join did not refuse exactly the two check lines (rc=$RC)" >> "$JO"; return 1; }
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && [ "$(grep '^REFUSED: ' "$JO")" = "$jl" ] || { echo "CP9 a: --check-part did not print the join's two lines (rc=$RC): $jl" >> "$JO"; return 1; }
+  printf '\n- advisor: called\n- derivations: replayed 0\n' >> "$p"
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:" || { echo "CP9 b: --check-part did not pass the part stating both lines (rc=$RC)" >> "$JO"; return 1; }
+}
 # CP6: a NO-EDIT `edit:` line cites nothing (BL-974, the s324 stories-serial lane-1 shape). One world, one
 # part: a repaired entry whose edit the ledger holds, then a skipped entry whose edit: line carries
 # `Ghost_Notes.md`, a file no ledger row names. a: `n/a (no edit; ...)` -> the join JOINS and --check-part
@@ -1358,8 +1380,8 @@ p_rulingtab() { # a TAB inside a heading is a space: the heading's tail is never
   [ "$r1" -eq 2 ] && [ "$RC" -eq 0 ] && ! has "$JO" "REFUSED"
 }
 p_chkjoined() { # --escalations over a JOINED record: a shard with no repaired entry stating `not replayed` is
-  # exempt, as the parts-mode join exempted it (rc 0, its escalation printed); the same line in the shard
-  # holding the repaired entry is refused
+  # exempt in record mode, where a record joined before parts mode bound such a part must still read (rc 0,
+  # its escalation printed); the same line in the shard holding the repaired entry is refused
   esc_rec "$1" '<!-- shard: 01.md -->\n- advisor: called\n- derivations: replayed 2\n\n### F-1 — MAJOR\n- disposition: repaired\n- edit: n/a (no edit)\n\n<!-- shard: 02.md -->\n- advisor: called\n- derivations: not replayed\n\n### F-2 — MAJOR\n- disposition: escalated\n- edit: n/a\n'
   local r0="$RC"; has "$JO" "ESCALATED: 02.md F-2 — MAJOR" && ! has "$JO" "REFUSED" || return 1
   esc_rec "$1" '<!-- shard: 01.md -->\n- advisor: called\n- derivations: not replayed\n\n### F-1 — MAJOR\n- disposition: repaired\n- edit: n/a (no edit)\n\n<!-- shard: 02.md -->\n- advisor: called\n- derivations: replayed 1\n\n### F-2 — MAJOR\n- disposition: escalated\n- edit: n/a\n'
@@ -1520,8 +1542,9 @@ p_markderive() { # <wfd>
   sd="$w/_bmad-output/planning-artifacts/s9/shards"
   mkdir -p "$sd/coe-repair-p1" "$sd/requirements-party-repair" "$sd/coe-party-serial-repair-p1" "$sd/plain" || return 1
   for f in coe-repair-p1/2 coe-repair-p1/7 requirements-party-repair/05 requirements-party-repair/03 coe-party-serial-repair-p1/lane-1 coe-repair-p1/3 plain/4; do
-    # one escalated entry carrying arm H's three fields: --mark runs the join's --check-part, which judges them
-    printf '# part\n\nbody\n\n### F-1 — MINOR\n- disposition: escalated\n- edit: n/a\n- derivation: n/a (no factual claim)\n' > "$sd/$f.md" || return 1
+    # one escalated entry carrying arm H's three fields and the two check lines: --mark runs the join's
+    # --check-part, which judges them on a repair part (plain/4 is none, and its lines are read by nothing)
+    printf '# part\n\nbody\n\n- advisor: called\n- derivations: replayed 0\n\n### F-1 — MINOR\n- disposition: escalated\n- edit: n/a\n- derivation: n/a (no factual claim)\n' > "$sd/$f.md" || return 1
   done
   mk_last() { last="$(tail -n 1 "$1")"; }
   wfd_run "$1" --mark "$sd/coe-repair-p1/2.md" carry-over-evaluation remediator 2 findings=1 > /dev/null 2>&1 || return 1
@@ -1554,8 +1577,8 @@ p_markderive() { # <wfd>
 # rewritten bytes); (b) a stale fence -> 64, the file byte-identical, FAIL relayed, no deferral remedy
 # (files mode); (b2) the same in a section-split shard dir -> the deferral remedy offered; (c) a
 # `deferred` line over a stale fence -> marked, untouched; (d) a non-repair shard dir (the not-a-
-# remediator control) and (e) a part holding no repaired entry, both stale -> marked, `not replayed`
-# untouched; (f) a joined record under --mark-repair -> the `not replayed` inside its
+# remediator control), stale -> marked, `not replayed` untouched; (e) a part whose only entry is escalated,
+# stale -> replayed as (b) is: 64, the file byte-identical, FAIL relayed; (f) a joined record under --mark-repair -> the `not replayed` inside its
 # `<!-- shard: 01 -->` body untouched, the serial block's own line `replayed 3` (the whole file's
 # count, over two triples), sealed. R804 names the case that failed. Takes the wfd to drive.
 # The entry's `siblings:` line follows its fence, so every fence line keeps the number the cases assert: --mark
@@ -1606,9 +1629,10 @@ p_replay() { # <wfd>
   f="$sd/plain/04.md"; r804_part "$f" 'not replayed' 3
   R804=d; wfd_run "$1" --mark "$f" review seat 04 findings=1 > "$w/d.out" 2>&1 || return 1
   [ "$(grep -c '^- \*\*derivations:\*\* not replayed$' "$f")" = 1 ] || return 1
-  f="$sd/stories-repair-p1/05.md"; r804_part "$f" 'not replayed' 3 escalated
-  R804=e; wfd_run "$1" --mark "$f" stories remediator 05 findings=1 > "$w/e.out" 2>&1 || return 1
-  [ "$(grep -c '^- \*\*derivations:\*\* not replayed$' "$f")" = 1 ] || return 1
+  f="$sd/stories-repair-p1/05.md"; r804_part "$f" 'not replayed' 3 escalated; cp "$f" "$w/e.before"
+  R804=e; wfd_run "$1" --mark "$f" stories remediator 05 findings=1 > "$w/e.out" 2>&1; rc=$?
+  [ "$rc" = 64 ] && cmp -s "$f" "$w/e.before" \
+    && has "$w/e.out" "states 'derivations: not replayed', and the replay this call ran failed: FAIL: 1 stale" || return 1
   f="$pa/s9/stories-repair-p1.md"
   { printf '# Repair record\n\n<!-- shard: 01 -->\n'; r804_part /dev/stdout 'not replayed' 2
     printf '\n- artifact: _bmad-output/planning-artifacts/s9/data.txt\n- artifact_sha_before: y\n- artifact_sha_after: z\n- advisor: called\n- derivations: not replayed\n\n### S-1 — MAJOR\n- disposition: repaired\n- edit: n/a (no edit)\n\n```derived\n$ grep -c . _bmad-output/planning-artifacts/s9/data.txt\n3\n```\n'; } > "$f"

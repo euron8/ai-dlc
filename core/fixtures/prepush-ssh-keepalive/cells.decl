@@ -1,0 +1,3 @@
+# prepush-ssh-keepalive's starts of the push hooks (BL-879 grammar). Both hooks, and every file cut from them, are asked
+# in process. The consumer hook is started once, by the equivalence cell on a delete-only push.
+cli core/git-hooks/pre-push cli-delete

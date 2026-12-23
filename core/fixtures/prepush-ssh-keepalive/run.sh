@@ -10,7 +10,8 @@
 # git will actually run and prints one warning line when it is 0. This drives that block.
 #
 # WHAT IT DRIVES. The block between `# KEEPALIVE_BEGIN` and `# KEEPALIVE_END`, extracted
-# from the shipping hook and run with the two arguments git hands a pre-push hook. Not the
+# from the shipping hook, held inside a function as the hook holds it inside pph_main, and
+# called in process with the two arguments git hands a pre-push hook. Not the
 # whole hook: that would run the whole suite. So the extraction is itself guarded — it
 # must be non-empty against an impossible-sentinel control that is empty, the block must
 # sit ABOVE the first `step` (so it runs before the long idle, at top level), and its
@@ -23,8 +24,13 @@
 # config are switched off so an operator's core.sshCommand cannot answer for a seed.
 #
 # THE OTHER TOP-OF-HOOK SPANS. Arms S1-S2 hold the SIGPIPE span (BL-999) in both hooks and core/scripts/hermetic-run.sh,
-# and D1-D4 the PUSH_DELETE span (BL-1010) in both hooks: D3 drives each REAL hook end to end on a delete-only push,
+# and D1-D4 the PUSH_DELETE span (BL-1010) in both hooks: D3 asks each REAL hook's pph_main for a delete-only push,
 # D4 cuts each hook at its gate and requires an update and a mixed push to pass it.
+#
+# IN PROCESS (BL-878). Every ask goes through lib/inproc.sh's inproc_run, which sources the file it is given inside its
+# own subshell. Neither hook is sourced at file level: the two share a basename and the entry name pph_main. One start of
+# the consumer hook stays, the cli-delete cell, compared with its in-process twin. S2's two probe starts stay as well; the
+# reason is beside them. A status of 125, 126 or 127 from an ask is the harness failing, never an answer: FIXTURE BROKEN.
 #
 # DIST-ONLY: the subject is `.githooks/pre-push`, which install.sh never ships.
 #
@@ -37,11 +43,19 @@ HOOK="$(cd "$HERE/../../.." && pwd)/.githooks/pre-push"
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+. "$HERE/../lib/hook-drive.sh" || { echo "FIXTURE ERROR: lib/hook-drive.sh not found" >&2; exit 2; }
 broken() { printf '  FAIL  %s\n' "$1" >&2; echo "prepush-ssh-keepalive: FIXTURE BROKEN" >&2; exit 2; }
 
 echo "prepush-ssh-keepalive:"
 [ -f "$HOOK" ] || broken "no .githooks/pre-push at $HOOK"
 printf '  ..    RESOLVED %s\n' "$HOOK"
+CHOOK="$(cd "$HERE/../.." && pwd)/git-hooks/pre-push"
+[ -f "$CHOOK" ] || broken "no core/git-hooks/pre-push at $CHOOK"
+for hk in "$HOOK" "$CHOOK"; do
+  grep -qxF 'pph_main() {' "$hk" && grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$hk" \
+    || broken "$hk lacks the pph_main() { line or the column-0 source guard, so it cannot be asked in process"
+done
 
 SSH_BIN="$(command -v ssh 2>/dev/null)" || SSH_BIN=""
 [ -n "$SSH_BIN" ] || broken "no ssh on PATH — the block's only subject is ssh -G, so nothing here could fire"
@@ -77,6 +91,10 @@ else
   bad "expected exactly one top-level invocation line in the block, found $n_call"
 fi
 
+# The block as the hook runs it: inside a function, under the hook's own `set -uo pipefail`.
+KB="$WORK/kb.sh"
+{ printf 'kb_main() {\nset -uo pipefail\n'; cat "$BLOCK"; printf '}\n'; } > "$KB"
+
 # ---------------------------------------------------------------- the seeds --
 BAD_CFG="$WORK/bad.cfg"      # no keepalive anywhere
 GOOD_CFG="$WORK/good.cfg"    # keepalive on the alias
@@ -106,17 +124,39 @@ SCP_URL="git@keepalive-probe-alias:owner/repo.git"
 SSHURL="ssh://git@keepalive-probe-alias:2222/owner/repo.git"
 HTTPS_URL="https://keepalive-probe-alias/owner/repo.git"
 
-# drive <block> <repo> <out> [VAR=val ...] -- <args...>
-# Runs the block with global/system git config off and a controlled environment. The
-# exit code goes to <out>.rc and stdout+stderr to <out>.
+# answered <status> <what> <output file>: called in THIS shell, since `broken` inside a subshell would end only that.
+answered() {
+  case "$1" in
+    125|126|127|'') broken "$2: status [$1] is the harness failing to source or call its subject, not an answer: $(head -c 300 "$3" 2>/dev/null)" ;;
+  esac
+}
+# ask <declared subject> <file> <dir> <stdin> <out> [VAR=val ...] -- <entry> [args...]
+# <entry> of <file>, a file cut from <declared subject>, in process: cwd <dir>, no GIT_* location or ssh override,
+# global/system git config off, then each VAR=val. INPROC_LOADED names the hook the file was cut from, so the pass is
+# counted there. The exit code goes to <out>.rc and stdout+stderr to <out>.
+ask() {
+  local subj="$1" file="$2" dir="$3" in="$4" out="$5" r; shift 5
+  (
+    cd "$dir" || exit 125
+    unset GIT_SSH_COMMAND GIT_SSH GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do export "${1?}"; shift; done
+    [ "$#" -gt 1 ] || exit 125
+    shift
+    INPROC_LOADED="$subj"
+    inproc_run "$file" "$@"
+  ) < "$in" > "$out" 2>&1
+  r=$?
+  echo "$r" > "$out.rc"
+  answered "$r" "$1 ... ($file)" "$out"
+}
+# drive <repo> <out> [VAR=val ...] -- <args...>: the KEEPALIVE block, with git's two arguments or none.
 drive() {
-  local blk="$1" repo="$2" out="$3"; shift 3
+  local repo="$1" out="$2"; shift 2
   local envs=()
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   [ "$#" -gt 0 ] && shift
-  ( cd "$repo" && env -u GIT_SSH_COMMAND -u GIT_SSH GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-      ${envs[@]+"${envs[@]}"} "$BASH_BIN" "$blk" "$@" ) </dev/null > "$out" 2>&1
-  echo $? > "$out.rc"
+  ask "$HOOK" "$KB" "$repo" /dev/null "$out" ${envs[@]+"${envs[@]}"} -- kb_main "$@"
 }
 fired()  { grep -q 'pre-push: WARNING -- ssh host alias "keepalive-probe-alias" has no keepalive' "$1"; }
 silent() { [ ! -s "$1" ]; }
@@ -137,39 +177,40 @@ expect_silent() { # expect_silent <label> <out>
 }
 
 # ---------------------------------------------------------------- the arms --
+echo "HERMETIC-CONSUMED .githooks/pre-push"
 P="PATH=/usr/bin:/bin"
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/a"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/a"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SCP_URL"
 expect_fire "A1 GIT_SSH_COMMAND, scp-style URL, config without keepalive" "$WORK/a"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/b"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SSHURL"
+drive "$REPO_PLAIN" "$WORK/b"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SSHURL"
 expect_fire "A2 ssh:// URL with a port, config without keepalive" "$WORK/b"
 
-drive "$BLOCK" "$REPO_CORE"  "$WORK/c"  "$P" -- origin "$SCP_URL"
+drive "$REPO_CORE"  "$WORK/c"  "$P" -- origin "$SCP_URL"
 expect_fire "A3 core.sshCommand branch, config without keepalive" "$WORK/c"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/d"  "$P" "GIT_SSH=$WRAPBIN/ssh" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/d"  "$P" "GIT_SSH=$WRAPBIN/ssh" -- origin "$SCP_URL"
 expect_fire "A4 GIT_SSH branch (exec'd directly), config without keepalive" "$WORK/d"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/e"  "PATH=$WRAPBIN:/usr/bin:/bin" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/e"  "PATH=$WRAPBIN:/usr/bin:/bin" -- origin "$SCP_URL"
 expect_fire "A5 default branch (plain ssh on PATH), config without keepalive" "$WORK/e"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/f"  "$P" "GIT_SSH_COMMAND=ssh -F $GOOD_CFG" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/f"  "$P" "GIT_SSH_COMMAND=ssh -F $GOOD_CFG" -- origin "$SCP_URL"
 expect_silent "N1 config WITH ServerAliveInterval 60 on the alias" "$WORK/f"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/g"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG -o ServerAliveInterval=60" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/g"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG -o ServerAliveInterval=60" -- origin "$SCP_URL"
 expect_silent "N2 same bad config, keepalive given by -o on the command (the EFFECTIVE value is read, not the file)" "$WORK/g"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/h"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$HTTPS_URL"
+drive "$REPO_PLAIN" "$WORK/h"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$HTTPS_URL"
 expect_silent "N3 https URL with the bad config (not an ssh transport)" "$WORK/h"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/i"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" --
+drive "$REPO_PLAIN" "$WORK/i"  "$P" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" --
 expect_silent "N4 no arguments (a hand run, or a fixture driving the hook) under set -u" "$WORK/i"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/j"  "PATH=$WRAPBIN:/usr/bin:/bin" "GIT_SSH_COMMAND=myssh-wrapper" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/j"  "PATH=$WRAPBIN:/usr/bin:/bin" "GIT_SSH_COMMAND=myssh-wrapper" -- origin "$SCP_URL"
 expect_silent "N5 a non-ssh command (a wrapper that WOULD report interval 0 if asked)" "$WORK/j"
 
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/k"  "PATH=$NOSSH" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SCP_URL"
-drive "$BLOCK" "$REPO_PLAIN" "$WORK/k2" "PATH=$WITHSSH" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/k"  "PATH=$NOSSH" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SCP_URL"
+drive "$REPO_PLAIN" "$WORK/k2" "PATH=$WITHSSH" "GIT_SSH_COMMAND=ssh -F $BAD_CFG" -- origin "$SCP_URL"
 if silent "$WORK/k" && rc0 "$WORK/k" && fired "$WORK/k2"; then
   ok "N6 no ssh on PATH: silent, while the twin PATH differing by one ssh symlink fires"
 else
@@ -180,9 +221,7 @@ fi
 # Both sit above the first step of BOTH pre-push hooks, as this file's block does, so they are held here. CHOOK is the
 # consumer hook as it sits in this repo; HRUN is the sandbox runner, the third carrier of the SIGPIPE span. Every arm
 # below asserts a value in both directions; none is satisfied by a span or a hook that emits nothing.
-CHOOK="$(cd "$HERE/../.." && pwd)/git-hooks/pre-push"
 HRUN="$(cd "$HERE/../.." && pwd)/scripts/hermetic-run.sh"
-[ -f "$CHOOK" ] || broken "no core/git-hooks/pre-push at $CHOOK"
 [ -f "$HRUN" ] || broken "no core/scripts/hermetic-run.sh at $HRUN"
 PERL_BIN="$(command -v perl 2>/dev/null)" || PERL_BIN=""
 [ -n "$PERL_BIN" ] || broken "no perl on PATH: the SIGPIPE arms need it to start a bash with SIGPIPE at its DEFAULT"
@@ -200,6 +239,9 @@ fi
 # default before it execs bash, so both sides are forced whatever this fixture inherited (a push runs it with SIGPIPE
 # ignored, a hand run with the default). The writer is `yes` into `head -1`: killed (141) under the default, an EPIPE
 # exit under the ignore. The control, the same probe without the span, must read 141, or the probe cannot discriminate.
+# BOTH STAY PROCESSES: bash cannot reset a signal that was ignored when it started, so no subshell of a fixture a push
+# runs can give the probe a default SIGPIPE. Neither file is a declared subject (one holds the span's lines above the
+# probe, the other the probe alone), so neither start has a cells.decl row; both count in invocations.decl's `*`.
 PROBE="yes | head -1 >/dev/null; echo \"w=\${PIPESTATUS[0]}\""
 { cat "$WORK/sp.d"; printf '%s\n' "$PROBE"; } > "$WORK/sp.with.sh"
 printf '%s\n' "$PROBE" > "$WORK/sp.without.sh"
@@ -223,63 +265,95 @@ else
 fi
 # D2. The predicate on the five shapes git can hand a hook: a delete (sha1 and sha256 widths) is a delete; a new branch
 # (all-zero REMOTE sha, the near-miss carrying zeros in the wrong field), a delete beside an update, and an empty
-# stdin are not. One bash start reads all five; the answer is a string, so a predicate that answers one way for
-# every input cannot produce it.
+# stdin are not. One ask reads all five; the answer is a string, so a predicate that answers one way for every input
+# cannot produce it. The asking function is written into the sourced file: inproc_run removes this file's own functions.
 Z40=0000000000000000000000000000000000000000
 Z64=0000000000000000000000000000000000000000000000000000000000000000
 H40=1111111111111111111111111111111111111111
 { cat "$WORK/pd.d"
-  printf 'v=""\n'
+  printf 'pd_cells() {\nv=""\n'
   printf 'push_delete_only "(delete) %s refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$Z40" "$H40"
   printf 'push_delete_only "(delete) %s refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$Z64" "$H40"
   printf 'push_delete_only "refs/heads/x %s refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$H40" "$Z40"
   printf 'push_delete_only "(delete) %s refs/heads/x %s\nrefs/heads/y %s refs/heads/y %s" && v="${v}T" || v="${v}F"\n' "$Z40" "$H40" "$H40" "$H40"
   printf 'push_delete_only "" && v="${v}T" || v="${v}F"\n'
-  printf 'echo "$v"\n'; } > "$WORK/pd.cells.sh"
-pd_got="$("$BASH_BIN" "$WORK/pd.cells.sh" 2>&1)"
+  printf 'echo "$v"\n}\n'; } > "$WORK/pd.cells.sh"
+ask "$HOOK" "$WORK/pd.cells.sh" "$WORK" /dev/null "$WORK/pd.got" -- pd_cells
+pd_got="$(cat "$WORK/pd.got")"
 if [ "$pd_got" = TTFFF ]; then
   ok "D2 push_delete_only: delete40 T, delete64 T, new branch F, delete+update F, empty F"
 else
   bad "D2 push_delete_only answered [$pd_got] for delete40/delete64/new-branch/mixed/empty, want TTFFF"
 fi
-# D3. The REAL hooks, end to end, handed a delete-only push the way git hands it (two arguments, the ref line on stdin),
-# from a scratch repository: exit 0 and exactly the one line saying no step runs. A hook that lost the early exit runs
-# its steps and prints more; one that lost the stdin read prints nothing of the kind.
+# D3. The REAL hooks, handed a delete-only push the way git hands it (two arguments, the ref line on stdin), from a
+# scratch repository: exit 0, exactly the one line saying no step runs, and nothing on stderr. A hook that lost the early
+# exit runs its steps and prints more; one that lost the stdin read prints nothing of the kind.
 REPO_DEL="$WORK/del"; git init -q "$REPO_DEL" || broken "git init failed"
+DEL_IN="$WORK/del.in"
+printf '(delete) %s refs/heads/gone %s\n' "$Z40" "$H40" > "$DEL_IN"
+DWANT='pre-push: every ref in this push is a delete (all-zero local sha): no tree is delivered, so no step runs.'
+CWANT='pre-push: every ref in this push is a delete (all-zero local sha): no tree is delivered, so no later step runs.'
+# del_side <hook> <route i|c> <out> [NAME=value ...]: the delete-only push of the hook, asked in process (i) or started
+# (c), both through hook_drive from the same tree with the same arguments and stdin. stdout to <out>, stderr to
+# <out>.err, status to <out>.rc. INPROC_LOADED is empty: the file sourced is the declared hook itself.
+del_side() {
+  local hk="$1" route="$2" o="$3"; shift 3
+  DEL_ERR="$o.err"
+  ( if [ "$route" = c ]; then
+      bash() { command bash "$@" < "$DEL_IN" 2> "$DEL_ERR"; }
+    else
+      bash() { local f="$1"; shift; INPROC_LOADED=""; inproc_run "$f" pph_main "$@" < "$DEL_IN" 2> "$DEL_ERR"; }
+    fi
+    hook_drive --hook "$hk" "$REPO_DEL" "$o" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@" -- origin "file:///nowhere/x.git" ) > "$o.rc"
+  answered "$(cat "$o.rc")" "delete-only push of $hk, route $route" "$DEL_ERR"
+}
+echo "HERMETIC-CONSUMED core/git-hooks/pre-push"
 for hk in "$HOOK" "$CHOOK"; do
-  out="$WORK/del.$(basename "$(dirname "$hk")")"
-  printf '(delete) %s refs/heads/gone %s\n' "$Z40" "$H40" \
-    | ( cd "$REPO_DEL" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-          AI_DLC_READSET_LIVE_TRACE=0 "$BASH_BIN" "$hk" origin "file:///nowhere/x.git" ) > "$out" 2>&1
-  r=$?
-  case "$hk" in "$HOOK") want='pre-push: every ref in this push is a delete (all-zero local sha): no tree is delivered, so no step runs.' ;;
-                *) want='pre-push: every ref in this push is a delete (all-zero local sha): no tree is delivered, so no later step runs.' ;; esac
-  if [ "$r" -eq 0 ] && [ "$(cat "$out")" = "$want" ]; then
-    ok "D3 ${hk#"$(cd "$HERE/../../.." && pwd)/"} on a delete-only push: exit 0 and only the no-step line"
+  lbl="${hk#"$(cd "$HERE/../../.." && pwd)/"}"
+  case "$hk" in "$HOOK") want="$DWANT"; out="$WORK/del.dist" ;; *) want="$CWANT"; out="$WORK/del.cons" ;; esac
+  del_side "$hk" i "$out"
+  if [ "$(cat "$out.rc")" = 0 ] && [ "$(cat "$out")" = "$want" ] && [ ! -s "$out.err" ]; then
+    ok "D3 $lbl on a delete-only push: exit 0, only the no-step line, stderr empty"
   else
-    bad "D3 ${hk#"$(cd "$HERE/../../.." && pwd)/"} on a delete-only push: rc=$r [$(head -c 300 "$out")]"
+    bad "D3 $lbl on a delete-only push: rc=$(cat "$out.rc") stdout [$(head -c 300 "$out")] stderr [$(head -c 300 "$out.err")]"
   fi
 done
 # D4. D3's ALLOW twin, through each hook's OWN bytes: line 1 through the gate's closing `fi` (the first `fi` at column 0
-# after the PUSH_DELETE_END line), with one marker line appended, then, for a hook whose body is the function pph_main,
-# its closing `}` and the call. An update push and a mixed push must reach the marker; the delete must not. A call site
-# that exits on every push passes D1-D3 and fails here.
+# after the PUSH_DELETE_END line), with one marker line and pph_main's closing `}` appended. An update push and a mixed
+# push must reach the marker; the delete must not. A call site that exits on every push passes D1-D3 and fails here.
+printf 'refs/heads/x %s refs/heads/x %s\n' "$H40" "$Z40" > "$WORK/d4.in.update"
+printf '(delete) %s refs/heads/y %s\nrefs/heads/x %s refs/heads/x %s\n' "$Z40" "$H40" "$H40" "$H40" > "$WORK/d4.in.mixed"
+printf '(delete) %s refs/heads/y %s\n' "$Z40" "$H40" > "$WORK/d4.in.delete"
 for hk in "$HOOK" "$CHOOK"; do
   tag="$(basename "$(dirname "$hk")")"; pre="$WORK/gate.$tag.sh"
   awk '{ print } $0 == "# PUSH_DELETE_END" { s = 1 } s && $0 == "fi" { f = 1; exit } END { exit (f ? 0 : 1) }' "$hk" > "$pre" \
     || broken "D4: no column-0 \`fi\` after PUSH_DELETE_END in $hk, so the gate cannot be cut out"
-  printf 'echo PAST-THE-GATE\n' >> "$pre"
-  if grep -qx 'pph_main() {' "$pre"; then printf '}\npph_main "$@"\n' >> "$pre"; fi
+  printf 'echo PAST-THE-GATE\n}\n' >> "$pre"
   d4=""
-  for ln in "refs/heads/x $H40 refs/heads/x $Z40" "(delete) $Z40 refs/heads/y $H40
-refs/heads/x $H40 refs/heads/x $H40" "(delete) $Z40 refs/heads/y $H40"; do
-    o="$(printf '%s\n' "$ln" | ( cd "$REPO_DEL" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE GIT_CONFIG_GLOBAL=/dev/null \
-          GIT_CONFIG_NOSYSTEM=1 "$BASH_BIN" "$pre" origin "file:///nowhere/x.git" ) 2>&1)"; r=$?
-    case "$r:$o" in 0:PAST-THE-GATE) d4="${d4}P" ;; "0:pre-push: every ref"*) d4="${d4}D" ;; *) d4="${d4}?" ;; esac
+  for sh in update mixed delete; do
+    out="$WORK/d4.$tag.$sh"
+    ask "$hk" "$pre" "$REPO_DEL" "$WORK/d4.in.$sh" "$out" -- pph_main origin "file:///nowhere/x.git"
+    case "$(cat "$out.rc"):$(cat "$out")" in 0:PAST-THE-GATE) d4="${d4}P" ;; "0:pre-push: every ref"*) d4="${d4}D" ;; *) d4="${d4}?" ;; esac
   done
   if [ "$d4" = PPD ]; then ok "D4 $tag cut at its gate: an update and a mixed push pass it, a delete stops at it"
   else bad "D4 $tag cut at its gate answered [$d4] for update/mixed/delete, want PPD"; fi
 done
+# cli-delete. The consumer hook STARTED on that delete-only push, against D3's in-process answer for it: stdout, stderr
+# and exit status compared separately. The same outcome of .githooks/pre-push is prepush-worktree-env-scrub's cli-pass.
+del_side "$CHOOK" c "$WORK/del.cli" FXCELL=cli-delete
+for s in cli cons; do
+  [ "$(cat "$WORK/del.$s.rc")" = 0 ] && grep -qxF "$CWANT" "$WORK/del.$s" \
+    || broken "cli-delete: the $s side exited $(cat "$WORK/del.$s.rc") (want 0) or did not print the no-later-step line: [$(head -c 300 "$WORK/del.$s")]"
+done
+eq=""
+cmp -s "$WORK/del.cli" "$WORK/del.cons" || eq="$eq stdout"
+cmp -s "$WORK/del.cli.err" "$WORK/del.cons.err" || eq="$eq stderr"
+cmp -s "$WORK/del.cli.rc" "$WORK/del.cons.rc" || eq="$eq exit"
+if [ -z "$eq" ]; then
+  ok "cli-delete: core/git-hooks/pre-push started and asked in process agree on stdout, stderr and exit 0 for a delete-only push"
+else
+  bad "cli-delete: started and in process disagree on:$eq -- stderr started [$(head -c 200 "$WORK/del.cli.err")] in process [$(head -c 200 "$WORK/del.cons.err")]"
+fi
 
 
 report_end prepush-ssh-keepalive

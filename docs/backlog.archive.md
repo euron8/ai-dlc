@@ -55772,3 +55772,53 @@ Provenance: batch 286, release SKIPLATE; id allocated by lead ai-dlc-99.
 **LANDED (v0.1379.0).** Batch 286, release SKIPLATE. The done condition is met by the block above; arm SK of fixture `hermetic-runner` holds it, and each of its cells was failed once by hand with a one-line change to the runner. On an installed consumer with the older `predicate-differential.sh`, `predicate-reclassification` now exits 0 with one excuse line, one PENDING row and a store entry ending `#pending 1`; as installed it exits 0 with neither line.
 
 verify: sh o="$(bash core/fixtures/hermetic-runner/run.sh 2>/dev/null)" || exit 1; case "$o" in *"  ok    SK: consumer SKIP before the input prints: exit 0"*) exit 0 ;; esac; exit 1
+## BL-1369 — a repair part holding only escalated entries is exempt from the advisor and derivations lines, so its `not replayed` is neither replayed nor refused
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/join-remediator-shards.sh` (`checks_field`) and `core/scripts/wait-for-deliverable.sh` (`--mark`).
+
+**LANDED (v0.1380.0).** Batch 286, release PARTCHECK; filed and closed in one release. All six items are built.
+
+Goal: a repair part owes its `- advisor:` and `- derivations:` lines as soon as it holds an entry, whatever that entry's disposition. One done condition: on a seeded part whose only entry is escalated, the base gives rc 0 and the tip rc 2 with the join's two lines, the same part with both lines gives rc 0, and `derivations: not replayed` in an escalated-only part is replayed by `--mark`.
+
+Defect: `checks_field`, in parts mode, counted only entries dispositioned `repaired` and returned before judging a part that held none. So `--check-part`, and the parts join that calls the same function, exited 0 on a part whose entries were all escalated: with neither line, with one, or with `derivations: not replayed`. `wait-for-deliverable.sh --mark` runs the same function to find what to replay, got no line back, and sealed the part with its derivations neither replayed nor checked.
+
+Cause: the parts branch of `checks_field` returned at once when its counter was zero, and that counter rose only on an entry dispositioned `repaired`.
+
+Work list:
+
+1. Built. `checks_field` counts every line that carries a disposition (`core/scripts/join-remediator-shards.sh:1713 "nent++"`) and a part is exempt only when it holds none (`:1724 "if (nent == 0) return"`). The seal's `--check-part` and the parts join read the one function, so they refuse the same bytes. A part with a title and prose and no entry is still exempt.
+2. Built. The join's own self-check now expects both refusals on an escalated-only part, and asks about an entry-less part directly after it, so a count carried over from the part before stops the script.
+3. Built. The comments and test texts that stated the old exemption are corrected.
+4. Built. Cell CP9 of fixture `remediator-shard-join` (`core/fixtures/remediator-shard-join/lib.sh:1161 "p_cpesconly() {"`): the join refuses the part for those two lines and nothing else, `--check-part` prints the same two lines, and the part with both lines passes.
+5. Built. Cell EC41 expected `--mark` to seal an escalated-only part stating `not replayed` over a stale fence. It now expects the refusal, exit 64, with the file unchanged. The parts of cell EC40 carry both lines.
+6. Built. `core/team-roles/remediator.md` says that a part that holds entries and edited no file carries the two lines with no triple. `core/team-roles/appendix/remediator-shard.md` says what `--check-part` judges; it said the check did not read these lines.
+
+The catch on record, measured read-only on graph's working tree at 1b8e601e6, with the shipping `checks_field` and a two-token candidate, over the 92 shard repair parts (s317 to s327) that hold entries and no repaired entry. The base finds nothing in any of the 92. Their derivations line reads:
+
+| Derivations line | Parts |
+|---|---|
+| `replayed <n>` | 77 |
+| `not replayed` | 9: s321 stories-party-serial-repair-p1 lane-7 and lane-17; s324 requirements-repair-p1/6.md and stories-serial-repair-p1 lane-1, -9, -11, -12 and -18; s327 architecture-serial-repair-p1/lane-1.md |
+| `deferred to the join` | 2: s319 stories-elicitation-repair-p1/15.md, s325 stories-party-serial-repair-p1/lane-1.md |
+| neither line in the part | 4, all from s317 to s319, before the rule |
+
+- The 2 deferred parts are an upper bound on what the change refuses there: the mode markers are gone from that tree, and kept lane copies were not evaluated.
+- 0 parts from s320 on lack either line.
+- Under the change the seal replays and checks the 77, where it checked none.
+- Whether any fence in those parts is stale was NOT measured, and it is available: one `validate-artifact-derivations.sh` call per part on a scratch clone.
+
+Exposure: a part sealed by the old engine in a round still open when a consumer updates is refused at the join. On graph today that is one part, s327 architecture-serial-repair-p1/lane-1.md, and only if that round is joined again.
+
+Left as it is, by decision: record mode's exemption. A joined record is read shard by shard, and a shard with no repaired entry still owes nothing there, so records joined before this rule still read.
+
+Result: on one seeded escalated-only part, base against tip: neither line, `--check-part` rc 0 against rc 2 with both lines named; both lines, rc 0 on each; `replayed 1` over one stale fence, `--mark` sealed it on the base and exits 64 on the tip with the file unchanged.
+
+Step: n/a
+
+Related: BL-557 (the two lines), BL-804 and BL-816 (the replay at the seal), BL-974. BL-868: zero tests depend on load; the new cell reads no clock but the join's `--until`.
+
+The receipt below: on the tree before this release it fails because the function does not exist there (rc 127); the discriminating run is this release's `lib.sh` over the earlier join, rc 1.
+
+Provenance: batch 286, release PARTCHECK; built and filed by ai-dlc-n8.
+
+verify: sh [ -f core/fixtures/remediator-shard-join/lib.sh ] || exit 9; ( NAME=bl1369-receipt; . core/fixtures/remediator-shard-join/lib.sh > /dev/null; p_cpesconly "$JOIN" )

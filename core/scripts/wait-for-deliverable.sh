@@ -685,7 +685,7 @@ seal_of() {
 #      replayed` is REPLAYED here, because the join refuses that line and a refusal there costs a whole
 #      re-dispatch (BL-804). Which lines count is the JOIN's own judgment: the sibling
 #      join-remediator-shards.sh's checks_field is extracted and run (CF_LINES=1) on the body plus a
-#      provisional marker of this call's token, so a part holding no repaired entry, and in a joined
+#      provisional marker of this call's token, so a part holding no dispositioned entry, and in a joined
 #      record every shard segment above the block this call closes, is left as written. When it names
 #      lines, the sibling validate-artifact-derivations.sh runs on the snapshot, with
 #      AI_DLC_PROJECT_ROOT the state dir's parent and AI_DLC_DERIV_SUPERSEDE_FROM the file (so the
