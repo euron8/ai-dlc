@@ -232,5 +232,58 @@ if [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha='
   ok "CS-J10e: a BADFORM line in a joined lane part sealed by its seat-complete: line: the serial writer's mark succeeds, with one WARN"
 else bad "CS-J10e: a lane part's BADFORM line refused the serial writer or gave no WARN: rc=$MRC warn=$_w: $(head -2 "$WORK/mark.out")"; fi
 
+# CS-J10g..o: NOSOURCE, a dispositioned entry with no source: line (term 9). mk_ns <variant> [engine]: seal that world.
+NS="architecture-party-serial-repair-p1.md: the entry 'sweep — after every lane' carries a disposition and no 'source:' line; a party repair names the seat finding it applies as 'source: <seat-file>#<finding-id>'"
+mk_ns() { seal_src_world "$1" || { echo "FIXTURE BROKEN: the $1 world" >&2; exit 2; }; cp "$SSR2" "$WORK/j10.before"; mark_rep "${2:-$WFD}" "$SSR2"; }
+ns_marked() { [ "$MRC" = 0 ] && tail -1 "$SSR2" | grep -q '^repair-complete: serial 1 sha=' && ! grep -q '^REFUSED:' "$WORK/mark.out"; }
+ns_lines() { local n; n="$(grep -c "carries a disposition and no 'source:' line" "$WORK/mark.out")" || n=0; printf '%s' "$n"; }
+mk_ns ns
+if [ "$MRC" = 64 ] && grep -qxF "REFUSED: $NS" "$WORK/mark.out" && [ "$(ns_lines)" = 1 ] && has "$WORK/mark.out" "An entry carrying 'closes:' keeps its field lines" \
+   && cmp -s "$SSR2" "$WORK/j10.before" && ! grep -q '^repair-complete:' "$SSR2"; then
+  ok "CS-J10g: --mark-repair on a party record whose sweep entry carries a disposition and no source: line: 64, the join's NOSOURCE line byte for byte, the remedy, the file byte-identical, no marker"
+else bad "CS-J10g: a NOSOURCE entry in the segment this call closes: rc=$MRC: $(head -3 "$WORK/mark.out")"; fi
+mk_ns nss; src_in "$SSR1" "$SSR2"
+if ns_marked && [ "$(ns_lines)" = 0 ] && [ "$RC" -eq 0 ] && has "$JO" "SOURCES: " && ! has "$JO" "REFUSED:"; then
+  ok "CS-J10h: the same entry with a '- source: <seat>.md#<id>' line: marked, and join --sources accepts the marked record"
+else bad "CS-J10h: the sourced entry: mark rc=$MRC, --sources rc=$RC: $(head -2 "$WORK/mark.out") / $(grep REFUSED "$JO" | head -2)"; fi
+mk_ns nsr
+if ns_marked && [ "$(ns_lines)" = 0 ] && grep -q '^- ruling: ' "$SSR2"; then ok "CS-J10i: an operator-ruling entry with '- ruling:' and no source: line is marked"
+else bad "CS-J10i: an operator-ruling entry was judged as NOSOURCE: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+mk_ns nsg
+if ns_marked && [ "$(ns_lines)" = 1 ] && grep -qxF "WARN: the join will refuse: $NS -- an entry above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it." "$WORK/mark.out"; then
+  ok "CS-J10j: a NOSOURCE entry in an earlier sealed segment, this call's segment clean: marked, with the join's text as one WARN line"
+else bad "CS-J10j: an earlier segment's NOSOURCE entry: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+mk_ns nsc
+if ns_marked && [ "$(ns_lines)" = 1 ] && has "$WORK/mark.out" "WARN: --sources would refuse: architecture-party-serial-repair-p1-correction.md: the entry 'sweep"; then
+  ok "CS-J10k: the CS-J10g body in a ...-party-serial-repair-p1-correction.md record: marked, with one WARN line"
+else bad "CS-J10k: a correction record carrying a NOSOURCE entry: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+mk_ns nsx; src_in "$SSR1" "$SSR2"
+if ns_marked && [ "$(ns_lines)" = 1 ] && has "$WORK/mark.out" "WARN: --sources may refuse: architecture-party-serial-repair-p1.md: the entry '(before any heading)'" && [ "$RC" -eq 0 ] && has "$JO" "SOURCES: "; then
+  ok "CS-J10l: an entry split across an earlier repair-complete: line, its source: above it: marked with one WARN line, and join --sources accepts the marked record"
+else bad "CS-J10l: a split entry: mark rc=$MRC, --sources rc=$RC: $(head -2 "$WORK/mark.out") / $(grep REFUSED "$JO" | head -2)"; fi
+mk_ns nsn
+if ns_marked && [ "$(ns_lines)" = 0 ]; then ok "CS-J10m: the CS-J10g body under a -party name party_name does not admit: marked, no WARN"
+else bad "CS-J10m: a name party_name rejects was judged for NOSOURCE: rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+# CS-J10o: a bare -repair name, and a (before any heading) entry with NO earlier seal line, so neither warn-only case applies.
+mk_ns nso
+if [ "$MRC" = 64 ] && grep -qxF "REFUSED: requirements-party-repair.md: the entry '(before any heading)' ${NS#*every lane\' }" "$WORK/mark.out" && [ "$(ns_lines)" = 1 ] \
+   && cmp -s "$SSR2" "$WORK/j10.before" && ! grep -q '^repair-complete:' "$SSR2"; then
+  ok "CS-J10o: requirements-party-repair.md whose one entry is a disposition under no heading, with no earlier seal line: 64, the join's NOSOURCE line byte for byte, the file byte-identical, no marker"
+else bad "CS-J10o: a bare -repair record with an unheaded NOSOURCE entry: rc=$MRC: $(head -3 "$WORK/mark.out")"; fi
+# CS-J10n: pull safety. The seal beside a join that has the sentinel and no src_nosource: BADFORM is still judged, NOSOURCE
+# is not. A src_nosource already defined in the calling shell must not stand in for the join's.
+OE="$WORK/old-join"; OJ="$OE/join-remediator-shards.sh"
+mkdir -p "$OE" && cp "$WFD" "$SRCDIR/content-seal.sh" "$OE/" \
+  && awk '/^src_nosource\(\) \{/ { d = 1 } !d { print } d && $0 == "}" { d = 0 }' "$JOIN" > "$OJ" \
+  && grep -qx '# SRC-TOKENS-MARK v1' "$OJ" && grep -q '^src_nosource() {' "$JOIN" && ! grep -q '^src_nosource() {' "$OJ" \
+  || { echo "FIXTURE BROKEN: CS-J10n's join copy" >&2; exit 2; }
+src_nosource() { SRC_NOSOURCE="$1: a definition the join does not carry"; }
+mk_ns off "$OE/wait-for-deliverable.sh"; _nb="$MRC"; grep -qxF "REFUSED: $BF" "$WORK/mark.out" || _nb="$MRC without the BADFORM line"
+mk_ns ns "$OE/wait-for-deliverable.sh"
+unset -f src_nosource
+if [ "$_nb" = 64 ] && ns_marked && ! grep -q '^WARN:' "$WORK/mark.out"; then
+  ok "CS-J10n: beside a join with the sentinel and no src_nosource: the BADFORM record is still refused (64), the NOSOURCE record is marked with no WARN"
+else bad "CS-J10n: an older join beside this seal: BADFORM rc=$_nb, NOSOURCE rc=$MRC: $(head -2 "$WORK/mark.out")"; fi
+
 echo "$NAME: $fails failure(s)"
 [ "$fails" -eq 0 ]

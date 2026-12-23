@@ -581,8 +581,8 @@ src_check() {
     { print }'
 }
 # THE TOKEN SCAN, exposed (BL-974): src_check calls src_tokens, and wait-for-deliverable.sh --mark-repair
-# extracts src_tokens and src_badform below this sentinel (with party_name and DISP_KEY_ERE) and relays the
-# join's own BADFORM text at the seal. Column 0, one line: the seal reads support from it with builtins.
+# extracts src_tokens, src_badform and src_nosource below this sentinel (with party_name and DISP_KEY_ERE) and
+# relays the join's own BADFORM and NOSOURCE text at the seal. Column 0, one line: the seal reads support from it.
 # SRC-TOKENS-MARK v1
 # src_tokens <groups> <record>... -> per record "T\t<rec>\t<token>" per seat token, "BADFORM\t<rec>\t<line>" per
 # `source:` line naming none, "NOSOURCE\t<rec>\t<heading>" per dispositioned entry with no `source:` line, then
@@ -613,6 +613,10 @@ src_tokens() {
 src_badform() {
   SRC_BADFORM="${1}: '${2}' names no <seat-file>.md#<finding-id>"
 }
+# src_nosource <record> <heading> -> SRC_NOSOURCE, the join's NOSOURCE refusal text (a variable, as src_badform's).
+src_nosource() {
+  SRC_NOSOURCE="${1}: the entry '${2}' carries a disposition and no 'source:' line; a party repair names the seat finding it applies as 'source: <seat-file>#<finding-id>'"
+}
 # src_refusals <src_check output> -> calls refuse per defect; SRC_E / SRC_S carry the counts.
 src_refusals() {
   local k r d b i w c
@@ -620,7 +624,7 @@ src_refusals() {
   while IFS='	' read -r k r d b i w c; do
     case "$k" in
       N) SRC_E="$r"; SRC_S="$d" ;;
-      NOSOURCE)   refuse "${r}: the entry '${d}' carries a disposition and no 'source:' line; a party repair names the seat finding it applies as 'source: <seat-file>#<finding-id>'" ;;
+      NOSOURCE)   src_nosource "$r" "$d"; refuse "$SRC_NOSOURCE" ;;
       BADFORM)    src_badform "$r" "$d"; refuse "$SRC_BADFORM" ;;
       FOREIGN)    refuse "${r}: source ${d} names a file outside ${SEAT_DIR}; a party repair applies its own sprint's seat findings" ;;
       NOFILE)     refuse "${r}: source ${d} names no seat file (${SEAT_DIR}/${b} does not exist)" ;;

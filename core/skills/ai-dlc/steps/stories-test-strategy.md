@@ -333,6 +333,13 @@ Write it before §4 stamps story provenance: `stamp-story-provenance.sh` hashes 
 QA then writes `Canonical run: none, <AC-id> waives it`; `record-only-diff.sh waiver` accepts it only when the story at that base carries the entry.
 The section is never `## Deferred ACs`, which belongs to the closer and to `deploy-validate.md` §4b.
 
+**Revise `carry-over-single` before any of its intensity gates in this step.**
+If actual story count exceeds 2 at `stories-test-strategy`, intensity MUST be
+revised upward: to `full` when 3 or more stories touch service code paths,
+otherwise to `standard` (Rule 8). Record the revised value with
+`snapshot-update.sh --set validation_intensity <value> 'Sprint Context'`
+before the first gate.
+
 **Intensity gate for carry-over-single.** When
 `validation_intensity == carry-over-single`, skip `/bmad-create-epics-and-stories`
 and create stories directly from carry-over items. The carry-over-evaluation

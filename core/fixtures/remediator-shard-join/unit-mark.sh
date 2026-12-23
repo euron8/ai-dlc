@@ -198,21 +198,30 @@ p_mk8 "$EWFD"
 if [ "$MK8_H" = 1 ] && [ "$MK8_C" = 1 ]; then
   ok "MK8: --check-shard and --check-part exiting 4 (a harness fault, no verdict) -> one WARN, then MARKED, no remedy; the same stand-ins exiting 2 -> 64, bytes unchanged (the control)"
 else bad "MK8: the harness-fault exit (harness=$MK8_H control=$MK8_C a=$(rc_ a-h4) p=$(rc_ p-h4): $(head -2 "$sw/a-h4.out" | tr '\n' ' '))"; fi
-# ---- MK9: the seal and --sources refuse the s325 party record (lib.sh seal_src_world off) with the SAME BADFORM line,
-# byte for byte, record name included (wait-for-deliverable.sh header "--mark", term 9: one scan, one formatter).
-seal_src_world off || { echo "FIXTURE BROKEN: $NAME: MK9 world" >&2; exit 2; }
-wfd_run "$WFD" --mark-repair "$SSR2" 1 > "$sw/mk9.seal" 2>&1; _sr=$?
+# ---- MK9: the seal and --sources refuse the s325 party record (lib.sh seal_src_world off, BADFORM), and the same record
+# with its bad source: line deleted (ns, NOSOURCE), with the SAME line, byte for byte, record name included
+# (wait-for-deliverable.sh header "--mark", term 9: one scan, one formatter per class).
 # The join checks each record's seal with `bash "$SEAL" --check` (join-remediator-shards.sh, THE CONTENT SEAL ON A
 # RECORD); bash() here answers that start with seal_main in process (lib.sh cs_run), so no content-seal.sh starts.
-( set +o pipefail; export AI_DLC_PROJECT_ROOT="$SSW"; set --; fx_inproc "$JOIN"; . "$JOIN" || exit 125
-  bash() { [ "${1:-}" = "$SRCDIR/content-seal.sh" ] || { command bash "$@"; return; }; shift; cs_run "$@"; }
-  join_main --sources "$SSR1" --sources "$SSR2" --sprint 305 ) > "$sw/mk9.src" 2>&1; _jr=$?
-_sl="$(grep '^REFUSED: .* names no <seat-file>.md#<finding-id>$' "$sw/mk9.seal")" || _sl=""
-_jl="$(grep '^REFUSED: .* names no <seat-file>.md#<finding-id>$' "$sw/mk9.src")" || _jl=""
+p_mk9() { # <variant> <ERE of the class's line> -> _sr/_jr the two exits, _sl/_jl the two sides' lines
+  seal_src_world "$1" || { echo "FIXTURE BROKEN: $NAME: MK9 world $1" >&2; exit 2; }
+  wfd_run "$WFD" --mark-repair "$SSR2" 1 > "$sw/mk9.seal" 2>&1; _sr=$?
+  ( set +o pipefail; export AI_DLC_PROJECT_ROOT="$SSW"; set --; fx_inproc "$JOIN"; . "$JOIN" || exit 125
+    bash() { [ "${1:-}" = "$SRCDIR/content-seal.sh" ] || { command bash "$@"; return; }; shift; cs_run "$@"; }
+    join_main --sources "$SSR1" --sources "$SSR2" --sprint 305 ) > "$sw/mk9.src" 2>&1; _jr=$?
+  _sl="$(grep -E "$2" "$sw/mk9.seal")" || _sl=""
+  _jl="$(grep -E "$2" "$sw/mk9.src")" || _jl=""
+}
+p_mk9 off '^REFUSED: .* names no <seat-file>\.md#<finding-id>$'
 if [ "$_sr" = 64 ] && [ "$_jr" = 2 ] && [ -n "$_sl" ] && [ "$_sl" = "$_jl" ] \
    && [ "$_sl" = "REFUSED: architecture-party-serial-repair-p1.md: '- source: n/a' names no <seat-file>.md#<finding-id>" ]; then
   ok "MK9: --mark-repair and join --sources refuse the s325 party record with the same BADFORM line, byte for byte, naming the record"
 else bad "MK9: the seal's BADFORM line differs from --sources's (seal rc=$_sr '$_sl', --sources rc=$_jr '$_jl')"; fi
+p_mk9 ns "^REFUSED: .* carries a disposition and no 'source:' line; "
+if [ "$_sr" = 64 ] && [ "$_jr" = 2 ] && [ -n "$_sl" ] && [ "$_sl" = "$_jl" ] \
+   && [ "${_sl%% carries a disposition*}" = "REFUSED: architecture-party-serial-repair-p1.md: the entry 'sweep — after every lane'" ]; then
+  ok "MK9n: --mark-repair and join --sources refuse a dispositioned entry with no source: line with the same NOSOURCE line, byte for byte, naming the record"
+else bad "MK9n: the seal's NOSOURCE line differs from --sources's (seal rc=$_sr '$_sl', --sources rc=$_jr '$_jl')"; fi
 if [ "$fails" -eq 0 ]; then echo "$NAME: PASS"; exit 0; fi
 echo "$NAME: $fails assertion(s) FAILED" >&2
 exit 1

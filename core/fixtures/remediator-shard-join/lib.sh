@@ -870,6 +870,16 @@ src_rec() { # <world> <body> -- a record no join wrote, checked by --sources
 #        arithmetic` -- src_kind reads it PARTY, the join's name rule does not
 #   npp  the np body under a name carrying `-party` that the name rule does not admit (graph s325's
 #        stories-party-escalation-repair-p1.md): past the seal's `-party` pre-filter, so party_name itself decides
+#   ns   off minus ONLY the sweep's `- source: n/a` line: a dispositioned entry with no `source:` line (NOSOURCE)
+#   nss  ns with `- source: architecture-dev-1.md#F-3` in the sweep, one property from ns
+#   nsr  ns with the sweep an `operator-ruling` entry carrying `- ruling:`
+#   nsg  ns closed by an earlier `repair-complete: serial` line, then seg's clean segment of this call
+#   nsc  the ns body named architecture-party-serial-repair-p1-correction.md, a name party_name admits
+#   nsn  the ns body named stories-party-escalation-repair-p1.md, npp's name, which party_name does not admit
+#   nsx  an entry whose heading and source: sit above an earlier `repair-complete: serial` line and whose
+#        disposition sits below it, under no heading: --sources reads one sourced entry
+#   nso  requirements-party-repair.md, a bare `-repair` name, whose one entry is a disposition under no heading, with no
+#        source: line and no earlier seal line
 SSW_SWEEP='\n- artifact: _bmad-output/planning-artifacts/s305/architecture.md\n- artifact_sha_before: 0\n- artifact_sha_after: 0\n- advisor: called\n- derivations: deferred to the join\n\n## Sweep\n\n### sweep — after every lane\n- source: n/a\n- disposition: repaired\n- edit: n/a (no change)\n- derivation:\n\n```text\n$ grep -c sweep architecture.md\n```\n'
 seal_src_world() {
   local s
@@ -884,6 +894,18 @@ seal_src_world() {
                   /^### sweep/ { seen = 1 } { print } f == "fen" && seen && /^```text$/ { print "- source: n/a" }' "$SSR2" > "$SSR2.t" && mv "$SSR2.t" "$SSR2" ;;
     seg) printf 'repair-complete: serial 1 sha=0\n\n### lane F-3 — MINOR\n- source: architecture-dev-1.md#F-3\n- disposition: repaired\n' >> "$SSR2" ;;
     lane) printf '<!-- shard: lane-1.md -->\n### lane F-2 — MAJOR\n- source: n/a\n- disposition: repaired\n\nseat-complete: architecture-party-serial remediator lane-1 sha=0 findings=1\n\n## Serial\n\n### F-3 — MINOR\n- source: architecture-dev-1.md#F-3\n- disposition: repaired\n' > "$SSR2" ;;
+    ns|nss|nsr|nsg|nsc|nsn)
+        awk -v v="$1" '$0 == "- source: n/a" { if (v == "nss") print "- source: architecture-dev-1.md#F-3"; next }
+          v == "nsr" && s && $0 == "- disposition: repaired" { print "- disposition: operator-ruling"; print "- ruling: R-1"; next }
+          { print } /^### sweep/ { s = 1 }' "$SSR2" > "$SSR2.t" && mv "$SSR2.t" "$SSR2" || return 1
+        case "$1" in
+          nsg) printf 'repair-complete: serial 1 sha=0\n\n### lane F-3 — MINOR\n- source: architecture-dev-1.md#F-3\n- disposition: repaired\n' >> "$SSR2" ;;
+          nsc) mv "$SSR2" "$s/architecture-party-serial-repair-p1-correction.md"; SSR2="$s/architecture-party-serial-repair-p1-correction.md" ;;
+          nsn) mv "$SSR2" "$s/stories-party-escalation-repair-p1.md"; SSR2="$s/stories-party-escalation-repair-p1.md" ;;
+        esac ;;
+    nsx) s='\n- artifact: _bmad-output/planning-artifacts/s305/architecture.md\n- artifact_sha_before: 0\n- artifact_sha_after: 0\n- advisor: called\n- derivations: deferred to the join\n'
+      printf "### F-2 — MAJOR\\n- source: architecture-dev-1.md#F-2\\n${s}repair-complete: serial 1 sha=0\\n\\n- disposition: repaired\\n- edit: n/a (no edit)\\n${s}" > "$SSR2" ;;
+    nso) SSR2="$s/requirements-party-repair.md"; printf -- '- disposition: repaired\n' > "$SSR2" ;;
     np|npp) SSR2="$s/requirements-elicitation-serial-repair-p1.md"; [ "$1" = np ] || SSR2="$s/stories-party-escalation-repair-p1.md"
         printf '### E-1\n- source: architecture-dev-1.md#F-1\n- disposition: repaired\n\n### E-2\n- source: gate arithmetic\n- disposition: repaired\n' > "$SSR2" ;;
     *) return 1 ;;

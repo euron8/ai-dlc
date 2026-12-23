@@ -55,7 +55,8 @@ intensity gate, not tracked centrally. Follow each step's gate.
 
 `carry-over-single` may only be assigned to carry-over variants. If
 actual story count exceeds 2 at `stories-test-strategy`, intensity MUST
-be revised upward to `standard`.
+be revised upward: to `full` when 3 or more stories touch service code
+paths, otherwise to `standard`.
 
 The gate log MUST record the declared intensity and confirm the
 minimum was met. A gate that passes under `lightweight` with zero

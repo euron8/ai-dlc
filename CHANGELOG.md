@@ -19,6 +19,27 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1375.0] - 2026-12-23
+
+### A party repair entry that names no seat finding is refused when its writer seals the record (BL-974)
+
+- When a repair agent closes a party repair record with `wait-for-deliverable.sh --mark-repair`, the script now refuses if an entry in the part being closed carries a disposition and no `source:` line. Nothing is written, and the writer sees the same text the join prints. Before, the record was sealed as finished and only the join's `--sources` check, run later by the lead, refused it. An `operator-ruling` entry still needs no `source:` line.
+- Correction, answer and other follow-up records of a party round get a warning for such an entry and are still sealed. So does a record whose fault sits in a part that an earlier writer already sealed.
+- The refusal now also says what to do with an entry that closes an escalation: keep its fields and give it the `source:` of the entry it closes.
+- The remediator role file states the new refusal. If the updated script sits beside an older join script, it checks what it checked before.
+
+
+### A carry-over sprint that grows past two stories must leave `carry-over-single` (BL-819)
+
+- For a project running carry-over sprints: when a sprint declared `carry-over-single` ends up with more than two stories, the lead must raise its review level. It goes to `full` when three or more of its stories touch service code, otherwise to `standard`. A sprint raised to `full` also owes an advanced elicitation round on its stories, and the check on that round fails without one.
+- Before, Rule 8 said the level must be raised, always to `standard`, although the intensity table sends three or more service stories to `full`; the routing step said only that it may be raised.
+- The step that counts the stories, `stories-test-strategy`, now says this before the first thing it skips for `carry-over-single`. Rule 8 and the routing step carry the same sentence, and the `process-rule-pins` fixture fails if any of the three loses it. No script checks the story count yet.
+
+### The pin on the "dispatch, then ask" rule now sees hidden instructions (BL-972, BL-819)
+
+- `process-rule-pins` has one pin that requires a rule section to hold exactly one paragraph, word for word. It now also fails when an instruction is added to that section in a fenced block, in an HTML comment, as a sub-heading, or directly under the heading. Text outside the section does not affect it. Still not caught: words added to the section's own heading line or to the next section's heading line, and text under a new heading that starts like the next section's heading.
+- The check that the old "veto line" sentence has not come back now covers `SKILL.md` as well as the body of Rule 11.
+
 ## [0.1374.0] - 2026-12-23
 
 ### Fixed

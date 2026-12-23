@@ -39,13 +39,13 @@
 #     that contradicts it ("...; elicitation may instead run one voice") leaves every pinned
 #     clause intact and passes. No para row can fail on an addition; a reviewer reads for that.
 #     An `exact` row (below) fails an addition only inside its own span: a sentence appended to its
-#     paragraph, or a second paragraph in the span. Text added outside the span is not its subject.
-#     Inside its span an `exact` row does NOT catch three shapes:
-#       - a drain instruction written as a `#####` sub-heading (headings are skipped);
-#       - a drain instruction inside a fenced block;
-#       - a drain instruction inside an HTML comment (fences and comments are invisible to every test).
-#     The lead model reads raw markdown, so these are real survivors; closing them changes the
-#     fixture's grammar for every pin, which is a separate change.
+#     paragraph, a second paragraph or a sub-heading in the span, a fenced block in the span, or an
+#     HTML comment in the span or on the span-start line. The lead model reads raw markdown, so a
+#     drain instruction in any of those shapes reaches it. Text added outside the span is not its
+#     subject. KNOWN LIMITS, three shapes that pass because both span markers are prefix matches:
+#     words appended to the span-start heading line; words appended to the span-end heading line; and
+#     a new heading that opens with the span-end text, placed before the real one, since the span
+#     closes there and the text under it is outside the span.
 #   - a change that makes an existing name, role or unit resolve to a different value, party or
 #     unit while its text stays the same prices every literal and threshold the re-bound value
 #     flows into under both bindings, in the unit it is compared against, and records old -> new,
@@ -139,9 +139,15 @@
 #     another option would change, the value list, the authority list, scope, live-system action and
 #     security shipped as code, no change to what the deployed system shows or does
 #     (r11a-sort-rec-observable), undone after the checkpoint), its record and its For Your Information route
-#     (r11a-sort-*, r11a-sort-rec-*). All para rows, except r11a-sort-veto-absent, an `absent` row
-#     on SKILL.md that fails if the veto line on the next question returns. Rule 12 Tier 2's
+#     (r11a-sort-*, r11a-sort-rec-*). All para rows, except r11a-sort-veto-absent on
+#     rule-bodies/rule-11.md and r11a-sort-veto-absent-skill on SKILL.md, two `absentw` rows that
+#     fail if the veto line on the next question returns to either file. Rule 12 Tier 2's
 #     Action paragraph says its bullets yield to that sort (r12-tier2-yields-sort, a para row).
+#   - a carry-over sprint whose story count passes 2 leaves `carry-over-single`: to `full` when 3 or
+#     more stories touch service code paths, otherwise to `standard`. rule-bodies/rule-8.md,
+#     route-fresh-start.md and stories-test-strategy.md carry the same clause (r8-cos-revise-body,
+#     r8-cos-revise-route, r8-cos-revise-sts, para rows); the last span ends at the step's first
+#     carry-over-single gate, so the revision cannot move below the gate it must precede.
 #   - SKILL.md Rule 32 touchpoint I cites the advisor gate's window, so one consult covers a run
 #     of pushes, merges and deploys inside it (r32-i-window, a line-mode `contains` pin: keep the
 #     phrase on ONE line, and not on the `- **I --` line itself, which opens the span). Section 4g
@@ -245,8 +251,8 @@
 #     (retro-7apost-per-dispatch). Para rows bound to item 2 ALONE, twice over: a blank line
 #     separates item 2 from item 3, so they are two paragraphs to para mode;
 #     and the span ENDS at item 3's lead, so a scan flushes item 2 there even where that blank line
-#     is gone. An `exact` row cannot do it: exact needs ONE non-heading paragraph in
-#     its span, and the only span holding item 2 alone ends mid-paragraph.
+#     is gone. An `exact` row cannot do it: exact needs ONE paragraph after the
+#     start line of its span, and the only span holding item 2 alone ends mid-paragraph.
 #   - every on-need load stub of ai-dlc-update/SKILL.md names its file (BL-1190 (7)). The stub
 #     population is derived: each line carrying the load sentence's `bounded native` fragment (it
 #     never straddles a wrap) closes one stub, read back to the start of its list item or paragraph
@@ -267,17 +273,22 @@
 #
 # TWO MODES THAT ARE NOT PRESENCE-IN-PROSE PINS. `fenced` counts a hit INSIDE a fenced block as
 # well as outside (a template whose lines live in a fence), still bounded by the span; every
-# other mode treats fenced lines as invisible. `absent` takes the token in the LEAD field, ignores
+# other mode treats fenced lines as invisible, and `exact` also refuses them in its span. `absent` takes the token in the LEAD field, ignores
 # the span fields and the fence and comment rules, and requires 0 hits anywhere in the file: it
 # pins that a definition lives in one file only. `absent` catches a verbatim copy, not a
 # paraphrase. It is a tripwire, not a guarantee. Both are keyed on the row's mode field alone.
 #
-# `exact` IS PARA MODE WITH AN END ANCHOR. It reads paragraphs exactly as `para` does (same span,
-# fence and comment rules, whitespace collapsed, trailing blank dropped), and a hit is a paragraph
-# that begins with the lead and EQUALS the token, the whole pinned paragraph. The span must also
-# hold exactly ONE non-heading paragraph, or the row reads in-span 0. A `para` row passes a
-# sentence appended after its clause or a paragraph added beside it; an `exact` row fails both.
-# Section 2 probes it both ways.
+# `exact` IS PARA MODE WITH AN END ANCHOR AND A CLOSED SPAN. It splits paragraphs as `para` does
+# (blank-line separated, whitespace collapsed, trailing blank dropped), and a hit is a paragraph
+# that begins with the lead and EQUALS the token, the whole pinned paragraph. Three rules are its
+# own, and each applies INSIDE the span only; breaking one makes the row read in-span 0:
+#   - the span-start line is consumed alone, so text glued under it is a paragraph of its own;
+#   - the span holds exactly ONE paragraph after that line, headings counted;
+#   - the span holds no fenced block and no HTML comment, the span-start line included. That is a
+#     comment of any kind, a `CHECK_LOADED` marker too; no current row's span needs one.
+# A heading, fence or comment before the span start or from the span-end line on changes nothing.
+# A `para` row passes a sentence appended after its clause or a paragraph added beside it; an
+# `exact` row fails both. Section 2 probes it both ways.
 #
 # LAYOUTS. The subject exists on a consumer too, so this fixture ships. The root is found by
 # walking up from this script for the skill directory — core/skills/ai-dlc in the
@@ -331,21 +342,25 @@ dirs_for() { # dirs_for "<layout> <root>" -> sets SKILL_DIR ROLES_DIR ROOT LAYOU
 #   binding clause wrapped across lines is one string. A hit is a paragraph that BEGINS with
 #   the lead and CONTAINS the token. That is what pins the binding sentence under a bold
 #   lead, which a lead-only pin cannot see negated.
+#
+#   exact mode is para mode whose paragraph EQUALS the token, and it reads in-span 0 when its span
+#   holds a second paragraph (a heading is one), a fenced block or a comment.
 pin_scan() {
   PS_START="$2" PS_END="$3" PS_LEAD="$4" PS_MODE="$5" PS_TOK="${6:-}" awk '
   function flush(   q) {
     if (p == "") return
     q = p; gsub(/[ \t]+/, " ", q); sub(/^ /, "", q)
-    if (x) { sub(/ $/, "", q); h = (index(q, l) == 1 && q == k); if (pst == 1 && substr(q, 1, 1) != "#") np++ }
+    if (x) { sub(/ $/, "", q); h = (index(q, l) == 1 && q == k); if (pst == 1) np++ }
     else h = (index(q, l) == 1 && index(q, k) > 0)
     if (h) { whole++; if (fl == 0) fl = pl; if (pst == 1) ins++ }
     p = ""
   }
   BEGIN { s = ENVIRON["PS_START"]; e = ENVIRON["PS_END"]; l = ENVIRON["PS_LEAD"]; m = ENVIRON["PS_MODE"]
           k = ENVIRON["PS_TOK"]
-          # exact is para with an end anchor: every para rule below applies, flush() alone differs.
-          # np counts the non-heading paragraphs in span; an exact span holding any but one reads 0.
-          x = 0; np = 0; if (m == "exact") { x = 1; m = "para" }
+          # exact is para with an end anchor and a closed span. np counts the paragraphs in span after
+          # the span-start line, headings included; xb is set by a fence or comment in span. An exact
+          # span with np other than 1, or with xb set, reads 0. Text outside the span moves neither.
+          x = 0; np = 0; xb = 0; if (m == "exact") { x = 1; m = "para" }
           fence = ""; com = 0; ins = 0; whole = 0; el = 0; fl = 0; p = ""
           if (s == "") { state = 1; sl = 1 } else { state = 0; sl = 0 } }
   {
@@ -355,18 +370,20 @@ pin_scan() {
     if (com) { if (index(line, "-->")) com = 0; if (m == "para") flush(); next }
     t = line; sub(/^[ \t]+/, "", t)
     if (fence == "") {
-      if (substr(t, 1, 3) == "```" || substr(t, 1, 3) == "~~~") { fence = substr(t, 1, 3); if (m == "para") flush(); next }
+      if (substr(t, 1, 3) == "```" || substr(t, 1, 3) == "~~~") { fence = substr(t, 1, 3); if (x && state == 1) xb = 1; if (m == "para") flush(); next }
     } else {
       if (substr(t, 1, 3) == fence) fence = ""
       else if (m == "fenced" && index(line, l) > 0) { whole++; if (fl == 0) fl = NR; if (state == 1) ins++ }
       next
     }
-    if (substr(t, 1, 4) == "<!--") { if (index(substr(t, 5), "-->") == 0) com = 1; if (m == "para") flush(); next }
+    if (substr(t, 1, 4) == "<!--") { if (index(substr(t, 5), "-->") == 0) com = 1; if (x && state == 1) xb = 1; if (m == "para") flush(); next }
     c = index(line, "<!--")
+    # The span-start line is in the span and the span-end line is not.
+    if (x && c > 0 && ((state == 1 && index(line, e) != 1) || (state == 0 && index(line, s) == 1))) xb = 1
     if (c > 0 && index(substr(line, c + 4), "-->") == 0) { line = substr(line, 1, c - 1); com = 1 }
     if (m == "para") {
       if (line ~ /^[ \t]*$/) { flush(); next }
-      if (state == 0) { if (index(line, s) == 1) { flush(); state = 1; sl = NR }; if (p == "") { p = line; pl = NR; pst = state } else p = p " " line; next }
+      if (state == 0) { if (index(line, s) == 1) { flush(); state = 1; sl = NR; if (x) next }; if (p == "") { p = line; pl = NR; pst = state } else p = p " " line; next }
       if (state == 1 && index(line, e) == 1) { flush(); state = 2; el = NR; next }
       if (substr(line, 1, 1) == "#") { flush(); p = line; pl = NR; pst = state; flush(); next }
       if (p == "") { p = line; pl = NR; pst = state } else p = p " " line
@@ -384,7 +401,7 @@ pin_scan() {
         if (m == "absent") { print whole, whole, 1, 1, fl; exit 0 }
         if (m == "para") flush()
         if (e == "<EOF>" && state == 1) el = NR + 1
-        if (x && np != 1) ins = 0
+        if (x && (np != 1 || xb)) ins = 0
         if (fence != "" || com) { print "UNBALANCED"; exit 2 }
         print ins, whole, sl, el, fl }' "$1"
 }
@@ -642,6 +659,10 @@ r11a-value-trigger|S|rule-bodies/rule-11.md||#### Operator decisions: sort befor
 r11a-sort-decide|S|rule-bodies/rule-11.md|#### Operator decisions: sort before asking (Rule 11(a))|#### Operator decisions: one shape (Rule 11(a))|**Sort every question three ways before it is asked.**|para|record it as a Rule 12 Tier 2 `DECIDED_AUTONOMOUSLY` entry naming its source and a one-line reason
 r11a-sort-fyi-only|S|rule-bodies/rule-11.md|#### Operator decisions: sort before asking (Rule 11(a))|#### Operator decisions: one shape (Rule 11(a))|**Sort every question three ways before it is asked.**|para|it reaches the operator only under `### For Your Information` at the checkpoint
 r11a-sort-veto-absent|S|rule-bodies/rule-11.md|||veto line for it to the next|absentw
+r11a-sort-veto-absent-skill|S|SKILL.md|||veto line for it to the next|absentw
+r8-cos-revise-body|S|rule-bodies/rule-8.md||The gate log MUST record|`carry-over-single` may only be assigned|para|actual story count exceeds 2 at `stories-test-strategy`, intensity MUST be revised upward: to `full` when 3 or more stories touch service code paths, otherwise to `standard`
+r8-cos-revise-route|S|steps/route-fresh-start.md|### Step 6:|## FAILURE MODES|For carry-over and bug variants where|para|actual story count exceeds 2 at `stories-test-strategy`, intensity MUST be revised upward: to `full` when 3 or more stories touch service code paths, otherwise to `standard`
+r8-cos-revise-sts|S|steps/stories-test-strategy.md|### Layered AC Verification Accounting|**Intensity gate for carry-over-single.**|**Revise `carry-over-single` before any of its intensity gates in this step.**|para|actual story count exceeds 2 at `stories-test-strategy`, intensity MUST be revised upward: to `full` when 3 or more stories touch service code paths, otherwise to `standard`
 r11a-sort-outside-catchall|S|rule-bodies/rule-11.md|#### Operator decisions: sort before asking (Rule 11(a))|#### Operator decisions: one shape (Rule 11(a))|**Sort every question three ways before it is asked.**|para|a gate STOP adjudication (`steps/_gate-procedures.md`), and any other decision a step reserves to the operator.
 r11a-sort-provided|S|rule-bodies/rule-11.md|#### Operator decisions: sort before asking (Rule 11(a))|#### Operator decisions: one shape (Rule 11(a))|**Sort every question three ways before it is asked.**|para|leaves every operator-owned value in force or sets it to the operator's verbatim value or that value exactly converted between units
 r11a-sort-decides-no-value|S|rule-bodies/rule-11.md|#### Operator decisions: sort before asking (Rule 11(a))|#### Operator decisions: one shape (Rule 11(a))|**Sort every question three ways before it is asked.**|para|Such a choice decides no value, so Rule 11(a)'s operator-owned value class does not reach it.
@@ -1437,6 +1458,35 @@ printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n\nAnother parag
 probe "exact: a paragraph added outside the span leaves the pinned one found" 1 "$P/exside.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
 printf '## A\n\nprose\n\n## B\n\n**LEAD.** the rule MUST carry it here.\n' > "$P/exout.md"
 probe "exact: the paragraph outside the span is not found" 0 "$P/exout.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+# Exact mode, the closed span: each shape below sits INSIDE the span beside the intact pinned paragraph
+# and fails it; the same shapes before the span start and from the span-end line on leave it found.
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n```\nDrain first.\n```\n\n## B\n' > "$P/exfence.md"
+probe "exact: a fenced block in the span fails the pin" 0 "$P/exfence.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n  ~~~\n  Drain first.\n  ~~~\n\n## B\n' > "$P/extilde.md"
+probe "exact: an indented ~~~ block in the span fails the pin" 0 "$P/extilde.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n<!-- Drain first. -->\n\n## B\n' > "$P/excom.md"
+probe "exact: a line-leading comment in the span fails the pin" 0 "$P/excom.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+# The inline comment is part of the paragraph text, so the pin here carries it: only the comment rule can fail it.
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here. <!-- Drain first. -->\n\n## B\n' > "$P/exinl.md"
+probe "exact: an inline comment in the span fails the pin" 0 "$P/exinl.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here. <!-- Drain first. -->"
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here. <!-- Drain\nfirst. -->\n\n## B\n' > "$P/exinlm.md"
+probe "exact: a multi-line comment opened mid-line in the span fails the pin" 0 "$P/exinlm.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n<!--\nDrain first.\n-->\n\n## B\n' > "$P/exmcom.md"
+probe "exact: a multi-line comment in the span fails the pin" 0 "$P/exmcom.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A <!-- Drain first. -->\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exhcom.md"
+probe "exact: a comment on the span-start line fails the pin" 0 "$P/exhcom.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n##### Drain first\n\n## B\n' > "$P/exhead.md"
+probe "exact: a ##### sub-heading in the span fails the pin" 0 "$P/exhead.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n   ##### Drain first\n\n## B\n' > "$P/exihead.md"
+probe "exact: an indented ##### sub-heading in the span fails the pin" 0 "$P/exihead.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\nDrain first.\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exglue.md"
+probe "exact: text glued under the span-start line fails the pin" 0 "$P/exglue.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n- Drain first.\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exgluel.md"
+probe "exact: a list item glued under the span-start line fails the pin" 0 "$P/exgluel.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '# t\n\n##### Sub\n\n```\nx\n```\n\n<!-- one -->\n\nprose <!-- two -->\n\n## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exbefore.md"
+probe "exact: a heading, a fence and comments before the span leave the pin found" 1 "$P/exbefore.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B <!-- one -->\n\n##### Sub\n\n```\nx\n```\n\n<!-- two -->\n\nprose <!-- three -->\n' > "$P/exafter.md"
+probe "exact: a heading, a fence and comments from the span-end line on leave the pin found" 1 "$P/exafter.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
 
 # Range scan probe, both directions.
 mkdir -p "$P/r1" "$P/r2" || exit 2
