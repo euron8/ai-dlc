@@ -54,24 +54,26 @@
 #              least one recorded group (a world that started nothing cannot read clean) and no live member
 #              of any of them.
 # THE GROUP RECORD IS THE CALLER'S TOO (BL-875). Every group this world starts -- each deriver A AND the live-pid
-# control -- RECORDS ITSELF: the launched child is an exec'd `bash -c` whose first statement appends its own `$$`
-# (its pid, which is its pgid under job control) to $SW_GROUPS, whose second (deriver A) writes it to an independent
-# pid file, and which then exits unless the world that forked it is still alive (`kill -0 $PPID`: the world's pid
-# as the child saw it at its start, never `$$`, which in an in-process world is the caller's), and only then writes
-# a `.checked` sentinel and execs its work. This world appends nothing for a child, so each group has exactly one
-# record line, and the world waits on each child's sentinel before it goes on. The caller names the record (outside
-# the world, which a clean exit deletes) and reaps every group in it after this world returns, however it ended:
-# the EXIT trap below never runs on a SIGKILL, and the groups are not this shell's group, so a KILL of this world
-# alone leaves every one of them alive. Run standalone, the record is $W/pgids.
-# THE CELL TAGS (BL-879). Every deriver this world starts is a start of the subject, kept a PROCESS because the slot's
-# holder is the deriver's `$$` and its reap is by the deriver's process group. With SW_CELL set, deriver A of scenario
-# <s> is started as FXCELL=<SW_CELL>.<s> and deriver B as FXCELL=<SW_CELL>.<s>.b, each an `e2e` cell of the caller's
-# cells.decl. The tag is exported by the exec'd `bash -c` after its own start has logged, and by fa's `env` word, so
-# neither wrapper carries it. Run standalone (SW_CELL unset) every tag is empty.
-# NO FORK-TO-RECORD WINDOW REMAINS: a KILL of this world before a child's record leaves a child that has started
-# nothing, and that child then records itself, finds its world dead, and exits; a KILL after its liveness check
-# finds its record already on disk before the world died, so before the caller's reap. What remains is outside the
-# record: a reuse of the dead world's pid inside that one check, and a KILL of the CALLER itself, which reaps nothing.
+# control -- RECORDS ITSELF. The launched child's first act appends its own pid (its pgid under job control) to
+# $SW_GROUPS; deriver A then writes it to an independent pid file, exits unless the world that forked it is alive, and
+# only then writes a `.checked` sentinel and starts its work. A child that is a process (the control, a CLI twin) is a
+# `bash -c` that reads its pid from `$$`. A child that is a subshell (deriver A in process) has the caller's `$$`, so a
+# `bash -c` it runs reads the subshell's pid from `$PPID`. Deriver A, in either form, is given the world's pid as WPID: a
+# CLI twin's parent is the `$( )` its scenario runs in, not the world. The control is forked by the world itself and
+# reads it from `$PPID`. This world appends nothing for a child, so each group has exactly one record line, and the world waits on each
+# child's sentinel before it goes on. The caller names the record (outside the world, which a clean exit deletes) and
+# reaps every group in it after this world returns, however it ended: the EXIT trap below never runs on a SIGKILL, and
+# the groups are not this shell's group, so a KILL of this world alone leaves every one of them alive. Run standalone,
+# the record is $W/pgids.
+# THE CELL TAG (BL-879). The only derivers this world starts as programs are the CLI twins (see SW_TWIN below). With
+# SW_CELL set, the twin of scenario <s> is started as FXCELL=<SW_CELL>.<s>, a `cli` cell of the caller's cells.decl.
+# The tag is exported by the exec'd `bash -c` after its own start has logged, so the wrapper does not carry it. Run
+# standalone (SW_CELL unset) the tag is empty.
+# NO FORK-TO-RECORD WINDOW REMAINS, BY ORDER, in either form: a child records itself BEFORE it checks its world, and a caller that kills
+# this world `wait`s on it before reading the record. A child whose check found the world alive (or killed and not yet
+# waited on, which reads the same) has therefore already written its line when the caller reads the record; a child
+# whose check comes later finds the world gone, has started nothing, and exits. What remains is outside the record: a
+# reuse of the dead world's pid inside that one check, and a KILL of the CALLER itself, which reaps nothing.
 set -uo pipefail
 
 [ $# -ge 2 ] || { echo "usage: slot-world.sh <deriver> <hook> [scenario ...]" >&2; exit 9; }
@@ -83,6 +85,8 @@ SCEN="$*"; [ -n "$SCEN" ] || SCEN="order nested stalemark foreign stale beat pla
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/slot-world.XXXXXX")" || exit 9
 W="$(cd "$W" && pwd -P)"
+# This world's own pid, for deriver A's liveness check: `$$` is the caller's when the world runs in process.
+WPID="$(exec bash -c 'echo $PPID' </dev/null)"
 LIVE=""
 SW_GROUPS="${SW_GROUPS:-$W/pgids}"
 : >> "$SW_GROUPS" || { echo "slot-world: cannot write the group record $SW_GROUPS" >&2; exit 9; }
@@ -106,10 +110,10 @@ if [ -z "${STUB_STREAM_LIB:-}" ] || [ ! -r "$STUB_STREAM_LIB" ]; then
 fi
 export STUB_STREAM_LIB
 grep -q '^ss_wait() ' "$STUB_STREAM_LIB" 2>/dev/null || { echo "slot-world: no STUB_STREAM span in $STUB_STREAM_LIB" >&2; exit 9; }
-# THE IN-PROCESS DRIVE (BL-878 item 7): a deriver whose slot decision never reads its own `$$` (a pre-held slot, a fail-open
-# path) runs through inproc_run from lib/inproc.sh, in a backgrounded subshell that leads a process group of its own, so
-# this world kills and reaps it by that group exactly as it does a process. The scenarios that read the deriver's `$$`
-# (the pairs, hold) stay processes.
+# THE IN-PROCESS DRIVE (BL-878 item 7): deriver A of every scenario runs through inproc_run from lib/inproc.sh, in a
+# backgrounded subshell that leads a process group of its own, so this world kills and reaps it by that group exactly as
+# it does a process. The deriver's `$$`, the slot's holder, is then the caller's pid: live for the whole window, and never
+# deriver B's, whose `$$` is fa's run.sh, so the two keep the distinct identities the slot separates.
 SW_LIBDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)"
 [ -r "$SW_LIBDIR/inproc.sh" ] || { echo "slot-world: no lib/inproc.sh beside this fixture ($SW_LIBDIR)" >&2; exit 9; }
 export SW_LIBDIR
@@ -134,8 +138,9 @@ STUB
 # its leading `f` dropped (`fa` -> a), `p` for an untagged plain-mode stream, and the liveness probe's
 # stream is not recorded. The deriver kills it and then `wait`s on it, so the down line is on disk before
 # the deriver's next statement. ONE FORCED INTERLEAVING, so the early-release order is not a race: in a pair
-# scenario, a stream of A's stopped while the slot's pid file no longer names A (its deriver, `$PPID`)
-# after B has recorded `b-waited`, holds its down line until another stream has come up (bounded polls).
+# scenario, a stream of A's stopped while the slot's pid file no longer names A's holder pid (SW_AHOLD, which the
+# in-process launch exports as its `$$`; its deriver, `$PPID`, for a CLI twin) after B has recorded `b-waited`, holds
+# its down line until another stream has come up (bounded polls).
 # The shipped deriver releases after the stop, so its pid file names A at every stop and the hold never runs.
 cat > "$ST/logstream" <<'STUB'
 #!/bin/bash
@@ -154,7 +159,7 @@ tp=$!
 down() {
   if [ -n "${SW_B_MODE:-}" ] && [ "$t" = a ] && grep -qx b-waited "$SW_ORDER"; then
     rp=""; { read -r rp _; } < "$AI_DLC_READSET_SLOT/pid" 2>/dev/null
-    if [ "$rp" != "$PPID" ]; then
+    if [ "$rp" != "${SW_AHOLD:-$PPID}" ]; then
       n0="$(grep -c -e '-stream-up$' "$SW_ORDER")" || n0=0
       i=0
       while kill -0 "$PPID" 2>/dev/null; do
@@ -280,6 +285,8 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; rc=1; }
 
 # run_a <scenario> <dir> <deriver> <B mode> <mode args...> -- starts deriver A in the background; sets APID.
+# JOB CONTROL FOR THE ONE LAUNCH, in either form: deriver A leads a process group of its own, whose id is its pid. It
+# records that pid itself, in the group record and in $d/apid, before it checks its world is alive.
 run_a() {
   local s="$1" d="$2" dv="$3" bm="$4"; shift 4
   mkdir -p "$d" || exit 9
@@ -289,30 +296,28 @@ run_a() {
   case "$s" in beat) P="$W/beatbin:$P"; C=3 ;; rebreak) P="$W/beatbin:$P"; M=1 ;; hold) H=1 ;; esac
   if [ -n "${A_IP:-}" ]; then
     set -m
-    ( cd "$R" && unset READSET_SLOT_HOLDER && export PATH="$P" STUB_FEED="$d/feedA" \
+    ( bash -c 'echo $PPID >> "$1"; echo $PPID > "$2"; kill -0 "$3" 2>/dev/null && : > "$2.checked"' sw-rec "$SW_GROUPS" "$d/apid" "$WPID"
+      [ -e "$d/apid.checked" ] || exit 0
+      cd "$R" && unset READSET_SLOT_HOLDER && export SW_AHOLD="$$" && export PATH="$P" STUB_FEED="$d/feedA" \
         AI_DLC_READSET_TRACE_ROOT="$d/trA" SW_ORDER="$d/order" SW_B_MODE="$bm" SW_R="$R" SW_FEEDB="$d/feedB" \
         SW_TRB="$d/trB" SW_IPB="$d/ipB" SW_BOUT="$d/bout" SW_BPID="$d/bpid" SW_DEADPID="$DEAD" SW_LIVEPID="$LIVE" \
         SW_SLEEPS="$d/sleeps" SW_SLEEP_MARK="$M" SW_SLEEP_CAP="$C" SW_AOUT="$d/aout" SW_HOLD="$H" AI_DLC_READSET_SLOT="${SW_SLOT_AT:-$d/slot}" \
-        SW_CELLB="" \
       && inproc_run core/scripts/derive-fixture-readsets.sh rs_main "$@" ) > "$d/aout" 2> "$d/aerr" </dev/null &
     APID=$!
     set +m
-    echo "$APID" >> "$SW_GROUPS"
-    return 0
+  else
+    set -m
+    ( cd "$R" && exec env -u READSET_SLOT_HOLDER PATH="$P" STUB_FEED="$d/feedA" \
+        AI_DLC_READSET_TRACE_ROOT="$d/trA" SW_ORDER="$d/order" SW_B_MODE="$bm" SW_R="$R" SW_FEEDB="$d/feedB" \
+        SW_TRB="$d/trB" SW_IPB="$d/ipB" SW_BOUT="$d/bout" SW_BPID="$d/bpid" SW_DEADPID="$DEAD" SW_LIVEPID="$LIVE" \
+        SW_SLEEPS="$d/sleeps" SW_SLEEP_MARK="$M" SW_SLEEP_CAP="$C" SW_AOUT="$d/aout" SW_HOLD="$H" AI_DLC_READSET_SLOT="${SW_SLOT_AT:-$d/slot}" \
+        SW_REC="$SW_GROUPS" SW_APID="$d/apid" SW_WPID="$WPID" SW_CELLA="${SW_CELL:+$SW_CELL.$s}" \
+        bash -c 'echo $$ >> "$SW_REC"; echo $$ > "$SW_APID"; kill -0 "$SW_WPID" 2>/dev/null || exit 0; : > "$SW_APID.checked"; export FXCELL="$SW_CELLA"; exec bash "$@"' sw-deriver \
+        core/scripts/derive-fixture-readsets.sh "$@" ) > "$d/aout" 2> "$d/aerr" </dev/null &
+    APID=$!
+    set +m
   fi
-  # JOB CONTROL FOR THIS ONE LAUNCH: the deriver leads a process group of its own, whose id is its pid. The exec'd
-  # `bash -c` records that pid itself, in the group record and in $d/apid, before it checks its world is alive.
-  set -m
-  ( cd "$R" && exec env -u READSET_SLOT_HOLDER PATH="$P" STUB_FEED="$d/feedA" \
-      AI_DLC_READSET_TRACE_ROOT="$d/trA" SW_ORDER="$d/order" SW_B_MODE="$bm" SW_R="$R" SW_FEEDB="$d/feedB" \
-      SW_TRB="$d/trB" SW_IPB="$d/ipB" SW_BOUT="$d/bout" SW_BPID="$d/bpid" SW_DEADPID="$DEAD" SW_LIVEPID="$LIVE" \
-      SW_SLEEPS="$d/sleeps" SW_SLEEP_MARK="$M" SW_SLEEP_CAP="$C" SW_AOUT="$d/aout" SW_HOLD="$H" AI_DLC_READSET_SLOT="${SW_SLOT_AT:-$d/slot}" \
-      SW_REC="$SW_GROUPS" SW_APID="$d/apid" SW_CELLA="${SW_CELL:+$SW_CELL.$s}" SW_CELLB="${SW_CELL:+$SW_CELL.$s.b}" \
-      bash -c 'echo $$ >> "$SW_REC"; echo $$ > "$SW_APID"; kill -0 $PPID 2>/dev/null || exit 0; : > "$SW_APID.checked"; export FXCELL="$SW_CELLA"; exec bash "$@"' sw-deriver \
-      core/scripts/derive-fixture-readsets.sh "$@" ) > "$d/aout" 2> "$d/aerr" </dev/null &
-  APID=$!
-  set +m
-  # SW_FORK_GATE (the caller's slot-forkkill arm): the statement where this world once appended `$!` itself. Once the
+  # SW_FORK_GATE (the caller's slot-forkkill arm): the statement after the launch, in either form. Once the
   # child has recorded itself and passed its check, record that, and BLOCK in the builtin `wait` on the live control,
   # which never exits, so the caller's SIGKILL of this world lands here, with no record line written by this world.
   # The gate waits for A's fixture to reach `a-hold` first, so A's whole tree has started before the KILL, and the
@@ -324,13 +329,22 @@ run_a() {
   fi
 }
 order_of() { tr '\n' ' ' < "$1/order" | sed 's/ $//'; }
+# rc.last is deriver A's exit status; reaping B overwrites it, so it is written back.
+# IN PROCESS ONLY: A has exited, and its holder pid (`$$`) is still live, so B can never break a slot A failed to
+# release and would wait forever. A pid file still naming `$$` is that failure, read before B is waited on. A CLI
+# deriver's pid dies with it, so there B breaks the slot and the read would race that break.
 pair() { # <scenario> <B mode> <expected order>
-  local s="$1" d="$W/$1" got bp
+  local s="$1" d="${SD:-$W/$1}" got bp ra rp
   run_a "$s" "$d" "$W/deriver.in.sh" "$2" --list fa --tracer sandbox --in-pool "$d/ipA"
   wait_for "$APID" "$d/aout" 'slot: (waiting|broke)|copying the tree' >/dev/null
-  reap "$APID"
+  reap "$APID"; ra="$(cat "${SD:-$W}/rc.last" 2>/dev/null)"
+  if [ -n "${A_IP:-}" ]; then
+    rp=""; { read -r rp _; } 2>/dev/null < "$d/slot/pid"
+    if [ "$rp" = "$$" ]; then kill_tree "$APID"; fail "$s" "deriver A exited still holding the slot (pid file names $rp)"; return; fi
+  fi
   bp="$(cat "$d/bpid" 2>/dev/null)"
   [ -n "$bp" ] && reap "$bp"
+  echo "$ra" > "${SD:-$W}/rc.last"
   got="$(order_of "$d")"
   if [ "$got" != "$3" ]; then fail "$s" "order '$got', expected '$3' -- A: $(cat "$d/aout" "$d/aerr" | grep -m1 'ERROR' | cut -c1-300) B: $(grep -m1 'slot:\|ERROR' "$d/bout" | cut -c1-100)"; return; fi
   case "$s" in
@@ -460,15 +474,15 @@ scen() { # <SD, A_IP and $s set by the caller>
     *) echo "slot-world: unknown scenario '$s'" >&2; exit 9 ;;
   esac
 }
-# THE CLI TWINS: one scenario per distinct CLI outcome (plain: no slot; stale: break and acquire; file: fail open;
-# beat: wait with a heartbeat) is also run as the real program, `bash <deriver>` (an `e2e`-launched `cli` cell tagged
-# <SW_CELL>.<scenario>), from a second copy of the same seed, and its deriver output, ordering record and exit status
-# are compared with the in-process run's, the directory name and the log clock stamp masked. Every other converted scenario is in process only.
-SW_TWIN=" stale beat plain file "
-SW_IPSET=" stale beat plain file stray noparent rebreak oldempty "
+# THE CLI TWINS: every scenario runs in process, and one per distinct CLI outcome (order: a free slot taken, held against
+# a waiter and released; plain: no slot; stale: break and acquire; file: fail open; beat: wait with a heartbeat) is also
+# run as the real program, `bash <deriver>` (a `cli` cell tagged <SW_CELL>.<scenario>), from a second copy of the same
+# seed. Its deriver output, ordering record and exit status are compared with the in-process run's, the directory name
+# and the log clock stamp masked. A twinned scenario's in-process run lives in $W/<s>.ip, any other in $W/<s>.
+SW_TWIN=" order stale beat plain file "
 for s in $SCEN; do
-  SD=""; A_IP=""
-  case "$SW_IPSET" in *" $s "*) A_IP=1; SD="$W/$s.ip" ;; esac
+  SD=""; A_IP=1
+  case "$SW_TWIN" in *" $s "*) SD="$W/$s.ip" ;; esac
   scen
   case "$SW_TWIN" in
     *" $s "*)
