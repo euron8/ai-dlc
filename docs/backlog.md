@@ -3971,7 +3971,9 @@ verify: manual
 
 **PARTIAL (v0.1374.0).** Batch 286, cluster STOPCITE. Work item 1 is built; items 2 to 5 are open, so the entry stays open.
 
-Goal: a Stop hook or a dispatch guard that asks whether the operator said some words always ends, and asks only where the answer is used. One done condition: items 1 to 5 are each built or closed by a reading.
+**PARTIAL (v0.1376.0).** Batch 286, cluster STOPCITE, second release. Work item 2 is built; items 3 to 6 are open, so the entry stays open.
+
+Goal: a Stop hook or a dispatch guard that asks whether the operator said some words always ends, and asks only where the answer is used. One done condition: items 1 to 6 are each built or closed by a reading.
 
 Occurrence: on the reference consumer a Stop hook held turns to the harness's 600 s limit. `validate-steering-budget.sh --dir <transcripts> --cite ...` finished its scan in about 1 s and printed its verdict, and its node child then never exited. The main thread was in `process.exit()`, in node's platform shutdown, joining a V8 baseline-compile worker; the worker was waiting for a garbage collection that the main thread no longer runs.
 
@@ -3988,13 +3990,19 @@ Measured on node v26.13.0 only; no other node version was tested. A probe that r
 Work list:
 
 1. BUILT. The node program of `core/scripts/validate-steering-budget.sh` leaves by normal teardown: `process.exit` sets the status and throws, and nothing calls the synchronous exit (`core/scripts/validate-steering-budget.sh:456-463`). Output and exit statuses are unchanged; an uncaught exception still exits 1 and its stderr has another shape. Result: `core/fixtures/check-25-steering-conduct` drives one MATCH and one NOMATCH with a preload that records every synchronous exit, and fails on both when the change is removed. The deadlock itself depends on scheduling and has no test (BL-868).
-2. OPEN, ruled BUILD, the next unit. Check 0b of `core/hooks/ai-dlc-continue.sh` (`:1388`) is skipped for the session classes `ai-dlc-update` and `none`, which the hook already tells apart later (`:2080`).
+2. BUILT. Check 0b of `core/hooks/ai-dlc-continue.sh` (`:1407`) does not ask for the cycle state when the stopping session's class is `ai-dlc-update` or `none` (`:1549-1561`), the two classes Check 2a lets stop (`:2091-2100`). Classes `ai-dlc` and `unknown` run it as before. The class scan (`:1387-1404`) now sits above Check 0b and is called there only when a live series exists. A skipped check does not remove the `.adversarial-stop` marker (`:1622`); without that, an updater's Stop would delete the record of a stop the operator had already adjudicated and the pipeline's next Stop would raise it again. Result: `core/fixtures/divergence-hard-block` section 6b drives one stopped series with each class. What the change lets through, accepted by the ruling:
+   - When an updater or plain session is the first to stop after a stop state, the pause flag, the `.adversarial-stop` marker and the Rule 8 block wait for the pipeline session's next Stop. The PreToolUse deny in `core/hooks/ai-dlc-acknowledge.sh` is untouched.
+   - The marker's removal on a cleared state waits the same way.
+   - The row that says the validator gave no state (`:1591-1611`) and the row that says the validator is missing (`:1562-1572`) are no longer written from an updater or plain session's Stop. None of either is on record.
+
+   Evidence for the ruling: on the reference consumer `ADVERSARIAL_STOP` fired 13 times, 2026-07-17 to 2026-12-22 (DIVERGENT 3, STALLED 3, REOPENED 4, CAPPED 3). By the hook's own class scan 5 were `/ai-dlc` sessions; 7 have no transcript left but logged `/ai-dlc` prompts; 1 is not established. None is known in a non-pipeline session.
 3. OPEN. `core/scripts/validate-adversarial-convergence.sh` starts one node per resolution record with no memo, before the state is computed: the ceiling loop `:2034-2050` and the call sites `:1803`, `:1837`, `:1886`, `:2177` and `:2230`. That is about five starts and 4 s per Stop on the reference consumer, typically two corpus reads per valid record (read from the code, not counted). Three facts bind a design:
    - `--since` is only a lower bound on a file's modification time (`core/scripts/validate-steering-budget.sh:927-938`). With `--since 2026-12-22T11:14:25Z` it keeps 11 of 286 files there (28.2 MiB of 2.66 GiB) and drops 275.
    - `--cite-batch` takes one `--since` for the whole batch.
    - An upper bound on files can empty the file list, so it must be designed around the `NOMATCH-NO-RECORDS` token (`core/scripts/validate-steering-budget.sh:1120-1140`).
 4. OPEN. `core/scripts/gen-architecture-index.js` has two `process.exit` calls, both on error paths (`:155`, `:162`). Its caller, `core/scripts/architecture-close.sh:94`, does not capture its output.
 5. OPEN. `core/hooks/ai-dlc-acknowledge.sh:475-484` runs the convergence validator with `--transcript-dir`, and so the same citation scan, on Agent, Task, Skill and TaskCreate in any session that is not an updater session.
+6. OPEN. A non-pipeline session in a project whose declared sprint has no directory writes an `ADVERSARIAL_STATE_UNADJUDICABLE` row at every Stop, from the scope arm of Check 0b (`core/hooks/ai-dlc-continue.sh:1518-1548`), which item 2 leaves as it was. On the reference consumer 309 such rows are on record: 253 "has no artifact directory yet" and 56 "could not be scoped to a sprint directory"; 268 from `ai-dlc-update` sessions and 41 from sessions of class `none`. Retro's audit counts them.
 
 Step: n/a
 
