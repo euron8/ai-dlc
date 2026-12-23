@@ -25,6 +25,10 @@
 # consumer corpus returned a clean, plausible ZERO because the probe cannot pass the predicate's
 # mandatory `--transcript` and both sides therefore failed closed and identically.
 #
+# THE SUBJECT IS ASKED IN PROCESS. It is loadable (pd_main), so every case is one inproc_run pass of that case's copy.
+# Three program starts remain, one per distinct exit and input (the twin cells at the end), each compared byte for byte
+# (stdout, stderr, exit) with an in-process pass on the same input.
+#
 # Exit: 0 = every assertion holds, 1 = something regressed, 2 = the harness could not run.
 set -uo pipefail
 
@@ -41,14 +45,44 @@ SUBJ="$(pick "${1:-}" \
   "$HERE/../../../core/skills/ai-dlc-update/reconcile/predicate-differential.sh" \
   "$HERE/../../../.claude/skills/ai-dlc-update/reconcile/predicate-differential.sh")"
 
-# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. The fixture arrives in one pull and the code it
-# guards in the next, so an absent subject must SKIP LOUDLY rather than pass — a green run over
-# a missing subject is the shape `consumer-boundary.md` names explicitly.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT, OR OF THE SUBJECT'S IN-PROCESS WRAP (the pre-wrap gate
+# below). The fixture can arrive before the code it guards, so an absent subject must SKIP LOUDLY
+# rather than pass — a green run over a missing subject is the shape `consumer-boundary.md` names
+# explicitly.
 if [ -z "$SUBJ" ]; then
   echo "SKIP: predicate-differential.sh is not present in this tree yet (a core fixture ships ahead of its subject). Nothing was asserted."
   fx_skip_exit "$HERE"
 fi
 echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/predicate-differential.sh"
+
+# shellcheck source=/dev/null
+. "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+
+# THE PRE-WRAP GATE. A subject with neither half of the wrap (`pd_main() {`, the column-0 source guard) predates it and
+# SKIPs; exactly one half is a respelled subject this fixture cannot drive, and FAILs before anything is loaded.
+pd_halves() { # pd_halves <file> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF 'pd_main() {' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_ph="$(pd_halves "$SUBJ")" || exit 2
+case "$_ph" in
+  11) : ;;
+  00) echo "SKIP: predicate-reclassification: $SUBJ predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  *) bad "$SUBJ carries one half of the in-process wrap (pd_main line, column-0 source guard: $_ph) -- a respelled subject this fixture cannot drive"
+     report_end predicate-reclassification ;;
+esac
+# The load sources the subject in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'echo "FIXTURE BROKEN: loading $SUBJ ended the run" >&2; exit 2' EXIT
+inproc_load "$SUBJ" || { echo "FIXTURE BROKEN: inproc_load of $SUBJ failed" >&2; exit 2; }
+trap - EXIT
 
 ROOT="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT
@@ -60,8 +94,6 @@ SCHEMA_ONLY="$(git -C "$DIST" rev-parse HEAD~1)"
 THEIRS="$(git -C "$DIST" rev-parse HEAD)"
 [ -n "$BASE" ] && [ -n "$MID" ] && [ -n "$SCHEMA_ONLY" ] && [ -n "$THEIRS" ] || { echo "FIXTURE ERROR: seeded refs unresolvable" >&2; exit 2; }
 
-# shellcheck source=/dev/null
-. "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 # HERE-STRINGS, NEVER `printf | grep -q`. Under pipefail the pipeline reports the WRITER's
 # status, so once the value exceeds the pipe buffer the test answers "not found" on input that
 # contains the pattern -- permanently, and with no symptom. I54/I54b fail the push on the pipe
@@ -80,11 +112,14 @@ nk() { # negative: $2 must NOT appear
     ok "$1"
   fi
 }
+# row_of <series> <out>: the first row naming the series that is not a site's summary row.
+row_of() { grep -F "$1" <<<"$2" | grep -v '^PREDICATE-[A-Z]*	toy' | head -1; }
 
 # The detector reads its manifest from beside itself, so each case gets its own copy of the
-# script with its own manifest. It has no other sibling dependency.
+# script with its own manifest.
 mkrecon() { # $1 = manifest body (empty string = write no manifest at all)
-  # The copy sits at the subject's own repo path, so the invocation judge counts each start on the subject's row.
+  # Every pass of a copy is counted on the `inproc:` row of the loaded subject. The copy sits at the subject's own repo path,
+  # so the invocation judge counts the twin cells' program starts on the subject's row.
   # mktemp, not a counter: this runs in $( ), where a counter never advances.
   d="$(mktemp -d "$ROOT/recon.XXXXXX")" || { echo "FIXTURE ERROR: mkrecon could not make a directory" >&2; exit 2; }
   d="$d/core/skills/ai-dlc-update/reconcile"; mkdir -p "$d"
@@ -93,6 +128,12 @@ mkrecon() { # $1 = manifest body (empty string = write no manifest at all)
   cp "$(dirname "$SUBJ")/consumer-read.sh" "$d/consumer-read.sh"
   [ -n "$1" ] && printf '%s\n' "$1" > "$d/predicate-sites.md"
   printf '%s' "$d"
+}
+
+# pd_ip <cell> <copy> [args...]: one in-process pass, kept in $ROOT/t-<cell>.{out,err,rc} for the twin of that name.
+pd_ip() {
+  local c="$1" s="$2"; shift 2
+  inproc_run "$s" pd_main "$@" > "$ROOT/t-$c.out" 2> "$ROOT/t-$c.err"; echo $? > "$ROOT/t-$c.rc"
 }
 
 GOOD='reads: core/scripts/toy-predicate.sh
@@ -113,7 +154,9 @@ verdict: s/^FAIL \(([A-Z]+) --.*/\1/p'
 
 # ---- PART 1: the run itself is well-formed --------------------------------------------------
 R="$(mkrecon "$GOOD")"
-out="$(FXCELL=p1 bash "$R/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"; rc=$?
+# stdout and stderr are kept apart: twin cli-rows compares this pass with the program, and `out` is the two together.
+pd_ip rows "$R/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS"; rc="$(cat "$ROOT/t-rows.rc")"
+out="$(cat "$ROOT/t-rows.out" "$ROOT/t-rows.err")"
 if [ "$rc" -eq 0 ]; then
   ok "1a exit is 0 (a classifier, never a gate)"
 else
@@ -129,21 +172,22 @@ fi
 ck "2a reports a reclassification when the predicate moves"      "PREDICATE-RECLASSIFIES" "$out"
 ck "2b names the series that CROSSES the moved threshold"        "crossing-adversarial-pass" "$out"
 nk "2c stays quiet about the near-miss BESIDE it in the same run" "steady-adversarial-pass" "$out"
-ck "2d names the arm token that changed"                          "B" "$out"
+# On the crossing series' OWN row: a bare letter would also match a temp path or the summary's prose.
+ck "2d names the arm token that changed"                          "verdict tokens [] -> [B,] under toy-predicate.sh" "$(row_of crossing-adversarial-pass "$out")"
 ck "2e states the count is a FLOOR, not a count"                  "FLOOR" "$out"
 nk "2f does NOT emit a blocking HARD- status"                     "HARD-" "$out"
 
 # ---- PART 3: the two nulls are DIFFERENT answers and must not collapse -----------------------
 # A range in which the predicate never moved, and a range in which it moved and nothing crossed.
 # Both are STABLE; they are stable for different reasons and the row has to say which.
-out_same="$(FXCELL=p3 bash "$R/predicate-differential.sh" "$DIST" "$BASE" "$MID" "$CONS" 2>&1)"
+out_same="$(inproc_run "$R/predicate-differential.sh" pd_main "$DIST" "$BASE" "$MID" "$CONS" 2>&1)"
 ck "3a predicate untouched in range -> STABLE"        "PREDICATE-STABLE" "$out_same"
 ck "3b and it says the sides were byte-identical"     "byte-identical" "$out_same"
 nk "3c an unmoved predicate reports no reclassification" "PREDICATE-RECLASSIFIES" "$out_same"
 
 # ---- PART 4: a corpus pattern that matches NOTHING is UNDECIDABLE, never clean ---------------
 R4="$(mkrecon "$(printf '%s' "$GOOD" | sed 's|^corpus: .*|corpus: *zzznever[0-9]*|')")"
-out4="$(FXCELL=p4 bash "$R4/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out4="$(inproc_run "$R4/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "4a corpus matching no file -> UNDECIDABLE" "PREDICATE-UNDECIDABLE" "$out4"
 nk "4b and NOT stable"                          "PREDICATE-STABLE" "$out4"
 # ASSERT THE DIAGNOSIS, NOT ONLY THE STATUS. A mutant deleting this guard still reports
@@ -156,7 +200,7 @@ ck "4c and the row blames the CORPUS PATTERN, not the grammar" "matched NO store
 # The sharpest false clean: the predicate runs, the corpus is real, and the grammar cannot spell
 # what it hunts — so every series scores as unchanged and the detector reports a confident zero.
 R5="$(mkrecon "$(printf '%s' "$GOOD" | sed 's|^verdict: .*|verdict: s/^ZZZNEVER \\(([A-Z]+)\\).*/\\1/p|')")"
-out5="$(FXCELL=p5 bash "$R5/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out5="$(inproc_run "$R5/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "5a verdict grammar matching nothing -> UNDECIDABLE" "PREDICATE-UNDECIDABLE" "$out5"
 nk "5b and NOT stable"                                   "PREDICATE-STABLE" "$out5"
 
@@ -164,13 +208,13 @@ nk "5b and NOT stable"                                   "PREDICATE-STABLE" "$ou
 # A site missing its `verdict:` field cannot be compared. Scoring it zero would be a site that
 # silently opts out of the check while the run still reads green.
 R6="$(mkrecon "$(printf '%s' "$GOOD" | grep -v '^verdict:')")"
-out6="$(FXCELL=p6 bash "$R6/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out6="$(inproc_run "$R6/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "6a a site with no verdict: field -> UNDECIDABLE" "PREDICATE-UNDECIDABLE" "$out6"
 nk "6b and NOT stable"                               "PREDICATE-STABLE" "$out6"
 
 # ---- PART 7: an ABSENT manifest is UNDECIDABLE ----------------------------------------------
 R7="$(mkrecon "")"
-out7="$(FXCELL=p7 bash "$R7/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out7="$(inproc_run "$R7/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "7a absent manifest -> UNDECIDABLE" "PREDICATE-UNDECIDABLE" "$out7"
 nk "7b and NOT stable"                  "PREDICATE-STABLE" "$out7"
 # Same two-guards-covering-each-other shape as 4c: with this guard deleted the empty-site-set
@@ -182,7 +226,7 @@ ck "7c and the row blames the ABSENT manifest"    "manifest is absent" "$out7"
 # verdict is not a reclassification. Distinguishing this from an unreadable incoming side is the
 # difference between a real answer and a harness artifact.
 R8="$(mkrecon "$(printf '%s' "$GOOD" | sed 's|^reads: .*|reads: core/scripts/added-later.sh|; s|^entry: .*|entry: core/scripts/added-later.sh|')")"
-out8="$(FXCELL=p8 bash "$R8/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out8="$(inproc_run "$R8/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "8a a predicate absent at BASE -> STABLE"    "PREDICATE-STABLE" "$out8"
 ck "8b and it says the pull ADDS it"            "ADDS it" "$out8"
 nk "8c not reported as a reclassification"      "PREDICATE-RECLASSIFIES" "$out8"
@@ -200,7 +244,7 @@ done
 # validate-provenance-block.sh did not. A detector comparing scripts reports STABLE here by
 # construction, never by measurement, which is the exact false clean this whole file exists for.
 R10="$(mkrecon "$SCHEMA_SITE")"
-out10="$(FXCELL=p10 bash "$R10/predicate-differential.sh" "$DIST" "$BASE" "$SCHEMA_ONLY" "$CONS" 2>&1)"
+out10="$(inproc_run "$R10/predicate-differential.sh" pd_main "$DIST" "$BASE" "$SCHEMA_ONLY" "$CONS" 2>&1)"
 # The control that makes the row readable: the ENTRY script really is byte-identical, so a
 # STABLE verdict here could only have come from comparing the wrong subject.
 sb="$(git -C "$DIST" show "${BASE}:core/scripts/toy-schema-predicate.sh" | md5 -q)"
@@ -226,11 +270,10 @@ corpus: *pass[0-9]*
 series: s/pass[0-9]+.*$/pass/
 invoke: --series {series}
 verdict: s/^FAIL \(([A-Z]+) --.*/\1/p'
-# Every start of the subject carries its own FXCELL (cells.decl); through pd() it arrives in the environment.
-pd() { env -u CLAUDE_PROJECT_DIR -u AI_DLC_PROJECT_ROOT -u AI_DLC_KNOWN_SKILLS_EXT bash "$@" 2>&1; }
-row_of() { grep -F "$1" <<<"$2" | grep -v '^PREDICATE-[A-Z]*	toy' | head -1; }
+# pd <copy> [args...]: one in-process pass, stdout and stderr together, with the three variables unset in its subshell only.
+pd() { ( unset CLAUDE_PROJECT_DIR AI_DLC_PROJECT_ROOT AI_DLC_KNOWN_SKILLS_EXT; s="$1"; shift; inproc_run "$s" pd_main "$@" 2>&1 ); }
 R11="$(mkrecon "$ROOT_SITE")"
-out11="$(FXCELL=p11 pd "$R11/predicate-differential.sh" "$DIST" "$BASE" "$SCHEMA_ONLY" "$CONS")"
+out11="$(pd "$R11/predicate-differential.sh" "$DIST" "$BASE" "$SCHEMA_ONLY" "$CONS")"
 grep -qF "PREDICATE-RECLASSIFIES	toy-root-predicate.sh" <<<"$out11"; RC_11a=$?
 if [ "$RC_11a" -eq 0 ]; then
   ok "11a a schema-only change to a ROOT-resolving predicate is a reclassification"
@@ -252,7 +295,7 @@ else
 fi
 # AN INHERITED ROOT MUST NOT WIN. The pull may run with AI_DLC_PROJECT_ROOT naming the consumer;
 # a root found by a walk-up marker loses to that variable, so only a per-side pin survives it.
-out11i="$(env -u CLAUDE_PROJECT_DIR AI_DLC_PROJECT_ROOT="$CONS" FXCELL=p11i bash "$R11/predicate-differential.sh" "$DIST" "$BASE" "$SCHEMA_ONLY" "$CONS" 2>&1)"
+out11i="$(unset CLAUDE_PROJECT_DIR; export AI_DLC_PROJECT_ROOT="$CONS"; inproc_run "$R11/predicate-differential.sh" pd_main "$DIST" "$BASE" "$SCHEMA_ONLY" "$CONS" 2>&1)"
 ck "11d an inherited AI_DLC_PROJECT_ROOT naming the consumer does not pin both sides" "PREDICATE-RECLASSIFIES	toy-root-predicate.sh" "$out11i"
 # Control: the root toy really is byte-identical across the schema-only commit.
 rb="$(git -C "$DIST" show "${BASE}:core/scripts/toy-root-predicate.sh" | md5 -q)"
@@ -304,11 +347,11 @@ series: s/pass[0-9]+.*$/pass/
 invoke: --series {series}
 verdict: s/^FAIL \(([A-Z]+) --.*/\1/p'
 R12="$(mkrecon "$ESC_SITE")"
-out12="$(FXCELL=p12 pd "$R12/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
+out12="$(pd "$R12/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
 ck "12a a corpus-root outside _bmad-output is compared, not UNDECIDABLE" "PREDICATE-RECLASSIFIES	toy-predicate.sh" "$out12"
 ck "12b and the series under docs/escalations is named"                  "docs/escalations/pending-pass" "$out12"
 R12n="$(mkrecon "$(grep -v '^corpus-root:' <<<"$ESC_SITE")")"
-out12n="$(FXCELL=p12n pd "$R12n/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
+out12n="$(pd "$R12n/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
 ck "12c the same site WITHOUT the field still searches _bmad-output (the default is unchanged)" "matched NO stored artifact under $CONS/_bmad-output." "$out12n"
 
 # ---- PART 13: EVERY ROW CARRIES ITS POPULATION AND ITS COUNTS ---------------------------------
@@ -324,14 +367,14 @@ ck "13d an UNDECIDABLE-for-no-corpus row says records=0"  "records=0" "$out4"
 # A SITE DECLARING `pass:` SPLITS THE TOKENLESS SERIES: steady passed, garbled unclassified.
 R13="$(mkrecon "$(sed 's|^verdict: |pass: s/^PASS: .*/PASS/p\
 verdict: |' <<<"$GOOD")")"
-out13="$(FXCELL=p13 bash "$R13/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out13="$(inproc_run "$R13/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "13e a site with pass: counts passed and unclassified separately" "records=5 series=5 compared=3 passed=1 unclassified=1" "$out13"
 nk "13f and does not print n/a"                                       "unclassified=n/a" "$out13"
 # `pass: in-verdict`: the verdict grammar captures the PASS line as a token, so steady is COMPARED
 # and only garbled is unclassified.
 R13v="$(mkrecon "$(sed -e 's|^verdict: .*|pass: in-verdict\
 verdict: s/^FAIL \\(([A-Z]+) --.*/\\1/p; s/^(PASS): .*/\\1/p|' <<<"$GOOD")")"
-out13v="$(FXCELL=p13v bash "$R13v/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
+out13v="$(inproc_run "$R13v/predicate-differential.sh" pd_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
 ck "13g a site whose verdict grammar spells PASS counts only the tokenless as unclassified" "records=5 series=5 compared=4 unclassified=1 (passes are verdict tokens)" "$out13v"
 
 # ---- PART 14: A NON-ASCII READ-SET MEMBER MATERIALIZES -----------------------------------------
@@ -339,7 +382,7 @@ ck "13g a site whose verdict grammar spells PASS counts only the tokenless as un
 # is handed a path that names nothing, and the whole site reads as unmaterializable.
 CAFE_SITE="$(sed 's|^reads: .*|reads: core/scripts/toy-predicate.sh core/schemas/café.yaml|' <<<"$GOOD")"
 R14="$(mkrecon "$CAFE_SITE")"
-out14="$(FXCELL=p14 pd "$R14/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
+out14="$(pd "$R14/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
 [ -n "$(git -C "$DIST" -c core.quotePath=false ls-files -- 'core/schemas/caf*' | grep -F 'café')" ] \
   && ok "14a control -- the seed tracks core/schemas/café.yaml under its raw name" \
   || bad "14a the seed does not track café.yaml; part 14 asserts nothing"
@@ -352,11 +395,11 @@ ck "14c the site is compared"                                       "PREDICATE-R
 # there, for the ordinary reason.
 for c15 in 'a:../outside' 'b:/etc' 'c:docs/esc alations'; do
   R15="$(mkrecon "$(sed "s|^corpus-root: .*|corpus-root: ${c15#*:}|" <<<"$ESC_SITE")")"
-  o15="$(FXCELL="p15${c15%%:*}" pd "$R15/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
+  o15="$(pd "$R15/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
   ck "15${c15%%:*} corpus-root '${c15#*:}' is refused, naming the field" "PREDICATE-UNDECIDABLE	toy-predicate.sh	the site's corpus-root: value is refused" "$o15"
 done
 R15n="$(mkrecon "$(sed 's|^corpus-root: .*|corpus-root: docs/..x|' <<<"$ESC_SITE")")"
-o15n="$(FXCELL=p15n pd "$R15n/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
+o15n="$(pd "$R15n/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS")"
 nk "15d near-miss 'docs/..x' is not refused"                 "corpus-root: value is refused" "$o15n"
 ck "15e and it reaches the corpus search"                    "matched NO stored artifact under $CONS/docs/..x." "$o15n"
 
@@ -399,7 +442,7 @@ C16_ALL='UNDEC RECL PASSONLY SILENT0 DASH PARTIAL NONBARE BSILENT NOTETOK'
 # shellcheck disable=SC2086 -- a cell LIST
 M16="$(site_of $C16_ALL)"
 R16="$(mkrecon "$M16")"
-out16="$(FXCELL=p16 pd "$R16/predicate-differential.sh" "$D16" "$B16" "$T16" "$C16")"
+out16="$(pd "$R16/predicate-differential.sh" "$D16" "$B16" "$T16" "$C16")"
 # Controls: the dist is non-bare and its index holds the member BASE's tree lacks.
 [ -d "$D16/.git" ] && [ -n "$(git -C "$D16" ls-files -- core/scripts/helper.py)" ] && [ -z "$(git -C "$D16" ls-tree --name-only "$B16" -- core/scripts/helper.py)" ] \
   && ok "16a control -- dist16 is non-bare, its index holds helper.py and BASE does not" \
@@ -429,8 +472,8 @@ BG="$(git -C "$DG" rev-list --max-parents=0 HEAD)"; MG="$(git -C "$DG" rev-parse
 [ -n "$BG" ] && [ -n "$MG" ] && [ -n "$TG" ] || { echo "FIXTURE ERROR: distga refs unresolvable" >&2; exit 2; }
 mkga() { d="$(mkrecon "")"; cp "$1" "$d/predicate-sites.md"; printf '%s' "$d"; }
 RG="$(mkga "$MAN")"
-outga="$(FXCELL=p17ga pd "$RG/predicate-differential.sh" "$DG" "$BG" "$MG" "$CG")"
-outgu="$(FXCELL=p17gau pd "$RG/predicate-differential.sh" "$DG" "$BG" "$TG" "$CG")"
+outga="$(pd "$RG/predicate-differential.sh" "$DG" "$BG" "$MG" "$CG")"
+outgu="$(pd "$RG/predicate-differential.sh" "$DG" "$BG" "$TG" "$CG")"
 # Control: the entry is byte-identical across BASE..MID, so only the module can move the verdict.
 [ "$(git -C "$DG" rev-parse "${BG}:core/scripts/validate-gate-adjudication.sh")" = "$(git -C "$DG" rev-parse "${MG}:core/scripts/validate-gate-adjudication.sh")" ] \
   && ok "17a control -- the entry is byte-identical across BASE..MID" \
@@ -450,8 +493,8 @@ else ok "17-GAU a module that no longer imports is UNDECIDABLE naming the incomi
 DW="$ROOT/distw"; CW="$ROOT/consw"
 BW="$(git -C "$DW" rev-list --max-parents=0 HEAD)"; MW="$(git -C "$DW" rev-parse HEAD~1)"; TW="$(git -C "$DW" rev-parse HEAD)"
 [ -n "$BW" ] && [ -n "$MW" ] && [ -n "$TW" ] || { echo "FIXTURE ERROR: distw refs unresolvable" >&2; exit 2; }
-outwv="$(FXCELL=p18wv pd "$RG/predicate-differential.sh" "$DW" "$BW" "$TW" "$CW")"
-outwc="$(FXCELL=p18wvc pd "$RG/predicate-differential.sh" "$DW" "$BW" "$MW" "$CW")"
+outwv="$(pd "$RG/predicate-differential.sh" "$DW" "$BW" "$TW" "$CW")"
+outwc="$(pd "$RG/predicate-differential.sh" "$DW" "$BW" "$MW" "$CW")"
 # Controls: the consumer file exists, the verdict carries the token, and the control ref MOVED the entry.
 [ -f "$CW/docs/escalations/pending.md" ] && grep -q '"FAIL_WAIVED"' "$CW/_bmad-output/gate-adjudication/s1/p1.verdict.json" \
   && [ "$(git -C "$DW" rev-parse "${BW}:core/scripts/validate-gate-adjudication.sh")" != "$(git -C "$DW" rev-parse "${MW}:core/scripts/validate-gate-adjudication.sh")" ] \
@@ -462,6 +505,29 @@ else ok "18-WV a change to how waivers are read reclassifies the FAIL_WAIVED ser
 if cellga WVC "$outwc"; then bad "18-WVC an unrelated change to the entry is not STABLE having compared"; printf '  in: %s\n' "$(srow validate-gate-adjudication.sh "$outwc")"
 else ok "18-WVC an unrelated change to the entry is STABLE, compared"; fi
 
+# ---- THE PROGRAM STARTS, EACH AGAINST ITS IN-PROCESS PASS ----------------------------------------
+# twin <cell> <exit> <out|err> <text> <copy> [args...]: the subject as a program under FXCELL=cli-<cell>, against the pass
+# pd_ip kept under the same name. Holds when stdout, stderr and exit are byte-identical, the exit is <exit>, and the
+# program's named stream carries <text>, so two runs that both said nothing cannot agree.
+twin() {
+  local c="$1" want="$2" st="$3" text="$4" p="$ROOT/t-$1" k r=""; shift 4
+  FXCELL="cli-$c" bash "$@" > "$p.cli.out" 2> "$p.cli.err"; echo $? > "$p.cli.rc"
+  for k in out err rc; do cmp -s "$p.$k" "$p.cli.$k" || r="$r $k-differs"; done
+  [ "$(cat "$p.cli.rc")" = "$want" ] || r="$r exit-$(cat "$p.cli.rc")-not-$want"
+  grep -qF -- "$text" "$p.cli.$st" || r="$r $st-lacks-the-text"
+  if [ -z "$r" ]; then
+    ok "cli-$c the subject started as a program exits $want, says '$text', and is byte-identical to its in-process pass"
+  else
+    bad "cli-$c the subject started as a program and its in-process pass:$r"
+    for k in out err rc; do diff "$p.$k" "$p.cli.$k" | sed 's/^/        /'; done
+  fi
+}
+twin rows 0 out "PREDICATE-RECLASSIFIES" "$R/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS"
+pd_ip usage "$R/predicate-differential.sh"
+twin usage 1 err "usage: predicate-differential.sh" "$R/predicate-differential.sh"
+RN="$(mkrecon "$GOOD")"; rm -f "$RN/consumer-read.sh"
+pd_ip nolib "$RN/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS"
+twin nolib 2 err "predicate-differential: cannot source" "$RN/predicate-differential.sh" "$DIST" "$BASE" "$THEIRS" "$CONS"
 
 echo
 report_end predicate-reclassification
