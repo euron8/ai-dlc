@@ -65,10 +65,10 @@ broken() { printf '  FAIL  %s\n' "$1" >&2; echo "${NAME:-readset-skip}: FIXTURE 
 # tracer unit's EQUIVALENCE cell drives two worlds both ways and compares output, set and exit. STILL PROCESSES, each
 # because its decision IS process identity: the live-trace drivers (RT, CT, FX, FW: readset_live_trace names its trace
 # root and judges its ceiling by `$$` and process groups), the lock start-time judge (PJ: `ps -o lstart= -p $$`), the
-# pair derivers A and the hold derivers slot-world starts (the slot's holder is the deriver's `$$`), the (args)
-# self-invocations, and the one end-to-end CLI run per outcome in the equivalence cell. Every start of the deriver is a
-# declared cell (BL-879): slot-world's are `e2e` and `cli` rows of readset-skip/cells.decl, the equivalence cell's two runs
-# are `cli` rows of readset-skip-c/cells.decl. The stub derivers the launcher worlds hand to the hook live at the consumer layout path
+# (args) self-invocations, and the one end-to-end CLI run per outcome in the equivalence cell and in slot-world's CLI twins.
+# Every other deriver slot-world drives runs in a backgrounded subshell that leads its own process group. Every start of
+# the deriver is a declared `cli` cell (BL-879): slot-world's twins in readset-skip/cells.decl, the equivalence cell's two
+# runs in readset-skip-c/cells.decl. The stub derivers the launcher worlds hand to the hook live at the consumer layout path
 # (LT_DVP, beside seed_lt), so the hook's own launches of them are no start of the deriver.
 SHARDS="a b c d"
 UNITS_a="arms ign man merge slot"
@@ -6427,8 +6427,8 @@ if [ -z "$DERIVER" ]; then
 else
 SLOT_T="$WORK/slot"; mkdir -p "$SLOT_T" || broken "mkdir failed"
 SLOT_WV="$SLOT_W"   # the slot-world program a score runs
-# THE CALLER'S REAP (BL-875). slot-world appends every process group it starts, its live-pid control's included, to
-# the SW_GROUPS file this caller names, and this caller kills every recorded group after the world returns, however
+# THE CALLER'S REAP (BL-875). every process group slot-world starts, its live-pid control's included, records itself
+# in the SW_GROUPS file this caller names, and this caller kills every recorded group after the world returns, however
 # it ended: a world taken down by SIGKILL runs no EXIT trap, and its groups are not its own, so they outlive it. A
 # group the world already reaped is gone, and the kill finds nothing.
 SLOT_REAP_LIB="$SLOT_T/reap.sh"
@@ -6447,9 +6447,8 @@ SR
 slot_score() { # <deriver copy> [scenario ...] -> "<rc>|<failed scenarios, sorted, space-joined>"
   local o r d="$1" gf; shift
   gf="$(mktemp "$SLOT_T/groups.XXXXXX")" || broken "mktemp failed for a slot-world group record"
-  # slot-world itself runs in process; the derivers IT starts stay processes: the slot's decisions are keyed on the
-  # holder's `$$` (readset_lock_write records it, rs_slot_release and readset_lock_stale judge it) and on reaping a
-  # deriver's process group, so two derivers in one process would share the identity the slot exists to separate.
+  # slot-world runs in process, and so does deriver A of every scenario, in a subshell that leads its own process group;
+  # only its five CLI twins start the deriver as a program, tagged SW_CELL.
   o="$( ( inproc TMPDIR="$SLOT_T" SW_GROUPS="$gf" SW_CELL=slot -- "$SLOT_WV" "$d" "$HOOK" "$@" ) 2>/dev/null)"; r=$?
   slot_reap "$gf"
   printf '%s|%s' "$r" "$(printf '%s\n' "$o" | sed -n 's/^FAIL \([a-z]*\):.*/\1/p' | sort | tr '\n' ' ' | sed 's/ $//')"
@@ -6457,8 +6456,8 @@ slot_score() { # <deriver copy> [scenario ...] -> "<rc>|<failed scenarios, sorte
 }
 SLOT_ARMS=$((SLOT_ARMS+1))
 S0="$(slot_score "$DERIVER")"
-# The shipped run is every scenario, the four CLI twins and the reaped line: 13 scenarios, 4 `cli*` and `reaped`, 18 PASS lines.
-if [ "$S0" = "0|" ] && [ "$(grep -c '^PASS ' "$SLOT_T/last.out")" = 18 ] && [ "$(grep -c '^PASS cli' "$SLOT_T/last.out")" = 4 ]; then
+# The shipped run is every scenario, the five CLI twins and the reaped line: 13 scenarios, 5 `cli*` and `reaped`, 19 PASS lines.
+if [ "$S0" = "0|" ] && [ "$(grep -c '^PASS ' "$SLOT_T/last.out")" = 19 ] && [ "$(grep -c '^PASS cli' "$SLOT_T/last.out")" = 5 ]; then
   ok "SLOT: all twelve slot-world scenarios PASS on the shipped deriver (order, nested, stalemark, foreign, stale, beat, plain, file, stray, noparent, rebreak, oldempty)"
 else
   bad "SLOT: the shipped deriver did not pass all twelve slot-world scenarios: '$S0' — $(grep -m1 '^FAIL' "$SLOT_T/last.out" | sed 's/^.*-- A: /A: /' | cut -c1-400)"
@@ -6481,19 +6480,19 @@ fi
 # exiting, never blocked with nothing pending, so no load reads it as a survivor. Prints
 # "<pre>|<recorded groups>|<surviving groups>|<live control surviving>", pre=1 when the stream, the holding fixture,
 # the live control and the last recorded group were all up when the kill landed, 0 when one was not, and `exited` when
-# the world exited before writing the gate, with its evidence in $SLOT_T/pre.exit.<prefix>. The world's output goes to
+# the world exited before writing the gate, with its evidence in $SLOT_T/pre.exit.<arm name>. The world's output goes to
 # $T/world.out and its directory is kept (SW_KEEP).
 # Whatever the verdict, every recorded group and the live control are reaped by their recorded ids before it returns.
 # With a third argument (slot-shellkill) the teardown is that lib's pool_kill_tree applied to the world's shell pid, and the
 # caller's reap does NOT run before the census: the hook's own teardown is the only reaper the census reads.
-slot_kill_drive() { # <slot-world copy> <reap lib> <pool_kill_tree lib, or empty> <cell prefix>
-  # (the cell prefix is the world's SW_CELL: its deriver A is the e2e cell <prefix>.hold of cells.decl)
+slot_kill_drive() { # <slot-world copy> <reap lib> <pool_kill_tree lib, or empty> <arm name>
+  # (the arm name suffixes this drive's pre.exit and pre.parts files)
   local T gf swp d lp pre=0 ng=0 sv=0 lv=0 g aw
   T="$(mktemp -d "$SLOT_T/kd.XXXXXX")" || broken "mktemp failed for the slot-kill world"
   gf="$T/groups"; : > "$gf"
   # The world's output goes to $T/world.out and SW_KEEP keeps its directory (deriver A's hold/aout) on a clean exit, so
   # a world that exits before its gate leaves its evidence behind; a SIGKILLed world never reaches that exit path.
-  ( inproc TMPDIR="$T" SW_GROUPS="$gf" SW_KILL_GATE="$T/gate" SW_CELL="$4" SW_KEEP=1 -- "$1" "$DERIVER" "$HOOK" hold ) >"$T/world.out" 2>&1 &
+  ( inproc TMPDIR="$T" SW_GROUPS="$gf" SW_KILL_GATE="$T/gate" SW_KEEP=1 -- "$1" "$DERIVER" "$HOOK" hold ) >"$T/world.out" 2>&1 &
   swp=$!
   # The world writes the gate file only with A's tree up and then blocks until killed, so the KILL is never early or late.
   # aw_wait 1 is the world gone with no gate: pre reads `exited`, and the evidence file names its output and A's aout.
@@ -6552,7 +6551,7 @@ slot_fork_drive() { # <slot-world copy>
   local T gf swp d ap pre=0 ng sv=0
   T="$(mktemp -d "$SLOT_T/fk.XXXXXX")" || broken "mktemp failed for the slot-forkkill world"
   gf="$T/groups"; : > "$gf"
-  ( inproc TMPDIR="$T" SW_GROUPS="$gf" SW_FORK_GATE="$T/gate" SW_CELL=slot-fork -- "$1" "$DERIVER" "$HOOK" hold ) >/dev/null 2>&1 &
+  ( inproc TMPDIR="$T" SW_GROUPS="$gf" SW_FORK_GATE="$T/gate" -- "$1" "$DERIVER" "$HOOK" hold ) >/dev/null 2>&1 &
   swp=$!
   aw_wait '[ -e "$T/gate" ]' 'echo "$swp"' ''
   d="$(ls -d "$T"/slot-world.*/hold 2>/dev/null | head -1)"

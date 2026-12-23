@@ -2414,6 +2414,21 @@ Outcome against that baseline (batch 274, from the skip-set record `.git/ai-dlc-
 - Work item 11 is filed by this release and not built.
 - BL-868: no load-dependent test is added.
 
+**PARTIAL (v0.1368.0).** Batch 286, cluster CONVSLOT. The entry stays PARTIAL, `verify:` unchanged, no LANDED line. readset-skip has no `e2e` cell left: deriver A of every slot-world scenario runs in process, in a backgrounded subshell that leads its own process group.
+- This supersedes the "**readset-skip.** Its 20 deriver starts are slot-world.sh's derivers A and B" bullet of this entry, the v0.1321.0 paragraph's "TRUE rows kept e2e" for readset-skip's pair-A and hold cells, and the 8 `derive-fixture-readsets.sh` rows the v0.1352.0 paragraph lists as kept. Item 7 does not hold for any of the eight:
+  - hold, and the slot-kill, slot-fork and slot-shk holds: a backgrounded subshell under job control leads a group of its own, so the group kill and its census work on it. It records its own pid through a `bash -c 'echo $PPID'` it runs, since bash 3.2 has no `BASHPID`.
+  - order, nested, stalemark and foreign: the holder's `$$` needs only to be live and to differ from deriver B's. In process it is the caller's pid, and B's is fa's run.sh. What failed in process was the test's own stream stub, which compared the slot's pid file with `$PPID`; it now compares with the holder pid the launch exports.
+- A new `cli` cell, `slot.order`, compares the real program with the in-process run on the one CLI outcome no twin covered: a free slot taken, held against a waiter and released, exit 0. Five `cli` cells remain.
+- A gain: a deriver that never releases its slot now also FAILs all four pair scenarios: order, nested, stalemark and foreign. As a process it passed all four, because the holder's death makes the slot stale; only `oldempty` failed it. The check runs on the in-process launch only. `cliorder` fails under that mutant too, because the check kills the in-process side and the two sides then differ; the CLI run alone still passes.
+- Shard a's total bash starts rise, 220 to 242, while its deriver starts fall, 12 to 5. Its in-process deriver passes go from 41 to 50. `e2e` cells in all `cells.decl` files: 33 to 25.
+  - The rise of 22 has four parts: -8, the converted launches are one start each instead of two; +8, the scenarios already in process now record themselves; +4, each of the four worlds reads its own pid once; +18, the order CLI twin, which is there because item 1 asks for one command-line run per distinct CLI outcome.
+  - `*` per shard, before and after: a 220 to 242, b 292 to 292, c 398 to 398, d 135 to 135.
+  - What the rise buys: a kill can no longer lose the record of a deriver that runs in process, and taking, holding and releasing a free slot now has a command-line run compared with the in-process one.
+- Hand-run once, none committed. The shipped deriver passes order, nested and hold. Each of these fails its scenario: a slot released early, no slot taken, no nesting, any pid honoured as a holder, any marker honoured, a slot never released (order, nested and foreign). A deriver that exits 3 only as a program fails `cliorder` alone. With the self-record removed, SLOT KILL, SLOT FORKKILL and SLOT SHELLKILL all fail.
+- Still a process: the live-pid control, which is not the subject.
+- BL-1207 stays open and its cause unknown. Its SLOT KILL world now has a different process tree, so a later red there is not directly comparable with the one of 2026-11-21.
+- BL-868: every wait is on a sentinel, a line or a process exit; no bound, sleep or retry is added.
+
 verify: manual
 
 ## BL-974 — a record-format error in a shard or repair part is found by the lead's join, so one malformed line costs a resume round trip

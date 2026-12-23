@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1368.0] - 2026-12-23
+
+### The trace-window slot test runs the tracing script inside the test, with five real starts kept (BL-878)
+
+- For anyone changing AI/DLC itself, and for projects that run the shipped `readset-skip` test. That test checks that two traces of what a test reads never overlap: the second waits for a slot the first one holds. It started the tracing script as a separate program for eight of its checks. Those now run inside the test, and five starts of the real program stay, one for each different way it can end.
+- The checks where a second run waits for the slot or shares it now also fail when the script finishes without giving the slot back. Before, only the check that starts from an old empty slot noticed.
+- One of the five real starts is new: a run that takes a free slot, makes a second run wait, and gives the slot back.
+- No installed script changes. `readset-skip` runs once more after the update.
+
 ## [0.1367.0] - 2026-12-22
 
 ### The test of the pull's predicate check no longer starts that script once per case (BL-878)
