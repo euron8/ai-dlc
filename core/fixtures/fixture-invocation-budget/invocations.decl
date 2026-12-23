@@ -3,9 +3,11 @@
 # second-judge K1 drive are gone; the base drives of every behavioural arm remain.
 # 56 -> 55 and 30 -> 29, BL-1102: the hook's fxcount_arm no longer starts the judge's --self-probe; one counted
 # hermetic-run.sh run at AI_DLC_FIXTURE_JOBS=12 measured both (J3).
-53 *
-28 scripts/validate-fixture-invocations.sh
+# 53 -> 47 and 28 -> 22, inproc 21 -> 29 (BL-878, batch 286): the hook's six judge calls and the self-probe are asked in
+# process, and --store-key gains a cli twin; one counted run measured all three (J3, J7).
+47 *
+22 scripts/validate-fixture-invocations.sh
 9 core/scripts/hermetic-run.sh
 3 scripts/collect-counted-stores.sh
-21 inproc:scripts/validate-fixture-invocations.sh
+29 inproc:scripts/validate-fixture-invocations.sh
 3 inproc:scripts/collect-counted-stores.sh
