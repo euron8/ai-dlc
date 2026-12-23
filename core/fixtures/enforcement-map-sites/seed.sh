@@ -8,7 +8,7 @@
 #
 # `.githooks/` is staged too: I30 compares the distribution hook's syntax glob against
 # the consumer hook's, and a tree missing one end makes I30 fail closed -- which reads
-# here as "the pristine tree does not pass" and takes every assertion below with it.
+# here as "the pristine tree does not pass" and stops shard a there.
 # Anything the validator READS has to be in the seed, not just what it mutates.
 #
 # Prints the temp root on stdout. Caller owns cleanup.
