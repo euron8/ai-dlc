@@ -112,6 +112,12 @@ call "$(q H3 "keep it? UNBADGED: locks LR-2 $LOC" 'Keep (recommended)' 'Drop')"
 denies_on 1 R "R3 UNBADGED: beside a lowercase badge is denied"
 call "$(q H3 "LR-S1-2 (lead interpretation): owner value $LOC not SR-4: other" 'Re-approve 0123456789ab, run apply (Recommended)' 'No')"
 silent "R3 a program-printed label badged by appending, after an LR- opening and a not SR-<n>:, is silent"
+# R4: exactly one badge per question. The twin is R2's shape: two questions with one badge each
+call "$(q H4 "keep it? $LOC" 'Keep (Recommended)' 'Drop (Recommended)' 'Later')"
+case "$(decision)|$(reason)" in 'deny|ask-shape: question 1 "H4": 2 option labels end in "(Recommended)" -- badge exactly one'*) ok "R4 two badges on one question are denied, counted and named" ;;
+  *) bad "R4 two badges on one question passed or were not named: $OUT" ;; esac
+call "$(q H4 "keep it? $LOC" 'Keep (Recommended)' 'Drop')" "$(q H4b "and? $LOC" 'A' 'B (Recommended)')"
+silent "R4 twin: two questions with one badge each are silent"
 # R5, R6
 call "$(q H5 "keep it? $LOC" 'Keep (recommended)' 'Drop')"
 denies_on 1 R "R5 a lowercase (recommended) is denied"
@@ -149,6 +155,12 @@ denies_on 1 R "P4 No premise: never clears arm R: unbadged is denied on R alone"
 # P5: the widened grammar
 call "$(q H5 "the loop in execution.py ~3958 retries, keep it?" 'Keep (Recommended)' 'Drop')"
 silent "P5 <file> ~N is a locator"
+call "$(q H5 "rule-11.md ~120 says so, keep it?" 'Keep (Recommended)' 'Drop')"
+silent "P5 a second <file> ~N is a locator"
+for _sz in '~231,224 B' '~231 KB' '~900 bytes' '~4k'; do
+  call "$(q H5 "gate-validation.md is $_sz, keep it?" 'Keep (Recommended)' 'Drop')"
+  denies_on 1 P "P5 near-miss: <file> ... $_sz is a size, not a line: denied"
+done
 call "$(q H5 "strategy-rows.sh writes it at lines 110 and 112, keep it?" 'Keep (Recommended)' 'Drop')"
 silent "P5 <file> ... lines N is a locator"
 call "$(q H5 "deploy.yml runs at ~03:00Z, keep it?" 'Keep (Recommended)' 'Drop')"

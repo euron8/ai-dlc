@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# handoff-run.sh -- the mechanical arms of steps/handoff.md steps 2-5, around the lead's own push.
+# handoff-run.sh -- the mechanical arms of steps/handoff.md steps 2-5, around the lead's own push, and the pause-flag clear.
 #
 # Usage:
 #   handoff-run.sh commit
 #   handoff-run.sh finish [--unpublished no-remote|offline|protected]
 #   handoff-run.sh blocked
+#   handoff-run.sh clear-pause
 #
 #   commit    Stages the whole worktree, the pipeline root included (`git add -A -- ':/'`, with an
 #             `:(exclude)` for `.claude/settings.local.json` and `.claude/worktrees` each that is not gitignored), then
@@ -39,6 +40,9 @@
 #             Otherwise it refuses and touches nothing: one REFUSED -> push
 #             once more; a newest GREEN or no line for HEAD -> the hook did not refuse this commit, so re-push or
 #             `finish --unpublished <no-remote|offline|protected>`. An unreadable record or helper exits 3.
+#   clear-pause  Removes `<root>/_bmad-output/pipeline-paused.flag`, then tests that it is absent and prints the
+#             absolute path it tested. Exit 0 when the flag is absent, also when it already was; 1 when it is still
+#             there. It needs no git and touches nothing else.
 #
 # THE PUSH IS NOT HERE. It stays the lead's own `git push -u origin HEAD`: ai-dlc-advisor-gate.sh kinds a lead
 # Bash `git push` as a push (Rule 32 touchpoint I) and denies `--no-verify` on it; a push inside this script is
@@ -432,6 +436,15 @@ hr_blocked() {
   return 0
 }
 
+hr_clear_pause() {
+  local f="$HR_LOG/pipeline-paused.flag"
+  rm -f "$f"
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    hr_refuse "the pause flag is still present: $f. Fix what rm named above and re-run handoff-run.sh clear-pause."
+    return 1
+  fi
+  hr_say "clear-pause: the pause flag is absent: $f"
+}
 handoff_run_main() {
 set -u
 
@@ -469,7 +482,8 @@ case "$sub" in
   commit) [ "$#" -eq 0 ] || { hr_refuse "usage: handoff-run.sh commit"; exit 2; }; hr_commit; exit $? ;;
   finish) hr_finish "$@"; exit $? ;;
   blocked) hr_blocked "$@"; exit $? ;;
-  *) echo "usage: handoff-run.sh commit | finish [--unpublished no-remote|offline|protected] | blocked" >&2
+  clear-pause) [ "$#" -eq 0 ] || { hr_refuse "usage: handoff-run.sh clear-pause"; exit 2; }; hr_clear_pause; exit $? ;;
+  *) echo "usage: handoff-run.sh commit | finish [--unpublished no-remote|offline|protected] | blocked | clear-pause" >&2
      echo "  nothing was done in $HR_PROJ" >&2; exit 2 ;;
 esac
 }

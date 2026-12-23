@@ -533,6 +533,38 @@ w checkb-denied-clear-not-cleared "$(acount "$AWORK/bclrdeny/session.jsonl")" "1
 w checkb-run-clear-cleared "$(acount "$AWORK/bclrran/session.jsonl")" "0" \
   "the SAME call that RAN and exited non-zero cleared the flag -- W8 discriminates on the deny, not on is_error"
 
+# --- W9: THE SCRIPT FORM OF THE CLEAR ----------------------------------------
+# `handoff-run.sh clear-pause` clears and verifies in one call. It counts as a clear when the call IS that command, no hook
+# denied it and its result is not an error. One corpus per cell, the same records as W8 with one property moved: the command,
+# or the result. The rm rows above are the older form, still counted.
+CPC="bash scripts/ai-dlc/handoff-run.sh clear-pause"
+clr() { # <name> <command> <is_error> <result text> [<command>...] -> the steamroll count of the corpus, one exchange per command
+  local d="$AWORK/$1" e="$3" r="$4" c n=0; mkdir -p "$d"
+  for c in "$2" "${@:5}"; do n=$((n + 1))
+  printf '%s\n' '{"type":"user","timestamp":"2026-07-04T10:00:00Z","message":{"role":"user","content":"ok carry on with the deploy"}}' \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-07-04T10:00:05Z\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"c$n\",\"name\":\"Bash\",\"input\":{\"command\":\"$c\"}}]}}" \
+    "{\"type\":\"user\",\"timestamp\":\"2026-07-04T10:00:06Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"c$n\",\"is_error\":$e,\"content\":\"$r\"}]}}" \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-07-04T10:00:10Z\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"a$n\",\"name\":\"Agent\",\"input\":{\"prompt\":\"go\"}}]}}"
+  done > "$d/session.jsonl"
+  acount "$d/session.jsonl"
+}
+w checkb-script-clear-cleared "$(clr sc-ok "$CPC" false "handoff-run: clear-pause: the pause flag is absent")" "0" \
+  "handoff-run.sh clear-pause that ran and exited 0 cleared the flag"
+w checkb-script-clear-and-cleared "$(clr sc-and "cd /srv/app && $CPC 2>&1 && git status" false "ok")" "0" \
+  "the same call behind a leading cd and before && still counts: its status is in the call's result"
+w checkb-script-clear-denied "$(clr sc-deny "$CPC" true "PreToolUse:Bash hook error: refused")" "1" \
+  "the same call DENIED by a hook ran nothing, so the Agent after it is a steamroll"
+w checkb-script-clear-failed "$(clr sc-fail "$CPC" true "Exit code 1")" "1" \
+  "the same call that exited non-zero left the flag present, unlike an rm before a failing command"
+w checkb-script-clear-semicolon "$(clr sc-semi "$CPC; git status" false "ok" "$CPC && git status; ls" "$CPC && x || true")" "3" \
+  "before ; or with ; or || later in the line the result can be another command's: none of the three is counted"
+w checkb-script-other-subcommand "$(clr sc-other "bash scripts/ai-dlc/handoff-run.sh blocked" false "ok")" "1" \
+  "another handoff-run.sh subcommand clears nothing"
+w checkb-script-clear-mention "$(clr sc-mention "grep -rn 'handoff-run.sh clear-pause' core; echo $CPC" false "ok")" "1" \
+  "a command that only mentions the call clears nothing"
+w checkb-plain-rm-cleared "$(clr sc-rm "rm -f _bmad-output/pipeline-paused.flag" false "")" "0" \
+  "the rm form alone is still counted as a clear"
+
 # --- W7: THE TOLERANCE IS A CONSTANT, AND NO ENVIRONMENT REACHES IT ------------
 # Every other tunable in this validator is a BUDGET -- widen it and the check reports
 # differently about the same facts. This one is a PROVENANCE bound: widen it and the check
@@ -854,6 +886,61 @@ exv() { local o="" c n; for c in $EX_CELLS; do n="$(acount "$EX/$c.jsonl")"; o="
 EX_WANT=00011111111
 w ex-shipped "$(exv)" "$EX_WANT" \
   "Explore as Agent 0, as Task 0, with no prompt 0; name:null 1, a team-roles/dev.md prompt 1, lower-case explore 1, team_name 1, general-purpose 1, an object prompt citing a role 1, team-roles/a-b.md 1, a role: adversary line 1"
+
+# ===========================================================================
+# TP: --timed-proceed. One world per refusal, each one property from TP-match, all on fixed past times: the block at 14:00:30Z,
+# its stated time 14:31Z, the act at 14:35:30Z. The entry sits beside the transcript directory and is passed as --pending.
+echo
+echo "  -- timed decisions --"
+if grep -q '^  const timedProceed = () => {' "$VALIDATOR"; then
+TPD="$(printf '\342\200\224')"; TPW="$ROOT/tp"
+tp_text() { # <ts> <stop_reason> <text with \n escapes> -> one lead record
+  printf '{"type":"assistant","timestamp":"%s","entrypoint":"cli","message":{"role":"assistant","stop_reason":"%s","content":[{"type":"text","text":"%s"}]}}\n' "$1" "$2" "$3"; }
+tp_op() { printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"%s"}}\n' "$1" "$2"; }
+tp_act() { printf '{"type":"assistant","timestamp":"%s","entrypoint":"cli","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t","name":"Write","input":{"file_path":"/p/s9-resolution-p3.md"}}]}}\n' "$1"; }
+tp_head() { printf 'DECISION PENDING %s %s %s proceeding on (Recommended) at %s unless you answer' "$TPD" "$1" "$TPD" "$2"; } # <id> <HH:MMZ>
+tp_entry() { printf '## [S9] lead\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation -- x\n**Veto window:** open %s %s\n**Proceeds at:** %s\n\n' "$TPD" "$1" "$2"; }
+tp() { # <cell> <want rc> <want first stdout line> <why> <args...>; the records come on stdin by redirect, never a pipe (a pipe's subshell would lose the failure count); the entries in $TPW/<cell>.md
+  local id="$1" rc="$2" want="$3" why="$4" o r; shift 4
+  mkdir -p "$TPW/$id"; cat > "$TPW/$id/s.jsonl"
+  o="$(sbv --dir "$TPW/$id" --timed-proceed DP-9-1 --pending "$TPW/$id.md" "$@" --quiet 2>/dev/null)"; r=$?
+  if [ "$r" = "$rc" ] && [ "${o%%$'\n'*}" = "$want" ]; then ok_ "$id" "$why"; else bad_ "$id" "$why (rc=$r want $rc, printed [$o] want [$want])"; fi
+}
+mkdir -p "$TPW"
+for _t in match tooluse unbound badge twobadge acted spoke other rev two twob resume resumeno again quiet dot; do tp_entry DP-9-1 2026-11-20T14:31:00Z > "$TPW/TP-$_t.md"; done
+tp_entry DP-9-1 2026-11-20T14:06:00Z > "$TPW/TP-early.md"; tp_entry DP-9-1 2026-11-20T14:50:00Z > "$TPW/TP-entry.md"
+TPO='\n- CUT_SCOPE: drop it (Recommended)\n- REVERT_REPAIR: undo'
+TPB="Resolves \`s9-prd-adversarial-p3.md\`.\\n\\n$(tp_head DP-9-1 14:31Z)$TPO"
+TPA="--acted-path s9-resolution-p3.md"
+TPM="MATCH 2026-11-20T14:00:30Z 2026-11-20T14:31:00Z 2026-11-20T14:35:30Z"
+tp TP-match 0 "$TPM" "a block waited out in silence, then the act: MATCH with the three times" $TPA --binds s9-prd-adversarial-p3.md --binds-badged CUT_SCOPE < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_act 2026-11-20T14:35:30Z)
+tp TP-tooluse 2 NOMATCH-NO-HEADING "a block the lead kept working past did not end the turn" $TPA < <(tp_text 2026-11-20T14:00:30Z tool_use "$TPB"; tp_act 2026-11-20T14:35:30Z)
+tp TP-unbound 2 "NOMATCH-UNBOUND prd-adversarial-p3.md" "a literal that is only the tail of a longer name does not bind" --binds prd-adversarial-p3.md < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB")
+tp TP-badge 2 "NOMATCH-UNBOUND REVERT_REPAIR" "a kind offered but not recommended does not bind as the badged one" --binds-badged REVERT_REPAIR < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB")
+tp TP-twobadge 2 NOMATCH-NO-RECOMMENDATION "two badged options are no recommendation" < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB (Recommended)")
+tp TP-early 2 "NOMATCH-EARLY 2026-11-20T14:00:30Z" "a stated time 5 minutes after the block is no window, however long ago" < <(tp_text 2026-11-20T14:00:30Z end_turn "$(tp_head DP-9-1 14:06Z)$TPO")
+tp TP-acted 2 "NOMATCH-ACTED-EARLY 2026-11-20T14:05:30Z" "the act came before the stated time" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_act 2026-11-20T14:05:30Z)
+tp TP-spoke 2 "NOMATCH-OPERATOR-SPOKE 2026-11-20T14:10:30Z" "an operator message inside the window" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_op 2026-11-20T14:10:30Z "no, do not cut it"; tp_act 2026-11-20T14:35:30Z)
+tp TP-other 0 "$TPM" "TWIN of TP-spoke: a message naming only another decision" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_op 2026-11-20T14:10:30Z "DP-9-2: take the second"; tp_act 2026-11-20T14:35:30Z)
+tp TP-entry 2 NOMATCH-ENTRY "the pending entry's proceed time is not the one the block states" < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB")
+tp_cmd() { printf '{"type":"user","message":{"role":"user","content":"<command-message>ai-dlc</command-message>\\n<command-name>/ai-dlc</command-name>\\n<command-args>%s</command-args>"},"timestamp":"%s","origin":{"kind":"human"},"userType":"external","entrypoint":"cli"}\n' "$2" "$1"; }
+tp TP-resume 0 "$TPM" "a resume typed inside the window answers nothing" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_cmd 2026-11-20T14:10:30Z resume; tp_act 2026-11-20T14:35:30Z)
+tp TP-resumeno 2 "NOMATCH-OPERATOR-SPOKE 2026-11-20T14:10:30Z" "a resume carrying other words is a reply" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_cmd 2026-11-20T14:10:30Z "resume, and no, stop that"; tp_act 2026-11-20T14:35:30Z)
+tp_entry DP-9-1 2026-11-20T14:42:00Z > "$TPW/TP-again.md"
+tp TP-again 2 "NOMATCH-OPERATOR-SPOKE 2026-11-20T14:10:00Z" "putting the block up again under one id erases no answer that named it" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_op 2026-11-20T14:10:00Z "DP-9-1: no, revert it"; tp_text 2026-11-20T14:11:00Z end_turn "Resolves \`s9-prd-adversarial-p3.md\`.\\n\\n$(tp_head DP-9-1 14:42Z)$TPO"; tp_act 2026-11-20T14:45:30Z)
+tp_entry DP-9-1 2026-11-20T14:46:00Z > "$TPW/TP-reshow.md"; cp "$TPW/TP-reshow.md" "$TPW/TP-reshowr.md"
+TPR="Resolves \`s9-prd-adversarial-p3.md\`.\\n\\n$(tp_head DP-9-1 14:46Z)$TPO"
+tp TP-reshow 2 "NOMATCH-OPERATOR-SPOKE 2026-11-20T14:10:00Z" "nor one that named no id" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_op 2026-11-20T14:10:00Z "no, stop that"; tp_text 2026-11-20T14:11:00Z end_turn "$TPR"; tp_act 2026-11-20T14:50:00Z)
+tp TP-reshowr 0 "MATCH 2026-11-20T14:11:00Z 2026-11-20T14:46:00Z 2026-11-20T14:50:00Z" "TWIN: a resumed lead puts the block up again and nobody replied" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_cmd 2026-11-20T14:10:00Z resume; tp_text 2026-11-20T14:11:00Z end_turn "$TPR"; tp_act 2026-11-20T14:50:00Z)
+tp TP-quiet 2 "NOMATCH-OPERATOR-SPOKE 2026-11-20T14:33:00Z" "--acted-at does not end the quiet window before the observed write" $TPA --acted-at 2026-11-20T14:31:30Z < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_op 2026-11-20T14:33:00Z "no, stop"; tp_act 2026-11-20T14:40:30Z)
+tp TP-dot 0 "$TPM" "a literal closed by a sentence's full stop binds" $TPA --binds s9-prd-p3.md --binds-badged CUT_SCOPE < <(tp_text 2026-11-20T14:00:30Z end_turn "Resolves s9-prd-p3.md.\\n\\n$(tp_head DP-9-1 14:31Z)\\n- CUT_SCOPE. drop it (Recommended)\\n- REVERT_REPAIR: undo"; tp_act 2026-11-20T14:35:30Z)
+printf '**Reversed:** 2026-11-20T15:00:00Z\n' >> "$TPW/TP-rev.md"
+tp TP-rev 2 NOMATCH-ENTRY "a decision the operator reversed releases nothing" $TPA < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPB"; tp_act 2026-11-20T14:35:30Z)
+# Several decisions in one message: each is judged on its own segment.
+TPT="$TPB\\n\\nFor \`s9-ux-adversarial-p2.md\`.\\n\\n$(tp_head DP-9-2 14:31Z)\\n- REVERT_REPAIR: undo (Recommended)\\n- CUT_SCOPE: drop"
+tp TP-two 0 "$TPM" "two decisions in one message: the first is judged on its own options and text" $TPA --binds s9-prd-adversarial-p3.md --binds-badged CUT_SCOPE < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPT"; tp_act 2026-11-20T14:35:30Z)
+tp TP-twob 2 "NOMATCH-UNBOUND s9-ux-adversarial-p2.md" "text about the second decision does not bind the first" --binds s9-ux-adversarial-p2.md < <(tp_text 2026-11-20T14:00:30Z end_turn "$TPT")
+else echo "  SKIP  TP: this validator predates --timed-proceed"; fi
 
 # ===========================================================================
 # THE CLI CELLS (cells.decl). The validator run as a PROGRAM once per distinct CLI outcome: exit 0 with the --count

@@ -256,6 +256,72 @@ else
   bad "SESSION TEST WRONG — cells LEAD SKILLTU OTHER UPDATER RESUME NOTRANS NEWSESS LOSTDIR UNREADABLE CONTINUED QUOTED read [$B_REAL], expected [$B_EXPECT]"
 fi
 
+# --- Assertion 7: a reply is tagged with the pending decision it answers --------
+# Three open recommendation entries, DP-7-10 last so a prefix match would show. A message naming ids gets one line per
+# named id; naming none with several open gets none; naming none with one open gets that one.
+dp_entry() { printf '## [S7] lead - 2026-11-20 10:00\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation -- x\n**Veto window:** open \342\200\224 %s\n\n' "$1"; }
+dp_tags() { # <project> <prompt> -> the tags of the message, space-joined, or the word untagged when it was recorded without one
+  rm -f "$1/_bmad-output/operator-requests-history.md"
+  printf '{"session_id":"fixture","prompt":"%s"}' "$2" | CLAUDE_PROJECT_DIR="$1" inproc_run "${HOOK%/*}/ai-dlc-pause.sh" hkpause_main >/dev/null 2>&1
+  awk -v want="$2" '/^```/ { exit } /^- Pending decision: / { t = t (t == "" ? "" : " ") $4 } /^- SHA256: / { rec = 1 }
+    END { print (t != "" ? t : (rec ? "untagged" : "unrecorded")) }' < <(sed -n '/^## [0-9]/,$p' "$1/_bmad-output/operator-requests-history.md")
+}
+DPP="$(mktemp -d)"; mkdir -p "$DPP/docs/escalations" "$DPP/_bmad-output"
+{ dp_entry DP-7-1; dp_entry DP-7-2; dp_entry DP-7-10; } > "$DPP/docs/escalations/pending.md"
+DP_GOT="$(dp_tags "$DPP" "DP-7-2: keep the cut")|$(dp_tags "$DPP" "DP-7-10 yes, and DP-7-2 no.")|$(dp_tags "$DPP" "keep going")|$(dp_tags "$DPP" "DP-9-9 is stale")"
+dp_entry DP-7-1 > "$DPP/docs/escalations/pending.md"
+DP_GOT="$DP_GOT|$(dp_tags "$DPP" "keep going")"
+dp_entry DP-7-1 | sed 's/^\*\*Veto window.*/&\
+**Proceeded:** 2026-11-20T14:31:00Z/' > "$DPP/docs/escalations/pending.md"
+DP_GOT="$DP_GOT|$(dp_tags "$DPP" "keep going")|$(dp_tags "$DPP" "no, undo DP-7-1")|$(dp_tags "$DPP" "no, undo dp-7-1")"
+dp_entry DP-7-1 > "$DPP/docs/escalations/pending.md"
+DP_GOT="$DP_GOT|$(dp_tags "$DPP" "/ai-dlc resume")|$(dp_tags "$DPP" "/ai-dlc resume no, stop that")"
+rm -rf "$DPP"
+DP_WANT="DP-7-2|DP-7-2 DP-7-10|untagged|untagged|DP-7-1|untagged|DP-7-1|DP-7-1|untagged|DP-7-1"
+if [ "$DP_GOT" = "$DP_WANT" ]; then
+  ok "decision tags: a reply naming one of three open decisions is tagged with that one, naming two with both, naming none or an unknown id with none; with one open and none named, that one, unless the lead already proceeded on it, when only a reply naming it, in either letter case, is tagged; a bare /ai-dlc resume answers nothing, one with more words does [$DP_GOT]"
+else bad "DECISION TAGS WRONG: read [$DP_GOT], expected [$DP_WANT]"; fi
+
+# --- Assertion 7b: the Notification hook announces a session waiting on the operator -----------
+# `osascript` is a stub that records its arguments, so no cell posts a real notification. The lease is epoch 9999999999
+# (live) or 1 (dead), so no verdict reads the clock near a threshold. The hook ships beside the pause hook; a consumer
+# whose engine predates it skips by name.
+NHOOK="${HOOK%/*}/ai-dlc-notify.sh"
+[ ! -f "$NHOOK" ] || [ -r "$NHOOK" ] || { echo "FIXTURE ERROR: cannot read $NHOOK -- an unreadable hook is not one that predates the wrap" >&2; exit 2; }
+_nw_d=0; _nw_g=0
+grep -qxF 'hknotify_main() {' "$NHOOK" 2>/dev/null && _nw_d=1
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$NHOOK" 2>/dev/null && _nw_g=1
+case "$_nw_d$_nw_g" in
+  11|00) : ;;
+  *) echo "  FAIL  $NHOOK carries one half of the in-process wrap (hknotify_main line, column-0 source guard: $_nw_d$_nw_g) -- a respelled hook this fixture cannot drive" >&2; echo "pause-hook-origin: 1 assertion(s) FAILED" >&2; exit 1 ;;
+esac
+if [ "$_nw_d$_nw_g" = 11 ]; then
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-notify.sh"
+inproc_load "${HOOK%/*}/ai-dlc-notify.sh" || { echo "FIXTURE BROKEN: sourcing $NHOOK defined nothing" >&2; exit 2; }
+NP="$(mktemp -d)"; mkdir -p "$NP/bin" "$NP/p/_bmad-output" "$NP/p/docs/escalations"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do l="$a"; done\nprintf "%%s\\n" "$l" > "%s"\n' "$NP/said" > "$NP/bin/osascript"; chmod +x "$NP/bin/osascript"
+notify() { # <payload> -> "<exit> <bell|quiet> [what the stub was told]"
+  local o r; rm -f "$NP/said"
+  o="$(printf '%s' "$1" | CLAUDE_PROJECT_DIR="$NP/p" PATH="$NP/bin:$PATH" inproc_run "${HOOK%/*}/ai-dlc-notify.sh" hknotify_main 2>/dev/null)"; r=$?
+  case "$o" in '{"terminalSequence":"\u0007"}') o=bell ;; '') o=quiet ;; esac
+  printf '%s %s [%s]' "$r" "$o" "$(cat "$NP/said" 2>/dev/null)"
+}
+N_IDLE='{"notification_type":"idle_prompt","message":"waiting for your input"}'
+N_GOT="$(notify '{"notification_type":"permission_prompt","message":"needs \"your\" permission"}')"
+N_GOT="$N_GOT|$(notify '{"notification_type":')|$(notify '{"notification_type":"idle_prompt"}')|$(notify "$N_IDLE")"
+echo 9999999999 > "$NP/p/_bmad-output/.beat-inflight"
+N_GOT="$N_GOT|$(notify "$N_IDLE")"
+dp_entry DP-7-1 > "$NP/p/docs/escalations/pending.md"
+N_GOT="$N_GOT|$(notify "$N_IDLE")"
+rm -f "$NP/p/docs/escalations/pending.md"; echo 1 > "$NP/p/_bmad-output/.beat-inflight"
+N_GOT="$N_GOT|$(notify "$N_IDLE")"
+rm -rf "$NP"
+N_WANT='0 bell [needs "your" permission]|0 quiet []|0 quiet []|0 bell [waiting for your input]|0 quiet []|0 bell [waiting for your input]|0 bell [waiting for your input]'
+if [ "$N_GOT" = "$N_WANT" ]; then
+  ok "notify: a permission prompt rings and posts its message as an argument; a malformed payload and one with no message are silent at exit 0; an idle prompt rings, is silent behind a live wait-beat, and rings again with an open decision or a dead lease"
+else bad "NOTIFY WRONG: read [$N_GOT], expected [$N_WANT]"; fi
+else echo "  SKIP  notify: ${HOOK%/*} carries no ai-dlc-notify.sh (this engine predates it)"; fi
+
 # --- Assertion 8: the THREE hooks seed the SAME legend -------------------------
 # WHY THIS LIVES HERE, AND WHY ASSERTION 6 IS NOT ENOUGH. Assertion 6 reads the log this
 # fixture's own run produced, so it sees whichever legend `ai-dlc-pause.sh` happens to carry.
@@ -371,16 +437,16 @@ fi
 # another hook refused for its OTHER part never ran, the flag stayed, and nothing told the lead
 # to check. Two emitters prescribe the resume: this hook's REASON item 3(a), and SKILL.md's
 # INITIALIZATION. They are a shell string and a markdown rule, so they stay two emitters, and
-# this arm binds them: each must carry the separate `[ ! -e ... ]` verify and the own-call
-# clause, and the two spans must be byte-identical once the hook's escaped backticks are
+# this arm binds them: each must carry the one script call that clears and verifies, its must-exit-0
+# requirement and the own-call clause, and the two spans must be byte-identical once the hook's escaped backticks are
 # unescaped and line wraps are collapsed.
 #
 # LAYOUT. In the distribution both files sit at one revision, so a disagreement is a FAIL. On
 # a consumer mid-pull the hook lands at step 3 and SKILL.md at the reconcile merge, so a
 # disagreement there is PENDING, never FAIL.
 #
-# The span runs from the backticked rm to the reason sentence, so both steps and the clause
-# between them are inside it. Whitespace runs collapse to one space, because SKILL.md wraps.
+# The span runs from the backticked script call to the reason sentence, so the call and its clauses
+# are inside it. Whitespace runs collapse to one space, because SKILL.md wraps.
 resume_span() { # <hook|skill> <file> -> the normalised span on stdout, empty if absent
   LC_ALL=C awk -v kind="$1" '
     kind == "hook"  && /\(a\) Resume intent/ { txt = $0; done = 1 }
@@ -390,7 +456,7 @@ resume_span() { # <hook|skill> <file> -> the normalised span on stdout, empty if
     END {
       gsub(/\\`/, "`", txt)
       gsub(/[[:space:]]+/, " ", txt)
-      s = index(txt, "`rm -f _bmad-output/pipeline-paused.flag`")
+      s = index(txt, "`bash scripts/ai-dlc/handoff-run.sh clear-pause`")
       if (s == 0) exit
       rest = substr(txt, s)
       endm = "A denied call runs none of its parts."
@@ -406,7 +472,7 @@ resume_verdict() { # <scratch-dir> <hook> <skill> -> verdict
     [ -f "$f" ] || { printf 'MISSING:%s\n' "$k"; return; }
     resume_span "$k" "$f" > "$d/resume.$k"
     [ -s "$d/resume.$k" ] || { printf 'NO-SPAN:%s\n' "$k"; return; }
-    grep -qF '`[ ! -e _bmad-output/pipeline-paused.flag ]`' "$d/resume.$k" || { printf 'NO-VERIFY:%s\n' "$k"; return; }
+    grep -qF 'it must exit 0 before anything advances' "$d/resume.$k" || { printf 'NO-VERIFY:%s\n' "$k"; return; }
     grep -qF 'as its own Bash call, with nothing chained before or after it' "$d/resume.$k" || { printf 'NO-OWNCALL:%s\n' "$k"; return; }
   done
   cmp -s "$d/resume.hook" "$d/resume.skill" && printf 'SAME\n' || printf 'DIFFER\n'
@@ -422,11 +488,11 @@ else
   printf '        resume sources (%s): %s | %s\n' "$R_LAYOUT" "$ACK_HOOK" "$SKILL_FILE"
   V10="$(resume_verdict "$RS" "$ACK_HOOK" "$SKILL_FILE")"
   if [ "$V10" = "SAME" ]; then
-    ok "the hook and SKILL.md prescribe one byte-identical two-step resume: the rm alone, then a separate [ ! -e ] verify"
+    ok "the hook and SKILL.md prescribe one byte-identical resume: handoff-run.sh clear-pause as its own call, which must exit 0"
   elif [ "$R_LAYOUT" = "consumer" ]; then
     printf '  PENDING  the hook and SKILL.md resume spans disagree (%s) on a consumer -- mid-pull, the hook lands before the rulebook merge\n' "$V10"
   else
-    bad "THE RESUME CLEAR IS NOT BOUND ($V10): both emitters must carry the rm as its own call and the separate [ ! -e ] verify, byte-identically"
+    bad "THE RESUME CLEAR IS NOT BOUND ($V10): both emitters must carry handoff-run.sh clear-pause as its own call that must exit 0, byte-identically"
   fi
 fi
 

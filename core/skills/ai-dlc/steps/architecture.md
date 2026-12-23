@@ -22,7 +22,7 @@ architecture (feature, brownfield-a, brownfield-c — NOT greenfield /
 brownfield-b, which author from scratch via `/bmad-architecture`),
 do NOT read the codebase or existing architecture inline. Spawn an `analyst`
 subagent (Agent tool, bound to `.claude/team-roles/analyst.md` per SKILL.md
-Rule 19 — both bindings: `model` and the standing role-contract Read line)
+Rule 19 — both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition)
 scoped to the AS-IS / existing-architecture read — it reads the code and the
 current architecture doc and writes a context digest to
 `_bmad-output/planning-artifacts/s<N>/architecture-context.md` (Rule 24
@@ -54,7 +54,7 @@ Read the PRD and product brief from `_bmad-output/planning-artifacts/`, each in 
 
 **Sections 2 and 3 run as ONE dispatched `architect` chain** (Rule 28 "Split
 dispatch", serial exception 3, the ordered authoring chain). Dispatch one
-`architect` subagent, bound per Rule 19 (model + role-contract line), with
+`architect` subagent, bound per Rule 19 (model, and the role-contract line only when the dispatch does not select the role's rendered definition), with
 `run_in_background: true`. Its brief carries `shard: none (authoring-chain)`,
 names sections 2 through 3 of this file as its spec, run in order, starting at
 the `/bmad-architecture` paragraph (this paragraph and the next address the

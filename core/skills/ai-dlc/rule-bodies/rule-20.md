@@ -103,8 +103,8 @@ context is what keeps the gate's judgment out of the context whose work it judge
 **(v) Per-seat sharded party round (native — no provenance block).** A party round
 sharded under Rule 28 "Split dispatch" (seats x parts, seats x sections, seats x
 subject-parts) invokes no Skill: the lead, or a round-dispatcher under Rule 28, spawns
-one role-bound `Agent` per (seat, ordinal) plus one cross agent per seat, each bound by
-its Rule 19 role-contract line. The record of each seat is the dispatch guard's
+one role-bound `Agent` per (seat, ordinal) plus one cross agent per seat, each bound per
+Rule 19 (its role-contract line only when the dispatch does not select the role's rendered definition). The record of each seat is the dispatch guard's
 spawn-ledger row for its spawn, written by the hook, and the seat's `--mark` line,
 written by `wait-for-deliverable.sh`. Its seats write no `SKILL_INVOCATION_PROVENANCE`
 block, and Check 17 runs no arm on a seat file; a block stamped onto a seat file after
@@ -213,5 +213,5 @@ ai-dlc does not own `/bmad-party-mode` internals, so the mandate is
 "MUST pass the preamble," not "MUST verify the sub-skill obeyed it."
 Absence of the preamble at a persona-spawning call site is a
 lead-conduct retro finding. The preamble binds the Skill shape (i) only; a
-shape (v) seat brief is bound by the Rule 19 role-contract line the dispatch
+shape (v) seat brief is bound per Rule 19 (the role-contract line only when the dispatch does not select the role's rendered definition), which the dispatch
 guard records.

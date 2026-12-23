@@ -2300,7 +2300,7 @@ the stories series and the test-strategy series, the latter named literally as
 owed at every intensity, with no skip: a `--series` matching nothing means `stories-test-strategy`
 §5 step 2 has not run, and the remedy is to run it from pass 1. A retired one-shot's residue never
 satisfies it, and no PENDING or pre-migration acquittal applies. Pass `--transcript` (the current session's JSONL) so arm F6 can verify a
-resolution record's `operator_authorization` against ground truth; the gate **fails closed**
+resolution record's `operator_authorization` quote or its `timed_decision` against ground truth; the gate **fails closed**
 if a resolution cites an operator message the corpus does not contain — and fails closed
 too if `--transcript` is omitted, so a forgotten flag cannot silently disarm the check. It
 reads the `findings_critical` / `findings_major` / `artifact_sha` / `verdict` fields of every

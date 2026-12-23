@@ -75,6 +75,11 @@
 #       Explicit series, in pass order.
 #   validate-adversarial-convergence.sh --series <prefix> --cycle-state
 #       Adjudicates an IN-PROGRESS cycle for the hooks. See below.
+#   validate-adversarial-convergence.sh --series <prefix> --kind-check [--transcript-dir <dir>]
+#       READ-ONLY, exit 0 always, decides nothing: one line per resolution kind for a record that would
+#       resolve the LAST pass, `KIND <kind> RUNNABLE` or `KIND <kind> REFUSED <arm>: <reason>`, from the
+#       series state alone. It cannot judge the edit a kind authorizes: whether a proposed cut shrinks the
+#       artifact is known only once the cut is written.
 #   ... [--transcript <file>]
 #       The session transcript arm D reads when a pass cites operator_authorization.
 #       Without it that citation cannot be checked and the run says so by name. Passed
@@ -117,6 +122,10 @@ set -u
 
 SERIES_PREFIX=""
 CYCLE_STATE=0
+# --kind-check runs the --cycle-state path and prints its own lines where that path would emit. KIND_DONE
+# is 1 once they are printed; any earlier exit prints every kind REFUSED (kind_unread).
+KIND_CHECK=0
+KIND_DONE=0
 TRANSCRIPT=""
 TRANSCRIPT_DIR=""
 FILES=()
@@ -136,6 +145,7 @@ while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --series) SERIES_PREFIX="$2"; shift 2 ;;
     --cycle-state) CYCLE_STATE=1; shift ;;
+    --kind-check) KIND_CHECK=1; CYCLE_STATE=1; shift ;;
     --transcript) TRANSCRIPT="${2:-}"; shift 2 ;;
     --transcript-dir) TRANSCRIPT_DIR="${2:-}"; shift 2 ;;
     --arms)
@@ -154,6 +164,15 @@ while [ $# -gt 0 ]; do _args_left=$#
   esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 [ -z "$AC_ARMS" ] || echo "SUBSET RUN (--arms $AC_ARMS): gate-only arms not named were skipped; not a gate verdict" >&2
+
+kind_unread() { # the EXIT half of --kind-check: a series this run could not read refuses every kind, exit 0
+  local k
+  [ "$KIND_DONE" -eq 1 ] || for k in CUT_SCOPE REVERT_REPAIR CHANGE_APPROACH RESTART_CYCLE REOPEN_AFTER_MET; do
+    echo "KIND $k REFUSED SERIES: the series could not be read; run --cycle-state on it and repair what it names"
+  done
+  exit 0
+}
+[ "$KIND_CHECK" -eq 0 ] || trap kind_unread EXIT
 
 # The sibling steering-budget validator owns THE genuine-operator predicate (Check B
 # and its --cite mode). Resolve it relative to $0 so this works in both the
@@ -300,6 +319,7 @@ AC_T="$(mktemp -d "${TMPDIR:-/tmp}/validate-adversarial-convergence.XXXXXX")" ||
   exit 2
 }
 trap 'rm -rf "$AC_T"' EXIT
+[ "$KIND_CHECK" -eq 0 ] || trap 'rm -rf "$AC_T"; kind_unread' EXIT
 printf '%s\n' "${KEYED[@]:-}" > "$AC_T/keyed" || {
   echo "validate-adversarial-convergence.sh: staging the pass keys did not run; no verdict" >&2
   exit 2
@@ -1344,6 +1364,7 @@ AFTER_N=0
 AFTER_NOTED=""
 REC_KIND=""; REC_SHA_B=""; REC_SHA_A=""; REC_AFTER=""; REC_BYTES_AFTER=""
 validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -> 0 ok, 1 bad
+  F_TIMED=0
   local rec="$1" n=$(($3 + 1)) px="" pxsha="" bad="" put="" f v want marker=0 aside again restore i
   F_AFTER=0
   record_core "$@" || return 1
@@ -1415,7 +1436,7 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
 
 record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is the caller's
   local rec="$1" div="$2" idx="$3"
-  local resolves kind sha_b sha_a b_b b_a delta auth arch i
+  local resolves kind sha_b sha_a b_b b_a delta auth timed arch i
 
   if [ ! -f "$rec" ]; then
     F_WHY="the record it names does not exist: $rec"
@@ -1470,6 +1491,7 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   case "$REC_BYTES_AFTER" in PENDING*) bytes_pend=1 ;; esac
   delta="$(record_field "$rec" 'scope_delta')"
   auth="$(record_field "$rec" 'operator_authorization')"
+  timed="$(record_field "$rec" 'timed_decision' | tr -d '`[:space:]')"
 
   # F4 -- ANCHORED. The record cannot claim to resolve a state it did not start from.
   # This is what makes the whole thing more than an honour system: `artifact_sha` on
@@ -1536,10 +1558,11 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
       UNDER REVIEW. An unchanged artifact is not a resolution -- it is the divergence, restated."
         return 1
       fi
-      if [ -z "$delta" ] || [ -z "$auth" ]; then
+      if [ -z "$delta" ] || [ -z "$auth$timed" ]; then
         F_WHY="$rec declares $kind, which cannot be verified arithmetically, so it carries the
       burden the anchored kinds do not: 'scope_delta:' (what changed) and
-      'operator_authorization:' (the operator's own words, verbatim). Both are required
+      'operator_authorization:' (the operator's own words, verbatim) or 'timed_decision:' (the
+      decision that proceeded on its timer). Both are required
       and one is ${delta:+present}${delta:-missing}/${auth:+present}${auth:-missing}."
         return 1
       fi
@@ -1597,10 +1620,21 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   #   Failure caught (S290): the lead authored four "operator" resolutions in an
   #   operator-silent window and cleared the divergence block itself. Nothing compared the
   #   claim to the transcript. This is that comparison.
+  #
+  # THE TIMED FORM. With operator_authorization EMPTY and `timed_decision: DP-<s>-<n>` set, the record
+  # is released by a decision the operator was shown and left to its timer; record_timed asks the
+  # sibling's --timed-proceed mode, which reads the block and the wait from the transcript. With BOTH
+  # set the operator spoke, so the quote alone is judged.
   local auth_quote auth_nquote auth_nqlen cite_rc
+  if [ -z "$auth" ] && [ -n "$timed" ]; then
+    record_timed "$rec" "$div" "$idx" "$kind" "$timed"
+    case $? in 0) record_menu "$rec"; return ;; 2) return 0 ;; *) return 1 ;; esac
+  fi
   if [ -z "$auth" ]; then
-    F_WHY="$rec declares 'resolution: $kind' with no 'operator_authorization:'. A resolution
-      clears a HARD_BLOCK, which only the operator may adjudicate. Cite the operator's own
+    F_WHY="$rec declares 'resolution: $kind' with no 'operator_authorization:' and no
+      'timed_decision:'. A resolution clears a HARD_BLOCK, which takes one of the two:
+      timed_decision: DP-<s>-<n>, the decision put on a DECISION PENDING block that proceeded on its
+      timer with no answer (_gate-procedures.md step 2); or, when the operator answered, their own
       words: operator_authorization: <ISO-8601 UTC ts> | \"<verbatim quote of the operator's message, >=12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>\""
     return 1
   fi
@@ -1623,12 +1657,7 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   # SCALARS, NOT AN ARRAY. `arr=()` then `${#arr[@]}` under `set -u` is an unbound-variable
   # error on bash 3.2, which is what macOS ships and what this repo has already shipped a
   # silent fail-open on once.
-  STEER_FLAG=""; STEER_ARG=""
-  if steer_dir_has_transcript "$TRANSCRIPT_DIR"; then
-    STEER_FLAG="--dir"; STEER_ARG="$TRANSCRIPT_DIR"
-  elif [ -n "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
-    STEER_FLAG="--transcript"; STEER_ARG="$TRANSCRIPT"
-  fi
+  steer_corpus
   if [ -z "$STEER_FLAG" ]; then
     # No ground truth to check against. Two-tier: the hook fails OPEN (never wedge the
     # pipeline on a missing transcript) but says so for the flow log; the gate fails CLOSED
@@ -1719,6 +1748,20 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   # Verified. If it was verified with NO bound, say so on the PASS line -- see CITE_UNBOUNDED.
   [ -n "$auth_ts" ] || CITE_UNBOUNDED=$((CITE_UNBOUNDED + 1))
 
+  record_menu "$rec"
+}
+
+steer_corpus() { # -> STEER_FLAG, STEER_ARG: the transcript corpus a citation or a timer is read from; both empty = none
+  STEER_FLAG=""; STEER_ARG=""
+  if steer_dir_has_transcript "$TRANSCRIPT_DIR"; then
+    STEER_FLAG="--dir"; STEER_ARG="$TRANSCRIPT_DIR"
+  elif [ -n "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
+    STEER_FLAG="--transcript"; STEER_ARG="$TRANSCRIPT"
+  fi
+}
+
+record_menu() { # $1 record -> 0 when it records two or more options and one recommendation; else 1 and F_WHY
+  local rec="$1"
   # F7 -- THE ADJUDICATION WAS A DECISION, NOT A FINDINGS DUMP.
   #
   # F6 proves a human spoke in the pause window. It cannot see WHAT they were handed, and
@@ -1783,6 +1826,103 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   return 0
 }
 
+# F6t -- THE TIMED DECISION. Same posture as F6: a corpus that cannot answer is OPEN in --cycle-state (the
+# UNVERIFIABLE line) and CLOSED at the gate; a corpus that answers no is refused in both. The bounds are the
+# record's own: the block follows the pass (--since), names it (--binds), recommends this KIND on its badged
+# line (--binds-badged), and neither the record nor the next pass was written before the stated time
+# (--acted-path, --acted-at). The pending entry is read beside the record, in the project that holds
+# `_bmad-output/`.
+timed_rank() { # $1 record path -> TIMED_RANK, its zero-padded pass number and name: the first citer in this order keeps the id
+  local b="${1##*/}" n; n="${b##*-resolution-p}"; n="${n%%[!0-9]*}"
+  printf -v TIMED_RANK '%06d %s' "$((10#${n:-0}))" "$b"
+}
+F_TIMED=0  # 1 once the record under test is judged on its timed_decision; validate_record resets it
+record_timed() { # $1 record $2 pass $3 index $4 kind $5 id -> 0 verified, 1 refused (F_WHY), 2 unverifiable and open
+  local rec="$1" div="$2" idx="$3" kind="$4" id="$5" o mine out rc act root="" w late why="" t
+  F_TIMED=1
+  if ! [[ "$id" =~ ^DP-[0-9]+-[0-9]+$ ]]; then
+    F_WHY="$rec declares 'timed_decision: $id', which is not a decision id. Write DP-<sprint>-<n>, the
+      id on the DECISION PENDING block."
+    return 1
+  fi
+  if [ -z "${P_AT[$idx]:-}" ]; then
+    F_WHY="$rec declares 'timed_decision: $id', and $(basename "$div") carries no 'invoked_at:', so
+      nothing shows the block was put after that pass. Quote the operator in 'operator_authorization:'."
+    return 1
+  fi
+  if [ "$kind" = REOPEN_AFTER_MET ] && [ "${P_VERDICT[$idx]}" != EXIT_CONDITION_MET ]; then
+    F_WHY="$rec declares REOPEN_AFTER_MET on a timed decision, but $(basename "$div") stamps
+      ${P_VERDICT[$idx]:-<none>}, not EXIT_CONDITION_MET. There is no notarized state to re-open."
+    return 1
+  fi
+  timed_rank "$rec"; mine="$TIMED_RANK"
+  for o in "$(dirname "$rec")"/*-resolution-p*.md; do
+    [ -f "$o" ] && [ "${o##*/}" != "${rec##*/}" ] || continue
+    [ "$(record_field "$o" 'timed_decision' | tr -d '`[:space:]')" = "$id" ] || continue
+    timed_rank "$o"; [[ "$TIMED_RANK" < "$mine" ]] || continue
+    F_WHY="$rec cites $id, which $(basename "$o") already cites. One decision releases one record:
+      put this stop on its own DECISION PENDING block, under a new id."
+    return 1
+  done
+  steer_corpus
+  if [ -z "$STEER_FLAG" ] || [ ! -f "$STEER_SCRIPT" ]; then
+    why="no transcript"; [ -z "$STEER_FLAG" ] || why="no validator"
+    if [ "$CYCLE_STATE" -eq 1 ]; then
+      echo "ADVERSARIAL_CITATION_UNVERIFIABLE $rec ($why)" >&2
+      return 2
+    fi
+    F_WHY="$rec cites $id, but its timer cannot be checked ($why). The gate cannot release a
+      HARD_BLOCK on an unverifiable claim: pass --transcript-dir, or reinstall ai-dlc."
+    return 1
+  fi
+  w="$(cd "$(dirname "$rec")" 2>/dev/null && pwd)"
+  while [ -n "$w" ]; do
+    [ -d "$w/_bmad-output" ] && { root="$w"; break; }
+    w="${w%/*}"
+  done
+  set -- --since "${P_AT[$idx]}" --binds "$(basename "$div")" --binds-badged "$kind" --acted-path "$(basename "$rec")"
+  if [ "$((idx + 1))" -lt "$N" ] && [ -n "${P_AT[$((idx + 1))]:-}" ]; then set -- "$@" --acted-at "${P_AT[$((idx + 1))]}"; fi
+  [ -z "$root" ] || set -- "$@" --pending "$root/docs/escalations/pending.md" --pending "$root/docs/escalations/pending-archive.md"
+  out="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --timed-proceed "$id" "$@" --quiet 2>/dev/null)"
+  rc=$?
+  if [ "$CYCLE_STATE" -eq 1 ] && { { [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; } || [ "$out" = "NOMATCH-NO-RECORDS" ]; }; then
+    echo "ADVERSARIAL_CITATION_UNVERIFIABLE $rec ($id: ${out:-rc=$rc})" >&2
+    return 2
+  fi
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in
+      NOMATCH-NO-HEADING*) why="no turn after $(basename "$div") ended on a DECISION PENDING block for $id. End a turn on the block (_gate-procedures.md step 2) and wait its window" ;;
+      NOMATCH-NO-RECOMMENDATION*) why="the block must be followed only by option lines, exactly one carrying (Recommended). End a turn on a corrected block and wait its window" ;;
+      NOMATCH-UNBOUND*) why="the block does not carry ${out#NOMATCH-UNBOUND }: its message names $(basename "$div"), and its (Recommended) line names the kind this record declares, $kind. Declare the kind that was recommended, or put a new block" ;;
+      NOMATCH-EARLY*) why="its stated time has not passed, or is not 29 to 60 minutes after the block. Wait until the stated time, or put a new block with a correct one" ;;
+      NOMATCH-ACTED-EARLY*) why="the record or the next pass was written at ${out#NOMATCH-ACTED-EARLY }, before the stated time. Put a new block and write nothing under it until its time" ;;
+      NOMATCH-OPERATOR-SPOKE*) why="the operator wrote at ${out#NOMATCH-OPERATOR-SPOKE }, after this decision was first put up. Quote that message in 'operator_authorization:' ONLY if it answers this decision; otherwise end a turn on a new DECISION PENDING block, under a new id, and wait its window" ;;
+      NOMATCH-ENTRY*) why="docs/escalations/pending.md must hold exactly one entry for $id: DECIDED_AUTONOMOUSLY, 'source: recommendation', a '**Proceeds at:**' in the minute the block states, and no '**Reversed:**'. A reversed decision is recorded again with the operator's words in 'operator_authorization:'" ;;
+      NOMATCH-TRANSCRIPT-PRUNED*) why="the session that would show the block has no transcript on disk any more. Quote the operator in 'operator_authorization:', or put a new block" ;;
+      *) why="the timer could not be checked (${out:-validator rc=$rc})" ;;
+    esac
+    F_WHY="$rec cites timed_decision $id, which does not release it (${out:-rc=$rc}, searched in ${STEER_ARG}): $why."
+    return 1
+  fi
+  act="${out%%$'\n'*}"; act="${act##* }"
+  late="${out#*LATE-OPERATOR-RECORD }"
+  [ "$late" = "$out" ] || echo "ADVERSARIAL_TIMED_LATE_ANSWER $rec $late" >&2
+  # A TAGGED ANSWER THAT CAME AFTER THE LEAD PROCEEDED ENDS THE RECORD'S AUTHORITY, for good. Read
+  # from the requests history's own tag, at the gate only: --cycle-state must not stop the work that applies it.
+  [ "$CYCLE_STATE" -eq 0 ] && [ -n "$root" ] && [ -r "$root/_bmad-output/operator-requests-history.md" ] || return 0
+  t="$(awk -v tag="- Pending decision: $id" -v act="${act:0:19}" '
+    /^## [0-9]/ { ts = substr($2, 1, 19); open = 1; next }
+    /^```/ { open = 0 }
+    open && $0 == tag && ts > act { print ts "Z"; exit }' "$root/_bmad-output/operator-requests-history.md")"
+  [ -n "$t" ] || return 0
+  F_WHY="$rec cites $id, and the operator answered it at $t, after the work proceeded. That record no longer
+      stands. Record this resolution again with the operator's words in 'operator_authorization:' and no
+      'timed_decision:', whatever the answer was. When it differs from the recommendation, apply it and
+      record '**Reversed:** <UTC ISO>' in the entry; otherwise write no such line. If the message
+      did not answer this decision, end a turn on a new DECISION PENDING block, under a new id, instead."
+  return 1
+}
+
 F_WHY=""
 RESOLVED_TERMINAL=0
 # Arm F's finding, as a FLAG rather than only as a message. Arm F ran in --cycle-state and
@@ -1802,9 +1942,10 @@ terminal_record_resolves() {   # terminal_record_resolves <index> -> 0 if a vali
   for rec in $(ls "$(dirname "${P_FILE[$ti]}")"/*-resolution-p*.md 2>/dev/null); do
     if validate_record "$rec" "${P_FILE[$ti]}" "$ti"; then return 0; fi
     # No arm prints why a TERMINAL pass's record was refused. A refused after-state is named here, once,
-    # and kept for --cycle-state to answer UNFILLED on.
+    # and kept for --cycle-state to answer UNFILLED on. So is a refused timed decision, whose remedy the
+    # lead can act on only if it is told.
     [ "$F_AFTER" -eq 1 ] && [ -z "$TERM_AFTER" ] && TERM_AFTER="$F_WHY"
-    if [ "$F_AFTER" -eq 1 ] && [ "$F_WHY" != "$AFTER_NOTED" ]; then
+    if { [ "$F_AFTER" -eq 1 ] || [ "$F_TIMED" -eq 1 ]; } && [ "$F_WHY" != "$AFTER_NOTED" ]; then
       AFTER_NOTED="$F_WHY"
       if [ "$CYCLE_STATE" -eq 1 ]; then echo "NOTE (RESOLUTION): $F_WHY" >&2; else echo "NOTE (RESOLUTION): $F_WHY"; fi
     fi
@@ -2249,6 +2390,32 @@ fi
 if [ "$CYCLE_STATE" -eq 1 ]; then
   if [ "$UNADJUDICABLE" -eq 1 ]; then
     exit 1
+  fi
+  if [ "$KIND_CHECK" -eq 1 ]; then
+    # Each kind against the arm that would refuse a record of it over the LAST pass. The ceiling line asks
+    # arm I's own test with the count as it would be: a terminal pass whose counted record is being
+    # re-adjudicated adds none.
+    kc_n=$((N - 1)); kc_count="$CEILING_COUNT"; kc_met=0; kc_rev=0
+    [ "${ceil_top:--1}" -eq "$kc_n" ] || kc_count=$((kc_count + 1))
+    kc_now="${P_SHA[$kc_n]}"
+    kc_art="$(block_field "$LAST_FILE" 'artifact')"; kc_art="${kc_art%%[[:space:]]*}"
+    case "$kc_now" in *=*) ;; *) [ -n "$kc_art" ] && [ -f "$kc_art" ] && kc_now="$(k2_sha "$kc_art")" ;; esac
+    for ((i = 0; i < N; i++)); do
+      [ "${P_VERDICT[$i]}" = EXIT_CONDITION_MET ] && kc_met=1
+      [ "$i" -lt "$kc_n" ] && [ -n "${P_SHA[$i]}" ] && [ "${P_SHA[$i]}" != "$kc_now" ] && kc_rev=1
+    done
+    echo "KIND CUT_SCOPE RUNNABLE"
+    if [ "$kc_rev" -eq 1 ]; then echo "KIND REVERT_REPAIR RUNNABLE"
+    else echo "KIND REVERT_REPAIR REFUSED F: no pass before $(basename "$LAST_FILE") notarized bytes other than the ones on disk"; fi
+    for kc_k in CHANGE_APPROACH RESTART_CYCLE; do
+      if [ "$kc_count" -gt "$RESOLUTION_CEILING" ] && [ "$LAST_VERDICT" != EXIT_CONDITION_MET ]; then
+        echo "KIND $kc_k REFUSED I: it would be release $kc_count of this series, over the ceiling of $RESOLUTION_CEILING"
+      else echo "KIND $kc_k RUNNABLE"; fi
+    done
+    if [ "$kc_met" -eq 1 ]; then echo "KIND REOPEN_AFTER_MET RUNNABLE"
+    else echo "KIND REOPEN_AFTER_MET REFUSED J: no pass of this series stamps EXIT_CONDITION_MET"; fi
+    KIND_DONE=1
+    exit 0
   fi
   STATE="CONTINUE"
   RC=0

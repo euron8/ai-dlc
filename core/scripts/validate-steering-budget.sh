@@ -36,9 +36,9 @@
 #      (Agent/Task/Skill/TaskCreate, or a write under _bmad-output/) issued BEFORE
 #      the lead clears the pause flag. ai-dlc-pause.sh sets the flag on every
 #      operator message and the contract is "do not execute pipeline steps while
-#      the flag exists"; the sanctioned exit is an explicit
-#      `rm ... pipeline-paused.flag`. So an advancing call with no preceding rm is
-#      the lead receiving a steer and executing straight through it.
+#      the flag exists"; the sanctioned exit is
+#      `bash scripts/ai-dlc/handoff-run.sh clear-pause` (an `rm ... pipeline-paused.flag`
+#      still counts). So an advancing call with no preceding clear is the lead receiving a steer and executing straight through it.
 #
 #      NOTE: an earlier draft of this check treated ANY assistant text as
 #      acknowledgement. That is circular -- the lead almost always emits some
@@ -224,6 +224,46 @@
 #       invocation whose whole purpose is to be executed straight through, and a queued
 #       instruction the lead then carried out. See the notes on citableOperatorText and
 #       queuedOperatorText.
+#   core/scripts/validate-steering-budget.sh (--transcript PATH | --dir PATH) --timed-proceed DP-<s>-<n>
+#        [--since ISO] [--binds LITERAL]... [--binds-badged LITERAL]... [--acted-path LITERAL] [--acted-at ISO]
+#        [--pending PATH]... [--quiet]
+#       TIMED-DECISION query mode: did THIS decision proceed on a timer the harness witnessed? It
+#       reads the corpus with --cite's reader and --cite's operator predicate, plus the lead's own
+#       records: the heading `DECISION PENDING — DP-<s>-<n> — proceeding on (Recommended) at <HH:MMZ>
+#       unless you answer`, in a text block, outside a code fence, of a non-sidechain assistant record
+#       whose `entrypoint` is present and not `sdk-cli` and whose `message.stop_reason` is `end_turn`,
+#       followed only by option lines of which EXACTLY ONE carries `(Recommended)`. T is that record's
+#       `timestamp`, STATED the first <HH:MM> UTC minute at or after T (T+29 min to T+60 min), ACT the
+#       earlier of --acted-at and the first lead call after T that wrote --acted-path, or now (`date -u`)
+#       with neither. A call wrote it when it did not fail (its tool_result is not is_error) and is a
+#       Write, Edit, MultiEdit or NotebookEdit whose target path holds the literal, or a Bash command that holds it
+#       and is not wholly made of readers: ls cat head tail wc grep stat cmp diff cut tr jq, `sed -n <N>p`,
+#       path and hash readers, echo, printf, test, read-only git, and the convergence and steering
+#       validators, with no `>` but a dup or /dev/null. A form not on that list counts as a write.
+#       The literal matches only before a character that is no letter, digit, `_` or `-`. NOT COVERED: a
+#       script that writes the path without its command naming it leaves no act.
+#       No flag or variable sets now.
+#       Exit 0 and `MATCH <T> <STATED> <ACT>` when now and ACT are at or past STATED, no operator record
+#       falls in the quiet window except one naming only other DP ids or a slash command whose whole
+#       argument is `resume` or `handoff`, every --binds literal is in the block and
+#       every --binds-badged literal on the badged line (both token-bounded), and exactly one --pending
+#       entry (default docs/escalations/pending.md and pending-archive.md) whose `**Veto window:**` names
+#       the id is DECIDED_AUTONOMOUSLY with no `**Reversed:**`, opens `source: recommendation` and carries `**Proceeds at:**` in
+#       STATED's minute. A text block may carry several headings: each decision is judged on its own
+#       SEGMENT alone, from the line after the previous heading's last option line (or the block's start)
+#       to its own last option line. Every text block of a record is read by itself, never joined.
+#       The quiet window runs from the id's FIRST heading, however often the block was put up again, to the observed
+#       write of --acted-path, to --acted-at when no write was seen, or to now.
+#       A caller that re-checks a decision after acting passes a fixed act (--acted-path naming the one
+#       write that records the release, or a stored act time as --acted-at): with neither, ACT is now and
+#       the quiet window grows on every re-check. A second line `LATE-OPERATOR-RECORD <ts>` names an operator record after
+#       that window.
+#       Exit 2 with one token, first that applies: NOMATCH-NO-RECORDS, NOMATCH-TRANSCRIPT-PRUNED,
+#       NOMATCH-NO-HEADING (an EMPTY file list included, so a forged future --since denies),
+#       NOMATCH-NO-RECOMMENDATION, NOMATCH-UNBOUND <literal>, NOMATCH-EARLY <T>, NOMATCH-ACTED-EARLY <ACT>,
+#       NOMATCH-OPERATOR-SPOKE <ts>, NOMATCH-ENTRY. Exit 1: usage, or no corpus.
+#       CEILING: a lead that can write files into the transcript directory can forge a record. --cite has
+#       the same exposure; this mode is no stronger than --cite.
 #
 # ENV OVERRIDES
 #   AI_DLC_STEERING_BUDGET  max foreground block, seconds   (default 120)
@@ -274,6 +314,12 @@ CITE_BATCH=0
 CITE_ROWS=""
 CITE_ONE=0
 AUTH_SEEN=0
+# --timed-proceed: sets CITE_SET like --cite-batch does, so the corpus rules below apply to it. The
+# repeatable flags are newline-joined; TP_OPT says one of its own flags was passed.
+TIMED=""; TIMED_SET=0; TP_OPT=0
+TP_BINDS=""; TP_BADGED=""; TP_PATH=""; TP_AT=""; TP_PEND=""
+TP_NL='
+'
 
 while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
@@ -286,6 +332,12 @@ while [ $# -gt 0 ]; do _args_left=$#
     --since)      SINCE="${2:-}"; shift 2 ;;
     --authorized-at) AUTH_AT="${2:-}"; AUTH_SEEN=1; shift 2 ;;
     --accept-captured) ACC=1; shift ;;
+    --timed-proceed) TIMED="${2:-}"; TIMED_SET=1; CITE_SET=1; shift 2 ;;
+    --binds)        TP_BINDS="$TP_BINDS${2:-}$TP_NL"; TP_OPT=1; shift 2 ;;
+    --binds-badged) TP_BADGED="$TP_BADGED${2:-}$TP_NL"; TP_OPT=1; shift 2 ;;
+    --acted-path)   TP_PATH="${2:-}"; TP_OPT=1; shift 2 ;;
+    --acted-at)     TP_AT="${2:-}"; TP_OPT=1; shift 2 ;;
+    --pending)      TP_PEND="$TP_PEND${2:-}$TP_NL"; TP_OPT=1; shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
   esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 3; }
 done
@@ -295,6 +347,23 @@ done
 # second question the batch would not answer. All three are refused, before anything is read.
 if [ "$CITE_BATCH" -eq 1 ] && { [ "$CITE_ONE" -eq 1 ] || [ "$AUTH_SEEN" -eq 1 ] || [ "$ACC" -eq 1 ]; }; then
   echo "FAIL: --cite-batch carries each pair's authorized-at in its row, and takes no --cite, --authorized-at or --accept-captured beside it" >&2
+  exit 1
+fi
+
+# --timed-proceed ANSWERS ONE QUESTION ABOUT ONE DECISION. An id outside the grammar, an empty literal
+# (which every record contains) or another mode beside it is a usage error, never an answer.
+if [ "$TIMED_SET" -eq 1 ]; then
+  if ! [[ "$TIMED" =~ ^DP-[0-9]+-[0-9]+$ ]]; then
+    echo "FAIL: --timed-proceed takes a decision id DP-<sprint>-<n>; got \"$TIMED\"" >&2; exit 1
+  fi
+  if [ "$CITE_ONE" -eq 1 ] || [ "$CITE_BATCH" -eq 1 ] || [ "$AUTH_SEEN" -eq 1 ] || [ "$ACC" -eq 1 ] || [ "$COUNT" -eq 1 ]; then
+    echo "FAIL: --timed-proceed takes no --cite, --cite-batch, --authorized-at, --accept-captured or --count beside it" >&2; exit 1
+  fi
+  while IFS= read -r _tp_l; do
+    [ -n "$_tp_l" ] || { echo "FAIL: --binds, --binds-badged and --pending take a non-empty value" >&2; exit 1; }
+  done <<< "${TP_BINDS}${TP_BADGED}${TP_PEND}end"
+elif [ "$TP_OPT" -eq 1 ]; then
+  echo "FAIL: --binds, --binds-badged, --acted-path, --acted-at and --pending qualify --timed-proceed and have no meaning without it" >&2
   exit 1
 fi
 
@@ -373,6 +442,10 @@ fi
 # and the record counts, but with a READABLE transcript merely lacking the quote it fails
 # CLOSED. Supplying ground truth was strictly worse than supplying none, and a genuine
 # cross-session record was treated exactly like a forged one.
+if [ "$TIMED_SET" -eq 1 ] && [ -z "$TRANSCRIPT" ] && [ -z "$DIR" ]; then
+  echo "FAIL: --timed-proceed requires --transcript PATH or --dir PATH" >&2
+  exit 1
+fi
 if [ "$CITE_SET" -eq 1 ] && [ -z "$TRANSCRIPT" ] && [ -z "$DIR" ]; then
   echo "FAIL: --cite requires --transcript PATH or --dir PATH" >&2
   exit 1
@@ -451,7 +524,7 @@ SB_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 SB_ROOT="${SB_ROOT:-/nonexistent}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 
-AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" node <<'NODE'
+AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" AI_DLC_TP="$TIMED" AI_DLC_TP_BINDS="$TP_BINDS" AI_DLC_TP_BADGED="$TP_BADGED" AI_DLC_TP_PATH="$TP_PATH" AI_DLC_TP_AT="$TP_AT" AI_DLC_TP_PEND="$TP_PEND" node <<'NODE'
 const fs = require("fs"), path = require("path");
 // LEAVE BY NORMAL TEARDOWN, NEVER BY A SYNCHRONOUS EXIT. After heavy allocation a synchronous exit can
 // deadlock node's platform shutdown: the main thread joins a compile worker that waits for a collection
@@ -473,6 +546,8 @@ const CITE_TEXT = process.env.AI_DLC_CITE || "";
 // --cite-batch: the rows, and whether the flag was passed. See the batch arm of the --cite block.
 const CITE_BATCH = process.env.AI_DLC_CITE_BATCH === "1";
 const CITE_ROWS = process.env.AI_DLC_CITE_ROWS || "";
+// --timed-proceed: the decision id, set only from argv (the bash side assigns it on the node line).
+const TIMED = process.env.AI_DLC_TP || "";
 const SINCE = process.env.AI_DLC_SINCE || "";
 const AUTH_AT = process.env.AI_DLC_AUTH_AT || "";
 // Set only from argv: the bash side assigns AI_DLC_ACC on the node invocation line itself.
@@ -694,8 +769,9 @@ const askUserQuestionAnswers = (r, askIds) => askUserQuestionAnswerList(r, askId
 // <command-message> is its echo. Accepting the whole envelope would let a lead cite the string
 // `/ai-dlc` -- a token no operator composed -- and pass a provenance check. Only <command-args>
 // is returned, by a regex that structurally cannot reach a sibling <local-command-stdout>:
-// command OUTPUT is not operator input. An invocation with empty args (`/ai-dlc resume`)
-// yields "" and stays uncitable, which is correct -- nothing was said.
+// command OUTPUT is not operator input. An invocation with empty args (`/ai-dlc`) yields "" and
+// stays uncitable, which is correct -- nothing was said. `/ai-dlc resume` yields `resume`: citable, and
+// no answer to a decision, which is why --timed-proceed drops it (ROUTING, below).
 const commandArgsText = (r) => {
   if (!r || r.type !== "user") return "";
   const c = r.message?.content;
@@ -897,6 +973,12 @@ const isHookDenied = (b) => {
   return DENY_MARK.test(raw) || HOOK_DENY_MARK.test(raw);
 };
 
+// The pause-flag clear as one script call, anchored at the command's start: an optional `cd <dir> &&`, an optional
+// path before scripts/ai-dlc/, an optional `2>&1`, then the end of the command, or `&&` and a rest of the line that
+// holds no `;`, `|` or newline. After one of those the call's status can be another command's, so such a call does not
+// match, nor does a mention of the command inside another one.
+const CLEAR_SCRIPT = /^\s*(?:cd\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s;|&<>]+)\s*&&\s*)?bash\s+(?:[^\s;|&<>]*\/)?scripts\/ai-dlc\/handoff-run\.sh\s+clear-pause(?:\s+2>&1)?\s*(?:$|&&[^;|\n]*$)/;
+
 // A sprint that HANDED OFF does not run in one transcript: a fresh CLI invocation or a
 // /resume starts a new file. An AUTO-COMPACT does not, on Claude Code -- the compaction
 // boundary record sits mid-file, with conversation on both sides of it and one unchanging
@@ -966,6 +1048,9 @@ if (CITE) {
   // final askIds after the last member, in corpus order. A member that fails to open, or fails
   // part-way, contributes nothing, as an unreadable one always has. Synchronous on purpose:
   // citePair and --cite-batch answer in line and leave by the throwing process.exit defined at the top.
+  // onLeadRecord: --timed-proceed's view of each parsed non-sidechain record, handed over in corpus
+  // order by the one reader below. null in every --cite form, which then does nothing extra.
+  let onLeadRecord = null;
   let citeMemo = null;
   const CITE_CHUNK = 1 << 20;
   const citeLines = (f, onLine) => {
@@ -1008,12 +1093,14 @@ if (CITE) {
           if (!r || r.isSidechain) return;
           try {
             fCount++;
+            if (onLeadRecord) onLeadRecord(r);
             const c = r.message?.content;
             if (Array.isArray(c)) for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") fAsk.push(b.id);
             // citableOperatorText's arms, with the AskUserQuestion arm left unresolved: its
             // answers per tool_result block, kept only when a block yields one.
             const g = genuineOperatorText(r);
-            const rest = commandArgsText(r) || queuedOperatorText(r);
+            const args = commandArgsText(r);
+            const rest = args || queuedOperatorText(r);
             const blocks = [];
             if (r.type === "user" && Array.isArray(c)) {
               for (const b of c) {
@@ -1027,7 +1114,7 @@ if (CITE) {
                 if (one.length) blocks.push([b.tool_use_id, one]);
               }
             }
-            if (g || rest || blocks.length) fPend.push({ ts: r.timestamp, g, rest, blocks });
+            if (g || rest || blocks.length) fPend.push({ ts: r.timestamp, g, rest, blocks, cmd: args !== "" });
           } catch (e) { perr = { e }; throw e; }
         });
       } catch (e) {
@@ -1049,7 +1136,7 @@ if (CITE) {
         for (const a of one) answers.push(a);
       }
       const txt = p.g || answers.join(" ").trim() || p.rest;
-      if (txt) cands.push({ timestamp: p.ts, ms: Date.parse(p.ts), txt: norm(txt), answers });
+      if (txt) cands.push({ timestamp: p.ts, ms: Date.parse(p.ts), txt: norm(txt), answers, cmd: p.cmd && txt === p.rest });
     }
     citeMemo = { count, askIds, cands };
     return citeMemo;
@@ -1058,6 +1145,19 @@ if (CITE) {
   // ones, so every verdict below is printed and every exit taken exactly as before; --cite-batch
   // passes a sink that buffers this pair's stdout and stderr and an `exit` that ends only this
   // pair. The verdict literals stay on these lines, which is where I117 reads the set from.
+  // SESSIONS WHOSE TRANSCRIPT IS GONE: the `- Session:` ids of the history entries `carries` accepts
+  // that name no `<id>.jsonl` on disk beside the corpus. The NOMATCH-TRANSCRIPT-PRUNED note says why
+  // it reads the disk and never `files`.
+  const TDIR = dir || path.dirname(one);
+  const prunedSessions = (log, carries) => {
+    const pruned = new Set();
+    for (const e of (log || "").split(/^## /m)) {
+      const sid = (e.match(/^- Session: ([A-Za-z0-9-]+)$/m) || [])[1];
+      if (!sid || !carries(e)) continue;
+      if (!fs.existsSync(path.join(TDIR, sid + ".jsonl"))) pruned.add(sid);
+    }
+    return pruned;
+  };
   const citePair = (CITE_TEXT, AUTH_AT, console, process) => {
   const needle = norm(CITE_TEXT);
   // NOMATCH-SHORT: A PROPERTY OF THE NEEDLE, SO IT IS DECIDED BEFORE ANY RECORD IS READ. It
@@ -1210,14 +1310,11 @@ if (CITE) {
     let log = null;
     try { log = fs.readFileSync(path.join(LOGROOT, "_bmad-output", "operator-answers-history.md"), "utf8"); }
     catch { /* no capture hook installed, or no answer yet: nothing to diagnose */ }
-    const tdir = dir || path.dirname(one);
-    const pruned = new Set();
-    for (const e of (log || "").split(/^## /m)) {
-      const sid = (e.match(/^- Session: ([A-Za-z0-9-]+)$/m) || [])[1];
+    const tdir = TDIR;
+    const pruned = prunedSessions(log, (e) => {
       const body = (e.match(/^```text\n([\s\S]*?)\n```$/m) || [])[1];
-      if (!sid || body === undefined || !norm(body).includes(needle)) continue;
-      if (!fs.existsSync(path.join(tdir, sid + ".jsonl"))) pruned.add(sid);
-    }
+      return body !== undefined && norm(body).includes(needle);
+    });
     if (pruned.size && ACC) {
       // --accept-captured: ONE entry must carry every guard itself; guards met by different
       // entries accept nothing. The header ts is the hook's own `date -u` second, and the hash
@@ -1256,7 +1353,195 @@ if (CITE) {
   }
   console.log("NOMATCH"); process.exit(2);
   };
-  if (!CITE_BATCH) {
+  // --timed-proceed: the header states the question, the conditions and the precedence. It is answered
+  // here, inside the block whose console.log literals are the one verdict set (I117).
+  const timedProceed = () => {
+    const DP = TIMED;
+    const list = (v) => (v || "").split("\n").filter(x => x !== "");
+    const BINDS = list(process.env.AI_DLC_TP_BINDS), BADGED = list(process.env.AI_DLC_TP_BADGED);
+    const ACTED_PATH = process.env.AI_DLC_TP_PATH || "", ACTED_AT = process.env.AI_DLC_TP_AT || "";
+    const LOGROOT = process.env.AI_DLC_LOGROOT || "/nonexistent";
+    const PEND = list(process.env.AI_DLC_TP_PEND);
+    if (!PEND.length) for (const f of ["pending.md", "pending-archive.md"]) PEND.push(path.join(LOGROOT, "docs", "escalations", f));
+    const MIN = 60000, now = Date.now();
+    const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&");
+    const bounded = (text, lit) => new RegExp("(^|[^A-Za-z0-9_.-])" + esc(lit) + "(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])", "m").test(text);
+    // AN UNREADABLE LOWER BOUND DENIES. --since is a field the lead writes, and dropping it would
+    // answer an unbounded question with a bounded one's exit code.
+    const sinceMs = SINCE ? Date.parse(SINCE) : -Infinity;
+    if (Number.isNaN(sinceMs)) {
+      console.error(`timed: --since "${SINCE}" is not a timestamp, so no heading can be shown to follow it`);
+      console.log("NOMATCH-NO-HEADING"); process.exit(2);
+    }
+    const HEAD = /^\s*DECISION PENDING \u2014 (DP-[0-9]+-[0-9]+) \u2014 proceeding on \(Recommended\) at ([0-9]{2}):([0-9]{2})Z unless you answer\s*$/;
+    const ANYHEAD = /^\s*DECISION PENDING \u2014 DP-[0-9]+-[0-9]+ /;
+    // THE LIST-SHAPE TEST OF THE STOP HOOK'S DECISION PENDING JOIN (ai-dlc-continue.sh, PQ_DP_PROG).
+    const OPTION = /^\s*([-*\u2022]|[0-9]+[.)]|[A-Za-z][.)])\s+\S/;
+    const heads = [];            // { T, hh, mm, text, badge } in corpus order
+    let firstT = Infinity;       // the FIRST turn that put this id up, whatever its options
+    let unbadged = false;        // a record that failed only the option-line test
+    const acts = [];             // { id, T } of lead tool calls that may have written ACTED_PATH
+    const failed = new Set();    // tool_use ids whose result is an error: a denied or failed call wrote nothing
+    // DID THIS BASH COMMAND ONLY READ? An allowlist, so a form it does not know counts as a write. Quoted text
+    // is dropped first (a `;` or `>` in a pattern is no operator); a substitution in double quotes stays.
+    // Then no `>` may remain beyond a dup or /dev/null, and every simple command must open with a reader.
+    const READER = /^(?:(?:ls|cat|head|tail|wc|grep|egrep|fgrep|stat|cmp|diff|cut|tr|jq|basename|dirname|realpath|readlink|pwd|cd|echo|printf|test|\[|\[\[|true|false|shasum|sha256sum|md5|date)(?:\s|$)|git\s+(?:log|diff|show|status|ls-files|grep|blame)(?:\s|$)(?!.*--output)|(?:bash\s+)?(?:\S*\/)?validate-(?:adversarial-convergence|steering-budget)\.sh(?:\s|$)|[A-Za-z_][A-Za-z0-9_]*=\S*$)/;
+    // Quotes are read left to right in ONE pass, so an apostrophe inside double quotes or a comment opens
+    // nothing. Where that pass cannot be trusted (a substitution in double quotes beside an apostrophe or
+    // holding double quotes of its own, a here-document), the command counts as a write.
+    const onlyReads = (cmd) => {
+      let blind = false;
+      const c = cmd.replace(/\\\n/g, " ").replace(/\bsed[ \t]+-n[ \t]+(['"]?)[0-9,$]+p\1(?=[ \t\n;|&)]|$)/g, "head")
+        .replace(/(^|[\s;&|(])#[^\n]*|\$'(?:[^'\\]|\\[^])*'|\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*"/g, (m, pre) => {
+          if (m[0] === "\\") return "_";
+          if (pre !== undefined) return pre;
+          if (m[0] !== '"' || !/\$\(|\x60/.test(m)) return "Q";
+          if (cmd.includes("'") || m.split("(").length !== m.split(")").length || m.split("\x60").length % 2 === 0) blind = true;
+          return m.slice(1, -1);
+        })
+        .replace(/[0-9]*>&[0-9-]/g, " ").replace(/(?:[0-9]*|&)>>?\s*\/dev\/null(?=[\s;|&)]|$)/g, " ");
+      if (blind || c.includes(">") || /(^|[^<])<<([^<]|$)/.test(c)) return false;
+      return c.split(/\|\||&&|\$\(|[|;&\n(){}\x60]/).map(x => x.trim().replace(/^(?:(?:if|then|else|elif|while|do|!)\s+)+/, ""))
+        .every(x => x === "" || x === "fi" || x === "done" || READER.test(x));
+    };
+    // The literal must END where the text does or before a character no id carries: DP-1-1 is not DP-1-12.
+    const namesActed = (t) => new RegExp(esc(ACTED_PATH) + "(?![A-Za-z0-9_-])").test(String(t ?? ""));
+    const wrote = (b) => {
+      const i = b.input || {};
+      if (b.name === "Bash") return namesActed(i.command) && !onlyReads(String(i.command));
+      if (b.name === "NotebookEdit") return namesActed(i.notebook_path);
+      return /^(Write|Edit|MultiEdit)$/.test(b.name) && namesActed(i.file_path);
+    };
+    onLeadRecord = (r) => {
+      if (ACTED_PATH && r.type === "user" && Array.isArray(r.message?.content)) {
+        for (const b of r.message.content) if (b && b.type === "tool_result" && b.is_error === true) failed.add(b.tool_use_id);
+      }
+      if (r.type !== "assistant" || !r.entrypoint || r.entrypoint === "sdk-cli") return;
+      const c = r.message?.content;
+      if (!Array.isArray(c)) return;
+      const T = Date.parse(r.timestamp);
+      if (Number.isNaN(T)) return;
+      if (ACTED_PATH) for (const b of c) {
+        if (b && b.type === "tool_use" && wrote(b)) acts.push({ id: b.id, T });
+      }
+      if (r.message.stop_reason !== "end_turn" || !(T >= sinceMs)) return;
+      for (const b of c) {
+        if (!b || b.type !== "text" || typeof b.text !== "string" || !b.text.includes(DP)) continue;
+        const L = b.text.split("\n");
+        // A BLOCK MAY CARRY SEVERAL DECISIONS. Each is judged on its own SEGMENT: from the line after the
+        // previous heading's last option line (or the block's start) through this heading and its options,
+        // up to the next heading. Text between one decision's options and the next heading is the next's.
+        let fence = false, at = -1, m = null;
+        const hs = [];
+        for (let i = 0; i < L.length; i++) {
+          if (/^\s*(\x60{3}|~~~)/.test(L[i])) { fence = !fence; continue; }
+          if (fence) continue;
+          if (ANYHEAD.test(L[i])) hs.push(i);
+          const x = L[i].match(HEAD);
+          if (x && x[1] === DP) { at = i; m = x; }
+        }
+        if (at < 0) continue;
+        firstT = Math.min(firstT, T);
+        const lastOption = (from, to) => { let j = to; while (j > from && !OPTION.test(L[j])) j--; return j; };
+        const k = hs.indexOf(at);
+        const from = k > 0 ? lastOption(hs[k - 1], at - 1) + 1 : 0;
+        const to = k < hs.length - 1 ? lastOption(at, hs[k + 1] - 1) + 1 : L.length;
+        const rest = L.slice(at + 1, to).filter(x => /\S/.test(x));
+        const badge = rest.filter(x => x.includes("(Recommended)"));
+        if (!rest.length || !rest.every(x => OPTION.test(x)) || badge.length !== 1) { unbadged = true; continue; }
+        heads.push({ T, hh: +m[2], mm: +m[3], text: L.slice(from, to).join("\n"), badge: badge[0] });
+      }
+    };
+    const { count: nrecs, cands } = citeCorpus();
+    console.error(`timed: scanned ${files.length} transcript(s) from ${CORPUS_ID}`);
+    // `files.length` IS THE SAME SECURITY CONJUNCT --cite's NO-RECORDS test carries: an empty LIST is
+    // a fact about the --since bound, so it denies as NO-HEADING and never as an unreadable corpus.
+    if (files.length && !nrecs) { console.log("NOMATCH-NO-RECORDS"); process.exit(2); }
+    if (!heads.length && !unbadged) {
+      // THE PRUNED DIAGNOSIS, as --cite makes it: a history entry names this decision and its session's
+      // transcript is gone. It acquits nothing.
+      if (files.length) {
+        const cites = (e) => bounded(e, DP);
+        const gone = new Set();
+        for (const f of ["operator-answers-history.md", "operator-requests-history.md"]) {
+          let log = "";
+          try { log = fs.readFileSync(path.join(LOGROOT, "_bmad-output", f), "utf8"); } catch { /* no history yet */ }
+          for (const sid of prunedSessions(log, cites)) gone.add(sid);
+        }
+        if (gone.size) {
+          console.error(`timed: ${DP} is named by session(s) ${[...gone].join(", ")}, whose transcript is not on disk in ${TDIR}`);
+          console.log("NOMATCH-TRANSCRIPT-PRUNED"); process.exit(2);
+        }
+      }
+      console.log("NOMATCH-NO-HEADING"); process.exit(2);
+    }
+    if (!heads.length) { console.log("NOMATCH-NO-RECOMMENDATION"); process.exit(2); }
+    heads.sort((a, b) => a.T - b.T); acts.sort((a, b) => a.T - b.T);
+    // The operator records that can answer THIS decision: one naming only other DP ids is about those.
+    // ROUTING: a slash command whose whole argument is `resume` or `handoff` starts or ends a session and
+    // answers nothing; one carrying any other word counts. A queued one is stored as the raw typed text.
+    const idsOf = (t) => t.txt.match(/(?<![a-z0-9_.-])dp-[0-9]+-[0-9]+(?![0-9])/g);
+    const spoke = cands.filter(t => {
+      if (t.cmd ? /^(resume|handoff)$/.test(t.txt) : /^\/ai-dlc( (resume|handoff))?$/.test(t.txt)) return false;
+      const ids = idsOf(t);
+      return !ids || ids.includes(DP.toLowerCase());
+    }).filter(t => !Number.isNaN(t.ms)).sort((a, b) => a.ms - b.ms);
+    // THE PENDING ENTRY, reduced to its proceed minute: undefined unless exactly one entry names the id
+    // in its Veto window line and carries all three other lines.
+    const entries = [];
+    for (const f of PEND) {
+      let t = "";
+      try { t = fs.readFileSync(f, "utf8"); } catch { continue; }
+      for (const e of t.split(/^## /m)) {
+        const L = e.split("\n").map(x => x.replace(/\s+$/, ""));
+        if (!L.some(x => x.startsWith("**Veto window:**") && bounded(x, DP))) continue;
+        const p = L.find(x => x.startsWith("**Proceeds at:** "));
+        // A REVERSED DECISION RELEASES NOTHING, for good: the operator answered it.
+        entries.push(L.includes("**Status:** DECIDED_AUTONOMOUSLY") && !L.some(x => x.startsWith("**Reversed:**"))
+          && L.some(x => x.startsWith("**Decision/Question:** source: recommendation")) && p
+          ? Date.parse(/T[0-9:.]+$/.test(p) ? p.slice(17) + "Z" : p.slice(17)) : NaN);
+      }
+    }
+    const entryMin = entries.length === 1 && !Number.isNaN(entries[0]) ? Math.floor(entries[0] / MIN) : null;
+    // EACH HEADING IS JUDGED ALONE, in the precedence order; the earliest that passes wins. With none,
+    // the failure printed is the first in that order over all of them.
+    const FAILS = ["unbound", "early", "acted", "spoke", "entry"];
+    let worst = null;
+    const fail = (kind, val) => { if (!worst || FAILS.indexOf(kind) < FAILS.indexOf(worst.kind)) worst = { kind, val }; };
+    for (const h of heads) {
+      const miss = BINDS.find(x => !bounded(h.text, x)) ?? BADGED.find(x => !bounded(h.badge, x));
+      if (miss !== undefined) { fail("unbound", miss); continue; }
+      const d = new Date(h.T);
+      let S = h.hh < 24 && h.mm < 60 ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h.hh, h.mm) : NaN;
+      if (S < h.T) S += 24 * 60 * MIN;
+      if (!(S >= h.T + 29 * MIN && S <= h.T + 60 * MIN) || now < S) { fail("early", iso(h.T)); continue; }
+      const first = acts.find(a => a.T > h.T && !failed.has(a.id))?.T;
+      const given = ACTED_AT ? Date.parse(ACTED_AT) : Infinity;
+      // An --acted-at that will not parse shows no wait, so it denies like one before the stated time.
+      if (Number.isNaN(given)) { fail("acted", ACTED_AT); continue; }
+      const ACT = first === undefined && given === Infinity ? now : Math.min(first ?? Infinity, given);
+      if (ACT < S) { fail("acted", iso(ACT)); continue; }
+      // The quiet window ends at the OBSERVED act; --acted-at ends it only when none was seen. It
+      // starts at the id's first heading: putting the block up again erases no reply, whatever the reply names.
+      const END = first ?? (given === Infinity ? now : given);
+      const op = spoke.find(t => t.ms <= END && t.ms > firstT);
+      if (op) { fail("spoke", op.timestamp); continue; }
+      if (entryMin === null || entryMin !== S / MIN) { fail("entry", ""); continue; }
+      const after = spoke.find(t => t.ms > END);
+      const late = after ? "\nLATE-OPERATOR-RECORD " + after.timestamp : "";
+      console.log(`MATCH ${iso(h.T)} ${iso(S)} ${iso(ACT)}` + late); process.exit(0);
+    }
+    if (worst.kind === "unbound") console.log(`NOMATCH-UNBOUND ${worst.val}`);
+    else if (worst.kind === "early") console.log(`NOMATCH-EARLY ${worst.val}`);
+    else if (worst.kind === "acted") console.log(`NOMATCH-ACTED-EARLY ${worst.val}`);
+    else if (worst.kind === "spoke") console.log(`NOMATCH-OPERATOR-SPOKE ${worst.val}`);
+    else console.log("NOMATCH-ENTRY");
+    process.exit(2);
+  };
+  if (TIMED) {
+    timedProceed();
+  } else if (!CITE_BATCH) {
     citePair(CITE_TEXT, AUTH_AT, console, process);
   } else {
     // --cite-batch: N pairs, one corpus read. Each row is `<index><TAB><authorized-at><TAB><quote>`,
@@ -1351,7 +1636,7 @@ for (const f of files) {
   // A server tool cannot be backgrounded, so it carries no run_in_background input.
   const isUse = (b) => /^(server_)?tool_use$/.test(b.type || "");
   const isRes = (b) => /^([a-z_]+_)?tool_result$/.test(b.type || "");
-  const use = {}, res = {}, denied = new Set(), hookDenied = new Set();
+  const use = {}, res = {}, denied = new Set(), hookDenied = new Set(), errored = new Set();
   // ONE RECORD PER ID: the first carrying a finite timestamp. The harness can write a block twice
   // under one id (an `api-request-blob` copy with no timestamp, and sometimes no `input`); a later
   // copy that overwrote the first set `t` to NaN, and a NaN start is never charged.
@@ -1367,6 +1652,7 @@ for (const f of files) {
         if (!Number.isFinite(res[b.tool_use_id])) res[b.tool_use_id] = ts;
         if (isDenied(b)) denied.add(b.tool_use_id);   // the hook stopped this one
         if (isHookDenied(b)) hookDenied.add(b.tool_use_id);   // some hook stopped this one
+        if (b.is_error === true) errored.add(b.tool_use_id);   // refused, or it exited non-zero
         // ---- Check D: TaskOutput handed an agent_id ------------------------
         if (use[b.tool_use_id]?.n === "TaskOutput") {
           const raw = typeof b.content === "string" ? b.content : JSON.stringify(b.content || "");
@@ -1441,10 +1727,13 @@ for (const f of files) {
       const cc = rr.message?.content;
       if (!Array.isArray(cc)) continue;
       const uses = cc.filter(b => b.type === "tool_use");
-      // The sanctioned resume: an explicit rm of the pause flag, in a call no hook DENIED.
-      // A denied call ran none of its parts, so its rm cleared nothing.
-      const cleared = uses.some(b => b.name === "Bash" &&
-        /rm\b[^\n]*pipeline-paused\.flag/.test(b.input?.command || "") && !hookDenied.has(b.id));
+      // The sanctioned resume: a clear of the pause flag, by handoff-run.sh clear-pause or by an rm, in a
+      // call no hook DENIED. A denied call ran none of its parts, so it cleared nothing.
+      // The script form counts only when the call is that command (CLEAR_SCRIPT) and its result is not an
+      // error: the script exits 0 only when the flag is absent.
+      const cleared = uses.some(b => b.name === "Bash" && !hookDenied.has(b.id) &&
+        (/rm\b[^\n]*pipeline-paused\.flag/.test(b.input?.command || "") ||
+         (CLEAR_SCRIPT.test(b.input?.command || "") && b.id in res && !errored.has(b.id))));
       // A DENIED advancing call is not a steamroll -- the lead tried and the hook
       // stopped it. Counting the attempt inverts the check's meaning: it reports
       // "executed straight through it" about a call that never executed.
@@ -1564,9 +1853,9 @@ if (steam.length) {
   for (const v of steam.slice(0, 8)) console.error(`        [${v.tool}] "${v.msg}"`);
   if (steam.length > 8) console.error(`        ... and ${steam.length - 8} more`);
   console.error(`      Fix: answer the operator, then release the pause flag before advancing:`);
-  console.error(`      run rm -f _bmad-output/pipeline-paused.flag as its own Bash call, with nothing`);
-  console.error(`      chained, then [ ! -e _bmad-output/pipeline-paused.flag ] as a separate call that`);
-  console.error(`      must exit 0. A denied call runs none of its parts, and a clear in a denied call`);
+  console.error(`      run bash scripts/ai-dlc/handoff-run.sh clear-pause as its own Bash call,`);
+  console.error(`      with nothing chained before or after it; it must exit 0 before anything`);
+  console.error(`      advances. A denied call runs none of its parts, and a clear in a denied call`);
   console.error(`      is not counted as a clear.`);
   console.error(`      These are calls that SUCCEEDED. Attempts the ai-dlc-acknowledge.sh hook`);
   console.error(`      denied are excluded -- a blocked attempt is the hook working, not a`);

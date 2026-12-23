@@ -42,12 +42,12 @@
 #          `ops` included, is denied. A Rule 8 STOP (Check 2a) denies Explore too.
 # Allowed: Read, Grep, Glob, Bash, and everything else -- so the lead can
 #          investigate the operator's question, AND so it can always run
-#          `rm -f _bmad-output/pipeline-paused.flag` to resume. Allowing Bash
+#          `handoff-run.sh clear-pause` to resume. Allowing Bash
 #          is what makes deadlock impossible.
 #
 # WHY NOT DENY EVERYTHING
 # A hook that denied Bash too would trap the lead: the sanctioned resume path
-# (SKILL.md INITIALIZATION) is an `rm` via Bash. Denying it would wedge the
+# (SKILL.md INITIALIZATION) is one script call via Bash. Denying it would wedge the
 # pipeline permanently. The escape hatch must stay open.
 #
 # OUTPUT
@@ -366,7 +366,7 @@ fi
 # only place the hard block can have teeth.
 #
 # THIS RUNS BEFORE THE PAUSE-FLAG EARLY EXIT, ON PURPOSE. A STOP must survive the flag being
-# cleared. Otherwise the resume path (`rm -f pipeline-paused.flag`, which Bash allows and must
+# cleared. Otherwise the resume path (`handoff-run.sh clear-pause`, which Bash allows and must
 # keep allowing) doubles as a way to walk straight past the hard block -- and then the flag is
 # not an escape hatch, it is a bypass.
 #
@@ -552,7 +552,7 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ]; then
         CEILING)
           STOP_WHAT="This series has taken the sanctioned resolution exit more times than \`RESOLUTION_CEILING\` allows without converging (through \`$(basename "$CYCLE_PASS")\`), and its newest record declares an UNANCHORED kind -- \`CHANGE_APPROACH\` or \`RESTART_CYCLE\`, which no byte-level predicate can check. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to \`CUT_SCOPE\` (the artifact must shrink) or \`REVERT_REPAIR\` (\`artifact_sha_after\` must match bytes an earlier pass notarized)." ;;
         CAPPED)
-          STOP_WHAT="The series is CAPPED at p3: \`$(basename "$CYCLE_PASS")\` is pass 3 or later and does not stamp \`EXIT_CONDITION_MET\` (or a later pass ran past such a pass without a valid record). A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate with the operator, write \`s<N>/<artifact>-resolution-p<M>.md\` resolving the capped pass (\`CUT_SCOPE\`, \`REVERT_REPAIR\`, or \`CHANGE_APPROACH\` for a ruled repair-once-more, which \`RESOLUTION_CEILING\` counts), and have the next pass declare it in \`resolves_divergence:\`." ;;
+          STOP_WHAT="The series is CAPPED at p3: \`$(basename "$CYCLE_PASS")\` is pass 3 or later and does not stamp \`EXIT_CONDITION_MET\` (or a later pass ran past such a pass without a valid record). A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write \`s<N>/<artifact>-resolution-p<M>.md\` resolving the capped pass (\`CUT_SCOPE\`, \`REVERT_REPAIR\`, or \`CHANGE_APPROACH\` for a ruled repair-once-more, which \`RESOLUTION_CEILING\` counts), and have the next pass declare it in \`resolves_divergence:\`." ;;
         *)
           STOP_WHAT="The convergence validator reported stop state \`${CYCLE_STATE}\` at \`$(basename "$CYCLE_PASS")\`, and this hook carries no description of that state. Do not guess its remedy from the list below: run \`scripts/ai-dlc/validate-adversarial-convergence.sh\` on this series and read the arm it names." ;;
       esac
@@ -566,13 +566,18 @@ ANOTHER PASS IS NOT THE REMEDY. Running one is what produced this state.
 THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 
 1. STOP. You are here. Nothing further runs on the artifact as it stands.
-2. ADJUDICATE. Put this to the operator. Present the finding, the repair that caused it,
+2. ADJUDICATE. Put this as a TIMED decision (rule-bodies/rule-11.md, the timed route): file it as
+   DP-<sprint>-<n> with its \`**Proceeds at:**\` and its beat, and end the turn on its DECISION
+   PENDING block, naming \`$(basename "$CYCLE_PASS")\` above the heading. With no answer by the
+   stated time, proceed on your recommendation and record it as \`timed_decision:\`; an answer is
+   quoted in \`operator_authorization:\` instead. Present the finding, the repair that caused it,
    whether that repair weakened something LOAD-BEARING (an AC, a predicate, a guard, a
    LOCKED_REQUIREMENTS entry -- test: after the edit, can the check still FAIL?), and your
-   recommended resolution KIND, badged \`(Recommended)\` on exactly one option, an option that
+   recommended resolution KIND, badged \`(Recommended)\` on exactly one option line, which opens
+   with that kind, an option that
    touches a LOCKED_REQUIREMENTS entry included: state each option's effect on that entry,
    including the value it leaves in force, badge the one you recommend, and record it as
-   recommended_option: <that option>. The operator decides.
+   recommended_option: <that option>.
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope. That is what
    diverged; doing it again is not a resolution. A resolution changes WHAT IS UNDER REVIEW:
      REVERT_REPAIR    put the artifact back to a state an earlier pass actually reviewed
@@ -582,8 +587,9 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
    Write the record: ${ART_DIR}/<sprint>-<artifact>-resolution-p<N>.md
    That write is ALLOWED right now, paused or not. It is the one write this pause is
    waiting for, and it is what lifts this denial.
-   Once the record is written, and before dispatching the repair, clear the pause flag:
-   rm -f _bmad-output/pipeline-paused.flag
+   Once the record is written, and before dispatching the repair, clear the pause flag, as its
+   own Bash call that must exit 0:
+   bash scripts/ai-dlc/handoff-run.sh clear-pause
    For CHANGE_APPROACH and CUT_SCOPE, artifact_sha_after and artifact_bytes_after may read
    the literal PENDING while the repair runs. Fill both from disk BEFORE dispatching the
    verification pass; no other kind accepts PENDING.
@@ -947,7 +953,7 @@ Do this now, in order:
 1. READ the operator's message. It arrived mid-turn, most likely alongside a tool result, and is easy to scroll past. Find it.
 2. RESPOND to it in text. Answer the question, accept the correction, or state what you will do differently. Do not silently continue.
 3. THEN classify intent, per the pause contract:
-   (a) Resume intent (including /ai-dlc resume, handoff resume, or natural resume language) -> run \`rm -f _bmad-output/pipeline-paused.flag\` as its own Bash call, with nothing chained before or after it, then run \`[ ! -e _bmad-output/pipeline-paused.flag ]\` as a separate call that must exit 0 before anything advances; on a non-zero exit, repeat the rm alone. A denied call runs none of its parts. Then RE-READ the current step file (Rule 22) and continue.
+   (a) Resume intent (including /ai-dlc resume, handoff resume, or natural resume language) -> run \`bash scripts/ai-dlc/handoff-run.sh clear-pause\` as its own Bash call, with nothing chained before or after it; it must exit 0 before anything advances. A denied call runs none of its parts. Then RE-READ the current step file (Rule 22) and continue.
    (b) Question / correction / clarification -> answer it, leave the flag in place, and wait. The operator is steering.
    (c) Handoff request -> follow the Rule 2 handoff protocol; leave the flag in place.
 

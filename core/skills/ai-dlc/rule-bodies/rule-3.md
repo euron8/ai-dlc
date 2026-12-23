@@ -20,12 +20,14 @@ flag alone; without it your pause reads as a stall and the hook returns
 a forced-continuation reason urging you to pair the text with a tool
 call, pushing you past the very checkpoint you stopped at.
 
-(a) and (d) are the exceptions and set NO flag: each is solicited with
-`AskUserQuestion`, so the turn never ends and the Stop hook never runs.
-A flag set there is a pause nobody clears. (b) sets the flag and
+(a) and (d) are the exceptions and set NO flag. A decision under (a) ends
+the turn on its timed `DECISION PENDING` block (`rule-bodies/rule-11.md`)
+with its beat in flight, which the Stop hook allows. (d), and any question a
+step prescribes, is solicited with `AskUserQuestion`, so the turn never ends
+and the Stop hook never runs. A flag set for either is a pause nobody clears. (b) sets the flag and
 ends the turn.
 
-A pause or handoff turn ends on what it needs from the operator: an `AskUserQuestion` with one option `(Recommended)`, a `DECISION PENDING — DP-<sprint>-<n>` block (`rule-bodies/rule-11.md`), or a final line opening `Operator action:` that names the exact action; at a handoff the final `/ai-dlc resume` block stands for that line.
+A pause or handoff turn ends on what it needs from the operator: a `DECISION PENDING — DP-<sprint>-<n>` block (`rule-bodies/rule-11.md`), a step-prescribed `AskUserQuestion`, or a final line opening `Operator action:` that names the exact action; at a handoff the final `/ai-dlc resume` block stands for that line.
 
 **EVERY `AskUserQuestion` CARRIES 2-4 OPTIONS PER QUESTION. A question with one
 option is REJECTED BY THE HARNESS**, not by this rule -- `InputValidationError`,

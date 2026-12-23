@@ -19,6 +19,164 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1381.0] - 2026-12-23
+
+### Decisions that held the lead for hours now proceed after a 30-minute veto window (BL-972)
+
+- The timed route already shipped, and the last measured sprint used it zero times: its exclusion list covered every decision that waited. In that sprint 15 questions held the lead 154.3 hours past their 30th minute, and all 40 answers took the recommended option.
+- The lead now files the decision with its recommendation, ends its turn on a `DECISION PENDING` block, keeps other work running, and proceeds on the recommendation unless you answer.
+- You have at least 30 minutes from the moment the block appears. The proceed time is set 35 minutes after the lead files the decision, so the minutes it takes to end the turn do not eat into your window.
+- **Timed now:** what to do when a review series stops (its cap, a divergence, a stall, a re-open), raising that series' ceiling, and any decision that no step and no program holds for your own words, whatever it touches: a money path, a live mutation, a delete, a merge.
+- **Still held for your answer:** scope confirmation, locked-requirement questions, Tier 1 hard blocks, suppressions and waivers, the Production Validation Checkpoint, approvals pending across a handoff, and update ASK rows.
+
+### SAFETY POSTURE
+
+- This lowers a guard on purpose. A decision in the timed list that touches a money path, a live system, a delete or a merge can now go ahead without a word from you once its window has passed.
+- The gate accepts a timed resolution only when the lead's own transcript shows the block with exactly one recommended option, at least 29 minutes from the block to the stated time, no message from you inside the window, and no act before that time. If any of that is missing or cannot be read, the gate asks for your words as before.
+- A late answer still counts. Any reply recorded for a decision after the lead proceeded, even one that agrees, ends that record's authority for good, and the resolution must be recorded again with your words. After the lead has proceeded, name the `DP-` id in your reply, in either letter case; a reply without it is left to the lead to apply, and the gate only prints a warning.
+- `/ai-dlc resume` and `/ai-dlc handoff` with nothing after them are not answers. With other words after them they are.
+- The lead marks the decision as proceeded on before it writes the resolution or starts the work.
+- One gap: a script that writes the resolution record without its command naming the file leaves no act the check can see.
+- Showing the same decision again does not erase a reply you made since it first appeared. The lead then needs your words, or a new decision with its own window.
+- A resumed lead that cannot read a decision's proceed time starts a new 35-minute window. It never proceeds at once.
+
+### Questions a timer cannot answer no longer stop the lead
+
+- A fact only you hold, an act only you can perform, and a secret are filed in `docs/escalations/pending.md` and stated on a line opening `Operator action:`. Only the work that reads the answer waits.
+
+### An option is checked before it is offered
+
+- `validate-adversarial-convergence.sh --kind-check` prints which ways out of a stopped review series the gate would accept. It cannot tell that a proposed cut will fail to shrink the text.
+- The ask-shape hook refuses a question with two `(Recommended)` options, and a size such as `~231 KB` no longer counts as a source line.
+- Carry-over evaluation sends the draft's questions to you together with the party dispatch, not after it.
+
+### You are notified when a session waits
+
+- A new hook, `ai-dlc-notify.sh`, rings the terminal and, on macOS, shows a notification. It stays silent while the lead only waits on its own beat with no open decision.
+- `settings-merge.sh` adds its registration on a pull, also where your `settings.json` holds `"Notification": []`, and keeps your other keys.
+- Limits: the Claude Code documentation does not say that an `AskUserQuestion` raises this event, and the bell depends on Claude Code passing it to your terminal.
+
+### Known limit
+
+- The Stop hook reminds the lead of a decision whose time has passed, but it runs only when a turn ends. An idle lead whose background timer died gets no reminder until its next turn.
+
+
+### Decisions that held the lead for hours now proceed after a 30-minute veto window (BL-972)
+
+- The timed route already shipped, and the last measured sprint used it zero times: its exclusion list covered every decision that waited. In that sprint 15 questions held the lead 154.3 hours past their 30th minute, and all 40 answers took the recommended option.
+- The lead now files the decision with its recommendation, ends its turn on a `DECISION PENDING` block, keeps other work running, and proceeds on the recommendation unless you answer.
+- You have at least 30 minutes from the moment the block appears. The proceed time is set 35 minutes after the lead files the decision, so the minutes it takes to end the turn do not eat into your window.
+- **Timed now:** what to do when a review series stops (its cap, a divergence, a stall, a re-open), raising that series' ceiling, and any decision that no step and no program holds for your own words, whatever it touches: a money path, a live mutation, a delete, a merge.
+- **Still held for your answer:** scope confirmation, locked-requirement questions, Tier 1 hard blocks, suppressions and waivers, the Production Validation Checkpoint, approvals pending across a handoff, and update ASK rows.
+
+### SAFETY POSTURE
+
+- This lowers a guard on purpose. A decision in the timed list that touches a money path, a live system, a delete or a merge can now go ahead without a word from you once its window has passed.
+- The gate accepts a timed resolution only when the lead's own transcript shows the block with exactly one recommended option, at least 29 minutes from the block to the stated time, no message from you inside the window, and no act before that time. If any of that is missing or cannot be read, the gate asks for your words as before.
+- A late answer still counts. Any reply recorded for a decision after the lead proceeded, even one that agrees, ends that record's authority for good, and the resolution must be recorded again with your words. After the lead has proceeded, name the `DP-` id in your reply, in either letter case; a reply without it is left to the lead to apply, and the gate only prints a warning.
+- `/ai-dlc resume` and `/ai-dlc handoff` with nothing after them are not answers. With other words after them they are.
+- The lead marks the decision as proceeded on before it writes the resolution or starts the work.
+- One gap: a script that writes the resolution record without its command naming the file leaves no act the check can see.
+- Showing the same decision again does not erase a reply you made since it first appeared. The lead then needs your words, or a new decision with its own window.
+- A resumed lead that cannot read a decision's proceed time starts a new 35-minute window. It never proceeds at once.
+
+### Questions a timer cannot answer no longer stop the lead
+
+- A fact only you hold, an act only you can perform, and a secret are filed in `docs/escalations/pending.md` and stated on a line opening `Operator action:`. Only the work that reads the answer waits.
+
+### An option is checked before it is offered
+
+- `validate-adversarial-convergence.sh --kind-check` prints which ways out of a stopped review series the gate would accept. It cannot tell that a proposed cut will fail to shrink the text.
+- The ask-shape hook refuses a question with two `(Recommended)` options, and a size such as `~231 KB` no longer counts as a source line.
+- Carry-over evaluation sends the draft's questions to you together with the party dispatch, not after it.
+
+### You are notified when a session waits
+
+- A new hook, `ai-dlc-notify.sh`, rings the terminal and, on macOS, shows a notification. It stays silent while the lead only waits on its own beat with no open decision.
+- `settings-merge.sh` adds its registration on a pull, also where your `settings.json` holds `"Notification": []`, and keeps your other keys.
+- Limits: the Claude Code documentation does not say that an `AskUserQuestion` raises this event, and the bell depends on Claude Code passing it to your terminal.
+
+### Known limit
+
+- The Stop hook reminds the lead of a decision whose time has passed, but it runs only when a turn ends. An idle lead whose background timer died gets no reminder until its next turn.
+
+### Two tests of the compaction-recovery and hard-block hooks ask the hooks directly instead of starting them each time (BL-878)
+
+- `gate-resume` checks that a gate interrupted by a compaction resumes where it stopped. It started the recovery hook as a program 59 times and the hook that enforces the recovery reads 14 times. It now starts them 2 and 3 times.
+- `divergence-hard-block` checks that a stopped review cycle cannot dispatch another pass and that a resolved one can. It started the hook that decides this 31 times. It now starts it 3 times.
+- The starts that remain are one for each different answer a hook can give. Each is compared with the same question asked inside the test: the output, the exit code and every file left behind must match. Every existing check is kept.
+- `divergence-hard-block` now says so and is skipped when a project's installed hook is older than the test needs, and it fails when the hook is only partly in the new form. Before, it ran such a hook another way and reported a pass.
+- No installed hook or script changes. The two tests run once more after the update.
+
+
+### Decisions that held the lead for hours now proceed after a 30-minute veto window (BL-972)
+
+- The timed route already shipped, and the last measured sprint used it zero times: its exclusion list covered every decision that waited. In that sprint 15 questions held the lead 154.3 hours past their 30th minute, and all 40 answers took the recommended option.
+- The lead now files the decision with its recommendation, ends its turn on a `DECISION PENDING` block, keeps other work running, and proceeds on the recommendation unless you answer.
+- You have at least 30 minutes from the moment the block appears. The proceed time is set 35 minutes after the lead files the decision, so the minutes it takes to end the turn do not eat into your window.
+- **Timed now:** what to do when a review series stops (its cap, a divergence, a stall, a re-open), raising that series' ceiling, and any decision that no step and no program holds for your own words, whatever it touches: a money path, a live mutation, a delete, a merge.
+- **Still held for your answer:** scope confirmation, locked-requirement questions, Tier 1 hard blocks, suppressions and waivers, the Production Validation Checkpoint, approvals pending across a handoff, and update ASK rows.
+
+### SAFETY POSTURE
+
+- This lowers a guard on purpose. A decision in the timed list that touches a money path, a live system, a delete or a merge can now go ahead without a word from you once its window has passed.
+- The gate accepts a timed resolution only when the lead's own transcript shows the block with exactly one recommended option, at least 29 minutes from the block to the stated time, no message from you inside the window, and no act before that time. If any of that is missing or cannot be read, the gate asks for your words as before.
+- A late answer still counts. Any reply recorded for a decision after the lead proceeded, even one that agrees, ends that record's authority for good, and the resolution must be recorded again with your words. After the lead has proceeded, name the `DP-` id in your reply, in either letter case; a reply without it is left to the lead to apply, and the gate only prints a warning.
+- `/ai-dlc resume` and `/ai-dlc handoff` with nothing after them are not answers. With other words after them they are.
+- The lead marks the decision as proceeded on before it writes the resolution or starts the work.
+- One gap: a script that writes the resolution record without its command naming the file leaves no act the check can see.
+- Showing the same decision again does not erase a reply you made since it first appeared. The lead then needs your words, or a new decision with its own window.
+- A resumed lead that cannot read a decision's proceed time starts a new 35-minute window. It never proceeds at once.
+
+### Questions a timer cannot answer no longer stop the lead
+
+- A fact only you hold, an act only you can perform, and a secret are filed in `docs/escalations/pending.md` and stated on a line opening `Operator action:`. Only the work that reads the answer waits.
+
+### An option is checked before it is offered
+
+- `validate-adversarial-convergence.sh --kind-check` prints which ways out of a stopped review series the gate would accept. It cannot tell that a proposed cut will fail to shrink the text.
+- The ask-shape hook refuses a question with two `(Recommended)` options, and a size such as `~231 KB` no longer counts as a source line.
+- Carry-over evaluation sends the draft's questions to you together with the party dispatch, not after it.
+
+### You are notified when a session waits
+
+- A new hook, `ai-dlc-notify.sh`, rings the terminal and, on macOS, shows a notification. It stays silent while the lead only waits on its own beat with no open decision.
+- `settings-merge.sh` adds its registration on a pull, also where your `settings.json` holds `"Notification": []`, and keeps your other keys.
+- Limits: the Claude Code documentation does not say that an `AskUserQuestion` raises this event, and the bell depends on Claude Code passing it to your terminal.
+
+### Known limit
+
+- The Stop hook reminds the lead of a decision whose time has passed, but it runs only when a turn ends. An idle lead whose background timer died gets no reminder until its next turn.
+
+### Two tests of the compaction-recovery and hard-block hooks ask the hooks directly instead of starting them each time (BL-878)
+
+- `gate-resume` checks that a gate interrupted by a compaction resumes where it stopped. It started the recovery hook as a program 59 times and the hook that enforces the recovery reads 14 times. It now starts them 2 and 3 times.
+- `divergence-hard-block` checks that a stopped review cycle cannot dispatch another pass and that a resolved one can. It started the hook that decides this 31 times. It now starts it 3 times.
+- The starts that remain are one for each different answer a hook can give. Each is compared with the same question asked inside the test: the output, the exit code and every file left behind must match. Every existing check is kept.
+- `divergence-hard-block` now says so and is skipped when a project's installed hook is older than the test needs, and it fails when the hook is only partly in the new form. Before, it ran such a hook another way and reported a pass.
+- No installed hook or script changes. The two tests run once more after the update.
+
+### The lead sends fewer refused, repeated and hand-written calls in a planning round (BL-819)
+
+- `gen-round-briefs.sh` now prints a ready prompt for each brief it writes, in review, elicitation and repair rounds and for the single remediator. Send the block as it stands. A prompt written by hand was often refused by the dispatch guard. If the guard could not read a brief, because it lies outside `_bmad-output/planning-artifacts/` or is over 16384 bytes, the script prints one line in place of the prompt that says how to send that brief.
+- The prompts it prints for a party round now work when a seat's agent definition is missing or out of date. They were refused before, because they did not name the seat's role file.
+- A round-dispatcher sends the short `role:` and `Brief:` prompt for every brief that the guard can read and that does not name a role file, not only for party seats.
+- The step files and Rules 20 and 24 ask for the "read your role contract" line only when the spawn does not select the role's rendered agent definition. The definition already carries it.
+
+### One call clears the pause flag
+
+- `bash scripts/ai-dlc/handoff-run.sh clear-pause` removes the pause flag and checks that it is gone. It exits 0 only when the flag is absent. It replaces the `rm` call and the separate test in the pause message, `SKILL.md`, rule 29 and the steering check's advice.
+- `validate-steering-budget.sh` accepts the new call as a clear when it ran without an error. The `rm` form still counts.
+
+### `snapshot-update.sh --help` is short
+
+- `snapshot-update.sh --help` prints one line per operation. It printed the script's whole header before, over 170 lines. `--help <op>` still prints one operation in full.
+
+### Two steps run in a better order
+
+- Carry-over evaluation checks the escalation statuses in `docs/escalations/pending.md` just before its gate, so a wrong status is repaired before the gate and not after a failed one.
+- A handoff, and an auto-handoff, consults the advisor before the handoff commit and not between the commit and the push. What the consult changes goes into the one handoff commit.
+
 ## [0.1380.0] - 2026-12-23
 
 ### A repair part whose entries are all escalated owes its advisor and derivations lines (BL-1369)

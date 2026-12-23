@@ -8,8 +8,8 @@ repair is not the remedy, and it is the last thing that should happen next.
 
 A **resolution** changes *what is under review* — `REVERT_REPAIR`, `CUT_SCOPE`,
 `CHANGE_APPROACH`, `RESTART_CYCLE`. It is not yours to choose. **The operator adjudicates
-it and the lead records it.** You execute one only when the lead hands you the KIND and the
-operator's authorization, and then you execute *that kind* — you do not substitute a repair
+it, or the timed decision `DP-<s>-<n>` they did not veto does, and the lead records it.** You execute one only when the lead hands you the KIND and the
+operator's authorization or that verified `timed_decision`, and then you execute *that kind* — you do not substitute a repair
 for it because the repair looks tidier.
 
 The gate checks the arithmetic: a record claiming `CUT_SCOPE` over an artifact that GREW

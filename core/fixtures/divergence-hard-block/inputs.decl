@@ -2,6 +2,8 @@
 core/scripts/validate-adversarial-convergence.sh
 core/scripts/sprint-status.sh
 core/schemas/sprint-status.json
+# The Stop hook drive_stop runs (ai-dlc-continue.sh) reads the pause-routing schema.
+core/schemas/pause-routing.json
 core/hooks/
 !core/hooks/ai-dlc-acknowledge.sh
 # The cap and era worlds (BL-911): the installed rulebook carrying ERA_TOKEN, and the siblings arm N re-derives through.
@@ -15,8 +17,9 @@ core/scripts/validate-steering-budget.sh
 core/scripts/content-seal.sh
 core/schemas/provenance-block.json
 core/fixtures/lib/report.sh
-# The PreToolUse hook is loaded and called in process by the cells that need only its answer.
+# The PreToolUse hook is loaded and called in process (inproc.sh, mutant.sh); fx_skip_exit, for a hook that predates the wrap (layout.sh).
 core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
 core/fixtures/lib/mutant.sh
 core/fixtures/lib/world.sh
 core/scripts/era-token.sh

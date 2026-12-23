@@ -17,7 +17,7 @@ creation with full validation cycle.
 ### 0. Exploration dispatch (Rule 24)
 
 If `planning_offload: on` (default), do NOT run section 1 inline. Spawn
-an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model` and the standing role-contract Read line) scoped to section 1
+an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition) scoped to section 1
 — it performs the domain/market/technical research and writes the
 research notes to
 `_bmad-output/planning-artifacts/s<N>/research-notes.md` (Rule 24 sprint
@@ -57,8 +57,8 @@ that ran, and the product brief cites the same paths.
 
 Synthesize research findings into the product brief. When research surfaces
 new constraints or opportunities, dispatch the `pm` (Agent tool, bound to
-`.claude/team-roles/pm.md` per SKILL.md Rule 19 — both bindings: `model` and the
-standing role-contract Read line) to update it directly. The lead owns the
+`.claude/team-roles/pm.md` per SKILL.md Rule 19 — both bindings: `model`, and the
+standing role-contract Read line only when the dispatch does not select the role's rendered definition) to update it directly. The lead owns the
 routing, not the edit.
 
 ### 2. PRD Creation

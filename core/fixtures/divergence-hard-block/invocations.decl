@@ -9,7 +9,8 @@
 # BL-1102 (215 -> 209): arm N's self-probes, which started merge-adversarial-shards.sh in the gate runs that reach a bound arm N, are removed.
 # CAPGUARD (209 -> 244), by one counted run: the 35 are 10 in-process acknowledge-hook runs (inproc row) starting the validator and sprint-status.sh, and 5 Stop-hook runs starting the hook and the same two.
 # BL-1371 (244 -> 253), by one counted run: four Stop-hook runs, each starting the hook and sprint-status.sh, and the validator once, for the /ai-dlc session only.
-263 *
+# Batch 286, CONVRESUME (BL-878), hook rows by one counted run: the hook has 28 fewer program starts (31 to 3), each of the three cli cells left has an in-process twin, and inproc goes from 10 to 44.
+247 *
 # Program starts of the PreToolUse hook, one per cells.decl cell.
-31 core/hooks/ai-dlc-acknowledge.sh
-10 inproc:core/hooks/ai-dlc-acknowledge.sh
+3 core/hooks/ai-dlc-acknowledge.sh
+44 inproc:core/hooks/ai-dlc-acknowledge.sh

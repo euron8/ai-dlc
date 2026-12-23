@@ -1795,7 +1795,7 @@ cv_append() { # <line built with q as the quote> -> awk program appending it
 }
 
 # --- Assertion 46: I117 — the motivating drift ----------------------------
-# The owner renames the member validate-adversarial-convergence.sh exact-compares. That
+# The owner renames the member validate-adversarial-convergence.sh exact-compares, at every emitter. That
 # compare can then never be true and the acquittal it guards becomes a deny, with every gate
 # green before this arm. One finding: the stray compare. The rename stays in the verdict shape,
 # so finding 2 cannot also fire.
@@ -1803,7 +1803,7 @@ A46_i117_compared_member_renamed() {
   fresh_t
   local was now
   was="${CV_NM}-NO-RECORDS"; now="${CV_NM}-EMPTY-CORPUS"
-  if edit "$t/$CV_OWNER" "{ sub(/\"${was}\" :/, \"\\\"${now}\\\" :\") } { print }"; then
+  if edit "$t/$CV_OWNER" "{ gsub(/\"${was}\"/, \"\\\"${now}\\\"\") } { print }"; then
     assert_fires_n "I117 renaming the member a reader exact-compares REPORTS the reader's dead compare" \
                    "validate-adversarial-convergence.sh:" 1
   fi

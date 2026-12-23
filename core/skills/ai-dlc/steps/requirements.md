@@ -35,7 +35,7 @@ Your first action in this step is `bash scripts/ai-dlc/snapshot-update.sh --set 
 
 If `planning_offload: on` (default), do NOT run section 1 inline. Spawn an `analyst` subagent
 (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md
-Rule 19 — both bindings: `model` and the standing role-contract Read line) scoped to section 1
+Rule 19 — both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition) scoped to section 1
 — it reads the input artifacts and any codebase context the brief needs and writes a context
 digest to `_bmad-output/planning-artifacts/s<N>/requirements-context.md` (Rule 24 sprint
 stamp: `<N>` is `sprint_id` from the pipeline snapshot's Sprint Context, resolved at
@@ -199,7 +199,7 @@ Removal condition: retire when a mechanism records each bullet's author and the 
 
 ### 4. Authoring Dispatch
 
-Dispatch ONE `pm-escalated` subagent, bound per Rule 19 (model + role-contract line), that
+Dispatch ONE `pm-escalated` subagent, bound per Rule 19 (model, and the role-contract line only when the dispatch does not select the role's rendered definition), that
 runs the following in order (an ordered authoring chain, Rule 28 "Split dispatch" serial
 exception 3):
 
@@ -351,7 +351,7 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   block appended one. No render agent is dispatched; a lead that Writes `SPEC.md` whole itself and appends its own Render line has rendered. A serial, unsharded or single-remediator repair (including a repair after the MET stamp) has one remediator; the lead writes its brief with
   `scripts/ai-dlc/gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M>
   --deliverable <record> --findings <file> --subject <path>... --out-dir <dir>`, naming the `SPEC.md` among the
-  subjects, and dispatches the `Brief: <path>` it prints; it never writes that brief by hand. The render is the amendment procedure's item 2
+  subjects, and dispatches the prompt it prints (its `Brief: <path>` line and the lines above and below it); it never writes that brief by hand. The render is the amendment procedure's item 2
   path in `_gate-procedures.md`, "Divergence resolution dispatch". Invoking the `bmad-spec` Skill,
   or a Read of `.claude/skills/bmad-spec/SKILL.md`, loads its instructions and renders nothing, and no render script exists, so the render IS that
   dispatch re-deriving `SPEC.md` WHOLE from `.memlog.md` under those instructions, never by Edits

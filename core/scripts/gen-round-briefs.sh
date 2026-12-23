@@ -71,7 +71,10 @@
 #                    wrote is refused ("written by more than one agent").
 #
 # OUTPUT (--out-dir): one `<ordinal>.brief` per --map row, `cross.brief` for a review or elicitation round, `join.cmd` holding the
-# beat-join command with every deliverable path and the flag the round kind owns; the join command is also printed. A repair
+# beat-join command with every deliverable path and the flag the round kind owns; the join command is also printed, then one
+# dispatch prompt per brief for the rounds the lead dispatches itself: the Rule 19(b) role-contract line (only when the role-file
+# sentence above is kept for the run), `role: <r>`, `Brief: <path>` and the instruction to read it. A brief the dispatch guard would
+# not read (outside _bmad-output/planning-artifacts/, or over 16384 bytes) gets one `no prompt for <path>: ...` line instead. A repair
 # run without --plan-file never briefs cross; with a non-empty cross.txt it routes it and prints `cross: ...` naming the second run.
 # The --plan-file run writes `cross.brief` (the CROSS NOTE; no deliverable, no `lane.cmd`) and, only when the plan has a
 # `LANE-ITEM:` line, prints the lane join with its `--artifact`, `--pass` and `--artifact-path`.
@@ -123,7 +126,7 @@
 #     --findings <file> --subject <path>... --out-dir <dir> [--role-file <path>]
 # --findings holds one finding token per line; --subject is repeatable. A subject `<dir>/SPEC.md` with a `<dir>/.memlog.md`
 # beside it adds the render clause: the remediator re-derives SPEC.md and appends its Render line before its --mark-repair
-# (_gate-procedures.md "Join"). Prints `Brief: <path>`. Exit 2 usage, 3 a deliverable that is not a serial repair record
+# (_gate-procedures.md "Join"). Prints its dispatch prompt as OUTPUT above. Exit 2 usage, 3 a deliverable that is not a serial repair record
 # of --pass, or render-brief.sh's own exit.
 #
 # PARTY ROUND (--round party): the member briefs of a SHARDED party round (_gate-procedures.md "Validation cycle" item 1),
@@ -141,7 +144,7 @@
 #   the cited paths, and the write-early instruction closing with `--mark <deliverable> <step> <seat> <ordinal|cross> findings=<n>`;
 #   `members.tsv`, one `<role>\t<brief>\t<deliverable>` row per member, every cross member first; `join.cmd`, the
 #   `--complete --since <epoch>` beat-join over every deliverable. Prints the join and one `role: <seat>` / `Brief: <brief>`
-#   dispatch prompt per member, in members.tsv order.
+#   dispatch prompt per member, in members.tsv order, opened by the Rule 19(b) role-contract line when the seat's definition is not current.
 # Exit: 0 written, 2 usage or an unreadable input, 3 a refusal with no brief written (an --out-dir outside
 #   _bmad-output/planning-artifacts/, an empty map, a repeated or non-numeric ordinal, an ordinal gap, a row with no part key,
 #   a brief over 16384 bytes).
@@ -205,6 +208,34 @@ grb_size_ok() {
   ga_sz=$(( ${#2} + 1 ))
   [ "$ga_sz" -le 16384 ] || grb_die "brief $1 would be $ga_sz bytes, over the 16384 the dispatch guard's brief_expand reads, so its shard, Deliverable and --mark readers would read nothing; $3" 3
 }
+# THE DISPATCH PROMPT of a brief the lead dispatches: `role:`, `Brief:` and, when the dispatch does not select the role's
+# current rendered definition, the Rule 19(b) role-contract line first (the dispatch guard refuses a declared role without one).
+# grb_contract <role file>: that line.
+grb_contract() { GRB_CL="Your operating contract is \`$1\`. Read it and follow it as your FIRST action before any other work, reading it with native Read in consecutive \`offset\`/\`limit\` chunks of at most 16 KB covering the whole file, never \`ctx_*\`."; }
+# grb_role_sent <role file> <role>: ROLE_SENT=0 when the path is the role's own and the sibling renderer says its definition is current.
+grb_role_sent() {
+  ROLE_SENT=1
+  [ "$1" = ".claude/team-roles/$2.md" ] || return 0
+  RAD="$(dirname "${BASH_SOURCE[0]:-$0}")/render-agent-definitions.sh"
+  if [ -x "$RAD" ] && grb_rad_check "$RAD" "$2"; then ROLE_SENT=0; fi
+}
+# grb_prompt <brief path> <its bytes> <role file> <role>: the prompt and an empty line; for a brief the guard's brief_expand
+# would not read, one line in its place saying how to dispatch that brief. Reads ROLE_SENT. Builtins only.
+grb_prompt() {
+  gq_p="$1"; while :; do case "$gq_p" in *//*) gq_p="${gq_p//\/\///}" ;; *) break ;; esac; done
+  gq_p="${gq_p#"$PWD"/}"
+  while :; do case "$gq_p" in ./*) gq_p="${gq_p#./}" ;; *) break ;; esac; done
+  gq_in=0
+  case "/$gq_p/" in */../*) ;; /_bmad-output/planning-artifacts/?*) gq_in=1 ;; esac
+  if [ "$gq_in" -eq 0 ]; then
+    printf 'no prompt for %s: it is outside _bmad-output/planning-artifacts/, where the dispatch guard reads no brief; re-run from the project root with an --out-dir under _bmad-output/planning-artifacts/\n\n' "$1"
+  elif [ "$2" -gt 16384 ]; then
+    printf 'no prompt for %s: it is %s bytes, over the 16384 the dispatch guard reads from a Brief: line; send the bytes of that file as the prompt\n\n' "$1" "$2"
+  else
+    if [ "$ROLE_SENT" -eq 1 ]; then grb_contract "$3"; printf '%s\n' "$GRB_CL"; fi
+    printf 'role: %s\nBrief: %s\nRead that brief file whole and follow it.\n\n' "$4" "$1"
+  fi
+}
 grb_single() {
   [ -n "$SPRINT" ] && [ -n "$ART" ] && [ -n "$PASS" ] && [ -n "$OUTD" ] || grb_die "--round repair-single needs --sprint, --artifact, --pass and --out-dir"
   case "$SPRINT$PASS" in *[!0-9]*) grb_die "--sprint and --pass are numeric" ;; esac
@@ -243,7 +274,9 @@ GRB_SUBJ
   [ -z "$gs_rc" ] || set -- "$@" --field "render=$gs_rc"
   set -- "$@" --field "edit=Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path." --out "$OUTD"
   gs_out="$(bash "$gs_rb" "$@")" || { gs_x=$?; grb_die "render-brief.sh refused the single brief (exit $gs_x)" "$gs_x"; }
-  echo "Brief: $gs_out"
+  gs_t=""; IFS= read -r -d '' gs_t < "$gs_out" || true
+  grb_role_sent "$ROLE" "$gs_rn"
+  grb_prompt "$gs_out" "${#gs_t}" "$ROLE" "$gs_rn"
 }
 
 # grb_rad_check <renderer> <role>: 0 when the sibling renderer's --check --role says the bound definition is current. A renderer
@@ -456,6 +489,8 @@ $gp_cs" ""
     printf '%s\n' "${GP_T[$i]}" > "$OUTD/${GP_N[$i]}"
     printf '%s\t%s\t%s\n' "${GP_R[$i]}" "$OUTD/${GP_N[$i]}" "${GP_D[$i]}" >> "$OUTD/members.tsv"
     gp_join="$gp_join ${GP_D[$i]}"
+    case " $gp_bound " in *" ${GP_R[$i]} "*) ;; *) grb_contract ".claude/team-roles/${GP_R[$i]}.md"; gp_pr="$gp_pr$GRB_CL
+" ;; esac
     gp_pr="${gp_pr}role: ${GP_R[$i]}
 Brief: $OUTD/${GP_N[$i]}
 
@@ -555,11 +590,7 @@ if [ "$AXIS" = files ]; then [ -d "$SUBJ" ] || grb_die "--subject-dir DIR is req
 grb_mkout() { mkdir -p "$OUTD" || grb_die "cannot create $OUTD; pass an --out-dir under a writable directory"; }
 [ "$KIND" = adv ] || grb_mkout
 ROLE_NAME="${ROLE##*/}"; ROLE_NAME="${ROLE_NAME%.md}"
-ROLE_SENT=1
-if [ "$ROLE" = ".claude/team-roles/$ROLE_NAME.md" ]; then
-  RAD="$(dirname "${BASH_SOURCE[0]:-$0}")/render-agent-definitions.sh"
-  if [ -x "$RAD" ] && grb_rad_check "$RAD" "$ROLE_NAME"; then ROLE_SENT=0; fi
-fi
+grb_role_sent "$ROLE" "$ROLE_NAME"
 ADV_FULL=" FIRST read your full role contract: $ROLE (whole file, in consecutive \`offset\`/\`limit\` Read chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it."
 REP_FULL=" FIRST action: Read $ROLE (whole file, consecutive \`offset\`/\`limit\` chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit) and follow it exactly."
 ADV_SENT=""; REP_SENT=""
@@ -907,6 +938,11 @@ JOIN="scripts/ai-dlc/wait-for-deliverable.sh --complete${FLAG:+ $FLAG}$PATHS"
 printf '%s\n' "$JOIN" > "$OUTD/join.cmd"
 echo "gen-round-briefs: wrote $(ls "$OUTD"/*.brief | wc -l | tr -d ' ') brief(s) under $OUTD"
 echo "join: $JOIN"
+echo "dispatch prompts, one per brief:"
+i=0
+while [ "$i" -lt "$n" ]; do
+  grb_prompt "$OUTD/${BR_O[$i]}.brief" "$(( ${#BR_T[$i]} + 1 ))" "$ROLE" "$ROLE_NAME"; i=$((i + 1))
+done
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 grb_main "$@"

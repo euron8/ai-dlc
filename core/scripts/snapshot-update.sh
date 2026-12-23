@@ -35,7 +35,7 @@
 #
 # usage:
 #   snapshot-update.sh [--snapshot <path>] <op> [<op> ...]
-#   snapshot-update.sh --help [<op>]   this header, or only <op>'s usage lines below; a refused op prints them too
+#   snapshot-update.sh --help [<op>]   one line per op, or only <op>'s usage lines below; a refused op prints them too
 # ops, applied in order to one candidate. <section> is the heading text after `## ` (a prefix match
 # that must hit ONE heading). A "match" is a substring that must hit exactly ONE line.
 #   --activity <text>            insert `- <text>` as the newest line under Recent Activity
@@ -214,6 +214,11 @@ su_usage() {
       on = 0
       if ($0 == "#   " op || index($0, "#   " op " ") == 1) { on = 1; print } }' "${BASH_SOURCE[0]}"
 }
+# su_ops -- the bare --help: the call form and the first usage line of every op, both from the header above.
+su_ops() {
+  LC_ALL=C sed -n -e '/^set -u$/q' -e 's/^#   \(snapshot-update.sh \[--snapshot .*\)$/usage: \1/p' -e 's/^#   \(--[a-z].*\)$/  \1/p' "${BASH_SOURCE[0]}"
+  printf '%s\n' "snapshot-update.sh --help <op> prints that op's usage lines whole."
+}
 SU_PARSING=0
 # A refusal while the ops are parsed is a malformed op: it also prints that op's usage lines, so the
 # caller needs no separate --help call.
@@ -379,7 +384,7 @@ while [ $# -gt 0 ]; do
                     rec activity "${4%:??Z}Z gate $2 passed (nonce $3)"; NEEDSKEL=1; shift 5 ;;
     # `-h` is re-read as `--help`: a `--help)` arm of its own is the form I60's dispatch reader sees.
     -h)             shift; set -- --help "$@"; continue ;;
-    --help)         [ -n "${2:-}" ] || { sed -n '/^set -u$/q;2,$p' "${BASH_SOURCE[0]}"; exit 0; }
+    --help)         [ -n "${2:-}" ] || { su_ops; exit 0; }
                     OPFLAG="--${2#--}"; _su_u="$(su_usage "$OPFLAG")"
                     [ -n "$_su_u" ] || { SU_PARSING=0; refuse "--help: no op '$2'; the ops are: $(sed -n 's/^#   \(--[a-z-]*\).*/\1/p' "${BASH_SOURCE[0]}" | tr '\n' ' ')"; }
                     printf '%s\n' "$_su_u"; exit 0 ;;

@@ -48,7 +48,7 @@ these two points, and not at section 2c:
   cites that path. Name the path in the discovery analyst's brief.
 
 If `planning_offload: on` (default), do NOT run sections 1–2 inline.
-Spawn an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model` and the standing role-contract Read line) scoped to
+Spawn an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition) scoped to
 sections 1–2 — it loads context, investigates, reproduces, and traces
 root cause, then writes its findings (root cause, repro, affected
 files/call-sites, and any relief the operator can apply without a

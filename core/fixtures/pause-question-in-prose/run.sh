@@ -90,12 +90,18 @@ mkproj() { # <dir> <flag 0|1> <snapshot 0|1> [pending.md to copy under docs/esca
 # drive's 8th argument `ho` copies the harness-origin declaration into the project's .claude/schemas/.
 # drive's 7th argument `lease` writes a wait-beat lease (`.beat-inflight`) an hour ahead; STOP_ACTIVE=true sends
 # `stop_hook_active: true` (the harness's forced-continuation flag).
-STOP_ACTIVE=false
+# STOP_FLAG="<text>" writes the pause flag holding that text, beside a log carrying the rows in STOP_ROWS.
+STOP_ACTIVE=false; STOP_FLAG=""; STOP_ROWS=""
 drive() {
   local case="$1" t="$2" flag="$3" snap="$4" hk="${5:-$HOOK}" pend="${6:-}" lease="${7:-}" ho="${8:-}"
   local proj="$ROOT/proj-$case"
   mkproj "$proj" "$flag" "$snap" "$pend"
   [ "$ho" = ho ] && mkdir -p "$proj/.claude/schemas" && cp "$HO" "$proj/.claude/schemas/harness-origin.json"
+  if [ -n "$STOP_FLAG" ]; then
+    printf '%s\n' "$STOP_FLAG" > "$proj/_bmad-output/pipeline-paused.flag"
+    printf '# log\n\n' > "$proj/_bmad-output/pipeline-continuation-log.md"
+    for _sr in $STOP_ROWS; do printf '## 2026-11-20T14:00:00Z -- %s\n\n' "$_sr" >> "$proj/_bmad-output/pipeline-continuation-log.md"; done
+  fi
   [ "$lease" = lease ] && echo "$(( $(date +%s) + 3600 ))" > "$proj/_bmad-output/.beat-inflight"
   jq -nc --arg t "$t" --arg s "fx-$case" --argjson sa "$STOP_ACTIVE" '{transcript_path:$t,session_id:$s} + (if $sa then {stop_hook_active:true} else {} end)' \
     | CLAUDE_PROJECT_DIR="$proj" AI_DLC_PAUSE_ROUTING_SCHEMA="${SCHEMA:-}" \
@@ -408,6 +414,52 @@ drive t3 "$ROOT/dptimed.jsonl" 1 0 "$HOOK" "$ROOT/p-open.md" lease
 haskey t3 systemMessage \
   && ok "T3 the timed block with a live lease but no Proceeds at line in the entry -> still warns" \
   || bad "T3 a timed block whose entry carries no Proceeds at line went silent"
+
+# --- D1-D9: THE DUE ARM. An open timed entry whose Proceeds-at has passed, with no Proceeded line, blocks the Stop once
+# and names its id. Fixed past and far-future times: no verdict reads the clock near a threshold. Every silent cell is one
+# property from D1 and asserts the verdict the Stop reached instead.
+due() { jq -e '.decision=="block"' < "$ROOT/out-$1.json" >/dev/null 2>&1 && logged "$1" '^## .*-- TIMED_DECISION_DUE$'; }
+due_quiet() { # <case> <why>: the due arm said nothing and the default block still answered
+  if blocked "$1" && ! logged "$1" '^## .*-- TIMED_DECISION_DUE$' && case "$(reason "$1")" in *"Pipeline is active. You ended your turn"*) true ;; *) false ;; esac; then ok "$2"
+  else bad "$2 -- $(cat "$ROOT/out-$1.json")"; fi; }
+drive d1 "$ROOT/noq.jsonl" 0 1 "$HOOK" "$ROOT/t-open.md"
+if due d1; then case "$(reason d1)" in
+  *"DP-308-1"*"unless the operator has answered THIS decision"*) ok "D1 a due timed entry with no Proceeded line -> BLOCKED, naming DP-308-1 and the operator-answer exception" ;;
+  *) bad "D1 the due block does not name the decision or its exception: $(reason d1)" ;; esac
+else bad "D1 a due timed entry did not block the Stop: $(cat "$ROOT/out-d1.json")"; fi
+STOP_ACTIVE=true; drive d2 "$ROOT/noq.jsonl" 0 1 "$HOOK" "$ROOT/t-open.md"; STOP_ACTIVE=false
+due_quiet d2 "D2 stop_hook_active true (the forced turn) -> the due arm is silent: it blocks once"
+{ cat "$ROOT/t-open.md"; printf '**Proceeded:** 2026-11-20T14:31:00Z\n'; } > "$ROOT/t-done.md"
+drive d3 "$ROOT/noq.jsonl" 0 1 "$HOOK" "$ROOT/t-done.md"
+due_quiet d3 "D3 the same entry with a Proceeded line -> silent"
+sed 's/^\*\*Proceeds at:.*/**Proceeds at:** half past two/' "$ROOT/t-open.md" > "$ROOT/t-bad.md"
+drive d4 "$ROOT/noq.jsonl" 0 1 "$HOOK" "$ROOT/t-bad.md"
+due_quiet d4 "D4 an unparseable Proceeds at -> silent"
+sed 's/^\*\*Proceeds at:.*/**Proceeds at:** 2999-01-01T00:00:00Z/' "$ROOT/t-open.md" > "$ROOT/t-later.md"
+drive d5 "$ROOT/noq.jsonl" 0 1 "$HOOK" "$ROOT/t-later.md"
+due_quiet d5 "D5 a Proceeds at still ahead -> silent"
+drive d6 "$ROOT/noq.jsonl" 1 0 "$HOOK" "$ROOT/t-open.md"
+h13_none() { ! blocked "$1" && logged "$1" '^## .*-- ALLOWED_BY_PAUSE$' && ! logged "$1" '^## .*-- TIMED_DECISION_DUE$'; }
+h13_none d6 && ok "D6 the pause flag is up with no series-stop text -> allowed by pause: an operator's pause wins" \
+  || bad "D6 a due decision overrode a pause: $(cat "$ROOT/out-d6.json")"
+STOP_FLAG="CAPPED: s308-prd-adversarial-p3.md"; STOP_ROWS="USER_PAUSE ADVERSARIAL_STOP"
+drive d7 "$ROOT/noq.jsonl" 0 0 "$HOOK" "$ROOT/t-open.md"
+due d7 && ok "D7 the flag holds the series-stop text and no pause followed that stop -> BLOCKED (its adjudication is what is due)" \
+  || bad "D7 a series stop's own flag silenced its due decision: $(cat "$ROOT/out-d7.json")"
+STOP_ROWS="ADVERSARIAL_STOP USER_PAUSE"
+drive d7b "$ROOT/noq.jsonl" 0 0 "$HOOK" "$ROOT/t-open.md"
+h13_none d7b && ok "D7b twin: the operator paused after that stop -> allowed by pause" \
+  || bad "D7b an operator pause behind a series stop did not win: $(cat "$ROOT/out-d7b.json")"
+STOP_FLAG=""; STOP_ROWS=""
+mkentry "$ROOT/t-second.md" DECIDED_AUTONOMOUSLY "open $DASH DP-308-2"
+{ cat "$ROOT/t-done.md"; sed -n '3,$p' "$ROOT/t-second.md"; printf '**Proceeds at:** 2026-11-20T15:00:00Z\n'; } > "$ROOT/t-both.md"
+drive d8 "$ROOT/noq.jsonl" 0 1 "$HOOK" "$ROOT/t-both.md"
+if due d8; then case "$(reason d8)" in *DP-308-1*) bad "D8 the block names a decision already proceeded on: $(reason d8)" ;;
+  *DP-308-2*) ok "D8 two entries, the first proceeded and the second due -> BLOCKED, naming only DP-308-2" ;; *) bad "D8 the block names neither: $(reason d8)" ;; esac
+else bad "D8 the due entry behind a proceeded one was missed: $(cat "$ROOT/out-d8.json")"; fi
+drive d9 "$ROOT/h13plain.jsonl" 0 1 "$HOOK" "$ROOT/t-open.md"
+if ! blocked d9 && logged d9 'ALLOWED_NOT_AIDLC_SESSION' && ! logged d9 '^## .*-- TIMED_DECISION_DUE$'; then ok "D9 a session with no /ai-dlc marker -> allowed, the due arm silent"
+else bad "D9 the due arm spoke to a session that is not the lead: $(cat "$ROOT/out-d9.json")"; fi
 
 # --- H1-H13: THE PAUSE-TURN ARM. The lead touched the pause flag this turn and the reply names no operator action:
 # the Stop is BLOCKED ONCE. Every silent cell is one property away from H1 and asserts the stop was allowed by pause.
