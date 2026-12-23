@@ -1,0 +1,66 @@
+untimed 0
+pause-flag calls 144 rm-only 59 sec model+tool 184
+ListAgents 4 wait-for-deliverable calls 279 tool s 103 med 0.2 model s of those calls 1132
+  modes [('--complete', 119), ('--complete-repair', 23), ('--mark', 23), ('--help', 13), ('--mark-repair', 11), ('--dispatch-ts', 6), ('--since', 4), ('--status', 3)]
+Bash with sleep 26 tool s 47
+reads of task .output 278 sec 1162
+  top polled output [(('fb59fa3a', 'e2f6ddc/tasks/bnkrbajsp.output'), 79), (('3616ea71', 'dcbf744/tasks/bgpwmcg97.output'), 4), (('3616ea71', 'dcbf744/tasks/bdcv9nv5j.output'), 3), (('4eb4a9a3', '0e5b1d0/tasks/bwv1yu8x3.output'), 1)]
+identical repeat calls (same session, same input) 597 keys 210 sec of repeats 1854
+   79 x Read {"file_path": "/private/tmp/claude-501/-Users-n8-git-graph/fb59fa3a-bfff-46cd-9db0-6e11be2f6ddc/tasks/bnkrbajs
+   27 x Read {"file_path": "/Users/n8/git/graph/.claude/skills/ai-dlc/steps/stories-test-strategy.md", "limit": 26, "offset
+   24 x Read {"file_path": "/Users/n8/git/graph/.claude/skills/ai-dlc/steps/stories-test-strategy.md", "limit": 64, "offset
+   22 x Bash {"command": "rm -f _bmad-output/pipeline-paused.flag"}
+   14 x Read {"file_path": "/Users/n8/git/graph/.claude/skills/ai-dlc/steps/requirements.md", "limit": 96, "offset": 321}
+   13 x Bash {"command": "rm -f /Users/n8/git/graph/_bmad-output/pipeline-paused.flag"}
+   13 x Read {"file_path": "/Users/n8/git/graph/.claude/skills/ai-dlc/steps/requirements.md", "limit": 29, "offset": 1}
+   13 x Bash {"command": "rm -f /Users/n8/git/graph/_bmad-output/pipeline-paused.flag"}
+   13 x Read {"file_path": "/Users/n8/git/graph/.claude/skills/ai-dlc/postcompact-digest.md", "limit": 120, "offset": 1}
+   12 x Read {"file_path": "/Users/n8/git/graph/_bmad-output/pipeline-snapshot.md", "limit": 54, "offset": 1}
+denied 133 hook:post-compact-recovery sec 475
+denied 20 harness:heredoc on bash 3.2 sec 296
+denied 19 hook:dispatch-guard(brief lacks Deliverable) sec 161
+denied 16 hook:context-mode read size sec 28
+denied 16 harness:input validation sec 275
+denied 12 hook:steering-budget(timeout) sec 81
+denied 11 hook:ask-shape sec 79
+denied 8 hook:snapshot-write-guard sec 43
+denied 6 hook:commit-inflight sec 184
+denied 2 hook:other(ai dlc advisor gate DENIED) sec 6
+denied 1 hook:other(AI DLC this Bash call writes) sec 4
+denied 1 hook:other(AI DLC Rule 8 THE ADVERSARIA) sec 13
+denied 1 hook:dispatch-guard(other) sec 11
+denied 1 hook:other(AI DLC this FOREGROUND Bash) sec 1
+denied 1 hook:other(AI DLC protected reader invok) sec 2
+denied 1 hook:other(AI DLC Rule 29 the pipeline) sec 3
+calls >120s 26 total h 162.37
+   AskUserQuestion                          n 16 582816 s
+   Bash:git push                            n 2 728 s
+   validate-gate-adjudication               n 3 361 s
+   Bash:git                                 n 2 261 s
+   handoff-run                              n 2 241 s
+   mcp__plugin_context-mode_context-mode__ctx_execute n 1 120 s
+   179927s 2026-12-18T20:22:19 AskUserQuest 
+   94314s 2026-12-17T02:20:26 AskUserQuest 
+   89313s 2026-12-16T01:26:21 AskUserQuest 
+   57673s 2026-12-13T23:54:03 AskUserQuest 
+   52694s 2026-12-18T04:41:12 AskUserQuest 
+   44491s 2026-12-14T23:29:58 AskUserQuest 
+   17306s 2026-12-14T16:23:02 AskUserQuest 
+   12338s 2026-12-21T01:15:47 AskUserQuest 
+    7826s 2026-12-22T11:37:13 AskUserQuest 
+    6151s 2026-12-13T18:13:41 AskUserQuest 
+    5352s 2026-12-13T08:16:39 AskUserQuest 
+    5103s 2026-12-20T23:40:19 AskUserQuest 
+    4149s 2026-12-13T22:12:13 AskUserQuest 
+    3569s 2026-12-13T16:11:56 AskUserQuest 
+    2324s 2026-12-13T09:46:11 AskUserQuest 
+dur gate-run n 16 med 0.4 p90 77.7 sum 172
+dur gate-checkpoint n 21 med 0.2 p90 1.0 sum 8
+dur gate-slice n 8 med 0.2 p90 0.3 sum 2
+dur handoff-run n 19 med 0.4 p90 120.3 sum 259
+dur validate-adversarial-convergence n 196 med 0.3 p90 3.4 sum 282
+dur join-remediator-shards n 317 med 0.3 p90 2.2 sum 304
+git commit calls 136 med 22.7 sum 2981
+recovery per compaction: n 74 med s 46 mean 53 total h 1.08 calls med 8 mean 8.9
+  recovery read KB per compaction: [('pipeline-snapshot.md', 27.8), ('postcompact-digest.md', 22.7), ('architecture.md', 6.6), ('requirements.md', 5.5), ('carry-over-evaluation.md', 3.2), ('stories-test-strategy.md', 2.9), ('handoff.md', 0.5), ('bdcv9nv5j.output', 0.0), ('carry-over-backlog.md', 0.0)] total 69
+AskUserQuestion 31 errors 11 tool s 583042

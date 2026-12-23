@@ -1,0 +1,111 @@
+errors 442 of 8963 {'Bash': 211, 'Write': 10, 'ToolSearch': 7, 'Read': 63, 'Edit': 28, 'Agent': 91, 'mcp__advisor__consult': 5, 'mcp__plugin_context-mode_context-mode__ctx_execute': 6, 'AskUserQuestion': 11, 'Skill': 1, 'mcp__plugin_context-mode_context-mode__ctx_search': 4, 'TaskStop': 3, 'Stop': 1, 'Monitor': 1}
+== Bash
+49 PreToolUse:Bash hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/pipe
+20 Exit code N | Claude Code did not run this command: this shell (bash N.N.N) is too old to run it reliably. Rewri
+12 PreToolUse:Bash hook error: AI/DLC steering budget: this FOREGROUND Bash call declares timeout N ms, over the 
+6 <tool_use_error>InputValidationError: Bash failed due to the following issue: | The required parameter `command`
+6 PreToolUse:Bash hook error: ai-dlc-commit-inflight-guard: DENIED -- this git commit targets the lead tree whil
+6 Exit code N | snapshot-update: REFUSED by the budget: the candidate is N tok, past the N tok ceiling, and N byte
+6 PreToolUse:Bash hook error: AI/DLC post-compact recovery: your SECOND tool call must be `Read .claudestories-t
+5 Exit code N | Traceback (most recent call last): |   File "<stdin>", line N, in <module> |   File "__init__.py", lin
+4 PreToolUse:Bash hook error: AI/DLC post-compact recovery: your SECOND tool call must be `Read .clauderequireme
+4 PreToolUse:Bash hook error: AI/DLC post-compact recovery: SKILL.md Rule N touchpoint R is owed. You read postc
+3 Exit code N | snapshot-update: refused: an existing row already carries this agent id with different cells; rewr
+3 Exit code N | FAIL: this write to .pipeline-snapshot.md.candidate.N carries a stamp the snapshot must not hold: | 
+3 PreToolUse:Bash hook error: AI/DLC post-compact recovery: SKILL.md Rule N touchpoint R is owed and postcompact
+3 PreToolUse:Bash hook error: AI/DLC post-compact recovery: your SECOND tool call must be `Read .claudecarry-ove
+== Write
+7 <tool_use_error>InputValidationError: Write failed due to the following issue: | The required parameter `content
+2 PreToolUse:Write hook error: AI/DLC post-compact recovery: SKILL.md Rule N touchpoint R is owed and postcompac
+1 PreToolUse:Write hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/pip
+== ToolSearch
+2 PreToolUse:ToolSearch hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-outpu
+2 AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/pipeline-snapshot.md` in full. T
+1 AI/DLC post-compact recovery: your SECOND tool call must be `Read .claudestories-test-strategy.md` (lines N-N 
+1 PreToolUse:ToolSearch hook error: AI/DLC post-compact recovery: your SECOND tool call must be `Read .claudearc
+== Read
+21 PreToolUse:Read hook error: AI/DLC post-compact recovery: an unbounded Read of `pipeline-snapshot.md` is refus
+15 PreToolUse:Read hook error: context-mode: N-byte file, over the one-read limit. Run mcp__plugin_context-mode_c
+15 PreToolUse:Read hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/pipe
+7 File does not exist. Note: your current working directory is graph.
+1 PreToolUse:Read hook error: context-mode: N-byte file, over the one-read limit. Read "prd-diff.txt" in parts w
+1 PreToolUse:Read hook error: AI/DLC post-compact recovery: an unbounded Read of `postcompact-digest.md` is refu
+1 PreToolUse:Read hook error: AI/DLC post-compact recovery: an unbounded Read of `handoff.md` is refused -- the 
+1 PreToolUse:Read hook error: AI/DLC post-compact recovery: an unbounded Read of `architecture.md` is refused --
+1 PreToolUse:Read hook error: AI/DLC post-compact recovery: your SECOND tool call must be `Read .claudearchitect
+== Edit
+8 PreToolUse:Edit hook error: AI/DLC: pipeline-snapshot.md is written only by scriptssnapshot-update.sh, which j
+5 PreToolUse:Edit hook error: AI/DLC post-compact recovery: SKILL.md Rule N touchpoint R is owed. You read postc
+3 PreToolUse:Edit hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/pipe
+2 <tool_use_error>InputValidationError: Edit failed due to the following issues: | The required parameter `old_str
+== Agent
+51 PreToolUse:Agent hook error: AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries 
+10 PreToolUse:Agent hook error: AI/DLC post-compact recovery: SKILL.md Rule N touchpoint R is owed and postcompac
+9 AI/DLC dispatch guard: refused a `adversary` dispatch, because its brief carries no `Deliverable: <path>` line
+6 PreToolUse:Agent hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/pip
+== mcp__advisor__consult
+3 PreToolUse:mcp__advisor__consult hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read 
+2 PreToolUse:mcp__advisor__consult hook error: AI/DLC post-compact recovery: your SECOND tool call must be `Read
+== mcp__plugin_context-mode_context-mode__ctx_execute
+2 ctx_execute: Unknown field "file_path". Fix: use "queries". Correct call: ctx_execute({language:"shell",code:"
+1 PreToolUse:mcp__plugin_context-mode_context-mode__ctx_execute hook error: AI/DLC protected reader invoked: loo
+1 exit N · N B | exit=N |      N owedN.out |      N owed.out |      N owedN.out |      N total | --- non-INFO lines in owedN
+1 ctx_execute: summary: Invalid input: expected boolean, received string. Correct call: ctx_execute({language:"s
+== AskUserQuestion
+2 PreToolUse:AskUserQuestion hook error: ask-shape: question N "pN cap": no premise locator -- cite each premise
+1 PreToolUse:AskUserQuestion hook error: ask-shape: question N "FVS-a probe": no option label ends in exactly "(
+1 PreToolUse:AskUserQuestion hook error: ask-shape: question N "D-N cost src": no option label ends in exactly "
+1 PreToolUse:AskUserQuestion hook error: ask-shape: question N "Reverted swap": no option label ends in exactly 
+== Skill
+1 PreToolUse:Skill hook error: AI/DLC Rule N: the pipeline is PAUSED -- an operator message is outstanding and h
+== mcp__plugin_context-mode_context-mode__ctx_search
+2 PreToolUse:mcp__plugin_context-mode_context-mode__ctx_search hook error: AI/DLC post-compact recovery: your SE
+2 PreToolUse:mcp__plugin_context-mode_context-mode__ctx_search hook error: AI/DLC post-compact recovery: your FI
+== TaskStop
+2 PreToolUse:TaskStop hook error: AI/DLC post-compact recovery: your FIRST tool call must be `Read _bmad-output/
+1 <tool_use_error>Task aNdNcNfNeNcN is not running (status: completed)</tool_use_error>
+== Stop
+1 <tool_use_error>Error: No such tool available: Stop</tool_use_error>
+== Monitor
+1 PreToolUse:Monitor hook error: AI/DLC: this FOREGROUND Bash call runs wait-for-deliverable.sh --complete-repai
+== non-error bash results with FAIL/REFUSE lines 192
+6 ('verdict', 'FAIL  validate-adversarial-convergence.sh  (rc=N)')
+5 ('snapshot-update', 'snapshot-update: REFUSED: --row-add: the shape above is refused')
+5 ('snapshot-update', 'snapshot-update: REFUSED by the stamp check; pipeline-snapshot.md is unchanged. ')
+5 ('-', 'FAIL: --since is N s after the earliest dispatch it joins (N-N-NTN:N:NZ, tool_us')
+5 ('snapshot-update', 'snapshot-update: REFUSED by the budget: the candidate is N tok, past the N tok c')
+5 ('merge-adversarial-shards', 'REFUSED: agent aNddNbNdbfNeN wrote in _bmad-output and also wrote _bmad-outputN.')
+4 ('join-remediator-shards', "REFUSED: _bmad-outputrequirements-serial-repair-pN.md is the lane round's record")
+4 ('snapshot-update', 'FAIL: this write to .pipeline-snapshot.md.candidate.N carries a stamp the snapsh')
+3 ('partition-subject', 'partition-subject: REFUSED — _bmad-output*/SPEC.md matches N file(s) under graph')
+3 ('validate-adversarial-convergence', 'FAIL (D -- TERMINAL): the series ends at _bmad-outputcoe-adversarial-pN.md with ')
+3 ('partition-subject', 'partition-subject: REFUSED — usage: partition-subject.sh --map <N> [--base <sha>')
+3 ('merge-adversarial-shards', 'REFUSED: cross.md was written by agent aNfNcNedd, whose meta file names dispatch')
+2 ('join-remediator-shards', 'REFUSED: requirements-serial-repair-pN.md: the serial block closed at line N by ')
+2 ('validate-adversarial-convergence', 'FAIL (ORDER): two or more artifacts claim the same pass number (N).')
+2 ('validate-adversarial-convergence', 'FAIL: N convergence violation(s).')
+2 ('-', 'REFUSED: N.md cites architecture.md, which no dispatched agent wrote under _bmad')
+2 ('join-remediator-shards', 'FAIL: N convergence violation(s).')
+2 ('merge-adversarial-shards', 'REFUSED: cross.md was written by agent aNdNfdNf, whose meta file names dispatch ')
+2 ('join-remediator-shards', "REFUSED: --until N-N-NTN:N:NZ is later than this join's clock (N-N-NTN:N:NZ) by ")
+2 ('validate-escalation-resolution', 'FAIL: [SN-ELIC-RESTART-PREMISE-OPERATOR - the Base-enable restart] is RESOLVED b')
+2 ('join-remediator-shards', "REFUSED: _bmad-outputstories-serial-repair-pN.md is a lane round's record; pass ")
+2 ('validate-artifact-derivations', 'FAIL: N stale or unrunnable derivation(s) of N checked in N file(s).')
+2 ('snapshot-update', 'held-stories: FAIL -- see the findings above; dispatch or hold each UNACCOUNTED ')
+2 ('snapshot-update', "snapshot-update: REFUSED: unknown argument 'In-Flight Teammates'; the ops are: -")
+2 ('join-remediator-shards', 'REFUSED: the ledger records no dispatched write under docs/architecture.md in [N')
+2 ('join-remediator-shards', 'REFUSED: no split manifest at .manifest; run partition-document.sh --split <doc>')
+2 ('join-remediator-shards', "REFUSED: unknown argument '_bmad-outputstories-elicitation-serial-repair-pN.md' ")
+2 ('merge-adversarial-shards', 'REFUSED: shard directory shards/stories-pN does not exist; pass the directory pa')
+2 ('validate-artifact-derivations', 'FAIL (STALE): _bmad-outputstories-elicitation-repair-pN.md:N records an output i')
+2 ('validate-escalation-status-vocabulary', 'FAIL: usage: validate-escalation-status-vocabulary.sh [--open|--open-entries] <p')
+2 ('join-remediator-shards', 'REFUSED: no shard records at *.md; check --sprint, --artifact and --pass name th')
+1 ('verdict', 'FAIL  validate-spec-render')
+1 ('validate-adversarial-convergence', 'FAIL (ORDER): two or more artifacts claim the same pass number (N N N N).')
+1 ('partition-subject', 'partition-subject: REFUSED — unknown flag --map')
+1 ('merge-adversarial-shards', 'REFUSED: N.md is shard N, outside the derived set {N N N N N N N} this pass owes')
+1 ('merge-adversarial-shards', 'REFUSED: _bmad-outputrequirements-pN is not a readable file; pass an existing sh')
+1 ('join-remediator-shards', 'REFUSED: the ledger records no dispatched write under _bmad-output in [N-N-NTN:N')
+1 ('wait-for-deliverable', "FAIL: --mark-repair: '_bmad-outputrequirements-serial-repair-pN.md' is not the b")
+1 ('-', "REFUSED: _bmad-outputrequirements-serial-repair-pN.md is the lane round's record")
+1 ('validate-adversarial-convergence', 'FAIL (D -- TERMINAL): the series ends at _bmad-outputrequirements-adversarial-pN')

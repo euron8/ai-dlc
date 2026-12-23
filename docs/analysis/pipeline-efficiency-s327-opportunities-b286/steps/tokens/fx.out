@@ -1,0 +1,77 @@
+=== s324 spawns 1412/1412 fixed $5m 268.1 (=20.6% of 1300) 1h 330.6 first-call cache-hit share 0.27
+   {'embedded contract': (86.7, 107.8), 'skills list': (75.8, 93.2), 'tool defs': (50.7, 62.3), 'other tail': (32.8, 40.5), 'CLAUDE.md+rules': (14.5, 17.6), 'spawn prompt': (7.5, 9.1), 'base system': (0.2, 0.3)}
+=== s325 spawns 729/729 fixed $5m 146.0 (=19.9% of 735) 1h 180.9 first-call cache-hit share 0.23
+   {'embedded contract': (49.0, 61.0), 'skills list': (41.3, 51.4), 'tool defs': (28.8, 35.6), 'other tail': (18.4, 22.7), 'CLAUDE.md+rules': (6.1, 7.4), 'spawn prompt': (2.3, 2.8), 'base system': (0.1, 0.1)}
+  adversary              n 141 F~35.3K B/tok 2.70 $ {'embedded': 20.7, 'skills l': 16.8, 'tool def': 10.4, 'other ta': 5.2, 'spawn pr': 1.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 37.1, 'tool def': 18.5, 'other ta': 9.2, 'spawn pr': 0.4, 'skills l': 30.1}
+  remediator             n 210 F~31.2K B/tok 2.69 $ {'embedded': 10.4, 'skills l': 10.2, 'tool def': 4.5, 'other ta': 3.4, 'spawn pr': 0.2, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 31.0, 'tool def': 13.1, 'other ta': 9.9, 'spawn pr': 0.1, 'skills l': 30.1}
+  architect              n  51 F~28.7K B/tok 2.71 $ {'skills l': 6.2, 'tool def': 3.8, 'embedded': 3.8, 'other ta': 2.1, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 18.4, 'tool def': 18.5, 'other ta': 10.7, 'spawn pr': 0.1, 'skills l': 30.1}
+  tea                    n  49 F~25.2K B/tok 2.68 $ {'skills l': 6.2, 'embedded': 2.8, 'tool def': 2.7, 'other ta': 2.1, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 13.7, 'tool def': 13.1, 'other ta': 10.7, 'spawn pr': 0.1, 'skills l': 30.1}
+  dev                    n  61 F~37.1K B/tok 2.57 $ {'CLAUDE.m': 2.4, 'embedded': 2.2, 'tool def': 1.1, 'other ta': 0.7, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 33.9, 'tool def': 16.6, 'CLAUDE.m': 35.8, 'other ta': 10.7, 'spawn pr': 0.1}
+  dev-escalated          n   6 F~29.0K B/tok 2.52 $ {'CLAUDE.m': 3.2, 'tool def': 1.4, 'other ta': 0.8, 'embedded': 0.6, 'spawn pr': 0.3, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 7.4, 'tool def': 16.6, 'CLAUDE.m': 36.4, 'other ta': 9.0, 'spawn pr': 3.4}
+  qa                     n  43 F~24.7K B/tok 2.62 $ {'embedded': 2.4, 'tool def': 0.6, 'other ta': 0.6, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 42.5, 'tool def': 11.3, 'other ta': 10.7, 'spawn pr': 0.1}
+  ops                    n  16 F~15.0K B/tok 2.63 $ {'embedded': 1.5, 'tool def': 1.0, 'other ta': 0.8, 'spawn pr': 0.2, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 16.7, 'tool def': 11.3, 'other ta': 8.9, 'spawn pr': 2.2}
+  gate-adjudicator       n  31 F~16.5K B/tok 2.54 $ {'embedded': 1.4, 'tool def': 0.8, 'other ta': 0.7, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 19.8, 'tool def': 11.3, 'other ta': 10.7, 'spawn pr': 0.1}
+  pm                     n  39 F~26.7K B/tok 2.69 $ {'skills l': 1.2, 'embedded': 0.7, 'tool def': 0.5, 'other ta': 0.4, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 17.7, 'tool def': 13.1, 'other ta': 10.0, 'spawn pr': 0.1, 'skills l': 30.1}
+  code-reviewer          n  31 F~22.9K B/tok 2.58 $ {'embedded': 1.3, 'tool def': 0.4, 'other ta': 0.4, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 36.9, 'tool def': 11.3, 'other ta': 10.7, 'spawn pr': 0.1}
+=== s326 spawns 332/332 fixed $5m 61.8 (=12.7% of 487) 1h 73.1 first-call cache-hit share 0.26
+   {'embedded contract': (20.3, 24.3), 'tool defs': (13.7, 16.1), 'other tail': (10.4, 12.2), 'skills list': (9.5, 11.3), 'CLAUDE.md+rules': (5.8, 6.7), 'spawn prompt': (2.1, 2.5), 'base system': (0.1, 0.1)}
+  dev-escalated          n  11 F~29.5K B/tok 2.51 $ {'CLAUDE.m': 4.1, 'tool def': 1.8, 'other ta': 1.1, 'embedded': 0.8, 'spawn pr': 0.3, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 7.4, 'tool def': 16.5, 'CLAUDE.m': 37.0, 'other ta': 10.7, 'spawn pr': 2.6}
+  ops                    n  20 F~15.6K B/tok 2.61 $ {'embedded': 3.1, 'tool def': 2.1, 'other ta': 1.9, 'spawn pr': 0.6, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 16.7, 'tool def': 10.9, 'other ta': 10.7, 'spawn pr': 2.4}
+  remediator             n  40 F~32.2K B/tok 2.69 $ {'embedded': 2.6, 'skills l': 2.5, 'tool def': 1.1, 'other ta': 0.8, 'spawn pr': 0.2, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 31.0, 'tool def': 13.1, 'other ta': 9.7, 'spawn pr': 2.2, 'skills l': 30.2}
+  adversary              n  14 F~36.2K B/tok 2.69 $ {'embedded': 2.7, 'skills l': 2.2, 'tool def': 1.3, 'other ta': 0.7, 'spawn pr': 0.2, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 37.1, 'tool def': 18.3, 'other ta': 9.8, 'spawn pr': 2.2, 'skills l': 30.2}
+  qa                     n  59 F~24.6K B/tok 2.62 $ {'embedded': 3.3, 'tool def': 0.8, 'other ta': 0.8, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 42.5, 'tool def': 10.9, 'other ta': 10.8, 'spawn pr': 0.1}
+  dev                    n  27 F~37.3K B/tok 2.58 $ {'CLAUDE.m': 1.6, 'embedded': 1.3, 'tool def': 0.7, 'other ta': 0.4, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 30.9, 'tool def': 16.8, 'CLAUDE.m': 37.0, 'other ta': 9.2, 'spawn pr': 2.1}
+  architect              n  12 F~28.0K B/tok 2.73 $ {'skills l': 1.6, 'tool def': 1.0, 'embedded': 1.0, 'other ta': 0.5, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 18.4, 'tool def': 18.6, 'other ta': 9.2, 'spawn pr': 0.1, 'skills l': 30.2}
+  code-reviewer-escalated n  24 F~12.3K B/tok 2.51 $ {'tool def': 1.4, 'other ta': 1.3, 'embedded': 1.0, 'spawn pr': 0.2, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 7.9, 'tool def': 10.9, 'other ta': 10.8, 'spawn pr': 1.1}
+  tea                    n  12 F~24.5K B/tok 2.70 $ {'skills l': 1.5, 'embedded': 0.7, 'tool def': 0.7, 'other ta': 0.5, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 13.7, 'tool def': 13.1, 'other ta': 9.2, 'spawn pr': 0.1, 'skills l': 30.2}
+  gate-adjudicator       n  33 F~16.7K B/tok 2.53 $ {'embedded': 1.3, 'tool def': 0.8, 'other ta': 0.7, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 19.8, 'tool def': 11.3, 'other ta': 9.8, 'spawn pr': 1.2}
+  analyst                n  23 F~14.4K B/tok 2.56 $ {'embedded': 0.9, 'tool def': 0.8, 'other ta': 0.7, 'spawn pr': 0.2, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 13.0, 'tool def': 10.9, 'other ta': 10.1, 'spawn pr': 2.4}
+=== s327 spawns 689/689 fixed $5m 144.1 (=20.5% of 702) 1h 177.8 first-call cache-hit share 0.28
+   {'embedded contract': (54.8, 67.6), 'skills list': (35.2, 43.0), 'tool defs': (30.7, 37.8), 'other tail': (18.4, 22.6), 'CLAUDE.md+rules': (2.8, 3.9), 'spawn prompt': (2.2, 2.8), 'base system': (0.1, 0.1)}
+  adversary              n 254 F~37.4K B/tok 2.70 $ {'embedded': 34.9, 'skills l': 28.0, 'tool def': 19.1, 'other ta': 9.4, 'spawn pr': 1.6, 'base sys': 0.1} KB {'base sys': 0.1, 'embedded': 37.7, 'tool def': 23.4, 'other ta': 9.8, 'spawn pr': 0.2, 'skills l': 30.1}
+  remediator             n 237 F~20.7K B/tok 2.63 $ {'embedded': 11.4, 'tool def': 4.2, 'other ta': 3.8, 'spawn pr': 0.3, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 31.6, 'tool def': 11.4, 'other ta': 10.4, 'spawn pr': 0.4}
+  architect              n  40 F~29.1K B/tok 2.73 $ {'skills l': 4.9, 'embedded': 3.1, 'tool def': 3.1, 'other ta': 1.7, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 18.9, 'tool def': 18.8, 'other ta': 11.1, 'spawn pr': 0.1, 'skills l': 30.1}
+  tea                    n  39 F~14.6K B/tok 2.59 $ {'embedded': 2.2, 'tool def': 1.8, 'other ta': 1.7, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 14.3, 'tool def': 11.4, 'other ta': 11.6, 'spawn pr': 0.1}
+  dev                    n  39 F~37.8K B/tok 2.59 $ {'CLAUDE.m': 1.7, 'embedded': 1.4, 'tool def': 0.7, 'other ta': 0.5, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 31.7, 'tool def': 16.9, 'CLAUDE.m': 37.8, 'other ta': 11.3, 'spawn pr': 0.1}
+  pm                     n  31 F~27.2K B/tok 2.69 $ {'skills l': 1.3, 'embedded': 0.8, 'tool def': 0.6, 'other ta': 0.4, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 18.3, 'tool def': 13.2, 'other ta': 10.7, 'spawn pr': 0.1, 'skills l': 30.1}
+  general-purpose        n   6 F~39.5K B/tok 2.59 $ {'CLAUDE.m': 0.4, 'skills l': 0.3, 'tool def': 0.2, 'other ta': 0.1, 'embedded': 0.0, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 3.1, 'tool def': 18.8, 'CLAUDE.m': 37.8, 'other ta': 11.2, 'spawn pr': 0.6, 'skills l': 30.1}
+  analyst                n   5 F~14.4K B/tok 2.59 $ {'embedded': 0.3, 'tool def': 0.2, 'other ta': 0.2, 'spawn pr': 0.1, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 13.5, 'tool def': 11.4, 'other ta': 9.5, 'spawn pr': 2.4}
+  pm-escalated           n   1 F~28.8K B/tok 2.71 $ {'skills l': 0.2, 'tool def': 0.1, 'embedded': 0.1, 'other ta': 0.1, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 13.4, 'tool def': 18.8, 'other ta': 9.0, 'spawn pr': 6.7, 'skills l': 30.2}
+  gate-adjudicator       n   6 F~16.9K B/tok 2.56 $ {'embedded': 0.2, 'tool def': 0.1, 'other ta': 0.1, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 20.3, 'tool def': 11.4, 'other ta': 9.6, 'spawn pr': 1.1}
+  sm                     n  15 F~13.2K B/tok 2.58 $ {'tool def': 0.1, 'other ta': 0.1, 'embedded': 0.1, 'spawn pr': 0.0, 'base sys': 0.0} KB {'base sys': 0.1, 'embedded': 11.2, 'tool def': 11.4, 'other ta': 11.3, 'spawn pr': 0.1}
+s324 total skills $ 75.8 {'adversary': (234, 234, 25.7, 47, {'bmad-advanced-elicitation': 46, 'bmad-review': 1}), 'remediator': (387, 387, 16.4, 0, {}), 'architect': (90, 90, 10.0, 1, {'bmad-architecture': 1, 'bmad-sprint-planning': 1}), 'tea': (77, 77, 7.7, 0, {}), 'dev-escalated': (17, 17, 6.0, 0, {}), 'dev': (116, 116, 4.8, 0, {}), 'pm': (46, 46, 1.7, 0, {}), 'general-purpose': (37, 37, 1.6, 0, {}), 'analyst': (11, 11, 0.8, 0, {}), 'pm-escalated': (5, 5, 0.6, 5, {'bmad-spec': 5}), 'Explore': (1, 1, 0.2, 0, {}), 'qa': (137, 2, 0.1, 0, {}), 'ledger-drain': (1, 1, 0.1, 0, {}), 'elicitation-dispatcher': (1, 1, 0.1, 0, {}), 'code-reviewer': (75, 1, 0.0, 0, {})}
+s325 total skills $ 41.3 {'adversary': (141, 141, 16.8, 40, {'bmad-advanced-elicitation': 38, 'bmad-review': 2}), 'remediator': (210, 210, 10.2, 0, {}), 'tea': (49, 49, 6.2, 0, {}), 'architect': (51, 51, 6.2, 4, {'bmad-architecture': 1, 'bmad-sprint-planning': 1, 'bmad-spec': 3}), 'pm': (39, 39, 1.2, 0, {}), 'general-purpose': (7, 7, 0.3, 0, {}), 'pm-escalated': (1, 1, 0.3, 1, {'bmad-spec': 1}), 'adj-gatevalidation': (1, 1, 0.0, 0, {}), 'adj-skill': (1, 1, 0.0, 0, {}), 'adj-teststrategy': (1, 1, 0.0, 0, {}), 'adj-implementation': (1, 1, 0.0, 0, {})}
+s326 total skills $ 9.5 {'remediator': (40, 40, 2.5, 0, {}), 'adversary': (14, 14, 2.2, 14, {'bmad-review': 14}), 'architect': (12, 12, 1.6, 0, {}), 'tea': (12, 12, 1.5, 0, {}), 'pm-escalated': (4, 4, 1.0, 0, {}), 'pm': (17, 17, 0.6, 2, {'bmad-sprint-planning': 2}), 'general-purpose': (1, 1, 0.1, 0, {})}
+s327 total skills $ 35.2 {'adversary': (254, 254, 28.0, 40, {'bmad-advanced-elicitation': 40}), 'architect': (40, 40, 4.9, 1, {'bmad-architecture': 1, 'bmad-sprint-planning': 1}), 'pm': (31, 31, 1.3, 0, {}), 'general-purpose': (6, 6, 0.3, 0, {}), 'pm-escalated': (1, 1, 0.2, 1, {'bmad-spec': 1}), 'stories-p5-dispatcher': (1, 1, 0.0, 0, {}), 'stories-p7-dispatcher': (1, 1, 0.0, 0, {}), 'stories-p6-dispatcher': (1, 1, 0.0, 0, {}), 'stories-p4-dispatcher': (1, 1, 0.0, 0, {}), 'stories-repair-p3-dispatcher': (1, 1, 0.0, 0, {}), 'stories-p3-dispatcher': (1, 1, 0.0, 0, {}), 'stories-elicitation-dispatcher': (1, 1, 0.0, 0, {}), 'stories-p2-dispatcher': (1, 1, 0.0, 0, {}), 'stories-repair-p1-dispatcher': (1, 1, 0.0, 0, {}), 'stories-adversarial-p1-dispatcher': (1, 1, 0.0, 0, {}), 'p3-round-dispatcher': (1, 1, 0.0, 0, {})}
+327 skills ('adversary', 'adversarial shard') n 194 used 0 $ 20.0
+327 skills ('adversary', 'elicitation adversary') n 40 used 40 $ 4.8
+327 skills ('architect', 'party seat') n 39 used 0 $ 4.6
+327 skills ('adversary', 'adversarial cross shard') n 19 used 0 $ 3.1
+327 skills ('pm', 'party seat') n 24 used 0 $ 0.8
+327 skills ('pm', 'author chain') n 6 used 0 $ 0.5
+327 skills ('architect', 'author chain') n 1 used 1 $ 0.3
+327 skills ('general-purpose', 'dispatcher') n 5 used 0 $ 0.3
+327 skills ('pm-escalated', 'author chain') n 1 used 1 $ 0.2
+327 skills ('adversary', 'dispatcher') n 1 used 0 $ 0.1
+327 skills ('stories-p5-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-p7-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-p6-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-p4-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('general-purpose', 'general-purpose') n 1 used 0 $ 0.0
+327 skills ('stories-repair-p3-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-p3-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-elicitation-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-p2-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('stories-repair-p1-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('pm', 'other pm') n 1 used 0 $ 0.0
+327 skills ('stories-adversarial-p1-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+327 skills ('p3-round-dispatcher', 'dispatcher') n 1 used 0 $ 0.0
+s324 role-file reads $ own 41.4 other 10.0 {('adversary', 'own'): (195, 5768, 23.31), ('remediator', 'own'): (286, 3849, 6.37), ('dev-escalated', 'other'): (17, 523, 5.38), ('architect', 'own'): (68, 1006, 4.37), ('code-reviewer-escalated', 'other'): (20, 692, 4.24), ('tea', 'own'): (58, 644, 2.4), ('qa', 'own'): (40, 767, 1.49), ('gate-adjudicator', 'own'): (36, 451, 0.87)}
+   brief-file reads 1005 KB 5044 $ 15.5
+s325 role-file reads $ own 6.2 other 3.7 {('adversary', 'own'): (30, 893, 4.19), ('dev-escalated', 'other'): (6, 164, 2.07), ('code-reviewer-escalated', 'other'): (6, 218, 1.29), ('remediator', 'own'): (42, 687, 1.24), ('architect', 'own'): (4, 64, 0.35), ('gate-adjudicator', 'own'): (7, 94, 0.19), ('sm', 'other'): (10, 103, 0.16), ('tea', 'own'): (2, 24, 0.16)}
+   brief-file reads 602 KB 3092 $ 9.9
+s326 role-file reads $ own 0.1 other 8.2 {('code-reviewer-escalated', 'other'): (24, 874, 4.62), ('dev-escalated', 'other'): (11, 315, 3.02), ('pm-escalated', 'other'): (4, 65, 0.51), ('tea', 'own'): (1, 12, 0.06), ('analyst', 'other'): (1, 3, 0.0), ('gate-adjudicator', 'other'): (2, 3, 0.0), ('dev', 'other'): (1, 2, 0.0), ('pm', 'other'): (1, 2, 0.0)}
+   brief-file reads 85 KB 764 $ 2.2
+s327 role-file reads $ own 8.4 other 0.2 {('adversary', 'own'): (46, 1416, 6.47), ('remediator', 'own'): (65, 764, 1.5), ('architect', 'own'): (2, 17, 0.19), ('gate-adjudicator', 'own'): (6, 101, 0.18), ('pm-escalated', 'other'): (1, 17, 0.12), ('analyst', 'own'): (1, 11, 0.04), ('adversary', 'other'): (5, 10, 0.03), ('pm', 'own'): (1, 17, 0.02)}
+   brief-file reads 701 KB 4915 $ 17.6
+Counter({('adversary', 'adversarial shard', 'brief says read'): 8, ('remediator', 'remediator part/shard', 'brief says read'): 8, ('pm', 'author chain', 'brief says read'): 6, ('remediator', 'remediator lane (serial)', 'brief says read'): 4, ('architect', 'author chain', 'brief says read'): 1, ('analyst', 'analyst', 'brief says read'): 1, ('adversary', 'adversarial cross shard', 'brief says read'): 1, ('pm', 'other pm', 'brief says read'): 1, ('remediator', 'dispatcher', 'brief says read'): 1})

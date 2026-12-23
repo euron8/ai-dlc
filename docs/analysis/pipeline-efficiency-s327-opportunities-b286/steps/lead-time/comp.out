@@ -1,0 +1,111 @@
+s324 compactions 89 trig {'auto': 89} preTok med 244916 post med 54168 dur med 0.018 s total 0.28h gap med 26.5 min calls/compaction 167
+  inbound bytes 58.5 MB (+ lead own: thinking 21.5 MB, text 1.05 MB) per compaction 658 KB
+    res:Read                                                     15.13 MB n 2156
+    att:prompt_snapshot                                          7.01 MB n 207
+    res:Bash                                                     5.92 MB n 8987
+    att:hook_additional_context                                  5.23 MB n 2733
+    att:instructions                                             3.64 MB n 104
+    att:queued_command                                           3.24 MB n 1404
+    res:mcp__plugin_context-mode_context-mode__ctx_execute       2.35 MB n 1016
+    att:skill_listing                                            2.03 MB n 105
+    att:invoked_skills                                           2.01 MB n 89
+    att:file                                                     1.74 MB n 331
+    utext:This session is being co                               1.73 MB n 89
+    att:deferred_tools_record                                    1.51 MB n 3529
+s325 compactions 52 trig {'auto': 52} preTok med 239073.0 post med 54117.0 dur med 0.014 s total 0.23h gap med 37.5 min calls/compaction 173
+  inbound bytes 36.2 MB (+ lead own: thinking 11.7 MB, text 1.10 MB) per compaction 696 KB
+    res:Read                                                     10.32 MB n 1435
+    att:prompt_snapshot                                          4.30 MB n 126
+    att:hook_additional_context                                  3.30 MB n 1800
+    res:Bash                                                     2.61 MB n 4878
+    att:instructions                                             2.30 MB n 63
+    att:queued_command                                           2.08 MB n 812
+    res:mcp__plugin_context-mode_context-mode__ctx_execute       1.56 MB n 690
+    att:invoked_skills                                           1.34 MB n 52
+    att:skill_listing                                            1.27 MB n 67
+    utext:This session is being co                               0.99 MB n 52
+    att:file                                                     0.92 MB n 197
+    res:Agent                                                    0.79 MB n 748
+s327 compactions 74 trig {'auto': 73, 'manual': 1} preTok med 231739.0 post med 40512.5 dur med 7.965 s total 0.87h gap med 22.2 min calls/compaction 119
+  inbound bytes 37.0 MB (+ lead own: thinking 17.5 MB, text 0.54 MB) per compaction 500 KB
+    res:Read                                                     9.32 MB n 1528
+    att:prompt_snapshot                                          5.32 MB n 158
+    res:Bash                                                     4.21 MB n 5406
+    att:invoked_skills                                           3.60 MB n 107
+    att:instructions                                             3.05 MB n 79
+    att:hook_additional_context                                  2.21 MB n 936
+    att:skill_listing                                            1.60 MB n 84
+    utext:This session is being co                               1.48 MB n 74
+    att:deferred_tools_record                                    0.84 MB n 237
+    utext:<task-notification>
+<tas                               0.74 MB n 359
+    res:mcp__plugin_context-mode_context-mode__ctx_execute       0.63 MB n 232
+    att:queued_command                                           0.55 MB n 255
+Read calls ok 1744 bytes 11.90 MB distinct files 389
+top by bytes
+  2183 KB n 201 unbounded 1 _bmad-output/pipeline-snapshot.md
+  1749 KB n 139 unbounded 0 .claude/skills/ai-dlc/postcompact-digest.md
+  1135 KB n 78 unbounded 0 .claude/skills/ai-dlc/steps/gate-validation.md
+  829 KB n 85 unbounded 0 .claude/skills/ai-dlc/steps/_gate-procedures.md
+  606 KB n 76 unbounded 0 .claude/skills/ai-dlc/steps/requirements.md
+  513 KB n 48 unbounded 0 .claude/skills/ai-dlc/steps/architecture.md
+  413 KB n 17 unbounded 0 .claude/skills/ai-dlc/extensions/checks/gate-validation-domain.md
+  392 KB n 85 unbounded 0 .claude/skills/ai-dlc/steps/stories-test-strategy.md
+  358 KB n 23 unbounded 0 _bmad-output/planning-artifacts/prd.md
+  267 KB n 31 unbounded 0 .claude/skills/ai-dlc/steps/carry-over-evaluation.md
+  197 KB n 41 unbounded 0 scripts/ai-dlc/validate-adversarial-convergence.sh
+  182 KB n 46 unbounded 0 docs/escalations/pending.md
+  173 KB n 16 unbounded 0 _bmad-output/planning-artifacts/s327/carry-over-evaluation.md
+  167 KB n 29 unbounded 0 scripts/ai-dlc/gen-round-briefs.sh
+  118 KB n 32 unbounded 0 scripts/ai-dlc/join-remediator-shards.sh
+  103 KB n 4 unbounded 0 _bmad-output/planning-artifacts/s327/requirements-adversarial-p6.md
+  88 KB n 17 unbounded 3 .claude/skills/ai-dlc/steps/handoff.md
+  88 KB n 13 unbounded 0 _bmad-output/planning-artifacts/carry-over-backlog.md
+  87 KB n 8 unbounded 0 .claude/skills/ai-dlc/steps/route.md
+  59 KB n 4 unbounded 0 _bmad-output/implementation-artifacts/gate-log.md
+  56 KB n 9 unbounded 0 _bmad-output/planning-artifacts/s327/stories-adversarial-p5.md
+  56 KB n 4 unbounded 0 _bmad-output/planning-artifacts/s327/requirements-context.md
+top by count
+  n 201 2183 KB _bmad-output/pipeline-snapshot.md
+  n 139 1749 KB .claude/skills/ai-dlc/postcompact-digest.md
+  n 85 829 KB .claude/skills/ai-dlc/steps/_gate-procedures.md
+  n 85 392 KB .claude/skills/ai-dlc/steps/stories-test-strategy.md
+  n 78 1135 KB .claude/skills/ai-dlc/steps/gate-validation.md
+  n 78 6 KB claude-501/-Users-n8-git-graph/fb59fa3a-bfff-46cd-9db0-6e11be2f6ddc/tasks/bnkrbajsp.output
+  n 76 606 KB .claude/skills/ai-dlc/steps/requirements.md
+  n 48 513 KB .claude/skills/ai-dlc/steps/architecture.md
+  n 46 182 KB docs/escalations/pending.md
+  n 41 197 KB scripts/ai-dlc/validate-adversarial-convergence.sh
+  n 32 118 KB scripts/ai-dlc/join-remediator-shards.sh
+  n 31 267 KB .claude/skills/ai-dlc/steps/carry-over-evaluation.md
+  n 29 167 KB scripts/ai-dlc/gen-round-briefs.sh
+  n 23 358 KB _bmad-output/planning-artifacts/prd.md
+  n 17 88 KB .claude/skills/ai-dlc/steps/handoff.md
+  n 17 413 KB .claude/skills/ai-dlc/extensions/checks/gate-validation-domain.md
+  n 16 173 KB _bmad-output/planning-artifacts/s327/carry-over-evaluation.md
+  n 13 88 KB _bmad-output/planning-artifacts/carry-over-backlog.md
+  n 12 32 KB .claude/skills/ai-dlc/extensions/checks/gate-validation-push.md
+  n 12 21 KB _bmad-output/planning-artifacts/s327/stories-party-repair-p1.md
+  n 11 37 KB scripts/ai-dlc/merge-adversarial-shards.sh
+  n 11 25 KB _bmad-output/planning-artifacts/s327/architecture-serial-repair-p1.md
+  cat step/skill/role/rule prose   6.46 MB n 673
+  cat planning artifacts           2.19 MB n 484
+  cat snapshot                     2.18 MB n 205
+  cat engine scripts/hooks         0.66 MB n 144
+  cat other                        0.40 MB n 138
+  cat task output                  0.01 MB n 100
+bash result bytes 4.21 MB
+  1600 KB n 2100 (other bash: git)
+  458 KB n 564 (other bash: grep)
+  328 KB n 298 join-remediator-shards
+  291 KB n 499 snapshot-update
+  271 KB n 241 gen-round-briefs
+  173 KB n 176 validate-adversarial-convergence
+  156 KB n 184 (other bash: ls)
+  149 KB n 130 (other bash: sed)
+  142 KB n 233 wait-for-deliverable
+  122 KB n 131 merge-adversarial-shards
+  73 KB n 61 (other bash: head)
+  66 KB n 91 (other bash: tail)
+  59 KB n 71 (other bash: cat)
+  35 KB n 34 (other bash: awk)

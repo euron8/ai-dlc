@@ -1,0 +1,87 @@
+root /Users/n8/.claude/projects/-Users-n8-git-graph; subagent transcripts 10467; WIN_START 2026-09-26T00:35:00Z; WIN_END 2026-12-23T06:00:00Z; edges out/edges.tsv
+consult-outcome is a SELF-REPORT by the consulting agent, not a measured catch value.
+s325 seat=ALL consults 749 success 535 noresult 35 lined 0/535 = 0.0% caught 0/535 = 0.0% adjusted 0/535 = 0.0% confirmed 0/535 = 0.0% ignored 0/535 = 0.0%
+s325 seat=ALL errors 179 (outside the coverage denominator)
+s325 seat=adversary consults 223 success 162 noresult 11 lined 0/162 = 0.0% caught 0/162 = 0.0% adjusted 0/162 = 0.0% confirmed 0/162 = 0.0% ignored 0/162 = 0.0%
+s325 seat=adversary errors 50 (outside the coverage denominator)
+s325 seat=analyst consults 6 success 6 noresult 0 lined 0/6 = 0.0% caught 0/6 = 0.0% adjusted 0/6 = 0.0% confirmed 0/6 = 0.0% ignored 0/6 = 0.0%
+s325 seat=analyst errors 0 (outside the coverage denominator)
+s325 seat=architect consults 74 success 43 noresult 0 lined 0/43 = 0.0% caught 0/43 = 0.0% adjusted 0/43 = 0.0% confirmed 0/43 = 0.0% ignored 0/43 = 0.0%
+s325 seat=architect errors 31 (outside the coverage denominator)
+s325 seat=code-reviewer consults 13 success 12 noresult 0 lined 0/12 = 0.0% caught 0/12 = 0.0% adjusted 0/12 = 0.0% confirmed 0/12 = 0.0% ignored 0/12 = 0.0%
+s325 seat=code-reviewer errors 1 (outside the coverage denominator)
+s325 seat=code-reviewer-escalated consults 12 success 12 noresult 0 lined 0/12 = 0.0% caught 0/12 = 0.0% adjusted 0/12 = 0.0% confirmed 0/12 = 0.0% ignored 0/12 = 0.0%
+s325 seat=code-reviewer-escalated errors 0 (outside the coverage denominator)
+s325 seat=dev-escalated consults 17 success 14 noresult 3 lined 0/14 = 0.0% caught 0/14 = 0.0% adjusted 0/14 = 0.0% confirmed 0/14 = 0.0% ignored 0/14 = 0.0%
+s325 seat=dev-escalated errors 0 (outside the coverage denominator)
+s325 seat=gate-adjudicator consults 31 success 30 noresult 0 lined 0/30 = 0.0% caught 0/30 = 0.0% adjusted 0/30 = 0.0% confirmed 0/30 = 0.0% ignored 0/30 = 0.0%
+s325 seat=gate-adjudicator errors 1 (outside the coverage denominator)
+s325 seat=ops consults 36 success 34 noresult 1 lined 0/34 = 0.0% caught 0/34 = 0.0% adjusted 0/34 = 0.0% confirmed 0/34 = 0.0% ignored 0/34 = 0.0%
+s325 seat=ops errors 1 (outside the coverage denominator)
+s325 seat=pm consults 2 success 0 noresult 1 lined 0/0 = n/a caught 0/0 = n/a adjusted 0/0 = n/a confirmed 0/0 = n/a ignored 0/0 = n/a
+s325 seat=pm errors 1 (outside the coverage denominator)
+s325 seat=pm-escalated consults 2 success 2 noresult 0 lined 0/2 = 0.0% caught 0/2 = 0.0% adjusted 0/2 = 0.0% confirmed 0/2 = 0.0% ignored 0/2 = 0.0%
+s325 seat=pm-escalated errors 0 (outside the coverage denominator)
+s325 seat=qa consults 29 success 25 noresult 1 lined 0/25 = 0.0% caught 0/25 = 0.0% adjusted 0/25 = 0.0% confirmed 0/25 = 0.0% ignored 0/25 = 0.0%
+s325 seat=qa errors 3 (outside the coverage denominator)
+s325 seat=remediator consults 217 success 152 noresult 9 lined 0/152 = 0.0% caught 0/152 = 0.0% adjusted 0/152 = 0.0% confirmed 0/152 = 0.0% ignored 0/152 = 0.0%
+s325 seat=remediator errors 56 (outside the coverage denominator)
+s325 seat=sm consults 11 success 5 noresult 3 lined 0/5 = 0.0% caught 0/5 = 0.0% adjusted 0/5 = 0.0% confirmed 0/5 = 0.0% ignored 0/5 = 0.0%
+s325 seat=sm errors 3 (outside the coverage denominator)
+s325 seat=tea consults 76 success 38 noresult 6 lined 0/38 = 0.0% caught 0/38 = 0.0% adjusted 0/38 = 0.0% confirmed 0/38 = 0.0% ignored 0/38 = 0.0%
+s325 seat=tea errors 32 (outside the coverage denominator)
+s326 seat=ALL consults 323 success 265 noresult 21 lined 0/265 = 0.0% caught 0/265 = 0.0% adjusted 0/265 = 0.0% confirmed 0/265 = 0.0% ignored 0/265 = 0.0%
+s326 seat=ALL errors 37 (outside the coverage denominator)
+s326 seat=adversary consults 27 success 25 noresult 2 lined 0/25 = 0.0% caught 0/25 = 0.0% adjusted 0/25 = 0.0% confirmed 0/25 = 0.0% ignored 0/25 = 0.0%
+s326 seat=adversary errors 0 (outside the coverage denominator)
+s326 seat=analyst consults 30 success 24 noresult 6 lined 0/24 = 0.0% caught 0/24 = 0.0% adjusted 0/24 = 0.0% confirmed 0/24 = 0.0% ignored 0/24 = 0.0%
+s326 seat=analyst errors 0 (outside the coverage denominator)
+s326 seat=architect consults 16 success 7 noresult 1 lined 0/7 = 0.0% caught 0/7 = 0.0% adjusted 0/7 = 0.0% confirmed 0/7 = 0.0% ignored 0/7 = 0.0%
+s326 seat=architect errors 8 (outside the coverage denominator)
+s326 seat=code-reviewer consults 5 success 4 noresult 0 lined 0/4 = 0.0% caught 0/4 = 0.0% adjusted 0/4 = 0.0% confirmed 0/4 = 0.0% ignored 0/4 = 0.0%
+s326 seat=code-reviewer errors 1 (outside the coverage denominator)
+s326 seat=code-reviewer-escalated consults 47 success 41 noresult 3 lined 0/41 = 0.0% caught 0/41 = 0.0% adjusted 0/41 = 0.0% confirmed 0/41 = 0.0% ignored 0/41 = 0.0%
+s326 seat=code-reviewer-escalated errors 3 (outside the coverage denominator)
+s326 seat=dev consults 1 success 1 noresult 0 lined 0/1 = 0.0% caught 0/1 = 0.0% adjusted 0/1 = 0.0% confirmed 0/1 = 0.0% ignored 0/1 = 0.0%
+s326 seat=dev errors 0 (outside the coverage denominator)
+s326 seat=dev-escalated consults 23 success 22 noresult 1 lined 0/22 = 0.0% caught 0/22 = 0.0% adjusted 0/22 = 0.0% confirmed 0/22 = 0.0% ignored 0/22 = 0.0%
+s326 seat=dev-escalated errors 0 (outside the coverage denominator)
+s326 seat=gate-adjudicator consults 34 success 28 noresult 0 lined 0/28 = 0.0% caught 0/28 = 0.0% adjusted 0/28 = 0.0% confirmed 0/28 = 0.0% ignored 0/28 = 0.0%
+s326 seat=gate-adjudicator errors 6 (outside the coverage denominator)
+s326 seat=ops consults 47 success 43 noresult 4 lined 0/43 = 0.0% caught 0/43 = 0.0% adjusted 0/43 = 0.0% confirmed 0/43 = 0.0% ignored 0/43 = 0.0%
+s326 seat=ops errors 0 (outside the coverage denominator)
+s326 seat=pm-escalated consults 8 success 8 noresult 0 lined 0/8 = 0.0% caught 0/8 = 0.0% adjusted 0/8 = 0.0% confirmed 0/8 = 0.0% ignored 0/8 = 0.0%
+s326 seat=pm-escalated errors 0 (outside the coverage denominator)
+s326 seat=qa consults 41 success 31 noresult 1 lined 0/31 = 0.0% caught 0/31 = 0.0% adjusted 0/31 = 0.0% confirmed 0/31 = 0.0% ignored 0/31 = 0.0%
+s326 seat=qa errors 9 (outside the coverage denominator)
+s326 seat=remediator consults 26 success 19 noresult 3 lined 0/19 = 0.0% caught 0/19 = 0.0% adjusted 0/19 = 0.0% confirmed 0/19 = 0.0% ignored 0/19 = 0.0%
+s326 seat=remediator errors 4 (outside the coverage denominator)
+s326 seat=tea consults 18 success 12 noresult 0 lined 0/12 = 0.0% caught 0/12 = 0.0% adjusted 0/12 = 0.0% confirmed 0/12 = 0.0% ignored 0/12 = 0.0%
+s326 seat=tea errors 6 (outside the coverage denominator)
+s327 seat=ALL consults 936 success 599 noresult 116 lined 487/599 = 81.3% caught 124/599 = 20.7% adjusted 320/599 = 53.4% confirmed 43/599 = 7.2% ignored 0/599 = 0.0%
+s327 seat=ALL errors 221 (outside the coverage denominator)
+s327 seat=adversary consults 492 success 322 noresult 78 lined 282/322 = 87.6% caught 23/322 = 7.1% adjusted 228/322 = 70.8% confirmed 31/322 = 9.6% ignored 0/322 = 0.0%
+s327 seat=adversary errors 92 (outside the coverage denominator)
+s327 seat=analyst consults 8 success 8 noresult 0 lined 2/8 = 25.0% caught 1/8 = 12.5% adjusted 1/8 = 12.5% confirmed 0/8 = 0.0% ignored 0/8 = 0.0%
+s327 seat=analyst errors 0 (outside the coverage denominator)
+s327 seat=architect consults 55 success 23 noresult 2 lined 17/23 = 73.9% caught 5/23 = 21.7% adjusted 10/23 = 43.5% confirmed 2/23 = 8.7% ignored 0/23 = 0.0%
+s327 seat=architect errors 30 (outside the coverage denominator)
+s327 seat=gate-adjudicator consults 6 success 6 noresult 0 lined 6/6 = 100.0% caught 0/6 = 0.0% adjusted 6/6 = 100.0% confirmed 0/6 = 0.0% ignored 0/6 = 0.0%
+s327 seat=gate-adjudicator errors 0 (outside the coverage denominator)
+s327 seat=pm consults 11 success 8 noresult 2 lined 6/8 = 75.0% caught 1/8 = 12.5% adjusted 4/8 = 50.0% confirmed 1/8 = 12.5% ignored 0/8 = 0.0%
+s327 seat=pm errors 1 (outside the coverage denominator)
+s327 seat=pm-escalated consults 3 success 2 noresult 1 lined 0/2 = 0.0% caught 0/2 = 0.0% adjusted 0/2 = 0.0% confirmed 0/2 = 0.0% ignored 0/2 = 0.0%
+s327 seat=pm-escalated errors 0 (outside the coverage denominator)
+s327 seat=protected-path-editor consults 1 success 1 noresult 0 lined 1/1 = 100.0% caught 0/1 = 0.0% adjusted 1/1 = 100.0% confirmed 0/1 = 0.0% ignored 0/1 = 0.0%
+s327 seat=protected-path-editor errors 0 (outside the coverage denominator)
+s327 seat=remediator consults 294 success 191 noresult 31 lined 143/191 = 74.9% caught 86/191 = 45.0% adjusted 49/191 = 25.7% confirmed 8/191 = 4.2% ignored 0/191 = 0.0%
+s327 seat=remediator errors 72 (outside the coverage denominator)
+s327 seat=sm consults 2 success 0 noresult 0 lined 0/0 = n/a caught 0/0 = n/a adjusted 0/0 = n/a confirmed 0/0 = n/a ignored 0/0 = n/a
+s327 seat=sm errors 2 (outside the coverage denominator)
+s327 seat=stories-p6-dispatcher consults 1 success 1 noresult 0 lined 0/1 = 0.0% caught 0/1 = 0.0% adjusted 0/1 = 0.0% confirmed 0/1 = 0.0% ignored 0/1 = 0.0%
+s327 seat=stories-p6-dispatcher errors 0 (outside the coverage denominator)
+s327 seat=stories-p7-dispatcher consults 1 success 1 noresult 0 lined 0/1 = 0.0% caught 0/1 = 0.0% adjusted 0/1 = 0.0% confirmed 0/1 = 0.0% ignored 0/1 = 0.0%
+s327 seat=stories-p7-dispatcher errors 0 (outside the coverage denominator)
+s327 seat=tea consults 62 success 36 noresult 2 lined 30/36 = 83.3% caught 8/36 = 22.2% adjusted 21/36 = 58.3% confirmed 1/36 = 2.8% ignored 0/36 = 0.0%
+s327 seat=tea errors 24 (outside the coverage denominator)
+lines with no open success result (after an error result, a repeat, or a second line): 23; in a transcript with no consult: 0

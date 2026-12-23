@@ -1,0 +1,10 @@
+3b0d6a60 total 44 {'deliver': 18.6, 'no command running (model or operator)': 12.7, 'apply': 8.3, 'other tool': 2.1, 'gate': 1.0, 'other bg': 0.7, 'finish': 0.3}
+fd75c98a total 54 {'apply': 18.9, 'deliver': 16.7, 'no command running (model or operator)': 12.3, 'other tool': 4.8, 'other bg': 0.8, 'gate': 0.4, 'finish': 0.2}
+a7434904 total 77 {'deliver': 32.1, 'apply': 25.2, 'no command running (model or operator)': 11.1, 'other tool': 5.6, 'other bg': 2.1, 'gate': 1.0, 'finish': 0.4}
+5887f9ab total 133 {'apply': 96.4, 'deliver': 27.4, 'other tool': 3.0, 'no command running (model or operator)': 2.5, 'gate': 2.4, 'other bg': 0.8, 'finish': 0.4}
+5f81c28a total 91 {'deliver': 29.1, 'apply': 24.4, 'no command running (model or operator)': 15.7, 'other tool': 10.0, 'other push': 7.6, 'gate': 3.2, 'other bg': 0.8, 'finish': 0.3}
+27964268 total 36 {'deliver': 15.6, 'apply': 14.8, 'no command running (model or operator)': 3.0, 'gate': 1.1, 'other tool': 0.7, 'other bg': 0.5, 'finish': 0.3}
+7b562f0e total 55 {'apply': 18.3, 'no command running (model or operator)': 16.7, 'self-update-push': 15.1, 'other tool': 2.8, 'finish': 1.5, 'gate': 0.3}
+81b2c807 total 43 {'no command running (model or operator)': 21.0, 'apply': 9.5, 'deliver': 8.8, 'other tool': 3.1, 'other bg': 0.6, 'finish': 0.3, 'gate': 0.1}
+6611cc51 total 44 {'no command running (model or operator)': 22.9, 'apply': 16.5, 'other tool': 2.1, 'deliver': 1.5, 'other bg': 0.7, 'finish': 0.2, 'gate': 0.1}
+ALL 577 {'apply': 232.4, 'deliver': 149.8, 'no command running (model or operator)': 118.0, 'other tool': 34.2, 'self-update-push': 15.1, 'gate': 9.6, 'other push': 7.6, 'other bg': 7.1, 'finish': 3.8}

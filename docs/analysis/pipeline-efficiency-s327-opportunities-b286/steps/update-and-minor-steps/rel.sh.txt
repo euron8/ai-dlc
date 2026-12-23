@@ -1,0 +1,20 @@
+#!/bin/bash
+E=/private/tmp/claude-501/s/993211726063/scratchpad/eff
+G=/Users/n8/git/graph
+sha(){ git -C $E log --format='%H %s' | grep -E "^[0-9a-f]+ $1[ :]" | head -1 | cut -d' ' -f1; }
+for pr in 1342:1348 1348:1350 1350:1351 1351:1354 1354:1359 1359:1362 1362:1364 1364:1365 1350:1365; do
+ a=${pr%:*}; b=${pr#*:}; A=$(sha 0.$a.0); B=$(sha 0.$b.0)
+ n=$(git -C $E log --format=%s $A..$B | grep -cE '^0\.[0-9]+\.[0-9]+')
+ f=$(git -C $E diff --name-only $A $B -- core install.sh scripts/install.sh templates | grep -v '\.dist-only' | wc -l)
+ c=$(git -C $E diff --name-only $A $B -- core | grep -vc '^core/fixtures/')
+ echo "$pr releases=$n shipfiles=$f nonfixture=$c"
+done
+echo "--releases dated Dec 22 (author date, UTC)"
+TZ=UTC git -C $E log --date=format-local:%Y-%m-%d --format='%cd %s' | grep -E '^2026-12-22 0\.[0-9]+\.' | wc -l
+echo "--consumer squash diffs"
+for c in 59be15db6 7b64668ce 9c4d3966f 8e0d9440e 72f118fd3 c43f70ebc a2ea5855c f8a4ae15b 59f7d313a ec7dc138d; do
+ echo "$c files=$(git -C $G diff-tree --no-commit-id --name-only -r $c | wc -l) fixtures=$(git -C $G diff-tree --no-commit-id --name-only -r $c | grep -c '^tests/fixtures/\|^core/fixtures/')"
+ git -C $G diff-tree --no-commit-id --name-only -r $c | grep -v fixtures | head -40 | tr '\n' ' ' | cut -c1-600
+done
+echo "--branch commits of each squash"
+for c in 4632af640 b491683f7 cecd47e51 39baeb292 30c059; do echo "$c: $(git -C $G show --stat --format='%s | %b' $c 2>/dev/null | head -30 | cut -c1-150 | tr '\n' ';' | cut -c1-900)"; done

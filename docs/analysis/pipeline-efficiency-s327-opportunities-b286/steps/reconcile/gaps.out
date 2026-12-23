@@ -1,0 +1,9 @@
+gaps 0-10 min: n=39 h=5.32
+gaps 10-30 min: n=5 h=1.11
+gaps 30-60 min: n=1 h=0.97
+gaps 60-inf min: n=1 h=11.67
+total g h 19.07
+
+12-21 04:55 -> 12-21 16:36 700 min sess 3616ea71 step handoff | system: | agents alive 0 {}
+
+12-22 15:36 -> 12-22 16:34 58 min sess e295338f step handoff | queue-operation: | agents alive 0 {}

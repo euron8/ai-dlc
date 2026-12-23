@@ -1,0 +1,54 @@
+CL ### The snapshot check no longer misses a changed line because two characters sort alike (BL-819)
+CL - For a project whose pipeline snapshot holds emoji, arrows or other non-ASCII text. The check that looks for snapshot lines deleted without being moved to the history file compared lines by the sorting rules of your locale. Under
+CL - The same holds for the check made before a snapshot is written: such a write is now refused when it reaches the limit of 40 lines.
+CL - At a gate, the check could also report 0 lines removed when many were. This happened when the old snapshot held a NUL byte, when the deleted lines began with `--`, when git was set to always use colour, or when git attributes tu
+CL - If `sort` or `comm` failed while the check ran, the check could print PASS over an incomplete list. It now prints an ERROR saying nothing was judged, and exits 2, which at the gate means it could not evaluate. This fault too was
+CL ### For anyone changing AI/DLC itself: the snapshot check's test covers locales (BL-819)
+CL - `snapshot-conservation` now runs changed, moved and unreadable lines under `en_US.UTF-8`, `ja_JP.SJIS`, `zh_CN.GBK`, `ja_JP.eucJP` and `C` as a gate does, after a write; under `en_US.UTF-8` it also runs them as the snapshot writ
+CL - For a consumer that exports it, before: 39 shipped programs used the variable and the rest always used `_bmad-output`, so the state was split between two directories. For example, the snapshot was written to the exported directo
+CL - For a lead or a teammate running `wait-for-deliverable.sh`: setting the variable on that one command still moves the beat's own counters, join epochs and settle records, as the step and role files tell you to. The spawn ledger a
+CL - `--dispatch-ts <id>` takes an optional `--ledger <file>`; every other mode refuses that flag with exit 64. `join-remediator-shards.sh` takes `--state-dir` with `--seat-round` only. Both replace places where one script set the va
+CL - Rule 29 now says to tell the operator, and not to re-dispatch, when the wait runs out on a STALLED teammate. The dispatch protocol, the gate procedures and the text a lead reads after a compaction now say the same.
+CL ### The snapshot check does far less work when a snapshot is written or a gate closes (BL-819, partial)
+CL - For a lead updating the snapshot or closing a gate: the check that removed snapshot lines still exist somewhere asked git about the same gate commit once for every gate record that named it. It now asks once per commit, and stil
+CL - Verdicts are unchanged in the UTF-8 cases tested. In some old non-UTF-8 encodings (seen with Shift-JIS and GBK), a changed line that used to count as still present now counts as removed, so a gate close or a snapshot write can n
+CL ### An over-full snapshot can now move activity entries that carry no stamp (BL-819, partial)
+CL - For a lead whose snapshot write is refused by the budget: the automatic move to history took only Recent Activity entries that open with a date or time, so a snapshot full of unstamped entries was refused again and again. Unstam
+CL - Handoff records, `operator source:` lines in any letter case, a recorded branch line and the lines of the call itself still stay. A snapshot whose bulk is in Locked Decisions, Open Items or In-Flight Teammates is still refused.
+CL ### The snapshot check's judgement before a write is now tested (BL-819, partial)
+CL - For anyone changing the check: the fixture now covers a write that would destroy lines (refused), the same lines also sent to the history file (accepted), a snapshot that was already over the limit (not blocked further), and a w
+CL - When a subagent stops, a hook records how many turns it took, its peak context size and how often it compacted. Claude Code also writes large copies of earlier messages into the transcript, and those copies crowded real turns ou
+CL - At session start, AI/DLC checks once per installed plugin build that the plugin still behaves this way, and keeps the answer in `_bmad-output/.context-mode-canary` (ignored by git). If a plugin update breaks it, or the check get
+CL - For a lead that pauses: a stop is no longer blocked because Claude Code copied an old message into the transcript after your reply. The hook took the copy for a new turn and did not see that your reply already said what you need
+CL - When the last lane in a joined record held no entry, `join-remediator-shards.sh --escalations` refused the last writer's block even though it was correct. It now accepts it. A block with no before/after shas of its own still ref
+CL - For a lead resolving a stopped series by `CHANGE_APPROACH` or `CUT_SCOPE`: write `PENDING` in `artifact_sha_after` and `artifact_bytes_after`, clear the pause flag, dispatch the repair, fill both fields from the files on disk, t
+CL - When the after fields are the only thing wrong with a record, `--cycle-state` answers `UNFILLED` and dispatches stop. That covers a record a later pass ran over without its being filled in, an after-sha that is not what that pas
+CL - Six fixtures now keep their copy at a path the counter recognises: mandatory-rules-skip-accounting, mandatory-rules-snapshot-position, predicate-reclassification, owed-derivations-b, wait-beat-liveness and retro-branch-behind-ma
+CL - For a lead investigating a bug: each investigation now gets its own short name, chosen before the analysis starts and kept in the snapshot's Open Items. The analysis is written to `bug-analysis-<name>.md` and its review to `bug-
+CL ### A gate close no longer skips its snapshot update because the lead mentioned the gate's nonce (BL-1345, `PC-S327-GATE-PASSED-IDEMPOTENCE-GUARD-MATCHES-BARE-NONCE-PARENTHETICAL-AND-LEADS-OWN-PROSE-ROW-MAKES-CLOSE-SKIP-ITS-SNAPSH
+CL - For a lead closing a gate: if your own Recent Activity line quoted `(nonce <n>)` for the gate being closed, the close printed PASS and logged "snapshot updated" but left `last_gate_passed` at the previous gate. The close now ski
+CL - For a lead running the requirements step: `gen-round-briefs.sh` takes `--axis subject` for `--round review` and `--round elicitation`. The procedure requires generated briefs for every round, but the script refused these two, so
+CL - For a lead merging a sharded review: `merge-adversarial-shards.sh` refused the whole pass when a member had first written its own shard under the sprint's `rounds/` directory, and neither deleting the copy nor `--rerun` cleared
+CL - `gen-round-briefs.sh` now refuses a `--shard-dir` that is not the sprint's `planning-artifacts/s<N>/shards/<name>`, before it writes anything, and names the command that prints the right one.
+== poll
+   6 ## BL-819 — the lead session's own hours and tokens are outside every efficiency entry, and they are most of the wall clock
+   4 ### Progress / work items revised, 2026-11-20 (batch 261, C10, per-step analysis)
+   2 ## BL-812 — the efficiency program shipped fixes with no per-story outcome target, and the outcome went unmeasured until two sprints later
+   2 ### Progress / E1 release, the lead's own time (batch 261, owner ai-dlc-89)
+== compaction
+   1 ## BL-819 — the lead session's own hours and tokens are outside every efficiency entry, and they are most of the wall clock
+   1 ### Progress / E1 release, the lead's own time (batch 261, owner ai-dlc-89)
+   1 ## BL-974 — a record-format error in a shard or repair part is found by the lead's join, so one malformed line costs a resume round trip
+== help
+   12 ## BL-878 — every fixture is converted to in-process unit cells, and no session de-scopes a conversion
+   4 ### Progress / E1 release, the lead's own time (batch 261, owner ai-dlc-89)
+   2 ### Owed at batch 259 close
+   1 ## BL-819 — the lead session's own hours and tokens are outside every efficiency entry, and they are most of the wall clock
+== dispatch
+   3 ### Progress, 2026-11-21 (batch 263, D)
+   1 ### Progress / work items added, 2026-11-20 (batch 261, C10)
+== snapshotrow
+   2 ### Progress / E1 release, the lead's own time (batch 261, owner ai-dlc-89)
+== thinking
+   1 ## BL-1187 — every subagent spawn loads the same fixed context before it works: $450 of s323's $1,580 subagent dollars (28%)
+   1 ## BL-1265 — the efficiency extractor misattributes about 8 hours of a sprint: a gap across a sprint edge, lead work inside a pause, and labels taken 

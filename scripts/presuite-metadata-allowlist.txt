@@ -29,6 +29,7 @@ scripts/validate-backlog-receipts.sh	[ -s "$WORK/unrec" ] && R2_UNREC_IDS="; ent
 scripts/validate-backlog-receipts.sh	[ -s "$WORK/unrec" ] && awk -F'\t' '{ printf "FAIL: UNRECOGNISED\t%s\tverify: %s\n", $1, $2 }' "$WORK/unrec" >&2	scratch: $WORK is the step's own mktemp directory
 scripts/validate-backlog-receipts.sh	if [ -s "$WORK/unrec" ]; then	scratch: $WORK is the step's own mktemp directory
 scripts/validate-claude-rules.sh	b="$(wc -c < "$f" | tr -d ' ')"	size-read-by-step: the size of CLAUDE.md and each rule file, all of which the same step reads (pointers, fm_keys)
+scripts/validate-enforcement-map.sh	[ -f "$f" ] && [ -r "$f" ] || return 1	mode-keyed-by-present-key: a -r mode test on each corpus file of I83, I84, I93, I119 and I121 to I124, which can_read then opens
 scripts/validate-enforcement-map.sh	[ -r "$i120_tmp/counts" ] && read -r i120_memn i120_nearn i120_lenn < "$i120_tmp/counts"	scratch: $i120_tmp is the arm's own mktemp directory
 scripts/validate-enforcement-map.sh	[ -s "$TMPDIR_I62/scope" ] || continue	scratch: $TMPDIR_I62 is the arm's own mktemp directory
 scripts/validate-enforcement-map.sh	[ -s "$TMPDIR_I65/drv" ] || return 0	scratch: $TMPDIR_I65 is the arm's own mktemp directory
@@ -45,10 +46,9 @@ scripts/validate-enforcement-map.sh	if [ ! -r "$i102_owner" ]; then	mode-keyed-b
 scripts/validate-enforcement-map.sh	if [ ! -r "$i86_decl" ] || [ ! -r "$i86_read" ]; then	mode-keyed-by-present-key: a -r mode test on layer-drift.sh and apply.sh, which I86 then reads with sed and grep
 scripts/validate-enforcement-map.sh	if [ ! -r "$i86_schema" ]; then	mode-keyed-by-present-key: a -r mode test on layer-adjudication-register.json, which I86 then reads
 scripts/validate-enforcement-map.sh	if [ ! -s "$TMPDIR_I65/triples" ]; then	scratch: $TMPDIR_I65 is the arm's own mktemp directory
-scripts/validate-enforcement-map.sh	if [ ! -s "$_fd.dist-only" ]; then	size-read-by-step: the size of each .dist-only marker, every one of which I116's exists() opens with getline in the same step
+scripts/validate-enforcement-map.sh	if [ ! -s "$_fd.dist-only" ]; then	size-read-by-step: the size of each .dist-only marker, every one of which i116_scan (I116) reads with `read` in the same step
 scripts/validate-enforcement-map.sh	if [ ! -s "$lc_i65_pairs" ]; then	scratch: $lc_i65_pairs lives under the arm's own mktemp directory
 scripts/validate-enforcement-map.sh	if [ ! -s "$lc_pairs_all" ]; then	scratch: $lc_pairs_all lives under the arm's own mktemp directory
-scripts/validate-enforcement-map.sh	if [ -r "$TEMPLATE" ]; then	mode-keyed-by-present-key: a -r mode test on templates/settings.json.template, which I14 then reads
 scripts/validate-fixture-hygiene.sh	[ -s "$o.e1list" ] || { echo "BROKEN: E1 listed 0 tracked receipt*.sh under $repo; an empty population has no inert receipt by construction"; return 2; }	scratch: $o is an output prefix under the step's own mktemp directory
 scripts/validate-fixture-hygiene.sh	if [ -s "$WORK/e1c.verdict" ]; then	scratch: $WORK is the step's own mktemp directory
 scripts/validate-fixture-invocations.sh	if [ ! -s "$w/log" ]; then	scratch: $w is the judge's own mktemp directory

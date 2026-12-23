@@ -1,0 +1,21 @@
+== engine source/help, tightened (lib summaries, cut at 900 chars)
+324 msgs 737 of 14828 5.0% h 1.53 {'help': 117, 'shell': 457, 'read': 163}
+325 msgs 305 of 8997 3.4% h 0.57 {'shell': 139, 'help': 95, 'read': 72}
+326 msgs 164 of 4865 3.4% h 0.44 {'shell': 116, 'help': 34, 'read': 14}
+327 msgs 718 of 8839 8.1% h 1.16 {'help': 157, 'shell': 414, 'read': 147}
+   S Bash cd /Users/n8/git/graph; sed -n "$(grep -n 'grb_render_clause()' scripts/ai-dlc/gen-round-briefs.sh | cut -d: -
+   S Read /Users/n8/git/graph/.claude/hooks/ai-dlc-acknowledge.sh
+   S Bash sed -n '1,80p' scripts/ai-dlc/merge-adversarial-shards.sh | grep -nE "^#( |$)" | head -40
+   S Bash scripts/ai-dlc/wait-for-deliverable.sh --help > /tmp/claude-501/s/090344405737/scratchpad/wfd-help.txt 2>&1; g
+   S Read /Users/n8/git/graph/scripts/ai-dlc/gate_adjudication.py
+   S Bash grep -n -e '--round' -e '--review' -e 'REVIEW' scripts/ai-dlc/gen-round-briefs.sh | head -20; grep -n -e 'arti
+   S Bash grep -n "not under a shards" scripts/ai-dlc/merge-adversarial-shards.sh; grep -n "MAP\|map" scripts/ai-dlc/mer
+   S Bash scripts/ai-dlc/join-remediator-shards.sh --help 2>&1 | sed -n '360,385p'
+   S Bash bash scripts/ai-dlc/snapshot-update.sh --help 2>&1 | grep -n 'line-delete\|line-add\|line-insert\|line-replace
+   S Bash cd /Users/n8/git/graph; grep -n 'Usage:' scripts/ai-dlc/gen-round-briefs.sh
+growth qwen38flash-m5max 8181 12737125 coef [201.911, 0.29, 0.3, 0.548] thinking 0.38 results 0.39
+trivial calls 1492 median s 0.164 p90 0.751 median x all tool_use = 0.41 h
+trivial 14-18s 0 >=280s 0
+all non-ask tool calls 14-18s 57 280-330s 0
+class calls model tool harness {'b reading deliverables/subject': (3047, 4.76, 0.54, 0.44), 'd record bookkeeping': (1237, 1.55, 0.67, 0.8), 'c joins/gates/validators': (847, 1.33, 0.51, 0.25), 'a dispatch': (748, 1.28, 0.21, 0.13), 'i push-candidate/engine': (570, 1.0, 0.18, 0.09), 'h lead-authored edit': (332, 0.63, 0.04, 0.06), 'r reading step/role/skill prose': (505, 0.57, 0.03, 0.1), 'z other': (322, 0.47, 0.02, 0.06), 'v advisor': (142, 0.38, 0.82, 0.02), 'w wait/poll': (319, 0.37, 0.03, 0.18), 'f/r search for cut output': (132, 0.25, 0.03, 0.04), 'j git': (99, 0.15, 0.22, 0.09), 'd2 pause-flag': (142, 0.13, 0.01, 0.01), 'f post-compact recovery': (365, 0.13, 0.04, 0.02), 'g operator': (32, 0.12, 0.14, 0.0)}
+sum [13.12, 3.51, 2.29]

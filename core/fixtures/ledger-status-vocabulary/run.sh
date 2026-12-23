@@ -318,6 +318,7 @@ LSV_BASE="$BASE" LSV_MUTD="$MUTD" LSV_OUT="$OUTD" LSV_WORK="$TMP" LSV_RUNS="$RUN
     if [ -n "$tag" ]; then
       FXCELL="$tag" bash "$work/scripts/validate-enforcement-map.sh" $sel > "$LSV_OUT/$l.cso" 2> "$LSV_OUT/$l.cse"
       crc=$?
+      printf %s "$crc" > "$LSV_OUT/$l.crc"
       if cmp -s "$LSV_OUT/$l.so" "$LSV_OUT/$l.cso" && cmp -s "$LSV_OUT/$l.se" "$LSV_OUT/$l.cse" && [ "$crc" = "$(cat "$LSV_OUT/$l.rc")" ]; then
         printf same > "$LSV_OUT/$l.twin"
       else
@@ -329,6 +330,33 @@ LSV_BASE="$BASE" LSV_MUTD="$MUTD" LSV_OUT="$OUTD" LSV_WORK="$TMP" LSV_RUNS="$RUN
   ' _ {} < <(cut -f2 "$RUNS")
 
 # ================= PHASE 3: evaluate, serially, in DECLARATION order =================
+
+show_run() { # <exit status> <output>: the evidence every miss prints, whole
+  local nl=$'\n'
+  printf '      | exit status: %s\n' "$1"
+  if [ -z "$2" ]; then printf '      | the captured output was EMPTY\n'; return 0; fi
+  printf '      | %s\n' "${2//$nl/$nl      | }"
+}
+# A RUN IS JUDGED ONLY WHEN IT PRINTED ITS OWN VERDICT: exit 0 with the OK: line and no line starting FAIL:, or
+# exit 1 with a line starting FAIL:. Anything else is a run that answered nothing (a failed tool, a kill, a lost
+# write), so it is FIXTURE BROKEN and never a miss of I39.
+no_verdict() { # <exit status> <output> -> 0 with the reason in NOV when the run gave no verdict
+  local nl=$'\n'; NOV=""
+  case "$1" in
+    0) case "$nl$2" in
+         *"${nl}FAIL:"*) NOV="exited 0 with a FAIL: line in its output, so its exit status did not count a finding it printed" ;;
+         *"${nl}OK: enforcement-map.yaml in sync with"*) ;;
+         *) NOV="exited 0 without its OK: line, so its output does not carry its verdict" ;;
+       esac ;;
+    1) case "$nl$2" in
+         *"${nl}FAIL:"*) ;;
+         *) NOV="exited 1 without a FAIL: line, so the finding it counted is not in its output" ;;
+       esac ;;
+    2) NOV="exited 2, a selection, usage or tool failure and never an invariant finding" ;;
+    *) NOV="exited $1, which is not one of its verdicts" ;;
+  esac
+  [ -n "$NOV" ]
+}
 
 while IFS=$'\t' read -r kind label file want want_n why; do
   [ -n "$label" ] || continue
@@ -359,6 +387,12 @@ while IFS=$'\t' read -r kind label file want want_n why; do
 
   out="$(cat "$OUTD/$label.out" 2>/dev/null)"
   rc="$(cat "$OUTD/$label.rc" 2>/dev/null)"
+  if no_verdict "$rc" "$out"; then
+    BROKEN=$((BROKEN + 1))
+    printf '  FIXTURE BROKEN %s: the validator %s\n' "$label" "$NOV"
+    show_run "$rc" "$out"
+    continue
+  fi
   n="$(printf '%s\n' "$out" | grep -c '^FAIL:' || true)"
 
   case "$kind" in
@@ -367,6 +401,9 @@ while IFS=$'\t' read -r kind label file want want_n why; do
         ok "$(printf '%-20s the program answers a clean copy exactly as the in-process entry does  (stdout, stderr, exit)' "$label")"
       else
         bad "$(printf '%-20s the passing CLI twin differs from the in-process answer (%s) or is not a pass' "$label" "$(cat "$OUTD/$label.twin" 2>/dev/null)")"
+        show_run "$rc" "$out"
+        printf '      the program printed:\n'
+        show_run "$(cat "$OUTD/$label.crc" 2>/dev/null)" "$(cat "$OUTD/$label.cso" "$OUTD/$label.cse" 2>/dev/null)"
       fi ;;
     fires)
       if [ "$label" = emit-undocumented ]; then
@@ -375,14 +412,17 @@ while IFS=$'\t' read -r kind label file want want_n why; do
           ok "$(printf '%-20s twin: the program refuses a mutant exactly as the in-process entry does  (stdout, stderr, exit 1)' "cli-refuse")"
         else
           bad "$(printf '%-20s the refusing CLI twin differs from the in-process answer (%s)' "cli-refuse" "$(cat "$OUTD/$label.twin" 2>/dev/null)")"
+          show_run "$rc" "$out"
+          printf '      the program printed:\n'
+          show_run "$(cat "$OUTD/$label.crc" 2>/dev/null)" "$(cat "$OUTD/$label.cso" "$OUTD/$label.cse" 2>/dev/null)"
         fi
       fi
       if ! grep -qF "$want" <<<"$out"; then
         bad "$(printf '%-20s I39 did NOT fire  (%s)' "$label" "$why")"
-        printf '%s\n' "$out" | grep '^FAIL:' | sed 's/^/          | /' | head -3
+        show_run "$rc" "$out"
       elif [ -n "$want_n" ] && [ "$n" -ne "$want_n" ]; then
         bad "$(printf '%-20s fired, but the run produced %s failures (want %s) — the assertions are entangled and one of them is vacuous' "$label" "$n" "$want_n")"
-        printf '%s\n' "$out" | grep '^FAIL:' | sed 's/^/          | /' | head -4
+        show_run "$rc" "$out"
       else
         ok "$(printf '%-20s fires  (%s)' "$label" "$why")"
       fi ;;
@@ -403,12 +443,13 @@ while IFS=$'\t' read -r kind label file want want_n why; do
       # 'NAMED-UPSTREAM-AMBIGUOUS', because the closing quote follows the token immediately.
       if [ "$bare" -ne 1 ] || [ "$delim" -ne 0 ]; then
         bad "$(printf '%-20s this is no longer a NEAR-MISS (bare substring present=%s, backticked present=%s) — it now proves only what step8-undisposed proves, and the delimiters are unguarded' "$label" "$bare" "$delim")"
+        show_run "$rc" "$out"
       elif ! grep -qF "heading puts 'NAMED-UPSTREAM' in front of the operator, but SKILL.md step 8" <<<"$out"; then
         bad "$(printf '%-20s I39 did NOT report NAMED-UPSTREAM undispositioned while step 8 disposes only NAMED-UPSTREAM-AMBIGUOUS. If the other arms above fired, the step-8 predicate has lost its backtick delimiters and is now closing on a disposition written for a different row; if they went quiet too, read the control first' "$label")"
-        printf '%s\n' "$out" | grep '^FAIL:' | sed 's/^/          | /' | head -3
+        show_run "$rc" "$out"
       elif [ "$n" -ne 1 ]; then
         bad "$(printf '%-20s fired, but the run produced %s failures (want 1) — the assertions are entangled and one of them is vacuous' "$label" "$n")"
-        printf '%s\n' "$out" | grep '^FAIL:' | sed 's/^/          | /' | head -4
+        show_run "$rc" "$out"
       else
         ok "$(printf '%-20s fires  (a step 8 disposing only NAMED-UPSTREAM-AMBIGUOUS still owes NAMED-UPSTREAM, which a bare-substring predicate cannot say)' "$label")"
       fi ;;
@@ -421,14 +462,14 @@ while IFS=$'\t' read -r kind label file want want_n why; do
         ok "$(printf '%-20s both directions fire and name both tokens  (the half-done rename is rejected)' "$label")"
       else
         bad "$(printf '%-20s half-done rename not fully caught (forward=%s reverse=%s)' "$label" "$fwd" "$rev")"
-        printf '%s\n' "$out" | grep '^FAIL:' | sed 's/^/          | /' | head -4
+        show_run "$rc" "$out"
       fi ;;
   esac
 done < "$RUNS"
 
 echo
 if [ "$BROKEN" -gt 0 ]; then
-  echo "FIXTURE BROKEN: $BROKEN run(s) could not be built, so those assertions tested nothing." >&2
+  echo "FIXTURE BROKEN: $BROKEN run(s) could not be built or gave no verdict, so those assertions tested nothing." >&2
   exit 2
 fi
 report_end ledger-status-vocabulary 12

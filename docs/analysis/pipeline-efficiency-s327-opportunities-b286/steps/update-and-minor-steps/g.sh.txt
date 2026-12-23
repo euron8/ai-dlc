@@ -1,0 +1,9 @@
+#!/bin/bash
+D=/private/tmp/claude-501/s/993211726063/scratchpad/eff-update.SEq3PL
+G=/Users/n8/git/graph
+TZ=UTC git -C $G log --all --since=2026-12-12T19:47:00Z --until=2026-12-23T06:00:00Z --date=format-local:'%m-%dT%H:%M:%SZ' --format='%cd %h p=%p %s' > $D/graphlog.txt
+cp /Users/n8/git/ai-dlc/.claude/rules/tool-hazards.md /dev/null
+grep -nE 'ai-dlc-update|reconcile dist|self-update|push-candidate|push candidate|PC-S327|\(ai-dlc\)' $D/graphlog.txt > $D/updlog.txt
+wc -l $D/graphlog.txt $D/updlog.txt
+E=/private/tmp/claude-501/s/993211726063/scratchpad/eff
+awk '/BL-1190|BL-1355/{print FNR": "substr($0,1,200)}' $E/docs/backlog.md $E/docs/backlog.archive.md > $D/bl.txt

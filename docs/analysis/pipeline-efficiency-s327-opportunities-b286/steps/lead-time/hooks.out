@@ -1,0 +1,54 @@
+s325 lead hook records 3604 timed 3604 total 0.14 h
+   ai-dlc-advisor-gate.sh                     PreToolUse       n      1 total 301 s med 300579 ms p90 300579 max 300579  n>=14s 1 n>=280s 1
+   ai-dlc-context-sensor.sh                   PostToolBatch    n    376 total 61 s med 152 ms p90 197 max 520  n>=14s 0 n>=280s 0
+   ai-dlc-dispatch-guard.sh                   PreToolUse       n    104 total 40 s med 376 ms p90 574 max 591  n>=14s 0 n>=280s 0
+   claude-code                                PostToolUse      n    395 total 32 s med 76 ms p90 100 max 308  n>=14s 0 n>=280s 0
+   ai-dlc-recover.sh                          SessionStart     n     52 total 17 s med 310 ms p90 466 max 616  n>=14s 0 n>=280s 0
+   ai-dlc-rules-floor.sh                      SessionStart     n     92 total 14 s med 101 ms p90 191 max 3171  n>=14s 0 n>=280s 0
+   ai-dlc-context-sensor.sh                   Stop             n     74 total 11 s med 140 ms p90 178 max 331  n>=14s 0 n>=280s 0
+   claude-code                                SessionStart     n     51 total 8 s med 136 ms p90 182 max 913  n>=14s 0 n>=280s 0
+   post_tool_hook.py                          PostToolUse      n    170 total 5 s med 32 ms p90 38 max 51  n>=14s 0 n>=280s 0
+   title-from-handle.sh                       SessionStart     n     32 total 4 s med 134 ms p90 153 max 170  n>=14s 0 n>=280s 0
+   ai-dlc-ask-shape.sh                        PreToolUse       n     29 total 1 s med 31 ms p90 38 max 317  n>=14s 0 n>=280s 0
+   ai-dlc-handoff-entry.sh                    PostToolUse      n     10 total 1 s med 67 ms p90 75 max 75  n>=14s 0 n>=280s 0
+   ai-dlc-continue.sh                         Stop             n      1 total 1 s med 667 ms p90 667 max 667  n>=14s 0 n>=280s 0
+   memory-write-placement-warn.sh             PostToolUse      n     14 total 1 s med 44 ms p90 53 max 66  n>=14s 0 n>=280s 0
+   by event {'SessionStart': (319, 43), 'PostToolUse': (776, 39), 'PostToolBatch': (752, 61), 'Stop': (203, 12), 'UserPromptSubmit': (1184, 0), 'PreToolUse': (370, 342)}
+   att kinds [('hook_additional_context', 1986), ('hook_success', 1401), ('hook_blocking_error', 217)]
+   bytes injected [('UserPromptSubmit', 2328), ('SessionStart', 677), ('PostToolBatch', 346), ('Stop', 65), ('PreToolUse:Bash', 37), ('PreToolUse:Agent', 37)]
+s326 lead hook records 1651 timed 1651 total 0.35 h
+   ai-dlc-recover-gate.sh                     PreToolUse       n      3 total 904 s med 301155 ms p90 301910 max 301910  n>=14s 3 n>=280s 3
+   ai-dlc-advisor-gate.sh                     PreToolUse       n      1 total 302 s med 301660 ms p90 301660 max 301660  n>=14s 1 n>=280s 1
+   ai-dlc-context-sensor.sh                   Stop             n    128 total 22 s med 158 ms p90 209 max 597  n>=14s 0 n>=280s 0
+   ai-dlc-recover.sh                          SessionStart     n     40 total 21 s med 490 ms p90 791 max 913  n>=14s 0 n>=280s 0
+   claude-code                                PostToolUse      n    102 total 8 s med 76 ms p90 94 max 243  n>=14s 0 n>=280s 0
+   ai-dlc-rules-floor.sh                      SessionStart     n     47 total 5 s med 91 ms p90 130 max 272  n>=14s 0 n>=280s 0
+   ai-dlc-context-sensor.sh                   PostToolBatch    n     24 total 4 s med 166 ms p90 201 max 205  n>=14s 0 n>=280s 0
+   ai-dlc-dispatch-guard.sh                   PreToolUse       n      9 total 2 s med 229 ms p90 287 max 287  n>=14s 0 n>=280s 0
+   ai-dlc-continue.sh                         Stop             n      4 total 2 s med 285 ms p90 1036 max 1036  n>=14s 0 n>=280s 0
+   ai-dlc-ask-shape.sh                        PreToolUse       n     32 total 1 s med 34 ms p90 39 max 48  n>=14s 0 n>=280s 0
+   post_tool_hook.py                          PostToolUse      n     38 total 1 s med 24 ms p90 27 max 32  n>=14s 0 n>=280s 0
+   claude-code                                SessionStart     n      7 total 1 s med 120 ms p90 142 max 142  n>=14s 0 n>=280s 0
+   title-from-handle.sh                       SessionStart     n      5 total 0 s med 73 ms p90 119 max 119  n>=14s 0 n>=280s 0
+   memory-write-placement-warn.sh             PostToolUse      n      4 total 0 s med 40 ms p90 49 max 49  n>=14s 0 n>=280s 0
+   by event {'SessionStart': (146, 27), 'UserPromptSubmit': (843, 0), 'PreToolUse': (148, 1209), 'PostToolUse': (179, 9), 'Stop': (287, 24), 'PostToolBatch': (48, 4)}
+   att kinds [('hook_additional_context', 1149), ('hook_success', 444), ('hook_blocking_error', 58)]
+   bytes injected [('UserPromptSubmit', 1651), ('SessionStart', 462), ('Stop', 71), ('PreToolUse:Bash', 26), ('PostToolBatch', 15), ('PreToolUse:AskUserQuestion', 8)]
+s327 lead hook records 2051 timed 2051 total 0.06 h
+   claude-code                                PostToolUse      n    524 total 49 s med 74 ms p90 101 max 3503  n>=14s 0 n>=280s 0
+   ai-dlc-advisor-gate.sh                     PreToolUse       n      3 total 47 s med 15634 ms p90 15695 max 15695  n>=14s 3 n>=280s 0
+   ai-dlc-recover.sh                          SessionStart     n     74 total 46 s med 549 ms p90 1111 max 1242  n>=14s 0 n>=280s 0
+   ai-dlc-dispatch-guard.sh                   PreToolUse       n     59 total 24 s med 410 ms p90 699 max 804  n>=14s 0 n>=280s 0
+   ai-dlc-rules-floor.sh                      SessionStart     n     93 total 17 s med 89 ms p90 188 max 2585  n>=14s 0 n>=280s 0
+   ai-dlc-context-sensor.sh                   PostToolBatch    n     67 total 11 s med 148 ms p90 189 max 388  n>=14s 0 n>=280s 0
+   claude-code                                SessionStart     n     22 total 6 s med 132 ms p90 720 max 988  n>=14s 0 n>=280s 0
+   post_tool_hook.py                          PostToolUse      n    146 total 3 s med 22 ms p90 26 max 44  n>=14s 0 n>=280s 0
+   ai-dlc-context-sensor.sh                   Stop             n     11 total 3 s med 130 ms p90 443 max 584  n>=14s 0 n>=280s 0
+   title-from-handle.sh                       SessionStart     n     16 total 2 s med 79 ms p90 182 max 452  n>=14s 0 n>=280s 0
+   ai-dlc-handoff-entry.sh                    PostToolUse      n      8 total 1 s med 62 ms p90 81 max 81  n>=14s 0 n>=280s 0
+   ai-dlc-recover-gate.sh                     PreToolUse       n      7 total 0 s med 20 ms p90 36 max 36  n>=14s 0 n>=280s 0
+   SessionStart                               SessionStart     n     93 total 0 s med 0 ms p90 0 max 0  n>=14s 0 n>=280s 0
+   PostToolUse:Read                           PostToolUse      n      8 total 0 s med 0 ms p90 0 max 0  n>=14s 0 n>=280s 0
+   by event {'SessionStart': (298, 71), 'PostToolUse': (700, 53), 'PostToolBatch': (134, 11), 'UserPromptSubmit': (607, 0), 'PreToolUse': (255, 71), 'Stop': (57, 3)}
+   att kinds [('hook_success', 1030), ('hook_additional_context', 972), ('hook_blocking_error', 49)]
+   bytes injected [('UserPromptSubmit', 1229), ('SessionStart', 869), ('PostToolBatch', 51), ('PreToolUse:Bash', 45), ('PreToolUse:Agent', 24), ('PreToolUse:Read', 19)]

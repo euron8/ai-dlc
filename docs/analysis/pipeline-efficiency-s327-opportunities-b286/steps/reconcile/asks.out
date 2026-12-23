@@ -1,0 +1,45 @@
+sessions of s327 (first, last, bucket, hours a/o/g/x)
+  3b0d6a60 12-13 03:15 12-13 03:59 ai-dlc-update 0.4 0.0 0.4 0.0
+  fd75c98a 12-13 04:20 12-13 05:17 ai-dlc-update 0.4 0.0 0.6 0.0
+  fb59fa3a 12-13 06:53 12-14 21:40 pipeline 8.2 28.1 2.4 0.0
+  4eb4a9a3 12-14 22:30 12-15 13:52 pipeline 2.8 12.5 0.1 0.0
+  8c57aa05 12-15 13:55 12-15 13:55 other 0.0 0.0 0.0 0.0
+  3616ea71 12-15 13:55 12-21 16:43 pipeline 11.4 120.5 14.9 0.0
+  41f7cec6 12-22 10:48 12-22 13:54 pipeline 0.6 2.2 0.3 0.0
+  e295338f 12-22 14:22 12-22 16:37 pipeline 0.9 0.0 1.3 0.0
+  a7434904 12-22 17:45 12-22 19:58 ai-dlc-update 0.6 0.0 0.7 0.9
+  5887f9ab 12-22 20:06 12-22 22:19 ai-dlc-update 0.2 1.3 0.6 0.0
+  123d82dd 12-22 22:19 12-22 22:27 other 0.1 0.0 0.0 0.0
+  5f81c28a 12-22 22:27 12-23 00:41 ai-dlc-update 0.6 1.3 0.4 0.0
+  27964268 12-23 01:06 12-23 01:43 ai-dlc-update 0.2 0.0 0.4 0.0
+  7b562f0e 12-23 02:29 12-23 03:25 ai-dlc-update 0.2 0.2 0.6 0.0
+  81b2c807 12-23 03:25 12-23 04:09 ai-dlc-update 0.4 0.0 0.3 0.0
+  6611cc51 12-23 04:10 12-23 05:48 ai-dlc-update 0.4 0.7 0.5 0.0
+pipeline gaps between sessions (not charged):
+  12-14 21:40 -> 12-14 22:30 0.8 h
+  12-15 13:52 -> 12-15 13:55 0.1 h
+  12-21 16:43 -> 12-22 10:48 18.1 h
+  12-22 13:54 -> 12-22 14:22 0.5 h
+ sum gaps h 19.5; first 12-13 06:53 last 12-22 16:37 span h 225.7
+executed AskUserQuestion calls: 20
+ 12-13 07:04 fb59fa3a      1 min pipe  q=4 ['rec', 'rec', 'rec', 'rec'] | S327 scope
+ 12-13 08:16 fb59fa3a     89 min pipe  q=4 ['rec', 'rec', 'rec', 'rec'] | FVS-a probe
+ 12-13 09:46 fb59fa3a     39 min pipe  q=2 ['rec', 'rec'] | 13 timeouts
+ 12-13 13:33 fb59fa3a      5 min pipe  q=4 ['rec', 'rec', 'rec', 'rec'] | LR-10 read seat
+ 12-13 16:11 fb59fa3a     59 min pipe  q=4 ['rec', 'rec', 'rec', 'rec'] | D-1 cost src
+ 12-13 17:11 fb59fa3a      0 min pipe  q=1 ['rec'] | D-5 window
+ 12-13 18:13 fb59fa3a    103 min pipe  q=1 ['rec'] | Reverted swap
+ 12-13 22:12 fb59fa3a     69 min pipe  q=1 ['rec'] | p3 cap
+ 12-13 23:54 fb59fa3a    961 min pipe  q=1 ['rec'] | p4 cap kind
+ 12-14 16:23 fb59fa3a    288 min pipe  q=1 ['rec'] | CUT scope
+ 12-14 23:29 4eb4a9a3    742 min pipe  q=1 ['rec'] | p5 ceiling
+ 12-15 13:37 4eb4a9a3      1 min pipe  q=1 ['rec'] | p6 cap
+ 12-16 01:26 3616ea71   1489 min pipe  q=4 ['rec', 'rec', 'rec', 'rec'] | XDIR dead pass
+ 12-17 02:20 3616ea71   1572 min pipe  q=4 ['rec', 'rec', 'rec', 'rec'] | Restart
+ 12-18 04:41 3616ea71    878 min pipe  q=2 ['rec', 'rec'] | Capped series
+ 12-18 20:22 3616ea71   2999 min pipe  q=1 ['rec'] | p4 resolution
+ 12-20 23:40 3616ea71     85 min pipe  q=1 ['rec'] | p5 close-out
+ 12-21 01:15 3616ea71    206 min pipe  q=1 ['rec'] | Cycle ceiling
+ 12-22 11:37 41f7cec6    130 min pipe  q=1 ['rec'] | p6 terminal
+ 12-22 15:01 e295338f      2 min pipe  q=1 ['rec'] | Series closure
+total ask wall h 161.96
