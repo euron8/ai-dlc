@@ -1,0 +1,5 @@
+# The hook cells extract FIXTURE_POOL with lib/pool-span.sh; the worlds' .githooks/pre-push is that text alone, and the
+# runner reads its own spans (READSET_TOOLS, READSET_KEYROWS, READSET_UNIVERSE, READSET_VS) from inside it.
+core/git-hooks/pre-push FIXTURE_POOL
+# The runner's sandbox span is keyed for every declared fixture; its store writer is what leaves the verdict a cell compares.
+core/scripts/hermetic-run.sh HR_STORE

@@ -857,6 +857,30 @@ if [ "$POOL_DEPTH_IN" -ge 1 ]; then
   case "$FIXTURE_JOBS" in ''|*[!0-9]*|??????*) FIXTURE_JOBS=2 ;; esac
   if [ "$FIXTURE_JOBS" -lt 1 ] || [ "$FIXTURE_JOBS" -gt 2 ]; then FIXTURE_JOBS=2; fi
 fi
+# THE BOX-WIDE SLOT POOL (BL-1373). It is on for a depth-0 run whose verdict-store base holds a readable
+# `slot-pool/policy`; two builtin tests decide that before anything is sourced or forked. On, slot-pool.sh's
+# feeder hands xargs a unit only once a slot is held for it, and FIXTURE_JOBS becomes this run's ceiling: the
+# explicit AI_DLC_FIXTURE_JOBS, else the policy's. Off, or on but unusable (one line on stderr), nothing below
+# changes. Decided once: the hook calls it before the step label prints the width, run_fixtures calls it again.
+# POOL_SLOTS is empty (undecided), 0 or 1; POOL_PEAK is the most slots the run held, empty with the pool off.
+POOL_SLOTS=""
+POOL_PEAK=""
+# Descriptor 9 is opened from a process substitution's path and bash's own copy of it is closed; a bare
+# `exec 9< <(...)` leaves that copy open, and every unit inherits the pipe.
+pool_fd9() { exec 9< "$1"; case "$1" in /dev/fd/*) eval "exec ${1##*/}<&-" ;; esac; }
+pool_slots_on() {
+  local sp_b="${AI_DLC_VERDICT_STORE:-}" sp_lib="" c
+  [ -z "$POOL_SLOTS" ] || return 0
+  POOL_SLOTS=0
+  [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
+  case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
+  if [ "$POOL_DEPTH_IN" -eq 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+    for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$c" ] && { sp_lib="$c"; break; }; done
+    if [ -z "$sp_lib" ]; then printf 'slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/\n' >&2
+    elif . "$sp_lib" && slot_init push; then POOL_SLOTS=1; FIXTURE_JOBS="$(slot_width "${AI_DLC_FIXTURE_JOBS:-}")"; fi
+  fi
+  return 0
+}
 # A UNIT THAT MAKES NO PROGRESS IS REFUSED, NEVER JUDGED ON ELAPSED TIME (BL-606). Every unit runs through
 # the worker's `pool_run`, which starts it in its own process group with TMPDIR set to a per-unit WATCHED
 # ROOT, a fresh `mktemp -d "$out/.t.XXXXX"` under a short "$out" `<root>/fx.XXXXXX` (never the fixture name; the
@@ -1616,7 +1640,7 @@ readset_lock_stale() { # <lock dir>
 # lock: if another trace holds it this push starts none and says so. Every precondition that fails
 # is ONE line naming it, and the fixtures stay unmapped -- the behaviour before this existed.
 readset_live_trace() { # <out>
-  local out="$1" b names="" n=0 dv why="" lk tr logf tp cl
+  local out="$1" b names="" n=0 dv why="" lk tr logf tp cl stash lt_o lt_q=""
   [ "${AI_DLC_READSET_LIVE_TRACE:-1}" = 0 ] && return 0
   if [ -s "$out/.trace.held" ]; then
     printf '   ..    read-set live trace: NOT re-tracing %s -- discarded 3 times in a row on the same run.sh and deriver; unmapped until one of them changes (see %s.log)\n' \
@@ -1639,18 +1663,27 @@ readset_live_trace() { # <out>
     printf '   ..    read-set live trace: skipped (%s); %s fixture(s) stay unmapped: %s\n' "$why" "$n" "$names"
     return 0
   fi
-  lk="$READSET_LOCAL.lock"
-  if ! mkdir "$lk" 2>/dev/null; then
+  lk="$READSET_LOCAL.lock"; logf="$READSET_LOCAL.log"; stash="$READSET_LOCAL.logs"; lt_o="$logf"
+  # WITH THE SLOT POOL ON THE TRACE WAITS FOR ONE SLOT, IN ITS OWN SUBSHELL, BEFORE IT TAKES THE LOCK and before its
+  # ceiling starts, so a queued trace neither spends its ceiling nor blocks another. Until it holds the lock, the
+  # shared log and `.logs` belong to whoever does: its output is dropped (the pool logs its own events) and the
+  # normal-run logs wait in a private directory. A lock held right now still starts nothing.
+  if [ "${POOL_SLOTS:-0}" = 1 ]; then
+    if [ -d "$lk" ] && ! readset_lock_stale "$lk"; then
+      printf '   ..    read-set live trace: another trace holds %s -- none started; %s fixture(s) stay unmapped this push\n' "$lk" "$n"
+      return 0
+    fi
+    stash="$READSET_LOCAL.logs.$$"; lt_o=/dev/null; lt_q="; it waits for a pool slot first"
+  elif ! mkdir "$lk" 2>/dev/null; then
     if readset_lock_stale "$lk"; then rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null; fi
     if ! mkdir "$lk" 2>/dev/null; then
       printf '   ..    read-set live trace: another trace holds %s -- none started; %s fixture(s) stay unmapped this push\n' "$lk" "$n"
       return 0
     fi
   fi
-  mkdir -p "$READSET_LOCAL.logs" 2>/dev/null
-  for b in $names; do cp "$out/.log/$b" "$READSET_LOCAL.logs/$b" 2>/dev/null; done
+  mkdir -p "$stash" 2>/dev/null
+  for b in $names; do cp "$out/.log/$b" "$stash/$b" 2>/dev/null; done
   tr="${TMPDIR:-/tmp}"; tr="${tr%/}/ai-dlc-readset-live.$$"
-  logf="$READSET_LOCAL.log"
   cl="$(readset_trace_ceiling "$names")"
   # THE STATUS FILE, `<local map>.status`, IS WRITTEN BY THE TRACE SUBSHELL ALONE, twice, each time
   # whole (temp + mv): `start`, `pid`, `list`, `deriver`, `ceiling` once the deriver is launched, and
@@ -1680,6 +1713,24 @@ readset_live_trace() { # <out>
   set -m
   ( trap '' HUP
     set +m
+    lt_s=0
+    if [ "${POOL_SLOTS:-0}" = 1 ]; then
+      trap 'rm -rf "$stash"; [ "$lt_s" = 0 ] || slot_free_one; exit 143' TERM
+      AI_DLC_SLOT_CLASS= slot_init detached && { lt_s=1; slot_take_one readset-live-trace < /dev/null; }
+      if ! mkdir "$lk" 2>/dev/null; then
+        if readset_lock_stale "$lk"; then rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null; fi
+        if ! mkdir "$lk" 2>/dev/null; then
+          printf '   ..    read-set live trace: another trace took %s while this one waited for a pool slot -- not traced: %s\n' "$lk" "$names" >> "$logf"
+          rm -rf "$stash"; [ "$lt_s" = 0 ] || slot_free_one
+          exit 0
+        fi
+      fi
+      trap - TERM
+      exec > "$logf" 2>&1
+      mkdir -p "$READSET_LOCAL.logs" 2>/dev/null
+      for b in $names; do mv -f "$stash/$b" "$READSET_LOCAL.logs/$b" 2>/dev/null; done
+      rm -rf "$stash"
+    fi
     sp="$(exec sh -c 'printf %s "$PPID"')"; t0="$(date +%s)"
     # THE LOCK'S PID FILE IS WRITTEN HERE, by the process that releases the lock, so the write can never land
     # after the release and overwrite a later holder's pid with this one's. Until it lands the lock dir has no
@@ -1723,10 +1774,11 @@ readset_live_trace() { # <out>
     printf 'start %s\npid %s\nlist %s\nderiver %s\nceiling %s\nexit %s\nfinish %s\n' "$t0" "$sp" "$names" "$dp" "$cl" "$rc" "$(date +%s)" > "$READSET_LOCAL.status.tmp.$sp" 2>/dev/null \
       && mv "$READSET_LOCAL.status.tmp.$sp" "$READSET_LOCAL.status" 2>/dev/null
     rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null
-  ) </dev/null >"$logf" 2>&1 &
+    [ "$lt_s" = 0 ] || slot_free_one
+  ) </dev/null >"$lt_o" 2>&1 &
   tp="$!"
   set +m
-  printf '   ..    read-set live trace: started detached for %s unmapped fixture(s) (%s) -> %s; ceiling %ss\n' "$n" "$names" "$logf" "$cl"
+  printf '   ..    read-set live trace: started detached for %s unmapped fixture(s) (%s) -> %s; ceiling %ss%s\n' "$n" "$names" "$logf" "$cl" "$lt_q"
   return 0
 }
 
@@ -3949,6 +4001,7 @@ run_fixtures() {
   # THE WORK OUTSIDE THE POOL IS TIMED (BL-1124): `ph` collects `<phase> <n>s` from the shell's own SECONDS, no
   # fork, and the distribution hook's real entry (depth 0, PREPUSH_CL_ENTRY) prints it as one `suite phases:` line.
   local ph="" ph_t="$SECONDS"
+  pool_slots_on
   # THE CONSUMER-LAYOUT SWITCH (cl_select) is read at depth 0 only and then UNSET, so no unit and no nested
   # hook ever inherits it: builtins only, and with the switch unset nothing below changes.
   local cl_tree="" cl_q=""
@@ -4199,12 +4252,17 @@ run_fixtures() {
   # BEFORE the `.stop` check: pool_stop writes `.stop` before it reads the `.k` files, so a worker is
   # either read and TERMed or sees `.stop` and exits 255, which stops xargs dispatching the queue (an
   # exit of 130 does not). Every exit empties `.k` first, with no fork, so a reused pid is never TERMed.
+  # XARGS READS ITS UNITS ON DESCRIPTOR 9: `.order` itself, or with the slot pool on the feeder, which writes one
+  # name of `.order` per slot it holds. The feeder is a process substitution opened inside the background group,
+  # never a pipeline, so `$!` is still xargs, xargs still leads the group pool_stop reads, and the feeder is in it.
+  # xargs closes 9 as it starts reading, so no unit inherits it. The feeder watches xargs by the pid in `.pr/.xp`.
   # REFUSED IS WRITTEN BEFORE THE TRACE'S ROW DISCARD, so a refused unit keeps no trace rows; it writes no
   # `.dur` line, so it records no cost; readset_keys_write and readset_live_trace take only `ok`.
   readset_pool_trace_prep "$out"
   ph="$ph order $((SECONDS - ph_t))s"; ph_t="$SECONDS"
   set -m
-  { PREPUSH_POOL_DEPTH="$((POOL_DEPTH_IN + 1))" AI_DLC_FX_OUT="$out" AI_DLC_FX_TRACE="$PT_ROOT" AI_DLC_FX_TRACE_LIST="$PT_LIST" AI_DLC_FX_DV="$PT_DV" \
+  { if [ "$POOL_SLOTS" = 1 ]; then pool_fd9 <(slot_feed "$out/.pr" "$out/.pr/.stop" --width "$FIXTURE_JOBS" < "$out/.order"); else exec 9< "$out/.order"; fi
+  PREPUSH_POOL_DEPTH="$((POOL_DEPTH_IN + 1))" AI_DLC_FX_OUT="$out" AI_DLC_FX_TRACE="$PT_ROOT" AI_DLC_FX_TRACE_LIST="$PT_LIST" AI_DLC_FX_DV="$PT_DV" \
   POOL_STALL="$POOL_STALL" POOL_WALK="$POOL_WALK" AI_DLC_FX_TOTAL="$n_expected" \
     exec xargs -P "$FIXTURE_JOBS" -I{} bash -c '
     d="$1"; b="$(basename "$d")"; tp=""; wx=""; pr="$AI_DLC_FX_OUT/.pr/$b"
@@ -4354,12 +4412,14 @@ run_fixtures() {
     dv=""; read -r dv 2>/dev/null < "$AI_DLC_FX_OUT/$b"
     printf "   done %s/%s  %s %s\n" "$dn" "$AI_DLC_FX_TOTAL" "$dv" "$b"
     : > "$pr.k"
-  ' _ {} < "$out/.order"
+  ' _ {} <&9 9<&-
   } &
   pool_xp=$!
   set +m
+  [ "$POOL_SLOTS" != 1 ] || printf '%s\n' "$pool_xp" > "$out/.pr/.xp"
   wait "$pool_xp"
   pool_xp=""
+  if [ "$POOL_SLOTS" = 1 ]; then slot_end_line "$out/.pr"; POOL_PEAK="$(slot_peak "$out/.pr")"; fi
   ph="$ph pool $((SECONDS - ph_t))s"; ph_t="$SECONDS"
   readset_pool_trace_merge "$out"
 
@@ -4544,7 +4604,7 @@ run_fixtures() {
     # moment, and a copy taken from it would file that push's failures under this run's stamp.
     fl_wrote=0; fl_tmp="$FAILLOG_RECORD.tmp.$$"
     { printf '===== fixture failures -- %s, pool width %s, %s of %s units red =====\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$FIXTURE_JOBS" \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${POOL_PEAK:-$FIXTURE_JOBS}" \
         "$(grep -c '^===== ' "$out/.failures")" "$n_expected"
       cat "$out/.failures"
       printf '===== dispatch order this run (longest-first) =====\n'
@@ -4943,6 +5003,7 @@ FAIL_BEFORE_SUITE="$fail"
 PREPUSH_CL_ENTRY=1
 # The readset memo (BL-1163) is on only for the real entry at depth 0, the condition the `suite phases:` line prints under.
 readset_memo_on
+pool_slots_on
 step "fixture suite (${FIXTURE_JOBS}-way)" fixture_suite_step
 
 # 3b. PENDING, NEVER GREEN. The dynamic in-process arms (C1-C3, the stale allowlist row) run only inside a COUNTED
@@ -5026,9 +5087,10 @@ pole_info_step() {
     return 0
   fi
   # THE POLE IS ONE BOUND ON THE POOL'S MAKESPAN; THE SUMMED COST OVER THE WIDTH IS THE OTHER. The second
-  # line divides this run's summed loaded cost by the width the pool ran (FIXTURE_JOBS, never more than
+  # line divides this run's summed loaded cost by the width the pool ran (FIXTURE_JOBS, or the peak
+  # number of slots held when the slot pool was on; never more than
   # the units timed) and names whichever bound is larger. Same awk, no new fork.
-  printf '%s\n' "$LASTRUN_OWN" | PP="${POLE_PREV:-}" PW="${FIXTURE_JOBS:-}" awk '
+  printf '%s\n' "$LASTRUN_OWN" | PP="${POLE_PREV:-}" PW="${POOL_PEAK:-${FIXTURE_JOBS:-}}" awk '
        BEGIN { n = split(ENVIRON["PP"], L, "\n"); for (i = 1; i <= n; i++) if (split(L[i], f, " ") == 2) prev[f[1]] = f[2] }
        NF == 2 && $2 ~ /^[0-9]+$/ { sum += $2; units++ }
        NF == 2 && $2 ~ /^[0-9]+$/ && ($2 + 0 > max + 0 || u == "") { u = $1; max = $2 }

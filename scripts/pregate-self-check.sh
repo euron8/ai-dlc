@@ -612,6 +612,20 @@ else
   note_fail "d:fork-budget"
 fi
 
+# THE BOX-WIDE SLOT POOL (BL-1373): on, the seeder's units draw their own slots and, with AI_DLC_FIXTURE_JOBS unset, its
+# width is the pool's ceiling (no --jobs is passed); section f's plain loop takes one slot per fixture. Off, nothing here
+# changes.
+sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
+[ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
+case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
+if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+  for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$ROOT/$c" ] && { sp_lib="$ROOT/$c"; break; }; done
+  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  elif . "$sp_lib" && slot_init pregate; then sp_on=1; fi
+fi
+# psc_jobs <NAME>: the seeder's --jobs value into <NAME>, empty when the pool's ceiling decides.
+psc_jobs() { if [ "$sp_on" = 1 ]; then printf -v "$1" '%s' "${AI_DLC_FIXTURE_JOBS:-}"; else printf -v "$1" '%s' "${AI_DLC_FIXTURE_JOBS:-12}"; fi; }
+
 # THE PREDICTION, run at most once and read by sections e and f: $ROOT's scripts/predict-push-set.sh, the hook's own
 # composer, into $W/e/pred. P_OK=1 when it printed its `RUN <n>` line; $W/e/predrun then holds the units it would run.
 E_PRED="$ROOT/scripts/predict-push-set.sh"
@@ -647,7 +661,7 @@ seed_set() { # <section dir> <jobs> <unit count> <finding name> [<why nothing ra
   local d="$1" j="$2" k="$3" s_rc s_red="" s_rec=0 s_ns=0 n r
   arm_start
   if [ "$k" -gt 0 ]; then
-    bash "$SEED" --keep "$d/keep" --jobs "$j" ${d_dok:+"$d_dok"} $(cat "$d/torun") > "$d/seed" 2>&1
+    bash "$SEED" --keep "$d/keep" ${j:+--jobs "$j"} ${d_dok:+"$d_dok"} $(cat "$d/torun") > "$d/seed" 2>&1
     s_rc=$?
   else
     : > "$d/seed"; s_rc=0
@@ -767,9 +781,9 @@ else
     mv "$W/e/next" "$W/e/set" || exit 2
   done
   e_n="$(awk 'END { print NR }' "$W/e/set")"
-  E_JOBS="${AI_DLC_FIXTURE_JOBS:-12}"
+  psc_jobs E_JOBS
   printf '   %s fixture(s): %s naming a hook or named by the ruling, %s wrapper(s) in %s round(s); %s-way\n' \
-    "$e_n" "$e_base" "$((e_n - e_base))" "$e_rounds" "$E_JOBS"
+    "$e_n" "$e_base" "$((e_n - e_base))" "$e_rounds" "${E_JOBS:-$SLOT_CEILING}"
   # ONLY WHAT THE PUSH WOULD RUN: $ROOT's scripts/predict-push-set.sh decides with the hook's own composer which of
   # the set lack a counted pass on their current key rows; the rest reuse theirs, as the push does. With no
   # prediction the whole set runs, and the line says so.
@@ -914,12 +928,12 @@ else
   # Keyed on FILENAME, never NR == FNR: an empty done file (section e ran nothing) would read the selection as itself.
   cut -f1 "$W/f/sel" | awk 'FILENAME == ARGV[1] { D[$0] = 1; next } !($0 in D)' "$W/f/done" - > "$W/f/torun"
   f_k="$(awk 'END { print NR }' "$W/f/torun")"
-  F_JOBS="${AI_DLC_FIXTURE_JOBS:-12}"
+  psc_jobs F_JOBS
   # The drop runs before the count line, so "to run" excludes undeclared units; its lines print after the selection.
   drop_undeclared "$W/f" > "$W/f/undeclared"
   printf '   predict-push-set.sh: %s of %s RUN unit(s) reach a changed path (DIR %s, DECLFILE %s, NAME %s, OWN %s); %s already run in section e; %s to run, %s-way\n' \
     "$f_sel" "$f_run" "$(grep -c 'DIR:' "$W/f/sel")" "$(grep -c 'DECLFILE:' "$W/f/sel")" "$(grep -c 'NAME:' "$W/f/sel")" "$(grep -c 'OWN:' "$W/f/sel")" \
-    "$((f_sel - f_k))" "$((f_k - u_drop))" "$F_JOBS"
+    "$((f_sel - f_k))" "$((f_k - u_drop))" "${F_JOBS:-$SLOT_CEILING}"
   awk -F'\t' '{ printf "     %s  %s\n", $1, $2 }' "$W/f/sel"
   while IFS= read -r u_line; do printf '%s\n' "$u_line"; done < "$W/f/undeclared"
   f_why="no RUN unit that reaches a changed path is left to run"
@@ -930,11 +944,13 @@ else
   awk -F'\t' '$2 ~ /UNDECLARABLE/ && $1 !~ /@consumer$/ { print $1 }' "$W/f/sel" > "$W/f/plain"
   f_pl_red=""
   while IFS= read -r u_pl; do
+    [ "$sp_on" = 0 ] || slot_take_one "$u_pl" < /dev/null
     if bash "core/fixtures/$u_pl/run.sh" < /dev/null > "$W/f/keep/$u_pl.plain.out" 2>&1; then printf '     %s plain rc=0\n' "$u_pl"
     else f_kept="$(psc_red_keep "$u_pl" '' "$W/f/keep/$u_pl.plain.out")" || f_kept=""
       f_km="whole output could not be kept"; [ -z "$f_kept" ] || f_km="whole output kept in $f_kept"
       printf '     %s plain rc=1 (%s)\n' "$u_pl" "$f_km"
       f_pl_red="$f_pl_red $u_pl"; tail -5 "$W/f/keep/$u_pl.plain.out" | sed 's/^/       /'; fi
+    [ "$sp_on" = 0 ] || slot_free_one
   done < "$W/f/plain"
   [ -z "$f_pl_red" ] || { printf '   FAIL: undeclarable fixture(s) red:%s\n' "$f_pl_red"; note_fail f:undeclarable-fixtures; }
 fi

@@ -184,6 +184,7 @@ core_manifest:
   - core/fixtures/self-update-gate-c/**
   - core/fixtures/self-update-gate-d/**
   - core/fixtures/self-update-reinvoke-liveness/**
+  - core/fixtures/slot-pool/**
   - core/fixtures/setup-config-drift/**
   - core/fixtures/snapshot-evidence-cell/**
   - core/fixtures/snapshot-section-schema/**

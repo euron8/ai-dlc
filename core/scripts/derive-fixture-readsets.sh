@@ -2507,9 +2507,30 @@ rs_fx_record() {
   fi
 }
 
+# ONE SLOT OF THE BOX-WIDE POOL PER FIXTURE (BL-1373), held around rs_fx_run and so taken before its trace-window
+# lock. None under `--in-pool`, whose worker holds one, and none in a nested run. The hook's detached trace holds
+# one for its whole list, and slot_take_one takes nothing under a parent that holds one. No policy file: nothing
+# is sourced and nothing runs.
+rs_pool_on() {
+  local sp_b="${AI_DLC_VERDICT_STORE:-}" sp_lib="" c
+  RS_POOL=0
+  [ -z "$IN_POOL" ] || return 0
+  [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
+  case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
+  if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+    for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$REPO_ROOT/$c" ] && { sp_lib="$REPO_ROOT/$c"; break; }; done
+    if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+    elif . "$sp_lib" && slot_init trace; then RS_POOL=1; fi
+  fi
+  return 0
+}
+
 rs_top_loop() {
+rs_pool_on
 for fx in $LIST; do
+  [ "$RS_POOL" = 0 ] || slot_take_one "$fx" < /dev/null
   rs_fx_run
+  [ "$RS_POOL" = 0 ] || slot_free_one
   rs_fx_judge
   rs_fx_record
 done
