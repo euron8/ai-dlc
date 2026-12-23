@@ -1,6 +1,7 @@
 # postcompact-rulebook-recovery's starts of its declared subjects (BL-878 item 7; BL-879 grammar). Every other drive is in
 # process: hook_run sources the postcompact hook and calls hpcm_main, val_run sources the budget validator and calls
-# vrab_main, each paired with fx_inproc, and the recovery hook (hrec_main) and the gate (hrcg_main) are driven the same way.
+# vrab_main, each paired with fx_inproc, and the recovery hook (hrec_main) and the gate (hrcg_main) are driven the same way; vrd_run
+# sources verdict.sh, calls vrd_main and routes its start of the budget validator to val_run.
 # The command-line starts left are the EQUIVALENCE cells at the end of run.sh: one per distinct outcome of each subject,
 # each started as FXCELL=<id> bash <subject> and compared byte for byte (stdout, stderr, exit and what is left on disk)
 # with the in-process answer on a second copy of the same world.
@@ -11,9 +12,6 @@ cli core/hooks/ai-dlc-postcompact.sh cli-pc-silent
 # the budget validator: the shipped SKILL.md (PASS, exit 0) and the no-mandate copy (FAIL, exit 1).
 cli core/scripts/validate-reattach-budget.sh cli-val-pass
 cli core/scripts/validate-reattach-budget.sh cli-val-refuse
-cli core/scripts/verdict.sh cli-verdict
-# the verdict.sh cli cell renders the validator's evidence by starting it as a program.
-nested core/scripts/verdict.sh core/scripts/validate-reattach-budget.sh why=the verdict.sh cli cell starts the budget validator itself, a real process the fixture cannot route in process
 cli core/hooks/ai-dlc-recover.sh cli-rec-pass
 cli core/hooks/ai-dlc-recover.sh cli-rec-refuse
 cli core/hooks/ai-dlc-recover.sh cli-rec-silent

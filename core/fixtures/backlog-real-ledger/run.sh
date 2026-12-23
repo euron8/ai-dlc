@@ -179,24 +179,25 @@ seed_r() { # seed_r <dir>
   [ -d "$d/.git" ] || { echo "FIXTURE BROKEN: the probe repository at $d has no .git" >&2; exit 2; }
 }
 # shellcheck disable=SC2086
-run_r() { # run_r <cell> <env-string-or-empty> <dir> [<extra-args>...] -- one in-process pass of vbr_main; prints its stdout+stderr
+run_r() { # run_r <cell> <env-string-or-empty> <dir> [<extra-args>...] -- one in-process pass of vbr_main; prints its stdout, then its stderr
   # The probe's own copy is sourced inside inproc_run's subshell (its constants and SELF are the copy's), the marker names
-  # the pass (one id per <cell>), and the answer is kept in $EQ/vbr-<cell>.{out,rc} for eqv_r's cli twin.
+  # the pass (one id per <cell>), and the answer is kept in $EQ/vbr-<cell>.{out,err,rc} for eqv_r's cli twin.
   local c="$1" e="$2" d="$3"; shift 3
   ( cd "$d" && { [ -z "$e" ] || export $e; } \
       && { [ -z "${FXCOUNT_LOG:-}" ] || { printf '#inproc\t%s\t\t%s\t%s\n' "i$$.vbr-$c" "${FXCOUNT_PARENT:-}" "$d/scripts/validate-backlog-receipts.sh" 2> /dev/null >> "$FXCOUNT_LOG" || :; export FXCOUNT_PARENT="i$$.vbr-$c"; }; } \
-      && inproc_run "$d/scripts/validate-backlog-receipts.sh" vbr_main "$@" < /dev/null ) > "$EQ/vbr-$c.out" 2>&1
+      && inproc_run "$d/scripts/validate-backlog-receipts.sh" vbr_main "$@" < /dev/null ) > "$EQ/vbr-$c.out" 2> "$EQ/vbr-$c.err"
   echo "$?" > "$EQ/vbr-$c.rc"
-  cat "$EQ/vbr-$c.out"
+  cat "$EQ/vbr-$c.out" "$EQ/vbr-$c.err"
 }
 # eqv_r <id> <cell> <dir> [<extra-args>...]: the receipts validator as a PROGRAM (FXCELL=<id>) over the same untouched
-# world run_r answered for <cell>, its stdout+stderr and exit compared byte for byte with that in-process answer.
+# world run_r answered for <cell>, its stdout, stderr and exit each compared byte for byte with that in-process answer.
 eqv_r() {
   local id="$1" c="$2" d="$3"; shift 3
-  ( cd "$d" && env FXCELL="$id" bash scripts/validate-backlog-receipts.sh "$@" < /dev/null 2>&1 ) > "$EQ/$id.cl.out"; echo "$?" > "$EQ/$id.cl.rc"
-  if cmp -s "$EQ/vbr-$c.out" "$EQ/$id.cl.out" && cmp -s "$EQ/vbr-$c.rc" "$EQ/$id.cl.rc" && [ -s "$EQ/$id.cl.out" ]; then
-    ok "EQUIV $id: the in-process call and the program agree on stdout+stderr and exit $(cat "$EQ/$id.cl.rc")"
-  else bad "EQUIV $id: in-process rc $(cat "$EQ/vbr-$c.rc") vs program rc $(cat "$EQ/$id.cl.rc"), or their output differs or is empty"; fi
+  ( cd "$d" && env FXCELL="$id" bash scripts/validate-backlog-receipts.sh "$@" < /dev/null ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
+  if cmp -s "$EQ/vbr-$c.out" "$EQ/$id.cl.out" && cmp -s "$EQ/vbr-$c.err" "$EQ/$id.cl.err" \
+     && cmp -s "$EQ/vbr-$c.rc" "$EQ/$id.cl.rc" && [ -s "$EQ/$id.cl.out" ]; then
+    ok "EQUIV $id: the in-process call and the program agree on stdout, stderr and exit $(cat "$EQ/$id.cl.rc")"
+  else bad "EQUIV $id: in-process rc $(cat "$EQ/vbr-$c.rc") vs program rc $(cat "$EQ/$id.cl.rc"), or their stdout or stderr differs, or stdout is empty"; fi
 }
 
 # --- b16's seed: a plain tree with the ceiling validator, its library and the classifier.

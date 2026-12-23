@@ -104,13 +104,18 @@ hs_gate "$VAB:vab_main"
 if [ -n "$hs_pre" ]; then echo "SKIP: subject predates the in-process wrap:$hs_pre"; fx_skip_exit "$HERE"; fi
 
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
-export FX_VAB="$VAB" FX_VHS="$VAL" FX_SS="$SS" # exported: inproc_run keeps exported variables and drops the rest
+export FX_VAB="$VAB" FX_VHS="$VAL" FX_SS="$SS" FX_SU="$SU" # exported: inproc_run keeps exported variables and drops the rest
 bash() { # a subject's own `bash <sibling>` start of one of the three validators runs its entry in a fresh-options subshell; any other start is real
+  # Arm e6 evaluates the printed `bash scripts/ai-dlc/snapshot-update.sh ...` line in a consumer-layout world: that spelling sources
+  # the INSTALLED copy and is logged as one pass of the repository's snapshot-update.sh; the budget validator the installed copy
+  # starts from its own directory is routed the same way.
   local _p="${1:-}" _e=""
   case "$_p" in
     "$FX_VAB") _e=vab_main ;;
     "$FX_VHS") _e=vhs_main ;;
     "$FX_SS") _e=ss_main ;;
+    scripts/ai-dlc/snapshot-update.sh) _e=snu_main ;;
+    */scripts/ai-dlc/validate-artifact-budget.sh) _e=vab_main ;;
   esac
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
@@ -131,6 +136,7 @@ bash() { # a subject's own `bash <sibling>` start of one of the three validators
       vab_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && vab_main "$@" ;;
       vhs_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && vhs_main "$@" ;;
       ss_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$_p"; . "$_p" && ss_main "$@" ;;
+      snu_main) ! declare -F fx_inproc >/dev/null 2>&1 || fx_inproc "$FX_SU"; unset -f fx_inproc; . "$_p" && snu_main "$@" ;;
     esac
   )
 }
@@ -327,7 +333,7 @@ arm() {
          [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! has 'edges: PENDING -- no story declares needs_tip' \
            && ! grep -q 'MISSING-HOLD\|UNDECLARED-HOLD\|HOLD-UNEVALUABLE' <<<"$OUT" ;;
     e6)  OUT=""; RC=1; cp -R "$WORK/ew-base" "$w" && mkdir -p "$w/scripts/ai-dlc" && cp "${SU%/*}"/*.sh "$w/scripts/ai-dlc/" && snap "$w" "$(held_on story-320-3 'the gas probe passes')" "" && le "$w" --holds && [ "$RC" = 0 ] \
-           && ( cd "$w" && AI_DLC_PROJECT_ROOT="$w" FXCELL=cli-snu-e6 eval "$OUT" ) > "$WORK/e6.run" 2>&1 \
+           && ( cd "$w" && export AI_DLC_PROJECT_ROOT="$w" && eval "$OUT" ) > "$WORK/e6.run" 2>&1 \
            && grep -qxF -- "- held: story-320-4 until $T13 since $NOW" "$w/_bmad-output/pipeline-snapshot.md" && drive "$pr" "$w"
          [ "$RC" = 0 ] && ! grep -q 'MISSING-HOLD' <<<"$OUT" && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" ;;
     e2)  cp -R "$WORK/ew-base" "$w" && snap "$w" "$(held_on story-320-4 "$T13")"$'\n'"$(held_on story-320-4 dev/sprint-320/story-1-1)" "$ROW_DELIV" && drive "$pr" "$w"
@@ -574,31 +580,32 @@ else
 fi
 
 # --- the cli cells (cells.decl): each program run as a PROGRAM once per distinct CLI outcome ----------------------
-# One `FXCELL=<id> bash <subject>` start per outcome, compared with the in-process answer on the same input (stdout+stderr
-# merged, exit, and for snapshot-update the resulting snapshot), each reading the SAME world path restored between the two runs.
+# One `FXCELL=<id> bash <subject>` start per outcome, compared with the in-process answer on the same input (stdout,
+# stderr and exit each on its own, and for snapshot-update the resulting snapshot), each reading the SAME world path restored between the two runs.
 EQ="$WORK/eq"; mkdir -p "$EQ"
 cell_vhs() { # <id> <world>
   local id="$1" w="$2"
-  ( AI_DLC_PROJECT_ROOT="$w" vhs_drive --root "$w" ) > "$EQ/$id.ip.out" 2>&1; echo "$?" > "$EQ/$id.ip.rc"
-  ( AI_DLC_PROJECT_ROOT="$w" FXCELL="$id" command bash "$VAL" --root "$w" ) > "$EQ/$id.cl.out" 2>&1; echo "$?" > "$EQ/$id.cl.rc"
+  ( AI_DLC_PROJECT_ROOT="$w" vhs_drive --root "$w" ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  ( AI_DLC_PROJECT_ROOT="$w" FXCELL="$id" command bash "$VAL" --root "$w" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
 }
 cell_snu() { # <id> <world>
   local id="$1" w="$2" snapf="$2/_bmad-output/pipeline-snapshot.md"
   cp "$snapf" "$EQ/$id.pre"
-  ( AI_DLC_PROJECT_ROOT="$w" snu_drive --snapshot "$snapf" --activity "$ACT_LINE" ) > "$EQ/$id.ip.out" 2>&1; echo "$?" > "$EQ/$id.ip.rc"
+  ( AI_DLC_PROJECT_ROOT="$w" snu_drive --snapshot "$snapf" --activity "$ACT_LINE" ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
   cp "$snapf" "$EQ/$id.ip.snap"; cp "$EQ/$id.pre" "$snapf"
-  ( AI_DLC_PROJECT_ROOT="$w" FXCELL="$id" command bash "$SU" --snapshot "$snapf" --activity "$ACT_LINE" ) > "$EQ/$id.cl.out" 2>&1; echo "$?" > "$EQ/$id.cl.rc"
+  ( AI_DLC_PROJECT_ROOT="$w" FXCELL="$id" command bash "$SU" --snapshot "$snapf" --activity "$ACT_LINE" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
   cp "$snapf" "$EQ/$id.cl.snap"
 }
-same_cell() { cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc"; }
+same_cell() { cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.err" "$EQ/$1.cl.err" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc"; }
 w="$WORK/cell-vhs-ok"; world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV"; cell_vhs cli-vhs-ok "$w"
 w="$WORK/cell-vhs-fail"; world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV"; cell_vhs cli-vhs-fail "$w"
 w="$WORK/cell-vhs-unev"; world "$w" ready-for-dev; cell_vhs cli-vhs-unev "$w"
 w="$WORK/cell-snu-ok"; world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV"; cell_snu cli-snu-ok "$w"
 w="$WORK/cell-snu-warn"; world "$w" ready-for-dev; snap "$w" "" "$ROW_DELIV"; cell_snu cli-snu-warn "$w"
-for c in "cli-vhs-ok 0 held-stories: OK" "cli-vhs-fail 1 UNACCOUNTED story-320-4" "cli-vhs-unev 2 no snapshot"; do
-  set -- $c; id="$1"; rc="$2"; shift 2
-  if same_cell "$id" && [ "$(cat "$EQ/$id.cl.rc")" = "$rc" ] && grep -qF -- "$*" "$EQ/$id.cl.out"; then ok "$id: validate-held-stories.sh as a program matches the in-process answer (exit $rc, names '$*')"
+# The third word is the stream the outcome text is on.
+for c in "cli-vhs-ok 0 out held-stories: OK" "cli-vhs-fail 1 out UNACCOUNTED story-320-4" "cli-vhs-unev 2 err no snapshot"; do
+  set -- $c; id="$1"; rc="$2"; st="$3"; shift 3
+  if same_cell "$id" && [ "$(cat "$EQ/$id.cl.rc")" = "$rc" ] && grep -qF -- "$*" "$EQ/$id.cl.$st"; then ok "$id: validate-held-stories.sh as a program matches the in-process answer (exit $rc, names '$*')"
   else bad "$id: the program and the in-process call disagree (rc cl=$(cat "$EQ/$id.cl.rc") ip=$(cat "$EQ/$id.ip.rc"))"; fi
 done
 for c in "cli-snu-ok held-stories: OK" "cli-snu-warn UNACCOUNTED story-320-4"; do

@@ -179,8 +179,8 @@ waiter() {
     fi
     cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" AI_DLC_TEAMMATE_DIR="$w/td" \
       AI_DLC_WAIT_BEAT_SECS=2 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=1 INPROC_LOADED="" \
-      inproc_run "$pr" wfd_beat_main "$@" > "$w/.out" 2>&1 ); RC=$?
-  OUT="$(cat "$w/.out")"; ERR=""
+      inproc_run "$pr" wfd_beat_main "$@" > "$w/.out" 2> "$w/.err" ); RC=$?
+  OUT="$(cat "$w/.out")"; ERR="$(cat "$w/.err")"
 }
 # The cli cells: the same call as a PROGRAM, tagged FXCELL=<tag>, on a twin world.
 hook_cli() { # <world> <tag> <payload>
@@ -191,8 +191,8 @@ waiter_cli() { # <world> <tag> <argv...>
   local w="$1" tag="$2"; shift 2
   ( cd "$w" && HOME="$w/home" AI_DLC_PROJECT_ROOT="$w" AI_DLC_TEAMMATE_DIR="$w/td" \
       AI_DLC_WAIT_BEAT_SECS=2 AI_DLC_WAIT_POLL_SECS=1 AI_DLC_WAIT_MARGIN_SECS=1 FXCELL="$tag" \
-      bash "$WFD" "$@" > "$w/.out" 2>&1 ); RC=$?
-  OUT="$(cat "$w/.out")"; ERR=""
+      bash "$WFD" "$@" > "$w/.out" 2> "$w/.err" ); RC=$?
+  OUT="$(cat "$w/.out")"; ERR="$(cat "$w/.err")"
 }
 snap() { printf '%s' "$1/_bmad-output/pipeline-snapshot.md"; }
 rows_of() { grep -c '^a[0-9a-f]* toolu_' "$(snap "$1")"; }
@@ -290,7 +290,7 @@ cell() {
         [ "$RC" = 0 ] && grep -qx 'DELIVERED x/y.md' <<<"$OUT" && [ "$(cksum < "$(snap "$w")")" = "$cs" ] && return 0
       else
         waiter "$wp" "$w" "$t.wdts" --dispatch-ts toolu_01abc
-        [ "$RC" = 0 ] && [ "$OUT" = "$LEDGER_TS" ] && [ "$(cksum < "$(snap "$w")")" = "$cs" ] && return 0
+        [ "$RC" = 0 ] && [ "$OUT" = "$LEDGER_TS" ] && [ -z "$ERR" ] && [ "$(cksum < "$(snap "$w")")" = "$cs" ] && return 0
       fi
       CELL_MSG="rc=$RC changed=$([ "$(cksum < "$(snap "$w")")" = "$cs" ] && echo no || echo yes) out=$(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"; return 1 ;;
     WBEAT)
@@ -390,7 +390,7 @@ else bad "cli-nodl: the program and the in-process call differ, or it is not the
 if eq_hook cli-nested "$(post async_launched toolu_01abc "$BRIEF_DEV" aparent00000000001)" && [ "$(cat "$EQ/cli-nested.cl.rc")" = 0 ]    && [ ! -s "$EQ/cli-nested.cl.out" ] && [ ! -s "$EQ/cli-nested.cl.err" ] && [ "$(cat "$EQ/cli-nested.cl.snap")" = "$EQ_TPL_SNAP" ]; then
   ok "cli-nested: the program is silent, exit 0, snapshot untouched, exactly as the in-process call is"
 else bad "cli-nested: the program and the in-process call differ, or it printed or wrote ($EQ_MSG)"; fi
-if eq_waiter cli-wdts --dispatch-ts toolu_01abc && [ "$(cat "$EQ/cli-wdts.cl.out")" = "$LEDGER_TS" ] && [ "$(cat "$EQ/cli-wdts.cl.rc")" = 0 ]; then
+if eq_waiter cli-wdts --dispatch-ts toolu_01abc && [ "$(cat "$EQ/cli-wdts.cl.out")" = "$LEDGER_TS" ] && [ ! -s "$EQ/cli-wdts.cl.err" ] && [ "$(cat "$EQ/cli-wdts.cl.rc")" = 0 ]; then
   ok "cli-wdts: the waiter program prints the ledger ts exactly as the in-process call does"
 else bad "cli-wdts: the program and the in-process call differ, or the ts is not the ledger's ($EQ_MSG)"; fi
 if eq_waiter cli-wbeat --dispatch toolu_01abc x/y.md && grep -q '^DELIVERED x/y.md' "$EQ/cli-wbeat.cl.out" && [ "$(grep -cxF -- "$ROW_DR" "$(snap "$EQ_W")")" = 1 ]; then

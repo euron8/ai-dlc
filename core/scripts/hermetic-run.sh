@@ -2,7 +2,8 @@
 # hermetic-run.sh — run one fixture inside a sandbox that holds ONLY its declared inputs.
 #
 # Usage: hermetic-run.sh [--root <project root>] [--fixture-dir <dir>] [--key-only] <fixture name>
-# Exit:  0 = the fixture passed and every REQUIRED input was consumed
+# Exit:  0 = the fixture passed and every REQUIRED input was consumed, or, in the consumer layout only, it ended in a
+#            SKIP before it used them (the excuse in HR_STORE; reported and recorded as PENDING)
 #        1 = the fixture failed, or a REQUIRED input was never named in its log
 #        2 = the declaration cannot be honoured (a declared path or tool is absent, no declaration)
 #
@@ -71,8 +72,9 @@ set -u
 
 # HR_SANDBOX_BEGIN
 # EVERYTHING BETWEEN THESE MARKERS DECIDES WHAT A FIXTURE RUNS WITH (arguments, declaration, population, key rows, copy, env -i
-# invocation, sentinels) and is what the verdict store digests as `#runner`. Store read/write, logging and the summary line
-# are OUTSIDE it, so an edit to those does not invalidate a recorded pass.
+# invocation, the sentinel match that sets hr_missing) and is what the verdict store digests as `#runner`. Store read/write,
+# logging, the summary line and the consumer SKIP excuse that can clear hr_missing (HR_STORE) are OUTSIDE it, so an edit to
+# those does not invalidate a recorded pass.
 # SIGPIPE_BEGIN
 # ONE SIGNAL DISPOSITION FOR EVERY WRITER OF A RECORD A PUSH READS (BL-999). git runs a pre-push hook with SIGPIPE
 # ignored, so a writer whose reader leaves early gets EPIPE, prints `Broken pipe` and exits non-zero, where under the
@@ -714,6 +716,22 @@ fi
 # HR_STORE: the rc line and the shared verdict store's writer, the code after the sandbox span that a fixture reading
 # this runner's printed rc line or its store entries (spans.decl `core/scripts/hermetic-run.sh HR_STORE`) depends on.
 # HR_STORE_BEGIN
+# A CONSUMER FIXTURE THAT ENDED IN A SKIP IS EXCUSED ITS UNPRINTED REQUIRED INPUTS. fx_skip_exit ends a fixture whose
+# subject is absent or older than it before the lines that use the inputs, so no sentinel can print, and without this the
+# push is blocked by a run that checked nothing. Excused only when rc is 0, the last non-blank line of the fixture's own
+# output is a spelled SKIP, and no line of it is a `PASS: ` or an assertion FAIL (fx_skip_exit does not read $fails).
+# Anything else stays red. $HR_LOG holds the fixture's output alone: every line of this runner went to stdout only. The
+# row is printed for the hook's count and appended to $HR_LOG for the store's `#pending`; the append opens with a
+# newline because the fixture's last line may lack one.
+if [ "$hr_missing" = 1 ] && [ "$HR_LAYOUT" = consumer ] && [ "$hr_rc" = 0 ] \
+  && LC_ALL=C awk '/[^[:space:]]/ { l = $0 } /^PASS: / || /^[[:space:]]*FAIL/ { a = 1 }
+       END { exit (!a && l ~ /^(  SKIP: |SKIP[: ]|[a-z0-9-]+: SKIP \()/) ? 0 : 1 }' "$HR_LOG"; then
+  hr_pend="PENDING  $HR_FX: the fixture ended in a SKIP before it used its REQUIRED inputs"
+  if printf '\n%s\n' "$hr_pend" >> "$HR_LOG"; then
+    hr_missing=0
+    printf 'hermetic-run: %s: REQUIRED input(s) excused: the fixture ended in a SKIP and printed no PASS or FAIL line\n%s\n' "$HR_FX" "$hr_pend"
+  fi
+fi
 printf 'hermetic-run: %s: rc=%s sandbox_files=%s required_missing=%s\n' \
   "$HR_FX" "$hr_rc" "$(/usr/bin/find "$HR_SB" -type f | wc -l | tr -d ' ')" "$hr_missing"
 

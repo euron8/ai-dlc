@@ -1491,11 +1491,12 @@ hdr_msg() {  # $1 = workdir, $2 = shard (relative), $3 = axis -> HM (the merge's
   HM_RAW="$HM"
   HM="${HM#REFUSED: }"
 }
-hdr_cli_eq() {  # $1 = cell id, $2 = workdir, $3 = shard, $4 = axis: the merge as a PROGRAM (FXCELL=<id>) against hdr_msg's in-process answer (HM_RAW, HRC)
-  local hc_o hc_rc
-  hdr_msg "$2" "$3" "$4"
-  hc_o="$( cd "$2" && FXCELL="$1" bash "$MERGE" --check-header "$3" --axis "$4" 2>&1 )"; hc_rc=$?
-  [ "$hc_rc" = "$HRC" ] && [ "$hc_o" = "$HM_RAW" ]
+hdr_cli_eq() {  # $1 = cell id, $2 = workdir, $3 = shard, $4 = axis: the merge as a PROGRAM (FXCELL=<id>) against its own in-process call, stdout, stderr and exit each on its own -> HRC, HM_RAW (stdout), HM_ERR (stderr)
+  local hc_f="$TMPROOT/hc.$1" hc_rc
+  ( cd "$2" && inproc_run "$MERGE" merge_main --check-header "$3" --axis "$4" ) > "$hc_f.ip.out" 2> "$hc_f.ip.err"; HRC=$?
+  ( cd "$2" && FXCELL="$1" bash "$MERGE" --check-header "$3" --axis "$4" ) > "$hc_f.cl.out" 2> "$hc_f.cl.err"; hc_rc=$?
+  HM_RAW="$(cat "$hc_f.ip.out")"; HM_ERR="$(cat "$hc_f.ip.err")"
+  [ "$hc_rc" = "$HRC" ] && cmp -s "$hc_f.ip.out" "$hc_f.cl.out" && cmp -s "$hc_f.ip.err" "$hc_f.cl.err"
 }
 hdr_line() {  # $1 = shard, $2 = refusal text: is the beat's exact UNFINISHED line in BEATOUT?
   grep -qxF "UNFINISHED $1 ${HDR_REFUSE}$2" "$BEATOUT"
@@ -1514,8 +1515,9 @@ S17a_shard_header_convergence() {
   hdr_msg "$W" s-pend.md convergence; c_pend=$HRC; m_pend="$HM"
   hdr_msg "$W" s-nolr.md convergence; c_nolr=$HRC; m_nolr="$HM"
   # THE CLI CELLS for the merge (cells.decl): --check-header as a program on a passing shard (rc 0) and a refusing one
-  # (rc 1), each byte-identical (output and exit) to the in-process answer on the same input.
-  if hdr_cli_eq cli-header-pass "$W" s-ok.md convergence && [ "$HRC" -eq 0 ] \
+  # (rc 1), each byte-identical (stdout, stderr and exit, each on its own) to the in-process answer on the same input; a pass prints nothing
+  # on either stream and a refusal is on stdout.
+  if hdr_cli_eq cli-header-pass "$W" s-ok.md convergence && [ "$HRC" -eq 0 ] && [ -z "$HM_RAW" ] && [ -z "$HM_ERR" ] \
      && hdr_cli_eq cli-header-refuse "$W" s-nov.md convergence && [ "$HRC" -eq 1 ] && [ -n "$HM_RAW" ]; then
     ok "shard-header: the merge as a program and the in-process call answer a passing and a refusing shard byte-for-byte alike (rc 0 and rc 1)"
   else bad "shard-header: the merge as a program and the in-process call differ on --check-header (pass rc/out, refuse rc/out)"; fi

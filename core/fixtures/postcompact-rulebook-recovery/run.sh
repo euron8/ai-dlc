@@ -96,6 +96,7 @@ pr_check() { # pr_check <file> <entry>
 }
 pr_check "${POSTCOMPACT:-}" hpcm_main
 pr_check "$VAL" vrab_main
+pr_check "$(dirname "$VAL")/verdict.sh" vrd_main
 pr_check "$HOOK" hrec_main
 pr_check "${GATE:-}" hrcg_main
 pr_check "${AGATE:-}" adg_main
@@ -166,6 +167,11 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
 val_run() { # val_run [args...] -- the budget validator, in process; stdout, stderr and the exit are its own
   ( set +u +e +o pipefail; hash -r; fx_inproc "$VAL" && . "$VAL" && vrab_main "$@" )
 }
+vrd_run() { # vrd_run <validator basename> [args...] -- verdict.sh ($VD), in process; its own `bash <budget validator>` start goes to val_run
+  ( set +u +e +o pipefail; hash -r
+    bash() { if [[ "${1:-}" == */validate-reattach-budget.sh ]]; then shift; val_run "$@"; else command bash "$@"; fi; }
+    fx_inproc "$VD"; . "$VD" && vrd_main "$@" )
+}
 # THE PAYLOADS ARE BUILT WITH printf, NOT jq, and they carry only fixture-chosen ids and paths under
 # $WORK. A $WORK that a JSON string could not carry verbatim is refused here, once, so a TMPDIR with a
 # quote or a backslash breaks the run loudly instead of handing a hook a malformed payload that would
@@ -173,7 +179,8 @@ val_run() { # val_run [args...] -- the budget validator, in process; stdout, std
 case "$WORK" in *'"'*|*'\'*) echo "FIXTURE BROKEN: \$WORK ($WORK) carries a quote or a backslash; printf-built payloads cannot carry it" >&2; exit 2 ;; esac
 # ctx_of / dec_of: the one jq read of a hook's stdout, and no read at all when it printed nothing.
 # They replace a python3 reader: dec_of answers `|` (allowed) for an empty or unparseable output,
-# exactly as that reader's `except` did.
+# exactly as that reader's `except` did. The recover equivalence cells decode stdout through ctx_of too: demark drops the
+# nonce line by line, and the raw JSON holds the whole context on one line. Their stderr is compared raw.
 ctx_of() { [ -n "$1" ] || return 0; printf '%s' "$1" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null; }
 dec_of() {
   [ -n "$1" ] || { printf '|\n'; return 0; }
@@ -405,7 +412,7 @@ if [ ! -f "$VD" ]; then
 elif [ "$vb_owns" = 1 ]; then
   defer "verdict.sh delivery of the byte figure" "assertion 6b"
 else
-  VD_OUT="$(FXCELL=cli-verdict bash "$VD" "$(basename "$VAL")" --skill "$SKILL" 2>&1)"
+  VD_OUT="$(vrd_run "$(basename "$VAL")" --skill "$SKILL" 2>&1)"
   vd_fig="$(grep -cF "$VB_REAL" <<<"$VD_OUT")" || vd_fig=0
   vd_ctl="$(grep -c 'tokens of slack' <<<"$VD_OUT")" || vd_ctl=0
   if [ "$vd_ctl" -eq 0 ]; then
@@ -3556,37 +3563,38 @@ eqv() { # eqv <label> <cli answer> <in-process answer>
   bad "EQUIVALENCE: $1 -- the in-process answer differs from the CLI's: cli [$(printf '%s' "$2" | head -c 300)] in-process [$(printf '%s' "$3" | head -c 300)]"
   return 1
 }
+EQ_E="$WORK/eq-stderr" # each eq_* call's stderr, outside the copied project whose state is compared; stdout and stderr are separate sections of the answer
 cp_world() { _cw="$(mktemp -d "$WORK/eq.XXXXXX")" && cp -R "$1/." "$_cw/" && printf '%s\n' "$_cw"; }
-# recover: <project> <mode cli|inproc> -> the demarked context, the exit, and the marker without fired_at
+# recover: <project> <mode cli|inproc> -> the exit, the demarked context (stdout), the raw stderr, and the marker without fired_at
 eq_rec() {
   if [ "$2" = cli ]; then
-    _eo="$(printf '{"source":"compact","session_id":"sess-A"}' | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$HOOK" 2>&1)"; _er=$?
+    _eo="$(printf '{"source":"compact","session_id":"sess-A"}' | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$HOOK" 2>"$EQ_E")"; _er=$?
   else
-    _eo="$(printf '{"source":"compact","session_id":"sess-A"}' | hook_run "$HOOK" "$1" 2>&1)"; _er=$?
+    _eo="$(printf '{"source":"compact","session_id":"sess-A"}' | hook_run "$HOOK" "$1" 2>"$EQ_E")"; _er=$?
   fi
-  printf 'rc=%s\n%s\n--marker--\n%s' "$_er" "$(demark "$(ctx_of "$_eo")")" "$(grep -v '^fired_at=' "$1/$mk" 2>/dev/null)"
+  printf 'rc=%s\n--stdout--\n%s\n--stderr--\n%s\n--marker--\n%s' "$_er" "$(demark "$(ctx_of "$_eo")")" "$(cat "$EQ_E")" "$(grep -v '^fired_at=' "$1/$mk" 2>/dev/null)"
 }
-eq_gate() { # <project> <cli|inproc> <json> -> raw stdout, exit, and the gate state left on disk
+eq_gate() { # <project> <cli|inproc> <json> -> exit, raw stdout, raw stderr, and the gate state left on disk
   if [ "$2" = cli ]; then
-    _eo="$(printf '%s' "$3" | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$GATE" 2>&1)"; _er=$?
+    _eo="$(printf '%s' "$3" | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$GATE" 2>"$EQ_E")"; _er=$?
   else
-    _eo="$(printf '%s' "$3" | hook_run "$GATE" "$1" 2>&1)"; _er=$?
+    _eo="$(printf '%s' "$3" | hook_run "$GATE" "$1" 2>"$EQ_E")"; _er=$?
   fi
-  printf 'rc=%s\n%s\n--state--\nmarker=%s progress=%s' "$_er" "$_eo" "$([ -e "$1/$mk" ] && echo y || echo n)" "$(cat "$1/$pg" 2>/dev/null)"
+  printf 'rc=%s\n--stdout--\n%s\n--stderr--\n%s\n--state--\nmarker=%s progress=%s' "$_er" "$_eo" "$(cat "$EQ_E")" "$([ -e "$1/$mk" ] && echo y || echo n)" "$(cat "$1/$pg" 2>/dev/null)"
 }
-eq_pc() { # <project> <cli|inproc> <session> -> stdout, exit, and the log without its time heading
+eq_pc() { # <project> <cli|inproc> <session> -> exit, stdout, stderr, and the log without its time heading
   _ej="$(printf '{"trigger":"auto","session_id":"%s","compact_summary":"seeded"}' "$3")"
   if [ "$2" = cli ]; then
-    _eo="$(printf '%s' "$_ej" | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$POSTCOMPACT" 2>&1)"; _er=$?
+    _eo="$(printf '%s' "$_ej" | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$POSTCOMPACT" 2>"$EQ_E")"; _er=$?
   else
-    _eo="$(printf '%s' "$_ej" | hook_run "$POSTCOMPACT" "$1" 2>&1)"; _er=$?
+    _eo="$(printf '%s' "$_ej" | hook_run "$POSTCOMPACT" "$1" 2>"$EQ_E")"; _er=$?
   fi
-  printf 'rc=%s\n%s\n--log--\n%s' "$_er" "$_eo" "$(grep -v '^## ' "$1/_bmad-output/compaction-log.md" 2>/dev/null)"
+  printf 'rc=%s\n--stdout--\n%s\n--stderr--\n%s\n--log--\n%s' "$_er" "$_eo" "$(cat "$EQ_E")" "$(grep -v '^## ' "$1/_bmad-output/compaction-log.md" 2>/dev/null)"
 }
-eq_val() { # <cli|inproc> <skill> -> stdout+stderr and exit of the validator
-  if [ "$1" = cli ]; then _eo="$(FXCELL="$EQ_CELL" bash "$VAL" --skill "$2" 2>&1)"; _er=$?
-  else _eo="$(val_run --skill "$2" 2>&1)"; _er=$?; fi
-  printf 'rc=%s\n%s' "$_er" "$_eo"
+eq_val() { # <cli|inproc> <skill> -> exit, stdout and stderr of the validator
+  if [ "$1" = cli ]; then _eo="$(FXCELL="$EQ_CELL" bash "$VAL" --skill "$2" 2>"$EQ_E")"; _er=$?
+  else _eo="$(val_run --skill "$2" 2>"$EQ_E")"; _er=$?; fi
+  printf 'rc=%s\n--stdout--\n%s\n--stderr--\n%s' "$_er" "$_eo" "$(cat "$EQ_E")"
 }
 eq_n=0
 EQ_CELL=""
@@ -3628,14 +3636,14 @@ if [ -n "${GATE:-}" ] && command -v jq >/dev/null 2>&1; then
 fi
 # THE SILENT OUTCOME, for the two hooks that have one: an UPDATE session compacts. The recovery hook
 # writes no marker and prints nothing; postcompact logs nothing and prints nothing. CLI and in process,
-# each on its own copy of one world, compared on stdout, exit and what is left on disk.
+# each on its own copy of one world, compared on stdout, stderr, exit and what is left on disk.
 if [ -n "${POSTCOMPACT:-}" ] && grep -qF 'printf '"'"'session_id=%s' "$HOOK"; then
   _ew="$(newproj architecture.md consumer)"
   { printf '%s\n' '{"type":"user","message":{"role":"user","content":"<command-message>ai-dlc-update</command-message>\n<command-name>/ai-dlc-update</command-name>"}}'; } > "$_ew/tU.jsonl"
   eq_silent() { # <project> <cli|inproc> <subject> <json>
-    if [ "$2" = cli ]; then _eo="$(printf '%s' "$4" | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$3" 2>&1)"; _er=$?
-    else _eo="$(printf '%s' "$4" | hook_run "$3" "$1" 2>&1)"; _er=$?; fi
-    printf 'rc=%s out=[%s] marker=%s log=%s' "$_er" "$_eo" "$([ -e "$1/$mk" ] && echo y || echo n)" "$([ -e "$1/_bmad-output/compaction-log.md" ] && echo y || echo n)"
+    if [ "$2" = cli ]; then _eo="$(printf '%s' "$4" | CLAUDE_PROJECT_DIR="$1" FXCELL="$EQ_CELL" bash "$3" 2>"$EQ_E")"; _er=$?
+    else _eo="$(printf '%s' "$4" | hook_run "$3" "$1" 2>"$EQ_E")"; _er=$?; fi
+    printf 'rc=%s out=[%s] err=[%s] marker=%s log=%s' "$_er" "$_eo" "$(cat "$EQ_E")" "$([ -e "$1/$mk" ] && echo y || echo n)" "$([ -e "$1/_bmad-output/compaction-log.md" ] && echo y || echo n)"
   }
   _sa="$(cp_world "$_ew")"; _sb="$(cp_world "$_ew")"; _sc="$(cp_world "$_ew")"; _sd2="$(cp_world "$_ew")"
   _js="$(printf '{"source":"compact","session_id":"S-U","transcript_path":"%s/tU.jsonl"}' "$_sa")"
@@ -3646,7 +3654,7 @@ if [ -n "${POSTCOMPACT:-}" ] && grep -qF 'printf '"'"'session_id=%s' "$HOOK"; th
   _ps_cli="$(EQ_CELL=cli-pc-silent eq_silent "$_sc" cli "$POSTCOMPACT" "$_js")"
   _js="$(printf '{"trigger":"auto","session_id":"S-U","transcript_path":"%s/tU.jsonl","compact_summary":"seeded"}' "$_sd2")"
   _ps_in="$(eq_silent "$_sd2" inproc "$POSTCOMPACT" "$_js")"
-  if [ "$_rs_cli" != 'rc=0 out=[] marker=n log=n' ] || [ "$_ps_cli" != 'rc=0 out=[] marker=n log=n' ]; then
+  if [ "$_rs_cli" != 'rc=0 out=[] err=[] marker=n log=n' ] || [ "$_ps_cli" != 'rc=0 out=[] err=[] marker=n log=n' ]; then
     bad "EQUIVALENCE: the update-session compaction is not silent under the CLI (recover [$_rs_cli], postcompact [$_ps_cli]), so the silent outcome has no end-to-end run"
   else
     eqv "recover, silent (update session)" "$_rs_cli" "$_rs_in" && eqv "postcompact, silent (update session)" "$_ps_cli" "$_ps_in" \
@@ -3665,14 +3673,14 @@ fi
 # push after an advisor attempt (silent, exit 0). ADVISOR_GATE_REREADS=0, so neither waits; each answer
 # on its own copy, CLI and in process, compared with the marker directory left on disk.
 if [ -n "$AGATE" ] && command -v jq >/dev/null 2>&1; then
-  eq_agate() { # <project> <cli|inproc> -> raw stdout+stderr, exit, and the pending markers left on disk
+  eq_agate() { # <project> <cli|inproc> -> exit, raw stdout, raw stderr, and the pending markers left on disk
     _ej="$(apjson "$1" toolu_eq_a)"
     if [ "$2" = cli ]; then
-      _eo="$(printf '%s' "$_ej" | CLAUDE_PROJECT_DIR="$1" GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 FXCELL="$EQ_CELL" bash "$AGATE" 2>&1)"; _er=$?
+      _eo="$(printf '%s' "$_ej" | CLAUDE_PROJECT_DIR="$1" GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 FXCELL="$EQ_CELL" bash "$AGATE" 2>"$EQ_E")"; _er=$?
     else
-      _eo="$(printf '%s' "$_ej" | GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 hook_run "$AGATE" "$1" 2>&1)"; _er=$?
+      _eo="$(printf '%s' "$_ej" | GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 hook_run "$AGATE" "$1" 2>"$EQ_E")"; _er=$?
     fi
-    printf 'rc=%s\n%s\n--state--\npending=[%s]' "$_er" "$_eo" "$(gp_left "$1")"
+    printf 'rc=%s\n--stdout--\n%s\n--stderr--\n%s\n--state--\npending=[%s]' "$_er" "$_eo" "$(cat "$EQ_E")" "$(gp_left "$1")"
   }
   _ewd="$(ap_world)"; apline toolu_eq_a >> "$_ewd/t.jsonl"
   _ewa="$(ap_world)"; { tline adv "$_ewa"; apline toolu_eq_a; } >> "$_ewa/t.jsonl"

@@ -2,7 +2,7 @@
 # entry of validate-artifact-budget.sh (vab_main), verdict.sh (vrd_main) and wait-for-deliverable.sh (wfd_beat_main; this fixture starts it only
 # as `--dispatch-ts`, and wfd_mark_main returns at once for that) in a subshell made fresh the way lib/inproc.sh makes one, and routes every nested start the same way (the
 # wrapper's validator start, the validator's resolver starts), logging each resolver start into the fork counter. One
-# command-line start per distinct CLI outcome, started as FXCELL=<id> bash <subject> and compared on stdout+stderr and exit
+# command-line start per distinct CLI outcome, started as FXCELL=<id> bash <subject> and compared on stdout, stderr and exit
 # with the in-process answer on the same input: the validator exits 0 (PASS line), 1 (OVER row) and 1 (LATE row, the world
 # that reaches the resolver); verdict.sh exits 0 (PASS) and 1 (FAIL). No end-to-end cell: no subject holds a process group,
 # `$$` holder, exec of itself or EXIT trap a subshell would end differently. wait-for-deliverable.sh is started by no cell of

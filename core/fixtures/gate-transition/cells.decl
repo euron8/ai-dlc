@@ -27,13 +27,24 @@ nested core/scripts/gate-transition.sh core/scripts/sprint-status.sh why=gate-tr
 nested core/scripts/gate-run.sh core/scripts/sprint-status.sh why=gate-run.sh runs the check-5 script arm of each gate-3 cell that reaches the arms runner
 nested core/scripts/validate-gate3-tables.sh core/scripts/sprint-status.sh why=validate-gate3-tables.sh check 7 arm C lists the lead resolved stories through the sibling sprint-status.sh, once per cell that reaches it
 cli core/scripts/validate-handoff-evidence.sh hecap
-nested core/scripts/merge-review-shards.sh core/scripts/record-only-diff.sh why=the merge's STORY-BIND and canonical-run checks start record-only-diff.sh (paths, waiver, RUN-FILTER); --freeze-check and the persist freeze decide records in-process (fz_accepted) and start it never
 nested core/scripts/merge-review-shards.sh core/scripts/validate-gate3-tables.sh why=--freeze-check, --freeze-story and the persist freeze ask validate-gate3-tables.sh 7-reads for the paths gate 3's Check 7 reads, once per diff that carries a path fz_accepted refuses
 nested core/scripts/gate-transition.sh core/scripts/validate-handoff-evidence.sh why=gate-transition.sh starts the handoff-evidence validator in every gate it runs, once per call
-nested core/scripts/record-only-diff.sh core/scripts/record-only-diff.sh why=record-only-diff.sh starts itself as a child for its own sub-queries
 nested core/scripts/validate-handoff-evidence.sh core/scripts/sprint-status.sh why=the handoff-evidence validator reads the implementation-view row through sprint-status.sh story-status
-nested core/scripts/record-only-diff.sh core/scripts/sprint-status.sh why=record-only-diff.sh reads a story row through sprint-status.sh
 cli core/scripts/merge-review-shards.sh m-recp
 cli core/scripts/merge-review-shards.sh m-ngm
 nested core/scripts/merge-review-shards.sh core/scripts/gate-transition.sh why=the lead merge starts gate 3 through g3_run and g3_pop; each in-process pass logs an #inproc parent marker naming the merge
 nested core/scripts/gate-transition.sh core/scripts/merge-review-shards.sh why=gate-transition.sh calls the merge for read-verdict, the next-gate3 lines, the close pop and the freeze question of every gate 3 (--freeze-story)
+# gate-checkpoint.sh, partition-review-diff.sh, render-brief.sh and wait-for-deliverable.sh --mark are asked in process; two command-line cells
+# of different outcome each, compared with the in-process pass on stdout, stderr and exit, and on the file written by prd-map and rbf-brief.
+cli core/scripts/gate-checkpoint.sh gck-list
+cli core/scripts/gate-checkpoint.sh gck-refuse
+cli core/scripts/partition-review-diff.sh prd-map
+cli core/scripts/partition-review-diff.sh prd-serial
+cli core/scripts/render-brief.sh rbf-brief
+cli core/scripts/render-brief.sh rbf-refuse
+cli core/scripts/wait-for-deliverable.sh wfd-seal
+cli core/scripts/wait-for-deliverable.sh wfd-words
+nested core/scripts/gate-transition.sh core/scripts/partition-review-diff.sh why=gate-transition.sh asks the partitioner for the map, the Rule A rerun answers and the comment-only answers, once per question of each gate 1 and gate 2 call
+nested core/scripts/gate-transition.sh core/scripts/gate-checkpoint.sh why=gate-transition.sh reads the gate-3 ledger on each close and records row 22 at gate 3 through the checkpoint script
+nested core/scripts/gate-run.sh core/scripts/gate-checkpoint.sh why=gate-run.sh opens, records, lists and closes the gate's ledger through the checkpoint script, once per arms or close call that reaches it
+nested core/scripts/merge-review-shards.sh core/scripts/gate-checkpoint.sh why=the merge asks the checkpoint script for the ledger directory and whether a gate is in flight before it starts a gate 3

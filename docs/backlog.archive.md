@@ -55741,3 +55741,34 @@ Provenance: batch 286, release PULLASK; id allocated by lead ai-dlc-99.
 
 verify: manual
 
+## BL-1370 — a consumer fixture that skips because its subject is older blocks the push
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/hermetic-run.sh`.
+
+A shipping fixture whose subject script predates the in-process wrap prints a SKIP line and exits 0 through `fx_skip_exit` (`core/fixtures/lib/layout.sh`), before the lines that use its inputs. A required input (`!` in `inputs.decl`) is proved used by a `HERMETIC-CONSUMED` line the fixture prints at that point. `hermetic-run.sh` judged every required input whether or not the fixture had skipped, so a skipped run exited 1 and the consumer's push was blocked by a test that had checked nothing.
+
+Reproduced on an installed consumer at 0.1372.0: `predicate-reclassification`, with `predicate-differential.sh` replaced by its version before `7dbae0f2a`, exits 1 with `REQUIRED input .claude/skills/ai-dlc-update/reconcile/predicate-sites.md (declared as core/skills/ai-dlc-update/reconcile/predicate-sites.md) was never consumed` and `required_missing=1`. Control, the same fixture as installed: exit 0.
+
+A second instance, measured by release CONVCAPTURE (session ai-dlc-63), not by this release: `derivation-capture` in its conversion build `8292acaea`, which never landed, run with the validator from `ea44b9bde`, exits 1 with `required_missing=1`, naming the hook, the validator and `partition-document.sh`.
+
+Done condition: on a consumer, a fixture that ends in a SKIP before it uses its required inputs is reported and recorded as PENDING and does not block the push, and every other unprinted required input still does.
+
+What was built: one block in the HR_STORE span of `core/scripts/hermetic-run.sh`. It clears the miss only in the consumer layout, when the fixture exited 0, the last non-blank line of its own output matches `^(  SKIP: |SKIP[: ]|[a-z0-9-]+: SKIP \()`, and no line starts with `PASS: ` or, indented or not, with FAIL. Failure lines spelled `<name>: FAIL`, `not ok` or `BROKEN` are not matched by that test; the shipping fixtures that print those as a verdict exit 1 or 2 straight after, so the exit 0 condition already keeps them red (established by reading, not run). It prints an excuse line and a `PENDING  ` row, which the hook counts and the store entry records as `#pending`. This is not the deferred in-process wrap of `hermetic-run.sh` (the batch 284 operator ruling in BL-878): no `_main` function, no source guard, no `e2e` cell converted.
+
+The grammar, measured: the static survey found 137 shipping fixtures with a required input and an early skip exit, at 151 distinct call sites. The shipped expression spells 147 of the 151 last lines (`/usr/bin/grep -E`; a must-miss control read 0). The 4 it does not spell are `agent-definition-render:58`, `preclassify-mode-bucket:77`, `transient-ignore-block:62` and `check-15-bypass:69`. Each is an exit for an absent subject that is itself a required input, so the runner exits 2 before the fixture runs.
+
+What this acquits: a consumer run with exit 0, a spelled SKIP as its last line, no `PASS: ` line, no FAIL line and a required input unprinted. It is reported PENDING. A partial skip must not look like that. Checked by reading their endings, because their verdict is not printed by `report_end`: adversarial-shard-merge, apply-self-overwrite, apply-setup-sited-merge, check-15-bypass, check-24-adversarial-convergence, check-25-steering-conduct, content-seal, layer-anchor-declaration, remediator-shard-join, review-shard-merge and self-update-fixture-log each end in an unconditional PASS or FAIL echo; reconcile-emit-report-b and reconcile-emit-report-c replay their sibling's output, which ends in its verdict. Where the success line does not start `PASS: ` (`<name>: PASS`, `PASS  <name>`, `PASS <name>`), as in adversarial-shard-merge, apply-self-overwrite, apply-setup-sited-merge, check-15-bypass, content-seal, remediator-shard-join, review-shard-merge, self-update-fixture-log and the shards that run them, only the exit code and the last line protect.
+
+Not fixed: a consumer that modified its own `hermetic-run.sh` keeps the old judgement. A skip in the distribution's consumer-layout leg now reads PENDING, not red.
+
+Result: `core/fixtures/hermetic-runner` arm SK drives the real runner: the skip is excused, printed and recorded as pending; no skip line, a PASS line, a FAIL line, an unspelled last line, a non-zero exit after the SKIP and the distribution layout each stay exit 1. BL-868: no cell depends on load or time.
+
+Step: n/a
+
+Related: BL-878.
+
+Provenance: batch 286, release SKIPLATE; id allocated by lead ai-dlc-99.
+
+**LANDED (v0.1379.0).** Batch 286, release SKIPLATE. The done condition is met by the block above; arm SK of fixture `hermetic-runner` holds it, and each of its cells was failed once by hand with a one-line change to the runner. On an installed consumer with the older `predicate-differential.sh`, `predicate-reclassification` now exits 0 with one excuse line, one PENDING row and a store entry ending `#pending 1`; as installed it exits 0 with neither line.
+
+verify: sh o="$(bash core/fixtures/hermetic-runner/run.sh 2>/dev/null)" || exit 1; case "$o" in *"  ok    SK: consumer SKIP before the input prints: exit 0"*) exit 0 ;; esac; exit 1

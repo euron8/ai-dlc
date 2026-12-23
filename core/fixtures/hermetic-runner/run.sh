@@ -60,6 +60,9 @@
 #   TR the undeclared-tool trap: an undeclared cmp is exit 1 with a FAIL naming it and an rc=1 line in the
 #      distribution layout, exit 0 with a warning in the consumer layout; ALLOW twin: cmp declared -> 0, no FAIL or
 #      warning; a trap farm on PATH is reused, none built
+#   SK a consumer fixture that ends in a SKIP before its `!` input prints: exit 0, excused, one PENDING row, recorded as
+#      `#pending 1`. Still exit 1: no skip line; a PASS or a FAIL line before the SKIP; a PASS line last; an unspelled last
+#      line; a non-zero exit after the SKIP; the same probe in the distribution layout
 #   cwd  the verdict is the same from two different working directories
 #
 # The probe is a throwaway git repo under mktemp: the runner's --key-only reads `git ls-files`.
@@ -221,6 +224,7 @@ echo "HERMETIC-CONSUMED core/scripts/x.sh"
 find . -type f | LC_ALL=C sort
 EOF
 }
+stub_sk()        { printf "cat <<'SKEND'\n%s\nSKEND\n" "$SK_LOG"; [ -z "$SK_RC" ] || echo "exit $SK_RC"; }
 
 FXR="core/fixtures"
 # The hook the runner's --key-only sources its universe from, and the content-key declaration whose
@@ -1389,6 +1393,64 @@ arm_TR() {
   n="$(ls -A "$WK/TRt" | grep -c '^ai-dlc-hr-trap')" || n=0
   eq "a farm on PATH is reused: none built in the run's own TMPDIR" "$n" 0
 }
+# SK: a fixture whose subject predates it ends in a SKIP before its `!` input prints (fx_skip_exit). One probe shape,
+# the text the stub prints being the only difference; stub_sk prints $SK_LOG and exits 0, or $SK_RC when set. The input is declared under
+# core/ and lives at the mapped path in the consumer layout. An installed runner without the excuse is an older engine:
+# PENDING on a consumer, a failure in the distribution.
+sk_run() { # <dir> <input path on disk> <text the probe prints>: build under $FXR and run, with a store of its own
+  SK_LOG="$3"
+  mk_probe "$1" stub_sk '!core/scripts/x.sh'
+  mkdir -p "$1/${2%/*}" && printf 'x\n' > "$1/$2" \
+    && ( cd "$1" && git add -A && git -c user.name=t -c user.email=t@t commit -qm x ) >/dev/null 2>&1 \
+    || { echo "FIXTURE ERROR: could not add $2 to $1" >&2; exit 2; }
+  OUT="$(AI_DLC_VERDICT_STORE="$1.store" bash "$RUN" --root "$1" probe 2>&1)"; RC=$?
+}
+arm_SK() {
+  CUR=SK
+  local SK_LOG="" SK_RC="" save="$FXR" c=scripts/ai-dlc/x.sh s='SKIP: probe: x.sh predates the wrap.' n e f l
+  local req="REQUIRED input $c (declared as core/scripts/x.sh) was never consumed" exc="REQUIRED input(s) excused"
+  if ! sed -n '/^# HR_STORE_BEGIN$/,/^# HR_STORE_END$/p' "$RUN" | grep -c '^if \[ "\$hr_missing" = 1 \] && \[ "\$HR_LAYOUT" = consumer \]' >/dev/null; then
+    if [ -d "$ROOT/core/scripts" ]; then bad "$CUR: the runner carries no consumer SKIP excuse in HR_STORE"
+    else echo "PENDING  $CUR: the installed hermetic-run.sh is an older runner with no consumer SKIP excuse, so its cells checked nothing"; fi
+    return
+  fi
+  FXR="tests/fixtures"
+  sk_run "$WK/SK1" "$c" "$s"
+  eq "consumer SKIP before the input prints: exit 0" "$RC" 0
+  yes "consumer SKIP: the excuse line" "$OUT" "hermetic-run: probe: $exc"
+  n="$(grep -cE '^[[:space:]]*PENDING  ' <<<"$OUT")" || n=0
+  eq "consumer SKIP: PENDING rows printed" "$n" 1
+  yes "consumer SKIP: the summary reads required_missing=0" "$OUT" "rc=0 sandbox_files=$((1 + $(nfiles "$WK/SK1/$FXR/probe"))) required_missing=0"
+  n=0; e=""; for f in "$WK/SK1.store"/*/*; do [ -f "$f" ] && { n=$((n + 1)); e="$f"; }; done
+  eq "consumer SKIP: verdict entries recorded" "$n" 1
+  eq "consumer SKIP: the entry's last line counts the row" "$([ -z "$e" ] || tail -1 "$e")" "#pending 1"
+  n=0
+  for l in '  SKIP: x.sh predates the wrap' 'probe-b: SKIP (x.sh predates the wrap)'; do
+    n=$((n + 1)); sk_run "$WK/SK1$n" "$c" "$l"
+    eq "consumer SKIP spelled '$l': exit 0" "$RC" 0
+  done
+  sk_red() { # <dir> <desc> <text>
+    sk_run "$WK/$1" "$c" "$3"
+    eq "$2: exit 1" "$RC" 1
+    yes "$2: the REQUIRED line stands" "$OUT" "$req"
+    no "$2: nothing excused" "$OUT" "$exc" "required_missing=1"
+  }
+  sk_red SK2 "no skip line" 'probe: x.sh predates the wrap.'
+  sk_red SK3 "a partial SKIP then a PASS line" "$s"$'\nPASS: probe -- 3 assertion(s)'
+  sk_red SK4 "a PASS line then a SKIP last" $'PASS: probe -- 3 assertion(s)\n'"$s"
+  sk_red SK5 "a FAIL line then a SKIP last" $'  FAIL  one: got 1, want 2\n'"$s"
+  sk_red SK6 "an unspelled last line" "$s"$'\n  0 failed, 1 skipped'
+  SK_RC=1; sk_red SK8 "the probe exits 1 after its SKIP" "$s"; SK_RC=""
+  no "the probe exits 1 after its SKIP: no PENDING row" "$OUT" "PENDING  " "hermetic-run: probe: rc=1 "
+  # The distribution twin of the first cell, on the WHOLE output: the probe's line, the REQUIRED line, the rc line.
+  FXR="core/fixtures"
+  sk_run "$WK/SK7" core/scripts/x.sh "$s"
+  eq "distribution, the same SKIP: exit 1" "$RC" 1
+  eq "distribution, the same SKIP: the whole output, nothing excused and no PENDING row" "$OUT" "$s
+hermetic-run: probe: REQUIRED input core/scripts/x.sh was never consumed -- no HERMETIC-CONSUMED line names it, so the verdict did not depend on it
+hermetic-run: probe: rc=0 sandbox_files=$((1 + $(nfiles "$WK/SK7/$FXR/probe"))) required_missing=1"
+  FXR="$save"
+}
 # mk_dist <probe>: give the probe root a core/scripts/ directory, the runner's distribution-layout test.
 mk_dist() {
   mkdir -p "$1/core/scripts" && printf 'k\n' > "$1/core/scripts/keep.txt" \
@@ -1406,9 +1468,9 @@ mkdir -p "$WORK/par"
 stray_check
 # Under a stray marker the runner refuses every probe run before it builds a sandbox, so only the Z arms'
 # DENY cells can say anything: every other arm SKIPs, naming the marker, rather than reading as a regression.
-ARMS="A B C D E F H I K L N G J P Q R S T TR U V W X XR Y Y2 Y3 Z1 Z2 Z3 Z4"
+ARMS="A B C D E F H I K L N G J P Q R S SK T TR U V W X XR Y Y2 Y3 Z1 Z2 Z3 Z4"
 if [ -n "$STRAY" ]; then
-  echo "  SKIP  arms A B C D E F H I K L N G J P Q R S T TR U V W X XR Y Y2 Y3 and cwd: each needs a probe run the stray marker refuses"
+  echo "  SKIP  arms A B C D E F H I K L N G J P Q R S SK T TR U V W X XR Y Y2 Y3 and cwd: each needs a probe run the stray marker refuses"
   ARMS="Z1 Z2 Z3 Z4"
 fi
 for _a in $ARMS; do

@@ -410,29 +410,34 @@ row_is "PC-FIXTURE-ENTRY-F-MANUAL-BACKTICK" HAND-REVIEW     "trailing backtick o
 lr_unit_inproc_seam() {
 # THE IN-PROCESS ANSWER IS THE CLI'S, on every distinct CLI outcome: the seeded ledger (rc 0, rows), the
 # swapped-argument caller error (rc 0, one INPUT-UNRESOLVED row), the absent default ledger (rc 0, silent)
-# and a refusal (no writable TMPDIR, rc 2). stdout+stderr and the exit status are compared byte for byte,
+# and a refusal (no writable TMPDIR, rc 2). stdout, stderr and the exit status are each compared byte for byte,
 # and the four outcomes must be pairwise distinct, or one of them proves nothing about another.
-local _w="$(dirname "$DIST")/inproc-seam" _k _ok=1 _seen=""
+local _w="$(dirname "$DIST")/inproc-seam" _k _s _c _ok=1 _seen=""
 mkdir -p "$_w/noled"
 for _k in seeded swapped noledger refusal; do
   case "$_k" in
-    seeded)   (cd / && FXCELL=cli-seeded bash "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS") > "$_w/$_k.cli" 2>&1; echo $? >> "$_w/$_k.cli"
-              (cd / && lr_eng "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS") > "$_w/$_k.in" 2>&1; echo $? >> "$_w/$_k.in" ;;
-    swapped)  FXCELL=cli-swapped bash "$CLOSER" "$DIST" "$BASE" "$THEIRS" "$CONS" > "$_w/$_k.cli" 2>&1; echo $? >> "$_w/$_k.cli"
-              lr_eng "$CLOSER" "$DIST" "$BASE" "$THEIRS" "$CONS" > "$_w/$_k.in" 2>&1; echo $? >> "$_w/$_k.in" ;;
-    noledger) FXCELL=cli-noledger bash "$CLOSER" "$DIST" "$BASE" "$_w/noled" "$THEIRS" > "$_w/$_k.cli" 2>&1; echo $? >> "$_w/$_k.cli"
-              lr_eng "$CLOSER" "$DIST" "$BASE" "$_w/noled" "$THEIRS" > "$_w/$_k.in" 2>&1; echo $? >> "$_w/$_k.in" ;;
-    refusal)  TMPDIR="$_w/no-such-dir" FXCELL=cli-refusal bash "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS" > "$_w/$_k.cli" 2>&1; echo $? >> "$_w/$_k.cli"
-              TMPDIR="$_w/no-such-dir" AI_DLC_RECONCILE_MEMO="$_w" lr_eng "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS" > "$_w/$_k.in" 2>&1; echo $? >> "$_w/$_k.in" ;;
+    seeded)   (cd / && FXCELL=cli-seeded bash "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS") > "$_w/$_k.cli.out" 2> "$_w/$_k.cli.err"; echo $? > "$_w/$_k.cli.rc"
+              (cd / && lr_eng "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS") > "$_w/$_k.in.out" 2> "$_w/$_k.in.err"; echo $? > "$_w/$_k.in.rc" ;;
+    swapped)  FXCELL=cli-swapped bash "$CLOSER" "$DIST" "$BASE" "$THEIRS" "$CONS" > "$_w/$_k.cli.out" 2> "$_w/$_k.cli.err"; echo $? > "$_w/$_k.cli.rc"
+              lr_eng "$CLOSER" "$DIST" "$BASE" "$THEIRS" "$CONS" > "$_w/$_k.in.out" 2> "$_w/$_k.in.err"; echo $? > "$_w/$_k.in.rc" ;;
+    noledger) FXCELL=cli-noledger bash "$CLOSER" "$DIST" "$BASE" "$_w/noled" "$THEIRS" > "$_w/$_k.cli.out" 2> "$_w/$_k.cli.err"; echo $? > "$_w/$_k.cli.rc"
+              lr_eng "$CLOSER" "$DIST" "$BASE" "$_w/noled" "$THEIRS" > "$_w/$_k.in.out" 2> "$_w/$_k.in.err"; echo $? > "$_w/$_k.in.rc" ;;
+    refusal)  TMPDIR="$_w/no-such-dir" FXCELL=cli-refusal bash "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS" > "$_w/$_k.cli.out" 2> "$_w/$_k.cli.err"; echo $? > "$_w/$_k.cli.rc"
+              TMPDIR="$_w/no-such-dir" AI_DLC_RECONCILE_MEMO="$_w" lr_eng "$CLOSER" "$DIST" "$BASE" "$CONS" "$THEIRS" > "$_w/$_k.in.out" 2> "$_w/$_k.in.err"; echo $? > "$_w/$_k.in.rc" ;;
   esac
-  cmp -s "$_w/$_k.cli" "$_w/$_k.in" || { _ok=0; printf '          | %s differs\n' "$_k"; }
-  case " $_seen " in *" $(cksum < "$_w/$_k.cli" | tr ' ' _) "*) _ok=0; printf '          | %s is not a distinct outcome\n' "$_k" ;; esac
-  _seen="$_seen $(cksum < "$_w/$_k.cli" | tr ' ' _)"
+  for _s in out err rc; do
+    cmp -s "$_w/$_k.cli.$_s" "$_w/$_k.in.$_s" || { _ok=0; printf '          | %s differs on %s\n' "$_k" "$_s"; }
+  done
+  _c="$(for _s in out err rc; do cksum < "$_w/$_k.cli.$_s"; done | tr ' \n' '__')"
+  case " $_seen " in *" $_c "*) _ok=0; printf '          | %s is not a distinct outcome\n' "$_k" ;; esac
+  _seen="$_seen $_c"
 done
 ASSERTIONS=$((ASSERTIONS + 1))
-if [ "$_ok" = 1 ] && [ "$(tail -1 "$_w/seeded.cli")" = 0 ] && [ "$(tail -1 "$_w/refusal.cli")" = 2 ] \
-   && [ "$(grep -c . "$_w/noledger.cli")" = 1 ] && grep -q '^INPUT-UNRESOLVED' "$_w/swapped.cli" && [ "$(cmp -s "$_w/seeded.cli" <(printf '%s\n%s\n' "$OUT" "$OUT_RC") && echo same)" = same ]; then
-  lr_okf '%-22s in process equals the CLI byte for byte, rc included, on the seeded ledger (rc 0), swapped arguments (INPUT-UNRESOLVED), an absent ledger (silent) and a refusal (rc 2)\n' "inproc-seam"
+if [ "$_ok" = 1 ] && [ "$(cat "$_w/seeded.cli.rc")" = 0 ] && [ "$(cat "$_w/refusal.cli.rc")" = 2 ] && [ -s "$_w/refusal.cli.err" ] \
+   && [ ! -s "$_w/noledger.cli.out" ] && [ ! -s "$_w/noledger.cli.err" ] && [ "$(cat "$_w/noledger.cli.rc")" = 0 ] \
+   && grep -q '^INPUT-UNRESOLVED' "$_w/swapped.cli.out" && [ ! -s "$_w/seeded.cli.err" ] && [ "$OUT_RC" = "$(cat "$_w/seeded.cli.rc")" ] \
+   && [ "$(cmp -s "$_w/seeded.cli.out" <(printf '%s\n' "$OUT") && echo same)" = same ]; then
+  lr_okf '%-22s in process equals the CLI byte for byte on stdout, stderr and rc, on the seeded ledger (rc 0), swapped arguments (INPUT-UNRESOLVED), an absent ledger (silent) and a refusal (rc 2)\n' "inproc-seam"
 else
   lr_badf '%-22s the in-process run differs from the CLI on an outcome above, or the outcomes are not distinct\n' "inproc-seam"
 fi

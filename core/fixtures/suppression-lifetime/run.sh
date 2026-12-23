@@ -888,30 +888,30 @@ else
 fi
 
 # --- the cli cells (cells.decl): each program run as a PROGRAM once per distinct CLI outcome --------------------------
-# One `FXCELL=<id> bash <subject>` start per outcome, compared with the in-process answer on the same input (stdout+stderr
-# merged and exit, byte for byte); a cell asserts its own outcome too, so two runs that both printed nothing cannot read as
+# One `FXCELL=<id> bash <subject>` start per outcome, compared with the in-process answer on the same input (stdout,
+# stderr and exit each on its own, byte for byte); a cell asserts its own outcome too, so two runs that both printed nothing cannot read as
 # equivalent.
 EQ="$WORK/eq"; mkdir -p "$EQ"
-cell() { # <id> <subject> <drive fn> <args...> -> $EQ/<id>.{ip,cl}.{out,rc}
+cell() { # <id> <subject> <drive fn> <args...> -> $EQ/<id>.{ip,cl}.{out,err,rc}
   local id="$1" subj="$2" fn="$3"; shift 3
-  "$fn" "$@" > "$EQ/$id.ip.out" 2>&1; echo "$?" > "$EQ/$id.ip.rc"
-  FXCELL="$id" command bash "$subj" "$@" > "$EQ/$id.cl.out" 2>&1; echo "$?" > "$EQ/$id.cl.rc"
+  "$fn" "$@" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  FXCELL="$id" command bash "$subj" "$@" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
 }
-cell_ok() { # <id> <rc> <text the answer names>
-  if cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc" && [ "$(cat "$EQ/$1.cl.rc")" = "$2" ] && grep -qF -- "$3" "$EQ/$1.cl.out"; then
-    ok "$1: the program matches the in-process answer (exit $2, names '$3')"
-  else bad "$1: the program and the in-process call disagree (rc cl=$(cat "$EQ/$1.cl.rc") ip=$(cat "$EQ/$1.ip.rc"), wanted $2 naming '$3'; first line: $(head -n 1 "$EQ/$1.cl.out" | cut -c1-160))"; fi
+cell_ok() { # <id> <rc> <out|err: the stream carrying the text> <text the answer names>
+  if cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.err" "$EQ/$1.cl.err" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc" && [ "$(cat "$EQ/$1.cl.rc")" = "$2" ] && grep -qF -- "$4" "$EQ/$1.cl.$3"; then
+    ok "$1: the program matches the in-process answer (exit $2, std$3 names '$4')"
+  else bad "$1: the program and the in-process call disagree (rc cl=$(cat "$EQ/$1.cl.rc") ip=$(cat "$EQ/$1.ip.rc"), wanted $2 naming '$4' on std$3; first line: $(head -n 1 "$EQ/$1.cl.$3" | cut -c1-160))"; fi
 }
 cell cli-vlt-ok "$VALIDATOR" vlt_drive --escalations "$CASES/expired-but-fixed/pending.md" --gate-metrics "$GM_FIXED" --enforcement-map "$MAP"
 cell cli-vlt-fail "$VALIDATOR" vlt_drive --escalations "$CASES/expired-still-failing/pending.md" --gate-metrics "$GM_FAILING" --enforcement-map "$MAP"
 cell cli-vlt-refuse "$VALIDATOR" vlt_drive --escalations "$CASES/expired-still-failing/pending.md" --gate-metrics "$GM_FAILING" --enforcement-map "$WORK/nope.yaml"
 cell cli-vrd-pass "$VERDICT" vrd_drive validate-suppression-lifetime --escalations "$CASES/sl-t1/pending.md" --gate-metrics "$GM_SL_W" --enforcement-map "$MAP"
 cell cli-vrd-fail "$VERDICT" vrd_drive validate-suppression-lifetime --escalations "$CASES/expired-still-failing/pending.md" --gate-metrics "$GM_FAILING" --enforcement-map "$MAP"
-cell_ok cli-vlt-ok 0 'OK: entries_scanned=1 suppressed=1'
-cell_ok cli-vlt-fail 1 'is past its lifetime'
-cell_ok cli-vlt-refuse 2 'FAIL: enforcement-map.yaml not found'
-cell_ok cli-vrd-pass 0 'PASS  validate-suppression-lifetime.sh'
-cell_ok cli-vrd-fail 1 'FAIL  validate-suppression-lifetime.sh'
+cell_ok cli-vlt-ok 0 out 'OK: entries_scanned=1 suppressed=1'
+cell_ok cli-vlt-fail 1 err 'is past its lifetime'
+cell_ok cli-vlt-refuse 2 err 'FAIL: enforcement-map.yaml not found'
+cell_ok cli-vrd-pass 0 out 'PASS  validate-suppression-lifetime.sh'
+cell_ok cli-vrd-fail 1 out 'FAIL  validate-suppression-lifetime.sh'
 echo "DRIVE-COUNT validator runs=$DRIVES"
 
 echo
