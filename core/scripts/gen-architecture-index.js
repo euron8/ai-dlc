@@ -152,14 +152,15 @@ function render({ rows, totalLines, docPath }) {
 function main() {
   let opts;
   try { opts = parseArgs(process.argv.slice(2)); }
-  catch (e) { console.error(e.message); process.exit(2); }
+  catch (e) { console.error(e.message); process.exitCode = 2; return; }
   if (opts.help) {
     console.log('Usage: node scripts/ai-dlc/gen-architecture-index.js [--doc PATH] [--out PATH] [--stdout]');
     return;
   }
   if (!fs.existsSync(opts.doc)) {
     console.error(`architecture doc not found: ${opts.doc}`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   const index = buildIndex(opts.doc, opts.h3);
   const md = render(index);

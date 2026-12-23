@@ -1,10 +1,9 @@
-# story-corpus-sprint-slot's starts of sprint-status.sh (BL-879 grammar; BL-1268 item 12). Every arm drives the tool exactly as a
-# consumer does, from the world's installed copy scripts/ai-dlc/sprint-status.sh, which the invocation judge's install map counts
-# against core/scripts/sprint-status.sh. stories_check is the one start site; each arm that reads the check-stories verdict calls it
-# once with its own cell id, so one start per distinct corpus state: a migrated tree, an unmigrated tree, a capital-S legacy key,
-# an index-prefix collision and a moved schema declaration. The subject carries the column-0 source guard, so each is a cli cell.
+# story-corpus-sprint-slot (BL-879 grammar): both tools are asked in process, once per distinct tree, from the world's
+# core/scripts/ copies. One command-line start per exit status of each tool runs the world's installed copy under
+# scripts/ai-dlc/, which the invocation judge's install map counts against core/scripts/, and is compared byte for byte
+# (stdout, stderr, exit) with its in-process call: for sprint-status.sh a migrated tree (0) and an unmigrated one (1), for
+# validate-mandatory-rules.sh a migrated tree with a closed sprint envelope (0) and one with an open envelope (1).
 cli core/scripts/sprint-status.sh cli-sc-mig
 cli core/scripts/sprint-status.sh cli-sc-flat
-cli core/scripts/sprint-status.sh cli-sc-a8
-cli core/scripts/sprint-status.sh cli-sc-a9
-cli core/scripts/sprint-status.sh cli-sc-a10
+cli core/scripts/validate-mandatory-rules.sh cli-vmr-pass
+cli core/scripts/validate-mandatory-rules.sh cli-vmr-fail

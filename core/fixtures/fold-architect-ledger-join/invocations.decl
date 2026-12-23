@@ -1,7 +1,16 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output). Every --fold-architect run is
-# the gate's own join and reader calls: the validator keeps no self-probe, so no drive pays one. The awk shim of
-# Dc-reader-dies is `#!/bin/bash` so the counter sees each start it serves; the settled-tree net's end-to-end stubs
-# (st-stop.sh, st-exit.sh) are two starts. The net's own poll forks no bash.
-62 *
+# Measured by a counted run through core/scripts/hermetic-run.sh. run.sh asks all four subjects in process (the inproc:
+# rows). validate-spawn-ledger.sh is started only by its three cli cells. validate-provenance-block.sh is started only by
+# validate-spawn-ledger.sh, which resolves the one-shot's skill aliases with it, then checks the residue's shape with it
+# (cells.decl's nested row): 21 starts from in-process passes and 2 from the cli-fold-pass cell. stamp-story-provenance.sh
+# and gate-slice.sh are never started. The rest of `*`: run.sh itself; the settled-tree net's end-to-end stubs
+# (st-stop.sh, st-exit.sh), two starts; and the awk shim of Dc-reader-dies, `#!/bin/bash` so the counter sees each start
+# it serves. The net's own poll forks no bash.
+31 *
 3 core/scripts/validate-spawn-ledger.sh
 63 inproc:core/scripts/validate-spawn-ledger.sh
+0 core/scripts/stamp-story-provenance.sh
+22 inproc:core/scripts/stamp-story-provenance.sh
+23 core/scripts/validate-provenance-block.sh
+7 inproc:core/scripts/validate-provenance-block.sh
+0 core/scripts/gate-slice.sh
+2 inproc:core/scripts/gate-slice.sh

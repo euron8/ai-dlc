@@ -580,6 +580,45 @@ sexpect team-stop "STOP 0" bmad-spec ax stop \
   "TEAMMATE SKILL: a teammate's Skill(bmad-spec) under a pending Rule 8 STOP is DENIED by the STOP — the allow is sited after Check 2a" \
   "TEAMMATE SKILL STOP: LEAK — a teammate's Skill call escaped a pending Rule 8 STOP"
 
+# =============================================================================
+# P. WHOSE DISPATCH a pending Rule 8 STOP denies: every session but the updater's and a PLAIN one.
+# =============================================================================
+# The paused `stop` world of section E, so a call that passes the cycle check is still denied, by the pause: "DENY 1" is
+# the positive line for "the cycle check was not asked", and "STOP 0" for "it was". Plain is the narrow class: a
+# non-empty transcript that was read, with no marker, no Skill call of ai-dlc in any key order and no `invoked_skills`
+# attachment naming ai-dlc. The cells one property away keep the STOP: a transcript path that names no file, an empty
+# transcript, a Skill call whose input opens with `args`, which the marker scan does not match, and the attachment alone, which is all a lead
+# continued after a compaction carries. The routed /ai-dlc lead is section E's own `stop` cell.
+TR_PLAIN="$WORK/plain.jsonl"; TR_CONTINUED="$WORK/continued.jsonl"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"why does /ai-dlc pause here?"}}' > "$TR_PLAIN"
+{ cat "$TR_PLAIN"
+  printf '%s\n' '{"parentUuid":"2991ccc8","isSidechain":false,"attachment":{"type":"invoked_skills","skills":[{"name":"bmad-party-mode","path":"projectSettings:bmad-party-mode","content":"x"},{"name":"ai-dlc","path":"projectSettings:ai-dlc","content":"x"}]},"type":"attachment","uuid":"73ddfb98","sessionId":"t"}'
+} > "$TR_CONTINUED"
+TR_ECELL="$TR_PLAIN"
+eexpect plain-stop "DENY 1" Agent '"ops"' "$EXPLORE_PROMPT_PLAIN" "" "" stop \
+  "PLAIN: a plain session's dispatch on a stopped series is not asked for the cycle state; the pause answers it" \
+  "PLAIN: a plain session's dispatch was not answered by the pause alone"
+TR_ECELL="$WORK/no-such-transcript.jsonl"
+eexpect unread-stop "STOP 0" Agent '"ops"' "$EXPLORE_PROMPT_PLAIN" "" "" stop \
+  "PLAIN twin: a transcript that cannot be read is not a plain session — the STOP denies its dispatch" \
+  "PLAIN UNREAD: LEAK — a session whose transcript cannot be read passed a pending Rule 8 STOP"
+TR_ECELL="$WORK/empty.jsonl"; : > "$TR_ECELL"
+eexpect empty-stop "STOP 0" Agent '"ops"' "$EXPLORE_PROMPT_PLAIN" "" "" stop \
+  "PLAIN twin: an empty transcript is not evidence of a plain session — the STOP denies its dispatch" \
+  "PLAIN EMPTY: LEAK — a session whose transcript holds nothing yet passed a pending Rule 8 STOP"
+TR_ECELL="$WORK/args-first.jsonl"
+{ cat "$TR_PLAIN"
+  printf '%s\n' '{"message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Skill","input":{"args":"resume","skill":"ai-dlc"}}]}}'
+} > "$TR_ECELL"
+eexpect args-first-stop "STOP 0" Agent '"ops"' "$EXPLORE_PROMPT_PLAIN" "" "" stop \
+  "PLAIN twin: a lead whose only trace is Skill(ai-dlc) with args as its first key is not a plain session — the STOP denies its dispatch" \
+  "PLAIN ARGS FIRST: LEAK — a lead that invoked Skill(ai-dlc) with args first passed a pending Rule 8 STOP"
+TR_ECELL="$TR_CONTINUED"
+eexpect continued-stop "STOP 0" Agent '"ops"' "$EXPLORE_PROMPT_PLAIN" "" "" stop \
+  "PLAIN twin: a continued lead (the invoked_skills attachment, no marker) is not a plain session — the STOP denies its dispatch" \
+  "PLAIN CONTINUED: LEAK — a lead continued after a compaction passed a pending Rule 8 STOP"
+TR_ECELL="$TR_PIPE_ROUTED"
+
 # THE ROLE-CITATION ERE IS WRITTEN TWICE, and the carve-out is only as wide as the dispatch guard's
 # copy. If the guard's ERE widens (say to upper case) and this hook's does not, a prompt the guard
 # rewrites to a role reads here as no citation, and the carve-out passes it. Byte-compare the two.

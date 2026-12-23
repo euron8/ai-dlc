@@ -1,7 +1,7 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 # Re-measured when unit tstrat moved to requirements-step arm (m): its 10 validator starts left this shard.
 # CAPGUARD (162 -> 236, inproc 179 -> 217), by one counted run: unit `after`'s worlds add 38 in-process validator runs, and their 74 starts are all `validate-steering-budget.sh --cite` on a record's operator quote.
-260 *
+149 *
 4 core/scripts/validate-adversarial-convergence.sh
 # Re-measured (BL-878, W12-18) by one counted run: the validator runs in process through vac_run (inproc row); it starts only in its cli cells (cells.decl).
 231 inproc:core/scripts/validate-adversarial-convergence.sh

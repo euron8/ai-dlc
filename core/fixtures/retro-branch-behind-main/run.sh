@@ -56,6 +56,9 @@
 # the sibling contract those three checks publish is an exit code; stubbing them keeps the run's
 # verdict a statement about branch freshness rather than about a delegated validator. The stubs
 # are proven live by the ship battery, which reproduces all eight arms from its own toolchain dir.
+#
+# THE VALIDATOR IS ASKED IN PROCESS, once per world (BL-878). Worlds A (exit 0) and B (exit 1) are also asked of the
+# program, and assertion 5 compares stdout, stderr and exit byte for byte.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -153,10 +156,10 @@ T5="$WORK/eng/core/scripts"; mkdir -p "$T5" || { echo "FIXTURE ERROR: mkdir $T5 
 for _s in retro-open.sh retro-close.sh snapshot-update.sh rotate-gate-adjudication.sh validate-artifact-budget.sh validate-snapshot-conservation.sh validate-held-stories.sh; do
   [ ! -f "$TOOLS/$_s" ] || cp "$TOOLS/$_s" "$T5/$_s" || { echo "FIXTURE ERROR: could not copy $_s to the engine copy" >&2; exit 2; }
 done
-# THE PRE-WRAP GATE. A consumer whose installed retro-close.sh or retro-open.sh predates the in-process wrap carries
-# neither half of it (`rc_main() {` or `rop_main() {`, the column-0 source guard) and SKIPs; exactly one half is a
-# respelled subject this fixture cannot drive, and FAILs, also beside a program that predates the wrap. An absent
-# program (/dev/null) is the PENDING path below, never this gate.
+# THE PRE-WRAP GATE. A consumer whose installed retro-close.sh, retro-open.sh or validate-mandatory-rules.sh predates the
+# in-process wrap carries neither half of it (`rc_main() {`, `rop_main() {` or `vmr_main() {`, the column-0 source guard)
+# and SKIPs; exactly one half, in any of the three, is a respelled subject this fixture cannot drive, and FAILs, also
+# beside a program that predates the wrap. An absent retro program (/dev/null) is the PENDING path below, never this gate.
 rc_halves() { # rc_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
   local d=0 g=0 x
   grep -qxF "$2() {" "$1"; x=$?
@@ -167,15 +170,16 @@ rc_halves() { # rc_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent)
   [ "$x" -ne 0 ] || g=1
   printf '%s%s' "$d" "$g"
 }
-_rh=11; _oh=11
+_rh=11; _oh=11; _vh=""
 [ "$RETRO_CLOSE" = /dev/null ] || _rh="$(rc_halves "$RETRO_CLOSE" rc_main)" || exit 2
 [ "$RETRO_OPEN" = /dev/null ] || _oh="$(rc_halves "$RETRO_OPEN" rop_main)" || exit 2
-case "$_rh/$_oh" in
-  11/11) : ;;
-  01/*|10/*|*/01|*/10)
-    bad "$RETRO_CLOSE (rc_main: $_rh) or $RETRO_OPEN (rop_main: $_oh) carries one half of the in-process wrap (entry line, column-0 source guard) -- a respelled subject this fixture cannot drive"
+_vh="$(rc_halves "$VMR" vmr_main)" || exit 2
+case "$_rh/$_oh/$_vh" in
+  11/11/11) : ;;
+  *01*|*10*)
+    bad "$RETRO_CLOSE (rc_main: $_rh), $RETRO_OPEN (rop_main: $_oh) or $VMR (vmr_main: $_vh) carries one half of the in-process wrap (entry line, column-0 source guard) -- a respelled subject this fixture cannot drive"
     report_end retro-branch-behind-main ;;
-  *) echo "SKIP: retro-branch-behind-main: $RETRO_CLOSE (rc_main: $_rh) or $RETRO_OPEN (rop_main: $_oh) predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+  *) echo "SKIP: retro-branch-behind-main: $RETRO_CLOSE (rc_main: $_rh), $RETRO_OPEN (rop_main: $_oh) or $VMR (vmr_main: $_vh) predates the in-process wrap"; fx_skip_exit "$DIR" ;;
 esac
 if [ "$RETRO_CLOSE" != /dev/null ]; then
   inproc_load "$T5/retro-close.sh" || { echo "FIXTURE ERROR: inproc_load of the engine copy $T5/retro-close.sh failed" >&2; exit 2; }
@@ -405,15 +409,21 @@ D_SUMMARY="Sprint 900: $((8 - 1)) of 8 checks verified; 1 SKIPPED (check 7)."
 # Every field is a fact the check emits, so a subject printing nothing scores NONE/-/-/-/…
 # and fails every arm rather than passing any.
 #
-# Each run's output and rc are kept at $WORK/out-<tag>-<world>[.rc] so assertions 2-4 read the SAME runs
-# as the battery.
+# Each run is in process and kept at $WORK/out-<tag>-<world>: .o, .e and .rc, and the bare name holding stdout then
+# stderr, so assertions 2-4 read the SAME runs as the battery. INPROC_LOADED is emptied for the call: retro-close.sh is
+# the loaded program, and inproc_run would count the pass on its row. FXCELL is set on the command-line starts of worlds
+# a and b alone (out-<tag>-<world>-cli.*): the validator runs its siblings by path, and an in-process call would hand
+# them the tag.
 
 A_ORDER="a b c d e f g h"
 battery() {
   local D="$1" tag="$2" worlds="${3:-$A_ORDER}" out rc t="" cur="" w wp
-  # The cell id is the world's letter: battery runs in $( ), where a counter is lost.
-  run()  { out="$( cd "$1" && FXCELL="cli-bat-$cur" bash "$D/validate-mandatory-rules.sh" 900 2>&1 )"; rc=$?
-           printf '%s\n' "$out" > "$WORK/out-$tag-$cur"; printf '%s' "$rc" > "$WORK/out-$tag-$cur.rc"; }
+  run()  { local f="$WORK/out-$tag-$cur"
+           ( cd "$1" && INPROC_LOADED="" && inproc_run "$D/validate-mandatory-rules.sh" vmr_main 900 ) > "$f.o" 2> "$f.e"; rc=$?
+           printf '%s' "$rc" > "$f.rc"; out="$(cat "$f.o" "$f.e")"; printf '%s\n' "$out" > "$f"
+           case "$cur" in a|b) ;; *) return 0 ;; esac
+           ( cd "$1" && FXCELL="cli-bat-$cur" bash "$D/validate-mandatory-rules.sh" 900 ) > "$f-cli.o" 2> "$f-cli.e"
+           printf '%s' "$?" > "$f-cli.rc"; }
   c7()   { awk '/^  CHECK 7: /{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   summ() { awk '/checks (passed|verified)/{ sub(/^[ ]+/,""); print; exit }' <<<"$out"; }
   tok() {
@@ -465,7 +475,7 @@ battery() {
 EXPECTED="a:PASS/-/X/-/all7/0 b:FAIL/${BEHIND}/X/m/nosumm/1 c:PASS/-/X/-/all7/0 d:SKIP/-/X/-/skip7/0 e:PASS/-/X/-/all7/0 f:PASS/-/X/-/all7/0 g:FAIL/${BEHIND}/R/m/nosumm/1 h:PASS/-/N/-/all7/0"
 
 # --- 1. the shipping validator answers every arm ------------------------------
-# The copy sits at a path ending in core/scripts, so each start is counted against the subject's row.
+# The copy sits at a path ending in core/scripts, so each start and each in-process pass counts on the subject's rows.
 toolchain "$WORK/core/scripts" "$VMR"
 GOT="$(battery "$WORK/core/scripts" ship)"
 if [ "$GOT" = "$EXPECTED" ]; then
@@ -515,6 +525,16 @@ if [ "$(line_of "$OUT_A")" = "$L_A" ] \
 else
   bad "a refresh state was not named as expected — A=[$(line_of "$OUT_A")] G=[$(line_of "$OUT_G")] H=[$(line_of "$OUT_H")]"
 fi
+
+# --- 5. the program and the in-process call answer alike, one start per exit status --------
+for _w in a:0 b:1; do
+  _f="$WORK/out-ship-${_w%:*}"; _tw="$(twin_cmp "$_f-cli" "$_f")"
+  if [ "$_tw" = same ] && [ "$(cat "$_f.rc")" = "${_w#*:}" ]; then
+    ok "cli-bat-${_w%:*}: the validator started as a program and asked in process agree byte for byte on world ${_w%:*} (stdout, stderr, exit ${_w#*:})"
+  else
+    bad "cli-bat-${_w%:*}: the validator started as a program and asked in process differ on world ${_w%:*}, or the exit is not ${_w#*:}: $_tw (rc ip=$(cat "$_f.rc") cli=$(cat "$_f-cli.rc"))"
+  fi
+done
 
 # ============================================================================
 # PART 2 — retro.md Step 1's CARRY. Deploy-validate keeps committing to the sprint branch after
@@ -1988,4 +2008,4 @@ echo
 if [ "$PENDN" -gt 0 ]; then
   echo "retro-branch-behind-main: $PENDN PENDING row(s) skipping $SKIPPED -- their subjects have not arrived in this retro.md"
 fi
-report_end retro-branch-behind-main "$((32 - SKIPPED + PENDBAD))"
+report_end retro-branch-behind-main "$((34 - SKIPPED + PENDBAD))"

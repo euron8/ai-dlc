@@ -139,7 +139,10 @@
 #   2  -- usage error
 #
 # Compatible with bash 3.2+ (standard on macOS).
+#
+# Loadable: sourced, it defines vds_main and runs nothing; run as a program, it calls vds_main.
 
+vds_main() {
 set -u
 
 PROJECT_ROOT="${1:-.}"
@@ -247,3 +250,6 @@ if [ -n "$SKIPS" ]; then
 fi
 echo "PASS: all per-sprint planning artifacts are sprint-stamped ($DISK_CHECKED artifact name(s) checked on disk, $LAYER_FILES layer file(s) scanned)."
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+vds_main "$@"

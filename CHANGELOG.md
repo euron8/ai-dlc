@@ -19,6 +19,83 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1382.0] - 2026-12-23
+
+### The Check 23 script can be loaded by its test (BL-878)
+
+- On a project, `validate-draft-stamps.sh`, which refuses a planning gate when a per-sprint planning document is written without its sprint directory, now keeps its code in a function and runs it only when it is started as a program. What it prints and its exit codes are the same.
+- Its test, `check-23-draft-stamps`, loads the script and calls it instead of starting it for each case. It still starts it three times, once per exit code, and checks that both ways give the same output, errors and exit code. Shell starts, before and after: 7 and 5. No run time is claimed.
+- The test now checks why the script refused, not only that it did. It also covers two cases it did not have: a path that is not a directory, and a project with no planning documents and no custom layer.
+- A project that receives the test before the new script sees a SKIP line that says so.
+
+
+### A planning gate no longer hashes the whole project because a recorded command holds a `.` (BL-1365)
+
+- For a project whose planning, story or sprint-review files record commands in `derived` blocks. A command such as `grep -c . file` or `grep -c '' file` made the gate read its pattern as the project directory, so every pass hashed every file of the project, `.git` and `node_modules` included, and wrote a row for each. On one project the record of a single pass was 115 MB.
+- The record now holds the files under the gate's read roots and the files or directories the commands name. The gate does not enter `.git` or `node_modules` on its own; a file that a command names inside `node_modules` is still recorded.
+- A command that really reads the whole project, such as `grep -r word .`, no longer adds the files it read to the record.
+
+### A gate pass leaves out the pipeline's own session files
+
+- Wait markers, saved agent messages, gate checkpoints and the other session files under `_bmad-output/` that the pipeline declares temporary are no longer part of what a gate pass hashes. The retro drafts stay in.
+- One of those declared session files that is deleted while a pass is reading the tree no longer refuses the pass with CARRY-UNREADABLE. Two refusals remain: a session file ending in `.md` that disappears early in the pass can still refuse it with CARRY-DERIVATION-LIST, and any other file under a read root that disappears still refuses it, the short-lived copies made while the pipeline snapshot is written included.
+
+### After the pull
+
+- Oversized `*.merge-subjects.tsv` and `*.subjects.tsv` files already in `_bmad-output/gate-adjudication/` stay on disk; nothing deletes them.
+- The first pass of each gate after the pull is adjudicated in full, because the files that decide how a check is judged have changed.
+- This does not promise that a later pass carries a check forward. While a read root as wide as `_bmad-output/**` is declared in `extensions/gate-read-roots.json`, logs that change between passes are still hashed and the check is judged again.
+
+
+### The self-update push test loads the scripts it checks instead of starting them (BL-878)
+
+- A test that ships changes, `self-update-fixture-log`; no engine script, hook or validator does. It covers the check that decides whether a self-update may push.
+- The self-update gate and `apply.sh` are now loaded and called by the test. This test no longer starts the gate as a program; `self-update-gate`, which you also receive, still does. The one run of the installed push script stays a separate program, and a loaded run on the same files is compared with it: same output, same errors, same exit, and both pushes land.
+- If your installed gate, push script or `apply.sh` is older than this test, the parts that need the newer form print `SKIP` and name what was not checked. The rest of the test still runs.
+
+
+### `validate-hook-registration.sh` can be loaded by a test (BL-878)
+
+- On a project, the check that every AI/DLC hook on disk is registered in your settings behaves as before. It now keeps its code in a function and runs it only when it is started as a program. What it prints and its exit codes are the same.
+- At your next pull 12 fixtures re-run once: `apply-restamp-worklist` and its `-b` and `-c` shards, `emit-report-refusal`, `gate-transition`, `hook-registration-join`, `post-write-gates`, `retro-compliance-workflow`, `story-evidence-receipts`, `story-evidence-scaffold`, `taught-schema` and `validator-path-resolution`.
+
+### The tests for that check ask it in process (BL-878)
+
+- `hook-registration-join` started the check as a separate program for each of its 11 cases. It now loads the script once and calls it, and keeps five program starts that must match the loaded answer exactly: one for each exit code, `--help`, and an unknown flag.
+- `post-write-gates` asks two more scripts in process, `hard-blockers.sh` and this check. Its shell starts go from 116 to 114. No run time is claimed.
+- If a script on your project predates its own change of this kind, the test that needs it says so and skips.
+
+
+### Four tests of the retro-close validator ask it in process instead of starting it for every case (BL-878)
+
+- For projects that run the shipped tests. `validate-mandatory-rules.sh` runs at every retro close. Four tests started it as a separate program for each case: `mandatory-rules-snapshot-position`, `mandatory-rules-skip-accounting`, `retro-branch-behind-main` and `story-corpus-sprint-slot`. They now load it and ask it inside the test: 52 program starts become 8. `story-corpus-sprint-slot` does the same with `sprint-status.sh`, 5 starts to 2.
+- Each of the four tests still starts the validator twice as a program, and `story-corpus-sprint-slot` also starts `sprint-status.sh` twice: once where the script passes and once where it fails. `retro-branch-behind-main` keeps the program starts it had of its own two scripts, `retro-open.sh` and `retro-close.sh`. Each kept start of the validator and of `sprint-status.sh` has its output and exit code compared byte for byte with the answer inside the test. Every existing check is kept.
+- No installed script changes, and a retro close reports exactly what it did before.
+- On a project whose installed `validate-mandatory-rules.sh` is older than these tests and cannot be loaded this way, each of the four prints a SKIP line that says so. The push then names that test PENDING, so it is not counted as an ordinary pass, and the push does not fail.
+
+
+### A shipped test of the retro-compliance check starts four fewer programs per run (BL-878)
+
+- `validate-mandatory-rules-revive` is a test your project receives. It set up its sprint by starting `sprint-status.sh` twice, and its two loaded runs of the validator each started `validate-retro-evidence.sh`. It now loads both scripts and calls them, so each run starts four fewer programs. No run time is claimed.
+- The test still starts `validate-mandatory-rules.sh` twice as a program, and compares its output and exit code with the loaded copy byte for byte.
+- The two setup steps are now checked. Before, a failed step showed up only as a later failure with a misleading message.
+- `validate-mandatory-rules.sh`, `validate-retro-evidence.sh` and `sprint-status.sh` do not change, and neither does anything they report.
+
+
+### The fold-architect-ledger-join test asks three more scripts in process instead of starting them (BL-878)
+
+- This test checks that a bug-fix story folded into a sprint was seen by an architect. It started `stamp-story-provenance.sh`, `validate-provenance-block.sh` and `gate-slice.sh` as separate programs 31 times, and no row of its declarations named those starts. It now loads each script and calls it.
+- Shell starts per run, before and after: 62 and 31. The same 79 assertions run. No run time is claimed.
+- On a project only the test's own files change. If an installed copy of one of the three scripts is too old to be loaded, the test says so by name and skips. It skips before it reports any required script as read, so the push still passes and marks the test with a PENDING row, which says it checked nothing.
+
+
+### Sessions outside the pipeline stop paying for the adversarial-cycle check, and the check asks each question once (BL-1371)
+
+- For projects whose current sprint has no artifact directory yet: a plain session, or one that ran only `/ai-dlc-update`, no longer writes an `ADVERSARIAL_STATE_UNADJUDICABLE` row to the continuation log each time it stops. A pipeline session, and one whose transcript cannot be read, still write it. If no pipeline session stops, the log does not say that the sprint could not be scoped until one does.
+- A plain session's Agent, Task, Skill and TaskCreate calls no longer run the adversarial-cycle check, so they no longer wait for it and are no longer refused because a review series has stopped. They also no longer write that check's log rows. A plain session is one whose transcript was read and shows no typed `/ai-dlc` or `/ai-dlc-update` command, no Skill call of `ai-dlc`, and no harness record that the skill is loaded. A pipeline lead, also one that a compaction continued in a new session file, is checked and refused as before, and so is a session whose transcript is empty or cannot be read.
+- The convergence check asks whether the operator said a cited sentence once per run, where it used to ask again for every rule that read the same record. Its verdicts, messages and exit codes are the same.
+- The architecture index script ends by returning on its two error paths, so it cannot hang in node's exit. Its messages and exit codes are the same.
+
 ## [0.1381.0] - 2026-12-23
 
 ### Decisions that held the lead for hours now proceed after a 30-minute veto window (BL-972)

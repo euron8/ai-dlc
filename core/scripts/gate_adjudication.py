@@ -3,6 +3,7 @@
 # runs this file with the same argv the heredoc it replaces received. Importable: the
 # top-level flow is main(), and the functions are module attributes.
 import calendar
+import fnmatch
 import glob
 import hashlib
 import json
@@ -1076,6 +1077,8 @@ SEAL_LIB = ""
 CARRY_BY_GATE = {}
 READ_ROOTS = {}
 CARRY_EXCLUDE = []
+# Directory names no subject walk descends into: a repository's own store and an installed dependency tree.
+PRUNED_DIRS = (".git", "node_modules")
 ROOTS_EXT = "gate-read-roots.json"
 NEVER_CARRY = {"3", "3a"}
 CARRY_GATES = ("planning", "story", "sprint-review")
@@ -1243,7 +1246,17 @@ def load_arms(state, nonce):
     return d if isinstance(d, dict) else None
 
 
-def expand_template(root, tmpl, sprint, fail):
+def walk_files(top):
+    """Every file under `top`, descending into no child directory named in PRUNED_DIRS; `top` itself is walked
+    whatever its name."""
+    for dp, dns, fns in os.walk(top):
+        dns[:] = [d for d in dns if d not in PRUNED_DIRS]
+        for fn in fns:
+            yield os.path.join(dp, fn)
+
+
+def fill_template(tmpl, sprint, fail):
+    """The template with its sprint in, or a CARRY-BAD-TEMPLATE refusal."""
     if (os.path.isabs(tmpl) or ".." in tmpl.split("/") or "{" in tmpl.replace("{sprint}", "")
             or "}" in tmpl.replace("{sprint}", "")):
         fail(f"CARRY-BAD-TEMPLATE: subject template {tmpl!r} must be project-root-relative, hold no '..' "
@@ -1251,12 +1264,15 @@ def expand_template(root, tmpl, sprint, fail):
     if "**" in (tmpl[:-3] if tmpl.endswith("/**") else tmpl):
         fail(f"CARRY-BAD-TEMPLATE: subject template {tmpl!r} uses `**` other than as a trailing `/**`, which "
              f"the read walks recursively and a glob does not.")
-    t = tmpl.replace("{sprint}", str(sprint))
+    return tmpl.replace("{sprint}", str(sprint))
+
+
+def expand_template(root, tmpl, sprint, fail):
+    t = fill_template(tmpl, sprint, fail)
     out = set()
     if t.endswith("/**"):
-        for dp, _dn, fns in os.walk(os.path.join(root, t[:-3])):
-            for fn in fns:
-                out.add(os.path.relpath(os.path.join(dp, fn), root))
+        for p in walk_files(os.path.join(root, t[:-3])):
+            out.add(os.path.relpath(p, root))
     else:
         for p in glob.glob(os.path.join(root, t)):
             if os.path.isfile(p):
@@ -1334,7 +1350,9 @@ def run_derivations(root, sc, lead, paths, fail):
 
 def derived_operands(root, md_files, fail):
     """{file: {path operands of its `derived` commands}} from `validate-artifact-derivations.sh --list`,
-    asked once per file set in a run."""
+    asked once per file set in a run. A file operand is itself; a directory operand is the files under it,
+    except that a token resolving to the project root (`.`, `''`, `./`, which are as often a grep pattern)
+    and a directory named by or inside a PRUNED_DIRS name are no operand."""
     key = (root, tuple(sorted(md_files)))
     if key not in _OPS_MEMO:
         _OPS_MEMO[key] = _derived_operands(root, md_files, fail)
@@ -1353,6 +1371,7 @@ def _derived_operands(root, md_files, fail):
     if lrc != 0:
         fail(f"CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited {lrc}; the "
              f"files the subjects' derivations name cannot be derived.")
+    rroot = os.path.realpath(root)
     for line in lout.splitlines():
         m = re.match(r"^  (.*?):([0-9]+)  (.*)$", line)
         if not m:
@@ -1368,10 +1387,10 @@ def _derived_operands(root, md_files, fail):
             ap = os.path.join(root, tk)
             if os.path.isfile(ap):
                 ops.setdefault(f, set()).add(os.path.relpath(ap, root))
-            elif os.path.isdir(ap):
-                for dp, _dn, fns in os.walk(ap):
-                    for fn in fns:
-                        ops.setdefault(f, set()).add(os.path.relpath(os.path.join(dp, fn), root))
+            elif (os.path.isdir(ap) and os.path.realpath(ap) != rroot
+                  and not any(c in PRUNED_DIRS for c in tk.split("/"))):
+                for p in walk_files(ap):
+                    ops.setdefault(f, set()).add(os.path.relpath(p, root))
     return ops
 
 
@@ -1431,10 +1450,25 @@ def roots_files(root, gt, sprint, map_path, fail):
     return files
 
 
-def carry_excluded(root, sprint, fail):
-    out = set()
-    for t in CARRY_EXCLUDE:
-        out |= expand_template(root, t, sprint, fail)
+def carry_excluded(files, sprint, fail):
+    """The members of `files` a `carry_exclude` template names, matched on the PATH and never on the disk: a run-state
+    file deleted since the roots were listed is still excluded. A template reads as expand_template reads it: a
+    trailing `/**` is every path under the directory, anything else a glob whose `*` crosses no `/` and matches no
+    leading dot."""
+    under, globs, out = [], [], set()
+    for tmpl in CARRY_EXCLUDE:
+        t = fill_template(tmpl, sprint, fail)
+        if t.endswith("/**"):
+            d = os.path.normpath(t[:-3])
+            under.append("" if d == "." else d + "/")
+        elif not t.endswith("/"):
+            globs.append(os.path.normpath(t).split("/"))
+    for p in files:
+        q = p.split("/")
+        if p.startswith(tuple(under)) or any(
+                len(g) == len(q) and all(fnmatch.fnmatchcase(b, a) and (a[:1] == "." or b[:1] != ".")
+                                         for a, b in zip(g, q)) for g in globs):
+            out.add(p)
     return out
 
 
@@ -1452,12 +1486,12 @@ def check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail):
 
 
 def _check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail):
-    # The hash covers the read_roots less `carry_exclude`, the gate's own run-written state (the brief's roots,
-    # `--read-roots`, keep the excluded ones); the derived-block operands are dropped the same way.
+    # The hash covers the read_roots less `carry_exclude`, the gate's own run-written state and the session's run
+    # state (the brief's roots, `--read-roots`, keep the excluded ones); the derived-block operands are dropped the same way.
     files = roots_files(root, gt, sprint, map_path, fail)
     for f in list(files):
         files |= ops.get(f, set())
-    files -= carry_excluded(root, sprint, fail)
+    files -= carry_excluded(files, sprint, fail)
     if not files:
         return [], "EMPTY"
     rows = []

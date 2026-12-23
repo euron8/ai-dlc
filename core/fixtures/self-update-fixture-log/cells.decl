@@ -19,5 +19,8 @@ cli core/skills/ai-dlc-update/reconcile/self-update-push.sh ud4-new
 nested core/skills/ai-dlc-update/reconcile/self-update-push.sh core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh why=the wrapper starts the gate-record checker beside itself as a program (bash "$CHECKER") before the hook, in the program and under each pass's #inproc marker
 # Part D12p drives the REAL wrapper once from a consumer's installed reconcile directory
 # (.claude/skills/ai-dlc-update/reconcile/self-update-push.sh), which the invocation judge's install map counts against its core/
-# row (BL-1268 item 12); its checker child is covered by the nested row above.
+# row (BL-1268 item 12). It is kept because its stderr is an outcome no other cell has: the checker the self-update commit
+# wrote, marked, judging the push. An in-process sup_main pass of the installed copy over the same world at the same path is
+# compared with it byte for byte. The checker child of each is covered by the nested row above; the pass logs its #inproc
+# marker under the core path, which the nested row is matched on.
 cli core/skills/ai-dlc-update/reconcile/self-update-push.sh cli-d12p-push

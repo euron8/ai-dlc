@@ -45,12 +45,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 pick() { for c in "$@"; do [ -n "$c" ] && [ -f "$c" ] && { printf '%s' "$c"; return; }; done; }
 PWG="$(pick "$HERE/../../skills/ai-dlc-update/reconcile/post-write-gates.sh" \
             "$HERE/../../../.claude/skills/ai-dlc-update/reconcile/post-write-gates.sh")"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
 if [ -z "$PWG" ]; then
   echo "SKIP: subject absent — reconcile/post-write-gates.sh predates this fixture's pull"
   fx_skip_exit "$HERE"
 fi
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/post-write-gates.sh"
 RDIR="$(cd "$(dirname "$PWG")" && pwd)"
 # The hook-registration gate runs the CONSUMER's installed validator, so the seeded consumer gets a
 # copy of the real one: core/scripts/ in the distribution, scripts/ai-dlc/ on a consumer.
@@ -102,6 +100,7 @@ done
 [ -n "$STS" ] && [ -n "$SPB" ] && [ -n "$SGV" ] \
   || { echo "FIXTURE BROKEN: sync-taught-schema.sh or its two schemas found in neither layout (script='$STS' schemas='$SPB' '$SGV')" >&2; exit 2; }
 STS="$(cd "${STS%/*}" && pwd)/sync-taught-schema.sh"
+HRV="$(cd "${HRV%/*}" && pwd)/validate-hook-registration.sh"
 echo "post-write-gates: taught-schema from $STS, $SPB, $SGV"
 # IN PROCESS (BL-878). The fixture's own drives of sync-taught-schema.sh are sts_f calls (sts_main, a pass of $STS); one program
 # start per distinct outcome (cli-ts-render, cli-ts-decoy) is compared byte for byte with its in-process twin.
@@ -128,6 +127,49 @@ sts_f() { # sts_f <installed copy> [args...] -> sts_main's stdout, stderr and ex
   local _f="$1"; shift
   case "$_f" in */sync-taught-schema.sh) ;; *) echo "FIXTURE BROKEN: sts_f was handed $_f, not a sync-taught-schema.sh" >&2; return 125 ;; esac
   ( [ "$_f" = "$STS" ] || INPROC_LOADED="$STS"; inproc_run "${_f%/*}/sync-taught-schema.sh" sts_main "$@" )
+}
+# The two world controls below ask hard-blockers.sh and the consumer copy of the hook-registration validator in process too.
+# Neither is ever inproc_load-ed: INPROC_LOADED is the runner and pwg_ip relies on it. Each is gated like the two above.
+wc_halves() { # wc_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_bh="$(wc_halves "$RDIR/hard-blockers.sh" hb_main)" || exit 2
+case "$_bh" in
+  11) : ;;
+  00) echo "SKIP: post-write-gates: $RDIR/hard-blockers.sh predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$RDIR/hard-blockers.sh carries one half of the in-process wrap (hb_main line, column-0 source guard: $_bh) -- a respelled subject this fixture cannot drive"
+     report_end post-write-gates ;;
+esac
+_rh="$(wc_halves "$HRV" hr_main)" || exit 2
+case "$_rh" in
+  11) : ;;
+  00) echo "SKIP: post-write-gates: $HRV predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$HRV carries one half of the in-process wrap (hr_main line, column-0 source guard: $_rh) -- a respelled subject this fixture cannot drive"
+     report_end post-write-gates ;;
+esac
+# Every `!` input is named here, below every SKIP gate: a run that ends in a SKIP names none, and hermetic-run.sh reports it
+# as PENDING on a consumer, never as a pass.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/post-write-gates.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/hard-blockers.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-hook-registration.sh"
+echo "HERMETIC-CONSUMED core/scripts/sync-taught-schema.sh"
+echo "HERMETIC-CONSUMED core/schemas/provenance-block.json"
+echo "HERMETIC-CONSUMED core/schemas/gate-adjudication-verdict.json"
+hb_f() { # hb_f [args...] -> hb_main's stdout, stderr and exit: a pass of hard-blockers.sh at its own path
+  ( INPROC_LOADED=""; inproc_run "$RDIR/hard-blockers.sh" hb_main "$@" )
+}
+hr_f() { # hr_f <installed copy> [args...] -> hr_main's stdout, stderr and exit, logged as a pass of $HRV
+  local _f="$1"; shift
+  case "$_f" in */validate-hook-registration.sh) ;; *) echo "FIXTURE BROKEN: hr_f was handed $_f, not a validate-hook-registration.sh" >&2; return 125 ;; esac
+  ( INPROC_LOADED="$HRV"; inproc_run "${_f%/*}/validate-hook-registration.sh" hr_main "$@" )
 }
 ts_same() { # ts_same <cell-id> -> 0 when $W/<id>.{ip,cl}.{out,err,rc} agree
   cmp -s "$W/$1.ip.out" "$W/$1.cl.out" && cmp -s "$W/$1.ip.err" "$W/$1.cl.err" && cmp -s "$W/$1.ip.rc" "$W/$1.cl.rc"
@@ -211,10 +253,7 @@ printf '%s\n' '# Implementation' '' '- Dev teammates run live smoke tests' \
 moved() { printf '# Moved step\n\nowner: %s\npad line one, unchanged across the range.\npad line two, unchanged across the range.\nrule: %s\n' "$1" "$2"; }
 moved '{project_name}' base-text > "$RD/core/skills/ai-dlc/steps/moved.md"
 cp "$STS" "$RC/scripts/ai-dlc/sync-taught-schema.sh"
-echo "HERMETIC-CONSUMED core/scripts/sync-taught-schema.sh"
 cp "$SPB" "$SGV" "$RC/.claude/schemas/"; cp "$SPB" "$SGV" "$RX/.claude/schemas/"
-echo "HERMETIC-CONSUMED core/schemas/provenance-block.json"
-echo "HERMETIC-CONSUMED core/schemas/gate-adjudication-verdict.json"
 ts_region() { printf '# Taught\n\n<!-- BEGIN GENERATED: provenance-block/adversary-pass — source: .claude/schemas/provenance-block.json; do not edit by hand -->\n%s<!-- END GENERATED: provenance-block -->\n' "$1"; }
 ts_region '' > "$RC/.claude/skills/ai-dlc/steps/taught.md"
 ts_region $'stale example\n' > "$RX/.claude/skills/ai-dlc/steps/taught.md"
@@ -386,11 +425,11 @@ if [ -r "$LT/unread/.claude/team-roles/qa.md" ]; then
 else
   ok "WORLD: an unreadable team-role file is constructible, so A8d reaches grep's exit 2"
 fi
-wc_hb="$(bash "$RDIR/hard-blockers.sh" "$RD" "$R_BASE" "$RC" "$R_THEIRS" 2>/dev/null)"
+wc_hb="$(hb_f "$RD" "$R_BASE" "$RC" "$R_THEIRS" 2>/dev/null)"
 grep -qE '^HARD-[A-Z-]+ +(\.claude/)?skills/ai-dlc/steps/moved\.md' <<<"$wc_hb" \
   && ok "WORLD: hard-blockers WITHOUT --post-apply names the wrong-base artefact, so RHB can see a dropped flag" \
   || bad "WORLD: hard-blockers without --post-apply printed no HARD row for moved.md — RHB cannot discriminate"
-bash "$RC/scripts/ai-dlc/validate-hook-registration.sh" --root "$RX" > "$W/wc-decoy.o" 2>&1; wc_x=$?
+hr_f "$RC/scripts/ai-dlc/validate-hook-registration.sh" --root "$RX" > "$W/wc-decoy.o" 2>&1; wc_x=$?
 [ "$wc_x" = 1 ] && grep -qF 'ai-dlc-gone.sh' "$W/wc-decoy.o" \
   && ok "WORLD: the decoy tree fails hook-registration (DANGLING), so RHR can see a dropped --root" \
   || bad "WORLD: the decoy tree read rc=$wc_x, not 1 with a DANGLING row — RHR cannot discriminate"

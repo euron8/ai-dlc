@@ -1,0 +1,7 @@
+# check-23-draft-stamps: the script is loadable (vds_main), so every tree is judged in process (inproc_run in run.sh) and is
+# counted on the `inproc:` row of invocations.decl. One program start per exit code stays, each compared byte for byte
+# (stdout, stderr, exit) with the in-process pass on the same input: refuse = 1 (bad-disk), pass = 0 (good), usage = 2 (a
+# root that is no directory).
+cli core/scripts/validate-draft-stamps.sh cli-refuse
+cli core/scripts/validate-draft-stamps.sh cli-pass
+cli core/scripts/validate-draft-stamps.sh cli-usage

@@ -129,6 +129,7 @@ KIND_DONE=0
 TRANSCRIPT=""
 TRANSCRIPT_DIR=""
 FILES=()
+CITE_KEYS=(); CITE_OUTS=(); CITE_RCS=(); CITE_ASKED=0   # the citation answers of this run (record_core)
 # THE FIXTURE SEAM (--arms). CONTRACT:
 #   --arms <csv>, a subset of K,K2,K3,L,H,J2,J3 (the gate-only arms), runs everything a full run runs --
 #   argument parsing, ordering, arms A to J, --cycle-state, the terminal arm D and the exit -- and, of the
@@ -1686,16 +1687,33 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   # empty for a field carrying no parseable timestamp and the bound is then omitted.
   # Passed unconditionally, empty meaning no bound, so the literal sits on the invocation where
   # **I109** joins it to `--cite`.
-  local auth_ts cite_out
+  local auth_ts cite_out cite_key cite_i cite_since="${P_AT[$idx]:-}"
   auth_ts="$(cite_ts "$auth")"
   # STDOUT IS CAPTURED, NOT DISCARDED, and that is the whole of the third state's mechanism.
   # `--cite` emits `NOMATCH-NO-RECORDS` when the corpus held ZERO parseable operator-side
   # records and `NOMATCH` when it held records that did not carry the quote. Both exit 2, so
   # the status alone cannot separate them and the three other readers of this predicate are
   # unaffected by the distinction existing.
-  cite_out="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$auth_quote" \
-    --since "${P_AT[$idx]:-}" --authorized-at "$auth_ts" --quiet 2>/dev/null)"
-  cite_rc=$?
+  #
+  # ONE QUESTION IS ASKED ONCE PER RUN. Several arms validate the same record, and each ask reads the transcript
+  # corpus. The key is every value the child is given, the first four with their lengths so two different tuples cannot
+  # join to one string. ONLY 0 AND 2 ARE ANSWERS and only they are kept: any other exit is a tooling error, asked again.
+  # The memo is this shell's own arrays, so a caller inside `$( )` would lose what it stored.
+  cite_key="${#STEER_FLAG}:${#STEER_ARG}:${#cite_since}:${#auth_ts}:$STEER_FLAG$STEER_ARG$cite_since$auth_ts$auth_quote"
+  cite_rc=""
+  for ((cite_i = 0; cite_i < CITE_ASKED; cite_i++)); do
+    [ "${CITE_KEYS[$cite_i]}" = "$cite_key" ] || continue
+    cite_out="${CITE_OUTS[$cite_i]}"; cite_rc="${CITE_RCS[$cite_i]}"; break
+  done
+  if [ -z "$cite_rc" ]; then
+    cite_out="$(bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$auth_quote" \
+      --since "$cite_since" --authorized-at "$auth_ts" --quiet 2>/dev/null)"
+    cite_rc=$?
+    case "$cite_rc" in 0|2)
+      CITE_KEYS[CITE_ASKED]="$cite_key"; CITE_OUTS[CITE_ASKED]="$cite_out"; CITE_RCS[CITE_ASKED]="$cite_rc"
+      CITE_ASKED=$((CITE_ASKED + 1)) ;;
+    esac
+  fi
   # A CORPUS THAT HELD NOTHING IS THE ABSENT CORPUS, ONE STEP LATER. `steer_dir_has_transcript`
   # answers whether a `*.jsonl` is READABLE, never whether it holds a record, so a directory
   # of empty or sidechain-only transcripts sets STEER_FLAG, skips the two-tier branch above and

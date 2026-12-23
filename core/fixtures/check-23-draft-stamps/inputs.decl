@@ -1,1 +1,7 @@
-core/scripts/validate-draft-stamps.sh
+# The validator under test is the REQUIRED input; every tree it reads is seeded by seed.sh under mktemp.
+!core/scripts/validate-draft-stamps.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh

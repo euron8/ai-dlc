@@ -1,14 +1,15 @@
-# fold-architect-ledger-join drives four shipped programs and reads three step files. The fixture's OWN directory
+# fold-architect-ledger-join drives four shipped scripts in process and reads three step files. The fixture's OWN directory
 # (run.sh, graph-ledger.jsonl, graph-oneshot-s313.block) is copied by the runner, so it is not declared.
-# The subject: run.sh ends through fx_skip_exit before driving anything when the mode is missing (exit 0 on a
-# consumer, FIXTURE BROKEN in the distribution). REQUIRED, and its HERMETIC-CONSUMED line is printed after that guard.
+# The four scripts are REQUIRED: each has an `inproc:` row in invocations.decl. run.sh runs its SKIP gates before it
+# prints any HERMETIC-CONSUMED line, so a consumer whose script predates the --fold-architect mode or the in-process
+# wrap ends on its SKIP line with none printed. In the distribution those exits end FIXTURE BROKEN through fx_skip_exit.
 !core/scripts/validate-spawn-ledger.sh
-# The subject's sibling: --fold-architect runs it on the residue (FA_VPB), and run.sh drives it directly.
-core/scripts/validate-provenance-block.sh
-# The shipped stamp writer, run from each world root by stamp().
-core/scripts/stamp-story-provenance.sh
-# The manifest reader, driven by gs_planned() with --file naming gate-validation.md.
-core/scripts/gate-slice.sh
+# The subject's sibling: --fold-architect runs it on the residue (FA_VPB), and run.sh asks it through pb_f.
+!core/scripts/validate-provenance-block.sh
+# The shipped stamp writer, run from each world root by stamp() and run_cmds() through sp_f.
+!core/scripts/stamp-story-provenance.sh
+# The manifest reader, driven by gs_planned() with --file naming gate-validation.md, through gsl_f.
+!core/scripts/gate-slice.sh
 # The schema both provenance programs refuse to run without (validate-provenance-block.sh and
 # stamp-story-provenance.sh resolve it from the root's core/schemas/ first).
 core/schemas/provenance-block.json

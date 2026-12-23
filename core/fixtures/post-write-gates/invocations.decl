@@ -1,6 +1,7 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 # 89 to 124, BL-1179: the fifth gate (taught-schema) and the RTS arm. From one counted run (scripts/seed-verdict-store.sh).
-116 *
+# 116 to 114, BL-878: the two world controls (hard-blockers.sh, the hook-registration validator) run in process.
+114 *
 # sync-taught-schema.sh is never started at its declared path: run.sh and the gate start the consumer COPY at
 # <world>/consumer/scripts/ai-dlc/sync-taught-schema.sh, which does not end in /core/scripts/sync-taught-schema.sh
 # (the dist copy cannot be pointed at a consumer: its script-relative core/schemas/ wins). So 0 counted starts.
@@ -10,3 +11,10 @@
 2 inproc:core/scripts/sync-taught-schema.sh
 # Batch 286 (BL-878, the runner in process): this row, `*` and the two path rows set from one counted run (scripts/seed-verdict-store.sh) on dffc63c02.
 23 inproc:core/skills/ai-dlc-update/reconcile/post-write-gates.sh
+# Batch 286 (BL-878, the two world controls in process): these four rows and `*` set from one counted run
+# (scripts/seed-verdict-store.sh). The validator's starts are its consumer copy at scripts/ai-dlc/, counted here by the
+# judge's install map. Each path row is the runner's own three starts: two in-process arms and the cli-R0 cell.
+3 core/scripts/validate-hook-registration.sh
+1 inproc:core/scripts/validate-hook-registration.sh
+3 core/skills/ai-dlc-update/reconcile/hard-blockers.sh
+1 inproc:core/skills/ai-dlc-update/reconcile/hard-blockers.sh

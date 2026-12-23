@@ -1839,7 +1839,7 @@ CMAP="$CMW/map.yaml"; CMAP_ALL="$CMW/map-all.yaml"
 # real map's (checks 1, 20, 27 and 29 at planning). CMAP_NONE is the real map with no roots block at all.
 CMAP_NONE="$CMW/none/map.yaml"; mkdir -p "$CMW/none" || { echo "FIXTURE ERROR: carry maps dir" >&2; exit 2; }
 awk '/^read_roots:/ { skip = 1; next } skip && /^  / { next } { skip = 0 } /^carry_exclude:/ { next } { print }' "$MAP" > "$CMAP_NONE"
-awk '/^checks:/ { print "read_roots:"; print "  planning: [fxsubj/s{sprint}/**]"; print "  story: [fxstory/s{sprint}/**]"; print "carry_exclude: [fxsubj/s{sprint}/run-log.md]"; print "" } { print }' "$CMAP_NONE" > "$CMAP"
+awk '/^checks:/ { print "read_roots:"; print "  planning: [fxsubj/s{sprint}/**]"; print "  story: [fxstory/s{sprint}/**]"; print "carry_exclude: [fxsubj/s{sprint}/run-log.md, fxsubj/s{sprint}/.tmp.*, fxsubj/s{sprint}/.run/**]"; print "" } { print }' "$CMAP_NONE" > "$CMAP"
 awk 'function keep(i) { return i == "1" || i == "20" || i == "27" || i == "29" }
      NR == FNR { if ($0 ~ /^  - id: /) { id = $3; gsub(/"/, "", id) } if ($0 ~ /^    adjudication_by_gate: /) has[id] = 1; next }
      /^  - id: /{id=$3; gsub(/"/,"",id)}
@@ -2312,9 +2312,17 @@ PY
   if [ "$CVRC" -eq 2 ] && cvhas "REFUSED: DERIVATION-START: validate-artifact-derivations.sh could not be started over" && [ ! -e "$CG/$CSN.subjects.tsv" ]; then
     ok "CARRY-refuse-derivation-start: --subjects that cannot start validate-artifact-derivations.sh is refused (rc 2, DERIVATION-START), no subjects record written"
   else bad "CARRY-refuse-derivation-start: --subjects with no bash to start did not read DERIVATION-START (rc=$CVRC): $CVO"; fi
+  # The link is now at two names carry_exclude holds, one by a glob (`.tmp.*`) and one by a directory (`.run/**`): listed
+  # under the root and no file on disk, as a run-state file deleted while the pass reads the tree is. Each is excluded by
+  # its path, so the pass writes its record without them; the refusal names the one that was not.
+  mkdir "$CW/fxsubj/s1/.run" && ln -s "$CW/fxsubj/s1/does-not-exist" "$CW/fxsubj/s1/.run/x" \
+    && ln -s "$CW/fxsubj/s1/does-not-exist" "$CW/fxsubj/s1/.tmp.7" || { echo "FIXTURE ERROR: excluded links" >&2; exit 2; }
   cv "$CMAP" --subjects planning "$CSN"
-  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CSN.subjects.tsv"; then ok "CARRY-subjects-unreadable-allow: the same pass without the dangling link writes its subjects record (rc 0)"
-  else bad "CARRY-subjects-unreadable-allow: the pass without the link did not write its record (rc=$CVRC): $CVO"; fi
+  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CSN.subjects.tsv" && grep -q '^1	fxsubj/s1/a\.md	' "$CG/$CSN.subjects.tsv" && ! grep -qF '.tmp.7' "$CG/$CSN.subjects.tsv" \
+     && ! grep -qF '.run/x' "$CG/$CSN.subjects.tsv"; then
+    ok "CARRY-subjects-unreadable-allow: the same pass with a dangling link at a name a carry_exclude glob holds and one under a carry_exclude \`/**\` directory writes its subjects record (rc 0), the subject a row and neither link one"
+  else bad "CARRY-subjects-unreadable-allow: a dangling link at an excluded name refused the pass or is a row (rc=$CVRC): $CVO"; fi
+  rm -f "$CW/fxsubj/s1/.tmp.7" "$CW/fxsubj/s1/.run/x"
   # --- a template the read refuses: carry_exclude with a mid-path `**` or a `..`, and a read root with a `..`.
   awk '/^carry_exclude:/ { print "carry_exclude: [fxsubj/s{sprint}/**/run-log.md]"; next } { print }' "$CMAP" > "$CMW/map-glob.yaml"
   awk '/^carry_exclude:/ { print "carry_exclude: [../x/run-log.md]"; next } { print }' "$CMAP" > "$CMW/map-dots.yaml"
@@ -2406,6 +2414,58 @@ if [ "$CARRY_OK" -eq 1 ]; then
     ok "CARRY-merge-no-record: a merge whose merge-subjects record cannot be derived is refused (rc 2, MERGE-SUBJECTS-UNWRITTEN naming CARRY-DERIVATION-LIST), no MERGED, no verdict"
   else bad "CARRY-merge-no-record: a merge with no derivable merge-subjects record was not refused before its verdict (rc=$CVRC): $CVO"; fi
 fi
+
+# WALK world (BL-1365): what a `derived` command's operands add to the subject. The project root holds a stray file, `save/`,
+# `t/`, and `.git/` and `node_modules/` trees, none under a read root. Two states, each read once: the prior pass, whose
+# subject's one command is `grep -c . fxout/b.md` (`.` is the pattern, and also the root's own name), and a later --subjects
+# over a subject that names every other operand shape, each arm reading rows no other operand of that state can write.
+CP1="planning-$(cts -120 %Y%m%dT%H%M%SZ)"; CP2="planning-$(cts -60 %Y%m%dT%H%M%SZ)"; CP3="planning-$(cts -30 %Y%m%dT%H%M%SZ)"
+c_setw
+mkdir -p "$CW/.git" "$CW/node_modules/pkg" "$CW/fxdir/sub" "$CW/fxdir/.git" "$CW/fxdir/sub/node_modules" "$CW/fxsubj/s1/node_modules/dep" \
+  && ln -s "$CW" "$CW/selflink" || { echo "FIXTURE ERROR: walk world" >&2; exit 2; }
+for f in stray.txt save/s.txt .git/g.txt node_modules/pkg/named.js node_modules/pkg/other.js fxdir/sub/plain.txt fxdir/.git/g.txt \
+         fxdir/sub/node_modules/m.js fxsubj/s1/node_modules/dep/d.md fxsubj/s1/keep.md; do echo "$f" > "$CW/$f"; done
+printf 'alpha\n```derived\n$ grep -c . fxout/b.md\n1\n```\n' > "$CSUB"
+c_rows() { awk -F'\t' '$1 == "1" && $2 != "*" { print $2 }' "$1" 2>/dev/null; } # c_rows <record> -> check 1's paths
+c_has() { local r="$1" f; shift; for f in "$@"; do grep -qxF -- "$f" <<<"$r" || return 1; done; }     # every path is a row
+c_hasnt() { local r="$1" f; shift; for f in "$@"; do ! grep -qxF -- "$f" <<<"$r" || return 1; done; } # no path is a row
+c_prior "$CMAP" - - " (walk world)"
+CR1="$(c_rows "$CG/$CP1.subjects.tsv")"; CR2="$(c_rows "$CG/$CP1.merge-subjects.tsv")"
+if c_has "$CR1" fxsubj/s1/a.md fxout/b.md && c_has "$CR2" fxsubj/s1/a.md fxout/b.md && [ "$CR1" = "$CR2" ] \
+   && c_hasnt "$CR1" stray.txt save/s.txt t/subagents/agent-a0123456789abcdef.meta.json .git/g.txt node_modules/pkg/other.js; then
+  ok "CARRY-walk-dot: a subject whose command is \`grep -c . fxout/b.md\` records itself and fxout/b.md in both the subjects and the merge-subjects record, and no stray, save/, t/, .git/ or node_modules/ file"
+else bad "CARRY-walk-dot: the \`.\` token did not leave exactly the named operand ($(grep -c . <<<"$CR1") and $(grep -c . <<<"$CR2") rows): $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
+if [ "$CARRY_OK" -eq 1 ]; then
+  c_arms "$CP2"; echo changed >> "$CW/stray.txt"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && [ -s "$CG/$CP2.carry.tsv" ] && grep -qx changed "$CW/stray.txt"; then
+    ok "CARRY-walk-carries: with a file outside every root edited since, a subject carrying \`grep -c . fxout/b.md\` still carries (CARRY 1 $CP1)"
+  else bad "CARRY-walk-carries: an unrelated edit refused the carry of a subject whose command holds a \`.\` token (rc=$CVRC): $CVO"; fi
+  rm -f "$CG/$CP2.carry.tsv"; echo beta >> "$CSUB"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECT-MOVED" && ! cvhas "CARRY 1 "; then
+    ok "CARRY-walk-moved: the same plan with the subject itself edited reads ADJUDICATE 1 CARRY-SUBJECT-MOVED, none carried"
+  else bad "CARRY-walk-moved: an edited subject did not read CARRY-SUBJECT-MOVED (rc=$CVRC): $CVO"; fi
+fi
+printf '```derived\n$ grep -c '"''"' fxout/b.md\n1\n$ ls selflink\nx\n$ ls fxdir\nsub\n$ ls node_modules\npkg\n$ cat node_modules/pkg/named.js\nx\n```\n' > "$CSUB"
+c_arms "$CP3"
+cv "$CMAP" --subjects planning "$CP3"
+CR1="$(c_rows "$CG/$CP3.subjects.tsv")"
+if [ "$CVRC" -eq 0 ] && c_has "$CR1" fxsubj/s1/a.md fxout/b.md && c_hasnt "$CR1" stray.txt save/s.txt t/subagents/agent-a0123456789abcdef.meta.json .git/g.txt; then
+  ok "CARRY-walk-empty: the empty pattern of \`grep -c '' fxout/b.md\` is no operand -- fxout/b.md is a row, no stray, save/, t/ or .git/ file is"
+else bad "CARRY-walk-empty: the empty token walked the project root, or the named file is no row (rc=$CVRC): $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
+if c_has "$CR1" fxout/b.md && c_hasnt "$CR1" selflink/stray.txt selflink/save/s.txt; then
+  ok "CARRY-walk-link: a link to the project root is no operand -- none of the root's files is a row under selflink/"
+else bad "CARRY-walk-link: \`ls selflink\` walked the project root through the link: $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
+if c_has "$CR1" fxdir/sub/plain.txt && c_hasnt "$CR1" fxdir/.git/g.txt fxdir/sub/node_modules/m.js; then
+  ok "CARRY-walk-prune: \`ls fxdir\` records the directory's plain file and nothing under its .git/ or its nested node_modules/"
+else bad "CARRY-walk-prune: the walk of an operand directory lost its plain file or entered .git/ or node_modules/: $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
+if c_has "$CR1" node_modules/pkg/named.js && c_hasnt "$CR1" node_modules/pkg/other.js; then
+  ok "CARRY-walk-named: a file a command names inside node_modules/ is a row, and \`ls node_modules\` adds none of its siblings"
+else bad "CARRY-walk-named: the named file is no row, or \`ls node_modules\` was walked: $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
+if c_has "$CR1" fxsubj/s1/keep.md && c_hasnt "$CR1" fxsubj/s1/node_modules/dep/d.md; then
+  ok "CARRY-walk-root: a \`/**\` read root records its files and none under a node_modules/ inside it"
+else bad "CARRY-walk-root: the read root lost its own file or entered node_modules/: $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
 
 # ARGV world (BL-1330): the planning root holds more .md paths than one argv can carry (1600 paths of ~770 bytes, over
 # the 1 MiB ARG_MAX by bytes alone, so the overflow does not depend on the environment's size). --subjects and --merge

@@ -1,10 +1,15 @@
-# Counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The checker's starts are the five cli
-# cells of cells.decl plus nine the self-update-push.sh makes in UD4 (nested): the three cli twins of the wrapper and
-# the three in-process passes each start it beside themselves at self-update-push.sh:170 (the `same` pass refuses at
-# :141 first, before the checker). The wrapper is run three times in process (the inproc: row) and started three times
-# as a program (the cli twins). Every other bash start is a world builder, the gate, the hook shims and apply.sh.
-28 *
-10 core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
+# Counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The checker's 11 starts are the five cli
+# cells of cells.decl plus six the self-update-push.sh makes beside itself (nested): in UD4 the `first` and `new` runs of the
+# wrapper, as a program and in process (the `same` runs refuse before the checker), and in D12p the program and its
+# in-process twin. The wrapper is run four times in process (the inproc: row) and started four times as a program (the
+# cli twins). self-update-gate.sh (G4) and apply.sh (UD6) are each run once in process and never started. Every other bash
+# start is a world builder, a hook shim or a child one of these four subjects starts.
+27 *
+11 core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
 4 core/skills/ai-dlc-update/reconcile/self-update-push.sh
+0 core/skills/ai-dlc-update/reconcile/self-update-gate.sh
+0 core/skills/ai-dlc-update/reconcile/apply.sh
 51 inproc:core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
-3 inproc:core/skills/ai-dlc-update/reconcile/self-update-push.sh
+4 inproc:core/skills/ai-dlc-update/reconcile/self-update-push.sh
+1 inproc:core/skills/ai-dlc-update/reconcile/self-update-gate.sh
+1 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
