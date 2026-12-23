@@ -59,10 +59,10 @@ planning gate that edits `scripts/*.sh`.
 <!-- GATE_MANIFEST v1 -->
 | Gate type      | Required checks                                                 |
 |----------------|-----------------------------------------------------------------|
-| universal      | 1, 2, 2a, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure  |
+| universal      | 1, 2, 2a, 2c, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure |
 | planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 29a, 32, 33, 34, 35, 36, 37        |
 | story          | 3a, 3b, 5, 17, 24, 30, 31                                       |
-| implementation | 2c, 5, 5j, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22, 22r           |
+| implementation | 5, 5j, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22, 22r               |
 | sprint-review  | 18, 20, 21                                                      |
 | retro          | 8, 9, 17, core-layer-immutability                               |
 <!-- GATE_MANIFEST_END -->
@@ -325,15 +325,21 @@ Two arms, either satisfies (dual-arm OR):
 <!-- CHECK_LOADED: 2 -->
 
 - Run `scripts/ai-dlc/validate-escalation-status-vocabulary.sh --open docs/escalations/pending.md` and read its output: each `HARD_BLOCK` and `DEFERRAL_REQUEST` entry's header with its line range and its body, one `OPEN-UNACTED <STATUS> <n>` line per other open status, each statusless entry's header, then `OPEN <k> of <m>`. An absent or empty file prints `OK: EXAMINED NOTHING`. On each `TRUNCATED read lines X-Y` line, Read those lines in `offset`/`limit` chunks of at most 16 KB. Never Read `pending.md` whole.
-- **First, the vocabulary.** Run
+- **First, the vocabulary.** Row `2c` at this gate's nonce decided the vocabulary script at gate entry. Read it with
 
-      scripts/ai-dlc/verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md
+      scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> list
 
+  and do not run the separate vocabulary command again.
   The branches below are a closed set with no else, so an entry on a token outside it
   is neither blocked, surfaced nor recorded — no verdict is computed for it and this
   check reports PASS regardless. The script derives the set from `escalations.md` and
-  FAILS the gate on any entry outside it. Run it before the branches, not after: a
+  FAILS the gate on any entry outside it. A `FAIL:` line or a non-zero exit from the
+  `--open` run above still FAILS this check: an entry appended after gate entry is
+  caught there. Read both before the branches, not after: a
   token the branches cannot reach is not a wrong verdict, it is a missing one.
+
+  No arms row runs the suppression-lifetime script at a planning, story, sprint-review or
+  retro gate; the adjudicator runs it (below).
 - **Second, the suppression lifetimes.** Run
 
       scripts/ai-dlc/verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md
@@ -496,15 +502,23 @@ operator-resolved HARD_BLOCKs whose quotes are every one of them present in the
 transcript corpus. The directory takes precedence over the single file when
 both are given. Supplying ground truth must never be worse than supplying none.
 
-### 2c. Escalation vocabulary and suppression lifetimes? (implementation gates)
+### 2c. Escalation status vocabulary?
 <!-- CHECK_LOADED: 2c -->
 
-The script half of Check 2 at an implementation gate. Run
-`scripts/ai-dlc/verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md` and
-`scripts/ai-dlc/verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md`; exit 0 from
-both is required, and either exit 0 printing `OK: EXAMINED NOTHING` is a pass because no escalation exists.
-At an implementation gate 3 `gate-transition.sh` has already run both before the adjudicator is
-dispatched, so this check carries no adjudicator verdict; Check 2 there is the hard-block half alone.
+Row `2c` of the gate's `gates/<gate-id>.arms` runs
+`scripts/ai-dlc/validate-escalation-status-vocabulary.sh docs/escalations/pending.md` at gate entry; exit 0 is
+required. Exit 0 printing `OK: EXAMINED NOTHING` is recorded `SKIP`, because no escalation exists. A FAIL refuses
+the gate before any adjudicator is dispatched, and its `REMEDY` line names each offending `path:line`. At
+implementation gate 3 the row runs the script through `verdict.sh`, whose output file lists only the first
+offenders; run `scripts/ai-dlc/validate-escalation-status-vocabulary.sh docs/escalations/pending.md` for all of
+them. The row also FAILs, as `FAIL: CORE-AMBIGUITY <path>:<line>`, on a `Core ambiguity:` line with a value other
+than `none` that cites no push-candidate id, or cites one no push-candidate ledger heading carries. This check
+carries no adjudicator verdict.
+
+The suppression-lifetime script is not part of this row. Its command is
+`scripts/ai-dlc/verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md`; exit 0 is
+required. At implementation gate 3 `gate-transition.sh` runs it, at the bug-investigation gate it is run by hand
+before the arms, and at planning, story, sprint-review and retro gates the Check 2 adjudicator runs it.
 
 ### 3. Requirement anchor integrity?
 <!-- CHECK_LOADED: 3 -->

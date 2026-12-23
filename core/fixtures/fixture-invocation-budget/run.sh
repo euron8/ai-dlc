@@ -299,18 +299,19 @@ K6)
   printf 'x\n' > "$B/counted-0123456789ab/r/.tmp.1"
   C="$s/scripts/collect-counted-stores.sh"
   cp -R "$B" "$t/base2" || exit 2
-  ( cd "$s" && CCS_MK=dry ccs_f "$C" --base "$B" ) > "$t/dry" 2>&1; rd=$?
-  ( cd "$s" && CCS_MK=apply ccs_f "$C" --apply --base "$B" ) > "$t/app" 2>&1; ra=$?
+  ( cd "$s" && CCS_MK=dry ccs_f "$C" --base "$B" ) > "$t/dry" 2> "$t/dry.e"; rd=$?
+  ( cd "$s" && CCS_MK=apply ccs_f "$C" --apply --base "$B" ) > "$t/app" 2> "$t/app.e"; ra=$?
   # the twins, one per distinct CLI outcome (dry run, apply, the exit-2 usage refusal), each on a copy of the base the
-  # in-process call read; the apply twin must also leave the same tree
-  ( cd "$s" && ccs_f "$C" --bogus ) > "$t/us.ip" 2>&1; rus=$?
-  ( cd "$s" && FXCELL=cli-collect-dry bash "$C" --base "$t/base2" ) > "$t/dry.cl" 2>&1; rdc=$?
-  ( cd "$s" && FXCELL=cli-collect-apply bash "$C" --apply --base "$t/base2" ) > "$t/app.cl" 2>&1; rac=$?
-  ( cd "$s" && FXCELL=cli-collect-usage bash "$C" --bogus ) > "$t/us.cl" 2>&1; ruc=$?
+  # in-process call read; stdout, stderr and exit are each compared, the usage text is on stderr, and the apply twin
+  # must also leave the same tree
+  ( cd "$s" && ccs_f "$C" --bogus ) > "$t/us.ip" 2> "$t/us.ip.e"; rus=$?
+  ( cd "$s" && FXCELL=cli-collect-dry bash "$C" --base "$t/base2" ) > "$t/dry.cl" 2> "$t/dry.cl.e"; rdc=$?
+  ( cd "$s" && FXCELL=cli-collect-apply bash "$C" --apply --base "$t/base2" ) > "$t/app.cl" 2> "$t/app.cl.e"; rac=$?
+  ( cd "$s" && FXCELL=cli-collect-usage bash "$C" --bogus ) > "$t/us.cl" 2> "$t/us.cl.e"; ruc=$?
   # the dry twin read the intact copy only if it ran before the apply twin; the in-process dry run read B intact too
-  ecd=0; ecd="$(cmp -s "$t/dry" "$t/dry.cl" && [ "$rd" = "$rdc" ] && echo 1 || echo 0)"
-  eca="$(cmp -s "$t/app" "$t/app.cl" && [ "$ra" = "$rac" ] && diff -r "$B" "$t/base2" > /dev/null && echo 1 || echo 0)"
-  ecu="$(cmp -s "$t/us.ip" "$t/us.cl" && [ "$rus" = "$ruc" ] && [ "$rus" = 2 ] && echo 1 || echo 0)"
+  ecd=0; ecd="$(cmp -s "$t/dry" "$t/dry.cl" && cmp -s "$t/dry.e" "$t/dry.cl.e" && [ "$rd" = "$rdc" ] && echo 1 || echo 0)"
+  eca="$(cmp -s "$t/app" "$t/app.cl" && cmp -s "$t/app.e" "$t/app.cl.e" && [ "$ra" = "$rac" ] && diff -r "$B" "$t/base2" > /dev/null && echo 1 || echo 0)"
+  ecu="$(cmp -s "$t/us.ip" "$t/us.cl" && cmp -s "$t/us.ip.e" "$t/us.cl.e" && [ -s "$t/us.cl.e" ] && [ "$rus" = "$ruc" ] && [ "$rus" = 2 ] && echo 1 || echo 0)"
   printf 'K6 dry=%s:%s apply=%s:%s left=%s gone=%s eq=%s:%s:%s\n' "$rd" "$(grep '^dead: ' "$t/dry" | tr '\n' ';')" "$ra" "$(grep '^removed: ' "$t/app" | tr '\n' ';')" \
     "$(/usr/bin/find "$B" -type f | wc -l | tr -d ' ')" "$([ -e "$B/counted-0123456789ab" ] && echo 0 || echo 1)" "$ecd" "$eca" "$ecu" ;;
 K7)

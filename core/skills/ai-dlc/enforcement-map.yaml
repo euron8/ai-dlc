@@ -178,18 +178,28 @@ checks:
     fixtures: [tests/fixtures/escalation-status-vocabulary, tests/fixtures/suppression-lifetime]
 
   - id: "2c"
-    title: Escalation vocabulary and suppression lifetimes
-    gate_types: [implementation]
+    title: Escalation status vocabulary
+    gate_types: [universal]
     adjudication: script
     hard_block: true
     enforcer:
       - core/scripts/validate-escalation-status-vocabulary.sh
       - core/scripts/validate-suppression-lifetime.sh
     call_sites:
-      - site: core/scripts/gate-transition.sh gate 3 (arm 2)
-        posture: refuses the gate-3 plan on a non-zero exit of either script, before the adjudicator is dispatched
-        why: the vocabulary and lifetime halves of Check 2 are decided by a script, so the implementation
-          adjudicator is left the hard-block half alone
+      - site: core/skills/ai-dlc/gates/<gate-id>.arms row 2c, run by gate-run.sh arms at gate entry
+        posture: a non-zero exit of the vocabulary script refuses the gate before any adjudicator is dispatched,
+          on a status outside the set, on a dated entry with no Status line, and on a Core ambiguity line that
+          cites no push-candidate id or one no push-candidate ledger heading carries;
+          with no escalation on file the row is recorded SKIP. At implementation gate 3 the row is
+          implementation-g3.arms's, run by gate-run.sh from gate-transition.sh, and refuses the gate-3 plan
+        why: Check 2 branches on a closed set of status words, so whether every entry carries one is decided by
+          the script and no adjudicator is dispatched over an entry its branches cannot reach
+      - site: core/scripts/gate-transition.sh gate 3 (arm 2), the suppression-lifetime script only
+        posture: refuses the gate-3 plan on a non-zero exit, before the adjudicator is dispatched. No arms row
+          runs this script. At the bug-investigation gate the lead runs it by hand before the arms, and a FAIL is
+          a Gate Failure; at planning, story, sprint-review and retro gates the adjudicator runs it under Check 2
+        why: at an implementation gate the lifetime half of Check 2 is settled before the adjudicator is
+          dispatched, which leaves that adjudicator the hard-block half alone
     ci_workflow: ~
     fixtures: [tests/fixtures/escalation-status-vocabulary, tests/fixtures/suppression-lifetime]
 

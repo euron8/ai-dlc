@@ -13,12 +13,16 @@
 # BL-1300 (WILDCARD): the render-brief arms (wildcard part, cross seat, two keys at one <i>/<N>, the refusals, the old-class control) add 23 bash starts: `*` 1304 -> 1327, from the pregate J3 line on the unit tree.
 # BL-1186 items 2 and 3 (the FSA, FS* and CM* cells, and one merge-review-shards.sh --freeze-story start in every gate 3 that reaches the freeze, older cells included): the ten rows this change moved, measured by one counted seed. sprint-status.sh +14: three check-5 starts in each of FSR, FSD2 and FSL (their gate 3 goes past the freeze), row 5 of FSR's gate-run.sh, and the story-status read of four validate-handoff-evidence.sh runs. validate-handoff-evidence.sh +11: gate 2 runs it 3 times in FSA, once in FSC before the copy, and 3 times after it, where the gate 1 that gate 2 starts runs it 4 more.
 # BL-1186 item 6 (the FQ* cells): seven in-process merge passes, and the starts of the one persist among them, its gate-3 start included: `*` 1496 -> 1500, gate-transition.sh 25 -> 26, inproc:merge-review-shards.sh 81 -> 88; one counted seed.
-1500 *
+# BL-878 (CONVGATE): the four scripts gate-checkpoint.sh, partition-review-diff.sh, render-brief.sh and wait-for-deliverable.sh load in process, two command-line cells each: `*` 1500 -> 1445 (66 starts gone, 8 cells and the 3 children those cells start added); the four path rows (cells plus the starts gate-transition.sh, gate-run.sh and merge-review-shards.sh make) and the four inproc: rows are new; no other row moved; one counted seed.
+# BL-819 (row 2c at four gates; the VOCF, VOCP, VOCA and VOCS cells): four in-process gate-run.sh arms passes, each starting the
+# validator, and the two with no FAIL also the adjudication validator and two checkpoint calls: `*` 1445 -> 1459,
+# validate-gate-adjudication.sh 41 -> 43, gate-checkpoint.sh 436 -> 440, inproc:gate-run.sh 46 -> 50.
+1459 *
 26 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 20 core/scripts/gate-run.sh
 2 core/scripts/validate-gate-manifest.sh
-41 core/scripts/validate-gate-adjudication.sh
+43 core/scripts/validate-gate-adjudication.sh
 66 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh
 # BL-1186 3c (stack build, 0.1304.0): re-counted on the stack, whose sprint-status.sh runs (E3's filtered check 5) the N7 cells also reach: sprint-status.sh 101 -> 117, validate-handoff-evidence.sh 111 -> 113, record-only-diff.sh 195 -> 197. Measured by the counted seed on the stacked commit.
@@ -28,7 +32,7 @@
 74 core/scripts/merge-review-shards.sh
 88 inproc:core/scripts/merge-review-shards.sh
 6 inproc:core/hooks/ai-dlc-dispatch-guard.sh
-46 inproc:core/scripts/gate-run.sh
+50 inproc:core/scripts/gate-run.sh
 73 inproc:core/scripts/gate-transition.sh
 10 inproc:core/scripts/sprint-integration-check.sh
 9 inproc:core/scripts/sprint-status.sh
@@ -36,3 +40,11 @@
 6 inproc:core/scripts/validate-gate-manifest.sh
 7 inproc:core/scripts/validate-gate3-tables.sh
 4 inproc:core/scripts/validate-handoff-evidence.sh
+440 core/scripts/gate-checkpoint.sh
+26 inproc:core/scripts/gate-checkpoint.sh
+88 core/scripts/partition-review-diff.sh
+14 inproc:core/scripts/partition-review-diff.sh
+2 core/scripts/render-brief.sh
+25 inproc:core/scripts/render-brief.sh
+2 core/scripts/wait-for-deliverable.sh
+2 inproc:core/scripts/wait-for-deliverable.sh

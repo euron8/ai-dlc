@@ -6,10 +6,10 @@
 core/scripts/artifact-path-config.sh
 core/scripts/content-seal.sh
 core/scripts/core-paths.sh
-core/scripts/gate-checkpoint.sh
+!core/scripts/gate-checkpoint.sh
 !core/scripts/merge-review-shards.sh
 core/scripts/partition-document.sh
-core/scripts/partition-review-diff.sh
+!core/scripts/partition-review-diff.sh
 !core/scripts/record-only-diff.sh
 !core/scripts/sprint-status.sh
 core/scripts/validate-carried-findings.sh
@@ -136,7 +136,7 @@ core/scripts/validate-spec-shape.sh
 core/scripts/validate-suppression-lifetime.sh
 core/scripts/validate-trunk-audit-gate.sh
 core/scripts/validate-write-format-steering.sh
-core/scripts/wait-for-deliverable.sh
+!core/scripts/wait-for-deliverable.sh
 core/scripts/wfd-start-of.sh
 core/scripts/era-token.sh
 # GATE-RUN arms: the toy world copies the scripts directory and the skill tree and schemas it reads.
@@ -167,7 +167,7 @@ core/scripts/deploy-validate-run.sh
 core/scripts/dispatch-story.sh
 core/scripts/gen-round-briefs.sh
 core/scripts/label-source-check.sh
-core/scripts/render-brief.sh
+!core/scripts/render-brief.sh
 core/scripts/requirements-bookkeeping.sh
 core/scripts/resume-preflight.sh
 core/scripts/retro-close.sh

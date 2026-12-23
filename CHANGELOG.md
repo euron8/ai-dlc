@@ -19,6 +19,43 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1379.0] - 2026-12-23
+
+### Fixed
+
+- A push from a project using AI/DLC is no longer blocked by a shipped test that skipped itself. A test that arrives before the script it checks has been updated prints a SKIP line and stops. The test runner then failed it for not using its declared inputs, although it had checked nothing. Such a test is now reported and recorded as PENDING, and the push goes on (BL-1370).
+
+### What this lets through
+
+- In a project using AI/DLC only: a test that exits 0, whose last line is a SKIP, and that printed no `PASS: ` line and no FAIL line, is no longer failed for a required input it never used. The push output names it as PENDING, so it is not counted as an ordinary pass.
+- Everything else still fails as before: no SKIP line, a line starting `PASS: ` or a line starting FAIL (indented or not) anywhere in the output, or a last line that is not a recognised SKIP. The rule in this repo itself is unchanged.
+- A project that has edited its own copy of `hermetic-run.sh` keeps the old behaviour until it takes the new one.
+
+
+### Tests that compare a script run as a program with the same script loaded by the test now check stdout, stderr and exit separately (BL-878)
+
+- 48 of these checks, in ten tests, joined stdout and stderr before comparing. A message that moved from one stream to the other could pass. Each check now compares the two streams and the exit code on their own.
+- Two checks of the recovery hook ignored anything the hook printed on stderr after its answer. They compare it now.
+- Two more places started a script as a separate program without comparing it with anything: a printed `snapshot-update.sh` command in `held-stories`, and `verdict.sh` in `postcompact-rulebook-recovery`. Both now run inside the test.
+- No script outside the tests changes. Eight of the ten tests are installed on a consumer; `backlog-real-ledger` and `fixture-invocation-budget` are for this repo only. A consumer receives the changed `ledger-reverify` file, but its four checks run only in the `ledger-reverify-b` shard, which is not installed.
+
+
+### The gate-transition test loads four gate scripts instead of starting them (BL-878)
+
+- For anyone changing AI/DLC itself, and for a project that runs the installed tests: `gate-transition` started `gate-checkpoint.sh`, `partition-review-diff.sh`, `render-brief.sh` and `wait-for-deliverable.sh --mark` as separate programs on 33 lines. It now loads each script and calls it. The scripts themselves do not change.
+- Two checks per script still start it as a program and compare the two ways on output, error output and exit code; where the script writes a file, that file is compared too.
+- Shell starts in one run of the test: 1500 before, 1445 after. No run time is claimed.
+- If one of the four scripts cannot be loaded, the test now stops as broken instead of reading the failure as the script's answer. An installed copy too old to be loaded is a named skip.
+
+### An escalation with a wrong status word now stops the gate at entry, before an adjudicator is started (BL-819)
+
+- At planning, story, sprint-review and retro gates, `gate-run.sh arms` now checks the status of every entry in `docs/escalations/pending.md`. An entry whose status word is not one of the published ones, or a dated entry with no Status line, fails the gate there. Before, only the adjudicator ran this check at those gates, so the failure came after it had been started.
+- The refusal names each entry by file and line. To fix it, correct that entry's status line and run the arms again. This refusal cannot be waived, unlike an adjudicator's verdict on Check 2.
+- The same check reads `Core ambiguity:` lines, so at these four gates a line that names no candidate in the push-candidate ledger now also fails at gate entry, and is named the same way.
+- With no escalations file, or an empty one, the row is recorded as skipped and the gate goes on.
+- The bug-investigation gate already had this check. Its refusal now names the entries too.
+- The check on how long a suppression may last is unchanged: at these four gates the adjudicator still runs it.
+
 ## [0.1378.0] - 2026-12-23
 
 ### A pipeline lead that continued after a compaction is again treated as the pipeline session when it stops (BL-1371)

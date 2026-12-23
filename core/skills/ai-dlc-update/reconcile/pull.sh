@@ -1133,8 +1133,8 @@ pl_apply() {
 }
 # pl_hook_pre_gate_repair -- BL-819's pre-gate repair, REPORT-ONLY: it never blocks and never moves the
 # exit code. It runs the consumer's installed escalation-status validator from the project root on
-# docs/escalations/pending.md, as the gates do (the script arm is row `2c` of implementation-g3.arms and
-# bug-investigation.arms; the planning gate runs it as lead prose), and turns each
+# docs/escalations/pending.md, as the gates do (row `2c` of each gate's gates/<gate-id>.arms, run by
+# gate-run.sh arms at gate entry), and turns each
 # `STATUSLESS <path>:<line> <header>` line and each `OUT-OF-VOCAB <path>:<line> '<tok>' <header>` line into
 # one `WORKLIST pre-gate-repair <path>:<line> <header>` row and one decisions row, so the PR body carries it.
 # Rows key on those lines, never on the exit. It SKIPs (one `SKIP pre-gate-repair <reason>` line, no row)

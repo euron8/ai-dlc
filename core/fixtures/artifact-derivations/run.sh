@@ -2031,22 +2031,21 @@ done
 # vad_load, one vad_invoke. That is only the same question as `bash validate-artifact-derivations.sh
 # <args>` if the two answer alike, so this section runs ONE CLI call per outcome the validator has --
 # OK, STALE, UNRUN, a refused walk, a missing file, usage, --list and --explain-cmd --
-# beside its in-process call and asserts the merged output and the status equal. The eight outcomes must
+# beside its in-process call and asserts stdout, stderr and the status equal, each on its own. The eight outcomes must
 # also differ from one another, or equal answers would be one answer eight times. A recording `bash`
 # shim on PATH then shows the CLI side executed `bash` and the in-process side executed none.
 U="$WORK/u"; mkdir -p "$U/bin"
 UREAL_BASH="$(command -v bash)"
 printf '#!/bin/bash\necho call >> "%s/bash.log"\nexec "%s" "$@"\n' "$U" "$UREAL_BASH" > "$U/bin/bash"; chmod +x "$U/bin/bash"
 u_norm() { sed -e "s#$U_VALP#VAL#g" -e "s#$0#VAL#g"; }
-u_pair() { # $1 validator  $2 cwd  $3 root  $4 PATH prefix ("" = none)  $5.. args -> UP_IN UP_CLI UP_RIN UP_RCLI
+u_pair() { # $1 validator  $2 cwd  $3 root  $4 PATH prefix ("" = none)  $5.. args -> $U/{in,cli}.{out,err}, UP_RIN UP_RCLI
   local val="$1" cwd="$2" root="$3" pp="$4"; shift 4
   U_VALP="$val"
-  UP_IN="$(cd "$cwd" && vad_call "$val" AI_DLC_PROJECT_ROOT="$root" PATH="${pp:+$pp:}$PATH" -- "$@" 2>&1 | u_norm)"
+  (cd "$cwd" && vad_call "$val" AI_DLC_PROJECT_ROOT="$root" PATH="${pp:+$pp:}$PATH" -- "$@") > "$U/in.out.raw" 2> "$U/in.err.raw"
   UP_RIN="$(cd "$cwd" && vad_call "$val" AI_DLC_PROJECT_ROOT="$root" PATH="${pp:+$pp:}$PATH" -- "$@" >/dev/null 2>&1; echo $?)"
-  # ONE CLI start per outcome, tagged as its cell (cells.decl cli-<label>): output and status from the same run.
-  UP_RAW="$(cd "$cwd" && AI_DLC_PROJECT_ROOT="$root" PATH="${pp:+$pp:}$PATH" FXCELL="cli-$U_LBL" "$UREAL_BASH" "$val" "$@" 2>&1; echo "@@rc=$?")"
-  UP_RCLI="${UP_RAW##*@@rc=}"
-  UP_CLI="$(printf '%s' "${UP_RAW%@@rc=*}" | u_norm)"
+  # ONE CLI start per outcome, tagged as its cell (cells.decl cli-<label>): both streams and the status from the same run.
+  (cd "$cwd" && AI_DLC_PROJECT_ROOT="$root" PATH="${pp:+$pp:}$PATH" FXCELL="cli-$U_LBL" "$UREAL_BASH" "$val" "$@") > "$U/cli.out.raw" 2> "$U/cli.err.raw"; UP_RCLI=$?
+  for u_f in in.out in.err cli.out cli.err; do u_norm < "$U/$u_f.raw" > "$U/$u_f"; done
 }
 mshim 'kill -9 $$'
 U_ALL=""; U_RCS=""; u_bad=0
@@ -2054,12 +2053,12 @@ while IFS="|" read -r u_lbl u_val u_cwd u_root u_pp u_args; do
   [ -n "$u_lbl" ] || continue
   eval "set -- $u_args"
   U_LBL="$u_lbl"; u_pair "$u_val" "$u_cwd" "$u_root" "$u_pp" "$@"
-  if [ "$UP_IN" = "$UP_CLI" ] && [ "$UP_RIN" = "$UP_RCLI" ] && [ -n "$UP_IN" ]; then
-    ok "u-$u_lbl  the in-process call and the CLI give the same output and status ($UP_RIN)"
+  if cmp -s "$U/in.out" "$U/cli.out" && cmp -s "$U/in.err" "$U/cli.err" && [ "$UP_RIN" = "$UP_RCLI" ] && { [ -s "$U/in.out" ] || [ -s "$U/in.err" ]; }; then
+    ok "u-$u_lbl  the in-process call and the CLI give the same stdout, stderr and status ($UP_RIN)"
   else
-    bad "u-$u_lbl the in-process call (rc $UP_RIN) and the CLI (rc $UP_RCLI) differ: [$UP_IN] against [$UP_CLI]"; u_bad=1
+    bad "u-$u_lbl the in-process call (rc $UP_RIN) and the CLI (rc $UP_RCLI) differ, or both streams are empty: stdout [$(cat "$U/in.out")] against [$(cat "$U/cli.out")], stderr [$(cat "$U/in.err")] against [$(cat "$U/cli.err")]"; u_bad=1
   fi
-  U_ALL="$U_ALL$UP_RIN:$(printf '%s' "$UP_IN" | cksum)
+  U_ALL="$U_ALL$UP_RIN:$(cksum < "$U/in.out"):$(cksum < "$U/in.err")
 "; U_RCS="$U_RCS $UP_RIN"
 done <<EOF
 ok|$VALIDATOR|$WORK|$WORK||"$WORK/a-true/story.md"
