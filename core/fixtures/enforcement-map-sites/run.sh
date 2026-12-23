@@ -112,11 +112,12 @@ mkbak() {
 # -- `A10_i16_precision` tests I16 -- so that embedded segment IS the selector. Nothing here
 # hand-lists one.
 #
-# THREE FAILURE SHAPES, and none of them may reach an assertion's predicate:
+# FOUR FAILURE SHAPES, and none of them may reach an assertion's predicate:
 #   - a frame whose name carries no derivable `i<id>` segment;
 #   - `--arms <id>` naming an id no arm declares, or any other selection/usage failure;
-#   - a generated subprogram that never reached the verdict block.
-# The validator answers all three with exit 2, which is never an invariant violation, so each is
+#   - a generated subprogram that never reached the verdict block;
+#   - a tool that failed inside an arm.
+# The validator answers all four with exit 2, which is never an invariant violation, so each is
 # FIXTURE BROKEN, named, with the validator's own message. THERE IS DELIBERATELY NO FALLBACK TO A
 # FULL RUN: a fallback would satisfy the same grep and leave a selector that resolves to nothing
 # looking identical to one that resolved correctly.
@@ -129,6 +130,45 @@ VRUN_BROKEN=""
 # The validator's exit status, for a caller that asserts it. `vrun` runs inside `$( )`, so the
 # status cannot come back as a variable; when this names a file, vrun writes the status there.
 VRUN_RCF=""
+# show_run <rc> <output> — a run's exit status and its WHOLE captured output. Bash builtins only, so a box that
+# cannot start a process still prints it.
+show_run() {
+  local nl=$'\n'
+  printf '      | exit status: %s\n' "$1"
+  if [ -z "$2" ]; then
+    printf '      | the captured output was EMPTY\n'
+    return 0
+  fi
+  printf '      | %s\n' "${2//$nl/$nl      | }"
+}
+
+# no_verdict <rc> <output> — sets NOV to why the run gave no verdict, or to nothing. A verdict is exit 0 with the
+# `OK:` line and no line starting `FAIL:`, or exit 1 with a line starting `FAIL:`.
+no_verdict() {
+  local nl=$'\n'
+  NOV=""
+  case "$1" in
+    0) case "$nl$2" in
+         *"${nl}FAIL:"*) NOV="exited 0 with a FAIL: line in its output, so its exit status did not count a finding it printed" ;;
+         *"OK: enforcement-map.yaml in sync with"*) ;;
+         *) NOV="exited 0 without its OK: line, so its output does not carry its verdict" ;;
+       esac ;;
+    1) case "$nl$2" in
+         *"${nl}FAIL:"*) ;;
+         *) NOV="exited 1 without a FAIL: line, so the finding it counted is not in its output" ;;
+       esac ;;
+    2) NOV="exited 2, a selection, usage or tool failure and never an invariant finding" ;;
+    *) NOV="exited $1, which is not one of its verdicts" ;;
+  esac
+  [ -z "$NOV" ]
+}
+
+# run_verdict <what ran> <rc> <output> — records a run that gave no verdict in $VRUN_BROKEN and returns 2.
+run_verdict() {
+  no_verdict "$2" "$3" && return 0
+  [ -n "$VRUN_BROKEN" ] && { printf 'FIXTURE BROKEN: %s %s. Nothing was tested here.\n' "$1" "$NOV"; show_run "$2" "$3"; } >> "$VRUN_BROKEN"
+  return 2
+}
 # `vrun` -- one in-process `vem_entry --arms <id>` of the tree's validator, sourced once by
 # seed_tree. The cwd-invariance cells call it from other directories; their two command-line
 # cells (a relative self path, an inherited VEM_SELF) start the program themselves (cwd_cli).
@@ -155,10 +195,7 @@ vrun() {
   (fx_inproc "$V"; vem_entry --arms "$id") > "$vcap" 2>&1; rc=$?
   vout="$(<"$vcap")"; rm -f "$vcap"
   [ -n "$VRUN_RCF" ] && printf '%s\n' "$rc" > "$VRUN_RCF"
-  if [ "$rc" = "2" ]; then
-    [ -n "$VRUN_BROKEN" ] && printf 'FIXTURE BROKEN: validate-enforcement-map.sh --arms %s exited 2. That is a SELECTION failure -- an unknown id, a malformed flag, or a generated subprogram that never reached the verdict -- not an invariant finding: %s\n' "$id" "$vout" >> "$VRUN_BROKEN"
-    return 2
-  fi
+  run_verdict "validate-enforcement-map.sh --arms $id" "$rc" "$vout" || return 2
   [ -n "$VRUN_LOG" ] && printf '%s\n' "$id" >> "$VRUN_LOG"
   printf '%s\n' "$vout"
 }
@@ -170,24 +207,19 @@ vrun() {
 # THE ONE ASSERTION THAT KEEPS A FULL RUN: "the pristine tree passes" is an ABSENCE over EVERY
 # arm, not over one.
 #
-# THE FAILING RUN'S OWN WORDS ARE KEPT. Its stderr (every `FAIL:` line the validator's err()
-# writes) is captured and printed under the broken verdict, indented off `^  FAIL`, so the next
-# occurrence names its arm.
+# THE FAILING RUN'S OWN WORDS ARE KEPT. Its whole output is captured and printed under the broken
+# verdict, indented off `^  FAIL`, so the next occurrence names its arm.
 A00_sanity() {
-local a00_err a00_rc a00_cap
+local a00_out a00_rc a00_cap
 a00_cap="${VRUN_BROKEN:?A00: VRUN_BROKEN names no work file}.cap"
 fx_inproc "$V"
-vem_entry 2> "$a00_cap" >/dev/null; a00_rc=$?
-a00_err="$(<"$a00_cap")"; rm -f "$a00_cap"
-if [ "$a00_rc" -eq 0 ]; then
+vem_entry > "$a00_cap" 2>&1; a00_rc=$?
+a00_out="$(<"$a00_cap")"; rm -f "$a00_cap"
+if no_verdict "$a00_rc" "$a00_out" && [ "$a00_rc" -eq 0 ]; then
   ok "pristine distribution tree passes (the assertions below read a validator that is not simply broken)"
 else
-  bad "FIXTURE BROKEN — the pristine tree does not pass validate-enforcement-map.sh (rc=$a00_rc). Every assertion below would be read against a broken validator."
-  if [ -n "$a00_err" ]; then
-    awk 'NR <= 40 { print "      | " $0 }' <<<"$a00_err"
-  else
-    printf '      | (the validator wrote nothing to stderr)\n'
-  fi
+  bad "FIXTURE BROKEN — the pristine tree does not pass validate-enforcement-map.sh (rc=$a00_rc${NOV:+: it $NOV}). Every assertion below would be read against a broken validator."
+  show_run "$a00_rc" "$a00_out"
 fi
 }
 
@@ -259,16 +291,12 @@ cwd_cells() {
   rmdir "$s" 2>/dev/null
   if [ -n "$cli_rel" ]; then
     cwd_cli rel "$cli_rel" "$CW_DIR/rel.cli" "$CW_DIR/rc.cli"; rc_crel="$(cat "$CW_DIR/rc.cli")"
-    # An exit 2 on the unmodified validator is a broken run, never a finding.
-    if [ "$rc_crel" = 2 ] && [ -n "$VRUN_BROKEN" ]; then
-      printf 'FIXTURE BROKEN: the command-line cell %s exited 2 on the validator: %s\n' "$cli_rel" "$(head -3 "$CW_DIR/rel.cli" | tr '\n' ' ')" >> "$VRUN_BROKEN"
-    fi
+    # A run without a verdict is a broken run, never a finding.
+    run_verdict "the command-line cell $cli_rel" "$rc_crel" "$(<"$CW_DIR/rel.cli")" || :
   fi
   if [ -n "$cli_env" ]; then
     cwd_cli env "$cli_env" "$CW_DIR/env.cli" "$CW_DIR/rc.cli"; rc_cenv="$(cat "$CW_DIR/rc.cli")"
-    if [ "$rc_cenv" = 2 ] && [ -n "$VRUN_BROKEN" ]; then
-      printf 'FIXTURE BROKEN: the command-line cell %s exited 2 on the validator: %s\n' "$cli_env" "$(head -3 "$CW_DIR/env.cli" | tr '\n' ' ')" >> "$VRUN_BROKEN"
-    fi
+    run_verdict "the command-line cell $cli_env" "$rc_cenv" "$(<"$CW_DIR/env.cli")" || :
   fi
   if [ "$rc_s" = 1 ] && grep -qE -- "$want" "$CW_DIR/s.out"; then b1=1; fi
   if [ "$rc_r" = 1 ] && grep -qE -- "$want" "$CW_DIR/r.out" && cmp -s "$CW_DIR/s.out" "$CW_DIR/r.out"; then b2=1; fi
@@ -365,6 +393,7 @@ cwd_control() {
 cwd_full_bit() { # cwd_full_bit <ERE> -> prints 1 or 0, and leaves the run in "$CW_DIR/full.out"
   local rc
   (cd "$EMS_DECOY" && fx_inproc "$V" && vem_entry) > "$CW_DIR/full.out" 2>&1; rc=$?
+  run_verdict "the full run of $CW_ID" "$rc" "$(<"$CW_DIR/full.out")" || :
   if [ "$rc" = 1 ] && grep -qE -- "$1" "$CW_DIR/full.out"; then echo 1; else echo 0; fi
 }
 cwd_full() {

@@ -151,13 +151,46 @@ run_arm() {
   return "$ra_rc"
 }
 
-# guard_sel <rc> <output> — a validator exit of 2 is a SELECTION or generated-subprogram
-# failure and never an invariant violation. Nothing was checked, so it must not be scored as a
-# mutant surviving OR as one dying; the second reading is the dangerous one because it prints
+# show_run <rc> <output> — a run's exit status and its WHOLE captured output. Bash builtins only, so a box that
+# cannot start a process still prints it.
+show_run() {
+  local nl=$'\n'
+  printf '      | exit status: %s\n' "$1"
+  if [ -z "$2" ]; then
+    printf '      | the captured output was EMPTY\n'
+    return 0
+  fi
+  printf '      | %s\n' "${2//$nl/$nl      | }"
+}
+
+# no_verdict <rc> <output> — sets NOV to why the run gave no verdict, or to nothing. A verdict is exit 0 with the
+# `OK:` line and no line starting `FAIL:`, or exit 1 with a line starting `FAIL:`.
+no_verdict() {
+  local nl=$'\n'
+  NOV=""
+  case "$1" in
+    0) case "$nl$2" in
+         *"${nl}FAIL:"*) NOV="exited 0 with a FAIL: line in its output, so its exit status did not count a finding it printed" ;;
+         *"OK: enforcement-map.yaml in sync with"*) ;;
+         *) NOV="exited 0 without its OK: line, so its output does not carry its verdict" ;;
+       esac ;;
+    1) case "$nl$2" in
+         *"${nl}FAIL:"*) ;;
+         *) NOV="exited 1 without a FAIL: line, so the finding it counted is not in its output" ;;
+       esac ;;
+    2) NOV="exited 2, a selection, usage or tool failure and never an invariant finding" ;;
+    *) NOV="exited $1, which is not one of its verdicts" ;;
+  esac
+  [ -z "$NOV" ]
+}
+
+# guard_sel <rc> <output> — accept only a run that gave a verdict and printed it. Any other run checked nothing, so it
+# must not be scored as a mutant surviving OR as one dying; the second reading is the dangerous one because it prints
 # ok.
 guard_sel() {
-  [ "$1" = "2" ] || return 0
-  bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms' exited 2. That is a selection or usage failure, so NOTHING was checked here. The validator said: $2"
+  no_verdict "$1" "$2" && return 0
+  bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms' $NOV, so NOTHING was checked here."
+  show_run "$1" "$2"
   return 1
 }
 
@@ -168,7 +201,8 @@ says() {
   guard_sel "$rc" "$out" || return 1
   case "$out" in
     *"$want"*) ok "$label"; return 0 ;;
-    *)         bad "$label — the arm did NOT report it (rc=$rc). The predicate no longer reaches this subject, and a corpus it cannot see reads exactly like a corpus with nothing wrong in it."; return 1 ;;
+    *)         bad "$label — the arm did NOT report it (rc=$rc). The predicate no longer reaches this subject, and a corpus it cannot see reads exactly like a corpus with nothing wrong in it."
+               show_run "$rc" "$out"; return 1 ;;
   esac
 }
 
@@ -235,11 +269,8 @@ echo "derived-fence-binding: I108 — the taught derived-fence passage, its copi
 # reports a kill it did not earn.
 t="$(fresh)"
 out="$(run_arm "$t" I108)"; rc=$?
-if [ "$rc" -eq 0 ]; then
-  case "$out" in
-    *"$OKLINE"*) ok "A00 the unmutated seed passes I108 and reaches its verdict (the assertions below mean something)" ;;
-    *)           bad "FIXTURE BROKEN — the unmutated seed exited 0 but printed no verdict line, so the run did not reach the end of the validator"; fails=$((fails + 1)) ;;
-  esac
+if guard_sel "$rc" "$out" && [ "$rc" -eq 0 ]; then
+  ok "A00 the unmutated seed passes I108 and reaches its verdict (the assertions below mean something)"
 else
   bad "FIXTURE BROKEN — the unmutated seed does not pass I108 (rc=$rc). Every assertion below would be a false pass. The validator said: $out"
   printf '\nderived-fence-binding: FIXTURE BROKEN\n'
@@ -273,7 +304,7 @@ if edit "$t" "core/team-roles/sm.md" "$MUT_DRIFT"; then
     [ "$(cat "$WORK/eq.$c.ir")" = "$(cat "$WORK/eq.$c.cr")" ] \
       || eq_why="$eq_why $c:rc(in=$(cat "$WORK/eq.$c.ir"),cli=$(cat "$WORK/eq.$c.cr"))"
   done
-  [ "$(cat "$WORK/eq.cli-pass.cr")" = 0 ] && grep -qF -- "$OKLINE" "$WORK/eq.cli-pass.co" || eq_why="$eq_why pass-not-rc0-with-OK-line"
+  [ "$(cat "$WORK/eq.cli-pass.cr")" = 0 ] && grep -qF -- "$OKLINE" "$WORK/eq.cli-pass.co" && ! grep -q '^FAIL:' "$WORK/eq.cli-pass.ce" || eq_why="$eq_why pass-not-rc0-with-OK-line"
   [ "$(cat "$WORK/eq.cli-refuse.cr")" = 1 ] && grep -qF -- "the taught derivation-fence passage has forked" "$WORK/eq.cli-refuse.co" "$WORK/eq.cli-refuse.ce" \
     || eq_why="$eq_why refuse-not-rc1-with-fork-finding"
   if cmp -s "$WORK/eq.cli-pass.co" "$WORK/eq.cli-refuse.co" && cmp -s "$WORK/eq.cli-pass.ce" "$WORK/eq.cli-refuse.ce"; then
@@ -848,10 +879,7 @@ run_i75() { run_arm "$1" I75; }
 i75_case() { # <label> <tree> <want-substring|OK> — presence-shaped both ways
   local label="$1" t="$2" want="$3" out rc
   out="$(run_i75 "$t")"; rc=$?
-  if [ "$rc" = 2 ]; then
-    bad "$label — FIXTURE BROKEN: --arms I75 exited 2, a selection failure, so nothing was checked. The validator said: $(printf '%s' "$out" | head -3)"
-    return
-  fi
+  guard_sel "$rc" "$out" || return
   if [ "$want" = OK ]; then
     case "$out" in
       *"I75"*) bad "$label — I75 reported on a tree it must acquit (rc=$rc): $(printf '%s\n' "$out" | grep I75 | cut -c1-200)" ;;

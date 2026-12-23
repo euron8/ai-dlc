@@ -281,6 +281,55 @@ fail=0
 err_lost=0
 err() { echo "FAIL: $*" >&2 || err_lost=1; fail=1; }
 
+# A read that failed is a failed tool, never an empty answer. The status always comes first: a `$( )` in a text placed
+# before it would reset `$?`. Inside `$( )` or a piped stage these leave that shell only, so the caller reads its status.
+tf_nl=$'\n'
+tool_fail() { # <status> <text> -> exit 2
+  printf 'tool-fail: %s (exit %s)\n' "$2" "$1" >&2
+  exit 2
+}
+grep_rc() { # <status of one grep> <text> -> exit 2 above no match
+  case "$1" in 0|1) return 0 ;; esac
+  tool_fail "$1" "$2"
+}
+# One mask digit per stage: the highest status that stage gives as an answer (1 for grep and diff). A mask that does not
+# fit the pipeline is refused, because an empty digit would let a failure through.
+stages_ok() { # <mask> <status>... -> the first status above its digit
+  local m="$1" i=0 s
+  shift
+  case "$m" in ''|*[!0-9]*) return 125 ;; esac
+  [ "${#m}" -eq "$#" ] || return 125
+  for s in "$@"; do
+    [ "$s" -le "${m:$i:1}" ] || return "$s"
+    i=$((i + 1))
+  done
+}
+count_lines() { # <text> -> line_n, the number of its non-empty lines; turns globbing back on
+  local IFS=$'\n'
+  set -f; set -- $1; set +f
+  line_n=$#
+}
+keep_roots() { # <path>... -> roots, those that exist
+  local r
+  roots=()
+  for r in "$@"; do [ ! -e "$r" ] || roots[${#roots[@]}]="$r"; done
+}
+can_read() { # <path>... -> non-zero when one is not a file that opens; a directory is passed over
+  local f
+  for f in "$@"; do
+    [ ! -d "$f" ] || continue
+    [ -f "$f" ] && { true <"$f"; } 2>/dev/null || return 1
+  done
+}
+has_files() { # <dir> <glob under it> -> 0 when one matches, or when the directory is there and cannot be listed
+  compgen -G "$1/$2" >/dev/null || { [ -d "$1" ] && ! compgen -G "$1/.*" >/dev/null; }
+}
+can_read_list() { # <one path per line> -> can_read over them; turns globbing back on
+  local IFS=$'\n'
+  set -f; set -- $1; set +f
+  can_read "$@"
+}
+
 # --- The fork budget: this script's cost, stated as CODE rather than as prose --------------
 #
 # THIS SCRIPT'S COST IS PROCESS SPAWN, MEASURED RATHER THAN ASSUMED. Nothing here is compute:
@@ -1240,7 +1289,8 @@ LC_YAML="$REPO_ROOT/core/skills/ai-dlc/layer-contract.yaml" # set at I67, read b
 
 # Set at I35, read by I52. Derived from this file's own text, so it does not depend on any
 # arm having run -- which is what makes hoisting it a move rather than a reordering.
-em_marker="$(sed -n "s/^EXEMPT_MARKER='\(.*\)'$/\1/p" "$REPO_ROOT/scripts/validate-enforcement-map.sh" | head -1)"
+em_marker="$(sed -n "s/^EXEMPT_MARKER='\(.*\)'$/\1/p" "$REPO_ROOT/scripts/validate-enforcement-map.sh")" || tool_fail $? "could not read EXEMPT_MARKER out of this validator"
+em_marker="${em_marker%%$tf_nl*}"
 
 # Function-body extraction, defined here rather than at I103 because I120 reads the same
 # bodies and `--arms I120` runs without I103's unit -- measured: `i103_bodies: command not
@@ -1280,6 +1330,7 @@ norm_core_manifest() {
     f && /^  - / {v=$0; sub(/^  - /,"",v); print v; next}
     f {f=0}
   ' "$@" | sed -E 's#^core/skills/ai-dlc/##; s#^core/##' | sort -u
+  stages_ok 000 "${PIPESTATUS[@]}"
 }
 
 # --- Catalog anchor set -------------------------------------------------------
@@ -1288,14 +1339,14 @@ norm_core_manifest() {
 # the literal placeholder "<id>" — both are excluded.
 anchors="$(grep -oE '^<!-- CHECK_LOADED: [^ ]+ -->' "$GV" \
            | sed -E 's/^<!-- CHECK_LOADED: (.+) -->$/\1/' \
-           | grep -vF '<id>' | sort -u)"
+           | grep -vF '<id>' | sort -u; stages_ok 1010 "${PIPESTATUS[@]}")" || tool_fail $? "could not read the CHECK_LOADED anchors of gate-validation.md"
 
 # --- Map check-id set (under `checks:` only, not `non_catalog_units:`) ---------
 map_ids="$(awk '
   /^checks:/ {inck=1; next}
   /^non_catalog_units:/ {inck=0}
   inck && /^  - id:/ { v=$0; sub(/^  - id:[ ]*/,"",v); gsub(/"/,"",v); print v }
-' "$MAP" | sort -u)"
+' "$MAP" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "could not read the check ids of enforcement-map.yaml"
 
 # --- I1 / I2: set equality between the catalog anchor set and the map's check ids ---
 # The arm header is the DECLARATION render-invariant-index.sh derives from, and this arm
@@ -1325,11 +1376,11 @@ stale_in_map="$(comm -13 <(printf '%s\n' "$anchors") <(printf '%s\n' "$map_ids")
 # third one has to be added here deliberately rather than slipping in.
 WORD_ANCHORS='core-layer-immutability|failure'
 
-bad_form="$(grep -nE '^#{2,4}[[:space:]]+Check[[:space:]]+[0-9]' "$GV")"
+bad_form="$(grep -nE '^#{2,4}[[:space:]]+Check[[:space:]]+[0-9]' "$GV")" || grep_rc $? "I6 could not read the check headings of gate-validation.md"
 [ -n "$bad_form" ] && err "check heading(s) written '### Check <n>.' — the catalog form is '### <n>.'. Every anchor extractor keys on the latter, so this form hides the check from all of them: $(echo $bad_form)"
 
-head_ids="$(grep -oE '^### ([0-9]+[a-z]?|H[0-9]+)\.' "$GV" | sed -E 's/^### //; s/\.$//' | sort -u)"
-anchor_ids="$(printf '%s\n' "$anchors" | grep -vE "^($WORD_ANCHORS)$" | sort -u)"
+head_ids="$(grep -oE '^### ([0-9]+[a-z]?|H[0-9]+)\.' "$GV" | sed -E 's/^### //; s/\.$//' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I6 could not read the check heading ids of gate-validation.md"
+anchor_ids="$(printf '%s\n' "$anchors" | grep -vE "^($WORD_ANCHORS)$" | sort -u; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I6 could not read the numbered anchors out of the anchor list"
 no_anchor="$(comm -23 <(printf '%s\n' "$head_ids") <(printf '%s\n' "$anchor_ids"))"
 no_head="$(comm -13 <(printf '%s\n' "$head_ids") <(printf '%s\n' "$anchor_ids"))"
 [ -n "$no_anchor" ] && err "check heading(s) with no CHECK_LOADED anchor: $(echo $no_anchor)"
@@ -1348,12 +1399,13 @@ gt_lookup="$(awk '
     gt=$0; sub(/^    gate_types:[ ]*\[/,"",gt); sub(/\][ ]*$/,"",gt); gsub(/ /,"",gt)
   }
   END { if (id != "") print id"\t"gt }
-' "$MAP")"
+' "$MAP")" || tool_fail $? "I3 could not read the gate types of enforcement-map.yaml"
 # Leading newline so the first entry is reachable by the same `\n<id><TAB>` probe as the rest.
 gt_nl="
 $gt_lookup"
 
 # Each manifest row: | <type> | <id, id, ...> |. Skip header + separator rows.
+gate_rows="$(awk '/<!-- GATE_MANIFEST v1 -->/{f=1;next} /<!-- GATE_MANIFEST_END -->/{f=0} f && /^\|/{print}' "$GV")" || tool_fail $? "I3 could not read the rows of the gate manifest"
 while IFS= read -r row; do
   case "$row" in
     *"Gate type"*|*"---"*) continue ;;
@@ -1388,7 +1440,7 @@ $cid	"}"; entry="${entry%%
   done
   IFS="$oldIFS"
 done <<EOF
-$(awk '/<!-- GATE_MANIFEST v1 -->/{f=1;next} /<!-- GATE_MANIFEST_END -->/{f=0} f && /^\|/{print}' "$GV")
+$gate_rows
 EOF
 
 # --- I7: check-manifest-bypass fixture vs the manifest it exists to test -------
@@ -1423,8 +1475,8 @@ if [ -f "$SEED" ]; then
   # Each row is read ONCE: the ABSENT half below needs the universal and planning rows again,
   # and re-reading them cost four forks per run of a validator the suite runs well over a
   # hundred times per push.
-  i7_universal="$(manifest_row universal)"
-  i7_planning="$(manifest_row planning)"
+  i7_universal="$(manifest_row universal)" || tool_fail $? "I7 could not read the universal row of the gate manifest"
+  i7_planning="$(manifest_row planning)" || tool_fail $? "I7 could not read the planning row of the gate manifest"
   for cid in $i7_universal; do
     seed_has "$cid" || err "check-manifest-bypass/seed.sh seeds the UNIVERSAL core but omits check $cid, which the GATE_MANIFEST universal row requires — the fixture claims to seed 'universal core + the planning row' and does not, so H1's self-test runs against a slice no gate ever loads"
   done
@@ -1439,7 +1491,8 @@ if [ -f "$SEED" ]; then
   i7_loaded=" "
   for cid in $i7_universal $i7_planning; do i7_loaded="$i7_loaded$cid "; done
   i7_only=0
-  for cid in $(manifest_row implementation); do
+  i7_impl="$(manifest_row implementation)" || tool_fail $? "I7 could not read the implementation row of the gate manifest"
+  for cid in $i7_impl; do
     case "$i7_loaded" in *" $cid "*) continue ;; esac
     i7_only=$((i7_only + 1))
     seed_has "$cid" && err "check-manifest-bypass/seed.sh contains check $cid from the IMPLEMENTATION row — the fixture's whole purpose is that those anchors are ABSENT so H1 fails; including one makes the self-test vacuous"
@@ -1468,10 +1521,13 @@ fi
 fixture_list() { # fixture_list <script> -> dir names, one per line
   awk '/^for fixture_dir in /{ sub(/^for fixture_dir in /,""); sub(/; do.*$/,""); print }' "$1" \
     | tr ' ' '\n' | grep -E '.' | sort -u
+  stages_ok 0010 "${PIPESTATUS[@]}"
 }
 on_disk="$( { for _d in "$REPO_ROOT"/core/fixtures/*/; do _d="${_d%/}"; [ -d "$_d" ] || continue; printf '%s\n' "${_d##*/}"; done; } 2>/dev/null | sort -u)"
-in_uninstall="$(fixture_list "$REPO_ROOT/scripts/uninstall.sh")"
-if [ "$(grep -c . <<<"$in_uninstall" || true)" -lt 10 ]; then
+in_uninstall=""
+[ ! -f "$REPO_ROOT/scripts/uninstall.sh" ] || in_uninstall="$(fixture_list "$REPO_ROOT/scripts/uninstall.sh")" || tool_fail $? "I8 could not read the fixture list of uninstall.sh"
+count_lines "$in_uninstall"
+if [ "$line_n" -lt 10 ]; then
   err "I8's uninstall.sh fixture extractor read fewer than ten names. It stopped matching, and an empty set agrees with every other set -- this fails closed rather than reporting an agreement it did not compute."
 fi
 
@@ -1494,13 +1550,11 @@ fi
 DIST_ONLY="$(cd "$REPO_ROOT/core/fixtures" 2>/dev/null && for d in */; do
   [ -f "${d}.dist-only" ] && printf '%s\n' "${d%/}"
 done | sort -u)"
-# ONE comm join for "uninstall.sh names a marked fixture": a grep per fixture cost one fork per
-# .dist-only fixture, so the fork total grew with every marker added. The stale-marker test stays a
-# builtin `[ -d ]` in a loop with no fork inside it.
+# Both joins are builtins over text in memory: a grep per fixture cost one fork per .dist-only fixture, so the fork
+# total grew with every marker added.
 dist_only_findings() { # dist_only_findings <marked list> <uninstall list> <fixtures root> -> "named <f>" / "stale <f>" lines
-  local _n _f
-  _n="$(LC_ALL=C comm -12 <(LC_ALL=C sort -u <<<"$1") <(LC_ALL=C sort -u <<<"$2"))"
-  while IFS= read -r _f; do [ -n "$_f" ] && echo "named $_f"; done <<<"$_n"
+  local _f
+  while IFS= read -r _f; do [ -n "$_f" ] || continue; ! in_lines "$_f" "$2" || echo "named $_f"; done <<<"$1"
   while IFS= read -r _f; do
     [ -n "$_f" ] || continue
     [ -d "$3/$_f" ] || echo "stale $_f"
@@ -1533,7 +1587,7 @@ ghost_uninstall="$(comm -13 <(printf '%s\n' "$on_disk") <(printf '%s\n' "$in_uni
 #     has, and a deny that protects nothing reads as protection.
 #
 # core-manifest.md alone is sufficient: I5 binds the second copy to it.
-cm_fixtures="$(norm_core_manifest "$CORE_MANIFEST" | sed -n 's#^fixtures/\(.*\)/\*\*$#\1#p' | sort -u)"
+cm_fixtures="$(norm_core_manifest "$CORE_MANIFEST" | sed -n 's#^fixtures/\(.*\)/\*\*$#\1#p' | sort -u; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I8 could not read the fixture entries of core-manifest.md"
 miss_entry="$(comm -23 <(printf '%s\n' "$shippable") <(printf '%s\n' "$cm_fixtures"))"
 [ -n "$miss_entry" ] && err "fixture(s) install.sh ships to every consumer with NO core_manifest entry, so the core guard permits an in-place edit to upstream test data and Check 16 audits it as consumer-authored: $(echo $miss_entry). Add 'fixtures/<name>/**' to core-manifest.md and 'core/fixtures/<name>/**' to core/skills/ai-dlc-update/fixture-manifest.md (never to reconcile/setup-sites.md)."
 ghost_entry="$(comm -13 <(printf '%s\n' "$shippable") <(printf '%s\n' "$cm_fixtures"))"
@@ -1566,8 +1620,9 @@ ghost_entry="$(comm -13 <(printf '%s\n' "$shippable") <(printf '%s\n' "$cm_fixtu
 # unchanged, so a hook invoked as `bash ai-dlc-pause.sh` silently lost its marker -- and this
 # grep matched nothing, which reported the library as an unregistered hook. A grammar that can
 # spell only the spelling in front of it fails on the next correct edit.
-i13_sourced="$(grep -h 'BASH_SOURCE' "$REPO_ROOT"/core/hooks/*.sh 2>/dev/null \
-                 | grep -oE '/[a-z0-9.-]+\.sh' | sed -E 's|^/||' | sort -u)"
+i13_sourced=""
+! has_files "$REPO_ROOT/core/hooks" "*.sh" || i13_sourced="$(grep -h 'BASH_SOURCE' "$REPO_ROOT"/core/hooks/*.sh 2>/dev/null \
+                 | grep -oE '/[a-z0-9.-]+\.sh' | sed -E 's|^/||' | sort -u; stages_ok 1100 "${PIPESTATUS[@]}")" || tool_fail $? "I13 could not read the hook files that other hooks source"
 if [ -r "$TEMPLATE" ]; then
   # A sourced name that names no file is a hook sourcing a sibling that does not exist. Under the
   # fail-open guard at every call site that is SILENT: the fallback no-op is defined and the hook
@@ -1588,10 +1643,12 @@ if [ -r "$TEMPLATE" ]; then
   done
   # And the inverse: a template entry naming a hook that no longer exists wires a consumer's
   # settings.json to a missing command on the next pull.
+  i13_named="$(grep -oE 'ai-dlc-[a-z0-9-]+\.sh' "$TEMPLATE" | sort -u; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I13 could not read the hook names of settings.json.template"
   while IFS= read -r hb; do
+    [ -n "$hb" ] || continue
     [ -f "$REPO_ROOT/core/hooks/$hb" ] \
       || err "templates/settings.json.template registers '$hb', which does not exist in core/hooks/. Every consumer's settings.json would get a hook command pointing at a missing file."
-  done < <(grep -oE 'ai-dlc-[a-z0-9-]+\.sh' "$TEMPLATE" | sort -u)
+  done <<<"$i13_named"
 fi
 
 # --- I14: a registered hook must be COMMITTED EXECUTABLE. Registration (I13) proves a hook is
@@ -1627,9 +1684,13 @@ for rel in session-driver/ai-dlc-session-driver.sh git-hooks/pre-push; do
   i14_kind[i14_nc]=b i14_rel[i14_nc]="core/$rel" i14_nc=$((i14_nc + 1))
 done
 if [ "$i14_nc" -gt 0 ]; then
-  while IFS= read -r -d '' i14_rec; do
+  # No .git here is a state (a seeded copy has none); with one, a git that failed is a failed tool.
+  i14_index=""
+  [ ! -e "$REPO_ROOT/.git" ] || i14_index="$(git -C "$REPO_ROOT" ls-files -s -- "${i14_rel[@]}" 2>/dev/null)" || tool_fail $? "I14 could not read the index of git for the hook modes"
+  while IFS= read -r i14_rec; do
+    [ -n "$i14_rec" ] || continue
     i14_rm[i14_rn]="${i14_rec%% *}" i14_rp[i14_rn]="${i14_rec#*"$i14_tab"}" i14_rn=$((i14_rn + 1))
-  done < <(git -C "$REPO_ROOT" ls-files -s -z -- "${i14_rel[@]}" 2>/dev/null)
+  done <<<"$i14_index"
 fi
 i14_k=0
 while [ "$i14_k" -lt "$i14_nc" ]; do
@@ -1662,8 +1723,12 @@ done
 # NOT joined to validate-enforcement-map's own head_ids (line 149): that one is deliberately
 # narrower and its sibling at line 146 BANS the `Check ` prefix ANCHOR_RE tolerates. It
 # polices core's catalog form; these two read arbitrary consumer layer files. Different job.
-ag_drift="$(sed -n 's/^ANCHOR_RE=//p' "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/layer-drift.sh" | head -1)"
-ag_relabel="$(sed -n 's/^ANCHOR_RE=//p' "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh" | head -1)"
+ag_drift=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/layer-drift.sh" ] || ag_drift="$(sed -n 's/^ANCHOR_RE=//p' "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/layer-drift.sh")" || tool_fail $? "I15 could not read ANCHOR_RE out of layer-drift.sh"
+ag_drift="${ag_drift%%$tf_nl*}"
+ag_relabel=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh" ] || ag_relabel="$(sed -n 's/^ANCHOR_RE=//p' "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh")" || tool_fail $? "I15 could not read ANCHOR_RE out of relabel-extension-checks.sh"
+ag_relabel="${ag_relabel%%$tf_nl*}"
 if [ -z "$ag_drift" ] || [ -z "$ag_relabel" ]; then
   err "I15 cannot find an ANCHOR_RE definition in layer-drift.sh and/or relabel-extension-checks.sh. The check that binds the two anchor grammars just went vacuous — it must locate both or fail loudly, never pass by finding nothing."
 elif [ "$ag_drift" != "$ag_relabel" ]; then
@@ -1685,8 +1750,10 @@ fi
 # function. The layer-catalog-collision fixture binds the two BEHAVIOURALLY on a real input;
 # this binds them TEXTUALLY, and unlike the fixture it also runs when nobody seeds a consumer.
 ba_fn() { awk '/^bold_anchors_of_file\(\) \{/,/^\}/' "$1" 2>/dev/null; }
-ba_drift="$(ba_fn "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/layer-drift.sh")"
-ba_lint="$(ba_fn "$REPO_ROOT/core/scripts/validate-layer-entries.sh")"
+ba_drift=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/layer-drift.sh" ] || ba_drift="$(ba_fn "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/layer-drift.sh")" || tool_fail $? "I18 could not read bold_anchors_of_file out of layer-drift.sh"
+ba_lint=""
+[ ! -f "$REPO_ROOT/core/scripts/validate-layer-entries.sh" ] || ba_lint="$(ba_fn "$REPO_ROOT/core/scripts/validate-layer-entries.sh")" || tool_fail $? "I18 could not read bold_anchors_of_file out of validate-layer-entries.sh"
 if [ -z "$ba_drift" ] || [ -z "$ba_lint" ]; then
   err "I18 cannot find a bold_anchors_of_file() definition in layer-drift.sh and/or validate-layer-entries.sh. The check that binds the two bold-anchor rules just went vacuous — it must locate both or fail loudly, never pass by finding nothing."
 elif [ "$ba_drift" != "$ba_lint" ]; then
@@ -1712,8 +1779,8 @@ if [ ! -f "$lc_file" ]; then
 else
   # Parse the clause table. Three fields per clause; a clause missing any of them is I37's
   # subject, not a parse error to swallow.
-  lc_ids="$(awk '/^  - id:/{print $3}' "$lc_file")"
-  lc_n="$(printf '%s\n' "$lc_ids" | grep -c . )"
+  lc_ids="$(awk '/^  - id:/{print $3}' "$lc_file")" || tool_fail $? "I36 could not read the clause ids of layer-contract.yaml"
+  count_lines "$lc_ids"; lc_n=$line_n
   if [ "$lc_n" -eq 0 ]; then
     err "I36 read ZERO clauses out of layer-contract.yaml. The contract cannot be empty and a zero here would make I36/I37/I38 all pass vacuously — the exact shape they exist to forbid."
   fi
@@ -1733,7 +1800,7 @@ else
   # The collision hid because the file is NOT in numeric order: LC-O12 sat ABOVE LC-O10 and
   # LC-O11, so an author appending after LC-O11 counted forward and landed on a taken number
   # without it ever appearing adjacent. Ordering is not the fix; a mechanism is.
-  lc_dupes="$(printf '%s\n' "$lc_ids" | grep . | sort | uniq -d | tr '\n' ' ')"
+  lc_dupes="$(printf '%s\n' "$lc_ids" | grep . | sort | uniq -d | tr '\n' ' '; stages_ok 01000 "${PIPESTATUS[@]}")" || tool_fail $? "I41 could not read the repeated clause ids"
   if [ -n "$lc_dupes" ]; then
     err "I41: layer-contract.yaml declares the same clause id more than once — ${lc_dupes% }. The id is the only name a report, a README or an operator has for a clause, so two clauses under one id make every citation of it ambiguous and let one clause satisfy I38 on the other's prose. Renumber the collision; the id space is append-only, so take the next free number rather than reordering the file."
   fi
@@ -1755,7 +1822,7 @@ else
   #
   # A missing `since:` or an unparseable `contract_version` is an ERROR, not a skip: either one
   # would let this scan pass by finding nothing.
-  lc_cv="$(awk '/^contract_version:/{print $2; exit}' "$lc_file")"
+  lc_cv="$(awk '/^contract_version:/{print $2; exit}' "$lc_file")" || tool_fail $? "I42 could not read contract_version out of layer-contract.yaml"
   case "$lc_cv" in
     ''|*[!0-9]*)
       err "I42 cannot read a numeric contract_version out of layer-contract.yaml (got '${lc_cv:-<none>}'). Every clause's since: is compared against it, so an unreadable value would retire this check silently rather than failing it." ;;
@@ -1769,7 +1836,7 @@ else
           else if (since ~ /[^0-9]/)            printf "%s since %s is not a number; ", id, since
           else if (since + 0 > cv + 0)          printf "%s since %s > contract_version %s; ", id, since, cv
         }
-      ' "$lc_file")"
+      ' "$lc_file")" || tool_fail $? "I42 could not read the since values of layer-contract.yaml"
       if [ -n "$lc_i42" ]; then
         err "I42: layer-contract.yaml carries a clause the contract's own version has not reached — $lc_i42 No entry may declare a conforms_to receipt above contract_version, so a clause introduced above it can never reach any entry's migration worklist. Bump contract_version in the same release that introduces the clause."
       fi ;;
@@ -1792,12 +1859,19 @@ else
       if (lvl != "" && lvl != "ERROR" && lvl != "WARN" && lvl != "ADJUDICATED")
         printf "%s level %s is not ERROR, WARN or ADJUDICATED; ", id, lvl
     }
-  ' "$lc_file")"
+  ' "$lc_file")" || tool_fail $? "I37 could not read the mechanism fields of layer-contract.yaml"
   if [ -n "$lc_i37" ]; then
     err "I37: layer-contract.yaml carries a clause with no mechanism — $lc_i37 Every clause states level + enforcer + code, or it is prose pretending to be a rule, which is the state this contract was created to end. Ship the clause WITH its enforcer, or leave it in the CHANGELOG backlog until you have one."
   fi
 
   # --- I36 forward: every clause names a code its declared enforcer actually emits. ---
+  lc_i36_rows="$(awk '
+  /^  - id:/       { if (id != "") emit(); id=$3; enf=""; code="" ; next }
+  /^    enforcer:/ { enf=$2; next }
+  /^    code:/     { code=$2; next }
+  END              { if (id != "") emit() }
+  function emit() { if (enf != "" && code != "") printf "%s|%s|%s\n", id, enf, code }
+' "$lc_file")" || tool_fail $? "I36 could not read the claimed codes of layer-contract.yaml"
   while IFS='|' read -r cid cenf ccode; do
     [ -n "$cid" ] || continue
     if [ ! -f "$REPO_ROOT/$cenf" ]; then
@@ -1814,13 +1888,7 @@ else
     fi
     fi
   done <<EOF
-$(awk '
-  /^  - id:/       { if (id != "") emit(); id=$3; enf=""; code="" ; next }
-  /^    enforcer:/ { enf=$2; next }
-  /^    code:/     { code=$2; next }
-  END              { if (id != "") emit() }
-  function emit() { if (enf != "" && code != "") printf "%s|%s|%s\n", id, enf, code }
-' "$lc_file")
+$lc_i36_rows
 EOF
 
   # --- I36 reverse: every code an enforcer emits is claimed by exactly one clause. ---
@@ -1831,8 +1899,8 @@ EOF
   # The `*-OK` statuses are excluded by a DERIVED suffix rule, not a hand-list: an `-OK` row is
   # a clean state, not a finding, so it has no clause to state. A hand-list of exceptions here
   # would be the restated-enumeration defect I26 exists for.
-  lc_claimed="$(awk '/^    code:/{print $2}' "$lc_file" | sort -u)"
-  lc_declared_enf="$(awk '/^    enforcer:/{print $2}' "$lc_file" | sort -u)"
+  lc_claimed="$(awk '/^    code:/{print $2}' "$lc_file" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I37 could not read the codes of layer-contract.yaml"
+  lc_declared_enf="$(awk '/^    enforcer:/{print $2}' "$lc_file" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I37 could not read the enforcers of layer-contract.yaml"
   for enf in $lc_declared_enf; do
     [ -f "$REPO_ROOT/$enf" ] || continue
     case "$enf" in
@@ -1845,11 +1913,11 @@ EOF
       # unclaimed code would simply not cover it. Widening is a no-op on the tree that
       # shipped it (verified: identical extraction before and after), which is exactly
       # why it had to be done before the codes existed rather than after.
-      *validate-layer-entries.sh) emitted="$(grep -oE '\b(E[1-9][0-9]?|W[1-9][0-9]?)\b' "$REPO_ROOT/$enf" | sort -u)" ;;
-      *layer-drift.sh)            emitted="$(grep -oE '\b(HARD-[A-Z0-9-]+|OVERRIDE-[A-Z0-9-]+|EXTENSION-[A-Z0-9-]+)\b' "$REPO_ROOT/$enf" | sort -u | grep -v -- '-OK$')" ;;
+      *validate-layer-entries.sh) emitted="$(grep -oE '\b(E[1-9][0-9]?|W[1-9][0-9]?)\b' "$REPO_ROOT/$enf" | sort -u; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I37 could not read the codes of validate-layer-entries.sh" ;;
+      *layer-drift.sh)            emitted="$(grep -oE '\b(HARD-[A-Z0-9-]+|OVERRIDE-[A-Z0-9-]+|EXTENSION-[A-Z0-9-]+)\b' "$REPO_ROOT/$enf" | sort -u | grep -v -- '-OK$'; stages_ok 101 "${PIPESTATUS[@]}")" || tool_fail $? "I37 could not read the codes of layer-drift.sh" ;;
       # TWO DIGITS from the first release that allocates one, not after the ninth —
       # the `E[1-9]` lesson one vocabulary over, applied before it can cost anything.
-      *validate-gate-manifest.sh) emitted="$(grep -oE '\bGM[1-9][0-9]?\b' "$REPO_ROOT/$enf" | sort -u)" ;;
+      *validate-gate-manifest.sh) emitted="$(grep -oE '\bGM[1-9][0-9]?\b' "$REPO_ROOT/$enf" | sort -u; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I37 could not read the codes of validate-gate-manifest.sh" ;;
       *)                          emitted="" ;;
     esac
     if [ -z "$emitted" ]; then
@@ -1874,6 +1942,12 @@ EOF
   # A structural predicate would therefore be unable to fire on half its subject. Normalising
   # that prose is a separate change; until then the reverse direction would be a lint with an
   # unmeasured false-positive set, which is the one this repo forbids shipping.
+  lc_i38_rows="$(awk '
+  /^  - id:/         { if (id != "") emit(); id=$3; home="" ; next }
+  /^    prose_home:/ { home=$2; next }
+  END                { if (id != "") emit() }
+  function emit() { if (home != "") printf "%s|%s\n", id, home }
+' "$lc_file")" || tool_fail $? "I38 could not read the prose homes of layer-contract.yaml"
   while IFS='|' read -r cid chome; do
     [ -n "$cid" ] || continue
     if [ ! -f "$REPO_ROOT/$chome" ]; then
@@ -1885,12 +1959,7 @@ EOF
     fi
     fi
   done <<EOF
-$(awk '
-  /^  - id:/         { if (id != "") emit(); id=$3; home="" ; next }
-  /^    prose_home:/ { home=$2; next }
-  END                { if (id != "") emit() }
-  function emit() { if (home != "") printf "%s|%s\n", id, home }
-' "$lc_file")
+$lc_i38_rows
 EOF
 
   # --- I61: the prose home states the SAME SEVERITY the contract declares. ---
@@ -1920,21 +1989,22 @@ EOF
   # required to CARRY a severity: a clause bullet stating none would otherwise be an escape hatch
   # that empties this join one bullet at a time. Measured false-positive set: 0 of 39 bullets
   # across the two declared READMEs lack one.
-  lc_homes="$(awk '/^    prose_home:/{print $2}' "$lc_file" | sort -u)"
-  lc_levels="$(awk '/^  - id:/{id=$3} /^    level:/{ if (id != "") { print id, $2; id="" } }' "$lc_file")"
-  lc_vocab="$(awk '{print $2}' <<<"$lc_levels" | sort -u)"
+  lc_homes="$(awk '/^    prose_home:/{print $2}' "$lc_file" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I61 could not read the prose homes of layer-contract.yaml"
+  lc_levels="$(awk '/^  - id:/{id=$3} /^    level:/{ if (id != "") { print id, $2; id="" } }' "$lc_file")" || tool_fail $? "I61 could not read the clause levels of layer-contract.yaml"
+  lc_vocab="$(awk '{print $2}' <<<"$lc_levels" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I61 could not read the level vocabulary out of the clause levels"
   lc_bullets_n=0
   if [ -z "$lc_vocab" ]; then
     err "I61 read ZERO level: values out of layer-contract.yaml, so the severity vocabulary it joins against is empty and every bullet below would fail or pass for the wrong reason."
   else
     for lc_home in $lc_homes; do
       [ -f "$REPO_ROOT/$lc_home" ] || continue
+      lc_lines="$(grep -E '^- \*\*\[LC-[A-Za-z0-9]+\]\*\*' "$REPO_ROOT/$lc_home")" || grep_rc $? "I61 could not read the clause bullets of $lc_home"
       while IFS= read -r lc_line; do
         [ -n "$lc_line" ] || continue
         lc_bullets_n=$((lc_bullets_n+1))
-        lc_bid="$(sed -E 's/^- \*\*\[(LC-[A-Za-z0-9]+)\]\*\*.*/\1/' <<<"$lc_line")"
-        lc_btok="$(sed -E 's/^- \*\*\[LC-[A-Za-z0-9]+\]\*\*[[:space:]]*//' <<<"$lc_line" | grep -oE '^[A-Z]+')"
-        lc_bdecl="$(awk -v w="$lc_bid" '$1==w{print $2; exit}' <<<"$lc_levels")"
+        lc_bid="$(sed -E 's/^- \*\*\[(LC-[A-Za-z0-9]+)\]\*\*.*/\1/' <<<"$lc_line")" || tool_fail $? "I61 could not read the clause id of a prose bullet"
+        lc_btok="$(sed -E 's/^- \*\*\[LC-[A-Za-z0-9]+\]\*\*[[:space:]]*//' <<<"$lc_line" | grep -oE '^[A-Z]+'; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I61 could not read the severity word of a prose bullet"
+        lc_bdecl="$(awk -v w="$lc_bid" '$1==w{print $2; exit}' <<<"$lc_levels")" || tool_fail $? "I61 could not read the declared level of a prose bullet"
         if [ -z "$lc_bdecl" ]; then
           err "I61: '$lc_home' carries a clause bullet for '$lc_bid' that layer-contract.yaml does not declare. A reader is being handed a rule with no enforcer behind it — the exact state the contract was created to end, arriving from the prose side."
         elif [ -z "$lc_btok" ] || ! in_lines "$lc_btok" "$lc_vocab"; then
@@ -1942,7 +2012,7 @@ EOF
         elif [ "$lc_btok" != "$lc_bdecl" ]; then
           err "I61: '$lc_home' states clause $lc_bid as $lc_btok but layer-contract.yaml declares it $lc_bdecl. The enforced side and the reader-facing side disagree about whether this blocks, so an author reads a severity their own pre-push does not apply. The contract is the source of truth; fix the prose."
         fi
-      done < <(grep -E '^- \*\*\[LC-[A-Za-z0-9]+\]\*\*' "$REPO_ROOT/$lc_home")
+      done <<<"$lc_lines"
     done
     if [ "$lc_bullets_n" -eq 0 ]; then
       err "I61 found ZERO clause bullets across the $(printf '%s' "$lc_homes" | grep -c .) declared prose home(s). Either the bullet grammar moved or the homes did; a zero here retires the whole severity join in silence, which is indistinguishable from every bullet agreeing."
@@ -1973,8 +2043,8 @@ EOF
     inblk && /^[a-z_]/ { inblk=0 }
     inblk && /^  - path:/ { p=$3; next }
     inblk && /^    role:/ { if (p != "") { printf "%s|%s\n", p, $2; p="" } }
-  ' "$lc_file")"
-  lc_pin_n="$(printf '%s' "$lc_pins" | grep -c . || true)"
+  ' "$lc_file")" || tool_fail $? "I63 could not read the absorbed_from list of layer-contract.yaml"
+  count_lines "$lc_pins"; lc_pin_n=$line_n
   if [ "$lc_pin_n" -eq 0 ]; then
     err "I63 read ZERO entries out of layer-contract.yaml's absorbed_from: list. The contract states which files it absorbed and this is the only thing holding that claim to the tree; an empty read passes every arm below by having no subject, which reads exactly like a contract whose homes are all correct."
   else
@@ -1984,14 +2054,15 @@ EOF
         err "I63: absorbed_from pins '$lc_pin_path', which does not exist. A pin at a path the tree does not carry silently drops that file from every arm below."
         continue
       fi
-      lc_pin_clauses="$(awk -v h="$lc_pin_path" '/^    prose_home:/ && $2==h' "$lc_file" | grep -c . || true)"
+      lc_pin_clauses="$(awk -v h="$lc_pin_path" '/^    prose_home:/ && $2==h' "$lc_file" | grep -c .; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I63 could not read the clauses of a pinned prose home"
       # ONE PASS over the file rather than a grep per code: 43 codes x 5 pinned files is 215
       # invocations, and a per-code `grep -q` fed a shell variable is the construct I54 forbids.
+      lc_codes="$(awk '/^    code:/{print $2}' "$lc_file" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I63 could not read the codes for the pin join"
       lc_pin_codes="$(awk '
         NR==FNR { code[$1]=1; next }
         { for (c in code) { if ($0 ~ ("(^|[^A-Za-z0-9_-])" c "([^A-Za-z0-9_-]|$)")) { seen[c]=1 } } }
         END { n=0; for (c in seen) { n++ }; print n }
-      ' <(awk '/^    code:/{print $2}' "$lc_file" | sort -u) "$REPO_ROOT/$lc_pin_path")"
+      ' <(printf '%s\n' "$lc_codes") "$REPO_ROOT/$lc_pin_path")" || tool_fail $? "I63 could not read $lc_pin_path for a clause code"
       case "$lc_pin_role" in
         home)
           [ "$lc_pin_clauses" -gt 0 ] || err "I63: '$lc_pin_path' is pinned role: home but is the declared prose_home of NO clause. A home contributing zero clauses is the invisible gap this pin exists to make loud — either it still states clauses and one of them should declare it, or its role is pointer or none." ;;
@@ -2012,7 +2083,7 @@ EOF
     # contract silently, which is the failure mode of every hand-maintained list this repo has
     # retired — and the forward arms above would all still pass.
     # The loop must run in this shell for err to count, so it is never a pipeline stage.
-    lc_homes="$(awk '/^    prose_home:/{print $2}' "$lc_file" | sort -u)"
+    lc_homes="$(awk '/^    prose_home:/{print $2}' "$lc_file" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I63 could not read the prose homes for the pin join"
     while IFS= read -r lc_h; do
       [ -n "$lc_h" ] || continue
       if ! grep -qxF -- "$lc_h|home" <<<"$lc_pins"; then
@@ -2089,7 +2160,7 @@ EOF
     /^  - id:/         { id=$3; home=""; next }
     /^    prose_home:/ { home=$2; next }
     /^    code:/       { if (id != "" && home != "") { print $2, id, home }; id=""; home=""; next }
-  ' "$lc_file" > "$lc_pairs_all"
+  ' "$lc_file" > "$lc_pairs_all" || tool_fail $? "I62 could not read the codes and prose homes of layer-contract.yaml"
   if [ ! -s "$lc_pairs_all" ]; then
     err "I62 read ZERO (code, clause, prose_home) triples out of layer-contract.yaml, so every file below would be scanned against an empty vocabulary and report clean for the reason a conforming tree does."
   else
@@ -2097,16 +2168,17 @@ EOF
       [ -n "$lc_pin_path" ] || continue
       [ -f "$REPO_ROOT/$lc_pin_path" ] || continue
       case "$lc_pin_role" in
-        home)    awk -v h="$lc_pin_path" '$3==h {print $1, $2}' "$lc_pairs_all" > "$TMPDIR_I62/scope" ;;
-        pointer) awk '{print $1, $2}' "$lc_pairs_all" > "$TMPDIR_I62/scope" ;;
+        home)    awk -v h="$lc_pin_path" '$3==h {print $1, $2}' "$lc_pairs_all" > "$TMPDIR_I62/scope" || tool_fail $? "I62 could not read the codes $lc_pin_path is home for" ;;
+        pointer) awk '{print $1, $2}' "$lc_pairs_all" > "$TMPDIR_I62/scope" || tool_fail $? "I62 could not read the codes for the pointer $lc_pin_path" ;;
         *)       : > "$TMPDIR_I62/scope" ;;
       esac
       [ -s "$TMPDIR_I62/scope" ] || continue
+      lc_hits="$(lc_units_flagged "$REPO_ROOT/$lc_pin_path" "$TMPDIR_I62/scope" "$lc_pin_path")" || tool_fail $? "I62 could not read $lc_pin_path for a code with no clause id"
       while IFS= read -r lc_hit; do
         [ -n "$lc_hit" ] || continue
         err "I62: $lc_hit but cites no clause id. The prose states a duty and names the code that enforces it while the clause that owns it goes unnamed, so the reader-facing side and the enforced side are joined by nothing — which is how three severities drifted apart one field over before I61 caught them. Cite the clause id in the same bullet or paragraph."
       done <<EOF
-$(lc_units_flagged "$REPO_ROOT/$lc_pin_path" "$TMPDIR_I62/scope" "$lc_pin_path")
+$lc_hits
 EOF
     done <<EOF
 $lc_pins
@@ -2151,25 +2223,35 @@ EOF
     case "$1" in
       *validate-layer-entries.sh)
         grep -oE '\b(err|warn)[[:space:]]+(E[1-9][0-9]?|W[1-9][0-9]?)\b' "$REPO_ROOT/$1" \
-          | awk '{print $2}' | sort -u ;;
+          | awk '{print $2}' | sort -u
+        stages_ok 100 "${PIPESTATUS[@]}" ;;
       *layer-drift.sh)
         grep -vE '^[[:space:]]*#' "$REPO_ROOT/$1" \
           | grep -oE '\b(HARD-[A-Z0-9-]+|OVERRIDE-[A-Z0-9-]+|EXTENSION-[A-Z0-9-]+)\b' \
-          | sort -u | grep -v -- '-OK$' ;;
+          | sort -u | grep -v -- '-OK$'
+        stages_ok 1101 "${PIPESTATUS[@]}" ;;
       *validate-gate-manifest.sh)
-        grep -vE '^[[:space:]]*#' "$REPO_ROOT/$1" | grep -oE '\bGM[1-9][0-9]?\b' | sort -u ;;
+        grep -vE '^[[:space:]]*#' "$REPO_ROOT/$1" | grep -oE '\bGM[1-9][0-9]?\b' | sort -u
+        stages_ok 110 "${PIPESTATUS[@]}" ;;
       *) : ;;
     esac
   }
 
   # Forward: a clause's code is emitted somewhere its enforcer can attribute it.
   _i64_sites_of=""; _i64_sites=""
+  lc_i64_rows="$(awk '
+  /^  - id:/       { if (id != "") emit(); id=$3; enf=""; code="" ; next }
+  /^    enforcer:/ { enf=$2; next }
+  /^    code:/     { code=$2; next }
+  END              { if (id != "") emit() }
+  function emit() { if (enf != "" && code != "") printf "%s|%s|%s\n", id, enf, code }
+' "$lc_file")" || tool_fail $? "I64 could not read the claimed codes of layer-contract.yaml"
   while IFS='|' read -r cid cenf ccode; do
     [ -n "$cid" ] || continue
     [ -f "$REPO_ROOT/$cenf" ] || continue          # I36 forward already errs on a missing enforcer
     # LAST-FILE MEMO, assigned here and not inside the `$( )`, where an assignment is lost.
     # The sites are a property of the enforcer, so every clause bound to it reuses one read.
-    if [ "$cenf" != "$_i64_sites_of" ]; then _i64_sites_of="$cenf"; _i64_sites="$(lc_i64_sites "$cenf")"; fi
+    if [ "$cenf" != "$_i64_sites_of" ]; then _i64_sites_of="$cenf"; _i64_sites="$(lc_i64_sites "$cenf")" || tool_fail $? "I64 could not read the emission sites of $cenf"; fi
     lc_i64_emitted="$_i64_sites"
     if [ -z "$lc_i64_emitted" ]; then
       err "I64: found NO attributable emission sites in declared enforcer '$cenf'. Either that script changed shape or the extraction above no longer matches its vocabulary; a zero here silently retires this invariant for every clause bound to it, which is the state it exists to report."
@@ -2178,13 +2260,7 @@ EOF
     in_lines "$ccode" "$lc_i64_emitted" \
       || err "I64 $cid: '$cenf' never emits '$ccode' at a site a run can attribute — the token appears only in prose there, if at all. I36 forward passes on that, because it greps the whole file including comments. A finding that cannot name its clause cannot be joined back to this contract by the operator who receives it, and a code no code path prints is a clause that cannot fire while reading exactly like one that passed. Pass the code to err/warn at the site that reports it, or print it in the row."
   done <<EOF
-$(awk '
-  /^  - id:/       { if (id != "") emit(); id=$3; enf=""; code="" ; next }
-  /^    enforcer:/ { enf=$2; next }
-  /^    code:/     { code=$2; next }
-  END              { if (id != "") emit() }
-  function emit() { if (enf != "" && code != "") printf "%s|%s|%s\n", id, enf, code }
-' "$lc_file")
+$lc_i64_rows
 EOF
 
   # --- I65: every clause names the FIXTURE that proves it, and that fixture can prove it. ---
@@ -2255,9 +2331,9 @@ EOF
     # (b) which directories name each enforcer basename. The basenames join the code
     # vocabulary in ONE fixed-string sweep of the corpus, so (b) and (c) read it once; the
     # enforcer join keeps comment lines, as the per-basename listing it replaces did.
-    cat "$TMPDIR_I65/codes" "$TMPDIR_I65/enfnames" > "$TMPDIR_I65/pats"
+    cat "$TMPDIR_I65/codes" "$TMPDIR_I65/enfnames" > "$TMPDIR_I65/pats" || tool_fail $? "I65 could not join the code and enforcer lists"
     grep -rnF -f "$TMPDIR_I65/pats" "$root" \
-      > "$TMPDIR_I65/craw" 2>/dev/null || true
+      > "$TMPDIR_I65/craw" 2>/dev/null || grep_rc $? "I65 could not read the fixtures for a code or an enforcer"
     awk -v r="$root/" '
       NR==FNR { enames[++ne]=$0; next }
       {
@@ -2266,6 +2342,7 @@ EOF
         sub("^" r, "", path); sub("/.*", "", path)
         for (i=1; i<=ne; i++) if (index(text, enames[i])) print path "\t" enames[i]
       }' "$TMPDIR_I65/enfnames" "$TMPDIR_I65/craw" | sort -u > "$TMPDIR_I65/enf"
+    stages_ok 00 "${PIPESTATUS[@]}" || tool_fail $? "I65 could not index the enforcers the fixtures name"
 
     # (c) which directories name each code AT AN ATTRIBUTABLE SITE — ONE grep for the whole
     # vocabulary, then the comment and `code:` exclusions applied in awk over only the lines
@@ -2298,6 +2375,7 @@ EOF
           if (text ~ ("(^|[^A-Za-z0-9_-])" c "([^A-Za-z0-9_-]|$)")) print path "\t" c
         }
       }' "$TMPDIR_I65/codes" "$TMPDIR_I65/craw" | sort -u > "$TMPDIR_I65/code"
+    stages_ok 00 "${PIPESTATUS[@]}" || tool_fail $? "I65 could not index the codes the fixtures name"
 
     # (d) the join: a triple survives only if the directory is drivable, names the enforcer and
     # names the code. Three sorted sets, one awk, no per-pair forks.
@@ -2309,6 +2387,7 @@ EOF
         for (i=1; i<=n; i++) if (es[i] != "") print $1 "|" es[i] "|" $2 }
     ' d="$TMPDIR_I65/drv" e="$TMPDIR_I65/enf" \
       "$TMPDIR_I65/drv" "$TMPDIR_I65/enf" "$TMPDIR_I65/code" | sort -u > "$out"
+    stages_ok 00 "${PIPESTATUS[@]}" || tool_fail $? "I65 could not build the proof index"
   }
 
   TMPDIR_I65="$(mktemp -d "${TMPDIR:-/tmp}/i65-XXXXXX")"
@@ -2321,7 +2400,7 @@ EOF
     /^    fixture:/  { fx=$2; next }
     END              { if (id != "") emit() }
     function emit() { if (enf != "" && code != "") printf "%s|%s|%s|%s\n", id, enf, code, fx }
-  ' "$lc_file" > "$lc_i65_pairs"
+  ' "$lc_file" > "$lc_i65_pairs" || tool_fail $? "I65 could not read the clauses of layer-contract.yaml"
 
   if [ ! -s "$lc_i65_pairs" ]; then
     err "I65 read ZERO (clause, enforcer, code, fixture) rows out of layer-contract.yaml. Every arm below iterates that set, so an empty read passes the whole invariant by having no subject — which reads exactly like a contract whose every clause is proven."
@@ -2329,8 +2408,10 @@ EOF
 
   # The vocabularies the index is built over, derived from the contract rather than listed.
   awk -F'|' '{print $3}' "$lc_i65_pairs" | sort -u > "$TMPDIR_I65/codes"
+  stages_ok 00 "${PIPESTATUS[@]}" || tool_fail $? "I65 could not list the claimed codes"
   awk -F'|' '{n=split($2,p,"/"); print p[n]}' "$lc_i65_pairs" | sort -u > "$TMPDIR_I65/enfnames"
-  LC_I65_ALT="$(awk 'NR>1{printf "|"} {printf "%s", $0}' "$TMPDIR_I65/codes")"
+  stages_ok 00 "${PIPESTATUS[@]}" || tool_fail $? "I65 could not list the declared enforcers"
+  LC_I65_ALT="$(awk 'NR>1{printf "|"} {printf "%s", $0}' "$TMPDIR_I65/codes")" || tool_fail $? "I65 could not read the code list of the proof index"
 
   # THE REAL INDEX, built once. Every arm below is a lookup in this file.
   lc_i65_index "$REPO_ROOT/core/fixtures" "$TMPDIR_I65/triples"
@@ -2351,7 +2432,7 @@ EOF
     if [ "$ffx" = none ]; then
       # REVERSE: 'none' may not be written over a fixture that would satisfy the join. One
       # awk over the index, not a walk of 92 directories per clause.
-      lc_i65_witness="$(awk -F'|' -v e="$fenf_base" -v c="$fcode" '$2==e && $3==c {print $1; exit}' "$TMPDIR_I65/triples")"
+      lc_i65_witness="$(awk -F'|' -v e="$fenf_base" -v c="$fcode" '$2==e && $3==c {print $1; exit}' "$TMPDIR_I65/triples")" || tool_fail $? "I65 could not read the proof index for $fcode"
       [ -z "$lc_i65_witness" ] \
         || err "I65 $fid: declares 'fixture: none' but core/fixtures/$lc_i65_witness/ drives '$fenf_base' and names '$fcode' at an attributable site — so the proof exists and the clause says it does not. 'none' is a counted gap, not a default; a fixture written without updating the clause it proves leaves the gap on the books forever."
       continue
@@ -2409,12 +2490,12 @@ EOF
     # declaration's awk, the negative probe's sed mutation, and the cmp proving the mutation hit.
     # All three asked git for the same blob at the same ref, so one read is the same bytes.
     lc_probe_tmp="$(mktemp -d)"
-    git -C "$REPO_ROOT" show "HEAD:$lc_rel" > "$lc_probe_tmp/head.yaml"
+    git -C "$REPO_ROOT" show "HEAD:$lc_rel" > "$lc_probe_tmp/head.yaml" || tool_fail $? "I58 could not read the committed contract"
     lc_adj_declared="$(awk '
       /^  - id:/    { lvl=""; next }
       /^    level:/ { lvl=$2; next }
       /^    code:/  { if (lvl == "ADJUDICATED") print $2; next }
-    ' "$lc_probe_tmp/head.yaml" | sort)"
+    ' "$lc_probe_tmp/head.yaml" | sort; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I58 could not read the ADJUDICATED codes of the committed contract"
     lc_adj_read="$(bash "$REPO_ROOT/$lc_drift" --adjudicated-codes "$REPO_ROOT" HEAD 2>/dev/null | sort)"
 
     if [ "$lc_adj_declared" != "$lc_adj_read" ]; then
@@ -2428,7 +2509,7 @@ EOF
     # of the contract, publish that copy as a throwaway commit (a dangling object; nothing is
     # written to any ref), and re-ask. A reader keying on the token answers empty. A reader that
     # answers the same thing is not reading the level at all.
-    sed 's/^\(    level:\) ADJUDICATED$/\1 ADJUDICATEDX/' "$lc_probe_tmp/head.yaml" > "$lc_probe_tmp/c.yaml"
+    sed 's/^\(    level:\) ADJUDICATED$/\1 ADJUDICATEDX/' "$lc_probe_tmp/head.yaml" > "$lc_probe_tmp/c.yaml" || tool_fail $? "I58 could not write the mutated contract"
     if cmp -s "$lc_probe_tmp/head.yaml" "$lc_probe_tmp/c.yaml"; then
       err "I58 negative probe: the level-token mutation matched nothing in layer-contract.yaml, so the probe never mutated anything and its silence proves nothing about the reader."
     else
@@ -2588,11 +2669,13 @@ i59_files=0
 i59_flist="$(mktemp)"
 i59_scanned_f="$(mktemp)"
 find "$REPO_ROOT/core" -type f -name '*.sh' -not -path "$REPO_ROOT/core/fixtures/*" | sort > "$i59_flist"
+stages_ok 00 "${PIPESTATUS[@]}" || tool_fail $? "I59 could not list the shipped scripts"
 # COUNTED FROM THE LIST, not from the loop below, because the loop now iterates
 # FINDINGS rather than files and a corpus of 100 clean scripts emits no rows. Counting
 # the scanned set inside a loop over the reported set is how a floor guard silently
 # becomes unreachable: it would read 0 on a healthy tree and fire every run.
-i59_files="$(grep -c . "$i59_flist")" || i59_files=0
+i59_files="$(grep -c . "$i59_flist")" || grep_rc $? "I59 could not read the list of shipped scripts"
+i59_rows="$(i59_undocumented_batch "$i59_flist" "$i59_scanned_f")" || tool_fail $? "I59 could not read the shipped scripts for an undocumented mode"
 while IFS= read -r i59_row; do
   [ -n "$i59_row" ] || continue
   i59_f="${i59_row%%	*}"
@@ -2601,7 +2684,7 @@ while IFS= read -r i59_row; do
   i59_undoc="${i59_undoc}
 ${i59_f#"$REPO_ROOT/"} $i59_m"
   i59_n=$((i59_n + 1))
-done < <(i59_undocumented_batch "$i59_flist" "$i59_scanned_f")
+done <<<"$i59_rows"
 i59_scanned="$(cat "$i59_scanned_f" 2>/dev/null)"
 case "$i59_scanned" in ''|*[!0-9]*) i59_scanned=-1 ;; esac
 rm -f "$i59_flist" "$i59_scanned_f"
@@ -2673,10 +2756,13 @@ fi
 # wrong spellings on purpose, and a lint that reads them reports their mutants as findings.
 #
 i60_citations() {   # <root> -> "<basename.sh> <--mode>" per line
+  keep_roots "$1/core" "$1/scripts" "$1/templates"
+  [ "${#roots[@]}" -gt 0 ] || return 0
   grep -rhoE '[A-Za-z0-9_.-]+\.sh"?[[:space:]]+--[a-z][a-z0-9-]*' \
-    "$1/core" "$1/scripts" "$1/templates" 2>/dev/null \
+    "${roots[@]}" 2>/dev/null \
     --exclude-dir=fixtures --exclude="${VEM_SELF##*/}" \
     | tr -d '"' | sed -E 's/[[:space:]]+/ /g' | sort -u
+  stages_ok 1000 "${PIPESTATUS[@]}"
 }
 # ONE AWK PASS OVER THE CITATION LIST, replacing a fork-per-CITATION shape three deep.
 # `i60_ghosts_in` forked a `find` and a `head` per citation to resolve a basename (97 of
@@ -2713,10 +2799,10 @@ i60_citations() {   # <root> -> "<basename.sh> <--mode>" per line
 # one (a line it must not) in the same invocation before this was written.
 i60_nc_form() { printf '%s' '==?[[:space:]]+"--[a-z][a-z0-9-]*"'; }
 I60_GHOST_AWK='
-  function dispatched_in(path,   line, seg, n, parts, i, tok, l2, m) {
+  function dispatched_in(path,   line, seg, n, parts, i, tok, l2, m, rc) {
     if (path in loaded) return
     loaded[path] = 1
-    while ((getline line < path) > 0) {
+    while ((rc = (getline line < path)) > 0) {
       if (match(line, /^[[:space:]]*(--[a-z][a-z0-9-]*(=[a-zA-Z0-9|-]*)?\|)*--[a-z][a-z0-9-]*(=[a-zA-Z0-9-]*)?\)/)) {
         seg = substr(line, RSTART, RLENGTH)
         gsub(/[ \t)]/, "", seg)
@@ -2738,17 +2824,19 @@ I60_GHOST_AWK='
         }
       }
     }
+    if (rc < 0) exit 2
     close(path)
   }
   BEGIN {
     # FIRST-WINS over find order, reproducing `find … -name "$t" | head -1`.
-    while ((getline p < PATHS) > 0) {
+    while ((rc = (getline p < PATHS)) > 0) {
       b = p
       sub(/^.*\//, "", b)
       if (!(b in where)) where[b] = p
     }
+    if (rc < 0) exit 2
     close(PATHS)
-    while ((getline line < CITES) > 0) {
+    while ((rc = (getline line < CITES)) > 0) {
       if (split(line, f, " ") < 2) continue
       t = f[1]; m = f[2]
       if (t == "" || m == "") continue
@@ -2756,34 +2844,35 @@ I60_GHOST_AWK='
       dispatched_in(where[t])
       if (!((where[t] SUBSEP m) in disp)) print t " " m
     }
+    if (rc < 0) exit 2
     close(CITES)
   }
 '
 i60_ghosts_batch() { # <root> <citation file> -> "<target.sh> <--mode>" per undispatched citation
-  local root="$1" cites="$2" _pl _out
+  local root="$1" cites="$2" _pl _out _st
   _pl="$(mktemp)"
-  find "$root/core" -type f -name '*.sh' -not -path '*/core/fixtures/*' 2>/dev/null > "$_pl"
-  _out="$(awk -v PATHS="$_pl" -v CITES="$cites" -v NCFORM="$(i60_nc_form)" "$I60_GHOST_AWK" < /dev/null)"
+  find "$root/core" -type f -name '*.sh' -not -path '*/core/fixtures/*' 2>/dev/null > "$_pl" || { _st=$?; rm -f "$_pl"; return "$_st"; }
+  _out="$(awk -v PATHS="$_pl" -v CITES="$cites" -v NCFORM="$(i60_nc_form)" "$I60_GHOST_AWK" < /dev/null)" || { _st=$?; rm -f "$_pl"; return "$_st"; }
   rm -f "$_pl"
   [ -n "$_out" ] || return 0
   printf '%s\n' "$_out"
 }
 i60_ghosts_in() {   # <root> -> "<target.sh> <--mode>" per undispatched citation
-  local _cf _out
+  local _cf _out _st
   _cf="$(mktemp)"
-  i60_citations "$1" > "$_cf"
-  _out="$(i60_ghosts_batch "$1" "$_cf")"
+  i60_citations "$1" > "$_cf" || { _st=$?; rm -f "$_cf"; return "$_st"; }
+  _out="$(i60_ghosts_batch "$1" "$_cf")" || { _st=$?; rm -f "$_cf"; return "$_st"; }
   rm -f "$_cf"
   [ -n "$_out" ] || return 0
   printf '%s\n' "$_out"
 }
 
-i60_pairs="$(i60_citations "$REPO_ROOT" | grep -c .)"
-i60_targets="$(i60_citations "$REPO_ROOT" | awk '{print $1}' | sort -u | grep -c .)"
+i60_pairs="$(i60_citations "$REPO_ROOT" | grep -c .; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I60 could not read the cited modes to count them"
+i60_targets="$(i60_citations "$REPO_ROOT" | awk '{print $1}' | sort -u | grep -c .; stages_ok 0001 "${PIPESTATUS[@]}")" || tool_fail $? "I60 could not read the cited targets to count them"
 if [ "$i60_pairs" -lt 20 ] || [ "$i60_targets" -lt 10 ]; then
   err "I60 derived only $i60_pairs cited (script, mode) pair(s) across $i60_targets target(s). The corpus is derived by grep over core/, scripts/ and templates/; counts this low mean the citation grammar stopped matching the tree, and an empty corpus reports the same clean line as a tree with no ghost citation in it."
 else
-  i60_ghost="$(i60_ghosts_in "$REPO_ROOT")"
+  i60_ghost="$(i60_ghosts_in "$REPO_ROOT")" || tool_fail $? "I60 could not read the cited modes against the scripts that dispatch them"
   if [ -n "$i60_ghost" ]; then
     err "I60 found shipped file(s) naming a mode the target script does not dispatch:
   $(printf '%s' "$i60_ghost" | tr '\n' '~' | sed 's/~/\n  /g')
@@ -2825,21 +2914,22 @@ lr_nl='
 if [ ! -f "$lr_file" ] || [ ! -f "$lr_skill" ]; then
   err "I39 cannot find ledger-reverify.sh or its ai-dlc-update/SKILL.md. A scan over a missing file reads exactly like agreement; both are core_manifest machinery and must exist."
 else
-  lr_emitted="$(grep -oE '^[[:space:]]*emit [A-Z][A-Z0-9-]+' "$lr_file" | awk '{print $2}' | sort -u)"
+  lr_emitted="$(grep -oE '^[[:space:]]*emit [A-Z][A-Z0-9-]+' "$lr_file" | awk '{print $2}' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I39 could not read the statuses of ledger-reverify.sh"
   # THE SPAN ENDS AT THE NEXT SUB-STEP, NOT ONLY THE NEXT TOP-LEVEL STEP. The terminator was
   # `^[0-9]+\. \*\*`, which no `3g.`-shaped heading matches -- so a sub-step added after 3f fell
   # INSIDE 3f's span and its statuses were read as ledger-reverify.sh's contract. Measured when
   # step 3g (the predicate differential) landed: three PREDICATE-* tokens were reported as
   # documented-but-never-emitted against an emitter that has nothing to do with them. The arm was
   # right that the tokens had no emitter in ITS subject; it was wrong about whose step they were.
-  lr_doc_raw="$(awk -v sf="$lr_status" -v cf="$lr_close" '
+  lr_doc_raw=""
+  [ ! -f "$lr_status" ] || [ ! -f "$lr_close" ] || lr_doc_raw="$(awk -v sf="$lr_status" -v cf="$lr_close" '
     FNR == 1 { nf++ }
     FILENAME == sf || FILENAME == cf { print; next }
     /^3f\. \*\*/ { on = 1; h = 1 }
     on && /^[0-9]+[a-z]?\. \*\*/ && !/^3f\. \*\*/ { on = 0 }
     on { print }
-    END { print "#I39-SCANNED " nf + 0 " " h + 0 }' "$lr_skill" "$lr_status" "$lr_close" 2>/dev/null)"
-  lr_documented="$(grep -oE '^[[:space:]]*- `[A-Z][A-Z0-9-]+` →' <<<"$lr_doc_raw" | grep -oE '[A-Z][A-Z0-9-]+' | sort -u)"
+    END { print "#I39-SCANNED " nf + 0 " " h + 0 }' "$lr_skill" "$lr_status" "$lr_close" 2>/dev/null)" || tool_fail $? "I39 could not read the ledger steps of ai-dlc-update"
+  lr_documented="$(grep -oE '^[[:space:]]*- `[A-Z][A-Z0-9-]+` →' <<<"$lr_doc_raw" | grep -oE '[A-Z][A-Z0-9-]+' | sort -u; stages_ok 110 "${PIPESTATUS[@]}")" || tool_fail $? "I39 could not read the documented ledger statuses"
   # Either side coming back empty is the failure this check exists to prevent, not a pass:
   # an extraction that has stopped matching reports agreement between two empty sets.
   if [ -z "$lr_emitted" ]; then
@@ -2863,7 +2953,7 @@ else
     er_file="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/emit-report.sh"
     if [ -f "$er_file" ]; then
       er_sts="$(grep -oE 'Push-candidate ledger — [A-Z][A-Z0-9 /-]+' "$er_file" \
-                | grep -oE '\b[A-Z][A-Z0-9-]*-[A-Z][A-Z0-9-]*\b' | sort -u)"
+                | grep -oE '\b[A-Z][A-Z0-9-]*-[A-Z][A-Z0-9-]*\b' | sort -u; stages_ok 110 "${PIPESTATUS[@]}")" || tool_fail $? "I39 could not read the ledger heading of emit-report.sh"
       for st in $er_sts; do
         grep -qxF -- "$st" <<<"$lr_emitted" || \
           err "I39: emit-report.sh's push-candidate heading names '$st', which ledger-reverify.sh does not emit. The report promises the operator a section that can never have rows in it."
@@ -2900,7 +2990,7 @@ else
         /^8\. \*\*Deliver/ { on = 1; h = 1 }
         on && /^9\. \*\*Safety/ { on = 0 }
         on { print }
-        END { print "#I39-SCANNED " nf + 0 " " h + 0 }' "$lr_skill" "$lr_close" 2>/dev/null)"
+        END { print "#I39-SCANNED " nf + 0 " " h + 0 }' "$lr_skill" "$lr_close" 2>/dev/null)" || tool_fail $? "I39 could not read step 8 of ai-dlc-update"
       if [ -z "$er_sts" ]; then
         err "I39: emit-report.sh's push-candidate heading yielded NO statuses. The two arms above just went vacuous over an empty set, which reads exactly like agreement."
       elif [ "${s8##*$lr_nl}" != "#I39-SCANNED 2 1" ]; then
@@ -2964,7 +3054,8 @@ fd_script="$REPO_ROOT/core/scripts/validate-fixture-drivability.sh"
 if [ ! -f "$fd_script" ]; then
   err "I52 cannot find validate-fixture-drivability.sh at $fd_script. The shipped reader of I20's exemption marker is gone or renamed, so the binding that keeps core's own driverless fixtures passing on every consumer's push is now vacuous. Restore the path, or retire I52 in the same change."
 else
-  fd_marker="$(sed -n "s/^EXEMPT_MARKER='\(.*\)'$/\1/p" "$fd_script" | head -1)"
+  fd_marker="$(sed -n "s/^EXEMPT_MARKER='\(.*\)'$/\1/p" "$fd_script")" || tool_fail $? "I52 could not read EXEMPT_MARKER out of validate-fixture-drivability.sh"
+  fd_marker="${fd_marker%%$tf_nl*}"
   if [ -z "$em_marker" ]; then
     err "I52 cannot read EXEMPT_MARKER out of validate-enforcement-map.sh (I20's home). It must locate the marker or fail loudly, never pass by comparing two empty strings."
   elif [ -z "$fd_marker" ]; then
@@ -2985,8 +3076,12 @@ fi
 # heading is `### Rule 29 -- Steering budget` and has no terminator, so ANCHOR_RE matches
 # 0 of core's 30 rules. Folding the word `Rule` into ANCHOR_RE would merge `Rule 29` and
 # check `29` into one id and start joining two unrelated catalogs by integer.
-rg_lint="$(sed -n 's/^RULE_RE=//p' "$REPO_ROOT/core/scripts/validate-layer-entries.sh" | head -1)"
-rg_relabel="$(sed -n 's/^RULE_RE=//p' "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh" | head -1)"
+rg_lint=""
+[ ! -f "$REPO_ROOT/core/scripts/validate-layer-entries.sh" ] || rg_lint="$(sed -n 's/^RULE_RE=//p' "$REPO_ROOT/core/scripts/validate-layer-entries.sh")" || tool_fail $? "I34 could not read RULE_RE out of validate-layer-entries.sh"
+rg_lint="${rg_lint%%$tf_nl*}"
+rg_relabel=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh" ] || rg_relabel="$(sed -n 's/^RULE_RE=//p' "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh")" || tool_fail $? "I34 could not read RULE_RE out of relabel-extension-checks.sh"
+rg_relabel="${rg_relabel%%$tf_nl*}"
 if [ -z "$rg_lint" ] || [ -z "$rg_relabel" ]; then
   err "I34 cannot find a RULE_RE definition in validate-layer-entries.sh and/or relabel-extension-checks.sh. The check that binds the two rule grammars just went vacuous — it must locate both or fail loudly, never pass by finding nothing."
 elif [ "$rg_lint" != "$rg_relabel" ]; then
@@ -3013,8 +3108,10 @@ cp_fn() { awk "/^$2\(\) \{/,/^\}/" "$1" 2>/dev/null; }
 CP_GUARD="$REPO_ROOT/core/hooks/ai-dlc-core-guard.sh"
 CP_LIB="$REPO_ROOT/core/scripts/core-paths.sh"
 for cp_f in parse_manifest to_consumer_glob; do
-  cp_a="$(cp_fn "$CP_GUARD" "$cp_f")"
-  cp_b="$(cp_fn "$CP_LIB" "$cp_f")"
+  cp_a=""
+  [ ! -f "$CP_GUARD" ] || cp_a="$(cp_fn "$CP_GUARD" "$cp_f")" || tool_fail $? "I25 could not read $cp_f out of ai-dlc-core-guard.sh"
+  cp_b=""
+  [ ! -f "$CP_LIB" ] || cp_b="$(cp_fn "$CP_LIB" "$cp_f")" || tool_fail $? "I25 could not read $cp_f out of core-paths.sh"
   if [ -z "$cp_a" ] || [ -z "$cp_b" ]; then
     err "I25 cannot find a ${cp_f}() definition in ai-dlc-core-guard.sh and/or core-paths.sh. The check binding the edit-time and gate-time core-path rules just went vacuous — it must locate both or fail loudly, never pass by finding nothing."
   elif [ "$cp_a" != "$cp_b" ]; then
@@ -3048,8 +3145,10 @@ la_fn() { awk "/^$2\(\) \{/,/^\}/" "$1" 2>/dev/null; }
 LA_LINT="$REPO_ROOT/core/scripts/validate-layer-entries.sh"
 LA_LIB="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/lib.sh"
 for la_f in nrm_awk anchor_arm shadow_parts unquote; do
-  la_a="$(la_fn "$LA_LINT" "$la_f")"
-  la_b="$(la_fn "$LA_LIB" "$la_f")"
+  la_a=""
+  [ ! -f "$LA_LINT" ] || la_a="$(la_fn "$LA_LINT" "$la_f")" || tool_fail $? "I40 could not read $la_f out of validate-layer-entries.sh"
+  la_b=""
+  [ ! -f "$LA_LIB" ] || la_b="$(la_fn "$LA_LIB" "$la_f")" || tool_fail $? "I40 could not read $la_f out of reconcile/lib.sh"
   if [ -z "$la_a" ] || [ -z "$la_b" ]; then
     err "I40 cannot find a ${la_f}() definition in validate-layer-entries.sh and/or reconcile/lib.sh. The check binding the authoring linter's anchor reading to the pull classifier's just went vacuous — it must locate both or fail loudly, never pass by finding nothing."
   elif [ "$la_a" != "$la_b" ]; then
@@ -3084,12 +3183,13 @@ else
   # the exemption is one opening phrase and ends at the next blank line, so it cannot be
   # stretched to excuse a real citation.
   upd_missing=""
+  upd_fns="$(awk 'FNR==1{skip=0} /Do NOT reach for/{skip=1} skip&&/^[[:space:]]*$/{skip=0} !skip' "$UPD_SKILL" "$UPD_RECON"/*.md \
+   | grep -oE '`[a-z_][a-z0-9_]*\(\)`' | tr -d '`()' | sort -u; stages_ok 0100 "${PIPESTATUS[@]}")" || tool_fail $? "I29 could not read the helpers ai-dlc-update cites"
   while IFS= read -r fn; do
     [ -n "$fn" ] || continue
     grep -rqE "^[[:space:]]*(function[[:space:]]+)?${fn}\(\)" "$UPD_RECON" 2>/dev/null || upd_missing="$upd_missing $fn"
   done <<EOF
-$(awk 'FNR==1{skip=0} /Do NOT reach for/{skip=1} skip&&/^[[:space:]]*$/{skip=0} !skip' "$UPD_SKILL" "$UPD_RECON"/*.md \
-   | grep -oE '`[a-z_][a-z0-9_]*\(\)`' | tr -d '`()' | sort -u)
+$upd_fns
 EOF
   if [ -n "$upd_missing" ]; then
     err "I29 ai-dlc-update/SKILL.md or reconcile/*.md cites helper(s) that reconcile/ does not define:${upd_missing}. This skill's HARD CONSTRAINT is that it reads only its own reconcile/ files, so naming a helper from elsewhere instructs the reader to violate it — and the fallback is hand-writing the mapping the helper existed to make derivable. Either move the logic into reconcile/, or state the rule inline and say explicitly that the outside helper must NOT be read."
@@ -3116,11 +3216,12 @@ norm_key() { # <file> <key> -> entries under that key, prefix-normalized like I5
     f && /^  - / {v=$0; sub(/^  - /,"",v); print v; next}
     f && /^[^ \t]/ {f=0}
   ' "$1" | sed -E 's#^core/skills/ai-dlc/##; s#^core/##' | sort -u
+  stages_ok 000 "${PIPESTATUS[@]}"
 }
-cm_all="$(norm_core_manifest "$CORE_MANIFEST" | grep -v '^fixtures/' | sort -u)"
+cm_all="$(norm_core_manifest "$CORE_MANIFEST" | grep -v '^fixtures/' | sort -u; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I28 could not read every non-fixture entry of core-manifest.md"
 for lg_k in machinery rulebook; do
-  a="$(norm_key "$CORE_MANIFEST" "$lg_k")"
-  b="$(norm_key "$SETUP_SITES" "$lg_k")"
+  a="$(norm_key "$CORE_MANIFEST" "$lg_k")" || tool_fail $? "I28 could not read the $lg_k list of core-manifest.md"
+  b="$(norm_key "$SETUP_SITES" "$lg_k")" || tool_fail $? "I28 could not read the $lg_k list of setup-sites.md"
   if [ -z "$a" ] || [ -z "$b" ]; then
     err "I28 the '${lg_k}:' list is missing or unparseable in core-manifest.md and/or reconcile/setup-sites.md (found $(printf '%s' "$a" | grep -c . ) and $(printf '%s' "$b" | grep -c . ) entries). Layer grain decides the core-guard's routing and which paths the self-update may pull autonomously; an absent list makes both fall back to a default silently."
   elif [ "$a" != "$b" ]; then
@@ -3128,8 +3229,8 @@ for lg_k in machinery rulebook; do
     diff <(printf '%s\n' "$a") <(printf '%s\n' "$b") >&2 || true
   fi
 done
-mach="$(norm_key "$CORE_MANIFEST" machinery)"
-rule="$(norm_key "$CORE_MANIFEST" rulebook)"
+mach="$(norm_key "$CORE_MANIFEST" machinery)" || tool_fail $? "I28 could not read the machinery entries of core-manifest.md"
+rule="$(norm_key "$CORE_MANIFEST" rulebook)" || tool_fail $? "I28 could not read the rulebook entries of core-manifest.md"
 lg_both="$(comm -12 <(printf '%s\n' "$mach") <(printf '%s\n' "$rule"))"
 [ -n "$lg_both" ] && err "I28 entr(y/ies) declared BOTH machinery and rulebook: $(echo $lg_both). Layer grain is one answer per path; two readers would route the same file differently."
 lg_neither="$(comm -23 <(printf '%s\n' "$cm_all") <(printf '%s\n' "$mach" "$rule" | sort -u))"
@@ -3147,10 +3248,13 @@ lg_ghost="$(comm -13 <(printf '%s\n' "$cm_all") <(printf '%s\n' "$mach" "$rule" 
 # reads it: the guard is silently absent and looks exactly like a guard that passed. That
 # is the shape v0.55.2's map_consumer() and v0.63.0's drift-scan list both failed in, so
 # bind the two ends rather than trusting them to agree.
-MK_APPLY="$(sed -nE 's@^APPLYING="\$CONSUMER/(.+)"$@\1@p' \
-  "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/apply.sh" | head -1)"
-MK_PP="$(sed -nE 's@^if \[ -f (\.[^ ]+) \]; then$@\1@p' \
-  "$REPO_ROOT/core/git-hooks/pre-push" | awk '/applying/ && !n++')"
+MK_APPLY=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/apply.sh" ] || MK_APPLY="$(sed -nE 's@^APPLYING="\$CONSUMER/(.+)"$@\1@p' \
+  "$REPO_ROOT/core/skills/ai-dlc-update/reconcile/apply.sh")" || tool_fail $? "I27 could not read the marker path of apply.sh"
+MK_APPLY="${MK_APPLY%%$tf_nl*}"
+MK_PP=""
+[ ! -f "$REPO_ROOT/core/git-hooks/pre-push" ] || MK_PP="$(sed -nE 's@^if \[ -f (\.[^ ]+) \]; then$@\1@p' \
+  "$REPO_ROOT/core/git-hooks/pre-push" | awk '/applying/ && !n++'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I27 could not read the marker path of core/git-hooks/pre-push"
 if [ -z "$MK_APPLY" ] || [ -z "$MK_PP" ]; then
   err "I27 could not locate the in-flight marker path in apply.sh (\`APPLYING=\`) and/or core/git-hooks/pre-push (\`if [ -f ... ]\`). One end missing means the marker is written with nothing refusing on it, or refused on with nothing writing it — and either way this check just went vacuous. Found apply='${MK_APPLY:-<none>}' pre-push='${MK_PP:-<none>}'."
 elif [ "$MK_APPLY" != "$MK_PP" ]; then
@@ -3173,7 +3277,7 @@ fi
 # entries on one line, a reference stands alone. Measured against the pre-fix text: two
 # lines carried three entries each; the fixed text carries at most one per line.
 CLI_SPAN="$(awk '/<!-- CHECK_LOADED: core-layer-immutability -->/{on=1} on{print} on && /^### /&&!/core-layer-immutability/{exit}' \
-  "$REPO_ROOT/core/skills/ai-dlc/steps/gate-validation.md" 2>/dev/null)"
+  "$REPO_ROOT/core/skills/ai-dlc/steps/gate-validation.md" 2>/dev/null)" || tool_fail $? "I26 could not read the core-layer-immutability span of gate-validation.md"
 if [ -z "$CLI_SPAN" ]; then
   err "I26 could not isolate the core-layer-immutability span in gate-validation.md. A span that does not resolve scans nothing and reports clean."
 elif ! grep -q 'core-paths.sh --is-core' <<<"$CLI_SPAN"; then
@@ -3181,7 +3285,7 @@ elif ! grep -q 'core-paths.sh --is-core' <<<"$CLI_SPAN"; then
 else
   # Entries derived from the manifest, never hand-listed here. Fixtures are excluded:
   # 66 of them would swamp the per-line test and none is a plausible restatement.
-  cli_entries="$(norm_core_manifest "$CORE_MANIFEST" | grep -v '^fixtures/')"
+  cli_entries="$(norm_core_manifest "$CORE_MANIFEST" | grep -v '^fixtures/'; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I26 could not read the enforced entries of core-manifest.md"
   cli_bad=""
   while IFS= read -r cli_line; do
     cli_n=0
@@ -3225,8 +3329,10 @@ fi
 # matched it; the second alternative (`^| \`<intensity>\` |`) is the row shape. Over steps/ and rule-bodies/ that shape
 # occurs only in rule-bodies/rule-8.md:15-18 (4 hits, I131's bound copy); the `grep -v` below excludes exactly those
 # lines, leaving an empty set.
-r8_dupes="$(grep -rnE -e '`(full|standard|lightweight|carry-over-single)`[^|]*(Party Mode|Advanced Elicitation|Adversarial Review)' -e '^\| `(full|standard|carry-over-single|lightweight)` \|' \
-             "$REPO_ROOT/core/skills/ai-dlc/steps/" "$REPO_ROOT/core/skills/ai-dlc/rule-bodies/" 2>/dev/null | grep -vE '^[^:]*:[0-9]*:.*Rule 8|rule-bodies/rule-8\.md:[0-9]+:\|' || true)"
+r8_dupes=""
+keep_roots "$REPO_ROOT/core/skills/ai-dlc/steps/" "$REPO_ROOT/core/skills/ai-dlc/rule-bodies/"
+[ "${#roots[@]}" -eq 0 ] || r8_dupes="$(grep -rnE -e '`(full|standard|lightweight|carry-over-single)`[^|]*(Party Mode|Advanced Elicitation|Adversarial Review)' -e '^\| `(full|standard|carry-over-single|lightweight)` \|' \
+             "${roots[@]}" 2>/dev/null | grep -vE '^[^:]*:[0-9]*:.*Rule 8|rule-bodies/rule-8\.md:[0-9]+:\|'; stages_ok 11 "${PIPESTATUS[@]}")" || tool_fail $? "I19 could not read the steps and rule bodies for a second intensity table"
 if [ -n "$r8_dupes" ]; then
   err "the validation-intensity minimums are enumerated outside SKILL.md Rule 8's table — that table is the single source and a second copy is what dropped carry-over-single from Check 20. Cite the table's 'Minimum cycle per planning artifact' column instead of restating it:
 $r8_dupes"
@@ -3269,9 +3375,10 @@ fi
 # ships. This arm catches the RESTATEMENT shape, which is the one that actually drifted.
 i96_cnt='[0-9]+\+?[[:space:]]+pass(es)?([^a-zA-Z]|$)'
 i96_adv='Adversarial Review|adversarial convergence|convergence cycle|Rule 8|adversarial pass'
-i96_hits="$(grep -rniE "$i96_cnt" \
-             "$REPO_ROOT/core/skills/" "$REPO_ROOT/core/team-roles/" "$REPO_ROOT/templates/" \
-             2>/dev/null | grep -iE "$i96_adv" || true)"
+i96_hits=""
+keep_roots "$REPO_ROOT/core/skills/" "$REPO_ROOT/core/team-roles/" "$REPO_ROOT/templates/"
+[ "${#roots[@]}" -eq 0 ] || i96_hits="$(grep -rniE "$i96_cnt" "${roots[@]}" \
+             2>/dev/null | grep -iE "$i96_adv"; stages_ok 11 "${PIPESTATUS[@]}")" || tool_fail $? "I96 could not read the shipped prose for a pass count"
 if [ -n "$i96_hits" ]; then
   err "a pass COUNT is stated beside the adversarial cycle. Rule 8's intensity table names evaluations, and the cycle ends when a pass stamps EXIT_CONDITION_MET -- a count is a second stopping rule that can only disagree with the first. Cite the verdict, not a number:
 $i96_hits"
@@ -3328,13 +3435,13 @@ else
     { s = $0; sub(/^[ \t]+/, "", s); if (substr(s, 1, 1) == "#") next
       p = FILENAME; if (index(p, root) == 1) p = substr(p, length(root) + 1)
       print p ":" FNR ":" $0 }
-  ' $i97_files 2>/dev/null || true)"
+  ' $i97_files 2>/dev/null)" || tool_fail $? "I97 could not read the shipped scripts for a marker match"
   # POSITIVE CONTROL, in the same pass: the owner carries the grammar, so it must appear.
   # Without this the arm reads identically whether it scanned the corpus or missed it.
   if ! grep -qF "$i97_owner" <<<"$i97_all"; then
     err "I97's positive control failed: $i97_owner carries the LOCKED_REQUIREMENTS marker grammar and did not appear in this arm's own scan. The arm is reading the wrong corpus or the wrong grammar, and its silence about every OTHER file means nothing."
   fi
-  i97_hits="$(printf '%s\n' "$i97_all" | grep -v "^$i97_owner:" | grep -v '^$' || true)"
+  i97_hits="$(printf '%s\n' "$i97_all" | grep -v "^$i97_owner:" | grep -v '^$'; stages_ok 011 "${PIPESTATUS[@]}")" || tool_fail $? "I97 could not read the marker matches outside the owner"
   if [ -n "$i97_hits" ]; then
     err "these shipped scripts MATCH a LOCKED_REQUIREMENTS marker themselves instead of asking the tool that owns it. The sentinel has six measured spellings and a partial matcher reads an unrecognised closer as NO BLOCK, which is indistinguishable from a sprint that locked nothing. Call \`bash validate-locked-anchor.sh <file> --emit-blocks\` and read its output, as validate-request-coverage.sh and validate-spec-join.sh do:
 $i97_hits"
@@ -3400,17 +3507,17 @@ else
       index($0, "ai_dlc_provenance_tag ") > 0 { d = 1 }
       END { if (f != "") flush() }
       function flush() { printf "%s\t%d%d%d%d%d%d\n", rel(f), e, t, r, b, k, d }
-    ' $i98_files 2>/dev/null || true)"
+    ' $i98_files 2>/dev/null)" || tool_fail $? "I98 could not read the hooks for additionalContext emitters"
     # POSITIVE CONTROL: the inline-jq emitter must be in the population. Without it this arm
     # reads identically whether its grammar can spell every emitter or only the tidy eight.
     if ! grep -q '^core/hooks/ai-dlc-recover\.sh	1' <<<"$i98_all"; then
       err "I98's positive control failed: core/hooks/ai-dlc-recover.sh emits additionalContext from an INLINE jq program and this arm did not score it as an emitter. The grammar has narrowed to the indented-key form, so every difference set below is a statement about eight files, not nine."
     fi
-    i98_untagged="$(awk -F'\t' '$2 ~ /^10/ {print "    " $1}' <<<"$i98_all")"
-    i98_unemit="$(awk -F'\t' '$2 ~ /^01/ {print "    " $1}' <<<"$i98_all")"
-    i98_unguarded="$(awk -F'\t' '$2 ~ /^.1/ && substr($2,3,2) != "11" {print "    " $1}' <<<"$i98_all")"
-    i98_spells="$(awk -F'\t' 'substr($2,5,1) == "1" {print "    " $1}' <<<"$i98_all")"
-    i98_direct="$(awk -F'\t' '$2 ~ /1$/ {print "    " $1}' <<<"$i98_all")"
+    i98_untagged="$(awk -F'\t' '$2 ~ /^10/ {print "    " $1}' <<<"$i98_all")" || tool_fail $? "I98 could not read the untagged emitters"
+    i98_unemit="$(awk -F'\t' '$2 ~ /^01/ {print "    " $1}' <<<"$i98_all")" || tool_fail $? "I98 could not read the tagged hooks that emit nothing"
+    i98_unguarded="$(awk -F'\t' '$2 ~ /^.1/ && substr($2,3,2) != "11" {print "    " $1}' <<<"$i98_all")" || tool_fail $? "I98 could not read the unguarded taggers"
+    i98_spells="$(awk -F'\t' 'substr($2,5,1) == "1" {print "    " $1}' <<<"$i98_all")" || tool_fail $? "I98 could not read the hooks that spell the tag"
+    i98_direct="$(awk -F'\t' '$2 ~ /1$/ {print "    " $1}' <<<"$i98_all")" || tool_fail $? "I98 could not read the hooks that call the tag directly"
     [ -n "$i98_untagged" ] && err "I98: these hooks emit additionalContext WITHOUT routing it through ai_dlc_provenance_tag. The lead's rule is that an AI/DLC block carries a live nonce, so an unmarked genuine emitter is a false positive against that rule -- and a provenance check the lead learns to distrust is worse than none:
 $i98_untagged"
     [ -n "$i98_unemit" ] && err "I98: these hooks call ai_dlc_provenance_tag and emit no additionalContext. Either the emission was removed and the marker left behind, or the marker is being written somewhere it cannot reach the lead. Both leave a rotation of the nonce with no reader:
@@ -3446,14 +3553,15 @@ core_dirs="$( { for _d in "$REPO_ROOT"/core/*/; do _d="${_d%/}"; [ -d "$_d" ] ||
 if [ -z "$core_dirs" ]; then
   err "I16 derived an EMPTY core/ directory list — the prose-path check just went vacuous and would pass over any dead citation. Expected core/*/ subtrees to exist."
 else
+  i16_hits=""
+  keep_roots "$REPO_ROOT/core/skills/ai-dlc" "$REPO_ROOT/core/team-roles"
+  [ "${#roots[@]}" -eq 0 ] || i16_hits="$(grep -rInE --include='*.md' --exclude=core-manifest.md "core/(${core_dirs})/" "${roots[@]}" 2>/dev/null \
+           | sort -t: -k1,1 -k2,2n \
+           | sed "s|^$REPO_ROOT/||" | cut -c1-160; stages_ok 1000 "${PIPESTATUS[@]}")" || tool_fail $? "I16 could not read the runtime prose for a distribution path"
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue
     err "runtime-pipeline prose cites a distribution path that does not exist at any consumer: ${hit}. install.sh maps core/<x> -> .claude/<x>, so an installed file citing 'core/...' is a dead link for every reader. Cite the consumer path (e.g. '.claude/team-roles/qa.md' — core's own convention, ~29 uses) or a bare filename."
-  done < <(find "$REPO_ROOT/core/skills/ai-dlc" "$REPO_ROOT/core/team-roles" -name '*.md' -type f \
-             ! -name 'core-manifest.md' 2>/dev/null \
-           | sort \
-           | xargs grep -InE "core/(${core_dirs})/" 2>/dev/null \
-           | sed "s|^$REPO_ROOT/||" | cut -c1-160)
+  done <<<"$i16_hits"
 fi
 
 # --- Fixture root-resolution depth: a seed that hand-resolves the repo root must use the
@@ -3469,11 +3577,13 @@ fi
 # error can still name its fixture, and grep walks its arguments in glob order and each file
 # in line order -- the same traversal the per-file loop made, so the findings and their order
 # are unchanged.
+seed_roots=""
+! has_files "$REPO_ROOT/core/fixtures" "*/seed.sh" || seed_roots="$(grep -oHE '[DC]_ROOT="\$\(cd "\$HERE/(\.\./)*\.\.' "$REPO_ROOT"/core/fixtures/*/seed.sh 2>/dev/null)" || grep_rc $? "I16 could not read the fixture seeds for a root variable"
 while IFS= read -r hit; do
   [ -n "$hit" ] || continue
   s="${hit%%:*}"; depth="${hit#*\$HERE/}"
   [ "$depth" = "../../.." ] || { d="${s%/seed.sh}"; err "fixture '${d##*/}' seed resolves a repo-root var with depth '\$HERE/$depth' — must be '\$HERE/../../..' (three dirs below root, matching BOTH core/fixtures/<name>/ and tests/fixtures/<name>/). A shallower depth passes in the distribution and fails in every consumer's pre-push."; }
-done < <(grep -oHE '[DC]_ROOT="\$\(cd "\$HERE/(\.\./)*\.\.' "$REPO_ROOT"/core/fixtures/*/seed.sh 2>/dev/null)
+done <<<"$seed_roots"
 
 # --- Audit-anchors template is BOUND to its canonical schema. The housekeeping schema used to
 # live in two places (this template + each project's live header) with nothing comparing them;
@@ -3557,7 +3667,7 @@ emit(scope - review,
 emit(review - repair,
      "step(s) dispatch an adversarial REVIEW but never reference the adversarial REPAIR dispatch -- the lead will repair its own artifact, which is the failure the remediator role exists to end")
 I11EOF
-  I11_OUT="$(python3 "$I11_PY" "$STEPS_DIR" "$GV")"
+  I11_OUT="$(python3 "$I11_PY" "$STEPS_DIR" "$GV")" || { tf_st=$?; rm -f "$I11_PY"; tool_fail "$tf_st" "I11 could not read the steps for a review or repair dispatch"; }
   rm -f "$I11_PY"
   while IFS="$(printf '\t')" read -r tag names msg; do
     [ "$tag" = "ERR" ] || continue
@@ -3622,9 +3732,11 @@ SITES
   I17_NL='
 '
   I17_TAB='	'
-  I17_MC_TEXT="$(awk '/^map_consumer\(\) \{/,/^\}/' "$PRECLASS")"
+  I17_MC_TEXT="$(awk '/^map_consumer\(\) \{/,/^\}/' "$PRECLASS")" || tool_fail $? "I17 could not read map_consumer out of preclassify.sh"
   I17_CP_TEXT=""
-  [ -f "$APPLY_SH" ] && I17_CP_TEXT="$(awk '/^consumer_path\(\) \{/,/^\}/' "$APPLY_SH")"
+  if [ -f "$APPLY_SH" ]; then
+    I17_CP_TEXT="$(awk '/^consumer_path\(\) \{/,/^\}/' "$APPLY_SH")" || tool_fail $? "I17 could not read consumer_path out of apply.sh"
+  fi
   # I17's probe. Compose the two functions exactly as apply.sh does at runtime — map_consumer
   # from preclassify, consumer_path from apply — and evaluate the result. Composing rather
   # than grepping means this stays honest whether apply.sh delegates (as it must) or someone
@@ -3703,7 +3815,7 @@ done' i17-sites "$I17_MC_TEXT" "$I17_CP_TEXT" "${I17_ARGS[@]}" </dev/null 2>/dev
     # any destination that merely STARTS with this one (`.githooks-REMOVED` contains
     # `.githooks`), so the row would stay green against an installer that no longer
     # writes it — the check would be as hand-wavy as the list it replaced.
-    dest_re="$(printf '%s' "$dest" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+    dest_re="$(printf '%s' "$dest" | sed 's/[][\.^$*+?(){}|]/\\&/g'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I17 could not read the destination $dest as a pattern"
     grep -qE '\$PROJECT_ROOT/'"$dest_re"'([/"]|$)' "$REPO_ROOT/scripts/install.sh" || err "I8's site table says core/$cdir/ goes to '$dest/', but install.sh never writes \$PROJECT_ROOT/$dest. Either the row is wrong or the installer stopped shipping it."
     # (d) I17 — THE WRITER. map_consumer() only CLASSIFIES; on a pull, reconcile/apply.sh is
     # the thing that actually places files, and it was bound to nothing. It carried its own
@@ -3731,14 +3843,16 @@ fi
 # mentions of a path never register as a binding.
 paths="$( {
   grep -oE '^      - core/(scripts|ci-templates)/[A-Za-z0-9._/-]+\.(sh|yml)' "$MAP" | sed -E 's/^      - //'
+  stages_ok 10 "${PIPESTATUS[@]}" || exit $?
   grep -oE '^    ci_workflow: core/[A-Za-z0-9._/-]+\.yml' "$MAP" | sed -E 's/^    ci_workflow: //'
-} | sort -u)"
+  stages_ok 10 "${PIPESTATUS[@]}"
+} | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I4 could not read the bound paths of enforcement-map.yaml"
 for p in $paths; do
   [ -f "$REPO_ROOT/$p" ] || err "dormant binding: '$p' referenced in map but not on disk"
 done
 # fixtures: map uses consumer-runtime paths (tests/fixtures/<name>); upstream
 # they live under core/fixtures/<name>. Resolve by basename.
-fixtures="$(grep -oE 'tests/fixtures/[A-Za-z0-9._-]+' "$MAP" | sed -E 's#tests/fixtures/##' | sort -u)"
+fixtures="$(grep -oE 'tests/fixtures/[A-Za-z0-9._-]+' "$MAP" | sed -E 's#tests/fixtures/##' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I4 could not read the fixtures named in enforcement-map.yaml"
 for d in $fixtures; do
   [ -d "$REPO_ROOT/core/fixtures/$d" ] || err "fixture '$d' named in map but missing under core/fixtures/"
 done
@@ -3791,7 +3905,7 @@ map_stream="$(awk '
   match($0, /^      - core\/(scripts|hooks)\/[A-Za-z0-9._-]+/) {
     e = substr($0, RSTART, RLENGTH); sub(/^      - /, "", e); print "E\t" id "\t" e
   }
-' "$MAP")"
+' "$MAP")" || tool_fail $? "I9 could not read the call sites and enforcers of enforcement-map.yaml"
 
 # Resolve a site's leading file token to a real path under the skill.
 resolve_site_file() {
@@ -3897,8 +4011,8 @@ STREAM
 # held too -- without it a fixture line re-added to setup-sites.md (and dropped from the other
 # file) keeps the union equal and passes, re-creating exactly the cost the split removed. Builtin
 # reads only: no fork per line.
-cm="$(norm_core_manifest "$CORE_MANIFEST")"
-ss="$(norm_core_manifest "$SETUP_SITES" "$FIXTURE_MANIFEST")"
+cm="$(norm_core_manifest "$CORE_MANIFEST")" || tool_fail $? "I5 could not read the whole list of core-manifest.md"
+ss="$(norm_core_manifest "$SETUP_SITES" "$FIXTURE_MANIFEST")" || tool_fail $? "I5 could not read the whole list of setup-sites.md and fixture-manifest.md"
 if [ "$cm" != "$ss" ]; then
   err "core_manifest copies diverge (core-manifest.md vs reconcile/setup-sites.md + fixture-manifest.md):"
   diff <(printf '%s\n' "$cm") <(printf '%s\n' "$ss") >&2 || true
@@ -3953,11 +4067,13 @@ i5_part_scan fixman fixture-manifest.md < "$FIXTURE_MANIFEST"
 # distribution is EMPTY: exactly two tokens exist, `scripts/ai-dlc` (458 occurrences) and
 # `scripts/ai-dlc-local` (14). Measured before this check was written, per CLAUDE.md.
 cmh_decl() { # <file> -> the declared home, trailing slash stripped
-  sed -n 's/^consumer_machinery_home:[[:space:]]*//p' "$1" | head -1 | sed 's#/*$##'
+  sed -n 's/^consumer_machinery_home:[[:space:]]*//p' "$1" | awk 'NR == 1' | sed 's#/*$##'
+  stages_ok 000 "${PIPESTATUS[@]}"
 }
-CMH="$(cmh_decl "$CORE_MANIFEST")"
-CMH_SS="$(cmh_decl "$SETUP_SITES")"
-CORE_SCRIPTS_HOME="$(printf '%s\n' "$cm" | grep -E '^scripts/[A-Za-z0-9_-]+/\*$' | sed 's#/\*$##' | head -1)"
+CMH="$(cmh_decl "$CORE_MANIFEST")" || tool_fail $? "I43 could not read consumer_machinery_home out of core-manifest.md"
+CMH_SS="$(cmh_decl "$SETUP_SITES")" || tool_fail $? "I43 could not read consumer_machinery_home out of setup-sites.md"
+CORE_SCRIPTS_HOME="$(printf '%s\n' "$cm" | grep -E '^scripts/[A-Za-z0-9_-]+/\*$' | sed 's#/\*$##'; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I43 could not read the scripts home out of the core-manifest.md list"
+CORE_SCRIPTS_HOME="${CORE_SCRIPTS_HOME%%$tf_nl*}"
 
 if [ -z "$CMH" ] || [ -z "$CMH_SS" ]; then
   err "I43 could not read 'consumer_machinery_home:' from core-manifest.md and/or reconcile/setup-sites.md (got '${CMH:-<none>}' and '${CMH_SS:-<none>}'). Both copies are required: the core-guard routes authors to this path and reconcile/ cannot read core-manifest.md at runtime, so an absent declaration leaves the two ends bound by nothing while this check reports the same line as agreement."
@@ -3967,12 +4083,13 @@ elif [ -z "$CORE_SCRIPTS_HOME" ]; then
   err "I43 could not derive core's own scripts home from the core_manifest entries (expected one 'scripts/<dir>/*' glob). Without it the token scan below cannot tell core's directory from the consumer's, so every occurrence would read as a violation or none would."
 else
   # Forward: every scripts/ai-dlc* token in a shipped core file is one of the two homes.
-  cmh_bad="$(grep -rhoE 'scripts/ai-dlc[A-Za-z0-9_-]*' \
-               "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/.githooks" 2>/dev/null \
-             | sort -u | grep -vxF "$CORE_SCRIPTS_HOME" | grep -vxF "$CMH" || true)"
+  cmh_bad=""
+  keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/.githooks"
+  [ "${#roots[@]}" -eq 0 ] || cmh_bad="$(grep -rhoE 'scripts/ai-dlc[A-Za-z0-9_-]*' "${roots[@]}" 2>/dev/null \
+             | sort -u | grep -vxF "$CORE_SCRIPTS_HOME" | grep -vxF "$CMH"; stages_ok 1011 "${PIPESTATUS[@]}")" || tool_fail $? "I43 could not read the shipped files for a scripts/ai-dlc path"
   if [ -n "$cmh_bad" ]; then
     err "I43 shipped core file(s) name a scripts/ai-dlc* path that is neither core's own '$CORE_SCRIPTS_HOME' nor the declared consumer machinery home '$CMH': $(echo $cmh_bad). Either the home was renamed in one surface and not the declaration, or a second home was invented. Both leave the core-guard routing authors somewhere no reader walks. Offending file(s):"
-    grep -rlE "$(printf '%s' "$cmh_bad" | paste -sd'|' -)" "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/.githooks" 2>/dev/null >&2 || true
+    grep -rlE "${cmh_bad//$tf_nl/|}" "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/.githooks" 2>/dev/null >&2 || true
   fi
   # Zero guard on the forward scan: the grammar must still match core's own home
   # somewhere, or an extraction that stopped matching would report a clean scan.
@@ -4006,10 +4123,11 @@ fi
 # naming the directory, so the two ends were bound by nothing and each stayed internally
 # consistent. Same three surfaces, same two directions as I43.
 tlh_decl() { # <file> -> the declared templates home, trailing slash stripped
-  sed -n 's/^templates_local_home:[[:space:]]*//p' "$1" | head -1 | sed 's#/*$##'
+  sed -n 's/^templates_local_home:[[:space:]]*//p' "$1" | awk 'NR == 1' | sed 's#/*$##'
+  stages_ok 000 "${PIPESTATUS[@]}"
 }
-TLH="$(tlh_decl "$CORE_MANIFEST")"
-TLH_SS="$(tlh_decl "$SETUP_SITES")"
+TLH="$(tlh_decl "$CORE_MANIFEST")" || tool_fail $? "I43b could not read templates_local_home out of core-manifest.md"
+TLH_SS="$(tlh_decl "$SETUP_SITES")" || tool_fail $? "I43b could not read templates_local_home out of setup-sites.md"
 
 if [ -z "$TLH" ] || [ -z "$TLH_SS" ]; then
   err "I43b could not read 'templates_local_home:' from core-manifest.md and/or reconcile/setup-sites.md (got '${TLH:-<none>}' and '${TLH_SS:-<none>}'). Both copies are required for the reason I43 states: the core-guard routes authors to this path and ai-dlc-update cannot read core-manifest.md at runtime. Without the declaration a consumer-authored template stays [core]-owned by the templates glob with no sanctioned destination, which is the unfixable-finding state the hatch exists to prevent."
@@ -4027,9 +4145,10 @@ else
   # measured below rather than assumed -- core's own `templates` and the declared home
   # are the only two tokens, and the zero guard proves the scan can still see core's.
   TLH_BASE="${TLH##*/}"
-  tlh_bad="$(grep -rhoE 'skills/ai-dlc/templates[A-Za-z0-9_-]*' \
-               "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/.githooks" 2>/dev/null \
-             | sort -u | grep -vxF 'skills/ai-dlc/templates' | grep -vxF "skills/ai-dlc/$TLH_BASE" || true)"
+  tlh_bad=""
+  keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/.githooks"
+  [ "${#roots[@]}" -eq 0 ] || tlh_bad="$(grep -rhoE 'skills/ai-dlc/templates[A-Za-z0-9_-]*' "${roots[@]}" 2>/dev/null \
+             | sort -u | grep -vxF 'skills/ai-dlc/templates' | grep -vxF "skills/ai-dlc/$TLH_BASE"; stages_ok 1011 "${PIPESTATUS[@]}")" || tool_fail $? "I43b could not read the shipped files for a templates path"
   if [ -n "$tlh_bad" ]; then
     err "I43b shipped core file(s) name a skills/ai-dlc/templates* path that is neither core's own 'skills/ai-dlc/templates' nor the declared local home '$TLH': $(echo $tlh_bad). Either the home was renamed in one surface and not the declaration, or a second home was invented; both leave the guard routing template authors somewhere no reader walks."
   fi
@@ -4047,8 +4166,10 @@ fi
 #
 # Derived, not hand-listed: every literal `$PROJECT_ROOT/`-rooted path install.sh and
 # uninstall.sh name, plus every core_manifest entry mapped to consumer form.
-cmh_targets="$(grep -ohE '\$PROJECT_ROOT/[A-Za-z0-9_./$-]*' "$REPO_ROOT/scripts/install.sh" "$REPO_ROOT/scripts/uninstall.sh" 2>/dev/null \
-               | sed 's|^\$PROJECT_ROOT/||' | sort -u)"
+cmh_targets=""
+keep_roots "$REPO_ROOT/scripts/install.sh" "$REPO_ROOT/scripts/uninstall.sh"
+[ "${#roots[@]}" -eq 0 ] || cmh_targets="$(grep -ohE '\$PROJECT_ROOT/[A-Za-z0-9_./$-]*' "${roots[@]}" 2>/dev/null \
+               | sed 's|^\$PROJECT_ROOT/||' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I44 could not read the install targets of install.sh and uninstall.sh"
 cmh_claims="$(printf '%s\n' "$cm" | sed -E '
   s@^team-roles/@.claude/team-roles/@;
   s@^hooks/@.claude/hooks/@;
@@ -4056,14 +4177,14 @@ cmh_claims="$(printf '%s\n' "$cm" | sed -E '
   s@^schemas/@.claude/schemas/@;
   s@^skills/@.claude/skills/@;
   s@^fixtures/@tests/fixtures/@;
-  s@^git-hooks/@.githooks/@' | sort -u)"
+  s@^git-hooks/@.githooks/@' | sort -u; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I44 could not read the consumer paths core-manifest.md claims"
 if [ -n "$CMH" ]; then
   if [ -z "$cmh_targets" ]; then
     err "I44 extracted ZERO \$PROJECT_ROOT-rooted targets from install.sh/uninstall.sh. An empty target set contains nothing under the home, so this invariant would pass on a tree that installs straight into it."
   elif ! grep -q "^${CORE_SCRIPTS_HOME:-scripts/ai-dlc}" <<<"$cmh_targets"; then
     err "I44's target extraction no longer sees core's own scripts home among install.sh's targets — the \$PROJECT_ROOT grammar has moved. Without that positive control a broken extractor reports the same clean result as a correct one."
   else
-    cmh_hits="$(printf '%s\n%s\n' "$cmh_targets" "$cmh_claims" | sort -u | grep -E "^${CMH}(/|$)" || true)"
+    cmh_hits="$(printf '%s\n%s\n' "$cmh_targets" "$cmh_claims" | sort -u | grep -E "^${CMH}(/|$)"; stages_ok 001 "${PIPESTATUS[@]}")" || tool_fail $? "I44 could not read the install targets for the machinery home"
     [ -n "$cmh_hits" ] && err "I44 core writes or claims path(s) under the consumer machinery home '$CMH': $(echo $cmh_hits). core-manifest.md and the core-guard's deny text both promise core 'never reads, never writes and never overwrites' this directory, and a consumer that believed the promise has its own script clobbered by the next pull. Move the path out of the home, or retract the promise in both places."
   fi
 fi
@@ -4088,8 +4209,10 @@ vle="$REPO_ROOT/core/scripts/validate-layer-entries.sh"
 if [ ! -f "$vle" ]; then
   err "I45 cannot find validate-layer-entries.sh at $vle. The band floor and both catalog extractors are read from it, so its absence would retire this invariant while reporting nothing."
 else
-  band_floor="$(sed -n 's/^BAND_FLOOR=\([0-9][0-9]*\)$/\1/p' "$vle" | head -1)"
-  band_alpha="$(sed -n 's/^BAND_ALPHA_PREFIX=\([A-Za-z]\)$/\1/p' "$vle" | head -1)"
+  band_floor="$(sed -n 's/^BAND_FLOOR=\([0-9][0-9]*\)$/\1/p' "$vle")" || tool_fail $? "I45 could not read BAND_FLOOR out of validate-layer-entries.sh"
+  band_floor="${band_floor%%$tf_nl*}"
+  band_alpha="$(sed -n 's/^BAND_ALPHA_PREFIX=\([A-Za-z]\)$/\1/p' "$vle")" || tool_fail $? "I45 could not read BAND_ALPHA_PREFIX out of validate-layer-entries.sh"
+  band_alpha="${band_alpha%%$tf_nl*}"
   band_gv="$REPO_ROOT/core/skills/ai-dlc/steps/gate-validation.md"
   band_sk="$REPO_ROOT/core/skills/ai-dlc/SKILL.md"
   # awk, not sed: BSD sed mis-parses the `{` in a `/^fn\(\) \{/` address. Same
@@ -4108,13 +4231,21 @@ else
     # could carry the same string (I47), and a lifted function whose pattern variable is
     # unset greps for the empty string and harvests NOTHING — which is this invariant's
     # PASS. The zero guard caught precisely that when the hoist landed.
-    band_checks="$(bash -c "$(sed -n "/^CHECK_HEAD_RE='/p" "$vle")
-$(band_fn bold_anchors_of_file)
-$(band_fn defined_anchors)
-defined_anchors \"\$1\"" _ "$band_gv" 2>/dev/null)"
-    band_rules="$(bash -c "$(sed -n "/^RULE_RE='/p" "$vle")
-$(band_fn defined_rules)
-defined_rules \"\$1\"" _ "$band_sk" 2>/dev/null)"
+    # A part that was not found leaves its catalog empty, which is the finding below.
+    band_cre="$(sed -n "/^CHECK_HEAD_RE='/p" "$vle")" || tool_fail $? "I45 could not read CHECK_HEAD_RE out of validate-layer-entries.sh"
+    band_cbold="$(band_fn bold_anchors_of_file)" || tool_fail $? "I45 could not read bold_anchors_of_file out of validate-layer-entries.sh"
+    band_cdef="$(band_fn defined_anchors)" || tool_fail $? "I45 could not read defined_anchors out of validate-layer-entries.sh"
+    band_rre="$(sed -n "/^RULE_RE='/p" "$vle")" || tool_fail $? "I45 could not read RULE_RE out of validate-layer-entries.sh"
+    band_rdef="$(band_fn defined_rules)" || tool_fail $? "I45 could not read defined_rules out of validate-layer-entries.sh"
+    band_checks=""
+    [ -z "$band_cre" ] || [ -z "$band_cbold" ] || [ -z "$band_cdef" ] || band_checks="$(bash -c "$band_cre
+$band_cbold
+$band_cdef
+defined_anchors \"\$1\"" _ "$band_gv" 2>/dev/null)" || tool_fail $? "I45 could not read the check anchors of gate-validation.md"
+    band_rules=""
+    [ -z "$band_rre" ] || [ -z "$band_rdef" ] || band_rules="$(bash -c "$band_rre
+$band_rdef
+defined_rules \"\$1\"" _ "$band_sk" 2>/dev/null)" || tool_fail $? "I45 could not read the rule headings of SKILL.md"
     # THE ZERO GUARD, one per catalog, and it is the reason this check is worth
     # shipping rather than the scan below. Both grammars have drifted before —
     # ANCHOR_RE was widened for `### H1.` in v0.49.0's era and RULE_RE matched 0 of
@@ -4132,13 +4263,13 @@ defined_rules \"\$1\"" _ "$band_sk" 2>/dev/null)"
       # side governs the leading integer of ANY numeric-leading id (`19b` -> `919b`),
       # so this side has to read the same thing or the halves disagree.
       band_num='{ n=$0; sub(/[^0-9].*$/,"",n); if (n != "" && n+0 >= f+0) print $0 }'
-      band_bad_c="$(printf '%s\n' "$band_checks" | awk -v f="$band_floor" "$band_num" | tr '\n' ' ')"
-      band_bad_r="$(printf '%s\n' "$band_rules"  | awk -v f="$band_floor" "$band_num" | tr '\n' ' ')"
+      band_bad_c="$(printf '%s\n' "$band_checks" | awk -v f="$band_floor" "$band_num" | tr '\n' ' '; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I45 could not read the check numbers above the band floor"
+      band_bad_r="$(printf '%s\n' "$band_rules"  | awk -v f="$band_floor" "$band_num" | tr '\n' ' '; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I45 could not read the rule numbers above the band floor"
       # The alphabetic half. Rules carry no alphabetic ids today, so this arm reads the
       # check catalog only — and it is NOT scoped that way by preference: `defined_rules`
       # harvests `[0-9]+[a-z]*`, which cannot produce a leading letter at all, so an
       # alphabetic arm over it would be a check that cannot fire.
-      band_bad_x="$(printf '%s\n' "$band_checks" | grep -E "^${band_alpha}" | tr '\n' ' ')"
+      band_bad_x="$(printf '%s\n' "$band_checks" | grep -E "^${band_alpha}" | tr '\n' ' '; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I45 could not read the check ids with the reserved prefix"
       [ -n "$band_bad_x" ] && err "I45 core allocates alphabetic check id(s) beginning with the reserved consumer prefix '${band_alpha}': ${band_bad_x% }. A band is numeric and alphabetic ids have no place in one, so the partition's alphabetic half is a PREFIX: a consumer renames 'AP' to '${band_alpha}AP' and E15 tells it to. Core allocating '${band_alpha}…' recreates the collision that rename was performed to end, for every consumer at once. Allocate an alphabetic id that does not begin with '${band_alpha}'."
       [ -n "$band_bad_c" ] && err "I45 core allocates check number(s) at or above the reserved consumer band floor ${band_floor}: ${band_bad_c% }. steps/gate-validation.md is core's catalog and everything from ${band_floor} up belongs to the consumer — E15 tells authors to renumber into that range, so a core allocation there recreates, upstream and for every consumer at once, the exact collision the band exists to make unrepresentable. Allocate below ${band_floor}."
       [ -n "$band_bad_r" ] && err "I45 core allocates rule number(s) at or above the reserved consumer band floor ${band_floor}: ${band_bad_r% }. SKILL.md's rulebook is core's catalog and the band above ${band_floor} is the consumer's; a core rule there collides with every consumer that followed E15's advice, and it collides retroactively across rulebook citations already written. Allocate below ${band_floor}."
@@ -4170,9 +4301,9 @@ if [ ! -f "$lk_lint" ] || [ ! -f "$lk_doc" ]; then
   err "I46 cannot find validate-layer-entries.sh and/or extensions/README.md. It joins the kind vocabulary across the two; a missing side would make the join pass by comparing nothing."
 else
   # The enum, as the script defines it.
-  lk_enum="$(sed -n "s/^LAYER_KINDS='\([^']*\)'.*/\1/p" "$lk_lint" | tr ' ' '\n' | grep -v '^$' | sort -u)"
+  lk_enum="$(sed -n "s/^LAYER_KINDS='\([^']*\)'.*/\1/p" "$lk_lint" | tr ' ' '\n' | grep -v '^$' | sort -u; stages_ok 0010 "${PIPESTATUS[@]}")" || tool_fail $? "I46 could not read LAYER_KINDS out of validate-layer-entries.sh"
   # The prose, from the `kind: a | b | c` line inside the entry contract's fence.
-  lk_prose="$(sed -n 's/^kind:[[:space:]]*\(.*[|].*\)$/\1/p' "$lk_doc" | head -1 | tr '|' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | sort -u)"
+  lk_prose="$(sed -n 's/^kind:[[:space:]]*\(.*[|].*\)$/\1/p' "$lk_doc" | awk 'NR == 1' | tr '|' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | sort -u; stages_ok 000010 "${PIPESTATUS[@]}")" || tool_fail $? "I46 could not read the kind line of the layer document"
   if [ -z "$lk_enum" ]; then
     err "I46 could not read LAYER_KINDS out of core/scripts/validate-layer-entries.sh. That assignment is the set E10 rejects against, so an unreadable one makes this join vacuous while E10 keeps running."
   elif [ -z "$lk_prose" ]; then
@@ -4212,9 +4343,10 @@ ch_rel="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/relabel-extension-checks.
 if [ ! -f "$ch_lint" ] || [ ! -f "$ch_man" ] || [ ! -f "$ch_rel" ]; then
   err "I47 cannot find validate-layer-entries.sh, validate-gate-manifest.sh and/or reconcile/relabel-extension-checks.sh. It binds the check-heading grammar across the three; a missing side would make the join pass by comparing nothing."
 else
-  ch_a="$(grep -n '^CHECK_HEAD_RE=' "$ch_lint")"
-  ch_b="$(grep -n '^CHECK_HEAD_RE=' "$ch_man")"
-  ch_c="$(sed -n 's/^ANCHOR_RE=//p' "$ch_rel" | head -1)"
+  ch_a="$(grep -n '^CHECK_HEAD_RE=' "$ch_lint")" || grep_rc $? "I47 could not read CHECK_HEAD_RE out of validate-layer-entries.sh"
+  ch_b="$(grep -n '^CHECK_HEAD_RE=' "$ch_man")" || grep_rc $? "I47 could not read CHECK_HEAD_RE out of validate-gate-manifest.sh"
+  ch_c="$(sed -n 's/^ANCHOR_RE=//p' "$ch_rel")" || tool_fail $? "I47 could not read ANCHOR_RE out of the relabel script"
+  ch_c="${ch_c%%$tf_nl*}"
   if [ -z "$ch_a" ] || [ -z "$ch_b" ]; then
     err "I47 could not find a CHECK_HEAD_RE= assignment in validate-layer-entries.sh and/or validate-gate-manifest.sh. That assignment is what both tools call a check definition; failing to locate one makes this join vacuous while both keep running against whatever they do use."
   elif [ -z "$ch_c" ]; then
@@ -4246,7 +4378,7 @@ rs_reader="$REPO_ROOT/core/scripts/validate-provenance-block.sh"
 if [ ! -f "$rs_schema" ] || [ ! -f "$rs_writer" ] || [ ! -f "$rs_reader" ]; then
   err "I48 cannot find provenance-block.json, sync-taught-schema.sh and/or validate-provenance-block.sh. It binds the generated-region name across the schema that declares it and the two scripts that build it; a missing side would make the join pass by comparing nothing."
 else
-  rs_slug="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["region_slug"])' "$rs_schema" 2>/dev/null)"
+  rs_slug="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("region_slug") or "")' "$rs_schema" 2>/dev/null)" || tool_fail $? "I48 could not read region_slug out of provenance-block.json"
   if [ -z "$rs_slug" ]; then
     err "I48: core/schemas/provenance-block.json declares no region_slug. Both the renderer and the stray scan build the generated-region markers from that key; with it gone each falls back to whatever it hard-codes, and the two can diverge without either failing."
   else
@@ -4260,7 +4392,10 @@ else
       fi
       # And the literal must not come back beside it. A file that reads the key AND hard-codes
       # the old name is the half-done change that reads exactly like a finished one.
-      if grep -n "GENERATED: ${rs_slug}" "$rs_f" | awk '!/^[0-9]*:[[:space:]]*#/ { f = 1 } END { exit !f }'; then
+      grep -n "GENERATED: ${rs_slug}" "$rs_f" | awk '!/^[0-9]*:[[:space:]]*#/ { f = 1 } END { exit !f }'
+      rs_st=("${PIPESTATUS[@]}")
+      stages_ok 11 "${rs_st[@]}" || tool_fail $? "I48 could not read $rs_f for the region name"
+      if [ "${rs_st[1]}" -eq 0 ]; then
         err "I48: $(basename "$rs_f") hard-codes the region name 'GENERATED: ${rs_slug}' outside a comment. That is the second spelling this key exists to prevent — build the marker from region_slug."
       fi
     done
@@ -4287,7 +4422,7 @@ else
   # The dispatch arm, bounded by its own sentinels so the extraction cannot drift onto some
   # other `case` in the file.
   cpm_modes="$(awk '/# MODE_DISPATCH_BEGIN/{on=1} on{print} /# MODE_DISPATCH_END/{exit}' "$cpm_f" \
-    | sed -nE 's@^[[:space:]]*(--[a-z-]+([|]--[a-z-]+)*)\).*@\1@p' | tr '|' '\n' | sort -u)"
+    | sed -nE 's@^[[:space:]]*(--[a-z-]+([|]--[a-z-]+)*)\).*@\1@p' | tr '|' '\n' | sort -u; stages_ok 0000 "${PIPESTATUS[@]}")" || tool_fail $? "I49 could not read the dispatched modes of core-paths.sh"
   # Every mode spelling cited anywhere in core/ or scripts/, minus three subjects that are
   # not CALLERS. Each exclusion was measured, not anticipated — the first two turned the
   # pristine tree red while this invariant was being written, which is the same shape
@@ -4300,8 +4435,8 @@ else
   cpm_skip="--exclude-dir=fixtures"
   cpm_cited="$(grep -rhoE 'core-paths\.sh --[a-z-]+' "$REPO_ROOT/core" "$REPO_ROOT/scripts" 2>/dev/null \
     $cpm_skip --exclude=core-paths.sh --exclude="${VEM_SELF##*/}" \
-    | sed -E 's@^core-paths\.sh @@' | sort -u)"
-  cpm_usage="$(sed -nE 's@^[[:space:]]*echo "(usage: )?[[:space:]]*core-paths\.sh (--[a-z-]+).*@\2@p' "$cpm_f" | sort -u)"
+    | sed -E 's@^core-paths\.sh @@' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I49 could not read the cited modes of core-paths.sh"
+  cpm_usage="$(sed -nE 's@^[[:space:]]*echo "(usage: )?[[:space:]]*core-paths\.sh (--[a-z-]+).*@\2@p' "$cpm_f" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I49 could not read the usage text of core-paths.sh"
   if [ -z "$cpm_modes" ] || [ -z "$cpm_cited" ] || [ -z "$cpm_usage" ]; then
     err "I49 parsed ZERO modes out of core-paths.sh's dispatch ($(printf '%s' "$cpm_modes" | grep -c . ) found), out of the rule files that cite it ($(printf '%s' "$cpm_cited" | grep -c . ) found), and/or out of its usage() text ($(printf '%s' "$cpm_usage" | grep -c . ) found). An empty set is a subset of everything, so this fails closed rather than reporting agreement it never computed."
   else
@@ -4331,21 +4466,23 @@ if [ ! -f "$i53_f" ]; then
   err "I53 cannot find core/scripts/validate-escalation-resolution.sh. It binds the modes that script dispatches to the modes core's other scripts invoke on it; with the script gone the join compares nothing and passes, while core-paths.sh's citation arm calls a file that is not there."
 else
   i53_modes="$(awk '/# MODE_DISPATCH_BEGIN/{on=1;next} /# MODE_DISPATCH_END/{exit} on{print}' "$i53_f" \
-    | sed -nE 's@^[[:space:]]*(--[a-z-]+([|]--[a-z-]+)*)\).*@\1@p' | tr '|' '\n' | sort -u)"
+    | sed -nE 's@^[[:space:]]*(--[a-z-]+([|]--[a-z-]+)*)\).*@\1@p' | tr '|' '\n' | sort -u; stages_ok 0000 "${PIPESTATUS[@]}")" || tool_fail $? "I53 could not read the dispatched modes of validate-escalation-resolution.sh"
   # Callers, minus the three subjects I49 measured as non-callers, for the same reasons:
   # core/fixtures/ writes wrong spellings on purpose, this file quotes them in prose and in its
   # own grep flags, and a script documenting itself is not a caller.
   # Callers name the delegate in full, so the mode is a literal beside the script name in both
   # the code that calls it (`"$ESC_DIR/validate-escalation-resolution.sh" --mode`) and the prose
   # that describes the call. The optional closing quote is what lets one pattern see both.
-  i53_cited="$(grep -rhoE 'validate-escalation-resolution\.sh"? --[a-z-]+' "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" 2>/dev/null \
+  i53_cited=""
+  keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates"
+  [ "${#roots[@]}" -eq 0 ] || i53_cited="$(grep -rhoE 'validate-escalation-resolution\.sh"? --[a-z-]+' "${roots[@]}" 2>/dev/null \
     --exclude-dir=fixtures --exclude=validate-escalation-resolution.sh --exclude="${VEM_SELF##*/}" \
-    | sed -E 's@^validate-escalation-resolution\.sh"? @@' | sort -u)"
+    | sed -E 's@^validate-escalation-resolution\.sh"? @@' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I53 could not read the cited modes of validate-escalation-resolution.sh"
   # USAGE is a comment block here rather than an echo, and the EXIT block below it discusses
   # the same mode names in prose. Read the usage LINES — the ones spelling out an invocation —
   # not the block, or the reverse arm is satisfied by the paragraph explaining the exit codes.
   i53_usage="$(sed -nE 's@^#[[:space:]]+validate-escalation-resolution\.sh (.*)$@\1@p' "$i53_f" \
-    | grep -oE '\-\-[a-z-]+' | sort -u)"
+    | grep -oE '\-\-[a-z-]+' | sort -u; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I53 could not read the usage text of validate-escalation-resolution.sh"
   if [ -z "$i53_modes" ] || [ -z "$i53_cited" ] || [ -z "$i53_usage" ]; then
     err "I53 parsed ZERO modes out of validate-escalation-resolution.sh's dispatch ($(printf '%s' "$i53_modes" | grep -c . ) found), out of the core scripts that invoke it ($(printf '%s' "$i53_cited" | grep -c . ) found), and/or out of its USAGE block ($(printf '%s' "$i53_usage" | grep -c . ) found). An empty set is a subset of everything, so this fails closed rather than reporting agreement it never computed."
   else
@@ -4375,7 +4512,7 @@ if [ ! -f "$i107_f" ]; then
   err "I107 cannot find core/scripts/validate-suppression-lifetime.sh. It binds the modes that script dispatches to the modes validate-gate-adjudication.sh invokes on it; with the script gone the join compares nothing and passes, while Check 26's carve-out calls a file that is not there."
 else
   i107_modes="$(awk '/# MODE_DISPATCH_BEGIN/{on=1;next} /# MODE_DISPATCH_END/{exit} on{print}' "$i107_f" \
-    | sed -nE 's@^[[:space:]]*(--[a-z-]+([|]--[a-z-]+)*)\).*@\1@p' | tr '|' '\n' | sort -u)"
+    | sed -nE 's@^[[:space:]]*(--[a-z-]+([|]--[a-z-]+)*)\).*@\1@p' | tr '|' '\n' | sort -u; stages_ok 0000 "${PIPESTATUS[@]}")" || tool_fail $? "I107 could not read the dispatched modes of validate-suppression-lifetime.sh"
   # Callers, minus the non-callers I49 measured: core/fixtures/ writes wrong spellings on
   # purpose, this file quotes them in prose and in its own grep flags, and a script documenting
   # itself is not a caller. The optional closing quote is what lets one pattern see both the
@@ -4394,7 +4531,9 @@ else
   # documents the same verdict.sh form. verdict.sh takes the BARE name and forwards "$@", so a
   # `--now` there pins the gate exactly as a direct call would; a `\.sh`-only grammar scored that
   # seed rc 0.
-  i107_raw="$(grep -rhE -A3 'validate-suppression-lifetime(\.sh)?"? --[a-z-]+' "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" 2>/dev/null \
+  i107_raw=""
+  keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates"
+  [ "${#roots[@]}" -eq 0 ] || i107_raw="$(grep -rhE -A3 'validate-suppression-lifetime(\.sh)?"? --[a-z-]+' "${roots[@]}" 2>/dev/null \
     --exclude-dir=fixtures --exclude=validate-suppression-lifetime.sh --exclude="${VEM_SELF##*/}" \
     | awk '
       $0 == "--" { cont = 0; next }
@@ -4408,7 +4547,7 @@ else
         cont = ($0 ~ /\\[[:space:]]*$/); next
       }
       cont { if ($0 ~ /(^|[[:space:]])--now([[:space:]=]|$)/) print "NOW:" last; cont = ($0 ~ /\\[[:space:]]*$/); next }
-    ' | sort -u)"
+    ' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I107 could not read the cited modes of validate-suppression-lifetime.sh"
   i107_cited=""; i107_now=""
   while IFS= read -r i107_l; do
     case "$i107_l" in
@@ -4422,7 +4561,7 @@ else
     err "I107 a shipped caller passes --now to validate-suppression-lifetime.sh (mode(s):${i107_now}). --now pins the clock that refuses a future-dated SUPPRESSED authorization; it is for fixtures only (BL-868), and a caller passing it freezes every gate at one instant. Drop the flag; the validator reads the system clock."
   fi
   i107_usage="$(sed -nE 's@^#[[:space:]]+(validate-suppression-lifetime\.sh |\[)(.*)$@\2@p' "$i107_f" \
-    | grep -oE '\-\-[a-z-]+' | sort -u)"
+    | grep -oE '\-\-[a-z-]+' | sort -u; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I107 could not read the usage text of validate-suppression-lifetime.sh"
   if [ -z "$i107_modes" ] || [ -z "$i107_cited" ] || [ -z "$i107_usage" ]; then
     err "I107 parsed ZERO modes out of validate-suppression-lifetime.sh's dispatch ($(printf '%s' "$i107_modes" | grep -c . ) found), out of the core scripts that invoke it ($(printf '%s' "$i107_cited" | grep -c . ) found), and/or out of its USAGE block ($(printf '%s' "$i107_usage" | grep -c . ) found). An empty set is a subset of everything, so this fails closed rather than reporting agreement it never computed."
   else
@@ -4478,7 +4617,7 @@ i109_re='bash .*--cite'
 # second way of filling V, is unbound. A line carrying a plain `--cite` beside `--cite-batch`
 # still faces the `--authorized-at` test above.
 i109_batch_ok() { # <call line> <joined file text> -> 0 when the call's rows are written as above
-  local v l n=0 init wre fre nlre nls="" used="" u
+  local v l n=0 init wre fre nlre nls="" used="" u c
   [[ "$1" =~ --cite-batch[[:space:]]+\"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\" ]] || return 1
   v="${BASH_REMATCH[1]}"
   init='(^|[;[:space:]])'"$v"'=""([;[:space:]]|$)'
@@ -4500,7 +4639,8 @@ i109_batch_ok() { # <call line> <joined file text> -> 0 when the call's rows are
     fi
     [[ "$l" =~ $init ]] || return 1
     # The initialiser line must not ALSO fill V another way.
-    [ "$(printf '%s\n' "$l" | grep -oE "$fre" | wc -l)" -eq 1 ] || return 1
+    c="$(printf '%s\n' "$l" | grep -oE "$fre" | wc -l; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I109 could not count the writes of $v on one line"
+    [ "$c" -eq 1 ] || return 1
   done <<EOF
 $2
 EOF
@@ -4519,8 +4659,9 @@ i109_unrowed=''
 # follows the path is read as a FILE to search and the fixtures come back in the corpus --
 # measured, on this arm's own first run: fifteen deliberately-unbound calls inside the
 # batteries, reported as offenders.
-for i109_f in $(grep -rlE "$i109_re" "$REPO_ROOT/core" 2>/dev/null --exclude-dir=fixtures); do
-  i109_txt="$(i109_join "$i109_f")"
+i109_files="$(grep -rlE "$i109_re" "$REPO_ROOT/core" 2>/dev/null --exclude-dir=fixtures)" || grep_rc $? "I109 could not read core for a citation call"
+for i109_f in $i109_files; do
+  i109_txt="$(i109_join "$i109_f")" || tool_fail $? "I109 could not read $i109_f with its continued lines joined"
   while IFS= read -r i109_line; do
     case "$i109_line" in *--cite*) : ;; *) continue ;; esac
     case "$i109_line" in *bash*) : ;; *) continue ;; esac
@@ -4570,9 +4711,12 @@ fi
 # a validator named `café.sh`, so a citation of a non-ASCII ghost was simply not a citation and the
 # arm passed it. The class is `self-update-gate.sh`'s INVOKED class -- everything but whitespace,
 # quotes, shell operators and the separators that end a name -- with I50's own `\.(sh|js)` ending.
-i50_have="$(ls "$REPO_ROOT/core/scripts" 2>/dev/null | sed 's@^@scripts/ai-dlc/@' | sort -u)"
-i50_cited="$(grep -rhoE 'scripts/ai-dlc/[^]['"'"'"`[:space:];|&()<>$*?{}\\/,:=#!@%+~]+\.(sh|js)' \
-  "$REPO_ROOT/core" "$REPO_ROOT/templates" 2>/dev/null --exclude-dir=fixtures | sort -u)"
+i50_have=""
+[ ! -d "$REPO_ROOT/core/scripts" ] || i50_have="$(ls "$REPO_ROOT/core/scripts" 2>/dev/null | sed 's@^@scripts/ai-dlc/@' | sort -u; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I50 could not read the list of core/scripts"
+i50_cited=""
+keep_roots "$REPO_ROOT/core" "$REPO_ROOT/templates"
+[ "${#roots[@]}" -eq 0 ] || i50_cited="$(grep -rhoE 'scripts/ai-dlc/[^]['"'"'"`[:space:];|&()<>$*?{}\\/,:=#!@%+~]+\.(sh|js)' \
+  "${roots[@]}" 2>/dev/null --exclude-dir=fixtures | sort -u; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I50 could not read the cited script paths of core and templates"
 if [ -z "$i50_have" ] || [ -z "$i50_cited" ]; then
   err "I50 derived an EMPTY set: $(printf '%s' "$i50_have" | grep -c .) script(s) under core/scripts/, $(printf '%s' "$i50_cited" | grep -c .) citation(s) across core/ and templates/. Every citation is a member of a set that contains everything, so this fails closed rather than reporting an agreement it never computed."
 else
@@ -4626,7 +4770,7 @@ if not re.match(pat, filled):
 if not re.match(pat, ex):
     print(f"EXAMPLE {ex}")
 PY
-)"
+)" || tool_fail $? "I51 could not read the backfill subject of the schema and retro.md"
 case "$i51_out" in
   ZERO*)
     err "I51 could not derive both sides: ${i51_out#ZERO }. The subject the lead types and the subject --trunk-push matches are then compared by nothing, and this fails closed rather than reporting an agreement it never computed." ;;
@@ -4683,7 +4827,7 @@ POL
 )"
   # Subtrees actually scanned: the core/ paths on unregistered-drift's ls-tree pathspec line.
   ud_scanned="$(awk '/ls-tree -r --name-only/{f=1} f{print} /2>\/dev\/null/{f=0}' "$UD" \
-    | grep -oE 'core/skills/[A-Za-z0-9_-]+|core/[A-Za-z0-9_-]+' | sed 's#^core/##' | sort -u)"
+    | grep -oE 'core/skills/[A-Za-z0-9_-]+|core/[A-Za-z0-9_-]+' | sed 's#^core/##' | sort -u; stages_ok 0100 "${PIPESTATUS[@]}")" || tool_fail $? "I12 could not read the scanned subtrees of unregistered-drift.sh"
   # Units on disk: each skill under core/skills/, plus each other core/<dir>.
   ud_units="$( { for d in "$REPO_ROOT"/core/skills/*/; do d="${d%/}"; [ -d "$d" ] && echo "skills/${d##*/}"; done
                  for d in "$REPO_ROOT"/core/*/; do d="${d%/}"; b="${d##*/}"; [ "$b" = skills ] && continue; [ -d "$d" ] && echo "$b"; done; } | sort -u)"
@@ -4704,7 +4848,7 @@ EOF
 $DRIFT_POLICY
 EOF
   # SCAN-MATCH — the scan-marked policy set equals the tool's actual scan set.
-  scan_policy="$(printf '%s\n' "$DRIFT_POLICY" | awk -F'|' '$2=="scan"{print $1}' | sort -u)"
+  scan_policy="$(printf '%s\n' "$DRIFT_POLICY" | awk -F'|' '$2=="scan"{print $1}' | sort -u; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I12 could not read the drift policy table"
   miss_scan="$(comm -23 <(printf '%s\n' "$scan_policy") <(printf '%s\n' "$ud_scanned"))"
   extra_scan="$(comm -13 <(printf '%s\n' "$scan_policy") <(printf '%s\n' "$ud_scanned"))"
   [ -n "$miss_scan" ]  && err "I12: policy marks these core subtrees 'scan' but unregistered-drift.sh does NOT scan them: $(echo $miss_scan). A scan-marked dir the tool skips is a silent-drift hole."
@@ -4725,7 +4869,7 @@ EOF
   if [ -f "$RD" ]; then
     rd_disposed="$(awk '/^case "\$REL" in/{f=1; next} f && /^esac/{exit} f' "$RD" \
       | grep -oE '^[[:space:]]*[a-z][A-Za-z0-9_./*|-]*\)' \
-      | tr -d ' )' | tr '|' '\n' | sed 's#/\*$##' | grep -v '^\*$' | sort -u)"
+      | tr -d ' )' | tr '|' '\n' | sed 's#/\*$##' | grep -v '^\*$' | sort -u; stages_ok 0100010 "${PIPESTATUS[@]}")" || tool_fail $? "I31 could not read the case labels of register-drift.sh"
     if [ -z "$rd_disposed" ]; then
       err "I31: could not parse any case label out of register-drift.sh — the check below would pass on nothing. Fix the parse, do not delete the check."
     else
@@ -4757,9 +4901,9 @@ if [ -f "$GV" ] && [ -f "$PB_SCHEMA" ]; then
     on && /^- \*\*/ { if (buf != "") print buf; buf=$0; next }
     on && buf != ""  { buf = buf " " $0 }
     END { if (buf != "") print buf }' "$GV" \
-    | sed -nE 's/^- \*\*[^(]*\(([^)]*)\).*--require-skill[[:space:]]+`?([A-Za-z0-9._-]+)`?.*$/\1|\2/p')"
+    | sed -nE 's/^- \*\*[^(]*\(([^)]*)\).*--require-skill[[:space:]]+`?([A-Za-z0-9._-]+)`?.*$/\1|\2/p'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I32 could not read the skill arms of Check 17"
   # Step-file basenames, DERIVED from the tree — never a second list to keep in sync.
-  step_names="$(cd "$REPO_ROOT/core/skills/ai-dlc/steps" 2>/dev/null && ls *.md 2>/dev/null | sed 's/\.md$//')"
+  step_names="$(cd "$REPO_ROOT/core/skills/ai-dlc/steps" 2>/dev/null || exit 125; ls *.md 2>/dev/null | sed 's/\.md$//'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I32 could not read the list of step files"
   n_bmad_arms=0
   while IFS='|' read -r hint skill; do
     [ -n "$skill" ] || continue
@@ -4781,7 +4925,7 @@ sup = {k: v for k, v in json.load(open(sys.argv[1])).get("superseded_skills", {}
 want = sys.argv[2]
 print(" ".join(sorted({v for k, v in sup.items() if k == want} | {k for k, v in sup.items() if v == want})))
 PY
-)"
+)" || tool_fail $? "I32 could not read the superseded names of $skill"
     hit=0
     for a in $accepted; do
       grep -q -- "$a" "$REPO_ROOT/core/skills/ai-dlc/steps/$step.md" 2>/dev/null && hit=1 && break
@@ -4816,10 +4960,11 @@ fx_walk_hits=""
 fx_sh_count=0
 if [ -d "$REPO_ROOT/core/fixtures" ]; then
   fx_sh_count="$(find "$REPO_ROOT/core/fixtures" -name '*.sh' -type f 2>/dev/null | wc -l | tr -d ' ')"
-  for sub in $(ls -d "$REPO_ROOT"/core/*/ 2>/dev/null | sed 's|.*/core/||; s|/$||'); do
+  fx_subs="$(ls -d "$REPO_ROOT"/core/*/ 2>/dev/null | sed 's|.*/core/||; s|/$||'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I33 could not read the core subtrees a fixture could walk into"
+  for sub in $fx_subs; do
     [ "$sub" = "fixtures" ] && continue
     hits="$(grep -rlE "dirname \"\\\$[A-Za-z_][A-Za-z0-9_]*\"\)(/\.\.)+/$sub/" \
-      "$REPO_ROOT/core/fixtures" --include='*.sh' 2>/dev/null || true)"
+      "$REPO_ROOT/core/fixtures" --include='*.sh' 2>/dev/null)" || grep_rc $? "I33 could not read the fixtures for a walk up into core/$sub"
     [ -n "$hits" ] && fx_walk_hits="$fx_walk_hits $(echo $hits | sed "s|$REPO_ROOT/||g")"
   done
   if [ "$fx_sh_count" -eq 0 ]; then
@@ -4929,14 +5074,14 @@ if [ -d "$REPO_ROOT/core/fixtures" ]; then
   # silence. Here the two counts are derived independently and compared.
   I33B_SCANFILE="$(mktemp 2>/dev/null)"
   i33b_list="$(find "$REPO_ROOT/core/fixtures" -name '*.sh' -type f 2>/dev/null | sort)"
-  i33b_listed="$(printf '%s\n' "$i33b_list" | grep -c . || true)"
+  count_lines "$i33b_list"; i33b_listed=$line_n
   if [ "$i33b_listed" -gt 0 ]; then
     # Word-splitting on newline only: a corpus path carrying a space would otherwise split.
     IFS='
 '
     set -f
     # shellcheck disable=SC2086
-    _r="$(i33b_scan $i33b_list)"
+    _r="$(i33b_scan $i33b_list)" || tool_fail $? "I33b could not read the fixture scripts for a walk up through a variable"
     set +f
     unset IFS
     [ -n "$_r" ] && i33b_hits="$i33b_hits $(printf '%s' "$_r" | sed "s|$REPO_ROOT/||g" | tr '\n' ' ')"
@@ -5004,9 +5149,10 @@ i33c_scan() { # i33c_scan <file> <subtree> -> the offending line(s), if any
   grep -nE "$(i33c_pat "$2")" "$1" 2>/dev/null \
     | grep -vE '^[0-9]+:[[:space:]]*#' \
     | grep -vE '\.claude/'"$2"'/'
+  stages_ok 111 "${PIPESTATUS[@]}"
 }
 
-i33c_subs="$(ls -d "$REPO_ROOT"/core/*/ 2>/dev/null | sed 's|.*/core/||; s|/$||' | grep -v '^fixtures$')"
+i33c_subs="$(ls -d "$REPO_ROOT"/core/*/ 2>/dev/null | sed 's|.*/core/||; s|/$||' | grep -v '^fixtures$'; stages_ok 001 "${PIPESTATUS[@]}")" || tool_fail $? "I33c could not read the list of core subtrees"
 if [ -z "$i33c_subs" ]; then
   err "I33c derived NO core subtree to scan for, so its corpus scan could only report clean. The subtree list is derived from ls core/ and an empty one is an instrument failure, not a pass."
 fi
@@ -5017,8 +5163,9 @@ if [ -d "$REPO_ROOT/core/fixtures" ]; then
   for _sub in $i33c_subs; do
     # CANDIDATES first, one recursive grep per subtree. The refinement below (comment lines,
     # a consumer candidate on the same line) is per-line and only a matched file can need it.
-    for _sf in $(grep -rlE "$(i33c_pat "$_sub")" "$REPO_ROOT/core/fixtures" --include='*.sh' 2>/dev/null | sort); do
-      _r="$(i33c_scan "$_sf" "$_sub")"
+    _sfs="$(grep -rlE "$(i33c_pat "$_sub")" "$REPO_ROOT/core/fixtures" --include='*.sh' 2>/dev/null | sort; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I33c could not read the fixtures for a walk up into core/$_sub"
+    for _sf in $_sfs; do
+      _r="$(i33c_scan "$_sf" "$_sub")" || tool_fail $? "I33c could not read $_sf for a walk up into core/$_sub"
       [ -n "$_r" ] && i33c_hits="$i33c_hits $(printf '%s' "${_sf#$REPO_ROOT/}" )"
     done
   done
@@ -5053,19 +5200,22 @@ fi
 i33d_pat='\[ ! -f "\$[A-Za-z_][A-Za-z0-9_]*/VERSION" \]|\[ -f "\$[A-Za-z_][A-Za-z0-9_]*/VERSION" \]'
 i33d_scan() { # i33d_scan <file> -> offending non-comment line(s), if any
   grep -nE "$i33d_pat" "$1" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#'
+  stages_ok 11 "${PIPESTATUS[@]}"
 }
 
 i33d_ship_hits() { # i33d_ship_hits <fixtures-root> -> each SHIPPING walk-up file, one per line
   # The fixture dir is the first path component under the root, by parameter expansion only
   # (no dirname fork per step), and .dist-only is checked BEFORE i33d_scan runs.
-  local _root="$1" _sf _fd _r
-  for _sf in $(grep -rlE "$i33d_pat" "$_root" --include='*.sh' 2>/dev/null | sort); do
+  local _root="$1" _sf _fd _r _fs
+  _fs="$(grep -rlE "$i33d_pat" "$_root" --include='*.sh' 2>/dev/null | sort; stages_ok 10 "${PIPESTATUS[@]}")" || return $?
+  for _sf in $_fs; do
     _fd="${_sf#"$_root"/}"
     _fd="$_root/${_fd%%/*}"
     [ -f "$_fd/.dist-only" ] && continue
-    _r="$(i33d_scan "$_sf")"
+    _r="$(i33d_scan "$_sf")" || return $?
     if [ -n "$_r" ]; then echo "$_sf"; fi
   done
+  return 0
 }
 
 
@@ -5073,10 +5223,12 @@ i33d_hits=""
 i33d_ship_n=0
 if [ -d "$REPO_ROOT/core/fixtures" ]; then
   # CANDIDATES first, one recursive grep; the ship-set filter is paid only on matched files.
-  for _sf in $(i33d_ship_hits "$REPO_ROOT/core/fixtures"); do
+  i33d_ship="$(i33d_ship_hits "$REPO_ROOT/core/fixtures")" || tool_fail $? "I106 could not read the shipping fixtures for a VERSION walk"
+  for _sf in $i33d_ship; do
     i33d_hits="$i33d_hits ${_sf#$REPO_ROOT/}"
   done
-  i33d_ship_n="$(ls -d "$REPO_ROOT"/core/fixtures/*/ 2>/dev/null | while IFS= read -r _d; do [ -f "$_d.dist-only" ] || echo x; done | grep -c x || true)"
+  i33d_ship_n=0
+  ! compgen -G "$REPO_ROOT/core/fixtures/*/" >/dev/null || i33d_ship_n="$(ls -d "$REPO_ROOT"/core/fixtures/*/ 2>/dev/null | while IFS= read -r _d; do [ -f "$_d.dist-only" ] || echo x; done | grep -c x; stages_ok 001 "${PIPESTATUS[@]}")" || tool_fail $? "I106 could not count the shipping fixtures"
 fi
 [ "${i33d_ship_n:-0}" -gt 0 ] || err "I106 derived ZERO shipping fixtures, so its corpus scan could only report clean. The ship set is derived from the absence of .dist-only markers and an empty one is an instrument failure, not a pass."
 if [ -n "${i33d_hits// /}" ]; then
@@ -5158,7 +5310,7 @@ else
   # the builtin legitimately. Left in the derived set, it scored five of them as calling a lib.sh
   # helper without sourcing it: emit-report, predicate-differential, self-update-gate,
   # settings-merge and setup-site-drift, all false.
-  lib_fns="$(sed -n 's/^\([a-z_][a-z0-9_]*\)() {.*/\1/p' "$RLIB" | grep -vx trap)"
+  lib_fns="$(sed -n 's/^\([a-z_][a-z0-9_]*\)() {.*/\1/p' "$RLIB" | grep -vx trap; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I21 could not read the function names of reconcile/lib.sh"
   if [ -z "$lib_fns" ]; then
     err "I21 found no function definitions in reconcile/lib.sh. Either the library was emptied or its definition form changed; either way the no-second-copy assertion is now testing nothing and would pass against a tree with four resolvers in it."
   else
@@ -5193,7 +5345,7 @@ else
           print "SOURCES\t" (srcs ? 1 : 0)
           for (i = 1; i <= n; i++) if (F[i] != "") print F[i] "\t" (D[F[i]] ? 1 : 0) "\t" (C[F[i]] ? 1 : 0)
         }
-      ' "$f")"
+      ' "$f")" || tool_fail $? "I21 could not read $fbase for a copy of a lib.sh function"
       sources_lib=0
       case "$seen" in SOURCES$'\t'1*) sources_lib=1 ;; esac
       for fn in $lib_fns; do
@@ -5312,7 +5464,7 @@ if [ ! -f "$DG_HOOK" ]; then
 elif [ ! -f "$SETTINGS_TMPL" ]; then
   : # I22 already reported the missing template
 else
-  blocks="$(grep -oE "\.aiDlc[A-Za-z]+\[" "$DG_HOOK" | sed 's/^\.//; s/\[$//' | sort -u)"
+  blocks="$(grep -oE "\.aiDlc[A-Za-z]+\[" "$DG_HOOK" | sed 's/^\.//; s/\[$//' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I22b could not read the config lookups of the dispatch guard"
   if [ -z "$blocks" ]; then
     err "I22b found no .aiDlc*[...] lookup in ai-dlc-dispatch-guard.sh. Either the hook stopped reading its config or the lookup changed shape; either way this assertion can no longer tell which blocks the guard depends on and would pass without comparing anything."
   else
@@ -5330,7 +5482,7 @@ fi
 # asserts it does not grow back, and that every fixture the map names is one a check
 # actually claims.
 H1_SPAN="$(awk '/<!-- CHECK_LOADED: H1 -->/{on=1} on{print} on && /<!-- CHECK_LOADED: H2 -->/{exit}' \
-  "$REPO_ROOT/core/skills/ai-dlc/steps/gate-validation.md" 2>/dev/null)"
+  "$REPO_ROOT/core/skills/ai-dlc/steps/gate-validation.md" 2>/dev/null)" || tool_fail $? "I24 could not read the H1 span of gate-validation.md"
 if [ -z "$H1_SPAN" ]; then
   err "I24 could not isolate the H1 span in gate-validation.md. A span that does not resolve scans nothing and reports clean."
 else
@@ -5338,15 +5490,16 @@ else
   # is a self-test reference, not a restatement of the coverage set H1 reads from the map.
   # Derived from the map's H1 entry, never hand-listed here.
   own_fx="$(awk '/^  - id: "H1"/{on=1} on && /fixtures:/{print; exit}' \
-    "$REPO_ROOT/core/skills/ai-dlc/enforcement-map.yaml" | grep -oE 'tests/fixtures/[a-z0-9-]+' | sort -u)"
+    "$REPO_ROOT/core/skills/ai-dlc/enforcement-map.yaml" | grep -oE 'tests/fixtures/[a-z0-9-]+' | sort -u; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I24 could not read the fixture bound to H1 in enforcement-map.yaml"
   restated="$(printf '%s\n' "$H1_SPAN" | grep -oE 'tests/fixtures/[a-z0-9-]+' | sort -u \
-    | { [ -n "$own_fx" ] && grep -vxF "$own_fx" || cat; })"
+    | if [ -n "$own_fx" ]; then grep -vxF "$own_fx"; else cat; fi; stages_ok 0101 "${PIPESTATUS[@]}")" || tool_fail $? "I24 could not read the H1 span for a restated fixture"
   if [ -n "$restated" ]; then
     err "I24 the H1 check body names fixture path(s) directly: $(echo $restated). H1's check->fixture set is derived from enforcement-map.yaml's \`fixtures:\` bindings; a path restated here is the hand-maintained list growing back, and it is what let Checks 2, 2a, 25 and 26 ship fixtures H1 could not see. Cite the map, not the path. (H1's own bound fixture is exempt.)"
   fi
   # And the reverse direction: a fixture bound in the map must exist on disk. I4 already
   # covers this for enforcer paths; this closes it for the fixture bindings H1 now reads.
-  for fx in $(grep -oE 'tests/fixtures/[a-z0-9-]+' "$REPO_ROOT/core/skills/ai-dlc/enforcement-map.yaml" | sed 's|tests/fixtures/||' | sort -u); do
+  map_fx="$(grep -oE 'tests/fixtures/[a-z0-9-]+' "$REPO_ROOT/core/skills/ai-dlc/enforcement-map.yaml" | sed 's|tests/fixtures/||' | sort -u; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I24 could not read the bound fixtures of enforcement-map.yaml"
+  for fx in $map_fx; do
     [ -d "$REPO_ROOT/core/fixtures/$fx" ] \
       || err "I24 enforcement-map.yaml binds fixture '$fx' but core/fixtures/$fx does not exist. H1 reads these bindings as its coverage set, so a dangling one is a check reporting coverage it does not have."
   done
@@ -5435,12 +5588,13 @@ syn_globs() { # <hook file> -> one glob per line, from the sentinel-bounded bloc
     | awk '{ if (sub(/\\$/,"")) { printf "%s", $0 } else { print } }' \
     | sed -n 's/.*for f in \(.*\); *do.*/\1/p' \
     | tr -s ' \t' '\n' | grep -E '\*' | sort -u
+  stages_ok 000010 "${PIPESTATUS[@]}"
 }
 if [ ! -f "$PP_DIST" ] || [ ! -f "$PP_CONS" ]; then
   err "I30 could not read one of the pre-push hooks (dist='$PP_DIST' consumer='$PP_CONS'). With one end missing this invariant compares nothing and prints the same line as a pass."
 else
-  syn_dist="$(syn_globs "$PP_DIST")"
-  syn_cons="$(syn_globs "$PP_CONS")"
+  syn_dist="$(syn_globs "$PP_DIST")" || tool_fail $? "I30 could not read the syntax globs of .githooks/pre-push"
+  syn_cons="$(syn_globs "$PP_CONS")" || tool_fail $? "I30 could not read the syntax globs of core/git-hooks/pre-push"
   if [ -z "$syn_dist" ] || [ -z "$syn_cons" ]; then
     err "I30 parsed ZERO globs out of the syntax_all() block in $( [ -z "$syn_dist" ] && echo '.githooks/pre-push' || echo 'core/git-hooks/pre-push' ). The SYNTAX_GLOB_BEGIN/END sentinels or the \`for f in\` shape changed. An empty set compares equal to an empty set, so this invariant fails closed rather than reporting agreement it never checked."
   else
@@ -5450,7 +5604,7 @@ else
       s@^core/fixtures/@tests/fixtures/@;
       s@^core/ci-templates/@.github/workflows/@;
       s@^core/git-hooks/@.githooks/@;
-      s@^core/@.claude/@' | sort -u)"
+      s@^core/@.claude/@' | sort -u; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I30 could not read the mapped syntax globs"
     if [ "$syn_expect" != "$syn_cons" ]; then
       only_dist="$(comm -23 <(printf '%s\n' "$syn_expect") <(printf '%s\n' "$syn_cons") | tr '\n' ' ')"
       only_cons="$(comm -13 <(printf '%s\n' "$syn_expect") <(printf '%s\n' "$syn_cons") | tr '\n' ' ')"
@@ -5499,21 +5653,22 @@ fi
 fx_pool_block() {
   sed -n '/^# FIXTURE_POOL_BEGIN$/,/^# FIXTURE_POOL_END$/p' "$1" \
     | grep -vE '^[[:space:]]*#' | grep -vE '^[[:space:]]*$'
+  stages_ok 011 "${PIPESTATUS[@]}"
 }
 if [ ! -f "$PP_DIST" ] || [ ! -f "$PP_CONS" ]; then
   err "I66 could not read one of the pre-push hooks (dist='$PP_DIST' consumer='$PP_CONS'). With one end missing this invariant compares nothing and prints the same line as a pass."
 else
-  fx_dist="$(fx_pool_block "$PP_DIST")"
-  fx_cons="$(fx_pool_block "$PP_CONS")"
+  fx_dist="$(fx_pool_block "$PP_DIST")" || tool_fail $? "I66 could not read the FIXTURE_POOL block of .githooks/pre-push"
+  fx_cons="$(fx_pool_block "$PP_CONS")" || tool_fail $? "I66 could not read the FIXTURE_POOL block of core/git-hooks/pre-push"
   # ZERO GUARD, and it is the same one I30 needs: two empty extractions compare EQUAL,
   # so a renamed sentinel would report agreement this invariant never tested. Fail
   # closed on either end being empty rather than reporting a match between nothings.
   if [ -z "$fx_dist" ] || [ -z "$fx_cons" ]; then
     err "I66 parsed ZERO executable lines out of the FIXTURE_POOL block in $( [ -z "$fx_dist" ] && echo '.githooks/pre-push' || echo 'core/git-hooks/pre-push' ). The FIXTURE_POOL_BEGIN/END sentinels moved or the block became comment-only. An empty set compares equal to an empty set, so this invariant fails closed rather than reporting agreement it never checked."
   else
-    fx_expect="$(printf '%s\n' "$fx_dist" | sed 's|core/fixtures/|tests/fixtures/|g')"
+    fx_expect="$(printf '%s\n' "$fx_dist" | sed 's|core/fixtures/|tests/fixtures/|g'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I66 could not read the mapped FIXTURE_POOL block"
     if [ "$fx_expect" != "$fx_cons" ]; then
-      fx_diff="$(diff <(printf '%s\n' "$fx_expect") <(printf '%s\n' "$fx_cons") | sed -n '1,12p' | tr '\n' ' ')"
+      fx_diff="$(diff <(printf '%s\n' "$fx_expect") <(printf '%s\n' "$fx_cons") | sed -n '1,12p' | tr '\n' ' '; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I66 could not read the FIXTURE_POOL difference"
       err "I66 the two pre-push fixture-suite runners have forked. Mapped diff (distribution expected, consumer actual): ${fx_diff:-<none>}. The consumer hook is the ONLY fixture gate a consumer has and install.sh always overwrites it, so a runner that loses the pool, the empty-suite guard or the verdict-completeness assertion here reaches every consumer and cannot be repaired downstream. Bring core/git-hooks/pre-push's FIXTURE_POOL block to the mapped image of the distribution's."
     fi
   fi
@@ -5559,7 +5714,7 @@ if [ ! -f "$PP_DIST" ] || [ ! -f "$PP_CONS" ]; then
 else
   rt_tab="$(printf '\t')"
   for rt_sn in READSET_TOOLS READSET_KEYROWS READSET_LOCK FIXTURE_EXIT PRESUITE_UNITS; do
-    rt_out="$(rt_scan "$rt_sn" "$PP_DIST" "$PP_CONS")"
+    rt_out="$(rt_scan "$rt_sn" "$PP_DIST" "$PP_CONS")" || tool_fail $? "I66 could not read the $rt_sn sentinels of the two hooks"
     while IFS="$rt_tab" read -r rt_f rt_r; do
       [ -n "$rt_r" ] || continue
       if [ "$rt_sn" = FIXTURE_EXIT ]; then
@@ -5575,28 +5730,28 @@ RT_EOF
   done
   # READSET_LOCK BYTE IDENTITY, through one extraction per hook.
   rl_span() { sed -n '/^# READSET_LOCK_BEGIN$/,/^# READSET_LOCK_END$/p' "$1"; }
-  rl_d="$(rl_span "$PP_DIST")"; rl_k="$(rl_span "$PP_CONS")"
+  rl_d="$(rl_span "$PP_DIST")" || tool_fail $? "I66 could not read the READSET_LOCK span of .githooks/pre-push"; rl_k="$(rl_span "$PP_CONS")" || tool_fail $? "I66 could not read the READSET_LOCK span of core/git-hooks/pre-push"
   if [ "$rl_d" != "$rl_k" ]; then
-    rl_diff="$(diff <(printf '%s\n' "$rl_d") <(printf '%s\n' "$rl_k") | sed -n '1,12p' | tr '\n' ' ')"
+    rl_diff="$(diff <(printf '%s\n' "$rl_d") <(printf '%s\n' "$rl_k") | sed -n '1,12p' | tr '\n' ' '; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I66 could not read the READSET_LOCK difference"
     err "I66 the two pre-push hooks' READSET_LOCK spans have forked. Diff (distribution expected, consumer actual): ${rl_diff:-<none>}. core/scripts/derive-fixture-readsets.sh sources this span from whichever hook it finds, so a consumer would write and judge the trace-window slot by different rules, and install.sh always overwrites the consumer hook. Bring core/git-hooks/pre-push's READSET_LOCK span byte-identical to the distribution's."
   fi
   # FIXTURE_EXIT IDENTITY: the REFUSED -> exit 2 tail sits outside the pool, so the pool compare cannot see it.
   # Compared with comments and blanks stripped as fx_pool_block strips them; the span names no fixture root.
   fe_span() { awk '$0 == "# FIXTURE_EXIT_BEGIN" { p = 1 } p && $0 !~ /^[ \t]*#/ && $0 !~ /^[ \t]*$/ { print } $0 == "# FIXTURE_EXIT_END" { p = 0 }' "$1"; }
-  fe_d="$(fe_span "$PP_DIST")"; fe_k="$(fe_span "$PP_CONS")"
+  fe_d="$(fe_span "$PP_DIST")" || tool_fail $? "I66 could not read the FIXTURE_EXIT span of .githooks/pre-push"; fe_k="$(fe_span "$PP_CONS")" || tool_fail $? "I66 could not read the FIXTURE_EXIT span of core/git-hooks/pre-push"
   if [ "$fe_d" != "$fe_k" ]; then
-    fe_diff="$(diff <(printf '%s\n' "$fe_d") <(printf '%s\n' "$fe_k") | sed -n '1,12p' | tr '\n' ' ')"
+    fe_diff="$(diff <(printf '%s\n' "$fe_d") <(printf '%s\n' "$fe_k") | sed -n '1,12p' | tr '\n' ' '; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I66 could not read the FIXTURE_EXIT difference"
     err "I66 the two pre-push hooks' FIXTURE_EXIT spans have forked. Diff (distribution expected, consumer actual): ${fe_diff:-<none>}. A pool whose only red is a refusal must print 'pre-push: REFUSED.' and exit 2 in both hooks (steps/handoff.md step 3 branches on that line), and install.sh always overwrites the consumer hook. Bring core/git-hooks/pre-push's FIXTURE_EXIT span to the distribution's."
   fi
   # PRESUITE_UNITS IDENTITY, WHOLE SPAN, comments included: the queue, the key pass and the flush that run every pre-suite
   # step concurrently are one program in both hooks. What differs by layout or policy (PS_DECL_ROOT, PS_SKIP_OK) is set
   # OUTSIDE the span. An empty extraction on either end fails closed; two empty spans compare equal.
   pu_span() { sed -n '/^# PRESUITE_UNITS_BEGIN$/,/^# PRESUITE_UNITS_END$/p' "$1"; }
-  pu_d="$(pu_span "$PP_DIST")"; pu_k="$(pu_span "$PP_CONS")"
+  pu_d="$(pu_span "$PP_DIST")" || tool_fail $? "I66 could not read the PRESUITE_UNITS span of .githooks/pre-push"; pu_k="$(pu_span "$PP_CONS")" || tool_fail $? "I66 could not read the PRESUITE_UNITS span of core/git-hooks/pre-push"
   if [ -z "$pu_d" ] || [ -z "$pu_k" ]; then
     err "I66 parsed ZERO lines out of the PRESUITE_UNITS span in $( [ -z "$pu_d" ] && echo '.githooks/pre-push' || echo 'core/git-hooks/pre-push' ). The sentinels moved or are missing; an empty span compares equal to an empty span, so this invariant fails closed."
   elif [ "$pu_d" != "$pu_k" ]; then
-    pu_diff="$(diff <(printf '%s\n' "$pu_d") <(printf '%s\n' "$pu_k") | sed -n '1,12p' | tr '\n' ' ')"
+    pu_diff="$(diff <(printf '%s\n' "$pu_d") <(printf '%s\n' "$pu_k") | sed -n '1,12p' | tr '\n' ' '; stages_ok 100 "${PIPESTATUS[@]}")" || tool_fail $? "I66 could not read the PRESUITE_UNITS difference"
     err "I66 the two pre-push hooks' PRESUITE_UNITS spans have forked. Diff (distribution expected, consumer actual): ${pu_diff:-<none>}. The consumer runs its tree-level steps through the same queue and flush as the distribution, and install.sh always overwrites the consumer hook. Bring core/git-hooks/pre-push's PRESUITE_UNITS span byte-identical to the distribution's; layout and policy values belong outside it."
   fi
   # THE POOL'S OWN NAMES ARE NOT OVERRIDDEN OUTSIDE IT. The compare above holds the two FIXTURE_POOL blocks to
@@ -5886,7 +6041,7 @@ RT_EOF
     }
     FNR == 1 { scan(); nf = FILENAME; nl = 0 }
     { L[++nl] = $0 }
-    END { scan() }' cons="$PP_CONS" "$PP_DIST" "$PP_CONS")"
+    END { scan() }' cons="$PP_CONS" "$PP_DIST" "$PP_CONS")" || tool_fail $? "I66 could not read the two hooks for a name that shadows the pool"
   while IFS="$rt_tab" read -r ps_f ps_l ps_k ps_n; do
     [ -n "$ps_f" ] || continue
     if [ "$ps_k" = OPEN ]; then
@@ -5942,10 +6097,12 @@ fi
 #            hard-codes it passes the forward arm forever while the declaration drifts under
 #            it, which is precisely how `CROSSWALK_MD="$EXT_DIR/README.md"` survived.
 ccf_decl() { # <file> -> the declared crosswalk file, trailing whitespace stripped
-  sed -n 's/^consumer_crosswalk_file:[[:space:]]*//p' "$1" | head -1 | sed 's/[[:space:]]*$//'
+  sed -n 's/^consumer_crosswalk_file:[[:space:]]*//p' "$1" | awk 'NR == 1' | sed 's/[[:space:]]*$//'
+  stages_ok 000 "${PIPESTATUS[@]}"
 }
-CCF="$(ccf_decl "$LC_YAML")"
-CCF_SS="$(ccf_decl "$SETUP_SITES")"
+CCF=""
+[ ! -f "$LC_YAML" ] || CCF="$(ccf_decl "$LC_YAML")" || tool_fail $? "I67 could not read consumer_crosswalk_file out of layer-contract.yaml"
+CCF_SS="$(ccf_decl "$SETUP_SITES")" || tool_fail $? "I67 could not read consumer_crosswalk_file out of setup-sites.md"
 CCF_READERS="$REPO_ROOT/core/scripts/validate-layer-entries.sh $REPO_ROOT/scripts/install.sh $REPO_ROOT/core/skills/ai-dlc-update/reconcile/apply.sh"
 
 if [ -z "$CCF" ] || [ -z "$CCF_SS" ]; then
@@ -5955,7 +6112,9 @@ elif [ "$CCF" != "$CCF_SS" ]; then
 else
   # Reverse: no reader may carry the literal. The declaration lines themselves are the only
   # place the string is allowed to appear, and neither reader is one of those files.
-  ccf_hard="$(grep -lF -- "$CCF" $CCF_READERS 2>/dev/null || true)"
+  ccf_hard=""
+  keep_roots $CCF_READERS
+  [ "${#roots[@]}" -eq 0 ] || ccf_hard="$(grep -lF -- "$CCF" "${roots[@]}" 2>/dev/null)" || grep_rc $? "I67 could not read the crosswalk readers for a restated path"
   if [ -n "$ccf_hard" ]; then
     err "I67 the declared crosswalk path '$CCF' appears LITERALLY in $(echo $ccf_hard). Every reader must derive it from the declaration; one that restates it passes the agreement arm above forever while the declaration moves out from under it, which is exactly how the hard-wired \`CROSSWALK_MD=\"\$EXT_DIR/README.md\"\` outlived the ownership model it broke."
   fi
@@ -5992,7 +6151,8 @@ cw_harvest() { # cw_harvest <file> -> count of ids the shipping reader would tak
       if (v == "" || v ~ /^-+$/) next
       if (tolower(v) ~ /^your (number|id)$/) next
       print v
-    }' "$1" | sort -u | grep -c . || true
+    }' "$1" | sort -u | grep -c .
+  stages_ok 001 "${PIPESTATUS[@]}"
 }
 CCF_BASE="$(basename "${CCF:-crosswalk.md}")"
 for _cw in "$REPO_ROOT/core/skills/ai-dlc/extensions/README.md" \
@@ -6001,7 +6161,7 @@ for _cw in "$REPO_ROOT/core/skills/ai-dlc/extensions/README.md" \
     err "I68 could not read $(basename "$(dirname "$_cw")")/$(basename "$_cw"), so it was not checked. A missing subject is not a clean one — the scaffold and the retired location are the two files core ships that the crosswalk reader is ever pointed at."
     continue
   fi
-  _n="$(cw_harvest "$_cw")"
+  _n="$(cw_harvest "$_cw")" || tool_fail $? "I68 could not read the crosswalk rows of ${_cw##*/}"
   if [ "$_n" -ne 0 ]; then
     err "I68 core ships $_n crosswalk row(s) in ${_cw#"$REPO_ROOT"/}: $(awk -F'|' '/^[[:space:]]*```/{f=!f;next} f{next} /^[[:space:]]*\|/{v=$2; gsub(/^[ \t`*]+|[ \t`*]+$/,"",v); if (v=="" || v ~ /^-+$/) next; if (tolower(v) ~ /^your (number|id)$/) next; print v}' "$_cw" | sort -u | paste -sd', ' -). Every consumer inherits them, so LC-N6 and LC-R2 clear themselves on those ids in a tree whose operator never wrote a row — a check that cannot fire, for exactly the ids core happened to use in an example. Fence the example, or drop the data row."
   fi
@@ -6034,8 +6194,9 @@ done
 # The window is the line plus the one before it, because the claim wraps in prose — the
 # template's spans two lines and a line-scoped reader missed it while its control fired.
 i69_claims() { # i69_claims <root> -> "<file>\t<named-file>" per home claim
-  local _f
-  for _f in $(grep -rl 'consumer_crosswalk_file' "$1/core" "$1/scripts" 2>/dev/null | grep -v '/fixtures/'); do
+  local _f _fs
+  _fs="$(grep -rl 'consumer_crosswalk_file' "$1/core" "$1/scripts" 2>/dev/null | grep -v '/fixtures/'; stages_ok 11 "${PIPESTATUS[@]}")" || return $?
+  for _f in $_fs; do
     awk -v F="${_f#"$1"/}" '
       { win = prev " " $0; prev = $0
         if (match(win, /[A-Za-z0-9._\/-]+\.(md|yaml)`?[^.]{0,40}declares as `?consumer_crosswalk_file/)) {
@@ -6046,10 +6207,11 @@ i69_claims() { # i69_claims <root> -> "<file>\t<named-file>" per home claim
           if (match(s, /[ `\x27]in[ `\x27]+[A-Za-z0-9._\/-]+\.(md|yaml)/)) {
             t = substr(s, RSTART, RLENGTH); match(t, /[A-Za-z0-9._\/-]+\.(md|yaml)/)
             print F "\t" substr(t, RSTART, RLENGTH) } }
-      }' "$_f"
+      }' "$_f" || exit $?
   done | sort -u
+  stages_ok 00 "${PIPESTATUS[@]}"
 }
-I69_CLAIMS="$(i69_claims "$REPO_ROOT")"
+I69_CLAIMS="$(i69_claims "$REPO_ROOT")" || tool_fail $? "I69 could not read the shipped files for a crosswalk home claim"
 # ZERO GUARD. An empty claim set means the grammar stopped matching, not that core stopped
 # restating the home — and this arm's whole failure mode is going quiet, because every fix
 # to it removes one of its own subjects.
@@ -6087,12 +6249,16 @@ fi
 #               rename of the declaration would leave install.sh scaffolding and the pull
 #               driver reporting `pr-class-template-missing` — a divergence visible only to a
 #               consumer mid-pull, which is the audience least able to act on it.
-PCF_DECL="$(sed -n 's/^consumer_pr_class_file:[[:space:]]*//p' "$LC_YAML" 2>/dev/null | head -1 | sed 's/[[:space:]]*$//')"
+PCF_DECL=""
+[ ! -f "$LC_YAML" ] || PCF_DECL="$(sed -n 's/[[:space:]]*$//; s/^consumer_pr_class_file:[[:space:]]*//p' "$LC_YAML" 2>/dev/null)" || tool_fail $? "I70 could not read consumer_pr_class_file out of layer-contract.yaml"
+PCF_DECL="${PCF_DECL%%$tf_nl*}"
 PCF_READERS="$REPO_ROOT/core/scripts/validate-cycle-commits.sh $REPO_ROOT/scripts/install.sh $REPO_ROOT/core/skills/ai-dlc-update/reconcile/apply.sh"
 if [ -z "$PCF_DECL" ]; then
   err "I70 could not read 'consumer_pr_class_file:' from core/skills/ai-dlc/layer-contract.yaml. The trunk audit, the installer and the pull driver all derive the taxonomy's location from that one line; without it the audit reports every consumer as predating the declaration, which is silence that reads exactly like a clean trunk."
 else
-  pcf_hard="$(grep -lF -- "$PCF_DECL" $PCF_READERS 2>/dev/null || true)"
+  pcf_hard=""
+  keep_roots $PCF_READERS
+  [ "${#roots[@]}" -eq 0 ] || pcf_hard="$(grep -lF -- "$PCF_DECL" "${roots[@]}" 2>/dev/null)" || grep_rc $? "I70 could not read the PR-class readers for a restated path"
   if [ -n "$pcf_hard" ]; then
     err "I70 the declared PR-class taxonomy path '$PCF_DECL' appears LITERALLY in $(echo $pcf_hard). Every reader must derive it from the declaration; one that restates it agrees with the contract until the day the contract changes, and then disagrees silently."
   fi
@@ -6129,7 +6295,8 @@ fi
 # watching it. If the hand-list ever comes back, or the `.dist-only` exclusion is dropped
 # from the derivation, install.sh ships the wrong set and every join above still agrees --
 # they are all joined to the DERIVED set, which the derivation is what produces.
-i74_iloop="$(sed -n '/^for fixture_dir in /,/^); do$/p' "$REPO_ROOT/scripts/install.sh" 2>/dev/null)"
+i74_iloop=""
+[ ! -f "$REPO_ROOT/scripts/install.sh" ] || i74_iloop="$(sed -n '/^for fixture_dir in /,/^); do$/p' "$REPO_ROOT/scripts/install.sh" 2>/dev/null)" || tool_fail $? "I74 could not read the fixture loop of install.sh"
 if [ -z "$i74_iloop" ]; then
   err "I74(b) could not find install.sh's fixture loop at all. Either it was renamed -- in which case every arm above is joining against a set nothing installs -- or this extractor is looking at the wrong shape, and its silence means nothing."
 else
@@ -6219,6 +6386,7 @@ i74f_scan() { # <fixtures root> -> `SCANNED <n>`, then `<fixture> <file>:<line>`
   for d in "$1"/*/; do
     [ -f "${d}.undeclarable" ] || continue
     c=$((c + 1)); n="${d%/}"; n="${n##*/}"
+    compgen -G "${d}*.sh" >/dev/null || continue
     r="$(awk -v fx="$n" '
       BEGIN { cur = "real" }
       FNR == 1 { fl = FILENAME; sub(/.*\//, "", fl); cur = "real" }
@@ -6240,13 +6408,13 @@ i74f_scan() { # <fixtures root> -> `SCANNED <n>`, then `<fixture> <file>:<line>`
         else if (lcur == "real") real = 1
         if (real && first == "") first = fl ":" FNR
       }
-      END { if (first != "") print fx " " first }' "${d}"*.sh 2>/dev/null)"
+      END { if (first != "") print fx " " first }' "${d}"*.sh 2>/dev/null)" || return $?
     [ -z "$r" ] || printf '%s\n' "$r"
   done
   printf 'SCANNED %s\n' "$c"
 }
 if [ -d "$REPO_ROOT/core/fixtures" ]; then
-  i74f_out="$(i74f_scan "$REPO_ROOT/core/fixtures")"
+  i74f_out="$(i74f_scan "$REPO_ROOT/core/fixtures")" || tool_fail $? "I74 could not read the undeclarable fixtures for a history read"
   i74f_bad="${i74f_out%SCANNED *}"
   [ -n "${i74f_bad//[[:space:]]/}" ] && err "I74(f) .undeclarable fixture(s) reading the real repository's history: $(echo $i74f_bad). Neither skip re-dispatches it when that history moves, and a git.decl does not reach it. Declare it hermetic (inputs.decl, drop .undeclarable) or read a world the fixture builds."
 fi
@@ -6356,14 +6524,18 @@ i79_moved() {
 
 i79_carried=""; i79_carried_n=0
 
-i79_budget="$(sed -n 's/^BUDGET="${AI_DLC_REATTACH_BUDGET:-\([0-9]*\)}"/\1/p' "$REPO_ROOT/core/scripts/validate-reattach-budget.sh" | head -1)"
-i79_bpt="$(sed -n 's/^BPT="${AI_DLC_BYTES_PER_TOKEN:-\([0-9]*\)}"/\1/p' "$REPO_ROOT/core/scripts/validate-reattach-budget.sh" | head -1)"
+i79_budget=""
+[ ! -f "$REPO_ROOT/core/scripts/validate-reattach-budget.sh" ] || i79_budget="$(sed -n 's/^BUDGET="${AI_DLC_REATTACH_BUDGET:-\([0-9]*\)}"/\1/p' "$REPO_ROOT/core/scripts/validate-reattach-budget.sh")" || tool_fail $? "I79 could not read BUDGET out of validate-reattach-budget.sh"
+i79_budget="${i79_budget%%$tf_nl*}"
+i79_bpt=""
+[ ! -f "$REPO_ROOT/core/scripts/validate-reattach-budget.sh" ] || i79_bpt="$(sed -n 's/^BPT="${AI_DLC_BYTES_PER_TOKEN:-\([0-9]*\)}"/\1/p' "$REPO_ROOT/core/scripts/validate-reattach-budget.sh")" || tool_fail $? "I79 could not read BPT out of validate-reattach-budget.sh"
+i79_bpt="${i79_bpt%%$tf_nl*}"
 i79_skill="$REPO_ROOT/core/skills/ai-dlc/SKILL.md"
 if [ -z "$i79_budget" ] || [ -z "$i79_bpt" ] || [ ! -f "$i79_skill" ]; then
   err "I79 could not derive the re-attach cut (BUDGET='$i79_budget', BPT='$i79_bpt', SKILL.md present=$([ -f "$i79_skill" ] && echo yes || echo no)). An underived band would either scan nothing or scan everything, and both print a clean line."
 else
   i79_cut=$(( i79_budget * i79_bpt ))
-  i79_total="$(grep -c '^### Rule [0-9]' "$i79_skill")"
+  i79_total="$(grep -c '^### Rule [0-9]' "$i79_skill")" || grep_rc $? "I79 could not read the rule headings of SKILL.md"
   # ONE reading of residency: a heading is resident only when its whole line, newline included,
   # ends at or before the cut. A heading that STARTS before the cut and ends past it is cut
   # mid-line, its body is outside what a compacted lead holds, so it belongs in the band.
@@ -6371,8 +6543,8 @@ else
   i79_band="$(LC_ALL=C awk -v cut="$i79_cut" '
     /^### Rule [0-9]/ { if (off + length($0) + 1 > cut) print $3 }
     { off += length($0) + 1 }
-  ' "$i79_skill")"
-  i79_band_n="$(printf '%s\n' "$i79_band" | grep -c .)" || i79_band_n=0
+  ' "$i79_skill")" || tool_fail $? "I79 could not read the rules of SKILL.md below the cut"
+  count_lines "$i79_band"; i79_band_n=$line_n
   i79_resident=$(( i79_total - i79_band_n ))
   if [ "$i79_resident" -lt 1 ] || [ "$i79_resident" -ge "$i79_total" ]; then
     err "I79 derived a degenerate band: $i79_resident resident of $i79_total at a ${i79_cut}-byte cut. Either every rule is resident or none is, so the invariant has no subject and would pass vacuously."
@@ -6381,8 +6553,8 @@ else
     for i79_n in $i79_band; do
       # the rule's own body span, so a Carrier line cannot be borrowed from a neighbour;
       # the extractor and its fence story are at `i79_body_awk` above
-      i79_body="$(awk -v n="$i79_n" "$i79_body_awk" "$i79_skill")"
-      i79_line="$(grep -c '^\*\*Carrier:\*\*' <<<"$i79_body")"
+      i79_body="$(awk -v n="$i79_n" "$i79_body_awk" "$i79_skill")" || tool_fail $? "I79 could not read the body of Rule $i79_n"
+      i79_line="$(grep -c '^\*\*Carrier:\*\*' <<<"$i79_body")" || grep_rc $? "I79 could not read the carrier lines of Rule $i79_n"
       if [ "$i79_line" -eq 0 ]; then
         err "I79 Rule $i79_n is below the re-attach cut and declares no '**Carrier:**'. A compacted lead does not hold this rule; without a declared carrier nothing does, and the omission is indistinguishable from a rule that genuinely needs none."
         continue
@@ -6390,7 +6562,7 @@ else
         err "I79 Rule $i79_n declares $i79_line '**Carrier:**' lines. One rule, one carrier declaration -- two readings make the resolution below ambiguous."
         continue
       fi
-      i79_val="$(grep -m1 '^\*\*Carrier:\*\*' <<<"$i79_body" | sed 's/^\*\*Carrier:\*\* *//')"
+      i79_val="$(grep -m1 '^\*\*Carrier:\*\*' <<<"$i79_body" | sed 's/^\*\*Carrier:\*\* *//'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I79 could not read the carrier value of Rule $i79_n"
       case "$i79_val" in
         none*)
           # A gap is legal, but it must say WHY, or "none" becomes the cheap way out.
@@ -6405,7 +6577,7 @@ else
           ;;
         *)
           # Resolve it. A carrier that names nothing real is prose wearing a field name.
-          i79_target="$(sed -e 's/^`//' -e 's/`.*$//' <<<"$i79_val")"
+          i79_target="$(sed -e 's/^`//' -e 's/`.*$//' <<<"$i79_val")" || tool_fail $? "I79 could not read the carrier target of Rule $i79_n"
           case "$i79_target" in
             Check\ *)
               i79_cid="${i79_target#Check }"
@@ -6488,8 +6660,12 @@ fi
 # `contract_version: 13` -- four versions behind, and it reached a consumer, which had
 # corrected it locally and thereby tripped HARD-UNREGISTERED-CORE-DRIFT on its own pull.
 # Both sides derived, so this cannot go stale again when the contract advances.
-i78_cv="$(sed -n 's/^contract_version: //p' "$REPO_ROOT/core/skills/ai-dlc/layer-contract.yaml" | head -1)"
-i78_ex="$(sed -n 's/^conforms_to: \([0-9][0-9]*\).*/\1/p' "$REPO_ROOT/core/skills/ai-dlc/extensions/README.md" | head -1)"
+i78_cv=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc/layer-contract.yaml" ] || i78_cv="$(sed -n 's/^contract_version: //p' "$REPO_ROOT/core/skills/ai-dlc/layer-contract.yaml")" || tool_fail $? "I78 could not read contract_version out of layer-contract.yaml"
+i78_cv="${i78_cv%%$tf_nl*}"
+i78_ex=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc/extensions/README.md" ] || i78_ex="$(sed -n 's/^conforms_to: \([0-9][0-9]*\).*/\1/p' "$REPO_ROOT/core/skills/ai-dlc/extensions/README.md")" || tool_fail $? "I78 could not read conforms_to out of extensions/README.md"
+i78_ex="${i78_ex%%$tf_nl*}"
 if [ -z "$i78_cv" ] || [ -z "$i78_ex" ]; then
   err "I78 could not read both sides (contract_version='$i78_cv', README example='$i78_ex'). An unread side compares equal to nothing, so this fails closed rather than reporting agreement it did not compute."
 elif [ "$i78_cv" != "$i78_ex" ]; then
@@ -6514,24 +6690,27 @@ fi
 # that is data rather than a program does not carry `.sh`.
 # THE INDEX, not HEAD: the mode is fixable before the commit that would ship it, and at
 # pre-push the index and HEAD agree, so nothing is lost by catching it earlier.
-i77_bad="$(cd "$REPO_ROOT" && git ls-files -s 2>/dev/null \
-  | awk '$1=="100644" && $4 ~ /\.sh$/ {print "    " $4}')"
-i77_n="$(cd "$REPO_ROOT" && git ls-files -s 2>/dev/null | awk '$4 ~ /\.sh$/' | grep -c . || true)"
+i77_bad=""; i77_n=0
+if [ -e "$REPO_ROOT/.git" ]; then
+  i77_bad="$(cd "$REPO_ROOT" || exit 125; git ls-files -s 2>/dev/null \
+    | awk '$1=="100644" && $4 ~ /\.sh$/ {print "    " $4}'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I77 could not read the index of git for a script mode"
+  i77_n="$(cd "$REPO_ROOT" || exit 125; git ls-files -s 2>/dev/null | awk '$4 ~ /\.sh$/' | grep -c .; stages_ok 001 "${PIPESTATUS[@]}")" || tool_fail $? "I77 could not count the shell files in the index of git"
+fi
 # SCOPE, and it is a distinction not a loophole. This invariant's subject is git's own
 # index, so it can only run where there IS one. Fixture harnesses copy this validator into
 # a scratch tree that is not a work tree; failing closed there produced a false red that
 # ENTANGLED another fixture's mutants -- two failures where the assertion expected one,
 # which is the shape that makes a mutant unattributable. "git is absent" and "git works and
 # found nothing" are different answers and only the second is a finding.
-if ! (cd "$REPO_ROOT" && git rev-parse --is-inside-work-tree >/dev/null 2>&1); then
+if [ ! -e "$REPO_ROOT/.git" ]; then
   : # not a work tree -- I77 has no index to read. Not a pass and not a failure.
 elif [ "$i77_n" -lt 20 ]; then
   err "I77 read git's index and enumerated $i77_n tracked shell file(s). Fewer than twenty inside a real work tree means the enumerator stopped matching, not that the tree shrank -- and an empty subject set has no offenders by construction, so this fails closed rather than reporting a cleanliness it did not measure."
 else
   # SELF-PROBE. Without it, an enumerator that silently returned no rows would print the
   # same clean line as a tree with every mode correct.
-  i77_probe="$(cd "$REPO_ROOT" && git ls-files -s 2>/dev/null \
-    | awk '$1=="100755" && $4 ~ /\.sh$/' | grep -c . || true)"
+  i77_probe="$(cd "$REPO_ROOT" || exit 125; git ls-files -s 2>/dev/null \
+    | awk '$1=="100755" && $4 ~ /\.sh$/' | grep -c .; stages_ok 001 "${PIPESTATUS[@]}")" || tool_fail $? "I77 could not read the index of git for an executable script"
   [ "$i77_probe" -gt 0 ] || err "I77 self-probe FAILED: the reader found ZERO executable shell files, so it cannot distinguish a 100644 from a 100755 and its verdict below is unattributable."
   if [ -n "$i77_bad" ]; then
     err "I77 shipped shell file(s) tracked as 100644 (not executable):
@@ -6564,7 +6743,8 @@ fi
 # same reverse arm: a marked file may not ALSO be claimed by `core_manifest:`, so the
 # marker cannot decay into a way of having it both ways.
 i76_skill="$REPO_ROOT/core/skills/ai-dlc"
-i76_loop="$(sed -n '/^for doc in /,/^done$/p' "$REPO_ROOT/scripts/install.sh")"
+i76_loop=""
+[ ! -f "$REPO_ROOT/scripts/install.sh" ] || i76_loop="$(sed -n '/^for doc in /,/^done$/p' "$REPO_ROOT/scripts/install.sh")" || tool_fail $? "I76 could not read the skill-root copy loop of install.sh"
 [ -n "$i76_loop" ] || err "I76 could not extract install.sh's skill-root copy loop. It measures the ship side by RUNNING that loop; with nothing extracted it would report every file unshipped."
 i76_probe="$(mktemp -d)"
 mkdir -p "$i76_probe/.claude/skills/ai-dlc"
@@ -6573,8 +6753,8 @@ mkdir -p "$i76_probe/.claude/skills/ai-dlc"
 i76_shipped="$(cd "$i76_probe/.claude/skills/ai-dlc" 2>/dev/null && ls 2>/dev/null | sort)"
 rm -rf "$i76_probe"
 
-i76_flat="$(cd "$i76_skill" && ls *.md *.yaml 2>/dev/null | grep -v '^SKILL\.md$' | sort)"
-i76_nf="$(grep -c . <<<"$i76_flat" || true)"
+i76_flat="$(cd "$i76_skill" || exit 125; ls *.md *.yaml 2>/dev/null | grep -v '^SKILL\.md$' | sort; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I76 could not read the flat files of core/skills/ai-dlc"
+count_lines "$i76_flat"; i76_nf=$line_n
 if [ "$i76_nf" -lt 3 ]; then
   err "I76 found $i76_nf flat file(s) under core/skills/ai-dlc/. Fewer than three means the enumerator stopped matching, not that the rulebook shrank — and an empty subject set satisfies every requirement, so this fails closed."
 else
@@ -6583,7 +6763,8 @@ else
     [ -n "$_f" ] || continue
     _marked=0; [ -f "$i76_skill/$_f.not-shipped" ] && _marked=1
     _ships=0;  grep -qx "$_f" <<<"$i76_shipped" && _ships=1
-    _claimed=0; grep -qE "^  - $(printf '%s' "$_f" | sed 's/\./\\./g')$" "$i76_skill/core-manifest.md" && _claimed=1
+    _e="$(printf '%s' "$_f" | sed 's/\./\\./g'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I76 could not read $_f as a pattern"
+    _claimed=0; grep -qE "^  - $_e\$" "$i76_skill/core-manifest.md" && _claimed=1 || grep_rc $? "I76 could not read core-manifest.md for $_f"
     if [ "$_marked" -eq 1 ]; then
       [ "$_ships" -eq 0 ] || i76_bad="${i76_bad}$_f(declared not-shipped but the installer copies it) "
       [ "$_claimed" -eq 0 ] || i76_bad="${i76_bad}$_f(declared not-shipped but core_manifest: claims it — the exemption is not self-certifying) "
@@ -6597,7 +6778,7 @@ else
   # every file as unshipped, or — worse, if the ls failed — as trivially consistent.
   grep -qx "core-manifest.md" <<<"$i76_shipped" \
     || err "I76 self-probe FAILED: the installer probe did not copy core-manifest.md, a file that plainly ships. The probe is broken, so every verdict below is unattributable."
-  [ -n "$(cd "$i76_skill" && ls *.not-shipped 2>/dev/null)" ] \
+  compgen -G "$i76_skill/*.not-shipped" >/dev/null \
     || err "I76 self-probe FAILED: no .not-shipped marker exists anywhere, so the exemption arm has never been exercised and cannot be known to fire."
 
   if [ -n "${i76_bad// /}" ]; then
@@ -6648,10 +6829,11 @@ i75_norm() {
           -e 's/[A-Z][A-Z0-9_]*_ROOT/ROOTVAR/g' \
           -e 's/@OVR@/AI_DLC_PROJECT_ROOT/g' \
           -e 's/^[[:space:]]*//'
+  stages_ok 010 "${PIPESTATUS[@]}"
 }
 # The chain only: from the override read to the cwd walk. The terminal guard is asserted
 # separately because its two forms are both correct.
-i75_chain() { i75_norm "$1" | sed -n '/^ROOTVAR="\${AI_DLC_PROJECT_ROOT:-}"$/,/ai_dlc_resolve_root "\$(pwd)"/p'; }
+i75_chain() { i75_norm "$1" | sed -n '/^ROOTVAR="\${AI_DLC_PROJECT_ROOT:-}"$/,/ai_dlc_resolve_root "\$(pwd)"/p'; stages_ok 00 "${PIPESTATUS[@]}"; }
 # THE FAILS-CLOSED TOKEN IS READ FROM THE TERMINAL GUARD ONLY (BL-1000). The span between the
 # markers is not the block: merge-review-shards.sh's runs ~1390 lines, its resolver at the top and
 # its chain at the bottom, and measured on the whole-span reader 10 lines in it carried the token,
@@ -6673,9 +6855,10 @@ i75_failsclosed() {
     END { if (s && !e) exit 3; exit (f ? 0 : 1) }' "$1" 2>/dev/null
 }
 
-i75_subjects="$(grep -lE 'AI_DLC_PROJECT_ROOT|CLAUDE_PROJECT_DIR|ai_dlc_resolve_root' \
-  "$REPO_ROOT"/core/scripts/*.sh 2>/dev/null | sort)"
-i75_n="$(grep -c . <<<"$i75_subjects" || true)"
+i75_subjects=""
+! has_files "$REPO_ROOT/core/scripts" "*.sh" || i75_subjects="$(grep -lE 'AI_DLC_PROJECT_ROOT|CLAUDE_PROJECT_DIR|ai_dlc_resolve_root' \
+  "$REPO_ROOT"/core/scripts/*.sh 2>/dev/null | sort; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I75 could not read core/scripts for a project root lookup"
+count_lines "$i75_subjects"; i75_n=$line_n
 if [ "$i75_n" -lt 5 ]; then
   err "I75's subject extractor found $i75_n script(s) consulting a project root. Fewer than five means the extractor stopped matching, not that the population shrank — and an empty subject set agrees with every requirement, so this fails closed."
 else
@@ -6684,9 +6867,10 @@ else
   # subject, which doubled this arm's per-subject cost for an identical value.
   i75_hashed="$(while IFS= read -r _f; do
       [ -n "$_f" ] || continue
-      printf '%s %s\n' "$(i75_chain "$_f" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)" "$_f"
-    done <<<"$i75_subjects")"
-  i75_modal="$(cut -d' ' -f1 <<<"$i75_hashed" | sort | uniq -c | sort -rn | head -1 | awk '{print $2}')"
+      _h="$(i75_chain "$_f" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1; stages_ok 000 "${PIPESTATUS[@]}")" || exit $?
+      printf '%s %s\n' "$_h" "$_f"
+    done <<<"$i75_subjects")" || tool_fail $? "I75 could not read the root chain of a subject script"
+  i75_modal="$(cut -d' ' -f1 <<<"$i75_hashed" | sort | uniq -c | sort -rn | awk 'NR == 1 {print $2}'; stages_ok 00000 "${PIPESTATUS[@]}")" || tool_fail $? "I75 could not read the most common root chain"
   i75_empty="$(printf '' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)"
   if [ -z "$i75_modal" ] || [ "$i75_modal" = "$i75_empty" ]; then
     err "I75 could not derive a canonical precedence chain: the most common chain across $i75_n subject script(s) is EMPTY, and an empty chain matches every subject. Failing closed rather than reporting an agreement it did not compute."
@@ -6724,12 +6908,16 @@ fi
 # is declared in the schema, and the whole point of splitting floor from declaration is that a
 # consumer cannot declare its way out of it. If the derive ever read its field set from the
 # declaration alone, every arm above would still pass.
-SFF_DECL="$(sed -n 's/^consumer_story_fields_file:[[:space:]]*//p' "$LC_YAML" 2>/dev/null | head -1 | sed 's/[[:space:]]*$//')"
+SFF_DECL=""
+[ ! -f "$LC_YAML" ] || SFF_DECL="$(sed -n 's/[[:space:]]*$//; s/^consumer_story_fields_file:[[:space:]]*//p' "$LC_YAML" 2>/dev/null)" || tool_fail $? "I73 could not read consumer_story_fields_file out of layer-contract.yaml"
+SFF_DECL="${SFF_DECL%%$tf_nl*}"
 SFF_READERS="$REPO_ROOT/core/scripts/sprint-status.sh $REPO_ROOT/scripts/install.sh $REPO_ROOT/core/skills/ai-dlc-update/reconcile/apply.sh"
 if [ -z "$SFF_DECL" ]; then
   err "I73 could not read 'consumer_story_fields_file:' from core/skills/ai-dlc/layer-contract.yaml. The derive, the installer and the pull driver all derive the list's location from that one line; without it the derive reports every consumer as predating the declaration, which is a worklist line that reads exactly like a consumer who has nothing to declare."
 else
-  sff_hard="$(grep -lF -- "$SFF_DECL" $SFF_READERS 2>/dev/null || true)"
+  sff_hard=""
+  keep_roots $SFF_READERS
+  [ "${#roots[@]}" -eq 0 ] || sff_hard="$(grep -lF -- "$SFF_DECL" "${roots[@]}" 2>/dev/null)" || grep_rc $? "I73 could not read the story-field readers for a restated path"
   if [ -n "$sff_hard" ]; then
     err "I73 the declared story-field list path '$SFF_DECL' appears LITERALLY in $(echo $sff_hard). Every reader must derive it from the declaration; one that restates it agrees with the contract until the day the contract changes, and then disagrees silently."
   fi
@@ -6776,9 +6964,10 @@ i71_needle="$(printf '[ %st]' '\')"
 i71_scan() { # $1 = root -- prints `file:line` for every violating line
   grep -rn -F -- "$i71_needle" "$1" 2>/dev/null \
     | grep -E '(^|[^a-zA-Z0-9_])(sed|grep)([^a-zA-Z0-9_]|$)' \
-    | cut -d: -f1,2 || true
+    | cut -d: -f1,2
+  stages_ok 110 "${PIPESTATUS[@]}"
 }
-i71_hits="$(i71_scan "$REPO_ROOT/core"; i71_scan "$REPO_ROOT/scripts")"
+i71_hits="$(i71_scan "$REPO_ROOT/core" || exit $?; i71_scan "$REPO_ROOT/scripts")" || tool_fail $? "I71 could not read core and scripts for a bracket class"
 if [ -n "$i71_hits" ]; then
   err "I71 sed or grep expression(s) using a bracket class that contains a literal backslash and t, which in a POSIX bracket expression is the CHARACTER SET rather than a tab:
 $(printf '%s\n' "$i71_hits" | sed 's/^/  /')
@@ -6801,14 +6990,16 @@ fi
 #                 the taxonomy is MALFORMED -- so following core's own instructions wedges
 #                 the audit.
 # Both sides are DERIVED. A hand-listed key set is the thing this invariant exists to stop.
-i72_parser="$(sed -n '/^    case "\$_key" in/,/^    esac/p' \
+i72_parser=""
+[ ! -f "$REPO_ROOT/core/scripts/validate-cycle-commits.sh" ] || i72_parser="$(sed -n '/^    case "\$_key" in/,/^    esac/p' \
     "$REPO_ROOT/core/scripts/validate-cycle-commits.sh" 2>/dev/null \
-  | grep -oE '^      [a-z|]+\)' | tr -d ' )' | tr '|' '\n' | grep -v '^\*$' | sort -u)"
-i72_tpl="$(sed -n '/^## The grammar/,/^### /p' \
+  | grep -oE '^      [a-z|]+\)' | tr -d ' )' | tr '|' '\n' | grep -v '^\*$' | sort -u; stages_ok 010010 "${PIPESTATUS[@]}")" || tool_fail $? "I72 could not read the parser keys of validate-cycle-commits.sh"
+i72_tpl=""
+[ ! -f "$REPO_ROOT/core/skills/ai-dlc/templates/pr-classes.md" ] || i72_tpl="$(sed -n '/^## The grammar/,/^### /p' \
     "$REPO_ROOT/core/skills/ai-dlc/templates/pr-classes.md" 2>/dev/null \
-  | grep -oE '^- `[a-z]+:' | tr -d '`-: ' | sort -u)"
-i72_np="$(grep -c . <<<"$i72_parser" || true)"
-i72_nt="$(grep -c . <<<"$i72_tpl" || true)"
+  | grep -oE '^- `[a-z]+:' | tr -d '`-: ' | sort -u; stages_ok 0100 "${PIPESTATUS[@]}")" || tool_fail $? "I72 could not read the template keys of pr-classes.md"
+count_lines "$i72_parser"; i72_np=$line_n
+count_lines "$i72_tpl"; i72_nt=$line_n
 if [ "$i72_np" -lt 2 ] || [ "$i72_nt" -lt 2 ]; then
   err "I72's extractors read $i72_np parser key(s) and $i72_nt template key(s). Fewer than two on either side means an extractor stopped matching, not that the grammar shrank -- and an empty set agrees with every other empty set, so this fails closed rather than reporting agreement it did not compute."
 else
@@ -6859,7 +7050,7 @@ fi
 # is still scanned; a `-name worktrees` prune would also drop any tracked directory of that
 # name anywhere in the tree.
 i54_files="$(find "$REPO_ROOT" \( -name .git -o -path "$REPO_ROOT/.claude/worktrees" \) -prune -o -type f -name '*.sh' -print 2>/dev/null)"
-i54_n="$(printf '%s\n' "$i54_files" | grep -c .)"
+count_lines "$i54_files"; i54_n=$line_n
 i54_fmt="'%""s'"
 i54_re="(printf[[:space:]]+${i54_fmt%\'}(\\\\n)?'|echo)[[:space:]]+\"[^\"]*\"[[:space:]]*[|][[:space:]]*grep[[:space:]]+-[A-Za-z]*q"
 # A COMMENT IS NOT A SITE, and this arm shipped for eleven releases without that test.
@@ -6899,9 +7090,9 @@ i54_scan() {   # NUL-separated file list on stdin -> path:line:text per live ban
 if [ "$i54_n" -eq 0 ]; then
   err "I54 enumerated ZERO tracked .sh files under $REPO_ROOT. It reports an ABSENCE -- that no shipped script writes a variable into an early-exiting reader -- and an absence over an empty corpus is not a finding. Fails closed."
 else
-  i54_hits="$(printf '%s\n' "$i54_files" | tr '\n' '\0' | i54_scan | sed "s@^${REPO_ROOT}/@@")"
+  i54_hits="$(printf '%s\n' "$i54_files" | tr '\n' '\0' | i54_scan | sed "s@^${REPO_ROOT}/@@"; stages_ok 0000 "${PIPESTATUS[@]}")" || tool_fail $? "I54 could not read the shell files for a variable piped into an early reader"
   if [ -n "$i54_hits" ]; then
-    i54_c="$(printf '%s\n' "$i54_hits" | grep -c .)"
+    count_lines "$i54_hits"; i54_c=$line_n
     err "I54 found ${i54_c} site(s) writing a shell variable into a grep that stops at its first match, across ${i54_n} tracked shell files:
 $(printf '%s\n' "$i54_hits" | cut -c1-160)
 Under pipefail the pipeline reports the WRITER's status, so once the value passes the pipe buffer (64 KiB here) the test answers 'not found' on input that contains the pattern -- permanently, not intermittently. Where a match means the tree is BAD, that is a check that can no longer fire and a suite that goes green without looking. Read the value as a here-string instead: the redirect goes at the end of the grep command and the pipe disappears. Every one of these was converted in v0.207.0; a new one means the idiom came back."
@@ -6997,9 +7188,9 @@ i54b_st_re="(^|[[:space:]])(if|elif|while|until)[[:space:]]|&&|[|][|]|![[:space:
         END {
           for (i = 1; i <= nh; i++)
             if (hitf[i] in pf) print hits[i]        # narrowing 1: no pipefail, no defect
-        }' 2>/dev/null | sed "s@^${REPO_ROOT}/@@")"
+        }' 2>/dev/null | sed "s@^${REPO_ROOT}/@@"; stages_ok 0000 "${PIPESTATUS[@]}")" || tool_fail $? "I54b could not read the shell files for a pipe into an early reader"
   if [ -n "$i54b_hits" ]; then
-    i54b_c="$(printf '%s\n' "$i54b_hits" | grep -c .)"
+    count_lines "$i54b_hits"; i54b_c=$line_n
     err "I54b found ${i54b_c} pipeline(s) feeding a reader that stops at its first match, in a file that enables pipefail and on a line whose status decides something:
 $(printf '%s\n' "$i54b_hits" | cut -c1-160)
 The reader leaves at its first match and the writer is still pushing, so under pipefail the pipeline answers with the WRITER's EPIPE and the test reports 'not found' on input that contains the pattern. It is a SIZE threshold, not a race: correct until the upstream's output after the match passes the pipe buffer, then wrong permanently and with no symptom. Remove the pipe -- put the upstream in a command substitution and feed the reader a here-string. Seventeen sites were converted that way in v0.231.0 and the false-positive set was empty; a new one means the idiom came back through the writer or the intermediate stage this arm exists to see."
@@ -7044,8 +7235,8 @@ elif [ ! -f "$i55_hook" ]; then
   err "I55 cannot find .githooks/pre-push, the one consumer of the content key. Restore it, or retire I55."
 else
   i55_excl="$(sed -n '/^# EXCLUDE_BEGIN$/,/^# EXCLUDE_END$/p' "$i55_key_script" \
-              | sed -n 's/^\([A-Za-z._][A-Za-z0-9._/-]*\)$/\1/p')"
-  i55_n="$(printf '%s\n' "$i55_excl" | grep -c .)"
+              | sed -n 's/^\([A-Za-z._][A-Za-z0-9._/-]*\)$/\1/p'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I55 could not read the EXCLUDE block of suite-content-key.sh"
+  count_lines "$i55_excl"; i55_n=$line_n
   if [ "$i55_n" -eq 0 ]; then
     err "I55 parsed ZERO entries out of suite-content-key.sh's EXCLUDE block. Every arm below then compares against an empty set and reports agreement it never computed -- and an empty exclusion set is indistinguishable here from a correct one. Fails closed: fix the markers or the grammar."
   else
@@ -7164,6 +7355,7 @@ else
         e="${s%% *}"; s="${s#* }"
         [ -z "$e" ] || lits=("${lits[@]}" -e "/$e")
       done
+      has_files "$1/core/fixtures" "*/*.sh" || return 0
       grep -rHnF "${lits[@]}" "$1"/core/fixtures/*/*.sh 2>/dev/null \
         | grep -E -e '\$\{?'"$id"'\}?/('"$alt"')([/"'"'"' ]|$)' \
                   -e '\$\{?HERE\}?/\.\./\.\./\.\./('"$alt"')([/"'"'"' ]|$)' \
@@ -7219,6 +7411,7 @@ else
               if ((dir SUBSEP p) in PLUS) ok++ }
             if (!(all > 0 && ok == all)) OUT[i] = OUT[i] hits } }
           END { flush(); for (i = 1; i <= ne; i++) printf "%s", OUT[i] }'
+      stages_ok 110 "${PIPESTATUS[@]}"
     }
     # Arm 5: a fixture DECLARATION under an excluded top keys what it names, or says why it need not.
     #
@@ -7291,7 +7484,7 @@ else
 '
     # THE CONTROL COUNTS THROUGH THE SAME FUNCTION, so it reads the per-file derived roots the scan
     # reads: `core` is an included top no fixture declares with `+`, so every reach of it is printed.
-    i55_ctl="$(i55_reach_scan "$REPO_ROOT" core | grep -c .)" || i55_ctl=0
+    i55_ctl="$(i55_reach_scan "$REPO_ROOT" core | grep -c .; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I55 could not read the fixtures for a reference to an included path"
     if [ "${i55_ctl:-0}" -lt 10 ]; then
       err "I55 arm 3's control found only ${i55_ctl:-0} reference(s) to an INCLUDED path under the same grammar it uses to report an absence. It is about to report that no fixture names an excluded path at the distribution root; over a corpus this grammar cannot read, that zero is a broken matcher and not a finding. Fails closed."
     else
@@ -7305,7 +7498,7 @@ else
         i55_ents="${i55_ents} $e"
       done <<<"$i55_excl"
       # One scan for every entry; strip the root prefix from each line with parameter expansion.
-      i55_raw="$(i55_reach_scan "$REPO_ROOT" "${i55_ents# }")"
+      i55_raw="$(i55_reach_scan "$REPO_ROOT" "${i55_ents# }")" || tool_fail $? "I55 could not read the fixtures for a reference to an excluded path"
       if [ -n "$i55_raw" ]; then
         while IFS= read -r i55_l; do
           i55_reach="${i55_reach}${i55_nl}${i55_l#"$REPO_ROOT"/}"
@@ -7317,7 +7510,8 @@ The pre-push hook skips the entire fixture suite when the key is unchanged, and 
 
     # Arm 5 over the corpus. THE CONTROL COUNTS THROUGH THE SAME PASS: bare `core/` lines, an included
     # top dozens of declarations carry, read by the same line grammar that reports the absence.
-    i55_bout="$(i55_bare_scan "$REPO_ROOT" "$i55_tops" core)"
+    i55_bout=""
+    ! has_files "$REPO_ROOT/core/fixtures" "*/inputs.decl" || i55_bout="$(i55_bare_scan "$REPO_ROOT" "$i55_tops" core)" || tool_fail $? "I55 could not read the bare declarations under an excluded top"
     i55_bctl="${i55_bout##*CTL }"; i55_bnd="${i55_bctl#* }"; i55_bctl="${i55_bctl%% *}"
     case "$i55_bout" in *CTL\ *) ;; *) i55_bctl=0; i55_bnd=0 ;; esac
     if [ "${i55_bctl:-0}" -lt 10 ] || [ "${i55_bnd:-0}" -lt 10 ]; then
@@ -7349,9 +7543,14 @@ apply-drift-refile-c|${i55_pfx_rec}
 reconcile-pull-driver|${i55_pfx_rec}
 reconcile-pull-driver-b|${i55_pfx_rec}
 fixture-git-env-seam|${i55_pfx_rec}"
-    i55_dsub="$(grep -l '^+docs/.*\.sh$' "$REPO_ROOT"/core/fixtures/*/inputs.decl 2>/dev/null)"
+    i55_dsub=""
+    ! has_files "$REPO_ROOT/core/fixtures" "*/inputs.decl" || i55_dsub="$(grep -l '^+docs/.*\.sh$' "$REPO_ROOT"/core/fixtures/*/inputs.decl 2>/dev/null)" || grep_rc $? "I55 could not read the declarations for a docs script"
     i55_dtr=""; i55_ltr=""; i55_rtr=""
-    i55_all="$(git -C "$REPO_ROOT" ls-files -- 'docs/*.sh' "${i55_pfx_rules}*" "${i55_pfx_rec}*" 2>/dev/null)"; i55_drc=$?
+    i55_all=""; i55_drc=1
+    if [ -e "$REPO_ROOT/.git" ]; then
+      i55_all="$(git -C "$REPO_ROOT" ls-files -- 'docs/*.sh' "${i55_pfx_rules}*" "${i55_pfx_rec}*" 2>/dev/null)" || tool_fail $? "I55 could not read the index of git for a docs script"
+      i55_drc=0
+    fi
     if [ "$i55_drc" -eq 0 ]; then
       while IFS= read -r i55_dl; do
         case "$i55_dl" in
@@ -7433,7 +7632,7 @@ REMEDY: add each missing path as a \`+docs/<path>.sh\` line and delete each stal
     # the first while the second sat wherever it was put. The prohibition is the same
     # for both, so the grammar names the SHAPE and the arm inherits every record the
     # hook grows. A third one is covered the moment it is written.
-    i55_recs="$(sed -n 's/^\([A-Z][A-Z0-9_]*_RECORD\)="\(.*\)"$/\1 \2/p' "$i55_hook")"
+    i55_recs="$(sed -n 's/^\([A-Z][A-Z0-9_]*_RECORD\)="\(.*\)"$/\1 \2/p' "$i55_hook")" || tool_fail $? "I55 could not read the record names of .githooks/pre-push"
     if [ -z "$i55_recs" ]; then
       err "I55 found no <NAME>_RECORD= assignment in .githooks/pre-push. This arm exists to prove every cross-run record the hook keeps lives outside the tree its own content key hashes; over an empty subject set it proves nothing and prints exactly what a pass prints. Fails closed: either a record was renamed out of this grammar, or the machinery it guards is gone and this arm should be retired with it."
     else
@@ -7500,14 +7699,14 @@ else
       cover_missing) i56_dp="^function ${i56_f}(" ; i56_ap="^function ${i56_f}\("; i56_lbl="function ${i56_f}(...)" ;;
       *)             i56_dp="^${i56_f}() {"       ; i56_ap="^${i56_f}\(\) \{"  ; i56_lbl="${i56_f}()" ;;
     esac
-    i56_ng="$(grep -c "$i56_dp" "$i56_guard" || true)"
-    i56_nv="$(grep -c "$i56_dp" "$i56_val" || true)"
+    i56_ng="$(grep -c "$i56_dp" "$i56_guard")" || grep_rc $? "I56 could not read the $i56_lbl definitions of ai-dlc-dispatch-guard.sh"
+    i56_nv="$(grep -c "$i56_dp" "$i56_val")" || grep_rc $? "I56 could not read the $i56_lbl definitions of validate-spawn-ledger.sh"
     if [ "$i56_ng" != 1 ] || [ "$i56_nv" != 1 ]; then
       err "I56 expected exactly one ${i56_lbl} definition in each of ai-dlc-dispatch-guard.sh (found ${i56_ng}) and validate-spawn-ledger.sh (found ${i56_nv}). Zero means the binding below extracts nothing and passes vacuously; more than one means the later definition silently shadows the earlier, the byte-identity arm compares two spans against one, and a genuine fork could hide behind a duplicate. This is the exact state the guard shipped in until v0.211.0."
       continue
     fi
-    i56_a="$(awk "/${i56_ap}/,/^\}/" "$i56_guard" 2>/dev/null)"
-    i56_b="$(awk "/${i56_ap}/,/^\}/" "$i56_val" 2>/dev/null)"
+    i56_a="$(awk "/${i56_ap}/,/^\}/" "$i56_guard" 2>/dev/null)" || tool_fail $? "I56 could not read the $i56_lbl body of ai-dlc-dispatch-guard.sh"
+    i56_b="$(awk "/${i56_ap}/,/^\}/" "$i56_val" 2>/dev/null)" || tool_fail $? "I56 could not read the $i56_lbl body of validate-spawn-ledger.sh"
     if [ -z "$i56_a" ] || [ -z "$i56_b" ]; then
       err "I56 located a ${i56_f}() definition line in both files but extracted an EMPTY body from at least one. The comparison below would pass on two empty strings, so it fails here instead."
     elif [ "$i56_a" != "$i56_b" ]; then
@@ -7529,14 +7728,14 @@ if [ ! -f "$i56b_guard" ] || [ ! -f "$i56b_join" ]; then
   err "I56b cannot find core/hooks/ai-dlc-dispatch-guard.sh and/or core/scripts/join-remediator-shards.sh. It binds the guard's party-seat acceptance to the join's; with either file gone it compares nothing and reports agreement it never computed."
 else
   for i56b_f in seat_tail seat_parse; do
-    i56b_ng="$(grep -c "^function ${i56b_f}(" "$i56b_guard" || true)"
-    i56b_nj="$(grep -c "^function ${i56b_f}(" "$i56b_join" || true)"
+    i56b_ng="$(grep -c "^function ${i56b_f}(" "$i56b_guard")" || grep_rc $? "I56b could not read the $i56b_f definitions of ai-dlc-dispatch-guard.sh"
+    i56b_nj="$(grep -c "^function ${i56b_f}(" "$i56b_join")" || grep_rc $? "I56b could not read the $i56b_f definitions of join-remediator-shards.sh"
     if [ "$i56b_ng" != 1 ] || [ "$i56b_nj" != 1 ]; then
       err "I56b expected exactly one function ${i56b_f}(...) definition at column 0 in each of ai-dlc-dispatch-guard.sh (found ${i56b_ng}) and join-remediator-shards.sh (found ${i56b_nj}). Zero extracts nothing and passes vacuously; two let the later definition shadow the earlier."
       continue
     fi
-    i56b_a="$(awk "/^function ${i56b_f}\(/,/^\}/" "$i56b_guard" 2>/dev/null)"
-    i56b_b="$(awk "/^function ${i56b_f}\(/,/^\}/" "$i56b_join" 2>/dev/null)"
+    i56b_a="$(awk "/^function ${i56b_f}\(/,/^\}/" "$i56b_guard" 2>/dev/null)" || tool_fail $? "I56b could not read the $i56b_f body of ai-dlc-dispatch-guard.sh"
+    i56b_b="$(awk "/^function ${i56b_f}\(/,/^\}/" "$i56b_join" 2>/dev/null)" || tool_fail $? "I56b could not read the $i56b_f body of join-remediator-shards.sh"
     if [ -z "$i56b_a" ] || [ -z "$i56b_b" ]; then
       err "I56b located a ${i56b_f}() definition line in both files but extracted an EMPTY body from at least one; the comparison would pass on two empty strings."
     elif [ "$i56b_a" != "$i56b_b" ]; then
@@ -7706,10 +7905,10 @@ blk == "" { next }
 }
 END { flush() }'
 
-i57_sel="$(awk "$i57_awk" "$GV" | sort -u)"
-i57_bind="$(awk "$i57_map_awk" "$MAP" | sort -u)"
-i57_nsel="$(printf '%s\n' "$i57_sel" | grep -c . )"
-i57_nbind="$(printf '%s\n' "$i57_bind" | grep -c . )"
+i57_sel="$(awk "$i57_awk" "$GV" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I57 could not read the exit-code citations of gate-validation.md"
+i57_bind="$(awk "$i57_map_awk" "$MAP" | sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I57 could not read the enforcer bindings of enforcement-map.yaml"
+count_lines "$i57_sel"; i57_nsel=$line_n
+count_lines "$i57_bind"; i57_nbind=$line_n
 
 if [ "$i57_nsel" -eq 0 ] || [ "$i57_nbind" -eq 0 ]; then
   err "I57 derived an EMPTY set: ${i57_nsel} exit-code-posture citation(s) in ${GV##*/}, ${i57_nbind} enforcer binding(s) in ${MAP##*/}. It reports an ABSENCE -- that no check states a mechanical predicate its row leaves unbound -- and over an empty corpus that absence is a broken extractor, not a finding. Fails closed."
@@ -7761,19 +7960,20 @@ else
   # `sort` is locale-aware; `[` lands on opposite sides of the alphabetics between them, and
   # comm then reports a prefix present in both as missing from each. That is a drift report
   # produced by the comparison rather than by the code, and it cost a debugging pass here.
-  i91_declared="$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["prefixes"]))' "$i91_schema" 2>/dev/null | LC_ALL=C sort)"
+  i91_declared="$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("prefixes") or []))' "$i91_schema" 2>/dev/null | LC_ALL=C sort; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I91 could not read the prefixes of harness-origin.json"
   # The JS side: the alternation inside genuineOperatorText's prefix test.
   # The JS literal escapes `[` for the regex engine; the declaration carries the plain
   # character. Unescape before comparing, or the two sides differ on a backslash and the
   # invariant reports drift that is only a quoting convention.
-  i91_js="$(sed -n 's/.*if (\/^(\(<task-notification[^)]*\))\/\.test(txt)) return "";.*/\1/p' \
-              core/scripts/validate-steering-budget.sh | head -1 | tr '|' '\n' \
-            | sed -e 's/\\//g' | sed '/^$/d' | LC_ALL=C sort)"
+  i91_js=""
+  [ ! -f core/scripts/validate-steering-budget.sh ] || i91_js="$(sed -n 's/.*if (\/^(\(<task-notification[^)]*\))\/\.test(txt)) return "";.*/\1/p' \
+              core/scripts/validate-steering-budget.sh | awk 'NR == 1' | tr '|' '\n' \
+            | sed -e 's/\\//g' | sed '/^$/d' | LC_ALL=C sort; stages_ok 000000 "${PIPESTATUS[@]}")" || tool_fail $? "I91 could not read the prefixes of validate-steering-budget.sh"
   if [ -z "$i91_declared" ] || [ -z "$i91_js" ]; then
     err "I91 could not parse one side: declared=$(printf '%s' "$i91_declared" | grep -c .) js=$(printf '%s' "$i91_js" | grep -c .). An empty set compares equal to nothing, so this fails closed rather than reporting an agreement it never computed."
   else
-    i91_only_js="$(LC_ALL=C comm -13 <(printf '%s\n' "$i91_declared") <(printf '%s\n' "$i91_js") | tr '\n' ' ' | sed 's/ *$//')"
-    i91_only_decl="$(LC_ALL=C comm -23 <(printf '%s\n' "$i91_declared") <(printf '%s\n' "$i91_js") | tr '\n' ' ' | sed 's/ *$//')"
+    i91_only_js="$(LC_ALL=C comm -13 <(printf '%s\n' "$i91_declared") <(printf '%s\n' "$i91_js") | tr '\n' ' ' | sed 's/ *$//'; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I91 could not read the prefixes only the predicate has"
+    i91_only_decl="$(LC_ALL=C comm -23 <(printf '%s\n' "$i91_declared") <(printf '%s\n' "$i91_js") | tr '\n' ' ' | sed 's/ *$//'; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I91 could not read the prefixes only the declaration has"
     [ -n "$i91_only_js" ] && err "I91: genuineOperatorText rejects prefix(es) the declaration does not carry:${i91_only_js:+ $i91_only_js}. The two readings have drifted, which means a prompt one component treats as harness noise the other records as the sprint's ask. Add it to $i91_schema."
     [ -n "$i91_only_decl" ] && err "I91: $i91_schema declares prefix(es) genuineOperatorText does not reject:${i91_only_decl:+ $i91_only_decl}. The capture would drop a prompt the steering budget still counts as a genuine operator turn."
   fi
@@ -7782,13 +7982,13 @@ else
   # one is exactly how the last copy got in.
   # The exempt set is DECLARED, not written here -- see copy_scan_exempt's own description
   # for the measured false-positive set that produced it.
-  i91_exempt="$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("copy_scan_exempt") or []))' "$i91_schema" 2>/dev/null)"
+  i91_exempt="$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("copy_scan_exempt") or []))' "$i91_schema" 2>/dev/null)" || tool_fail $? "I91 could not read copy_scan_exempt out of harness-origin.json"
   # ONE `grep -rloF` pass would lose attribution, so this is `grep -roF` (path:literal per hit) over
   # core/ and scripts/ for every non-exempt declared prefix PLUS the two handback literals declared
   # under `handback`. It replaces a per-prefix loop that cost about six forks per prefix. This arm
   # binds LITERALS only; it does not bind the hand-back grammar. Exempt prefixes are matched by shell
   # `case` (no fork). The four file exclusions are unchanged, folded into one grep -vE.
-  i91_hb="$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1])).get("handback") or {}; print(h.get("frame","")); print(h.get("agent_message_from",""))' "$i91_schema" 2>/dev/null)"
+  i91_hb="$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1])).get("handback") or {}; print(h.get("frame","")); print(h.get("agent_message_from",""))' "$i91_schema" 2>/dev/null)" || tool_fail $? "I91 could not read handback out of harness-origin.json"
   { IFS= read -r i91_hb_frame; IFS= read -r i91_hb_from; } <<<"$i91_hb"
   i91_pats="$i91_declared"
   # i91_scan <root>: the copy scan, called with "" for the live tree.
@@ -7811,11 +8011,12 @@ EOF2
     grep -roF "$@" "${root}core/" "${root}scripts/" 2>/dev/null \
       | grep -vE "^${root}(core/schemas/harness-origin\.json|core/scripts/validate-steering-budget\.sh|scripts/validate-enforcement-map\.sh|core/fixtures/)" \
       | LC_ALL=C sort -u
+    stages_ok 110 "${PIPESTATUS[@]}"
   }
   if [ -z "$i91_hb_frame" ] || [ -z "$i91_hb_from" ] || [ "$i91_hb_frame" = "$i91_hb_from" ]; then
     err "I91: $i91_schema carries no usable handback.frame / handback.agent_message_from. The copy-scan would silently drop the two hand-back literals, so this fails closed rather than scanning fewer patterns than declared."
   else
-      i91_copies="$(i91_scan "" | sed -e 's/^/  /')"
+      i91_copies="$(i91_scan "" | sed -e 's/^/  /'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I91 could not read the shipped files for a harness-origin literal"
       [ -n "$i91_copies" ] && err "I91: shipped file(s) restate a harness-origin literal outside the declaration (path:literal):
 $i91_copies
 Resolve it from core/schemas/harness-origin.json instead. A second copy in a second language is the drift v0.265.0 exists to end, and the file that carried the last one warned about it in prose that nothing enforced."
@@ -7869,7 +8070,7 @@ for k in want:
         v = ""          # unsplittable -> reported as EMPTY, never as a truncated value
     print("%s\t%s" % (k, v))
 PY
-)"
+)" || tool_fail $? "I94 could not read the values of pause-routing.json"
   i94_empty=""
   i94_copies=""
   if [ -z "$i94_dump" ]; then
@@ -7889,7 +8090,7 @@ PY
       # this loop runs once per declared field -- 15 forks for a filter and a join the shell
       # does for free. The declaration's own path is excluded here rather than by a second
       # grep, and the list is joined by accumulation rather than by `tr`.
-      _out="$(grep -rlF -- "$_v" core/ scripts/ 2>/dev/null)"
+      _out="$(grep -rlF -- "$_v" core/ scripts/ 2>/dev/null)" || grep_rc $? "I94 could not read the shipped files for a pause-routing value"
       _hits=""
       while IFS= read -r _p; do
         [ -n "$_p" ] || continue
@@ -8137,7 +8338,7 @@ for i in range(0, len(args), 3):
             print('%s\tORPHAN\t%s\t-' % (tag, nm))
     print('%s\tPOP\t%d\t%d' % (tag, len(derived), len(declared)))
 PY
-)"
+)" || tool_fail $? "I95 could not read the state paths of the shipped machinery: $i95_out"
 
   if [ -z "$i95_out" ]; then
     err "I95's reader produced NO output at all, not even its population count. It did not run, so the corpus verdict means nothing. This fails closed."
@@ -8256,7 +8457,7 @@ for f in sorted(glob.glob(os.path.join(root, 'steps/*.md'))) + [skill_p]:
                       % (os.path.relpath(f, sys.argv[1]), line_no, kind,
                          len(grp), len(names), ', '.join(sorted(set(names) - grp))))
 PY
-)"
+)" || tool_fail $? "I80 could not read the intensity table and the steps: $i80_out"
 case "$i80_out" in
   DISARMED:*) err "I80 could not derive the intensity set: $i80_out
       The set is read from SKILL.md Rule 8's table. An unreadable table is not an empty one, so this reports rather than passing." ;;
@@ -8310,10 +8511,10 @@ else
   i81_b="$(i81_expr_of core/hooks/ai-dlc-acknowledge.sh)" || exit 2
   # ONE block per hook, and it must be non-empty. The marker count is what catches a second
   # block; the line count is what catches a marker pair that opens and closes on nothing.
-  i81_na="$(grep -c '>>> I81 LIVE-SERIES BLOCK >>>' core/hooks/ai-dlc-continue.sh)"
-  i81_nb="$(grep -c '>>> I81 LIVE-SERIES BLOCK >>>' core/hooks/ai-dlc-acknowledge.sh)"
-  i81_la="$(printf '%s\n' "$i81_a" | grep -c .)"
-  i81_lb="$(printf '%s\n' "$i81_b" | grep -c .)"
+  i81_na="$(grep -c '>>> I81 LIVE-SERIES BLOCK >>>' core/hooks/ai-dlc-continue.sh)" || grep_rc $? "I81 could not read the live-series markers of ai-dlc-continue.sh"
+  i81_nb="$(grep -c '>>> I81 LIVE-SERIES BLOCK >>>' core/hooks/ai-dlc-acknowledge.sh)" || grep_rc $? "I81 could not read the live-series markers of ai-dlc-acknowledge.sh"
+  count_lines "$i81_a"; i81_la=$line_n
+  count_lines "$i81_b"; i81_lb=$line_n
   if [ "$i81_na" -ne 1 ] || [ "$i81_nb" -ne 1 ] || [ "$i81_la" -eq 0 ] || [ "$i81_lb" -eq 0 ]; then
     err "I81 found $i81_na live-series block(s) in ai-dlc-continue.sh ($i81_la line(s)) and $i81_nb in ai-dlc-acknowledge.sh ($i81_lb line(s)); each must have exactly ONE, and it must not be empty. Zero blocks, or an empty one, means the markers or the derivation moved and this invariant is scanning for something that no longer exists -- which reads exactly like agreement. More than one means the hook decides the live series in two places."
   elif [ "$i81_a" != "$i81_b" ]; then
@@ -8399,7 +8600,7 @@ if [ -n "$i126_missing" ]; then
     err "I126 cannot find bound hook(s):${i126_missing}. A missing hook leaves the others compared among themselves, which reads as agreement."
 else
   # shellcheck disable=SC2086
-  i126_out="$(awk -v m="$i126_open" "$I126_AWK" $i126_present 2>/dev/null)"
+  i126_out="$(awk -v m="$i126_open" "$I126_AWK" $i126_present 2>/dev/null)" || tool_fail $? "I126 could not read the open-pass readers"
   i126_v=""
   while IFS=' ' read -r i126_g i126_r; do
     [ "$i126_g" = real ] && i126_v="$i126_r"
@@ -8573,7 +8774,7 @@ i128_econ='const UPDATER_MARKER_RE = new RegExp(UPDATER_MARKER_ERE, "g");'
 if [ ! -f "$i128_hook" ] || [ ! -f "$i128_val" ]; then
   err "I128 cannot find $i128_hook or $i128_val. With either side absent there is nothing to compare, which would read as agreement."
 else
-  i128_out="$(awk -v hf="$i128_hook" -v q="$i128_q" -v i126="$i126_open" -v vopenm="$i128_vo" -v vclosem="$i128_vc" -v vereo="$i128_veo" -v vxo="$i128_vxo" -v xterm="$i128_xterm" -v eterm="$i128_eterm" -v xcon="$i128_xcon" -v econ="$i128_econ" "$I128_AWK" "$i128_hook" "$i128_val" 2>/dev/null)"
+  i128_out="$(awk -v hf="$i128_hook" -v q="$i128_q" -v i126="$i126_open" -v vopenm="$i128_vo" -v vclosem="$i128_vc" -v vereo="$i128_veo" -v vxo="$i128_vxo" -v xterm="$i128_xterm" -v eterm="$i128_eterm" -v xcon="$i128_xcon" -v econ="$i128_econ" "$I128_AWK" "$i128_hook" "$i128_val" 2>/dev/null)" || tool_fail $? "I128 could not read the vocabulary of the hook and its validator"
   i128_v=""
   while IFS=' ' read -r i128_g i128_r; do
     case "$i128_g" in
@@ -8710,12 +8911,13 @@ else
   # The cat-heredoc BODIES of core/scripts/*.sh, ONE awk over every file, into one temp file that the
   # extractions below read beside the markdown corpus. `<<-` strips leading tabs from the terminator.
   i82_hd="$(mktemp)"
-  i82_hdtxt="$(awk 'FNR==1 { term="" }
+  i82_hdtxt=""
+  ! has_files "$REPO_ROOT/core/scripts" "*.sh" || i82_hdtxt="$(awk 'FNR==1 { term="" }
     term != "" { t=$0; if (strip) sub(/^\t+/, "", t); if (t == term) { term=""; next } print; next }
     { s=$0
       if (match(s, /cat[^<|;]*<<-?[ ]*['"'"'"]?[A-Za-z_][A-Za-z0-9_]*['"'"'"]?/)) {
         w=substr(s, RSTART, RLENGTH); strip = (index(w, "<<-") > 0)
-        sub(/^cat[^<]*<<-?[ ]*/, "", w); gsub(/['"'"'"]/, "", w); term=w } }' "$REPO_ROOT"/core/scripts/*.sh 2>/dev/null)"
+        sub(/^cat[^<]*<<-?[ ]*/, "", w); gsub(/['"'"'"]/, "", w); term=w } }' "$REPO_ROOT"/core/scripts/*.sh 2>/dev/null)" || tool_fail $? "I82 could not read the heredocs of core/scripts"
   printf '%s\n' "$i82_hdtxt" >"$i82_hd"
   [ -n "$i82_hdtxt" ] || err "I82 extracted ZERO cat-heredoc body lines from core/scripts/*.sh. The distribution prints briefs from them; zero means the heredoc extraction no longer matches, and an extractor that matches nothing reports every brief as conforming."
 
@@ -8735,8 +8937,8 @@ else
   i82_cfg="$REPO_ROOT/core/scripts/artifact-path-config.sh"
   i82_areas="$(bash "$i82_cfg" --areas --root "$REPO_ROOT" --grammar "$I82_GRAMMAR" 2>/dev/null)"
   i82_roots="$(bash "$i82_cfg" --scan-roots --root "$REPO_ROOT" --grammar "$I82_GRAMMAR" 2>/dev/null)"
-  i82_narea="$(printf '%s\n' "$i82_areas" | grep -c .)"
-  i82_nroot="$(printf '%s\n' "$i82_roots" | grep -c .)"
+  count_lines "$i82_areas"; i82_narea=$line_n
+  count_lines "$i82_roots"; i82_nroot=$line_n
   if [ "${#i82_corpus[@]}" -eq 0 ] || [ "$i82_narea" -eq 0 ] || [ "$i82_nroot" -eq 0 ]; then
     err "I82 derived ${#i82_corpus[@]} corpus file(s), $i82_narea area root(s) and $i82_nroot scan root(s); all three must be non-zero. A zero on any of them makes this invariant scan nothing and report conformance."
   else
@@ -8754,10 +8956,10 @@ else
     done <<<"$i82_areas"
     [ -n "$i82_orphan" ] && err "I82 artifact-path-grammar.md declares area root(s) that sit under no scan root:${i82_orphan}. The grammar would govern them and this invariant would never read them — a declared area nothing enforces."
 
-    i82_alt="$(printf '%s\n' "$i82_roots" | sed 's#/*$##' | paste -sd'|' -)"
+    i82_alt="$(printf '%s\n' "$i82_roots" | sed 's#/*$##' | paste -sd'|' -; stages_ok 000 "${PIPESTATUS[@]}")" || tool_fail $? "I82 could not read the scan roots as a pattern"
     i82_seen="$(grep -rhoE "(${i82_alt})/[A-Za-z0-9_./<>{}*\$-]*" "${i82_corpus[@]}" "$i82_hd" 2>/dev/null \
-      | sed -e 's/[.,)]*$//' -e 's#/$##' | grep -E '.' | sort -u)"
-    i82_ledger="$(awk '/^```legacy-artifact-paths$/{f=1;next} f&&/^```/{f=0} f' "$I82_GRAMMAR" | grep -E '.' | sort -u)"
+      | sed -e 's/[.,)]*$//' -e 's#/$##' | grep -E '.' | sort -u; stages_ok 1010 "${PIPESTATUS[@]}")" || tool_fail $? "I82 could not read the rule files for an artifact path"
+    i82_ledger="$(awk '/^```legacy-artifact-paths$/{f=1;next} f&&/^```/{f=0} f' "$I82_GRAMMAR" | grep -E '.' | sort -u; stages_ok 010 "${PIPESTATUS[@]}")" || tool_fail $? "I82 could not read the legacy paths of artifact-path-grammar.md"
 
     if [ -z "$i82_seen" ]; then
       err "I82 extracted ZERO artifact paths from ${#i82_corpus[@]} rule file(s) under $i82_narea area root(s). Core prescribes dozens; zero means the extractor no longer matches how they are written, and an extractor that matches nothing reports every prescription as conforming."
@@ -8857,7 +9059,7 @@ The directory is the only sprint slot. A basename that carries one makes the rea
     # `_bmad-output/pipeline-history/` falls out through the first of those and not through a
     # carve-out, which matters because the grammar exempts it for a reason of its own and two
     # independent statements of one exemption is how they drift apart.
-    i82b_a1="$(printf '%s\n' "$i82_areas" | awk '/./ && !n++')"
+    i82b_a1="$(printf '%s\n' "$i82_areas" | awk '/./ && !n++'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I82b could not read the first area root"
     i82b_is_slot() {
       if [ -n "$i82_slot_re" ]; then
         [[ "$1" =~ $i82_slot_re ]]
@@ -8896,7 +9098,7 @@ The directory is the only sprint slot. A basename that carries one makes the rea
     # with `s#/$##`, so by the time I82 sees a path it can no longer tell a directory from a file
     # — which is why this arm re-extracts rather than filtering that set.
     i82b_dirs="$(grep -rhoE "(${i82_alt})/[A-Za-z0-9_./<>{}*\$-]*" "${i82_corpus[@]}" "$i82_hd" 2>/dev/null \
-      | sed -e 's/[.,)]*$//' | grep '/$' | sed 's#/*$##' | grep -E '.' | sort -u)"
+      | sed -e 's/[.,)]*$//' | grep '/$' | sed 's#/*$##' | grep -E '.' | sort -u; stages_ok 101010 "${PIPESTATUS[@]}")" || tool_fail $? "I82b could not read the rule files for an artifact directory"
     rm -f "$i82_hd"
 
     if [ -z "$i82b_dirs" ]; then
@@ -9124,15 +9326,19 @@ i83_extracts() { # <file>... -> prints each file carrying an extractor, in argum
   i83_files=0
   i83_resolver_seen=0
   i83_list=()
+  keep_roots "$REPO_ROOT/scripts" "$REPO_ROOT/.githooks"
+  i83_all="$( { find "$REPO_ROOT/core" -type f -name '*.sh' -not -path "$REPO_ROOT/core/fixtures/*" || exit $?
+               [ "${#roots[@]}" -eq 0 ] || find "${roots[@]}" -type f 2>/dev/null; } | sort; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I83 could not list the shipped programs"
   while IFS= read -r i83_f; do
     [ -n "$i83_f" ] || continue
     i83_files=$((i83_files + 1))
     i83_list+=("$i83_f")
-  done < <( { find "$REPO_ROOT/core" -type f -name '*.sh' -not -path "$REPO_ROOT/core/fixtures/*"
-              find "$REPO_ROOT/scripts" "$REPO_ROOT/.githooks" -type f 2>/dev/null; } | sort )
+  done <<<"$i83_all"
   i83_unread=0
   if [ "$i83_files" -ge 1 ]; then
-    i83_hits="$(i83_extracts "${i83_list[@]}")" || i83_unread=1
+    can_read "${i83_list[@]}" || i83_unread=1
+    i83_hits=""
+    [ "$i83_unread" -ne 0 ] || i83_hits="$(i83_extracts "${i83_list[@]}")" || tool_fail $? "I83 could not read the shipped programs for a grammar extractor"
     while IFS= read -r i83_f; do
       [ -n "$i83_f" ] || continue
       i83_rel="${i83_f#"$REPO_ROOT/"}"
@@ -9252,8 +9458,10 @@ i84_names_slot() { # <file>... -> 0 when every file has a non-comment line namin
 if [ ! -r "$I84_SCHEMA" ]; then
   err "I84 cannot read core/schemas/sprint-status.json. It is the declared home of the story corpus template; absent it, every program composing a story path is unchecked and this invariant's silence is indistinguishable from conformance."
 else
-  i84_tmpl="$(sed -n 's/.*"stories_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$I84_SCHEMA" | head -1)"
-  i84_slot="$(sed -n 's/.*"stories_dir_sprint_placeholder"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$I84_SCHEMA" | head -1)"
+  i84_tmpl="$(sed -n 's/.*"stories_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$I84_SCHEMA")" || tool_fail $? "I84 could not read stories_dir out of sprint-status.json"
+  i84_tmpl="${i84_tmpl%%$tf_nl*}"
+  i84_slot="$(sed -n 's/.*"stories_dir_sprint_placeholder"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$I84_SCHEMA")" || tool_fail $? "I84 could not read the sprint placeholder out of sprint-status.json"
+  i84_slot="${i84_slot%%$tf_nl*}"
   # `case`, not `printf | grep -qF`: a variable written into a grep at the end of a pipeline is
   # the EPIPE-under-pipefail class I54 exists for, and I54 flagged this line on its first run.
   i84_has_slot=0
@@ -9270,15 +9478,20 @@ else
     i84_rarr=()
     i84_list=()
     i84_unread=0
+    keep_roots "$REPO_ROOT/scripts" "$REPO_ROOT/.githooks"
+    i84_all="$( { find "$REPO_ROOT/core" -type f -name '*.sh' -not -path "$REPO_ROOT/core/fixtures/*" || exit $?
+                 [ "${#roots[@]}" -eq 0 ] || find "${roots[@]}" -type f 2>/dev/null; } | sort; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I84 could not list the shipped programs"
     while IFS= read -r i84_f; do
       [ -n "$i84_f" ] || continue
       i84_files=$((i84_files + 1))
       i84_list+=("$i84_f")
-    done < <( { find "$REPO_ROOT/core" -type f -name '*.sh' -not -path "$REPO_ROOT/core/fixtures/*"
-                find "$REPO_ROOT/scripts" "$REPO_ROOT/.githooks" -type f 2>/dev/null; } | sort )
+    done <<<"$i84_all"
     if [ "$i84_files" -ge 1 ]; then
-      i84_badl="$(i84_restates "${i84_list[@]}")" || i84_unread=1
-      i84_rdl="$(i84_reads "${i84_list[@]}")" || i84_unread=1
+      can_read "${i84_list[@]}" || i84_unread=1
+      i84_badl=""
+      [ "$i84_unread" -ne 0 ] || i84_badl="$(i84_restates "${i84_list[@]}")" || tool_fail $? "I84 could not read the shipped programs for a restated story path"
+      i84_rdl=""
+      [ "$i84_unread" -ne 0 ] || i84_rdl="$(i84_reads "${i84_list[@]}")" || tool_fail $? "I84 could not read the shipped programs for a stories_dir reader"
       while IFS= read -r i84_f; do
         [ -n "$i84_f" ] && i84_bad="${i84_bad} ${i84_f#"$REPO_ROOT/"}"
       done <<EOF
@@ -9296,7 +9509,7 @@ EOF
     # Expanded only behind the guard: an empty array under `set -u` is an error on bash 3.2, and
     # awk handed no file would read stdin.
     if [ "$i84_readers" -ge 1 ]; then
-      i84_nsl="$(i84_names_slot "${i84_rarr[@]}")"
+      i84_nsl="$(i84_names_slot "${i84_rarr[@]}")" || grep_rc $? "I84 could not read the stories_dir readers for the sprint slot"
       while IFS= read -r i84_f; do
         [ -n "$i84_f" ] && i84_nosub="${i84_nosub} ${i84_f#"$REPO_ROOT/"}"
       done <<EOF
@@ -9374,11 +9587,12 @@ i85_scan() { # i85_scan <root> -> "<file>:<line>: <word>" per finding
           }
         }
       }
-    ' "$i85_f"
+    ' "$i85_f" || exit $?
   done
+  stages_ok 000 "${PIPESTATUS[@]}"
 }
 
-i85_hits="$( { i85_scan "$REPO_ROOT/core"; i85_scan "$REPO_ROOT/scripts"; } 2>/dev/null )"
+i85_hits="$( { i85_scan "$REPO_ROOT/core" || exit $?; i85_scan "$REPO_ROOT/scripts"; } 2>/dev/null )" || tool_fail $? "I85 could not read core and scripts for a substituted word"
 if [ -n "$i85_hits" ]; then
   err "I85 shipped script(s) command-substitute inside an operator-facing message. Backticks in a double-quoted string RUN the quoted word and substitute its empty output, so the word is deleted from what the operator reads and the shell prints '<word>: command not found'. Escape them as \\\` :
 $(printf '%s\n' "$i85_hits" | sed 's|^|  |')"
@@ -9412,7 +9626,7 @@ else
   # did; the read loop costs nothing because a here-string starts no subshell.
   i86_decls="$(sed -n \
     -e 's/^ADJ_ROW_TOKEN="\([A-Za-z_][A-Za-z0-9_-]*\)".*/TOK \1/p' \
-    -e 's/^ADJ_KEEP_VERDICT="\([A-Za-z][A-Za-z0-9_-]*\)".*/KEEP \1/p' "$i86_decl")"
+    -e 's/^ADJ_KEEP_VERDICT="\([A-Za-z][A-Za-z0-9_-]*\)".*/KEEP \1/p' "$i86_decl")" || tool_fail $? "I86 could not read the adjudication tokens of the owner"
   i86_tok=""; i86_keep=""
   while read -r i86_k i86_v; do
     case "$i86_k" in
@@ -9478,7 +9692,7 @@ else
       # The span closes on the loop's own input line. It was a heredoc (`done <<EOF`) until the loop
       # read a staged file, and a span whose close never matches runs to end of file: the arm then
       # reads every later use of the variable as inside the loop.
-      i86_body="$(sed -n '/^while IFS="\$TAB_CH" read -r ovr detail; do$/,/^done < "\$LD_SUP_SRC"$/p' "$i86_read")"
+      i86_body="$(sed -n '/^while IFS="\$TAB_CH" read -r ovr detail; do$/,/^done < "\$LD_SUP_SRC"$/p' "$i86_read")" || tool_fail $? "I86 could not read the supersession loop of apply.sh"
       if [ -z "$i86_body" ]; then
         err "I86 could not locate the override-supersession loop in apply.sh, so the arm that proves the keep verdict is READ where the decision is taken could not run. An unlocatable span reports the same silence as a satisfied one."
       elif ! grep -q 'ADJ_KEEP_VERDICT' <<<"$i86_body"; then
@@ -9586,10 +9800,10 @@ I87_EXPOSED_AWK='
   }
 '
 i87_readable() {   # <root> -> AI_DLC_* keys a shipped program dereferences, one per line
-  local _fl
+  local _fl _st
   _fl="$(mktemp)"
   find "$1/core" "$1/scripts" -type f \( -name '*.sh' -o -name '*.js' -o -name '*.py' \) \
-       -not -path '*/core/fixtures/*' 2>/dev/null > "$_fl"
+       -not -path '*/core/fixtures/*' 2>/dev/null > "$_fl" || { _st=$?; rm -f "$_fl"; return "$_st"; }
   # THE TWO PRE-PUSH HOOKS CARRY NO EXTENSION, so the glob above never saw them and their knobs
   # (AI_DLC_FIXTURE_JOBS, AI_DLC_FIXTURE_NO_SKIP, AI_DLC_READSET_LIVE_TRACE) were registered nowhere.
   # Named, not globbed: they are the only extensionless shipped programs that read an AI_DLC_* key.
@@ -9611,28 +9825,32 @@ i87_readable() {   # <root> -> AI_DLC_* keys a shipped program dereferences, one
       for (k in seen) print k
     }
   ' < /dev/null | sed -E 's/^\$\{?//' | sort -u
+  stages_ok 000 "${PIPESTATUS[@]}" || { _st=$?; rm -f "$_fl"; return "$_st"; }
   rm -f "$_fl"
 }
 i87_exposed_batch() { # <fixtures root> <readable-key file> -> "<dir>\t<space-joined keys>" per exposed dir
-  local root="$1" rk="$2" manifest
+  local root="$1" rk="$2" manifest st
   manifest="$(mktemp)"
   find "$root" -mindepth 2 -maxdepth 2 -type f -name '*.sh' -not -name '.*' 2>/dev/null | sort > "$manifest"
-  awk -v RKFILE="$rk" -v MANIFEST="$manifest" "$I87_EXPOSED_AWK" < /dev/null
+  stages_ok 00 "${PIPESTATUS[@]}" || { st=$?; rm -f "$manifest"; return "$st"; }
+  awk -v RKFILE="$rk" -v MANIFEST="$manifest" "$I87_EXPOSED_AWK" < /dev/null || { st=$?; rm -f "$manifest"; return "$st"; }
   rm -f "$manifest"
 }
 
-  i87_rk="$(mktemp)"; i87_readable "$REPO_ROOT" > "$i87_rk"
-  i87_nrk="$(grep -c . "$i87_rk")"
-  i87_nfx="$(find "$REPO_ROOT/core/fixtures" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -c .)"
+  i87_rk="$(mktemp)"; i87_readable "$REPO_ROOT" > "$i87_rk" || tool_fail $? "I87 could not read the shipped programs for the keys they dereference"
+  i87_nrk="$(grep -c . "$i87_rk")" || grep_rc $? "I87 could not read the list of dereferenced keys"
+  i87_nfx=0
+  [ ! -d "$REPO_ROOT/core/fixtures" ] || i87_nfx="$(find "$REPO_ROOT/core/fixtures" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -c .; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I87 could not read the list of fixtures"
   if [ "$i87_nrk" -lt 20 ] || [ "$i87_nfx" -lt 20 ]; then
     err "I87 derived $i87_nrk dereferenced AI_DLC_* key(s) across $i87_nfx fixture(s); counts this low mean one of the two sides stopped matching the tree, and an empty key set reports every fixture as safe without reading one."
   else
     i87_bad=""
+    i87_rows="$(i87_exposed_batch "$REPO_ROOT/core/fixtures" "$i87_rk")" || tool_fail $? "I87 could not read the fixtures for an exposed key"
     while IFS="$(printf '\t')" read -r i87_dpath i87_k; do
       [ -n "$i87_dpath" ] || continue
       i87_bad="${i87_bad}
   $(basename "$i87_dpath")    ${i87_k}"
-    done < <(i87_exposed_batch "$REPO_ROOT/core/fixtures" "$i87_rk")
+    done <<<"$i87_rows"
     [ -n "$i87_bad" ] && err "I87 fixture(s) name an AI_DLC_* tunable a shipped program reads, without assigning it and without clearing the ambient environment:${i87_bad}
 
 Each one asserts against whatever the developer's .claude/settings.json happens to say — it passes for the wrong reason on the machine that set the key and fails on a correct build for the machine that set it differently. v0.289.0 fixed three fixtures in exactly that state. Add the clearing loop the suite already uses (\`for _v in \$(env | sed -n 's/^\\(AI_DLC_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"\$_v\"; done\`) or set the key explicitly."
@@ -10016,7 +10234,7 @@ else:
             "declare it: `<!-- inline-ok: <why the lead edits this one inline> -->`. The "
             "reason is required and is checked for being non-empty." % (fn, ln, sent))
 I89EOF
-I89_OUT="$(python3 "$I89_PY" "$REPO_ROOT" 2>&1)" || err "I89/I90 could not run: $I89_OUT"
+I89_OUT="$(python3 "$I89_PY" "$REPO_ROOT" 2>&1)" || { tf_st=$?; rm -f "$I89_PY"; tool_fail "$tf_st" "I89/I90 could not run: $I89_OUT"; }
 rm -f "$I89_PY"
 while IFS="$(printf '\t')" read -r i89_tag i89_msg; do
   [ "$i89_tag" = "ERR" ] || continue
@@ -10085,7 +10303,8 @@ i92_sites() { i92_n="$1"; shift; grep -rlF -- "$i92_n" "$@" 2>/dev/null; }
   while IFS= read -r i92_rel; do
     [ -n "$i92_rel" ] || continue
     i92_abs="$REPO_ROOT/$i92_rel"
-    i92_got="$(i92_body "$i92_abs" "$i92_needle")"
+    i92_got=""
+    [ ! -f "$i92_abs" ] || i92_got="$(i92_body "$i92_abs" "$i92_needle")" || tool_fail $? "I92 could not read $i92_needle out of $i92_rel"
     if [ -z "$i92_got" ]; then
       i92_vacuous="$i92_vacuous $i92_rel"
     elif [ -z "$i92_ref" ]; then
@@ -10115,7 +10334,7 @@ EOF
   # different root and finishes in milliseconds -- and the fourth-copy half goes quiet over a
   # corpus it never opened. So the control is a token already known to be present, read in the
   # same invocation: this file must appear in its own scan.
-  i92_hits="$(i92_sites "$i92_needle" "$REPO_ROOT/core" "$REPO_ROOT/scripts" | LC_ALL=C sort)"
+  i92_hits="$(i92_sites "$i92_needle" "$REPO_ROOT/core" "$REPO_ROOT/scripts" | LC_ALL=C sort; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I92 could not read core and scripts for a copy of $i92_needle"
   i92_self="scripts/validate-enforcement-map.sh"
   if ! in_lines "$REPO_ROOT/$i92_self" "$i92_hits"; then
     err "I92's site scan did not find $i92_self, which carries ${i92_needle} in this arm's own i92_needle= assignment and in the paragraphs above it. That is the control failing, not a finding about the tree: the scan is not reading the roots it was handed, so its report of no fourth copy would be a zero taken over a corpus it never opened. Fix the roots passed to i92_sites, or the resolution of REPO_ROOT, before reading anything below."
@@ -10266,7 +10485,7 @@ EOF
   # and each prefiltered line is tested for the whole literal as a fixed string below, no fork.
   i135_lit='^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:'
   i135_re='\[Ss\]tatus:'
-  i103_lines="$(i103_sites "$i103_re|$i134_re|$i135_re")"
+  i103_lines="$(i103_sites "$i103_re|$i134_re|$i135_re")" || grep_rc $? "I103 could not read core and scripts for a citation parser"
   i103_hits=''; i134_hits=''; i135_hits=''; i103_lf=''; i134_lf=''; i135_lf=''
   while IFS= read -r i103_l; do
     [ -n "$i103_l" ] || continue
@@ -10411,8 +10630,9 @@ EOF
 # the shipping run in ONE child bash -- three children and three `cat`s
 # here were 6 of the 17 that pushed the tree over FORK_BUDGET.
 i120_site="$REPO_ROOT/core/scripts/validate-escalation-resolution.sh"
-i120_bodies="$(fn_bodies "cite_norm
-cite_nlen" "$i120_site")"
+i120_bodies=""
+[ ! -f "$i120_site" ] || i120_bodies="$(fn_bodies "cite_norm
+cite_nlen" "$i120_site")" || tool_fail $? "I120 could not read the citation floor out of validate-escalation-resolution.sh"
 fn_pick "$i120_bodies" cite_norm; i120_body_n="${fn_picked//$'\001'/$'\n'}"
 fn_pick "$i120_bodies" cite_nlen; i120_body_l="${fn_picked//$'\001'/$'\n'}"
 if ! command -v node >/dev/null 2>&1; then
@@ -10459,10 +10679,10 @@ else
       mem="$(< "$I120_D/mem")"; memwant="$(< "$I120_D/memwant")"; near="$(< "$I120_D/near")"
       eval "$I120_N"; eval "$I120_L"
       f=""
-      [ "$(cite_norm "$mem")" = "$memwant" ] || f="$f members"
-      [ "$(cite_norm "$near")" = "$near" ] || f="$f near-miss"
-      l="$(lens_agree)"; [ -z "$l" ] || f="$f ${l% }"
-      printf "F:%s\n" "$f"' 2>&1)"
+      n="$(cite_norm "$mem")" || exit $?; [ "$n" = "$memwant" ] || f="$f members"
+      n="$(cite_norm "$near")" || exit $?; [ "$n" = "$near" ] || f="$f near-miss"
+      l="$(lens_agree)" || exit $?; [ -z "$l" ] || f="$f ${l% }"
+      printf "F:%s\n" "$f"' 2>&1)" || tool_fail $? "I120 could not read the citation floor in the child bash: $i120_out"
     i120_last="${i120_out##*$'\n'}"
     # The findings line carries an `F:` prefix because `$( )` strips a trailing newline, and an
     # EMPTY findings line would otherwise vanish. A child that died before printing it has no
@@ -10709,11 +10929,11 @@ $2
 EOF
 }
 
-  esv_rows_all="$(esv_rows "$MAP")"
-  esv_tok="$(esv_val token "$esv_rows_all")"
-  esv_emitters="$(esv_val emitters "$esv_rows_all")"
-  esv_readers="$(esv_val readers "$esv_rows_all")"
-  esv_retired="$(esv_val retired "$esv_rows_all")"
+  esv_rows_all="$(esv_rows "$MAP")" || tool_fail $? "I93 could not read empty_subject_verdict out of enforcement-map.yaml"
+  esv_tok="$(esv_val token "$esv_rows_all")" || tool_fail $? "I93 could not read the token of empty_subject_verdict"
+  esv_emitters="$(esv_val emitters "$esv_rows_all")" || tool_fail $? "I93 could not read the emitters of empty_subject_verdict"
+  esv_readers="$(esv_val readers "$esv_rows_all")" || tool_fail $? "I93 could not read the readers of empty_subject_verdict"
+  esv_retired="$(esv_val retired "$esv_rows_all")" || tool_fail $? "I93 could not read the retired spellings of empty_subject_verdict"
   if [ -z "$esv_tok" ] || [ -z "$esv_emitters" ] || [ -z "$esv_readers" ] || [ -z "$esv_retired" ]; then
     err "I93: the \`empty_subject_verdict:\` block in $MAP did not yield all four of token/emitters/readers/retired (token='$esv_tok'; $(printf '%s' "$esv_emitters" | grep -c .) emitter(s), $(printf '%s' "$esv_readers" | grep -c .) reader(s), $(printf '%s' "$esv_retired" | grep -c .) retired spelling(s)). Either the block was removed or its shape changed. This fails closed: with an empty declaration every loop below iterates zero times and the arm reports a unified tree it never looked at."
   else
@@ -10740,7 +10960,7 @@ EOF
     if [ "${#esv_paths[@]}" -gt 0 ]; then
       # Matched by path PREFIX against the `FILENAME:FNR` rows awk prints, so the join is a
       # shell case rather than a grep per file -- same answer, no fork.
-      esv_tok_hits="$(esv_sites "$esv_tok" "${esv_paths[@]}")"
+      esv_tok_hits="$(esv_sites "$esv_tok" "${esv_paths[@]}")" || tool_fail $? "I93 could not read the declared emitters for the token"
       for esv_p in "${esv_paths[@]}"; do
         case "$esv_tok_hits" in
           *"$esv_p:"*) : ;;
@@ -10749,7 +10969,7 @@ EOF
       done
       while IFS= read -r esv_r; do
         [ -n "$esv_r" ] || continue
-        esv_hit="$(esv_sites "$esv_r" "${esv_paths[@]}")"
+        esv_hit="$(esv_sites "$esv_r" "${esv_paths[@]}")" || tool_fail $? "I93 could not read the declared emitters for the retired spelling $esv_r"
         [ -z "$esv_hit" ] || \
           err "I93: a declared emitter emits the RETIRED spelling '$esv_r' at $esv_hit. It was replaced by '$esv_tok' precisely so that one state has one grammar; an emitter carrying both prints two names for one thing and an operator grepping the gate log for either finds half the runs."
       done <<EOF
@@ -10795,9 +11015,12 @@ EOF
     # never above it: `esv_sites "$tok"` with no file arguments reads STDIN and hangs, and an
     # empty array expansion is an error under `set -u` on the bash 3.2 this must run on.
     esv_core_hits=""
+    # A path that does not open is arm D's finding, so it is not a failed tool here.
+    esv_c_open=1
+    [ "${#esv_files[@]}" -eq 0 ] || can_read "${esv_files[@]}" || esv_c_open=0
     if [ "${#esv_files[@]}" -eq 0 ]; then
       err "I93: the glob core/scripts/*.sh matched no file, so arm C's sweep for revived spellings would report a clean tree having opened nothing. An unmatched glob and a conforming corpus print the same zero."
-    elif esv_core_hits="$(esv_sites "$esv_tok" "${esv_files[@]}")"; [ -z "$esv_core_hits" ]; then
+    elif esv_core_hits="$(esv_sites "$esv_tok" "${esv_files[@]}")" || { tf_st=$?; [ "$esv_c_open" -eq 0 ] || tool_fail "$tf_st" "I93 could not read core/scripts for the token"; }; [ -z "$esv_core_hits" ]; then
       # THE POSITIVE CONTROL, IN THE SAME INVOCATION AS THE ZEROS BELOW. Arm A already
       # requires each declared emitter to print the token and all three live under
       # core/scripts/, so the identical scan over this file list MUST find them. If it does
@@ -10807,7 +11030,7 @@ EOF
     else
     while IFS= read -r esv_r; do
       [ -n "$esv_r" ] || continue
-      esv_hits="$(esv_sites "$esv_r" "${esv_files[@]}" | sed "s|^$REPO_ROOT/||" | tr '\n' ' ')"
+      esv_hits="$(esv_sites "$esv_r" "${esv_files[@]}" | sed "s|^$REPO_ROOT/||" | tr '\n' ' '; stages_ok 000 "${PIPESTATUS[@]}")" || { tf_st=$?; [ "$esv_c_open" -eq 0 ] || tool_fail "$tf_st" "I93 could not read core/scripts for the retired spelling $esv_r"; }
       [ -z "$esv_hits" ] || \
         err "I93: the retired empty-subject spelling '$esv_r' is emitted again under core/scripts/: $esv_hits. This vocabulary exists because three validators each invented their own name for one state. The declared token is '$esv_tok' ($MAP \`empty_subject_verdict:\`); if a new validator needs this verdict it emits that, and if the token itself must change it changes at the owner."
     done <<EOF
@@ -10902,8 +11125,8 @@ EOF
     esv_all_hits=""
     esv_scan_rc=0
     if [ "$esv_rev_ok" -ne 0 ]; then
-      esv_all_hits="$(esv_sites "$esv_tok" "${esv_rev_core[@]}" "${esv_rev_dist[@]}")"
-      esv_scan_rc=$?
+      can_read "${esv_rev_core[@]}" "${esv_rev_dist[@]}" || esv_scan_rc=2
+      [ "$esv_scan_rc" -ne 0 ] || esv_all_hits="$(esv_sites "$esv_tok" "${esv_rev_core[@]}" "${esv_rev_dist[@]}")" || tool_fail $? "I93 could not read core/scripts and scripts for an undeclared emitter"
     fi
 
     # THE SCAN'S OWN STATUS IS READ, AND IT IS THE ARM THAT WAS MISSING AT v0.419.0.
@@ -10957,11 +11180,12 @@ EOF
 $esv_exempt_ctl
 EOF
 
+    esv_undecl="$(esv_undeclared "$esv_all_hits" "$esv_emitters" "$esv_exempt_paths" "$REPO_ROOT")" || tool_fail $? "I93 could not join the emitters to the declaration"
     while IFS= read -r esv_u; do
       [ -n "$esv_u" ] || continue
       err "I93: $esv_u prints '$esv_tok' outside a comment and $MAP declares it neither an emitter of the empty-subject verdict nor an exemption. It has joined a controlled vocabulary without registering, so docs/vocabulary-index.md under-reports the set and nothing binds this file to the token if the token ever changes. Add it to \`empty_subject_verdict: emitters:\` in $MAP, or -- if it must not be declared, as a distribution-only file must not be -- add it to arm D's ESV_EXEMPT list with the reason."
     done <<EOF
-$(esv_undeclared "$esv_all_hits" "$esv_emitters" "$esv_exempt_paths" "$REPO_ROOT")
+$esv_undecl
 EOF
 
     # ARM E -- NO VALIDATOR STATES THE EMPTY-SUBJECT VERDICT IN A SPELLING OF ITS OWN.
@@ -11025,13 +11249,14 @@ EOF
     # disagree here rather than left to fire together, and the assertion beside A38's stand-down
     # now COUNTS the findings so a future overlap cannot pass on a message grep alone.
     if [ "$esv_rev_ok" -ne 0 ] && [ "$esv_scan_rc" -eq 0 ]; then
+      esv_nvs="$(esv_novel "$esv_tok" "${esv_rev_core[@]}" "${esv_rev_dist[@]}")" || tool_fail $? "I93 could not read core/scripts and scripts for a spelling of its own"
       while IFS= read -r esv_nv; do
         [ -n "$esv_nv" ] || continue
         esv_nv_rel="${esv_nv%%:*}"; esv_nv_rel="${esv_nv_rel#$REPO_ROOT/}"
         in_lines "$esv_nv_rel" "$esv_exempt_paths" && continue
         err "I93: ${esv_nv#$REPO_ROOT/} states an empty-subject verdict in a spelling of its own and prints '$esv_tok' nowhere. This is the fourth-spelling state the vocabulary exists to prevent: an operator reading a gate log has to know one more grammar to recognise one state, and docs/vocabulary-index.md reports a set this run is not in. Emit '$esv_tok' on that line -- keeping this validator's OWN exit code and its own prose after the token, since the codes are per-validator caller contracts and are deliberately not unified -- and add the file to \`empty_subject_verdict: emitters:\` in $MAP. If the line is a FAILURE message rather than a run that examined nothing, it is not this verdict and the emission-site grammar at esv_novel should already acquit it; a line reported here that is genuinely a failure path is a defect in that grammar, not a case for an exemption."
       done <<EOF
-$(esv_novel "$esv_tok" "${esv_rev_core[@]}" "${esv_rev_dist[@]}")
+$esv_nvs
 EOF
     fi
   fi
@@ -11068,7 +11293,7 @@ EOF
 # parenthesised as the thing to run. FALSE-POSITIVE SET MEASURED AT 0 over core/**/*.md, with
 # the arm firing on a seeded offender and staying quiet on both near-misses -- the compliant
 # parenthesised `-u origin HEAD` form, and prose naming the bare command.
-i100_hits="$(grep -rlF '(`git push`)' "$REPO_ROOT/core" --include='*.md' 2>/dev/null || true)"
+i100_hits="$(grep -rlF '(`git push`)' "$REPO_ROOT/core" --include='*.md' 2>/dev/null)" || grep_rc $? "I100 could not read core for a bare push"
 if [ -n "$i100_hits" ]; then
   err "I100 step file(s) prescribe a BARE \`git push\`, which cannot succeed on a branch that has never been pushed -- every sprint's FIRST handoff where a branch is cut per sprint. Use \`git push -u origin HEAD\`, as ai-dlc-update step 1 and steps/retro.md already do. The failure does not surface: the handoff fallback treats it as environmental and reports success over work that reached no remote:"
   printf '  %s\n' $i100_hits >&2
@@ -11104,13 +11329,14 @@ fi
 # patterns cannot collide across them -- one is a shell assignment, the other a markdown
 # expression -- so no file discrimination is needed, and a missing file leaves the pair empty,
 # which the `case` below reports as unresolvable rather than passing over.
-i101_pair="$(awk '
+i101_pair=""
+[ ! -f "$REPO_ROOT/core/scripts/validate-adversarial-convergence.sh" ] || [ ! -f "$REPO_ROOT/core/team-roles/adversary.md" ] || i101_pair="$(awk '
   /^MAJOR_EXIT_CEILING=[0-9]+$/ { if (enf == "") { split($0, a, "="); enf = a[2] } }
   match($0, /findings_major - findings_major_underived <= [0-9]+/) {
     if (role == "") { s = substr($0, RSTART, RLENGTH); sub(/^.*<= /, "", s); role = s } }
   END { printf "%s %s\n", (enf == "" ? "x" : enf), (role == "" ? "x" : role) }' \
   "$REPO_ROOT/core/scripts/validate-adversarial-convergence.sh" \
-  "$REPO_ROOT/core/team-roles/adversary.md" 2>/dev/null)"
+  "$REPO_ROOT/core/team-roles/adversary.md" 2>/dev/null)" || tool_fail $? "I101 could not read the major-findings ceiling of the validator and the role"
 i101_enf="${i101_pair%% *}"
 i101_role="${i101_pair##* }"
 [ -n "$i101_pair" ] || { i101_enf="x"; i101_role="x"; }
@@ -11156,7 +11382,7 @@ i102_dest='implementation-artifacts/s<N>/<basename>-archive.md'
   # ARM A -- forward. One recursive grep per subtree; do NOT make this a loop over files, the
   # fixture pole invokes this validator and a nested scan here multiplies across the shards.
   i102_hits="$(grep -rnE "$i102_re" "$REPO_ROOT/core" --include='*.sh' --include='*.md' 2>/dev/null \
-                | grep -v '/core/fixtures/' || true)"
+                | grep -v '/core/fixtures/'; stages_ok 11 "${PIPESTATUS[@]}")" || tool_fail $? "I102 could not read core for a dated archive name"
   if [ -n "$i102_hits" ]; then
     err "I102 a rotation destination is spelled as a dated archive, which artifact-path-grammar.md retires and Rule 25's preamble forbids -- the directory is the only sprint slot and no basename carries a sprint token. Say $i102_dest instead. This is the spelling that told a consumer its pipeline was deadlocked at sprint start. Sites:
 $i102_hits"
@@ -11177,7 +11403,7 @@ $i102_hits"
   # Note also that files naming a LITERAL archive (rotate-snapshot-archive.sh,
   # validate-mandatory-rules.sh) carry no `*` and drop out on their own, hand-listed nowhere.
   i102c_pop="$(grep -rl --include='*.sh' -- '\*-archive\.md' "$REPO_ROOT/core" 2>/dev/null \
-                | grep -v '/core/fixtures/' || true)"
+                | grep -v '/core/fixtures/'; stages_ok 11 "${PIPESTATUS[@]}")" || tool_fail $? "I102 could not read core for the archive glob"
   if [ -z "$i102c_pop" ]; then
     err "I102 arm C read ZERO shell readers carrying the '*-archive.md' glob, so the pairing join below is empty and its silence means nothing. Either the glob spelling moved or the scope is wrong; a zero here retires this direction silently."
   else
@@ -11263,7 +11489,7 @@ EOF
   # POSITIVE CONTROL IS THE DECLARED SITES, read in the same invocation -- each carries the
   # canonical sed extraction, so a scan that is not reading the roots it was handed misses them
   # here rather than reporting a clean fourth copy. A site half one already reported is skipped.
-  i104_hits="$(i104_sites "$REPO_ROOT/core" "$REPO_ROOT/scripts" | LC_ALL=C sort)"
+  i104_hits="$(i104_sites "$REPO_ROOT/core" "$REPO_ROOT/scripts" | LC_ALL=C sort; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I104 could not read core and scripts for a sprint_id reader"
   i104_self="$REPO_ROOT/scripts/validate-enforcement-map.sh"
   i104_unseen=''
   while IFS= read -r i104_rel; do
@@ -11326,8 +11552,8 @@ i105_rec="$REPO_ROOT/core/skills/ai-dlc-update/reconcile"
 i105_driver="$i105_rec/emit-report.sh"
 # INVOKED means the driver SHELLS to it, keyed on the emission site rather than on the file
 # mentioning the name: a comment naming a detector is not a call to it.
-i105_invoked() { grep -cF "\"\$SELF/$1\"" "$2" 2>/dev/null || true; }
-i105_exempt()  { grep -cE '^# reconcile-region: exempt — .*[^[:space:]]' "$1" 2>/dev/null || true; }
+i105_invoked() { grep -cF "\"\$SELF/$1\"" "$2" 2>/dev/null; }
+i105_exempt()  { grep -cE '^# reconcile-region: exempt — .*[^[:space:]]' "$1" 2>/dev/null; }
 
 
   if [ ! -d "$i105_rec" ] || [ ! -f "$i105_driver" ]; then
@@ -11338,8 +11564,8 @@ i105_exempt()  { grep -cE '^# reconcile-region: exempt — .*[^[:space:]]' "$1" 
       [ -f "$i105_f" ] || continue
       i105_n=$((i105_n + 1))
       i105_b="$(basename "$i105_f")"
-      i105_d="$(i105_invoked "$i105_b" "$i105_driver")"
-      i105_x="$(i105_exempt "$i105_f")"
+      i105_d="$(i105_invoked "$i105_b" "$i105_driver")" || grep_rc $? "I105 could not read emit-report.sh for a call of $i105_b"
+      i105_x="$(i105_exempt "$i105_f")" || grep_rc $? "I105 could not read $i105_b for its exemption line"
       if   [ "$i105_d" -ge 1 ] && [ "$i105_x" -ge 1 ]; then i105_both="$i105_both $i105_b"
       elif [ "$i105_d" -eq 0 ] && [ "$i105_x" -eq 0 ]; then i105_neither="$i105_neither $i105_b"
       fi
@@ -11502,8 +11728,8 @@ i108_passage() {
 # The three scans, as functions taking their roots, so the probe below drives THE SHIPPING CODE
 # PATH rather than a second implementation of it.
 i108_sites() { i108_sn="$1"; shift; grep -rlF -- "$i108_sn" "$@" 2>/dev/null; }
-i108_pop() { { grep -rlF -- "$i108_needle" "$1" 2>/dev/null
-                grep -rlE '^[[:blank:]]*- derivation:' "$1" 2>/dev/null; } | LC_ALL=C sort -u; }
+i108_pop() { { grep -rlF -- "$i108_needle" "$1" 2>/dev/null; stages_ok 1 "$?" || exit $?
+                grep -rlE '^[[:blank:]]*- derivation:' "$1" 2>/dev/null; stages_ok 1 "$?"; } | LC_ALL=C sort -u; stages_ok 00 "${PIPESTATUS[@]}"; }
 # The reader's own --list mode, which parses fences and executes nothing. --list rather than a
 # full run because the property here is whether a block opens and closes: a full run would
 # execute the placeholder commands the two record templates carry and fail on them for a reason
@@ -11600,7 +11826,8 @@ else
   i108_ref=''; i108_ref_of=''; i108_vac=''; i108_drift=''
   while IFS= read -r i108_rel; do
     [ -n "$i108_rel" ] || continue
-    i108_got="$(i108_passage "$REPO_ROOT/$i108_rel")"
+    i108_got=""
+    [ ! -f "$REPO_ROOT/$i108_rel" ] || i108_got="$(i108_passage "$REPO_ROOT/$i108_rel")" || tool_fail $? "I108 could not read the taught fence passage of $i108_rel"
     if [ -z "$i108_got" ]; then
       i108_vac="$i108_vac $i108_rel"
     elif [ -z "$i108_ref" ]; then
@@ -11624,9 +11851,9 @@ EOF
   # stops reading one of its roots -- narrow it, or let REPO_ROOT resolve somewhere else -- and
   # the sixth-copy half then goes quiet over a corpus it never opened. So the control is a
   # token already known to be present, read in the same invocation.
-  i108_hits="$(i108_sites "$i108_needle" \
-      "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" \
-      "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md" | LC_ALL=C sort)"
+  keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md"
+  i108_hits=""
+  [ "${#roots[@]}" -eq 0 ] || i108_hits="$(i108_sites "$i108_needle" "${roots[@]}" | LC_ALL=C sort; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I108 could not read the tree for a copy of the fence passage"
   i108_self="scripts/validate-enforcement-map.sh"
   if ! in_lines "$REPO_ROOT/$i108_self" "$i108_hits"; then
     err "I108's site scan did not find $i108_self, which carries the taught passage's opening sentence in this arm's own i108_needle assignment and in the paragraphs above it. That is the control failing, not a finding about the tree: the scan is not reading the roots it was handed, so its report of no sixth copy would be a zero taken over a corpus it never opened. Fix the roots passed to i108_sites, or the resolution of REPO_ROOT, before reading anything below."
@@ -11651,7 +11878,8 @@ EOF
   # only one that can see the taught EXAMPLE drifting away from the grammar that is enforced.
   # It is skipped only when the reader is absent, which was already reported above.
   if [ "$i108_reader_ok" -eq 1 ]; then
-    i108_set="$(i108_pop "$i108_roles")"
+    i108_set=""
+    [ ! -d "$i108_roles" ] || i108_set="$(i108_pop "$i108_roles")" || tool_fail $? "I108 could not read core/team-roles for a derivation block"
     i108_missing=''
     while IFS= read -r i108_rel; do
       [ -n "$i108_rel" ] || continue
@@ -11805,6 +12033,7 @@ i110_tokens() { # i110_tokens <dir> [<dir>...] -> one backticked token per line,
         if (out[j] < out[i]) { s = out[i]; out[i] = out[j]; out[j] = s }
       for (i = 1; i <= n; i++) print out[i]
     }'
+  stages_ok 10 "${PIPESTATUS[@]}"
 }
 
 if [ ! -f "$i110_owner" ]; then
@@ -11816,7 +12045,7 @@ else
   # remedy paragraph -- validate-artifact-budget.sh's own error text also names all three, and
   # binding to that would be binding to what the file SAYS rather than to what it DOES.
   i110_set="$(sed -n 's/^[[:space:]]*if (tok == "\([a-z][a-z-]*\)") next$/\1/p' "$i110_owner" \
-              | LC_ALL=C sort -u)"
+              | LC_ALL=C sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I110 could not read the status set of validate-artifact-budget.sh"
   # THE COLUMN NAMES, read from the row schema route.md hands a lead, by SHAPE: the first code
   # span in the In-Flight window that carries pipes. A hand-listed exclusion here would be the
   # same hand-list this arm exists to refuse, one level down.
@@ -11833,7 +12062,7 @@ else
         }
         done = 1
       }
-    }' "$i110_route")"
+    }' "$i110_route")" || tool_fail $? "I110 could not read the status column of route-fresh-start.md"
   i110_n_set=0; i110_n_col=0
   # Counted without a fork: `grep -c .` on a here-string is a process to count single-digit
   # lines, and its zero-exit behaviour is the shape tool-hazards.md records shipping a dead arm.
@@ -11849,7 +12078,7 @@ EOF
     err "I110 could not derive the In-Flight row's column names: $i110_n_col read out of route.md's schema code span. Without them the column headings \`status\` and \`dispatched-at\` are indistinguishable from status TOKENS, and the arm would report two findings that are not drift."
   else
     # THE CORPUS. Set equality, both directions, each with its own remedy.
-    i110_taught="$(i110_tokens "$REPO_ROOT/core/skills/ai-dlc" "$REPO_ROOT/core/hooks")"
+    i110_taught="$(i110_tokens "$REPO_ROOT/core/skills/ai-dlc" "$REPO_ROOT/core/hooks")" || tool_fail $? "I110 could not read the taught status tokens"
     i110_extra=""; i110_missing=""
     while IFS= read -r i110_t; do
       [ -n "$i110_t" ] || continue
@@ -11887,7 +12116,7 @@ EOF
     if [ ! -f "$i110_su" ]; then
       err "I110: $i110_su is missing. It is the machine writer of the In-Flight status column and carries a copy of the status set that this arm binds to the owner."
     else
-      i110_su_set="$(sed -n 's/^[[:space:]]*if (tok == "\([a-z][a-z-]*\)") next$/\1/p' "$i110_su" | LC_ALL=C sort -u)"
+      i110_su_set="$(sed -n 's/^[[:space:]]*if (tok == "\([a-z][a-z-]*\)") next$/\1/p' "$i110_su" | LC_ALL=C sort -u; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I110 could not read the status set of ${i110_su##*/}"
       if [ -z "$i110_su_set" ]; then
         err "I110 could not derive the status set from $i110_su: its \`if (tok == \"<member>\") next\` chain changed shape, so its copy of the set is unbound."
       elif [ "$i110_su_set" != "$i110_set" ]; then
@@ -11977,6 +12206,7 @@ i111_sets_in() {  # <path>... -> "file<TAB>member,member,..." one row per file c
     | LC_ALL=C sort -u \
     | awk -F'\t' '{ if ($1!=prev) { if (prev!="") print prev "\t" set; prev=$1; set=$2 } else set=set "," $2 }
                   END { if (prev!="") print prev "\t" set }'
+  stages_ok 1000 "${PIPESTATUS[@]}"
 }
 i111_set_of() {  # file -> that file's set, comma-joined (empty when it declares none)
   i111_sets_in "$1" | awk -F'\t' 'NR==1{print $2}'
@@ -11985,7 +12215,9 @@ i111_set_of() {  # file -> that file's set, comma-joined (empty when it declares
     # hand-listed, so a fourth copy added by a later release is in scope on the push that
     # adds it. Membership is decided by `i111_set_of` -- the same reader the comparison
     # uses -- so a file cannot be IN the population by one grammar and read by another.
-    i111_rows="$(cd "$REPO_ROOT" 2>/dev/null && i111_sets_in core scripts .githooks || true)"
+    keep_roots core scripts .githooks
+    i111_rows=""
+    [ "${#roots[@]}" -eq 0 ] || i111_rows="$(cd "$REPO_ROOT" 2>/dev/null || exit 125; i111_sets_in "${roots[@]}")" || tool_fail $? "I111 could not read the shipped programs for an effort level set"
     i111_n=0; i111_bad=""
     while IFS="$(printf '\t')" read -r i111_f i111_got; do
       [ -n "$i111_f" ] || continue
@@ -12118,6 +12350,7 @@ i112_owner_set() {  # <owner-file> -> one member per line
        on && /^[A-Z_]+( \| [A-Z_]+)+$/ { n = split($0, m, /[[:blank:]]*\|[[:blank:]]*/)
                                          for (i = 1; i <= n; i++) print m[i]; exit }' "$1" \
     | LC_ALL=C sort -u
+  stages_ok 00 "${PIPESTATUS[@]}"
 }
 i112_has_heading() {  # <owner-file> -> 0 when a bare `## Verdict` line is present
   # A SEPARATE REFUSAL FROM THE MEMBER COUNT, because the two say different things to the
@@ -12218,6 +12451,7 @@ i112_strays() {  # <span text> <owner set> <enum set> -> unowned screaming compo
   # this file declares about itself is measured in exactly these. `grep -oE` emits in document
   # order, which is the order a reader opening Check 1 encounters the tokens in.
   i112_s_out=""
+  i112_s_all="$(/usr/bin/grep -oE '\b[A-Z]+([-_][A-Z]+)+\b' <<<"$1")" || stages_ok 1 "$?" || return $?
   while IFS= read -r i112_s_t; do
     [ -n "$i112_s_t" ] || continue
     in_lines "$i112_s_t" "$2" && continue
@@ -12227,7 +12461,7 @@ i112_strays() {  # <span text> <owner set> <enum set> -> unowned screaming compo
     else i112_s_out="$i112_s_out
 $i112_s_t"; fi
   done <<EOF
-$(/usr/bin/grep -oE '\b[A-Z]+([-_][A-Z]+)+\b' <<<"$1")
+$i112_s_all
 EOF
   [ -z "$i112_s_out" ] || printf '%s\n' "$i112_s_out"
 }
@@ -12241,9 +12475,9 @@ elif [ ! -f "$i112_reader" ]; then
 elif [ ! -f "$i112_renderer" ]; then
   err "I112: $i112_renderer is missing. Its SCHEMA_PY walker is where this arm's schema-enum exclusion is derived from, and without it the span scan would report every enum token in Check 1 as an unowned verdict."
 else
-  i112_set="$(i112_owner_set "$i112_owner")"
-  i112_qset="$(i112_owner_set "$i112_qowner")"
-  i112_span="$(i112_span_of "$i112_reader")"
+  i112_set="$(i112_owner_set "$i112_owner")" || tool_fail $? "I112 could not read the verdict line of code-reviewer.md"
+  i112_qset="$(i112_owner_set "$i112_qowner")" || tool_fail $? "I112 could not read the verdict line of qa.md"
+  i112_span="$(i112_span_of "$i112_reader")" || tool_fail $? "I112 could not read Check 1 of gate-validation.md"
   # THE SCHEMA ENUM SET, RUN RATHER THAN RESTATED. The walker is lifted out of the renderer by
   # its own quoting -- the assignment line, its body, a lone closing quote -- so a change to
   # the walker changes this exclusion in the same commit. A hand-copy here would be a second
@@ -12252,7 +12486,7 @@ else
   # the ordering are inside the awk for I110's reason: a `sort -u` here is a fork for an
   # ordering nothing but a finding string depends on, and bash 3.2 has no associative arrays.
   i112_walker="$(awk "/^SCHEMA_PY='\$/ { on = 1; next } on && /^'\$/ { exit } on { print }" \
-                   "$i112_renderer")"
+                   "$i112_renderer")" || tool_fail $? "I112 could not read SCHEMA_PY out of render-vocabulary-index.sh"
   i112_enum="$(python3 -c "$i112_walker" "$REPO_ROOT/core/schemas" 2>/dev/null \
                | awk -F'\t' '{ n = split($3, m, " ")
                                for (i = 1; i <= n; i++)
@@ -12262,7 +12496,7 @@ else
                              END { for (i = 1; i <= k; i++)
                                      for (j = i + 1; j <= k; j++)
                                        if (o[j] < o[i]) { t = o[i]; o[i] = o[j]; o[j] = t }
-                                   for (i = 1; i <= k; i++) print o[i] }')"
+                                   for (i = 1; i <= k; i++) print o[i] }'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I112 could not read the enum tokens of core/schemas"
   i112_count "$i112_set"; i112_n_set=$i112_cnt
   i112_count "$i112_qset"; i112_n_qset=$i112_cnt
   i112_n_enum=0
@@ -12300,10 +12534,10 @@ EOF
         i112_prefix_count "$i112_qpfx" "$i112_span"
         [ "$i112_pc" -le 1 ] || \
           err "I112: Check 1's span in core/skills/ai-dlc/steps/gate-validation.md carries $i112_pc lines opening with \`$i112_qpfx\` where exactly one is allowed. The comparison reads the first such line only, so a second one is read by nothing and can teach any value. Merge them into one bullet."
-        i112_rsets="$(i112_reader_sets "$i112_span")"
+        i112_rsets="$(i112_reader_sets "$i112_span")" || tool_fail $? "I112 could not read the verdict tokens of Check 1"
         i112_rset="$(i112_pick C "$i112_rsets")"; i112_rqset="$(i112_pick Q "$i112_rsets")"
         i112_toks="$(i112_strays "$i112_span" "$i112_set
-$i112_qset" "$i112_enum")"
+$i112_qset" "$i112_enum")" || tool_fail $? "I112 could not read the compound tokens of Check 1"
         i112_stray=""
         while IFS= read -r i112_m; do
           [ -n "$i112_m" ] || continue
@@ -12423,7 +12657,7 @@ EOF
 # spelling. THE POSITIVE CONTROL IS THIS FILE, read in the same invocation -- it carries the
 # canonical bullet expression in i113_bul, so a scan that is not reading
 # the roots it was handed shows up here rather than as a clean fourth-copy report.
-i113_hits="$(i113_sites "$REPO_ROOT/core" "$REPO_ROOT/scripts" | LC_ALL=C sort)"
+i113_hits="$(i113_sites "$REPO_ROOT/core" "$REPO_ROOT/scripts" | LC_ALL=C sort; stages_ok 10 "${PIPESTATUS[@]}")" || tool_fail $? "I113 could not read core and scripts for a step reader"
 i113_self="$REPO_ROOT/scripts/validate-enforcement-map.sh"
 case "$i113_hits" in
   *"$i113_self"*) : ;;
@@ -12483,11 +12717,12 @@ i114_keys_in() {  # <file>... -> "file<TAB>key" for every top-level frontmatter 
 }
 i114_offenders() {  # <file>... -> " file[key]" for every key outside the allowlist
   i114_out=''
+  i114_rows="$(i114_keys_in "$@")" || return $?
   while IFS="$(printf '\t')" read -r i114_f i114_k; do
     [ -n "$i114_k" ] || continue
     case "$i114_allowed" in *" $i114_k "*) ;; *) i114_out="${i114_out} ${i114_f}[${i114_k}]" ;; esac
   done <<EOF_I114
-$(i114_keys_in "$@")
+$i114_rows
 EOF_I114
   printf '%s' "$i114_out"
 }
@@ -12497,7 +12732,7 @@ EOF_I114
     if [ "${i114_n:-0}" -eq 0 ] || [ ! -f "$REPO_ROOT/core/skills/ai-dlc/SKILL.md" ]; then
       err "I114 found ${i114_n:-0} core/skills/*/SKILL.md file(s), and core/skills/ai-dlc/SKILL.md is not among them. The orchestrator skill is a permanent member of this population, so the glob no longer reaches the skills -- the zero is a broken scan, not a clean one."
     else
-      i114_bad="$(cd "$REPO_ROOT" 2>/dev/null && i114_offenders core/skills/*/SKILL.md)"
+      i114_bad="$(cd "$REPO_ROOT" 2>/dev/null || exit 125; i114_offenders core/skills/*/SKILL.md)" || tool_fail $? "I114 could not read the skill frontmatter"
       if [ -n "$i114_bad" ]; then
         err "I114: a shipped skill's frontmatter sets a key outside the allowlist (${i114_allowed# }):${i114_bad}. A skill runs inside the lead session, and a key the harness applies at invocation (effort, model, allowed-tools, ...) silently overrides what the operator set with /effort, /model or settings, for the whole turn. ai-dlc binds subagents through aiDlcRoles and never the lead. If the key sets anything on the session, remove it. If it is purely descriptive, add it to i114_allowed in this arm, with the reason."
       fi
@@ -12562,18 +12797,20 @@ i115_scan() { # <file>... -> "S<TAB>file" per sourcer, "O<TAB>file:line<TAB>text
   i115_count() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" -v f="$3" '$1 == k && index($2, f) == 1 { n++ } END { print n + 0 }'; }
     # Relative paths from a subshell at the root, so a finding names `core/...` and never an
     # absolute path that varies by checkout. lib.sh is dropped from the argument list here.
-    i115_out="$(cd "$REPO_ROOT" 2>/dev/null && set -- core/skills/ai-dlc-update/reconcile/*.sh scripts/*.sh core/scripts/*.sh core/hooks/*.sh core/fixtures/*/*.sh \
-      && for i115_f in "$@"; do shift; [ -f "$i115_f" ] && [ "$i115_f" != core/skills/ai-dlc-update/reconcile/lib.sh ] && set -- "$@" "$i115_f"; done \
-      && i115_scan "$@")"
-    i115_ns="$(i115_count "$i115_out" S "")"
-    i115_ctl="$(i115_count "$i115_out" X core/skills/ai-dlc-update/reconcile/settings-merge.sh:)"
-    i115_lr="$(i115_count "$i115_out" S core/skills/ai-dlc-update/reconcile/ledger-reverify.sh)"
+    i115_out="$(cd "$REPO_ROOT" 2>/dev/null || exit 125
+      set -- core/skills/ai-dlc-update/reconcile/*.sh scripts/*.sh core/scripts/*.sh core/hooks/*.sh core/fixtures/*/*.sh
+      for i115_f in "$@"; do shift; [ -f "$i115_f" ] && [ "$i115_f" != core/skills/ai-dlc-update/reconcile/lib.sh ] || continue; set -- "$@" "$i115_f"; done
+      [ "$#" -gt 0 ] || exit 0
+      i115_scan "$@")" || tool_fail $? "I115 could not read the shell files for a trap reset"
+    i115_ns="$(i115_count "$i115_out" S "")" || tool_fail $? "I115 could not read the count of lib.sh sourcers"
+    i115_ctl="$(i115_count "$i115_out" X core/skills/ai-dlc-update/reconcile/settings-merge.sh:)" || tool_fail $? "I115 could not read the control row of settings-merge.sh"
+    i115_lr="$(i115_count "$i115_out" S core/skills/ai-dlc-update/reconcile/ledger-reverify.sh)" || tool_fail $? "I115 could not read the sourcer row of ledger-reverify.sh"
     if [ "$i115_ns" -lt 12 ] || [ "$i115_lr" -ne 1 ]; then
       err "I115 found ${i115_ns} lib.sh sourcer(s), and reconcile/ledger-reverify.sh is not among them. Twelve reconcile detectors source lib.sh, so the sourcer grammar no longer reaches them -- a zero here is a broken scan, not a clean one."
     elif [ "$i115_ctl" -lt 1 ]; then
       err "I115 IN-CORPUS CONTROL FAILED: reconcile/settings-merge.sh carries a real trap - EXIT and sources nothing, so the line grammar must see it as a non-sourcer row. It did not, so the zero findings below prove nothing about the real tree."
     else
-      i115_bad="$(printf '%s\n' "$i115_out" | awk -F'\t' '$1 == "O" { printf " %s", $2 }')"
+      i115_bad="$(printf '%s\n' "$i115_out" | awk -F'\t' '$1 == "O" { printf " %s", $2 }'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I115 could not read the trap findings"
       [ -z "$i115_bad" ] || err "I115: a file that sources reconcile/lib.sh reaches the builtin trap past lib.sh's composing shadow, or resets EXIT with a spelling whose builtin meaning no longer holds:${i115_bad}. lib.sh arms the memo cleanup on EXIT and composes every later trap X EXIT with it; builtin trap, command trap and unset -f trap drop it, and the memo directory then leaks on every run. Write an ordinary trap <handler> EXIT, which lib.sh composes, and drop the reset line."
     fi
 
@@ -12623,13 +12860,13 @@ i116_scan() { # <file>... -> "P<TAB>src<TAB>sib" per satisfied pair, "B<TAB>src<
     }
   ' "$@" 2>/dev/null
 }
-    i116_out="$(cd "$REPO_ROOT" 2>/dev/null && i116_scan core/fixtures/*/*.sh)"
+    i116_out="$(cd "$REPO_ROOT" 2>/dev/null || exit 125; set -- core/fixtures/*/*.sh; [ -f "$1" ] || exit 0; i116_scan "$@")" || tool_fail $? "I116 could not read the fixtures for a sibling path"
     # IN-CORPUS CONTROL: the motivating pair must be seen as a pair, shipped or not. A grammar
     # that stopped matching on the real tree would otherwise report zero breaches forever.
     if ! printf '%s\n' "$i116_out" | awk -F'\t' '$2 == "emit-report-refusal" && $3 == "reconcile-emit-report" { f = 1 } END { exit !f }'; then
       err "I116 IN-CORPUS CONTROL FAILED: emit-report-refusal's use of ../reconcile-emit-report/ was not seen as a sibling pair (it is the case this arm exists for, and emit-report-refusal ships). The grammar no longer reaches the real tree, so zero breaches here prove nothing."
     else
-      i116_bad="$(printf '%s\n' "$i116_out" | awk -F'\t' '$1 == "B" { printf " %s uses %s (%s);", $2, $3, $4 }')"
+      i116_bad="$(printf '%s\n' "$i116_out" | awk -F'\t' '$1 == "B" { printf " %s uses %s (%s);", $2, $3, $4 }'; stages_ok 00 "${PIPESTATUS[@]}")" || tool_fail $? "I116 could not read the sibling findings"
       [ -z "$i116_bad" ] || err "I116: a SHIPPING fixture uses a sibling fixture that does not ship:${i116_bad} A consumer receives the user without the sibling, so it errors or skips there while this repo stays green. Remove the sibling's .dist-only, or give the user a .dist-only of its own."
     fi
 
@@ -12756,7 +12993,7 @@ else
       printf '%s\n' "${i117_q}${i117_gone}${i117_q}" > "$i117_probe/core/b/notes.md"
       # The OWNER's own quoted non-member outside the block: quiet, because the owner is skipped.
       printf '%s\n' "console.log(${i117_q}${i117_gone}${i117_q});" > "$i117_probe/core/a/own.sh"
-      i117_pe="$(awk "$i117_awk" "$i117_probe/owner.js")"
+      i117_pe="$(awk "$i117_awk" "$i117_probe/owner.js")" || tool_fail $? "I117 could not read the probe owner"
       i117_pr="$(i117_readers "$i117_probe" core)"
       rm -rf "$i117_probe" 2>/dev/null || true
       i117_judge "$i117_pe" "$i117_pr" core/a/own.sh
@@ -12910,13 +13147,17 @@ EOF
       # NO "ZERO PAIRS" GUARD HERE, DELIBERATELY. A fixture world whose map maps one synthetic
       # fixture with only a commented mention scans to zero pairs CORRECTLY, and a guard on that
       # failed it. The control below is what proves the scan reaches the real tree.
-      i118_split "$(i118_scan "$REPO_ROOT")"
+      i118_rows=""
+      ! has_files "$REPO_ROOT/core/fixtures" "*/*.sh" || i118_rows="$(i118_scan "$REPO_ROOT")" || tool_fail $? "I118 could not read the fixtures against the read-set map"
+      i118_split "$i118_rows"
       # IN-CORPUS CONTROL, CONDITIONAL ON THE MAP: when pause-hook-origin is mapped, its use of
       # core/hooks/ai-dlc-continue.sh must be SEEN as a pair, satisfied or not. A grammar that
       # stopped reaching the real tree would otherwise report zero omissions forever. A map
       # that does not map that fixture (a fixture world) has nothing to say about it.
       i118_ctl=1
-      if awk -F'\t' '$1 == "pause-hook-origin" { f = 1; exit } END { exit !f }' "$i118_map"; then
+      i118_pho=0
+      awk -F'\t' '$1 == "pause-hook-origin" { f = 1; exit } END { exit !f }' "$i118_map" && i118_pho=1 || grep_rc $? "I118 could not read the read-set map for pause-hook-origin"
+      if [ "$i118_pho" -eq 1 ]; then
         case " $i118_b $i118_pp " in
           *" pause-hook-origin>ai-dlc-continue.sh "*) : ;;
           *) i118_ctl=0 ;;
@@ -12999,6 +13240,7 @@ if [ "${#i119_files[@]}" -lt 20 ]; then
 elif [ "$i119_ntmpl" -ne 1 ] || [ "$i119_nhook" -lt 10 ]; then
   err "I119 listed ${i119_ntmpl} templates/CLAUDE.md.template (exactly 1 expected) and ${i119_nhook} core/hooks/*.sh (at least 10 expected). A class the glob no longer reaches is a class whose silence here means nothing."
 else
+  i119_open=1; can_read "${i119_files[@]}" || i119_open=0
   i119_out="$(awk '
     function norm(s) { s = tolower(s); gsub(/[*_`]/, "", s); gsub(/[[:blank:]]+/, " ", s); return s }
     function hit(s) { return s ~ /(^|[^a-z])in (one|a single) message([^a-z]|$)/ }
@@ -13021,7 +13263,7 @@ else
     }
     END {
       printf "C %d\nN %d\n", ctl + 0, nfiles + 0
-    }' "${i119_files[@]}" 2>&1)"
+    }' "${i119_files[@]}" 2>&1)" || { tf_st=$?; [ "$i119_open" -eq 0 ] || tool_fail "$tf_st" "I119 could not read the prompts: $i119_out"; }
   i119_c=""; i119_n=""; i119_hits=""; i119_e=0; i119_u=""
   while IFS= read -r i119_l; do
     case "$i119_l" in
@@ -13171,6 +13413,7 @@ i121_sites() { grep -rlF -- "$i121_sn" "$@" 2>/dev/null; }
 # Half C: every distinct scripts/ai-dlc/<x> token in the block given, one per line.
 i121_ptrs() {
   grep -oE 'scripts/ai-dlc/[A-Za-z0-9_.-]+' <<<"$1" 2>/dev/null | sed 's/\.$//' | LC_ALL=C sort -u
+  stages_ok 100 "${PIPESTATUS[@]}"
 }
 
 # Reads i121_scan output into i121_st_<STATUS> lists, i121_nscan and i121_block.
@@ -13197,14 +13440,16 @@ EOF
 
   i121_roles="$REPO_ROOT/core/team-roles"
   i121_set="$(i121_pop "$i121_roles")"
-  i121_n="$(printf '%s\n' "$i121_set" | grep -c .)" || i121_n=0
+  count_lines "$i121_set"; i121_n=$line_n
   if [ "$i121_n" -eq 0 ]; then
     err "I121 found no file matching core/team-roles/*.md. That glob is what install.sh copies into a consumer as the role contracts, so an empty population means the arm is looking in the wrong place, not that there are no roles. Nothing below was checked."
   else
     # HALF A.
     # shellcheck disable=SC2086 # the population is newline-separated paths with no blanks
-    i121_parse "$(IFS='
-'; i121_scan $i121_set)"
+    i121_open=1; can_read_list "$i121_set" || i121_open=0
+    i121_rows="$(IFS='
+'; i121_scan $i121_set)" || { tf_st=$?; [ "$i121_open" -eq 0 ] || tool_fail "$tf_st" "I121 could not read the role files for the verify-shape paragraph"; }
+    i121_parse "$i121_rows"
     if [ "$i121_nscan" != "$i121_n" ]; then
       err "I121 scanned $i121_nscan of the $i121_n role files the glob listed. A file that was listed and never read -- empty, or unreadable -- produces no row at all and would read as conforming. Every role file must carry the verify-shape paragraph, so an empty one is a finding too."
     fi
@@ -13218,8 +13463,8 @@ EOF
 
     # HALF C: the validator path the modal paragraph names resolves to the derivations reader.
     if [ -n "$i121_block" ]; then
-      i121_p="$(i121_ptrs "$i121_block")"
-      i121_pn="$(printf '%s\n' "$i121_p" | grep -c .)" || i121_pn=0
+      i121_p="$(i121_ptrs "$i121_block")" || tool_fail $? "I121 could not read the script path of the verify-shape paragraph"
+      count_lines "$i121_p"; i121_pn=$line_n
       if [ "$i121_pn" -ne 1 ]; then
         err "I121: the verify-shape paragraph names $i121_pn distinct scripts/ai-dlc/ path(s) where exactly one is expected:$(printf ' %s' $i121_p). It tells the teammate which validator replays a derived fence, and it must name one."
       elif [ "${i121_p#scripts/ai-dlc/}" != "validate-artifact-derivations.sh" ] || [ ! -f "$REPO_ROOT/core/scripts/${i121_p#scripts/ai-dlc/}" ]; then
@@ -13229,9 +13474,9 @@ EOF
 
     # HALF B: no copy outside the population. The control is THIS file: the scan must find it
     # before it is exempted, or a scan that stopped reading scripts/ would read as clean.
-    i121_hits="$(i121_sites \
-        "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" \
-        "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md" | LC_ALL=C sort)"
+    keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md"
+    i121_hits=""
+    [ "${#roots[@]}" -eq 0 ] || i121_hits="$(i121_sites "${roots[@]}" | LC_ALL=C sort; stages_ok 10 "${PIPESTATUS[@]}")" || { tf_st=$?; [ "$i121_open" -eq 0 ] || tool_fail "$tf_st" "I121 could not read the tree for a copy of the verify-shape paragraph"; }
     i121_self="scripts/validate-enforcement-map.sh"
     if ! in_lines "$REPO_ROOT/$i121_self" "$i121_hits"; then
       err "I121's site scan did not find $i121_self, which carries the opener sentence in i121_sn and in this arm's header. That is the control failing, not a finding about the tree: the scan is not reading the roots it was handed, so its report of no extra copy would be a zero taken over a corpus it never opened."
@@ -13360,14 +13605,16 @@ EOF
 
   i122_roles="$REPO_ROOT/core/team-roles"
   i122_set="$(i122_pop "$i122_roles")"
-  i122_n="$(printf '%s\n' "$i122_set" | grep -c .)" || i122_n=0
+  count_lines "$i122_set"; i122_n=$line_n
   if [ "$i122_n" -eq 0 ]; then
     err "I122 found no file matching core/team-roles/*.md. That glob is what install.sh copies into a consumer as the role contracts, so an empty population means the arm is looking in the wrong place, not that there are no roles. Nothing below was checked."
   else
     # HALF A.
     # shellcheck disable=SC2086 # the population is newline-separated paths with no blanks
-    i122_parse "$(IFS='
-'; i122_scan $i122_set)"
+    i122_open=1; can_read_list "$i122_set" || i122_open=0
+    i122_rows="$(IFS='
+'; i122_scan $i122_set)" || { tf_st=$?; [ "$i122_open" -eq 0 ] || tool_fail "$tf_st" "I122 could not read the role files for the advisor paragraph"; }
+    i122_parse "$i122_rows"
     if [ "$i122_nscan" != "$i122_n" ]; then
       err "I122 scanned $i122_nscan of the $i122_n role files the glob listed. A file that was listed and never read -- empty, or unreadable -- produces no row at all and would read as conforming. Every role file must carry the advisor paragraph, so an empty one is a finding too."
     fi
@@ -13382,8 +13629,9 @@ EOF
     # HALF B: no copy outside the population. The control is THIS file.
     # The same six roots as I121, laid out on different lines so a mutation anchored on either
     # arm's root line edits that arm alone.
-    i122_hits="$(i122_sites "$REPO_ROOT/core" "$REPO_ROOT/scripts" \
-        "$REPO_ROOT/templates" "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md" | LC_ALL=C sort)"
+    keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md"
+    i122_hits=""
+    [ "${#roots[@]}" -eq 0 ] || i122_hits="$(i122_sites "${roots[@]}" | LC_ALL=C sort; stages_ok 10 "${PIPESTATUS[@]}")" || { tf_st=$?; [ "$i122_open" -eq 0 ] || tool_fail "$tf_st" "I122 could not read the tree for a copy of the advisor paragraph"; }
     i122_self="scripts/validate-enforcement-map.sh"
     if ! in_lines "$REPO_ROOT/$i122_self" "$i122_hits"; then
       err "I122's site scan did not find $i122_self, which carries the opener sentence in i122_sn and in this arm's header. That is the control failing, not a finding about the tree: the scan is not reading the roots it was handed, so its report of no extra copy would be a zero taken over a corpus it never opened."
@@ -13554,8 +13802,10 @@ EOF
     i123_n="$(i123_count "$i123_set")"
     # HALF A.
     # shellcheck disable=SC2086 # the population is newline-separated paths with no blanks
-    i123_parse "$(IFS='
-'; i123_scan $i123_set)"
+    i123_open=1; can_read_list "$i123_set" || i123_open=0
+    i123_rows="$(IFS='
+'; i123_scan $i123_set)" || { tf_st=$?; [ "$i123_open" -eq 0 ] || tool_fail "$tf_st" "I123 could not read the role files for the chunked-write paragraph"; }
+    i123_parse "$i123_rows"
     [ "$i123_nscan" = "$i123_n" ] || err "I123 scanned $i123_nscan of the $i123_n role files the glob listed. A file that was listed and never read produces no row at all and would read as conforming."
     i123_rel() { i123_rl=''; for i123_x in $1; do i123_rl="$i123_rl ${i123_x#"$REPO_ROOT"/}"; done; printf '%s' "$i123_rl"; }
     [ -z "$i123_st_MISSING" ] || err "I123: role file(s) do not carry the chunked-write paragraph:$(i123_rel "$i123_st_MISSING"). A teammate never told to write its deliverable in chunks writes it once at the end, and a join that polls the file reads nothing until then. Copy the paragraph opening '$i123_sn' byte-for-byte from any other role file, directly after the advisor paragraph."
@@ -13566,8 +13816,9 @@ EOF
     [ -z "$i123_st_DRIFT" ] || err "I123: the chunked-write paragraph has forked. It differs from the copy the other role files agree on, byte-for-byte from opener to the next blank line, in:$(i123_rel "$i123_st_DRIFT"). Two wordings of the same rule are two rules. Make the paragraph byte-identical in every file under core/team-roles/."
 
     # HALF B: no copy outside the population. The control is THIS file.
-    i123_hits="$(i123_sites "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" \
-        "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md")"
+    keep_roots "$REPO_ROOT/core" "$REPO_ROOT/scripts" "$REPO_ROOT/templates" "$REPO_ROOT/patterns" "$REPO_ROOT/.claude/rules" "$REPO_ROOT/CLAUDE.md"
+    i123_hits=""
+    [ "${#roots[@]}" -eq 0 ] || i123_hits="$(i123_sites "${roots[@]}")" || { tf_st=$?; [ "$i123_open" -eq 0 ] || grep_rc "$tf_st" "I123 could not read the tree for a copy of the chunked-write paragraph"; }
     if ! in_lines "$REPO_ROOT/scripts/validate-enforcement-map.sh" "$i123_hits"; then
       err "I123's site scan did not find scripts/validate-enforcement-map.sh, which carries the opener sentence in i123_sn. That is the control failing, not a finding about the tree: the scan is not reading the roots it was handed."
     else
@@ -13660,10 +13911,12 @@ $i124_f"; i124_want=$((i124_want + 1))
   done <<EOF
 $i124_set
 EOF
+  # A listed file that does not open is a finding (UNREAD), so only a scan of files that all open can be a failed tool.
+  i124_open=1; can_read_list "$i124_exist" || i124_open=0
   if [ "$i124_want" -gt 0 ]; then
     # shellcheck disable=SC2086 # newline-separated paths with no blanks
     i124_rows="$(IFS='
-'; i124_scan $i124_exist)"
+'; i124_scan $i124_exist)" || { tf_st=$?; [ "$i124_open" -eq 0 ] || return "$tf_st"; }
     while IFS= read -r i124_l; do
       case "$i124_l" in
         "N "*) [ "${i124_l#N }" = "$i124_want" ] || printf 'UNREAD %s\n' "${i124_l#N }" ;;
@@ -13677,7 +13930,9 @@ ${i124_l#* }"; printf '%s %s\n' "${i124_l%% *}" "${i124_l#* "$1"/}" ;;
 $i124_rows
 EOF
   fi
-    i124_hits="$(i124_sites "$1/core" "$1/scripts" "$1/templates" "$1/patterns" "$1/.claude/rules" "$1/CLAUDE.md")"
+    keep_roots "$1/core" "$1/scripts" "$1/templates" "$1/patterns" "$1/.claude/rules" "$1/CLAUDE.md"
+    i124_hits=""
+    [ "${#roots[@]}" -eq 0 ] || i124_hits="$(i124_sites "${roots[@]}")" || stages_ok 1 "$?" || { tf_st=$?; [ "$i124_open" -eq 0 ] || return "$tf_st"; }
   while IFS= read -r i124_h; do
     [ -n "$i124_h" ] || continue
     case "${i124_h#"$1"/}" in core/fixtures/*) continue ;; esac
@@ -13692,9 +13947,10 @@ EOF
   done <<EOF
 $i124_carry
 EOF
+  return 0
 }
 
-  i124_out="$(i124_check "$REPO_ROOT")"
+  i124_out="$(i124_check "$REPO_ROOT")" || tool_fail $? "I124 could not read the party-seat sections"
   if [ -n "$i124_out" ]; then
     err "I124: the party-seat section is not bound across architect, dev, pm and tea. Findings, one per line (MISSING: a listed file lacks the exact heading line; MULTI: it carries the heading twice; DRIFT: its section differs from the copy the others agree on, heading through the line before the next '## '; EXTRA: a file outside the four carries a heading opening 'As a party seat'; UNREAD: a listed file was not read; CONTROL: a listed file carrying the heading was not among half B's hits, so half B did not read the tree it reports on):
 $i124_out
@@ -13744,8 +14000,8 @@ i125_check() { # i125_check <validator> <guard> -> one finding per line, nothing
   local v g nl='
 '
   if [ ! -r "$1" ] || [ ! -r "$2" ]; then printf 'UNREAD %s %s\n' "$1" "$2"; return; fi
-  v="$(grep -E '^SHARD_ROLES="[a-z -]*"$' "$1")" || v=''
-  g="$(grep -E '^  _dg_shardable=" [a-z -]* "$' "$2")" || g=''
+  v="$(grep -E '^SHARD_ROLES="[a-z -]*"$' "$1")" || stages_ok 1 "$?" || return $?
+  g="$(grep -E '^  _dg_shardable=" [a-z -]* "$' "$2")" || stages_ok 1 "$?" || return $?
   case "$v" in '') printf 'MISSING SHARD_ROLES in %s\n' "$1"; return ;; *"$nl"*) printf 'MULTI SHARD_ROLES in %s\n' "$1"; return ;; esac
   case "$g" in '') printf 'MISSING _dg_shardable in %s\n' "$2"; return ;; *"$nl"*) printf 'MULTI _dg_shardable in %s\n' "$2"; return ;; esac
   v="${v#SHARD_ROLES=\"}"; v="${v%\"}"
@@ -13753,7 +14009,7 @@ i125_check() { # i125_check <validator> <guard> -> one finding per line, nothing
   [ "$v" = "$g" ] || printf 'DRIFT validator=[%s] guard=[%s]\n' "$v" "$g"
 }
 
-  i125_out="$(i125_check "$REPO_ROOT/core/scripts/validate-spawn-ledger.sh" "$REPO_ROOT/core/hooks/ai-dlc-dispatch-guard.sh")"
+  i125_out="$(i125_check "$REPO_ROOT/core/scripts/validate-spawn-ledger.sh" "$REPO_ROOT/core/hooks/ai-dlc-dispatch-guard.sh")" || tool_fail $? "I125 could not read the shardable roles of the validator and the guard"
   if [ -n "$i125_out" ]; then
     err "I125: the shardable-role set has forked between Check 22's validator and the dispatch guard:
 $i125_out
@@ -13868,21 +14124,22 @@ i129_check() { # i129_check {<label> <renderer> <merge> <owner> <partition> <qa.
       for p in "$2" "$3" "$4" "$5" "$6"; do [ -r "$p" ] || { printf '\001U\t%s\t%s\n' "$1" "$p"; ok=0; break; }; done
       if [ "$ok" = 1 ]; then
         printf '\001T\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
-        if [ "$2" != "$ren" ]; then ren="$2"; r="$(grep -E "^CLASS_SET_AWK='" "$2")" || r=''; fi
+        if [ "$2" != "$ren" ]; then ren="$2"; r="$(grep -E "^CLASS_SET_AWK='" "$2")" || stages_ok 1 "$?" || exit $?; fi
         case "$r" in ''|*"$nl"*) ;; *)
           prog="${r#CLASS_SET_AWK=\'}"; prog="${prog%\'}"
           for f in "$4" "$6"; do
             case "$nl$pairs" in *"$nl$ren|$f$nl"*) continue ;; esac
             pairs="$pairs$ren|$f$nl"
-            printf '\001B\t%s\t%s\n' "$ren" "$f"; awk "$prog" "$f"; printf '\001E\n'
+            printf '\001B\t%s\t%s\n' "$ren" "$f"; awk "$prog" "$f" || exit $?; printf '\001E\n'
           done ;;
         esac
       fi
       shift 6
     done
   } | LC_ALL=C awk "$I129_AWK"
+  stages_ok 00 "${PIPESTATUS[@]}"
 }
-  i129_out="$(i129_check '' "$REPO_ROOT/scripts/render-vocabulary-index.sh" "$REPO_ROOT/core/scripts/merge-review-shards.sh" "$REPO_ROOT/core/team-roles/code-reviewer.md" "$REPO_ROOT/core/scripts/partition-review-diff.sh" "$REPO_ROOT/core/team-roles/qa.md")"
+  i129_out="$(i129_check '' "$REPO_ROOT/scripts/render-vocabulary-index.sh" "$REPO_ROOT/core/scripts/merge-review-shards.sh" "$REPO_ROOT/core/team-roles/code-reviewer.md" "$REPO_ROOT/core/scripts/partition-review-diff.sh" "$REPO_ROOT/core/team-roles/qa.md")" || tool_fail $? "I129 could not read the finding-class set of its readers"
   if [ -n "$i129_out" ]; then
     err "I129: the finding-class set is not one set:
 $i129_out
@@ -13901,11 +14158,13 @@ i130_skill="$REPO_ROOT/core/skills/ai-dlc/SKILL.md"
 i130_dir="$REPO_ROOT/core/skills/ai-dlc/rule-bodies"
 i130_lib="$REPO_ROOT/core/skills/ai-dlc-update/reconcile/lib.sh"
 i130_ptrs=""
-eval "$(awk '/^rule_body_pointers\(\) \{/,/^\}/' "$i130_lib" 2>/dev/null)"
+i130_src=""
+[ ! -f "$i130_lib" ] || i130_src="$(awk '/^rule_body_pointers\(\) \{/,/^\}/' "$i130_lib" 2>/dev/null)" || tool_fail $? "I130 could not read rule_body_pointers out of reconcile/lib.sh"
+eval "$i130_src"
 if ! command -v rule_body_pointers >/dev/null 2>&1; then
   err "I130 cannot load rule_body_pointers() from reconcile/lib.sh; the pointer grammar has no home, so this check would scan nothing."
 else
-  i130_ptrs="$(rule_body_pointers < "$i130_skill")" || i130_ptrs=""
+  i130_ptrs="$(rule_body_pointers < "$i130_skill")" || grep_rc $? "I130 could not read the pointer sentences of SKILL.md"
 fi
 if [ -z "$i130_ptrs" ]; then
   err "I130 found no 'READ AND FOLLOW \`rule-bodies/rule-N.md\`' pointer sentence in SKILL.md; the scan saw nothing, so a zero here proves nothing."
@@ -13913,7 +14172,7 @@ else
   for i130_f in "$i130_dir"/rule-*.md; do
     [ -f "$i130_f" ] || { err "I130 rule-bodies/ holds no rule-*.md file; the glob matched nothing."; break; }
     i130_b="${i130_f##*/}"
-    i130_n="$(printf '%s\n' "$i130_ptrs" | grep -cx "$i130_b")" || i130_n=0
+    i130_n="$(printf '%s\n' "$i130_ptrs" | grep -cx "$i130_b"; stages_ok 01 "${PIPESTATUS[@]}")" || tool_fail $? "I130 could not read the pointer sentences for $i130_b"
     [ "$i130_n" -eq 1 ] || err "I130 rule-bodies/$i130_b is named by $i130_n READ AND FOLLOW pointer sentence(s) in SKILL.md, not exactly one: an orphan body is unread, a doubled one is two stubs for one rule."
   done
 fi
@@ -14056,10 +14315,12 @@ fi
 # every occurrence is `AI_DLC_STATE_DIR=<`, the beat's command prefix. Control: wait-for-deliverable.sh's own reads
 # must be among the hits. One grep, then in-process reads.
 i136_tok='AI_DLC_STATE_DIR'; i136_own=0; i136_bad=""
-i136_hits="$(cd "$REPO_ROOT" && { set -- templates
+i136_open=1; [ -e "$REPO_ROOT/templates" ] || i136_open=0
+i136_hits="$(cd "$REPO_ROOT" || exit 125; { set -- templates
   for i136_p in core/* core/.[!.]*; do
     [ "$i136_p" = core/fixtures ] || [ ! -e "$i136_p" ] || set -- "$@" "$i136_p"
   done; grep -rnIF -e "$i136_tok" "$@"; })"; i136_rc=$?
+[ "$i136_open" -eq 0 ] || grep_rc "$i136_rc" "I136 could not read core and templates for its variable"
 while IFS= read -r i136_l; do
   [ -n "$i136_l" ] || continue
   i136_f="${i136_l%%:*}"; i136_t="${i136_l#*:}"; i136_n="${i136_t%%:*}"; i136_t="${i136_t#*:}"
@@ -14083,7 +14344,7 @@ if [ "$err_lost" -ne 0 ]; then
   exit 2
 fi
 if [ "$fail" -eq 0 ]; then
-  n="$(printf '%s\n' "$map_ids" | grep -c .)"
+  count_lines "$map_ids"; n=$line_n
   # THE ENUMERATION IS DERIVED, and this line is why the renderer exists. It used to carry a
   # hand-typed list of the invariants considered live, 12,243 characters of it. Measured when
   # that list was replaced: it named 71 IDs while 93 arms in this file could fire, so 22
