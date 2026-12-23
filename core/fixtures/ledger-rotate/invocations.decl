@@ -1,4 +1,6 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); subject starts are the cli cells of cells.decl, every other drive in process through `rot` (BL-878).
-14 *
+# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); subject starts are the cli cells of cells.decl, every other drive in process through `rot`, and every ledger-reverify.sh drive in process through `rv` (BL-878).
+7 *
 5 core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
+0 core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
 56 inproc:core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
+7 inproc:core/skills/ai-dlc-update/reconcile/ledger-reverify.sh

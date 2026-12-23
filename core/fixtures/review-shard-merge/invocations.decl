@@ -8,6 +8,8 @@
 2 core/hooks/ai-dlc-content-seal.sh
 0 core/scripts/record-only-diff.sh
 0 core/scripts/sprint-status.sh
+# pdc_ok and pdc_no; the in-process passes of this script are not logged (lib.sh ip_run says why), so it has no inproc: row.
+2 core/scripts/partition-document.sh
 # The in-process passes fx_inproc logs in lib.sh's ip_run and ip_load and in the receipts, each at a subject's own path;
 # a mutant script directory's copy is no pass.
 14 inproc:core/scripts/partition-review-diff.sh

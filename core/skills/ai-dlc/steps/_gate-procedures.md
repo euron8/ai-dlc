@@ -412,7 +412,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    record `_bmad-output/planning-artifacts/s<N>/<artifact>-party-repair-p1.md`. Seats x
    sections is repaired as "Shard by section" does, split into that same shard dir with
    `--expect-sha` the sha256 the lead recorded for the document before wave 1, and joined with
-   `join-remediator-shards.sh --document <doc> <that dir>`. The requirements subject case is
+   `scripts/ai-dlc/round-run.sh join -- --document <doc> <that dir>`. The requirements subject case is
    below. A finding citing two or more parts goes to the serial remediator after the join, whose
    brief carries `shard: none (authoring-chain)`, listed in `.findings-partition` ("Route file") before the seats' shards go out, and
    the lead then runs `scripts/ai-dlc/join-remediator-shards.sh --sources <the joined record> --sprint <N>`
@@ -595,7 +595,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    record `_bmad-output/planning-artifacts/s<N>/<artifact>-elicitation-repair-p1.md`; sections
    are repaired as "Shard by section" does, split into that same shard dir with `--expect-sha`
    the sha every elicitation shard notarized, and joined with
-   `join-remediator-shards.sh --document <doc> <that dir>`.
+   `scripts/ai-dlc/round-run.sh join -- --document <doc> <that dir>`.
 
    **The delta clause — a story split or added after a correctly sharded stories elicitation.**
    When `shards/stories-elicitation/` is complete for the K it was elicited at, and `stories/`
@@ -641,7 +641,7 @@ SKILL_INVOCATION_PROVENANCE_END -->
    since elicitation is not a convergence pass; its brief carries the shard header exactly as
    the files and sections axes above state. Beat-join every shard path with
    `--complete --shard-header elicitation`, then run
-   `scripts/ai-dlc/merge-adversarial-shards.sh --subject <N> --base <base sha from the manifest> --elicitation <that dir>`.
+   `scripts/ai-dlc/round-run.sh merge -- --subject <N> --base <base sha from the manifest> --elicitation <that dir>`.
    It refuses unless every ordinal and the cross shard delivered exactly once, every finding
    cites ordinals within the partition, and no cross finding outside its owner's shard repeats
    one the owner carries, and then writes
@@ -676,6 +676,17 @@ SKILL_INVOCATION_PROVENANCE_END -->
    ends the session, otherwise continue until the terminal pass stamps
    `EXIT_CONDITION_MET`. A `DIVERGENT_HARD_BLOCK` or STALL does not end the loop:
    follow "Divergence resolution dispatch" below.
+
+   **A round's merge or join runs through `scripts/ai-dlc/round-run.sh`.** `round-run.sh merge -- <arguments>`
+   runs `merge-adversarial-shards.sh` and `round-run.sh join -- <arguments>` runs `join-remediator-shards.sh`,
+   with the arguments after `--` unchanged. When the record is written it prints the round's digest
+   (`look.sh round --dir <that dir>`: counts, escalated entries, CRITICAL and MAJOR findings), writes the
+   round's Recent Activity line and closes the round's `fan-out round <shard dir name> since <epoch>` open item.
+   Read the digest before opening the record. `--series <prefix>` before the `--` also prints that
+   series' cycle state. A mode that writes no record (`--dry-run`, `--map`, `--check-part`, `--escalations`,
+   `--sources`) runs the program directly. Of the sub-step snapshot update this covers the Recent Activity
+   line and that one open item. The rest stays yours: Open Items from `docs/escalations/pending.md`, the
+   held-stories findings, the In-Flight Teammates rows, the budget check and the `Seam D` evaluation.
 
    **Minimum mechanism (Rule 26(c)).** Failure caught: a defect a repair or a fold wrote into
    the subject, such as a subscription broadcast from a burn hash, a destination rebind placed
@@ -831,7 +842,7 @@ story to read ("Validation cycle" item 1, "The cross agent"),
 and `<that dir>/cross.md`. Every finding carries one `stories:` line in the grammar
 `merge-adversarial-shards.sh` defines. Beat-join every shard path with
 `--complete --shard-header convergence`, then run the join
-`scripts/ai-dlc/merge-adversarial-shards.sh <that dir>`. It refuses (exit 2, `REFUSED:`, nothing
+`scripts/ai-dlc/round-run.sh merge -- <that dir>`. It refuses (exit 2, `REFUSED:`, nothing
 written) unless every ordinal and the cross shard delivered exactly once, every finding
 respects the partition, and (in a per-group set) no cross finding outside its owner's shard repeats the owner's identical
 cited set and every cross shard's `artifact:` equals `cross-1`'s. It then sums the counts, recomputes the verdict (a shard's own verdict is
@@ -858,7 +869,7 @@ and `<that dir>/cross.md`. Every finding carries one `sections:`
 line citing map ordinals (a part shard only its own, a cross shard two or more, any of them), and every
 shard notarizes the WHOLE document's `artifact_sha` with `artifact:` naming the document. Beat-join
 every shard path with `--complete --shard-header convergence`, then run the join
-`scripts/ai-dlc/merge-adversarial-shards.sh --document <artifact path> <that dir>`. It re-derives
+`scripts/ai-dlc/round-run.sh merge -- --document <artifact path> <that dir>`. It re-derives
 the ordinal set from `--map`, refuses (exit 2, `REFUSED:`, nothing written) unless every ordinal
 and the cross shard delivered exactly once, every finding cites `sections:` within the partition,
 no cross finding outside its owner's shard repeats the owner's identical cited set, and every shard notarized the document's current sha, then writes the one
@@ -891,7 +902,7 @@ Every shard notarizes `artifact:` = the subject manifest and `artifact_sha:` as 
 `<stem>=<sha>` entry per subject file, as the files are on disk. Write the separator as `@` only
 if `scripts/ai-dlc/merge-adversarial-shards.sh --pair-sep` prints exactly `@`, otherwise `=`;
 both are accepted. Beat-join every shard path with
-`--complete --shard-header convergence`, then run `scripts/ai-dlc/merge-adversarial-shards.sh --subject <N> --base <base sha> <that dir>`.
+`--complete --shard-header convergence`, then run `scripts/ai-dlc/round-run.sh merge -- --subject <N> --base <base sha> <that dir>`.
 It re-derives the ordinal set from `partition-subject.sh --map`, refuses (exit 2, `REFUSED:`,
 nothing written) unless every ordinal and the cross shard delivered exactly once, every
 finding cites ordinals within the partition, no cross finding outside its owner's shard repeats the owner's identical cited set, and every per-stem sha matches the disk, then
@@ -1176,7 +1187,7 @@ document that `partition-document.sh --map` partitions ("Shard by section" below
 per subject part when the artifact is the requirements subject ("Shard the requirements
 subject's repair" below), and never one per finding. The gate-failure caller at the
 requirements gate, and on `carry-over` at the architecture gate, repairs a FAILED check on a subject file the same way, as a subject repair,
-under the gate record name (`join-remediator-shards.sh --subject <N> --artifact gate-<type> --pass <M>`,
+under the gate record name (`scripts/ai-dlc/round-run.sh join -- --subject <N> --artifact gate-<type> --pass <M>`,
 "Shard the requirements subject's repair" below).
 Agent tool, bound to
 `.claude/team-roles/remediator.md` per SKILL.md Rule 19 (both bindings: `model`, and the
@@ -1199,7 +1210,7 @@ every part with
 `scripts/ai-dlc/wait-for-deliverable.sh --complete --since <round epoch> --dispatch <agentId> <part path>...`
 (one `--dispatch` per agent the round joined), which takes a part as delivered only once it ends
 in the `seat-complete:` line its remediator's `--mark` wrote. An UNFINISHED part whose body is complete and carries no `seat-complete:` line was written before parts marked: read it, then `--mark` it or re-dispatch its part. Then run the join
-`scripts/ai-dlc/join-remediator-shards.sh --sprint <N> --artifact <name> --pass <M> --artifact-path _bmad-output/planning-artifacts/s<N> --since <ISO> --until <ISO>`
+`scripts/ai-dlc/round-run.sh join -- --sprint <N> --artifact <name> --pass <M> --artifact-path _bmad-output/planning-artifacts/s<N> --since <ISO> --until <ISO>`
 over the repair window. `--artifact-path` is the sprint slot `s<N>`, not `s<N>/stories`: a
 stories repair also edits `epics/epics.md` and other slot siblings, and every file a shard edits
 under the slot must be cited on its `edit:` lines. Writes under `s<N>/shards/` are the parts
@@ -1285,7 +1296,7 @@ fix aside as outside the shard or not required without naming a hand-off.
 **Hand-routed lanes owe the sweep.** When the lead routes findings by hand to any lane of a plan with two or more lanes and no `FANIN: sweep` line, dispatch the fan-in after the lane join even at `FANIN-COUNT: 0`, and write the sweep into its brief: `grep -rn -F` the text each lane replaced over the assembled files, and repair every hit a lane edit left in another lane.
 
 **Join a hand-routed lane round from the plan's lines.** For a plan with no `LANE-ITEM:` line, `gen-round-briefs.sh` prints no `lane join:` command. When the lead routed a finding to a lane of that plan by hand, run this after every lane remediator has delivered:
-`scripts/ai-dlc/join-remediator-shards.sh --sprint <N> --artifact <lane artifact> --pass <M> --artifact-path <path> --since <ISO> --until <ISO>`
+`scripts/ai-dlc/round-run.sh join -- --sprint <N> --artifact <lane artifact> --pass <M> --artifact-path <path> --since <ISO> --until <ISO>`
 Copy `<lane artifact>` and `<M>` from the plan's `LANE-ARTIFACT:` line and `<path>` from its `LANE-ARTIFACT-PATH:` line. `--since` is the time of the first lane dispatch, and `--until` is a time after the last lane delivered.
 
 **Every lane and fan-in brief carries the SPEC render rule.** When a remediator in the round may append a `(decision)` to a spec's `.memlog.md`, its brief tells it to re-derive `SPEC.md` and append its Render line before its own `--mark` (a lane) or `--mark-repair` (the fan-in), and carries these two sentences verbatim:
@@ -1314,7 +1325,7 @@ decisions as `remediator.md` says: it owns every serial-routed finding, so any r
 item is the writer's to decide as well. Run the lane join only after every lane remediator has
 delivered, with `--since` taken from the FIRST lane dispatch, so its window arms see every lane's write.
 
-**Dispatch from the plan file.** A parts-mode join's last line is `PLAN-FILE: <shard dir>/.join-plan`, a byte copy of every line it printed from `JOINED:` on. Read the `ESCALATED:`, `LANE-ARTIFACT:`, `LANE-ARTIFACT-PATH:`, `LANE:`, `LANE-ITEM:` and `FANIN:` lines the lane and fan-in briefs above carry from that file, never from a cut of the join's stdout (`| tail`, `| head`, `| grep`). A join run again over its record refuses and names that file: dispatch from the file, never re-run the join.
+**Dispatch from the plan file.** A parts-mode join prints `PLAN-FILE: <shard dir>/.join-plan` last (`round-run.sh` prints the round's digest after it), a byte copy of every line it printed from `JOINED:` on. Read the `ESCALATED:`, `LANE-ARTIFACT:`, `LANE-ARTIFACT-PATH:`, `LANE:`, `LANE-ITEM:` and `FANIN:` lines the lane and fan-in briefs above carry from that file, never from a cut of the join's stdout (`| tail`, `| head`, `| grep`). A join run again over its record refuses and names that file: dispatch from the file, never re-run the join.
 
 After a join refusal naming a file `which no dispatched agent wrote`, or a file `written by more
 than one agent in the window`, or a part whose entry `sets part of the fix aside` and names no
@@ -1378,7 +1389,7 @@ document in place. Otherwise, in this order:
    `scripts/ai-dlc/wait-for-deliverable.sh --complete --since <round epoch> --dispatch <agentId> <part path>...`
    (one `--dispatch` per agent the round joined), which takes a part as delivered only once it
    ends in the `seat-complete:` line its remediator's `--mark` wrote. An UNFINISHED part whose body is complete and carries no `seat-complete:` line was written before parts marked: read it, then `--mark` it or re-dispatch its part. Then run
-   `scripts/ai-dlc/join-remediator-shards.sh --document <artifact path> <that dir> --since <ISO> --until <ISO>`.
+   `scripts/ai-dlc/round-run.sh join -- --document <artifact path> <that dir> --since <ISO> --until <ISO>`.
    When one section's remediator was re-run, add `--rerun <part>.md@<S_P>` as "After a join
    refusal" item 1b says.
    `--artifact-path` is refused in document mode: the section files under `<that dir>/sections/`
@@ -1436,7 +1447,7 @@ in this order:
    `scripts/ai-dlc/wait-for-deliverable.sh --complete --since <round epoch> --dispatch <agentId> <part path>...`
    (one `--dispatch` per agent the round joined), which takes a part as delivered only once it
    ends in the `seat-complete:` line its remediator's `--mark` wrote. An UNFINISHED part whose body is complete and carries no `seat-complete:` line was written before parts marked: read it, then `--mark` it or re-dispatch its part. Then run
-   `scripts/ai-dlc/join-remediator-shards.sh --subject <N> --base <base sha> --pass <M> <that dir> --since <ISO> --until <ISO>`.
+   `scripts/ai-dlc/round-run.sh join -- --subject <N> --base <base sha> --pass <M> <that dir> --since <ISO> --until <ISO>`.
    When one part's remediator was re-run, add `--rerun <part>.md@<S_P>` as "After a join
    refusal" item 1b says.
    The file set is the four subject files, the spec's `.memlog.md`, and the section copies; a

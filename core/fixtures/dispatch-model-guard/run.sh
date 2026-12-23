@@ -44,7 +44,6 @@ trap 'rm -rf "$WORK"' EXIT
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A present subject with neither the `<p>_main() {` line nor the column-0
 # source guard predates the wrap: SKIP and exit 0 (FIXTURE BROKEN in the distribution). Exactly one half FAILS. An
 # unreadable subject is FIXTURE ERROR.
-echo "HERMETIC-CONSUMED $HOOK"
 REM_ROOT="$(cd "$(dirname "$HOOK")/../.." && pwd)"
 VSL=""; for _c in "$REM_ROOT/core/scripts/validate-spawn-ledger.sh" "$REM_ROOT/scripts/ai-dlc/validate-spawn-ledger.sh"; do
   [ -f "$_c" ] && { VSL="$_c"; break; }; done
@@ -83,6 +82,7 @@ dm_check "$MRG" merge_main
 dm_check "$DL_RB" rbf_main
 [ ! -f "$LV_HE" ] || dm_check "$LV_HE" hed_main
 if [ -n "$_dm_pre" ]; then echo "SKIP: dispatch-model-guard:$_dm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED $HOOK"
 vsl_f() { # vsl_f <file> [args...] -> vsl_main's stdout, stderr and exit, logged as a pass of $VSL
   local _f="$1"; shift
   case "$_f" in */validate-spawn-ledger.sh) ;; *) echo "FIXTURE BROKEN: vsl_f was handed $_f, not a validate-spawn-ledger.sh" >&2; return 125 ;; esac
@@ -2492,6 +2492,18 @@ LV_CKP=""; for _c in "$REM_ROOT/core/scripts/gate-checkpoint.sh" "$REM_ROOT/scri
   [ -f "$_c" ] && { LV_CKP="$_c"; break; }; done
 [ -n "$LV_CKP" ] && echo "HERMETIC-CONSUMED $LV_CKP" || bad "LEAVE FIXTURE BROKEN: gate-checkpoint.sh not found beside $HOOK"
 [ -f "$LV_HE" ] && echo "HERMETIC-CONSUMED $LV_HE" || bad "LEAVE FIXTURE BROKEN: ai-dlc-handoff-entry.sh not found beside $HOOK"
+# HARD in the distribution, SKIP on a consumer: gate-resume's skip() and its layout test (seed.sh,
+# IS_DIST: this repo carries core/skills/ai-dlc, a consumer does not). Here the hook IS the subject,
+# so a distribution hook without the close is a deleted close, never a pull still in flight.
+LV_IS_DIST=0; [ -d "$REM_ROOT/core/skills/ai-dlc" ] && LV_IS_DIST=1
+lv_skip() { # lv_skip <what> <why>
+  if [ "$LV_IS_DIST" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
+  else printf '  SKIP  %s -- %s\n' "$1" "$2"; fi
+}
+# The checkpoint script's own pre-wrap gate: only lvback's in-process twin needs the wrap, so a pre-wrap script skips that twin alone.
+_dm_pre=""
+dm_check "$LV_CKP" gck_main
+LV_CKP_PRE="$_dm_pre"
 # THE FIXTURE SHIPS AHEAD OF ITS SUBJECT (consumer-boundary.md): a delivering pull can carry this
 # section while the installed handoff-entry hook still predates the gate-leave close. Such a hook is
 # detected by CODE, never by a comment: no line reads or writes `${<dir>}/STEP` before any `#`. Then
@@ -2518,6 +2530,20 @@ lv_he() { # lv_he <marker id tail, one per pass> -> hed_main's stdout, stderr an
     fi
     inproc_run "${LV_HE%/*}/ai-dlc-handoff-entry.sh" hed_main )
 }
+# lvback's `record` is a program start with an in-process twin (cli-lv-ckpt-record). The program runs in the cell's world; the twin
+# runs after the cells, in a copy of that world taken just before the program ran. lv_ckstate is what the call leaves behind.
+LV_IPW="$WORK/lv-ckpt-twin"; LV_EQ="$WORK/lv-ckpt"
+lv_ckstate() { # lv_ckstate <world> -> every file of its .gate-checkpoint/, by name and content; field 3 (written-at) masked on the c1 row
+  # only (keyed on field 1, the check id): the seeded rows keep their timestamps, so a twin that rewrites one of them differs
+  local f
+  for f in "$1/_bmad-output/.gate-checkpoint"/*; do
+    printf '== %s\n' "${f##*/}"
+    case "$f" in *.tsv) awk -F'\t' -v OFS='\t' '$1 == "c1" { $3 = ($3 ~ /^[0-9-]+T[0-9:]+Z$/) ? "TS" : "BAD-TS:" $3 } { print }' "$f" ;; *) cat "$f" ;; esac
+  done
+}
+lv_unworld() { # lv_unworld <file> <world> -> the file with the world's own path written as <WORLD>
+  awk -v w="$2" '{ while ((i = index($0, w)) > 0) $0 = substr($0, 1, i - 1) "<WORLD>" substr($0, i + length(w)); print }' "$1"
+}
 lv_cell() { # lv_cell <gate-checkpoint script> <cell> -- a fresh copy per call (it runs inside $( ), so no counter survives)
   local w o l
   w="$(mktemp -d "$WORK/lv-$2.XXXXXX")" && cp -R "$LV_BASE/." "$w/" && mkdir -p "$w/scripts/ai-dlc" && cp "$1" "$w/scripts/ai-dlc/gate-checkpoint.sh" \
@@ -2527,7 +2553,12 @@ lv_cell() { # lv_cell <gate-checkpoint script> <cell> -- a fresh copy per call (
       '{session_id:$s,hook_event_name:"PostToolUse",tool_name:"Read",tool_input:{file_path:$f},tool_response:{}}' \
       | CLAUDE_PROJECT_DIR="$w" lv_he "$2" >/dev/null 2>&1 ;;
   esac
-  [ "$2" = lvback ] && FXCELL=cli-lv-ckpt-record bash "$w/scripts/ai-dlc/gate-checkpoint.sh" --root "$w" --nonce "$GP_NS" record c1 PASS >/dev/null 2>&1
+  if [ "$2" = lvback ]; then
+    cp -R "$w" "$LV_IPW" || { printf 'unbuilt'; return; }
+    FXCELL=cli-lv-ckpt-record bash "$w/scripts/ai-dlc/gate-checkpoint.sh" --root "$w" --nonce "$GP_NS" record c1 PASS > "$LV_EQ.cl.out" 2> "$LV_EQ.cl.err"
+    printf '%s\n' "$?" > "$LV_EQ.cl.rc"
+    printf '%s\n' "$w" > "$LV_EQ.cl.world"; lv_ckstate "$w" > "$LV_EQ.cl.state"
+  fi
   o=0; [ "$(cat "$w/_bmad-output/.gate-checkpoint/OPEN" 2>/dev/null)" = "$GP_NS" ] && o=1
   l=0; [ -f "$w/_bmad-output/.gate-checkpoint/LEFT" ] && l=1
   printf '%s|o%s|l%s' "$(gp_run "$HOOK" "$w" gate-adjudicator "gate_nonce: $GP_NS" 'story: 7-2' "gate-plan: $GP_PD/7-2-g3-p1.plan")" "$o" "$l"
@@ -2543,15 +2574,33 @@ for _c in $LV_WANT; do
   esac
 done
 IFS="$_old_ifs"
+# THE TWIN: the same `record`, asked of gck_main in the copied world, against the program's answer: stdout, stderr and exit
+# separately, and the state each left. Normalised, and nothing else: each world's own path in stdout and stderr, the c1 ledger row's timestamp.
+if [ -n "$LV_CKP_PRE" ]; then
+  lv_skip "LEAVE cli-lv-ckpt-record" "$LV_CKP predates the in-process wrap, so the program start has no in-process twin to compare"
+elif [ ! -d "$LV_IPW" ] || [ ! -f "$LV_EQ.cl.world" ]; then
+  bad "LEAVE cli-lv-ckpt-record: FIXTURE BROKEN -- the lvback cell left no copied world or no program answer to compare"
 else
-  # HARD in the distribution, SKIP on a consumer: gate-resume's skip() and its layout test (seed.sh,
-  # IS_DIST: this repo carries core/skills/ai-dlc, a consumer does not). Here the hook IS the subject,
-  # so a distribution hook without the close is a deleted close, never a pull still in flight.
-  LV_IS_DIST=0; [ -d "$REM_ROOT/core/skills/ai-dlc" ] && LV_IS_DIST=1
-  lv_skip() { # lv_skip <what> <why>
-    if [ "$LV_IS_DIST" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
-    else printf '  SKIP  %s -- %s\n' "$1" "$2"; fi
-  }
+  ( INPROC_LOADED="$LV_CKP"; inproc_run "$LV_IPW/scripts/ai-dlc/gate-checkpoint.sh" gck_main --root "$LV_IPW" --nonce "$GP_NS" record c1 PASS ) > "$LV_EQ.ip.out" 2> "$LV_EQ.ip.err"
+  printf '%s\n' "$?" > "$LV_EQ.ip.rc"
+  lv_ckstate "$LV_IPW" > "$LV_EQ.ip.state"
+  _w="$(cat "$LV_EQ.cl.world")"; _why=""
+  for _c in out err; do
+    lv_unworld "$LV_EQ.cl.$_c" "$_w" > "$LV_EQ.cl.$_c.n"; lv_unworld "$LV_EQ.ip.$_c" "$LV_IPW" > "$LV_EQ.ip.$_c.n"
+    cmp -s "$LV_EQ.cl.$_c.n" "$LV_EQ.ip.$_c.n" || _why="$_why std$_c"
+  done
+  cmp -s "$LV_EQ.cl.rc" "$LV_EQ.ip.rc" || _why="$_why exit"
+  cmp -s "$LV_EQ.cl.state" "$LV_EQ.ip.state" || _why="$_why state"
+  [ "$(cat "$LV_EQ.cl.rc")" = 0 ] && grep -qF 'c1 recorded PASS in <WORLD>/' "$LV_EQ.cl.err.n" && grep -qF "re-opened $GP_NS" "$LV_EQ.cl.err.n" \
+    && grep -qxF '== OPEN' "$LV_EQ.cl.state" && grep -qxF "== $GP_NS.tsv" "$LV_EQ.cl.state" && grep -q "^c1$(printf '\t')PASS$(printf '\t')TS" "$LV_EQ.cl.state" \
+    || _why="$_why outcome"
+  if [ -z "$_why" ]; then
+    ok "LEAVE cli-lv-ckpt-record: the program's record and gck_main's in a copy of the same world agree (stdout, stderr, exit 0, the OPEN marker and the ledger row each wrote)"
+  else
+    bad "LEAVE cli-lv-ckpt-record: the program and the in-process call differ, or the outcome is not a recorded c1 that re-opened the gate:$_why; program rc=$(cat "$LV_EQ.cl.rc") err=[$(cat "$LV_EQ.cl.err.n")] state=[$(cat "$LV_EQ.cl.state")] / in-process rc=$(cat "$LV_EQ.ip.rc") err=[$(cat "$LV_EQ.ip.err.n")] state=[$(cat "$LV_EQ.ip.state")]"
+  fi
+fi
+else
   for _c in lvopen lvleft lvback; do
     lv_skip "LEAVE $_c" "$LV_HE predates the gate-leave close (no code line reads or writes .gate-checkpoint/STEP), so this cell checked NOTHING"
   done

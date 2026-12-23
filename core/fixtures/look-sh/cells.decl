@@ -1,0 +1,3 @@
+# round-run.sh runs in process (rr_main, from the driver world's copy); the look.sh it starts there is counted against
+# core/scripts/look.sh and covered here through the #inproc parent marker rr_mark logs for every pass.
+nested core/scripts/round-run.sh core/scripts/look.sh why=round-run.sh starts look.sh as a program, the way it ships, once per round it reports

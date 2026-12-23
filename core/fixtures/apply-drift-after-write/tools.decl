@@ -30,3 +30,4 @@ iconv
 paste
 tail
 uniq
+mkfifo

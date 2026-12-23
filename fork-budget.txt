@@ -84,4 +84,10 @@
 # 7dbae0f2a (the validator is byte-identical at the parent), EXIT 0; the release tip read 1892, EXIT 0. The
 # fall of 332 is the greps over text already in memory, the `tr`, `cut` and `basename` stages and the `cat`
 # reads that became builtins. The budget is the tip reading plus HEADROOM_MARGIN 2.
-FORK_BUDGET=1894
+#
+# Raised 1894 -> 1897 for BL-819, the round digest, round driver and pre-compaction round state. The release
+# tip read 1895 in the pregate's counted run of core/fixtures/validator-fork-budget (1 over 1894). No reading
+# of its base is on record (a green run prints no count), so the rise is at least 1 and its sites are not
+# measured; by reading, the release adds one script to core/scripts/ and rows to six fixtures' declarations.
+# The budget is the tip reading plus HEADROOM_MARGIN 2.
+FORK_BUDGET=1897

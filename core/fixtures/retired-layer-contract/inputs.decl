@@ -1,4 +1,8 @@
-# retired-layer-contract drives reconcile/retired-layer-contract.sh from copies of the reconcile directory, and
+# retired-layer-contract loads reconcile/retired-layer-contract.sh in process and once from a copy of the reconcile directory
 core/fixtures/lib/preamble.sh
+!core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh
 core/skills/ai-dlc-update/reconcile/
 core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh

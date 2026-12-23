@@ -133,15 +133,9 @@ for v in $SUBJ; do
   fi
 done
 
-SUBJP="schemas/sprint-status.json scripts/validate-handoff-evidence.sh scripts/sprint-status.sh"
-gsel prose && SUBJP="skills/ai-dlc/steps/stories-test-strategy.md skills/ai-dlc/steps/gate-validation.md team-roles/dev.md team-roles/qa.md skills/ai-dlc/steps/implementation.md skills/ai-dlc/steps/sprint-review.md $SUBJP"
-for p in $SUBJP; do
-  echo "HERMETIC-CONSUMED core/$p"
-done
 # The validator reads record-only-diff.sh beside it (its LABEL grammar; absent: exit 2, UNEVALUABLE),
 # so it is a subject the fixture cannot pass without.
-if [ -f "$(dirname "$HE")/record-only-diff.sh" ]; then echo "HERMETIC-CONSUMED core/scripts/record-only-diff.sh"
-else echo "story-evidence-scaffold: FIXTURE BROKEN -- record-only-diff.sh is not beside $HE" >&2; exit 2; fi
+[ -f "$(dirname "$HE")/record-only-diff.sh" ] || { echo "story-evidence-scaffold: FIXTURE BROKEN -- record-only-diff.sh is not beside $HE" >&2; exit 2; }
 
 # CAPGUARD-BEGIN
 # THE HOST CAPABILITY, decided by LAYOUT (BL-942). The distribution needs an awk that ABORTS on a non-UTF-8
@@ -193,6 +187,32 @@ trap 'rm -rf "$WORK"' EXIT
 export UT_FALLBACK_LOG="$WORK/.fallback"; : > "$UT_FALLBACK_LOG"
 # shellcheck source=/dev/null
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+
+# PRE-WRAP CONSUMER GATE (BL-878): the validator is sourced below (he_ro_label) and a pre-wrap file would run its body.
+# Neither half is SKIP (FIXTURE BROKEN in the distribution, exit 0 on a consumer); exactly one half FAILS. It reads the
+# files mk_tree copies, and comes before any subject's consumed line.
+ses_gate() { # ses_gate <subject> <entry-fn>: neither half SKIP, exactly one half FAIL, unreadable FIXTURE ERROR
+  grep -qxF "$2() {" "$1"; _wg1=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; _wg2=$?
+  [ "$_wg1" -le 1 ] && [ "$_wg2" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $_wg1/$_wg2)" >&2; exit 2; }
+  case "$_wg1$_wg2" in
+    00) : ;;
+    11) echo "SKIP: story-evidence-scaffold: $1 predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+    *) bad "$1 carries one half of the in-process wrap ($2 line: rc $_wg1, column-0 source guard: rc $_wg2) -- a respelled subject this fixture cannot drive"
+       report_end story-evidence-scaffold ;;
+  esac
+}
+ses_gate "$HE" he_main
+ses_gate "$(dirname "$HE")/record-only-diff.sh" ro_main
+ses_gate "$(dirname "$HE")/sprint-status.sh" ss_main
+
+SUBJP="schemas/sprint-status.json scripts/validate-handoff-evidence.sh scripts/sprint-status.sh"
+gsel prose && SUBJP="skills/ai-dlc/steps/stories-test-strategy.md skills/ai-dlc/steps/gate-validation.md team-roles/dev.md team-roles/qa.md skills/ai-dlc/steps/implementation.md skills/ai-dlc/steps/sprint-review.md $SUBJP"
+for p in $SUBJP; do
+  echo "HERMETIC-CONSUMED core/$p"
+done
+echo "HERMETIC-CONSUMED core/scripts/record-only-diff.sh"
 
 # THE GROUP JOIN, in every dist-only group (b-g, and `all`), whose inputs.decl declares the sibling drivers. Group a
 # ships, and a consumer carries no sibling directory, so a declares none and does not run it.
@@ -399,28 +419,9 @@ fi
 # --- validate-handoff-evidence.sh, driven ---------------------------------------
 # The worlds, the case table, the verdict function and the vector live in world.sh. The
 # BATTERY over this validator has been retired; this fixture keeps the control vector, the IN PLACE arm, the range and sibling-exit arms.
-. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 WORLDS_OK=1
 if [ "$WORLDS_OK" -eq 1 ] && ! HECTL="$(mk_tree control)"; then
   WORLDS_OK=0; bad "FIXTURE BROKEN: could not build the control tree (scripts dir + schema), or sprint-status.sh is not beside the validator in it"
-fi
-if [ "$WORLDS_OK" -eq 1 ]; then
-# PRE-WRAP CONSUMER GATE (BL-878): the validator is sourced below (he_ro_label) and a pre-wrap file would run its body.
-# Neither half is SKIP (FIXTURE BROKEN in the distribution, exit 0 on a consumer); exactly one half FAILS.
-ses_gate() { # ses_gate <subject> <entry-fn>: neither half SKIP, exactly one half FAIL, unreadable FIXTURE ERROR
-  grep -qxF "$2() {" "$1"; _wg1=$?
-  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; _wg2=$?
-  [ "$_wg1" -le 1 ] && [ "$_wg2" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $_wg1/$_wg2)" >&2; exit 2; }
-  case "$_wg1$_wg2" in
-    00) : ;;
-    11) echo "SKIP: story-evidence-scaffold: $1 predates the in-process wrap"; fx_skip_exit "$DIR" ;;
-    *) bad "$1 carries one half of the in-process wrap ($2 line: rc $_wg1, column-0 source guard: rc $_wg2) -- a respelled subject this fixture cannot drive"
-       report_end story-evidence-scaffold ;;
-  esac
-}
-ses_gate "$HECTL" he_main
-ses_gate "$(dirname "$HECTL")/record-only-diff.sh" ro_main
-ses_gate "$(dirname "$HECTL")/sprint-status.sh" ss_main
 fi
 if [ "$WORLDS_OK" -eq 1 ]; then
 if gsel handoff; then
@@ -1058,9 +1059,9 @@ if gsel era; then
     echo "SKIP ERA: strategy-rows.sh, strategy-self-check.sh or era-token.sh is not in this tree; nothing was checked"
     fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
   else
-    for f in strategy-rows.sh strategy-self-check.sh; do echo "HERMETIC-CONSUMED core/scripts/$f"; done
     ses_gate "$ER_D/strategy-rows.sh" sr_main
     ses_gate "$ER_D/strategy-self-check.sh" ss_main
+    for f in strategy-rows.sh strategy-self-check.sh; do echo "HERMETIC-CONSUMED core/scripts/$f"; done
     ER_W="$WORK/world-era"
     mkdir -p "$ER_W/stories" || bad "ERA: FIXTURE BROKEN -- cannot make the world"
     # story-1-1 is the one the self-check judges, and that check FAILs a story with no LOCKED_REQUIREMENTS block, which
@@ -1311,8 +1312,8 @@ if gsel rbriefs; then
     echo "SKIP RBRIEFS: gen-round-briefs.sh is not in this tree; nothing was checked"
     fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
   else
-    echo "HERMETIC-CONSUMED core/scripts/gen-round-briefs.sh"
     ses_gate "$RB_D/gen-round-briefs.sh" grb_main
+    echo "HERMETIC-CONSUMED core/scripts/gen-round-briefs.sh"
     # rb_in <cwd> <gen-round-briefs args...>: one in-process pass of grb_main; prints stdout and stderr merged, returns its status.
     # The cwd matters: a default-role run asks the sibling renderer about "$PWD".
     rb_in() { se_in "$1" "$RB_D/gen-round-briefs.sh" grb_main "${@:2}"; }
@@ -1353,7 +1354,7 @@ if gsel rbriefs; then
     rb_iout="$(rb_in "$RB_W" $(rb_args) --shard-dir "$RB_S" --out-dir "$RB_W/item-out" --plan-file "$RB_W/plan-item")"; rb_irc=$?
     if [ "$rb_irc" -eq 0 ] && grep -qxF 'stories-p2/cross.md#F-1 (MAJOR)' "$RB_W/item-out/cross.brief" \
        && grep -qF 'two rounds of edits stale' "$RB_W/item-out/cross.brief" && ! grep -qF 'one round of edits stale' "$RB_W/item-out/cross.brief" \
-       && grep -qxF 'lane join: scripts/ai-dlc/join-remediator-shards.sh --sprint 9 --artifact stories-serial --pass 2 --artifact-path _bmad-output/planning-artifacts/s9 --since <ISO> --until <ISO>' <<< "$rb_iout"; then
+       && grep -qxF 'lane join: scripts/ai-dlc/round-run.sh join -- --sprint 9 --artifact stories-serial --pass 2 --artifact-path _bmad-output/planning-artifacts/s9 --since <ISO> --until <ISO>' <<< "$rb_iout"; then
       ok "RBRIEFS: --plan-file on a plan whose lane carries a LANE-ITEM: line prints the lane join of stories-serial --pass 2 and briefs cross with the two-rounds staleness note"
     else
       bad "RBRIEFS: lane-item plan rc=$rb_irc out=[$rb_iout] stale=[$(grep -oE '(one round|two rounds) of edits stale' "$RB_W/item-out/cross.brief" 2>/dev/null)]"
@@ -1887,14 +1888,14 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
     elif [ -z "$RB_ROLE" ] || [ -z "$RB_REM" ]; then
       bad "RBRIEFS-ROLE: FIXTURE BROKEN -- adversary.md or remediator.md not found (adv=[$RB_ROLE] rem=[$RB_REM])"
     else
-      echo "HERMETIC-CONSUMED core/scripts/render-agent-definitions.sh"
-      echo "HERMETIC-CONSUMED core/team-roles/adversary.md"
-      echo "HERMETIC-CONSUMED core/team-roles/remediator.md"
       RV_B="$WORK/world-rbrole"
       mkdir -p "$RV_B/.claude/team-roles" "$RV_B/.claude/agents" || bad "RBRIEFS-ROLE: FIXTURE BROKEN -- cannot make the world"
       cp "$RB_ROLE" "$RV_B/.claude/team-roles/adversary.md"; cp "$RB_REM" "$RV_B/.claude/team-roles/remediator.md"
       printf '%s\n' '{"aiDlcModels":{"opus":"claude-opus-5[1m]"},"aiDlcRoles":{"adversary":{"model":"opus","effort":"high"},"remediator":{"model":"opus","effort":"high"}}}' > "$RV_B/.claude/settings.json"
       ses_gate "$RB_REND" rad_main
+      echo "HERMETIC-CONSUMED core/scripts/render-agent-definitions.sh"
+      echo "HERMETIC-CONSUMED core/team-roles/adversary.md"
+      echo "HERMETIC-CONSUMED core/team-roles/remediator.md"
       TW_STATE="$RV_B/.claude/agents"
       se_twin rbriefs-render "$RB_W" "$RB_REND" rad_main cli-rbriefs-render --root "$RV_B"; rv_wrc=$TW_RC; TW_STATE=""
       if [ "$(grep -E '^rbriefs-render ' "$WORK/tw.rows")" != "rbriefs-render 0 OK" ]; then

@@ -1,12 +1,13 @@
 # Measured by two agreeing counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output). The starts
-# are run.sh itself (1), seed.sh (1), the four cli cells of cells.decl (4), and the forced-failure grep stub (24: a
-# #!/bin/bash script the refusal cells put first on PATH, so every grep the validator runs under it is a start).
+# are run.sh itself (1), seed.sh (1), the validator's four cli cells (4), verdict.sh's two (2), the validator each of those
+# and each of their two in-process twins starts (4), and the forced-failure grep stub (4: a #!/bin/bash script refusal
+# cell D puts first on PATH, so every grep the validator runs under it is a start).
 # inproc rows (fx_inproc, one per source, 9): the shipped validator 4 times (each time a drive group returns to it),
 # the lone copy, the script-relative copy, the reader control, the empty-file control and the refusal control, each copy
-# at a path ending in core/scripts/validate-escalation-status-vocabulary.sh. The `*` row is NOT re-measured: the stub
-# grep starts shrink with the removed mutant copies; the counted run states it.
-14 *
-6 core/scripts/validate-escalation-status-vocabulary.sh
+# at a path ending in core/scripts/validate-escalation-status-vocabulary.sh.
+16 *
+8 core/scripts/validate-escalation-status-vocabulary.sh
 2 core/scripts/verdict.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-72 inproc:core/scripts/validate-escalation-status-vocabulary.sh
+73 inproc:core/scripts/validate-escalation-status-vocabulary.sh
+2 inproc:core/scripts/verdict.sh

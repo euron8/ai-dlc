@@ -10,3 +10,4 @@ core/fixtures/lib/layout.sh
 core/fixtures/reconcile-emit-report/run.sh
 core/fixtures/reconcile-emit-report/seed.sh
 core/fixtures/reconcile-emit-report-b/run.sh
+core/fixtures/lib/inproc-drive.sh

@@ -34,7 +34,8 @@ change. Building good arms is `fixture-mutants.md`'s; shipping is `fixture-ship-
   `world_install <root> <dir>`. `hook-drive.sh`: `hook_drive [--hook <path>] <tree> <out> [NAME=value ...] [--
   <args>]`, which prints the hook's status and runs it with `GIT_*` unset, stdin `/dev/null`,
   `AI_DLC_READSET_LIVE_TRACE=0` and the store `<tree>.verdicts`; it sets no `AI_DLC_FIXTURE_JOBS` (a nested pool is
-  capped at two workers). `inproc.sh`: `inproc_load`, `inproc_run`. `mutant.sh`: `fx_inproc`. `settled-net.sh`:
+  capped at two workers). `inproc.sh`: `inproc_load`, `inproc_run`. `mutant.sh`: `fx_inproc`. `inproc-drive.sh`: `inproc_mark`, `prec_drive`, `drive_note`,
+  `drive_check`. `settled-net.sh`:
   `st_net`, `st_reap`. `layout.sh`: `fx_dist_layout`, `fx_skip_exit` (ends a subject-absent SKIP: exit 0 on a
   consumer, FIXTURE BROKEN in the distribution). `pool-span.sh`: `pool_span <hook> <out> <SPAN>...`, which writes the named hook spans under an
   exported store default of `<world>.verdicts` for the shell that sources `<out>` inside its world. Enforcer: `core/fixtures/suite-dispatch-order/run.sh` hook_drive, world_git, report_end;

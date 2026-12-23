@@ -22,5 +22,7 @@ cli core/scripts/wait-for-deliverable.sh eq-mk_ok
 cli core/scripts/wait-for-deliverable.sh eq-mk_no
 cli core/hooks/ai-dlc-content-seal.sh eq-hk_row
 cli core/hooks/ai-dlc-content-seal.sh eq-hk_none
+cli core/scripts/partition-document.sh eq-pdc_ok
+cli core/scripts/partition-document.sh eq-pdc_no
 # The CLI --mark of eq-mk_ok records the replaced file's seal through the seal as a child program.
 nested core/scripts/wait-for-deliverable.sh core/scripts/content-seal.sh why=the --mark CLI run of eq-mk_ok starts the shipped seal as a program for --record-expect and the marker admission

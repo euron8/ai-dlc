@@ -17,12 +17,69 @@ trap 'rm -rf "$WORK"' EXIT
 . "$WORK/env.sh"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 
-detect() { bash "$SCRIPT" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null; }
+# IN PROCESS (BL-878). The subject is loaded once and every drive calls rlc_main through inproc_run. A CORE FIXTURE SHIPS AHEAD
+# OF ITS SUBJECT, so the shape is checked before anything is loaded: a subject with neither half of the wrap (the
+# `rlc_main() {` line, the column-0 source guard) predates it and SKIPs; exactly one half is a respelled subject this
+# fixture cannot drive and FAILs; an unreadable one is a fixture error.
+wrap_bit() { # wrap_bit <grep exit> -> 1 the line is there, 0 it is not; exit 2 on an unreadable subject
+  [ "$1" -le 1 ] || { echo "FIXTURE ERROR: cannot read $SCRIPT (grep exit $1) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  printf '%s' $((1 - $1))
+}
+grep -qxF 'rlc_main() {' "$SCRIPT"; _wrap="$(wrap_bit $?)" || exit 2
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SCRIPT"; _wrap="$_wrap$(wrap_bit $?)" || exit 2
+case "$_wrap" in
+  11) : ;;
+  00) echo "SKIP: retired-layer-contract: $SCRIPT predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  *) bad "$SCRIPT carries one half of the in-process wrap (rlc_main line, column-0 source guard: $_wrap) -- a respelled subject this fixture cannot drive"
+     report_end retired-layer-contract ;;
+esac
+# Named only past the gate: a SKIP above names no `!` input, so on a consumer core/scripts/hermetic-run.sh excuses the inputs and
+# records a PENDING row, not an ordinary pass.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh"
+# The load sources the subject in THIS shell: a top-level `exit` in it would end the fixture with nothing asserted, so the
+# EXIT trap names that and still removes the seeded tree; the cleanup trap is reinstalled once the load is over.
+trap 'echo "FIXTURE BROKEN: loading $SCRIPT ended the run" >&2; rm -rf "$WORK"; exit 2' EXIT
+inproc_load "$SCRIPT" || { echo "FIXTURE BROKEN: inproc_load of $SCRIPT failed" >&2; exit 2; }
+trap 'rm -rf "$WORK"' EXIT
+
+# THE PASS LEDGER. A drive sits in `$( )` and in pipelines, where its status is lost, so each pass clears $PASS_RC, writes
+# its status there, and adds a `start` and an `end <want> <got>` row to $PASSES. inproc_run answers a refusal with 125 or 126
+# and an EMPTY stdout, which would read as an allow or as silence; passes_ok refuses it.
+PASS_RC="$WORK/pass.rc"; PASSES="$WORK/passes"; : > "$PASSES"
+pass_start() { : > "$PASS_RC"; echo start >> "$PASSES"; }
+pass_end() { echo "$2" > "$PASS_RC"; echo "end $1 $2" >> "$PASSES"; return "$2"; } # pass_end <want> <got>
+pass_rc() { local r=""; read -r r < "$PASS_RC"; printf '%s' "${r:-none}"; }
+passes_ok() { # -> 0 when at least one pass ran, every one that started ended, and each ended with the status it wanted
+  # `nonzero` is the want of a pass that ends in the SHELL's own refusal of an unset parameter, whose status is bash's to choose.
+  PASS_WHY="$(awk 'function met(w, g) { return w == "nonzero" ? (g ~ /^[0-9]+$/ && g != 0 && g != 125 && g != 126) : w == g }
+    $1 == "start" { s++ } $1 == "end" { e++; if (!met($2, $3)) { b++; w = w " " $3 "(want " $2 ")" } }
+    END { printf "%d started, %d ended, %d with another status%s", s, e, b, w; exit !(s > 0 && s == e && b == 0) }' "$PASSES")"
+}
+# EVERY PASS GETS ITS OWN EMPTY MEMO DIRECTORY, never one a pass before it filled: lib.sh builds a run's private memo only at
+# BASH_SUBSHELL 0, which an in-process pass never is, and a shared one would let a cached listing answer for a later world.
+drive() { # drive <want exit> <stderr file> <script> [args...] -> the detector's stdout; one in-process pass
+  local want="$1" err="$2" s="$3" memo; shift 3
+  memo="$(mktemp -d "$WORK/memo.XXXXXX")" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
+  pass_start
+  ( AI_DLC_RECONCILE_MEMO="$memo" inproc_run "$s" rlc_main "$@" ) 2> "$err"
+  pass_end "$want" "$?"
+}
+# Five of the worlds below are also cli cells (cells.decl): `cell` keeps that pass's stdout, stderr and exit, and the twins
+# at the end start the program once on the same arguments and compare.
+EQ="$WORK/eq"; mkdir -p "$EQ" || { echo "FIXTURE ERROR: mkdir $EQ failed" >&2; exit 2; }
+cell() { # cell <cell> <want exit> [args...] -> $EQ/<cell>.ip.{out,err,rc}
+  local c="$1" want="$2"; shift 2
+  drive "$want" "$EQ/$c.ip.err" "$SCRIPT" "$@" > "$EQ/$c.ip.out"; pass_rc > "$EQ/$c.ip.rc"
+}
 
 echo "retired-layer-contract:"
 
-OUT="$(detect)"
+cell cli-rows 0 "$DIST" "$BASE" "$THEIRS" "$CONSUMER"
+OUT="$(cat "$EQ/cli-rows.ip.out")"
 
 # --- Assertion 0: SANITY — the detector produced SOMETHING ---------------------
 # Every negative assertion below would score a false pass against a detector that is
@@ -77,8 +134,9 @@ grep -q 'retro-domain.md' <<<"$OUT" \
 # genuinely empty, which is the case this arm names.
 # ONE RUN OF THE NOTHING-RETIRED WORLD, stdout and stderr captured together: assertions 5, 5b and 9
 # all read this single invocation (they used to run the detector four times for the same state).
-NOOP="$(bash "$SCRIPT" "$DIST" "$BASE" "$BASE" "$CONSUMER" 2>"$WORK/noop.err")"
-NOOPERR="$(cat "$WORK/noop.err")"
+cell cli-noop 0 "$DIST" "$BASE" "$BASE" "$CONSUMER"
+NOOP="$(cat "$EQ/cli-noop.ip.out")"
+NOOPERR="$(cat "$EQ/cli-noop.ip.err")"
 [ -z "$NOOP" ] && ok "a release that retires nothing reports no finding" \
   || bad "the detector reported a finding when base and theirs are identical — it is not deriving the retired set"
 
@@ -108,8 +166,9 @@ EMPTYC="$WORK/empty-consumer"
 mkdir -p "$EMPTYC/.claude/skills/ai-dlc/overrides" "$EMPTYC/.claude/skills/ai-dlc/extensions"
 printf '# nothing here speaks any core contract shape\n' \
   > "$EMPTYC/.claude/skills/ai-dlc/overrides/inert.md"
-DENOMOUT="$(bash "$SCRIPT" "$DIST" "$BASE" "$THEIRS" "$EMPTYC" 2>"$WORK/denom.err")"
-DENOM="$(cat "$WORK/denom.err")"
+cell cli-nomatch 0 "$DIST" "$BASE" "$THEIRS" "$EMPTYC"
+DENOMOUT="$(cat "$EQ/cli-nomatch.ip.out")"
+DENOM="$(cat "$EQ/cli-nomatch.ip.err")"
 grep -qE 'retired shape\(s\) checked against [1-9][0-9]* layer file\(s\)' <<<"$DENOM" \
   && ok "a scanned-but-no-match run reports its denominator, so the zero has a control" \
   || bad "a scanned-but-no-match run reported no denominator — the zero cannot be told from one that opened nothing"
@@ -123,7 +182,8 @@ grep -qE 'retired shape\(s\) checked against [1-9][0-9]* layer file\(s\)' <<<"$D
 # An unreadable setup-sites.md, the rulebook LIST rather than the base ref, is arm U1 below.
 # 'no shapes found' and 'nothing was retired' are the same empty output. If the rulebook
 # cannot be read the detector must say so, or it passes vacuously on every release.
-ERRTXT="$(bash "$SCRIPT" "$DIST" deadbeefdeadbeefdeadbeef "$THEIRS" "$CONSUMER" 2>&1 >/dev/null)"
+cell cli-refusal 2 "$DIST" deadbeefdeadbeefdeadbeef "$THEIRS" "$CONSUMER"
+ERRTXT="$(cat "$EQ/cli-refusal.ip.err")"
 grep -q 'refusing to report clean' <<<"$ERRTXT" \
   && ok "an unreadable base warns loudly instead of reporting clean" \
   || bad "an unreadable base produced no warning — the detector would pass vacuously whenever the rulebook cannot be read"
@@ -149,7 +209,7 @@ pcount() { printf '%s\n' "$1" | awk -F'\t' -v f="$2" '$2 ~ f && $3 ~ /^path:/' |
 # --- Assertion 7: the arm fires on a release that retired ONLY a path --------
 # The discriminating world. A detector whose early exit still keys on `RETIRED` alone
 # returns before reaching the path arm here and emits nothing at all.
-PONLY="$(bash "$SCRIPT" "$DIST" "$BASE" "$PATH_ONLY" "$CONSUMER" 2>"$WORK/ponly.err")"
+PONLY="$(drive 0 "$WORK/ponly.err" "$SCRIPT" "$DIST" "$BASE" "$PATH_ONLY" "$CONSUMER")"
 PONLYERR="$(cat "$WORK/ponly.err")"
 if [ -n "$PONLY" ]; then
   ok "a release retiring a rulebook PATH and no shape produces output at all"
@@ -321,26 +381,26 @@ fx_stub() {  # <name> <case-pattern> -> FX_STUB, a directory holding a `git` fai
   chmod +x "$FX_STUB/git"
 }
 FX_RC=0
-fx_run() {  # <script> <stub-dir> -> FX_RC, $FX/out, $FX/err. A fresh process each time, and no
-            # inherited memo, so a cached listing cannot answer in place of the stubbed git.
+fx_run() {  # <script> <stub-dir> <want exit> -> FX_RC, $FX/out, $FX/err. drive gives each pass an empty memo of
+            # its own, so a cached listing cannot answer in place of the stubbed git.
   : > "$2/LOG"
-  PATH="$2:$PATH" AI_DLC_RECONCILE_MEMO="" bash "$1" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$FX/out" 2> "$FX/err"
+  PATH="$2:$PATH" drive "$3" "$FX/err" "$1" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$FX/out"
   FX_RC=$?
 }
 fx_fired() { local n; n="$(grep -c . "$1/LOG")" || n=0; printf '%s' "$n"; }
 fx_f1() {  # <script> -> 0 when F1 holds
-  fx_stub f1 "*\"ls-tree -r --name-only ${THEIRS}\"*"; fx_run "$1" "$FX_STUB"
+  fx_stub f1 "*\"ls-tree -r --name-only ${THEIRS}\"*"; fx_run "$1" "$FX_STUB" 2
   [ "$(fx_fired "$FX_STUB")" -gt 0 ] && [ "$FX_RC" -eq 2 ] && [ ! -s "$FX/out" ] \
     && grep -q "rulebook tree listing at ${THEIRS} .*did not run (exit 128); no verdict" "$FX/err"
 }
 fx_f2() {
-  fx_stub f2 "*\" show ${BASE}:core/\"*"; fx_run "$1" "$FX_STUB"
+  fx_stub f2 "*\" show ${BASE}:core/\"*"; fx_run "$1" "$FX_STUB" 2
   [ "$(fx_fired "$FX_STUB")" -gt 0 ] && [ "$FX_RC" -eq 2 ] && [ ! -s "$FX/out" ] \
     && grep -q "reading core/.* at ${BASE} did not run (exit 128); no verdict" "$FX/err"
 }
 # SELF-PROBE FIRST, both directions. A stub on an argv nothing issues must fire 0 times and change
 # nothing (so a stub cannot pass an arm by breaking the harness), and the real stub must fire.
-fx_stub probe-miss '*"ls-tree --this-argv-is-never-issued"*'; fx_run "$SCRIPT" "$FX_STUB"
+fx_stub probe-miss '*"ls-tree --this-argv-is-never-issued"*'; fx_run "$SCRIPT" "$FX_STUB" 0
 FX_MISS_OUT="$(cat "$FX/out")"
 if [ "$(fx_fired "$FX_STUB")" -eq 0 ] && [ "$FX_RC" -eq 0 ] && [ "$FX_MISS_OUT" = "$OUT" ]; then
   ok "  stub self-probe: a stub claiming an argv this detector never issues fires 0 times and leaves the output byte-identical"
@@ -382,13 +442,14 @@ rlc_unreadable() { # rlc_unreadable <script-in-a-dir-copy> <dir|mode000> -> 0 wh
     dir)     mkdir "$d/setup-sites.md" || return 1; want="$RLC_U_EMPTY" ;;
     mode000) cp "$RLC_SRC/setup-sites.md" "$d/setup-sites.md" && chmod 000 "$d/setup-sites.md" || return 1; want="$RLC_U_UNREAD" ;;
   esac
-  bash "$1" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$FX/out" 2> "$FX/err"; FX_RC=$?
+  drive 2 "$FX/err" "$1" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$FX/out"; FX_RC=$?
   chmod 644 "$d/setup-sites.md" 2>/dev/null
   RLC_UWHY="rc=$FX_RC rows=$(grep -c . "$FX/out") err=$(head -1 "$FX/err" | cut -c1-140)"
   [ "$FX_RC" -eq 2 ] && [ ! -s "$FX/out" ] && grep -qE "$want" "$FX/err"
 }
 RLC_ROOT=0; [ "$(id -u)" -eq 0 ] && RLC_ROOT=1
-UNR="$WORK/unreadable-sites"; mkdir -p "$UNR"
+# The copy sits at the detector's own repo-relative path, and inproc_run loads IT, so it reads the setup-sites.md beside it.
+UNR="$WORK/unreadable-sites/core/skills/ai-dlc-update/reconcile"; mkdir -p "$UNR"
 if cp -R "$RLC_SRC"/. "$UNR"/ 2>/dev/null && [ -f "$UNR/lib.sh" ]; then
   if rlc_unreadable "$UNR/retired-layer-contract.sh" dir; then
     ok "U1 a setup-sites.md that is a DIRECTORY (awk reads it empty, exit 0) refuses as an EMPTY list: exit 2, no row ($RLC_UWHY)"
@@ -451,7 +512,7 @@ fi
 S1_WHY=""
 s1() {
   local o rc
-  o="$(bash "$1" "$DIST" "$SHAPELESS_BASE" "$SHAPELESS_THEIRS" "$CONSUMER" 2>/dev/null)"; rc=$?
+  o="$(drive 0 /dev/null "$1" "$DIST" "$SHAPELESS_BASE" "$SHAPELESS_THEIRS" "$CONSUMER")"; rc=$?
   S1_WHY="rc=$rc rows=$(printf '%s\n' "$o" | grep -c .)"
   [ "$rc" -eq 0 ] || return 1
   [ -n "$(awk -F'\t' '$1 == "RETIRED-LAYER-CONTRACT" && $2 == ".claude/skills/ai-dlc/extensions/steps-domain/path-entry-spelling.md" && $3 == "path:core/skills/ai-dlc/steps/route.md"' <<<"$o")" ] || return 1
@@ -464,6 +525,42 @@ if [ "$S_RUN" = 1 ]; then
     bad "S1 a shapeless base rulebook swallowed the retired-path row ($S1_WHY) -- a base carrying no contract shape is a result, not a refusal, and the path subtraction still has a subject"
   fi
 fi
+
+# =============================================================================
+# THE cli CELLS (cells.decl): the detector run as a PROGRAM once per distinct outcome
+#
+# Each twin is one tagged start on the arguments of an in-process pass above, byte-compared with that pass on stdout, stderr
+# and exit, and asserted on its own outcome, so two runs that both printed nothing cannot read as equivalent.
+# =============================================================================
+echo
+echo "  --- the detector as a program ---"
+rc_is() { # rc_is <want: a status, or nonzero> <got>; nonzero excludes inproc_run's own refusals, 125 and 126
+  case "$1:$2" in nonzero:0|nonzero:125|nonzero:126|nonzero:) return 1 ;; nonzero:*) return 0 ;; esac
+  [ "$1" = "$2" ]
+}
+twin() { # twin <cell> <want exit> <out|err> <phrase> <label> [args...]
+  local c="$1" want="$2" ch="$3" ph="$4" lb="$5" f d=""; shift 5
+  FXCELL="$c" bash "$SCRIPT" "$@" > "$EQ/$c.cl.out" 2> "$EQ/$c.cl.err"; printf '%s' "$?" > "$EQ/$c.cl.rc"
+  for f in rc out err; do cmp -s "$EQ/$c.ip.$f" "$EQ/$c.cl.$f" || d="$d $f"; done
+  if [ -z "$d" ] && rc_is "$want" "$(cat "$EQ/$c.cl.rc")" && grep -qF -- "$ph" "$EQ/$c.cl.$ch"; then
+    ok "$c: $lb, exactly as the in-process pass does (stdout, stderr, exit $want)"
+  else
+    bad "$c: the program and the in-process pass differ in {${d# }}, or the outcome is not exit $want with '$ph' on $ch: $(twin_show "$c")"
+  fi
+}
+twin_show() { local s f; for s in ip cl; do for f in rc out err; do printf '%s.%s=[%s] ' "$s" "$f" "$(head -c 300 "$EQ/$1.$s.$f")"; done; done; }
+cell cli-usage nonzero
+twin cli-rows 0 out 'path:core/skills/ai-dlc/steps/route.md' "the program prints its rows" "$DIST" "$BASE" "$THEIRS" "$CONSUMER"
+twin cli-noop 0 err 'NO layer file was opened' "the program prints the nothing-retired NOTE" "$DIST" "$BASE" "$BASE" "$CONSUMER"
+twin cli-nomatch 0 err 'checked against 1 layer file(s)' "the program prints the no-match NOTE with its denominators" "$DIST" "$BASE" "$THEIRS" "$EMPTYC"
+twin cli-refusal 2 err 'refusing to report clean' "the program refuses an unreadable base" "$DIST" deadbeefdeadbeefdeadbeef "$THEIRS" "$CONSUMER"
+twin cli-usage nonzero err '1: usage: retired-layer-contract.sh' "the program with no argument prints its usage"
+if ! cmp -s "$EQ/cli-rows.cl.out" "$EQ/cli-refusal.cl.out" && ! cmp -s "$EQ/cli-rows.cl.rc" "$EQ/cli-refusal.cl.rc"; then
+  ok "cli cells discriminate: the run that prints rows and the run that refuses differ in stdout and exit"
+else bad "cli cells do not discriminate: cli-rows and cli-refusal gave the same stdout or the same exit"; fi
+
+if passes_ok; then ok "every in-process pass ran to its end with the exit status its arm expects"
+else bad "an in-process pass did not run as its arm expects ($PASS_WHY) -- its empty output is not an answer"; fi
 
 echo
 report_end retired-layer-contract

@@ -3,3 +3,7 @@
 # byte with the in-process answer: no arguments (exit 1) and the passing apply (exit 0).
 cli core/skills/ai-dlc-update/reconcile/apply.sh cli-refuse
 cli core/skills/ai-dlc-update/reconcile/apply.sh cli-pass
+nested core/skills/ai-dlc-update/reconcile/apply.sh core/skills/ai-dlc-update/reconcile/unregistered-drift.sh why=the apply runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/apply.sh core/skills/ai-dlc-update/reconcile/layer-drift.sh why=the apply runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/apply.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the apply runs the classifier as its own child
+nested core/skills/ai-dlc-update/reconcile/unregistered-drift.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the drift scan runs the classifier as its own child

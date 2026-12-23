@@ -54,15 +54,15 @@ NAME="adversarial-shard-merge"
 # are 8-line drivers that exec this file with their group, so the pre-push pool starts each on its own; no `--group`
 # is shard a. The functions the units share (eq_pair, eq_arm) sit outside every unit; the rest of a unit's functions
 # are defined by the unit.
-#   a  core subj doc rs ch h   B3/clean files mode, the CLI seam (EQ), section mode D, subject mode U, --check-header, the
-#                              reserved-form refusals, the cross-owner arms
+#   a  core subj doc rs rnd ch h   B3/clean files mode, the CLI seam (EQ), section mode D, subject mode U, --check-header, the
+#                              reserved-form refusals, the cross-owner arms, round-run.sh over the real merge
 #   b  xs fi fg                X (K=8 cross groups), the series stem S, the finding id FI, fences. DIST-ONLY: the shipped
 #                              merge in place over worlds this file builds
 #   c  dv b726 ri              the derived set DV/PC (BL-911), BL726, the repair-introduced class RI (BL-1175)
 #   d  rr sd cs k t            re-run RR/DW, the summed prior scope, --check-shard CS, arm K, the dispatch id T (the
 #                              real remediation-guard hook in place)
 SHARDS="a b c d"
-UNITS_a="core subj doc rs ch h"
+UNITS_a="core subj doc rs rnd ch h"
 UNITS_b="xs fi fg"
 UNITS_c="dv b726 ri"
 UNITS_d="rr sd cs k t"
@@ -70,8 +70,9 @@ DIST_SHARDS="b"
 # The units whose verdict can depend on placement; the join fails if one is undeclared or dealt to a DIST_SHARDS
 # shard: core runs the in-place merge CLI and --pair-sep readers; dv reads the located rulebook and runs the
 # validator siblings in place; b726 reads the installed provenance schema; cs runs wait-for-deliverable in place;
-# k reads the located schema; t drives the real located remediation-guard hook; ri runs the validator sibling in place.
-PLACED_UNITS="core dv b726 cs k t ri"
+# k reads the located schema; t drives the real located remediation-guard hook; ri runs the validator sibling in place;
+# rnd runs round-run.sh, and through it the merge, look.sh and the validator, in place.
+PLACED_UNITS="core rnd dv b726 cs k t ri"
 GROUP=a
 while [ $# -gt 0 ]; do
   _a="$1"; shift
@@ -563,6 +564,38 @@ for cell in 'RS2|### F-1 (MAJOR) the ordinal map omits story 2' 'RS3|### MAJOR: 
   fi
 done
 fi # sg rs
+if sg rnd; then
+# ---- RND: round-run.sh over the REAL merge (BL-819). core/fixtures/look-sh drives round-run.sh over a stub merge; here one
+# successful merge and its UNCHANGED re-run go through the merge, look.sh, the convergence validator and snapshot-update.sh in
+# place. One world, two runs, one per outcome. The snapshot holds one open item naming the round and one that does not.
+RND="$SRCDIR/round-run.sh"
+if [ ! -f "$RND" ]; then
+  if fx_dist_layout "$HERE"; then bad "RND: no round-run.sh beside $MERGE"; else echo "  SKIP  RND: no round-run.sh beside $MERGE, which predates it"; fi
+else
+  echo "HERMETIC-CONSUMED core/scripts/round-run.sh"; echo "HERMETIC-CONSUMED core/scripts/look.sh"
+  RND_D="$(stem_world doc-p1)" || RND_D=""
+  [ -n "$RND_D" ] || broken "RND: the document world was not built"
+  RND_S="$(stem_s9 "$RND_D")"; RND_R="${RND_S%/_bmad-output/*}"; RND_SN="$RND_R/_bmad-output/pipeline-snapshot.md"
+  mkdir -p "$RND_R/.claude" || broken "RND: mkdir failed"
+  printf '%s\n' '# Pipeline Snapshot' '' '## Pipeline Position' '- current_step_file: architecture.md' '' '## Open Items' \
+    '- fan-out round doc-p1 since 1700000000' '- something else' '' '## Recent Activity' '- before' > "$RND_SN"
+  ( cd "$RND_R" && AI_DLC_PROJECT_ROOT="$RND_R" FXCELL=e2e-RND1 bash "$RND" merge --series "$RND_S/doc-adversarial-p" -- --document "$RND_S/test-strategy.md" "$RND_D" ) \
+    > "$WORK/rnd1" 2> "$WORK/rnd1.err" < /dev/null; RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(grep -c '^MERGED: .*doc-adversarial-p1[.]md ' "$WORK/rnd1")" = 1 ] \
+     && grep -q '^record .*s9/doc-adversarial-p1[.]md$' "$WORK/rnd1" && grep -q '^cycle-state exit=0 CONVERGED ' "$WORK/rnd1" \
+     && [ -s "$RND_S/doc-adversarial-p1.md" ] && [ "$(grep -c 'merged round doc-p1' "$RND_SN")" = 1 ] && has "$RND_SN" '- before' \
+     && ! has "$RND_SN" 'fan-out round doc-p1 since' && has "$RND_SN" '- something else'; then
+    ok "RND1: round-run.sh merge over the real merge: MERGED, the digest's record row, the cycle state, one activity line in the snapshot, the round's own open item closed and the other kept"
+  else bad "RND1: rc=$RC out=[$(cat "$WORK/rnd1")] err=[$(cat "$WORK/rnd1.err")] snap=[$(cat "$RND_SN")]"; fi
+  cp "$RND_SN" "$WORK/rnd.snap"
+  ( cd "$RND_R" && AI_DLC_PROJECT_ROOT="$RND_R" FXCELL=e2e-RND2 bash "$RND" merge --series "$RND_S/doc-adversarial-p" -- --document "$RND_S/test-strategy.md" "$RND_D" ) \
+    > "$WORK/rnd2" 2> "$WORK/rnd2.err" < /dev/null; RC=$?
+  if [ "$RC" -eq 0 ] && grep -q '^UNCHANGED: .*doc-adversarial-p1[.]md' "$WORK/rnd2" && grep -q '^record .*s9/doc-adversarial-p1[.]md$' "$WORK/rnd2" \
+     && grep -q '^SNAPSHOT-UNCHANGED ' "$WORK/rnd2" && [ "$(grep -c 'merged round doc-p1' "$RND_SN")" = 1 ] && cmp -s "$RND_SN" "$WORK/rnd.snap"; then
+    ok "RND2: the same command again: UNCHANGED, the digest again, SNAPSHOT-UNCHANGED, and the snapshot is byte-identical with its one activity line"
+  else bad "RND2: rc=$RC out=[$(cat "$WORK/rnd2")] err=[$(cat "$WORK/rnd2.err")] snap=[$(cat "$RND_SN")]"; fi
+fi
+fi # sg rnd
 if sg fi; then
 # ---- BL-958: THE FINDING ID (merge header). Predicates in lib.sh (p_t1 .. p_t1_dry).
 p_t1 "$MERGE" && ok "FI1: '### MAJOR — wiring check' and '### CRITICAL: x', counts agreeing -> each REFUSED naming 2.md:5, the keyed form and J3's source token, nothing written" \

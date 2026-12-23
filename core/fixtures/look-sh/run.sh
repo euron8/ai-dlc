@@ -3,7 +3,8 @@
 echo "HERMETIC-CONSUMED core/fixtures/lib/preamble.sh"
 # look-sh -- core/scripts/look.sh answers the lead's look-ups (story, round, script, gate, task, rule) as keyed rows,
 # prints `ABSENT <what>` for a missing input, caps its output and closes with `look: <n> rows, <u> unresolved`. The
-# `cites` cells are in core/fixtures/resolve-cited-paths, beside show-cites.sh's own.
+# `cites` cells are in core/fixtures/resolve-cited-paths, beside show-cites.sh's own. Then core/scripts/round-run.sh,
+# which runs a round's merge or join and prints `look.sh round --dir` after it.
 #
 # Usage: run.sh        Exit: 0 = every assertion holds, 1 = a regression, 2 = fixture broken.
 #
@@ -14,6 +15,11 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/preamble.sh"
 # gate_run.py's own worklist_path returns (its WORKLIST_PATH span, executed); a task output directory. Each
 # subcommand is called once per distinct state, in process (lk_main in a subshell), always with --root, and one
 # call is repeated from a different working directory and compared byte for byte.
+#
+# A SECOND WORLD for round-run.sh: an installed layout (scripts/ai-dlc/) holding copies of round-run.sh, look.sh and
+# snapshot-update.sh beside STUBS of the merge, the join and the convergence validator, whose output and exit each cell
+# writes. round-run.sh is called in process from the world's copy (rr_main in a subshell), so its siblings are the
+# world's; the look.sh it starts is the nested cell of cells.decl.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
@@ -24,7 +30,10 @@ for c in "$HERE/../../scripts/look.sh" "$HERE/../../../scripts/ai-dlc/look.sh"; 
 done
 [ -n "$SUBJ" ] || { echo "FIXTURE ERROR: cannot locate look.sh in either layout" >&2; exit 2; }
 SUBJ="$(cd "$(dirname "$SUBJ")" && pwd)/$(basename "$SUBJ")"
-echo "HERMETIC-CONSUMED $SUBJ"
+RRUN="$(dirname "$SUBJ")/round-run.sh"
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# look.sh and round-run.sh arrive together: with no driver, or one that predates its wrap, this tree's look.sh is older than these cells.
+[ -f "$RRUN" ] || { echo "SKIP: look-sh: no round-run.sh beside $SUBJ, which predates it"; fx_skip_exit "$HERE"; }
 SIB="$(dirname "$SUBJ")"
 command -v git >/dev/null 2>&1 || { echo "FIXTURE BROKEN: git not on PATH" >&2; exit 2; }
 PSET=""
@@ -45,6 +54,7 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/world.sh"
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 
 grep -qxF 'lk_main() {' "$SUBJ"; g1=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SUBJ"; g2=$?
@@ -53,6 +63,16 @@ if [ "$g1$g2" != 00 ]; then
   bad "$SUBJ lacks the in-process wrap (lk_main line: rc $g1, column-0 source guard: rc $g2)"
   report_end look-sh
 fi
+grep -qxF 'rr_main() {' "$RRUN"; g1=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$RRUN"; g2=$?
+case "$g1$g2" in
+  00) : ;;
+  11) echo "SKIP: look-sh: $RRUN predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  01|10) bad "$RRUN carries one half of the in-process wrap (rr_main line: rc $g1, column-0 source guard: rc $g2)"; report_end look-sh ;;
+  *) echo "FIXTURE BROKEN: cannot read $RRUN" >&2; exit 2 ;;
+esac
+echo "HERMETIC-CONSUMED $SUBJ"
+echo "HERMETIC-CONSUMED $RRUN"
 fx_inproc "$SUBJ"
 . "$SUBJ" || { echo "FIXTURE BROKEN: sourcing $SUBJ failed" >&2; exit 2; }
 declare -F lk_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $SUBJ defined no lk_main" >&2; exit 2; }
@@ -100,6 +120,87 @@ printf 'part\n' > "$PA/s7/shards/demo-repair-p2/1.md"
 printf 'JOINED: _bmad-output/planning-artifacts/s7/demo-repair-p2.md (1 parts, 1 writers)\nnested: noise\nLANE-COUNT: 1\nFANIN: CROSS: cross.md#F-1\n' \
   > "$PA/s7/shards/demo-repair-p2/.join-plan"
 printf '# findings-partition v1\nserial\tcross.md#F-1\ta.md\nlane\t1.md#F-2\tb.md\nserial\tcross.md#F-3\ta.md\n' > "$PA/s7/shards/demo-repair-p2/.findings-partition"
+# round --dir: a merged review pass (two shards, one of them with a fenced heading that is no finding) and a repair
+# directory with no -p<N> in its name, whose joined record holds more entries than the cap has rows.
+mkdir -p "$PA/s7/shards/rv-p3" "$PA/s7/shards/big-repair" || { echo "FIXTURE BROKEN: mkdir failed" >&2; exit 2; }
+printf 'body\n\nseat-complete: x\n' > "$PA/s7/shards/rv-p3/1.md"; cp "$PA/s7/shards/rv-p3/1.md" "$PA/s7/shards/rv-p3/2.md"
+cat > "$PA/s7/rv-adversarial-p3.md" <<'P'
+# Pass 3
+
+## Shard: story 1
+
+## Findings
+
+### F-1 — CRITICAL — the first one
+stories: 1
+
+### F-2 — MINOR — a small one
+stories: 1
+
+```
+### F-9 — MAJOR — quoted, not a finding
+```
+
+## Shard: story 2
+
+## Findings
+
+### F-1 — MAJOR — the second one
+stories: 2
+
+<!-- SKILL_INVOCATION_PROVENANCE v1
+verdict: EXIT_CONDITION_NOT_MET
+resolves_divergence: rv-resolution-p2.md
+findings_critical: 1
+findings_major: 1
+findings_minor: 1
+SKILL_INVOCATION_PROVENANCE_END -->
+P
+# The next pass of the same series carries a CRITICAL that a part shard and the cross shard both filed: the header counts it
+# once and records the pair, the body holds both. The count, measure and verdict lines are spelled and ordered as that merge
+# writes them; its id, time and artifact lines are left out.
+mkdir -p "$PA/s7/shards/rv-p4" || { echo "FIXTURE BROKEN: mkdir failed" >&2; exit 2; }
+cp "$PA/s7/shards/rv-p3/1.md" "$PA/s7/shards/rv-p4/1.md"; cp "$PA/s7/shards/rv-p3/1.md" "$PA/s7/shards/rv-p4/cross.md"
+cat > "$PA/s7/rv-adversarial-p4.md" <<'P'
+# Pass 4
+
+## Shard: story 1
+
+## Findings
+
+### C1 — CRITICAL — the deadline contradicts the answer
+stories: 1
+
+## Shard: cross-story
+
+## Findings
+
+### C1 — CRITICAL — two requirements disagree on the deadline
+stories: 1, 2
+
+<!-- SKILL_INVOCATION_PROVENANCE v1
+skill: ai-dlc-adversary-review
+mode: subagent
+findings_critical: 1
+findings_critical_prior_scope: 1
+findings_critical_paired: 1
+findings_major: 0
+findings_major_underived: 0
+findings_major_repair_introduced: 0
+findings_major_unjoined: 0
+repair_share_measure: words
+findings_minor: 0
+verdict: EXIT_CONDITION_NOT_MET
+SKILL_INVOCATION_PROVENANCE_END -->
+P
+printf 'part\n\nseat-complete: x\n' > "$PA/s7/shards/big-repair/1.md"; printf 'part\n' > "$PA/s7/shards/big-repair/2.md"
+printf 'JOINED: elsewhere/big-repair.md (2 parts, 2 writers)\nLANE-ITEM: 1 ESCALATED: 2.md F-1\nESCALATED-COUNT: 2\nLANE-COUNT: 1\n' > "$PA/s7/shards/big-repair/.join-plan"
+{
+  printf '# joined\n\n<!-- shard: 1.md -->\n- artifact_sha_before: %s\n- artifact_sha_after: %s\n' aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb
+  i=1; while [ "$i" -le 70 ]; do printf '\n### F-%s — MINOR\n- source: 1.md#F-%s\n- disposition: skipped\n' "$i" "$i"; i=$((i + 1)); done
+  printf '\n### F-71 — MAJOR\n- disposition: escalated\n\n```\n- disposition: repaired\n```\n'
+  printf '\n<!-- shard: 2.md -->\n\n### F-1 — MAJOR\n- source: 2.md#F-1\n- disposition: escalated\n\n### F-2 — MAJOR\n- disposition: repaired\n- closes: 1.md F-71 — MAJOR\n'
+} > "$PA/s7/big-repair.md"
 # Gate: two plans for story 1-2, the p2 one newer by mtime; a checkpoint ledger and its worklist; a task output.
 printf 'story: 1-2\ngate: 1\npass: 1\nsha: 1111\ngate-log: WARN old\n' > "$IA/s7/gate-transition/1-2-g1-p1.plan"
 printf 'story: 1-2\ngate: 1\npass: 2\nsha: 2222\nroute: narrowed\ngate-log: WARN a\ngate-log: SKIP b\n' > "$IA/s7/gate-transition/1-2-g1-p2.plan"
@@ -203,14 +304,14 @@ else bad "story 9-9: rc=$RC out=[$OUT]"; fi
 # --- round ----------------------------------------------------------------------------------------------------------
 lk round round demo
 if [ "$RC" -eq 0 ] && has "round demo pass=2 sprint=7" && ! hasre 'demo-p1' \
-   && has "_bmad-output/planning-artifacts/s7/shards/demo-p2/ seats=62 marked=1" \
+   && has "_bmad-output/planning-artifacts/s7/shards/demo-p2/ seats=62 marked=1 kind=review" \
    && has "_bmad-output/planning-artifacts/s7/shards/demo-p2/ STATUS -- 0 delivered, 62 not. Nothing slept, nothing was written, no beat was charged." \
-   && has "_bmad-output/planning-artifacts/s7/shards/demo-repair-p2/ seats=1 marked=0" \
+   && has "_bmad-output/planning-artifacts/s7/shards/demo-repair-p2/ seats=1 marked=0 kind=repair" \
    && has "_bmad-output/planning-artifacts/s7/shards/demo-repair-p2/.join-plan:3:LANE-COUNT: 1" \
    && has "_bmad-output/planning-artifacts/s7/shards/demo-repair-p2/.join-plan:4:FANIN: CROSS: cross.md#F-1" \
    && has "ABSENT joined record _bmad-output/planning-artifacts/s7/demo-repair-p2.md" \
    && hasre '^_bmad-output/planning-artifacts/s7/shards/demo-repair-p2/.findings-partition: .*serial=2' \
-   && has "ABSENT _bmad-output/planning-artifacts/s7/shards/demo-p2/.join-plan (not joined)" \
+   && has "ABSENT merged pass _bmad-output/planning-artifacts/s7/demo-adversarial-p2.md (not merged)" \
    && hasre '^WAITING +[^ ]*demo-p2/01.md -- no join armed' && hasre '^TRUNCATED [0-9]+ more rows' \
    && hasre '^look: [0-9]+ rows, 2 unresolved$'; then
   ok "round demo: past the cap, every dir's summary (seats, marked, STATUS, join-plan keys, partition lanes, ABSENT joined record) precedes the truncated seat rows; the newest pass (2, not 1); the WAITING reason passed through"
@@ -219,6 +320,60 @@ lk roundx round nostep
 if [ "$RC" -eq 0 ] && has "ABSENT shard dir _bmad-output/planning-artifacts/s7/shards/nostep-p<N> or nostep-*-p<N>" && closing "look: 1 rows, 1 unresolved"; then
   ok "round nostep: no shard dir prints ABSENT"
 else bad "round nostep: rc=$RC out=[$OUT]"; fi
+S7=_bmad-output/planning-artifacts/s7
+lk review round --dir "$S7/shards/rv-p3"
+if [ "$RC" -eq 0 ] && [ "$(head -1 <<<"$OUT")" = "$S7/shards/rv-p3/ seats=2 marked=2 kind=review" ] \
+   && has "record $S7/rv-adversarial-p3.md" \
+   && has "header verdict=EXIT_CONDITION_NOT_MET resolves_divergence=rv-resolution-p2.md findings_critical=1 findings_major=1 findings_minor=1" \
+   && has "body CRITICAL=1 MAJOR=1 MINOR=1 NIT=0" \
+   && has "rv-adversarial-p3.md:7 shard=1.md stories=1 F-1 — CRITICAL — the first one" \
+   && has "rv-adversarial-p3.md:21 shard=2.md stories=2 F-1 — MAJOR — the second one" \
+   && [ "$(grep -c '^rv-adversarial-p3.md:' <<<"$OUT")" -eq 2 ] && hasre '^look: [0-9]+ rows, 0 unresolved$'; then
+  ok "round --dir on a merged review: its record, the pass header's counts equal to the body's, one row per CRITICAL and MAJOR with its shard, no row for the MINOR or the fenced heading, and nothing reads as not joined"
+else bad "round --dir review: rc=$RC out=[$OUT] err=[$(cat "$WORK/review.err")]"; fi
+lk paired round --dir "$S7/shards/rv-p4"
+if [ "$RC" -eq 0 ] && has "record $S7/rv-adversarial-p4.md" \
+   && has "header findings_critical=1 findings_critical_prior_scope=1 paired=1 findings_major=0 findings_major_underived=0 findings_major_repair_introduced=0 findings_major_unjoined=0 findings_minor=0 verdict=EXIT_CONDITION_NOT_MET" \
+   && has "body CRITICAL=2 MAJOR=0 MINOR=0 NIT=0"; then
+  ok "round --dir on a pass whose header counts a twice-filed CRITICAL once: the header row reads paired=1 beside findings_critical=1, and the body row counts both"
+else bad "round --dir paired: rc=$RC out=[$OUT] err=[$(cat "$WORK/paired.err")]"; fi
+lk repair round --dir "$R/$S7/shards/big-repair"
+MORE="$(sed -n 's/^TRUNCATED [0-9]* more rows (the rest: .* round --dir \([^ ]*\) --from \([0-9]*\))$/\1 \2/p' <<<"$OUT")"
+if [ "$RC" -eq 0 ] && has "$S7/shards/big-repair/ seats=2 marked=1 kind=repair" && has "$S7/shards/big-repair/.join-plan:3:ESCALATED-COUNT: 2" \
+   && has "$S7/shards/big-repair/.join-plan:4:LANE-COUNT: 1" && has "record $S7/big-repair.md" \
+   && has "dispositions entries=73 skipped=70 escalated=2 repaired=1" \
+   && has "part 1.md entries=71 skipped=70 escalated=1 artifact_sha=aaaaaaaaaaaa..bbbbbbbbbbbb marker=complete" \
+   && has "part 2.md entries=2 escalated=1 repaired=1 marker=none" \
+   && hasre '^big-repair.md:[0-9]+ escalated closed-by=big-repair.md:[0-9]+ part=1.md F-71 — MAJOR$' \
+   && hasre '^big-repair.md:[0-9]+ escalated part=2.md F-1 — MAJOR source=2.md#F-1$' \
+   && [ "${MORE% *}" = "$S7/shards/big-repair" ] && [ "$(wc -c <<<"$OUT")" -le 4500 ]; then
+  ok "round --dir on a repair named without -p<N>, past the cap: every count row, each part's marker or none, both escalated entries (one closed by a later entry), and the command for the rest"
+else bad "round --dir repair: rc=$RC more=[$MORE] out=[$OUT] err=[$(cat "$WORK/repair.err")]"; fi
+OUT1="$OUT"; lk rest round --dir "$S7/shards/big-repair" --from "${MORE##* }"
+if [ "$RC" -eq 0 ] && [ -n "$MORE" ] && [ "$(grep -c '^big-repair.md:[0-9]* skipped ' <<<"$OUT1$(printf '\n%s' "$OUT")")" -eq 70 ] \
+   && has "$S7/shards/big-repair/.join-plan:2:LANE-ITEM: 1 ESCALATED: 2.md F-1" && ! hasre '^TRUNCATED' && [ "$(tail -1 <<<"$OUT")" = "$(tail -1 <<<"$OUT1")" ]; then
+  ok "round --from: the two outputs together hold each of the 70 rows once, the plan's LANE-ITEM row follows them, and the closing count is the same"
+else bad "round --from: rc=$RC more=[$MORE] out=[$OUT]"; fi
+# An elicitation directory no merge reads: its shard files are the record, so nothing about it is ABSENT.
+mkdir -p "$PA/s7/shards/demo-elicitation" || { echo "FIXTURE BROKEN: mkdir failed" >&2; exit 2; }
+printf '## Findings\n\n### E-1 — MINOR — small\nstories: 1\n\nseat-complete: x\n' > "$PA/s7/shards/demo-elicitation/1.md"
+printf '## Findings\n\n### E-2 — MAJOR — the big one\nstories: 2\n\nseat-complete: x\n' > "$PA/s7/shards/demo-elicitation/2.md"
+lk elicit round --dir "$S7/shards/demo-elicitation"
+if [ "$RC" -eq 0 ] && has "$S7/shards/demo-elicitation/ seats=2 marked=2 kind=review" && has "record none: no merge reads $S7/shards/demo-elicitation/, the shard files are the record" \
+   && has 'body CRITICAL=0 MAJOR=1 MINOR=1 NIT=0' && grep -q '^demo-elicitation/2.md:3 .*E-2 — MAJOR — the big one$' <<<"$OUT" && ! grep -q '^ABSENT' <<<"$OUT"; then
+  ok "round --dir on an elicitation directory no merge reads: the shard files are named as the record, their MAJOR is printed, and no row reads ABSENT"
+else bad "round --dir elicitation: rc=$RC out=[$OUT] err=[$(cat "$WORK/elicit.err")]"; fi
+# A closing entry names its escalation byte for byte, emphasis included, as the join compares them.
+mkdir -p "$PA/s7/shards/bold-repair" || { echo "FIXTURE BROKEN: mkdir failed" >&2; exit 2; }
+printf 'part\n\nrepair-complete: x\n' > "$PA/s7/shards/bold-repair/1.md"
+printf '%s\n' '<!-- shard: 1.md -->' '### F-0 — MAJOR' '- disposition: escalated' '' '### **F-1** — MAJOR' '- disposition: escalated' '' '### F-2 — MAJOR' '- disposition: repaired' '- closes: 1.md **F-1** — MAJOR' > "$PA/s7/bold-repair.md"
+lk bold round --dir "$S7/shards/bold-repair"
+if [ "$RC" -eq 0 ] && has 'bold-repair.md:5 escalated closed-by=bold-repair.md:8 part=1.md **F-1** — MAJOR' && has 'bold-repair.md:2 escalated part=1.md F-0 — MAJOR'; then
+  ok "round --dir on a record whose escalated heading is bold: the entry a later one closes reads closed-by, its heading is printed as written, and the open one does not"
+else bad "round --dir bold: rc=$RC out=[$OUT] err=[$(cat "$WORK/bold.err")]"; fi
+lk nodir round --dir "$S7/shards/no-such-dir"
+if [ "$RC" -eq 0 ] && has "ABSENT shard dir $S7/shards/no-such-dir" && closing "look: 1 rows, 1 unresolved"; then ok "round --dir on a directory that is not there: ABSENT"
+else bad "round --dir absent: rc=$RC out=[$OUT]"; fi
 
 # --- script ---------------------------------------------------------------------------------------------------------
 SREL="$SIB/show-cites.sh"
@@ -304,4 +459,90 @@ lk usage
 if [ "$RC" -eq 2 ] && grep -qF 'usage: look.sh' "$WORK/usage.err"; then ok "no subcommand is refused with the usage line and exit 2"
 else bad "usage: rc=$RC err=[$(cat "$WORK/usage.err")]"; fi
 
-report_end look-sh 20
+# --- round-run.sh ---------------------------------------------------------------------------------------------------
+D="$WORK/drv"; DS="$D/scripts/ai-dlc"; DP=_bmad-output/planning-artifacts/s7; SNAP="$D/_bmad-output/pipeline-snapshot.md"
+mkdir -p "$DS" "$D/.claude" "$D/$DP/shards" && cp "$RRUN" "$SUBJ" "$SIB/snapshot-update.sh" "$SIB/validate-artifact-budget.sh" "$SIB/validate-held-stories.sh" \
+  "$SIB/validate-snapshot-conservation.sh" "$SIB/wait-for-deliverable.sh" "$SIB/wfd-start-of.sh" "$DS/" \
+  && cp -R "$PA/s7/shards/rv-p3" "$PA/s7/shards/big-repair" "$D/$DP/shards/" && cp "$PA/s7/rv-adversarial-p3.md" "$PA/s7/big-repair.md" "$D/$DP/" \
+  && world_git init -q "$D" \
+  || { echo "FIXTURE BROKEN: cannot build the driver world" >&2; exit 2; }
+# One stub for the merge and the join: it answers what the cell wrote. Sourced (look.sh does, for parse_shard), it is
+# the real merge.
+cat > "$DS/merge-adversarial-shards.sh" <<B
+#!/usr/bin/env bash
+if [ "\${BASH_SOURCE[0]}" != "\$0" ]; then . "$SIB/merge-adversarial-shards.sh"; return 0; fi
+printf '%s\n' "\$@" > "$D/stub.args"
+cat "$D/stub.out"; cat "$D/stub.err" >&2; exit "\$(cat "$D/stub.rc")"
+B
+cp "$DS/merge-adversarial-shards.sh" "$DS/join-remediator-shards.sh"
+printf '#!/usr/bin/env bash\nprintf "CONVERGED\\t%%s\\n" "$2"; exit 0\n' > "$DS/validate-adversarial-convergence.sh"
+RDPF="$WORK/dpn"; : > "$RDPF"
+rr_mark() { # the #inproc parent marker of one pass (core/fixtures/gate-resume/run.sh gr_mark's form)
+  local _n
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  _n="$(wc -l < "$RDPF" | tr -d ' ')"; echo x >> "$RDPF"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$_n" "${FXCOUNT_PARENT:-}" "$RRUN" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$_n"
+}
+# rr <label> <stub rc> <stub stdout> <args...>: one in-process call from the driver world's root.
+rr() {
+  local l="$1"; printf '%s' "$2" > "$D/stub.rc"; printf '%s' "$3" > "$D/stub.out"; printf 'stub stderr\n' > "$D/stub.err"; shift 3
+  rm -f "$D/stub.args"
+  ( cd "$D" && INPROC_LOADED="$RRUN" && rr_mark && inproc_run "$DS/round-run.sh" rr_main "$@" ) > "$WORK/$l.out" 2> "$WORK/$l.err" < /dev/null; RC=$?; OUT="$(cat "$WORK/$l.out")"
+}
+# rr_snap <open-item line>...: the snapshot every cell starts from.
+rr_snap() {
+  { printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: demo-step.md\n\n## Sprint Context\n- sprint_id: 7\n\n## Recent Activity\n- 2026-01-01T00:00:00Z older\n\n## Open Items\n'
+    printf -- '- %s\n' "$@"; printf '\n## Context Reminders\n- none\n'; } > "$SNAP"; cp "$SNAP" "$WORK/snap.was"
+}
+MLINE="MERGED: $D/$DP/rv-adversarial-p3.md verdict=EXIT_CONDITION_NOT_MET shards=2 critical=1 major=1
+"
+rr_snap "fan-out round rv-p2 since 100" "fan-out round rv-p3 since 200" "something else"
+rr d-merge 0 "$MLINE" merge --series "$DP/rv-adversarial-p" -- "$DP/shards/rv-p3"
+if [ "$RC" -eq 0 ] && [ "$(head -1 "$WORK/d-merge.out")" = "${MLINE%?}" ] && [ "$(cat "$WORK/d-merge.err")" = "stub stderr" ] \
+   && [ "$(cat "$D/stub.args")" = "$DP/shards/rv-p3" ] && has "body CRITICAL=1 MAJOR=1 MINOR=1 NIT=0" && has "cycle-state exit=0 CONVERGED $DP/rv-adversarial-p" \
+   && grep -qE "^- 20[0-9TZ:-]+ merged round rv-p3: $DP/rv-adversarial-p3.md verdict=EXIT_CONDITION_NOT_MET shards=2 critical=1 major=1\$" "$SNAP" \
+   && ! grep -qF 'fan-out round rv-p3 since' "$SNAP" && grep -qxF -- '- fan-out round rv-p2 since 100' "$SNAP" && grep -qxF -- '- something else' "$SNAP"; then
+  ok "round-run merge: the merge gets its arguments and its output passes through; then the digest, the cycle state, one activity line, and the round's own open item closed and no other"
+else bad "round-run merge: rc=$RC out=[$OUT] err=[$(cat "$WORK/d-merge.err")] snap=[$(cat "$SNAP")]"; fi
+rr_snap "fan-out round rv-p3 since 200"
+rr d-same 0 "UNCHANGED${MLINE#MERGED}" merge -- "$DP/shards/rv-p3"
+if [ "$RC" -eq 0 ] && hasre '^UNCHANGED: ' && has "body CRITICAL=1 MAJOR=1 MINOR=1 NIT=0" && has "SKIPPED cycle-state (no --series)" && has "SNAPSHOT-UNCHANGED (re-run)" && cmp -s "$SNAP" "$WORK/snap.was"; then
+  ok "round-run merge on an UNCHANGED record: the digest again, no --series reads SKIPPED, and the snapshot is byte-identical"
+else bad "round-run UNCHANGED: rc=$RC out=[$OUT]"; fi
+rr_snap "fan-out round rv-p3 since 200" "fan-out round rv-p3 since 300"
+rr d-two 0 "$MLINE" merge -- "$DP/shards/rv-p3"
+if [ "$RC" -eq 0 ] && grep -q ' merged round rv-p3: ' "$SNAP" && [ "$(grep -c '^- fan-out round rv-p3 since' "$SNAP")" -eq 2 ] && has "- fan-out round rv-p3 since 300" \
+   && hasre '^OPEN-ITEM-NOT-CLOSED 2 ' && hasre "^close the one this round opened: scripts/ai-dlc/snapshot-update.sh .*--close-item "; then
+  ok "round-run merge with two open items naming the round: the activity line is written, neither item is closed, and both are printed with the command that closes one"
+else bad "round-run two items: rc=$RC out=[$OUT] snap=[$(cat "$SNAP")]"; fi
+rr_snap "fan-out round rv-p3 since 200"
+rr d-refuse 2 "REFUSED: shard 2 is missing
+" merge -- "$DP/shards/rv-p3"
+if [ "$RC" -eq 2 ] && cmp -s "$WORK/d-refuse.out" "$D/stub.out" && cmp -s "$WORK/d-refuse.err" "$D/stub.err" && [ -s "$WORK/d-refuse.out" ] && cmp -s "$SNAP" "$WORK/snap.was"; then
+  ok "round-run merge, refused: both streams and exit 2 are the merge's own, with nothing after them and nothing written"
+else bad "round-run refusal: rc=$RC out=[$OUT] err=[$(cat "$WORK/d-refuse.err")]"; fi
+rr d-dry 0 "$MLINE" merge -- --dry-run "$DP/shards/rv-p3"
+if [ "$RC" -eq 2 ] && [ ! -e "$D/stub.args" ] && grep -qF "Run it directly: scripts/ai-dlc/merge-adversarial-shards.sh --dry-run $DP/shards/rv-p3" "$WORK/d-dry.err" \
+   && grep -qF 'round-run.sh join ' "$WORK/d-dry.err"; then
+  ok "round-run merge -- --dry-run: refused before the merge runs, with the direct command and both forms printed"
+else bad "round-run --dry-run: rc=$RC err=[$(cat "$WORK/d-dry.err")]"; fi
+printf 'LANE-ITEM: 1 CROSS: cross.md#F-1 files: a.md\n' >> "$D/$DP/shards/big-repair/.join-plan"
+JLINE="JOINED: $D/$DP/big-repair.md (2 parts, 2 writers)
+"
+rr_snap "none"
+rr d-join 0 "${JLINE}PLAN-FILE: $D/$DP/shards/big-repair/.join-plan
+" join -- --sprint 7
+if [ "$RC" -eq 0 ] && has "dispositions entries=73 skipped=70 escalated=2 repaired=1" && ! hasre '^[^ ]*/\.join-plan:' && ! hasre '^PLAN-NOT-WRITTEN' \
+   && grep -q ' joined round big-repair: .* (2 parts, 2 writers) entries=73 skipped=70 escalated=2 repaired=1$' "$SNAP" && hasre '^OPEN-ITEM-NOT-CLOSED 0 ' \
+   && hasre "^NEXT scripts/ai-dlc/gen-round-briefs.sh .* --plan-file .*/shards/big-repair/.join-plan$"; then
+  ok "round-run join: the digest of the plan's own directory without the plan rows the join printed, the dispositions in the activity line, and the next brief command for a plan with a CROSS: item"
+else bad "round-run join: rc=$RC out=[$OUT] err=[$(cat "$WORK/d-join.err")] snap=[$(cat "$SNAP")]"; fi
+rm -f "$SNAP"
+rr d-nosnap 0 "$JLINE" join -- --sprint 7
+if [ "$RC" -eq 0 ] && hasre '^PLAN-NOT-WRITTEN ' && has "record $DP/big-repair.md" \
+   && hasre "^SNAPSHOT-NOT-WRITTEN no snapshot at _bmad-output/pipeline-snapshot.md; the command: scripts/ai-dlc/snapshot-update.sh .*--activity '" && [ ! -e "$SNAP" ]; then
+  ok "round-run join with no plan line and no snapshot: both are rows, the digest still prints from the record's directory, and the exit is 0"
+else bad "round-run no snapshot: rc=$RC out=[$OUT] err=[$(cat "$WORK/d-nosnap.err")]"; fi
+
+report_end look-sh 34

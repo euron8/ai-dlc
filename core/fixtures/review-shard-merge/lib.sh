@@ -104,7 +104,9 @@ ip_run() {
     set --
     # A pass is logged only for a file at a declared subject's own path (a core/scripts or core/hooks directory: the
     # sandbox's, or a seeded tree's copy at that tail); and
-    # partition-document.sh is no `!` line of inputs.decl, which an inproc: row must name (validate-fixture-invocations.sh J4).
+    # partition-document.sh's passes are not logged: shards -b to -g share this file and declare it plain, and an inproc: row must
+    # name a `!` line (validate-fixture-invocations.sh J4). Shard a declares it `!` for the starts of pdc_ok and pdc_no; the
+    # in-process half of those two is uncounted.
     case "${_ip_s%/*}" in */core/scripts|*/core/hooks) _ip_p=1 ;; *) _ip_p=0 ;; esac
     [ "${_ip_s##*/}" != partition-document.sh ] || _ip_p=0
     # shellcheck source=/dev/null
@@ -147,7 +149,6 @@ eq_pair() {
   local -a ev=() ipe=()
   while [ "${1:-}" = -e ]; do ev+=("$2"); ipe+=(-e "$2"); shift 2; done
   local s="$1" m="$2"; shift 2
-  case "$s" in */partition-document.sh) ft="" ;; esac # no subject of invocations.decl: its start takes no cell
   d="$(mktemp -d "$WORK/eq.XXXXXX")" || return 1
   i=0; for f in ${EQ_FILES:-}; do i=$((i + 1)); if [ -e "$f" ]; then cp "$f" "$d/snap.$i"; else : > "$d/none.$i"; fi; done
   eq_restore() { local j=0 g; for g in ${EQ_FILES:-}; do j=$((j + 1)); if [ -f "$d/none.$j" ]; then rm -f "$g"; else cp "$d/snap.$j" "$g"; fi; done; }

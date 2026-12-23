@@ -5,3 +5,4 @@
 cli core/skills/ai-dlc-update/reconcile/retired-tokens.sh cli-rows
 cli core/skills/ai-dlc-update/reconcile/retired-tokens.sh cli-note
 cli core/skills/ai-dlc-update/reconcile/retired-tokens.sh cli-refuse
+nested core/skills/ai-dlc-update/reconcile/retired-tokens.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the detector runs the classifier as its own child

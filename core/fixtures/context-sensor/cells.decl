@@ -1,0 +1,5 @@
+# context-sensor's starts of core/hooks/ai-dlc-context-sensor.sh (BL-879 grammar). Every other drive is in process: run.sh loads the
+# hook once and calls csen_main. One cli cell per distinct CLI outcome (the hook exits 0 on every path, so the outcomes are
+# output classes: a reminder JSON, nothing), each byte-compared with an in-process pass over the same world.
+cli core/hooks/ai-dlc-context-sensor.sh cli-reminder
+cli core/hooks/ai-dlc-context-sensor.sh cli-silent

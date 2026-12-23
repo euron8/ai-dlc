@@ -18,7 +18,8 @@
 #   core-t1   a tier-1 origin tag in a core-owned file   -> block PASS, and ORIGIN_TAG FLAGGED [core 1
 #   local-t1  the same line in a consumer-owned file     -> block FAIL
 #   local-t2  a tier-2-only drift line, consumer-owned, run through the audit's own
-#             --fail-on=local-deterministic              -> rc 0, and NARRATIVE_DRIFT FLAGGED [core 0 / local 1
+#             --fail-on=local-deterministic              -> rc 0, and NARRATIVE_DRIFT FLAGGED [core 0 / local 1;
+#             run as a program and asked in process (arf_main), the two answers equal on stdout, stderr and exit
 # The local-t2 cell is what separates the threshold from `--fail-on=local`, which counts the judgement
 # tier and would block that push.
 set -uo pipefail
@@ -65,6 +66,15 @@ case "$_hd$_hg" in
   11) HOOK_INPROC=0; echo "receipt-bl977: note -- the hook predates the in-process wrap: each hook cell starts it as a process" ;;
   01|10) echo "receipt-bl977: FAIL -- the hook carries one half of the in-process wrap (pph_main line: grep $_hd, column-0 source guard: grep $_hg)"; exit 1 ;;
   *) echo "receipt-bl977: BROKEN -- cannot read $HOOK (grep exit $_hd/$_hg)" >&2; exit 2 ;;
+esac
+# The audit's own two halves, for the local-t2 cell's in-process twin: neither half skips that twin alone.
+grep -qxF 'arf_main() {' "$AUDIT"; _ad=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$AUDIT"; _ag=$?
+case "$_ad$_ag" in
+  00) AUDIT_INPROC=1 ;;
+  11) AUDIT_INPROC=0; echo "receipt-bl977: note -- the audit predates the in-process wrap: SKIP the local-t2 cell's in-process twin" ;;
+  01|10) echo "receipt-bl977: FAIL -- the audit carries one half of the in-process wrap (arf_main line: grep $_ad, column-0 source guard: grep $_ag)"; exit 1 ;;
+  *) echo "receipt-bl977: BROKEN -- cannot read $AUDIT (grep exit $_ad/$_ag)" >&2; exit 2 ;;
 esac
 . "$HERE/../lib/inproc.sh" || { echo "receipt-bl977: BROKEN -- cannot source lib/inproc.sh" >&2; exit 2; }
 
@@ -121,10 +131,20 @@ echo "CELL local-t1 block=$v local1=$l1"
 
 p="$(world drift)" || { echo "receipt-bl977: BROKEN -- world drift not built" >&2; exit 2; }
 echo 'The dev MUST comply, because we lost a sprint to this.' >> "$p/docs/coding-conventions.md"
-o="$( cd "$p" && FXCELL=cli-local-drift bash scripts/ai-dlc/audit-rule-files.sh --fail-on=local-deterministic 2>&1 )"; rc=$?
-d1=no; grep -q 'NARRATIVE_DRIFT: FLAGGED.*\[core 0 / local 1' <<<"$o" && d1=yes
+( cd "$p" && FXCELL=cli-local-drift bash scripts/ai-dlc/audit-rule-files.sh --fail-on=local-deterministic ) > "$X/drift.cl.out" 2> "$X/drift.cl.err"; rc=$?
+d1=no; grep -q 'NARRATIVE_DRIFT: FLAGGED.*\[core 0 / local 1' "$X/drift.cl.out" && d1=yes
 echo "CELL local-t2 rc=$rc drift-local=$d1"
 { [ "$rc" = 0 ] && [ "$d1" = yes ]; } || fail=1
+# The twin asks the world's own copy, named as the program was; INPROC_LOADED names $AUDIT, so the pass is counted there.
+if [ "$AUDIT_INPROC" = 1 ]; then
+  ( cd "$p" || exit 125; INPROC_LOADED="$AUDIT"; inproc_run scripts/ai-dlc/audit-rule-files.sh arf_main --fail-on=local-deterministic ) > "$X/drift.ip.out" 2> "$X/drift.ip.err"; irc=$?
+  tw=""
+  cmp -s "$X/drift.cl.out" "$X/drift.ip.out" || tw="$tw stdout"
+  cmp -s "$X/drift.cl.err" "$X/drift.ip.err" || tw="$tw stderr"
+  [ "$rc" = "$irc" ] || tw="$tw exit($rc/$irc)"
+  echo "CELL local-t2-twin differs=${tw:-none}"
+  if [ -n "$tw" ]; then fail=1; diff "$X/drift.cl.out" "$X/drift.ip.out" | head -5; head -3 "$X/drift.ip.err"; fi
+fi
 
 if [ "$fail" = 0 ]; then echo "receipt-bl977: PASS"; exit 0; fi
 echo "receipt-bl977: FAIL"

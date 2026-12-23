@@ -24,11 +24,6 @@ DRIFT="$(pick "${1:-}" "$HERE/../../../core/skills/ai-dlc-update/reconcile/layer
                        "$HERE/../../skills/ai-dlc-update/reconcile/layer-drift.sh" \
                        "$HERE/../../../.claude/skills/ai-dlc-update/reconcile/layer-drift.sh")"
 [ -n "$DRIFT" ] || { echo "FIXTURE ERROR: cannot locate layer-drift.sh" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/layer-drift.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/hard-blockers.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/consumer-read.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/emit-report.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/pull.sh"
 
 ROOT="$(bash "$HERE/seed.sh")"
 trap 'rm -rf "$ROOT"' EXIT
@@ -73,6 +68,11 @@ wrap_gate "$DRIFT" ld_main; g_ld=$?
 [ "$g_ld" != 2 ] || exit 2
 if [ "$g_ld" = 1 ]; then echo "layer-adjudication-tier: 1 FAILED"; exit 1; fi
 if [ "$g_ld" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/layer-drift.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/hard-blockers.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/consumer-read.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/emit-report.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/pull.sh"
 case "$DRIFT" in /*) ;; *) DRIFT="$(cd "$(dirname "$DRIFT")" && pwd)/${DRIFT##*/}" ;; esac
 ld_eng() { # <engine> [args...] -> what `bash <engine> [args...]` prints and exits with, in process
   local _e="$1" _m _rc; shift
@@ -1657,6 +1657,45 @@ rm -rf "$P14CONS"
 echo
 echo "Part 15 — the adjudication key reaches the blocking row"
 HB="${DRIFT%/*}/hard-blockers.sh"
+ER="${DRIFT%/*}/emit-report.sh"
+# IN PROCESS (BL-878): hb_main and er_main through inproc_run, each on a fresh memo. A consumer can hold this file with
+# a hard-blockers.sh or emit-report.sh that predates its wrap, so each is gated before its first load. The parts above
+# have already asserted, so a pre-wrap subject here skips ITS arms by name and the run goes on to report_end; in the
+# distribution it is FIXTURE BROKEN. One half of the wrap is a respelled subject and counts as a failure.
+p15_gate() { # <wrap_gate result> <subject> <arms> -> 0 drive the arms, 1 do not
+  case "$1" in
+    0) return 0 ;;
+    1) bad "P15: ${2##*/} carries one half of the in-process wrap, so these arms cannot drive it: $3"; return 1 ;;
+    3) if fx_dist_layout "$HERE"; then echo "FIXTURE BROKEN: $2 predates the in-process wrap in the distribution layout" >&2; exit 2; fi
+       echo "  SKIP  P15: ${2##*/} predates the in-process wrap; not run: $3"; return 1 ;;
+    *) exit 2 ;;
+  esac
+}
+wrap_gate "$HB" hb_main; g_hb=$?
+p15_gate "$g_hb" "$HB" "P15 hard-blockers, P15 near-miss, P15 --check"; p15_hb_go=$?
+wrap_gate "$ER" er_main; g_er=$?
+p15_gate "$g_er" "$ER" "P15 emit-report"; p15_er_go=$?
+p15_hb() { # [args...] -> what `bash hard-blockers.sh [args...]` prints and exits with
+  local _m _rc
+  _m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || return 125
+  AI_DLC_RECONCILE_MEMO="$_m" inproc_run "$HB" hb_main "$@"; _rc=$?
+  rm -rf "$_m"
+  return "$_rc"
+}
+# emit-report.sh starts its detectors as programs. The `#inproc` marker names this pass as their parent, so the
+# invocation judge reads them as nested under it (cells.decl); it is written in the pass's own subshell.
+p15_mark() { # <id>
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "$1" "${FXCOUNT_PARENT:-}" "$ER" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="$1"
+}
+p15_er() { # [args...] -> what `bash emit-report.sh [args...]` prints and exits with
+  local _m _rc
+  _m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || return 125
+  ( p15_mark "i$$.p15er"; AI_DLC_RECONCILE_MEMO="$_m" inproc_run "$ER" er_main "$@" ); _rc=$?
+  rm -rf "$_m"
+  return "$_rc"
+}
 P15D="$ROOT/p15"; mkdir -p "$P15D"
 rm -f "$REG"
 p15_star="$(run | awk -F'\t' '$1=="HARD-LAYER-ADJUDICATION-MISSING"{print; exit}')"
@@ -1673,9 +1712,10 @@ if [ "$p15_pre" -eq 1 ] && [ "$p15_star" != "$p15_rc3" ] && [ -n "$p15_star" ] &
     *) bad "P15 layer-drift: the no-register row does not end in '$p15_k_star': $(printf '%s' "$p15_star" | tail -c 120)" ;; esac
   case "$p15_rc3" in *"$p15_k_rc3") ok "P15 layer-drift: the record-without-read row ends in the key with read=no-read-evidence" ;;
     *) bad "P15 layer-drift: the record-without-read row does not end in '$p15_k_rc3': $(printf '%s' "$p15_rc3" | tail -c 120)" ;; esac
+  if [ "$p15_hb_go" -eq 0 ]; then
   printf '%s\n%s\n%s\n' "$p15_star" "$p15_rc3" "$p15_sent" > "$P15D/ld.rows"
   : > "$P15D/ud.rows"
-  p15_out="$(bash "$HB" --ld-rows "$P15D/ld.rows" --ld-rc 0 --ud-rows "$P15D/ud.rows" --ud-rc 0 "$DIST" "$BASE" "$CONS" "$THEIRS" 2>/dev/null)"
+  p15_out="$(p15_hb --ld-rows "$P15D/ld.rows" --ld-rc 0 --ud-rows "$P15D/ud.rows" --ud-rc 0 "$DIST" "$BASE" "$CONS" "$THEIRS" 2>/dev/null)"
   p15_l1="$(printf '%s\n' "$p15_out" | grep -F -- "$ENTRY" | grep -F 'no-read-evidence' | head -1)"
   p15_l2="$(printf '%s\n' "$p15_out" | grep -F -- "$ENTRY" | grep -F 'read=unrecorded' | head -1)"
   p15_l3="$(printf '%s\n' "$p15_out" | grep -F 'HARD-OVERRIDE-SENTINEL' | head -1)"
@@ -1689,16 +1729,18 @@ if [ "$p15_pre" -eq 1 ] && [ "$p15_star" != "$p15_rc3" ] && [ -n "$p15_star" ] &
     bad "P15 near-miss: the sentinel row is absent ('$p15_l3') or its key leaked into the rendered list"
   fi
   printf '# report\n\n%s\n' "$p15_out" > "$P15D/report.md"
-  bash "$HB" --check "$P15D/report.md" --ld-rows "$P15D/ld.rows" --ld-rc 0 --ud-rows "$P15D/ud.rows" --ud-rc 0 "$DIST" "$BASE" "$CONS" "$THEIRS" >/dev/null 2>&1; p15_crc=$?
+  p15_hb --check "$P15D/report.md" --ld-rows "$P15D/ld.rows" --ld-rc 0 --ud-rows "$P15D/ud.rows" --ud-rc 0 "$DIST" "$BASE" "$CONS" "$THEIRS" >/dev/null 2>&1; p15_crc=$?
   [ "$p15_crc" -eq 0 ] && ok "P15 --check: a report holding the rendered region exits 0" \
     || bad "P15 --check: a report holding the rendered region exited $p15_crc"
+  fi
+  if [ "$p15_er_go" -eq 0 ]; then
   # emit-report.sh renders its own Layer-drift line beside the Blocking-layer one; pull.sh's normalising awk,
   # read from pull.sh itself, must fold the two into exactly ONE HARD row that ends in the key. Seam: the
   # shipping print mode on the register-absent world (no cheaper seam renders both sections).
   P15PULL="${DRIFT%/*}/pull.sh"
   p15_prog="$(grep -m1 "^  awk '/\^HARD-/" "$P15PULL")"; p15_prog="${p15_prog#  awk \'}"; p15_prog="${p15_prog%\' \"\$RUN/region\"}"
   rm -f "$REG"
-  FXCELL=p15-render bash "${DRIFT%/*}/emit-report.sh" "$DIST" "$BASE" "$CONS" "$THEIRS" > "$P15D/region" 2>/dev/null
+  p15_er "$DIST" "$BASE" "$CONS" "$THEIRS" > "$P15D/region" 2>/dev/null
   p15_nrm="$(awk "$p15_prog" "$P15D/region")"
   p15_nl="$(grep -c . <<<"$p15_nrm")"
   case "$p15_prog" in '/^HARD-/'*) p15_pok=1 ;; *) p15_pok=0 ;; esac
@@ -1708,6 +1750,7 @@ if [ "$p15_pre" -eq 1 ] && [ "$p15_star" != "$p15_rc3" ] && [ -n "$p15_star" ] &
       || bad "P15 emit-report: normalised HARD rows=$p15_nl (want 1), awk program extracted=$p15_pok" ;;
     *) bad "P15 emit-report: the normalised HARD rows are not one row ending in the key (rows=$p15_nl, awk ok=$p15_pok): $(tail -c 200 <<<"$p15_nrm")" ;;
   esac
+  fi
 else
   bad "P15 precondition failed: digest length ${#p15_dig}, or the two layer-drift rows are empty or identical, so the key arms would measure nothing"
 fi

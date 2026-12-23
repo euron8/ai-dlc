@@ -24,8 +24,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED core/scripts/audit-rule-files.sh"
-echo "HERMETIC-CONSUMED core/scripts/validate-gate-manifest.sh"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECTS. A consumer can receive this file one pull before the wrapped subjects, and
@@ -55,6 +53,8 @@ for _w in "$ws_audit $AUDIT arf" "$ws_manifest $MANIFEST vgm"; do
 done
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 if [ "$ws_audit" = none ] || [ "$ws_manifest" = none ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED core/scripts/audit-rule-files.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-gate-manifest.sh"
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: sourcing lib/mutant.sh failed" >&2; exit 2; }
@@ -1342,8 +1342,8 @@ else
   [ "$WS_STATE" != none ] || echo "  note: the hook predates the in-process wrap; the receipt starts it as a process"
   ro="$(bash "$HERE/receipt-bl977.sh" --root "$ROOT" --hook "$HOOK" 2>&1)"; rrc=$?
   if [ "$rrc" = 0 ] && has '^CELL core-t1 block=PASS core1=yes$' "$ro" && has '^CELL local-t1 block=FAIL local1=yes$' "$ro" \
-     && has '^CELL local-t2 rc=0 drift-local=yes$' "$ro"; then
-    ok "the WHOLE consumer hook: core-owned tier-1 -> audit block PASS with [core 1 printed; local tier-1 -> block FAIL (receipt-bl977 rc 0)"
+     && has '^CELL local-t2 rc=0 drift-local=yes$' "$ro" && has '^CELL local-t2-twin differs=none$' "$ro"; then
+    ok "the WHOLE consumer hook: core-owned tier-1 -> audit block PASS with [core 1 printed; local tier-1 -> block FAIL; the local-t2 audit run as a program and its in-process twin agree on stdout, stderr and exit (receipt-bl977 rc 0)"
   else
     bad "the consumer hook's rule-file audit block did not gate on ownership (receipt rc=$rrc, hook wrap: $WS_STATE): $(grep -E '^CELL|BROKEN' <<<"$ro" | paste -sd';' -)"
   fi

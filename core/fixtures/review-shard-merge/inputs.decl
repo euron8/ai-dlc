@@ -5,7 +5,7 @@
 !core/hooks/ai-dlc-content-seal.sh
 !core/scripts/record-only-diff.sh
 !core/scripts/sprint-status.sh
-core/scripts/partition-document.sh
+!core/scripts/partition-document.sh
 # BL-755: siblings wait-for-deliverable.sh and the merge resolve beside themselves.
 core/scripts/merge-adversarial-shards.sh
 core/scripts/validate-adversarial-convergence.sh

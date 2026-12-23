@@ -86,9 +86,6 @@ SITES_F="$(pick "$ROOT/.claude/skills/ai-dlc-update/reconcile/setup-sites.md" \
                 "$ROOT/core/skills/ai-dlc-update/reconcile/setup-sites.md")"
 [ -n "$SITES_F" ] || { echo "FIXTURE ERROR: no reconcile/setup-sites.md under $ROOT in either layout" >&2; exit 2; }
 
-for _hc in "$SUBJ" "$GUARD_F" "$MANIFEST_F" "$SITES_F"; do
-  echo "HERMETIC-CONSUMED $(cd "$(dirname "$_hc")" && pwd -P)/$(basename "$_hc")"
-done
 
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECTS. A consumer can receive this file one pull before the wrapped subjects, and
 # sourcing a pre-wrap one would run its body in this shell (the hook would read stdin, the router would parse argv).
@@ -108,7 +105,8 @@ wrap_state() { # <file> <prefix> -> WS_STATE=none|both|def-only|guard-only
 }
 wrap_state "$SUBJ" upr; ws_subj="$WS_STATE"
 wrap_state "$GUARD_F" cwg; ws_guard="$WS_STATE"
-for _w in "$ws_subj $SUBJ upr" "$ws_guard $GUARD_F cwg"; do
+wrap_state "$CPATHS" cpth; ws_cpaths="$WS_STATE"
+for _w in "$ws_subj $SUBJ upr" "$ws_guard $GUARD_F cwg" "$ws_cpaths $CPATHS cpth"; do
   set -- $_w
   case "$1" in
     def-only)   echo "   FAIL  $2 defines \`$3_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run $3_main in this shell" >&2; echo "upstream-routing: FAIL (1)" >&2; exit 1 ;;
@@ -116,7 +114,10 @@ for _w in "$ws_subj $SUBJ upr" "$ws_guard $GUARD_F cwg"; do
   esac
 done
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
-if [ "$ws_subj" = none ] || [ "$ws_guard" = none ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+if [ "$ws_subj" = none ] || [ "$ws_guard" = none ] || [ "$ws_cpaths" = none ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+for _hc in "$SUBJ" "$CPATHS" "$GUARD_F" "$MANIFEST_F" "$SITES_F"; do
+  echo "HERMETIC-CONSUMED $(cd "$(dirname "$_hc")" && pwd -P)/$(basename "$_hc")"
+done
 
 command -v python3 >/dev/null 2>&1 || { echo "FIXTURE ERROR: python3 absent" >&2; exit 2; }
 # `jq` is the GUARD's own dependency, not this fixture's convenience. Without it the guard reads an
@@ -128,7 +129,7 @@ WORK="$(mktemp -d)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
 trap 'rm -rf "$WORK"' EXIT
 
-EXPECTED_ASSERTIONS=37
+EXPECTED_ASSERTIONS=39
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
@@ -138,6 +139,7 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # IN PROCESS (BL-878). The router and the guard are each SOURCED once into this shell (their guards return after
 # defining upr_main and cwg_main) and every drive calls the function in a subshell, so a subject's `exit`, `set -uo
 # pipefail`, cd and AI_DLC_PROJECT_ROOT stay there. Each call is one fx_inproc pass (the inproc: rows), paired on its line.
+# core-paths.sh is sourced inside each asking subshell instead (isc), never into this shell.
 . "$SUBJ" || { echo "FIXTURE BROKEN: sourcing $SUBJ failed" >&2; exit 2; }
 declare -F upr_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $SUBJ defined no upr_main" >&2; exit 2; }
 . "$GUARD_F" || { echo "FIXTURE BROKEN: sourcing $GUARD_F failed" >&2; exit 2; }
@@ -164,8 +166,20 @@ echo "upstream-routing:"
 # which reads exactly like a refusal. Every COPY is therefore pinned with
 # AI_DLC_PROJECT_ROOT; the arms exercising the REAL subject pass `-` and let it resolve, because
 # that resolution is itself under test at assertions 26 and 28.
+#
+# THE PARENT MARKER. The router starts core-paths.sh as a program; upr_mark, called in the pass's own subshell just before the
+# entry, logs the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS PARENT") so cells.decl's nested
+# row covers that child. EVERY router pass carries one, a pass that starts no child included (the judge's marker-row equality).
+# UPR_N, the id, is raised in THIS shell by each caller before its subshell opens.
+UPR_N=0
+upr_mark() { # upr_mark <router path>
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$UPR_N" "${FXCOUNT_PARENT:-}" "$1" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$UPR_N"
+}
 _run() { # _run <script> <backlog> <outfile> <root|-> <cwd> <txt|json>
   local script="$1" backlog="$2" out="$3" root="$4" cwd="$5" mode="$6"
+  UPR_N=$((UPR_N + 1))
   ( cd "$cwd" || exit 2
     [ "$root" = "-" ] || export AI_DLC_PROJECT_ROOT="$root"
     # A COPY is sourced inside this subshell, so the real upr_main stays defined in this shell for the next arm; it
@@ -173,6 +187,7 @@ _run() { # _run <script> <backlog> <outfile> <root|-> <cwd> <txt|json>
     if [ "$script" != "$SUBJ" ]; then
       . "$script" || exit 2
     fi
+    upr_mark "$script"
     if [ "$mode" = json ]; then fx_inproc "$script"; upr_main --backlog "$backlog" --json >"$out" 2>"$out.err"
     else fx_inproc "$script"; upr_main --backlog "$backlog" >"$out" 2>&1; fi )
   RC=$?
@@ -408,10 +423,15 @@ inproc=""
 if [ "$agree_rc" = "0" ]; then
   inproc="$(summarize "$WORK/agree.json")"
 fi
+# isc <path>: `core-paths.sh --is-core` asked in process from the guard sandbox. 0 core, 1 not-core; a tree it cannot enter or a
+# script it cannot source is exit 3, so neither can read as not-core.
+isc() {
+  ( { cd "$GTREE" && . "$CPATHS"; } || exit 3; fx_inproc "$CPATHS"; cpth_main --is-core "$1" "$MANIFEST_F" )
+}
 disagree=""; n_core=0; n_not=0; n_refused=0; n_deny=0; n_allow=0; n_in_core=0; n_in_not=0
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  ( cd "$GTREE" && bash "$CPATHS" --is-core "$p" "$MANIFEST_F" >/dev/null 2>&1 ); is_rc=$?
+  isc "$p" >/dev/null 2>&1; is_rc=$?
   if has "^path=CO-S400-AGREE[0-9]* ${p}\$" "$inproc"; then
     in_says=core; n_in_core=$((n_in_core+1))
   else
@@ -1070,7 +1090,8 @@ fi
 
 # --- the cli cells (cells.decl): each subject run as a PROGRAM once per distinct CLI outcome ---------------------
 # The router's outcomes are exit x output class: 0 with the prose report on stdout, 0 with the JSON report, 2 with the
-# DISARMED refusal on stderr, 2 with the usage line on stderr. The guard exits 0 on every path, so its outcomes are
+# DISARMED refusal on stderr, 2 with the usage line on stderr. core-paths.sh --is-core's are 0 with a `core:` line and 1 with a
+# `not-core:` line, both on stdout. The guard exits 0 on every path, so its outcomes are
 # output classes: the deny JSON on stdout, nothing. One `FXCELL=<id> bash <subject>` start per outcome, each compared
 # with the in-process call on the same input: stdout, stderr and exit separately, byte for byte. A cell also asserts
 # its own outcome (a positive conjunct, so two runs that both printed nothing cannot read as equivalent), and the
@@ -1081,7 +1102,8 @@ eq_twin() { printf 'in-process rc=%s out=[%s] err=[%s] / program rc=%s out=[%s] 
   "$(cat "$EQ/$1.ip.out")" "$(cat "$EQ/$1.ip.err")" "$(cat "$EQ/$1.cl.rc")" "$(cat "$EQ/$1.cl.out")" "$(cat "$EQ/$1.cl.err")"; }
 eqv() { # <cell-id> <upr_main args...> -> $EQ/<id>.{ip,cl}.{out,err,rc}, both runs from the project root
   local id="$1"; shift
-  ( cd "$ROOT" && fx_inproc "$SUBJ"; upr_main "$@" ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  UPR_N=$((UPR_N + 1))
+  ( cd "$ROOT" && upr_mark "$SUBJ" && fx_inproc "$SUBJ"; upr_main "$@" ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
   ( cd "$ROOT" && FXCELL="$id" bash "$SUBJ" "$@" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
   eq_cmp "$id"
 }
@@ -1090,6 +1112,12 @@ eqg() { # <cell-id> <project-relative path> -> $EQ/<id>.{ip,cl}.{out,err,rc}: on
   json="$(printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$2")"
   printf '%s' "$json" | ( export CLAUDE_PROJECT_DIR="$GTREE"; fx_inproc "$GUARD_F"; cwg_main ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
   printf '%s' "$json" | CLAUDE_PROJECT_DIR="$GTREE" FXCELL="$id" bash "$GUARD_F" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
+  eq_cmp "$id"
+}
+eqc() { # <cell-id> <project-relative path> -> $EQ/<id>.{ip,cl}.{out,err,rc}: one --is-core ask from the guard sandbox
+  local id="$1"
+  isc "$2" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  ( cd "$GTREE" && FXCELL="$id" bash "$CPATHS" --is-core "$2" "$MANIFEST_F" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
   eq_cmp "$id"
 }
 echo "cli cells"
@@ -1124,6 +1152,14 @@ else bad "cli-allow: the program and the in-process call differ, or the outcome 
 if ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-allow.cl.out"; then
   ok "guard cli cells discriminate: the core write and the consumer write give different stdout"
 else bad "guard cli cells do not discriminate: cli-deny and cli-allow gave the same stdout"; fi
+if eqc cli-isc-core "scripts/ai-dlc/core-paths.sh" && [ "$(cat "$EQ/cli-isc-core.cl.rc")" = 0 ] \
+   && has '^core: ' "$(cat "$EQ/cli-isc-core.cl.out")" && [ ! -s "$EQ/cli-isc-core.cl.err" ]; then
+  ok "cli-isc-core: core-paths.sh --is-core as a program calls a core path core exactly as the in-process call does (stdout, stderr, exit 0)"
+else bad "cli-isc-core: the program and the in-process call differ, or the outcome is not exit 0 with a core: line ($(eq_twin cli-isc-core))"; fi
+if eqc cli-isc-not "src/services/billing.py" && [ "$(cat "$EQ/cli-isc-not.cl.rc")" = 1 ] \
+   && has '^not-core: ' "$(cat "$EQ/cli-isc-not.cl.out")" && [ ! -s "$EQ/cli-isc-not.cl.err" ]; then
+  ok "cli-isc-not: core-paths.sh --is-core as a program calls a consumer path not-core exactly as the in-process call does (stdout, stderr, exit 1)"
+else bad "cli-isc-not: the program and the in-process call differ, or the outcome is not exit 1 with a not-core: line ($(eq_twin cli-isc-not))"; fi
 
 echo ""
 report_end upstream-routing "$EXPECTED_ASSERTIONS"

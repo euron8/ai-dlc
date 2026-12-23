@@ -1,7 +1,7 @@
 # layer-readopt-gate-e: shard 'e' of layer-readopt-gate (the OVERRIDE-SUPERSEDED arms); the driver execs the parent's run.sh --group e. Only the reconcile scripts this shard's units run or source are declared, so the parent's whole-directory row is not repeated.
 !core/skills/ai-dlc-update/reconcile/readopt-override.sh
 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
-core/skills/ai-dlc-update/reconcile/layer-drift.sh
+!core/skills/ai-dlc-update/reconcile/layer-drift.sh
 core/skills/ai-dlc-update/reconcile/lib.sh
 core/skills/ai-dlc-update/reconcile/consumer-read.sh
 core/skills/ai-dlc-update/reconcile/preclassify.sh

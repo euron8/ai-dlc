@@ -17,7 +17,8 @@ cli core/scripts/render-brief.sh cli-rb-refuse
 # THE LEAVE CELLS (BL-1009) run the handoff-entry hook in process (lv_he -> hed_main; gate-resume holds its two cli cells), once
 # per cell that leaves the gate; the hook closes it through the world's INSTALLED checkpoint (scripts/ai-dlc/), which the
 # judge counts against core/scripts/gate-checkpoint.sh (BL-1268 item 12): those child starts are the nested row. lvback
-# then re-opens the gate by starting that installed checkpoint itself, its one cli cell.
+# then re-opens the gate by starting that installed checkpoint itself, its one cli cell, compared with gck_main asked of a copy of the
+# same world: stdout, stderr, exit and the marker and ledger each left.
 nested core/hooks/ai-dlc-handoff-entry.sh core/scripts/gate-checkpoint.sh why=the hook closes the open gate through the world's installed checkpoint when the session reads another step whole
 cli core/scripts/gate-checkpoint.sh cli-lv-ckpt-record
 # render-agent-definitions.sh runs in process only (bc_rad -> rad_main), to write the definitions the BASE-LINE cells snapshot; its

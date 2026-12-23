@@ -1,9 +1,13 @@
 !core/scripts/look.sh
+!core/scripts/round-run.sh
 # The libraries run.sh sources: plain reads, not `!` rows (P1 would read a `!` .sh as an unpaired in-process pass).
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh
 core/fixtures/lib/mutant.sh
+# inproc_run, which runs round-run.sh from the driver world's copy.
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
 # The readers look.sh calls as programs, the way it ships, and the files they load; the protected-set library the
 # world copies; show-cites.sh, which the `script` cell reads.
 core/scripts/sprint-status.sh
@@ -13,3 +17,10 @@ core/scripts/wfd-start-of.sh
 core/scripts/gate-slice.sh
 core/scripts/show-cites.sh
 core/hooks/ai-dlc-protected-set.sh
+# `round` reads a merged pass through the merge's own parse_shard, sourced.
+core/scripts/merge-adversarial-shards.sh
+# The driver world: snapshot-update.sh, which round-run.sh runs, and the checks it runs before and after its write.
+core/scripts/snapshot-update.sh
+core/scripts/validate-artifact-budget.sh
+core/scripts/validate-held-stories.sh
+core/scripts/validate-snapshot-conservation.sh

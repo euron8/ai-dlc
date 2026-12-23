@@ -1,5 +1,9 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 # BL-878 (batch 258 C4): emit-report.sh runs in process (seed.sh and run.sh: inproc_load once, er_main through inproc_run); its remaining starts are the cli cells of cells.decl. One counted run through core/scripts/hermetic-run.sh.
-179 *
+173 *
 5 core/skills/ai-dlc-update/reconcile/emit-report.sh
 30 inproc:core/skills/ai-dlc-update/reconcile/emit-report.sh
+17 core/skills/ai-dlc-update/reconcile/preclassify.sh
+8 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+4 inproc:core/skills/ai-dlc-update/reconcile/preclassify.sh
+2 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh

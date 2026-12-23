@@ -1,0 +1,6 @@
+# context-mode-protect's starts of core/hooks/ai-dlc-protect.sh (BL-879 grammar). Every other drive is in process: run.sh loads the
+# hook once and calls prot_main. One cli cell per distinct CLI outcome (the hook exits 0 on every path, so the outcomes are
+# output classes: deny JSON, nothing), each byte-compared with the in-process pass on the same payload, and one e2e cell.
+cli core/hooks/ai-dlc-protect.sh cli-deny
+cli core/hooks/ai-dlc-protect.sh cli-allow
+e2e core/hooks/ai-dlc-protect.sh e2e-libtrunc why=on bash 3.2 a parse error in a file sourced inside a subshell ends the subshell (exit 1, no output), where the started hook carries on past the truncated library and denies

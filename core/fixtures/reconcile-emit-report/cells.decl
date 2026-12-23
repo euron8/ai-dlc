@@ -8,3 +8,6 @@ cli core/skills/ai-dlc-update/reconcile/emit-report.sh cli-seam-pass
 cli core/skills/ai-dlc-update/reconcile/emit-report.sh cli-seam-stale
 cli core/skills/ai-dlc-update/reconcile/emit-report.sh cli-seam-resolved
 cli core/skills/ai-dlc-update/reconcile/emit-report.sh cli-seam-refuse
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/unregistered-drift.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/unregistered-drift.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the drift scan runs the classifier as its own child

@@ -4,7 +4,7 @@
 # The window resolver lives in the shared hook library; arm 8d also drives the context
 # sensor to assert the two readers agree.
 core/hooks/ai-dlc-window.sh
-core/hooks/ai-dlc-context-sensor.sh
+!core/hooks/ai-dlc-context-sensor.sh
 core/hooks/ai-dlc-usage-tokens.sh
 core/scripts/sprint-status.sh
 core/schemas/sprint-status.json

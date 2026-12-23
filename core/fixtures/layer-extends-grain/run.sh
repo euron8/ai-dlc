@@ -50,8 +50,7 @@ LINTER="$(pick "${2:-}" "$HERE/../../scripts/validate-layer-entries.sh" \
                         "$HERE/../../../core/scripts/validate-layer-entries.sh")"
 [ -n "$DRIFT" ]  || { echo "FIXTURE ERROR: cannot locate layer-drift.sh from $HERE" >&2; exit 2; }
 [ -n "$LINTER" ] || { echo "FIXTURE ERROR: cannot locate validate-layer-entries.sh from $HERE" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
-[ -f "$(dirname "$LINTER")/artifact-path-config.sh" ] && echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
+case "$DRIFT" in /*) ;; *) DRIFT="$(cd "$(dirname "$DRIFT")" && pwd)/${DRIFT##*/}" ;; esac
 
 # IN PROCESS (BL-878). The validator is SOURCED ONCE into this shell (its guard returns after defining vle_main), and
 # its one drive calls vle_main inside a subshell, so its `exit`, `set -u`, EXIT trap and function definitions stay
@@ -59,6 +58,9 @@ echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
 # with neither its `vle_main() {` line nor the column-0 source guard predates the wrap and reads SKIP through
 # fx_skip_exit (exit 0 on a consumer, FIXTURE BROKEN in the distribution; never an ok); exactly one half is a
 # respelled subject and FAILs; a subject grep cannot READ (exit 2) is FIXTURE ERROR.
+# The classifier is asked in process too: ld_eng runs ld_main through lib/inproc.sh's inproc_run, which sources
+# layer-drift.sh inside a subshell made to look like a fresh `bash layer-drift.sh`. It has the same gate and never
+# starts as a program here: layer-title-join owns its cli equivalence cells.
 wrap_gate() { # wrap_gate <file> <entry> -> 0 wrapped, 3 predates the wrap, 1 one half only (FAIL printed), 2 unreadable
   local d g
   grep -q "^$2() {\$" "$1"; d=$?
@@ -78,6 +80,13 @@ wrap_gate "$LINTER" vle_main; g_vle=$?
 [ "$g_vle" = 1 ] && { echo "layer-extends-grain: 1 FAILED"; exit 1; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
+wrap_gate "$DRIFT" ld_main; g_ld=$?
+[ "$g_ld" = 2 ] && exit 2
+[ "$g_ld" = 1 ] && { echo "layer-extends-grain: 1 FAILED"; exit 1; }
+[ "$g_ld" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
+echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/layer-drift.sh"
+[ -f "$(dirname "$LINTER")/artifact-path-config.sh" ] && echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
 
 ROOT="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT
@@ -90,6 +99,16 @@ TIP="$(git -C "$DIST" rev-parse --short HEAD)"
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+# THE MEMO. A program run sources lib.sh at BASH_SUBSHELL 0 and builds a private memo; a subshell does not, so ld_eng
+# hands each run a FRESH memo of its own.
+ld_eng() { # <engine> [args...] -> what `bash <engine> [args...]` prints and exits with, in process
+  local _e="$1" _m _rc; shift
+  _m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || return 125
+  AI_DLC_RECONCILE_MEMO="$_m" inproc_run "$_e" ld_main "$@"; _rc=$?
+  rm -rf "$_m"
+  return "$_rc"
+}
 fx_inproc "$LINTER"
 . "$LINTER" || { echo "FIXTURE ERROR: sourcing $LINTER failed" >&2; exit 2; }
 declare -F vle_main > /dev/null || { echo "FIXTURE ERROR: sourcing $LINTER defined no vle_main" >&2; exit 2; }
@@ -108,7 +127,7 @@ echo "layer-extends-grain:"
 # the expected vector rather than collapsing into it.
 vector() {
   local out cell v=""
-  out="$(bash "$1" "$DIST" "$2" "$3" "$CONS" 2>&1)"
+  out="$(ld_eng "$1" "$DIST" "$2" "$3" "$CONS" 2>&1)"
   for e in anchored-alpha anchored-beta multi unanchored; do
     cell="$(printf '%s\n' "$out" | awk -v e="/$e.md" -F'\t' 'index($2, e) {print $1}' \
             | grep '^EXTENSION-' | sort -u | paste -sd+ -)"
@@ -177,7 +196,7 @@ arm "run1  SEVERAL SPANS: the entry whose SECOND declared span moved reports EXT
   "multi declares '#Gamma notes, #Beta review' and only Beta moved. A quiet row here is a classifier watching the first declared span and letting the others move in silence."
 arm "run2  SEVERAL SPANS: neither declared span moved, so EXTENSION-OK while the file moves" "$V2" "multi=EXTENSION-OK" \
   "Alpha moved in this span and multi declares neither Alpha nor the whole file. A drift row here means several anchors fell back to file grain."
-R1="$(bash "$DRIFT" "$DIST" "$BASE" "$MID" "$CONS" 2>&1 | awk -F'\t' 'index($2, "/multi.md")')"
+R1="$(ld_eng "$DRIFT" "$DIST" "$BASE" "$MID" "$CONS" 2>&1 | awk -F'\t' 'index($2, "/multi.md")')"
 if grep -Fq "'Beta review'" <<<"$R1" && ! grep -Fq "'Gamma notes'" <<<"$R1"; then
   ok "run1  the multi-span drift row NAMES the span that moved ('Beta review') and not the one that did not"
 else
@@ -198,7 +217,7 @@ git -C "$TCD" config diff.same.textconv 'sh -c "echo same" --'
 mkdir -p "$TCD/.git/info"; echo '* diff=same' > "$TCD/.git/info/attributes"
 tc_plain=0; git -C "$TCD" diff --quiet "$BASE" "$MID" -- "$CP" 2>/dev/null || tc_plain=$?
 tc_raw=0;   git -C "$TCD" diff --quiet --no-textconv "$BASE" "$MID" -- "$CP" 2>/dev/null || tc_raw=$?
-TCV="$(bash "$DRIFT" "$TCD" "$BASE" "$MID" "$CONS" 2>&1 | awk -F'\t' 'index($2, "/unanchored.md") {print $1}' | grep '^EXTENSION-' | sort -u | paste -sd+ -)"
+TCV="$(ld_eng "$DRIFT" "$TCD" "$BASE" "$MID" "$CONS" 2>&1 | awk -F'\t' 'index($2, "/unanchored.md") {print $1}' | grep '^EXTENSION-' | sort -u | paste -sd+ -)"
 if [ "$tc_plain" -ne 0 ] || [ "$tc_raw" -ne 1 ]; then
   bad "run1  textconv premise: the seeded driver is not live (plain diff rc=$tc_plain, --no-textconv rc=$tc_raw; wanted 0 and 1), so the arm below would pass on a driver that does nothing"
 elif [ "$TCV" = "EXTENSION-HOOK-DRIFT" ]; then

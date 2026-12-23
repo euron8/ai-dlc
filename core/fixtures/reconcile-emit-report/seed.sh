@@ -23,9 +23,10 @@ fi
 # er_main, one fx_inproc pass (lib/mutant.sh), never `bash emit-report.sh`. Not lib/inproc.sh: emit-report-refusal
 # declares an unguarded bash subject, and inproc.sh's own operand sources would read as unpaired P2 drives there.
 # Any other caller gets the program run.
-# RER_SEED_MARK=1 is asked for by procsub-staged-refusal-boot alone, whose cells.decl covers the children this render
-# starts with `nested` rows: the pass then writes the `#inproc` parent marker those rows need
-# (scripts/validate-fixture-invocations.sh, AN IN-PROCESS PARENT MARKER). Unset, no marker is written.
+# RER_SEED_MARK=1 makes this pass write the `#inproc` parent marker (scripts/validate-fixture-invocations.sh, AN
+# IN-PROCESS PARENT MARKER). Two callers ask for it. procsub-staged-refusal-boot covers the children this render starts
+# with `nested` rows, which need the marker. reconcile-emit-report writes a marker on each of its other passes of this
+# subject, and a subject's markers must equal its `inproc:` rows, so this pass needs one too. Unset, none is written.
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT, and sourcing an emit-report.sh that predates the wrap would run its
 # whole body here, so in process its two halves are read first and the answer is this seed's exit code, which every
 # requesting caller maps: neither the `er_main() {` line nor the column-0 source guard -> exit 3 (the caller prints

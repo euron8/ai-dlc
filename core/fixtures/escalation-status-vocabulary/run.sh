@@ -38,9 +38,12 @@ trap 'rm -rf "$WORK"' EXIT
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: sourcing lib/mutant.sh failed" >&2; exit 2; }
 echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: sourcing lib/inproc.sh failed" >&2; exit 2; }
 
 echo "escalation-status-vocabulary:"
-echo "HERMETIC-CONSUMED $VALIDATOR"
+# verdict.sh is the one beside the subject; its consumed line follows the whole-fixture SKIP gate below and precedes every arm-level SKIP, and
+# its absence fails the arm that drives it.
+VEN_VS="$(cd "$(dirname "$VALIDATOR")" && pwd)/verdict.sh"
 
 # IN PROCESS (BL-878). Every copy of the validator -- the shipped one, the lone copy, the sibling copy and each
 # control copy -- is SOURCED by src_esv in THIS shell (its guard returns after defining esv_main; one fx_inproc pass per
@@ -87,8 +90,26 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VALIDATOR"; _gx=$?
 [ "$_gx" -ne 0 ] || w_guard=1
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+[ ! -f "$VEN_VS" ] || echo "HERMETIC-CONSUMED core/scripts/verdict.sh"
 if [ "$w_def" = 0 ]; then bad "$VALIDATOR carries the column-0 source guard but no \`esv_main() {\` line -- a respelled subject this fixture cannot drive"; echo "escalation-status-vocabulary: $fails assertion(s) FAILED" >&2; exit 1; fi
 if [ "$w_guard" = 0 ]; then bad "$VALIDATOR defines \`esv_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run esv_main in this shell"; echo "escalation-status-vocabulary: $fails assertion(s) FAILED" >&2; exit 1; fi
+# verdict.sh is asked in process by the twins of cli-vrd-fail and cli-vrd-pass only, so a verdict.sh that predates the wrap skips those two alone.
+VRD_WRAP=11
+if [ -f "$VEN_VS" ]; then
+  w_def=0; w_guard=0
+  grep -qxF 'vrd_main() {' "$VEN_VS"; _gx=$?
+  [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VEN_VS (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$_gx" -ne 0 ] || w_def=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VEN_VS"; _gx=$?
+  [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VEN_VS (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$_gx" -ne 0 ] || w_guard=1
+  VRD_WRAP="$w_def$w_guard"
+  case "$VRD_WRAP" in
+    00|11) : ;;
+    *) bad "$VEN_VS carries one half of the in-process wrap (vrd_main line, column-0 source guard: $VRD_WRAP) -- a respelled subject this fixture cannot drive"; echo "escalation-status-vocabulary: $fails assertion(s) FAILED" >&2; exit 1 ;;
+  esac
+fi
+echo "HERMETIC-CONSUMED $VALIDATOR"
 src_esv "$VALIDATOR"
 
 # --- the cli cells (cells.decl): the shipped validator run as a PROGRAM once per distinct CLI outcome -------------
@@ -101,8 +122,9 @@ eqv() { # eqv <cell-id> <args...>
   local id="$1"; shift
   ev "$VALIDATOR" "$@" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
   FXCELL="$id" bash "$VALIDATOR" "$@" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
-  cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
+  eq_same "$id"
 }
+eq_same() { cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.err" "$EQ/$1.cl.err" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc"; }
 eq_rc() { cat "$EQ/$1.cl.rc"; }
 eq_twin() { printf 'in-process rc=%s out=[%s] err=[%s] / program rc=%s out=[%s] err=[%s]' "$(cat "$EQ/$1.ip.rc")" \
   "$(head -c 300 "$EQ/$1.ip.out")" "$(head -c 300 "$EQ/$1.ip.err")" "$(cat "$EQ/$1.cl.rc")" "$(head -c 300 "$EQ/$1.cl.out")" "$(head -c 300 "$EQ/$1.cl.err")"; }
@@ -177,6 +199,29 @@ if [ "$OPEN_RC" = 0 ] && grep -q '^L7-10 ## 2026-01-02 S1 midline-open$' "$WORK/
   ok "--open prints the mid-line open entry and the canonical open one with their bodies, skips both terminal ones, and ends OPEN 2 of 4"
 else
   bad "--open did not print exactly the two open entries (rc=$OPEN_RC out=[$(head -c 400 "$WORK/open.out")])"
+fi
+
+# --- Assertion 4b2: --open over many entries starts no grep per entry -------------------------------
+# 40 entries, the one open entry the 21st. A grep function counts the calls the drive makes in process; the count is
+# read against the entries, so a listing that asks grep about each status scores 40 or more. The log's first line is
+# the control: the run did reach grep through the function.
+OPENM="$WORK/pending-open-many.md"
+{
+  printf '# Escalations\n\n'
+  _i=1; while [ "$_i" -le 40 ]; do
+    _s=RESOLVED; [ "$_i" -ne 21 ] || _s=HARD_BLOCK
+    printf '## 2026-01-01 S1 many-%s\n**Status:** %s\nMANY-BODY-%s\n\n' "$_i" "$_s" "$_i"; _i=$((_i + 1))
+  done
+} > "$OPENM"
+: > "$WORK/openm.greps"
+( grep() { echo grep >> "$WORK/openm.greps"; command grep "$@"; }; ev "$VALIDATOR" --open "$OPENM" "$SPEC_SRC" ) > "$WORK/openm.out" 2> "$WORK/openm.err"; OPENM_RC=$?
+OPENM_G="$(grep -c . "$WORK/openm.greps")" || OPENM_G=0
+if [ "$OPENM_RC" = 0 ] && grep -qxF 'L83-86 ## 2026-01-01 S1 many-21' "$WORK/openm.out" && grep -qxF 'MANY-BODY-21' "$WORK/openm.out" \
+   && [ "$(grep -c 'MANY-BODY' "$WORK/openm.out")" = 1 ] && grep -qxF 'OPEN 1 of 40' "$WORK/openm.out" \
+   && [ "$OPENM_G" -ge 1 ] && [ "$OPENM_G" -lt 40 ]; then
+  ok "--open over 40 entries prints the one open entry, the 21st, with its body, and starts no grep per entry"
+else
+  bad "--open over 40 entries (rc=$OPENM_RC greps=$OPENM_G out=[$(head -c 400 "$WORK/openm.out")])"
 fi
 
 # --- Assertion 4c: --open prints bodies only for the statuses Check 2 acts on and COUNTS the rest ----
@@ -600,17 +645,42 @@ else
 
   # --- THROUGH verdict.sh: every shipped call site runs this validator behind it, and it keeps only lines that
   # begin with a verdict word. The offender world must surface the STATUSLESS line naming the entry AND the remedy;
-  # the near-miss (a world with no entries) prints PASS. verdict.sh is the one beside the subject.
-  VEN_VS="$(cd "$(dirname "$VALIDATOR")" && pwd)/verdict.sh"
+  # the near-miss (a world with no entries) prints PASS. verdict.sh merges the validator's two streams into its own
+  # stdout, so both greps read stdout, and stderr must be empty.
+  # Each program start has an in-process twin (vrd_ip), compared on stdout, stderr and exit separately. verdict.sh starts
+  # the validator as a program, so the twin's own subshell first logs the #inproc parent marker
+  # (scripts/validate-fixture-invocations.sh, AN IN-PROCESS PARENT) and the nested row covers that child.
+  vrd_ip() { # vrd_ip <cell id, one pass each> <verdict.sh args...> -> vrd_main's stdout, stderr and exit
+    local id="$1"; shift
+    ( export AI_DLC_PROJECT_ROOT="$ESV_ROOT"
+      if [ -n "${FXCOUNT_LOG:-}" ]; then
+        printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$id" "${FXCOUNT_PARENT:-}" "$VEN_VS" 2>/dev/null >> "$FXCOUNT_LOG" || :
+        export FXCOUNT_PARENT="i$$.$id"
+      fi
+      inproc_run "${VEN_VS%/*}/verdict.sh" vrd_main "$@" )
+  }
   if [ -f "$VEN_VS" ]; then
-    echo "HERMETIC-CONSUMED core/scripts/verdict.sh"
-    vo="$(AI_DLC_PROJECT_ROOT="$ESV_ROOT" FXCELL=cli-vrd-fail bash "$VEN_VS" "$VALIDATOR" "$UNPARSED" "$SPEC_SRC" 2>&1)"; vrc=$?
-    vn="$(AI_DLC_PROJECT_ROOT="$ESV_ROOT" FXCELL=cli-vrd-pass bash "$VEN_VS" "$VALIDATOR" "$HEADING" "$SPEC_SRC" 2>&1)"; vnrc=$?
+    AI_DLC_PROJECT_ROOT="$ESV_ROOT" FXCELL=cli-vrd-fail bash "$VEN_VS" "$VALIDATOR" "$UNPARSED" "$SPEC_SRC" > "$EQ/cli-vrd-fail.cl.out" 2> "$EQ/cli-vrd-fail.cl.err"; vrc=$?
+    AI_DLC_PROJECT_ROOT="$ESV_ROOT" FXCELL=cli-vrd-pass bash "$VEN_VS" "$VALIDATOR" "$HEADING" "$SPEC_SRC" > "$EQ/cli-vrd-pass.cl.out" 2> "$EQ/cli-vrd-pass.cl.err"; vnrc=$?
+    echo "$vrc" > "$EQ/cli-vrd-fail.cl.rc"; echo "$vnrc" > "$EQ/cli-vrd-pass.cl.rc"
+    vo="$(cat "$EQ/cli-vrd-fail.cl.out")"; vn="$(cat "$EQ/cli-vrd-pass.cl.out")"
     if [ "$vrc" -eq 1 ] && grep -qF 'STATUSLESS' <<<"$vo" && grep -qF 'DA-283' <<<"$vo" && grep -qF 'DA-284' <<<"$vo" \
-       && grep -qF 'remedy' <<<"$vo" && [ "$vnrc" -eq 0 ] && grep -q '^PASS' <<<"$vn"; then
+       && grep -qF 'remedy' <<<"$vo" && [ "$vnrc" -eq 0 ] && grep -q '^PASS' <<<"$vn" \
+       && [ ! -s "$EQ/cli-vrd-fail.cl.err" ] && [ ! -s "$EQ/cli-vrd-pass.cl.err" ]; then
       ok "through verdict.sh the offender world keeps its STATUSLESS lines and the remedy; the clean world prints PASS"
     else
-      bad "through verdict.sh the STATUSLESS lines or remedy were dropped, or the clean world did not PASS (rc=$vrc/$vnrc)"
+      bad "through verdict.sh the STATUSLESS lines or remedy were dropped, the clean world did not PASS, or stderr was not empty (rc=$vrc/$vnrc)"
+    fi
+    if [ "$VRD_WRAP" = 00 ]; then
+      if [ "$VEN_IS_DIST" -eq 1 ]; then bad "cli-vrd-fail, cli-vrd-pass: the distribution's verdict.sh predates the in-process wrap, so neither program start has a twin"
+      else printf '  SKIP  the in-process twins of cli-vrd-fail and cli-vrd-pass -- the installed verdict.sh predates the in-process wrap\n'; fi
+    else
+      vrd_ip cli-vrd-fail "$VALIDATOR" "$UNPARSED" "$SPEC_SRC" > "$EQ/cli-vrd-fail.ip.out" 2> "$EQ/cli-vrd-fail.ip.err"; echo "$?" > "$EQ/cli-vrd-fail.ip.rc"
+      vrd_ip cli-vrd-pass "$VALIDATOR" "$HEADING" "$SPEC_SRC" > "$EQ/cli-vrd-pass.ip.out" 2> "$EQ/cli-vrd-pass.ip.err"; echo "$?" > "$EQ/cli-vrd-pass.ip.rc"
+      if eq_same cli-vrd-fail && [ "$(eq_rc cli-vrd-fail)" = 1 ]; then ok "cli-vrd-fail: verdict.sh as a program answers the offender world exactly as the in-process call does (stdout, stderr, exit 1)"
+      else bad "cli-vrd-fail: the program and the in-process call differ, or the outcome is not exit 1 ($(eq_twin cli-vrd-fail))"; fi
+      if eq_same cli-vrd-pass && [ "$(eq_rc cli-vrd-pass)" = 0 ]; then ok "cli-vrd-pass: verdict.sh as a program answers the clean world exactly as the in-process call does (stdout, stderr, exit 0)"
+      else bad "cli-vrd-pass: the program and the in-process call differ, or the outcome is not exit 0 ($(eq_twin cli-vrd-pass))"; fi
     fi
   else
     bad "through verdict.sh: verdict.sh is missing beside the subject at $VEN_VS, so the arm judged nothing"

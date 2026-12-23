@@ -50,7 +50,10 @@ command -v jq >/dev/null 2>&1 || { echo "FIXTURE ERROR: jq absent; every arm wou
 # applied to the other copy leaves every arm green and reads exactly like an arm that cannot
 # fire, and `cmp -s` cannot tell those apart.
 echo "gate-remediation-deny: resolved subject = $(cd "$(dirname "$HOOK")" && pwd)/$(basename "$HOOK")"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-gate-remediation-guard.sh"
+# Arm MD's splitter, resolved here. Both consumed lines follow the hook's pre-wrap gate below, so a run that ends in that SKIP prints none.
+PARTITION="$(pick "$HERE/../../scripts/partition-document.sh" \
+                  "$HERE/../../../scripts/ai-dlc/partition-document.sh")"
+[ -n "$PARTITION" ] || { echo "FIXTURE ERROR: cannot locate partition-document.sh; arm MD seeds its manifests with the real splitter" >&2; exit 2; }
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
@@ -69,6 +72,20 @@ case "$_pw_d$_pw_g" in
   # no `grg_main() {` line, so a guard alone is a hook that predates the wrap; a definition without the guard is not.
   00|01) echo "SKIP: gate-remediation-deny: $HOOK predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) echo "  FAIL  $HOOK carries one half of the in-process wrap (grg_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled hook this fixture cannot drive" >&2; echo "gate-remediation-deny: 1 assertion(s) FAILED" >&2; exit 1 ;;
+esac
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-gate-remediation-guard.sh"
+echo "HERMETIC-CONSUMED core/scripts/partition-document.sh"
+# The same gate on the splitter, which arm MD alone asks in process: a splitter with neither half sets MD_PRE, so arm MD prints its
+# SKIP (FIXTURE BROKEN in the distribution) and every other arm still runs. Exactly one half FAILS here.
+MD_PRE=0
+[ -r "$PARTITION" ] || { echo "FIXTURE ERROR: cannot read $PARTITION -- an unreadable splitter is not one that predates the wrap" >&2; exit 2; }
+_pw_d=0; _pw_g=0
+grep -qxF 'pdoc_main() {' "$PARTITION" && _pw_d=1
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PARTITION" && _pw_g=1
+case "$_pw_d$_pw_g" in
+  11) : ;;
+  00) MD_PRE=1 ;;
+  *) echo "  FAIL  $PARTITION carries one half of the in-process wrap (pdoc_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled splitter this fixture cannot drive" >&2; echo "gate-remediation-deny: 1 assertion(s) FAILED" >&2; exit 1 ;;
 esac
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
@@ -1497,7 +1514,7 @@ rm -rf "$W"
 # ARM MD — A SECTIONS ROUND'S DOCUMENT (BL-802). A dispatched agent's write to the `document` a sections
 # split manifest under THIS state dir names records ONE artifact-write row, spelled project-relative
 # outside the state dir and `<state basename>/...` inside it. Every manifest is written by the REAL
-# splitter, `partition-document.sh --split`, never by hand. Each cell drives its own agent id, so a cell's
+# splitter, `partition-document.sh --split` (asked in process: pdoc_main), never by hand. Each cell drives its own agent id, so a cell's
 # count is its own. The world:
 #   docs/design-notes.md        split TWICE (a party and an elicitation repair dir): two manifests, one document
 #   other/design-notes.md       the same basename in another directory, named by no manifest
@@ -1508,10 +1525,10 @@ rm -rf "$W"
 # The workspace itself sits under TMPDIR (`/var/...` or `/tmp`, both links to `/private/...`), and the
 # manifest records the physical path, so every absolute payload below is a non-physical spelling too.
 # =============================================================================
-PARTITION="$(pick "$HERE/../../scripts/partition-document.sh" \
-                  "$HERE/../../../scripts/ai-dlc/partition-document.sh")"
-[ -n "$PARTITION" ] || { echo "FIXTURE ERROR: cannot locate partition-document.sh; arm MD seeds its manifests with the real splitter" >&2; exit 2; }
 md_doc() { printf '# %s\n\n## Goals\nThe first goal, in one line of prose.\nThe second goal, in one line of prose.\n\n## Scope\nThe first scope item, in one line of prose.\nThe second scope item, in one line of prose.\n\n## Risks\nThe first risk, in one line of prose.\nThe second risk, in one line of prose.\n' "$1"; }
+md_split() { # md_split <document> <shard dir> -> the splitter's exit; a failed load (125, 126, 127) is non-zero too, so md_world refuses it
+  ( INPROC_LOADED=""; inproc_run "${PARTITION%/*}/partition-document.sh" pdoc_main --split "$1" "$2" ) >/dev/null 2>&1
+}
 md_world() { # sets MD_W (bare call, never in $( ): a FIXTURE ERROR must stop the run)
   local s=_bmad-output w pa
   MD_W="$(mktemp -d "${TMPDIR:-/tmp}/grd-md.XXXXXX")" || { echo "FIXTURE ERROR: arm MD could not create a workspace" >&2; exit 2; }
@@ -1522,9 +1539,9 @@ md_world() { # sets MD_W (bare call, never in $( ): a FIXTURE ERROR must stop th
   cp "$w/docs/design-notes.md" "$w/other/design-notes.md"
   cp "$w/docs/design-notes.md" "$w/wt/docs/design-notes.md"
   md_doc "Handoff" > "$w/$s/notes/handoff.md"
-  bash "$PARTITION" --split "$w/docs/design-notes.md" "$pa/design-notes-party-repair-p1" >/dev/null 2>&1 \
-    && bash "$PARTITION" --split "$w/docs/design-notes.md" "$pa/design-notes-elicitation-repair-p1" >/dev/null 2>&1 \
-    && bash "$PARTITION" --split "$w/$s/notes/handoff.md" "$pa/handoff-repair-p1" >/dev/null 2>&1 \
+  md_split "$w/docs/design-notes.md" "$pa/design-notes-party-repair-p1" \
+    && md_split "$w/docs/design-notes.md" "$pa/design-notes-elicitation-repair-p1" \
+    && md_split "$w/$s/notes/handoff.md" "$pa/handoff-repair-p1" \
     || { echo "FIXTURE ERROR: arm MD: partition-document.sh --split failed; no manifest exists and every MD cell would read as recording nothing" >&2; exit 2; }
   ln -s "$w/docs" "$w/lnk" || { echo "FIXTURE ERROR: arm MD could not create the directory symlink" >&2; exit 2; }
   # MD9's decoy: lnkup -> else/a, so `lnkup/..` is `else` to the kernel and the project root to the text,
@@ -1561,31 +1578,36 @@ md_run() { # <hook> [cells...] -> the requested MD cells (default all); a world 
   esac
 }
 
-MD1_W="1:docs/design-notes.md"; MD4_W="0:"; MD5_W="0:"; MD6_W="1:_bmad-output/notes/handoff.md"
-MD9_W="0:"
-md_run "$HOOK"
-[ "$MD_NMAN_D" = 2 ] || bad "MD-pre: FIXTURE BROKEN — the splitter wrote $MD_NMAN_D manifests naming the document (want 2)"
-# MD9 discriminates a physical from a textual `..` only where the two differ: the kernel must resolve
-# lnkup/.. to else/, never to the project root. Without that the cell reads 0: under either resolution.
-[ -n "$MD_UP_D" ] && [ "$MD_UP_D" = "$MD_ELSE_D" ] && [ "$MD_UP_D" != "$MD_PROJ_D" ] \
-  && ok "MD9-pre: the kernel resolves lnkup/.. to the decoy's parent ($MD_UP_D), not the project root" \
-  || bad "MD9-pre: FIXTURE BROKEN — lnkup/.. resolved to '$MD_UP_D' (want '$MD_ELSE_D', not '$MD_PROJ_D'); MD9 cannot discriminate"
-if [ "$MD1" = "$MD1_W" ]; then ok "MD1: one absolute write to a document TWO split manifests name -> exactly ONE row, project-relative ($MD1)"
-else bad "MD1: the sections document recorded '$MD1' (want '$MD1_W')"; fi
-[ "$MD2" = "$MD1_W" ] && ok "MD2: the same document by a RELATIVE payload path -> ONE row, the same spelling" \
-  || bad "MD2: the relative spelling recorded '$MD2' (want '$MD1_W')"
-[ "$MD3" = "$MD1_W" ] && ok "MD3: the same document through a directory symlink -> ONE row, the same spelling (the directory is resolved physically)" \
-  || bad "MD3: the symlinked spelling recorded '$MD3' (want '$MD1_W')"
-if [ "$MD4" = "$MD4_W" ]; then ok "MD4: the same BASENAME in another directory, named by no manifest -> NO row (MD1 is its twin)"
-else bad "MD4: a same-basename near-miss recorded '$MD4'"; fi
-if [ "$MD5" = "$MD5_W" ]; then ok "MD5: the same RELATIVE path in another tree inside the project (BL-596) -> NO row"
-else bad "MD5: the other-tree near-miss recorded '$MD5'"; fi
-if [ "$MD6" = "$MD6_W" ]; then ok "MD6: a manifest's document INSIDE the state dir outside planning-artifacts/ -> ONE row in the state spelling ($MD6)"
-else bad "MD6: the in-state document recorded '$MD6' (want '$MD6_W')"; fi
-if [ "$MD9" = "$MD9_W" ]; then ok "MD9: a payload <project>/lnkup/../docs/design-notes.md, which the kernel writes to else/docs/, -> NO row"
-else bad "MD9: the lnkup/.. payload recorded '$MD9' (the kernel writes the decoy else/docs/design-notes.md)"; fi
-if [ "$MD9C" = "$MD1_W" ]; then ok "MD9-ctl: the same run's direct <project>/docs/design-notes.md write -> ONE row ($MD9C)"
-else bad "MD9-ctl: the direct write recorded '$MD9C' (want '$MD1_W')"; fi
+if [ "$MD_PRE" = 1 ]; then
+  echo "SKIP arm MD: $PARTITION predates the in-process wrap; no MD cell was checked"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
+else
+  MD1_W="1:docs/design-notes.md"; MD4_W="0:"; MD5_W="0:"; MD6_W="1:_bmad-output/notes/handoff.md"
+  MD9_W="0:"
+  md_run "$HOOK"
+  [ "$MD_NMAN_D" = 2 ] || bad "MD-pre: FIXTURE BROKEN — the splitter wrote $MD_NMAN_D manifests naming the document (want 2)"
+  # MD9 discriminates a physical from a textual `..` only where the two differ: the kernel must resolve
+  # lnkup/.. to else/, never to the project root. Without that the cell reads 0: under either resolution.
+  [ -n "$MD_UP_D" ] && [ "$MD_UP_D" = "$MD_ELSE_D" ] && [ "$MD_UP_D" != "$MD_PROJ_D" ] \
+    && ok "MD9-pre: the kernel resolves lnkup/.. to the decoy's parent ($MD_UP_D), not the project root" \
+    || bad "MD9-pre: FIXTURE BROKEN — lnkup/.. resolved to '$MD_UP_D' (want '$MD_ELSE_D', not '$MD_PROJ_D'); MD9 cannot discriminate"
+  if [ "$MD1" = "$MD1_W" ]; then ok "MD1: one absolute write to a document TWO split manifests name -> exactly ONE row, project-relative ($MD1)"
+  else bad "MD1: the sections document recorded '$MD1' (want '$MD1_W')"; fi
+  [ "$MD2" = "$MD1_W" ] && ok "MD2: the same document by a RELATIVE payload path -> ONE row, the same spelling" \
+    || bad "MD2: the relative spelling recorded '$MD2' (want '$MD1_W')"
+  [ "$MD3" = "$MD1_W" ] && ok "MD3: the same document through a directory symlink -> ONE row, the same spelling (the directory is resolved physically)" \
+    || bad "MD3: the symlinked spelling recorded '$MD3' (want '$MD1_W')"
+  if [ "$MD4" = "$MD4_W" ]; then ok "MD4: the same BASENAME in another directory, named by no manifest -> NO row (MD1 is its twin)"
+  else bad "MD4: a same-basename near-miss recorded '$MD4'"; fi
+  if [ "$MD5" = "$MD5_W" ]; then ok "MD5: the same RELATIVE path in another tree inside the project (BL-596) -> NO row"
+  else bad "MD5: the other-tree near-miss recorded '$MD5'"; fi
+  if [ "$MD6" = "$MD6_W" ]; then ok "MD6: a manifest's document INSIDE the state dir outside planning-artifacts/ -> ONE row in the state spelling ($MD6)"
+  else bad "MD6: the in-state document recorded '$MD6' (want '$MD6_W')"; fi
+  if [ "$MD9" = "$MD9_W" ]; then ok "MD9: a payload <project>/lnkup/../docs/design-notes.md, which the kernel writes to else/docs/, -> NO row"
+  else bad "MD9: the lnkup/.. payload recorded '$MD9' (the kernel writes the decoy else/docs/design-notes.md)"; fi
+  if [ "$MD9C" = "$MD1_W" ]; then ok "MD9-ctl: the same run's direct <project>/docs/design-notes.md write -> ONE row ($MD9C)"
+  else bad "MD9-ctl: the direct write recorded '$MD9C' (want '$MD1_W')"; fi
+fi
 
 # =============================================================================
 # ARM 3b — THE LEAD'S PRODUCT EDIT, with NO gate directory at all. Every DENY cell has an

@@ -1273,8 +1273,110 @@ print(len(c), int("Mechanical state captured immediately before this compaction"
       bad "BL-457 arm ${_arm} FAILED on the shipped hook (subset=${_vs}, dense=${_vd}; see $WORK/b457-fix)"
     fi
   done
+  _PC_N=1
+  if grep -qF 'round state' "$WORK/b457-fix/wc/out.ctx"; then ok "WC note: the worst-case emission's sidecar note names the round state"
+  else bad "WC note: the worst-case emission does not name the sidecar's round state"; fi
 else
   skip "BL-457 cliff arms" "gate-checkpoint.sh is not present in this tree"
+fi
+
+# ============================================================================
+# PC. THE PRE-COMPACTION HOOK'S ROUND BLOCK. One world, copied per state of look.sh: absent (today's sidecar, the
+# baseline every other state is compared with), the real one, one that answers only ABSENT rows, one that fails after a
+# good row, and one that never returns; and a sprint-status.sh that never returns. The hook runs as a program from the
+# world's .claude/hooks/. NO ARM READS A CLOCK: every world has its own `sleep` on PATH. In the worlds that must finish it
+# never returns, so no bound of the hook can expire however slow the box is (/bin/sh, which starts no counted bash: a
+# sleeper may be ended before its first command); in the two that hang it returns when the hung
+# program has said it is running. EVERY PROCESS THE HOOK STARTS holds descriptor 9, so the $( ) in pc_fire returns when
+# they are all gone, and a stub that outlived the hook is released by the lines written to `never` and prints LEFT.
+# KNOWN LIMIT: a real hang of look.sh in the `real` world hangs the fixture, since no arm reads a clock.
+# ============================================================================
+PRE="$_HOOKDIR/ai-dlc-precompact.sh"; _pcs="$ROOT/core/scripts"; [ -f "$_pcs/look.sh" ] || _pcs="$ROOT/scripts/ai-dlc"
+_pcsc="$ROOT/core/schemas"; [ -d "$_pcsc" ] || _pcsc="$ROOT/.claude/schemas"
+if [ -f "$PRE" ] && grep -qF 'round_block() {' "$PRE" && grep -qF 'lk_round_dir() {' "$_pcs/look.sh" 2>/dev/null; then
+  echo "HERMETIC-CONSUMED core/hooks/ai-dlc-precompact.sh"
+  _PC_N=$((_PC_N + 6))
+  PB="$WORK/pc/base"; PBS="_bmad-output/planning-artifacts/s7/shards"
+  mkdir -p "$PB/.claude/hooks" "$PB/.claude/skills/ai-dlc" "$PB/scripts/ai-dlc" "$PB/docs/escalations" "$PB/$PBS/demo-p1" "$PB/$PBS/demo-repair-p1" \
+    "$PB/$PBS/demo-p2" "$PB/_bmad-output/planning-artifacts/s7/rounds/r1" "$PB/_bmad-output/implementation-artifacts" && mkdir -p "$PB/.claude/schemas" \
+    && cp "$_pcs/sprint-status.sh" "$PB/scripts/ai-dlc/" && cp "$_pcsc/sprint-status.json" "$PB/.claude/schemas/" && cp "$PRE" "$PB/.claude/hooks/" && cp "$(dirname "$GATEFILE")/../escalations.md" "$PB/.claude/skills/ai-dlc/" \
+    || { echo "FIXTURE ERROR: cannot build $PB" >&2; exit 2; }
+  printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: implementation.md\n' > "$PB/_bmad-output/pipeline-snapshot.md"
+  printf 'sprint: 7\nstatus: in-progress\n' > "$PB/_bmad-output/implementation-artifacts/sprint-status.yaml"
+  printf '### F-1 — MAJOR\n- disposition: repaired\n\nrepair-complete: x\n' > "$PB/$PBS/demo-repair-p1/1.md"
+  printf 'the beat over %s/demo-repair-p1/1.md\n' "$PBS" > "$PB/_bmad-output/planning-artifacts/s7/rounds/r1/join.cmd"
+  printf '# Pending\n\n## [ESC-ZERO] [lead] - 2026-01-01T00:00:00Z\n**Status:** DECIDED_AUTONOMOUSLY\n\n## [ESC-ONE] [lead] - 2026-01-02T00:00:00Z\n**Status:** OPERATOR_DECISION\n\n## [ESC-TWO] [lead] - 2026-01-03T00:00:00Z\n**Status:** RESOLVED\n' > "$PB/docs/escalations/pending.md"
+  # An open entry whose header runs past the 200-byte cut in two- and three-byte characters (8 bytes a group: the cut falls
+  # inside one), and one inline id, of no known status, on two lines.
+  { printf '\n## [ESC-LONG] [lead] - 2026-01-04T00:00:00Z x'; printf 'é—あ%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+    printf '\n**Status:** DECIDED_AUTONOMOUSLY\n\n**[ESC-IN]** Status: NOSUCH once.\n\n**[ESC-IN]** Status: NOSUCH again.\n'; } >> "$PB/docs/escalations/pending.md"
+  mkfifo "$WORK/pc/never" && mkdir -p "$WORK/pc/quiet.bin" || { echo "FIXTURE ERROR: cannot build the sleep stub" >&2; exit 2; }
+  printf '#!/bin/sh\nread -r _ < "%s"; echo LEFT >&9\n' "$WORK/pc/never" > "$WORK/pc/quiet.bin/sleep"; chmod +x "$WORK/pc/quiet.bin/sleep"
+  pc_hang() { # pc_hang <world> <script>: that program prints a directory row, says it is running and never returns
+    mkfifo "$1.up" && mkdir -p "$1.bin" || { echo "FIXTURE ERROR: cannot build $1" >&2; exit 2; }
+    printf '#!/bin/bash\necho "$4/ seats=1 marked=1 kind=repair"; echo ran > "%s.ran"; printf "1\\n2\\n3\\n4\\n" > "%s.up"; read -r _ < "%s"; echo LEFT >&9\n' "$1" "$1" "$WORK/pc/never" > "$1/scripts/ai-dlc/$2"
+    printf '#!/bin/sh\nread -r _ < "%s.up"\n' "$1" > "$1.bin/sleep"; chmod +x "$1.bin/sleep"
+  }
+  pc_fire() { # pc_fire <world> <sleep dir> -> <world>.side (captured_at blanked), .out, .rc, and .left (stubs and temp files that outlived it)
+    # demo-repair-p1 is the newest directory and neither first nor last by name.
+    touch -t 202601010000 "$1/$PBS/demo-p1"; touch -t 202601020000 "$1/$PBS/demo-p2"; touch -t 202601030000 "$1/$PBS/demo-repair-p1"
+    mkdir -p "$1.tmp"
+    _left="$( {
+      [ ! -p "$1.up" ] || exec 7<> "$1.up"   # held open, so a second sleeper finds its line however late it comes
+      printf '{"trigger":"auto","session_id":"fixture"}' | PATH="$2:$PATH" TMPDIR="$1.tmp" CLAUDE_PROJECT_DIR="$1" FXCELL="hk-pre-pc.${1##*/}-1" \
+        bash "$1/.claude/hooks/ai-dlc-precompact.sh" > "$1.out" 2>/dev/null; echo "$?" > "$1.rc"
+      exec 8<> "$WORK/pc/never"; printf '%s\n' 1 2 3 4 5 6 7 8 >&8
+    } 9>&1 )"
+    printf '%s%s' "$_left" "$(ls -A "$1.tmp")" > "$1.left"
+    sed 's/^- captured_at: .*/- captured_at:/' "$1/_bmad-output/pipeline-snapshot.precompact.md" > "$1.side"
+  }
+  pc_same() { # pc_same <world>: exit 0, the baseline's stdout and the baseline's sidecar, byte for byte, and nothing left behind
+    [ "$(cat "$1.rc")" = 0 ] && cmp -s "$1.out" "$PB.out" && cmp -s "$1.side" "$PB.side" && [ ! -s "$1.left" ]
+  }
+  for _w in real absent fails hang stuck; do cp -R "$PB" "$WORK/pc/$_w" || exit 2; done
+  pc_fire "$PB" "$WORK/pc/quiet.bin"
+  cp "$_pcs/look.sh" "$_pcs/wait-for-deliverable.sh" "$_pcs/wfd-start-of.sh" "$_pcs/validate-escalation-status-vocabulary.sh" "$WORK/pc/real/scripts/ai-dlc/" || exit 2
+  pc_fire "$WORK/pc/real" "$WORK/pc/quiet.bin"
+  _pr="$WORK/pc/real.side"; _pn="$(wc -l < "$PB.side" | tr -d ' ')"
+  if [ "$(cat "$WORK/pc/real.rc")" = 0 ] && cmp -s "$WORK/pc/real.out" "$PB.out" && grep -q '^An AI/DLC pipeline' "$PB.out" \
+     && grep -qxF '# Pre-Compact Sidecar' "$PB.side" && ! grep -q '^## Round state' "$PB.side" && head -n "$_pn" "$_pr" | cmp -s - "$PB.side" \
+     && grep -qxF '## Round state' "$_pr" && grep -qxF "shard dir $PBS/demo-repair-p1 (newest by mtime of 3 under $PBS/; next demo-p2)" "$_pr" \
+     && grep -qxF "$PBS/demo-repair-p1/ seats=1 marked=1 kind=repair" "$_pr" && grep -qxF "the beat over $PBS/demo-repair-p1/1.md" "$_pr" \
+     && [ ! -s "$WORK/pc/real.left" ] \
+     && [ "$(awk '/^## Open escalations \(docs\/escalations\/pending.md\)$/ { f = 1 } f && NF && !/ESC-LONG/' "$_pr")" = "$(printf '%s\n' '## Open escalations (docs/escalations/pending.md)' 'OPEN-UNACTED DECIDED_AUTONOMOUSLY 2' \
+       'OPEN-UNACTED OPERATOR_DECISION 1' 'OPEN-UNACTED NOSUCH 1' 'OPEN 4 of 5' 'L6-8 OPERATOR_DECISION ## [ESC-ONE] [lead] - 2026-01-02T00:00:00Z' 'L3-5 DECIDED_AUTONOMOUSLY ## [ESC-ZERO] [lead] - 2026-01-01T00:00:00Z' \
+       '1 entry(ies) with no status, or one outside the vocabulary (every entry: scripts/ai-dlc/validate-escalation-status-vocabulary.sh --open-entries docs/escalations/pending.md)')" ]; then
+    ok "PC with a round: today's sidecar, then the newest shard directory's own row, its beat command, then the open escalations counted and listed, the operator's first, with nothing left running; and the summarizer's instructions unchanged; with no look.sh, today's sidecar alone"
+  else bad "PC with a round: rc=$(cat "$WORK/pc/real.rc") left=[$(cat "$WORK/pc/real.left")] baseline=[$(cat "$PB.side")] sidecar=[$(cat "$_pr")]"; fi
+  # python3 is the decoder: strict UTF-8 over the whole sidecar, then the long row, a prefix of its entry and
+  # short of 200 bytes, which it is only when the cut fell inside a character.
+  _pu="$(python3 -c '
+import sys
+side = open(sys.argv[1], "rb").read().decode("utf-8").split("\n")
+head = [l for l in open(sys.argv[2], encoding="utf-8").read().split("\n") if "[ESC-LONG]" in l][0]
+row = [l for l in side if "[ESC-LONG]" in l]
+text = row[0].split(" ", 2)[2] if len(row) == 1 else ""
+print("whole" if len(text) > 60 and len(row[0].encode()) in range(196, 200) and text != head and head.startswith(text) else "bad: %r" % row)
+' "$WORK/pc/real/_bmad-output/pipeline-snapshot.precompact.md" "$WORK/pc/real/docs/escalations/pending.md" 2>&1 | tail -n 1)"
+  if [ "$_pu" = whole ]; then ok "PC with a header longer than a row in two- and three-byte characters: the row is there, cut, and the sidecar decodes as UTF-8"
+  else bad "PC long header: [$_pu]"; fi
+  printf '#!/bin/bash\necho "ABSENT shard dir x"; echo "look: 1 rows, 1 unresolved"; echo ran > "%s"; exit 0\n' "$WORK/pc/absent.ran" > "$WORK/pc/absent/scripts/ai-dlc/look.sh"
+  pc_fire "$WORK/pc/absent" "$WORK/pc/quiet.bin"
+  if [ -s "$WORK/pc/absent.ran" ] && pc_same "$WORK/pc/absent"; then ok "PC with a look.sh that exits 0 on ABSENT rows alone: the sidecar is byte-identical to the one without look.sh"
+  else bad "PC absent rows: rc=$(cat "$WORK/pc/absent.rc") sidecar=[$(cat "$WORK/pc/absent.side")]"; fi
+  printf '#!/bin/bash\necho "$4/ seats=1 marked=1 kind=repair"; echo ran > "%s"; exit 1\n' "$WORK/pc/fails.ran" > "$WORK/pc/fails/scripts/ai-dlc/look.sh"
+  pc_fire "$WORK/pc/fails" "$WORK/pc/quiet.bin"
+  if [ -s "$WORK/pc/fails.ran" ] && pc_same "$WORK/pc/fails"; then ok "PC with a look.sh that fails after its directory row: the sidecar is byte-identical to the one without look.sh"
+  else bad "PC failing look.sh: rc=$(cat "$WORK/pc/fails.rc") sidecar=[$(cat "$WORK/pc/fails.side")]"; fi
+  for _w in "hang look.sh" "stuck sprint-status.sh"; do
+    _ph="$WORK/pc/${_w%% *}"
+    if [ "${_w%% *}" = stuck ]; then cp "$_pcs/look.sh" "$_ph/scripts/ai-dlc/" || exit 2; fi
+    pc_hang "$_ph" "${_w#* }"; pc_fire "$_ph" "$_ph.bin"
+    if [ -s "$_ph.ran" ] && pc_same "$_ph"; then ok "PC with a ${_w#* } that never returns: the hook ends it at its bound and exits, nothing is left running or on disk, and the sidecar is byte-identical to the one without look.sh"
+    else bad "PC hung ${_w#* }: ran=[$(cat "$_ph.ran" 2>/dev/null)] rc=$(cat "$_ph.rc") left=[$(cat "$_ph.left")] sidecar=[$(cat "$_ph.side")]"; fi
+  done
+else
+  skip "the pre-compaction round block" "ai-dlc-precompact.sh or look.sh predates it in this tree"
 fi
 
 # ============================================================================
@@ -1427,7 +1529,7 @@ fi
 
 # 41, plus the gate-left assertion (G2), the 30 gate-leave assertions (G3) and the cli cells when their subjects are
 # present and the arms ran.
-EXPECTED_ASSERTIONS=$((41 + ${_GL_N:-0} + ${_G3_N:-0} + _GR_EQ))
+EXPECTED_ASSERTIONS=$((41 + ${_GL_N:-0} + ${_G3_N:-0} + _GR_EQ + ${_PC_N:-0}))
 echo
 if [ $((oks + fails)) -lt "$EXPECTED_ASSERTIONS" ]; then
   bad "only $((oks + fails)) assertion(s) ran, below the ${EXPECTED_ASSERTIONS}-assertion floor -- an arm silently failed to fire rather than to pass"

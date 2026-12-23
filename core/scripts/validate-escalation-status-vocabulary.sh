@@ -360,11 +360,22 @@ if [ -z "$RECORDS" ]; then
 fi
 
 # ---- 4. Compare ------------------------------------------------------------
+# esv_in <token> <newline-separated set>: `grep -qx` with no process start for a token of plain status characters. Any
+# other token goes to grep, which reads it as a pattern: a header holding a tab puts its own text in the status field.
+ESV_NL="
+"
+# Read once: a command substitution in a loop's own IFS assignment forks once per record.
+ESV_TAB="$(printf '\t')"
+esv_in() {
+  case "$1" in ''|*[!A-Za-z_\(\)]*) grep -qx "$1" <<<"$2"; return ;; esac
+  case "$ESV_NL$2$ESV_NL" in *"$ESV_NL$1$ESV_NL"*) return 0 ;; esac
+  return 1
+}
 bad=0
 n=0
 nostatus=0
 cwant=""; cn=0
-while IFS="$(printf '\t')" read -r kind a b c; do
+while IFS="$ESV_TAB" read -r kind a b c; do
   if [ "$kind" = "E" ]; then continue; fi
   if [ "$kind" = "C" ]; then cwant="$cwant $a:$b"; cn=$((cn + 1)); continue; fi
   if [ "$kind" = "S" ]; then
@@ -375,7 +386,7 @@ while IFS="$(printf '\t')" read -r kind a b c; do
   header="$a"; status="$b"
   [ -n "${status:-}" ] || continue
   n=$((n + 1))
-  if ! grep -qx "$status" <<<"$VOCAB"; then
+  if ! esv_in "$status" "$VOCAB"; then
     bad=$((bad + 1))
     # The located line names the winning Status line (c); an inline record's header drops its `<path>:<line> `.
     echo "FAIL: OUT-OF-VOCAB $ESCALATIONS:$c '$status' ${header#"$ESCALATIONS:$c "}"
@@ -449,10 +460,10 @@ if [ "$ESV_OPEN" -eq 1 ]; then
     k = split(s, p, /[|]/); for (i = 1; i <= k; i++) { t = p[i]; gsub(/[^A-Z_]/, "", t); if (t != "") print t } }' "$SPEC")"
 fi
 if [ "$ESV_ENTRIES" -eq 1 ]; then
-  while IFS="$(printf '\t')" read -r kind a b c d; do
+  while IFS="$ESV_TAB" read -r kind a b c d; do
     [ "$kind" = "E" ] || continue
-    if [ "$c" = "-" ] || ! grep -qx "$c" <<<"$VOCAB"; then cls=unclassified
-    elif grep -qx "$c" <<<"$TERMINAL"; then cls=closed
+    if [ "$c" = "-" ] || ! esv_in "$c" "$VOCAB"; then cls=unclassified
+    elif esv_in "$c" "$TERMINAL"; then cls=closed
     else cls=open; fi
     printf 'ENTRY\t%s-%s\t%s\t%s\t%s\n' "$a" "$b" "$c" "$cls" "$d"
   done <<EOF
@@ -464,15 +475,21 @@ elif [ "$ESV_OPEN" -eq 1 ]; then
   # set, so it is stated here once; DECIDED_AUTONOMOUSLY and OPERATOR_DECISION are informational there and
   # SUPPRESSED is adjudicated by validate-suppression-lifetime.sh and is terminal, so --open skips it. The two informational statuses are counted, not printed.
   ACTED_ON="HARD_BLOCK DEFERRAL_REQUEST"
-  open_n=0; all_n=0; budget=12000; trunc_n=0; trunc_list=""; unacted=""; statusless_list=""
+  open_n=0; all_n=0; budget=12000; trunc_n=0; trunc_list=""; unacted=""; statusless_list=""; esv_ln=0; ESV_LINES=()
   for want in $ACTED_ON; do
-    while IFS="$(printf '\t')" read -r kind a b c d; do
+    while IFS="$ESV_TAB" read -r kind a b c d; do
       [ "$kind" = "E" ] || continue
       [ "$c" = "$want" ] || continue
-      if grep -qx "$c" <<<"$TERMINAL"; then continue; fi
+      if esv_in "$c" "$TERMINAL"; then continue; fi
       printf 'L%s-%s %s\n' "$a" "$b" "$d"
-      # An inline entry can be its one line: no body (a sed range ending before it starts prints its start).
-      body=""; [ "$b" -le "$a" ] || body="$(sed -n "$((a + 1)),${b}p" "$ESCALATIONS")"
+      # The file is read once, at the first entry printed. An inline entry can be its one line: no body.
+      if [ "$esv_ln" -eq 0 ]; then
+        esv_all="$(cat "$ESCALATIONS")"
+        while IFS= read -r esv_l; do esv_ln=$((esv_ln + 1)); ESV_LINES[$esv_ln]="$esv_l"; done <<< "$esv_all"
+      fi
+      body=""; esv_i=$((a + 1))
+      while [ "$esv_i" -le "$b" ]; do body="$body${ESV_LINES[$esv_i]:-}$ESV_NL"; esv_i=$((esv_i + 1)); done
+      while case "$body" in *"$ESV_NL") : ;; *) false ;; esac; do body="${body%?}"; done
       len=${#body}
       if [ "$len" -le "$budget" ]; then
         budget=$((budget - len)); [ "$len" -eq 0 ] || printf '%s\n' "$body"
@@ -484,10 +501,10 @@ elif [ "$ESV_OPEN" -eq 1 ]; then
 $RECORDS
 EOF
   done
-  while IFS="$(printf '\t')" read -r kind a b c d; do
+  while IFS="$ESV_TAB" read -r kind a b c d; do
     [ "$kind" = "E" ] || continue
     all_n=$((all_n + 1))
-    if grep -qx "$c" <<<"$TERMINAL"; then continue; fi
+    if esv_in "$c" "$TERMINAL"; then continue; fi
     open_n=$((open_n + 1))
     case " $ACTED_ON " in *" $c "*) continue ;; esac
     if [ "$c" = "-" ]; then

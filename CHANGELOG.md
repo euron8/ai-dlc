@@ -19,6 +19,89 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1385.0] - 2026-12-23
+
+### Four layer and ledger tests load the update scripts instead of starting them (BL-878)
+
+- `layer-extends-grain`, `layer-adjudication-tier`, `ledger-rotate` and `layer-readopt-gate-e` started `layer-drift.sh`, `hard-blockers.sh`, `emit-report.sh` and `ledger-reverify.sh` as separate programs. They now load the script and call it. Every check they made before is still made, under the same name.
+- Shell starts, before and after: `layer-extends-grain` 7 and 3, `layer-adjudication-tier` 38 and 35, `ledger-rotate` 14 and 7, `layer-readopt-gate-e` 8 and 5; 67 and 50 together. No run time is claimed.
+- On a project, only these tests change. If a project has the new `layer-adjudication-tier` with a `hard-blockers.sh` from before 0.1371.0, the test names the checks it cannot run and still runs and reports all the others.
+
+
+### Added
+
+- `scripts/ai-dlc/round-run.sh merge -- <arguments>` and `round-run.sh join -- <arguments>` merge or join a fan-out round and then print what the lead used to look up afterwards: the counts, every escalated entry, every CRITICAL and MAJOR finding, and every repair entry that was not repaired. The same call writes the round's Recent Activity line and closes its `fan-out round <shard dir name> since` open item. The merge and join scripts themselves are unchanged, what each prints on stdout and on stderr is passed through as it is (the order of the two against each other is not kept), and calling them directly still works. The step files, and the lane join command `gen-round-briefs.sh` prints, now name the new call.
+- When the merge or join refuses, `round-run.sh` prints that refusal, returns its exit code and does nothing else. When the snapshot is missing or its update is refused, it says so, prints the command to run by hand, and still exits 0. When two open items name the round, it closes neither and prints both.
+- `look.sh round --dir <shard dir>` prints that digest for any round directory, including those whose name has no pass number. If the answer is cut, its last lines name the command that prints the rest. When a pass's header records CRITICALs that were filed twice and counted once (`findings_critical_paired`), the header row shows `paired=<n>`: its CRITICAL count plus `<n>` is the body's.
+- Before a compaction, the pre-compaction hook adds two sections to `_bmad-output/pipeline-snapshot.precompact.md`: `## Round state`, for the shard directory of the sprint that a seat last delivered into, and `## Open escalations (docs/escalations/pending.md)`, which counts the open entries by status and then lists them with their line numbers, `HARD_BLOCK` and `OPERATOR_DECISION` first. It lists 30 and then names the command that prints every entry. The note a lead reads after the compaction names the round state. If the round cannot be read, or is not read within 30 seconds, the file is written exactly as before.
+
+### Fixed
+
+- `validate-escalation-status-vocabulary.sh --open` and `--open-entries` are fast on a large file, with the same output as before. On a consumer's `docs/escalations/pending.md` of 410 entries, `--open` took 14 seconds when run alone, and did not finish within 20 seconds inside the pre-compaction hook on a heavily loaded machine; each mode now takes about a second or less.
+- `look.sh round <step>` reported a merged review pass as `not joined`, and could leave out the record or the counts of a long join plan. It now names the merged pass and prints each count of the plan by name.
+- A lead that runs `round-run.sh` in the background can end its turn and wait for it, as it can with the join, `gate-run.sh` and `snapshot-update.sh`.
+- The shipped test `implementation-join-yield` skips itself when the installed Stop hook is older than the test. It reported that hook as used before it skipped, so the run was recorded as a pass that checked nothing; it now skips first and the run is recorded as pending. `escalation-status-vocabulary` and `story-evidence-scaffold`, which were already recorded as pending, skip in the same order, and in `story-evidence-scaffold` a late skip after every other script had been reported no longer reads as a pass.
+
+
+### Seven tests load a script instead of starting it, or compare the two ways (BL-878)
+
+- Only test files change. No script or hook changes. A project receives the new test files.
+- `gate-remediation-deny`: the three `partition-document.sh --split` calls that build its split documents now run inside the test. They were three separate programs.
+- `gate-adjudication`: the three checks that a waived failure in the gate records still counts as failing now ask `validate-suppression-lifetime.sh` inside the test. The copies of that script the validator starts itself are now declared and counted.
+- `upstream-routing`: the eleven questions "is this path core?" now go to `core-paths.sh` inside the test. Two program runs are added, one path that is core and one that is not, and each is compared with the in-process answer.
+- `dispatch-model-guard`: recording a check with `gate-checkpoint.sh` was run as a program and its output thrown away. The test now makes the same call in process on a copy of the same project and compares output, error output, exit code and the files each left.
+- `escalation-status-vocabulary`: the two runs of `verdict.sh`, one that passes and one that fails, each gain an in-process twin compared the same way. The test now also fails when `verdict.sh` writes to its error output.
+- `retro-audit-scans`: the run of `audit-rule-files.sh` that finds drift in a project's own rule file gains an in-process twin compared the same way.
+- `review-shard-merge`: two runs of `partition-document.sh` that were already compared with an in-process call are now declared, so a change in how often they run fails the count.
+- `bash` starts per test run, before and after: `gate-remediation-deny` 241 and 238, `gate-adjudication` 276 and 273, `upstream-routing` 44 and 35, `dispatch-model-guard` 21 and 21, `escalation-status-vocabulary` 14 and 16, `retro-audit-scans` 50 and 51, `review-shard-merge` 61 and 61. No run time is claimed.
+
+### A failed setup in `upstream-routing` no longer reads as "not core" (BL-878)
+
+- When the test could not enter its own sandbox, the failed `cd` exited 1, which is also the script's answer for "not core". A failed `cd` or a failed load of the script now exits 3, and the test reports it as refused.
+
+### On a project whose installed scripts are older than these tests
+
+- Four tests skip only the new in-process part when the script it needs cannot be loaded yet, and say so: arm MD in `gate-remediation-deny`, FW0 in `gate-adjudication`, the comparison of the recorded check in `dispatch-model-guard`, and the two `verdict.sh` comparisons in `escalation-status-vocabulary`. Everything else in them still runs.
+- `upstream-routing` and `review-shard-merge` skip as a whole, because the newly loaded script joins the check they already made for their other scripts. A project whose `core-paths.sh` is older than 0.1189.0 but whose routing audit and core guard are from 0.1143.0 or later would skip all of `upstream-routing`, where it ran before. `review-shard-merge` loses nothing: `partition-document.sh` can be loaded since 0.971.0.
+- On the reference project none of these skips can happen today: the release owner read its installed copies of the six scripts, and all six can be loaded.
+- When one of the seven skips as a whole, the push reports it as pending. Before, `gate-remediation-deny` and `upstream-routing` could be recorded as a pass that checked nothing, because they named the files they need before deciding to skip. Five of the seven tests now decide first; the other two already did.
+- `retro-audit-scans` already skipped as a whole when `audit-rule-files.sh` cannot be loaded, and still does.
+
+### Added
+
+- `scripts/ai-dlc/round-run.sh merge -- <arguments>` and `round-run.sh join -- <arguments>` merge or join a fan-out round and then print what the lead used to look up afterwards: the counts, every escalated entry, every CRITICAL and MAJOR finding, and every repair entry that was not repaired. The same call writes the round's Recent Activity line and closes its `fan-out round <shard dir name> since` open item. The merge and join scripts themselves are unchanged, what each prints on stdout and on stderr is passed through as it is (the order of the two against each other is not kept), and calling them directly still works. The step files, and the lane join command `gen-round-briefs.sh` prints, now name the new call.
+- When the merge or join refuses, `round-run.sh` prints that refusal, returns its exit code and does nothing else. When the snapshot is missing or its update is refused, it says so, prints the command to run by hand, and still exits 0. When two open items name the round, it closes neither and prints both.
+- `look.sh round --dir <shard dir>` prints that digest for any round directory, including those whose name has no pass number. If the answer is cut, its last lines name the command that prints the rest. When a pass's header records CRITICALs that were filed twice and counted once (`findings_critical_paired`), the header row shows `paired=<n>`: its CRITICAL count plus `<n>` is the body's.
+- Before a compaction, the pre-compaction hook adds two sections to `_bmad-output/pipeline-snapshot.precompact.md`: `## Round state`, for the shard directory of the sprint that a seat last delivered into, and `## Open escalations (docs/escalations/pending.md)`, which counts the open entries by status and then lists them with their line numbers, `HARD_BLOCK` and `OPERATOR_DECISION` first. It lists 30 and then names the command that prints every entry. The note a lead reads after the compaction names the round state. If the round cannot be read, or is not read within 30 seconds, the file is written exactly as before.
+
+### Fixed
+
+- `validate-escalation-status-vocabulary.sh --open` and `--open-entries` are fast on a large file, with the same output as before. On a consumer's `docs/escalations/pending.md` of 410 entries, `--open` took 14 seconds when run alone, and did not finish within 20 seconds inside the pre-compaction hook on a heavily loaded machine; each mode now takes about a second or less.
+- `look.sh round <step>` reported a merged review pass as `not joined`, and could leave out the record or the counts of a long join plan. It now names the merged pass and prints each count of the plan by name.
+- A lead that runs `round-run.sh` in the background can end its turn and wait for it, as it can with the join, `gate-run.sh` and `snapshot-update.sh`.
+- The shipped test `implementation-join-yield` skips itself when the installed Stop hook is older than the test. It reported that hook as used before it skipped, so the run was recorded as a pass that checked nothing; it now skips first and the run is recorded as pending. `escalation-status-vocabulary` and `story-evidence-scaffold`, which were already recorded as pending, skip in the same order, and in `story-evidence-scaffold` a late skip after every other script had been reported no longer reads as a pass.
+
+
+### Four tests of the update scripts load those scripts instead of starting them (BL-878)
+
+- For anyone changing AI/DLC itself: `apply-drift-after-write`, `reconcile-blocking-list`, `reconcile-emit-report` and `retired-contract-token` started `unregistered-drift.sh`, `layer-drift.sh`, `preclassify.sh` and `hard-blockers.sh` as separate programs in 46 places. They now load the script and call it. The scripts themselves do not change.
+- Shell starts, before and after: 84 and 73, 88 and 66, 179 and 173, 33 and 31; 384 and 343 together. No run time is claimed.
+- `reconcile-blocking-list` gains two checks that run `hard-blockers.sh` as a program and compare its output, errors and exit code with the loaded script's.
+- A test whose loaded script never ran now ends as FIXTURE BROKEN, exit 2. Some checks accept any failure or an empty output, and would have passed on it.
+
+### On a project
+
+- The four tests ship, with one new helper file, `tests/fixtures/lib/inproc-drive.sh`. Where one of the scripts is older than the form a test can load, the test prints SKIP and exits 0, and runs in full once the update that brings the script is in place.
+
+
+### Two hooks and one update script can be loaded by a test (BL-878)
+
+- On a project, `ai-dlc-protect.sh`, `ai-dlc-context-sensor.sh` and the update script `retired-layer-contract.sh` now keep their code in a function and run it only when they are started as a program. Your settings start them that way, so what they print, what they write and their exit codes are the same. A hook run starts no extra process.
+- If something of your own SOURCES one of the three files, it now gets the function and nothing runs. Start the file instead. Nothing AI/DLC ships sources them.
+- Five tests that come with the pull load these scripts, and the core-file guard hook, instead of starting them for each case: `context-mode-protect`, `context-sensor`, `retired-layer-contract`, `core-script-boundary` and `whole-read-pool`. They keep every check they had. Eleven new comparisons confirm that a script run as a program and a script loaded by its test give the same answer, and four of the tests now fail when a loaded run ends with an exit status its check does not expect.
+- Starts of these scripts across the five tests: 204 before, 12 after. No run time is claimed.
+- After the pull, the tests that read one of the three files run once more, and their results are then reused as before.
+
 ## [0.1384.0] - 2026-12-23
 
 ### A shipped test that skips itself reports pending instead of a pass that checked nothing

@@ -9,7 +9,9 @@
 # Batch 286 (BL-878, handoff-entry in process; cli-hed-note and its in-process twin each close a gate): set from one counted run (scripts/seed-verdict-store.sh) on 5b2ceb778.
 # BL-1354: the three offset1 worlds each close a gate, one of them after a partial Read: `*` 230 to 233, gate-checkpoint.sh 148 to 151, handoff-entry inproc 41 to 45. Set from one counted run.
 # Batch 286, CONVRESUME (BL-878): the recover and recover-gate hooks in process, five cli cells with twins: `*` 233 to 168, recover 59 to 2, recover-gate 14 to 3, gate-checkpoint.sh 151 to 154 and its inproc 77 to 79 (the twins' worlds). Set from one counted run.
-168 *
+# BL-819 (batch 286, LEADHOURS): the six pre-compaction worlds start the hook 6 times, and in them 12 more: `*` 168 to 186.
+186 *
+6 core/hooks/ai-dlc-precompact.sh
 2 core/hooks/ai-dlc-recover.sh
 2 core/hooks/ai-dlc-handoff-entry.sh
 3 core/hooks/ai-dlc-recover-gate.sh

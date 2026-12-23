@@ -25,7 +25,7 @@ set -u
 # authored.
 #
 # Unset ALL of them, by pattern, so a NEW tunable cannot reintroduce this. Per-command
-# assignments (`AI_DLC_MODEL_ROW=1M "$HOOK"`) still work: those are the deliberate tests.
+# assignments (`AI_DLC_MODEL_HAIKU_WINDOW=1m sense`) still work: those are the deliberate tests.
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
 # Same class, different prefix. v0.77.0 makes CLAUDE_CODE_AUTO_COMPACT_WINDOW supersede EVERY
@@ -34,7 +34,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # match it. Observed live: a consumer's shell had CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000
 # exported; the "settings.local.json overrides project" (expects 250000) and "user settings
 # used" (expects 420000) cases both read 300000 and false-failed. The env-supersedes cases
-# set it per-command (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=200k "$HOOK"`), so they are unaffected.
+# set it per-command (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=200k sense`), so they are unaffected.
 unset CLAUDE_CODE_AUTO_COMPACT_WINDOW
 
 
@@ -45,26 +45,79 @@ FIXTURES="$(cd "$(dirname "$0")" && pwd)"
 # looked for `.claude/hooks/`, which does not exist upstream, so it could not run in
 # the distribution at all -- and the distribution had no CI to notice. A self-test
 # that cannot execute where it lives is the same defect this release is about.
-HOOK="${1:-}"
-if [ -z "$HOOK" ]; then
+CAND="${1:-}"
+if [ -z "$CAND" ]; then
   for cand in \
     "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/ai-dlc-context-sensor.sh" \
     "$FIXTURES/../../hooks/ai-dlc-context-sensor.sh" \
     "$FIXTURES/../../core/hooks/ai-dlc-context-sensor.sh"; do
-    [ -f "$cand" ] && HOOK="$cand" && break
+    [ -f "$cand" ] && CAND="$cand" && break
   done
 fi
 
-if [ ! -f "$HOOK" ]; then
+if [ ! -f "$CAND" ]; then
   echo "FAIL: cannot locate ai-dlc-context-sensor.sh (tried consumer and distribution layouts)" >&2
   exit 1
 fi
-[ -x "$HOOK" ] || HOOK="bash $HOOK"
+[ "${CAND##*/}" = ai-dlc-context-sensor.sh ] || { echo "FAIL: $CAND is not named ai-dlc-context-sensor.sh" >&2; exit 1; }
+# One spelling of the path: the copy, the in-process loads and the started cells all name the hook by it.
+HOOKS_DIR="$(cd "$(dirname "$CAND")" && pwd)" || exit 1
+HOOK="$HOOKS_DIR/ai-dlc-context-sensor.sh"
+
+# shellcheck source=/dev/null
+. "$FIXTURES/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+. "$FIXTURES/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$FIXTURES/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$FIXTURES/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+# IN PROCESS (BL-878). The subject is loaded once and every drive calls csen_main through inproc_run. A CORE FIXTURE SHIPS AHEAD
+# OF ITS SUBJECT, so the shape is checked before anything is loaded: a subject with neither half of the wrap (the
+# `csen_main() {` line, the column-0 source guard) predates it and SKIPs; exactly one half is a respelled subject this
+# fixture cannot drive and FAILs; an unreadable one is a fixture error.
+wrap_bit() { # wrap_bit <grep exit> -> 1 the line is there, 0 it is not; exit 2 on an unreadable subject
+  [ "$1" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $1) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  printf '%s' $((1 - $1))
+}
+grep -qxF 'csen_main() {' "$HOOK"; _wrap="$(wrap_bit $?)" || exit 2
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _wrap="$_wrap$(wrap_bit $?)" || exit 2
+case "$_wrap" in
+  11) : ;;
+  00) echo "SKIP: context-sensor: $HOOK predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$FIXTURES" ;;
+  *) bad "$HOOK carries one half of the in-process wrap (csen_main line, column-0 source guard: $_wrap) -- a respelled subject this fixture cannot drive"
+     report_end context-sensor ;;
+esac
+# Named only past the gate: a SKIP above names no `!` input, so on a consumer core/scripts/hermetic-run.sh excuses the inputs and
+# records a PENDING row, not an ordinary pass.
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-sensor.sh"
+for _l in usage-tokens window context-provenance; do [ -r "$(dirname "$HOOK")/ai-dlc-$_l.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-$_l.sh"; done
+# The load sources the subject in THIS shell: a top-level `exit` in it would end the fixture with nothing asserted.
+trap 'echo "FIXTURE BROKEN: loading $HOOK ended the run" >&2; exit 2' EXIT
+inproc_load "$HOOK" || { echo "FIXTURE BROKEN: inproc_load of $HOOK failed" >&2; exit 2; }
+trap - EXIT
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/_bmad-output" "$WORK/.claude/skills/ai-dlc" "$WORK/home"
 touch "$WORK/_bmad-output/pipeline-snapshot.md"
+
+# THE PASS LEDGER. A drive sits in `$( )` and in pipelines, where its status is lost, so each pass clears $PASS_RC, writes
+# its status there, and adds a `start` and an `end <want> <got>` row to $PASSES. inproc_run answers a refusal with 125 or 126
+# and an EMPTY stdout, which would read as an allow or as silence; passes_ok refuses it.
+PASS_RC="$WORK/pass.rc"; PASSES="$WORK/passes"; : > "$PASSES"
+pass_start() { : > "$PASS_RC"; echo start >> "$PASSES"; }
+pass_end() { echo "$2" > "$PASS_RC"; echo "end $1 $2" >> "$PASSES"; return "$2"; } # pass_end <want> <got>
+pass_rc() { local r=""; read -r r < "$PASS_RC"; printf '%s' "${r:-none}"; }
+passes_ok() { # -> 0 when at least one pass ran, every one that started ended, and each ended with the status it wanted
+  PASS_WHY="$(awk '$1 == "start" { s++ } $1 == "end" { e++; if ($2 != $3) { b++; w = w " " $3 "(want " $2 ")" } }
+    END { printf "%d started, %d ended, %d with another status%s", s, e, b, w; exit !(s > 0 && s == e && b == 0) }' "$PASSES")"
+}
+# A pass that did not exit 0 prints a reminder naming its status, so no silence arm can read a refusal as silence.
+drive() { # drive <stderr file>, the event on stdin -> the hook's stdout; one in-process pass over $WORK
+  pass_start
+  ( CLAUDE_PROJECT_DIR="$WORK" inproc_run "$HOOK" csen_main ) 2> "$1"
+  pass_end 0 "$?" || printf '{"hookSpecificOutput":{"additionalContext":"IN-PROCESS PASS EXITED %s"}}' "$(pass_rc)"
+}
+sense() { drive /dev/null; } # the event on stdin; a caller's VAR=v prefix is the pass's environment
 
 # HERMETIC user-settings layer. resolve_window() reads
 # ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json as the lowest layer; point it
@@ -114,7 +167,7 @@ head -1 "$FIXTURES/at-yellow.jsonl" > "$GIANT"
 reset()   { unset AI_DLC_MODEL_OPUS_WINDOW AI_DLC_MODEL_HAIKU_WINDOW; rm -f "$STATE"; }
 reset1m() { reset; export AI_DLC_MODEL_HAIKU_WINDOW=1m; }
 fire()   { printf '{"transcript_path":"%s","session_id":"t"%s}' "$FIXTURES/$1" "${2:-}" \
-             | CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null; }
+             | sense; }
 ctx()    { jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null; }
 field()  { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -1; }
 at()     { # $1 = tokens  [$2 = model id] -> writes a one-line transcript, returns its path
@@ -122,13 +175,12 @@ at()     { # $1 = tokens  [$2 = model id] -> writes a one-line transcript, retur
     "${2:-claude-haiku-4-5}" "$(( $1 - 2 ))" > "$WORK/at.jsonl"
   printf '%s' "$WORK/at.jsonl"
 }
-raw()    { printf '{"transcript_path":"%s","session_id":"t"}' "$1" | CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null; }
+raw()    { printf '{"transcript_path":"%s","session_id":"t"}' "$1" | sense; }
 
-# shellcheck source=/dev/null
-. "$FIXTURES/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 check(){ [ "$2" = "$3" ] && ok "$1" || bad "$1 -- expected '$3', got '$2'"; }
 
 echo "context-sensor fixtures"
+[ -x "$HOOK" ] || bad "hook not executable: $HOOK"
 
 # --- silence cases -----------------------------------------------------------
 reset
@@ -174,9 +226,7 @@ check "  a one-iteration turn reads exactly its top level (279085)" "$(field las
 reset1m
 raw "$(at 150000)" >/dev/null
 check "  a line with no iterations keeps the top-level reading (150000)" "$(field last_measured)" "150000"
-SENSOR_PATH="${HOOK#bash }"
-USAGELIB="$(dirname "$SENSOR_PATH")/ai-dlc-usage-tokens.sh"
-for _l in usage-tokens window context-provenance; do [ -r "$(dirname "$SENSOR_PATH")/ai-dlc-$_l.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-$_l.sh"; done
+USAGELIB="$(dirname "$HOOK")/ai-dlc-usage-tokens.sh"
 
 reset
 check "subagent (agent_id) is silent" "$(fire at-red.jsonl ',"agent_id":"a1"' | ctx)" ""
@@ -240,7 +290,7 @@ check "sidechain lines are skipped" "$(field last_measured)" "90000"
 
 reset
 printf '{"transcript_path":"%s","session_id":"t"}' "$GIANT" \
-  | CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | sense >/dev/null
 check "tail ladder survives a 400KB tool_result" "$(field last_measured)" "90000"
 
 # --- model ceiling: declared per family, never inferred -----------------------
@@ -259,7 +309,7 @@ fam() { # $1 tokens  $2 model id -> run with all five families declared
     | AI_DLC_MODEL_FABLE_WINDOW=290000 AI_DLC_MODEL_OPUS_WINDOW=280000 \
       AI_DLC_MODEL_SONNET_WINDOW=270000 AI_DLC_MODEL_HAIKU_WINDOW=260000 \
       AI_DLC_MODEL_OTHER_WINDOW=256000 \
-      CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null
+      sense
 }
 for spec in "claude-fable-5-1:FABLE:290000" "claude-mythos-5-1:FABLE:290000" \
             "claude-opus-4-8:OPUS:280000" "Claude-Opus-5:OPUS:280000" \
@@ -277,7 +327,7 @@ done
 # lead must not inherit it. On the floor a 250000 reading is red, never imminent.
 reset
 OUT="$(printf '{"transcript_path":"%s","session_id":"t"}' "$(at 250000 claude-haiku-4-5)" \
-        | AI_DLC_MODEL_OPUS_WINDOW=1m CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null | ctx)"
+        | AI_DLC_MODEL_OPUS_WINDOW=1m sense | ctx)"
 check "a Haiku lead with only OPUS declared does not inherit it" "$(field window_declared)" "0"
 check "  and sits on the 200000 floor" "$(field effective_window)" "200000"
 check "  classified HAIKU" "$(field model_family)" "HAIKU"
@@ -290,7 +340,7 @@ case "$OUT" in *"AI_DLC_MODEL_HAIKU_WINDOW"*) ok "  and the reminder names the v
 # The positive twin, one property apart: declare HAIKU and the same reading is imminent.
 reset
 OUT="$(printf '{"transcript_path":"%s","session_id":"t"}' "$(at 250000 claude-haiku-4-5)" \
-        | AI_DLC_MODEL_HAIKU_WINDOW=1m CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null | ctx)"
+        | AI_DLC_MODEL_HAIKU_WINDOW=1m sense | ctx)"
 case "$OUT" in *"Auto-compact will fire"*) ok "  CONTROL: with HAIKU declared the same reading is imminent" ;;
   *) bad "  CONTROL: with HAIKU declared the same reading is imminent" "got: ${OUT:-<silent>}" ;; esac
 
@@ -308,11 +358,9 @@ check "  CONTROL: the state sidecar WAS written" "$([ -e "$STATE" ] && echo pres
 # An unparseable declaration is the same as none, never a ceiling of zero.
 reset
 printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=banana CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | AI_DLC_MODEL_HAIKU_WINDOW=banana sense >/dev/null
 check "an unparseable declaration falls to the floor" "$(field effective_window)" "200000"
 check "  and is recorded as undeclared" "$(field window_declared)" "0"
-
-HOOK_PATH="${HOOK#bash }"
 
 # --- the shared window policy (ai-dlc-window.sh) -----------------------------
 # A BARE alias is its 1M variant in Claude Code, so an undeclared `opus`/`sonnet`/`fable`
@@ -339,19 +387,19 @@ done
 for v in 99 99999999999999999999 5m; do
   reset
   printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000)" \
-    | AI_DLC_MODEL_HAIKU_WINDOW="$v" CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+    | AI_DLC_MODEL_HAIKU_WINDOW="$v" sense >/dev/null
   check "a declared HAIKU window of $v is rejected and falls to 200000" "$(field effective_window)" "200000"
   check "  and is recorded as undeclared" "$(field window_declared)" "0"
 done
 reset
 printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=2m CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | AI_DLC_MODEL_HAIKU_WINDOW=2m sense >/dev/null
 check "  CONTROL: the 2000000 bound itself is accepted" "$(field effective_window)" "2000000"
 # A rejected process env falls through to a VALID settings .env, not to the default.
 echo '{"env":{"AI_DLC_MODEL_HAIKU_WINDOW":"300000"}}' > "$WORK/.claude/settings.json"
 reset
 printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=99 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | AI_DLC_MODEL_HAIKU_WINDOW=99 sense >/dev/null
 check "  a rejected process env falls through to the settings .env (300000)" "$(field effective_window)" "300000"
 rm -f "$WORK/.claude/settings.json"
 # A [1m] id is a declaration (the suffix names the variant).
@@ -375,25 +423,28 @@ rm -f "$WORK/.claude/settings.local.json"
 # Process env outranks the settings .env layer.
 reset
 printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=260000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | AI_DLC_MODEL_HAIKU_WINDOW=260000 sense >/dev/null
 check "  process env AI_DLC_MODEL_HAIKU_WINDOW outranks the settings .env" "$(field effective_window)" "260000"
 # LIBRARY ABSENT: a hook copy without the WINDOW library falls to OTHER at UNDECLARED_MODEL_MAX,
 # never dies. The usage-token library goes beside it: this arm removes the window library, not
 # that one, and without it the sensor would exit before writing any state at all.
-NOLIB="$WORK/nolib"; mkdir -p "$NOLIB"
-cp "$HOOK_PATH" "$NOLIB/ai-dlc-context-sensor.sh"
+# The copy sits at the hook's own repo-relative path, and inproc_run loads IT, so it looks for its libraries beside it.
+NOLIB="$WORK/nolib/core/hooks"; mkdir -p "$NOLIB"
+cp "$HOOK" "$NOLIB/ai-dlc-context-sensor.sh"
 cp "$USAGELIB" "$NOLIB/ai-dlc-usage-tokens.sh"
 echo '{}' > "$WORK/.claude/settings.json"
 reset
+pass_start
 printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000 sonnet)" \
-  | CLAUDE_PROJECT_DIR="$WORK" bash "$NOLIB/ai-dlc-context-sensor.sh" >/dev/null 2>&1
+  | ( CLAUDE_PROJECT_DIR="$WORK" inproc_run "$NOLIB/ai-dlc-context-sensor.sh" csen_main ) >/dev/null 2>&1
+pass_end 0 "$?"
 check "library absent: the sensor falls to 200000 and still writes state" "$(field effective_window)" "200000"
 check "  classified OTHER" "$(field model_family)" "OTHER"
 mv "$WORK/.claude/settings.json.bak" "$WORK/.claude/settings.json"
 
 reset
 OUT="$(printf '{"transcript_path":"%s","session_id":"t"}' "$(at 185000)" \
-        | AI_DLC_MODEL_HAIKU_WINDOW=1M CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null | ctx)"
+        | AI_DLC_MODEL_HAIKU_WINDOW=1M sense | ctx)"
 check "a declaration takes the library's spellings (1M)" "$(field window_declared)" "1"
 check "  185000 is yellow with HAIKU at 1M (300000 window -> yellow 180000)" \
   "$(printf '%s' "$OUT" | grep -c 'YELLOW' | tr -d ' ')" "1"
@@ -488,7 +539,7 @@ rm -f "$WORK/home/settings.json"
 
 reset1m
 printf '{"transcript_path":"%s","session_id":"t"}' "$(at 100000)" \
-  | CLAUDE_CODE_AUTO_COMPACT_WINDOW=200k CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | CLAUDE_CODE_AUTO_COMPACT_WINDOW=200k sense >/dev/null
 check "env CLAUDE_CODE_AUTO_COMPACT_WINDOW supersedes settings files" "$(field effective_window)" "200000"
 
 # --- bands track the resolved window (Change B) -------------------------------
@@ -500,12 +551,12 @@ check "env CLAUDE_CODE_AUTO_COMPACT_WINDOW supersedes settings files" "$(field e
 # it could not produce.
 reset1m
 OUT="$(printf '{"transcript_path":"%s","session_id":"t"}' "$(at 225000)" \
-  | CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null | ctx)"
+  | CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000 sense | ctx)"
 check "225000 is RED at a 300000 window" "$(printf '%s' "$OUT" | grep -c 'RED threshold' | tr -d ' ')" "1"
 
 reset1m
 OUT="$(printf '{"transcript_path":"%s","session_id":"t"}' "$(at 225000)" \
-  | CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null | ctx)"
+  | CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000 sense | ctx)"
 check "the same 225000 is silent at a 500000 window (bands moved up)" "${OUT:-EMPTY}" "EMPTY"
 
 # --- PostToolBatch event + throttle ------------------------------------------
@@ -515,7 +566,7 @@ check "the same 225000 is silent at a 500000 window (bands moved up)" "${OUT:-EM
 
 evfire() { # $1 fixture, $2 hook_event_name -> run as that event
   printf '{"transcript_path":"%s","session_id":"t","hook_event_name":"%s"}' "$FIXTURES/$1" "$2" \
-    | CLAUDE_PROJECT_DIR="$WORK" "$HOOK" 2>/dev/null
+    | sense
 }
 evfield() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -1; }
 
@@ -546,14 +597,14 @@ check "Stop still echoes Stop" \
 # reports it), so the seed declares 200000 -- the same figure the floor would use.
 reset
 printf '{"transcript_path":"%s","session_id":"t","hook_event_name":"PostToolBatch"}' "$(at 150000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=200000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1   # first read: not throttled, records last_read_size
+  | AI_DLC_MODEL_HAIKU_WINDOW=200000 sense >/dev/null   # first read: not throttled, records last_read_size
 SIZE1="$(evfield last_read_size)"
 [ -n "$SIZE1" ] && ok "PostToolBatch records last_read_size" || bad "PostToolBatch records last_read_size -- absent"
 # second PostToolBatch on the SAME tiny size class, cached reading far from any threshold:
 # below throttle delta -> skipped, so last_measured must NOT change.
 BEFORE="$(evfield last_measured)"
 printf '{"transcript_path":"%s","session_id":"t","hook_event_name":"PostToolBatch"}' "$FIXTURES/at-red.jsonl" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=200000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1   # different file, same tiny size class
+  | AI_DLC_MODEL_HAIKU_WINDOW=200000 sense >/dev/null   # different file, same tiny size class
 AFTER="$(evfield last_measured)"
 check "  second PostToolBatch within throttle window is skipped (cached at IMMINENT: no unfired threshold, so no relax)" "$AFTER" "$BEFORE"
 # a Stop is never throttled: it reads even within the window.
@@ -576,16 +627,16 @@ check "  Stop is never throttled (reads through the window)" "$(evfield last_mea
 reset
 evfire below-yellow.jsonl Stop >/dev/null                   # cache 50000: 30000 from YELLOW (80000) -> in band
 printf '{"transcript_path":"%s","session_id":"t","hook_event_name":"PostToolBatch"}' "$(at 85000)" \
-  | CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | sense >/dev/null
 check "relax: cached 50000 is within 90000 of YELLOW (80000), so a sub-throttle PostToolBatch READS THROUGH and sees 85000" \
   "$(evfield last_measured)" "85000"
 check "  and the crossing FIRES on that read (last_level yellow)" "$(evfield last_level)" "yellow"
 
 reset
 printf '{"transcript_path":"%s","session_id":"t","hook_event_name":"Stop"}' "$(at 150000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=200000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1   # cache 150000: past IMMINENT on a declared 200000, no next threshold
+  | AI_DLC_MODEL_HAIKU_WINDOW=200000 sense >/dev/null   # cache 150000: past IMMINENT on a declared 200000, no next threshold
 printf '{"transcript_path":"%s","session_id":"t","hook_event_name":"PostToolBatch"}' "$(at 160000)" \
-  | AI_DLC_MODEL_HAIKU_WINDOW=200000 CLAUDE_PROJECT_DIR="$WORK" "$HOOK" >/dev/null 2>&1
+  | AI_DLC_MODEL_HAIKU_WINDOW=200000 sense >/dev/null
 check "relax control: cached at IMMINENT has no unfired threshold above it, so the same sub-throttle PostToolBatch is SKIPPED (cost guard intact)" \
   "$(evfield last_measured)" "150000"
 
@@ -639,6 +690,48 @@ mv "$WORK/_bmad-output/pipeline-snapshot.md" "$WORK/snap.bak"
 fire at-yellow.jsonl >/dev/null
 check "  no active pipeline writes no arm record" "$([ -f "$ARM" ] && echo present || echo absent)" "absent"
 mv "$WORK/snap.bak" "$WORK/_bmad-output/pipeline-snapshot.md"
+
+# --- the cli cells (cells.decl): the hook run as a PROGRAM once per distinct CLI outcome ---
+# The hook exits 0 on every path, so its outcomes are output classes: a reminder JSON, or nothing. Each class is one tagged
+# start, byte-compared with an in-process pass on stdout, stderr, exit, the state sidecar and the arm record (its `ts`
+# aside). Both sides run at the same path, over the same world restored before each: the hook writes what it later reads.
+# The provenance wrap mints a random nonce unless the store holds one, so one is seeded and both sides read it.
+reset
+EQ="$WORK/eq"
+rm -f "$ARM"
+printf '2026-01-01T00:00:00Z 00112233445566ff\n' > "$WORK/_bmad-output/.ai-dlc-context-nonce" && mkdir -p "$EQ" \
+  && cp -R "$WORK/_bmad-output" "$EQ/world.ip" && cp -R "$WORK/_bmad-output" "$EQ/world.cl" \
+  || { echo "FIXTURE ERROR: cannot seed the cli cells' world" >&2; exit 2; }
+side() { # side <ip|cl> <cell> <fixture transcript> -> $EQ/<cell>.<side>.{out,err,rc,state,arm}
+  local p="$EQ/$2.$1" f="$FIXTURES/$3"
+  rm -rf "$WORK/_bmad-output" && cp -R "$EQ/world.$1" "$WORK/_bmad-output" || return 1
+  if [ "$1" = ip ]; then
+    printf '{"transcript_path":"%s","session_id":"t"}' "$f" | drive "$p.err" > "$p.out"; pass_rc > "$p.rc"
+  else
+    printf '{"transcript_path":"%s","session_id":"t"}' "$f" \
+      | CLAUDE_PROJECT_DIR="$WORK" FXCELL="$2" bash "$HOOK" > "$p.out" 2> "$p.err"; printf '%s' "$?" > "$p.rc"
+  fi
+  cat "$STATE" > "$p.state"; sed 's/"ts":"[^"]*"/"ts":"T"/' "$ARM" > "$p.arm"
+}
+twin() { # twin <cell> <fixture transcript> -> 0 when the two sides are byte-identical and both wrote a state and an arm record
+  local f
+  side ip "$1" "$2" && side cl "$1" "$2" || return 1
+  for f in out err rc state arm; do cmp -s "$EQ/$1.ip.$f" "$EQ/$1.cl.$f" || return 1; done
+  [ -s "$EQ/$1.cl.arm" ] && [ "$(cat "$EQ/$1.cl.rc")" = 0 ] && [ ! -s "$EQ/$1.cl.err" ]
+}
+twin_show() { local s f; for s in ip cl; do for f in rc out err state arm; do printf '%s.%s=[%s] ' "$s" "$f" "$(head -c 300 "$EQ/$1.$s.$f" | tr '\n' ' ')"; done; done; }
+if twin cli-reminder at-yellow.jsonl && grep -qF 'YELLOW threshold (80000)' "$EQ/cli-reminder.cl.out" \
+   && grep -qx 'last_level=yellow' "$EQ/cli-reminder.cl.state"; then
+  ok "cli-reminder: the program prints the reminder and records its state exactly as the in-process pass does (exit 0)"
+else bad "cli-reminder: the program and the in-process pass differ, or the outcome is not exit 0 with the YELLOW reminder and its recorded level: $(twin_show cli-reminder)"; fi
+if twin cli-silent below-yellow.jsonl && [ ! -s "$EQ/cli-silent.cl.out" ] && grep -qx 'last_measured=50000' "$EQ/cli-silent.cl.state"; then
+  ok "cli-silent: below yellow the program prints nothing and records the reading exactly as the in-process pass does (exit 0)"
+else bad "cli-silent: the program and the in-process pass differ, or the outcome is not exit 0, no output and last_measured=50000: $(twin_show cli-silent)"; fi
+if ! cmp -s "$EQ/cli-reminder.cl.out" "$EQ/cli-silent.cl.out"; then ok "cli cells discriminate: the two transcripts give different stdout"
+else bad "cli cells do not discriminate: cli-reminder and cli-silent gave the same stdout"; fi
+
+if passes_ok; then ok "every in-process pass ran to its end with the exit status its arm expects"
+else bad "an in-process pass did not run as its arm expects ($PASS_WHY) -- its empty output is not an answer"; fi
 
 echo
 report_end context-sensor
