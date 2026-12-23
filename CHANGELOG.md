@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1370.0] - 2026-12-23
+
+### Gate 3 no longer refuses a story because QA named a later commit that changed only sprint records (BL-1186)
+
+- For a project where the lead commits a test capture or another sprint record while QA is running, and QA then names that newer commit in its record. The check before gate 3 compared QA's commit with the pinned one for equality, so it refused the story and asked for another QA pass although no code had moved.
+- The story now goes on when QA's commit is written as a full sha, descends from the pinned commit, is part of the worktree's current history, and differs from the pin only by the sprint's own records or by comments. This holds both when the records are saved after a merge and when gate 3 is started by hand.
+- Anything else is still refused. If code at QA's commit differs from the pinned commit, the message now names QA's commit and the file, even when a later commit took the change back.
+- An edit to the story file, or to the docs gate check 7 reads, between the pinned commit and QA's commit is still refused, and so is a QA record that names a commit older than the pin.
+- `merge-review-shards.sh --check-serial --lead-range` is as strict as before: QA's record must name exactly the commit the lead passes. The implementation step now says that this is the last commit the lead sent QA to review.
+
 ## [0.1369.0] - 2026-12-23
 
 ### A pull's commit now holds every override you resolved for it (BL-1355)

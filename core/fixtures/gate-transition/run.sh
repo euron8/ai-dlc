@@ -2934,6 +2934,10 @@ pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 67-1" 
 #   FSK   a `gate: skip` pass 2 pinned past pass 1, no QA file at its pass: HELD at the skip plan's pin.
 #   FSN   gate-2 plans under 87-1 (p1) and 87.1 (p2, HEAD): the higher pass binds. FST the same pass under both forms, 86.1's
 #         sha descending from 86-1's: the descendant binds, not the glob's first and not the caller's form.
+#   FQH   the QA record names R, a records-only commit past the pin (one new test-results/s1-<name>): PERSISTED and started with
+#         HEAD = R, then HELD with HEAD one records commit past R. Its deny twins, each one condition away:
+#   FQA   that R abbreviated.  FQE   a 40-character revision expression for HEAD, no hex name.  FQB   R is the parent of a records-only pin.  FQC   HEAD does not contain R.
+#   FQD   R adds app15.py and the next commit reverts it, so HEAD's own diff is records alone: VOID naming app15.py.
 #   FSO   the plan's own form holds the right QA record in the root, the other form a wrong one in the worktree: HELD.
 #   FSG   gate 1 re-ran at a code commit past the pin: DEFERRED with the re-pin. FSM gate-1 plans under two forms: HELD, a note:.
 fs_gt() { # fs_gt <tag> <idx> <gate-transition.sh copy> <refused arm|->
@@ -3030,8 +3034,51 @@ fs_ask fsm 90-1
 fs_is fsm 0 "$(fs_held 90-1 1 "$WK")
 note: gate-1 plans of 90-1 sit under more than one index form, so no gate-1 pass past the gate-2 pin was looked for" \
   && ok "FSM gate-1 plans under 90-1 and 90.1: FREEZE-HELD with a note: line (the persist alone refuses them)" || bad "FSM $(fs_out fsm)"
-for _i in 81 82 83 84 85 86 87 88 89 90 92; do rm -f "$P/$_i-1-"g[123]-p*.plan "$P/$_i.1-"g[123]-p*.plan; done
 pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 90-1" >&2; exit 2; }
+fq_void() { # fq_void <tag> <idx> <reviewed sha> <pin>: today's sentence, whole
+  fs_is "$1" 1 "FREEZE-VOID: the QA record docs/reviews/s1/$2-qa-validation.md reviewed $3, not the pinned sha $4 (the gate-2 plan $P/$2-g2-p1.plan pins $4)
+$(fs_pin "$2" 2)"
+}
+fq_anc() { gitw "$WT" merge-base --is-ancestor "$1" "$2"; }
+fq_recs() { # fq_recs <a> <b>: a..b changes something, and only under docs/reviews/s1/ or test-results/s1-
+  local o; o="$(gitw "$WT" diff --name-only "$1" "$2")" && [ -n "$o" ] && ! grep -qvE '^(docs/reviews/s1/|test-results/s1-)' <<< "$o"
+}
+fq_rec() { mkdir -p "$WT/test-results" && printf 'captured\n' > "$WT/$1" && gitw "$WT" add -f -- "$1" && gitw "$WT" commit -qm "$1"; } # -f: test-results is ignored
+n7_story 93-1 0 && fq_rec test-results/s1-canonical-n8.txt && FQR="$(n7_head)" && qa_one "$N7RV/93-1-qa-validation.md" "$FQR" PASS \
+  && fq_anc "$WK" "$FQR" && fq_recs "$WK" "$FQR" || { echo "FIXTURE BROKEN: N7's story 93-1 did not seed" >&2; exit 2; }
+R0="$(n7_nrec)"; n7_ser fqh "$N7MG" --transcript-dir "$WD/td"; FQHRC=$N7RC; FQH1="$(n7_head)"
+fs_ask fqh2 93-1
+[ "$FQHRC" = 0 ] && grep -q "^PERSISTED: 93-1 sha=$FQH1 parent=$FQR paths=2\$" "$WD/n7-fqh.out" && n7_has fqh "GATE3-STARTED: 93-1" && [ "$(n7_nrec)" = "$((R0 + 1))" ] && [ "$FQH1" != "$FQR" ] \
+  && fs_is fqh2 0 "$(fs_held 93-1 1 "$WK")" \
+  && ok "FQH the QA record reviewed a records-only commit past the pin: PERSISTED and GATE3-STARTED: 93-1 with HEAD that commit, then --freeze-story FREEZE-HELD with HEAD one records commit past it" \
+  || bad "FQH rc=$FQHRC: $(tr '\n' '|' < "$WD/n7-fqh.out" | cut -c1-500) then $(fs_out fqh2)"
+FQS="$(printf '%s' "$FQR" | cut -c1-12)"; qa_one "$N7RV/93-1-qa-validation.md" "$FQS" PASS
+[ "$(gitw "$WT" rev-parse -q --verify "$FQS^{commit}")" = "$FQR" ] || { echo "FIXTURE BROKEN: FQA's abbreviation does not resolve" >&2; exit 2; }
+fs_ask fqa 93-1
+fq_void fqa 93-1 "$FQS" "$WK" && ok "FQA the same commit named by a 12-character abbreviation: FREEZE-VOID, not the pinned sha" || bad "FQA $(fs_out fqa)"
+FQX='HEAD~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0'
+[ "${#FQX}" = 40 ] && [ "$(gitw "$WT" rev-parse -q --verify "$FQX^{commit}")" = "$(n7_head)" ] || { echo "FIXTURE BROKEN: FQE's expression is not 40 characters naming HEAD" >&2; exit 2; }
+qa_one "$N7RV/93-1-qa-validation.md" "$FQX" PASS; fs_ask fqe 93-1
+fq_void fqe 93-1 "$FQX" "$WK" && ok "FQE a 40-character revision expression naming HEAD, records-only past the pin: FREEZE-VOID, not the pinned sha" || bad "FQE $(fs_out fqe)"
+gitw "$WT" checkout -q -- docs && pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 93-1" >&2; exit 2; }
+n7_story 94-1 0 && pf_code docs/reviews/s1/94-1-mark.md && FQP="$(n7_head)" && ng_plan "$P" 94-1 1 1 "$FQP" && ng_plan "$P" 94-1 2 1 "$FQP" \
+  && qa_one "$N7RV/94-1-qa-validation.md" "$PFB" PASS && [ "$FQP" != "$PFB" ] && fq_anc "$PFB" "$FQP" && fq_recs "$FQP" "$PFB" || { echo "FIXTURE BROKEN: N7's story 94-1 did not seed" >&2; exit 2; }
+fs_ask fqb 94-1
+fq_void fqb 94-1 "$PFB" "$FQP" && ok "FQB the QA record reviewed the pin's parent, a records-only diff away: FREEZE-VOID, not the pinned sha" || bad "FQB $(fs_out fqb)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 94-1" >&2; exit 2; }
+n7_story 95-1 0 && fq_rec test-results/s1-elsewhere.txt && FQR="$(n7_head)" && gitw "$WT" reset -q --hard HEAD^ && qa_one "$N7RV/95-1-qa-validation.md" "$FQR" PASS \
+  && fq_anc "$WK" "$FQR" && fq_recs "$WK" "$FQR" && ! fq_anc "$FQR" "$(n7_head)" || { echo "FIXTURE BROKEN: N7's story 95-1 did not seed" >&2; exit 2; }
+fs_ask fqc 95-1
+fq_void fqc 95-1 "$FQR" "$WK" && ok "FQC the QA record reviewed a records-only commit past the pin that HEAD does not contain: FREEZE-VOID, not the pinned sha" || bad "FQC $(fs_out fqc)"
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 95-1" >&2; exit 2; }
+n7_story 96-1 0 && pf_code app15.py && FQR="$(n7_head)" && gitw "$WT" rm -q -- app15.py && gitw "$WT" commit -qm revert && qa_one "$N7RV/96-1-qa-validation.md" "$FQR" PASS \
+  && fq_anc "$WK" "$FQR" && fq_anc "$FQR" "$(n7_head)" && fq_recs "$WK" "$(n7_head)" || { echo "FIXTURE BROKEN: N7's story 96-1 did not seed" >&2; exit 2; }
+fs_ask fqd 96-1
+fs_is fqd 1 "FREEZE-VOID: the QA record docs/reviews/s1/96-1-qa-validation.md reviewed $FQR, past the pinned sha $WK and app15.py (mode 100644) is no record of sprint 1 (the gate-2 plan $P/96-1-g2-p1.plan pins $WK)
+$(fs_pin 96-1 2)" \
+  && ok "FQD the QA record reviewed a commit past the pin that adds app15.py, reverted before HEAD: FREEZE-VOID naming the reviewed sha and app15.py" || bad "FQD $(fs_out fqd)"
+for _i in 81 82 83 84 85 86 87 88 89 90 92 93 94 95 96; do rm -f "$P/$_i-1-"g[123]-p*.plan "$P/$_i.1-"g[123]-p*.plan; done
+pf_back || { echo "FIXTURE BROKEN: N7's world did not return to PFB after 96-1" >&2; exit 2; }
 printf '\nDev note.\n' >> "$WT/$STORY" && gitw "$WT" add -- "$STORY" && gitw "$WT" commit -qm dar || { echo "FIXTURE BROKEN: PFC's story commit" >&2; exit 2; }
 n7_run pfc0 "$SCR/merge-review-shards.sh" --freeze-check "$WT" "$WK"
 [ "$N7RC" = 1 ] && [ "$(cat "$WD/n7-pfc0.out")" = "FREEZE-VOID: HEAD $(n7_head) is past the pinned sha $WK and the story file $STORY (mode 100644) changes its Acceptance Criteria section or deferred_acs" ] \

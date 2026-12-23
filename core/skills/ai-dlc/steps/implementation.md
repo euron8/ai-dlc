@@ -539,7 +539,7 @@ or `REFUSED freeze: FREEZE-VOID: ...` from `gate-transition.sh <story> 3`, which
 frozen worktree's HEAD is neither the gate-2 plan's `sha:` nor a chain past it that changes only the sprint's review and
 test records, the sprint-status copies, the dev deliverable and dev reports, gate repair records, the docs gate 3's Check 7
 reads (`validate-gate3-tables.sh 7-reads`), comments alone in a Python or shell file, and the story file outside its
-Acceptance Criteria section and its front-matter list of deferred ACs, or the QA record reviewed another sha: the tree holds a change QA never
+Acceptance Criteria section and its front-matter list of deferred ACs, or the QA record's `reviewed-sha:` is neither the pin nor the full sha of a descendant of it in HEAD's history that changes only those records and comments (never the story file or the Check 7 docs): the tree holds a change QA never
 judged. Nothing is committed, gate 3 does not start, and the story's own `next:` line is not printed. The lead
 answers it with the freeze's re-pin and re-dispatch (the worktree gate-verification freeze below) as the NEXT gate-2
 pass, the `gate-transition.sh <story> 2 --pass <K+1> <flags>` command a gate-3 refusal prints; never by re-running the same call, by running a `next:` line
@@ -704,7 +704,9 @@ lead runs, from its own checkout and its own working directory,
 with `<lead engine>` the LEAD checkout's `scripts/ai-dlc` that every serial brief carries,
 `env -i PATH="$PATH" HOME="$HOME" <lead engine>/merge-review-shards.sh --check-serial <root>/docs/reviews/s<N>/<story-index>-qa-validation[-p<M>].md --gate qa --story <story-file> --lead-range <seat base> <go-signal sha>`,
 the review path being the one the lead assigned, `<story-file>` the lead's own, `<go-signal sha>` the
-full sha of the go-signal, and `<seat base>` the `--range` base the QA's own check used. The base the
+full sha of the go-signal, and `<seat base>` the `--range` base the QA's own check used. `<go-signal sha>` is
+the last full sha the lead itself sent this QA to review: the go-signal's, or a later sha the lead told QA to re-run on and
+record. A `FREEZE-HELD records-only <HEAD>` re-pin alone does not change it. The base the
 check decides over is the dispatch sha `--record-dispatch` recorded at dev dispatch (`_dispatch-protocol.md`
 item 1), which the engine reads itself; `<seat base>` is read only when that record is absent, and then
 one `LEGACY-UNRECORDED:` line names the story; record it in the gate log. Anything but `SERIAL-OK` refuses
