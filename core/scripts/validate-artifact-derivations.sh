@@ -63,8 +63,8 @@
 # stays with the adversary; this removes the ones that are simply stale.
 #
 # THE ALLOWLIST IS A SAFETY BOUNDARY, NOT A CONVENIENCE. This script executes text out of
-# a markdown file. Only read-only commands run, no shell metacharacters that could chain
-# or redirect, and anything outside the allowlist FAILS rather than being skipped — a
+# a markdown file. Only read-only commands run, no shell metacharacter where bash would act on it
+# to chain or redirect (a quoted `<` is text), and anything outside the allowlist FAILS rather than being skipped — a
 # skip would let an author move a claim out of reach of the checker by writing it in a
 # language the checker does not run.
 #
@@ -1427,7 +1427,8 @@ VAD_ARGV=("$@")
 
 fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 
-# A command is refused if it can chain, redirect, substitute or background. Pipes are
+# A command is refused if it can chain, redirect, substitute or background: `;` `&` `<` `>` where
+# bash would act on them (quote_scan decides), `$(` `${` `||` and a backslash-newline anywhere. Pipes are
 # permitted because a count is routinely `grep ... | wc -l`, and every element of the
 # pipe is checked against the allowlist independently.
 #
@@ -1446,8 +1447,8 @@ fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 #     walker, the sed grammar, the awk program check, and the corpus sweep through
 #     `--explain-cmd` -- reads that NUL argv and nothing else, so none of them can disagree with
 #     bash about where a word starts or ends. Running that eval is safe because every test that
-#     refuses a substitution runs BEFORE it: the metacharacter ban, the backtick, `$'`, and the
-#     expansion test in the quote scan. What is left for bash to do is quote removal, brace and
+#     refuses a substitution or a redirection runs BEFORE it: cmd_is_safe's substring ban, and the
+#     operator, backtick, `$'` and expansion tests in the quote scan. What is left for bash to do is quote removal, brace and
 #     glob expansion and a tilde, and none of those runs anything.
 #   - A DENYLIST CANNOT BE COMPLETE. `sort --compress-program` was on no list, and it RUNS the
 #     program it names. So each allowlisted command now carries the list of options it may use,
@@ -1495,10 +1496,10 @@ fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 # refused with the "writes a file or runs a command" message rather than as merely unlisted, and AT
 # STARTUP the validator exits 2 when any NEVER token is also a table row, so a row that widens the
 # table onto a known exec vector fails every run instead of shipping.
-# THE QUOTE SCAN, ONE PROGRAM IN TWO MODES. `quote_scan 0` is the scan cmd_is_safe has always run:
-# it splits a command on its top-level `|` and exits 3/4/5/6 on an unbalanced quote, ANSI-C
-# quoting, a backtick or an expanding `$` (cmd_is_safe's comments, below, say why each). Every
-# line of that mode is unchanged; the lines that open with `chain &&` are inert in it.
+# THE QUOTE SCAN, ONE PROGRAM IN TWO MODES. `quote_scan 0` is the safety scan cmd_is_safe runs:
+# it splits a command on its top-level `|` and exits 3/4/5/6/9 on an unbalanced quote, ANSI-C
+# quoting, a backtick, an expanding `$`, or a `;` `&` `<` `>` outside quotes and unescaped
+# (cmd_is_safe's comments, below, say why each). The lines that open with `chain &&` are inert in it.
 #
 # `quote_scan 1` serves ONLY --explain-cmd, through explain_chain (below cmd_is_safe). It reads
 # the same quote state with the same rules and splits on the top-level CONTROL operators `;`
@@ -1549,7 +1550,7 @@ quote_scan() { # $1 mode: 0 = pipe split (the safety scan), 1 = control-operator
         # neither do we, so nothing after it can open a quote or be a pipe.
         if (ch == HASH && sq == 0 && dq == 0 && (prev == " " || prev == "\t")) break
         # ANSI-C QUOTING IS REFUSED, AND THE TEST BELONGS HERE RATHER THAN IN THE
-        # METACHARACTER BAN ABOVE. A dollar sign opening a quote makes bash read an
+        # SUBSTRING BAN OF cmd_is_safe. A dollar sign opening a quote makes bash read an
         # escaped quote inside it as a LITERAL where this scan reads a toggle, so the two
         # disagree about where the quotes are and a bar can land in the window between
         # them. Measured: a command this scan called one segment, whose second stage bash
@@ -1595,6 +1596,9 @@ quote_scan() { # $1 mode: 0 = pipe split (the safety scan), 1 = control-operator
           if (ch == "|" || (ch == "&" && nx == "&")) i++
           ns++; SG[ns] = st "\t" op "\t" gl "\t" out; out = ""; st = 0; gl = 0; prev = " "; continue
         }
+        # (mode 0) AN OPERATOR BASH ACTS ON. It sits after the backslash branch and the toggles, so a
+        # quoted or escaped one is text and passes. seg_check evals what this scan accepts.
+        if (!chain && sq == 0 && dq == 0 && (ch == ";" || ch == "&" || ch == "<" || ch == ">")) exit 9
         if (ch == "|" && sq == 0 && dq == 0) { print out; out = ""; prev = " "; continue }
         # (mode 1) An unquoted, unescaped glob character or tilde marks the segment (explain_chain reads it).
         if (chain && sq == 0 && dq == 0 && (ch == "*" || ch == "?" || ch == "[" || ch == "~")) gl = 1
@@ -1614,17 +1618,16 @@ quote_scan() { # $1 mode: 0 = pipe split (the safety scan), 1 = control-operator
 cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
   local c="$1" seg segs scan_rc=0 first_kind="" first_why=""
   REFUSED=""
-  # THE BACKTICK IS NOT IN THIS SUBSTRING BAN; IT IS TESTED IN THE QUOTE SCAN BELOW. Inside
-  # single quotes bash reads a backtick as a literal, so banning the character anywhere
-  # refused `grep -c -F 'a`b' d.txt`, a correct derivation bash runs with no substitution.
-  # Unquoted or inside double quotes it IS command substitution, and only the scan knows
-  # which of those it is.
-  case "$c" in
-    *';'*|*'&'*|*'>'*|*'<'*|*'$('*|*'${'*|*'||'*)
-      REFUSED="it can chain, redirect or substitute (one of ; & > < \$( \${ ||)"
-      [ "$EXPLAIN" = 1 ] && explain_chain "$c"
-      return 1 ;;
-  esac
+  # THE SUBSTRING BAN IS `$(`, `${`, `||` AND A BACKSLASH-NEWLINE, refused wherever they stand and
+  # before any scan starts. A BACKTICK, `;`, `&`, `<` AND `>` ARE NOT IN IT; THE QUOTE SCAN TESTS THEM.
+  # Inside single quotes bash reads each as a literal, so banning the character anywhere refused
+  # `grep -c -F 'a`b' d.txt` and `grep -c '<a' f.xml`, correct derivations bash runs with no
+  # substitution and no redirection. Only the scan knows which side of a quote a character is on.
+  #
+  # THE BACKSLASH-NEWLINE IS BANNED BECAUSE THE SCAN READS ONE LINE AT A TIME AND BASH JOINS THE TWO.
+  # In `f\<newline>#|touch C` bash sees the word `f#` and runs the pipe; the scan sees a second line
+  # opening with a comment and reads no further, so whatever follows the `#` would go unchecked.
+  #
   # SPLIT ON A TOP-LEVEL `|` ONLY, THE WAY THE SHELL DOES. `tr '|' '\n'` was quote-blind,
   # so a read-only command carrying a quoted ERE alternation was torn in two and the
   # fragment after the bar was refused as an unknown command:
@@ -1656,13 +1659,24 @@ cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
   # reference corpus carries, is admitted. The test exists because the argv below is built by an
   # eval, and an expansion is the one thing that eval would do that the derivation text does not
   # say. `${` and `$(` are NOT in the class, deliberately: the substring ban above refuses both
-  # before this scan runs, so a branch here could never decide a verdict, and a dead branch in a
-  # security check is a trap for whoever later loosens that ban.
+  # and the scan never runs on them, so a branch here could never decide a verdict, and a dead
+  # branch in a security check is a trap for whoever later loosens that ban.
+  #
+  # A COMMAND THAT CARRIES ONE OF `; & > <` AND FAILS THE SCAN FOR ANY REASON IS STATUS 9, the chain
+  # refusal, so an unbalanced quote or an expanding `$` beside an operator is explained as a chain. Such
+  # a command goes on to seg_check only when the scan is clean, which means every one of the four is
+  # quoted, escaped or in a comment.
   #
   # The quote characters are built with `sprintf` rather than written literally, because a
   # literal `'` inside a single-quoted awk program needs `'"'"'` and that escaping is
   # itself a place this has to be got right.
-  segs="$(printf '%s' "$c" | quote_scan 0)" || scan_rc=$?
+  case "$c" in
+    *'$('*|*'${'*|*'||'*|*$'\\\n'*) scan_rc=9 ;;
+    *) segs="$(printf '%s' "$c" | quote_scan 0)" || scan_rc=$?
+       case "$c" in
+         *';'*|*'&'*|*'>'*|*'<'*) [ "$scan_rc" = 0 ] || scan_rc=9 ;;
+       esac ;;
+  esac
   case "${scan_rc:-0}" in
     0) ;;
     4) REFUSED="it uses \$'...' ANSI-C quoting, which this checker does not model -- bash and
@@ -1675,6 +1689,9 @@ cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
       \$[...] arithmetic or a \$\"...\" string -- outside single quotes, so what it runs depends
       on the shell's state and not on its text; a \$ bash leaves literal, such as the end-anchor
       in \"^x\$\", is admitted"
+       return 1 ;;
+    9) REFUSED="it can chain, redirect or substitute (one of ; & > < \$( \${ ||)"
+       [ "$EXPLAIN" = 1 ] && explain_chain "$c"
        return 1 ;;
     *) REFUSED="it carries an unbalanced quote, so it cannot be run or safely parsed"
        return 1 ;;
@@ -1692,8 +1709,8 @@ cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
   return 1
 }
 
-# EXPLAIN_CHAIN: --explain-cmd ONLY, and it decides no verdict. A command the substring ban refused
-# still prints that ban's sentence as its VERDICT; this prints, before it, the ARGV and WORD lines of
+# EXPLAIN_CHAIN: --explain-cmd ONLY, and it decides no verdict. A command cmd_is_safe refused as a chain
+# (its status 9) still prints that sentence as its VERDICT; this prints, before it, the ARGV and WORD lines of
 # every segment that would have been safe on its own, so the owed-derivations sweep, which asks
 # only WORD/ARGV lines, sees the operands of a chain (BL-799). It is called from exactly one line,
 # guarded by `EXPLAIN = 1`, and outside --explain-cmd no line of it runs.
@@ -1701,16 +1718,16 @@ cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
 # EVERY SEGMENT IS RE-GATED BEFORE seg_check, BECAUSE seg_check EVALS ITS INPUT. The eval is safe in
 # cmd_is_safe only because the substring ban and the quote scan run first; measured against the
 # eval with neither in front of it, `$(touch C)`, `> C` and `<(touch C)` each created C. So a
-# segment reaches seg_check only when (a) its own text carries none of `< > $( ${ &` -- the
-# substring ban minus the operators it was split on, and `&` survives only inside a redirection --
+# segment reaches seg_check only when (a) its own text carries none of `< > $( ${ &`, quoted or not
+# (an unquoted `&` survives the split only inside a redirection)
 # AND (b) quote_scan 1 recorded it clean (no expanding `$`, backtick, `$'` or substitution opener)
 # AND (c) quote_scan 0 over the segment alone accepts it, which also yields its `|` stages. A
 # segment failing any of the three prints nothing; it is not guessed at.
 #
-# A command with no top-level control operator (one segment) prints nothing here, so its output is
-# base's bytes exactly, even when the ban refused it for a QUOTED metacharacter. Whole-command
+# A command with no top-level control operator (one segment) prints nothing here, so a lone
+# redirection prints only its VERDICT line. Whole-command
 # refusals (unbalanced quote, `|&`) print nothing either. Empty segments print nothing. REFUSED is
-# saved and restored, so the VERDICT line is the ban's sentence. Returns 0 only when every
+# saved and restored, so the VERDICT line is the chain sentence. Returns 0 only when every
 # segment was walked and passed -- which no caller reads as a verdict.
 #
 # A LITERAL `cd` IS CARRIED; ANY OTHER DIRECTORY CHANGE ENDS THE EXPLANATION. Every operand is printed
@@ -1801,7 +1818,7 @@ cd_norm() { # $1 a relative path -> CDN (lexically normalised, "" = the root); 1
 # ao_next: after a segment, the and-or state the NEXT cd reads -- reset at `;`, `&` or the end, broken
 # by `||`, kept by `&&`. Reads and sets explain_chain's sop and andok.
 ao_next() { case "$sop" in "&&") ;; "||") andok=0 ;; *) andok=1 ;; esac; }
-explain_chain() { # $1 a command the substring ban refused -> 0 every segment passed, 1 otherwise
+explain_chain() { # $1 a command cmd_is_safe refused as a chain -> 0 every segment passed, 1 otherwise
   local c="$1" saved="$REFUSED" lines nl st cseg stages stage all=0 walked=0 cdstop=0 fw nst trim sop sgl
   local andok=1 buf sc ok
   EXPLAIN_CDP=""
@@ -1826,6 +1843,8 @@ explain_chain() { # $1 a command the substring ban refused -> 0 every segment pa
       ''|*[!A-Za-z0-9_./-]*) cdstop=1 ;;
       cd|pushd|popd|builtin|command|eval|exec|source|.|time|if|then|elif|else|while|until|do|for|case|select|function|coproc) cdstop=1 ;;
     esac
+    # QUOTE-BLIND ON PURPOSE: this gates text into seg_check's eval behind mode 1's imperfect frame
+    # tracking and decides no verdict, so a chain segment with a quoted `<` prints no WORD lines.
     case "$cseg" in
       *'<'*|*'>'*|*'$('*|*'${'*|*'&'*) all=1; ao_next; continue ;;
     esac
@@ -2165,13 +2184,17 @@ seg_check() { # $1 one pipeline segment -> 0 allowed | 1 refused (SEG_KIND, SEG_
   fi
   # AWK TAKES A PROGRAM AS ITS ARGUMENT, AND A BAR INSIDE THAT PROGRAM IS AN EXEC
   # VECTOR THIS CHECKER CANNOT TELL FROM AN ALTERNATION. `print ... | "cmd"` and
-  # `"cmd" | getline` are awk's pipes to a shell -- arbitrary execution, needing no
-  # shell metacharacter, so the ban above never sees them. Separating them from
+  # `"cmd" | getline` are awk's pipes to a shell -- arbitrary execution, inside a quoted
+  # program where the quote scan reads the bar as text. Separating them from
   # `/alpha|beta/` needs a scan of awk's OWN string and regex grammar, so any bar in an
   # awk SEGMENT is refused -- which also covers the program word, so the program check
-  # above carries no bar test of its own. It costs `awk -F'|' ...`, which is refused today.
+  # above carries no bar test of its own. It costs `awk -F'|' ...`.
+  # A `>` IS THE SAME CASE AND WRITES A FILE: `print "x" > "C"`, `print >> "C"` and `printf "x" >"C"` each
+  # create C from inside the quotes, and separating them from the comparison `$1 > 2` needs the
+  # same scan, so any `>` in an awk segment is refused too. This is the only test that sees it.
   case "$first" in
-    awk) case "$seg" in *'|'*) seg_refuse BADOPT "awk program containing a pipe" || return 1 ;; esac ;;
+    awk) case "$seg" in *'>'*) seg_refuse BADOPT "awk program containing a >" || return 1 ;; esac
+         case "$seg" in *'|'*) seg_refuse BADOPT "awk program containing a pipe" || return 1 ;; esac ;;
   esac
   # SED'S WRITING VERBS LIVE INSIDE THE SCRIPT ARGUMENT, WHERE NO OPTION-WORD SCAN CAN
   # REACH THEM: `w file`, `W file` and the `w file` FLAG on `s///`. Measured against bash on

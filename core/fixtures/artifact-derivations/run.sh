@@ -497,12 +497,9 @@ sed_allowed last-line-d "sed '\$d' src/w-forms.txt | wc -l"                "    
 sed_allowed w-in-fname  "sed -n '2p' src/has-w-in-name.txt"                "wow"     9
 sed_allowed y-transform "sed 'y/abc/xyz/' src/has-w-in-name.txt | wc -l"   "       2" 9
 sed_allowed range-p     "sed -n '1,3p' src/w-forms.txt | wc -l"            "       3" 9
-# NOT SEEDED HERE, and stated rather than left to be found: a `{` block and a `;`-joined
-# script are both UNREACHABLE through this validator. The metacharacter ban refuses a `;`
-# before any segment is scanned, and a literal newline splits the `$ ` line so the quote
-# scanner refuses the fragment. The grammar models both positions -- `1{w canary<NL>}` and
-# `p;;w canary` are in the exec set above by way of `bash -c`, where they ARE reachable --
-# but a must-allow seed using either would be asserting about the ban, not about sed.
+# NOT SEEDED HERE: a script holding a literal newline, which splits the `$ ` line so the quote scanner
+# refuses the fragment (`1{w canary<NL>}` is in the exec set above by way of `bash -c`). A quoted `;` reaches
+# this grammar; section W carries a `;`-joined script both ways, `p;w canary` refused and `1p;2p` admitted.
 sed_allowed not-matched "sed -n '/ZZ_NO_SUCH/p' src/w-forms.txt | wc -l"    "       0" 9
 # `-e` IS NOT REFUSED AS A FAMILY, and this is the arm that holds that open. A `-e` can carry
 # a write verb (seeded as an exec arm above), so the tempting fix is to refuse the option --
@@ -1467,7 +1464,7 @@ bat_base "a-control" A
 # The `$` arms (contract rev 3a): the scan refuses a `$` bash expands -- a name, a digit, a special
 # parameter, `$[`, and `$"` outside double quotes -- and `$'` as ANSI-C quoting; the end-anchor in
 # "^x$" is admitted. `${` and `$(` are absent from the scan's class, because the substring ban
-# refuses both first; s-dl-brace and s-dl-paren hold that ban to its message.
+# refuses both before the scan runs; s-dl-brace and s-dl-paren hold that ban to its message.
 S="$WORK/s"; mkdir -p "$S/.claude"
 printf 'x\ny\nx\n' > "$S/d.txt"
 printf 'x\n' > "$S/pats.txt"
@@ -1571,6 +1568,31 @@ scase s-dl-dq      "$M_DOLLAR"                         'grep -c $"x" d.txt'
 scase s-dl-ansi    "uses \$'...' ANSI-C quoting"       "grep -c \$'x' d.txt"
 scase s-dl-brace   'it can chain, redirect or substitute' 'grep -c ${ZZ_NAME} d.txt'
 scase s-dl-paren   'it can chain, redirect or substitute' 'grep -c $(echo x) d.txt'
+# QUOTED METACHARACTERS. `;` `&` `<` `>` are refused only where bash would act on them, so each accepted
+# row carries one inside quotes or escaped and its refused twin carries the same character bare. The
+# rows after them put an operator or a substitution beside a quote the scan must not lose track of, and
+# s-qb-or holds the characters refused wherever they stand.
+S_CHAIN='it can chain, redirect or substitute (one of ; & > < $( ${ ||)'
+scase s-qb-lt-acc OK                                   "grep -c '<a' d.txt"
+scase s-qb-lt-ref "$S_CHAIN"                           "grep -c <a d.txt"
+scase s-qb-dq-acc OK                                   'grep -c "<a>" d.txt'
+scase s-qb-dq-ref "$S_CHAIN"                           'grep -c <a> d.txt'
+scase s-qb-semi-acc OK                                 "grep -c 'a;b' d.txt"
+scase s-qb-semi-ref "$S_CHAIN"                         "grep -c a;b d.txt"
+scase s-qb-amp-acc OK                                  "grep -c 'a&b' d.txt"
+scase s-qb-amp-ref "$S_CHAIN"                          "grep -c a&b d.txt"
+scase s-qb-esc-acc OK                                  'grep -c \<a d.txt'
+scase s-qb-esc-ref "$S_CHAIN"                          'grep -c \\<a d.txt'
+scase s-qb-closed "$S_CHAIN"                           "grep -c 'a'>C d.txt"
+scase s-qb-open "$S_CHAIN"                             "grep -c '<a d.txt"
+scase s-qb-ansi "$S_CHAIN"                             "grep -c \$'<a' d.txt"
+scase s-qb-here "$S_CHAIN"                             "grep -c x <<<'x'"
+scase s-qb-dqparen "$S_CHAIN"                          'grep -c "$(echo x)" d.txt'
+scase s-qb-dqbrace "$S_CHAIN"                          'grep -c "${ZZ_NAME}" d.txt'
+scase s-qb-dqbt "it carries a backtick outside single quotes" 'grep -c "`echo x`" d.txt'
+scase s-qb-or "$S_CHAIN"                               "grep -c 'a||b' d.txt"
+# s-qb-chain is also read for its whole explanation below: the refused chain still prints its safe segment.
+scase s-qb-chain "$S_CHAIN"                            'echo $X; cat d.txt'
 S_NCASES="$(grep -c . "$S/cases.tsv")" || S_NCASES=0
 
 # THE DIFFERENTIAL: the walker's argv (read back from --explain-cmd's ARGV line) against the NUL
@@ -1624,6 +1646,13 @@ s_arms() { # <validator> <quiet> -> ARMS_FAILED
       fi
     done < "$S/expect.tsv"
   fi
+  if want s-qb-chain-lines; then
+    out="$(grep "^s-qb-chain	" <<< "$S_BATCH_OUT")"; rc=0
+    [ "$out" = "s-qb-chain	ARGV	cat d.txt
+s-qb-chain	WORD	cat		operand		d.txt
+s-qb-chain	VERDICT	REFUSED	$S_CHAIN" ]
+    arm s-qb-chain-lines $? "the refused chain prints its safe segment's ARGV and WORD lines, then the chain sentence"
+  fi
   # The real check path, one accepted and one refused.
   if want s-real-acc; then
     s_run "$V" s-real-acc 'sort -r d.txt' "$(printf 'y\nx\nx')"
@@ -1659,11 +1688,10 @@ bat_base "s-control" S
 
 
 # --- T. --explain-cmd EXPLAINS EVERY SEGMENT OF A REFUSED CHAIN, AND NOTHING ELSE MOVES ------------
-# A chain is refused by the substring ban before any scan, so --explain-cmd printed only its VERDICT
-# and the owed-derivations sweep, which asks only ARGV/WORD lines, never saw a chain's operands
-# (BL-799). explain_chain now prints each SAFE segment's ARGV/WORD lines before base's VERDICT line.
-# Every segment is re-gated before seg_check's eval -- the substring ban minus the operators split
-# on, the segment's own scan status, and the pipe scan over the segment alone -- because that eval
+# A chain is refused as a whole, so a VERDICT line alone would leave the owed-derivations sweep, which asks
+# only ARGV/WORD lines, blind to a chain's operands (BL-799). explain_chain prints each SAFE segment's ARGV/WORD lines before base's VERDICT line.
+# Every segment is re-gated before seg_check's eval -- a quote-blind ban on
+# `< > $( ${ &`, the segment's own scan status, and the pipe scan over the segment alone -- because that eval
 # executes `$(…)`, `> f` and `<(…)` when nothing stands in front of it.
 T="$WORK/t"; mkdir -p "$T/.claude"
 printf 'x\n' > "$T/f.txt"; printf 'b\n' > "$T/g.txt"
@@ -1805,8 +1833,7 @@ echo \$(cat f.txt)
 echo \${X:-y}
 grep -c x f.txt 2>&1; cat g.txt
 grep -c x f.txt |& cat
-$T_TWO
-$T_NEAR"
+$T_TWO"
 t_arms() { # <validator> <quiet> -> ARMS_FAILED
   local V="$1" q="$2" o r i c ro rr tc lbl cmd want_v got gops st_all=0 fc_bad=0 t_wanted
   arm_begin "$q"
@@ -1824,11 +1851,12 @@ t_arms() { # <validator> <quiet> -> ARMS_FAILED
       && grep -qx -e '-	WORD	grep		operand		.claude/skills/ai-dlc/steps/retro.md' <<< "$o" && [ "$(sed -n '$p' <<< "$o")" = "$T_REFUSED" ]
     rr=$?; out="$o"; arm t-retro $rr "exactly one ARGV line, the grep, operand asked, for: $T_RETRO"
   fi
-  # t-near: no top-level operator, so the VERDICT line alone.
+  # t-near: the quoted `;` of t-two with no operator beside it is no chain, so the command is admitted.
   if want t-near; then
     o="$(t_ex "$V" "$T" "$T_NEAR")"
-    [ "$o" = "$T_REFUSED" ]
-    rr=$?; out="$o"; arm t-near $rr "a quoted ; alone prints only the REFUSED verdict line: $T_NEAR"
+    [ "$(t_argvs "$o")" = 1 ] && grep -qx -e '-	WORD	grep		operand		f.txt' <<< "$o" \
+      && [ "$(sed -n '$p' <<< "$o")" = '-	VERDICT	OK' ]
+    rr=$?; out="$o"; arm t-near $rr "a quoted ; alone is admitted, VERDICT OK: $T_NEAR"
   fi
   # t-pipe: a segment's own pipe stages are walked, in source order.
   if want t-pipe; then
@@ -1838,10 +1866,10 @@ t_arms() { # <validator> <quiet> -> ARMS_FAILED
   fi
   # t-canary: no segment carrying a substitution or a redirection reaches the eval, and the safe
   # segment after them is still explained. WHAT IT DISCRIMINATES IS NARROWER THAN THE CANARY LIST:
-  # under a ban-skipping validator only CANARY2 appears. `$(`, `<(` and `${` are stopped by the
-  # segment's own scan status as well as by the ban, so for those three the arm cannot tell the two
-  # gates apart; the BAN's only ban-alone subject here is the redirection. The status gate's own
-  # subjects are the `$?` in t-retro and the backtick, which the ban does not carry.
+  # `$(`, `<(` and `${` are stopped by the segment's own mode-1 status as well as by explain_chain's
+  # segment ban, and the redirection by that ban and by the mode-0 scan of the segment, so the arm
+  # cannot tell the gates apart. The status gate's own subjects are the `$?` in t-retro and the
+  # backtick, which the segment ban does not carry.
   if want t-canary; then
     # Built fresh per use, never copied from one build: a canary body that ran would dirty the root it ran in.
     tc="$(mktemp -d "$T/canary.XXXXXX")"; mkdir -p "$tc/.claude"; printf 'x\n' > "$tc/f.txt"; printf 'b\n' > "$tc/g.txt"
@@ -1913,6 +1941,48 @@ t_arms "$VALIDATOR" 0
 bat_base "t-control" T
 
 
+# --- W. A WRITE HIDDEN IN QUOTED PROGRAM TEXT IS REFUSED, AND THE SAME TOOL READING IS ADMITTED ----------
+# The quote scan reads a quoted `;` or `>` as text, so an awk program's own `>` and a sed script's `;w` reach the
+# segment checks. ONE artifact carries every row and the validator runs once. Each refused row first runs under
+# this shell, where it must create its own canary; through the validator its refusal must be printed and that
+# canary must not appear. The three admitted rows reproduce, and the fourth repeats the sed one with a wrong value, so
+# the tally (6 of 9: five refused, one stale) shows the admitted rows ran.
+WR="$WORK/w"; mkdir -p "$WR/.claude"
+printf '<a>\nb\nc\n' > "$WR/data.txt"
+W_GT="awk program containing a >"
+W_ROWS="w-awk-gt^awk 'BEGIN{print \"x\" > \"canary-gt\"}'^$W_GT
+w-awk-gtgt^awk '{print >> \"canary-gtgt\"}' data.txt^$W_GT
+w-awk-printf^awk 'BEGIN{printf \"x\" >\"canary-printf\"}' data.txt^$W_GT
+w-sed-semi-w^sed -n 'p;w canary-sed' data.txt^sed script command \`w\`, which WRITES the named file
+w-closed-quote^grep -c 'a'>canary-closed data.txt^it can chain, redirect or substitute"
+{ printf '# w\n'
+  while IFS='^' read -r w_lbl w_cmd w_why; do printf '\n```derived\n$ %s\n```\n' "$w_cmd"; done <<< "$W_ROWS"
+  printf '\n```derived\n$ %s\n%s\n$ %s\n%s\n$ %s\n%s\n$ %s\n%s\n```\n' \
+    "awk '{print}' data.txt" "$(cat "$WR/data.txt")" "grep -c '<a' data.txt" 1 \
+    "sed -n '1p;2p' data.txt" "$(printf '<a>\nb')" "sed -n '1p;2p' data.txt" 9; } > "$WR/story.md"
+w_ctl=""
+while IFS='^' read -r w_lbl w_cmd w_why; do
+  ( cd "$WR" && eval "$w_cmd" ) >/dev/null 2>&1
+  [ ! -e "$WR/$(grep -o 'canary-[a-z]*' <<< "$w_cmd")" ] || w_ctl="$w_ctl $w_lbl "
+done <<< "$W_ROWS"
+rm -f "$WR"/canary-*
+out="$(cd "$WR" && vad_call "$VALIDATOR" AI_DLC_PROJECT_ROOT="$WR" -- story.md 2>&1)"; rc=$?
+while IFS='^' read -r w_lbl w_cmd w_why; do
+  w_said="$(grep -A1 -F -- "\$ $w_cmd" <<< "$out")" || w_said=""
+  w_can=n; [ ! -e "$WR/$(grep -o 'canary-[a-z]*' <<< "$w_cmd")" ] || w_can=y
+  case "$w_ctl" in *" $w_lbl "*) w_c=y ;; *) w_c=n ;; esac
+  if [ "$w_c" = y ] && grep -qF -- "$w_why" <<< "$w_said" && [ "$w_can" = n ]; then
+    ok "$w_lbl  bash creates the canary; the checker refuses it by name and nothing is written: $w_cmd"
+  else
+    bad "$w_lbl bash created the canary $w_c (want y), that canary after the validator $w_can (want n), refusal [$w_said] (want: $w_why)"
+  fi
+done <<< "$W_ROWS"
+w_stale="$(grep -c '^FAIL (STALE)' <<< "$out")" || w_stale=0
+[ "$rc" = 1 ] && [ "$w_stale" = 1 ] && grep -q '^FAIL: 6 stale or unrunnable derivation(s) of 9 checked' <<< "$out" \
+  && ok "w-admit  a reading awk, a quoted '<a' and a ;-joined sed script are admitted and reproduce; only the wrong value is STALE" \
+  || bad "w-admit rc $rc (want 1), $w_stale STALE (want 1), and the tally must read 6 of 9: $out"
+
+
 # --- V. --run-cmd RUNS ONE COMMAND THROUGH THE SAME BOUNDARY AND RUNNER, AND COMPARES NOTHING ----------
 # retro-close.sh falsifiers runs each Falsifier line through `--run-cmd`. v-ran: an allowed command's own non-zero
 # exit is data (`EXIT 1`, then its literal `0`), exit 0. v-refuse: a first word off the allowlist is refused with
@@ -1937,6 +2007,23 @@ out="$(v_run 'grep -c aa')"; rc=$?
 [ "$rc" = 1 ] && grep -q '^REFUSED the command reads its standard input' <<< "$out" \
   && ok "v-stdin   --run-cmd refuses a command that reads its standard input, exit 1" \
   || bad "v-stdin --run-cmd on a stdin reader: rc $rc (want 1), output [$out]"
+
+
+# v-bsnl-*: a backslash-newline joins two lines for bash and not for the line-at-a-time quote scan, so an operator
+# after a `#` on the second line would run unread. Only --run-cmd can carry a two-line command, one run each. The
+# admitted twin is v-ran, the same tool on the same file. The control runs each form in this shell first.
+V_BS="grep -c aa seed.txt\\
+"
+for v_op in 'semi^#;touch canary' 'gt^#>canary' 'pipe^#|touch canary'; do
+  v_lbl="${v_op%%^*}"; v_cmd="$V_BS${v_op#*^}"
+  rm -f "$VR/canary"; ( cd "$VR" && eval "$v_cmd" ) >/dev/null 2>&1
+  v_ctl=n; [ ! -e "$VR/canary" ] || v_ctl=y
+  rm -f "$VR/canary"; out="$(v_run "$v_cmd")"; rc=$?
+  v_can=n; [ ! -e "$VR/canary" ] || v_can=y
+  [ "$v_ctl" = y ] && [ "$rc" = 1 ] && [ "$v_can" = n ] && [ "$out" = "REFUSED $S_CHAIN" ] \
+    && ok "v-bsnl-$v_lbl  a backslash-newline before '${v_op#*^}' is refused, exit 1, and writes nothing (bash writes the canary)" \
+    || bad "v-bsnl-$v_lbl rc $rc (want 1), output [$out], canary after the validator $v_can (want n), control $v_ctl (want y)"
+done
 
 
 # --- U. THE IN-PROCESS CALL IS THE CLI ---------------------------------------------------------
