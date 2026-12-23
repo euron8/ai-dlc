@@ -295,7 +295,10 @@ Service code paths and pipeline-infra paths are the repo's own: a Rule 27 layer 
 For carry-over and bug variants where story count is not yet known,
 estimate from the user's input. The intensity MAY be revised upward
 (never downward) at stories-test-strategy if the actual story scope
-differs from the estimate. Record the intensity in the snapshot's
+differs from the estimate. Under `carry-over-single`, if actual story
+count exceeds 2 at `stories-test-strategy`, intensity MUST be revised
+upward: to `full` when 3 or more stories touch service code paths,
+otherwise to `standard` (Rule 8). Record the intensity in the snapshot's
 Sprint Context section with
 `snapshot-update.sh --set validation_intensity <value> 'Sprint Context'`.
 

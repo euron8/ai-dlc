@@ -730,7 +730,7 @@ seal_of() {
 #      --check-part exit 2 whose text is its own harness or argument fault -- AI_DLC_CHECK_BYTES
 #      unreadable, a wrong argument list -- is no verdict) -- the join itself
 #      still refuses those bytes, and a seat is never held on a check that gave no verdict.
-#   9. A PARTY REPAIR RECORD (`--mark-repair` only) has its `source:` lines judged by the join's own
+#   9. A PARTY REPAIR RECORD (`--mark-repair` only) has its `source:` grammar judged by the join's own
 #      token scan, after term 6's replay and before the write. Party-ness is the sibling
 #      join-remediator-shards.sh's `party_name` on the record's basename (`<x>-party-repair-p<M>.md`,
 #      `<x>-party-serial-repair-p<M>.md`, `requirements-party-repair.md`). Every name it admits contains
@@ -738,17 +738,30 @@ seal_of() {
 #      ONE awk pass over the join reads the sentinel, the definition counts and the definitions. The
 #      snapshot's body, without a marker, is copied into a fresh `mktemp -d` under the record's own
 #      basename and split after its last column-0 `repair-complete:` or `seat-complete:` line outside a
-#      fence; the join's `src_tokens` scans each part and `src_badform` formats each BADFORM line exactly
-#      as `--sources` prints it. A BADFORM line in the segment this call closes is exit 64 relaying
-#      `REFUSED: <the join's text>` per line, with the remedy that clears the seal and the join; nothing is
-#      written. A BADFORM line above it, in an earlier writer's sealed segment (a joined lane part sealed by
+#      fence; the join's `src_tokens` scans each part, and `src_badform` and `src_nosource` format each
+#      BADFORM and NOSOURCE row exactly as `--sources` prints it.
+#      BADFORM (a `source:` line naming no seat finding), on every name `party_name` admits: a line in the
+#      segment this call closes is exit 64 relaying `REFUSED: <the join's text>` per line, with the remedy
+#      that clears the seal and the join; nothing is written. A BADFORM line above it, in an earlier writer's sealed segment (a joined lane part sealed by
 #      its `seat-complete:` line included), prints one `WARN: the join will refuse: ...` line and never
-#      refuses. NOSOURCE, FOREIGN, NOFILE and UNRESOLVED are not judged here. PULL SAFETY: support is the
+#      refuses.
+#      NOSOURCE (an entry carrying a disposition other than `operator-ruling` and no `source:` line): in the
+#      segment this call closes it is the same exit 64, only when the basename without `.md` ends in
+#      `-repair` or `-repair-p<digits>`. Any other admitted name (`...-repair-p1-correction.md`,
+#      `...-repair-p1-answer-1.md`, `-fanin`, `-d3`), which the lead checks with `--escalations`, a mode that
+#      never reads NOSOURCE, gets one `WARN:` line per entry and is marked. A NOSOURCE headed
+#      `(before any heading)` while an earlier sealed segment exists is an entry continued below that
+#      segment's marker line, which `--sources` judges whole: one `WARN:`, never a refusal. A NOSOURCE in an
+#      earlier segment is one `WARN: the join will refuse: ...` line, never a refusal.
+#      FOREIGN, NOFILE and UNRESOLVED are not judged here: they need the sprint's seat files.
+#      PULL SAFETY: support is the
 #      sentinel line `# SRC-TOKENS-MARK v1` at column 0. An absent sibling gives today's behaviour; a
 #      sibling without the sentinel gives one `WARN:` and today's behaviour; under the sentinel, a
 #      definition of `party_name`, `DISP_KEY_ERE`, `src_tokens` or `src_badform` that is absent or not
 #      single, an eval fault, a temp-dir fault or a scan with no `N` line is one `WARN:` and today's
-#      behaviour, never a refusal.
+#      behaviour, never a refusal. `src_nosource` is counted apart from those: NOSOURCE is judged only when
+#      the join defines it exactly once, and a join with the sentinel and no `src_nosource` (or two) has its
+#      BADFORM lines judged and its NOSOURCE rows not, with no WARN and no refusal for them.
 # ---------------------------------------------------------------------------
 mark_refuse() { echo "FAIL: $MK_MODE: $1 Nothing was written." >&2; exit 64; }
 # mk_sibling_ <file> <entry function>: 0 when <file> defines the entry function at a line start, so it holds
@@ -1014,17 +1027,19 @@ $MK_OUT
       mk_gj_="$mk_gj_/join-remediator-shards.sh" ;; esac
     fi
     if [ -n "$mk_gj_" ] && [ -f "$mk_gj_" ]; then
-        # ONE pass over the join: a first line `<sentinel lines> <party_name> <src_badform> <src_tokens> <DISP_KEY_ERE>`
-        # (definition counts), then the current-shell definitions (party_name, src_badform), \034, then the
+        # ONE pass over the join: a first line `<sentinel lines> <party_name> <src_badform> <src_tokens> <DISP_KEY_ERE>
+        # <src_nosource>` (definition counts; the last is peeled off below, so it decides NOSOURCE alone), then the
+        # current-shell definitions (party_name, src_badform, and src_nosource when it is single), \034, then the
         # subshell's (the DISP_KEY_ERE line, src_tokens). A definition runs from its opener to the first column-0 `}`.
         MK_GT="$(awk '
           $0 == "# SRC-TOKENS-MARK v1" { s++ }
           d != "" { t[d] = t[d] $0 "\n"; if ($0 == "}") d = ""; next }
-          /^(party_name|src_badform|src_tokens)\(\) \{/ { d = $0; sub(/\(\).*/, "", d); n[d]++; t[d] = $0 "\n"; next }
+          /^(party_name|src_badform|src_nosource|src_tokens)\(\) \{/ { d = $0; sub(/\(\).*/, "", d); n[d]++; t[d] = $0 "\n"; next }
           /^DISP_KEY_ERE=/ { n["DISP_KEY_ERE"]++; t["DISP_KEY_ERE"] = $0 "\n" }
-          END { printf "%d %d %d %d %d\n%s%s\034\n%s%s", s, n["party_name"], n["src_badform"], n["src_tokens"], n["DISP_KEY_ERE"],
-                t["party_name"], t["src_badform"], t["DISP_KEY_ERE"], t["src_tokens"] }' "$mk_gj_" 2>/dev/null)" || MK_GT=""
+          END { printf "%d %d %d %d %d %d\n%s%s%s\034\n%s%s", s, n["party_name"], n["src_badform"], n["src_tokens"], n["DISP_KEY_ERE"], n["src_nosource"],
+                t["party_name"], t["src_badform"], (n["src_nosource"] == 1 ? t["src_nosource"] : ""), t["DISP_KEY_ERE"], t["src_tokens"] }' "$mk_gj_" 2>/dev/null)" || MK_GT=""
         mk_gh_="${MK_GT%%$'\n'*}"; MK_GT="${MK_GT:${#mk_gh_}}"
+        mk_gn_="${mk_gh_##* }"; mk_gh_="${mk_gh_% *}"
         mk_gc_="${MK_GT%%$'\034'*}"; MK_GX="${MK_GT:${#mk_gc_}+1}"
         if [ "${mk_gh_%% *}" = 0 ]; then
           echo "WARN: $MK_MODE: ${mk_gj_##*/} carries no '# SRC-TOKENS-MARK v1' line, so it predates the seal's source-grammar check and '$MK_FILE' is marked without it; the join still checks it." >&2
@@ -1055,20 +1070,35 @@ $MK_OUT
           if [ "$mk_gf_" = 0 ] || ! declare -F src_badform > /dev/null; then
             echo "WARN: $MK_MODE: the join's source-grammar scan could not be read from ${mk_gj_##*/} or gave no verdict, so '$MK_FILE' is marked without it; the join still checks it." >&2
           else
+            # NOSOURCE refuses only on a round's own repair record, `-repair` or `-repair-p<digits>` at the end.
+            mk_gs_="${mk_gb_%.md}"; mk_gq_=0
+            case "$mk_gs_" in *-repair) mk_gq_=1 ;; *-repair-p*) case "${mk_gs_##*-repair-p}" in ''|*[!0-9]*) ;; *) mk_gq_=1 ;; esac ;; esac
             MK_GR=""
             while IFS='	' read -r mk_gk_ mk_gr_ mk_gl_ mk_grest_; do
-              [ "$mk_gk_" = BADFORM ] || continue
-              src_badform "$mk_gr_" "$mk_gl_"; MK_GR="${MK_GR}REFUSED: $SRC_BADFORM"$'\n'
+              case "$mk_gk_" in
+                BADFORM) src_badform "$mk_gr_" "$mk_gl_"; MK_GR="${MK_GR}REFUSED: $SRC_BADFORM"$'\n' ;;
+                NOSOURCE) [ "$mk_gn_" = 1 ] || continue
+                  src_nosource "$mk_gr_" "$mk_gl_"
+                  if [ "$mk_gq_" = 0 ]; then
+                    echo "WARN: --sources would refuse: $SRC_NOSOURCE -- marked all the same: this name is not a round's own <x>-repair[-p<M>].md record." >&2
+                  elif [ "$mk_gl_" = "(before any heading)" ] && [[ "$mk_ghead_" == *"N	"* ]]; then
+                    echo "WARN: --sources may refuse: $SRC_NOSOURCE -- marked all the same: the segment this call closes opens under no heading, so this entry continues the one above the last sealed line, and --sources judges the two as one." >&2
+                  else MK_GR="${MK_GR}REFUSED: $SRC_NOSOURCE"$'\n'; fi ;;
+              esac
             done <<< "$mk_gown_"
             while IFS='	' read -r mk_gk_ mk_gr_ mk_gl_ mk_grest_; do
+              if [ "$mk_gk_" = NOSOURCE ] && [ "$mk_gn_" = 1 ]; then
+                src_nosource "$mk_gr_" "$mk_gl_"
+                echo "WARN: the join will refuse: $SRC_NOSOURCE -- an entry above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it." >&2
+              fi
               [ "$mk_gk_" = BADFORM ] || continue
               src_badform "$mk_gr_" "$mk_gl_"
               echo "WARN: the join will refuse: $SRC_BADFORM -- a line above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it." >&2
             done <<< "$mk_ghead_"
             if [ -n "$MK_GR" ]; then
               [ "$MK_SRC" = "$MK_FILE" ] || rm -f "$MK_SRC"
-              mark_refuse "the join's --sources refuses these source: lines of '$MK_FILE', in the segment this call closes; fix each with Edit, then run the same --mark-repair again:
-${MK_GR}An entry that applies a seat finding names it 'source: <seat-file>.md#<finding-id>'. An entry that applies no seat finding (a plan item such as a sweep) is written as prose under its section heading with no field lines at all: no 'source:', 'disposition:', 'edit:' or 'derivation:' line (a fence may stay). Deleting only the 'source:' line leaves a dispositioned entry with no source, which the join refuses too."
+              mark_refuse "the join's --sources refuses these lines and entries of '$MK_FILE', in the segment this call closes; fix each with Edit, then run the same --mark-repair again:
+${MK_GR}An entry that applies a seat finding names it 'source: <seat-file>.md#<finding-id>'. An entry carrying 'closes:' keeps its field lines and takes the 'source:' token of the escalated entry it closes; written as prose it reopens that escalation. Any other entry that applies no seat finding (a plan item such as a sweep) is written as prose under its section heading with no field lines at all: no 'source:', 'disposition:', 'edit:' or 'derivation:' line (a fence may stay)."
             fi
           fi
         fi
