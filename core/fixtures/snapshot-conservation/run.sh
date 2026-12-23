@@ -373,6 +373,47 @@ unjudged nocomm deleted "two line lists could not be compared (comm exit 2)"
 unjudged nosort cand "the lines of the base snapshot could not be read" --candidate "$WORK/cand.md" --floor 20
 unjudged nocomm cand "two line lists could not be compared (comm exit 2)" --candidate "$WORK/cand.md" --floor 20
 
+# --- Files with no final newline: each file's last line ends where the file ends ----------------------------
+# 18c. Gate mode. 50 lines moved into two files another writer made: the first ends, unterminated, in a moved line, the next
+# opens with one.
+d="$(case_dir unterm)"
+cut_lines "$d" 50
+printf '%s' "$(head -n 25 "$WORK/cut.txt")" > "$d/_bmad-output/moved-a.md"; tail -n 25 "$WORK/cut.txt" > "$d/_bmad-output/moved-b.md"
+git -C "$d" add -A || { echo "FIXTURE BROKEN: git add in the unterm world" >&2; exit 2; }
+run_on "$d"
+if [ "$RC" = 0 ] && [ "$(field lines_removed)" = 50 ] && [ "$(field lines_destroyed)" = 0 ]; then
+  ok "a moved line that ends a file with no final newline, and the one that opens the next file, both read as kept"
+else
+  bad "no final newline: expected 50 removed and 0 destroyed (rc=$RC, removed '$(field lines_removed)', destroyed '$(field lines_destroyed)'): $LAST_OUT"
+fi
+# 18d. The opposite direction. 50 lines deleted, and two files whose joined halves spell one of them, which is whole nowhere.
+d="$(case_dir halves)"
+cut_lines "$d" 50
+_l="$(sed -n 1p "$WORK/cut.txt")"
+printf 'a note\n%s' "${_l:0:30}" > "$d/_bmad-output/half-a.md"; printf '%s\n' "${_l:30}" > "$d/_bmad-output/half-b.md"
+git -C "$d" add -A && [ "$(git -C "$d" ls-files -- '*.md' | sed -n 1,2p)" = "$(printf '_bmad-output/half-a.md\n_bmad-output/half-b.md')" ] \
+  || { echo "FIXTURE BROKEN: the two halves are not next to each other in the tracked markdown listing" >&2; exit 2; }
+run_on "$d"
+if [ "$RC" = 1 ] && [ "$(field lines_removed)" = 50 ] && [ "$(field lines_destroyed)" = 50 ]; then
+  ok "two half lines in neighbouring files are not read as the deleted line they would spell"
+else
+  bad "half lines: expected 50 removed and 50 destroyed (rc=$RC, removed '$(field lines_removed)', destroyed '$(field lines_destroyed)'): $LAST_OUT"
+fi
+# 18e. --candidate: the last tracked file ends, unterminated, in a moved line, and so does the candidate ahead of an --extra
+# that opens with another. At --floor 1 a lost line is named in the output, so the two seams are told apart.
+d="$(case_dir candunterm)"
+cut_lines "$d" 10; printf '%s' "$(cat "$d/$SNAP_REL")" > "$WORK/candunterm.md"; cp "$PROJ/$SNAP_REL" "$d/$SNAP_REL"
+printf '%s' "$(head -n 5 "$WORK/cut.txt")" > "$d/_bmad-output/z-moved.md"; tail -n 5 "$WORK/cut.txt" > "$WORK/candunterm-extra.txt"
+git -C "$d" add -A && [ "$(git -C "$d" ls-files -- '*.md' | tail -n 1)" = _bmad-output/z-moved.md ] \
+  || { echo "FIXTURE BROKEN: z-moved.md is not last in the tracked markdown listing" >&2; exit 2; }
+run_on "$d" --candidate "$WORK/candunterm.md" --extra "$WORK/candunterm-extra.txt" --floor 1
+if [ "$RC" = 0 ] && grep -qF '10 line(s) of the base missing from it, 10 of them removed by this write' <<<"$LAST_OUT" \
+   && grep -qF ': 0 in the candidate, 0 in the working copy (floor 1)' <<<"$LAST_OUT"; then
+  ok "--candidate: no line is lost where the last tracked file meets the candidate or the candidate meets --extra"
+else
+  bad "--candidate, no final newline: expected 10 removed and 0 destroyed (rc=$RC): $LAST_OUT"
+fi
+
 # --- Locale arms: a line survives only byte for byte, whatever the caller's locale collates as equal ---------
 # Each world is 50 record lines per form; a form is the bytes, as printf octal escapes, that set its lines apart.
 # REC, set as a prefix on lworld, replaces the lines' opening `- `; BASE_TAIL is added to the base snapshot only.

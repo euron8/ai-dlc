@@ -370,6 +370,8 @@ fi
 # must appear and the hook must exit non-zero with the marker, and the suite must run
 # normally without it. The paired control is what makes assertion 7 mean anything, because
 # every other step in that minimal tree fails too.
+# Two more read the same guard: the tree-level checks print before it refuses (the first drive's output), and it refuses
+# in a tree with no tests/fixtures (a third drive).
 if ! grep -q 'ai-dlc-applying' "$PREPUSH" 2>/dev/null; then
   skip "pre-push mid-pull refusal" "the resolved pre-push ($PREPUSH) predates the in-flight marker; it lands with this same pull"
 else
@@ -382,7 +384,7 @@ grep -qxF 'pph_main() {' "$PREPUSH"; _pd=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PREPUSH"; _pg=$?
 case "$_pd$_pg" in
   00) PP_INPROC=1 ;;
-  11) echo "  note  $PREPUSH predates the in-process wrap: both marker drives start it as a process" ;;
+  11) echo "  note  $PREPUSH predates the in-process wrap: all three marker drives start it as a process" ;;
   01|10) bad "$PREPUSH carries one half of the in-process wrap (pph_main line: rc $_pd, column-0 source guard: rc $_pg) -- a respelled hook this fixture cannot drive"
      report_end apply-restamp-theirs ;;
   *) echo "FIXTURE ERROR: cannot read $PREPUSH (grep exit $_pd/$_pg)" >&2; exit 2 ;;
@@ -404,12 +406,27 @@ if grep -q 'ai-dlc-applying' <<<"$pp_out" && [ "$pp_rc" -ne 0 ]; then
 else
   bad "pre-push ran the suite on a mid-pull tree (rc=$pp_rc) — the marker is written but nothing reads it"
 fi
+# The first line naming the marker is the refusal's own. The syntax check is the one tree-level check this tree holds.
+if awk '/ai-dlc-applying/ { exit } /^── / { f = ($0 ~ /^── shell syntax/) } f && /^   PASS$/ { seen = 1; exit } END { exit seen ? 0 : 1 }' "$WORK/pp1.out"; then
+  ok "  the tree-level checks ran first: shell syntax prints its PASS before the refusal"
+else
+  bad "  shell syntax did not print its PASS before the refusal; titles and marker lines in order: $(grep -nE '^── |ai-dlc-applying exists' "$WORK/pp1.out" | tr '\n' ' ')"
+fi
 rm -f "$PP/.claude/.ai-dlc-applying"
 pp_drive "$WORK/pp2.out"; pp_out2="$(cat "$WORK/pp2.out")"
 if ! grep -q 'ai-dlc-applying' <<<"$pp_out2" && grep -qE '^ +ok +x$' <<<"$pp_out2"; then
   ok "  control: with no marker the suite runs normally (the guard is not always-on)"
 else
   bad "  with no marker present the guard fired (it would block every push forever) or the suite did not run fixture x: $(tail -5 <<<"$pp_out2" | tr '\n' ' ')"
+fi
+# $PP ends here with the marker present and no tests/: a later arm must not reuse it.
+mv "$PP/tests" "$PP/tests.aside" || exit 2
+: > "$PP/.claude/.ai-dlc-applying"
+pp_drive "$WORK/pp3.out"; pp_rc=$?
+if [ "$pp_rc" -eq 1 ] && [ ! -e "$PP/tests" ] && grep -q '\.claude/\.ai-dlc-applying exists' "$WORK/pp3.out"; then
+  ok "  the marker refuses the push in a tree with no tests/fixtures too, and is named"
+else
+  bad "  a mid-pull tree with no tests/fixtures: rc=$pp_rc (want 1), $(grep -c '\.claude/\.ai-dlc-applying exists' "$WORK/pp3.out") line(s) naming the marker; the output ends: $(tail -3 "$WORK/pp3.out" | tr '\n' ' ')"
 fi
 fi
 

@@ -307,8 +307,11 @@ vsc_scanned() {
   printf '%s\n' "$n"
 }
 # vsc_built <lookup status> <sort status>: exit 2 when either stage failed, since a corpus cut short reads
-# as destruction. The stages before them are not judged: xargs cat fails on a tracked file missing from
+# as destruction. The stages before them are not judged: the reader fails on a tracked file missing from
 # disk, and the rest of the corpus still stands.
+#
+# THE READER is `grep -ah -e ''`, never cat: it prints every line and ends each file's last line, so a file with no
+# final newline is not joined to what is read after it. An empty file is exit 1 there, which nothing judges.
 vsc_built() {
   [ "$1" -eq 0 ] && [ "$2" -eq 0 ] && return 0
   echo "ERROR: the conservation corpus could not be built (lookup exit $1, sort exit $2), so nothing was judged." >&2
@@ -342,8 +345,8 @@ if [ -n "$CANDIDATE" ]; then
   fi
   # Keyed on every line of the base, not on the candidate's removals alone: the working copy's
   # removals are looked up in this corpus too.
-  ( cd "$ROOT" && git ls-files -z -- '*.md' ":(exclude)$SNAPSHOT" 2>/dev/null | xargs -0 cat 2>/dev/null
-    cat "$CANDIDATE"; [ -z "$EXTRA" ] || cat "$EXTRA" ) \
+  ( cd "$ROOT" && git ls-files -z -- '*.md' ":(exclude)$SNAPSHOT" 2>/dev/null | LC_ALL=C xargs -0 grep -ah -e '' -- 2>/dev/null
+    LC_ALL=C grep -ah -e '' -- "$CANDIDATE" ${EXTRA:+"$EXTRA"} ) \
     | LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | vsc_lookup "$TMPROOT/base" | LC_ALL=C sort -u > "$CORPUS"
   VSC_ST=("${PIPESTATUS[@]}"); vsc_built "${VSC_ST[2]}" "${VSC_ST[3]}"
   [ "$(vsc_scanned)" -gt 0 ] || { echo "ERROR: the conservation corpus is empty." >&2; exit 2; }
@@ -394,7 +397,7 @@ fi
 # is what makes an uncommitted move count as a move. It includes the snapshot
 # itself: content relocated within the file was never evicted. Every line is read; only
 # those that could match a removed line are sorted.
-( cd "$ROOT" && git ls-files -z -- '*.md' 2>/dev/null | xargs -0 cat 2>/dev/null ) \
+( cd "$ROOT" && git ls-files -z -- '*.md' 2>/dev/null | LC_ALL=C xargs -0 grep -ah -e '' -- 2>/dev/null ) \
   | LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
   | vsc_lookup "$CAND" | LC_ALL=C sort -u > "$CORPUS"
 VSC_ST=("${PIPESTATUS[@]}"); vsc_built "${VSC_ST[2]}" "${VSC_ST[3]}"

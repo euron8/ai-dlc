@@ -2,7 +2,7 @@
 # BL-878 conversion, rows DERIVED from the cell design (no counted run; the combined-tree seed confirms): * 329-46+3 (46 apply starts gone: 34 on the shipped path + 12 on reconcile copies; 3 cli cells start it), apply.sh 34->3, inproc 49 = 7 run.sh passes + 3 cli-cell passes + 39 receipt-bl886 passes.
 297 *
 3 core/skills/ai-dlc-update/reconcile/apply.sh
-# The consumer hook is asked in process: one pass per marker arm (marker present, marker absent), derived from run.sh.
+# The consumer hook is asked in process: one pass per marker drive (marker present, marker absent, marker present with no tests/fixtures), derived from run.sh.
 0 core/git-hooks/pre-push
-2 inproc:core/git-hooks/pre-push
+3 inproc:core/git-hooks/pre-push
 53 inproc:core/skills/ai-dlc-update/reconcile/apply.sh

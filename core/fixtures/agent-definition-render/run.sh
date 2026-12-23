@@ -810,6 +810,11 @@ EOF
 # FOUR WORLDS, one token each, and each is the one a named wrong fix moves:
 #   A  absent directory       -> exit 0, the definitions EXIST, and `--check` agrees afterwards
 #   D  drifted definition     -> exit 1, the drifted file's digest UNCHANGED (kills "always render")
+#      D also carries the consumer hook's tree-level checks: seven stub validators beside the renderer, each exiting 1,
+#      driven with AI_DLC_PRESUITE_SKIP=1. So D's exit 1 has several causes, and the `agent definitions|FAIL|` row of
+#      PS_WANT is what pins the drifted definition's own verdict. Five assertions after the battery read that one drive's saved output: the nine check
+#      titles in order, each check's own output and verdict, its elapsed line (never the number), the skip switch
+#      skipping nothing on a consumer, and the BLOCKED line.
 #   C  current definitions    -> exit 0, the OK line PRESENT, digest unchanged, no write-mode line
 #   U  unparseable settings   -> non-zero, and `.claude/agents` still does NOT exist (kills
 #      "create the directory, then render": a renderer refusing leaves a dir the next push reads
@@ -879,12 +884,49 @@ hook_drive_inproc() { # <cell> <hook_drive arguments...>
     bash() { local _f="$1"; shift; INPROC_LOADED="$HOOK"; inproc_run "${_f%/*}/pre-push" pph_main "$@"; }
     exec 2>> "$2"; hook_drive "$@" )
 }
-drive_hook() { # <project> <cell> -> the hook's combined output; exit = the hook's
-  local o rc
+drive_hook() { # <project> <cell> [NAME=value ...] -> the hook's combined output; exit = the hook's
+  local p="$1" c="$2" o rc
+  shift 2
   o="$(mktemp)" || return 125
-  if [ "$HOOK_INPROC" = 1 ]; then rc="$(hook_drive_inproc "$2" "$1" "$o")"; else rc="$(hook_drive "$1" "$o")"; fi
+  if [ "$HOOK_INPROC" = 1 ]; then rc="$(hook_drive_inproc "$c" "$p" "$o" "$@")"; else rc="$(hook_drive "$p" "$o" "$@")"; fi
   cat "$o"; rm -f "$o"
   return "$rc"
+}
+# THE TREE-LEVEL CHECKS WORLD D CARRIES: `<title prefix>|<verdict>|<the stub's own line>`, in the order the hook declares
+# them. A stub prints its name and the flags it was given and exits 1, so a step that runs its validator but loses the exit
+# status prints PASS and matches no row. The renderer in D is the real one over a drifted definition. D's exit 1 therefore
+# has several causes: the `agent definitions|FAIL|` row is what pins that check's own verdict. The syntax check, queued
+# after eight reds, still runs and is the one PASS. The hook-registration notice is no queued check.
+PS_WANT="layer entries|FAIL|stub validate-layer-entries.sh
+compact-window invariant|FAIL|stub validate-compact-window.sh
+taught schema|FAIL|stub sync-taught-schema.sh --check
+stray party-mode|FAIL|stub validate-provenance-block.sh --strays
+rule-file audit|FAIL|stub audit-rule-files.sh --fail-on=local-deterministic
+artifact paths|FAIL|stub validate-artifact-paths.sh
+write-format steering|FAIL|stub validate-write-format-steering.sh --report
+agent definitions|FAIL|
+shell syntax|PASS|"
+PS_TITLES="$(cut -d'|' -f1 <<<"$PS_WANT")"
+ps_stubs() { # <project>: one stub per validator named in PS_WANT
+  local t v l n
+  while IFS='|' read -r t v l; do
+    [ -n "$l" ] || continue
+    n="${l#stub }"; n="${n%% *}"
+    printf '#!/usr/bin/env bash\necho stub %s "$@"\nexit 1\n' "$n" > "$1/scripts/ai-dlc/$n" || return 1
+  done <<<"$PS_WANT"
+}
+# ps_rows <out>: one `<title prefix>|<verdict>|<stub line>|<elapsed>` row per check section, in print order. The last
+# field is 1 when the section carries a `step elapsed` line; its number is never read.
+ps_rows() {
+  awk -v titles="$(tr '\n' '|' <<<"$PS_TITLES")" '
+    function flush() { if (t != "") print t "|" v "|" s "|" e }
+    BEGIN { n = split(titles, T, "|") }
+    /^── / { flush(); t = v = s = ""; e = 0; h = $0; sub(/^── /, "", h)
+             for (i = 1; i <= n; i++) if (T[i] != "" && index(h, T[i]) == 1) t = T[i]; next }
+    /^   (PASS|FAIL)$/ { v = v $1 }
+    /^stub / { s = s $0 }
+    /^   \.\.    step elapsed [0-9]+s$/ { e = 1 }
+    END { flush() }' "$1"
 }
 agents_digest() { ( cd "$1/.claude/agents" 2>/dev/null && shasum -a 256 -- *.md 2>/dev/null ) }
 
@@ -906,8 +948,10 @@ hook_battery() { # <hook> [worlds...] -> "A:<> D:<> C:<> U:<>" (only the named w
     D) # drifted. Rendered, then hand-edited; the hook must refuse and leave the edit in place.
       render "$SUBJECT" "$p" >/dev/null
       printf 'effort: max\n' >> "$p/.claude/agents/$WITH_EFFORT.md"
+      ps_stubs "$p" || { t="$t D:broken"; drop "$p"; continue; }
       b="$(agents_digest "$p")"
-      out="$(drive_hook "$p" "hook-$w")"; rc=$?
+      out="$(drive_hook "$p" "hook-$w" AI_DLC_PRESUITE_SKIP=1)"; rc=$?
+      printf '%s\n' "$out" > "$D_OUT"; printf '%s\n' "$rc" > "$D_RC"
       a="$(agents_digest "$p")"
       if [ "$rc" -eq 1 ] && [ -n "$b" ] && [ "$b" = "$a" ]; then t="$t D:refused-untouched"
       elif [ "$b" != "$a" ]; then t="$t D:overwritten"
@@ -960,13 +1004,55 @@ else
     exit 2
   fi
 
+  # World D's output and exit status outlive the battery's `$( )` and D's own world in these two files. They exist, empty,
+  # before the battery: a D that never ran fails every assertion below.
+  D_OUT="$(mktemp)" && D_RC="$(mktemp)" || { echo "FIXTURE BROKEN: mktemp failed" >&2; exit 2; }
   HGOT="$(hook_battery "$HOOK")"
   if [ "$HGOT" = "$HOOK_EXPECTED" ]; then
-    ok "consumer pre-push: an ABSENT .claude/agents/ is rendered and the push passes; a DRIFTED definition blocks the push and is left byte-identical; a CURRENT tree is checked and not written; UNPARSEABLE settings block with no directory created"
+    ok "consumer pre-push: an ABSENT .claude/agents/ is rendered and the push passes; a DRIFTED definition is left byte-identical by a push that exits 1; a CURRENT tree is checked and not written; UNPARSEABLE settings block with no directory created"
   else
     bad "consumer pre-push battery: expected [$HOOK_EXPECTED], got [$HGOT]"
   fi
 
+  # THE TREE-LEVEL CHECKS, read from world D's one drive.
+  PS_ROWS="$(ps_rows "$D_OUT")"
+  ps_got="$(cut -d'|' -f1 <<<"$PS_ROWS")"
+  ps_n="$(grep -c . <<<"$PS_ROWS")" || ps_n=0
+  ps_timed="$(grep -c '|1$' <<<"$PS_ROWS")" || ps_timed=0
+  ps_skipped="$(grep -cF 'SKIPPED (AI_DLC_PRESUITE_SKIP=1)' "$D_OUT")" || ps_skipped=0
+  ps_rc="$(cat "$D_RC")"
+  if [ "$ps_got" = "$PS_TITLES" ]; then
+    ok "consumer pre-push: the nine tree-level checks print in the hook's order, none missing and none twice"
+  else
+    bad "consumer pre-push: the tree-level check titles were [$(tr '\n' ',' <<<"$ps_got")], want [$(tr '\n' ',' <<<"$PS_TITLES")]"
+  fi
+  ps_miss=""
+  while IFS= read -r ps_row; do
+    case "
+$PS_ROWS" in *"
+$ps_row|"*) ;; *) ps_miss="$ps_miss [$ps_row]" ;; esac
+  done <<<"$PS_WANT"
+  if [ -z "$ps_miss" ]; then
+    ok "consumer pre-push: each check ran and reports under its own title (seven validators with their flags and their own FAIL, agent definitions FAIL, and shell syntax PASS after those reds)"
+  else
+    bad "consumer pre-push: no section reads$ps_miss (title|verdict|the validator's own line); the sections were [$(tr '\n' ',' <<<"$PS_ROWS")]"
+  fi
+  if [ "$ps_n" = 9 ] && [ "$ps_timed" = 9 ]; then
+    ok "consumer pre-push: every one of the nine checks prints its step elapsed line"
+  else
+    bad "consumer pre-push: $ps_timed of $ps_n check sections carry a step elapsed line (want 9 of 9)"
+  fi
+  if [ "$ps_rc" = 1 ] && [ "$ps_skipped" = 0 ] && [ "$ps_n" = 9 ]; then
+    ok "consumer pre-push: AI_DLC_PRESUITE_SKIP=1 skips no check, and the push still exits 1"
+  else
+    bad "consumer pre-push under AI_DLC_PRESUITE_SKIP=1: exit [$ps_rc], $ps_skipped SKIPPED line(s), $ps_n check sections (want exit 1, 0 and 9)"
+  fi
+  if grep -q '^pre-push: BLOCKED' "$D_OUT"; then
+    ok "consumer pre-push: a push with red checks ends in the BLOCKED line"
+  else
+    bad "consumer pre-push: no line starts 'pre-push: BLOCKED'; the output ends [$(tail -3 "$D_OUT" | tr '\n' ' ')]"
+  fi
+  rm -f "$D_OUT" "$D_RC"
 fi
 
 [ -z "${HT:-}" ] || drop "$HT"

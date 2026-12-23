@@ -19,6 +19,28 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1373.0] - 2026-12-23
+
+### A snapshot write that the conservation check could not judge now says so (BL-819)
+
+- Before `snapshot-update.sh` removes lines from the pipeline snapshot, it asks `validate-snapshot-conservation.sh` whether they survive somewhere. When that check could not answer (no git repository, a gate-metrics file with no readable sha, a tool that failed), the write went ahead and nothing was printed. It still goes ahead, and now the check's own error is printed on stderr after the write, with one line: `snapshot-update: NOT JUDGED by the conservation check (exit <n>); <snapshot> was written without it.` A write that is refused for another reason prints only that reason.
+- A relative `--snapshot` path under the project root, or an absolute one that spells the root differently (through a symlink, or with a doubled slash), skipped the check without a word. Both are now checked, so a write that destroys too many lines can be refused there too.
+
+### A markdown file with no final newline no longer runs into the next one (BL-819)
+
+- The conservation check reads every tracked markdown file. A file whose last line had no newline was joined to the first line of the next file, so a line moved there could read as destroyed, and two half lines could read as a line that exists nowhere. Each file's last line now ends where the file ends, at the gate and before a write. The `corpus_lines` figure rises by one for each such file that has another after it.
+- `snapshot-update.sh` wrote the first moved line onto the end of a history file that had no final newline, whether the move came from `--move-to-history`, `--section-move-to-history` or the budget's own move. That damaged the old record and hid the new heading. Moved lines now start on their own line.
+
+
+### The test of the checks a push runs before the test suite is deleted, and two other tests take over what only it covered (BL-878)
+
+- For every project. `consumer-presuite-steps` tested the part of the pre-push hook that checks layer entries, the compact window, artifact paths and so on before the test suite starts. It is gone. The hook itself does not change.
+- `agent-definition-render` now also checks, on a push it already made, that these checks print in order, that each one runs and prints its elapsed line, that each of the eight checks whose script fails there reports FAIL under its own title, that `AI_DLC_PRESUITE_SKIP=1` skips none of them in a project, and that the push ends in the BLOCKED line.
+- `apply-restamp-theirs` now also checks that a push in the middle of a pull prints these checks before it is refused, and that it is refused in a project with no `tests/fixtures`.
+- Two things are not tested in an installed project: that a second push of an unchanged tree skips no check (tested in the AI/DLC repository), and that the shell-syntax check finds a syntax error (the deleted test did not cover that either).
+- On the pull that brings this release, the self-update step reports `SELF-UPDATE-DEFER deletion-coupled-fixtures` while `tests/fixtures/consumer-presuite-steps/` is still installed. This is expected: the self-update then happens inside the gated apply. The directory's files arrive as `UPSTREAM-DELETED`; accept the removal of the whole directory.
+- Uninstalling still removes the directory from a project that has it.
+
 ## [0.1372.0] - 2026-12-23
 
 ### Fixed
