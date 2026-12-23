@@ -290,7 +290,7 @@ that layer. Layer enum (story-frontmatter optional field
 - `e2e` — full-stack against deployed dev environment.
 - `live_ops` — verifies live production system state via
   read-only API/SSM/dashboard observation; mutations require
-  operator approval per the "Project Operations Protocol" section of
+  operator approval, or a timed decision naming the mutation, per the "Project Operations Protocol" section of
   the project's `CLAUDE.md`, which a role whose agent definition does
   not load `CLAUDE.md` Reads explicitly (native Read, never `ctx_*`).
 - `manual_operator` — requires human action (operator-executed
@@ -751,6 +751,10 @@ acceptance criteria. Test strategy for ≤2 already-scoped stories is
 covered by the story validation cycle; the TEA sub-skill adds overhead
 without value. Still run the step-2 adversarial review on the derived
 strategy.
+
+**The stories converge before the strategy is drafted.** Do not write the first draft of `test-strategy.md` until the
+highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md` stamps
+`verdict: EXIT_CONDITION_MET`. A sprint with no stories series is exempt.
 
 **Execute back-to-back without pausing:**
 

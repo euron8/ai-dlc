@@ -1179,6 +1179,53 @@ for _w in "unfilled PENDING PENDING" "filled c003 PENDING" "refused c003 PENDING
     "reframed it again" "$AFTER_A4"
 done
 set --; unset _w _n
+# CUT_SCOPE's second proof: the bytes GREW, and scope_delta quotes a span of the snapshot p4 reviewed. Two releases, so a
+# record of an unanchored kind on p4 is over the ceiling. One property apart:
+#   gone     the 43-byte quoted span is in the before snapshot and not in the after one -> the cut stands
+#   kept     the quoted 43-byte span is still there, and the one that did go is 15 bytes -> refused
+#   relabel  `gone` with its kind reading CHANGE_APPROACH -> CEILING
+#   nosnap   `gone` with no snapshot of the reviewed bytes, the cut subject on disk -> the byte rule alone, refused
+#   recovered  `nosnap` in a git repository whose history holds the reviewed bytes -> the cut stands
+#   moved    two files: the span left the first and is in the SECOND after the repair -> not removed, refused
+_b='The contested withdrawal window clause here'; _k='A short goner'
+printf 'Kept line.\n%s\n%s.\n' "$_b" "$_k" > "$TARGET/.cut-before"
+printf 'Kept line.\nA replacement paragraph that is longer than both of the lines it stands in for.\n' > "$TARGET/.cut-gone"
+printf 'Kept line.\n%s\nA replacement paragraph that is longer than the line it stands in for.\n' "$_b" > "$TARGET/.cut-kept"
+_s0="$(shasum -a 256 < "$TARGET/.cut-before")"; _s0="${_s0%% *}"
+for _w in "gone CUT_SCOPE" "kept CUT_SCOPE" "relabel CHANGE_APPROACH" "nosnap CUT_SCOPE" "recovered CUT_SCOPE"; do
+  set -- $_w; _n="after-cut-$1"; _f="$TARGET/.cut-gone"; [ "$1" != kept ] || _f="$TARGET/.cut-kept"
+  _s1="$(shasum -a 256 < "$_f")"; _s1="${_s1%% *}"
+  after_head "$_n"; after_rec "$_n" CHANGE_APPROACH c003 4100; after_p3 "$_n" c003; mkdir -p "$TARGET/$_n/adversarial-snapshots"
+  case "$1" in
+    recovered)
+      cp "$TARGET/.cut-before" "$TARGET/$_n/product-brief.md"
+      ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+        cd "$TARGET/$_n" && git init -q . >/dev/null && git add product-brief.md \
+          && git -c user.email=fixture@example.invalid -c user.name=fixture -c commit.gpgsign=false \
+               -c core.hooksPath=/dev/null -c maintenance.auto=false commit -q -m reviewed ) || exit 1 ;;
+  esac
+  case "$1" in
+    nosnap|recovered) cp "$_f" "$TARGET/$_n/product-brief.md" ;;
+    *) cp "$TARGET/.cut-before" "$TARGET/$_n/adversarial-snapshots/$_s0" ;;
+  esac
+  cp "$_f" "$TARGET/$_n/adversarial-snapshots/$_s1"
+  pass "$TARGET/$_n/s1-adversarial-p4.md" 4 2 1 2 DIVERGENT_HARD_BLOCK 2 "$_s0"
+  record "$TARGET/$_n/s1-resolution-p4.md" s1-adversarial-p4.md "$2" "$_s0" "$_s1" 70 91 \
+    "removed \"$_b\" and \"$_k.\"" "$AFTER_A4"
+done
+_n=after-cut-moved
+after_head "$_n"; after_rec "$_n" CHANGE_APPROACH c003 4100; after_p3 "$_n" c003; mkdir -p "$TARGET/$_n/adversarial-snapshots"
+printf 'Other line.\n' > "$TARGET/.cut-other"; printf 'Other line.\n%s\n' "$_b" > "$TARGET/.cut-moved"
+_s1=""
+for _w in before other gone moved; do
+  _f="$(shasum -a 256 < "$TARGET/.cut-$_w")"; _f="${_f%% *}"; cp "$TARGET/.cut-$_w" "$TARGET/$_n/adversarial-snapshots/$_f"
+  _s1="$_s1 $_f"
+done
+set -- $_s1
+pass "$TARGET/$_n/s1-adversarial-p4.md" 4 2 1 2 DIVERGENT_HARD_BLOCK 2 "s1=$1 s2=$2"
+record "$TARGET/$_n/s1-resolution-p4.md" s1-adversarial-p4.md CUT_SCOPE "s1=$1 s2=$2" "s1=$3 s2=$4" 82 147 \
+  "removed \"$_b\"" "$AFTER_A4"
+set --; unset _w _n _f _b _k _s0 _s1
 # REOPEN_AFTER_MET takes no PENDING: `reopen-recorded` with its record's after sha unfilled.
 mkdir -p "$TARGET/after-reopen"; cp "$TARGET"/reopen-recorded/*.md "$TARGET/after-reopen/"
 record "$TARGET/after-reopen/s1-resolution-p2.md" s1-adversarial-p2.md REOPEN_AFTER_MET ccc1 PENDING 4000 4300 \

@@ -995,6 +995,13 @@ expect_out after-revert-pending    "after-revert-pending-fix" 3 out "write artif
 expect_state after-ceiling-unfilled s1-adversarial-p UNFILLED  3 "over the ceiling with the first record unfilled: the lead can fill it, so no ceiling is reported"
 expect_state after-ceiling-filled   s1-adversarial-p CEILING   3 "THE TWIN: the first record filled, the terminal one PENDING"
 expect_state after-ceiling-refused  s1-adversarial-p CEILING   3 "a release with a refused after-state still counts"
+# CUT_SCOPE proved by a quoted span that is gone, the bytes having grown.
+expect_state after-cut-gone         s1-adversarial-p RESOLVED  0 "the bytes grew, and the quoted span is in the reviewed snapshot and gone from the after one"
+expect_state after-cut-kept         s1-adversarial-p DIVERGENT 3 "NEITHER PROOF: the bytes grew, the long quoted span is still there, the one that went is under 20 bytes"
+expect_state after-cut-relabel      s1-adversarial-p CEILING   3 "the same record as CHANGE_APPROACH is a second unanchored release"
+expect_state after-cut-nosnap       s1-adversarial-p DIVERGENT 3 "no snapshot of the reviewed bytes and no git history: the byte rule alone decides"
+expect_state after-cut-recovered    s1-adversarial-p RESOLVED  0 "THE TWIN: no snapshot either, and the reviewed bytes are recovered from git history"
+expect_state after-cut-moved        s1-adversarial-p DIVERGENT 3 "the quoted span left the first file and is in the second after the repair: it was not removed"
 expect_state after-met-pending      s1-adversarial-p UNFILLED  3 "the verification pass stamped MET over an unfilled record"
 expect_state after-met-filled       s1-adversarial-p CONVERGED 0 "THE TWIN: the same series, the record filled"
 expect after-met-pending 1 "gate: a MET series over an unfilled record does not pass" s1-adversarial-p

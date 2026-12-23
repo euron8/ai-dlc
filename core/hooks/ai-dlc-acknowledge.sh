@@ -571,7 +571,7 @@ if [ "$ADVANCING_TOOL" -eq 1 ] && [ "$UPDATER_SESSION" -eq 0 ] && [ "$PLAIN_SESS
         STALLED)
           STOP_WHAT="The cycle has held a blocking MAJOR count above \`MAJOR_EXIT_CEILING\`, at no more than \`CRITICAL_EXIT_CEILING\` CRITICAL, without reducing it across more than \`STALL_THRESHOLD\` consecutive passes (through \`$(basename "$CYCLE_PASS")\`). It is neither converging nor diverging -- it is STALLED. Each repair rewrites the prose around a claim nobody verified; the next pass falsifies the rewrite with one more counterexample." ;;
         CEILING)
-          STOP_WHAT="This series has taken the sanctioned resolution exit more times than \`RESOLUTION_CEILING\` allows without converging (through \`$(basename "$CYCLE_PASS")\`), and its newest record declares an UNANCHORED kind -- \`CHANGE_APPROACH\` or \`RESTART_CYCLE\`, which no byte-level predicate can check. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to \`CUT_SCOPE\` (the artifact must shrink) or \`REVERT_REPAIR\` (\`artifact_sha_after\` must match bytes an earlier pass notarized)." ;;
+          STOP_WHAT="This series has taken the sanctioned resolution exit more times than \`RESOLUTION_CEILING\` allows without converging (through \`$(basename "$CYCLE_PASS")\`), and its newest record declares an UNANCHORED kind -- \`CHANGE_APPROACH\` or \`RESTART_CYCLE\`, which no byte-level predicate can check. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to \`CUT_SCOPE\` (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or \`REVERT_REPAIR\` (\`artifact_sha_after\` must match bytes an earlier pass notarized)." ;;
         CAPPED)
           STOP_WHAT="The series is CAPPED at p3: \`$(basename "$CYCLE_PASS")\` is pass 3 or later and does not stamp \`EXIT_CONDITION_MET\` (or a later pass ran past such a pass without a valid record). A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write \`s<N>/<artifact>-resolution-p<M>.md\` resolving the capped pass (\`CUT_SCOPE\`, \`REVERT_REPAIR\`, or \`CHANGE_APPROACH\` for a ruled repair-once-more, which \`RESOLUTION_CEILING\` counts), and have the next pass declare it in \`resolves_divergence:\`." ;;
         *)
@@ -602,7 +602,9 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope. That is what
    diverged; doing it again is not a resolution. A resolution changes WHAT IS UNDER REVIEW:
      REVERT_REPAIR    put the artifact back to a state an earlier pass actually reviewed
-     CUT_SCOPE        remove the contested scope; the artifact must get SMALLER
+     CUT_SCOPE        remove the contested scope; the artifact gets SMALLER, or scope_delta quotes
+                      20 or more removed bytes (this checkout must still hold the reviewed
+                      text: the pass's snapshot, or a commit)
      CHANGE_APPROACH  a different approach entirely, on the operator's authority
      RESTART_CYCLE    abandon the series, archive it, start over
    Write the record: ${ART_DIR}/<sprint>-<artifact>-resolution-p<N>.md

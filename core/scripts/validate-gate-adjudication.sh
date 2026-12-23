@@ -801,6 +801,26 @@ if [ "$MODE" = "adjudicate" ]; then
                             waiver:*) ga_kind="a waiving escalation entry" ;;
                             *)        ga_kind="an in-force SUPPRESSED entry" ;;
                         esac
+                        # A TIMED DECISION in place of the quote, over the same corpus. timed-decision.sh computes
+                        # the binding from the entry itself, as it does for the escalation gate and the guard.
+                        case "$ga_auth" in "Timed decision: DP-"*)
+                            ga_dp="${ga_auth#Timed decision: }"; ga_out="timed-decision.sh is not beside this script. Reinstall ai-dlc."; ga_rc=3
+                            if [ -f "$GA_SCRIPT_DIR/timed-decision.sh" ]; then
+                                ga_out="$(AI_DLC_PROJECT_ROOT="$GA_ROOT" bash "$GA_SCRIPT_DIR/timed-decision.sh" verify "$ga_dp" --release ENTRY "$ga_header" "$STEER_FLAG" "$STEER_ARG" --pending "$ESC" --pending "$(dirname "$ESC")/pending-archive.md" 2>&1)"
+                                ga_rc=$?
+                            fi
+                            if [ "$ga_rc" -eq 0 ]; then
+                                GA_VERIFIED="${GA_VERIFIED}${ga_row}
+"
+                            elif [ "$ga_rc" -eq 3 ]; then
+                                GA_VERIFIER_ERRORS=$((GA_VERIFIER_ERRORS + 1))
+                                echo "VALIDATE-GATE-ADJUDICATION: UNVERIFIABLE — ${ga_kind} names ${ga_dp}, which could not be checked (${ga_out%%$'\n'*}), so it suppresses nothing: ${ga_header}"
+                            else
+                                GA_UNVERIFIED_CITES=$((GA_UNVERIFIED_CITES + 1))
+                                echo "VALIDATE-GATE-ADJUDICATION: UNVERIFIED — ${ga_kind} names ${ga_dp}, which does not release it (${ga_out%%$'\n'*}), so it suppresses nothing: ${ga_header}"
+                            fi
+                            continue ;;
+                        esac
                         # Measured after whitespace is collapsed and trimmed, as --cite matches it.
                         ga_nquote="$(cite_norm "$ga_quote")"
                         if [ "$(cite_nlen "$ga_nquote")" -lt 12 ]; then

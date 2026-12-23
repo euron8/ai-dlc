@@ -37,7 +37,8 @@ change. Building good arms is `fixture-mutants.md`'s; shipping is `fixture-ship-
   capped at two workers). `inproc.sh`: `inproc_load`, `inproc_run`. `mutant.sh`: `fx_inproc`. `inproc-drive.sh`: `inproc_mark`, `prec_drive`, `drive_note`,
   `drive_check`. `settled-net.sh`:
   `st_net`, `st_reap`. `layout.sh`: `fx_dist_layout`, `fx_skip_exit` (ends a subject-absent SKIP: exit 0 on a
-  consumer, FIXTURE BROKEN in the distribution). `pool-span.sh`: `pool_span <hook> <out> <SPAN>...`, which writes the named hook spans under an
+  consumer, FIXTURE BROKEN in the distribution). `timed-stub.sh`: `timed_stub`, `timed_answer`, `timed_corpus`,
+  `timed_entry` (a stubbed answer to a timed decision, and the transcript directory and entry it reads). `pool-span.sh`: `pool_span <hook> <out> <SPAN>...`, which writes the named hook spans under an
   exported store default of `<world>.verdicts` for the shell that sources `<out>` inside its world. Enforcer: `core/fixtures/suite-dispatch-order/run.sh` hook_drive, world_git, report_end;
   `scripts/validate-fixture-hygiene.sh` H10, H11, H14.
 - **C9** No fixture carries a mutation battery: no `run.sh` or `lib.sh` calls or defines `mutant_killed`, `need_base`,

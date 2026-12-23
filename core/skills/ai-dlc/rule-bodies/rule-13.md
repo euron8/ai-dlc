@@ -11,7 +11,8 @@ divergence from specified requirements -- dropping a requirement,
 substituting different behavior, or determining a requirement cannot
 be met as specified -- requires human sign-off via `HARD_BLOCK`
 escalation (Rule 12, Tier 1). The escalation must quote the original
-user-specified detail and the proposed change. Agents that rewrite
+user-specified detail and the proposed change; a released timed decision
+is that sign-off (`escalations.md`, "Timed decisions"). Agents that rewrite
 user intent into a vaguer form during planning are violating this
 rule.
 
@@ -38,9 +39,11 @@ reach or change a running system. The agent MUST NOT autonomously apply
 such a mutation to a live environment. Instead it STAGES the change — as
 a reviewable diff, script, or PR the operator runs — and the operator
 FIRES it. Each such action requires explicit in-session operator
-authorization recorded per action (a standing "proceed" or a resume
+authorization recorded per action, or a timed decision naming that one
+action (a standing "proceed" or a resume
 prompt is NOT authorization — see "Pending operator approvals do not
-transfer across handoff"); one ack does not cover a batch. This is a
+transfer across handoff"); one ack does not cover a batch. A MATCH
+authorizes staging; it never authorizes firing. This is a
 deliberate tightening of Rule 13 autonomy: security-state changes are
 high-blast-radius and often irreversible, so they are operator-fired
 even when the agent is otherwise fully autonomous.
@@ -119,7 +122,9 @@ unchanged at a safe seam.
 
 A resume prompt is never an operator approval for a pending gate. When a
 handoff crosses a gate that awaits human sign-off, the successor session
-MUST re-present that gate and obtain fresh in-session approval — even if
+MUST re-present that gate and obtain fresh in-session approval, or put it
+again as a timed decision whose whole window runs in that session, under the same `DP-` id only when
+the operator sent no reply since its first block (`escalations.md`, "Timed decisions"), else under a new one — even if
 the resume text says "execute ... on my approval" or "proceed once
 resumed." Approval is bound to the session that granted it; it does not
 survive into a new conversation. This applies to every human gate: the

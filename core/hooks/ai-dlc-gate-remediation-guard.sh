@@ -1638,14 +1638,30 @@ ckey() { # <path> -> a digest of the bytes, "-" when absent, "?" when nothing co
   printf '%s' "?"
 }
 
+# A TIMED DECISION in place of the quote, asked of the script that owns it, over the corpus the
+# citation is read from. Every answer but MATCH is a refusal.
+timed_verifies() { # <DP id> <KIND> <target> -> 0 released, 1 not
+  local ts_sh flag="" arg=""
+  ts_sh="$(dirname "$STEER_SCRIPT")/timed-decision.sh"
+  [ -f "$ts_sh" ] || return 1
+  if [ -n "$TRANSCRIPT" ] && steer_dir_has_transcript "$(dirname "$TRANSCRIPT")"; then
+    flag="--dir"; arg="$(dirname "$TRANSCRIPT")"
+  elif [ -n "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
+    flag="--transcript"; arg="$TRANSCRIPT"
+  fi
+  [ -n "$flag" ] || return 1
+  AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$ts_sh" verify "$1" --release "$2" "$3" "$flag" "$arg" >/dev/null 2>&1 || return 1
+}
+
 # THE CITATION PREDICATE, asked of the script that owns it. Returns 0 only when the quote on
 # this entry's `**Operator authorization:**` line is a genuine operator message in the
 # transcript corpus. Every other outcome -- no verifier, no corpus, no quote, a quote too
 # short to be evidence, a validator tooling error -- returns non-zero, because this answer
 # releases permission to edit and there is no second piece of evidence behind it.
-cite_verifies() { # <auth-line> -> 0 verified, 1 not
+cite_verifies() { # <auth-line> <entry header> -> 0 verified, 1 not
   local q nq ts flag arg
   [ -n "${1:-}" ] || return 1
+  case "$1" in "Timed decision: DP-"*) timed_verifies "${1#Timed decision: }" ENTRY "${2:-}"; return $? ;; esac
   [ -f "$STEER_SCRIPT" ] || return 1
   q="$(cite_quote "$1")"
   # Measured after whitespace is collapsed and trimmed, as --cite matches it.
@@ -1755,11 +1771,15 @@ else
       # 0.09s once the filter moved here. A verified quote stays verified, so caching the
       # survivors is sound; the `+cite` term in the key stops a build that did not verify from
       # ever handing its rows to one that does.
-      _VROWS=""
+      # A TIMED ROW IS NEVER CACHED, verified or refused: its answer moves with the clock and with what the
+      # operator types later, and no key term names either. One such row keeps the whole read cold.
+      _VROWS=""; _TIMED=0
       while IFS= read -r _row; do
         [ -n "${_row:-}" ] || continue
         _rauth="$(printf '%s' "$_row" | LC_ALL=C awk -F'\t' 'NF >= 6 { print $5 }')"
-        if cite_verifies "${_rauth:-}"; then
+        _rhdr=""
+        case "$_rauth" in "Timed decision: "*) _TIMED=1; _rhdr="$(printf '%s' "$_row" | cut -f6-)" ;; esac
+        if cite_verifies "${_rauth:-}" "$_rhdr"; then
           _VROWS="${_VROWS}${_row}
 "
         else
@@ -1769,7 +1789,7 @@ else
 $IN_FORCE_ROWS
 VROWEOF
       IN_FORCE_ROWS="$(printf '%s' "$_VROWS")"
-      [ -n "$CACHE_KEY" ] && mkdir -p "$LOG_DIR" 2>/dev/null \
+      [ -n "$CACHE_KEY" ] && [ "$_TIMED" = 0 ] && mkdir -p "$LOG_DIR" 2>/dev/null \
         && printf '%s\n%s' "$CACHE_KEY" "$IN_FORCE_ROWS" > "$CACHE_FILE" 2>/dev/null
     else
       IN_FORCE_ROWS=""
@@ -2044,6 +2064,13 @@ auth_lifts() { # -> 0 when THIS pass's authorization verifies
   AUTH_FILE="$GATE_DIR/${LIVE_NONCE}.authorization.md"
   [ -f "$AUTH_FILE" ] && [ -f "$STEER_SCRIPT" ] || return 1
   AUTH="$(sed -n 's/^[[:space:]]*operator_authorization:[[:space:]]*//p' "$AUTH_FILE" 2>/dev/null | head -1)"
+  if [ -z "$AUTH" ]; then
+    # `timed_decision:` in place of the quote, bound to THIS pass's nonce.
+    AUTH="$(sed -n 's/^[[:space:]]*timed_decision:[[:space:]]*\(DP-[0-9]*-[0-9]*\)[[:space:]]*$/\1/p' "$AUTH_FILE" 2>/dev/null | head -1)"
+    [ -n "$AUTH" ] && timed_verifies "$AUTH" AUTHORIZE "$LIVE_NONCE" || return 1
+    LAST_AUTH_TS="timed decision $AUTH"
+    return 0
+  fi
   AUTH_QUOTE="$(cite_quote "$AUTH")"
   # BOUND THE SCAN TO WHEN THE RECORD SAYS THE OPERATOR SPOKE. This is the arm a lead could
   # otherwise author for itself, and unbounded it lifts on any phrase the operator ever typed
@@ -2140,7 +2167,7 @@ WHAT DOES NOT LIFT THIS:
 
 STILL ALLOWED right now: the pipeline snapshot and its history, the gate and continuation logs, any \`sprint-status.yaml\`, everything under \`docs/escalations/\` (the HARD_BLOCK escalation is your sanctioned exit), any \`*-resolution-p*.md\`, all git operations, and every read-only tool.
 
-IF THE REPAIR IS GENUINELY NOT A REMEDIATOR'S CALL -- a provenance re-stamp, a governance judgment, a rule rewrite -- that is an ESCALATION, not an exception. Write it to \`docs/escalations/pending.md\` and put it to the operator. An operator authorization recorded at ${STATE_DIR_NAME}/gate-adjudication/${LIVE_NONCE}.authorization.md, carrying \`operator_authorization: <ISO ts> | \"<verbatim quote>\"\`, lifts this once the quote is verified against the harness transcript. A quote the operator never said does not."
+IF THE REPAIR IS GENUINELY NOT A REMEDIATOR'S CALL -- a provenance re-stamp, a governance judgment, a rule rewrite -- that is an ESCALATION, not an exception. Write it to \`docs/escalations/pending.md\` and put it to the operator. An operator authorization recorded at ${STATE_DIR_NAME}/gate-adjudication/${LIVE_NONCE}.authorization.md, carrying \`operator_authorization: <ISO ts> | \"<verbatim quote>\"\`, lifts this once the quote is verified against the harness transcript. A quote the operator never said does not. In its place the file may carry \`timed_decision: DP-<s>-<n>\`, once the operator was shown that decision with \`AUTHORIZE ${LIVE_NONCE}\` on its (Recommended) line, its window passed unanswered, and you ran \`bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release AUTHORIZE ${LIVE_NONCE}\`; it is checked against the same transcript."
 
 log_event GATE_REMEDIATION_DENIED \
   "Tool denied: ${TOOL_NAME}" \

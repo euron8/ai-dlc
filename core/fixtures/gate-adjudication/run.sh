@@ -29,6 +29,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
+. "$HERE/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
 # seed.sh carries the pre-wrap consumer gate (the subject's `vga_main() {` line and its column-0 source guard, checked
 # BEFORE its own in-process --expected): it exits 3 when the subject predates the wrap (a SKIP on a consumer, FIXTURE
 # BROKEN in the distribution), 4 when it carries exactly one half (a respelled subject this fixture cannot drive).
@@ -2528,6 +2529,26 @@ if [ "$CARRY_OK" -eq 1 ] && [ "$CAN" -eq 1600 ] && grep -q "^1	fxout/b\.md	" "$C
    && grep -q "^1	fxout/c\.md	" "$CG/$CP1.merge-subjects.tsv"; then
   ok "CARRY-argv: 1600 subject paths past ARG_MAX -- --subjects and --merge both write their records, check 1 hashes all 1600 files, and fxout/c.md and fxout/b.md (named only by the first and last files' derived blocks) are in both"
 else bad "CARRY-argv: the over-ARG_MAX world did not record every subject (merge ok $CARRY_OK, $CAN of 1600 rows): $CVO"; fi
+
+# --- TD: a SUPPRESSED entry naming a timed decision. The validator runs from a copy of its directory beside a stub
+# timed-decision.sh, so each cell is what the validator does with that program's answer.
+TDW="$WORK/td"; mkdir -p "$TDW"; cp "$(dirname "$VALIDATOR")"/* "$TDW/" 2>/dev/null
+rm -f "$TDW/timed-decision.sh"; timed_answer "$TDW"
+awk '/^\*\*Operator authorization:/ { print "**Timed decision:** DP-401-1"; next } { print } END { print "\n## [note DP-401-1] [lead] - x\n**Status:** DECIDED_AUTONOMOUSLY\n**Veto window:** open \342\200\224 DP-401-1\n**Proceeds at:** '"$(sed -n 's/^\*\*Operator authorization:\*\* \([^ ]*\) .*/\1/p' "$ESC_INFORCE" | head -1)"'" }' "$ESC_INFORCE" > "$WORK/esc/timed.md"
+TDH="$(sed -n 's/^## //p' "$ESC_INFORCE" | head -1)"
+tdx() { # <what the stub releases>
+  AI_DLC_ENFORCEMENT_MAP="$MAP" AI_DLC_VERDICT_SCHEMA="$SCHEMA" AI_DLC_ESCALATIONS="$WORK/esc/timed.md" AI_DLC_GATE_METRICS="$GM_BEFORE" \
+    STUB_RELEASES="$1" vga_f "$TDW/validate-gate-adjudication.sh" "$GATE_TYPE" "$VERDICT" --transcript-dir "$TDIR" > "$SOUT" 2>&1
+  RC=$?
+}
+restore; fail_on "$X"
+tdx "DP-401-1 --release ENTRY ## $TDH"
+if [ "$RC" -eq 0 ] && has "$SUPP_LINE"; then ok "TD1: a decision released for this entry's own header covers the FAIL on '$X' → exit 0"
+else bad "TD1: rc=$RC $(cat "$SOUT")"; fi
+tdx "DP-401-1 --release ENTRY ## another entry"
+if [ "$RC" -eq 1 ] && has "$BLOCK_X" && has "names DP-401-1, which does not release it"; then ok "TD2: the same entry with the decision refused covers nothing → exit 1, the decision named"
+else bad "TD2: rc=$RC $(cat "$SOUT")"; fi
+
 
 echo
 report_end gate-adjudication

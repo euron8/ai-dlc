@@ -226,29 +226,29 @@ A record read afterwards that shows the act did not occur is an authorization-pr
 
 #### Operator decisions: dispatch, then ask (Rule 11(a))
 
-**Immediately before every `AskUserQuestion`, dispatch, then ask.** Join
+**Immediately before the turn ends on a `DECISION PENDING` block, dispatch, then ask.** Join
 every lane whose completion has arrived: read the completion and record
 it. Acting on its output is itself a ready action, dispatched below, not
-work to finish before asking. Dispatch every ready action the question
+work to finish before asking. Dispatch every ready action the decision
 does not hold, in the background (Rule 29), and arm its join. An action
-is ready when its inputs exist now, and the question holds it only when
-it reads the answer. Name the lanes held in your output beside the
-question, not inside it. Then send the question at once, in
-`AskUserQuestion`, unchanged by the lane state. Never wait for a running
-lane before asking, and never hold back, defer or drop a question, or
+is ready when its inputs exist now, and the decision holds it only when
+it reads the answer. Name the lanes held in your output above the
+block, not inside it. Then end the turn on the block at once,
+unchanged by the lane state. Never wait for a running
+lane before asking, and never hold back, defer or drop a decision, or
 fold it into a later one, to suit the lanes.
 
 #### Operator decisions: proceed on the recommendation (Rule 11(a))
 
 **A decision whose work is cheap to redo may be put as a pending decision instead of a question.** Number it `DP-<sprint>-<n>`, file a Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, and `**Veto window:** open — DP-<sprint>-<n>`, dispatch the work under the `(Recommended)` option, then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) unless you veto`, followed only by the option lines. The Stop hook then does not raise the Rule 11(a) warning for that turn. The window stays open until you close it: read the operator's reply, clear the pause flag, record the answer, and set the window to `closed — DP-<sprint>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`. The window has no age limit and survives a resume; an open decision is not put again with `AskUserQuestion`. A decision whose work is not cheap to redo is filed under the next subsection.
 
-Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), an operator-owned value (Rule 11(a)), a fact only the operator holds, or a change that touches a live system, a money path, a locked requirement or sprint scope. A fact only the operator holds goes to the last subsection; the others go to the next subsection, which files them or keeps them as questions.
+Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), an operator-owned value (Rule 11(a)), a fact only the operator holds, or a change that touches a live system, a money path, a locked requirement or sprint scope. A fact only the operator holds goes to the last subsection; the others go to the next subsection, which files them.
 
 #### Operator decisions: proceed after a 30-minute veto window (Rule 11(a))
 
-**A decision put to the operator that the previous subsection does not take, and that no step and no program holds for the operator's own words, is filed as a timed pending decision, and the lead proceeds on its recommendation after a 30-minute veto window without an answer.** That is the gate STOP adjudication of a review series (a cap, a divergence, a stall, a re-open), the raise of its ceiling, and any other such decision, whatever it touches: a money path, a live mutation, a delete, a merge, an operator-owned value (Rule 11(a)).
+**A decision put to the operator that the previous subsection does not take is filed as a timed pending decision, and the lead proceeds on its recommendation after a 30-minute veto window without an answer.** That is the gate STOP adjudication of a review series (a cap, a divergence, a stall, a re-open), the raise of its ceiling, a Rule 12 Tier 1 matter, and any other such decision, whatever it touches: a money path, a live mutation, a delete, a merge, an operator-owned value (Rule 11(a)).
 
-**A decision whose step prescribes an `AskUserQuestion`, or whose record a program or step accepts only with the operator's own words, is put with `AskUserQuestion` until its reader accepts a timed decision.**
+**A repair entry disposed `operator-ruling` is put as a timed decision too:** its `(Recommended)` line names `RULING <finding id> in <record>/<part>`, and the entry cites it as `- ruling: DP-<s>-<n>`. Outside a review series, a record that carries `**Timed decision:**` is released through `timed-decision.sh`, whose `proceed` call writes the `**Proceeded:**` line and whose `pre-act` call takes its place for an act that cannot be undone (`escalations.md`, "Timed decisions").
 
 **File it exactly as route A files, plus its proceed time, and dispatch nothing under it yet.** Number it `DP-<sprint>-<n>`; file the Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, `**Veto window:** open — DP-<sprint>-<n>`, and `**Proceeds at:** <UTC ISO>`, the filing time plus 35 minutes. Arm one beat in the background (Rule 29) that sleeps until that time: `AI_DLC_WAIT_BEAT_SECS=2100 scripts/ai-dlc/wait-for-deliverable.sh _bmad-output/.dp/<DP-id>.closed`, never setting `AI_DLC_MAX_WAIT_BEATS`. Then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`, followed only by the option lines. The stated time is 29 to 60 minutes after that turn ends: end the turn within 5 minutes of filing, or move `**Proceeds at:**` and the heading together first. A message carrying several decisions puts each one's context above its own heading. The Stop hook accepts that block only while the entry carries `**Proceeds at:**` and the beat is in flight; a timed block with no live beat draws the Rule 11(a) warning.
 

@@ -239,6 +239,7 @@ subs = {
     "artifact_sha": "0" * 64,
     "findings_critical": "0",
     "findings_critical_prior_scope": "0",
+    "findings_critical_paired": "0",
     "findings_major": "0",
     "findings_major_underived": "0",
     "findings_major_repair_introduced": "0",

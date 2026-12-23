@@ -24,7 +24,8 @@
 #   discharge <N> [--checkpoint]   step 4b/5: reads the gate log's `discharge:` rows, the latest row per (story, AC)
 #                               governing; prints rows/distinct, one KEY line per AC and a verdict tally; FAIL on an
 #                               unknown verdict, a GREEN `old -> new` quoting no FAIL literal, a WAIVED-BY-RULING id with
-#                               no escalation entry whose Operator authorization names the AC; --checkpoint also FAILs a
+#                               no escalation entry whose Operator authorization names the AC, or whose verified timed decision
+#                               released `WAIVE <story> <AC>`; --checkpoint also FAILs a
 #                               `delivered` Locked-Requirement Coverage clause citing a WAIVED-BY-RULING row, and a
 #                               governing NOT-YET-DUE row whose key records no item-2 CO-S<N>- id; both modes also FAIL
 #                               a `pre_roll:` line still carrying <<PRE-ROLL READ>>
@@ -37,12 +38,20 @@
 #   escalations                 step 5: counts of docs/escalations/pending.md entries by status token
 #   coverage <N>                step 5: Locked-Requirement Coverage skeleton, one line per LOCKED_REQUIREMENTS bullet
 #   pvc <N>                     step 5: the checkpoint skeleton from records; the lead writes the two marked blocks
-#   route retro|next            step 7: the routing boundary writes
+#   route retro|next <N> (DP-<s>-<n> | --operator-reply <heading>)
+#                               step 7: the routing boundary writes, refused (exit 1) unless the checkpoint of
+#                               sprint <N> was released: the timed decision verifies `ROUTE retro|next S<N>`, or
+#                               <heading> is a whole `## ` line of operator-requests-history.md later than the
+#                               checkpoint file (its body is printed; a reply that asks for fixes, or answers
+#                               only some items, is not a validation). `timed-decision.sh arm` must pass first
+#   routed <N>                  retro 7a: exit 1 when sprint <N>'s newest `ROUTE retro` decision is neither verified
+#                               nor carries the `**Operator reply:**` line route writes; 0 when there is none
 #
 # BOUNDARY RECORDS THIS PROGRAM WRITES (the prose wrote them before it), all through snapshot-update.sh:
 #   enter        --set current_step_file deploy-validate.md 'Pipeline Position'
 #   route retro  --set current_step_file retro.md 'Pipeline Position'
 #                --set last_completed_step_file deploy-validate.md 'Pipeline Position'
+#                with --operator-reply: `**Operator reply:** <heading>` on the sprint's newest ROUTE entry
 #   route next   --set current_step_file implementation.md 'Pipeline Position'
 #                --set last_completed_step_file deploy-validate.md 'Pipeline Position'
 #   smoke        <state>/implementation-artifacts/s<N>/smoke-record.txt
@@ -158,13 +167,98 @@ cmd_record_merge() {
 
 cmd_enter() { snap_set current_step_file deploy-validate.md; }
 
+dvr_timed() { AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$SELF_DIR/timed-decision.sh" "$@" 2>&1; }
+
+# dvr_route_entry <retro|next> <N> -> RE_FILE, RE_DP, RE_REPLY, RE_AT (its filing time) of the newest open entry quoting `ROUTE <to> S<N>`; 1 when none.
+dvr_route_entry() {
+  local f hit=""
+  RE_FILE=""; RE_DP=""; RE_REPLY=""; RE_AT=""
+  for f in docs/escalations/pending-archive.md docs/escalations/pending.md; do
+    [ -f "$f" ] || continue
+    hit="$(LC_ALL=C awk -v w="ROUTE $1 S$2" '
+      function flush() { if (q && dp != "" && !rev) hit = dp "\t" at "\t" rep }
+      /^## / { flush(); q = 0; dp = ""; rev = 0; rep = ""; at = match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9][0-9:]*Z/) ? substr($0, RSTART, RLENGTH) : "" }
+      /^\*\*Reversed:\*\*/ { rev = 1 }
+      /^\*\*Operator reply:\*\*/ { rep = $0; sub(/^\*\*Operator reply:\*\* */, "", rep) }
+      /^\*\*Veto window:\*\*/ && match($0, /DP-[0-9]+-[0-9]+/) { dp = substr($0, RSTART, RLENGTH) }
+      { i = index($0, w); if (i && substr($0, i + length(w), 1) !~ /[0-9A-Za-z_-]/) q = 1 }
+      END { flush(); print hit }' "$f")"
+    [ -n "$hit" ] || continue
+    RE_FILE="$f"; RE_DP="${hit%%$'\t'*}"; hit="${hit#*$'\t'}"; RE_AT="${hit%%$'\t'*}"; RE_REPLY="${hit#*$'\t'}"
+  done
+  [ -n "$RE_DP" ]
+}
+
+# dvr_reply_body <heading> -> the body of that whole-line heading in the requests history; 1 when no such record.
+dvr_reply_body() {
+  [ -f "$STATE/operator-requests-history.md" ] || return 1
+  DVR_H="$1" awk '
+    BEGIN { h = ENVIRON["DVR_H"]; sub(/^## /, "", h) }
+    /^## / { on = ($0 == "## " h); if (on) n++; next }
+    on { print }
+    END { exit !n }' "$STATE/operator-requests-history.md"
+}
+
+# dvr_asked <N> -> ASKED, when the checkpoint of S<N> was put to the operator; 1 when no source gives it. The routing
+# entry's own filing time, else the commit that added the checkpoint file: neither moves when the file is written again.
+# A checkpoint with neither is dated by its file.
+dvr_asked() {
+  local to cp="$STATE/implementation-artifacts/s$1/production-validation-checkpoint.md"
+  ASKED=""
+  for to in retro next; do
+    ! dvr_route_entry "$to" "$1" || [[ ! "$RE_AT" > "$ASKED" ]] || ASKED="$RE_AT"
+  done
+  [ -z "$ASKED" ] || return 0
+  ASKED="$(TZ=UTC git log --diff-filter=A --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd -- "$cp" 2>/dev/null | tail -1)"
+  [ -z "$ASKED" ] || return 0
+  ASKED="$(bash "$SELF_DIR/file-mtime.sh" "$cp")" || return 1
+  ASKED="${ASKED##*$'\t'}"
+}
+
 cmd_route() {
-  case "${1:-}" in
-    retro) snap_set current_step_file retro.md ;;
-    next)  snap_set current_step_file implementation.md ;;
-    *) die "route takes retro or next" ;;
+  local to="${1:-}" n="${2:-}" how="${3:-}" h="${4:-}" step out cp t
+  case "$to" in retro) step=retro.md ;; next) step=implementation.md ;; *) die "route takes retro or next" ;; esac
+  [ "$#" -ge 3 ] || die "route $to <N> (DP-<s>-<n> | --operator-reply <operator-requests-history heading>)"
+  num "$n"
+  out="$(dvr_timed arm --sprint "S$n")" || { printf '%s\n' "$out"; echo "ROUTE: HARD_BLOCK arm — a timed decision for an act that cannot be undone has no dated release"; exit 1; }
+  case "$how" in
+    DP-*)
+      out="$(dvr_timed verify "$how" --closed --release ROUTE "$to" "S$n")" || {
+        printf '%s\n' "$out"
+        echo "ROUTE: HARD_BLOCK not released — $how does not release ROUTE $to S$n; when the operator replied, use --operator-reply <that message's heading>"; exit 1; }
+      echo "ROUTE: released by timed decision $how, shown to the operator and not answered"
+      case "$out" in *$'\n'"LATE-OPERATOR-RECORD "*) printf '%s\n' "${out#*$'\n'}" ;; esac ;;
+    --operator-reply)
+      [ -n "$h" ] || die "--operator-reply needs the message's heading in operator-requests-history.md"
+      h="${h#\#\# }"; cp="$STATE/implementation-artifacts/s$n/production-validation-checkpoint.md"
+      out="$(dvr_reply_body "$h")" || { echo "ROUTE: HARD_BLOCK reply — operator-requests-history.md holds no message headed: $h"; exit 1; }
+      [ -f "$cp" ] && dvr_asked "$n" || { echo "ROUTE: HARD_BLOCK checkpoint — $cp is absent, so no reply to it exists"; exit 1; }
+      t="${h%% *}"
+      [[ "$t" > "$ASKED" ]] || { echo "ROUTE: HARD_BLOCK reply — that message ($t) is not later than the checkpoint ($ASKED)"; exit 1; }
+      if dvr_route_entry "$to" "$n" && [ -z "$RE_REPLY" ]; then
+        t="$(mktemp "$RE_FILE.XXXXXX")" || die "no temporary file beside $RE_FILE"
+        if DVR_H="$h" awk -v id="$RE_DP" '{ print } /^\*\*Veto window:\*\*/ && match($0, /DP-[0-9]+-[0-9]+/) && substr($0, RSTART, RLENGTH) == id { print "**Operator reply:** " ENVIRON["DVR_H"] }' "$RE_FILE" > "$t" && cat "$t" > "$RE_FILE"; then rm -f "$t"; else rm -f "$t"; die "the reply could not be recorded in $RE_FILE"; fi
+      fi
+      echo "ROUTE: released by the operator's message $h:"; printf '%s\n' "$out" | sed 's/^/  /' ;;
+    *) die "route takes DP-<s>-<n> or --operator-reply <heading>" ;;
   esac
+  snap_set current_step_file "$step"
   snap_set last_completed_step_file deploy-validate.md
+}
+
+cmd_routed() {
+  local out dp rep
+  num "${1:-}"
+  dvr_route_entry retro "$1" || { echo "ROUTED: no open checkpoint decision for S$1"; return 0; }
+  dp="$RE_DP"; rep="${RE_REPLY#\#\# }"
+  if [ -n "$rep" ] && dvr_reply_body "$rep" > /dev/null; then
+    if dvr_asked "$1" && [[ "${rep%% *}" > "$ASKED" ]]; then echo "ROUTED: $dp, answered by the operator's message $rep"; return 0; fi
+    echo "ROUTED: the message $dp names as its reply (${rep%% *}) is not later than the checkpoint (${ASKED:-undated})"
+  fi
+  if out="$(dvr_timed verify "$dp" --closed --release ROUTE retro "S$1")"; then echo "ROUTED: $dp, released"; return 0; fi
+  printf '%s\n' "$out"
+  echo "ROUTED: HARD_BLOCK $dp, the checkpoint decision of S$1, is neither released nor answered"
+  exit 1
 }
 
 cmd_freshness() {
@@ -387,7 +481,30 @@ dvr_discharge_parse() {
     for f in docs/escalations/pending.md docs/escalations/pending-archive.md; do [ -r "$f" ] && set -- "$@" "$f"; done
     [ -z "$cp" ] || set -- "$@" part=cp "$cp"
   fi
-  awk -v mode="$mode" -v sn="$n" '
+  # A waiver entry naming a timed decision prints `timed-ask`; each is put to timed-decision.sh once, and the
+  # parse runs again over the ones it released.
+  local out rc st ac dp
+  out="$(DVR_TIMED="" dvr_discharge_awk "$mode" "$n" "$@")"; rc=$?
+  case "$out" in *"timed-ask="*) ;; *) [ -z "$out" ] || printf '%s\n' "$out"; return "$rc" ;; esac
+  local ok="" why="" ans asks
+  asks="$(sed -n 's/^FAIL discharge waiver \([^ ]*\) \([^ ]*\) .* timed-ask=\(DP-[0-9]*-[0-9]*\)$/\1 \2 \3/p' <<<"$out")" || {
+    why="
+  timed decisions: the waivers could not be listed (sed exit $?), so none was asked"; asks=""; }
+  while IFS=' ' read -r st ac dp; do
+    [ -n "$dp" ] || continue
+    if ans="$(AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$SELF_DIR/timed-decision.sh" verify "$dp" --release WAIVE "$st" "$ac" 2>&1)"; then ok="$ok|$st $ac $dp|"
+    else why="$why
+  timed decision $dp does not release WAIVE $st $ac: ${ans%%$'\n'*}"; fi
+  done <<<"$asks"
+  DVR_TIMED="$ok" dvr_discharge_awk "$mode" "$n" "$@"; rc=$?
+  [ -z "$why" ] || printf '%s\n' "${why#?}"
+  return "$rc"
+}
+
+# dvr_discharge_awk <mode> <N> <awk operands>...: the parse; $DVR_TIMED lists the released `|<story> <AC> <DP>|`.
+dvr_discharge_awk() {
+  local mode="$1" n="$2"; shift 2
+  awk -v mode="$mode" -v sn="$n" -v timedok="${DVR_TIMED:-}" '
     function wholetok(s, t,   p, rest, off, b, a) {
       # t occurs in s with no id character on either side: AC1 never matches AC10, AC7 matches AC7`s.
       off = 0; rest = s
@@ -439,6 +556,7 @@ dvr_discharge_parse() {
       # Only a line OPENING with the field (after blanks, an optional `-`/`>` and `**`) authorizes: a prose line that
       # mentions or negates the field mid-line ("no single entry has an Operator authorization: naming AC10") is not one.
       if ($0 ~ /^[ \t]*([->][ \t]*)?(\*\*)?Operator authorization:/) for (i in act) auth[i] = auth[i] "\n" $0
+      if ($0 ~ /^\*\*Timed decision:\*\*/ && match($0, /DP-[0-9]+-[0-9]+/)) for (i in act) tdp[i] = substr($0, RSTART, RLENGTH)
       next
     }
     part == "cp" {
@@ -499,7 +617,7 @@ dvr_discharge_parse() {
         if (rid[r] != "") {
           i2 = rid[r]
           if (!(i2 in found)) { printf "FAIL discharge waiver %s %s line=%d: no ## or ### escalation entry headed [%s] in docs/escalations/pending.md or pending-archive.md\n", rs[r], ra[r], r, i2; bad++ }
-          else if (!wholetok(auth[i2], ra[r])) { printf "FAIL discharge waiver %s %s line=%d: entry [%s] carries no Operator authorization: line naming %s\n", rs[r], ra[r], r, i2, ra[r]; bad++ }
+          else if (!wholetok(auth[i2], ra[r]) && !(auth[i2] == "" && tdp[i2] != "" && index(timedok, "|" rs[r] " " ra[r] " " tdp[i2] "|"))) { printf "FAIL discharge waiver %s %s line=%d: entry [%s] carries no Operator authorization: line naming %s%s\n", rs[r], ra[r], r, i2, ra[r], (auth[i2] == "" && tdp[i2] != "" ? " and no released timed-ask=" tdp[i2] : ""); bad++ }
         }
       }
       exit (bad ? 1 : 0)
@@ -563,6 +681,7 @@ dvr_main() {
     enter) cmd_enter ;;
     record-merge) cmd_record_merge "$@" ;;
     route) cmd_route "$@" ;;
+    routed) cmd_routed "$@" ;;
     freshness) cmd_freshness "$@" ;;
     smoke) cmd_smoke "$@" ;;
     quiet) cmd_quiet "$@" ;;

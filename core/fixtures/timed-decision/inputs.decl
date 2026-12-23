@@ -1,0 +1,9 @@
+# timed-decision reads the program under test, the predicate beside it (its e2e- cells run it; the other cells stub it) and the fixture library.
+!core/scripts/timed-decision.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/timed-stub.sh
+core/scripts/validate-steering-budget.sh

@@ -2,6 +2,6 @@
 # In process (BL-878): the 4 subject starts are the 4 cells of cells.decl (3 cli, 1 e2e); every other drive is an
 # inproc_run call of ver_main, one fx_inproc pass each (the 3 cli cells' in-process twins included).
 # BL-1189 (stack build, 0.1294.0): the E5 cells add one start and one in-process pass: 76 -> 77 and 99 -> 100. Measured by the counted seed on the stacked commit.
-77 *
+81 *
 4 core/scripts/validate-escalation-resolution.sh
-100 inproc:core/scripts/validate-escalation-resolution.sh
+108 inproc:core/scripts/validate-escalation-resolution.sh

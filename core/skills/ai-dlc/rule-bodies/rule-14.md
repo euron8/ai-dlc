@@ -7,7 +7,8 @@ to size or risk, the agent may autonomously split it into phased
 sprints without human approval. Requirements: document the phasing
 rationale, define phase boundaries, ensure each phase delivers
 standalone value. Each sprint is deployed and validated at the
-production checkpoint before the next sprint begins.
+production checkpoint, or routed on there by a released timed decision,
+before the next sprint begins.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a feature too large
 or too risky for one sprint shipped whole, or a phase started on top of

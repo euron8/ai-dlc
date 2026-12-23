@@ -36,10 +36,15 @@
 # DECIDED_AUTONOMOUSLY is deliberately NOT required to cite. It is the honest-attribution escape
 # valve: a decision the lead genuinely made on its own is labeled as such (and Check 2 treats it
 # as informational, non-blocking). The dishonest move this stops is claiming the OPERATOR decided.
-#   Residual (documented, not closed here): a lead could relabel a HARD_BLOCK's resolution as
-#   DECIDED_AUTONOMOUSLY to dodge the citation. That bypass PRE-DATES this check (Check 2 already
-#   treats DECIDED_AUTONOMOUSLY as non-blocking); closing it needs a baseline diff of who was ever
-#   a HARD_BLOCK, which is a later increment.
+#   THE RELABEL. An entry of this sprint that an earlier commit of the escalations file holds as
+#   HARD_BLOCK and the working tree holds as DECIDED_AUTONOMOUSLY FAILs unless it carries a verified
+#   `**Timed decision:**`. A header written twice is skipped, because the two entries cannot be told
+#   apart; a shallow clone or a file with no history prints PENDING and fails nothing. Not seen: a
+#   relabel before the entry's first commit, and a header edited together with its status.
+#
+# A TIMED DECISION is the alternative to the citation: `**Timed decision:** DP-<s>-<n>` names the
+# decision the operator was shown and let pass. `timed-decision.sh verify` decides it, bound to the
+# whole entry. An entry carrying both is judged by its citation alone.
 #
 # --any-authorized: THE SAME DEFINITION, ASKED WITHOUT A TRANSCRIPT. `core-paths.sh
 # --audit-diff` offers the operator an escape hatch from the core-layer-immutability backstop,
@@ -84,6 +89,9 @@
 #   validate-escalation-resolution.sh --escalations <pending.md> --sprint <N> [--transcript PATH]
 #   validate-escalation-resolution.sh --escalations <pending.md> --sprint <N> [--transcript-dir DIR]
 #   validate-escalation-resolution.sh --any-authorized <pending.md>
+#   validate-escalation-resolution.sh --any-authorized <pending.md> --timed-release <KIND> --timed-target <T>... [--pending P]...
+#   (a timed entry answers --any-authorized only under --timed-release, the kind and targets of
+#   timed-decision.sh; without it a timed entry is not counted)
 #   (gate-validation.md Check 2 requires --transcript-dir at its call site; --transcript
 #   alone is the degraded form this tool accepts for a corpus with no readable JSONL)
 #
@@ -256,6 +264,7 @@ SPRINT=""
 TRANSCRIPT=""
 TRANSCRIPT_DIR=""
 ANY_AUTHORIZED=0
+TIMED_RELEASE=""; TIMED_TARGETS=""; TIMED_PENDING=""
 # EVERY PASS OF THIS LOOP CONSUMES AN ARGUMENT, OR THE RUN REFUSES. Each flag below takes a value
 # and leaves with `shift 2`; with the flag as the LAST argument there is one positional left, and
 # bash's `shift 2` then changes nothing and returns 1 without stopping the script. `$#` never
@@ -276,6 +285,9 @@ while [ $# -gt 0 ]; do
     --transcript)  TRANSCRIPT="${2:-}"; shift 2 ;;
     --transcript-dir) TRANSCRIPT_DIR="${2:-}"; shift 2 ;;
     --any-authorized) ANY_AUTHORIZED=1; ESCALATIONS="${2:-}"; shift 2 ;;
+    --timed-release) TIMED_RELEASE="${2:-}"; shift 2 ;;
+    --timed-target) TIMED_TARGETS="$TIMED_TARGETS${TIMED_TARGETS:+$'\n'}${2:-}"; shift 2 ;;
+    --pending) TIMED_PENDING="$TIMED_PENDING${TIMED_PENDING:+$'\n'}${2:-}"; shift 2 ;;
 # MODE_DISPATCH_END
     -h|--help)     sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -362,7 +374,7 @@ fi
 
 # Split pending.md into entries and, for each CURRENT-SPRINT entry whose Status is RESOLVED or
 # OVERRIDDEN, emit one TAB-separated record:
-#   <header>\t<STATUS>\t<decision-question-or-__NODQ__>\t<auth-line-or-__MISSING__>.
+#   <header>\t<STATUS>\t<decision-question-or-__NODQ__>\t<timed-decision-id-or-__NOTIMED__>\t<auth-line-or-__MISSING__>.
 # The auth line is whatever follows an "Operator authorization:" (or "operator_authorization:")
 # label, verbatim, so bash can parse the timestamp + quoted substring exactly as F6 does.
 #
@@ -455,6 +467,8 @@ awk -v sprint="$SPRINT_NUM" -v anyauth="$ANY_AUTHORIZED" -v probe="$1" '
   function flush(   hs, inf, st) {
     if (header == "") return
     hs = (header ~ ("[Ss]" sprint "([^0-9]|$)"))
+    # probe 2: the current-sprint DECIDED_AUTONOMOUSLY entries, for the relabel check.
+    if (probe == 2) { if (hs && harch == 0 && status == "DECIDED_AUTONOMOUSLY") print (timed == "" ? "-" : timed) "\t" header; return }
     if (probe == 1) {
       if (anyauth != 1 && hassupp && !(harch in owed)) { owed[harch] = 1; print (harch == 1 ? "A" : "P") }
       return
@@ -474,14 +488,14 @@ awk -v sprint="$SPRINT_NUM" -v anyauth="$ANY_AUTHORIZED" -v probe="$1" '
     }
       hh = header
       gsub(/\t/, " ", hh)
-      printf "%s\t%s\t%s\t%s\n", hh, st, (dq == "" ? "__NODQ__" : dq), (auth == "" ? "__MISSING__" : auth)
+      printf "%s\t%s\t%s\t%s\t%s\n", hh, st, (dq == "" ? "__NODQ__" : dq), (timed == "" || auth != "" ? "__NOTIMED__" : timed), (auth == "" ? "__MISSING__" : auth)
   }
   # A FILE BOUNDARY ENDS AN ENTRY: the last entry of pending.md must not absorb the archive lines
   # that precede its first header, and it keeps the origin it was read under.
   FNR == 1 { flush(); header = "" }
   /^#{2,3} / {
     flush()
-    header = $0; status = ""; auth = ""; dq = ""; gotdq = 0; hassupp = 0; harch = inarch
+    header = $0; status = ""; auth = ""; timed = ""; dq = ""; gotdq = 0; hassupp = 0; harch = inarch
     next
   }
   /\*\*Suppresses:\*\*/ { hassupp = 1 }
@@ -509,6 +523,10 @@ awk -v sprint="$SPRINT_NUM" -v anyauth="$ANY_AUTHORIZED" -v probe="$1" '
     a = $0
     sub(/^[^:]*:[[:space:]]*/, "", a)
     if (auth == "") auth = a
+    next
+  }
+  /^\*\*Timed decision:\*\*/ {
+    if (timed == "" && match($0, /DP-[0-9]+-[0-9]+/)) timed = substr($0, RSTART, RLENGTH)
     next
   }
   # The Decision/Question field, line-leading like the auth label. The first one counts. The
@@ -554,6 +572,113 @@ fi
 export ER_INF_P ER_INF_A
 RECORDS="$(er_records 0)"
 
+# er_timed <DP id> <KIND> <target>... -> timed-decision.sh's answer in ET_OUT, its exit as status. The
+# corpus is the one this run was given; the entry is read from the files this run was given.
+TIMED_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/timed-decision.sh"
+er_timed() {
+  local dp="$1" p; shift
+  ET_OUT="timed-decision.sh is not beside this script. Reinstall ai-dlc."
+  [ -f "$TIMED_SCRIPT" ] || return 3
+  set -- "$dp" --release "$@"
+  if steer_dir_has_transcript "$TRANSCRIPT_DIR"; then set -- "$@" --dir "$TRANSCRIPT_DIR"
+  elif [ -n "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then set -- "$@" --transcript "$TRANSCRIPT"; fi
+  if [ -n "$TIMED_PENDING" ]; then
+    while IFS= read -r p; do set -- "$@" --pending "$p"; done <<<"$TIMED_PENDING"
+  else
+    set -- "$@" --pending "$ESC_MAIN"
+    [ "$ESC_ARCH" = /dev/null ] || set -- "$@" --pending "$ESC_ARCH"
+  fi
+  ET_OUT="$(bash "$TIMED_SCRIPT" verify "$@" 2>&1)" || return $?
+  case "$ET_OUT" in *$'\n'"LATE-OPERATOR-RECORD "*) echo "NOTE: $dp: ${ET_OUT#*$'\n'} -- read that message; when it answers this decision write **Reversed:**, or, for an act already done, put the remedy as a new decision" ;; esac
+}
+
+# er_lr <Decision/Question value> -> lr_id and lr_disp of a lead-interpretation entry, both empty for any other.
+# The id is `LR-S<digits>-<digits>`, and it must OPEN the value, directly before the label.
+er_lr() {
+  local lr_cand lr_n lr_s lr_m
+  lr_id=""; lr_disp=""
+  case "$1" in
+    "LR-S"*" (lead interpretation)"*)
+      lr_cand="${1%%" (lead interpretation)"*}"
+      lr_n="${lr_cand#LR-S}"; lr_s="${lr_n%%-*}"; lr_m="${lr_n#*-}"
+      case "$lr_s:$lr_m" in
+        :*|*:|*[!0-9:]*) ;;
+        *) [ "$lr_n" != "$lr_s" ] && lr_id="$lr_cand" ;;
+      esac ;;
+  esac
+  [ -n "$lr_id" ] || return 0
+  lr_disp="${1#"$lr_id (lead interpretation)"}"
+  case "$lr_disp" in *" -- "*) lr_disp="${lr_disp#* -- }" ;; *) lr_disp="" ;; esac
+}
+
+# er_timed_entry <header> <Decision/Question value> <DP id> -> 0 when the timed decision releases this entry.
+# A lead-interpretation entry is released by its own disposition, whether the window passed or the
+# operator typed that disposition inside it; any other typed reply is no disposition.
+er_timed_entry() {
+  local want w l rc
+  er_lr "$2"
+  if [ -z "$lr_id" ]; then er_timed "$3" ENTRY "$1"; rc=$?; [ "$rc" -ne 4 ] || ET_OUT="$ET_OUT
+the operator answered inside the window: record that message as this entry's Operator authorization"; return "$rc"; fi
+  case "$lr_disp" in
+    confirm*) want="Confirm" ;;
+    descope*) want="Strike Reword" ;;
+    *) ET_OUT="its Decision/Question line records neither confirm nor descope after ' -- '"; return 2 ;;
+  esac
+  for w in $want; do
+    er_timed "$3" "$w" "$lr_id"; rc=$?
+    if [ "$rc" -eq 4 ]; then
+      while IFS= read -r l; do
+        l="${l#BODY }"; l="${l% (Recommended)}"
+        for w in $want; do [ "$l" != "$w $lr_id" ] || return 0; done
+      done <<<"$ET_OUT"
+      ET_OUT="$ET_OUT
+the operator's typed reply holds no line that is exactly ${want// / $lr_id or } $lr_id: put a new block quoting it"
+      return 4
+    fi
+    case "$ET_OUT" in NOMATCH-UNBOUND*) ;; *) return "$rc" ;; esac
+  done
+  return "$rc"
+}
+
+# --- the relabel (header, "THE RELABEL") --------------------------------------------------------
+RELABELLED=0
+if [ "$ANY_AUTHORIZED" -ne 1 ] && [ "$ESC_MAIN" != /dev/null ] && grep -q '^\*\*[Ss]tatus:\*\*.*DECIDED_AUTONOMOUSLY' "$ESC_MAIN"; then
+  ER_DA="$(er_records 2)"
+  if [ -n "$ER_DA" ]; then
+    er_git() { ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR; cd "$(dirname "$ESC_MAIN")" 2>/dev/null && git "$@" ) 2>/dev/null; }
+    ER_WHY=""
+    ER_SHALLOW="$(er_git rev-parse --is-shallow-repository)" || ER_WHY="the escalations file is in no git work tree"
+    [ "$ER_SHALLOW" != true ] || ER_WHY="this is a shallow clone"
+    ER_BASE="$(basename "$ESC_MAIN")"
+    [ -n "$ER_WHY" ] || [ -n "$(er_git log -1 --format=%H -- "$ER_BASE")" ] || ER_WHY="the escalations file has no committed version"
+    if [ -n "$ER_WHY" ]; then
+      echo "PENDING: ${ER_WHY}, so a HARD_BLOCK relabelled DECIDED_AUTONOMOUSLY cannot be read here." >&2
+    else
+      # One pass over the file's patches. An entry enters a patch with its header and its status together; the
+      # context lines carry a status changed later. DUP: one patch adds the header twice, or the file holds it twice.
+      ER_HB="$(er_git log -p -U8 --no-color --no-ext-diff --no-renames --format=tformat:@@@ -- "$ER_BASE" \
+        | LC_ALL=C awk -v da="$ER_BASE" '
+            NR == FNR { if ($0 ~ /^###? /) { h = $0; sub(/[ \t\r]+$/, "", h); if (++cur[h] == 2) dup[h] = 1 } next }
+            /^@@@$/ { split("", add); h = ""; next }
+            /^@@ / { h = ""; next }
+            /^[-+ ]###? / { c = substr($0, 1, 1); h = substr($0, 2); sub(/[ \t\r]+$/, "", h); if (c == "+" && ++add[h] == 2) dup[h] = 1; next }
+            h != "" && /^[-+ ]\*\*[Ss]tatus:\*\*[ \t]*HARD_BLOCK/ { hb[h] = 1 }
+            END { for (h in hb) print (h in dup ? "DUP" : "HB") "\t" h }' "$ESC_MAIN" -)"
+      while IFS="$(printf '\t')" read -r er_dp er_h; do
+        [ -n "$er_h" ] || continue
+        er_h="${er_h%"${er_h##*[![:space:]]}"}"
+        case $'\n'"$ER_HB"$'\n' in *$'\n'"HB"$'\t'"$er_h"$'\n'*) ;; *) continue ;; esac
+        ET_OUT="it names no **Timed decision:**"
+        if [ "$er_dp" != - ]; then er_timed "$er_dp" ENTRY "$er_h" && continue; fi
+        RELABELLED=$((RELABELLED + 1))
+        echo "FAIL: [$(printf '%s' "$er_h" | sed -E 's/^#+ //' | cut -c1-60)] was committed as HARD_BLOCK and is now DECIDED_AUTONOMOUSLY." >&2
+        echo "      A hard block is not the lead's to relabel. Mark it RESOLVED with the operator's own words, or with" >&2
+        echo "      **Timed decision:** DP-<s>-<n>. This entry: ${ET_OUT%%$'\n'*}" >&2
+      done <<<"$ER_DA"
+    fi
+  fi
+fi
+
 # --- --any-authorized: shape only, no transcript, no sprint ------------------------------------
 # Reports the COUNTS it compared, because "no citation found" and "no entry was ever examined"
 # are different facts and a caller that cannot tell them apart will read the second as the first.
@@ -561,9 +686,21 @@ if [ "$ANY_AUTHORIZED" -eq 1 ]; then
   TERMINAL=0; AUTHORIZED=0; FIRST=""
   # The Decision/Question field is read and not used: this mode stays shape-only, with no
   # lead-interpretation rule. It is read so that `authline` holds exactly the auth text.
-  while IFS="$(printf '\t')" read -r header status _dq authline; do
+  while IFS="$(printf '\t')" read -r header status _dq timed authline; do
     [ -n "$header" ] || continue
     TERMINAL=$((TERMINAL + 1))
+    if [ "$timed" != "__NOTIMED__" ] && [ -n "$TIMED_RELEASE" ]; then
+      set --
+      while IFS= read -r t; do set -- "$@" "$t"; done <<<"$TIMED_TARGETS"
+      if er_timed "$timed" "$TIMED_RELEASE" "$@"; then
+        AUTHORIZED=1; FIRST="$(printf '%s' "$header" | sed -E 's/^#+ //' | cut -c1-72)"
+        echo "AUTHORIZED: timed decision ${timed}, shown to the operator and not answered, releases ${TIMED_RELEASE} $(printf '%s' "$TIMED_TARGETS" | tr '\n' ' ')"
+        echo "  ${ET_OUT%%$'\n'*}. First: ${FIRST}"
+        exit 0
+      fi
+      TIMED_WHY="${TIMED_WHY:-}
+  ${timed}: ${ET_OUT%%$'\n'*}"
+    fi
     [ "$authline" = "__MISSING__" ] && continue
     [ -n "$authline" ] || continue
     # NORMALISED, because this is the whole check here: --any-authorized never calls --cite.
@@ -583,9 +720,14 @@ EOF
   echo "  'Operator authorization:' field (a line-leading label, an ISO timestamp and a verbatim"
   echo "  operator quote of >=12 characters -- escalations.md). A DECIDED_AUTONOMOUSLY entry is the"
   echo "  lead's own call and is not one; prose naming the convention is not one either."
+  [ -z "${TIMED_WHY:-}" ] || echo "  Timed decisions read and refused:$TIMED_WHY"
   exit 1
 fi
 
+if [ -z "$RECORDS" ] && [ "$RELABELLED" -gt 0 ]; then
+  echo "FAIL: ${RELABELLED} S${SPRINT_NUM} HARD_BLOCK(s) relabelled DECIDED_AUTONOMOUSLY." >&2
+  exit 1
+fi
 if [ -z "$RECORDS" ]; then
   echo "OK: no S${SPRINT_NUM} RESOLVED/OVERRIDDEN escalation requires an operator citation."
   exit 0
@@ -613,7 +755,7 @@ cb_store() { # the frame just read -> CB_RC/CB_ERR at its index; 1 if it names n
 er_cite_batch() {
   CB_DONE=1; CB_FLAG="$STEER_FLAG"; CB_ARG="$STEER_ARG"
   cb_i=0; cb_sent=0
-  while IFS="$CB_TAB" read -r cb_h _cb_s _cb_d cb_a; do
+  while IFS="$CB_TAB" read -r cb_h _cb_s _cb_d _cb_t cb_a; do
     [ -n "$cb_h" ] || continue
     cb_i=$((cb_i + 1))
     { [ "$cb_a" = "__MISSING__" ] || [ -z "$cb_a" ]; } && continue
@@ -652,22 +794,35 @@ FAIL=0
 FAILN=0
 CHECKED=0
 CHECKED_S=0
+CHECKED_T=0
 UNBOUNDED=0
 # LOOP-CARRIED, AND READ AFTER THE LOOP BY THE PASS LINE. A `while ... done <<EOF` is not a
 # subshell, so the last verified row's corpus report survives to the bottom of this file. It is
 # initialised here because the PASS line must be able to say "the verifier named no corpus"
 # rather than print a blank, and a blank is the state this whole section exists to end.
 CITE_REPORT=""
-while IFS="$(printf '\t')" read -r header status dq authline; do
+while IFS="$(printf '\t')" read -r header status dq timed authline; do
   [ -n "$header" ] || continue
   CHECKED=$((CHECKED + 1))
   [ "$status" = SUPPRESSED ] && CHECKED_S=$((CHECKED_S + 1))
   short="$(printf '%s' "$header" | sed -E 's/^#+ //; s/ - [0-9].*$//' | cut -c1-60)"
 
+  if [ "$timed" != "__NOTIMED__" ]; then
+    er_timed_entry "$header" "$dq" "$timed"; rc=$?
+    if [ "$rc" -eq 0 ]; then CHECKED_T=$((CHECKED_T + 1)); continue; fi
+    echo "FAIL: [$short] is $status and names timed decision $timed, which does not release it:" >&2
+    printf '%s\n' "$ET_OUT" | sed 's/^/      /' >&2
+    if [ "$rc" -eq 3 ]; then
+      echo "      The gate cannot accept a timed decision it cannot verify; the operator's own words still resolve it." >&2
+    fi
+    FAIL=1; FAILN=$((FAILN + 1)); continue
+  fi
+
   if [ "$authline" = "__MISSING__" ] || [ -z "$authline" ]; then
     echo "FAIL: [$short] is $status but carries no 'Operator authorization:' citation." >&2
     echo "      A $status HARD_BLOCK asserts the operator adjudicated it. Cite the operator's own" >&2
     echo "      words: Operator authorization: <ISO-8601 UTC ts> | \"<verbatim quote of the operator's message, >=12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>\"" >&2
+    echo "      or name the timed decision the operator let pass: **Timed decision:** DP-<s>-<n>" >&2
     echo "      If you decided this yourself, its status is DECIDED_AUTONOMOUSLY, not $status." >&2
     FAIL=1; FAILN=$((FAILN + 1)); continue
   fi
@@ -695,20 +850,8 @@ while IFS="$(printf '\t')" read -r header status dq authline; do
   # THIS RULE ONLY ADDS A REFUSAL. On a pass the entry still goes through the transcript check
   # below; an exact option nobody chose is still a fabrication. Every entry whose
   # Decision/Question value does not OPEN with the id and label is untouched.
-  # The id is `LR-S<digits>-<digits>`, and it must OPEN the value, directly before the label.
-  lr_id=""
-  case "$dq" in
-    "LR-S"*" (lead interpretation)"*)
-      lr_cand="${dq%%" (lead interpretation)"*}"
-      lr_n="${lr_cand#LR-S}"; lr_s="${lr_n%%-*}"; lr_m="${lr_n#*-}"
-      case "$lr_s:$lr_m" in
-        :*|*:|*[!0-9:]*) ;;
-        *) [ "$lr_n" != "$lr_s" ] && lr_id="$lr_cand" ;;
-      esac ;;
-  esac
+  er_lr "$dq"
   if [ -n "$lr_id" ]; then
-    lr_disp="${dq#"$lr_id (lead interpretation)"}"
-    case "$lr_disp" in *" -- "*) lr_disp="${lr_disp#* -- }" ;; *) lr_disp="" ;; esac
     lr_body="${nquote% (Recommended)}"
     lr_ok=0
     case "$lr_disp" in
@@ -821,8 +964,9 @@ done <<EOF
 $RECORDS
 EOF
 
-if [ "$FAIL" -ne 0 ]; then
-  echo "FAIL: ${FAILN} of ${CHECKED} S${SPRINT_NUM} operator-resolved HARD_BLOCK(s) not backed by a real operator message." >&2
+if [ "$FAIL" -ne 0 ] || [ "$RELABELLED" -gt 0 ]; then
+  [ "$RELABELLED" -eq 0 ] || echo "FAIL: ${RELABELLED} S${SPRINT_NUM} HARD_BLOCK(s) relabelled DECIDED_AUTONOMOUSLY." >&2
+  [ "$FAIL" -eq 0 ] || echo "FAIL: ${FAILN} of ${CHECKED} S${SPRINT_NUM} operator-resolved HARD_BLOCK(s) not backed by a real operator message." >&2
   exit 1
 fi
 # THE STATUS SET IS NAMED WITH ITS COUNTS. This line said `RESOLVED/OVERRIDDEN` while it counted
@@ -850,6 +994,7 @@ echo "OK: all ${CHECKED} S${SPRINT_NUM} RESOLVED/OVERRIDDEN/SUPPRESSED escalatio
 # with nothing after it reads as a display bug rather than as the missing fact it is, so the
 # absence is stated in words -- this line always carries a sentence.
 echo "      ${CITE_REPORT:-cite: the citation verifier named no corpus on this run.}"
+[ "$CHECKED_T" -eq 0 ] || echo "      timed-decision: ${CHECKED_T} of these are released by a verified timed decision, not a quoted message."
 exit 0
 }
 # Loadable: sourcing defines ver_main and runs nothing; run as a program, it runs ver_main.

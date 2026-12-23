@@ -42,6 +42,12 @@
 # recorded -- both FAIL. `none` against an empty file passes, because that is the
 # operator dismissing the prompt and the lead saying so.
 #
+# THE TIMED FORM. `scope_confirmed: timed` with `scope_confirmed_cite: DP-<s>-<n>` names the scope
+# decision the operator was shown and let pass. timed-decision.sh decides it, bound to
+# `Confirm scope S<sprint_id> <user_request_cite>` and to each id in scope_deferred_items, and it is
+# read BEFORE the capture-hook question: no hook-written answer is owed. The operator's own reply
+# inside the window counts when it is that confirmation; any other reply is a correction.
+#
 # NEVER A CLEAN LINE ON AN ABSENCE. `answers_entries_scanned:` prints on every path,
 # including PENDING and NOT-APPLICABLE. A run that scanned nothing and a run that
 # scanned forty healthy entries must not look alike.
@@ -63,7 +69,7 @@
 #   2  input unreadable -- no snapshot at the resolved path, or a scope_deferred_items
 #      list whose carry-over backlog or archive exists and cannot be read (or whose
 #      status lookup exits non-zero or returns no verdict). A FAIL, never a pass.
-#   3  PENDING: routing record predates the routing-record release, the capture
+#   3  PENDING: a timed scope decision that cannot be verified from here; routing record predates the routing-record release, the capture
 #      hook is not installed, or scope_deferred_items is absent on a record whose
 #      scope answer predates the release that introduced it. Never a silent pass.
 
@@ -237,8 +243,47 @@ if ! grep -q 'user_request_verbatim' "$SNAPSHOT"; then
   exit 3
 fi
 
+# --- the timed form -----------------------------------------------------------
+VALUE="$(field_of scope_confirmed "$SNAPSHOT")"
+CITE=""; TIMED_TS=""
+if [ "$VALUE" = timed ]; then
+  CITE="$(field_of scope_confirmed_cite "$SNAPSHOT")"
+  T_S="$(field_of sprint_id "$SNAPSHOT")"; T_H="$(field_of user_request_cite "$SNAPSHOT")"; T_H="${T_H#SHA256:}"
+  case "$CITE:$T_S:$T_H" in
+    DP-[0-9]*-[0-9]*:[0-9]*:?*) ;;
+    *)
+      echo "FAIL: scope_confirmed is 'timed', which needs scope_confirmed_cite: DP-<s>-<n>, an integer sprint_id" >&2
+      echo "      and a user_request_cite; read '${CITE:-absent}', '${T_S:-absent}' and '${T_H:-absent}'." >&2
+      exit 1 ;;
+  esac
+  set -- "$CITE" --release Confirm scope "S$T_S" "$T_H"
+  for t_id in $(sed -e 's/[*`]//g' "$SNAPSHOT" | grep -o 'scope_deferred_items[[:space:]]*:.*' | grep -o 'CO-S[0-9]*-[A-Z0-9-]*'); do
+    set -- "$@" --also "$t_id"
+  done
+  T_OUT="$(AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$AI_DLC_SELF_DIR/timed-decision.sh" verify "$@" --pending "$ESCALATIONS_PATH" --pending "${ESCALATIONS_PATH%.md}-archive.md" 2>&1)"; T_RC=$?
+  T_L="${T_OUT%%$'\n'*}"
+  if [ "$T_RC" -eq 4 ]; then
+    if printf '%s\n' "$T_OUT" | awk -v w="Confirm scope S$T_S" '/^BODY / { l = substr($0, 6); sub(/ [(]Recommended[)]$/, "", l); if (l == w || index(l, w " ") == 1) ok = 1 } END { exit !ok }'; then
+      T_RC=0
+    else
+      echo "FAIL: the operator answered the scope decision ${CITE} with something other than 'Confirm scope S${T_S}':" >&2
+      printf '%s\n' "$T_OUT" | sed 's/^/      /' >&2
+      echo "      Apply that reply to the scope and put the corrected scope as a new decision." >&2
+      exit 1
+    fi
+  fi
+  case "$T_RC" in
+    0) TIMED_TS="$(printf '%s\n' "$T_L" | awk '{ sub(/([.][0-9]+)?Z?$/, "", $2); print $2 "Z" }')" ;;
+    3|126|127) say "PENDING: the scope decision ${CITE} could not be verified here: ${T_L}"; exit 3 ;;
+    *)
+      echo "FAIL: the scope decision ${CITE} does not release this sprint's scope: ${T_L}" >&2
+      exit 1 ;;
+  esac
+  say "PASS  scope_confirmed: timed; ${CITE} was shown to the operator and released this scope (${T_L})."
+fi
+
 # --- is the capture hook live? ----------------------------------------------
-if [ ! -f "$ANSWERS" ]; then
+if [ -z "$TIMED_TS" ] && [ ! -f "$ANSWERS" ]; then
   say "PENDING: no operator-answers-history.md, so the PostToolUse capture hook is not"
   say "         installed on this consumer. Whatever the lead did at the pause point,"
   say "         nothing could have recorded it, and a FAIL here would blame the lead for"
@@ -247,7 +292,6 @@ if [ ! -f "$ANSWERS" ]; then
 fi
 
 # --- the field itself --------------------------------------------------------
-VALUE="$(field_of scope_confirmed "$SNAPSHOT")"
 if [ -z "$VALUE" ]; then
   echo "FAIL: the routing record carries no 'scope_confirmed' field, and the capture" >&2
   echo "      hook IS installed (${ENTRIES} recorded answers), so this is a Rule 3(d)" >&2
@@ -258,16 +302,16 @@ if [ -z "$VALUE" ]; then
 fi
 
 case "$VALUE" in
-  confirmed|corrected) ;;
+  confirmed|corrected|timed) ;;
   *)
-    echo "FAIL: scope_confirmed is '${VALUE}', which is not one of confirmed|corrected." >&2
-    echo "      There is deliberately no third value. 'n-a' would assert the pause point" >&2
+    echo "FAIL: scope_confirmed is '${VALUE}', which is not one of confirmed|corrected|timed." >&2
+    echo "      'n-a' is deliberately no value: it would assert the pause point" >&2
     echo "      did not apply, and it always applies -- every sprint resolves a scope." >&2
     exit 1 ;;
 esac
 
 # --- the cite ----------------------------------------------------------------
-CITE="$(field_of scope_confirmed_cite "$SNAPSHOT")"
+[ -n "$TIMED_TS" ] || CITE="$(field_of scope_confirmed_cite "$SNAPSHOT")"
 # The hook's record line is `- SHA256: <hex>`, and a lead copying "the SHA256: value" off it
 # naturally carries the label: graph wrote `SHA256:<hex>` in 3 snapshot commits, and every one
 # resolved bare. Exactly ONE literal `SHA256:` is stripped HERE, at the assignment, so the resolve
@@ -282,7 +326,9 @@ if [ -z "$CITE" ]; then
   exit 1
 fi
 
-if [ "$CITE" = "none" ]; then
+if [ -n "$TIMED_TS" ]; then
+  : # verified above
+elif [ "$CITE" = "none" ]; then
   if [ "$ENTRIES" -gt 0 ]; then
     echo "FAIL: scope_confirmed_cite is 'none', but operator-answers-history.md holds" >&2
     echo "      ${ENTRIES} recorded answers. 'none' claims the operator selected nothing" >&2
@@ -427,6 +473,7 @@ sdi_utc_epoch() {   # $1 = YYYY-MM-DDTHH:MM:SSZ, read as UTC whatever the caller
 # The hook's timestamp on the NEWEST entry carrying the cited hash. Shared by the
 # deferred-items legacy join and the locked-scope window, so both date the answer alike.
 answer_ts() {
+  [ -z "$TIMED_TS" ] || { printf '%s\n' "$TIMED_TS"; return; }
   awk -v c="- SHA256: ${CITE}" '/^## / { h = $2 } $0 == c { t = h } END { print t }' "$ANSWERS"
 }
 

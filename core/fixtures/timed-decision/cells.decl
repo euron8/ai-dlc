@@ -1,0 +1,12 @@
+# timed-decision's start of core/scripts/timed-decision.sh as a program. Every other drive is in process: run.sh loads it
+# once and calls td_main through inproc_run over a copy beside the stub predicate.
+cli core/scripts/timed-decision.sh cli-td-refuse
+e2e core/scripts/timed-decision.sh e2e-td-silent why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: a silent window releases
+e2e core/scripts/timed-decision.sh e2e-td-again why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: an answered id shown again does not
+e2e core/scripts/timed-decision.sh e2e-td-captured why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: a captured answer to another question is no reply
+e2e core/scripts/timed-decision.sh e2e-td-typed why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: a typed option without the badge is the answer
+e2e core/scripts/timed-decision.sh e2e-td-literal why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: a wrong literal is refused at proceed
+e2e core/scripts/timed-decision.sh e2e-td-question why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: the lower bound the program passes must not hide the first block
+e2e core/scripts/timed-decision.sh e2e-td-tagged why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: the predicate reads silence here, so only this program refuses the act
+e2e core/scripts/timed-decision.sh e2e-td-untagged why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: its twin without the recorded reply, whose act runs
+e2e core/scripts/timed-decision.sh e2e-td-ruling why=the cell is the join of this program and the shipped predicate, which the stub of the other cells replaces: the RULING literal, which carries spaces and a slash, is bound as one string

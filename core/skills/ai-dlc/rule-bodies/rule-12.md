@@ -12,6 +12,8 @@ three tiers that determine whether work blocks or continues.
 - A carry-over item deferral is proposed (`DEFERRAL_REQUEST`).
 
 Action: mark task BLOCKED, message the lead (a teammate: `SendMessage` `to: "main"`), move to next unblocked task.
+The lead puts the decision on Rule 11's timed route with its recommendation; the operator's answer or the
+released timed decision resolves it (`escalations.md`, "Timed decisions").
 
 **Tier 2 -- DECIDED_AUTONOMOUSLY (work continues):**
 - A trade-off has no objectively correct answer; agent picks the best
@@ -41,7 +43,7 @@ resolving an escalation.
 
 When resolving a HARD_BLOCK changes how an acceptance criterion is
 verified (moving it between verification categories), the resolution MUST
-disclose the change for explicit operator acknowledgement — mechanism in
+disclose the change for the operator's acknowledgement, typed or timed — mechanism in
 `escalations.md` "AC verification-category-change disclosure".
 When a later event shows an outcome an earlier authorization relied on did
 not occur, the question returns to the operator — `escalations.md`

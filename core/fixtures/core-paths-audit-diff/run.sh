@@ -30,6 +30,7 @@ ESC="$PROJ/docs/escalations/pending.md"
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$HERE/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
 broken() { printf '  FAIL  %s\n' "$1" >&2; echo; echo "core-paths-audit-diff: FIXTURE BROKEN" >&2; exit 2; }
 
 # IN PROCESS (BL-878). core-paths.sh is asked through cp_f, which hands the file (the subject, or the control copy in
@@ -396,5 +397,29 @@ audit "$VALIDATOR" "$BASE" "$NFDADD"
 if [ "$RC" -eq 1 ] && says "$NFDADD $NFD_P :: feat: add an nfd-named core script" && ! says "PASS (content arm)"; then
   ok "an NFD-spelled core path beside a reconcile's tree flags (precomposition in effect: $PRECOMPOSE)"
 else bad "an NFD-spelled core path was acquitted or mis-reported (rc=$RC, precomposition in effect: $PRECOMPOSE)"; fi
+# --- A TIMED DECISION clears the paths it names, one by one, and never a path of the verifying chain. The delegate beside
+# the control copy is replaced by a stub that answers for one target.
+CPD="$(dirname "$CONTROL_VALIDATOR")"; mkdir -p "$(dirname "$ESC")"
+cat > "$CPD/validate-escalation-resolution.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *"--timed-release CORE-EDIT --timed-target ${STUB_CLEARS:-none} --pending"*) echo "AUTHORIZED: timed decision DP-1-1 releases CORE-EDIT"; exit 0 ;; esac
+echo "NONE: no authorized entry"; exit 1
+STUB
+printf '## [x] [lead] - y\n**Status:** RESOLVED\n**Timed decision:** DP-1-1\n' > "$ESC"
+export STUB_CLEARS=scripts/ai-dlc/verdict.sh
+audit "$CONTROL_VALIDATOR" "$BASE" "$DIRTY"
+if [ "$RC" -eq 0 ] && says "PASS (timed decision)" && says "scripts/ai-dlc/verdict.sh -- AUTHORIZED"; then ok "a timed decision naming the edited path clears it"
+else bad "a timed decision naming the path did not clear it (rc=$RC): $(cat "$OUT")"; fi
+STUB_CLEARS=scripts/ai-dlc/other.sh; audit "$CONTROL_VALIDATOR" "$BASE" "$DIRTY"
+if [ "$RC" -eq 1 ] && says "timed decisions:"; then ok "one naming another path clears nothing"
+else bad "a timed decision naming another path was read as clearing this one (rc=$RC)"; fi
+git -C "$PROJ" checkout -q -b timedchain "$BASE" && printf 'x\n' > "$PROJ/scripts/ai-dlc/timed-decision.sh" \
+  && git -C "$PROJ" add scripts/ai-dlc/timed-decision.sh && git -C "$PROJ" -c user.email=f@x -c user.name=F -c commit.gpgsign=false commit -q -m "patch the chain" \
+  || broken "could not commit the chain edit"
+CHAIN="$(git -C "$PROJ" rev-parse HEAD)"; git -C "$PROJ" checkout -q "$BASE" || broken "could not leave the chain branch"
+STUB_CLEARS=scripts/ai-dlc/timed-decision.sh; audit "$CONTROL_VALIDATOR" "$BASE" "$CHAIN"
+if [ "$RC" -eq 1 ] && says "timed-decision.sh -- in the verifying chain: only the operator's quote clears it"; then ok "no timed decision clears an edit to the program that judges timed decisions"
+else bad "a timed decision cleared an edit to its own judge (rc=$RC): $(cat "$OUT")"; fi
+unset STUB_CLEARS
 echo
 report_end core-paths-audit-diff

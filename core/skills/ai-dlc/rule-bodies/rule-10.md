@@ -5,7 +5,8 @@ This file is the full text of Rule 10 of `SKILL.md`; the stub in that file is th
 After deployment and smoke tests, present the Production Validation
 Checkpoint to the human. For multi-sprint features (Rule 14), the
 checkpoint runs after each sprint; the agent does not proceed to the
-next sprint until the human validates the current one.
+next sprint until the human validates the current one, or the timed
+decision that routes it is released (`steps/deploy-validate.md` §6).
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a sprint reaching
 production with no human validating its live behaviour; this is the only

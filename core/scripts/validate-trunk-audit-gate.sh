@@ -235,12 +235,15 @@ while :; do
     echo "exit     : none -- no escalation entry names ${F_SHA}"
     break
   fi
-  AUTH_OUT="$(bash "$ESC_TOOL" --any-authorized "$SEL" 2>&1)"
+  # A timed entry is read from the full files: $SEL holds only the entries naming the sha, not the decision's own.
+  TA_PEND=()
+  for f in "${ESC_FILES[@]}"; do TA_PEND+=(--pending "$f"); done
+  AUTH_OUT="$(bash "$ESC_TOOL" --any-authorized "$SEL" --timed-release AUDIT-PAST --timed-target "$F_SHA" "${TA_PEND[@]}" 2>&1)"
   AUTH_RC=$?
   rm -f "$SEL"
   if [ "$AUTH_RC" -ne 0 ]; then
-    echo "exit     : none -- an escalation names ${F_SHA}, but none is RESOLVED/OVERRIDDEN with a well-formed Operator authorization:"
-    printf '%s\n' "$AUTH_OUT" | head -2 | sed 's/^/  | /'
+    echo "exit     : none -- an escalation names ${F_SHA}, but none is RESOLVED/OVERRIDDEN with a well-formed Operator authorization: or a timed decision that releases AUDIT-PAST ${F_SHA}"
+    printf '%s\n' "$AUTH_OUT" | sed -n '1,2p;/^  DP-/p' | sed 's/^/  | /'
     break
   fi
   echo "exit     : ${F_SHA} -- $(printf '%s\n' "$AUTH_OUT" | sed -n 's/.*First: //p' | head -1); re-auditing from it"
@@ -262,7 +265,7 @@ case "$RC" in
     exit 2 ;;
   1)
     printf '%s\n' "$OUT" | grep -E '^  FAIL |^ERROR ' | head -20 | sed 's/^/  | /'
-    echo "verdict  : FAIL -- the trunk audit reported findings or a malformed taxonomy. File the step-1b HARD_BLOCK naming each FAIL sha in docs/escalations/pending.md. A fix-forward does not clear it: the audit stops at the finding, so the watermark holds before it. The exit is the operator's: once that entry is **Status:** RESOLVED (or OVERRIDDEN) with an **Operator authorization:** citation, re-run this check and it re-audits from that sha forward."
+    echo "verdict  : FAIL -- the trunk audit reported findings or a malformed taxonomy. File the step-1b HARD_BLOCK naming each FAIL sha in docs/escalations/pending.md. A fix-forward does not clear it: the audit stops at the finding, so the watermark holds before it. The exit is the operator's: once that entry is **Status:** RESOLVED (or OVERRIDDEN) with an **Operator authorization:** citation or a **Timed decision:** that released AUDIT-PAST <sha>, re-run this check and it re-audits from that sha forward."
     exit 1 ;;
   2)
     printf '%s\n' "$OUT" | grep -E '^audit-trunk: ' | head -3 | sed 's/^/  | /'

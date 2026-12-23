@@ -107,7 +107,7 @@ For each OPEN item in the operator-confirmed scope, evaluate:
      other layer is insufficient — a self-consistent plan on an unverified
      premise passes every downstream gate.
    - If the defect is the sprint's dominant work rather than one item among
-     features, STOP and escalate to re-route (raise the pause flag): the
+     features, STOP and put the re-route on the timed route (Rule 11): the
      pipeline MUST run the `bug` variant, not carry-over. Do not
      plan a fix on an unverified hypothesis.
    - **Sprint boundary on bug-variant completion.** When the bug variant
@@ -224,7 +224,7 @@ Rule 8 stops binding this step.
 **Order within the cycle.** Do sections 4, 5 and 6 (the deferral, closure and backlog edits to `docs/escalations/pending.md`
 and `carry-over-backlog.md`) as soon as the party repair's escalations are adjudicated, BEFORE the elicitation round or any
 repair records a derivation fence, so no fence is recorded over a file the lead then edits. An operator-stood decision
-(one the operator answered at an `AskUserQuestion`) is never re-decided by a repair or an adjudication: every adjudication
+(one the operator answered at an `AskUserQuestion`; one a timed decision released is not operator-stood and may be reopened) is never re-decided by a repair or an adjudication: every adjudication
 and repair brief states this, and a repair that would change one files an escalation instead.
 
 **An operator answer is in the evaluation before the next round dispatches.** Every operator answer recorded before a
@@ -276,10 +276,10 @@ this sprint, not closed):
 the operator confirmed at `route-fresh-start.md` Step 6 — named in the scope that `scope_confirmed`
 and `scope_confirmed_cite` record, and not listed in `scope_deferred_items` — the deferral
 is a Rule 12 HARD_BLOCK, not a `DEFERRAL_REQUEST`. File it with `**Status:** HARD_BLOCK`,
-put it to the operator with `AskUserQuestion` before this step proceeds, and record the
-answer on the entry with its `Operator authorization:` line. The item stays in the sprint
-until that answer exists.
-That question marks one option `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
+put it to the operator on the timed route (`escalations.md`, "Timed decisions") before this step
+proceeds, and record the answer on the entry with its `Operator authorization:` line, or the released
+decision with its `Timed decision:` line. The item stays in the sprint until one of them exists.
+That decision marks one option `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
 *Catches:* a confirmed item deferred mid-sprint and surfaced only after deploy — a scope
 cut the operator learns of after the sprint shipped without it.
 *Removed when:* a gate can key every deferral on an item id — Check 34's locked-scope arm
@@ -308,8 +308,8 @@ locked-requirement `approved-deferral` that carries no such field, is re-asked
 when the newest terminal entry naming it (chosen by `steps/deploy-validate.md`
 section 3 item 2's newest-entry rule) carries no `**Deferred through:**` field
 or one whose sprint n is below the current sprint. Each such item owes a fresh
-Tier 1 `HARD_BLOCK` in `docs/escalations/pending.md` and an `AskUserQuestion`
-asked as `steps/deploy-validate.md` section 3 item 6 asks it; the lead never
+Tier 1 `HARD_BLOCK` in `docs/escalations/pending.md` and a timed decision
+put as `steps/deploy-validate.md` section 3 item 6 puts it; the lead never
 re-decides it. On an `approved-deferral` the lead writes
 `**Deferred through:** S<n> | <CO-id>[, <CO-id>...]` on that entry, in the
 same edit as its status, as `steps/deploy-validate.md` §5 writes it.

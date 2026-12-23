@@ -1276,7 +1276,11 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      agent-definitions check and the taught-schema check, as the ordinary run does. Their
      `WORKLIST` rows are advisory: they print (`pull.sh finish` reports each as
      `DECIDE <kind> <path> advisory`), but they never hold the stamp or keep
-     `.claude/.ai-dlc-applying`. Do their work before deliver.
+     `.claude/.ai-dlc-applying`. Do their work before deliver. For `agent-definitions` that work is
+     `bash scripts/ai-dlc/render-agent-definitions.sh`: the check cannot tell a hand edit from a
+     role-file change, so look at any definition you edited before you render, and where the
+     project's `.githooks/pre-push` is enabled a push with the definitions still not current fails
+     on its agent-definitions step.
 
      The taught-schema check runs the consumer's `scripts/ai-dlc/sync-taught-schema.sh --check`
      and names a `WORKLIST taught-schema` row (each file whose generated example is stale; the remedy is

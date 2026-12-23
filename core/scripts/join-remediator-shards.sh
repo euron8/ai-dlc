@@ -1111,7 +1111,9 @@ src_probe() {
 #       instead, resolved by ruling_cite: an ISO stamp names an operator-requests-history.md heading
 #       `## <ISO> -- (typed)`; 64 hex characters name an operator-answers-history.md `- SHA256:` line,
 #       its `SHA256:` label and the blanks after it stripped first. Never a line number; an absent
-#       history file resolves nothing. RECALL, STATED: a ruling given as a slash command is logged
+#       history file resolves nothing. A third form, `DP-<s>-<n>`, names a timed decision and is asked of
+#       timed-decision.sh, bound to this entry: `RULING <finding id> in <record>/<part>`, or `in <record>.md`
+#       for an entry under no shard marker, so a part and its joined record ask one question. RECALL, STATED: a ruling given as a slash command is logged
 #       `## <ISO> -- <command>`, and a typed request's `- SHA256:` line sits in the REQUESTS file;
 #       neither form resolves, so such a ruling cannot be cited. No operator-ruling entry exists in
 #       graph's corpus, so this refuses nothing today.
@@ -1242,6 +1244,8 @@ contract_check() {
     # AN OPERATOR-RULING ENTRY THAT EDITS IS HELD TO THE SET-ASIDE CHECK A REPAIRED EDIT IS. Closure
     # and the gap-fill tripwire stay keyed on `repaired`: a ruling is a rule the operator gave,
     # never a gap fill.
+    # fid(h): the finding id of a heading, the text before its em-dash or ` -- ` tail.
+    function fid(h,   j) { if (j = index(h, " — ")) h = substr(h, 1, j - 1); if (j = index(h, " -- ")) h = substr(h, 1, j - 1); return h }
     function flush(   i, k, rp) {
       if (disp != "") {
         ne++
@@ -1259,7 +1263,12 @@ contract_check() {
             && claim !~ /escalat|serial remediator/) print "SETASIDE\t" cf "\t" cur "\t" hl
         if (disp == "repaired" && claim ~ /gap[- ]?fill|veto/) print "GAPFILL\t" cf "\t" cur (ecite != "" ? "\t" ecite : "")
         if (src == 0 && !(dfull in VOC)) print "BADDISP\t" cf "\t" cur "\t" draw
-        if (dfull == "operator-ruling") print "RULING\t" cf "\t" cur "\t" rcite
+        # A DP cite is judged at the end of the file set: it names its entry by finding id, so another entry of the
+        # part under the same id is found first, whichever comes first.
+        k = cf SUBSEP part SUBSEP fid(cur); if (!(k in id1)) id1[k] = cur; else if (!(k in id2)) id2[k] = cur
+        if (dfull == "operator-ruling") {
+          if (rcite ~ /^DP-/) { ndp++; dpk[ndp] = k; dpr[ndp] = cf "\t" cur "\t" rcite "\t" part "\t" fid(cur); dpc[ndp] = cur }
+          else print "RULING\t" cf "\t" cur "\t" rcite }
       }
       if (disp == "" && edf) print "NODISP\t" cf "\t" cur
       disp = ""; dfull = ""; edt = 0; edf = 0; rcite = ""; claim = ""; inclaim = 0; ncl = 0; nsp = 0; ecite = ""
@@ -1313,24 +1322,66 @@ contract_check() {
     function ct_fin(   i) {
       flush()
       if (nlk) chains()
+      for (i = 1; i <= ndp; i++) print "RULING\t" dpr[i] ((dpk[i] in id2) ? "\t" (dpc[i] == id1[dpk[i]] ? id2[dpk[i]] : id1[dpk[i]]) : "")
+      ndp = 0; split("", id1); split("", id2)
       for (i = 1; i <= nesc; i++) print (ex[i] ? "X" : "E") "\t" ef[i] "\t" en[i]
       print "N\t" ne + 0 "\t" nedt + 0
     }
     END { if (NG_ > 0 && ng_ != NG_) print "BATCHLOST"; ct_fin() }' "$@"
 }
-# ruling_cite <record> <entry> <cite> -- an `operator-ruling` entry resolves its `- ruling:` cite
-# against the operator's own record, never against a line number. Two forms: the ISO stamp of an
+# ruling_cite <record> <entry> <cite> [<part> <0 parts | 1 record> <finding id> <entry sharing it>] -- an `operator-ruling` entry resolves its `- ruling:`
+# cite against the operator's own record, never against a line number, or to a timed decision (ruling_timed).
+# The record has two forms: the ISO stamp of an
 # operator-requests-history.md heading, which must exist as the exact heading `## <ISO> -- (typed)`;
 # or the 64 hex characters of an operator-answers-history.md `- SHA256: <hex>` line, one literal
 # `SHA256:` label stripped first as validate-scope-confirmation.sh strips it. A history file that
 # is absent resolves nothing: an absent file is an unresolved cite, never nothing to check.
+# ruling_timed <record> <entry> <DP id> <part> <0 parts | 1 record> <finding id> [<the entry sharing that id>]: the decision
+# releases this entry only when it was bound to `RULING <finding id> in <record>/<part>` (`in <record>.md` under no marker).
+# <record> is the part's own directory, never that of the bytes a seal hands over. A decision is of one sprint: --sprint, or
+# the `planning-artifacts/s<N>/shards/` a part lies under. A reply the operator typed is cited by its own heading.
+ruling_timed() {
+  local r="$1" d="$2" c="$3" p="$4" id="$6" s n="${SPRINT:-0}" o rc w="the operator's words ('- ruling: <ISO>' or '- ruling: <sha256>')"
+  if [ -n "${7:-}" ]; then
+    refuse "${r}: the ${d} entry's ruling cite '${c}' cannot name it alone: '${7}' in the same part has the finding id ${id} too. Give the entries distinct ids, or cite ${w}"; return
+  fi
+  if [ "$5" = 0 ]; then
+    s="${SHARD_DIR:-}"; [ -z "${CP_PATH:-}" ] || s="$(cd "$(dirname "$CP_PATH")" 2>/dev/null && pwd)"
+    if [ "$n" = 0 ] && [[ $s =~ /planning-artifacts/s([0-9]+)/shards/[^/]+$ ]]; then n="${BASH_REMATCH[1]}"; fi
+    s="${s##*/}/${r}"
+  elif [ "$p" = "$r" ]; then s="${r%.md}.md"; else s="${r%.md}/${p}"; fi
+  o="${c#DP-}"; o="${o%%-*}"
+  if [ "$n" = 0 ]; then
+    if [ "$5" = 0 ]; then n="the part lies under no planning-artifacts/s<N>/shards/ directory; move it there"; else n="pass --sprint <N>"; fi
+    refuse "${r}: the ${d} entry's ruling cite '${c}' is a decision of sprint ${o}, and this record's sprint is unknown: ${n}"; return
+  fi
+  [ "$n" = "$o" ] || { refuse "${r}: the ${d} entry's ruling cite '${c}' is a decision of sprint ${o}, and this record is sprint ${n}'s; cite ${w} or a decision of sprint ${n}"; return; }
+  if [ ! -f "${JR_SCRIPT_DIR}/timed-decision.sh" ]; then
+    refuse "${r}: the ${d} entry's ruling cite '${c}' cannot be verified: timed-decision.sh is not beside this script. Reinstall ai-dlc, or cite ${w}"; return
+  fi
+  o="$(AI_DLC_PROJECT_ROOT="$JR_ROOT" bash "${JR_SCRIPT_DIR}/timed-decision.sh" verify "$c" --release RULING "$id" in "$s" --closed 2>&1 </dev/null)"; rc=$?
+  if [ "$rc" = 0 ]; then
+    case "$o" in *"
+LATE-OPERATOR-RECORD "*) echo "NOTE: ${r}: ${c}: ${o#*
+} -- read that message; when it answers this decision write **Reversed:** in its entry" >&2 ;; esac
+    return
+  fi
+  o="${o%%
+*}"
+  if [ "$rc" = 4 ]; then
+    refuse "${r}: the ${d} entry's ruling cite '${c}' was answered by the operator; cite that answer's own heading in place of the decision, as '- ruling: <ISO>': ${o#TIMED-ANSWERED }"; return
+  fi
+  case "$o" in NOMATCH-UNBOUND*) w="its (Recommended) line must carry 'RULING ${id} in ${s}'. Cite ${w} or a decision released for this entry" ;; *) w="cite ${w} or a decision released for this entry" ;; esac
+  refuse "${r}: the ${d} entry's ruling cite '${c}' does not release it (${o}); ${w}"
+}
 ruling_cite() {
   local r="$1" d="$2" c="$3" h n
   c="${c#SHA256:}"; c="${c#"${c%%[![:blank:]]*}"}"
   if [ -z "$c" ]; then
-    refuse "${r}: the ${d} entry is dispositioned operator-ruling and carries no '- ruling:' cite; name the operator's answer as '- ruling: <ISO>' (an operator-requests-history.md heading) or '- ruling: <sha256>' (an operator-answers-history.md SHA256 line)"
+    refuse "${r}: the ${d} entry is dispositioned operator-ruling and carries no '- ruling:' cite; name the operator's answer as '- ruling: <ISO>' (an operator-requests-history.md heading) or '- ruling: <sha256>' (an operator-answers-history.md SHA256 line), or a released decision as '- ruling: DP-<s>-<n>'"
     return
   fi
+  if [[ $c =~ ^DP-[0-9]+-[0-9]+$ ]]; then ruling_timed "$r" "$d" "$c" "${4:-$r}" "${5:-1}" "${6:-$d}" "${7:-}"; return; fi
   # shellcheck disable=SC2254
   case "$c" in
     $ISO) h="${STATE}/operator-requests-history.md"
@@ -1339,7 +1390,7 @@ ruling_cite() {
          h="${STATE}/operator-answers-history.md"
          n="$(grep -c -x -F -- "- SHA256: ${c}" "$h" 2>/dev/null)" || n=0
        else
-         refuse "${r}: the ${d} entry's ruling cite '${c}' is neither an ISO stamp nor 64 lowercase hex characters"; return
+         refuse "${r}: the ${d} entry's ruling cite '${c}' is neither an ISO stamp nor 64 lowercase hex characters, and is no DP-<s>-<n> id"; return
        fi ;;
   esac
   [ "$n" -ge 1 ] || refuse "${r}: the ${d} entry's ruling cite '${c}' resolves to nothing in ${h}; an operator-ruling applies an answer the operator gave, and the cite is how the join finds it"
@@ -1431,11 +1482,11 @@ ROWEOF
 # ESC_LINES / ESC_N carry the open escalated entries and ESC_CLOSED / ESC_X the closed ones, for the
 # caller to print once the run has otherwise cleared.
 contract_refusals() {
-  local k r d l m
+  local k r d l m i u cr_="$1"
   shift
   ESC_LINES=""; ESC_CLOSED=""; ESC_N=0; ESC_X=0; GAP_LINES=""; GAP_N=0
   ESC_SUP=""; CHAIN_LINES=""
-  while IFS='	' read -r k r d l m; do
+  while IFS='	' read -r k r d l m i u; do
     case "$k" in
       N) ;;
       SUP) ESC_SUP="${ESC_SUP}${r} ${d}
@@ -1459,7 +1510,7 @@ ${r} ${d}
       SETASIDE) refuse "${r}:${l}: the ${d} entry is dispositioned repaired while its claim sets part of the fix aside as outside the shard or not required, and names no hand-off; a fix that lies outside your files is a second entry, disposition escalated, carrying the same source: token" ;;
       NODISP) refuse "${r}: the ${d} entry carries an 'edit:' line and no 'disposition:' line, so no check reads it; every entry that edits is dispositioned (team-roles/remediator.md), and a renamed key ('outcome:', 'status:') is not the field" ;;
       BADDISP) refuse "${r}: the ${d} entry is dispositioned '${l}', which is none of repaired|escalated|skipped|not-reproduced|operator-ruling; any other value is read by no check" ;;
-      RULING) ruling_cite "$r" "$d" "$l" ;;
+      RULING) ruling_cite "$r" "$d" "$l" "$m" "$cr_" "$i" "$u" ;;
       GAPFILL) GAP_N=$((GAP_N + 1)); GAP_LINES="${GAP_LINES}GAPFILL: ${r} ${d} -- repaired while its claim calls the fix a gap fill or offers it for veto; a rule the decision's own words do not state is the operator's, so this entry should be escalated with options and the artifact keep the decision's words (team-roles/remediator.md, \"Applying such a decision\")$(gap_where "$l")
 " ;;
     esac
@@ -2244,7 +2295,7 @@ SPRINT="${SPRINT#s}"
 [ "$SRCMODE" = 2 ] && [ -z "$SPRINT" ] && SPRINT=0
 case "$SPRINT" in ''|*[!0-9]*) die "--sprint must be a sprint number (got '${SPRINT}')" ;; esac
 [ -z "$ARTIFACT" ] || ! party_name "$ARTIFACT" || PARTY=1
-# Set before the mode split: the record modes read it too (an operator-ruling cite is an ISO stamp).
+# Set before the mode split: the record modes read it too (one form of an operator-ruling cite is an ISO stamp).
 if [ "$SRCMODE" != 0 ] || [ "$PARTMODE" = 1 ] || [ -n "$SEATROUND" ]; then
   :
 else

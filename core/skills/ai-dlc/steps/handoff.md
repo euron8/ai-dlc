@@ -132,8 +132,9 @@ Execute this 5-step procedure in order:
    it. Where that remedy fails, `blocked` restores the tree to HEAD and
    pauses as above. Do not retry, do not pass `--no-verify`, and do not
    fix the hook's findings yourself inside the handoff: the only
-   in-handoff fix is the one `blocked` applies. The operator decides whether the
-   hook is fixed or bypassed; the entry marker stays, so the next session
+   in-handoff fix is the one `blocked` applies. The next session puts
+   the fix as a timed decision that recommends it, and `--no-verify` is never
+   an option on one; the entry marker stays, so that session
    finishes this procedure. Otherwise `blocked` exits 1, touches nothing
    (the artifact-path remedy aside) and names the remedy: after a single `pre-push: REFUSED.` (a fixture
    made no progress and was killed, and no gate reached a verdict) push

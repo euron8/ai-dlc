@@ -61,15 +61,15 @@ with `git diff <base_sha>..<theirs>` inside the distribution checkout, so a
 consumer sha makes that diff impossible and drift detection silently dies for
 that entry. `scripts/ai-dlc/validate-layer-entries.sh` fails on it (a correct base_sha
 never resolves in the consumer repo); `reconcile/layer-drift.sh` reports it as
-HARD and blocks `apply` until the operator adjudicates. Re-stamp `base_sha`
+HARD and blocks `apply` until the lead resolves it and records the disposition. Re-stamp `base_sha`
 whenever you revise an override.
 
 **(b) Retirement duty on absorption [LC-E6].** When upstream lands a layer entry's content
 in core, the consumer MUST retire that entry. An absorbed extension left in place
 becomes a duplicate that silently forks from the core text it once matched, and
 then contradicts it. `/ai-dlc-update` emits
-`EXTENSION-RETIRE-CANDIDATE` as the signal; retirement is an operator-gated delete
--- upstream never writes the layer, so it cannot remove the entry for you.
+`EXTENSION-RETIRE-CANDIDATE` as the signal; retirement is a delete the operator
+or a timed decision approves -- upstream never writes the layer, so it cannot remove the entry for you.
 
 **(c) Additive means additive.** An extension MUST NOT restate or restrict a core
 section. Restating forks the prose and rots (the copy cannot drift-check against

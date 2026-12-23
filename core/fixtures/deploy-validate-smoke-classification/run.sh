@@ -159,8 +159,8 @@ LOCKED_REPLY='An operator reply to the checkpoint does not stand in for a record
 # citation, the RESOLVED contract escalations.md states -- not "the operator records" it.
 # THE EXPIRY: a locked-requirement approved-deferral writes the Deferred through field naming the CO items it parks.
 LOCKED_DEFER='On an `approved-deferral` the lead writes `Deferred through: S<n> | <CO-id>[, <CO-id>...]` on the entry, in the same edit as its status, naming every `CO-` item of the carry-over backlog the deferral parks. A deferral that parks no `CO-` item is scoped to the sprint its header names, `S<N>`, and writes `Deferred through: S<N>` with no ids.'
-LOCKED_DEFER_ASK='The lead asks the last sprint the deferral covers in the same `AskUserQuestion` call as the disposition, as section 3 item 6 asks it'
-LOCKED_CHANNEL='marks the pause per Rule 3 (`touch _bmad-output/pipeline-paused.flag`) and STOPS, and the lead records the operator'"'"'s disposition — `approved-deferral` / `do-now` / `descope` — on that entry with its `Operator authorization:` citation.'
+LOCKED_DEFER_ASK='The lead names the last sprint the deferral covers in the same timed decision as the disposition, as section 3 item 6 puts it'
+LOCKED_CHANNEL='puts it to the operator on the timed route with no pause flag, holds the checkpoint until it is settled, and records the disposition — `approved-deferral` / `do-now` / `descope` — on that entry with its `Operator authorization:` or `Timed decision:` citation.'
 # `phased` is not an escape hatch. Keyed on the CHECKPOINT, not a sprint number: no disposition
 # until the plan's FINAL checkpoint, an uncited line is deferred at any checkpoint, a slip defers.
 # "final" is DEFINED in the sentence, by story status -- §7's "single sprint or final sprint" calls an
@@ -187,7 +187,7 @@ DEC_LEAD_RE='\*\*Decisions for the operator\.\*\*'
 # The last two are whole sentences: every open escalation entry IS a decision, built from its own
 # fields, and every DECIDED_AUTONOMOUSLY entry is one FYI line, never left out. flat() strips the
 # `**` inside `**Status:**` and `**Operator authorization:**` and leaves the backticks.
-DEC_PHRASES='stays its closing ask|whatever its source|no other list of open items is presented|takes the shape `SKILL.md` Rule 11(a) gives every decision|never under `### Decisions for You`|are not each put by `AskUserQuestion`|Every open `DEFERRAL_REQUEST` and every open `HARD_BLOCK` -- one whose `Status:` is not terminal and that carries no recorded `Operator authorization:` -- is a decision, built from its entry'"'"'s `Decision/Question`, `Options` and `Impact if skipped` fields and citing its id; a locked requirement'"'"'s `HARD_BLOCK` is not, since it is resolved before the checkpoint is presented.|Every `DECIDED_AUTONOMOUSLY` entry is one line under `### For Your Information` citing its id, never left out, so the operator can override it.'
+DEC_PHRASES='stays its closing ask|whatever its source|no other list of open items is presented|takes the shape `SKILL.md` Rule 11(a) gives every decision|never under `### Decisions for You`|Each is its own timed decision in the message section 6 ends the turn on|Every open `DEFERRAL_REQUEST` and every open `HARD_BLOCK` -- one whose `Status:` is not terminal and that carries no recorded `Operator authorization:` -- is a decision, built from its entry'"'"'s `Decision/Question`, `Options` and `Impact if skipped` fields and citing its id; a locked requirement'"'"'s `HARD_BLOCK` is not, since it is resolved before the checkpoint is presented.|Every `DECIDED_AUTONOMOUSLY` entry is one line under `### For Your Information` citing its id, never left out, so the operator can override it.'
 # The WHOLE of §6 item 2: its tail names the escalation entries the answer must cover.
 DEC_WAIT_ANSWER='Answer each item under §5'"'"'s `### Decisions for You`, open `HARD_BLOCK` and `DEFERRAL_REQUEST` entries included'
 # ABSENCE: the review-and-approve item §6's list replaced must not stand beside the new items.
@@ -282,11 +282,11 @@ check() {
   # STANDING-RULING-FB-DEFER: the new fallback cells, a sentence of their own after FB-ID's.
   case "$fl" in *'The same fallback applies to a superseded entry, an entry that does not list the id in a `Deferred through:` field, an entry whose `Deferred through:` sprint is earlier than the current sprint or later than the sprint its header names plus 3, an entry whose header names no sprint, and an undecided newest entry'*) : ;; *) echo "STANDING-RULING-FB-DEFER: item 2 does not fall back on a superseded, unlisted, expired, over-long, sprintless or undecided entry" ;; esac
   # ITEM6-DEFERRED / ITEM6-ASK: item 6 writes the Deferred through field on an approved-deferral only, from a
-  # second AskUserQuestion answer; the first Operator authorization line quotes both answers as one text. Reads
+  # same timed decision; the first Operator authorization line quotes both answers as one text. Reads
   # ITEM 6 ONLY (item6()).
   item6 "$body"
-  case "$I6" in *'On an `approved-deferral` the lead writes `Deferred through: S<n> | <id>[, <id>...]` on the entry, in the same edit as its status, with n from that answer and each failing test id the deferral covers as the smoke output reports it, and the entry'"'"'s first `Operator authorization:` line quotes both answers whole, a ` (Recommended)` suffix included, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`). No other disposition writes the field'*) : ;; *) echo "ITEM6-DEFERRED: item 6 does not write the Deferred through field on an approved-deferral, both answers quoted on the first Operator authorization line" ;; esac
-  case "$I6" in *'The lead asks for the disposition by `AskUserQuestion` with a second question in the same call, asking the last sprint a deferral covers, whose options are exactly `Deferred through S<N>` to `Deferred through S<N+3>`'*) : ;; *) echo "ITEM6-ASK: item 6 does not ask the through-sprint as a second question with options S<N> to S<N+3>" ;; esac
+  case "$I6" in *'On an `approved-deferral` the lead writes `Deferred through: S<n> | <id>[, <id>...]` on the entry, in the same edit as its status, with n from that sprint and each failing test id the deferral covers as the smoke output reports it. When the operator answered, the entry'"'"'s first `Operator authorization:` line quotes both answers whole, a ` (Recommended)` suffix included, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`). No other disposition writes the field'*) : ;; *) echo "ITEM6-DEFERRED: item 6 does not write the Deferred through field on an approved-deferral, both answers quoted on the first Operator authorization line" ;; esac
+  case "$I6" in *'The lead puts the disposition as ONE timed decision (`escalations.md`, "Timed decisions") that also names the last sprint a deferral covers, whose options are exactly `Deferred through S<N>` to `Deferred through S<N+3>`'*) : ;; *) echo "ITEM6-ASK: item 6 does not name the through-sprint in the same timed decision, from S<N> to S<N+3>" ;; esac
   case "$I6" in *'one of them marked `(Recommended)`, and whose question text cites the `HARD_BLOCK` entry by `path:line`'*) : ;; *) echo "ITEM6-BADGE: item 6 does not badge one through-sprint option and cite the HARD_BLOCK entry by path:line" ;; esac
   # VISUAL: §4 must tell the writer to record the tokens Check 5 of validate-mandatory-rules.sh
   # reads in the gate-log section. Keyed on §4, so a mention elsewhere does not satisfy it.
@@ -323,7 +323,7 @@ check() {
   fl="$(grep "^P"$'\t' <<<"$s5" | cut -f2- | flat)"
   case "$fl" in *"$LOCKED_GATE"*) : ;; *) echo "LOCKED-GATE: §5 prose does not withhold the checkpoint while a locked requirement lacks a recorded disposition" ;; esac
   case "$fl" in *"$LOCKED_REPLY"*) : ;; *) echo "LOCKED-GATE: §5 prose does not say an operator reply to the checkpoint is no recorded disposition" ;; esac
-  case "$fl" in *"$LOCKED_CHANNEL"*) : ;; *) echo "LOCKED-CHANNEL: §5 prose does not pause and stop for the disposition before the checkpoint" ;; esac
+  case "$fl" in *"$LOCKED_CHANNEL"*) : ;; *) echo "LOCKED-CHANNEL: §5 prose does not hold the checkpoint for the disposition" ;; esac
   case "$fl" in *"$LOCKED_DEFER"*) : ;; *) echo "LOCKED-DEFER: §5 prose does not make a locked-requirement approved-deferral write Deferred through naming the CO items it parks" ;; esac
   case "$fl" in *"$LOCKED_DEFER_ASK"*) : ;; *) echo "LOCKED-DEFER: §5 prose does not ask the locked-requirement deferral's last sprint as section 3 item 6 asks it" ;; esac
   case "$fl" in *"$LOCKED_FINAL"*) : ;; *) echo "LOCKED-FINAL: §5 prose does not defer an undelivered phased bullet at the plan's final checkpoint" ;; esac
@@ -440,6 +440,7 @@ case "$_wd$_wg" in
 esac
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 . "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$DIR/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
 . "$DIR/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
 inproc_load "$DVR" || { echo "FIXTURE BROKEN: sourcing $DVR defined nothing" >&2; exit 2; }
 declare -F dvr_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $DVR defined no dvr_main (the subject must be loadable)" >&2; exit 2; }
@@ -673,6 +674,53 @@ else badf '%-18s the not-yet-due arm is wrong (rc=%s: %s)' "g-not-yet-due" "$(ca
 if [ "$(cat "$EQ/g-nyd-pl.rc")" = 0 ] && grep -qxF 'GREEN=2 FAIL=0 NOT-YET-DUE=4 WAIVED-BY-RULING=0' "$EQ/g-nyd-pl.out" && ! grep -q '^FAIL' "$EQ/g-nyd-pl.out"; then
   okf '%-18s plain discharge (the §4b call) leaves the same NOT-YET-DUE rows quiet, exit 0' "g-nyd-plain"
 else badf '%-18s plain discharge failed on NOT-YET-DUE rows (rc=%s: %s)' "g-nyd-plain" "$(cat "$EQ/g-nyd-pl.rc")" "$(cat "$EQ/g-nyd-pl.out")"; fi
+
+# timed-waiver world: a waiver row whose entry carries a timed decision in place of the quote.
+W3="$WORK/dvworld3"; mkdir -p "$W3/_bmad-output/implementation-artifacts" "$W3/docs/escalations" "$W3/bin"
+cp "$DVR" "$W3/bin/deploy-validate-run.sh"; timed_answer "$W3/bin"
+printf '%s\n' 'deferred_ac_discharge:' "discharge: s-t AC1 $DR WAIVED-BY-RULING ESC-T" > "$W3/_bmad-output/implementation-artifacts/gate-log.md"
+printf '%s\n' '## [ESC-T] [lead] - x' '**Status:** OVERRIDDEN' '**Timed decision:** DP-31-1' > "$W3/docs/escalations/pending.md"
+for m in "yes s-t AC1" "no s-t AC2"; do
+  ( INPROC_LOADED="$DVR"; AI_DLC_PROJECT_ROOT="$W3" AI_DLC_STATE_DIR=_bmad-output STUB_RELEASES="DP-31-1 --release WAIVE ${m#* }" inproc_run "$W3/bin/deploy-validate-run.sh" dvr_main discharge 31 ) \
+    > "$EQ/g-timed-${m%% *}.out" 2>&1 </dev/null; echo "$?" > "$EQ/g-timed-${m%% *}.rc"
+done
+if [ "$(cat "$EQ/g-timed-yes.rc")" = 0 ] && grep -q '^KEY s-t AC1 WAIVED-BY-RULING ' "$EQ/g-timed-yes.out" \
+   && [ "$(cat "$EQ/g-timed-no.rc")" = 1 ] && grep -q '^FAIL discharge waiver s-t AC1 .*DP-31-1' "$EQ/g-timed-no.out"; then
+  okf '%-18s a waiver whose timed decision releases this story and AC is met; one released for another AC FAILs by the decision id' "g-timed"
+else badf '%-18s the timed waiver is wrong (yes rc=%s: %s / no rc=%s: %s)' "g-timed" "$(cat "$EQ/g-timed-yes.rc")" "$(cat "$EQ/g-timed-yes.out")" "$(cat "$EQ/g-timed-no.rc")" "$(cat "$EQ/g-timed-no.out")"; fi
+
+# route world: step 7 writes the snapshot only for a released checkpoint; retro-close.sh asks `routed` the same question.
+for b in snapshot-update.sh timed-decision.sh; do
+  printf '%s\n' '#!/bin/bash' 'case "$1" in arm) echo "TIMED-ARM: ${STUB_ARM:-OK}"; [ -z "${STUB_ARM:-}" ]; exit ;; --set) echo "$2 $3" >> "$RT_LOG"; exit 0 ;; esac' > "$W3/bin/$b"
+done
+printf '%s\n' 'case "$*" in "verify ${STUB_RELEASES:-none}") echo "MATCH a b c"; exit 0 ;; esac; echo "TIMED-UNBOUND $*"; exit 2' >> "$W3/bin/timed-decision.sh"
+cp "${DVR%/*}/file-mtime.sh" "$W3/bin/"
+mkdir -p "$W3/_bmad-output/implementation-artifacts/s31"; : > "$W3/_bmad-output/implementation-artifacts/s31/production-validation-checkpoint.md"
+printf '%s\n' '## 2001-01-01T00:00:00Z -- (typed)' 'validated' '' '## 2026-12-01T10:00:01Z -- (typed)' 'validated: early' '' '## 2999-01-01T00:00:00Z -- (typed)' 'validated: go on' > "$W3/_bmad-output/operator-requests-history.md"
+printf '%s\n' '## [checkpoint DP-31-7] [lead] - 2026-12-01T10:00:00Z' '**Decision/Question:** source: recommendation, ROUTE retro S31' '**Veto window:** open - DP-31-7' > "$W3/docs/escalations/pending.md"
+rt() { # <cell> <what the stub releases> <args...> -> $EQ/<cell>.{out,rc,set}
+  local c="$1" r="$2"; shift 2; : > "$EQ/$c.set"
+  ( INPROC_LOADED="$DVR"; AI_DLC_PROJECT_ROOT="$W3" AI_DLC_STATE_DIR=_bmad-output RT_LOG="$EQ/$c.set" STUB_RELEASES="$r" inproc_run "$W3/bin/deploy-validate-run.sh" dvr_main "$@" ) > "$EQ/$c.out" 2>&1 </dev/null; echo "$?" > "$EQ/$c.rc"
+}
+rt_is() { # <cell> <rc> <snapshot writes> <text> <what it shows>
+  local n; n="$(grep -c . "$EQ/$1.set")" || n=0
+  if [ "$(cat "$EQ/$1.rc")" = "$2" ] && [ "$n" = "$3" ] && grep -qF -- "$4" "$EQ/$1.out"; then okf '%-18s %s' "$1" "$5"
+  else badf '%-18s rc=%s writes=%s: %s' "$1" "$(cat "$EQ/$1.rc")" "$n" "$(cat "$EQ/$1.out")"; fi
+}
+RT_OK="DP-31-7 --closed --release ROUTE retro S31"
+rt g-routed-open "" routed 31;                 rt_is g-routed-open 1 0 "DP-31-7, the checkpoint decision of S31, is neither released nor answered" "an open checkpoint decision holds the retro merge"
+rt g-route-dp "$RT_OK" route retro 31 DP-31-7; rt_is g-route-dp 0 2 "released by timed decision DP-31-7" "a released decision routes, two snapshot writes"
+rt g-route-other "$RT_OK" route next 31 DP-31-7; rt_is g-route-other 1 0 "does not release ROUTE next S31" "the same decision does not route to the other step, nothing written"
+STUB_ARM=FAIL rt g-route-arm "$RT_OK" route retro 31 DP-31-7; rt_is g-route-arm 1 0 "ROUTE: HARD_BLOCK arm" "an undated irreversible decision stops the route"
+rt g-route-old "" route retro 31 --operator-reply "2001-01-01T00:00:00Z -- (typed)"; rt_is g-route-old 1 0 "is not later than the checkpoint (2026-12-01T10:00:00Z)" "a message older than the checkpoint is not a reply to it"
+rt g-route-none "" route retro 31 --operator-reply "2999-01-01T00:00:01Z -- (typed)"; rt_is g-route-none 1 0 "holds no message headed" "a heading the history does not hold is refused"
+rt g-route-reply "" route retro 31 --operator-reply "2999-01-01T00:00:00Z -- (typed)"; rt_is g-route-reply 0 2 "  validated: go on" "a later message routes and its body is printed"
+cp "$W3/docs/escalations/pending.md" "$W3/pend.keep"; sed 's/^\*\*Operator reply:.*/**Operator reply:** 2001-01-01T00:00:00Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
+rt g-routed-old "" routed 31;                  rt_is g-routed-old 1 0 "is not later than the checkpoint (2026-12-01T10:00:00Z)" "a reply line naming a message older than the checkpoint answers nothing"
+sed 's/^\*\*Operator reply:.*/**Operator reply:** 2026-12-01T10:00:01Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
+rt g-routed-touched "" routed 31;              rt_is g-routed-touched 0 0 "answered by the operator's message 2026-12-01T10:00:01Z" "one second after the decision was filed is later, though the checkpoint file was written since"
+cp "$W3/pend.keep" "$W3/docs/escalations/pending.md"
+rt g-routed-reply "" routed 31;                rt_is g-routed-reply 0 0 "answered by the operator's message 2999-01-01T00:00:00Z" "the reply route recorded answers the retro merge"
 
 # --- arm f: `pvc` renders the layer-entry audit record into the Deployment block; twins one property apart ---
 mkdir -p "$W/_bmad-output/implementation-artifacts/s11"

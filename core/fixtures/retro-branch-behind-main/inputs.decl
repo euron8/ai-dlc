@@ -33,3 +33,5 @@ core/scripts/label-source-check.sh
 core/skills/ai-dlc/escalations.md
 # Part 3b: the pipeline-state partition seeded into each hook-dirt world, read by retro-close.sh land.
 core/schemas/pipeline-state-paths.json
+# Part 4: the stub of timed-decision.sh the checkpoint cells ask.
+core/fixtures/lib/timed-stub.sh

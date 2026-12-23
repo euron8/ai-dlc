@@ -199,11 +199,16 @@ production code has crossed the discriminator, and that is a hand-back, not an e
   away. That is the failure winning, and it is the one repair whose cost lands on someone
   who was not in the room.
 - Do not provision new infrastructure, change an instance class, or take any action with a
-  recurring cost without the operator's explicit authorization. Spend is a decision, not a
-  repair.
+  recurring cost without the operator's explicit authorization; under a timed
+  decision you prepare it and the lead runs it. Spend is a decision, not a repair.
 - Do not perform a destructive or irreversible operation — dropping data, deleting a
   volume, rotating a credential others depend on, forcing a rollback that discards state —
-  without the operator's explicit authorization, stated for that specific action.
+  without the operator's explicit authorization, stated for that specific action; under a timed
+  decision you prepare it and the lead runs it.
+- Under a timed decision, stage a change to stored data and a change to live access or
+  credentials, and leave it for the operator to fire. Prepare any other act and hand the lead the
+  one exact command the decision names: the lead runs it, and you never run
+  `timed-decision.sh pre-act` or that command yourself.
 - Do not add mechanism the diagnosis did not ask for (Rule 26). Your repairs are the
   smallest changes that close the finding.
 - Do not re-run the deployment step yourself unless the lead dispatched you to. You repair;

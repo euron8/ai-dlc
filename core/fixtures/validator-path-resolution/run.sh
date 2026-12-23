@@ -334,6 +334,9 @@ argv_for() {
     # specs/s1/ is absent under every root; each line on that path names the absolute specs dir it
     # resolved, so the two roots answer differently. Same floor: the root is CONSULTED.
     validate-spec-shape.sh)  printf '%s' "--sprint 1 --gate-step x.md" ;;
+    # A bare run stops at its usage line. With this argv the escalation files under the resolved root carry no such
+    # decision, and the refusal names that root. Same floor: the root is CONSULTED.
+    timed-decision.sh)              printf '%s' "verify DP-1-1 --release HOLD k" ;;
     gate-transition.sh)             printf '%s' "vpr-1 1 -C $WORK/vpr-no-worktree --base vpr-base --sprint 1 --story-file docs/stories/story-1.md" ;;
     *)                              printf '%s' "" ;;
   esac

@@ -1641,6 +1641,23 @@ else
   bad "part 4 battery: expected [$EXPECTED4], got [$GOT4]; cli twin p4-merge-open-cli: $_t4"
 fi
 
+# The checkpoint's own decision to route here, read before the merge through the real deploy-validate-run.sh beside the
+# engine copy and a stub of timed-decision.sh: open, nothing is merged; released, the merge runs.
+. "$DIR/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
+timed_answer "$T5"; cp "$TOOLS/deploy-validate-run.sh" "$T5/deploy-validate-run.sh"
+for w in route-open route-released route-other; do
+  cp -R "$P4/merge-ok" "$P4/$w"; write_gh_stub "$P4/$w"; mkdir -p "$P4/$w/cwd/docs/escalations"
+  printf '%s\n' '## [route DP-900-1] [lead] - x' '**Decision/Question:** source: recommendation, ROUTE retro S900' '**Veto window:** open - DP-900-1' > "$P4/$w/cwd/docs/escalations/pending.md"
+  # route-other: the open decision is an earlier sprint's, and the snapshot names the one being closed.
+  mkdir -p "$P4/$w/cwd/_bmad-output"; printf -- '- **sprint_id**: %s\n' "$([ "$w" = route-other ] && echo 901 || echo 900)" > "$P4/$w/cwd/_bmad-output/pipeline-snapshot.md"
+  rel="DP-900-1 --closed --release ROUTE retro S900"; [ "$w" = route-released ] || rel="DP-900-1 --closed --release ROUTE next S900"
+  ( cd "$P4/$w/cwd" && export STUB_RELEASES="$rel" && AI_DLC_PROJECT_ROOT="$P4/$w/cwd" PATH="$P4/$w:$PATH" inproc_run "$T5/retro-close.sh" rc_main merge 42 ) > "$P4/$w.o" 2>&1; r=$?
+  case "$w" in
+    route-open) if [ "$r" = 1 ] && grep -q '^MERGE: HARD_BLOCK checkpoint ' "$P4/$w.o" && [ ! -e "$P4/$w/calls.log" ]; then ok "part 4 $w: the checkpoint decision is open, so nothing is merged"; else bad "part 4 $w: rc $r $(cat "$P4/$w.o")"; fi ;;
+    *) if [ "$r" = 0 ] && grep -qx 'MERGE: merged' "$P4/$w.o" && grep -q '^accepted merge$' "$P4/$w/calls.log"; then ok "part 4 $w: the decision is released, or another sprint's, and the merge runs"; else bad "part 4 $w: rc $r $(cat "$P4/$w.o")"; fi ;;
+  esac
+done
+
 fi
 
 # ============================================================================
@@ -2008,4 +2025,4 @@ echo
 if [ "$PENDN" -gt 0 ]; then
   echo "retro-branch-behind-main: $PENDN PENDING row(s) skipping $SKIPPED -- their subjects have not arrived in this retro.md"
 fi
-report_end retro-branch-behind-main "$((34 - SKIPPED + PENDBAD))"
+report_end retro-branch-behind-main "$((37 - SKIPPED + PENDBAD))"

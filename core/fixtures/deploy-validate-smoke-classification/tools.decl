@@ -25,3 +25,5 @@ mkdir
 basename
 head
 tail
+stat
+date

@@ -56,6 +56,13 @@ discriminating probe, and CLAUDE.md's builder steps; the gate runs everything el
 Load from peer ai-dlc sessions on the lead's batch is the lead's to schedule.
 
 - An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; it is never left only as backlog items.
+- A release's pre-check and push go ahead of every session run, which is held or stopped to make room. The lead alone starts a pre-check with `AI_DLC_SLOT_CLASS=release` and edits the pool's policy; `core/scripts/slot-pool.sh` then serves `release` first once class minimums are met, and moves a running width down or up with the policy, never above its named cap (with none, the larger of the processor count and its start ceiling), with no run stopped.
+- Grant and stop on box readings, never on a count of sessions, traces or ended runs or a fixed threshold. Hot is not saturated: hold or stop for load only on about five minutes of work slowing, the newest run first, re-granted first.
+- A grant is sent when the run may start and names a cap or none: with none the run starts with `AI_DLC_FIXTURE_JOBS` unset (`env -u`) and no `--jobs`, and the pool sets its width (`<vs>/slot-pool/log` keeps every run's pool lines); grant session runs after a release pre-check exits, never just before its fixture section. Before granting a pregate, check its files for overlap with the bundle about to be stamped or landed.
+- No session blocks in the foreground on the box or on a run: background it and use exit notices.
+- Name another project as the load's source only after a per-process check (process group, cwd).
+- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL and never the pregate pid alone; then read `bash core/scripts/slot-pool.sh status` until none of its slots is live, and check that every listed pid is gone.
+- Derive an ETA from recorded unit costs, never a rate.
 
 ## No needless timing runs
 

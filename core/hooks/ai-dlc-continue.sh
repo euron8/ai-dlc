@@ -1679,7 +1679,7 @@ answers UNFILLED, and continue." \
     STALLED)
       WHAT="The cycle has held a blocking MAJOR count above \`MAJOR_EXIT_CEILING\`, at no more than \`CRITICAL_EXIT_CEILING\` CRITICAL, without reducing it across more than \`STALL_THRESHOLD\` consecutive passes. It is neither converging nor diverging -- it is STALLED. Each repair rewrites the prose around a claim nobody verified, and the next pass falsifies the rewrite with one more counterexample. Passes are buying counterexamples, not convergence." ;;
     CEILING)
-      WHAT="This series has taken the sanctioned resolution exit more times than \`RESOLUTION_CEILING\` allows without converging, and its newest record (through \`$(basename "$CYCLE_PASS")\`) declares an UNANCHORED kind -- \`CHANGE_APPROACH\` or \`RESTART_CYCLE\`, which no byte-level predicate can check. The cycle is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to \`CUT_SCOPE\` (the artifact must shrink) or \`REVERT_REPAIR\` (\`artifact_sha_after\` must match bytes an earlier pass notarized)." ;;
+      WHAT="This series has taken the sanctioned resolution exit more times than \`RESOLUTION_CEILING\` allows without converging, and its newest record (through \`$(basename "$CYCLE_PASS")\`) declares an UNANCHORED kind -- \`CHANGE_APPROACH\` or \`RESTART_CYCLE\`, which no byte-level predicate can check. The cycle is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to \`CUT_SCOPE\` (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or \`REVERT_REPAIR\` (\`artifact_sha_after\` must match bytes an earlier pass notarized)." ;;
     CAPPED)
       WHAT="The series is CAPPED at p3: \`$(basename "$CYCLE_PASS")\` is pass 3 or later and does not stamp \`EXIT_CONDITION_MET\` (or a later pass ran past such a pass without a valid record). A series is bounded at p3, and another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write \`s<N>/<artifact>-resolution-p<M>.md\` resolving the capped pass (\`CUT_SCOPE\`, \`REVERT_REPAIR\`, or \`CHANGE_APPROACH\` for a ruled repair-once-more, which \`RESOLUTION_CEILING\` counts), and have the next pass declare it in \`resolves_divergence:\`." ;;
     *)
@@ -1722,7 +1722,9 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
    what diverged, and doing it again is not a resolution. A resolution changes WHAT IS
    UNDER REVIEW:
      REVERT_REPAIR   put the artifact back to a state an earlier pass actually reviewed
-     CUT_SCOPE       remove the contested scope; the artifact must get SMALLER
+     CUT_SCOPE       remove the contested scope; the artifact gets SMALLER, or scope_delta quotes
+                     20 or more removed bytes (this checkout must still hold the reviewed
+                     text: the pass's snapshot, or a commit)
      CHANGE_APPROACH a different approach entirely, on the operator's authority
      RESTART_CYCLE   abandon the series, archive it, and start over
    Write the resolution record -- planning-artifacts/<sprint>-<artifact>-resolution-p<N>.md
@@ -2038,7 +2040,7 @@ h13_fire() { # -> 0 when the pause-turn arm blocks this Stop
 # Check 0g: a timed decision whose time has passed
 # -----------------------------------------------------------------------------
 # An open timed entry in docs/escalations/pending.md whose `**Proceeds at:**` has passed and which carries no
-# `**Proceeded:**` line is work the lead owes now (rule-11.md, the timed route). The Stop is blocked once with
+# `**Proceeded:**`, `**Act check:**` or `**Not taken:**` line is work the lead owes now (rule-11.md, the timed route). The Stop is blocked once with
 # each such id. The entry on disk is the whole state, so a compaction or a dead beat loses nothing.
 #
 # DEGRADES TO SILENCE: no pending.md, a missing or unparseable time, a session that is not the /ai-dlc lead, and
@@ -2059,7 +2061,7 @@ dp_due_read() { # -> DP_DUE, the due ids, comma-joined
     v == "**Status:** DECIDED_AUTONOMOUSLY" { st = 1 }
     index(v, "**Decision/Question:** source: recommendation") == 1 { src = 1 }
     v ~ /^\*\*Proceeds at:\*\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9](\.[0-9]+)?)?Z$/ { at = substr(v, 18, 16) }
-    index(v, "**Proceeded:**") == 1 { done = 1 }
+    index(v, "**Proceeded:**") == 1 || index(v, "**Act check:**") == 1 || index(v, "**Not taken:**") == 1 { done = 1 }
     END { flush(); print out }' "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null)" || DP_DUE=""
 }
 dp_due_pause_ok() { # -> 0 when no operator pause stands in the way
@@ -2079,7 +2081,7 @@ if [ -n "$DP_DUE" ] && [ "$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // f
       echo "- Due and not proceeded on: ${DP_DUE}; blocked once"
       echo ""
     } >> "$LOG_FILE"
-    jq -n --arg r "AI/DLC: the proceed time of ${DP_DUE} has passed (docs/escalations/pending.md) and no \`**Proceeded:**\` line is recorded. For each one, proceed on its (Recommended) option now, unless the operator has answered THIS decision since its block: record \`**Proceeded:** <UTC ISO>\` in the entry first, then write its resolution record or dispatch the work. If the operator did answer it, apply that answer and close its veto window instead (rule-bodies/rule-11.md, the timed route). This block fires once; the next Stop is allowed." \
+    jq -n --arg r "AI/DLC: the proceed time of ${DP_DUE} has passed (docs/escalations/pending.md) and no \`**Proceeded:**\` line is recorded. For each one, proceed on its (Recommended) option now, unless the operator has answered THIS decision since its block: record \`**Proceeded:** <UTC ISO>\` in the entry first, then write its resolution record or dispatch the work. Where escalations.md, Timed decisions, releases it, \`timed-decision.sh proceed\` with its \`--release\` writes that line, or \`pre-act\` for an act that cannot be undone. If the operator did answer it, apply that answer and close its veto window instead (rule-bodies/rule-11.md, the timed route). This block fires once; the next Stop is allowed." \
       '{decision:"block",reason:$r,suppressOutput:true}'
     exit 0
   fi
@@ -2096,7 +2098,7 @@ if [ -f "$PAUSE_FLAG" ]; then
       echo "- The lead touched the pause flag this turn and the reply names no operator action; blocked once"
       echo ""
     } >> "$LOG_FILE"
-    jq -n --arg r "AI/DLC: you paused the pipeline in this turn, and the reply does not say what you need from the operator. End the turn on what you need: put a decision with AskUserQuestion, one option badged (Recommended) and each premise cited by path:line; or end the reply with a final line opening \`Operator action:\` that names the exact action (for a handoff, the \`/ai-dlc resume\` block). This block fires once; the next Stop is allowed." \
+    jq -n --arg r "AI/DLC: you paused the pipeline in this turn, and the reply does not say what you need from the operator. End the turn on what you need: put a decision as a timed DECISION PENDING block (rule-bodies/rule-11.md), one option badged (Recommended) and each premise cited by path:line; or end the reply with a final line opening \`Operator action:\` that names the exact action (for a handoff, the \`/ai-dlc resume\` block). This block fires once; the next Stop is allowed." \
       '{decision:"block",reason:$r,suppressOutput:true}'
     exit 0
   fi
@@ -2116,7 +2118,7 @@ if [ -f "$PAUSE_FLAG" ]; then
       echo "- Pause allowed; the reply's final line is a question and the turn carries no AskUserQuestion"
       echo ""
     } >> "$LOG_FILE"
-    jq -n --arg m "AI/DLC: the pipeline is PAUSED and the last line of the reply above is a question. If it is a decision for you, it is in that final paragraph -- it sits inside the recap and is easy to read past. A Rule 11(a) ambiguity question is put with AskUserQuestion; the Production Validation Checkpoint is asked in prose." \
+    jq -n --arg m "AI/DLC: the pipeline is PAUSED and the last line of the reply above is a question. If it is a decision for you, it is in that final paragraph -- it sits inside the recap and is easy to read past. A decision is put as a timed DECISION PENDING block (rule-bodies/rule-11.md), the Production Validation Checkpoint included." \
       '{systemMessage:$m}'
   fi
   exit 0
@@ -2382,7 +2384,7 @@ REASON="Pipeline is active. You ended your turn without a tool call. This may be
 
 CHECK BEFORE ACTING: Did you just complete a sub-skill and need to present its output before invoking the next one? If so, this is a FALSE POSITIVE — combine the presentation with the next tool call in your next response. Do NOT skip steps to avoid this hook.
 
-If you genuinely have no next action: create the pause flag (touch _bmad-output/pipeline-paused.flag). PVC, handoff and a gate failure awaiting a human are EXAMPLES, not the closed set. A Rule 11(a) AMBIGUITY QUESTION IS NOT ON THIS LIST at any severity: it is put with AskUserQuestion, which holds the turn open, and it sets no flag. An UNATTENDED SESSION is one too: no genuine operator turn has occurred at all, every user-role turn having been raised by the harness rather than typed by a human. DERIVE that, never feel it — scripts/ai-dlc/validate-steering-budget.sh already classifies harness-raised turns against the declaration in schemas/harness-origin.json, and _bmad-output/operator-requests-history.md records the genuine ones keyed by session. A quiet stretch is not evidence. Having no next action is the condition; not wanting to take one is not.
+If you genuinely have no next action: create the pause flag (touch _bmad-output/pipeline-paused.flag). Handoff and a push refused by its hook are EXAMPLES, not the closed set. While a timed decision is open, re-arm its wait-beat and leave the pause flag alone. A Rule 11(a) AMBIGUITY QUESTION IS NOT ON THIS LIST at any severity: it is put as a timed DECISION PENDING block (rule-bodies/rule-11.md), and it sets no flag. An UNATTENDED SESSION is one too: no genuine operator turn has occurred at all, every user-role turn having been raised by the harness rather than typed by a human. DERIVE that, never feel it — scripts/ai-dlc/validate-steering-budget.sh already classifies harness-raised turns against the declaration in schemas/harness-origin.json, and _bmad-output/operator-requests-history.md records the genuine ones keyed by session. A quiet stretch is not evidence. Having no next action is the condition; not wanting to take one is not.
 
 IF YOU ARE WAITING ON A TEAMMATE, this block means NO LIVE WAIT-BEAT IS ARMED. Your turn may end during a join only while _bmad-output/.beat-inflight holds a future epoch, and the ONLY thing that writes it is scripts/ai-dlc/wait-for-deliverable.sh, on its sleeping path. Four ways you can believe you have a beat and not have one: (1) a hand-rolled sleep/stat/until loop — it writes no marker, and is the Rule 29 Check A violation gate Check 25 counts; (2) a foreground call — its exit trap clears the marker before your turn ends; (3) a call that RETURNED INSTANTLY because every target was already on disk; (4) a second beat chained into the same Bash call as another. Do NOT emit filler tool calls to get past this block. Re-arm the real beat and end your turn in the SAME response: Bash(run_in_background: true) scripts/ai-dlc/wait-for-deliverable.sh <path> [<path>...] -- that is the bare beat; a teammate's markdown result file whose dispatch's spawn-ledger row carries mark rendered is re-armed with --complete --dispatch <agentId>, exactly as _gate-procedures.md, Bounded-join beat, renders it.
 
@@ -2399,9 +2401,9 @@ FIDELITY CHECK: Do NOT pattern-match on prior sprint execution. Re-read the curr
 if pq_fire; then
   REASON="RULE 11(a) -- THE LAST LINE OF YOUR REPLY IS A QUESTION AND THIS TURN CARRIES NO AskUserQuestion. A question left in prose with no pause flag is not a pause: the pipeline blocks, you are told to create the flag, and a flag on its own does not make the question visible. Take whichever of the two readings you are in.
 
-(i) A Rule 11(a) AMBIGUITY QUESTION: put it with AskUserQuestion, every option stating its effect and the value it leaves in force, the option you recommend badged \`(Recommended)\` -- an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) included: you recommend, the operator decides; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked -- and set NO pause flag -- the tool holds the turn open, so a flag there is a pause nobody clears. Every question badges one option \`(Recommended)\` and cites each premise it states as fact by path:line, or carries \`No premise: <reason>\`; \`ai-dlc-ask-shape.sh\` denies a question missing either.
+(i) A Rule 11(a) AMBIGUITY QUESTION: put it as a timed DECISION PENDING block (rule-bodies/rule-11.md) or, only where a step prescribes it, with AskUserQuestion, every option stating its effect and the value it leaves in force, the option you recommend badged \`(Recommended)\` -- an operator-owned value (a value the operator alone owns and no operator answer fixes: a config leaf, a money-path threshold, a byte-pin, an LR-/LRC- id, a D-<n> decision) included: you recommend, the operator decides; a design choice a source settles that leaves every such value in force decides no value, so it is decided and listed under the checkpoint's For Your Information, not asked -- and set NO pause flag -- either form waits by itself, so a flag there is a pause nobody clears. Every question badges one option \`(Recommended)\` and cites each premise it states as fact by path:line, or carries \`No premise: <reason>\`; \`ai-dlc-ask-shape.sh\` denies a question missing either.
 
-(ii) The PRODUCTION VALIDATION CHECKPOINT: that is asked in prose, so touch _bmad-output/pipeline-paused.flag and end the turn again (Rule 3).
+(ii) The PRODUCTION VALIDATION CHECKPOINT: that is asked in prose, with the timed decision that routes the sprint: end the turn on both, keep that decision's wait-beat armed and leave the pause flag alone.
 
 ${REASON}"
 fi

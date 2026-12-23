@@ -1,0 +1,5 @@
+# pull-resolve-empty-range's starts of core/skills/ai-dlc-update/reconcile/pull.sh (BL-879 grammar). Every other drive is
+# in process: run.sh loads the subject once (inproc_load) and calls pl_main through pl. One cli cell per distinct outcome
+# of resolve on a range (the EMPTY-RANGE line, the RESOLVE line), each compared byte for byte with the in-process call.
+cli core/skills/ai-dlc-update/reconcile/pull.sh cli-empty
+cli core/skills/ai-dlc-update/reconcile/pull.sh cli-resolve

@@ -706,6 +706,14 @@ SKILL_INVOCATION_PROVENANCE_END -->
    `findings_major_underived:` and `findings_major_repair_introduced:` only while the merge's newest
    write-ledger row for that pass records its bytes; on a pass whose bytes differ from that row both
    read 0 and every MAJOR blocks, so never edit a merged pass file.
+
+   **A pass that meets the ceiling only because its repair-introduced MAJORs were subtracted is
+   PROVISIONAL: it does not end the series.** The merge stamps it `EXIT_CONDITION_NOT_MET` and prints
+   a NOTE. Repair its MAJORs, then dispatch ONE full-width confirming pass as the next pass number, over
+   the parts `--derived-map` prints. `--cycle-state` answers `CONTINUE` at any pass number, so no
+   resolution record is owed and the confirming pass declares no `resolves_divergence:`. The confirming
+   pass may close on the same subtraction; numbered 3 or more and not met, it caps the series. A pass
+   whose header carries no `repair_share_measure:` is never provisional.
 4. Append the step's changelog ("Where a changelog is written" below), then proceed to
    the step's next action.
 
@@ -922,7 +930,7 @@ Rule 8 cycle does not end. It waits. Execute this, in this order. You cannot ski
 PreToolUse hook denies every `Agent` / `Skill` / `Task` dispatch until step 3 has produced a file.
 
 A p3 that does not stamp `EXIT_CONDITION_MET` CAPS the series (`--cycle-state` state `CAPPED`, exit 3)
-and STOPS it exactly as a STALL does: its record is `s<N>/<artifact>-resolution-p3.md`, resolving
+and STOPS it exactly as a STALL does, unless it is PROVISIONAL ("Validation cycle" item 3): its record is `s<N>/<artifact>-resolution-p3.md`, resolving
 `<artifact>-adversarial-p3.md`, and the next pass declares it in `resolves_divergence:`. Every sharded
 pass after a series' first reviews the REPAIR: dispatch it over the parts
 `scripts/ai-dlc/merge-adversarial-shards.sh [--document <artifact path> | --subject <N> --base <base sha>] --derived-map <that dir>` prints (files mode prints the full map; document and subject modes narrow by part digest, and a full map carries its `full width:` reason) plus the cross shard,
@@ -1009,7 +1017,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    | kind | what it means | what the gate checks |
    |---|---|---|
    | `REVERT_REPAIR` | put the artifact back to a state an earlier pass reviewed | `artifact_sha_after` must equal some earlier pass's `artifact_sha` |
-   | `CUT_SCOPE` | remove the contested scope | `artifact_bytes_after` **<** `artifact_bytes_before` |
+   | `CUT_SCOPE` | remove the contested scope | `artifact_bytes_after` **<** `artifact_bytes_before`, or `scope_delta` quotes (in `"` or backticks) at least 20 bytes the resolved pass reviewed that are gone from the artifact, when this checkout still holds those reviewed bytes (the pass's snapshot, or a commit) |
    | `CHANGE_APPROACH` | a different approach, on the operator's authority | sha changed; `scope_delta` present |
    | `RESTART_CYCLE` | abandon the series and start over | as above, **plus** the passes MOVED to an existing `archive:` dir |
    | `REOPEN_AFTER_MET` | the series had already stamped `EXIT_CONDITION_MET` and the artifact moved after it | sha changed; `scope_delta` names what moved |
@@ -1017,7 +1025,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    **For the requirements subject** the record's `artifact:` is the subject manifest, and
    `artifact_sha_before` and `artifact_sha_after` each carry one `<stem>=<sha>` entry per subject
    file, every stem on both sides. `artifact_bytes_before` / `artifact_bytes_after` are the sums
-   over the subject files, so `CUT_SCOPE` compares summed bytes. `REVERT_REPAIR` matches per
+   over the subject files, so `CUT_SCOPE` compares summed bytes, or takes a quoted span gone from every subject file. `REVERT_REPAIR` matches per
    stem: every stem's after sha equals that stem's sha in one earlier pass's `artifact_sha`.
    Write the separator as `@` only if `scripts/ai-dlc/merge-adversarial-shards.sh --pair-sep`
    prints exactly `@`, otherwise `=`; both are accepted.
@@ -1047,7 +1055,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    each STOP the cycle and all three take this same exit, so a cycle stopped and released
    repeatedly reads to every one of them as a cycle being legitimately resolved. Arm I counts
    the records. Past the first, the newest one must declare `CUT_SCOPE` or `REVERT_REPAIR` —
-   the two kinds whose claim is checked against the bytes in the table above. A second
+   the two kinds whose claim is checked against the reviewed text in the table above. A second
    `CHANGE_APPROACH` or `RESTART_CYCLE` is the cycle trying again at the same size, nothing
    can check the claim, and the hooks deny every dispatch until the kind changes.
 
@@ -1359,7 +1367,8 @@ hand-off:
    or after it. A refusal naming a superseded writer that also wrote outside the part's files, or
    wrote at or after S_P, is a finding to adjudicate, never a timestamp to move.
 
-2. Only if the operator approves in this session: hand-assemble the record, with a disclosure
+2. Only if the operator approves in this session, by answer or by a timed decision released with
+   `--release DECLARE hand-assembled <the part>`: hand-assemble the record, with a disclosure
    header naming every unledgered file and the refusal's lines.
 
 **Shard by section (Rule 28, "Split dispatch": sections axis).** When the artifact is one
@@ -1548,6 +1557,10 @@ leave the work undone or finish it by editing past its own completion line.
 SKILL.md Rule 32 touchpoint V1 applies once the repair record is joined, before the next pass.
 Once the join is accepted, commit the repaired subject files (`git add` and `git commit`) before
 the next pass dispatches, so a later stop cannot blur joined edits with in-flight ones.
+
+**What the V1 consult weighs.** The V1 consult weighs the repaired subject and its repair record. A V1 remark on
+prose outside a resolution record's `ADVERSARIAL_RESOLUTION v1` block is not fixed before the next pass: the
+verification pass holds the record to its claim. A wrong field value inside that block is always corrected.
 
 **Then re-run the derivations, BEFORE dispatching the next pass:**
 

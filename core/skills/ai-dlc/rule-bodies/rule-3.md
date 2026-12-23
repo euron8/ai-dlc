@@ -13,19 +13,18 @@ THREE pause points exist where you stop and wait for human input:
   pause point upstream of planning. Confirm or correct the scope you
   already resolved; it is never a question about what to build.
 
-At a pause point -- and at any terminal STOP or integrity failure that
-awaits a human -- `touch _bmad-output/pipeline-paused.flag` before
+At any terminal STOP or integrity failure that
+awaits a human, `touch _bmad-output/pipeline-paused.flag` before
 ending the turn. The Stop hook recognizes an intentional pause by that
 flag alone; without it your pause reads as a stall and the hook returns
 a forced-continuation reason urging you to pair the text with a tool
 call, pushing you past the very checkpoint you stopped at.
 
-(a) and (d) are the exceptions and set NO flag. A decision under (a) ends
+(a), (b) and (d) set NO flag. A decision under any of them ends
 the turn on its timed `DECISION PENDING` block (`rule-bodies/rule-11.md`)
-with its beat in flight, which the Stop hook allows. (d), and any question a
-step prescribes, is solicited with `AskUserQuestion`, so the turn never ends
-and the Stop hook never runs. A flag set for either is a pause nobody clears. (b) sets the flag and
-ends the turn.
+with its beat in flight, which the Stop hook allows. A question a
+step prescribes with `AskUserQuestion` never ends the turn,
+so the Stop hook never runs. A flag set for any of these is a pause nobody clears.
 
 A pause or handoff turn ends on what it needs from the operator: a `DECISION PENDING — DP-<sprint>-<n>` block (`rule-bodies/rule-11.md`), a step-prescribed `AskUserQuestion`, or a final line opening `Operator action:` that names the exact action; at a handoff the final `/ai-dlc resume` block stands for that line.
 

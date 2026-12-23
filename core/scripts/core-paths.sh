@@ -559,6 +559,30 @@ EOT
     exit 0
   fi
 
+  # A TIMED DECISION CLEARS ONLY THE PATHS IT NAMES, one `CORE-EDIT <path>` each on its (Recommended) line, and
+  # never a path that decides whether a timed decision or a citation is genuine: those keep the operator's quote.
+  TIMED_CLEARED=""; TIMED_LEFT=""
+  case "$(printf '\n'; cat "$ESC" 2>/dev/null)" in *$'\n'"**Timed decision:** DP-"*)
+    cp_paths="$(awk 'NF { s = $0; sub(/^ *[^ ]+ /, "", s); i = index(s, " :: "); if (i > 1) s = substr(s, 1, i - 1); if (!(s in x)) { x[s] = 1; print s } }' <<<"$OFFENDERS")" \
+      || { TIMED_LEFT="  the touched paths could not be listed (awk exit $?), so no timed decision was asked"$'\n'; cp_paths=""; }
+    while IFS= read -r cp_p; do
+      [ -n "$cp_p" ] || continue
+      case "/$cp_p" in
+        */timed-decision.sh|*/validate-steering-budget.sh|*/validate-escalation-resolution.sh|*/core-paths.sh|/core/hooks/*|/.claude/hooks/*)
+          TIMED_LEFT="$TIMED_LEFT  $cp_p -- in the verifying chain: only the operator's quote clears it"$'\n'; continue ;;
+      esac
+      if cp_o="$(bash "$ESC_DIR/validate-escalation-resolution.sh" --any-authorized "$ESC" --timed-release CORE-EDIT --timed-target "$cp_p" --pending "$ESC" --pending "${ESC%.md}-archive.md" 2>&1)"; then
+        TIMED_CLEARED="$TIMED_CLEARED  $cp_p -- ${cp_o%%$'\n'*}"$'\n'
+      else cp_o="$(grep '^  DP-' <<<"$cp_o")"; TIMED_LEFT="$TIMED_LEFT  $cp_p -- ${cp_o%%$'\n'*}"$'\n'; fi
+    done <<<"$cp_paths" ;;
+  esac
+  if [ -n "$TIMED_CLEARED" ] && [ -z "$TIMED_LEFT" ]; then
+    echo "PASS (timed decision): core path(s) touched by non-reconcile commit(s), each named by a decision the"
+    echo "  operator was shown and let pass:"
+    printf '%s' "$TIMED_CLEARED"
+    exit 0
+  fi
+
   echo "FAIL: core path(s) edited in place by non-reconcile commit(s), no operator-authorization citation:"
   printf '%s' "$OFFENDERS"
   if [ -n "$CONTENT_NOREF" ]; then
@@ -567,6 +591,7 @@ EOT
     echo "  (for example because the update refs were pruned); a squash-merged pull is acquitted only"
     echo "  while its reconcile commit is still reachable from a branch or remote ref."
   fi
+  [ -z "$TIMED_LEFT" ] || { echo "  timed decisions:"; printf '%s%s' "$TIMED_CLEARED" "$TIMED_LEFT"; }
   printf '%s\n' "$AUTH_OUT" | sed 's/^/  /'
   exit 1
 fi

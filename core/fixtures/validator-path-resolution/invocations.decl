@@ -2,4 +2,4 @@
 # wrong root), 1 more per root-reading script (CLAUDE_PROJECT_DIR at another repo), plus the child starts
 # those scripts make, the control and decoy runs, and run.sh itself. Exception: resolve-record.sh is started
 # too, but it only defines functions and runs no command, so the counter logs none of its starts.
-380 *
+384 *

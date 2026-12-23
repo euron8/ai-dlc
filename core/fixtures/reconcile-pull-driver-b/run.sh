@@ -16,10 +16,11 @@
 #   S2     deliver renders one decisions row per register line the pull's --list-adjudications keys, and drops a model's
 #          equal-digest duplicate; other kinds and unkeyed rows stay.
 #   S2-fallback  a render that fails (no jq on PATH, a present register) prints the append instruction and deliver still succeeds; a healthy render prints none.
-#   rr     a refused round's store seeds the next round: after a register and decisions-file edit that leaves layer-drift's rows unchanged only layer-drift starts,
+#   rr     a refused round's store seeds the next round: after a register and decisions-file edit that leaves layer-drift's rows unchanged only layer-drift (once),
+#          ledger-reverify and predicate-differential (twice each: the render and the verify pass) start,
 #          and the seeded round's region and HARD rows equal a full render of the same inputs.
 #   rr-clear  a register line that clears HARD-LAYER-ADJUDICATION-MISSING after a refused round: the seeded round re-runs
-#          hard-blockers on layer-drift's changed rows (2 starts), drops the row, and equals a full render of the same inputs.
+#          hard-blockers on layer-drift's changed rows (6 starts: layer-drift, hard-blockers, ledger-reverify twice, predicate-differential twice), drops the row, and equals a full render of the same inputs.
 #   BL-1355 item 8 (the override record: a pull's commit holds every override resolved for it and nothing else). World rs, one
 #   delivery of twenty-seven overrides, each a rule of its own; each arm reads the commit's diff of its override, the edit left in
 #   the worktree and deliver's NOTE for it:
@@ -395,7 +396,8 @@ fi
 # ---- rr: a refused round's store seeds the next round (BL-1190, Q5-7d A2) ----------------------------------------------
 # World rr is a copy of hr before its T1, so every round below runs at rr's own paths (a detector's recorded argv holds them).
 # r1 is refused on the override HARD rows and the adjudication row and keeps its store; the register and the decisions file are then edited and r2
-# runs: only layer-drift starts, the rest is answered from r1's store. r3 is the SAME inputs with the store deleted, a full
+# runs: only layer-drift (once), ledger-reverify and predicate-differential (never answered from a store, so once each in
+# the render and once each in the verify pass) start among the logged detectors, the rest is answered from r1's store. r3 is the SAME inputs with the store deleted, a full
 # render, and r2's region and HARD rows must equal it. r4 adds one more file to the tree, so r1/r3's store no longer
 # matches and every detector starts.
 RR="$WORK/rr"; RRD="$RR/dist"; RRC="$RR/c"; RR_STORE="$RRC/.git/ai-dlc-pull/refused-raw"
@@ -415,7 +417,7 @@ rm -rf "$RR_STORE"
 rr_apply r3
 # Edit B: one register line that CLEARS r3's HARD-LAYER-ADJUDICATION-MISSING row (its digest copied from the row, read
 # evidence quoted from the entry and the range diff). r5 runs on r3's store: layer-drift's rows change, so hard-blockers'
-# --ld-rows content moves and it starts again; the other override HARD rows remain (exit 3). r6 is the same inputs with
+# --ld-rows content moves and it starts again, beside layer-drift once, ledger-reverify twice and predicate-differential twice; the other override HARD rows remain (exit 3). r6 is the same inputs with
 # the store deleted, a full render.
 rr_d="$(grep '^HARD HARD-LAYER-ADJUDICATION-MISSING' "$WORK/rr-r3.out" | sed -n 's/.*subject_digest[= ]\([0-9a-f]\{40\}\).*/\1/p' | head -1)"
 if [ -n "$rr_d" ]; then
@@ -434,10 +436,10 @@ rr_reg2="$(run_dir "$WORK/rr-r2.out")/region"; rr_reg3="$(run_dir "$WORK/rr-r3.o
 rr_h2="$(grep '^HARD ' "$WORK/rr-r2.out")"; rr_h3="$(grep '^HARD ' "$WORK/rr-r3.out")"
 if [ "$rr_r1_rc$rr_r2_rc$rr_r3_rc$rr_r4_rc" = 3333 ] && [ "$rr_kept" = 1 ] \
    && [ "$(renders "$WORK/rr-r1.log")$(renders "$WORK/rr-r2.log")$(renders "$WORK/rr-r3.log")$(renders "$WORK/rr-r4.log")" = 1111 ] \
-   && [ "$rr_n1" -gt 1 ] && [ "$rr_n2" = 1 ] && [ "$rr_l2" = 1 ] && [ "$rr_n3" = "$rr_n1" ] && [ "$rr_n4" = "$rr_n1" ] \
+   && [ "$rr_n1" -gt 1 ] && [ "$rr_n2" = 5 ] && [ "$rr_l2" = 1 ] && [ "$(pre_rows "$WORK/rr-r2.log" ledger-reverify.sh)" = 2 ] && [ "$(pre_rows "$WORK/rr-r2.log" predicate-differential.sh)" = 2 ] && [ "$rr_n3" = "$rr_n1" ] && [ "$rr_n4" = "$rr_n1" ] \
    && grep -q '^PULL seed: reused [1-9][0-9]* detector call(s)$' "$WORK/rr-r2.out" \
    && ! grep -q '^PULL seed:' "$WORK/rr-r3.out" && ! grep -q '^PULL seed:' "$WORK/rr-r4.out"; then
-  ok "rr-reuse: a register and decisions-file edit after a refused round starts only layer-drift ($rr_n2 of $rr_n1 detector starts); the same inputs with no store start $rr_n3; one more file in the tree starts $rr_n4"
+  ok "rr-reuse: a register and decisions-file edit after a refused round starts only layer-drift once, ledger-reverify twice and predicate-differential twice, render and verify ($rr_n2 of $rr_n1 detector starts); the same inputs with no store start $rr_n3; one more file in the tree starts $rr_n4"
 else
   bad "rr-reuse: rc=$rr_r1_rc$rr_r2_rc$rr_r3_rc$rr_r4_rc kept=$rr_kept starts r1..r4=$rr_n1/$rr_n2/$rr_n3/$rr_n4 layer-drift r2=$rr_l2 seed r2: $(grep '^PULL seed' "$WORK/rr-r2.out") err: $(head -c 300 "$WORK/rr-r2.err")"
 fi
@@ -456,10 +458,10 @@ rr_k3="$(rr_hbk "$WORK/rr-r3.log")"; rr_k5="$(rr_hbk "$WORK/rr-r5.log")"
 rr_reg5="$(run_dir "$WORK/rr-r5.out")/region"; rr_reg6="$(run_dir "$WORK/rr-r6.out")/region"
 rr_h5="$(grep '^HARD ' "$WORK/rr-r5.out")"; rr_h6="$(grep '^HARD ' "$WORK/rr-r6.out")"
 if [ "$rr_c3" -ge 1 ] && [ "$rr_c5" = 0 ] && [ -n "$rr_d" ] && [ "${rr_r5_rc:-}" = 3 ] && [ "${rr_r6_rc:-}" = 3 ] \
-   && [ "$rr_n5" = 2 ] && [ "$rr_l5" = 1 ] && [ "$rr_b5" = 1 ] && [ -n "$rr_k3" ] && [ -n "$rr_k5" ] && [ "$rr_k3" != "$rr_k5" ] \
+   && [ "$rr_n5" = 6 ] && [ "$rr_l5" = 1 ] && [ "$rr_b5" = 1 ] && [ "$(pre_rows "$WORK/rr-r5.log" ledger-reverify.sh)" = 2 ] && [ "$(pre_rows "$WORK/rr-r5.log" predicate-differential.sh)" = 2 ] && [ -n "$rr_k3" ] && [ -n "$rr_k5" ] && [ "$rr_k3" != "$rr_k5" ] \
    && grep -q '^PULL seed: reused [1-9][0-9]* detector call(s)$' "$WORK/rr-r5.out" \
    && [ -s "$rr_reg5" ] && [ -s "$rr_reg6" ] && cmp -s "$rr_reg5" "$rr_reg6" && [ -n "$rr_h5" ] && [ "$rr_h5" = "$rr_h6" ]; then
-  ok "rr-clear: a register line clears HARD-LAYER-ADJUDICATION-MISSING on the seeded round ($rr_c3 row(s) at r3, 0 at r5, exit 3 on the other HARD rows); r5 starts layer-drift and hard-blockers only ($rr_n5 starts, --ld-rows content moved), and its region and HARD rows equal a full render"
+  ok "rr-clear: a register line clears HARD-LAYER-ADJUDICATION-MISSING on the seeded round ($rr_c3 row(s) at r3, 0 at r5, exit 3 on the other HARD rows); r5 starts only layer-drift once, hard-blockers once, ledger-reverify twice and predicate-differential twice, render and verify ($rr_n5 starts, --ld-rows content moved), and its region and HARD rows equal a full render"
 else
   bad "rr-clear: rows r3/r5=$rr_c3/$rr_c5 digest=${rr_d:-none} rc r5/r6=${rr_r5_rc:-}/${rr_r6_rc:-} starts r5=$rr_n5 (layer-drift $rr_l5, hard-blockers $rr_b5) ld-rows r3/r5=${rr_k3:-none}/${rr_k5:-none} seed: $(grep '^PULL seed' "$WORK/rr-r5.out") region diff: $(diff "$rr_reg5" "$rr_reg6" 2>&1 | head -c 300)"
 fi

@@ -33,8 +33,9 @@ remedy first, without asking; it is not a budget breach and no remedy below clea
 sprint.** Present the script's output to the operator, and apply the remedy the
 script names per artifact — they are not interchangeable:
 
-- `consolidate` → the operator runs `artifact-consolidation.md` (a
-  fidelity-critical rewrite; it is supervised, never automatic).
+- `consolidate` → run `artifact-consolidation.md` once the operator agrees, or a timed
+  decision releases `DECLARE consolidate <artifact>` (a
+  fidelity-critical rewrite; it is never run unannounced).
 - `rotate` → a rotation was **missed**. Move the epoch to
   `_bmad-output/implementation-artifacts/s<N>/<basename>-archive.md`, the one
   destination `artifact-path-grammar.md` gives every rotation archive
@@ -167,7 +168,7 @@ Do ANY planning artifacts exist?
 ### Step 4: Ambiguity Check (Rule 11)
 
 If you cannot confidently determine the pipeline variant, ask the user ONE
-clarifying question. Examples of genuine ambiguity:
+clarifying question, as a timed decision (`escalations.md`, "Timed decisions"). Examples of genuine ambiguity:
 
 - User said "improve the dashboard" but no PRD exists and the codebase has
   partial documentation — is this brownfield-b or brownfield-c?
@@ -236,12 +237,12 @@ Before starting the pipeline, determine the correct branch strategy:
    - Announce: "Created branch `<branch-name>` for this work."
 
 3. **If on an existing `ai-dlc/*` branch:** This is likely a resumed
-   pipeline. Ask the user: "You're on branch `<name>` (`.git/HEAD:1`).
+   pipeline. Ask the user, as a timed decision: "You're on branch `<name>` (`.git/HEAD:1`).
    Continue on this branch, or create a new one?" with the options
    `Continue on <name> (Recommended)` and `Create a new branch`. If
    continuing, proceed. If new, create as above.
 
-4. **If on any other branch:** The user is on a custom branch. Ask:
+4. **If on any other branch:** The user is on a custom branch. Ask, as a timed decision:
    "You're on branch `<name>` (`.git/HEAD:1`). Use this branch for
    AI/DLC work, or create a new branch?" with the options
    `Use <name> (Recommended)` and `Create a new ai-dlc/* branch`.
@@ -315,7 +316,7 @@ second implementation is a second answer.
 
 Exit codes: **0** — use the printed integer. **3** — HARD_BLOCK (Rule 11):
 the two `sprint-status.yaml` copies disagree on `sprint:`. Surface both
-values and wait; never guess which is authoritative. **1** — fail-closed;
+values and wait, never on the timed route; never guess which is authoritative. **1** — fail-closed;
 report it and stop.
 
 `sprint_id` MUST be an integer. `none` is a hard stop, never a fallback —
@@ -358,13 +359,20 @@ not `done`); a frozen archive already exists and differs from the
 canonical it would freeze; a BMAD copy whose relocation target differs; a
 view ahead of the target; the two views disagreeing on `sprint:`; or a slot, its `s<N>` directory, or a relocation target that is not of the expected kind. Exit **1** is a
 preamble-only view beside a view still to roll. Exit **1** is also a phase-2 I/O failure, which can leave earlier writes in place; fix the cause and re-run roll, which completes a half-rolled tree. Every phase-1 refusal writes
-nothing and prints its own `Remedy:` line. Surface it and wait — never
+nothing and prints its own `Remedy:` line. Surface it and put the remedy it prints as a timed decision (`escalations.md`, "Timed decisions") — never
 freeze live state.
 
 **Confirm the resolved sprint scope (Rule 3 pause point (d) — MANDATORY).**
-Before initializing the snapshot, and before any planning step loads, ask the
-operator ONE `AskUserQuestion` that puts the scope you resolved in front of
-them to confirm or correct.
+Before initializing the snapshot, and before any planning step loads, put the
+scope you resolved in front of the operator to confirm or correct, as ONE
+question: one timed decision (`escalations.md`, "Timed decisions"), its entry
+carrying the full scope text and its `(Recommended)` line opening
+`Confirm scope S<N> <user_request_cite>` and naming every id that will stand in
+`scope_deferred_items`. After its time run
+`bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release Confirm scope S<N> <user_request_cite>`; no planning step
+loads before the scope is confirmed. Exit 0 confirms it. Exit 4 prints the
+operator's typed reply: `Confirm scope S<N>` confirms, anything else corrects the scope, and the corrected scope
+is put as a new decision. An answered `AskUserQuestion` settles it as well.
 The scope question marks one option `(Recommended)` and cites its scope source by `path:line` (below); the operator still chooses.
 The 2-4 option constraint on every `AskUserQuestion` is stated in `SKILL.md`'s
 Rule 3 pause-point section and is not restated here.
@@ -407,7 +415,8 @@ numbers the in-scope items), and the line or clause defers or excludes work
 or leaves an item with the operator; an item marked "stretch" is not a
 carve-out. The capture hook moves the command token into the
 header, so never key on the body opening with `/ai-dlc`. Put each carve-out
-in the same `AskUserQuestion` as the scope, as its own keep/strike question
+in the same question as the scope (its own keep/strike question in an
+`AskUserQuestion`; its own line, with your keep or strike, in a timed decision)
 that quotes the line and names the sprint whose close-out wrote it, or says
 "possibly inherited"; when they outnumber the questions the call holds
 beside the scope question, ask one question listing them all with keep-all
@@ -434,32 +443,33 @@ other question (`SKILL.md` Rule 11(a)); every other option states what it
 changes in the scope carried forward. Cite the scope source each premise
 rests on by `path:line` in the question text: the heading line of the
 operator's request entry in `_bmad-output/operator-requests-history.md`, and
-the line of each carve-out the question quotes. Nothing proceeds on the
-recommendation: the scope stands confirmed only on the operator's answer,
-which `scope_confirmed_cite` cites.
+the line of each carve-out the question quotes. The scope stands confirmed
+on the operator's answer or on the released timed decision, which
+`scope_confirmed_cite` cites.
 
 **Search, derive and gloss before asking.** This question takes the three
 steps `SKILL.md` Rule 11(a) puts on every operator question: a value already
 answered in `operator-answers-history.md`, the requests history or the
 LOCKED block is applied with its citation; a value the tree or config can
 give is derived and offered for veto, and when it is a config leaf, a
-money threshold or literal, an address, or an `LR-` or `D-<n>` value (a value no operator words fix) the operator decides it; every check number, band or `LR-`,
+money threshold or literal, an address, or an `LR-` or `D-<n>` value (a value no operator words fix) the operator decides it, and an address, wallet or secret among them waits for the operator and never goes on the timed route; every check number, band or `LR-`,
 `D-<n>` id in the question carries a plain-language gloss. The veto question badges one option `(Recommended)` and cites the derivation by `path:line`.
 
 **No pause flag here.** Rule 3 tells you to `touch
-_bmad-output/pipeline-paused.flag` at a pause point; pause point (d) is one
-of the two exceptions Rule 3 names, and this is deliberate rather than an
+_bmad-output/pipeline-paused.flag` at a terminal STOP; pause point (d) is one
+of the exceptions Rule 3 names, and this is deliberate rather than an
 omission. The flag exists so
 the Stop hook can tell an intentional pause from a stall, and a solicited
 `AskUserQuestion` is neither — you have not ended the turn, the answer
 arrives as a tool result rather than a UserPromptSubmit, and no
-acknowledgement is owed because you already stopped and asked. Setting the
+acknowledgement is owed because you already stopped and asked. A timed decision sets no
+flag either. Setting the
 flag here leaves a pause nobody clears. The same asymmetry is why
 `validate-steering-budget.sh` scores an AskUserQuestion answer as citable
 operator text but never as a steamroll.
 
 **File every deferred part of the ask BEFORE leaving Step 6.** When the scope
-the operator confirmed or corrected defers any named part of the ask — a phase
+the operator confirmed or corrected, or a timed decision released, defers any named part of the ask — a phase
 split included — append each deferred part to
 `_bmad-output/planning-artifacts/carry-over-backlog.md` as its own
 `### CO-S<N>-<DESCRIPTOR>` item, `<N>` being the `sprint_id` resolved above, in
@@ -513,9 +523,9 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
     - `carryover_or_sprint_signal_present` — `yes`/`no`, as resolved in Step 2.
     - `clarification_asked` — `yes`/`no`/`n-a`, as resolved in Step 4.
     - `scope_confirmed` — `confirmed` if the operator accepted the scope you
-      put to them at the pause point above, `corrected` if they changed it.
-      There is no third value: this pause point is unconditional, so `n-a`
-      would be a claim that it did not happen.
+      put to them at the pause point above, `corrected` if they changed it,
+      `timed` if the timed decision released it. This pause point is
+      unconditional, so `n-a` would be a claim that it did not happen.
     - `scope_confirmed_cite` — the 64 hex characters after `- SHA256: ` on the
       matching entry in `_bmad-output/operator-answers-history.md`, copied
       without the `SHA256:` label. That file is written
@@ -530,6 +540,9 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
       `none` is a gap a later check can count; a fabricated hash is not. Do
       not compute this hash yourself: a hash the lead computed over text the
       lead chose is the self-declaration hole this field exists to close.
+      **With `scope_confirmed: timed`** write the decision's id, `DP-<s>-<n>`;
+      Check 34 verifies that decision against this sprint, this request and
+      every id in `scope_deferred_items`.
     - `scope_deferred_items` — `none` when the confirmed scope takes the whole
       ask; otherwise ONE line holding a bracketed list of the carry-over ids you
       filed at the pause point above, and any filed, not-CLOSED `CO-` id a kept

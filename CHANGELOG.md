@@ -19,6 +19,71 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1388.0] - 2026-12-23
+
+### A pull says why your agent definitions are stale, and what the re-render overwrites (BL-1372)
+
+- Each file in `.claude/agents/` holds a copy of its role file, so a pull that changes a role file leaves it stale. The advisory `agent-definitions` row blamed only your `aiDlcRoles` settings. It now names the role-file change as the usual cause and lists the others: a hand edit, a missing definition, a settings change, or a change to the renderer.
+- The row said the re-render leaves hand-written definitions alone. That was wrong: it overwrites the file of every role `aiDlcRoles` pins with a model, hand-written or not. The row now says so, and tells you to look at any definition you edited first.
+- The row and the update skill's text now say that, where the project's `.githooks/pre-push` is enabled, a push fails on its agent-definitions step until the definitions are current. The row also says that a role with an unresolvable model key needs its settings entry fixed first: the re-render does not clear that, and it deletes that role's generated definition.
+- A pull still does not re-render the definitions for you. BL-1372 stays open on the items it lists.
+
+
+### Changed
+
+- An update whose range delivers nothing now ends at its first step. When every change between the installed version and the target sits in files a project never receives, `pull.sh resolve` prints an `EMPTY-RANGE` line and the update stops: no report, no branch, no pull request, and the version stamp stays where it is. It still runs in full when an earlier update is unfinished or undelivered, when the update skill itself is behind, or when a file the distribution delivers is missing. A stop skips the self-update gate and its record, the layer adjudications, the check for local edits to delivered files, the ledger re-verification, the pre-gate repair check, the check of the hook registrations, and moving the stamp; all of them run on the next update that delivers something. The stop takes effect one update after the one that delivers it. (BL-1190)
+- An update no longer runs every check a second time because the project's own hooks wrote to their logs meanwhile. The update keeps the output of its checks and reuses it while nothing they read has changed, but nine logs that only the hooks write counted as a change, so in practice the output was thrown away on most updates. Those nine logs no longer count, and neither does a hand edit to one of them. Everything else in the project still does. The two checks that can read those logs, the predicate comparison and the ledger re-verification, always run again, and an update that is run again after a refusal also repeats the drift check of the project's own rule files. In recent updates those took 2 to 115, 1 to 20 and 21 to 144 seconds. The cost in program starts: every pass that reuses kept output starts those two checks again, two starts it did not make before; the suite's test of the update driver makes 57 such passes and counts 114 more starts (1,089 to 1,203). (BL-1190)
+
+### Added
+
+- `pull.sh apply` and `pull.sh dry-run` say why when they cannot keep or reuse the output of the checks. These lines need no action.
+- Each apply prints the path of a `timing.tsv` file that gets one row per check and per phase as each ends, so a long apply can be read while it runs.
+
+### Fixed
+
+- When the state of the project could not be read, the reason printed named a commit. It now names the part that failed.
+- Output of the checks is kept when the update's own marker file or one of those logs is git-ignored. Before, an ignored one that existed made the state of the project unreadable.
+
+
+### Every remaining operator decision takes the 30-minute veto window (BL-972)
+
+- Every decision the pipeline still held for your own words now goes out as a `DECISION PENDING` block with the lead's recommendation, and proceeds at the stated time if you do not answer: a hard block, a waiver or suppression of a failed check, a held story, a core edit, a locked-requirement reading, the sprint scope, a deferral, a resume that fails its checks, the update skill's conflict questions and its merge, and the Production Validation Checkpoint.
+- A record may carry `**Timed decision:** DP-<sprint>-<n>` in place of your quoted words. A gate accepts it only when the session transcript shows the block, the wait and your silence, when the recommended line names that exact record, and when no other record uses the same decision.
+- A review repair disposed `operator-ruling` takes the timer too: its entry cites `- ruling: DP-<sprint>-<n>`, and `join-remediator-shards.sh` accepts it only when the decision named that finding in that repair record.
+- Typing a reply to a block is now a valid answer. The gate reads it as your words.
+- Acts only you can do no longer stop the rest of the work and never run on a timer: firing a destructive operation, reviewing the deployed instance, signing in, supplying a secret or a fact. The lead names each on a line opening `Operator action:`.
+
+### SAFETY POSTURE for these decisions
+
+- This lowers a guard on purpose. Decisions on a money path, a live change, a production deploy, a delete and a merge are no longer held for your words. So are spend, credential rotation (the lead stages it, you fire it) and a rollback that discards state. To stop one, answer before its stated time; any message you type also pauses the pipeline.
+- Before an act that cannot be undone the lead runs `timed-decision.sh pre-act`, which checks the transcript again and then runs that one command. It refuses a command the block did not name, a block that did not say the act cannot be undone, and an act due more than 24 hours ago.
+- The engine cannot see an act a lead performs without that check. The next gate reports it; nothing stops it.
+- An answer that arrives after such an act is recorded, and the remedy is put to you as a new decision. The act is not undone.
+- After the lead has proceeded on a decision that can be undone, a message of yours that does not name the decision id no longer refuses it at the gate. The check passes and prints your message's heading, and the lead is told to read it and to record a reversal if it answers the decision. A lead that ignores that line is not caught by a program. A reply recorded against the decision still refuses it, and so does any message typed before an act that cannot be undone. This relaxation is yours to overrule.
+- The update merge, which needed a typed message, can now be released by a timed decision bound to one pull request at one commit. A new commit on it needs a new decision. Starting an update is still yours alone.
+- Your own project's operations text still decides: an operation it says you perform is never put on a timer.
+- There is no setting that keeps the old behaviour.
+- An idle lead whose background wait has died is not prompted until its next turn.
+
+### Still held for your words
+
+- This replaces the "Still held for your answer" line above. One kind is left, withheld from the timer by you: an in-place edit of a core path in the verifying chain (`timed-decision.sh`, `validate-steering-budget.sh`, `validate-escalation-resolution.sh`, `core-paths.sh`, any hook). A timed decision never clears one; it keeps needing your own words.
+
+
+### Changed
+
+- **A pass that meets the exit only because its remaining MAJORs were written by the last repair no longer ends the series.** The merge stamps it `EXIT_CONDITION_NOT_MET` and prints a note. Repair those MAJORs, then run one full-width pass, and that pass decides. The stop hooks do not block on such a pass, and it needs no resolution record, even at pass 3. On the reference project's stored record, 3 of 149 met passes would have owed one, one each in sprints 324, 325 and 327. A confirming pass numbered 3 or more that is not met caps the series as before.
+- **How much a repair rewrote is measured in words, not lines.** Findings on text a repair wrote are set aside only when the repair changed 15% or less of the file. A small edit to a long line used to count the whole line, so a light repair of long-lined stories read as a rewrite and every finding on it blocked. New passes carry `repair_share_measure: words`. A pass already on disk has no such line and is still judged by lines at 25%.
+- **One CRITICAL filed by both a part shard and the cross shard is counted once.** The two must share the quoted lines and much of the title, and the cross one must cite the part. Before, the double count could stamp a pass `DIVERGENT_HARD_BLOCK` with nothing new wrong. Both findings stay in the pass, a note names them, and `findings_critical_paired` records the number.
+- **`CUT_SCOPE` can be proved by the text that was removed.** The record passes when the file got smaller, or when `scope_delta` quotes at least 20 bytes that the resolved pass reviewed and that are gone now. A cut that replaced a clause with a longer one used to be refused. The quoted proof needs the text the pass reviewed: the snapshot the merge keeps beside the pass, or a commit that holds it. Where neither exists, only the size rule applies.
+
+### Added
+
+- **Operator answers go into the requirements before elicitation starts.** An answer recorded after the last repair was sent out is written in by one extra remediator, once per elicitation round. This may add one dispatch to a requirements round.
+- **The test strategy waits for the stories.** Its first draft is not written until the newest stories review pass is met.
+- **A PRD repair that changes what a SPEC capability says hands the change to the SPEC owner.** The PRD repair briefs now say so. Before, only the other direction was stated, and the SPEC kept the old wording.
+- The V1 consult is told what to weigh before a verification pass, and which of its remarks wait for that pass.
+
 ## [0.1387.0] - 2026-12-23
 
 ### Fixture runs of one class share the worker slots evenly, and one launcher's runs count as one (BL-1375)

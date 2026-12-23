@@ -776,6 +776,47 @@ if [ "$BO_REP" = "2n3w" ]; then
   okf '%-30s each accusation carries its own sibling report (window note on S50-BATCH-3 only)' "batch-order.md (bo-report)"
 else badf '%-30s sibling reports per accusation read %s, want 2n3w' "batch-order.md (bo-report)" "$BO_REP"; fi
 
+# --- timed decisions and the relabel rule --------------------------------------------------------------------------
+# A copy of the validator beside a stub of timed-decision.sh (lib/timed-stub.sh), over a repository of its own. The cells
+# come in pairs, one property apart.
+echo
+echo "  -- timed decisions and the relabel rule --"
+. "$DIR/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
+. "$DIR/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
+if ! grep -q '^er_timed() {' "$VALIDATOR"; then
+  printf '  SKIP %-30s the installed validator reads no timed decision yet; this fixture ships one pull ahead of it\n' "timed/"
+else
+TD="$MWORK/td"; mkdir -p "$TD/sc"; cp "$VALIDATOR" "${VALIDATOR%/*}/validate-steering-budget.sh" "${VALIDATOR%/*}/validate-suppression-lifetime.sh" "$TD/sc/"; timed_answer "$TD/sc"
+ent() { printf '## [%s] [lead] - x\n**Status:** %s\n**Decision/Question:** %s\n%s\n\n' "$1" "$2" "$3" "${4:-}"; }   # ent <id> <status> <question> [<line>]
+tdrun() { TD_O="$(inproc_run "$TD/sc/validate-escalation-resolution.sh" ver_main "$@" 2>&1)"; TD_RC=$?; }
+tdis() { # <cell> <rc> <text> <what it shows>
+  if [ "$TD_RC" = "$2" ] && grep -qF -- "$3" <<<"$TD_O"; then okf '%-30s %s' "timed/$1" "$4"; else badf '%-30s rc=%s want=%s with [%s]:\n%s' "timed/$1" "$TD_RC" "$2" "$3" "$TD_O"; fi
+}
+relabel() { tdrun --escalations "$TD/$1/pending.md" --sprint 50 --transcript "$ROOT/real.jsonl"; }
+world_repo "$TD/hard"; ent HB-S50-1 HARD_BLOCK q > "$TD/hard/pending.md"; world_commit "$TD/hard" filed
+cp -R "$TD/hard" "$TD/dup"
+world_git clone -q --depth 1 "file://$TD/hard" "$TD/shallow"
+world_repo "$TD/never"; ent HB-S50-1 DECIDED_AUTONOMOUSLY q > "$TD/never/pending.md"; world_commit "$TD/never" filed
+for w in hard shallow; do ent HB-S50-1 DECIDED_AUTONOMOUSLY q > "$TD/$w/pending.md"; done
+{ ent HB-S50-1 DECIDED_AUTONOMOUSLY q; ent HB-S50-1 DECIDED_AUTONOMOUSLY q2; } > "$TD/dup/pending.md"
+relabel hard;    tdis relabelled 1 "was committed as HARD_BLOCK and is now DECIDED_AUTONOMOUSLY" "a hard block the lead relabelled is refused"
+relabel never;   tdis never-hard 0 "OK: no S50" "the same entry that was never a hard block is not"
+relabel dup;     tdis duplicate-header 0 "OK: no S50" "a header the file holds twice cannot be told apart, so it is not accused"
+relabel shallow; tdis shallow 0 "PENDING: this is a shallow clone" "a clone without the history says so and accuses nobody"
+ent HB-S50-2 RESOLVED "LR-S50-1 (lead interpretation) -- confirm, timed DP-50-1" "**Timed decision:** DP-50-1" > "$TD/lr.md"
+for w in Confirm Strike; do
+  export STUB_OUT="TIMED-ANSWERED 2026-12-01T10:10:00Z\nBODY $w LR-S50-1" STUB_RC=4
+  tdrun --escalations "$TD/lr.md" --sprint 50 --transcript "$ROOT/real.jsonl"; unset STUB_OUT STUB_RC
+  if [ "$w" = Confirm ]; then tdis typed-confirm 0 "OK: all 1 S50" "the typed disposition is the recorded one"; else tdis typed-strike 1 "FAIL: 1 of 1 S50" "a typed disposition other than the recorded one releases nothing"; fi
+done
+ent CORE-1 RESOLVED "edit core/a.sh" "**Timed decision:** DP-50-1" > "$TD/core.md"; export STUB_RELEASES="DP-50-1 --release CORE-EDIT core/a.sh"
+for w in a b; do
+  tdrun --any-authorized "$TD/core.md" --timed-release CORE-EDIT --timed-target "core/$w.sh" --pending "$TD/core.md"
+  if [ "$w" = a ]; then tdis release-named 0 "AUTHORIZED: timed decision DP-50-1" "the path the decision names is released"; else tdis release-other 1 "TIMED-UNBOUND" "another path is not"; fi
+done
+unset STUB_RELEASES
+fi
+
 # --- the cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome ---------------------
 # The outcomes this fixture reaches are exit 0 (a verified citation), exit 1 (a finding) and exit 2 (a refusal). One
 # `FXCELL=<id> bash "$VALIDATOR"` start per outcome, each compared with the in-process call on the same input: stdout,

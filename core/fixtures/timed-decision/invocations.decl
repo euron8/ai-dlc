@@ -1,0 +1,4 @@
+# NOT YET COUNTED: read off one plain run (run.sh, the cli cell and each start of the stub predicate; td calls plus the cell). A counted run sets them.
+64 *
+10 core/scripts/timed-decision.sh
+47 inproc:core/scripts/timed-decision.sh

@@ -162,7 +162,7 @@ False-positive cost: one extra bullet and id per lead-added clause; operator tex
 Removal condition: retire when each locked bullet's author is recorded by a mechanism rather than by its text.
 
 **Every lead-interpretation bullet is put to the operator before the gate.** Once the block is written, and before section 4,
-ask one `AskUserQuestion` question per `(lead interpretation)` bullet, its text opening `LR-S<N>-<m> (lead interpretation): ` and then the clause, with the options `Confirm LR-S<N>-<m>`, `Strike LR-S<N>-<m>` and `Reword LR-S<N>-<m>`.
+write the text of the one timed decision each `(lead interpretation)` bullet gets below, never an `AskUserQuestion`: it opens `LR-S<N>-<m> (lead interpretation): ` and then the clause, and it has the options `Confirm LR-S<N>-<m>`, `Strike LR-S<N>-<m>` and `Reword LR-S<N>-<m>`.
 Per Rule 11(a) the lead badges `Confirm LR-S<N>-<m>` `(Recommended)` when it believes the clause is the operator's intent; otherwise it badges whichever of `Strike LR-S<N>-<m>` and `Reword LR-S<N>-<m>` it recommends, and the operator decides.
 The question cites the bullet's line in the LOCKED block by `path:line`, written at the end of the question text after the clause; the `LR-S<N>-<m> (lead interpretation): ` opening stays first and no other LR id is named.
 `ai-dlc-answer-capture.sh` records each answer in `_bmad-output/operator-answers-history.md`, the question on its unhashed `- Question` line and the answer in the hashed body; the lead writes no history file.
@@ -177,12 +177,20 @@ awk -v id='LR-S<N>-<m>' 'BEGIN { q = "- Question (lead-authored, NOT covered by 
 Every lead-interpretation `HARD_BLOCK` entry, whether filed paused on `UNANSWERED` or `UNDECIDED`, filed `RESOLVED` at the first ask, or resolved later, writes on its `Decision/Question:` line the bullet's id and label in the exact form `LR-S<N>-<m> (lead interpretation)`, then ` -- ` and what the entry records.
 While the entry is paused on `UNANSWERED` or `UNDECIDED`, that is the decision asked: `**Decision/Question:** LR-S<N>-<m> (lead interpretation) -- awaiting operator: Confirm, Strike or Reword "<the clause>"`.
 Once it is resolved, that is the disposition, `confirm` or `descope`, and the captured answer's `file:line`: `**Decision/Question:** LR-S<N>-<m> (lead interpretation) -- confirm, <answer file:line>` or `**Decision/Question:** LR-S<N>-<m> (lead interpretation) -- descope, <answer file:line>`.
+When a timed decision released it, the disposition is followed by that decision instead of an answer: `-- confirm, timed DP-<s>-<n>` or `-- descope, timed DP-<s>-<n>`.
 On resolution the lead rewrites that line in place, in the same edit that flips `**Status:**` to `RESOLVED` and writes the `Operator authorization:` line (`escalations.md`, "The citation is written in the SAME edit that sets the status"); the file's "append, do not overwrite" rule governs entries, not a field of one.
 An absent `_bmad-output/operator-answers-history.md` makes the program print nothing and exit 2, and the lead reads that as `UNANSWERED`.
 Only `CONFIRMED`, which a whole answer body of exactly `Confirm LR-S<N>-<m>` prints, with or without its ` (Recommended)` badge, keeps the bullet in force; `DESCOPE`, which a whole body of exactly `Strike LR-S<N>-<m>` or `Reword LR-S<N>-<m>` prints, badged the same way, takes the `descope` path.
-`UNDECIDED`, which any other body prints (free text, or an option followed by more text), is treated as `UNANSWERED`: a paused Rule 12 `HARD_BLOCK`, the lead puts the question again, and the free text is never filed as a disposition.
-A reply typed outside `AskUserQuestion` is not captured, so the lead asks again by `AskUserQuestion` to obtain the decision.
-A bullet that read `UNANSWERED` and is answered later already has its `HARD_BLOCK` filed and the pipeline paused: on `CONFIRMED` the lead marks that entry `RESOLVED`, its `Operator authorization:` line quoting the captured answer body under that record's `## ` timestamp (`escalations.md`) and its `Decision/Question:` line in the form above, and the bullet stays in force; on `DESCOPE` the lead records it by the `descope` path below; either way the pause lifts per Rule 3.
+`UNDECIDED`, which any other body prints (free text, or an option followed by more text), is treated as `UNANSWERED`: a paused Rule 12 `HARD_BLOCK`, the lead puts it as a new timed decision (below), and the free text is never filed as a disposition.
+A reply typed to the decision is an answer: `timed-decision.sh` prints it (below).
+
+**An unanswered bullet goes on the timed route.** When the program prints `UNANSWERED`, or exits 2 on an absent history file, file one timed decision per bullet (`escalations.md`, "Timed decisions"), each under its own heading in the message that ends the turn, with the badged option written whole as `Confirm LR-S<N>-<m>`, `Strike LR-S<N>-<m>` or `Reword LR-S<N>-<m>`.
+Only the work built on that bullet waits. After the decision's `**Proceeds at:**` time run `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release Confirm LR-S<N>-<m>` (`Strike` or `Reword` when that option carried the badge).
+Exit 0 releases the badged option: record it on the bullet's `HARD_BLOCK` entry with `**Timed decision:** DP-<s>-<n>` in place of the `Operator authorization:` line, then run the same command with `verify` for `proceed`, exit 0 required. Exit 4 prints the operator's typed reply: apply it as an answer to these three options and quote it. On any other exit the bullet stays unanswered.
+A released timed decision is never written as an operator quote, an `operator answer` label or an `ANSWERED:` value. A bullet minted from one is labelled `(lead interpretation, timed DP-<s>-<n>)`; one it struck takes `<!-- NOT-IN-SCOPE: <id> — struck by timed decision DP-<s>-<n> -->` in the next sprint's block.
+`UNDECIDED` goes on this route as a NEW decision under a new `DP-` id, its text quoting the operator's reply: the operator has spoken, so the old one releases nothing.
+
+A bullet that read `UNANSWERED` and is answered later already has its `HARD_BLOCK` filed: on `CONFIRMED` the lead marks that entry `RESOLVED`, its `Operator authorization:` line quoting the captured answer body under that record's `## ` timestamp (`escalations.md`) and its `Decision/Question:` line in the form above, and the bullet stays in force; on `DESCOPE` the lead records it by the `descope` path below; either way the work it blocks resumes.
 
 **The `descope` path.** The lead records the answer as the operator's `descope` disposition on that bullet's `HARD_BLOCK` entry, status `RESOLVED`, its `Operator authorization:` line quoting the captured answer body under that record's `## ` timestamp (`escalations.md`), and its `Decision/Question:` line in the form above.
 When the operator's captured answer at a bullet's first ask is an exact `Strike` or `Reword` option, the bullet never read `UNANSWERED` and has no `HARD_BLOCK` yet: the lead files its Tier 1 `HARD_BLOCK` in `docs/escalations/pending.md` already `RESOLVED` with that disposition, and sets no pause flag, because the operator has already decided.
@@ -191,8 +199,8 @@ In the next sprint's block a struck bullet takes `<!-- NOT-IN-SCOPE: <id> — st
 No slot is edited, and no bullet is copied into a later slot.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: one question about one clause of a locked bullet was read as ratifying the whole bullet, so a lead-written clause in it was built and tested as the operator's, and the operator disowned it.
-The stop blocks by operator ruling: a question asked while the build proceeds is answered after the clause is already built.
-False-positive cost: one operator stop per sprint that has a lead clause, one question per labelled bullet, up to four in one `AskUserQuestion` call; a sprint with no labelled bullet asks nothing.
+The work built on the bullet waits for the answer or for the released timed decision: a question asked while the build proceeds is answered after the clause is already built.
+False-positive cost: one operator stop per sprint that has a lead clause, one question per labelled bullet, all of them put together; a sprint with no labelled bullet asks nothing.
 Removal condition: retire when a mechanism records each bullet's author and the operator's confirmation and the gate reads it, so no question text has to carry the id.
 
 **Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `bash scripts/ai-dlc/verdict.sh validate-locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0; a story with no resolvable citation exits 1 with `EXAMINED NOTHING`. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
@@ -222,12 +230,12 @@ mechanics, the returns handling, and why the spec is never a full-text anchor ta
   states it, per bullet and per capability.
 - On `{"status": "complete", ...}` proceed. On `{"status": "blocked", "error_code":
   "insufficient_intent" | "missing_slug"}` escalate as a Rule 12 HARD_BLOCK with the `reason`
-  quoted verbatim.
+  quoted verbatim. The missing intent is the operator's to supply, so `insufficient_intent` never goes on the timed route.
 - Headless runs `express` mode: gaps land as `open_questions[]`. Any entry that bears on a
   `LOCKED_REQUIREMENTS` bullet is a Rule 11 ambiguity and MUST be escalated as a Rule 12
   HARD_BLOCK before the gate, not carried as a note — unless it is resolved by the research
   sub-skills below, in which case it is not escalated.
-- A section 3 `(lead interpretation)` bullet that is unanswered is escalated the same way, as a Rule 12 `HARD_BLOCK` before the gate; no research sub-skill resolves it, only the operator's captured answer. On `carry-over` every `HARD_BLOCK` "before the gate" in this section is stopped by Check 2 at the carry-over architecture planning gate instead (section 3).
+- A section 3 `(lead interpretation)` bullet that is unanswered is escalated the same way, as a Rule 12 `HARD_BLOCK` before the gate; no research sub-skill resolves it, only the operator's captured answer or a released timed decision. On `carry-over` every `HARD_BLOCK` "before the gate" in this section is stopped by Check 2 at the carry-over architecture planning gate instead (section 3).
 
 **Settle every cheaply checkable premise in this dispatch.** Before the first operator ask, each SPEC
 `open_questions[]` entry and each assumption the SPEC or PRD records as "unconfirmed" or as a later step's
@@ -285,6 +293,8 @@ the lead puts any of them to the operator (SKILL.md Rule 11(a)):
 **An answered decision is marked on its heading.** Once the operator answers a D-n, its heading line carries
 `ANSWERED: <the answer>`. A locked bullet minted from that answer names the decision in its label, right after its id:
 `- LR-S<N>-<m> (D-<n> <subject>): operator answer ...`.
+A D-n that a timed decision released carries `ANSWERED BY TIMER (DP-<s>-<n>): <the value>` instead, and a bullet minted
+from it is labelled `(lead interpretation, timed DP-<s>-<n>)`, never `operator answer`.
 
 A search that finds the value closes the item: apply it with its citation and list it under
 the answered decisions. A value the tree, the config, a chain or an API gives is derived in this
@@ -380,6 +390,16 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   `ANSWERED:` with the answer, or applies the answer to the entry.
   `--precheck` runs again after that, and the loop ends at `PRECHECK clean`. The adversary reviews
   substance, not these.
+- **An operator answer is in the text before elicitation dispatches.** An answer recorded after the preceding repair
+  was dispatched is written in by ONE `repair-single` remediator, once per elicitation round, after that repair's join
+  is accepted and committed and before the elicitation map is generated. Its `--findings` file carries one line per
+  answer: the decision id and the cite of the operator's reply. It runs under its own `--artifact`
+  `requirements-answers`, with `--deliverable _bmad-output/planning-artifacts/s<N>/requirements-answers-repair-p<M>.md`
+  and the changed subject files as its `--subject` paths; when `SPEC.md` is one of them, or its record carries an
+  `escalated` entry, the lead owes the `--escalations` run stated above for a `requirements-render` repair. When you cannot tell whether an answer is already in the text,
+  include it, and the remediator records `already present`. An answer that arrives while it runs goes in the elicitation
+  round's `--focus` file. An answer that changes a `LOCKED_REQUIREMENTS` bullet goes through the lead's slot and
+  `--mirror-lr <N>`, never through this remediator.
 - **The adversarial series is named `s<N>/requirements-adversarial-p<M>`.** A sharded pass is
   written by `merge-adversarial-shards.sh --subject`, never by `--document`; a one-part subject's
   single adversary writes it directly, notarizing the subject manifest. Check 24 arm K3 holds

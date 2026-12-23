@@ -5,7 +5,7 @@
 # Re-measured for BL-997 from one counted hermetic-run.sh run: receipt-bl997.sh and the five block runs of its worlds (two Step 1, three LAND), +6.
 # BL-1189 (stack build, 0.1294.0): the E5 detached-HEAD and dirt cells in run.sh: 111 -> 120. Measured by the counted seed on the stacked commit.
 # Batch 286 (BL-878, retro-open and then the validator in process): set from one counted run (scripts/seed-verdict-store.sh).
-124 *
+132 *
 # BL-1268 item 15: part 1's validator copy sits at a path ending in core/scripts/, so its starts count here: worlds a and
 # b (cells cli-bat-*). The battery's eight runs, one per world a-h, are in-process passes of the same copy.
 2 core/scripts/validate-mandatory-rules.sh
@@ -15,5 +15,5 @@
 # COPYSTART: part 5 starts retro-close.sh from a suffix-path engine copy, so its 10 e2e cells are counted; set from scripts/seed-verdict-store.sh's J3 line on the COPYSTART combined tree.
 6 core/scripts/retro-close.sh
 3 core/scripts/retro-open.sh
-33 inproc:core/scripts/retro-close.sh
+36 inproc:core/scripts/retro-close.sh
 32 inproc:core/scripts/retro-open.sh

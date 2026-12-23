@@ -154,6 +154,15 @@
 grb_render_clause() {
   GRB_RC="Render before you mark: a finding whose fix lies in \`$1/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$1/.memlog.md\`, never by an Edit to SPEC.md. When \`$1/.memlog.md\` carries a \`(decision)\` entry after its last \`(event) Render\` line (yours or an earlier dispatch's), re-derive \`$1/SPEC.md\` WHOLE from \`$1/.memlog.md\` under the instructions you Read from \`.claude/skills/bmad-spec/SKILL.md\` with the native Read, in consecutive \`offset\`/\`limit\` chunks of at most 16 KB covering the whole file, then append \`- (event) Render $2: re-derived from memlog through <last decision>\` to \`$1/.memlog.md\`, both BEFORE your $3; the lead dispatches no render agent; a lead re-render is its own whole-file Write of \`$1/SPEC.md\` plus its own Render line. A Render is one whole-file write of \`$1/SPEC.md\` with the Write tool, by the writer that appends the Render line, made after walking every \`(decision)\` since the last true Render against the whole file; reading \`$1/SPEC.md\` is allowed, a Render line whose writer made no Write of \`$1/SPEC.md\` is a Hand-edit, a Bash write onto \`$1/SPEC.md\` (redirect, \`cp\`, a script) is a Hand-edit, and when a finding, or a \`SPEC-RENDER: DEFERRED\` line, names a Render line, whether or not a \`(decision)\` follows it, you append \`- (event) Correction $2: line <n> \"<false Render line>\" was a Hand-edit\` to \`$1/.memlog.md\` (\`<n>\` is the memlog's whole-file line number, frontmatter included), walk every \`(decision)\` since the last true Render, Write \`$1/SPEC.md\` whole, and append \`- (event) Render $2-render: re-derived from memlog through <last decision>\`, a pass label not already in \`$1/.memlog.md\`, all before your $3. A \`(decision)\` that changes a \`CAP-<m>\` carries the same change, in this dispatch, to every \`prd.md\` FR that cites \`(CAP-<m>)\`; in a sharded repair, where \`prd.md\` is another part's file, you do not edit it: the hand-off to the \`prd.md\` part's owner is a second entry of your record, disposition \`escalated\`, carrying the same \`source:\` token and listing each such FR."
 }
+# grb_cap_clause <edit|escalate>: the reverse of the render rule's closing sentences, a PRD change that the SPEC must
+# follow. edit: SPEC.md is a subject of the same single repair, so that remediator changes it. escalate: another owner's.
+grb_cap_clause() {
+  GRB_CC="A change you make to a \`prd.md\` FR that cites \`(CAP-<m>)\` and alters what that CAP states, and that was not itself made to match a CAP change, is owed to the SPEC too:"
+  case "$1" in
+    edit) GRB_CC="$GRB_CC \`SPEC.md\` is a subject of this repair, so you make the \`CAP-<m>\` change in this dispatch, by a \`(decision)\` entry in its \`.memlog.md\` and the Render, never by an Edit to SPEC.md." ;;
+    *) GRB_CC="$GRB_CC you do not edit \`SPEC.md\` or its \`.memlog.md\`; the hand-off to the SPEC owner is a second entry of your record, disposition \`escalated\`, carrying the same \`source:\` token and naming the FR, the \`CAP-<m>\` and what it must now state, which the lead reads with \`join-remediator-shards.sh --escalations\`." ;;
+  esac
+}
 # grb_step_of <shard dir>: the <step> word `wait-for-deliverable.sh --mark` derives for a remediator part (its term 5):
 # the directory's name without `-repair-p<M>` or `-repair`; any other name is the caller's word, kept as spelled.
 grb_step_of() {
@@ -250,7 +259,7 @@ grb_single() {
   gs_rn="${ROLE##*/}"; gs_rn="${gs_rn%.md}"
   gs_rb="$(dirname "${BASH_SOURCE[0]:-$0}")/render-brief.sh"
   [ -f "$gs_rb" ] || grb_die "render-brief.sh is not installed beside gen-round-briefs.sh ($gs_rb)"
-  gs_sl=""; gs_rc=""
+  gs_sl=""; gs_rc=""; gs_cc=""; gs_prd=0
   while IFS= read -r gs_s; do
     [ -n "$gs_s" ] || continue
     gs_sl="${gs_sl:+$gs_sl, }$gs_s"
@@ -260,10 +269,12 @@ grb_single() {
         [ -f "$gs_d/.memlog.md" ] || continue
         grb_render_clause "$gs_d" "$PASS" --mark-repair
         gs_rc="${gs_rc:+$gs_rc }$GRB_RC" ;;
+      */prd.md) gs_prd=1 ;;
     esac
   done <<GRB_SUBJ
 $SSUBJ
 GRB_SUBJ
+  if [ "$gs_prd" -eq 1 ]; then grb_cap_clause "$([ -n "$gs_rc" ] && echo edit || echo escalate)"; gs_cc="$GRB_CC"; fi
   gs_fl=""
   while IFS= read -r gs_t; do [ -z "$gs_t" ] || gs_fl="${gs_fl:+$gs_fl; }$gs_t"; done < "$SFIND"
   set -- --role remediator --step "$ART-p$PASS" --shard "none (serial-document)" --deliverable "$SDELIV" --mark-step repair \
@@ -272,6 +283,7 @@ GRB_SUBJ
     --field "subject=$gs_sl" \
     --field "findings=$gs_fl (apply ALL; read each finding's full text in its source file, in \`offset\`/\`limit\` chunks of at most 16 KB, halving the limit when one is refused for size; the token is \`<file>#<id>\`)"
   [ -z "$gs_rc" ] || set -- "$@" --field "render=$gs_rc"
+  [ -z "$gs_cc" ] || set -- "$@" --field "cap=$gs_cc"
   set -- "$@" --field "edit=Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path." --out "$OUTD"
   gs_out="$(bash "$gs_rb" "$@")" || { gs_x=$?; grb_die "render-brief.sh refused the single brief (exit $gs_x)" "$gs_x"; }
   gs_t=""; IFS= read -r -d '' gs_t < "$gs_out" || true
@@ -863,16 +875,17 @@ else
       [ "$sec" = - ] || [ -f "$sec" ] || grb_die "part $o's section copy $sec ($SREC column 7) is not on disk; the split is incomplete or was moved: $SPLITFIX" 3
       [ -s "$FIND/$o.txt" ] || continue
       grb_mark_close "$RD/$o.md" "$RSTEP" "$o"
+      cc=""; [ "$st" != prd ] || { grb_cap_clause escalate; cc="$NL$GRB_CC"; }
       if [ "$st" = SPEC ]; then
         sd="${f%/*}"; [ "$sd" != "$f" ] || sd=.
         [ -f "$sd/.memlog.md" ] || grb_die "the SPEC part $o ($f) has no $sd/.memlog.md beside it; a SPEC part repairs through its memlog and re-renders, so restore the memlog, or repair the SPEC through one serial remediator" 3
         grb_render_clause "$sd" "$PASS" --mark
         grb_rep_add "$o" "$o/$K SPEC (whole file)" "$GRB_RC Every \`edit:\` line for a SPEC fix cites \`$sd/.memlog.md\`. Cite \`$sd/SPEC.md\` on an \`edit:\` line exactly when you re-rendered it in this dispatch, and never otherwise. Append to \`.memlog.md\` with Edit and write \`SPEC.md\` with Write, never through Bash or a script.$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
       elif [ "$sec" = - ]; then
-        grb_rep_add "$o" "$o/$K $st (whole file)" "Your part: the WHOLE file $f, edited in place (a whole-file part: no section copy). Every \`edit:\` line cites it by that path.$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+        grb_rep_add "$o" "$o/$K $st (whole file)" "Your part: the WHOLE file $f, edited in place (a whole-file part: no section copy). Every \`edit:\` line cites it by that path.$cc$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
       else
         grb_section_part "$f" "$a" "$z" "$sec"
-        grb_rep_add "$o" "$o/$K $st $h" "$GRB_SP$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
+        grb_rep_add "$o" "$o/$K $st $h" "$GRB_SP$cc$NL$NL$GRB_FIND_HEAD" "Edit with Write or Edit, never Bash. Write your repair record to the deliverable path.$NL$GRB_MC"
       fi
     done <<GRB_SROWS
 $SROWS

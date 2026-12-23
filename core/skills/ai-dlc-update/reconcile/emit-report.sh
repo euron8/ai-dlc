@@ -124,7 +124,9 @@ set -f
 #                      fingerprint now (pull-key.sh: F without the layer-adjudication register and the
 #                      decisions file), every detector call whose exact argv <dir> recorded is answered
 #                      from it EXCEPT layer-drift.sh, which reads the register. The store this render
-#                      keeps still carries the full F.
+#                      keeps still carries the full F. Beside the keep-raw line, stderr says
+#                      `emit-report: seed: reused <n> detector call(s)` when the seed was accepted, kept or not,
+#                      and `emit-report: seed: rejected (<why>)` when it was not.
 #   --pull-record      plain --verify only: an exit-0 verify REPLACES a record written by a bare
 #                      run or carrying an old or unreadable format, and marks the one it writes as
 #                      the driver's; a record the driver already wrote for this key stays first-wins.
@@ -178,9 +180,10 @@ case "${BASH_SOURCE[0]}" in */*) SELF="${BASH_SOURCE[0]%/*}"; SELF="${SELF:-/}" 
 SELF="$(cd "$SELF" && pwd)"
 # Every consumer path this file reads goes through consumer-read.sh's door.
 . "$SELF/consumer-read.sh" || { echo "emit-report: cannot source $SELF/consumer-read.sh" >&2; exit 2; }
-# The pull driver's store and fingerprint, loaded only when one of its options was given.
+# The pull driver's store, fingerprint and timing row, loaded only when one of its options was given or it
+# exported AI_DLC_PULL_TIMING.
 ER_REUSE_OK=0; ER_SEED_OK=0
-if [ -n "$ER_KEEP$ER_REUSE$ER_SEED" ] || [ "$ER_PULLREC" = 1 ]; then
+if [ -n "$ER_KEEP$ER_REUSE$ER_SEED${AI_DLC_PULL_TIMING:-}" ] || [ "$ER_PULLREC" = 1 ]; then
   [ -z "$ER_SEED" ] || [ -n "$ER_KEEP" ] || { echo "emit-report: --seed needs --keep-raw" >&2; exit 2; }
   [ -z "$ER_KEEP" ] || [ "$MODE" = print ] || { echo "emit-report: --keep-raw is a print-mode option" >&2; exit 2; }
   [ "$ER_PULLREC" = 0 ] || { [ "$MODE" = verify ] && [ "$AR_APPLY" = 0 ] && [ -z "$REGION_FROM" ]; } \
@@ -307,17 +310,31 @@ er_stage() {
 # --keep-raw nor --reuse it is `bash "$@"` and nothing else. Under either, the call's RAW stdout,
 # stderr and exit are taken first (before the site's own `2>/dev/null` or projection), replayed to
 # the site unchanged, and recorded for --keep-raw; under a valid --reuse a call whose exact argv is
-# recorded is answered from the record and starts nothing.
+# recorded is answered from the record and starts nothing. The two detectors er_fresh names
+# are never answered from a record.
+# er_timing <program> <start> <how> -- pull-key.sh's timing row, when the pull driver asked for rows. A site
+# that starts a detector without er_bash calls it itself. hard-blockers.sh starts its detectors only when it is
+# handed no rows, and that time is inside its own row.
+er_timing() { [ -z "${AI_DLC_PULL_TIMING:-}" ] || pk_timing "$@"; }
+er_direct() {
+  local _t0="$SECONDS" _r=0
+  bash "$@" || _r=$?
+  er_timing "$1" "$_t0" ran
+  return "$_r"
+}
+# er_fresh <script> -- 0 for a detector that can read a path the fingerprint leaves out (pull-key.sh,
+# PK_HOOK_LOG_RELS): the first through the validators it starts, the second through the ledger's receipts.
+er_fresh() { case "${1##*/}" in predicate-differential.sh|ledger-reverify.sh) return 0 ;; esac; return 1; }
 ER_KEEP_STAGE=""
 er_bash() {
-  [ -n "$ER_KEEP$ER_REUSE" ] || { bash "$@"; return; }
-  local _o _e _rc=0
-  _o="$(mktemp "${TMPDIR:-/tmp}/er-raw-out.XXXXXX")" || { bash "$@"; return; }
-  _e="$(mktemp "${TMPDIR:-/tmp}/er-raw-err.XXXXXX")" || { rm -f "$_o"; bash "$@"; return; }
-  if [ "$ER_REUSE_OK" = 1 ] && pk_fetch "$ER_REUSE" "$_o" "$_e" "$@"; then
-    _rc="$PK_RC"
-  elif [ "$ER_SEED_OK" = 1 ] && [ "${1##*/}" != layer-drift.sh ] && pk_fetch "$ER_SEED" "$_o" "$_e" "$@"; then
-    _rc="$PK_RC"
+  [ -n "$ER_KEEP$ER_REUSE" ] || { er_direct "$@"; return; }
+  local _o _e _rc=0 _t0="$SECONDS" _how=ran
+  _o="$(mktemp "${TMPDIR:-/tmp}/er-raw-out.XXXXXX")" || { er_direct "$@"; return; }
+  _e="$(mktemp "${TMPDIR:-/tmp}/er-raw-err.XXXXXX")" || { rm -f "$_o"; er_direct "$@"; return; }
+  if [ "$ER_REUSE_OK" = 1 ] && ! er_fresh "$1" && pk_fetch "$ER_REUSE" "$_o" "$_e" "$@"; then
+    _rc="$PK_RC"; _how=reused
+  elif [ "$ER_SEED_OK" = 1 ] && [ "${1##*/}" != layer-drift.sh ] && ! er_fresh "$1" && pk_fetch "$ER_SEED" "$_o" "$_e" "$@"; then
+    _rc="$PK_RC"; _how=seeded
     [ -z "$ER_KEEP_STAGE" ] || printf '%s\n' "${1##*/}" >> "$ER_KEEP_STAGE/seed-hits"
   else
     bash "$@" > "$_o" 2> "$_e" || _rc=$?
@@ -325,6 +342,7 @@ er_bash() {
   [ -z "$ER_KEEP_STAGE" ] || pk_store "$ER_KEEP_STAGE" "$_o" "$_e" "$_rc" "$@" || : > "$ER_KEEP_STAGE/store-failed"
   cat "$_o"; cat "$_e" >&2
   rm -f "$_o" "$_e"
+  er_timing "$1" "$_t0" "$_how"
   return "$_rc"
 }
 
@@ -675,8 +693,10 @@ render() {
           # With neither --keep-raw nor --reuse, er_bash is plain `bash`; the hand-off is then spelled
           # at the executing line itself, where BL-275's binding reads it.
           if [ -n "$rt_pc" ] && [ -z "$ER_KEEP$ER_REUSE" ]; then
+            _er_t0="$SECONDS"
             rt="$(bash "$SELF/retired-tokens.sh" --bucket-rows "$rt_pc" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" "$cp" 2>/dev/null)"
             rt_rc=$?
+            er_timing retired-tokens.sh "$_er_t0" ran
           elif [ -n "$rt_pc" ]; then
             rt="$(er_bash "$SELF/retired-tokens.sh" --bucket-rows "$rt_pc" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" "$cp" 2>/dev/null)"
             rt_rc=$?
@@ -795,8 +815,10 @@ render() {
   sub "Hook registration (every shipped ai-dlc hook is wired in .claude/settings.json — a present-but-unregistered hook never fires):"
   local hrv hro
   er_tmpf hrv hookreg-validator
+  _er_t0="$SECONDS"
   if git -C "$DIST" show "$THEIRS:core/scripts/validate-hook-registration.sh" > "$hrv" 2>/dev/null && [ -s "$hrv" ]; then
     hro="$(bash "$hrv" --root "$CONSUMER" 2>&1)"
+    er_timing validate-hook-registration.sh "$_er_t0" ran
     # A rewrite that FAILED keeps the validator's own text: an unstable path line fails
     # `--verify` loudly, while an empty section would read as "nothing unregistered".
     local hrs
@@ -809,6 +831,7 @@ render() {
     # Run by its root-relative name from the root: `cd scripts/ai-dlc && pwd` inside it resolves to
     # the same logical directory the absolute spelling did, so the printed self path is unchanged.
     hro="$(cr_run "$CONSUMER" bash scripts/ai-dlc/validate-hook-registration.sh --root "$CONSUMER" 2>&1)"
+    er_timing validate-hook-registration.sh "$_er_t0" ran
   else
     hro="  validator absent at ${THEIRS}:core/scripts/validate-hook-registration.sh and on the consumer — NOT CHECKED (this is not a pass)"
   fi
@@ -869,9 +892,11 @@ render() {
   fi
   # The plain-mode branch spells the hand-off at the executing line, as the retired-tokens site does.
   if [ -n "$ud_pc" ] && [ -z "$ER_KEEP$ER_REUSE" ]; then
+    _er_t0="$SECONDS"
     bash "$SELF/unregistered-drift.sh" --bucket-rows "$ud_pc" \
          "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >"$ud_raw" 2>/dev/null
     ud_rc=$?
+    er_timing unregistered-drift.sh "$_er_t0" ran
     er_tmprm "$ud_pc"
   elif [ -n "$ud_pc" ]; then
     er_bash "$SELF/unregistered-drift.sh" --bucket-rows "$ud_pc" \
@@ -1079,7 +1104,8 @@ render() {
 
 if [ "$MODE" = "print" ] && [ -n "$ER_KEEP" ]; then
   # --keep-raw: the store is built in a staging directory beside <dir> and moved into place only
-  # when F did not move across the render and nothing refused. Its one stderr line says which.
+  # when F did not move across the render and nothing refused. Its keep-raw stderr line says which, after the
+  # seed line when --seed was given: the seed's hits are counted before an unkept staging directory is removed.
   # stdout is the region, byte-for-byte what plain print mode prints.
   _er_f0="$(pk_fingerprint "$DIST" "$BASE" "$CONSUMER" "$THEIRS")"
   ER_KEEP_STAGE="$(mktemp -d "${ER_KEEP%/}.stage.XXXXXX" 2>/dev/null)" || ER_KEEP_STAGE=""
@@ -1099,13 +1125,15 @@ if [ "$MODE" = "print" ] && [ -n "$ER_KEEP" ]; then
     elif [ -e "$ER_KEEP" ]; then _er_why="$ER_KEEP already exists"
     fi
   fi
+  if [ "$ER_SEED_OK" = 1 ] && [ -n "$ER_KEEP_STAGE" ]; then
+    _er_sn=0; [ ! -f "$ER_KEEP_STAGE/seed-hits" ] || _er_sn="$(awk 'END { print NR }' "$ER_KEEP_STAGE/seed-hits")"
+    echo "emit-report: seed: reused $_er_sn detector call(s)" >&2
+  elif [ -n "$ER_SEED" ] && [ "$ER_SEED_OK" != 1 ]; then
+    echo "emit-report: seed: rejected ($PK_WHY)" >&2
+  fi
   if [ -z "$_er_why" ] && printf '%s\n' "$_er_f0" > "$ER_KEEP_STAGE/F" \
      && mv "$ER_KEEP_STAGE" "$ER_KEEP" 2>/dev/null; then
     echo "emit-report: keep-raw: kept $ER_KEEP" >&2
-    if [ "$ER_SEED_OK" = 1 ]; then
-      _er_sn=0; [ ! -f "$ER_KEEP/seed-hits" ] || _er_sn="$(awk 'END { print NR }' "$ER_KEEP/seed-hits")"
-      echo "emit-report: seed: reused $_er_sn detector call(s)" >&2
-    fi
   else
     [ -n "$_er_why" ] || _er_why="the store could not be moved into place"
     [ -z "$ER_KEEP_STAGE" ] || rm -rf "$ER_KEEP_STAGE"

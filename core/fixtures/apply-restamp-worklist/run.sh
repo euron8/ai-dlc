@@ -751,6 +751,31 @@ else
 fi
 
 if sg cf; then
+# --- RT: a `*` row answered by a timed decision. ra_recorded is cut out of $APPLY, as pull.sh lifts it, and asked beside a
+# stub of the consumer's timed-decision.sh; nothing in this world is a hook-written answer.
+# SHIPS AHEAD OF ITS SUBJECT, like the RA block: keyed on the line that sets RA_BY; in the distribution the cells run and go red.
+if [ "$IS_DIST" = 0 ] && ! grep -q '^  RA_BY=""' "$APPLY"; then
+  printf '  SKIP  RT1-RT4 -- %s\n' "the installed apply.sh predates the timed-decision answer; it lands with the pull that carries this fixture"
+else
+. "$HERE/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
+RT="$WORK/rt"; mkdir -p "$RT/docs/escalations" "$RT/scripts/ai-dlc" "$RT/a"; timed_answer "$RT/scripts/ai-dlc"
+git init -q "$RT"; echo one > "$RT/a/f"; git -C "$RT" add a; git -C "$RT" -c user.email=f@f -c user.name=fixture commit -q -m x; echo two > "$RT/a/f"
+RT_D=aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccccccccccccdddddddddddddddd
+rt_ask() { # <verb> <what the stub releases> [entry line] -> RT_O "<rc> <RA_BY>"
+  printf '%s\n' "## [a pull row DP-9-1] [lead] - x" "**Decision/Question:** source: recommendation, PULL $1 $RT_D" '**Veto window:** open - DP-9-1' "${3:-}" > "$RT/docs/escalations/pending.md"
+  RT_O="$( eval "$(awk '/^ra_recorded\(\) \{/,/^\}/' "$APPLY")"; export STUB_RELEASES="$2"
+    fx_inproc "$APPLY"
+    ra_recorded "$RT/_bmad-output/operator-answers-history.md" "$RT_D" "*" classify-conflict a/f; echo "$? $RA_BY" )"
+}
+rt_ask Keep "DP-9-1 --release PULL Keep $RT_D"
+[ "$RT_O" = "0 timed decision DP-9-1: Keep" ] && ok "RT1: a decision released for this digest and verb answers the row, and is named as the timer's" || bad "RT1: $RT_O"
+rt_ask Keep "DP-9-1 --release PULL Theirs $RT_D"
+[ "$RT_O" = "1 " ] && ok "RT2: one released for another verb does not" || bad "RT2: $RT_O"
+rt_ask Delete "DP-9-1 --release PULL Delete $RT_D"
+[ "$RT_O" = "1 " ] && ok "RT3: a Delete of a file that differs from HEAD needs an irreversible entry" || bad "RT3: $RT_O"
+rt_ask Delete "DP-9-1 --release PULL Delete $RT_D" '**Irreversible act:** git rm -- a/f'
+[ "$RT_O" = "0 timed decision DP-9-1: Delete" ] && ok "RT4: the same Delete under an irreversible entry answers the row" || bad "RT4: $RT_O"
+fi
 # --- EQ: the CLI cells of cells.decl, each compared byte for byte with the in-process answer ----
 # One program start per distinct CLI outcome: a passing run (exit 0, the manifest on stdout) and a refusing one (exit 2, usage on stderr).
 # The consumer is snapshotted, driven in process, set aside, and the snapshot put back at the SAME path, so both answers see one tree.

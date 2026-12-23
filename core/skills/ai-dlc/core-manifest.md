@@ -182,6 +182,7 @@ core_manifest:
   - fixtures/held-stories/**
   - fixtures/story-transition-worktree/**
   - fixtures/trunk-audit-gate/**
+  - fixtures/timed-decision/**
   - fixtures/suppression-lifetime/**
   - fixtures/self-update-fixture-log/**
   - fixtures/snapshot-supersession-marker/**
@@ -300,6 +301,7 @@ core_manifest:
   - fixtures/reconcile-pull-driver-b/**
   - fixtures/emit-report-refusal/**
   - fixtures/relabel-theirs-collision/**
+  - fixtures/pull-resolve-empty-range/**
   - fixtures/relocation-preclassify/**
   - fixtures/preclassify-rename-row/**
   - fixtures/requirements-step/**

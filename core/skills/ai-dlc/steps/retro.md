@@ -76,7 +76,7 @@ script. Exit 3 is
 `underivable` the operator supplies the sprint PR's head and merge commit
 (`gh pr view <sprint-PR> --json headRefOid,mergeCommit`); the lead accepts it when the PR head is an
 ancestor of the sprint tip, OR when the merge commit equals the newest first-parent ancestor of the
-sprint tip that is on `origin/main` (the re-pointed state), and then runs
+sprint tip that is on `origin/main` (the re-pointed state; the two shas are the operator's to supply and never go on the timed route), and then runs
 `git cherry-pick --no-merges <sprint-tip> --not <pr-head> origin/main` on the retro branch. Never
 continue past a HARD_BLOCK line on a branch that holds only the trunk.
 
@@ -612,6 +612,7 @@ delivered close as `CLOSED - delivered` — delivery cleanses it. This does
 NOT hold for a Rule 13 LOCKED_REQUIREMENT. Deferring a locked requirement
 is a requirement divergence: it requires a HARD_BLOCK with an explicit
 operator disposition on record (approved-deferral / do-now / descope),
+or a timed decision that released it (`escalations.md`, "Timed decisions"),
 per Rule 13 + Rule 12 Tier 1. Same-sprint delivery does NOT retroactively
 cleanse that need — a locked requirement that was deferred and then
 delivered still surfaces at the PVC with its recorded disposition, so the
@@ -1069,7 +1070,8 @@ verdict stays FAIL and the Step 6 commit stays blocked. File a Tier 1
 `HARD_BLOCK` in `docs/escalations/pending.md` naming the check, its
 command, and its output verbatim, and STOP. For checks 2-5 the operator records an
 explicit disposition on that entry — `approved-deferral` / `do-now` /
-`descope` — per Rule 13 + Rule 12 Tier 1.
+`descope` — per Rule 13 + Rule 12 Tier 1, or a timed decision releases it with the same token
+(`escalations.md`, "Timed decisions").
 For check 6 the operator's disposition on a gate FAIL is recorded in the form `gate-validation.md` Check 26 reads: an in-force `SUPPRESSED` entry naming the failing check, or an `OVERRIDDEN` entry followed by a re-dispatch whose verdict records that check `FAIL_WAIVED` with the entry as its `waiver_id`.
 A recorded operator disposition
 is the only thing that unblocks the commit, it never converts the FAIL
@@ -1144,6 +1146,7 @@ for HEAD, and act on its exit code. Exit 4 (`PUSH: REPUSH`): run the same push o
 if it exits non-zero run `blocked` again. Exit 0 or 6: the script has set the pause flag; give its
 `REPORT` line to the operator in ONE line, with the failing gate slot or the push's error, and stop.
 Exit 3 or 64: report the `PUSH: HARD_BLOCK` line or the usage error to the operator and stop.
+The next session puts the fix as a timed decision that recommends it; bypassing the hook is never an option on one.
 
 **6c. Determine if a PR is warranted.**
 
@@ -1247,7 +1250,9 @@ epic scope, and residual risks are still in the lead's working context.
   On `MERGE: HARD_BLOCK` (exit 1) — branch protection, required review, failing
   checks, conflicts, a PR left open by a queue — surface the error verbatim and
   STOP: do not rotate (7a-post), do not emit the next-sprint prompt. Do NOT
-  retry with `--admin`. On either `MERGE: merged` line, proceed to
+  retry with `--admin`. A required review is the operator's to give; failing checks and conflicts are
+  yours to clear, and then the same command runs again. `HARD_BLOCK checkpoint` means this sprint's
+  routing decision at the checkpoint is neither released nor answered: settle it first. On either `MERGE: merged` line, proceed to
   **7a-post**, whose step 1 lands on the trunk or STOPs. On the
   cleanup-failed line gh has also skipped deleting the remote branch, so the
   remote `ai-dlc/retro/sprint-<N>` branch survives; it is harmless unless a
@@ -1320,6 +1325,7 @@ follow their audit, these must follow the merge.
    pre-push hook refused HEAD once, so re-run `finish` once, the same way; it commits nothing new and
    pushes the same HEAD. Exit 5 or 6: the push failed and `finish` decided from the pre-push hook's
    refusal record and set the pause flag; give its `REPORT` line to the operator in ONE line and stop.
+   The next session puts the fix as a timed decision, as at the Step 6 push.
 
 5b. **Rotate this sprint's gate-adjudication verdicts.** `finish` runs
 
@@ -1360,8 +1366,8 @@ follow their audit, these must follow the merge.
    Read `TZ=UTC git log --date=format-local:%Y%m%dT%H%M%SZ --format='%ad %s'` for this repo's sprint-close commits and check that the
    id's oldest verdict nonce falls after the previous sprint's close and before `s<M>`'s close.
    A line printed `--sprint s<N>` with `NO HINT`, or a hint those commits do not confirm, is
-   an `AskUserQuestion` to the operator naming the id, its nonces and the candidate sprints;
-   never pick the sprint yourself; that question marks the candidate the lead recommends `(Recommended)` and cites the id's line in the sprint-close commit log it read, saved to a file, by `path:line`, and the operator decides. A verdict minted before `gate-validation.md` "At gate entry"
+   a timed decision (`escalations.md`, "Timed decisions") naming the id, its nonces and the candidate sprints;
+   never pick the sprint before its time; that decision marks the candidate the lead recommends `(Recommended)` and cites the id's line in the sprint-close commit log it read, saved to a file, by `path:line`. A verdict minted before `gate-validation.md` "At gate entry"
    prescribed the series-id form can carry no `-s<N>-` field, and while one stays live a
    retro HARD_BLOCKS here whenever this sprint's selection is empty and an unmatchable
    series' newest member records a FAIL, re-runs included.

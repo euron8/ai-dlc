@@ -273,6 +273,14 @@
       "doc": "of the CRITICALs above, those in text the PRIOR pass also reviewed. OPTIONAL BY DESIGN: absent means the validator assumes ALL of them (fail-closed). Requiring it would invert that default and reject the safe omission. This is what separates 'not converging' from 'the document is moving'."
     },
     {
+      "name": "findings_critical_paired",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "WRITTEN BY merge-adversarial-shards.sh, never by an adversary: how many CRITICALs a part shard and a cross shard both filed and the merge counted once. Both findings stay in the body. ABSENT MEANS ZERO; the next pass's divergence comparison adds it back to findings_critical."
+    },
+    {
       "name": "findings_major",
       "required": false,
       "required_for_verdict": true,
@@ -303,7 +311,14 @@
       "required_for_verdict": false,
       "pattern_ref": "integer",
       "placeholder": "<int>",
-      "doc": "WRITTEN BY merge-adversarial-shards.sh: of the MAJORs above, those the repair-introduced join could not place (no quote, a quote not exactly once in this pass's bytes, no snapshot, or the 25% rewrite ceiling). Each one blocks."
+      "doc": "WRITTEN BY merge-adversarial-shards.sh: of the MAJORs above, those the repair-introduced join could not place (no quote, a quote not exactly once in this pass's bytes, no snapshot, or a stem the repair rewrote past the ceiling of repair_share_measure). Each one blocks."
+    },
+    {
+      "name": "repair_share_measure",
+      "required": false,
+      "required_for_verdict": false,
+      "placeholder": "words",
+      "doc": "WRITTEN BY merge-adversarial-shards.sh beside findings_major_repair_introduced: how that merge measured the share of each stem the repair rewrote. `words`: changed word bytes, ceiling 15%. ABSENT MEANS changed lines, ceiling 25%, the measure of a pass merged before the field existed; arm R re-derives a pass under its own measure."
     },
     {
       "name": "repair_introduced_keys",
@@ -367,10 +382,12 @@
         "artifact_sha",
         "findings_critical",
         "findings_critical_prior_scope",
+        "findings_critical_paired",
         "findings_major",
         "findings_major_underived",
         "findings_major_repair_introduced",
         "findings_major_unjoined",
+        "repair_share_measure",
         "repair_introduced_keys",
         "findings_minor",
         "resolves_divergence",

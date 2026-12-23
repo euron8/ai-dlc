@@ -153,3 +153,5 @@ To change this file, change the arm header it came from and re-run the renderer.
 | I134 | deliverable_of is named in three files only: the dispatch guard, the in-flight row writer and render-brief.sh |
 | I135 | the inline-entry opener literal is carried byte-identically, on a declared line count, by exactly the three pending.md inline-entry parsers |
 | I136 | nothing under core/ or templates/ reads AI_DLC_STATE_DIR except wait-for-deliverable.sh |
+| I137 | every durable state path a hook writes is either left out of the pull fingerprint or kept, with a reason |
+| I138 | every caller of timed-decision.sh, in code and in prose, names a mode it dispatches and a kind it releases |

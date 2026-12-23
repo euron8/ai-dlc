@@ -21,8 +21,9 @@ It overwrites the existing `current_step_file` bullet in
 Execute all sub-skills back-to-back without pausing for human input
 between them. An operator decision this step raises, scope excepted, is filed as
 an open `OPERATOR_DECISION` entry (`**Status:** OPERATOR_DECISION`) in `docs/escalations/pending.md` for
-`deploy-validate.md` §5's `### Decisions for You` and the step continues; this
-step issues no `AskUserQuestion` except for a scope decision:
+`deploy-validate.md` §5's `### Decisions for You` and the step continues; a
+scope decision goes on the timed route (`escalations.md`, "Timed decisions"), and this step
+issues no `AskUserQuestion`:
 
 ### 0. Local-tree freshness precondition
 
@@ -230,6 +231,7 @@ OPEN carry-over item in
 seam and the live observation that discharges it, before this step's gate.
 Any override MUST name the risk verbatim:
 "this could merge with every gate green and ship functionally inert."
+On the timed route its `(Recommended)` line carries that sentence.
 Catches: a feature that passes code review, QA, and smoke yet ships
 functionally inert because its core wiring seam was never exercised and
 was deferred to a live-only check. False-positive cost: one in-pipeline
