@@ -48,7 +48,9 @@ the requirements and stories series (about $249 with their consults), not dearer
    recovery block: about 5 to 7 lead hours, about $100 token-equivalent.
 4. The series' own rule artifacts (a line-based rewrite test, a byte-count cut, a double-counted finding): about one
    pass, about 2 lead hours, $20 to $40, and the 50-hour question one of them opened.
-5. Drop the first of the two advisor consults: $95 to $124, up to 0.8 h. The operator chose this (section 8a).
+5. Drop the first of the two advisor consults: $95.3 for the pre-edit consult of agents with two or more successful
+   consults (a second measure, every successful consult after an agent's first, is $124), up to 0.8 h. The operator
+   chose this (section 8a).
 
 ## 2. Population, method and clock
 
@@ -431,6 +433,9 @@ Seconds per call barely rise with output size, so fewer calls is the surer lever
   confirmed, 0 ignored. Of the 124 catches, 78 are content defects ($3.81 each), 25 are unverified claims, 21 are record
   mechanics. After a "caught" the agent re-edited its file in 87 of 111 cases; after a "confirmed" in 7 of 34: the
   self-report discriminates. The first of the two consults: 180 calls, $95.3, 3 catches, up to 0.81 h of wall.
+  That is the pre-edit consult of agents with two or more successful consults. A second measure over a different
+  population, every successful consult after an agent's first, is 196 calls and $124. Consults at the chunked-write
+  call points were not classed separately.
 - By role: remediator $0.79 per catch (keep); adversary's pre-deliverable consult removes false findings before repair
   (keep); tea, architect, pm keep; analyst $7.3 for one catch of an unverified claim.
 - The lead made 158 successful consults (72 of them the first after a compaction) and has no outcome-line duty.
@@ -449,7 +454,7 @@ Carriers are existing open entries except rank 4; the lead allocates ids.
 | 5 | Split the serial lane and fan-in after a parallel repair | 1.40 to 2.11 | $0 | BL-716 |
 | 6 | The gate merge stops walking the repository; merge-subjects files stay out of commits | 1.3 to 1.6 a sprint | $0 | BL-1365 |
 | 7 | The update flow stops at resolve when nothing shippable changed, lists missing adjudications before the render, and times its detectors | about 1.7 per nine pulls | about $2 | BL-1190 |
-| 8 | Drop the first advisor consult; give the lead the outcome line | 0.81 | $95 to $124 | BL-1265 |
+| 8 | Drop the first advisor consult; give the lead the outcome line | 0.81 | $95.3 (pre-edit consults); $124 by a second measure (section 6.4) | BL-1265 |
 | 9 | Sprint-review adversary beside the party round; retro's read-only seats at the production checkpoint (s326 figures) | about 0.5 | $0 | BL-1189 |
 | 10 | Fixed context: no role-file re-read; `Agent` disallowed on adversary and architect; a shard role without the skills list | 0 | $13 to $17, plus $28 to $34 | BL-1187 |
 | 11 | Instrument: price the local models; stop booking a no-agent gap as agent wait; know `gate-run.sh` | 0 | 0 | BL-1265 |

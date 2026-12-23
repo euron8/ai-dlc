@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "FIXTURE BROKEN: cannot source lib/preamble.sh" >&2; exit 2; }
 # snapshot-update-stamps/run.sh — drive the REAL snapshot-update.sh against seeded snapshots and
 # prove that it writes a valid update and writes NOTHING when the stamp check refuses.
 #
@@ -99,6 +100,14 @@
 #   ESTIMATED    BL-806: four --activity lines with a bare `~HH:MMZ` -> exit 0, all four written, exactly one
 #              WARN ESTIMATED on stderr naming the estimated-now line; ESTMIDNIGHT: ~00:15Z at 23:58Z warns
 #   BUDGET       BL-819 item 5: over the ceiling and growing is exit 1, file identical; a net shrink and a grow inside the grace band are written; --gate-passed
+#   NOTJUDGED    a git world whose gate-metrics file carries no sha, so the conservation check exits 2, and a line
+#              deleted: exit 0, the line gone, the check's ERROR and one NOT JUDGED line on stderr; the same
+#              call with a refused stamp added is exit 1 and prints no NOT JUDGED line; the twin with no
+#              metrics file (JUDGED, the check exits 0) is written and prints no NOT JUDGED line
+#   RELSNAP      NOTJUDGED's write through a relative --snapshot path from the root, then through an absolute one
+#              that reaches the root by a symlink: the check runs for both
+#   HISTNL       --move-to-history onto a history file with no final newline: its last record and the
+#              `## [MOVED` heading are each a whole line; the twin that ends in a newline gains no blank line
 # CLOCK AND BACKGROUND, per arm: only LOCKWAIT runs a background process, and it blocks on the
 # writer's own file and on `wait`, never on a sleep's length; its poll loop is bounded by the writer
 # being alive. LOCKSTALE's dead pid is a subshell reaped before the lock is seeded. No arm reads the
@@ -142,6 +151,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/snapshot-update-stamps.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 
 # IN PROCESS (BL-878). snapshot-update.sh is loaded once and asked through inproc_run (snu_run). Every other start a cell
@@ -931,6 +941,48 @@ cell() {
         && grep -qx -- '- current_step_file: implementation.md' "$s"; } || miss="$miss gate-passed rc=$RC $OUT"
       [ -z "$miss" ] && return 0
       CELL_MSG="$miss"; return 1 ;;
+    NOTJUDGED|JUDGED|RELSNAP)
+      local p="$WORK/$t-$c" old='- fan-out round story-1 since 2026-10-25T19:00Z' err='gate-metrics.jsonl exists but carries no parseable "sha" field.' nj
+      s="$(seed "$p" 0)"; world_git init -q "$p" || { echo "FIXTURE BROKEN: git init in $p" >&2; exit 2; }
+      grep -qxF -- "$old" "$s" || { echo "FIXTURE BROKEN: the seed holds no '$old'" >&2; exit 2; }
+      if [ "$c" != JUDGED ]; then
+        mkdir -p "$p/_bmad-output/implementation-artifacts"
+        printf '{"v":1,"sprint":300,"gate":"planning","sha":"","check":"14","verdict":"PASS"}\n' > "$p/_bmad-output/implementation-artifacts/gate-metrics.jsonl"
+      fi
+      if [ "$c" = NOTJUDGED ]; then
+        cell JUDGED "$pr" "$t" || { CELL_MSG="twin with no metrics file: $CELL_MSG"; return 1; }
+        cs="$(cksum < "$s")"
+        drive "$pr" "$s" --line-delete 'Open Items' story-1 --activity "$T_FUT planned"
+        if [ "$RC" != 1 ] || ! grep -q '^FUTURE ' <<<"$OUT" || grep -qF 'NOT JUDGED' <<<"$OUT" || [ "$(cksum < "$s")" != "$cs" ]; then
+          CELL_MSG="refused stamp: rc=$RC $OUT"; return 1; fi
+      fi
+      if [ "$c" = RELSNAP ]; then
+        nj="_bmad-output/pipeline-snapshot.md"
+        OUT="$(cd "$p" && AI_DLC_PROJECT_ROOT="$p" snu_run "$pr" --snapshot "$nj" --line-delete 'Open Items' story-1 2>&1)"; RC=$?
+        if [ "$RC" != 0 ] || ! grep -qxF -- "snapshot-update: NOT JUDGED by the conservation check (exit 2); $nj was written without it." <<<"$OUT"; then
+          CELL_MSG="relative path: rc=$RC $OUT"; return 1; fi
+        ln -s "$p" "$p-link" || { echo "FIXTURE BROKEN: ln -s $p-link" >&2; exit 2; }
+        nj="$p-link/_bmad-output/pipeline-snapshot.md"; old="${old//story-1/story-2}"; old="${old/19:00Z/19:05Z}"
+        grep -qxF -- "$old" "$s" || { echo "FIXTURE BROKEN: the world holds no '$old'" >&2; exit 2; }
+        OUT="$(AI_DLC_PROJECT_ROOT="$p" snu_run "$pr" --snapshot "$nj" --line-delete 'Open Items' story-2 2>&1)"; RC=$?
+      else nj="$s"; drive "$pr" "$s" --line-delete 'Open Items' story-1; fi
+      nj="snapshot-update: NOT JUDGED by the conservation check (exit 2); $nj was written without it."
+      if [ "$RC" = 0 ] && ! grep -qxF -- "$old" "$s" && grep -qxF '## Open Items' "$s" && grep -qF 'snapshot-update: 1 op(s) written to ' <<<"$OUT"; then
+        if [ "$c" = JUDGED ]; then grep -qF 'NOT JUDGED' <<<"$OUT" || return 0
+        elif [ "$(grep -cxF -- "$nj" <<<"$OUT")" = 1 ] && grep -qF "$err" <<<"$OUT"; then return 0; fi
+      fi
+      CELL_MSG="rc=$RC $OUT"; return 1 ;;
+    HISTNL)
+      local h rec='- an old moved record, last line' end miss=""
+      for end in '' '\n'; do
+        s="$(seed "$WORK/$t-histnl${end:+-twin}" 0)"; h="${s%/*}/pipeline-snapshot-history.md"
+        printf "# History\n\n$rec$end" > "$h"
+        drive "$pr" "$s" --move-to-history 'Open Items' story-1
+        { [ "$RC" = 0 ] && [ "$(sed -n 3p "$h")" = "$rec" ] && sed -n 4p "$h" | grep '^## \[MOVED .*--move-to-history\]$' >/dev/null \
+          && grep -qxF -- '- fan-out round story-1 since 2026-10-25T19:00Z' "$h"; } || miss="$miss end='$end' rc=$RC [$(cat "$h")]"
+      done
+      [ -z "$miss" ] && return 0
+      CELL_MSG="$miss"; return 1 ;;
     *) echo "FIXTURE BROKEN unknown cell $c" >&2; exit 2 ;;
   esac
 }
@@ -981,6 +1033,9 @@ if cell IFADDDUPHDR "$PROG" ship; then ok "IFADDDUPHDR: --line-add of a second h
 if cell ESTIMATED "$PROG" ship; then ok "ESTIMATED: an --activity write of four ~HH:MMZ lines is exit 0, all four written, and exactly one WARN ESTIMATED names the estimated-now line (not the connector twin, the past one or the one inside the slack)"; else bad "ESTIMATED: $CELL_MSG"; fi
 if cell ESTMIDNIGHT "$PROG" ship; then ok "ESTMIDNIGHT: at 23:58Z a bare ~00:15Z is read as the next day and warned 1020 s ahead, the line written"; else bad "ESTMIDNIGHT: $CELL_MSG"; fi
 if cell BUDGET "$PROG" ship; then ok "BUDGET: over the ceiling and growing is exit 1 with the file byte-identical; a net shrink and a grow inside the grace band are written; --gate-passed writes the gate facts and current_step_file from its argument"; else bad "BUDGET: $CELL_MSG"; fi
+if cell NOTJUDGED "$PROG" ship; then ok "NOTJUDGED: a write the conservation check could not judge goes through, with the check's own error and one NOT JUDGED line; a write refused later, and one the check did judge, print no such line"; else bad "NOTJUDGED: $CELL_MSG"; fi
+if cell RELSNAP "$PROG" ship; then ok "RELSNAP: a relative --snapshot path under the root is checked too, and so is an absolute one through a symlink to the root"; else bad "RELSNAP: $CELL_MSG"; fi
+if cell HISTNL "$PROG" ship; then ok "HISTNL: lines moved to a history file with no final newline start on their own line, and one that ends in a newline gains no blank line"; else bad "HISTNL: $CELL_MSG"; fi
 
 # --- EQUIVALENCE: one command-line start per distinct CLI outcome (cells.decl), each held byte for byte (stdout, stderr, exit and
 # the written snapshot) to the in-process answer on the same input. The world is seeded once at one path and copied back for the

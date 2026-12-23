@@ -202,7 +202,6 @@ core_manifest:
   - fixtures/check-manifest-bypass/**
   - fixtures/check5-anchor-base/**
   - fixtures/check-22-spawn-ledger/**
-  - fixtures/consumer-presuite-steps/**
   - fixtures/consumer-suite-pool/**
   - fixtures/readset-skip/**
   - fixtures/readset-skip-b/**

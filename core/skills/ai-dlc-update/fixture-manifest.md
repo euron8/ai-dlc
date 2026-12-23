@@ -70,7 +70,6 @@ core_manifest:
   - core/fixtures/check-manifest-bypass/**
   - core/fixtures/check5-anchor-base/**
   - core/fixtures/check-22-spawn-ledger/**
-  - core/fixtures/consumer-presuite-steps/**
   - core/fixtures/consumer-suite-pool/**
   - core/fixtures/readset-skip/**
   - core/fixtures/readset-skip-b/**

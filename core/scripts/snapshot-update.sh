@@ -166,7 +166,8 @@
 #
 # exit:
 #   0  every op applied, the stamp check passed, the snapshot was written (with --activity, whatever
-#      the held-stories run above printed)
+#      the held-stories run above printed); a NOT JUDGED line on stderr says the conservation check could
+#      not judge this write, which is never refused for that
 #   1  the stamp check refused the candidate (its FUTURE/MALFORMED/BACKDATED/LATE lines are printed);
 #      the snapshot is unchanged; also the budget at write: the candidate is over the snapshot
 #      ceiling and larger than the old file even after every movable entry has been moved (below)
@@ -441,6 +442,7 @@ while :; do
 tries=$((tries + 1))
 BEFORE="$(snapsum)"
 rm -f "$HISTP" "$CAND.next"
+CSRC=0; CSOUT=""
 if [ -f "$SNAP" ]; then cp "$SNAP" "$CAND" || refuse "cannot write a candidate beside $SNAP"; OLD="$SNAP"
 else : > "$CAND" || refuse "cannot write a candidate beside $SNAP"; OLD=/dev/null; fi
 NOW_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -857,11 +859,20 @@ done < "$OPS"
 # line of the old file (the common call) runs nothing. Otherwise validate-snapshot-conservation.sh
 # --candidate applies its survival test to the candidate: a write that takes the lines removed since the
 # last gate, found in no tracked markdown file, to the floor is refused and the snapshot stays
-# byte-identical. Exit 2 (no git, no gate yet) never refuses.
+# byte-identical. No gate yet is exit 0. Any other exit means the check could not judge (no git repository, an
+# unreadable metrics file, a tool that failed): it never refuses, and is reported once, after the write.
+# A --snapshot that does not start with the root as spelled is placed under it by physical path; one outside the
+# root is not checked.
 CSV="$SU_SELF_DIR/validate-snapshot-conservation.sh"
 if [ -f "$CSV" ] && [ -s "$SNAP" ]; then
+  CSREL=""
   case "$SNAP" in
-    "$SU_ROOT"/*)
+    "$SU_ROOT"/*) CSREL="${SNAP#"$SU_ROOT"/}" ;;
+    *) CSABS="$(cd "$SDIR" && pwd -P)/${SNAP##*/}"; CSTOP="$(cd "$SU_ROOT" && pwd -P)"
+       case "$CSABS" in "$CSTOP"/*) CSREL="${CSABS#"$CSTOP"/}" ;; esac ;;
+  esac
+  case "$CSREL" in
+    ?*)
       CSLOST="$(LC_ALL=C awk -v cand="$CAND" '{ t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) }
         FILENAME == cand { k[t] = 1; next } length(t) >= 20 && !(t in k) { n++ } END { print n + 0 }' "$CAND" "$SNAP")"
       if [ "${CSLOST:-0}" -gt 0 ]; then
@@ -876,7 +887,7 @@ if [ -f "$CSV" ] && [ -s "$SNAP" ]; then
             { t = trim($0); if (t in c) next; u = t; sub(/^[-*+][ \t]*/, "", u); sub(/^\*+/, "", u)
               for (key in k) if (substr(u, 1, length(key)) == key && substr(u, length(key) + 1) ~ /^\**:/) { print t; break } }
           ' "$OPS" "$CAND" "$SNAP"; } > "$CSEX"
-        CSOUT="$(AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$CSV" --root "$SU_ROOT" --snapshot "${SNAP#"$SU_ROOT"/}" \
+        CSOUT="$(AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$CSV" --root "$SU_ROOT" --snapshot "$CSREL" \
           --candidate "$CAND" --extra "$CSEX" --quiet 2>&1)"
         CSRC=$?; rm -f "$CSEX"
         if [ "$CSRC" -eq 1 ]; then
@@ -1013,9 +1024,15 @@ if [ -s "$HISTP" ]; then
   if [ ! -f "$HIST" ]; then
     printf '# Pipeline Snapshot -- History (write-only; never whole-read)\n\n' > "$HIST" || refuse "cannot create $HIST"
   fi
+  # Another writer can leave the last line without a newline; the moved lines start on their own line.
+  [ -z "$(tail -c1 "$HIST")" ] || printf '\n' >> "$HIST" || refuse "cannot append to $HIST"
   cat "$HISTP" >> "$HIST" || refuse "cannot append to $HIST"
 fi
 mv "$CAND" "$SNAP" || refuse "cannot move the candidate over $SNAP"
+if [ "$CSRC" -ne 0 ]; then
+  [ -z "$CSOUT" ] || printf '%s\n' "$CSOUT" >&2
+  printf 'snapshot-update: NOT JUDGED by the conservation check (exit %s); %s was written without it.\n' "$CSRC" "$SNAP" >&2
+fi
 printf 'snapshot-update: %d op(s) written to %s (stamp check passed on %d added line(s))\n' \
   "$nops" "$SNAP" "$(grep -c . "$PAY" 2>/dev/null || true)"
 [ "$HASACT" = 1 ] || exit 0

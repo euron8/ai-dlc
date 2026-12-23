@@ -8,6 +8,9 @@ This directory holds what it rests on.
   figures are its own; where two readers disagree the report says which it uses.
 - `steps/<reader>/` — the scripts each reader wrote, its `README.txt` naming them, and its small result tables
   (`.out`). `.sh` scripts are stored as `.sh.txt`.
+- `findings/eff-recordreads.md` and `steps/record-reads/` — a reading taken after the report was written, for the
+  builder of the round digest: what the lead took from finding and repair records. Its scripts are the instrument for
+  a later sprint's comparison.
 - `steps/reconcile/roll.txt` — the extraction's roll table at the pin, as shipped; `roll_local_v_defaults.txt` — the
   same with the three local model names priced (the source of the $1,120 and $1,016 token-equivalent figures).
 - `scripts/extract.sh.txt` — the extraction, control and all-off chains as run. `scripts/PREAMBLE.md` — the brief every

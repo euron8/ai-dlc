@@ -13,4 +13,5 @@ cli core/scripts/render-agent-definitions.sh cli-not-applicable
 # core/scripts/render-agent-definitions.sh) and asks the hook in process (pph_main through hook_drive and inproc_run,
 # the inproc: row), so it has no cell here. The renderer starts it makes are its own children: each drive logs an #inproc
 # parent marker naming the hook (hook_mark), so the nested row covers them.
+# World D's seven stub validators are written by run.sh and are no declared subject, so they have no cell.
 nested core/git-hooks/pre-push core/scripts/render-agent-definitions.sh why=the hook renders an absent .claude/agents/ and then checks it with the installed renderer, one or two starts per push

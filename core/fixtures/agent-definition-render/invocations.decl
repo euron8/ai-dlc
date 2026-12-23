@@ -1,5 +1,6 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); starts are run.sh plus the cli cells of cells.decl, every other drive in process (BL-878).
-20 *
+# Batch 286: seven more, the stub validators world D's one hook drive starts. The hook's own `bash -n` pass is not counted.
+27 *
 # The consumer hook is asked in process: one pass per world (hook-ran, A, D, C, U), derived from run.sh.
 0 core/git-hooks/pre-push
 5 inproc:core/git-hooks/pre-push
