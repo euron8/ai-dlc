@@ -19,6 +19,40 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1377.0] - 2026-12-23
+
+### The deploy and implementation steps no longer repeat what their scripts print (BL-1187)
+
+- For every project: the lead reads these two step files again and again during a sprint. `deploy-validate.md` is 1,302 bytes shorter and `implementation.md` 1,292 bytes shorter.
+- What was cut is text that restated a script: when the freshness, discharge, smoke and literal checks refuse, what the checkpoint skeleton holds, which two writes the route to the next sprint makes, why a handoff is refused, and how to record the operator's answer about a held label.
+- The scripts are unchanged. Each still prints its refusal or its decision when it applies, and still makes its own writes.
+- The number of fix-forward pull requests in the checkpoint now comes from the list the `pvc` command prints. The step no longer tells the lead to build that list by hand.
+
+
+### Adversary seats start without the skills list and the Agent tool, architect seats without the Agent tool (BL-1187)
+
+- For every project that runs the pipeline. Each adversary your lead dispatches now starts without the list of installed skills and without the Agent tool, and each architect starts without the Agent tool. No seat of either role used the Agent tool in the last sprint measured, and its first request is now smaller. The architect keeps the Skill tool.
+- An adversary that is told to run a skill, such as `bmad-advanced-elicitation` or a one-shot `bmad-review`, now Reads that skill's `SKILL.md` and follows it. A brief written before this release that says to use the Skill tool is read the same way. A project that layers its own text over the adversary role file should carry the same instruction there.
+- The architect runs `bmad-architecture`'s reviewer lenses itself, one after another, instead of starting subagents for them.
+- The brief generator warns when the skill file is missing. It still writes the elicitation round, and each brief tells its member to report the missing file and stop.
+- The two settings reach an installed project on its next pull, when the settings merge fills them in and the agent definitions are rendered again. A project that set its own `disallowedTools` for either role keeps it.
+
+
+### The acceptance-criteria check of story gates can be loaded by a test, and its test asks it that way (BL-878)
+
+- On a project, `validate-ac-falsifiability.sh` (Check 31) and its test `check-31-ac-falsifiability` change. The script now keeps its code in a function and runs it only when it is started as a program. What it prints, its options and its exit codes are the same, except that a line number bash itself prints in an error is two higher.
+- The test started the script as a separate program for every case, 29 times. It now loads the script once and calls it for each of the 29 cases. Shell starts in one run of the test: 37 before, 14 after. No run time is claimed.
+- Five real starts stay, each compared with the loaded script on output, error output and exit code: one per exit code (0, 1 and 2), one for `--list-defers` and one for `--stories-dir`, because each of those two options prints its own kind of line. The first one reads a story whose path holds a space.
+- If the test arrives on a project before the changed script does, it says so by name and is skipped; a script that is only half changed fails it.
+
+
+### The derivation-capture test loads its hook and validator instead of starting them (BL-878)
+
+- The `derivation-capture` fixture checks the hook that re-runs a `derived` block as it is written. It used to start the hook and the validator as separate programs 88 times. It now loads them and calls them, except in ten checks that compare the program with the loaded call: output, error output and exit status, byte for byte.
+- Shell starts in one run: 141 before, 71 after. Of the 71, 56 are the hook starting the validator itself, which is what the hook does in use.
+- The 83 earlier checks are unchanged, and 11 are added. The hook and the validator are not changed.
+- On a project whose hook or validator is too old to be loaded, the fixture prints SKIP and passes, also when the project's pre-push hook runs it through `hermetic-run.sh` (checked on an installed tree). If one was only half updated, it fails and names the file.
+
 ## [0.1376.0] - 2026-12-23
 
 ### A session that is not running the pipeline no longer runs the adversarial-cycle check when it stops (BL-1371)

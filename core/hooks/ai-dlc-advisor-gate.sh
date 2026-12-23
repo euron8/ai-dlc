@@ -139,8 +139,8 @@
 #       steps/_gate-procedures.md:737 `<artifact>-adversarial-p<M>.md`, :759 and :814 shard parts
 #       team-roles/remediator.md:97 `<artifact>-repair-p<M>.md`, :31 and :56 shard parts,
 #         the party and elicitation repair records (_gate-procedures.md:390, :556)
-#       team-roles/qa.md:487 `-qa-validation*.md`, steps/implementation.md:567 its shard dir
-#       team-roles/code-reviewer.md:101 `-code-review.md`, steps/implementation.md:390 its shards
+#       team-roles/qa.md:487 `-qa-validation*.md`, steps/implementation.md:601 its shard dir
+#       team-roles/code-reviewer.md:101 `-code-review.md`, steps/implementation.md:375 its shards
 #     Each role file's advisor paragraph says "again before you write your deliverable or
 #     verdict". So a re-write of a path this agent already wrote un-denied is NOT a new gated
 #     action: one call covers one deliverable, and a Write followed by fixing Edits costs one

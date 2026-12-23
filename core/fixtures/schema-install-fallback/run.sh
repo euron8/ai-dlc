@@ -59,6 +59,8 @@
 #            an impossible-hook-name control (HO2).
 #   VS       BL-1155: CW2's re-install runs from the copy after it gains a fake VERSION and a commit, and its
 #            .claude/.ai-dlc-version stamp and "Version:" echo carry that version and the copy's short sha.
+#   ST1/ST2  agent-definition-render: the definitions the install renders from templates/settings.json.template
+#            carry the seats' tool lists, `Skill, Agent` for adversary (ST1) and `Agent` for architect (ST2).
 #
 # DISTRIBUTION-ONLY (.dist-only): the subject is a tree install.sh builds, and install.sh is not
 # shipped. validator-path-resolution carries the distribution-side half of the same fix.
@@ -732,6 +734,20 @@ else
     && ok "HO2 (handoff-completion-assertion e6-order control): an impossible hook name resolves to no event, so the two readings above are real" \
     || bad "HO2 (handoff-completion-assertion e6-order control): an impossible hook name resolved to '$_HES_CTL' — the query matches anything and the order reading establishes nothing"
 fi
+
+# ST1/ST2, from agent-definition-render, which ships and so cannot declare templates/. Read from the tree the
+# install above built; the whole line, exactly once, because `Agent` is a substring of `Skill, Agent`.
+st_line() { # <label> <role> <want>
+  local f="$BASE/t/.claude/agents/$2.md" got
+  got="$(grep '^disallowedTools:' "$f" 2>/dev/null)" || got=""
+  if [ "$got" = "disallowedTools: $3" ]; then
+    ok "$1 (agent-definition-render): the $2 definition an install renders from the shipped template carries 'disallowedTools: $3'"
+  else
+    bad "$1 (agent-definition-render): the installed $2 definition ($([ -f "$f" ] && echo present || echo ABSENT)) carries [$got], want [disallowedTools: $3]"
+  fi
+}
+st_line ST1 adversary "Skill, Agent"
+st_line ST2 architect "Agent"
 
 echo ""
 report_end schema-install-fallback

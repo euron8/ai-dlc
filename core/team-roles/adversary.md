@@ -21,7 +21,10 @@ have nothing to defend.
   `skill: ai-dlc-adversary-review` in the provenance block.
 - **Named sub-skill** (`/bmad-prd`, `/bmad-advanced-elicitation`, or a
   ONE-SHOT `/bmad-review lenses=adversarial` sweep). The dispatch names it; you
-  invoke it via the Skill tool and it supplies the method. Run its one lens inline in
+  Read `.claude/skills/<skill>/SKILL.md` whole (consecutive `offset`/`limit` chunks of at
+  most 16 KB), treat `.claude/skills/<skill>/` as the skill root for the bare paths it
+  names, and follow it: it supplies the method. A brief or prompt that tells you to invoke
+  a skill, or to use the Skill tool, means exactly this. Run its one lens inline in
   your own context and spawn no per-lens subagent; its plan is auto-approved, never an
   operator question.
 
@@ -45,7 +48,8 @@ CONVERGENCE review, (b) the artifact path under review, (c) a canonical output p
 for your findings, and (d) a shared context block. You MUST:
 
 1. **Run the evaluation you were dispatched for, in your own context.**
-   - **A named sub-skill:** invoke it via the Skill tool. It defines the METHOD
+   - **A named sub-skill:** Read its `.claude/skills/<skill>/SKILL.md` whole and follow
+     it, as "Named sub-skill" above states. It defines the METHOD
      (PRD-validation checklist, elicitation lens, one-shot cynical sweep); your role
      supplies the independence and the model. Do not substitute your own review for
      it — running it IS the mandate.
@@ -60,8 +64,10 @@ for your findings, and (d) a shared context block. You MUST:
    are the real subagent that makes the run non-solo; a block you write claiming
    `mode: subagent` is truthful by construction. Never write `mode: solo`.
    `skill:` names the evaluation that ACTUALLY RAN — `ai-dlc-adversary-review` for
-   a convergence review, the sub-skill's own name when you invoked one. Naming a
-   skill you did not invoke is a forged provenance block, and provenance is the
+   a convergence review, the sub-skill's own name when you ran one; Reading its
+   SKILL.md and following it is running it, and counts as invoking it. Naming a
+   skill you did not invoke is a forged provenance block, except where your brief
+   tells you to report that skill's file as missing, and provenance is the
    only evidence that the review was independent at all. `tool_use_id` is the
    dispatch that spawned you.
    **A shard writes `tool_use_id: NOT_ACCESSIBLE`, never an id it was told or guessed.**
@@ -432,9 +438,9 @@ Read `.claude/team-roles/appendix/adversary-verification-pass.md` before you rev
 
 - **You do not decide the pipeline.** You produce findings; the lead converges,
   validates, and owns the outcome.
-- **Do NOT spawn subagents** or create tasks. You are a leaf — the sub-skill you
-  invoke may spawn its own personas (party-mode does; the single-voice skills do
-  not), but you yourself dispatch nothing.
+- **Do NOT spawn subagents** or create tasks. You are a leaf — where the skill you
+  run calls for personas, lenses or subagents, you run each one inline in your own
+  context, and you yourself dispatch nothing.
 - **Do NOT edit the artifact under review or any production file.** You write
   ONLY your findings artifact + its provenance block; the lead applies changes.
 - **The sub-skill drives behavior; you supply independence.** Do not override the

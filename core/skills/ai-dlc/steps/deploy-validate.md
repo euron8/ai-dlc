@@ -84,8 +84,7 @@ story's `## Deferred ACs` section, every field `<<PRE-ROLL READ>>`; the
 lead pastes them into the `deferred_ac_discharge` block, the `ops` seat
 replaces every placeholder with its read, and the lead adds a line for each
 unmarked arm the script does not list. `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N>`
-prints `FAIL discharge pre-roll-skeleton` for every `pre_roll:` line still
-carrying `<<PRE-ROLL READ>>`; the lead runs it before `{deploy_command}`,
+prints any `FAIL discharge pre-roll-skeleton` line; the lead runs it before `{deploy_command}`,
 and no unit rolls while one prints.
 
 <!-- {deploy_command}: Your project's deployment command.
@@ -197,7 +196,7 @@ does not vacuously pass: assert freshness on the rollout/publish
 timestamp instead — it MUST be newer than the sprint merge — and record
 in the gate log that no digest was available.
 
-For each changed unit run `bash scripts/ai-dlc/deploy-validate-run.sh freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>` with the digest read by `{running_digest_command}`; it prints `PASS freshness` only when the digests are equal and the rollout is after the merge, and its `FAIL freshness` line is the gate's FAIL.
+For each changed unit run `bash scripts/ai-dlc/deploy-validate-run.sh freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>` with the digest read by `{running_digest_command}`; its `FAIL freshness` line is the gate's FAIL.
 
 **Freshness MUST be asserted on the running-artifact CONTENT DIGEST (or,
 in the fallback, the rollout timestamp), never on a re-pointable
@@ -304,7 +303,7 @@ a harness that prints no per-test ids forces the lead to capture them. Removal c
 first-run / retry split as structured output that a script reads into
 the gate log.
 
-**The four fields are written from the run's junit XML.** `bash scripts/ai-dlc/deploy-validate-run.sh smoke <N> <first-run-junit.xml> [<retry-junit.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]` writes `smoke_run_evidence`'s `first_run_failures`, `transient_failures_cleared_on_retry`, `persistent_failures` and `per_action_attribution` to `_bmad-output/implementation-artifacts/s<N>/smoke-record.txt` and prints them. A first-run failure is transient only when the retry junit shows it passing and `--no-action` is passed, which asserts that the lead acted in no way between the runs; every other failure is written as persistent. When the harness retries failing tests inside its own run and writes no second junit, put the ids it reported passing on that retry, one per line (pytest nodeids or junit ids), in `<ids-file>` and pass `--in-run-retry <ids-file>`: each listed first-run failure is written transient with WHERE `in-run retry, same output`, and an id that is not a first-run failure exits 2. A `<retry-junit.xml>` and `--in-run-retry` in one command exit 2: one retry source per record, the rest are persistent; record a second run as its own smoke record. It exits 1 while any persistent failure remains, which is the red verdict that enters the loop below. Copy the printed fields into the gate-log entry.
+**The four fields are written from the run's junit XML.** `bash scripts/ai-dlc/deploy-validate-run.sh smoke <N> <first-run-junit.xml> [<retry-junit.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]` writes `smoke_run_evidence`'s `first_run_failures`, `transient_failures_cleared_on_retry`, `persistent_failures` and `per_action_attribution` to `_bmad-output/implementation-artifacts/s<N>/smoke-record.txt` and prints them. A first-run failure is transient only when the retry junit shows it passing and `--no-action` is passed, which asserts that the lead acted in no way between the runs; every other failure is written as persistent. When the harness retries failing tests inside its own run and writes no second junit, put the ids it reported passing on that retry, one per line (pytest nodeids or junit ids), in `<ids-file>` and pass `--in-run-retry <ids-file>`: each listed first-run failure is written transient with WHERE `in-run retry, same output`. Copy the printed fields into the gate-log entry.
 
 **Smoke tests MUST pass.** If any smoke test fails:
 1. Do NOT proceed to the Production Validation Checkpoint.
@@ -647,7 +646,7 @@ A literal the deployed sha does not carry: correct the predicate against it
 and record the correction under `deferred_ac_discharge` as `old -> new`, or
 re-defer the AC by item 2 above. Never a silent substitution.
 
-`bash scripts/ai-dlc/deploy-validate-run.sh literals <deployed_sha> <literal>...` prints `PASS literal` or `FAIL literal` per literal, `git grep -F` at the deployed sha, and exits 1 on any `FAIL`. The predicate runs and the discharge or re-deferral stay the lead's.
+Run `bash scripts/ai-dlc/deploy-validate-run.sh literals <deployed_sha> <literal>...`. The predicate runs and the discharge or re-deferral stay the lead's.
 
 **A pre-roll arm is GREEN only on a read taken before the roll.** Its
 `pre_roll:` epoch is earlier than the rollout epoch on that unit's
@@ -759,9 +758,9 @@ before proceeding to Sprint 2."]
 Operator action: [the exact reply that validates the sprint, or the fixes to name first, and an answer to each item under Decisions for You]
 ```
 
-**The checkpoint is rendered from records.** `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` prints the checkpoint skeleton: the smoke fields from `smoke-record.txt`, the fix-forward enumeration and count after the sprint-PR squash, the escalation counts, and one Locked-Requirement Coverage line per LOCKED_REQUIREMENTS bullet. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
+**The checkpoint is rendered from records.** `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` prints the checkpoint skeleton. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
 
-The checkpoint is written to `_bmad-output/implementation-artifacts/s<N>/production-validation-checkpoint.md`, and `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N> --checkpoint` exits 0 before it is presented; it fails a governing `NOT-YET-DUE` row whose AC has no row recording its item-2 CO id.
+The checkpoint is written to `_bmad-output/implementation-artifacts/s<N>/production-validation-checkpoint.md`, and `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N> --checkpoint` exits 0 before it is presented.
 
 **Plain language in the checkpoint.** `SKILL.md` Rule 11(a)'s
 plain-language duty binds every line of this checkpoint: every id and
@@ -774,12 +773,9 @@ inside it.
 
 **Fix-forward cluster accounting.** The checkpoint MUST report the
 post-deploy fix-forward PR cluster: the PRs merged to the trunk after
-this sprint's main merge commit and up to its retro merge. Enumerate the
-members by their commit SUBJECTS and report the count as `| wc -l` of
-that enumeration — a bare number is not auditable, and a merge-only walk
-cannot see a squash-merged fix-forward, which reaches the trunk as one
-non-merge commit. Compare the count against the cascade-depth threshold
-the project declares; over it, the lead MUST treat the sprint boundary
+this sprint's main merge commit and up to its retro merge. The members and the
+count before exclusions are the ones `pvc` prints. Compare the count after exclusions
+against the cascade-depth threshold the project declares; over it, the lead MUST treat the sprint boundary
 as breached — stop the fix-forward loop, close this sprint by running
 its retro against the cluster-start state, and re-plan the remaining fix
 work as its own sprint. THREE classes are excluded from the count, and
@@ -953,11 +949,7 @@ After human validates:
   checkpoint re-presentation stay on the lead.
 
 - If **multi-sprint and more sprints remain:** Update sprint-status.yaml,
-  then run `bash scripts/ai-dlc/deploy-validate-run.sh route next`, which writes
-  `snapshot-update.sh --set current_step_file implementation.md 'Pipeline Position'`
-  and `--set last_completed_step_file deploy-validate.md 'Pipeline Position'`
-  (the same two writes as the retro route below, with `implementation.md` as the
-  next step), and then **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
+  then run `bash scripts/ai-dlc/deploy-validate-run.sh route next`, and then **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 - If **single sprint or final sprint:** Proceed to retro, once every
   locked requirement that needs a disposition under §5's

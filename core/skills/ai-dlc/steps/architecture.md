@@ -104,6 +104,9 @@ contradicts or weakens an inherited one is surfaced as a conflict rather than
 applied as a local override. Adopt the spine as a spec companion, keeping
 `AD` IDs stable.
 
+The architect runs that skill's reviewer lenses inline in its own context, one
+after another, and spawns no subagent for them.
+
 `bmad-architecture` ships `scripts/lint_spine.py`, which emits JSON findings
 for unfilled placeholders, duplicate or non-monotonic `AD` IDs, an `AD`
 missing Binds/Prevents/Rule, and an unpinned stack version — and **exits 0

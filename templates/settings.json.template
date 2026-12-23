@@ -9,7 +9,8 @@
     "adversary": {
       "model": "opus",
       "effort": "medium",
-      "omitClaudeMd": true
+      "omitClaudeMd": true,
+      "disallowedTools": "Skill, Agent"
     },
     "analyst": {
       "model": "sonnet",
@@ -20,7 +21,8 @@
     "architect": {
       "model": "opus",
       "effort": "medium",
-      "omitClaudeMd": true
+      "omitClaudeMd": true,
+      "disallowedTools": "Agent"
     },
     "code-reviewer": {
       "model": "sonnet",
