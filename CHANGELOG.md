@@ -19,6 +19,24 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1387.0] - 2026-12-23
+
+### Fixture runs of one class share the worker slots evenly, and one launcher's runs count as one (BL-1375)
+
+- For anyone who runs two or more fixture runs of the same class on one machine with the slot pool on. The pool ordered runs of different classes and did not order runs of one class. A run that held many slots took each freed slot back at once, and a run that came later stayed on what it had: three session runs were seen holding 18, 1 and 1 of 20 slots, and a pre-check's last test waited more than two minutes holding none.
+- Now a freed slot goes to the run that holds the fewest among those of its class that are waiting, then to the one that started first. A run that arrives late rises to an equal share as the others' running units end, also where a class's `max` and not the total is what they share. Nothing is stopped.
+- With as few slots as there are classes holding a minimum, a release was kept out by the minimums; now minimums apply only when there are more slots than minimums. With the default policy that changes totals 1, 2 and 3, where rank alone now decides. From 4 slots up the order between classes is as it was, and so is each class's `max`.
+- A pre-check, the seed it starts and the census that seed starts now count as one run, a group: they get one share together, and `ceiling` limits what they hold together. `ceiling 6` used to let one pre-check hold 12. `AI_DLC_FIXTURE_JOBS` and `--jobs` still limit each run by itself. Inside a group nothing is ordered, so one of its runs can hold the whole ceiling while another waits for it.
+- `slot-pool.sh status` ends each slot and each waiter with `group <pid>.<start time>`, the process that started the group. Lines with the same group share one share and one ceiling. Count a group's lines to see what it holds.
+- The trace a push starts after a green suite is a group of its own, because it goes on after the push has ended.
+- A run that is refused looks again after a quarter of a second four times and then once a second, until what it reads changes, the policy changes or one of its own units ends. A run that waits long starts about a quarter as many processes. Each look, four a second, used to run `ps` with a list of processes. On a box with about 1,100 processes `ps` took 0.004 to 0.005 s for one pid, 0.065 to 0.128 s for two and 0.077 to 0.214 s for twenty, nearly all system time. A look now reads the whole process table, which took about 0.05 s where a list of twenty took 0.22 to 0.33 s, and reads it again only when a slot, a waiting run or the policy has changed or four seconds have passed. The price: a freed slot can sit unused for up to one second while every waiting run is at the slow pace, and a waiting run can take up to one second to see that a unit of its own has ended. A slot whose holder was killed, but not yet cleaned up by the program that started it, can stay unused for about five seconds.
+- A run that names no width now follows a ceiling raised after it started. Its number of workers used to be the ceiling at its start, so a seed that ran 15:29:32 to 16:05:42 EST kept the widths 4 and 2 it got under ceiling 6, through ceilings of 7 and 8 and totals up to 20: `slot pool: peak 4, waited 834s in 25 waits` and `peak 2, waited 581s in 3 waits`. It now gets one worker for each processor, and the pool decides how many of them run. `AI_DLC_FIXTURE_JOBS` or `--jobs` still fixes a run's own limit. With no policy file, and inside another pool, the widths are what they were.
+- When a pre-check or a trace had to wait for the slot of a single test, the log now says for how long: `took a slot after <s>s in <k> waits`.
+- The pool now records each finished unit in `slot-pool/done`, with how long it held its slot and the total in force. The line is written by the shell itself, so no test's counted starts move. A run inside another pool writes none, and a test that runs in the sandbox writes to its scratch directory, never to the real one. What reads the file, and what trims it and `slot-pool/log`, comes with BL-1376.
+- A run already going on 0.1386.0 when this arrives can be left to finish. Each version reads the other's slots correctly. The older run does not give way to others of its class until it ends, and it counts as a group of its own.
+- Two runs that look in the same instant can still both take a slot when only one is free. The count made right after gives it back before any unit starts on it, as before.
+- No run time is claimed.
+
 ## [0.1386.0] - 2026-12-23
 
 ### Fixture runs on one box share a pool of worker slots, and a release goes first (BL-1373)
@@ -50,7 +68,7 @@ The pool lives in `~/.cache/ai-dlc/verdicts/slot-pool/` (under `AI_DLC_VERDICT_S
 - `set total` on a machine with no policy writes one with five classes, served in this order: `release`, `expedite`, `consumer`, `session`, `background`. `expedite`, `consumer` and `session` each keep one slot while they have a run waiting.
 - A push from this repository is `release`; a project's push is `consumer`; a pre-check, seed, census or trace is `session`; the trace a push starts after a green suite is `background`. `AI_DLC_SLOT_CLASS=<name>` puts one run in another class. A release pre-check is started with `AI_DLC_SLOT_CLASS=release`; without it a pre-check is a session run.
 - A raise applies at once. A lower applies as running units end. `total 0` starts nothing new.
-- `AI_DLC_FIXTURE_JOBS` or `--jobs`, when set, is the most that one run will use. Leave it unset and a run can widen up to the policy's `ceiling` whenever the policy gives it more; with no `ceiling` line that limit is the number of processors. A run reads the ceiling once, when it starts: a later change to it applies to runs that start afterwards.
+- `AI_DLC_FIXTURE_JOBS` or `--jobs`, when set, is the most that one run will use. Leave it unset and a run can widen up to the policy's `ceiling` whenever the policy gives it more; with no `ceiling` line that limit is the number of processors. The ceiling is read again before every unit: a lower one binds a run in flight for the units it has not started yet. The number of workers is fixed when a run starts, so for a run that names no width a raise above the ceiling it started with reaches only runs started afterwards.
 - A run prints its class, each policy change it saw with the UTC time, and its peak; `slot-pool/log` keeps the same lines, so a recorded test time can be read against the width it ran at.
 
 ## [0.1385.0] - 2026-12-23
