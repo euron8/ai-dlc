@@ -4,15 +4,22 @@ Five variants of a forged or broken `SKILL_INVOCATION_PROVENANCE v1` block.
 
 | Variant | File | Defect | `validate-provenance-block.sh` | `validate-retro-evidence.sh` |
 |---|---|---|---|---|
-| V1 | `sprint-901.md` | no provenance block at all | FAIL | — |
+| V1 | `sprint-901.md` | no provenance block at all, driven with `--allow-missing` | FAIL | — |
 | V2 | `sprint-902.md` | `tool_use_id` stripped | FAIL | — |
-| V3 | `sprint-903.md` | `skill:` names an unknown skill | FAIL | — |
+| V3 | `sprint-903.md` | an honest block beside one whose `skill:` names an unknown skill | FAIL | — |
 | V4 | `sprint-904.md` | `transcript_path` missing `@<sha>` | FAIL | — |
 | V5 | `sprint-905.md` | well-formed block, **fabricated SHA** | **PASS** | **FAIL** |
 | V6 | `s999-brief-adversarial-p2.md` | native convergence review, `mode: solo` | FAIL *(on the solo rung)* | — |
 | V7 | `s999-brief-adversarial-p3.md` | native convergence review, `mode: subagent` | **PASS** | — |
 | V8 | `s999-brief-adversarial-p4.md` | `mode: solo` with **no `skill:` field** | FAIL *(on the solo rung)* | — |
 | V9 | `s999-story-1.md` | native story + a consumer's **retired `--require-skill` pin** | FAIL *(naming the retired pin)* | — |
+
+**V1-V4 each break exactly one rule, and `run.sh` asserts that rule's own message on the only
+refusal printed.** A variant refused by a second rule as well stays red after its own rule is
+deleted. So V2 and V4 are V5's block with one property changed, V3 is V5's block beside a second
+one whose only fault is its skill name, and V1 is driven with `--allow-missing`, which waives a
+missing block everywhere but in a retro. Each has an accepted twin one property away: V5 for V2
+and V4, the V1 document outside `docs/retro/`, and the V3 blocks with a known skill name.
 
 **V6/V7/V8 (v0.58.0) assert on the MESSAGE, not the exit code — and that is the whole
 design.** The Rule 8 convergence cycle no longer invokes a Skill; it dispatches the
@@ -46,7 +53,14 @@ So the three pin the three distinct properties:
 header: *"a motivated forger can paste a well-formed block without invoking the
 Skill."* V5 is that forger. It must PASS the lightweight pattern-match script and be
 caught only by the heavyweight one, which resolves the cited SHA against git and
-byte-compares the blob. That is the forgery floor.
+byte-compares the blob. That is the forgery floor. The transcript `run.sh` commits meets every
+other floor of that script, so the SHA check is the only thing that refuses V5: `run.sh` compares
+the whole list of failure codes with `SHA_CHECK`.
+
+The other failure codes of `validate-retro-evidence.sh` have one cell each, a copy of the honest
+retro's repository with one change, and each must be the only code printed: `SHA_MISSING`,
+`SHA_MISMATCH`, `FLOOR_CHARS`, `FLOOR_PERSONAS`, `FLOOR_PHASES`, `TRANSCRIPT_MISSING`,
+`TRANSCRIPT_EMPTY`, `CITATION_MISSING`, `RETRO_DOC_MISSING`.
 
 ## Run it
 
@@ -58,7 +72,9 @@ validators against them and asserts the matrix above — standing up a throwaway
 repo with a real retro branch and a real committed transcript, so V5's SHA citation
 has something to fail against.
 
-Exit 0 means the floor holds. H2 item (2) re-drives this.
+Exit 0 means the floor holds. H2 item (2) re-drives this through `validate-h2-attestation.sh
+--attest`, which reads exit 0 as PASS, so there is no skip: with validators that cannot be loaded
+in process, the same cells run them as programs, and a harness failure exits 2.
 
 ## Two bugs this fixture used to have, and why they mattered
 

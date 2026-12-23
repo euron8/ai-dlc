@@ -1,2 +1,8 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-16 *
+# Measured by one counted run (scripts/seed-verdict-store.sh), both subjects in process.
+# run.sh, one seed.sh and the three `cli` cells of cells.decl.
+5 *
+3 core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh
+0 core/scripts/validate-gate-manifest.sh
+# Nine asks; the three compared with a `cli` cell are among them.
+9 inproc:core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh
+4 inproc:core/scripts/validate-gate-manifest.sh

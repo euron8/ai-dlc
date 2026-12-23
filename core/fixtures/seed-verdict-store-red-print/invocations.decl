@@ -6,5 +6,9 @@
 # 17 -> 29, BL-1069: each of the four subject drives starts one `bash unit.sh` per fixture (three), the unit the
 # subject hands xargs. From one counted run through scripts/seed-verdict-store.sh.
 # COPYSTART: subject path rows set from scripts/seed-verdict-store.sh's J3 lines on the COPYSTART combined tree (the copies now end in the subject's repo path).
-56 *
-4 scripts/seed-verdict-store.sh
+# Batch 286 (BL-878, the subject in process): 56 -> 63. One program start goes (s-route); the three `cli` cells each run
+# beside their in-process drive, whose children count again: control's three unit.sh and three stub hermetic-run.sh starts,
+# and one stub census each for s-none and s-skip. Set from one counted run (scripts/seed-verdict-store.sh) of this change.
+63 *
+3 scripts/seed-verdict-store.sh
+4 inproc:scripts/seed-verdict-store.sh

@@ -97,7 +97,6 @@ else
   exit 2
 fi
 REC="$(dirname "$APPLY")"
-echo "HERMETIC-CONSUMED $APPLY"
 
 # The marker's READER, resolved in both layouts. C6 exists because pre-push refuses on the
 # marker; if that refusal ever goes away, C6's whole premise goes with it and the arm should be
@@ -672,6 +671,9 @@ if grep -q -- 'unknown option: --finish' <<< "$PROBE"; then
   echo "apply-restamp-worklist: SKIP (subject not installed on this consumer yet; nothing was asserted)"
   fx_skip_exit "$HERE"
 fi
+# Printed AFTER both whole-fixture SKIPs, the wrap gate and the probe above: a SKIP leaves the REQUIRED inputs unprinted, so
+# hermetic-run.sh reports the run as PENDING on a consumer and never as a pass that checked nothing.
+echo "HERMETIC-CONSUMED $APPLY"
 
 # --- S0 SANITY: the three versions are separated ----------------------------------------------
 # Without this C4's content assertion is vacuous: if the working tree and theirs agreed, a stamp
@@ -1358,13 +1360,30 @@ ti_helpers() { # [apply-file] -- the staging helpers, extracted from <apply-file
   printf 'AP_TMP="$(mktemp -d "%s/ti-stage.XXXXXX")"; ap_stage_dead=0; FINISH=0; mech_fail=0\n' "$WORK"
   sed -n -e '/^ap_stage() {/,/^}$/p' -e '/^ap_staging_refused() {/,/^}$/p' -e '/^ap_rerun_remedy() {/,/^}$/p' -e '/^ap_stage_or_refuse() {/,/^}$/p' "${1:-$APPLY}"
 }
-# The row's one renderer start (`bash "$TI_RENDERER" --check`) is made inside the `bash -c` below, from the consumer's installed
-# scripts/ai-dlc/ copy: the -c body exports FXCELL from TI_CELL (cli-ti-row-<world> / cli-ti-text-<world>, cells.decl of shard c)
-# so that start carries the tag and the -c start itself carries none.
+# THE RENDERER IS ASKED IN PROCESS. sti_f is one pass of an installed copy of it, counted under $TI_RENDERER (as sts_f is
+# for the taught-schema script). The row's own start of it (`bash "$TI_RENDERER" --check`) is text of apply.sh and runs unedited: the
+# `bash -c` body below first defines ti_shim's `bash` function, which answers a start of sync-transient-ignore.sh with one
+# in-process pass of that copy and hands every other start to the real bash. Three program starts of the renderer
+# remain, one per --check exit code (ti_twin; cells.decl of shard c).
+sti_f() { # sti_f <installed copy> [args...] -> sti_main's stdout, stderr and exit
+  local _f="$1"; shift
+  case "$_f" in */sync-transient-ignore.sh) ;; *) echo "FIXTURE BROKEN: sti_f was handed $_f, not a sync-transient-ignore.sh" >&2; return 125 ;; esac
+  ( INPROC_LOADED="$TI_RENDERER"; inproc_run "${_f%/*}/sync-transient-ignore.sh" sti_main "$@" )
+}
+ti_shim() {
+bash() {
+  case "${1:-}" in
+    */sync-transient-ignore.sh) ( _ti_f="$1"; shift; INPROC_LOADED="$TI_SUBJ"; inproc_run "${_ti_f%/*}/sync-transient-ignore.sh" sti_main "$@" ) ;;
+    *) command bash "$@" ;;
+  esac
+}
+}
 ti_row_out() { # <consumer> [apply-file] -> the row types this consumer draws, or -NONE-
   local c="$1" a="${2:-$APPLY}" out
-  out="$( CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" TI_CELL="cli-ti-row-${c##*/}" bash -c '
-    export FXCELL="$TI_CELL"; handback=0; worklist_n=0
+  out="$( CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" TI_SUBJ="$TI_RENDERER" TI_LIB="$HERE/../lib" bash -c '
+    . "$TI_LIB/inproc.sh" || exit 2
+    '"$(declare -f ti_shim)"'
+    ti_shim; handback=0; worklist_n=0
     say() { printf "%s|%s\n" "$1" "$2"; }
     '"$(ti_helpers "$a")"'
     '"$(sed -n '/^transient_ignore_row() {/,/^}$/p' "$a")"'
@@ -1373,12 +1392,26 @@ ti_row_out() { # <consumer> [apply-file] -> the row types this consumer draws, o
 }
 ti_row_text() { # <consumer> [apply-file] -> the row's PROSE, for the arms that discriminate on diagnosis
   local c="$1" a="${2:-$APPLY}"
-  CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" TI_CELL="cli-ti-text-${c##*/}" bash -c '
-    export FXCELL="$TI_CELL"; handback=0; worklist_n=0
+  CONSUMER="$c" DIST="$DIST" GIT_CEILING_DIRECTORIES="$TI_CEIL" TI_SUBJ="$TI_RENDERER" TI_LIB="$HERE/../lib" bash -c '
+    . "$TI_LIB/inproc.sh" || exit 2
+    '"$(declare -f ti_shim)"'
+    ti_shim; handback=0; worklist_n=0
     say() { printf "%s\n" "${4:-}"; }
     '"$(ti_helpers "$a")"'
     '"$(sed -n '/^transient_ignore_row() {/,/^}$/p' "$a")"'
     transient_ignore_row' 2>/dev/null | tr '\n' ' '
+}
+# ti_twin <cell> <exit> <text> <consumer>: `--check` on one untouched world, as an in-process pass and as a program start
+# (FXCELL=<cell>). Holds when stdout, stderr and exit are byte-identical, the exit is <exit>, and the program says <text>.
+ti_twin() {
+  local id="$1" want="$2" text="$3" c="$4" p="$WORK/tw-$1" k r=""
+  GIT_CEILING_DIRECTORIES="$TI_CEIL" sti_f "$c/scripts/ai-dlc/sync-transient-ignore.sh" --check --root "$c" > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  GIT_CEILING_DIRECTORIES="$TI_CEIL" FXCELL="$id" bash "$c/scripts/ai-dlc/sync-transient-ignore.sh" --check --root "$c" > "$p.cl.out" 2> "$p.cl.err"; echo $? > "$p.cl.rc"
+  for k in out err rc; do cmp -s "$p.ip.$k" "$p.cl.$k" || r="$r $k-differs"; done
+  [ "$(cat "$p.cl.rc")" = "$want" ] || r="$r exit-$(cat "$p.cl.rc")-not-$want"
+  grep -qF -- "$text" <<< "$(cat "$p.cl.out" "$p.cl.err")" || r="$r lacks-the-text"
+  if [ -z "$r" ]; then ok "$id: the renderer's --check as a program exits $want, says '$text', and is byte-identical to its in-process pass"
+  else bad "$id: the renderer's --check as a program and its in-process pass:$r"; for k in out err rc; do diff "$p.ip.$k" "$p.cl.$k" | sed 's/^/        /'; done; fi
 }
 # A REPOSITORY ONLY WHERE A CELL READS THE INDEX (BL-918 T2). The row's tracked half runs `ls-files`
 # and is reached only when `rev-parse --git-dir` answers; T3, T5 and T8 read that half, so those worlds keep a
@@ -1387,6 +1420,9 @@ ti_row_text() { # <consumer> [apply-file] -> the row's PROSE, for the arms that 
 # TI_CEIL bounds git's upward discovery at $WORK, so a no-git world under an enclosing repository
 # cannot read that repository's index; T-NOGIT asserts it in both directions before any T arm.
 TI_CEIL="$WORK"
+# NEVER CALL mk_ti_consumer AS A CONDITION (`if`, `&&`, `||`). It renders in process, the renderer runs under `set -e`, and
+# bash ignores errexit in everything a condition runs, so a failed render would carry on. Call it as a plain command and
+# read its status; a render that exits non-zero fails the build.
 mk_ti_consumer() { # <dir> <render yes|no> <ondisk yes|no> <tracked yes|no> <break yes|no> <git yes|no>
   local c="$1" rnd="$2" od="$3" tr_="$4" brk="$5" g="$6"
   [ "$g" = yes ] || [ "$tr_" = no ] || return 1
@@ -1399,7 +1435,10 @@ mk_ti_consumer() { # <dir> <render yes|no> <ondisk yes|no> <tracked yes|no> <bre
   cp "$TI_RENDERER" "$c/scripts/ai-dlc/sync-transient-ignore.sh"   || return 1
   printf 'node_modules/\n' > "$c/.gitignore"
   [ "$g" = yes ] && { git -C "$c" add -A >/dev/null 2>&1; git -C "$c" commit -qm base >/dev/null 2>&1; }
-  [ "$rnd" = yes ] && GIT_CEILING_DIRECTORIES="$TI_CEIL" FXCELL="cli-ti-render-${c##*/}" bash "$c/scripts/ai-dlc/sync-transient-ignore.sh" --root "$c" >/dev/null 2>&1
+  if [ "$rnd" = yes ]; then
+    GIT_CEILING_DIRECTORIES="$TI_CEIL" sti_f "$c/scripts/ai-dlc/sync-transient-ignore.sh" --root "$c" >/dev/null 2>&1
+    [ "$?" -eq 0 ] || return 1
+  fi
   [ "$od"  = yes ] && : > "$c/_bmad-output/.handoff-in-progress"
   if [ "$tr_" = yes ]; then
     git -C "$c" add -f _bmad-output/.handoff-in-progress >/dev/null 2>&1
@@ -1422,16 +1461,27 @@ done
 for cand in "$REPO/core/schemas/pipeline-state-paths.json" "$REPO/.claude/schemas/pipeline-state-paths.json"; do
   [ -f "$cand" ] && TI_SCHEMA="$cand" && break
 done
-if [ -z "$TI_RENDERER" ] || [ -z "$TI_SCHEMA" ]; then
+# The renderer's wrap gate, on its OWN variable: the shared _ar_pre is read by unit ts. An absent renderer is the next branch's.
+# Printed BEFORE this unit's gate: its SKIP is partial, the run goes on and ends in a PASS or FAIL line, and hermetic-run.sh
+# excuses an unprinted REQUIRED input only when the whole fixture ends in a SKIP.
+[ -f "$TI_RENDERER" ] && echo "HERMETIC-CONSUMED $TI_RENDERER"
+[ -f "$TI_SCHEMA" ] && echo "HERMETIC-CONSUMED $TI_SCHEMA"
+TI_WRAP=11
+[ -z "$TI_RENDERER" ] || { TI_WRAP="$(ar_halves "$TI_RENDERER" sti_main)" || exit 2; }
+if [ "$TI_WRAP" = 00 ] && [ "$IS_DIST" = 0 ]; then
+  printf '  SKIP  %s\n' "T -- $TI_RENDERER predates the in-process wrap; it lands with this same pull"
+elif [ "$TI_WRAP" != 11 ]; then
+  bad "T setup: $TI_RENDERER carries $TI_WRAP of the in-process wrap (sti_main line, column-0 source guard) -- a subject this unit cannot drive; one half is a respelled subject, and in the distribution neither half is a lost wrap"
+elif [ -z "$TI_RENDERER" ] || [ -z "$TI_SCHEMA" ]; then
   # A core fixture ships AHEAD of its subject: say so rather than printing a green line.
   ok "T1-T4 skipped: sync-transient-ignore.sh / pipeline-state-paths.json are not in this tree, so the row's inputs cannot be built"
 else
-  [ -f "$TI_RENDERER" ] && echo "HERMETIC-CONSUMED $TI_RENDERER"
-  [ -f "$TI_SCHEMA" ] && echo "HERMETIC-CONSUMED $TI_SCHEMA"
   ti_seam_guard
   TI_UNREADABLE="$WORK/ti-unreadable"; TI_ONDISK="$WORK/ti-ondisk"; TI_TRACKED="$WORK/ti-tracked"
-  if mk_ti_consumer "$TI_UNREADABLE" yes no no yes no && mk_ti_consumer "$TI_ONDISK" yes yes no no yes \
-     && mk_ti_consumer "$TI_TRACKED" yes yes yes no yes; then
+  mk_ti_consumer "$TI_UNREADABLE" yes no no yes no; TI_B="$?"
+  mk_ti_consumer "$TI_ONDISK" yes yes no no yes; TI_B="$TI_B$?"
+  mk_ti_consumer "$TI_TRACKED" yes yes yes no yes; TI_B="$TI_B$?"
+  if [ "$TI_B" = 000 ]; then
     # T-NOGIT: the no-git world is outside every repository under the ceiling the row runs with, and a
     # git world beside it is inside its own -- so T1 reads the renderer alone, and T3 still reads an index.
     if ! GIT_CEILING_DIRECTORIES="$TI_CEIL" git -C "$TI_UNREADABLE" rev-parse --git-dir >/dev/null 2>&1 \
@@ -1556,7 +1606,9 @@ else
     # happened. Keyed on the row's PROSE and not on its type, because both are the same row type;
     # the type is what an earlier revision got right while the diagnosis was wrong.
     TI_NEVER="$WORK/ti-never"; TI_DRIFT="$WORK/ti-drift"
-    if mk_ti_consumer "$TI_NEVER" no no no no no && mk_ti_consumer "$TI_DRIFT" yes no no no no; then
+    mk_ti_consumer "$TI_NEVER" no no no no no; TI_B="$?"
+    mk_ti_consumer "$TI_DRIFT" yes no no no no; TI_B="$TI_B$?"
+    if [ "$TI_B" = 00 ]; then
       # Drift the rendered block by deleting one pattern, leaving the markers in place.
       sed -i.bak '/handoff-in-progress/d' "$TI_DRIFT/.gitignore"; rm -f "$TI_DRIFT/.gitignore.bak"
       N_TXT="$(ti_row_text "$TI_NEVER")"; D_TXT="$(ti_row_text "$TI_DRIFT")"
@@ -1574,12 +1626,15 @@ else
           *) bad "T7 a drifted consumer drew '$(printf '%s' "$D_TXT" | cut -c1-90)' — T6 cannot be read as discrimination if this one does not say mismatch" ;;
         esac
       fi
+      ti_twin cli-ti-current 0 "OK: transient-state block current" "$TI_ONDISK"
+      ti_twin cli-ti-drift 1 "does not match" "$TI_DRIFT"
+      ti_twin cli-ti-unreadable 2 "declares an empty block marker" "$TI_UNREADABLE"
     else
-      bad "T6/T7 setup: could not build the never-rendered and drifted consumers"
+      bad "T6/T7 setup: could not build the never-rendered and drifted consumers (exits $TI_B, in that order), so neither the diagnoses nor the cli twins ran"
     fi
 
   else
-    bad "T1-T5 setup: could not build the transient-ignore consumers, so the row was never driven"
+    bad "T1-T5 setup: could not build the transient-ignore consumers (exits $TI_B: unreadable, on-disk, tracked), so the row was never driven"
   fi
 fi
 

@@ -1,8 +1,13 @@
-core/scripts/validate-mandatory-rules.sh
-core/scripts/validate-audit-anchors.sh
+!core/scripts/validate-mandatory-rules.sh
+!core/scripts/validate-audit-anchors.sh
 core/schemas/audit-anchors.json
 core/schemas/sprint-status.json
 core/scripts/validate-retro-evidence.sh
 core/scripts/validate-cycle-commits.sh
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+# inproc_run, which runs each in-process pass; fx_inproc (inproc.sh sources mutant.sh), which logs it; and fx_skip_exit or
+# fx_dist_layout for the pre-wrap gate.
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh

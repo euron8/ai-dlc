@@ -41,6 +41,7 @@
 # Exit:  0 = nothing to adopt, or --apply succeeded
 #        1 = adoptable checks found and NOT applied (dry-run with work outstanding)
 #        2 = usage error, unresolvable tree, or a gate type outside the derived enum
+aec_main() {
 set -uo pipefail
 
 CONSUMER=""; APPLY=""; GTS=""; ENTRY_GTS=""
@@ -332,3 +333,6 @@ print(f"adopt-extension-checks: {total_adoptable} check(s) adoptable. Re-run wit
       f"--apply --gate-types <list> per the enum above.")
 sys.exit(1)
 '
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+aec_main "$@"

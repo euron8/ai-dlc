@@ -77,6 +77,7 @@
 #   reconcile/settings-merge.sh on pull. Hooks ship by glob (install.sh copies
 #   core/hooks/*.sh), so this file needs no packaging edit.
 
+apg_main() {
 set -u
 
 INPUT="$(cat)"
@@ -420,3 +421,6 @@ jq -n --arg reason "$reason" --arg ctx "$ctx" '{
   }
 }'
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+apg_main "$@"

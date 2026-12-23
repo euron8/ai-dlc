@@ -42,11 +42,12 @@ CONFIG="$(pick "$HERE/../../scripts/artifact-path-config.sh" \
 GRAMMAR="$(pick "$HERE/../../skills/ai-dlc/artifact-path-grammar.md" \
                 "$HERE/../../../.claude/skills/ai-dlc/artifact-path-grammar.md" \
                 "$HERE/../../core/skills/ai-dlc/artifact-path-grammar.md")"
+HOOK="$(pick "$HERE/../../hooks/ai-dlc-artifact-path-guard.sh" \
+             "$HERE/../../../.claude/hooks/ai-dlc-artifact-path-guard.sh")"
 [ -n "$VAL" ] && [ -n "$MIG" ] && [ -n "$CONFIG" ] && [ -n "$GRAMMAR" ] \
   || { echo "FIXTURE ERROR: cannot locate validate-artifact-paths.sh, migrate-artifact-paths.sh, artifact-path-config.sh and/or artifact-path-grammar.md" >&2; exit 2; }
 
-# The REQUIRED input of inputs.decl: every assertion below drives the validator picked above.
-echo "HERMETIC-CONSUMED core/scripts/validate-artifact-paths.sh"
+[ -n "$HOOK" ] || { echo "FIXTURE ERROR: cannot locate ai-dlc-artifact-path-guard.sh; section 6 cannot judge the write guard" >&2; exit 2; }
 
 # The two roles that produce gate evidence, for section 7. install.sh maps
 # core/team-roles/ -> .claude/team-roles/, so both layouts are candidates.
@@ -64,41 +65,85 @@ ROLE_QA="$(pick "$HERE/../../team-roles/qa.md" \
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+
+# IN PROCESS (BL-878). Four subjects are asked in this process and started as programs only in the cells of cells.decl.
+# The validator is SOURCED ONCE into this shell by src_vap (its guard returns after defining vap_main), and every drive
+# calls vap_main inside the `$( )` or `( )` that captures it, so its `exit`, `cd "$ROOT"` and EXIT trap stay there.
+# The migration, the resolver and the write guard go through ipf, which is lib/inproc.sh's inproc_run: the file is
+# sourced inside a subshell made to look like a fresh `bash <subject>`, so none of this shell's options or functions
+# reach it. In both forms BASH_SOURCE[0] is the subject's own path, so a sibling it calls is the one beside it.
+#
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with neither its `<p>_main() {` line nor the column-0 source
+# guard predates the wrap, and sourcing it would run its whole body. The whole fixture then reads SKIP through
+# fx_skip_exit (exit 0 on a consumer, FIXTURE BROKEN in the distribution; never an ok). Exactly one half is a
+# respelled subject and FAILs. One gate call per subject, each before the first load.
+wrap_gate() { # wrap_gate <subject> <entry>
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  case "$d$g" in
+    11) return 0 ;;
+    00) echo "SKIP: $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    01) echo "  FAIL  $1 carries the column-0 source guard but no \`$2() {\` line -- a respelled subject this fixture cannot drive" ;;
+    *)  echo "  FAIL  $1 defines \`$2() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run $2 in this shell" ;;
+  esac
+  echo "artifact-path-conformance: 1 of 1 assertion(s) FAILED" >&2; exit 1
+}
+wrap_gate "$VAL" vap_main
+wrap_gate "$MIG" map_main
+wrap_gate "$CONFIG" apc_main
+wrap_gate "$HOOK" apg_main
+# The REQUIRED inputs of inputs.decl, printed only once every gate has passed: every assertion below drives one of the
+# four subjects, and a run the gate ends as SKIP prints none of them.
+echo "HERMETIC-CONSUMED core/scripts/validate-artifact-paths.sh"
+echo "HERMETIC-CONSUMED core/scripts/migrate-artifact-paths.sh"
+echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-artifact-path-guard.sh"
 echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 
-# IN PROCESS (BL-878). The validator -- the shipped one -- is SOURCED ONCE
-# into this shell by src_vap (its guard returns after defining vap_main; one fx_inproc pass each), and every drive
-# calls vap_main inside the `$( )` or `( )` that captures it, so its `exit`, `cd "$ROOT"` and EXIT trap stay there.
-# Inside vap_main BASH_SOURCE[0] is the sourced copy, so the resolver beside it is the one that copy calls. A CORE
-# FIXTURE SHIPS AHEAD OF ITS SUBJECT: a validator with neither the `vap_main() {` line nor the column-0 source guard
-# predates the wrap and reads SKIP through fx_skip_exit (exit 0 on a consumer, FIXTURE BROKEN in the distribution;
-# never an ok); exactly one half is a respelled subject and FAILs.
-src_vap() { # src_vap <validator copy>
+EQ="$(mktemp -d "${TMPDIR:-/tmp}/apconf-eq-XXXXXX")" || exit 2
+# ip_mark <subject>: in the pass's own subshell, the `#inproc` parent marker (scripts/validate-fixture-invocations.sh,
+# "AN IN-PROCESS PARENT"). The validator, the migration and the guard each start the resolver as a program; the marker
+# names the pass as that start's parent, and the nested rows of cells.decl cover it. EVERY pass carries one (the
+# judge's marker-row equality). The id comes from a counter FILE, since a pass runs in a subshell.
+echo 0 > "$EQ/marks"
+ip_mark() {
+  local n
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  read -r n < "$EQ/marks"; echo "$((n + 1))" > "$EQ/marks"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$n" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$n"
+}
+ipf() { # ipf <subject> <entry> [args...] -> the entry's stdout, stderr and exit, one in-process pass of <subject>
+  ( ip_mark "$1"; inproc_run "$@" )
+}
+# ip_ran <rc> <what>: 125, 126 and 127 are the harness's own statuses (lib/inproc.sh), never an answer of a subject.
+# Called in the PARENT shell: an `exit` inside the capturing `$( )` would end only that subshell.
+ip_ran() {
+  case "$1" in 125|126|127) echo "FIXTURE BROKEN: the in-process call of $2 never ran its subject (exit $1)" >&2; exit 2 ;; esac
+}
+
+src_vap() { # src_vap <validator>
   unset -f vap_main
-  fx_inproc "$1"
   . "$1" || { echo "FIXTURE BROKEN: sourcing $1 failed" >&2; exit 2; }
   declare -F vap_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $1 defined no vap_main" >&2; exit 2; }
   VAP_SOURCED="$1"
 }
 VAP_SOURCED=""
-vreal() { # vreal <args...> -- one in-process call of the SHIPPED validator; refuses if another copy is sourced
+vreal() { # vreal <args...> -- one in-process call of the SHIPPED validator, from inside a subshell; refuses if another copy is sourced
   [ "$VAP_SOURCED" = "$VAL" ] || { echo "FIXTURE BROKEN: a shipped-validator drive while ${VAP_SOURCED:-nothing} is sourced" >&2; return 2; }
+  ip_mark "$VAL"
   fx_inproc "$VAL" && vap_main "$@"
 }
-w_def=0; w_guard=0
-grep -q '^vap_main() {$' "$VAL"; _gx=$?
-[ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VAL (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
-[ "$_gx" -ne 0 ] || w_def=1
-grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VAL"; _gx=$?
-[ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VAL (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
-[ "$_gx" -ne 0 ] || w_guard=1
-. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
-if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
-if [ "$w_def" = 0 ]; then echo "  FAIL  $VAL carries the column-0 source guard but no \`vap_main() {\` line -- a respelled subject this fixture cannot drive"; echo "artifact-path-conformance: 1 of 1 assertion(s) FAILED" >&2; exit 1; fi
-if [ "$w_guard" = 0 ]; then echo "  FAIL  $VAL defines \`vap_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vap_main in this shell"; echo "artifact-path-conformance: 1 of 1 assertion(s) FAILED" >&2; exit 1; fi
 src_vap "$VAL"
 
-# --- the cli cells (cells.decl): the shipped validator run as a PROGRAM once per distinct CLI outcome ------------
+# --- the validator's cli cells (cells.decl): the shipped validator run as a PROGRAM once per distinct CLI outcome ------------
 # Outcomes, by exit: 1 BLOCKING (cli-block, run by a RELATIVE path, which is also section 5's question); 0 VERDICT:
 # PASS (cli-pass); 0 the --help text read from the file itself (cli-help, the equivalence proof of the $0 ->
 # BASH_SOURCE[0] port); 2 an unknown option (cli-usage). NOT-APPLICABLE, the greenfield exit 0, has no cli cell:
@@ -106,8 +151,7 @@ src_vap "$VAL"
 # outcomes. One `FXCELL=<id> bash` start each, compared byte for byte (stdout, stderr, exit) with the in-process call
 # from the same directory on the same tree; the validator only reads, so the two sides see one state. cli-pass
 # compares against section 2's own in-process run of the migrated tree rather than repeating it. Each cell also
-# asserts its own outcome.
-EQ="$(mktemp -d "${TMPDIR:-/tmp}/apconf-eq-XXXXXX")"
+# asserts its own outcome. The resolver's and the write guard's cells are in section 6, beside their worlds.
 eqv() { # eqv <cell-id> <dir> <program path, as typed from <dir>> <args...>
   local id="$1" dir="$2" prog="$3"; shift 3
   ( cd "$dir" && vreal "$@" ) > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
@@ -116,7 +160,10 @@ eqv() { # eqv <cell-id> <dir> <program path, as typed from <dir>> <args...>
 eqv_cl() { # eqv_cl <cell-id> <dir> <program path> <args...> -- the program side only, against $EQ/<id>.ip.* already written
   local id="$1" dir="$2" prog="$3"; shift 3
   ( cd "$dir" && FXCELL="$id" bash "$prog" "$@" ) > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
-  cmp -s "$EQ/$id.ip.out" "$EQ/$id.cl.out" && cmp -s "$EQ/$id.ip.err" "$EQ/$id.cl.err" && cmp -s "$EQ/$id.ip.rc" "$EQ/$id.cl.rc"
+  eq_same "$id"
+}
+eq_same() { # eq_same <cell-id> -> 0 when stdout, stderr and exit are each byte-identical
+  cmp -s "$EQ/$1.ip.out" "$EQ/$1.cl.out" && cmp -s "$EQ/$1.ip.err" "$EQ/$1.cl.err" && cmp -s "$EQ/$1.ip.rc" "$EQ/$1.cl.rc"
 }
 eq_rc() { cat "$EQ/$1.cl.rc"; }
 eq_twin() { printf 'in-process rc=%s out=[%s] err=[%s] / program rc=%s out=[%s] err=[%s]' "$(cat "$EQ/$1.ip.rc")" \
@@ -196,7 +243,7 @@ grep -qE 'under the scan roots:   *[1-9]' <<<"$OUT" \
 #    path its remedy will not move.
 # =============================================================================
 BLOCK_SET="$(blocking_of "$OUT")"
-bash "$MIG" --root "$W" --apply >/dev/null 2>&1
+ipf "$MIG" map_main --root "$W" --apply >/dev/null 2>&1; ip_ran $? "the migration (--apply)"
 MOVED_SET="$(cd "$W" && git status --porcelain -M | sed -n 's/^R[ M]*\(.*\) -> .*$/\1/p' | sort)"
 
 n_block="$(grep -c . <<<"$BLOCK_SET")"; n_moved="$(grep -c . <<<"$MOVED_SET")"
@@ -284,9 +331,14 @@ eqv cli-help "$VDIR" "$VAL" --help; EQH=$?
 if [ "$EQH" -eq 0 ] && [ "$(eq_rc cli-help)" = 0 ] && grep -q '^validate-artifact-paths.sh' "$EQ/cli-help.cl.out"; then
   ok "cli-help: --help prints the validator's own header in process exactly as the program does (the \$0 port; exit 0)"
 else bad "cli-help: --help differs in process, or does not print the validator's header ($(eq_twin cli-help))"; fi
-( cd "$VDIR/.." && bash "$(basename "$VDIR")/$MBASE" --root "$W4" >/dev/null 2>&1 ); RREL2=$?
-[ "$RREL2" -eq 0 ] && ok "the migration run by a relative path from one level up still plans (exit 0)" \
-                   || bad "relative invocation of the migration gave $RREL2, expected 0"
+# In process, and still the same question: inproc_run sources the RELATIVE path, so the migration's BASH_SOURCE[0] is
+# relative when it looks for the resolver beside itself. The marker names the subject by its full path.
+MREL="$(cd "$VDIR/.." || exit 125; ip_mark "$MIG"; inproc_run "$(basename "$VDIR")/$MBASE" map_main --root "$W4" 2>&1)"; RREL2=$?
+ip_ran "$RREL2" "the migration (relative path)"
+MRELN="$(sed -n 's/^  moves planned: *//p' <<<"$MREL")"
+if [ "$RREL2" -eq 0 ] && grep -qF 'DRY RUN' <<<"$MREL" && [ "${MRELN:-0}" -gt 0 ]; then
+  ok "the migration run by a relative path from one level up still plans ($MRELN moves, exit 0)"
+else bad "relative invocation of the migration gave $RREL2 and planned '${MRELN:-none}' moves, expected exit 0 and a non-empty DRY RUN plan"; fi
 rm -rf "$W4"
 
 # =============================================================================
@@ -299,9 +351,6 @@ rm -rf "$W4"
 #    counts). The equality join with the migration is re-taken on this declared tree, and the
 #    unreadable entries are named in the same run.
 # =============================================================================
-HOOK="$(pick "$HERE/../../hooks/ai-dlc-artifact-path-guard.sh" \
-             "$HERE/../../../.claude/hooks/ai-dlc-artifact-path-guard.sh")"
-[ -n "$HOOK" ] || { echo "FIXTURE ERROR: cannot locate ai-dlc-artifact-path-guard.sh; section 6 cannot judge the write guard" >&2; exit 2; }
 NW="$(clone_world)"
 ( cd "$NW" || exit 1
   for f in docs/retro/s326/s93-2-zero-price-analysis.md docs/retro/s327/s93-20-near.md \
@@ -315,7 +364,24 @@ NW="$(clone_world)"
   git add -A && git commit -qm "declared ids" ) >/dev/null 2>&1 \
   || { echo "FIXTURE ERROR: the not-sprint-ids world did not build" >&2; exit 2; }
 
-NSI_IDS="$(bash "$CONFIG" --not-sprint-ids --root "$NW" 2>&1)"; NSI_RC=$?
+# THE RESOLVER'S CLI CELLS: one passing input and one refused one, each asked in process and once as a program.
+cfg_cell() { # cfg_cell <cell-id> <args...> -> 0 when the two sides are identical
+  local id="$1"; shift
+  ipf "$CONFIG" apc_main "$@" > "$EQ/$id.ip.out" 2> "$EQ/$id.ip.err"; echo "$?" > "$EQ/$id.ip.rc"
+  ip_ran "$(cat "$EQ/$id.ip.rc")" "the resolver ($id)"
+  FXCELL="$id" bash "$CONFIG" "$@" > "$EQ/$id.cl.out" 2> "$EQ/$id.cl.err"; echo "$?" > "$EQ/$id.cl.rc"
+  eq_same "$id"
+}
+cfg_cell cli-cfg-ids --not-sprint-ids --root "$NW"; EQC=$?
+NSI_RC="$(cat "$EQ/cli-cfg-ids.ip.rc")"; NSI_IDS="$(cat "$EQ/cli-cfg-ids.ip.out" "$EQ/cli-cfg-ids.ip.err")"
+if [ "$EQC" -eq 0 ] && [ "$(eq_rc cli-cfg-ids)" = 0 ] && [ -s "$EQ/cli-cfg-ids.cl.out" ]; then
+  ok "cli-cfg-ids: the resolver answers --not-sprint-ids as a program exactly as in process (stdout, stderr, exit 0)"
+else bad "cli-cfg-ids: the program and the in-process call differ, or the outcome is not exit 0 with ids ($(eq_twin cli-cfg-ids))"; fi
+cfg_cell cli-cfg-usage --no-such-option; EQC=$?
+if [ "$EQC" -eq 0 ] && [ "$(eq_rc cli-cfg-usage)" = 2 ] && [ ! -s "$EQ/cli-cfg-usage.cl.out" ] \
+   && grep -qF "unknown option '--no-such-option'" "$EQ/cli-cfg-usage.cl.err"; then
+  ok "cli-cfg-usage: the resolver refuses an unknown option as a program exactly as in process (stderr, exit 2)"
+else bad "cli-cfg-usage: the program and the in-process call differ, or the outcome is not exit 2 naming the option ($(eq_twin cli-cfg-usage))"; fi
 [ "$NSI_RC" -eq 0 ] && [ "$NSI_IDS" = $'s93-2\ns3' ] \
   && ok "--not-sprint-ids prints the two readable ids, lowercased, and drops the unreadable ones (exit 0)" \
   || bad "--not-sprint-ids rc=$NSI_RC printed [$(tr '\n' ' ' <<<"$NSI_IDS")], want exactly [s93-2 s3]"
@@ -355,7 +421,7 @@ if grep -qF "header line 'not-sprint-ids: s9' that is not exactly" <<<"$NOUT" \
 else bad "ids: the DECLARATION row is missing, misses an unreadable line (headers=$N_HDR want 2, shape=$N_SHP want 1), or names a readable one: $(grep -F 'UNREADABLE' <<<"$NOUT" | cut -c1-120 | tr '\n' ';')"; fi
 
 # THE JOIN, ON THE DECLARED TREE: the blocking set equals the set the migration moves.
-bash "$MIG" --root "$NW" --apply >/dev/null 2>&1
+ipf "$MIG" map_main --root "$NW" --apply >/dev/null 2>&1; ip_ran $? "the migration (--apply, declared tree)"
 NMOVED="$(cd "$NW" && git status --porcelain -M | sed -n 's/^R[ M]*\(.*\) -> .*$/\1/p' | sort)"
 if [ -n "$NBLOCK" ] && [ "$NBLOCK" = "$NMOVED" ] && grep -qxF 'docs/reviews/s300-x/s93-2-y.md' <<<"$NMOVED"; then
   ok "ids: on the declared tree the validator's blocking set equals the migration's move set ($(grep -c . <<<"$NBLOCK") paths, the declared-id path among them)"
@@ -366,8 +432,30 @@ fi
 
 # THE WRITE GUARD. A deny is a JSON decision on stdout; an allow is silence. Each allow has a
 # deny twin one property apart in the same world, so a guard that never answers fails here.
-guard() { printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1" | CLAUDE_PROJECT_DIR="$NW" bash "$HOOK" 2>/dev/null; }
-G_ID="$(guard docs/reviews/s93-2-x.md)"; G_NEAR="$(guard docs/reviews/s93-20-x.md)"; G_N4="$(guard docs/reviews/s3-s317-x.md)"
+# Asked in process; the allow and the deny are also its two cli cells. The hook exits 0 on every path, so any other
+# status in process means the harness, not the hook, answered: FIXTURE BROKEN. The deny's provenance nonce is read from
+# the world's own store, which the first deny writes, so the two sides carry the same one.
+guard_in() { printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1"; }
+guard() { # guard <id> <path> -> $EQ/<id>.ip.{out,err,rc}, in process
+  local rc
+  guard_in "$2" | CLAUDE_PROJECT_DIR="$NW" ipf "$HOOK" apg_main > "$EQ/$1.ip.out" 2> "$EQ/$1.ip.err"; rc=$?
+  echo "$rc" > "$EQ/$1.ip.rc"
+  [ "$rc" -eq 0 ] || { echo "FIXTURE BROKEN: the in-process guard call $1 exited $rc; the hook only ever exits 0: $(head -c 300 "$EQ/$1.ip.err")" >&2; exit 2; }
+}
+guard_cl() { # guard_cl <cell-id> <path> -> 0 when the hook started as a program gives the in-process answer
+  guard_in "$2" | FXCELL="$1" CLAUDE_PROJECT_DIR="$NW" bash "$HOOK" > "$EQ/$1.cl.out" 2> "$EQ/$1.cl.err"; echo "$?" > "$EQ/$1.cl.rc"
+  eq_same "$1"
+}
+guard cli-guard-allow docs/reviews/s93-2-x.md;  G_ID="$(cat "$EQ/cli-guard-allow.ip.out")"
+guard cli-guard-deny docs/reviews/s93-20-x.md;  G_NEAR="$(cat "$EQ/cli-guard-deny.ip.out")"
+guard guard-two docs/reviews/s3-s317-x.md;      G_N4="$(cat "$EQ/guard-two.ip.out")"
+if guard_cl cli-guard-allow docs/reviews/s93-2-x.md && [ "$(eq_rc cli-guard-allow)" = 0 ] && [ ! -s "$EQ/cli-guard-allow.cl.out" ]; then
+  ok "cli-guard-allow: the hook started as a program allows s93-2-x.md exactly as in process (silent stdout, stderr, exit 0)"
+else bad "cli-guard-allow: the program and the in-process call differ, or the outcome is not a silent exit 0 ($(eq_twin cli-guard-allow))"; fi
+if guard_cl cli-guard-deny docs/reviews/s93-20-x.md && [ "$(eq_rc cli-guard-deny)" = 0 ] \
+   && grep -qF '"permissionDecision": "deny"' "$EQ/cli-guard-deny.cl.out"; then
+  ok "cli-guard-deny: the hook started as a program denies s93-20-x.md exactly as in process (stdout, stderr, exit 0)"
+else bad "cli-guard-deny: the program and the in-process call differ, or the outcome is not a deny at exit 0 ($(eq_twin cli-guard-deny))"; fi
 if [ -z "$G_ID" ] && grep -qF '"permissionDecision": "deny"' <<<"$G_NEAR"; then
   ok "guard: a Write of the declared s93-2-x.md is allowed, and its undeclared twin s93-20-x.md is denied"
 else bad "guard: declared s93-2-x.md gave [$(head -c 120 <<<"$G_ID")], undeclared s93-20-x.md gave [$(head -c 120 <<<"$G_NEAR")]"; fi
@@ -409,8 +497,8 @@ rm -rf "$NW"
 #    carve-out. If a migration ever needs one, this arm is where that decision
 #    surfaces.
 # =============================================================================
-GP_TOK_RE="$(bash "$CONFIG" --token-re-prescribed 2>/dev/null)"
-GP_SLOT_RE="$(bash "$CONFIG" --slot-re-prescribed 2>/dev/null)"
+GP_TOK_RE="$(ipf "$CONFIG" apc_main --token-re-prescribed 2>/dev/null)"; ip_ran $? "the resolver (--token-re-prescribed)"
+GP_SLOT_RE="$(ipf "$CONFIG" apc_main --slot-re-prescribed 2>/dev/null)"; ip_ran $? "the resolver (--slot-re-prescribed)"
 # A REFUSAL, never a fallback to a local literal. An empty ERE makes `grep -qE`
 # match every component: the slot expression would exempt everything and the token
 # expression would flag everything, and the first of those is a silent clean run.
@@ -423,7 +511,7 @@ GP_SLOT_RE="$(bash "$CONFIG" --slot-re-prescribed 2>/dev/null)"
 # `--root` is pointed at an empty directory on purpose: this asks what CORE declares,
 # which must be the same answer in both install layouts.
 GP_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/apconf-gp-root-XXXXXX")"
-GP_AREAS="$(bash "$CONFIG" --areas --root "$GP_EMPTY" --grammar "$GRAMMAR" 2>/dev/null)"
+GP_AREAS="$(ipf "$CONFIG" apc_main --areas --root "$GP_EMPTY" --grammar "$GRAMMAR" 2>/dev/null)"; ip_ran $? "the resolver (--areas)"
 GP_AREA="$(grep -x 'docs/reviews' <<<"$GP_AREAS" || true)"
 if [ -n "$GP_AREA" ]; then
   ok "the reviews area '$GP_AREA' is declared in the grammar's areas: block — the control on every arm in this section"

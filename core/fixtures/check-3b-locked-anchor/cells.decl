@@ -1,0 +1,5 @@
+# check-3b-locked-anchor's starts of core/scripts/validate-locked-anchor.sh (BL-879 grammar): one per distinct exit, 0 a
+# verified story and 1 a mis-anchored one. Every other drive is in process (vla, over vla_main); twin() starts each cell as
+# FXCELL=<id> bash <subject> beside the same call in process and compares stdout, stderr and exit byte for byte.
+cli core/scripts/validate-locked-anchor.sh cli-pass
+cli core/scripts/validate-locked-anchor.sh cli-refuse

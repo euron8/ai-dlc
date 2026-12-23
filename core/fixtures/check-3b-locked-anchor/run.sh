@@ -21,23 +21,63 @@ if [ -z "$VALIDATOR" ]; then
   exit 2
 fi
 
+# THE SUBJECT IS DRIVEN IN PROCESS (BL-878). A present subject with neither its `<p>_main() {` line nor the column-0 source
+# guard predates the wrap, and sourcing it would run its whole body: SKIP on a consumer, FIXTURE BROKEN in the
+# distribution (fx_skip_exit). Exactly one half is a respelled subject this fixture cannot drive, which FAILS.
+# shellcheck source=/dev/null
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+wrap_halves() { # wrap_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_vh="$(wrap_halves "$VALIDATOR" vla_main)" || exit 2
+case "$_vh" in
+  11) : ;;
+  00) echo "SKIP: check-3b-locked-anchor: $VALIDATOR predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+  *) echo "FAIL: $VALIDATOR carries one half of the in-process wrap (vla_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive" >&2
+     exit 1 ;;
+esac
+# Consumed only past the gate: a SKIP above prints no consumed line, so the runner records PENDING, never a pass.
+echo "HERMETIC-CONSUMED core/scripts/validate-locked-anchor.sh"
+# shellcheck source=/dev/null
+. "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+WORK="$(mktemp -d 2>/dev/null)" || { echo "run.sh: mktemp failed" >&2; exit 2; }
+trap 'rm -rf "$WORK"' EXIT
+
+# vla <script> [args...]: the answer `bash <script> <args>` gives, in process. inproc_run's own exits (125 a redefined
+# function, 126 a source that failed, 127 no such entry) are the harness failing, never a refusal: each leaves a line in
+# $WORK/.broken, a file because most calls sit in a subshell, and the fixture ends FIXTURE BROKEN on it.
+vla() {
+  local r
+  inproc_run "$1" vla_main "${@:2}"; r=$?
+  case "$r" in 125|126|127) echo "vla ${*:2} -> exit $r" >> "$WORK/.broken" ;; esac
+  return "$r"
+}
+
 rc=0
 
-if "$VALIDATOR" "$DIR/bad-story.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$DIR/bad-story.md" >/dev/null 2>&1; then
   echo "FAIL: bad-story.md should have been rejected but passed" >&2
   rc=1
 else
   echo "ok: bad-story.md rejected"
 fi
 
-if "$VALIDATOR" "$DIR/good-story.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$DIR/good-story.md" >/dev/null 2>&1; then
   echo "ok: good-story.md accepted"
 else
   echo "FAIL: good-story.md should have passed but was rejected" >&2
   rc=1
 fi
 
-UNCH_OUT="$("$VALIDATOR" "$DIR/uncheckable-story.md" 2>&1)"; UNCH_RC=$?
+UNCH_OUT="$(vla "$VALIDATOR" "$DIR/uncheckable-story.md" 2>&1)"; UNCH_RC=$?
 if [ "$UNCH_RC" -eq 0 ]; then
   echo "FAIL: uncheckable-story.md should have been rejected but passed" >&2
   rc=1
@@ -48,15 +88,12 @@ else
   esac
 fi
 
-if "$VALIDATOR" "$DIR/requires-context-story.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$DIR/requires-context-story.md" >/dev/null 2>&1; then
   echo "ok: requires-context-story.md accepted (honest cite-by-reference not red)"
 else
   echo "FAIL: requires-context-story.md should have passed but was rejected" >&2
   rc=1
 fi
-
-WORK="$(mktemp -d 2>/dev/null)" || { echo "run.sh: mktemp failed" >&2; exit 2; }
-trap 'rm -rf "$WORK"' EXIT
 
 # --- the SENTINEL SPELLING matrix -------------------------------------------------
 # `steps/discovery.md` templates ONE closer and assumes ONE block per artifact. Real
@@ -82,7 +119,7 @@ printf '# brief\n\n<!-- LOCKED_REQUIREMENTS -->\n- LR-S1-1 pool fee is 3000\n<!-
 spell_case() { # spell_case <label> <opener> <closer> <bullet> <expected-rc>
   printf '# story\n\n%s\nfull_text_source: product-brief.md:LR-S1-1\n- %s\n%s\n' \
     "$2" "$4" "$3" > "$SP/s.md"
-  bash "$VALIDATOR" "$SP/s.md" >/dev/null 2>&1
+  vla "$VALIDATOR" "$SP/s.md" >/dev/null 2>&1
   local got=$?
   if [ "$got" -eq "$5" ]; then
     echo "ok: spelling '$1' — $6"
@@ -140,7 +177,7 @@ if [ ! -f "$DECOY/product-brief.md" ] || grep -q 'LR-S1-1' "$DECOY/product-brief
   rc=2
 else
   cwd_case() { # cwd_case <validator> <label> <cwd> <story> <expected-rc> <what>
-    ( cd "$3" && bash "$1" "$4" >/dev/null 2>&1 )
+    ( cd "$3" && vla "$1" "$4" >/dev/null 2>&1 )
     local got=$?
     if [ "$got" -eq "$5" ]; then
       echo "ok: CWD INVARIANCE — $6 from cwd '$2'"
@@ -166,7 +203,7 @@ fi
 # in the reference consumer were in exactly this state and had been passing.
 printf '# story\n\n<!-- LOCKED_REQUIREMENTS -->\nfull_text_source: product-brief.md:LR-S1-1\n- LR-S1-1 pool fee is 500 FABRICATED\n' \
   > "$SP/unclosed.md"
-UC_OUT="$(bash "$VALIDATOR" "$SP/unclosed.md" 2>&1)"; UC_RC=$?
+UC_OUT="$(vla "$VALIDATOR" "$SP/unclosed.md" 2>&1)"; UC_RC=$?
 if [ "$UC_RC" -eq 0 ]; then
   echo "FAIL: an UNCLOSED LOCKED block passed — that is the zero-blocks road to PASS this guard exists to close" >&2
   rc=1
@@ -180,7 +217,7 @@ fi
 # fails as EXAMINED NOTHING (asserted with the other zero-verification story below), never
 # with the unclosed-opener finding.
 printf '# story\n\nNo locked block here at all.\n' > "$SP/noblock.md"
-NB_OUT="$(bash "$VALIDATOR" "$SP/noblock.md" 2>&1)"; NB_RC=$?
+NB_OUT="$(vla "$VALIDATOR" "$SP/noblock.md" 2>&1)"; NB_RC=$?
 case "$NB_OUT" in
   *"with no closing sentinel"*) echo "FAIL: OVER-FIRE — the unclosed guard fired on a story with no LOCKED block: $NB_OUT" >&2; rc=1 ;;
   *"EXAMINED NOTHING"*) echo "ok: OVER-FIRE CONTROL: a story with no LOCKED block is not failed by the unclosed guard" ;;
@@ -200,7 +237,7 @@ esac
 # The pair is the point. A dangling pointer must red AND an honest one must stay green
 # (asserted above at requires-context-story.md) — a validator that failed every
 # cite-by-reference block would satisfy the first alone.
-if "$VALIDATOR" "$DIR/dangling-pointer-story.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$DIR/dangling-pointer-story.md" >/dev/null 2>&1; then
   echo "FAIL: dangling-pointer-story.md passed — a requires_context: anchor absent from the artifact is a load pointer to nothing" >&2
   rc=1
 else
@@ -225,13 +262,13 @@ printf '# story\n\n<!-- LOCKED_REQUIREMENTS -->\nfull_text_source: product-brief
 printf '# story\n\n<!-- LOCKED_REQUIREMENTS -->\nfull_text_source: product-brief.md:LR-A1\n- LR-B1: beta requirement text, verbatim.\n<!-- END LOCKED_REQUIREMENTS -->\n' \
   > "$AW/off-anchor.md"
 
-if bash "$VALIDATOR" "$AW/on-anchor.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$AW/on-anchor.md" >/dev/null 2>&1; then
   echo "ok: on-anchor story accepted (the bullet is inside the section it cites)"
 else
   echo "FAIL: on-anchor story rejected — the anchor window is too narrow to hold its own section" >&2
   rc=1
 fi
-if bash "$VALIDATOR" "$AW/off-anchor.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$AW/off-anchor.md" >/dev/null 2>&1; then
   echo "FAIL: off-anchor story passed — the bullet lives under Section B and the block cites Section A" >&2
   rc=1
 else
@@ -244,8 +281,8 @@ fi
 # Each must exit 1 AND print the token declared at enforcement-map.yaml
 # `empty_subject_verdict:` (bound by I93) AND carry no PASS word. The verified story
 # (good-story.md) is the over-fire control: exit 0, a PASS line, and no token.
-NV_OUT="$("$VALIDATOR" "$DIR/nothing-verified-story.md" 2>&1)"; NV_RC=$?
-GD_OUT="$("$VALIDATOR" "$DIR/good-story.md" 2>&1)"; GD_RC=$?
+NV_OUT="$(vla "$VALIDATOR" "$DIR/nothing-verified-story.md" 2>&1)"; NV_RC=$?
+GD_OUT="$(vla "$VALIDATOR" "$DIR/good-story.md" 2>&1)"; GD_RC=$?
 for _nvn in nothing-verified-story.md noblock.md; do
   if [ "$_nvn" = noblock.md ]; then NV_OUT="$NB_OUT"; NV_RC="$NB_RC"; fi
   case "$NV_OUT" in
@@ -305,20 +342,20 @@ sor_story "$SOR/s302/stories/new-sor.md"    "locked-requirements.md"
 sor_story "$SOR/s302/stories/legacy-sor.md" "product-brief.md"
 sor_story "$SOR/s302/stories/index-sor.md"  "prd.md"
 
-if "$VALIDATOR" "$SOR/s302/stories/new-sor.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$SOR/s302/stories/new-sor.md" >/dev/null 2>&1; then
   echo "ok: SoR — a citation at s<N>/locked-requirements.md is accepted"
 else
   echo "FAIL: SoR — the sprint slot's locked-requirements.md was refused as a source of record" >&2
   rc=1
 fi
-if LEG_OUT="$("$VALIDATOR" "$SOR/s302/stories/legacy-sor.md" 2>&1)" \
+if LEG_OUT="$(vla "$VALIDATOR" "$SOR/s302/stories/legacy-sor.md" 2>&1)" \
    && grep -q "legacy 'product-brief.md'" <<<"$LEG_OUT"; then
   echo "ok: SoR — the legacy product-brief.md is still accepted AND counted on the PASS line"
 else
   echo "FAIL: SoR — the legacy citation was refused or went uncounted: $LEG_OUT" >&2
   rc=1
 fi
-if "$VALIDATOR" "$SOR/s302/stories/index-sor.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$SOR/s302/stories/index-sor.md" >/dev/null 2>&1; then
   echo "FAIL: SoR — prd.md was accepted as a full-text source; the widening broke the refusal" >&2
   rc=1
 else
@@ -393,7 +430,7 @@ co_story "$COB/s302/stories/carry-over-elided.md" "carry-over-backlog.md" "$CO_E
 co_story "$COB/s302/stories/carry-over-index.md"  "prd.md"                "$CO_FULL"
 co_story "$COB/s302/stories/carry-over-cross.md"  "carry-over-backlog.md" "$CO_FOREIGN"
 
-if "$VALIDATOR" "$COB/s302/stories/carry-over-sor.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$COB/s302/stories/carry-over-sor.md" >/dev/null 2>&1; then
   echo "ok: carry-over — a closure-condition quotation citing carry-over-backlog.md is ACCEPTED"
 else
   echo "FAIL: carry-over — a byte-verbatim closure-condition quotation was refused" >&2
@@ -403,7 +440,7 @@ fi
 # clause is replaced by an ellipsis; it must fail, and it must fail at the BYTE-MATCH.
 # A rejection at (a) would mean the quotation was never adjudicated -- which is exactly
 # the state this widening exists to leave, scoring green while proving nothing.
-if CO_OUT="$("$VALIDATOR" "$COB/s302/stories/carry-over-elided.md" 2>&1)"; then
+if CO_OUT="$(vla "$VALIDATOR" "$COB/s302/stories/carry-over-elided.md" 2>&1)"; then
   echo "FAIL: carry-over — an elided closure condition PASSED; the operative clause is unbound" >&2
   rc=1
 elif grep -qF "not byte-present" <<<"$CO_OUT"; then
@@ -412,7 +449,7 @@ else
   echo "FAIL: carry-over — the elided quotation was refused for the WRONG reason (not the byte-match): $CO_OUT" >&2
   rc=1
 fi
-if "$VALIDATOR" "$COB/s302/stories/carry-over-index.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$COB/s302/stories/carry-over-index.md" >/dev/null 2>&1; then
   echo "FAIL: carry-over CONTROL — prd.md carrying the SAME anchor and the SAME text was accepted; the widening is accept-everything" >&2
   rc=1
 else
@@ -422,7 +459,7 @@ fi
 # line and every remedy names, and it must stay the sprint slot. A tuple that merely
 # REORDERS admits an identical set -- every exit code above is unchanged by it -- while
 # telling every author to write the wrong file. rc cannot see that, so assert the STRING.
-if NS_OUT="$("$VALIDATOR" "$SOR/s302/stories/new-sor.md" 2>&1)" \
+if NS_OUT="$(vla "$VALIDATOR" "$SOR/s302/stories/new-sor.md" 2>&1)" \
    && grep -qF "verified against 'locked-requirements.md'" <<<"$NS_OUT"; then
   echo "ok: carry-over — the PASS line still prescribes locked-requirements.md as the record"
 else
@@ -433,7 +470,7 @@ fi
 # quotation below is byte-present in the artifact, under a heading the citation does not
 # name. It must red -- and it must red at the byte-match, because a rejection anywhere
 # earlier would mean the window was never the thing under test.
-if CX_OUT="$("$VALIDATOR" "$COB/s302/stories/carry-over-cross.md" 2>&1)"; then
+if CX_OUT="$(vla "$VALIDATOR" "$COB/s302/stories/carry-over-cross.md" 2>&1)"; then
   echo "FAIL: carry-over — a bullet from a section the citation does not name PASSED; the window is the whole file and the byte-match proves only co-presence" >&2
   rc=1
 elif grep -qF "not byte-present" <<<"$CX_OUT"; then
@@ -465,13 +502,13 @@ flat_story() { # flat_story <file> <bullet>
 }
 flat_story "$COB/s302/stories/flat-anchor.md"  "- LR-FLAT-1: the flat requirement stated in full."
 flat_story "$COB/s302/stories/flat-cross.md"   "- LR-OTHER-9: a requirement that belongs to a different subject entirely."
-if "$VALIDATOR" "$COB/s302/stories/flat-anchor.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$COB/s302/stories/flat-anchor.md" >/dev/null 2>&1; then
   echo "ok: carry-over — FALLBACK: an anchor in NO heading still resolves (the all-hits reading is kept for unstructured artifacts)"
 else
   echo "FAIL: carry-over — FALLBACK: the narrowing broke a heading-less anchor, which it is required to preserve" >&2
   rc=1
 fi
-if FC_OUT="$("$VALIDATOR" "$COB/s302/stories/flat-cross.md" 2>&1)"; then
+if FC_OUT="$(vla "$VALIDATOR" "$COB/s302/stories/flat-cross.md" 2>&1)"; then
   echo "FAIL: carry-over — FALLBACK: a bullet past a later heading was accepted under a heading-less anchor; the fallback window is unbounded" >&2
   rc=1
 elif grep -qF "not byte-present" <<<"$FC_OUT"; then
@@ -495,7 +532,7 @@ for cwd_label in "decoy (this fixture dir)|$DIR" "empty|$EMPTY"; do
     "carry-over cross-section|$COB/s302/stories/carry-over-cross.md|1"; do
     cn="${case_spec%%|*}"; rest="${case_spec#*|}"
     cf="${rest%%|*}"; want="${rest##*|}"
-    ( cd "$cp_" && bash "$VALIDATOR" "$cf" >/dev/null 2>&1 )
+    ( cd "$cp_" && vla "$VALIDATOR" "$cf" >/dev/null 2>&1 )
     got=$?
     if [ "$got" -eq "$want" ]; then
       echo "ok: SoR CWD INVARIANCE — $cn answers rc=$want from cwd '$cl'"
@@ -527,7 +564,7 @@ full_text_source: locked-requirements.md#LR-S299-1
 - Carried: the rebalancer must publish a per-epoch delta.
 <!-- END LOCKED_REQUIREMENTS -->
 STOREOF
-if "$VALIDATOR" "$SOR/s302/stories/cross-sprint.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$SOR/s302/stories/cross-sprint.md" >/dev/null 2>&1; then
   echo "ok: cross-sprint — an anchor naming s299 resolves to s299/, not to the story's own slot"
 else
   echo "FAIL: cross-sprint — a legal earlier-sprint anchor was rejected" >&2
@@ -538,7 +575,7 @@ fi
 # that something resolved.
 sed 's/- Carried: the rebalancer must publish a per-epoch delta./- Carried: the rebalancer may publish whatever it likes./' \
   "$SOR/s302/stories/cross-sprint.md" > "$SOR/s302/stories/cross-sprint-bad.md"
-if "$VALIDATOR" "$SOR/s302/stories/cross-sprint-bad.md" >/dev/null 2>&1; then
+if vla "$VALIDATOR" "$SOR/s302/stories/cross-sprint-bad.md" >/dev/null 2>&1; then
   echo "FAIL: cross-sprint CONTROL — a fabricated bullet passed under a cross-sprint anchor" >&2
   rc=1
 else
@@ -625,7 +662,7 @@ done
 # marker, a timestamp or a path splits that and says nothing about a bullet.
 ctx_counts() { # ctx_counts <validator> <story>  -> "<rc> <found>/<notfound>"
   local out got n
-  out="$(bash "$1" "$2" 2>&1)"; got=$?
+  out="$(vla "$1" "$2" 2>&1)"; got=$?
   n="$(sed -n 's/.*requires_context bullets \([0-9][0-9]*\) byte-present \/ \([0-9][0-9]*\) not byte-present.*/\1\/\2/p' <<<"$out")"
   printf '%s %s' "$got" "${n:-NONE}"
 }
@@ -705,6 +742,28 @@ for ctx_cwd in "decoy (this fixture dir)|$DIR" "empty|$EMPTY"; do
   done
 done
 
+# --- the CLI cells (cells.decl): the program beside the in-process call, one per distinct exit -------------------
+twin() { # twin <cell> <want rc> <args...> -> 0 when stdout, stderr and exit agree and the exit is the wanted one
+  local id="$1" want="$2" p="$WORK/$1"; shift 2
+  vla "$VALIDATOR" "$@" > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  FXCELL="$id" bash "$VALIDATOR" "$@" > "$p.cl.out" 2> "$p.cl.err"; echo $? > "$p.cl.rc"
+  cmp -s "$p.ip.out" "$p.cl.out" && cmp -s "$p.ip.err" "$p.cl.err" && cmp -s "$p.ip.rc" "$p.cl.rc" \
+    && [ "$(cat "$p.cl.rc")" = "$want" ] && [ -s "$p.cl.out" -o -s "$p.cl.err" ]
+}
+for _tw in "cli-pass 0 good-story.md" "cli-refuse 1 bad-story.md"; do
+  set -- $_tw
+  if twin "$1" "$2" "$DIR/$3"; then
+    echo "ok: [$1] the program answers $3 with exit $2, byte-identical to the in-process call"
+  else
+    echo "FAIL: [$1] the program and the in-process call differ on $3, or the exit is not $2 (in process $(cat "$WORK/$1.ip.rc"), program $(cat "$WORK/$1.cl.rc"))" >&2
+    rc=1
+  fi
+done
+
+if [ -s "$WORK/.broken" ]; then
+  echo "FIXTURE BROKEN: the in-process harness failed, so a refusal above may be no verdict of the validator: $(head -3 "$WORK/.broken" | tr '\n' ';')" >&2
+  exit 2
+fi
 
 [ "$rc" -eq 0 ] && echo "check-3b fixture: PASS"
 exit "$rc"

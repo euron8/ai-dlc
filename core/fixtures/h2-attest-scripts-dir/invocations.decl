@@ -1,4 +1,4 @@
 # Measured by one counted run through scripts/seed-verdict-store.sh (the judge's own J3/J7 output) on the converted tree.
-26 *
+12 *
 4 core/scripts/validate-h2-attestation.sh
 99 inproc:core/scripts/validate-h2-attestation.sh

@@ -1,7 +1,12 @@
-core/scripts/partition-document.sh
+# The subject, REQUIRED: run.sh prints its HERMETIC-CONSUMED line directly after its pre-wrap gate.
+!core/scripts/partition-document.sh
 core/scripts/merge-adversarial-shards.sh
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+# lib/inproc.sh sources it.
+core/fixtures/lib/mutant.sh
 core/scripts/era-token.sh
 # The resolves_divergence record rule the convergence validator and the merge source on first use (BL-974).
 core/scripts/resolve-record.sh

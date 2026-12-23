@@ -43,6 +43,41 @@ trap 'rm -rf "$WORK"' EXIT
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# THE SUBJECT IS DRIVEN IN PROCESS (BL-878). A present subject with neither its `<p>_main() {` line nor the column-0 source
+# guard predates the wrap, and sourcing it would run its whole body: SKIP on a consumer, FIXTURE BROKEN in the
+# distribution (fx_skip_exit). Exactly one half is a respelled subject this fixture cannot drive, which FAILS.
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+wrap_halves() { # wrap_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_vh="$(wrap_halves "$VSL" vsl_main)" || exit 2
+case "$_vh" in
+  11) : ;;
+  00) echo "SKIP: check-22-spawn-ledger: $VSL predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$VSL carries one half of the in-process wrap (vsl_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive"
+     report_end check-22-spawn-ledger ;;
+esac
+# Consumed only past the gate: a SKIP above prints no consumed line, so the runner records PENDING, never a pass.
+echo "HERMETIC-CONSUMED core/scripts/validate-spawn-ledger.sh"
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# vsl <script> [args...]: the answer `bash <script> <args>` gives, in process. inproc_run's own exits (125 a redefined
+# function, 126 a source that failed, 127 no such entry) are the harness failing, never a verdict: each leaves a line in
+# $WORK/.broken, a file because every call but the evals sits in a subshell, and the fixture ends FIXTURE BROKEN on it.
+vsl() {
+  local r
+  inproc_run "$1" vsl_main "${@:2}"; r=$?
+  case "$r" in 125|126|127) echo "vsl ${*:2} -> exit $r" >> "$WORK/.broken" ;; esac
+  return "$r"
+}
 echo "check-22-spawn-ledger:"
 
 # --- the consumer config every arm resolves its pin against --------------------
@@ -146,7 +181,7 @@ row dev sonnet sonnet true true dev-beside-dupes                     >> "$WORK/d
 # battery <script> -> space-separated tokens, one per arm.
 battery() {
   local S="$1" out rc t=""
-  run() { out="$( bash "$S" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/${2:-settings.json}" 2>&1 )"; rc=$?; }
+  run() { out="$( vsl "$S" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/${2:-settings.json}" 2>&1 )"; rc=$?; }
 
   run clean.jsonl
   if [ "$rc" -eq 0 ] && grep -q 'OK: all 2 S900 spawn row' <<<"$out"; then t="C:ok"; else t="C:$rc"; fi
@@ -178,7 +213,7 @@ battery() {
   run corrupt.jsonl
   if [ "$rc" -eq 2 ] && grep -q 'not parseable as JSONL' <<<"$out"; then t="$t J:refused"; else t="$t J:$rc"; fi
 
-  bash "$S" --ledger "$WORK/clean.jsonl" --sprint 900 >/dev/null 2>&1; rc=$?
+  vsl "$S" --ledger "$WORK/clean.jsonl" --sprint 900 >/dev/null 2>&1; rc=$?
   if [ "$rc" -eq 2 ]; then t="$t A:usage"; else t="$t A:$rc"; fi
 
   # A ledger of genuinely mismatched rows, against a readable settings.json whose role block
@@ -224,7 +259,7 @@ fi
 # the closing sentence went on asserting "a model matching their role's configured pin" over a
 # run in which the pin was never fetched. The two arms below are the same ledger under two
 # readable configs, and they must not produce the same claim.
-out="$(bash "$VSL" --ledger "$WORK/mismatch.jsonl" --sprint 900 --settings "$WORK/norolepins.json" 2>&1)"
+out="$(vsl "$VSL" --ledger "$WORK/mismatch.jsonl" --sprint 900 --settings "$WORK/norolepins.json" 2>&1)"
 if grep -q 'Rule 19(a) was NOT tested on any row' <<<"$out" \
    && grep -q 'the comparison ran zero times' <<<"$out" \
    && ! grep -q 'a model matching their role' <<<"$out"; then
@@ -233,7 +268,7 @@ else
   bad "the no-pin run reused the verified OK wording — got: $out"
 fi
 
-out="$(bash "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
+out="$(vsl "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
 if grep -q 'a model matching their role' <<<"$out" \
    && grep -q '1 row(s) pin no model and were not compared' <<<"$out"; then
   ok "and the genuinely-verified sentence still carries its own exception — 1 of the 2 clean rows pinned nothing, and the OK line names that rather than folding it into the claim"
@@ -244,7 +279,7 @@ fi
 # --- 2. an absent ledger is PRE-LEDGER, not a clean pass ----------------------
 # The file-absent and every-row-is-another-sprint's cases are ONE case, and this is the half
 # the battery does not cover.
-out="$(bash "$VSL" --ledger "$WORK/no-such-file.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+out="$(vsl "$VSL" --ledger "$WORK/no-such-file.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
 if [ "$rc" -eq 3 ] && grep -q 'PRE-LEDGER: 0 row' <<<"$out"; then
   ok "an ABSENT ledger is PRE-LEDGER (exit 3) and says it read zero rows — never a clean pass"
 else
@@ -254,7 +289,7 @@ fi
 # --- 3. it reports what it compared, on every path ----------------------------
 # A verdict that does not say what it examined cannot be told apart from one that examined
 # nothing — which is the whole reason this check has an enforcer.
-out="$(bash "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
+out="$(vsl "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
 if grep -q 'COUNTS: examined 2 S900 spawn row(s) of 2' <<<"$out" \
    && grep -q '1 row(s) whose role pins no model' <<<"$out"; then
   ok "COUNTS names the rows examined, the rows in the file, and the rows whose role pins nothing (a party persona is a normal state, and a counted one)"
@@ -262,7 +297,7 @@ else
   bad "the clean run did not report its counts — got: $out"
 fi
 
-out="$(bash "$VSL" --ledger "$WORK/mismatch.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
+out="$(vsl "$VSL" --ledger "$WORK/mismatch.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
 if grep -q 'COUNTS: examined 1 S900 spawn row' <<<"$out" && grep -q '1 tier mismatch' <<<"$out"; then
   ok "the FAILING run reports its counts too (a gate log entry can cite them either way)"
 else
@@ -278,8 +313,8 @@ cat > "$WORK/repinned.json" <<'JSON'
 { "aiDlcModels": { "opus": "claude-opus-5[1m]", "sonnet": "claude-sonnet-5" },
   "aiDlcRoles": { "dev": { "model": "opus" } } }
 JSON
-bash "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json" >/dev/null 2>&1; a=$?
-bash "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/repinned.json" >/dev/null 2>&1; b=$?
+vsl "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json" >/dev/null 2>&1; a=$?
+vsl "$VSL" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/repinned.json" >/dev/null 2>&1; b=$?
 if [ "$a" -eq 0 ] && [ "$b" -eq 1 ]; then
   ok "a legacy row (no tier_pinned) follows settings.json — repinning dev to opus turns the same clean row into a mismatch"
 else
@@ -290,7 +325,7 @@ fi
 # The filter's own failure mode: a settings.json that lost its `aiDlcRoles` block, on a
 # sprint whose dispatches cited nothing, would drop every row and exit 0 having compared
 # nothing. Kept OUT of the battery deliberately, so it stays its own arm.
-out="$(bash "$VSL" --ledger "$WORK/allout.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+out="$(vsl "$VSL" --ledger "$WORK/allout.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
 if [ "$rc" -eq 3 ] && grep -q 'NO ROLE-BOUND ROWS' <<<"$out" && grep -q 'general-purpose' <<<"$out"; then
   ok "a sprint whose every row is out of scope exits 3 and NAMES the roles it skipped — not a pass, and the one way the filter could hide a real role is visible in the message"
 else
@@ -303,7 +338,7 @@ fi
 # row whose role reads `general-purpose`, and naming the ROLE in COUNTS surfaces nothing.
 # Kept out of the battery: the NOTE lives inside the skip branch, so it shares a code path
 # with the X arm.
-out="$(bash "$VSL" --ledger "$WORK/suspect.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+out="$(vsl "$VSL" --ledger "$WORK/suspect.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q "^NOTE: \[dev-story-1\]" <<<"$out" \
    && grep -q "declared role 'dev'" <<<"$out" \
    && ! grep -q "^NOTE: \[devops-audit\]" <<<"$out" \
@@ -319,7 +354,7 @@ fi
 # de-duplication matched only the whole string: the first role de-duplicated and every later
 # one repeated. Measured on the reference consumer before the repair:
 # `(roles: general-purpose fork general-purpose fork)` for two distinct roles.
-out="$(bash "$VSL" --ledger "$WORK/dupes.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
+out="$(vsl "$VSL" --ledger "$WORK/dupes.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"
 if grep -q '3 row(s) out of Rule 19 scope (roles: general-purpose fork),' <<<"$out"; then
   ok "three skipped rows over two distinct roles name each role ONCE — the accumulator and its membership test use the same delimiter"
 else
@@ -350,8 +385,8 @@ row dev sonnet sonnet true true dev-beside-foreign                    >> "$WORK/
 cat > "$WORK/noroles-block.json" <<'JSON'
 { "aiDlcModels": { "opus": "claude-opus-5[1m]" }, "aiDlcRoles": {} }
 JSON
-bash "$VSL" --ledger "$WORK/norole.jsonl" --sprint 900 --settings "$WORK/noroles-block.json" >"$WORK/nr-a.out" 2>&1; a=$?
-bash "$VSL" --ledger "$WORK/norole.jsonl" --sprint 900 --settings "$WORK/settings.json"      >"$WORK/nr-b.out" 2>&1; b=$?
+vsl "$VSL" --ledger "$WORK/norole.jsonl" --sprint 900 --settings "$WORK/noroles-block.json" >"$WORK/nr-a.out" 2>&1; a=$?
+vsl "$VSL" --ledger "$WORK/norole.jsonl" --sprint 900 --settings "$WORK/settings.json"      >"$WORK/nr-b.out" 2>&1; b=$?
 if [ "$a" -eq 3 ] && [ "$b" -eq 3 ] && grep -q '<none>' "$WORK/nr-a.out"; then
   ok "a role-less row is out of scope under BOTH an empty aiDlcRoles block and a populated one, and is named <none> — its scope does not depend on how many roles the settings file happens to declare"
 else
@@ -360,7 +395,7 @@ fi
 
 # --- 8b. a row the guard did not write is not a dispatch record ---------------
 # Kept out of the battery: the skip shares the loop's top with the scope filter.
-out="$(bash "$VSL" --ledger "$WORK/foreign.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+out="$(vsl "$VSL" --ledger "$WORK/foreign.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && ! grep -q '^FAIL: \[' <<<"$out" \
    && grep -q '1 row(s) the dispatch guard did not write (roles: dev)' <<<"$out" \
    && grep -q 'examined 1 S900 spawn row' <<<"$out"; then
@@ -393,9 +428,9 @@ prow() { # tool_use_id effort model transcript_version
 evsl() { # evsl <ledger> [probe] -> "<rc> <output>"
   local o r
   if [ -n "${2:-}" ]; then
-    o="$(bash "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/settings.json" --probe "$WORK/$2" 2>&1)"; r=$?
+    o="$(vsl "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/settings.json" --probe "$WORK/$2" 2>&1)"; r=$?
   else
-    o="$(bash "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; r=$?
+    o="$(vsl "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; r=$?
   fi
   printf '%s\n%s' "$r" "$o"
 }
@@ -582,7 +617,7 @@ fi
 
 evslx() { # evslx <ledger> <probe> <settings> -> "<rc>\n<output>"
   local o r
-  o="$(bash "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/$3" --probe "$WORK/$2" 2>&1)"; r=$?
+  o="$(vsl "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/$3" --probe "$WORK/$2" 2>&1)"; r=$?
   printf '%s\n%s' "$r" "$o"
 }
 
@@ -708,9 +743,9 @@ DISP_RM='Remediation path, no operator needed:'
 cverdict() { # script ledger classtoken [probe] [remedy]
   local S="$1" L="$2" TOK="$3" P="${4:-}" RM="${5:-}" o rc
   if [ -n "$P" ]; then
-    o="$(bash "$S" --ledger "$WORK/$L" --sprint 900 --settings "$WORK/settings.json" --probe "$WORK/$P" 2>&1)"; rc=$?
+    o="$(vsl "$S" --ledger "$WORK/$L" --sprint 900 --settings "$WORK/settings.json" --probe "$WORK/$P" 2>&1)"; rc=$?
   else
-    o="$(bash "$S" --ledger "$WORK/$L" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+    o="$(vsl "$S" --ledger "$WORK/$L" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
   fi
   if [ "$rc" -ne 1 ]; then printf 'DEAD(rc=%s)' "$rc"; return; fi
   grep -qF -- "$TOK" <<<"$o" || { printf 'DEAD(token)'; return; }
@@ -724,7 +759,7 @@ cverdict() { # script ledger classtoken [probe] [remedy]
 # be THERE is what makes silence fail.
 cleanv() { # script -> CLEAN | clean(rc=N,disp=N)
   local S="$1" o rc n
-  o="$(bash "$S" --ledger "$WORK/cp-clean.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+  o="$(vsl "$S" --ledger "$WORK/cp-clean.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
   n="$(grep -cF -- "$DISP" <<<"$o")" || n=0
   if [ "$rc" -eq 0 ] && [ "$n" -eq 0 ] && grep -q 'OK: all 2 S900 spawn row' <<<"$o"; then
     printf 'CLEAN'
@@ -841,7 +876,7 @@ else
   prow tc2b low claude-sonnet-5 2.1.300               > "$c2b/probe.jsonl"
   # The published line names consumer-relative paths; rewrite them onto this world and run it.
   c2b_cmd="$(printf '%s' "$GVF" \
-    | sed -e "s#scripts/ai-dlc/validate-spawn-ledger\.sh#bash '$VSL'#" \
+    | sed -e "s#scripts/ai-dlc/validate-spawn-ledger\.sh#vsl '$VSL'#" \
           -e "s#_bmad-output/spawn-ledger\.jsonl#$c2b/ledger.jsonl#" \
           -e "s#_bmad-output/subagent-context\.jsonl#$c2b/probe.jsonl#" \
           -e "s#\.claude/settings\.json#$WORK/settings.json#" \
@@ -876,13 +911,13 @@ fi
 # owns (no row in Rule 19 scope, so CHECKED is 0) where S3 must still exit 1.
 s3ok() { # script -> OK | rc=N...
   local o rc
-  o="$(bash "$1" --ledger "$WORK/cp-shard-ok.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/cp-shard-ok.jsonl" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
   if [ "$rc" -eq 0 ] && grep -q '1 shardable row(s) carry a shard line, 0 FAILED' <<<"$o" \
      && ! grep -q 'declared a serial exception' <<<"$o"; then printf 'OK'; else printf 'rc=%s' "$rc"; fi
 }
 s3oos() { # script -> FAIL1 | rc=N...
   local o rc
-  o="$(bash "$1" --ledger "$WORK/cp-shard-oos.jsonl" --sprint 900 --settings "$WORK/norolepins.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/cp-shard-oos.jsonl" --sprint 900 --settings "$WORK/norolepins.json" 2>&1)"; rc=$?
   if [ "$rc" -eq 1 ] && grep -qF '[cp-shard-oos] (tool_use_id toolu_OOS7) role '"'"'adversary'"'"' declared a serial exception' <<<"$o" \
      && grep -qF 'shard: none (made-up)' <<<"$o" \
      && grep -qF "'shard: 1/1 <key>'" <<<"$o"; then printf 'FAIL1'; else printf 'rc=%s' "$rc"; fi
@@ -909,7 +944,7 @@ jq -nc '{v:1,sprint:900,name:"cp-s4-legacy",role:"adversary",model_bound:"opus",
   role_contract_cited:true,role_file_readable:true,shard:"cross/6 g2/6 1,2,5",tool_use_id:"toolu_S4L"}' >> "$WORK/cp-s4-ok.jsonl"
 s4v() { # script ledger -> REFUSE | OK | rc=N...
   local o rc
-  o="$(bash "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
   if [ "$rc" -eq 1 ] && grep -qF '(tool_use_id toolu_S4M)' <<<"$o" && grep -qF 'does not name every section' <<<"$o" \
      && grep -qF 'shard: cross/4 g1/1 1,2,3' <<<"$o" && grep -qF -- "$DISP_RM" <<<"$o"; then printf 'REFUSE'
   elif [ "$rc" -eq 0 ] && grep -q '2 shardable row(s) carry a shard line, 0 FAILED' <<<"$o" \
@@ -942,7 +977,7 @@ s4n_ledger cp-s4n-padmiss.jsonl "cross/12 g1/1 ${s4n_padmiss}" toolu_S4NM
 s4n_ledger cp-s4n-space.jsonl "cross/4 g1/1 1, 2, 3, 4" toolu_S4NS
 s4nv() { # script ledger -> PASS | REFUSE | rc=N...
   local o rc
-  o="$(bash "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
   if [ "$rc" -eq 0 ] && grep -qF 'cover (S4): 0 one-cross' <<<"$o"; then printf 'PASS'
   elif [ "$rc" -eq 1 ] && grep -qF 'does not name every section' <<<"$o"; then printf 'REFUSE'
   else printf 'rc=%s' "$rc"; fi
@@ -1029,7 +1064,7 @@ else
   s4x_row cp-s4x-full.jsonl cp-s4x-full "$s4x_full"; s4x_row cp-s4x-drop.jsonl cp-s4x-drop "$s4x_drop"
   s4x_v() { # ledger -> rc=<n> cover=<n>
     local o rc c
-    o="$(bash "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
+    o="$(vsl "$VSL" --ledger "$WORK/$1" --sprint 900 --settings "$WORK/settings.json" 2>&1)"; rc=$?
     c="$(sed -n 's/^ *cover (S4): \([0-9]*\) one-cross.*/\1/p' <<<"$o" | head -1)"
     printf 'rc=%s cover=%s' "$rc" "${c:-none}"
   }
@@ -1079,7 +1114,7 @@ done
 # rv <script> <role|ok> -> FAIL1 | OK | rc=N
 rv() {
   local o rc
-  o="$(bash "$1" --ledger "$WORK/rv-$2.jsonl" --sprint 900 --settings "$WORK/settings-rev.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/rv-$2.jsonl" --sprint 900 --settings "$WORK/settings-rev.json" 2>&1)"; rc=$?
   if [ "$rc" -eq 1 ] && grep -qF "role '$2' declared a serial exception" <<<"$o" \
      && grep -qF 'shard: none (made up)' <<<"$o" && grep -qF '(arm S3)' <<<"$o"; then printf 'FAIL1'
   elif [ "$rc" -eq 0 ] && grep -q 'OK: all 2 S900 spawn row' <<<"$o" \
@@ -1090,7 +1125,7 @@ rv() {
 # The OK twin's positive conjunct: the 1/1 reviewer row is COUNTED as carrying a shard line.
 rvok() {
   local o rc
-  o="$(bash "$1" --ledger "$WORK/rv-ok.jsonl" --sprint 900 --settings "$WORK/settings-rev.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/rv-ok.jsonl" --sprint 900 --settings "$WORK/settings-rev.json" 2>&1)"; rc=$?
   if [ "$rc" -eq 0 ] && grep -qF '1 shardable row(s) carry a shard line, 0 FAILED' <<<"$o"; then printf 'OK'; else printf 'rc=%s' "$rc"; fi
 }
 rvvec() { printf '%s %s %s %s %s %s' "$(rv "$1" code-reviewer)" "$(rv "$1" code-reviewer-escalated)" \
@@ -1149,7 +1184,7 @@ ptrow() { # role name
 # ptcell <script> <ledger> <settings-dir> <role> -> FAIL1 | OK | OKW (OK with the zero-seat WARN) | rc=N
 ptcell() {
   local o rc w=""
-  o="$(bash "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/$3/settings.json" 2>&1)"; rc=$?
+  o="$(vsl "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/$3/settings.json" 2>&1)"; rc=$?
   grep -qF 'no party seat was derived from' <<<"$o" && w=W
   if [ "$rc" -eq 1 ] && grep -qF "role '$4' declared a serial exception" <<<"$o" \
      && grep -qF '(arm S3)' <<<"$o"; then printf 'FAIL1'
@@ -1184,7 +1219,7 @@ else
   pscell() { # <team-roles dir> -> the derived seat list, or rc=N
     local d o rc
     d="$(dirname "$1")"
-    o="$(bash "$VSL" --ledger "$WORK/pt-dev.jsonl" --sprint 900 --settings "$d/settings.json" 2>&1)"; rc=$?
+    o="$(vsl "$VSL" --ledger "$WORK/pt-dev.jsonl" --sprint 900 --settings "$d/settings.json" 2>&1)"; rc=$?
     [ "$rc" -eq 0 ] || { printf 'rc=%s' "$rc"; return; }
     sed -n 's/^  party seats judged as shardable: \(.*\) (derived from .*$/\1/p' <<<"$o"
   }
@@ -1259,7 +1294,7 @@ fi
 
 trun() { # script ledger probe settings -> "<rc>\n<output>"
   local o r
-  o="$(bash "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/$4" --probe "$WORK/$3" 2>&1)"; r=$?
+  o="$(vsl "$1" --ledger "$WORK/$2" --sprint 900 --settings "$WORK/$4" --probe "$WORK/$3" 2>&1)"; r=$?
   printf '%s\n%s' "$r" "$o"
 }
 tvec() { # script -> five cells: post postctl dis pend null
@@ -1491,7 +1526,7 @@ rctx toolu_REPOCH toolu_VD toolu_RD > "$WORK/rm/d2.ctx"
 
 rmrun() { # script world -> "<rc>\n<output>"
   local o r
-  o="$(bash "$1" --ledger "$WORK/rm/$2.jsonl" --sprint 900 --settings "$WORK/settings.json" "$RM_CTX_FLAG" "$WORK/rm/$2.ctx" 2>&1)"; r=$?
+  o="$(vsl "$1" --ledger "$WORK/rm/$2.jsonl" --sprint 900 --settings "$WORK/settings.json" "$RM_CTX_FLAG" "$WORK/rm/$2.ctx" 2>&1)"; r=$?
   printf '%s\n%s' "$r" "$o"
 }
 # rmrem <script> <world> <V> <R> <class> -> REM | <world>:<why>
@@ -1586,7 +1621,7 @@ escmd DECIDED_AUTONOMOUSLY toolu_ESC1 > "$WORK/rm/esc-w3.md"
 escmd OVERRIDDEN toolu_ESC10          > "$WORK/rm/esc-w4.md"
 escrun() { # pending-file -> "<rc>\n<output>"
   local o r
-  o="$(bash "$VSL" --ledger "$WORK/rm/esc.jsonl" --sprint 900 --settings "$WORK/settings.json" "$RM_CTX_FLAG" "$WORK/rm/esc.ctx" --escalations "$WORK/rm/$1.md" 2>&1)"; r=$?
+  o="$(vsl "$VSL" --ledger "$WORK/rm/esc.jsonl" --sprint 900 --settings "$WORK/settings.json" "$RM_CTX_FLAG" "$WORK/rm/esc.ctx" --escalations "$WORK/rm/$1.md" 2>&1)"; r=$?
   printf '%s\n%s' "$r" "$o"
 }
 TAB="$(printf '\t')"
@@ -1635,5 +1670,29 @@ else
   bad "X1-X2: expected [NAMED UNNAMED], got [$XGOT]"
 fi
 
+# --- the CLI cells (cells.decl): the program beside the in-process call, one per distinct exit -------------------
+twin() { # twin <cell> <want rc> <args...> -> 0 when stdout, stderr and exit agree and the exit is the wanted one
+  local id="$1" want="$2" p="$WORK/$1"; shift 2
+  vsl "$VSL" "$@" > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  FXCELL="$id" bash "$VSL" "$@" > "$p.cl.out" 2> "$p.cl.err"; echo $? > "$p.cl.rc"
+  cmp -s "$p.ip.out" "$p.cl.out" && cmp -s "$p.ip.err" "$p.cl.err" && cmp -s "$p.ip.rc" "$p.cl.rc" \
+    && [ "$(cat "$p.cl.rc")" = "$want" ] && [ -s "$p.cl.out" -o -s "$p.cl.err" ]
+}
+twin_arm() { # twin_arm <cell> <want rc> <what> <args...>
+  local id="$1" want="$2" what="$3"; shift 3
+  if twin "$id" "$want" "$@"; then ok "[$id] the program answers $what with exit $want, byte-identical to the in-process call"
+  else bad "[$id] the program and the in-process call differ on $what, or the exit is not $want (in process $(cat "$WORK/$id.ip.rc"), program $(cat "$WORK/$id.cl.rc"))"; fi
+}
+twin_arm cli-ok 0 "the clean ledger" --ledger "$WORK/clean.jsonl" --sprint 900 --settings "$WORK/settings.json"
+twin_arm cli-violation 1 "a tier mismatch" --ledger "$WORK/mismatch.jsonl" --sprint 900 --settings "$WORK/settings.json"
+twin_arm cli-usage 2 "a call with no --settings" --ledger "$WORK/clean.jsonl" --sprint 900
+twin_arm cli-preledger 3 "an absent ledger" --ledger "$WORK/no-such-file.jsonl" --sprint 900 --settings "$WORK/settings.json"
+twin_arm cli-recorded 4 "a violation an OVERRIDDEN escalation names" --ledger "$WORK/rm/esc.jsonl" --sprint 900 \
+  --settings "$WORK/settings.json" "$RM_CTX_FLAG" "$WORK/rm/esc.ctx" --escalations "$WORK/rm/esc-w1.md"
+
 echo
+if [ -s "$WORK/.broken" ]; then
+  echo "FIXTURE BROKEN: the in-process harness failed, so a non-zero answer above may be no verdict of the validator: $(head -3 "$WORK/.broken" | tr '\n' ';')" >&2
+  exit 2
+fi
 report_end check-22-spawn-ledger

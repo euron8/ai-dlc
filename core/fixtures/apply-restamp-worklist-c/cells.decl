@@ -2,19 +2,13 @@
 # core/fixtures/apply-restamp-worklist/run.sh, which install sync-transient-ignore.sh and sync-taught-schema.sh into seeded
 # consumers and start them there from scripts/ai-dlc/, an installed path the invocation judge's install map counts against the
 # core/scripts/ rows. Every apply.sh drive stays in process (apl, with an #inproc parent marker per pass).
-# Unit t: mk_ti_consumer renders each world's ignore block once with the real producer (render), and the transient-ignore row's
-# one --check start, run from extracted apply.sh text inside a `bash -c`, is tagged from TI_CELL (row: ti_row_out, text:
-# ti_row_text), one start per world read. sync-transient-ignore.sh carries the column-0 source guard, so each is a cli cell.
-cli core/scripts/sync-transient-ignore.sh cli-ti-render-ti-unreadable
-cli core/scripts/sync-transient-ignore.sh cli-ti-render-ti-ondisk
-cli core/scripts/sync-transient-ignore.sh cli-ti-render-ti-tracked
-cli core/scripts/sync-transient-ignore.sh cli-ti-render-ti-drift
-cli core/scripts/sync-transient-ignore.sh cli-ti-row-ti-unreadable
-cli core/scripts/sync-transient-ignore.sh cli-ti-row-ti-ondisk
-cli core/scripts/sync-transient-ignore.sh cli-ti-row-ti-tracked
-cli core/scripts/sync-transient-ignore.sh cli-ti-text-ti-tracked
-cli core/scripts/sync-transient-ignore.sh cli-ti-text-ti-never
-cli core/scripts/sync-transient-ignore.sh cli-ti-text-ti-drift
+# Unit t: every pass of sync-transient-ignore.sh is in process: mk_ti_consumer's renders (sti_f), and the transient-ignore row's
+# --check, whose `bash` in the extracted apply.sh text is answered by ti_shim. One program start per --check exit stays (0 a
+# current block, 1 a drifted one, 2 an unreadable declaration), each compared byte for byte with an in-process pass on the
+# same world by ti_twin. The write path's exit 0 has no cell here: transient-ignore-block's cli-write holds it.
+cli core/scripts/sync-transient-ignore.sh cli-ti-current
+cli core/scripts/sync-transient-ignore.sh cli-ti-drift
+cli core/scripts/sync-transient-ignore.sh cli-ti-unreadable
 # Unit ts: W2's region is rendered by the consumer's own sync (TS-S1) in process (sts_f -> sts_main; post-write-gates holds its two cli cells). Every
 # start is the --check that apply.sh's taught-schema row makes of a seeded world, made inside a marked in-process pass.
-nested core/skills/ai-dlc-update/reconcile/apply.sh core/scripts/sync-taught-schema.sh why=apply.sh's taught-schema row starts the consumer's installed sync-taught-schema.sh --check as a program inside each marked in-process pass over the ts worlds
+nested core/skills/ai-dlc-update/reconcile/apply.sh core/scripts/sync-taught-schema.sh why=apply.sh's taught-schema row starts the consumer's installed sync-taught-schema.sh --check as a program inside each marked in-process pass over the ts worlds; the engine starts its sibling itself, and asking it in process is an edit to the shipping apply.sh, which belongs to that script's owner

@@ -1,0 +1,8 @@
+# extension-check-adoption: adopt-extension-checks.sh is loadable (aec_main), so every ask is an in-process pass counted on
+# its `inproc:` row of invocations.decl. One program start per distinct exit stays, each compared byte for byte (stdout,
+# stderr, exit) with an in-process pass on the same input: dry = 1 (the dry run on the seeded world), refuse = 2 (--apply
+# with no --gate-types), apply = 0 (the per-entry --apply, on its own copy of the seeded world; the trees are compared too).
+# validate-gate-manifest.sh is asked in process only; its program starts are compared in retro-audit-scans.
+cli core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh cli-dry
+cli core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh cli-refuse
+cli core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh cli-apply

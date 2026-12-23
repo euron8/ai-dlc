@@ -1,7 +1,10 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (scripts/seed-verdict-store.sh, the judge's own J3 output), once, after the owed-derivations shard split.
-200 *
-# BL-1268 item 15: S10 starts its lone reader copy at a core/scripts path, and that reader starts the sprint-status.sh beside it.
-28 core/scripts/check-owed-derivations.sh
+# Set from a counted run (BL-878), which matched the count of the call sites. The reader's 28 program starts and the validator's 17 were cells; now the reader has 28 passes and no
+# start of its own, and the validator has 15 passes (11 verdict runs, CHc reading S11c0's; 4 --list), 2 cli cells and S13c0's wrapper.
+# The children the reader starts do not move: 66 core-paths.sh, 28 sprint-status.sh, 55 validator. `*` is 200 - 45 + 3.
+158 *
+0 core/scripts/check-owed-derivations.sh
 66 core/scripts/core-paths.sh
-72 core/scripts/validate-artifact-derivations.sh
+58 core/scripts/validate-artifact-derivations.sh
 28 core/scripts/sprint-status.sh
+28 inproc:core/scripts/check-owed-derivations.sh
+15 inproc:core/scripts/validate-artifact-derivations.sh

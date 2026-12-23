@@ -72,7 +72,6 @@ done
 
 SUT="$SRC/validate-h2-attestation.sh"
 [ -f "$SUT" ] || { echo "FIXTURE ERROR: $SUT not found" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-h2-attestation.sh"
 
 # validate-provenance-block.sh loads schemas/provenance-block.json and refuses to guess
 # without it, so the synthetic consumer needs a real .claude/schemas/. Omit it and the
@@ -103,6 +102,8 @@ case "$_pw_d$_pw_g" in
   00) echo "SKIP: h2-attest-scripts-dir: $SUT predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) bad "$SUT carries one half of the in-process wrap (vh2_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled subject this fixture cannot drive"; report_end h2-attest-scripts-dir; exit 1 ;;
 esac
+# Consumed only past the gate: a SKIP above prints no consumed line, so the runner records PENDING, never a pass.
+echo "HERMETIC-CONSUMED core/scripts/validate-h2-attestation.sh"
 # THE SUBJECT IS ASKED IN PROCESS. validate-h2-attestation.sh is loadable (vh2_main behind its source guard); it is
 # loaded ONCE here (core/fixtures/lib/inproc.sh), and `h2ip <script> <args>` answers what `bash <script> <args>` would,
 # in a subshell reset to a fresh bash's state. Each call is one fx_inproc pass (the inproc: row). The only program runs

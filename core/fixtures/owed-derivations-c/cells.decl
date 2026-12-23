@@ -10,11 +10,10 @@ cli core/skills/ai-dlc-update/reconcile/apply.sh cli-refuse
 nested core/skills/ai-dlc-update/reconcile/apply.sh core/skills/ai-dlc-update/reconcile/derivation-differential.sh why=apply.sh hands the pull to the differential helper with bash "$DD_HELPER" (record mode, its own temp dir, EXIT trap and exit status read back by apply.sh); an in-process apply starts that child exactly as a CLI apply does
 # A consumer's INSTALLED reader and validator (scripts/ai-dlc/check-owed-derivations.sh, scripts/ai-dlc/validate-artifact-derivations.sh,
 # the latter the receipt's counting wrapper) are counted against their core rows (the invocation judge's install map). The receipt
-# starts the reader itself twice (rd, cells a and c); every other start is a child: the differential runs the reader and the
-# validator, the reader runs the validator, and an apply pass's own reader start. An in-process differential pass (dd2, dd_direct)
-# is marked by dd_mark, as apl_mark marks an apply pass, so its children name the differential as their parent.
-cli core/scripts/check-owed-derivations.sh cli-rd-a
-cli core/scripts/check-owed-derivations.sh cli-rd-c
+# asks the reader itself in process (rd, cells a and c; its exit 0 is owed-derivations' cli-cod-read-0); every start of it is a child: the
+# differential runs the reader and the validator, the reader runs the validator, and an apply pass's own reader start. An in-process
+# differential pass (dd2, dd_direct) is marked by dd_mark and a reader pass by cod_mark, as apl_mark marks an apply pass, so their
+# children name them as the parent.
 nested core/skills/ai-dlc-update/reconcile/derivation-differential.sh core/scripts/check-owed-derivations.sh why=the differential runs the consumer's installed reader as a program over the record it writes
 nested core/skills/ai-dlc-update/reconcile/derivation-differential.sh core/scripts/validate-artifact-derivations.sh why=the differential runs the consumer's installed validator as a program on each fence it re-derives
 nested core/scripts/check-owed-derivations.sh core/scripts/validate-artifact-derivations.sh why=the reader runs the consumer's installed validator as a program on each owed fence it re-checks

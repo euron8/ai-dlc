@@ -1,0 +1,8 @@
+# check-17-bypass's starts of its two subjects (BL-879 grammar): one per distinct exit of each, 0 accept and 1 refuse. Every
+# other drive is in process (prov over pb_main, evid over vre_main); twin() starts each cell as FXCELL=<id> bash <subject>
+# beside the same call in process and compares stdout, stderr and exit byte for byte. The tag is empty, and no pass is
+# logged, when the validators are not under core/scripts/: h2-attest-scripts-dir runs this fixture as a child there.
+cli core/scripts/validate-provenance-block.sh cli-prov-accept
+cli core/scripts/validate-provenance-block.sh cli-prov-refuse
+cli core/scripts/validate-retro-evidence.sh cli-evid-accept
+cli core/scripts/validate-retro-evidence.sh cli-evid-refuse
