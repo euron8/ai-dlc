@@ -9,11 +9,28 @@
 #
 # THE LIBRARY CELLS (lib.sh st_run: xargs over a feeder, as the runners do it)
 #   prio     a release run gets each slot a session run frees; the session's units are never signalled
-#   order    two classes under their minimum and a release waiter, on one slot: all three are served, minimums first
+#   order    totals 1, 2 and 3 with the default classes, whose minimums add up to three: rank alone decides, so a release is
+#            served first, then each class once the better-ranked ones have nothing left
 #   floor    the five classes on four slots: a session run that held all four is brought down to its minimum of one while a
 #            release run rises to three, and each keeps what it has when one of its own units ends
+#   fair     two runs of one class on four slots, the first holding all four with units left: the second rises to two as the
+#            first's units end, and after that a slot either run frees goes back to that run; the same where the class's `max`
+#            and not the total is what they share
+#   group    two runs of one group and an outsider of their class: the two together get the outsider's share, and with slots
+#            free they stay under the ceiling together, as the outsider does alone
+#   old      an owner line and a waiter file with no group are a live holder and a waiter, each in the group of its own run
+#   names    holders above a lowered total and a name free below it, with room for one: of two waiters of one class that both
+#            see the name, the one that is not next writes no slot file, also while the next one is about to link
+#   zero     a shell that holds nothing and waits for one slot while a run that holds every slot has units left: it gets the
+#            next slot that frees, before that run starts another unit, and logs how long it waited
+#   record   each slot freed because its unit is over leaves one line in `done`, naming how it was freed; one given back after
+#            a claim that went over the total leaves none (the lost cell holds the third kind of line)
+#   polls    a refusal that reads the same is looked at again after 0.25 s four times, then once a second; a new reading, a
+#            policy change and a claim bring 0.25 s back. Lengths asked for, never time that passed. The same looks run
+#            `ps` over the pool only when what they read has changed or four of those seconds have gone by
 #   width    total raised: waiting units start with no holder ending, past the width the run began at; total lowered:
 #            nobody is stopped and nothing starts until holders fall below it; a bad edit keeps the last valid reading
+#   late     a run that names no width, started under ceiling 1: raised to 2, it runs two units at once and not three
 #   orphan   a feeder killed with SIGKILL: its slot stays held while its unit lives and is taken over afterwards
 #   reuse    a dead feeder's slot whose worker pid now belongs to another process reads dead and is taken over
 #   takeover a take-over abandoned by a dead run, its pid now another process's, is shown as dead and does not lose the slot
@@ -31,6 +48,7 @@
 #   nopol    no policy file: the pool's whole output equals that of a world with no slot-pool.sh at all, and names no pool
 #   depth    inside another pool no slot is taken, whatever the policy says
 #   badpol   an invalid policy at start: the pool is off with one line and the suite still runs
+#   hookwidth  the width the hook settles on when none is named: pool off, inside another pool, pool on
 #   dead     a feeder that dies fails the suite, naming the unit it never handed out
 #
 # Usage: run.sh     Exit 0 = every arm holds, 1 = one regressed, 2 = fixture broken.
@@ -93,27 +111,36 @@ st_go "$r" r1 r2; st_until [ -e "$w/up/s3" ]; st_go "$w" s3; st_end "$X1" "$X2"
 eq "prio: every session unit ended by itself, none signalled" "$(st_n "$w/done") $(st_n "$w/sig")" "3 0"
 
 # --- order ------------------------------------------------------------------------------------------------------------
-s="$WORK/order"; b="$WORK/order.b"
-st_policy "$s" 'total 1' "$ST_CLASSES"
-st_run "$s" "$b" background 1 b1; XB="$ST_X"; st_until [ -e "$b/up/b1" ]
-XO=""
-for c in session release consumer; do st_run "$s" "$b.$c" "$c" 2 "u-$c"; XO="$XO $ST_X"; done
-for c in session release consumer; do st_until st_has "$b.$c/err" 'E=1 H=1'; done
-got=""
-next_up() { # adds the one run that started since the last call to $got
-  local c
+# The default minimums add up to three. A background run holds every slot until all three runs wait; then the unit that has
+# run longest ends, one at a time, and what starts in its place is recorded.
+next_up() { # NEW = the run directory and the unit of the one start since the last call; its class goes to $got
+  local c u
   while :; do
-    for c in session release consumer; do
-      case " $got " in *" $c "*) continue ;; esac
-      [ ! -e "$b.$c/up/u-$c" ] || { got="${got:+$got }$c"; NEW="$c"; return 0; }
-    done
+    for c in release consumer session; do for u in u1 u2; do
+      case " $seen " in *" $c/$u "*) continue ;; esac
+      [ ! -e "$b.$c/up/$u" ] || { seen="$seen $c/$u"; got="${got:+$got }$c"; NEW="$b.$c $u"; return 0; }
+    done; done
     sleep 0.1
   done
 }
-st_go "$b" b1; next_up; st_go "$b.$NEW" "u-$NEW"; next_up; st_go "$b.$NEW" "u-$NEW"; next_up; st_go "$b.$NEW" "u-$NEW"
-# shellcheck disable=SC2086
-st_end $XB $XO
-eq "order: one slot serves both under-minimum classes, then the release waiter" "$got" "consumer session release"
+for t in 1 2 3; do
+  s="$WORK/order$t"; b="$s.b"; st_policy "$s" "total $t" "$ST_CLASSES"
+  XO=""; q=""; set --
+  for i in 1 2 3; do [ "$i" -gt "$t" ] || { set -- "$@" "b$i"; q="$q $b b$i"; }; done
+  st_run "$s" "$b" background "$t" "$@"; XO="$ST_X"; st_until st_n_is "$b/up" "$t"
+  for c in session release consumer; do st_run "$s" "$b.$c" "$c" 4 u1 u2; XO="$XO $ST_X"; done
+  for c in session release consumer; do st_until st_has "$b.$c/err" "E=$t H=$t"; done
+  got=""; seen=""
+  # shellcheck disable=SC2086
+  for i in 1 2 3 4 5 6; do set -- $q; st_go "$1" "$2"; shift 2; next_up; q="$* $NEW"; done
+  # shellcheck disable=SC2086
+  set -- $q
+  while [ $# -gt 0 ]; do st_go "$1" "$2"; shift 2; done
+  # shellcheck disable=SC2086
+  st_end $XO
+  eq "order: at total $t, no more slots than minimums, the release is served first and each class once the better ones are done" \
+    "$got" "release release consumer consumer session session"
+done
 
 # --- floor ------------------------------------------------------------------------------------------------------------
 # The session run is first and takes all four slots, so the release run can only gain what the order gives it. While the
@@ -135,6 +162,144 @@ eq "floor: the slot the session run's only unit frees goes to the session run ag
 st_go "$w" s1 s2 s3 s4 s5 s6 s7; st_go "$r" r1 r2 r3 r4 r5 r6 r7; st_end "$X1" "$X2"
 eq "floor: every unit of both runs ended by itself, none signalled" "$(st_n "$w/done") $(st_n "$r/done") $(st_n "$w/sig") $(st_n "$r/sig")" "7 7 0 0"
 
+# --- fair -------------------------------------------------------------------------------------------------------------
+# Both runs are below their width and have units left at every step, so both wait at every step.
+for v in total max; do
+s="$WORK/fair.$v"; w="$s.a"; r="$s.b"
+case "$v" in total) full='E=4 H=4'; st_policy "$s" 'total 4' "$ST_CLASSES" ;; max) full='E=8 H=4'; st_policy "$s" 'total 8' 'class session 4 max 4' 'default session' ;; esac
+st_run "$s" "$w" session 8 a1 a2 a3 a4 a5 a6; X1="$ST_X"; st_until st_n_is "$w/up" 4; st_until st_has "$w/err" "$full"
+st_run "$s" "$r" session 8 b1 b2 b3 b4; X2="$ST_X"; st_until st_has "$r/err" "$full"
+for i in 1 2; do st_go "$w" "a$i"; st_until started $((4 + i)); done
+got="$(st_live "$w") $(st_live "$r")"; g2="not reached"
+if [ "$got" = "2 2" ]; then
+  st_go "$w" a3; st_until started 7; g2="$(st_live "$w") $(st_live "$r")"
+  st_go "$r" b1; st_until started 8; g2="$g2, $(st_live "$w") $(st_live "$r")"
+fi
+eq "fair, $v: a run that arrives when another of its class holds every slot rises to an equal share as units end" "$got" "2 2"
+eq "fair, $v: at equal shares the slot a run frees goes back to that run, whichever it is" "$g2" "2 2, 2 2"
+st_go "$w" a1 a2 a3 a4 a5 a6; st_go "$r" b1 b2 b3 b4; st_end "$X1" "$X2"
+done
+
+# --- group ------------------------------------------------------------------------------------------------------------
+# The group's name is slot_init's own, handed on in the environment as a launcher hands it to the runs it starts.
+s="$WORK/group"; w="$WORK/group.a"; r="$WORK/group.b"; q="$WORK/group.o"; st_policy "$s" 'total 4' "$ST_CLASSES"
+GR="$(export AI_DLC_VERDICT_STORE="$s"; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; printf '%s' "${AI_DLC_SLOT_GROUP:-}")"
+started3() { [ $(($(st_n "$w/up") + $(st_n "$r/up") + $(st_n "$q/up"))) -ge "$1" ]; }
+holds3() { printf '%s %s' "$(($(st_live "$w") + $(st_live "$r")))" "$(st_live "$q")"; }  # the group, the outsider
+AI_DLC_SLOT_GROUP="$GR" st_run "$s" "$w" session 8 a1 a2 a3 a4 a5 a6 a7; X1="$ST_X"; st_until st_n_is "$w/up" 4; st_until st_has "$w/err" 'E=4 H=4'
+AI_DLC_SLOT_GROUP="$GR" st_run "$s" "$r" session 8 b1 b2 b3 b4; X2="$ST_X"; st_until st_has "$r/err" 'E=4 H=4'
+st_run "$s" "$q" session 8 o1 o2 o3 o4; X3="$ST_X"; st_until st_has "$q/err" 'E=4 H=4'
+for i in 1 2; do st_go "$w" "a$i"; st_until started3 $((4 + i)); done
+got="$(holds3)"; st_go "$w" a3; st_until started3 7
+eq "group: two runs of one group get together what one outsider of their class gets" "$got, $(holds3)" "2 2, 2 2"
+# Eight slots for six: only the ceiling holds the group at three. Each edit of the minimum is reported once by every run
+# that has units left, so after two of them each has looked at the raised total at least twice.
+st_policy "$s" 'total 8' 'ceiling 3' 'class session 4 min 1' 'default session'; st_until started3 9
+seen() { st_has "$1/err" "min $2 " || st_n_min "$1/up" "$3"; }  # <run dir> <min> <its number of units>
+for i in 2 3; do
+  st_policy "$s" 'total 8' 'ceiling 3' "class session 4 min $i" 'default session'
+  st_until seen "$w" "$i" 7; st_until seen "$r" "$i" 4; st_until seen "$q" "$i" 4
+done
+eq "group: with two slots free the group's runs stay at the ceiling together, and so does the outsider" "$(holds3)" "3 3"
+st_go "$w" a1 a2 a3 a4 a5 a6 a7; st_go "$r" b1 b2 b3 b4; st_go "$q" o1 o2 o3 o4; st_end "$X1" "$X2" "$X3"
+
+# --- old --------------------------------------------------------------------------------------------------------------
+# Both files are the library's own, less the second line: what the library before groups wrote. The holder joined the group
+# above, so its own group can only come from its pid and start time.
+s="$WORK/old"; w="$WORK/old.a"; r="$WORK/old.b"; st_policy "$s" 'total 1' "$ST_CLASSES"
+AI_DLC_SLOT_GROUP="$GR" st_waiter "$s" "$w"; X1="$ST_W"; st_until [ -e "$w/got" ]
+AI_DLC_SLOT_GROUP="$GR" st_waiter "$s" "$r"; X2="$ST_W"; st_until [ -e "$r/nap/1" ]
+slotcmd "$s" status > "$WORK/old.new"
+own() { read -r -a a < "$1"; printf '%s.%s_%s_%s_%s_%s' "$2" "${a[$3]}" "${a[$(($3 + 1))]}" "${a[$(($3 + 2))]}" "${a[$(($3 + 3))]}" "${a[$(($3 + 4))]}"; } # <file> <pid> <index of the start time>
+for f in slots/1 "wait/session.$X2"; do sed -n 1p "$s/slot-pool/$f" > "$WORK/old.line"; cat "$WORK/old.line" > "$s/slot-pool/$f"; done
+slotcmd "$s" status > "$WORK/old.st"
+o1="$(own "$s/slot-pool/slots/1" "$X1" 4)"; o2="$(own "$s/slot-pool/wait/session.$X2" "$X2" 0)"
+eq "old: control: a holder and a waiter of one group are shown with its name" "$(grep -c " group $GR\$" "$WORK/old.new")" 2
+eq "old: with no group in its file each is live and heads a group of its own" \
+  "$(lines "$WORK/old.st" "  slot 1 live class session run $X1 unit old.a worker - group $o1") $(lines "$WORK/old.st" "  waiter waiting class session run $X2 group $o2")" "1 1"
+st_go "$w" free; st_go "$r" all free; st_end "$X1" "$X2"
+
+# --- names ------------------------------------------------------------------------------------------------------------
+# The holder's run has no unit left, so it does not wait. The second waiter is of its group, which holds a slot, and the first
+# is a group of its own, which holds none: the first is next whatever the start times are. It is stopped after it judged
+# itself next and before its link, the instant in which both see name 1 free.
+s="$WORK/names"; r="$WORK/names.h"; w="$WORK/names.next"; q="$WORK/names.other"; st_policy "$s" 'total 3' "$ST_CLASSES"
+AI_DLC_SLOT_GROUP="$GR" st_run "$s" "$r" session 3 h1 h2 h3; X1="$ST_X"; st_until st_n_is "$r/up" 3
+u3="$(st_field "$s" 3 2)"
+st_policy "$s" 'total 2' "$ST_CLASSES"
+st_waiter "$s" "$w" ln; X2="$ST_W"; st_until [ -e "$w/nap/1" ]
+AI_DLC_SLOT_GROUP="$GR" st_waiter "$s" "$q"; X3="$ST_W"; st_until [ -e "$q/nap/1" ]
+for u in h1 h2 h3; do [ "$u" = "$u3" ] || st_go "$r" "$u"; done; st_until st_slots_is "$s" 1
+: > "$w/go/1"; linking() { [ -e "$w/at-ln" ] || [ -e "$w/nap/2" ]; }; st_until linking
+st_step "$q" 1 2 3
+files() { local f l=""; for f in "$s"/slot-pool/slots/[1-9]* "$s/slot-pool/slots/.o.$X3".*; do [ ! -e "$f" ] || l="$l ${f##*/}"; done; printf '%s' "$l"; }
+got="$(files)"
+: > "$w/go/ln"; st_until st_napped "$w" 2; st_step "$q" 4
+eq "names: a waiter that is not next writes no slot file while the next one is about to link" "$got; $(st_has "$q/err" 'E=2 H=1 ahead=session' && echo refused)" " 3; refused"
+eq "names: the next one then links the free name, the other still has none, and no slot was given back" \
+  "$(cat "$w/got" 2>/dev/null);$(files); $(lines "$s/slot-pool/log" 'given back')" "1; 1 3; 0"
+st_go "$r" h1 h2 h3; st_go "$w" all free; st_go "$q" all free; st_end "$X1" "$X2" "$X3"
+
+# --- zero -------------------------------------------------------------------------------------------------------------
+# The waiter looks only when the cell says so: the run that holds both slots gets its looks first, with a slot free.
+s="$WORK/zero"; r="$WORK/zero.h"; w="$WORK/zero.z"; st_policy "$s" 'total 2' "$ST_CLASSES"
+st_run "$s" "$r" session 4 h1 h2 h3 h4; X1="$ST_X"; st_until st_n_is "$r/up" 2; st_until st_has "$r/err" 'E=2 H=2'
+st_waiter "$s" "$w"; X2="$ST_W"; st_until [ -e "$w/nap/1" ]
+st_go "$r" h1; refill() { st_has "$r/err" 'E=2 H=1 ahead=session' || st_n_min "$r/up" 3; }; st_until refill
+st_looks "$s" "$r" 2 "$r/up/h3" 'total 2' "$ST_CLASSES"
+got="$(st_n "$r/up")"; st_step "$w" 1
+eq "zero: the run that freed the slot is refused it while a shell that holds nothing waits, and that shell gets it" \
+  "$got $([ -e "$w/got" ] && echo held) $(st_n "$r/up")" "2 held 2"
+eq "zero: its first look at the free slot takes it, and the wait is logged once; one that did not wait logs none" \
+  "$(lines "$w/err" 'another run took the slot') $(lines "$w/err" 'given back') $(lines "$w/err" 'took a slot after ') $(grep -cE ' session took a slot after [0-9]+s in 1 waits$' "$s/slot-pool/log") $(lines "$WORK/old.a/err" 'took a slot')" "0 0 1 1 0"
+st_go "$r" h1 h2 h3 h4; st_go "$w" all free; st_end "$X1" "$X2"
+
+# workers <n>: slots 1 to <n> of $s each name a worker, so the feeder has seen every unit and no slot file changes by itself.
+workers() { local n=0; while [ "$n" -lt "$1" ]; do n=$((n + 1)); case "$(st_field "$s" "$n" 3)" in ''|*[!0-9]*) return 1 ;; esac; done; }
+
+# --- record -----------------------------------------------------------------------------------------------------------
+# Two waiters of one group, which do not wait for each other, and room for one: the first is stopped before its link, the
+# second takes the room, and the first's link goes over the total and is given back.
+s="$WORK/record"; r="$WORK/record.h"; w="$WORK/record.p"; q="$WORK/record.q"; st_policy "$s" 'total 3' "$ST_CLASSES"
+st_run "$s" "$r" session 3 h1 h2 h3; X1="$ST_X"; st_until workers 3; u3="$(st_field "$s" 3 2)"
+st_policy "$s" 'total 2' "$ST_CLASSES"
+AI_DLC_SLOT_GROUP="$GR" st_waiter "$s" "$q" ln; X2="$ST_W"; st_until [ -e "$q/nap/1" ]
+AI_DLC_SLOT_GROUP="$GR" st_waiter "$s" "$w"; X3="$ST_W"; st_until [ -e "$w/nap/1" ]
+for u in h1 h2 h3; do [ "$u" = "$u3" ] || st_go "$r" "$u"; done; st_until st_slots_is "$s" 1
+: > "$q/go/1"; st_until [ -e "$q/at-ln" ]; st_step "$w" 1; : > "$q/go/ln"; st_until st_napped "$q" 2
+back="$(lines "$s/slot-pool/log" 'given back')"
+st_go "$r" h1 h2 h3; st_go "$w" all free; st_go "$q" all free; st_end "$X1" "$X2" "$X3"
+st_until st_slots_is "$s" 0 # the feeder can outlive xargs by one poll; a slot's line is written before the slot goes
+eq "record: one line for each unit that is over, all fields well formed, and none for the slot given back" \
+  "$back; $(sed -nE 's/^[0-9]{10,} [0-9]+[.][^ ]+ session ([^ ]+) [0-9]+ 2 [0-9]+ (unit|lost|one)$/\1 \2/p' "$s/slot-pool/done" | sort | tr '\n' ' '); $(lines "$s/slot-pool/done" " $GR session record.") of $(grep -c . "$s/slot-pool/done")" \
+  "1; h1 unit h2 unit h3 unit record.p one record.q one ; 2 of 5"
+
+# --- polls ------------------------------------------------------------------------------------------------------------
+s="$WORK/polls"; r="$WORK/polls.h"; w="$WORK/polls.one"; st_policy "$s" 'total 2' "$ST_CLASSES"
+st_run "$s" "$r" session 2 h1 h2; X1="$ST_X"; st_until st_n_is "$r/up" 2
+st_until workers 2
+st_policy "$s" 'total 1' "$ST_CLASSES"
+st_waiter "$s" "$w"; X2="$ST_W"; st_until [ -e "$w/nap/1" ]; st_step "$w" 1 2 3 4 5
+st_go "$r" h1; st_until st_slots_is "$s" 1; st_step "$w" 6 7 8 9 10
+st_policy "$s" 'total 1' 'ceiling 9' "$ST_CLASSES"; st_step "$w" 11 12 13 14 15 16 17 18 19
+eq "polls: one waiting shell: four short looks, then long ones, until the reading changes and until the policy does" \
+  "$(st_naps "$w")" "0.25 0.25 0.25 0.25 1 1 0.25 0.25 0.25 0.25 1 0.25 0.25 0.25 0.25 1 1 1 1 1 "
+# The start, the ended unit, the edited policy, and the look that comes four seconds after that one.
+eq "polls: those twenty looks ran ps over the pool four times" "$(grep -c . "$w/ps")" 4
+st_go "$r" h2; st_go "$w" all free; st_end "$X1" "$X2"
+# A dead pid in a slot that is still held: the feeder is killed, its unit runs on.
+s="$WORK/polls3"; r="$WORK/polls3.h"; w="$WORK/polls3.one"; st_policy "$s" 'total 1' "$ST_CLASSES"
+st_run "$s" "$r" session 1 h1; X1="$ST_X"; st_until workers 1
+fd="$(st_field "$s" 1 0)"; kill -KILL "$fd"; st_until st_gone "$fd"
+st_waiter "$s" "$w"; X2="$ST_W"; st_until [ -e "$w/nap/1" ]; st_step "$w" 1 2 3 4 5 6 7 8
+eq "polls: with a killed feeder's unit in the slot nine looks run ps at the start and once more after four seconds" "$(grep -c . "$w/ps")" 2
+st_go "$r" h1; st_go "$w" all free; st_end "$X1" "$X2"
+s="$WORK/polls2"; w="$WORK/polls2.f"; st_policy "$s" 'total 2' "$ST_CLASSES"
+ST_GATE="$w" st_run "$s" "$w" session 4 f1 f2 f3 f4; X1="$ST_X"; st_until st_n_is "$w/up" 2; st_until [ -e "$w/nap/1" ]; st_step "$w" 1 2 3 4 5
+st_go "$w" f1; f1_over() { [ -e "$w/done/f1" ] && [ ! -s "$w/k/f1.k" ]; }; st_until f1_over; st_step "$w" 6
+eq "polls: a feeder: the same, until a unit of its own ends" "$(st_naps "$w")" "0.25 0.25 0.25 0.25 1 1 0.25 "
+st_go "$w" all f2 f3 f4; st_end "$X1"
+
 # --- width ------------------------------------------------------------------------------------------------------------
 s="$WORK/width"; r="$WORK/width.r"
 st_policy "$s" 'total 2' 'ceiling 8' "$ST_CLASSES"
@@ -154,6 +319,21 @@ st_go "$r" a5; st_end "$X1"
 fx_inproc "$SLOT_LIB_PATH"; slot_end_line "$r/k" > "$WORK/width.end"
 if st_has "$WORK/width.end" 'slot pool: peak 4, waited ' && st_has "$r/err" 'policy changed: 4 slots'; then ok "width: the run reports its peak and the change it saw"
 else bad "width: end line '$(cat "$WORK/width.end")'"; fi
+
+# --- late -------------------------------------------------------------------------------------------------------------
+# The processor count is the cell's own. Each edit of the minimum is reported once, so after two of them the run has looked at
+# the raised ceiling at least twice; a slot is held before its unit shows, so the slots are what is counted.
+s="$WORK/late"; r="$WORK/late.r"; st_policy "$s" 'total 4' 'ceiling 1' 'class session 4 min 1' 'default session'
+getconf() { echo 4; }
+st_run "$s" "$r" session "" a1 a2 a3 a4; X1="$ST_X"; st_until [ -e "$r/up/a1" ]
+unset -f getconf
+st_policy "$s" 'total 4' 'ceiling 1' 'class session 4 min 2' 'default session'; st_until seen "$r" 2 4
+got="$(st_slots "$s")"
+for i in 3 4 5; do st_policy "$s" 'total 4' 'ceiling 2' "class session 4 min $i" 'default session'; st_until seen "$r" "$i" 4; done
+eq "late: a run that names no width follows a ceiling raised after it started" "$got $(st_slots "$s")" "1 2"
+st_go "$r" a1 a2 a3 a4; st_end "$X1"
+got="$(export AI_DLC_VERDICT_STORE="$s"; getconf() { echo 5; }; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; fx_inproc "$SLOT_LIB_PATH"; slot_width ""; fx_inproc "$SLOT_LIB_PATH"; slot_width 7)"
+eq "late: with no width named the launch width is the processor count, and a width that is named stays" "${got//$'\n'/ }" "5 7"
 
 # --- orphan -----------------------------------------------------------------------------------------------------------
 s="$WORK/orphan"; r="$WORK/orphan.a"; q="$WORK/orphan.b"
@@ -230,6 +410,7 @@ wk_over() { case "$(ps -o stat= -p "$wk" 2>/dev/null)" in ''|Z*) return 0 ;; esa
 st_until [ -e "$r/up/a2" ]
 eq "lost: a worker killed before it wrote its record gives its slot to the next unit" "$(st_n "$r/up") $([ -e "$r/k/a1.k" ] && echo record)" "1 "
 st_end "$X1"
+eq "lost: and its release is recorded as one whose pid was never seen" "$(grep -cE '^[0-9]+ [^ ]+ session a1 [0-9]+ 1 [0-9]+ lost$' "$s/slot-pool/done")" 1
 # At its own width a run waits for its unit, not for a slot, and prints nothing: here a1 leaves with no record at width 1.
 s="$WORK/lost1"; r="$WORK/lost1.a"; st_policy "$s" 'total 1' "$ST_CLASSES"
 printf '[ "$2" != a1 ] || exit 1\nprintf "%%s\\n" "$$" > "$1/k/$2.k"; : > "$1/up/$2"; : > "$1/k/$2.k"\n' > "$WORK/lost1.sh"
@@ -315,8 +496,8 @@ else bad "cmd: rc $rc, $(diff "$WORK/cmd.in" "$WORK/cmd.cli")"; fi
 POOL="$WORK/pool-span.sh"
 if ! pool_span "$HOOK" "$POOL" FIXTURE_POOL || ! grep -q 'slot_feed ' "$POOL"; then
   ! fx_dist_layout "$HERE" || broken "$HOOK has no FIXTURE_POOL span that calls slot_feed"
-  echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its five cells checked nothing"
-  report_end slot-pool 32
+  echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its six cells checked nothing"
+  report_end slot-pool 54
 fi
 
 # drive <tree> <out> [NAME=value ...]: the hook's pool, run_fixtures, over <tree> in a shell of its own. The tree's
@@ -390,6 +571,15 @@ else bad "depth: rc $(cat "$WORK/h.depth.out.rc"), $(grep 'slot pool' "$WORK/h.d
 if green "$WORK/h.badpol.out" && [ "$(lines "$WORK/h.badpol.out" 'slot pool: off for this run: ')" = 1 ] && [ "$(lines "$WORK/h.badpol.out" 'slot pool')" = 1 ]; then ok "badpol: an invalid policy leaves the pool off with one line and the suite runs"
 else bad "badpol: rc $(cat "$WORK/h.badpol.out.rc"), $(grep 'slot pool' "$WORK/h.badpol.out")"; fi
 
+# The width the hook settles on when none is named, asked of its own pool_slots_on.
+width_of() { # <world> <depth>
+  ( cd "$1" && export AI_DLC_VERDICT_STORE="$1.verdicts" PREPUSH_POOL_DEPTH="$2" || exit 1
+    getconf() { echo 5; }
+    . ./.githooks/pre-push > /dev/null 2>&1; pool_slots_on 2> /dev/null; printf '%s' "$FIXTURE_JOBS" )
+}
+eq "hookwidth: with no width named the hook runs 12 wide with no policy, 2 inside another pool, and the processor count with the pool on" \
+  "$(width_of "$WORK/h.off" 0) $(width_of "$WORK/h.depth" 1) $(width_of "$WORK/h.wide" 0)" "12 2 5"
+
 # --- dead: two units that block, one slot, and the feeder killed while the second waits ---------------------------------
 D="$WORK/d"; world "$D" || broken "could not build the dead-feeder world"
 mkdir -p "$WORK/d.up" "$WORK/d.go"
@@ -407,4 +597,4 @@ rc="$(cat "$D.out.rc")"
 if [ "$rc" != 0 ] && st_has "$D.out" "   ok    $u" && st_has "$D.out" "   FAIL  $o  (no verdict recorded)" && [ ! -e "$WORK/d.up/$o" ]; then ok "dead: a feeder that dies fails the suite and names the unit it never handed out"
 else bad "dead: rc $rc"; tail -n 15 "$D.out" | sed 's/^/      | /'; fi
 
-report_end slot-pool 39
+report_end slot-pool 62

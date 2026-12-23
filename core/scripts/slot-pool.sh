@@ -12,7 +12,7 @@
 #
 # THE POLICY, one directive a line; a `#` at the start of a line or after a blank opens a comment:
 #   total <n>                                   required; 0 starts nothing new
-#   ceiling <n>                                 the most one run may hold; also a run's width when it names none
+#   ceiling <n>                                 the most the runs of one group may hold together
 #   hold <n> <reason ...>                       subtracted from total; zero or more
 #   class <name> <rank> [min <n>] [max <n>]     rank 1 is served first
 #   default <name>                              the class of a run that names none the policy lists
@@ -20,10 +20,15 @@
 # units end. An edit that does not parse leaves the last valid reading in force. The pool signals nothing.
 #
 # FILES. `slots/<n>` is one held slot: `<feeder pid> <class> <unit> <worker pid or -> <feeder start time>`, and once the
-# worker is known ` | <worker start time>`. It is made by `ln` of the claimer's OWN owner file, which succeeds for one
+# worker is known ` | <worker start time>`; its second line is the run's group. It is made by `ln` of the claimer's OWN owner file, which succeeds for one
 # caller and carries its owner from its first instant. `slots/<n>.take` marks a take-over in progress and is a link to the
 # taker's owner line, `slots/.o.*` are owner files not yet linked or already replaced, `wait/<class>.<pid>` is a waiter
-# (its content the start time), `log` holds `<utc> <pid> <class> <event>` lines.
+# (its start time, then its group on a second line), `log` holds `<utc> <pid> <class> <event>` lines, `done` the release
+# record: one line for each slot freed because the unit it was held for is over,
+#   <epoch s> <group> <class> <unit> <seconds held> <slots in force> <live at the last scan> <path>
+# <path> being `unit` (sp_units saw the unit's pid end), `lost` (sp_lost: no pid was ever seen, so the seconds are an upper
+# bound) or `one` (slot_free_one). A slot given back after a claim, or dropped because the run stops, leaves no line. A later
+# library may append fields; a reader ignores those it does not know. Nothing here reads, trims or sweeps the file.
 # LEFTOVERS. A starting run (sp_start) deletes the `wait/*` and `slots/.o.*` files whose pid no longer answers, and those
 # under its own pid that carry another start time (an earlier process had the pid). It leaves
 # `slots/<n>` and `slots/<n>.take`: a dead slot is taken over in place by the next claim that needs it, and a dead run's
@@ -32,12 +37,28 @@
 # A pid that answers `kill -0` and has no `ps` row is live (a sandbox denies ps), and so is an owner that does not parse.
 # Start times are always read under TZ=UTC0 LC_ALL=C: `ps` renders them in the reader's zone and locale otherwise.
 #
-# THE ORDER. A waiting feeder claims when fewer than E slots (total minus the holds) are live and no waiting class comes
-# before its own: classes under their `min` first, then better rank. Order is read with no lock, so two feeders in one
-# instant can swap a unit; the bound is the slot name, not the order.
+# A GROUP is a launcher and the runs it starts. The first slot_init of a process tree names it, `<pid>.<start time>` with no
+# blank, and exports AI_DLC_SLOT_GROUP; a slot_init that finds one keeps it. `detached` always names its own: that trace
+# outlives the push that started it. A slot or waiter whose file has no second line (a library older than groups wrote it)
+# is a group of its own, named from its pid and start time. The second line is invisible to such a library, which reads
+# the first line only and takes everything after its fourth field for the start time.
+#
+# THE ORDER. A waiting feeder claims when fewer than E slots (total minus the holds) are live and no waiter comes before it.
+# Between classes: those under their `min` first, then better rank; with no more slots than the policy's minimums add up to,
+# rank alone, or the minimums would keep a better class out for as long as they have work. A class at its `max` is passed
+# over by the others. Inside a class: the group with the fewest live slots, then the waiter with the earlier start time,
+# then the lower pid. Runs of one group never wait for each other, and a waiter whose group is at the ceiling is passed over;
+# such a run, like one at its own width, leaves no waiter file. Order is read with no lock, so two feeders in one instant
+# can swap a unit; the bound is the slot name and the recount, not the order.
+#
+# THE POLL. A refused feeder looks again after 0.25 s four times, then once a second while the refusal reads the same. A new
+# reading, a policy change, or a slot of its own that ends or looks lost puts it back to 0.25 s. It runs `ps` again only when
+# a file it read has changed, the policy has, 4 seconds have passed, or it is about to take a slot (sp_reuse), so a zombie
+# holder or a reused pid can go unseen for those seconds and one more look.
 #
 # FUNCTIONS (all others are internal, `sp_`):
-#   slot_init <push|pregate|seed|census|trace|detached>   sets SLOT_DIR SLOT_CLASS SLOT_CEILING; 1 = off, one stderr line
+#   slot_init <push|pregate|seed|census|trace|detached>   sets SLOT_DIR SLOT_CLASS SLOT_CEILING and exports
+#                                                         AI_DLC_SLOT_GROUP; 1 = off, one stderr line
 #   slot_width <explicit or empty>                        the -P to use with the pool on
 #   slot_feed <kdir> <stop file> [--width <n>] [--nul | --word1]
 #                                                         stdin records out one by one, each once a slot is held for it.
@@ -82,13 +103,13 @@ sp_policy_line() {
       done
       [ "$mx" = - ] || [ "$mx" -ge "$mn" ] || return 1
       [ "$rk" -lt "$last" ] || last=$((rk + 1))
-      cls="$cls$nm:$rk:$mn:$mx " ;;
+      cls="$cls$nm:$rk:$mn:$mx "; mins=$((mins + mn)) ;;
     *) return 1 ;;
   esac
 }
 # sp_policy_read <file>: 0 and the SP_* reading replaced, or 1 with SP_ERR and the previous reading untouched.
 sp_policy_read() {
-  local line n=0 tot="" ceil="" holds=0 cls="" def="" last=1 IFS=$' \t'
+  local line n=0 tot="" ceil="" holds=0 mins=0 cls="" def="" last=1 IFS=$' \t'
   SP_ERR=""
   if [ ! -f "$1" ] || [ ! -r "$1" ]; then SP_ERR="no readable policy file"; return 1; fi
   while IFS= read -r line || [ -n "$line" ]; do
@@ -102,6 +123,7 @@ sp_policy_read() {
   if [ -n "$def" ]; then case " $cls" in *" $def:"*) ;; *) SP_ERR="default names $def, which has no class line"; return 1 ;; esac; fi
   SP_TOTAL="$tot"; SP_HOLDS="$holds"; SP_CEIL="$ceil"; SP_CLS="$cls"; SP_DEF="$def"; SP_LAST="$last"
   SP_E=$((tot - holds)); [ "$SP_E" -ge 0 ] || SP_E=0
+  SP_MINS=0; [ "$SP_E" -le "$mins" ] || SP_MINS=1 # 1 while there are more slots than minimums; otherwise no minimum applies
 }
 sp_class() { # <name>: sets SP_RK SP_MN SP_MX; 1 (last rank, no min, no max) when the policy does not list it
   local w IFS=$' \t\n'
@@ -129,7 +151,7 @@ sp_refresh() {
     fp="$SP_E slots, ceiling ${SP_CEIL:--}, class $SLOT_CLASS rank $SP_RK min $SP_MN max $SP_MX"
     if [ "$fp" != "$SP_FP" ]; then
       [ -z "$SP_FP" ] || sp_event "policy changed: $fp"
-      SP_FP="$fp"
+      SP_FP="$fp"; SP_NP=0; SP_PG=""
     fi
   elif [ "$SP_BAD" != "$SP_ERR" ]; then
     SP_BAD="$SP_ERR"; sp_event "policy not usable ($SP_ERR); the last valid reading stays: $SP_E slots"
@@ -151,9 +173,27 @@ sp_identity() {
   set -- $(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$SP_ME" 2>/dev/null)
   if [ $# -eq 5 ]; then SP_ST="$*"; else SP_ST=-; fi
 }
-sp_ps_rows() { while [ $# -ge 7 ]; do SP_PSS[$1]="$2"; SP_PST[$1]="$3 $4 $5 $6 $7"; shift 7; done; }
-sp_ps() { # one `ps` over every pid the last scans saw and this run's own workers
-  local n p l="$SP_ME" IFS=$' \t\n'
+sp_token() { SP_TK="$1.${2//[[:space:]]/_}"; } # <pid> <start time or ->: SP_TK, the name of the group that process heads
+sp_group_ok() { # <text>: 0 when it is a group's name
+  local LC_ALL=C
+  case "${1:-}" in *[!A-Za-z0-9:._-]*|[!0-9]*) return 1 ;; [0-9]*.?*) ;; *) return 1 ;; esac
+  case "${1%%.*}" in *[!0-9]*) return 1 ;; esac
+  return 0
+}
+sp_when() { # <start time>: SP_T, a number that grows with it; 0 when there is none
+  local m=JanFebMarAprMayJunJulAugSepOctNovDec IFS=$' \t\n'
+  SP_T=0
+  # shellcheck disable=SC2086
+  set -- $1
+  [ $# -eq 5 ] || return 0
+  case "$3$5${4//:/}" in *[!0-9]*) return 0 ;; esac
+  m="${m%%$2*}"
+  SP_T=$(((10#$5 * 10000 + (${#m} / 3 + 1) * 100 + 10#$3) * 1000000 + 10#${4//:/}))
+}
+# sp_ps: the rows of every pid the last scans saw and of this run's own workers, picked out of the whole table: on macOS `ps -p`
+# with a list of pids costs several times as much as `ps -ax`, nearly all of it in the kernel.
+sp_ps() {
+  local n p l="$SP_ME" s t u v w x IFS=$' \t\n'
   for n in $SP_TL; do [ -z "${SP_TF[$n]}" ] || l="$l,${SP_TF[$n]}"; done
   for n in $SP_SL; do
     [ -z "${SP_OF[$n]}" ] || l="$l,${SP_OF[$n]}"
@@ -161,34 +201,47 @@ sp_ps() { # one `ps` over every pid the last scans saw and this run's own worker
   done
   for p in $SP_WP; do l="$l,$p"; done
   for n in $SP_MY; do [ -z "${SP_UW[$n]:-}" ] || l="$l,${SP_UW[$n]}"; done
-  SP_PSS=(); SP_PST=()
-  # shellcheck disable=SC2046
-  sp_ps_rows $(TZ=UTC0 LC_ALL=C ps -o pid= -o stat= -o lstart= -p "$l" 2>/dev/null)
+  SP_PSS=(); SP_PST=(); SP_PV=1; SP_PG="$SP_SG"; SP_PT="$SECONDS"
+  while read -r p s t u v w x; do
+    case ",$l," in *",$p,"*) SP_PSS[$p]="$s"; SP_PST[$p]="$t $u $v $w $x" ;; esac
+  done < <(TZ=UTC0 LC_ALL=C ps -ax -o pid= -o stat= -o lstart= 2>/dev/null)
 }
-sp_alive() { # <pid> <start time or -> : judged on the last sp_ps
+sp_ps_own() { SP_SL=""; SP_WP=""; SP_TL=""; SP_SG=""; sp_ps; } # this run's own workers only
+# sp_reuse: 0 when the rows of the last sp_ps may stand for the scans just taken: every slot, take-over and waiter file reads
+# as it did then, and fewer than 4 seconds have passed. A pid that has gone is seen all the same, by sp_alive. What it cannot see in that time is a pid
+# that became a zombie, was stopped, or now names another process. So a reused reading only refuses; sp_claim takes a slot,
+# a dead one included, on a fresh one.
+sp_reuse() {
+  [ -n "$SP_PG" ] && [ "$SP_SG" = "$SP_PG" ] && [ $((SECONDS - SP_PT)) -lt 4 ] || return 1
+  SP_PV=1
+}
+sp_alive() { # <pid> <start time or -> : judged on the last sp_ps while SP_PV is 1, on `kill -0` alone otherwise
   kill -0 "$1" 2>/dev/null || return 1
+  [ "$SP_PV" = 1 ] || return 0
   case "${SP_PSS[$1]:-}" in '') return 0 ;; Z*) return 1 ;; esac
   [ "$2" = - ] || [ "${SP_PST[$1]}" = "$2" ]
 }
 
 # --- the slots and the waiters ---------------------------------------------------------------------------------------
 # sp_owner <file>: one owner line into SP_LINE (its fields one blank apart) and the caller's a (feeder) b (class) c (unit) d (worker) e (feeder start)
-# w (worker start, - when the line has none).
+# w (worker start, - when the line has none) g (its group, from the second line, else named from a and e).
 sp_owner() {
-  a=""; b=""; c=""; d=""; e=""; w=-
-  { read -r a b c d e < "$1"; } 2>/dev/null
+  a=""; b=""; c=""; d=""; e=""; g=""; w=-
+  { { read -r a b c d e; read -r g; } < "$1"; } 2>/dev/null
   SP_LINE="$a $b $c $d $e"
   case "$e" in *' | '*) w="${e#* | }"; e="${e%% | *}" ;; esac
+  sp_group_ok "$g" || { sp_token "$a" "${e:--}"; g="$SP_TK"; }
 }
-sp_scan() { # SP_SL: the slot numbers on disk; SP_OF/OC/OU/OW/OS/OX/OR: each one's owner (SP_OF empty: unreadable), OR its whole line
-  local f n a b c d e w IFS=$' \t\n'
-  SP_SL=""; SP_RAW=0; SP_TL=""
+sp_scan() { # SP_SL: the slot numbers on disk; SP_OF/OC/OU/OW/OS/OX/OG/OR: each one's owner (SP_OF empty: unreadable), OG its group,
+  # OR its whole line; SP_MT: how many belong to this run's group and not to this run; SP_SG: all that this and sp_wscan read
+  local f n a b c d e w g IFS=$' \t\n'
+  SP_SL=""; SP_RAW=0; SP_TL=""; SP_MT=0; SP_SG="slots"
   for f in "$SLOT_DIR"/slots/[1-9]*; do
     n="${f##*/}"
     case "$n" in # a take-over: SP_TL its slot number, SP_TF/TC/TS/TR the taker
       *.take) n="${n%.take}"; sp_num "$n" && [ -e "$f" ] || continue
               sp_owner "$f"; case "$a" in *[!0-9]*) a="" ;; esac; [ -n "$e" ] || a=""
-              SP_TF[$n]="$a"; SP_TC[$n]="${b:--}"; SP_TS[$n]="$e"; SP_TR[$n]="$SP_LINE"; SP_TL="$SP_TL$n "; continue ;;
+              SP_TF[$n]="$a"; SP_TC[$n]="${b:--}"; SP_TS[$n]="$e"; SP_TR[$n]="$SP_LINE"; SP_TL="$SP_TL$n "; SP_SG="$SP_SG|take $n $SP_LINE"; continue ;;
     esac
     sp_num "$n" && [ -e "$f" ] || continue
     sp_owner "$f"
@@ -196,28 +249,30 @@ sp_scan() { # SP_SL: the slot numbers on disk; SP_OF/OC/OU/OW/OS/OX/OR: each one
     case "$d" in -) ;; ''|*[!0-9]*) a="" ;; esac
     [ -n "$e" ] || a=""
     [ -n "$a" ] || d=-
-    SP_OF[$n]="$a"; SP_OC[$n]="${b:--}"; SP_OU[$n]="${c:--}"; SP_OW[$n]="$d"; SP_OS[$n]="$e"; SP_OX[$n]="$w"; SP_OR[$n]="$SP_LINE"
-    SP_SL="$SP_SL$n "; SP_RAW=$((SP_RAW + 1))
+    SP_OF[$n]="$a"; SP_OC[$n]="${b:--}"; SP_OU[$n]="${c:--}"; SP_OW[$n]="$d"; SP_OS[$n]="$e"; SP_OX[$n]="$w"; SP_OG[$n]="$g"; SP_OR[$n]="$SP_LINE"
+    SP_SL="$SP_SL$n "; SP_RAW=$((SP_RAW + 1)); SP_SG="$SP_SG|$n $SP_LINE $g"
+    [ "$g" != "$SP_GR" ] || [ "$a" = "$SP_ME" ] || SP_MT=$((SP_MT + 1))
   done
 }
-sp_wscan() { # SP_WP: the other waiters' pids; SP_WC/SP_WS: class and start time by pid
-  local f p s IFS=$' \t\n'
+sp_wscan() { # SP_WP: the other waiters' pids; SP_WC/SP_WS/SP_WG: class, start time and group by pid
+  local f p s g IFS=$' \t\n'
   SP_WP=""
   for f in "$SLOT_DIR"/wait/*.*; do
     p="${f##*.}"
     case "$p" in ''|*[!0-9]*|"$SP_ME") continue ;; esac
-    s=""; { read -r s < "$f"; } 2>/dev/null
-    f="${f##*/}"; SP_WC[$p]="${f%.*}"; SP_WS[$p]="${s:--}"
-    SP_WP="$SP_WP$p "
+    s=""; g=""; { { read -r s; read -r g; } < "$f"; } 2>/dev/null
+    sp_group_ok "$g" || { sp_token "$p" "${s:--}"; g="$SP_TK"; }
+    f="${f##*/}"; SP_WC[$p]="${f%.*}"; SP_WS[$p]="${s:--}"; SP_WG[$p]="$g"
+    SP_WP="$SP_WP$p "; SP_SG="$SP_SG|$f $s $g"
   done
 }
-sp_judge() { # after sp_scan, sp_wscan and sp_ps: SP_H live slots, SP_DEAD the dead ones, SP_LC their classes
+sp_judge() { # after sp_scan, sp_wscan and sp_ps: SP_H live slots, SP_DEAD the dead ones, SP_LC and SP_LG the live ones' classes and groups
   local n IFS=$' \t\n'
-  SP_H=0; SP_DEAD=" "; SP_LC=" "
+  SP_H=0; SP_DEAD=" "; SP_LC=" "; SP_LG=" "
   for n in $SP_SL; do
     if [ -z "${SP_OF[$n]}" ] || sp_alive "${SP_OF[$n]}" "${SP_OS[$n]}" \
       || { [ "${SP_OW[$n]}" != - ] && sp_alive "${SP_OW[$n]}" "${SP_OX[$n]}"; }; then
-      SP_H=$((SP_H + 1)); SP_LC="$SP_LC${SP_OC[$n]} "
+      SP_H=$((SP_H + 1)); SP_LC="$SP_LC${SP_OC[$n]} "; SP_LG="$SP_LG${SP_OG[$n]} "
     else SP_DEAD="$SP_DEAD$n "; fi
   done
 }
@@ -227,20 +282,40 @@ sp_held() { # <class>: SP_HC, its live slots
   SP_HC=0
   for w in $SP_LC; do [ "$w" != "$1" ] || SP_HC=$((SP_HC + 1)); done
 }
+sp_gheld() { # <group>: SP_GN, its live slots, of whatever class
+  local w IFS=$' \t\n'
+  SP_GN=0
+  for w in $SP_LG; do [ "$w" != "$1" ] || SP_GN=$((SP_GN + 1)); done
+}
 sp_key() { # <class>: SP_K, its place in the order (lower first); 1 when the class is at its max and so does not wait
   sp_held "$1"; sp_class "$1" || :
   [ "$SP_MX" = - ] || [ "$SP_HC" -lt "$SP_MX" ] || return 1
-  if [ "$SP_HC" -lt "$SP_MN" ]; then SP_K="$SP_RK"; else SP_K=$((SP_RK + 1000000)); fi
+  if [ "$SP_MINS" = 1 ] && [ "$SP_HC" -lt "$SP_MN" ]; then SP_K="$SP_RK"; else SP_K=$((SP_RK + 1000000)); fi
 }
-sp_ahead() { # SP_AH: the best waiting class that comes before this run's, or -; 1 when this run's class is at its max
-  local p mine best IFS=$' \t\n'
+sp_before() { # <pid of a waiter of this run's class and another group> <its group's live slots> <this group's>: 0 when it is served first
+  local t
+  [ "$2" -eq "$3" ] || { [ "$2" -lt "$3" ]; return; }
+  sp_when "$SP_ST"; t="$SP_T"; sp_when "${SP_WS[$1]}"
+  [ "$SP_T" -eq "$t" ] || { [ "$SP_T" -lt "$t" ]; return; }
+  [ "$1" -lt "$SP_ME" ]
+}
+sp_ahead() { # SP_AH: the best waiting class that comes before this run (its own class: a waiter of another group does), or -;
+  # 1 when this run's class is at its max
+  local p mine best held IFS=$' \t\n'
   SP_AH=-
   sp_key "$SLOT_CLASS" || return 1
   mine="$SP_K"; best="$mine"
+  sp_gheld "$SP_GR"; held="$SP_GN"
   for p in $SP_WP; do
-    [ "${SP_WC[$p]}" != "$SLOT_CLASS" ] || continue
+    [ "${SP_WC[$p]}" != "$SLOT_CLASS" ] || [ "${SP_WG[$p]}" != "$SP_GR" ] || continue
     sp_alive "$p" "${SP_WS[$p]}" || continue
     case "${SP_PSS[$p]:-}" in T*) continue ;; esac
+    sp_gheld "${SP_WG[$p]}"
+    [ -z "$SP_CEIL" ] || [ "$SP_GN" -lt "$SP_CEIL" ] || continue
+    if [ "${SP_WC[$p]}" = "$SLOT_CLASS" ]; then
+      [ "$SP_AH" != - ] || ! sp_before "$p" "$SP_GN" "$held" || SP_AH="$SLOT_CLASS"
+      continue
+    fi
     sp_key "${SP_WC[$p]}" || continue
     [ "$SP_K" -ge "$best" ] || { best="$SP_K"; SP_AH="${SP_WC[$p]}"; }
   done
@@ -250,7 +325,7 @@ sp_wait_on() {
   local f="$SLOT_DIR/wait/$SLOT_CLASS.$SP_ME"
   [ "$SP_WF" != "$f" ] || return 0
   sp_wait_off
-  { printf '%s\n' "$SP_ST" > "$f"; } 2>/dev/null && SP_WF="$f"
+  { printf '%s\n%s\n' "$SP_ST" "$SP_GR" > "$f"; } 2>/dev/null && SP_WF="$f"
 }
 sp_wait_off() { [ -z "$SP_WF" ] || rm -f "$SP_WF"; SP_WF=""; }
 
@@ -258,10 +333,20 @@ sp_wait_off() { [ -z "$SP_WF" ] || rm -f "$SP_WF"; SP_WF=""; }
 # shift the fields after it, and an owner that does not parse counts as live for good.
 sp_put() {
   local u="${SP_UNIT//[[:space:]]/_}"
-  printf '%s %s %s %s %s%s\n' "$SP_ME" "$SLOT_CLASS" "${u:--}" "${2:--}" "$SP_ST" "${2:+ | ${3:--}}" > "$1"
+  printf '%s %s %s %s %s%s\n%s\n' "$SP_ME" "$SLOT_CLASS" "${u:--}" "${2:--}" "$SP_ST" "${2:+ | ${3:--}}" "$SP_GR" > "$1"
+}
+# sp_record <n> <path>: the line in `done` for own slot <n>, about to be dropped. Builtins only: the time is SP_T0, one `date`
+# in slot_init, plus SECONDS (bash 3.2 has no printf %(...)T). The policy is read again, for a feeder with nothing left to
+# start and a shell that holds its one slot have not read it since.
+sp_record() {
+  local u="${SP_UU[$1]//[[:space:]]/_}"
+  sp_mine "$1" || return 0
+  sp_policy_read "$SLOT_DIR/policy" || :
+  { printf '%s %s %s %s %s %s %s %s\n' "$((SP_T0 + SECONDS))" "$SP_GR" "$SLOT_CLASS" "${u:--}" "$((SECONDS - SP_US[$1]))" "$SP_E" "$SP_H" "$2" >> "$SLOT_DIR/done"; } 2>/dev/null
+  return 0
 }
 sp_mine() { # <n>: 0 while slot <n> is still this run's
-  local a b c d e w IFS=$' \t\n'
+  local a b c d e w g IFS=$' \t\n'
   sp_owner "$SLOT_DIR/slots/$1"
   [ "$a" = "$SP_ME" ] && [ "$e" = "$SP_ST" ]
 }
@@ -269,10 +354,10 @@ sp_drop() { # <n>: frees slot <n> if it is this run's
   local n IFS=$' \t\n' l=""
   if sp_mine "$1"; then rm -f "$SLOT_DIR/slots/$1" "${SP_UT[$1]}"; else rm -f "${SP_UT[$1]}"; fi
   for n in $SP_MY; do [ "$n" = "$1" ] || l="$l$n "; done
-  SP_MY="$l"; SP_MYN=$((SP_MYN - 1))
+  SP_MY="$l"; SP_MYN=$((SP_MYN - 1)); SP_NP=0
 }
 sp_take() { # <n> <own file>: puts the own file over the DEAD slot <n>, in place; 1 when another run is ahead of this one
-  local s="$SLOT_DIR/slots/$1" a b c d e w IFS=$' \t\n'
+  local s="$SLOT_DIR/slots/$1" a b c d e w g IFS=$' \t\n'
   if ! ln "$2" "$s.take" 2>/dev/null; then
     # Only the .take the last scan read, by a taker the last ps read dead, is removed; any other is a live take-over.
     case " $SP_TL" in *" $1 "*) ;; *) return 1 ;; esac
@@ -284,20 +369,32 @@ sp_take() { # <n> <own file>: puts the own file over the DEAD slot <n>, in place
   if [ "$SP_LINE" != "${SP_OR[$1]}" ] || [ ! "$s.take" -ef "$2" ]; then [ ! "$s.take" -ef "$2" ] || rm -f "$s.take"; return 1; fi
   mv -f "$2" "$s"; rm -f "$s.take"
 }
+sp_full() { [ -n "$SP_CEIL" ] && [ "$SP_MT" -gt 0 ] && [ $((SP_MT + SP_MYN)) -ge $((SP_CEIL + $1)) ]; } # <n>: the last scan has the group at the ceiling + <n>, dead slots counted
+sp_refuse() { # after sp_judge: 0 when this run may not take a slot now, SP_WHY its reading
+  if sp_full 0; then
+    sp_gheld "$SP_GR"
+    if [ "$SP_GN" -ge "$SP_CEIL" ]; then sp_wait_off; SP_WHY="E=$SP_E H=$SP_H ahead=- (its group is at the ceiling)"; return 0; fi
+  fi
+  if ! sp_ahead; then
+    # The file stays, so the run of this class that frees a slot sees who waits. Other classes pass over one at its max.
+    sp_wait_on; SP_WHY="E=$SP_E H=$SP_H ahead=- (class at its max)"; return 0
+  fi
+  sp_wait_on
+  [ "$SP_H" -ge "$SP_E" ] || [ "$SP_AH" != - ] || return 1
+  SP_WHY="E=$SP_E H=$SP_H ahead=$SP_AH"
+}
 # sp_claim: one attempt for SP_UNIT. 0 = held (SP_GOT). 1 = refused, SP_WHY its reading. A free slot with nobody waiting
-# costs one `ln`; anything else costs one `ps`, which covers every holder, waiter and own worker.
+# costs one `ln`; anything else costs at most one `ps`, which covers every holder, waiter and own worker. A run alone in its group
+# never pays one for the ceiling: slot_feed has judged that on its own count.
 sp_claim() {
   local n t
   SP_WHY=""; SP_GOT=""
   sp_class "$SLOT_CLASS" || :
   sp_scan; sp_wscan
-  if [ -n "$SP_WP" ] || [ "$SP_RAW" -ge "$SP_E" ] || [ "$SP_MX" != - ]; then
+  if [ -n "$SP_WP" ] || [ "$SP_RAW" -ge "$SP_E" ] || [ "$SP_MX" != - ] || sp_full 0; then
+    if sp_reuse; then sp_judge; ! sp_refuse || return 1; fi
     sp_ps; sp_judge
-    if ! sp_ahead; then
-      sp_wait_off; SP_WHY="E=$SP_E H=$SP_H ahead=- (class at its max)"; return 1
-    fi
-    sp_wait_on
-    if [ "$SP_H" -ge "$SP_E" ] || [ "$SP_AH" != - ]; then SP_WHY="E=$SP_E H=$SP_H ahead=$SP_AH"; return 1; fi
+    ! sp_refuse || return 1
   else SP_DEAD=" "; SP_H="$SP_RAW"; fi
   SP_SEQ=$((SP_SEQ + 1)); t="$SLOT_DIR/slots/.o.$SP_ME.$SP_SEQ"
   sp_put "$t" 2>/dev/null || { SP_WHY="E=$SP_E H=$SP_H ahead=- (cannot write $SLOT_DIR/slots)"; return 1; }
@@ -309,23 +406,26 @@ sp_claim() {
     ln "$t" "$SLOT_DIR/slots/$n" 2>/dev/null && { SP_GOT="$n"; break; }
   done
   if [ -z "$SP_GOT" ]; then rm -f "$t"; SP_WHY="E=$SP_E H=$SP_H ahead=- (another run took the slot)"; return 1; fi
-  SP_UT[$SP_GOT]="$t"; SP_UU[$SP_GOT]="$SP_UNIT"; SP_UW[$SP_GOT]=""; SP_UX[$SP_GOT]=-; SP_UE[$SP_GOT]=0
+  SP_UT[$SP_GOT]="$t"; SP_UU[$SP_GOT]="$SP_UNIT"; SP_US[$SP_GOT]="$SECONDS"; SP_UW[$SP_GOT]=""; SP_UX[$SP_GOT]=-; SP_UE[$SP_GOT]=0
   SP_MY="$SP_MY$SP_GOT "; SP_MYN=$((SP_MYN + 1))
-  # THE RECOUNT. After E is lowered, live holders can sit above E while a name in 1..E is free.
+  # THE RECOUNT. After E is lowered, live holders can sit above E while a name in 1..E is free. Two runs of one group can
+  # also take its last slot under the ceiling at once; both are counted on this one scan.
   sp_scan
-  if [ "$SP_RAW" -gt "$SP_E" ]; then
+  if [ "$SP_RAW" -gt "$SP_E" ] || sp_full 1; then
     sp_wscan; sp_ps; sp_judge
     if [ "$SP_H" -gt "$SP_E" ]; then sp_drop "$SP_GOT"; SP_WHY="E=$SP_E H=$((SP_H - 1)) ahead=- (given back)"; return 1; fi
+    sp_gheld "$SP_GR"
+    if sp_full 1 && [ "$SP_GN" -gt "$SP_CEIL" ]; then sp_drop "$SP_GOT"; SP_WHY="E=$SP_E H=$((SP_H - 1)) ahead=- (returned, its group is at the ceiling)"; return 1; fi
   fi
   return 0
 }
 
 # --- the caller's side ----------------------------------------------------------------------------------------------
 sp_start() { # what a run needs before its first claim; sweeps the files of runs that are gone
-  local f p a b c d e w IFS=$' \t\n'
-  SP_MY=""; SP_MYN=0; SP_SEQ=0; SP_WF=""; SP_FP=""; SP_BAD=""; SP_SL=""; SP_WP=""; SP_TL=""; SP_XP=""
-  SP_OF=(); SP_OC=(); SP_OU=(); SP_OW=(); SP_OS=(); SP_OX=(); SP_OR=(); SP_TF=(); SP_TC=(); SP_TS=(); SP_TR=(); SP_WC=(); SP_WS=(); SP_PSS=(); SP_PST=()
-  SP_UT=(); SP_UU=(); SP_UW=(); SP_UX=(); SP_UE=()
+  local f p a b c d e w g IFS=$' \t\n'
+  SP_MY=""; SP_MYN=0; SP_SEQ=0; SP_WF=""; SP_FP=""; SP_BAD=""; SP_SL=""; SP_WP=""; SP_TL=""; SP_XP=""; SP_NP=0; SP_MT=0; SP_PV=0; SP_PG=""; SP_SG=""
+  SP_OF=(); SP_OC=(); SP_OU=(); SP_OW=(); SP_OS=(); SP_OX=(); SP_OG=(); SP_OR=(); SP_TF=(); SP_TC=(); SP_TS=(); SP_TR=(); SP_WC=(); SP_WS=(); SP_WG=(); SP_PSS=(); SP_PST=()
+  SP_UT=(); SP_UU=(); SP_US=(); SP_UW=(); SP_UX=(); SP_UE=()
   sp_identity
   for f in "$SLOT_DIR"/slots/.o.* "$SLOT_DIR"/wait/*.*; do
     case "$f" in */.o.*) p="${f##*/.o.}"; p="${p%%.*}" ;; *) p="${f##*.}" ;; esac
@@ -359,9 +459,22 @@ slot_init() { # <kind>
   SLOT_CEILING="$SP_CEIL"
   [ -n "$SLOT_CEILING" ] || SLOT_CEILING="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" || SLOT_CEILING=""
   sp_num "$SLOT_CEILING" && [ "$SLOT_CEILING" -ge 1 ] || SLOT_CEILING=12
+  if [ "$1" = detached ] || ! sp_group_ok "${AI_DLC_SLOT_GROUP:-}"; then
+    sp_identity; sp_token "$SP_ME" "$SP_ST"; export AI_DLC_SLOT_GROUP="$SP_TK"
+  fi
+  SP_GR="$AI_DLC_SLOT_GROUP"
+  SP_T0="$(date +%s)"; case "$SP_T0" in ''|*[!0-9]*) SP_T0="$SECONDS" ;; esac; SP_T0=$((SP_T0 - SECONDS))
   return 0
 }
-slot_width() { if [ -n "${1:-}" ]; then printf '%s\n' "$1"; else printf '%s\n' "$SLOT_CEILING"; fi; }
+# slot_width: xargs -P cannot change once xargs runs, so a run that names no width gets one worker for each processor, or the
+# ceiling when that is more. The feeder is what limits it: it hands out a unit only under the ceiling now in force.
+slot_width() {
+  local n
+  if [ -n "${1:-}" ]; then printf '%s\n' "$1"; return; fi
+  n="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" || n=""
+  sp_num "$n" && [ "$n" -ge "$SLOT_CEILING" ] || n="$SLOT_CEILING"
+  printf '%s\n' "$n"
+}
 slot_peak() { [ ! -s "$1/.slot-peak" ] || cat "$1/.slot-peak"; }
 slot_end_line() { # <kdir>
   local p="" s="" k=""
@@ -372,14 +485,15 @@ slot_end_line() { # <kdir>
 sp_stats() { { printf '%s\n' "$SP_PEAK" > "$SP_KD/.slot-peak"; printf '%s %s\n' "$SP_WS_S" "$SP_WS_N" > "$SP_KD/.slot-waited"; } 2>/dev/null; }
 # sp_units: frees each own slot whose unit's pid was recorded and has ended: `.k` empty, or that pid gone, a zombie (xargs
 # does not reap while it waits for input) or another process by its start time. A pid seen for the first time goes into
-# the slot with its start time. A slot whose pid was never seen is sp_lost's.
+# the slot with its start time. A slot whose pid was never seen is sp_lost's. With an argument the run is stopping, and a slot
+# freed leaves no line in `done`.
 sp_units() {
-  local n k p l IFS=$' \t\n'
+  local n k p l stop="${1:-}" IFS=$' \t\n'
   l="$SP_MY"
   for n in $l; do
     k="$SP_KD/${SP_UU[$n]}.k"
     if [ -n "${SP_UW[$n]}" ]; then
-      [ -s "$k" ] && sp_alive "${SP_UW[$n]}" "${SP_UX[$n]}" || sp_drop "$n"
+      [ -s "$k" ] && sp_alive "${SP_UW[$n]}" "${SP_UX[$n]}" || { [ -n "$stop" ] || sp_record "$n" unit; sp_drop "$n"; }
     elif [ -s "$k" ]; then
       p=""; { read -r p < "$k"; } 2>/dev/null
       case "$p" in ''|*[!0-9]*) continue ;; esac
@@ -420,17 +534,20 @@ sp_lost() {
     [ -z "${SP_UW[$n]}" ] || continue
     [ -n "$SP_KS" ] || sp_kids
     case "$SP_KS" in
-      idle) SP_UE[$n]=$((SP_UE[$n] + 1)) ;;
+      idle) SP_UE[$n]=$((SP_UE[$n] + 1)); SP_NP=0 ;;
       busy) SP_UE[$n]=0 ;;
-      *) if [ -f "$SP_KD/${SP_UU[$n]}.k" ] && [ ! -s "$SP_KD/${SP_UU[$n]}.k" ]; then SP_UE[$n]=$((SP_UE[$n] + 1)); else SP_UE[$n]=0; fi ;;
+      *) if [ -f "$SP_KD/${SP_UU[$n]}.k" ] && [ ! -s "$SP_KD/${SP_UU[$n]}.k" ]; then SP_UE[$n]=$((SP_UE[$n] + 1)); SP_NP=0; else SP_UE[$n]=0; fi ;;
     esac
-    [ "${SP_UE[$n]}" -lt 2 ] || sp_drop "$n"
+    [ "${SP_UE[$n]}" -lt 2 ] || { sp_record "$n" lost; sp_drop "$n"; }
   done
 }
 sp_refused() { # prints the refusal once per reading and starts the wait clock
   [ -n "$SP_W0" ] || { SP_W0="$SECONDS"; SP_WS_N=$((SP_WS_N + 1)); [ -z "$SP_KD" ] || sp_stats; }
   [ "$SP_WHY" != "$SP_SAID" ] || return 0
-  SP_SAID="$SP_WHY"; sp_event "waiting, class $SLOT_CLASS: $SP_WHY"
+  SP_SAID="$SP_WHY"; SP_NP=0; sp_event "waiting, class $SLOT_CLASS: $SP_WHY"
+}
+sp_nap() { # the sleep between two looks of a refused run: SP_NP counts the short ones since the last change
+  if [ "$SP_NP" -lt 4 ]; then SP_NP=$((SP_NP + 1)); sleep 0.25; else sleep 1; fi
 }
 sp_claimed() {
   [ -z "$SP_W0" ] || SP_WS_S=$((SP_WS_S + SECONDS - SP_W0))
@@ -442,7 +559,7 @@ sp_claimed() {
 # <kdir> or the xargs in <kdir>/.xp is gone, or when every unit it released has ended. Its output is closed right after
 # the last record, so xargs never waits on a feeder that waits on a dead worker.
 slot_feed() { # <kdir> <stop file> [--width <n>] [--nul | --word1]
-  local stop="$2" mode=line width="" rec="" key="" have=0 eof=0 i=0 slept=0 cap IFS=$' \t\n'
+  local stop="$2" mode=line width="" rec="" key="" have=0 eof=0 i=0 n slept=0 cap IFS=$' \t\n'
   SP_KD="$1"; shift 2
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -476,12 +593,12 @@ slot_feed() { # <kdir> <stop file> [--width <n>] [--nul | --word1]
         esac
       else continue; fi
     fi
-    SP_PSS=(); SP_PST=()
+    SP_PV=0
     sp_units
     [ "$slept" = 0 ] || { sp_lost; slept=0; }
     if [ "$have" = 0 ]; then
       [ -n "$SP_MY" ] || break
-      sp_wait_off; SP_SL=""; SP_WP=""; SP_TL=""; sp_ps; sp_units
+      sp_wait_off; sp_ps_own; sp_units
       [ -n "$SP_MY" ] || break
       sleep 1; slept=1; continue
     fi
@@ -489,7 +606,7 @@ slot_feed() { # <kdir> <stop file> [--width <n>] [--nul | --word1]
     cap="$width"; [ -z "$SP_CEIL" ] || [ "$SP_CEIL" -ge "$cap" ] || cap="$SP_CEIL"
     if [ "$SP_MYN" -ge "$cap" ]; then
       sp_wait_off; i=$((i + 1))
-      [ $((i % 4)) -ne 0 ] || { SP_SL=""; SP_WP=""; SP_TL=""; sp_ps; sp_units; }
+      [ $((i % 4)) -ne 0 ] || { sp_ps_own; sp_units; }
       sleep 0.25; slept=1; continue
     fi
     SP_UNIT="$key"
@@ -505,12 +622,15 @@ slot_feed() { # <kdir> <stop file> [--width <n>] [--nul | --word1]
     # The refusal's own `ps` also covered this run's workers: a killed one is a zombie until xargs reads again.
     i="$SP_MYN"; sp_units
     [ "$SP_MYN" -ge "$i" ] || continue
-    sleep 0.25; slept=1
+    sp_nap; slept=1
   done
   sp_wait_off
-  sp_units
-  # A unit still running keeps its slot by its recorded pid; one never started gives it back.
-  for i in $SP_MY; do if [ -n "${SP_UW[$i]}" ]; then rm -f "${SP_UT[$i]}"; else sp_drop "$i"; fi; done
+  # xargs gone, or <kdir> removed after it, with every record handed out is how a run ends: its last units are over and are
+  # recorded. The stop file, or a record still in hand, is a stop.
+  i=""; [ ! -e "$stop" ] && [ "$have" = 0 ] || i=stop
+  sp_units $i
+  # A unit still running keeps its slot by its recorded pid; one never started, or over before its pid was seen, gives it back.
+  for n in $SP_MY; do if [ -n "${SP_UW[$n]}" ]; then rm -f "${SP_UT[$n]}"; else [ -n "$i" ] || sp_record "$n" lost; sp_drop "$n"; fi; done
   [ -z "$SP_W0" ] || { SP_WS_S=$((SP_WS_S + SECONDS - SP_W0)); sp_stats; }
   { printf '%s %s %s end: peak %s, waited %ss in %s waits\n' "$(sp_utc)" "$SP_ME" "$SLOT_CLASS" "$SP_PEAK" "$SP_WS_S" "$SP_WS_N" >> "$SLOT_DIR/log"; } 2>/dev/null
   return 0
@@ -524,11 +644,12 @@ slot_take_one() { # <unit>
     if [ "${SP_OF[$n]}" = "$PPID" ] && sp_alive "$PPID" "${SP_OS[$n]}"; then return 0; fi
   done
   SP_UNIT="${1:-}"
-  until sp_claim; do sp_refused; sleep 0.25; sp_refresh; done
-  sp_claimed; sp_wait_off; SP_ONE="$SP_GOT"
+  until sp_claim; do sp_refused; sp_nap; sp_refresh; done
+  n="$SP_W0"; sp_claimed; sp_wait_off; SP_ONE="$SP_GOT"
+  [ -z "$n" ] || sp_event "took a slot after ${SP_WS_S}s in $SP_WS_N waits"
   return 0
 }
-slot_free_one() { [ -z "${SP_ONE:-}" ] || sp_drop "$SP_ONE"; SP_ONE=""; return 0; }
+slot_free_one() { [ -z "${SP_ONE:-}" ] || { sp_record "$SP_ONE" one; sp_drop "$SP_ONE"; }; SP_ONE=""; return 0; }
 
 # --- the command -----------------------------------------------------------------------------------------------------
 sp_err() { printf 'slot-pool: %s\n' "$*" >&2; }
@@ -538,13 +659,13 @@ sp_status() {
   echo "policy $SLOT_DIR/policy"
   sed 's/^/  /' "$SLOT_DIR/policy"
   if ! sp_policy_read "$SLOT_DIR/policy"; then echo "NOT VALID: $SP_ERR"; return 1; fi
-  SLOT_CLASS=-; SP_REQ=-; SP_ME=$$; SP_ST=-; SP_MY=""
-  SP_OF=(); SP_OC=(); SP_OU=(); SP_OW=(); SP_OS=(); SP_OX=(); SP_OR=(); SP_TF=(); SP_TC=(); SP_TS=(); SP_TR=(); SP_WC=(); SP_WS=(); SP_PSS=(); SP_PST=()
+  SLOT_CLASS=-; SP_REQ=-; SP_ME=$$; SP_ST=-; SP_GR=-; SP_MY=""
+  SP_OF=(); SP_OC=(); SP_OU=(); SP_OW=(); SP_OS=(); SP_OX=(); SP_OG=(); SP_OR=(); SP_TF=(); SP_TC=(); SP_TS=(); SP_TR=(); SP_WC=(); SP_WS=(); SP_WG=(); SP_PSS=(); SP_PST=()
   sp_look
   echo "slots $SP_E (total $SP_TOTAL, on hold $SP_HOLDS), held $SP_H"
   for n in $SP_SL; do
     st=live; case "$SP_DEAD" in *" $n "*) st=dead ;; esac
-    echo "  slot $n $st class ${SP_OC[$n]} run ${SP_OF[$n]:-?} unit ${SP_OU[$n]} worker ${SP_OW[$n]}"
+    echo "  slot $n $st class ${SP_OC[$n]} run ${SP_OF[$n]:-?} unit ${SP_OU[$n]} worker ${SP_OW[$n]} group ${SP_OG[$n]}"
   done
   for n in $SP_TL; do
     st=live; [ -z "${SP_TF[$n]}" ] || sp_alive "${SP_TF[$n]}" "${SP_TS[$n]}" || st=dead
@@ -553,7 +674,7 @@ sp_status() {
   for p in $SP_WP; do
     if ! sp_alive "$p" "${SP_WS[$p]}"; then st=dead
     else case "${SP_PSS[$p]:-}" in T*) st=stopped ;; *) st=waiting ;; esac; fi
-    echo "  waiter $st class ${SP_WC[$p]} run $p"
+    echo "  waiter $st class ${SP_WC[$p]} run $p group ${SP_WG[$p]}"
   done
 }
 # sp_same <key words> -- <line words>: 0 when the policy line is the one the key names.
