@@ -140,6 +140,8 @@ remediator whose `LANE:` line names a `sections/<n>.md` copy writes the deferred
 part names the document, and that fence records the output expected after the lane join. A check you skipped is
 stated here, in the record the join and the next pass read, never only in your final message.
 
+A part that holds entries and edited no file carries the two lines with no triple.
+
 Then, per finding:
 
 ```

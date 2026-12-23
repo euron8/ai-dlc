@@ -15,4 +15,4 @@
    outside your part — another part, or PRD text outside every in-scope part — is not
    yours: report it in your part as escalated, and the serial remediator after assembly owns it.
 
-   **Check your part before you mark it.** Run `scripts/ai-dlc/join-remediator-shards.sh --check-part <part path>`, fix every `REFUSED:` line it prints, and run it again until it exits 0; only then `--mark`. It checks only the set-aside and the disposition contract; exit 0 does not mean the join will accept the part. The `advisor:` and `derivations:` lines and each finding's `derivation:` field stay your own job under "the two lines after each triple", and the join refuses a part that lacks them.
+   **Check your part before you mark it.** Run `scripts/ai-dlc/join-remediator-shards.sh --check-part <part path>`, fix every `REFUSED:` line it prints, and run it again until it exits 0; only then `--mark`. It judges your part alone: the entry contract, that the part carries `disposition:`, `edit:` and `derivation:` fields, and the `advisor:` and `derivations:` lines. Each finding's own `derivation:` field stays your job. The checks across parts are the join's.

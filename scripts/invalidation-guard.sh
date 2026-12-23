@@ -242,9 +242,12 @@ g_probe_keys() { # <probe dir> <hook path>: rewrite .dkeys from the probe tree's
 #   r1  a whole-program or whole-directory inputs.decl line with no list row (keyed on the exact line)
 #   r2  a list row no inputs.decl carries
 #   r3  a list row, or a `#program` row, absent from the base copy: the list may only shrink (reclassing is free).
-#       One exception, a narrowing: a new row is accepted when the same fixture drops a base DIRECTORY row this
+#       Two exceptions. A narrowing: a new row is accepted when the same fixture drops a base DIRECTORY row this
 #       change, the new line strictly extends that row's line with the same leading `!`/`+` markers, and the
 #       fixture's row count does not grow. Each accepted narrowing prints one `narrowing accepted:` line.
+#       A respelling: a new row `!<path>` is accepted when the same fixture drops the base row `<path>`, bare and for
+#       that same path, and its row count does not grow. It keys the same bytes; an `inproc:` row needs the `!` (the
+#       invocation judge's J4). Each one prints one `respelling accepted:` line.
 #   r4  a malformed row: a class other than whole|legacy, or a duplicate
 #   r5  a distribution tree (its index tracks .githooks/pre-push) whose list is not tracked, or whose two hooks do
 #       not both define readset_invalidation_guard and call it after apply_readset_skip
@@ -267,6 +270,11 @@ g_ratchet() { # <root> <base list file, or empty when the base has none> <check 
         if (pl !~ /\/$/ || mk(pl) != m) continue
         if (length(line) > length(pl) && substr(line, 1, length(pl)) == pl) return pl }
       return "" }
+    # bparent <fx> <line>: the dropped base row of the same fixture that <line> respells by one leading `!` alone, or ""
+    function bparent(fx, line,   p) {
+      p = substr(line, 2)
+      if (CC[fx] > BC[fx] || substr(line, 1, 1) != "!" || mk(p) != "") return ""
+      return ((fx "\t" p) in B) && !((fx "\t" p) in L) ? p : "" }
     BEGIN { while ((r = (getline l < ENVIRON["G_LISTF"])) > 0) { sub(/\r$/, "", l); split(l, a, "\t")
               if (a[1] == "#program") { P[a[2]] = 1; continue }
               if (l == "" || substr(l, 1, 1) == "#") continue
@@ -281,6 +289,8 @@ g_ratchet() { # <root> <base list file, or empty when the base has none> <check 
               if (r < 0) { print "r3 the base list cannot be read"; exit }
               for (k in L) if (!(k in B)) { split(k, a, "\t"); pl = nparent(a[1], a[2])
                 if (pl != "") { print "invalidation-guard ratchet: narrowing accepted: " a[1] " " pl " -> " a[2] > ENVIRON["G_NAR"]; continue }
+                pl = bparent(a[1], a[2])
+                if (pl != "") { print "invalidation-guard ratchet: respelling accepted: " a[1] " " pl " -> " a[2] > ENVIRON["G_NAR"]; continue }
                 print "r3 a list row the base copy lacks (the list may only shrink): " a[1] " " a[2] }
               for (p in P) if (!(p in BP)) print "r3 a #program row the base copy lacks: " p
               for (p in BP) if (!(p in P)) print "r3 a #program row was removed: " p } }
@@ -305,25 +315,39 @@ g_ratchet() { # <root> <base list file, or empty when the base has none> <check 
 }
 # The ratchet's self-probe: a seeded corpus, each finding class fired, and the near-misses quiet.
 g_ratchet_probe() {
-  local P="$G_W/rprobe" out bad="" c nl=""
+  local P="$G_W/rprobe" out bad="" c nl="" zp='#program\tcore/zz/p.sh\n#program\tcore/zz/q.sh\n'
   mkdir -p "$P/core/fixtures/a" "$P/core/fixtures/b" "$P/core/fixtures/c" "$P/docs" || return 2
   printf '!.githooks/pre-push\r\ncore/scripts/\n# a comment/\n\nnotes/x.md\n.githooks/pre-push.bak\n' > "$P/core/fixtures/a/inputs.decl"
   printf '+core/rules/\n' > "$P/core/fixtures/b/inputs.decl"
   printf '#program\t.githooks/pre-push\na\t!.githooks/pre-push\twhole\na\tcore/scripts/\tlegacy\nc\tcore/hooks/\twhole\n' > "$P/base.tsv"
+  mkdir -p "$P/core/fixtures/d" "$P/core/fixtures/e" "$P/core/fixtures/f" "$P/core/fixtures/g" "$P/core/fixtures/h" "$P/core/fixtures/i" "$P/core/fixtures/j" "$P/core/fixtures/k" "$P/core/fixtures/l" || return 2
+  printf "$zp"'d\tcore/zz/p.sh\twhole\ne\tcore/zz/p.sh\twhole\nf\tcore/zz/p.sh\twhole\ng\t+core/zz/p.sh\twhole\nh\tcore/zz/p.sh\twhole\ni\tcore/zz/p.sh\twhole\ni\tcore/zz/q.sh\twhole\nj\tcore/zz/p.sh\twhole\nk\tcore/zz/p.sh\twhole\nl\t+core/zz/p.sh\twhole\n' >> "$P/base.tsv"
   # near-miss world: the list covers every whole line exactly (CRLF line included), b's line is in the base, and c
-  # narrows its base row core/hooks/ to core/hooks/sub/ (accepted, and printed as a narrowing)
+  # narrows its base row core/hooks/ to core/hooks/sub/ (accepted, and printed as a narrowing), and d respells its bare
+  # base row with a leading `!` (accepted, and printed as a respelling)
   printf 'core/hooks/sub/\n' > "$P/core/fixtures/c/inputs.decl"
   printf '#program\t.githooks/pre-push\na\t!.githooks/pre-push\tlegacy\na\tcore/scripts/\tlegacy\nc\tcore/hooks/sub/\twhole\n' > "$P/docs/inputs-decl-whole-rows.tsv"
+  printf '!core/zz/p.sh\n' > "$P/core/fixtures/d/inputs.decl"
+  printf "$zp"'d\t!core/zz/p.sh\twhole\n' >> "$P/docs/inputs-decl-whole-rows.tsv"
   printf '+core/rules/\n' > "$P/core/fixtures/b/inputs.decl.off"; mv "$P/core/fixtures/b/inputs.decl" "$P/core/fixtures/b/x"
   : > "$P/core/fixtures/b/inputs.decl"
   out="$(g_ratchet "$P" "$P/base.tsv" 0)" || bad="$bad near-miss:fired[$out]"
-  IFS= read -r nl < "$G_W/narrow.out"
-  [ "$nl" = "invalidation-guard ratchet: narrowing accepted: c core/hooks/ -> core/hooks/sub/" ] || bad="$bad near-miss:no-narrowing[$nl]"
+  nl="$(LC_ALL=C sort "$G_W/narrow.out")"
+  [ "$nl" = "invalidation-guard ratchet: narrowing accepted: c core/hooks/ -> core/hooks/sub/
+invalidation-guard ratchet: respelling accepted: d core/zz/p.sh -> !core/zz/p.sh" ] || bad="$bad near-miss:acceptances[$nl]"
   # offender world: b gains a whole line with no row (r1), a row with no line (r2), a row the base lacks (r3), a bad class
-  # (r4); c replaces its base row with a same-count row that does not extend it (r3)
+  # (r4); c replaces its base row with a same-count row that does not extend it (r3). The respelling near-misses, each
+  # r3: e `!` on another path; f bare to `!+`; g `+` to `!`; h the bare row kept beside the `!` one; i the bare row kept
+  # with another base row dropped, so the count is level; j the bare row dropped but the count grown by a second new row;
+  # k bare to `+`; l `+` to `!+`
   mv "$P/core/fixtures/b/inputs.decl.off" "$P/core/fixtures/b/inputs.decl"
   printf 'core/hookz/\n' > "$P/core/fixtures/c/inputs.decl"
   printf '#program\t.githooks/pre-push\na\t!.githooks/pre-push\tlegacy\na\tcore/scripts/\tlegacy\nc\tcore/hookz/\twhole\nb\tgone/\tlegacy\na\tcore/scripts/\tsometimes\n' > "$P/docs/inputs-decl-whole-rows.tsv"
+  printf '!core/zz/q.sh\n' > "$P/core/fixtures/e/inputs.decl"; printf '!+core/zz/p.sh\n' > "$P/core/fixtures/f/inputs.decl"
+  printf '!core/zz/p.sh\n' > "$P/core/fixtures/g/inputs.decl"; printf 'core/zz/p.sh\n!core/zz/p.sh\n' > "$P/core/fixtures/h/inputs.decl"
+  printf 'core/zz/p.sh\n!core/zz/p.sh\n' > "$P/core/fixtures/i/inputs.decl"; printf '!core/zz/p.sh\n!core/zz/q.sh\n' > "$P/core/fixtures/j/inputs.decl"
+  printf '+core/zz/p.sh\n' > "$P/core/fixtures/k/inputs.decl"; printf '!+core/zz/p.sh\n' > "$P/core/fixtures/l/inputs.decl"
+  printf "$zp"'d\t!core/zz/p.sh\twhole\ne\t!core/zz/q.sh\twhole\nf\t!+core/zz/p.sh\twhole\ng\t!core/zz/p.sh\twhole\nh\tcore/zz/p.sh\twhole\nh\t!core/zz/p.sh\twhole\ni\tcore/zz/p.sh\twhole\ni\t!core/zz/p.sh\twhole\nj\t!core/zz/p.sh\twhole\nj\t!core/zz/q.sh\twhole\nk\t+core/zz/p.sh\twhole\nl\t!+core/zz/p.sh\twhole\n' >> "$P/docs/inputs-decl-whole-rows.tsv"
   out="$(g_ratchet "$P" "$P/base.tsv" 0)" && bad="$bad offender:quiet"
   for c in 'r1 a whole-directory line with no list row (declare the files or spans it reads): b +core/rules/' \
            'r2 a list row no inputs.decl carries (delete it): b gone/' 'r3 a list row the base copy lacks (the list may only shrink): b gone/' \
@@ -331,6 +355,11 @@ g_ratchet_probe() {
            'r3 a list row the base copy lacks (the list may only shrink): c core/hookz/'; do
     g_has "$out" "$c" || bad="$bad offender:missing[${c%% *}]"
   done
+  for c in 'e !core/zz/q.sh' 'f !+core/zz/p.sh' 'g !core/zz/p.sh' 'h !core/zz/p.sh' 'i !core/zz/p.sh' 'j !core/zz/p.sh' \
+           'k +core/zz/p.sh' 'l !+core/zz/p.sh'; do
+    g_has "$out" "r3 a list row the base copy lacks (the list may only shrink): $c" || bad="$bad respelling:accepted[$c]"
+  done
+  g_has "$out" ': d ' && bad="$bad respelling:refused[d]"
   { g_has "$out" 'notes/x.md' || g_has "$out" 'pre-push.bak' || g_has "$out" 'a comment'; } && bad="$bad offender:near-miss-fired"
   [ -z "$bad" ] && return 0
   printf 'invalidation-guard: ratchet self-probe failed:%s\n' "$bad" >&2
@@ -357,13 +386,14 @@ g_e2e_probe() {
       && git config core.hooksPath /dev/null && git add -A && git commit -qm base ) || return 2
   g_e2e_run "$R" 1 > "$G_W/e2e.1" 2>&1 || { bad="$bad seed-run"; }
   # (1) a comment outside every span: line 2 of the hook copy is the header comment, outside every span
-  awk 'NR == 2 { print $0 " (probe edit)"; next } { print }' "$R/$hook" > "$R/$hook.n" && mv "$R/$hook.n" "$R/$hook"
+  # Both edits write INTO the hook copy: a `mv` over it drops its executable bit, which the composer keys as a mode change.
+  awk 'NR == 2 { print $0 " (probe edit)"; next } { print }' "$R/$hook" > "$R/$hook.n" && cat "$R/$hook.n" > "$R/$hook"
   o="$(g_e2e_run "$R" 0 2>&1)"
   g_has "$o" "KDEC sr skip" || bad="$bad outside:sr-selected"
   g_has "$o" "KDEC wr run" || bad="$bad outside:wr-not-selected"
   g_has "$o" "FAIL  wr is selected only by $hook (legacy; every span unchanged)" || bad="$bad outside:wr-not-failed"
   # (2) an edit inside the declared span: sr is selected and reads it; nothing fails
-  awk -v b="# ${sp}_BEGIN" '{ print } $0 == b { print "# probe edit inside the span" }' "$R/$hook" > "$R/$hook.n" && mv "$R/$hook.n" "$R/$hook"
+  awk -v b="# ${sp}_BEGIN" '{ print } $0 == b { print "# probe edit inside the span" }' "$R/$hook" > "$R/$hook.n" && cat "$R/$hook.n" > "$R/$hook"
   o="$(g_e2e_run "$R" 0 2>&1)"
   g_has "$o" "KDEC sr run" || bad="$bad inside:sr-not-selected"
   g_has "$o" "FAIL  sr " && bad="$bad inside:sr-failed"
@@ -450,8 +480,8 @@ case "$mode" in
     git ls-files --error-unmatch -- scripts/invalidation-guard.sh > /dev/null 2>&1 && [ -f docs/backlog.md ] && r5=1
     if g_ratchet "$PWD" "$base" "$r5"; then
       LC_ALL=C sort "$G_W/narrow.out"
-      printf 'invalidation-guard ratchet: %s whole-program/whole-directory row(s), %s narrowing(s) accepted, no other new row, none stale\n' \
-        "$(awk -F'\t' '$1 !~ /^#/ && NF >= 3' "$G_LIST" | grep -c .)" "$(grep -c . "$G_W/narrow.out")"
+      printf 'invalidation-guard ratchet: %s whole-program/whole-directory row(s), %s narrowing(s) and %s respelling(s) accepted, no other new row, none stale\n' \
+        "$(awk -F'\t' '$1 !~ /^#/ && NF >= 3' "$G_LIST" | grep -c .)" "$(grep -c ': narrowing accepted: ' "$G_W/narrow.out")" "$(grep -c ': respelling accepted: ' "$G_W/narrow.out")"
       exit 0
     fi
     exit 1 ;;

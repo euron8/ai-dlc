@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1380.0] - 2026-12-23
+
+### A repair part whose entries are all escalated owes its advisor and derivations lines (BL-1369)
+
+- A repair agent's part must state whether the advisor ran and whether its derivations were replayed. A part whose entries were all escalated was let through without either line. It is now refused in both places that check it: when its writer seals it with `wait-for-deliverable.sh --mark`, and when the lead joins the parts. Both print the same text.
+- The seal now replays such a part's derivations. `derivations: not replayed` is replayed and rewritten to `replayed <n>`, and a stale derivation refuses the seal, with the file unchanged. Before, the part was sealed unread.
+- A part with no entry at all, a title and a note, still owes neither line. Records that were already joined read as before.
+- If you update while a repair round is open, a part whose entries are all escalated, sealed by the old version, is refused if that round is joined again and the part lacks a line, says `not replayed`, or says `deferred to the join` where the round does not allow it. Remedy: make the part carry one `- advisor: called|unavailable` line and one `- derivations: replayed <n>` line, replacing any `not replayed` or `deferred to the join` value (run `scripts/ai-dlc/validate-artifact-derivations.sh <part>` for `<n>`), and seal it again.
+- The remediator role files say that such a part carries the two lines, and what `--check-part` judges.
+
 ## [0.1379.0] - 2026-12-23
 
 ### Fixed

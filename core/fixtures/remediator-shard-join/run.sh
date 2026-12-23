@@ -193,7 +193,7 @@ echo "HERMETIC-CONSUMED core/scripts/content-seal.sh"  # every shard: the reader
 if sg head; then
 echo "HERMETIC-CONSUMED core/scripts/serial-remediation-worklist.sh"  # the join starts it beside itself in every head subject assembly
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-content-seal.sh"  # LW1-LW4 and LW7 seal the lead's (and LW3 an agent's) writes through it (lib.sh seal_drive)
-# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, LW1-LW7, AW1, CP1/CP3-CP8, MKP, D5/D6, H1/H2, UF1
+# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, LW1-LW7, AW1, CP1/CP3-CP9, MKP, D5/D6, H1/H2, UF1
 # asked in process through the same lib.sh predicates; its SEAM-B and CLI-B cells keep one CLI pass and refusal per join
 # mode it owns. End to end here: PS1 (a party join), PS7 (--sources passes), PS8 (--sources refuses). One literal call line.
 bash "$HERE/unit-reader-b.sh"; _urb=$?
@@ -284,7 +284,7 @@ echo "HERMETIC-CONSUMED core/scripts/content-seal.sh"  # EC41-EC42 seal and chec
 if p_markderive "$SRCDIR/wait-for-deliverable.sh"; then ok "EC40: --mark on a remediator part derives the words from the path -- coe-repair-p1/2.md written coe remediator 2, the shifted call coe 7 remediator 7 written coe remediator 7, requirements-party-repair/05.md called with wrong words written requirements-party remediator 05 and 03.md keeps its correct spelling, coe-party-serial-repair-p1/lane-1.md keeps lane-1, a 1/8 brief shard becomes the file name; a plain/ file keeps the caller's words"
 else bad "EC40: --mark did not derive the remediator part marker words (BL-796)"; fi
 # EC41 (BL-804): --mark / --mark-repair replay a remediator record stating `derivations: not replayed`.
-if p_replay "$SRCDIR/wait-for-deliverable.sh"; then ok "EC41: --mark replays a not replayed remediator part -- two reproducing fences under one triple written replayed 2 and sealed, a stale fence refused 64 with the file byte-identical (the deferral remedy only in a section-split dir), a deferred line, a non-repair seat and a part with no repaired entry untouched; --mark-repair on a joined record rewrites the serial block's own line to replayed 3 and leaves the shard body's line alone"
+if p_replay "$SRCDIR/wait-for-deliverable.sh"; then ok "EC41: --mark replays a not replayed remediator part -- two reproducing fences under one triple written replayed 2 and sealed, a stale fence refused 64 with the file byte-identical (the deferral remedy only in a section-split dir), a deferred line and a non-repair seat untouched, a part whose only entry is escalated refused 64 on its stale fence; --mark-repair on a joined record rewrites the serial block's own line to replayed 3 and leaves the shard body's line alone"
 else bad "EC41: the --mark replay failed at case ${R804:-?} (BL-804)"; fi
 # EC42 (BL-816): --mark checks a claimed `replayed <n>` and refuses only on a stale fence inside the block it seals.
 if p_claim "$SRCDIR/wait-for-deliverable.sh"; then ok "EC42: --mark checks a claimed replay -- a clean joined record and a part claiming replayed 7 over 2 reproducing fences marked, sealed and never rewritten; a stale fence on the FIRST and on the LAST fence line of the serial block, and in a part, refused 64 with the file byte-identical; a stale fence in the SHARD segment above it left to the join, the serial block marked"

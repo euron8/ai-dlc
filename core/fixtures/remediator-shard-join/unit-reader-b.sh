@@ -4,7 +4,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # remediator-shard-join/unit-reader-b.sh -- the reader-level cells of half B, asked IN PROCESS. Driven by run.sh;
 # the header block is run.sh's.
 #
-# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, LW1-LW6, AW, CP1/CP3-CP8, MKP,
+# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, LW1-LW6, AW, CP1/CP3-CP9, MKP,
 # D5/D6, H1/H2, UF1. Each cell asserts the decision its end-to-end cell in run.sh asserted, through
 # the SAME lib.sh predicate, unchanged. What changes is how a predicate's `bash <subject>` runs: the `bash` function
 # below catches the five subjects by path and runs each in a subshell of this process --
@@ -482,6 +482,8 @@ if p_cpsibling "$JOIN"; then ok "CP8: --check-part on a part in a story worktree
 else bad "CP8: --check-part did not cut an absolute citation at the part's own worktree (rc=$RC): $(cat "$JO")"; fi
 if p_cpfields "$JOIN"; then ok "CP5: --check-part on a part with no derivation: field, one with no advisor: line, and one deferring derivations in a files-mode dir -> rc 2 with each of the join's own lines byte-for-byte; the deferring part in a dir carrying .subject -> rc 0, CHECK-PART:"
 else bad "CP5: --check-part did not judge the part fields as the join does (rc=$RC): $(cat "$JO")"; fi
+if p_cpesconly "$JOIN"; then ok "CP9: a part whose only entry is escalated, stating neither check line, beside a repaired part that owes nothing -> the join refuses it for its missing advisor: and derivations: lines and nothing else, and --check-part rc 2 prints the same two lines byte-for-byte; the same part with both lines -> rc 0, CHECK-PART:"
+else bad "CP9: an escalated-only part was not held to the advisor: and derivations: lines (rc=$RC): $(cat "$JO")"; fi
 if p_cpnoedit "$JOIN"; then ok "CP6: an edit: n/a (no edit; ...) line carrying Ghost_Notes.md, which no ledger row names -> the join JOINS and --check-part rc 0; the same token on a real edit: line -> the join refuses Ghost_Notes.md UNWRITTEN, spelled as written; on edit: n/a (insertion) -> --check-part rc 2 naming it"
 else bad "CP6: a no-edit edit: line's token was not dropped, or a real or n/a (insertion) one was (rc=$RC): $(cat "$JO")"; fi
 echo "HERMETIC-CONSUMED core/scripts/wait-for-deliverable.sh"  # CP7 marks through it in process (lib.sh wfd_run)

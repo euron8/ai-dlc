@@ -1158,8 +1158,8 @@ src_probe() {
 #       `- derivations: replayed <n>|not replayed|deferred to the join (section/subject shard)`;
 #       checks_field reads them PER FILE, never per entry. `not replayed` is refused: the replay is
 #       one validator call, and a part that skipped it hands the lead that call. Parts mode refuses
-#       a part missing either line UNCONDITIONALLY; a
-#       part holding no `repaired` entry is exempt, because it edited nothing and replayed nothing.
+#       a part missing either line once it holds ANY dispositioned entry (a `disposition:` line, whatever
+#       its value); a part holding none, a title and prose, is exempt.
 #       A record (--sources, --escalations) binds from its first GRAMMAR line -- a value leading
 #       with `called`, `unavailable`, `replayed <n>`, `not replayed` or `deferred`, read after
 #       emphasis, carriage returns and case are dropped, so a trailer the template licenses falls
@@ -1211,7 +1211,8 @@ src_probe() {
 #       d-answers fold, 6 NODISP); the 11 other differing runs are --sources on a non-party record,
 #       refused at the base and here, collapsed to the one --escalations line (BL-561). Over the 251
 #       shard parts with this contract_check and checks_field: 230 parts lack both lines, the
-#       pre-rule residual (251 minus the 21 holding no repaired entry, which are exempt); 0 values
+#       pre-rule residual (251 minus the 21 holding no repaired entry, which the checks_field of that
+#       measurement passed over; an entry of any disposition binds a part here); 0 values
 #       outside the grammar; 0 `not replayed`. A control: the labelled lines in the corpus number 57,
 #       in 43 files case-insensitively and 6 case-sensitively, and all 6 lowercase-labelled files are
 #       prose-only (0 grammar-led, 0 mixing a grammar line with a prose one).
@@ -1545,11 +1546,13 @@ N	5	0" ] || { rm -rf "$d"; hdie "the entry contract's self-probe failed: a recor
   [ "$o" = "A	D-5
 B	
 B	D-9" ] || { rm -rf "$d"; hdie "the gap-fill location self-probe failed: read '${o}'; no verdict"; }
-  # The two check fields (BL-557): a part with a repaired entry and neither field fires twice; a part
-  # holding only an escalated entry is exempt; a record with neither field is outside the era; a
-  # record that opened it and wrote `not replayed` fires once.
+  # The two check fields (BL-557): a part with a repaired entry and neither field fires twice, and so
+  # does a part holding only an escalated entry; a part holding no entry is exempt, asked directly after
+  # it so an entry count carried across the batch boundary fires; a record with neither field is outside
+  # the era; a record that opened it and wrote `not replayed` fires once.
   printf '### F-1\n- disposition: repaired\n- edit: n/a\n' > "$d/nochk.md"
   printf '### F-1\n- disposition: escalated\n- edit: n/a\n' > "$d/esconly.md"
+  printf '# Lane 1\n\nThis lane carries no item; no file was edited.\n' > "$d/noentry.md"
   printf -- '- advisor: called\n- derivations: not replayed\n\n### F-1\n- disposition: repaired\n- edit: n/a\n' > "$d/notrep.md"
   # Prose and trailers (the s317 shape): a record whose only labelled lines are prose never opens
   # the era and passes; a keyword-led value with a trailer, in CRLF, reads; a prose line beside a
@@ -1582,14 +1585,16 @@ B	D-9" ] || { rm -rf "$d"; hdie "the gap-fill location self-probe failed: read '
   printf -- '- artifact: j\n\n<!-- shard: 01.md -->\n### F-1\n- disposition: repaired\n- edit: n/a\n\n### S-1\n- disposition: repaired\n- edit: n/a\n\nrepair-complete: serial 1\n' > "$d/nont.md"
   printf -- '- artifact: j\n\n<!-- shard: 01.md -->\n### F-1\n- disposition: repaired\n- edit: n/a\n\n- artifact: p\n\n### S-1\n- disposition: repaired\n- edit: n/a\n\nrepair-complete: serial 1\n' > "$d/lowp.md"
   printf -- '- artifact: j\n\n<!-- shard: 01.md -->\n### Repair record -- shard 01\n- artifact: p\n- advisor: called\n- derivations: replayed 1\n\n### F-1\n- disposition: repaired\n- edit: n/a\n\n- artifact: s\n\n### S-1\n- disposition: repaired\n- edit: n/a\n\nrepair-complete: serial 1\n' > "$d/ktitle.md"
-  # ONE batched checks_field call answers all fifteen questions; the three comparisons below each read
+  # ONE batched checks_field call answers all sixteen questions; the three comparisons below each read
   # the concatenation of their own questions' answers, as the three `$( f; f; ... )` captures did.
-  BT="$(checks_field -b 0 "$d/nochk.md" 0 "$d/esconly.md" 1 "$d/nochk.md" 1 "$d/notrep.md" \
+  BT="$(checks_field -b 0 "$d/nochk.md" 0 "$d/esconly.md" 0 "$d/noentry.md" 1 "$d/nochk.md" 1 "$d/notrep.md" \
     1 "$d/prose.md" 1 "$d/trail.md" 1 "$d/mixed.md" \
     1 "$d/ser.md" 1 "$d/serok.md" 1 "$d/sernt.md" 1 "$d/seropen.md" 1 "$d/nonp.md" 1 "$d/nont.md" 1 "$d/lowp.md" 1 "$d/ktitle.md")"
-  bt_cat 4; o="$BT_O"
+  bt_cat 5; o="$BT_O"
   [ "$o" = "CHK	nochk.md	no advisor: line
 CHK	nochk.md	no derivations: line
+CHK	esconly.md	no advisor: line
+CHK	esconly.md	no derivations: line
 CHK	notrep.md	derivations: not replayed" ] || { rm -rf "$d"; hdie "the check-fields self-probe failed: read '${o}'; no verdict"; }
   bt_cat 3; o="$BT_O"
   [ "$o" = "CHK	mixed.md	no derivations: line
@@ -1661,8 +1666,9 @@ checks_field() {
     # terminator), bound only once it carries a grammar line, the record era per segment. Mode S: a
     # block closed by `repair-complete: serial`, which owes both lines whatever any era says. Mode V:
     # any other block, values only. need: charge nothing unless the segment holds a repaired entry --
-    # A JOINED RECORD IS JUDGED PART BY PART, as the join judged it, and the parts-mode join exempted a
-    # part holding none, so the record it wrote must not fail its own reader (the third tip adversary).
+    # A JOINED RECORD IS JUDGED PART BY PART. Parts mode binds a part from its first entry of any
+    # disposition; this exemption stands for records joined before it did, whose parts holding no repaired
+    # entry were passed over, so such a record does not fail its own reader (the third tip adversary).
     function judge(lo, hi, w, mode, need) {
       seg(lo, hi)
       if (need && !sr) return
@@ -1679,7 +1685,7 @@ checks_field() {
     FNR == 1 && G_ != pg { if (ng_++) { s_ = rec; rec = pr_; cf_fin(); rec = s_; print "\034"
                              split("", ck); split("", cl); split("", ca); split("", cd); split("", cr); split("", cn); split("", cy)
                              split("", cb); split("", cnl); split("", cm); split("", tl); split("", tx); split("", ts); split("", ce)
-                             nk = 1; ck[1] = "H"; cl[1] = 1; nrep = 0; sawe = 0; fence = 0; own = 0 }
+                             nk = 1; ck[1] = "H"; cl[1] = 1; nent = 0; sawe = 0; fence = 0; own = 0 }
                            pg = G_; pr_ = rec; fn_ = FILENAME }
     fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
     !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
@@ -1704,7 +1710,7 @@ checks_field() {
       else if (kw(v, "deferred to the join")) { cd[nk]++; if (!dok) cb[nk] = cb[nk] " derivations: deferred in a files-mode part" }
       else cb[nk] = cb[nk] " derivations: " v
       next }
-    $0 ~ DK { if (rec == 1) sawe = 1; v = tolower(val()); sub(/[^a-z-].*$/, "", v); if (v == "repaired") { nrep++; cr[nk]++ } }
+    $0 ~ DK { nent++; if (rec == 1) sawe = 1; v = tolower(val()); sub(/[^a-z-].*$/, "", v); if (v == "repaired") cr[nk]++ }
     END {
       if (ed == 1) { eflush(); exit }
       if (NG_ > 0 && ng_ != NG_) print "BATCHLOST"
@@ -1714,8 +1720,8 @@ checks_field() {
     # stop is a return, so a batch group that stops early still lets the next group run.
     function cf_fin(   j) {
       b = (fn_ != "" ? fn_ : FILENAME); sub(/.*\//, "", b)
-      # A PART is one segment, bound unconditionally once it holds a repaired entry.
-      if (rec == 0) { if (nrep == 0) return; own = 1; judge(1, nk, "", "S", 0); return }
+      # A PART is one segment, bound unconditionally once it holds an entry of any disposition.
+      if (rec == 0) { if (nent == 0) return; own = 1; judge(1, nk, "", "S", 0); return }
       lm = 0; nt = 0; lt = 0
       for (j = 1; j <= nk; j++) { if (ck[j] == "M") lm = j; if (tl[j]) { nt++; lt = j } }
       lo = 1
