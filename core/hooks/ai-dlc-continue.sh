@@ -1388,6 +1388,10 @@ fi
 # Check 0b, Check 1's pause-turn arm and Check 2a ask it; memoised in STOP_SESSION_SKILL so a Stop pays the
 # whole-transcript scan once. The scan drops `api-request-blob` lines and keeps every marker left; the
 # `case` patterns match a suffix, so the last marker decides. An unreadable or missing transcript leaves `unknown` (see Check 2a).
+# NO MARKER IS NOT YET `none`: a lead continued after a compaction in a new transcript has no marker there, only the
+# harness's `invoked_skills` attachment. One attachment lists several skills and `ai-dlc` may stand anywhere in the list.
+# A quoted copy has escaped quotes and an `ai-dlc-update` entry another name, so neither matches. The INVOKED line is the
+# one ai-dlc-pause.sh carries: a session this hook blocks must be one whose operator can pause it.
 STOP_SESSION_SKILL=""
 stop_session_skill_scan() {
   [ -z "$STOP_SESSION_SKILL" ] || return 0
@@ -1398,7 +1402,10 @@ stop_session_skill_scan() {
     case "$LAST_SKILL" in
       *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') STOP_SESSION_SKILL="ai-dlc-update" ;;
       *'/ai-dlc</command-name>'|*'"skill":"ai-dlc"')               STOP_SESSION_SKILL="ai-dlc" ;;
-      *)                                                           STOP_SESSION_SKILL="none" ;;
+      *)
+        STOP_SESSION_SKILL="none"
+        INVOKED=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -acE '"type":"invoked_skills".*\{"name":"ai-dlc","path":"') || INVOKED=0
+        if [ "$INVOKED" -gt 0 ]; then STOP_SESSION_SKILL="ai-dlc"; fi ;;
     esac
   fi
 }
@@ -2073,7 +2080,8 @@ fi
 # remedy text tells it to touch the flag, which pauses the REAL lead.
 #
 # SAME QUESTION, SAME SCAN as the pause hook and ai-dlc-acknowledge.sh: the LAST ai-dlc marker
-# in this session's own transcript. Absent or `ai-dlc-update` -> not a lead, ALLOW the stop.
+# in this session's own transcript. With no marker, the harness's attachment of the ai-dlc skill
+# decides, here and in the pause hook only. Neither, or `ai-dlc-update` -> not a lead, ALLOW the stop.
 # The scan line is bound byte-identical across those hooks by I126 (scripts/validate-enforcement-map.sh).
 #
 # AN UNREADABLE OR MISSING TRANSCRIPT BLOCKS, AS BEFORE -- the opposite default from the pause

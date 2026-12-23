@@ -397,11 +397,24 @@ rm -rf "$W"
 # The series is project-wide and so is the pause, so the hook asks for the cycle state only when the stopping session is
 # an /ai-dlc one or cannot be read. The cells share one DIVERGENT world and differ in the transcript's one record. The
 # unreadable class is section 3's drive (no transcript: flag and block) and section 6's (marker).
+# A lead continued after a compaction has no marker in its new transcript, only the harness's `invoked_skills` attachment:
+# `attached` lists ai-dlc first, `attached-second` after another skill. `attached-quoted` holds that same record only as
+# text inside a tool_result, and `attached-update` lists only ai-dlc-update; both are class none.
 # One run is read as one line, so a hook that prints nothing and logs nothing matches no wanted line:
 #   <rule8|silent|other> marker=<text|-> flag=<up|-> stops=<ADVERSARIAL_STOP rows> allowed=<the class the allow row names|->
-class_stop() { # <work> <ai-dlc|ai-dlc-update|none> -> that line
+inv_skill() { printf '{"name":"%s","path":"projectSettings:%s","content":"Base directory for this skill: /p/.claude/skills/%s\\n\\n# Skill"}' "$1" "$1" "$1"; }
+inv_line() { # <skill>[,<skill>] -> the harness's attachment record, trimmed to the keys the harness opens and closes it with
+  local l; l="$(inv_skill "${1%%,*}")"; [ "${1#*,}" = "$1" ] || l="$l,$(inv_skill "${1#*,}")"
+  printf '{"parentUuid":"2991ccc8","isSidechain":false,"attachment":{"type":"invoked_skills","skills":[%s]},"type":"attachment","uuid":"73ddfb98","sessionId":"t"}\n' "$l"
+}
+class_stop() { # <work> <ai-dlc|ai-dlc-update|none|attached|attached-second|attached-quoted|attached-update> -> that line
   local b="$1/_bmad-output" log="$1/_bmad-output/pipeline-continuation-log.md" t="$1/session.jsonl" o r m=- f=- n al
   if [ "$2" = none ]; then printf '%s\n' '{"type":"user","message":{"role":"user","content":"why does /ai-dlc pause here?"}}' > "$t"
+  elif [ "$2" = attached ]; then inv_line ai-dlc > "$t"
+  elif [ "$2" = attached-second ]; then inv_line bmad-party-mode,ai-dlc > "$t"
+  elif [ "$2" = attached-update ]; then inv_line ai-dlc-update > "$t"
+  elif [ "$2" = attached-quoted ]; then
+    printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-9","content":"%s"}]}}\n' "$(inv_line ai-dlc | sed 's/[\\"]/\\&/g')" > "$t"
   else printf '{"type":"user","message":{"role":"user","content":"<command-message>%s</command-message>\\n<command-name>/%s</command-name>"}}\n' "$2" "$2" > "$t"; fi
   o="$(drive_stop "$1" "$t")"
   case "$o" in '') r=silent ;; *'"decision": "block"'*"ANOTHER PASS IS NOT THE REMEDY"*|*'"decision":"block"'*"ANOTHER PASS IS NOT THE REMEDY"*) r=rule8 ;; *) r=other ;; esac
@@ -424,6 +437,22 @@ case "$_g" in
   "rule8 marker="*"brief-adversarial-p2.md flag=up stops=1 allowed=-") ok "WHOSE STOP twin: the same series stops an /ai-dlc session: block, marker, pause flag and one stop row" ;;
   *) bad "WHOSE STOP twin: an /ai-dlc session on the same series gave '$_g'" ;;
 esac
+for c in attached attached-second; do
+  w="$(seed_world divergent)"
+  _g="$(class_stop "$w" "$c")"
+  case "$_g" in
+    "rule8 marker="*"brief-adversarial-p2.md flag=up stops=1 allowed=-") ok "WHOSE STOP: a continued lead with no marker ($c) is stopped like an /ai-dlc session: block, marker, pause flag and one stop row" ;;
+    *) bad "WHOSE STOP: a continued lead with no marker ($c) on a DIVERGENT series gave '$_g'" ;;
+  esac
+  rm -rf "$w"
+done
+for c in attached-quoted attached-update; do
+  w="$(seed_world divergent)"
+  _g="$(class_stop "$w" "$c")"
+  if [ "$_g" = "silent marker=- flag=- stops=0 allowed=none" ]; then ok "WHOSE STOP near-miss: a transcript of shape $c is class none: logged as allowed; no block, marker, pause or stop row"
+  else bad "WHOSE STOP near-miss: a transcript of shape $c on a DIVERGENT series gave '$_g'"; fi
+  rm -rf "$w"
+done
 # The operator adjudicates by clearing the flag, and the marker is what keeps the same stop from being raised again. A
 # skipped check has not asked, so it must not read as "no longer stopped" and take the marker away.
 rm -f "$W/_bmad-output/pipeline-paused.flag"

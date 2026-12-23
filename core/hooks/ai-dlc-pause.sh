@@ -429,6 +429,11 @@ fi
 # than anything the transcript holds, so a typed `/ai-dlc` or `/ai-dlc-update` decides by
 # itself, exactly as acknowledge.sh lets the current Skill payload override its scan.
 #
+# WITH NO MARKER, THE HARNESS'S `invoked_skills` ATTACHMENT DECIDES: a lead continued after a
+# compaction in a new transcript carries the ai-dlc skill there, anywhere in the list, and no
+# marker. ai-dlc-continue.sh carries the same INVOKED line and blocks that lead's Stop, so a
+# session it reads as a lead and this hook does not could not be paused by its operator.
+#
 # ONE ABSENT-FILE CASE SKIPS: a transcript_path naming a file that does not exist yet, in a
 # directory that does. The harness writes a new session's transcript AFTER its first
 # UserPromptSubmit, so that first prompt can carry no marker and is not a lead's steer
@@ -452,7 +457,10 @@ if [ -z "$SESSION_SKILL" ]; then
     case "$LAST_SKILL" in
       *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') SESSION_SKILL="ai-dlc-update" ;;
       *'/ai-dlc</command-name>'|*'"skill":"ai-dlc"')               SESSION_SKILL="ai-dlc" ;;
-      *)                                                           SESSION_SKILL="none" ;;
+      *)
+        SESSION_SKILL="none"
+        INVOKED=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -acE '"type":"invoked_skills".*\{"name":"ai-dlc","path":"') || INVOKED=0
+        if [ "$INVOKED" -gt 0 ]; then SESSION_SKILL="ai-dlc"; fi ;;
     esac
   elif [ -n "$TRANSCRIPT" ] && [ ! -e "$TRANSCRIPT" ] && [ -d "$(dirname "$TRANSCRIPT")" ]; then
     SESSION_SKILL="new-session"
