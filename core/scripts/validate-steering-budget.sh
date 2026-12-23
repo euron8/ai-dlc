@@ -453,6 +453,14 @@ SB_ROOT="${SB_ROOT:-/nonexistent}"
 
 AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" node <<'NODE'
 const fs = require("fs"), path = require("path");
+// LEAVE BY NORMAL TEARDOWN, NEVER BY A SYNCHRONOUS EXIT. After heavy allocation a synchronous exit can
+// deadlock node's platform shutdown: the main thread joins a compile worker that waits for a collection
+// only the main thread can run. So an exit call here sets the status and throws, and the program ends when
+// nothing is left to run. An exit call inside a `try` whose `catch` takes everything would be swallowed and
+// execution would continue, so no exit call may sit inside one.
+const SB_LEAVE = Symbol("leave");
+process.exit = (c) => { process.exitCode = c === undefined ? 0 : c; throw SB_LEAVE; };
+process.on("uncaughtException", (e) => { if (e !== SB_LEAVE) { console.error(e && e.stack ? e.stack : e); process.exitCode = 1; } });
 const TH = +process.env.AI_DLC_TH, BUDGET = +process.env.AI_DLC_B;
 const MAX_BEATS = +process.env.AI_DLC_MB;
 const QUIET = process.env.AI_DLC_Q === "1";
@@ -957,7 +965,7 @@ if (CITE) {
   // the tool_use naming them may sit in a later member; every tuple is resolved against the
   // final askIds after the last member, in corpus order. A member that fails to open, or fails
   // part-way, contributes nothing, as an unreadable one always has. Synchronous on purpose:
-  // citePair and --cite-batch end in a synchronous process.exit.
+  // citePair and --cite-batch answer in line and leave by the throwing process.exit defined at the top.
   let citeMemo = null;
   const CITE_CHUNK = 1 << 20;
   const citeLines = (f, onLine) => {

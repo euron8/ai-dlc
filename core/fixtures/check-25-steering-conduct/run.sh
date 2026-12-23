@@ -899,6 +899,34 @@ if ! cmp -s "$EQ/cli-match.cl.out" "$EQ/cli-nomatch.cl.out" && ! cmp -s "$EQ/cli
   ok_ cli-discriminate "the passing and the refusing inputs give different stdout and exit"
 else bad_ cli-discriminate "cli-match/cli-nomatch or cli-pass/cli-violation gave the same stdout or exit"; fi
 
+# ===========================================================================
+# THE NODE PROGRAM LEAVES BY NORMAL TEARDOWN (BL-1371). A synchronous exit can deadlock node's platform shutdown, so the
+# verdict is printed and the caller waits for ever. The deadlock depends on scheduling and is NOT tested. What is tested
+# is the call that opens it: a preload writes `loaded` to $LV_MARK when node starts and `reallyExit <code>` whenever
+# process.reallyExit, which every synchronous exit goes through, is called. The marker must be exactly `loaded`: empty
+# is a preload that never ran, a second line is a synchronous exit. One drive per exit status, each on its own marker.
+echo
+echo "  -- the node program leaves by normal teardown (BL-1371) --"
+LV="$ROOT/leave"; mkdir -p "$LV"
+cat > "$LV/preload.js" <<'JS'
+const fs = require("fs"), real = process.reallyExit;
+fs.appendFileSync(process.env.LV_MARK, "loaded\n");
+process.reallyExit = function (c) { fs.appendFileSync(process.env.LV_MARK, `reallyExit ${c}\n`); return real.call(process, c); };
+JS
+leave() { # <id> <want rc> <want stdout> <args...>
+  local id="$1" rc="$2" want="$3" got grc mark; shift 3
+  : > "$LV/$id.mark"
+  got="$(export LV_MARK="$LV/$id.mark" NODE_OPTIONS="--require $LV/preload.js"; sbv "$@" 2>/dev/null)"; grc=$?
+  mark="$(cat "$LV/$id.mark")"
+  if [ "$grc" = "$rc" ] && [ "$got" = "$want" ] && [ "$mark" = loaded ]; then
+    ok_ "$id" "--cite answers '$want' with exit $rc and node makes no synchronous exit"
+  else
+    bad_ "$id" "want exit $rc, stdout [$want], marker [loaded]; got exit $grc, stdout [$got], marker [${mark//$'\n'/ + }]"
+  fi
+}
+leave leave-match 0 'MATCH 2026-07-02T14:37:41Z' --dir "$AWORK/corpus" --cite "$CITE_AUTH" --authorized-at "$AUTH_TS" --quiet
+leave leave-nomatch 2 NOMATCH --dir "$AWORK/corpus" --cite "$CITE_OLD" --authorized-at "$AUTH_TS" --quiet
+
 if [ "$FAILURES" -eq 0 ]; then
   echo "PASS: check-25 steering-conduct fixture holds."
   exit 0

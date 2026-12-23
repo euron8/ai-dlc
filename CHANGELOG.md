@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1374.0] - 2026-12-23
+
+### Fixed
+
+- A Stop, a gate or a guard that asks whether the operator said some words no longer hangs after it has the answer. `validate-steering-budget.sh` printed its verdict in about a second, and then its node process sometimes never ended, so a Stop hook held the turn until the 600-second limit. With the output captured as the hooks capture it, the old script hung in 6 of 32 runs and the new one in 0 of 32. This was measured on node v26.13.0; other versions were not tested.
+- What the script prints and its exit codes are the same. Only the error text of an unexpected crash looks different, and it still exits 1.
+- Not in this release: a Stop still runs this check in sessions that do not use the pipeline, and still reads the transcripts once or more for each resolution record. BL-1371 lists what is open.
+
 ## [0.1373.0] - 2026-12-23
 
 ### A snapshot write that the conservation check could not judge now says so (BL-819)
