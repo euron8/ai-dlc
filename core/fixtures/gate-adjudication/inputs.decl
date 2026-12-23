@@ -7,7 +7,8 @@
 !core/scripts/gate_adjudication.py
 core/scripts/validate-adversarial-convergence.sh
 core/scripts/validate-steering-budget.sh
-core/scripts/validate-suppression-lifetime.sh
+# the validator starts it; FW0 asks it in process.
+!core/scripts/validate-suppression-lifetime.sh
 core/schemas/gate-adjudication-verdict.json
 core/skills/ai-dlc/enforcement-map.yaml
 core/skills/ai-dlc/steps/_gate-procedures.md

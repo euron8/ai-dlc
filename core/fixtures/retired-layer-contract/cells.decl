@@ -1,0 +1,10 @@
+# retired-layer-contract's starts of core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh (BL-879
+# grammar). Every other drive is in process: run.sh loads the detector once and calls rlc_main. One cli cell per distinct CLI
+# outcome, each byte-compared with the in-process pass on the same arguments: rows, the nothing-retired NOTE and the no-match
+# NOTE (exit 0), a refusal (exit 2), usage (non-zero:
+# bash's own status for an unset parameter).
+cli core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh cli-rows
+cli core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh cli-noop
+cli core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh cli-nomatch
+cli core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh cli-refusal
+cli core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh cli-usage

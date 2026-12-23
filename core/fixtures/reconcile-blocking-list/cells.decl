@@ -1,0 +1,6 @@
+# reconcile-blocking-list's starts of core/skills/ai-dlc-update/reconcile/hard-blockers.sh (BL-879 grammar). Every other
+# drive is in process (hb, hb_at). One cli cell per outcome of --check, the passing report (exit 0) and the report that
+# omits a blocker (exit 1), each compared byte for byte with the in-process answer. A nested row is one a counted run showed.
+cli core/skills/ai-dlc-update/reconcile/hard-blockers.sh cli-pass
+cli core/skills/ai-dlc-update/reconcile/hard-blockers.sh cli-refuse
+nested core/skills/ai-dlc-update/reconcile/hard-blockers.sh core/skills/ai-dlc-update/reconcile/unregistered-drift.sh why=the blocking list runs the drift scan as its own child

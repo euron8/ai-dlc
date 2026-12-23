@@ -16,6 +16,9 @@ trap 'rm -rf "$WORK"' EXIT
 . "$WORK/env.sh"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc-drive.sh" >&2; exit 2; }
 
 # Two stderr sinks for the check-mode arms, inside the seed's own WORK so the EXIT trap
 # reaps them. Named rather than inlined because a `2>` target computed at the call site is
@@ -24,10 +27,48 @@ MW_ERR_A="$WORK/at-theirs-check.err"
 MW_ERR_B="$WORK/at-theirs-check-control.err"
 
 echo "reconcile-blocking-list:"
+
+# IN PROCESS (BL-878). hb and hb_at drive hard-blockers.sh, ud unregistered-drift.sh. The program starts left are the two
+# cli cells of cells.decl and the detectors hard-blockers.sh starts itself.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a script that predates the in-process wrap would run its whole body when
+# sourced. Neither wrap half is a SKIP; exactly one half is a respelled subject and is broken.
+wrap_gate() { # wrap_gate <subject> <entry>
+  local d g
+  grep -qF "$2() {" "$1"; d=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; g=$?
+  case "$d$g" in
+    00) return 0 ;;
+    11) echo "SKIP: reconcile-blocking-list: $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    *) echo "FIXTURE ERROR: $1 is unreadable or carries one half of the in-process wrap (grep exits: $2 line $d, source guard $g)" >&2; exit 2 ;;
+  esac
+}
+UD="$(dirname "$HB")/unregistered-drift.sh"
+wrap_gate "$HB" hb_main
+wrap_gate "$UD" ud_main
 echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED $HB"
+echo "HERMETIC-CONSUMED $UD"
+# drv <log subject> <path> <entry> [args...] -> what `bash <path> [args...]` answers, in process: a fresh memo directory
+# (lib.sh makes its own only at the top of a process), the parent marker, then inproc_run with no loaded subject, so
+# <path> is sourced. A path other than <log subject> is a copy of it, and the pass is logged under <log subject>.
+drv() {
+  local l="$1" p="$2" e="$3" d rc
+  shift 3
+  d="$(mktemp -d "$WORK/i.XXXXXX")" || { drive_note 98 "$p"; return 98; }
+  ( INPROC_LOADED=""; [ "$l" = "$p" ] || INPROC_LOADED="$l"
+    [ -n "${AI_DLC_RECONCILE_MEMO:-}" ] || export AI_DLC_RECONCILE_MEMO="$d"
+    inproc_mark "$l" "$d"
+    inproc_run "$p" "$e" "$@" )
+  rc=$?
+  drive_note "$rc" "$p"
+  return "$rc"
+}
+hb() { drv "$HB" "$HB" hb_main "$@"; }
+hb_at() { local p="$1"; shift; drv "$HB" "$p" hb_main "$@"; } # hb_at <a copy's hard-blockers.sh> [args...]
+ud() { drv "$UD" "$UD" ud_main "$@"; }
 
 # --- Assertion 0: SANITY — print mode renders the blocker ---------------------
-out="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+out="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 if grep -qF "$DRIFT_REL" <<<"$out" && grep -q "HARD-UNREGISTERED-CORE-DRIFT" <<<"$out"; then
   ok "print mode renders the HARD blocker ($DRIFT_REL) from the detectors"
 else
@@ -36,14 +77,33 @@ else
 fi
 
 # --- Assertion 1: --check FAILS a report that OMITS the blocker (the bug) ------
-bash "$HB" --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1; rc=$?
+EQ="$WORK/eq"; mkdir -p "$EQ" || { echo "FIXTURE ERROR: mkdir eq" >&2; exit 2; }
+hb --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$EQ/cli-refuse.ip.out" 2> "$EQ/cli-refuse.ip.err"; rc=$?
+echo "$rc" > "$EQ/cli-refuse.ip.rc"
 [ "$rc" -eq 1 ] && ok "--check FAILS (exit 1) a report that omits the blocker — the drop is caught" \
   || bad "--check did NOT fail on a report omitting the blocker (rc=$rc) — the report could still silently drop it"
 
 # --- Assertion 2: --check PASSES a report that NAMES the blocker ---------------
-bash "$HB" --check "$REPORT_GOOD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1; rc=$?
+hb --check "$REPORT_GOOD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$EQ/cli-pass.ip.out" 2> "$EQ/cli-pass.ip.err"; rc=$?
+echo "$rc" > "$EQ/cli-pass.ip.rc"
 [ "$rc" -eq 0 ] && ok "--check PASSES (exit 0) a report that names the blocker" \
   || bad "--check failed on a report that DOES name the blocker (rc=$rc) — false positive"
+
+# --- THE cli CELLS (cells.decl): the two checks above, each run once more as a PROGRAM ------------------
+# Stdout, stderr and exit are compared separately with the in-process answer. Each cell also asserts its own outcome, so
+# two runs that both printed nothing cannot read as equivalent.
+hb_twin() { # hb_twin <cell> <report> <want exit> <out|err> <phrase>
+  local f x=""
+  FXCELL="$1" bash "$HB" --check "$2" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$EQ/$1.cl.out" 2> "$EQ/$1.cl.err"; echo "$?" > "$EQ/$1.cl.rc"
+  for f in out err rc; do cmp -s "$EQ/$1.ip.$f" "$EQ/$1.cl.$f" || x="$x $f"; done
+  if [ -z "$x" ] && [ "$(cat "$EQ/$1.cl.rc")" = "$3" ] && grep -qF -- "$5" "$EQ/$1.cl.$4"; then
+    ok "$1: the program's stdout, stderr and exit equal the in-process answer (exit $3)"
+  else
+    bad "$1: the program (exit $(cat "$EQ/$1.cl.rc")) and the in-process call (exit $(cat "$EQ/$1.ip.rc")) differ in {${x# }}, or the outcome is not exit $3 with '$5' on $4"
+  fi
+}
+hb_twin cli-pass "$REPORT_GOOD" 0 out 'report contains every HARD blocker'
+hb_twin cli-refuse "$REPORT_BAD" 1 err 'OMITS a HARD blocker'
 
 # --- Assertion 2b: the degenerate-range qualifier reaches the rendered list -----
 # `layer-drift.sh` emits DRIFT-RANGE-DEGENERATE when base and theirs are the same commit, saying
@@ -52,14 +112,14 @@ bash "$HB" --check "$REPORT_GOOD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/nu
 # needed the warning discarded it and printed a clean sheet instead. Filed as
 # PC-S302-HARD-BLOCKERS-HAS-NO-POST-APPLY-GUARD. BASE == THEIRS in this seed, so this run IS
 # degenerate; the control below is the arm that proves the line is not printed unconditionally.
-out="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+out="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 grep -q 'DRIFT-RANGE-DEGENERATE' <<<"$out" \
   && ok "a degenerate range is qualified in the rendered list, not filtered out of it" \
   || bad "print mode rendered no DRIFT-RANGE-DEGENERATE row on a run where base == theirs — the clean sheet is unqualified"
 
 # CONTROL: a NON-degenerate range must not carry the qualifier. Without this, the arm above
 # passes against a wrapper that prints the line every time, which discriminates nothing.
-out_adv="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+out_adv="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 grep -q 'DRIFT-RANGE-DEGENERATE' <<<"$out_adv" \
   && bad "CONTROL: the qualifier was printed on a range whose two refs DIFFER — it fires unconditionally and says nothing" \
   || ok "CONTROL: a real base..theirs range carries no degenerate qualifier"
@@ -72,8 +132,8 @@ grep -q 'DRIFT-RANGE-DEGENERATE' <<<"$out_adv" \
 # THE SAME INVOCATION CARRIES ITS OWN CONTROL: `$DRIFT_REL` is a genuine consumer edit and must
 # stay blocking under the flag. An arm that only asserted the artefact disappears would pass
 # against a flag that suppressed the whole detector.
-pre="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
-post="$(bash "$HB" --post-apply "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+pre="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+post="$(hb --post-apply "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 if grep -qF "$MOVED_REL" <<<"$pre" && ! grep -qF "$MOVED_REL" <<<"$post"; then
   ok "--post-apply drops the wrong-base artefact on a file the pull itself wrote"
 else
@@ -96,8 +156,8 @@ grep -qF "$DRIFT_REL" <<<"$post" \
 # a token-substituted file on a MACHINERY path in the range is carried; the identical shape on a
 # NON-machinery scanned path is still unregistered drift. Both are read from ONE run, so the
 # contrast is between two paths and not between two invocations.
-md_pre="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
-md_ud="$(bash "$(dirname "$HB")/unregistered-drift.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+md_pre="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+md_ud="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 md_st="$(awk -F'\t' -v p="$MACH_REL" '$2==p{print $1}' <<<"$md_ud")"
 # CONTROL FIRST: the scan reached the file at all. Absent, every claim below is about an empty
 # string and the non-HARD assertion passes for the wrong reason.
@@ -127,7 +187,7 @@ grep -qF "$MOVED_REL" <<<"$md_pre" \
   || bad "CONTROL: the non-machinery artefact is missing from the list too, so the absence above says nothing about machinery membership"
 # ...and under --post-apply the machinery twin reads as the substitution it is: the range is
 # empty at base==theirs, no bucket is emitted, and the carried row cannot claim it.
-md_post="$(bash "$(dirname "$HB")/unregistered-drift.sh" "$DIST" "$THEIRS_ADV" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+md_post="$(ud "$DIST" "$THEIRS_ADV" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 md_pst="$(awk -F'\t' -v p="$MACH_REL" '$2==p{print $1}' <<<"$md_post")"
 [ "$md_pst" = "CORE-TEMPLATE-SUBSTITUTED" ] \
   && ok "...and under --post-apply it reads CORE-TEMPLATE-SUBSTITUTED: the empty range emits no bucket, so nothing is carried" \
@@ -137,9 +197,9 @@ md_pst="$(awk -F'\t' -v p="$MACH_REL" '$2==p{print $1}' <<<"$md_post")"
 git -C "$DIST" show "$BASE:core/$DRIFT_REL" > "$CONSUMER/.claude/$DRIFT_REL"   # revert consumer edit
 git -C "$DIST" show "$BASE:core/$MOVED_REL" > "$CONSUMER/.claude/$MOVED_REL"   # and the range-drifted one
 git -C "$DIST" show "$BASE:core/$MACH_REL"  > "$CONSUMER/.claude/$MACH_REL"    # and its machinery twin
-out="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+out="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 if grep -q "0 HARD blockers" <<<"$out"; then
-  bash "$HB" --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+  hb --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
   [ $? -eq 0 ] && ok "with no drift: print says '0 HARD blockers' and --check passes any report" \
     || bad "no-drift --check did not pass"
 else
@@ -168,7 +228,7 @@ git -C "$DIST" show "$THEIRS_ADV:core/$MOVED_REL" > "$CONSUMER/.claude/$MOVED_RE
 # CONTROL FIRST, ON THE DETECTOR: the world reaches the at-theirs arm at all. Without this the
 # two assertions below are statements about a run that never classified the file, and a wrapper
 # that had stopped reading the row entirely would look identical to one on a clean tree.
-a3b_ud="$(bash "$(dirname "$HB")/unregistered-drift.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+a3b_ud="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 a3b_at="$(printf '%s\n' "$a3b_ud" | awk -F'\t' '$1=="CORE-AT-THEIRS"{c++} END{print c+0}')"
 a3b_ok="$(printf '%s\n' "$a3b_ud" | awk -F'\t' '$1=="CORE-OK"{c++} END{print c+0}')"
 if [ "$a3b_at" -ge 1 ] && [ "$a3b_ok" -ge 1 ]; then
@@ -176,7 +236,7 @@ if [ "$a3b_at" -ge 1 ] && [ "$a3b_ok" -ge 1 ]; then
 else
   bad "CONTROL: the scan emitted $a3b_at CORE-AT-THEIRS and $a3b_ok CORE-OK rows (both must be non-zero) — the world does not express a stale base, so every assertion below is about a run that never classified it"
 fi
-a3b_out="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+a3b_out="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 if grep -q '^CORE-AT-THEIRS' <<<"$a3b_out"; then
   ok "a stale base is qualified in the rendered list: the CORE-AT-THEIRS row reaches the region the operator approves apply from"
 else
@@ -192,7 +252,7 @@ fi
 # CONTROL: a world with NO at-theirs file must not carry the row. Without this the arm passes
 # against a wrapper that prints the qualifier on every run, which discriminates nothing.
 git -C "$DIST" show "$BASE:core/$MOVED_REL" > "$CONSUMER/.claude/$MOVED_REL"
-a3b_ctl="$(bash "$HB" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
+a3b_ctl="$(hb "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" 2>/dev/null)"
 if grep -q '^CORE-AT-THEIRS' <<<"$a3b_ctl"; then
   bad "CONTROL: the qualifier was printed on a tree carrying NO file at theirs' bytes — it fires unconditionally and says nothing about the base"
 else
@@ -212,7 +272,7 @@ fi
 # artifact the operator approves from. Assertion 3b reads stdout; this one reads stderr.
 git -C "$DIST" show "$THEIRS_ADV:core/$MOVED_REL" > "$CONSUMER/.claude/$MOVED_REL"
 a3c_err="$MW_ERR_A"
-bash "$HB" --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" >/dev/null 2>"$a3c_err"; a3c_rc=$?
+hb --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" >/dev/null 2>"$a3c_err"; a3c_rc=$?
 if grep -q 'CORE-AT-THEIRS' "$a3c_err"; then
   ok "--check WARNS on a stale base — it no longer certifies a report complete against a comparison the detector says was computed wrong"
 else
@@ -227,7 +287,7 @@ fi
 # presence of the message passes against a wrapper that prints it on every check.
 git -C "$DIST" show "$BASE:core/$MOVED_REL" > "$CONSUMER/.claude/$MOVED_REL"
 a3c_err2="$MW_ERR_B"
-bash "$HB" --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" >/dev/null 2>"$a3c_err2"; a3c_rc2=$?
+hb --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS_ADV" >/dev/null 2>"$a3c_err2"; a3c_rc2=$?
 if grep -q 'CORE-AT-THEIRS' "$a3c_err2"; then
   bad "CONTROL: --check warned about a stale base on a tree that has none — the warning fires unconditionally"
 else
@@ -257,14 +317,14 @@ for a4_det in layer-drift unregistered-drift; do
 
   # POSITIVE CONTROL FIRST, in the same copy: unstubbed, this world renders the clean line.
   # Without it a copy that simply died would satisfy the absence half below.
-  a4_ctl="$(bash "$a4_w/hard-blockers.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+  a4_ctl="$(hb_at "$a4_w/hard-blockers.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
   if ! grep -q '0 HARD blockers' <<<"$a4_ctl"; then
     bad "CONTROL for $a4_det: the unstubbed copy does not render '0 HARD blockers.', so the refusal arm below cannot tell a suppressed line from a copy that never ran"
     continue
   fi
 
   printf '#!/usr/bin/env bash\nexit 2\n' > "$a4_w/$a4_det.sh"
-  a4_out="$(bash "$a4_w/hard-blockers.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+  a4_out="$(hb_at "$a4_w/hard-blockers.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
   # BOTH HALVES, because either alone is satisfied by the wrong program: a run that emits
   # nothing lacks the clean line, and a run that emits everything carries the refusal beside it.
   if grep -q "DETECTOR-REFUSED" <<<"$a4_out" \
@@ -278,7 +338,7 @@ for a4_det in layer-drift unregistered-drift; do
   # --check must FAIL on that same world. Its contract is "the report names every HARD item the
   # detectors emit", which against a detector that computed nothing is vacuously true — so a
   # pass there certifies a report against a set that was never built.
-  bash "$a4_w/hard-blockers.sh" --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+  hb_at "$a4_w/hard-blockers.sh" --check "$REPORT_BAD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
   [ $? -ne 0 ] \
     && ok "--check REFUSES while $a4_det.sh is refusing — it cannot certify a report against a blocker set that was never computed" \
     || bad "--check passed while $a4_det.sh was refusing — the report is being certified complete against nothing, which is the vacuous pass this arm exists to stop"
@@ -294,20 +354,20 @@ done
 a5_w="$MW/flags"; rm -rf "$a5_w"; cp -R "$DETDIR/." "$a5_w/" 2>/dev/null
 : > "$a5_w/rows.empty"
 a5_bad=0
-bash "$a5_w/hard-blockers.sh" --ld-rows "$a5_w/rows.empty" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+hb_at "$a5_w/hard-blockers.sh" --ld-rows "$a5_w/rows.empty" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
 [ $? -eq 2 ] || { bad "rows supplied without their rc was accepted — empty rows mean 'clean' or 'never ran' and only the status separates them"; a5_bad=1; }
-bash "$a5_w/hard-blockers.sh" --ld-rc 0 "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+hb_at "$a5_w/hard-blockers.sh" --ld-rc 0 "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
 [ $? -eq 2 ] || { bad "an rc supplied without its rows was accepted — a status with no rows describes nothing"; a5_bad=1; }
-bash "$a5_w/hard-blockers.sh" --ld-rows "$a5_w/nonexistent" --ld-rc 0 "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+hb_at "$a5_w/hard-blockers.sh" --ld-rows "$a5_w/nonexistent" --ld-rc 0 "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
 [ $? -eq 2 ] || { bad "a rows flag naming no readable file was accepted"; a5_bad=1; }
 # THE ONE THAT PROTECTS THE BASE SPLIT. `--post-apply` moves UD_BASE to theirs; rows a caller
 # computed pre-apply are then wrong for that detector, in the direction that reports drift
 # against text apply itself just wrote.
-bash "$a5_w/hard-blockers.sh" --post-apply --ud-rows "$a5_w/rows.empty" --ud-rc 0 "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+hb_at "$a5_w/hard-blockers.sh" --post-apply --ud-rows "$a5_w/rows.empty" --ud-rc 0 "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
 [ $? -eq 2 ] || { bad "--post-apply with --ud-rows was accepted — the wrapper would filter rows computed at the WRONG base and report drift against text apply wrote"; a5_bad=1; }
 # CONTROL: --post-apply alone still works, or the four refusals above would be satisfied by a
 # script that refuses everything.
-bash "$a5_w/hard-blockers.sh" --post-apply "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+hb_at "$a5_w/hard-blockers.sh" --post-apply "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
 [ $? -eq 0 ] || { bad "CONTROL: --post-apply alone no longer works, so the refusals above cannot be told from a wrapper that refuses unconditionally"; a5_bad=1; }
 [ "$a5_bad" -eq 0 ] && ok "the rows flags are refused when unpaired, unreadable, or combined with --post-apply, and --post-apply alone still renders (control)"
 
@@ -319,10 +379,10 @@ bash "$a5_w/hard-blockers.sh" --post-apply "$DIST" "$BASE" "$CONSUMER" "$THEIRS"
 # count is exactly 1. So the row is emitted by whichever program RAN the detector.
 a6_w="$MW/owns"; rm -rf "$a6_w"; cp -R "$DETDIR/." "$a6_w/" 2>/dev/null
 : > "$a6_w/rows.empty"
-a6_supplied="$(bash "$a6_w/hard-blockers.sh" --ud-rows "$a6_w/rows.empty" --ud-rc 2 \
+a6_supplied="$(hb_at "$a6_w/hard-blockers.sh" --ud-rows "$a6_w/rows.empty" --ud-rc 2 \
   "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null | grep -c '^DETECTOR-REFUSED')" || a6_supplied=0
 printf '#!/usr/bin/env bash\nexit 2\n' > "$a6_w/unregistered-drift.sh"
-a6_ran="$(bash "$a6_w/hard-blockers.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null \
+a6_ran="$(hb_at "$a6_w/hard-blockers.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null \
   | grep -c '^DETECTOR-REFUSED')" || a6_ran=0
 if [ "$a6_supplied" -eq 0 ] && [ "$a6_ran" -eq 1 ]; then
   ok "the refusal row is rendered by whichever program RAN the detector: 0 rows when the caller supplied them and renders its own, 1 when the wrapper ran it — the two differ, so the suppression is keyed on the flag and not switched off"
@@ -332,4 +392,5 @@ fi
 rm -rf "$MW"
 
 echo
+drive_check reconcile-blocking-list
 report_end reconcile-blocking-list

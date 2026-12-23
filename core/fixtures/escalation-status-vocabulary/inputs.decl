@@ -2,8 +2,9 @@
 core/skills/ai-dlc/escalations.md
 core/skills/ai-dlc/steps/gate-validation.md
 core/skills/ai-dlc/enforcement-map.yaml
-# The shared helper the fixture sources (fx_inproc).
+# The shared helpers the fixture sources (fx_inproc; inproc_run, for the verdict.sh twins).
 core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/layout.sh
 !core/scripts/verdict.sh

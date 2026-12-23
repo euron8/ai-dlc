@@ -18,5 +18,11 @@ cli core/scripts/merge-adversarial-shards.sh cli-EQ10
 cli core/scripts/merge-adversarial-shards.sh cli-EQ11
 cli core/scripts/validate-adversarial-convergence.sh cli-EQV1
 cli core/scripts/validate-adversarial-convergence.sh cli-EQV2
+e2e core/scripts/round-run.sh e2e-RND1 why=the driver joins four programs it starts beside itself; one successful merge proves the join over the real merge
+e2e core/scripts/round-run.sh e2e-RND2 why=the UNCHANGED re-run is the second outcome of that join: it writes nothing to the snapshot
+nested core/scripts/round-run.sh core/scripts/merge-adversarial-shards.sh why=round-run.sh starts the merge as a program, the way it ships
+nested core/scripts/round-run.sh core/scripts/look.sh why=round-run.sh starts look.sh for the digest, once per run
+nested core/scripts/round-run.sh core/scripts/validate-adversarial-convergence.sh why=round-run.sh asks the validator for --cycle-state, once per run
+nested core/scripts/look.sh core/scripts/wait-for-deliverable.sh why=the digest asks for the seats status, once per run
 nested core/scripts/merge-adversarial-shards.sh core/scripts/content-seal.sh why=the CLI merge hands every marked shard and the seal rows to content-seal.sh, which an in-process merge answers with seal_main
 nested core/scripts/wait-for-deliverable.sh core/scripts/content-seal.sh why=--mark seals the shard through content-seal.sh; its logged parent is a start of wait-for-deliverable.sh

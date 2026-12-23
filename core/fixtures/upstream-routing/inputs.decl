@@ -4,12 +4,12 @@
 # and the fixture copies exactly those two, so both are declared one by one, against a fresh sandbox read-set trace.
 # core/hooks/ is declared as the guard and the one file it sources as a same-directory sibling (ai-dlc-core-guard.sh,
 # ai-dlc-context-provenance.sh).
-# The four resolved inputs are REQUIRED and printed where the fixture resolves them.
+# The five resolved inputs are REQUIRED and printed right after the pre-wrap gate.
 !core/scripts/audit-upstream-routing.sh
+!core/scripts/core-paths.sh
 !core/hooks/ai-dlc-core-guard.sh
 !core/skills/ai-dlc/core-manifest.md
 !core/skills/ai-dlc-update/reconcile/setup-sites.md
-core/scripts/core-paths.sh
 core/hooks/ai-dlc-context-provenance.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/mutant.sh

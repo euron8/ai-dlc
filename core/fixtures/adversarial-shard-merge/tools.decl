@@ -36,3 +36,4 @@ perl
 chmod
 stat
 comm
+tee

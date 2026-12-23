@@ -2,7 +2,8 @@
 # 181 -> 178 *, BL-819 N4: the Check 2c cells copy one seeded world instead of seeding four (4 seed.sh starts become 1).
 # 178 -> 242 *, 129 -> 144 inproc, BL-819 item 7 (batch 274 Q): 15 queue-replay, ordering and schema-absent cells, and every Check 2c cell runs its hook under a pinned-clock date shim.
 # 116 -> 129 inproc, BL-819 N4: 13 new Check 2c cells (async agent with no run_in_background, SendMessage resume, background Bash, TaskStop/KillShell, watcher, task-id-only notification, nothing in flight).
-253 *
+# 253 -> 255 *, 149 -> 150 inproc, BL-819 (batch 286, LEADHOURS): one Check 2c cell, a background round-run.sh.
+255 *
 2 core/hooks/ai-dlc-continue.sh
 0 core/hooks/ai-dlc-handoff-pending.sh
-149 inproc:core/hooks/ai-dlc-continue.sh
+150 inproc:core/hooks/ai-dlc-continue.sh

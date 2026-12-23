@@ -8,9 +8,30 @@
 #                               file's status:/verdict: lines, review verdict:/reviewed-sha:/seat-complete: lines,
 #                               spawn-ledger rows, .beat-inflight, pending escalations and the last gate-log rows
 #                               naming it
-#   round <step> [--pass N]     the shard dirs of that step's newest pass (or pass N): .join-plan JOINED/COUNT/LANE/
-#                               FANIN lines, .findings-partition rows by lane, each seat's last line, whether the
-#                               joined record exists, and `wait-for-deliverable.sh --status --complete` per seat
+#   round <step> [--pass N] | round --dir <shard dir>  [--from ROW] [--no-plan]
+#                               one fan-out round from its shard dir: with --dir that directory (absolute, or from the
+#                               project root; any name, `-p<N>` or not), with <step> every shard dir of that step's
+#                               newest pass (or pass N). The rows, in this order:
+#                                 1. the directory, its seats and completion markers, its kind (`-repair` in the name is
+#                                    a repair round, anything else a review), then per plan count key present (JOINED,
+#                                    ESCALATED-, CROSS-, LANE-, FANIN-, WORKLIST-COUNT) its .join-plan line
+#                                 2. `record <path>`, the merged pass or joined record, or ABSENT; the partition's lanes;
+#                                    the seats' STATUS from `wait-for-deliverable.sh --status --complete`
+#                                 3. review: `header`, the pass's verdict, findings_* counts and resolves_divergence,
+#                                    and `body`, its finding headings by severity
+#                                    (`paired=<n>`: n CRITICALs the header counts once and the body holds twice, so the
+#                                    header's CRITICAL count plus n is the body's). repair: `dispositions`, the entries by
+#                                    disposition, and one `part` row each (entries, artifact_sha before..after, marker)
+#                                 4. every escalated entry (`closed-by=` when a repaired entry of the same record names
+#                                    it in `closes:`), and the plan's CROSS:/CROSS-OPEN: lines (its ESCALATED: lines too
+#                                    while there is no record)
+#                                 5. review: each CRITICAL and MAJOR finding. repair: each entry that is neither
+#                                    `repaired` nor escalated. A row's `<file>:<line>` is a line of the record
+#                                 6. the plan's LANE:, LANE-ITEM: and FANIN: lines
+#                                 7. the seats not delivered, unmarked and marked. With no record the rows of 5 come
+#                                    from the shard files; while a seat is unmarked they follow the unmarked seats
+#                               --from prints from that row on (the TRUNCATED line names the command); --no-plan leaves
+#                               out every .join-plan row
 #   script <name> [TOKEN...]    with no TOKEN the script's header contract; per TOKEN each matching line with its
 #                               number and enclosing function
 #   gate <story|step> [--gate N]  the newest gate-transition plan's key lines (a story), or the newest checkpoint
@@ -46,7 +67,7 @@ set -uo pipefail
 lk_usage() { echo "usage: look.sh [--root D] [--sprint N] story|round|script|gate|task|cites|rule ... (look.sh --help)" >&2; exit 2; }
 LK_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lk_help() { sed -n '2,/^lk_main() {$/p' "$LK_SELF/look.sh" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0; }
-LK_OPT_ROOT=""; LK_SPRINT=""
+LK_OPT_ROOT=""; LK_SPRINT=""; LK_FROM=1; LK_MORE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --root)   [ $# -ge 2 ] || lk_usage; LK_OPT_ROOT="$2"; shift 2 ;;
@@ -195,61 +216,206 @@ lk_story() {
 }
 
 # --- round ----------------------------------------------------------------------------------------------------------
-lk_round() {
-  local step="" pass="" sd d k best=0 f seats="" last ln jp
-  while [ $# -gt 0 ]; do
-    case "$1" in --pass) [ $# -ge 2 ] || lk_usage; pass="$2"; shift 2 ;; -*) lk_usage ;; *) [ -z "$step" ] || lk_usage; step="$1"; shift ;; esac
+# lk_disp <label prefix> <file>...: the one reader of a repair record's or part's entries. Markers for the
+# parts it did not see come from $LK_T/rd.parts (`<part> <complete|unmarked>`). Writes the part rows to rd.head, the
+# escalated rows to rd.esc and every other entry that is not `repaired` to rd.find.
+lk_disp() {
+  local pre="$1"; shift
+  awk -v pre="$pre" -v H="$LK_T/rd.head" -v E="$LK_T/rd.esc" -v O="$LK_T/rd.find" \
+    -v DK='^([[:space:]-]*[*_`]*disposition|[[:space:]]*-[[:space:]]*[*_`]*[Dd][Ii][Ss][Pp][Oo][Ss][Ii][Tt][Ii][Oo][Nn])[*_`]*:' '
+    function trim(v) { gsub(/^[ \t`*_]+|[ \t\r`*_]+$/, "", v); return v }
+    # The join compares a heading with a `closes:` value byte for byte after this strip, so emphasis stays in both.
+    function jtrim(v) { gsub(/^[ \t`]+|[ \t`]+$/, "", v); return v }
+    function jval(v) { sub(/^[^:]*:/, "", v); sub(/^[*_`]+/, "", v); return jtrim(v) }
+    function val(v) { sub(/^[^:]*:/, "", v); return trim(v) }
+    function sha(v) { return match(v, /[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/) ? substr(v, RSTART, RLENGTH) : "-" }
+    function see(p) { if (!(p in P)) { P[p] = 1; ord[++np] = p } }
+    function flush(   i) {
+      if (disp != "") {
+        see(part); ne[part]++; nd[part, disp]++; tot[disp]++; all++
+        if (!(disp in vs)) { vs[disp] = 1; vo[++nv] = disp }
+        at = pre base ":" hl
+        if (disp == "repaired") for (i = 1; i <= ncl; i++) if (!(cl[i] in by)) by[cl[i]] = at
+        if (disp != "repaired") { k = ++nr; row[k] = at; key[k] = part " " cur; rd[k] = disp
+          rest[k] = " part=" part " " cur (src != "" ? " source=" src : ""); tail[k] = (ncl ? " closes=" cl[1] : "") }
+      }
+      disp = ""; src = ""; ncl = 0
+    }
+    FILENAME == ARGV[1] { see($1); mark[$1] = $2; next }
+    FNR == 1 { flush(); fence = 0; base = FILENAME; sub(/.*\//, "", base); part = (pre == "" ? "(record)" : base); cur = "(before any heading)"; hl = 1 }
+    fence && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { frr = $0; gsub(/[ \t]/, "", frr); if (substr(frr, 1, 1) == fc && length(frr) >= fln) { fence = 0; next } }
+    !fence && /^[ \t]*(```+[^`]*|~~~+.*)$/ { fence = 1; fc = ($0 ~ /^[ \t]*~/) ? "~" : "`"; frr = $0; sub(/^[ \t]*/, "", frr); match(frr, /^(```+|~~~+)/); fln = RLENGTH; next }
+    fence { next }
+    /^<!-- shard: [^ ]+ -->[ \t]*$/ { flush(); part = $0; sub(/^<!-- shard: /, "", part); sub(/ -->.*$/, "", part); cur = "(before any heading)"; hl = FNR; next }
+    /^#+[ \t]/ { flush(); cur = $0; sub(/^#+[ \t]+/, "", cur); gsub(/[\t\r]/, " ", cur); cur = jtrim(cur); hl = FNR; next }
+    $0 ~ DK { v = tolower(val($0)); gsub(/[*_`]/, "", v); sub(/[^a-z-].*$/, "", v); disp = (v == "" ? "(none)" : v); next }
+    /^[ \t-]*[*_`]*source[*_`]*:/ { src = substr(val($0), 1, 60); next }
+    /^[ \t-]*[*_`]*closes[*_`]*:/ { cl[++ncl] = jval($0); next }
+    /^[ \t-]*[*_`]*artifact_sha_before[*_`]*:/ { see(part); nb[part]++; if (!(part in sb)) sb[part] = sha(val($0)); next }
+    /^[ \t-]*[*_`]*artifact_sha_after[*_`]*:/ { see(part); if (!(part in sa)) sa[part] = sha(val($0)); next }
+    END {
+      flush()
+      s = "dispositions entries=" all + 0
+      for (i = 1; i <= nv; i++) s = s " " vo[i] "=" tot[vo[i]]
+      print s >> H
+      for (j = 1; j <= np; j++) { p = ord[j]
+        s = "part " p " entries=" ne[p] + 0
+        for (i = 1; i <= nv; i++) if ((p, vo[i]) in nd) s = s " " vo[i] "=" nd[p, vo[i]]
+        if ((p in sb) || (p in sa)) s = s " artifact_sha=" ((p in sb) ? sb[p] : "-") ".." ((p in sa) ? sa[p] : "-") (nb[p] > 1 ? " (first of " nb[p] ")" : "")
+        print s (p == "(record)" ? "" : " marker=" ((p in mark) ? mark[p] : "no-part-file")) >> H }
+      for (k = 1; k <= nr; k++) {
+        if (rd[k] ~ /^escalat/) print substr(row[k] " escalated" ((key[k] in by) ? " closed-by=" by[key[k]] : "") rest[k] tail[k], 1, 200) >> E
+        else print substr(row[k] " " rd[k] rest[k] tail[k], 1, 200) >> O }
+    }' "$LK_T/rd.parts" "$@"
+}
+# lk_findings <out file> <label prefix> <file>...: the review half. Each file goes through the merge own parse_shard
+# (merge-adversarial-shards.sh, sourced in this subshell: its header, severity, id and fence rules, no copy here). The
+# CRITICAL and MAJOR rows go to <out file>; the counts of every file are summed into $LK_T/rd.counts, and $LK_T/rd.hdr
+# holds the last file header row.
+lk_findings() (
+  out="$1" pre="$2"; shift 2
+  [ -f "$LK_SELF/merge-adversarial-shards.sh" ] || exit 1
+  # shellcheck source=/dev/null
+  . "$LK_SELF/merge-adversarial-shards.sh" || exit 1
+  declare -F parse_shard >/dev/null || exit 1
+  : > "$LK_T/rd.x"
+  for f in "$@"; do
+    # shellcheck disable=SC2034
+    CITE=stories OTHER=""
+    grep -q '^sections:' "$f" && CITE=sections
+    parse_shard "$f" > "$LK_T/rd.parse" || exit 1
+    awk -v pre="$pre" -v cite="$CITE" -v X="$LK_T/rd.x" -v HD="$LK_T/rd.hdr" '
+      FILENAME == ARGV[1] {
+        if ($1 == "S") { ns++; sl[ns] = $2; sf[ns] = $3 }
+        else if ($1 == "X") { c[$3]++; if ($3 == "CRITICAL" || $3 == "MAJOR") { cit[$2] = $5; w[$2] = 1 } }
+        else if ($1 == "F" && ($2 == "verdict" || $2 == "resolves_divergence" || $2 ~ /^findings_/)) hd = hd " " (($2 == "findings_critical_paired" && $3 + 0 > 0) ? "paired" : $2) "=" $3
+        next }
+      FNR == 1 { b = FILENAME; sub(/.*\//, "", b) }
+      (FNR in w) { s = ""; for (i = 1; i <= ns; i++) if (sl[i] < FNR) s = " shard=" sf[i]
+        t = $0; sub(/^#+[ \t]+/, "", t); print substr(pre b ":" FNR s " " cite "=" substr(cit[FNR], 1, 40) " " t, 1, 200) }
+      END { print "header" (hd == "" ? " (no provenance counts)" : hd) > HD
+        print c["CRITICAL"] + 0, c["MAJOR"] + 0, c["MINOR"] + 0, c["NIT"] + 0 >> X }' "$LK_T/rd.parse" "$f" >> "$out" || exit 1
   done
-  [ -n "$step" ] || lk_usage
-  case "$pass" in ''|[0-9]*) : ;; *) lk_usage ;; esac
-  lk_sprint || { lk_absent "sprint id (sprint-status.sh sprint-id; pass --sprint N)"; return 0; }
-  sd="$LK_PA/s$LK_SPRINT/shards"
-  [ -d "$sd" ] || { lk_absent "$(lk_rel "$sd")/"; return 0; }
-  if [ -z "$pass" ]; then
-    for d in "$sd/$step"-p[0-9]* "$sd/$step"-*-p[0-9]*; do
-      [ -d "$d" ] || continue
-      k="${d##*-p}"; case "$k" in ''|*[!0-9]*) continue ;; esac
-      [ "$k" -gt "$best" ] && best="$k"
-    done
-    [ "$best" -gt 0 ] || { lk_absent "shard dir $(lk_rel "$sd")/$step-p<N> or $step-*-p<N>"; return 0; }
-    pass="$best"
+  awk '{ a += $1; b += $2; c += $3; d += $4 } END { print "body CRITICAL=" a + 0 " MAJOR=" b + 0 " MINOR=" c + 0 " NIT=" d + 0 }' "$LK_T/rd.x" > "$LK_T/rd.counts"
+)
+# lk_unmerged <dir>: true when the merge's own dispatch-time answer for it is SKIP, a directory name no convergence merge
+# takes. The one such directory a merge does read is requirements-elicitation (its --elicitation form), which the caller
+# leaves out.
+lk_unmerged() {
+  case "$1" in *-p[0-9]*) return 1 ;; esac
+  case "$(bash "$LK_SELF/merge-adversarial-shards.sh" --check-shard-dir "$1" 2>/dev/null < /dev/null)" in SKIP*) return 0 ;; esac
+  return 1
+}
+# lk_round_dir <dir>: its counts to LK_OUT; its detail rows to the round.* files lk_round prints after every directory.
+lk_round_dir() {
+  local d="$1" b kind rec par f ln seats="" nm=0 ns=0 key jp n
+  d="${d%/}"; b="${d##*/}"
+  # The record is derived from the directory name, never from a path the plan carries.
+  par="$(dirname "$d")"; [ "${par##*/}" = shards ] && par="$(dirname "$par")"
+  rec="$par/$b.md"
+  case "$b" in
+    *-repair|*-repair-p[0-9]*) kind=repair ;;
+    *) kind=review
+       case "$b" in *-p[0-9]*) [ -f "$rec" ] && [ ! -f "$par/${b%-p*}-adversarial-p${b##*-p}.md" ] || rec="$par/${b%-p*}-adversarial-p${b##*-p}.md" ;; esac ;;
+  esac
+  : > "$LK_T/rd.head"; : > "$LK_T/rd.parts"; : > "$LK_T/rd.esc"; : > "$LK_T/rd.find"
+  for f in "$d"/*.md; do
+    [ -f "$f" ] || continue; seats="$seats $f"; ns=$((ns + 1))
+    ln="$(awk 'NF { n = NR; l = $0 } END { if (n) print n ":" l }' "$f")"
+    case "${ln#*:}" in
+      seat-complete:*|repair-complete:*) nm=$((nm + 1)); printf '%s:%s\n' "$(lk_rel "$f")" "$(printf '%s' "$ln" | cut -c1-180)" >> "$LK_T/round.marked"; echo "${f##*/} complete" >> "$LK_T/rd.parts" ;;
+      *) printf '%s:%s no seat-complete: last line\n' "$(lk_rel "$f")" "${ln%%:*}" >> "$LK_T/round.detail"; echo "${f##*/} none" >> "$LK_T/rd.parts" ;;
+    esac
+  done
+  lk_row "$(lk_rel "$d")/ seats=$ns marked=$nm kind=$kind"
+  jp="$d/.join-plan"
+  if [ "$LK_NOPLAN" -eq 0 ] && [ -f "$jp" ]; then
+    n=0
+    for key in JOINED ESCALATED-COUNT CROSS-COUNT LANE-COUNT FANIN-COUNT WORKLIST-COUNT; do lk_numbered "$jp" "^$key:" 1 && n=$((n + 1)); done
+    [ "$n" -gt 0 ] || lk_row "$(lk_rel "$jp"): no JOINED or COUNT line"
+    grep -nE '^(CROSS|CROSS-OPEN):' "$jp" | cut -c1-180 | sed "s#^#$(lk_rel "$jp"):#" >> "$LK_T/rd.esc"
+    [ -s "$rec" ] || grep -nE '^ESCALATED:' "$jp" | cut -c1-180 | sed "s#^#$(lk_rel "$jp"):#" >> "$LK_T/rd.esc"
+    grep -nE '^(LANE|LANE-ITEM|FANIN):' "$jp" | cut -c1-180 | sed "s#^#$(lk_rel "$jp"):#" >> "$LK_T/round.lane"
   fi
-  lk_row "round $step pass=$pass sprint=$LK_SPRINT"
-  # Every directory's summary rows first, then the per-seat rows (wait-for-deliverable's non-DELIVERED lines, unmarked
-  # seats, marked seats), so the cap truncates seat detail and never a directory's STATUS or join keys.
-  local det="$LK_T/round.detail" mk="$LK_T/round.marked" wl="$LK_T/round.wfd" nm
-  : > "$det"; : > "$mk"; : > "$wl"
-  k=0
-  for d in "$sd/$step-p$pass" "$sd/$step"-*-p"$pass"; do
-    [ -d "$d" ] || continue; k=$((k + 1))
-    seats=""; for f in "$d"/*.md; do [ -f "$f" ] && seats="$seats $f"; done
-    nm=0
-    for f in $seats; do
-      ln="$(awk 'NF { n = NR; l = $0 } END { if (n) print n ":" l }' "$f")"
-      case "${ln#*:}" in
-        seat-complete:*|repair-complete:*) nm=$((nm + 1)); printf '%s:%s\n' "$(lk_rel "$f")" "$(printf '%s' "$ln" | cut -c1-180)" >> "$mk" ;;
-        *) printf '%s:%s no seat-complete: last line\n' "$(lk_rel "$f")" "${ln%%:*}" >> "$det" ;;
-      esac
-    done
-    lk_row "$(lk_rel "$d")/ seats=$(printf '%s' "$seats" | wc -w | tr -d ' ') marked=$nm"
-    jp="$d/.join-plan"
-    if [ -f "$jp" ]; then
-      lk_numbered "$jp" '^(JOINED|LANE-COUNT|ESCALATED-COUNT|SERIAL-REQUIRED|COUNT|LANE|FANIN):' 8 || lk_row "$(lk_rel "$jp"): no JOINED/COUNT/LANE/FANIN line"
-      last="$(awk '$1 == "JOINED:" { print $2; exit }' "$jp")"
-      if [ -n "$last" ]; then if [ -s "$last" ] || [ -s "$LK_ROOT/$last" ]; then lk_row "joined-record $(lk_rel "$last") present"; else lk_absent "joined record $(lk_rel "$last")"; fi; fi
-    else lk_absent "$(lk_rel "$jp") (not joined)"; fi
-    f="$d/.findings-partition"
-    [ -f "$f" ] && lk_row "$(lk_rel "$f"): $(awk -F'\t' '!/^#/ && NF { c[$1]++ } END { for (l in c) printf "%s=%d ", l, c[l] }' "$f")"
-    if [ -n "$seats" ]; then
-      # shellcheck disable=SC2086
-      ( cd "$LK_ROOT" && bash "$LK_SELF/wait-for-deliverable.sh" --status --complete $seats 2>&1 < /dev/null ) > "$LK_T/wfd.out"
-      grep -E '^STATUS' "$LK_T/wfd.out" | sed "s#^#$(lk_rel "$d")/ #" | cut -c1-200 >> "$LK_OUT"
-      grep -E '^(WAITING|UNFINISHED|UNSETTLED|DISPATCH)' "$LK_T/wfd.out" | awk -v r="$LK_ROOT/" '
-        { i = index($0, r); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(r)); print substr($0, 1, 200) }' >> "$wl"
-    fi
+  if [ -s "$rec" ]; then lk_row "record $(lk_rel "$rec")"
+  elif [ "$b" != requirements-elicitation ] && [ "$kind" = review ] && lk_unmerged "$d"; then lk_row "record none: no merge reads $(lk_rel "$d")/, the shard files are the record"
+  elif [ "$kind" = review ]; then lk_absent "merged pass $(lk_rel "$rec") (not merged)"
+  elif [ -f "$jp" ]; then lk_absent "joined record $(lk_rel "$rec")"
+  else lk_absent "$(lk_rel "$jp") (not joined)"; fi
+  f="$d/.findings-partition"
+  [ -f "$f" ] && lk_row "$(lk_rel "$f"): $(awk -F'\t' '!/^#/ && NF { c[$1]++ } END { for (l in c) printf "%s=%d ", l, c[l] }' "$f")"
+  if [ -n "$seats" ]; then
+    # shellcheck disable=SC2086
+    ( cd "$LK_ROOT" && bash "$LK_SELF/wait-for-deliverable.sh" --status --complete $seats 2>&1 < /dev/null ) > "$LK_T/wfd.out"
+    grep -E '^STATUS' "$LK_T/wfd.out" | sed "s#^#$(lk_rel "$d")/ #" | cut -c1-200 >> "$LK_OUT"
+    grep -E '^(WAITING|UNFINISHED|UNSETTLED|DISPATCH)' "$LK_T/wfd.out" | awk -v r="$LK_ROOT/" '
+      { i = index($0, r); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(r)); print substr($0, 1, 200) }' >> "$LK_T/round.wfd"
+  fi
+  # The rows below name a file by its basename: the `record` row above, or the directory row, carries its path.
+  if [ -s "$rec" ]; then set -- "" "$rec"; else set -- "$b/" $seats; fi
+  if [ $# -gt 1 ]; then
+    if [ "$kind" = repair ]; then
+      lk_disp "$@" || lk_absent "dispositions of $(lk_rel "$d")/ (its entries could not be read)"
+      cat "$LK_T/rd.head" >> "$LK_OUT"
+    elif lk_findings "$LK_T/rd.find" "$@"; then
+      [ -s "$rec" ] && cat "$LK_T/rd.hdr" >> "$LK_OUT"
+      cat "$LK_T/rd.counts" >> "$LK_OUT"
+    else lk_absent "finding rows of $(lk_rel "$d")/ (merge-adversarial-shards.sh parse_shard is not beside look.sh, or failed)"; fi
+  fi
+  cat "$LK_T/rd.esc" >> "$LK_T/round.esc"
+  if [ -s "$rec" ] || [ "$nm" -eq "$ns" ]; then cat "$LK_T/rd.find" >> "$LK_T/round.find"; else cat "$LK_T/rd.find" >> "$LK_T/round.open"; fi
+}
+lk_round() {
+  local step="" pass="" dir="" sd d k best=0 rest
+  LK_NOPLAN=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --pass) [ $# -ge 2 ] || lk_usage; pass="$2"; shift 2 ;;
+      --dir)  [ $# -ge 2 ] || lk_usage; dir="$2"; shift 2 ;;
+      --from) [ $# -ge 2 ] || lk_usage; LK_FROM="$2"; shift 2 ;;
+      --no-plan) LK_NOPLAN=1; shift ;;
+      -*) lk_usage ;;
+      *) [ -z "$step" ] || lk_usage; step="$1"; shift ;;
+    esac
   done
-  [ "$k" -gt 0 ] || lk_absent "shard dir $(lk_rel "$sd")/$step-p$pass or $step-*-p$pass"
-  cat "$wl" "$det" "$mk" >> "$LK_OUT"
+  case "$pass" in ''|[0-9]*) : ;; *) lk_usage ;; esac
+  case "$LK_FROM" in ''|0*|*[!0-9]*) lk_usage ;; esac
+  for k in marked detail wfd esc find open lane; do : > "$LK_T/round.$k"; done
+  if [ -n "$dir" ]; then
+    [ -z "$step$pass" ] || lk_usage
+    case "$dir" in /*) d="$dir" ;; *) d="$LK_ROOT/$dir"; [ -d "$d" ] || d="$PWD/$dir" ;; esac
+    [ -d "$d" ] || { lk_absent "shard dir $dir"; return 0; }
+    d="$(cd "$d" && pwd)"
+    rest="--dir $(lk_rel "$d")"
+    lk_round_dir "$d"
+  else
+    [ -n "$step" ] || lk_usage
+    lk_sprint || { lk_absent "sprint id (sprint-status.sh sprint-id; pass --sprint N)"; return 0; }
+    sd="$LK_PA/s$LK_SPRINT/shards"
+    [ -d "$sd" ] || { lk_absent "$(lk_rel "$sd")/"; return 0; }
+    if [ -z "$pass" ]; then
+      for d in "$sd/$step"-p[0-9]* "$sd/$step"-*-p[0-9]*; do
+        [ -d "$d" ] || continue
+        k="${d##*-p}"; case "$k" in ''|*[!0-9]*) continue ;; esac
+        [ "$k" -gt "$best" ] && best="$k"
+      done
+      [ "$best" -gt 0 ] || { lk_absent "shard dir $(lk_rel "$sd")/$step-p<N> or $step-*-p<N>"; return 0; }
+      pass="$best"
+    fi
+    lk_row "round $step pass=$pass sprint=$LK_SPRINT"
+    rest="$step --pass $pass"
+    k=0
+    for d in "$sd/$step-p$pass" "$sd/$step"-*-p"$pass"; do
+      [ -d "$d" ] || continue; k=$((k + 1))
+      lk_round_dir "$d"
+    done
+    [ "$k" -gt 0 ] || lk_absent "shard dir $(lk_rel "$sd")/$step-p$pass or $step-*-p$pass"
+  fi
+  # Every directory's counts are already out, so the cap cuts detail and never a count.
+  cat "$LK_T/round.esc" "$LK_T/round.find" "$LK_T/round.lane" "$LK_T/round.wfd" "$LK_T/round.detail" "$LK_T/round.open" "$LK_T/round.marked" >> "$LK_OUT"
+  [ "$LK_NOPLAN" -eq 0 ] || rest="$rest --no-plan"
+  if [ "$PWD" = "$LK_ROOT" ]; then LK_MORE="$(lk_rel "$LK_SELF")/look.sh ${LK_SPRINT:+--sprint $LK_SPRINT }round $rest"
+  else LK_MORE="$LK_SELF/look.sh --root $LK_ROOT ${LK_SPRINT:+--sprint $LK_SPRINT }round $rest"; fi
 }
 
 # --- script ---------------------------------------------------------------------------------------------------------
@@ -547,9 +713,13 @@ esac
 # --- the output contract: cap, then the closing count -----------------------------------------------------------------
 LK_N="$(grep -c . "$LK_OUT")" || LK_N=0
 LK_U="$(grep -cE '^(ABSENT|UNRESOLVED) ' "$LK_OUT")" || LK_U=0
-awk 'BEGIN { b = 0 } { b += length($0) + 1; if (NR > 59 || b > 4096) { exit } print }' "$LK_OUT"
-LK_SHOWN="$(awk 'BEGIN { b = 0 } { b += length($0) + 1; if (NR > 59 || b > 4096) { exit } n = NR } END { print n + 0 }' "$LK_OUT")"
-[ "$LK_SHOWN" -ge "$LK_N" ] || echo "TRUNCATED $((LK_N - LK_SHOWN)) more rows (narrow the query)"
+# Rows LK_FROM.. are printed (1 but for `round --from`); LK_LAST is the last one that fits.
+LK_LAST="$(awk -v a="$LK_FROM" -v o="$LK_T/shown" 'NR < a { n = NR; next } { b += length($0) + 1; if (NR - a >= 59 || b > 4096) exit; print > o; n = NR } END { print n + 0 }' "$LK_OUT")"
+[ ! -f "$LK_T/shown" ] || cat "$LK_T/shown"
+if [ "$LK_LAST" -lt "$LK_N" ]; then
+  if [ -n "$LK_MORE" ]; then echo "TRUNCATED $((LK_N - LK_LAST)) more rows (the rest: $LK_MORE --from $((LK_LAST + 1)))"
+  else echo "TRUNCATED $((LK_N - LK_LAST)) more rows (narrow the query)"; fi
+fi
 echo "look: $LK_N rows, $LK_U unresolved"
 exit 0
 }

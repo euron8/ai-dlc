@@ -1,6 +1,9 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output). The validator is
 # sourced once and called in process (inproc row); it starts only in its cli cells (cells.decl).
-7 *
+# layer-drift.sh never starts: its 4 drives are the inproc row (ld_eng).
+3 *
 0 core/scripts/artifact-path-config.sh
 1 core/scripts/validate-layer-entries.sh
 3 inproc:core/scripts/validate-layer-entries.sh
+0 core/skills/ai-dlc-update/reconcile/layer-drift.sh
+4 inproc:core/skills/ai-dlc-update/reconcile/layer-drift.sh

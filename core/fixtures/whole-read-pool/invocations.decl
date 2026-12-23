@@ -1,4 +1,6 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-56 *
+45 *
 2 core/scripts/validate-artifact-budget.sh
+0 core/hooks/ai-dlc-context-sensor.sh
 43 inproc:core/scripts/validate-artifact-budget.sh
+11 inproc:core/hooks/ai-dlc-context-sensor.sh

@@ -29,6 +29,7 @@
 #    match every CTX_PREFIXES x CTX_TOOLS name; invariant I132 of
 #    scripts/validate-enforcement-map.sh fails the push on one it misses.
 
+prot_main() {
 set -u
 
 # -----------------------------------------------------------------------------
@@ -350,3 +351,6 @@ if [ ${#ALL_PATHS[@]} -gt 0 ]; then
 fi
 
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+prot_main "$@"

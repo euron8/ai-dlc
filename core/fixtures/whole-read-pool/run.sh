@@ -85,8 +85,6 @@ else
 fi
 export AI_DLC_WINDOW_LIB="$WINLIB"
 
-echo "HERMETIC-CONSUMED core/scripts/validate-artifact-budget.sh"
-
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
 trap 'rm -rf "$WORK"' EXIT
@@ -125,6 +123,31 @@ case "$_vh" in
   *) bad "$VALIDATOR carries one half of the in-process wrap (vab_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive"
      report_end whole-read-pool ;;
 esac
+# THE SECOND SUBJECT, the context sensor arm 8d asks, is gated the same way before anything is loaded.
+SENSOR="$ROOT/core/hooks/ai-dlc-context-sensor.sh"
+[ -f "$SENSOR" ] || SENSOR="$ROOT/.claude/hooks/ai-dlc-context-sensor.sh"
+[ -f "$SENSOR" ] || { echo "FIXTURE ERROR: ai-dlc-context-sensor.sh not found in either layout" >&2; exit 2; }
+sensor_halves() { # -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF 'csen_main() {' "$SENSOR"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $SENSOR (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SENSOR"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $SENSOR (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_sh="$(sensor_halves)" || exit 2
+case "$_sh" in
+  11) : ;;
+  00) echo "SKIP: whole-read-pool: $SENSOR predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$SENSOR carries one half of the in-process wrap (csen_main line, column-0 source guard: $_sh) -- a respelled subject this fixture cannot drive"
+     report_end whole-read-pool ;;
+esac
+# Named only past both gates: a SKIP above names no `!` input, so on a consumer core/scripts/hermetic-run.sh excuses the inputs and
+# records a PENDING row, not an ordinary pass.
+echo "HERMETIC-CONSUMED core/scripts/validate-artifact-budget.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-sensor.sh"
 inproc_load "$VALIDATOR" || { echo "FIXTURE ERROR: could not load $VALIDATOR" >&2; exit 2; }
 vab_ip() { inproc_run "$VALIDATOR" vab_main "$@"; }
 # vab_eqv <cell-id> <args...> -> $EQ/<id>.{ip,cl}.{out,err,rc}: the in-process answer and the program's, for the cli cell.
@@ -462,24 +485,23 @@ fi
 # library. Drive BOTH over one id set and require the same number. The sensor runs in a
 # sandbox project with no autoCompactWindow, no runtime window file and no launcher env,
 # so its effective_window IS the model window; the validator's is pool * 100 / 33.
-if [ -f "$ROOT/core/hooks/ai-dlc-context-sensor.sh" ]; then
-  SENSOR="$ROOT/core/hooks/ai-dlc-context-sensor.sh"
-elif [ -f "$ROOT/.claude/hooks/ai-dlc-context-sensor.sh" ]; then
-  SENSOR="$ROOT/.claude/hooks/ai-dlc-context-sensor.sh"
-else
-  echo "FIXTURE ERROR: ai-dlc-context-sensor.sh not found in either layout" >&2
-  exit 2
-fi
 SP="$WORK/sensor-proj"
 mkdir -p "$SP/_bmad-output" "$SP/.claude" "$WORK/sensor-home" || exit 2
 : > "$SP/_bmad-output/pipeline-snapshot.md"
+# Each pass loads the sensor in its own subshell, so the validator stays the loaded subject of this shell. A pass that does
+# not exit 0 answers `exit-<n>`, which no arm accepts as a window.
 sensor_window() { # sensor_window <model id> -> the sensor's effective_window
+  local rc
   rm -f "$SP/_bmad-output/.context-sensor-state"
   printf '{"type":"assistant","isSidechain":false,"message":{"model":"%s","usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":1000}}}\n' \
     "$1" > "$WORK/sensor-t.jsonl"
   printf '{"transcript_path":"%s","session_id":"t"}' "$WORK/sensor-t.jsonl" \
-    | env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_PROJECT_DIR="$SP" CLAUDE_CONFIG_DIR="$WORK/sensor-home" \
-        AI_DLC_WINDOW_FILE="$WORK/no-window.json" bash "$SENSOR" >/dev/null 2>&1
+    | ( unset CLAUDE_CODE_AUTO_COMPACT_WINDOW
+        inproc_load "$SENSOR" || exit 124
+        CLAUDE_PROJECT_DIR="$SP" CLAUDE_CONFIG_DIR="$WORK/sensor-home" AI_DLC_WINDOW_FILE="$WORK/no-window.json" \
+          inproc_run "$SENSOR" csen_main ) >/dev/null 2>&1
+  rc=$?
+  [ "$rc" = 0 ] || { printf 'exit-%s' "$rc"; return; }
   sed -n 's/^effective_window=//p' "$SP/_bmad-output/.context-sensor-state" 2>/dev/null | head -1
 }
 validator_window() { # validator_window <validator> <model id>

@@ -15,6 +15,17 @@ core/scripts/validate-steering-budget.sh
 core/scripts/validate-artifact-budget.sh
 # The real producer of a sealed `sha=` marker: the CS1 arm seals the reference sibling with its --mark (BL-974).
 !core/scripts/wait-for-deliverable.sh
+# The RND arms (BL-819) run round-run.sh over the real merge: it starts look.sh (which starts wait-for-deliverable.sh,
+# which sources wfd-start-of.sh) and
+# snapshot-update.sh, whose checks are the three validators and the sprint reader below.
+!core/scripts/round-run.sh
+!core/scripts/look.sh
+core/scripts/wfd-start-of.sh
+core/scripts/snapshot-update.sh
+core/scripts/validate-held-stories.sh
+core/scripts/validate-snapshot-conservation.sh
+core/scripts/sprint-status.sh
+core/schemas/sprint-status.json
 core/schemas/provenance-block.json
 # The shared fixture lib this fixture sources (run.sh:2 preamble.sh; lib.sh sources none), file by file: the whole
 # directory keyed every push that touched an unrelated lib file.

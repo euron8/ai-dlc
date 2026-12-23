@@ -22,6 +22,14 @@ cli core/hooks/ai-dlc-recover.sh cli-rec-silent
 cli core/hooks/ai-dlc-recover-gate.sh cli-rgt-silent
 cli core/hooks/ai-dlc-recover-gate.sh cli-rgt-rewrite
 cli core/hooks/ai-dlc-recover-gate.sh cli-rgt-deny
+# ai-dlc-precompact.sh runs as a program from each pre-compaction world's .claude/hooks/, once a world (run.sh pc_fire):
+# id hk-pre-pc.<world>-1.
+cli core/hooks/ai-dlc-precompact.sh hk-pre-pc.base-1
+cli core/hooks/ai-dlc-precompact.sh hk-pre-pc.real-1
+cli core/hooks/ai-dlc-precompact.sh hk-pre-pc.absent-1
+cli core/hooks/ai-dlc-precompact.sh hk-pre-pc.fails-1
+cli core/hooks/ai-dlc-precompact.sh hk-pre-pc.hang-1
+cli core/hooks/ai-dlc-precompact.sh hk-pre-pc.stuck-1
 # The recover and handoff-entry hooks start the world's own scripts/ai-dlc/gate-checkpoint.sh, the checkpoint's installed
 # path. Those child starts are the nested rows; an in-process pass is the parent through its #inproc marker.
 nested core/hooks/ai-dlc-recover.sh core/scripts/gate-checkpoint.sh why=the recover hook asks the world's installed checkpoint for the open gate and closes a gate the lead left

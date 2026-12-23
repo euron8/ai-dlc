@@ -447,13 +447,13 @@ fi
 POSITION="$(awk '/^## Pipeline Position/{f=1;next} /^## /{f=0} f' "$SNAPSHOT" 2>/dev/null \
   | head -c "$POSITION_MAX_BYTES" | sed -E 's/[[:space:]]+$//')"
 
-# DROPPABLE, like the excerpt: the note says to read the sidecar only if the snapshot leaves a
-# gap, so it is a convenience and never the payload. The budget section below drops it first
-# when the wrapped block would otherwise reach the cliff.
+# DROPPABLE, like the excerpt: the sidecar repeats what the records on disk hold (its round state is
+# what `look.sh round` prints), so it saves look-ups and is never the payload. The budget section
+# below drops it first when the wrapped block would otherwise reach the cliff.
 SIDECAR_NOTE=""
-[ -f "$SIDECAR" ] && SIDECAR_NOTE="Mechanical state captured immediately before this compaction (branch, last
-commit, working tree, sprint status, gate-log tail) is at
-\`${SIDECAR#"$PROJECT_DIR"/}\`. Read it only if the snapshot leaves a gap."
+[ -f "$SIDECAR" ] && SIDECAR_NOTE="Mechanical state captured immediately before this compaction (git state,
+sprint status, gate log, round state, open-escalation list) is at
+\`${SIDECAR#"$PROJECT_DIR"/}\`. Read it before any round look-up."
 
 # A gate in flight leaves a per-check ledger under .gate-checkpoint/; its newest file names
 # the live nonce. Resolved HERE so the injected block can say which nonce to resume rather

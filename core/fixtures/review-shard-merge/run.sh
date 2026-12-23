@@ -211,6 +211,7 @@ rsm_check "$(rsm_up core/scripts/wait-for-deliverable.sh scripts/ai-dlc/wait-for
 rsm_check "$(rsm_up core/hooks/ai-dlc-content-seal.sh .claude/hooks/ai-dlc-content-seal.sh)" acs_main
 rsm_check "$(rsm_up core/scripts/record-only-diff.sh scripts/ai-dlc/record-only-diff.sh)" ro_main
 rsm_check "$(rsm_up core/scripts/sprint-status.sh scripts/ai-dlc/sprint-status.sh)" ss_main
+rsm_check "$(rsm_up core/scripts/partition-document.sh scripts/ai-dlc/partition-document.sh)" pdoc_main
 if [ -n "$_rsm_pre" ]; then echo "SKIP: $NAME:$_rsm_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 . "$(cd "$HERE/../lib" && pwd)/world.sh" || { echo "FIXTURE BROKEN: cannot source lib/world.sh" >&2; exit 2; }
 . "$HERE/lib.sh"
@@ -224,6 +225,7 @@ echo "HERMETIC-CONSUMED core/scripts/wait-for-deliverable.sh"
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-content-seal.sh"
 echo "HERMETIC-CONSUMED core/scripts/record-only-diff.sh"
 echo "HERMETIC-CONSUMED core/scripts/sprint-status.sh"
+echo "HERMETIC-CONSUMED core/scripts/partition-document.sh"
 
 # ---------------------------------------------------------------------------------- the arms
 echo "$NAME:"

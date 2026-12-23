@@ -50,16 +50,43 @@ grep -qxF 'vga_main() {' "$VALIDATOR" && grep -qxF '[ "${BASH_SOURCE[0]}" = "$0"
 # has already run it (--expected) to derive the escalated set, so this is the point of first use.
 echo "HERMETIC-CONSUMED $VALIDATOR"
 [ -f "$(dirname "$VALIDATOR")/gate_adjudication.py" ] && echo "HERMETIC-CONSUMED $(dirname "$VALIDATOR")/gate_adjudication.py"
+# The sibling the validator starts for --in-force and --waivers, which FW0 asks in process itself (vlt_main). Its own pre-wrap gate:
+# neither half is a sibling that predates the wrap: FW0_PRE is set, FW0 prints its SKIP (FIXTURE BROKEN in the distribution) and every
+# other arm still runs. One half FAILS.
+SL_V="$(dirname "$VALIDATOR")/validate-suppression-lifetime.sh"
+[ -r "$SL_V" ] || { echo "FIXTURE ERROR: cannot read $SL_V" >&2; exit 2; }
+echo "HERMETIC-CONSUMED $SL_V"
+FW0_PRE=0; _sl_d=0; _sl_g=0
+grep -qxF 'vlt_main() {' "$SL_V" && _sl_d=1
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SL_V" && _sl_g=1
+case "$_sl_d$_sl_g" in
+  11) : ;;
+  00) FW0_PRE=1 ;;
+  *) bad "validate-suppression-lifetime.sh carries one half of the in-process wrap (vlt_main line, column-0 source guard: $_sl_d$_sl_g) -- a respelled subject this fixture cannot drive"
+     report_end gate-adjudication ;;
+esac
 
 # IN PROCESS (BL-878). The validator is asked through vga_f / vga, which hand the file to lib/inproc.sh's inproc_run:
 # nothing is loaded into this shell, inproc_run sources the file inside its own fresh-bash subshell and calls vga_main
-# there, logged under the subject's path (the one `inproc:` row). The operand is a literal tail, "${_f%/*}/validate-gate-adjudication.sh",
+# there, logged under the subject's path (its `inproc:` row). The operand is a literal tail, "${_f%/*}/validate-gate-adjudication.sh",
 # so arm P2 of scripts/validate-fixture-invocations.sh resolves it; the case refuses (125) any other basename.
 # The programs run end to end only in the cells of cells.decl (cli-pass, cli-defect, cli-refuse).
+# vga_mark <subject path>: in the pass's own subshell, the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS
+# PARENT"): validate-suppression-lifetime.sh, which the validator starts as a program, is logged under it and covered by cells.decl's
+# nested row. EVERY pass of the validator carries one, this fixture's here and seed.sh's one there (the judge's marker-row
+# equality). The id comes from a counter FILE, since a pass may run in a $( ).
+GA_MKF="$WORK/.vga-marks"; : > "$GA_MKF"
+vga_mark() {
+  local _n
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  _n="$(wc -l < "$GA_MKF" | tr -d ' ')"; echo x >> "$GA_MKF"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$_n" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$_n"
+}
 vga_f() { # vga_f <file> [args...] -> vga_main's stdout, stderr and exit, logged as a pass of $VALIDATOR
   local _f="$1"; shift
   case "$_f" in */validate-gate-adjudication.sh) ;; *) echo "FIXTURE BROKEN: vga_f was handed $_f, not a validate-gate-adjudication.sh" >&2; return 125 ;; esac
-  ( [ "$_f" = "$VALIDATOR" ] || INPROC_LOADED="$VALIDATOR"; inproc_run "${_f%/*}/validate-gate-adjudication.sh" vga_main "$@" )
+  ( [ "$_f" = "$VALIDATOR" ] || INPROC_LOADED="$VALIDATOR"; vga_mark "$VALIDATOR"; inproc_run "${_f%/*}/validate-gate-adjudication.sh" vga_main "$@" )
 }
 vga() { vga_f "$VALIDATOR" "$@"; }
 
@@ -898,18 +925,23 @@ fw_score "FW1-FW10 (the shipped validator)" "$VALIDATOR"
 # BOTH spacings; the sibling reads them. A RESOLVED entry naming X FIRES over them (a waived
 # FAIL is failing), and is silent over the PASS twin, so the two differ by the verdict alone.
 # Both spacings carry the latest row in turn: the full file ends spaced, its first gate unspaced.
-GM_WAIVED_U="$WORK/gm-waived-unspaced-latest.jsonl"
-head -2 "$GM_WAIVED" > "$GM_WAIVED_U"
-SL_V="$(dirname "$VALIDATOR")/validate-suppression-lifetime.sh"
-fw0() { bash "$SL_V" --escalations "$ESC_FW0_RESOLVED" --gate-metrics "$1" --enforcement-map "$MAP" > "$SOUT" 2>&1; RC=$?; }
-fw0 "$GM_WAIVED";      fw0a="$RC"; fw0a_m=0; has "recorded FAILING" && fw0a_m=1
-fw0 "$GM_WAIVED_U";    fw0b="$RC"; fw0b_m=0; has "recorded FAILING" && fw0b_m=1
-fw0 "$GM_WAIVED_PASS"; fw0c="$RC"
-[ "$fw0c" -eq 0 ] || sed 's/^/        FW0-pass-twin: /' "$SOUT" | head -6
-if [ "$fw0a" -eq 1 ] && [ "$fw0a_m" -eq 1 ] && [ "$fw0b" -eq 1 ] && [ "$fw0b_m" -eq 1 ] && [ "$fw0c" -eq 0 ]; then
-  ok "FW0: consumer-shaped FAIL_WAIVED rows (latest spaced, and latest unspaced) are read as FAILING, never PASS; the PASS twin is clean"
+if [ "$FW0_PRE" = 1 ]; then
+  echo "SKIP FW0: $SL_V predates the in-process wrap; its three cells were not checked"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 else
-  bad "FW0: a FAIL_WAIVED gate-metrics row read as PASS (spaced rc=$fw0a/$fw0a_m unspaced rc=$fw0b/$fw0b_m pass-twin rc=$fw0c)"
+  GM_WAIVED_U="$WORK/gm-waived-unspaced-latest.jsonl"
+  head -2 "$GM_WAIVED" > "$GM_WAIVED_U"
+  # A failed load is exit 125, 126 or 127, never the 1 or 0 the arm below requires.
+  fw0() { ( INPROC_LOADED=""; inproc_run "${SL_V%/*}/validate-suppression-lifetime.sh" vlt_main --escalations "$ESC_FW0_RESOLVED" --gate-metrics "$1" --enforcement-map "$MAP" ) > "$SOUT" 2>&1; RC=$?; }
+  fw0 "$GM_WAIVED";      fw0a="$RC"; fw0a_m=0; has "recorded FAILING" && fw0a_m=1
+  fw0 "$GM_WAIVED_U";    fw0b="$RC"; fw0b_m=0; has "recorded FAILING" && fw0b_m=1
+  fw0 "$GM_WAIVED_PASS"; fw0c="$RC"
+  [ "$fw0c" -eq 0 ] || sed 's/^/        FW0-pass-twin: /' "$SOUT" | head -6
+  if [ "$fw0a" -eq 1 ] && [ "$fw0a_m" -eq 1 ] && [ "$fw0b" -eq 1 ] && [ "$fw0b_m" -eq 1 ] && [ "$fw0c" -eq 0 ]; then
+    ok "FW0: consumer-shaped FAIL_WAIVED rows (latest spaced, and latest unspaced) are read as FAILING, never PASS; the PASS twin is clean"
+  else
+    bad "FW0: a FAIL_WAIVED gate-metrics row read as PASS (spaced rc=$fw0a/$fw0a_m unspaced rc=$fw0b/$fw0b_m pass-twin rc=$fw0c)"
+  fi
 fi
 
 # --- restore, once more, after the carve-out arms ---------------------------

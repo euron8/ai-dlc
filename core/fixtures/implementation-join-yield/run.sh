@@ -61,8 +61,7 @@ STOP_HOOK="$(pick "$HERE/../../hooks/ai-dlc-continue.sh" \
                   "$HERE/../../../.claude/hooks/ai-dlc-continue.sh" \
                   "$HERE/../../../core/hooks/ai-dlc-continue.sh")"
 [ -n "$STOP_HOOK" ] || { echo "FIXTURE ERROR: cannot locate ai-dlc-continue.sh" >&2; exit 2; }
-_HD="$(cd "$(dirname "$STOP_HOOK")" && pwd)"; echo "HERMETIC-CONSUMED $_HD/ai-dlc-continue.sh"
-[ -f "$_HD/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED $_HD/ai-dlc-handoff-pending.sh"
+_HD="$(cd "$(dirname "$STOP_HOOK")" && pwd)"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: cannot source lib/layout.sh" >&2; exit 2; }
@@ -79,6 +78,8 @@ case "$_pw_d$_pw_g" in
   00) echo "SKIP: implementation-join-yield: $STOP_HOOK predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) echo "  FAIL  $STOP_HOOK carries one half of the in-process wrap (hkcont_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled hook this fixture cannot drive" >&2; echo "implementation-join-yield: 1 assertion(s) FAILED" >&2; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $_HD/ai-dlc-continue.sh"
+[ -f "$_HD/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED $_HD/ai-dlc-handoff-pending.sh"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$STOP_HOOK" || { echo "FIXTURE BROKEN: sourcing $STOP_HOOK defined nothing" >&2; exit 2; }
 declare -F hkcont_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $STOP_HOOK defined no hkcont_main" >&2; exit 2; }
@@ -210,6 +211,7 @@ ag_tr() { # ag_tr <out> <age-seconds> <variant>
         case "$3" in
           bg-retro) _bc='bash scripts/ai-dlc/retro-close.sh land 12' ;;
           bg-sic)   _bc="scripts/ai-dlc/sprint-integration-check.sh --onto sprint-1 --base main --suite 'npm test'" ;;
+          bg-round) _bc='scripts/ai-dlc/round-run.sh join -- --sprint 12 --artifact stories --pass 1' ;;
           bg-near)  _bc='bash scripts/ai-dlc/pre-retro-close.sh land 12; scripts/ai-dlc/sprint-integration-check-all.sh --onto sprint-1' ;;
           *)        _bc='scripts/ai-dlc/gate-run.sh arms' ;;
         esac
@@ -331,6 +333,10 @@ rm -rf "$AG_W"
 ag_drive 60 bg-sic
 if ! blocked "$AG_OUT" && ag_named bq1; then ok "background sprint-integration-check.sh with a quoted --suite, no enqueue: ALLOWED via Check 2c, named bq1"
 else bad "background sprint-integration-check.sh: not allowed -- bounded_cmd does not list sprint-integration-check"; fi
+rm -rf "$AG_W"
+ag_drive 60 bg-round
+if ! blocked "$AG_OUT" && ag_named bq1; then ok "background round-run.sh join, no enqueue: ALLOWED via Check 2c, named bq1"
+else bad "background round-run.sh: not allowed -- bounded_cmd does not list round-run"; fi
 rm -rf "$AG_W"
 ag_drive 60 bg-near
 if blocked "$AG_OUT" && ! ag_fired; then ok "background pre-retro-close.sh and sprint-integration-check-all.sh: BLOCKED (a name that only contains a listed name is not in the set)"

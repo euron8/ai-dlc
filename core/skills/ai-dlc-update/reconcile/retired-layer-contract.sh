@@ -118,6 +118,7 @@
 #   2  a producer this detector reads did not run -- a refusal, never a finding and never a
 #      clean; emit-report.sh renders it as DETECTOR-REFUSED
 
+rlc_main() {
 set -u
 # GLOBBING IS OFF FOR THE WHOLE FILE. The two unquoted word lists below (the rulebook globs and a
 # glob's tree hits) are PATHSPECS and tree paths, never cwd patterns, and used to run under a
@@ -133,9 +134,10 @@ CONSUMER="${4:?}"
 # The rulebook files whose constructs a layer file can legitimately shadow or
 # restate. Derived from setup-sites.md's own `rulebook:` list rather than restated,
 # so a rulebook file added upstream is covered without editing this script.
-# `${0%/*}`, not `dirname`: no fork. A slashless `$0` (`bash x.sh` from this directory) is `.` and
-# `/x.sh` is `/`, which is what `dirname` answered.
-case "$0" in */*) SELF="${0%/*}"; SELF="${SELF:-/}" ;; *) SELF=. ;; esac
+# The file is named by `${BASH_SOURCE[0]:-$0}`: `$0` is the caller when a test has sourced this file. The
+# directory is taken by expansion, not `dirname`: no fork. A slashless name (`bash x.sh` from this
+# directory) is `.` and `/x.sh` is `/`, which is what `dirname` answered.
+case "${BASH_SOURCE[0]:-$0}" in */*) SELF="${BASH_SOURCE[0]:-$0}"; SELF="${SELF%/*}"; SELF="${SELF:-/}" ;; *) SELF=. ;; esac
 SELF="$(cd "$SELF" && pwd)"
 # Every consumer read goes through consumer-read.sh, which refuses a `..` or absolute path.
 . "$SELF/consumer-read.sh" || { echo "retired-layer-contract: cannot source $SELF/consumer-read.sh" >&2; exit 2; }
@@ -552,3 +554,6 @@ else
   # in the thing being measured rather than a reworded sentence.
   echo "retired-layer-contract: NOTE — $(count_of "$RETIRED") retired shape(s) checked against $scanned layer file(s), plus $(count_of "$RETIRED_PATHS") retired rulebook path(s) over the same corpus; no match. $LIMIT" >&2
 fi
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+rlc_main "$@"

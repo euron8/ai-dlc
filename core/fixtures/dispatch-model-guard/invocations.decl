@@ -12,6 +12,8 @@
 2 core/scripts/render-brief.sh
 # The checkpoint script runs only as a copy installed into each world, never at its sandbox path.
 3 core/scripts/gate-checkpoint.sh
+# the in-process twin of cli-lv-ckpt-record
+1 inproc:core/scripts/gate-checkpoint.sh
 3 core/hooks/ai-dlc-dispatch-guard.sh
 # BL-1186 (stack build, 0.1296.0): E3's dispatch-guard 1/1 brief cells: 395 -> 398. Measured by the counted seed on the stacked commit.
 # 274-F (BL-1175 8a): party-seat deny cells: 398 -> 407, set from a counted run on 20972cccf+F.

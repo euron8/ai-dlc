@@ -35,8 +35,6 @@ else
   exit 2
 fi
 
-echo "HERMETIC-CONSUMED $DETECT"
-
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
 trap 'rm -rf "$WORK"' EXIT
@@ -46,6 +44,7 @@ trap 'rm -rf "$WORK"' EXIT
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE BROKEN: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: sourcing lib/mutant.sh failed" >&2; exit 2; }
 echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
+. "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc-drive.sh" >&2; exit 2; }
 
 # IN PROCESS (BL-878). The detector is SOURCED once into this shell (its guard returns after defining rt_main) and
 # every arm calls rt_main in a subshell, so the detector's own `exit`, `set -u`, `set -f` and EXIT trap stay in that
@@ -69,10 +68,22 @@ if [ "$rt_guard" = 0 ]; then echo "   FAIL  $DETECT defines \`rt_main() {\` but 
 . "$DETECT" || { echo "FIXTURE BROKEN: sourcing $DETECT failed" >&2; exit 2; }
 declare -F rt_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $DETECT defined no rt_main" >&2; exit 2; }
 # One in-process call. pipefail is switched off inside the subshell because the program runs without it.
-# Each call is one fx_inproc pass (the inproc: row), the line before it.
+# Each call is one fx_inproc pass (the inproc: row), the line before it, marked as the parent of the preclassify.sh it starts.
 rt_run() { ( set +o pipefail
+  inproc_mark "$DETECT"
   fx_inproc "$DETECT"
-  rt_main "$@" ); }
+  rt_main "$@" ); drive_note "$?" "$DETECT"; }
+# preclassify.sh, the sibling two arms ask directly, runs in process through prec_drive, behind the same gate.
+PRE="$(dirname "$DETECT")/preclassify.sh"
+grep -qF 'prec_main() {' "$PRE"; pc_def=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PRE"; pc_guard=$?
+case "$pc_def$pc_guard" in
+  00) : ;;
+  11) echo "SKIP: retired-contract-token: $PRE predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) echo "FIXTURE ERROR: $PRE is unreadable or carries one half of the in-process wrap (grep exits: entry line $pc_def, source guard $pc_guard)" >&2; exit 2 ;;
+esac
+echo "HERMETIC-CONSUMED $DETECT"
+echo "HERMETIC-CONSUMED $PRE"
 
 CORE_PATH="core/scripts/validate-artifact-budget.sh"
 DIST="$WORK/dist"
@@ -155,7 +166,7 @@ fi
 # reports nothing, both the flagged and standalone runs are empty and agree for a reason
 # neither owns.
 RTF="$WORK/pc-rows"
-bash "$(dirname "$DETECT")/preclassify.sh" "$DIST" "$BASE_SHA" "$THEIRS_SHA" "$CONS" > "$RTF" 2>/dev/null
+prec_drive "$PRE" "$PRE" "$DIST" "$BASE_SHA" "$THEIRS_SHA" "$CONS" > "$RTF" 2>/dev/null
 RT_STAND="$out"
 RT_FLAG="$(rt_run --bucket-rows "$RTF" "$DIST" "$BASE_SHA" "$THEIRS_SHA" "$CONS" 2>/dev/null)"
 if [ "$(grep -c . "$RTF")" -gt 0 ] && [ -n "$RT_FLAG" ] && [ "$RT_FLAG" = "$RT_STAND" ]; then
@@ -229,7 +240,6 @@ fi
 #   p8  preclassify produced no rows at all         -> refusal, not a clean NOTE
 # Every predicate takes the script to drive, re-seeds its own consumer, and asserts
 # a PRESENCE, so a script that emits nothing fails by construction.
-PRE="$(dirname "$DETECT")/preclassify.sh"
 SECOND_OURS="$CONS/scripts/ai-dlc/second.sh"
 THIRD_OURS="$CONS/scripts/ai-dlc/third.sh"
 # Consumer states. The second core file has no consumer copy except in the all-at-theirs
@@ -338,7 +348,7 @@ p8() {
 # The world p5 drives must PRODUCE preclassify rows, or the wrong fix keyed on "no rows"
 # is indistinguishable from the right one keyed on "opened nothing". Assert that first.
 seed_at_theirs
-nrows="$(bash "$PRE" "$DIST" "$BASE_SHA" "$THEIRS_SHA" "$CONS" 2>/dev/null | grep -c .)" || nrows=0
+nrows="$(prec_drive "$PRE" "$PRE" "$DIST" "$BASE_SHA" "$THEIRS_SHA" "$CONS" 2>/dev/null | grep -c .)" || nrows=0
 if [ "$nrows" -gt 0 ]; then
   ok "control: the ALREADY-AT-THEIRS world yields $nrows preclassify row(s); its CLASSIFY rows are the consumer-deleted second and third files, listed and never opened"
 else
@@ -390,4 +400,5 @@ if ! cmp -s "$EQ/cli-rows.cl.out" "$EQ/cli-note.cl.out" && ! cmp -s "$EQ/cli-not
 else bad "cli cells do not discriminate: two of cli-rows, cli-note and cli-refuse gave the same output"; fi
 
 echo ""
+drive_check retired-contract-token
 report_end retired-contract-token

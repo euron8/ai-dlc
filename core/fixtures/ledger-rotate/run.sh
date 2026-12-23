@@ -51,7 +51,6 @@ while [ "$d" != "/" ]; do
   d="$(dirname "$d")"
 done
 [ -n "$ROT" ] || { echo "FIXTURE ERROR: ledger-rotate.sh not found in either layout" >&2; exit 2; }
-printf 'HERMETIC-CONSUMED %s\n' "$ROT"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
@@ -76,6 +75,7 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # checked first, on its two halves: neither the `lrot_main() {` line nor the column-0 source guard is a
 # subject that predates the wrap, which prints SKIP and exits 0 -- never an ok. Exactly one half is a
 # respelled subject this fixture can no longer drive, which FAILS. An unreadable subject is FIXTURE ERROR.
+# ledger-reverify.sh is asked in process too, through `rv` below, and has the same gate on its lr_main.
 lrot_def=0; lrot_guard=0
 grep -q '^lrot_main() {$' "$ROT"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $ROT (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
@@ -86,6 +86,18 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$ROT"; _gx=$?
 if [ "$lrot_def$lrot_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$lrot_def" = 0 ]; then echo "   FAIL  $ROT carries the column-0 source guard but no \`lrot_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "ledger-rotate: FAIL (1)" >&2; exit 1; fi
 if [ "$lrot_guard" = 0 ]; then echo "   FAIL  $ROT defines \`lrot_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run lrot_main in this shell" >&2; echo "ledger-rotate: FAIL (1)" >&2; exit 1; fi
+lr_def=0; lr_guard=0
+grep -q '^lr_main() {$' "$RV"; _gx=$?
+[ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $RV (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+[ "$_gx" -ne 0 ] || lr_def=1
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$RV"; _gx=$?
+[ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $RV (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+[ "$_gx" -ne 0 ] || lr_guard=1
+if [ "$lr_def$lr_guard" = 00 ]; then echo "SKIP: subject $RV predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+if [ "$lr_def" = 0 ]; then echo "   FAIL  $RV carries the column-0 source guard but no \`lr_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "ledger-rotate: FAIL (1)" >&2; exit 1; fi
+if [ "$lr_guard" = 0 ]; then echo "   FAIL  $RV defines \`lr_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run lr_main in this shell" >&2; echo "ledger-rotate: FAIL (1)" >&2; exit 1; fi
+printf 'HERMETIC-CONSUMED %s\n' "$ROT"
+printf 'HERMETIC-CONSUMED %s\n' "$RV"
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" 2>/dev/null || { echo "FIXTURE BROKEN: core/fixtures/lib/inproc.sh absent beside $HERE" >&2; exit 2; }
 inproc_load "$ROT" || { echo "FIXTURE BROKEN: sourcing $ROT defined nothing" >&2; exit 2; }
@@ -94,6 +106,16 @@ rot() { # <rotator> [args...] -> what `bash <rotator> [args...]` prints and exit
   local _m _rc
   _m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || return 125
   AI_DLC_RECONCILE_MEMO="$_m" inproc_run "$1" lrot_main "${@:2}"; _rc=$?
+  rm -rf "$_m"
+  return "$_rc"
+}
+# rv: ledger-reverify.sh, on a fresh memo. ledger-rotate.sh stays the ONE loaded subject: the empty INPROC_LOADED binds
+# this call only, so the pass sources $RV in its own subshell and is logged under $RV, and later `rot` calls still find
+# ledger-rotate.sh loaded.
+rv() { # [args...] -> what `bash ledger-reverify.sh [args...]` prints and exits with
+  local _m _rc
+  _m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || return 125
+  INPROC_LOADED= AI_DLC_RECONCILE_MEMO="$_m" inproc_run "$RV" lr_main "$@"; _rc=$?
   rm -rf "$_m"
   return "$_rc"
 }
@@ -136,7 +158,7 @@ echo "ledger-rotate:"
 
 before_lines="$(wc -l < "$LEDGER" | tr -d ' ')"
 before_entries="$(entries "$LEDGER")"
-before_verdicts="$(bash "$RV" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$LEDGER" 2>/dev/null)"
+before_verdicts="$(rv "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$LEDGER" 2>/dev/null)"
 # The PRE-ROTATION bytes, kept because assertion 4b needs a second, untouched copy of this
 # ledger to rotate a different way. Taken before assertion 1 so a dry run that wrongly wrote
 # cannot contaminate it.
@@ -234,7 +256,7 @@ after_total=$(( $(wc -l < "$LEDGER" | tr -d ' ') + $(grep -c '' "$ARCH" 2>/dev/n
 # annotated entry is no longer open). It is not a loosening, because every row this fixture
 # cares about losing is identified by its status and subject; the bytes are asserted separately
 # below, across the rotation alone, where nothing may move.
-after_verdicts="$(bash "$RV" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$LEDGER" 2>/dev/null)"
+after_verdicts="$(rv "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$LEDGER" 2>/dev/null)"
 rowset() { cut -f1,2 | sort; }   # status + subject, multiplicity kept
 before_rows="$(printf '%s\n' "$before_verdicts" | rowset)"
 after_rows="$(printf '%s\n' "$after_verdicts" | rowset)"
@@ -353,18 +375,18 @@ verify: theirs_has core/scripts/thing.sh "MARKER_B"
 XCL
 }
 
-# READ INTO A VARIABLE, THEN PROJECT FROM A HERE-STRING. `bash "$RV" … | rowset` is safe today
+# READ INTO A VARIABLE, THEN PROJECT FROM A HERE-STRING. `rv … | rowset` is safe today
 # because `cut` drains its input, but the arms below also feed `grep -q`, and that is the
 # first-match-EPIPE shape I54/I54b exists for.
-xc_verdicts() { bash "$1" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$2" 2>/dev/null; }
+xc_verdicts() { rv "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$1" 2>/dev/null; }
 
-xc_walk() { # <reverify> <ledger-dir> -> writes v1/v2/v3 raw verdicts into that dir
-  local rv="$1" d="$2" led="$2/push-candidate-ledger.md"
+xc_walk() { # <ledger-dir> -> writes v1/v2/v3 raw verdicts into that dir
+  local d="$1" led="$1/push-candidate-ledger.md"
   rm -f "$d/push-candidate-ledger.archive.md"
-  xc_write "$led" 1;  xc_verdicts "$rv" "$led" > "$d/v1"
-  xc_write "$led" 2;  xc_verdicts "$rv" "$led" > "$d/v2"
+  xc_write "$led" 1;  xc_verdicts "$led" > "$d/v1"
+  xc_write "$led" 2;  xc_verdicts "$led" > "$d/v2"
   rot "$ROT" "$led" --apply >/dev/null 2>&1
-  xc_verdicts "$rv" "$led" > "$d/v3"
+  xc_verdicts "$led" > "$d/v3"
 }
 
 xc_write "$XC/s1.md" 1
@@ -375,7 +397,7 @@ else
   ok "the three-state seed differs in exactly the annotation line (asserted byte-different)"
 fi
 
-xc_walk "$RV" "$XC/led"
+xc_walk "$XC/led"
 xc_v1="$(cat "$XC/led/v1")"; xc_v2="$(cat "$XC/led/v2")"; xc_v3="$(cat "$XC/led/v3")"
 xc_r2="$(rowset <<<"$xc_v2")"; xc_r3="$(rowset <<<"$xc_v3")"
 
@@ -1039,7 +1061,7 @@ fi
 # NOTE THE ROW-SET ARM ABOVE CANNOT COVER THIS. It compares before and after a rotation, and the
 # archive is present on the after side only; it never compares a tree against the same tree with
 # its history gone. Two assertions, two subjects.
-PC="$WORK/prefix-counter"; rm -rf "$PC"; mkdir -p "$PC/led" "$PC/ctl"
+PC="$WORK/prefix-counter"; rm -rf "$PC"; mkdir -p "$PC/led"
 cat > "$PC/led/push-candidate-ledger.md" <<'PCLED'
 # Push-candidate ledger
 
@@ -1058,16 +1080,15 @@ rot "$ROT" "$PC/led/push-candidate-ledger.md" --apply >/dev/null 2>&1
 mkdir -p "$PC/nohist"
 cp "$PC/led/push-candidate-ledger.md" "$PC/nohist/push-candidate-ledger.md"
 
-cp "$(dirname "$RV")"/*.sh "$PC/ctl"/ 2>/dev/null
-pc_rows() { bash "$1" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$2/push-candidate-ledger.md" 2>/dev/null; }
+pc_rows() { rv "$DIST" "$BASE" "$CONSUMER" "$THEIRS" "$1/push-candidate-ledger.md" 2>/dev/null; }
 
 if [ ! -s "$PC/led/push-candidate-ledger.archive.md" ] || grep -q 'PC-S901-BETA' "$PC/led/push-candidate-ledger.md"; then
   bad "FIXTURE BROKEN — the PC-S901 sibling did not reach the archive, so there is no history to delete and the twin below compares two identical trees"
 elif [ -e "$PC/nohist/push-candidate-ledger.archive.md" ] || ! cmp -s "$PC/led/push-candidate-ledger.md" "$PC/nohist/push-candidate-ledger.md"; then
   bad "FIXTURE BROKEN — the history-deleted twin is not the same live ledger without its archive, so the comparison below is not the one the rule names"
 else
-  pc_hist="$(pc_rows "$PC/ctl/ledger-reverify.sh" "$PC/led")"
-  pc_nohist="$(pc_rows "$PC/ctl/ledger-reverify.sh" "$PC/nohist")"
+  pc_hist="$(pc_rows "$PC/led")"
+  pc_nohist="$(pc_rows "$PC/nohist")"
   # PRESENCE FIRST: two empty outputs are byte-identical, so equality alone would score a
   # classifier that never ran as one that ignores history.
   if ! grep -q "^NAMED-UPSTREAM-AMBIGUOUS${TAB}PC-S901${TAB}" <<<"$pc_hist" \

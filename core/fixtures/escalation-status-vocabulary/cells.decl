@@ -6,6 +6,8 @@ cli core/scripts/validate-escalation-status-vocabulary.sh cli-pass
 cli core/scripts/validate-escalation-status-vocabulary.sh cli-empty
 cli core/scripts/validate-escalation-status-vocabulary.sh cli-finding
 cli core/scripts/validate-escalation-status-vocabulary.sh cli-usage
+# verdict.sh, one cell per outcome (exit 0 PASS, exit 1 FAIL), each compared with vrd_main in process on the same input; the validator
+# each side starts is the nested row, the in-process side through its #inproc parent marker.
 cli core/scripts/verdict.sh cli-vrd-pass
 cli core/scripts/verdict.sh cli-vrd-fail
 nested core/scripts/verdict.sh core/scripts/validate-escalation-status-vocabulary.sh why=every shipped call site runs the validator behind verdict.sh, which keeps only verdict lines

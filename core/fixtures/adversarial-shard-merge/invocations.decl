@@ -48,12 +48,16 @@
 # never the hook payload), WC0 compares its copy against EQ1's fresh CLI pass instead of building and merging a second fresh world, and A1 reads WC0's copy merge.
 # 331 to 330, BL-1268 item 15: the ceiling copy (p_ceiling) sits at a path ending in core/scripts/, so its gate
 # validator is asked in process: inproc validate-adversarial-convergence 6 to 7, and its merge pass now counts, 80 to 81.
-330 *
-11 core/scripts/merge-adversarial-shards.sh
-8 core/scripts/content-seal.sh
+# BL-819 (batch 286, LEADHOURS), the RND arms: two runs of round-run.sh start 32 programs, the world's six hook starts and one
+# partition-document.sh start among them.
+362 *
+13 core/scripts/merge-adversarial-shards.sh
+13 core/scripts/content-seal.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
 81 inproc:core/scripts/merge-adversarial-shards.sh
-2 core/scripts/validate-adversarial-convergence.sh
-0 core/scripts/wait-for-deliverable.sh
+4 core/scripts/validate-adversarial-convergence.sh
+2 core/scripts/wait-for-deliverable.sh
+2 core/scripts/round-run.sh
+2 core/scripts/look.sh
 122 inproc:core/scripts/content-seal.sh
 7 inproc:core/scripts/validate-adversarial-convergence.sh

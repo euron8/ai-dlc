@@ -55,7 +55,14 @@ case "$_vga_d$_vga_g" in
 esac
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { rm -rf "$WORK"; echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
-IDS="$(AI_DLC_ENFORCEMENT_MAP="$WORK/enforcement-map.yaml" AI_DLC_VERDICT_SCHEMA="$SCHEMA" \
+# The pass's #inproc parent marker, as run.sh's vga_mark writes it: every in-process pass of the validator logs one. This
+# process makes one pass, and its id carries this process's own pid.
+vga_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.seed" "${FXCOUNT_PARENT:-}" "$1" 2> /dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.seed"
+}
+IDS="$(vga_mark "$VALIDATOR"; AI_DLC_ENFORCEMENT_MAP="$WORK/enforcement-map.yaml" AI_DLC_VERDICT_SCHEMA="$SCHEMA" \
         inproc_run "${VALIDATOR%/*}/validate-gate-adjudication.sh" vga_main --expected "$GATE_TYPE")" || { echo "FIXTURE ERROR: --expected failed" >&2; exit 2; }
 
 python3 - "$VERDICT" "$NONCE" "$GATE_TYPE" $IDS <<'PY'

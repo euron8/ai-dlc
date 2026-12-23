@@ -1,5 +1,7 @@
 # Counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The detector's starts are the three
-# cli cells of cells.decl; the rest of `*` is run.sh, the preclassify.sh drives and the world builders' git.
-33 *
+# cli cells of cells.decl; the rest of `*` is run.sh, the preclassify.sh each detector run starts and the world builders' git.
+31 *
 3 core/skills/ai-dlc-update/reconcile/retired-tokens.sh
 25 inproc:core/skills/ai-dlc-update/reconcile/retired-tokens.sh
+27 core/skills/ai-dlc-update/reconcile/preclassify.sh
+2 inproc:core/skills/ai-dlc-update/reconcile/preclassify.sh

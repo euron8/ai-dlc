@@ -88,8 +88,6 @@ UNREG="$(pick "${2:-}" \
 
 [ -n "$READOPT" ] || { echo "FIXTURE ERROR: cannot locate readopt-override.sh" >&2; exit 2; }
 [ -n "$UNREG" ]   || { echo "FIXTURE ERROR: cannot locate unregistered-drift.sh" >&2; exit 2; }
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$READOPT")" && pwd -P)/$(basename "$READOPT")"
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$UNREG")" && pwd -P)/$(basename "$UNREG")"
 
 # THE COVERAGE JOIN, in every shard before anything is built.
 lr_broken() { echo "  FAIL  $1" >&2; echo "$NAME: FIXTURE BROKEN" >&2; exit 2; }
@@ -161,13 +159,13 @@ THEIRS="$(git -C "$DIST" rev-parse --short HEAD)"
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 
-# IN PROCESS (BL-878), every shard. Every drive of readopt-override.sh, unregistered-drift.sh, register-drift.sh and
-# pull.sh (units main, f, e2, gh, j, stub) calls the subject's entry function (rov_main, ud_main, rd_main, pl_main)
-# through lib/inproc.sh's inproc_run, in a subshell made to look like a fresh `bash <subject>`. No inproc_load: four
+# IN PROCESS (BL-878), every shard. Every drive of readopt-override.sh, unregistered-drift.sh, register-drift.sh,
+# pull.sh and layer-drift.sh (units main, f, e2, gh, j, sup, stub) calls the subject's entry function (rov_main, ud_main, rd_main, pl_main, ld_main)
+# through lib/inproc.sh's inproc_run, in a subshell made to look like a fresh `bash <subject>`. No inproc_load: five
 # subjects, so each pass sources the path it runs and fx_inproc logs it under that path (one `inproc:` row per subject
 # a shard drives). The only command-line starts of the first three are shard a's `cli` cells of cells.decl, one per
-# distinct CLI outcome, each compared byte for byte with the in-process call; pull.sh has none. Units c3 and sup
-# drive none of the four.
+# distinct CLI outcome, each compared byte for byte with the in-process call; pull.sh and layer-drift.sh have none.
+# Unit c3 drives layer-drift.sh in process too, through its own gate and call.
 #
 # THE BLOB MEMO. A CLI run sources lib.sh at the top of its own process and builds a private memo for that run; in a
 # subshell lib.sh does not (it keys on `$BASH_SUBSHELL` 0). So `lrg_ip` hands each run a FRESH memo, as private to
@@ -178,7 +176,7 @@ THEIRS="$(git -C "$DIST" rev-parse --short HEAD)"
 # checked first, on its two halves: a subject with neither the `<p>_main() {` line nor the column-0 source guard
 # predates the wrap, which prints SKIP and exits 0 (FIXTURE BROKEN, exit 2, in the distribution) -- never an ok. Exactly one half is a respelled subject this
 # fixture can no longer drive, which FAILS; a subject the gate cannot read is FIXTURE ERROR.
-if sg main || sg f || sg e2 || sg gh || sg j || sg stub; then
+if sg main || sg f || sg e2 || sg gh || sg j || sg sup || sg stub; then
   [ -f "$HERE/../lib/layout.sh" ] || { echo "FIXTURE ERROR: lib/layout.sh not found beside $HERE" >&2; exit 2; }
   . "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: sourcing lib/layout.sh failed" >&2; exit 2; }
   [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
@@ -202,6 +200,8 @@ if sg main || sg f || sg e2 || sg gh || sg j || sg stub; then
   lrg_gate "$UNREG" ud_main
   [ -z "$REG" ] || lrg_gate "$REG" rd_main
 fi
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$READOPT")" && pwd -P)/$(basename "$READOPT")"
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$UNREG")" && pwd -P)/$(basename "$UNREG")"
 lrg_ip() { # <subject> <entry> [args...] -> what `bash <subject> [args...]` prints and exits with, in process
   # The subject is named by a literal basename, never forwarded as a positional: an inproc_run operand no static
   # scan can resolve would read as a source of the subject (P2).
@@ -211,7 +211,8 @@ lrg_ip() { # <subject> <entry> [args...] -> what `bash <subject> [args...]` prin
     "$UNREG")   _lrg_p="${1%/*}/unregistered-drift.sh" ;;
     "$REG")     _lrg_p="${1%/*}/register-drift.sh" ;;
     "$PULL")    _lrg_p="${1%/*}/pull.sh" ;;
-    *) echo "lrg_ip: $1 is none of the four in-process subjects" >&2; return 125 ;;
+    "$DRIFT")   _lrg_p="${1%/*}/layer-drift.sh" ;;
+    *) echo "lrg_ip: $1 is none of the five in-process subjects" >&2; return 125 ;;
   esac
   shift
   case "$(declare -p AI_DLC_RECONCILE_MEMO 2>/dev/null)" in
@@ -1362,7 +1363,6 @@ DRIFT="$(pick "$HERE/../../skills/ai-dlc-update/reconcile/layer-drift.sh" \
 if [ -z "$DRIFT" ]; then
   bad "FIXTURE BROKEN — cannot locate layer-drift.sh; C3 would pass by not running"
 else
-  echo "HERMETIC-CONSUMED $(cd "$(dirname "$DRIFT")" && pwd -P)/$(basename "$DRIFT")"
   # IN PROCESS (BL-878). The classifier is not started as a program: `inproc_run` sources it in a subshell made to look
   # like a fresh bash (core/fixtures/lib/inproc.sh; its guard returns after defining ld_main) and calls ld_main. lib.sh
   # builds its own blob memo only at BASH_SUBSHELL 0, which no subshell is, so the run gets a fresh private memo, as
@@ -1382,6 +1382,7 @@ else
   [ "$_gd$_gg" != 11 ] || { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
   [ "$_gd" = 0 ] || { echo "  FAIL  $DRIFT carries the column-0 source guard but no \`ld_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "$NAME: FAIL (1)" >&2; exit 1; }
   [ "$_gg" = 0 ] || { echo "  FAIL  $DRIFT defines \`ld_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run ld_main in this shell" >&2; echo "$NAME: FAIL (1)" >&2; exit 1; }
+  echo "HERMETIC-CONSUMED $(cd "$(dirname "$DRIFT")" && pwd -P)/$(basename "$DRIFT")"
   _ldm="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX")" || { echo "FIXTURE ERROR: mktemp memo" >&2; exit 2; }
   ld_out="$(AI_DLC_RECONCILE_MEMO="$_ldm" inproc_run "$DRIFT" ld_main "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
   rm -rf "$_ldm"
@@ -1582,7 +1583,6 @@ fi
 
 fi
 if sg sup; then
-[ -z "$DRIFT" ] || echo "HERMETIC-CONSUMED $(cd "$(dirname "$DRIFT")" && pwd -P)/$(basename "$DRIFT")"
 # --- OVERRIDE-SUPERSEDED: core declaring an entry is no longer NEEDED ------------------
 #
 # Every other status asks whether the override is still CORRECT. This one asks whether it
@@ -1594,6 +1594,8 @@ if sg sup; then
 if [ -z "$DRIFT" ]; then
   bad "FIXTURE BROKEN — no layer-drift.sh; the supersession arm would pass by not running"
 else
+  lrg_gate "$DRIFT" ld_main
+[ -z "$DRIFT" ] || echo "HERMETIC-CONSUMED $(cd "$(dirname "$DRIFT")" && pwd -P)/$(basename "$DRIFT")"
   mkdir -p "$DIST/core/skills/ai-dlc"
 
   # A CORE FILE THE SURPLUS ARMS CAN BE MEASURED AGAINST, committed BEFORE the declaration so an
@@ -1708,7 +1710,7 @@ Core line two.
 Core line three.
 EOF
 
-  sup_out="$(bash "$DRIFT" "$DIST" "$BASE" "$THEIRS2" "$CONS" 2>&1)"
+  sup_out="$(lrg_ip "$DRIFT" ld_main "$DIST" "$BASE" "$THEIRS2" "$CONS" 2>&1)"
   sup_st() { printf '%s\n' "$sup_out" | awk -F'\t' -v e="$1" '$2 ~ e {print $1}'; }
 
   if grep -qx OVERRIDE-SUPERSEDED <<<"$(sup_st 'SUP__match\.md$')"; then
@@ -1919,14 +1921,15 @@ if sg stub; then
 # Its own world: one dist with a BASE, a theirs whose `## Rule 8` carries lib.sh's pointer sentence (the stub) and a
 # sibling theirs whose section is byte-identical but for that one line (the twin). The same override is driven
 # against both, so every stub arm has a twin one property apart. Shard e is .dist-only: the subject is always
-# present here, so a missing pointer grammar is a regression (bad), never a SKIP. pull.sh is the exception: a consumer
-# can receive this file one pull before the wrapped pull.sh, so its shape is gated first (lrg_gate).
+# present here, so a missing pointer grammar is a regression (bad), never a SKIP. pull.sh and layer-drift.sh are the
+# exception: a consumer can receive this file one pull before they are wrapped, so their shape is gated first (lrg_gate).
 REC_DIR="$(cd "$(dirname "$READOPT")" && pwd -P)"
-echo "HERMETIC-CONSUMED $REC_DIR/pull.sh"
 if [ -z "$DRIFT" ] || [ ! -f "$REC_DIR/pull.sh" ] || ! grep -q '^rule_body_pointers() {' "$REC_DIR/lib.sh"; then
   bad "stub: layer-drift.sh, pull.sh or lib.sh's rule_body_pointers() is missing beside readopt-override.sh -- the pointer-stub arms cannot run"
 else
   lrg_gate "$PULL" pl_main 'pl_main() { set -uo pipefail'
+  lrg_gate "$DRIFT" ld_main
+echo "HERMETIC-CONSUMED $REC_DIR/pull.sh"
   # The #inproc parent marker of an in-process pull.sh pass (drv_mark of trunk-audit-gate): one row naming pull.sh,
   # then FXCOUNT_PARENT, so the readopt-override.sh children the merge starts read as nested under it. Literal ids.
   lrg_mark() { # <id>
@@ -1984,8 +1987,8 @@ else
   }
 
   # layer-drift: the row on the stub theirs, none on the twin (whose own drift row is the positive conjunct).
-  bash "$DRIFT" "$SD" "$SB" "$STS" "$SC" > "$SW/ld-stub.out" 2>&1
-  bash "$DRIFT" "$SD" "$SB" "$STW" "$SC" > "$SW/ld-twin.out" 2>&1
+  lrg_ip "$DRIFT" ld_main "$SD" "$SB" "$STS" "$SC" > "$SW/ld-stub.out" 2>&1
+  lrg_ip "$DRIFT" ld_main "$SD" "$SB" "$STW" "$SC" > "$SW/ld-twin.out" 2>&1
   if [ -n "$(awk -F'\t' '$1 == "OVERRIDE-SHADOWS-POINTER-STUB" && $2 ~ /SKILL__Rule-8\.md$/' "$SW/ld-stub.out")" ] \
      && grep -q 'rule-bodies/rule-8.md' "$SW/ld-stub.out"; then
     ok "stub-ld: layer-drift reports OVERRIDE-SHADOWS-POINTER-STUB on an override whose shadowed section is, at theirs, a load-pointer stub, naming rule-bodies/rule-8.md"

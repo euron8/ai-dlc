@@ -76,6 +76,7 @@
 #     { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-context-sensor.sh" }
 #   ] } ]
 
+csen_main() {
 set -u
 
 # -----------------------------------------------------------------------------
@@ -684,3 +685,6 @@ jq -n --arg context "$CONTEXT" --arg event "$EVENT" '{
 }'
 
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+csen_main "$@"

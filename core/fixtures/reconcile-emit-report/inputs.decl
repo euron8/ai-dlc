@@ -12,3 +12,6 @@ core/fixtures/lib/mutant.sh
 core/fixtures/lib/layout.sh
 core/fixtures/reconcile-emit-report-b/run.sh
 core/fixtures/reconcile-emit-report-c/run.sh
+core/fixtures/lib/inproc-drive.sh
+!core/skills/ai-dlc-update/reconcile/preclassify.sh
+!core/skills/ai-dlc-update/reconcile/unregistered-drift.sh

@@ -35,8 +35,62 @@ trap 'rm -rf "$WORK"' EXIT
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc-drive.sh" >&2; exit 2; }
 
 echo "apply-drift-after-write:"
+
+# THE DETECTORS RUN IN PROCESS (BL-878): drv drives unregistered-drift.sh and layer-drift.sh, prec_drive preclassify.sh.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a script that predates the in-process wrap would run its whole body when
+# sourced. Neither wrap half is a SKIP; exactly one half is a respelled subject and is broken.
+wrap_gate() { # wrap_gate <subject> <entry>
+  local d g
+  grep -qF "$2() {" "$1"; d=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; g=$?
+  case "$d$g" in
+    00) return 0 ;;
+    11) echo "SKIP: apply-drift-after-write: $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    *) echo "FIXTURE ERROR: $1 is unreadable or carries one half of the in-process wrap (grep exits: $2 line $d, source guard $g)" >&2; exit 2 ;;
+  esac
+}
+wrap_gate "$DRIFT" ud_main
+wrap_gate "$LAYER" ld_main
+wrap_gate "$PRECLASSIFY" prec_main
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A present apply.sh with neither the `apl_main() {` line nor the column-0
+# source guard predates the wrap, and loading it would run its whole body: SKIP and exit 0 on a consumer (FIXTURE BROKEN
+# in the distribution). Exactly one half FAILS. An unreadable subject is FIXTURE ERROR.
+_da_d=0; _da_g=0
+grep -qF 'apl_main() {' "$APPLY"; _da_x=$?
+[ "$_da_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $APPLY (grep exit $_da_x)" >&2; exit 2; }
+[ "$_da_x" -ne 0 ] || _da_d=1
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$APPLY"; _da_x=$?
+[ "$_da_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $APPLY (grep exit $_da_x)" >&2; exit 2; }
+[ "$_da_x" -ne 0 ] || _da_g=1
+case "$_da_d$_da_g" in
+  11) : ;;
+  00) echo "SKIP: apply-drift-after-write: $APPLY predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) echo "FIXTURE ERROR: $APPLY carries one half of the in-process wrap (apl_main line, column-0 source guard: $_da_d$_da_g)" >&2; exit 2 ;;
+esac
+echo "HERMETIC-CONSUMED $DRIFT"
+echo "HERMETIC-CONSUMED $LAYER"
+echo "HERMETIC-CONSUMED $PRECLASSIFY"
+echo "HERMETIC-CONSUMED $APPLY"
+# drv <log subject> <path> <entry> [args...] -> what `bash <path> [args...]` answers, in process: a fresh memo directory
+# (lib.sh makes its own only at the top of a process), the parent marker, then inproc_run with no loaded subject, so
+# <path> is sourced. A path other than <log subject> is a copy of it, and the pass is logged under <log subject>.
+drv() {
+  local l="$1" p="$2" e="$3" d rc
+  shift 3
+  d="$(mktemp -d "$WORK/i.XXXXXX")" || { drive_note 98 "$p"; return 98; }
+  ( INPROC_LOADED=""; [ "$l" = "$p" ] || INPROC_LOADED="$l"
+    [ -n "${AI_DLC_RECONCILE_MEMO:-}" ] || export AI_DLC_RECONCILE_MEMO="$d"
+    inproc_mark "$l" "$d"
+    inproc_run "$p" "$e" "$@" )
+  rc=$?
+  drive_note "$rc" "$p"
+  return "$rc"
+}
+ud() { drv "$DRIFT" "$DRIFT" ud_main "$@"; }
 
 # --- Assertion 0: SANITY — the pull really is clean before the run ------------
 # Everything below is meaningless if the seed shipped a consumer that HAD drift.
@@ -46,7 +100,7 @@ echo "apply-drift-after-write:"
 # diverged machinery paths, so the tree-wide form now fails on the fixture's own seed — and
 # widening it back would take assertion 5's subjects away. The subjects this arm owns are
 # alpha and beta, and they are named.
-PRE="$(bash "$DRIFT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+PRE="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 PRE_AB="$(printf '%s\n' "$PRE" | awk -F'\t' '$2=="skills/ai-dlc/steps/alpha.md" || $2=="skills/ai-dlc/steps/beta.md"')"
 if grep -q '^HARD-' <<<"$PRE_AB"; then
   bad "FIXTURE BROKEN — the consumer carries drift on alpha/beta before apply.sh runs: $(printf '%s\n' "$PRE_AB" | grep '^HARD-' | head -1)"
@@ -74,30 +128,14 @@ fi
 # never touched — and a post-write scan then reads it at theirs. The product behaviour is
 # right; the arm would have lost its subject, which is the failure 3c's own header records
 # happening to gamma once already.
-UD5="$(bash "$DRIFT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+UD5="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 
 # --- Run the resolution driver -----------------------------------------------
-echo "HERMETIC-CONSUMED $APPLY"
 # IN PROCESS (BL-878). Every apply below is asked through apl(), which hands the subject to lib/inproc.sh's inproc_run (a
 # pass of $APPLY). Two program starts remain, cells.decl's cli-refuse and cli-pass, each compared byte for byte with the
 # in-process answer right after the first apply (section 1's own pass is the in-process side of cli-pass).
-# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A present apply.sh with neither the `apl_main() {` line nor the column-0
-# source guard predates the wrap, and loading it would run its whole body: SKIP and exit 0 on a consumer (FIXTURE BROKEN
-# in the distribution). Exactly one half FAILS. An unreadable subject is FIXTURE ERROR.
-_da_d=0; _da_g=0
-grep -qF 'apl_main() {' "$APPLY"; _da_x=$?
-[ "$_da_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $APPLY (grep exit $_da_x)" >&2; exit 2; }
-[ "$_da_x" -ne 0 ] || _da_d=1
-grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$APPLY"; _da_x=$?
-[ "$_da_x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $APPLY (grep exit $_da_x)" >&2; exit 2; }
-[ "$_da_x" -ne 0 ] || _da_g=1
-case "$_da_d$_da_g" in
-  11) : ;;
-  00) echo "SKIP: apply-drift-after-write: $APPLY predates the in-process wrap"; fx_skip_exit "$HERE" ;;
-  *) echo "FIXTURE ERROR: $APPLY carries one half of the in-process wrap (apl_main line, column-0 source guard: $_da_d$_da_g)" >&2; exit 2 ;;
-esac
 inproc_load "$APPLY" || { echo "FIXTURE BROKEN: cannot load $APPLY in process" >&2; exit 2; }
-apl() { inproc_run "$APPLY" apl_main "$@"; } # apl <args...> -> apl_main's stdout, stderr and exit
+apl() { ( inproc_mark "$APPLY"; inproc_run "$APPLY" apl_main "$@" ); drive_note "$?" "$APPLY"; } # apl <args...> -> apl_main's stdout, stderr and exit
 EQ="$WORK/eq"; mkdir -p "$EQ" || { echo "FIXTURE ERROR: mkdir eq" >&2; exit 2; }
 cp -Rp "$CONSUMER" "$WORK/consumer.pristine" || { echo "FIXTURE ERROR: cp pristine failed" >&2; exit 2; }
 apl "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$EQ/cli-pass.ip.out" 2> "$EQ/cli-pass.ip.err"; echo "$?" > "$EQ/cli-pass.ip.rc"
@@ -211,7 +249,7 @@ REG_DIR="$CONSUMER/_bmad-output/ai-dlc-update"
 # `digest<TAB>entry`: a verdict clears only with `read` evidence, and its entry_line is a line of
 # THAT entry -- each seeded entry's last line is its body sentence. The core_line is a line THEIRS
 # added to alpha.md, which every one of these entries hooks (LC-E4 reads the range diff).
-EXT_DIGS="$(bash "$LAYER_DRIFT" --list-adjudications "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null \
+EXT_DIGS="$(drv "$LAYER_DRIFT" "$LAYER_DRIFT" ld_main --list-adjudications "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null \
             | awk -F'\t' '$1=="ADJUDICABLE"{print $4 "\t" $2}' | grep '^[0-9a-f]\{40\}	' || true)"
 ext_read() { # $1 consumer-relative entry -> the `"read":{...}` member for a record on it
   jq -cn --arg e "$(grep -v '^[[:space:]]*$' "$CONSUMER/$1" | tail -1)" \
@@ -318,7 +356,7 @@ fi
 #
 # Defence 2 subsumes defence 1 for this scenario: run post-write against BASE now and the
 # hazard rows do not appear at all.
-POST="$(bash "$DRIFT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+POST="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 if grep -q 'CORE-AT-THEIRS.*alpha.md' <<<"$POST" \
    && grep -q 'CORE-AT-THEIRS.*beta.md' <<<"$POST"; then
   ok "post-write against a STALE base: both files read CORE-AT-THEIRS, not drift"
@@ -343,7 +381,7 @@ fi
 # no bucket is emitted for it and apply cannot write it, while `unregistered-drift.sh` — which
 # is LEVEL-triggered over the consumer's core files rather than over the range — still reaches
 # it. The seed asserts that split rather than assuming it.
-PRE="$(bash "$DRIFT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+PRE="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 GROW="$(printf '%s\n' "$PRE" | grep 'delta' || true)"
 if grep -q '^CORE-AT-SELF-UPDATE' <<<"$GROW"; then
   ok "a machinery file at the intermediate \`skill_commit\` reads CORE-AT-SELF-UPDATE, not drift"
@@ -361,7 +399,7 @@ esac
 # self-updated) must behave exactly as before — the guard must not invent a ref.
 SAVED="$(cat "$STAMP")"
 printf 'version: 0.0.1\ncommit: %s\n' "$BASE" > "$STAMP"
-NOFIELD="$(bash "$DRIFT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null | grep 'delta' || true)"
+NOFIELD="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null | grep 'delta' || true)"
 printf '%s\n' "$SAVED" > "$STAMP"
 case "$NOFIELD" in
   HARD-*) ok "with no \`skill_commit\` in the stamp the guard is inert — the ref is READ, never guessed" ;;
@@ -492,9 +530,9 @@ fi
 # status to the at-theirs one between the two captures, and that difference has nothing to do
 # with the flag. Measured: read that way this arm fails on a correct implementation.
 PCF="$WORK/pc-rows"
-bash "$PRECLASSIFY" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$PCF" 2>/dev/null
-UD5N="$(bash "$DRIFT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
-UD5F="$(bash "$DRIFT" --bucket-rows "$PCF" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+prec_drive "$PRECLASSIFY" "$PRECLASSIFY" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$PCF" 2>/dev/null
+UD5N="$(ud "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+UD5F="$(ud --bucket-rows "$PCF" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 if [ "$(printf '%s\n' "$UD5F" | grep -c .)" -gt 0 ] && [ "$UD5F" = "$UD5N" ]; then
   ok "--bucket-rows changes no verdict: the flagged and standalone runs agree row-for-row"
 elif [ "$(printf '%s\n' "$UD5F" | grep -c .)" -eq 0 ]; then
@@ -505,7 +543,7 @@ fi
 # ...and an EMPTY rows file must NOT acquit. This is the fail-closed cell, and it is the ONLY
 # input on which a range-only implementation differs from this one: a `git diff` needs nothing
 # from preclassify, so it goes on acquitting when the bucket derivation is unavailable.
-UD5E="$(bash "$DRIFT" --bucket-rows /dev/null "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null \
+UD5E="$(ud --bucket-rows /dev/null "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null \
         | awk -F'\t' '$2=="hooks/ai-dlc-epsilon.sh"{print $1}')"
 if [ "$UD5E" = "HARD-UNREGISTERED-CORE-DRIFT" ]; then
   ok "an EMPTY --bucket-rows file does not acquit: the carried path falls back to its HARD row"
@@ -556,7 +594,7 @@ fi
 # checks had them silently uncovered. The binding IS the mechanism, which makes a dangling one
 # strictly worse than none: H1 then reports coverage that does not exist — the same shape as
 # the hand-typed enumeration H1's rewrite deleted, one layer out.
-LD="$(bash "$LAYER" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null)"
+LD="$(drv "$LAYER" "$LAYER" ld_main "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null)"
 if grep -q 'EXTENSION-FIXTURE-UNBOUND.*check-dangling' <<<"$LD"; then
   ok "a fixtures: binding naming no directory is reported EXTENSION-FIXTURE-UNBOUND"
 else
@@ -571,4 +609,5 @@ else
 fi
 
 echo
+drive_check apply-drift-after-write
 report_end apply-drift-after-write

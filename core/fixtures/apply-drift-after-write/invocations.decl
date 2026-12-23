@@ -1,4 +1,10 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-84 *
+73 *
 2 core/skills/ai-dlc-update/reconcile/apply.sh
 7 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
+7 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+7 core/skills/ai-dlc-update/reconcile/layer-drift.sh
+20 core/skills/ai-dlc-update/reconcile/preclassify.sh
+8 inproc:core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+2 inproc:core/skills/ai-dlc-update/reconcile/layer-drift.sh
+1 inproc:core/skills/ai-dlc-update/reconcile/preclassify.sh

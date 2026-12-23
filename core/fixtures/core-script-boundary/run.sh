@@ -39,19 +39,56 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." 2>/dev/null && pwd || true)"
 
-for cand in "$ROOT/core/hooks/ai-dlc-core-guard.sh" \
-            "$ROOT/.claude/hooks/ai-dlc-core-guard.sh"; do
-  [ -f "$cand" ] && GUARD="$cand" && break
-done
-[ -n "${GUARD:-}" ] || { echo "FIXTURE ERROR: ai-dlc-core-guard.sh not found" >&2; exit 2; }
-[ -r "$(dirname "$GUARD")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-provenance.sh"
+GUARD="$ROOT/core/hooks/ai-dlc-core-guard.sh"
+[ -f "$GUARD" ] || GUARD="$ROOT/.claude/hooks/ai-dlc-core-guard.sh"
+[ -f "$GUARD" ] || { echo "FIXTURE ERROR: ai-dlc-core-guard.sh not found" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "FIXTURE ERROR: jq not on PATH" >&2; exit 2; }
+
+. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+# IN PROCESS (BL-878). The subject is loaded once and every drive calls cwg_main through inproc_run. A CORE FIXTURE SHIPS AHEAD
+# OF ITS SUBJECT, so the shape is checked before anything is loaded: a subject with neither half of the wrap (the
+# `cwg_main() {` line, the column-0 source guard) predates it and SKIPs; exactly one half is a respelled subject this
+# fixture cannot drive and FAILs; an unreadable one is a fixture error.
+wrap_bit() { # wrap_bit <grep exit> -> 1 the line is there, 0 it is not; exit 2 on an unreadable subject
+  [ "$1" -le 1 ] || { echo "FIXTURE ERROR: cannot read $GUARD (grep exit $1) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  printf '%s' $((1 - $1))
+}
+grep -qxF 'cwg_main() {' "$GUARD"; _wrap="$(wrap_bit $?)" || exit 2
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$GUARD"; _wrap="$_wrap$(wrap_bit $?)" || exit 2
+case "$_wrap" in
+  11) : ;;
+  00) echo "SKIP: core-script-boundary: $GUARD predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  *) bad "$GUARD carries one half of the in-process wrap (cwg_main line, column-0 source guard: $_wrap) -- a respelled subject this fixture cannot drive"
+     report_end core-script-boundary ;;
+esac
+# Named only past the gate: a SKIP above names no `!` input, so on a consumer core/scripts/hermetic-run.sh excuses the inputs and
+# records a PENDING row, not an ordinary pass.
+[ -r "$(dirname "$GUARD")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-provenance.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-core-guard.sh"
+# The load sources the subject in THIS shell: a top-level `exit` in it would end the fixture with nothing asserted.
+trap 'echo "FIXTURE BROKEN: loading $GUARD ended the run" >&2; exit 2' EXIT
+inproc_load "$GUARD" || { echo "FIXTURE BROKEN: inproc_load of $GUARD failed" >&2; exit 2; }
+trap - EXIT
 
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
 trap 'rm -rf "$WORK"' EXIT
 
-. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+# THE PASS LEDGER. A drive sits in `$( )` and in pipelines, where its status is lost, so each pass clears $PASS_RC, writes
+# its status there, and adds a `start` and an `end <want> <got>` row to $PASSES. inproc_run answers a refusal with 125 or 126
+# and an EMPTY stdout, which would read as an allow or as silence; passes_ok refuses it.
+PASS_RC="$WORK/pass.rc"; PASSES="$WORK/passes"; : > "$PASSES"
+pass_start() { : > "$PASS_RC"; echo start >> "$PASSES"; }
+pass_end() { echo "$2" > "$PASS_RC"; echo "end $1 $2" >> "$PASSES"; return "$2"; } # pass_end <want> <got>
+pass_rc() { local r=""; read -r r < "$PASS_RC"; printf '%s' "${r:-none}"; }
+passes_ok() { # -> 0 when at least one pass ran, every one that started ended, and each ended with the status it wanted
+  PASS_WHY="$(awk '$1 == "start" { s++ } $1 == "end" { e++; if ($2 != $3) { b++; w = w " " $3 "(want " $2 ")" } }
+    END { printf "%d started, %d ended, %d with another status%s", s, e, b, w; exit !(s > 0 && s == e && b == 0) }' "$PASSES")"
+}
 
 # A minimal layered consumer: the guard's activation gate needs all three.
 mkdir -p "$WORK/.claude/skills/ai-dlc/overrides" \
@@ -94,13 +131,20 @@ SITES
 # crash, because jq on empty input prints nothing and the `// "allow"` default
 # never runs. The first draft of this fixture did exactly that and reported all
 # eleven assertions failing against a guard that was working.
+# That is also why decision() reads the pass's status: an empty output is an allow only at exit 0.
+payload() { printf '{"tool_name":"%s","tool_input":{"file_path":"%s/%s"}}' "$1" "$WORK" "$2"; }
+drive() { # drive <stderr file>, the payload on stdin -> the guard's stdout; one in-process pass
+  pass_start
+  ( CLAUDE_PROJECT_DIR="$WORK" inproc_run "$GUARD" cwg_main ) 2> "$1"
+  pass_end 0 "$?"
+}
 guard_out() { # guard_out <tool> <project-relative-path>
-  printf '{"tool_name":"%s","tool_input":{"file_path":"%s/%s"}}' "$1" "$WORK" "$2" \
-    | CLAUDE_PROJECT_DIR="$WORK" bash "$GUARD" 2>/dev/null
+  payload "$1" "$2" | drive /dev/null
 }
 
 decision() { # decision <project-relative-path> [tool] -> deny | allow
   local out; out="$(guard_out "${2:-Edit}" "$1")"
+  [ "$(pass_rc)" = 0 ] || { echo "exit-$(pass_rc)"; return; }
   [ -n "$out" ] || { echo allow; return; }
   printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'
 }
@@ -156,6 +200,32 @@ fi
 got="$(decision scripts/ai-dlc/verdict.sh Bash)"
 [ "$got" = "allow" ] && ok "Bash is out of scope (the pull writes core through the shell)" \
                      || bad "Bash was denied ($got) -- /ai-dlc-update cannot write core"
+
+# --- the cli cells (cells.decl): the hook run as a PROGRAM once per distinct CLI outcome ---
+# The hook exits 0 on every path, so its outcomes are output classes: a deny prints the decision JSON, an allow prints
+# nothing. Each class is one tagged start, byte-compared with the in-process pass on the same payload on stdout, stderr
+# and exit, and asserted on its own outcome. The provenance wrap on a deny mints a random nonce unless the store holds
+# one, so one is seeded and both sides read it.
+# They sit here because assertion 8 replaces the literal manifest both payloads are judged under.
+EQ="$WORK/eq"
+mkdir -p "$EQ" "$WORK/_bmad-output" && printf '2026-01-01T00:00:00Z 00112233445566ff\n' > "$WORK/_bmad-output/.ai-dlc-context-nonce" \
+  || { echo "FIXTURE ERROR: cannot seed the provenance nonce store" >&2; exit 2; }
+twin() { # twin <cell> <project-relative-path> -> $EQ/<cell>.{ip,cl}.{out,err,rc}; 0 when the two sides are byte-identical
+  local f
+  payload Edit "$2" | drive "$EQ/$1.ip.err" > "$EQ/$1.ip.out"; pass_rc > "$EQ/$1.ip.rc"
+  payload Edit "$2" | CLAUDE_PROJECT_DIR="$WORK" FXCELL="$1" bash "$GUARD" > "$EQ/$1.cl.out" 2> "$EQ/$1.cl.err"; printf '%s' "$?" > "$EQ/$1.cl.rc"
+  for f in out err rc; do cmp -s "$EQ/$1.ip.$f" "$EQ/$1.cl.$f" || return 1; done
+}
+twin_show() { local s f; for s in ip cl; do for f in rc out err; do printf '%s.%s=[%s] ' "$s" "$f" "$(head -c 300 "$EQ/$1.$s.$f")"; done; done; }
+if twin cli-deny scripts/ai-dlc/verdict.sh && [ "$(cat "$EQ/cli-deny.cl.rc")" = 0 ] && [ ! -s "$EQ/cli-deny.cl.err" ] \
+   && [ "$(jq -r '.hookSpecificOutput.permissionDecision' "$EQ/cli-deny.cl.out")" = deny ] && grep -q 'CORE validator' "$EQ/cli-deny.cl.out"; then
+  ok "cli-deny: the program denies a core validator exactly as the in-process call does (stdout, stderr, exit 0)"
+else bad "cli-deny: the program and the in-process call differ, or the outcome is not exit 0 with a deny naming a CORE validator: $(twin_show cli-deny)"; fi
+if twin cli-allow scripts/deploy.sh && [ "$(cat "$EQ/cli-allow.cl.rc")" = 0 ] && [ ! -s "$EQ/cli-allow.cl.out" ] && [ ! -s "$EQ/cli-allow.cl.err" ]; then
+  ok "cli-allow: the program allows a consumer script exactly as the in-process call does (no output, exit 0)"
+else bad "cli-allow: the program and the in-process call differ, or the outcome is not exit 0 with no output: $(twin_show cli-allow)"; fi
+if ! cmp -s "$EQ/cli-deny.cl.out" "$EQ/cli-allow.cl.out"; then ok "cli cells discriminate: the denied and the allowed path give different stdout"
+else bad "cli cells do not discriminate: cli-deny and cli-allow gave the same stdout"; fi
 
 # --- 8. THE SHIPPED GLOB FORM CLAIMS THE WHOLE DIRECTORY ------------------------
 # v0.160.0 replaced the manifest's 27 filenames with `scripts/ai-dlc/*`. Under that
@@ -216,6 +286,9 @@ expect allow ".claude/skills/ai-dlc/templates-local/pvc-presentation-template.md
 got="$(decision .claude/skills/ai-dlc/templates/brand-new.md Write)"
 [ "$got" = "deny" ] && ok "  and a Write that would CREATE one there is denied too" \
                     || bad "  a Write creating .claude/skills/ai-dlc/templates/brand-new.md was $got -- the unfixable-[core] state can still be entered"
+
+if passes_ok; then ok "every in-process pass ran to its end with the exit status its arm expects"
+else bad "an in-process pass did not run as its arm expects ($PASS_WHY) -- its empty output is not an answer"; fi
 
 echo ""
 report_end core-script-boundary

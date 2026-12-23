@@ -232,7 +232,7 @@ HK_CMD_JQ='
     def bounded_cmd:
       blank_quotes
       | (at_command("until|while") | not)
-        and at_command("((bash|sh)[ \t]+)?([^ \t;&|()]*/)?(wait-for-deliverable|gate-run|gate-checkpoint|gate-transition|snapshot-update|join-remediator-shards|pull|apply|emit-report|preclassify|self-update-gate|self-update-fixtures|self-update-push|post-write-gates|derivation-differential|dist-clone|hard-blockers|push-drain|layer-drift|retro-close|sprint-integration-check)\\.sh|git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push");
+        and at_command("((bash|sh)[ \t]+)?([^ \t;&|()]*/)?(wait-for-deliverable|gate-run|gate-checkpoint|gate-transition|snapshot-update|round-run|join-remediator-shards|pull|apply|emit-report|preclassify|self-update-gate|self-update-fixtures|self-update-push|post-write-gates|derivation-differential|dist-clone|hard-blockers|push-drain|layer-drift|retro-close|sprint-integration-check)\\.sh|git([ \t]+-C[ \t]+[^ \t;&|]+)?[ \t]+push");
 '
 push_bg_read() {
   PUSH_BG_ID=""; PUSH_BG_AGE=""

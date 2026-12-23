@@ -17,6 +17,6 @@ cli core/scripts/validate-gate-manifest.sh cli-noarg
 # install paths, counted against core/git-hooks/pre-push and core/scripts/audit-rule-files.sh). The hook is
 # asked in process (pph_main, the inproc: row), so it has no cell; the audit start it makes is its own child, whose parent
 # is the #inproc marker the drive logs, covered by the nested row. The drift world starts the guarded audit directly, a
-# cli cell.
+# cli cell compared with arf_main in process over the same world.
 nested core/git-hooks/pre-push core/scripts/audit-rule-files.sh why=the hook runs the installed rule-file audit once per push
 cli core/scripts/audit-rule-files.sh cli-local-drift

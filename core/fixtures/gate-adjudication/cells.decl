@@ -5,3 +5,6 @@
 cli core/scripts/validate-gate-adjudication.sh cli-pass
 cli core/scripts/validate-gate-adjudication.sh cli-defect
 cli core/scripts/validate-gate-adjudication.sh cli-refuse
+# The validator starts validate-suppression-lifetime.sh as a program; under an in-process pass that child's parent is the #inproc
+# marker the pass logs. run.sh's own three asks of it (FW0) are in process.
+nested core/scripts/validate-gate-adjudication.sh core/scripts/validate-suppression-lifetime.sh why=the validator starts it as a program for --in-force and --waivers

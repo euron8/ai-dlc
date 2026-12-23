@@ -1,3 +1,4 @@
-# Part 15 starts the shipping emit-report.sh once (print mode, register-absent world) to bind its Layer-drift line to the adjudication key.
-cli core/skills/ai-dlc-update/reconcile/emit-report.sh p15-render
+# Part 15 calls the shipping emit-report.sh once in process (er_main, print mode, register-absent world) to bind its Layer-drift line to the
+# adjudication key. No subject starts from this fixture itself; the render's own detector children are nested under its #inproc marker.
 nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/layer-drift.sh why=emit-report.sh runs layer-drift.sh as its own detector child, once per render
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/hard-blockers.sh why=emit-report.sh runs hard-blockers.sh as its own detector child, once per render

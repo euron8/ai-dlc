@@ -120,6 +120,8 @@ FC_WANT="join-remediator-shards.sh=7 merge-adversarial-shards.sh=2 merge-review-
 FC_FLOOR=40
 # validate-held-stories.sh carries 1 copy: the code-fence reader of its snapshot awk.
 FC_WANT="$FC_WANT validate-held-stories.sh=1"
+# look.sh carries 1 copy: lk_disp, the reader of repair-record entries for `round`.
+FC_WANT="$FC_WANT look.sh=1"
 fence_census() {
   FC_MSG="$(awk -v want="$FC_WANT" -v floor="$2" '
     BEGIN { n = split(want, W, " "); for (i = 1; i <= n; i++) { split(W[i], kv, "="); E[kv[1]] = kv[2] } }
@@ -139,7 +141,7 @@ fence_census() {
 # of them carrying the census token `length(frr) >= fln` opens one copy, so every copy BB2 counts in them is compared
 # here: its 3 lines, leading whitespace stripped, against parse_shard's (located by the same token inside parse_shard,
 # exactly once). A drifted copy is named <file>:<line>; a file with no copy fails, never a skip; BB2 binds how many.
-FC_SCANNERS="strategy-rows.sh validate-ac-falsifiability.sh strategy-self-check.sh validate-handoff-evidence.sh validate-gate3-tables.sh validate-held-stories.sh"
+FC_SCANNERS="strategy-rows.sh validate-ac-falsifiability.sh strategy-self-check.sh validate-handoff-evidence.sh validate-gate3-tables.sh validate-held-stories.sh look.sh"
 # scanner_fence_check <merge> <scanner file>... -> SF_MSG, rc 0 iff every copy in every file equals parse_shard's.
 scanner_fence_check() {
   SF_MSG="$(awk '

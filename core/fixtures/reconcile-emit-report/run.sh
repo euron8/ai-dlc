@@ -151,7 +151,7 @@ rer_phase() { # rer_phase <slug> -> 0 when this shard owns the phase and records
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: cannot source lib/layout.sh" >&2; exit 2; }
 # The seed reads emit-report.sh's two wrap halves before it sources it (seed.sh says why): 3 is a subject
 # that predates the in-process wrap (SKIP, never an ok), 4 a subject carrying one half (FAIL).
-WORK="$(RER_SEED_INPROC=1 bash "$HERE/seed.sh")"; rer_seed_rc=$?
+WORK="$(RER_SEED_INPROC=1 RER_SEED_MARK=1 bash "$HERE/seed.sh")"; rer_seed_rc=$?
 case "$rer_seed_rc" in
   0) ;;
   3) echo "SKIP: reconcile-emit-report shard '$GROUP' -- subject predates the in-process wrap"; fx_skip_exit "$HERE" ;;
@@ -171,11 +171,50 @@ trap 'rm -rf "$WORK"' EXIT
 # byte for byte with the in-process call on the same input.
 [ -f "$HERE/../lib/inproc.sh" ] || { echo "FIXTURE ERROR: lib/inproc.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: sourcing lib/inproc.sh failed" >&2; exit 2; }
+. "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE ERROR: sourcing lib/inproc-drive.sh failed" >&2; exit 2; }
 inproc_load "$EMIT" || { echo "FIXTURE ERROR: sourcing $EMIT defined no er_main" >&2; exit 2; }
 er_ip() { # er_ip <emit-report.sh path> <args...> -> the subject's stdout, stderr and exit
   local _e="$1"; shift
-  inproc_run "$_e" er_main "$@"
+  ( inproc_mark "$EMIT"; inproc_run "$_e" er_main "$@" )
+  drive_note "$?" "$_e"
 }
+# SHARD a ALSO DRIVES TWO OF THE DETECTORS IN PROCESS (phases b230 and b1b2): preclassify.sh through prec_drive,
+# unregistered-drift.sh through drv. The other shards declare neither.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a script that predates the in-process wrap would run its whole body when
+# sourced. Neither wrap half is a SKIP; exactly one half is a respelled subject and is broken.
+wrap_gate() { # wrap_gate <subject> <entry>
+  local d g
+  grep -qF "$2() {" "$1"; d=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; g=$?
+  case "$d$g" in
+    00) return 0 ;;
+    11) echo "SKIP: reconcile-emit-report shard '$GROUP' -- $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    *) echo "FIXTURE ERROR: $1 is unreadable or carries one half of the in-process wrap (grep exits: $2 line $d, source guard $g)" >&2; exit 2 ;;
+  esac
+}
+# drv <log subject> <path> <entry> [args...] -> what `bash <path> [args...]` answers, in process: a fresh memo directory
+# (lib.sh makes its own only at the top of a process), the parent marker, then inproc_run with no loaded subject, so
+# <path> is sourced. A path other than <log subject> is a copy of it, and the pass is logged under <log subject>.
+drv() {
+  local l="$1" p="$2" e="$3" d rc
+  shift 3
+  d="$(mktemp -d "$WORK/i.XXXXXX")" || { drive_note 98 "$p"; return 98; }
+  ( INPROC_LOADED=""; [ "$l" = "$p" ] || INPROC_LOADED="$l"
+    [ -n "${AI_DLC_RECONCILE_MEMO:-}" ] || export AI_DLC_RECONCILE_MEMO="$d"
+    inproc_mark "$l" "$d"
+    inproc_run "$p" "$e" "$@" )
+  rc=$?
+  drive_note "$rc" "$p"
+  return "$rc"
+}
+RER_PC="$(dirname "$EMIT")/preclassify.sh"
+RER_UD="$(dirname "$EMIT")/unregistered-drift.sh"
+if [ "$GROUP" = a ]; then
+  wrap_gate "$RER_PC" prec_main
+  wrap_gate "$RER_UD" ud_main
+  echo "HERMETIC-CONSUMED $RER_PC"
+  echo "HERMETIC-CONSUMED $RER_UD"
+fi
 
 # --- THE COMPARISON SEAM, AND WHY THIS FILE RENDERS ALMOST NOTHING TWICE ------------------------
 # `emit-report.sh --verify --region-from <file>` skips the render and hands <file>'s bytes to the one
@@ -968,8 +1007,8 @@ B230HOOK
     # fires only when FX_B230_PC is set, so equal rows is the control that it fires only when asked; the rows
     # are asserted non-empty and to carry both seeded bucket rows first, so two empty outputs cannot compare equal.
     B230_CTL_H="$WORK/bl230-ctl-hooked.rows"; B230_CTL_S="$WORK/bl230-ctl-shipped.rows"
-    bash "$B230/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$B230_CTL_H" 2>"$WORK/bl230-ctl.err"
-    bash "$(dirname "$EMIT")/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$B230_CTL_S" 2>/dev/null
+    prec_drive "$RER_PC" "$B230/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$B230_CTL_H" 2>"$WORK/bl230-ctl.err"
+    prec_drive "$RER_PC" "$RER_PC" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$B230_CTL_S" 2>/dev/null
     if [ -s "$B230_CTL_S" ] && grep -qF "$MOVED_PROBE_PATH" "$B230_CTL_S" && grep -qF 'templates/classes.md' "$B230_CTL_S" \
        && cmp -s "$B230_CTL_H" "$B230_CTL_S"; then
       ok "BL-230 control: the hooked copy, unforced, renders both seeded bucket rows and no preclassify refusal"
@@ -996,7 +1035,7 @@ B230HOOK
   nm_core="$(git -C "$NM_DIST" diff --name-only "$NM_BASE" "$NM_THEIRS" -- core/ 2>/dev/null)"; nm_core_rc=$?
   nm_all="$(git -C "$NM_DIST" diff --name-only "$NM_BASE" "$NM_THEIRS" 2>/dev/null)"
   if [ "$B230_BUILT" = 1 ]; then
-    nm_pc="$(bash "$B230/preclassify.sh" "$NM_DIST" "$NM_BASE" "$NM_THEIRS" "$NM_CONS" 2>/dev/null)"; nm_pc_rc=$?
+    nm_pc="$(prec_drive "$RER_PC" "$B230/preclassify.sh" "$NM_DIST" "$NM_BASE" "$NM_THEIRS" "$NM_CONS" 2>/dev/null)"; nm_pc_rc=$?
   else
     nm_pc=""; nm_pc_rc=0
   fi
@@ -2279,9 +2318,9 @@ fi
 # both ways against the tree this fixture seeded and byte-compares, with a non-empty control —
 # two empty outputs compare equal and would pass without it.
 B2_PC="$WORK/b2-pc-rows"
-bash "$(dirname "$EMIT")/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$B2_PC" 2>/dev/null
-B2_N="$(bash "$(dirname "$EMIT")/unregistered-drift.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
-B2_F="$(bash "$(dirname "$EMIT")/unregistered-drift.sh" --bucket-rows "$B2_PC" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+prec_drive "$RER_PC" "$RER_PC" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$B2_PC" 2>/dev/null
+B2_N="$(drv "$RER_UD" "$RER_UD" ud_main "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+B2_F="$(drv "$RER_UD" "$RER_UD" ud_main --bucket-rows "$B2_PC" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
 if [ "$(printf '%s\n' "$B2_N" | grep -c .)" -eq 0 ]; then
   bad "B2 CONTROL the standalone scan produced NO rows on this fixture's tree, so the comparison below is two empty sets and cannot discriminate"
 elif [ "$B2_F" = "$B2_N" ]; then
@@ -2329,4 +2368,5 @@ if [ -z "$rer_want" ] || [ "$rer_got" != "$rer_want" ] || [ -n "$rer_foreign" ];
 fi
 
 echo
+drive_check "reconcile-emit-report shard '$GROUP'"
 report_end "reconcile-emit-report shard '$GROUP' of '$SHARDS'"
