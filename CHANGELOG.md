@@ -19,6 +19,36 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1369.0] - 2026-12-23
+
+### A pull's commit now holds every override you resolved for it (BL-1355)
+
+- If you merged or stamped an override before the pull's first `apply`, `pull.sh deliver` took the resolved file for your own edit and left it out of the commit. The PR then lacked the resolution. It is now committed, also when the distribution moved to a newer version between your merge and the `apply`.
+- Your own edits in the same file, made before the pull, stay out of the commit and stay in your worktree. An edit you make to such a file while the pull is running, between its first `apply` and its commit, is committed with it unless you restored the file first. A NOTE names the file. An edit you make after the commit is not taken by a further `deliver`.
+- `NOTE deliver-override-resolved <path>` names each such override in the commit. `NOTE deliver-override-uncommitted <path>` names each one that was left out and says why, for example because you never stamped it. If you restore a resolved override after the first `apply`, neither the old resolution nor what you write next is committed until you merge and stamp it again. Both are printed, and are in the commit message and the PR body. The commit message also counts them.
+
+### An override you never committed stays out of the pull's commit
+
+- An untracked or newly staged override that you resolved during a pull was committed whole, your own text included. It is now left as it is and named.
+- Retiring an override while you had a different version of it staged deleted the staged version. The deletion now stays out of the commit, and your staged version stays.
+
+### What you had staged stays staged
+
+- When a pull changed a file you had staged, deliver replaced your staged version with the committed one. Your staged change, or a staged file mode, is now kept on top of the commit.
+- If your staged version touches the same lines as the pull's change, it is kept unchanged and `NOTE deliver-staged-kept <path>` warns you: committing it as it is undoes the pull's change.
+
+### Correction to the 0.1366.0 notes
+
+- The 0.1366.0 notes left out a change in `validate-snapshot-conservation.sh`. At a gate it now exits 2 when the snapshot's working copy cannot be read, and with `--candidate` it now exits 1 when the candidate file cannot be read and enough base lines are missing to reach the floor. Both passed before.
+
+
+### Fixed
+
+- **A held story now waits until its predecessor's report is committed (BL-1186).** When you hold a story until another story's branch is ready, `validate-held-stories.sh` tells you when to dispatch it. It used to say so as soon as the other developer's report existed on disk, even while that developer was still editing, so the held story could start from an unfinished commit. In one recorded sprint a story was cut 38 seconds before its predecessor's last commit. The report must now be committed at the tip of the predecessor's branch.
+- **New `PENDING` line.** When only the report's commit is missing, the check prints `PENDING <story> <branch>` and says what to do: wait for the developer's own commit. Commit the report yourself only when the developer has reported done and named it as left uncommitted. If the developer's worktree is gone, restore the report or decide by hand. `PENDING` is not a finding and does not change the exit status.
+- **The advice for an incomplete dispatch record now works.** A record needs both a `worktree:` and a `deliverable:` line, and the advice named only the second, so following it never released the held story. It now names both. A record whose report path is not below its worktree path is reported as `HOLD-UNEVALUABLE`; before, the story just stayed held with no explanation, or, once the predecessor's branch was merged and deleted, was told that the report was missing from your branch even when it was there.
+- A committed report does not prove the developer has stopped. The check confirms only that the report is committed and that no tracked file is modified in the developer's worktree.
+
 ## [0.1368.0] - 2026-12-23
 
 ### The trace-window slot test runs the tracing script inside the test, with five real starts kept (BL-878)

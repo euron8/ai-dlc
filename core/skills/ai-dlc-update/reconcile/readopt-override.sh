@@ -201,6 +201,19 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RO_T="$(mktemp -d "${TMPDIR:-/tmp}/readopt-override.XXXXXX")" || {
   echo "readopt-override: could not create a staging directory; no verdict" >&2; exit 2; }
 trap 'rm -rf "$RO_T"' EXIT
+
+# ro_ovr_before / ro_ovr_record <merge|stamp|retire> -- one row of the pull's override record (pull-key.sh, pk_ovr_record)
+# around each write of the override: its content before the write, then the row. A row that cannot be written is one NOTE
+# on stderr and changes no exit.
+ro_pre=""
+ro_ovr_before() {
+  ro_pre=""
+  . "$SELF/pull-key.sh" 2>/dev/null && ro_pre="$(pk_ovr_blob "$CONSUMER" "$OVR" 2>/dev/null)" || ro_pre=""
+}
+ro_ovr_record() {
+  { [ -n "$ro_pre" ] && pk_ovr_record "$1" "$CONSUMER" "$OVR" "$ro_pre" 2>/dev/null; } \
+    || echo "readopt-override: NOTE — this $1 was not recorded for the pull (no git-dir resolves for $CONSUMER, or reconcile/pull-key.sh is absent or older); if the override was already changed when the pull began, deliver may leave the resolution out of its commit." >&2
+}
 ro_refuse() { # ro_refuse <what did not run>
   echo "readopt-override: $1 did not run to completion, so this run has no verdict; re-run once the fault is gone" >&2
   exit 2
@@ -795,8 +808,10 @@ case "$MODE" in
     # truncates the copy, never the override.
     cp -p "$OVR" "$staged" || ro_merge_refuse "stage a copy of the override"
     cat "$fmf" "$out" > "$staged" || ro_merge_refuse "write the merged override"
+    ro_ovr_before
     mv -f "$staged" "$OVR" || ro_merge_refuse "move the merged override into place"
     staged=""
+    ro_ovr_record merge
 
     echo "$(basename "$OVR"): ${n_merged} merged, ${n_unchanged} unchanged, ${n_conflict} conflicted."
     if [ "$n_conflict" -gt 0 ]; then
@@ -818,7 +833,9 @@ case "$MODE" in
   --stamp)
     case "$OUTCOME" in
       retire)
+        ro_ovr_before
         rm -f "$OVR"
+        ro_ovr_record retire
         echo "RETIRED  $(basename "$OVR") deleted — upstream absorbed it."
         exit 0
         ;;
@@ -900,7 +917,9 @@ case "$MODE" in
         { print }
       ' "$OVR" > "$tmp"
     fi
+    ro_ovr_before
     mv "$tmp" "$OVR"
+    ro_ovr_record stamp
     echo "STAMPED  $(basename "$OVR"): base_sha ${BASE_SHA} -> ${THEIRS_SHA} (${OUTCOME})"
     exit 0
     ;;

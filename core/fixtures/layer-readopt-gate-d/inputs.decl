@@ -1,5 +1,7 @@
 # layer-readopt-gate-d: shard 'd' of layer-readopt-gate (G, H, J); the driver execs the parent's run.sh --group d. Only the reconcile scripts this shard's units run or source are declared, so the parent's whole-directory row is not repeated.
 !core/skills/ai-dlc-update/reconcile/readopt-override.sh
+# readopt-override.sh --merge and --stamp source it to write the pull's override record.
+core/skills/ai-dlc-update/reconcile/pull-key.sh
 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
 core/skills/ai-dlc-update/reconcile/lib.sh
 core/skills/ai-dlc-update/reconcile/consumer-read.sh

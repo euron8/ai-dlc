@@ -258,6 +258,121 @@ pk_conflict_ledger() {
   printf '%s\n' "$d"
 }
 
+# THE OVERRIDE RECORD, `<git-dir>/ai-dlc-pull/override-resolutions`: what a pull resolved in each override, so deliver can
+# tell it from an edit of the operator's. One tab-separated row per override path:
+#   <path> <O> <X> <HEAD blob> <state> <index stamp>
+#   O      the operator's side, without the resolution; `?` when it is not known
+#   X      the file as readopt-override.sh last left it; `-` once retired
+#   HEAD   HEAD's blob for the path when the row was written, `-` for none. HEAD's blob moved: the row is void
+#   state  `merged` | `stamped` | `unsure` (the two sides cannot be told apart) | `retired`
+#   index  the path's index entry at the last merge, `<ctime>/<inode>`: `git checkout -- <path>` moves it
+# O and X are raw blobs (`--no-filters`). pk_ovr_record is the one writer, called by readopt-override.sh; pull.sh reads
+# the live rows at its dirty snapshot and at deliver.
+#
+# pk_merge3 <consumer> <ours> <base> <theirs> -- `git merge-file` over three blobs: writes and prints the merged blob.
+# Status 1 on a conflict, 2 when a blob cannot be read or the merge did not run. With ours a file, base X and theirs O
+# it is the file with the recorded change O to X taken out.
+pk_merge3() {
+  local t rc
+  t="$(mktemp -d "${TMPDIR:-/tmp}/pull-key-merge3.XXXXXX" 2>/dev/null)" || return 2
+  if git -C "$1" cat-file blob "$2" > "$t/ours" 2>/dev/null && git -C "$1" cat-file blob "$3" > "$t/base" 2>/dev/null \
+     && git -C "$1" cat-file blob "$4" > "$t/theirs" 2>/dev/null; then
+    git merge-file -p "$t/ours" "$t/base" "$t/theirs" > "$t/out" 2>/dev/null; rc=$?
+    # merge-file exits with the conflict count, capped at 127; above it the merge did not run.
+    if [ "$rc" -gt 127 ]; then rc=2
+    elif [ "$rc" -gt 0 ]; then rc=1
+    else git -C "$1" hash-object -w --no-filters "$t/out" 2>/dev/null || rc=2; fi
+  else rc=2; fi
+  rm -rf "$t"
+  return "$rc"
+}
+# pk_ovr_live <consumer> <git-dir> -- the record's rows whose HEAD blob is still HEAD's.
+pk_ovr_live() {
+  local f="$2/ai-dlc-pull/override-resolutions"
+  [ -s "$f" ] || return 0
+  awk -F'\t' '{ print "HEAD:" $1 }' "$f" | git -C "$1" cat-file --batch-check='%(objectname)' 2>/dev/null | paste - "$f" \
+    | awk -F'\t' '{ h = ($1 ~ / missing$/) ? "-" : $1 } h == $5 { print substr($0, index($0, "\t") + 1) }'
+}
+# pk_ovr_index <consumer> <path> -- `<index blob> <ctime>/<inode>`, or `- -` with no entry.
+pk_ovr_index() {
+  GIT_LITERAL_PATHSPECS=1 git -C "$1" ls-files -s --debug -- "$2" 2>/dev/null | awk '
+    NR == 1 { b = $2 } $1 == "ctime:" { c = $2 } { for (i = 1; i < NF; i++) if ($i == "ino:") n = $(i + 1) }
+    END { if (b == "") print "- -"; else print b " " c "/" n }'
+}
+# pk_ovr_restored <consumer> <path> <HEAD blob> <index stamp> -- 0 when the path's index entry moved since that stamp
+# while its blob is still HEAD's: git wrote the file again. A `git add` of the resolution moves the blob too.
+pk_ovr_restored() {
+  local b s
+  [ "$4" != - ] || return 1
+  read -r b s <<< "$(pk_ovr_index "$1" "$2")"
+  [ "$b" = "$3" ] && [ "$s" != "$4" ]
+}
+# pk_ovr_sha <consumer> <blob> -- the blob's base_sha line.
+pk_ovr_sha() { git -C "$1" cat-file blob "$2" 2>/dev/null | awk '/^base_sha:/ && !n++ { sub(/^base_sha:[[:space:]]*/, ""); print }'; }
+# pk_ovr_unstamped <consumer> <W> <O> <X> -- 0 when W's base_sha line is O's and not X's: the file went back to before the stamp.
+pk_ovr_unstamped() {
+  local s
+  s="$(pk_ovr_sha "$1" "$2")"
+  [ "$s" = "$(pk_ovr_sha "$1" "$3")" ] && [ "$s" != "$(pk_ovr_sha "$1" "$4")" ]
+}
+# pk_ovr_rel <consumer> <override> -- the override's path relative to the consumer; status 1 outside it.
+pk_ovr_rel() {
+  local ca oa
+  ca="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  oa="$(cd "$(dirname "$2")" 2>/dev/null && pwd -P)/${2##*/}" || return 1
+  [ "${oa#"$ca"/}" != "$oa" ] || return 1
+  printf '%s\n' "${oa#"$ca"/}"
+}
+# pk_ovr_blob <consumer> <override> -- the override's raw content as a written blob: W, taken before the write.
+pk_ovr_blob() {
+  local rel
+  rel="$(pk_ovr_rel "$1" "$2")" && git -C "$1" hash-object -w --no-filters -- "$rel" 2>/dev/null
+}
+# pk_ovr_record <merge|stamp|retire> <consumer> <override> <W> -- writes the override's row, after the file's own write.
+# Status 1, the record unchanged, when no git-dir resolves or a write fails.
+pk_ovr_record() {
+  local kind="$1" c="$2" w="$4" rel gd f h wf p o="" x="" ph="" st="" ix="" new r rc
+  rel="$(pk_ovr_rel "$c" "$3")" && [ -n "$w" ] || return 1
+  gd="$(git -C "$c" rev-parse --absolute-git-dir 2>/dev/null)" && [ -d "$gd" ] || return 1
+  mkdir -p "$gd/ai-dlc-pull" 2>/dev/null || return 1
+  f="$gd/ai-dlc-pull/override-resolutions"
+  h="$(git -C "$c" rev-parse -q --verify "HEAD:$rel" 2>/dev/null)" || h=-
+  IFS="$(printf '\t')" read -r p o x ph st ix <<< "$(pk_ovr_live "$c" "$gd" | awk -F'\t' -v p="$rel" '$1 == p')"
+  case "$kind" in merge) new=merged ;; retire) new=retired ;; *) new=stamped ;; esac
+  # HEAD's blob is in repository form, so W is compared with it in that form.
+  wf="$(git -C "$c" cat-file blob "$w" 2>/dev/null | git -C "$c" hash-object --stdin --path="$rel" 2>/dev/null)" || return 1
+  if [ "$wf" = "$h" ]; then o="$w"
+  elif [ -z "$st" ]; then
+    # No row, and the file already differed from HEAD: before a merge that is the operator's side; before a stamp it
+    # may hold a resolution made by hand.
+    if [ "$kind" = merge ]; then o="$w"; else o="?"; new=unsure; fi
+  else
+    r=""; rc=2
+    if [ "$o" != "?" ] && [ "$x" != - ]; then r="$(pk_merge3 "$c" "$w" "$x" "$o")"; rc=$?; fi
+    if [ "$kind" = retire ]; then
+      [ "$rc" = 0 ] && [ "$(git -C "$c" cat-file blob "$r" 2>/dev/null | git -C "$c" hash-object --stdin --path="$rel" 2>/dev/null)" = "$h" ] || new=unsure
+    elif [ "$rc" = 0 ] && [ "$r" = "$w" ]; then o="$w" # the recorded change is not in the file
+    elif [ "$rc" = 0 ]; then
+      [ "$kind" != merge ] || o="$r"
+      [ "$st" != unsure ] || new=unsure
+    elif [ "$rc" = 2 ] || [ "$kind" = merge ]; then new=unsure
+    elif [ "$st" = stamped ] && pk_ovr_unstamped "$c" "$w" "$o" "$x"; then
+      o="$w" # restored after that stamp, then edited on the resolved lines
+    elif [ "$st" = unsure ] || { [ "$st" = merged ] && pk_ovr_restored "$c" "$rel" "$h" "$ix"; }; then new=unsure
+    fi
+  fi
+  # A staged version that is neither HEAD's nor the file just removed is the operator's, and a retire would drop it.
+  if [ "$new" = retired ]; then
+    read -r r _ <<< "$(pk_ovr_index "$c" "$rel")"
+    case "$r" in "$h"|"$wf"|-) : ;; *) new=unsure ;; esac
+  fi
+  if [ "$kind" = retire ]; then x=-; else x="$(git -C "$c" hash-object -w --no-filters -- "$rel" 2>/dev/null)" || return 1; fi
+  if [ "$kind" = merge ] || [ -z "$ix" ]; then ix="$(pk_ovr_index "$c" "$rel")"; ix="${ix#* }"; fi
+  { [ ! -f "$f" ] || awk -F'\t' -v p="$rel" '$1 != p' "$f"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$rel" "$o" "$x" "$h" "$new" "$ix"; } > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" 2>/dev/null \
+    || { rm -f "$f.$$" 2>/dev/null; return 1; }
+}
+
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 [ $# -eq 4 ] || { echo "usage: pull-key.sh <dist> <base> <consumer> <theirs>" >&2; exit 2; }
 pk_fingerprint "$@"

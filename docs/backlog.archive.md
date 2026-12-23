@@ -55685,3 +55685,59 @@ Provenance: batch 286, cluster PREGATEVAL2; id allocated by lead ai-dlc-99.
 
 verify: manual
 
+## BL-1355 — `pull.sh apply` reports an earlier pull's answered conflicts as this pull's, and deliver leaves an override resolved before the first apply uncommitted
+
+**DEFECT.** Filed 2026-12-22 (batch 286), from a consumer report, `PC-S327-PULL-ASK-LEDGER-REPLAYS-PRIOR-PULLS-ANSWERED-CONFLICTS`. Owner: `core/skills/ai-dlc-update/reconcile/pull.sh`.
+
+Goal: the ask ledger `<git-dir>/ai-dlc-pull/asks.tsv` answers for the pull that is running. One done condition: a new pull drops an earlier pull's answered rows, keeps every unanswered one, reports each of its own answered rows once, and an override resolved for it is in its commit.
+
+Defect (read on `c2fa689ef`): the ledger is written by classify, by a gated deletion and by `readopt-override.sh --merge`, and nothing cuts it when theirs moves, so an old answered row is decided again on every later apply. `apply.sh` reads the ledger twice in one run and reported each answered row both times. On a scratch clone of graph's own 0.1350.0 to 0.1351.0 pull, 6 old rows gave 12 `DECIDE ... answered` lines with 0 ASK, 0 HARD and 0 `WORK classify`.
+
+What it left in graph: the merged commit `9c4d3966f` says "Conflicts adjudicated (hook-recorded answers): 6" for a pull that raised none. The run directories 20261211T231315Z, 20261213T032408Z and 20261213T043725Z hold 12 answered rows each as well; whether those pulls had conflicts of their own was not checked.
+
+Work list:
+
+1. Every writer of a ledger row records the theirs commit in a fifth column.
+2. At a new theirs the apply drops a row only when it has a hook-written full-digest answer and its fifth column is not the new theirs. An unanswered row always stays. Rows written by an older engine have four columns and are treated as another pull's.
+3. Theirs moving on an `ai-dlc-update/*` branch whose recorded theirs has no delivery marker (`pull-writes.delivered`) is the same pull: its decisions and answers are kept. With no recorded theirs nothing is kept on that ground, on such a branch or beside a hard-remedies record.
+4. The carry of such a pull survives a stop between its two records: the theirs record is written before the snapshot is moved into place.
+5. An answered row is recorded once per apply.
+6. An answer given between two finishes reaches the pull's decisions file; it did not before.
+7. A conflict this pull asked about, whose file was already dirty at the first apply and of which the commit takes nothing, is named by one `NOTE deliver-asked-uncommitted <path>` on stdout, in the commit message and in the PR body. The NOTE covers those conflicts and nothing wider. A `pull-writes-rerecorded` NOTE for a file the commit takes nothing of now says so, where it said "now in this commit".
+8. A pull's commit holds every override resolved for it, and the operator's own edits stay out of it except where the limits below say so. `readopt-override.sh` records each merge, stamp and retire in `<git-dir>/ai-dlc-pull/override-resolutions`: the override's content before and after, the HEAD blob it was made on, and its index stamp. The first apply takes each recorded change that is in the file back out of what it saves as the operator's. Deliver commits a stamped change only while it is still in the file.
+   - The resolution is committed, and an edit of the operator's own that was in the file at the first apply stays in the worktree, uncommitted. That holds for a merge with or without a conflict, a re-affirm, a rebase, a retire, a merge at one theirs with the first apply at a newer one, and an override restored and resolved again after the first apply.
+   - A resolution restored after the first apply is not committed, and neither is an edit made after the restore, whatever ask or decisions row names the file. After the pull's commit, a further deliver commits nothing more of an override whose file had changes at the first apply, unless it was resolved and stamped again.
+   - An override left out of the commit is left out whole, and `NOTE deliver-override-uncommitted <path>` says why: it was never stamped, it carries changes the record cannot tell from an edit of the operator's, it holds no change now, or no commit held the file when the pull began. An override whose recorded change was already gone at the first apply gets no NOTE: what is in it is the operator's.
+   - `NOTE deliver-override-resolved <path>` names each committed one whose file had changes at the first apply. Both NOTEs are on stdout, in the commit message and in the PR body. The commit message has the line `Overrides resolved before the first apply: <n>.`
+   - An override that no commit held when the pull began (untracked or staged new) is never committed. It was committed whole before. `deliver --whole` takes neither it nor one left out.
+   - A retire while the operator had another version of the file staged is not committed, so the staged version is not lost.
+   - The version or the file mode the operator had staged for a file the pull commits stays staged, on top of the commit. Before, deliver reset it. Where the two overlap, the staged version is kept as it was and `NOTE deliver-staged-kept <path>` says that committing it undoes the pull's change.
+   - A deliver whose commit a hook refused can be run again: it commits the same overrides.
+
+Limits:
+
+- The kept state of an undelivered pull was reached by running `readopt-override.sh --merge` directly. The self-update gate answered GATE UNDECIDED in the test world, so the DEFER path's apply (twice) and finish were run directly, and a landed self-update was not run.
+- On the pull that delivers this change, if the old engine already applied at that theirs, the old answered rows are reported once more. They are cut at the next theirs change.
+- A pull committed by hand has no delivery marker, so a new theirs applied while still on that branch keeps its rows, as before this change.
+- An edit the operator makes in a resolved override between two driver steps (for example after the first apply and before finish) is taken into the pull's writes and committed. `NOTE pull-writes-absorbed` and `NOTE pull-writes-rerecorded` name the file. An override resolved after the first apply behaves the same without this change; one resolved before it was left out whole.
+- An edit made after the pull's commit in an override that had no changes at the first apply is committed by a further finish and deliver, as before this change.
+- An edit the operator makes between the merge and the last stamp counts as part of the resolution: it is committed, and the file is named.
+- A resolution made by hand and stamped with no recorded `--merge`, on a file that already differed from HEAD, is left out and named.
+- A merge undone by anything other than a whole-file git checkout (`git checkout -p` included), then edited on the merged lines and stamped: the stamp makes the edit part of the resolution, so it is committed, and the file is named.
+- After the first apply, a resolution partly put back by hand (the merged line restored, the new `base_sha` line kept) and then edited: the commit holds the new `base_sha` line and the edit, not the merged line, and the file is named. No later stamp is needed for this.
+- A resolution stashed and popped before its stamp is left out and named. So is one staged with `git add` and unstaged with `git restore --staged` before its stamp: both read as a restore.
+- An operator's edit on the `reason:` line, or beside a resolved line, cannot be separated from the resolution: deliver refuses `deliver-dirty-overlap`, and `--whole <path>` is the remedy.
+- An override whose worktree copy has CRLF line endings makes `readopt-override.sh` exit 2, as before this change, so nothing is recorded for it.
+
+Step: n/a
+
+Related: BL-1190 (the ask ledger). BL-868: zero tests depend on load.
+
+Provenance: batch 286, release PULLASK; id allocated by lead ai-dlc-99.
+
+**PARTIAL (v0.1361.0).** Batch 286, release PULLASK. Items 1 to 7 are delivered; item 8 stays open. The eleven `lg-` arms of fixture `reconcile-pull-driver` hold items 1 to 3 and 5 to 7, except the reworded `pull-writes-rerecorded` NOTE; that and item 4 were run once by hand and have no arm. Each arm was failed once by hand with a one-line change to the shipped scripts. Which files deliver commits was compared with `de07c75c7` over 13 worlds: the only difference is an earlier pull's answered row, gone from `pull-decisions.tsv`.
+
+**LANDED (v0.1369.0).** Batch 286, release PULLDELIVER. Item 8 is delivered; it was the last one open. Its arms are the `rs` and `rn` worlds of fixture `reconcile-pull-driver-b` and arm `lg-note` of `reconcile-pull-driver`. Each arm was failed once by hand, with the scripts before this change or with a one-line change to the shipped ones.
+
+verify: manual
+

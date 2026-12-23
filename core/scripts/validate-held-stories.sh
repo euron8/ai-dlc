@@ -44,19 +44,26 @@
 # s<N>-<index>` (written by dispatch-story.sh) carries `dispatch:`, `worktree:` and `deliverable:`;
 # MET reads those recorded values and never recomputes a path. A branch is met when
 #   - the branch exists, carries a commit past the recorded dispatch sha (`git rev-list
-#     <dispatch>..<branch>` non-empty), the worktree `git worktree list` shows on it has no tracked
-#     modification (`git status --porcelain --untracked-files=no` empty), and the recorded
-#     deliverable is non-empty on disk in that worktree or committed at the branch tip; or
+#     <dispatch>..<branch>` non-empty), the worktree `git worktree list` shows on it, when one is
+#     present, has no tracked modification (`git status --porcelain --untracked-files=no` empty), and
+#     the recorded deliverable is committed, non-empty, at the branch tip; or
 #   - the branch no longer exists and the deliverable's path below the recorded worktree is in the
 #     lead checkout's HEAD tree (the work merged into the sprint branch).
-# A branch with no record, or a record with no `deliverable:` line, or a gone branch whose
-# deliverable is not in HEAD, is HOLD-UNEVALUABLE, never a silent not-met (the one carve-out is
-# CHAINS). git runs only when at least one content hold names a story that is still pre-dispatch.
-# A record has no `deliverable:` line when it was written before dispatch-story.sh wrote the line, or
-# by a dispatch that failed after its record call (a re-run is refused and `--record-dispatch` never
-# writes `deliverable:`). Remedy: append `deliverable: <path>` to that record, the path copied from
-# the predecessor's brief `Deliverable:` line (its In-Flight Teammates row), never derived from the
-# story index; with that path unknown, decide MET by hand on the criteria above.
+# MET says the report is committed and the tracked tree is clean, no more. A report that is only on
+# disk is never enough: a live branch short of MET by that commit alone prints PENDING (FINDINGS). No
+# commit past the dispatch sha, or a tracked modification, is a silent not-met.
+# A branch with no record, a record with no `deliverable:` line, a record whose deliverable is not
+# below its worktree (no `worktree:` line included), or a gone branch whose deliverable is not in
+# HEAD, is HOLD-UNEVALUABLE, never a silent not-met (the one carve-out is CHAINS). git runs only when
+# at least one content hold names a story that is still pre-dispatch.
+# A record lacks `worktree:` or `deliverable:` when it was written before dispatch-story.sh wrote the
+# lines, or by a dispatch that failed after its record call (a re-run is refused and
+# `--record-dispatch` never writes them). Remedy: make the record carry both `worktree: <path>` and
+# `deliverable: <path>`, the second below the first, by appending each missing line and correcting a
+# wrong one in place (the first line of a key is the one read). The worktree path is the one the
+# predecessor was dispatched in; the deliverable path is copied from the predecessor's brief
+# `Deliverable:` line (its In-Flight Teammates row), never derived from the story index. With either
+# path unknown, decide MET by hand on the criteria above.
 #
 # ACCOUNTED. A story is PRE-DISPATCH when its implementation-view status is `ready-for-dev`, or is
 # `draft` while the snapshot's `current_step_file:` is `implementation.md`. The account is OWED unless
@@ -95,8 +102,13 @@
 #                                        `story-<e>-<i>-*.md` prints `  run: -` for the dispatch.
 #   HOLD-UNEVALUABLE <key> (<e>.<i>) <branch> <reason>
 #                                        a content hold's branch MET cannot be decided (see MET); for
-#                                        a record with no `deliverable:` line, the remedy is in MET
-#                                        above
+#                                        a record whose `worktree:` or `deliverable:` line is
+#                                        missing or wrong, the remedy is in MET above
+#   PENDING <key> (<e>.<i>) <branch> <text>
+#                                        printed (not a finding, the exit status is unchanged), one
+#                                        per branch: the branch is met but for its report, which is
+#                                        not committed at the tip. The story prints no UNBLOCKED; do
+#                                        what the text says
 #   NEEDS-MERGE <key> (<e>.<i>) <branch>,<branch>...
 #                                        every branch is MET but no tip contains the others: merge
 #                                        them into one base, then dispatch; no command is printed
@@ -363,9 +375,10 @@ evaluate() {
 hs_git() { ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$ROOT" && git "$@" < /dev/null ); }
 # hs_phys <dir> -> its physical path, or empty
 hs_phys() { ( cd "$1" 2> /dev/null && pwd -P ); }
-# hs_met <branch> -> 0 met, 1 not met, 2 unevaluable (HM_WHY says why); reads HS_GCD, HS_WTL
+# hs_met <branch> -> 0 met, 1 not met, 2 unevaluable, 3 met but for the report's commit (HM_WHY is the text of 2 and 3);
+# reads HS_GCD, HS_WTL
 hs_met() {
-  local b="$1" rn rf k v dsp="" wtr="" dlv="" rel="" wtl="" ln
+  local b="$1" rn rf k v dsp="" wtr="" dlv="" rel="" wtl="" ln fix
   rn="${b#dev/sprint-}"; rn="s${rn%%/*}-${b#dev/sprint-*/story-}"
   rf="$HS_GCD/ai-dlc/stories/$rn"
   [ -f "$rf" ] || { HM_WHY="no dispatch record at $rf"; return 2; }
@@ -377,11 +390,13 @@ hs_met() {
       deliverable) [ -n "$dlv" ] || dlv="$v" ;;
     esac
   done < "$rf"
-  [ -n "$dlv" ] || { HM_WHY="the dispatch record $rf carries no deliverable: line; append deliverable: <path> copied from the predecessor brief Deliverable: line, or decide MET by hand"; return 2; }
+  fix="the record needs both worktree: <path> (the predecessor worktree) and deliverable: <path> (copied from the predecessor brief Deliverable: line), the second below the first: append each missing line, correct a wrong one in place, or decide MET by hand"
+  [ -n "$dlv" ] || { HM_WHY="the dispatch record $rf carries no deliverable: line; $fix"; return 2; }
   case "$dlv" in "$wtr"/?*) [ -n "$wtr" ] && rel="${dlv#"$wtr"/}" ;; esac
+  [ -n "$rel" ] || { HM_WHY="the dispatch record $rf deliverable: line ($dlv) is not below its worktree: line (${wtr:-none}); $fix"; return 2; }
   if ! hs_git rev-parse -q --verify "refs/heads/${b}^{commit}" > /dev/null 2>&1; then
-    [ -n "$rel" ] && hs_git cat-file -e "HEAD:$rel" 2> /dev/null && return 0
-    HM_WHY="the branch is gone and ${rel:-$dlv} is not in the lead checkout HEAD"; return 2
+    hs_git cat-file -e "HEAD:$rel" 2> /dev/null && return 0
+    HM_WHY="the branch is gone and $rel is not in the lead checkout HEAD"; return 2
   fi
   [ -n "$dsp" ] || { HM_WHY="the dispatch record $rf carries no dispatch: line"; return 2; }
   v="$(hs_git rev-list --max-count=1 "$dsp..refs/heads/$b" 2> /dev/null)" || { HM_WHY="git rev-list $dsp..$b failed"; return 2; }
@@ -393,15 +408,16 @@ hs_met() {
     v="$( ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$wtl" && git status --porcelain --untracked-files=no < /dev/null ) 2> /dev/null )" \
       || { HM_WHY="git status failed in $wtl"; return 2; }
     [ -z "$v" ] || return 1
-    if [ -n "$wtr" ] && [ "$(hs_phys "$wtl")" = "$(hs_phys "$wtr")" ] && [ -s "$dlv" ]; then return 0; fi
-  fi
-  [ -n "$rel" ] || return 1
-  v="$(hs_git cat-file -s "refs/heads/$b:$rel" 2> /dev/null)" || return 1
-  [ "${v:-0}" -gt 0 ]
+  else wtl=""; fi
+  v="$(hs_git cat-file -s "refs/heads/$b:$rel" 2> /dev/null)" || v=0
+  [ "${v:-0}" -gt 0 ] && return 0
+  HM_WHY="the predecessor's report $rel is not committed at the branch tip (absent or empty there): wait for the predecessor dev's own commit; commit it yourself only when that dev has reported done and named the report as left uncommitted"
+  [ -n "$wtl" ] || HM_WHY="$HM_WHY; no worktree is present for the branch: restore the report, or decide MET by hand"
+  return 3
 }
 # hs_content <candidates file>: one line per pre-dispatch story whose every hold is a content hold,
-# `<label>TAB<dispatch name>TAB<branch,...>TAB<close>...`; prints UNBLOCKED, HOLD-UNEVALUABLE or
-# NEEDS-MERGE. Returns 1 when it printed a finding.
+# `<label>TAB<dispatch name>TAB<branch,...>TAB<close>...`; prints UNBLOCKED, HOLD-UNEVALUABLE,
+# NEEDS-MERGE or PENDING. Returns 1 when it printed a finding (PENDING is not one).
 HS_GCD=""; HS_GCD_DONE=0
 # hs_gcd -> HS_GCD, the root's physical git common dir, resolved once; empty when <root> has no .git
 hs_gcd() {
@@ -463,6 +479,7 @@ hs_content() {
       case "$o" in
         0) hs_git rev-parse -q --verify "refs/heads/${b}^{commit}" > /dev/null 2>&1 && live="$live $b" ;;
         1) met=0 ;;
+        3) met=0; printf 'PENDING %s %s %s\n' "$lab" "$b" "$HM_WHY" ;;
         *) unev=1; printf 'HOLD-UNEVALUABLE %s %s %s\n' "$lab" "$b" "$HM_WHY"; hf=1 ;;
       esac
     done

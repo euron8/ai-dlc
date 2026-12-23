@@ -1412,6 +1412,13 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      untouched, staged or not. A dirty file whose edit overlaps the pull's change, or whose
      pre-pull content was not recorded, is committed whole only on the operator's `--whole <path>`,
      disclosed in the PR: otherwise deliver refuses `deliver-dirty-overlap` before any write (step 7's deliver paragraph names the remedy). Never `git add -A` or `git add .`, and never `git commit -- <paths>`.
+     An override resolved for this pull (`readopt-override.sh` `--merge`, `--stamp`), before or
+     after the first apply, is the pull's change: deliver commits the resolution while it is still in the file (one
+     restored since must be merged and stamped again), and names each
+     whose file already had changes when the pull began in `NOTE deliver-override-resolved <path>`. `NOTE deliver-override-uncommitted <path>` names one it
+     left out and why (an override no commit held when the pull began is always left out, staged or
+     not; `--whole` takes neither): do what it says. `NOTE deliver-staged-kept <path>`: the operator's staged version
+     overlaps the commit and was kept; tell them that committing it undoes the pull's change.
      The PR body is bounded in bytes and checked before the push. The commit has a subject
      like `chore(ai-dlc-update): reconcile distribution <base-ver> → <theirs-ver>`
      and a body summarizing buckets applied + conflicts adjudicated + the log path + every
