@@ -73,7 +73,7 @@ drive() {
   base="$(world_git -C "$REPO" rev-parse HEAD)"
   OUT="$WLD/$cell.out"; ERR="$WLD/$cell.err"
   (
-    cd "$REPO" && export FX_CTR="$CTR" AI_DLC_PROJECT_ROOT="$REPO" AI_DLC_STATE_DIR="$WLD/state" AI_DLC_SUITE_ADMISSION_DIR="$WLD/adm" PATH="$WORK/bin:$PATH"
+    cd "$REPO" && export FX_CTR="$CTR" AI_DLC_PROJECT_ROOT="$REPO" AI_DLC_SUITE_ADMISSION_DIR="$WLD/adm" PATH="$WORK/bin:$PATH"
     [ "$probe" = UNSET ] || export AI_DLC_SUITE_ADMISSION_PROBE="$probe"
     if [ "$mode" = cli ]; then FXCELL="$cell" bash "$DS" "$name" "$base"; else inproc_run "$DS" dss_main "$name" "$base"; fi
   ) > "$OUT" 2> "$ERR" < /dev/null

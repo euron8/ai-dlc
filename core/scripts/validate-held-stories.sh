@@ -154,7 +154,7 @@
 #
 # usage: validate-held-stories.sh [--root <dir>] [--snapshot <path>] [--gate-population]
 #   --root defaults to the project root found by walking up for a marker (never by counting `..`);
-#   --snapshot defaults to <root>/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md.
+#   --snapshot defaults to <root>/_bmad-output/pipeline-snapshot.md.
 #   The stories come from the sibling `sprint-status.sh list-stories --root <root>` and `list-edges`; this
 #   program never parses the yaml itself. AI_DLC_NOW (integer seconds) overrides the clock.
 #
@@ -211,7 +211,7 @@ done
 [ -n "$ROOT" ] || ROOT="$AI_DLC_ROOT"
 [ -d "$ROOT" ] || unevaluable "the project root $ROOT is not a directory"
 ROOT="$(cd "$ROOT" && pwd)"
-[ -n "$SNAP" ] || SNAP="$ROOT/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md"
+[ -n "$SNAP" ] || SNAP="$ROOT/_bmad-output/pipeline-snapshot.md"
 
 NOW="${AI_DLC_NOW:-$(date +%s)}"
 case "$NOW" in ''|*[!0-9]*) unevaluable "AI_DLC_NOW '$NOW' is not integer seconds" ;; esac

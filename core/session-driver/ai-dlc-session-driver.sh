@@ -34,7 +34,7 @@
 set -uo pipefail
 
 SESSION="${AI_DLC_TMUX_SESSION:-ai-dlc}"
-SD="${AI_DLC_STATE_DIR:-_bmad-output}"
+SD="_bmad-output"
 DRV="$SD/.driver"
 HANDOFF="$DRV/handoff"
 IDLE="$DRV/idle"

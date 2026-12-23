@@ -31,7 +31,7 @@ source; do not infer either value from anywhere else.
 ## Contract
 
 The lead's dispatch gives you (a) the `gate_type`, (b) the `gate_nonce`, (c) the verdict
-output path (`${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<gate_nonce>.verdict.json`),
+output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
 (d) the artifact roots you may read (the roots
 `scripts/ai-dlc/validate-gate-adjudication.sh --read-roots <gate_type> --sprint <N>` prints; `NONE` leaves them to the lead's brief), and (e) the `gate_series_id`. You MUST:
 

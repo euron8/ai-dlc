@@ -152,3 +152,4 @@ To change this file, change the arm header it came from and re-run the renderer.
 | I133 | the update skill's pull.sh subcommand names agree across SKILL.md's list, pull.sh's usage header and pull.sh's dispatch |
 | I134 | deliverable_of is named in three files only: the dispatch guard, the in-flight row writer and render-brief.sh |
 | I135 | the inline-entry opener literal is carried byte-identically, on a declared line count, by exactly the three pending.md inline-entry parsers |
+| I136 | nothing under core/ or templates/ reads AI_DLC_STATE_DIR except wait-for-deliverable.sh |

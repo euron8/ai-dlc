@@ -390,11 +390,11 @@ def worklist_path(st, nonce):
 
 def gate_run_dir(root):
     """The per-run staging directory under the pipeline state directory."""
-    return os.path.join(root, GATE_RUN_REL.replace("_bmad-output", os.environ.get("AI_DLC_STATE_DIR", "_bmad-output"), 1))
+    return os.path.join(root, GATE_RUN_REL)
 
 
 def state_dir(root):
-    return os.path.join(root, os.environ.get("AI_DLC_STATE_DIR", "_bmad-output"))
+    return os.path.join(root, "_bmad-output")
 
 
 def stories_for(root, sprint, given):

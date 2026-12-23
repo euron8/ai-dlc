@@ -135,7 +135,7 @@ case "$IDX" in '' | -* | *[!A-Za-z0-9_.-]*) die "story index '$IDX' is not one p
 case "$PASS" in '' | *[!0-9]* | 0) die "--pass takes a positive integer. $USAGE" ;; esac
 case "$SPRINT" in '' | *[!0-9]*) die "--sprint takes the sprint number. $USAGE" ;; esac
 
-STATE_DIR="${ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE_DIR="${ROOT}/_bmad-output"
 PDIR="${ROOT}/_bmad-output/implementation-artifacts/s${SPRINT}/gate-transition"
 GKEY="$GATE"; [ "$GATE" = close ] && GKEY=close
 PLAN="${PDIR}/${IDX}-g${GKEY}-p${PASS}.plan"

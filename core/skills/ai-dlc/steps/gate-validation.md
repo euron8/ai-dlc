@@ -168,7 +168,7 @@ SKILL.md Rule 32 touchpoint G1 applies here, before the script arms run.
 
 **Script arms before the adjudicator.** At a planning, story, sprint-review, retro or bug-investigation gate, at gate entry, BEFORE dispatching anything, the lead runs
 `scripts/ai-dlc/gate-run.sh arms --gate <gate-id> --sprint <N> --step <the invoking step file's basename> --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`
-(`<gate-id>` is the gate type, and `bug-investigation` at the bug-investigation gate, whose gate type is `implementation`; add `--series <path-prefix of the step's adversarial pass series>` for Check 24, once per series Check 24 reads at this gate (each runs as its own invocation of the arm, and any FAIL fails the row), and `--story <story file>` once per story to name fewer than the sprint's stories). It runs the script arm of every check the gate's `gates/<gate-id>.arms` declares (a check's EFFECTIVE class at this gate is `adjudication_by_gate[<gate_type>]` when the entry carries it, else `adjudication`, and `validate-gate-manifest.sh` GM3 holds the arms file to that class), including the script arm of an `adjudication: llm` check whose enforcement-map entry carries an `enforcer:`, and prints one `GATE-RESULT <check-id> <PASS|FAIL|SKIP|PENDING> examined=<n> evidence=<path:line> <message>` line per check. A `FAIL` there, or a `PASS` that examined nothing, is a **Gate Failure** now, while no adjudicator is running: the run exits 1, prints a `REMEDY` line per FAIL, mints no nonce and writes no OPEN marker. Exit 0 means it minted `gate_nonce` (`<gate_type>-<UTC>`), ran `gate-checkpoint.sh open`, recorded one ledger row per arm (judgment rows `PENDING`) and wrote the adjudicator worklist `${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<gate_nonce>.worklist`; its `ADJUDICATE <worklist> nonce=<n>` line names both. The lead then decides this dispatch's `gate_series_id` (below) and dispatches the adjudicator against the worklist.
+(`<gate-id>` is the gate type, and `bug-investigation` at the bug-investigation gate, whose gate type is `implementation`; add `--series <path-prefix of the step's adversarial pass series>` for Check 24, once per series Check 24 reads at this gate (each runs as its own invocation of the arm, and any FAIL fails the row), and `--story <story file>` once per story to name fewer than the sprint's stories). It runs the script arm of every check the gate's `gates/<gate-id>.arms` declares (a check's EFFECTIVE class at this gate is `adjudication_by_gate[<gate_type>]` when the entry carries it, else `adjudication`, and `validate-gate-manifest.sh` GM3 holds the arms file to that class), including the script arm of an `adjudication: llm` check whose enforcement-map entry carries an `enforcer:`, and prints one `GATE-RESULT <check-id> <PASS|FAIL|SKIP|PENDING> examined=<n> evidence=<path:line> <message>` line per check. A `FAIL` there, or a `PASS` that examined nothing, is a **Gate Failure** now, while no adjudicator is running: the run exits 1, prints a `REMEDY` line per FAIL, mints no nonce and writes no OPEN marker. Exit 0 means it minted `gate_nonce` (`<gate_type>-<UTC>`), ran `gate-checkpoint.sh open`, recorded one ledger row per arm (judgment rows `PENDING`) and wrote the adjudicator worklist `_bmad-output/gate-adjudication/<gate_nonce>.worklist`; its `ADJUDICATE <worklist> nonce=<n>` line names both. The lead then decides this dispatch's `gate_series_id` (below) and dispatches the adjudicator against the worklist.
 
 **At a `sprint-review` gate**, before dispatching the adjudicator, run
 `scripts/ai-dlc/check-sprint-review-verdicts.sh` over every review file the sprint's stories and the
@@ -2779,7 +2779,7 @@ entry (the escalation preamble at the top of this file; `_gate-procedures.md`
 "Gate-adjudication dispatch").
 
 **Check.** Join the verdict at
-`${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<gate_nonce>.verdict.json`, then:
+`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`, then:
 
     scripts/ai-dlc/verdict.sh validate-gate-adjudication <gate_type> <verdict_path> \
       --transcript <this session's transcript_path> \
@@ -3644,7 +3644,7 @@ If any check fails:
    `sprint_id` line of `_bmad-output/pipeline-snapshot.md` (the same `<N>` the
    series id carries):
 
-       scripts/ai-dlc/validate-gate-adjudication.sh --series --sprint <N> ${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/
+       scripts/ai-dlc/validate-gate-adjudication.sh --series --sprint <N> _bmad-output/gate-adjudication/
 
    exit 0 required. It errors when one `check_id` holds FAIL across three
    consecutive passes of one `gate_series_id`, and that non-zero exit is what

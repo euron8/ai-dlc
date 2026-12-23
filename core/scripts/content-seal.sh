@@ -153,7 +153,7 @@
 #     every role file carried BOTH the `--mark` instruction and the fallback, so the fallback is the
 #     discriminator and the instruction's absence only covers role text older than `--mark` itself.
 #   - A role file that does not resolve, cannot be read, or a seat field that is not a role name, does
-#     NOT acquit: the file is refused. So is an absolute AI_DLC_STATE_DIR outside the project, whose
+#     NOT acquit: the file is refused. So is a file whose state dir is outside the project, whose
 #     parent holds no role file -- the fail-closed direction.
 # The admission keys on the file's path AS SPELLED (logical `pwd`), as `--mark` does, so the state dir is
 # the prefix before the path's FIRST `/planning-artifacts/`.
@@ -168,8 +168,8 @@
 # seat that Edits a shard it already marked and re-marks it through the old Bash --mark still matches.
 # The recorder writes them into its own LOG_DIR ledger, whatever tree holds the shard. A reader finds
 # that ledger from ANY tree as
-#   <parent of `git rev-parse --path-format=absolute --git-common-dir`>/${AI_DLC_STATE_DIR:-_bmad-output}/planning-artifacts/.artifact-writes.jsonl
-# (an absolute AI_DLC_STATE_DIR is used as is), i.e. the MAIN checkout's state dir; never
+#   <parent of `git rev-parse --path-format=absolute --git-common-dir`>/_bmad-output/planning-artifacts/.artifact-writes.jsonl
+# i.e. the MAIN checkout's state dir; never
 # `<worktree>/_bmad-output`, which in a worktree is a tracked, stale copy. A git without
 # `--path-format` (before 2.31) gets the plain `--git-common-dir`, asked from the worktree root and
 # resolved against it when relative. LIMITS: a bare repository or a submodule has no main checkout
@@ -297,10 +297,7 @@ seal_review_locate() {
        case "$common" in /*) ;; ?*) common="${_RV_TOP}/${common}" ;; *) _RV_ERR="git named no common git dir"; return 1 ;; esac ;;
   esac
   common="$(cd "$common" 2>/dev/null && pwd -P)" || { _RV_ERR="its common git dir does not resolve"; return 1; }
-  case "${AI_DLC_STATE_DIR:-_bmad-output}" in
-    /*) _RV_STATE="${AI_DLC_STATE_DIR}" ;;
-    *)  _RV_STATE="${common%/*}/${AI_DLC_STATE_DIR:-_bmad-output}" ;;
-  esac
+  _RV_STATE="${common%/*}/_bmad-output"
   _RV_LEDGER="${_RV_STATE}/planning-artifacts/.artifact-writes.jsonl"
   return 0
 }
@@ -379,7 +376,7 @@ seal_review_shard() {
 # ---------------------------------------------------------------- the readers' side (program mode)
 _seal_state() { # $1 state dir -> sets _SP (physical), _SN (name), _SR (root), _SL (ledger); rc 2 if absent
   _SP="$(cd "$1" 2>/dev/null && pwd -P)" || { echo "content-seal: the state dir $1 does not exist" >&2; return 2; }
-  # The NAME as spelled, as the recorder spells it (basename of AI_DLC_STATE_DIR); the root as the
+  # The NAME as spelled, as the recorder spells it (`_bmad-output`); the root as the
   # guard and the recorder compute it, the physical form of the state dir's SPELLED parent.
   _SN="${1%/}"; _SN="${_SN##*/}"
   _SR="$(cd "$(dirname "${1%/}")" 2>/dev/null && pwd -P)" || _SR="${_SP%/*}"

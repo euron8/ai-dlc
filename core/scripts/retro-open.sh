@@ -25,7 +25,7 @@ SPRINT_BRANCH="${1:-}"; SPRINT_N="${2:-}"
 case "$SPRINT_N" in ''|*[!0-9]*) echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64 ;; esac
 [ -n "$SPRINT_BRANCH" ] || { echo "usage: retro-open.sh <sprint-branch> <N>" >&2; exit 64; }
 OPEN_RC=0; CL=""
-SD="${AI_DLC_STATE_DIR:-_bmad-output}"; SD="${SD%/}"
+SD="_bmad-output"
 # retro Step 1: cut the retro branch from the trunk, then carry the post-squash sprint commits
 git fetch origin main
 TOP="$(git rev-parse --show-toplevel)"
@@ -92,7 +92,7 @@ else
   if [ -n "$BK_PRE" ] && git merge-base --is-ancestor "$BK_PRE" origin/main; then
     PR_HEAD="$BK_PRE"; REC_SRC=" (the sprint tip before the bookkeeping commit, already on origin/main)"
   else
-    REC="$(git show "${SPRINT_TIP}:${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
+    REC="$(git show "${SPRINT_TIP}:_bmad-output/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
   fi
   if [ -n "$REC" ]; then
     REC_L="$(grep -c '' <<<"$REC")"; REC_1="${REC%%$'\n'*}"

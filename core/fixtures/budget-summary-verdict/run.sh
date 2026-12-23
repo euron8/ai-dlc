@@ -107,7 +107,7 @@ bash() { # a `bash <subject>` start runs the subject's entry in a fresh-options 
   esac
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
-  [ "$_e" != wfd_beat_main ] || [ "${1:-}" != --dispatch-ts ] || [ -z "$FX_FORKLOG" ] || printf '%s\t%s\n' "${AI_DLC_STATE_DIR:-}" "${2:-}" >> "$FX_FORKLOG"
+  [ "$_e" != wfd_beat_main ] || [ "${1:-}" != --dispatch-ts ] || [ -z "$FX_FORKLOG" ] || printf '%s\t%s\n' "${3:-}=${4:-}" "${2:-}" >> "$FX_FORKLOG"
   (
     _x=" $(compgen -e) "; _x="${_x//$'\n'/ }"
     for _v in $(compgen -v); do
@@ -632,11 +632,11 @@ for _s in wait-for-deliverable.sh validate-adversarial-convergence.sh; do
 done
 echo "HERMETIC-CONSUMED core/scripts/wait-for-deliverable.sh"
 echo "HERMETIC-CONSUMED core/scripts/validate-adversarial-convergence.sh"
-# THE FORK COUNTER. The `bash` shim above logs every `bash .../wait-for-deliverable.sh --dispatch-ts <tok>` as
-# `<AI_DLC_STATE_DIR>\t<tok>` into $FORKLOG, so a change in the arm's cost is an assertion, not a guess.
+# THE FORK COUNTER. The `bash` shim above logs every `bash .../wait-for-deliverable.sh --dispatch-ts <tok> --ledger <file>` as
+# `--ledger=<file>\t<tok>` into $FORKLOG, so a change in the arm's cost is an assertion, not a guess.
 FORKLOG="$WORK/forks.log"; export FX_FORKLOG="$FORKLOG"; : > "$FORKLOG" || { echo "FIXTURE ERROR: cannot write $FORKLOG" >&2; exit 2; }
-forks_world() { # forks_world <arm name> -> resolver calls made for that world's state dir
-  awk -F'\t' -v s="/$1/_bmad-output" 'substr($1, length($1) - length(s) + 1) == s { n++ } END { print n + 0 }' "$FORKLOG" 2>/dev/null || echo 0
+forks_world() { # forks_world <arm name> -> resolver calls made for that world's ledger
+  awk -F'\t' -v s="/$1/_bmad-output/spawn-ledger.jsonl" '/^--ledger=/ && substr($1, length($1) - length(s) + 1) == s { n++ } END { print n + 0 }' "$FORKLOG" 2>/dev/null || echo 0
 }
 
 LH='agent | role | deliverable | dispatched-at | status

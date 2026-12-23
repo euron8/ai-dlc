@@ -481,10 +481,7 @@ GA_ROOT="${GA_ROOT:-/nonexistent}"
 # --subjects and --carry-plan address a gate pass by its nonce: the verdict path the program derives its
 # state directory from is the one `gate-run.sh arms` documents, under the same state directory it uses.
 if [ "$MODE" = "subjects" ] || [ "$MODE" = "carry-plan" ]; then
-    case "${AI_DLC_STATE_DIR:-_bmad-output}" in
-        /*) GA_STATE_DIR="${AI_DLC_STATE_DIR}" ;;
-        *)  GA_STATE_DIR="$GA_ROOT/${AI_DLC_STATE_DIR:-_bmad-output}" ;;
-    esac
+    GA_STATE_DIR="$GA_ROOT/_bmad-output"
     VERDICT_PATH="$GA_STATE_DIR/gate-adjudication/$GA_NONCE.verdict.json"
 fi
 

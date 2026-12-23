@@ -242,11 +242,13 @@
 #                                   [--shard-header convergence|elicitation]
 #   scripts/ai-dlc/wait-for-deliverable.sh --mark <file> <step> <seat> <shard>... findings=<n>
 #   scripts/ai-dlc/wait-for-deliverable.sh --mark-repair <file> <pass>
-#   scripts/ai-dlc/wait-for-deliverable.sh --dispatch-ts <agentId|toolu_id>
+#   scripts/ai-dlc/wait-for-deliverable.sh --dispatch-ts <agentId|toolu_id> [--ledger <file>]
 #
 #   --dispatch-ts      never a beat: prints the ISO-8601 UTC `ts` of that dispatch's spawn-ledger
 #                      row, resolved exactly as --dispatch resolves it, and writes nothing. It is
 #                      the In-Flight row's `dispatched-at`. No single ledger row: exit 64.
+#                      --ledger <file> reads that spawn ledger instead of the project root's
+#                      `_bmad-output/spawn-ledger.jsonl`; in any other mode it is refused (64).
 #
 #   --mark             the SEAT's closing call, never a beat: appends its sealed marker
 #                      `seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>`; on a
@@ -327,7 +329,8 @@
 #                            also the cap on progress grants, so the worst-case
 #                            wait is 2 x quantum x this -- still finite)
 #   AI_DLC_WAIT_MARGIN_SECS  reserve held back from quantum (default 10)
-#   AI_DLC_STATE_DIR         state dir; relative = under the project root   (default _bmad-output)
+#   AI_DLC_STATE_DIR         where the beat counters, join epochs and settle records go, and nothing
+#                            else; relative = under the project root   (default _bmad-output)
 #   AI_DLC_PROJECT_ROOT      project root override (else walk up from this script, CLAUDE_PROJECT_DIR, cwd)
 #   AI_DLC_TEAMMATE_IDLE_SECS  quiet seconds before the beat reports TEAMMATE IDLE
 #                            (default 2 x the beat quantum; see the measurement above)
@@ -523,6 +526,7 @@ TARGETS=""
 SINCE=""
 DISPATCH=""
 DISPATCH_TS_ONLY=""
+DISPATCH_LEDGER=""
 PROGRESS_PATHS=""
 COMPLETE=0
 STATUS=0
@@ -851,7 +855,7 @@ $MK_OUT
       MK_ROWED=1
     fi
     # The state dir AS SPELLED (logical `pwd`, never -P): content-seal.sh names a row by the state
-    # dir's own name, which the recorder takes from AI_DLC_STATE_DIR, so a symlinked `_bmad-output`
+    # dir's own name, which the recorder spells `_bmad-output`, so a symlinked `_bmad-output`
     # resolved to its target would name no row and the file would never be re-sealed. The FIRST
     # `/planning-artifacts/` is the state dir's; a later one is a directory inside the sprint.
     MK_PHYS="$(cd "$(dirname "$MK_FILE")" 2>/dev/null && pwd)/$(basename "$MK_FILE")"
@@ -1184,6 +1188,10 @@ while [ $# -gt 0 ]; do
       shift
       [ $# -gt 0 ] && [ -n "$1" ] || { echo "FAIL: --dispatch-ts needs the agentId the Agent result returned." >&2; exit 64; }
       DISPATCH_TS_ONLY="${DISPATCH_TS_ONLY}${DISPATCH_TS_ONLY:+ }$1"; STATUS=1; shift ;;
+    --ledger)
+      shift
+      [ $# -gt 0 ] && [ -n "$1" ] || { echo "FAIL: --ledger needs a spawn-ledger file." >&2; exit 64; }
+      DISPATCH_LEDGER="$1"; shift ;;
     --progress-path)
       shift
       [ $# -gt 0 ] || { echo "FAIL: --progress-path needs a path." >&2; exit 64; }
@@ -1217,6 +1225,8 @@ if [ -n "$DISPATCH_TS_ONLY" ]; then
     echo "FAIL: --dispatch-ts prints one dispatch's ledger ts and is not a beat; pass it alone." >&2; exit 64
   fi
   DISPATCH="$DISPATCH_TS_ONLY"; TARGETS="-"
+elif [ -n "$DISPATCH_LEDGER" ]; then
+  echo "FAIL: --ledger names the spawn ledger --dispatch-ts reads; pass it only with --dispatch-ts." >&2; exit 64
 fi
 
 if [ -z "$TARGETS" ]; then
@@ -1470,7 +1480,7 @@ beat_alive
 fi
 
 # ---------------------------------------------------------------------------
-# THE PROGRESS PATH MAY NOT BE THE STATE DIR, OR ANY ANCESTOR OF IT.
+# THE PROGRESS PATH MAY NOT BE THE STATE DIR OR THE ROOT'S `_bmad-output`, OR ANY ANCESTOR OF EITHER.
 # `_bmad-output` is the obvious thing to reach for -- it is where deliverables
 # live -- and it is the one path that makes this check unable to fail. THIS beat
 # re-stamps `.beat-inflight` every poll and writes its own counters there, and the
@@ -1480,14 +1490,18 @@ fi
 # reassuring PROGRESS line each beat. Fail loudly instead, and name the fix.
 # ---------------------------------------------------------------------------
 if [ -n "$PROGRESS_PATHS" ]; then
-  SD_ABS="$(abs_of "$STATE_DIR")"
+  SD_ABS="$(abs_of "$STATE_DIR")"; LH_ABS="$(abs_of "$LEASE_HOME")"
   OLDIFS="$IFS"; IFS='|'
   for p in $PROGRESS_PATHS; do
     IFS="$OLDIFS"
     P_ABS="$(abs_of "$p")"
-    if [ -n "$P_ABS" ] && [ -n "$SD_ABS" ] && \
-       { [ "$P_ABS" = "$SD_ABS" ] || case "$SD_ABS" in "$P_ABS"/*) true ;; *) false ;; esac; }; then
-      echo "FAIL: --progress-path '$p' is the state dir ('$STATE_DIR') or contains it." >&2
+    PP_HIT=""
+    if [ -n "$P_ABS" ]; then
+      case "$LH_ABS/" in "${P_ABS%/}"/*) PP_HIT="$LEASE_HOME" ;; esac
+      case "$SD_ABS/" in "${P_ABS%/}"/*) PP_HIT="$STATE_DIR" ;; esac
+    fi
+    if [ -n "$PP_HIT" ]; then
+      echo "FAIL: --progress-path '$p' is the state dir ('$PP_HIT') or contains it." >&2
       echo "  This beat writes its own counters and .beat-inflight there, and the lead" >&2
       echo "  rewrites the snapshot every turn, so progress would ALWAYS be observed and" >&2
       echo "  NON-DELIVERY could never fire -- an unbounded wait (Rule 29, Check C)." >&2
@@ -1880,7 +1894,8 @@ case "$IDLE_SECS" in ''|*[!0-9]*) IDLE_SECS=$(( BUDGET * 2 )) ;; esac
 # first beat, --reset, a wave adding a target, a target delivered on its arming beat): a
 # continuation beat and --status stay silent.
 # ---------------------------------------------------------------------------
-SPAWN_LEDGER="${STATE_DIR}/spawn-ledger.jsonl"
+# The ledger and the snapshot are the project's, read at the root's `_bmad-output` whatever the beat dir is.
+SPAWN_LEDGER="${DISPATCH_LEDGER:-${LEASE_HOME}/spawn-ledger.jsonl}"
 dispatch_refuse() {  # $1 = what failed, $2 = the remedy; uses $dp_id_
   echo "FAIL: --dispatch '$dp_id_': $1" >&2
   echo "  No dispatch time is guessed. $2" >&2
@@ -2085,7 +2100,7 @@ inflight_rows() {  # $1 = snapshot path
 DF_ROWS=""; DF_ROWS_SET=0
 row_on_delivery() {  # $1 = the delivered target
   [ -n "$DP_ROW_AGENTS_" ] || return 0
-  rd_snap_="${STATE_DIR}/pipeline-snapshot.md"; rd_su_="${WD_SCRIPT_DIR}/snapshot-update.sh"
+  rd_snap_="${LEASE_HOME}/pipeline-snapshot.md"; rd_su_="${WD_SCRIPT_DIR}/snapshot-update.sh"
   [ -f "$rd_snap_" ] && [ -f "$rd_su_" ] || return 0
   rd_era_held || return 0
   rd_rows_="$(inflight_rows "$rd_snap_")"
@@ -2683,8 +2698,8 @@ say_dispatch_failed() {
   say_dispatch_finished "$1"
   [ -n "$DF_FAILED" ] || return 0
   sf_rows_="$DF_ROWS"
-  if [ "$DF_ROWS_SET" != 1 ] && [ -f "${STATE_DIR}/pipeline-snapshot.md" ]; then
-    sf_rows_="$(inflight_rows "${STATE_DIR}/pipeline-snapshot.md")"
+  if [ "$DF_ROWS_SET" != 1 ] && [ -f "${LEASE_HOME}/pipeline-snapshot.md" ]; then
+    sf_rows_="$(inflight_rows "${LEASE_HOME}/pipeline-snapshot.md")"
   fi
   sf_nd_="$(printf '%s' "$1" | tr '|' ' ')"
   for sf_a_ in $DF_FAILED; do

@@ -724,10 +724,10 @@ fi
 #   backstop-left    T0 driven by the recover hook alone over a transcript showing the leave (G2's shape):
 #                    its backstop closes N and writes LEFT `noted`; a second recovery emits no note;
 #                    `record c1 PASS` at N re-opens N
-#   forced-statedir  as forced, with AI_DLC_STATE_DIR=state for every hook and the checkpoint and the
-#                    snapshot and .gate-checkpoint/ moved there: recover-gate reads `.recover-fired` under
-#                    the state dir, arms, and writes the breadcrumb there (and none under _bmad-output);
-#                    the compelled Read keeps N and consumes it; a whole Read of code-review closes N
+#   forced-statedir  as forced, with AI_DLC_STATE_DIR=state exported to every hook and the state left in
+#                    _bmad-output: recover-gate reads `.recover-fired` there, arms, and writes the breadcrumb
+#                    there; the compelled Read keeps N and consumes it; a whole Read of code-review closes N;
+#                    no `state` exists at the end (E)
 #   sub-forced       as forced, a teammate's PostToolUse on the forced Read lands before the lead's
 #   chunk-close      recover-gate arms S's read-intent record on a whole Read of dev-story (the denied
 #                    attempt), then S's executed chunks 1-2 and 3 complete it -> closed, LEFT, one note
@@ -786,7 +786,7 @@ if [ -z "$_G3_SKIP" ]; then
 
   # --- the worlds -------------------------------------------------------------------------------
   _g3N="story-20261113T000000Z"; _g3N2="story-20261113T000500Z"; _g3N0="story-20261112T000000Z"
-  _g3_sd=""
+  _g3_sd="" # the AI_DLC_STATE_DIR every hook and the checkpoint run under; the state is read at _bmad-output whatever it says
   g3_mk() { # g3_mk <dir> -- a consumer tree carrying the shipped subjects
     mkdir -p "$1/_bmad-output" "$1/.claude/skills/ai-dlc/steps" "$1/.claude/hooks" "$1/scripts/ai-dlc"
     cp "$HOOK" "$1/.claude/hooks/ai-dlc-recover.sh"
@@ -838,20 +838,20 @@ if [ -z "$_G3_SKIP" ]; then
   }
   g3_ck() { local d="$1"; shift; AI_DLC_STATE_DIR="$_g3_sd" gck_f "$d/scripts/ai-dlc/gate-checkpoint.sh" --root "$d" "$@" >/dev/null 2>&1; }
   g3_ol() { # g3_ol <dir> -> O<y|n|x>L<y|n|x>: OPEN / LEFT name N (y), are absent (n), or name another (x)
-    local g="$1/${_g3_sd:-_bmad-output}/.gate-checkpoint" o=n l=n v="" rest
+    local g="$1/_bmad-output/.gate-checkpoint" o=n l=n v="" rest
     if [ -f "$g/OPEN" ]; then read -r v < "$g/OPEN"; if [ "$v" = "$_g3N" ]; then o=y; else o=x; fi; fi
     if [ -f "$g/LEFT" ]; then IFS=$'\t' read -r v rest < "$g/LEFT"; if [ "$v" = "$_g3N" ]; then l=y; else l=x; fi; fi
     printf 'O%sL%s' "$o" "$l"
   }
   g3_st() { # g3_st <dir> <hook stdout> [step the note must name, default dev-story] -> O?L?J<notes>S<STEP step>.<STEP session>
-    local g="$1/${_g3_sd:-_bmad-output}/.gate-checkpoint" pat='"hookEventName": "PostToolUse"' rem j st="-" ss="" nx="${3:-dev-story}"
+    local g="$1/_bmad-output/.gate-checkpoint" pat='"hookEventName": "PostToolUse"' rem j st="-" ss="" nx="${3:-dev-story}"
     rem="${2//"$pat"/}"; j=$(( (${#2} - ${#rem}) / ${#pat} ))
     if [ "$j" -gt 0 ]; then case "$2" in *"$_g3N"*"$nx.md"*'record|done'*) : ;; *) j="X$j" ;; esac; fi
     [ -f "$g/STEP" ] && IFS=$'\t' read -r st ss < "$g/STEP"
     printf '%sJ%sS%s.%s' "$(g3_ol "$1")" "$j" "$st" "$ss"
   }
-  g3_bc() { # g3_bc <dir> -> y when a breadcrumb stands under _bmad-output or the state dir
-    if [ -f "$1/_bmad-output/.recover-satisfied" ] || [ -f "$1/${_g3_sd:-_bmad-output}/.recover-satisfied" ]; then printf y; else printf n; fi
+  g3_bc() { # g3_bc <dir> -> y when a breadcrumb stands under _bmad-output
+    if [ -f "$1/_bmad-output/.recover-satisfied" ]; then printf y; else printf n; fi
   }
   _g3_tp="$WORK/g3-nolines.jsonl"
   # backstop-left's transcript: G2's `left` shape at this arm's nonce -- create-story whole, the open at
@@ -939,14 +939,14 @@ if [ -z "$_G3_SKIP" ]; then
           t="$t/$(g3_fire "$d" "$_g3_tb")"
           g3_ck "$d" --nonce "$_g3N" record c1 PASS; t="$t/$(g3_ol "$d")" ;;
         forced-statedir)
-          mkdir -p "$d/state"; mv "$d/_bmad-output/.gate-checkpoint" "$d/_bmad-output/pipeline-snapshot.md" "$d/state/"
           _g3_sd=state
           t="$(g3_fire "$d")"
-          g3_pre "$d" "$d/state/pipeline-snapshot.md" ',"offset":1,"limit":2000'
+          g3_pre "$d" "$d/_bmad-output/pipeline-snapshot.md" ',"offset":1,"limit":2000'
           g3_pre "$d" "$d/.claude/skills/ai-dlc/steps/dev-story.md" ',"offset":1,"limit":2000'
-          t="$t/B$([ -f "$d/state/.recover-satisfied" ] && echo y || echo n)$([ -f "$d/_bmad-output/.recover-satisfied" ] && echo y || echo n)"
+          t="$t/B$(g3_bc "$d")"
           t="$t/$(g3_st "$d" "$(g3_rd "$d" dev-story S)")/b$(g3_bc "$d")"
-          t="$t/$(g3_st "$d" "$(g3_rd "$d" code-review S)" code-review)" ;;
+          t="$t/$(g3_st "$d" "$(g3_rd "$d" code-review S)" code-review)"
+          if [ -e "$d/state" ]; then t="$t/Ey"; else t="$t/En"; fi ;;
         chunk-close|chunk-forced)
           cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$d/.claude/hooks/"
           g3_pre "$d" "$d/.claude/skills/ai-dlc/steps/dev-story.md"
@@ -1024,7 +1024,7 @@ if [ -z "$_G3_SKIP" ]; then
       forced|forced-offset1) echo "NnRy/By/OyLnJ0Screate-story.S/bn/OnLyJ1Sdev-story.S|the real recover-gate wrote the breadcrumb on the compelled Read, the entry hook kept N and consumed it, and the next whole Read of dev-story closed N" ;;
       forced-noopen) echo "NnRn/By/OnLnJ0Sdev-story.S/bn/OyLnJ0Sdev-story.S/OnLyJ1Scode-review.S|with no gate open the compelled Read of dev-story records STEP there, so after N opens a whole re-read of dev-story keeps it, and a whole Read of code-review closes it" ;;
       backstop-left) echo "NyRn/Lcreate-storynoted/NnRn/OyLn|the recover hook's transcript backstop closed a gate the lead left, wrote LEFT already noted, a second recovery emits no note, and a record at N re-opens N" ;;
-      forced-statedir) echo "NnRy/Byn/OyLnJ0Screate-story.S/bn/OnLyJ1Scode-review.S|under AI_DLC_STATE_DIR recover-gate arms on the marker under the state dir and writes the breadcrumb there, the entry hook keeps N on the compelled Read and consumes it, and a whole Read of code-review closes N" ;;
+      forced-statedir) echo "NnRy/By/OyLnJ0Screate-story.S/bn/OnLyJ1Scode-review.S/En|with AI_DLC_STATE_DIR=state exported recover-gate still arms on the marker under _bmad-output and writes the breadcrumb there, the entry hook keeps N on the compelled Read and consumes it, a whole Read of code-review closes N, and nothing is created at state/" ;;
       sub-forced) echo "NnRy/By/OyLnJ0Screate-story.S/by/OyLnJ0Screate-story.S/bn|a teammate's Read leaves the breadcrumb and N in place for the lead's compelled Read, which then consumes it" ;;
       chunk-close) echo "Ry/OyLnRybn/OnLyJ1Sdev-story.S|after recover-gate armed S's read-intent record on a whole Read of dev-story, S's executed chunks to the end close N, write LEFT and print one note" ;;
       chunk-forced) echo "Ry/OyLnRnbn/OyLnJ0Screate-story.S|a forced chunk of dev-story consumes the breadcrumb and drops S's read-intent record, so S's later chunks to the end keep N open" ;;

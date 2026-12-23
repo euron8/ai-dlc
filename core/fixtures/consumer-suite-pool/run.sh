@@ -853,98 +853,6 @@ st_world() {                   # st_world <tree> <hook> <stubs...> : seed, expor
 st_drive() {                   # st_drive <tree> <outfile> -> rc in HOOK_RC
   hook_run "$1" "$2" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST"
 }
-# st_alive <tree> <stub>: count the stub's RECORDED pids still alive, and kill each by that pid.
-st_alive() {
-  local n=0 p f="$1/pids/$2"
-  [ -s "$f" ] || { echo none; return; }
-  while read -r p; do
-    case "$p" in ''|*[!0-9]*) continue ;; esac
-    if kill -0 "$p" 2>/dev/null; then n=$((n + 1)); kill -KILL "$p" 2>/dev/null; fi
-  done < "$f"
-  echo "$n"
-}
-st_refused() { grep -q "REFUSED  $2  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" "$1"; }
-
-T="$WORK/stall"; st_world "$T" "$HOOK" h p s w g gh f
-csp_head "$T"
-st_drive "$T" "$WORK/stall.out"; rc="$HOOK_RC"
-# SEED VALIDITY FIRST: (gh)'s grandchild must really sit in another group, or the kill arm below
-# would pass against a walk that never leaves the leader's group.
-g_pp="$(cat "$T/pids/gh.pgid.parent" 2>/dev/null)"; g_gc="$(cat "$T/pids/gh.pgid.gc" 2>/dev/null)"
-[ -n "$g_pp" ] && [ -n "$g_gc" ] && [ "$g_pp" != "$g_gc" ] \
-  || broken "stub (gh)'s grandchild did not lead its own process group (parent $g_pp, grandchild $g_gc) -- the cross-group kill arm would read a world nobody built"
-h_live="$(st_alive "$T" h)"; gh_live="$(st_alive "$T" gh)"; p_live="$(st_alive "$T" p)"; g_live="$(st_alive "$T" g)"
-if st_refused "$WORK/stall.out" h && [ "$h_live" = 0 ]; then
-  ok "(h) a hung unit is REFUSED and every member of its tree it recorded, the grandchild sleep included, is gone"
-else
-  bad "(h) a hung unit was not refused with its whole tree reaped (rc=$rc, live recorded members $h_live): $(grep ' h' "$WORK/stall.out" | tr '\n' ' ')"
-fi
-if st_refused "$WORK/stall.out" p && [ "$p_live" = 0 ]; then
-  ok "(p) a polling loop that writes nothing is REFUSED -- fresh pids and CPU ticks are not progress"
-else
-  bad "(p) a polling loop was not refused (live recorded members $p_live): $(grep ' p' "$WORK/stall.out" | tr '\n' ' ')"
-fi
-if grep -q '^   ok    s$' "$WORK/stall.out"; then
-  ok "(s) a unit that writes its log for 4x POOL_STALL polls is ok, not refused -- the log is part of the signature"
-else
-  bad "(s) a slow unit whose only progress is its log was not ok: $(grep ' s' "$WORK/stall.out" | tr '\n' ' ')"
-fi
-if grep -q '^   ok    w$' "$WORK/stall.out"; then
-  ok "(w) a silent unit writing only under its TMPDIR is ok -- the watched root is part of the signature"
-else
-  bad "(w) a unit whose only progress is under its watched root was not ok: $(grep ' w' "$WORK/stall.out" | tr '\n' ' ')"
-fi
-if st_refused "$WORK/stall.out" g && [ "$g_live" = 0 ]; then
-  ok "(g) silent computation in a cross-group grandchild is REFUSED, by design, and its tree is reaped"
-else
-  bad "(g) a silent CPU-only unit was not refused and reaped (live recorded members $g_live)"
-fi
-if st_refused "$WORK/stall.out" gh && [ "$gh_live" = 0 ]; then
-  ok "(gh) an idle cross-group grandchild is REFUSED and its group is reaped"
-else
-  bad "(gh) a hung cross-group grandchild was not refused and reaped (live recorded members $gh_live)"
-fi
-if [ "$rc" = 1 ] && grep -q '^   FAIL  f$' "$WORK/stall.out" && ! st_refused "$WORK/stall.out" f \
-   && ! grep -q '^pre-push: REFUSED\.' "$WORK/stall.out"; then
-  ok "(f) a unit that exits 1 is FAIL, not REFUSED, and a real FAIL beside a refusal exits 1"
-else
-  bad "(f) exit 1 did not read FAIL with the push at 1 (rc=$rc)"
-fi
-# The kind is the EXIT CODE's: REFUSED units beside a FAIL exit 1, so the record reads BLOCKED, never REFUSED.
-if [ "$rc" = 1 ] && csp_rec_is "$T" BLOCKED; then
-  ok "the push with REFUSED units beside a FAIL (exit 1) records one BLOCKED line for HEAD in the git common dir"
-else
-  bad "after the exit-$rc push with refusals beside a FAIL the refusal record is not one BLOCKED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
-fi
-
-# THE EXIT-2 CARRIER: a refusal alone exits 2, never 1 and never 0.
-T="$WORK/stall2"; st_world "$T" "$HOOK" h
-mkfx_g "$T" alpha 0
-csp_head "$T"
-# One worker: the `done k/N` lines print in completion order, which two workers would leave to the scheduler.
-eq_in "$T" "$WORK/stall2.out" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST" AI_DLC_FIXTURE_JOBS=1; rc="$EQ_RC"
-h2_live="$(st_alive "$T" h)"
-if [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ] \
-   && ! grep -q '^pre-push: REFUSED\. A fixture unit made no progress and was killed;' "$WORK/stall2.out"; then
-  bad "a lone refusal exited 2 but the hook did not print the pre-push: REFUSED. banner steps/handoff.md step 3 branches on"
-elif [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ]; then
-  ok "a refusal with no FAIL beside it exits 2 and prints the pre-push: REFUSED. banner handoff.md step 3 branches on"
-else
-  bad "a lone refusal did not exit 2 (rc=$rc, live recorded members $h2_live)"
-fi
-if [ "$rc" = 2 ] && csp_rec_is "$T" REFUSED; then
-  ok "the lone refusal (exit 2) records one REFUSED line for HEAD in the git common dir, which handoff-run.sh blocked reads"
-else
-  bad "after the exit-$rc refusal the refusal record is not one REFUSED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
-fi
-# The started side's stub pids land in its own copy ($T.c/pids), which the leak arm at the end reads too.
-eq_cell cli-refused "$T" 2 "   REFUSED  h  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" \
-  "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST" AI_DLC_FIXTURE_JOBS=1
-
-# THE WATCHER DIES WITH ITS WORKER. The hook's worker body is extracted and run as a lone worker over
-# one hanging stub; the worker is then SIGKILLed by its recorded pid. The watcher pid the worker recorded
-# (`.pr/<unit>.w`) must be gone within POOL_STALL polls, and so must every pid the stub recorded: a
-# watcher whose only exit was a refusal outlived its worker with ppid 1.
 # csp_state <pid>: sets CSP_ST to `gone`, `settled` or `moving`, read off kernel state alone, never off elapsed time.
 #   gone     kill -0 fails, or the pid is a zombie (state Z): it has exited, and only its reaping is outstanding.
 #   settled  alive and BLOCKED or STOPPED (state S, I or T): nothing it does will change whether it is alive.
@@ -995,6 +903,108 @@ csp_own() {
     *) CSP_OWN=reused ;;
   esac
 }
+# st_alive <tree> <stub>: sets ST_LIVE to the count of the stub's RECORDED pids that survived, and kills each by that pid.
+# The hook SIGKILLs a refused unit's tree and does not wait for the last member to be reaped, so a dying or unreaped pid
+# still answers `kill -0`, and a reaped one may be reused by a stranger. So each pid is read by csp_own, then csp_state
+# until it is gone or settled: only this fixture's own settled process is a survivor, and no other process is signalled.
+# Called directly, never in `$( )`: a `broken` inside must end the fixture. `none` = the stub recorded no pid.
+st_alive() {
+  local n=0 p f="$1/pids/$2"
+  ST_LIVE=none
+  [ -s "$f" ] || return 0
+  while read -r p; do
+    case "$p" in ''|*[!0-9]*) continue ;; esac
+    while :; do
+      csp_own "$p"; [ "$CSP_OWN" = ours ] || break
+      csp_state "$p"
+      case "$CSP_ST" in gone) break ;; settled) n=$((n + 1)); kill -KILL "$p" 2>/dev/null; break ;; esac
+      /bin/sleep 0.02
+    done
+  done < "$f"
+  ST_LIVE="$n"
+}
+st_refused() { grep -q "REFUSED  $2  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" "$1"; }
+
+T="$WORK/stall"; st_world "$T" "$HOOK" h p s w g gh f
+csp_head "$T"
+st_drive "$T" "$WORK/stall.out"; rc="$HOOK_RC"
+# SEED VALIDITY FIRST: (gh)'s grandchild must really sit in another group, or the kill arm below
+# would pass against a walk that never leaves the leader's group.
+g_pp="$(cat "$T/pids/gh.pgid.parent" 2>/dev/null)"; g_gc="$(cat "$T/pids/gh.pgid.gc" 2>/dev/null)"
+[ -n "$g_pp" ] && [ -n "$g_gc" ] && [ "$g_pp" != "$g_gc" ] \
+  || broken "stub (gh)'s grandchild did not lead its own process group (parent $g_pp, grandchild $g_gc) -- the cross-group kill arm would read a world nobody built"
+st_alive "$T" h; h_live="$ST_LIVE"; st_alive "$T" gh; gh_live="$ST_LIVE"; st_alive "$T" p; p_live="$ST_LIVE"; st_alive "$T" g; g_live="$ST_LIVE"
+if st_refused "$WORK/stall.out" h && [ "$h_live" = 0 ]; then
+  ok "(h) a hung unit is REFUSED and every member of its tree it recorded, the grandchild sleep included, is gone"
+else
+  bad "(h) a hung unit was not refused with its whole tree reaped (rc=$rc, live recorded members $h_live): $(grep ' h' "$WORK/stall.out" | tr '\n' ' ')"
+fi
+if st_refused "$WORK/stall.out" p && [ "$p_live" = 0 ]; then
+  ok "(p) a polling loop that writes nothing is REFUSED -- fresh pids and CPU ticks are not progress"
+else
+  bad "(p) a polling loop was not refused (live recorded members $p_live): $(grep ' p' "$WORK/stall.out" | tr '\n' ' ')"
+fi
+if grep -q '^   ok    s$' "$WORK/stall.out"; then
+  ok "(s) a unit that writes its log for 4x POOL_STALL polls is ok, not refused -- the log is part of the signature"
+else
+  bad "(s) a slow unit whose only progress is its log was not ok: $(grep ' s' "$WORK/stall.out" | tr '\n' ' ')"
+fi
+if grep -q '^   ok    w$' "$WORK/stall.out"; then
+  ok "(w) a silent unit writing only under its TMPDIR is ok -- the watched root is part of the signature"
+else
+  bad "(w) a unit whose only progress is under its watched root was not ok: $(grep ' w' "$WORK/stall.out" | tr '\n' ' ')"
+fi
+if st_refused "$WORK/stall.out" g && [ "$g_live" = 0 ]; then
+  ok "(g) silent computation in a cross-group grandchild is REFUSED, by design, and its tree is reaped"
+else
+  bad "(g) a silent CPU-only unit was not refused and reaped (live recorded members $g_live): $(grep -E ' g( |$)' "$WORK/stall.out" | tr '\n' ' ')"
+fi
+if st_refused "$WORK/stall.out" gh && [ "$gh_live" = 0 ]; then
+  ok "(gh) an idle cross-group grandchild is REFUSED and its group is reaped"
+else
+  bad "(gh) a hung cross-group grandchild was not refused and reaped (live recorded members $gh_live): $(grep ' gh' "$WORK/stall.out" | tr '\n' ' ')"
+fi
+if [ "$rc" = 1 ] && grep -q '^   FAIL  f$' "$WORK/stall.out" && ! st_refused "$WORK/stall.out" f \
+   && ! grep -q '^pre-push: REFUSED\.' "$WORK/stall.out"; then
+  ok "(f) a unit that exits 1 is FAIL, not REFUSED, and a real FAIL beside a refusal exits 1"
+else
+  bad "(f) exit 1 did not read FAIL with the push at 1 (rc=$rc)"
+fi
+# The kind is the EXIT CODE's: REFUSED units beside a FAIL exit 1, so the record reads BLOCKED, never REFUSED.
+if [ "$rc" = 1 ] && csp_rec_is "$T" BLOCKED; then
+  ok "the push with REFUSED units beside a FAIL (exit 1) records one BLOCKED line for HEAD in the git common dir"
+else
+  bad "after the exit-$rc push with refusals beside a FAIL the refusal record is not one BLOCKED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
+fi
+
+# THE EXIT-2 CARRIER: a refusal alone exits 2, never 1 and never 0.
+T="$WORK/stall2"; st_world "$T" "$HOOK" h
+mkfx_g "$T" alpha 0
+csp_head "$T"
+# One worker: the `done k/N` lines print in completion order, which two workers would leave to the scheduler.
+eq_in "$T" "$WORK/stall2.out" "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST" AI_DLC_FIXTURE_JOBS=1; rc="$EQ_RC"
+st_alive "$T" h; h2_live="$ST_LIVE"
+if [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ] \
+   && ! grep -q '^pre-push: REFUSED\. A fixture unit made no progress and was killed;' "$WORK/stall2.out"; then
+  bad "a lone refusal exited 2 but the hook did not print the pre-push: REFUSED. banner steps/handoff.md step 3 branches on"
+elif [ "$rc" = 2 ] && st_refused "$WORK/stall2.out" h && grep -q '^   ok    alpha$' "$WORK/stall2.out" && [ "$h2_live" = 0 ]; then
+  ok "a refusal with no FAIL beside it exits 2 and prints the pre-push: REFUSED. banner handoff.md step 3 branches on"
+else
+  bad "a lone refusal did not exit 2 (rc=$rc, live recorded members $h2_live)"
+fi
+if [ "$rc" = 2 ] && csp_rec_is "$T" REFUSED; then
+  ok "the lone refusal (exit 2) records one REFUSED line for HEAD in the git common dir, which handoff-run.sh blocked reads"
+else
+  bad "after the exit-$rc refusal the refusal record is not one REFUSED line for HEAD: $(tr '\n' '|' < "$T/.git/ai-dlc-prepush-refusals" 2>/dev/null || echo '<no record>')"
+fi
+# The started side's stub pids land in its own copy ($T.c/pids), which the leak arm at the end reads too.
+eq_cell cli-refused "$T" 2 "   REFUSED  h  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" \
+  "PATH=$GBIN:$PATH" "AI_DLC_POOL_STALL=$ST" AI_DLC_FIXTURE_JOBS=1
+
+# THE WATCHER DIES WITH ITS WORKER. The hook's worker body is extracted and run as a lone worker over
+# one hanging stub; the worker is then SIGKILLed by its recorded pid. The watcher pid the worker recorded
+# (`.pr/<unit>.w`) must be gone within POOL_STALL polls, and so must every pid the stub recorded: a
+# watcher whose only exit was a refusal outlived its worker with ppid 1.
 st_orphan() {                  # st_orphan <hook> <tag> [<stub-dir>] -> prints "<watcher-left> <unit-left>" or BROKEN
   local h="$1" R="$WORK/orph.$2" SB="${3:-}" WK WP n p ul=0
   mkdir -p "$R/t/tests/fixtures/u" "$R/out/.log" "$R/out/.dur" "$R/out/.pr" "$R/gate/u"

@@ -380,6 +380,11 @@
 #   checks one record that no join wrote -- the unsharded round's single repair writer, the
 #   one-part subject, the serial remediator's appended entries -- and writes nothing.
 #
+#   join-remediator-shards.sh --seat-round <step> --sprint <N> [--state-dir <dir>]
+#   the seat-record check of one sharded party round, alone; writes nothing. --state-dir reads the
+#   round under that directory (relative = under the project root) instead of `_bmad-output`; with
+#   any other mode it is refused.
+#
 #   FINDING IDS COLLIDE ACROSS SEATS (graph s317, read by src_ids below: 19 ids, `F-1` among them,
 #   appear in more than one `architecture-*` seat file), so a source resolves on the PAIR (seat file, id), never the id alone. The refusals:
 #   an entry carrying `disposition:` and no `source:` line; a `source:` line with no
@@ -479,7 +484,7 @@ lane_copies_kept() {
 }
 SPRINT=""; ARTIFACT=""; PASS=""; APATH=""; SINCE=""; UNTIL=""; DOCUMENT=""; REPDIR=""; DOCMODE=0; KEEPSEC=0; LSEC=0; LSEC_DIR=""
 SUBJMODE=0; SUBJ_BASE=""; SRCMODE=0; SRC_REC=""; SRC_MORE=""; RERUN=""; AGENTMODE=0; AGENT_ID=""; SEATROUND=""
-PARTMODE=0; CHKPART=""; CP_PATH=""; CP_STATE=""
+PARTMODE=0; CHKPART=""; CP_PATH=""; CP_STATE=""; SR_STATE=""
 FP_ROWS=""; FP_PRESENT=0; FP_N=0
 # --- THE DISPOSITION KEY (BL-823). ONE predicate, read by every site that recognises the key: src_check,
 # contract_check (whose `dfull` BADDISP reads), checks_field's no-edit-line and repaired counts, the
@@ -2098,6 +2103,7 @@ while [ $# -gt 0 ]; do
 "; fi
       SRCMODE="$_m"; shift 2 ;;
     --seat-round) SEATROUND="${2:-}"; shift 2 ;;
+    --state-dir) [ -n "${2:-}" ] || die "--state-dir needs <dir>"; SR_STATE="$2"; shift 2 ;;
     --subject) SPRINT="${2:-}"; SUBJMODE=1; shift 2 ;;
     --base) SUBJ_BASE="${2:-}"; shift 2 ;;
     --sprint) SPRINT="${2:-}"; shift 2 ;;
@@ -2123,9 +2129,10 @@ if [ "$AGENTMODE" = 1 ]; then
   case "$SINCE" in ''|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;; *) die "--since must be YYYY-MM-DDTHH:MM:SSZ (got '${SINCE}')" ;; esac
   command -v jq >/dev/null 2>&1 || die "jq is not on PATH; the ledger cannot be read; install jq and rerun"
 fi
+[ -z "$SR_STATE" ] || [ -n "$SEATROUND" ] || die "--state-dir is taken only with --seat-round <step>"
 if [ -n "$SEATROUND" ]; then
   [ "$DOCMODE$SUBJMODE$PARTMODE$SRCMODE$AGENTMODE" = 00000 ] && [ -z "$ARTIFACT$PASS$APATH$SINCE$UNTIL$REPDIR$SRC_REC$SUBJ_BASE$RERUN$DOCUMENT" ] \
-    || die "--seat-round checks one round's seat files against the spawn ledger and takes only --sprint <N>"
+    || die "--seat-round checks one round's seat files against the spawn ledger and takes only --sprint <N> and --state-dir <dir>"
   case "$SEATROUND" in *[!A-Za-z0-9_-]*) die "--seat-round needs a step name of letters, digits, _ and - (got '${SEATROUND}')" ;; esac
 fi
 if [ "$PARTMODE" = 1 ]; then
@@ -2295,7 +2302,7 @@ JR_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 }
 # --- end AI_DLC_ROOT --------------------------------------------------------
 
-_STATE_DIR="${AI_DLC_STATE_DIR:-_bmad-output}"
+_STATE_DIR="${SR_STATE:-_bmad-output}"
 # --check-part: the state dir is the one the part path sits in, so every path below derives from it.
 [ -n "$CP_STATE" ] && _STATE_DIR="$CP_STATE"
 case "$_STATE_DIR" in /*) STATE="$_STATE_DIR" ;; *) STATE="${JR_ROOT}/${_STATE_DIR}" ;; esac
@@ -2578,7 +2585,7 @@ if [ "$SUBJMODE" = 1 ]; then
   OUT="${PA}/s${SPRINT}/${SUBJ_RECNAME}"
 fi
 # The shards root in the LEDGER's spelling: the hook writes `<basename of the state dir>/...`
-# (its STATE_DIR_NAME), so this is derived the same way, whether AI_DLC_STATE_DIR is absolute or not.
+# (its STATE_DIR_NAME), so this is derived the same way.
 SHARD_REL="${_STATE_DIR##*/}/planning-artifacts/s${SPRINT}/shards"
 # The round machinery root beside it (dispatcher briefs, `<round>.return`), dropped with shards/ in files mode.
 ROUNDS_REL="${SHARD_REL%/shards}/rounds"

@@ -101,10 +101,7 @@ era_held() {
 }
 era_held || exit 0
 
-case "${AI_DLC_STATE_DIR:-}" in
-  /*) STATE_DIR="$AI_DLC_STATE_DIR" ;;
-  *)  STATE_DIR="${ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}" ;;
-esac
+STATE_DIR="${ROOT}/_bmad-output"
 SNAP="$STATE_DIR/pipeline-snapshot.md"
 LEDGER="$STATE_DIR/spawn-ledger.jsonl"
 [ -f "$SNAP" ] || exit 0

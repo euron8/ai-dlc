@@ -48,7 +48,7 @@
 #       falsifiers: 1 a MALFORMED Falsifier line; 2 neither file exists; 3 a sibling is missing or a reader
 #       (the backlog or the escalation one) refused.
 # Locates siblings beside itself; works from core/scripts/ and scripts/ai-dlc/. Resolves the repository root by walking
-# up for a marker and runs there from any working directory; AI_DLC_STATE_DIR names the state directory; a relative
+# up for a marker and runs there from any working directory; the state directory is its _bmad-output; a relative
 # file argument (ids file, commentary file) is read against the caller's directory.
 # Loadable: sourced, it defines rc_main and runs nothing. rc_main sets its EXIT trap in the process that runs it,
 # so a source-and-call outside a subshell (inproc_run's) replaces the caller's trap and ends the caller on exit.
@@ -82,7 +82,7 @@ RC_HERE="${BASH_SOURCE[0]:-$0}"
 RC_DIR="$AI_DLC_SELF_DIR"
 RC_CALLER_PWD="$(pwd)"
 cd "$AI_DLC_ROOT" || exit 2
-SD="${AI_DLC_STATE_DIR:-_bmad-output}"
+SD="_bmad-output"
 # rc_abs <path>: a relative path argument names a file under the caller's directory, not the repository root.
 rc_abs() { case "$1" in ''|/*) printf '%s' "$1" ;; *) printf '%s/%s' "$RC_CALLER_PWD" "$1" ;; esac; }
 IA="$SD/implementation-artifacts"

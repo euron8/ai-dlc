@@ -73,8 +73,7 @@ ST_ROOT="${ST_ROOT:-/nonexistent}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 [ -d "$ST_ROOT" ] || refuse "no project root: none found above $ST_SCRIPT_DIR or $(pwd); set AI_DLC_PROJECT_ROOT"
 ROOT="$ST_ROOT"
-STATE="$ROOT/${AI_DLC_STATE_DIR:-_bmad-output}"
-case "${AI_DLC_STATE_DIR:-}" in /*) STATE="$AI_DLC_STATE_DIR" ;; esac
+STATE="$ROOT/_bmad-output"
 SNAP="$STATE/pipeline-snapshot.md"
 SU="$SELF_DIR/snapshot-update.sh"
 [ -f "$SU" ] || refuse "snapshot-update.sh is not beside this program ($SELF_DIR)"

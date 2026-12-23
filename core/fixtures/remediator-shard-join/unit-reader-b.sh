@@ -4,7 +4,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # remediator-shard-join/unit-reader-b.sh -- the reader-level cells of half B, asked IN PROCESS. Driven by run.sh;
 # the header block is run.sh's.
 #
-# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, LW1-LW6, AW, CP1/CP3/CP4, MKP,
+# Families: L1-L4, J, D, A, B2 and SJ0 (one subject world), PS5 PS6 PS9 PS12, SP1-SP20, LW1-LW6, AW, CP1/CP3-CP8, MKP,
 # D5/D6, H1/H2, UF1. Each cell asserts the decision its end-to-end cell in run.sh asserted, through
 # the SAME lib.sh predicate, unchanged. What changes is how a predicate's `bash <subject>` runs: the `bash` function
 # below catches the five subjects by path and runs each in a subshell of this process --
@@ -258,8 +258,8 @@ uwshard_build() { ub_tpl uwshard _ub_orig_uwshard_build; }
 sibw_build() { ub_tpl "sib-$(printf '%s|' "$@" | cksum | cut -d' ' -f1)" _ub_orig_sibw_build "$@"; }
 untilfut_build() { ub_tpl untilfut _ub_orig_untilfut_build; }
 deriv_world() { ub_tpl deriv _ub_orig_deriv_world; }
-# subj_world reads SJRD SJPA SPECREL SJSD and AI_DLC_STATE_DIR: all in the key.
-subj_world() { ub_tpl "sj-$(printf '%s|' "$SJRD" "$SJPA" "$SPECREL" "$SJSD" "${AI_DLC_STATE_DIR-}" | cksum | cut -d' ' -f1)" _ub_orig_subj_world; }
+# subj_world reads SJRD SJPA SPECREL and SJSD: all in the key.
+subj_world() { ub_tpl "sj-$(printf '%s|' "$SJRD" "$SJPA" "$SPECREL" "$SJSD" | cksum | cut -d' ' -f1)" _ub_orig_subj_world; }
 
 # L1-L3: the ledger, as the REAL hook writes it.
 w="$(new_world)"; three_writers "$w"
@@ -353,8 +353,6 @@ p_absroot "$JOIN"    && ok "A1: a part citing its file ABSOLUTELY under the root
   || bad "A1: an absolute citation under the root did not join (rc=$RC): $(cat "$JO")"
 p_absforeign "$JOIN" && ok "A2: the same file cited under a FOREIGN root -> REFUSED 'which no dispatched agent wrote', nothing written" \
   || bad "A2: a foreign-root citation was not refused as unwritten (rc=$RC): $(cat "$JO")"
-p_absnested "$JOIN"  && ok "A3: AI_DLC_STATE_DIR=out/_bmad-output, an absolute citation under it -> JOINED (the state dir's parent is stripped, not the root)" \
-  || bad "A3: a nested state dir's absolute citation did not join (rc=$RC): $(cat "$JO")"
 p_absslash "$JOIN"   && ok "A4: AI_DLC_PROJECT_ROOT with a trailing slash, an absolute citation -> JOINED" \
   || bad "A4: a trailing-slash root's absolute citation did not join (rc=$RC): $(cat "$JO")"
 p_absdouble "$JOIN"  && ok "A7: an absolute citation carrying a doubled slash (a TMPDIR ending in /) -> JOINED" \
@@ -480,6 +478,8 @@ if cp_party_build "$JOIN" && p_cpparty "$JOIN"; then ok "CP3: --check-part on a 
 else bad "CP3: --check-part did not resolve a party part's sources as the join does (rc=$RC, join line '${CP3_JL:-}'): $(cat "$JO")"; fi
 if cp_ledger_build "$JOIN" && p_cpledger "$JOIN"; then ok "CP4: --check-part on an edit: line whose note carries the bare token CLAUDE.md (the join refuses it UNWRITTEN) -> rc 2 naming CLAUDE.md and no other token; the same note naming no file -> rc 0, CHECK-PART:"
 else bad "CP4: --check-part did not refuse an edit: token no ledger row names (rc=$RC): $(cat "$JO")"; fi
+if p_cpsibling "$JOIN"; then ok "CP8: --check-part on a part in a story worktree beside the project root, citing by absolute path a file of that worktree its ledger has no row for -> rc 2, one REFUSED: line, the path cut to _bmad-output/...; the same part citing a file with a row -> rc 0, CHECK-PART:"
+else bad "CP8: --check-part did not cut an absolute citation at the part's own worktree (rc=$RC): $(cat "$JO")"; fi
 if p_cpfields "$JOIN"; then ok "CP5: --check-part on a part with no derivation: field, one with no advisor: line, and one deferring derivations in a files-mode dir -> rc 2 with each of the join's own lines byte-for-byte; the deferring part in a dir carrying .subject -> rc 0, CHECK-PART:"
 else bad "CP5: --check-part did not judge the part fields as the join does (rc=$RC): $(cat "$JO")"; fi
 if p_cpnoedit "$JOIN"; then ok "CP6: an edit: n/a (no edit; ...) line carrying Ghost_Notes.md, which no ledger row names -> the join JOINS and --check-part rc 0; the same token on a real edit: line -> the join refuses Ghost_Notes.md UNWRITTEN, spelled as written; on edit: n/a (insertion) -> --check-part rc 2 naming it"

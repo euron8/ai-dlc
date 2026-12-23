@@ -34,7 +34,7 @@
 #    sit outside the state dir, usually in a linked worktree. Their row is written into THIS
 #    session's LOG_DIR ledger; the reader (`content-seal.sh --review-shard`) finds the ledger through
 #    the shard's git common dir. The two name the same file only when CLAUDE_PROJECT_DIR is the main
-#    checkout (the common dir's parent) and AI_DLC_STATE_DIR is spelled the same in both. When they
+#    checkout (the common dir's parent). When they
 #    differ the reader finds no row and REFUSES -- the conservative direction, never an acquittal.
 #  - A sealed-set file that has never had a Write or Edit carries no row and is never compared,
 #    except a gate part, which `--merge` refuses when this tree's ledger holds a tool seal row older
@@ -74,7 +74,7 @@ SEAL_LIB="${PROJECT_DIR}/scripts/ai-dlc/content-seal.sh"
 . "$SEAL_LIB" 2>/dev/null || exit 0
 command -v seal_sealed >/dev/null 2>&1 || exit 0
 
-_STATE_DIR="${AI_DLC_STATE_DIR:-_bmad-output}"
+_STATE_DIR="_bmad-output"
 STATE_DIR_NAME="$(basename "$_STATE_DIR")"
 case "$_STATE_DIR" in
   /*) LOG_DIR="$_STATE_DIR" ;;

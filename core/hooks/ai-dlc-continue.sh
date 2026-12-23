@@ -116,8 +116,8 @@ LOG_FILE="${LOG_DIR}/pipeline-continuation-log.md"
 PAUSE_FLAG="${LOG_DIR}/pipeline-paused.flag"
 STATE_FILE="${LOG_DIR}/pipeline-block-state.txt"
 # Beat-liveness marker written by scripts/ai-dlc/wait-for-deliverable.sh while a
-# backgrounded wait-beat is genuinely sleeping (Check 2b, v0.81.0). Same dir and
-# default as the script's AI_DLC_STATE_DIR (_bmad-output).
+# backgrounded wait-beat is genuinely sleeping (Check 2b, v0.81.0). Always at
+# the project root's _bmad-output, where that script keeps it whatever AI_DLC_STATE_DIR says.
 BEAT_MARKER="${LOG_DIR}/.beat-inflight"
 
 # Rapid-fire thresholds

@@ -545,7 +545,7 @@ def run_series():
                 M = n + 1
                 # THE RECORD IS NOT BESIDE THE VERDICTS, and assuming it was is the one bug
                 # this arm shipped with. Verdicts live at
-                # ${AI_DLC_STATE_DIR:-_bmad-output}/gate-adjudication/<nonce>.verdict.json
+                # _bmad-output/gate-adjudication/<nonce>.verdict.json
                 # (_gate-procedures.md:143); the gate repair record lives at
                 # _bmad-output/planning-artifacts/s<N>/gate-<type>-repair-p<M>.md (:426).
                 # Two different subtrees, and nothing writes into gate-adjudication/ except
@@ -1954,7 +1954,7 @@ def main():
             _nn = os.environ["GA_NONCE"]
             if not re.match(PATTERNS["gate_nonce"], _nn) or _nn.rsplit("-", 1)[0] != gate_type:
                 refuse(f"--nonce {_nn!r} is not a {gate_type} gate_nonce.")
-            _st = os.environ.get("AI_DLC_STATE_DIR", "_bmad-output")
+            _st = "_bmad-output"
             _st = _st if os.path.isabs(_st) else os.path.join(_root(), _st)
             _carry = load_carry(os.path.join(_st, "gate-adjudication"), _st, _nn, refuse)
             if _carry:

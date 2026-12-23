@@ -887,8 +887,7 @@ rm -rf "$W"
 # not exist is a lifetime that cannot be counted, so both fallback layouts flip from ALLOW to
 # DENY. It is invisible in the standard layout, which is the only layout every other arm in
 # this file uses, so it needs its own worlds. The gate WRITER emits that literal relative
-# path irrespective of AI_DLC_STATE_DIR, so the guard's own LOG_DIR is not even the right
-# guess to make.
+# path, one layout of the three, so a name built from the guard's own LOG_DIR is a guess.
 #
 # W2 — "the guard names the file and the sibling is left resolving from the cwd" — is not
 # killable here: in every world of this fixture the guard is the only caller, and a guard that
@@ -1499,13 +1498,13 @@ rm -rf "$W"
 # split manifest under THIS state dir names records ONE artifact-write row, spelled project-relative
 # outside the state dir and `<state basename>/...` inside it. Every manifest is written by the REAL
 # splitter, `partition-document.sh --split`, never by hand. Each cell drives its own agent id, so a cell's
-# count is its own. The world, per state layout (x = the state dir's parent below the project, empty by default):
-#   <x>docs/design-notes.md     split TWICE (a party and an elicitation repair dir): two manifests, one document
-#   <x>other/design-notes.md    the same basename in another directory, named by no manifest
-#   wt/<x>docs/design-notes.md  the same relative path in another tree inside the project (BL-596's shape)
-#   <state>/notes/handoff.md    a document INSIDE the state dir but outside planning-artifacts/, specs/s<N>/
+# count is its own. The world:
+#   docs/design-notes.md        split TWICE (a party and an elicitation repair dir): two manifests, one document
+#   other/design-notes.md       the same basename in another directory, named by no manifest
+#   wt/docs/design-notes.md     the same relative path in another tree inside the project (BL-596's shape)
+#   _bmad-output/notes/handoff.md  a document INSIDE the state dir but outside planning-artifacts/, specs/s<N>/
 #                               and the gate part files: the only input that enters the state-spelling branch
-#   lnk -> <x>docs              a directory symlink, so one payload spells the document non-physically
+#   lnk -> docs                 a directory symlink, so one payload spells the document non-physically
 # The workspace itself sits under TMPDIR (`/var/...` or `/tmp`, both links to `/private/...`), and the
 # manifest records the physical path, so every absolute payload below is a non-physical spelling too.
 # =============================================================================
@@ -1513,30 +1512,29 @@ PARTITION="$(pick "$HERE/../../scripts/partition-document.sh" \
                   "$HERE/../../../scripts/ai-dlc/partition-document.sh")"
 [ -n "$PARTITION" ] || { echo "FIXTURE ERROR: cannot locate partition-document.sh; arm MD seeds its manifests with the real splitter" >&2; exit 2; }
 md_doc() { printf '# %s\n\n## Goals\nThe first goal, in one line of prose.\nThe second goal, in one line of prose.\n\n## Scope\nThe first scope item, in one line of prose.\nThe second scope item, in one line of prose.\n\n## Risks\nThe first risk, in one line of prose.\nThe second risk, in one line of prose.\n' "$1"; }
-md_world() { # <state rel> -> sets MD_W (bare call, never in $( ): a FIXTURE ERROR must stop the run)
-  local s="$1" x="" w pa
-  case "$s" in */*) x="${s%/*}/" ;; esac
+md_world() { # sets MD_W (bare call, never in $( ): a FIXTURE ERROR must stop the run)
+  local s=_bmad-output w pa
   MD_W="$(mktemp -d "${TMPDIR:-/tmp}/grd-md.XXXXXX")" || { echo "FIXTURE ERROR: arm MD could not create a workspace" >&2; exit 2; }
   w="$MD_W"; pa="$w/$s/planning-artifacts/s5/shards"
-  mkdir -p "$w/$s/notes" "$w/${x}docs" "$w/${x}other" "$w/wt/${x}docs" "$pa" || { echo "FIXTURE ERROR: arm MD mkdir failed" >&2; exit 2; }
+  mkdir -p "$w/$s/notes" "$w/docs" "$w/other" "$w/wt/docs" "$pa" || { echo "FIXTURE ERROR: arm MD mkdir failed" >&2; exit 2; }
   printf '# Pipeline Snapshot\n' > "$w/$s/pipeline-snapshot.md"
-  md_doc "Design notes" > "$w/${x}docs/design-notes.md"
-  cp "$w/${x}docs/design-notes.md" "$w/${x}other/design-notes.md"
-  cp "$w/${x}docs/design-notes.md" "$w/wt/${x}docs/design-notes.md"
+  md_doc "Design notes" > "$w/docs/design-notes.md"
+  cp "$w/docs/design-notes.md" "$w/other/design-notes.md"
+  cp "$w/docs/design-notes.md" "$w/wt/docs/design-notes.md"
   md_doc "Handoff" > "$w/$s/notes/handoff.md"
-  bash "$PARTITION" --split "$w/${x}docs/design-notes.md" "$pa/design-notes-party-repair-p1" >/dev/null 2>&1 \
-    && bash "$PARTITION" --split "$w/${x}docs/design-notes.md" "$pa/design-notes-elicitation-repair-p1" >/dev/null 2>&1 \
+  bash "$PARTITION" --split "$w/docs/design-notes.md" "$pa/design-notes-party-repair-p1" >/dev/null 2>&1 \
+    && bash "$PARTITION" --split "$w/docs/design-notes.md" "$pa/design-notes-elicitation-repair-p1" >/dev/null 2>&1 \
     && bash "$PARTITION" --split "$w/$s/notes/handoff.md" "$pa/handoff-repair-p1" >/dev/null 2>&1 \
     || { echo "FIXTURE ERROR: arm MD: partition-document.sh --split failed; no manifest exists and every MD cell would read as recording nothing" >&2; exit 2; }
-  ln -s "$w/${x}docs" "$w/lnk" || { echo "FIXTURE ERROR: arm MD could not create the directory symlink" >&2; exit 2; }
+  ln -s "$w/docs" "$w/lnk" || { echo "FIXTURE ERROR: arm MD could not create the directory symlink" >&2; exit 2; }
   # MD9's decoy: lnkup -> else/a, so `lnkup/..` is `else` to the kernel and the project root to the text,
   # and else/docs/design-notes.md is a document no manifest names.
-  mkdir -p "$w/else/a" "$w/else/docs" && cp "$w/${x}docs/design-notes.md" "$w/else/docs/design-notes.md" \
+  mkdir -p "$w/else/a" "$w/else/docs" && cp "$w/docs/design-notes.md" "$w/else/docs/design-notes.md" \
     && ln -s "$w/else/a" "$w/lnkup" || { echo "FIXTURE ERROR: arm MD could not build MD9's decoy" >&2; exit 2; }
   MD_UP="$(cd -P "$w/lnkup/.." 2>/dev/null && pwd -P)"; MD_ELSE="$(cd -P "$w/else" 2>/dev/null && pwd -P)"
   MD_PROJ="$(cd -P "$w" 2>/dev/null && pwd -P)"
   # Two manifests name the document, by its physical path: the precondition of the one-row cell.
-  MD_NMAN="$(awk -F'\t' -v d="$(cd -P "$w/${x}docs" && pwd -P)/design-notes.md" '$1 == "document" && $2 == d { n++ } END { print n + 0 }' "$pa"/*/sections/.manifest)"
+  MD_NMAN="$(awk -F'\t' -v d="$(cd -P "$w/docs" && pwd -P)/design-notes.md" '$1 == "document" && $2 == d { n++ } END { print n + 0 }' "$pa"/*/sections/.manifest)"
 }
 md_cell() { # <ledger> <agent> -> "<rows>:<paths, space-joined>"
   [ -f "$1" ] || { printf '0:'; return; }
@@ -1545,10 +1543,10 @@ md_cell() { # <ledger> <agent> -> "<rows>:<paths, space-joined>"
 }
 md_run() { # <hook> [cells...] -> the requested MD cells (default all); a world is built only when one of its cells is requested
   local h="${1:-$HOOK}" L
-  MD_WANT=" ${*:2} "; [ "$#" -ge 2 ] || MD_WANT=" MD1 MD2 MD3 MD4 MD5 MD6 MD9 MD9C MD7 MD8 "
-  MD1=""; MD2=""; MD3=""; MD4=""; MD5=""; MD6=""; MD7=""; MD8=""; MD9=""; MD9C=""
+  MD_WANT=" ${*:2} "; [ "$#" -ge 2 ] || MD_WANT=" MD1 MD2 MD3 MD4 MD5 MD6 MD9 MD9C "
+  MD1=""; MD2=""; MD3=""; MD4=""; MD5=""; MD6=""; MD9=""; MD9C=""
   case "$MD_WANT" in *" MD1 "*|*" MD2 "*|*" MD3 "*|*" MD4 "*|*" MD5 "*|*" MD6 "*|*" MD9 "*|*" MD9C "*)
-    md_world _bmad-output; MD_NMAN_D="$MD_NMAN"
+    md_world; MD_NMAN_D="$MD_NMAN"
     L="$MD_W/_bmad-output/planning-artifacts/.artifact-writes.jsonl"
     case "$MD_WANT" in *" MD1 "*) drive "$MD_W" Edit "$MD_W/docs/design-notes.md" md1abs "" "$h" >/dev/null; MD1="$(md_cell "$L" md1abs)" ;; esac
     case "$MD_WANT" in *" MD2 "*) drive "$MD_W" Edit "docs/design-notes.md" md2rel "" "$h" "" "$MD_W" >/dev/null; MD2="$(md_cell "$L" md2rel)" ;; esac
@@ -1561,19 +1559,12 @@ md_run() { # <hook> [cells...] -> the requested MD cells (default all); a world 
     MD_UP_D="$MD_UP"; MD_ELSE_D="$MD_ELSE"; MD_PROJ_D="$MD_PROJ"
     rm -rf "$MD_W" ;;
   esac
-  case "$MD_WANT" in *" MD7 "*|*" MD8 "*)
-    md_world x/_bmad-output; MD_NMAN_N="$MD_NMAN"
-    L="$MD_W/x/_bmad-output/planning-artifacts/.artifact-writes.jsonl"
-    case "$MD_WANT" in *" MD7 "*) AI_DLC_STATE_DIR=x/_bmad-output drive "$MD_W" Edit "$MD_W/x/docs/design-notes.md" md7nest "" "$h" >/dev/null; MD7="$(md_cell "$L" md7nest)" ;; esac
-    case "$MD_WANT" in *" MD8 "*) AI_DLC_STATE_DIR=x/_bmad-output drive "$MD_W" MultiEdit "$MD_W/x/_bmad-output/notes/handoff.md" md8gapn "" "$h" >/dev/null; MD8="$(md_cell "$L" md8gapn)" ;; esac
-    rm -rf "$MD_W" ;;
-  esac
 }
 
 MD1_W="1:docs/design-notes.md"; MD4_W="0:"; MD5_W="0:"; MD6_W="1:_bmad-output/notes/handoff.md"
-MD7_W="1:x/docs/design-notes.md"; MD8_W="1:_bmad-output/notes/handoff.md"; MD9_W="0:"
+MD9_W="0:"
 md_run "$HOOK"
-[ "$MD_NMAN_D" = 2 ] && [ "$MD_NMAN_N" = 2 ] || bad "MD-pre: FIXTURE BROKEN — the splitter wrote $MD_NMAN_D / $MD_NMAN_N manifests naming the document (want 2 / 2)"
+[ "$MD_NMAN_D" = 2 ] || bad "MD-pre: FIXTURE BROKEN — the splitter wrote $MD_NMAN_D manifests naming the document (want 2)"
 # MD9 discriminates a physical from a textual `..` only where the two differ: the kernel must resolve
 # lnkup/.. to else/, never to the project root. Without that the cell reads 0: under either resolution.
 [ -n "$MD_UP_D" ] && [ "$MD_UP_D" = "$MD_ELSE_D" ] && [ "$MD_UP_D" != "$MD_PROJ_D" ] \
@@ -1591,10 +1582,6 @@ if [ "$MD5" = "$MD5_W" ]; then ok "MD5: the same RELATIVE path in another tree i
 else bad "MD5: the other-tree near-miss recorded '$MD5'"; fi
 if [ "$MD6" = "$MD6_W" ]; then ok "MD6: a manifest's document INSIDE the state dir outside planning-artifacts/ -> ONE row in the state spelling ($MD6)"
 else bad "MD6: the in-state document recorded '$MD6' (want '$MD6_W')"; fi
-if [ "$MD7" = "$MD7_W" ]; then ok "MD7: AI_DLC_STATE_DIR=x/_bmad-output, the document at x/docs/ -> ONE row, project-relative ($MD7), never relative to the state dir's parent"
-else bad "MD7: the nested-layout document recorded '$MD7' (want '$MD7_W')"; fi
-if [ "$MD8" = "$MD8_W" ]; then ok "MD8: nested, a document inside the state dir outside planning-artifacts/ -> the state-spelling branch: '$MD8', not x/_bmad-output/..."
-else bad "MD8: the nested in-state document recorded '$MD8' (want '$MD8_W')"; fi
 if [ "$MD9" = "$MD9_W" ]; then ok "MD9: a payload <project>/lnkup/../docs/design-notes.md, which the kernel writes to else/docs/, -> NO row"
 else bad "MD9: the lnkup/.. payload recorded '$MD9' (the kernel writes the decoy else/docs/design-notes.md)"; fi
 if [ "$MD9C" = "$MD1_W" ]; then ok "MD9-ctl: the same run's direct <project>/docs/design-notes.md write -> ONE row ($MD9C)"

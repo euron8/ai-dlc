@@ -681,7 +681,7 @@ _dg_sid=""; _dg_snap=""; _dg_have_snap=false
 if [ "$DEFINITION_BOUND" = true ] && { [ "$ROLE_CONTRACT_CITED" = false ] || [ -n "$_dg_base" ]; }; then
   _dg_sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
   case "$_dg_sid" in ''|*[!A-Za-z0-9_-]*) _dg_sid="" ;; esac
-  _dg_snap="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}/.agent-definitions/${_dg_sid:-/nonexistent}/$ROLE.md"
+  _dg_snap="${PROJECT_DIR}/_bmad-output/.agent-definitions/${_dg_sid:-/nonexistent}/$ROLE.md"
   if [ -n "$_dg_sid" ] && [ -r "$_dg_snap" ]; then _dg_have_snap=true; fi
 fi
 if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
@@ -872,7 +872,7 @@ fi
 # FAIL-OPEN, ABSOLUTELY. Every failure path is swallowed: an unwritable state dir,
 # absent jq, a read-only checkout. A dispatch must never be blocked by
 # bookkeeping, and this hook's whole posture is positive-match-only.
-SPAWN_STATE_DIR="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}"
+SPAWN_STATE_DIR="${PROJECT_DIR}/_bmad-output"
 SPAWN_LEDGER="${SPAWN_STATE_DIR}/spawn-ledger.jsonl"
 SPAWN_SNAPSHOT="${SPAWN_STATE_DIR}/pipeline-snapshot.md"
 
@@ -2061,10 +2061,7 @@ deliverable_of() {
     }'
 }
 DG_DL_ERA='rows are written by the ai-dlc-inflight-row hook'
-case "${AI_DLC_STATE_DIR:-}" in
-  /*) DG_DL_SNAP="$AI_DLC_STATE_DIR/pipeline-snapshot.md" ;;
-  *)  DG_DL_SNAP="$PROJECT_DIR/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md" ;;
-esac
+DG_DL_SNAP="$PROJECT_DIR/_bmad-output/pipeline-snapshot.md"
 if [ -z "$DG_AGENT_ID" ] && [ "$ROLE_FILE_READABLE" = true ] && [ -z "$SPAWN_MARK_FILE" ] && [ -f "$DG_DL_SNAP" ] \
    && [ "$(printf '%s' "$INPUT" | jq -r '.tool_input.run_in_background | tostring' 2>/dev/null)" != false ] \
    && grep -qF -- "$DG_DL_ERA" "$PROJECT_DIR/.claude/skills/ai-dlc/steps/_gate-procedures.md" 2>/dev/null \

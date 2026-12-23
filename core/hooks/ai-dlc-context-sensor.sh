@@ -82,7 +82,7 @@ set -u
 # Configuration
 # -----------------------------------------------------------------------------
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
-STATE_DIR="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE_DIR="${PROJECT_DIR}/_bmad-output"
 SNAPSHOT_FILE="${STATE_DIR}/pipeline-snapshot.md"
 STATE_FILE="${STATE_DIR}/.context-sensor-state"
 # autoCompactWindow resolution reads these settings layers in Claude Code's

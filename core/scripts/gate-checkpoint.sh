@@ -375,7 +375,7 @@ if [ "$PROBE" = "1" ]; then
 fi
 
 [ -n "$ROOT" ] || ROOT="$AI_DLC_ROOT"
-STATE_DIR="${ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE_DIR="${ROOT}/_bmad-output"
 LEDGER_DIR="${STATE_DIR}/.gate-checkpoint"
 
 if [ -z "$ACTION" ]; then

@@ -277,7 +277,9 @@ for f in "$GV" "$MAP" "$CORE_MANIFEST" "$SETUP_SITES" "$FIXTURE_MANIFEST"; do
 done
 
 fail=0
-err() { echo "FAIL: $*" >&2; fail=1; }
+# A finding whose line could not be written is remembered here, and the verdict block refuses it with exit 2.
+err_lost=0
+err() { echo "FAIL: $*" >&2 || err_lost=1; fail=1; }
 
 # --- The fork budget: this script's cost, stated as CODE rather than as prose --------------
 #
@@ -2009,12 +2011,16 @@ EOF
     # REVERSE: every declared prose_home is pinned. Without this the list falls behind the
     # contract silently, which is the failure mode of every hand-maintained list this repo has
     # retired — and the forward arms above would all still pass.
-    awk '/^    prose_home:/{print $2}' "$lc_file" | sort -u | while IFS= read -r lc_h; do
+    # The loop must run in this shell for err to count, so it is never a pipeline stage.
+    lc_homes="$(awk '/^    prose_home:/{print $2}' "$lc_file" | sort -u)"
+    while IFS= read -r lc_h; do
       [ -n "$lc_h" ] || continue
       if ! grep -qxF -- "$lc_h|home" <<<"$lc_pins"; then
         err "I63 reverse: '$lc_h' is a declared prose_home but is not pinned role: home in absorbed_from. The contract states which files it absorbed; a home outside that list is checked by no role arm and reduced to a pointer by nothing."
       fi
-    done
+    done <<EOF
+$lc_homes
+EOF
   fi
 
   TMPDIR_I62="$(mktemp -d "${TMPDIR:-/tmp}/i62-XXXXXX")"
@@ -12676,8 +12682,12 @@ i117_owner="$REPO_ROOT/core/scripts/validate-steering-budget.sh"
 i117_renderer="$REPO_ROOT/scripts/render-vocabulary-index.sh"
 i117_tab="$(printf '\t')"
 # `<root> <subdir>` -> `<path>:<line>:<quoted token>` for every quoted verdict-shaped literal.
+# Status 0 covers grep's 0 and 1 (nothing matched); a failed cd or a grep error returns above 1.
 i117_readers() {
-  ( cd "$1" 2>/dev/null && /usr/bin/grep -rnoE --include='*.sh' "[\"'](NO)?MATCH(-[A-Z]+)*[\"']" "$2" 2>/dev/null ) || true
+  ( cd "$1" 2>/dev/null || exit 2
+    /usr/bin/grep -rnoE --include='*.sh' "[\"'](NO)?MATCH(-[A-Z]+)*[\"']" "$2" 2>/dev/null
+    i117_rs=$?
+    [ "$i117_rs" -le 1 ] || exit "$i117_rs" )
 }
 # `<emitter awk output> <reader scan> <owner rel path>` -> sets i117_j_set, i117_j_un,
 # i117_j_off, i117_j_stray. Pure shell over strings already in memory: no fork per member or
@@ -12716,7 +12726,9 @@ if [ ! -f "$i117_owner" ]; then
 elif [ ! -f "$i117_renderer" ]; then
   err "I117: $i117_renderer is missing. Its CITE_VERDICTS_AWK is this arm's emitter grammar, lifted rather than copied, so without it the set cannot be derived."
 else
-  i117_awk="$(awk "/^CITE_VERDICTS_AWK='\$/ { on = 1; next } on && /^'\$/ { exit } on { print }" "$i117_renderer")"
+  # Each real-file read below refuses a failed read: an empty answer from it is not a finding.
+  i117_awk="$(awk "/^CITE_VERDICTS_AWK='\$/ { on = 1; next } on && /^'\$/ { exit } on { print }" "$i117_renderer")" || {
+    echo "tool-fail: I117 could not read CITE_VERDICTS_AWK out of $i117_renderer (exit $?)" >&2; exit 2; }
   if [ -z "$i117_awk" ]; then
     err "I117 could not lift CITE_VERDICTS_AWK out of scripts/render-vocabulary-index.sh. Its opening line or its lone closing quote moved, and an empty grammar derives an empty set that every reader then fails against -- or, worse, an empty scan that passes."
   else
@@ -12767,8 +12779,10 @@ else
       if [ -n "$i117_pf" ]; then
         err "I117 SELF-PROBE FAILED:${i117_pf}"
       else
-        i117_e="$(awk "$i117_awk" "$i117_owner")"
-        i117_r="$(i117_readers "$REPO_ROOT" core)"
+        i117_e="$(awk "$i117_awk" "$i117_owner")" || {
+          echo "tool-fail: I117 could not read the --cite verdicts out of $i117_owner (exit $?)" >&2; exit 2; }
+        i117_r="$(i117_readers "$REPO_ROOT" core)" || {
+          echo "tool-fail: I117 could not read the shell files under $REPO_ROOT/core (exit $?)" >&2; exit 2; }
         i117_judge "$i117_e" "$i117_r" core/scripts/validate-steering-budget.sh
         i117_n=0
         while IFS= read -r i117_l; do [ -n "$i117_l" ] && i117_n=$((i117_n + 1)); done <<EOF
@@ -14034,7 +14048,40 @@ else
   done
 fi
 
+# --- I136: nothing under core/ or templates/ reads AI_DLC_STATE_DIR except wait-for-deliverable.sh ---
+# The state directory is <root>/_bmad-output for every program; the variable is the wait beat's per-command override
+# and moves beat records only. A second program that reads it splits the pipeline's state across two directories.
+# core/fixtures/ is out of the population, and no other directory named `fixtures` is: a fixture may export the
+# variable to prove it is ignored. Two shapes pass: a full-line `#` comment in a .sh or .py file, and a .md line whose
+# every occurrence is `AI_DLC_STATE_DIR=<`, the beat's command prefix. Control: wait-for-deliverable.sh's own reads
+# must be among the hits. One grep, then in-process reads.
+i136_tok='AI_DLC_STATE_DIR'; i136_own=0; i136_bad=""
+i136_hits="$(cd "$REPO_ROOT" && { set -- templates
+  for i136_p in core/* core/.[!.]*; do
+    [ "$i136_p" = core/fixtures ] || [ ! -e "$i136_p" ] || set -- "$@" "$i136_p"
+  done; grep -rnIF -e "$i136_tok" "$@"; })"; i136_rc=$?
+while IFS= read -r i136_l; do
+  [ -n "$i136_l" ] || continue
+  i136_f="${i136_l%%:*}"; i136_t="${i136_l#*:}"; i136_n="${i136_t%%:*}"; i136_t="${i136_t#*:}"
+  case "$i136_f" in
+    *.sh|*.py) case "${i136_t#"${i136_t%%[![:blank:]]*}"}" in '#'*) continue ;; esac ;;
+    *.md)      case "${i136_t//"$i136_tok=<"/}" in *"$i136_tok"*) ;; *) continue ;; esac ;;
+  esac
+  if [ "$i136_f" = core/scripts/wait-for-deliverable.sh ]; then i136_own=1; else i136_bad="$i136_bad $i136_f:$i136_n"; fi
+done <<<"$i136_hits"
+if [ "$i136_rc" -gt 1 ]; then
+  err "I136's scan of core/ and templates/ exited $i136_rc, so part of the population was not read and its report is unread."
+elif [ "$i136_own" -eq 0 ]; then
+  err "I136 found no non-comment $i136_tok line in core/scripts/wait-for-deliverable.sh, the one program that reads it. The scan saw nothing it had to see, so a zero here proves nothing; if the beat override was removed, remove this arm with it."
+fi
+[ -z "$i136_bad" ] || err "I136: line(s) outside core/scripts/wait-for-deliverable.sh use $i136_tok:$i136_bad. State lives at <root>/_bmad-output for every program and only the wait beat's records follow the variable. Write _bmad-output literally, or pass the directory as an argument."
+
 # --- Verdict ------------------------------------------------------------------
+# Refuses a run that lost a finding's text: exit 1 without its FAIL line names nothing.
+if [ "$err_lost" -ne 0 ]; then
+  echo "tool-fail: at least one finding could not be written to stderr, so this output is incomplete" >&2
+  exit 2
+fi
 if [ "$fail" -eq 0 ]; then
   n="$(printf '%s\n' "$map_ids" | grep -c .)"
   # THE ENUMERATION IS DERIVED, and this line is why the renderer exists. It used to carry a

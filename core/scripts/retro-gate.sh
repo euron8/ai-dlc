@@ -24,7 +24,7 @@
 # exit: 0 every arm PASS (or SKIP with a reason); 1 at least one arm FAIL; 2 the gate could not run
 #       (bad usage, no sprint doc, gate-checkpoint.sh absent, a record refused).
 # Locates its siblings beside itself (core/scripts/ and scripts/ai-dlc/), resolves the repository root by walking up
-# for a marker and runs there from any working directory; AI_DLC_STATE_DIR names the state directory.
+# for a marker and runs there from any working directory; the state directory is its _bmad-output.
 
 # --- AI_DLC_ROOT ------------------------------------------------------------
 # Resolve the project root by walking UP for a marker, never by a fixed number of
@@ -53,7 +53,7 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 RG_HERE="${BASH_SOURCE[0]:-$0}"
 RG_DIR="$AI_DLC_SELF_DIR"
 cd "$AI_DLC_ROOT" || exit 2
-SD="${AI_DLC_STATE_DIR:-_bmad-output}"
+SD="_bmad-output"
 NONCE=""; SPRINT=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
