@@ -509,6 +509,35 @@ pl_theirs_sha() { git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" 2>/d
 #     snapshot takes, for each recorded path, the old snapshot's row, or no row where the old one had
 #     none, so the remedy written between the rounds stays the pull's (PL_HR_CARRIED=1).
 # The snapshot itself is never deleted.
+# pl_ovr_snapshot <snapshot rows> -- an override readopt-override.sh merged, stamped or retired before the snapshot is dirty
+# at it, and what the pull resolved in it is not the operator's. For each live row of the override record (pull-key.sh)
+# dirty now, the snapshot row's worktree blob becomes the operator's side: the file with the recorded change taken out,
+# or O where the two cannot be separated and the merge was never undone. `$RUN/ovr.side`, one row per such path:
+# `<path> <taken|left> <HEAD blob>`. taken: deliver commits the resolution. left: the resolution cannot be told from the
+# operator's edit, and deliver commits nothing of it. A file the recorded change is not in gets no row.
+pl_ovr_snapshot() {
+  local p o x h st ix xy w s r rc
+  : > "$RUN/ovr.side"; : > "$RUN/ovr.sub"
+  pk_ovr_live "$CONSUMER" "$GD" > "$RUN/ovr.live"
+  [ -s "$RUN/ovr.live" ] || return 0
+  awk -F'\t' -v OFS='\t' -v fr="$1" 'FILENAME == fr { xy[$4] = $1; w[$4] = $3; next } ($1 in xy) { print $0, xy[$1], w[$1] }' "$1" "$RUN/ovr.live" > "$RUN/ovr.dirty" || return 1
+  while IFS="$TAB" read -r p o x h st ix xy w; do
+    s=left; r=""
+    if [ "$xy" = "??" ] || [ "$h" = - ]; then :
+    elif [ "$x" = - ]; then [ "$st" != retired ] || [ "$w" != - ] || s=taken
+    elif [ "$o" != "?" ] && [ "$w" != - ]; then
+      r="$(pk_merge3 "$CONSUMER" "$w" "$x" "$o")"; rc=$?
+      if [ "$rc" = 0 ] && [ "$r" = "$w" ]; then continue
+      elif [ "$rc" = 0 ]; then s=taken
+      elif [ "$rc" = 1 ] && [ "$st" = merged ] && ! pk_ovr_restored "$CONSUMER" "$p" "$h" "$ix"; then s=taken; r="$o"; fi
+      [ "$s" != taken ] || printf '%s\t%s\n' "$p" "$r" >> "$RUN/ovr.sub"
+    fi
+    printf '%s\t%s\t%s\n' "$p" "$s" "$h" >> "$RUN/ovr.side"
+  done < "$RUN/ovr.dirty"
+  [ -s "$RUN/ovr.sub" ] || return 0
+  awk -F'\t' -v OFS='\t' -v fs="$RUN/ovr.sub" 'FILENAME == fs { r[$1] = $2; next } ($4 in r) { $3 = r[$4] } { print }' "$RUN/ovr.sub" "$1" > "$1.ovr" \
+    && mv -f "$1.ovr" "$1"
+}
 PL_HR_CARRIED=0
 pl_dirty_snapshot() {
   local rec="$GD/ai-dlc-pull/dirty-snapshot" th cur drop=0 carry=0 pw ph=""
@@ -545,6 +574,7 @@ pl_dirty_snapshot() {
   elif [ "$drop" = 0 ] && [ -f "$rec" ]; then
     pl_hr_note_dropped
   fi
+  pl_ovr_snapshot "$RUN/snapshot.rows" || return 1
   { printf 'ai-dlc-dirty-snapshot 2 %s %s\n' "$th" "${RUN##*/}"; cat "$RUN/snapshot.rows"; } > "$rec.$$" || return 1
   # The ignored sidecar, written before the snapshot it keys on: header `ai-dlc-dirty-ignored 1 <theirs>
   # <run>` (the snapshot's), then each `!!` row of status (a matched directory ends in `/`). deliver
@@ -554,6 +584,11 @@ pl_dirty_snapshot() {
            | tr '\0' '\n' | awk 'substr($0, 1, 3) == "!! "'; } > "$rec.ignored.$$" \
      || ! mv -f "$rec.ignored.$$" "$rec.ignored"; then
     rm -f "$rec.ignored.$$" "$rec.ignored"
+  fi
+  # The overrides sidecar, keyed the same way: pl_ovr_snapshot's rows, read by deliver.
+  if ! { printf 'ai-dlc-dirty-overrides 1 %s %s\n' "$th" "${RUN##*/}"; cat "$RUN/ovr.side"; } > "$rec.overrides.$$" \
+     || ! mv -f "$rec.overrides.$$" "$rec.overrides"; then
+    rm -f "$rec.overrides.$$" "$rec.overrides"
   fi
   # A carried pull's decisions and answered asks are this theirs's too: recorded before the snapshot moves, so a
   # retry after a write that failed here still finds them (the new snapshot in place, the carry is not seen again).
@@ -1195,7 +1230,9 @@ pl_merge() {
   pl_setup "$1" "$2" "$3" "$4"
   pl_lock_take
   case "$ovr" in /*) rel="${ovr#"$CONSUMER"/}" ;; *) rel="$ovr"; ovr="$CONSUMER/$ovr" ;; esac
-  pl_writes_arm merge
+  # Before this theirs's first apply no snapshot tells the operator's dirty files from the pull's: a record written now
+  # would name every one of them, and a first apply at a newer theirs would read them as an unfinished pull.
+  [ "$(sed -n 1p "$GD/ai-dlc-pull/dirty-snapshot" 2>/dev/null | awk '{print $3}')" != "$(pl_theirs_sha)" ] || pl_writes_arm merge
   bash "$R/readopt-override.sh" "$DIST" "$THEIRS" "$CONSUMER" "$ovr" --merge > "$RUN/merge.out" 2> "$RUN/merge.err"
   rc=$?
   if [ "$rc" -eq 0 ]; then
@@ -1260,9 +1297,15 @@ pl_cut_from() { # <consumer> <branch> -> the branch it was cut from, by HEAD's r
 # rename pair is taken or left whole. No snapshot for this theirs (a pull begun under an older
 # engine): every changed path, and one NOTE line. Without the schema or jq: the state filter is off,
 # and one NOTE line.
+# AN OVERRIDE RESOLVED FOR THIS PULL is taken as well, when its row of the override record is live and `stamped` and that row's
+# change is in the file now, whatever the snapshot's overrides sidecar says of it; a `left` one only where the change comes
+# out of the file cleanly, and what is then left of the file is its merge base. So is a `taken` one retired and gone from
+# the worktree. `$RUN/deliver.hold` lists every other one the sidecar or a `stamped` or `unsure` row names on a file dirty
+# at the snapshot, one already committed (its row no longer live) included: it is never taken, whatever else names it, and its staged entry stays as it is. Nor is an override HEAD did not have when the
+# pull began (untracked, added or renamed); `$RUN/deliver.ovrnew` lists each one a row names.
 # pl_deliver_merge commits a keep-selected path dirty at the snapshot as the pull's change only (base
-# the snapshot's worktree blob, ours HEAD, theirs the worktree, all three in repository form); the
-# operator's own edit comes back as an unstaged diff, a staged one unstaged with its content kept.
+# the snapshot's worktree blob, or `$RUN/deliver.ovrbase`'s, ours HEAD, theirs the worktree, all three in repository form); the
+# operator's own edit comes back as an unstaged diff, and what they had staged stays staged (pl_deliver_commit).
 # Where that cannot be done (the merge overlaps, or the pre-pull content was not recorded) deliver
 # REFUSES, naming the paths, unless the operator named the path with `--whole`: then it is committed
 # whole, the operator's edit in it, and a deliver NOTE says so. Staging never stands in for `--whole`.
@@ -1283,7 +1326,7 @@ pl_always_stage() {
 pl_dnote() { echo "$1"; echo "$1" >> "$RUN/deliver.notes"; }
 pl_deliver_select() {
   : > "$RUN/deliver.notes"
-  local snap="$GD/ai-dlc-pull/dirty-snapshot" th k h1 h2 h3 h4 sch why=""
+  local snap="$GD/ai-dlc-pull/dirty-snapshot" th k h1 h2 h3 h4 sch why="" o x h st s w r rc
   pl_status_rows "$RUN/deliver" 0 || return 1
   th="$(pl_theirs_sha)"
   h1=""; h2=""; h3=""; h4=""
@@ -1320,6 +1363,37 @@ pl_deliver_select() {
         $1 == "RESOLVED" || $1 == "DECISION" || $1 == "WORKLIST" { print $3 >> wf }'
   { awk -F'\t' 'NR > 1 {print $2}' "$CONSUMER/$DECISIONS_REL" 2>/dev/null
     awk -F'\t' '{print $2}' "$LEDGER" 2>/dev/null; } >> "$RUN/deliver.weak.raw"
+  # The overrides sidecar counts only when its header is this snapshot's theirs and run.
+  : > "$RUN/deliver.ovr"; : > "$RUN/deliver.ovrnew"; : > "$RUN/deliver.hold"
+  if [ -f "$snap.overrides" ] && [ "$(sed -n 1p "$snap.overrides")" = "ai-dlc-dirty-overrides 1 $h3 $h4" ]; then sed -n '2,$p' "$snap.overrides" > "$RUN/deliver.ovr"; fi
+  pk_ovr_live "$CONSUMER" "$GD" > "$RUN/deliver.ovrlive"
+  # One row per override to judge: `<path> <O> <X> <HEAD blob> <state> <taken|left|late|->`. Each `taken` or `left` sidecar
+  # row; each other file dirty at the snapshot and now with a live `stamped` or `unsure` row (`-`); and each `late` row with
+  # no such row. State `-`: the record holds no live row, as after a commit of the path: what a commit could take is in HEAD.
+  awk -F'\t' -v OFS='\t' -v fs="$snap" -v fo="$RUN/deliver.ovr" -v fr="$RUN/deliver.rows" '
+    FILENAME == fs { if (FNR > 1) d[$4] = 1; next } FILENAME == fo { if ($2 == "late") lt[$1] = 1; else s[$1] = $2; next } FILENAME == fr { now[$4] = 1; next }
+    $1 in s { print $1, $2, $3, $4, $5, s[$1]; seen[$1] = 1; next }
+    ($1 in d) && ($1 in now) && ($5 == "stamped" || $5 == "unsure") { print $1, $2, $3, $4, $5, "-"; seen[$1] = 1; next }
+    $5 == "retired" { seen[$1] = 1 }
+    END { for (p in lt) if (!(p in s)) s[p] = "late"
+      for (p in s) if (!(p in seen)) print p, "-", "-", "-", "-", s[p] }' "$snap" "$RUN/deliver.ovr" "$RUN/deliver.rows" "$RUN/deliver.ovrlive" > "$RUN/deliver.ovrjudge"
+  # `$RUN/deliver.ovrlate`: `<path> <state> <HEAD blob>`, those the sidecar does not judge that a NOTE names: a `stamped` one
+  # whose change is not in the file is held without one. `$RUN/deliver.ovrbase`:
+  # `<path> <blob>`, the merge base of a `left` one taken after all.
+  : > "$RUN/deliver.ovrlate"; : > "$RUN/deliver.ovrbase"
+  while IFS="$TAB" read -r k o x h st s; do
+    why=hold
+    if [ "$st" = retired ]; then [ "$s" != taken ] || [ -e "$CONSUMER/$k" ] || why=take
+    elif [ "$st" = stamped ] && [ "$h" != - ] && [ "$o" != "?" ] && [ -f "$CONSUMER/$k" ] \
+         && w="$(git -C "$CONSUMER" hash-object -w --no-filters -- "$k" 2>/dev/null)"; then
+      r="$(pk_merge3 "$CONSUMER" "$w" "$x" "$o")"; rc=$?
+      if [ "$rc" = 0 ] && [ "$r" != "$w" ]; then
+        why=take; [ "$s" != left ] || printf '%s\t%s\n' "$k" "$r" >> "$RUN/deliver.ovrbase"
+      elif [ "$rc" = 1 ] && [ "$s" != left ] && ! pk_ovr_unstamped "$CONSUMER" "$w" "$o" "$x"; then why=take; fi
+    fi
+    if [ "$why" = take ]; then printf '%s\n' "$k" >> "$RUN/deliver.weak.raw"; else printf '%s\n' "$k" >> "$RUN/deliver.hold"; fi
+    [ "$s" = - ] && { [ "$why" = take ] || [ "$st" = unsure ]; } && printf '%s\t%s\t%s\n' "$k" "$st" "$h" >> "$RUN/deliver.ovrlate"
+  done < "$RUN/deliver.ovrjudge"
   # A row may name a core-relative path; its consumer path is taken too.
   : > "$RUN/deliver.keep"; : > "$RUN/deliver.strong"
   while IFS= read -r k; do
@@ -1335,17 +1409,21 @@ pl_deliver_select() {
   if [ -f "$snap.ignored" ] && [ "$(sed -n 1p "$snap.ignored")" = "ai-dlc-dirty-ignored 1 $h3 $h4" ]; then
     sed -n '2,$p' "$snap.ignored" | awk 'substr($0, 1, 3) == "!! " { print substr($0, 4) }' > "$RUN/deliver.ign"
   fi
-  awk -F'\t' -v fs="$snap" -v fk="$RUN/deliver.keep" -v fst="$RUN/deliver.state" -v fig="$RUN/deliver.ign" -v fio="$RUN/deliver.ignored" '
+  awk -F'\t' -v fs="$snap" -v fk="$RUN/deliver.keep" -v fst="$RUN/deliver.state" -v fig="$RUN/deliver.ign" -v fio="$RUN/deliver.ignored" -v fon="$RUN/deliver.ovrnew" -v fho="$RUN/deliver.hold" '
+    function isnew(p) { return sxy[p] ~ /^([?ARC]|.[RC])/ && p ~ /^\.claude\/skills\/[^\/]+\/overrides\// }
     function isstate(p,   i) { for (i = 0; i < ns; i++) if (p == st[i] || index(p, st[i] "/") == 1) return 1; return 0 }
     function ign(p,   i) { if (p in ig) return 1
       for (i = 1; i < length(p); i++) if (substr(p, i, 1) == "/" && (substr(p, 1, i) in ig)) return 1
       return 0 }
-    FILENAME == fs { if (FNR > 1) { insnap[$4] = 1; sidx[$4] = $2; sp = $5; sub(/o$/, "", sp); spair[$4] = sp } next }
+    FILENAME == fs { if (FNR > 1) { insnap[$4] = 1; sxy[$4] = $1; sidx[$4] = $2; sp = $5; sub(/o$/, "", sp); spair[$4] = sp } next }
     FILENAME == fk { keep[$0] = 1; next }
     FILENAME == fst { st[ns++] = $0; next }
     FILENAME == fig { ig[$0] = 1; next }
+    FILENAME == fho { hold[$0] = 1; next }
     FNR == 1 { pass++ }
     pass == 1 {
+      if (isnew($4)) { if ($4 in keep) print $4 > fon; next }
+      if ($4 in hold) next
       if (($4 in keep) || (($4 in insnap) && $2 != sidx[$4]) || (!($4 in insnap) && !isstate($4) && !($1 == "??" && ign($4)))) {
         sel[$4] = 1
         cp = $5; sub(/o$/, "", cp); if (cp != "-") gc[cp] = 1
@@ -1353,9 +1431,10 @@ pl_deliver_select() {
       } else if ($1 == "??" && !($4 in insnap) && !isstate($4) && ign($4)) print $4 > fio
       next
     }
+    isnew($4) || ($4 in hold) { next }
     { cp = $5; sub(/o$/, "", cp)
       if (($4 in sel) || (cp != "-" && (cp in gc)) || (($4 in spair) && spair[$4] != "-" && (spair[$4] in gs))) print }' \
-    "$snap" "$RUN/deliver.keep" "$RUN/deliver.state" "$RUN/deliver.ign" "$RUN/deliver.rows" "$RUN/deliver.rows" > "$RUN/deliver.sel" || return 1
+    "$snap" "$RUN/deliver.keep" "$RUN/deliver.state" "$RUN/deliver.ign" "$RUN/deliver.hold" "$RUN/deliver.rows" "$RUN/deliver.rows" > "$RUN/deliver.sel" || return 1
   [ -s "$RUN/deliver.ignored" ] || return 0
   local ni pl
   ni="$(wc -l < "$RUN/deliver.ignored" | tr -d ' ')"
@@ -1367,8 +1446,8 @@ pl_deliver_select() {
 # keep-selected paths dirty at the snapshot, tracked in HEAD, not always-stage); `$RUN/deliver.merged`:
 # their `<HEAD mode> <merged blob>\t<path>` lines for pl_deliver_commit's temporary index;
 # `$RUN/deliver.overlap`: `<path>\t<overlap|unrecorded>` for each candidate it cannot merge (the
-# caller refuses on it); `$RUN/deliver.dmsame`: each merged path whose result is HEAD's own content, so nothing
-# of it is committed (pl_note_asked, and the pull-writes-rerecorded NOTE). Writes objects and files under $RUN only.
+# caller refuses on it); `$RUN/deliver.dmsame`: each merged path whose result is HEAD's own content, and
+# each held override (pl_deliver_select's `$RUN/deliver.hold`), so nothing of it is committed (pl_note_asked, and the pull-writes-rerecorded NOTE). Writes objects and files under $RUN only.
 # ONE FORM FOR ALL THREE INPUTS, the repository's: ours is the HEAD blob; base is the snapshot's raw
 # worktree blob and theirs the worktree file, each hashed WITH the path's attributes (eol, clean,
 # LFS); the merged result is then repository form and is hashed `--no-filters`.
@@ -1393,13 +1472,14 @@ pl_deliver_merge() {
   # joined the selection after the pull's last driver step: its worktree content is not the pull's side (column 5 `u`).
   # No record for this theirs, or no state filter (pl_writes_unrecorded then names nothing): off.
   : > "$RUN/deliver.dmrec"; : > "$RUN/deliver.dmx"; un=0
+  cat "$RUN/deliver.hold" >> "$RUN/deliver.dmsame"
   h1=""; h2=""; h3=""
   [ ! -f "$(pl_writes_file)" ] || read -r h1 h2 h3 < "$(pl_writes_file)"
   if [ "$h1 $h2 $h3" = "ai-dlc-pull-writes 1 $(pl_theirs_sha)" ] && [ -s "$RUN/deliver.state" ]; then
     sed -n '2,$p' "$(pl_writes_file)" > "$RUN/deliver.dmrec" && pl_writes_excl "$RUN" > "$RUN/deliver.dmx" || refuse "deliver-pull-writes-read" 2
     un=1
   fi
-  awk -F'\t' -v T="$TAB" -v un="$un" -v fs="$snap" -v fk="$RUN/deliver.keep" -v fst="$RUN/deliver.strong" -v fr="$RUN/deliver.dmrec" -v fx="$RUN/deliver.dmx" -v fss="$RUN/deliver.state" '
+  awk -F'\t' -v T="$TAB" -v un="$un" -v fs="$snap" -v fk="$RUN/deliver.keep" -v fst="$RUN/deliver.strong" -v fr="$RUN/deliver.dmrec" -v fx="$RUN/deliver.dmx" -v fss="$RUN/deliver.state" -v fb="$RUN/deliver.ovrbase" '
     function isstate(q,   i) { for (i = 0; i < ns; i++) if (q == st[i] || index(q, st[i] "/") == 1) return 1; return 0 }
     FILENAME == fs { if (FNR > 1) { w0[$4] = $3; sx[$4] = $2 } next }
     FILENAME == fk { keep[$0] = 1; next }
@@ -1407,9 +1487,10 @@ pl_deliver_merge() {
     FILENAME == fr { rec[$1] = 1; next }
     FILENAME == fx { x[$0] = 1; next }
     FILENAME == fss { st[ns++] = $0; next }
+    FILENAME == fb { if ($1 in w0) w0[$1] = $2; next }
     ($4 in w0) && ($4 in keep) && !($4 in strong) && $5 == "-" && $1 !~ /[?D]/ {
       print $4 T w0[$4] T sx[$4] T $2 T ((un == 1 && !($4 in rec) && !($4 in x) && !isstate($4)) ? "u" : "-") }' \
-    "$snap" "$RUN/deliver.keep" "$RUN/deliver.strong" "$RUN/deliver.dmrec" "$RUN/deliver.dmx" "$RUN/deliver.state" "$RUN/deliver.sel" > "$RUN/deliver.dmc"
+    "$snap" "$RUN/deliver.keep" "$RUN/deliver.strong" "$RUN/deliver.dmrec" "$RUN/deliver.dmx" "$RUN/deliver.state" "$RUN/deliver.ovrbase" "$RUN/deliver.sel" > "$RUN/deliver.dmc"
   while IFS="$TAB" read -r p w0 sx ix fu; do
     [ -n "$p" ] || continue
     [ -f "$CONSUMER/$p" ] && [ ! -L "$CONSUMER/$p" ] || continue
@@ -1437,12 +1518,60 @@ pl_deliver_merge() {
     ! cmp -s "$RUN/dm.ours" "$RUN/dm.out" || printf '%s\n' "$p" >> "$RUN/deliver.dmsame"
   done < "$RUN/deliver.dmc"
 }
+# pl_note_overrides -- one deliver NOTE per override of the snapshot's overrides sidecar and per path of
+# `$RUN/deliver.ovrnew` and `$RUN/deliver.ovrlate`: `deliver-override-resolved` when the commit, or this branch since the
+# snapshot, takes content of it, `deliver-override-uncommitted` with the reason when it does not. An override resolved after the first apply, on a file
+# the operator had already edited, is noted too, and joins the sidecar so that a re-run of deliver still notes it.
+# `$RUN/deliver.ovrn`: the overrides resolved before the first apply that the commit or branch holds.
+pl_note_overrides() {
+  local snap="$GD/ai-dlc-pull/dirty-snapshot" p s h st b n=0 m
+  : > "$RUN/deliver.ovrnoted"; printf '0\n' > "$RUN/deliver.ovrn"
+  [ -f "$RUN/deliver.strong" ] || return 0
+  awk -F'\t' -v OFS='\t' -v fo="$RUN/deliver.ovr" -v fv="$RUN/deliver.ovrlive" -v fl="$RUN/deliver.ovrlate" -v fm="$RUN/deliver.merged" -v fr="$RUN/deliver.rows" -v fsel="$RUN/deliver.sel" '
+    FILENAME == fm { split($1, a, " "); mb[$2] = a[2]; next }
+    FILENAME == fr { now[$4] = 1; next }
+    FILENAME == fsel { sel[$4] = 1; next }
+    FILENAME == fo { if (!($1 in s)) ord[++n] = $1; s[$1] = $2; h[$1] = $3; next }
+    FILENAME == fv { st[$1] = $5; next }
+    FILENAME == fl { if (!($1 in s)) ord[++n] = $1; s[$1] = "late"; h[$1] = $3; next }
+    !($1 in s) { ord[++n] = $1; s[$1] = "left"; h[$1] = "-" }
+    END { for (i = 1; i <= n; i++) { p = ord[i]
+      print p, s[p], h[p], ((p in st) ? st[p] : "-"), ((p in mb) ? mb[p] : (p in sel) ? "worktree" : "head"), ((p in now) ? 1 : 0) } }' \
+    "$RUN/deliver.merged" "$RUN/deliver.rows" "$RUN/deliver.sel" "$RUN/deliver.ovr" "$RUN/deliver.ovrlive" "$RUN/deliver.ovrlate" "$RUN/deliver.ovrnew" > "$RUN/deliver.ovrall" || return 1
+  while IFS="$TAB" read -r p s h st b m; do
+    if [ "$b" = worktree ] && [ ! -e "$CONSUMER/$p" ]; then b=-
+    elif [ "$b" = worktree ]; then b="$(git -C "$CONSUMER" hash-object -- "$p" 2>/dev/null)"
+    elif [ "$b" = head ]; then b="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$p" 2>/dev/null)" || b=-; fi
+    if [ "$b" != "$h" ]; then
+      [ "$s" != taken ] || n=$((n + 1))
+      # Its base is the snapshot's HEAD blob, so the row outlives the commit that voids the record's own.
+      if [ "$s" = late ] && [ -f "$snap.overrides" ] && ! grep -qxF -- "$p${TAB}late${TAB}$h" "$snap.overrides" && [ "$(sed -n 1p "$snap.overrides" | cut -d' ' -f3-)" = "$(sed -n 1p "$snap" | cut -d' ' -f3-)" ]; then
+        printf '%s\tlate\t%s\n' "$p" "$h" >> "$snap.overrides"
+      fi
+      m="An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff"
+      [ "$s" != left ] || m="Any edit of yours still in the file is left uncommitted"
+      pl_dnote "NOTE deliver-override-resolved $p was resolved for this pull and is in this update; it had uncommitted changes when the pull began. $m"
+    elif [ "$m" = 0 ]; then
+      [ "$s" != late ] || continue
+      pl_dnote "NOTE deliver-override-uncommitted $p was resolved for this pull, but the file holds no change now, so nothing of it is in this update"
+    elif [ "$h" = - ]; then
+      pl_dnote "NOTE deliver-override-uncommitted $p was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (git add -- $p); deliver --whole does not take it"
+    elif [ "$st" = merged ]; then
+      pl_dnote "NOTE deliver-override-uncommitted $p was merged for this pull and never stamped, so nothing of it is in this update; stamp it (readopt-override.sh --stamp), name it in pull.sh record, and deliver again; deliver --whole does not take it"
+    else
+      pl_dnote "NOTE deliver-override-uncommitted $p has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (git diff -- $p) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (readopt-override.sh), name it in pull.sh record and deliver again; deliver --whole does not take it"
+    fi
+    printf '%s\n' "$p" >> "$RUN/deliver.ovrnoted"
+  done < "$RUN/deliver.ovrall"
+  printf '%s\n' "$n" > "$RUN/deliver.ovrn"
+}
 # pl_note_asked -- report-only: one deliver NOTE per file this pull asked the operator about (an ask-ledger row
-# with a theirs in column 5) that is dirty and of which the commit takes nothing (`$RUN/deliver.dmsame`).
+# with a theirs in column 5) that is dirty and of which the commit takes nothing (`$RUN/deliver.dmsame`), unless
+# pl_note_overrides noted it.
 pl_note_asked() {
   local f p d s s5 c seen
   [ -f "$LEDGER" ] && [ -s "$RUN/deliver.dmsame" ] || return 0
-  seen="$RUN/deliver.asked"; : > "$seen"
+  seen="$RUN/deliver.asked"; cp "$RUN/deliver.ovrnoted" "$seen" 2>/dev/null || : > "$seen"
   while IFS="$TAB" read -r f p d s s5; do
     [ -n "$s5" ] || continue
     [ "$f" != delete-consumer-modified ] || { c="$(map_consumer "core/$p")"; p="${c:-$p}"; }
@@ -1456,8 +1585,10 @@ pl_note_asked() {
 # then the real index's selected paths are reset to the new HEAD, so nothing reads as a staged revert
 # (a consumer pre-commit hook's own `git add` lands only in the temporary index). Never
 # `git commit -- <paths>` / `--only`: that re-adds a `git rm --cached` path still in the worktree.
+# A path staged by merge whose index entry held a version or a mode the operator had staged keeps it: the entry becomes that version
+# with the commit's change merged in, or, where the two overlap, stays as staged and a deliver NOTE names it.
 pl_deliver_commit() {
-  local ti="$RUN/deliver.index"
+  local ti="$RUN/deliver.index" oh p m b hm hb nb
   awk -F'\t' '{print $4}' "$RUN/deliver.sel" > "$RUN/deliver.selp"
   [ -s "$RUN/deliver.selp" ] || return 0
   git -C "$CONSUMER" ls-files -s -z 2>/dev/null | tr '\0' '\n' > "$RUN/deliver.lsf" || refuse "deliver-index" 2
@@ -1478,10 +1609,25 @@ pl_deliver_commit() {
     tr '\n' '\0' < "$RUN/deliver.merged" | GIT_INDEX_FILE="$ti" git -C "$CONSUMER" update-index -z --index-info 2>>"$RUN/deliver.err" || refuse "deliver-index" 2
   fi
   GIT_INDEX_FILE="$ti" git -C "$CONSUMER" diff --cached --quiet && return 0
+  oh="$(git -C "$CONSUMER" rev-parse HEAD)"
+  awk -v T="$TAB" -v fd="$RUN/deliver.dm" '
+    FILENAME == fd { want[$0] = 1; next }
+    { t = index($0, T); p = substr($0, t + 1); split(substr($0, 1, t - 1), a, " "); if ((p in want) && a[3] == "0") e[p] = a[1] T a[2] }
+    END { for (p in e) print p T e[p] }' "$RUN/deliver.dm" "$RUN/deliver.lsf" > "$RUN/deliver.staged" || refuse "deliver-index" 2
   GIT_INDEX_FILE="$ti" git -C "$CONSUMER" commit -q -F "$RUN/commit.msg" 2>>"$RUN/deliver.err" || refuse "deliver-commit" 2
   tr '\n' '\0' < "$RUN/deliver.selp" > "$RUN/deliver.selz"
   GIT_LITERAL_PATHSPECS=1 git -C "$CONSUMER" reset -q HEAD --pathspec-from-file="$RUN/deliver.selz" --pathspec-file-nul 2>>"$RUN/deliver.err" \
     || refuse "deliver-index-reset" 2
+  while IFS="$TAB" read -r p m b; do
+    read -r hm _ hb <<< "$(GIT_LITERAL_PATHSPECS=1 git -C "$CONSUMER" ls-tree "$oh" -- "$p" | cut -f1)"
+    [ "$b" != "$hb" ] || [ "$m" != "$hm" ] || continue
+    nb="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$p" 2>/dev/null)" || nb=-
+    if ! nb="$(pk_merge3 "$CONSUMER" "$b" "$hb" "$nb")"; then
+      nb="$b"
+      pl_dnote "NOTE deliver-staged-kept $p had a version staged that overlaps what this update committed, so your staged version is kept as it was; committing it would undo the update's change to this file, so unstage it (git restore --staged -- $p) or merge the two first"
+    fi
+    printf '%s %s\t%s\0' "$m" "$nb" "$p" | git -C "$CONSUMER" update-index -z --index-info 2>>"$RUN/deliver.err" || refuse "deliver-index-reset" 2
+  done < "$RUN/deliver.staged"
 }
 # pl_bmad_probe -- the upgrade-time BMAD probe. Runs the installed validator only when the manifest's blob
 # differs from the one recorded at the last validated pull; exit 1 refuses, any other non-0 exit is a SKIP,
@@ -1548,7 +1694,7 @@ PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsu
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
 # core/fixtures/reconcile-pull-driver nr-bind fails on an emitted kind in neither.
-PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted derivation-placeholder-ignored "
+PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted deliver-override-resolved deliver-override-uncommitted deliver-staged-kept derivation-placeholder-ignored "
 # pl_run_set <git-dir> -- the run directories this pull reads, one per line: from the run the dirty
 # snapshot names, whatever theirs it was written for (pl_deliver_select checks theirs; this does not), so
 # a snapshot left by an earlier pull makes this read from that pull's first run onward. With no
@@ -1687,6 +1833,7 @@ pl_deliver() {
       pl_dnote "NOTE hard-remedies-dropped $p"
     done < "$RUN/deliver.hrdropped"
   fi
+  pl_note_overrides
   pl_note_asked
   dm="$nl$(cat "$RUN/deliver.dm")$nl"
   while IFS="$TAB" read -r xy ix wt p pair; do
@@ -1706,6 +1853,7 @@ pl_deliver() {
     printf 'Buckets applied: %s. Conflicts adjudicated (hook-recorded answers): %s.\n' \
       "$(pl_run_outs "$GD" | awk -F'\t' '$1 == "RESOLVED"' | sort -u | wc -l | tr -d ' ')" \
       "$(awk -F'\t' 'NR > 1 && $4 == "operator"' "$CONSUMER/$DECISIONS_REL" 2>/dev/null | wc -l | tr -d ' ')"
+    printf 'Overrides resolved before the first apply: %s.\n' "$(cat "$RUN/deliver.ovrn")"
     printf 'Log: %s\n' "$REPORT_REL"
     [ -z "$n_notes" ] || { printf '\nNOTE rows:\n'; printf '%s\n' "$n_notes" | tr '\t' ' '; }
   } > "$RUN/commit.msg"

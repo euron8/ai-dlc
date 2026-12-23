@@ -37,7 +37,7 @@
 #        h2 world -> the line is written, exit 0, and its output carries UNACCOUNTED story-320-4 (2.1)
 #        and the WAS-written line
 #   s3n  the same write into the h1 world -> exit 0 and the OK line, no UNACCOUNTED
-#   u1-u9 content holds (BL-1186 1a), each named in the spec list below; u-worlds are git repositories
+#   u1-u16 content holds (BL-1186 1a), each named in the spec list below; u-worlds are git repositories
 #        whose dev worktrees and lead records are seeded in dispatch-story.sh's form
 #   S1   implementation.md section 7 carries the validator's invocation line and its STALE-HOLD exit-block
 #   S2   ai-dlc-recover.sh's verification turn names every `held:` Open Item
@@ -186,11 +186,12 @@ snap() {
   } > "$1/_bmad-output/pipeline-snapshot.md"
 }
 # CONTENT HOLDS (BL-1186 1a). gworld <dir> [<2.1 status>] -> world() as a git repository, every file committed: the lead
-# checkout. pred <dir> <index> [<base ref>] -> the dev worktree <dir>-s320-story-<index> on dev/sprint-320/story-<index>,
-# one code commit past its dispatch sha, its deliverable on disk and UNTRACKED (the shape a dev leaves), and the lead
-# record carrying dispatch, worktree and deliverable in dispatch-story.sh's `key: value` form.
+# checkout. pred_open <dir> <index> [<base ref>] -> the dev worktree <dir>-s320-story-<index> on dev/sprint-320/story-<index>,
+# one code commit past its dispatch sha, its deliverable on disk and UNTRACKED (a dev still writing it), and the lead
+# record carrying dispatch, worktree and deliverable in dispatch-story.sh's `key: value` form. pred <same args> -> the same
+# world with the deliverable committed at the branch tip by the dev's last commit, the worktree clean and still present.
 gworld() { world "$1" "${2:-ready-for-dev}"; world_repo "$1" && world_commit "$1" seed; } # world's status is its last test's
-pred() {
+pred_open() {
   local w="$1" i="$2" wt="$1-s320-story-$2" d dl
   d="$(world_git -C "$w" rev-parse "${3:-main}")" || return 1
   world_git -C "$w" worktree add -q "$wt" -b "dev/sprint-320/story-$i" "$d" || return 1
@@ -199,6 +200,7 @@ pred() {
   mkdir -p "${dl%/*}" "$w/.git/ai-dlc/stories"; printf 'report %s\n' "$i" > "$dl"
   printf 'dispatch: %s\nworktree: %s\ndeliverable: %s\n' "$d" "$wt" "$dl" > "$w/.git/ai-dlc/stories/s320-$i"
 }
+pred() { pred_open "$@" && world_commit "$1-s320-story-$2" report; }
 held_on() { printf -- '- held: %s until %s since %s' "$1" "$2" "$((NOW - 600))"; } # <id> <action> -> a hold line
 # EDGE WORLDS (BL-1186 N1). ewld <dir> [<2.1 needs_tip text>] [<2.2 needs_tip text>] -> gworld's shape with the story files on
 # disk under s320/stories/; a third argument adds story 2.2 (key story-320-5). Each text is the raw `needs_tip:` frontmatter the
@@ -213,6 +215,11 @@ ewld() {
   world_repo "$w" && world_commit "$w" seed
 }
 T13='dev/sprint-320/story-1-3'
+pend_line() { # <index> -> the exact PENDING line of a 2.1 hold on that predecessor, its worktree listed
+  printf '%s' "PENDING story-320-4 (2.1) dev/sprint-320/story-$1 the predecessor's report _bmad-output/implementation-artifacts/s320/dev-$1.md is not committed at the branch tip (absent or empty there): wait for the predecessor dev's own commit; commit it yourself only when that dev has reported done and named the report as left uncommitted"
+}
+one_pending() { [ "$(grep -c '^PENDING ' <<<"$OUT")" = 1 ] && has "$1" && ! grep -q '^UNBLOCKED' <<<"$OUT"; } # <line>
+ok_banner() { [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT"; }
 last_finding() { local l r=""; while IFS= read -r l; do case "$l" in 'held-stories: '*) ;; *) r="$l" ;; esac; done <<<"$OUT"; printf '%s' "$r"; } # the last line before the banner
 U13='UNBLOCKED story-320-4 (2.1) dev/sprint-320/story-1-3'
 D13='  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 dev/sprint-320/story-1-3'
@@ -284,10 +291,12 @@ arm() {
            && grep -q '^snapshot-update: the snapshot WAS written; do not re-run this call' <<<"$OUT" ;;
     s3n) world "$w" ready-for-dev; snap "$w" "$HOLD_KEY" "$ROW_DELIV"; su_drive "$pr" "$w" \
            && [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q 'UNACCOUNTED' <<<"$OUT" ;;
-    u1)  gworld "$w" && pred "$w" 1-3 && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
+    u12) gworld "$w" && pred_open "$w" 1-3 && snap "$w" "$(held_on story-320-4 "$T13")" "$ROW_DELIV" && drive "$pr" "$w"
+         ok_banner && one_pending "$(pend_line 1-3)" ;;
+    u1)  OUT=""; RC=""; w="$WORK/$3-u12"; world_commit "$w-s320-story-1-3" report && drive "$pr" "$w"
          [ "$RC" = 1 ] && has "$U13" && has "$D13" \
            && has "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item 'held: story-320-4 until dev/sprint-320/story-1-3 since '" ;;
-    u2)  gworld "$w" && pred "$w" 1-3 && world_commit "$w-s320-story-1-3" report && world_git -C "$w" worktree remove "$w-s320-story-1-3" \
+    u2)  gworld "$w" && pred "$w" 1-3 && world_git -C "$w" worktree remove "$w-s320-story-1-3" \
            && snap "$w" "$(held_on s320-2-1 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && has "$U13" && has "$D13" \
            && has "  run: bash scripts/ai-dlc/snapshot-update.sh --close-item 'held: s320-2-1 until dev/sprint-320/story-1-3 since '" ;;
@@ -301,7 +310,7 @@ arm() {
          [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 no dispatch record at ' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
     u4n) gworld "$w" && pred "$w" 1-3 && grep -v '^deliverable:' "$w/.git/ai-dlc/stories/s320-1-3" > "$w/rec.tmp" && mv "$w/rec.tmp" "$w/.git/ai-dlc/stories/s320-1-3" \
            && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
-         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* carries no deliverable: line; append deliverable: <path> copied from the predecessor brief' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* carries no deliverable: line; the record needs both worktree: <path> (the predecessor worktree) and deliverable: <path> (copied from the predecessor brief Deliverable: line), the second below the first' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
     e1)  cp -R "$WORK/ew-base" "$w" && snap "$w" "" "$ROW_DELIV" implementation.md && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'MISSING-HOLD story-320-4 story-320-3' \
            && has "  run: bash scripts/ai-dlc/snapshot-update.sh --open-item 'held: story-320-4 until $T13 since $NOW'" \
@@ -362,9 +371,12 @@ arm() {
     u8)  gworld "$w" && pred "$w" 1-3 && printf 'edited\n' >> "$w-s320-story-1-3/code-1-3.txt" \
            && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 0 ] && grep -q '^held-stories: OK -- 3 stories' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u8p) gworld "$w" && pred_open "$w" 1-3 && printf 'edited\n' >> "$w-s320-story-1-3/code-1-3.txt" \
+           && snap "$w" "$(held_on story-320-4 "$T13")" "$ROW_DELIV" && drive "$pr" "$w"
+         ok_banner && ! grep -q '^UNBLOCKED\|^PENDING ' <<<"$OUT" ;;
     u9)  world "$w" ready-for-dev; snap "$w" "$HOLD_KEY"$'\n'"$(held_on 9.9 'the 9.9 amendment')" "$ROW_DELIV"; drive "$pr" "$w"
          [ "$RC" = 1 ] && has "MALFORMED-HOLD $(held_on 9.9 'the 9.9 amendment')" ;;
-    u10) gworld "$w" && pred "$w" 1-3 && world_commit "$w-s320-story-1-3" report && world_git -C "$w" worktree remove "$w-s320-story-1-3" \
+    u10) gworld "$w" && pred "$w" 1-3 && world_git -C "$w" worktree remove "$w-s320-story-1-3" \
            && world_git -C "$w" branch dev/sprint-319/story-1-3 dev/sprint-320/story-1-3 && cp "$w/.git/ai-dlc/stories/s320-1-3" "$w/.git/ai-dlc/stories/s319-1-3" \
            && snap "$w" "$(held_on story-320-4 dev/sprint-319/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'UNBLOCKED story-320-4 (2.1) dev/sprint-319/story-1-3' \
@@ -373,6 +385,20 @@ arm() {
            && snap "$w" "$(held_on story-320-4 dev/sprint-320/story-1-3)" "$ROW_DELIV" && drive "$pr" "$w"
          [ "$RC" = 1 ] && has 'HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the branch is gone and _bmad-output/implementation-artifacts/s320/dev-1-3.md is not in the lead checkout HEAD' \
            && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u13) gworld "$w" && pred "$w" 1-3 && pred_open "$w" 1-1 \
+           && snap "$w" "$(held_on 2.1 "$T13,dev/sprint-320/story-1-1")" "$ROW_DELIV" && drive "$pr" "$w"
+         ok_banner && one_pending "$(pend_line 1-1)" ;;
+    u14) gworld "$w" && pred_open "$w" 1-3 && world_git -C "$w" worktree remove --force "$w-s320-story-1-3" \
+           && snap "$w" "$(held_on story-320-4 "$T13")" "$ROW_DELIV" && drive "$pr" "$w"
+         ok_banner && one_pending "$(pend_line 1-3); no worktree is present for the branch: restore the report, or decide MET by hand" ;;
+    u15) gworld "$w" && pred "$w" 1-3 && grep -v '^worktree:' "$w/.git/ai-dlc/stories/s320-1-3" > "$w/rec.tmp" && mv "$w/rec.tmp" "$w/.git/ai-dlc/stories/s320-1-3" \
+           && snap "$w" "$(held_on story-320-4 "$T13")" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* deliverable: line (.*/dev-1-3.md) is not below its worktree: line (none); the record needs both worktree: <path>' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
+    u16n) gworld "$w" && pred "$w" 1-3 && world_git -C "$w" merge -q --ff-only "$T13" && world_git -C "$w" worktree remove "$w-s320-story-1-3" && world_git -C "$w" branch -d "$T13" > /dev/null \
+           && snap "$w" "$(held_on story-320-4 "$T13")" "$ROW_DELIV" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && has "$U13" && has '  run: bash scripts/ai-dlc/dispatch-story.sh s320-2-1 main' ;;
+    u16) OUT=""; RC=""; w="$WORK/$3-u16n"; grep -v '^worktree:' "$w/.git/ai-dlc/stories/s320-1-3" > "$w/rec.tmp" && mv "$w/rec.tmp" "$w/.git/ai-dlc/stories/s320-1-3" && drive "$pr" "$w"
+         [ "$RC" = 1 ] && grep -q '^HOLD-UNEVALUABLE story-320-4 (2.1) dev/sprint-320/story-1-3 the dispatch record .* deliverable: line (.*/dev-1-3.md) is not below its worktree: line (none); the record needs both worktree: <path>' <<<"$OUT" && ! grep -q '^UNBLOCKED' <<<"$OUT" ;;
     *)   return 1 ;;
   esac
 }
@@ -403,7 +429,8 @@ for spec in \
   "h0|a sprint with no story entries (list-stories exit 0, empty) is clean with 0 stories" \
   "s3|snapshot-update.sh --activity on the h2 world writes the line, exits 0 and prints UNACCOUNTED story-320-4 (2.1)" \
   "s3n|snapshot-update.sh --activity on the h1 world writes the line and prints the OK line, no UNACCOUNTED" \
-  "u1|a content hold whose predecessor's deliverable is on disk only, untracked, prints UNBLOCKED and its two commands" \
+  "u12|a content hold whose predecessor has a code commit past dispatch, a clean tracked tree and its report on disk UNTRACKED prints the exact PENDING line, no UNBLOCKED, exit 0 and OK" \
+  "u1|the u12 world after the report is added and committed, nothing else changed, prints UNBLOCKED and its two commands" \
   "u2|a content hold (s<N>-<e>-<i> id) whose deliverable is committed at the tip, worktree removed, prints UNBLOCKED" \
   "u3|the u1 world with a second, free-text hold on the story is not UNBLOCKED" \
   "u4|a content hold on a predecessor that is itself held, pre-dispatch, with no row and no record reads not met, silently: PENDING and OK, no HOLD-UNEVALUABLE" \
@@ -417,6 +444,7 @@ for spec in \
   "u6n|the same draft story at stories-test-strategy.md is not counted" \
   "u7|a hold on story-1-1 is not met by a met story-1-10 beside an unmet story-1-1" \
   "u8|a predecessor worktree with a tracked modification is not met" \
+  "u8p|the same tracked modification beside an uncommitted report is a silent not-met: OK, no PENDING" \
   "u9|a hold whose id resolves to no story is MALFORMED-HOLD" \
   "e1|a story declaring needs_tip [1.3] with no dispatch record and no hold reports MISSING-HOLD and the list-edges --holds line as its run: remedy" \
   "e1p|the e1 world at current_step_file stories-test-strategy.md owes no account: OK, no MISSING-HOLD" \
@@ -431,7 +459,12 @@ for spec in \
   "e4n|the same sprint with story 2.2 declaring needs_tip and no hold reports MISSING-HOLD story-320-5" \
   "e5|a block-sequence needs_tip key reports EDGE-INVALID last, under exit 1, never exit 2" \
   "u10|a hold on another sprint's branch prints the dispatch name from the held story's own sprint (s320-2-1)" \
-  "u11|a content hold whose predecessor branch is gone and whose deliverable is not in the lead checkout HEAD is HOLD-UNEVALUABLE, never UNBLOCKED"; do
+  "u11|a content hold whose predecessor branch is gone and whose deliverable is not in the lead checkout HEAD is HOLD-UNEVALUABLE, never UNBLOCKED" \
+  "u13|a hold naming a met branch and one whose report is uncommitted prints one PENDING line naming only the second, no UNBLOCKED" \
+  "u14|a predecessor whose worktree was removed with its report never committed prints PENDING with the restore text" \
+  "u15|a record with dispatch: and deliverable: lines but no worktree: line is HOLD-UNEVALUABLE naming both lines, never a silent not-met" \
+  "u16n|a predecessor merged into the lead checkout, its worktree and branch gone and its report in HEAD, prints UNBLOCKED based on the lead checkout's branch" \
+  "u16|the u16n world with the record's worktree: line dropped, nothing else changed, is HOLD-UNEVALUABLE naming both lines, never the report missing from HEAD"; do
   n="${spec%%|*}"; msg="${spec#*|}"
   if arm "$VAL" "$n" ship; then ok "$n: $msg"; eval "A_$n=1"
   else bad "$n: $msg (rc=$RC: $(tr '\n' ' ' <<<"$OUT"))"; eval "A_$n=0"; fi

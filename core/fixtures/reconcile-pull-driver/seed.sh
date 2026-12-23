@@ -18,6 +18,11 @@
 #   prd_seed_ovr <world>
 #       the override world: two overrides of SKILL.md at base. Rule 8's consumer edit touches the line theirs
 #       changes (a conflict hunk); Rule 9's touches a different line (a clean 3-way merge).
+#   prd_seed_res <world>
+#       the resolution world: one override per Rule 21 to 47 of SKILL.md, each section a `Tail X` line theirs changes and,
+#       past three filler lines, a `Tail Y` line it does not. Every override edits Tail Y (a clean merge); 21, 24, 31, 34,
+#       36, 39 and 40 edit Tail X too (a conflict). Theirs is two commits: `.T1` changes Rule 37 only, `.T` every rule but 38. The
+#       overrides of Rules 31 and 39 are untracked; `notes.txt` is a tracked file of the operator's.
 
 prd_dist_commit() { # <dist> <message>
   world_commit "$1" "$2" >/dev/null || return 1
@@ -114,6 +119,40 @@ prd_seed_ovr() { # <world>
   printf -- '---\nshadows: SKILL.md#Rule 8\nbase_sha: %s\nreason: fixture\n---\n\n## Rule 8 -- Depth\n\nLine A OURS.\n' "$b" > "$o/SKILL__Rule-8.md"
   printf -- '---\nshadows: SKILL.md#Rule 9\nbase_sha: %s\nreason: fixture\n---\n\n## Rule 9 -- Tail\n\nTail X base.\n\nfiller one\nfiller two\nfiller three\n\nTail Y OURS.\n' "$b" > "$o/SKILL__Rule-9.md"
   prd_consumer_commit "$c" || return 1
+  printf '%s\n' "$b" > "$w/.B"; printf '%s\n' "$t" > "$w/.T"
+}
+
+prd_seed_res() { # <world>
+  local w="$1" d="$1/dist" c="$1/c" b t o n x
+  mkdir -p "$d/core/skills/ai-dlc" "$d/core/scripts" || return 1
+  world_git init -q "$d" || return 1
+  printf '1.0.0\n' > "$d/VERSION"
+  printf '#!/usr/bin/env bash\necho v\n' > "$d/core/scripts/validate-synthetic.sh"
+  { printf '# Rules\n\nSTATUS-OK is a status.\n'
+    for n in 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47; do
+      printf '\n## Rule %s -- Tail\n\nTail X base %s.\n\nfiller one\nfiller two\nfiller three\n\nTail Y base.\n' "$n" "$n"
+    done; } > "$d/core/skills/ai-dlc/SKILL.md"
+  b="$(prd_dist_commit "$d" base)" || return 1
+  printf '1.5.0\n' > "$d/VERSION"
+  sed 's/^Tail X base 37\.$/Tail X FIRST 37./' "$d/core/skills/ai-dlc/SKILL.md" > "$w/s" && cp "$w/s" "$d/core/skills/ai-dlc/SKILL.md" || return 1
+  prd_dist_commit "$d" first > "$w/.T1" || return 1
+  printf '2.0.0\n' > "$d/VERSION"
+  sed '/ 38\.$/!s/^Tail X [A-Za-z]* \([0-9]*\)\.$/Tail X THEIRS \1./' "$w/s" > "$d/core/skills/ai-dlc/SKILL.md" && rm -f "$w/s" || return 1
+  t="$(prd_dist_commit "$d" theirs)" || return 1
+  o="$c/.claude/skills/ai-dlc/overrides"
+  mkdir -p "$o" "$c/scripts/ai-dlc" || return 1
+  cp "$d/core/skills/ai-dlc/SKILL.md" "$c/.claude/skills/ai-dlc/SKILL.md" || return 1
+  printf '#!/usr/bin/env bash\necho v\n' > "$c/scripts/ai-dlc/validate-synthetic.sh"
+  printf 'version: 1.0.0\ncommit: %s\n' "$b" > "$c/.claude/.ai-dlc-version"
+  printf 'a note\n' > "$c/notes.txt"
+  for n in 21 22 23 24 25 26 27 28 29 30 32 33 34 35 36 37 38 40 41 42 43 44 45 46 47; do
+    case "$n" in 21|24|34|36|40) x=OURS ;; *) x=base ;; esac
+    printf -- '---\nshadows: SKILL.md#Rule %s\nbase_sha: %s\nreason: fixture\n---\n\n## Rule %s -- Tail\n\nTail X %s %s.\n\nfiller one\nfiller two\nfiller three\n\nTail Y OURS.\n' \
+      "$n" "$b" "$n" "$x" "$n" > "$o/SKILL__Rule-$n.md" || return 1
+  done
+  prd_consumer_commit "$c" || return 1
+  sed 's/21/31/g' "$o/SKILL__Rule-21.md" | sed "s/^base_sha: .*/base_sha: $b/" > "$o/SKILL__Rule-31.md" || return 1
+  sed 's/31/39/g' "$o/SKILL__Rule-31.md" | sed "s/^base_sha: .*/base_sha: $b/" > "$o/SKILL__Rule-39.md" || return 1
   printf '%s\n' "$b" > "$w/.B"; printf '%s\n' "$t" > "$w/.T"
 }
 

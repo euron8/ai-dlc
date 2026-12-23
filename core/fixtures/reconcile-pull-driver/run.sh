@@ -69,7 +69,7 @@
 #           staged-exit  the whole file staged: deliver still refuses, nothing mutated.   whole-ack  `deliver --whole <path>`
 #           commits it whole with NOTE deliver-dirty-whole, and both NOTE pull-writes-rerecorded, in the commit message and
 #           the PR body.   staged-clean-twin  (world a-st) dirty-d's file staged whole: deliver commits the merged blob,
-#           byte-identical to world a's.   dirty-v1 / dirty-w0  no pre-pull blob
+#           byte-identical to world a's, and the operator's key stays staged.   dirty-v1 / dirty-w0  no pre-pull blob
 #           recorded: NOTE deliver-dirty-overlap unrecorded, REFUSED, HEAD unchanged.   re-deliver  a second deliver adds no
 #           commit.
 #   F1      (world s) an apply that hands back nothing never stamps: the stamp reads base, the marker stays, the last line is
@@ -131,8 +131,8 @@
 #           answered row is kept and decided.   lg-same  the neighbour, answered, survives a second apply at the same theirs and
 #           each answered row is reported once.   lg-moved  (world lgm) theirs moves on the undelivered update branch: the
 #           answered rows and a model's decisions row are kept.   lg-note  Rule 8, merged and answered before the first apply, was
-#           dirty at it: deliver leaves it out, and one NOTE deliver-asked-uncommitted names it on stdout, in the commit message and
-#           in the PR body.   lg-quiet  its twin Rule 9, clean at the first apply and resolved after it, is committed with no such NOTE.
+#           dirty at it: deliver commits and counts it, and one NOTE deliver-override-resolved names it on stdout, in the commit message
+#           and in the PR body (the override record's other arms are reconcile-pull-driver-b's).   lg-quiet  its twin Rule 9, clean at the first apply and resolved after it, is committed with no such NOTE.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
@@ -217,6 +217,12 @@ if { ! grep -q '^pl_ledger_epoch() {' "$REC/pull.sh"; } && ! fx_dist_layout "$HE
   echo "SKIP reconcile-pull-driver lg-none, lg-finish, lg-old, lg-old-b, lg-old-c, lg-stale, lg-new, lg-same, lg-moved, lg-note, lg-quiet: the installed reconcile/ predates the ask ledger's epoch; they arrive with the pull that carries this fixture"
 else
   lg_n=11
+fi
+# lg-note also keys on the override record (pull-key.sh pk_ovr_record): the same rule.
+lg_o=1
+if [ "$lg_n" -gt 0 ] && { ! grep -q '^pk_ovr_record() {' "$REC/pull-key.sh" || ! grep -q '^pl_note_overrides() {' "$REC/pull.sh"; } && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver lg-note: the installed reconcile/ predates the override record; it arrives with the pull that carries this fixture"
+  lg_o=0; lg_n=10
 fi
 
 # --- worlds, each built once --------------------------------------------------------------------------
@@ -1116,7 +1122,7 @@ else
 fi
 # staged-clean-twin: world a-st is world a with dirty-d's settings.json staged whole (its index entry moved since the snapshot and
 # equals the worktree); its merge is clean, so deliver commits the merged blob, byte-identical to world a's, and the operator's key
-# comes back unstaged.
+# is still staged.
 ST="$WORK/a-st"
 deliver_env a-st || { echo "FIXTURE BROKEN: deliver_env a-st" >&2; exit 2; }
 world_git -C "$ST/c" add -- .claude/settings.json || { echo "FIXTURE BROKEN: cannot stage a-st settings.json" >&2; exit 2; }
@@ -1128,9 +1134,9 @@ deliver_run dv-st a-st "$ST/dist" "$AB" "$ST/c" "$AT"; st_rc=$?
 world_git -C "$ST/c" show HEAD:.claude/settings.json > "$WORK/a-st-head-settings.json" 2>/dev/null
 if [ "$st_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/a-st-deliver.out" \
    && cmp -s "$WORK/a-st-head-settings.json" "$WORK/a-head-settings.json" && grep -q operatorDirtyKey "$ST/c/.claude/settings.json" \
-   && [ "$(world_git -C "$ST/c" status --porcelain=v1 -- .claude/settings.json)" = " M .claude/settings.json" ] \
-   && ! grep -q '^NOTE deliver-dirty' "$WORK/a-st-deliver.out"; then
-  ok "staged-clean-twin: a staged candidate whose merge is clean is committed as the merge, byte-identical to the unstaged twin; the operator's key comes back unstaged"
+   && [ "$(world_git -C "$ST/c" status --porcelain=v1 -- .claude/settings.json)" = "M  .claude/settings.json" ] \
+   && ! grep -q '^NOTE deliver-dirty\|^NOTE deliver-staged-kept' "$WORK/a-st-deliver.out"; then
+  ok "staged-clean-twin: a staged candidate whose merge is clean is committed as the merge, byte-identical to the unstaged twin; the operator's key is still staged"
 else
   bad "staged-clean-twin: rc=$st_rc same-as-twin: $(cmp -s "$WORK/a-st-head-settings.json" "$WORK/a-head-settings.json" && echo yes || echo no) status '$(world_git -C "$ST/c" status --porcelain=v1 -- .claude/settings.json)' out: $(tr '\n' '|' < "$WORK/a-st-deliver.out" | cut -c1-300)"
 fi
@@ -2032,12 +2038,15 @@ if [ "$lg_n" -gt 0 ]; then
   deliver_run dv-lg lg "$LG/dist" "$LGB" "$LGC" "$LT2"; lg_drc=$?
   lg_in="$(world_git -C "$LGC" show --name-only --format= HEAD)"
   lg_pr="$(ls -td "$LGP"/run-*/ | head -1)pr-body.md"
-  if [ "$lg_frc" = 0 ] && [ "$lg_drc" = 0 ] && [ "$(grep -c "^NOTE deliver-asked-uncommitted $LG8 " "$WORK/lg-deliver.out")" = 1 ] && ! grep -qxF -- "$LG8" <<< "$lg_in" \
-     && [ "$(world_git -C "$LGC" status --porcelain=v1 -- "$LG8")" = " M $LG8" ] && grep -qx 'Line A THEIRS, hand.' "$LGC/$LG8" \
-     && grep -q "^NOTE deliver-asked-uncommitted $LG8 " <<< "$(world_git -C "$LGC" log -1 --format=%B)" && grep -q "^- NOTE deliver-asked-uncommitted $LG8 " "$lg_pr"; then
-    ok "lg-note: a conflict merged and answered before the first apply: its file stays out of the commit, unstaged, and one NOTE deliver-asked-uncommitted names it on stdout, in the commit message and in the PR body"
-  else
-    bad "lg-note: finish rc=$lg_frc deliver rc=$lg_drc notes: $(grep '^NOTE deliver' "$WORK/lg-deliver.out" | tr '\n' '|' | cut -c1-300) in commit=$(grep -cxF -- "$LG8" <<< "$lg_in") status '$(world_git -C "$LGC" status --porcelain=v1 -- "$LG8")' body=$(grep -c 'deliver-asked-uncommitted' "$lg_pr")"
+  if [ "$lg_o" = 1 ]; then
+    if [ "$lg_frc" = 0 ] && [ "$lg_drc" = 0 ] && [ "$(grep -c "^NOTE deliver-override-resolved $LG8 " "$WORK/lg-deliver.out")" = 1 ] && grep -qxF -- "$LG8" <<< "$lg_in" \
+       && [ -z "$(world_git -C "$LGC" status --porcelain=v1 -- "$LG8")" ] && grep -qx 'Line A THEIRS, hand.' <<< "$(world_git -C "$LGC" show "HEAD:$LG8")" \
+       && ! grep -q "deliver-asked-uncommitted $LG8 " "$WORK/lg-deliver.out" && grep -q "^NOTE deliver-override-resolved $LG8 " <<< "$(world_git -C "$LGC" log -1 --format=%B)" \
+       && grep -qx 'Overrides resolved before the first apply: 1\.' <<< "$(world_git -C "$LGC" log -1 --format=%B)" && grep -q "^- NOTE deliver-override-resolved $LG8 " "$lg_pr"; then
+      ok "lg-note: a conflict merged and answered before the first apply: its file is committed and counted, and one NOTE deliver-override-resolved names it on stdout, in the commit message and in the PR body"
+    else
+      bad "lg-note: finish rc=$lg_frc deliver rc=$lg_drc notes: $(grep '^NOTE deliver' "$WORK/lg-deliver.out" | tr '\n' '|' | cut -c1-300) in commit=$(grep -cxF -- "$LG8" <<< "$lg_in") status '$(world_git -C "$LGC" status --porcelain=v1 -- "$LG8")' body=$(grep -c 'deliver-override-resolved' "$lg_pr")"
+    fi
   fi
   if [ "$lg_drc" = 0 ] && grep -qxF -- "$LG9" <<< "$lg_in" && grep -qx 'Tail X THEIRS plus OPERATOR\.' <<< "$(world_git -C "$LGC" show "HEAD:$LG9")" \
      && [ -z "$(world_git -C "$LGC" status --porcelain=v1 -- "$LG9")" ] && ! grep -qF "deliver-asked-uncommitted $LG9" "$WORK/lg-deliver.out"; then

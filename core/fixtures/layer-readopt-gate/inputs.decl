@@ -5,6 +5,8 @@ core/skills/ai-dlc-update/reconcile/lib.sh
 core/skills/ai-dlc-update/reconcile/preclassify.sh
 core/skills/ai-dlc-update/reconcile/setup-sites.md
 !core/skills/ai-dlc-update/reconcile/readopt-override.sh
+# readopt-override.sh --merge and --stamp source it to write the pull's override record.
+core/skills/ai-dlc-update/reconcile/pull-key.sh
 !core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
 !core/skills/ai-dlc-update/reconcile/register-drift.sh
 # Sourced as the first line of run.sh.
