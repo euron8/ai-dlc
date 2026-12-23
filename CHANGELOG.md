@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1371.0] - 2026-12-23
+
+### This repo only: the tests for a failed read in the update scripts load those scripts instead of starting them (BL-878)
+
+- For anyone changing AI/DLC itself: `procsub-staged-refusal-boot` and its `-b` and `-c` shards checked nine update scripts by starting each as a separate program. They now load the script and call it, except in 11 checks that compare the two ways byte for byte.
+- Shell starts, before and after: 305 and 261 in the first shard, 272 and 278 in `-b`, 200 and 167 in `-c`; 777 and 706 together. `-b` rises: 36 of its 278 starts come from its six comparison checks. They buy proof that the script run as a program and the script loaded by the test give the same answer in the cases where the two could differ. No run time is claimed.
+- The checks that count loop passes in a script's trace now fail when they find no pass at all before the failed write. Before, a search that matched nothing could look like a loop that had stopped.
+
+### `hard-blockers.sh` can be loaded by a test (BL-878)
+
+- On a project this script and one test helper, `reconcile-emit-report/seed.sh`, change. The script now keeps its code in a function and runs it only when it is started as a program. What it prints and its exit codes are the same.
+
 ## [0.1370.0] - 2026-12-23
 
 ### Gate 3 no longer refuses a story because QA named a later commit that changed only sprint records (BL-1186)

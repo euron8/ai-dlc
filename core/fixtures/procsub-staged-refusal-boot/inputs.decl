@@ -1,10 +1,20 @@
 # procsub-staged-refusal-boot and its two shard drivers (b, c, which exec this run.sh --group) share ONE declaration shape.
-# It drives the reconcile scripts from copies of that directory, stages the reconcile-emit-report world through that
-# fixture's seed.sh.
-# lib rows derived from run.sh:2,156 (preamble.sh, report.sh); reconcile-emit-report row from run.sh:135,514 (seed.sh only).
+# It drives the reconcile scripts in process, stages the reconcile-emit-report world through that fixture's seed.sh.
+# The `!` rows are the subjects this shard drives and the ones those start (cells.decl).
+# lib rows derived from run.sh's own `.` lines; reconcile-emit-report row from its SIB (seed.sh only).
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+!core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
+!core/skills/ai-dlc-update/reconcile/preclassify.sh
+!core/skills/ai-dlc-update/reconcile/emit-report.sh
+!core/skills/ai-dlc-update/reconcile/self-update-gate.sh
+!core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+!core/skills/ai-dlc-update/reconcile/layer-drift.sh
+!core/skills/ai-dlc-update/reconcile/hard-blockers.sh
+!core/skills/ai-dlc-update/reconcile/retired-tokens.sh
 core/skills/ai-dlc-update/reconcile/
 core/fixtures/reconcile-emit-report/seed.sh
 core/fixtures/procsub-staged-refusal-boot-b/run.sh

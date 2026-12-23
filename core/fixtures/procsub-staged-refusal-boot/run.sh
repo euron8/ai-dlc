@@ -155,6 +155,8 @@ trap 'rm -rf "$WORK"; [ -n "$EW" ] && rm -rf "$EW"; [ "$PSB_DONE" = 1 ] || { ech
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: core/fixtures/lib/report.sh is absent" >&2; exit 2; }
 . "$HERE/../lib/world.sh" || { echo "FIXTURE BROKEN: core/fixtures/lib/world.sh is absent" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: core/fixtures/lib/mutant.sh is absent" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: core/fixtures/lib/inproc.sh is absent" >&2; exit 2; }
 # ---------------------------------------------------------------------------- shards ----
 # THIS FILE IS THREE SHARDS OF ONE FIXTURE, AND THE SPLIT IS A SCHEDULING BOUNDARY, NOT A SUBJECT
 # BOUNDARY. Every assertion-bearing section below is a UNIT guarded by `if sg <unit>; then ... fi`, or, for
@@ -234,6 +236,129 @@ for _s in $SHARDS; do
 done
 echo "  [J0] coverage join: $ndecl units derived from the sg guards and the key map, dealt disjointly across {$SHARDS}, union exact; this shard runs {$MINE}"
 echo "$NAME:"
+# THE REQUIRED INPUTS of this shard's inputs.decl: the subjects it drives in process, and the ones those start.
+case "$GROUP" in
+  a) _subj="ledger-reverify preclassify emit-report self-update-gate unregistered-drift layer-drift hard-blockers retired-tokens" ;;
+  b) _subj="layer-drift emit-report retired-tokens hard-blockers ledger-reverify preclassify unregistered-drift" ;;
+  c) _subj="layer-drift hard-blockers apply emit-report ledger-reverify preclassify retired-tokens unregistered-drift" ;;
+esac
+for _s in $_subj; do
+  [ -f "$RECON/$_s.sh" ] || { echo "FIXTURE ERROR: reconcile/$_s.sh is missing beside ledger-reverify.sh" >&2; exit 2; }
+  echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/$_s.sh"
+done
+
+# --- THE DRIVES (BL-878) --------------------------------------------------------------------------
+# EVERY SUBJECT RUNS IN PROCESS: `psb_run <subject> <args>` answers what `bash <subject> <args>` answers, in a
+# subshell lib/inproc.sh makes look like a fresh bash. The only program starts are the `cli` cells of cells.decl
+# (psb_cli), each byte-compared with its in-process twin, and the children a subject starts itself.
+#   A FRESH MEMO DIRECTORY PER CALL, unless the cell hands one down (C1w, C2w, U6): lib.sh builds a run's private
+#   memo only at BASH_SUBSHELL 0, and with no memo at all L5-pre, C1, C2 and C4 lose the read they refuse on. Its
+#   name is short because TMPDIR's length bounds this fixture (see LD_ENC_LEN). It is made with the real mktemp,
+#   never the stub on PATH, and stays until the EXIT trap, so its random suffix names the pass uniquely across
+#   `$( )` and `&` with no counter to lose in a subshell.
+#   THE FILE-SIZE LIMIT IS SET INSIDE THE PASS (-l <blocks>), after the pass is logged, and binds that subshell only.
+#   XTRACE (-x) is turned on inside the pass, because inproc_run clears it.
+psb_mark() { # <subject> <pass dir> -> logs the pass as an `#inproc` parent and exports its id; call it in the pass's subshell
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i${2##*/i}" "${FXCOUNT_PARENT:-}" "$1" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  # PSB_PASS too: a `bash` stub is itself a counted start, which replaces FXCOUNT_PARENT before its first command.
+  export FXCOUNT_PARENT="i${2##*/i}" PSB_PASS="i${2##*/i}"
+}
+psb_run() { # [-l <blocks or empty>] [-x] <subject> [args...] -> the subject's stdout, stderr and exit
+  local x="" l="" s e q d
+  while :; do
+    case "$1" in
+      -x) x="set -x; "; shift ;;
+      -l) [ -z "$2" ] || l="trap '' XFSZ; ulimit -f $2 || exit 97; "; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  s="$1"; shift
+  case "${s##*/}" in
+    ledger-reverify.sh) e=lr_main ;; emit-report.sh) e=er_main ;; self-update-gate.sh) e=sug_main ;;
+    unregistered-drift.sh) e=ud_main ;; retired-tokens.sh) e=rt_main ;; layer-drift.sh) e=ld_main ;;
+    hard-blockers.sh) e=hb_main ;; apply.sh) e=apl_main ;;
+    *) echo "psb_run: no entry function known for $s" >&2; return 99 ;;
+  esac
+  q="$(printf ' %q' "$@")"
+  d="$("$REAL_MKTEMP" -d "$WORK/i.XXXXXX")" || { echo "psb_run: mktemp failed" >&2; return 98; }
+  ( [ -n "${AI_DLC_RECONCILE_MEMO:-}" ] || export AI_DLC_RECONCILE_MEMO="$d"
+    psb_mark "$s" "$d"
+    inproc_run "$s" eval "$l$x$e$q" )
+}
+# psb_prec: preclassify.sh, THE ONE SUBJECT psb_run CANNOT DRIVE. It refuses through `kill -USR1 $$`, and in a subshell
+# `$$` is this fixture's pid; bash 3.2 has no $BASHPID. So the pass is a background subshell handed its own pid over a
+# fifo, with `kill` shadowed to aim that signal at itself, and the subject's own trap ends it with exit 2 -- the drive
+# core/fixtures/preclassify-rename-row/run.sh established. inproc_run would put a second subshell between the two, so its
+# reset is repeated here. This shell traps USR1 as a guard: nothing else may signal it.
+# `dirname` is shadowed because preclassify.sh reads setup-sites.md beside "$0" twice, in the top-level
+# SETUP_SITED_PATHS assignment and in machinery_paths, and "$0" is this fixture here.
+trap : USR1
+PCX_P=$$
+psb_prec() { # [-l <blocks or empty>] <preclassify.sh> [args...] -> its stdout, stderr and exit
+  local l="" s d rc
+  if [ "$1" = -l ]; then l="$2"; shift 2; fi
+  s="$1"; shift
+  d="$("$REAL_MKTEMP" -d "$WORK/i.XXXXXX")" && mkfifo "$d.f" || { echo "psb_prec: mktemp or mkfifo failed" >&2; return 98; }
+  ( read -r PCX_SELF < "$d.f"
+    PCX_S="$s"; PCX_L="$l"; export PCX_SELF PCX_P PCX_S PCX_L
+    [ -n "${AI_DLC_RECONCILE_MEMO:-}" ] || export AI_DLC_RECONCILE_MEMO="$d"
+    psb_mark "$s" "$d"
+    IFS=$' \t\n'
+    for _pcx_f in $(compgen -A function); do [ "$_pcx_f" = fx_inproc ] || unset -f "$_pcx_f"; done
+    _pcx_x=" $(compgen -e) "; _pcx_x="${_pcx_x//$'\n'/ }"
+    for _pcx_v in $(compgen -v); do
+      case "$_pcx_x" in *" $_pcx_v "*) continue ;; esac
+      case "$_pcx_v" in
+        _pcx_x|_pcx_v|BASH|BASH_*|BASHOPTS|BASHPID|COMP_WORDBREAKS|DIRSTACK|EUID|FUNCNAME|GROUPS|HISTCMD|HOSTNAME|HOSTTYPE) continue ;;
+        IFS|LINENO|MACHTYPE|OPTERR|OPTIND|OSTYPE|PIPESTATUS|PPID|PS4|PWD|OLDPWD|RANDOM|SECONDS|SHELL|SHELLOPTS|SHLVL|TERM|UID|_) continue ;;
+      esac
+      unset "$_pcx_v" 2>/dev/null
+    done
+    unset _pcx_x _pcx_v; OPTIND=1
+    set +eufx +o pipefail
+    hash -r
+    fx_inproc "$PCX_S"
+    . "${PCX_S%/*}/preclassify.sh" || exit 126
+    unset -f fx_inproc
+    kill() { if [ "${1:-}" = -USR1 ] && [ "${2:-}" = "$PCX_P" ]; then builtin kill -USR1 "$PCX_SELF"; else builtin kill "$@"; fi; }
+    dirname() { if [ "$#" -eq 1 ] && [ "$1" = "$0" ]; then printf '%s\n' "${PCX_S%/*}"; else command dirname "$@"; fi; }
+    [ -z "$PCX_L" ] || { trap '' XFSZ; ulimit -f "$PCX_L" || exit 97; }
+    prec_main "$@" ) &
+  printf '%s\n' "$!" > "$d.f"
+  wait "$!"; rc=$?
+  rm -f "$d.f"
+  return "$rc"
+}
+# psb_cli: THE PROGRAM SIDE of one `cli` cell. -p is for a run whose PATH carries a `bash` stub: the start goes through a
+# `bash -c` that keeps its pid across the exec, so the subject's children, started through that stub, name the subject.
+psb_cli() { # [-p] [-l <blocks or empty>] <cell> <subject> [args...] -> the program's stdout, stderr and exit
+  local l="" w="" c
+  if [ "$1" = -p ]; then w=1; shift; fi
+  if [ "$1" = -l ]; then l="$2"; shift 2; fi
+  c="$1"; shift
+  ( [ -z "$l" ] || { trap '' XFSZ; ulimit -f "$l" || exit 97; }
+    if [ -n "$w" ]; then
+      exec "$REAL_BASH" -c 'PSB_PASS=$$; FXCELL="$1"; export PSB_PASS FXCELL; shift; exec "$0" "$@"' "$REAL_BASH" "$c" "$@"
+    fi
+    FXCELL="$c"; export FXCELL
+    exec "$REAL_BASH" "$@" )
+}
+EQ="$WORK/eq"; mkdir -p "$EQ" || { echo "FIXTURE ERROR: mkdir eq" >&2; exit 2; }
+psb_keep() { # <cell> <ip|cl> <rc> <stdout text> <stderr text> -> one side of a cell, on disk
+  printf '%s\n' "$3" > "$EQ/$1.$2.rc"; printf '%s\n' "$4" > "$EQ/$1.$2.out"; printf '%s\n' "$5" > "$EQ/$1.$2.err"
+}
+# psb_twin <cell> <want rc> <out|err> <phrase>: the two sides are byte-identical on stdout, stderr and exit, AND the
+# outcome is the cell's own, so two runs that both printed nothing cannot read as equivalent.
+psb_twin() {
+  local f d=""
+  for f in rc out err; do cmp -s "$EQ/$1.ip.$f" "$EQ/$1.cl.$f" || d="$d $f"; done
+  if [ -z "$d" ] && [ "$(cat "$EQ/$1.ip.rc")" = "$2" ] && "$REAL_GREP" -qF -- "$4" "$EQ/$1.ip.$3"; then
+    ok "$1: the program's stdout, stderr and exit equal the in-process answer (exit $2, '$4')"
+  else
+    bad "$1: the program (exit $(cat "$EQ/$1.cl.rc" 2>/dev/null)) and the in-process call (exit $(cat "$EQ/$1.ip.rc" 2>/dev/null)) differ in {${d# }}, or the outcome is not exit $2 with '$4' on $3 -- $(diff "$EQ/$1.ip.err" "$EQ/$1.cl.err" 2>&1 | head -n 4 | tr '\n' '~')"
+  fi
+}
 
 # --- STUBS ---------------------------------------------------------------------------------------
 # stub <dir> <tool> <real-binary> <case-pattern over "$*"> <action>
@@ -245,6 +370,7 @@ stub() {
   {
     printf '#!/bin/bash\nF="%s/FIRED"\n' "$d"
     printf 'case "$*" in\n  %s)\n    %s ;;\nesac\n' "$pat" "$act"
+    [ "$t" != bash ] || printf '[ -z "${PSB_PASS:-}" ] || export FXCOUNT_PARENT="$PSB_PASS"\n'
     printf 'exec "%s" "$@"\n' "$real"
   } > "$d/$t"
   chmod +x "$d/$t"
@@ -360,7 +486,7 @@ lr_shape() {
   case "$arm" in L1) led="$LW/ledger-absent.md"; label=PSB-ABSENT ;; *) led="$LW/ledger-named.md"; label=PSB-NAMED ;; esac
   [ "$sd" = - ] || p="$sd:$PATH"
   err="$WORK/lr.err.$$"
-  out="$(PATH="$p" bash "$recon/ledger-reverify.sh" "$LD" "$LB" "$LC" "$LT" "$led" 2>"$err")"; rc=$?
+  out="$(PATH="$p" psb_run "$recon/ledger-reverify.sh" "$LD" "$LB" "$LC" "$LT" "$led" 2>"$err")"; rc=$?
   row="$(awk -F'\t' -v l="$label" '$2==l {print $1; exit}' <<<"$out")"
   det="$(awk -F'\t' -v l="$label" '$2==l {print $3; exit}' <<<"$out")"
   if [ "$rc" -eq 2 ] && [ -z "$row" ] && "$REAL_GREP" -qF 'receipt_absent_subjects returned' "$err"; then echo REFUSED-ABSENT
@@ -399,7 +525,7 @@ pc_shape() { # <recon> <stub-dir or ->
   local p="$PATH" out err rc no nn
   [ "$2" = - ] || p="$2:$PATH"
   err="$WORK/pc.err.$$"
-  out="$(PATH="$p" bash "$1/preclassify.sh" "$PD" "$PB" "$PT" "$PC" 2>"$err")"; rc=$?
+  out="$(PATH="$p" psb_prec "$1/preclassify.sh" "$PD" "$PB" "$PT" "$PC" 2>"$err")"; rc=$?
   no="$(awk -F'\t' '$1=="O"' <<<"$out" | "$REAL_GREP" -c .)" || no=0
   nn="$(awk -F'\t' 'NF>=4 && $1!="O"' <<<"$out" | "$REAL_GREP" -c .)" || nn=0
   if [ "$rc" -eq 2 ] && "$REAL_GREP" -qF 'the orphan walk of' "$err" && "$REAL_GREP" -qF 'did not complete' "$err"; then echo REFUSED
@@ -459,7 +585,8 @@ mk_pm_world "$PMW_S" s || { echo "FIXTURE ERROR: pm sited world" >&2; exit 2; }
 mk_pm_world "$PMW_M" m || { echo "FIXTURE ERROR: pm machinery world" >&2; exit 2; }
 pm_sited_recon() { # <recon> -> a copy whose setup-sites.md declares the padding and the subject, LAST
   local d i=0
-  d="$(mktemp -d "$WORK/pm-recon.XXXXXX")" || return 1
+  # At the subject's own repo path, so the pass names its `inproc:` row (validate-fixture-invocations.sh J7).
+  d="$(mktemp -d "$WORK/pm-recon.XXXXXX")/core/skills/ai-dlc-update/reconcile" && mkdir -p "$d" || return 1
   cp -R "$1/." "$d/" || return 1
   { while [ "$i" -lt 40 ]; do
       printf '  file: core/zz-psb-pad/a-setup-sited-padding-path-whose-name-is-long-%03d.md\n' "$i"; i=$((i+1)); done
@@ -480,13 +607,11 @@ pm_shape() { # <recon> <P2|P3> <stub-dir or ->
   esac
   out="$(mktemp "$WORK/pm-out.XXXXXX")" || { echo "OTHER(mktemp)"; return 0; }
   if [ "$3" = - ]; then
-    err="$( ( PATH="$p"; export PATH
-      exec "$REAL_BASH" "$R/preclassify.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" > "$out" ) 2>&1 )"; rc=$?
+    err="$(PATH="$p" psb_prec "$R/preclassify.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>&1 > "$out")"; rc=$?
   else
     # SIGXFSZ ignored, so the staging write fails with EFBIG the way a full disk fails it. Stderr goes
     # to a PIPE, never to a file the limit binds.
-    err="$( ( trap '' XFSZ; ulimit -f 1; PATH="$p"; export PATH
-      exec "$REAL_BASH" "$R/preclassify.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" > "$out" ) 2>&1 )"; rc=$?
+    err="$(PATH="$p" psb_prec -l 1 "$R/preclassify.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>&1 > "$out")"; rc=$?
   fi
   row="$(awk -F'\t' -v s="$subj" '$2==s {print $4}' "$out")"
   nr="$(awk -F'\t' -v s="$subj" '$2==s' "$out" | "$REAL_GREP" -c .)" || nr=0
@@ -512,7 +637,15 @@ pm_shape() { # <recon> <P2|P3> <stub-dir or ->
 # The sibling's seed, and a report that is its approved region plus ONE line the detectors never
 # render. Healthy, that is a mismatch with no HARD row gone: UNDECIDED (the generic cause). With the
 # fresh render's side emptied, every approved row -- the HARD ones included -- reads as gone.
-EW="$(bash "$SIB/seed.sh")" || { echo "FIXTURE ERROR: the sibling seed failed" >&2; exit 2; }
+# Its render is one in-process pass of emit-report.sh, marked as the parent of the children it starts. This fixture is
+# distribution-only, so the seed's exit 3 (a subject that predates the wrap) and 4 (a respelled one) are errors, never a SKIP.
+EW="$(RER_SEED_INPROC=1 RER_SEED_MARK=1 bash "$SIB/seed.sh")"; _rc=$?
+case "$_rc" in
+  0) ;;
+  3) echo "FIXTURE ERROR: the sibling seed exited 3: emit-report.sh carries neither er_main nor its source guard" >&2; exit 2 ;;
+  4) echo "FIXTURE ERROR: the sibling seed exited 4: emit-report.sh carries only one half of its in-process wrap" >&2; exit 2 ;;
+  *) echo "FIXTURE ERROR: the sibling seed failed (exit $_rc)" >&2; exit 2 ;;
+esac
 # shellcheck source=/dev/null
 . "$EW/env.sh"
 ER_REPORT="$WORK/report-hand-edited.md"
@@ -526,7 +659,7 @@ er_shape() { # <recon> <stub-dir or ->
   local p="$PATH" err rc
   [ "$2" = - ] || p="$2:$PATH"
   err="$WORK/er.err.$$"
-  PATH="$p" bash "$1/emit-report.sh" --verify "$ER_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>"$err"; rc=$?
+  PATH="$p" psb_run "$1/emit-report.sh" --verify "$ER_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>"$err"; rc=$?
   if [ "$rc" -eq 1 ] && "$REAL_GREP" -qF 'cause: UNDECIDED — the region does not match, but which rows differ could not be computed' "$err"; then echo UNDECIDED-UNCOMPUTED
   elif [ "$rc" -eq 3 ] && "$REAL_GREP" -qF 'cause: BLOCKERS-RESOLVED' "$err"; then echo BLOCKERS-RESOLVED
   elif [ "$rc" -eq 1 ] && "$REAL_GREP" -qF 'cause: UNDECIDED — the fresh render carries' "$err"; then echo UNDECIDED-DIFF
@@ -585,7 +718,7 @@ sg_shape() { # <recon> <arm S1|S2> <stub-dir or ->
   [ "$3" = - ] || p="$3:$PATH"
   run="$(mktemp -d "$WORK/sg-run.XXXXXX")" || { echo "OTHER(mktemp)"; return 0; }
   cp -R "$W/consumer/." "$run/" || { echo "OTHER(copy)"; return 0; }
-  out="$(PATH="$p" bash "$1/self-update-gate.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$run" 2>/dev/null)"; rc=$?
+  out="$(PATH="$p" psb_run "$1/self-update-gate.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$run" 2>/dev/null)"; rc=$?
   rec="$(ls "$run"/_bmad-output/ai-dlc-update/self-update-gate-*.md 2>/dev/null | head -n 1)"
   v="$(sed -n 's/^# verdict: //p' "$rec" 2>/dev/null | head -n 1)"
   local n_ok n_def n_und und_row
@@ -675,13 +808,24 @@ ud_named() {
   n="$(awk '/^unregistered-drift: REFUSED/ && /could not be written to stdout/' <<<"$1" | "$REAL_GREP" -c .)" || n=0
   printf '%s' "$n"
 }
+# trace_iters <var> <stderr-text> -> sets nit0 and nit: the traced loop iterations before and after the first failed
+# write, read off the loop's first assignment to <var>. The prefix is the EXACT depth a subject's own statements trace at
+# here: one `+` per command substitution around the drive, one for inproc_run's eval. A deeper `<var>=` is some
+# helper's, not the loop's. Every arm that reads nit requires nit0 >= 1, so a prefix that matches nothing fails it.
+TRACE_AT='+++++ '
+trace_iters() {
+  local n
+  n="$(awk -v p="$TRACE_AT$1=" '/write error/ && !f { f = 1; next } index($0, p) == 1 { if (f) a++; else b++ } END { print b + 0, a + 0 }' <<<"$2")"
+  nit0="${n% *}"; nit="${n#* }"
+}
 ud_shape() { # <recon> <arm> <stub-dir or ->
   local W p="$PATH" out rc n nun nok nhu det err nm md mv=""
   case "$2" in U1) W="$UW_NE" ;; U5) W="$UW_HU" ;; U5b) W="$UW_BIG" ;; *) W="$UW_OK" ;; esac
   [ "$3" = - ] || p="$3:$PATH"
   if [ "$2" = U5 ] && [ "$3" != - ]; then
     # stderr to the capture, THEN stdout closed -- in that order, or the capture is closed too.
-    err="$(PATH="$p" "$REAL_BASH" "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>&1 >&-)"; rc=$?
+    err="$(PATH="$p" psb_run "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>&1 >&-)"; rc=$?
+    psb_keep cli-ud-closed ip "$rc" "" "$err"
     nm="$(ud_named "$err")"
     # rc 2 WITHOUT the line, or the line with another rc, is OTHER: an early exit 2 for a different
     # reason must not pass. rc 0 is the parent release (the row lost silently); rc 1 is the
@@ -700,25 +844,24 @@ ud_shape() { # <recon> <arm> <stub-dir or ->
     # 1 KiB stderr FILE before the named line is reached -- which would read as the fix not naming it.
     out="$(mktemp "$WORK/u5b-out.XXXXXX")" || { echo "OTHER(mktemp)"; return 0; }
     if [ "$3" = - ]; then
-      err="$( ( exec "$REAL_BASH" "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" > "$out" ) 2>&1 )"; rc=$?
+      err="$(psb_run "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>&1 > "$out")"; rc=$?
     else
-      # UNDER XTRACE, so the scan loop's iterations can be COUNTED (`+ rel=` is its first assignment
+      # UNDER XTRACE, so the scan loop's iterations can be COUNTED (`rel=` is its first assignment
       # after the break). After a failed write bash leaks the unwritten row into every later `$( )`,
       # so an iteration past the failure skips its file and emits nothing, and no PATH binary runs in
       # it: a scan that did NOT stop there prints exactly what one that stopped prints -- same rc,
       # same rows, same N (measured: 11 rows, N=10, both ways) -- and differs only in iterations,
       # 11 against 21. bash 3.2 has no BASH_XTRACEFD, so the trace shares the stderr pipe.
-      err="$( ( trap '' XFSZ; ulimit -f 1; PATH="$p"; export PATH
-        exec "$REAL_BASH" -x "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" > "$out" ) 2>&1 )"; rc=$?
+      err="$( ( PATH="$p" psb_run -l 1 -x "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" > "$out" ) 2>&1 )"; rc=$?
     fi
     nok="$(awk -F'\t' '$1=="CORE-OK"' "$out" | "$REAL_GREP" -c .)" || nok=0
     nhu="$(awk -F'\t' '$1=="HARD-UNREGISTERED-CORE-DRIFT" && $2=="skills/ai-dlc/steps/zz-last.md"' "$out" | "$REAL_GREP" -c .)" || nhu=0
     n="$("$REAL_GREP" -c . "$out")" || n=0
     nm="$(ud_named "$err")"
-    local nb nit nw nn; nb="$(wc -c < "$out" | tr -d ' ')"
+    local nb nit nit0 nw nn; nb="$(wc -c < "$out" | tr -d ' ')"
     # nw: rows that landed WHOLE (the last one the limit cut is not); nn: the N the refusal names.
     nw="$(awk -F'\t' -v b="byte-identical to $(cat "$W/B")" '$1=="CORE-OK" && $3==b' "$out" | "$REAL_GREP" -c .)" || nw=0
-    nit="$("$REAL_GREP" -c '^+ rel=' <<<"$err")" || nit=0
+    trace_iters rel "$err"
     nn="$(awk '/^unregistered-drift: REFUSED/ { for (i=1;i<=NF;i++) if ($i=="after") { print $(i+1); exit } }' <<<"$err")"
     case "$nn" in ''|*[!0-9]*) nn=-1 ;; esac
     if [ "$3" = - ]; then
@@ -732,9 +875,9 @@ ud_shape() { # <recon> <arm> <stub-dir or ->
     # The fixed shape also STOPPED: every row it wrote came from its own iteration, so iterations are
     # the whole rows plus the one whose write failed, and the refusal's N is the whole rows.
     elif [ "$rc" -eq 2 ] && [ "$nhu" -eq 0 ] && [ "$nok" -ge 1 ] && [ "$nm" -eq 1 ] \
-         && [ "$nn" -eq "$nw" ] && [ "$nit" -eq $(( nw + 1 )) ]; then echo XFSZ-RC2-NAMED
-    elif [ "$rc" -eq 2 ] && [ "$nhu" -eq 0 ] && [ "$nm" -eq 1 ] && [ "$nit" -gt $(( nw + 1 )) ]; then echo XFSZ-RC2-NOSTOP
-    else echo "OTHER(rc=$rc,ok=$nok,whole=$nw,N=$nn,iterations=$nit,hard=$nhu,named=$nm,bytes=$nb)"
+         && [ "$nn" -eq "$nw" ] && [ "$nit0" -eq $(( nw + 1 )) ] && [ "$nit" -eq 0 ]; then echo XFSZ-RC2-NAMED
+    elif [ "$rc" -eq 2 ] && [ "$nhu" -eq 0 ] && [ "$nm" -eq 1 ] && [ $(( nit0 + nit )) -gt $(( nw + 1 )) ]; then echo XFSZ-RC2-NOSTOP
+    else echo "OTHER(rc=$rc,ok=$nok,whole=$nw,N=$nn,iterations=$nit0+$nit,hard=$nhu,named=$nm,bytes=$nb)"
     fi
     rm -f "$out"
     return 0
@@ -746,16 +889,16 @@ ud_shape() { # <recon> <arm> <stub-dir or ->
       # exercise one code path twice.
       md="$(mktemp -d "$WORK/u6-memo.XXXXXX")" || { echo "OTHER(mktemp)"; return 0; }
       if [ "$2" = U6-hit ]; then
-        AI_DLC_RECONCILE_MEMO="$md" "$REAL_BASH" "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" >/dev/null 2>&1
+        AI_DLC_RECONCILE_MEMO="$md" psb_run "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" >/dev/null 2>&1
       fi
       set -- "$1" "$2" "$3" "$(ls "$md" | "$REAL_GREP" -c '^t .*\.s$')"
       case "$2:$4" in U6-hit:1|U6-fill:0) ;; *) echo "OTHER(memo-t-keys=$4)"; return 0 ;; esac
       mv="$md" ;;
   esac
   if [ -n "$mv" ]; then
-    out="$(AI_DLC_RECONCILE_MEMO="$mv" PATH="$p" "$REAL_BASH" "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>/dev/null)"; rc=$?
+    out="$(AI_DLC_RECONCILE_MEMO="$mv" PATH="$p" psb_run "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>/dev/null)"; rc=$?
   else
-    out="$(PATH="$p" "$REAL_BASH" "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>/dev/null)"; rc=$?
+    out="$(PATH="$p" psb_run "$1/unregistered-drift.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" 2>/dev/null)"; rc=$?
   fi
   n="$("$REAL_GREP" -c . <<<"$out")" || n=0
   nun="$(awk -F'\t' '$1=="HARD-DRIFT-SCAN-UNAVAILABLE"' <<<"$out" | "$REAL_GREP" -c .)" || nun=0
@@ -803,7 +946,7 @@ ap_shape() { # <recon> <arm> <stub-dir or ->
   d="$(ap_det "$2")"
   run="$(mktemp -d "$WORK/ap-run.XXXXXX")" || { echo "OTHER(mktemp)"; return 0; }
   cp -R "$AC/." "$run/" || { echo "OTHER(copy)"; return 0; }
-  out="$(PATH="$p" "$REAL_BASH" "$1/apply.sh" "$AD" "$(cat "$AW/B")" "$run" "$(cat "$AW/T")" 2>/dev/null)"; rc=$?
+  out="$(PATH="$p" psb_run "$1/apply.sh" "$AD" "$(cat "$AW/B")" "$run" "$(cat "$AW/T")" 2>/dev/null)"; rc=$?
   nref="$(awk -F'\t' '$1=="DECISION" && $2 ~ /-refused$/' <<<"$out" | "$REAL_GREP" -c .)" || nref=0
   nmerge="$(awk -F'\t' '$1=="WORKLIST" && $2=="semantic-merge" && $3=="skills/ai-dlc/steps/m.md"' <<<"$out" | "$REAL_GREP" -c .)" || nmerge=0
   row="$(awk -F'\t' '$1=="DECISION" && $2 ~ /-refused$/ {print $2; exit}' <<<"$out")"
@@ -988,7 +1131,7 @@ LD_BLK="$( ( trap '' XFSZ; ulimit -f 1; printf '%08192d' 0 > "$WORK/ld-blk" ) 2>
 case "$LD_BLK" in ''|*[!0-9]*|0) echo "FIXTURE ERROR: could not measure the ulimit -f block (got '$LD_BLK')" >&2; exit 2 ;; esac
 ld_run() { # <recon> <world> [flag] -> the healthy stdout
   local R="$1" W="$2"; shift 2
-  "$REAL_BASH" "$R/layer-drift.sh" "$@" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>/dev/null
+  psb_run "$R/layer-drift.sh" "$@" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>/dev/null
 }
 ld_run "$RECON" "$LW_EXT" > "$LW_EXT.out" && ld_run "$RECON" "$LW_DS" > "$LW_DS.out" \
   || { echo "FIXTURE ERROR: ld worlds: a healthy tip run exited non-zero" >&2; exit 2; }
@@ -1058,14 +1201,14 @@ ld_n() {
 LD_HEREDOC_BAD="$WORK/ld-heredoc-broken"
 # ld_shape <recon> <arm> <stub-dir or -> -> the SHAPE of one layer-drift run
 ld_shape() {
-  local W p="$PATH" out err rc nm nn nsub nb nw nit want L m="" subj=HARD-LAYER-ADJUDICATION-MISSING full=1
+  local W p="$PATH" out err rc nm nn nsub nb nw nit nit0 ntr want L m="" subj=HARD-LAYER-ADJUDICATION-MISSING full=1
   # `full` is how many subject rows the healthy run writes; a forced run holding fewer LOST one.
   case "$2" in L5d|L5e) W="$LW_DS"; subj=OVERRIDE-DOUBLE-SHADOW; full=2 ;; L5-pre) W="$LW_BIG" ;; *) W="$LW_EXT" ;; esac
   case "$2" in L5c) m=--list-adjudications ;; esac
   [ "$3" = - ] || p="$3:$PATH"
   if [ "$3" = - ]; then
     # THE CONTROL: stdout open, no limit. Presence-shaped -- the subject row must be THERE.
-    out="$(PATH="$p" "$REAL_BASH" "$1/layer-drift.sh" $m "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>/dev/null)"; rc=$?
+    out="$(PATH="$p" psb_run "$1/layer-drift.sh" $m "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>/dev/null)"; rc=$?
     if [ -n "$m" ]; then
       nsub="$(awk -F'\t' -v e="$LD_LAST" '$1=="ADJUDICABLE" && $2==e' <<<"$out" | "$REAL_GREP" -c .)" || nsub=0
       if [ "$rc" -eq 0 ] && [ "$nsub" -eq 1 ]; then echo LISTED; else echo "OTHER(rc=$rc,listed=$nsub)"; fi
@@ -1080,7 +1223,8 @@ ld_shape() {
   case "$2" in
     L5|L5c)
       # stderr to the capture, THEN stdout closed -- in that order, or the capture is closed too.
-      err="$(PATH="$p" "$REAL_BASH" "$1/layer-drift.sh" $m "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>&1 >&-)"; rc=$?
+      err="$(PATH="$p" psb_run "$1/layer-drift.sh" $m "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" 2>&1 >&-)"; rc=$?
+      case "$2" in L5) psb_keep cli-ld-closed ip "$rc" "" "$err" ;; *) psb_keep cli-ld-list-closed ip "$rc" "" "$err" ;; esac
       nm="$(ld_named "$err")"; nn="$(ld_n "$err")"
       if [ "$rc" -eq 2 ] && [ "$nm" -eq 1 ] && [ "$nn" -eq 0 ]; then echo CLOSED-RC2-N0
       elif [ "$rc" -eq 0 ] && [ "$nm" -eq 0 ]; then echo CLOSED-RC0
@@ -1095,9 +1239,10 @@ ld_shape() {
   # SIGXFSZ ignored, so a write past the limit fails with EFBIG and N is EXACT: a row either landed
   # whole before the limit or its write failed. Stderr goes to a PIPE, never a file the limit binds.
   # UNDER XTRACE, so the outer loops' iterations after the first failed write can be COUNTED --
-  # `+ entry=` is each loop's first assignment after its break. bash 3.2 has no BASH_XTRACEFD.
-  err="$( ( trap '' XFSZ; ulimit -f "$L"; PATH="$p"; export PATH
-    exec "$REAL_BASH" -x "$1/layer-drift.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" > "$out" ) 2>&1 )"; rc=$?
+  # `entry=` is each loop's first assignment after its break. bash 3.2 has no BASH_XTRACEFD.
+  # stderr is redirected on the enclosing subshell, not on psb_run: a redirection on a function call is undone before the
+  # pass's EXIT trap runs, and the trap's trace would then reach this fixture's own stderr.
+  err="$( ( PATH="$p" psb_run -l "$L" -x "$1/layer-drift.sh" "$W/dist" "$(cat "$W/B")" "$(cat "$W/T")" "$W/consumer" > "$out" ) 2>&1 )"; rc=$?
   # THE PRECONDITION. bash 3.2 writes a here-string to a temp file under the SAME limit, and the
   # a0a9c556 engine read layer-contract.yaml through `<<<`: a failed one read as an EMPTY contract,
   # the adjudication disarmed and the HARD row never existed, at rc 0 -- a reason that is not the
@@ -1116,25 +1261,27 @@ ld_shape() {
   nsub=0
   [ "$nw" -eq 0 ] || { nsub="$(head -n "$nw" "$out" | awk -F'\t' -v s="$subj" '$1==s' | "$REAL_GREP" -c .)" || nsub=0; }
   nb="$(wc -c < "$out" | tr -d ' ')"
-  nit="$(awk '/write error/ && !f { f=1; next } f && /^\+ entry=/ { n++ } END { print n+0 }' <<<"$err")"
+  trace_iters entry "$err"
   rm -f "$out"
   # The refusal line is read UNTRACED: under `bash -x` its echo is traced as `+ echo '...'`, so only
   # a line OPENING with the prefix is the engine's own output.
   local nrc
   nrc="$(awk 'index($0, "layer-drift: REFUSED — reading core/skills/ai-dlc/layer-contract.yaml at ") == 1' <<<"$err" | "$REAL_GREP" -c .)" || nrc=0
   if [ "$2" = L5-pre ]; then
-    if [ "$rc" -ne 0 ] && [ "$nw" -eq 0 ] && [ "$nrc" -eq 1 ]; then echo REFUSED-CONTRACT
-    else echo "OTHER(no-heredoc-failure,rc=$rc,whole=$nw,contract-refusal=$nrc)"; fi
+    # It refuses BEFORE its loops, so it has no iteration to require: the trace itself must be there instead.
+    ntr="$(awk -v p="$TRACE_AT" 'index($0, p) == 1 { n++ } END { print n + 0 }' <<<"$err")"
+    if [ "$rc" -ne 0 ] && [ "$nw" -eq 0 ] && [ "$nrc" -eq 1 ] && [ "$ntr" -ge 1 ] && [ "$nit0" -eq 0 ]; then echo REFUSED-CONTRACT
+    else echo "OTHER(no-heredoc-failure,rc=$rc,whole=$nw,contract-refusal=$nrc,traced=$ntr,iterations=$nit0)"; fi
   elif [ "$nw" -ne "$want" ]; then echo "OTHER(whole=$nw,want=$want,rc=$rc)"
   elif [ "$rc" -eq 0 ] && [ "$nsub" -lt "$full" ] && [ "$nm" -eq 0 ]; then echo XFSZ-RC0-LOST
-  elif [ "$rc" -eq 2 ] && [ "$nsub" -lt "$full" ] && [ "$nm" -eq 1 ] && [ "$nn" -eq "$nw" ] && [ "$nit" -eq 0 ]; then echo XFSZ-RC2-NAMED
-  elif [ "$rc" -eq 2 ] && [ "$nsub" -lt "$full" ] && [ "$nm" -eq 1 ] && [ "$nit" -gt 0 ]; then echo XFSZ-RC2-NOSTOP
+  elif [ "$rc" -eq 2 ] && [ "$nsub" -lt "$full" ] && [ "$nm" -eq 1 ] && [ "$nn" -eq "$nw" ] && [ "$nit0" -ge 1 ] && [ "$nit" -eq 0 ]; then echo XFSZ-RC2-NAMED
+  elif [ "$rc" -eq 2 ] && [ "$nsub" -lt "$full" ] && [ "$nm" -eq 1 ] && [ "$nit0" -ge 1 ] && [ "$nit" -gt 0 ]; then echo XFSZ-RC2-NOSTOP
   # A row lost UNCOUNTED, and the scan ran on into a memo read the leaked stdout buffer corrupted:
   # the memo's own refusal at rc 1, never the write-failure line. Only an engine that stops counting
   # failed writes can reach it -- the tip's `ld_refuse` defers to `ld_finish` once a row is lost.
   elif [ "$rc" -eq 1 ] && [ "$nsub" -lt "$full" ] && [ "$nm" -eq 0 ] \
        && awk '!/^\+/ && /could not be served by the reconcile memo/ { f=1 } END { exit !f }' <<<"$err"; then echo XFSZ-RC1-MEMO
-  else echo "OTHER(rc=$rc,whole=$nw,N=$nn,iterations=$nit,subject=$nsub,named=$nm,bytes=$nb)"; fi
+  else echo "OTHER(rc=$rc,whole=$nw,N=$nn,iterations=$nit0+$nit,subject=$nsub,named=$nm,bytes=$nb)"; fi
 }
 # A non-precondition L cell that hit the here-string floor ends the run BROKEN: the tip carries no
 # here-string, so one reaching the floor means a `<<<` came back. The C cells below reach the floor
@@ -1226,10 +1373,13 @@ lc_shape() {
     esac
   fi
   out="$(mktemp "$WORK/lc-out.XXXXXX")" || { echo "OTHER(mktemp)"; return 0; }
-  err="$( ( trap '' XFSZ; [ -z "$lim" ] || ulimit -f "$lim"; PATH="$p"; export PATH
+  # cli-ld-stage's program side reads the memo as this drive found it, so it is copied before the drive fills it.
+  if [ "$A" = C2w ] && [ -n "$memo" ]; then cp -R "$memo" "$EQ/cli-ld-stage.memo" || { echo "OTHER(memo-twin-copy)"; return 0; }; fi
+  err="$( { PATH="$p"; export PATH
             [ -z "$memo" ] || { AI_DLC_RECONCILE_MEMO="$memo"; export AI_DLC_RECONCILE_MEMO; }
-            if [ -n "$m" ]; then exec "$REAL_BASH" "$R/layer-drift.sh" "$m" "$W/dist" "$t" > "$out"
-            else exec "$REAL_BASH" "$R/layer-drift.sh" "$W/dist" "$b" "$t" "$W/consumer" > "$out"; fi ) 2>&1 )"; rc=$?
+            if [ -n "$m" ]; then psb_run -l "$lim" "$R/layer-drift.sh" "$m" "$W/dist" "$t" > "$out"
+            else psb_run -l "$lim" "$R/layer-drift.sh" "$W/dist" "$b" "$t" "$W/consumer" > "$out"; fi; } 2>&1 )"; rc=$?
+  [ "$A" != C2w ] || [ -z "$memo" ] || psb_keep cli-ld-stage ip "$rc" "$(cat "$out")" "$err"
   if "$REAL_GREP" -qF 'cannot create temp file for here' <<<"$err"; then her=1; [ "$sd" = - ] || : > "$sd/HEREDOC"; fi
   ref="$(awk 'index($0, "layer-drift: REFUSED — ") == 1 { print; exit }' <<<"$err")"
   nrow="$("$REAL_GREP" -c . "$out")" || nrow=0
@@ -1289,13 +1439,14 @@ head -n 3 "$LW_EXT.out" > "$HB_LD_ROWS"; : > "$HB_UD_ROWS"
 _n="$(awk -F'\t' '$1 !~ /^HARD-/' "$HB_LD_ROWS" | "$REAL_GREP" -c .)" || _n=0
 [ "$_n" -eq 3 ] || { echo "FIXTURE ERROR: hb rows: the partial layer-drift set holds $_n non-HARD row(s), want 3" >&2; exit 2; }
 hb_shape() {
-  local R="$1" A="$2" sd="$3" p="$PATH" out rc lrc=0 urc=0 nref nld naff nb ne
+  local R="$1" A="$2" sd="$3" p="$PATH" out rc lrc=0 urc=0 nref nld naff nb ne cell=cli-hb-pass
   if [ "$sd" != - ]; then
-    p="$sd:$PATH"
+    p="$sd:$PATH"; cell=cli-hb-refuse
     case "$A" in C5-ld) lrc=2 ;; C5-ud) urc=2 ;; esac
   fi
-  out="$(PATH="$p" "$REAL_BASH" "$R/hard-blockers.sh" --ld-rows "$HB_LD_ROWS" --ld-rc "$lrc" --ud-rows "$HB_UD_ROWS" --ud-rc "$urc" \
-           "$LW_EXT/dist" "$(cat "$LW_EXT/B")" "$LW_EXT/consumer" "$(cat "$LW_EXT/T")" 2>/dev/null)"; rc=$?
+  out="$(PATH="$p" psb_run "$R/hard-blockers.sh" --ld-rows "$HB_LD_ROWS" --ld-rc "$lrc" --ud-rows "$HB_UD_ROWS" --ud-rc "$urc" \
+           "$LW_EXT/dist" "$(cat "$LW_EXT/B")" "$LW_EXT/consumer" "$(cat "$LW_EXT/T")" 2>"$WORK/hb.err")"; rc=$?
+  [ "$A" != C5-ld ] || psb_keep "$cell" ip "$rc" "$out" "$(cat "$WORK/hb.err")"
   nref="$("$REAL_GREP" -c '^DETECTOR-REFUSED' <<<"$out")" || nref=0
   nld="$("$REAL_GREP" -c '^DETECTOR-REFUSED.*layer-drift[.]sh exited 2 ' <<<"$out")" || nld=0
   naff="$("$REAL_GREP" -cxF '0 HARD blockers.' <<<"$out")" || naff=0
@@ -1397,6 +1548,51 @@ for A in $(awk '{print $1}' <<<"$EXPECT"); do
   fi
 done
 
+# === THE cli CELLS (cells.decl) ===================================================================
+# One program start per outcome where a process and a subshell could differ -- a closed stdout, the file-size limit --
+# plus one pass and one refusal of hard-blockers.sh, which no other fixture twins. The arms above left the in-process
+# side of each on disk, except the three whose arm is TRACED: those run both sides here, untraced, because a trace
+# prints at a depth of its own. preclassify.sh, self-update-gate.sh, ledger-reverify.sh, retired-tokens.sh and apply.sh
+# have their outcomes twinned in preclassify-rename-row, self-update-join-gate, ledger-reverify-b,
+# retired-contract-token and apply-drift-after-write.
+psb_lim_twin() { # <cell> <blocks> <subject> [args...] -> both sides of a limited, untraced run, kept
+  local c="$1" l="$2" e r; shift 2
+  e="$(psb_run -l "$l" "$@" 2>&1 > "$EQ/o")"; r=$?; psb_keep "$c" ip "$r" "$(cat "$EQ/o")" "$e"
+  e="$(psb_cli -l "$l" "$c" "$@" 2>&1 > "$EQ/o")"; r=$?; psb_keep "$c" cl "$r" "$(cat "$EQ/o")" "$e"
+}
+if sg ud; then
+_e="$(psb_cli cli-ud-closed "$RECON/unregistered-drift.sh" "$UW_HU/dist" "$(cat "$UW_HU/B")" "$UW_HU/consumer" "$(cat "$UW_HU/T")" 2>&1 >&-)"; _rc=$?
+psb_keep cli-ud-closed cl "$_rc" "" "$_e"
+psb_twin cli-ud-closed 2 err 'unregistered-drift: REFUSED — a row could not be written to stdout'
+psb_lim_twin cli-ud-xfsz 1 "$RECON/unregistered-drift.sh" "$UW_BIG/dist" "$(cat "$UW_BIG/B")" "$UW_BIG/consumer" "$(cat "$UW_BIG/T")"
+psb_twin cli-ud-xfsz 2 err 'unregistered-drift: REFUSED — a row could not be written to stdout'
+fi
+if sg ld; then
+for _c in cli-ld-closed cli-ld-list-closed; do
+  _m=""; [ "$_c" = cli-ld-closed ] || _m=--list-adjudications
+  _e="$(psb_cli "$_c" "$RECON/layer-drift.sh" $_m "$LW_EXT/dist" "$(cat "$LW_EXT/B")" "$(cat "$LW_EXT/T")" "$LW_EXT/consumer" 2>&1 >&-)"; _rc=$?
+  psb_keep "$_c" cl "$_rc" "" "$_e"
+  psb_twin "$_c" 2 err 'layer-drift: REFUSED — a row could not be written to stdout'
+done
+psb_lim_twin cli-ld-xfsz "$LD_L_MID" "$RECON/layer-drift.sh" "$LW_EXT/dist" "$(cat "$LW_EXT/B")" "$(cat "$LW_EXT/T")" "$LW_EXT/consumer"
+psb_twin cli-ld-xfsz 2 err 'layer-drift: REFUSED — a row could not be written to stdout'
+psb_lim_twin cli-ld-contract "$LD_L_MID" "$RECON/layer-drift.sh" "$LW_BIG/dist" "$(cat "$LW_BIG/B")" "$(cat "$LW_BIG/T")" "$LW_BIG/consumer"
+psb_twin cli-ld-contract 1 err 'layer-drift: REFUSED — reading core/skills/ai-dlc/layer-contract.yaml at '
+fi
+if sg lc; then
+for _c in cli-hb-pass:0 cli-hb-refuse:2; do
+  _o="$(psb_cli "${_c%:*}" "$RECON/hard-blockers.sh" --ld-rows "$HB_LD_ROWS" --ld-rc "${_c#*:}" --ud-rows "$HB_UD_ROWS" --ud-rc 0 \
+          "$LW_EXT/dist" "$(cat "$LW_EXT/B")" "$LW_EXT/consumer" "$(cat "$LW_EXT/T")" 2>"$WORK/hb.err")"; _rc=$?
+  psb_keep "${_c%:*}" cl "$_rc" "$_o" "$(cat "$WORK/hb.err")"
+done
+psb_twin cli-hb-pass 0 out '0 HARD blockers.'
+psb_twin cli-hb-refuse 0 out 'layer-drift.sh exited 2 '
+_e="$(AI_DLC_RECONCILE_MEMO="$EQ/cli-ld-stage.memo"; export AI_DLC_RECONCILE_MEMO
+      psb_cli -l "$LD_LC" cli-ld-stage "$RECON/layer-drift.sh" "$LW_HUGE/dist" "$(cat "$LW_HUGE/B")" "$(cat "$LW_HUGE/T")" "$LW_HUGE/consumer" 2>&1 > "$EQ/o")"; _rc=$?
+psb_keep cli-ld-stage cl "$_rc" "$(cat "$EQ/o")" "$_e"
+psb_twin cli-ld-stage 1 err 'could not be staged'
+fi
+
 # === SPELL: layer-drift.sh carries no here-string =================================================
 # A non-comment `<<<` count, probed on a mktemp copy BEFORE the corpus in both directions: a seeded
 # offender must count, and a seeded near-miss -- the operator inside a comment, indented as the
@@ -1404,11 +1600,13 @@ done
 spell_count() { awk '/^[[:space:]]*#/ { next } /<<</ { n++ } END { print n + 0 }' "$1"; }
 if sg spell; then
 _sp="$(mktemp -d "$WORK/spell.XXXXXX")" || { echo "FIXTURE ERROR: mktemp spell" >&2; exit 2; }
-cp "$RECON/layer-drift.sh" "$_sp/offender.sh" && cp "$RECON/layer-drift.sh" "$_sp/nearmiss.sh" \
+# Each copy sits at the subject's own repo path (validate-fixture-inprocess.sh arm CP).
+_spo="$_sp/offender/core/skills/ai-dlc-update/reconcile"; _spn="$_sp/nearmiss/core/skills/ai-dlc-update/reconcile"
+mkdir -p "$_spo" "$_spn" && cp "$RECON/layer-drift.sh" "$_spo/layer-drift.sh" && cp "$RECON/layer-drift.sh" "$_spn/layer-drift.sh" \
   || { echo "FIXTURE ERROR: spell probe copies" >&2; exit 2; }
-printf '  x="$(awk %s <<<"$y")"\n' "'{print}'" >> "$_sp/offender.sh"
-printf '    # a comment naming the here-string operator, <<<"$y", is not a site\n' >> "$_sp/nearmiss.sh"
-_so="$(spell_count "$_sp/offender.sh")"; _sn="$(spell_count "$_sp/nearmiss.sh")"; _st="$(spell_count "$RECON/layer-drift.sh")"
+printf '  x="$(awk %s <<<"$y")"\n' "'{print}'" >> "$_spo/layer-drift.sh"
+printf '    # a comment naming the here-string operator, <<<"$y", is not a site\n' >> "$_spn/layer-drift.sh"
+_so="$(spell_count "$_spo/layer-drift.sh")"; _sn="$(spell_count "$_spn/layer-drift.sh")"; _st="$(spell_count "$RECON/layer-drift.sh")"
 if [ "$_so" -ne $(( _st + 1 )) ] || [ "$_sn" -ne "$_st" ]; then
   bad "SPELL probe: a seeded offender counted $_so (want $(( _st + 1 ))), a seeded comment near-miss $_sn (want $_st) -- the count cannot discriminate, so its zero below is no finding"
 elif [ "$_st" -eq 0 ]; then
@@ -1430,13 +1628,13 @@ pc_spell() { awk '/^[[:space:]]*#/ { next }
   { l = $0; gsub(/<<<<+/, "", l) }
   l ~ /<<</ || l ~ /<<-?[\047"]?[A-Za-z_]/ || l ~ /< <\(/ { n++ }
   END { print n + 0 }' "$1"; }
-cp "$RECON/preclassify.sh" "$_sp/pc-offender.sh" && cp "$RECON/preclassify.sh" "$_sp/pc-nearmiss.sh" \
+cp "$RECON/preclassify.sh" "$_spo/preclassify.sh" && cp "$RECON/preclassify.sh" "$_spn/preclassify.sh" \
   || { echo "FIXTURE ERROR: preclassify spell probe copies" >&2; exit 2; }
-printf 'done < <(printf %s "$x")\n' "'%s\n'" >> "$_sp/pc-offender.sh"
+printf 'done < <(printf %s "$x")\n' "'%s\n'" >> "$_spo/preclassify.sh"
 _spd='<''<'
-printf '  # a comment naming done %sEOF and < <(x) is not a site; echo "<<<<<<< x" neither\n' "$_spd" >> "$_sp/pc-nearmiss.sh"
-printf 'echo "<<<<<<< x"\n' >> "$_sp/pc-nearmiss.sh"
-_po="$(pc_spell "$_sp/pc-offender.sh")"; _pn="$(pc_spell "$_sp/pc-nearmiss.sh")"
+printf '  # a comment naming done %sEOF and < <(x) is not a site; echo "<<<<<<< x" neither\n' "$_spd" >> "$_spn/preclassify.sh"
+printf 'echo "<<<<<<< x"\n' >> "$_spn/preclassify.sh"
+_po="$(pc_spell "$_spo/preclassify.sh")"; _pn="$(pc_spell "$_spn/preclassify.sh")"
 _pt="$(pc_spell "$RECON/preclassify.sh")"
 if [ "$_po" -ne $(( _pt + 1 )) ] || [ "$_pn" -ne "$_pt" ]; then
   bad "SPELL probe (preclassify): a seeded \`< <(\` counted $_po (want $(( _pt + 1 ))), a seeded comment/conflict-marker near-miss $_pn (want $_pt) -- the count cannot discriminate, so its zero below is no finding"
@@ -1522,7 +1720,7 @@ B360_LIM_O=8; B360_LIM_V=3
 B360_PC_STUB="$B360/pc-stub"
 stub "$B360_PC_STUB" bash "$REAL_BASH" "*'/preclassify.sh '*" "case \"\$*\" in *' --templates') ;; *) $LOGF; exit 2 ;; esac"
 nopd "$B360_PC_STUB"
-PATH="$B360_PC_STUB:$PATH" "$REAL_BASH" "$RECON/emit-report.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$B360/ev-region" 2>/dev/null
+PATH="$B360_PC_STUB:$PATH" psb_run "$RECON/emit-report.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$B360/ev-region" 2>/dev/null
 B360_REPORT="$B360/ev-report.md"
 { echo "# Reconcile report (fixture)"; echo; cat "$B360/ev-region"; } > "$B360_REPORT"
 _n="$("$REAL_GREP" -c '^DETECTOR-REFUSED  preclassify\.sh exited 2 ' "$B360_REPORT")" || _n=0
@@ -1537,7 +1735,7 @@ b360_hs_fails() { # <bytes> <limit-blocks> -> 0 when a here-string of that size 
 }
 _eo_b="$(cat "$EOW/B")"; _eo_t="$(cat "$EOW/T")"; _ek_t="$(cat "$EKW/T")"
 _in_d="$(git -C "$EOW/dist" show "${_eo_t}:core/scripts/a.sh" | diff - "$EOW/consumer/scripts/ai-dlc/a.sh" | wc -c | tr -d ' ')"
-_in_rt="$("$REAL_BASH" "$RECON/retired-tokens.sh" "$EOW/dist" "$_eo_b" "$_eo_t" "$EOW/consumer" core/scripts/b.sh 2>/dev/null | wc -c | tr -d ' ')"
+_in_rt="$(psb_run "$RECON/retired-tokens.sh" "$EOW/dist" "$_eo_b" "$_eo_t" "$EOW/consumer" core/scripts/b.sh 2>/dev/null | wc -c | tr -d ' ')"
 _in_t="$(git -C "$EKW/dist" cat-file -s "${_ek_t}:core/scripts/c.sh")" || _in_t=0
 _in_w="$(awk '/BEGIN GENERATED: reconcile-mechanical/{f=1} f{print} /END GENERATED: reconcile-mechanical/{f=0}' "$B360_REPORT" | wc -c | tr -d ' ')"
 _ob_o="$( { git -C "$EOW/dist" ls-tree -r -l "$_eo_b"; git -C "$EOW/dist" ls-tree -r -l "$_eo_t"; git -C "$EKW/dist" ls-tree -r -l "$(cat "$EKW/B")"
@@ -1559,8 +1757,13 @@ ok "BL-360 calibration: under ${B360_LIM_O} block(s) the diff ($_in_d B), the to
 # --- the runs ---
 # b360_run <recon> <eo|ek|ev|evp> <ctl|forced> <tag> -- one render (evp: the ev world in PRINT mode),
 # stdout and stderr each through a PIPE (a file under the limit would fail on its own); rc to a file.
+# A fifth argument names a `cli` cell: the same render as a PROGRAM, tagged with it.
+b360_go() { # <limit or empty> <cell or empty> <subject> [args...]
+  local l="$1" c="$2"; shift 2
+  if [ -n "$c" ]; then psb_cli -p -l "$l" "$c" "$@"; else psb_run -l "$l" "$@"; fi
+}
 b360_run() {
-  local R="$1" w="$2" m="$3" o="$B360/$4" sd="$B360/$4.stub" lim="" W=""
+  local R="$1" w="$2" m="$3" o="$B360/$4" sd="$B360/$4.stub" lim="" W="" c="${5:-}"
   case "$w" in
     eo|ek) W="$EOW"; [ "$w" = ek ] && W="$EKW"
            stub "$sd" bash "$REAL_BASH" "*'/retired-tokens.sh '*" "$LOGF"
@@ -1569,11 +1772,11 @@ b360_run() {
            [ "$m" = forced ] && lim="$B360_LIM_V" ;;
   esac
   nopd "$sd"
-  ( ( trap '' XFSZ; [ -z "$lim" ] || ulimit -f "$lim"; PATH="$sd:$PATH"; export PATH
+  ( ( PATH="$sd:$PATH"; export PATH
       case "$w" in
-        eo|ek) "$REAL_BASH" "$R/emit-report.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" ;;
-        ev)    "$REAL_BASH" "$R/emit-report.sh" --verify "$B360_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" ;;
-        evp)   "$REAL_BASH" "$R/emit-report.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" ;;
+        eo|ek) b360_go "$lim" "$c" "$R/emit-report.sh" "$W/dist" "$(cat "$W/B")" "$W/consumer" "$(cat "$W/T")" ;;
+        ev)    b360_go "$lim" "$c" "$R/emit-report.sh" --verify "$B360_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" ;;
+        evp)   b360_go "$lim" "$c" "$R/emit-report.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" ;;
       esac
       echo "$?" > "$o.rc" ) 2>&1 1>&3 3>&- | cat > "$o.err" ) 3>&1 | cat > "$o.out"
 }
@@ -1629,6 +1832,8 @@ for _j in $B360_JOBS; do
   b360_run "$_R" "$_w" "$_m" "$_p-$_w-$_m" &
   _i=$((_i + 1)); [ $((_i % 6)) -eq 0 ] && wait
 done
+# The program side of the forced render whose outcome no other fixture twins.
+b360_run "$RECON" eo forced cli-er-xfsz cli-er-xfsz &
 wait
 _unfired=""
 for _j in $B360_JOBS; do
@@ -1674,13 +1879,25 @@ for _A in O1 O2 O3 V1; do
   else bad "BL-360 $_A forced (${_k}): $_f, expected $(b360_col "$_A" 4) -- a staging failure read as $_f"; fi
 done
 
+# --- the emit-report.sh cli cells ---
+# cli-er-xfsz: O1 and O2's staging refusal, a whole render as a program beside the in-process one the cells above read.
+# cli-er-verify-xfsz: V1's refusal, both sides on the read-only `--verify --region-from` seam, which hands ev-region to
+# the same er_compare a plain --verify calls and renders nothing. V1 itself stays a full render, in process.
+for _f in rc out err; do
+  cp "$B360/tip-eo-forced.$_f" "$EQ/cli-er-xfsz.ip.$_f"; cp "$B360/cli-er-xfsz.$_f" "$EQ/cli-er-xfsz.cl.$_f"
+done
+psb_lim_twin cli-er-verify-xfsz "$B360_LIM_V" "$RECON/emit-report.sh" --verify --region-from "$B360/ev-region" "$B360_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS"
+psb_twin cli-er-xfsz 0 out 'orientation sample exited staging-'
+psb_twin cli-er-verify-xfsz 1 err 'cause: UNDECIDED — the fresh render could not be staged or read for the preclassify check'
+
 # --- SPELL: emit-report.sh carries no non-comment here-string (secondary to the cells above) ---
 _sp="$(mktemp -d "$WORK/erspell.XXXXXX")" || { echo "FIXTURE ERROR: mktemp erspell" >&2; exit 2; }
-cp "$RECON/emit-report.sh" "$_sp/offender.sh" && cp "$RECON/emit-report.sh" "$_sp/nearmiss.sh" \
+_spo="$_sp/offender/core/skills/ai-dlc-update/reconcile"; _spn="$_sp/nearmiss/core/skills/ai-dlc-update/reconcile"
+mkdir -p "$_spo" "$_spn" && cp "$RECON/emit-report.sh" "$_spo/emit-report.sh" && cp "$RECON/emit-report.sh" "$_spn/emit-report.sh" \
   || { echo "FIXTURE ERROR: erspell probe copies" >&2; exit 2; }
-printf '  x="$(awk %s <<<"$y")"\n' "'{print}'" >> "$_sp/offender.sh"
-printf '    # a comment naming the here-string operator, <<<"$y", is not a site\n' >> "$_sp/nearmiss.sh"
-_so="$(spell_count "$_sp/offender.sh")"; _sn="$(spell_count "$_sp/nearmiss.sh")"; _st="$(spell_count "$RECON/emit-report.sh")"
+printf '  x="$(awk %s <<<"$y")"\n' "'{print}'" >> "$_spo/emit-report.sh"
+printf '    # a comment naming the here-string operator, <<<"$y", is not a site\n' >> "$_spn/emit-report.sh"
+_so="$(spell_count "$_spo/emit-report.sh")"; _sn="$(spell_count "$_spn/emit-report.sh")"; _st="$(spell_count "$RECON/emit-report.sh")"
 if [ "$_so" -ne $(( _st + 1 )) ] || [ "$_sn" -ne "$_st" ]; then
   bad "SPELL emit-report probe: offender $_so (want $(( _st + 1 ))), comment near-miss $_sn (want $_st) -- the count cannot discriminate"
 elif [ "$_st" -eq 0 ]; then

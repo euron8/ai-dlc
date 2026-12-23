@@ -18,14 +18,17 @@ else
   exit 2
 fi
 
-# IN PROCESS (BL-878), ON THE CALLER'S REQUEST. reconcile-emit-report and emit-report-refusal run this seed as
-# `RER_SEED_INPROC=1 bash seed.sh`: the seed render is then a subshell that sources the subject and calls
+# IN PROCESS (BL-878), ON THE CALLER'S REQUEST. reconcile-emit-report, emit-report-refusal and
+# procsub-staged-refusal-boot run this seed as `RER_SEED_INPROC=1 bash seed.sh`: the seed render is then a subshell that sources the subject and calls
 # er_main, one fx_inproc pass (lib/mutant.sh), never `bash emit-report.sh`. Not lib/inproc.sh: emit-report-refusal
 # declares an unguarded bash subject, and inproc.sh's own operand sources would read as unpaired P2 drives there.
-# Any other caller (procsub-staged-refusal-boot, which does not declare emit-report.sh) gets the program run.
+# Any other caller gets the program run.
+# RER_SEED_MARK=1 is asked for by procsub-staged-refusal-boot alone, whose cells.decl covers the children this render
+# starts with `nested` rows: the pass then writes the `#inproc` parent marker those rows need
+# (scripts/validate-fixture-invocations.sh, AN IN-PROCESS PARENT MARKER). Unset, no marker is written.
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT, and sourcing an emit-report.sh that predates the wrap would run its
-# whole body here, so in process its two halves are read first and the answer is this seed's exit code, which both
-# requesting callers map: neither the `er_main() {` line nor the column-0 source guard -> exit 3 (the caller prints
+# whole body here, so in process its two halves are read first and the answer is this seed's exit code, which every
+# requesting caller maps: neither the `er_main() {` line nor the column-0 source guard -> exit 3 (the caller prints
 # SKIP and never an ok); exactly one half -> exit 4 (the caller FAILs, naming it on this stderr); a subject the
 # gate cannot read -> exit 2.
 RER_INPROC=0
@@ -209,7 +212,11 @@ printf '#!/bin/sh\nexit 0\n' > "$CONSUMER/scripts/ai-dlc/validate-keepprobe.sh"
 REGION="$WORK/region.md"
 SEED_ERR="$WORK/seed-render.stderr"
 if [ "$RER_INPROC" = 1 ]; then
-  ( fx_inproc "$EMIT"; . "$EMIT" || exit 126; er_main "$DIST" "$BASE" "$CONSUMER" "$THEIRS" ) > "$REGION" 2>"$SEED_ERR"
+  ( if [ "${RER_SEED_MARK:-}" = 1 ] && [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.seed" "${FXCOUNT_PARENT:-}" "$EMIT" 2>/dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.seed"
+    fi
+    fx_inproc "$EMIT"; . "$EMIT" || exit 126; er_main "$DIST" "$BASE" "$CONSUMER" "$THEIRS" ) > "$REGION" 2>"$SEED_ERR"
 else
   bash "$EMIT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$REGION" 2>"$SEED_ERR"
 fi

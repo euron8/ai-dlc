@@ -71,6 +71,7 @@
 # positionally would work and would put the same trap one argument further along; the phase is
 # what the caller actually knows, so the phase is what it states. Pre-apply behaviour is
 # byte-identical to before, which is why no existing call site changes.
+hb_main() {
 set -uo pipefail
 # Globbing off: no unquoted expansion in this file may be pathname-expanded against the cwd.
 set -f
@@ -116,7 +117,7 @@ THEIRS="${4:?}"
 
 # `${0%/*}`, not `dirname`: no fork. A slashless `$0` (`bash x.sh` from this directory) is `.` and
 # `/x.sh` is `/`, which is what `dirname` answered.
-case "$0" in */*) SELF="${0%/*}"; SELF="${SELF:-/}" ;; *) SELF=. ;; esac
+case "${BASH_SOURCE[0]}" in */*) SELF="${BASH_SOURCE[0]%/*}"; SELF="${SELF:-/}" ;; *) SELF=. ;; esac
 SELF="$(cd "$SELF" && pwd)"
 # Every consumer read goes through consumer-read.sh. This file reads none itself (it runs the two
 # detectors below), and sources it so any read added here has the one door to go through.
@@ -417,3 +418,6 @@ if [ "$missing" -ne 0 ]; then
 fi
 echo "hard-blockers: report contains every HARD blocker (${n} total)."
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+hb_main "$@"

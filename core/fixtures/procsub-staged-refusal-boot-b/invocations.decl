@@ -1,3 +1,13 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-# BL-1059 (H4): one counted run (scripts/seed-verdict-store.sh, AI_DLC_FIXTURE_JOBS=9) after each mutant began driving its decides arm and twin only; was 763.
-272 *
+# Set from one counted run through scripts/seed-verdict-store.sh (the judge's own J3 output), stdin /dev/null.
+# BL-878: every drive is in process except the cli cells of cells.decl, so what is left is those, the stubs and the children the subjects start.
+278 *
+14 core/skills/ai-dlc-update/reconcile/layer-drift.sh
+2 core/skills/ai-dlc-update/reconcile/emit-report.sh
+9 core/skills/ai-dlc-update/reconcile/retired-tokens.sh
+10 core/skills/ai-dlc-update/reconcile/hard-blockers.sh
+10 core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
+17 core/skills/ai-dlc-update/reconcile/preclassify.sh
+10 core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+22 inproc:core/skills/ai-dlc-update/reconcile/layer-drift.sh
+10 inproc:core/skills/ai-dlc-update/reconcile/emit-report.sh
+1 inproc:core/skills/ai-dlc-update/reconcile/retired-tokens.sh
