@@ -6,12 +6,11 @@
 # passthrough into the sandboxed fixture, its judge call before the verdict-store write, and the judge's arms.
 # Nothing here re-implements a judge rule: every verdict below is the shipping judge's, read off the runner's output.
 # IN PROCESS (BL-878): the judge and the collector are asked through fiv_f and ccs_f; the programs run only in the cells
-# of cells.decl (cli twins compared byte for byte, the runner and the self-probe end to end, the hook's four judge calls
-# tagged by a8.sh's `bash` function). Arm K7 holds the judge's remaining CLI twins (usage, --gen-rc passing and refused).
+# of cells.decl: cli twins compared byte for byte, and the runner end to end. The self-probe is a
+# fiv_f call, and the hook's own judge calls are handed to fiv_f by a `bash` function (a8.sh, k.sh's hk_bash, drv.sh).
+# Arm K7 holds the judge's remaining CLI twins (usage, --gen-rc passing and refused, --store-key).
 #
-# run.sh itself). The worlds, each
-# built once: ok (declared 3 / 2), mis (declared 2 / 2), nodecl (no invocations.decl), untag and rel (A9, A10).
-# built once: ok (declared 3 / 2), mis (declared 2 / 2), nodecl (no invocations.decl).
+# The worlds, each built once: ok (declared 3 / 2), mis (declared 2 / 2), nodecl (no invocations.decl), untag and rel (A9, A10).
 # THE ARMS, each one drive of the runner into a fresh counter dir and a fresh verdict store:
 #   A1  ok, armed       -> rc 0, `invocation budget ok: 3 start(s)`, verdict recorded
 #   A2  mis, armed      -> rc 1, the J3 row naming measured 3 and declared 2, NO store entry (control: rc=1 line)
@@ -32,7 +31,7 @@
 #       (`ok C: probe: 2 subject start(s), 2 tagged`), one property apart.
 #   A10 rel, armed: the ok world with its second sub.sh start spelled relative to a cd'd directory, `( cd core &&
 #       FXCELL=b bash scripts/sub.sh )` -> rc 0, the J3 path row reads 2 and both starts are tagged (twin A1)
-#   SP  the judge's --self-probe standalone -> rc 0, all cells green
+#   SP  the judge's --self-probe, in process -> rc 0, all cells green
 # Usage: run.sh     Exit: 0 pass, 1 FAIL, 2 FIXTURE BROKEN.
 . "$(cd "$(dirname "$0")/../lib" && pwd)/preamble.sh" || { echo "fixture-invocation-budget: FIXTURE BROKEN: core/fixtures/lib/preamble.sh is absent" >&2; exit 2; }
 set -uo pipefail
@@ -64,9 +63,8 @@ CREL=scripts/collect-counted-stores.sh
 # (the subject tree's copy, or a byte-identical or edited copy of it) to inproc_run: it sources the file in a fresh-bash
 # subshell and calls fiv_main / ccs_main there, logged as a pass of the subject tree's copy (the `inproc:` rows). The
 # collector still starts the judge for its store key (ccs_f appends a `#inproc` parent marker first, so the judge covers that start). The programs run only in the
-# cells of cells.decl: cli cells (each compared byte for byte with its in-process twin), e2e cells for the runner, the
-# judge's self-probe and the hook's own calls of the judge, and the relocated judge copy JC that K3 and K5 hand the hook.
-# The helpers are written to a file so k.sh and a8.sh, which run as their own processes, load the same definitions.
+# cells of cells.decl: cli cells (each compared byte for byte with its in-process twin) and e2e cells for the runner.
+# The helpers are written to a file so k.sh, a8.sh and drv.sh, which run as their own processes, load the same definitions.
 fiv_f() { # fiv_f <file> [args...] -> fiv_main's stdout, stderr and exit
   local _f="$1"; shift
   case "$_f" in */validate-fixture-invocations.sh) ;; *) echo "FIXTURE BROKEN: fiv_f was handed $_f, not a validate-fixture-invocations.sh" >&2; return 125 ;; esac
@@ -99,13 +97,15 @@ export FX_JUDGE_LOADED="$SUBJ/$JREL" FX_COLLECT_LOADED="$SUBJ/$CREL"
 declare -f fiv_f ccs_f > "$WORK/fns.sh" || { echo "FIXTURE ERROR: cannot write the helper file" >&2; exit 2; }
 
 # --- A8's driver: fxcount_arm, extracted from the subject tree's hook by its own boundaries, under a stub `step` ---
-# a8.sh <subject dir> <scratch dir>. Three modes, each in a subshell with the FXCOUNT variables unset and the verdict
-# store preset: a (the judge present, depth 0, through the hook's own call-site line), b (no judge beside the cwd),
+# a8.sh <subject dir> <scratch dir>; K_ROOT names the repo root and K_FNS the helper file. Three modes, each in a
+# subshell with the FXCOUNT variables unset and the verdict store preset: a (the judge present, depth 0, through the hook's own call-site line), b (no judge beside the cwd),
 # c (depth 1, through the call-site line). Every check prints CHECK-OK or CHECK-BAD; any BAD exits 1.
 cat > "$WORK/a8.sh" <<'A8'
 #!/usr/bin/env bash
 set -u
 s="$1"; w="$2"; H="$s/.githooks/pre-push"; bad=0
+. "$K_ROOT/core/fixtures/lib/inproc.sh" || { echo "A8 BROKEN: lib/inproc.sh is absent"; exit 2; }
+. "$K_FNS" || { echo "A8 BROKEN: the helper file is absent"; exit 2; }
 mkdir -p "$w/nojudge" || exit 2
 ok8()  { echo "A8 CHECK-OK $1"; }
 bad8() { echo "A8 CHECK-BAD $1"; bad=1; }
@@ -129,19 +129,11 @@ mode() { # <label> <cwd> <POOL_DEPTH_IN>
     export AI_DLC_VERDICT_STORE="$w/store.$1" TMPDIR="$w/tmp.$1"
     POOL_DEPTH_IN="$3"
     step() { shift; "$@"; echo "STEP_RC=$?"; }
-    # The hook starts the judge as a program, four distinct calls, with no way to carry a tag: this function names each
-    # start by its flag (FXCELL on the start's own command line) and runs the real bash otherwise. cells.decl declares
-    # the four ids as e2e cells.
+    # The hook asks the judge by `bash <path>`, four distinct calls: this function answers them in process. Any other
+    # start runs the real bash with no tag, so a judge start that misses this function is a C1 FAIL of the counted run.
     bash() {
       case "${1:-}" in
-        */validate-fixture-invocations.sh)
-          case "${2:-}" in
-            --identity-check) FXCELL=e2e-hook-identity command bash "$@" ;;
-            --gen-rc) FXCELL=e2e-hook-genrc command bash "$@" ;;
-            --key-rows) FXCELL=e2e-hook-keyrows command bash "$@" ;;
-            --store-key) FXCELL=e2e-hook-storekey command bash "$@" ;;
-            *) FXCELL=e2e-hook-other command bash "$@" ;;
-          esac ;;
+        */validate-fixture-invocations.sh) fiv_f "$@" ;;
         *) command bash "$@" ;;
       esac
     }
@@ -210,9 +202,9 @@ eqj() {
   FXCELL="$id" bash "$f" "$@" > "$t/$id.o" 2> "$t/$id.e"; rc=$?
   if cmp -s "$o" "$t/$id.o" && cmp -s "$e" "$t/$id.e" && [ "$r" = "$rc" ]; then printf 1; else printf 0; fi
 }
-hk_bash() { # the hook starts the judge as a program and carries no tag: name the start by its flag
+hk_bash() { # the hook asks the judge by `bash <path>`: answer it in process
   case "${1:-}" in
-    */validate-fixture-invocations.sh) FXCELL="e2e-hook-$HK_TAG-${2#--}" command bash "$@" ;;
+    */validate-fixture-invocations.sh) fiv_f "$@" ;;
     *) command bash "$@" ;;
   esac
 }
@@ -246,7 +238,7 @@ K3)
   R="$t/r"; mkdir -p "$R/core/fixtures/probe" && printf 'exit 0\n' > "$R/core/fixtures/probe/run.sh" || exit 2
   printf 'k\tv\n' > "$t/rows"; printf 'probe\t#judge f1 probe listed\n' > "$t/kr"; printf 'other\t#judge f1 other listed\n' > "$t/kr2"
   ( . "$t/vs.sh"; unset FXCOUNT_JUDGE FXCOUNT_KEYROWS; readset_vs_input probe "r f1" "$t/rows" "$R" ) > "$t/u" 2>/dev/null; ru=$?
-  ( HK_TAG=k3; bash() { hk_bash "$@"; }; . "$t/vs.sh"; unset FXCOUNT_KEYROWS; FXCOUNT_JUDGE="$J"; readset_vs_input probe "r f1" "$t/rows" "$R" ) > "$t/c" 2>/dev/null; rc=$?
+  ( bash() { hk_bash "$@"; }; . "$t/vs.sh"; unset FXCOUNT_KEYROWS; FXCOUNT_JUDGE="$J"; readset_vs_input probe "r f1" "$t/rows" "$R" ) > "$t/c" 2>/dev/null; rc=$?
   ( . "$t/vs.sh"; FXCOUNT_JUDGE="$J"; FXCOUNT_KEYROWS="$t/kr"; readset_vs_input probe "r f1" "$t/rows" "$R" ) > "$t/k" 2>/dev/null; rk=$?
   ( . "$t/vs.sh"; FXCOUNT_JUDGE="$J"; FXCOUNT_KEYROWS="$t/kr2"; readset_vs_input probe "r f1" "$t/rows" "$R" ) > /dev/null 2>&1; rm2=$?
   l5() { sed -n 5p "$1" | tr '\t' '|'; }
@@ -278,7 +270,9 @@ K5)
   [ ! -e "$t/S/$root" ] || { echo "K5 BROKEN: the counted store exists before any counted write"; exit 2; }
   . "$K_ROOT/core/fixtures/lib/pool-span.sh" || { echo "K5 BROKEN: cannot source lib/pool-span.sh"; exit 2; }
   pool_span "$s/.githooks/pre-push" "$t/pool.sh" FIXTURE_POOL || { echo "K5 BROKEN: no FIXTURE_POOL span"; exit 2; }
-  printf '%s\n' 'bash() { case "${1:-}" in */validate-fixture-invocations.sh) FXCELL="e2e-hook-k5-$DEC_TAG-${2#--}" command bash "$@" ;; *) command bash "$@" ;; esac; }' '. "$1" 2>/dev/null' 'for d in "$FXROOT"*/; do [ -f "$d/run.sh" ] && printf "%s\n" "$d"; done > "$2/list"' \
+  printf '%s\n' '. "$1" 2>/dev/null' '. "$K_ROOT/core/fixtures/lib/inproc.sh" || exit 2' '. "$K_FNS" || exit 2' \
+    'bash() { case "${1:-}" in */validate-fixture-invocations.sh) fiv_f "$@" ;; *) command bash "$@" ;; esac; }' \
+    'for d in "$FXROOT"*/; do [ -f "$d/run.sh" ] && printf "%s\n" "$d"; done > "$2/list"' \
     'apply_readset_skip "$2/list" "$2" > "$2/ann" 2>&1' > "$t/drv.sh"
   printf 'decl\t#judge f1 decl unlisted\n' > "$t/kr.same"; printf 'decl\t#judge f1 decl listed\n' > "$t/kr.moved"
   printf 'decl\n' > "$t/lok.in"; printf 'other\n' > "$t/lok.out"
@@ -288,7 +282,7 @@ K5)
       unset FXCOUNT_KEYROWS FXCOUNT_LEGACY_STORE FXCOUNT_LEGACY_OK
       [ "$2" = - ] || { FXCOUNT_KEYROWS="$2"; export FXCOUNT_KEYROWS; }
       [ "$3" = - ] || { FXCOUNT_LEGACY_STORE="$t/L"; FXCOUNT_LEGACY_OK="$3"; export FXCOUNT_LEGACY_STORE FXCOUNT_LEGACY_OK; }
-      FXCOUNT_JUDGE="$J" DEC_TAG="$1" AI_DLC_VERDICT_STORE="$t/S" AI_DLC_READSET_LIVE_TRACE=0 bash "$t/drv.sh" "$t/pool.sh" "$t/d.$1" ) > "$t/d.$1.log" 2>&1
+      FXCOUNT_JUDGE="$J" AI_DLC_VERDICT_STORE="$t/S" AI_DLC_READSET_LIVE_TRACE=0 bash "$t/drv.sh" "$t/pool.sh" "$t/d.$1" ) > "$t/d.$1.log" 2>&1
     awk -F'\t' '$1 == "decl" && ($2 == "run" || $2 == "skip") { printf "%s", $2 }' "$t/d.$1/.kdec" 2>/dev/null
   }
   da="$(dec a "$t/kr.same" "$t/lok.in")"; db="$(dec b "$t/kr.same" "$t/lok.out")"
@@ -320,15 +314,17 @@ K6)
   printf 'K6 dry=%s:%s apply=%s:%s left=%s gone=%s eq=%s:%s:%s\n' "$rd" "$(grep '^dead: ' "$t/dry" | tr '\n' ';')" "$ra" "$(grep '^removed: ' "$t/app" | tr '\n' ';')" \
     "$(/usr/bin/find "$B" -type f | wc -l | tr -d ' ')" "$([ -e "$B/counted-0123456789ab" ] && echo 0 || echo 1)" "$ecd" "$eca" "$ecu" ;;
 K7)
-  # the judge's remaining CLI outcomes this fixture reaches: the usage refusal (no argument), and --gen-rc passing and
-  # refused. Both --gen-rc twins write the same directory, so the printed path is the same.
+  # the judge's remaining CLI outcomes this fixture reaches: the usage refusal (no argument), --gen-rc passing and
+  # refused, and --store-key. Both --gen-rc twins write the same directory, so the printed path is the same.
   fiv_f "$J" > "$t/u.ip.o" 2> "$t/u.ip.e"; ru=$?
   fiv_f "$J" --gen-rc "$t/rc7" > "$t/g.ip.o" 2> "$t/g.ip.e"; rg=$?
   fiv_f "$J" --gen-rc > "$t/gu.ip.o" 2> "$t/gu.ip.e"; rgu=$?
+  fiv_f "$J" --store-key > "$t/sk.ip.o" 2> "$t/sk.ip.e"; rsk=$?
   eu="$(eqj cli-judge-usage "$t/u.ip.o" "$t/u.ip.e" "$ru" "$J")"
   eg="$(eqj cli-judge-genrc "$t/g.ip.o" "$t/g.ip.e" "$rg" "$J" --gen-rc "$t/rc7")"
   egu="$(eqj cli-judge-genrc-usage "$t/gu.ip.o" "$t/gu.ip.e" "$rgu" "$J" --gen-rc)"
-  printf 'K7 usage=%s genrc=%s genrc-usage=%s rc=%s/%s/%s rcfile=%s\n' "$eu" "$eg" "$egu" "$ru" "$rg" "$rgu" "$([ -s "$t/rc7/fxcount.rc" ] && echo 1 || echo 0)" ;;
+  esk="$(eqj cli-judge-storekey "$t/sk.ip.o" "$t/sk.ip.e" "$rsk" "$J" --store-key)"
+  printf 'K7 usage=%s genrc=%s genrc-usage=%s storekey=%s rc=%s/%s/%s/%s rcfile=%s\n' "$eu" "$eg" "$egu" "$esk" "$ru" "$rg" "$rgu" "$rsk" "$([ -s "$t/rc7/fxcount.rc" ] && echo 1 || echo 0)" ;;
 *) echo "k.sh: unknown arm $a"; exit 2 ;;
 esac
 K
@@ -365,10 +361,10 @@ drive() {
   local t="$1" s="$3" w rcf fd="$WORK/fxd.$1" st="$WORK/store.$1"
   mkdir -p "$fd" "$st" || return 1
   if [ "$2" = SP ]; then
-    FXCELL=e2e-judge-selfprobe bash "$s/$JREL" --self-probe > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0
+    fiv_f "$s/$JREL" --self-probe > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0
   fi
   if [ "$2" = A8 ]; then
-    bash "$WORK/a8.sh" "$s" "$WORK/a8.$t" > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0
+    K_ROOT="$ROOT" K_FNS="$WORK/fns.sh" bash "$WORK/a8.sh" "$s" "$WORK/a8.$t" > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0
   fi
   case "$2" in K[1-7])
     K_ROOT="$ROOT" K_FNS="$WORK/fns.sh" bash "$WORK/k.sh" "$2" "$s" "$WORK/k.$t" > "$WORK/c.$t.out" 2>&1; echo $? > "$WORK/c.$t.rc"; return 0 ;;
@@ -412,7 +408,7 @@ verdict() {
     K4) rcis "$t" 0 && has "$t" 'K4 rc=0/0 f1=u,x, f2=v, eq=1:1 refuse=2' ;;
     K5) rcis "$t" 0 && has "$t" 'K5 rl=0 nl=1 a=skip b=run rw=0 jl=1 c=skip d=run' ;;
     K6) rcis "$t" 0 && has "$t" 'K6 dry=0:dead: counted-0123456789ab (2 file(s)); apply=0:removed: counted-0123456789ab (2 file(s)); left=6 gone=1 eq=1:1:1' ;;
-    K7) rcis "$t" 0 && has "$t" 'K7 usage=1 genrc=1 genrc-usage=1 rc=2/0/2 rcfile=1' ;;
+    K7) rcis "$t" 0 && has "$t" 'K7 usage=1 genrc=1 genrc-usage=1 storekey=1 rc=2/0/2/0 rcfile=1' ;;
     *) return 1 ;;
   esac
 }
