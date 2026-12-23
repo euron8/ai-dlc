@@ -3946,6 +3946,45 @@ Baseline: s327
 Step: stories-test-strategy
 
 verify: manual
+
+## BL-1371 — a Stop that checks an operator citation can hang to the harness limit, and pays for the check in sessions that do not need it
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/validate-steering-budget.sh`, `core/scripts/validate-adversarial-convergence.sh`, `core/hooks/ai-dlc-continue.sh`, `core/hooks/ai-dlc-acknowledge.sh`, `core/scripts/gen-architecture-index.js`. Consumer candidate: `PC-S327-STOP-HOOK-CHECK-0B-CITE-SCAN-RUNS-MINUTES-IN-NON-PIPELINE-SESSION`.
+
+**PARTIAL (v0.1374.0).** Batch 286, cluster STOPCITE. Work item 1 is built; items 2 to 5 are open, so the entry stays open.
+
+Goal: a Stop hook or a dispatch guard that asks whether the operator said some words always ends, and asks only where the answer is used. One done condition: items 1 to 5 are each built or closed by a reading.
+
+Occurrence: on the reference consumer a Stop hook held turns to the harness's 600 s limit. `validate-steering-budget.sh --dir <transcripts> --cite ...` finished its scan in about 1 s and printed its verdict, and its node child then never exited. The main thread was in `process.exit()`, in node's platform shutdown, joining a V8 baseline-compile worker; the worker was waiting for a garbage collection that the main thread no longer runs.
+
+Evidence, the real call forced on the reference consumer's transcripts:
+
+| Form | Output captured through | Hung |
+|---|---|---|
+| shipped script | a pipe, as its callers do | 6 of 32 |
+| shipped script | a redirect to a file | 0 of 8 |
+| item 1's form | a pipe | 0 of 32, all 32 MATCH with exit 0 |
+
+Measured on node v26.13.0 only; no other node version was tested. A probe that redirects the script's output to a file under-reports the hang, so a later probe of this defect captures through a pipe.
+
+Work list:
+
+1. BUILT. The node program of `core/scripts/validate-steering-budget.sh` leaves by normal teardown: `process.exit` sets the status and throws, and nothing calls the synchronous exit (`core/scripts/validate-steering-budget.sh:456-463`). Output and exit statuses are unchanged; an uncaught exception still exits 1 and its stderr has another shape. Result: `core/fixtures/check-25-steering-conduct` drives one MATCH and one NOMATCH with a preload that records every synchronous exit, and fails on both when the change is removed. The deadlock itself depends on scheduling and has no test (BL-868).
+2. OPEN, ruled BUILD, the next unit. Check 0b of `core/hooks/ai-dlc-continue.sh` (`:1388`) is skipped for the session classes `ai-dlc-update` and `none`, which the hook already tells apart later (`:2080`).
+3. OPEN. `core/scripts/validate-adversarial-convergence.sh` starts one node per resolution record with no memo, before the state is computed: the ceiling loop `:2034-2050` and the call sites `:1803`, `:1837`, `:1886`, `:2177` and `:2230`. That is about five starts and 4 s per Stop on the reference consumer, typically two corpus reads per valid record (read from the code, not counted). Three facts bind a design:
+   - `--since` is only a lower bound on a file's modification time (`core/scripts/validate-steering-budget.sh:927-938`). With `--since 2026-12-22T11:14:25Z` it keeps 11 of 286 files there (28.2 MiB of 2.66 GiB) and drops 275.
+   - `--cite-batch` takes one `--since` for the whole batch.
+   - An upper bound on files can empty the file list, so it must be designed around the `NOMATCH-NO-RECORDS` token (`core/scripts/validate-steering-budget.sh:1120-1140`).
+4. OPEN. `core/scripts/gen-architecture-index.js` has two `process.exit` calls, both on error paths (`:155`, `:162`). Its caller, `core/scripts/architecture-close.sh:94`, does not capture its output.
+5. OPEN. `core/hooks/ai-dlc-acknowledge.sh:475-484` runs the convergence validator with `--transcript-dir`, and so the same citation scan, on Agent, Task, Skill and TaskCreate in any session that is not an updater session.
+
+Step: n/a
+
+Related: BL-868 (zero tests depend on load).
+
+Provenance: batch 286, cluster STOPCITE, session ai-dlc-92.
+
+verify: manual
 ## BL-1366 — the derived-command check admits awk forms it cannot vouch for, and refuses quoted text that bash treats as literal
 
 **DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/validate-artifact-derivations.sh` (`cmd_is_safe`, `quote_scan`, the awk segment check) and `core/fixtures/artifact-derivations`.
