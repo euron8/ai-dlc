@@ -265,21 +265,37 @@ ss_marker() { # ss_marker on|off -- the interrupted-apply marker on the seeded c
   if [ "$1" = on ]; then : > "$SS/cons/.claude/.ai-dlc-applying"
   else rm -f "$SS/cons/.claude/.ai-dlc-applying"; fi
 }
-# ss_ack <gate> <theirs> -> "row=<0|1> acq=<n> wh=<n> pf=<n>" off the SAFE-STOP row's DETAIL.
+# ss_ack <gate> <theirs> runs the gate; ss_ack_of <captured 2>&1 output> reads one capture. Both print "row=<0|1> acq=<n> wh=<n> pf=<n>" off the SAFE-STOP row's DETAIL.
 #
 # `pf` KEYS ON "its slice self-updates cleanly", NOT ON "pull to ... FIRST". The withheld wording
 # opens with that same phrase on purpose -- it is still telling the operator to pull first -- so
 # the shorter token cannot separate the withheld row from the untouched one and arm C, whose
 # whole job is that separation, would have passed against a guard sited anywhere.
-ss_ack() {
+ss_ack() { ss_ack_of "$(bash "$1" "$SS/dist" "$SS_BASE" "$2" "$SS/cons" 2>&1)"; }
+ss_ack_of() {
   local d
-  d="$(bash "$1" "$SS/dist" "$SS_BASE" "$2" "$SS/cons" 2>&1 |
-         awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $3; exit}')"
+  d="$(ss_detail_of "$1")"
   printf 'row=%s acq=%s wh=%s pf=%s\n' \
     "$([ -n "$d" ] && printf 1 || printf 0)" \
     "$(printf '%s' "$d" | grep -c 'SPLIT BUYS NOTHING')" \
     "$(printf '%s' "$d" | grep -c 'ACQUITTAL IS WITHHELD')" \
     "$(printf '%s' "$d" | grep -c 'its slice self-updates cleanly')"
+}
+ss_detail_of() { # ss_detail_of <captured gate output> -> the SAFE-STOP row's DETAIL field
+  awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $3; exit}' <<< "$1"
+}
+# THE UNMUTATED GATE OVER THE SEED'S OWN CONSUMER, ONE RUN PER SHARD. Units base, pp and stg read it, and a unit
+# may be dealt to another shard, so each calls seed_run in the PARENT shell and the first call runs the gate; a
+# call inside `$( )` would lose the capture. SEED_OUT is stdout alone, SEED_ERR stderr, SEED_RC the gate's status.
+SEED_RAN=""; SEED_OUT=""; SEED_ERR=""; SEED_RC=""
+seed_run() {
+  local e
+  [ -z "$SEED_RAN" ] || return 0
+  e="$(dirname "$DIST")/seed-run.err"
+  SEED_OUT="$(bash "$GATE" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>"$e")"
+  SEED_RC=$?
+  SEED_ERR="$(cat "$e")"
+  SEED_RAN=1
 }
 SU_PC="$(dirname "$GATE")/preclassify.sh"
 # SHARED: the machinery lister the `vr` unit reads (the `su` unit builds its own copy under $SU).
@@ -423,12 +439,11 @@ av_sig() {
 }
 av_rc() { ( cd "$1" && bash "$2" ${3:+$3} >/dev/null 2>&1 < /dev/null ); printf '%s' "$?"; }
 if sg base; then
-OUT="$(bash "$GATE" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>&1)"
-RC=$?
+seed_run
 # $1 script  $2 expected STATUS (or ABSENT)  $3 why
 row() {
   local s="$1" want="$2" why="$3" got _m
-  got="$(printf '%s\n' "$OUT" | awk -F'\t' -v s="$s" '$2 == s {print $1; exit}')"
+  got="$(printf '%s\n' "$SEED_OUT" | awk -F'\t' -v s="$s" '$2 == s {print $1; exit}')"
   if [ "$want" = ABSENT ]; then
     if [ -z "$got" ]; then
       printf -v _m '%-16s no row  (%s)' "$s" "$why"; ok "$_m"
@@ -439,7 +454,7 @@ row() {
     printf -v _m '%-16s %s  (%s)' "$s" "$got" "$why"; ok "$_m"
   else
     printf -v _m '%-16s got=%s want=%s  (%s)' "$s" "${got:-<none>}" "$want" "$why"; bad "$_m"
-    printf '%s\n' "$OUT" | sed 's/^/          | /'
+    printf '%s\n' "$SEED_OUT" "$SEED_ERR" | sed 's/^/          | /'
   fi
 }
 
@@ -461,7 +476,7 @@ row unchanged.sh   ABSENT "invoked but unchanged base->theirs, so the self-updat
 
 # UNDECIDED must be treated as a defer, or the caller proceeds autonomously on a failure nobody
 # could attribute — the one thing this gate exists to prevent.
-if printf '%s\n' "$OUT" | awk -F'\t' '$1 == "SELF-UPDATE-DEFER" && $2 == "-" {f=1} END{exit !f}'; then
+if printf '%s\n' "$SEED_OUT" | awk -F'\t' '$1 == "SELF-UPDATE-DEFER" && $2 == "-" {f=1} END{exit !f}'; then
   printf -v _m '%-16s a summary DEFER row is emitted, so the caller cannot read past a per-script verdict' "summary-defer"; ok "$_m"
 else
   printf -v _m '%-16s no summary DEFER row — a caller scanning only the last line would proceed' "summary-defer"; bad "$_m"
@@ -469,10 +484,10 @@ fi
 
 # Classifier, not a gate: the CALLER decides. (layer-drift.sh shares the classifier posture but
 # exits 2 when a row could not be written; this script has no such exit.)
-if [ "$RC" -eq 0 ]; then
+if [ "$SEED_RC" -eq 0 ]; then
   printf -v _m '%-16s exit 0  (classifier never blocks; the caller decides)' "exit-code"; ok "$_m"
 else
-  printf -v _m '%-16s exit=%s want=0' "exit-code" "$RC"; bad "$_m"
+  printf -v _m '%-16s exit=%s want=0' "exit-code" "$SEED_RC"; bad "$_m"
 fi
 
 
@@ -490,22 +505,31 @@ if sg ss; then
 # Own miniature distribution: the seeded one has no release history, and `--safe-stop`'s
 # candidate set IS the release history.
 
+# ONE RUN PER STATE, captured here in the parent shell and read by every arm about that state: base..r2 and
+# base..r1 with no stamp and no marker (both `2>&1`), and the walk over base..r2 (stdout alone).
+ss_stamp -; ss_marker off
+SS_OUT_R2="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>&1)"
+SS_OUT_R1="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R1" "$SS/cons" 2>&1)"
+SS_WALK_R2="$(bash "$GATE" --safe-stop "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>/dev/null)"
+
 # PRECONDITION FOR THE PRECONDITIONS. An empty machinery set makes every classify run here answer
 # UNDECIDED, which the two arms below read as "defer" — they would then fail, or worse pass, for a
 # reason that has nothing to do with the walk they exist to underwrite.
 ss_assert "ss-machinery-set" \
-  "$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>&1 | grep -c 'SELF-UPDATE-UNDECIDED')" \
+  "$(grep -c 'SELF-UPDATE-UNDECIDED' <<< "$SS_OUT_R2")" \
   "0" "the seeded tree resolves a NON-empty machinery set, so no arm below runs against a set-empty UNDECIDED"
 
 # PRECONDITION, or every arm below is vacuous: r2 must actually defer and r1 must not.
 ss_assert "safe-stop-pre" \
-  "$(o="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>&1)"; awk -F'\t' '$1 ~ /DEFER/ {print "defer"; exit}' <<< "$o")" \
+  "$(awk -F'\t' '$1 ~ /DEFER/ {print "defer"; exit}' <<< "$SS_OUT_R2")" \
   "defer" "the seeded r2 really does defer (without this the walk has nothing to stop at)"
+# POSITIVE CONJUNCT: this arm and safe-stop-quiet are the only readers of SS_OUT_R1 and both look for an absence,
+# so this one also requires the run's SELF-UPDATE-OK row. An empty capture reads `silent` and fails.
 ss_assert "safe-stop-pre2" \
-  "$(o="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R1" "$SS/cons" 2>&1)"; awk -F'\t' '$1 ~ /DEFER|UNDECIDED/ {print "defer"; exit}' <<< "$o")" \
-  "" "and the seeded r1 does not — so a walk that returns r1 returned the CLEAN one"
+  "$(awk -F'\t' '$1 ~ /DEFER|UNDECIDED/ {d=1} $1 == "SELF-UPDATE-OK" {k=1} END {print (d ? "defer" : (k ? "ok" : "silent"))}' <<< "$SS_OUT_R1")" \
+  "ok" "and the seeded r1 does not — so a walk that returns r1 returned the CLEAN one"
 
-ss_assert "safe-stop" "$(bash "$GATE" --safe-stop "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>/dev/null)" \
+ss_assert "safe-stop" "$SS_WALK_R2" \
   "$SS_R1" "the furthest cleanly-self-updating release in base..r2 is r1"
 
 # CONTROL: it is not simply echoing the newest release, nor THEIRS itself. With r1 as the
@@ -516,13 +540,13 @@ ss_assert "safe-stop-none" "${ss_out}|${ss_rc}" "|1" \
 
 # The advisory reaches the caller on a DEFER, and names the ref rather than restating the problem.
 ss_assert "safe-stop-row" \
-  "$(o="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>&1)"; awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $2; exit}' <<< "$o")" \
+  "$(awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $2; exit}' <<< "$SS_OUT_R2")" \
   "$SS_R1" "a DEFER carries a SELF-UPDATE-SAFE-STOP row naming the ref"
 
 # CONTROL: a clean verdict must NOT carry one. Advice attached to every run is noise, and it
 # would also mean the arm above fires regardless of the verdict it claims to accompany.
 ss_assert "safe-stop-quiet" \
-  "$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R1" "$SS/cons" 2>&1 | grep -c 'SELF-UPDATE-SAFE-STOP')" \
+  "$(grep -c 'SELF-UPDATE-SAFE-STOP' <<< "$SS_OUT_R1")" \
   "0" "a SELF-UPDATE-OK verdict carries no advisory"
 
 # THE LATEST CLEAN CANDIDATE WINS, NOT THE ONE BEFORE THE FIRST DEFER. base..r4 contains a
@@ -546,7 +570,7 @@ ss_assert "safe-stop-latest-pre" \
 # recursion terminates either way — and it is deliberately NOT covered by an assertion here,
 # because no observable output distinguishes the two.
 ss_assert "safe-stop-clean-stdout" \
-  "$(bash "$GATE" --safe-stop "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>/dev/null | grep -c 'SELF-UPDATE-')" \
+  "$(grep -c 'SELF-UPDATE-' <<< "$SS_WALK_R2")" \
   "0" "stdout carries the ref alone, with no status row that could be pasted into a command"
 
 # --- THE ROW IS DERIVED FROM THE RANGE, AND THE CONSUMER'S MACHINERY IS THE OTHER HALF -------
@@ -555,22 +579,22 @@ ss_assert "safe-stop-clean-stdout" \
 # the engine HAS landed and the split advances only the rulebook pair. Every arm above ran without
 # a stamp at all, which is why none of them could see this.
 ss_detail() { # ss_detail <theirs> -> the SAFE-STOP row's DETAIL field
-  bash "$GATE" "$SS/dist" "$SS_BASE" "$1" "$SS/cons" 2>&1 |
-    awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $3; exit}'
+  ss_detail_of "$(bash "$GATE" "$SS/dist" "$SS_BASE" "$1" "$SS/cons" 2>&1)"
 }
 
 # BASELINE, and it is the control that makes the next three readable: with no stamp the wording is
-# unchanged from before this guard existed.
-ss_stamp -
-ss_assert "ss-nostamp" "$(ss_detail "$SS_R2" | grep -c 'SPLIT BUYS NOTHING')" "0" \
+# unchanged from before this guard existed. SS_OUT_R2 was taken with no stamp and no marker.
+ss_assert "ss-nostamp" "$(ss_detail_of "$SS_OUT_R2" | grep -c 'SPLIT BUYS NOTHING')" "0" \
   "no stamp: the row keeps its original 'pull FIRST' wording"
 
 # AT the named ref. `--is-ancestor` is true for equality, which is the "at" in "at or past".
+# SS_OUT_AT is the one run in this state (stamp at r1, no marker); ss-partial-B below reads it too.
 ss_stamp "$SS_R1"
-ss_assert "ss-at" "$(ss_detail "$SS_R2" | grep -c 'SPLIT BUYS NOTHING')" "1" \
+SS_OUT_AT="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>&1)"
+ss_assert "ss-at" "$(ss_detail_of "$SS_OUT_AT" | grep -c 'SPLIT BUYS NOTHING')" "1" \
   "skill_commit AT the named ref: the row says the split buys nothing"
 ss_assert "ss-at-ref" \
-  "$(o="$(bash "$GATE" "$SS/dist" "$SS_BASE" "$SS_R2" "$SS/cons" 2>&1)"; awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP"{print $2; exit}' <<< "$o")" \
+  "$(awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP"{print $2; exit}' <<< "$SS_OUT_AT")" \
   "$SS_R1" "and it still NAMES the ref — annotated, never suppressed, so the DEFER keeps a next step"
 
 # PAST it — the reference consumer's actual shape: `skill_commit` was one commit beyond the
@@ -618,10 +642,9 @@ ss_stamp "$SS_R1"; ss_marker on
 ss_assert "ss-partial-A" "$(ss_ack "$GATE" "$SS_R2")" "row=1 acq=0 wh=1 pf=0" \
   "stamp ahead + .ai-dlc-applying on disk: the acquittal is replaced by the withheld row"
 
-# B -- NEAR-MISS, IN THE SAME RUN AND ONE PROPERTY APART. Same stamp, marker removed. Without
-# this the guard could be refusing blanket and A would read identically.
-ss_marker off
-ss_assert "ss-partial-B" "$(ss_ack "$GATE" "$SS_R2")" "row=1 acq=1 wh=0 pf=0" \
+# B -- NEAR-MISS, ONE PROPERTY APART. Same stamp, no marker: the state SS_OUT_AT was taken in, so B reads
+# that capture. Without this the guard could be refusing blanket and A would read identically.
+ss_assert "ss-partial-B" "$(ss_ack_of "$SS_OUT_AT")" "row=1 acq=1 wh=0 pf=0" \
   "stamp ahead with no marker: the acquittal is untouched, so the guard reads the marker"
 
 # C -- THE NEAR-MISS THAT SITES THE GUARD. Marker on disk, but `skill_commit` BEHIND the ref the
@@ -700,21 +723,24 @@ NM_N="$(nm_world nomach)"; NM_C="$(nm_world classifier)"; NM_H="$(nm_world hook)
 # all) and r1 is clean from base (so a walk that skips r1 skipped it for the keep test, not for a
 # verdict). The classifier world also proves the trap is live -- its r1 verdict IS the
 # core/scripts/ OK row a text-keyed test would read as "nothing lands".
+# Each world's two runs are kept as NM_R2_<kind> and NM_R1_<kind>; the arms after the loop read them.
 for nm_w in "$NM_N" "$NM_C" "$NM_H"; do
   nm_k="$(basename "$nm_w")"
+  nm_r2="$(nm_cls "$GATE" "$nm_w" R2)"; nm_r1="$(nm_cls "$GATE" "$nm_w" R1)"
+  printf -v "NM_R2_$nm_k" '%s' "$nm_r2"; printf -v "NM_R1_$nm_k" '%s' "$nm_r1"
   ss_assert "ss-nm-pre-$nm_k" \
-    "$(o="$(nm_cls "$GATE" "$nm_w" R2)"; awk -F'\t' '$1 ~ /DEFER/ {print "defer"; exit}' <<< "$o")|$(o="$(nm_cls "$GATE" "$nm_w" R1)"; awk -F'\t' '$1 ~ /DEFER|UNDECIDED/ {print "defer"; exit}' <<< "$o")" \
+    "$(awk -F'\t' '$1 ~ /DEFER/ {print "defer"; exit}' <<< "$nm_r2")|$(awk -F'\t' '$1 ~ /DEFER|UNDECIDED/ {print "defer"; exit}' <<< "$nm_r1")" \
     "defer|" "$nm_k world: r2 defers and r1 is clean from base"
 done
 ss_assert "ss-classifier-only-pre" \
-  "$(nm_cls "$GATE" "$NM_C" R1 | grep -c 'changes no core/scripts/ path')" "1" \
+  "$(grep -c 'changes no core/scripts/ path' <<< "$NM_R1_classifier")" "1" \
   "the classifier-only r1's own verdict is the core/scripts/ OK row, so that row's text cannot be the keep test"
 
 nm_out="$(bash "$GATE" --safe-stop "$NM_N/dist" "$(cat "$NM_N/B")" "$(cat "$NM_N/R2")" "$NM_N/cons" 2>/dev/null)"; nm_rc=$?
 ss_assert "ss-nomach" "${nm_out}|${nm_rc}" "|1" \
   "a VERSION-only r1 lands no machinery, so the walk names nothing and exits 1 though r1 does not defer"
 ss_assert "ss-nomach-row" \
-  "$(o="$(nm_cls "$GATE" "$NM_N" R2)"; awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $2; exit}' <<< "$o")" "-" \
+  "$(awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $2; exit}' <<< "$NM_R2_nomach")" "-" \
   "and the advisory says no safe stop exists, instead of sending the operator to a ref that lands nothing"
 ss_assert "ss-classifier-only" "$(nm_ss "$GATE" "$NM_C")" "r1" \
   "an r1 changing only a reconcile classifier IS the safe stop, though it changes no core/scripts/ path"
@@ -806,7 +832,9 @@ sc_cons() { # sc_cons <clean|carry|preclassify> -> a consumer at r1 with that pa
     > "$C/.claude/.ai-dlc-version"
 }
 
-# sc_ack <gate> -> "row=<0|1> acq=<n> pf=<n> carry=<n>" off one run's rows.
+# sc_run <gate> -> the gate's stdout over base..r2 and the consumer as it stands.
+sc_run() { bash "$1" "$SC/dist" "$SC_BASE" "$SC_R2" "$SC/cons" 2>/dev/null; }
+# sc_ack_of <captured sc_run output> -> "row=<0|1> acq=<n> pf=<n> carry=<n>" off one run's rows.
 #
 # SCORED AS A TUPLE, AND `row=` AND `pf=` ARE BOTH POSITIVE CONJUNCTS. The property under test is
 # an ABSENCE (`acq=0`), which is the shape a gate replaced by `exit 0` satisfies for free. So the
@@ -815,9 +843,8 @@ sc_cons() { # sc_cons <clean|carry|preclassify> -> a consumer at r1 with that pa
 #
 # `pf` KEYS ON "its slice self-updates cleanly" for the reason `ss_ack` does: the acquittal's own
 # text also tells the operator to pull, so the short token cannot separate the two rows.
-sc_ack() {
-  local o d
-  o="$(bash "$1" "$SC/dist" "$SC_BASE" "$SC_R2" "$SC/cons" 2>/dev/null)"
+sc_ack_of() {
+  local o="$1" d
   d="$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $3; exit}')"
   printf 'row=%s acq=%s pf=%s carry=%s\n' \
     "$([ -n "$d" ] && printf 1 || printf 0)" \
@@ -836,20 +863,21 @@ ss_assert "sc-walk-names-r1" \
 
 # B -- THE CONTROL, AND IT RUNS FIRST. No path carried, stamp at r1: the acquittal FIRES. Without
 # this the withheld arms below are claims about a sentence that might never appear on this tree.
-ss_assert "sc-nocarry" "$(sc_ack "$GATE")" "row=1 acq=1 pf=0 carry=0" \
+SC_OUT_CLEAN="$(sc_run "$GATE")"
+ss_assert "sc-nocarry" "$(sc_ack_of "$SC_OUT_CLEAN")" "row=1 acq=1 pf=0 carry=0" \
   "no carry row and a stamp at or past the named ref: the acquittal fires, unchanged"
 
 # A -- OFFENDER. One machinery path carried, same stamp, same range. The acquittal is withheld and
 # the original pull-first advice stands in its place.
 sc_cons carry
-ss_assert "sc-carried" "$(sc_ack "$GATE")" "row=1 acq=0 pf=1 carry=1" \
+ss_assert "sc-carried" "$(sc_ack_of "$(sc_run "$GATE")")" "row=1 acq=0 pf=1 carry=1" \
   "a carried machinery path withholds the acquittal: the stamp is ahead of a path that did not land"
 
 # C -- THE SAME GUARD ON THE SEED WHERE THE ROW'S RATIONALE IS MOST FALSE. `preclassify.sh` IS the
 # classifier engine the acquittal claims has landed. Kept as its own world rather than folded into
 # A because a fix keyed on the path's DIRECTORY -- `core/rules/` say -- passes A and fails here.
 sc_cons preclassify
-ss_assert "sc-carried-preclassify" "$(sc_ack "$GATE")" "row=1 acq=0 pf=1 carry=1" \
+ss_assert "sc-carried-preclassify" "$(sc_ack_of "$(sc_run "$GATE")")" "row=1 acq=0 pf=1 carry=1" \
   "the carried path being preclassify.sh itself is withheld too -- the engine the row says landed"
 
 # THE WALK IS UNAFFECTED, and this is the arm that would catch the refusal leaking into the nested
@@ -897,14 +925,13 @@ sc_engine() { # sc_engine <name> <nomanifest|norows|nopre> -> a gate copy whose 
   printf '%s\n' "$E/self-update-gate.sh"
 }
 
-# sc_und <gate> -> "row=<0|1> acq=<n> pf=<n> und=<n>" on the CARRIED consumer.
+# sc_und_of <captured sc_run output> -> "row=<0|1> acq=<n> pf=<n> und=<n>".
 #
 # PRESENCE-SHAPED ON BOTH HALVES. `und=1` demands arm C's UNDECIDED row be in the same output as
 # the withheld advisory -- without it a gate that simply printed nothing would satisfy `acq=0`,
 # and `pf=1` demands the honest pull-first wording actually replaced the acquittal.
-sc_und() {
-  local o d
-  o="$(bash "$1" "$SC/dist" "$SC_BASE" "$SC_R2" "$SC/cons" 2>/dev/null)"
+sc_und_of() {
+  local o="$1" d
   d="$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $3; exit}')"
   printf 'row=%s acq=%s pf=%s und=%s\n' \
     "$([ -n "$d" ] && printf 1 || printf 0)" \
@@ -920,12 +947,14 @@ SC_E_NOPRE="$(sc_engine nopre nopre)"
 # SELF-PROBE FIRST: each sabotaged engine must actually reach an UNDECIDED terminal AND stop
 # emitting the CARRY row. Without this the three arms below are absences over engines that might
 # simply be working, and they would pass against a gate that never looked.
+#
+# ONE RUN PER ENGINE, kept as SC_OUT_<engine>: the probe and the offender arm on an engine read the same output.
 sc_cons carry
 for sc_p in "noman=$SC_E_NOMAN" "norow=$SC_E_NOROW" "nopre=$SC_E_NOPRE"; do
+  sc_o="$(sc_run "${sc_p#*=}")"; printf -v "SC_OUT_${sc_p%%=*}" '%s' "$sc_o"
   ss_assert "sc-und-probe-${sc_p%%=*}" \
-    "$(bash "${sc_p#*=}" "$SC/dist" "$SC_BASE" "$SC_R2" "$SC/cons" 2>/dev/null |
-         awk -F'\t' '$1=="SELF-UPDATE-UNDECIDED"{u++} $1=="SELF-UPDATE-CARRY"{c++}
-                     END {printf "und=%d carry=%d", u+0, c+0}')" \
+    "$(awk -F'\t' '$1=="SELF-UPDATE-UNDECIDED"{u++} $1=="SELF-UPDATE-CARRY"{c++}
+                     END {printf "und=%d carry=%d", u+0, c+0}' <<< "$sc_o")" \
     "und=1 carry=0" "the sabotaged engine really cannot decide, and really emits no CARRY row"
 done
 
@@ -937,21 +966,19 @@ done
 # be resolved, the walk names nothing, and the advisory is the "no intermediate release" row --
 # never the acquittal. Asserted PRESENCE-shaped: the row's ref is `-`, beside arm C's UNDECIDED.
 # `norows` keeps machinery_paths intact, so it is the world that still reaches the acquittal branch.
-sc_none() { bash "$1" "$SC/dist" "$SC_BASE" "$SC_R2" "$SC/cons" 2>/dev/null |
-              awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $2; exit}'; }
-ss_assert "sc-und-nomanifest" "$(sc_und "$SC_E_NOMAN") ref=$(sc_none "$SC_E_NOMAN")" "row=1 acq=0 pf=0 und=1 ref=-" \
+sc_none_of() { awk -F'\t' '$1=="SELF-UPDATE-SAFE-STOP" {print $2; exit}' <<< "$1"; }
+ss_assert "sc-und-nomanifest" "$(sc_und_of "$SC_OUT_noman") ref=$(sc_none_of "$SC_OUT_noman")" "row=1 acq=0 pf=0 und=1 ref=-" \
   "machinery set EMPTY: the walk cannot resolve machinery, names no stop, and no acquittal is printed beside the UNDECIDED row"
-ss_assert "sc-und-norows" "$(sc_und "$SC_E_NOROW")" "row=1 acq=0 pf=1 und=1" \
+ss_assert "sc-und-norows" "$(sc_und_of "$SC_OUT_norow")" "row=1 acq=0 pf=1 und=1" \
   "bucket derivation returns no rows over a moving range: the acquittal is withheld beside the UNDECIDED row"
-ss_assert "sc-und-nopre" "$(sc_und "$SC_E_NOPRE") ref=$(sc_none "$SC_E_NOPRE")" "row=1 acq=0 pf=0 und=1 ref=-" \
+ss_assert "sc-und-nopre" "$(sc_und_of "$SC_OUT_nopre") ref=$(sc_none_of "$SC_OUT_nopre")" "row=1 acq=0 pf=0 und=1 ref=-" \
   "preclassify.sh absent entirely: no stop is named -- a partial install must not read as a landed one"
 
 # THE CONTROL THAT SITES THE STATE RATHER THAN A BLANKET REFUSAL, and it is the one that would
 # catch `machinery_at_or_past` simply returning 1. Intact engine, CLEAN consumer, same stamp: the
-# acquittal must still FIRE. `sc-nocarry` above asserts this on the shipped gate; this re-asserts
-# it in the same block as the three withholdings, where a blanket refusal would be visible.
-sc_cons clean
-ss_assert "sc-und-clean-control" "$(sc_und "$GATE")" "row=1 acq=1 pf=0 und=0" \
+# acquittal must still FIRE. It reads the run `sc-nocarry` above took in that state, through the reader the
+# three withholdings use, and adds that arm C's UNDECIDED row is absent there.
+ss_assert "sc-und-clean-control" "$(sc_und_of "$SC_OUT_CLEAN")" "row=1 acq=1 pf=0 und=0" \
   "an intact engine on a clean consumer still acquits -- the refusal is keyed on the state, not blanket"
 
 fi
@@ -1699,19 +1726,23 @@ ss_assert "rec-unwritable-control" \
 #
 # ITS OWN CONSUMER, BUILT HERE. `$VR_C1` has had its hook REWRITTEN by the input-digest arm above
 # — deliberately, since that arm's whole subject is a recorded input moving — and the hook decides
-# the gating set. Reusing it makes `range-control` read one OK row where the seed produces two,
-# which is a false red that looks exactly like the guard over-reaching.
+# the gating set, so no run below is made against it. `range-control` and `prewritten-control` ask about
+# the seed's own consumer over the real range: that is c1's run, and `c1.out` was taken BEFORE the rewrite.
 VR_RC="$(vr_cons rangecons)"
-vr_range() { # vr_range <gate> <base> <theirs> <dist> -> "und=<n> f2=<first-undecided-subject> ok=<n>"
-  local o
-  o="$(bash "$1" "$4" "$2" "$3" "$VR_RC" 2>/dev/null)"
+vr_range() { vr_range_of "$(bash "$1" "$4" "$2" "$3" "$VR_RC" 2>/dev/null)"; } # vr_range <gate> <base> <theirs> <dist>
+vr_range_of() { # vr_range_of <captured gate output> -> "und=<n> f2=<first-undecided-subject> ok=<n>"
+  local o="$1"
   printf 'und=%s f2=%s ok=%s\n' \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-UNDECIDED" {n++} END{print n+0}')" \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-UNDECIDED" {print $2; exit}')" \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-OK" {n++} END{print n+0}')"
 }
 
-ss_assert "range-bogus-theirs" "$(vr_range "$GATE" "$BASE" deadbeefcafe "$DIST")" \
+# ONE RUN on an unresolvable THEIRS, in its own consumer: its rows are read here and its record by
+# `range-recorded` below.
+VR_C4="$(vr_cons c4)"
+VR_OUT4="$(bash "$GATE" "$DIST" "$BASE" deadbeefcafe "$VR_C4" 2>/dev/null)"
+ss_assert "range-bogus-theirs" "$(vr_range_of "$VR_OUT4")" \
   "und=1 f2=deadbeefcafe ok=0" \
   "an unresolvable THEIRS yields one UNDECIDED row NAMING that ref and no OK row at all"
 ss_assert "range-bogus-base" "$(vr_range "$GATE" deadbeefcafe "$THEIRS" "$DIST")" \
@@ -1735,7 +1766,7 @@ ss_assert "range-tree-theirs" "$(vr_range "$GATE" "$BASE" "$VR_TREE" "$DIST")" \
 # THE CONTROL, AND IT IS THE ARM THAT SEPARATES A REFUSAL FROM A GATE THAT REFUSES EVERYTHING.
 # The real range is the input the guard must NOT touch: it carries OK rows and exactly one
 # UNDECIDED, gate-agree.sh's, which the differential arms at the top of this fixture already own.
-VR_RANGE_GOT="$(vr_range "$GATE" "$BASE" "$THEIRS" "$DIST")"
+VR_RANGE_GOT="$(vr_range_of "$(cat "$VR/c1.out")")"
 ss_assert "range-control" "$VR_RANGE_GOT" \
   "und=1 f2=gate-agree.sh ok=2" \
   "the real range is untouched: two OK rows and the one UNDECIDED the differential produces"
@@ -1750,8 +1781,6 @@ ss_assert "range-not-a-repo" "$(vr_range "$GATE" "$BASE" "$THEIRS" "$VR_NR")" \
 
 # THE REFUSAL IS STILL RECORDED. An UNDECIDED with no artifact is the same hole for the runner as
 # an OK with no artifact, and the header must say which endpoint failed to resolve.
-VR_C4="$(vr_cons c4)"
-bash "$GATE" "$DIST" "$BASE" deadbeefcafe "$VR_C4" >/dev/null 2>&1
 VR_REC4="$(vr_newest "$VR_C4")"
 ss_assert "range-recorded" \
   "$(sed -n 's/^# theirs-sha: *//p' "${VR_REC4:-/dev/null}" | head -1)|$(sed -n 's/^# verdict: *//p' "${VR_REC4:-/dev/null}" | head -1)" \
@@ -1793,9 +1822,8 @@ ss_assert "prewritten-pre" \
   "$(git -C "$DIST" rev-parse "${THEIRS}:core/scripts/gate-defer.sh")" \
   "the simulated write really put the consumer's copy at theirs, so the arm below has its subject"
 
-vr_pw_scan() { # vr_pw_scan <gate> <consumer> -> "und=<n> ok=<n> pw=<n>"
-  local o
-  o="$(bash "$1" "$DIST" "$BASE" "$THEIRS" "$2" 2>/dev/null)"
+vr_pw_scan_of() { # vr_pw_scan_of <captured gate output> -> "und=<n> ok=<n> pw=<n>"
+  local o="$1"
   printf 'und=%s ok=%s pw=%s\n' \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-UNDECIDED" {n++} END{print n+0}')" \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1=="SELF-UPDATE-OK" {n++} END{print n+0}')" \
@@ -1806,13 +1834,13 @@ vr_pw_scan() { # vr_pw_scan <gate> <consumer> -> "und=<n> ok=<n> pw=<n>"
 # and ZERO OK rows. The `pw=` cell is what separates this arm from a gate that went UNDECIDED for
 # some other reason -- the range guard, an unreadable script, an empty machinery set all produce
 # UNDECIDED too, and only this row's own wording says WHICH question could not be asked.
-ss_assert "prewritten-refused" "$(vr_pw_scan "$GATE" "$VR_PW")" "und=4 ok=0 pw=4" \
+ss_assert "prewritten-refused" "$(vr_pw_scan_of "$(bash "$GATE" "$DIST" "$BASE" "$THEIRS" "$VR_PW" 2>/dev/null)")" "und=4 ok=0 pw=4" \
   "a gate run after the slice was written refuses every gating script: cur and new are one file, so their agreement answers nothing"
 
-# THE CONTROL, ONE PROPERTY APART AND IN THE SAME RUN. The same gate, the same range, a consumer
-# whose copies are still at BASE: the ordinary verdicts return untouched. Without this the arm
+# THE CONTROL, ONE PROPERTY APART. The same gate, the same range, a consumer whose copies are still at
+# BASE -- c1's run, read from its stdout: the ordinary verdicts return untouched. Without this the arm
 # above is satisfied by a gate that refuses everything.
-VR_PWC_GOT="$(vr_pw_scan "$GATE" "$VR_RC")"
+VR_PWC_GOT="$(vr_pw_scan_of "$(cat "$VR/c1.out")")"
 ss_assert "prewritten-control" "$VR_PWC_GOT" "und=1 ok=2 pw=0" \
   "...while the un-written consumer keeps its two OK rows and its one differential UNDECIDED, so the refusal reads the tree"
 
@@ -1863,7 +1891,8 @@ ss_assert "prewritten-nm-seed" \
   "core/scripts/modeonly.sh,core/scripts/moved.sh,|same-blob" \
   "the mode-only script IS in the range's changed set while its blob never moved, so it reaches the loop and only the second conjunct can excuse it"
 
-pw_rows() { pw_rows_of "$(bash "$1" "$PW/dist" "$PW_BASE" "$PW_THEIRS" "$PW/cons" 2>/dev/null)" "$2"; }
+# One run of this world; both arms below read it.
+PW_OUT="$(bash "$GATE" "$PW/dist" "$PW_BASE" "$PW_THEIRS" "$PW/cons" 2>/dev/null)"
 pw_rows_of() { # pw_rows_of <captured gate output> <script> -> "<status>|<pw-marker>"
   local o="$1"
   printf '%s|%s\n' \
@@ -1871,9 +1900,9 @@ pw_rows_of() { # pw_rows_of <captured gate output> <script> -> "<status>|<pw-mar
     "$(printf '%s\n' "$o" | awk -F'\t' -v s="$2" '$2 == s && $3 ~ /ALREADY at theirs/ {print "pw"; exit}')"
 }
 
-ss_assert "prewritten-nm-offender" "$(pw_rows "$GATE" moved.sh)" "SELF-UPDATE-UNDECIDED|pw" \
+ss_assert "prewritten-nm-offender" "$(pw_rows_of "$PW_OUT" moved.sh)" "SELF-UPDATE-UNDECIDED|pw" \
   "the script the range genuinely changed, held at theirs by the consumer, is refused"
-ss_assert "prewritten-nearmiss" "$(pw_rows "$GATE" modeonly.sh)" "SELF-UPDATE-OK|" \
+ss_assert "prewritten-nearmiss" "$(pw_rows_of "$PW_OUT" modeonly.sh)" "SELF-UPDATE-OK|" \
   "...while the mode-only script beside it, at theirs for a reason the pull did not create, keeps its ordinary verdict"
 
 
@@ -1999,13 +2028,14 @@ pl_drive() { # pl_drive <gate> <world> -> path of the gate's stdout, from a fres
 }
 # "<status>|<tags>", tags a `+`-joined subset of {landed, pw, ng}. Compared by EXACT equality, so a
 # row carrying the acquittal marker AND the refusal marker cannot pass for either.
-pl_row() { # pl_row <gate> <world> <script>
-  awk -F'\t' -v s="$3" '$2 == s {
+pl_row() { pl_row_of "$(pl_drive "$1" "$2")" "$3"; } # pl_row <gate> <world> <script>
+pl_row_of() { # pl_row_of <file pl_drive named> <script>
+  awk -F'\t' -v s="$2" '$2 == s {
       t = ""
       if ($3 ~ /landed by the prior self-update/) t = t (t == "" ? "" : "+") "landed"
       if ($3 ~ /ALREADY at theirs/)              t = t (t == "" ? "" : "+") "pw"
       if ($3 ~ /^not gating/)                    t = t (t == "" ? "" : "+") "ng"
-      print $1 "|" t; exit }' "$(pl_drive "$1" "$2")"
+      print $1 "|" t; exit }' "$1"
 }
 
 PL_W1="$(pl_world w1 "$PL_MID" "$PL_BASE" "$PL_HOOK_RUN")"; pl_stamp "$PL_W1" "$PL_MID"
@@ -2038,12 +2068,14 @@ ss_assert "pl-seed" \
 
 # W1 CARRIES ITS OWN CONTROL ROW: late.sh, at base and gating, gets the ordinary OK with NO marker,
 # so the two rows prove both scripts reached the differential side of the not-gating terminal.
-ss_assert "pl-w1-landed" "$(pl_row "$GATE" "$PL_W1" moved.sh);$(pl_row "$GATE" "$PL_W1" late.sh)" \
+PL_O1="$(pl_drive "$GATE" "$PL_W1")"
+ss_assert "pl-w1-landed" "$(pl_row_of "$PL_O1" moved.sh);$(pl_row_of "$PL_O1" late.sh)" \
   "SELF-UPDATE-OK|landed;SELF-UPDATE-OK|" \
   "a gating script the prior self-update at mid wrote, committed, stamp still at mid, is acquitted as landed -- while its unwritten sibling keeps the ordinary verdict"
 ss_assert "pl-w2-poststamp" "$(pl_row "$GATE" "$PL_W2" moved.sh)" "SELF-UPDATE-UNDECIDED|pw" \
   "...the same tree with the stamp rewritten to theirs is a post-write re-run, and is refused (A2)"
-ss_assert "pl-w3-prestamp" "$(pl_row "$GATE" "$PL_W3" late.sh);$(pl_row "$GATE" "$PL_W3" moved.sh)" \
+PL_O3="$(pl_drive "$GATE" "$PL_W3")"
+ss_assert "pl-w3-prestamp" "$(pl_row_of "$PL_O3" late.sh);$(pl_row_of "$PL_O3" moved.sh)" \
   "SELF-UPDATE-UNDECIDED|pw;SELF-UPDATE-OK|landed" \
   "written and committed but not yet re-stamped: late.sh, which mid..theirs changes, is refused (A3) while moved.sh in the same run is acquitted"
 ss_assert "pl-w4-applying" "$(pl_row "$GATE" "$PL_W4" moved.sh)" "SELF-UPDATE-UNDECIDED|pw" \
@@ -2171,7 +2203,8 @@ PP_HOOK_GREEN='exit 0'
 
 # 1. NO pre-push ROW ON A NON-REPOSITORY OR A HEALTHY REPOSITORY. The gate judges no push on either;
 #    the differential's own DEFER/SAFE-STOP pair is what remains, so the scan is not reading a dead gate.
-ss_assert "pp-nonrepo-silent" "$(pp_scan "$GATE" "$(vr_cons ppnonrepo)")" \
+seed_run
+ss_assert "pp-nonrepo-silent" "$(pp_scan_of "$SEED_OUT")" \
   "pp=none sum=1 ss=1 und=1" \
   "the seed's consumer is a bare directory: no pre-push row, and the differential's DEFER/SAFE-STOP pair is what remains"
 pp_mk PP_GREEN green "$PP_HOOK_GREEN" hooksPath yes
@@ -2191,19 +2224,19 @@ PP_SENT_HOOK="$(printf 'touch "%s/sentinel"' "$PP/sent")"
 rm -rf "$PP/sent"; mkdir -p "$PP/sent"
 pp_mk PP_ENC enc "$PP_SENT_HOOK" hooksPath yes
 rm -rf "$PP_ENC/sub"; cp -R "$CONS" "$PP_ENC/sub"; rm -rf "$PP_ENC/sub/.git" "$PP_ENC/sub/_bmad-output"
-# pp_layout <gate> <consumer> -> count of pre-push UNDECIDED rows whose text NAMES the layout. Presence-
+# pp_layout_of <captured gate output> -> count of pre-push UNDECIDED rows whose text NAMES the layout. Presence-
 # shaped on the message, because a status count alone passes against any other UNDECIDED (an unborn
 # HEAD, a detached one).
-pp_layout() { pp_layout_of "$(bash "$1" "$DIST" "$BASE" "$THEIRS" "$2" 2>/dev/null)"; }
-pp_layout_of() { # pp_layout_of <captured gate output>
+pp_layout_of() {
   printf '%s\n' "$1" \
     | awk -F'\t' '$1 == "SELF-UPDATE-UNDECIDED" && $2 == "pre-push" && $3 ~ /UNSUPPORTED LAYOUT/ && $3 ~ /subdirectory of the enclosing repository/ {n++} END{print n+0}'
 }
-pp_enc_row="$(pp_scan "$GATE" "$PP_ENC/sub")"; pp_enc_hit="$([ -e "$PP/sent/sentinel" ] && echo written || echo absent)"
+# One run; both arms read it, and the sentinel is read after it.
+pp_enc_out="$(bash "$GATE" "$DIST" "$BASE" "$THEIRS" "$PP_ENC/sub" 2>/dev/null)"
+pp_enc_row="$(pp_scan_of "$pp_enc_out")"; pp_enc_hit="$([ -e "$PP/sent/sentinel" ] && echo written || echo absent)"
 ss_assert "pp-enclosed-undecided" "$pp_enc_row|$pp_enc_hit" "pp=SELF-UPDATE-UNDECIDED sum=0 ss=0 und=1|absent" \
   "a consumer that is a subdirectory of an enclosing repository is UNDECIDED on pre-push, which SKILL.md step 2 stops on, and the enclosing repository's hook is never run"
-rm -f "$PP/sent/sentinel"
-ss_assert "pp-enclosed-names-layout" "$(pp_layout "$GATE" "$PP_ENC/sub")" "1" \
+ss_assert "pp-enclosed-names-layout" "$(pp_layout_of "$pp_enc_out")" "1" \
   "...and the row names the unsupported layout, so the operator reads the remedy and not just a status"
 rm -f "$PP/sent/sentinel"
 # A HEALTHY CONSUMER REACHED BY A MISCASED PATH IS NOT ENCLOSED. On case-insensitive APFS bash's
@@ -2677,22 +2710,24 @@ SG_REAL_MKTEMP="$(command -v mktemp)"
 printf '#!/bin/bash\ncase "$*" in\n  *self-update-gate-XXXXXX*) d="$(%s "$@")" || exit $?; mkdir "$d/gating"; echo fired >> %s/fired; printf "%%s\\n" "$d" ;;\n  *) exec %s "$@" ;;\nesac\n' \
   "$SG_REAL_MKTEMP" "$SG" "$SG_REAL_MKTEMP" > "$SG/mktemp"
 chmod +x "$SG/mktemp"
-# sg_scan <gate> <stubbed:yes|no> -> "und=<n> defer=<n> fired=<n>" on the base seed
+# sg_scan_of <captured gate output> -> "und=<n> defer=<n> fired=<n>" on the base seed. `fired` counts the
+# stub's log, so each caller clears that log first.
 #   und   UNDECIDED rows naming the gating-script set's staging
 #   defer gate-defer.sh's own DEFER row, which only the differential loop can emit
-sg_scan() {
-  local o
-  rm -f "$SG/fired"
-  if [ "$2" = yes ]; then o="$(PATH="$SG:$PATH" bash "$1" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>/dev/null)"
-  else o="$(bash "$1" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>/dev/null)"; fi
+sg_scan_of() {
+  local o="$1"
   printf 'und=%s defer=%s fired=%s\n' \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1 == "SELF-UPDATE-UNDECIDED" && $3 ~ /^the gating-script set could not be staged/' | grep -c .)" \
     "$(printf '%s\n' "$o" | awk -F'\t' '$1 == "SELF-UPDATE-DEFER" && $2 == "gate-defer.sh"' | grep -c .)" \
     "$(grep -c . "$SG/fired" 2>/dev/null || echo 0)"
 }
-ss_assert "stage-gating-refused" "$(sg_scan "$GATE" yes)" "und=1 defer=0 fired=1" \
+rm -f "$SG/fired"
+sg_out="$(PATH="$SG:$PATH" bash "$GATE" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>/dev/null)"
+ss_assert "stage-gating-refused" "$(sg_scan_of "$sg_out")" "und=1 defer=0 fired=1" \
   "a gating-script set that cannot be staged is UNDECIDED, and the stub that broke it is shown to fire"
-ss_assert "stage-gating-healthy" "$(sg_scan "$GATE" no)" "und=0 defer=1 fired=0" \
+rm -f "$SG/fired"
+seed_run
+ss_assert "stage-gating-healthy" "$(sg_scan_of "$SEED_OUT")" "und=0 defer=1 fired=0" \
   "the same seed unstubbed reaches the differential and defers on gate-defer.sh, so the refusal is the staging write"
 rm -rf "$SG"
 
@@ -2800,17 +2835,16 @@ qw_run() {
     LC_ALL=en_US.UTF-8 bash "$1" "$2/dist" "$(cat "$2/B")" "$(cat "$2/T")" "$2/cons" 2>/dev/null
   fi
 }
-# qs_scan <gate> <locale> -> "plain=<status> cafe=<status|none>" for the script world
-qs_scan() {
-  local o
-  o="$(qw_run "$1" "$QW/s" "$2")"
+# qs_scan_of <captured qw_run output> -> "plain=<status> cafe=<status|none>" for the script world
+qs_scan_of() {
+  local o="$1"
   printf 'plain=%s cafe=%s\n' \
     "$(printf '%s\n' "$o" | awk -F'\t' '$2 == "plain.sh" {print $1; exit}')" \
     "$(printf '%s\n' "$o" | awk -F'\t' -v n="$QU.sh" '$2 == n {f=$1; exit} END {print (f == "" ? "none" : f)}')"
 }
-# qn_scan <gate> <locale> -> the sorted set of per-script row subjects for the script world
-qn_scan() {
-  qw_run "$1" "$QW/s" "$2" | awk -F'\t' '$1 ~ /^SELF-UPDATE-(OK|DEFER|UNDECIDED)$/ && $2 != "-" && $2 !~ /[.]md$/ {print $2}' \
+# qn_scan_of <captured qw_run output> -> the sorted set of per-script row subjects for the script world
+qn_scan_of() {
+  awk -F'\t' '$1 ~ /^SELF-UPDATE-(OK|DEFER|UNDECIDED)$/ && $2 != "-" && $2 !~ /[.]md$/ {print $2}' <<< "$1" \
     | LC_ALL=C sort -u | tr '\n' ','
 }
 # qr_scan <gate> <locale> -> "r2=<n> ok=<n>" for the rulebook world
@@ -2822,9 +2856,10 @@ qr_scan() {
     "$(printf '%s\n' "$o" | awk -F'\t' '$1 == "SELF-UPDATE-OK" && $2 == "-"' | grep -c .)"
 }
 for qloc in utf8 c; do
-  ss_assert "quote-script-$qloc" "$(qs_scan "$GATE" "$qloc")" "plain=SELF-UPDATE-OK cafe=SELF-UPDATE-DEFER" \
+  qw_o="$(qw_run "$GATE" "$QW/s" "$qloc")" # one run of the script world per locale; the next two arms read it
+  ss_assert "quote-script-$qloc" "$(qs_scan_of "$qw_o")" "plain=SELF-UPDATE-OK cafe=SELF-UPDATE-DEFER" \
     "($qloc) a changed gating script named café.sh is invoked, changed and deferred on, beside a plain one that passes"
-  sd_assert "quote-names-$qloc" "$(qn_scan "$GATE" "$qloc")" "a1.sh,a2.sh,ca.sh,$QU.sh,dq.sh,ea.sh,ha.sh,ka.sh,plain.sh,semi.sh,sq.sh," \
+  sd_assert "quote-names-$qloc" "$(qn_scan_of "$qw_o")" "a1.sh,a2.sh,ca.sh,$QU.sh,dq.sh,ea.sh,ha.sh,ka.sh,plain.sh,semi.sh,sq.sh," \
     "($qloc) every delimited hook name yields exactly its own row, two on one line yield two, and , : = # end a name"
   sd_assert "quote-r2-$qloc" "$(qr_scan "$GATE" "$qloc")" "r2=0 ok=1" \
     "($qloc) a consumer already holding theirs' café.md is not about to change it, so no rulebook DEFER"
@@ -2971,20 +3006,24 @@ dl_world() { # dl_world <dir> <delete|rename> -> <dir>/{dist,B,T} and the four c
 }
 dl_world "$DL/del" delete
 dl_world "$DL/ren" rename
-# dl_scan <gate> <world> <consumer> -> "r3=<bracketed paths|none> term=<OK|DEFER|...>"
-dl_scan() {
-  local o r t
-  o="$(LC_ALL=en_US.UTF-8 bash "$1" --no-safe-stop-advice "$DL/$2/dist" "$(cat "$DL/$2/B")" "$(cat "$DL/$2/T")" "$DL/$2/$3" 2>/dev/null)"
+# dl_run <gate> <world> <consumer> -> the gate's stdout rows
+dl_run() {
+  LC_ALL=en_US.UTF-8 bash "$1" --no-safe-stop-advice "$DL/$2/dist" "$(cat "$DL/$2/B")" "$(cat "$DL/$2/T")" "$DL/$2/$3" 2>/dev/null
+}
+# dl_scan <gate> <world> <consumer>, and dl_scan_of <captured dl_run output> -> "r3=<bracketed paths|none> term=<OK|DEFER|...>"
+dl_scan() { dl_scan_of "$(dl_run "$1" "$2" "$3")"; }
+dl_scan_of() {
+  local o="$1" r t
   r="$(printf '%s\n' "$o" | awk -F'\t' '$1 == "SELF-UPDATE-DEFER" && $2 == "deletion-coupled-fixtures" {print $3; exit}' | grep -o '\[[^]]*\]' | tr -d '\n')"
   t="$(printf '%s\n' "$o" | awk -F'\t' '$1 ~ /^SELF-UPDATE-/ && $2 == "-" {sub(/^SELF-UPDATE-/, "", $1); print $1; exit}')"
   printf 'r3=%s term=%s\n' "${r:-none}" "${t:-none}"
 }
-# dl_msg <gate> <world> <consumer> -> "cannot be green on its own" when the terminal DEFER row carries it, else "none"
-dl_msg() {
-  LC_ALL=en_US.UTF-8 bash "$1" --no-safe-stop-advice "$DL/$2/dist" "$(cat "$DL/$2/B")" "$(cat "$DL/$2/T")" "$DL/$2/$3" 2>/dev/null \
-    | awk -F'\t' '$1 == "SELF-UPDATE-DEFER" && $2 == "-" && $3 ~ /cannot be green on its own/ {print "cannot be green on its own"; f=1; exit} END{if (!f) print "none"}'
+# dl_msg_of <captured dl_run output> -> "cannot be green on its own" when the terminal DEFER row carries it, else "none"
+dl_msg_of() {
+  awk -F'\t' '$1 == "SELF-UPDATE-DEFER" && $2 == "-" && $3 ~ /cannot be green on its own/ {print "cannot be green on its own"; f=1; exit} END{if (!f) print "none"}' <<< "$1"
 }
-sd_assert "del-held" "$(dl_scan "$GATE" del held) $(dl_msg "$GATE" del held)" "r3=[tests/fixtures/x/b.sh] term=DEFER cannot be green on its own" \
+dl_o="$(dl_run "$GATE" del held)"
+sd_assert "del-held" "$(dl_scan_of "$dl_o") $(dl_msg_of "$dl_o")" "r3=[tests/fixtures/x/b.sh] term=DEFER cannot be green on its own" \
   "a pull deleting core/fixtures/x/b.sh, which the consumer holds at tests/fixtures/x/b.sh, DEFERs naming it, and the terminal row says the slice cannot be green on its own"
 sd_assert "del-lack" "$(dl_scan "$GATE" del lack)" "r3=none term=OK" \
   "the same pull against a consumer that already lacks every deleted file has no R3 row and stays OK"

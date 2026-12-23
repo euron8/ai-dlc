@@ -19,6 +19,43 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1366.0] - 2026-12-22
+
+### A copied message in the transcript no longer decides which skill a session is running (BL-1357)
+
+- For every project. Eleven hooks ask whether a session last ran `/ai-dlc` or `/ai-dlc-update`, and act on the answer: for example, `/ai-dlc-update` may commit while a sprint has agents in flight, and `/ai-dlc` may not. Claude Code also writes `api-request-blob` lines, copies of earlier messages, into the transcript. In a session that ran both skills, such a copy could bring back the older one. The hooks now ignore those lines.
+- Gate check 25 counts work the lead went on with after an operator message, and leaves out a session running `/ai-dlc-update`. It decides that the same way as the hooks, and now ignores the copies too.
+- A NUL byte near the start of a transcript no longer hides the skill from these hooks.
+- No real session on record got a wrong answer from this. In 278 lead transcripts of one project, a copy never changed the answer; only one of those sessions had run both skills.
+- The hooks start no more programs than before.
+
+
+### The snapshot check no longer misses a changed line because two characters sort alike (BL-819)
+
+- For a project whose pipeline snapshot holds emoji, arrows or other non-ASCII text. The check that looks for snapshot lines deleted without being moved to the history file compared lines by the sorting rules of your locale. Under `en_US.UTF-8` those rules treat some different characters as equal, one emoji and another for example. A line rewritten with such a change counted as still present, so the check could pass while the old text was gone. With 50 lines changed this way it reported 0 destroyed; it now reports 50.
+- The same holds for the check made before a snapshot is written: such a write is now refused when it reaches the limit of 40 lines.
+- Lines moved to the history file unchanged still count as kept, in every locale tested.
+- One byte that your locale cannot read, in any tracked markdown file, no longer stops the check from reading the rest. Before, it could end with an error about an empty corpus, or report 0 lines removed when 50 were. The deleted lines named in the failure message are shown even when they hold such a byte.
+- At a gate, the check could also report 0 lines removed when many were. This happened when the old snapshot held a NUL byte, when the deleted lines began with `--`, when git was set to always use colour, or when git attributes turned the text diff off for markdown files or sent it through another program. It now reads the deleted lines in all of these cases. The fault was there before this release.
+- If `sort` or `comm` failed while the check ran, the check could print PASS over an incomplete list. It now prints an ERROR saying nothing was judged, and exits 2, which at the gate means it could not evaluate. This fault too was there before this release. The snapshot writer still accepts a write when the check ends this way.
+
+Two behaviour changes to know about:
+
+- Lines that differ only in characters your locale ignores now count as destroyed. A rewrite that passed before can fail; move the old lines to the history file, as for any other change.
+- Only ASCII blanks are trimmed from the ends of a line before comparing. A blank that only your locale knows, such as the ideographic space U+3000, is now part of the line, so a moved line that gained or lost one at either end counts as destroyed.
+
+### For anyone changing AI/DLC itself: the snapshot check's test covers locales (BL-819)
+
+- `snapshot-conservation` now runs changed, moved and unreadable lines under `en_US.UTF-8`, `ja_JP.SJIS`, `zh_CN.GBK`, `ja_JP.eucJP` and `C` as a gate does, after a write; under `en_US.UTF-8` it also runs them as the snapshot writer does, before one. It also makes `sort` and `comm` fail. In this repo a missing locale ends the test in FIXTURE BROKEN. On a project it prints SKIP, names what it did not check, and runs the rest.
+
+
+### The self-update gate's test does less repeated work (BL-878)
+
+- The installed test of `self-update-gate.sh` runs as four fixtures: `self-update-gate`, `-b`, `-c` and `-d`. It often started the gate again for a check when nothing the gate reads had changed. 27 of those starts are gone, from three of the four fixtures, and the checks read one shared output instead.
+- It checks the same things, with the same names and messages. One check is stricter: `safe-stop-pre2` now fails if the gate prints nothing.
+- The gate itself is unchanged.
+- After the update, once: these four fixtures run again on your next push.
+
 ## [0.1365.0] - 2026-12-22
 
 ### A push no longer skips a test because the submodule was empty when the test was traced (BL-1351)

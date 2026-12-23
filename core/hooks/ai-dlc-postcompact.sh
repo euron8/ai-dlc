@@ -59,7 +59,7 @@ fi
 if [ -n "$_EV_TP" ] && [ -r "$_EV_TP" ]; then
   TRANSCRIPT="$_EV_TP"
   # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
-  LAST_SKILL=$(grep -oE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"' "$TRANSCRIPT" 2>/dev/null | tail -1)
+  LAST_SKILL=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -aoE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"')
   case "$LAST_SKILL" in
     *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') exit 0 ;;
   esac

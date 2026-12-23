@@ -8624,7 +8624,7 @@ fi
 #          of the pause gate) that precede its generic `*/_bmad-output/*|_bmad-output/*)` arm --
 #          the writes the hook allows while paused. Validator side: one `"<pattern>",` per line
 #          between its `>>> I128 PAUSE-WRITE ALLOW ARMS` and `<<< I128 PAUSE-WRITE ALLOW ARMS` lines.
-#   ERE    the hook's session-marker scan pattern, the single-quoted `grep -oE` argument on the
+#   ERE    the hook's session-marker scan pattern, the single-quoted `grep -aoE` argument on the
 #          line after its I126 opener. Validator side: the String.raw body on the line after its
 #          `>>> I128 UPDATER MARKER ERE` opener. I126 cannot carry it: its grammar requires a
 #          `LAST_SKILL=` line, which a JS copy is not.
@@ -8670,8 +8670,10 @@ fi
 # here, not normalised: this arm does not parse case bodies, and a shape it cannot classify must
 # fail loudly. (3) An allow pattern carrying `?`, `[`, a quote or a backslash is REFUSE-PATTERN,
 # because Check B's caseGlobRe converts only `*`; the live allow region has 0 such patterns
-# against 43 non-comment hook lines carrying `?` or `[` elsewhere. (4) The ERE is cut between
-# fixed delimiters, never by regex, so the brace and backslashes inside it are bytes, not syntax.
+# against 43 non-comment hook lines carrying `?` or `[` elsewhere. (4) The ERE is cut from
+# `grep -aoE '` to the next single quote, which must be followed by `)`, or the side is ERE-EMPTY.
+# The blob filter's own quoted pattern stands before that anchor, so it is never read as the ERE. The
+# cut is index()/substr(), never a regex: the brace and backslashes inside it are bytes, not syntax.
 # (5) XERE, measured on the live tree: 0 findings, ERE equal; `grep -qE '` is on 1 hook line,
 # `' <<< "$EXPLORE_PROMPT"` on 1, the same one (control: an impossible token on 0). The key is
 # BOTH fixed strings on one line, so a second `grep -qE` added elsewhere in the hook stays outside
@@ -8693,8 +8695,8 @@ function arm(p) {
 function shape(s) { if (!(cur in hshape)) hshape[cur] = s }
 FNR == 1 { start("real", (FILENAME == hf) ? "hook" : "val") }
 role == "hook" && wantere {
-  wantere = 0; a = index($0, "grep -oE " q); b = index($0, q " \"$TRANSCRIPT\"")
-  if (a && b > a) here[cur] = substr($0, a + 10, b - a - 10)
+  wantere = 0; a = index($0, "grep -aoE " q); l = substr($0, a + 11); b = index(l, q)
+  if (a && b && substr(l, b, 2) == q ")") here[cur] = substr(l, 1, b - 1)
 }
 role == "hook" && index($0, i126) { wantere = 1; next }
 role == "hook" && (a = index($0, "grep -qE " q)) && (b = index($0, q " <<< \"$EXPLORE_PROMPT\"")) && b > a {
@@ -8786,7 +8788,7 @@ else
       ALLOW-DIFFER:*) err "I128 Check B's pause-write allow list in $i128_val has drifted from the empty-bodied arms before the generic _bmad-output arm of $i128_hook:${i128_v#ALLOW-DIFFER:}. Check B would score a write the hook allows while paused as a steamroll, or acquit one the hook denies. Copy the hook's case pattern verbatim into PAUSE_WRITE_ALLOW." ;;
       ERE-DIFFER:explore) err "I128 the Explore role ERE in $i128_val (line after its '$i128_vxo' opener) is not byte-identical to the grep -qE pattern on $i128_hook's '<<< \"\$EXPLORE_PROMPT\"' line. Check B would acquit an Explore dispatch whose prompt the hook treats as a role citation, or count one the hook allows. Copy the hook's pattern verbatim into EXPLORE_ROLE_ERE." ;;
       CONSTRUCT-DIFFER:*) i128_cs="${i128_v#CONSTRUCT-DIFFER:}"; err "I128 the RegExp construction line after $i128_val's '${i128_cs%%:*}' ERE terminator is not exactly the one that tests that ERE: it reads '${i128_cs#*:}'. The ERE bytes this arm compares would then not be the RegExp Check B tests, and a different literal would read as agreement. Restore it to '$i128_xcon' (explore) or '$i128_econ' (updater)." ;;
-      ERE-DIFFER) err "I128 the updater-marker ERE in $i128_val (line after its '$i128_veo' opener) is not byte-identical to the grep -oE pattern on the line after $i128_hook's I126 opener. Check B would decide 'updater session' differently from the hook that allows its calls." ;;
+      ERE-DIFFER) err "I128 the updater-marker ERE in $i128_val (line after its '$i128_veo' opener) is not byte-identical to the grep -aoE pattern on the line after $i128_hook's I126 opener. Check B would decide 'updater session' differently from the hook that allows its calls." ;;
       REFUSE-SHAPE:*) err "I128 cannot classify a line in the case region of $i128_hook's pause-write arm, before its generic _bmad-output arm: '${i128_v#REFUSE-SHAPE:}'. This arm reads only an empty-bodied '<pattern>) ;;' arm (a trailing comment, ');;', or the pattern and ';;' on two ADJACENT lines); any other shape there, a comment or blank line between a pattern and its ';;' included,, a ': ;;' no-op body included, may be a write the hook allows that Check B cannot see, so it is refused rather than read as agreement. Respell it as '<pattern>) ;;'." ;;
       REFUSE-PATTERN:*) err "I128 an allow arm of $i128_hook carries a quote, backslash, '?' or '[' ('${i128_v#REFUSE-PATTERN:}'). Check B converts only '*' to a regex and takes every other byte literally, so this pattern would compare equal here and match differently there. Spell the arm with literal bytes and '*' only." ;;
       EMPTY:*|ERE-EMPTY:*|ANCHOR:*) err "I128 derived nothing comparable (${i128_v}): an anchor this arm keys on has moved or a side has zero members, and an empty side compares equal to an empty side." ;;

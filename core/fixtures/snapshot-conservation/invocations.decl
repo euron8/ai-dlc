@@ -1,4 +1,4 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); starts are run.sh, seed.sh, the cli cells of cells.decl and the two starts of the failing `sort` stub, every other drive in process (BL-878).
-7 *
+# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output); starts are run.sh, seed.sh, the cli cells of cells.decl and the six starts of the failing `sort` and `comm` stubs, every other drive in process (BL-878).
+11 *
 3 core/scripts/validate-snapshot-conservation.sh
-20 inproc:core/scripts/validate-snapshot-conservation.sh
+47 inproc:core/scripts/validate-snapshot-conservation.sh

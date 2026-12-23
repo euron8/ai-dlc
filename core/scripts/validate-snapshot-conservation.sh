@@ -80,13 +80,14 @@
 #                          history file, counted as surviving.
 #   -h, --help             print this header.
 #
-# Also honoured: AI_DLC_SNAPSHOT_CONSERVATION_MIN_LEN, the character length below
+# Also honoured: AI_DLC_SNAPSHOT_CONSERVATION_MIN_LEN, the length, as awk counts it, below
 # which a removed line is not treated as a record. Default 20.
 #
 # EXIT CODES
 #   0  conserved, or not applicable (no usable base -- first sprint, no gate yet)
 #   1  destruction at or above the floor
-#   2  cannot evaluate (not a git repo, unparseable gate metrics, bad arguments)
+#   2  cannot evaluate (not a git repo, unparseable gate metrics, bad arguments,
+#      a stage of the comparison that failed)
 #
 # A zero is never printed bare. Every run emits base_sha, lines_removed and
 # lines_destroyed, so "nothing was destroyed" and "nothing was examined" can be told
@@ -251,7 +252,7 @@ if [ -z "$BASE" ]; then
   if [ -z "$BASE" ]; then
     say "snapshot            : $SNAPSHOT"
     say "base_sha            : none"
-    say "gate_shas_recorded  : $(printf '%s\n' "$SHAS" | sort -u | wc -l | tr -d ' ')"
+    say "gate_shas_recorded  : $(printf '%s\n' "$SHAS" | LC_ALL=C sort -u | wc -l | tr -d ' ')"
     say "lines_removed       : 0"
     say "lines_destroyed     : 0"
     say "verdict             : NOT-APPLICABLE -- EXAMINED NOTHING -- none of the recorded gate shas resolves"
@@ -268,6 +269,12 @@ fi
 
 # ---------------------------------------------------------------------------
 # The lines that left, and whether they still exist anywhere.
+#
+# Two lines are the same line only when their bytes are the same. Every sort, comm, sed and cut below that
+# carries snapshot or corpus text runs under LC_ALL=C: a locale's collation can call two different lines equal,
+# and a sed or cut can stop at a byte its locale cannot read, which would cut the text short. Blanks are
+# therefore trimmed as ASCII blanks only. The awk length tests keep the caller's locale: an awk that reads
+# multibyte text counts characters there, and one that does not counts bytes.
 # ---------------------------------------------------------------------------
 TMPROOT="$(mktemp -d "${TMPDIR:-/tmp}/aidlc-conserve.XXXXXX")" || {
   echo "ERROR: cannot create a temporary directory." >&2; exit 2; }
@@ -277,19 +284,20 @@ CAND="$TMPROOT/candidates"
 CORPUS="$TMPROOT/corpus"
 DESTROYED="$TMPROOT/destroyed"
 
-# vsc_lookup <key file>: of the corpus lines on stdin, pass the ones that could match a key, so the
-# sort below orders those and not the whole corpus. comm decides survival by the locale's collation,
-# which can call two lines equal that differ only in non-ASCII characters, so this compares both sides
-# with every non-ASCII byte removed. An unchanged line always passes, in any locale. Under C and en_US.UTF-8
-# so does every line comm would match; in some non-UTF-8 encodings a line changed by a character the locale
-# collates as equal does not, and it counts as destroyed.
+# A line list cut short by a failed stage reads as fewer lines removed or destroyed, so a failure exits 2.
+# Call these from vsc_main itself, never inside a pipeline or $( ), where the exit would end only the subshell.
+vsc_unjudged() { echo "ERROR: $1, so nothing was judged." >&2; exit 2; }
+# vsc_minus <a> <b> <out>: the lines of sorted <a> that sorted <b> lacks.
+vsc_minus() { LC_ALL=C comm -23 "$1" "$2" > "$3" || vsc_unjudged "two line lists could not be compared (comm exit $?)"; }
+
+# vsc_lookup <key file>: of the corpus lines on stdin, pass the ones that are byte for byte a key, so the
+# sort below orders those and not the whole corpus.
 # END writes the count of lines SCANNED to $TMPROOT/scanned. An empty corpus is judged on that count:
 # lines passed is 0 when everything was destroyed, which is a verdict and not an empty corpus.
 vsc_lookup() {
   VSC_SCANNED="$TMPROOT/scanned" LC_ALL=C awk '
-    { t = $0; gsub(/[\200-\377]/, "", t) }
-    FILENAME == ARGV[1] { key[t] = 1; next }
-    { n++; if (t in key) print }
+    FILENAME == ARGV[1] { key[$0] = 1; next }
+    { n++; if ($0 in key) print }
     END { print n + 0 > ENVIRON["VSC_SCANNED"] }' "$1" -
 }
 # The count above, or 0 when the filter died before writing one.
@@ -311,14 +319,22 @@ if [ -n "$CANDIDATE" ]; then
   [ -f "$CANDIDATE" ] || { echo "ERROR: --candidate is not a file: $CANDIDATE" >&2; exit 2; }
   git -C "$ROOT" cat-file -e "${BASE}:${SNAPSHOT}" 2>/dev/null || {
     say "verdict             : NOT-APPLICABLE -- the snapshot is not in the base commit."; exit 0; }
-  vsc_norm() { sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk -v m="$MIN_LEN" 'length($0) >= m' | sort -u; }
-  git -C "$ROOT" show "${BASE}:${SNAPSHOT}" 2>/dev/null | vsc_norm > "$TMPROOT/base"
-  vsc_norm < "$CANDIDATE" > "$TMPROOT/cand"
-  vsc_norm < "$ROOT/$SNAPSHOT" > "$TMPROOT/cur"
-  comm -23 "$TMPROOT/base" "$TMPROOT/cand" > "$TMPROOT/rc"
-  comm -23 "$TMPROOT/base" "$TMPROOT/cur" > "$TMPROOT/rs"
+  vsc_norm() { # <file> <out> <what it is>; a file that is gone or cannot be opened reads as empty
+    local in="$1"; [ -r "$in" ] || in=/dev/null
+    LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' < "$in" | awk -v m="$MIN_LEN" 'length($0) >= m' | LC_ALL=C sort -u > "$2" \
+      || vsc_unjudged "the lines of $3 could not be read"
+  }
+  git -C "$ROOT" show "${BASE}:${SNAPSHOT}" > "$TMPROOT/base.raw" 2>/dev/null || vsc_unjudged "the base snapshot could not be read"
+  vsc_norm "$TMPROOT/base.raw" "$TMPROOT/base" "the base snapshot"
+  vsc_norm "$CANDIDATE" "$TMPROOT/cand" "the candidate"
+  # A working copy that is gone or cannot be opened counts as having removed nothing, so the write is still judged.
+  VSC_CUR="$ROOT/$SNAPSHOT"; [ -r "$VSC_CUR" ] || VSC_CUR="$TMPROOT/base.raw"
+  vsc_norm "$VSC_CUR" "$TMPROOT/cur" "the working copy"
+  vsc_minus "$TMPROOT/base" "$TMPROOT/cand" "$TMPROOT/rc"
+  vsc_minus "$TMPROOT/base" "$TMPROOT/cur" "$TMPROOT/rs"
   RC_N="$(wc -l < "$TMPROOT/rc" | tr -d ' ')"
-  NEWLY="$(comm -23 "$TMPROOT/rc" "$TMPROOT/rs" | wc -l | tr -d ' ')"
+  vsc_minus "$TMPROOT/rc" "$TMPROOT/rs" "$TMPROOT/newly"
+  NEWLY="$(wc -l < "$TMPROOT/newly" | tr -d ' ')"
   say "candidate           : $RC_N line(s) of the base missing from it, $NEWLY of them removed by this write"
   if [ "$RC_N" -lt "$FLOOR" ] || [ "$NEWLY" -eq 0 ]; then
     say "verdict             : PASS -- below the floor of $FLOOR, or nothing newly removed."
@@ -328,12 +344,13 @@ if [ -n "$CANDIDATE" ]; then
   # removals are looked up in this corpus too.
   ( cd "$ROOT" && git ls-files -z -- '*.md' ":(exclude)$SNAPSHOT" 2>/dev/null | xargs -0 cat 2>/dev/null
     cat "$CANDIDATE"; [ -z "$EXTRA" ] || cat "$EXTRA" ) \
-    | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | vsc_lookup "$TMPROOT/base" | sort -u > "$CORPUS"
+    | LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | vsc_lookup "$TMPROOT/base" | LC_ALL=C sort -u > "$CORPUS"
   VSC_ST=("${PIPESTATUS[@]}"); vsc_built "${VSC_ST[2]}" "${VSC_ST[3]}"
   [ "$(vsc_scanned)" -gt 0 ] || { echo "ERROR: the conservation corpus is empty." >&2; exit 2; }
-  comm -23 "$TMPROOT/rc" "$CORPUS" > "$DESTROYED"
+  vsc_minus "$TMPROOT/rc" "$CORPUS" "$DESTROYED"
   GONE="$(wc -l < "$DESTROYED" | tr -d ' ')"
-  GONE_CUR="$(comm -23 "$TMPROOT/rs" "$CORPUS" | wc -l | tr -d ' ')"
+  vsc_minus "$TMPROOT/rs" "$CORPUS" "$TMPROOT/gone-cur"
+  GONE_CUR="$(wc -l < "$TMPROOT/gone-cur" | tr -d ' ')"
   say "lines_destroyed     : $GONE in the candidate, $GONE_CUR in the working copy (floor $FLOOR)"
   if [ "$GONE" -lt "$FLOOR" ] || [ "$GONE" -le "$GONE_CUR" ]; then
     say "verdict             : PASS -- this write does not take destruction to the floor."
@@ -341,7 +358,7 @@ if [ -n "$CANDIDATE" ]; then
   fi
   {
     echo "FAIL: this write leaves $GONE line(s) removed from $SNAPSHOT since ${BASE:0:9} in no tracked markdown file (floor $FLOOR; $GONE_CUR before it)."
-    head -n "$SHOW" "$DESTROYED" | sed 's/^/        /' | cut -c1-118
+    head -n "$SHOW" "$DESTROYED" | LC_ALL=C sed 's/^/        /' | LC_ALL=C cut -c1-118
     echo "      Rule 25(a): superseded content is MOVED, never deleted. Use --move-to-history <section> <match>"
     echo "      (appends the line to pipeline-snapshot-history.md first) instead of --line-delete, --close-item,"
     echo "      --row-delete or --line-replace on lines that carry a record."
@@ -352,13 +369,13 @@ fi
 # Both sides are normalised the same way -- leading and trailing whitespace
 # stripped -- so that content re-indented on its way into the history file still
 # reads as conserved. Normalising only one side would manufacture destruction out
-# of a bullet that changed nesting depth.
-git -C "$ROOT" diff "$BASE" -- "$SNAPSHOT" 2>/dev/null \
-  | grep '^-' | grep -v '^---' \
-  | sed 's/^-//' \
-  | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+# of a bullet that changed nesting depth. The diff is asked for as plain text whatever the
+# repository's settings, and its header is dropped by position, since a removed line can look like one.
+git -C "$ROOT" diff --text --no-color --no-ext-diff --no-textconv "$BASE" -- "$SNAPSHOT" 2>/dev/null \
+  | LC_ALL=C sed -n '1,/^@@/d; s/^-//p' \
+  | LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
   | awk -v m="$MIN_LEN" 'length($0) >= m' \
-  | sort -u > "$CAND"
+  | LC_ALL=C sort -u > "$CAND" || vsc_unjudged "the removed lines could not be read"
 
 REMOVED="$(wc -l < "$CAND" | tr -d ' ')"
 
@@ -378,8 +395,8 @@ fi
 # itself: content relocated within the file was never evicted. Every line is read; only
 # those that could match a removed line are sorted.
 ( cd "$ROOT" && git ls-files -z -- '*.md' 2>/dev/null | xargs -0 cat 2>/dev/null ) \
-  | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
-  | vsc_lookup "$CAND" | sort -u > "$CORPUS"
+  | LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+  | vsc_lookup "$CAND" | LC_ALL=C sort -u > "$CORPUS"
 VSC_ST=("${PIPESTATUS[@]}"); vsc_built "${VSC_ST[2]}" "${VSC_ST[3]}"
 
 CORPUS_LINES="$(vsc_scanned)"
@@ -395,7 +412,7 @@ say "corpus_lines        : $CORPUS_LINES  (lines scanned, tracked *.md, working 
 # so a candidate is conserved exactly when it appears in the corpus set and the
 # whole verdict is one comm. A line that moved and was re-indented is conserved,
 # which a raw substring search of the corpus would miss.
-comm -23 "$CAND" "$CORPUS" > "$DESTROYED" || true
+vsc_minus "$CAND" "$CORPUS" "$DESTROYED"
 
 GONE="$(wc -l < "$DESTROYED" | tr -d ' ')"
 say "lines_destroyed     : $GONE  (present in NO tracked markdown file)"
@@ -419,7 +436,7 @@ fi
   echo "      markdown file -- not in the history file, not in an archive, not"
   echo "      elsewhere in the snapshot:"
   echo ""
-  head -n "$SHOW" "$DESTROYED" | sed 's/^/        /' | cut -c1-118
+  head -n "$SHOW" "$DESTROYED" | LC_ALL=C sed 's/^/        /' | LC_ALL=C cut -c1-118
   if [ "$GONE" -gt "$SHOW" ]; then
     echo "        ... and $((GONE - SHOW)) more."
   fi

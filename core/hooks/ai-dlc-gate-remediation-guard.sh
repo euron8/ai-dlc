@@ -1048,7 +1048,7 @@ LPEEOF
     AIDLC_SESSION=0
     if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
   # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
-  LAST_SKILL=$(grep -oE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"' "$TRANSCRIPT" 2>/dev/null | tail -1)
+  LAST_SKILL=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -aoE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"')
   case "$LAST_SKILL" in
     *'/ai-dlc-update</command-name>') UPDATER_SESSION=1 ;;
     *'"skill":"ai-dlc-update"')       UPDATER_SESSION=1 ;;

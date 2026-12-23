@@ -21,3 +21,4 @@ cut
 mkdir
 tail
 chmod
+locale

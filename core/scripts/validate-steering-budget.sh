@@ -754,8 +754,8 @@ const isAdvancing = (b) => ADVANCING.has(b.name) ||
 // CALL, IN TRANSCRIPT ORDER: a record's markers apply from that record on, so `/ai-dlc-update`
 // followed by `/ai-dlc` is a pipeline session again. The ERE is the hook's, byte for byte, and
 // vem I128 binds it to the line after acknowledge.sh's I126 opener. It is a String.raw so the
-// source bytes ARE the value, and run as a JS RegExp over each RAW transcript line it means what
-// grep -E means (`\\n` is the JSON-escaped newline, `\{` a literal brace). Measured on the
+// source bytes ARE the value, and run as a JS RegExp over every raw transcript line that is not an
+// `api-request-blob` line it means what grep -E means (`\\n` is the JSON-escaped newline, `\{` a literal brace). Measured on the
 // reference consumer: the other 2 of Check B's 5 rows were `Skill(ai-dlc-update)` calls, each
 // the operator's own typed `/ai-dlc-update`.
 // >>> I128 UPDATER MARKER ERE: acknowledge.sh's I126 scan pattern, verbatim >>>
@@ -815,9 +815,11 @@ const isPausedExploreAllowed = (b) => {
   return !EXPLORE_ROLE_RE.test(t) && !hasRoleLine(t);
 };
 // The verdict of the LAST marker on one raw line, keyed as the hook's `case` keys it, by suffix:
-// 1 updater, 0 pipeline, null no marker. The hook greps every line, sidechain records included,
-// so this runs before the sidechain filter.
+// 1 updater, 0 pipeline, null no marker. The hook drops `api-request-blob` lines, which copy earlier
+// messages, and scans every other line, sidechain records included; so a blob is null here, and
+// this runs before the sidechain filter.
 const lineUpdaterVerdict = (l) => {
+  if (l.startsWith('{"type":"api-request-blob"')) return null;
   let v = null;
   for (const m of l.matchAll(UPDATER_MARKER_RE)) {
     const s = m[0];
