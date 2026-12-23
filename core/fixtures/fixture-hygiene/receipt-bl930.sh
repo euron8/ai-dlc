@@ -53,6 +53,7 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 [ -d "$R/.git" ] || { echo "FIXTURE BROKEN: no history"; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "FIXTURE BROKEN: no jq"; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+[ -f "$S" ] || { echo "SKIP no subject"; fx_skip_exit "$HERE"; }
 ok "A1 holds"
 bash "$HERE/receipt-z.sh"
 EOF

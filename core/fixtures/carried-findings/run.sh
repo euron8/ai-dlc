@@ -131,16 +131,16 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # and every arm calls the vcf_main sourced last inside the `$( )` that captures its output, so the validator's `exit`,
 # its `set -u`, `export LC_ALL=C` and `unset GIT_DIR ...` stay in that subshell. The validator reads no file beside
 # itself (its one self-read is --help), so where a copy sits changes no verdict. A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with neither the `vcf_main() {`
-# line nor the column-0 source guard predates the wrap and reads SKIP (exit 0, never an ok); exactly one half is a
-# respelled subject and FAILs. The distribution cannot reach the SKIP unnoticed: C5 (validate-fixture-inprocess.sh)
-# refuses a cli subject without the guard, and J3 refuses the start count moving.
-# A subject grep cannot READ (exit 2) is no pre-wrap subject: it is FIXTURE ERROR, never the SKIP.
+# line nor the column-0 source guard predates the wrap and reads SKIP through fx_skip_exit (exit 0 on a consumer,
+# FIXTURE BROKEN in the distribution; never an ok); exactly one half is a respelled subject and FAILs. A subject grep
+# cannot READ (exit 2) is no pre-wrap subject: it is FIXTURE ERROR, never the SKIP.
 w_def=0; w_guard=0
 grep -q '^vcf_main() {$' "$V"; g_def=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$V"; g_guard=$?
 if [ "$g_def" -gt 1 ] || [ "$g_guard" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $V (grep exit $g_def/$g_guard), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2; fi
 [ "$g_def" = 0 ] && w_def=1; [ "$g_guard" = 0 ] && w_guard=1
-if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$w_def" = 0 ]; then echo "  FAIL  $V carries the column-0 source guard but no \`vcf_main() {\` line -- a respelled subject this fixture cannot drive"; echo "carried-findings: 1 FAILED"; exit 1; fi
 if [ "$w_guard" = 0 ]; then echo "  FAIL  $V defines \`vcf_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vcf_main in this shell"; echo "carried-findings: 1 FAILED"; exit 1; fi
 src() { # src <copy> -- source one copy of the validator; every arm drives the copy sourced last

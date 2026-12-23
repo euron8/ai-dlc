@@ -55,7 +55,8 @@ walking up from this file for a `VERSION` marker, never by counting `..` hops �
 hop count answers differently from the repo root, a subdirectory, or a sandbox that
 copied the fixture. If `requirements.md` is absent from the resolved steps
 directory, the fixture prints `SKIP requirements-step: subject not installed` and
-exits 0 — but only after every self-probe above has already run and proven it can
+ends through `fx_skip_exit` (exit 0 on a consumer, FIXTURE BROKEN and exit 2 in the
+distribution) — but only after every self-probe above has already run and proven it can
 discriminate an offender from a near-miss, so a SKIP is never printed by a fixture
 that could not have fired.
 

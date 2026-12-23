@@ -291,7 +291,7 @@ echo "$NAME: driving $APPLY"
 # regressed", and reporting it as a failure is what deadlocks a self-update. In the DISTRIBUTION
 # the subject is always present, so an absent one is a hard error and upstream cannot go green
 # vacuously.
-IS_DIST=0; [ -d "$ROOT/core/skills/ai-dlc" ] && IS_DIST=1
+IS_DIST=0; fx_dist_layout "$HERE" && IS_DIST=1
 
 # --- the synthetic pull ---------------------------------------------------------------------
 DIST="$WORK/dist"
@@ -669,8 +669,8 @@ if grep -q -- 'unknown option: --finish' <<< "$PROBE"; then
   fi
   printf '  SKIP  %s\n' "the installed apply.sh predates --finish and the handback guard; both land with this same pull"
   echo
-  echo "apply-restamp-worklist: PASS (subject not installed on this consumer yet)"
-  exit 0
+  echo "apply-restamp-worklist: SKIP (subject not installed on this consumer yet; nothing was asserted)"
+  fx_skip_exit "$HERE"
 fi
 
 # --- S0 SANITY: the three versions are separated ----------------------------------------------

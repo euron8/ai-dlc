@@ -503,13 +503,14 @@ fi
 echo
 
 # =====================================================================
-# CORPUS. If requirements.md is not installed, print SKIP and exit 0 —
+# CORPUS. If requirements.md is not installed, print SKIP and end through
+# fx_skip_exit (exit 0 on a consumer, FIXTURE BROKEN in the distribution) —
 # but only now, after every probe above has proven it can fire.
 # =====================================================================
 REQMD="$STEPS/requirements.md"
 if [ ! -f "$REQMD" ]; then
   echo "SKIP requirements-step: subject not installed"
-  exit 0
+  fx_skip_exit "$HERE"
 fi
 for _hc in steps/route-fresh-start.md steps/requirements.md steps/carry-over-evaluation.md steps/gate-validation.md SKILL.md; do
   echo "HERMETIC-CONSUMED core/skills/ai-dlc/$_hc"

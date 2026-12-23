@@ -31,8 +31,9 @@ echo "HERMETIC-CONSUMED core/scripts/validate-gate-manifest.sh"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECTS. A consumer can receive this file one pull before the wrapped subjects, and
 # sourcing a pre-wrap one would run its whole body in this shell. Each subject's shape is checked first, on its two
 # halves: neither the `<p>_main() {` line nor the column-0 source guard is a subject that predates the wrap, which
-# prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled subject this fixture can no longer drive,
-# which FAILS. A subject that cannot be read is a fixture error, not one that predates the wrap.
+# prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution, never an ok.
+# Exactly one half is a respelled subject this fixture can no longer drive, which FAILS. A subject that cannot be read
+# is a fixture error, not one that predates the wrap.
 wrap_state() { # <file> <prefix> -> WS_STATE=none|both|def-only|guard-only
   local d=0 g=0 x
   grep -q "^$2_main() {\$" "$1"; x=$?
@@ -52,7 +53,8 @@ for _w in "$ws_audit $AUDIT arf" "$ws_manifest $MANIFEST vgm"; do
     guard-only) echo "   FAIL  $2 carries the column-0 source guard but no \`$3_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "retro-audit-scans: FAIL (1)" >&2; exit 1 ;;
   esac
 done
-if [ "$ws_audit" = none ] || [ "$ws_manifest" = none ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$ws_audit" = none ] || [ "$ws_manifest" = none ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: sourcing lib/mutant.sh failed" >&2; exit 2; }

@@ -52,11 +52,10 @@ fi
 # carries it, and the flag it asserts may land later in the same pull. "Subject not installed"
 # is not "subject regressed". In the DISTRIBUTION the subject is always present, so an absent
 # one is a hard error and upstream can never go green vacuously.
-IS_DIST=0; [ -d "$ROOT/core/skills/ai-dlc" ] && IS_DIST=1
-
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+IS_DIST=0; fx_dist_layout "$HERE" && IS_DIST=1
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 skip() { # skip <what> <why>
@@ -70,7 +69,7 @@ echo "HERMETIC-CONSUMED $APPLY"
 if ! grep -q -- '--carried-machinery-slice)' "$APPLY"; then
   skip "the whole file" "this apply.sh does not dispatch --carried-machinery-slice; it lands with this same pull"
   echo
-  [ "$fails" -eq 0 ] && { echo "SKIP  apply-machinery-stamp: subject not installed yet"; exit 0; }
+  [ "$fails" -eq 0 ] && { echo "SKIP  apply-machinery-stamp: subject not installed yet"; fx_skip_exit "$HERE"; }
   echo "apply-machinery-stamp: $fails assertion(s) FAILED"; exit 1
 fi
 

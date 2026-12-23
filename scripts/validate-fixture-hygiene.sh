@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # validate-fixture-hygiene.sh -- static hygiene of the fixture corpus: no false SKIP on a condition true in normal use,
-# no `sh` start the invocation counter cannot see, no bounded real-time wait (H9, BL-868), and no fixture that carries
-# a mutation battery (H12).
+# no `sh` start the invocation counter cannot see, no bounded real-time wait (H9, BL-868), no fixture that carries
+# a mutation battery (H12), and no shipping fixture that ends a subject-absent SKIP in a bare `exit 0` (H15).
 #
 # usage:  validate-fixture-hygiene.sh            check the tree (exit 0 clean, 1 FAIL, 2 broken)
 #
@@ -465,6 +465,31 @@
 #     (control: the literal-git grammar reads 278 in the same population). Mutant: reading the word from M[i] instead of
 #     O[i] drops both rows. Both fixtures adopted world_git in the same commit (H14-M4 refuses an added row).
 #
+# H15 a subject-absent SKIP that ends in a bare `exit 0` (BL-1359). Population: every tracked core/fixtures/<f>/run.sh
+#     whose directory carries no .dist-only (core/fixtures/lib excluded). An offender is a command-position `exit 0` on
+#     the same line as, or within three lines after, a command-position `echo` or `printf` whose message opens with SKIP
+#     (leading blanks, `\n`/`\t`, `>&N`, echo flags and one `%s`-style format before it are passed over). The commands
+#     are found on the masked line and the message is read from the raw line at the same column, so a comment, a heredoc
+#     body and the words `exit 0` inside a message are never read as code. A `fx_skip_exit` call closes the window. In
+#     the distribution such an exit reads as a pass over a subject that must be present; fx_skip_exit
+#     (core/fixtures/lib/layout.sh) ends it as FIXTURE BROKEN there and exit 0 on a consumer. One row per exit line,
+#     naming the SKIP's line. No allowlist.
+#     THE CONTROL: the scan counts the command-position fx_skip_exit calls in every tracked core/fixtures/<f>/**.sh (lib
+#     excluded); zero is REFUSED (exit 2), since a corpus with none is one the word grammar stopped reading.
+#     NOT SEEN: a partial skip that falls through to report_end; a `return 0`, a bare `exit` or an exit more than three
+#     lines below; a message held in a variable or printed by a helper; other wording (`<fixture>: SKIP`, `SUBJECT
+#     ABSENT`); lib.sh, seed.sh and any file but run.sh; a layout test that reads the wrong layout; and a
+#     `fx_skip_exit` that is itself conditional, which closes the window all the same.
+#     WRONGLY FLAGGED: a one-line helper that prints SKIP (`skipfn() { echo "SKIP $1"; }`) with an unrelated `exit 0`
+#     within three lines below it. No fixture has that shape; keep such an exit further down.
+#     FP SET, how it reached zero: over the 26 hits in 25 shipping fixtures at 029511882 (control: 136 fx_skip_exit
+#     calls), each a SKIP printed because the subject is absent or predates the fixture. All 26 are converted to the
+#     helper in the release that adds the arm, three of them (check-15-bypass, apply-machinery-stamp,
+#     apply-restamp-worklist) exits meant for a consumer only, so the arm needs no list. Dropping the .dist-only test
+#     adds no hit there: the SKIP exits in fixture-hygiene are heredoc seeds, which the mask reads as data. The
+#     fx_skip_exit clause was added when the clean world's near-miss, an `exit 0` two lines below a SKIP already ended
+#     by the helper, fired.
+#
 # ON THE BRANCH THAT SHIPS THIS, H2 AND H3 ARE RED BY DESIGN: their offenders sit in fixtures other units are
 # rewriting, and H1-H3 carry NO allowlist (H1's one offender is fixed on that branch). The owner fixes them on the
 # integrated tip, where this list is also re-derived.
@@ -473,7 +498,8 @@
 # one judge awk, sorts. E1 adds one e1_run pass over the tree: a git ls-files, the inert() awk and the judge awk.
 # H9 adds one H9_AWK pass over the corpus, its join awk and sorts, and reuses run_all's list. H13 reads inside the
 # scan awk's existing pass and adds its judge awk, one sort and one grep; its H13-M4 is the shared m4. H14 likewise
-# (its own COST line above).
+# (its own COST line above). H15 reads inside the same pass (one getline of .dist-only per run.sh, no process); its one
+# added grep is paid for by reading the four candidate counts in one awk, where three ran.
 # fhy_main is the whole command-line body: sourcing this file defines it and returns at the guard below; running it calls it.
 fhy_main() {
 set -uo pipefail
@@ -1156,6 +1182,58 @@ function wr14(i,   s, t, nm, off, m, w, gre, ure, cre, k, isdef, pc, cw) {
     print "WU\t" FX "\t" w "\t" REL ":" i ": " substr(t, 1, 160)
   }
 }
+# --- H15: a subject-absent SKIP that ends in a bare `exit 0` ------------------------------------------------------
+# cp15 <line> <word> <from>: the column, after FROM, where WORD stands whole and in command position on the MASKED line
+# (cmdpos(), plus a case arm's `)`), else 0.
+function cp15(i, w, off,   s, k, pre) {
+  s = M[i]
+  while ((k = index(substr(s, off + 1), w)) > 0) {
+    off += k; pre = substr(s, 1, off - 1)
+    if (substr(s, off + length(w), 1) ~ /^([[:space:];&|)}]|$)/ && (cmdpos(pre) || pre ~ /\)[[:space:]]*$/)) return off
+  }
+  return 0
+}
+# msg15 <line> <col> <cmd>: 1 when the message of the echo/printf whose arguments start at COL opens with SKIP. The
+# words are read from O at the mask's column (the masker Xes a string): `>&N`, `-n`/`-e`/`-E`/`--`, leading blanks and
+# `\n`/`\t`, and one printf format that opens with a `%s` or `%b`, are passed over.
+function msg15(i, p, cmd,   o, w, k, f) {
+  o = O[i]; f = 0
+  for (k = 0; k < 6; k++) {
+    while (substr(o, p, 1) ~ /[[:space:]]/) p++
+    if (match(substr(o, p), /^[0-9]*>&[0-9]+/)) { p += RLENGTH; continue }
+    w = wordat(o, p); p = WEND
+    if (w == "") return 0
+    sub(/^[$]["\047]/, "", w); gsub(/["\047]/, "", w)
+    if (w ~ /^-([neE]+|-)$/) continue
+    sub(/^([[:space:]]|\\[nt])+/, "", w)
+    if (w ~ /^SKIP/) return 1
+    if (cmd != "printf" || f || w !~ /^%[-0-9.]*[sb]/) return 0
+    f = 1
+  }
+  return 0
+}
+function exit15(i, off,   c) {
+  while ((c = cp15(i, "exit", off)) > 0) { if (substr(M[i], c + 4) ~ /^[[:space:]]+0([[:space:];&|)}]|$)/) return c; off = c }
+  return 0
+}
+# skip15 <line>: one H15 row per exit line. The three-line window closes at the first `fx_skip_exit` call, which never
+# returns, so an unrelated `exit 0` below a correctly ended SKIP is no hit.
+function skip15(i,   n, cmd, c, j, t, e, h) {
+  for (n = 1; n <= 2; n++) {
+    cmd = (n == 1) ? "echo" : "printf"; c = 0
+    while ((c = cp15(i, cmd, c)) > 0) {
+      if (!msg15(i, c + length(cmd), cmd)) continue
+      for (j = i; j <= i + 3 && j <= NL; j++) {
+        e = exit15(j, j == i ? c : 0); h = cp15(j, "fx_skip_exit", j == i ? c : 0)
+        if (h && (!e || h < e)) break
+        if (!e) continue
+        t = trim(O[i]); gsub(/\t/, " ", t)
+        if (!((REL, j) in E15)) { E15[REL, j] = 1; print "H15\t" REL ":" j "\tends the SKIP printed at :" i ": " t }
+        break
+      }
+    }
+  }
+}
 function analyze(   i, s, off, st, q, w, ww, pre, pre0, neg, e, qe, nw, ts, a, h, k, re, w2, pe) {
   if (FX != "" && FX != "lib") prep6()
   R12 = ""; split("", S12); split("", MV12); ND = 0; BD = 0
@@ -1207,6 +1285,8 @@ function analyze(   i, s, off, st, q, w, ww, pre, pre0, neg, e, qe, nw, ts, a, h
       print "H3\t" REL ":" i "\t" trim(O[i])
     }
     if (FX == "" || FX == "lib") continue
+    if (index(s, "fx_skip_exit")) { h = 0; while ((h = cp15(i, "fx_skip_exit", h)) > 0) T15++ }
+    if (SHIP15 && index(O[i], "SKIP")) skip15(i)
     scrub8(i)
     if (ISRUN && !SEEN8 && !HDL[i]) ev8(i)
     # I10's hook-driver grammar, carried so an ALLOWLISTED fixture that starts driving a hook still FAILs H8: any
@@ -1241,12 +1321,14 @@ pass == 2 && FNR == 1 {
   if (CUR != "") analyze()
   CUR = FILENAME; NL = 0; STK = "c"; HDN = 0; HDI = 0; SEEN8 = 0; split("", DP)
   REL = relof(FILENAME); FX = fxof(REL); ISRUN = (REL == "core/fixtures/" FX "/run.sh"); ISL12 = (REL == "core/fixtures/" FX "/lib.sh"); ISF12 = (FX != "" && FX != "lib" && REL ~ /\.sh$/); loadtools(FX)
+  # H15's population: a fixture's run.sh with no .dist-only beside it (getline is -1 only on a file it cannot open)
+  SHIP15 = 0; if (ISRUN && FX != "lib") { SHIP15 = ((getline l15 < (ROOTP "core/fixtures/" FX "/.dist-only")) < 0); close(ROOTP "core/fixtures/" FX "/.dist-only") }
   print "F\t" REL
 }
 pass == 2 { NL++; O[NL] = $0; ST0[NL] = STK; M[NL] = maskl($0); HDL[NL] = INHD; HDXL[NL] = INHD ? HDXC : 0 }
 END {
   if (CUR != "") analyze()
-  print "T\tH1\t" (T1 + 0); print "T\tH2\t" (T2 + 0); print "T\tH6\t" (T6 + 0)
+  print "T\tH1\t" (T1 + 0); print "T\tH2\t" (T2 + 0); print "T\tH6\t" (T6 + 0); print "T\tH15\t" (T15 + 0)
 }
 AWK
 
@@ -1412,8 +1494,8 @@ run_all() {
     echo "BROKEN: the masker lost its quote state -- these files end inside a string or heredoc, so their arms are unattributable:"
     awk -F'\t' '$1 == "Q" { print "    " $2 ": " $3 }' "$o.scan"; return 2
   fi
-  # H1, H2, H3, H6 and H12 carry no list: the scan's rows ARE the verdict
-  awk -F'\t' '$1 == "H1" || $1 == "H2" || $1 == "H3" || $1 == "H6" || $1 == "H12" { print }' "$o.scan" | LC_ALL=C sort -u > "$o.verdict" \
+  # H1, H2, H3, H6, H12 and H15 carry no list: the scan's rows ARE the verdict
+  awk -F'\t' '$1 == "H1" || $1 == "H2" || $1 == "H3" || $1 == "H6" || $1 == "H12" || $1 == "H15" { print }' "$o.scan" | LC_ALL=C sort -u > "$o.verdict" \
     || { echo "BROKEN: the verdict filter failed, so its verdict is empty rather than clean"; return 2; }
   [ -f "$r/$H8_ALLOW_REL" ] && cp "$r/$H8_ALLOW_REL" "$o.h8allow" || : > "$o.h8allow"
   awk -F'\t' "$H8_JUDGE_AWK" "$o.stubs" "$o.list" "$o.scan" "$o.h8allow" | LC_ALL=C sort -u > "$o.h8" \
@@ -1778,10 +1860,11 @@ h9_join() {
 # --- the corpus ----------------------------------------------------------------------------------------------------
 out="$(run_all "$ROOT" "$WORK/c")"; crc=$?
 if [ "$crc" -ne 0 ]; then echo "validate-fixture-hygiene: REFUSED -- $out" >&2; exit 2; fi
-t1="$(awk -F'\t' '$1 == "T" && $2 == "H1" { print $3 }' "$WORK/c.scan")"; t2="$(awk -F'\t' '$1 == "T" && $2 == "H2" { print $3 }' "$WORK/c.scan")"
-t6="$(awk -F'\t' '$1 == "T" && $2 == "H6" { print $3 }' "$WORK/c.scan")"
-if [ "${t1:-0}" -lt 1 ] || [ "${t2:-0}" -lt 1 ] || [ "${t6:-0}" -lt 1 ]; then
-  echo "validate-fixture-hygiene: REFUSED -- a grammar stopped matching on the corpus (H1 candidates ${t1:-0}, H2 candidates ${t2:-0}, H6 lib sources ${t6:-0}); this is not a clean tree." >&2
+# the four candidate counts in one read, in the order the scan's END prints them: H1, H2, H6, H15
+tn="$(awk -F'\t' '$1 == "T" { n[$2] = $3 } END { print (n["H1"] + 0) " " (n["H2"] + 0) " " (n["H6"] + 0) " " (n["H15"] + 0) }' "$WORK/c.scan")"
+t1="${tn%% *}"; tn="${tn#* }"; t2="${tn%% *}"; tn="${tn#* }"; t6="${tn%% *}"; t15="${tn#* }"
+if [ "${t1:-0}" -lt 1 ] || [ "${t2:-0}" -lt 1 ] || [ "${t6:-0}" -lt 1 ] || [ "${t15:-0}" -lt 1 ]; then
+  echo "validate-fixture-hygiene: REFUSED -- a grammar stopped matching on the corpus (H1 candidates ${t1:-0}, H2 candidates ${t2:-0}, H6 lib sources ${t6:-0}, H15 fx_skip_exit calls ${t15:-0}); this is not a clean tree." >&2
   exit 2
 fi
 
@@ -1819,7 +1902,7 @@ fi
 
 rc=0
 echo "validate-fixture-hygiene: $(awk 'END { print NR }' "$WORK/c.list") fixture .sh scanned; judged $t1 H1 \`-d …/.git\` test(s) and $t2 H2 declared-tool \`command -v\` site(s)"
-for arm in H1 H2 H3 H6 H12; do
+for arm in H1 H2 H3 H6 H12 H15; do
   if grep -q "^$arm	" "$WORK/c.verdict"; then
     rc=1; echo "FAIL $arm:"
     awk -F'\t' -v A="$arm" '$1 == A { print "    " $2 ": " substr($3, 1, 160) }' "$WORK/c.verdict"
@@ -1829,6 +1912,7 @@ for arm in H1 H2 H3 H6 H12; do
       H3) echo "  /bin/sh reads no BASH_ENV, so the invocation counter cannot see this start. Start it with bash." ;;
       H6) echo "  A source of core/fixtures/lib/<x>.sh with no failure guard runs on when the file is absent, and the fixture reads green with fewer arms. End the line with: || { echo \"FIXTURE BROKEN: cannot source lib/<x>.sh\" >&2; exit 2; }" ;;
       H12) echo "  H12: a fixture proves a product feature with its own arms and carries no mutation battery. Delete the mutant_killed / need_base / matrix_row / mkmut / mut_copy / mutate_file calls and definitions, the # MUTANT-MATRIX header lines and the lib/matrix.sh source from the named file." ;;
+      H15) echo "  H15: a shipping fixture's SKIP that ends in a bare \`exit 0\` reads as a pass in the distribution, where the subject must be present. End it with \`fx_skip_exit \"\$HERE\"\` (core/fixtures/lib/layout.sh, sourced above the SKIP and declared in inputs.decl)." ;;
     esac
   fi
 done
@@ -1905,7 +1989,7 @@ if [ "$nh9k" -gt 0 ] || [ "$nh9s" -gt 0 ]; then
 fi
 nlist="$(awk 'END { print NR }' "$WORK/c.list")"
 if [ "$rc" = 0 ]; then
-  echo "OK: validate-fixture-hygiene -- $nlist fixture .sh scanned; H1 $t1 / H2 $t2 candidate test(s), no offender; H6 $t6 lib source(s), all guarded; H12 no mutation battery in a run.sh or lib.sh; E1 $ne1 receipt(s), $ni1 inert and allowlisted; H9 $nh9r bounded-wait row(s), every one allowlisted; H13 ${n13:-0} hand span extraction(s), every one allowlisted; H14 ${n14:-0} hand git init line(s), every one allowlisted."
+  echo "OK: validate-fixture-hygiene -- $nlist fixture .sh scanned; H1 $t1 / H2 $t2 candidate test(s), no offender; H6 $t6 lib source(s), all guarded; H12 no mutation battery in a run.sh or lib.sh; H15 $t15 fx_skip_exit call(s), no SKIP ending in a bare exit 0; E1 $ne1 receipt(s), $ni1 inert and allowlisted; H9 $nh9r bounded-wait row(s), every one allowlisted; H13 ${n13:-0} hand span extraction(s), every one allowlisted; H14 ${n14:-0} hand git init line(s), every one allowlisted."
 fi
 exit "$rc"
 }

@@ -69,7 +69,8 @@
 #   `NOTE deliver-dirty-overlap <path> overlap|unrecorded` per path, then
 #   `REFUSED deliver-dirty-overlap rc=2`, before any write. Staging the file does not lift it; only
 #   `--whole <path>` (one per path) commits such a path whole, as the worktree holds it, with
-#   `NOTE deliver-dirty-whole <path> ...` in the commit message and the PR body.
+#   `NOTE deliver-dirty-whole <path> ...` in the commit message and the PR body. A file this pull asked about that
+#   is dirty and of which nothing is committed: one `NOTE deliver-asked-uncommitted <path> ...` in both, no refusal.
 #   Beside an ASK row whose answer cited a short digest: `NOTE ask-short-cite <path> ... <digest>`.
 #   register-drift runs `register-drift.sh <dist> <base> <consumer> <core-rel-path> --apply` (the
 #   HARD-UNREGISTERED-CORE-DRIFT remedy) and relays its stdout, stderr and exit verbatim; on exit 0 the paths
@@ -83,8 +84,10 @@
 # THE RUN: `<consumer git-dir>/ai-dlc-pull/run-<utc>-<pid>/` holds `raw/` (emit-report.sh --keep-raw),
 # `region`, `decisions.tsv` and the subjects' own logs. `<git-dir>/ai-dlc-pull/pull-writes` records
 # the pull's own writes (pl_writes_record). `<git-dir>/ai-dlc-pull/asks.tsv` is the pull's
-# ask ledger (conflict hunks, classify blocks tagged conflict or blend), read by apply.sh's CONFLICT
-# GUARD. `<git-dir>/ai-dlc-pull/hard-remedies` names the files a HARD row's remedy may write
+# ask ledger (conflict hunks, classify blocks tagged conflict or blend, gated deletions), read by apply.sh's
+# CONFLICT GUARD: `family<TAB>path<TAB>digest<TAB>state<TAB>theirs`, column 5 the commit the row was raised for
+# (an engine that predates it wrote four columns); pl_ledger_epoch scopes it to one pull.
+# `<git-dir>/ai-dlc-pull/hard-remedies` names the files a HARD row's remedy may write
 # (pl_hr_add). Decision rows are copied to the tracked `_bmad-output/ai-dlc-update/pull-decisions.tsv` only
 # after the last detector-reuse site, so writing them never moves the fingerprint F.
 #
@@ -318,7 +321,7 @@ eval "$(awk '/^map_consumer\(\) \{/,/^\}/' "$R/preclassify.sh" 2>/dev/null)"
 command -v map_consumer >/dev/null 2>&1 || refuse "map_consumer-unloadable" 2
 pl_consumer_of() { map_consumer "$1"; }
 pl_classify_ledger() {
-  local rep="$CONSUMER/$REPORT_REL" file id kind cp d blob
+  local rep="$CONSUMER/$REPORT_REL" file id kind cp d blob th
   [ -f "$rep" ] || return 0
   awk '
     /BEGIN GENERATED: reconcile-mechanical/ { reg = 1 } /END GENERATED: reconcile-mechanical/ { reg = 0; next } reg { next }
@@ -328,6 +331,8 @@ pl_classify_ledger() {
     /^[[:space:]]*confirmation_kind: blend/ && file != "" { print "blend\t" file "\t" id }
     /^[[:space:]]*confirmation_kind: judgment/ && file != "" { print "judgment\t" file "\t" id }' "$rep" \
     > "$RUN/classify-blocks" || refuse "classify-blocks" 2
+  [ -s "$RUN/classify-blocks" ] || return 0
+  th="$(pl_theirs_sha)"
   while IFS="$TAB" read -r kind file id; do
       [ -n "$file" ] || continue
       cp="$(pl_consumer_of "$file")"; [ -n "$cp" ] || cp="$file"
@@ -341,7 +346,7 @@ pl_classify_ledger() {
       d="$( { printf 'classify\t%s\t%s\t%s\n' "$file" "$id" "$kind"; pk_ask_ctx "$DIST" "$THEIRS" "$CONSUMER" "$cp"; } | pk_sha256)" || continue
       grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null && continue
       blob="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$cp" 2>/dev/null)" || blob=MISSING
-      printf '%s\t%s\t%s\t%s\n' "$kind" "$cp" "$d" "$blob" >> "$LEDGER"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$kind" "$cp" "$d" "$blob" "$th" >> "$LEDGER"
   done < "$RUN/classify-blocks"
 }
 # pl_print_asks: every ASK row still unanswered -- region rows in ASK families, and ledger rows. Sets ASK_N.
@@ -424,11 +429,27 @@ pl_flush_decisions() {
 # other than the one `<git-dir>/ai-dlc-pull/decisions-theirs` records cuts the file back to its header
 # (the earlier pull's rows were delivered with its PR) and records this theirs. When this apply's
 # snapshot carried a HARD remedy across the theirs change (PL_HR_CARRIED), the rows are the same
-# undelivered pull's and are kept.
+# undelivered pull's and are kept. So are they on an `ai-dlc-update/*` branch whose recorded theirs is not
+# the one `<pull-writes>.delivered` names: that pull was applied, never delivered, and its theirs moved.
+# With no recorded theirs nothing shows the rows are this pull's, so nothing is kept on that ground.
+# The ask ledger is scoped at the same moment (pl_ledger_epoch), before the new theirs is recorded, so a
+# failed rewrite is repeated by the retry.
+pl_ledger_epoch() { # <theirs>: cut each row an earlier theirs raised and the operator answered; an unanswered row always stays
+  local f p d s s5
+  [ -f "$LEDGER" ] || return 0
+  while IFS="$TAB" read -r f p d s s5 || [ -n "$f" ]; do
+    [ "$s5" != "$1" ] && ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" && continue
+    printf '%s\t%s\t%s\t%s%s\n' "$f" "$p" "$d" "$s" "${s5:+$TAB$s5}" || return 1
+  done < "$LEDGER" > "$LEDGER.epoch.$$" && mv -f "$LEDGER.epoch.$$" "$LEDGER"
+}
 pl_decisions_epoch() {
   local t="$CONSUMER/$DECISIONS_REL" rec="$GD/ai-dlc-pull/decisions-theirs" th
   th="$(git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" 2>/dev/null)" || th="$THEIRS"
   [ -f "$rec" ] && [ "$(cat "$rec")" = "$th" ] && return 0
+  case "$(git -C "$CONSUMER" symbolic-ref -q --short HEAD 2>/dev/null)" in
+    ai-dlc-update/*) [ ! -f "$rec" ] || [ "$(cat "$(pl_writes_file).delivered" 2>/dev/null)" = "$(cat "$rec")" ] || PL_HR_CARRIED=1 ;;
+  esac
+  [ "$PL_HR_CARRIED" = 1 ] || pl_ledger_epoch "$th" || return 1
   if [ -f "$t" ] && [ "$PL_HR_CARRIED" = 0 ]; then sed -n 1p "$t" > "$t.epoch.$$" && mv -f "$t.epoch.$$" "$t" || return 1; fi
   printf '%s\n' "$th" > "$rec"
 }
@@ -534,10 +555,13 @@ pl_dirty_snapshot() {
      || ! mv -f "$rec.ignored.$$" "$rec.ignored"; then
     rm -f "$rec.ignored.$$" "$rec.ignored"
   fi
+  # A carried pull's decisions and answered asks are this theirs's too: recorded before the snapshot moves, so a
+  # retry after a write that failed here still finds them (the new snapshot in place, the carry is not seen again).
+  # With no recorded theirs nothing shows the answers are this pull's: none is written, and the epoch cuts them.
+  [ "$carry" = 0 ] || [ ! -f "$GD/ai-dlc-pull/decisions-theirs" ] || { PL_HR_CARRIED=1; printf '%s\n' "$th" > "$GD/ai-dlc-pull/decisions-theirs"; } || return 1
   mv -f "$rec.$$" "$rec" || return 1
   if [ "$carry" = 1 ]; then
     # The record follows its snapshot: re-keyed to this run, its rows kept (a later round adds to them).
-    PL_HR_CARRIED=1
     { printf 'ai-dlc-hard-remedies 2 %s %s\n' "${RUN##*/}" "$(sed -n 1p "$(pl_hr_file)" | awk '{print $4}')"; sed -n '2,$p' "$(pl_hr_file)"; } > "$(pl_hr_file).$$" \
       && mv -f "$(pl_hr_file).$$" "$(pl_hr_file)" \
       || { rm -f "$(pl_hr_file).$$"; echo "pull: the hard-remedies record could not be re-keyed to this snapshot; a later theirs change does not carry its paths" >&2; }
@@ -1046,14 +1070,15 @@ pl_apply() {
   # for `finish`, and an unanswered one ends this apply at exit 3.
   # The family is delete-consumer-modified: an unprovably-pristine copy is that question.
   # The row names apply.sh's core-relative path; the committed blob is read at its consumer path.
-  local del_n=0 p d blob cp
+  local del_n=0 p d blob cp th
+  th="$(pl_theirs_sha)"
   awk -F'\t' '$1 == "DECISION" && $2 == "deletion" {print $3}' "$RUN/apply.out" > "$RUN/deletions"
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     cp="$(pl_consumer_of "core/$p")"; [ -n "$cp" ] || cp="$p"
     d="$( { printf 'delete-consumer-modified\t%s\n' "$p"; pk_ask_ctx "$DIST" "$THEIRS" "$CONSUMER" "$cp"; } | pk_sha256)" || refuse "deletion-digest" 2
     blob="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$cp" 2>/dev/null)" || blob=MISSING
-    grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null || printf 'delete-consumer-modified\t%s\t%s\t%s\n' "$p" "$d" "$blob" >> "$LEDGER"
+    grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null || printf 'delete-consumer-modified\t%s\t%s\t%s\t%s\n' "$p" "$d" "$blob" "$th" >> "$LEDGER"
     ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" && continue
     echo "ASK delete-consumer-modified $p $d $(question_of delete-consumer-modified "$p")"
     pl_short_note "$p" "$d"
@@ -1137,7 +1162,8 @@ pl_finish() {
   # (every row pending or answered before the stamp, exit 3 otherwise), so a bare --finish runs it too.
   pl_classify_ledger
   pl_writes_arm finish
-  bash "$R/apply.sh" --finish ${flag:+"$flag"} "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/finish.out" 2> "$RUN/finish.err"
+  # The run directory carries an answer given since the apply into this pull's decisions file (apply.sh pr_decide).
+  AI_DLC_PULL_RUN="$RUN" bash "$R/apply.sh" --finish ${flag:+"$flag"} "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/finish.out" 2> "$RUN/finish.err"
   frc=$?
   if [ "$frc" -eq 3 ] && grep -q '^ASK-UNANSWERED' "$RUN/finish.err"; then
     awk -F'\t' '$1 == "ASK-UNANSWERED"' "$RUN/finish.err" >&2
@@ -1185,7 +1211,7 @@ pl_merge() {
   fi
   if [ "$rc" -eq 1 ] && grep -q 'CONFLICT' "$RUN/merge.err" && grep -q '^<<<<<<< ' "$ovr"; then
     # readopt-override.sh already appended the ledger row; the same writer, first-wins, names its digest.
-    d="$(pk_conflict_ledger "$CONSUMER" "$ovr")" || refuse "merge-ledger" 2
+    d="$(pk_conflict_ledger "$CONSUMER" "$ovr" "$(pl_theirs_sha)")" || refuse "merge-ledger" 2
     echo "ASK conflict-hunk $rel $d $(question_of conflict-hunk "$rel")"
     exit 3
   fi
@@ -1341,7 +1367,8 @@ pl_deliver_select() {
 # keep-selected paths dirty at the snapshot, tracked in HEAD, not always-stage); `$RUN/deliver.merged`:
 # their `<HEAD mode> <merged blob>\t<path>` lines for pl_deliver_commit's temporary index;
 # `$RUN/deliver.overlap`: `<path>\t<overlap|unrecorded>` for each candidate it cannot merge (the
-# caller refuses on it). Writes objects and files under $RUN only.
+# caller refuses on it); `$RUN/deliver.dmsame`: each merged path whose result is HEAD's own content, so nothing
+# of it is committed (pl_note_asked, and the pull-writes-rerecorded NOTE). Writes objects and files under $RUN only.
 # ONE FORM FOR ALL THREE INPUTS, the repository's: ours is the HEAD blob; base is the snapshot's raw
 # worktree blob and theirs the worktree file, each hashed WITH the path's attributes (eol, clean,
 # LFS); the merged result is then repository form and is hashed `--no-filters`.
@@ -1359,7 +1386,7 @@ pl_deliver_unmerged() {
 }
 pl_deliver_merge() {
   local snap="$GD/ai-dlc-pull/dirty-snapshot" v p w0 mode b bb tb fu un h1 h2 h3
-  : > "$RUN/deliver.dm"; : > "$RUN/deliver.merged"; : > "$RUN/deliver.overlap"
+  : > "$RUN/deliver.dm"; : > "$RUN/deliver.merged"; : > "$RUN/deliver.overlap"; : > "$RUN/deliver.dmsame"
   [ -f "$RUN/deliver.strong" ] || return 0
   v="$(sed -n 1p "$snap" | awk '{print $2}')"
   # A candidate the record of this theirs does not name, outside its exclusions (pl_writes_excl) and the state tree,
@@ -1407,7 +1434,22 @@ pl_deliver_merge() {
     [ -n "$mode" ] && [ -n "$b" ] || refuse "deliver-dirty-merge" 2
     printf '%s %s\t%s\n' "$mode" "$b" "$p" >> "$RUN/deliver.merged"
     printf '%s\n' "$p" >> "$RUN/deliver.dm"
+    ! cmp -s "$RUN/dm.ours" "$RUN/dm.out" || printf '%s\n' "$p" >> "$RUN/deliver.dmsame"
   done < "$RUN/deliver.dmc"
+}
+# pl_note_asked -- report-only: one deliver NOTE per file this pull asked the operator about (an ask-ledger row
+# with a theirs in column 5) that is dirty and of which the commit takes nothing (`$RUN/deliver.dmsame`).
+pl_note_asked() {
+  local f p d s s5 c seen
+  [ -f "$LEDGER" ] && [ -s "$RUN/deliver.dmsame" ] || return 0
+  seen="$RUN/deliver.asked"; : > "$seen"
+  while IFS="$TAB" read -r f p d s s5; do
+    [ -n "$s5" ] || continue
+    [ "$f" != delete-consumer-modified ] || { c="$(map_consumer "core/$p")"; p="${c:-$p}"; }
+    grep -qxF -- "$p" "$RUN/deliver.dmsame" && ! grep -qxF -- "$p" "$seen" || continue
+    printf '%s\n' "$p" >> "$seen"
+    pl_dnote "NOTE deliver-asked-uncommitted $p was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (git diff -- $p) and commit what belongs in the update"
+  done < "$LEDGER"
 }
 # pl_deliver_commit -- the commit is built on a TEMPORARY index (HEAD plus each selected path's
 # real-index entry, or its removal), so an entry the operator staged before the pull is not swept in;
@@ -1506,7 +1548,7 @@ PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsu
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
 # core/fixtures/reconcile-pull-driver nr-bind fails on an emitted kind in neither.
-PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped derivation-placeholder-ignored "
+PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted derivation-placeholder-ignored "
 # pl_run_set <git-dir> -- the run directories this pull reads, one per line: from the run the dirty
 # snapshot names, whatever theirs it was written for (pl_deliver_select checks theirs; this does not), so
 # a snapshot left by an earlier pull makes this read from that pull's first run onward. With no
@@ -1626,6 +1668,10 @@ pl_deliver() {
     sed -n '2,$p' "$(pl_writes_file).rerecorded" > "$RUN/deliver.rerecorded"
     while IFS="$TAB" read -r p s; do
       [ -n "$p" ] || continue
+      if grep -qxF -- "$p" "$RUN/deliver.dmsame" 2>/dev/null; then
+        pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh ${s:-record}; nothing of it is in this commit"
+        continue
+      fi
       case "${s:-record}" in
         record) pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh record at the operator's request; edits made in it after the pull's last step are in this commit" ;;
         *) pl_dnote "NOTE pull-writes-rerecorded $p absorbed by pull.sh $s, which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); now in this commit" ;;
@@ -1641,6 +1687,7 @@ pl_deliver() {
       pl_dnote "NOTE hard-remedies-dropped $p"
     done < "$RUN/deliver.hrdropped"
   fi
+  pl_note_asked
   dm="$nl$(cat "$RUN/deliver.dm")$nl"
   while IFS="$TAB" read -r xy ix wt p pair; do
     [ -n "$p" ] || continue

@@ -19,6 +19,31 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1361.0] - 2026-12-22
+
+### A pull no longer reports an earlier pull's answered conflicts as its own (BL-1355)
+
+- `pull.sh apply` kept the list of questions an earlier pull had asked, so it printed that pull's answered conflicts as decisions of this one, each twice, and the update commit counted them under "Conflicts adjudicated".
+- When a new version is pulled, answered questions from an earlier pull are dropped. A question still unanswered is kept and asked again. Each answered question is reported once.
+- An update commit already merged with a false conflict count is not changed.
+
+### An update branch with no delivery marker keeps its answers, and an answer given at finish is recorded (BL-1355)
+
+- If the version moves while an update branch has no delivery marker, that branch's decisions and answers are kept.
+- An answer given at `pull.sh finish` is now in the pull's decisions file.
+
+### A file whose conflict you answered but which the update commit leaves out is now named (BL-1355)
+
+- `NOTE deliver-asked-uncommitted` names a file whose conflict you answered but which was already dirty at the pull's first apply. The update commit still leaves such a file out, as before. The NOTE is in the output, the commit message and the PR body, so you can review the file and commit it.
+- It covers conflicts this pull asked about, and nothing wider: an override merged with no conflict before the first apply is also left out, and gets no NOTE.
+
+
+### A test that cannot find what it tests no longer passes in this repo (BL-1359, PARTIAL)
+
+- For anyone changing AI/DLC itself: 23 whole-test skips, in 22 shipped fixtures, printed SKIP and exited 0 when the program or file under test was missing or too old. Run alone, such a test read as a pass. In this repo they now end in FIXTURE BROKEN, exit 2. On a project nothing changes: the test may arrive one update before its subject, so it still prints SKIP and exits 0.
+- Four update-engine fixtures (`apply-machinery-stamp`, `apply-restamp-theirs`, `apply-restamp-worklist`, `apply-drift-refile`) were written to fail hard here, but looked for a directory that the push's sandbox does not copy. In the sandbox they printed SKIP instead. They now read the layout from their own path.
+- The push refuses a shipped fixture whose SKIP ends in a bare `exit 0` (`scripts/validate-fixture-hygiene.sh` arm H15). It does not see a skip of only some cells.
+
 ## [0.1360.0] - 2026-12-22
 
 ### Two tests check their programs before loading them (BL-878, PARTIAL)

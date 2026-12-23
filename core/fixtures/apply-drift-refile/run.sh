@@ -111,6 +111,8 @@ echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 
 # Helpers hoisted above the units: units use each other's worlds, so a helper inside a unit another shard owns would be undefined there.
 # THE FORCING MECHANISM (arms q, r, t). The `did not run` row (apply.sh, the ap_ks_diff failure branch) needs
@@ -1172,7 +1174,7 @@ for _c in "$X_REPO/core/schemas/sprint-status.json" "$X_REPO/.claude/schemas/spr
 done
 if [ -n "$X_CLS_SH" ] && [ -n "$X_CLS_SS" ] && [ -n "$X_CLS_SCH" ]; then
   echo "HERMETIC-CONSUMED $X_CLS_SH"; echo "HERMETIC-CONSUMED $X_CLS_SS"; echo "HERMETIC-CONSUMED $X_CLS_SCH"
-elif [ -d "$X_REPO/core/skills/ai-dlc" ]; then
+elif fx_dist_layout "$HERE"; then
   :   # the distribution: world C then fails to seed and the arm goes red (BROKEN), never silent
 else
   X_RUN=0; printf '  SKIP  BL-631 arm x -- the scope classifier is not in this tree, so world C cannot draw the derivation row it counts\n'

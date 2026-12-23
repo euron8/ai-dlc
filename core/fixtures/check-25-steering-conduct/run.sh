@@ -52,8 +52,9 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped validator, and
 # sourcing a pre-wrap one would run its argument loop and `exit` in this shell. So the shape is checked first, on its
 # two halves: neither the `sb_main() {` line nor the column-0 source guard is a subject that predates the wrap, which
-# prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled subject this fixture can no longer drive,
-# which FAILS. An unreadable subject is FIXTURE ERROR.
+# prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution, never an ok.
+# Exactly one half is a respelled subject this fixture can no longer drive, which FAILS. An unreadable subject is
+# FIXTURE ERROR.
 sb_def=0; sb_guard=0
 grep -q '^sb_main() {$' "$VALIDATOR"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VALIDATOR (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
@@ -61,7 +62,8 @@ grep -q '^sb_main() {$' "$VALIDATOR"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VALIDATOR"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VALIDATOR (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || sb_guard=1
-if [ "$sb_def$sb_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$sb_def$sb_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR"; fi
 if [ "$sb_def" = 0 ]; then echo "FAIL: $VALIDATOR carries the column-0 source guard but no \`sb_main() {\` line -- a respelled subject this fixture cannot drive"; exit 1; fi
 if [ "$sb_guard" = 0 ]; then echo "FAIL: $VALIDATOR defines \`sb_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run sb_main in this shell"; exit 1; fi
 fx_inproc "$VALIDATOR"

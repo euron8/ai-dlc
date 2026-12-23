@@ -93,8 +93,9 @@ done
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECTS. A consumer can receive this file one pull before the wrapped subjects, and
 # sourcing a pre-wrap one would run its body in this shell (the hook would read stdin, the router would parse argv).
 # Each subject's shape is checked first, on its two halves: neither the `<p>_main() {` line nor the column-0 source
-# guard is a subject that predates the wrap, which prints SKIP and exits 0 -- never an ok. Exactly one half is a
-# respelled subject this fixture can no longer drive, which FAILS. A subject that cannot be read is a fixture error.
+# guard is a subject that predates the wrap, which prints SKIP and ends through fx_skip_exit: exit 0 on a consumer,
+# FIXTURE BROKEN in the distribution, never an ok. Exactly one half is a respelled subject this fixture can no longer
+# drive, which FAILS. A subject that cannot be read is a fixture error.
 wrap_state() { # <file> <prefix> -> WS_STATE=none|both|def-only|guard-only
   local d=0 g=0 x
   grep -q "^$2_main() {\$" "$1"; x=$?
@@ -114,7 +115,8 @@ for _w in "$ws_subj $SUBJ upr" "$ws_guard $GUARD_F cwg"; do
     guard-only) echo "   FAIL  $2 carries the column-0 source guard but no \`$3_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "upstream-routing: FAIL (1)" >&2; exit 1 ;;
   esac
 done
-if [ "$ws_subj" = none ] || [ "$ws_guard" = none ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$ws_subj" = none ] || [ "$ws_guard" = none ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 
 command -v python3 >/dev/null 2>&1 || { echo "FIXTURE ERROR: python3 absent" >&2; exit 2; }
 # `jq` is the GUARD's own dependency, not this fixture's convenience. Without it the guard reads an

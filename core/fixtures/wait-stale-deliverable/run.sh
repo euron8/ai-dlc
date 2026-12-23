@@ -41,9 +41,9 @@ SUBJ="$(pick "$HERE/../../scripts/wait-for-deliverable.sh" \
 # (the wrap landed in 0.971.0), and sourcing the flat program would run a whole beat with this file's argv inside
 # each case. So the subject's three halves are checked first, before any fx_inproc: the `wfd_mark_main() {` line,
 # the `wfd_beat_main() {` line and the column-0 source guard. None of the three is a subject that predates the wrap,
-# which prints SKIP and exits 0 -- never an ok. Some but not all is a respelled subject this fixture can no longer
-# drive, which FAILS. An unreadable subject (grep exit 2) is FIXTURE ERROR. The distribution cannot reach the SKIP
-# unnoticed: C5 (validate-fixture-inprocess.sh) refuses a cli subject without the guard, and J3 refuses the count.
+# which prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution, never an
+# ok. Some but not all is a respelled subject this fixture can no longer drive, which FAILS. An unreadable subject
+# (grep exit 2) is FIXTURE ERROR.
 wd_has() { # <fixed line> -> 1 present, 0 absent; exits 2 when the subject cannot be read
   grep -qxF -- "$1" "$SUBJ"
   case $? in 0) printf 1 ;; 1) printf 0 ;; *) echo "FIXTURE ERROR: cannot read $SUBJ" >&2; exit 2 ;; esac
@@ -51,9 +51,10 @@ wd_has() { # <fixed line> -> 1 present, 0 absent; exits 2 when the subject canno
 wd_gate="$(wd_has 'wfd_mark_main() {')$(wd_has 'wfd_beat_main() {')$(wd_has '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0')"
 # `exit 2` inside a $( ) ends only that substitution, so a read failure shows as a missing digit: refuse it here.
 case "$wd_gate" in [01][01][01]) ;; *) echo "FIXTURE ERROR: the wrap check could not read $SUBJ (got '$wd_gate')" >&2; exit 2 ;; esac
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 case "$wd_gate" in
   111) ;;
-  000) echo "SKIP: subject predates the in-process wrap ($SUBJ carries neither wfd_mark_main nor wfd_beat_main nor the column-0 source guard)"; exit 0 ;;
+  000) echo "SKIP: subject predates the in-process wrap ($SUBJ carries neither wfd_mark_main nor wfd_beat_main nor the column-0 source guard)"; fx_skip_exit "$HERE" ;;
   *) echo "  FAIL  $SUBJ carries only part of the in-process wrap (wfd_mark_main, wfd_beat_main, column-0 guard: $wd_gate) -- a respelled subject this fixture cannot drive"
      echo "wait-stale-deliverable: 1 assertion(s) FAILED" >&2; exit 1 ;;
 esac

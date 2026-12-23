@@ -67,15 +67,17 @@ LINTER="$(pick "${1:-}" "$HERE/../../scripts/validate-layer-entries.sh" \
 
 echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
 APC="$(dirname "$LINTER")/artifact-path-config.sh"
-[ -f "$APC" ] || { echo "SKIP: no artifact-path-config.sh beside $LINTER, so the resolver cells have no subject"; exit 0; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+[ -f "$APC" ] || { echo "SKIP: no artifact-path-config.sh beside $LINTER, so the resolver cells have no subject"; fx_skip_exit "$HERE"; }
 echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
 
 # IN PROCESS (BL-878). The validator is SOURCED ONCE into this shell (its guard returns after defining vle_main), and
 # every drive calls vle_main inside the `$( )` that captures its output, so its `exit`, `set -u`, EXIT trap and
 # function definitions stay in that subshell. The validator in turn sources the resolver in a subshell, so neither
 # subject starts a bash except in the cli cells below. A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with
-# neither its `<p>_main() {` line nor the column-0 source guard predates the wrap and reads SKIP (exit 0, never an
-# ok); exactly one half is a respelled subject and FAILs; a subject grep cannot READ (exit 2) is FIXTURE ERROR.
+# neither its `<p>_main() {` line nor the column-0 source guard predates the wrap and reads SKIP through fx_skip_exit
+# (exit 0 on a consumer, FIXTURE BROKEN in the distribution; never an ok); exactly one half is a respelled subject and
+# FAILs; a subject grep cannot READ (exit 2) is FIXTURE ERROR.
 wrap_gate() { # wrap_gate <file> <entry> -> 0 wrapped, 3 predates the wrap, 1 one half only (FAIL printed), 2 unreadable
   local d g
   grep -q "^$2() {\$" "$1"; d=$?
@@ -94,7 +96,7 @@ wrap_gate "$LINTER" vle_main; g_vle=$?
 wrap_gate "$APC" apc_main; g_apc=$?
 if [ "$g_vle" = 2 ] || [ "$g_apc" = 2 ]; then exit 2; fi
 if [ "$g_vle" = 1 ] || [ "$g_apc" = 1 ]; then echo "layer-reference-resolution: 1 FAILED"; exit 1; fi
-if [ "$g_vle" = 3 ] || [ "$g_apc" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+if [ "$g_vle" = 3 ] || [ "$g_apc" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 
 ROOT="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT

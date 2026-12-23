@@ -3848,6 +3848,50 @@ Provenance: batch 274, cluster K; id allocated by lead ai-dlc-01.
 verify: manual
 
 
+## BL-1355 — `pull.sh apply` reports an earlier pull's answered conflicts as this pull's, and deliver leaves an override resolved before the first apply uncommitted
+
+**DEFECT.** Filed 2026-12-22 (batch 286), from a consumer report, `PC-S327-PULL-ASK-LEDGER-REPLAYS-PRIOR-PULLS-ANSWERED-CONFLICTS`. Owner: `core/skills/ai-dlc-update/reconcile/pull.sh`.
+
+Goal: the ask ledger `<git-dir>/ai-dlc-pull/asks.tsv` answers for the pull that is running. One done condition: a new pull drops an earlier pull's answered rows, keeps every unanswered one, reports each of its own answered rows once, and an override resolved for it is in its commit.
+
+Defect (read on `c2fa689ef`): the ledger is written by classify, by a gated deletion and by `readopt-override.sh --merge`, and nothing cuts it when theirs moves, so an old answered row is decided again on every later apply. `apply.sh` reads the ledger twice in one run and reported each answered row both times. On a scratch clone of graph's own 0.1350.0 to 0.1351.0 pull, 6 old rows gave 12 `DECIDE ... answered` lines with 0 ASK, 0 HARD and 0 `WORK classify`.
+
+What it left in graph: the merged commit `9c4d3966f` says "Conflicts adjudicated (hook-recorded answers): 6" for a pull that raised none. The run directories 20261211T231315Z, 20261213T032408Z and 20261213T043725Z hold 12 answered rows each as well; whether those pulls had conflicts of their own was not checked.
+
+Work list:
+
+1. Every writer of a ledger row records the theirs commit in a fifth column.
+2. At a new theirs the apply drops a row only when it has a hook-written full-digest answer and its fifth column is not the new theirs. An unanswered row always stays. Rows written by an older engine have four columns and are treated as another pull's.
+3. Theirs moving on an `ai-dlc-update/*` branch whose recorded theirs has no delivery marker (`pull-writes.delivered`) is the same pull: its decisions and answers are kept. With no recorded theirs nothing is kept on that ground, on such a branch or beside a hard-remedies record.
+4. The carry of such a pull survives a stop between its two records: the theirs record is written before the snapshot is moved into place.
+5. An answered row is recorded once per apply.
+6. An answer given between two finishes reaches the pull's decisions file; it did not before.
+7. A conflict this pull asked about, whose file was already dirty at the first apply and of which the commit takes nothing, is named by one `NOTE deliver-asked-uncommitted <path>` on stdout, in the commit message and in the PR body. The NOTE covers those conflicts and nothing wider. A `pull-writes-rerecorded` NOTE for a file the commit takes nothing of now says so, where it said "now in this commit".
+8. OPEN. Deliver leaves an override resolved before the first apply uncommitted. Items 1 to 7 change nothing in which files deliver commits.
+   - The world that shows it: run `readopt-override.sh --merge` on a clean override with a conflict, answer it, resolve and stamp it, then run the pull's first `apply`, `finish` and `deliver`. The snapshot takes the resolved file as the operator's own edit, so the commit holds nothing of it and still counts the conflict as adjudicated.
+   - The same with a merge that raises no conflict: there is no ledger row, so there is no NOTE either.
+   - The same with the conflict answered at one theirs and the first apply at a newer one: the epoch cuts the row, so the file stays out, no NOTE names it, and the commit counts 0.
+   - Existing defects of the same step, not fixed: an override in the ledger that is untracked is committed whole, with the operator's own edit in it and no NOTE; and an edit the operator had staged in an override in the ledger is lost from the index when deliver resets that path to the new HEAD. Both were run on `de07c75c7` and behave the same there.
+   - A fix must meet all of these: no edit from an abandoned or restored merge is committed; no untracked file is committed; the operator's staged version survives; every committed edit is named; a committed resolution is counted.
+   - One attempt was withdrawn at review: a `merge-clean` record, written by `--merge` when the override equalled HEAD, was honoured for as long as HEAD did not move, so after a restored merge it committed an edit the operator made later.
+
+Limits:
+
+- The kept state of an undelivered pull was reached by running `readopt-override.sh --merge` directly. The self-update gate answered GATE UNDECIDED in the test world, so the DEFER path's apply (twice) and finish were run directly, and a landed self-update was not run.
+- On the pull that delivers this change, if the old engine already applied at that theirs, the old answered rows are reported once more. They are cut at the next theirs change.
+- A pull committed by hand has no delivery marker, so a new theirs applied while still on that branch keeps its rows, as before this change.
+- A hunk answered at one theirs, then a first apply at a newer one, is in item 8: uncommitted, not named, counted 0.
+
+Step: n/a
+
+Related: BL-1190 (the ask ledger). BL-868: zero tests depend on load.
+
+Provenance: batch 286, release PULLASK; id allocated by lead ai-dlc-99.
+
+**PARTIAL (v0.1361.0).** Batch 286, release PULLASK. Items 1 to 7 are delivered; item 8 stays open. The eleven `lg-` arms of fixture `reconcile-pull-driver` hold items 1 to 3 and 5 to 7, except the reworded `pull-writes-rerecorded` NOTE; that and item 4 were run once by hand and have no arm. Each arm was failed once by hand with a one-line change to the shipped scripts. Which files deliver commits was compared with `de07c75c7` over 13 worlds: the only difference is an earlier pull's answered row, gone from `pull-decisions.tsv`.
+
+verify: manual
+
 ## BL-1284 — a one-file defect costs a distribution release 30-40 minutes of process, most of it fixed per-release overhead
 
 **DEFECT (efficiency).** Filed 2026-12-01 (batch 275, close), on operator instruction. Owner: CLAUDE.md "Build process", `docs/plans/graph-ledger-full-drain.md` action 0 (owner-rules block) and `.claude/rules/operator-rulings.md` "A tightly scoped defect is fast-tracked".
@@ -4069,7 +4113,7 @@ Provenance: batch 286, cluster ARGLOOP; found by ai-dlc-3f; id allocated by lead
 verify: manual
 ## BL-1359 — 21 shipping fixtures end a pre-wrap SKIP with exit 0 in the distribution too, where it should read FIXTURE BROKEN
 
-**DEFECT.** Filed 2026-12-22 (batch 286), not built. Owner: the `run.sh` of the 21 fixtures listed below.
+**DEFECT.** Filed 2026-12-22 (batch 286); items 1 to 4 built, item 5 open. Owner: the `run.sh` of the 21 fixtures listed below.
 
 Goal: in the distribution, no fixture passes because its subject lacks the in-process wrap. One done condition: each of the 21, run in a distribution copy whose subject has neither wrap half, prints FIXTURE BROKEN and exits 2, and on a consumer tree still prints its SKIP and exits 0.
 
@@ -4110,10 +4154,35 @@ Measured, by hand, once each, before the rebase onto 0.1359.0:
 
 Reach: a normal run does not get there, because the subjects are wrapped. The push would still fail: in the reviewer's copy `bash scripts/validate-fixture-inprocess.sh` names all 21 through C5. Whether J3 would also refuse the moved start count was not checked: no counted run was taken. What is wrong is the fixture's own verdict, which reads as a pass to anyone running it alone.
 
+Found beyond the filed 21 (measured on 62cd5d6f4 and 4ede0f8da):
+
+- Missing-file skips with a bare `exit 0`: `layer-reference-resolution` (no artifact-path-config.sh) and `requirements-step` (no requirements.md). Distribution SKIP, exit 0; consumer the same, which is right.
+- A layout test that is blind in the sandbox: `[ -d "$ROOT/core/skills/ai-dlc" ]` in a fixture that declares no path under that directory. Each run with its subject broken, plain and through `core/scripts/hermetic-run.sh`:
+
+| Fixture | Plain | Sandbox before | Sandbox after |
+|---|---|---|---|
+| apply-machinery-stamp | exit 1 | SKIP, exit 0 | exit 1 |
+| apply-restamp-theirs | exit 1 | one cell SKIP, PASS with 21 assertions, exit 0 | exit 1 |
+| apply-restamp-worklist | exit 1 | fixture SKIP, exit 0; the runner exits 1 on unconsumed required inputs | exit 1 |
+| apply-drift-refile-c | exit 1 | one cell SKIP, PASS with 10 assertions, exit 0 | exit 1 |
+
+- `check-15-bypass` and `fold-architect-ledger-join` (the skip at :64-72) were correct and moved to the helper. Arm H15 would have flagged the first, so moving it keeps the arm free of an allowlist; the second's wording is one the arm does not see.
+
 Work list:
 
 1. In each of the 21, end the SKIP through `fx_skip_exit`. Only self-update-fixture-log already sources `lib/layout.sh` and declares it. The other 20 need the guarded source before the SKIP and the `core/fixtures/lib/layout.sh` line in `inputs.decl`.
 2. Correct any comment in the 21 that says the SKIP exits 0 without naming the layout, such as `core/fixtures/self-update-fixture-log/run.sh:62-63`.
+3. The missing-file skips and the four layout tests above.
+4. Arm H15 of `scripts/validate-fixture-hygiene.sh`, which refuses a shipping fixture's SKIP that ends in a bare `exit 0`, and clause 7 of `.claude/rules/fixture-mutants.md` naming it. The arm wrongly flags a one-line helper that prints SKIP when an unrelated `exit 0` follows within three lines; no fixture has that shape today, and the arm's header says so.
+5. OPEN. Partial skips: some cells print SKIP and the fixture still exits 0 in the distribution when their subject is absent or outdated. The shipping fixtures at 4ede0f8da print SKIP on 281 lines: 195 already fail in the distribution, 23 are caused by the machine (such as running as root), 5 are not skips, 41 are fixed by items 1 to 3, and 17 have this shape, plus one printed in lowercase. Each was seen to skip and exit 0 in a distribution copy with its subject removed or outdated. Line numbers are 4ede0f8da's:
+   - `extension-check-adoption/run.sh:250`; `dispatch-model-guard/run.sh:2662`; `agent-definition-render/run.sh:943`.
+   - `story-evidence-scaffold/run.sh:1851`, and `:1060`, `:1315`, `:1434`, `:1752`, whose layout test `case "$HE" in */core/scripts/*)` never matches because `$HE` holds an unresolved `../..`.
+   - `self-update-fixture-log/run.sh:923`, `:1072`; `self-update-gate/run.sh:2611` (shard c).
+   - `readset-skip/run.sh:2373`, `:5246`, `:5532`, `:5572`, `:5715`, `:5843`. It sources `lib/layout.sh` only inside a branch the absent deriver skips, so a fix moves that source first.
+   - `hermetic-runner/run.sh:507`, whose trigger is its own `suite-content-key.seed`, not a product file.
+   Arm H15 does not see this shape. Done when each line fails in the distribution and still prints SKIP on a consumer.
+
+**PARTIAL (v0.1361.0).** Batch 286, cluster SKIPEXIT. Delivered: items 1 to 4. With its subject broken, each of the 21, the two missing-file skips, `check-15-bypass` and `fold-architect-ledger-join` prints SKIP then FIXTURE BROKEN and exits 2 in a distribution copy, and prints SKIP and exits 0 on a consumer built by `scripts/install.sh`. Owed: item 5.
 
 Step: n/a
 

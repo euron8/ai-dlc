@@ -53,9 +53,8 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped
 # retired-tokens.sh, and sourcing a pre-wrap detector would run its `${1:?usage}` in this shell. So the shape is checked
 # first, on its two halves: neither the `rt_main() {` line nor the column-0 source guard is a subject that predates the
-# wrap, which prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled subject this fixture can no longer
-# drive, which FAILS. The distribution cannot reach the SKIP unnoticed: C5 (validate-fixture-inprocess.sh) refuses a
-# cli subject without the guard, and J3 refuses the start count moving.
+# wrap, which prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution,
+# never an ok. Exactly one half is a respelled subject this fixture can no longer drive, which FAILS.
 rt_def=0; rt_guard=0
 grep -q '^rt_main() {$' "$DETECT"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $DETECT (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
@@ -63,7 +62,8 @@ grep -q '^rt_main() {$' "$DETECT"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$DETECT"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $DETECT (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || rt_guard=1
-if [ "$rt_def$rt_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$rt_def$rt_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$rt_def" = 0 ]; then echo "   FAIL  $DETECT carries the column-0 source guard but no \`rt_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "retired-contract-token: FAIL (1)" >&2; exit 1; fi
 if [ "$rt_guard" = 0 ]; then echo "   FAIL  $DETECT defines \`rt_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run rt_main in this shell" >&2; echo "retired-contract-token: FAIL (1)" >&2; exit 1; fi
 . "$DETECT" || { echo "FIXTURE BROKEN: sourcing $DETECT failed" >&2; exit 2; }

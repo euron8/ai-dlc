@@ -40,8 +40,9 @@ skip() { # skip <what> <why>
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped hook, and
 # sourcing a pre-wrap hook would run its body, which reads stdin, in this shell. So the shape is checked first, on its
 # two halves: neither the `cwg_main() {` line nor the column-0 source guard is a hook that predates the wrap, which
-# prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled hook this fixture can no longer drive, which
-# FAILS. A hook that cannot be read is a fixture error, not a hook that predates the wrap.
+# prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution, never an ok.
+# Exactly one half is a respelled hook this fixture can no longer drive, which FAILS. A hook that cannot be read is a
+# fixture error, not a hook that predates the wrap.
 cwg_def=0; cwg_guard=0
 grep -q '^cwg_main() {$' "$HOOK"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
@@ -49,7 +50,8 @@ grep -q '^cwg_main() {$' "$HOOK"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $HOOK (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || cwg_guard=1
-if [ "$cwg_def$cwg_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$cwg_def$cwg_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$cwg_def" = 0 ]; then echo "   FAIL  $HOOK carries the column-0 source guard but no \`cwg_main() {\` line -- a respelled hook this fixture cannot drive" >&2; echo "core-write-guard: FAIL (1)" >&2; exit 1; fi
 if [ "$cwg_guard" = 0 ]; then echo "   FAIL  $HOOK defines \`cwg_main() {\` but carries no column-0 source guard -- a respelled hook; sourcing it would run cwg_main in this shell" >&2; echo "core-write-guard: FAIL (1)" >&2; exit 1; fi
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.

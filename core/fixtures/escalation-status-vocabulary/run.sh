@@ -49,9 +49,8 @@ echo "HERMETIC-CONSUMED $VALIDATOR"
 # and the env a drive needs is exported there. Every group of drives opens with src_esv on its copy, in this shell,
 # never inside a `$( )`. Copies keep the subject's relative path (.../core/scripts/<name>), so each pass is counted
 # under the inproc: row. A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a validator with neither the `esv_main() {` line
-# nor the column-0 source guard predates the wrap and reads SKIP (exit 0, never an ok); exactly one half is a
-# respelled subject and FAILs. The distribution cannot reach the SKIP unnoticed: C5 (validate-fixture-inprocess.sh)
-# refuses a cli subject without the guard, and J3 refuses the start count moving.
+# nor the column-0 source guard predates the wrap and reads SKIP through fx_skip_exit (exit 0 on a consumer, FIXTURE
+# BROKEN in the distribution; never an ok); exactly one half is a respelled subject and FAILs.
 ESV_SOURCED=""
 src_esv() { # src_esv <copy>
   [ "$1" = "$ESV_SOURCED" ] && return 0
@@ -86,7 +85,8 @@ grep -q '^esv_main() {$' "$VALIDATOR"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VALIDATOR"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VALIDATOR (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || w_guard=1
-if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$w_def" = 0 ]; then bad "$VALIDATOR carries the column-0 source guard but no \`esv_main() {\` line -- a respelled subject this fixture cannot drive"; echo "escalation-status-vocabulary: $fails assertion(s) FAILED" >&2; exit 1; fi
 if [ "$w_guard" = 0 ]; then bad "$VALIDATOR defines \`esv_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run esv_main in this shell"; echo "escalation-status-vocabulary: $fails assertion(s) FAILED" >&2; exit 1; fi
 src_esv "$VALIDATOR"

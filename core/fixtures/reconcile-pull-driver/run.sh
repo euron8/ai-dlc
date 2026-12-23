@@ -120,6 +120,19 @@
 #           override `pull.sh register-drift` wrote is committed.   hr-d  a control file written in the window stays untracked
 #           and out.   hr-e  the core file register-drift reverted and T2's apply rewrote is committed as theirs.   hr-f  a T1
 #           pull-decisions.tsv row survives into the commit.
+#   BL-1355 (the ask ledger `asks.tsv` belongs to one pull; the rows are readopt-override.sh --merge's own):
+#   lg-none  (world a, first apply) no ledger file: the apply gives its normal rows and records its theirs.
+#   lg-finish  (world a) the answer given between two finishes is an operator row of the decisions file.
+#   lg-old   (world orw, first apply) an answered row with no theirs column and no decisions-theirs record is cut, no refusal.
+#           lg-old-b  (world orwb) the same on an update branch whose delivery marker names an earlier theirs.
+#           lg-old-c  (world orwc) the same off a branch with a valid hard-remedies record, which carries the rest of the pull.
+#   lg-stale (world lg: an earlier theirs' answered Rule-8 row and unanswered Rule-9 row, then this theirs' Rule-8 row, answered
+#           before the first apply) the answered row is cut, its unanswered neighbour is kept and asked.   lg-new  this theirs'
+#           answered row is kept and decided.   lg-same  the neighbour, answered, survives a second apply at the same theirs and
+#           each answered row is reported once.   lg-moved  (world lgm) theirs moves on the undelivered update branch: the
+#           answered rows and a model's decisions row are kept.   lg-note  Rule 8, merged and answered before the first apply, was
+#           dirty at it: deliver leaves it out, and one NOTE deliver-asked-uncommitted names it on stdout, in the commit message and
+#           in the PR body.   lg-quiet  its twin Rule 9, clean at the first apply and resolved after it, is committed with no such NOTE.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
@@ -197,6 +210,13 @@ if { ! grep -q 'OUT-OF-VOCAB' "$REC/pull.sh" || ! grep -q 'OUT-OF-VOCAB' "$VSHIP
   echo "SKIP reconcile-pull-driver p-oov, p3: the installed pull.sh or escalation-status validator predates OUT-OF-VOCAB; they arrive with the pull that carries this fixture"
 else
   oov_n=2
+fi
+# The lg arms key on the ledger's epoch: a consumer whose engine predates it SKIPs them (named); the distribution never does.
+lg_n=0
+if { ! grep -q '^pl_ledger_epoch() {' "$REC/pull.sh"; } && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver lg-none, lg-finish, lg-old, lg-old-b, lg-old-c, lg-stale, lg-new, lg-same, lg-moved, lg-note, lg-quiet: the installed reconcile/ predates the ask ledger's epoch; they arrive with the pull that carries this fixture"
+else
+  lg_n=11
 fi
 
 # --- worlds, each built once --------------------------------------------------------------------------
@@ -298,6 +318,7 @@ printf '# an earlier pull'"'"'s gate record\n' > "$A/c/$GATE_OLD"
 # The pre-pull branch: a delivered retry is re-seated on it (below_stamp), the update PR unmerged.
 A_ORIG="$(world_git -C "$A/c" symbolic-ref -q --short HEAD)" && [ -n "$A_ORIG" ] || { echo "FIXTURE BROKEN: world a is not on a branch before its pull" >&2; exit 2; }
 FXCELL=gate bash "$REC/pull.sh" gate "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/gate.out" 2> "$WORK/gate.err" < /dev/null; gate_rc=$?
+a_lg0=absent; [ ! -e "$A/c/.git/ai-dlc-pull/asks.tsv" ] || a_lg0=present
 count_on a "$WORK/log-a"
 FXCELL=a bash "$REC/pull.sh" apply "$A/dist" "$AB" "$A/c" "$AT" > "$WORK/a.out" 2> "$WORK/a.err" < /dev/null; a_rc=$?
 count_off
@@ -307,6 +328,14 @@ if [ "$a_rc" = 0 ] && [ "$(renders "$WORK/log-a")" = 1 ] && grep -q '^PULL run=.
   ok "a: pull.sh apply exits 0 after one in-world render, hands the classify row back, and wrote theirs"
 else
   bad "a: pull.sh apply rc=$a_rc in-world renders=$(renders "$WORK/log-a"); out: $(tr '\n' '|' < "$WORK/a.out" | cut -c1-400) err: $(head -c 300 "$WORK/a.err")"
+fi
+if [ "$lg_n" -gt 0 ]; then
+  if [ "$a_lg0" = absent ] && [ "$a_rc" = 0 ] && ! grep -q '^REFUSED' "$WORK/a.out" && grep -q '^WORK classify session-driver/ai-dlc-both-changed.sh$' "$WORK/a.out" \
+     && [ "$(cat "$A/c/.git/ai-dlc-pull/decisions-theirs" 2>/dev/null)" = "$AT" ]; then
+    ok "lg-none: a first apply with no ask ledger refuses nothing, gives its WORK row and records its theirs"
+  else
+    bad "lg-none: ledger before: $a_lg0 rc=$a_rc decisions-theirs '$(cat "$A/c/.git/ai-dlc-pull/decisions-theirs" 2>&1)' out: $(grep '^REFUSED\|^WORK' "$WORK/a.out" | tr '\n' '|' | cut -c1-300)"
+  fi
 fi
 a_miss=""
 for _d in $PRD_DETECTORS; do [ "$(pre_rows "$WORK/log-a" "$_d")" -ge 1 ] || a_miss="$a_miss $_d"; done
@@ -457,6 +486,13 @@ if [ "$j2_rc" = 0 ] && ! grep -q '^ASK' "$WORK/j2.out" && ! grep -q '^ASK-UNANSW
   ok "j: the answered blend and a judgment-only block: finish exits 0, asks nothing, and the judgment row never enters the ledger"
 else
   bad "j: answered finish rc=$j2_rc out: $(tr '\n' '|' < "$WORK/j2.out" | cut -c1-300) err: $(grep -m2 'ASK-UNANSWERED\|REFUSED\|apply:' "$WORK/j2.err" | tr '\n' '|')"
+fi
+if [ "$lg_n" -gt 0 ]; then
+  if [ "$j2_rc" = 0 ] && [ "$(grep -c "^blend	.claude/session-driver/ai-dlc-both-changed.sh	${j_dg:-none}	operator	answered	" "$ADEC")" = 1 ]; then
+    ok "lg-finish: the blend answered after the apply, before the finish, is one operator row of the decisions file"
+  else
+    bad "lg-finish: finish rc=$j2_rc operator rows: $(grep '	operator	' "$ADEC" | tr '\n\t' '| ' | cut -c1-300)"
+  fi
 fi
 
 # ================================ dl: pull.sh deliver against a bare file:// remote ==========================
@@ -1858,6 +1894,23 @@ else
   rw_n=3
   copy_world seed-ovr orw
   Orw="$WORK/orw"; ORB="$(cat "$Orw/.B")"; ORT="$(cat "$Orw/.T")"
+  # lg-old's seed: the real writer's row from world ob, its theirs column removed (an engine that predates it), answered.
+  if [ "$lg_n" -gt 0 ]; then
+    mkdir -p "$Orw/c/.git/ai-dlc-pull" && cut -f1-4 "$Ob/c/.git/ai-dlc-pull/asks.tsv" > "$Orw/c/.git/ai-dlc-pull/asks.tsv" \
+      && [ "$(awk -F'\t' -v d="$ob_dg" 'NF == 4 && $3 == d' "$Orw/c/.git/ai-dlc-pull/asks.tsv" | wc -l | tr -d ' ')" = 1 ] \
+      && answer ans-lgo "$Orw/c" "An earlier pull's Rule 8 hunk? digest $ob_dg" "take theirs" || { echo "FIXTURE BROKEN: cannot seed the unstamped ledger row" >&2; exit 2; }
+    cp "$Orw/c/.git/ai-dlc-pull/asks.tsv" "$WORK/lgo.asks"
+    # lg-old-b: the same state on an update branch an earlier delivered pull left (its marker present, still no decisions-theirs).
+    copy_world orw orwb && world_git -C "$WORK/orwb/c" checkout -q -b ai-dlc-update/1.0.0-reconcile-fx \
+      && printf '%s\n' "$ORB" > "$WORK/orwb/c/.git/ai-dlc-pull/pull-writes.delivered" || { echo "FIXTURE BROKEN: cannot build world orwb" >&2; exit 2; }
+    FXCELL=orwb-a bash "$REC/pull.sh" apply "$WORK/orwb/dist" "$ORB" "$WORK/orwb/c" "$ORT" > "$WORK/orwb-a.out" 2> "$WORK/orwb-a.err" < /dev/null; orwb_rc=$?
+    if [ "$orwb_rc" = 3 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orwb-a.out" && ! grep -q '^REFUSED' "$WORK/orwb-a.out" \
+       && [ -f "$WORK/orwb/c/.git/ai-dlc-pull/asks.tsv" ] && [ ! -s "$WORK/orwb/c/.git/ai-dlc-pull/asks.tsv" ]; then
+      ok "lg-old-b: the same row on an update branch with a delivery marker and no decisions-theirs record is cut too: a missing record is never the same undelivered pull"
+    else
+      bad "lg-old-b: rc=$orwb_rc ledger: $(tr '\n\t' '| ' < "$WORK/orwb/c/.git/ai-dlc-pull/asks.tsv" 2>&1 | cut -c1-200) out: $(grep '^HARD\|^REFUSED\|^ASK' "$WORK/orwb-a.out" | tr '\n' '|' | cut -c1-300)"
+    fi
+  fi
   FXCELL=orw-a1 bash "$REC/pull.sh" apply "$Orw/dist" "$ORB" "$Orw/c" "$ORT" > "$WORK/orw-a1.out" 2> "$WORK/orw-a1.err" < /dev/null; orw_a1=$?
   orw_ao="$(ls "$Orw/c/.git/ai-dlc-pull"/run-*/apply.out 2>/dev/null | wc -l | tr -d ' ')"
   if [ "$orw_a1" = 3 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orw-a1.out" \
@@ -1865,6 +1918,29 @@ else
     ok "rws-retry: a HARD round: apply exits 3 on the Rule-8 and Rule-9 override rows, and no apply.sh ran"
   else
     bad "rws-retry: first apply rc=$orw_a1 apply.out=$orw_ao out: $(grep '^HARD\|^REFUSED' "$WORK/orw-a1.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  if [ "$lg_n" -gt 0 ]; then
+    if [ "$orw_a1" = 3 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orw-a1.out" && ! grep -q '^REFUSED' "$WORK/orw-a1.out" \
+       && [ -f "$Orw/c/.git/ai-dlc-pull/asks.tsv" ] && [ ! -s "$Orw/c/.git/ai-dlc-pull/asks.tsv" ] \
+       && [ "$(cat "$Orw/c/.git/ai-dlc-pull/decisions-theirs" 2>/dev/null)" = "$ORT" ]; then
+      ok "lg-old: an answered row with no theirs column, and no decisions-theirs record, is cut by the first apply, which refuses nothing and gives its HARD rows"
+    else
+      bad "lg-old: rc=$orw_a1 ledger: $(tr '\n\t' '| ' < "$Orw/c/.git/ai-dlc-pull/asks.tsv" 2>&1 | cut -c1-200) out: $(grep '^HARD\|^REFUSED\|^ASK' "$WORK/orw-a1.out" | tr '\n' '|' | cut -c1-300)"
+    fi
+  fi
+  if [ "$lg_n" -gt 0 ]; then
+    copy_world orw orwc && rm "$WORK/orwc/c/.git/ai-dlc-pull/decisions-theirs" && cp "$WORK/lgo.asks" "$WORK/orwc/c/.git/ai-dlc-pull/asks.tsv" \
+      && [ -s "$WORK/lgo.asks" ] && [ -s "$WORK/orwc/c/.git/ai-dlc-pull/hard-remedies" ] \
+      && printf '3.0.0\n' > "$WORK/orwc/dist/VERSION" && world_commit "$WORK/orwc/dist" "theirs moves" >/dev/null || { echo "FIXTURE BROKEN: cannot build world orwc" >&2; exit 2; }
+    ocT="$(world_git -C "$WORK/orwc/dist" rev-parse HEAD)"
+    FXCELL=orwc-a bash "$REC/pull.sh" apply "$WORK/orwc/dist" "$ORB" "$WORK/orwc/c" "$ocT" > "$WORK/orwc-a.out" 2> "$WORK/orwc-a.err" < /dev/null; orwc_rc=$?
+    if [ "$orwc_rc" = 3 ] && grep -qx "HARD HARD-OVERRIDE-DRIFT-SECTION $OV/SKILL__Rule-8.md" "$WORK/orwc-a.out" && ! grep -q '^REFUSED' "$WORK/orwc-a.out" \
+       && [ -f "$WORK/orwc/c/.git/ai-dlc-pull/asks.tsv" ] && [ ! -s "$WORK/orwc/c/.git/ai-dlc-pull/asks.tsv" ] \
+       && [ "$(cat "$WORK/orwc/c/.git/ai-dlc-pull/decisions-theirs" 2>/dev/null)" = "$ocT" ]; then
+      ok "lg-old-c: the same row beside a valid hard-remedies record and no decisions-theirs record is cut too, and the new theirs is recorded"
+    else
+      bad "lg-old-c: rc=$orwc_rc ledger: $(tr '\n\t' '| ' < "$WORK/orwc/c/.git/ai-dlc-pull/asks.tsv" 2>&1 | cut -c1-200) out: $(grep '^HARD\|^REFUSED\|^ASK' "$WORK/orwc-a.out" | tr '\n' '|' | cut -c1-300)"
+    fi
   fi
   FXCELL=orw-m9 bash "$REC/pull.sh" merge "$Orw/dist" "$ORB" "$Orw/c" "$ORT" "$OV/SKILL__Rule-9.md" > "$WORK/orw-m9.out" 2> "$WORK/orw-m9.err" < /dev/null; orw_m9=$?
   FXCELL=orw-s9 bash "$REC/readopt-override.sh" "$Orw/dist" "$ORT" "$Orw/c" "$Orw/c/$OV/SKILL__Rule-9.md" --stamp readopt > "$WORK/orw-s9.out" 2> "$WORK/orw-s9.err" < /dev/null; orw_s9=$?
@@ -1885,6 +1961,89 @@ else
     ok "rws-retry: Rule-8 resolved and stamped: apply exits 0, NOTE pull-writes-absorbed names the Rule-9 override by apply, and pull-writes.rerecorded carries its apply row"
   else
     bad "rws-retry: stamp8 rc=$orw_s8 apply rc=$orw_a3 out: $(grep '^HARD\|^REFUSED\|^NOTE pull-writes' "$WORK/orw-a3.out" | tr '\n' '|' | cut -c1-300) rerecorded: $(tr '\t\n' ' |' < "$Orw/c/.git/ai-dlc-pull/pull-writes.rerecorded" 2>&1 | cut -c1-200)"
+  fi
+fi
+
+# ================================ lg: the ask ledger belongs to one pull (BL-1355) ===========================
+# World lg. An earlier pull at LT1 raised a hunk on each override: Rule 8's was answered, Rule 9's was not (its committed
+# text differs on the line theirs changes); both files went back to HEAD. Theirs moves to LT2: Rule 8 is merged again, answered,
+# resolved by hand and stamped before LT2's first apply, Rule 9 answered, resolved and stamped after it.
+if [ "$lg_n" -gt 0 ]; then
+  copy_world seed-ovr lg
+  LG="$WORK/lg"; LGC="$LG/c"; LGP="$LGC/.git/ai-dlc-pull"; LGB="$(cat "$LG/.B")"; LT1="$(cat "$LG/.T")"; LG8="$OV/SKILL__Rule-8.md"; LG9="$OV/SKILL__Rule-9.md"
+  lg_dg() { awk -F'\t' -v p="$1" -v t="$2" '$2 == p && $5 == t { print $3 }' "$LGP/asks.tsv"; }
+  lg_merge() { FXCELL="$1" bash "$REC/readopt-override.sh" "$LG/dist" "$2" "$LGC" "$LGC/$3" --merge > "$WORK/$1.out" 2> "$WORK/$1.err" < /dev/null; }
+  lg_stamp() { FXCELL="$1" bash "$REC/readopt-override.sh" "$LG/dist" "$LT2" "$LGC" "$LGC/$2" --stamp readopt > "$WORK/$1.out" 2> "$WORK/$1.err" < /dev/null; }
+  lg_apply() { FXCELL="$1" bash "$REC/pull.sh" apply "$2/dist" "$LGB" "$2/c" "$3" > "$WORK/$1.out" 2> "$WORK/$1.err" < /dev/null; }
+  sed 's/^Tail X base\.$/Tail X OPERATOR./' "$LGC/$LG9" > "$WORK/lg9.op" && cp "$WORK/lg9.op" "$LGC/$LG9" && world_git -C "$LGC" commit -q -am "rule 9" || { echo "FIXTURE BROKEN: cannot build world lg" >&2; exit 2; }
+  lg_merge lg-m1 "$LT1" "$LG8"; lg_merge lg-m2 "$LT1" "$LG9"
+  lg_a="$(lg_dg "$LG8" "$LT1")"; lg_b="$(lg_dg "$LG9" "$LT1")"
+  printf '%s\n' "$LT1" > "$LGP/decisions-theirs"
+  answer ans-lga "$LGC" "Resolve the Rule 8 hunk of the earlier pull? digest $lg_a" "take theirs" || bad "lg: the answer hook wrote no record"
+  world_git -C "$LGC" checkout -q -- "$LG8" "$LG9"
+  printf '3.0.0\n' > "$LG/dist/VERSION" && world_commit "$LG/dist" "theirs moves" >/dev/null || { echo "FIXTURE BROKEN: cannot move lg's theirs" >&2; exit 2; }
+  LT2="$(world_git -C "$LG/dist" rev-parse HEAD)"
+  lg_merge lg-m3 "$LT2" "$LG8"; lg_c="$(lg_dg "$LG8" "$LT2")"
+  answer ans-lgc "$LGC" "Resolve the Rule 8 hunk? digest $lg_c" "take theirs" || bad "lg: the answer hook wrote no record"
+  [ "${#lg_a}${#lg_b}${#lg_c}" = 646464 ] && [ "$lg_a" != "$lg_c" ] && [ "$(wc -l < "$LGP/asks.tsv" | tr -d ' ')" = 3 ] \
+    || { echo "FIXTURE BROKEN: world lg's three ledger rows were not written: $(tr '\n\t' '| ' < "$LGP/asks.tsv" 2>&1)" >&2; exit 2; }
+  printf -- '---\nshadows: SKILL.md#Rule 8\nbase_sha: %s\nreason: fixture\n---\n\n## Rule 8 -- Depth\n\nLine A THEIRS, hand.\n' "$LGB" > "$LGC/$LG8"
+  lg_stamp lg-s8 "$LG8" || { echo "FIXTURE BROKEN: cannot stamp world lg's Rule 8: $(head -c 300 "$WORK/lg-s8.err")" >&2; exit 2; }
+  lg_apply lg-a1 "$LG" "$LT2"; lg_a1=$?
+  if [ "$lg_a1" = 3 ] && [ "$(grep -c '^ASK ' "$WORK/lg-a1.out")" = 1 ] && grep -q "^ASK conflict-hunk $LG9 $lg_b " "$WORK/lg-a1.out" \
+     && [ -z "$(lg_dg "$LG8" "$LT1")" ] && [ "$(lg_dg "$LG9" "$LT1")" = "$lg_b" ]; then
+    ok "lg-stale: the first apply of a new theirs cuts the earlier theirs' answered row and keeps and asks its unanswered neighbour"
+  else
+    bad "lg-stale: rc=$lg_a1 ledger: $(cut -f2,3,5 "$LGP/asks.tsv" | tr '\n\t' '| ' | cut -c1-500) out: $(grep '^ASK\|^HARD\|^REFUSED' "$WORK/lg-a1.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  lg_c1="$(lg_dg "$LG8" "$LT2")"
+  answer ans-lgb "$LGC" "Resolve the Rule 9 hunk? digest $lg_b" "blend" || bad "lg: the answer hook wrote no record"
+  sed 's/^Tail X OPERATOR/Tail X THEIRS plus OPERATOR/' "$WORK/lg9.op" > "$LGC/$LG9"
+  lg_stamp lg-s9 "$LG9" || { echo "FIXTURE BROKEN: cannot stamp world lg's Rule 9: $(head -c 300 "$WORK/lg-s9.err")" >&2; exit 2; }
+  lg_apply lg-a2 "$LG" "$LT2"; lg_a2=$?
+  LGD="$LGC/_bmad-output/ai-dlc-update/pull-decisions.tsv"
+  lg_ans() { grep -c "^conflict-hunk	$1	$2	operator	answered	" "$LGD" 2>/dev/null; true; }
+  if [ "$lg_c1" = "$lg_c" ] && [ "$lg_a2" = 0 ] && grep -qx "DECIDE conflict-hunk $LG8 answered" "$WORK/lg-a2.out" && [ "$(lg_ans "$LG8" "$lg_c")" = 1 ] && [ "$(lg_ans "$LG8" "$lg_a")" = 0 ]; then
+    ok "lg-new: a hunk raised for this theirs and answered before its first apply is kept and decided; the earlier theirs' answer is not in the decisions file"
+  else
+    bad "lg-new: digest after apply 1 '$lg_c1' want '$lg_c' apply 2 rc=$lg_a2 this theirs' rows $(lg_ans "$LG8" "$lg_c") earlier $(lg_ans "$LG8" "$lg_a") out: $(grep '^DECIDE\|^ASK\|^REFUSED' "$WORK/lg-a2.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  if [ "$lg_a2" = 0 ] && [ "$(lg_dg "$LG9" "$LT1")" = "$lg_b" ] && [ "$(grep -cx "DECIDE conflict-hunk $LG9 answered" "$WORK/lg-a2.out")" = 1 ] \
+     && [ "$(grep -c '^DECIDE conflict-hunk .* answered$' "$WORK/lg-a2.out")" = 2 ] && [ "$(lg_ans "$LG9" "$lg_b")" = 1 ]; then
+    ok "lg-same: the neighbour, answered, survives the second apply at the same theirs, and each of the two answered rows is reported exactly once"
+  else
+    bad "lg-same: rc=$lg_a2 ledger: $(cut -f2,3,5 "$LGP/asks.tsv" | tr '\n\t' '| ' | cut -c1-400) DECIDE rows: $(grep '^DECIDE conflict-hunk' "$WORK/lg-a2.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  # lg-moved: the applied, undelivered pull on its update branch, with a model's decisions row; theirs moves again.
+  printf 'refile\tdocs/lg-model.md\t-\tmodel\tkept\ta decision of the undelivered pull\n' >> "$LGD"
+  copy_world lg lgm
+  printf '4.0.0\n' > "$WORK/lgm/dist/VERSION" && world_commit "$WORK/lgm/dist" "theirs moves again" >/dev/null || { echo "FIXTURE BROKEN: cannot move lgm's theirs" >&2; exit 2; }
+  LT3="$(world_git -C "$WORK/lgm/dist" rev-parse HEAD)"
+  lg_apply lgm-a "$WORK/lgm" "$LT3"; lgm_rc=$?
+  if [ "$lgm_rc" = 0 ] && [ "$(cat "$WORK/lgm/c/.git/ai-dlc-pull/decisions-theirs")" = "$LT3" ] && grep -qx "DECIDE conflict-hunk $LG9 answered" "$WORK/lgm-a.out" \
+     && grep -qx "DECIDE conflict-hunk $LG8 answered" "$WORK/lgm-a.out" && grep -q '^refile	docs/lg-model.md	' "$WORK/lgm/c/_bmad-output/ai-dlc-update/pull-decisions.tsv" \
+     && cmp -s "$LGP/asks.tsv" "$WORK/lgm/c/.git/ai-dlc-pull/asks.tsv"; then
+    ok "lg-moved: theirs moves on the undelivered update branch: the answered rows are still decided and the model's decisions row is kept"
+  else
+    bad "lg-moved: rc=$lgm_rc model row kept=$(grep -c 'docs/lg-model.md' "$WORK/lgm/c/_bmad-output/ai-dlc-update/pull-decisions.tsv") out: $(grep '^DECIDE\|^ASK\|^REFUSED' "$WORK/lgm-a.out" | tr '\n' '|' | cut -c1-300)"
+  fi
+  FXCELL=lg-f bash "$REC/pull.sh" finish "$LG/dist" "$LGB" "$LGC" "$LT2" > "$WORK/lg-f.out" 2> "$WORK/lg-f.err" < /dev/null; lg_frc=$?
+  deliver_env lg || { echo "FIXTURE BROKEN: deliver_env lg" >&2; exit 2; }
+  deliver_run dv-lg lg "$LG/dist" "$LGB" "$LGC" "$LT2"; lg_drc=$?
+  lg_in="$(world_git -C "$LGC" show --name-only --format= HEAD)"
+  lg_pr="$(ls -td "$LGP"/run-*/ | head -1)pr-body.md"
+  if [ "$lg_frc" = 0 ] && [ "$lg_drc" = 0 ] && [ "$(grep -c "^NOTE deliver-asked-uncommitted $LG8 " "$WORK/lg-deliver.out")" = 1 ] && ! grep -qxF -- "$LG8" <<< "$lg_in" \
+     && [ "$(world_git -C "$LGC" status --porcelain=v1 -- "$LG8")" = " M $LG8" ] && grep -qx 'Line A THEIRS, hand.' "$LGC/$LG8" \
+     && grep -q "^NOTE deliver-asked-uncommitted $LG8 " <<< "$(world_git -C "$LGC" log -1 --format=%B)" && grep -q "^- NOTE deliver-asked-uncommitted $LG8 " "$lg_pr"; then
+    ok "lg-note: a conflict merged and answered before the first apply: its file stays out of the commit, unstaged, and one NOTE deliver-asked-uncommitted names it on stdout, in the commit message and in the PR body"
+  else
+    bad "lg-note: finish rc=$lg_frc deliver rc=$lg_drc notes: $(grep '^NOTE deliver' "$WORK/lg-deliver.out" | tr '\n' '|' | cut -c1-300) in commit=$(grep -cxF -- "$LG8" <<< "$lg_in") status '$(world_git -C "$LGC" status --porcelain=v1 -- "$LG8")' body=$(grep -c 'deliver-asked-uncommitted' "$lg_pr")"
+  fi
+  if [ "$lg_drc" = 0 ] && grep -qxF -- "$LG9" <<< "$lg_in" && grep -qx 'Tail X THEIRS plus OPERATOR\.' <<< "$(world_git -C "$LGC" show "HEAD:$LG9")" \
+     && [ -z "$(world_git -C "$LGC" status --porcelain=v1 -- "$LG9")" ] && ! grep -qF "deliver-asked-uncommitted $LG9" "$WORK/lg-deliver.out"; then
+    ok "lg-quiet: its twin, clean at the first apply and resolved after it, is committed and gets no such NOTE"
+  else
+    bad "lg-quiet: deliver rc=$lg_drc commit: $(tr '\n' '|' <<< "$lg_in" | cut -c1-300) status '$(world_git -C "$LGC" status --porcelain=v1 -- "$LG9")' notes: $(grep '^NOTE deliver\|^REFUSED' "$WORK/lg-deliver.out" | tr '\n' '|' | cut -c1-300)"
   fi
 fi
 
@@ -2279,4 +2438,4 @@ else
   bad "pk-bind: seedable program(s) name an excluded file:${pkb_bad:- none, but layer-drift.sh was not found (control)} (hits: $pkb_hits)"
 fi
 
-report_end reconcile-pull-driver "$((143 + rw_n + oov_n))"
+report_end reconcile-pull-driver "$((143 + rw_n + oov_n + lg_n))"

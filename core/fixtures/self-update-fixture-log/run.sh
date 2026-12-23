@@ -58,9 +58,8 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped checker, and
 # sourcing a pre-wrap checker would run its argument refusal in this shell. So the shape is checked first, on its two
 # halves: neither the `suf_main() {` line nor the column-0 source guard is a checker that predates the wrap, which
-# prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled checker this fixture can no longer drive,
-# which FAILS. The distribution cannot reach the SKIP unnoticed: C5 (validate-fixture-inprocess.sh) refuses a cli
-# subject without the guard, and J3 refuses the start count moving.
+# prints SKIP and ends through fx_skip_exit: exit 0 on a consumer, FIXTURE BROKEN in the distribution, never an ok.
+# Exactly one half is a respelled checker this fixture can no longer drive, which FAILS.
 suf_def=0; suf_guard=0
 grep -q '^suf_main() {$' "$RUNNER"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $RUNNER (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
@@ -68,7 +67,7 @@ grep -q '^suf_main() {$' "$RUNNER"; _gx=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$RUNNER"; _gx=$?
 [ "$_gx" -le 1 ] || { echo "FIXTURE ERROR: cannot read $RUNNER (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
 [ "$_gx" -ne 0 ] || suf_guard=1
-if [ "$suf_def$suf_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; exit 0; fi
+if [ "$suf_def$suf_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$suf_def" = 0 ]; then echo "  FAIL  $RUNNER carries the column-0 source guard but no \`suf_main() {\` line -- a respelled checker this fixture cannot drive" >&2; echo "self-update-fixture-log: FAIL (1)" >&2; exit 1; fi
 if [ "$suf_guard" = 0 ]; then echo "  FAIL  $RUNNER defines \`suf_main() {\` but carries no column-0 source guard -- a respelled checker; sourcing it would run suf_main in this shell" >&2; echo "self-update-fixture-log: FAIL (1)" >&2; exit 1; fi
 # The operand is the resolved path lib.sh picked, so this source takes its own pairing: one pass (the inproc: row).

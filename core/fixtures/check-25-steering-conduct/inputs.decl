@@ -3,3 +3,4 @@
 # Its own directory is copied by the runner without being named.
 !core/scripts/validate-steering-budget.sh
 core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
