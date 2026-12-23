@@ -10,7 +10,7 @@
 #
 # RUN STRUCTURE. Every arm of the validator is per-file independent (S1-S11 grep one line at a
 # time; S12 and S13 reset at the first line of each file; S14 parses each selected file alone; S15
-# keys a site on its file and line text), so the seeds below are NOT one world each. They are ONE
+# keys a site on its file and line text; S16 reads one file at a time), so the seeds below are NOT one world each. They are ONE
 # merged world, every seed its own file under a unique path the arm under test scans, and the
 # validator runs ONCE over it. Each assertion reads that one output through a per-arm, per-file hit
 # parser (`mw_hits`): a block opens at `^FAIL: <arm>:`, its rows are `^    <file>:`, and the next
@@ -56,6 +56,8 @@
 #           FIXTURE script the gate's `bash -n` never parses       -> must FAIL
 #   m16 S15 an unlisted tree-path `-x` test in a pre-suite step's
 #           script (BL-917)                                       -> must FAIL
+#   m17 S16 an argument loop a trailing flag never ends, nine
+#           shapes                                                -> must FAIL, 9 counted lines
 #   n1      `sed -i ''` and `sed -i.bak`                          -> must NOT fail
 #   n2      python `re.sub(r"\1")` in a .sh file                  -> must NOT fail
 #   m7b S7  plain and escaped-quote replacement backrefs          -> must FAIL, 3 counted lines
@@ -69,6 +71,8 @@
 #   n7  S8b braced, `$`-after-colon, `docs/` and literal-ref forms -> must NOT fail
 #   n9  S14 a balanced apostrophe pair, a backtick substitution and
 #           a function-held heredoc                               -> must NOT fail
+#   n10 S16 the four forms that end such a loop, one each, plus a
+#           helper that exits and a shift outside any loop        -> must NOT fail
 #
 # THE NEGATIVE ARMS ARE NOT DECORATION. n1 and n2 are measured false positives the validator
 # was narrowed against: every `sed -i` site in this repo already uses the portable pair, and
@@ -323,14 +327,14 @@ grep -q '^validate-shell-portability: PASS' <<<"$r1_ctl" && grep -qx 'rc=0' <<<"
 grep -qx 'rc=2' <<<"$r1_out" || r1_ok=0
 grep -q '^validate-shell-portability: PASS' <<<"$r1_out" && r1_ok=0
 grep -q '^validate-shell-portability: REFUSED' <<<"$r1_out" || r1_ok=0
-for r1_a in S12 S13 S14; do
+for r1_a in S12 S13 S14 S16; do
   grep -q "^REFUSED: ${r1_a}: .*unopenable: scripts/a0.sh" <<<"$r1_out" || r1_ok=0
 done
 if [ "$r1_ok" -ne 1 ]; then
-  bad "r1 unopenable listed file -- control PASS rc 0 and refusal rc 2 naming S12, S13 and S14 and scripts/a0.sh were not both seen"
+  bad "r1 unopenable listed file -- control PASS rc 0 and refusal rc 2 naming S12, S13, S14 and S16 and scripts/a0.sh were not both seen"
   printf '%s\n' "$r1_ctl" "$r1_out" | sed 's/^/      /' | head -8
 else
-  ok "r1 unopenable listed file -- refused rc 2 naming S12, S13 and S14 (control PASS rc 0)"
+  ok "r1 unopenable listed file -- refused rc 2 naming S12, S13, S14 and S16 (control PASS rc 0)"
 fi
 
 # --- The cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome -----------------------
@@ -770,6 +774,79 @@ u="$(f)"
 echo "$v $w $u"
 N9EOF
 
+# m17 -- S16's subject. NINE SEEDS, COUNTED, one shape each: a one-line loop; an arm that never reads
+# `$2`; a count test below the shift; a refusal that only warns; `continue` past the pass guard; a
+# guard whose helper only prints; `continue` between the `esac` and the guard; a bare "$2" in a heredoc
+# stub whose `set -u` is the outer file's; and a loop the parser cannot read, reported at its `while`.
+# The seeds are parsed, never run: every one of these loops spins.
+mw_sh_in m17 scripts/w-m17.sh <<'M17EOF'
+set -u
+die() { echo "$1" >&2; }
+while [ $# -gt 0 ]; do case "$1" in --a) A="${2:-}"; shift 2 ;; *) shift ;; esac; done
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --b) B=1; shift 2 ;;
+    --c) [ $# -ge 2 ] || exit 2; shift 3 ;;
+    --d) [ -n "${2:-}" ] || echo warn; shift 2 ;;
+    *) shift ;;
+  esac
+done
+while [ $# -gt 0 ]; do _left=$#
+  case "$1" in
+    --e) E="${2:-}"; shift 2; continue ;;
+    --f) F="${2:-}"; shift 2 ;;
+  esac; [ "$#" -lt "$_left" ] || { echo no; exit 2; }
+done
+while [ $# -gt 0 ]; do _left=$#
+  case "$1" in
+    --g) G="${2:-}"; shift 2 ;;
+  esac; [ "$#" -lt "$_left" ] || die "$1 needs a value"
+done
+while [ $# -gt 0 ]; do _left=$#
+  case "$1" in
+    --i) I="${2:-}"; shift 2 ;;
+  esac
+  [ -n "$I" ] || continue
+  [ "$#" -lt "$_left" ] || { echo no; exit 2; }
+done
+cat > stub <<'STUB'
+while [ $# -gt 0 ]; do case "$1" in --h) H="$2"; shift 2 ;; *) shift ;; esac; done
+STUB
+cat > stub <<'STUB'
+shopt -s extglob
+while [ $# -gt 0 ]; do case "$1" in @(-q|--quiet)) shift ;; --j) J="${2:-}"; shift 2 ;; esac; done
+STUB
+M17EOF
+
+# n10 -- S16's near-misses, each one property from an m17 seed: the pass guard, with an exit and with a
+# helper that exits; a refusal in the arm; a bare `$2` under `set -u` in the same scope; a condition
+# that asks for as many arguments as the shift takes; and a shift no loop holds.
+mw_sh_in n10 scripts/w-n10.sh <<'N10EOF'
+set -u
+die() { echo "$1" >&2; exit 2; }
+while [ $# -gt 0 ]; do _left=$#
+  case "$1" in
+    --a) A="${2:-}"; shift 2 ;;
+  esac; [ "$#" -lt "$_left" ] || { echo no; exit 2; }
+done
+while [ $# -gt 0 ]; do _left=$#
+  case "$1" in
+    --b) B="${2:-}"; shift 2 ;;
+  esac; [ "$#" -lt "$_left" ] || die "$1 needs a value"
+done
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --c) [ $# -ge 3 ] || exit 2; shift 3 ;;
+    --d) shift 2 || { echo no; exit 2; } ;;
+    --e) E="$2"; shift 2 ;;
+    --f) [[ $# -ge 2 && -n "${2:-}" ]] || exit 2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+while [ "$#" -ge 6 ]; do echo "$1"; shift 6; done
+pair() { local a="$1" b="$2"; shift 2; echo "$a $b $*"; }
+N10EOF
+
 # m14 -- S13, AND THE ORACLE IS BASH, NOT A SECOND GRAMMAR. S13 is a hand-written reading of how
 # /bin/bash 3.2 closes a command substitution, and `bash -n` accepts every shape it hunts, so the
 # only thing that can say the grammar is right is bash running the same text. The ORACLE copy
@@ -1013,7 +1090,7 @@ rows_of() { grep -F "    $1:" <<<"$MW_OUT" | sed 's/^/      /' | head -"$2"; }
 
 # run level: the run FAILED (rc 1, not a refusal and not a pass), it printed rows, and the set of
 # arms it reported is exactly the set the seeds exercise. S9 is absent by design: no seed offends it.
-mw_want="$(printf '%s\n' S1 S2 S3 S4 S5 S6 S7 S8 S8b S10 S11 S12 S13 S14 S15 | sort -u | paste -sd ' ' -)"
+mw_want="$(printf '%s\n' S1 S2 S3 S4 S5 S6 S7 S8 S8b S10 S11 S12 S13 S14 S15 S16 | sort -u | paste -sd ' ' -)"
 mw_got="$(awk '/^FAIL: / { a = $2; sub(/:$/, "", a); print a }' <<<"$MW_OUT" | sort -u | paste -sd ' ' -)"
 mw_nrows="$(grep -c . "$MW_HITS")" || mw_nrows=0
 if [ -z "$MW_OUT" ]; then
@@ -1119,6 +1196,8 @@ nearmiss "CONTROL n8 -- an octal escape past the gsub replacement's closing quot
 offender "m15 S14 apostrophe in a heredoc inside \$( )" S14 "$F_m15"
 nearmiss "CONTROL n9 -- a balanced pair, a backtick substitution and a function-held heredoc are NOT reported" "$F_n9" S14 "$F_m15"
 offender "m16 S15 unlisted metadata test in a pre-suite script" S15 "$F_m16"
+counted "m17 S16 an argument loop a trailing flag never ends" S16 "$F_m17" 9
+nearmiss "CONTROL n10 -- the pass guard, a refusal in the arm, a bare \$2 under set -u, a condition asking for enough and a shift outside a loop are NOT reported" "$F_n10" S16 "$F_m17"
 
 # The S15 control, in the same run: the clean `scripts/s15-step` (one listed site, one row) is named
 # by no block, while its two siblings are -- so S15 matched a known site and still fired.

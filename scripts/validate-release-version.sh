@@ -354,14 +354,14 @@ SUBJECT_NOTE=""
 STACK_BASE=""
 PUSH_REMOTE=""
 PUSH_REFS=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --range)  RANGE="${2:-}"; shift 2 ;;
     --commit) COMMIT="${2:-}"; shift 2 ;;
     --push-remote) PUSH_REMOTE="${2:-}"; shift 2 ;;
     --push-refs)   PUSH_REFS="${2:-}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 
 # Resolve the commit list. --no-merges is load-bearing; see the header.

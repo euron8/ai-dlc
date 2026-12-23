@@ -19,6 +19,32 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1363.0] - 2026-12-22
+
+### Shipped scripts refuse a flag with no value instead of running forever (BL-1362)
+
+- For anyone who runs the installed scripts, by hand or from a gate step. When the last argument was a flag that needs a value, and the value was missing, 27 installed scripts looped forever: no output, and one core held until someone stopped them. `gate-checkpoint.sh` and `gate-slice.sh` did stop, but with exit 1 and no message.
+- All 29 now stop at once and print a message on stderr that names the flag, such as `gate-slice: --type needs a value`.
+- The exit code is 2, also in a script that exits 1 for an unknown argument. The one exception is `validate-steering-budget.sh`, which exits 3. There, 2 already means that `--cite` found no operator message, and 1 is a declared skip of gate check 25.
+- A flag given a value, an empty one included, is read as before.
+- The same fix is in four scripts that are not installed, in two test scripts, and in three small stub scripts that tests write.
+- Checked by running 158 flags, each last with no value. Before, 151 hit a 1 s CPU limit and 7 exited 1 without naming the flag. Now all 158 name the flag: 152 exit 2 and 6 exit 3. The stub scripts are not in that count.
+
+### This repo only: a push fails if a script adds such a loop (BL-1362)
+
+- `scripts/validate-shell-portability.sh`, which the pre-push hook runs, has a new check, S16. It reports each `shift 2` (or more) in an argument loop that would never end when the flag is last with no value. It prints the file, the line and the flag, and says how to fix it.
+- It reads every tracked `.sh` file, tests and the stub scripts they write included, except its own file and its own test. The two pre-push hooks are not `.sh` files, so it does not read them. A few unusual loop spellings are outside its reach; its header lists them. It reported 161 places before this fix, one of which was already correct, and reports none now.
+- A script that relies on `set -e` to stop is reported too, because `set -e` is ignored when a function is called as `f "$@" || ...`.
+- The validator is not installed on consumers.
+
+
+### Builder sessions now delete the scratch copies they make (BL-1360)
+
+- For anyone running ai-dlc release sessions: a hand now builds its scratch copies inside one folder and deletes that folder before its final reply. The old instruction told it not to delete them, and finished copies helped fill the disk.
+- The owner of a release deletes what is left when it reports READY, including copies left by hands that were stopped.
+- READY and the roll call now state the size of the session's scratch folder, and each copy kept with its reason.
+- Nothing `install.sh` ships changes, so there is nothing to do on a project.
+
 ## [0.1362.0] - 2026-12-22
 
 ### All pipeline state lives in `_bmad-output`; an exported `AI_DLC_STATE_DIR` no longer splits it (BL-1353)

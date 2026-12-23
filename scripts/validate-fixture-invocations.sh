@@ -2204,14 +2204,14 @@ case "${1:-}" in
     [ -d "$FXC_ROOT/core/fixtures" ] || { echo "b2-census: REFUSED: no core/fixtures under $FXC_ROOT" >&2; exit 2; }
     fxc_census "$FXC_ROOT"; exit $? ;;
 esac
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --fixture) FXC_FX="${2:-}"; shift 2 ;;
     --decl) FXC_DECL="${2:-}"; shift 2 ;;
     --log) FXC_LOG="${2:-}"; shift 2 ;;
     --root) FXC_ROOT="${2:-}"; shift 2 ;;
     *) echo "validate-fixture-invocations: unknown argument $1" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "validate-fixture-invocations: $1 needs a value" >&2; exit 2; }
 done
 [ -n "$FXC_FX" ] && [ -n "$FXC_DECL" ] && [ -n "$FXC_LOG" ] && [ -n "$FXC_ROOT" ] \
   || { echo "usage: ${BASH_SOURCE[0]} --fixture F --decl D --log L --root R | --self-probe | --gen-rc DIR" >&2; exit 2; }
@@ -2225,3 +2225,4 @@ fiv_main "$@"
 # FXC-IDENTITY 1 a804b71737686f09f6522cbe465f3e176cc4211644a2af878cbae36b705f91af the #inproc parent marker (BL-878 (a)): fxc_cells_judge reads it as a parent id and the `*` count skips it; a log with no marker judges byte-identically
 # FXC-IDENTITY 1 d91b30051e8486048545c43bd8dd34c117456e80c994a7dd54c7de811cbb9eb4 C1 also judges the starts of a `!` bash subject with no invocations.decl row (BL-1268 item 2); that fixture already FAILs J6, so no passing fixture's judgement moves (--b2-census: 0 gaps over 239 fixtures)
 # FXC-IDENTITY 1 75c0add4a661dbe5eef2ad2812cf94531b2ec0f0a7261fa371e20cbc12655755 the install map (all seven started-program classes of install.sh) and the cells.decl stub row (BL-1268 item 12): a start from an installed path counts against its core/ row in fxc_count and C1-C3, so a judgement can move; FXC_FORMAT stays 1 because every fixture whose judgement can move is re-keyed by the +imap marker its --key-rows row carries (a mapped-class path row and a population spelling an installed path), and every other row is byte-identical
+# FXC-IDENTITY 1 cf7e61dde4c946cecc858f2a8d48a7f90a8136e4aceee9d18bc38df5bdd5e8cd an option given last with no value is refused instead of looping forever; every judge call passes its values, so no judgement moves

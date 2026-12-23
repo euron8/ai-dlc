@@ -162,7 +162,7 @@ Builder:
    hand, once; the output goes in the sha message, never into a fixture); run edited .undeclarable
    fixtures: `bash core/fixtures/<fx>/run.sh`. Fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. Run `bash scripts/pregate-self-check.sh` on the exact tree (`--member` when it edits `.githooks/pre-push`).
-6. Send the lead the sha and remove your worktree.
+6. Send the lead the sha; remove worktree and scratch copies.
 
 Lead:
 1. A brief states, from the record, its subject's cost, a failure it caught, and who would notice it gone. With no

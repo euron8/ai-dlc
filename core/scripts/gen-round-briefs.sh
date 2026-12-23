@@ -476,7 +476,7 @@ LC_ALL=C; export LC_ALL
 ROUND=""; AXIS=""; SPRINT=""; ART=""; PASS=""; SDIR=""; MAP=""; OUTD=""; ROLE=""; FOCUS=""; GATED=""; SUBJ=""; DOC=""; FIND=""
 STEP=""; PRIOR=""; PLANF=""; PROCF=".claude/skills/ai-dlc/steps/_gate-procedures.md"
 SDELIV=""; SFIND=""; SSUBJ=""; PSTEP=""; PSEATS=""; PCITED=""; PSINCE=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --round) ROUND="${2:-}"; shift 2 ;;
     --axis) AXIS="${2:-}"; shift 2 ;;
@@ -507,7 +507,7 @@ ${2:-}"; shift 2 ;;
     --since) PSINCE="${2:-}"; shift 2 ;;
     -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]:-$0}"; exit 0 ;;
     *) echo "gen-round-briefs: unknown argument '$1' (see --help)" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "gen-round-briefs: $1 needs a value" >&2; exit 2; }
 done
 grb_die() { echo "gen-round-briefs: $1" >&2; exit "${2:-2}"; }
 [ "$ROUND" != repair-single ] || { grb_single; exit $?; }

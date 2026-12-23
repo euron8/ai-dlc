@@ -113,7 +113,7 @@ GATE_STEP=""
 # The operator-entry header. The Python below and the exit-3 entry count both read this one value.
 VRC_ENTRY_RE='^## (\S+) -- (.*)$'
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
     case "$1" in
         --requests) REQUESTS="${2:-}"; shift 2 ;;
         --brief)    BRIEF="${2:-}";    shift 2 ;;
@@ -125,7 +125,7 @@ while [ $# -gt 0 ]; do
         --session)  SESSION="${2:-}";  shift 2 ;;
         --gate-step) GATE_STEP="${2:-}"; shift 2 ;;
         *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
-    esac
+    esac; [ "$#" -lt "$_args_left" ] || { echo "ERROR: $1 needs a value" >&2; exit 2; }
 done
 
 if [ -z "$REQUESTS" ] || [ -z "$BRIEF" ] || [ -z "$SPRINT" ]; then

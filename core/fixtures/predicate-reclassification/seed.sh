@@ -233,7 +233,7 @@ write_toy() { # $1 = file under core/scripts, $2 = mode
 #!/usr/bin/env bash
 MODE=$2
 S=""
-while [ \$# -gt 0 ]; do case "\$1" in --series) S="\$2"; shift 2 ;; *) shift ;; esac; done
+while [ \$# -gt 0 ]; do case "\$1" in --series) S="\$2"; shift 2 || exit 2 ;; *) shift ;; esac; done
 case "\$MODE" in
   failall) echo "FAIL (B -- CONSISTENCY): \$S"; exit 1 ;;
   passall) echo "PASS: every value is within ceiling for \$S"; exit 0 ;;

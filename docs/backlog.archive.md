@@ -55108,3 +55108,95 @@ Provenance: batch 286, found by cluster PROSE (ai-dlc-24), built by cluster STAT
 
 verify: sh grep -q 'recover-advisor-owed' core/hooks/ai-dlc-recover-gate.sh || exit 9; grep -q 'LEASE_HOME=' core/scripts/wait-for-deliverable.sh || exit 9; command -v jq >/dev/null || exit 9; T=$(mktemp -d) || exit 9; mkdir -p "$T/_bmad-output" && : > "$T/snap.md" && : > "$T/step.md" && printf 'step_file_resolved=1\nsnapshot_path=snap.md\nstep_file=step.md\n' > "$T/_bmad-output/.recover-fired" && cp "$T/_bmad-output/.recover-fired" "$T/fired" || exit 9; j='{"tool_name":"Write","tool_input":{"file_path":"x.md"}}'; c=$(printf '%s' "$j" | env -u AI_DLC_STATE_DIR CLAUDE_PROJECT_DIR="$T" bash core/hooks/ai-dlc-recover-gate.sh 2>/dev/null); case "$c" in *'"deny"'*) ;; *) exit 9 ;; esac; rm -f "$T/_bmad-output"/.recover*; cp "$T/fired" "$T/_bmad-output/.recover-fired" || exit 9; s=$(printf '%s' "$j" | env CLAUDE_PROJECT_DIR="$T" AI_DLC_STATE_DIR=st bash core/hooks/ai-dlc-recover-gate.sh 2>/dev/null); case "$s" in *'"deny"'*) ;; *) exit 1 ;; esac; f=$(grep -rlE '^[[:space:]]*(AI_DLC_STATE_DIR|[^#[:space:]].*AI_DLC_STATE_DIR)' core/hooks core/scripts core/session-driver core/git-hooks); [ "$f" = core/scripts/wait-for-deliverable.sh ] || exit 1
 
+## BL-1362 — a script loops forever, silently, when its last argument is a flag with no value
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: the argument loop of each script in the work list.
+
+Not an efficiency filing: a correctness defect; the docs/analysis path names a file that has the fault.
+
+Goal: no tracked script loops forever when a value-taking flag is last with no value. One done condition: items 1 to 4 are built, and the item 4 arm reports none in the tracked tree.
+
+Defect: a run of `scripts/validate-backlog-receipts.sh` with `--base` last and no value held one core for about 10 minutes and printed nothing.
+
+Cause: the parser loops while arguments remain, and each value-taking arm ends in `shift 2`. With one argument left, `shift 2` fails and shifts nothing, so the loop reads the same flag again.
+
+Work list:
+
+1. `scripts/validate-backlog-receipts.sh`, 11 arms, with its fixture arm: `--root`, `--max-prose-closable`, `--max-unscorable`, `--max-out-of-population`, `--max-unstable`, `--max-cannot-measure`, `--max-unanchored`, `--max-unguarded`, `--base`, `--min-sh-receipts`, `--min-entries`.
+2. The 26 scripts under `core/scripts/` and `core/skills/ai-dlc-update/reconcile/` that ship to consumers (132 arms).
+3. The 6 other files (16 arms), and `core/scripts/validate-compact-window.sh`, which ships: its `--skill` and `--row` arms `shift 2` without reading `$2`. Also three stub scripts that fixtures write, each with a one-line loop, no guard and no errexit. They are outside the 32-file count and were not run: `core/fixtures/predicate-reclassification/seed.sh:236`, in a fixture that ships (`write_toy`, flag `--series`); `core/fixtures/readset-skip/run.sh:3352` (the `sudo` stub, flag `-u`); and `core/fixtures/seed-verdict-store-red-print/run.sh:88` (the census stub, flag `--only`).
+4. A mechanism so the shape cannot come back: an arm in `scripts/validate-shell-portability.sh` keyed on a value-taking arm with `shift 2` and no count guard, its false-positive set measured first. The arm must read a value-taking arm that spans several lines, such as `--sources|--escalations` at `core/scripts/join-remediator-shards.sh:2094-2099`. Under errexit the same arm did not loop: `core/scripts/gate-checkpoint.sh` and `core/scripts/gate-slice.sh` exited 1 with no message. Their 7 arms now refuse too.
+
+**PARTIAL (v0.1360.0).** Batch 286, cluster ARGLOOP. Item 1 is built; items 2, 3 and 4 are open, for a later release based after STATEDIR (BL-1353). The loop saves the argument count at the top of each pass and refuses with the usage and exit 2 unless the pass lowered it. The guard names no flag, so a new arm is covered. `--r13-drive` has the same shape as the others and no guard of its own. The usage line names `--max-unstable`.
+
+Result, item 1: all twelve value-taking flags, each given last with no value, exit 2 with the usage. Before, `--base` last was still looping when a CPU-time limit ended it. `core/fixtures/backlog-receipt-traced-removal` cells `args-novalue` and `args-value` hold both sides.
+
+**LANDED (v0.1363.0).** Batch 286, cluster ARGLOOP2. Items 2, 3 and 4 are built, so all four items are done. Items 2 and 3: each loop saves the argument count at the top of the pass and, after the `esac`, refuses with a message that names the flag unless the pass lowered the count. `gate-checkpoint.sh` and `gate-slice.sh` run under errexit, which would exit before that line, so their arms refuse on the `shift` itself. The three stub loops now exit 2. Item 4: arm S16 of `scripts/validate-shell-portability.sh` fails a push that adds a loop of this shape. It covers every tracked `.sh` file, fixtures and the stubs they write included, except its own file and its own fixture; its header lists the loop spellings it cannot see. `core/fixtures/shell-portability` cells `m17` and `n10` hold both sides: nine shapes it must report, and the near-misses it must not.
+
+Result, items 2 to 4: 158 flag spellings, each given last with no value. Before, 151 hit a 1 s CPU limit and 7 exited 1 without naming the flag. After, all 158 refuse and name the flag: 152 exit 2 and 6 exit 3. Exit 3 is `validate-steering-budget.sh` only, because there 2 tells its `--cite` callers "no operator message" and 1 is a declared skip of gate check 25. S16 reported 161 rows on the unfixed tree: the 150 arms, the 7 gate arms, the 3 stubs, and the `--arms` arm of `validate-adversarial-convergence.sh`, which was already correct. It reports none on the fixed tree.
+
+Arms per file for items 2 and 3, on tree 62cd5d6f4:
+
+| Where | Files | Arms |
+|---|---|---|
+| `core/scripts` | 23 | architecture-close 3, architecture-prenonce 3, audit-upstream-routing 1, gen-round-briefs 25, join-remediator-shards 12, resume-preflight 1, retro-gate 2, sprint-status 8, stamp-story-provenance 4, strategy-rows 4, strategy-self-check 11, suite-admission 3, validate-adversarial-convergence 2, validate-artifact-budget 7, validate-gate3-tables 9, validate-h2-attestation 4, validate-locked-anchor 1, validate-request-coverage 6, validate-snapshot-conservation 7, validate-steering-budget 6, validate-suppression-lifetime 4, validate-trunk-audit-gate 2, validate-write-format-steering 1 |
+| `core/skills/ai-dlc-update/reconcile` | 3 | retired-tokens 1, unregistered-drift 1, warn-shadowed-local-validators 4 |
+| Not shipped | 4 | `scripts/validate-fixture-git-env.sh` 1, `scripts/validate-fixture-invocations.sh` 4, `scripts/validate-release-version.sh` 4, `docs/analysis/dispatch-death-bl975/scan.sh` 4 |
+| Fixtures that ship (no `.dist-only`) | 2 | `core/fixtures/check-17-bypass/run.sh` 1, `core/fixtures/retro-audit-scans/receipt-bl977.sh` 2 |
+
+Method: a static scan for a `${2:-}` arm with `shift 2` and no count guard, value guard or errexit; then one arm per file, not every arm, run once in a scratch copy under a 1 s CPU limit. All 32 died on the limit, rc 152 (SIGXCPU). The scan missed the multi-line `--sources|--escalations` arm of `join-remediator-shards`; the table counts it, and both spellings, run under the same limit, died with rc 152. `sprint-status`, `validate-gate3-tables` and `validate-locked-anchor` loop only after their leading positional argument.
+
+Controls: `validate-backlog-receipts.sh --base` died, rc 152; its `--r13-drive` (count guard) exited 2; `validate-artifact-paths.sh --root` (value guard) exited 2.
+
+Recommended fix for items 2 and 3: the one-line guard after `esac` that refuses unless `$#` went down. `core/scripts/validate-escalation-resolution.sh:283` already has it (`[ $# -lt "$_argc" ]`); it covers every arm of the loop without a flag list.
+
+Step: n/a
+
+Related: BL-1353, which items 2 to 4 are based after. BL-868: zero tests depend on load; the fixture bounds a regressed parser by CPU time, and its verdict reads the exit code and the text.
+
+Provenance: batch 286, cluster ARGLOOP; found by ai-dlc-3f; id allocated by lead ai-dlc-99.
+
+verify: manual
+## BL-1360 — hands were told not to delete their scratch copies, so finished copies helped fill the disk
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: the `# A8_SENTENCE` lines of `scripts/validate-claude-rules.sh` and the owner-rules template in `docs/plans/graph-ledger-full-drain.md`.
+
+Not an efficiency filing: a process defect; the disk reached 99% full.
+
+Goal: a finished scratch copy does not stay on disk. One done condition: the sentence every hand definition carries tells the hand to delete its scratch root before its final reply, the owner's cleanup step names the copies that are left, and READY and the roll call state what is kept.
+
+Defect: on 2026-12-22 at 16:03 EST the disk was 99% full with 36 GiB free. A census of 43 of the 48 session scratch roots came to 164 GiB. As their owners reported them, one finished rehearsal folder held 49,199 MiB and one hand's history checkouts 11,215 MiB. Source: the batch 286 rulings log.
+
+Cause, at 959608879:
+- `scripts/validate-claude-rules.sh:999`, the sentence arm A8 requires in all four `.claude/agents/ai-dlc-*.md`, told each hand to build every copy in a fresh `mktemp -d` and "do not delete it". `.claude/rules/plan-shape.md:129-131` and `docs/plans/hermetic-fixtures-poc.md:144` said the same.
+- `CLAUDE.md:165` (builder step 6) and `docs/plans/graph-ledger-full-drain.md:900` (the owner's cleanup step) named only worktrees, so nobody was told to delete the copies.
+
+Work list:
+
+1. Replace the A8 sentence, in the validator and the four definitions: one scratch root per hand, its worktrees removed without `--force`, then deleted before the final reply by its literal path. Align `.claude/rules/plan-shape.md` and `docs/plans/hermetic-fixtures-poc.md`.
+2. Name scratch copies in builder step 6 and in the owner's cleanup step, with the conditions under which a copy is safe to delete and what to keep.
+3. State the scratch root's size and each copy kept, at READY and in the roll-call reply.
+
+Considered and not built:
+- A size check in `scripts/pregate-self-check.sh`. No environment variable names the scratch root, a refusal would wedge live work, and any bound is arbitrary.
+- Cheaper copies. `git worktree` writes into the read-only consumer's `.git`. `git clone --shared` saves the history but not the checkout, and finished copies would still pile up. How the bytes split between history and checkout was not measured.
+
+Limits:
+- A8 proves the sentence is present, not that a hand obeys it.
+- The READY and roll-call figures are self-reported.
+- Hands already running keep the old sentence.
+
+What clears a scratch root: at 19:16 EST on 2026-12-22 all 67 roots present had been created after that day's 09:09 boot, the earliest at 09:22, and `/private/tmp` itself at 09:10. macOS `/usr/libexec/tmp_cleaner` runs at 00:00 and deletes a file under `/tmp` only when its access, modify and change times are all more than 3 days old. Unproven: that a scratch root outlives its session. Whether closing a session removes its root was not shown.
+
+**LANDED (v0.1363.0).** Batch 286, cluster SCRATCHGAP; filed and closed in one release. All three work items are built.
+
+Result: probed by hand. With the old sentence put back in one definition, arm A8 fails and names only that file; with the new one restored it passes.
+
+Step: n/a
+
+Related: BL-868, zero tests depend on load; no test is added.
+
+Provenance: batch 286, cluster SCRATCHGAP; id allocated by the lead.
+
+verify: manual
+

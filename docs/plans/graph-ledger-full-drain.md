@@ -892,8 +892,9 @@ candidate's surviving half is upstream's to file and build, never a question for
       the one bundle heading, `### ` lines never merged, and leaves no placeholder heading. A restamped
       `path:N "phrase"` citation passes arm G only where CITE1 resolves it on the release commit. The tip
       review and its folds come before the pregate; the pregate runs once, on the folded tree.
-   2. Send <lead> `READY <cluster> <sha>`. Then stop: <lead> assigns the VERSION, bundles, gates,
-      merges and verifies the landing by content. Do not re-verify it.
+   2. Send <lead> `READY <cluster> <sha>`, with your scratch root's size in MiB (`du -sm <scratchpad>`)
+      and each copy kept, with its size and reason. Then stop: <lead> assigns the VERSION, bundles,
+      gates, merges and verifies the landing by content. Do not re-verify it.
       Whoever pushes: Call the advisor once immediately before every push: a hook outside the repo denies the push otherwise.
    3. On a red attributed to your release alone, fix it on your branch and send `READY` again; it
       rides the next bundle.
@@ -901,6 +902,12 @@ candidate's surviving half is upstream's to file and build, never a question for
       fixed on your branch in a fresh worktree. For each worktree, record `git status --porcelain`,
       remove only clean ones without `--force`, and list dirty ones to <lead>. Delete a branch only
       after <lead> confirms the landing and its content is shown on `origin/main`.
+      A scratch copy is deleted when its last run ends. At `READY`, delete every one still left that
+      you or your hands made, stopped hands' included (`.claude/rules/tool-hazards.md`, the TaskStop
+      bullet), each by its literal absolute path, once every agent using it has replied or been
+      stopped, no registered worktree is inside it, any commit you need is fetched out of it, no
+      `--shared` clone still in use depends on it, and `lsof +D` shows no process in it. Keep
+      scripts, logs, patches, and for a red the failing unit's whole output, the shas and the command.
 
    **Reporting.** Message <lead> at READY and on every FAIL, before changing any declaration or
    budget. Absence claims and close verdicts carry their command and a control; status messages do

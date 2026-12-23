@@ -2372,6 +2372,7 @@ Outcome against that baseline (batch 274, from the skip-set record `.git/ai-dlc-
   - That this caused the failure under the trace is likely, not established: the old message did not say whether the unit had been refused. The messages of arms (g) and (gh) now print the unit's lines.
 - Owed: item 6 for remediator-shard-join-b and consumer-suite-pool, once this lands, and for check-24-adversarial-convergence, whose window lost 54 reports. The 102 paths that window did record are all declared, which does not prove it clean. look-sh is owed a trace for its new line. Every item the paragraphs above list as owed also stands (not restated here).
 - BL-868: no load-dependent test is added.
+- Second trace, 2026-12-22, on v0.1362.0 (`82f7bb664`), 19:45:31 to 19:55:37 EST, exit 0: check-24-adversarial-convergence, consumer-suite-pool, look-sh and remediator-shard-join-b recorded with no lost report and no undeclared read (paths 102, 25, 30, 84; all 8 controls passed); with the first trace, the fifteen fixtures and look-sh are all read. consumer-suite-pool arm (g) passed under the tracer on a quiet box, which fits the diagnosis above and does not prove it. Evidence: `~/.cache/ai-dlc/readset-windows/batch-286/trace-2/`.
 
 verify: manual
 
@@ -3981,51 +3982,6 @@ Provenance: batch 286, cluster BLOBREAD; found by READINGS2, audited by STOPHOOK
 
 verify: manual
 
-## BL-1362 — a script loops forever, silently, when its last argument is a flag with no value
-
-**DEFECT.** Filed 2026-12-22 (batch 286). Owner: the argument loop of each script in the work list.
-
-Not an efficiency filing: a correctness defect; the docs/analysis path names a file that has the fault.
-
-Goal: no tracked script loops forever when a value-taking flag is last with no value. One done condition: items 1 to 4 are built, and the item 4 arm reports none in the tracked tree.
-
-Defect: a run of `scripts/validate-backlog-receipts.sh` with `--base` last and no value held one core for about 10 minutes and printed nothing.
-
-Cause: the parser loops while arguments remain, and each value-taking arm ends in `shift 2`. With one argument left, `shift 2` fails and shifts nothing, so the loop reads the same flag again.
-
-Work list:
-
-1. `scripts/validate-backlog-receipts.sh`, 11 arms, with its fixture arm: `--root`, `--max-prose-closable`, `--max-unscorable`, `--max-out-of-population`, `--max-unstable`, `--max-cannot-measure`, `--max-unanchored`, `--max-unguarded`, `--base`, `--min-sh-receipts`, `--min-entries`.
-2. The 26 scripts under `core/scripts/` and `core/skills/ai-dlc-update/reconcile/` that ship to consumers (132 arms).
-3. The 6 other files (16 arms), and `core/scripts/validate-compact-window.sh`, which ships: its `--skill` and `--row` arms `shift 2` without reading `$2`. Also `core/fixtures/predicate-reclassification/seed.sh:236`, in a fixture that ships: `write_toy` writes a stub script whose one-line loop has a `--series) S="$2"; shift 2` arm with no guard and no errexit. It is outside the 32-file count and was not run.
-4. A mechanism so the shape cannot come back: an arm in `scripts/validate-shell-portability.sh` keyed on a value-taking arm with `shift 2` and no count guard, its false-positive set measured first. The arm must read a value-taking arm that spans several lines, such as `--sources|--escalations` at `core/scripts/join-remediator-shards.sh:2094-2099`. Under errexit the same arm does not loop: `core/scripts/gate-checkpoint.sh` and `core/scripts/gate-slice.sh` exit 1 with no message.
-
-**PARTIAL (v0.1360.0).** Batch 286, cluster ARGLOOP. Item 1 is built; items 2, 3 and 4 are open, for a later release based after STATEDIR (BL-1353). The loop saves the argument count at the top of each pass and refuses with the usage and exit 2 unless the pass lowered it. The guard names no flag, so a new arm is covered. `--r13-drive` has the same shape as the others and no guard of its own. The usage line names `--max-unstable`.
-
-Result, item 1: all twelve value-taking flags, each given last with no value, exit 2 with the usage. Before, `--base` last was still looping when a CPU-time limit ended it. `core/fixtures/backlog-receipt-traced-removal` cells `args-novalue` and `args-value` hold both sides.
-
-Arms per file for items 2 and 3, on tree 62cd5d6f4:
-
-| Where | Files | Arms |
-|---|---|---|
-| `core/scripts` | 23 | architecture-close 3, architecture-prenonce 3, audit-upstream-routing 1, gen-round-briefs 25, join-remediator-shards 12, resume-preflight 1, retro-gate 2, sprint-status 8, stamp-story-provenance 4, strategy-rows 4, strategy-self-check 11, suite-admission 3, validate-adversarial-convergence 2, validate-artifact-budget 7, validate-gate3-tables 9, validate-h2-attestation 4, validate-locked-anchor 1, validate-request-coverage 6, validate-snapshot-conservation 7, validate-steering-budget 6, validate-suppression-lifetime 4, validate-trunk-audit-gate 2, validate-write-format-steering 1 |
-| `core/skills/ai-dlc-update/reconcile` | 3 | retired-tokens 1, unregistered-drift 1, warn-shadowed-local-validators 4 |
-| Not shipped | 4 | `scripts/validate-fixture-git-env.sh` 1, `scripts/validate-fixture-invocations.sh` 4, `scripts/validate-release-version.sh` 4, `docs/analysis/dispatch-death-bl975/scan.sh` 4 |
-| Fixtures that ship (no `.dist-only`) | 2 | `core/fixtures/check-17-bypass/run.sh` 1, `core/fixtures/retro-audit-scans/receipt-bl977.sh` 2 |
-
-Method: a static scan for a `${2:-}` arm with `shift 2` and no count guard, value guard or errexit; then one arm per file, not every arm, run once in a scratch copy under a 1 s CPU limit. All 32 died on the limit, rc 152 (SIGXCPU). The scan missed the multi-line `--sources|--escalations` arm of `join-remediator-shards`; the table counts it, and both spellings, run under the same limit, died with rc 152. `sprint-status`, `validate-gate3-tables` and `validate-locked-anchor` loop only after their leading positional argument.
-
-Controls: `validate-backlog-receipts.sh --base` died, rc 152; its `--r13-drive` (count guard) exited 2; `validate-artifact-paths.sh --root` (value guard) exited 2.
-
-Recommended fix for items 2 and 3: the one-line guard after `esac` that refuses unless `$#` went down. `core/scripts/validate-escalation-resolution.sh:283` already has it (`[ $# -lt "$_argc" ]`); it covers every arm of the loop without a flag list.
-
-Step: n/a
-
-Related: BL-1353, which items 2 to 4 are based after. BL-868: zero tests depend on load; the fixture bounds a regressed parser by CPU time, and its verdict reads the exit code and the text.
-
-Provenance: batch 286, cluster ARGLOOP; found by ai-dlc-3f; id allocated by lead ai-dlc-99.
-
-verify: manual
 ## BL-1359 — 21 shipping fixtures end a pre-wrap SKIP with exit 0 in the distribution too, where it should read FIXTURE BROKEN
 
 **DEFECT.** Filed 2026-12-22 (batch 286); items 1 to 4 built, item 5 open. Owner: the `run.sh` of the 21 fixtures listed below.

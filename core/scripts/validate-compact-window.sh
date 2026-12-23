@@ -107,14 +107,14 @@ PROJECT_DIR="$AI_DLC_ROOT"
 SETTINGS_JSON="${PROJECT_DIR}/.claude/settings.json"
 QUIET=0
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --settings) SETTINGS_JSON="$2"; shift 2 ;;
     --skill)    shift 2 ;;   # accepted for compatibility; no longer read
     --row)      shift 2 ;;   # accepted for compatibility; bands are row-independent
     --quiet)    QUIET=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 
 say() { [ "$QUIET" -eq 1 ] || printf '%s\n' "$*"; }

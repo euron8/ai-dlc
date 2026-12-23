@@ -85,11 +85,11 @@ TYPE=""; ROOT=""; FILE=""; DONE=""; FORMAT="plan"; PROBE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --type)   TYPE="${2:-}"; shift 2 ;;
-    --root)   ROOT="${2:-}"; shift 2 ;;
-    --file)   FILE="${2:-}"; shift 2 ;;
-    --done)   DONE="${2:-}"; shift 2 ;;
-    --format) FORMAT="${2:-}"; shift 2 ;;
+    --type)   TYPE="${2:-}"; shift 2 || { echo "gate-slice: $1 needs a value" >&2; exit 2; } ;;
+    --root)   ROOT="${2:-}"; shift 2 || { echo "gate-slice: $1 needs a value" >&2; exit 2; } ;;
+    --file)   FILE="${2:-}"; shift 2 || { echo "gate-slice: $1 needs a value" >&2; exit 2; } ;;
+    --done)   DONE="${2:-}"; shift 2 || { echo "gate-slice: $1 needs a value" >&2; exit 2; } ;;
+    --format) FORMAT="${2:-}"; shift 2 || { echo "gate-slice: $1 needs a value" >&2; exit 2; } ;;
     --self-probe) PROBE=1; shift ;;
     -h|--help)
       sed -n '37,49p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;

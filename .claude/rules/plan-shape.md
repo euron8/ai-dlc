@@ -126,9 +126,11 @@ it was handed off:
 - **Every hand's brief forbids `rm -rf` on a variable path.** Operator instruction at batch 106:
   an adversary's scratch-tree build ran `rm -rf "$S/$d"` in a loop and the harness stopped it as
   a dangerous delete on a possibly-empty variable, which is the one case that heuristic exists
-  for, so it is not to be allow-listed. A scratch copy goes into a fresh `mktemp -d` under the
-  scratchpad and is never deleted by the hand; anything that must be cleared names a literal
-  absolute path. The sentence lives in each hand definition under `.claude/agents/`, bound by
+  for, so it is not to be allow-listed. A hand builds every scratch copy inside one
+  `mktemp -d` root under the scratchpad, saves what it cites outside it, removes each
+  worktree inside it without `--force`, and deletes the root before its final reply, by its literal
+  absolute path; a root that holds a dirty worktree, or that its brief says another agent needs,
+  stays, and the hand reports its path and size. The sentence lives in each hand definition under `.claude/agents/`, bound by
   arm A8 of `scripts/validate-claude-rules.sh`.
 - **Every hand is spawned from a tracked definition**: `ai-dlc-hand-writer`, `ai-dlc-hand-reader`,
   `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary` under `.claude/agents/`, each carrying the

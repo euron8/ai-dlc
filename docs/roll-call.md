@@ -47,4 +47,5 @@ other work and before ending your turn; plain output reaches nobody. The reply c
 - the line ranges you read, per file
 - the file:line that governs your next step
 - whether you made the advisor call
+- your scratch root's size in MiB (`du -sm <scratchpad>`), and each copy kept, with its size and reason
 ```

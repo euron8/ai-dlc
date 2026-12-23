@@ -31,7 +31,7 @@ LC_ALL=C; export LC_ALL
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 SPRINT=""; DIR=""; SPEC=""; PRD=""; SPINE=""; LINT=""; LOCKED=""; SERIES=""; TDIR=""; TFILE=""; HANDOFF=0; STORYF=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --sprint) SPRINT="${2:-}"; shift 2 ;;
     --stories-dir) DIR="${2:-}"; shift 2 ;;
@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
     --handoff) HANDOFF=1; shift ;;
     --story) STORYF="${2:-}"; shift 2 ;;
     *) echo "strategy-self-check: unknown argument '$1'" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "strategy-self-check: $1 needs a value" >&2; exit 2; }
 done
 if [ -n "$STORYF" ]; then
   [ "$HANDOFF" = 1 ] || { echo "strategy-self-check: --story is a flag of --handoff" >&2; exit 2; }

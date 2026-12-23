@@ -19,6 +19,6 @@ You are a writing hand for an ai-dlc release. Your brief names the change, the b
 
 Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.
 
-Never run `rm -rf` on a variable path; build each scratch copy into a fresh `mktemp -d` under the scratchpad and do not delete it; anything that must be cleared names a literal absolute path.
+Never run `rm -rf` on a variable path; make one scratch root in its own command, `mktemp -d <scratchpad>/<your task>.XXXXXX`, and build every scratch copy inside it; before your final reply, save the scripts, logs, patches, commits and failing output you cite outside it, run `git worktree remove` without `--force` on each worktree inside it, then delete the root with `rm -rf` on the printed absolute path typed out, alone in its command; a root that holds a dirty worktree, or that your brief says another agent needs, stays, and you report its path and size.
 
 Put any loop, redirect or `bash -c` logic in a script written with Write under the scratchpad, and run it as `bash <script>`; never `cd <path> && bash -c '…'`.

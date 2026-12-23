@@ -132,7 +132,7 @@ FILES=()
 AC_ARMS=""; AC_ARMS_SEEN=""
 ac_on() { [ -z "$AC_ARMS" ] && return 0; case ",$AC_ARMS," in *",$1,"*) return 0 ;; esac; return 1; }
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --series) SERIES_PREFIX="$2"; shift 2 ;;
     --cycle-state) CYCLE_STATE=1; shift ;;
@@ -151,7 +151,7 @@ while [ $# -gt 0 ]; do
     -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "unknown argument: $1 (see --help)" >&2; exit 1 ;;
     *) FILES+=("$1"); shift ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 [ -z "$AC_ARMS" ] || echo "SUBSET RUN (--arms $AC_ARMS): gate-only arms not named were skipped; not a gate verdict" >&2
 

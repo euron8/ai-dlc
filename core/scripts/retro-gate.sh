@@ -55,12 +55,12 @@ RG_DIR="$AI_DLC_SELF_DIR"
 cd "$AI_DLC_ROOT" || exit 2
 SD="_bmad-output"
 NONCE=""; SPRINT=""
-while [ "$#" -gt 0 ]; do
+while [ "$#" -gt 0 ]; do _args_left=$#
   case "$1" in
     --nonce)  NONCE="${2:-}"; shift 2 ;;
     --sprint) SPRINT="${2:-}"; shift 2 ;;
     *) echo "usage: retro-gate.sh [--nonce <gate_nonce>] --sprint <N>" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "retro-gate: $1 needs a value" >&2; exit 2; }
 done
 case "$SPRINT" in ''|*[!0-9]*) echo "usage: retro-gate.sh [--nonce <gate_nonce>] --sprint <N>" >&2; exit 2 ;; esac
 GC="$RG_DIR/gate-checkpoint.sh"

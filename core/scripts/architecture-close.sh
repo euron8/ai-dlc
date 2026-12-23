@@ -44,14 +44,14 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 ROOT="$AI_DLC_ROOT"
 SPRINT=""; DOC="docs/architecture.md"; INDEX="docs/architecture-index.md"; COMMIT=1
 die() { echo "architecture-close: $*" >&2; exit 2; }
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --sprint)    SPRINT="${2:-}"; shift 2 ;;
     --doc)       DOC="${2:-}"; shift 2 ;;
     --index)     INDEX="${2:-}"; shift 2 ;;
     --no-commit) COMMIT=0; shift ;;
     *) die "unknown argument: $1" ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || die "$1 needs a value"
 done
 case "$SPRINT" in ''|*[!0-9]*) die "--sprint <digits> is required (project root $ROOT)" ;; esac
 [ -n "$ROOT" ] && [ -d "$ROOT" ] || die "cannot resolve the project root"

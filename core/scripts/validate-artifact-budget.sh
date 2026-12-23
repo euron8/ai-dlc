@@ -166,7 +166,7 @@ STAMPS_ONLY=""
 PAYLOAD_FILE=""
 MEASURE=""
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --root)           ROOT="${2:-}"; shift 2 ;;
     --only)           ONLY="${2:-}"; shift 2 ;;
@@ -201,7 +201,7 @@ while [ $# -gt 0 ]; do
     # enforces the budget at write from it. Exit 0, or 2 on an unreadable file.
     --measure)        MEASURE="${2:-}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 
 say() { [ "$QUIET" -eq 1 ] || printf '%s\n' "$*"; }

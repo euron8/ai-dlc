@@ -121,13 +121,13 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 
 REPORT=0; MAX_UNDECLARED=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --report)         REPORT=1; shift ;;
     --max-undeclared) MAX_UNDECLARED="${2:-}"; shift 2 ;;
     -h|--help)        sed -n '1,78p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "validate-write-format-steering: unknown argument '$1'" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "validate-write-format-steering: $1 needs a value" >&2; exit 2; }
 done
 
 if [ -n "$MAX_UNDECLARED" ]; then

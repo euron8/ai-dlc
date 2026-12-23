@@ -45,14 +45,14 @@ set -uo pipefail
 set -f
 
 ROOT=""; LEDGER=""; LOCAL_DIR=""; CORE_DIR=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --root)      ROOT="${2:-}"; shift 2 ;;
     --ledger)    LEDGER="${2:-}"; shift 2 ;;
     --local-dir) LOCAL_DIR="${2:-}"; shift 2 ;;
     --core-dir)  CORE_DIR="${2:-}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 
 # Resolve the consumer root by walking UP for a marker when not given — the same

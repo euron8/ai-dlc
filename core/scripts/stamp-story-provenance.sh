@@ -61,7 +61,7 @@ PROFILE_NAME="story-provenance"
 PRINT_SCHEMA="no"
 STORIES=()
 
-while [[ $# -gt 0 ]]; do
+while [[ $# -gt 0 ]]; do _args_left=$#
     case "$1" in
         --terminal) TERMINAL="${2:-}"; shift 2 ;;
         --series)   SERIES="${2:-}"; shift 2 ;;
@@ -78,7 +78,7 @@ while [[ $# -gt 0 ]]; do
         --) shift; while [[ $# -gt 0 ]]; do STORIES+=("$1"); shift; done ;;
         -*) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
         *)  STORIES+=("$1"); shift ;;
-    esac
+    esac; [ "$#" -lt "$_args_left" ] || { echo "ERROR: $1 needs a value" >&2; exit 2; }
 done
 
 # --series <prefix> resolves the TERMINAL pass itself — the highest p<N> in the series — so the

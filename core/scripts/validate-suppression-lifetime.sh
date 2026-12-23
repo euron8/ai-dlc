@@ -258,7 +258,7 @@ IN_FORCE=0
 WAIVERS=0
 SL_NOW_ARG=""
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
 # MODE_DISPATCH_BEGIN
     --escalations)     ESCALATIONS="${2:-}"; shift 2 ;;
@@ -280,7 +280,7 @@ while [ $# -gt 0 ]; do
       echo "FAIL: unknown argument '$1'" >&2
       echo "      usage: validate-suppression-lifetime.sh --escalations <pending.md>" >&2
       exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "FAIL: $1 needs a value" >&2; exit 2; }
 done
 
 if [ -z "$ESCALATIONS" ]; then
