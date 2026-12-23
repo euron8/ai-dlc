@@ -87,7 +87,7 @@ SPRINT=""
 MODE=""
 SCRIPTS_DIR=""   # operator override only; empty means "let the fixture self-locate"
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --digest)   MODE="digest"; shift ;;
     --attest)   MODE="attest"; shift ;;
@@ -97,7 +97,7 @@ while [ $# -gt 0 ]; do
     --scripts)  SCRIPTS_DIR="${2:-}"; shift 2 ;;
     --gate-log) GATE_LOG="${2:-}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 
 [ -n "$MODE" ] || { echo "FAIL: pass --digest, --attest or --verify" >&2; exit 1; }

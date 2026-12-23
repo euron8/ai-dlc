@@ -45,14 +45,14 @@ ROOT="$HERE"
 while [ "$ROOT" != "/" ] && [ ! -f "$ROOT/core/scripts/wait-for-deliverable.sh" ]; do ROOT="$(dirname "$ROOT")"; done
 WFD="$ROOT/core/scripts/wait-for-deliverable.sh"
 PROJ=""; FROM=""; TO=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --project) PROJ="${2:-}"; shift 2 ;;
     --from) FROM="${2:-}"; shift 2 ;;
     --to) TO="${2:-}"; shift 2 ;;
     --wfd) WFD="${2:-}"; shift 2 ;;
     *) die2 "unknown argument: $1" ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || die2 "$1 needs a value"
 done
 [ -f "$WFD" ] || die2 "no wait-for-deliverable.sh at $WFD"
 for v in "$FROM" "$TO"; do

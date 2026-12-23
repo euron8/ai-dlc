@@ -3349,7 +3349,7 @@ STUB
     # exported or prefixed in FRONT of sudo does not reach the command it runs.
     cat > "$SB/sudo" <<'STUB'
 #!/bin/bash
-while [ "$#" -gt 0 ]; do case "$1" in -n) shift ;; -u) shift 2 ;; *) break ;; esac; done
+while [ "$#" -gt 0 ]; do case "$1" in -n) shift ;; -u) shift 2 || exit 2 ;; *) break ;; esac; done
 exec env -u VAS_INNER_POOL_WIDTH -u EMS_POOL_WIDTH "$@"
 STUB
     cat > "$SB/sandbox-exec" <<'STUB'

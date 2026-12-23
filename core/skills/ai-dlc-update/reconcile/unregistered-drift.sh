@@ -142,12 +142,12 @@ set -f
 # every existing caller and fixture keeps working unchanged. An unknown `--flag` is left in
 # place rather than swallowed: it would then land in `$1` and the `:?` refuses it by name.
 BUCKET_ROWS=""
-while [ "$#" -gt 0 ]; do
+while [ "$#" -gt 0 ]; do _args_left=$#
   case "${1:-}" in
     --bucket-rows) BUCKET_ROWS="${2:-}"; shift 2 ;;
     --bucket-rows=*) BUCKET_ROWS="${1#--bucket-rows=}"; shift ;;
     *) break ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "unregistered-drift: $1 needs a value" >&2; exit 2; }
 done
 
 DIST="${1:?usage: unregistered-drift.sh [--bucket-rows <file>] <dist-repo> <base-sha> <consumer-root> [theirs-ref]}"

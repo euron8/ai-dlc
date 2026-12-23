@@ -46,13 +46,13 @@ cd "$ROOT" || exit 2
 
 MAX_UNSCRUBBED=""
 REPORT_ONLY=0
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --max-unscrubbed) MAX_UNSCRUBBED="${2:-}"; shift 2 ;;
     --report) REPORT_ONLY=1; shift ;;
     -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "validate-fixture-git-env: unknown argument '$1'" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "validate-fixture-git-env: $1 needs a value" >&2; exit 2; }
 done
 
 # THE POPULATION IS DERIVED, never listed. A fixture joins it by running `git

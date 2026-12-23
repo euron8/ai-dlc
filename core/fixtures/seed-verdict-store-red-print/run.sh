@@ -85,7 +85,7 @@ cat > "$T/w/scripts/census-consumer-layout.sh" <<'SC'
 #!/bin/bash
 # stub census: records its argv (one per line) in ../census.argv, answers per name
 printf '%s\n' "$@" > ../census.argv
-only=""; while [ "$#" -gt 0 ]; do case "$1" in --only) only="$2"; shift 2 ;; *) shift ;; esac; done
+only=""; while [ "$#" -gt 0 ]; do case "$1" in --only) only="$2"; shift 2 || exit 2 ;; *) shift ;; esac; done
 rc=0
 for n in $only; do case "$n" in
   s-ok*) echo "$n@consumer ok" ;; s-red*) echo "$n@consumer FAIL"; rc=1 ;; s-cur*) echo "$n@consumer not selected: its record is current" ;; esac; done

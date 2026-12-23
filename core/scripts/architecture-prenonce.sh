@@ -47,13 +47,13 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 ROOT="$AI_DLC_ROOT"
 SPRINT=""; PENDING=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --sprint)  SPRINT="${2:-}"; shift 2 ;;
     --pending) PENDING="${2:-}"; shift 2 ;;
     --root)    ROOT="${2:-}"; shift 2 ;;
     *) echo "architecture-prenonce: unknown argument: $1" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "architecture-prenonce: $1 needs a value" >&2; exit 2; }
 done
 case "$SPRINT" in ''|*[!0-9]*) echo "architecture-prenonce: --sprint <digits> is required (project root $ROOT)" >&2; exit 2 ;; esac
 [ -n "$ROOT" ] && [ -d "$ROOT" ] || { echo "architecture-prenonce: cannot resolve the project root" >&2; exit 2; }

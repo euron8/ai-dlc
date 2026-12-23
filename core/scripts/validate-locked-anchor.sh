@@ -102,7 +102,7 @@ SOR_OVERRIDE=""
 EMIT_BLOCKS=0
 
 shift || true
-while [[ $# -gt 0 ]]; do
+while [[ $# -gt 0 ]]; do _args_left=$#
     case "$1" in
         --sor)
             SOR_OVERRIDE="${2:-}"
@@ -124,7 +124,7 @@ while [[ $# -gt 0 ]]; do
             echo "ERROR: unknown argument: $1" >&2
             exit 2
             ;;
-    esac
+    esac; [ "$#" -lt "$_args_left" ] || { echo "ERROR: $1 needs a value" >&2; exit 2; }
 done
 
 if [[ -z "$STORY_PATH" ]]; then

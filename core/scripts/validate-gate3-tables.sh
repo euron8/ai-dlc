@@ -42,7 +42,7 @@ set -u
 
 check="${1:-}"; shift || true
 plan=""; root=""; ss_override=""; a_sha=""; a_base=""; a_story=""; a_sprint=""; lead_root=""; a_review=""; story=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --plan) plan="${2:-}"; shift 2 ;;
     --root) root="${2:-}"; shift 2 ;;
@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
     --lead-root) lead_root="${2:-}"; shift 2 ;;
     --review) a_review="${2:-}"; shift 2 ;;
     *) echo "usage: ${BASH_SOURCE[0]} <4|7|8|10> (--plan <plan> | --story-file <p> --base <sha> --sha <sha>) [--root <repo>] [--sprint <N> --lead-root <dir>] | ${BASH_SOURCE[0]} 19m --review <file|none|multi-index> | ${BASH_SOURCE[0]} 7-reads --story-file <p> --base <pin> --sha <head> [--root <repo>]" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "validate-gate3-tables: $1 needs a value" >&2; exit 2; }
 done
 case "$check" in 4|7|7-reads|8|10|19m) ;; *) echo "usage: ${BASH_SOURCE[0]} <4|7|7-reads|8|10|19m> ..." >&2; exit 2 ;; esac
 

@@ -245,6 +245,7 @@
 #   0  no foreground call exceeded the budget; no steamrolled operator message;
 #      no unbounded wait sequence
 #   1  a violation was found, or input unreadable
+#   3  a flag that takes a value was given last with none
 
 sb_main() {
 set -u
@@ -274,7 +275,7 @@ CITE_ROWS=""
 CITE_ONE=0
 AUTH_SEEN=0
 
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --transcript) TRANSCRIPT="${2:-}"; shift 2 ;;
     --dir)        DIR="${2:-}"; shift 2 ;;
@@ -286,7 +287,7 @@ while [ $# -gt 0 ]; do
     --authorized-at) AUTH_AT="${2:-}"; AUTH_SEEN=1; shift 2 ;;
     --accept-captured) ACC=1; shift ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 3; }
 done
 
 # --cite-batch CARRIES EACH PAIR'S OWN BOUND IN ITS ROW, so a run-wide --authorized-at would be a

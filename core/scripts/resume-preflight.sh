@@ -23,14 +23,14 @@
 # argument, no root, no readable snapshot).
 
 rpf_main() {
-  local ROOT="." TODAY="" here SNAP step_dir
+  local ROOT="." TODAY="" here SNAP step_dir _args_left
   here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-  while [ $# -gt 0 ]; do
+  while [ $# -gt 0 ]; do _args_left=$#
     case "$1" in
       --root) ROOT="${2:-}"; [ -n "$ROOT" ] || { echo "resume-preflight: --root needs a value" >&2; return 2; }; shift 2 ;;
       --today) TODAY="${2:-}"; shift 2 ;;
       *) echo "usage: resume-preflight.sh [--root P] [--today YYYY-MM-DD]" >&2; return 2 ;;
-    esac
+    esac; [ "$#" -lt "$_args_left" ] || { echo "resume-preflight: $1 needs a value" >&2; return 2; }
   done
   [ -d "$ROOT" ] || { echo "resume-preflight: root is not a directory: $ROOT" >&2; return 2; }
   ROOT="$(cd "$ROOT" && pwd)"

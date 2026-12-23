@@ -996,7 +996,7 @@ fi
 # THE SENTENCES live ONLY on the `# A8_SENTENCE ` lines below; the arm reads them from this file, and a fixture seeds
 # a definition from the same lines. Fewer or more than three extracted is a FAIL: the data is broken.
 # A8_SENTENCE Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.
-# A8_SENTENCE Never run `rm -rf` on a variable path; build each scratch copy into a fresh `mktemp -d` under the scratchpad and do not delete it; anything that must be cleared names a literal absolute path.
+# A8_SENTENCE Never run `rm -rf` on a variable path; make one scratch root in its own command, `mktemp -d <scratchpad>/<your task>.XXXXXX`, and build every scratch copy inside it; before your final reply, save the scripts, logs, patches, commits and failing output you cite outside it, run `git worktree remove` without `--force` on each worktree inside it, then delete the root with `rm -rf` on the printed absolute path typed out, alone in its command; a root that holds a dirty worktree, or that your brief says another agent needs, stays, and you report its path and size.
 # A8_SENTENCE Put any loop, redirect or `bash -c` logic in a script written with Write under the scratchpad, and run it as `bash <script>`; never `cd <path> && bash -c '…'`.
 # ---------------------------------------------------------------------------
 a8_sentences="$(sed -n 's/^# A8_SENTENCE //p' "$VCR_SELF" 2>/dev/null)"

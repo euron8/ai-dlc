@@ -41,7 +41,7 @@ POLL="${AI_DLC_SUITE_ADMISSION_POLL:-15}"
 PROBE="${AI_DLC_SUITE_ADMISSION_PROBE:-}"
 
 ticket=""; capture=""; probe_only=0; sprint=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --ticket) ticket="${2:-}"; shift 2 ;;
     --sprint) sprint="${2:-}"; shift 2 ;;
@@ -49,7 +49,7 @@ while [ $# -gt 0 ]; do
     --probe-only) probe_only=1; shift ;;
     --) shift; break ;;
     *) echo "usage: suite-admission.sh [--ticket ID] [--sprint N] [--capture FILE] -- CMD... | --probe-only" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "suite-admission: $1 needs a value" >&2; exit 2; }
 done
 
 run_probe() { bash -c "$PROBE" >/dev/null 2>&1; }

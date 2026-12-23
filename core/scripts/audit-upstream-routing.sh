@@ -115,13 +115,13 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 
 BACKLOG=""
 EMIT_JSON=0
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --backlog) BACKLOG="${2:-}"; shift 2 ;;
     --json)    EMIT_JSON=1; shift ;;
     -h|--help) echo "usage: audit-upstream-routing.sh [--backlog <path>] [--json]" >&2; exit 2 ;;
     *)         echo "audit-upstream-routing: unknown argument '$1'" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "audit-upstream-routing: $1 needs a value" >&2; exit 2; }
 done
 [ -n "$BACKLOG" ] || BACKLOG="$AI_DLC_ROOT/_bmad-output/planning-artifacts/carry-over-backlog.md"
 

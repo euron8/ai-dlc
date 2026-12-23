@@ -141,8 +141,8 @@ a moved anchor reads as a regression on the gated push.
 
 **Spawned hands:** every hand runs locally as a background `Agent`; a writing hand passes
 `isolation: "worktree"`, a read-only hand passes none. A
-hand works in a `mktemp -d` under the scratchpad and never deletes it; no `rm -rf` on a variable
-path; no load generator. Builders never run the suite or a heavy fixture while another session
+hand works in one `mktemp -d` root under the scratchpad and deletes it as its definition under
+`.claude/agents/` says; no `rm -rf` on a variable path; no load generator. Builders never run the suite or a heavy fixture while another session
 holds a gate; the lead asks that session for its window first. Remove every worktree a hand leaves
 before reporting the batch closed, checking the lock pid is not a live hand.
 

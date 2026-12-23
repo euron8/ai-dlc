@@ -124,8 +124,8 @@ ARGS=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --nonce) NONCE="${2:-}"; shift 2 ;;
-    --root)  ROOT="${2:-}"; shift 2 ;;
+    --nonce) NONCE="${2:-}"; shift 2 || { echo "gate-checkpoint: $1 needs a value" >&2; exit 2; } ;;
+    --root)  ROOT="${2:-}"; shift 2 || { echo "gate-checkpoint: $1 needs a value" >&2; exit 2; } ;;
     --self-probe) PROBE=1; shift ;;
     -h|--help) sed -n '/^# usage:/,/^#      a caller could confuse/p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
     open|close|record|done|list|clear|current|busy|ledger-dir)

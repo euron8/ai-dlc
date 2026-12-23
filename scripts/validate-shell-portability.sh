@@ -899,10 +899,540 @@ FNR == 1 { reset() }
 S14_PAT="/bin/bash"
 S14_WHY="a shell file that \`/bin/bash\` 3.2 cannot PARSE. The usual cause here is an unbalanced apostrophe, double quote or \`(\` in a heredoc body nested inside a \`\$( )\` -- bash 3.2 scans the substitution for its closing paren with a quote tracker that does not know the heredoc body is literal, so \`v=\"\$(cat <<'X'\` / \`it's here\` / \`X\` / \`)\"\` dies with rc=2 (\"unexpected EOF while looking for matching\"). The gate's own \`bash -n\` covers only \`scripts/\`, \`core/scripts/\`, \`core/hooks/\` and the hooks, so a fixture carrying it fails at run time as a bare FAIL with no cause. Balance the body, write it with the Write tool into a file the script reads, or build it outside the substitution (a function holding the heredoc, called as \`v=\"\$(f)\"\`, parses). The message after each path is bash's own."
 
+# S16 -- AN ARGUMENT LOOP THAT NEVER ENDS WHEN A FLAG IS LAST WITH NO VALUE.
+# `shift 2` with one argument left shifts NOTHING and returns 1, so `$#` never moves and the loop
+# runs the same pass for ever.
+#
+# FLAGGED: a `shift N`, N a literal of 2 or more, inside an argument loop: a `while` or `until` whose
+# condition reads `$#` or `$1`, or a `while :` whose body has a `case` on `$1`. One-line loops,
+# multi-line arms, arms that never read `$2`, loops inside a heredoc and the escaped `\$#` text of an
+# unquoted one are in the grammar. A shift in a function DEFINED inside the loop is not.
+#
+# FOUR RULES KEEP A SHIFT IN THAT GRAMMAR QUIET:
+#   1. PASS GUARD. `$#` is saved in the pass (`_left=$#`) and compared strictly after the `esac`, and
+#      failure leaves the loop. It never covers an arm that runs `continue`, or any
+#      arm when a `continue` stands between the `esac` and the guard.
+#   2. REFUSAL IN THE ARM. A test of `$#`, of `$K` or of a variable holding it, `${K:?`, `need N` or
+#      `need_value`, whose failure LEAVES: exit, return, break, exec, or a die/usage/refuse style
+#      helper whose definition IN THE SAME FILE runs `exit`. A helper that only prints or returns, or
+#      one a sourced file defines, does not count, here or in rule 1. Or `shift N || <leave>`; or `shift N ||` a
+#      shift that cannot fail with one argument left.
+#   3. BARE `$K`, K >= N, run by the arm itself (not inside `$( )` or a subshell), under a `set -u`
+#      before the loop in the same scope: the same heredoc body, or no heredoc.
+#   4. THE CONDITION requires N arguments (`while [ "$#" -ge N ]`).
+# OUTSIDE THE GRAMMAR, so quiet though it spins: an arm that SKIPS its own shift when the value is
+# missing (`--x) if [ -n "${2:-}" ]; then X="$2"; shift 2; fi ;;`). S16 judges the shifts that run, not
+# the passes that run none. `return` counts as leaving everywhere: S16 reads the loop alone and cannot
+# tell a function, or a sourced file, from the top level of a program, where bash refuses it and goes on.
+# Quiet too: a `while :` loop that dispatches with `if`; conditions such as `while [ 1 ]`,
+# `while [ -n "$*" ]` or `for ((;$#;))`; `command shift N`; and a helper that exits on one path only.
+# Rule 3 can credit a `set -u` of another block at a shallower indent. The corpus is tracked `*.sh`, so
+# the two pre-push hooks are not read. A correct refusal spelled outside the four rules is REPORTED
+# (`if ! shift 2; then exit 2; fi`, `case $# in 1) exit 2 ;; esac`): write one of the accepted forms.
+# `set -e` IS NOT ONE. It is ignored in a function called as `f "$@" || ...`, which then spins.
+#
+# THE PROGRAM (S16_PROG) is one awk over the whole file list, like S12. It reads each loop with a
+# small shell parser and carries, along every path, the number of arguments PROVED present: a test
+# raises it on the branch where it holds, a shift lowers it, a path that leaves drops out, and a join
+# takes the lower side. A shift by more than the proved number is the finding. 1000 added to that
+# number means the pass guard held; INF means the path left. In a file that holds a `shift N`, an
+# argument loop (or a `while :`) whose `done` it cannot find is REPORTED, never skipped.
+#
+# FALSE POSITIVES. The first cut read `set +u` anywhere above the loop and reported one bounded loop
+# (core/fixtures/review-shard-merge/lib.sh, whose `set +u` sits in an earlier function's subshell). A
+# `set` indented deeper than the loop now belongs to another block, for -u and +u alike. That left
+# none: over the whole tracked tree every row it reported was an arm that spins or that stops only by
+# errexit, but one. That one, a `case` on the value whose every empty-value branch exits, is not
+# among the four rules, so it states its refusal in one of their forms.
+S16_PAT=""
+S16_WHY="an argument loop that never ends when this flag is last with no value: \`shift N\` past the last argument shifts nothing and returns 1, so the same pass runs for ever. Save the count on the \`while\` line and refuse after the \`esac\`: \`while [ \"\$#\" -gt 0 ]; do _left=\$#\` ... \`esac; [ \"\$#\" -lt \"\$_left\" ] || { usage; exit 2; }\` (scripts/validate-backlog-receipts.sh:770 and :790). Where errexit would exit before that line, or the arm runs \`continue\`, write \`shift 2 || { <message>; exit 2; }\` in the arm. Each row is file:line: flag: text."
+S16_PROG='
+function base(h) { return h >= INF ? INF : h % 1000 }
+function mx(h, m) { return (h >= INF || base(h) >= m) ? h : h - base(h) + m }
+function mn(a, b,   x, y) {
+  if (a >= INF) return b
+  if (b >= INF) return a
+  x = base(a); y = base(b)
+  return ((a >= 1000 && b >= 1000) ? 1000 : 0) + (x < y ? x : y)
+}
+function line_of(l,   s) {
+  s = buf[l]
+  if (ESCD) { gsub(/\\[$]/, "$", s); if (!HID[l]) gsub(/\\"/, "\"", s) }
+  return s
+}
+function nextline(   i, s) {
+  CL++
+  for (i = 1; i <= HN; i++) {
+    while (CL <= LE) { s = line_of(CL); CL++; if (HT[i]) sub(/^\t+/, "", s); if (s == HD[i]) break }
+  }
+  HN = 0; CP = 1
+  if (CL > LE) { LN = ""; return 0 }
+  LN = line_of(CL); return 1
+}
+function heredoc(   d, t, l, s) {
+  CP += 2; t = 0
+  if (substr(LN, CP, 1) == "-") { t = 1; CP++ }
+  s = substr(LN, CP)
+  if (!match(s, HWORD)) return
+  d = substr(s, RSTART, RLENGTH); CP += RLENGTH; gsub(HQ, "", d)
+  for (l = CL + 1; l <= LE; l++) { s = line_of(l); if (t) sub(/^\t+/, "", s); if (s == d) { HN++; HD[HN] = d; HT[HN] = t; return } }
+}
+function quiet(s) { gsub(/[ \t|&]/, "_", s); return s }
+function sq(ansi,   n, s, e) {
+  CP++; n = 0
+  while (1) {
+    s = substr(LN, CP); e = ansi ? match(s, /^([^\\\047]|\\.)*\047/) : index(s, SQ)
+    if (ansi && e) e = RLENGTH
+    if (e) { n += e - 1; CP += e; break }
+    n++; if (!nextline()) break
+  }
+  return n ? "\"_\"" : "\"\""
+}
+function bt(   c) {
+  CP++
+  while (1) {
+    if (CP > length(LN)) { if (!nextline()) break; continue }
+    c = substr(LN, CP, 1)
+    if (c == "\\") { CP += 2; continue }
+    CP++; if (c == "`") break
+  }
+  return "@S"
+}
+function dollar(indq,   c) {
+  c = substr(LN, CP + 1, 1)
+  if (c == "(") { CP += 2; par(); return "@S" }
+  if (c == "{") return br(indq)
+  if (c == SQ && !indq) { CP++; return sq(1) }
+  if (c != "" && index("#$?!*@-0123456789", c)) { CP += 2; return "$" c }
+  CP++; return "$"
+}
+function br(indq,   o, c) {
+  CP += 2; o = "${"
+  while (1) {
+    if (CP > length(LN)) { o = o "_"; if (!nextline()) break; continue }
+    c = substr(LN, CP, 1)
+    if (c == "}") { CP++; break }
+    if (c == "\\") { CP += 2; o = o "_" }
+    else if (c == "\"") o = o dq()
+    else if (c == SQ && !indq) o = o sq(0)
+    else if (c == "$") o = o dollar(indq)
+    else if (c == "`") o = o bt()
+    else { o = o c; CP++ }
+  }
+  return quiet(o "}")
+}
+function dq(   o, c) {
+  CP++; o = ""
+  while (1) {
+    if (CP > length(LN)) { o = o "_"; if (!nextline()) break; continue }
+    c = substr(LN, CP, 1)
+    if (c == "\"") { CP++; break }
+    if (c == "\\") { CP += 2; o = o "_" }
+    else if (c == "$") o = o dollar(1)
+    else if (c == "`") o = o bt()
+    else { o = o c; CP++ }
+  }
+  return "\"" quiet(o) "\""
+}
+function par(   d, c, p) {
+  d = 1; p = " "
+  while (1) {
+    if (CP > length(LN)) { if (!nextline()) return; p = " "; continue }
+    c = substr(LN, CP, 1)
+    if (c == "\\") CP += 2
+    else if (c == SQ) sq(0)
+    else if (c == "\"") dq()
+    else if (c == "`") bt()
+    else if (c == "$") dollar(0)
+    else if (c == "#" && index(" \t;(", p)) CP = length(LN) + 1
+    else if (c == "<" && substr(LN, CP, 3) == "<<<") CP += 3
+    else if (c == "<" && substr(LN, CP, 2) == "<<") heredoc()
+    else { CP++; if (c == "(") d++; if (c == ")" && --d == 0) return }
+    p = c
+  }
+}
+function seg(one,   o, c, p, arr, s) {
+  o = ""; arr = 0
+  while (1) {
+    if (CP > length(LN)) { if ((arr || o ~ /^\[\[/ && o !~ /\]\]/) && nextline()) { o = o " "; continue } return o }
+    s = substr(LN, CP)
+    if (match(s, /^[A-Za-z0-9_.\/:,=@%+~^*?-]+/)) { o = o substr(s, 1, RLENGTH); CP += RLENGTH; continue }
+    c = substr(s, 1, 1); p = substr(o, length(o), 1)
+    if (c == "\\") { if (length(s) == 1) { o = o " "; if (!nextline()) return o } else { o = o "_"; CP += 2 }; continue }
+    if (c == SQ) { o = o sq(0); continue }
+    if (c == "\"") { o = o dq(); continue }
+    if (c == "`") { o = o bt(); continue }
+    if (c == "$") { o = o dollar(0); continue }
+    if (c == " " || c == "\t") { if (one && o != "") return o; o = o " "; CP++; continue }
+    if (c == "#" && (p == " " || p == "")) { CP = length(LN) + 1; continue }
+    if (o ~ /^\[\[/ && o !~ /\]\]/) { o = o c; CP++; continue }
+    if (c == "(") {
+      if (p == "=") { arr = 1; o = o c; CP++; continue }
+      if (p == "<" || p == ">") { CP++; par(); o = o "@S"; continue }
+      return o
+    }
+    if (c == ")" && arr) { arr = 0; o = o c; CP++; continue }
+    if (c == ";" || c == "|" || c == ")") return o
+    if (c == "&" && p != ">" && p != "<" && substr(s, 2, 1) != ">") return o
+    if (substr(s, 1, 3) == "<<<") { o = o "@I"; CP += 3; continue }
+    if (substr(s, 1, 2) == "<<") { heredoc(); continue }
+    o = o c; CP++
+  }
+}
+function tok(   c, s) {
+  while (1) {
+    TL = CL
+    if (CP > length(LN)) { TT = nextline() ? ";" : "EOF"; return }
+    s = substr(LN, CP); c = substr(s, 1, 1)
+    if (c == " " || c == "\t") { CP++; continue }
+    if (s == "\\") { if (!nextline()) { TT = "EOF"; return }; continue }
+    if (c == "#") { CP = length(LN) + 1; continue }
+    if (c == ";") { if (substr(s, 2, 1) ~ /[;&]/) { TT = ";;"; CP += 2; if (substr(LN, CP, 1) == "&") CP++ } else { TT = ";"; CP++ }; return }
+    if (c == "|" || (c == "&" && substr(s, 2, 1) != ">")) {
+      if (substr(s, 2, 1) == c) { TT = c c; CP += 2 } else { TT = c; CP++; if (substr(s, 1, 2) == "|&") CP++ }
+      return
+    }
+    if (substr(s, 1, 2) == "((") { c = CP; TX = CL; CP += 2; par(); par(); TX = (TX == CL) ? substr(LN, c, CP - c) : "(("; TT = "S"; return }
+    if (c == "(" || c == ")") { TT = c; CP++; return }
+    if (match(s, KW)) { match(s, /^([a-z]+|[!{}])/); TT = substr(s, 1, RLENGTH); CP += RLENGTH; return }
+    TT = "S"; TX = seg(0); return
+  }
+}
+function redir() { tok(); if (TT == "S") tok() }
+function bare(s, h,   t, k) {
+  while (match(s, /[$]([1-9]|\{[1-9][0-9]*(:?[?][^}]*)?\})/)) {
+    t = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+    if (!SETU && t !~ /[?]/) continue
+    gsub(/^[$]\{?/, "", t); k = t + 0; h = mx(h, k)
+  }
+  return h
+}
+function val(x) {
+  gsub(/"/, "", x)
+  if (x ~ /^[$][1-9]$/) return substr(x, 2) + 0
+  if (x ~ /^[$]\{[1-9][0-9]*(:?-|:?[+].*|:?[?].*)?\}$/) return substr(x, 3) + 0
+  if (x ~ /^[$]\{?[A-Za-z_][A-Za-z0-9_]*(:?-)?\}?$/) { gsub(/[^A-Za-z0-9_]/, "", x); return (x in ALIAS) ? ALIAS[x] : 0 }
+  return 0
+}
+function flip(op) { return op == "-lt" ? "-gt" : op == "-gt" ? "-lt" : op == "-le" ? "-ge" : op == "-ge" ? "-le" : op }
+# One test term: XT is the count proved when it is true, XF when it is false. An empty word proves nothing where the
+# shell would not see it: `[[ "" -eq 0 ]]` is true, `[ -n ]` is true, and `[ = "" ]` is an error that reads as false.
+function term(s, h,   a, n, neg, i, x, y, op, k, m, t, bare1) {
+  gsub(/^[ \t]+|[ \t]+$/, "", s); n = split(s, a, /[ \t]+/); neg = 0; i = 1
+  while (n && a[i] == "!") { neg = !neg; i++; n-- }
+  XT = XF = h
+  if (n == 1) XT = mx(h, val(a[i]))
+  else if (n == 2) { if (a[i] == "-z") XF = mx(h, val(a[i + 1])); else if (a[i] ~ /^-[a-zA-Z]$/ && (DBL || a[i + 1] ~ /"/)) XT = mx(h, val(a[i + 1])) }
+  else if (n == 3) {
+    x = a[i]; op = a[i + 1]; y = a[i + 2]; gsub(/"/, "", x); gsub(/"/, "", y)
+    if (y ~ COUNT) { t = x; x = y; y = t; op = flip(op) }
+    if (op == "=" || op == "==") op = (x ~ COUNT) ? "-eq" : "="
+    if (op == "!=" && x ~ COUNT) op = "-ne"
+    if (x ~ COUNT) {
+      if (y ~ /^[0-9]+$/) {
+        m = y + 0
+        if (op == "-ge") XT = mx(h, m); else if (op == "-gt") XT = mx(h, m + 1)
+        else if (op == "-lt") XF = mx(h, m); else if (op == "-le") XF = mx(h, m + 1)
+        else if (op == "-eq") { XT = mx(h, m); if (base(h) == m) XF = mx(h, m + 1) }
+        else if (op == "-ne") { XF = mx(h, m); if (base(h) == m) XT = mx(h, m + 1) }
+      } else {
+        gsub(/[^A-Za-z0-9_]/, "", y)
+        if (y in SAVED && h < 1000) { if (op == "-lt" || op == "-ne") XT = h + 1000; else if (op == "-ge" || op == "-eq") XF = h + 1000 }
+      }
+    } else {
+      k = val(x); bare1 = (!DBL && a[i] !~ /"/)
+      if (op == "=") { if (y == "") XF = bare1 ? h : mx(h, k); else if (y !~ /[$@]/ && y ~ /[^*]/) XT = mx(h, k) }
+      else if (op == "!=") { if (y == "") XT = mx(h, k); else if (y !~ /[$@]/ && y ~ /[^*]/ && !bare1) XF = mx(h, k) }
+      else if (op ~ /^-(eq|ne|lt|le|gt|ge)$/ && !DBL && !neg) XT = mx(h, k)
+    }
+  }
+  if (neg) { t = XT; XT = XF; XF = t }
+}
+function test(s, h,   a, n, i, t, f, or) {
+  DBL = (s ~ /^\[\[/)
+  if (s ~ /^\(\(/) {
+    gsub(/^\(\(|\)\)$/, "", s)
+    gsub(/>=/, " -ge ", s); gsub(/<=/, " -le ", s); gsub(/==/, " -eq ", s); gsub(/!=/, " -ne ", s); gsub(/>/, " -gt ", s); gsub(/</, " -lt ", s)
+  } else { sub(/^(\[\[?|test)[ \t]+/, "", s); sub(/[ \t]+\]\]?([ \t].*)?$/, "", s) }
+  gsub(/&&/, " -a ", s); gsub(/[|][|]/, " -o ", s)
+  AT = AF = h
+  or = (s ~ /[ \t]-o[ \t]/)
+  if ((or && s ~ /[ \t]-a[ \t]/) || s ~ /[()]/) return
+  if (or) n = split(s, a, /[ \t]-o[ \t]/); else n = split(s, a, /[ \t]-a[ \t]/)
+  t = or ? INF : h; f = or ? h : INF
+  for (i = 1; i <= n; i++) {
+    term(a[i], or ? f : t)
+    if (or) { t = mn(t, XT); f = XF } else { f = mn(f, XF); t = XT }
+  }
+  AT = t; AF = f
+}
+# Does helper <nm> leave the loop? Only when a definition in this file runs `exit`, itself or through another helper.
+function leaves(nm,   l, s, b, ind, k) {
+  if (nm in LV) return LV[nm]
+  LV[nm] = 0; k = 0
+  for (l = 1; l <= nbuf; l++) {
+    s = buf[l]
+    if (index(s, nm) == 0 || !match(s, "^[ \t]*(function[ \t]+)?" nm "[ \t]*\\(\\)")) continue
+    b = substr(s, RSTART + RLENGTH); match(s, /^[ \t]*/); ind = substr(s, 1, RLENGTH) "}"
+    if (b !~ /\}[ \t]*(#.*)?$/) while (++l <= nbuf && index(buf[l], ind) != 1) if (buf[l] !~ /^[ \t]*#/) b = b "\n" buf[l]
+    gsub(/\\./, "", b); gsub(/"[^"]*"/, "_", b); gsub(SQ "[^" SQ "]*" SQ, "_", b); gsub(/[ \t]#[^\n]*/, "", b)
+    if (b ~ /(^|[;{&|(\n]|then|else|do)[ \t]*exit([^A-Za-z0-9_-]|$)/) k = 1
+    else while (match(b, /[A-Za-z_][A-Za-z0-9_]*/)) {
+      s = substr(b, RSTART, RLENGTH); b = substr(b, RSTART + RLENGTH)
+      if (s != nm && s ~ LEAVER && leaves(s)) { k = 1; break }
+    }
+  }
+  return LV[nm] = k
+}
+function assign(w,   nm, v) {
+  nm = w; sub(/[^A-Za-z0-9_].*/, "", nm); v = w; sub(/^[^=]*=/, "", v)
+  delete ALIAS[nm]; delete SAVED[nm]
+  if (w !~ /^[A-Za-z_][A-Za-z0-9_]*=/) return
+  if (val(v)) ALIAS[nm] = val(v)
+  gsub(/"/, "", v); if (v ~ COUNT && ARM == 0) SAVED[nm] = 1
+}
+function simple(s, h,   a, n, w, i, m) {
+  sub(/^[ \t]+/, "", s); h = bare(s, h); AT = AF = h
+  if (s ~ /^(\[|\(\(|test[ \t])/) { test(s, h); return }
+  while (match(s, /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?[+]?=[^ \t]*[ \t]*/)) { w = substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1); sub(/[ \t]+$/, "", w); assign(w) }
+  n = split(s, a, /[ \t]+/); w = a[1]
+  if (w ~ /^(local|declare|typeset|readonly|export)$/) { for (i = 2; i <= n; i++) if (a[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) assign(a[i]) }
+  else if (w == "exit" || w == "return" || w == "break" || (w == "exec" && a[2] != "" && a[2] !~ /^[0-9]*[<>]/)) AT = AF = INF
+  else if (w == "continue") { if (!SUP && !SUB && (LOOPD == 0 || a[2] + 0 > LOOPD)) { CONT[ARM] = 1; ANYCONT = 1; if (!ARM && ARMN) CONT[0] = 2 }; AT = AF = INF }
+  else if (w ~ /^need/ && a[2] ~ /^[0-9]+$/ && s ~ /[$][@#]/) { if (leaves(w)) AT = AF = mx(h, a[2] + 0) }
+  else if (w ~ /^need_val(ue)?$/ && s ~ /[$](#|2|\{2)/) { if (leaves(w)) AT = AF = mx(h, 2) }
+  else if (w ~ LEAVER) { if (leaves(w)) AT = AF = INF }
+  else if (w == "set" && s ~ /^set[ \t]+--/) AT = AF = 0
+  else if (w == "shift") {
+    SHC++; split("", ALIAS); m = a[2]; gsub(/"/, "", m)
+    if (m == "" || m ~ /^[0-9]*[<>]/) m = 1
+    if (m !~ /^[0-9]+$/) { AT = AF = 0; SHOK = (m ~ COUNT); return }
+    m += 0; i = base(h); SHOK = (m <= (i > 1 ? i : 1))
+    if (i >= INF) return
+    if (i >= m) { AT = i - m; AF = INF; return }
+    AT = 0; AF = i
+    if (m >= 2 && !SUP && !SUB) { PS = ++NC; CLN[NC] = TL; CFL[NC] = FLAG; CARM[NC] = ARM; CBAD[NC] = 0 }
+  }
+}
+function stop() { return TT ~ /^(then|elif|else|fi|do|done|esac|;;|\)|\}|EOF)$/ }
+function plist(h) {
+  LT = LF = h
+  while (1) {
+    while (TT == ";" || TT == "&") tok()
+    if (BAD || stop()) return h
+    h = andor(h); LT = AT; LF = AF
+  }
+}
+function andor(h,   t, f, p, op, h0) {
+  h0 = h; cmd(h); t = AT; f = AF; p = PS
+  while (!BAD && (TT == "&&" || TT == "||" || TT == "|")) {
+    op = TT; tok(); while (TT == ";") tok()
+    if (op == "|") { SUB++; cmd(mn(t, f)); SUB--; t = f = h0 }
+    else if (op == "&&") { cmd(t); f = mn(f, AF); t = AT; if (PS) { if (p) CBAD[p] = 1; p = PS } }
+    else {
+      cmd(f); t = mn(t, AT); f = AF
+      if (p && !(SHOK || (AT >= INF && AF >= INF))) CBAD[p] = 1
+      p = PS
+    }
+  }
+  if (p) CBAD[p] = 1
+  AT = t; AF = f; return mn(t, f)
+}
+function want(k) { if (TT != k) { BAD = 1; return 0 } return 1 }
+function pattern(   o, c) {
+  o = ""
+  while (1) {
+    if (CP > length(LN)) { if (!nextline()) { BAD = 1; return "" }; continue }
+    c = substr(LN, CP, 1)
+    if (o == "" && (c == " " || c == "\t")) { CP++; continue }
+    if (o == "" && c == "#") { CP = length(LN) + 1; continue }
+    if (o == "" && c == "(") { CP++; continue }
+    if (o == "" && substr(LN, CP) ~ ESAC) { CP += 4; return "" }
+    if (c == ")") { CP++; sub(/[ \t]+$/, "", o); return o }
+    if (c == "\\") { o = o substr(LN, CP, 2); CP += 2 }
+    else if (c == SQ) { c = CP; sq(0); o = o substr(LN, c, CP - c) }
+    else if (c == "\"") { c = CP; dq(); o = o substr(LN, c, CP - c) }
+    else if (c == "$") o = o dollar(0)
+    else { o = o c; CP++ }
+  }
+}
+function body(isarg,   n0, d0, i) {
+  if (isarg) SUP++
+  n0 = NC; d0 = DISP; DISP = 0; LOOPD++
+  while (TT == ";") tok()
+  if (want("do")) { tok(); plist(0); if (want("done")) redir() }
+  LOOPD--; if (isarg) SUP--
+  if (DISP && COLON) for (i = n0 + 1; i <= NC; i++) CBAD[i] = -1
+  DISP = d0
+}
+function cmd(h,   k, a, b, r, t, f, w, star, s0, cl, cp) {
+  if (BAD) { AT = AF = h; return }
+  k = TT; s0 = SHC
+  if (k == "S") {
+    PS = 0; SHOK = 0; simple(TX, h); a = PS; b = SHOK; t = AT; f = AF; tok(); PS = a; SHOK = b
+    if (TT == "(") {
+      tok(); if (!want(")")) return
+      tok(); while (TT == ";") tok()
+      SUP++; LOOPD++; cmd(0); LOOPD--; SUP--; SHC = s0; t = f = h; PS = 0; SHOK = 0
+    }
+    AT = t; AF = f; return
+  }
+  if (k == "!") { tok(); cmd(h); t = AT; AT = AF; AF = t; return }
+  if (k == "{") { tok(); plist(h); a = LT; b = LF; if (want("}")) redir(); AT = a; AF = b }
+  else if (k == "(") { SUB++; tok(); plist(h); SUB--; if (want(")")) redir(); SHC = s0; AT = AF = h }
+  else if (k == "if") {
+    r = INF; f = h
+    while (!BAD && (TT == "if" || TT == "elif")) { tok(); plist(f); t = LT; f = LF; if (want("then")) { tok(); r = mn(r, plist(t)) } }
+    if (TT == "else") { tok(); r = mn(r, plist(f)); f = INF }
+    r = mn(r, f); if (want("fi")) redir()
+    AT = AF = r
+  }
+  else if (k == "case") {
+    w = seg(1); while (w ~ /^[ \t]*$/ && TT != "EOF") { tok(); w = "@"; BAD = 1 }
+    if (w ~ ARG1 && !SUP) DISP = 1
+    h = bare(w, h)
+    while (!BAD && substr(LN, CP) !~ /^[ \t]*in([ \t]|$)/) { if (substr(LN, CP) ~ /^[ \t]*(\\|#.*)?$/) { if (!nextline()) BAD = 1 } else BAD = 1 }
+    sub(/^[ \t]*in/, "", LN); if (!BAD) { cp = CP; LN = line_of(CL); match(substr(LN, cp), /^[ \t]*in/); CP = cp + RLENGTH }
+    CASED++; r = INF; star = 0
+    while (!BAD) {
+      w = pattern(); if (w == "") { TT = "esac"; break }
+      if (CASED == 1) { ARM = ++ARMN; FLAG = w; split("", ALIAS) }
+      if (w == "*") star = 1
+      tok(); r = mn(r, plist(h))
+      if (TT == "esac") break
+      if (TT != ";;") BAD = 1
+    }
+    if (CASED == 1) { ARM = 0; FLAG = "" }
+    CASED--; if (!star) r = mn(r, h)
+    if (!BAD) redir()
+    AT = AF = r
+  }
+  else if (k == "while" || k == "until") {
+    cl = CL; cp = CP; tok(); w = TT == "S" ? TX : ""; plist(h)
+    a = rawtext(cl, cp); gsub(/[ \t]/, "", w)
+    b = COLON; COLON = (w == ":" || w == "true"); body(a ~ ARGS); COLON = b
+    AT = AF = (SHC == s0) ? h : 0
+  }
+  else if (k == "for" || k == "select") {
+    while (substr(LN, CP, 1) ~ /[ \t]/) CP++
+    if (substr(LN, CP, 2) == "((") tok(); else seg(0)
+    tok(); b = COLON; COLON = 0; body(0); COLON = b
+    AT = AF = (SHC == s0) ? h : 0
+  }
+  else if (k == "function") { seg(1); tok(); if (TT == "(") { tok(); tok() }; while (TT == ";") tok(); SUP++; LOOPD++; cmd(0); LOOPD--; SUP--; SHC = s0; AT = AF = h }
+  else { BAD = 1; AT = AF = h }
+  PS = 0; SHOK = 0
+}
+function rawtext(l, p,   s) {
+  if (l == CL) return substr(LN, p, CP - p)
+  s = substr(line_of(l), p); while (++l < CL) s = s " " line_of(l)
+  return s " " substr(LN, 1, CP - 1)
+}
+function regions(   i, s, d, d2, t, l, id, x) {
+  split("", HID); split("", HE); id = 0
+  for (i = 1; i <= nbuf; i++) {
+    s = buf[i]
+    if (index(s, "<<") == 0 || s ~ /^[ \t]*#/) continue
+    gsub(/<<</, "   ", s); l = i
+    while (match(s, HOPEN)) {
+      d = substr(s, RSTART + 2, RLENGTH - 2); s = substr(s, RSTART + RLENGTH)
+      t = sub(/^-/, "", d); gsub(HQ, "", d); gsub(/[ \t]/, "", d)
+      for (x = l + 1; x <= nbuf; x++) { d2 = buf[x]; if (t) sub(/^\t+/, "", d2); if (d2 == d) break }
+      if (x > nbuf) continue
+      id++; HE[id] = x - 1
+      while (++l < x) HID[l] = id
+    }
+    i = l
+  }
+}
+# A `set` indented deeper than the loop belongs to another block (a subshell, a helper), so neither -u nor +u there counts.
+function setu(l, p,   s, i, id, ind) {
+  id = HID[l]; match(buf[l], /^[ \t]*/); ind = RLENGTH
+  for (i = l; i >= 1; i--) {
+    if (HID[i] != id) continue
+    s = buf[i]; if (i == l) s = substr(s, 1, p - 1)
+    if (index(s, "set") == 0 || s ~ /^[ \t]*#/) continue
+    if (match(s, /^[ \t]*/) && RLENGTH > ind) continue
+    if (s ~ /(^|[;{&])[ \t]*set[ \t]+(-[A-Za-z]*u|-o[ \t]+nounset)/) return 1
+    if (s ~ /(^|[;{&])[ \t]*set[ \t]+([+][A-Za-z]*u|[+]o[ \t]+nounset)/) return 0
+  }
+  return 0
+}
+function commented(s, p,   i, c, q, b) {
+  q = ""; b = " "
+  for (i = 1; i < p; i++) {
+    c = substr(s, i, 1)
+    if (q == "" && c == "#" && index(" \t;", b)) return 1
+    if (c == "\\" && q != SQ) { i++; b = "_"; continue }
+    if (q == "" && (c == SQ || c == "\"")) q = c; else if (c == q) q = ""
+    b = c
+  }
+  return 0
+}
+function loop(l, p,   s, k, h, a, w, i, u, key) {
+  s = substr(buf[l], p)
+  ESCD = (s ~ /^[a-z]+[^;]*\\[$]/); LE = HID[l] ? HE[HID[l]] : nbuf
+  if (ESCD && !HID[l]) { a = substr(buf[l], 1, p - 1); gsub(/\\[$"]/, "x", a); p = length(a) + 1 }
+  i = LE; if (LE > l + 5) LE = l + 5
+  CL = l; LN = line_of(l); CP = p; HN = 0; BAD = 0; SUP = SUB = LOOPD = CASED = 0; COLON = 0
+  NC = SHC = DISP = ANYCONT = ARM = ARMN = 0; FLAG = ""; SETU = setu(l, p)
+  split("", ALIAS); split("", SAVED); split("", CONT)
+  tok(); k = TT; if (k != "while" && k != "until") return
+  p = CP; tok(); w = TT == "S" ? TX : ""; plist(0); a = rawtext(l, p)
+  if (BAD || TT != "do") return
+  gsub(/[ \t]/, "", w); COLON = (w == ":" || w == "true")
+  if (a !~ ARGS && !COLON) return
+  LE = i; h = (k == "until") ? LF : LT; h = (h >= INF) ? 0 : base(h)
+  NC = SHC = 0; tok(); h = plist(h)
+  if (BAD || TT != "done") { print fname ":" l ": this argument loop has no end this arm can read: " buf[l]; return }
+  if (COLON && !DISP) return
+  for (i = 1; i <= NC; i++) {
+    if (CBAD[i] < 1) continue
+    if (h >= 1000 && !(CARM[i] ? (CONT[CARM[i]] || CONT[0] == 2) : ANYCONT)) continue
+    key = CLN[i] SUBSEP CFL[i]
+    if (key in SEEN) continue
+    SEEN[key] = 1
+    print fname ":" CLN[i] ": " (CFL[i] == "" ? "(no case arm)" : CFL[i]) ": " buf[CLN[i]]
+  }
+}
+function flush(   i, s, off, p, rest) {
+  if (hasshift) {
+    regions(); split("", LV); split("", SEEN)
+    for (i = 1; i <= nbuf; i++) {
+      s = buf[i]
+      if (s !~ /(while|until)[ \t]/ || s ~ /^[ \t]*#/) continue
+      off = 0; rest = s
+      while (match(rest, /(while|until)[ \t]+/)) {
+        p = off + RSTART; off += RSTART + RLENGTH - 1
+        rest = substr(s, off + 1)
+        if (p > 1 && substr(s, p - 1, 1) ~ /[A-Za-z0-9_$.\/-]/) continue
+        if (rest !~ ARGS && rest !~ /^(:|true)([ \t;]|$)/ && rest ~ /(^|[; \t])do([ \t;]|$)/) continue
+        if (rest !~ ARGS && rest ~ /^\(/) continue
+        if (!commented(s, p)) loop(i, p)
+      }
+    }
+  }
+  nbuf = 0; hasshift = 0
+}
+BEGIN {
+  SQ = sprintf("%c", 39); INF = 1000000
+  KW = "^(if|then|elif|else|fi|case|esac|while|until|for|select|do|done|function|!|[{]|[}])([][ \t;&|)(<>`\"" SQ "]|$)"
+  ESAC = "^esac([ \t;&|)<>`\"" SQ "]|$)"
+  HQ = "[\\\\\"" SQ "]"; HWORD = "^[ \t]*[\\\\\"" SQ "]?[A-Za-z_][A-Za-z0-9_]*[\"" SQ "]?"
+  HOPEN = "<<-?[ \t]*[\\\\\"" SQ "]?[A-Za-z_][A-Za-z0-9_]*[\"" SQ "]?"
+  ARGS = "[$](#|1([^0-9]|$)|[{]#[}]|[{]1[^0-9])"; ARG1 = "[$](1([^0-9]|$)|[{]1[^0-9])"
+  COUNT = "^[$](#|[{]#[}])$"
+  LEAVER = "^([a-z0-9]+_)*(die|usage|refuse|unevaluable|broken|fatal|abort|bail|fail|err|error)[0-9]*$"
+}
+FNR == 1 && nbuf > 0 { flush() }
+{ buf[FNR] = $0; nbuf = FNR; fname = FILENAME; if (index($0, "shift") && $0 ~ /shift[ \t]+"?[0-9]/) hasshift = 1 }
+END { if (nbuf > 0) flush() }
+'
+
 # Only S1 subtracts. Declared explicitly rather than defaulted in a loop, because `set -u`
 # turns a missing one into an abort mid-scan, and an aborted scan prints fewer findings than
 # a clean one rather than more.
-S2_SKIP=""; S3_SKIP=""; S4_SKIP=""; S5_SKIP=""; S6_SKIP=""; S8_SKIP=""; S8b_SKIP=""; S9_SKIP=""; S12_SKIP=""; S13_SKIP=""; S14_SKIP=""
+S2_SKIP=""; S3_SKIP=""; S4_SKIP=""; S5_SKIP=""; S6_SKIP=""; S8_SKIP=""; S8b_SKIP=""; S9_SKIP=""; S12_SKIP=""; S13_SKIP=""; S14_SKIP=""; S16_SKIP=""
 # S7's one measured false positive is PYTHON, not awk. Several shell files here embed a
 # heredoc'd python program, and `re.sub(r"...", r"\1...")` is correct there -- python has
 # backreferences and awk does not. The subtraction is on the LANGUAGE (`re.` qualifies the
@@ -910,7 +1440,7 @@ S2_SKIP=""; S3_SKIP=""; S4_SKIP=""; S5_SKIP=""; S6_SKIP=""; S8_SKIP=""; S8b_SKIP
 # lands and an awk backreference in the same file is still caught.
 S7_SKIP="re\\.g?sub\\("
 
-ARMS="S1 S2 S3 S4 S5 S6 S7 S8 S8b S9 S10 S11 S12 S13 S14"
+ARMS="S1 S2 S3 S4 S5 S6 S7 S8 S8b S9 S10 S11 S12 S13 S14 S16"
 
 # S15 -- A METADATA-ONLY TEST IN THE PRE-SUITE CLOSURE THAT NO ALLOWLIST ROW ACQUITS (BL-917).
 #
@@ -1179,17 +1709,18 @@ BEGIN {
 S1_CORPUS=shell; S2_CORPUS=shell; S3_CORPUS=shell; S4_CORPUS=shell
 S5_CORPUS=shell; S6_CORPUS=shell; S7_CORPUS=shell; S8_CORPUS=instr; S8b_CORPUS=doc
 S9_CORPUS=shell; S10_CORPUS=shell; S11_CORPUS=fixture
-S12_CORPUS=shell; S13_CORPUS=shell; S14_CORPUS=shell
+S12_CORPUS=shell; S13_CORPUS=shell; S14_CORPUS=shell; S16_CORPUS=shell
 S1_COMMENTS=skip; S2_COMMENTS=skip; S3_COMMENTS=skip; S4_COMMENTS=skip
 S5_COMMENTS=skip; S6_COMMENTS=skip; S7_COMMENTS=skip; S8_COMMENTS=keep; S8b_COMMENTS=keep
-S9_COMMENTS=skip; S10_COMMENTS=skip; S11_COMMENTS=skip; S12_COMMENTS=skip; S13_COMMENTS=keep; S14_COMMENTS=keep
+S9_COMMENTS=skip; S10_COMMENTS=skip; S11_COMMENTS=skip; S12_COMMENTS=skip; S13_COMMENTS=keep; S14_COMMENTS=keep; S16_COMMENTS=keep
 # KIND. `line` is one `grep -E` per line through `scan`; `join` is S12's two-pass program over
 # whole files through `scan_join`, which the PATTERN still drives. `awk13` is S13's program, which
 # takes NO pattern: S13_PAT is empty and inert, the one PAT cell here that no scan reads.
 # `parse` is S14's: the PAT cell is the shell binary `scan_parse` runs `-n` under.
+# `awk16` is S16's program: no pattern either, and it skips comments itself.
 S1_KIND=line; S2_KIND=line; S3_KIND=line; S4_KIND=line; S5_KIND=line; S6_KIND=line
 S7_KIND=line; S8_KIND=line; S8b_KIND=line; S9_KIND=line; S10_KIND=line; S11_KIND=line; S12_KIND=join; S13_KIND=awk13
-S14_KIND=parse
+S14_KIND=parse; S16_KIND=awk16
 
 # Corpus: every tracked shell file except this one and its own mutation battery.
 #
@@ -1312,6 +1843,7 @@ run_arm() { # run_arm <kind> <pattern> <skip> <comments> <file...>
   if [ "$k" = "join" ]; then scan_join "$@"
   elif [ "$k" = "awk13" ]; then scan_awk13 "$@"
   elif [ "$k" = "parse" ]; then scan_parse "$@"
+  elif [ "$k" = "awk16" ]; then shift 3; awk_counted "$S16_PROG" "$@"
   else scan "$@"; fi
 }
 
@@ -1453,7 +1985,7 @@ if [ -s "$scratch/refused" ]; then
   exit 2
 fi
 if [ "$fail" -eq 0 ]; then
-  say "validate-shell-portability: PASS -- $n_shell shell file(s) + $n_instr core file(s) ($n_doc non-shell) + $n_fixture fixture shell file(s), $n_arms arms (S1 sed -i, S2 mapfile, S3 declare -A, S4 setsid, S5/S6 backslash-s, S7 awk backreference, S8 unquoted rev-path, S8b unbraced \$VAR: rev-path in non-shell text, S9 git-grep ERE escape, S10 multibyte bracket class, S11 unguarded cd in a fixture script, S12 GNU escape reaching [[ =~ ]], S13 command substitution bash 3.2 closes early or misreads, S14 a heredoc-in-\$( ) file /bin/bash 3.2 cannot parse), plus S15 (an unlisted metadata-only test in the pre-suite closure: $s15_nseed seeds, $(s15_col COUNTS 4 "$s15_out") closure files, $(s15_col COUNTS 5 "$s15_out") sites, $s15_rows allowlist rows)."
+  say "validate-shell-portability: PASS -- $n_shell shell file(s) + $n_instr core file(s) ($n_doc non-shell) + $n_fixture fixture shell file(s), $n_arms arms (S1 sed -i, S2 mapfile, S3 declare -A, S4 setsid, S5/S6 backslash-s, S7 awk backreference, S8 unquoted rev-path, S8b unbraced \$VAR: rev-path in non-shell text, S9 git-grep ERE escape, S10 multibyte bracket class, S11 unguarded cd in a fixture script, S12 GNU escape reaching [[ =~ ]], S13 command substitution bash 3.2 closes early or misreads, S14 a heredoc-in-\$( ) file /bin/bash 3.2 cannot parse, S16 an argument loop that never ends when a flag is last with no value), plus S15 (an unlisted metadata-only test in the pre-suite closure: $s15_nseed seeds, $(s15_col COUNTS 4 "$s15_out") closure files, $(s15_col COUNTS 5 "$s15_out") sites, $s15_rows allowlist rows)."
 fi
 exit "$fail"
 }

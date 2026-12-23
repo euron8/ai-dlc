@@ -111,12 +111,12 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 
 SNAPSHOT="${AI_DLC_ROOT}/_bmad-output/pipeline-snapshot.md"
 SPRINT=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --snapshot) SNAPSHOT="${2:-}"; shift 2 ;;
     --sprint)   SPRINT="${2:-}";   shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "$1 needs a value" >&2; exit 2; }
 done
 # The sprint is PASSED IN (the gate's sprint_id), never re-read from the snapshot here:
 # I104 holds the snapshot sprint_id reader to three byte-identical copies.

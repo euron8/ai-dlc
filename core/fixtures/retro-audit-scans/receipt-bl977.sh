@@ -28,12 +28,12 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT=""; HOOK=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --root) ROOT="${2:-}"; shift 2 ;;
     --hook) HOOK="${2:-}"; shift 2 ;;
     *) echo "usage: receipt-bl977.sh [--root R] [--hook H]" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "receipt-bl977: $1 needs a value" >&2; exit 2; }
 done
 if [ -z "$ROOT" ]; then
   d="$HERE"

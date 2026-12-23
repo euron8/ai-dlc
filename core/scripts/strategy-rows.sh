@@ -57,7 +57,7 @@ LC_ALL=C; export LC_ALL
 ERA_TOKEN="$AI_DLC_ERA_TOKEN"
 
 MODE=rows; SPRINT=""; DIR=""; STRAT=""; OVR=" "
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --sprint) SPRINT="${2:-}"; shift 2 ;;
     --stories-dir) DIR="${2:-}"; shift 2 ;;
@@ -66,7 +66,7 @@ while [ $# -gt 0 ]; do
     --check-strategy) MODE=strategy; STRAT="${2:-}"; shift 2 ;;
     --letters) OVR="$OVR${2:-} "; shift 2 ;;
     *) echo "strategy-rows: unknown argument '$1'" >&2; exit 2 ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "strategy-rows: $1 needs a value" >&2; exit 2; }
 done
 case "$SPRINT" in ''|*[!0-9]*) echo "strategy-rows: --sprint <N> is required and numeric" >&2; exit 2 ;; esac
 [ -d "$DIR" ] || { echo "strategy-rows: --stories-dir '$DIR' is not a directory" >&2; exit 2; }

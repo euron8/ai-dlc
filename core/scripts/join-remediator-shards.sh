@@ -2089,7 +2089,7 @@ record_tail() {  # <record> [<lane round's record>...] -- closure is positional 
 }
 
 join_main() {  # everything below: argument parsing, ledger, window, writers, lanes, assembly, record write
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --check-part) [ $# -ge 2 ] || die "--check-part needs <part.md>"; CHKPART="$2"; PARTMODE=1; shift 2 ;;
     --rerun) [ $# -ge 2 ] || die "--rerun needs <part>.md@<ISO>"
@@ -2118,7 +2118,7 @@ while [ $# -gt 0 ]; do
     -*) die "unknown argument '$1' (see --help)" ;;
     *) { [ "$DOCMODE" = 1 ] || [ "$SUBJMODE" = 1 ]; } && [ -z "$REPDIR" ] || die "unknown argument '$1' (see --help)"
        REPDIR="$1"; shift ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || die "$1 needs a value"
 done
 # A party repair: its entries must each name the seat finding they apply.
 PARTY=0; SEAT_IN_PART=0

@@ -270,7 +270,7 @@ case "${1:-}" in
 esac
 
 DRY=""; REQUIRE_DONE=""; REF=""; BASE=""; WITH_KEY=""; KEYS=""; RESOLVED=""; STORY_ONLY=""; LEAD_ROOT=""; HOLDS=""
-while [ $# -gt 0 ]; do
+while [ $# -gt 0 ]; do _args_left=$#
   case "$1" in
     --story)     [ "$MODE" = "check-stories" ] || [ "$MODE" = "derive-stories" ] || { echo "sprint-status: --story is a flag of check-stories and derive-stories" >&2; exit 2; }
                  STORY_ONLY="${2:-}"; shift 2 2>/dev/null || shift
@@ -305,7 +305,7 @@ while [ $# -gt 0 ]; do
     -*)          echo "sprint-status: unknown option '$1'" >&2; exit 2 ;;
     *)           if { [ "$MODE" = "story-status" ] || [ "$MODE" = "view-history" ] || [ "$MODE" = "stem-names" ]; } && [ -z "$FILE" ]; then FILE="$1"; shift
                  else echo "sprint-status: unknown option '$1'" >&2; exit 2; fi ;;
-  esac
+  esac; [ "$#" -lt "$_args_left" ] || { echo "sprint-status: $1 needs a value" >&2; exit 2; }
 done
 if { [ "$MODE" = "story-status" ] || [ "$MODE" = "view-history" ]; } && { [ -z "$REF" ] || [ -z "$FILE" ]; }; then
   echo "usage: sprint-status.sh $MODE --ref <sha> [--root <repo>] <story-file>" >&2; exit 2
