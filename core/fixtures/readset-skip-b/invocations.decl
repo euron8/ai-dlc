@@ -7,10 +7,11 @@
 # BL-878: the launcher worlds' stub derivers live at the consumer layout path (readset-skip/run.sh LT_DVP), so the
 # hook's launches of them are no start of the deriver: 45 to 0, `*` unchanged at 277 (the stubs still start), one counted run.
 # BL-1351: the submodule arms (`gl`): `*` 277 to 292, the hook's in-process row 238 to 282 and the deriver's 19 to 21, one counted run.
+# BL-1351: the untracked, switching and copy arms (`gl`): the hook's in-process row 282 to 302 and the deriver's 21 to 29, `*` unchanged, one counted run.
 292 *
 0 core/git-hooks/pre-push
 0 core/scripts/derive-fixture-readsets.sh
 # BL-878 (d): tk_rec drives readset_pending_recorded: one paired source and three calls (the third, READSET_NO_CHANGE=1), each logged by fx_inproc.
 # BL-878 (c): every pool-span and deriver-span drive is paired with fx_inproc naming the program the span was cut from; one counted run. 4 -> 238.
-282 inproc:core/git-hooks/pre-push
-21 inproc:core/scripts/derive-fixture-readsets.sh
+302 inproc:core/git-hooks/pre-push
+29 inproc:core/scripts/derive-fixture-readsets.sh

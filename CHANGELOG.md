@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1365.0] - 2026-12-22
+
+### A push no longer skips a test because the submodule was empty when the test was traced (BL-1351)
+
+- For a project with a git submodule. The push hook skips a test when none of the files it read last time have changed. The list of files comes from a run in a copy of the project, and in that copy the submodule was always empty. A test that opens another file only when the submodule is there never got that file on its list, so a later edit to it did not run the test. The copy now holds the submodule as it stands, nested submodules and uncommitted edits included.
+- A trace made where the submodule is filled in is no longer used where it is empty, or the other way round. Before, pushing by turns from the main checkout and from a linked worktree could skip a test that should have failed.
+- An edit to a file inside the submodule whose name holds a tab or a double quote now runs the tests that read it.
+- After the update, once: the tests that read the push hook or the tracing script run again, and the traces kept on your machine are made again after the next green push.
+- Still open: if a test's list was committed to the project while the submodule was empty, record it again with this version, in a main checkout where the submodule is filled in.
+- For anyone changing AI/DLC itself: `readset-skip` now fails if the hook stops looking for untracked files inside a submodule.
+
 ## [0.1364.0] - 2026-12-22
 
 ### A test that skips only some of its checks no longer passes in this repo (BL-1359)
