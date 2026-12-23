@@ -1525,7 +1525,8 @@ rf_drive() { # <pool> <name> <setup>; prints "<rc>|<lock held>|<invoked>|<verifi
   esac
   # (gl-pool) A RUN IN THE DERIVER'S COPY IS NEVER THE VERDICT WHILE A SUBMODULE IS POPULATED. gamma, unmapped and so
   # queued for a trace, fails on an edited lib/sub/b.txt and passes where that file is absent. The stub stands in for the
-  # deriver's `--in-pool` mode: it runs the fixture in a copy whose submodule is empty and leaves `rc` and `log`. The
+  # `--in-pool` mode of a deriver that leaves the submodule empty, which a hook can still find beside it: it runs the
+  # fixture in such a copy and leaves `rc` and `log`. The
   # second drive empties the submodule in the tree itself: the in-pool run is then the verdict, as without a gitlink, and
   # gamma's own record of where it ran, once and in the copy, shows a stub's verdict does reach the push.
   GLP_STUB='#!/bin/bash
@@ -2991,6 +2992,7 @@ EOF
   # --exclude-standard`. The copy is extracted between its own sentinels and DRIVEN on a seeded
   # repo carrying one member per property the copy must get right, and the population is
   # compared EXACTLY -- a count or a presence check would accept a copy that carries extra files.
+  # The copy leaves a submodule empty; readset_populate, in the same span, fills it and has its own arms.
   #
   # THE SEED CARRIES ONE MEMBER PER WAY THE COPY CAN GO WRONG: the populated SUBMODULE's files, the
   # untracked-not-ignored file, and the `.claude/rules/` NEGATION.
@@ -3001,8 +3003,20 @@ EOF
   if ! grep -q 'readset_copy_tree()' "$CP"; then
     bad "extracted no readset_copy_tree from $DERIVER — the READSET_COPY span is absent, so the trace tree's population cannot be driven"
   else
-    mkdir -p "$CSEED/inner" "$CSEED/src" || broken "mkdir failed"
-    ( cd "$CSEED/inner" && git init -q . && echo i > in.txt && git add in.txt \
+    pop_wtcfg() { # <submodule>: its core.worktree moves to config.worktree, where a sparse checkout puts it, and is absolute
+      ( cd "$1" && g="$(git rev-parse --absolute-git-dir)" && git config extensions.worktreeConfig true \
+          && git config --file "$g/config" --unset core.worktree && git config --file "$g/config.worktree" core.worktree "$(pwd -P)" \
+          && [ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] )
+    }
+    # One accented name in its two spellings: git writes the composed one to the index, the disk keeps the decomposed one.
+    POP_NFC="$(printf '\303\251t')"; POP_NFD="$(printf 'e\314\201t')"
+    # The submodule's origin carries a nested submodule and one member per rule readset_populate copies by.
+    mkdir -p "$CSEED/nest" "$CSEED/inner" "$CSEED/src" || broken "mkdir failed"
+    ( cd "$CSEED/nest" && git init -q . && echo n > n.txt && git add n.txt \
+        && git -c user.email=f@f -c user.name=f commit -qm n ) >/dev/null 2>&1 || broken "could not seed the nested submodule's origin"
+    ( cd "$CSEED/inner" && git init -q . && echo i > in.txt && echo x > run && chmod 755 run && echo g > gone.txt \
+        && ln -s in.txt ln && printf 'ign.log\n' > .gitignore \
+        && git -c protocol.file.allow=always submodule -q add "file://$CSEED/nest" nest && git add -A \
         && git -c user.email=f@f -c user.name=f commit -qm i ) >/dev/null 2>&1 || broken "could not seed the submodule's origin"
     ( cd "$CSEED/src" && git init -q . \
         && printf 'ignored.log\n.claude/*\n!.claude/rules/\n' > .gitignore \
@@ -3012,12 +3026,22 @@ EOF
         && echo gone > deleted.txt \
         && git add -A && git -c user.email=f@f -c user.name=f commit -qm seed \
         && git -c protocol.file.allow=always submodule -q add "file://$CSEED/inner" lib/sub \
+        && git -c protocol.file.allow=always submodule -q update --init --recursive \
+        && git -c protocol.file.allow=always clone -q --recurse-submodules "file://$CSEED/inner" lib/own \
+        && git -c protocol.file.allow=always submodule -q add "file://$CSEED/inner" lib/own \
+        && cp -Rp "$CSEED/nest" "lib/$POP_NFD" && git add "lib/$POP_NFD" \
+        && git config --file .git/modules/lib/sub/config core.worktree "$(cd lib/sub && pwd -P)" \
+        && pop_wtcfg "$PWD/lib/sub/nest" \
         && git -c user.email=f@f -c user.name=f commit -qm sub \
         && echo u > untracked.txt && echo i > ignored.log && rm deleted.txt \
         && touch -m -t 200501010000 tracked.txt ) >/dev/null 2>&1 || broken "could not seed the copy's source repo"
     # THE SEED MUST CARRY EVERY PROPERTY BEFORE ANY VERDICT IS READ: a submodule that was not
     # populated cannot test the gitlink handling, and an unignored settings file cannot test the negation.
-    [ -f "$CSEED/src/lib/sub/in.txt" ] && [ -f "$CSEED/src/.claude/settings.local.json" ] \
+    # lib/own keeps its git dir, and its nested submodule's, inside its work tree. lib/sub's module names the source by an
+    # ABSOLUTE core.worktree in `config`, and lib/sub/nest's by one in `config.worktree`.
+    [ -f "$CSEED/src/lib/sub/in.txt" ] && [ -f "$CSEED/src/lib/sub/nest/n.txt" ] && [ -d "$CSEED/src/lib/own/.git/modules/nest" ] \
+      && [ "$(cd "$CSEED/src" && git ls-files -s | grep -c '^160000')" = 3 ] \
+      && [ -n "$(cd "$CSEED/src" && git -c core.quotePath=false ls-files -s | grep "^160000 .*	lib/$POP_NFC\$")" ] && [ "$(cd "$CSEED/src/lib" && ls | grep -cx "$POP_NFD")" = 1 ] && [ -f "$CSEED/src/.claude/settings.local.json" ] \
       && [ -f "$CSEED/src/untracked.txt" ] && [ -f "$CSEED/src/ignored.log" ] \
       && ( cd "$CSEED/src" && git ls-files -s | grep -q '^160000' ) \
       && ( cd "$CSEED/src" && git check-ignore -q .claude/settings.local.json ) \
@@ -3087,6 +3111,79 @@ EOF
     else
       bad "  the linked-worktree copy is not a standalone repository answering like its source (dst '$LW_DST', src HEAD '$LW_SRC_HEAD'): $(tr '\n' ' ' < "$CSEED/lw.out")"
     fi
+
+    # THE SUBMODULES OF A COPY ARE FILLED, AND THE FILLED COPY NEVER RESOLVES TO THE SOURCE. readset_populate runs on the
+    # two copies made above, main checkout and linked worktree, over a submodule holding uncommitted work: an edit, an
+    # untracked file, an ignored one that must not travel, a deleted tracked one. pop_v prints the defects found.
+    pop_seed() { # <tree>: uncommitted work inside its lib/sub and the nested submodule
+      ( cd "$1/lib/sub" && echo i2 > in.txt && echo u > new.txt && echo l > ign.log && rm gone.txt \
+          && touch -m -t 200501010000 run && echo n2 > nest/n.txt && git check-ignore -q ign.log ) || broken "could not seed uncommitted work inside $1/lib/sub"
+    }
+    pop_v() { # <src> <dst> <gitlink>...
+      local src="$1" dst v="" m q h; shift; dst="$(cd "$1" && pwd -P)"; shift
+      q="$(cd "$dst/lib/sub" && find . \( -type f -o -type l \) ! -name .git -print | LC_ALL=C sort | tr '\n' ' ')"
+      [ "$q" = './.gitignore ./.gitmodules ./in.txt ./ln ./nest/n.txt ./new.txt ./run ' ] || v="$v population:$q"
+      [ "$(cat "$dst/lib/sub/in.txt" "$dst/lib/sub/nest/n.txt" 2>/dev/null | tr '\n' ' ')" = 'i2 n2 ' ] || v="$v uncommitted-edit-lost"
+      [ -x "$dst/lib/sub/run" ] || v="$v exec-bit-lost"
+      [ "$(readlink "$dst/lib/sub/ln")" = in.txt ] || v="$v link-lost"
+      { [ "$dst/lib/sub/run" -nt "$src/lib/sub/run" ] || [ "$dst/lib/sub/run" -ot "$src/lib/sub/run" ]; } && v="$v mtime-lost"
+      for m in "$@"; do
+        [ "$(cd "$dst/$m" && git rev-parse --show-toplevel 2>/dev/null)" -ef "$dst/$m" ] || v="$v $m:work-tree-elsewhere"
+        for q in --absolute-git-dir --git-common-dir; do
+          q="$(cd "$dst/$m" && cd "$(git rev-parse "$q" 2>/dev/null)" && pwd -P)"
+          case "$q" in "$dst"/*) ;; *) v="$v $m:git-dir-elsewhere" ;; esac
+        done
+        h="$(cd "$src/$m" && git rev-parse HEAD)"
+        [ "$(cd "$dst/$m" && git rev-parse HEAD 2>/dev/null)" = "$h" ] || v="$v $m:HEAD-differs"
+        [ "$(cd "$dst/$m" && git status --porcelain 2>&1)" = "$(cd "$src/$m" && git status --porcelain)" ] || v="$v $m:status-differs"
+        ( cd "$dst/$m" && git -c user.email=f@f -c user.name=f commit -q --allow-empty -m in-copy ) >/dev/null 2>&1
+        [ "$(cd "$dst/$m" && git rev-parse HEAD^ 2>/dev/null)" = "$h" ] || v="$v $m:no-commit-in-the-copy"
+        [ "$(cd "$src/$m" && git rev-parse HEAD)" = "$h" ] || v="$v $m:SOURCE-HEAD-MOVED"
+      done
+      printf '%s' "$v"
+    }
+    pop_with() { fx_inproc "$DERIVER"; ( . "$CP"; readset_populate "$1" "$2" ) > "$CSEED/pop.out" 2>&1; }
+    TRACE_ARMS=$((TRACE_ARMS+1))
+    pop_seed "$CSEED/src"
+    pop_with "$CSEED/src" "$CSEED/dst.shipped"; POP_RC=$?
+    PV="$(pop_v "$CSEED/src" "$CSEED/dst.shipped" lib/sub lib/sub/nest lib/own lib/own/nest "lib/$POP_NFC")"
+    if [ "$POP_RC" = 0 ] && [ -z "$PV" ]; then
+      ok "  readset_populate fills the copy's submodules from the main checkout, nested and in-tree git dirs and a name the disk and the index spell differently included: tracked and untracked files with an uncommitted edit, no ignored or deleted file; each answers HEAD and status like its source from inside the copy, though the source names itself by an absolute core.worktree in config or config.worktree, and a commit there leaves the source's HEAD unmoved"
+    else
+      bad "  the populated copy is wrong (rc $POP_RC):$PV $(tr '\n' ' ' < "$CSEED/pop.out")"
+    fi
+    # In the worktree only lib/sub is initialised, so lib/own is the near-miss: a gitlink with no `.git` on disk.
+    TRACE_ARMS=$((TRACE_ARMS+1))
+    ( cd "$CSEED/lw" && git -c protocol.file.allow=always submodule -q update --init --recursive lib/sub ) >/dev/null 2>&1 \
+      && pop_seed "$CSEED/lw" && pop_wtcfg "$CSEED/lw/lib/sub" && [ -d "$CSEED/src/.git/worktrees/lw/modules/lib/sub" ] && [ ! -e "$CSEED/lw/lib/own/.git" ] \
+      || broken "could not populate lib/sub, and only it, in the linked worktree"
+    mkdir -p "$CSEED/dst.lwp" "$CSEED/scr.lwp"
+    fx_inproc "$DERIVER"
+    ( . "$CP"; readset_copy_tree "$CSEED/lw" "$CSEED/dst.lwp" "$CSEED/scr.lwp" \
+        && git config --file "$CSEED/dst.lwp/.git/modules/lib/sub/config.worktree" core.worktree > "$CSEED/lwp.wt" && fx_inproc "$DERIVER" && readset_populate "$CSEED/lw" "$CSEED/dst.lwp" ) > "$CSEED/lwp.out" 2>&1; POP_RC=$?
+    PV="$(pop_v "$CSEED/lw" "$CSEED/dst.lwp" lib/sub lib/sub/nest)"
+    [ -d "$CSEED/dst.lwp/lib/own" ] && [ -z "$(ls -A "$CSEED/dst.lwp/lib/own")" ] || PV="$PV unpopulated-gitlink-not-empty"
+    # Read before the populate: the standalone .git must not name the source even for a module that stays unpopulated.
+    [ "$(cat "$CSEED/lwp.wt" 2>/dev/null)" = ../../../../lib/sub ] || PV="$PV standalone-module-names:$(cat "$CSEED/lwp.wt" 2>/dev/null)"
+    if [ "$POP_RC" = 0 ] && [ -z "$PV" ]; then
+      ok "  and from a LINKED worktree, whose submodule git dirs are private to it, the same; the submodule it never initialised stays an empty directory"
+    else
+      bad "  the copy populated from a linked worktree is wrong (rc $POP_RC):$PV $(tr '\n' ' ' < "$CSEED/lwp.out")"
+    fi
+    # A git dir the copy does not hold is REFUSED by name: filled from it, a commit in the copy would move that repository.
+    TRACE_ARMS=$((TRACE_ARMS+1))
+    mv "$CSEED/src/lib/own/.git" "$CSEED/own.git" && printf 'gitdir: %s\n' "$CSEED/own.git" > "$CSEED/src/lib/own/.git" \
+      && ( cd "$CSEED/src/lib/own" && git rev-parse HEAD ) >/dev/null 2>&1 || broken "could not move lib/own's git dir outside the tree"
+    mkdir -p "$CSEED/dst.out" "$CSEED/scr.out"
+    fx_inproc "$DERIVER"
+    ( . "$CP"; readset_copy_tree "$CSEED/src" "$CSEED/dst.out" "$CSEED/scr.out" && fx_inproc "$DERIVER" && readset_populate "$CSEED/src" "$CSEED/dst.out" ) > "$CSEED/pop.out" 2>&1; POP_RC=$?
+    if [ "$POP_RC" = 1 ] && grep -q '^submodule .*/lib/own: its git dir .*/own\.git is outside ' "$CSEED/pop.out" && grep -q '^readset_populate: ' "$CSEED/pop.out" \
+       && [ ! -e "$CSEED/dst.out/lib/own/.git" ]; then
+      ok "  a submodule whose git dir lies outside the tree fails the populate rc 1, naming it"
+    else
+      bad "  a submodule git dir outside the tree was not refused by name (rc $POP_RC): $(tr '\n' ' ' < "$CSEED/pop.out")"
+    fi
+    rm "$CSEED/src/lib/own/.git" && mv "$CSEED/own.git" "$CSEED/src/lib/own/.git" || broken "could not restore lib/own's git dir"
 
     # BL-1211: `.git/worktrees/` is never COPIED, so an entry in it that `cp -a` cannot read (what a concurrent
     # `git worktree remove` leaves mid-copy, made deterministic here by mode 000) cannot fail the copy. THE SEED
@@ -3176,6 +3273,17 @@ EOF
       ok "a batch carrying a SUBMODULE row still filters (raw check-ignore exits $CI_RC on it): both ignored rows dropped, tracked, untracked and negated rows kept, the inner row collapsed to the gitlink"
     else
       bad "the submodule batch did not filter to exactly the non-ignored rows (raw check-ignore rc $CI_RC): got $(printf '%s' "$DO" | tr '\n' ' ')"
+    fi
+    # A NAME HOLDING A TAB OR A DOUBLE QUOTE, INSIDE A SUBMODULE, STILL SELECTS ITS FIXTURE: the row carries the gitlink's
+    # name, so the quoted-name drop must not take it first. (A backslash name is driven too, but a real trace over one is
+    # discarded by the loss canary before it reaches a map.) Nothing else in the batch lies under lib/sub.
+    TRACE_ARMS=$((TRACE_ARMS+1))
+    fx_inproc "$DERIVER"
+    DS="$( TREE="$CSEED/src"; . "$DR"; printf '%s\n' tracked.txt "lib/sub/a$(printf '\t')b" 'lib/sub/c"d' 'lib/sub/e\f' 'x"y' | drop_ignored | tr '\n' ' ' )"
+    if [ "$DS" = 'lib/sub tracked.txt ' ]; then
+      ok "names holding a tab, a double quote and a backslash inside a submodule collapse to its one row; the same shape outside one is dropped"
+    else
+      bad "names git must quote inside a submodule did not collapse to exactly 'lib/sub tracked.txt ': got '$DS'"
     fi
     # A TRACED NAME GIT MUST QUOTE NEVER BECOMES A ROW. check-ignore hands a tab-bearing name back
     # C-quoted, and the runner's manifest empties `.now` on any `"`-led path -- one such map row ran
@@ -3653,6 +3761,24 @@ d/-p'
     case "$PF_T" in
       0\|0\|[1-9]*" fxa "*" paths") ok "PROFILE TWIN: the same run without the override hands sandbox-exec the deriver's default rule and no token" ;;
       *) bad "PROFILE TWIN: without the override expected no token and the default rule with fxa mapped: '$PF_T'" ;;
+    esac
+
+    # ------------------------------ a trace over uncommitted work inside a submodule is KEPT ----
+    # The wiring of readset_populate: fxa reads a file inside a submodule that holds uncommitted work, in a tree clean
+    # elsewhere. Its log must show the uncommitted text (the populate ran), and the trace must be mapped with the one
+    # submodule row: filled after the dirty baseline, the submodule itself reads as a path fxa wrote and fxa is omitted.
+    TRACE_ARMS=$((TRACE_ARMS+1))
+    cp -Rp "$BR" "$WORK/brsub" && ( cd "$WORK/brsub" \
+        && printf '#!/bin/bash\ncat src/a.sh >/dev/null\nread -r l < lib/sub/in.txt && echo "inner=$l"\necho fxa ok\n' > core/fixtures/fxa/run.sh \
+        && git -c protocol.file.allow=always submodule -q add "file://$CSEED/inner" lib/sub && git add -A \
+        && git -c user.email=f@f -c user.name=f commit -qm sub && echo dirty > lib/sub/in.txt ) >/dev/null 2>&1 \
+      && [ "$(cd "$WORK/brsub" && git status --porcelain)" = ' M lib/sub' ] || broken "could not seed the stub world whose only uncommitted work is inside a submodule"
+    { cat "$SX/whole.list"; echo lib/sub/in.txt; } > "$SX/sub.list"
+    CS="$( BR="$WORK/brsub"; STUB_DERIVER="$BR/core/scripts/derive-fixture-readsets.sh"; sbx_run "$SB/deriver.sh" "$SX/sub.list" )"
+    CSX="$(grep -c '^inner=dirty$' "$SX_TR/w/fxa.log" 2>/dev/null)|$(grep '^lib/' "$SX_TR/w/fxa.set" 2>/dev/null | tr '\n' ' ')"
+    case "$CS|$CSX" in
+      " fxa "*" paths|0|1|lib/sub ") ok "SUBMODULE: with uncommitted work inside a submodule the trace is kept: fxa read the uncommitted text and is mapped with the one row lib/sub" ;;
+      *) bad "SUBMODULE: the trace over a submodule holding uncommitted work was not kept with fxa reading it: '$CS' inner-lines|rows '$CSX' — $(tail -2 "$WORK/sbx.out" | tr '\n' ' ')" ;;
     esac
 
     # THE CANARY'S UNREADABLE BRANCH, driven from its sentinels. No real trace produces an
@@ -5566,8 +5692,9 @@ fi
 #   alpha (committed rows)  gun (inputs.decl)      they must be a PRESENT `skip` in every decision after the first
 # gsm is declared, reads nothing in lib/sub, and its OWN directory is a second submodule: it skips until that one moves.
 # gcd and glt carry `#state stale`, so they skip only while their trace is valid. Both traces are taken by the deriver's
-# own functions in a copy whose submodule is EMPTY, as the deriver's is, over the gitlink, which is what the deriver
-# collapses an inner path to. The other records read `#state ok`, so a run is a key that moved, never a stale record.
+# own functions in the copy its readset_copy_tree and readset_populate make, over the gitlink, which is what the deriver
+# collapses an inner path to. That copy has no ignored file and gin names one, so its `:e` part differs from the tree's,
+# and the two skip only because the hook strips it. The other records read `#state ok`, so a run is a key that moved, never a stale record.
 # EVERY EDIT IS TO A FILE NO MAP ROW NAMES, except where the state is about the named file.
 GL_ARMS=0
 if sg gl; then
@@ -5595,8 +5722,8 @@ gl_pass() { # <tag>: record a pass for every fixture that decision ran, as a pus
   local f s
   for f in "$GL_T.dd.$1/.k"/*; do
     [ -f "$f" ] || broken "(gl) decision $1 left no record to publish"
-    case "${f##*/}" in gcd|glt) s=stale ;; *) s=ok ;; esac
-    awk -v s="$s" 'NR == 2 { $0 = "#state " s } { print } NR == 3 { print "#pending 0" }' "$f" > "$GL_KD/${f##*/}.key"
+    case "${f##*/}" in gcd|glt) s=stale ;; gsp|gse) s="" ;; *) s=ok ;; esac
+    awk -v s="$s" 'NR == 2 && s != "" { $0 = "#state " s } { print } NR == 3 { print "#pending 0" }' "$f" > "$GL_KD/${f##*/}.key"
   done
 }
 gl_clean() { cp "$GL_T.clean"/*.key "$GL_KD/" || broken "(gl) could not restore the clean records"; } # the clean tree's records
@@ -5614,18 +5741,29 @@ ck_seed "$GL_T" "$CK_X1" && gl_add "$GL_T" && gl_full "$GL_T" && dg_deriver "$GL
 # An external diff that reports no difference: the decision must not depend on git config.
 printf '[diff]\n\texternal = true\n' >> "$GL_G/config"
 printf '#!/bin/sh\nexit 0\n' > "$GL_T.bin/gltool" && chmod +x "$GL_T.bin/gltool"
-for _f in gin gln gcd glt gdf gdd gun; do mkdir -p "$GL_T/$CK_X1/$_f" && printf 'exit 0\n' > "$GL_T/$CK_X1/$_f/run.sh"; done
+for _f in gin gln gcd glt gdf gdd gun gsp gse; do mkdir -p "$GL_T/$CK_X1/$_f" && printf 'exit 0\n' > "$GL_T/$CK_X1/$_f/run.sh"; done
 printf 'lib/sub/b.txt\n' > "$GL_T/$CK_X1/gdf/inputs.decl"; printf 'lib/sub/\n' > "$GL_T/$CK_X1/gdd/inputs.decl"
 printf 'src/c.sh\n' > "$GL_T/$CK_X1/gun/inputs.decl"
-printf 'gin\tlib/sub/a.sh\ngin\tlib/sub/gen.out\ngln\tlib/sub\n' >> "$GL_T/$GL_M"
+printf 'gin\tlib/sub/a.sh\ngin\tlib/sub/gen.out\ngln\tlib/sub\ngsp\tlib/sub\ngse\tlib/sub\n' >> "$GL_T/$GL_M"
+printf 'v1\n' > "$GL_T/fallback.txt"; printf 'v1\n' > "$GL_T/outer.txt"
 printf 'v1\n' > "$GL_T/lib/sub/gen.out"; git -C "$GL_T/lib/sub" check-ignore -q gen.out || broken "(gl) the submodule does not ignore gen.out"
 ( cd "$GL_T" && git -c protocol.file.allow=always submodule -q add "$GL_UP/own" "$CK_X1/gsm" ) >/dev/null 2>&1
 case "$(gl_idx "$GL_T" "$CK_X1/gsm")" in '160000 '*) ;; *) broken "(gl) gsm's own directory is not a gitlink" ;; esac
 [ -f "$GL_T/$CK_X1/gsm/run.sh" ] && [ -f "$GL_T/$CK_X1/gsm/inputs.decl" ] || broken "(gl) gsm's own directory is not populated"
-gl_commit "$GL_T" readers && cp -Rp "$GL_T" "$GL_T.copy" && gl_empty "$GL_T.copy" || broken "(gl) could not seed the unpopulated trace copy"
+GL_CP="$GL_T.cp"; sed -n '/^# READSET_COPY_BEGIN$/,/^# READSET_COPY_END$/p' "$DERIVER" > "$GL_CP"
+gl_copy() { # <dst>: the deriver's own trace copy of $GL_T, submodules filled
+  mkdir -p "$1" "$GL_T.scr" || return 1
+  fx_inproc "$DERIVER"
+  ( . "$GL_CP"; readset_copy_tree "$GL_T" "$1" "$GL_T.scr" && fx_inproc "$DERIVER" && readset_populate "$GL_T" "$1" ) >/dev/null 2>&1
+}
+gl_commit "$GL_T" readers && gl_copy "$GL_T.copy" && gl_full "$GL_T.copy" && [ ! -e "$GL_T.copy/lib/sub/gen.out" ] || broken "(gl) could not seed the populated trace copy"
+gl_trace() { # <fixture>: its local rows from the trace copy as it stands, as the deriver's --local-map writes them
+  local r; r="$(dg_local_rows "$CK_P1" "$GL_T.copy" "$1")" || return 1
+  printf '%s\n%s\t#deriver\t%s\n' "$r" "$1" "$(ck_sha "$GL_T/core/scripts/derive-fixture-readsets.sh")"
+}
 printf 'gcd\tlib/sub\nglt\tlib/sub\n' >> "$GL_T.copy/$GL_M"
-_r="$(dg_local_rows "$CK_P1" "$GL_T.copy" glt)" && dg_digest "$CK_P1" "$GL_T.copy" gcd || broken "(gl) the deriver's functions gave no trace of the unpopulated copy"
-{ printf '%s\n' "$_r"; printf 'glt\t#deriver\t%s\n' "$(ck_sha "$GL_T/core/scripts/derive-fixture-readsets.sh")"; } > "$GL_T/.git/ai-dlc-fixture-readsets.local"
+gl_trace glt > "$GL_T/.git/ai-dlc-fixture-readsets.local" && gl_trace gsp > "$GL_T.gsp" && dg_digest "$CK_P1" "$GL_T.copy" gcd || broken "(gl) the deriver's functions gave no trace of the populated copy"
+gl_empty "$GL_T.copy" && gl_trace gse > "$GL_T.gse" || broken "(gl) the deriver's functions gave no trace of the unpopulated copy"
 { printf 'gcd\tlib/sub/a.sh\ngcd\tlib/sub/nest/n.txt\n'; grep '^# digest gcd ' "$GL_T.copy/$GL_M"; } >> "$GL_T/$GL_M"
 gl_commit "$GL_T" traces && mkdir -p "$GL_KD" "$GL_T.clean" || broken "(gl) could not commit the traced maps"
 
@@ -5636,7 +5774,7 @@ rmdir "$GL_T/lib/sub" && mv "$GL_T.sub" "$GL_T/lib/sub" && gl_full "$GL_T" || br
 gl_dec populated; gl_is populated "$GL_RUN" "a pass recorded with the submodule empty does not clear the populated tree"
 gl_pass populated; cp "$GL_KD"/*.key "$GL_T.clean/"
 
-gl_dec same; gl_is same 'skip skip skip skip skip skip | skip skip skip' "nothing moved: every reader skips, the two whose trace was taken with the submodule empty included"
+gl_dec same; gl_is same 'skip skip skip skip skip skip | skip skip skip' "nothing moved: every reader skips, the two whose trace was taken without the ignored file included"
 
 printf 'v2\n' > "$GL_T/lib/sub/b.txt"
 gl_dec edit; gl_is edit "$GL_RUN" "an edit inside the submodule runs every reader"
@@ -5658,6 +5796,16 @@ printf 'v2\n' > "$GL_T/lib/sub/nest/n.txt"; gl_dec nest; gl_pass nest
 printf 'v3\n' > "$GL_T/lib/sub/nest/n.txt"
 gl_dec nest2; gl_is nest2 "$GL_RUN" "a second edit in a NESTED submodule, the first one recorded, runs every reader"
 printf 'v1\n' > "$GL_T/lib/sub/nest/n.txt"; gl_clean
+
+# AN UNTRACKED, UNIGNORED FILE INSIDE THE SUBMODULE. The submodule's own config hides such files from `git status`, so only
+# the hook's own flag lists it; the second state changes nothing but the file's bytes, which only their hash can show.
+git -C "$GL_T/lib/sub" config status.showUntrackedFiles no && printf 'v1\n' > "$GL_T/lib/sub/new.txt"
+[ -z "$(git -C "$GL_T/lib/sub" status --porcelain 2>&1)" ] && [ "$(git -C "$GL_T/lib/sub" ls-files --others --exclude-standard)" = new.txt ] \
+  || broken "(gl) new.txt is not an untracked, unignored file that the submodule's config hides"
+gl_dec untracked; gl_is untracked "$GL_RUN" "an untracked file added inside the submodule runs every reader, whatever status.showUntrackedFiles says"
+gl_pass untracked; printf 'v2\n' > "$GL_T/lib/sub/new.txt"
+gl_dec untracked2; gl_is untracked2 "$GL_RUN" "an edit to that untracked file, its presence recorded, runs every reader again"
+rm "$GL_T/lib/sub/new.txt"; git -C "$GL_T/lib/sub" config --unset status.showUntrackedFiles; gl_clean
 
 # A CHANGE GIT DOES NOT REPORT IS STILL A CHANGE: the bytes a fixture reads moved. Each seed asserts an empty git status.
 gl_quiet() { [ -z "$(git -C "$GL_T/lib/sub" status --porcelain 2>&1)" ]; }
@@ -5696,6 +5844,40 @@ gl_dec tool; GL_ARMS=$((GL_ARMS+1))
 _g="$(awk -F'\t' '$1 == "gin" || $1 == "gln" || $1 == "alpha" || $1 == "gun" { print $1 "=" $2 ":" $3 }' "$GL_T.dd.tool/.kdec" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
 if [ "$_g" = 'alpha=skip: gin=run:tools changed gln=skip: gun=skip: ' ]; then ok "(gl-tool) a tool the mapped inner script calls changed: its fixture runs: $_g"
 else bad "(gl-tool) a tool the mapped inner script calls changed: want 'alpha=skip: gin=run:tools changed gln=skip: gun=skip: ' got '$_g'"; fi
+
+# A TRACE HOLDS ONLY FOR THE STATE IT WAS TAKEN IN, POPULATED OR EMPTY, because a fixture may read an outer file only in
+# one of them and the local map is shared by a main checkout and a linked worktree. Both fixtures' committed row names
+# only lib/sub and both records are already stale, so a trace wrongly taken as valid turns the record `ok` and the
+# outer file is keyed nowhere: gsp, traced populated, reads fallback.txt while lib/sub is empty; gse, traced empty,
+# reads outer.txt while it is populated. The tree goes empty then populated, as a push from each checkout would see it;
+# each edit is a push after the one that recorded the state. gl_sw prints "<decision> <local rows valid: gsp gse>".
+gl_sw() { # <tag> <fixture>
+  printf '%s %s %s' "$(awk -F'\t' -v f="$2" '$1 == f { print $2 }' "$GL_T.dd.$1/.kdec" 2>/dev/null)" \
+    "$(grep -c '^gsp	lib/sub$' "$GL_T.dd.$1/.local.valid")" "$(grep -c '^gse	lib/sub$' "$GL_T.dd.$1/.local.valid")"
+}
+gl_clean; [ "$(sed -n 2p "$GL_KD/gsp.key")|$(sed -n 2p "$GL_KD/gse.key")" = '#state stale|#state stale' ] || broken "(gl) the switching fixtures' records are not stale, so a wrongly valid trace could not show"
+gl_empty "$GL_T" && cat "$GL_T.gsp" >> "$GL_T/.git/ai-dlc-fixture-readsets.local" || broken "(gl) could not empty the submodule with gsp's trace recorded"
+gl_dec swe; gl_pass swe; cat "$GL_T.gse" >> "$GL_T/.git/ai-dlc-fixture-readsets.local"
+printf 'v2\n' > "$GL_T/fallback.txt"; gl_dec swe2; GL_ARMS=$((GL_ARMS+1)); _g="$(gl_sw swe2 gsp)"
+if [ "$_g" = 'run 0 1' ]; then ok "(gl-swe) a trace taken populated is not valid where the submodule is empty: an edit to a file read only there runs its fixture, and the trace taken empty is valid: $_g"
+else bad "(gl-swe) a trace taken with the submodule populated must not clear the empty tree: want 'run 0 1' got '$_g'"; fi
+rmdir "$GL_T/lib/sub" && mv "$GL_T.sub" "$GL_T/lib/sub" && gl_full "$GL_T" || broken "(gl) could not populate the submodule after the switch"
+gl_dec swp; gl_pass swp
+printf 'v2\n' > "$GL_T/outer.txt"; gl_dec swp2; GL_ARMS=$((GL_ARMS+1)); _g="$(gl_sw swp2 gse)"
+if [ "$_g" = 'run 1 0' ]; then ok "(gl-swp) the mirror: a trace taken empty is not valid where the submodule is populated, and the one taken populated is: $_g"
+else bad "(gl-swp) a trace taken with the submodule empty must not clear the populated tree: want 'run 1 0' got '$_g'"; fi
+
+# THE COPY REPRODUCES THE STATE OF EVERY SUBMODULE, or a trace naming it is invalid where it was taken and its fixture runs
+# on every push. The recorded value is read off the tree and off the deriver's copy of it, with an uncommitted edit
+# inside the submodule, its nested one an empty directory, and an ignored file that stays behind.
+mv "$GL_T/lib/sub/nest" "$GL_T.nest" && mkdir "$GL_T/lib/sub/nest" && printf 'v2\n' > "$GL_T/lib/sub/b.txt" && [ -f "$GL_T/lib/sub/gen.out" ] \
+  && gl_copy "$GL_T.copy2" || broken "(gl) the deriver's functions made no copy of a tree with a nested submodule unpopulated"
+_g="$(dg_local_rows "$CK_P1" "$GL_T" gsp)"; _o="$(dg_local_rows "$CK_P1" "$GL_T.copy2" gsp)"; GL_ARMS=$((GL_ARMS+1))
+case "$_g" in
+  "gsp	lib/sub	gitlink:"*:d*) if [ "$_g" = "$_o" ]; then ok "(gl-copy) the deriver's copy gives lib/sub the value the tree gives it: an inner edit and an empty nested submodule recorded, the ignored file not"
+    else bad "(gl-copy) the deriver's copy gives lib/sub another value than the tree: '$_o' against '$_g'"; fi ;;
+  *) bad "(gl-copy) the tree's own row for lib/sub records no difference from its commit: '$_g'" ;;
+esac
 fi
 fi
 

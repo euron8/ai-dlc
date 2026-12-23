@@ -629,9 +629,8 @@ readset_untraced_lost() {
 #     a directory follows it on BSD cp and the list is one fork, not one per file.
 #   * A GITLINK LANDS AS AN EMPTY DIRECTORY. `--no-recursion` archives the listed directory entry
 #     and nothing under it; the submodule's objects are in `.git/modules/`, copied with `.git/`.
-#     A fixture that reads inside the submodule's work tree will not find its files, and the
-#     submodule rows in the map vanish at the next derivation (drop_ignored collapses any that do
-#     appear into the gitlink row). An untracked nested repository lands the same way.
+#     readset_populate fills it afterwards. An untracked nested repository lands empty too, and
+#     nothing fills that one.
 #   * A LISTED PATH ABSENT ON DISK (deleted, not yet staged) is skipped and NAMED, never allowed
 #     to abort the copy: the index still lists it, and the working tree is what a fixture sees.
 #     A dangling tracked symlink is present (`-L`) and is copied as the symlink it is.
@@ -705,7 +704,8 @@ readset_copy_tree() {
 #     fail as though another git process were running there;
 #   * a SUBMODULE's gitdir is private (`worktrees/<name>/modules/<sub>`), two levels deeper than the copy's
 #     `modules/<sub>`, so its RELATIVE `core.worktree` resolves somewhere else in the copy -- nowhere, or at
-#     another depth back into a real work tree. Each copied module's `core.worktree` is rewritten to name the
+#     another depth back into a real work tree. Each copied module's `core.worktree`, in `config` or in the
+#     `config.worktree` that extensions.worktreeConfig moves it to, is rewritten to name the
 #     same path inside the copy, and the function REFUSES a module whose work tree lies outside the source.
 # It REFUSES before copying when the common config says `core.bare=true` (the copy would be a bare repository
 # and `git status` in it exits 128), and when the common dir uses the REFTABLE ref format -- a `reftable/`
@@ -761,18 +761,19 @@ shutil.copytree(private, out, symlinks=True, ignore=ign_for(private, SKIP_PRIVAT
                 dirs_exist_ok=True)
 srcw, dstw = os.path.realpath(sys.argv[4]), os.path.realpath(os.path.dirname(out))
 for root, dirs, files in os.walk(os.path.join(out, "modules")):
-    if "config" not in files:
-        continue
-    cfg = os.path.join(root, "config")
-    v = subprocess.run(["git", "config", "--file", cfg, "--get", "core.worktree"], capture_output=True, text=True).stdout.strip()
-    if not v:
-        continue
-    srcmod = os.path.join(private, os.path.relpath(root, out))
-    wt = os.path.realpath(os.path.join(srcmod, v))
-    if wt != srcw and not wt.startswith(srcw + os.sep):
-        sys.exit("submodule %s: core.worktree %s is outside %s" % (os.path.relpath(root, out), wt, srcw))
-    nv = os.path.relpath(os.path.join(dstw, os.path.relpath(wt, srcw)), os.path.realpath(root))
-    subprocess.run(["git", "config", "--file", cfg, "core.worktree", nv], check=True)
+    for cfg in ("config", "config.worktree"):
+        if cfg not in files:
+            continue
+        cfg = os.path.join(root, cfg)
+        v = subprocess.run(["git", "config", "--file", cfg, "--get", "core.worktree"], capture_output=True, text=True).stdout.strip()
+        if not v:
+            continue
+        srcmod = os.path.join(private, os.path.relpath(root, out))
+        wt = os.path.realpath(os.path.join(srcmod, v))
+        if wt != srcw and not wt.startswith(srcw + os.sep):
+            sys.exit("submodule %s: core.worktree %s is outside %s" % (os.path.relpath(root, out), wt, srcw))
+        nv = os.path.relpath(os.path.join(dstw, os.path.relpath(wt, srcw)), os.path.realpath(root))
+        subprocess.run(["git", "config", "--file", cfg, "core.worktree", nv], check=True)
 ' "$cd" "$gd" "$dst/.git" "$src" || { echo "readset_git_standalone: copying $cd and $gd failed" >&2; return 1; }
   [ ! -e "$dst/.git/commondir" ] && [ ! -e "$dst/.git/gitdir" ] && [ -f "$dst/.git/HEAD" ] \
     && [ -z "$( cd "$dst" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY git config --get core.worktree 2>/dev/null )" ] \
@@ -782,6 +783,113 @@ for root, dirs, files in os.walk(os.path.join(out, "modules")):
   [ "$sd" = .git ] && [ "$sc" = .git ] \
     || { echo "readset_git_standalone: $dst does not resolve as its own repository (git dir '$sd', common dir '$sc')" >&2; return 1; }
   return 0
+}
+
+# readset_populate <src> <dst> -- fills every submodule of the trace copy <dst> as it stands in <src>, so a
+# fixture is traced over the files the push judges. Called once, after either tree builder.
+# IT RUNS BEFORE THE DIRTY BASELINE IS TAKEN. Filled later, uncommitted work inside a submodule counts as a
+# path the fixture wrote, and every trace is discarded.
+#   * submodules are read off the INDEX; one with no `.git` on disk stays an empty directory;
+#   * a populated one gets its tracked plus untracked-not-ignored files, the tree builders' own rule, with
+#     modes, links and mtimes; a listed file absent on disk, or reached through a symlink, is skipped;
+#   * its git dir is the copy's: one anywhere under the git dir of <src> or under <src> itself maps to the same
+#     relative path in the copy, where an in-tree `.git` directory is copied and any other is already there. The
+#     `.git` file and every `core.worktree`, in `config` or `config.worktree`, are rewritten to name the copy, and
+#     `worktrees/`, which names real worktrees, goes;
+#   * nested submodules, the same way.
+# NO GIT DIR, COMMON DIR OR WORK TREE IN THE COPY MAY BE THE SOURCE'S: a fixture's commit there would move a real HEAD.
+# Each submodule is asked for all three and for HEAD, and any other answer, a git dir held anywhere else, or any
+# failed step is rc 1. The caller then dies "copy failed": nothing is traced and the fixtures run. Objects are not
+# covered: `objects/info/alternates` may still name the source's store, which git only reads, and an `objects` that is
+# itself a symlink out of the repository stays that link, so a commit in the copy writes where it points.
+# A PATH GIT PRINTS IS COMPARED BY FILE, NEVER BY SPELLING: the index, the disk and tar may each spell one name another
+# way (composed or decomposed accents, letter case), and a string comparison then refuses the whole copy.
+readset_populate() {
+  ( unset $(git rev-parse --local-env-vars); export GIT_OPTIONAL_LOCKS=0
+    python3 -I -c '
+import ctypes, os, shutil, subprocess, sys
+try:
+    libc = ctypes.CDLL("libc.dylib", use_errno=True)
+    libc.clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+except OSError:
+    libc = None
+def put(s, t):
+    if libc is not None and libc.clonefile(os.fsencode(s), os.fsencode(t), 1) == 0:
+        return t
+    return shutil.copy2(s, t, follow_symlinks=False)
+def git(d, *a):
+    r = subprocess.run(["git", "-C", d] + list(a), capture_output=True)
+    if r.returncode != 0:
+        sys.exit("git %s failed in %s: %s" % (" ".join(a), d, os.fsdecode(r.stderr).strip()))
+    return os.fsdecode(r.stdout)
+def where(d):
+    v = git(d, "rev-parse", "--absolute-git-dir", "--show-toplevel", "HEAD", "HEAD^{tree}", "--git-common-dir").splitlines()
+    if len(v) != 5:
+        sys.exit("submodule %s: git names no single git dir and work tree" % d)
+    return os.path.realpath(v[0]), os.path.realpath(v[1]), v[2:4], os.path.realpath(os.path.join(d, v[4]))
+def same(x, y):
+    return os.path.exists(x) and os.path.exists(y) and os.path.samefile(x, y)
+def below(p, top):
+    # p relative to top, or None when top is not above it
+    up, rel = os.path.dirname(p), os.path.basename(p)
+    while not same(up, top):
+        if up == os.path.dirname(up):
+            return None
+        up, rel = os.path.dirname(up), os.path.join(os.path.basename(up), rel)
+    return rel
+def files(s, d):
+    real = {}
+    for p in dict.fromkeys(git(s, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")):
+        a, b = os.path.join(s, p), os.path.join(d, p)
+        up = os.path.dirname(a)
+        if up not in real:
+            real[up] = os.path.realpath(up) == up
+        if not p or not real[up] or not os.path.lexists(a):
+            continue
+        if os.path.isdir(a) and not os.path.islink(a):
+            os.makedirs(b, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(b), exist_ok=True)
+            put(a, b)
+def populate(s, d):
+    # A conflicted gitlink is listed once per stage.
+    for p in dict.fromkeys(e.split("\t", 1)[1] for e in git(s, "ls-files", "-s", "-z").split("\0") if e.startswith("160000 ")):
+        a, b = os.path.join(s, p), os.path.join(d, p)
+        if not os.path.lexists(os.path.join(a, ".git")):
+            continue
+        if os.path.realpath(a) != a or os.path.realpath(b) != b:
+            sys.exit("submodule %s: a symlink stands on its path" % a)
+        gd, top, head, common = where(a)
+        if not same(top, a) or not same(common, gd):
+            sys.exit("submodule %s: work tree %s, git dir %s, common dir %s" % (a, top, gd, common))
+        files(a, b)
+        os.makedirs(b, exist_ok=True)
+        ng = next((os.path.join(y, r) for r, y in ((below(gd, x), y) for x, y in roots) if r), None)
+        if ng is None:
+            sys.exit("submodule %s: its git dir %s is outside the tree and its git dir" % (a, gd))
+        if same(gd, os.path.join(a, ".git")) and not os.path.islink(os.path.join(a, ".git")):
+            ng = os.path.join(b, ".git")
+            shutil.copytree(gd, ng, symlinks=True, copy_function=put,
+                            ignore=lambda r, names: [n for n in names if n.endswith(".lock") or (r == gd and n == "worktrees")])
+        else:
+            if os.path.realpath(ng) != ng or not os.path.isdir(ng):
+                sys.exit("submodule %s: the copy has no git dir %s" % (a, ng))
+            if os.path.lexists(os.path.join(ng, "worktrees")):
+                shutil.rmtree(os.path.join(ng, "worktrees"))
+            with open(os.path.join(b, ".git"), "wb") as f:
+                f.write(os.fsencode("gitdir: %s\n" % os.path.relpath(ng, b)))
+        for c in ("config", "config.worktree"):
+            c = os.path.join(ng, c)
+            if os.path.exists(c) and subprocess.run(["git", "config", "--file", c, "--get-all", "core.worktree"], capture_output=True).returncode == 0:
+                subprocess.run(["git", "config", "--file", c, "--replace-all", "core.worktree", os.path.relpath(b, ng)], check=True)
+        got = where(b)
+        if got[2] != head or not (same(got[0], ng) and same(got[1], b) and same(got[3], ng)):
+            sys.exit("submodule %s: its copy answers %s, not %s" % (a, got, (ng, b, head, ng)))
+        populate(a, b)
+src, dst = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
+roots = [(os.path.realpath(git(src, "rev-parse", "--absolute-git-dir").rstrip("\n")), os.path.join(dst, ".git")), (src, dst)]
+populate(src, dst)
+' "$1" "$2" ) || { echo "readset_populate: could not fill the submodules of $2 from $1" >&2; return 1; }
 }
 # READSET_COPY_END
 
@@ -919,10 +1027,11 @@ for line in sys.stdin:
 # (gitlink `hook/lib/v4-core`, mode 160000): 357 rows in, 357 out, ignored `.venv`, `.pytest_cache`
 # and nonce paths among the survivors -- 139 -> 66 once the submodule rows were taken out of the
 # batch. So those rows never reach `check-ignore`:
-#   * a path at or under a gitlink COLLAPSES TO THE GITLINK PATH ITSELF, which the parent tracks
-#     and a submodule bump changes. The parent's runner never sees a change to a file inside the
-#     submodule (it is not in the parent's index), so the gitlink row is the one that can select
-#     the fixture; the inner rows could match nothing.
+#   * a path at or under a gitlink COLLAPSES TO THE GITLINK PATH ITSELF. The runner keys a submodule
+#     as that ONE row (pre-push readset_gitlinks), which moves with its commit and with any edit
+#     inside it, so the row selects the fixture on every inner change; an inner row matches nothing.
+#     The collapse comes BEFORE the quoted-name drop below, because the row carries the gitlink's
+#     name and not the inner file's.
 #   * a `.git/modules/` row is kept as-is and bypasses the batch too. Measured: `check-ignore`
 #     does NOT refuse one (rc 0, reported non-matching), so this is belt rather than repair; it is
 #     git internals, and the runner strips `.git/` before matching.
@@ -936,7 +1045,7 @@ drop_ignored() { # reads paths on stdin (repo-relative), writes the non-ignored 
   # `-z`, then the TAB split: a submodule path may carry a space, which a whitespace awk split
   # would cut in half and then never match.
   ( cd "$TREE" && git ls-files -s -z 2>/dev/null ) | tr '\0' '\n' \
-    | awk -F'\t' 'substr($1, 1, 7) == "160000 " { print $2 }' > "$gl"
+    | awk 'substr($0, 1, 7) == "160000 " { sub(/^[^\t]*\t/, ""); print }' > "$gl"
   # A PATH GIT MUST QUOTE NEVER LEAVES THIS FILTER, because check-ignore hands it back C-quoted -- a
   # leading `"` and `\t` spelled out -- and the quoted spelling became a map row. The runner's manifest
   # empties `.now` on any `"`-led path (pre-push readset_manifest), so ONE such row ran every fixture
@@ -947,12 +1056,12 @@ drop_ignored() { # reads paths on stdin (repo-relative), writes the non-ignored 
   # `core.quotePath=false` keeps a non-ASCII name unquoted, as the runner lists it.
   awk -v glf="$gl" -v subf="$sub" '
     BEGIN { while ((getline g < glf) > 0) if (g != "") gl[g] = 1 }
-    /[\t"\\]/ { next }
     {
-      p = $0
-      if (p == ".git/modules" || index(p, ".git/modules/") == 1) { print p > subf; next }
-      for (g in gl) if (p == g || index(p, g "/") == 1) { print g > subf; next }
-      print p
+      p = $0; o = "ask"
+      if (p == ".git/modules" || index(p, ".git/modules/") == 1) o = "sub"
+      else for (g in gl) if (p == g || index(p, g "/") == 1) { p = g; o = "sub"; break }
+      if (p ~ /[\t"\\]/) next
+      if (o == "sub") print p > subf; else print p
     }' "$in" > "$ask" || { cat "$in"; rm -f "$in" "$ask" "$sub" "$gl" "$keep"; return 0; }
   # CHECK-IGNORE'S OWN STATUS IS READ, NOT A PIPELINE'S. On a refused batch it prints verdicts for
   # the rows BEFORE the offending one and then exits 128; piped into sed and sort, only `pipefail`
@@ -1591,6 +1700,7 @@ if [ -n "$IN_POOL" ]; then
 else
   readset_copy_tree "$REPO_ROOT" "$TREE" "$WORK" || die "copy failed"
 fi
+readset_populate "$REPO_ROOT" "$TREE" || die "copy failed"
 [ -d "$TREE/.git" ] || die "copy carries no .git; git-backed fixtures would fail for the wrong reason"
 # THE UNREAD CONTROL. A file nothing reads, reset with every other file before each fixture and
 # required to be STILL at the 2001 epoch after it. If its atime moved, either the reset did not
@@ -1614,7 +1724,7 @@ printf '.readset-sentinel\n.readset-end\n' >> "$TREE/.git/info/exclude"
 # an absolute test then blames every fixture for the operator's own edits. Measured: a smoke
 # run with three uncommitted paths omitted BOTH subject fixtures for "wrote 3 path(s)", which
 # is a guard that cannot distinguish the thing it exists to detect from its own starting
-# conditions. The baseline is taken once, here, after the copy and the exclude are in place.
+# conditions. The baseline is taken once, here, after the copy, its submodules and the exclude are in place.
 DIRTY_BASE="$( ( cd "$TREE" && git status --porcelain 2>/dev/null | wc -l ) | tr -d ' ')"
 case "$DIRTY_BASE" in ''|*[!0-9]*) DIRTY_BASE=0 ;; esac
 [ "$DIRTY_BASE" -eq 0 ] || say "note: deriving from a tree with $DIRTY_BASE uncommitted path(s); the guard measures growth beyond that"
@@ -2214,8 +2324,8 @@ rs_fx_judge() {
   # so a lost `.git` read cannot shorten a row, and a straggler's `.git/HEAD` read after the window omitted
   # readset-skip and readset-skip-d on every trace.
   # UNDER `--in-pool`, AN IGNORED ATIME PATH WAS CREATED DURING THE RUN, SO ITS FRESH ATIME IS A CREATION,
-  # NOT A READ. Both tree builders copy only tracked plus untracked-not-ignored files (readset_copy_tree,
-  # readset_clone_tree: `ls-files --cached --others --exclude-standard`), and `--in-pool` traces exactly ONE
+  # NOT A READ. The tree builders and readset_populate copy only tracked plus untracked-not-ignored files
+  # (`ls-files --cached --others --exclude-standard`), and `--in-pool` traces exactly ONE
   # fixture in a fresh tree, so there every ignored path outside `.git` at the scan was written by that
   # fixture. IN EVERY OTHER MODE THE PREMISE IS FALSE AND THE FILTER DOES NOT RUN: `--list` with two or more
   # names, `--all`, `--reconcile` and the detached post-green trace run every fixture in ONE $TREE, nothing
@@ -2231,8 +2341,8 @@ rs_fx_judge() {
   # second STAT LOSS exemption; the STAT LOSS guard is unchanged. The awk keeps a path drop_ignored kept,
   # and a submodule-inner path whose gitlink it kept (drop_ignored rewrites such a path to its gitlink),
   # in `.at.ng`'s own spelling and order; an unreadable keep list makes the canary `unreadable`. A name
-  # carrying a tab, `"` or `\` passes the awk unchanged: drop_ignored drops every such name, tracked ones
-  # included, so its absence from the keep list says nothing about whether git ignores it.
+  # carrying a tab, `"` or `\` passes the awk unchanged: drop_ignored drops every such name outside a submodule,
+  # tracked ones included, so its absence from the keep list says nothing about whether git ignores it.
   # SHARED HAZARD, NOT NEW: a fixture that writes a self-ignoring `.gitignore` or `.git/info/exclude` into
   # the tree escapes the dirty check (`git status --porcelain` does not list ignored files), and its
   # ignored paths now leave the canary as they already left the set.

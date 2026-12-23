@@ -1245,14 +1245,16 @@ readset_manifest() {
 
 # A SUBMODULE IS ONE ROW, `<gitlink>\tgitlink:<S>[:d<sha256>][:e<sha256>]`, because the superproject's index holds only
 # its commit <S> and an edit inside it moves nothing else the manifest hashes.
-#   :d  the checkout differs from <S>: HEAD moved, a tracked change, or an untracked unignored file. It hashes HEAD,
-#       git's status rows and every changed file's raw bytes and mode, so a second edit moves it again.
+#   :d  the checkout differs from <S>: HEAD moved, a tracked change, an untracked unignored file, or a submodule
+#       directory that is absent or empty. It hashes HEAD, git's status rows and every changed file's raw bytes and
+#       mode, so a second edit moves it again.
 #   :e  what is on disk, whatever git reports: the raw bytes of every tracked file, nested submodules included, and of
-#       every file a map row names, with its mode or link target; or that a submodule directory is absent or empty. An
-#       edit git does not see (an ignored or assume-unchanged file, a filter, a line ending, a link's target) moves it,
-#       and a pass on an empty submodule never clears a populated tree. The two trace comparisons (readset_dir_values,
-#       readset_local_validate) strip it, because the deriver's trace copy never populates a submodule. They look for
-#       `:e` after `gitlink:<S>` has begun, because <S> itself may begin with an `e`.
+#       every file a map row names, with its mode or link target. An edit git does not see (an ignored or
+#       assume-unchanged file, a filter, a line ending, a link's target) moves it. The two trace comparisons
+#       (readset_dir_values, readset_local_validate) strip it, because the deriver's trace copy carries no ignored
+#       file. They look for `:e` after `gitlink:<S>` has begun, because <S> itself may begin with an `e`.
+# EMPTY OR ABSENT IS IN `:d`, WHICH NO COMPARISON STRIPS: a fixture may read an outer file only while a submodule is
+# populated, or only while it is not, so a pass or a trace taken in one state never clears the other.
 # A submodule that cannot be read is `gitlink:unreadable:<nonce>`, a value no record holds, so its readers run.
 # NO SETTING HIDES A TRACKED OR MAPPED FILE'S EDIT, because `:e` reads the bytes. `:d` is git's own answer, so filters,
 # attributes and index flags do reach it: never `git diff` (an external diff or a textconv hides an edit), and each
@@ -1274,7 +1276,7 @@ readset_gitlink_walk() { # <dir> <index sha> <scratch>: appends to <scratch>.d a
   if [ ! -e "$d/.git" ]; then
     p=absent
     if [ -e "$d" ]; then p=empty; [ -d "$d" ] && g="$(ls -A -- "$d" 2>/dev/null)" && [ -z "$g" ] || return 1; fi
-    printf '%s\t%s\n' "$d" "$p" >> "$w.e"
+    printf '%s\t%s\n' "$d" "$p" >> "$w.d"
     return 0
   fi
   # The prefix is empty only at a work tree's own top, so a `.git` git ignores (it then answers for the superproject)
@@ -1409,7 +1411,7 @@ readset_listings() { # <path list> <out file>
 # path joins the keep list (the universe holds files only, so readset_digests would otherwise drop the row),
 # so a committed digest sees an entry added to or removed from a directory a fixture reads. The deriver
 # (writing the digest) and the hook (recomputing it) both call this, so the two cannot disagree.
-# A GITLINK ROW TAKES <now>'S GITLINK VALUE WITHOUT `:e`: the deriver's copy has every submodule unpopulated.
+# A GITLINK ROW TAKES <now>'S GITLINK VALUE WITHOUT `:e`: the deriver's copy carries no ignored file.
 # Writes the rows to <out> and the widened keep list to <out>.keep.
 readset_dir_values() { # <rows> <now> <paths> <out>
   local w="$4.ls"
@@ -1760,8 +1762,8 @@ readset_trace_ceiling() { # <space-separated fixture names>
 # worker; readset_pool_trace_merge is the ONE writer of the local map afterwards, under the live trace's lock.
 # A LINKED WORKTREE TRACES TOO: the deriver builds the clone's `.git` standalone from the common dir and the
 # worktree's private gitdir, and the local map sits under `--git-common-dir`, the one file every worktree reads.
-# A POPULATED SUBMODULE TURNS IT OFF. The deriver's copy leaves every submodule empty, so a fixture that reads inside
-# one would be judged without the files the push is judging. It runs plainly here, and the detached trace follows.
+# A POPULATED SUBMODULE TURNS IT OFF. The verdict would rest on the deriver's copy of the submodule, and the deriver
+# beside this hook may be one that leaves it empty. The fixture runs plainly here, and the detached trace follows.
 readset_pool_trace_prep() { # <out>
   local out="$1" b e why=""
   PT_ROOT=""; PT_LIST=""; PT_DV=""
@@ -1780,7 +1782,7 @@ readset_pool_trace_prep() { # <out>
   if [ -s "$out/.paths.gl" ]; then
     while IFS= read -r b; do
       for e in "$b"/* "$b"/.[!.]* "$b"/..?*; do
-        if [ -e "$e" ] || [ -L "$e" ]; then why="${why:+$why; }submodule $b is populated, and the trace copy leaves it empty"; break 2; fi
+        if [ -e "$e" ] || [ -L "$e" ]; then why="${why:+$why; }submodule $b is populated"; break 2; fi
       done
     done < "$out/.paths.gl"
   fi
@@ -2061,6 +2063,7 @@ readset_git_exec_path() {
 # VS-IDENTITY 1 168ce97fa31f560f8ee03b176d19aec6fa0eaa6fd20b789948bbe1a35a62ab2f readset_span_sha and readset_tail_sha are one awk and one shasum each, not a four-exec pipeline (BL-1124); every sha is byte-identical, so no entry changes meaning
 # VS-IDENTITY 1 ce67ecf996360cc3ca4cae76eef806c2cb576470a9fb3f8458ee8ebd848599b2 readset_manifest writes `.modes` and a key record's `#modes`/`#mode` lines are header lines to every record reader (BL-1155); no key row, digest input or store body changes, so no entry changes meaning
 # VS-IDENTITY 1 dba02c54107f93662dc811b5922440e98451138fefe20f10daa48c6022eaebd8 a submodule is one `gitlink:` manifest row and a path inside it is keyed on that row (BL-1351); without a gitlink every key row is byte-identical, and with one a new row matches no stored entry, so no entry changes meaning
+# VS-IDENTITY 1 08db580b98c31b8cacc9ca785efb91af73c8073495f07d949618674cda6610c2 an absent or empty submodule is recorded in the `:d` part of its row, not `:e` (BL-1351); only a row over an unpopulated submodule changes, and its new value matches no stored entry, so no entry changes meaning
 # READSET_VS_BEGIN
 READSET_VS_FORMAT=1
 readset_vs_store() { # <project root>: prints <base>/<root commit sha>, or NOTHING (store OFF)
