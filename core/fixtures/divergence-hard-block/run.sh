@@ -51,24 +51,29 @@ drive_stop() { # <work> [transcript] -> stdout
     | CLAUDE_PROJECT_DIR="$1" bash "$STOP_HOOK" 2>/dev/null
 }
 
-# Drive the PreToolUse hook as the lead dispatching the next adversarial pass. Every start of it is one cells.decl cell.
-drive_ack() { # <cell> <work> <tool> [file_path] -> stdout
-  local w="$2" tool="$3" fp="${4:-}"
-  printf '{"session_id":"t","transcript_path":"","tool_name":"%s","tool_input":{"file_path":"%s"}}' \
-    "$tool" "$fp" | CLAUDE_PROJECT_DIR="$w" FXCELL="$1" bash "$ACK_HOOK" 2>/dev/null
-}
-# The same question asked IN PROCESS (lib/inproc.sh): the hook is loaded once and ack_main is called, so a cell that
-# needs only the answer starts no bash for the hook itself. The cells above keep the program run. A hook without the
-# wrap would RUN when sourced, so it is driven as a program instead.
+# Ask the PreToolUse hook what it answers the lead dispatching the next adversarial pass, IN PROCESS (lib/inproc.sh): the
+# hook is loaded once and ack_main is called, so no cell starts a bash for the hook itself. The only program starts are
+# section 14's three cells.decl cells, one per distinct outcome.
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A hook with neither the `ack_main() {` line nor the column-0 source guard
+# predates the wrap, and sourcing it would run its whole body: SKIP and exit 0 (FIXTURE BROKEN in the distribution), never
+# an ok. Exactly one half is a respelled hook this fixture cannot drive, which FAILS.
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
-ACK_IP=0
-if grep -qxF 'ack_main() {' "$ACK_HOOK" && grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$ACK_HOOK"; then
-  inproc_load "$ACK_HOOK" || { echo "FIXTURE BROKEN: sourcing $ACK_HOOK defined nothing" >&2; exit 2; }
-  ACK_IP=1
-fi
-ask_ack() { # <work> <tool> -> stdout
-  [ "$ACK_IP" = 1 ] || { drive_ack unwrapped "$@"; return; }
-  printf '{"session_id":"t","transcript_path":"","tool_name":"%s","tool_input":{"file_path":""}}' "$2" \
+ack_unread() { echo "FIXTURE ERROR: cannot read $ACK_HOOK (grep exit $1) -- an unreadable hook is not one that predates the wrap" >&2; exit 2; }
+_ah=1; _ag=1
+grep -qxF 'ack_main() {' "$ACK_HOOK"; _x=$?
+case "$_x" in 0) ;; 1) _ah=0 ;; *) ack_unread "$_x" ;; esac
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$ACK_HOOK"; _x=$?
+case "$_x" in 0) ;; 1) _ag=0 ;; *) ack_unread "$_x" ;; esac
+case "$_ah$_ag" in
+  11) inproc_load "$ACK_HOOK" || { echo "FIXTURE BROKEN: sourcing $ACK_HOOK defined nothing" >&2; exit 2; } ;;
+  00) echo "SKIP: divergence-hard-block: $ACK_HOOK predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  *) bad "$ACK_HOOK carries one half of the in-process wrap (ack_main line, column-0 source guard: $_ah$_ag) -- a respelled subject this fixture cannot drive"
+     report_end divergence-hard-block ;;
+esac
+unset _ah _ag _x
+ask_ack() { # <work> <tool> [file_path] -> stdout
+  printf '{"session_id":"t","transcript_path":"","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$2" "${3:-}" \
     | CLAUDE_PROJECT_DIR="$1" inproc_run "$ACK_HOOK" ack_main 2>/dev/null
 }
 denied() { case "$1" in *'"permissionDecision": "deny"'*|*'"permissionDecision":"deny"'*) return 0 ;; esac; return 1; }
@@ -106,7 +111,7 @@ echo "divergence-hard-block:"
 # adversarial cycle, and the pause flag it did know about is cleared by the lead as its
 # sanctioned resume. So the dispatch went through and the cycle ran pass 16, and pass 17.
 W="$(seed_world divergent)"
-OUT="$(drive_ack cli-divergent "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-acknowledge.sh"
 if denied "$OUT"; then ok "DIVERGENT: the Agent dispatch is DENIED (the lead cannot run another pass)"
 else bad "DIVERGENT: the Agent dispatch was ALLOWED — the hard block has no teeth"; fi
@@ -115,7 +120,7 @@ else bad "DIVERGENT: the Agent dispatch was ALLOWED — the hard block has no te
 # deliberate, must-stay-open escape hatch — doubles as a bypass of the hard block, and the
 # flag stops being an escape hatch and becomes a back door.
 rm -f "$W/_bmad-output/pipeline-paused.flag"
-OUT="$(drive_ack cli-divergent-unflagged "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 if denied "$OUT"; then ok "the deny SURVIVES clearing the pause flag (the escape hatch is not a bypass)"
 else bad "clearing the pause flag walked straight past the hard block"; fi
 
@@ -149,7 +154,7 @@ if denied "$OUT"; then
     *) bad "does not say PENDING is legal while the repair runs — the record is owed before its after-state exists" ;;
   esac
   case "$OUT" in
-    *"RESOLVE"*"rm -f "*"pipeline-paused.flag"*"VERIFY. "*) ok "clears the pause flag inside RESOLVE, before the repair is dispatched: a paused repair would be denied" ;;
+    *"RESOLVE"*"handoff-run.sh clear-pause"*"VERIFY. "*) ok "clears the pause flag inside RESOLVE, before the repair is dispatched: a paused repair would be denied" ;;
     *) bad "RESOLVE does not clear the pause flag — the repair it authorizes is denied by the pause" ;;
   esac
 else
@@ -166,7 +171,7 @@ rm -rf "$W"
 # --- a STALL must deny too. v0.57.0 read only the verdict field, and a stall has no verdict
 # of its own — it is a property of the series. So it denied nothing.
 W="$(seed_world stalled)"
-OUT="$(drive_ack cli-stalled "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 if denied "$OUT"; then
   ok "STALLED: the Agent dispatch is DENIED (a plateau is not a reason for another pass)"
   # The message must state the validator's predicate by constant NAME. The old text said "a
@@ -191,18 +196,17 @@ ceiling_msg_class() { # <out> -> ceiling | stalled | none
   case "$1" in *RESOLUTION_CEILING*CUT_SCOPE*) echo ceiling; return ;; esac
   echo none
 }
-drive_ceiling() { # <ack-hook> <stop-hook> -> "<ack-verdict> <ack-class> <stop-class>"
+drive_ceiling() { # -> "<ack-verdict> <ack-class> <stop-class>"
   local w a s r=""
   w="$(seed_world ceiling)"
-  a="$(printf '{"session_id":"t","transcript_path":"","tool_name":"Agent","tool_input":{"file_path":""}}' \
-        | CLAUDE_PROJECT_DIR="$w" FXCELL=cli-ceiling bash "$1" 2>/dev/null)"
-  s="$(printf '{"session_id":"t","transcript_path":""}' | CLAUDE_PROJECT_DIR="$w" bash "$2" 2>/dev/null)"
+  a="$(ask_ack "$w" Agent)"
+  s="$(drive_stop "$w")"
   if denied "$a"; then r="deny"; else r="allow"; fi
   r="$r $(ceiling_msg_class "$a") $(ceiling_msg_class "$s")"
   rm -rf "$w"
   printf '%s' "$r"
 }
-CEIL="$(drive_ceiling "$ACK_HOOK" "$STOP_HOOK")"
+CEIL="$(drive_ceiling)"
 case "$CEIL" in
   "deny "*) ok "CEILING: the Agent dispatch is DENIED" ;;
   *) bad "CEILING: dispatch ALLOWED on a series past the resolution ceiling ($CEIL)" ;;
@@ -220,7 +224,7 @@ esac
 # 2. THE RESUME — a resolved cycle CAN dispatch. If this fails, the deadlock is back.
 # =============================================================================
 W="$(seed_world divergent-resolved)"
-OUT="$(drive_ack cli-resolved "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 if denied "$OUT"; then bad "RESOLVED: the verification pass was DENIED — there is no exit and the pipeline is wedged"
 else ok "RESOLVED: the verification pass is ALLOWED (the record is the sanctioned exit)"; fi
 rm -rf "$W"
@@ -231,12 +235,12 @@ rm -rf "$W"
 W="$(seed_world divergent)"
 drive_stop "$W" >/dev/null                      # raises the pause flag
 REC="$W/_bmad-output/planning-artifacts/s7/brief-resolution-p2.md"
-OUT="$(drive_ack cli-paused-record "$W" Write "$REC")"
+OUT="$(ask_ack "$W" Write "$REC")"
 if denied "$OUT"; then bad "the resolution record was DENIED while paused — the pause denies its own exit"
 else ok "the resolution record is WRITEABLE while paused (the one write the pause waits for)"; fi
 
 # ...but the carve-out must be NARROW. Any other _bmad-output write is still denied.
-OUT="$(drive_ack cli-paused-brief "$W" Write "$W/_bmad-output/planning-artifacts/product-brief.md")"
+OUT="$(ask_ack "$W" Write "$W/_bmad-output/planning-artifacts/product-brief.md")"
 if denied "$OUT"; then ok "the carve-out is narrow: other _bmad-output writes are still denied while paused"
 else bad "the carve-out leaked — every artifact write now bypasses the pause"; fi
 
@@ -244,7 +248,7 @@ else bad "the carve-out leaked — every artifact write now bypasses the pause";
 # already-passed gate / delivered teammate), not a dispatch, and the handoff path raises this
 # very flag before Rule 2(c) requires finalizing it — deny it and a handoff cannot write its
 # own snapshot (deadlock) and the resume reads stale state.
-OUT="$(drive_ack cli-paused-snapshot "$W" Edit "$W/_bmad-output/pipeline-snapshot.md")"
+OUT="$(ask_ack "$W" Edit "$W/_bmad-output/pipeline-snapshot.md")"
 if denied "$OUT"; then bad "the pipeline snapshot was DENIED while paused — a handoff that raised the flag cannot finalize its own snapshot, and the resume reads a stale checkpoint"
 else ok "the pipeline snapshot is WRITEABLE while paused (a state record, not a dispatch)"; fi
 
@@ -252,7 +256,7 @@ else ok "the pipeline snapshot is WRITEABLE while paused (a state record, not a 
 # MOVE superseded snapshot prose here rather than delete it, so denying this file denies half of
 # a write the rulebook mandates — and the lead compresses in place instead, which is not what
 # the rule prescribes. Measured live on the reference consumer at a handoff seam.
-OUT="$(drive_ack cli-paused-history "$W" Edit "$W/_bmad-output/pipeline-snapshot-history.md")"
+OUT="$(ask_ack "$W" Edit "$W/_bmad-output/pipeline-snapshot-history.md")"
 if denied "$OUT"; then bad "the snapshot HISTORY was DENIED while paused — the Rule 25(a) trim has nowhere to move to, so an over-budget snapshot can only be compressed in place"
 else ok "the snapshot history is WRITEABLE while paused (the archive half of the file above)"; fi
 
@@ -261,7 +265,7 @@ else ok "the snapshot history is WRITEABLE while paused (the archive half of the
 # denying its reconcile report blocks a skill that has no pipeline to pause. Observed live: the
 # updater was denied mid-reconcile on its own ledger. This arm shipped with NO fixture naming
 # it — it could be deleted whole and the entire suite stayed green.
-OUT="$(drive_ack cli-paused-update "$W" Write "$W/_bmad-output/ai-dlc-update/reconcile-report.md")"
+OUT="$(ask_ack "$W" Write "$W/_bmad-output/ai-dlc-update/reconcile-report.md")"
 if denied "$OUT"; then bad "the updater's reconcile report was DENIED while paused — a skill with no pipeline to pause was stopped by a pipeline pause"
 else ok "the updater's own scratch space is WRITEABLE while paused (not pipeline output)"; fi
 rm -rf "$W"
@@ -302,17 +306,16 @@ effects_class() { # <out> -> yes | no | none
   t="$(printf '%s' "$1" | tr '\n' ' ' | sed -e 's/\\n/ /g' -e 's/[[:space:]][[:space:]]*/ /g')"
   case "$t" in *"value it leaves in force"*) echo yes ;; *) echo no ;; esac
 }
-drive_effects() { # <ack-hook> <stop-hook> -> "<ack-class> <stop-class>"
+drive_effects() { # -> "<ack-class> <stop-class>"
   local w a s
   w="$(seed_world divergent)"
-  a="$(printf '{"session_id":"t","transcript_path":"","tool_name":"Agent","tool_input":{"file_path":""}}' \
-        | CLAUDE_PROJECT_DIR="$w" FXCELL=cli-effects bash "$1" 2>/dev/null)"
+  a="$(ask_ack "$w" Agent)"
   rm -f "$w/_bmad-output/pipeline-paused.flag"
-  s="$(printf '{"session_id":"t","transcript_path":""}' | CLAUDE_PROJECT_DIR="$w" bash "$2" 2>/dev/null)"
+  s="$(drive_stop "$w")"
   rm -rf "$w"
   printf '%s %s' "$(effects_class "$a")" "$(effects_class "$s")"
 }
-EFF="$(drive_effects "$ACK_HOOK" "$STOP_HOOK")"
+EFF="$(drive_effects)"
 case "$EFF" in
   "yes "*) ok "ACK_HOOK: the ADJUDICATE step names the value each option leaves in force" ;;
   *) bad "ACK_HOOK: the dispatch deny does not name the value each option leaves in force ($EFF)" ;;
@@ -328,7 +331,7 @@ esac
 for c in converged in-progress; do
   W="$(seed_world "$c")"
   drive_stop "$W" >/dev/null
-  OUT="$(drive_ack "cli-decoy-$c" "$W" Agent)"
+  OUT="$(ask_ack "$W" Agent)"
   if [ -f "$W/_bmad-output/pipeline-paused.flag" ]; then
     bad "$c raised the pause flag — the guard fires on a cycle that is working"
   else
@@ -350,7 +353,7 @@ done
 # hook nine releases later, in the one file that documents it.
 W="$(seed_world resolved-then-touched)"
 drive_stop "$W" >/dev/null
-OUT="$(drive_ack cli-touched "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 if [ -f "$W/_bmad-output/pipeline-paused.flag" ]; then
   bad "touching an old divergent pass re-raised the block on a CONVERGED cycle (mtime picked the pass)"
 else
@@ -472,7 +475,7 @@ unset _g
 # that wedges the pipeline on its own bug gets switched off) — but they must leave a trace.
 W="$(seed_world divergent)"
 rm -f "$W/scripts/ai-dlc/validate-adversarial-convergence.sh"
-OUT="$(drive_ack cli-no-validator "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 if denied "$OUT"; then bad "a missing validator DENIED the dispatch — hooks must fail OPEN on their own breakage"
 else ok "a missing validator fails OPEN (a hook that wedges the pipeline gets switched off)"; fi
 if grep -q 'ADVERSARIAL_STATE_UNADJUDICABLE' "$W/_bmad-output/pipeline-continuation-log.md" 2>/dev/null; then
@@ -500,7 +503,7 @@ rm -f "$W/_bmad-output/implementation-artifacts/sprint-status.yaml" \
       "$W/_bmad-output/planning-artifacts/sprint-status.yaml"
 [ -f "$W/_bmad-output/planning-artifacts/s7/brief-adversarial-p2.md" ] \
   || bad "FIXTURE BROKEN: the pass series was removed along with the envelope; this arm proves nothing"
-OUT="$(drive_ack cli-no-sprint "$W" Agent)"
+OUT="$(ask_ack "$W" Agent)"
 if denied "$OUT"; then bad "an unresolvable sprint DENIED the dispatch — hooks must fail OPEN on their own breakage"
 else ok "an unresolvable sprint fails OPEN (as a missing validator does)"; fi
 if grep -q 'ADVERSARIAL_STATE_UNADJUDICABLE' "$W/_bmad-output/pipeline-continuation-log.md" 2>/dev/null; then
@@ -545,16 +548,16 @@ unadj_class() { # <work> -> none | pending | loud | both
   grep -q 'Fix the declared sprint' "$log" && l=1
   case "$p$l" in 10) echo pending ;; 01) echo loud ;; 11) echo both ;; *) echo none ;; esac
 }
-pend_cells() { # <ack-hook> <stop-hook> -> "<ack class>/<stop class>" for worlds pend skip later present
-  local a="$1" s="$2" spec w r="" ca cs
+pend_cells() { # -> "<ack class>/<stop class>" for worlds pend skip later present
+  local spec w r="" ca cs
   for spec in "8 7" "9 7" "8 7 9" "8 7 8"; do
     # shellcheck disable=SC2086
     w="$(pend_world $spec)"
     printf '{"session_id":"t","transcript_path":"","tool_name":"Agent","tool_input":{}}' \
-      | CLAUDE_PROJECT_DIR="$w" FXCELL="cli-pend-${spec// /-}" bash "$a" >/dev/null 2>&1
+      | CLAUDE_PROJECT_DIR="$w" inproc_run "$ACK_HOOK" ack_main >/dev/null 2>&1
     ca="$(unadj_class "$w")"
     rm -f "$w/_bmad-output/pipeline-continuation-log.md"
-    printf '{"session_id":"t","transcript_path":""}' | CLAUDE_PROJECT_DIR="$w" bash "$s" >/dev/null 2>&1
+    drive_stop "$w" >/dev/null
     cs="$(unadj_class "$w")"
     rm -rf "$w"
     r="$r $ca/$cs"
@@ -562,7 +565,7 @@ pend_cells() { # <ack-hook> <stop-hook> -> "<ack class>/<stop class>" for worlds
   printf '%s' "${r# }"
 }
 PEND_WANT="pending/pending loud/loud loud/loud none/none"
-PEND="$(pend_cells "$ACK_HOOK" "$STOP_HOOK")"
+PEND="$(pend_cells)"
 set -- $PEND
 case "$1" in pending/pending) ok "PENDING: sprint-id 8 with s7/ present and no s8/ yet logs the pending form in BOTH hooks — no \"Fix the declared sprint\"" ;;
   *) bad "PENDING: a sprint before its first artifact was not reported in the pending form by both hooks (ack/stop '$1')" ;; esac
@@ -607,7 +610,7 @@ cap_cell() { # <validator copy or -> <case> [gate] -> "<ack> <stop>[ <gate>]"
   local w a s ac sc gc g
   w="$(seed_world "$2")" || { printf 'SEED SEED SEED'; return 0; }
   [ "$1" = - ] || cp "$1" "$w/scripts/ai-dlc/validate-adversarial-convergence.sh"
-  a="$(drive_ack "cli-$2" "$w" Agent)"
+  a="$(ask_ack "$w" Agent)"
   rm -f "$w/_bmad-output/pipeline-paused.flag"
   s="$(drive_stop "$w")"
   if denied "$a"; then case "$a" in *"CAPPED at p3"*) ac=capped ;; *) ac=other ;; esac; else ac=allow; fi
@@ -798,6 +801,50 @@ elif [ "$(unadj_n "$W")" = 0 ]; then ok "UNFILLED twin: with the two after field
 else bad "UNFILLED twin: the filled series was not adjudicated"; fi
 rm -rf "$W0"
 unset _g _bf N0 W0 S7 LOG CTX LINE LINE2 REC
+
+# =============================================================================
+# 14. THE HOOK AS A PROGRAM -- one start per distinct outcome (cells.decl), each beside its in-process twin.
+# =============================================================================
+# The hook exits 0 with an empty stderr on all three, so the outcomes are its stdout: a deny, silence, and
+# additionalContext on an allowed call. Each side runs on a fresh `cp -Rp` of one world, at the SAME path one after the
+# other, so a path or a file time in the output or the state is compared as it is; only the UTC second is masked. The
+# provenance store is seeded, so both sides print one nonce. The directory sits in the cache, whose removal takes it.
+EQ="$WORLD_CACHE/.eq"; EQW="$EQ/world"; mkdir -p "$EQ" || { echo "FIXTURE ERROR: mkdir $EQ" >&2; exit 2; }
+eq_side() { # <cell> <ip|cl> -> $EQ/<cell>.<side>.{out,err,rc,st}, on a copy of $EQ/<cell>.tmpl
+  local o="$EQ/$1.$2" in='{"session_id":"t","transcript_path":"","tool_name":"Agent","tool_input":{"file_path":""}}'
+  cp -Rp "$EQ/$1.tmpl" "$EQW" || { echo "FIXTURE ERROR: cannot build $EQW" >&2; exit 2; }
+  if [ "$2" = ip ]; then printf '%s' "$in" | CLAUDE_PROJECT_DIR="$EQW" inproc_run "$ACK_HOOK" ack_main > "$o.out" 2> "$o.err"; echo "$?" > "$o.rc"
+  else printf '%s' "$in" | CLAUDE_PROJECT_DIR="$EQW" FXCELL="$1" bash "$ACK_HOOK" > "$o.out" 2> "$o.err"; echo "$?" > "$o.rc"; fi
+  ( cd "$EQW/_bmad-output" && find . -type f | LC_ALL=C sort | while IFS= read -r _ef; do printf '== %s\n' "$_ef"; cat "$_ef"; done ) \
+    | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/<utc>/g' > "$o.st"
+  mv "$EQW" "$o.world" || { echo "FIXTURE ERROR: cannot set $EQW aside" >&2; exit 2; }
+}
+eq_ack() { # <cell> <case> [file to add beside p2] -> 0 when both sides agree on stdout, stderr, exit 0 and the state left
+  local w x s7
+  w="$(seed_world "$2")" && mv "$w" "$EQ/$1.tmpl" || { echo "FIXTURE ERROR: cannot seed $1" >&2; exit 2; }
+  s7="$EQ/$1.tmpl/_bmad-output/planning-artifacts/s7"
+  [ -z "${3:-}" ] || cp "$s7/brief-adversarial-p2.md" "$s7/$3" || exit 2
+  printf '2026-11-13T00:00:00Z 0123456789abcdef\n' > "$EQ/$1.tmpl/_bmad-output/.ai-dlc-context-nonce"
+  eq_side "$1" ip; eq_side "$1" cl
+  for x in out err rc st; do cmp -s "$EQ/$1.ip.$x" "$EQ/$1.cl.$x" || return 1; done
+  [ "$(cat "$EQ/$1.cl.rc")" = 0 ] && [ ! -s "$EQ/$1.cl.err" ] && [ -s "$EQ/$1.cl.st" ]
+}
+eq_show() { printf 'in-process rc=%s out=[%s] err=[%s] / program rc=%s out=[%s] err=[%s]' "$(cat "$EQ/$1.ip.rc")" "$(head -c 300 "$EQ/$1.ip.out")" \
+  "$(head -1 "$EQ/$1.ip.err")" "$(cat "$EQ/$1.cl.rc")" "$(head -c 300 "$EQ/$1.cl.out")" "$(head -1 "$EQ/$1.cl.err")"; }
+_dv=0
+if eq_ack cli-divergent divergent && denied "$(cat "$EQ/cli-divergent.cl.out")" && grep -qF 'STOP -> ADJUDICATE -> RESOLVE -> VERIFY' "$EQ/cli-divergent.cl.out"; then
+  _dv=1; ok "cli-divergent: the program denies the dispatch and names the exit, exit 0, exactly as the in-process call does"
+else bad "cli-divergent: the program and the in-process call differ, or the outcome is not the deny ($(eq_show cli-divergent))"; fi
+# Silence alone is also what a hook that does nothing gives, so this cell needs the deny the same series drew above.
+if eq_ack cli-resolved divergent-resolved && [ "$_dv" = 1 ] && [ ! -s "$EQ/cli-resolved.cl.out" ] && [ "$(unadj_n "$EQ/cli-resolved.cl.world")" = 0 ]; then
+  ok "cli-resolved: the series denied above, once resolved, is allowed in silence and as adjudicated, exit 0, by the program exactly as by the in-process call"
+else bad "cli-resolved: the program and the in-process call differ, or the resolved series was not allowed in silence beside a denied one ($(eq_show cli-resolved))"; fi
+if eq_ack cli-unadj divergent brief-adversarial-pass-final.md && ! denied "$(cat "$EQ/cli-unadj.cl.out")" \
+   && case "$(ctx_of "$(cat "$EQ/cli-unadj.cl.out")")" in *" nonce=0123456789abcdef "*"NOT armed"*"exited 1: FAIL ("*) true ;; *) false ;; esac \
+   && [ "$(unadj_n "$EQ/cli-unadj.cl.world")" = 1 ]; then
+  ok "cli-unadj: the program allows the dispatch on an un-adjudicable series, tells the lead and logs it once, exit 0, exactly as the in-process call does"
+else bad "cli-unadj: the program and the in-process call differ, or the outcome is not additionalContext on an allowed call ($(eq_show cli-unadj))"; fi
+unset _dv
 
 drop_world_cache
 

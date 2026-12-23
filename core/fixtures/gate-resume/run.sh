@@ -41,9 +41,10 @@ skip() { # skip <what> <why>
 # file (the subject, or a copy placed in a world) to lib/inproc.sh's inproc_run: nothing is loaded into this shell, so
 # inproc_run sources the file inside its own fresh-bash subshell and calls the entry function there, logged under
 # INPROC_LOADED, which names the subject for a copy's pass (story-provenance's ipc form), so a copy's pass is a pass of
-# the subject it copies (the two `inproc:` rows). THE OPERAND IS A LITERAL TAIL, "${_f%/*}/gate-slice.sh": this fixture
-# declares unguarded bash subjects (the hooks), and arm P2 of scripts/validate-fixture-invocations.sh rows an inproc_run
-# whose operand no literal path resolves in such a fixture (the producing line, :1013, "the operand of ... which no
+# the subject it copies (the `inproc:` rows). The three hooks have the same shape: hed_f, rec_f and rgt_f. THE OPERAND IS
+# A LITERAL TAIL, "${_f%/*}/gate-slice.sh": in a fixture that declares an unguarded bash subject, arm P2 of
+# scripts/validate-fixture-invocations.sh rows an inproc_run whose operand no literal path resolves, and the tail keeps
+# every operand here resolvable whatever inputs.decl declares (the producing line, :1013, "the operand of ... which no
 # literal path, same-file assignment or caller in the population resolves", and :1026, which never pairs an
 # unresolvable operand). inproc.sh's own source lines are exempt at the library (the INPX block), never the cause. The
 # wrapper refuses (125) a file whose basename is not the subject's, so the tail can never substitute a sibling. The
@@ -77,6 +78,8 @@ gr_check() { # gr_check <file> <entry>
 gr_check "$SLICE" gsl_main
 gr_check "$CKPT" gck_main
 gr_check "$HED" hed_main
+gr_check "$HOOK" hrec_main
+gr_check "$RGATE" hrcg_main
 if [ -n "$_gr_pre" ]; then echo "SKIP: gate-resume:$_gr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 # gr_mark <subject path>: in the pass's own subshell, the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS
 # PARENT"): a child the subject starts as a program (--self-probe) is logged under it, and cells.decl's nested rows cover it. EVERY
@@ -103,6 +106,19 @@ hed_f() { # hed_f <file> -> hed_main's stdout, stderr and exit (stdin is the pay
   local _f="$1"; shift
   case "$_f" in */ai-dlc-handoff-entry.sh) ;; *) echo "FIXTURE BROKEN: hed_f was handed $_f, not an ai-dlc-handoff-entry.sh" >&2; return 125 ;; esac
   ( [ "$_f" = "$HED" ] || INPROC_LOADED="$HED"; gr_mark "$HED"; inproc_run "${_f%/*}/ai-dlc-handoff-entry.sh" hed_main "$@" )
+}
+rec_f() { # rec_f <file> -> hrec_main's stdout, stderr and exit (stdin is the payload), logged as a pass of $HOOK
+  local _f="$1"; shift
+  case "$_f" in */ai-dlc-recover.sh) ;; *) echo "FIXTURE BROKEN: rec_f was handed $_f, not an ai-dlc-recover.sh" >&2; return 125 ;; esac
+  ( [ "$_f" = "$HOOK" ] || INPROC_LOADED="$HOOK"; gr_mark "$HOOK"; inproc_run "${_f%/*}/ai-dlc-recover.sh" hrec_main "$@" )
+}
+# rgt_f: CALL IT AS A PIPELINE ELEMENT (`printf ... | rgt_f <file> > out`) or as `( rgt_f <file> ) > out`. The hook prints
+# its whole-Read rewrite from an EXIT trap, and bash 3.2 runs that trap after undoing a redirect written on the call: inside a
+# `$( )`, a call that is neither shape sends the rewrite to the `$( )` and leaves the redirect's file empty.
+rgt_f() { # rgt_f <file> -> hrcg_main's stdout, stderr and exit (stdin is the payload), logged as a pass of $RGATE
+  local _f="$1"; shift
+  case "$_f" in */ai-dlc-recover-gate.sh) ;; *) echo "FIXTURE BROKEN: rgt_f was handed $_f, not an ai-dlc-recover-gate.sh" >&2; return 125 ;; esac
+  ( [ "$_f" = "$RGATE" ] || INPROC_LOADED="$RGATE"; gr_mark "$RGATE"; inproc_run "${_f%/*}/ai-dlc-recover-gate.sh" hrcg_main "$@" )
 }
 gsl() { gsl_f "$SLICE" "$@"; }
 gck() { gck_f "$CKPT" "$@"; }
@@ -514,29 +530,18 @@ fi
 # ai-dlc-recover.sh with source=compact, and assert the resume text names the nonce and
 # gate-slice.sh, under the 10000-char cliff. Control: no ledger dir -> "no gate in flight".
 # ============================================================================
-# THE HANDOFF-ENTRY HOOK RUNS IN PROCESS (hed_f, arm G3), each call on the world's own copy with its payload on stdin; its
-# two program starts are the cli-hed cells at the end. THE RECOVER AND RECOVER-GATE RUNS STAY PROGRAM STARTS (arms G, G2,
-# G3 and BL-457): each is started as the program the harness starts, reading its payload on
-# stdin and its siblings, and the world's own scripts/ai-dlc/gate-checkpoint.sh, from the world it is copied into.
-# Those starts are of world copies under .claude/hooks/, the hooks' INSTALLED path, which the invocation judge counts
-# against the core/hooks/ row (BL-1268 item 12): each carries a cli cell, its id from gr_cell (the world's path under
-# $WORK and a per-world sequence, kept in a counter file outside the world, so a start inside `$( )` still advances it),
-# and each hook's own gate-checkpoint.sh starts are covered by a nested row. Every checkpoint call this fixture makes
-# itself is in process.
+# THE THREE HOOKS RUN IN PROCESS (hed_f, rec_f, rgt_f; arms G, G2, G3 and BL-457), each call on the world's own copy under
+# .claude/hooks/ with its payload on stdin. The world copy is the file sourced, so the hook finds its siblings, and the
+# world's own scripts/ai-dlc/gate-checkpoint.sh, where an installed hook finds them; the pass is logged under the
+# core/hooks/ path. The only program starts are the cli cells at the end, one per distinct outcome of each hook. The
+# checkpoint starts a hook makes are covered by the nested rows, through the pass's #inproc marker or the program's own
+# start. Every checkpoint call this fixture makes itself is in process.
 # The recover hook sources its two libraries from ITS OWN directory, so they are copied from
 # beside $HOOK, which seed.sh resolved in both layouts. A `${ROOT}/core/hooks/` source exists
 # only in the distribution: on a consumer the copy failed silently, the hook fell back to its
 # no-op provenance wrap, and arm G and the BL-457 arms measured an unwrapped hook. A missing
 # library is therefore FIXTURE BROKEN with the path named, never a quiet skip.
 _HOOKDIR="$(dirname "$HOOK")"
-mkdir -p "$WORK/.fxcell" || { echo "FIXTURE ERROR: mkdir .fxcell" >&2; exit 2; }
-gr_cell() { # gr_cell <world dir> <rec|rgt> -> the next cell id of that hook in that world
-  local k="${1#"$WORK"/}" n=0
-  k="${k//\//.}"
-  [ -f "$WORK/.fxcell/$k.$2" ] && read -r n < "$WORK/.fxcell/$k.$2"
-  n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.fxcell/$k.$2"
-  printf 'hk-%s-%s-%s' "$2" "$k" "$n"
-}
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover.sh"
 echo "HERMETIC-CONSUMED core/skills/ai-dlc/steps/gate-validation.md"
 _cp_hook_libs() { # _cp_hook_libs <consumer-dir>
@@ -568,7 +573,7 @@ MD
   }
   fire_recover() { # fire_recover <dir> -> additionalContext
     printf '{"source":"compact","session_id":"fixture"}' \
-      | CLAUDE_PROJECT_DIR="$1" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
+      | CLAUDE_PROJECT_DIR="$1" rec_f "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
       | python3 -c 'import sys,json
 try: print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])
 except Exception: pass'
@@ -673,7 +678,7 @@ if [ -n "$CKPT" ] && grep -q 'GATE_LEFT' "$HOOK"; then
         esac; } > "$d/t.jsonl"
       fi
       c="$(printf '{"source":"compact","session_id":"fixture","transcript_path":"%s"}' "$d/t.jsonl" \
-        | CLAUDE_PROJECT_DIR="$d" FXCELL="$(gr_cell "$d" rec)" bash "$d/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
+        | CLAUDE_PROJECT_DIR="$d" rec_f "$d/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null \
         | python3 -c 'import sys,json
 try: print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])
 except Exception: pass')"
@@ -825,12 +830,12 @@ if [ -z "$_G3_SKIP" ]; then
   }
   g3_pre() { # g3_pre <dir> <abs path> [extra tool_input] -- recover-gate's PreToolUse on session S's Read
     printf '{"session_id":"S","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"%s"%s}}' "$2" "${3:-}" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" rgt)" bash "$1/.claude/hooks/ai-dlc-recover-gate.sh" >/dev/null 2>&1
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" rgt_f "$1/.claude/hooks/ai-dlc-recover-gate.sh" >/dev/null 2>&1
   }
   g3_fire() { # g3_fire <dir> [transcript] -> N<note>R<resume> from the recover hook (compact, session S)
     local tp="" c; [ -n "${2:-}" ] && tp=",\"transcript_path\":\"$2\""
     c="$(printf '{"source":"compact","session_id":"S"%s}' "$tp" \
-      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null)"
+      | CLAUDE_PROJECT_DIR="$1" AI_DLC_STATE_DIR="$_g3_sd" rec_f "$1/.claude/hooks/ai-dlc-recover.sh" 2>/dev/null)"
     local n=n r=n
     case "$c" in *'A gate left open was closed'*"$_g3N"*'record|done'*) n=y ;; esac
     case "$c" in *'RESUME it, do not restart it'*) r=y ;; esac
@@ -1139,10 +1144,10 @@ if [ -n "$CKPT" ]; then
   _fire457() {
     if [ -n "${2:-}" ]; then
       printf '{"source":"compact","session_id":"fixture"}' \
-        | AI_DLC_HOOK_EXCERPT_RESERVE="$2" CLAUDE_PROJECT_DIR="$1" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
+        | AI_DLC_HOOK_EXCERPT_RESERVE="$2" CLAUDE_PROJECT_DIR="$1" rec_f "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
     else
       printf '{"source":"compact","session_id":"fixture"}' \
-        | CLAUDE_PROJECT_DIR="$1" FXCELL="$(gr_cell "$1" rec)" bash "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
+        | CLAUDE_PROJECT_DIR="$1" rec_f "$1/.claude/hooks/ai-dlc-recover.sh" > "$1/out.json" 2>/dev/null
     fi
     python3 -c 'import sys,json
 try: c = json.load(open(sys.argv[1]))["hookSpecificOutput"]["additionalContext"]
@@ -1341,6 +1346,83 @@ if [ -z "$_G3_SKIP" ]; then
      && grep -q 'nonce=0123456789abcdef' "$EQ/cli-hed-note.cl.out" && [ "$(hq_st "$_hqc")" = "OnLyJ0Sdev-story.SH" ]; then
     ok "cli-hed-note: the program closes N on a whole Read of dev-story, writes LEFT and prints the one note, exit 0, exactly as the in-process call does"
   else bad "cli-hed-note: the program and the in-process call differ, or the outcome is not the close and its note [$(hq_st "$_hqi") / $(hq_st "$_hqc")] ($(eq_twin cli-hed-note))"; fi
+fi
+
+# THE RECOVER AND RECOVER-GATE CELLS. Both hooks exit 0 with an empty stderr on every path driven here, so their outcomes
+# differ in stdout and in the files left. Each side of a pair runs on a fresh `cp -Rp` of one template, at the SAME path one
+# after the other, so a path or a file time in the output or the state is the same on both sides and is compared as it is.
+# What a run mints is masked: the UTC second, the credit file's `<pid>.<random>` suffix, the provenance store's value and,
+# for the recover hook alone, which mints one per SessionStart, the marker's nonce, and that only where it equals the
+# nonce the same side stored: a marker carrying any other value stays in the output and the pair differs.
+HKW="$EQ/hk-world"
+hk_st() { # hk_st <dir> -> every file under _bmad-output, name and content, with what a run mints masked
+  ( cd "$1/_bmad-output" && find . -type f | LC_ALL=C sort | while IFS= read -r _hf; do printf '== %s\n' "$_hf"; cat "$_hf"; done ) \
+    | sed -E -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/<utc>/g' -e 's/^(<utc>) [0-9a-f]{8,}$/\1 <nonce>/' \
+          -e 's/^(== .*\/\.recover-credit\.[a-z]+)\.[0-9]+\.[0-9]+$/\1.<run>/'
+}
+hk_side() { # hk_side <cell-id> <template> <rec|rgt> <ip|cl>: payload $EQ/<id>.in -> $EQ/<id>.<side>.{out,err,rc,st}
+  local o="$EQ/$1.$4"
+  cp -Rp "$2" "$HKW" || { echo "FIXTURE ERROR: cannot build $HKW" >&2; exit 2; }
+  case "$3.$4" in
+    rec.ip) cat "$EQ/$1.in" | CLAUDE_PROJECT_DIR="$HKW" rec_f "$HKW/.claude/hooks/ai-dlc-recover.sh" > "$o.out" 2> "$o.err"; echo "$?" > "$o.rc" ;;
+    rec.cl) cat "$EQ/$1.in" | CLAUDE_PROJECT_DIR="$HKW" FXCELL="$1" bash "$HKW/.claude/hooks/ai-dlc-recover.sh" > "$o.out" 2> "$o.err"; echo "$?" > "$o.rc" ;;
+    rgt.ip) cat "$EQ/$1.in" | CLAUDE_PROJECT_DIR="$HKW" rgt_f "$HKW/.claude/hooks/ai-dlc-recover-gate.sh" > "$o.out" 2> "$o.err"; echo "$?" > "$o.rc" ;;
+    rgt.cl) cat "$EQ/$1.in" | CLAUDE_PROJECT_DIR="$HKW" FXCELL="$1" bash "$HKW/.claude/hooks/ai-dlc-recover-gate.sh" > "$o.out" 2> "$o.err"; echo "$?" > "$o.rc" ;;
+  esac
+  [ "$3" != rec ] || { sed "s/ nonce=$(awk 'END { print $NF }' "$HKW/_bmad-output/.ai-dlc-context-nonce" 2>/dev/null) / nonce=<nonce> /" "$o.out" > "$o.out.n" && mv "$o.out.n" "$o.out"; }
+  hk_st "$HKW" > "$o.st"
+  mv "$HKW" "$o.world" || { echo "FIXTURE ERROR: cannot set $HKW aside" >&2; exit 2; }
+}
+hk_eqv() { # hk_eqv <cell-id> <template> <rec|rgt> -> 0 when both sides agree on stdout, stderr, exit 0 and the state left
+  local x
+  hk_side "$1" "$2" "$3" ip; hk_side "$1" "$2" "$3" cl
+  for x in out err rc st; do cmp -s "$EQ/$1.ip.$x" "$EQ/$1.cl.$x" || return 1; done
+  [ "$(cat "$EQ/$1.cl.rc")" = 0 ] && [ ! -s "$EQ/$1.cl.err" ] && [ -s "$EQ/$1.cl.st" ]
+}
+hk_has() { # hk_has <cell-id> <out|st> <fixed string>... -> 0 when BOTH sides' file holds every string
+  local f="$1" x="$2" t; shift 2
+  for t in "$@"; do grep -qF -- "$t" "$EQ/$f.ip.$x" && grep -qF -- "$t" "$EQ/$f.cl.$x" || return 1; done
+}
+if [ -n "$CKPT" ]; then
+  # Arm G's world, not yet recovered: a planning gate open with one PASS on record.
+  _GR_EQ=$((_GR_EQ + 2))
+  _hkr="$EQ/tmpl-rec"; _mkconsumer "$_hkr"
+  gck --root "$_hkr" --nonce "$_gnonce" open >/dev/null 2>&1
+  gck --root "$_hkr" --nonce "$_gnonce" record 1 PASS >/dev/null 2>&1
+  printf '{"source":"compact","session_id":"fixture"}' > "$EQ/cli-rec-context.in"
+  printf '{"source":"startup","session_id":"fixture"}' > "$EQ/cli-rec-silent.in"
+  if hk_eqv cli-rec-context "$_hkr" rec && hk_has cli-rec-context out '"hookEventName": "SessionStart"' ' nonce=<nonce> ' "$_gnonce" gate-slice.sh \
+     && hk_has cli-rec-context st '== ./.recover-fired' 'session_id=fixture' 'degraded=no'; then
+    ok "cli-rec-context: the program emits the recovery context naming the open gate and writes .recover-fired, exit 0, exactly as the in-process call does"
+  else bad "cli-rec-context: the program and the in-process call differ, or the outcome is not the recovery context ($(eq_twin cli-rec-context))"; fi
+  # Silence alone is also what a hook that does nothing gives, so this cell needs the context the SAME world gave above.
+  if hk_eqv cli-rec-silent "$_hkr" rec && [ ! -s "$EQ/cli-rec-silent.cl.out" ] && ! grep -qF .recover-fired "$EQ/cli-rec-silent.cl.st" \
+     && hk_has cli-rec-silent st "$_gnonce" && hk_has cli-rec-context out "$_gnonce"; then
+    ok "cli-rec-silent: on the world the compact source recovers, a startup source gets nothing and no .recover-fired, exit 0, from the program exactly as from the in-process call"
+  else bad "cli-rec-silent: the program and the in-process call differ, or a startup source was not silent on a world a compact one recovers ($(eq_twin cli-rec-silent))"; fi
+fi
+if [ -z "$_G3_SKIP" ]; then
+  # rewrite runs on T0 with the protected-set library beside the hook; silent and deny on the same world once the recover
+  # hook has armed it. All three write or print something, so none can pass on a hook that does nothing.
+  _GR_EQ=$((_GR_EQ + 3))
+  _hkg="$EQ/tmpl-rgt"; _hka="$EQ/tmpl-rgt-armed"
+  cp -R "$_g3_T0" "$_hkg" && cp "$_HOOKDIR/ai-dlc-protected-set.sh" "$_hkg/.claude/hooks/" && cp -Rp "$_hkg" "$_hka" \
+    || { echo "FIXTURE ERROR: cannot build $_hkg" >&2; exit 2; }
+  _g3_sd=""; g3_fire "$_hka" >/dev/null
+  hk_rd() { printf '{"session_id":"S","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"%s"%s}}' "$1" "${2:-}"; }
+  hk_rd "$HKW/_bmad-output/pipeline-snapshot.md" ',"offset":1,"limit":2000' > "$EQ/cli-rgt-silent.in"
+  hk_rd "$HKW/.claude/skills/ai-dlc/steps/dev-story.md" > "$EQ/cli-rgt-rewrite.in"
+  printf '{"session_id":"S","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' > "$EQ/cli-rgt-deny.in"
+  if hk_eqv cli-rgt-silent "$_hka" rgt && [ ! -s "$EQ/cli-rgt-silent.cl.out" ] && hk_has cli-rgt-silent st '== ./.recover-credit.snap.<run>'; then
+    ok "cli-rgt-silent: the program allows the mandated snapshot Read without a word and records its credit, exit 0, exactly as the in-process call does"
+  else bad "cli-rgt-silent: the program and the in-process call differ, or the outcome is not a silent credit ($(eq_twin cli-rgt-silent))"; fi
+  if hk_eqv cli-rgt-rewrite "$_hkg" rgt && hk_has cli-rgt-rewrite out '"updatedInput"' '"offset":1' "$HKW/.claude/skills/ai-dlc/steps/dev-story.md" \
+     && hk_has cli-rgt-rewrite st '== ./.read-intent/S__lead__'; then
+    ok "cli-rgt-rewrite: the program gives a whole Read of a step file offset 1 through updatedInput and records the intent, exit 0, exactly as the in-process call does"
+  else bad "cli-rgt-rewrite: the program and the in-process call differ, or the outcome is not the updatedInput rewrite ($(eq_twin cli-rgt-rewrite))"; fi
+  if hk_eqv cli-rgt-deny "$_hka" rgt && hk_has cli-rgt-deny out '"permissionDecision": "deny"' _bmad-output/pipeline-snapshot.md; then
+    ok "cli-rgt-deny: the program denies a Bash call before the mandated Reads and names the snapshot, exit 0, exactly as the in-process call does"
+  else bad "cli-rgt-deny: the program and the in-process call differ, or the outcome is not the deny ($(eq_twin cli-rgt-deny))"; fi
 fi
 
 # 41, plus the gate-left assertion (G2), the 30 gate-leave assertions (G3) and the cli cells when their subjects are

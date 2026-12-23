@@ -71,7 +71,7 @@ Execute this 5-step procedure in order:
    waited on by ending the turn, and nothing is dispatched while it runs.
 2. Finalize the pipeline snapshot — one last update capturing
    anything not yet reflected, including the stopped-teammate
-   record from Step 1. Then commit any in-flight work, including
+   record from Step 1. Then, before committing, call the advisor for the Step 3 push under SKILL.md Rule 32 touchpoint I, and commit any in-flight work, including
    work teammates left in the working tree, and the finalized snapshot
    in one call: `bash scripts/ai-dlc/handoff-run.sh commit`. It stages the
    whole tree (`git add -A`, `_bmad-output/` included,
@@ -82,7 +82,7 @@ Execute this 5-step procedure in order:
 3. Push the current branch to origin
    (`git push -u origin HEAD`) so the Step 2 commit and the finalized
    state reach the remote and are not stranded on this machine.
-   SKILL.md Rule 32 touchpoint I applies before the push.
+   SKILL.md Rule 32 touchpoint I applies before the push, and the Step 2 consult is this push's touchpoint I consult.
    A directed handoff authorises this push; the lead does not ask the operator for a go-ahead again.
    **Never `--no-verify`**: the pre-push hook runs on every pipeline push, whatever the change
    set, and `ai-dlc-advisor-gate.sh` denies the flag.

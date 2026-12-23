@@ -31,6 +31,8 @@
 #      ignored entry marker survives) and pauses; a dirty pipeline root alone is committed first and the remedy applies;
 #      where it then declines, HEAD goes back to the recorded sha with the root's changes unstaged, and it pauses; a
 #      marker found one pipeline-root commit past its sha (a blocked stopped there) returns HEAD to it, then decides.
+#   W11 clear-pause: a present flag is removed and an absent one is left absent, both exit 0 printing the absolute path; a flag
+#      that cannot be removed (a directory) is exit 1 naming it.
 # No assertion reads a clock, a sleep or a count that moves with load.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
@@ -183,6 +185,19 @@ if [ "$RC" = 0 ] && [ "$(world_git -C "$W2I" rev-list --count "$_b..HEAD")" = 1 
   ok "W2i: commit with the excluded paths present and gitignored is exit 0, makes the commit and leaves both paths out"
 else bad "W2i: ignored excluded paths (rc=$RC): $(cat "$T/hr.err") / HEAD carries: $(tr '\n' ' ' <<<"$_tree")"; fi
 
+# --- W11: clear-pause ---------------------------------------------------------------------------------------
+W11F="$W0/_bmad-output/pipeline-paused.flag"; : > "$W11F"; marker "$W0"
+hr "$W0" clear-pause; _r1=$RC; _o1="$(cat "$T/hr.out")"; _f1=gone; [ ! -e "$W11F" ] || _f1=present
+hr "$W0" clear-pause
+if [ "$_r1$RC" = 00 ] && [ "$_f1" = gone ] && [ ! -e "$W11F" ] && [ "$_o1" = "handoff-run: clear-pause: the pause flag is absent: $W11F" ] \
+   && [ "$(cat "$T/hr.out")" = "$_o1" ] && [ -f "$W0/_bmad-output/.handoff-in-progress" ]; then
+  ok "W11: clear-pause removes a present pause flag, and answers the same over an absent one: exit 0, the absolute path printed, the entry marker kept"
+else bad "W11: clear-pause (rc $_r1 then $RC, flag $_f1 after the first): [$_o1] [$(cat "$T/hr.out" "$T/hr.err")]"; fi
+mkdir "$W11F"; hr "$W0" clear-pause
+if [ "$RC" = 1 ] && [ -d "$W11F" ] && grep -qF "REFUSED: the pause flag is still present: $W11F" "$T/hr.err"; then
+  ok "W11: clear-pause over a flag rm cannot remove is exit 1 naming the path"
+else bad "W11: clear-pause over an unremovable flag (rc=$RC): $(cat "$T/hr.out" "$T/hr.err")"; fi
+rmdir "$W11F"; rm -f "$W0/_bmad-output/.handoff-in-progress"
 # W2n: .claude/worktrees NOT ignored and holding a repository with no commit. The staging must not walk inside the
 # excluded directory (git add exits 1 there: "does not have a commit checked out").
 W2N="$(mkworld w2n)" || { echo "FIXTURE BROKEN: world w2n not built" >&2; exit 2; }

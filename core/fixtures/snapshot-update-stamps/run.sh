@@ -108,6 +108,8 @@
 #              that reaches the root by a symlink: the check runs for both
 #   HISTNL       --move-to-history onto a history file with no final newline: its last record and the
 #              `## [MOVED` heading are each a whole line; the twin that ends in a newline gains no blank line
+#   HELP         a bare --help is under 40 lines and carries every op name the unknown-argument refusal lists, no other;
+#              --help <op> prints that op's usage lines whole, continuation included
 # CLOCK AND BACKGROUND, per arm: only LOCKWAIT runs a background process, and it blocks on the
 # writer's own file and on `wait`, never on a sleep's length; its poll loop is bounded by the writer
 # being alive. LOCKSTALE's dead pid is a subshell reaped before the lock is seeded. No arm reads the
@@ -1101,6 +1103,21 @@ eq_check "$p" 1 "validate-mandatory-rules.sh, a snapshot with no pipeline-positi
 p="$WORK/eqv-cli-cont-ok"; seed "$p" 0 >/dev/null; mkdir -p "$p/home"
 EQ_PROG="$CONT_HOOK"; EQ_ID=cli-cont-ok; EQ_IN='{"session_id":"t","transcript_path":""}'; EQ_CWD=""; EQ_LOCK=0; EQ_ARGS=()
 eq_check "$p" 0 "ai-dlc-continue.sh, an active pipeline's Stop"
+
+# HELP: the bare --help against the refusal's own op list, unique names (`--set` has two usage lines), and one op whole.
+hb="$(AI_DLC_PROJECT_ROOT="$p" snu_run "$PROG" --help 2>&1)"; hbrc=$?
+hu="$(AI_DLC_PROJECT_ROOT="$p" snu_run "$PROG" --no-such-op 2>&1)"; hurc=$?
+hc="$(AI_DLC_PROJECT_ROOT="$p" snu_run "$PROG" --help close-item 2>&1)"; hcrc=$?
+hb_ops="$(sed -n 's/^  \(--[a-z-]*\) .*/\1/p' <<<"$hb" | sort -u)"
+hu_ops="$(sed -n 's/^.*; the ops are: //p' <<<"$hu" | tr ' ' '\n' | grep -e '^--' | sort -u)"
+hb_n="$(grep -c . <<<"$hb")" || hb_n=0
+hc_x="$(awk '/^#   --close-item /{f=1;print;next} /^#   -/{f=0} f' "$PROG")"
+if [ "$hbrc" = 0 ] && [ "$hurc" = 2 ] && [ "$hb_n" -lt 40 ] && [ "$(grep -c . <<<"$hu_ops")" -gt 10 ] && [ "$hb_ops" = "$hu_ops" ] \
+   && grep -qF 'usage: snapshot-update.sh [--snapshot <path>] <op>' <<<"$hb" && [ "$(tail -1 <<<"$hb")" = "snapshot-update.sh --help <op> prints that op's usage lines whole." ]; then
+  ok "HELP: a bare --help prints $hb_n lines: the call form, a line for each op the unknown-argument refusal lists, the pointer to --help <op>"
+else bad "HELP: bare --help rc=$hbrc, $hb_n lines, ops [$(tr '\n' ' ' <<<"$hb_ops")] against the refusal's (rc=$hurc) [$(tr '\n' ' ' <<<"$hu_ops")]"; fi
+if [ "$hcrc" = 0 ] && [ "$(grep -c . <<<"$hc")" = 2 ] && [ "$hc" = "$hc_x" ]; then ok "HELP: --help close-item prints its usage line and its continuation, as the header carries them"
+else bad "HELP: --help close-item rc=$hcrc printed [$hc]"; fi
 
 left="$(ls -a "$WORK"/*/_bmad-output 2>/dev/null)"
 n_out="$(grep -c 'pipeline-snapshot\.md$' <<<"$left")" || n_out=0

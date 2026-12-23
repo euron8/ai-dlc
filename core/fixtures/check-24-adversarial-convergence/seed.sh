@@ -1064,6 +1064,42 @@ pass "$TARGET/capped-prefix-walked/s1-adversarial-p4.md" 4 1 1 1 EXIT_CONDITION_
 record "$TARGET/capped-prefix-walked/s1-resolution-p4.md" s1-adversarial-p4.md CHANGE_APPROACH f004 PENDING-REPAIR-000 4000 4100 \
   "reframed the disputed section" '2026-07-12T05:00:00Z | "Cut the claim and re-verify"'
 
+# --- timed-*: a capped p3 whose record is released by a decision that proceeded on its timer --------------------
+# Each case is a project of its own (its `_bmad-output/`, its pending entry, its transcript directory `t/`), all on fixed
+# past times: p3 at 03:00Z, the block at 04:00Z, its stated time 04:30Z, the record written at 04:40Z. p3 carries a
+# CRITICAL, so the cap is the live stop. Each refused case is one property from timed-ok.
+timed_line() { # <ts> <stop_reason> <content json> -> one lead record
+  printf '{"type":"assistant","timestamp":"%s","entrypoint":"cli","message":{"stop_reason":"%s","content":[%s]}}\n' "$1" "$2" "$3"; }
+timed_case() { # <case> <heading: yes|no> <badged kind> <record written at>
+  local d="$TARGET/$1" e
+  e="$(printf '\342\200\224')"
+  capped "$1" s1
+  mkdir -p "$d/_bmad-output" "$d/docs/escalations" "$d/t"
+  record "$d/s1-resolution-p3.md" s1-adversarial-p3.md CHANGE_APPROACH f003 f004 4000 4100 "reframed the disputed section" ""
+  awk '{ print } /^resolution: / { print "timed_decision: DP-1-1" }' "$d/s1-resolution-p3.md" > "$d/r" && mv "$d/r" "$d/s1-resolution-p3.md"
+  printf '# Pending\n\n## [S1-1] lead\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation -- how p3 resolves\n**Veto window:** open %s DP-1-1\n**Proceeds at:** 2026-07-12T04:30:00Z\n' "$e" \
+    > "$d/docs/escalations/pending.md"
+  { timed_line 2026-07-12T03:30:00Z tool_use '{"type":"text","text":"p3 is in."}'
+    [ "$2" = no ] || timed_line 2026-07-12T04:00:00Z end_turn "{\"type\":\"text\",\"text\":\"The cap stands on \`s1-adversarial-p3.md\`.\\n\\nDECISION PENDING $e DP-1-1 $e proceeding on (Recommended) at 04:30Z unless you answer\\n- $3: the one I recommend (Recommended)\\n- REVERT_REPAIR: the other\"}"
+    timed_line "$4" tool_use '{"type":"tool_use","id":"w1","name":"Write","input":{"file_path":"/p/s1-resolution-p3.md"}}'
+  } > "$d/t/lead.jsonl"
+}
+timed_case timed-ok       yes CHANGE_APPROACH 2026-07-12T04:40:00Z
+timed_case timed-nohead   no  CHANGE_APPROACH 2026-07-12T04:40:00Z
+timed_case timed-kind     yes CUT_SCOPE       2026-07-12T04:40:00Z
+timed_case timed-earlyact yes CHANGE_APPROACH 2026-07-12T04:05:00Z
+timed_case timed-twice    yes CHANGE_APPROACH 2026-07-12T04:40:00Z
+sed 's/s1-adversarial-p3\.md/s1-adversarial-p2.md/' "$TARGET/timed-twice/s1-resolution-p3.md" > "$TARGET/timed-twice/s1-resolution-p2.md"
+# The gate reads a record only once a later pass declares it, so these four carry a converged p4 citing theirs.
+timed_p4() { pass "$TARGET/$1/s1-adversarial-p4.md" 4 0 0 0 EXIT_CONDITION_MET 0 f004 s1-resolution-p3.md 2026-07-12T04:50:00Z; }
+timed_case timed-gnohead  no  CHANGE_APPROACH 2026-07-12T04:40:00Z; timed_p4 timed-gnohead
+timed_case timed-late     yes CHANGE_APPROACH 2026-07-12T04:40:00Z
+printf '## 2026-07-12T05:00:00Z -- (none)\n- Session: s\n- Pending decision: DP-1-1\n\n```text\nno, revert it\n```\n' > "$TARGET/timed-late/_bmad-output/operator-requests-history.md"
+timed_p4 timed-late
+timed_case timed-gate     yes CHANGE_APPROACH 2026-07-12T04:40:00Z; timed_p4 timed-gate
+timed_case timed-reversed yes CHANGE_APPROACH 2026-07-12T04:40:00Z; timed_p4 timed-reversed
+printf '**Reversed:** 2026-07-12T05:10:00Z\n' >> "$TARGET/timed-reversed/docs/escalations/pending.md"
+
 # --- after-*: the record's after fields ------------------------------------------------------------------
 # after_head writes p1 and a hard-blocked p2; after_rec writes the record resolving p2. The two operator quotes are
 # the ones the ceiling cases cite. Each refused case has a twin that differs from it in the after value alone.

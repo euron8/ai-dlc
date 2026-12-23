@@ -85,8 +85,8 @@ Step 1 leaves local `main` where it was; `retro-close.sh land` fast-forwards it 
 **Analyst dispatch binding — read once, applies to every dispatch in this
 file.** Where a step below says "dispatch an `analyst`", it means: the Agent
 tool, bound to the analyst role file `.claude/team-roles/analyst.md` per
-SKILL.md Rule 19 — both bindings, `model` and the standing role-contract Read
-line. The subagent writes its artifact and returns only
+SKILL.md Rule 19 — both bindings, `model`, and the standing role-contract Read
+line only when the dispatch does not select the role's rendered definition. The subagent writes its artifact and returns only
 `{artifact_path, summary, gaps}`, and its gaps are also in the `## Gaps` section of the artifact, except where a dispatch names a carrier: there the gaps go in the carrier and not in the artifact; an absent artifact at the brief's path is
 non-delivery → the lead re-dispatches. Every dispatch is conditional on
 `planning_offload: on` (the default); with it `off`, the lead does that read

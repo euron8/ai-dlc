@@ -248,7 +248,7 @@ closes the "absent verdict reads as pass" hole.
 
 **Dispatch** ONE `gate-adjudicator` (or N worklist shards, "Shard the worklist" below), `Agent` tool, `run_in_background: true` (Rule 29 — it must
 not block the operator), bound to `.claude/team-roles/gate-adjudicator.md` per SKILL.md Rule 19
-(both bindings: `model` and the standing role-contract Read line). Give it: the `gate_type`, the
+(both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition). Give it: the `gate_type`, the
 `gate_nonce`, the `gate_series_id` decided by the same-series rule in `gate-validation.md` "At gate entry", the verdict output path, and the artifact roots it may read: at planning, story and sprint-review the output of `scripts/ai-dlc/validate-gate-adjudication.sh --read-roots <gate_type> --sprint <N>`, pasted verbatim, or the lead's own choice when it prints NONE; at implementation and retro the lead's own choice. When the gate is dispatched for exactly one story, the brief also carries a `story: <story-index>` line naming it, the only source of the series id's slug; a gate dispatched over several stories, or over none, carries no `story:` line. At an implementation gate 3 the brief also carries `gate-plan: <the g3 plan path>`; the dispatch guard denies it without one. It derives its own
 worklist with `scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type>` (the SAME derivation
 Check 26 uses), reads each escalated check's body in `gate-validation.md` as the spec, and writes
@@ -341,7 +341,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    step's source-fidelity check if it names one. Its shape follows the subject. A sharded
    round (the seats x parts, seats x sections and seats x subject-parts cases below) is
    per-seat role-bound `Agent` spawns, one per (seat, ordinal) plus one cross agent per
-   seat, each bound by its Rule 19 role-contract line, spawned by the lead or by a
+   seat, each bound per Rule 19 (its role-contract line only when the dispatch does not select the role's rendered definition), spawned by the lead or by a
    round-dispatcher under Rule 28 ("A wide round is run by a round-dispatcher."), and never
    the `/bmad-party-mode` Skill. An unsharded round is
    `/bmad-party-mode --mode subagent --non-interactive` through the Skill tool, its seats
@@ -449,7 +449,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    cited-paths block above is saved to a file and passed as `--cited-paths`. On every
    axis (seats x parts, seats x sections, seats x subject-parts) a per-ordinal seat brief carries
    the line `shard: <i>/<K> <part-key>` and a cross seat brief `shard: cross/<K> g1/1 <ordinals>`.
-   Each seat is dispatched with the prompt the generator prints for it: its `role: <seat>` line,
+   Each seat is dispatched with the prompt the generator prints for it, whole: the role-contract line when the script prints one, its `role: <seat>` line,
    then its `Brief: <brief path>` line. A seat dispatch whose prompt names its own seat file
    (`_bmad-output/party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md`) while it yields neither a
    `--mark` file, through `Brief:`, nor a `<i>/<K>` or `cross/<K>` shard line is refused at
@@ -757,7 +757,7 @@ a one-member pass is dispatched by the lead. The cross shard is briefed
 `shard: cross/<K> g1/1 <ordinals>` with every ordinal 1..K of the map's K ("Validation cycle" item 1,
 "The cross agent"), writes `cross.md`, and goes out in the same waves as the parts.
 Agent tool, bound to `.claude/team-roles/adversary.md` per
-SKILL.md Rule 19 (both bindings: `model` and the standing role-contract Read line). Give it: the
+SKILL.md Rule 19 (both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition). Give it: the
 artifact path under review, the canonical output path, the pass number, and — on pass 2+ — the
 PRIOR pass's findings and the repair record, because pass 2+ reviews the REPAIR, not the document
 again. A sharded pass after the series' first dispatches only the parts
@@ -924,17 +924,21 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
 
 1. **STOP.** No further pass on the artifact as it stands. Do not dispatch a remediator: a repair
    on unchanged scope is what diverged, and running one now is the failure repeating.
-2. **ADJUDICATE.** Escalate to the operator (Rule 11(a)). **The operator picks the kind.**
+2. **ADJUDICATE.** File the adjudication as a timed pending decision (`rule-bodies/rule-11.md`, section
+   proceed after a 30-minute veto window). **The lead recommends the kind; the operator may veto it.**
 
-   **Present a DECISION, not the findings.** The operator is being asked for one thing — which
+   **Present a DECISION, not the findings.** The operator is being shown one thing — which
    resolution KIND — and everything that is not that question is material they must read past to
    answer it. Emit, in this order and nothing else:
 
    a. **One sentence naming the decision.** Not the finding, not its severity, not how the pass
       graded it: the choice in front of them. *"Do I fix two sentences in the spec, or delete
       them, before the discovery step closes?"*
-   b. **An `AskUserQuestion` with 2–4 options** (the constraint and why the
-      harness enforces it are in `SKILL.md`'s Rule 3 pause-point section)**.** Each option carries its resolution KIND, the
+   b. **The `DECISION PENDING` block with 2–4 option lines, never an `AskUserQuestion`.** First run
+      `bash scripts/ai-dlc/validate-adversarial-convergence.sh --series <the series prefix> --kind-check` and
+      offer only the kinds it prints as `RUNNABLE`. The text above the block's heading names the pass being
+      resolved by its file name, in backticks. Each option line opens with its resolution KIND token
+      (`CUT_SCOPE`, `REVERT_REPAIR`, `CHANGE_APPROACH`, `RESTART_CYCLE`, `REOPEN_AFTER_MET`), then carries the
       concrete edit it authorizes, and what it costs. An option the lead has not worked out well
       enough to state that way is not an option yet — work it out or drop it.
    c. **Exactly one option marked `(Recommended)`, with the one reason.** A menu with no
@@ -944,7 +948,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       `locked_requirements_touched:` names an entry — **still mark one option
       `(Recommended)`, and state each option's effect on that entry**, including the value it
       leaves in force (SKILL.md Rule 11(a)). The locked value is an operator-owned value: the
-      operator decides it. Cite the pass artifact the decision arises from by `path:line`.
+      operator may veto it. Cite the pass artifact the decision arises from by `path:line`.
 
    Where a repair weakened something LOAD-BEARING — an AC, a predicate, a guard, a
    `LOCKED_REQUIREMENTS` entry; test: *after the edit, can the check still FAIL?* — say so in (a),
@@ -969,7 +973,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    <!-- ADVERSARIAL_RESOLUTION v1
    resolves: <path of the DIVERGENT_HARD_BLOCK pass>
    resolution: REVERT_REPAIR | CHANGE_APPROACH | CUT_SCOPE | RESTART_CYCLE | REOPEN_AFTER_MET
-   adjudicated_by: operator
+   adjudicated_by: operator | timed
    artifact: <path of the artifact under review>
    artifact_sha_before: <MUST equal the resolved pass's artifact_sha>
    artifact_sha_after:  <sha256 after the resolution>
@@ -978,11 +982,18 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    scope_delta: <what changed, concretely>
    locked_requirements_touched: <none | entries + the operator's authorization>   # absent reads as none
    operator_authorization: <ISO-8601 UTC ts of the operator's message> | "<verbatim quote of it, >=12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>"
+   timed_decision: <DP-<s>-<n>, the decision that proceeded on its timer; absent when the operator answered>
    options_presented: <int, >=2>   # how many resolution options step 2(b) put to the operator
    recommended_option: <the one you marked (Recommended), named so the operator's reply identifies it>
    archive: <dir>            # RESTART_CYCLE only
    ADVERSARIAL_RESOLUTION_END -->
    ```
+
+   **Fill exactly one of `operator_authorization:` and `timed_decision:`.** `timed_decision:` when the
+   block's stated time passed with no answer, written after the entry's `**Proceeded:**` line; `operator_authorization:` when the operator answered.
+   `resolution:` is the kind the block's `(Recommended)` line opens with. Until the stated time, name this
+   record's file in no Write, Edit or Bash call. One decision releases one record: a later stop is put on a
+   block of its own, under a new id.
 
    | kind | what it means | what the gate checks |
    |---|---|---|
@@ -1005,7 +1016,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    1. Write the record with the literal `PENDING`, alone, as the whole value of
       `artifact_sha_after` and of `artifact_bytes_after`. Fill every other field. No other kind
       accepts `PENDING`.
-   2. Clear the pause flag (`rm -f _bmad-output/pipeline-paused.flag`), then dispatch the repair the
+   2. Clear the pause flag (`bash scripts/ai-dlc/handoff-run.sh clear-pause`, as its own Bash call, which must exit 0), then dispatch the repair the
       record authorizes.
    3. When the repair is done, replace both `PENDING` values with the sha256 and the byte count of
       the files on disk, in the form the record's `artifact_sha_before` and `artifact_bytes_before`
@@ -1031,8 +1042,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
 
    The block lifts on the same pass the moment it does — it never denies the verification pass
    a record was written to authorize — and it does not apply once the series stamps
-   `EXIT_CONDITION_MET`. If the operator judges a document genuinely needs more:
-   `AI_DLC_RESOLUTION_CEILING`.
+   `EXIT_CONDITION_MET`. If a document genuinely needs more, file the raise of
+   `AI_DLC_RESOLUTION_CEILING` as a timed pending decision.
 
    **`EXIT_CONDITION_MET` IS A FREEZE POINT, AND THE CYCLE IS ORDERED.** Rule 8's intensity
    arrow is a sequence — Party Mode → Advanced Elicitation → Adversarial Review — so
@@ -1101,8 +1112,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       from `.claude/skills/bmad-spec/SKILL.md`; update the `prd.md` sprint-block FR in the same dispatch.
    3. For that scope change, write ONE `REOPEN_AFTER_MET` record above, `artifact_sha_before` =
       the notarized sha and `artifact_sha_after` = the disk sha, whose `scope_delta` names the
-      `CAP-<n>` or `FR-S<N>-<n>` it moves. It is operator-authorized under F6; a Tier-2
-      `DECIDED_AUTONOMOUSLY` is not authorization.
+      `CAP-<n>` or `FR-S<N>-<n>` it moves. It carries `operator_authorization:` or
+      `timed_decision:` like every record; a Tier-2 `DECIDED_AUTONOMOUSLY` entry alone is not authorization.
    4. Run ONE verify pass in the same series citing that record in `resolves_divergence:`. It is
       terminal and notarizes the bytes on disk.
 
@@ -1113,9 +1124,10 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    procedure to this file, so this is where it belongs — but the constraint, not the
    taxonomy, is what decided it.
 
-   **`operator_authorization` is a CITATION, required for EVERY kind, and verified.** A
-   resolution CLEARS a HARD_BLOCK, and a hard block is operator-gated by design (only the
-   operator may adjudicate). So the field is not free text — it is a *timestamp* plus a
+   **EVERY kind requires `operator_authorization` or `timed_decision`, and both are verified.** A
+   resolution CLEARS a HARD_BLOCK, so it rests on the operator's words or on a decision they were shown
+   and did not veto. For `timed_decision`, Check 24 reads the block, its wait and the operator's silence
+   from the session transcript. `operator_authorization` is not free text — it is a *timestamp* plus a
    *verbatim substring* of the operator's own message, and Check 24 checks that substring
    against the harness-owned session transcript using the genuine-operator predicate (the same
    one Rule 29 uses). If no genuine operator message in the pause window contains those words,
@@ -1154,7 +1166,7 @@ pass, and `gate-validation.md` "Gate Failure" after a check fails. **The lead do
 artifact itself** — it is the most context-saturated agent in the pipeline and repairs from a
 compacted summary, not the document. (Rationale + the measurement: notes R35.)
 
-**Generate the member briefs of a round.** Run `scripts/ai-dlc/gen-round-briefs.sh` for the member briefs of every round and for the beat-join command with the `--shard-header` flag its kind owns (convergence for a review round, elicitation for an elicitation round, none for a repair round); never hand-write them. A repair round's cross shard never joins the parallel round: put its finding tokens in `<findings dir>/cross.txt`, and after the parallel join prints `PLAN-FILE:`, run `gen-round-briefs.sh` again with the same arguments plus `--plan-file <that path>`. The FIRST run adds each cross.txt token to `<shard dir>/.findings-partition` as a `serial` row with files `-` unless the lead's own route file already names it, so the join deals every cross finding to exactly one `CROSS:` plan item (a `LANE-ITEM` or a `FANIN` line) and CROSS-OPEN sees it; no cross.md is dispatched, so the lane join never sees a cross shard's edit. The SECOND run refuses a cross.txt token with no or two such items and writes `cross.brief`, a note to append to the brief of each lane and the fan-in remediator carrying a `CROSS:` item; run the lane join over the lane parts with the `--artifact`, `--pass` and `--artifact-path` it prints.
+**Generate the member briefs of a round.** Run `scripts/ai-dlc/gen-round-briefs.sh` for the member briefs of every round and for the beat-join command with the `--shard-header` flag its kind owns (convergence for a review round, elicitation for an elicitation round, none for a repair round); never hand-write them, and dispatch each member you spawn yourself with the prompt block the script prints for its brief, or as the line printed in place of that block says. A repair round's cross shard never joins the parallel round: put its finding tokens in `<findings dir>/cross.txt`, and after the parallel join prints `PLAN-FILE:`, run `gen-round-briefs.sh` again with the same arguments plus `--plan-file <that path>`. The FIRST run adds each cross.txt token to `<shard dir>/.findings-partition` as a `serial` row with files `-` unless the lead's own route file already names it, so the join deals every cross finding to exactly one `CROSS:` plan item (a `LANE-ITEM` or a `FANIN` line) and CROSS-OPEN sees it; no cross.md is dispatched, so the lane join never sees a cross shard's edit. The SECOND run refuses a cross.txt token with no or two such items and writes `cross.brief`, a note to append to the brief of each lane and the fan-in remediator carrying a `CROSS:` item; run the lane join over the lane parts with the `--artifact`, `--pass` and `--artifact-path` it prints.
 
 When the generator prints `WARNING: .claude/skills/<skill>/SKILL.md is missing`, install that skill and run the generator again before dispatching. A round whose shards report the file missing did not run elicitation: run it again once the skill is installed.
 
@@ -1167,8 +1179,8 @@ requirements gate, and on `carry-over` at the architecture gate, repairs a FAILE
 under the gate record name (`join-remediator-shards.sh --subject <N> --artifact gate-<type> --pass <M>`,
 "Shard the requirements subject's repair" below).
 Agent tool, bound to
-`.claude/team-roles/remediator.md` per SKILL.md Rule 19 (both bindings: `model` and the
-standing role-contract Read line). Together the remediators take that pass's WHOLE set: every
+`.claude/team-roles/remediator.md` per SKILL.md Rule 19 (both bindings: `model`, and the
+standing role-contract Read line only when the dispatch does not select the role's rendered definition). Together the remediators take that pass's WHOLE set: every
 finding of the adversarial pass, or every FAILED check of the gate pass.
 
 **Adversarial repair name.** The adversarial repair record carries no round word: its shard dir is `shards/<artifact>-repair-p<M>/` and its record `<artifact>-repair-p<M>.md`, never `<artifact>-adversarial-repair-p<M>` or `<artifact>-adversarial-p<k>-repair-p<M>`, and the join refuses an artifact ending in `-adversarial`, since arm H of `validate-adversarial-convergence.sh` reads only the first name.
@@ -1751,14 +1763,14 @@ carry the no-human-present additions:
    `.beat-inflight` lease is live.
 2. Finalize the pipeline snapshot — one last update capturing
    in-flight state, current sub-step, and the stopped-teammate
-   record from Step 1. Then commit any in-flight work, including work
+   record from Step 1. Then, before committing, call the advisor for the Step 3 push under SKILL.md Rule 32 touchpoint I, and commit any in-flight work, including work
    teammates left in the working tree, and the finalized snapshot in one
    call: `bash scripts/ai-dlc/handoff-run.sh commit`. `steps/handoff.md`
    step 2 states what it stages and refuses.
 3. Push the current branch to origin
    (`git push -u origin HEAD`) so the Step 2 commit and the finalized
    state reach the remote and are not stranded on this machine.
-   SKILL.md Rule 32 touchpoint I applies before the push.
+   SKILL.md Rule 32 touchpoint I applies before the push, and the Step 2 consult is this push's touchpoint I consult.
    A directed handoff authorises this push; the lead does not ask the operator for a go-ahead again.
    **Never `--no-verify`**: the pre-push hook runs on every pipeline push, whatever the change
    set, and `ai-dlc-advisor-gate.sh` denies the flag.

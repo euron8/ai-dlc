@@ -1,33 +1,6 @@
-# Every program start of the PreToolUse hook: one per world or payload whose deny, allow or log entry is read from the
-# hook as the harness runs it. The other cells ask ack_main in process.
+# The PreToolUse hook runs in process (run.sh ask_ack -> ack_main). It exits 0 with an empty stderr on every path driven, so
+# its cli cells are its stdout outcomes: a deny, silence, and additionalContext on an allowed call. Each is compared with
+# the in-process call on stdout, stderr, exit and the state left (run.sh section 14).
 cli core/hooks/ai-dlc-acknowledge.sh cli-divergent
-cli core/hooks/ai-dlc-acknowledge.sh cli-divergent-unflagged
-cli core/hooks/ai-dlc-acknowledge.sh cli-stalled
 cli core/hooks/ai-dlc-acknowledge.sh cli-resolved
-cli core/hooks/ai-dlc-acknowledge.sh cli-paused-record
-cli core/hooks/ai-dlc-acknowledge.sh cli-paused-brief
-cli core/hooks/ai-dlc-acknowledge.sh cli-paused-snapshot
-cli core/hooks/ai-dlc-acknowledge.sh cli-paused-history
-cli core/hooks/ai-dlc-acknowledge.sh cli-paused-update
-cli core/hooks/ai-dlc-acknowledge.sh cli-touched
-cli core/hooks/ai-dlc-acknowledge.sh cli-no-validator
-cli core/hooks/ai-dlc-acknowledge.sh cli-no-sprint
-cli core/hooks/ai-dlc-acknowledge.sh cli-decoy-converged
-cli core/hooks/ai-dlc-acknowledge.sh cli-decoy-in-progress
-cli core/hooks/ai-dlc-acknowledge.sh cli-ceiling
-cli core/hooks/ai-dlc-acknowledge.sh cli-effects
-cli core/hooks/ai-dlc-acknowledge.sh cli-pend-8-7
-cli core/hooks/ai-dlc-acknowledge.sh cli-pend-9-7
-cli core/hooks/ai-dlc-acknowledge.sh cli-pend-8-7-9
-cli core/hooks/ai-dlc-acknowledge.sh cli-pend-8-7-8
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-notoken
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-bound
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-from-p2
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-inprog
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-norecord
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-record
-cli core/hooks/ai-dlc-acknowledge.sh cli-cap-badrecord
-cli core/hooks/ai-dlc-acknowledge.sh cli-era-between
-cli core/hooks/ai-dlc-acknowledge.sh cli-era-bound
-cli core/hooks/ai-dlc-acknowledge.sh cli-era-merge-before
-cli core/hooks/ai-dlc-acknowledge.sh cli-era-merge-after
+cli core/hooks/ai-dlc-acknowledge.sh cli-unadj

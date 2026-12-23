@@ -5,6 +5,7 @@
 # SKILL.md is read by assertion 10, which binds its INITIALIZATION resume pair to the
 # acknowledge hook's.
 !core/hooks/ai-dlc-pause.sh
+!core/hooks/ai-dlc-notify.sh
 !core/hooks/ai-dlc-continue.sh
 !core/hooks/ai-dlc-acknowledge.sh
 !core/hooks/ai-dlc-escalation-delivery.sh

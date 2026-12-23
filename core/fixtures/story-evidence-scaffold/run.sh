@@ -1389,9 +1389,10 @@ if gsel rbriefs; then
     mkdir -p "$RB_W/spec/feat" "$RB_W/pa" || bad "RBRIEFS-SINGLE: FIXTURE BROKEN -- cannot make the spec world"
     printf 'spec\n' > "$RB_W/spec/feat/SPEC.md"; printf -- '- (decision) d1\n' > "$RB_W/spec/feat/.memlog.md"
     printf 'requirements-p2/2.md#F-3 (MAJOR)\n' > "$RB_W/find/single.txt"
-    rb_g="$(rb_in "$PWD" --round repair-single --sprint 9 --artifact requirements --pass 2 --deliverable "$RB_W/pa/requirements-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/spec/feat/SPEC.md" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-out")"; rb_grc=$?
-    rb_gn="$(rb_in "$PWD" --round repair-single --sprint 9 --artifact prd --pass 2 --deliverable "$RB_W/pa/prd-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/pa/prd.md" --out-dir "$RB_W/single-nospec")"; rb_gnrc=$?
-    rb_gb="${rb_g#Brief: }"; rb_gnb="${rb_gn#Brief: }"
+    rb_so="_bmad-output/planning-artifacts/s9/rounds"
+    rb_g="$(rb_in "$RB_W" --round repair-single --sprint 9 --artifact requirements --pass 2 --deliverable "$RB_W/pa/requirements-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/spec/feat/SPEC.md" --subject "$RB_W/pa/prd.md" --out-dir "$rb_so/single-out")"; rb_grc=$?
+    rb_gn="$(rb_in "$RB_W" --round repair-single --sprint 9 --artifact prd --pass 2 --deliverable "$RB_W/pa/prd-repair-p2.md" --findings "$RB_W/find/single.txt" --subject "$RB_W/pa/prd.md" --out-dir "$rb_so/single-nospec")"; rb_gnrc=$?
+    rb_gr="$(sed -n 's/^Brief: //p' <<< "$rb_g")"; rb_gb="$RB_W/$rb_gr"; rb_gnb="$RB_W/$(sed -n 's/^Brief: //p' <<< "$rb_gn")"
     rb_rcl="Render before you mark: a finding whose fix lies in \`$RB_W/spec/feat/SPEC.md\` is repaired by appending a \`(decision)\` entry to \`$RB_W/spec/feat/.memlog.md\`"
     if [ "$rb_grc" -eq 0 ] && [ -f "$rb_gb" ] && grep -qF -- "--mark-repair $RB_W/pa/requirements-repair-p2.md 2\` as your last act." "$rb_gb" \
        && ! grep -qF -- '--mark ' "$rb_gb" && grep -qF -- "$rb_rcl" "$rb_gb" && grep -qF -- '- (event) Render 2: re-derived from memlog through <last decision>' "$rb_gb" \
@@ -1401,6 +1402,22 @@ if gsel rbriefs; then
       ok "RBRIEFS-SINGLE: the single remediator brief closes with --mark-repair and carries the render-before-mark clause for its SPEC subject; the no-SPEC brief carries no render clause and the part brief neither"
     else
       bad "RBRIEFS-SINGLE: spec rc=$rb_grc out=[$rb_g] nospec rc=$rb_gnrc out=[$rb_gn] brief=[$(tail -n 4 "$rb_gb" 2>/dev/null | cut -c1-160 | tr '\n' ' ')]"
+    fi
+    # The dispatch prompts: rb_cl <role> is the Rule 19(b) line, rb_blk <contract line or empty> <role> <brief> one block.
+    rb_cl() { printf 'Your operating contract is `.claude/team-roles/%s.md`. Read it and follow it as your FIRST action before any other work, reading it with native Read in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`.' "$1"; }
+    rb_blk() { [ -z "$1" ] || printf '%s\n' "$1"; printf 'role: %s\nBrief: %s\nRead that brief file whole and follow it.\n\n' "$2" "$3"; }
+    # The world holds no rendered definition, so the single remediator's prompt carries the line; its whole output is the prompt.
+    if [ "$rb_grc" -eq 0 ] && [ -f "$rb_gb" ] && [ "$rb_g" = "$(rb_blk "$(rb_cl remediator)" remediator "$rb_gr")" ]; then
+      ok "RBRIEFS-PROMPT: repair-single prints one dispatch prompt: the role-contract line, role: remediator, Brief: <the file it wrote>, the read instruction"
+    else
+      bad "RBRIEFS-PROMPT: repair-single rc=$rb_grc printed [$rb_g]"
+    fi
+    # An --out-dir outside the guard's brief area: the parallel run above printed one reason line per brief and no prompt, exit 0.
+    rb_np="no prompt for $RB_W/par/%s.brief: it is outside _bmad-output/planning-artifacts/, where the dispatch guard reads no brief; re-run from the project root with an --out-dir under _bmad-output/planning-artifacts/"
+    if [ "$rb_rc" -eq 0 ] && [ "$(grep '^no prompt for ' <<< "$rb_out")" = "$(printf "$rb_np\n$rb_np" 1 3)" ] && ! grep -q '^Brief:' <<< "$rb_out"; then
+      ok "RBRIEFS-PROMPT: briefs written outside _bmad-output/planning-artifacts/ print one reason line each naming the brief and the remedy, no prompt, exit 0"
+    else
+      bad "RBRIEFS-PROMPT: out-of-area run rc=$rb_rc out=[$rb_out]"
     fi
     # The same render clause defines a Render as a whole-file write with the Write tool and carries the repair of a false Render line.
     rb_rdef="A Render is one whole-file write of \`$RB_W/spec/feat/SPEC.md\` with the Write tool, by the writer that appends the Render line, made after walking every \`(decision)\` since the last true Render against the whole file; reading \`$RB_W/spec/feat/SPEC.md\` is allowed, a Render line whose writer made no Write of \`$RB_W/spec/feat/SPEC.md\` is a Hand-edit, a Bash write onto \`$RB_W/spec/feat/SPEC.md\` (redirect, \`cp\`, a script) is a Hand-edit, and when a finding, or a \`SPEC-RENDER: DEFERRED\` line, names a Render line, whether or not a \`(decision)\` follows it, you append \`- (event) Correction 2: line <n> \"<false Render line>\" was a Hand-edit\` to \`$RB_W/spec/feat/.memlog.md\` (\`<n>\` is the memlog's whole-file line number, frontmatter included), walk every \`(decision)\` since the last true Render, Write \`$RB_W/spec/feat/SPEC.md\` whole, and append \`- (event) Render 2-render: re-derived from memlog through <last decision>\`, a pass label not already in \`$RB_W/spec/feat/.memlog.md\`, all before your --mark-repair."
@@ -1637,6 +1654,14 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       ok "RBRIEFS-PARTY: 2 seats x 3 ordinals give 8 briefs, each with ONE shard: line the guard's grammar parses (i/3 and cross/3 g1/1 1,2,3), its party-mode Deliverable and one --mark the join accepts; members.tsv cross first; join.cmd --complete --since"
     else
       bad "RBRIEFS-PARTY: rc=$rb_prc shards=[$rb_psh] members=[$(head -n 2 "$rb_pd/members.tsv" 2>/dev/null | tr '\t\n' '  ')] join=[$(cat "$rb_pd/join.cmd" 2>/dev/null)] out=[$(printf '%s' "$rb_p" | head -n 3)]"
+    fi
+    # The seats have no rendered definition here, so every printed prompt opens with its own seat's role-contract line. The bound
+    # twin is RBRIEFS-ROLE's current world below.
+    rb_ppx="$(while IFS="$(printf '\t')" read -r r b _; do printf '%s\nrole: %s\nBrief: %s\n\n' "$(rb_cl "$r")" "$r" "$b"; done <<< "$rb_pmx")"
+    if [ "$rb_prc" -eq 0 ] && [ "$(sed '1,/^dispatch prompts, one per member in members.tsv order:$/d' <<< "$rb_p")" = "$rb_ppx" ]; then
+      ok "RBRIEFS-PARTY-PROMPT: a seat with no rendered definition gets the role-contract line above its role: and Brief: lines, 8 prompts in members.tsv order"
+    else
+      bad "RBRIEFS-PARTY-PROMPT: unbound seats printed [$rb_p]"
     fi
     awk 'BEGIN { for (i = 0; i < 1100; i++) print "focus line padding the brief past the guard limit" }' > "$RB_W/focus-big"
     printf '1\tstory-1-1.md\n3\tstory-2-1.md\n' > "$RB_W/map-gap"
@@ -1893,14 +1918,15 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
           esac
         }
         rv_score() {
-          local w="$WORK/rv-$1" r adv o="$WORK/rv-$1/out-$2" rv_foc="$RB_W/focus"
+          local w="$WORK/rv-$1" r adv ro="_bmad-output/planning-artifacts/s9/rounds/$2" rv_foc="$RB_W/focus"
+          local o="$w/$ro"
           [ "$1" != focus ] || rv_foc="$WORK/focus-role"
           if [ "$2" = review ]; then
             r=adversary
-            ( cd "$w" && rv_gen "$1" "$2" --round review --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$rv_foc" --shard-dir "$w/_bmad-output/planning-artifacts/s9/shards/rev" --out-dir "$o" >/dev/null 2>&1 )
+            ( cd "$w" && rv_gen "$1" "$2" --round review --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$rv_foc" --shard-dir "$w/_bmad-output/planning-artifacts/s9/shards/rev" --out-dir "$ro" > "$w/$2.stdout" 2>&1 )
           else
             r=remediator
-            ( cd "$w" && rv_gen "$1" "$2" --round repair --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --findings-dir "$RB_W/find" --shard-dir "$w/_bmad-output/planning-artifacts/s9/shards/rep" --out-dir "$o" >/dev/null 2>&1 )
+            ( cd "$w" && rv_gen "$1" "$2" --round repair --axis files --sprint 9 --artifact stories --pass 2 --map "$RB_W/map" --subject-dir "$RB_W/stories" --findings-dir "$RB_W/find" --shard-dir "$w/_bmad-output/planning-artifacts/s9/shards/rep" --out-dir "$ro" > "$w/$2.stdout" 2>&1 )
           fi
           printf 'sent=%s role=%s deliv=%s shard=%s' "$(grep -cF ".claude/team-roles/$r.md (whole file" "$o/1.brief" 2>/dev/null)" "$(grep -cxF "role: $r" "$o/1.brief" 2>/dev/null)" \
             "$(grep -c '^Deliverable: ' "$o/1.brief" 2>/dev/null)" "$(grep -c '^shard: ' "$o/1.brief" 2>/dev/null)"
@@ -1914,6 +1940,39 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
             bad "RBRIEFS-ROLE: $rv_rnd round: current=[$rv_c] edited=[$rv_e] absent=[$rv_n] drift=[$rv_d]; expected [$rv_ok] then [$rv_sent] x3"
           fi
         done
+        # The prompts those runs printed: a review round of 3 parts plus cross prints 4 blocks, each Brief: a file on disk; the bound,
+        # current world carries no role-contract line and the world with no definition one per block. The repair round briefs parts 1 and 3.
+        rv_pr() { sed '1,/^dispatch prompts, one per brief:$/d' "$WORK/rv-$1/$2.stdout"; }
+        rv_px() { # <variant> <round> <contract line or empty> <role> <brief names...> -> the expected blocks, empty when a brief is missing
+          local v="$1" rd="$2" cl="$3" r="$4" b; shift 4
+          for b in "$@"; do b="_bmad-output/planning-artifacts/s9/rounds/$rd/$b.brief"; [ -f "$WORK/rv-$v/$b" ] || return 1; rb_blk "$cl" "$r" "$b"; done
+        }
+        rv_w1="$(rv_px cur review "" adversary 1 2 3 cross)" && rv_w2="$(rv_px nodef review "$(rb_cl adversary)" adversary 1 2 3 cross)" \
+          && rv_w3="$(rv_px cur repair "" remediator 1 3)" && rv_w4="$(rv_px nodef repair "$(rb_cl remediator)" remediator 1 3)"; rv_wx=$?
+        if [ "$rv_wx" -eq 0 ] && [ "$(rv_pr cur review)" = "$rv_w1" ] && [ "$(rv_pr nodef review)" = "$rv_w2" ] \
+           && [ "$(rv_pr cur repair)" = "$rv_w3" ] && [ "$(rv_pr nodef repair)" = "$rv_w4" ]; then
+          ok "RBRIEFS-PROMPT: a review round prints 4 prompts for its 4 briefs and a repair round 2 for its 2, each Brief: on disk; the role-contract line is printed only where the definition is absent"
+        else
+          bad "RBRIEFS-PROMPT: missing-brief=$rv_wx cur review=[$(rv_pr cur review)] nodef review=[$(rv_pr nodef review)] cur repair=[$(rv_pr cur repair)] nodef repair=[$(rv_pr nodef repair)]"
+        fi
+        # An oversize brief: the focus padded past 16384 bytes; every brief embeds it, so no prompt is printed and the exit stays 0. The
+        # --out-dir is absolute and spelled with `//`: it is inside the brief area, so the reason is the size and never the area.
+        rv_bo="$WORK/rv-cur//_bmad-output///planning-artifacts/s9/rounds/big"
+        rv_bg="$(cd "$WORK/rv-cur" && rv_gen cur review --round review --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map" --subject-dir "$RB_W/stories" --focus "$RB_W/focus-big" --shard-dir "_bmad-output/planning-artifacts/s9/shards/rev" --out-dir "$rv_bo" 2>&1)"; rv_bgrc=$?
+        rv_bx="$(for b in 1 2 3 cross; do printf 'no prompt for %s/%s.brief: it is %s bytes, over the 16384 the dispatch guard reads from a Brief: line; send the bytes of that file as the prompt\n' "$rv_bo" "$b" "$(wc -c < "$rv_bo/$b.brief" | tr -d ' ')"; done)"
+        if [ "$rv_bgrc" -eq 0 ] && [ "$(grep '^no prompt for ' <<< "$rv_bg")" = "$rv_bx" ] && ! grep -q '^Brief:' <<< "$rv_bg"; then
+          ok "RBRIEFS-PROMPT: a brief over 16384 bytes, its --out-dir absolute and spelled with //, prints one reason line with its real byte count and the bytes-as-prompt remedy, no prompt, exit 0"
+        else
+          bad "RBRIEFS-PROMPT: oversize review rc=$rv_bgrc lines=[$(grep '^no prompt for ' <<< "$rv_bg")] expected [$rv_bx]"
+        fi
+        # The party twin: a bound, current seat's prompt is the two lines and nothing else.
+        rv_pp="$(cd "$WORK/rv-cur" && rv_gen cur party $(rb_pargs) --seats adversary --map "$RB_W/map" --focus "$RB_W/focus-p" --out-dir "$RB_PO" 2>&1)"; rv_pprc=$?
+        rv_ppx="$(for b in cross 1 2 3; do printf 'role: adversary\nBrief: %s/adversary-%s.brief\n\n' "$RB_PO" "$b"; done)"
+        if [ "$rv_pprc" -eq 0 ] && [ "$(sed '1,/^dispatch prompts, one per member in members.tsv order:$/d' <<< "$rv_pp")" = "$rv_ppx" ]; then
+          ok "RBRIEFS-PARTY-PROMPT: a seat whose rendered definition is current gets role: and Brief: only"
+        else
+          bad "RBRIEFS-PARTY-PROMPT: bound seat rc=$rv_pprc printed [$rv_pp]"
+        fi
         # a brief whose embedded focus names a team-roles/ path keeps its own sentence (first in the prompt), and still names its role
         rv_f="$(rv_score focus review)"
         if [ "$rv_f" = "$rv_sent" ]; then

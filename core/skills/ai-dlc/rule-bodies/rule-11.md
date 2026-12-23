@@ -13,9 +13,10 @@ is ALWAYS asked** (`bug-investigation.md` §2b): professional defaults and
 Rule 12 Tier 2 do not reach it, because Tier 2 covers choices the lead
 can carry out itself.
 
-**Put the question to the operator with `AskUserQuestion`, the
-recommended option first, and set
-NO pause flag for it.** The option
+**Put a decision to the operator on the timed route, the `#### Operator
+decisions: proceed after a 30-minute veto window` subsection below. Use
+`AskUserQuestion`, the recommended option first, only where that
+subsection says so. Neither sets a pause flag.** The option
 constraint on every `AskUserQuestion` is stated in Rule 3's pause-point
 section and is not restated here.
 
@@ -26,11 +27,10 @@ the offramp leaves: swap skipped for balances <= 0.01 token0"*, not
 when it decides a value the operator alone owns and no operator
 words fix: its options set, relax, inherit or leave in force a config
 leaf, a threshold or literal on a money path, a byte-pin, an `LR-` or
-`LRC-` id, or a `D-<n>` operator decision in the spine.** It is asked
-like every other question, with one option marked `(Recommended)` and
-every option's effect, and the operator decides it: the lead never
-decides it, files it as a pending decision or proceeds on it in the
-operator's place. A question typed as prose at the end
+`LRC-` id, or a `D-<n>` operator decision in the spine.** It is put
+like every other decision, with one option marked `(Recommended)` and
+every option's effect: the lead recommends and the operator may veto. The
+lead never decides it without putting it. A question typed as prose at the end
 of a reply, followed by ending the turn, reads as narration: the
 operator sees a paragraph of recap, not a decision that is theirs to
 take, and the decision is never taken. The tool holds the turn open, so
@@ -48,7 +48,7 @@ band, a list of entries -- and put the derivation to the operator for
 veto instead of asking for the value; when the derived value is a config
 leaf, a money threshold or literal, an address, or an `LR-` or `D-<n>`
 value, that veto question decides an operator-owned value, as above: the
-derived value is the `(Recommended)` option and the operator decides. (3) Gloss every project-internal
+derived value is the `(Recommended)` option and the operator may veto it. (3) Gloss every project-internal
 term in the question text itself: a check number, a band, a gap or
 evaluation id, a `D-<n>`, `LR-` or `FR-` id gets a plain-language clause
 saying what it is, because the operator reads the question, not the
@@ -73,7 +73,7 @@ verbatim quote of a requirement bullet, a cited entry id, a disposition
 key, failing output -- keep it unchanged and put the plain-language
 clause beside it or after the quotation, never inside the quoted text. The plain-language gloss sits beside an item's id and never replaces it.
 
-**One shape for every operator decision, the sort before asking, and no re-ask of an attested act** -- stated in full under the first four of the `#### Operator decisions` subsections that close this file; apply all four to every question you put to the operator. The last two say when a decision is filed and proceeded on instead of asked.
+**One shape for every operator decision, the sort before asking, and no re-ask of an attested act** -- stated in full under the first four of the `#### Operator decisions` subsections that close this file; apply all four to every question you put to the operator. The last three say when a decision is filed and proceeded on instead of asked, and what to do with a need no timer can take.
 
 **(b) In-flight interpretation preamble.** The first line of the
 agent's response to ANY user message that arrives during or after an
@@ -153,16 +153,18 @@ checkpoint. Record it as a Rule 12 Tier 2
 `source: recommendation`, naming the options weighed and a one-line
 reason; it reaches the operator under
 `### For Your Information` at the checkpoint, not as a question. Any
-other design choice no source settles is asked with one option
-`(Recommended)`. (iii) **A value the operator alone owns and no operator
-words fix is asked as an operator-owned value, as Rule 11(a) says** --
-a number, an address, a limit, an enable flag, a secret, wallet or
-security config: one option `(Recommended)`, and the operator decides. **The tree never
+other design choice no source settles is put on the timed route with one
+option `(Recommended)`. (iii) **A value the operator alone owns and no operator
+words fix is put as an operator-owned value, as Rule 11(a) says** --
+a number, an address, a limit, an enable flag, a wallet or
+security config: one option `(Recommended)`, and the operator may veto
+it. **The tree never
 settles a value**: a literal found in config, code or a staged artifact
 is a derivation to put for veto under Rule 11(a)'s item (2), not a
 source; and words a lead wrote into a `LOCKED_REQUIREMENTS` entry are no
-source for what they add. **Outside this sort, each asked as its own
-rule says:** the sprint-scope confirmation (`steps/route-fresh-start.md` Step 6),
+source for what they add. **Outside this sort, each put to the
+operator, on the timed route unless its second paragraph says
+otherwise:** the sprint-scope confirmation (`steps/route-fresh-start.md` Step 6),
 operator relief (Rule 11(a), `bug-investigation.md` §2b), a choice that
 moves a locked requirement's boundary (Rule 13), any Rule 12 Tier 1
 matter (a choice that contradicts an operator-approved decision, a
@@ -197,9 +199,9 @@ gives every option with its effect and the consequence of choosing it,
 and marks exactly one option `(Recommended)`, at the end of its label.
 That holds for an operator-owned value (Rule 11(a)) and for the
 sprint-scope confirmation (`steps/route-fresh-start.md` Step 6) too; the
-operator still decides them. `ai-dlc-ask-shape.sh` denies a question
-none of whose option labels ends in `(Recommended)`, and no statement in
-the question text clears that.
+operator may still veto either. `ai-dlc-ask-shape.sh` denies a question
+unless exactly one of its option labels ends in `(Recommended)`, and no
+statement in the question text clears that.
 Each premise the question states as fact carries one `path:line`
 evidence locator, in the question text or in an option's description:
 the record, artifact or command-output file that shows it, a live state
@@ -238,16 +240,22 @@ fold it into a later one, to suit the lanes.
 
 #### Operator decisions: proceed on the recommendation (Rule 11(a))
 
-**A decision whose work is cheap to redo may be put as a pending decision instead of a question.** Number it `DP-<sprint>-<n>`, file a Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, and `**Veto window:** open — DP-<sprint>-<n>`, dispatch the work under the `(Recommended)` option, then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) unless you veto`, followed only by the option lines. The Stop hook then does not raise the Rule 11(a) warning for that turn. The window stays open until you close it: read the operator's reply, clear the pause flag, record the answer, and set the window to `closed — DP-<sprint>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`. The window has no age limit and survives a resume; a resumed lead may re-ask an open decision with `AskUserQuestion`, and that answer closes it. A decision whose work is not cheap to redo is asked with `AskUserQuestion`, or filed under the next subsection when it is reversible.
+**A decision whose work is cheap to redo may be put as a pending decision instead of a question.** Number it `DP-<sprint>-<n>`, file a Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, and `**Veto window:** open — DP-<sprint>-<n>`, dispatch the work under the `(Recommended)` option, then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) unless you veto`, followed only by the option lines. The Stop hook then does not raise the Rule 11(a) warning for that turn. The window stays open until you close it: read the operator's reply, clear the pause flag, record the answer, and set the window to `closed — DP-<sprint>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`. The window has no age limit and survives a resume; an open decision is not put again with `AskUserQuestion`. A decision whose work is not cheap to redo is filed under the next subsection.
 
-Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), an operator-owned value (Rule 11(a)), a fact only the operator holds, or a change that touches a live system, a money path, a locked requirement or sprint scope; those are asked with `AskUserQuestion`.
+Cheap to redo means the work is repo-local, is undone by a revert or a re-run, and publishes nothing. It is never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator), an operator-owned value (Rule 11(a)), a fact only the operator holds, or a change that touches a live system, a money path, a locked requirement or sprint scope. A fact only the operator holds goes to the last subsection; the others go to the next subsection, which files them or keeps them as questions.
 
-#### Operator decisions: proceed after 30 minutes on a reversible decision (Rule 11(a))
+#### Operator decisions: proceed after a 30-minute veto window (Rule 11(a))
 
-**A reversible decision whose work is not cheap to redo is filed as a timed pending decision, and the lead proceeds on its recommendation after 30 minutes without an answer.** Reversible means a revert, a re-run or a later operator answer undoes it. It is never a merge, a money path, a delete or a live mutation; never a decision this sort puts outside it (Rule 12 Tier 1 matters, gate STOP adjudication, operator relief, a decision a step reserves to the operator, a locked requirement, sprint scope); never an operator-owned value (Rule 11(a)); and never a fact only the operator holds. Those are asked with `AskUserQuestion`.
+**A decision put to the operator that the previous subsection does not take, and that no step and no program holds for the operator's own words, is filed as a timed pending decision, and the lead proceeds on its recommendation after a 30-minute veto window without an answer.** That is the gate STOP adjudication of a review series (a cap, a divergence, a stall, a re-open), the raise of its ceiling, and any other such decision, whatever it touches: a money path, a live mutation, a delete, a merge, an operator-owned value (Rule 11(a)).
 
-**File it exactly as route A files, plus its proceed time, and dispatch nothing under it yet.** Number it `DP-<sprint>-<n>`; file the Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, `**Veto window:** open — DP-<sprint>-<n>`, and `**Proceeds at:** <UTC ISO>`, the filing time plus 30 minutes. Arm one beat in the background (Rule 29) that sleeps until that time: `AI_DLC_WAIT_BEAT_SECS=1800 scripts/ai-dlc/wait-for-deliverable.sh _bmad-output/.dp/<DP-id>.closed`, never setting `AI_DLC_MAX_WAIT_BEATS`. Then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`, followed only by the option lines. The Stop hook accepts that block only while the entry carries `**Proceeds at:**` and the beat is in flight; a timed block with no live beat draws the Rule 11(a) warning.
+**A decision whose step prescribes an `AskUserQuestion`, or whose record a program or step accepts only with the operator's own words, is put with `AskUserQuestion` until its reader accepts a timed decision.**
 
-**When the beat returns with the window still open, proceed.** Dispatch the work under the `(Recommended)` option, record `**Proceeded:** <UTC ISO>` in the entry, and report it under `### For Your Information`. The operator reverses it by answering; apply that answer and close the window as route A does. An answer that arrives before the proceed time closes the window as route A does, and in the same turn write the closing time into `_bmad-output/.dp/<DP-id>.closed` (`mkdir -p _bmad-output/.dp && date -u +%Y-%m-%dT%H:%M:%SZ > _bmad-output/.dp/<DP-id>.closed`; the beat returns only on a non-empty file), so the beat returns at its next poll and its return is a no-op.
+**File it exactly as route A files, plus its proceed time, and dispatch nothing under it yet.** Number it `DP-<sprint>-<n>`; file the Rule 12 Tier 2 entry in `docs/escalations/pending.md` with `**Status:** DECIDED_AUTONOMOUSLY`, a `**Decision/Question:**` line opening `source: recommendation`, `**Veto window:** open — DP-<sprint>-<n>`, and `**Proceeds at:** <UTC ISO>`, the filing time plus 35 minutes. Arm one beat in the background (Rule 29) that sleeps until that time: `AI_DLC_WAIT_BEAT_SECS=2100 scripts/ai-dlc/wait-for-deliverable.sh _bmad-output/.dp/<DP-id>.closed`, never setting `AI_DLC_MAX_WAIT_BEATS`. Then end the turn on a block whose heading line is `DECISION PENDING — DP-<sprint>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`, followed only by the option lines. The stated time is 29 to 60 minutes after that turn ends: end the turn within 5 minutes of filing, or move `**Proceeds at:**` and the heading together first. A message carrying several decisions puts each one's context above its own heading. The Stop hook accepts that block only while the entry carries `**Proceeds at:**` and the beat is in flight; a timed block with no live beat draws the Rule 11(a) warning.
 
-**A resumed lead reads every open timed pending decision.** For each whose `**Proceeds at:**` has passed with the window still open, proceed on it as above. For each whose time is still ahead, arm the beat again with `AI_DLC_WAIT_BEAT_SECS` set to the seconds left.
+**When the beat returns with the window still open, proceed.** Record `**Proceeded:** <UTC ISO>` in the entry first, then write the resolution record the decision releases or dispatch the work under the `(Recommended)` option, and report it under `### For Your Information`. An answer that arrives after that and differs from the recommendation is applied as a reversal: stop the work dispatched under the recommendation, apply the answer, record `**Reversed:** <UTC ISO>` and the reply's `_bmad-output/operator-requests-history.md` heading in the entry, and close the window as route A does. When it keeps the recommendation, write no `**Reversed:**` line and close the window. After any reply recorded for the decision, whichever way it answers, a resolution record that cited the decision is written again with the operator's words (`steps/_gate-procedures.md`). After the proceed time only a reply that names the `DP-` id is recorded as this decision's answer; a reply that answers it without the id is applied the same way, and a message on another matter leaves the window open. An answer that arrives before the proceed time closes the window as route A does, and in the same turn write the closing time into `_bmad-output/.dp/<DP-id>.closed` (`mkdir -p _bmad-output/.dp && date -u +%Y-%m-%dT%H:%M:%SZ > _bmad-output/.dp/<DP-id>.closed`; the beat returns only on a non-empty file), so the beat returns at its next poll and its return is a no-op.
+
+**A resumed lead reads every open timed pending decision.** For each whose `**Proceeds at:**` has passed with the window still open, proceed on it as above. For each whose time is still ahead, arm the beat again with `AI_DLC_WAIT_BEAT_SECS` set to the seconds left. For an open timed decision whose `**Proceeds at:**` cannot be read, write a new one 35 minutes ahead, arm its beat, and end the turn on its block again, filed under a new id when the operator has replied since its first block.
+
+#### Operator decisions: a need no timer can take (Rule 11(a))
+
+**A fact only the operator holds, an act only the operator can perform, and a secret are filed, not asked and not proceeded on.** File a Rule 12 Tier 2 entry in `docs/escalations/pending.md` naming what is needed and which work reads it, and state it in the turn's output as a line opening `Operator action:`. Keep working on everything that does not read the answer; only the work that reads it waits. Never put one with `AskUserQuestion`, and never proceed on a recommendation in its place.

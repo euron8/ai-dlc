@@ -1675,7 +1675,7 @@ answers UNFILLED, and continue." \
     CEILING)
       WHAT="This series has taken the sanctioned resolution exit more times than \`RESOLUTION_CEILING\` allows without converging, and its newest record (through \`$(basename "$CYCLE_PASS")\`) declares an UNANCHORED kind -- \`CHANGE_APPROACH\` or \`RESTART_CYCLE\`, which no byte-level predicate can check. The cycle is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to \`CUT_SCOPE\` (the artifact must shrink) or \`REVERT_REPAIR\` (\`artifact_sha_after\` must match bytes an earlier pass notarized)." ;;
     CAPPED)
-      WHAT="The series is CAPPED at p3: \`$(basename "$CYCLE_PASS")\` is pass 3 or later and does not stamp \`EXIT_CONDITION_MET\` (or a later pass ran past such a pass without a valid record). A series is bounded at p3, and another repair-and-review pass is not the remedy. Adjudicate with the operator, write \`s<N>/<artifact>-resolution-p<M>.md\` resolving the capped pass (\`CUT_SCOPE\`, \`REVERT_REPAIR\`, or \`CHANGE_APPROACH\` for a ruled repair-once-more, which \`RESOLUTION_CEILING\` counts), and have the next pass declare it in \`resolves_divergence:\`." ;;
+      WHAT="The series is CAPPED at p3: \`$(basename "$CYCLE_PASS")\` is pass 3 or later and does not stamp \`EXIT_CONDITION_MET\` (or a later pass ran past such a pass without a valid record). A series is bounded at p3, and another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write \`s<N>/<artifact>-resolution-p<M>.md\` resolving the capped pass (\`CUT_SCOPE\`, \`REVERT_REPAIR\`, or \`CHANGE_APPROACH\` for a ruled repair-once-more, which \`RESOLUTION_CEILING\` counts), and have the next pass declare it in \`resolves_divergence:\`." ;;
     *)
       WHAT="The convergence validator reported stop state \`${CYCLE_STATE}\` at \`$(basename "$CYCLE_PASS")\`, and this hook carries no description of that state. Do not guess its remedy from the list below: run \`scripts/ai-dlc/validate-adversarial-convergence.sh\` on this series and read the arm it names." ;;
   esac
@@ -1693,19 +1693,25 @@ answers UNFILLED, and continue." \
   # The exit is real. It is a RESOLUTION, and it is now a file the validator reads.
   jq -n --arg r "RULE 8 -- THE ADVERSARIAL CYCLE HAS STOPPED (${CYCLE_STATE}). ${WHAT}
 
-ANOTHER PASS IS NOT THE REMEDY, and the pipeline is PAUSED until the operator adjudicates.
+ANOTHER PASS IS NOT THE REMEDY, and the pipeline is PAUSED until this stop is adjudicated.
 
 THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 
 1. STOP. No further pass on the artifact as it stands. (You cannot dispatch one: the
    PreToolUse hook will deny it, and it will keep denying it until step 3 is done.)
-2. ADJUDICATE. Put this to the operator now. Present: (a) the finding and the repair that
+2. ADJUDICATE. Put this as a TIMED decision now: file it as DP-<sprint>-<n> with its
+   \`**Proceeds at:**\` and arm its beat (rule-bodies/rule-11.md, the timed route), and end the
+   turn on its DECISION PENDING block, naming \`$(basename "$CYCLE_PASS")\` above the heading. With
+   no answer by the stated time, proceed on your recommendation: step 3 records it as
+   \`timed_decision:\`; an answer is quoted in \`operator_authorization:\` instead. No
+   AskUserQuestion: it holds you until it is answered. Present: (a) the finding and the repair that
    caused it; (b) whether that repair deleted or weakened something LOAD-BEARING -- an AC,
    a predicate, a guard, a LOCKED_REQUIREMENTS entry. A repair that makes a check
-   unfalsifiable is the defect, not the fix; (c) your recommended resolution KIND, badged
+   unfalsifiable is the defect, not the fix; (c) one option line per resolution KIND you
+   offer, opening with that kind, your recommended one badged
    \`(Recommended)\` on exactly one option, an option that touches a LOCKED_REQUIREMENTS entry
    included: state each option's effect on that entry, including the value it leaves in
-   force, badge the one you recommend, and the operator decides.
+   force, and badge the one you recommend.
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope -- that is
    what diverged, and doing it again is not a resolution. A resolution changes WHAT IS
    UNDER REVIEW:
@@ -2021,6 +2027,57 @@ h13_fire() { # -> 0 when the pause-turn arm blocks this Stop
   fi
   [ "$H13_FIRE" = "1" ]
 }
+
+# -----------------------------------------------------------------------------
+# Check 0g: a timed decision whose time has passed
+# -----------------------------------------------------------------------------
+# An open timed entry in docs/escalations/pending.md whose `**Proceeds at:**` has passed and which carries no
+# `**Proceeded:**` line is work the lead owes now (rule-11.md, the timed route). The Stop is blocked once with
+# each such id. The entry on disk is the whole state, so a compaction or a dead beat loses nothing.
+#
+# DEGRADES TO SILENCE: no pending.md, a missing or unparseable time, a session that is not the /ai-dlc lead, and
+# the forced turn (`stop_hook_active`) each fall through to Check 1 unchanged. An operator's pause wins: with the
+# flag up the arm speaks only when the flag holds the series-STOP text this hook wrote (`<STATE>: <pass>`) and
+# the log carries no USER_PAUSE after that stop (ai-dlc-pause.sh touches the flag and leaves its content).
+# LIMIT: a Stop hook runs when a turn ends. A lead already idle when its beat dies is not reached.
+DP_DUE=""
+dp_due_read() { # -> DP_DUE, the due ids, comma-joined
+  DP_DUE=""
+  [ -r "${PROJECT_DIR}/docs/escalations/pending.md" ] || return 0
+  DP_DUE="$(LC_ALL=C awk -v now="${TIMESTAMP:0:16}" '
+    function flush() { if (id != "" && st && src && at != "" && !done && at <= now) out = out (out == "" ? "" : ", ") id
+                       id = ""; st = 0; src = 0; at = ""; done = 0 }
+    /^## / { flush(); next }
+    { v = $0; sub(/[ \t\r]+$/, "", v) }
+    v ~ /^\*\*Veto window:\*\* open \342\200\224 DP-[0-9]+-[0-9]+$/ { id = v; sub(/^.* /, "", id) }
+    v == "**Status:** DECIDED_AUTONOMOUSLY" { st = 1 }
+    index(v, "**Decision/Question:** source: recommendation") == 1 { src = 1 }
+    v ~ /^\*\*Proceeds at:\*\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9](\.[0-9]+)?)?Z$/ { at = substr(v, 18, 16) }
+    index(v, "**Proceeded:**") == 1 { done = 1 }
+    END { flush(); print out }' "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null)" || DP_DUE=""
+}
+dp_due_pause_ok() { # -> 0 when no operator pause stands in the way
+  [ -f "$PAUSE_FLAG" ] || return 0
+  local _l=""
+  IFS= read -r _l < "$PAUSE_FLAG" 2>/dev/null
+  [[ "$_l" =~ ^(DIVERGENT|REOPENED|STALLED|CEILING|CAPPED):\ .+ ]] || return 1
+  awk '/^## .* -- ADVERSARIAL_STOP$/ { s = 1; u = 0 } /^## .* -- USER_PAUSE$/ { u = 1 } END { exit !(s && !u) }' "$LOG_FILE" 2>/dev/null
+}
+dp_due_read
+if [ -n "$DP_DUE" ] && [ "$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)" = "false" ] && dp_due_pause_ok; then
+  stop_session_skill_scan
+  if [ "$STOP_SESSION_SKILL" = "ai-dlc" ]; then
+    {
+      echo "## ${TIMESTAMP} -- TIMED_DECISION_DUE"
+      echo "- Session: ${SESSION_ID}"
+      echo "- Due and not proceeded on: ${DP_DUE}; blocked once"
+      echo ""
+    } >> "$LOG_FILE"
+    jq -n --arg r "AI/DLC: the proceed time of ${DP_DUE} has passed (docs/escalations/pending.md) and no \`**Proceeded:**\` line is recorded. For each one, proceed on its (Recommended) option now, unless the operator has answered THIS decision since its block: record \`**Proceeded:** <UTC ISO>\` in the entry first, then write its resolution record or dispatch the work. If the operator did answer it, apply that answer and close its veto window instead (rule-bodies/rule-11.md, the timed route). This block fires once; the next Stop is allowed." \
+      '{decision:"block",reason:$r,suppressOutput:true}'
+    exit 0
+  fi
+fi
 
 # -----------------------------------------------------------------------------
 # Check 1: Pause flag (user-initiated pause)

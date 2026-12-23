@@ -19,7 +19,8 @@ A record that says `CUT_SCOPE` over an artifact that grew is a repair wearing a
 resolution's name. Say so, as a CRITICAL. The gate checks the arithmetic; you check whether
 the claim is honest. Neither of you is redundant.
 
-The record's `operator_authorization` must be a **citation** — a timestamp plus a verbatim
+Unless the record cites a `timed_decision: DP-<s>-<n>` that Check 24 verified, its
+`operator_authorization` must be a **citation** — a timestamp plus a verbatim
 quote of the operator's own message, at least 12 characters after whitespace is collapsed (a
 short message is quoted whole, numbering included) — not a paraphrase and
 not the lead's summary of
@@ -27,8 +28,8 @@ what it inferred. **Operator** is defined in `escalations.md` ("Who the operator
 human driving the session, never the lead and never a subagent. The gate verifies that
 substring against the session transcript; if it
 reads like a disposition no operator actually typed — a lead authoring its own "operator"
-resolution in an operator-silent window — flag it as a CRITICAL. A resolution
-clears an operator-gated hard block, so an uncited or paraphrased authorization is the exact
-thing that must not pass.
+resolution in an operator-silent window — or if the record carries neither field, flag it as a CRITICAL. A resolution
+clears an operator-gated hard block, so an uncited or paraphrased authorization with no verified
+`timed_decision` in its place is the exact thing that must not pass.
 
 You review the RESOLVED artifact. You do not re-adjudicate the operator's decision.

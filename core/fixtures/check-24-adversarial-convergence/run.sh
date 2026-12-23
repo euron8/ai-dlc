@@ -844,6 +844,43 @@ echo
 expect_state capped-focus-md   s1-adversarial-p       CAPPED 3 "a -focus.md brief beside the capped p3 is not a pass: the cap still stands"
 expect_state capped-txt        s1-adversarial-p       CAPPED 3 "a .txt carrying the next pass number is not a pass: the cap still stands"
 expect_state capped-focus-stem s1-focus-adversarial-p CAPPED 3 "NEAR-MISS: an artifact NAMED focus -- its passes are passes, not briefs"
+# --- A TIMED DECISION RELEASES THE CAP ----------------------------------------------------------------------
+# A validator with no `timed_decision` reader predates this release: the cells say SKIP and assert nothing.
+if grep -q '^record_timed() {' "$VALIDATOR"; then
+timed_state() { # <case> <STATE> <rc> <why>
+  ASSERTIONS=$((ASSERTIONS + 1))
+  vrun both "$VALIDATOR" --series "$ROOT/$1/s1-adversarial-p" --cycle-state --transcript-dir "$ROOT/$1/t"
+  local _ts; _ts="$(grep -oE '^(CAPPED|RESOLVED|CONTINUE|CONVERGED|UNFILLED)' <<<"$VR_OUT")"
+  if [ "$_ts" = "$2" ] && [ "$VR_RC" -eq "$3" ]; then printf '  ok    %-28s %s/%s  (%s)\n' "$1" "$_ts" "$VR_RC" "$4"
+  else FAILURES=$((FAILURES + 1)); printf '  FAIL  %-28s %s/%s want=%s/%s  (%s)\n%s\n' "$1" "${_ts:-<none>}" "$VR_RC" "$2" "$3" "$4" "$VR_OUT"; fi
+}
+timed_gate() { # <case> <literal> <present|absent> <why>: what the gate run of the case says
+  local _hit=absent
+  ASSERTIONS=$((ASSERTIONS + 1))
+  vrun both "$VALIDATOR" --series "$ROOT/$1/s1-adversarial-p" --transcript-dir "$ROOT/$1/t"
+  grep -qF -- "$2" <<<"$VR_OUT" && _hit=present
+  # The positive conjunct: the run judged this series, so an absence is a verdict and not a run that died.
+  if [ "$_hit" = "$3" ] && grep -qF 's1-adversarial-p3.md' <<<"$VR_OUT"; then printf '  ok    %-28s gate: "%s" %s  (%s)\n' "$1" "$2" "$3" "$4"
+  else FAILURES=$((FAILURES + 1)); printf '  FAIL  %-28s gate: "%s" %s, want %s  (%s)\n%s\n' "$1" "$2" "$_hit" "$3" "$4" "$VR_OUT"; fi
+}
+timed_state timed-ok       RESOLVED 0 "a block waited out with no answer, then the record: the cap is released"
+timed_state timed-nohead   CAPPED   3 "THE S290 SHAPE: a silent window and no block at all is no decision"
+timed_state timed-kind     CAPPED   3 "the block recommended CUT_SCOPE and the record declares CHANGE_APPROACH"
+timed_state timed-earlyact CAPPED   3 "the record was written 5 minutes after the block, before its stated time"
+timed_state timed-twice    CAPPED   3 "the same decision id is cited by the p2 record: one decision releases one record"
+timed_state timed-late     CONVERGED 0 "an answer after the work proceeded does not stop the work that applies it"
+timed_state timed-gnohead  CAPPED   3 "a converged later pass citing a record no block backs: the hooks still deny the dispatch"
+timed_state timed-reversed CAPPED   3 "a reversed decision holds the next dispatch until the record carries the operator's words"
+timed_gate  timed-gnohead  "NOMATCH-NO-HEADING" present "the gate names what is missing"
+timed_gate  timed-late     "the operator answered it at 2026-07-12T05:00:00Z" present "a tagged late answer ends the record's authority"
+timed_gate  timed-reversed "NOMATCH-ENTRY" present "a reversed decision releases nothing, for good"
+timed_gate  timed-gate     "timed_decision" absent "TWIN: the same series with no answer: its record is accepted"
+ASSERTIONS=$((ASSERTIONS + 1))
+vrun out "$VALIDATOR" --series "$ROOT/timed-nohead/s1-adversarial-p" --kind-check
+if [ "$VR_RC" -eq 0 ] && [ "$(cut -d' ' -f2,3 <<<"$VR_OUT" | tr '\n' ',')" = "CUT_SCOPE RUNNABLE,REVERT_REPAIR RUNNABLE,CHANGE_APPROACH RUNNABLE,RESTART_CYCLE RUNNABLE,REOPEN_AFTER_MET REFUSED," ]; then
+  echo "  ok    --kind-check: a first stop offers four kinds and refuses REOPEN_AFTER_MET (no pass met its exit)"
+else FAILURES=$((FAILURES + 1)); printf '  FAIL  --kind-check on a first stop (rc=%s):\n%s\n' "$VR_RC" "$VR_OUT"; fi
+else echo "  SKIP  timed-*: this validator predates timed_decision"; fi
 
 # --- THE AFTER-STATE OF A RESOLUTION RECORD -----------------------------------------------------------------
 # expect_out reads ONE --cycle-state run split by stream. $3 is the number of tab fields stdout's one line must have:
@@ -2808,10 +2845,16 @@ for _d in "$ROOT"/*/; do
     break
   done
   [ -n "$_pfx" ] || continue
-  # The exit code does not depend on where stderr goes, so this shares expect_state's `split` runs.
-  vrun split "$VALIDATOR" --series "$_pfx" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
+  # The exit code does not depend on where stderr goes, so this shares expect_state's `split` runs. A timed-*
+  # case is judged on its own transcript, as its timed_state cell is; a validator with no reader for it skips it.
+  if [ -d "${_d}t" ]; then
+    grep -q '^record_timed() {' "$VALIDATOR" || continue
+    vrun both "$VALIDATOR" --series "$_pfx" --cycle-state --transcript-dir "${_d}t"
+  else
+    vrun split "$VALIDATOR" --series "$_pfx" --cycle-state --transcript "$TRANSCRIPT" --transcript-dir "$ROOT"
+  fi
   [ "$VR_RC" -eq 3 ] || continue
-  grep -qE "^expect_state[[:space:]]+${_c}([[:space:]]|\$)" "$DIR/run.sh" \
+  grep -qE "^(expect_state|timed_state)[[:space:]]+${_c}([[:space:]]|\$)" "$DIR/run.sh" \
     || PAIR_MISSING="$PAIR_MISSING $_c"
 done
 ASSERTIONS=$((ASSERTIONS + 1))

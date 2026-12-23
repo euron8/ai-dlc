@@ -275,7 +275,7 @@ role-contract line when the brief carries one, its `role:` line, which
 the dispatch guard reads under THE ROLE LINE, its `shard:` line and its
 `--mark` line), to
 `_bmad-output/planning-artifacts/s<N>/rounds/<round>/<i>.brief`, and the
-dispatcher brief LISTS every brief path and states their count; the
+dispatcher brief LISTS every brief path and states their count, and never carries a prompt block `gen-round-briefs.sh` printed; the
 dispatcher never globs that directory, because a reused round name would
 spawn an earlier round's briefs. The dispatcher is spawned with no `name`
 and no `subagent_type`, and its own brief names no `team-roles/` path and
@@ -288,9 +288,9 @@ first; only the tail varies per round.
 
     You are a round-dispatcher. Spawn every member below, the cross
     agent included, with the `Agent` tool, `run_in_background: true`, no `name`, the member's
-    role as `subagent_type` and, as `prompt`, the two lines
-    `role: <role>` and `Brief: <brief path>` for a seat brief
-    (`<seat>-<ordinal>.brief`, `<seat>-cross.brief`), otherwise the
+    role as `subagent_type` and, as `prompt`, the three lines
+    `role: <role>`, `Brief: <brief path>` and `Read that brief file whole and follow it.` for a brief under
+    `_bmad-output/planning-artifacts/` of at most 16384 bytes that names no `team-roles/` path, otherwise the
     bytes of its brief file, in waves exactly as Rule 28 "Waves" and "A rejected
     spawn is undelivered" say. Join them with FOREGROUND Bash calls,
     each `timeout: 600000`, never `run_in_background`:

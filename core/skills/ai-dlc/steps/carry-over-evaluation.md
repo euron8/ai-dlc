@@ -19,7 +19,7 @@ Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh -
 ### 0. Exploration dispatch (Rule 24)
 
 If `planning_offload: on` (default), do NOT run sections 1–2 (and 1a)
-inline. Spawn an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model` and the standing role-contract Read line)
+inline. Spawn an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition)
 scoped to those reading sections — it loads the backlog/brief/PRD and
 audit anchor, evaluates each item, and writes a draft evaluation to
 `_bmad-output/planning-artifacts/s<N>/carry-over-evaluation.md` (Rule 24
@@ -156,6 +156,9 @@ with the seats bound via the **Rule 20 role-manifest preamble** to their `.claud
 Dispatch the live reads the evaluation names (the `ops` and `web-fetch` spawns that settle a mechanism or a
 blocking Day-0 gate) in the same message as the party round's seats, never after the party repair. The lead
 spawns the seats itself; this party round is never run by a round-dispatcher.
+
+File each operator decision the draft evaluation raises as a timed pending decision (`rule-bodies/rule-11.md`, section
+proceed after a 30-minute veto window) in the same message as the party round's seats, and end that turn on its block.
 
 ### 3a. Validation cycle (Rule 8)
 
@@ -366,6 +369,12 @@ Item IDs MUST use `CO-S<sprint>-<descriptor>` format.
 
 A deferred item MAY carry one optional `Falsifier:` line after its Status line,
 spelled as `retro.md` 4a "Falsifier line (optional)" states.
+
+**Escalation vocabulary check, the step's last action before the gate.** Run `bash scripts/ai-dlc/verdict.sh
+validate-escalation-status-vocabulary docs/escalations/pending.md`; the required result is a `PASS` line and
+exit 0. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated
+entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the
+gate.
 
 Run auto-handoff evaluation at `Seam B` with the label `carry-over-evaluation end-of-step pre-gate`
 (see `_gate-procedures.md` "Auto-handoff evaluation"). If evaluation returns CONTINUE, run

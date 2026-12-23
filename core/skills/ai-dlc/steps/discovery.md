@@ -18,7 +18,7 @@ rather than creating from scratch.
 ### 0. Exploration dispatch (Rule 24)
 
 If `planning_offload: on` (default), do NOT run section 1 inline. Spawn
-an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model` and the standing role-contract Read line) scoped to section 1
+an `analyst` subagent (Agent tool, bound to the analyst role file `.claude/team-roles/analyst.md` per SKILL.md Rule 19 — both bindings: `model`, and the standing role-contract Read line only when the dispatch does not select the role's rendered definition) scoped to section 1
 — it reads the input artifacts and any codebase context the brief
 needs and writes a context digest to
 `_bmad-output/planning-artifacts/s<N>/discovery-context.md` (Rule 24
@@ -194,8 +194,8 @@ verbatim or as close to verbatim as the source allows.
 ### 4b. Derive the Spec Kernel (dispatched)
 
 Dispatch ONE `pm-escalated` subagent (an ordered authoring chain, Rule 28
-"Split dispatch" serial exception 3), bound per Rule 19 (model +
-role-contract line), to invoke `bmad-spec` **headless** with the product brief
+"Split dispatch" serial exception 3), bound per Rule 19 (model, and the
+role-contract line only when the dispatch does not select the role's rendered definition), to invoke `bmad-spec` **headless** with the product brief
 and its `LOCKED_REQUIREMENTS` block as input and slug `<sprint-slug>` —
 **no sprint token in the slug**, because `bmad-spec` composes its output
 directory from it and the sprint belongs in the directory this step then

@@ -1,9 +1,11 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-4 *
+8 *
 0 core/hooks/ai-dlc-acknowledge.sh
 0 core/hooks/ai-dlc-answer-capture.sh
 0 core/hooks/ai-dlc-context-provenance.sh
 0 core/hooks/ai-dlc-continue.sh
 0 core/hooks/ai-dlc-escalation-delivery.sh
+0 core/hooks/ai-dlc-notify.sh
 2 core/hooks/ai-dlc-pause.sh
-18 inproc:core/hooks/ai-dlc-pause.sh
+26 inproc:core/hooks/ai-dlc-pause.sh
+9 inproc:core/hooks/ai-dlc-notify.sh

@@ -19,7 +19,7 @@ to the human but continue working — this is NOT a blocking gate.
 UI mockup generation, copy, CSS-class specification, and the accessibility /
 device review are design production, not orchestration/routing/gate — so per
 Rule 28 they are delegated. Spawn a `ux` subagent (Agent tool, bound to
-`.claude/team-roles/ux.md` per Rule 19 — `model` + role-contract Read line)
+`.claude/team-roles/ux.md` per Rule 19 — `model`, and the role-contract Read line only when the dispatch does not select the role's rendered definition)
 scoped to sections 1, 2, and 4: it generates the ASCII wireframes and copy
 for each new UI surface, confirms each introduced CSS class against the
 stylesheet, runs the accessibility/device check, writes the result to

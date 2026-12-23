@@ -275,10 +275,9 @@ frontmatter `name:` is Explore under `.claude/agents/` or
 Edit, Write or NotebookEdit, so it adds nothing the lead's allowed Bash
 lacks; it is not read-only. `ops` stays denied: it writes a repair record. Read
 the message, respond in text, then classify: resume intent -> run
-`rm -f _bmad-output/pipeline-paused.flag` as its own Bash call, with nothing
-chained before or after it, then run `[ ! -e _bmad-output/pipeline-paused.flag ]`
-as a separate call that must exit 0 before anything advances (a denied call
-runs none of its parts), and re-read the step file (Rule 22);
+`bash scripts/ai-dlc/handoff-run.sh clear-pause` as its own Bash call, with
+nothing chained before or after it; it must exit 0 before anything advances (a
+denied call runs none of its parts), and re-read the step file (Rule 22);
 question or correction -> answer it and leave the flag set; the operator is
 steering. Rule 3 does not override this. Rule 3 forbids stalling when no one
 is waiting on you. Here a human is.
