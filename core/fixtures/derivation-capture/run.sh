@@ -35,6 +35,7 @@ trap 'rm -rf "$WORK" $NOROOT_DIRS' EXIT
 command -v jq >/dev/null 2>&1 || { echo "FIXTURE ERROR: jq is required to build payloads" >&2; exit 2; }
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: sourcing lib/mutant.sh failed" >&2; exit 2; }
@@ -52,6 +53,8 @@ echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 # source guard predates the in-process wrap: it is treated as absent (the header-specified manifest, said on the
 # split line), never sourced, since sourcing it would run its whole program in the subshell with this file's
 # argv. Exactly one of the two halves is a respelled splitter this fixture can no longer drive, and FAILS.
+# With no splitter to drive the cli cells do not run, and a SKIP line names them: the run goes on on a consumer and is
+# FIXTURE BROKEN, exit 2, in the distribution, where the splitter is always present and wrapped.
 PDOC=""
 for _c in "$HERE/../../../core/scripts/partition-document.sh" "$HERE/../../../scripts/ai-dlc/partition-document.sh"; do
   [ -f "$_c" ] && { PDOC="$_c"; break; }
@@ -65,6 +68,10 @@ if [ -n "$PDOC" ]; then
   if [ "$pd_def$pd_guard" = 01 ]; then echo "  FAIL  $PDOC carries the column-0 source guard but no \`pdoc_main() {\` line -- a respelled splitter this fixture cannot drive" >&2; exit 1; fi
   if [ "$pd_def$pd_guard" = 10 ]; then echo "  FAIL  $PDOC defines \`pdoc_main() {\` but carries no column-0 source guard -- sourcing it would run pdoc_main with this file's argv" >&2; exit 1; fi
   echo "HERMETIC-CONSUMED core/scripts/partition-document.sh"
+fi
+if [ -z "$PDOC" ]; then
+  echo "  SKIP  the cli cells (cli-split-pass, cli-split-refuse): partition-document.sh is absent or predates the in-process wrap; the section split is made by hand"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 fi
 # pd_split <doc> <dir>: one in-process --split, streams discarded as the seed discarded them; returns its exit.
 pd_split() {

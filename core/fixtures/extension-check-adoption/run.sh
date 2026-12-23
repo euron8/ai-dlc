@@ -37,6 +37,7 @@ done
 
 # shellcheck source=/dev/null
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+. "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 
 fresh() { bash "$DIR/seed.sh"; }
 # The operator's answer to the NEEDS DECISION row: the entry really is a check and its
@@ -246,8 +247,10 @@ done
 
 if [ -z "$emroot" ]; then
   # Not an `ok`. A core fixture ships ahead of its subject, and a tree carrying neither
-  # file has not been checked — saying so beats a green line that claims it was.
+  # file has not been checked — saying so beats a green line that claims it was. That state is a
+  # consumer's; in the distribution both files are always present, so there the skip is FIXTURE BROKEN.
   printf '  SKIP  map->row join: no tree carrying BOTH enforcement-map.yaml and steps/gate-validation.md\n'
+  fx_dist_layout "$DIR" && fx_skip_exit "$DIR"
 else
   echo "HERMETIC-CONSUMED core/skills/ai-dlc/enforcement-map.yaml"
   echo "HERMETIC-CONSUMED core/skills/ai-dlc/steps/gate-validation.md"

@@ -176,7 +176,7 @@ THEIRS="$(git -C "$DIST" rev-parse --short HEAD)"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. A consumer can receive this file one pull before the wrapped subjects,
 # and sourcing a pre-wrap subject would run its whole body on inproc_run's arguments. So each subject's shape is
 # checked first, on its two halves: a subject with neither the `<p>_main() {` line nor the column-0 source guard
-# predates the wrap, which prints SKIP and exits 0 -- never an ok. Exactly one half is a respelled subject this
+# predates the wrap, which prints SKIP and exits 0 (FIXTURE BROKEN, exit 2, in the distribution) -- never an ok. Exactly one half is a respelled subject this
 # fixture can no longer drive, which FAILS; a subject the gate cannot read is FIXTURE ERROR.
 if sg main || sg f || sg e2 || sg gh || sg j || sg stub; then
   [ -f "$HERE/../lib/layout.sh" ] || { echo "FIXTURE ERROR: lib/layout.sh not found beside $HERE" >&2; exit 2; }
@@ -1368,7 +1368,7 @@ else
   # builds its own blob memo only at BASH_SUBSHELL 0, which no subshell is, so the run gets a fresh private memo, as
   # the program builds one per run. layer-title-join carries the cli equivalence cells. A CORE FIXTURE SHIPS AHEAD OF
   # ITS SUBJECT, and this unit is shard c's first assertion: a classifier with neither the `ld_main() {` line nor the
-  # column-0 source guard predates the wrap and reads SKIP (exit 0, never an ok); exactly one half is a respelled
+  # column-0 source guard predates the wrap and reads SKIP (exit 0 on a consumer, FIXTURE BROKEN in the distribution, never an ok); exactly one half is a respelled
   # subject and FAILs; a subject grep cannot READ is FIXTURE ERROR.
   # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
   . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }

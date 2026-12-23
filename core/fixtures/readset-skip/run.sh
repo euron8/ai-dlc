@@ -2327,7 +2327,10 @@ stub_reap() {
 # ITS ABSENCE IS STILL A SKIP RATHER THAN A FAILURE, and that is not leniency. A core fixture
 # ships ahead of its subject: this fixture reaches a consumer in one pull and the deriver in
 # the next, so an installed tree between those two pulls has the fixture and not the file. A
-# SKIP says so; passing silently would make a vanished arm and a satisfied arm identical.
+# SKIP says so; passing silently would make a vanished arm and a satisfied arm identical. In the
+# distribution the deriver is always present, so there the first SKIP below is FIXTURE BROKEN, exit 2,
+# and every later SKIP on an absent deriver is a consumer's.
+. "$RS_LIB/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 
 MERGE_ARMS=0
 CONTROL_ARMS=0
@@ -2338,7 +2341,6 @@ for _d in "$ROOT/scripts/ai-dlc/derive-fixture-readsets.sh" "$ROOT/core/scripts/
   [ -f "$_d" ] && DERIVER="$_d" && break
 done
 if [ -n "$DERIVER" ]; then
-. "$RS_LIB/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 # PRE-WRAP CONSUMER GATE (BL-878): a consumer one pull behind carries this fixture with a subject that predates the
 # in-process wrap, and loading it would run its whole body. Neither half is SKIP (FIXTURE BROKEN in the distribution,
 # exit 0 on a consumer); exactly one half FAILS; an unreadable subject is FIXTURE ERROR.
@@ -2371,6 +2373,7 @@ if [ -n "$DERIVER" ] && grep -q '^# READSET_LOCALMAP_BEGIN$' "$DERIVER"; then
 fi
 if [ -z "$DERIVER" ]; then
   printf '  SKIP  map-merge arms: derive-fixture-readsets.sh is in neither layout yet (core fixtures ship ahead of their subject)\n'
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 else
   if sg merge; then
   M="$WORK/merge.sh"
@@ -5841,6 +5844,7 @@ VS_RUN=""
 for _c in "$ROOT/core/scripts/hermetic-run.sh" "$ROOT/scripts/ai-dlc/hermetic-run.sh"; do [ -f "$_c" ] && { VS_RUN="$_c"; break; }; done
 if [ -z "$VS_RUN" ]; then
   printf '  SKIP  verdict-store arms: no hermetic-run.sh in either layout\n'
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 else
 echo "HERMETIC-CONSUMED ${VS_RUN#"$ROOT"/}"
 VS_REAL_HOME="$(eval "printf '%s' ~$(id -un)")"
@@ -6235,9 +6239,10 @@ if sg slot; then
 # print. The same driver is BL-584's evidence. Twelve scenarios (see its header) and a reaped line.
 SLOT_ARMS=0
 SLOT_W="$HERE/slot-world.sh"
-if [ -z "$DERIVER" ] || [ ! -f "$SLOT_W" ]; then
-  broken "the slot unit needs the deriver and $SLOT_W"
-fi
+[ -f "$SLOT_W" ] || broken "the slot unit needs $SLOT_W"
+if [ -z "$DERIVER" ]; then
+  printf '  SKIP  slot unit: derive-fixture-readsets.sh is in neither layout yet, so no trace window can be driven\n'
+else
 SLOT_T="$WORK/slot"; mkdir -p "$SLOT_T" || broken "mkdir failed"
 SLOT_WV="$SLOT_W"   # the slot-world program a score runs
 # THE CALLER'S REAP (BL-875). slot-world appends every process group it starts, its live-pid control's included, to
@@ -6401,6 +6406,7 @@ if [ "$_k" = "1|2|0|0" ]; then
   ok "SLOT SHELLKILL: slot-world torn down mid-hold by the hook's own pool_kill_tree on its shell pid, no caller reap, leaves no member of its 2 recorded groups alive ('$_k' pre|groups|surviving|live)"
 elif [ "${_k%%|*}" = exited ]; then bad "SLOT SHELLKILL: world exited before the gate, got '$_k' -- $(cat "$SLOT_T/pre.exit.slot-shk" 2>/dev/null)"
 else bad "SLOT SHELLKILL: expected '1|2|0|0' (pre|groups|surviving|live), got '$_k' (pre parts: $(cat "$SLOT_T/pre.parts.slot-shk" 2>/dev/null))"; fi
+fi
 fi
 
 # (no-refusal) NO CK OR TK PUSH WAS DECIDED BY THE WATCHDOG (the pin is at the scrub, at the top of this file). Every

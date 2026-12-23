@@ -326,7 +326,7 @@ if [ -f "$SUBJ_PATH_1" ]; then
   run_subject s1 "$(cd "$(dirname "$SUBJ_PATH_1")" && pwd -P)/$(basename "$SUBJ_PATH_1")" \
     "$SUBJ_FXDIR_1" "$SUBJ_LABEL_1" "$([ "$PPH_INPROC" = 1 ] && echo inproc || echo e2e)"
 else
-  printf '  ..    %s absent in this layout — not exercised\n' "$SUBJ_LABEL_1"
+  broken "$SUBJ_LABEL_1 absent three levels above $HERE; both layouts carry one there, so a run without it checked no such hook"
 fi
 
 if [ -f "$SUBJ_PATH_2" ]; then
@@ -468,11 +468,6 @@ if [ -f "$SUBJ_PATH_1" ] && [ -f "$SUBJ_PATH_2" ]; then
 else
   printf '  ..    CLI equivalence: not the distribution layout -- not exercised\n'
 fi
-
-# A fixture that reached neither subject has established nothing, and the green line
-# it would otherwise print is indistinguishable from one that checked both hooks.
-[ "$exercised" -gt 0 ] \
-  || broken "neither pre-push hook was found from $HERE (looked for ../../../.githooks/pre-push and ../../git-hooks/pre-push) — nothing was exercised"
 
 printf '  ..    subjects exercised: %s\n' "$exercised"
 

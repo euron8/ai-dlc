@@ -64,6 +64,7 @@ trap 'rm -rf "$T"' EXIT
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 
 # --- the unmutated base: two ai-dlc hooks, both registered, plus a third-party block ---------
 #
@@ -223,7 +224,8 @@ else bad "SKIP: a tree with no settings.json did not report SKIP (rc=$RC): $(pri
 #
 # `templates/` is NOT installed onto a consumer, so this arm has no subject there. It says so
 # by name rather than passing silently — an arm that is not applicable and an arm that found
-# nothing print the same thing otherwise, which is the defect this whole fixture is about.
+# nothing print the same thing otherwise, which is the defect this whole fixture is about. In the
+# distribution both sides of the join are always present, so there the skip is FIXTURE BROKEN.
 if [ -f "$ROOT/templates/settings.json.template" ] && [ -d "$ROOT/core/hooks" ]; then
   # The heredoc is redirected to a file rather than wrapped in `$(...)`: bash 3.2 — the
   # macOS default, and the floor this repo targets — mis-scans quotes inside a heredoc that
@@ -282,7 +284,8 @@ PY
     bad "AUTHORING: the join could not be computed — $a11"
   fi
 else
-  echo "  n/a   AUTHORING: templates/settings.json.template is not in this layout (it is not installed onto a consumer) — arm not run, and not counted as passed"
+  echo "  SKIP  AUTHORING: templates/settings.json.template or core/hooks/ is not in this tree (neither is installed onto a consumer) — arm not run, and not counted as passed"
+  fx_dist_layout "$HERE" && fx_skip_exit "$HERE"
 fi
 
 echo
