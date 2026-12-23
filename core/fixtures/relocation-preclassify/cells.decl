@@ -1,0 +1,6 @@
+# relocation-preclassify: both subjects run in process (pc_run and er_run in run.sh). One program start of preclassify.sh stays,
+# compared byte for byte (stdout, stderr, exit 0) with the in-process pass on the same input. Its refusing exit is held by
+# preclassify-mode-bucket's cli-refuse. emit-report.sh has no program start here: reconcile-emit-report and
+# emit-report-refusal hold its cli cells.
+cli core/skills/ai-dlc-update/reconcile/preclassify.sh cli-rows
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=emit-report.sh runs preclassify.sh as its own detector child, once for the buckets and once for --templates, inside the marked in-process render of arm G

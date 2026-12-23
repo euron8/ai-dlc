@@ -23,6 +23,11 @@
 #     whole table inside a fence (the fence guard alone stands -- its separator is textually
 #     there), `|` prose with a separator above it but outside its run (the separator-in-run guard
 #     alone), separator rows at k (the k-1 boundary), and separator-led pairs (the three-row guard).
+#
+# THE SUBJECT IS ASKED IN PROCESS: every drive is `inproc_run <subject> pdoc_main ...` (lib/inproc.sh). The subject is NOT
+# loaded once with inproc_load: its top level sets `set -u`, and inproc_run sources an unloaded subject after resetting the
+# shell options, so the option holds in every pass as it does in a program. Four program starts remain, one per exit code
+# (0, 2, 3, 64; cells.decl), each compared byte for byte with an in-process pass on the same input (cli_twin, at the end).
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 
@@ -48,6 +53,28 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/document-partition.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+# THE PRE-WRAP GATE. A core fixture can reach a consumer before the subject's in-process wrap. Neither half of the wrap
+# (`pdoc_main() {`, the column-0 source guard) is a subject that predates it: SKIP. Exactly one half is a respelled subject
+# this fixture cannot drive: FAIL.
+pd_def=0; pd_guard=0
+grep -qxF 'pdoc_main() {' "$PD"; _gx=$?
+[ "$_gx" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $PD (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+[ "$_gx" -ne 0 ] || pd_def=1
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PD"; _gx=$?
+[ "$_gx" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $PD (grep exit $_gx) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+[ "$_gx" -ne 0 ] || pd_guard=1
+case "$pd_def$pd_guard" in
+  11) : ;;
+  00) echo "SKIP: document-partition: $PD predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  *) bad "$PD carries one half of the in-process wrap (pdoc_main line, column-0 source guard: $pd_def$pd_guard) -- a respelled subject this fixture cannot drive"
+     report_end document-partition ;;
+esac
+# Printed AFTER the gate: a SKIP leaves the REQUIRED inputs unprinted, so hermetic-run.sh reports the run as PENDING on a consumer
+# and never as a pass that checked nothing.
+echo "HERMETIC-CONSUMED core/scripts/partition-document.sh"
 has() { local n; n="$(grep -cF -- "$2" "$1")" || n=0; [ "$n" -gt 0 ]; }
 world() { mktemp -d "$WORK/w.XXXXXX"; }
 body() { # <tag> <lines> -> that many body lines
@@ -191,11 +218,11 @@ doc_nonl() { doc_plain; printf 'last line with no newline'; }
 split_world() { # <pd> <doc-fn> -> world path; the doc at $w/d.md, the original at $w/orig, split into $w/x
   local w; w="$(world)" || return 1
   "$2" > "$w/d.md"; cp -p "$w/d.md" "$w/orig"
-  bash "$1" --split "$w/d.md" "$w/x" > "$w/split.out" 2> "$w/split.err" || return 1
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" > "$w/split.out" 2> "$w/split.err" || return 1
   printf '%s' "$w"
 }
 assemble() { # <pd> <world> -> RC, $w/asm.out, $w/asm.err
-  bash "$1" --assemble "$2/x" > "$2/asm.out" 2> "$2/asm.err"; RC=$?
+  inproc_run "$1" pdoc_main --assemble "$2/x" > "$2/asm.out" 2> "$2/asm.err"; RC=$?
 }
 refused_intact() { # <world> <token> -- exit 2, the stderr prefix and token, doc bytes unchanged from $w/pre
   [ "$RC" -eq 2 ] && has "$1/asm.err" "partition-document: REFUSED —" && has "$1/asm.err" "$2" \
@@ -205,14 +232,14 @@ refused_intact() { # <world> <token> -- exit 2, the stderr prefix and token, doc
 # ------------------------------------------------------------------------------- predicates
 p_fence() { # a fenced `## ` is neither a boundary nor a heading
   local w m n; w="$(world)"; doc_fenced > "$w/d.md"
-  m="$(bash "$1" --map "$w/d.md")" || return 1
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md")" || return 1
   n="$(printf '%s\n' "$m" | grep -c .)" || n=0
   [ "$n" -eq 4 ] || return 1
   [ "$(printf '%s\n' "$m" | cut -f4 | tr '\n' '|')" = "## Alpha|## Beta|## Gamma|## Delta|" ]
 }
 four_parts() { # <pd> <doc-fn> -- exactly 4 parts headed Alpha/Beta/Gamma/Delta
   local w m n; w="$(world)"; "$2" > "$w/d.md"
-  m="$(bash "$1" --map "$w/d.md")" || return 1
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md")" || return 1
   n="$(printf '%s\n' "$m" | grep -c .)" || n=0
   [ "$n" -eq 4 ] || return 1
   [ "$(printf '%s\n' "$m" | cut -f4 | tr '\n' '|')" = "## Alpha|## Beta|## Gamma|## Delta|" ]
@@ -222,37 +249,37 @@ p_comment() { four_parts "$1" doc_comment; }
 p_cfence() { four_parts "$1" doc_cfence; }
 p_serial_dominant() { # dominant section, no ###: SERIAL on stdout, exit 3; the ### twin shards
   local w m rc; w="$(world)"; doc_dominant > "$w/d.md"; doc_dominant_h3 > "$w/t.md"
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "${m#SERIAL: largest part is }" != "$m" ] || return 1
   # The blocking part is named: `## Huge` opens at line 9 and runs to 69, and it holds no table.
   [ "${m%% of the document (lines 9-69, *}" != "$m" ] && [ "${m%, no-boundary)}" != "$m" ] || return 1
-  bash "$1" --map "$w/t.md" > "$w/t.map" 2>/dev/null || return 1
+  inproc_run "$1" pdoc_main --map "$w/t.md" > "$w/t.map" 2>/dev/null || return 1
   has "$w/t.map" "### Part two"
 }
 p_wide_table() { # the filed shape: a dominant `##` led by a wide table, no `### ` -> parts at table rows
   local w n nd; w="$(world)"; doc_wide_table > "$w/d.md"; cp -p "$w/d.md" "$w/orig"
-  bash "$1" --map "$w/d.md" > "$w/m" 2>/dev/null || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" > "$w/m" 2>/dev/null || return 1
   n="$(grep -c . "$w/m")" || n=0
   nd="$(cut -f4 "$w/m" | grep -cxF '## Decisions')" || nd=0
   # Two or more parts, and the table section itself is cut: it heads at least two of them.
   [ "$n" -ge 2 ] && [ "$nd" -ge 2 ] || return 1
-  bash "$1" --split "$w/d.md" "$w/x" > /dev/null 2>&1 || return 1
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" > /dev/null 2>&1 || return 1
   assemble "$1" "$w"
   [ "$RC" -eq 0 ] && cmp -s "$w/d.md" "$w/orig"
 }
 p_fence_table() { # the same table inside a fence: no row is a boundary, so it stays SERIAL no-boundary
   local w m rc; w="$(world)"; doc_fence_table > "$w/d.md"
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "${m#SERIAL: largest part is }" != "$m" ] && [ "${m%, no-boundary)}" != "$m" ]
 }
 p_sep_outside_fence() { # separator outside the fence, rows inside: the fence line ends the run, no cut
   local w m rc; w="$(world)"; doc_sep_outside_fence > "$w/d.md"
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "${m#SERIAL: largest part is }" != "$m" ] && [ "${m%, no-boundary)}" != "$m" ]
 }
 p_two_row() { # never three table rows in a row: no cut, SERIAL no-boundary
   local w m rc; w="$(world)"; doc_two_row > "$w/d.md"
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "${m#SERIAL: largest part is }" != "$m" ] && [ "${m%, no-boundary)}" != "$m" ]
 }
 p_prose_run() { # fifteen `|`-led prose lines with no separator in their run: no cut, SERIAL no-boundary
@@ -260,37 +287,37 @@ p_prose_run() { # fifteen `|`-led prose lines with no separator in their run: no
   # Control: the run really is 15 `|` lines, and the section really carries a separator above it.
   n="$(grep -c '^| log' "$w/d.md")" || n=0
   [ "$n" -eq 15 ] && has "$w/d.md" "| :-----: |" || return 1
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "${m#SERIAL: largest part is }" != "$m" ] && [ "${m%, no-boundary)}" != "$m" ]
 }
 p_sep_at_k() { # the header and separator stay together: no part opens at the separator, one opens after it
   local w s firsts; w="$(world)"; doc_sep_at_k > "$w/d.md"
   s="$(grep -n '^| :-----: |' "$w/d.md" | cut -d: -f1)"
   [ -n "$s" ] && [ "$(sed -n "$((s - 1))p;$((s - 2))p" "$w/d.md" | grep -c '^|')" -eq 2 ] || return 1
-  bash "$1" --map "$w/d.md" > "$w/m" 2>/dev/null || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" > "$w/m" 2>/dev/null || return 1
   firsts="|$(cut -f2 "$w/m" | tr '\n' '|')"
   [ "${firsts#*|$s|}" = "$firsts" ] && [ "${firsts#*|$((s + 1))|}" != "$firsts" ]
 }
 p_single_line() { # one row over the cap: cut around it, and still SERIAL `single-line` naming that line
   local w m rc; w="$(world)"; doc_one_wide_row > "$w/d.md"
   [ "$(sed -n 15p "$w/d.md" | cut -c1-12)" = "| big cell 1" ] || return 1
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "${m%% of the document (lines 15-15, *}" != "$m" ] && [ "${m%, single-line)}" != "$m" ]
 }
 p_fm_crlf_table() { # front matter + CRLF + no trailing newline, row-split: split + assemble byte-identical
   local w n; w="$(world)"; doc_fm_table_crlf > "$w/d.md"; cp -p "$w/d.md" "$w/orig"
-  bash "$1" --map "$w/d.md" > "$w/m" 2>/dev/null || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" > "$w/m" 2>/dev/null || return 1
   n="$(cut -f4 "$w/m" | grep -cxF '## Decisions')" || n=0
   [ "$n" -ge 2 ] || return 1
-  bash "$1" --split "$w/d.md" "$w/x" > /dev/null 2>&1 || return 1
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" > /dev/null 2>&1 || return 1
   assemble "$1" "$w"
   [ "$RC" -eq 0 ] && cmp -s "$w/d.md" "$w/orig"
 }
 p_serial_one() { # fewer than two parts: SERIAL, exit 3; --split creates nothing
   local w m rc; w="$(world)"; doc_one > "$w/d.md"
-  m="$(bash "$1" --map "$w/d.md" 2>/dev/null)"; rc=$?
+  m="$(inproc_run "$1" pdoc_main --map "$w/d.md" 2>/dev/null)"; rc=$?
   [ "$rc" -eq 3 ] && [ "$m" = "SERIAL: one part" ] || return 1
-  bash "$1" --split "$w/d.md" "$w/x" > "$w/s.out" 2>&1; rc=$?
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" > "$w/s.out" 2>&1; rc=$?
   [ "$rc" -eq 3 ] && [ ! -e "$w/x" ] && has "$w/s.out" "SERIAL: one part"
 }
 p_roundtrip() { # LF, CRLF and no-trailing-newline: split + assemble is byte-identical, mode kept
@@ -307,13 +334,13 @@ p_roundtrip() { # LF, CRLF and no-trailing-newline: split + assemble is byte-ide
 p_crlf_map() { # a CRLF document maps to headings with no CR (control: the document has CRs)
   local w nd nm; w="$(world)"; doc_crlf > "$w/d.md"
   nd="$(grep -c "$(printf '\r')" "$w/d.md")" || nd=0
-  bash "$1" --map "$w/d.md" > "$w/m" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" > "$w/m" || return 1
   nm="$(grep -c "$(printf '\r')" "$w/m")" || nm=0
   [ "$nd" -gt 0 ] && [ "$nm" -eq 0 ] && has "$w/m" "## Section 4"
 }
 p_cap() { # twelve equal atoms: 2..8 parts that tile the document exactly
   local w n; w="$(world)"; doc_twelve > "$w/d.md"
-  bash "$1" --map "$w/d.md" > "$w/m" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" > "$w/m" || return 1
   n="$(grep -c . "$w/m")" || n=0
   [ "$n" -ge 2 ] && [ "$n" -le 8 ] || return 1
   awk -F'\t' -v L="$(wc -l < "$w/d.md" | tr -d ' ')" '
@@ -323,7 +350,7 @@ p_cap() { # twelve equal atoms: 2..8 parts that tile the document exactly
 p_manifest() { # the manifest layout other hands parse: absolute document, sha256, part == map
   local w abs; w="$(split_world "$1" doc_plain)" || return 1
   abs="$(cd "$w" && pwd -P)/d.md"
-  bash "$1" --map "$w/d.md" | awk '{ print "part\t" $0 }' > "$w/want"
+  inproc_run "$1" pdoc_main --map "$w/d.md" | awk '{ print "part\t" $0 }' > "$w/want"
   awk -F'\t' '$1 == "part"' "$w/x/sections/.manifest" > "$w/got"
   cmp -s "$w/want" "$w/got" && [ -s "$w/got" ] || return 1
   [ "$(sed -n 1p "$w/x/sections/.manifest")" = "$(printf 'document\t%s' "$abs")" ] || return 1
@@ -385,21 +412,21 @@ p_unchanged() { # a re-run prints UNCHANGED; a re-run after an edit refuses
 p_expect_sha() { # --expect-sha: a mismatch refuses and creates nothing; the right sha splits
   local w rc sha; w="$(world)"; doc_plain > "$w/d.md"
   sha="$(shasum -a 256 "$w/d.md" | cut -d' ' -f1)"
-  bash "$1" --split "$w/d.md" "$w/x" --expect-sha 0000000000000000000000000000000000000000000000000000000000000000 \
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" --expect-sha 0000000000000000000000000000000000000000000000000000000000000000 \
     > /dev/null 2> "$w/e"; rc=$?
   [ "$rc" -eq 2 ] && has "$w/e" "is not the reviewed bytes" && [ ! -e "$w/x" ] || return 1
-  bash "$1" --split "$w/d.md" "$w/y" --expect-sha "$sha" > /dev/null 2>&1 && [ -f "$w/y/sections/.manifest" ]
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/y" --expect-sha "$sha" > /dev/null 2>&1 && [ -f "$w/y/sections/.manifest" ]
 }
 p_relative() { # split with a RELATIVE document path, assemble from another cwd
   local w pd; w="$(world)"; doc_plain > "$w/d.md"; cp -p "$w/d.md" "$w/orig"; mkdir "$w/elsewhere"
   pd="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-  ( cd "$w" && bash "$pd" --split d.md x > /dev/null 2>&1 ) || return 1
-  ( cd "$w/elsewhere" && bash "$pd" --assemble "$w/x" > "$w/asm.out" 2>&1 ) || return 1
+  ( cd "$w" && inproc_run "$pd" pdoc_main --split d.md x > /dev/null 2>&1 ) || return 1
+  ( cd "$w/elsewhere" && inproc_run "$pd" pdoc_main --assemble "$w/x" > "$w/asm.out" 2>&1 ) || return 1
   cmp -s "$w/d.md" "$w/orig" && [ ! -e "$w/elsewhere/d.md" ] && has "$w/asm.out" "ASSEMBLED: /"
 }
 p_no_overwrite() { # a second split over a live sections/ is refused
   local w rc; w="$(split_world "$1" doc_plain)" || return 1
-  bash "$1" --split "$w/d.md" "$w/x" > /dev/null 2> "$w/e"; rc=$?
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" > /dev/null 2> "$w/e"; rc=$?
   [ "$rc" -eq 2 ] && has "$w/e" "already exists"
 }
 
@@ -435,12 +462,12 @@ drop_line() { # <file> <line> -- delete that line
 p_scope_changed() { # one line of Section 6 edited: the scoped map is that part alone; unchanged prints nothing
   local w B u; w="$(git_world)" || return 1; B="$(cat "$w/.B")"
   # Control: the unchanged worktree is in scope nowhere -- nothing printed, exit 0.
-  bash "$1" --map "$w/d.md" --scope-ref "$B" > "$w/m0" 2> "$w/e0" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" --scope-ref "$B" > "$w/m0" 2> "$w/e0" || return 1
   [ ! -s "$w/m0" ] || return 1
-  bash "$1" --map "$w/d.md" > "$w/u" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" > "$w/u" || return 1
   u="$(grep -F '## Section 6' "$w/u")" || return 1
   edit_line "$w/d.md" 118
-  bash "$1" --map "$w/d.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
   # Exactly one row: Section 6's own unscoped range, renumbered 1.
   [ "$(grep -c . "$w/m")" -eq 1 ] && [ "$(cat "$w/m")" = "$(printf '1\t%s' "$(printf '%s' "$u" | cut -f2-)")" ]
 }
@@ -454,7 +481,7 @@ p_scope_h3() { # an appended `## Sprint 9` with three `###`: the in-scope thresh
   # bytes (base 7561) -- re-derived below on every run, so a reseed cannot silently void it.
   wb="$(wc -c < "$w/d.md" | tr -d ' ')"; sb="$(sprint9 | wc -c | tr -d ' ')"
   [ "$((sb * 2))" -le "$wb" ] && [ "$sb" -gt 0 ] || return 1
-  bash "$1" --map "$w/d.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
   [ "$(grep -c . "$w/m")" -ge 3 ] && [ "$(cut -f4 "$w/m" | grep -c '^### Part ')" -ge 2 ] \
     && ! grep -q '## Section' "$w/m"
 }
@@ -464,22 +491,22 @@ p_scope_deletion() { # a deletion-only hunk in Section 3 brings Section 3 in sco
   # Section 7's body is 130-149; line 140 is edited first, so it sits at 139 after the deletion.
   edit_line "$w/d.md" 140; drop_line "$w/d.md" 55
   [ "$(g -C "$w" diff -U0 --diff-algorithm=myers -- d.md | grep -c '^@@ -55 +54,0 @@')" -eq 1 ] || return 1
-  bash "$1" --map "$w/d.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
+  inproc_run "$1" pdoc_main --map "$w/d.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
   [ "$(cut -f4 "$w/m" | tr '\n' '|')" = "## Section 3|## Section 7|" ]
 }
 p_scope_absent() { # a file absent at base is wholly in scope; a ref that names no commit refuses
   local w B rc; w="$(git_world)" || return 1; B="$(cat "$w/.B")"
   doc_plain > "$w/n.md"
-  bash "$1" --map "$w/n.md" > "$w/u" || return 1
-  bash "$1" --map "$w/n.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
+  inproc_run "$1" pdoc_main --map "$w/n.md" > "$w/u" || return 1
+  inproc_run "$1" pdoc_main --map "$w/n.md" --scope-ref "$B" > "$w/m" 2> "$w/e" || return 1
   [ "$(grep -c . "$w/m")" -ge 2 ] && cmp -s "$w/m" "$w/u" || return 1
-  bash "$1" --map "$w/n.md" --scope-ref 0000000000000000000000000000000000000000 > "$w/m2" 2> "$w/e2"; rc=$?
+  inproc_run "$1" pdoc_main --map "$w/n.md" --scope-ref 0000000000000000000000000000000000000000 > "$w/m2" 2> "$w/e2"; rc=$?
   [ "$rc" -eq 2 ] && has "$w/e2" "does not name a commit" && [ ! -s "$w/m2" ]
 }
 p_scope_gap() { # scoped split writes gap rows; an untouched split assembles byte-exact; a moved gap refuses by range
   local w B ng; w="$(git_world)" || return 1; B="$(cat "$w/.B")"
   edit_line "$w/d.md" 118; cp -p "$w/d.md" "$w/orig"
-  bash "$1" --split "$w/d.md" "$w/x" --scope-ref "$B" > /dev/null 2> "$w/se" || return 1
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" --scope-ref "$B" > /dev/null 2> "$w/se" || return 1
   # gap 1-107 and gap 129-170 around the one part, 108-128.
   ng="$(grep -c "^gap$(printf '\t')" "$w/x/sections/.manifest")" || ng=0
   [ "$ng" -eq 2 ] && has "$w/x/sections/.manifest" "$(printf 'gap\t1\t107\t')" || return 1
@@ -490,7 +517,7 @@ p_scope_gap() { # scoped split writes gap rows; an untouched split assembles byt
   # The moved gap: a second split, then line 20 (Section 1, out of scope) written in place.
   w="$(git_world)" || return 1; B="$(cat "$w/.B")"
   edit_line "$w/d.md" 118
-  bash "$1" --split "$w/d.md" "$w/x" --scope-ref "$B" > /dev/null 2>&1 || return 1
+  inproc_run "$1" pdoc_main --split "$w/d.md" "$w/x" --scope-ref "$B" > /dev/null 2>&1 || return 1
   edit_line "$w/d.md" 20; cp -p "$w/d.md" "$w/pre"
   assemble "$1" "$w"
   refused_intact "$w" "gap lines 1-107 of"
@@ -508,51 +535,51 @@ uncovered() { # <K> on stdin the table -> "<uncovered pairs> <rows> <largest row
 p_cross_cover() { # K=2..24: every pair covered, 1 <= G <= 6, rows <= 2*ceil(K/4), deterministic; K=2 one row; K=8 six
   local K a b r
   # CONTROL FIRST: the checker reports a hole when one exists (K=8 with its last row dropped).
-  r="$(bash "$1" --cross-groups 8 2>/dev/null | sed '$d' | uncovered 8)"
+  r="$(inproc_run "$1" pdoc_main --cross-groups 8 2>/dev/null | sed '$d' | uncovered 8)"
   [ "${r%% *}" -gt 0 ] || return 1
   for K in 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
-    a="$(bash "$1" --cross-groups "$K" 2>/dev/null)" || return 1
-    b="$(bash "$1" --cross-groups "$K" 2>/dev/null)" || return 1
+    a="$(inproc_run "$1" pdoc_main --cross-groups "$K" 2>/dev/null)" || return 1
+    b="$(inproc_run "$1" pdoc_main --cross-groups "$K" 2>/dev/null)" || return 1
     [ -n "$a" ] && [ "$a" = "$b" ] || return 1
     set -- "$1" $(printf '%s\n' "$a" | uncovered "$K")
     [ "$2" -eq 0 ] && [ "$3" -ge 1 ] && [ "$3" -le 6 ] && [ "$4" -le $(( 2 * ((K + 3) / 4) )) ] || return 1
   done
-  [ "$(bash "$1" --cross-groups 2)" = "$(printf '1\t1,2')" ] || return 1
-  [ "$(bash "$1" --cross-groups 8 | grep -c .)" -eq 6 ] || return 1
-  [ "$(bash "$1" --cross-groups 8 | sed -n 6p)" = "$(printf '6\t5,6,7,8')" ]
+  [ "$(inproc_run "$1" pdoc_main --cross-groups 2)" = "$(printf '1\t1,2')" ] || return 1
+  [ "$(inproc_run "$1" pdoc_main --cross-groups 8 | grep -c .)" -eq 6 ] || return 1
+  [ "$(inproc_run "$1" pdoc_main --cross-groups 8 | sed -n 6p)" = "$(printf '6\t5,6,7,8')" ]
 }
 p_cross_refuse() { # K<2, non-numeric, empty: exit 64 and nothing on stdout; the K=8 twin answers 0
   # The twin asserts only rc 0 and a non-empty answer: its SHAPE is cross_cover's to own.
   local k o rc
   for k in 1 0 x 2.5 -3 ""; do
-    o="$(bash "$1" --cross-groups "$k" 2>/dev/null)"; rc=$?
+    o="$(inproc_run "$1" pdoc_main --cross-groups "$k" 2>/dev/null)"; rc=$?
     [ "$rc" -eq 64 ] && [ -z "$o" ] || return 1
   done
-  o="$(bash "$1" --cross-groups 8 2>/dev/null)"; rc=$?
+  o="$(inproc_run "$1" pdoc_main --cross-groups 8 2>/dev/null)"; rc=$?
   [ "$rc" -eq 0 ] && [ -n "$o" ]
 }
 p_cross_owner() { # the lowest g holding the two smallest cited ordinals; under two distinct -> 64
   local c o rc
   for c in 8:1,2:1 8:2,1:1 8:5,6:2 8:3,5:4 8:8,2,7:3 8:03,05:4 8:7,8:3 2:1,2:1 3:2,3:3 12:12,10,1:3; do
-    o="$(bash "$1" --cross-owner "${c%%:*}" "$(printf '%s' "$c" | cut -d: -f2)" 2>/dev/null)" || return 1
+    o="$(inproc_run "$1" pdoc_main --cross-owner "${c%%:*}" "$(printf '%s' "$c" | cut -d: -f2)" 2>/dev/null)" || return 1
     [ "$o" = "${c##*:}" ] || return 1
   done
   for c in 1,1 1 1,9 a,b; do
-    o="$(bash "$1" --cross-owner 8 "$c" 2>/dev/null)"; rc=$?
+    o="$(inproc_run "$1" pdoc_main --cross-owner 8 "$c" 2>/dev/null)"; rc=$?
     [ "$rc" -eq 64 ] && [ -z "$o" ] || return 1
   done
   # Blanks around a comma-separated element are trimmed (BL-731): the same group as 2,7.
   for c in "2, 7" " 2 ,7 " "7,	2"; do
-    o="$(bash "$1" --cross-owner 8 "$c" 2>/dev/null)"; rc=$?
-    [ "$rc" -eq 0 ] && [ "$o" = "$(bash "$1" --cross-owner 8 2,7 2>/dev/null)" ] && [ "$o" = 3 ] || return 1
+    o="$(inproc_run "$1" pdoc_main --cross-owner 8 "$c" 2>/dev/null)"; rc=$?
+    [ "$rc" -eq 0 ] && [ "$o" = "$(inproc_run "$1" pdoc_main --cross-owner 8 2,7 2>/dev/null)" ] && [ "$o" = 3 ] || return 1
   done
   # An empty element and an element with an interior blank are refused; the stderr names the
   # element "2 7", which a whole-string strip (reading 27,9) would not.
   for c in "2,,7" "2,x"; do
-    o="$(bash "$1" --cross-owner 8 "$c" 2>/dev/null)"; rc=$?
+    o="$(inproc_run "$1" pdoc_main --cross-owner 8 "$c" 2>/dev/null)"; rc=$?
     [ "$rc" -eq 64 ] && [ -z "$o" ] || return 1
   done
-  o="$(bash "$1" --cross-owner 30 "2 7,9" 2>&1 >/dev/null)"; rc=$?
+  o="$(inproc_run "$1" pdoc_main --cross-owner 30 "2 7,9" 2>&1 >/dev/null)"; rc=$?
   [ "$rc" -eq 64 ] && case "$o" in *'"2 7"'*) : ;; *) return 1 ;; esac
 }
 
@@ -568,7 +595,7 @@ sdw() { # -> a physical git world path with the state root's parent present
 }
 sd() { # <script> <cwd> <args...> -> SD_OUT SD_ERR SD_RC of `--shard-dir <args>` run from <cwd>
   local sd_s="$1" sd_c="$2"; shift 2
-  SD_OUT="$(cd "$sd_c" && bash "$sd_s" --shard-dir "$@" 2>"$sd_c/.sd-err")"; SD_RC=$?
+  SD_OUT="$(cd "$sd_c" && inproc_run "$sd_s" pdoc_main --shard-dir "$@" 2>"$sd_c/.sd-err")"; SD_RC=$?
   SD_ERR="$(cat "$sd_c/.sd-err")"
 }
 sdrow() { printf '{"v":1,"kind":"artifact-write","path":"%s"}\n' "$1"; }
@@ -621,7 +648,7 @@ p_sd_serial() { # a SERIAL document: --map writes nothing (the one era producer 
   w="$(sdw)" || return 1; pa="$w/_bmad-output/planning-artifacts"
   mkdir -p "$pa/s7/sub" "$pa/s7/shards/x-p1" "$pa/archive/x-cycle-1" "$w/docs" || return 1
   for a in "$pa/s7/x.md" "$pa/s7/sub/y.md" "$pa/s7/z.md" "$w/docs/d.md"; do printf '# D\n' > "$a" || return 1; done
-  ( cd "$w" && bash "$1" --map "$pa/s7/z.md" > "$w/map.out" 2>&1; echo "$?" > "$w/map.rc" )
+  ( cd "$w" && inproc_run "$1" pdoc_main --map "$pa/s7/z.md" > "$w/map.out" 2>&1; echo "$?" > "$w/map.rc" )
   [ "$(cat "$w/map.rc")" = 3 ] && grep -q '^SERIAL:' "$w/map.out" || return 1
   [ ! -e "$pa/s7/shards/z-p1" ] || return 1
   printf '# a1\n' > "$pa/archive/x-cycle-1/x-adversarial-p1.md"
@@ -742,7 +769,7 @@ p_sd_sprint() { # --sprint required outside s<K>/, refused on disagreement; a ba
 p_sd_state() { # AI_DLC_STATE_DIR moves nothing; the answer is the same from the root and from a subdirectory
   local w pa o1 o2 o3
   w="$(sdw)" || return 1; pa="$w/_bmad-output/planning-artifacts"
-  SD_OUT="$(cd "$w" && AI_DLC_STATE_DIR="$w/alt state" bash "$1" --shard-dir docs/prd.md 1 --sprint 5 2>/dev/null)" || return 1
+  SD_OUT="$(cd "$w" && AI_DLC_STATE_DIR="$w/alt state" inproc_run "$1" pdoc_main --shard-dir docs/prd.md 1 --sprint 5 2>/dev/null)" || return 1
   [ "$SD_OUT" = "$pa/s5/shards/prd-p1" ] && [ -d "$SD_OUT" ] && [ ! -e "$w/alt state" ] || return 1
   mkdir -p "$w/sub/deep" || return 1
   sd "$1" "$w" docs/architecture.md 1 --sprint 5; o1="$SD_OUT"; [ "$SD_RC" -eq 0 ] || return 1
@@ -783,9 +810,9 @@ p_sd_nogit() { # (c) no git repo: an s<K>/ path is accepted as written, any othe
   local w; w="$(world)" || return 1
   w="$(cd "$w" && pwd -P)" || return 1
   mkdir -p "$w/n" || return 1
-  SD_OUT="$(cd "$w/n" && GIT_CEILING_DIRECTORIES="$w" bash "$1" --shard-dir "$w/n/_bmad-output/planning-artifacts/s5/stories/" 1 2>/dev/null)"; SD_RC=$?
+  SD_OUT="$(cd "$w/n" && GIT_CEILING_DIRECTORIES="$w" inproc_run "$1" pdoc_main --shard-dir "$w/n/_bmad-output/planning-artifacts/s5/stories/" 1 2>/dev/null)"; SD_RC=$?
   [ "$SD_RC" -eq 0 ] && [ "$SD_OUT" = "$w/n/_bmad-output/planning-artifacts/s5/shards/stories-p1" ] && [ -d "$SD_OUT" ] || return 1
-  SD_OUT="$(cd "$w/n" && GIT_CEILING_DIRECTORIES="$w" bash "$1" --shard-dir docs/architecture.md 1 --sprint 5 2>/dev/null)"; SD_RC=$?
+  SD_OUT="$(cd "$w/n" && GIT_CEILING_DIRECTORIES="$w" inproc_run "$1" pdoc_main --shard-dir docs/architecture.md 1 --sprint 5 2>/dev/null)"; SD_RC=$?
   [ "$SD_RC" -eq 2 ] && [ -z "$SD_OUT" ] && [ ! -e "$w/n/_bmad-output/planning-artifacts/s5/shards/architecture-p1" ]
 }
 
@@ -839,6 +866,26 @@ if p_sd_nogit "$PD"; then ok "A47: with no git repo an s<K>/ path is accepted as
 
 if p_sd_era "$PD"; then ok "A48: --shard-dir pass 1 writes the era token; a token-carrying series refuses round 2 over an uncommitted record and opens it once committed; a series opened without the token reads SKIP pre-era"; else bad "A48: --shard-dir pass 1 writes the era token; a token-carrying series refuses round 2 over an uncommitted record and opens it once committed; a series opened without the token reads SKIP pre-era"; fi
 if p_sd_serial "$PD"; then ok "A49: a SERIAL document's --map writes no era token; --shard-dir stamps pass 1, a restarted cycle's first pass over a left-behind pass-1 dir, a nested document and one outside s<N>/ (--sprint), and not a restart with a live repair record"; else bad "A49: SERIAL era producer (map rc $(cat "${w:-/nonexistent}/map.rc" 2>/dev/null), shard-dir rc ${SD_RC:-?}: ${SD_ERR:-})"; fi
+
+# ----------------------------------------------- the program starts, each against its in-process pass
+# cli_twin <cell> <exit> <out|err> <text> <args...>: one in-process pass and one program start (FXCELL=<cell>) on the same
+# input. Holds when stdout, stderr and exit are byte-identical, the exit is <exit>, and the program's named stream carries
+# <text>, so two runs that both said nothing cannot agree. No cell's input is changed by the run.
+CW="$(world)"; doc_plain > "$CW/plain.md"; doc_one > "$CW/one.md"
+cli_twin() {
+  local c="$1" want="$2" st="$3" text="$4" p="$CW/$1" k r=""; shift 4
+  inproc_run "$PD" pdoc_main "$@" > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  FXCELL="$c" bash "$PD" "$@" > "$p.cl.out" 2> "$p.cl.err"; echo $? > "$p.cl.rc"
+  for k in out err rc; do cmp -s "$p.ip.$k" "$p.cl.$k" || r="$r $k-differs"; done
+  [ "$(cat "$p.cl.rc")" = "$want" ] || r="$r exit-$(cat "$p.cl.rc")-not-$want"
+  has "$p.cl.$st" "$text" || r="$r $st-lacks-the-text"
+  if [ -z "$r" ]; then ok "$c: the program exits $want, says '$text', and is byte-identical to its in-process pass"
+  else bad "$c: the program and its in-process pass:$r"; for k in out err rc; do diff "$p.ip.$k" "$p.cl.$k" | sed 's/^/        /'; done; fi
+}
+cli_twin cli-map 0 out '## Section 4' --map "$CW/plain.md"
+cli_twin cli-refused 2 err 'is not the reviewed bytes' --split "$CW/plain.md" "$CW/x" --expect-sha 0000000000000000000000000000000000000000000000000000000000000000
+cli_twin cli-serial 3 out 'SERIAL: one part' --map "$CW/one.md"
+cli_twin cli-usage 64 err 'partition-document: USAGE' --cross-groups 1
 
 echo
 report_end document-partition

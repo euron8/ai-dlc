@@ -61,17 +61,82 @@ trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 
-# Isolated toolchain dir: the real validators + no-op sibling stubs so Checks 1/2 do not
-# interfere with the Check 5 line we read. Check 5 reads audit-anchors/gate-log/git from CWD.
-# `schemas/` sits beside `bin/` because validate-audit-anchors.sh resolves its schema at
-# $SCRIPT_DIR/../schemas first — the same relative shape both shipped layouts have.
-mkdir -p "$WORK/bin" "$WORK/schemas"
-cp "$VMR" "$WORK/bin/validate-mandatory-rules.sh"
-cp "$VAA" "$WORK/bin/validate-audit-anchors.sh"
-cp "$SCHEMA" "$WORK/schemas/audit-anchors.json"
-printf '#!/bin/bash\nexit 0\n' > "$WORK/bin/validate-retro-evidence.sh"
-printf '#!/bin/bash\nexit 0\n' > "$WORK/bin/validate-cycle-commits.sh"
-chmod +x "$WORK/bin/validate-retro-evidence.sh" "$WORK/bin/validate-cycle-commits.sh"
+# THE SUBJECTS ARE DRIVEN IN PROCESS (BL-878). A present subject with neither its `<p>_main() {` line nor the column-0 source
+# guard predates the wrap, and sourcing it would run its whole body: SKIP on a consumer, FIXTURE BROKEN in the
+# distribution (fx_skip_exit). Exactly one half is a respelled subject this fixture cannot drive, which FAILS.
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+wrap_halves() { # wrap_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE ERROR: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_mh="$(wrap_halves "$VMR" vmr_main)" || exit 2
+_ah="$(wrap_halves "$VAA" vaa_main)" || exit 2
+for _h in "$_mh $VMR" "$_ah $VAA"; do
+  case "$_h" in
+    01\ *|10\ *) bad "${_h#* } carries one half of the in-process wrap (entry line, column-0 source guard: ${_h%% *}) -- a respelled subject this fixture cannot drive"
+                 report_end check5-anchor-base ;;
+  esac
+done
+for _h in "$_mh $VMR" "$_ah $VAA"; do
+  case "$_h" in
+    11\ *) : ;;
+    *) echo "SKIP: check5-anchor-base: ${_h#* } predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+  esac
+done
+# Consumed only past the gate: a SKIP above prints no consumed line, so the runner records PENDING, never a pass.
+echo "HERMETIC-CONSUMED core/scripts/validate-mandatory-rules.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-audit-anchors.sh"
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+# Isolated toolchain dir, laid out as the install it stands for: the real validators + no-op sibling stubs so Checks 1/2 do
+# not interfere with the Check 5 line we read. Check 5 reads audit-anchors/gate-log/git from CWD. The schema sits where
+# validate-audit-anchors.sh finds it from its own directory in that layout.
+if [ "$VMR" = "$ROOT/core/scripts/validate-mandatory-rules.sh" ]; then
+  BIN="$WORK/core/scripts"
+  SCH="$WORK/core/schemas"
+  NODELEG="$WORK/nodeleg/core/scripts"
+else
+  BIN="$WORK/scripts/ai-dlc"
+  SCH="$WORK/.claude/schemas"
+  NODELEG="$WORK/nodeleg/scripts/ai-dlc"
+fi
+mkdir -p "$BIN" "$SCH"
+cp "$VMR" "$BIN/validate-mandatory-rules.sh"
+cp "$VAA" "$BIN/validate-audit-anchors.sh"
+cp "$SCHEMA" "$SCH/audit-anchors.json"
+printf '#!/bin/bash\nexit 0\n' > "$BIN/validate-retro-evidence.sh"
+printf '#!/bin/bash\nexit 0\n' > "$BIN/validate-cycle-commits.sh"
+chmod +x "$BIN/validate-retro-evidence.sh" "$BIN/validate-cycle-commits.sh"
+
+# vmr <pass id> <copy> [args...] and vaa <copy> [args...]: the answer `bash <copy> <args>` gives, in process, logged under
+# the installed program. A mandatory-rules pass starts validate-audit-anchors.sh as a child, so under a counted run each
+# pass first logs one `#inproc` row and exports its id as FXCOUNT_PARENT, inside the pass's own subshell: the nested row in
+# cells.decl covers the child through it. Every pass takes a DIFFERENT id, spelled at its call site, because a counter
+# would be lost in the `$( )` the callers sit in. inproc_run's own exits (125, 126, 127) are the harness failing, never a
+# refusal: each leaves a line in $WORK/.broken and the fixture ends FIXTURE BROKEN on it.
+vmr() {
+  local id="$1" copy="$2" r; shift 2
+  ( [ -z "${FXCOUNT_LOG:-}" ] || {
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$id" "${FXCOUNT_PARENT:-}" "$VMR" 2>/dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.$id"; }
+    INPROC_LOADED="$VMR"; inproc_run "$copy" vmr_main "$@" ); r=$?
+  case "$r" in 125|126|127) echo "vmr $id $* -> exit $r" >> "$WORK/.broken" ;; esac
+  return "$r"
+}
+vaa() {
+  local copy="$1" r; shift
+  ( INPROC_LOADED="$VAA"; inproc_run "$copy" vaa_main "$@" ); r=$?
+  case "$r" in 125|126|127) echo "vaa $* -> exit $r" >> "$WORK/.broken" ;; esac
+  return "$r"
+}
 
 cd "$WORK" || exit 2
 git -c init.defaultBranch=main init -q . 2>/dev/null || { echo "FIXTURE ERROR: git init failed" >&2; exit 2; }
@@ -96,13 +161,13 @@ GATE_LOG="_bmad-output/implementation-artifacts/gate-log.md"
 write_gatelog() {  # <notes-cell>
   printf '## Gate Log: Sprint 900\n\n| Gate | Result | Notes |\n|------|--------|-------|\n| Deploy Status Report | PASS | %s |\n' "$1" > "$GATE_LOG"
 }
-check5_line() { ( cd "$WORK" && bash "$1" 900 2>/dev/null ) | grep -i 'CHECK 5:' | head -1; }
+check5_line() { ( cd "$WORK" && vmr "$2" "$1" 900 2>/dev/null ) | grep -i 'CHECK 5:' | head -1; }  # <script> <pass id>
 
 echo "check5-anchor-base"
 
 # --- 1. web changed (anchor base) + NO visual evidence -> Check 5 FIRES and FAILs ---
 write_gatelog "deploy completed"
-L="$(check5_line "$WORK/bin/validate-mandatory-rules.sh")"
+L="$(check5_line "$BIN/validate-mandatory-rules.sh" fires)"
 if grep -qi 'CHECK 5: FAIL' <<<"$L"; then
   ok "fires and FAILs on a web/** change with no visual evidence (main..HEAD would have SKIPped)"
 else
@@ -111,7 +176,7 @@ fi
 
 # --- 2. web changed + USER-CONFIRMED -> Check 5 PASS --------------------------
 write_gatelog "USER-CONFIRMED visual verification captured"
-L="$(check5_line "$WORK/bin/validate-mandatory-rules.sh")"
+L="$(check5_line "$BIN/validate-mandatory-rules.sh" confirmed)"
 if grep -qi 'CHECK 5: PASS' <<<"$L"; then
   ok "PASSes with USER-CONFIRMED evidence in the sprint gate-log section"
 else
@@ -121,12 +186,11 @@ fi
 # --- 3b. the caller DELEGATES: with the resolver removed, Check 5 says so by name ---
 # The awk this replaced lived inside validate-mandatory-rules.sh, so a "delegation" that quietly
 # kept a local copy would pass assertions 1-3 unchanged. This is the arm that distinguishes them.
-NODELEG="$WORK/nodeleg"
 mkdir -p "$NODELEG"
-cp "$WORK/bin/validate-mandatory-rules.sh" "$WORK/bin/validate-retro-evidence.sh" \
-   "$WORK/bin/validate-cycle-commits.sh" "$NODELEG/"
+cp "$BIN/validate-mandatory-rules.sh" "$BIN/validate-retro-evidence.sh" \
+   "$BIN/validate-cycle-commits.sh" "$NODELEG/"
 write_gatelog "deploy completed"
-L="$(check5_line "$NODELEG/validate-mandatory-rules.sh")"
+L="$(check5_line "$NODELEG/validate-mandatory-rules.sh" nodeleg)"
 if grep -qi 'CHECK 5: SKIP' <<<"$L" && grep -qi 'validate-audit-anchors.sh not found' <<<"$L"; then
   ok "Check 5 resolves the base THROUGH validate-audit-anchors.sh — removing it SKIPs by name, no local fallback"
 else
@@ -178,40 +242,40 @@ battery() {
   local S="$1" out rc t
   t=""
 
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha good.md 900 ) 2>/dev/null )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha good.md 900 ) 2>/dev/null )"; rc=$?
   if [ "$rc" -eq 0 ] && [ "$out" = "$PRIOR_SHA" ]; then t="R:sha"; else t="R:no"; fi
 
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha noentry.md 902 ) 2>&1 >/dev/null )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha noentry.md 902 ) 2>&1 >/dev/null )"; rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'no entry for sprint' <<<"$out"; then t="$t N:named"; else t="$t N:no"; fi
 
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha pending.md 901 ) 2>&1 >/dev/null )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha pending.md 901 ) 2>&1 >/dev/null )"; rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'placeholder' <<<"$out"; then t="$t P:named"; else t="$t P:no"; fi
 
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha unresolved.md 900 ) 2>&1 >/dev/null )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha unresolved.md 900 ) 2>&1 >/dev/null )"; rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'does not resolve to a commit' <<<"$out"; then t="$t U:named"; else t="$t U:no"; fi
 
-  ( cd "$WORK" && bash "$S" --prior-sprint-sha good.md not-a-number ) >/dev/null 2>&1; rc=$?
+  ( cd "$WORK" && vaa "$S" --prior-sprint-sha good.md not-a-number ) >/dev/null 2>&1; rc=$?
   if [ "$rc" -eq 2 ]; then t="$t A:usage"; else t="$t A:$rc"; fi
 
   # C — resolves THROUGH a close record and NAMES the reason on stderr. Both reasons, from two
   # files, so the NOTE is proven to be read from the entry rather than printed from one spelling.
   local c1 c2
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha close-reset.md 950 ) 2>"$WORK/cr.err" )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha close-reset.md 950 ) 2>"$WORK/cr.err" )"; rc=$?
   c1=no; if [ "$rc" -eq 0 ] && [ "$out" = "$PRIOR_SHA" ] && grep -q 'close_reason: reset' "$WORK/cr.err"; then c1=yes; fi
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha close-abandoned.md 960 ) 2>"$WORK/ca.err" )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha close-abandoned.md 960 ) 2>"$WORK/ca.err" )"; rc=$?
   c2=no; if [ "$rc" -eq 0 ] && [ "$out" = "$PRIOR_SHA" ] && grep -q 'close_reason: abandoned' "$WORK/ca.err"; then c2=yes; fi
   if [ "$c1$c2" = "yesyes" ]; then t="$t C:noted"; else t="$t C:$c1$c2"; fi
 
   # X — THE ANTI-EXEMPTION ARM. Close records are present in the file; the PRIOR sprint still has
   # none. The gate must stay closed and no sha may reach stdout. A fix that let a nearby close
   # record stand in for a missing one would pass every other arm here.
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha close-noentry.md 803 ) 2>/dev/null )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha close-noentry.md 803 ) 2>/dev/null )"; rc=$?
   if [ "$rc" -ne 0 ] && [ -z "$out" ]; then t="$t X:closed"; else t="$t X:open"; fi
 
   # PC — the same question for the OTHER half of the fail-closed rule: an entry that carries a
   # close_reason and a PENDING sha is still a hole. `close_reason` says why the anchor is not a
   # merge SHA; it never says the anchor may be absent.
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha close-pending.md 980 ) 2>/dev/null )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha close-pending.md 980 ) 2>/dev/null )"; rc=$?
   if [ "$rc" -ne 0 ] && [ -z "$out" ]; then t="$t PC:closed"; else t="$t PC:open"; fi
 
   printf '%s' "$t"
@@ -220,7 +284,7 @@ battery() {
 EXPECTED="R:sha N:named P:named U:named A:usage C:noted X:closed PC:closed"
 
 # --- 4. the shipping resolver answers all five arms --------------------------
-GOT="$(battery "$WORK/bin/validate-audit-anchors.sh")"
+GOT="$(battery "$BIN/validate-audit-anchors.sh")"
 if [ "$GOT" = "$EXPECTED" ]; then
   ok "--prior-sprint-sha: resolves sprint N-1 (through a close record too, naming its reason), names each of no-entry / placeholder / unresolvable separately, keeps a wrong argument at exit 2, and stays CLOSED with no sha on stdout when the prior sprint has no entry or only a PENDING one"
 else
@@ -229,7 +293,7 @@ fi
 
 # --- 5. it reports what it scanned -------------------------------------------
 # A resolution that found its answer in an empty file would otherwise print what a real one prints.
-CNT="$( ( cd "$WORK" && bash "$WORK/bin/validate-audit-anchors.sh" --prior-sprint-sha good.md 900 ) 2>&1 >/dev/null )"
+CNT="$( ( cd "$WORK" && vaa "$BIN/validate-audit-anchors.sh" --prior-sprint-sha good.md 900 ) 2>&1 >/dev/null )"
 if grep -q 'scanned 2 entries' <<<"$CNT" && grep -q 'sprint 899' <<<"$CNT"; then
   ok "--prior-sprint-sha reports its counts: how many entries it scanned and which sprint it matched"
 else
@@ -259,20 +323,20 @@ printf -- '# Audit Anchors — Archive\n\n```yaml\n- sprint: 7\n  sha: %s\n- spr
 
 contig_battery() {  # <script> -> "G:<g><q><s>", each y or n
   local S="$1" out rc g=n q=n s=n
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha gap.md 13 ) 2>"$WORK/cg.err" )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha gap.md 13 ) 2>"$WORK/cg.err" )"; rc=$?
   if [ "$rc" -eq 0 ] && [ "$out" = "$PRIOR_SHA" ] \
      && grep -q 'PENDING — contiguity: no entry for 1 sprint(s) between 10 and prior 12: 11\.' "$WORK/cg.err"; then g=y; fi
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha nogap.md 13 ) 2>"$WORK/cq.err" )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha nogap.md 13 ) 2>"$WORK/cq.err" )"; rc=$?
   if [ "$rc" -eq 0 ] && [ "$out" = "$PRIOR_SHA" ] && grep -q 'prior-sprint-sha OK' "$WORK/cq.err" \
      && ! grep -q 'contiguity' "$WORK/cq.err"; then q=y; fi
-  out="$( ( cd "$WORK" && bash "$S" --prior-sprint-sha seam.md 14 ) 2>"$WORK/cs.err" )"; rc=$?
+  out="$( ( cd "$WORK" && vaa "$S" --prior-sprint-sha seam.md 14 ) 2>"$WORK/cs.err" )"; rc=$?
   if [ "$rc" -eq 0 ] && [ "$out" = "$PRIOR_SHA" ] \
      && grep -q 'PENDING — contiguity: no entry for 1 sprint(s) between 11 and prior 13: 11\.' "$WORK/cs.err"; then s=y; fi
   printf 'G:%s%s%s' "$g" "$q" "$s"
 }
 CONTIG_EXPECTED="G:yyy"
 
-CG="$(contig_battery "$WORK/bin/validate-audit-anchors.sh")"
+CG="$(contig_battery "$BIN/validate-audit-anchors.sh")"
 if [ "$CG" = "$CONTIG_EXPECTED" ]; then
   ok "--prior-sprint-sha names a hole older than the prior sprint as PENDING on stderr, keeps exit 0 and the sha on stdout, stays quiet on an out-of-order chain with no hole, and sees a hole at the live/archive seam without indicting the archive's own history"
 else
@@ -330,7 +394,7 @@ battery5() {
   local S="$1" L t=""
 
   c5_world testonly web/src/components/PositionRangeGauge.test.jsx
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" testonly)"
   case "$L" in
     *"SKIP (test-only"*) t="T:skip-named" ;;
     *SKIP*)              t="T:skip-unnamed" ;;
@@ -339,11 +403,11 @@ battery5() {
   esac
 
   c5_world mixed web/src/components/PositionRangeGauge.test.jsx web/src/components/PositionRangeGauge.jsx
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" mixed)"
   case "$L" in *FAIL*) t="$t M:fires" ;; *SKIP*) t="$t M:SKIPPED" ;; *) t="$t M:none" ;; esac
 
   c5_world e2e web/tests/e2e/navigation.spec.js
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" e2e)"
   case "$L" in
     *"SKIP (test-only"*) t="$t E:skip" ;;
     *SKIP*)              t="$t E:skip-other" ;;
@@ -352,7 +416,7 @@ battery5() {
   esac
 
   c5_world noweb docs/notes.md
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" noweb)"
   case "$L" in
     *"no web/** file changes"*) t="$t N:noweb" ;;
     *SKIP*)                     t="$t N:skip-other" ;;
@@ -360,7 +424,7 @@ battery5() {
   esac
 
   c5_world helper web/src/tests/contract/helpers.js
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" helper)"
   case "$L" in *FAIL*) t="$t H:fires" ;; *SKIP*) t="$t H:SKIPPED" ;; *) t="$t H:none" ;; esac
 
   # P — a web file at the TOP LEVEL of web/, under neither src/ nor tests/. Every other world's
@@ -369,7 +433,7 @@ battery5() {
   # then reports "no web/** file changes" — a SKIP that reads exactly like a sprint with no web
   # work. Asserted on the FAIL, because the narrowed form's answer is a skip.
   c5_world toplevel web/index.html
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" toplevel)"
   case "$L" in *FAIL*) t="$t P:fires" ;; *SKIP*) t="$t P:SKIPPED" ;; *) t="$t P:none" ;; esac
 
   # R — a source file RENAMED to a test-suffixed name. git detects renames by default and
@@ -388,7 +452,7 @@ battery5() {
       && git commit -q -m "rename a source file to a test name" ) >/dev/null 2>&1
   printf -- '- sprint: 899\n  sha: %s\n- sprint: 900\n  sha: <PENDING-S900-RETRO>\n' "$rbase" \
     > "$WORK/_bmad-output/audit-anchors.md"
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" renamed)"
   case "$L" in *FAIL*) t="$t R:fires" ;; *SKIP*) t="$t R:SKIPPED" ;; *) t="$t R:none" ;; esac
 
   # Sorted, the lone source file lands at position 22 of 22.
@@ -398,7 +462,7 @@ battery5() {
     web/src/c/a12.test.jsx web/src/c/a13.test.jsx web/src/c/a14.test.jsx web/src/c/a15.test.jsx \
     web/src/c/a16.test.jsx web/src/c/a17.test.jsx web/src/c/a18.test.jsx web/src/c/a19.test.jsx \
     web/src/c/a20.test.jsx web/src/c/a21.test.jsx web/src/c/zsource.jsx
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" big)"
   case "$L" in *FAIL*) t="$t B:fires" ;; *SKIP*) t="$t B:SKIPPED" ;; *) t="$t B:none" ;; esac
 
   printf '%s' "$t"
@@ -407,7 +471,7 @@ battery5() {
 EXPECTED5="T:skip-named M:fires E:skip N:noweb H:fires P:fires R:fires B:fires"
 
 # --- 6. the shipping validator answers every world -----------------------------
-GOT5="$(battery5 "$WORK/bin/validate-mandatory-rules.sh")"
+GOT5="$(battery5 "$BIN/validate-mandatory-rules.sh")"
 if [ "$GOT5" = "$EXPECTED5" ]; then
   ok "test-only carve-out: an all-test web/** diff SKIPs and SAYS test-only, a test file BESIDE a source file still FIREs, a no-suffix helper under a tests dir still FIREs, the pre-existing no-web/** skip keeps its own wording, and a 22-file diff whose only source sits past position 20 still FIREs"
 else
@@ -430,7 +494,7 @@ fi
 c5_suffix_set() {  # <script> -> the alternation inside the acquittal regex, verbatim
   sed -n 's/^CHECK5_WEB_NONTEST=.*\$NF !~ \/\\\.(\([^)]*\))\\\.\/.*/\1/p' "$1" | head -1
 }
-SUFFIX_SET="$(c5_suffix_set "$WORK/bin/validate-mandatory-rules.sh")"
+SUFFIX_SET="$(c5_suffix_set "$BIN/validate-mandatory-rules.sh")"
 if [ -z "$SUFFIX_SET" ]; then
   echo "FIXTURE ERROR: could not extract the acquitted suffix set from the CHECK5_WEB_NONTEST assignment — the emitting line was reshaped, so the set-lock arm below would compare two empty strings and pass." >&2
   exit 2
@@ -485,11 +549,11 @@ battery_sec() {  # <script> -> "L:<pass|FAIL|none> X:<fails|PASSED|none>"
   local S="$1" L t=""
   c5_world longsec web/src/components/LongSection.jsx
   write_long_gatelog
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" longsec)"
   case "$L" in *PASS*) t="L:pass" ;; *FAIL*) t="L:FAIL" ;; *) t="L:none" ;; esac
   c5_world crosssec web/src/components/CrossSection.jsx
   write_cross_gatelog
-  L="$(check5_line "$S")"
+  L="$(check5_line "$S" crosssec)"
   case "$L" in *FAIL*) t="$t X:fails" ;; *PASS*) t="$t X:PASSED" ;; *) t="$t X:none" ;; esac
   printf '%s' "$t"
 }
@@ -519,7 +583,7 @@ if [ "$SEC_P1" != "S:head" ] || [ "$SEC_P2" != "S:clean" ]; then
 fi
 
 # --- 9. the shipping validator reads the whole section, and only this sprint's ---
-GOTSEC="$(battery_sec "$WORK/bin/validate-mandatory-rules.sh")"
+GOTSEC="$(battery_sec "$BIN/validate-mandatory-rules.sh")"
 if [ "$GOTSEC" = "$EXPECTED_SEC" ]; then
   ok "long-section: evidence at line ~350 of a ~700-line sprint section PASSes (outside both the first and the last 200), and a later sprint's evidence does not acquit this one"
 else
@@ -527,7 +591,7 @@ else
 fi
 
 # --- 10. the isolation line carries no head -------------------------------------
-GOTS="$(sec_line_token "$WORK/bin/validate-mandatory-rules.sh")"
+GOTS="$(sec_line_token "$BIN/validate-mandatory-rules.sh")"
 if [ "$GOTS" = "S:clean" ]; then
   ok "the SPRINT_SECTION isolation line carries no head (extractor self-probed both ways) — a bounded prefix of the section cannot come back without failing here"
 else
@@ -559,7 +623,7 @@ battery_pw() {  # <script> -> "i:<v> ii:<v> iii:<v> iv:<v> v:<v> vi:<v>", each P
       vi)  notes='playwright: run recorded, trace at test-results/x-xzip' ;;
     esac
     write_gatelog "$notes"
-    L="$(check5_line "$S")"
+    L="$(check5_line "$S" "pw-$tag")"
     case "$L" in *PASS*) t="$t $tag:PASS" ;; *FAIL*) t="$t $tag:FAIL" ;; *) t="$t $tag:none" ;; esac
   done
   printf '%s' "${t# }"
@@ -567,13 +631,40 @@ battery_pw() {  # <script> -> "i:<v> ii:<v> iii:<v> iv:<v> v:<v> vi:<v>", each P
 EXPECTED_PW="i:FAIL ii:PASS iii:PASS iv:FAIL v:FAIL vi:FAIL"
 
 # --- 12. the shipping validator reads a run, not a mention -----------------------
-GOTPW="$(battery_pw "$WORK/bin/validate-mandatory-rules.sh")"
+GOTPW="$(battery_pw "$BIN/validate-mandatory-rules.sh")"
 if [ "$GOTPW" = "$EXPECTED_PW" ]; then
   ok "playwright evidence: a could-not-run row FAILs alone and PASSes beside USER-CONFIRMED, a run row with its .zip trace PASSes, no playwright FAILs, and both near-misses (a 'no trace captured' row, an xzip with no .zip) FAIL"
 else
   bad "playwright battery: expected [$EXPECTED_PW], got [$GOTPW]"
 fi
 
+# --- the CLI cells (cells.decl): the program beside the in-process call, one per distinct exit -------------------
+twin_arm() { # twin_arm <cell> <want rc> <vaa|vmr> <what> <args...>
+  local id="$1" want="$2" p="$WORK/$1" fn="$3" what="$4" c; shift 4
+  if [ "$fn" = vmr ]; then
+    c="$BIN/validate-mandatory-rules.sh"
+    ( cd "$WORK" && vmr "$id" "$c" "$@" ) > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  else
+    c="$BIN/validate-audit-anchors.sh"
+    ( cd "$WORK" && vaa "$c" "$@" ) > "$p.ip.out" 2> "$p.ip.err"; echo $? > "$p.ip.rc"
+  fi
+  ( cd "$WORK" && FXCELL="$id" bash "$c" "$@" ) > "$p.cl.out" 2> "$p.cl.err"; echo $? > "$p.cl.rc"
+  if cmp -s "$p.ip.out" "$p.cl.out" && cmp -s "$p.ip.err" "$p.cl.err" && cmp -s "$p.ip.rc" "$p.cl.rc" \
+     && [ "$(cat "$p.cl.rc")" = "$want" ] && [ -s "$p.cl.out" -o -s "$p.cl.err" ]; then
+    ok "[$id] the program answers $what with exit $want, byte-identical to the in-process call"
+  else
+    bad "[$id] the program and the in-process call differ on $what, or the exit is not $want (in process $(cat "$p.ip.rc"), program $(cat "$p.cl.rc"))"
+  fi
+}
+twin_arm cli-anchor-resolve 0 vaa "a resolvable prior sprint" --prior-sprint-sha good.md 900
+twin_arm cli-anchor-noentry 1 vaa "a prior sprint with no entry" --prior-sprint-sha noentry.md 902
+twin_arm cli-anchor-usage 2 vaa "a sprint that is no number" --prior-sprint-sha good.md not-a-number
+twin_arm cli-rules-refuse 1 vmr "a sprint whose rules do not all hold" 900
+
 echo
+if [ -s "$WORK/.broken" ]; then
+  echo "FIXTURE BROKEN: the in-process harness failed, so a refusal above may be no verdict of a validator: $(head -3 "$WORK/.broken" | tr '\n' ';')" >&2
+  exit 2
+fi
 # Liveness: a harness that silently stopped running assertions reads exactly like a clean pass.
-report_end check5-anchor-base 11
+report_end check5-anchor-base 15

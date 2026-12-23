@@ -1,0 +1,5 @@
+# check-17-counts's starts of core/scripts/validate-provenance-block.sh (BL-879 grammar): one per distinct exit, 0 a counted
+# block and 1 a block with one count of three. Every other drive is in process (pb, over pb_main); twin_arm() starts each
+# cell as FXCELL=<id> bash <subject> beside the same call in process and compares stdout, stderr and exit byte for byte.
+cli core/scripts/validate-provenance-block.sh cli-accept
+cli core/scripts/validate-provenance-block.sh cli-refuse

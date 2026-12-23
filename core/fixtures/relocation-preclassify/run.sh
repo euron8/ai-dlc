@@ -23,9 +23,15 @@
 # live dry-run asserted OURS==BASE for all 25 against a comparison that never ran — the
 # unsafe direction, because apply then overwrites the local adaptation with nothing said.
 #
-# Assertion B is the one that matters: the edited copy must surface, distinctly, so the
-# report can disclose that apply is about to discard it. The move itself is not in dispute
-# (apply-legacy-script-path owns that); being SEEN is.
+# WHAT THE ARMS HOLD. A: the unedited copies, one of them absent from the diff, each get a RELOCATE-MOVE row.
+# C: no core/scripts/ path is filed CLASSIFY. D: the consumer's own script is not mentioned. E: a copy already
+# moved gets no RELOCATE row. G: a pull whose one core/ change deletes a core/scripts/ file is zero work, in
+# preclassify and in the render. The edited copy (alpha) is in the world for C; no arm here reads its own row.
+#
+# BOTH SUBJECTS ARE ASKED IN PROCESS. preclassify.sh is sourced once and prec_main called in a subshell (pc_run);
+# emit-report.sh runs through inproc_run (er_main), whose own starts of preclassify.sh stay programs (the nested row of
+# cells.decl). One program start of preclassify.sh remains, cli-rows, compared byte for byte with the in-process
+# pass on the same input.
 
 set -uo pipefail
 
@@ -36,13 +42,51 @@ for cand in "$ROOT/core/skills/ai-dlc-update/reconcile" "$ROOT/.claude/skills/ai
   [ -f "$cand/preclassify.sh" ] && RECON="$cand" && break
 done
 [ -n "${RECON:-}" ] || { echo "FIXTURE ERROR: reconcile/preclassify.sh not found in either layout" >&2; exit 2; }
+PCS="$RECON/preclassify.sh"; ERS="$RECON/emit-report.sh"
+
+. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+
+# THE PRE-WRAP GATE, per subject. A core fixture can reach a consumer before a subject's in-process wrap. Neither half
+# of the wrap (`<entry>() {`, the column-0 source guard) is a subject that predates it: SKIP. Exactly one half is a
+# respelled subject this fixture cannot drive: FAIL, before anything is loaded.
+wrap_halves() { # wrap_halves <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the wrap" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_pw="$(wrap_halves "$PCS" prec_main)" || exit 2
+_ew="$(wrap_halves "$ERS" er_main)" || exit 2
+for _w in "$PCS prec_main $_pw" "$ERS er_main $_ew"; do
+  case "$_w" in *" 11"|*" 00") continue ;; esac
+  bad "one half of the in-process wrap (file, entry line, column-0 source guard: $_w) -- a respelled subject this fixture cannot drive"
+  report_end relocation-preclassify
+done
+for _w in "$PCS $_pw" "$ERS $_ew"; do
+  case "$_w" in *" 00") echo "SKIP: relocation-preclassify: ${_w% 00} predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;; esac
+done
+# Printed AFTER the gate: a SKIP leaves the REQUIRED inputs unprinted, so hermetic-run.sh reports the run as PENDING on a consumer
+# and never as a pass that checked nothing.
 echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/preclassify.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/emit-report.sh"
+
+# The load sources the subject in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'echo "FIXTURE BROKEN: loading $PCS ended the run" >&2; exit 2' EXIT
+. "$RECON/preclassify.sh" || { echo "FIXTURE BROKEN: sourcing $PCS failed" >&2; exit 2; }
+trap - EXIT
+declare -F prec_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $PCS defined no prec_main" >&2; exit 2; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/reloc-pc.XXXXXX")" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
 trap 'rm -rf "$WORK"' EXIT
-
-. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 
 # --- a synthetic distribution, two commits ------------------------------------
 # Three validators upstream ships under core/scripts/. One is MODIFIED between base and
@@ -80,10 +124,30 @@ printf '# LOCAL EDIT made while the old layout permitted it\n' >> "$CONS/scripts
 printf '#!/usr/bin/env bash\necho mine\n' > "$CONS/scripts/audit-dormant-gates.sh"
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONS/.claude/.ai-dlc-version"
 
-run_pc() { bash "$1/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONS" 2>/dev/null; }
+# pc_run <tag> <args...>: one in-process pass of preclassify.sh, kept in $WORK/pc-<tag>.{out,err,rc}. A git or staging
+# failure inside the subject signals `$$` with USR1; in a subshell `$$` is THIS shell, so the signal is recorded here and
+# fails the arm. Never call pc_run inside `$( )`: a flag set in this shell is what it reads.
+pc_sig=0
+trap 'pc_sig=1' USR1
+pc_run() {
+  local t="$1"; shift
+  pc_sig=0
+  fx_inproc "$PCS"
+  ( prec_main "$@" ) > "$WORK/pc-$t.out" 2> "$WORK/pc-$t.err"; echo "$?" > "$WORK/pc-$t.rc"
+  [ "$pc_sig" = 0 ] || bad "$t: preclassify.sh signalled a failed git call or walk (USR1), which ends the program with exit 2: $(head -1 "$WORK/pc-$t.err")"
+}
 
 echo "relocation-preclassify"
-PC="$(run_pc "$RECON")"
+pc_run rows "$DIST" "$BASE" "$THEIRS" "$CONS"; PC="$(cat "$WORK/pc-rows.out")"
+
+# --- the one program start (cells.decl), against the pass above, before the world is changed ---
+FXCELL=cli-rows bash "$PCS" "$DIST" "$BASE" "$THEIRS" "$CONS" > "$WORK/cli-rows.out" 2> "$WORK/cli-rows.err"; echo "$?" > "$WORK/cli-rows.rc"
+_tw=""
+for _k in out err rc; do cmp -s "$WORK/pc-rows.$_k" "$WORK/cli-rows.$_k" || _tw="$_tw $_k-differs"; done
+[ "$(cat "$WORK/cli-rows.rc")" = 0 ] || _tw="$_tw exit-$(cat "$WORK/cli-rows.rc")"
+grep -q 'RELOCATE-MOVE' "$WORK/cli-rows.out" || _tw="$_tw no-RELOCATE-MOVE-row"
+if [ -z "$_tw" ]; then ok "cli-rows: the program exits 0 with a RELOCATE-MOVE row and is byte-identical to its in-process pass (stdout, stderr, exit)"
+else bad "cli-rows: the program and its in-process pass:$_tw"; for _k in out err rc; do diff "$WORK/pc-rows.$_k" "$WORK/cli-rows.$_k" | sed 's/^/        /'; done; fi
 
 row_bucket() { # row_bucket <cons-rel> -> the bucket string, or empty
   printf '%s\n' "$PC" | awk -F'\t' -v c="$1" '$3==c {print $4}'
@@ -120,7 +184,7 @@ fi
 mkdir -p "$CONS/scripts/ai-dlc" || exit 2
 git -C "$DIST" show "$THEIRS:core/scripts/validate-beta.sh" > "$CONS/scripts/ai-dlc/validate-beta.sh"
 rm -f "$CONS/scripts/validate-beta.sh"
-PC2="$(run_pc "$RECON")"
+pc_run moved "$DIST" "$BASE" "$THEIRS" "$CONS"; PC2="$(cat "$WORK/pc-moved.out")"
 if grep -q . <<<"$(printf '%s\n' "$PC2" | awk -F'\t' '$2=="core/scripts/validate-beta.sh" && $4 ~ /RELOCATE/')"; then
   bad "a migrated validator still emits a RELOCATE row — the new-path guard is not firing"
 else
@@ -173,20 +237,33 @@ if [ "$G_RUN" = 1 ]; then
     echo "FIXTURE ERROR: G world is not a lone core/scripts/ deletion pulled by a pre-relocation consumer (range: $(printf '%s' "$_zr" | tr '\t\n' ' '))" >&2
     exit 2
   fi
-  # g_score <recon-dir> <tag> -> empty, or what failed
+  # er_run <out> <args...>: one in-process pass of emit-report.sh, stderr dropped. Under a counted run it first appends one
+  # `#inproc` parent marker (the previous FXCOUNT_PARENT, the subject's path) and exports the marker's id as
+  # FXCOUNT_PARENT inside its own subshell, so the preclassify.sh programs the pass starts name it as their parent and the
+  # nested row covers them.
+  er_run() (
+    _o="$1"; shift
+    if [ -n "${FXCOUNT_LOG:-}" ]; then
+      printf '#inproc\t%s\t\t%s\t%s\n' "i$$.er-g" "${FXCOUNT_PARENT:-}" "$ERS" 2>/dev/null >> "$FXCOUNT_LOG" || :
+      export FXCOUNT_PARENT="i$$.er-g"
+    fi
+    inproc_run "$RECON/emit-report.sh" er_main "$@" > "$_o" 2>/dev/null
+  )
+  pc_run g "$ZD" "$ZB" "$ZT" "$ZC"
+  er_run "$WORK/g-tip.md" "$ZD" "$ZB" "$ZC" "$ZT"
+  # g_score -> empty, or what failed, read from the two passes above
   g_score() {
-    local _m="" _rows _rc _n
-    _rows="$(bash "$1/preclassify.sh" "$ZD" "$ZB" "$ZT" "$ZC" 2>/dev/null)"; _rc=$?
-    [ "$_rc" -eq 0 ] || _m="${_m}preclassify-rc=$_rc "
-    printf '%s\n' "$_rows" | LC_ALL=C awk -F'\t' '$1=="D" && $2=="core/scripts/x.sh" && $4=="PRE-RELOCATION-NOOP" {f=1} END {exit !f}' \
+    local _m="" _rc _n
+    _rc="$(cat "$WORK/pc-g.rc")"
+    [ "$_rc" = 0 ] || _m="${_m}preclassify-rc=$_rc "
+    LC_ALL=C awk -F'\t' '$1=="D" && $2=="core/scripts/x.sh" && $4=="PRE-RELOCATION-NOOP" {f=1} END {exit !f}' "$WORK/pc-g.out" \
       || _m="${_m}no-PRE-RELOCATION-NOOP-row "
-    bash "$1/emit-report.sh" "$ZD" "$ZB" "$ZC" "$ZT" > "$WORK/g-$2.md" 2>/dev/null
-    grep -qF 'BEGIN GENERATED: reconcile-mechanical' "$WORK/g-$2.md" || _m="${_m}no-region "
-    _n="$(grep -cF 'DETECTOR-REFUSED  preclassify.sh' "$WORK/g-$2.md")" || _n=0
+    grep -qF 'BEGIN GENERATED: reconcile-mechanical' "$WORK/g-tip.md" || _m="${_m}no-region "
+    _n="$(grep -cF 'DETECTOR-REFUSED  preclassify.sh' "$WORK/g-tip.md")" || _n=0
     [ "$_n" = 0 ] || _m="${_m}render-refusals=$_n "
     printf '%s' "$_m"
   }
-  g="$(g_score "$RECON" tip)"
+  g="$(g_score)"
   if [ -z "$g" ]; then
     ok "G a pre-relocation consumer pulling a lone core/scripts/ deletion gets a PRE-RELOCATION-NOOP row, and the render carries 0 preclassify refusals"
   else

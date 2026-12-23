@@ -2,6 +2,12 @@
 # (lib.sh) or setup-sites.md / template-sites.md, plus emit-report.sh and its siblings in arm G.
 # Everything else it builds itself under mktemp.
 !core/skills/ai-dlc-update/reconcile/
+# The two subjects by name, so invocations.decl can count each.
+!core/skills/ai-dlc-update/reconcile/preclassify.sh
+!core/skills/ai-dlc-update/reconcile/emit-report.sh
 # run.sh sources the shared preamble before any git call.
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh

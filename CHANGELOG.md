@@ -19,6 +19,59 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1383.0] - 2026-12-23
+
+### After this pull, attest H2 once more
+
+- For every project. `check-17-bypass`, one of the tests the H2 attestation runs, has changed. Your next gate after the pull asks for a fresh H2 attestation, once. An attestation already logged for the current sprint reads "fixture set CHANGED".
+
+### Each forged retro is now refused by the rule its test names (BL-1368)
+
+- `check-17-bypass` feeds forged retros to the two provenance scripts, and `check-17-counts` feeds them review records with missing finding counts. Several cases were refused by a second rule as well, so they stayed green even if the rule they were written for was deleted. One of them was the invented transcript commit, the case H2 depends on.
+- Each of those cases now breaks one rule only, and the test checks that rule's own message or failure code. An honest version of each, one property away, is accepted.
+- Nine new cases cover the other reasons `validate-retro-evidence.sh` can refuse a retro: no commit cited, a transcript edited after it was cited, too short, too few personas, too few phases, not on the branch, empty, no transcript cited, and no retro document at all.
+- The two scripts themselves have not changed.
+
+### Five gate-check tests load their scripts instead of starting them (BL-878)
+
+- `check-3b-locked-anchor`, `check-22-spawn-ledger`, `check5-anchor-base`, `check-17-bypass` and `check-17-counts` started a script as a separate program for each case. They now load it and call it, except in 17 checks that compare the two ways byte for byte. Shell starts fall from 281 to 64 for the five together. No run time is claimed.
+- On a project whose installed scripts are too old to be loaded this way, four of the tests say SKIP. `check-17-bypass` never skips, because H2 reads its exit as the answer: it starts the scripts as programs and runs every case.
+
+
+### Five test fixtures ask their scripts in process instead of starting them as programs (BL-878)
+
+- For anyone changing AI/DLC itself: `document-partition`, `relocation-preclassify`, `backlog-receipt-traced-removal`, `seed-verdict-store-red-print` and one unit of `apply-restamp-worklist-c` started the script they test as a separate program for each check. They now load it and call it. One program start per exit code stays, and its output and exit code must match the loaded call's exactly, except that `backlog-receipt-traced-removal` ignores the name of the run's own temporary directory and reads normal and error output as one stream.
+- Shell starts, before and after: `document-partition` 212 and 5, `apply-restamp-worklist-c` 72 and 65, `relocation-preclassify` 18 and 15, `backlog-receipt-traced-removal` 110 and 101, `seed-verdict-store-red-print` 56 and 63. The last one rises because each comparison runs its small test world twice. No run time is claimed.
+- No shipped script changes. On a project, `document-partition`, `relocation-preclassify` and `apply-restamp-worklist` with its `-b` and `-c` shards run once more after the pull.
+- If a project still has an older copy of one of these scripts that cannot be loaded, the check says SKIP and names the script instead of failing.
+
+
+### Changed
+
+- `adopt-extension-checks.sh`, the script that makes a consumer's extension checks loadable, can now be loaded by a test without running. As a program its output and exit are unchanged, except that the line number bash prints in its own error (a flag with no value) is one higher.
+- The shipped test `extension-check-adoption` asks that script and `validate-gate-manifest.sh` inside its own process. It costs 5 bash starts instead of 16. Three starts of the script remain, one per exit code, and each is compared byte for byte with the in-process answer.
+- Two of its assertions are stricter: the `--apply` after the operator's decision must now exit 0, and so must a repeated `--apply`, which must still leave the files as they were.
+
+### Upgrade notes
+
+- While a consumer holds the new test and an installed script that predates the wrap, the whole test is a named SKIP that asserts nothing. The test runner reports it as PENDING, not as a pass or a failure, and the test runs in full once the script is updated.
+
+
+### Changed
+
+- The `owed-derivations` tests ask `check-owed-derivations.sh` and `validate-artifact-derivations.sh` in process. They no longer start them as a program for each case. One program run is kept for each script, mode and exit status, and it is compared with the in-process answer. All earlier assertions stay.
+- For a consumer, nothing changes in how `check-owed-derivations.sh` behaves as a program. One function moved above the line that stops a load, so a test can call it.
+- A consumer whose installed scripts are older than these tests sees a named SKIP, not a pass.
+- For whoever pushes ai-dlc: the three shards start fewer programs, 434 to 385, 200 to 158 and 252 to 250. The second shard's input list gains the two library files a trace showed it reads.
+
+
+### The artifact write guard can be loaded by its test (BL-878)
+
+- On a project, `ai-dlc-artifact-path-guard.sh`, the hook that refuses a new artifact file with the sprint number in its name, now keeps its code in a function and runs it only when it is started as a program. What it refuses, what it prints and its exit code are the same.
+- The two tests that ship with it stop starting these scripts as separate programs and load and call them instead. `artifact-path-conformance`, which already loaded the path validator, now also loads the hook, the path migration and the path settings reader. `artifact-path-migration`, which already loaded the path migration, now also loads the path validator. `artifact-path-conformance` still starts the hook and the settings reader twice each, once for an accepted input and once for a refused one, and checks that both ways give the same output, errors and exit code.
+- On a project whose copy of one of these scripts cannot be loaded yet (for the hook, a copy older than this change; for the other three, a copy older than the release that made each loadable), the test that needs it says so and is skipped, as before for the validator. A copy with only half of that change fails the test.
+- `artifact-path-conformance` now also checks that the migration, called from another directory by a relative path, prints a plan with moves in it. Before, only its exit code was checked.
+
 ## [0.1382.0] - 2026-12-23
 
 ### The Check 23 script can be loaded by its test (BL-878)

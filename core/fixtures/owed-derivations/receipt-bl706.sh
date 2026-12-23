@@ -41,11 +41,15 @@ D="$(mktemp -d "${TMPDIR:-/tmp}/bl706rcpt.XXXXXX")" || exit 9
 . "$H/../lib/world.sh" || exit 9
 # apply.sh is loaded ONCE and every apply drive is its inproc_run (one pass each, the inproc: row). The helper is driven the
 # same way with INPROC_LOADED empty for that call, so inproc_run sources it in the subshell and logs the pass under ITS path;
-# the two never share a namespace. What stays a program: the helper apply.sh starts (nested row) and the validator the
-# installed wrapper runs, which carries no source guard.
+# the two never share a namespace. The reader is driven in process too (rd): $RD is loaded once, first, so a top-level exit in it is
+# met there and not inside a cell. What stays a program: the helper apply.sh starts and the reader and validator those start (nested
+# rows), and the seeded validator wrapper at the installed path, which carries no source guard.
 [ -f "$H/../lib/inproc.sh" ] || exit 9
 . "$H/../lib/inproc.sh" || exit 9
 APPLY="$RECON/apply.sh"; DDS="$RECON/derivation-differential.sh"
+trap 'echo "FIXTURE BROKEN: loading $RD ended the run" >&2; exit 9' EXIT
+inproc_load "$RD" || exit 9
+trap - EXIT
 inproc_load "$APPLY" || exit 9
 g() { local d="$1"; shift; git -C "$d" -c user.name=r -c user.email=r@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 stub() { printf '#!/usr/bin/env bash\n[ "${1:-}" = sprint-id ] || exit 2\nshift; r=""; [ "${1:-}" = --root ] && r="${2:-}"\n[ -f "$r/.sprint-id" ] || exit 1\ncat "$r/.sprint-id"\n' > "$1/sprint-status.sh"; }
@@ -122,9 +126,17 @@ apl_mark() {
   export FXCOUNT_PARENT="i$$.$APN"
 }
 apply() { APN=$((APN + 1)); APPLY_OUT="$(cd / && export TMPDIR="$D" && apl_mark && inproc_run "$APPLY" apl_main "$DIST" "$BASE" "$1" "$THEIRS" 2>/dev/null)"; APPLY_RC=$?; }
-# rd <consumer> <cell id>: the reader started from the consumer's INSTALLED copy, which the invocation judge counts against
-# core/scripts/check-owed-derivations.sh, so the start carries FXCELL=<cell id> (owed-derivations-c/cells.decl).
-rd() { ( cd / && AI_DLC_PROJECT_ROOT="$1" FXCELL="$2" bash "$1/scripts/ai-dlc/check-owed-derivations.sh" 2>&1 ); }
+# rd <consumer> <cell>: the reader's answer from the consumer's INSTALLED copy, in process. INPROC_LOADED is the reader's core path for
+# the call, because the pass is logged under it and the invocation judge maps no installed path for a pass. cod_mark (apl_mark's
+# shape, the cell as its id, since rd runs inside $( )) names the reader as the parent of the validator it starts.
+cod_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "o$$.$1" "${FXCOUNT_PARENT:-}" "$RD" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="o$$.$1"
+}
+rd() { ( cd / && cod_mark "$2" && INPROC_LOADED="$RD" && export AI_DLC_PROJECT_ROOT="$1" && inproc_run "$1/scripts/ai-dlc/check-owed-derivations.sh" cod_main 2>&1 ); }
+# rd_ck: inproc_run's own refusals mean the reader did not run, which is no answer of its.
+rd_ck() { case "$1" in 125|126|127) echo "FIXTURE BROKEN: an in-process pass did not run the reader (status $1): $2" >&2; exit 9 ;; esac; }
 owed_rows() { awk -F'\t' '$1 == "OWED" { n++ } END { print n + 0 }' "$1/$REC" 2>/dev/null || echo 0; }
 sent() { awk 'END { print NR + 0 }' "$1/validator.ran" 2>/dev/null || echo 0; }
 apply2() { APN=$((APN + 1)); APPLY_OUT="$(cd / && export TMPDIR="$D" && apl_mark && inproc_run "$APPLY" apl_main "$DIST2" "$BASE2" "$1" "$THEIRS2" 2>/dev/null)"; APPLY_RC=$?; }
@@ -157,7 +169,7 @@ cell_a() {
   mkdir -p "$w"; mkc "$w/c" clean || exit 9
   # an untracked file outside the range's changed set, so the differential prints a NOTE row naming that path
   printf 'u\n' > "$w/c/zz-untracked.txt"
-  apply "$w/c"; out="$(rd "$w/c" cli-rd-a)"; n="$(sent "$w")"
+  apply "$w/c"; out="$(rd "$w/c" a)"; rd_ck "$?" "$out"; n="$(sent "$w")"
   dd_rows a "$APPLY_OUT"
   cell a6 "$([ "$(rows "$APPLY_OUT" NOTE derivation-summary)" = 1 ] && echo 0 || echo 1)" "the differential's SUMMARY row reaches the manifest as one NOTE derivation-summary row ($(rows "$APPLY_OUT" NOTE derivation-summary), want 1)"
   local ok=1
@@ -197,7 +209,7 @@ cell_bd() {
 cell_c() {
   local w="$D/wc" out
   mkdir -p "$w"; mkc "$w/c" nofence || exit 9
-  apply "$w/c"; out="$(rd "$w/c" cli-rd-c)"
+  apply "$w/c"; out="$(rd "$w/c" c)"; rd_ck "$?" "$out"
   cell c "$([ -f "$w/c/$REC" ] && [ "$(owed_rows "$w/c")" = 0 ] && echo 0 || echo 1)" "no fence in scope: record created with 0 OWED rows (reader: ${out:-<empty>})"
 }
 cell_e() {

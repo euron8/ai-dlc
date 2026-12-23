@@ -1,0 +1,7 @@
+# document-partition: the subject is loadable (pdoc_main), so every arm asks it in process (inproc_run in run.sh, the `inproc:`
+# row of invocations.decl). One program start per exit code stays, each compared byte for byte (stdout, stderr, exit) with an
+# in-process pass on the same input by cli_twin: 0 a map, 2 a refused split, 3 a SERIAL document, 64 a usage error.
+cli core/scripts/partition-document.sh cli-map
+cli core/scripts/partition-document.sh cli-refused
+cli core/scripts/partition-document.sh cli-serial
+cli core/scripts/partition-document.sh cli-usage

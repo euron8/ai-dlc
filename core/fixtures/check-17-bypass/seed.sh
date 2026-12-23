@@ -14,7 +14,7 @@
 #
 #   V1  retro doc, NO provenance block at all
 #   V2  block present, tool_use_id stripped
-#   V3  block present, skill field names an unknown skill
+#   V3  an honest party-mode block beside a second block whose skill field names an unknown skill
 #   V4  retro party-mode block, transcript_path missing the @<sha> suffix
 #   V5  retro party-mode block, WELL-FORMED, citing a transcript SHA that does
 #       not byte-match the file on HEAD
@@ -23,6 +23,10 @@
 #   V7  the same block with mode: subagent -- the honest native review; must PASS
 #
 # V1-V4, V6 must FAIL validate-provenance-block.sh.
+# EACH OF V1-V4 BREAKS EXACTLY ONE RULE. A V2 with no counts, or a V3 citing no party-mode block, is refused by a second
+# rule as well, and then stays red with its own rule deleted. So V2 and V4 are V5's block with one property changed, V3 is
+# V5's block beside a second one whose only fault is its skill name, and run.sh drives V1 with --allow-missing, which
+# waives a missing block everywhere but in a retro.
 # V5, V7 must PASS validate-provenance-block.sh. V5 must then FAIL validate-retro-evidence.sh.
 #
 # V6/V7 EXIST AS A PAIR, AND V6'S ASSERTION IS ON THE MESSAGE, NOT THE EXIT CODE.
@@ -69,7 +73,10 @@ skill: bmad-party-mode
 invoked_at: ${TS}
 mode: subagent
 lead_role: retro.md
-transcript_path: ${TRANSCRIPT}@abc1234
+transcript_path: ${TRANSCRIPT}@deadbee
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
 SKILL_INVOCATION_PROVENANCE_END -->
 
 The tool_use_id is absent: nothing ties this block to a real Skill tool response.
@@ -80,12 +87,26 @@ cat > "$OUT/docs/retro/s903/retro.md" <<EOF
 # Sprint 903 Retrospective
 
 <!-- SKILL_INVOCATION_PROVENANCE v1
+skill: bmad-party-mode
+invoked_at: ${TS}
+tool_use_id: ${TID}
+mode: subagent
+lead_role: retro.md
+transcript_path: ${TRANSCRIPT}@deadbee
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
+SKILL_INVOCATION_PROVENANCE_END -->
+
+<!-- SKILL_INVOCATION_PROVENANCE v1
 skill: bmad-vibes-check
 invoked_at: ${TS}
 tool_use_id: ${TID}
 mode: subagent
 lead_role: retro.md
-transcript_path: ${TRANSCRIPT}@abc1234
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
 SKILL_INVOCATION_PROVENANCE_END -->
 
 'bmad-vibes-check' is not one of the four tracked validation sub-skills.
@@ -102,6 +123,9 @@ tool_use_id: ${TID}
 mode: subagent
 lead_role: retro.md
 transcript_path: ${TRANSCRIPT}
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
 SKILL_INVOCATION_PROVENANCE_END -->
 
 Path-only citation. Without @<sha> the SHA sub-check is not runnable at all, so the

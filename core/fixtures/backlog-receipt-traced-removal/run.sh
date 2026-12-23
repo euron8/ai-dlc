@@ -4,13 +4,17 @@
 # forced epoch, the in-arm instrument check, the must-miss and must-hit controls, the 32-removal ceiling) and M3 (the
 # per-receipt green record). Distribution-only: its .dist-only says why.
 #
-# HOW IT DRIVES THE VALIDATOR (lead ruling (a), batch 256). Each distinct state is ONE FXCELL-tagged `cli` start of a
-# copy of the validator, run from the copy's tree in its cheap mode `--r13-drive <corpus|score>` (the
-# validator's header beside DEFAULT_MAX_R13), and every worker that start launches (--score-one, --closed-one,
-# --r13-one) is covered by the ONE self-nested row of cells.decl. The in-process passes that remain (fx_inproc) are
-# r13_untraced and m1_driver_absent called as functions, vbr_sec_setup alone for the --base states, and
-# vbr_sec_args alone for the flag with no value; none of them reaches score_ledger, score_closed or r13_removals, so none starts a worker. ONE end-to-end
-# CLI run (cell cli-wire) proves the corpus wiring and the --traced-removal flag.
+# HOW IT DRIVES THE VALIDATOR. Each distinct state is ONE in-process pass of a copy of the validator (ipv: inproc_run of
+# vbr_main), run from the copy's tree in its cheap mode `--r13-drive <corpus|score>` (the validator's header beside
+# DEFAULT_MAX_R13). THREE program starts remain, one per exit code (cli_twin: red exits 3, c-instr-refused exits 2, cli-wire
+# exits 0; cells.decl), each compared with the in-process pass on the same world, byte for byte but for the name of the run's
+# own mktemp directory. cli-wire is the
+# end-to-end run: it proves the corpus wiring and the --traced-removal flag. The remaining in-process passes (fx_inproc)
+# are r13_untraced and m1_driver_absent called as functions, vbr_sec_setup alone for the --base states, and vbr_sec_args
+# alone for the flag with no value.
+# EVERY in-process pass writes one `#inproc` parent marker (vmark), so the workers a pass starts as programs (--score-one,
+# --closed-one, --r13-one) name it as their parent and the ONE self-nested row of cells.decl covers them. The judge
+# requires the markers to equal the counted passes, so a pass that starts no worker marks too.
 # THE WORLDS ARE BUILT ONCE: the one-receipt worlds g/u/o/x/e as templates copied per drive (a drive that commits or writes a record gets its own
 # copy and its own record store, so no drive replays a green another drive wrote).
 #
@@ -53,6 +57,8 @@ echo "HERMETIC-CONSUMED scripts/backlog-rotate.sh"
 . "$FX/../lib/report.sh" || broken "cannot source lib/report.sh"
 # shellcheck source=/dev/null
 . "$FX/../lib/mutant.sh" || broken "cannot source lib/mutant.sh"
+# shellcheck source=/dev/null
+. "$FX/../lib/inproc.sh" || broken "cannot source lib/inproc.sh"
 
 TMP="$(mktemp -d)" || broken "mktemp -d"
 trap 'rm -rf "$TMP"' EXIT
@@ -126,19 +132,19 @@ store() { local d; d="$(mktemp -d "$TMP/s.XXXXXX")" || broken "a record store di
 wcheck() { case "$1" in "$TMP"/*) [ -d "$1/.git" ] || broken "the world $1 has no .git" ;; *) broken "a world did not copy" ;; esac; }
 
 
-# cli <cell> <copy> <out> <store> <env words or -> <args...> -- ONE FXCELL-tagged start of a validator copy, from its
-# tree, `--max-unguarded 0` first (a seeded world's own count is 0 unless the cell's flag after it says otherwise).
-CELLS_USED="$TMP/cells.used"; : > "$CELLS_USED"
-cli() {
-  local id="$1" c="$2" o="$3" s="$4" e="$5"; shift 5
-  [ "$e" = - ] && e=""
-  # shellcheck disable=SC2086
-  ( cd "$(dirname "$(dirname "$c")")" && env FXCELL="$id" BR_R13_RECORD_DIR="$s" $e bash scripts/validate-backlog-receipts.sh --max-unguarded 0 "$@" ) > "$o" 2>&1
-  local raw=$? v
-  printf '%s\n' "$id" >> "$CELLS_USED"
+# vmark <id>: under a counted run, one `#inproc` parent marker for the in-process pass that follows it in this subshell: the
+# id (unique per pass), the previous FXCOUNT_PARENT, the subject's path; and FXCOUNT_PARENT is exported as that id.
+vmark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.$1" "${FXCOUNT_PARENT:-}" "$PWD/scripts/validate-backlog-receipts.sh" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.$1"
+}
+# rcsplit <cell> <out> <raw exit>: every --r13-drive run is RESTRICTED, so it must exit 3 with its verdict on
+# `RESTRICTED: verdict-rc=`, or refuse with 2; <out>.rc is the VERDICT the cells read, <out>.raw the exit. Any other exit
+# is a failure of the restricted contract.
+rcsplit() {
+  local id="$1" o="$2" raw="$3" v
   echo "$raw" > "$o.raw"
-  # EVERY start here is RESTRICTED (--r13-drive), so it must exit 3 with its verdict on `RESTRICTED: verdict-rc=`, or
-  # refuse with 2; <out>.rc is the VERDICT the cells read. Any other exit is a failure of the restricted contract.
   v="$(sed -n 's/^RESTRICTED: verdict-rc=\([0-9][0-9]*\) -- this run was restricted and is never a gate pass$/\1/p' "$o" | tail -1)"
   case "$raw" in
     3) echo "${v:-none}" > "$o.rc" ;;
@@ -146,6 +152,39 @@ cli() {
     *) echo "$raw" > "$o.rc"
        bad "restricted -- cell $id exited $raw, not the restricted 3 (or a refusal's 2)" ;;
   esac
+}
+# ipv_raw <cell> <copy> <out> <store> <env words or -> <args...> -- ONE in-process pass of a validator copy, from its tree,
+# stdin /dev/null; the exit is returned.
+ipv_raw() {
+  local id="$1" c="$2" o="$3" s="$4" e="$5" w; shift 5
+  [ "$e" = - ] && e=""
+  ( cd "$(dirname "$(dirname "$c")")" || exit 125
+    export BR_R13_RECORD_DIR="$s"; for w in $e; do export "$w"; done
+    vmark "$id"
+    inproc_run scripts/validate-backlog-receipts.sh vbr_main "$@" < /dev/null ) > "$o" 2>&1
+}
+# ipv <cell> <copy> <out> <store> <env words or -> <args...> -- that pass with `--max-unguarded 0` first (a seeded world's own
+# count is 0 unless the cell's flag after it says otherwise) and its exit split for the cells.
+ipv() {
+  local id="$1" c="$2" o="$3" s="$4" e="$5"; shift 5
+  ipv_raw "$id" "$c" "$o" "$s" "$e" --max-unguarded 0 "$@"; rcsplit "$id" "$o" "$?"
+}
+# cli_twin <cell> <want> <copy> <out> <store> <env words or -> <args...> -- ONE FXCELL-tagged program start of the same copy,
+# world and store as the pass whose output is <out>, compared with it: stdout+stderr and exit byte-identical, the exit
+# <want>, the output not empty. ONE field is masked on both sides first: the R13-INSTRUMENT line ends in the directory the run
+# itself made with mktemp -d, a new name in every run. The caller hands it the store as that pass found it.
+own_dir_masked() { sed 's/^\(R13-INSTRUMENT: atime moved .*, under \)\/.*\.$/\1OWN-WORK-DIR./' "$1"; }
+CELLS_USED="$TMP/cells.used"; : > "$CELLS_USED"
+cli_twin() {
+  local id="$1" want="$2" c="$3" o="$4" s="$5" e="$6" raw; shift 6
+  [ "$e" = - ] && e=""
+  # shellcheck disable=SC2086
+  ( cd "$(dirname "$(dirname "$c")")" && env FXCELL="$id" BR_R13_RECORD_DIR="$s" $e bash scripts/validate-backlog-receipts.sh "$@" < /dev/null ) > "$o.cl" 2>&1
+  raw=$?; printf '%s\n' "$id" >> "$CELLS_USED"; echo "$raw" > "$o.cl.raw"
+  own_dir_masked "$o" > "$o.m"; own_dir_masked "$o.cl" > "$o.cl.m"
+  if cmp -s "$o.m" "$o.cl.m" && [ "$raw" = "$want" ] && [ "$(cat "$o.raw")" = "$raw" ] && [ -s "$o.cl" ]; then
+    ok "cli $id -- the program exits $want and is byte-identical to its in-process pass (output, its own work dir's name masked, and exit)"
+  else bad "cli $id -- program exit $raw, in-process exit $(cat "$o.raw"), want $want; output differs: $(diff "$o.m" "$o.cl.m" | head -5 | tr '\n' ' ')"; fi
 }
 has() { grep -qF -- "$2" "$1"; }
 rcof() { cat "$1.rc" 2>/dev/null; }
@@ -190,23 +229,25 @@ cell_c_enum_unguarded() { has "$1" "$VROW" && has "$1" ", 2 enumerated, removed 
 # receipt R2 refused before a checkout (0).
 untraced_fn() {
   ( cd "$(dirname "$(dirname "$1")")" || exit 2
+    vmark untraced-1
     fx_inproc scripts/validate-backlog-receipts.sh
     # shellcheck source=/dev/null
     . scripts/validate-backlog-receipts.sh || exit 2
     # Each in-process call is paired with its own fx_inproc (P2): the first by the line before the source above.
     printf '%s %s %s\n' "$(r13_untraced 0 "$(printf 'DRIVER\tBL-1\tbase-exit=0')" 1)" \
-      "$(fx_inproc scripts/validate-backlog-receipts.sh; r13_untraced 1 "$(printf 'DRIVER\tBL-1\tbase-exit=0')" 1)" \
-      "$(fx_inproc scripts/validate-backlog-receipts.sh; r13_untraced 0 "$(printf 'UNSCORABLE\tBL-1\tempty-sh-one-liner')" 1)" ) > "$2" 2>&1
+      "$(vmark untraced-2; fx_inproc scripts/validate-backlog-receipts.sh; r13_untraced 1 "$(printf 'DRIVER\tBL-1\tbase-exit=0')" 1)" \
+      "$(vmark untraced-3; fx_inproc scripts/validate-backlog-receipts.sh; r13_untraced 0 "$(printf 'UNSCORABLE\tBL-1\tempty-sh-one-liner')" 1)" ) > "$2" 2>&1
 }
-# base_setup <copy> <out> <base> <ledger> -- vbr_sec_setup alone, with a GIVEN --base.
+# base_setup <copy> <out> <base> <ledger> -- vbr_sec_setup alone, with a GIVEN --base. The marker ids carry <out>'s name.
 base_setup() {
   ( cd "$(dirname "$(dirname "$1")")" || exit 2
+    vmark "${2##*/}-env"
     fx_inproc scripts/validate-backlog-receipts.sh
     # shellcheck source=/dev/null
     . scripts/validate-backlog-receipts.sh || exit 2
     # Each in-process call is paired with its own fx_inproc (P2): vbr_sec_env by the line before the source above.
-    vbr_sec_env; fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_args --base "$3" "$4"
-    fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_setup; echo "SETUP-OK" ) > "$2" 2>&1
+    vbr_sec_env; vmark "${2##*/}-args"; fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_args --base "$3" "$4"
+    vmark "${2##*/}-setup"; fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_setup; echo "SETUP-OK" ) > "$2" 2>&1
   echo "$?" > "$2.rc"
 }
 # args_only <copy> <out> <args...> -- vbr_sec_env and vbr_sec_args alone, then the sentinel with the parsed BASE_REF. A
@@ -215,11 +256,12 @@ base_setup() {
 args_only() {
   local c="$1" o="$2"; shift 2
   ( cd "$(dirname "$(dirname "$c")")" && ulimit -t 5 || exit 3
+    vmark "${o##*/}-env"
     fx_inproc scripts/validate-backlog-receipts.sh
     # shellcheck source=/dev/null
     . scripts/validate-backlog-receipts.sh || exit 3
     # Each in-process call is paired with its own fx_inproc (P2): vbr_sec_env by the line before the source above.
-    vbr_sec_env; fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_args "$@"
+    vbr_sec_env; vmark "${o##*/}-args"; fx_inproc scripts/validate-backlog-receipts.sh; vbr_sec_args "$@"
     printf 'ARGS-OK BASE_REF=%s\n' "$BASE_REF" ) > "$o" 2>&1
   echo "$?" > "$o.rc"
 }
@@ -236,14 +278,15 @@ m1_chain_fn() {
   mkdir -p "$t/w" && printf 'exit 1\n' > "$t/w/a.sh" && printf 'bash: w/gone.sh: No such file or directory\n' > "$t/err" \
     || broken "the m1-chain tree did not build"
   ( cd "$(dirname "$(dirname "$1")")" || exit 2
+    vmark m1chain-1
     fx_inproc scripts/validate-backlog-receipts.sh
     # shellcheck source=/dev/null
     . scripts/validate-backlog-receipts.sh || exit 2
     BR_L3_BASE=""
     # Each in-process call is paired with its own fx_inproc (P2): the first by the line before the source above.
     printf '[%s] [%s] [%s]\n' "$(m1_driver_absent 1 "$t/err" "$t" 'bash w/a.sh && bash w/gone.sh')" \
-      "$(fx_inproc scripts/validate-backlog-receipts.sh; m1_driver_absent 1 "$t/err" "$t" 'bash w/a.sh && bash -e w/gone.sh')" \
-      "$(fx_inproc scripts/validate-backlog-receipts.sh; m1_driver_absent 127 "$t/err" "$t" 'bash w/a.sh && bash w/gone.sh')" ) > "$2" 2>&1
+      "$(vmark m1chain-2; fx_inproc scripts/validate-backlog-receipts.sh; m1_driver_absent 1 "$t/err" "$t" 'bash w/a.sh && bash -e w/gone.sh')" \
+      "$(vmark m1chain-3; fx_inproc scripts/validate-backlog-receipts.sh; m1_driver_absent 127 "$t/err" "$t" 'bash w/a.sh && bash w/gone.sh')" ) > "$2" 2>&1
 }
 M1CHAIN_WANT='[] [driver-absent/DRIVER-ABSENT-UNRESOLVED-BASE] [driver-absent/DRIVER-ABSENT-UNRESOLVED-BASE]'
 cell_c_m1_chain() { [ "$(cat "$1" 2>/dev/null)" = "$M1CHAIN_WANT" ]; }
@@ -251,7 +294,7 @@ cell_c_m1_chain() { [ "$(cat "$1" 2>/dev/null)" = "$M1CHAIN_WANT" ]; }
 # --- controls ------------------------------------------------------------------------------
 C="$TMP/cap"; mkdir -p "$C"
 # c-m1-e2e: M1 THROUGH REAL WORKERS. World
-# m, one tagged start: BL-1401 `bash w/never.sh` (absent at HEAD and at --base) reads EXCLUDED-DRIVER-ABSENT-AT-BASE;
+# m, one pass: BL-1401 `bash w/never.sh` (absent at HEAD and at --base) reads EXCLUDED-DRIVER-ABSENT-AT-BASE;
 # BL-1402's guarded driver and BL-1403's driver, removed, read driver-absent (R13-PASS) and BL-1402's guarded file
 # exits 9; BL-1403's unguarded file is UNGUARDED-READ (within a ceiling of 1). BL-1404 `bash -e w/never2.sh` exits 1,
 # not 127, and reads EXCLUDED only through M1's option admission (exit 1 when an option precedes P); without it the
@@ -261,7 +304,7 @@ cell_c_m1_e2e() { has "$1" "R13-POPULATION: 4 open sh receipt(s), 4 traced, " &&
   && has "$1" "$(printf 'UNGUARDED-READ\tBL-1403\tw/ud.txt\texit=1')" && [ "$(rcof "$1")" = 0 ]; }
 m1e2e_run() { # m1e2e_run <copy> <out> <cell>
   local w; w="$(world m)"; wcheck "$w"
-  cli "$3" "$1" "$2" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 \
+  ipv "$3" "$1" "$2" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 \
     --base "$(git -C "$w" rev-parse HEAD)" "$w/docs/backlog.md"
 }
 m1e2e_run "$D" "$C/m1e2e" c-m1-e2e
@@ -269,7 +312,7 @@ if cell_c_m1_e2e "$C/m1e2e"; then ok "c-m1-e2e -- real workers read two EXCLUDED
 else bad "c-m1-e2e -- rc $(rcof "$C/m1e2e"): $(grep -E 'R13-POPULATION|UNGUARDED|FAIL' "$C/m1e2e" | tr '\n' ' ')"; fi
 
 WG="$(world g)"; wcheck "$WG"; S1="$(store)"
-cli c-write "$D" "$C/write" "$S1" - --r13-drive corpus --traced-removal "$WG/docs/backlog.md"
+ipv c-write "$D" "$C/write" "$S1" - --r13-drive corpus --traced-removal "$WG/docs/backlog.md"
 instr_refused "$C/write"
 if cell_c_instr "$C/write"; then ok "c-instr -- the in-arm instrument probe ran and atime moved"; else bad "c-instr -- no R13-INSTRUMENT line"; fi
 if cell_c_write "$C/write"; then ok "c-write -- R13 traced, removed 2 named reads (both guarded), and wrote one record"
@@ -278,34 +321,37 @@ if cell_c_enumline "$C/write"; then ok "c-enumline -- the population line prints
 K1="$(klist "$C/write")"
 [ "$(ls -A "$S1" | grep -c '\.green$')" = 1 ] || bad "c-write -- the store holds $(ls -A "$S1" | grep -c '\.green$') records, want 1"
 
-cli c-replay "$D" "$C/replay" "$S1" - --r13-drive corpus --traced-removal "$WG/docs/backlog.md"
+ipv c-replay "$D" "$C/replay" "$S1" - --r13-drive corpus --traced-removal "$WG/docs/backlog.md"
 if cell_c_replay "$C/replay"; then ok "c-replay -- an unmoved key replayed: no removal, no new record"
 else bad "c-replay -- $(grep -E 'R13-POPULATION|R13-RC|R13-RECORD' "$C/replay" | tr '\n' ' ')"; fi
 
 WGJ="$(world g)"; wcheck "$WGJ"; SJ="$(store)"; cp "$S1"/*.green "$SJ/" 2>/dev/null
 mkdist "$TMP/distj" "$D" || broken "the moved-judge copy did not build"
 printf '# a moved judge byte\n' >> "$TMP/distj/scripts/validate-backlog-receipts.sh"
-cli c-moved-judge "$TMP/distj/scripts/validate-backlog-receipts.sh" "$C/judge" "$SJ" - --r13-drive corpus --traced-removal "$WGJ/docs/backlog.md"
+ipv c-moved-judge "$TMP/distj/scripts/validate-backlog-receipts.sh" "$C/judge" "$SJ" - --r13-drive corpus --traced-removal "$WGJ/docs/backlog.md"
 if cell_c_moved "$C/judge" "$K1"; then ok "c-moved-judge -- one changed byte of the judge moved the key and R13 re-ran"
 else bad "c-moved-judge -- K '$(klist "$C/judge")' against '$K1'"; fi
 
 printf 'moved\n' >> "$WG/w/data.txt"
 git -C "$WG" -c commit.gpgsign=false commit -q -am moved >/dev/null 2>&1 || broken "the moved-named commit did not build"
-cli c-moved-named "$D" "$C/moved" "$S1" - --r13-drive corpus --traced-removal "$WG/docs/backlog.md"
+ipv c-moved-named "$D" "$C/moved" "$S1" - --r13-drive corpus --traced-removal "$WG/docs/backlog.md"
 if cell_c_moved "$C/moved" "$K1"; then ok "c-moved-named -- a changed NAMED file moved the key and R13 re-ran"
 else bad "c-moved-named -- K '$(klist "$C/moved")' against '$K1'"; fi
 
 SU="$(store)"
-cli red "$D" "$C/red" "$SU" - --r13-drive corpus --traced-removal "$(world u)/docs/backlog.md"
+WU="$(world u)"; wcheck "$WU"
+ipv red "$D" "$C/red" "$SU" - --r13-drive corpus --traced-removal "$WU/docs/backlog.md"
 if cell_red_fail "$C/red"; then ok "red-fail -- an unguarded named read is UNGUARDED-READ over a ceiling of 0"
 else bad "red-fail -- $(grep -E 'R13-POPULATION|R13-RC|FAIL' "$C/red" | tr '\n' ' ')"; fi
 if cell_red_norecord "$C/red" "$SU"; then ok "red-norecord -- a red R13 wrote no record (store empty before and after)"; else bad "red-norecord -- the store holds: $(ls -A "$SU" | tr '\n' ' ')"; fi
+# The red pass wrote no record, so the program finds the store as the pass did.
+cli_twin red 3 "$D" "$C/red" "$SU" - --max-unguarded 0 --r13-drive corpus --traced-removal "$WU/docs/backlog.md"
 
-cli overflow "$D" "$C/over" "$(store)" - --r13-drive corpus --traced-removal "$(world o)/docs/backlog.md"
+ipv overflow "$D" "$C/over" "$(store)" - --r13-drive corpus --traced-removal "$(world o)/docs/backlog.md"
 if cell_c_overflow "$C/over"; then ok "c-overflow -- 34 named reads printed R13-NAMED-OVERFLOW and refused"
 else bad "c-overflow -- rc $(rcof "$C/over"): $(grep -E 'R13-' "$C/over" | tr '\n' ' ')"; fi
 
-cli notrun "$D" "$C/notrun" "$(store)" - --r13-drive corpus "$(world g)/docs/backlog.md"
+ipv notrun "$D" "$C/notrun" "$(store)" - --r13-drive corpus "$(world g)/docs/backlog.md"
 if cell_c_notrun "$C/notrun"; then ok "c-notrun -- without --traced-removal R13 says NOT RUN"; else bad "c-notrun -- no NOT RUN line"; fi
 # c-restricted: a restricted start whose verdict is GREEN exits 3, never 0, and says its verdict.
 cell_c_restricted() { [ "$(cat "$1.raw" 2>/dev/null)" = 3 ] && has "$1" "RESTRICTED: verdict-rc=0 -- this run was restricted and is never a gate pass"; }
@@ -322,7 +368,7 @@ else bad "c-m1-chain -- read '$(cat "$C/m1chain")', want '$M1CHAIN_WANT'"; fi
 
 # THE TWO-SIDED CEILING. c-stale-high: world u (1 unguarded row) under a ceiling of 2 FAILS with the lower-it message;
 # the equal case is c-within-write below, and the above case is red-fail above.
-cli c-stale-high "$D" "$C/stale" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 2 "$(world u)/docs/backlog.md"
+ipv c-stale-high "$D" "$C/stale" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 2 "$(world u)/docs/backlog.md"
 if cell_c_stale_high "$C/stale"; then ok "c-stale-high -- a live count below the ceiling failed and named the count to lower it to"
 else bad "c-stale-high -- $(grep -E 'R13-RC|FAIL: R13' "$C/stale" | tr '\n' ' ')"; fi
 # c-committed: the window is reachable AT THE COMMITTED VALUE. N is read from the subject's own DEFAULT_MAX_R13 line;
@@ -340,7 +386,7 @@ printf 'exit 0\n' >> "$WF/w/drv.sh"
 printf '# Probe backlog\n\n## BL-1401 — world f\n\nverify: sh bash w/drv.sh\n' > "$WF/docs/backlog.md"
 ( cd "$WF" && git init -q . && git add -A && git -c commit.gpgsign=false commit -q -m seed ) >/dev/null 2>&1
 wcheck "$WF"
-cli c-committed "$D" "$C/committed" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded "$N_COMMITTED" "$WF/docs/backlog.md"
+ipv c-committed "$D" "$C/committed" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded "$N_COMMITTED" "$WF/docs/backlog.md"
 if has "$C/committed" "R13-RC 0" && has "$C/committed" "$N_COMMITTED UNGUARDED-READ (ceiling $N_COMMITTED)"; then
   ok "c-committed -- a world with exactly the committed $N_COMMITTED unguarded reads passes at that ceiling"
 else bad "c-committed -- $(grep -E 'R13-POPULATION|R13-RC|FAIL: R13' "$C/committed" | tr '\n' ' ')"; fi
@@ -351,10 +397,10 @@ else bad "c-committed -- $(grep -E 'R13-POPULATION|R13-RC|FAIL: R13' "$C/committ
 # NOTHING WAS JUDGED, never "BELOW the ceiling".
 cell_c_empty_stale() { [ "$(rcof "$1")" = 1 ] && has "$1" "R13-POPULATION: EMPTY" && has "$1" "the open sh population is EMPTY, so the live UNGUARDED-READ count is 0, BELOW the ceiling of 1" && has "$1" "to 0"; }
 cell_c_nothing_judged() { [ "$(rcof "$1")" = 1 ] && has "$1" "FAIL: R13: NOTHING WAS JUDGED -- 0 of 1 traced" && ! has "$1" "BELOW the ceiling"; }
-empty_run() { cli "$1" "$2" "$3" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 "$(world n)/docs/backlog.md"; }
+empty_run() { ipv "$1" "$2" "$3" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 "$(world n)/docs/backlog.md"; }
 judged_run() { # judged_run <cell> <copy> <out>
   local w; w="$(world x)"; wcheck "$w"
-  cli "$1" "$2" "$3" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 --base "$(cat "$w/.git/fx-base")" "$w/docs/backlog.md"
+  ipv "$1" "$2" "$3" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 --base "$(cat "$w/.git/fx-base")" "$w/docs/backlog.md"
 }
 empty_run c-empty-stale "$D" "$C/empty"
 if cell_c_empty_stale "$C/empty"; then ok "c-empty-stale -- an EMPTY population under a ceiling of 1 failed and named 0"
@@ -367,8 +413,8 @@ else bad "c-nothing-judged -- verdict $(rcof "$C/judged"): $(grep -E 'R13-POPULA
 # write, then its replay. c-replay-pop: the replay prints the live run's figures, labelled replayed.
 pop_run() {
   local s w; s="$(store)"; w="$(world e)"; wcheck "$w"
-  cli "$3-1" "$1" "$2.1" "$s" - --r13-drive corpus --traced-removal "$w/docs/backlog.md"
-  cli "$3-2" "$1" "$2.2" "$s" - --r13-drive corpus --traced-removal "$w/docs/backlog.md"
+  ipv "$3-1" "$1" "$2.1" "$s" - --r13-drive corpus --traced-removal "$w/docs/backlog.md"
+  ipv "$3-2" "$1" "$2.2" "$s" - --r13-drive corpus --traced-removal "$w/docs/backlog.md"
 }
 pop_run "$D" "$C/pop" pop
 if cell_c_pop_live "$C/pop.1"; then ok "c-pop-live -- the live run printed 2 named removals, 1 named-unread and 1 enumerated, and the guarded enumeration removal passed"
@@ -377,7 +423,7 @@ if cell_c_replay_pop "$C/pop.1" "$C/pop.2"; then ok "c-replay-pop -- the replay 
 else bad "c-replay-pop -- $(grep -E 'R13-POPULATION' "$C/pop.2" | tr '\n' ' ')"; fi
 
 WV="$(world v)"; wcheck "$WV"
-cli c-enum-unguarded "$D" "$C/enumu" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 "$WV/docs/backlog.md"
+ipv c-enum-unguarded "$D" "$C/enumu" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 "$WV/docs/backlog.md"
 if cell_c_enum_unguarded "$C/enumu"; then ok "c-enum-unguarded -- a glob that answers 0 with every enumerated file gone is one UNGUARDED-READ ENUMERATED(2) row"
 else bad "c-enum-unguarded -- $(grep -E 'R13-POPULATION|R13-RC|UNGUARDED|BROKEN' "$C/enumu" | tr '\n' ' ')"; fi
 
@@ -388,16 +434,16 @@ YROW="$(printf 'UNGUARDED-READ\tBL-1401\tw/d/b.txt\texit=1')"
 cell_c_var_built() { has "$1" "$YROW" && has "$1" ", 4 named removals (0 replayed), 0 named-unread (0 replayed), 0 enumerated, removed together (0 replayed), " \
   && has "$1" "removals: 2 exit 9, 3 in the cannot-measure set, 1 UNGUARDED-READ (ceiling 1)" && has "$1" "R13-RC 0"; }
 WY="$(world y)"; wcheck "$WY"
-cli c-var-built "$D" "$C/varb" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 "$WY/docs/backlog.md"
+ipv c-var-built "$D" "$C/varb" "$(store)" - --r13-drive corpus --traced-removal --max-unguarded 1 "$WY/docs/backlog.md"
 if cell_c_var_built "$C/varb"; then ok "c-var-built -- two variable-built reads were removed alone: the guarded one read exit 9, the unguarded one is UNGUARDED-READ w/d/b.txt"
 else bad "c-var-built -- $(grep -E 'R13-POPULATION|R13-RC|UNGUARDED|BROKEN' "$C/varb" | tr '\n' ' ')"; fi
 
 # within_run <copy> <prefix> <id-prefix> -- world u, one store, three starts: write at ceiling 1, replay at 1, replay at 0.
 within_run() {
   local s w; s="$(store)"; w="$(world u)"; wcheck "$w"
-  cli "$3-1" "$1" "$2.1" "$s" - --r13-drive corpus --traced-removal --max-unguarded 1 "$w/docs/backlog.md"
-  cli "$3-2" "$1" "$2.2" "$s" - --r13-drive corpus --traced-removal --max-unguarded 1 "$w/docs/backlog.md"
-  cli "$3-3" "$1" "$2.3" "$s" - --r13-drive corpus --traced-removal --max-unguarded 0 "$w/docs/backlog.md"
+  ipv "$3-1" "$1" "$2.1" "$s" - --r13-drive corpus --traced-removal --max-unguarded 1 "$w/docs/backlog.md"
+  ipv "$3-2" "$1" "$2.2" "$s" - --r13-drive corpus --traced-removal --max-unguarded 1 "$w/docs/backlog.md"
+  ipv "$3-3" "$1" "$2.3" "$s" - --r13-drive corpus --traced-removal --max-unguarded 0 "$w/docs/backlog.md"
 }
 within_run "$D" "$C/within" within
 if cell_c_within_write "$C/within.1"; then ok "c-within-write -- an UNGUARDED-READ within the ceiling wrote the record"
@@ -408,15 +454,17 @@ else bad "c-within -- replay at 1: $(grep -E 'R13-RC' "$C/within.2" | tr '\n' ' 
 # c-instr-refused, through the documented seam BR_R13_PROBE_DIR: its `read` is pre-placed at mode 0200, so the probe's
 # cat cannot open it and its atime stays at the epoch. No command is shadowed.
 AG="$TMP/aged-probe"; mkdir -p "$AG" && printf 'r\n' > "$AG/read" && chmod 0200 "$AG/read" || broken "the aged probe dir did not build"
-cli c-instr-refused "$D" "$C/irefused" "$(store)" "BR_R13_PROBE_DIR=$AG" --r13-drive corpus --traced-removal "$(world g)/docs/backlog.md"
+WI="$(world g)"; wcheck "$WI"; SI="$(store)"
+ipv c-instr-refused "$D" "$C/irefused" "$SI" "BR_R13_PROBE_DIR=$AG" --r13-drive corpus --traced-removal "$WI/docs/backlog.md"
 if cell_c_instr_refused "$C/irefused"; then ok "c-instr-refused -- an atime that did not move on a read refused R13 (exit 2)"
 else bad "c-instr-refused -- rc $(rcof "$C/irefused"): $(grep -E 'R13-INSTRUMENT' "$C/irefused" | tr '\n' ' ')"; fi
+cli_twin c-instr-refused 2 "$D" "$C/irefused" "$SI" "BR_R13_PROBE_DIR=$AG" --max-unguarded 0 --r13-drive corpus --traced-removal "$WI/docs/backlog.md"
 
 # m1-base3: three states of a GIVEN --base. (i) and (ii) are vbr_sec_setup alone (in process); (iii) scores world x.
 WX="$(world x)"; wcheck "$WX"; XB="$(cat "$WX/.git/fx-base")"
 base_setup "$D" "$C/base3.1" "$XB" "$WX/docs/backlog.md"
 base_setup "$D" "$C/base3.2" refs/heads/no-such-base-zz "$WX/docs/backlog.md"
-cli base3-3 "$D" "$C/base3.3" "$(store)" - --r13-drive score --base "$XB" "$WX/docs/backlog.md"
+ipv base3-3 "$D" "$C/base3.3" "$(store)" - --r13-drive score --base "$XB" "$WX/docs/backlog.md"
 if cell_m1_base3 "$C/base3.1" "$C/base3.2" "$C/base3.3"; then ok "m1-base3 -- a resolving --base passes, an unresolvable one refuses with M1-BASE-UNRESOLVED (exit 2), and a removed driver reads DRIVER-REMOVED"
 else bad "m1-base3 -- rc $(rcof "$C/base3.1")/$(rcof "$C/base3.2")/$(rcof "$C/base3.3"): $(grep -hE 'M1-BASE|SETUP-OK|base-exit' "$C/base3.1" "$C/base3.2" "$C/base3.3" | tr '\n' ' ')"; fi
 
@@ -442,13 +490,16 @@ printf '%s\n' 'GROUPS = [' "    ('one step', 'pipeline', {'implementation'})," \
 : > "$WC/core/skills/ai-dlc/steps/implementation.md"
 ( cd "$WC" && git add -A && git -c commit.gpgsign=false commit -q -m cli ) >/dev/null 2>&1 || broken "the CLI world did not commit"
 SC="$(store)"
-( cd "$WC" && env FXCELL=cli-wire BR_R13_RECORD_DIR="$SC" bash scripts/validate-backlog-receipts.sh --traced-removal --max-unguarded 0 --min-entries 1 ) > "$C/cli" 2>&1
-echo "$?" > "$C/cli.rc"; printf 'cli-wire\n' >> "$CELLS_USED"
+ipv_raw cli-wire "$WC/scripts/validate-backlog-receipts.sh" "$C/cli" "$SC" - --traced-removal --max-unguarded 0 --min-entries 1
+echo "$?" > "$C/cli.raw"; cp "$C/cli.raw" "$C/cli.rc"
 instr_refused "$C/cli"
 if [ "$(rcof "$C/cli")" = 0 ] && has "$C/cli" "R13-POPULATION: 1 open sh receipt(s), 1 traced, 2 named removals" \
    && has "$C/cli" "R13-RECORD: WRITTEN BL-1401"; then
-  ok "cli-wire -- the CLI with --traced-removal ran R13 end to end and wrote its record"
+  ok "cli-wire -- the CLI's own path with --traced-removal ran R13 end to end and wrote its record"
 else bad "cli-wire -- rc $(rcof "$C/cli"): $(grep -E 'R13-|FAIL' "$C/cli" | head -5 | tr '\n' ' ')"; fi
+# The pass wrote its record, and a second run over it would replay: the store is emptied first.
+rm -f "$SC"/*.green
+cli_twin cli-wire 0 "$WC/scripts/validate-backlog-receipts.sh" "$C/cli" "$SC" - --traced-removal --max-unguarded 0 --min-entries 1
 
 
 # THE CELLS THIS RUN TAGGED ARE THE ONES cells.decl DECLARES, EACH ONCE (the judge's C3, predicted here). One cmp of
@@ -460,4 +511,4 @@ if cmp -s "$TMP/cells.used.s" "$TMP/cells.decl.s"; then
   ok "cells -- the $(grep -c . "$TMP/cells.used.s") tagged starts are exactly the cli cells of cells.decl, each once"
 else bad "cells -- tagged and declared differ: $(diff "$TMP/cells.decl.s" "$TMP/cells.used.s" | grep '^[<>]' | tr '\n' ' ')"; fi
 
-report_end "$NAME" 30
+report_end "$NAME" 33

@@ -55822,3 +55822,60 @@ The receipt below: on the tree before this release it fails because the function
 Provenance: batch 286, release PARTCHECK; built and filed by ai-dlc-n8.
 
 verify: sh [ -f core/fixtures/remediator-shard-join/lib.sh ] || exit 9; ( NAME=bl1369-receipt; . core/fixtures/remediator-shard-join/lib.sh > /dev/null; p_cpesconly "$JOIN" )
+## BL-1368 — cells of check-17-bypass and check-17-counts are refused by a second rule as well, so they stay green when the rule they name is deleted
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/fixtures/check-17-bypass/` and `core/fixtures/check-17-counts/run.sh`.
+
+**LANDED (v0.1383.0).** Batch 286, cluster CONVCHECKS; filed and closed in one release. All nine items are built.
+
+Goal: every refusal cell of check-17-bypass and check-17-counts is refused by the rung its label names and by nothing else. One done condition: with that rung alone disabled the cell's verdict moves, and with a neighbouring rung disabled it holds. Three cells are outside the goal by their input, and are asserted on the named message instead: V8 (solo with no skill field), V9 (the retired pin) and the older "a verdict with no counts" cell of check-17-counts, whose isolated form is item 9.
+
+What was wrong, each read by disabling one rung in a scratch copy of the validator (exit 1 is a refusal):
+
+- V1 to V4 of check-17-bypass asserted a bare non-zero exit. With its own rung off each was still refused: V1 by the rule against an undeclared missing block, V2 and V4 for their missing counts, V3 for citing no party-mode block.
+- The fabricated-SHA cell committed a transcript that also failed the persona and phase floors, so it stayed red with the SHA check gone. That is the cell the H2 attestation relies on.
+- blank.md named `rules.required_non_empty`; `rules.counts_always` is what refuses it.
+- The verdict-without-counts cell is refused by two rules, and under the shipping schema every such block is: both rules read the same three fields.
+
+Work list:
+
+1. BUILT. V1 is driven with `--allow-missing`, which waives a missing block everywhere but in a retro. Allow twin: the same document outside `docs/retro/`.
+2. BUILT. V2 is V5's block without `tool_use_id`. Allow twin: V5.
+3. BUILT. V3 is V5's block beside a second one whose only fault is its skill name. Allow twin: the same two blocks with a known name.
+4. BUILT. V4 is V5's block with no SHA on its transcript path. Allow twin: V5.
+5. BUILT. V5 still passes the lightweight validator, and the heavyweight one refuses it by its SHA check alone.
+6. BUILT. The fabricated-SHA transcript meets every other floor, and the cell compares the whole list of failure codes with `SHA_CHECK`.
+7. BUILT. One cell each, from a copy of the honest retro's repository with one change: `SHA_MISSING`, `SHA_MISMATCH`, `FLOOR_CHARS`, `FLOOR_PERSONAS`, `FLOOR_PHASES`, `TRANSCRIPT_MISSING`, `TRANSCRIPT_EMPTY`, `CITATION_MISSING`, `RETRO_DOC_MISSING`. Allow twin: the honest retro.
+8. BUILT. blank.md's label names `rules.counts_always`, and each cell of check-17-counts names the rules that refuse it.
+9. BUILT. The verdict rule alone refuses a verdict without counts under a schema derived from the shipping one with `required_for_evaluation` dropped. Allow twin: the same block without its verdict line.
+
+Result: exits of each cell's own input, as shipped, with its own rung disabled, and with a neighbouring rung disabled. Every edited copy was compared and differs from the shipped file.
+
+| Cell | Shipped | Own rung off | Neighbour off |
+|---|---|---|---|
+| V1 | 1 | 0 | 1 (required fields) |
+| V2 | 1 | 0 | 1 (citation pattern) |
+| V3 | 1 | 0 | 1 (party-mode citation) |
+| V4 | 1 | 0 | 1 (required fields) |
+| fabricated SHA | 1 | 0 | 1 (persona floor) |
+| SHA_MISSING | 1 | 0 | 1 (SHA_MISMATCH) |
+| SHA_MISMATCH | 1 | 0 | 1 (SHA_MISSING) |
+| FLOOR_CHARS | 1 | 0 | 1 (persona floor) |
+| FLOOR_PERSONAS | 1 | 0 | 1 (phase floor) |
+| FLOOR_PHASES | 1 | 0 | 1 (size floor) |
+| TRANSCRIPT_MISSING | 1 | 0 | 1 (TRANSCRIPT_EMPTY) |
+| TRANSCRIPT_EMPTY | 1 | 0 | 1 (TRANSCRIPT_MISSING) |
+| CITATION_MISSING | 1 | 0 | 1 (TRANSCRIPT_MISSING) |
+| RETRO_DOC_MISSING | 1, by RETRO_DOC_MISSING alone | 1, by CITATION_MISSING alone | 1, by RETRO_DOC_MISSING alone (TRANSCRIPT_MISSING) |
+| blank.md | 1 | 0 | 1 (empty required field) |
+| verdict without counts, derived schema | 1 | 0 | 1 (rules.counts_always) |
+
+The cells not in the table (V6, v10-other, the six silent-skill cells and partial.md) are each refused by a single rule. Run, not read: v10-other, the silent-skill cells and partial.md assert it in the fixture, and V6 printed one refusal line, the solo rule, when its input was run by hand.
+
+Step: n/a
+
+Related: BL-878 (the same release moves these fixtures in process). BL-868: no load-dependent test is added.
+
+Provenance: batch 286, cluster CONVCHECKS, found while reading what each cell of the two fixtures holds; id allocated by lead ai-dlc-99.
+
+verify: sh F=core/fixtures; P=core/scripts/validate-provenance-block.sh; E=core/scripts/validate-retro-evidence.sh; [ -f "$P" ] && [ -f "$E" ] && [ -f "$F/check-17-counts/run.sh" ] || exit 9; T=$(mktemp -d) || exit 9; mkdir -p "$T/core/scripts" "$T/core/schemas" "$T/$F" "$T/core/skills/ai-dlc/steps" && cp -R "$F/lib" "$F/check-17-bypass" "$F/check-17-counts" "$T/$F/" && cp core/schemas/provenance-block.json "$T/core/schemas/" && cp core/skills/ai-dlc/steps/retro.md "$T/core/skills/ai-dlc/steps/" && cp "$P" "$E" "$T/core/scripts/" || exit 9; g() { bash "$T/$F/$1/run.sh" >"$T/o" 2>&1; r=$?; [ -s "$T/o" ] || r=9; }; g check-17-bypass; a=$r; g check-17-counts; b=$r; sed 's/^    if enum and value not in enum:$/    if False:/; s/^    if fields.get("verdict"):$/    if False:/' "$P" >"$T/$P"; awk '/if cat.returncode != 0:/ { f = 1 } f && /sha_citation_ok = False/ { sub(/False/, "None"); f = 0 } { print }' "$E" >"$T/$E"; ! cmp -s "$P" "$T/$P" && ! cmp -s "$E" "$T/$E" || exit 9; g check-17-bypass; c=$r; n=$(grep -cE '^  BAD +(sprint-903.md|sprint-999 .git.) ' "$T/o") || n=0; g check-17-counts; d=$r; m=$(grep -c 'verdict rule alone answered accept' "$T/o") || m=0; rm -rf "$T"; echo "shipped $a $b, rungs off $c $d, named $n $m"; [ "$a$b" = 00 ] && [ "$c$d" = 11 ] && [ "$n" -eq 2 ] && [ "$m" -eq 1 ]

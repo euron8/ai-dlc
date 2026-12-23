@@ -14,6 +14,10 @@
 #   - re-running --apply is a no-op (level-triggered, idempotent)
 #   - NON-VACUITY: stripping the written `gate_types:` back out turns the tree ORPHAN,
 #     which is what proves the atomicity requirement is real rather than decoration
+#
+# BOTH SUBJECTS ARE ASKED IN PROCESS: adopt-extension-checks.sh is loaded once (aec_main) and
+# validate-gate-manifest.sh is sourced per ask (vgm_main). Three program starts of the first remain, one per
+# distinct exit (cells.decl), each compared with the in-process pass on the same input.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -38,20 +42,97 @@ done
 # shellcheck source=/dev/null
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+. "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 
-fresh() { bash "$DIR/seed.sh"; }
+# THE PRE-WRAP GATE, ahead of every HERMETIC-CONSUMED line. Exactly one half of the wrap (the `<entry>() {` line, the
+# column-0 source guard) is a respelled subject this fixture cannot drive: it FAILs unloaded, sections 1-7 are not asked,
+# and section 9, which asks neither subject, still runs; a sibling with neither half gets no line of its own there, so no
+# SKIP hides the FAIL. With no half-wrapped subject, one with neither half predates the wrap: the run ends there, with
+# the SKIP as its last line and nothing asserted, the form core/scripts/hermetic-run.sh (HR_STORE) reports as PENDING on
+# a consumer. No consumed line, assertion or banner may print before that SKIP.
+wrap_halves() { # <file> <entry> -> "<def><guard>" (1 present, 0 absent); exit 2 on an unreadable file
+  local d=0 g=0 x
+  grep -qxF "$2() {" "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || d=1
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x)" >&2; exit 2; }
+  [ "$x" -ne 0 ] || g=1
+  printf '%s%s' "$d" "$g"
+}
+_th="$(wrap_halves "$T" aec_main)" || exit 2
+_vh="$(wrap_halves "$V" vgm_main)" || exit 2
+_pre=""
+[ "$_th" != 00 ] || _pre="$T"
+[ "$_vh" != 00 ] || _pre="${_pre:+$_pre and }$V"
+case "$_th $_vh" in *10*|*01*) _pre="" ;; esac
+if [ -n "$_pre" ]; then
+  printf 'extension-check-adoption: SKIP (nothing asserted: no in-process wrap in %s)\n' "$_pre"
+  fx_skip_exit "$DIR"
+fi
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-gate-manifest.sh"
+case "$_th" in 11|00) : ;; *) bad "$T carries one half of the in-process wrap (aec_main line, column-0 source guard: $_th) -- a respelled subject this fixture cannot drive" ;; esac
+case "$_vh" in 11|00) : ;; *) bad "$V carries one half of the in-process wrap (vgm_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive" ;; esac
+ASK=0
+[ "$fails" -ne 0 ] || ASK=1
+
+echo "extension-check-adoption:"
+if [ "$ASK" = 1 ]; then # sections 1-7, closed above section 9
+# The load sources the subject in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'echo "FIXTURE BROKEN: loading $T ended the run" >&2; exit 2' EXIT
+inproc_load "$T" || { echo "FIXTURE BROKEN: inproc_load of $T failed" >&2; exit 2; }
+trap - EXIT
+
+# One seeded world, copied per use.
+SEED="$(bash "$DIR/seed.sh")" || { echo "FIXTURE BROKEN: seed.sh failed" >&2; exit 2; }
+W="$(mktemp -d "${TMPDIR:-/tmp}/extension-check-adoption-w.XXXXXX")" || { rm -rf "$SEED"; echo "FIXTURE BROKEN: mktemp failed" >&2; exit 2; }
+trap 'rm -rf "$SEED" "$W"' EXIT
+world() { cp -R "$SEED" "$W/$1" || { echo "FIXTURE BROKEN: cannot copy the seeded world to $W/$1" >&2; exit 2; }; }
+
+# ran <status>: 125, 126 and 127 are the harness failing to run a subject, never a subject's answer.
+ran() { case "$1" in 125|126|127) echo "FIXTURE BROKEN: a subject did not run in process (status $1)" >&2; exit 2 ;; esac; }
+# aec <pass> [args...]: one in-process pass, kept as $W/t-<pass>.{out,err,rc}; its status is the subject's.
+aec() {
+  local p="$W/t-$1" r; shift
+  inproc_run "$T" aec_main "$@" > "$p.out" 2> "$p.err"; r=$?
+  echo "$r" > "$p.rc"
+  [ "$r" -lt 125 ] || cat "$p.err" >&2
+  ran "$r"
+  return "$r"
+}
+# vgm [args...]: the manifest validator in process. The cleared INPROC_LOADED ends with the subshell, so the pass is
+# counted on the validator's own row and the loaded subject stays loaded.
+vgm() { ( INPROC_LOADED=""; inproc_run "$V" vgm_main "$@" ); }
+# twin <cell> <exit> <out|err> <text> [args...]: the subject as a program against the pass aec kept as <cell>. Holds when
+# stdout, stderr and exit are byte-identical, the exit is <exit>, and the named stream carries <text>, so two runs that
+# both said nothing cannot agree.
+twin() {
+  local c="$1" want="$2" st="$3" text="$4" p="$W/t-$1" k r=""; shift 4
+  FXCELL="$c" bash "$T" "$@" > "$p.cli.out" 2> "$p.cli.err"; echo $? > "$p.cli.rc"
+  for k in out err rc; do cmp -s "$p.$k" "$p.cli.$k" || r="$r $k-differs"; done
+  [ "$(cat "$p.cli.rc")" = "$want" ] || r="$r exit-$(cat "$p.cli.rc")-not-$want"
+  grep -qF -- "$text" "$p.cli.$st" || r="$r $st-lacks-the-text"
+  if [ -z "$r" ]; then
+    ok "$c: started as a program it exits $want, says '$text', and is byte-identical to its in-process pass"
+  else
+    bad "$c: the program start and its in-process pass:$r"
+    for k in out err rc; do diff "$p.$k" "$p.cli.$k" | sed 's/^/        /'; done
+  fi
+}
 # The operator's answer to the NEEDS DECISION row: the entry really is a check and its
 # `kind:` was wrong. Applied explicitly rather than seeded already-correct, so the path
 # under test is the whole remedy — report the decision, take the answer, then adopt.
 decide() { perl -0pi -e 's/^kind: step-domain$/kind: check/m' \
              "$1/.claude/skills/ai-dlc/extensions/checks/out-of-scope.md"; }
-echo "extension-check-adoption:"
 
 # --- 1. the dry-run's subject set --------------------------------------------------
-R="$(fresh)"; S="$R/.claude/skills/ai-dlc"
-OUT="$(bash "$T" "$R" 2>&1)"; g=$?
+world r; R="$W/r"; S="$R/.claude/skills/ai-dlc"
+aec cli-dry "$R"; g=$?
+OUT="$(cat "$W/t-cli-dry.out" "$W/t-cli-dry.err")"
 [ "$g" -eq 1 ] && ok "dry-run with work outstanding exits 1" \
                || bad "dry-run exited $g, expected 1"
+twin cli-dry 1 out "NEEDS DECISION" "$R"
 
 for want in 915 919b XVH; do
   grep -qF -- "$want" <<<"$OUT" && ok "dry-run names adoptable id '$want'" \
@@ -86,11 +167,12 @@ grep -q "gate-type enum : universal planning story implementation sprint-review 
   || bad "the gate-type enum did not match the seeded GATE_MANIFEST table"
 
 # --- 3. refusals: never a half-write ------------------------------------------------
-bash "$T" "$R" --apply >/dev/null 2>&1
+aec cli-refuse "$R" --apply
 [ $? -eq 2 ] && ok "--apply WITHOUT --gate-types is refused (2) — the slice is not inferable" \
              || bad "--apply without --gate-types was not refused; a default here is the inference this tool exists not to make"
+twin cli-refuse 2 err "--apply requires --gate-types" "$R" --apply
 
-bash "$T" "$R" --apply --gate-types nosuchtype >/dev/null 2>&1
+aec badtype "$R" --apply --gate-types nosuchtype
 [ $? -eq 2 ] && ok "--gate-types outside the derived enum is refused (2)" \
              || bad "an unrecognised gate type was accepted — it would just move the failure to GM2"
 
@@ -107,8 +189,8 @@ fi
 # failure, so one role extension made it scan NOTHING -- and a GM1 tool that prints nothing
 # reads exactly like a clean one. The dry-run above already exercised this seed; assert the
 # code, because rc 2 and rc 1 are "died" and "found work".
-RN="$(fresh)"; SN="$RN/.claude/skills/ai-dlc"
-bash "$T" "$RN" >/dev/null 2>&1
+world rn; RN="$W/rn"; SN="$RN/.claude/skills/ai-dlc"
+aec role "$RN"
 [ $? -ne 2 ] && ok "a team-roles/ hook does not kill the run (it resolves outside the skill dir)" \
              || bad "a team-roles/ hook still exits 2 — the tool scans nothing on any consumer with a role extension"
 
@@ -116,7 +198,7 @@ bash "$T" "$RN" >/dev/null 2>&1
 # `gate_types:` is entry frontmatter and the right answer differs per entry; the reference
 # consumer needed four different values. One flag wrote one value into all four, silently,
 # including entries the operator never considered.
-bash "$T" "$RN" --apply --gate-types planning >/dev/null 2>&1
+aec global "$RN" --apply --gate-types planning
 [ $? -eq 2 ] && ok "a GLOBAL --gate-types across >1 undeclared entry is REFUSED" \
              || bad "a global --gate-types wrote to several entries at once — the silent wrong-value write"
 if grep -q 'CHECK_LOADED' "$SN/extensions/checks/numeric.md"; then
@@ -126,9 +208,9 @@ else
 fi
 
 # --- per-entry answers, and they must DIFFER -----------------------------------------
-bash "$T" "$RN" --apply \
+aec cli-apply "$RN" --apply \
   --entry extensions/checks/numeric.md --gate-types planning \
-  --entry extensions/checks/alpha.md   --gate-types "story, implementation" >/dev/null 2>&1
+  --entry extensions/checks/alpha.md   --gate-types "story, implementation"
 a=$?
 [ "$a" -eq 0 ] && ok "per-entry --entry/--gate-types applies" || bad "per-entry apply exited $a"
 if grep -q '^gate_types: \[planning\]' "$SN/extensions/checks/numeric.md" && \
@@ -137,11 +219,17 @@ if grep -q '^gate_types: \[planning\]' "$SN/extensions/checks/numeric.md" && \
 else
   bad "per-entry values did not land distinctly: $(grep -h '^gate_types:' "$SN/extensions/checks/numeric.md" "$SN/extensions/checks/alpha.md" | tr '\n' ' ')"
 fi
-rm -rf "$RN"
+world rp
+twin cli-apply 0 out "adopt-extension-checks: adopted" "$W/rp" --apply \
+  --entry extensions/checks/numeric.md --gate-types planning \
+  --entry extensions/checks/alpha.md   --gate-types "story, implementation"
+if diff -r "$RN" "$W/rp" > "$W/trees"; then ok "cli-apply: the program and its in-process pass wrote the same tree"
+else bad "cli-apply: the program and its in-process pass wrote different trees"; sed 's/^/        /' "$W/trees"; fi
 
 # --- 4. baseline: GM1 fires on the seeded tree --------------------------------------
 MF="$S/steps/gate-validation.md"
-GOUT="$(bash "$V" "$MF" 2>&1)"; g=$?
+GOUT="$(vgm "$MF" 2>&1)"; g=$?
+ran "$g"
 if [ "$g" -eq 1 ] && grep -q 'FAIL GM1' <<<"$GOUT"; then
   ok "BASELINE: validate-gate-manifest.sh fires GM1 on the seeded tree"
 else
@@ -152,7 +240,7 @@ grep -q 'adopt-extension-checks.sh' <<<"$GOUT" \
   || bad "GM1 names no remedy tool — the operator is told what is wrong and given nothing that does it"
 
 # --- 5. apply: both halves, then GM1 is clear ---------------------------------------
-bash "$T" "$R" --apply --entry extensions/checks/numeric.md --gate-types planning --entry extensions/checks/alpha.md --gate-types planning --entry extensions/checks/out-of-scope.md --gate-types planning >/dev/null 2>&1
+aec apply "$R" --apply --entry extensions/checks/numeric.md --gate-types planning --entry extensions/checks/alpha.md --gate-types planning --entry extensions/checks/out-of-scope.md --gate-types planning
 a=$?
 [ "$a" -eq 0 ] && ok "--apply --gate-types planning exits 0" || bad "--apply exited $a, expected 0"
 
@@ -174,25 +262,30 @@ grep -q 'CHECK_LOADED: 940' "$S/extensions/checks/out-of-scope.md" \
 # GM1 cannot be clear yet: the kind-mismatch entry's heading is still UNLOADABLE and
 # the tool REFUSED to write it. That refusal is correct, and asserting it here is what
 # stops "GM1 clear" from being reachable by a tool that writes indiscriminately.
-bash "$V" "$MF" >/dev/null 2>&1
-[ $? -ne 0 ] && ok "GM1 still fires while the NEEDS DECISION entry is unresolved (the refusal is not a silent skip)" \
+vgm "$MF" >/dev/null 2>&1
+g=$?
+ran "$g"
+[ "$g" -ne 0 ] && ok "GM1 still fires while the NEEDS DECISION entry is unresolved (the refusal is not a silent skip)" \
              || bad "GM1 went clear with the kind-mismatch entry unresolved — something wrote into it"
 
 decide "$R"
 # The operator answered the decision, so the entry is now a `check` and needs its OWN
 # gate types -- naming only the earlier two would leave it undeclared, which is the point.
-bash "$T" "$R" --apply --entry extensions/checks/out-of-scope.md --gate-types planning >/dev/null 2>&1
-bash "$V" "$MF" >/dev/null 2>&1
+aec decided "$R" --apply --entry extensions/checks/out-of-scope.md --gate-types planning
+a=$?
+vgm "$MF" >/dev/null 2>&1
 g=$?
-[ "$g" -eq 0 ] && ok "after the operator answers the decision and re-runs, GM1 is CLEAR" \
-               || bad "the manifest still does not resolve after the full remedy path (exit $g)"
+ran "$g"
+[ "$a" -eq 0 ] && [ "$g" -eq 0 ] && ok "after the operator answers the decision and re-runs, GM1 is CLEAR" \
+               || bad "the manifest still does not resolve after the full remedy path (apply exit $a, validator exit $g)"
 
 # --- 6. idempotence ------------------------------------------------------------------
 BEFORE="$(cat "$S/extensions/checks/numeric.md")"
-bash "$T" "$R" --apply --entry extensions/checks/numeric.md --gate-types planning --entry extensions/checks/alpha.md --gate-types planning --entry extensions/checks/out-of-scope.md --gate-types planning >/dev/null 2>&1
-[ "$(cat "$S/extensions/checks/numeric.md")" = "$BEFORE" ] \
+aec again "$R" --apply --entry extensions/checks/numeric.md --gate-types planning --entry extensions/checks/alpha.md --gate-types planning --entry extensions/checks/out-of-scope.md --gate-types planning
+a=$?
+[ "$a" -eq 0 ] && [ "$(cat "$S/extensions/checks/numeric.md")" = "$BEFORE" ] \
   && ok "re-running --apply is a no-op (level-triggered on tree STATE, not on a diff)" \
-  || bad "re-running --apply changed the tree — it is edge-triggered and will double-write"
+  || bad "re-running --apply exited $a or changed the tree — a changed tree is edge-triggered and will double-write"
 
 # --- 7. NON-VACUITY: the atomicity requirement is real ------------------------------
 # Strip the gate_types: this run just wrote and keep the anchors. If that does NOT turn
@@ -200,13 +293,14 @@ bash "$T" "$R" --apply --entry extensions/checks/numeric.md --gate-types plannin
 # reason this tool exists is unfounded.
 perl -0pi -e 's/^gate_types: \[planning\]\n//m' "$S/extensions/checks/numeric.md"
 MF="$S/steps/gate-validation.md"
-GOUT="$(bash "$V" "$MF" 2>&1)"; g=$?
+GOUT="$(vgm "$MF" 2>&1)"; g=$?
+ran "$g"
 if [ "$g" -ne 0 ] && grep -q 'ORPHAN' <<<"$GOUT"; then
   ok "NON-VACUITY: anchors WITHOUT gate_types: make the tree ORPHAN — the two writes really are one edit"
 else
   bad "NON-VACUITY: stripping gate_types: left the tree green (exit $g) — the atomicity claim is unfounded"
 fi
-rm -rf "$R"
+fi # ASK
 
 # --- 9. THE MAP->ROW DIRECTION OF THE GATE_MANIFEST JOIN ----------------------------
 # Subject: the live GATE_MANIFEST region and the live enforcement-map.yaml, joined in the

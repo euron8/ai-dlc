@@ -20,6 +20,7 @@
 #           leaves a `bash -c` at shell level 1 uncounted)
 #        a5 a line indented `      | ` (a fixture's evidence under its FAIL line) is printed, though it names no verdict
 #           token, and the noise beside it is not
+#        a4-cli a4 asked of the program start of the same drive
 # BL-1092 CELLS (one drive each)
 #   b_pred   census --predict lists both shipping units as `run <fx>@consumer`, CONSUMER 2, runs and writes nothing
 #   b_only   census --only cl-a@consumer runs only cl-a; the re-predict then lists cl-b and no longer cl-a (seeding X@consumer
@@ -35,6 +36,11 @@
 #   s_route s_none s_skip   the seed's @consumer names go to the census as --only "<names>", rc 0/1 by its verdict line,
 #            a name with no verdict is exit 2, and a missing scripts/gate-wait.sh prints that the wait was skipped
 #   p_dist p_cons   predict-push-set prints its distribution lines, then CONSUMER <m> and `run <fx>@consumer`
+#
+# THE SUBJECT IS ASKED IN PROCESS: each drive is one inproc_run of svs_main over a staged copy. Three program starts remain,
+# one per exit code (control exits 1, s-none 2, s-skip 0; cells.decl), each compared byte for byte (stdout, stderr, exit)
+# with its in-process drive, and a4 is asked of both control drives. The other scripts the cells start (census, gate-wait,
+# predict-push-set) are still programs.
 #
 # Usage: run.sh     Exit 0 = every arm holds, 1 = one regressed, 2 = fixture broken.
 set -u
@@ -54,6 +60,8 @@ echo "HERMETIC-CONSUMED scripts/seed-verdict-store.sh"
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found beside $HERE" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found beside $HERE" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/pool-span.sh" || { echo "FIXTURE ERROR: lib/pool-span.sh not found beside $HERE" >&2; exit 2; }
 
@@ -97,14 +105,36 @@ SC
     && git -c core.hooksPath=/dev/null -c user.name=fx -c user.email=fx@example.invalid commit -q -m world
 ) >/dev/null 2>&1 || { echo "FIXTURE BROKEN: could not build the scratch repo" >&2; exit 2; }
 
-# drive <subject file> <out file> -- one run of the subject over all three stub fixtures, from the scratch root, with a
-# regular file on stdin (never /dev/null, so a4 can tell the subject's redirect from the caller's). The stubs' stdin
-# record is moved to <out file>.stdin.
+# svs_ip <subject file> <out file> <args...>: one IN-PROCESS drive of the subject from the scratch root, with a regular file
+# on stdin (never /dev/null, so a4 can tell the subject's redirect from the caller's). stdout, stderr and exit are kept
+# apart in <out file>.{o,e,x}; <out file> is the two streams and an `exit=<n>` line; the stubs' stdin record is moved to
+# <out file>.stdin.
+# svs_cli <cell> <subject file> <out file> <args...>: the same drive as a program start tagged FXCELL=<cell>.
 printf 'not-devnull\n' > "$T/feed"
-drive() { # <subject file> <out file> <cell id>
+svs_ip() {
+  local v="$1" o="$2"; shift 2
   rm -f "$T/stdin.rec"
-  ( cd "$T/w" && TMPDIR="$T/tmp" FXCELL="$3" bash "$1" red-filter red-plain green > "$2" 2>&1 < "$T/feed"; echo "exit=$?" >> "$2" )
-  if [ -f "$T/stdin.rec" ]; then mv "$T/stdin.rec" "$2.stdin"; else : > "$2.stdin"; fi
+  ( cd "$T/w" && TMPDIR="$T/tmp" inproc_run "$v" svs_main "$@" > "$o.o" 2> "$o.e" < "$T/feed" ); echo "exit=$?" > "$o.x"
+  svs_keep "$o"
+}
+svs_cli() {
+  local id="$1" v="$2" o="$3"; shift 3
+  rm -f "$T/stdin.rec"
+  ( cd "$T/w" && TMPDIR="$T/tmp" FXCELL="$id" bash "$v" "$@" > "$o.o" 2> "$o.e" < "$T/feed" ); echo "exit=$?" > "$o.x"
+  svs_keep "$o"
+}
+svs_keep() {
+  cat "$1.o" "$1.e" "$1.x" > "$1"
+  if [ -f "$T/stdin.rec" ]; then mv "$T/stdin.rec" "$1.stdin"; else : > "$1.stdin"; fi
+}
+# twin <cell> <exit> <in-process out> <program out>: byte-identical stdout, stderr and exit, the exit stated, and output said.
+twin() {
+  local k r=""
+  for k in o e x; do cmp -s "$3.$k" "$4.$k" || r="$r $k-differs"; done
+  [ "$(cat "$4.x")" = "exit=$2" ] || r="$r $(cat "$4.x")-not-$2"
+  [ -s "$4.o" ] || r="$r no-output"
+  if [ -z "$r" ]; then ok "cli $1: the program exits $2 and is byte-identical to its in-process drive (stdout, stderr, exit)"
+  else bad "cli $1: the program and its in-process drive:$r"; for k in o e x; do diff "$3.$k" "$4.$k" | sed 's/^/  | /'; done; fi
 }
 has() { grep -qF -- "$2" "$1"; }
 cell() { # <arm> <out file> -> 0 when the arm holds on that output
@@ -120,7 +150,7 @@ cell() { # <arm> <out file> -> 0 when the arm holds on that output
 # The copy keeps the subject's repo-relative path, so the invocation judge matches its starts to the subject's row.
 SVS="$T/eng-control/scripts/seed-verdict-store.sh"
 mkdir -p "${SVS%/*}" && cp "$SUBJ" "$SVS" || { echo "FIXTURE BROKEN: could not stage the subject copy" >&2; exit 2; }
-drive "$SVS" "$T/control.out" control
+svs_ip "$SVS" "$T/control.out" red-filter red-plain green
 # The control must prove the subject RAN before any verdict is read: a harness that died prints neither line.
 if has "$T/control.out" "counted store: $T/store/counted-aaaaaaaaaaaa" && has "$T/control.out" "red-filter rc=1" && has "$T/control.out" "exit=1"; then
   ok "control: the subject ran against the stub world and exited 1 on the reds"
@@ -137,6 +167,10 @@ if cell a4 "$T/control.out"; then ok "a4 every hermetic-run.sh the subject start
 else bad "a4 a hermetic-run.sh the subject started did not read /dev/null on stdin"; sed 's/^/  | /' "$T/control.out.stdin"; fi
 if cell a5 "$T/control.out"; then ok "a5 a red prints the evidence line indented under its FAIL line, sitting among unprinted noise"
 else bad "a5 the indented evidence line was not printed, or the noise around it was"; sed 's/^/  | /' "$T/control.out"; fi
+svs_cli control "$SVS" "$T/control.cl" red-filter red-plain green
+twin control 1 "$T/control.out" "$T/control.cl"
+if cell a4 "$T/control.cl"; then ok "a4-cli the same holds when the subject is started as a program"
+else bad "a4-cli a hermetic-run.sh the program started did not read /dev/null on stdin"; sed 's/^/  | /' "$T/control.cl.stdin"; fi
 
 
 # ============================================================================================================
@@ -303,13 +337,9 @@ cell_h_nogate() { [ "$(gh_run "$1" '' green)" = '0|0|0' ]; }
 
 # ---- the seed's @consumer routing, over a variant of scripts/seed-verdict-store.sh, in the stub world $T/w (whose stub
 # census records its argv in ../census.argv and answers per name: s-ok* ok, s-red* FAIL, s-cur* not selected, else silence)
-drive_s() { # <cell id> <variant> <out> <names...>
-  local id="$1" v="$2" o="$3"; shift 3
-  rm -f "$T/census.argv"
-  ( cd "$T/w" && TMPDIR="$T/tmp" FXCELL="$id" bash "$v" "$@" > "$o" 2>&1 < "$T/feed"; echo "exit=$?" >> "$o" )
-}
 cell_s_route() { # <variant>
-  drive_s s-route "$1" "$T/s.route.out" s-ok@consumer s-red@consumer s-cur@consumer
+  rm -f "$T/census.argv"
+  svs_ip "$1" "$T/s.route.out" s-ok@consumer s-red@consumer s-cur@consumer
   # s-cur, not selected, prints its own line and no rc line: a current record is never read as a fresh pass
   has "$T/s.route.out" "s-ok@consumer rc=0" && has "$T/s.route.out" "s-red@consumer rc=1" \
     && has "$T/s.route.out" "s-cur@consumer not-selected (record current; nothing ran)" && ! grep -qF "s-cur@consumer rc=" "$T/s.route.out" \
@@ -318,11 +348,11 @@ cell_s_route() { # <variant>
     && ! grep -qxF -- --dirty-ok "$T/census.argv"
 }
 cell_s_none() { # a name the census gives no verdict for is a refusal, never a pass
-  drive_s s-none "$1" "$T/s.none.out" s-none@consumer
+  svs_ip "$1" "$T/s.none.out" s-none@consumer
   has "$T/s.none.out" "s-none@consumer gave no verdict" && has "$T/s.none.out" "exit=2"
 }
 cell_s_skip() { # no scripts/gate-wait.sh in the world: the skipped wait is PRINTED
-  drive_s s-skip "$1" "$T/s.skip.out" s-ok@consumer
+  svs_ip "$1" "$T/s.skip.out" s-ok@consumer
   has "$T/s.skip.out" "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here"
 }
 
@@ -395,7 +425,9 @@ if cell_of h_term "$(subj_of h_term)"; then ok "n-h_term holds on the unmutated 
 if cell_of h_nogate "$(subj_of h_nogate)"; then ok "n-h_nogate holds on the unmutated subject"; else bad "n-h_nogate does not hold on the unmutated subject"; fi
 if cell_of s_route "$(subj_of s_route)"; then ok "n-s_route holds on the unmutated subject"; else bad "n-s_route does not hold on the unmutated subject"; fi
 if cell_of s_none "$(subj_of s_none)"; then ok "n-s_none holds on the unmutated subject"; else bad "n-s_none does not hold on the unmutated subject"; fi
+svs_cli s-none "$SVS" "$T/s.none.cl" s-none@consumer; twin s-none 2 "$T/s.none.out" "$T/s.none.cl"
 if cell_of s_skip "$(subj_of s_skip)"; then ok "n-s_skip holds on the unmutated subject"; else bad "n-s_skip does not hold on the unmutated subject"; fi
+svs_cli s-skip "$SVS" "$T/s.skip.cl" s-ok@consumer; twin s-skip 0 "$T/s.skip.out" "$T/s.skip.cl"
 if cell_of p_dist "$(subj_of p_dist)"; then ok "n-p_dist holds on the unmutated subject"; else bad "n-p_dist does not hold on the unmutated subject"; fi
 if cell_of p_cons "$(subj_of p_cons)"; then ok "n-p_cons holds on the unmutated subject"; else bad "n-p_cons does not hold on the unmutated subject"; fi
 

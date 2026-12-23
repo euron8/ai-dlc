@@ -1,0 +1,12 @@
+# check5-anchor-base's starts of its two subjects (BL-879 grammar), copies laid out under $WORK as an install. Every other
+# drive is in process (vmr over vmr_main, vaa over vaa_main); twin_arm() starts each cell as FXCELL=<id> bash <copy> beside
+# the same call in process and compares stdout, stderr and exit byte for byte.
+# validate-audit-anchors.sh: exit 0 a resolved prior sprint, 1 no entry for it, 2 a sprint that is no number.
+cli core/scripts/validate-audit-anchors.sh cli-anchor-resolve
+cli core/scripts/validate-audit-anchors.sh cli-anchor-noentry
+cli core/scripts/validate-audit-anchors.sh cli-anchor-usage
+# validate-mandatory-rules.sh: exit 1 only. There is no passing cell because no world here passes: none seeds
+# sprint-status.yaml, so Check 3 fails in every one, and the arms read the Check 5 line, never the exit.
+cli core/scripts/validate-mandatory-rules.sh cli-rules-refuse
+# Each in-process mandatory-rules pass logs an #inproc parent marker naming the program, so the child it starts is covered.
+nested core/scripts/validate-mandatory-rules.sh core/scripts/validate-audit-anchors.sh why=Check 5 starts the sibling resolver as a program (bash "$AUDIT_ANCHORS_SH" --prior-sprint-sha) to resolve its diff base, once per pass that finds it

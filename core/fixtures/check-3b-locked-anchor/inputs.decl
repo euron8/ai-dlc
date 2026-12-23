@@ -1,1 +1,6 @@
-core/scripts/validate-locked-anchor.sh
+!core/scripts/validate-locked-anchor.sh
+# inproc_run, which runs each in-process pass; fx_inproc (inproc.sh sources mutant.sh), which logs it; and fx_skip_exit or
+# fx_dist_layout for the pre-wrap gate.
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh

@@ -1,0 +1,9 @@
+# check-22-spawn-ledger's starts of core/scripts/validate-spawn-ledger.sh (BL-879 grammar): one per distinct exit, 0 clean,
+# 1 a violation, 2 a refused invocation, 3 PRE-LEDGER, 4 a recorded violation. Every other drive is in process (vsl, over
+# vsl_main), the command gate-validation.md publishes included; twin() starts each cell as FXCELL=<id> bash <subject> beside
+# the same call in process and compares stdout, stderr and exit byte for byte.
+cli core/scripts/validate-spawn-ledger.sh cli-ok
+cli core/scripts/validate-spawn-ledger.sh cli-violation
+cli core/scripts/validate-spawn-ledger.sh cli-usage
+cli core/scripts/validate-spawn-ledger.sh cli-preledger
+cli core/scripts/validate-spawn-ledger.sh cli-recorded

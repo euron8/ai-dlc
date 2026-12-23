@@ -1,9 +1,13 @@
-# Measured by two agreeing counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output). The starts
-# are run.sh itself, seed.sh, the migration, the resolver artifact-path-config.sh (which every validator run, in
-# process or not, starts as a program, five times), and the four cli cells of cells.decl. inproc rows (fx_inproc, one
-# per source): the shipped validator, and the ship, control and five mutant pairs' copies, each pair laid at
-# $MUT/<name>/core/scripts/ so the copy keeps the subject's relative path.
-129 *
+# Set from one counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The `*` starts are run.sh
+# itself, seed.sh, the eight cli cells of cells.decl, and the resolver artifact-path-config.sh, which the
+# validator, the migration and the write guard each start as a program, in process or not. The migration starts only in process.
+# An inproc row counts one per CALL of the subject's entry (scripts/validate-fixture-invocations.sh, "THE fx_inproc UNIT").
+131 *
 4 core/scripts/validate-artifact-paths.sh
-# inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-10 inproc:core/scripts/validate-artifact-paths.sh
+0 core/scripts/migrate-artifact-paths.sh
+122 core/scripts/artifact-path-config.sh
+2 core/hooks/ai-dlc-artifact-path-guard.sh
+9 inproc:core/scripts/validate-artifact-paths.sh
+3 inproc:core/scripts/migrate-artifact-paths.sh
+5 inproc:core/scripts/artifact-path-config.sh
+3 inproc:core/hooks/ai-dlc-artifact-path-guard.sh

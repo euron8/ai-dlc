@@ -1,2 +1,7 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-20 *
+# Set from one counted run through scripts/seed-verdict-store.sh (the judge's own J3 output) on the converted tree (BL-878).
+# `*`: run.sh, seed.sh and the four cli cells.
+6 *
+2 core/scripts/validate-provenance-block.sh
+2 core/scripts/validate-retro-evidence.sh
+18 inproc:core/scripts/validate-provenance-block.sh
+15 inproc:core/scripts/validate-retro-evidence.sh

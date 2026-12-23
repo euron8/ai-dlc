@@ -1,56 +1,12 @@
-# owed-derivations-b (unit lw of core/fixtures/owed-derivations/run.sh): each LS* world's INSTALLED validator
-# (scripts/ai-dlc/validate-artifact-derivations.sh, the real one copied by lroot, or a seeded wrapper at that path) is counted
-# against core/scripts/validate-artifact-derivations.sh by the invocation judge's install map. Every start the shard makes of it
-# itself is one cli cell: the controls' lv runs, S6e-S6g's verdict and --list runs (ids from the world directory), PUc's --list
-# run and S13c0's wrapper run.
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s1c
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s2c
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s4c
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s4s
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s8c
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s6bc
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s11c0
-cli core/scripts/validate-artifact-derivations.sh cli-lv-chc
-cli core/scripts/validate-artifact-derivations.sh cli-lv-s15c0
-cli core/scripts/validate-artifact-derivations.sh cli-lv-ls6e
-cli core/scripts/validate-artifact-derivations.sh cli-lv-ls6f
-cli core/scripts/validate-artifact-derivations.sh cli-lv-ls6g
-cli core/scripts/validate-artifact-derivations.sh cli-list-ls6e
-cli core/scripts/validate-artifact-derivations.sh cli-list-ls6f
-cli core/scripts/validate-artifact-derivations.sh cli-list-ls6g
-cli core/scripts/validate-artifact-derivations.sh cli-list-pu
-cli core/scripts/validate-artifact-derivations.sh cli-v-s13c0
-# Every start of a reader copy ($WORK/rdbin/core/scripts, lw.*/bin/core/scripts, lw.*/bin5/core/scripts, lw.*/lone/core/scripts) is one
-# cell, tagged by cod_n in run.sh in start order: cli-b-cod-1 .. cli-b-cod-28.
-cli core/scripts/check-owed-derivations.sh cli-b-cod-1
-cli core/scripts/check-owed-derivations.sh cli-b-cod-2
-cli core/scripts/check-owed-derivations.sh cli-b-cod-3
-cli core/scripts/check-owed-derivations.sh cli-b-cod-4
-cli core/scripts/check-owed-derivations.sh cli-b-cod-5
-cli core/scripts/check-owed-derivations.sh cli-b-cod-6
-cli core/scripts/check-owed-derivations.sh cli-b-cod-7
-cli core/scripts/check-owed-derivations.sh cli-b-cod-8
-cli core/scripts/check-owed-derivations.sh cli-b-cod-9
-cli core/scripts/check-owed-derivations.sh cli-b-cod-10
-cli core/scripts/check-owed-derivations.sh cli-b-cod-11
-cli core/scripts/check-owed-derivations.sh cli-b-cod-12
-cli core/scripts/check-owed-derivations.sh cli-b-cod-13
-cli core/scripts/check-owed-derivations.sh cli-b-cod-14
-cli core/scripts/check-owed-derivations.sh cli-b-cod-15
-cli core/scripts/check-owed-derivations.sh cli-b-cod-16
-cli core/scripts/check-owed-derivations.sh cli-b-cod-17
-cli core/scripts/check-owed-derivations.sh cli-b-cod-18
-cli core/scripts/check-owed-derivations.sh cli-b-cod-19
-cli core/scripts/check-owed-derivations.sh cli-b-cod-20
-cli core/scripts/check-owed-derivations.sh cli-b-cod-21
-cli core/scripts/check-owed-derivations.sh cli-b-cod-22
-cli core/scripts/check-owed-derivations.sh cli-b-cod-23
-cli core/scripts/check-owed-derivations.sh cli-b-cod-24
-cli core/scripts/check-owed-derivations.sh cli-b-cod-25
-cli core/scripts/check-owed-derivations.sh cli-b-cod-26
-cli core/scripts/check-owed-derivations.sh cli-b-cod-27
-# BL-1268 item 15: S10's lone copy, the last start of the unit.
-cli core/scripts/check-owed-derivations.sh cli-b-cod-28
+# owed-derivations-b (unit lw of core/fixtures/owed-derivations/run.sh): the reader and each LS* world's INSTALLED validator are asked in
+# process (cod_ip, vad_ip). The two cli cells are the validator outcomes shard a does not reach: exit 2 on a derivation that did not run, and
+# --list. Each runs the program once and is compared with the in-process pass on the same input (stdout, stderr, exit). The reader's
+# outcomes here (exits 0, 1 and 2 of the plain read, 0 of --scope and of --scope-batch) are cli cells of owed-derivations.
+cli core/scripts/validate-artifact-derivations.sh cli-vad-read-2
+cli core/scripts/validate-artifact-derivations.sh cli-vad-list-0
+# S13c0: the file at LS13's installed validator path is a seeded wrapper, counted against the core row by the invocation judge's install map.
+e2e core/scripts/validate-artifact-derivations.sh cli-v-s13c0 why=the seeded file at the installed path is a stub with no entry function
+# Children of the in-process reader passes, each marked by cod_mark.
 nested core/scripts/check-owed-derivations.sh core/scripts/validate-artifact-derivations.sh why=the reader runs the validator beside it as a program on each LIVING fence it sweeps and each owed fence it re-checks
 nested core/scripts/check-owed-derivations.sh core/scripts/core-paths.sh why=the reader runs core-paths.sh beside it as a program, --list once per LIVING sweep and --is-core per candidate key, to decide which derivations read an ai-dlc core file
 nested core/scripts/check-owed-derivations.sh core/scripts/sprint-status.sh why=the reader resolves the current sprint only from sprint-status.sh sprint-id, run as a program beside it, before it scopes a sweep

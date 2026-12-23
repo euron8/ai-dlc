@@ -47,10 +47,11 @@ GRAMMAR="$(pick "$HERE/../../skills/ai-dlc/artifact-path-grammar.md" \
 CONFIG="$(pick "$HERE/../../scripts/artifact-path-config.sh" \
                "$HERE/../../../scripts/ai-dlc/artifact-path-config.sh" \
                "$HERE/../../core/scripts/artifact-path-config.sh")"
+VAL="$(pick "$HERE/../../scripts/validate-artifact-paths.sh" \
+            "$HERE/../../../scripts/ai-dlc/validate-artifact-paths.sh" \
+            "$HERE/../../core/scripts/validate-artifact-paths.sh")"
 [ -n "$MIG" ] && [ -n "$GRAMMAR" ] && [ -n "$CONFIG" ] \
   || { echo "FIXTURE ERROR: cannot locate migrate-artifact-paths.sh, artifact-path-config.sh and/or artifact-path-grammar.md" >&2; exit 2; }
-# Reached only once the subject resolved; printed as the resolved physical path, never one with `..`.
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$MIG")" && pwd -P)/$(basename "$MIG")"
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
@@ -62,20 +63,32 @@ has() { [ -f "$1/$2" ]; }
 # IN PROCESS (BL-878). The subject is loaded ONCE (inproc_load: its column-0 guard returns after defining map_main)
 # and every drive is inproc_run, which calls map_main in a subshell made to look like a fresh `bash <subject>`; the
 # subject's `exit` and its EXIT trap end that subshell only. It runs as a program only in its cli cells (cells.decl,
-# at the end). A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with neither its `map_main() {` line nor the
+# at the end). The conformance validator's two drives are in process too (vap_main, sourced inside inproc_run's subshell).
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a subject with neither its `<p>_main() {` line nor the
 # column-0 source guard predates the wrap and reads SKIP through fx_skip_exit (exit 0 on a consumer, never an ok;
-# FIXTURE BROKEN in the distribution); exactly one half FAILs; an unreadable one is FIXTURE ERROR.
-grep -q '^map_main() {$' "$MIG"; _wd=$?
-grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$MIG"; _wg=$?
-if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then
-  echo "FIXTURE ERROR: cannot read $MIG (grep exit $_wd/$_wg), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2
-fi
-case "$_wd$_wg" in
-  00) ;;
-  11) echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE" ;;
-  10) echo "  FAIL  $MIG defines \`map_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run map_main in this shell"; echo "artifact-path-migration: 1 FAILED"; exit 1 ;;
-  *) echo "  FAIL  $MIG carries the column-0 source guard but no \`map_main() {\` line -- a respelled subject this fixture cannot drive"; echo "artifact-path-migration: 1 FAILED"; exit 1 ;;
-esac
+# FIXTURE BROKEN in the distribution); exactly one half FAILs; an unreadable one is FIXTURE ERROR. One
+# gate call per subject, both before the first load.
+wrap_gate() { # wrap_gate <subject> <entry>
+  local d g
+  grep -qxF "$2() {" "$1"; d=$?
+  grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; g=$?
+  if [ "$d" -gt 1 ] || [ "$g" -gt 1 ]; then
+    echo "FIXTURE ERROR: cannot read $1 (grep exit $d/$g), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2
+  fi
+  case "$d$g" in
+    00) return 0 ;;
+    11) echo "SKIP: $1 predates the in-process wrap"; fx_skip_exit "$HERE" ;;
+    01) echo "  FAIL  $1 defines \`$2() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run $2 in this shell" ;;
+    *)  echo "  FAIL  $1 carries the column-0 source guard but no \`$2() {\` line -- a respelled subject this fixture cannot drive" ;;
+  esac
+  echo "artifact-path-migration: 1 FAILED"; exit 1
+}
+wrap_gate "$MIG" map_main
+[ -z "$VAL" ] || wrap_gate "$VAL" vap_main
+# Reached only once the subject resolved and every gate has passed (a run the gate ends as SKIP prints neither);
+# printed as the resolved physical path, never one with `..`.
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$MIG")" && pwd -P)/$(basename "$MIG")"
+[ -z "$VAL" ] || echo "HERMETIC-CONSUMED $(cd "$(dirname "$VAL")" && pwd -P)/$(basename "$VAL")"
 inproc_load "$MIG" || { echo "FIXTURE BROKEN: sourcing $MIG defined nothing" >&2; exit 2; }
 mig() { inproc_run "$MIG" map_main "$@"; }
 
@@ -575,9 +588,6 @@ EOF
 # the wrong tree and the right one gave byte-identical answers. Each tree here declares a value no
 # other tree carries, and the near-miss arm proves the values differ before anything is read off them.
 # =============================================================================
-VAL="$(pick "$HERE/../../scripts/validate-artifact-paths.sh" \
-            "$HERE/../../../scripts/ai-dlc/validate-artifact-paths.sh" \
-            "$HERE/../../core/scripts/validate-artifact-paths.sh")"
 ra="$(clone_world)"
 rb="$(clone_world)"
 sed 's@^consumer_artifact_paths_file:.*@consumer_artifact_paths_file: TREE-A-FILE.md@' \
@@ -609,11 +619,18 @@ remedy_names_a "migrate-remedy-unset" \
   "$(cd "$ra" && unset AI_DLC_PROJECT_ROOT && mig --root "$ra" 2>&1)" \
   "override unset: the same tree-A file, not the resolver's own install tree's"
 if [ -n "$VAL" ]; then
+  # In process. INPROC_LOADED is cleared in the call's own subshell, so the pass is logged under the validator's path and
+  # not the loaded migration's. Each run is captured with its status first: 125, 126 and 127 are the harness's own
+  # (lib/inproc.sh; 125 is also a failed cd), never the validator's, and an `exit` inside the `$( )` would end only that subshell.
+  VA_SET="$(cd "$ra" || exit 125; export AI_DLC_PROJECT_ROOT="$rb"; INPROC_LOADED=""; inproc_run "$VAL" vap_main --root "$ra" 2>&1)"; VA_RC=$?
+  VA_UNSET="$(cd "$ra" || exit 125; unset AI_DLC_PROJECT_ROOT; INPROC_LOADED=""; inproc_run "$VAL" vap_main --root "$ra" 2>&1)"; VB_RC=$?
+  case " $VA_RC $VB_RC " in *" 125 "*|*" 126 "*|*" 127 "*)
+    echo "FIXTURE BROKEN: an in-process validator call never ran its subject (exits $VA_RC and $VB_RC)" >&2; exit 2 ;; esac
   remedy_names_a "validate-noarea-override" \
-    "$(sed -n '/NO-AREA/,/move it under one/p' <<<"$(cd "$ra" && AI_DLC_PROJECT_ROOT="$rb" bash "$VAL" --root "$ra" 2>&1)")" \
+    "$(sed -n '/NO-AREA/,/move it under one/p' <<<"$VA_SET")" \
     "the conformance validator's NO-AREA remedy names tree A's file under the override too"
   remedy_names_a "validate-noarea-unset" \
-    "$(sed -n '/NO-AREA/,/move it under one/p' <<<"$(cd "$ra" && env -u AI_DLC_PROJECT_ROOT bash "$VAL" --root "$ra" 2>&1)")" \
+    "$(sed -n '/NO-AREA/,/move it under one/p' <<<"$VA_UNSET")" \
     "...and with it unset"
 else
   bad "FIXTURE ERROR: cannot locate validate-artifact-paths.sh, so its NO-AREA remedy is unchecked"

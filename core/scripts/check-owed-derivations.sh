@@ -857,7 +857,6 @@ done < "$TMP/targets"
 
 sweep_and_exit "$nopen"
 }
-[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 # --summary <file> [<record>]: run the reader once, write its FULL stdout to <file> (a temp file in the
 # same directory, then mv, so a reader never sees a half-written file), and print one summary line plus
@@ -880,5 +879,6 @@ cod_summary() {
   grep "^OPEN	" "$f"
   return "$rc"
 }
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 if [ "${1:-}" = "--summary" ]; then cod_summary "$@"; exit $?; fi
 cod_main "$@"

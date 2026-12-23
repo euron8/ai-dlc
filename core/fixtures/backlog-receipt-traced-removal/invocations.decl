@@ -7,8 +7,8 @@
 # and three --r13-one workers (two named removals and the enumeration removal); pop-1 gains one --r13-one (world e's
 # enumeration removal); c-committed's world follows DEFAULT_MAX_R13 (5 -> 6), so it gains one --r13-one and that removal's
 # seeded receipt run. The rest of * is the seeded receipts those removals run. Measured the same way.
-# Every distinct state is ONE FXCELL-tagged cli start of a validator copy (21 cells, cells.decl), its workers covered by
-# the one self-nested row. c-m1-e2e and cli-wire drive real --score-one and --r13-one workers.
+# The workers of every pass and start are covered by the one self-nested row. c-m1-e2e and cli-wire drive real --score-one
+# and --r13-one workers.
 # inproc 12: untraced_fn 3 (one per r13_untraced call), m1_chain_fn 3 (one per m1_driver_absent call) and base_setup
 # 3 per pass (vbr_sec_env, vbr_sec_args, vbr_sec_setup) x 2 passes = 6; every in-process call is paired with its own
 # fx_inproc (arm P2).
@@ -22,6 +22,10 @@
 # run (scripts/seed-verdict-store.sh, the judge's own J3 output) at AI_DLC_FIXTURE_JOBS=12.
 # 264-C: DEFAULT_MAX_R13 3 -> 0 (c-committed follows it): 116 -> 110 *, 77 -> 74 validator.
 # BL-1362: 12 -> 16 inproc. args_only makes 2 passes (vbr_sec_env, vbr_sec_args) x 2 states = 4, and starts nothing.
-110 *
-74 scripts/validate-backlog-receipts.sh
-16 inproc:scripts/validate-backlog-receipts.sh
+# Batch 286 (BL-878, the subject in process): 19 of the 22 validator starts are in-process passes and the other three are the
+# `cli` cells, each beside its in-process pass: 110 to 101 and 74 to 61. The start of the pass goes; the workers and receipt
+# runs stay, and the three cells run theirs twice (6 worker starts). inproc: the 16 above, the 19 and the three cells' in-process sides. Set from one counted run
+# (scripts/seed-verdict-store.sh) of this change.
+101 *
+61 scripts/validate-backlog-receipts.sh
+38 inproc:scripts/validate-backlog-receipts.sh
