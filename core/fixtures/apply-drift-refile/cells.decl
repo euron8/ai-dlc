@@ -1,0 +1,5 @@
+# apply.sh starts of shard a: one per exit status it reaches, each compared byte for byte (stdout, stderr, exit) with an
+# in-process pass over the same consumer at the same path (eq_cell). cli-pass is unit base's run (exit 0); cli-refuse is the
+# copy with no map_consumer beside it (exit 1). Shards b and c start apply.sh only in process and carry no cell.
+cli core/skills/ai-dlc-update/reconcile/apply.sh cli-pass
+cli core/skills/ai-dlc-update/reconcile/apply.sh cli-refuse

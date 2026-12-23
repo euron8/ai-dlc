@@ -1,13 +1,6 @@
 # check-24-adversarial-convergence-b's starts (BL-879 grammar; BL-1268 item 12). Shard b runs unit k2 of
-# core/fixtures/check-24-adversarial-convergence/run.sh, whose K2 history worlds with the installed layout carry the validator at
-# scripts/ai-dlc/, a path the invocation judge's install map counts against core/scripts/validate-adversarial-convergence.sh.
-# vac_run starts such a copy as a program (the copy in force is resolved from where the validator sits) tagged from VAC_CELL:
-# k2h_cell once per installed world (cli-k2h-<world>) and expect_says_k2h once per installed world it reads (cli-k2s-<world>).
-cli core/scripts/validate-adversarial-convergence.sh cli-k2h-old-serial
-cli core/scripts/validate-adversarial-convergence.sh cli-k2h-terminal
-cli core/scripts/validate-adversarial-convergence.sh cli-k2h-untracked
-cli core/scripts/validate-adversarial-convergence.sh cli-k2h-merge-squash
-cli core/scripts/validate-adversarial-convergence.sh cli-k2h-merge-true
-cli core/scripts/validate-adversarial-convergence.sh cli-k2s-untracked
-cli core/scripts/validate-adversarial-convergence.sh cli-k2s-merge-squash
-cli core/scripts/validate-adversarial-convergence.sh cli-k2s-merge-true
+# core/fixtures/check-24-adversarial-convergence/run.sh. Every K2 history world but one is laid out as core/scripts/ and its validator
+# copy is asked in process. World untracked keeps the installed layout scripts/ai-dlc/, a path the invocation judge's install map
+# counts against core/scripts/validate-adversarial-convergence.sh, and is started once, tagged from VAC_CELL by k2h_cell.
+e2e core/scripts/validate-adversarial-convergence.sh e2e-k2h-untracked why=installed-layout answer: the cell asserts the K2 fallback text naming the installed path scripts/ai-dlc/partition-document.sh; kept real by lead ruling as shard b's installed-layout answer
+nested core/scripts/validate-adversarial-convergence.sh core/scripts/partition-document.sh why=the validator (arms K2, K3 and L) starts it as a program; the fixture asks the parent in process and never tags its children

@@ -1,0 +1,7 @@
+# check-24-adversarial-convergence-e's starts (BL-879 grammar). Shard e runs unit(s) k3w of
+# core/fixtures/check-24-adversarial-convergence/run.sh and starts no subject itself: the world builder and the validator are asked
+# in process, and these are the programs they start.
+nested core/scripts/validate-adversarial-convergence.sh core/scripts/partition-document.sh why=the validator (arms K2, K3 and L) starts it as a program; the fixture asks the parent in process and never tags its children
+nested core/scripts/merge-adversarial-shards.sh core/scripts/partition-document.sh why=the merge starts it as a program; the fixture asks the parent in process and never tags its children
+nested core/scripts/merge-adversarial-shards.sh core/scripts/partition-subject.sh why=the merge starts it as a program; the fixture asks the parent in process and never tags its children
+nested core/scripts/partition-subject.sh core/scripts/partition-document.sh why=the subject partitioner starts it as a program; the fixture asks the parent in process and never tags its children

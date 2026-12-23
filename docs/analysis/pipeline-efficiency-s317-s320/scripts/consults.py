@@ -1,4 +1,4 @@
-"""Subagent advisor consults and their consult-outcome lines, per sprint and per seat.
+"""Subagent and lead advisor consults and their consult-outcome lines, per sprint and per seat.
 
 Usage: consults.py <OUT> [sprints]
   OUT      an extract.py output directory; its edges.tsv assigns each consult to a sprint
@@ -6,9 +6,11 @@ Usage: consults.py <OUT> [sprints]
 
 It reads the same corpus root as extract.py ($EXTRACT_ROOT, else ~/.claude/projects/-Users-n8-git-graph),
 honours $EXTRACT_WIN_START (default 2026-09-26T00:35:00Z, as cap_rejections.py) and $EXTRACT_WIN_END: a record outside them is dropped.
-SUBAGENT transcripts only (*/subagents/*.jsonl): a lead transcript carries a subagent's final text as an
-Agent result, which would count its lines twice. The seat is the subagent's `agentType` from its
-.meta.json, `unknown` when there is none.
+SUBAGENT transcripts (*/subagents/*.jsonl): the seat is the subagent's `agentType` from its .meta.json,
+`unknown` when there is none. LEAD transcripts (*.jsonl at the root), seat `lead`, behind $CONSULTS_LEAD
+(on by default; 0 reads subagents only and prints the output from before the switch). A lead transcript
+carries a subagent's final text as an Agent result, a `tool_result` block, and a line is read only from an
+assistant TEXT block, so no Agent result is scanned and no line is counted twice.
 
   consult   a `server_tool_use` block named `advisor` (the `adv_attempt` test of
             core/hooks/ai-dlc-advisor-detect.sh) or a `tool_use` block named `mcp__advisor__consult`
@@ -31,6 +33,7 @@ OUT = sys.argv[1]
 ROOT = os.environ.get("EXTRACT_ROOT") or os.path.expanduser("~/.claude/projects/-Users-n8-git-graph")
 WIN_START = os.environ.get("EXTRACT_WIN_START") or "2026-09-26T00:35:00Z"
 WIN_END = os.environ.get("EXTRACT_WIN_END") or None
+LEAD = os.environ.get("CONSULTS_LEAD") != "0"
 CLASSES = ("caught", "adjusted", "confirmed", "ignored")
 LINE = re.compile(r"^consult-outcome: (caught|adjusted|confirmed|ignored)\b", re.M)
 
@@ -56,12 +59,16 @@ def is_err(content):
 
 # per (sprint, seat): consults, success, error, noresult, lined, per class; per seat-less sprint totals derive from these
 K = collections.defaultdict(collections.Counter)
-seen_consult = set(); seen_result = set(); nfiles = 0; unattached = collections.Counter(); extra = 0
-for p in sorted(glob.glob(ROOT + "/*/subagents/*.jsonl")):
-    nfiles += 1
-    mp = p[:-6] + ".meta.json"
-    try: seat = json.load(open(mp)).get("agentType") or "unknown"
-    except Exception: seat = "unknown"
+seen_consult = set(); seen_result = set(); nfiles = 0; nlead = 0; unattached = collections.Counter(); extra = 0
+PATHS = [(p, None) for p in sorted(glob.glob(ROOT + "/*/subagents/*.jsonl"))]
+if LEAD: PATHS += [(p, "lead") for p in sorted(glob.glob(ROOT + "/*.jsonl"))]
+for p, seat in PATHS:
+    if seat: nlead += 1
+    else:
+        nfiles += 1
+        mp = p[:-6] + ".meta.json"
+        try: seat = json.load(open(mp)).get("agentType") or "unknown"
+        except Exception: seat = "unknown"
     consult = {}        # block id -> (sprint, seat, kind)
     open_c = None       # the success result's consult awaiting a line
     texts = set()
@@ -107,7 +114,7 @@ for p in sorted(glob.glob(ROOT + "/*/subagents/*.jsonl")):
 def share(a, b):
     return "%d/%d = %s" % (a, b, ("%.1f%%" % (100.0 * a / b)) if b else "n/a")
 
-print("root %s; subagent transcripts %d; WIN_START %s; WIN_END %s; edges %s/edges.tsv" % (ROOT, nfiles, WIN_START, WIN_END or "unbounded", OUT))
+print("root %s; subagent transcripts %d;%s WIN_START %s; WIN_END %s; edges %s/edges.tsv" % (ROOT, nfiles, " lead transcripts %d;" % nlead if LEAD else "", WIN_START, WIN_END or "unbounded", OUT))
 print("consult-outcome is a SELF-REPORT by the consulting agent, not a measured catch value.")
 for n in SPRINTS:
     rows = {seat: v for (sp, seat), v in K.items() if sp == n}

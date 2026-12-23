@@ -2,4 +2,7 @@
 # 122 to 98, BL-1059: arm v's four worlds copy one t_aworld 1 world after its ordinary run (v_base) instead of
 # each running it. From one counted run through core/scripts/hermetic-run.sh.
 # 98 to 96, BL-1059: arm u no longer runs ulimit -f 20 (it reads ulimit -f 14's cell). From one counted run through core/scripts/hermetic-run.sh.
-96 *
+# BL-878 (batch 286): apply.sh runs in process; its program starts are the cli cells of cells.decl (none in this shard). Rows from one counted run (scripts/seed-verdict-store.sh).
+77 *
+0 core/skills/ai-dlc-update/reconcile/apply.sh
+19 inproc:core/skills/ai-dlc-update/reconcile/apply.sh

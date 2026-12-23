@@ -107,12 +107,56 @@ world_once() { # world_once <copy prefix> <builder> [<arg>...] -> path of a fres
 }
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# PRE-WRAP CONSUMER GATE (BL-878). A core fixture ships ahead of its subject: an apply.sh with neither the `apl_main() {` line
+# nor the column-0 source guard predates the wrap, and loading it would run its whole body. Neither half is a named SKIP
+# (exit 0 on a consumer, FIXTURE BROKEN in the distribution); exactly one half FAILS; an unreadable subject is FIXTURE BROKEN.
+grep -q '^apl_main() {' "$APPLY"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$APPLY"; _wg=$?
+case "$_wd$_wg" in
+  00) : ;;
+  11) echo "SKIP: $NAME: $APPLY predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  01|10) bad "$APPLY carries one half of the in-process wrap (grep exits: apl_main line $_wd, column-0 source guard $_wg) -- a respelled subject this fixture cannot drive"
+     report_end "$NAME" ;;
+  *) echo "FIXTURE BROKEN: cannot read $APPLY (grep exits $_wd, $_wg)" >&2; exit 2 ;;
+esac
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
+# The load sources apply.sh in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'rm -rf "$WORK"; echo "FIXTURE BROKEN: loading $APPLY ended the run" >&2; exit 2' EXIT
+inproc_load "$APPLY" || { echo "FIXTURE BROKEN: inproc_load of $APPLY failed" >&2; exit 2; }
+trap 'rm -rf "$WORK"' EXIT
+# apl <apply.sh> [args...] -> what `bash <apply.sh> [args...]` prints and exits with, asked IN PROCESS (lib/inproc.sh). The
+# loaded apply.sh runs as loaded; any other path (a copy) is sourced in the call's own subshell, so THAT copy's code runs
+# beside its own siblings, and is counted as a pass of the loaded file.
+apl() { local _f="$1"; shift; inproc_run "$_f" apl_main "$@"; }
+# --- THE cli CELLS (cells.decl): eq_cell runs apply.sh as a program and then in process over ONE world at ONE path (apply.sh
+# prints absolute paths): the world is snapshotted, the program runs, its result is set aside, the snapshot goes back to the
+# same path and the in-process run follows. The world is left as the in-process run left it, and the arms read that run.
+EQ="$WORK/.eq"
+eq_cell() { # eq_cell <id> <world dir> <apply.sh> [args...] -> $EQ/<id>.{cli,in}.{out,err,rc}
+  local id="$1" w="$2" f="$3"; shift 3
+  mkdir -p "$EQ" && cp -Rp "$w" "$EQ/$id.snap" || return 2
+  FXCELL="$id" bash "$f" "$@" > "$EQ/$id.cli.out" 2> "$EQ/$id.cli.err"; echo "$?" > "$EQ/$id.cli.rc"
+  mv "$w" "$EQ/$id.after-cli" && mv "$EQ/$id.snap" "$w" || return 2
+  apl "$f" "$@" > "$EQ/$id.in.out" 2> "$EQ/$id.in.err"; echo "$?" > "$EQ/$id.in.rc"
+}
+eq_arm() { # eq_arm <id> <want exit> <the stream that must not be empty: out|err>
+  local s d=""
+  for s in out err rc; do cmp -s "$EQ/$1.cli.$s" "$EQ/$1.in.$s" || d="$d $s"; done
+  if [ -z "$d" ] && [ "$(cat "$EQ/$1.in.rc")" = "$2" ] && [ -s "$EQ/$1.in.$3" ]; then
+    ok "$1: apply.sh as a program and in process agree byte for byte on stdout, stderr and exit ($2)"
+  else
+    bad "$1: apply.sh as a program and in process differ in:${d:- nothing} (exit: program $(cat "$EQ/$1.cli.rc" 2>/dev/null), in process $(cat "$EQ/$1.in.rc" 2>/dev/null), want $2 with a non-empty $3)"
+  fi
+}
 
 # Helpers hoisted above the units: units use each other's worlds, so a helper inside a unit another shard owns would be undefined there.
 # THE FORCING MECHANISM (arms q, r, t). The `did not run` row (apply.sh, the ap_ks_diff failure branch) needs
@@ -147,7 +191,7 @@ ctl_run() { # ONE unforced run of $HK on a fresh seed; sets CTL_RC CTL_OUT (stdo
   [ "$CTL_DONE" = 1 ] && return 0
   local w; w="$(seed_copy)" || return 1
   eval "$(sed 's/^/KN_/' "$w/env.sh")"
-  CTL_OUT="$(bash "$HK/apply.sh" "$KN_DIST" "$KN_BASE" "$KN_CONSUMER" "$KN_THEIRS" 2>"$w/ctl.err")"; CTL_RC=$?
+  CTL_OUT="$(apl "$HK/apply.sh" "$KN_DIST" "$KN_BASE" "$KN_CONSUMER" "$KN_THEIRS" 2>"$w/ctl.err")"; CTL_RC=$?
   CTL_ERR="$(cat "$w/ctl.err")"; CTL_STAMP="$(cat "$KN_STAMP")"; CTL_DRV="$(cat "$KN_DRIVER")"
   CTL_DONE=1
 }
@@ -174,7 +218,7 @@ q_base() { # q_base <hooked-reconcile-dir> -> ONE forced ordinary run; sets QT (
   local w; w="$(seed_copy)" || return 1
   eval "$(sed 's/^/QB_/' "$w/env.sh")"
   QT="$w"; QT_ERR="$w/apply.err"
-  QT_OUT="$(FX_KSDIFF_FAIL=1 bash "$1/apply.sh" "$QB_DIST" "$QB_BASE" "$QB_CONSUMER" "$QB_THEIRS" 2>"$QT_ERR")"
+  QT_OUT="$(FX_KSDIFF_FAIL=1 apl "$1/apply.sh" "$QB_DIST" "$QB_BASE" "$QB_CONSUMER" "$QB_THEIRS" 2>"$QT_ERR")"
   return 0
 }
 q_world() { # q_world <W|H|X> -> sets Q_* from a clone of the q_base world (env.sh paths rewritten)
@@ -199,18 +243,18 @@ q_score() { # q_score <hooked-reconcile-dir> [worlds] -> the six cells (`.` for 
   case "$ws" in *" qW "*)
     q_world W || { printf 'BROKEN'; return; }
     c1="$(awk -F'\t' '$1=="DECISION" && $2=="restamp-withheld" && index($4, "--finish") {f=1} END {print (f ? "F" : "-")}' <<<"$Q_OUT")"
-    fo="$(bash "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
+    fo="$(apl "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
     c2="$(grep -qE '^version: 9\.9\.9$' "$Q_STAMP" && echo STAMPED || echo -)"
     c3="$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-refile-owed" && index($4, "my-persona-skill") {f=1} END {print (f ? "OWED" : "-")}' <<<"$fo")" ;;
   esac
   case "$ws" in *" qH "*)
     q_world H || { printf 'BROKEN'; return; }
-    bash "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" >/dev/null 2>&1
+    apl "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" >/dev/null 2>&1
     c4="$(grep -qE '^version: 9\.9\.9$' "$Q_STAMP" && echo STAMPED || echo -)" ;;
   esac
   case "$ws" in *" qX "*)
     q_world X || { printf 'BROKEN'; return; }
-    fo="$(bash "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
+    fo="$(apl "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
     c5="$(grep -qE '^version: 9\.9\.9$' "$Q_STAMP" && echo STAMPED || echo -)"
     c6="$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-exec-owed" && $3=="scripts/ai-dlc/validate-synthetic.sh" {f=1} END {print (f ? "EXEC" : "-")}' <<<"$fo")" ;;
   esac
@@ -246,7 +290,7 @@ h_world_build() {
 h_score() {
   local _h _o _rc _m=""
   _h="$(h_world)"; [ -n "$_h" ] && [ -d "$_h/cons" ] || { printf 'world-not-built'; return; }
-  _o="$(bash "$1/apply.sh" "$_h/dist" "$(cat "$_h/.B")" "$_h/cons" "$(cat "$_h/.T")" 2>&1)"; _rc=$?
+  _o="$(apl "$1/apply.sh" "$_h/dist" "$(cat "$_h/.B")" "$_h/cons" "$(cat "$_h/.T")" 2>&1)"; _rc=$?
   printf '%s\n' "$_o" > "$_h/apply.out"
   [ "$_rc" -eq 0 ] || _m="${_m}apply-rc=$_rc "
   [ -f "$_h/cons/scripts/x.sh" ] || _m="${_m}scripts/x.sh-removed "
@@ -319,7 +363,9 @@ fi
 
 if sg base; then
 # --- Run the resolution driver -----------------------------------------------
-MANIFEST="$(bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>/dev/null)"
+eq_cell cli-pass "$CONSUMER" "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" || shard_broken "cell cli-pass: the consumer could not be snapshotted or put back"
+MANIFEST="$(cat "$EQ/cli-pass.in.out")"
+eq_arm cli-pass 0 out
 
 # --- Assertion 1: manifest reports the refile as RESOLVED --------------------
 grep -q "drift-refile" <<<"$MANIFEST" && ok "manifest: RESOLVED drift-refile (not handed to the operator)" \
@@ -388,8 +434,12 @@ fi
 # so shortening the field is not a fix. Anchor the version LINE; never match a bare version
 # literal against a file that also holds a revision.
 printf 'version: 0.0.1\ncommit: %s\n' "$BASE" > "$STAMP"
-LONE="$WORK/lone/apply.sh"; mkdir -p "$WORK/lone"; cp "$APPLY" "$LONE"
-LONE_OUT="$(bash "$LONE" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"; lone_rc=$?
+# The copy keeps apply.sh's repo-relative path, so the invocation judge counts the cell's program start on apply.sh's row.
+LONE_D="$WORK/lone/core/skills/ai-dlc-update/reconcile"
+LONE="$LONE_D/apply.sh"; mkdir -p "$LONE_D"; cp "$APPLY" "$LONE"
+eq_cell cli-refuse "$CONSUMER" "$LONE" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" || shard_broken "cell cli-refuse: the consumer could not be snapshotted or put back"
+LONE_OUT="$(cat "$EQ/cli-refuse.in.out" "$EQ/cli-refuse.in.err")"; lone_rc="$(cat "$EQ/cli-refuse.in.rc")"
+eq_arm cli-refuse 1 err
 if [ "$lone_rc" -ne 0 ] && grep -q "could not load map_consumer" <<<"$LONE_OUT" && ! grep -qE '^version: 9\.9\.9$' "$STAMP"; then
   ok "apply.sh with no map_consumer to load refuses loudly and leaves the stamp alone (it never guesses a path)"
 else
@@ -401,10 +451,10 @@ fi
 # apply.sh does — it never writes — so silence IS its failure mode: an unrunnable scan and a
 # clean tree print the same empty output, and hard-blockers.sh reads both as 0 blockers.
 UD="$(dirname "$APPLY")/unregistered-drift.sh"
-LONE_UD="$WORK/lone/unregistered-drift.sh"; cp "$UD" "$LONE_UD"
+LONE_UD="$LONE_D/unregistered-drift.sh"; cp "$UD" "$LONE_UD"
 # LONE OF preclassify.sh ONLY (the map_consumer source this arm removes): the detector also SOURCES
 # consumer-read.sh, and a copy without it exits 2 at that line, before the arm's subject.
-cp "$(dirname "$UD")/consumer-read.sh" "$WORK/lone/consumer-read.sh"
+cp "$(dirname "$UD")/consumer-read.sh" "$LONE_D/consumer-read.sh"
 UD_OUT="$(bash "$LONE_UD" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
 if grep -q '^HARD-DRIFT-SCAN-UNAVAILABLE' <<<"$UD_OUT"; then
   ok "unregistered-drift.sh with no map_consumer to load emits a HARD row (an unrunnable scan never reads as clean)"
@@ -467,7 +517,7 @@ if [ "$F_RUN" = 1 ]; then
     local _w; _w="$(seed_copy)" || { echo "FIXTURE ERROR: BL-230 seed failed" >&2; exit 2; }
     eval "$(sed 's/^/F_/' "$_w/env.sh")"
     F_STAMP_BEFORE="$(cat "$F_STAMP")"
-    F_OUT="$(FX_B230_PC="$1" bash "$FH/apply.sh" "$F_DIST" "$F_BASE" "$F_CONSUMER" "$F_THEIRS" 2>&1)"; F_RC=$?
+    F_OUT="$(FX_B230_PC="$1" apl "$FH/apply.sh" "$F_DIST" "$F_BASE" "$F_CONSUMER" "$F_THEIRS" 2>&1)"; F_RC=$?
     F_STAMP_AFTER="$(cat "$F_STAMP")"
     F_DRV="$(cat "$F_DRIVER")"
     F_SCHEMA_EDITED=0; grep -q 'my-persona-skill' "$F_SCHEMA" && F_SCHEMA_EDITED=1
@@ -480,7 +530,7 @@ if [ "$F_RUN" = 1 ]; then
     eval "$(sed 's/^/F_/' "$_w/env.sh")"
     F_MARK="$F_CONSUMER/.claude/.ai-dlc-applying"
     printf '%s' "$2" > "$F_MARK"
-    F_OUT="$(FX_B230_PC="$1" bash "$FH/apply.sh" "$F_DIST" "$F_BASE" "$F_CONSUMER" "$F_THEIRS" 2>&1)"; F_RC=$?
+    F_OUT="$(FX_B230_PC="$1" apl "$FH/apply.sh" "$F_DIST" "$F_BASE" "$F_CONSUMER" "$F_THEIRS" 2>&1)"; F_RC=$?
   }
   # THE CONTROL IS THE SHARED UNFORCED RUN (ctl_run): the copy carries both hooks, and neither is set.
   ctl_run || { echo "FIXTURE ERROR: BL-230 seed failed" >&2; exit 2; }
@@ -584,15 +634,15 @@ r_follow() { # r_follow <reconcile-dir> -> "<row?>|<rc2>|<ext>|<schema>|<stamp>|
   r_render() { { printf '# reconcile report (fixture)\n\n'; bash "$rec/emit-report.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" 2>/dev/null; } \
                  > "$R_CONSUMER/_bmad-output/ai-dlc-update/reconcile-report.md"; }
   r_render
-  R_RAW="$(FX_KSDIFF_FAIL=1 bash "$rec/apply.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" 2>"$w/apply.err")"
+  R_RAW="$(FX_KSDIFF_FAIL=1 apl "$rec/apply.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" 2>"$w/apply.err")"
   row="$(awk -F'\t' '$1=="DECISION" && $2=="drift" && $3=="schemas/provenance-block.json" && index($4, "did not run") {print $4; exit}' <<<"$R_RAW")"
   if [ -z "$row" ]; then norow_note "$R_RAW" "$w/apply.err"; printf 'NOROW'; return; fi
   # `--finish` FIRST: a row naming both a re-render and `--finish` sends the operator to the
   # finisher, so that is what it is scored on.
   case "$row" in
-    *"--finish"*)       rem=finish; bash "$rec/apply.sh" --finish "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" >/dev/null 2>&1; rc2=$? ;;
-    *"emit-report.sh"*) rem=rerender; r_render; bash "$rec/apply.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" >/dev/null 2>&1; rc2=$? ;;
-    *)                  rem=bare; bash "$rec/apply.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" >/dev/null 2>&1; rc2=$? ;;
+    *"--finish"*)       rem=finish; apl "$rec/apply.sh" --finish "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" >/dev/null 2>&1; rc2=$? ;;
+    *"emit-report.sh"*) rem=rerender; r_render; apl "$rec/apply.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" >/dev/null 2>&1; rc2=$? ;;
+    *)                  rem=bare; apl "$rec/apply.sh" "$R_DIST" "$R_BASE" "$R_CONSUMER" "$R_THEIRS" >/dev/null 2>&1; rc2=$? ;;
   esac
   printf 'ROW|%s|%s|%s|%s|%s' "$rc2" \
     "$(grep -q my-persona-skill "$R_EXT" 2>/dev/null && echo EXT || echo -)" \
@@ -671,12 +721,12 @@ t_score() { # t_score <hooked-reconcile-dir> [worlds] -> the cell above (`.` for
   local rec="$1" ws=" ${2:-tAn tAp tBk tBn} " w fo c1=. c2=. c3=. c4=. c5=.
   case "$ws" in *" tAn "*)
     w="$(t_aworld 0)" && [ -d "$w/cons" ] || { printf 'BROKEN'; return; }
-    fo="$(bash "$rec/apply.sh" --finish "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
+    fo="$(apl "$rec/apply.sh" --finish "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
     c1="$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-refile-owed" && index($4, "retired-skill") {f=1} END {print (f ? "RETIRED" : "-")}' <<<"$fo")" ;;
   esac
   case "$ws" in *" tAp "*)
     w="$(t_aworld 1)" && [ -d "$w/cons" ] || { printf 'BROKEN'; return; }
-    fo="$(bash "$rec/apply.sh" --finish "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
+    fo="$(apl "$rec/apply.sh" --finish "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
     c2="$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-refile-owed" && index($4, "my-persona-skill") {f=1} END {print (f ? "OWED" : "-")}' <<<"$fo")" ;;
   esac
   case "$ws" in *" tBk "*|*" tBn "*)
@@ -687,13 +737,13 @@ t_score() { # t_score <hooked-reconcile-dir> [worlds] -> the cell above (`.` for
     q_world W || { printf 'BROKEN'; return; }
     mkdir -p "$(dirname "$Q_EXT")" && printf '{\n  "known_skills": [\n    "my-persona-skill"\n  ]\n}\n' > "$Q_EXT" || { printf 'BROKEN'; return; }
     grep -q 'my-persona-skill' "$Q_SCHEMA" || { printf 'BROKEN'; return; }
-    fo="$(bash "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
+    fo="$(apl "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
     c3="$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-refile-owed" {printf "%s", (index($4, "bmad-party-mode") ? "BMAD" : "OTHER"); f=1} END {if (!f) print "-"}' <<<"$fo")"
     c4="$(grep -qE '^version: 9\.9\.9$' "$Q_STAMP" && echo STAMPED || echo -)" ;;
   esac
   case "$ws" in *" tBn "*)
     q_world W || { printf 'BROKEN'; return; }
-    fo="$(bash "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
+    fo="$(apl "$rec/apply.sh" --finish "$Q_DIST" "$Q_BASE" "$Q_CONSUMER" "$Q_THEIRS" 2>/dev/null)"
     c5="$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-refile-owed" && index($4, "my-persona-skill") {f=1} END {print (f ? "OWED" : "-")}' <<<"$fo")" ;;
   esac
   printf '%s|%s|%s|%s|%s' "$c1" "$c2" "$c3" "$c4" "$c5"
@@ -741,7 +791,7 @@ v_base() { # v_base <reconcile-dir> -> V0: arm t's Ap world after its ONE ordina
   w="$(t_aworld 1)" && [ -d "$w/cons" ] || return 1
   b="$(cat "$w/.B")"; t="$(cat "$w/.T")"; sch="$w/cons/.claude/schemas/provenance-block.json"
   h0="$(git hash-object "$sch")" || return 1
-  o="$(bash "$1/apply.sh" "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
+  o="$(apl "$1/apply.sh" "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
   awk -F'\t' '$1=="WORKLIST" && $2=="semantic-merge" && $3=="schemas/provenance-block.json" {f=1} END {exit !f}' <<<"$o" \
     && [ "$(git hash-object "$sch")" = "$h0" ] || return 1
   V0="$w"
@@ -753,9 +803,9 @@ v_drive() { # v_drive <reconcile-dir> <u|m|r|o> -> "<stamp>|<unmerged row?>|<unr
   case "$2" in
     m|r) printf '{\n  "known_skills": [\n    "bmad-party-mode",\n    "my-persona-skill"\n  ]\n}\n' > "$sch" || { printf 'BROKEN'; return; } ;;
   esac
-  [ "$2" = r ] && bash "$rec/apply.sh" "$w/dist" "$b" "$w/cons" "$t" >/dev/null 2>&1
+  [ "$2" = r ] && apl "$rec/apply.sh" "$w/dist" "$b" "$w/cons" "$t" >/dev/null 2>&1
   [ "$2" = o ] && { printf 'base: %s\ntheirs: %s\n' "$b" "$t" > "$w/cons/.claude/.ai-dlc-applying" || { printf 'BROKEN'; return; }; }
-  fo="$(bash "$rec/apply.sh" --finish "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
+  fo="$(apl "$rec/apply.sh" --finish "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
   printf '%s|%s|%s' \
     "$(grep -qE '^version: 9\.9\.9$' "$w/cons/.claude/.ai-dlc-version" && echo STAMPED || echo WITHHELD)" \
     "$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-classify-unmerged" && $3==".claude/schemas/provenance-block.json" {f=1} END {print (f ? "UNMERGED" : "-")}' <<<"$fo")" \
@@ -820,9 +870,9 @@ y_commit() { # y_commit <world> <label> -- commit dist, record the sha in <world
 y_stampat() { printf 'version: 0.0.1\ncommit: %s\n' "$(cat "$1/.B")" > "$1/cons/.claude/.ai-dlc-version"; }
 y_run() { # y_run <rec> <world> <theirs-label> [--finish] -> manifest on stdout
   if [ "${4:-}" = --finish ]; then
-    bash "$1/apply.sh" --finish "$2/dist" "$(cat "$2/.B")" "$2/cons" "$(cat "$2/.$3")" 2>/dev/null
+    apl "$1/apply.sh" --finish "$2/dist" "$(cat "$2/.B")" "$2/cons" "$(cat "$2/.$3")" 2>/dev/null
   else
-    bash "$1/apply.sh" "$2/dist" "$(cat "$2/.B")" "$2/cons" "$(cat "$2/.$3")" 2>/dev/null
+    apl "$1/apply.sh" "$2/dist" "$(cat "$2/.B")" "$2/cons" "$(cat "$2/.$3")" 2>/dev/null
   fi
 }
 y_sm() { awk -F'\t' -v p="$1" '$1=="WORKLIST" && $2=="semantic-merge" && $3==p {f=1} END {exit !f}'; }
@@ -965,9 +1015,9 @@ u_cell() { # u_cell <world> <apply.sh> <limit|none>
   printf 'version: 0.0.1\ncommit: %s\n' "$b" > "$w/cons/.claude/.ai-dlc-version"
   printf 'base: %s\ntheirs: %s\n' "$b" "$t" > "$w/cons/.claude/.ai-dlc-applying"
   if [ "$3" = none ]; then
-    o="$(bash "$2" --finish "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
+    o="$(apl "$2" --finish "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
   else
-    o="$(trap '' XFSZ; ulimit -f "$3"; bash "$2" --finish "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
+    o="$(trap '' XFSZ; ulimit -f "$3"; apl "$2" --finish "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
   fi
   printf '%s|%s|%s' \
     "$(awk -F'\t' '$1=="WORKLIST" && $2=="finish-unapplied"' <<<"$o" | wc -l | tr -d ' ')" \
@@ -1021,9 +1071,9 @@ w_cell() { # w_cell <world> <apply.sh> <limit|none>
   local i=0 ld; ld="$(printf '%075d' 0 | tr 0 d)"
   while [ "$i" -lt 100 ]; do printf 'v1 %s\n' "$i" > "$w/cons/.claude/session-driver/$ld/f$(printf %03d "$i")"; i=$((i+1)); done
   if [ "$3" = none ]; then
-    o="$(bash "$2" "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
+    o="$(apl "$2" "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
   else
-    o="$(trap '' XFSZ; ulimit -f "$3"; bash "$2" "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
+    o="$(trap '' XFSZ; ulimit -f "$3"; apl "$2" "$w/dist" "$b" "$w/cons" "$t" 2>/dev/null)"
   fi
   printf '%s|%s|%s' \
     "$(awk -F'\t' 'NF && $1!="RESOLVED" && $1!="WORKLIST" && $1!="DECISION" && $1!="NOTE" {n++} END {print n+0}' <<<"$o")" \
@@ -1136,20 +1186,20 @@ x_score() { # x_score <reconcile-dir> [worlds] -> the cell above (`.` for a worl
   cf="$(printf 'caf\303\251')"
   case "$ws" in *" xA "*)
     w="$(x_world A)" && [ -d "$w/cons" ] || { printf 'BROKEN'; return; }
-    o="$(bash "$rec/apply.sh" "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
+    o="$(apl "$rec/apply.sh" "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
     c1="$(awk -F'\t' -v p="scripts/ai-dlc/$cf.sh" '$1=="DECISION" && $2=="not-executable" && $3==p {f=1} END {print (f ? "N" : "-")}' <<<"$o")"
     c2="$(awk -F'\t' -v p="scripts/ai-dlc/$cf.sh" '$1=="DECISION" && $2=="declared-not-executable" && $3==p {f=1} END {print (f ? "D" : "-")}' <<<"$o")"
     c3="$(awk -F'\t' '$1=="DECISION" && ($2=="not-executable" || $2=="declared-not-executable") && $3=="scripts/ai-dlc/plain.sh" {n++} END {print n+0}' <<<"$o")" ;;
   esac
   case "$ws" in *" xB "*)
     w="$(x_world B)" && [ -d "$w/cons" ] || { printf 'BROKEN'; return; }
-    o="$(bash "$rec/apply.sh" "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
+    o="$(apl "$rec/apply.sh" "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
     c4="$(awk -F'\t' -v p="scripts/ai-dlc/$cf.sh" '$1=="RESOLVED" && $2=="relocate" && $3==p {f=1} END {print (f ? "PLACED" : "-")}' <<<"$o")"
     c5="$(awk -F'\t' '$1=="RESOLVED" && $2=="relocate" && $3=="scripts/ai-dlc/plain.sh" {f=1} END {print (f ? "PLACED" : "-")}' <<<"$o")" ;;
   esac
   case "$ws" in *" xC "*)
     w="$(x_world C)" && [ -d "$w/cons" ] || { printf 'BROKEN'; return; }
-    o="$(bash "$rec/apply.sh" "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
+    o="$(apl "$rec/apply.sh" "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" 2>/dev/null)"
     c6="$(awk -F'\t' '$2=="artifact-derivations" || $2=="artifact-derivations-unchecked" {split($4, a, " "); print a[1]; f=1; exit} END {if (!f) print "-"}' <<<"$o")"
     c7="$([ -x "$w/cons/scripts/ai-dlc/$cf.sh" ] && grep -q "$cf v2" "$w/cons/scripts/ai-dlc/$cf.sh" && echo X || echo -)"
     c8="$(awk -F'\t' -v p="$cf-state/(1)" '$1=="WORKLIST" && $2=="transient-ignore-tracked" && index($4, p) {f=1} END {print (f ? "T" : "-")}' <<<"$o")" ;;
@@ -1207,7 +1257,7 @@ s_score() { # s_score <reconcile-dir> -> "<relabel-refused row?>|<stamp>"
   local w o
   w="$(seed_copy)" || { printf 'BROKEN'; return; }
   eval "$(sed 's/^/S_/' "$w/env.sh")"
-  o="$(bash "$1/apply.sh" "$S_DIST" "$S_BASE" "$S_CONSUMER" "$S_THEIRS" 2>/dev/null)"
+  o="$(apl "$1/apply.sh" "$S_DIST" "$S_BASE" "$S_CONSUMER" "$S_THEIRS" 2>/dev/null)"
   printf '%s|%s' \
     "$(awk -F'\t' '$1=="DECISION" && $2=="relabel-refused" && index($4, "exited 2") {f=1} END {print (f ? "REFUSED" : "-")}' <<<"$o")" \
     "$(grep -qE '^version: 9\.9\.9$' "$S_STAMP" && echo STAMPED || echo -)"

@@ -2,7 +2,7 @@
 # apply-drift-refile drives apply.sh and its reconcile siblings, and copies the whole directory
 # to build forced-failure copies. seed.sh and run.sh find it by a $0-rooted walk and read nothing else under the
 # repo root. The preamble is sourced by run.sh.
-core/skills/ai-dlc-update/reconcile/apply.sh
+!core/skills/ai-dlc-update/reconcile/apply.sh
 core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh
 core/skills/ai-dlc-update/reconcile/ask-families.tsv
 core/skills/ai-dlc-update/reconcile/classify-block.md
@@ -61,3 +61,5 @@ core/fixtures/apply-drift-refile-b/run.sh
 core/fixtures/apply-drift-refile-c/run.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh

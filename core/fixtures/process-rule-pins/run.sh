@@ -19,6 +19,10 @@
 #     that §2 cites the waves bound rather than leaving the fan-out unbounded; keep its phrase on ONE line. The `source:` resolution itself is mechanised in
 #     join-remediator-shards.sh and owned by remediator-shard-join; these rows pin the PROSE that
 #     tells the seats not to write, which no program can read off a seat's behaviour;
+#   - the sprint review dispatches its adversary with the party round, holds every fix until both have
+#     joined, dispositions both finding sets once and decides each member from the records after a
+#     compaction (sprint-review.md §1 and §2; the srev-par-* rows, para pins). The srev-par-old-* rows
+#     are `absentw` pins on the serial phrases they replace;
 #   - the capital-path / high-blast-radius criterion that escalates a review also escalates a
 #     dev (stories-test-strategy.md routing map and Model escalation, dev-escalated.md), and the
 #     lead's one upward tag write lands before the story's FIRST dev dispatch, committed before
@@ -510,6 +514,30 @@ party-unsharded-check|S|steps/_gate-procedures.md|## Validation cycle|## Where a
 srev-seats-record|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|- Record every finding; the seats edit nothing|prefix
 srev-waves-cite|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|PM, Architect, Dev, TEA and QA walk through the|para|bounded by the waves sentence of `_gate-procedures.md`, "Validation cycle" item 1, and Rule 28's Waves paragraph
 srev-party-per-seat|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|PM, Architect, Dev, TEA and QA walk through the|para|so it is that item's per-seat role-bound `Agent` spawns, never the `/bmad-party-mode` Skill
+srev-par-first|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**One dispatch with the party round.**|para|The adversary is the first `Agent` call of the message that launches the round's first wave, and it counts in that wave's width
+srev-par-dispatcher|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**One dispatch with the party round.**|para|it goes in the same message as the dispatcher's spawn. The lead dispatches the adversary itself; it is never a row of the dispatcher's members table
+srev-par-hold|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**Join both, then fix.**|para|No fix is dispatched or applied until the adversary and every seat have joined.
+srev-par-commit|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**Join both, then fix.**|para|The adversary and the seats do not commit; the lead commits their files after the join.
+srev-par-rearm|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**After a compaction or a resume**|para|or its spawn-ledger dispatch is live: re-arm the beat, never re-dispatch
+srev-par-unfinished|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**After a compaction or a resume**|para|with no live dispatch: read the file first
+srev-par-fallback|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|The `fan-out round ... since` line does not prove a dispatch.|para|Where the records do not say whether a member was dispatched, it has joined if its file is complete; dispatch it only when it has no file.
+srev-par-restart-first|S|steps/sprint-review.md|### 0. Local-tree freshness precondition|### 1. Sprint-Level Adversarial Review|A non-zero count means the local tree is STALE|para|first do (1) to (3) of "A Step 0 restart on a changed tree is a new round" (Step 1); then fast-forward or rebase onto
+srev-par-restart|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**A Step 0 restart on a changed tree is a new round.**|para|No review or disposition file written before that epoch counts as joined or as this pass's.
+srev-par-restart-epoch|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**A Step 0 restart on a changed tree is a new round.**|para|(1) record `fan-out round sprint-review p<P> since <epoch>` in Open Items in place of the earlier round's line, `<P>` being the new round's, even when the adversary runs alone
+srev-par-restart-stop|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**A Step 0 restart on a changed tree is a new round.**|para|(2) `TaskStop` every member dispatched before that epoch that is still live, a round-dispatcher included
+srev-par-restart-delete|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**A Step 0 restart on a changed tree is a new round.**|para|(3) commit the earlier round's seat files, then delete every one of them and that round's `.return` file in a second commit; (1) to (3) come before the tree moves and are never repeated after it
+srev-par-restart-lower|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**A Step 0 restart on a changed tree is a new round.**|para|An adversary or disposition file of a lower `<P>` is never this pass's.
+srev-par-restart-oldfile|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**A Step 0 restart on a changed tree is a new round.**|para|A member whose only file is older than that epoch has no file.
+srev-par-resume-done|S|steps/sprint-review.md|### 1. Sprint-Level Adversarial Review|### 2. Sprint-Level Party Mode|**After a compaction or a resume**|para|that file exists: do not disposition again.
+srev-par-disp-code|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**One disposition of both finding sets.**|para|disposition both sets once, then route them: - code findings from both sets go to dev teammates together, in Step 3
+srev-par-disp-record|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**One disposition of both finding sets.**|para|dispatched after the party repair has joined, never as an entry of the party record
+srev-par-disp-once|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**One disposition of both finding sets.**|para|a defect both sets report is repaired once, from the party entry
+srev-par-record-name|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**Record it in one Write**|para|`_bmad-output/implementation-artifacts/s<N>/sprint-review-resolution-p<P>.md`
+srev-par-seam-once|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**Once the joint disposition is recorded, run the sub-step snapshot update once.**|para|A further adversary pass runs both again after its own disposition.
+srev-par-hold-continue|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**Once the joint disposition is recorded, run the sub-step snapshot update once.**|para|Dispatch no repair or fix of this disposition before the evaluation returns CONTINUE.
+srev-par-old-fixes|S|steps/sprint-review.md|||Apply all fixes autonomously|absentw
+srev-par-old-seam|S|steps/sprint-review.md|||snapshot update after each adversarial pass|absentw
+srev-par-old-join|S|steps/sprint-review.md|||seat, shard and cross files, and the same call without|absentw
 srev-entry-write|S|steps/sprint-review.md|## EXECUTION SEQUENCE|### 0. Local-tree freshness precondition|FIRST ACTION, before anything else in this step: run|para|snapshot-update.sh --set current_step_file sprint-review.md 'Pipeline Position'
 srev-seat-retry|S|steps/sprint-review.md|### 2. Sprint-Level Party Mode|### 3.|**Seat dispatch.** After each wave|para|an errored spawn is never counted as joined
 coe-party-per-seat|S|steps/carry-over-evaluation.md|### 3. Party Mode Evaluation|### 3a. Validation cycle (Rule 8)|PM, Architect, Dev, TEA evaluate every item.|para|A sharded round is that item's per-seat role-bound `Agent` spawns, never the Skill

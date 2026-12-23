@@ -694,10 +694,10 @@ skip { if ($0 == "switching silently. If the tool is absent or returns an error,
 MUT_I122_INLINE='
 index($0, "**Consult the `advisor` tool when it is available.**") == 1 { print "Some other sentence. " $0; next }
 { print }'
-# The FIRST of the two touchpoints dropped from one copy: the teammate is told to consult only
-# before its verdict.
+# The point of the one consult dropped from one copy: the teammate is told to consult once and not
+# when.
 MUT_I122_WORD='
-$0 == "call it before your first edit or write, and again before you write your deliverable or verdict." { print "call it before you write your deliverable or verdict."; next }
+$0 == "call it once, when your work is done and before the act that completes it: the final write or" { print "call it once: the final write or"; next }
 { print }'
 I122_MISSING="do not carry the advisor paragraph"
 I122_INLINE="advisor opener sentence appears inside another line or paragraph in"
@@ -752,7 +752,7 @@ fi
 # --- A38: one touchpoint dropped from one body ---------------------------------
 t="$(fresh)"
 if edit "$t" "core/team-roles/sm.md" "$MUT_I122_WORD"; then
-  says I122 "A38 half A  the first-edit touchpoint dropped from ONE body is REPORTED as a fork naming that copy" \
+  says I122 "A38 half A  the point of the one consult dropped from ONE body is REPORTED as a fork naming that copy" \
        "$t" "$I122_FORK. It differs from the copy the other role files agree on, byte-for-byte from opener to closing line, in: core/team-roles/sm.md."
 fi
 

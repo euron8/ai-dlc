@@ -19,6 +19,85 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1384.0] - 2026-12-23
+
+### A shipped test that skips itself reports pending instead of a pass that checked nothing
+
+- `check-25-steering-conduct` skips itself when the installed `validate-steering-budget.sh` is older than the form it can load. It announced that script as used before the skip, so the runner recorded an ordinary pass for a run that checked nothing. It now announces it after the skip check, and the push reports the test as `PENDING` without being blocked by it.
+- `pause-hook-origin` already reported `PENDING` in that case. Three of its lines move after its skip check so both tests have the same form; its result does not change.
+
+### An old notify hook no longer makes a test fail your push
+
+- Where the installed `ai-dlc-notify.sh` is older than the form `pause-hook-origin` can load, that test skipped its notify part, passed everything else, and still failed the push. It now passes, and its output names the skipped part and why.
+- Limit: where `ai-dlc-notify.sh` is not installed at all, the runner refuses `pause-hook-origin` before it starts, and that blocks the push, as it did before this release.
+
+Where the installed scripts are current, the same assertions run as before.
+
+
+### The sprint review's adversary runs beside the party round instead of before it (BL-1189)
+
+- For every project: at the sprint review, the lead used to wait for the adversary, fix what it found, and only then start the party round. It now starts both together, on one commit. A wide round is still waited for once per group of reviewers started, and the adversary is part of the first group.
+- No fix starts until the adversary and every party seat have finished. The lead then decides on both sets of findings together. Code fixes go to the developers in one batch, and a defect that both found is repaired once.
+- The party round no longer sees the adversary's fixes already applied. The re-review in Step 3 and the integration check still cover those fixes.
+- After a compaction or a resume, the lead works out from the files and the dispatch records which reviewers have finished, which are still running and which were never started, so it does not start one twice. The joint decision is written to a new file, `_bmad-output/implementation-artifacts/s<N>/sprint-review-resolution-p<P>.md`, one per adversary pass, so a resumed lead reads what was decided and does not decide it again.
+- When the code moves under a review that has already started, the lead stops the reviewers still running, clears the old round's review files (they stay in git history) and starts every reviewer again, so a review of the old code is never taken for one of the new code.
+- A `lightweight` sprint still skips the party round, and its adversary runs alone.
+- The snapshot update and the handoff check run once, after the joint decision, under the same label as before.
+
+
+### Changed
+
+- A teammate consults the advisor once for each thing it delivers, when the work is done and before the act that completes it: the final write or `--mark` call of its result file, or the commit or report that hands the work over. Until now the role files told it to consult before its first edit, before its first chunk, before its final rewrite and before its verdict. All 19 role files carry the new sentence.
+- `ai-dlc-advisor-gate.sh` asks a teammate for that consult at the same act. It refuses a `wait-for-deliverable.sh --mark` or `--mark-repair` call on a review or repair file, a write that adds the closing verdict or `advisor:` line to one, and a write of a file that is written once, when no advisor call covers it. It no longer refuses the first finding written to a review or repair file. A `--mark` call whose path the hook cannot work out from the command is refused too.
+- For a review or repair file, an advisor call made before the agent's first write no longer covers the finished file, unless it is one of the agent's last 10 messages (`ADVISOR_GATE_WINDOW`).
+- The remediator, code reviewer and QA write their `advisor:` line at the final rewrite, after the call it reports, and never with the header. An agent that writes its file's header first leaves the verdict value out of it too: the adversary, code reviewer and QA shard role files, the gate and implementation steps and the generated adversary briefs say so. A header that still holds the template's `<...>` placeholder is not refused.
+
+### Added
+
+- The lead writes one `consult-outcome:` line after each advisor answer, saying whether the advice caught an error, changed its next action, agreed with it or was set aside. Rule 32 in `SKILL.md` states the form, and the post-compact digest carries it, so a lead that compacted still writes the line.
+
+### What a consumer's lead will see
+
+- The adversary brief that `gen-round-briefs.sh` writes tells a shard to leave the `verdict:` value out of the header it writes first. That is the only change in the generated brief.
+- Agents make one advisor call for each deliverable, and the refusal, when there is one, comes at the mark rather than at the first finding. What the lead itself is asked for before a push, a merge or a gate close is unchanged.
+- Every agent definition rendered into `.claude/agents/` reads DRIFTED until it is rendered again. After this pull the lead runs `bash scripts/ai-dlc/render-agent-definitions.sh`, the command the pull's `agent-definitions` worklist row prints. Until then the 19 rendered files still carry the old text and subagents keep consulting twice. When the pre-push step `agent definitions` runs, it refuses the push until they are rendered again.
+- A project that edited a role file gets `HARD-UNREGISTERED-CORE-DRIFT` for it and registers the edit with `pull.sh register-drift`. An edit inside the advisor paragraph then blocks as override drift until the override is re-adopted.
+
+
+### A pull no longer stops when its run directory's name is already taken (BL-878)
+
+- `pull.sh` keeps each run's files in a directory named by the second and its process id. When that name already existed, it stopped with `REFUSED run-dir`. It now takes the same name with `.2`, `.3` and so on. When the name is free, which is the normal case, it is exactly what it was.
+- The next pull runs its detectors once more instead of reusing the last run's results, because a script under `reconcile/` changed.
+
+### The tests for the pull driver load the update scripts instead of starting them (BL-878)
+
+- `reconcile-pull-driver` and `reconcile-pull-driver-b` started five update scripts and the answer hook as separate programs, 266 times in all. They now load each script and call it, except in 21 checks: 20 compare the two ways byte for byte, and one covers the argument check that only the program has. The compared calls include refusals, for example `emit-report.sh --verify` at exit 1 on a region rendered for another project path.
+- Shell starts, before and after: 1120 and 1088 in the first, 448 and 372 in `-b`. No run time is claimed.
+- On a project that receives these tests before the scripts they load, they print a named SKIP.
+
+
+### Changed
+
+- The adversarial-convergence tests that ship to you (`check-24-adversarial-convergence`, `-b` and `-c`) now load the scripts they test instead of starting each one as a separate program, apart from a few command-line comparison runs. This covers the convergence validator, the steering-budget check, the document partitioner, the shard merge and the content seal. No shipped script changes.
+- If an installed copy of the steering-budget check, partitioner, merge or content seal is too old to be loaded this way, the tests run it as a program, as before.
+- If your installed convergence validator itself is too old to be loaded this way, the tests skip, and the run is recorded ok with a pending count of 1, shown as PENDING by the push. If your `hermetic-run.sh` is also too old to record a skip that way, it refuses the run because its required inputs were never named, as it does today.
+
+### Fixed
+
+- These tests now stop with `FIXTURE BROKEN` when a script cannot be loaded, or exits while it is loading. A test that expected a failure or a missing message could otherwise have passed without running the script.
+
+
+### Seven apply tests ask the apply script inside the test instead of starting it (BL-878)
+
+- For a project whose push runs the shipped tests: `apply-drift-refile` with its `-b` and `-c` shards, `apply-legacy-script-path`, `apply-self-overwrite`, `apply-setup-sited-merge` and `apply-worklist-rows` started `apply.sh` as a separate program for every question. They now load it and call it. What each test already checked is still checked; the self-overwrite test checks one thing more (below). `apply.sh` itself is not edited.
+- Seven checks still start it as a program, and each compares that run byte for byte with the loaded one: output, error output and exit code. No run time is claimed.
+- A project whose installed `apply.sh` is older than 0.1215.0 sees each of these tests skipped by name until the newer script arrives. A script changed so that only half of what the tests look for is there fails them.
+
+### The self-overwrite test can fail again (BL-878)
+
+- During an update `apply.sh` replaces its own file, and it does so by renaming a new file into place, so a run that is still reading the old file is not disturbed. Since 0.1215.0 the check for that could not fail: the script is now read whole before it runs, so writing over the file in place no longer changes that run, and the check looked only at the run.
+- The check now also requires that the installed script is a different file on disk after the update than before it. With a copy of `apply.sh` that writes in place, the old check passed and the new one fails.
+
 ## [0.1383.0] - 2026-12-23
 
 ### After this pull, attest H2 once more

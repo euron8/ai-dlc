@@ -1,5 +1,13 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge own J2 output), once.
-405 *
-3 core/scripts/validate-adversarial-convergence.sh
-# Re-measured (BL-878, W12-18) by one counted run: the validator runs in process through vac_run (inproc row); it starts only in its cli cells; this shard holds none.
-15 inproc:core/scripts/validate-adversarial-convergence.sh
+214 *
+1 core/scripts/validate-adversarial-convergence.sh
+0 core/hooks/ai-dlc-gate-remediation-guard.sh
+12 core/scripts/partition-subject.sh
+90 core/scripts/partition-document.sh
+0 core/scripts/merge-adversarial-shards.sh
+# Re-measured (BL-878, W12-18) by one counted run: the validator runs in process through vac_run (inproc row).
+17 inproc:core/scripts/validate-adversarial-convergence.sh
+147 inproc:core/hooks/ai-dlc-gate-remediation-guard.sh
+15 inproc:core/scripts/partition-subject.sh
+13 inproc:core/scripts/partition-document.sh
+14 inproc:core/scripts/merge-adversarial-shards.sh

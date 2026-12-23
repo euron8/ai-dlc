@@ -1,11 +1,12 @@
 # check-24-adversarial-convergence and its five shard drivers (b, c, d, e, f, which exec the parent's run.sh --group) share one declaration shape, except b's adds the receipts its units drive. No step prose is keyed here: the arms that read only prose (gate-validation.md's arm-H labels, J3-MAP, the test-strategy series) are requirements-step's (k)-(m).
 # The validator under test: every case drives it. REQUIRED, printed where the validator is resolved.
 !core/scripts/validate-adversarial-convergence.sh
+# The other scripts this shard starts itself are REQUIRED too (the `!` lines below), each printed where run.sh first drives it.
 # Its siblings, copied into the world trees, and driven by the K2 and K3 arms.
 core/scripts/validate-steering-budget.sh
-core/scripts/partition-document.sh
-core/scripts/partition-subject.sh
-core/scripts/merge-adversarial-shards.sh
+!core/scripts/partition-document.sh
+!core/scripts/partition-subject.sh
+!core/scripts/merge-adversarial-shards.sh
 # The merge reads BACKDATE_TOL_S from this sibling on every run (its invoked_at bound).
 core/scripts/validate-artifact-budget.sh
 # The merge answers --pair-sep from validate-provenance-block.sh and the schema its chain resolves;
@@ -31,7 +32,7 @@ core/fixtures/check-24-adversarial-convergence/seed.sh
 core/fixtures/check-24-adversarial-convergence/receipt-bl733.sh
 core/fixtures/check-24-adversarial-convergence/receipt-bl736.sh
 # The merge derives each shard dispatch id from the write ledger this hook appends; every shard the fixture writes drives it.
-core/hooks/ai-dlc-gate-remediation-guard.sh
+!core/hooks/ai-dlc-gate-remediation-guard.sh
 # The coverage join reads each DIST_SHARDS shard's .dist-only marker (present, non-empty) in the distribution.
 core/fixtures/check-24-adversarial-convergence-e/.dist-only
 core/fixtures/check-24-adversarial-convergence-f/.dist-only

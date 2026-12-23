@@ -6,3 +6,5 @@ cli core/scripts/validate-adversarial-convergence.sh cli-pass
 cli core/scripts/validate-adversarial-convergence.sh cli-fail
 cli core/scripts/validate-adversarial-convergence.sh cli-nostage
 cli core/scripts/validate-adversarial-convergence.sh cli-state
+# The validator starts the steering predicate for every record it verifies (`--cite`).
+nested core/scripts/validate-adversarial-convergence.sh core/scripts/validate-steering-budget.sh why=the validator starts it as a program; the fixture asks the parent in process and never tags its children

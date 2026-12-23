@@ -13642,8 +13642,8 @@ EOF
 # WHAT IT BINDS. Every file matching core/team-roles/*.md carries one paragraph opening
 # **Consult the `advisor` tool when it is available.** and closing at the line ending "If the
 # tool is absent or returns an error, continue without it.". It tells a teammate to call the
-# advisor tool, when the harness gives it one, before its first edit or write and again before
-# its deliverable or verdict, and to continue without it when the tool is absent or errors.
+# advisor tool, when the harness gives it one, once, when its work is done and before the act that
+# completes it, and to continue without it when the tool is absent or errors.
 # The role contract is the carrier because the rendered agent definition already tells every
 # teammate to read it FIRST; a line rendered into the definition instead would make every
 # consumer that keeps .claude/agents/ report DRIFTED on every role at its self-update gate,
@@ -13760,7 +13760,7 @@ EOF
       err "I122 scanned $i122_nscan of the $i122_n role files the glob listed. A file that was listed and never read -- empty, or unreadable -- produces no row at all and would read as conforming. Every role file must carry the advisor paragraph, so an empty one is a finding too."
     fi
     i122_rel() { i122_rl=''; for i122_x in $1; do i122_rl="$i122_rl ${i122_x#"$REPO_ROOT"/}"; done; printf '%s' "$i122_rl"; }
-    [ -z "$i122_st_MISSING" ] || err "I122: role file(s) do not carry the advisor paragraph:$(i122_rel "$i122_st_MISSING"). Every file in core/team-roles/ is a contract a teammate executes, and a teammate never told to consult the advisor tool when it has one ships its first edit and its verdict unreviewed. Copy the paragraph opening '$i122_sn' byte-for-byte from any other role file, as its own paragraph."
+    [ -z "$i122_st_MISSING" ] || err "I122: role file(s) do not carry the advisor paragraph:$(i122_rel "$i122_st_MISSING"). Every file in core/team-roles/ is a contract a teammate executes, and a teammate never told to consult the advisor tool when it has one ships its finished deliverable unreviewed. Copy the paragraph opening '$i122_sn' byte-for-byte from any other role file, as its own paragraph."
     [ -z "$i122_st_INLINE" ] || err "I122: the advisor opener sentence appears inside another line or paragraph in:$(i122_rel "$i122_st_INLINE"). The opener must be a whole line with a blank line above it. Glued onto another sentence, or with no blank line above, markdown renders it as the tail of a paragraph about something else, and a reader skims past it. Put a blank line before it and start the line with the opener."
     [ -z "$i122_st_MULTI" ] || err "I122: role file(s) carry the advisor paragraph more than once:$(i122_rel "$i122_st_MULTI"). Half A compares the first copy only, so a second one is unbound and free to drift. Keep one."
     [ -z "$i122_st_UNCLOSED" ] || err "I122 cannot find the end of the advisor paragraph in:$(i122_rel "$i122_st_UNCLOSED"). It is delimited by its opener line and by the line ending 'continue without it.', and the second was not reached, so nothing was compared for this file. If the paragraph was reworded in every file, reword i122_op and i122_cl here in the same change."
@@ -13797,8 +13797,8 @@ EOF
 # WHAT IT BINDS. Every file matching core/team-roles/*.md carries one paragraph whose first line
 # opens **Write your deliverable in chunks and iteratively, never in one write at the end.** It
 # tells a teammate to create its result file first and grow it after each finding, that the file
-# is a draft until its own deliverable section's completion signal, and to consult the advisor
-# tool before the first chunk and the final rewrite. The paragraph CITES the advisor paragraph
+# is a draft until its own deliverable section's completion signal, and that its one advisor call
+# comes before the final rewrite, never before the first chunk. The paragraph CITES the advisor paragraph
 # ("the paragraph above"), so its position is part of its meaning: it must sit directly after
 # I122's closing line with exactly one blank line between.
 #

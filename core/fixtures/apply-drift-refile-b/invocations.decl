@@ -1,4 +1,7 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
 # 142 to 124, BL-1059: arm y's worlds d, l and f copy one y_two world after its ordinary run at T (y_post)
 # instead of each building and running it. From one counted run through core/scripts/hermetic-run.sh.
-124 *
+# BL-878 (batch 286): apply.sh runs in process; its program starts are the cli cells of cells.decl (none in this shard). Rows from one counted run (scripts/seed-verdict-store.sh).
+101 *
+0 core/skills/ai-dlc-update/reconcile/apply.sh
+23 inproc:core/skills/ai-dlc-update/reconcile/apply.sh

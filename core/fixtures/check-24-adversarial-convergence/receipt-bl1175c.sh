@@ -56,7 +56,7 @@ world() { # name underived-v1 commit-v1(yes|no) invoked-v2 underived-v2
   p="$w/$D/test-strategy-adversarial-p1.md"
   ( lg "$w" init -q . && lg "$w" add . && lg "$w" commit -q -m base ) >/dev/null 2>&1 || return 1
   pass "$p" "$2" 2026-09-29T11:00:00Z "$a"
-  bash "$SEAL" --record "$w/$ST" program:merge-adversarial-shards "$p" >/dev/null 2>&1 || return 1
+  rcpt_sub "$SEAL" seal_main --record "$w/$ST" program:merge-adversarial-shards "$p" >/dev/null 2>&1 || return 1
   if [ "$3" = yes ]; then ( lg "$w" add "$D/test-strategy-adversarial-p1.md" && lg "$w" commit -q -m merged ) >/dev/null 2>&1 || return 1; fi
   pass "$p" "$5" "$4" "$a"
   ( lg "$w" add "$D/test-strategy-adversarial-p1.md" && lg "$w" commit -q -m edited ) >/dev/null 2>&1 || return 1

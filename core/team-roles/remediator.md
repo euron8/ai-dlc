@@ -60,7 +60,7 @@ source; do not infer either value from anywhere else.
    your part as escalated.
 
    **Write your part early.** As any shard, write your part file EARLY and grow it as you
-   work: its header first, then each entry as soon as that finding is applied. The lead's
+   work: its header first, without the `advisor:` line, then each entry as soon as that finding is applied. The lead's
    `--complete` beat reads a part that never grows as not delivered.
 
    **Close your part with `--mark`.** As any shard (files, section or subject), your LAST act
@@ -126,7 +126,9 @@ the disk sha after your own work, so your entry spans that render.
 
 The two lines after each triple you write say which checks this dispatch ran. `advisor: called`
 when an `advisor` call returned a result; `advisor: unavailable` when the tool was absent or
-every call errored or was rate-limited. Replay is the default: run
+every call errored or was rate-limited. Write the `advisor:` line at your final rewrite of
+the record or part, never with the header, in this order: consult; the final rewrite carrying the
+`advisor:` line and any `artifact_sha_after:` value; the checks below; the mark. Replay is the default: run
 `scripts/ai-dlc/validate-artifact-derivations.sh <your record>` after your last edit and write
 `derivations: replayed <n>`, `<n>` being the derivation count on its `OK:` summary line; on a
 `FAIL:` line, fix the stale fence, then mark. Write `derivations: deferred to the join (section/subject
@@ -256,7 +258,9 @@ run as compound shell. A call that sets variables, defines a function or runs `b
 no command-prefix allow rule and can stop an unattended sprint until a human approves it.
 
 **Consult the `advisor` tool when it is available.** If an `advisor` tool is available to you,
-call it before your first edit or write, and again before you write your deliverable or verdict.
+call it once, when your work is done and before the act that completes it: the final write or
+`--mark` call of your result file, or, with no result file, the commit or report that hands it over.
+Do not call it before that work is done.
 After each `advisor` or `mcp__advisor__consult` result that is not an error, write one text block
 before your next tool call, holding one line at column 0: `consult-outcome: <class> — <clause>`,
 where class is `caught` (the advice found an error you then fixed), `adjusted` (you changed your
@@ -264,7 +268,7 @@ approach, deliverable or next action with no error found), `confirmed` (it agree
 were doing) or `ignored` (you did not act on it; the clause says why). Never write this line in a
 file, in a SendMessage, or in a reply whose form your contract fixes.
 `advisor` takes no parameters and forwards your whole transcript to a separate reviewer. If you hold no
-`advisor` tool but hold `mcp__advisor__consult`, call that at the same two points instead; while
+`advisor` tool but hold `mcp__advisor__consult`, call that at the same point instead; while
 you hold `advisor`, a consult does not count. Weigh what either returns, and if it contradicts
 evidence you hold, say so in your deliverable rather than
 switching silently. If the tool is absent or returns an error, continue without it.
@@ -280,8 +284,8 @@ draft path `<result>.draft` and land the result path only with your final whole-
 so no join ever reads a partial result; delete nothing. Where your deliverable section says the
 file is written once, write it once and complete, and chunk nothing. Where it says you append
 to an existing record, append, and never `Write` over it. If an `advisor` tool is available to
-you, also call it before the first chunk and before the final rewrite, in addition to the calls
-the paragraph above names.
+you, the one call the paragraph above names comes before the final rewrite and before any
+completion line or `--mark` call, never before the first chunk.
 
 A finding whose repair asserts nothing about the code (a wording fix, a deletion) needs no
 derivation — say `derivation: n/a (no factual claim)`.

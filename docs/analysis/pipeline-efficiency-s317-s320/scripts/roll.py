@@ -36,6 +36,10 @@ if os.environ.get("ROLL_PRICE_FIX") != "0":
 # the one-hour rate (2 x input). Which rate is billed is not established, so roll_cachewrite.txt states both.
 P5 = {f: (i, o, cr, 1.25 * i) for f, (i, o, cr, cw) in P.items()}
 LOCAL = ('qwen38flash-mlx', 'qwen38flash', 'deepseek41')   # every local model family analyze.py has emitted
+# ROLL_LOCAL_FAMILIES (BL-1265 item 23): ON, the local families graph's leads ran from s325 on are priced too; 0 leaves them
+# out, so their calls cost $0 in the token-equivalent (output byte-for-byte as before).
+if os.environ.get("ROLL_LOCAL_FAMILIES") != "0":
+    LOCAL += ('qwen38flash-m5max', 'qwen4a3b', 'qwen4a3b-8bit')
 
 def lsum(r, pre, k):
     return sum(float(r.get(f"{pre}_{m}_{k}", 0) or 0) for m in LOCAL)

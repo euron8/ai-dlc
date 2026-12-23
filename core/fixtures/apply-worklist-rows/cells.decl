@@ -1,3 +1,5 @@
-# apply-worklist-rows' start of core/skills/ai-dlc-update/reconcile/apply.sh: one run over the staged reconcile copy (run_rec,
-# cached in .run.out), whose stdout every row and note assertion filters. The copy sits under its repo-relative path.
+# apply-worklist-rows' start of core/skills/ai-dlc-update/reconcile/apply.sh: one run over the staged reconcile copy (run_rec),
+# compared byte for byte (stdout, stderr, exit) with the in-process pass over the same consumer at the same path. Every row and
+# note assertion filters the in-process stdout. The copy sits under its repo-relative path. No run here reaches another exit;
+# the usage refusal is apply-restamp-worklist's cell.
 cli core/skills/ai-dlc-update/reconcile/apply.sh worklist-rows

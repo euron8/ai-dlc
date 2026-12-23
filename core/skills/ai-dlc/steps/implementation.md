@@ -414,7 +414,7 @@ joins the part shard files as the first cross QA does below and runs every
 handed-over replay there, recorded as `handover-run:` lines; every other cross
 reviewer executes nothing.
 Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs both scripts from it, never from its worktree. Every gate-1 brief, shard, cross, serial and record-only, for `code-reviewer` and `code-reviewer-escalated` alike, carries `gate-plan: <plan path>` naming the g1 plan.
-Every shard writes its header first, appends each finding as it is verified,
+Every shard writes its header first, without its verdict value and `advisor:` line, appends each finding as it is verified,
 checks itself with `<lead engine>/merge-review-shards.sh <shard dir> --gate code-review --check-shard <shard file>`
 until SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header:
 `<lead engine>/wait-for-deliverable.sh --mark`, then the shard's own path, then `implementation code-reviewer <shard> findings=<n>` (`scripts/ai-dlc/render-brief.sh` renders the brief's closing `--mark` line with that same shard path filled in),
@@ -642,7 +642,7 @@ delivers. The first cross QA
 worktree, runs every handed-over replay and writes the per-AC table and the
 `## Deferred ACs` section; every other cross QA of such a set executes nothing and reports
 interaction findings only. Every shard writes its
-header first, appends each finding as it is verified, checks itself with
+header first, without its verdict value and `advisor:` line, appends each finding as it is verified, checks itself with
 `<lead engine>/merge-review-shards.sh <shard dir> --gate qa --check-shard <shard file>` until
 SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header (every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs both scripts from it, never from its worktree):
 `<lead engine>/wait-for-deliverable.sh --mark`, then the shard's own path, then `implementation qa <shard> findings=<n>` (`scripts/ai-dlc/render-brief.sh` renders the brief's closing `--mark` line with that same shard path filled in),

@@ -40,7 +40,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ -f "$HERE/lib.sh" ] || { echo "$NAME: FIXTURE BROKEN -- lib.sh is absent beside this fixture" >&2; exit 2; }
 . "$HERE/lib.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
 
 # --- D10: the subject probe, at the emission site -----------------------------------------------
 if ! grep -qF 'say RESOLVED setup-site-merge' "$REC/apply.sh"; then
@@ -51,6 +50,27 @@ if ! grep -qF 'say RESOLVED setup-site-merge' "$REC/apply.sh"; then
   echo "SKIP: subject predates setup-site-merge"
   fx_skip_exit "$HERE"
 fi
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# PRE-WRAP CONSUMER GATE (BL-878). A core fixture ships ahead of its subject: an apply.sh with neither the `apl_main() {` line
+# nor the column-0 source guard predates the wrap, and loading it would run its whole body. Neither half is a named SKIP
+# (exit 0 on a consumer, FIXTURE BROKEN in the distribution); exactly one half FAILS; an unreadable subject is FIXTURE BROKEN.
+grep -q '^apl_main() {' "$REC/apply.sh"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$REC/apply.sh"; _wg=$?
+case "$_wd$_wg" in
+  00) : ;;
+  11) echo "SKIP: $NAME: $REC/apply.sh predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  01|10) bad "$REC/apply.sh carries one half of the in-process wrap (grep exits: apl_main line $_wd, column-0 source guard $_wg) -- a respelled subject this fixture cannot drive"
+     echo; echo "$NAME: FAIL ($fails)"; exit 1 ;;
+  *) echo "FIXTURE BROKEN: cannot read $REC/apply.sh (grep exits $_wd, $_wg)" >&2; exit 2 ;;
+esac
+# Both `!` inputs are named only after both SKIPs above, so a consumer's hermetic-run.sh reports a SKIP as PENDING, not as a pass.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
+# The load sources apply.sh in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'echo "FIXTURE BROKEN: loading $REC/apply.sh ended the run" >&2; exit 2' EXIT
+inproc_load "$REC/apply.sh" || { echo "FIXTURE BROKEN: inproc_load of $REC/apply.sh failed" >&2; exit 2; }
+trap - EXIT
 lib_init
 
 # --- worlds, built in a bounded pool and reaped before any is read -----------------------------
@@ -85,7 +105,9 @@ mkdir -p "$WORK/pr-clean" || broken "could not make the driver run dir"
 git -C "$WORK/tip-clean/cons" init -q || broken "could not give the driver world a git-dir"
 AI_DLC_PULL_RUN="$WORK/pr-clean" launch tip-clean "$REC" "$WORK/tip-clean"
 launch tip-cwd   "$REC" "$WORK/tip-cwd" /
-for v in mode fence spanFar blkLen qdctl d6a d6b $FALLBACKS $RESOLVES; do launch "tip-$v" "$REC" "$WORK/tip-$v"; done
+for v in mode fence spanFar blkLen qdctl d6a d6b $FALLBACKS $RESOLVES; do
+  case "$v" in com) launch "tip-$v" "$REC" "$WORK/tip-$v" "" "" cli-pass ;; *) launch "tip-$v" "$REC" "$WORK/tip-$v" ;; esac
+done
 wait; njobs=0
 
 # --- the fin world is a copy of the finished d6a world --------------------------------------------
@@ -116,6 +138,15 @@ wait; njobs=0
 for l in tip-clean tip-clean2; do
   ran "$l" || { sed 's/^/        /' "$WORK/out/$l.err" | head -8; broken "drive $l exited $(cat "$WORK/out/$l.rc" 2>/dev/null) or printed nothing"; }
 done
+
+# === cli-pass: the com drive as a program and in process =========================================
+_d=""
+for _e in out err rc; do cmp -s "$WORK/out/cli-pass.$_e" "$WORK/out/tip-com.$_e" || _d="$_d $_e"; done
+if [ -z "$_d" ] && ran tip-com; then
+  ok "cli-pass: apply.sh as a program and in process agree byte for byte on stdout, stderr and exit (0) over the com world"
+else
+  bad "cli-pass: apply.sh as a program and in process differ in:${_d:- nothing} (exit: program $(cat "$WORK/out/cli-pass.rc" 2>/dev/null), in process $(cat "$WORK/out/tip-com.rc" 2>/dev/null), want 0)"
+fi
 
 # === C: the clean target ========================================================================
 W="$WORK/tip-clean"; expect_dv "$W" || broken "could not build the expected clean file"

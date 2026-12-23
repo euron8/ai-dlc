@@ -37,14 +37,10 @@ command -v node >/dev/null 2>&1 || { echo "FIXTURE BROKEN: node is required for 
 
 ROOT="$(bash "$DIR/seed.sh" | tail -1)"
 trap 'rm -rf "$ROOT"' EXIT
-# The REQUIRED input of inputs.decl: seed.sh has built the corpus and every assertion below
-# drives this file, so this is the point the declaration is consumed.
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd -P)/$(basename "$VALIDATOR")"
 
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$DIR/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $DIR" >&2; exit 2; }
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 
 # IN PROCESS (BL-878). The validator is SOURCED once (its column-0 guard returns after defining sb_main) and every
 # drive below calls sb_main through sbv in a subshell, so the validator's own `exit`, `set -u` and its variables
@@ -64,6 +60,11 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VALIDATOR"; _gx=$?
 [ "$_gx" -ne 0 ] || sb_guard=1
 . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 if [ "$sb_def$sb_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR"; fi
+# The REQUIRED input of inputs.decl: seed.sh has built the corpus and every assertion below
+# drives this file, so this is the point the declaration is consumed. Printed after the gate above, so a run that ends
+# in its SKIP prints no consumed line and the runner reports it PENDING.
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd -P)/$(basename "$VALIDATOR")"
+echo "HERMETIC-CONSUMED core/fixtures/lib/mutant.sh"
 if [ "$sb_def" = 0 ]; then echo "FAIL: $VALIDATOR carries the column-0 source guard but no \`sb_main() {\` line -- a respelled subject this fixture cannot drive"; exit 1; fi
 if [ "$sb_guard" = 0 ]; then echo "FAIL: $VALIDATOR defines \`sb_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run sb_main in this shell"; exit 1; fi
 fx_inproc "$VALIDATOR"

@@ -3,7 +3,8 @@
 # ONE copy, so the predicates the shipped arms run are never restated.
 #
 # The caller sets NAME and sources this file; nothing else. This file sets the shell options,
-# owns W and the ONE EXIT trap that removes it -- no caller sets a second.
+# owns W and the ONE EXIT trap that removes it. The caller replaces it only around the load of apply.sh, and puts it back.
+# The caller also loads $REC/apply.sh (lib/inproc.sh) before it calls worlds(): drive() asks apply.sh in process.
 #
 # THE PREDICATE CONTRACT. `worlds <S> <reconcile-src>` builds the two shared worlds (live, gate)
 # under <S> and drives each once with the consumer's copy of <reconcile-src>. Every `p_<name> <S>`
@@ -133,9 +134,26 @@ wT() { cat "$1/.T"; }
 # and the worlds here re-stamp, so "no stderr" means "nothing on stderr BUT that advisory".
 err_noise() { grep -vE '^apply: NOT WRITTEN BY THIS TOOL|^  It records the gates|^  This program can see none' "$1" 2>/dev/null; }
 
-# Run the CONSUMER'S OWN copy — the whole point. Anything else tests a different program.
-drive() { # drive <world> <tag> — the consumer's own copy at the world's own refs, output to <world>/<tag>{,.err}
-  ( cd "$1/cons" && bash "$1/cons/$CONS_REL" "$1/dist" "$(wB "$1")" "$1/cons" "$(wT "$1")" ) > "$1/$2" 2> "$1/$2.err"
+# Run the CONSUMER'S OWN copy — the whole point. Anything else tests a different program. It is asked IN PROCESS: the
+# consumer's file is sourced FRESH in each call's own subshell (never the loaded $REC/apply.sh, which only names the subject
+# the pass is counted under), so a drive after the self-replacement runs the replaced file.
+# With a <cell> the same drive is ALSO made as a program first (cells.decl), over the same consumer at the same path: the
+# consumer, `.claude/` included, is snapshotted, the program runs, its tree is set aside, the snapshot goes back, and the
+# in-process run follows. The predicates read the in-process run; p_cell compares the two.
+# <tag>.ino is the driver's inode AFTER any snapshot was put back and immediately BEFORE the in-process run, so p_self
+# compares the file that run was started from with the file it left.
+apl() { local _f="$1"; shift; inproc_run "$_f" apl_main "$@"; } # apl <apply.sh> [args...] -> what `bash <apply.sh> [args...]` prints and exits with
+ino() { ls -i "$1" 2>/dev/null | awk '{print $1}'; }
+drive() { # drive <world> <tag> [<cell>] — the consumer's own copy at the world's own refs, output to <world>/<tag>{,.err}
+  local w="$1" t="$2" cell="${3:-}" b th c="$1/cons"
+  b="$(wB "$w")"; th="$(wT "$w")"
+  if [ -n "$cell" ]; then
+    cp -Rp "$c" "$w/$cell.snap" || return 125
+    ( cd "$c" && FXCELL="$cell" bash "$c/$CONS_REL" "$w/dist" "$b" "$c" "$th" ) > "$w/$cell" 2> "$w/$cell.err"; echo "$?" > "$w/$cell.rc"
+    mv "$c" "$w/$cell.after" && mv "$w/$cell.snap" "$c" || return 125
+  fi
+  ino "$c/$CONS_REL" > "$w/$t.ino"
+  ( cd "$c" && apl "$c/$CONS_REL" "$w/dist" "$b" "$c" "$th" ) > "$w/$t" 2> "$w/$t.err"
 }
 
 mk_report() { # mk_report <world> <current|stale> — rendered by the consumer's OWN copy, at the
@@ -166,7 +184,7 @@ worlds() { # worlds <S> <reconcile-src>
   mkdir -p "$S" || return 1
   printf '%s\n' "$2" > "$S/.rec" || return 1
   if build_world "$S/live" "$2"; then
-    drive "$S/live" out; rc=$?
+    drive "$S/live" out cli-pass; rc=$?
     printf '%s\n' "$rc" > "$S/live/rc" && : > "$S/live/.ready"
   fi
   if build_world "$S/gate" "$2" && mk_report "$S/gate" current; then
@@ -192,13 +210,19 @@ p_sane() {
 # keyed on "no syntax error" would call that a pass. The three conditions together are what "it
 # ran to completion on the code it was invoked as" means — it exited clean, it emitted its
 # terminal phase, and the new copy is on disk.
+# THE INODE CLAUSE is what makes this arm able to fail on the shipped driver. apply.sh is one function since 0.1215.0, so
+# bash has parsed all of it before phase 1 writes, and an in-place write of the running file changes nothing the first
+# three conditions read. A driver that is not wrapped is still read as it runs, and what protects it is the rename: the
+# path must hold a NEW inode after the run. Both inodes must have been read, or the clause fails.
 p_self() {
-  local d="$1/live" rc landed=no
+  local d="$1/live" rc landed=no i0 i1 renamed=no
   [ -f "$d/.ready" ] || { WHY="no live world"; return 2; }
   rc="$(cat "$d/rc")"
   git -C "$d/dist" show "$(wT "$d"):core/$REL" | cmp -s - "$d/cons/$CONS_REL" && landed=yes
-  WHY="rc=$rc, theirs-landed=$landed, stderr=$(head -c 120 "$d/out.err" | tr '\n' ' ')"
-  [ "$rc" -eq 0 ] && [ "$landed" = yes ] && [ -z "$(err_noise "$d/out.err")" ]
+  i0="$(cat "$d/out.ino" 2>/dev/null)"; i1="$(ino "$d/cons/$CONS_REL")"
+  [ -n "$i0" ] && [ -n "$i1" ] && [ "$i0" != "$i1" ] && renamed=yes
+  WHY="rc=$rc, theirs-landed=$landed, driver-inode-changed=$renamed (${i0:-unread} -> ${i1:-unread}), stderr=$(head -c 120 "$d/out.err" | tr '\n' ' ')"
+  [ "$rc" -eq 0 ] && [ "$landed" = yes ] && [ "$renamed" = yes ] && [ -z "$(err_noise "$d/out.err")" ]
 }
 
 # ASSERTION 2: it says so, so the operator knows which driver adjudicated the run. The rename
@@ -277,7 +301,7 @@ p_rowtext() {
 p_diag() {
   local d="$1/gate" rc sha
   [ -f "$d/.ready" ] || { WHY="no gate world"; return 2; }
-  drive "$d" out2; rc=$?
+  drive "$d" out2 cli-refuse; rc=$?; echo "$rc" > "$d/out2.rc"
   sha="$(stamp_sha "$d")"
   WHY="rc=$rc marker=$(marker "$d") stamp=$sha stderr: $(head -c 200 "$d/out2.err" | tr '\n' ' ')"
   [ "$rc" -eq 1 ] && [ "$(marker "$d")" = GONE ] \
@@ -319,3 +343,17 @@ p_marker() {
     && [ "$(stamp_sha "$d")" = "$(git -C "$d/dist" rev-parse --short "$(wB "$d")")" ] \
     && git -C "$d/dist" show "$(wB "$d"):core/$REL" | cmp -s - "$d/cons/$CONS_REL"
 }
+
+# THE cli CELLS (cells.decl): the drive made as a program and the same drive in process, byte for byte on stdout, stderr and
+# exit, each separately. p_cell is called through p_cellpass (the live run) and p_cellrefuse (p_diag's re-run, after it).
+p_cell() { # p_cell <world> <cell> <tag> <in-process exit> <want exit> <file that must not be empty>
+  local x d=""
+  [ -f "$1/$2.rc" ] || { WHY="the $2 drive was never made"; return 2; }
+  cmp -s "$1/$2" "$1/$3" || d="$d stdout"
+  cmp -s "$1/$2.err" "$1/$3.err" || d="$d stderr"
+  x="$(cat "$1/$2.rc")"; [ "$x" = "$4" ] || d="$d exit"
+  WHY="differ in:${d:- nothing}; exit: program $x, in process $4, want $5"
+  [ -z "$d" ] && [ "$4" = "$5" ] && [ -s "$1/$6" ]
+}
+p_cellpass()   { p_cell "$1/live" cli-pass out "$(cat "$1/live/rc" 2>/dev/null)" 0 out; }
+p_cellrefuse() { p_cell "$1/gate" cli-refuse out2 "$(cat "$1/gate/out2.rc" 2>/dev/null)" 1 out2.err; }
