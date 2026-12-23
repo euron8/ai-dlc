@@ -1,0 +1,10 @@
+# check-31-ac-falsifiability: the subject is loadable (acf_main), so every case asks it in process (inproc_run in run.sh)
+# and is counted on the `inproc:` row of invocations.decl. Five program starts stay, each compared byte for byte (stdout,
+# stderr, exit) with an in-process pass on the same input: one per exit code in the default mode -- pass = 0 (a story path
+# holding a space), fail = 1, disarm = 2 -- and one per mode with its own stdout: defers = --list-defers, close =
+# --stories-dir and its EARLIEST-CLOSE line. Every other message of the subject is asserted in process only.
+cli core/scripts/validate-ac-falsifiability.sh cli-pass
+cli core/scripts/validate-ac-falsifiability.sh cli-fail
+cli core/scripts/validate-ac-falsifiability.sh cli-disarm
+cli core/scripts/validate-ac-falsifiability.sh cli-defers
+cli core/scripts/validate-ac-falsifiability.sh cli-close

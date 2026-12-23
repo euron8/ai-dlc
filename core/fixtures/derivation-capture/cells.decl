@@ -4,3 +4,17 @@
 # started as FXCELL=<id> bash "$PDOC" in pd_eqv() and compared byte for byte with the in-process call on the same input.
 cli core/scripts/partition-document.sh cli-split-pass
 cli core/scripts/partition-document.sh cli-split-refuse
+# The hook and the validator (BL-878): every other pass is in process (hook_f and val_f in run.sh). One cli cell per distinct
+# outcome the fixture relies on, started as FXCELL=<id> bash "$HOOK" in hook_eqv() and FXCELL=<id> bash "$v" in val_eqv(),
+# each compared byte for byte (stdout, stderr, exit) with the in-process call on the same input.
+cli core/hooks/ai-dlc-derivation-capture.sh cli-hook-silent
+cli core/hooks/ai-dlc-derivation-capture.sh cli-hook-stale
+cli core/hooks/ai-dlc-derivation-capture.sh cli-hook-unrun
+cli core/hooks/ai-dlc-derivation-capture.sh cli-hook-join-refused
+cli core/scripts/validate-artifact-derivations.sh cli-val-pass
+cli core/scripts/validate-artifact-derivations.sh cli-val-stale
+cli core/scripts/validate-artifact-derivations.sh cli-val-usage
+cli core/scripts/validate-artifact-derivations.sh cli-val-noroot
+cli core/scripts/validate-artifact-derivations.sh cli-val-unrun
+cli core/scripts/validate-artifact-derivations.sh cli-val-supersede-refused
+nested core/hooks/ai-dlc-derivation-capture.sh core/scripts/validate-artifact-derivations.sh why=the hook starts the project's installed validator as a program on every edit that carries a derivation; these starts include the replay stubs the fixture installs at the validator's path (A15, A26, A27, A64 and cli-hook-join-refused)

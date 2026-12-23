@@ -347,25 +347,16 @@ zero-commit story is a process violation; surface at retro. At the frozen SHA th
 program also runs the handoff-evidence validator and its `--strategy` arm.
 `<base>` is the gate-1 partition manifest's `base`, the parent of the dev's
 first commit, on every handoff including a rework re-handoff.
-Exit 1 refuses the handoff: send the dev its `REFUSED` lines (a capture with
-no command line, `replay-preamble` for a `validate-mutation-red.sh` capture with
-a hand-written `$ ` line above the script's own, `k-unquoted` for a capture whose `$ ` line passes `-k`
-an unquoted multi-word expression, a mutation-RED capture not committed, a glob cited as a
-capture that matches no committed file, an empty or unresolvable Strategy
-Test IDs cell, `status-not-review` for a story whose status at the frozen SHA
+Exit 1 refuses the handoff: send the dev its `REFUSED` lines (among them
+`status-not-review` for a story whose status at the frozen SHA
 is not `review`, `status-yaml-mismatch` for a story whose status disagrees
-with its row in the implementation view of sprint-status.yaml, `status-missing`
-for a committed story with no status, `story-untracked` for a story file not
-committed at the frozen SHA, `dar-missing` for a story whose `## Dev Agent Record` is absent or holds only
+with its row in the implementation view of sprint-status.yaml, and
+`dar-missing` for a story whose `## Dev Agent Record` is absent or holds only
 template placeholders at the frozen SHA (the dev writes it in the story file, dev.md step 8; for a
 story the lead executed, the lead writes a one-line DAR carrying `lead (self-executed`, which
 `validate-mandatory-rules.sh` Check 6 fails unless `docs/escalations/pending.md` has a
-`DECIDED_AUTONOMOUSLY` or `HARD_BLOCK` entry naming the story),
-and `dar-heads-stale`, `dar-heads-missing` or `dar-heads-duplicate` for a
-capture-heads block in the Dev Agent Record that differs from the render, is
-absent while captures are cited, or appears twice) and do not dispatch code review while either
-exits 1. A `WARN dar-heads-missing` is a story authored before the block existed, or a
-history that cannot be decided (shallow, or the engine not committed); it does not refuse. A `SKIP STATUS (<reason>)` line means a status check could not decide
+`DECIDED_AUTONOMOUSLY` or `HARD_BLOCK` entry naming the story)) and do not dispatch code review while either
+exits 1. A `SKIP STATUS (<reason>)` line means a status check could not decide
 (no yaml, no row); it does not refuse, and the lead records it in the gate log.
 A SKIP whose reason names the story's or the yaml's own content goes back to the
 dev; only a structural SKIP (the sibling script missing, no envelope yet)
@@ -787,6 +778,6 @@ Run `scripts/ai-dlc/validate-held-stories.sh`; a STALE-HOLD blocks the exit.
 
 Run `scripts/ai-dlc/sprint-integration-check.sh --onto <sprint branch> --base <sprint base> --append-only <each append-only log> --story-file <each story file> --registry <the test registry, ci-local> --suite <the registry's runner, the command that runs ci-local> --suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt <every story branch>` in the sprint tree: it refuses (exit 2) unless the tree is `--onto`, merges each story branch not yet an ancestor of the sprint branch, aborts and reports a conflicting one, and reports a lost append-only log line, a story file without exactly one `## Dev Agent Record`, a new test file the registry does not name, a suite command that does not name the registry (`SUITE-NOT-REGISTRY`), a failing suite, and a suite exiting 0 with no pass line (`SUITE-VACUOUS`). It writes the suite's pass and fail counts and failing lines, never its log, to the summary file; commit that file. A `RESULT FAIL` blocks the exit: send each finding to a dev teammate, then re-run until `RESULT PASS`.
 
-**Operator source of a label written during the sprint.** For every backlog item this sprint labelled held, deferred or operator-labelled, run `scripts/ai-dlc/label-source-check.sh --items <those item ids, comma-separated>,pipeline-snapshot --sprint <N>`; the `pipeline-snapshot` token also checks every operator-held, operator-deferred or operator directive line of the pipeline snapshot. It exits 0 whatever it finds and does not block the exit. When it prints a `DECISION to surface` block, put the listed items as ONE pending decision with the recommendation "keep it as labelled" (SKILL.md Rule 11(a)) and proceed on that recommendation. When the operator answers, write the record the block names: onto a backlog item's Status line, or, for a `pipeline-snapshot:<line>` row, one `scripts/ai-dlc/snapshot-update.sh --activity 'operator source: for "<verbatim text of the row>" <history file>:<line> "<verbatim quote>"'` call.
+**Operator source of a label written during the sprint.** For every backlog item this sprint labelled held, deferred or operator-labelled, run `scripts/ai-dlc/label-source-check.sh --items <those item ids, comma-separated>,pipeline-snapshot --sprint <N>`; the `pipeline-snapshot` token also checks every operator-held, operator-deferred or operator directive line of the pipeline snapshot. It exits 0 whatever it finds and does not block the exit. Act on any `DECISION to surface` block it prints.
 
 **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/sprint-review.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)

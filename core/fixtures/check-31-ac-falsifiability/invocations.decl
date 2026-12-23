@@ -1,2 +1,8 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-37 *
+# Batch 286 (BL-878, the subject in process): the three rows are set from one counted run (scripts/seed-verdict-store.sh).
+# run.sh itself 1; the five `cli` starts below 5; the subject's validate-spec-adoption.sh child 8, of which 7 are started
+# by in-process passes and 1 by the cli-close program start.
+14 *
+# The five `cli` cells of cells.decl.
+5 core/scripts/validate-ac-falsifiability.sh
+# One pass per case; the five cells above compare a case's own pass.
+29 inproc:core/scripts/validate-ac-falsifiability.sh

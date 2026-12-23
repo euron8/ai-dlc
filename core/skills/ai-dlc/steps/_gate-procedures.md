@@ -632,7 +632,7 @@ SKILL_INVOCATION_PROVENANCE_END -->
 <!-- END GENERATED: provenance-block -->
 
    **When the subject is the requirements subject**, elicitation is sharded (Rule 28, "Split
-   dispatch": subject axis): one `adversary` per part of the subject map, each invoking
+   dispatch": subject axis): one `adversary` per part of the subject map, each running
    `/bmad-advanced-elicitation` in its own context scoped to its part, plus ONE cross-part
    `adversary` (item 1, "The cross agent") that reads the whole subject, all in the same waves. They record findings and edit nothing, and each
    writes early and closes with its `seat-complete:` line as item 1 states. Each writes to
@@ -1155,6 +1155,8 @@ artifact itself** — it is the most context-saturated agent in the pipeline and
 compacted summary, not the document. (Rationale + the measurement: notes R35.)
 
 **Generate the member briefs of a round.** Run `scripts/ai-dlc/gen-round-briefs.sh` for the member briefs of every round and for the beat-join command with the `--shard-header` flag its kind owns (convergence for a review round, elicitation for an elicitation round, none for a repair round); never hand-write them. A repair round's cross shard never joins the parallel round: put its finding tokens in `<findings dir>/cross.txt`, and after the parallel join prints `PLAN-FILE:`, run `gen-round-briefs.sh` again with the same arguments plus `--plan-file <that path>`. The FIRST run adds each cross.txt token to `<shard dir>/.findings-partition` as a `serial` row with files `-` unless the lead's own route file already names it, so the join deals every cross finding to exactly one `CROSS:` plan item (a `LANE-ITEM` or a `FANIN` line) and CROSS-OPEN sees it; no cross.md is dispatched, so the lane join never sees a cross shard's edit. The SECOND run refuses a cross.txt token with no or two such items and writes `cross.brief`, a note to append to the brief of each lane and the fan-in remediator carrying a `CROSS:` item; run the lane join over the lane parts with the `--artifact`, `--pass` and `--artifact-path` it prints.
+
+When the generator prints `WARNING: .claude/skills/<skill>/SKILL.md is missing`, install that skill and run the generator again before dispatching. A round whose shards report the file missing did not run elicitation: run it again once the skill is installed.
 
 **Dispatch** ONE `remediator` per pass, or one shard per disjoint FILE set when the artifact is
 two or more files ("Shard by file" below), or one shard per SECTION when the artifact is one

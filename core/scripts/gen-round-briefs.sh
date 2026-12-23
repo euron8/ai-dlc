@@ -644,7 +644,13 @@ if [ "$KIND" = adv ]; then
   if [ "$ROUND" = elicitation ]; then
     ESKILL="$(printf '%s\n' "$PROV" | sed -n 's/^skill:[[:space:]]*\([^[:space:]#]*\).*/\1/p' | head -1)"
     [ -n "$ESKILL" ] || grb_die "the provenance-block/elicitation region in $PSRC names no skill; reinstall ai-dlc, or render it with sync-taught-schema.sh" 3
-    METHOD="Method: invoke \`/$ESKILL\` with the Skill tool, scoped to your part; it supplies the method. Record findings and edit nothing."
+    # An absent skill file never refuses the round: the brief says what its member does then, and stderr names the remedy.
+    ESKF=".claude/skills/$ESKILL/SKILL.md"; EMISS=""
+    if [ ! -f "$ESKF" ]; then
+      EMISS=" That file was missing when this brief was written: if it does not exist when you Read it, write in your deliverable that the skill file \`$ESKF\` is missing, record no findings, keep the provenance block below with zero counts (the join needs it; with that sentence in the deliverable it is not a forged block), close the deliverable as this brief says, and stop."
+      echo "gen-round-briefs: WARNING: $ESKF is missing, so this elicitation round's members have no method to follow; install the $ESKILL skill before dispatching them" >&2
+    fi
+    METHOD="Method: Read \`$ESKF\` whole (consecutive \`offset\`/\`limit\` chunks of at most 16 KB), treat \`${ESKF%SKILL.md}\` as the skill root for the bare paths it names, and follow it, scoped to your part; it supplies the method. Record findings and edit nothing.$EMISS"
   fi
   FOCUS_TXT="$(cat "$FOCUS")"
   [ "$AXIS" != subject ] || [ -z "$GATED" ] || [ -f "$GATED" ] || grb_die "--gated '$GATED' is not a file"

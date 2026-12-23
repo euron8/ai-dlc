@@ -1,9 +1,15 @@
-# Measured by two agreeing counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output). The two
+# Measured by a counted run of the final tree through core/scripts/hermetic-run.sh (the judge's own J3 output). The two
 # starts of partition-document.sh are the two cli cells of cells.decl; the seed's two section splits (the first seed and
 # the /tmp-spelled second one, which runs only where /tmp is a symlink) are in process in run.sh (split_seed).
 # inproc rows (fx_inproc, one per source of the splitter): the two splits and the two in-process sides of the cli cells.
-141 *
+# The hook and the validator run in process (hook_f, val_f); their own rows are the cli cells of cells.decl, plus, on the
+# validator's, every start the hook makes of the project's validator (the nested row), replay stubs included.
+71 *
+4 core/hooks/ai-dlc-derivation-capture.sh
+62 core/scripts/validate-artifact-derivations.sh
 2 core/scripts/partition-document.sh
+72 inproc:core/hooks/ai-dlc-derivation-capture.sh
+26 inproc:core/scripts/validate-artifact-derivations.sh
 4 inproc:core/scripts/partition-document.sh
 0 core/scripts/validate-adversarial-convergence.sh
 0 core/scripts/validate-artifact-budget.sh

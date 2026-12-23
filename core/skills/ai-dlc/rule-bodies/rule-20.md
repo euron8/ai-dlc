@@ -57,8 +57,8 @@ sharded under Rule 28 "Split dispatch", where it is one per part plus the
 cross-part agent (Rule 19 binding to `.claude/team-roles/adversary.md` --
 the role purpose-built for independent validation of a planning artifact: no
 ownership stake, the sub-skill drives the method, the role supplies the
-independence + model). The `adversary` invokes the named sub-skill in its OWN
-context and writes the provenance block with `mode: subagent`; the lead applies
+independence + model). The `adversary` runs the named sub-skill in its OWN
+context, by Reading `.claude/skills/<skill>/SKILL.md` whole and following it, and writes the provenance block with `mode: subagent`; the lead applies
 the returned findings. For the requirements subject, the findings are applied by
 the elicitation repair a `remediator` runs (`_gate-procedures.md`, "Validation
 cycle" item 2), never by the lead inline. One role serves all three single-voice sub-skills -- the
@@ -134,7 +134,8 @@ authoritative either way. Absence of the block at gate-validation is a
 HARD_BLOCK.
 
 **Forbidden failure mode.** Skill-shaped output (role-played personas,
-findings lists) WITHOUT Skill tool invocation and WITHOUT provenance
+findings lists) WITHOUT running the skill (a Skill tool invocation or, for the
+`adversary`, its SKILL.md Read and followed) and WITHOUT provenance
 block is a rule violation. A shape (v) seat is not Skill-shaped output: its
 record is its spawn-ledger row and its `--mark` line. "The findings are real" is not a valid
 rationalization — the process IS the validation.

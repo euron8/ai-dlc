@@ -1672,14 +1672,21 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
       echo "HERMETIC-CONSUMED core/team-roles/adversary.md"
       printf 'focus\n' > "$RB_W/focus"
       printf '2\tstory-1-2.md\n3\tstory-2-1.md\n' > "$RB_W/map-derived"
-      rb_e="$(rb_in "$PWD" --round elicitation --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map-derived" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" --shard-dir "$RB_SH/stories-elicitation" --out-dir "$RB_W/elic-out")"; rb_erc=$?
-      rb_m='Method: invoke `/bmad-advanced-elicitation` with the Skill tool, scoped to your part; it supplies the method. Record findings and edit nothing.'
+      # The skill file is looked up under the cwd, so this run's world seeds it. The absent twin is RBRIEFS-SUBJ-ELIC's world.
+      rb_kf='.claude/skills/bmad-advanced-elicitation/SKILL.md'
+      mkdir -p "$RB_W/${rb_kf%/*}" && printf '# elicitation\n' > "$RB_W/$rb_kf" || bad "RBRIEFS: FIXTURE BROKEN -- cannot seed $rb_kf"
+      rb_e="$(rb_in "$RB_W" --round elicitation --axis files --sprint 9 --artifact stories --pass 1 --map "$RB_W/map-derived" --subject-dir "$RB_W/stories" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" --shard-dir "$RB_SH/stories-elicitation" --out-dir "$RB_W/elic-out")"; rb_erc=$?
+      rb_m0='Method: Read `.claude/skills/bmad-advanced-elicitation/SKILL.md` whole (consecutive `offset`/`limit` chunks of at most 16 KB), treat `.claude/skills/bmad-advanced-elicitation/` as the skill root for the bare paths it names, and follow it, scoped to your part; it supplies the method.'
+      rb_m="$rb_m0 Record findings and edit nothing."
+      rb_mm="$rb_m That file was missing when this brief was written: if it does not exist when you Read it, write in your deliverable that the skill file \`$rb_kf\` is missing, record no findings, keep the provenance block below with zero counts (the join needs it; with that sentence in the deliverable it is not a forged block), close the deliverable as this brief says, and stop."
+      rb_mw="gen-round-briefs: WARNING: $rb_kf is missing, so this elicitation round's members have no method to follow; install the bmad-advanced-elicitation skill before dispatching them"
       rb_sk="$(grep -c '^skill: bmad-advanced-elicitation ' "$RB_W/elic-out/2.brief" 2>/dev/null)" || rb_sk=0
       rb_xs="$(grep -c '^skill: bmad-advanced-elicitation ' "$RB_W/elic-out/cross.brief" 2>/dev/null)" || rb_xs=0
       rb_v="$(cat "$RB_W/elic-out/2.brief" "$RB_W/elic-out/cross.brief" 2>/dev/null | grep -c '^verdict:')" || rb_v=0
       if [ "$rb_erc" -eq 0 ] && [ "$rb_sk" -eq 1 ] && [ "$rb_xs" -eq 1 ] && [ "$rb_v" -eq 0 ] \
-         && grep -qxF "$rb_m" "$RB_W/elic-out/2.brief" && grep -qxF "$rb_m" "$RB_W/elic-out/cross.brief"; then
-        ok "RBRIEFS: an elicitation round's part and cross briefs carry skill: bmad-advanced-elicitation once, no verdict: line, and the Skill-tool method line"
+         && grep -qxF "$rb_m" "$RB_W/elic-out/2.brief" && grep -qxF "$rb_m" "$RB_W/elic-out/cross.brief" \
+         && ! grep -qF 'Skill tool' "$RB_W/elic-out/2.brief" "$RB_W/elic-out/cross.brief" && ! grep -qF 'WARNING' <<< "$rb_e"; then
+        ok "RBRIEFS: an elicitation round's part and cross briefs carry skill: bmad-advanced-elicitation once, no verdict: line, and a method line that Reads the skill's SKILL.md and never names the Skill tool; with that file present no warning is printed"
       else
         bad "RBRIEFS: elicitation rc=$rb_erc skill=$rb_sk cross-skill=$rb_xs verdict=$rb_v method=$(grep -cxF "$rb_m" "$RB_W/elic-out/2.brief" 2>/dev/null) out=[$rb_e]"
       fi
@@ -1781,7 +1788,11 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
         rb_sr="$RB_PR/s900/rounds"; rb_ss="$RB_PR/s900/shards"
         rb_na="artifact: $RB_PR/s900/requirements-subject.md"
         rb_ns="$(cd "$RS1" && shasum -a 256 "$RSPEC/SPEC.md" "$RPRD" | awk '{ s = s (NR == 1 ? " SPEC@" : " prd@") $1 } END { print "artifact_sha:" s }')"
-        rb_se="$(rb_sub elicitation elicitation map "$rb_ss/requirements-elicitation" "$rb_sr/elic")"; rb_serc=$?
+        # RS1 holds no skill file: the round is still written, exit 0, each brief says what to do, and stderr (kept apart from
+        # stdout here, so not through rb_sub) carries the one warning. Two fx_inproc units, as se_in counts a pass.
+        ( cd "$RS1" && fx_inproc "$RB_D/gen-round-briefs.sh" && . "$RB_D/gen-round-briefs.sh" && fx_inproc "$RB_D/gen-round-briefs.sh" \
+          && grb_main --round elicitation --axis subject --sprint 900 --artifact requirements --pass elicitation --map map --shard-dir "$rb_ss/requirements-elicitation" --out-dir "$rb_sr/elic" --focus "$RB_W/focus" --role-file "$RB_ROLE" --procedures-file "$RB_PROC" ) > "$RB_W/elic.out" 2> "$RB_W/elic.err"; rb_serc=$?
+        rb_se="$(cat "$RB_W/elic.out" "$RB_W/elic.err")"
         rb_ed="$RS1/$rb_sr/elic"; rb_nn=0
         for rb_o in 1 2 3 4 5 cross; do
           if grep -qxF "$rb_na" "$rb_ed/$rb_o.brief" 2>/dev/null && grep -qxF "$rb_ns" "$rb_ed/$rb_o.brief"; then rb_nn=$((rb_nn + 1)); fi
@@ -1789,12 +1800,18 @@ tea-cross.brief 1 1 cross/3 g1/1 1,2,3"
         if [ "$rb_serc" -eq 0 ] && [ "$rb_nn" -eq 6 ] && [ "${#rb_ns}" -eq 152 ] \
            && grep -qxF 'shard: 1/5 SPEC (whole file)' "$rb_ed/1.brief" && grep -qF "Your part: the WHOLE file $RSPEC/SPEC.md, lines 1-3, part 1 of" "$rb_ed/1.brief" \
            && grep -qxF 'shard: 3/5 prd ## Beta' "$rb_ed/3.brief" && grep -qF "Your span: lines 23-40 of the REAL file $RPRD, part 3 of" "$rb_ed/3.brief" \
-           && grep -qxF 'shard: cross/5 g1/1 1, 2, 3, 4, 5' "$rb_ed/cross.brief" && grep -qxF "$rb_m" "$rb_ed/3.brief" \
+           && grep -qxF 'shard: cross/5 g1/1 1, 2, 3, 4, 5' "$rb_ed/cross.brief" \
            && grep -qF '`lead_role: requirements.md`' "$rb_ed/3.brief" && grep -qF '`lead_role: requirements.md`' "$rb_ed/cross.brief" \
            && [ "$(cat "$rb_ed/join.cmd")" = "scripts/ai-dlc/wait-for-deliverable.sh --complete --shard-header elicitation $rb_ss/requirements-elicitation/1.md $rb_ss/requirements-elicitation/2.md $rb_ss/requirements-elicitation/3.md $rb_ss/requirements-elicitation/4.md $rb_ss/requirements-elicitation/5.md $rb_ss/requirements-elicitation/cross.md" ]; then
           ok "RBRIEFS-SUBJ-ELIC: a subject elicitation round briefs the 5 parts and cross: shard lines 1/5 SPEC (whole file), 3/5 prd ## Beta and cross/5 g1/1 1..5, each part's real file and lines, the manifest and both stems' shas in all 6 briefs, lead_role: requirements.md, join flag elicitation"
         else
           bad "RBRIEFS-SUBJ-ELIC: rc=$rb_serc notarized=$rb_nn/6 want=[$rb_ns] lead_role=[$(grep -oE 'lead_role: [a-z.-]+' "$rb_ed/3.brief" 2>/dev/null | head -n 1)] shards=[$(cat "$rb_ed/1.brief" "$rb_ed/3.brief" "$rb_ed/cross.brief" 2>/dev/null | grep '^shard:' | tr '\n' '|')] join=[$(cat "$rb_ed/join.cmd" 2>/dev/null)] out=[$rb_se]"
+        fi
+        if [ "$rb_serc" -eq 0 ] && [ ! -e "$RS1/$rb_kf" ] && [ "$(cat "$RB_W/elic.err")" = "$rb_mw" ] \
+           && grep -qxF "$rb_mm" "$rb_ed/3.brief" && grep -qxF "$rb_mm" "$rb_ed/cross.brief"; then
+          ok "RBRIEFS-SKILL-ABSENT: with no SKILL.md the elicitation round exits 0 and writes its briefs, the part and cross method lines say to report the missing file and stop, and stderr is one warning naming the file and the remedy"
+        else
+          bad "RBRIEFS-SKILL-ABSENT: rc=$rb_serc stderr=[$(cat "$RB_W/elic.err" 2>/dev/null)] method=[$(grep -m1 '^Method:' "$rb_ed/3.brief" 2>/dev/null)]"
         fi
         rb_sd="$(rb_sub review 2 map-der "$rb_ss/requirements-p2" "$rb_sr/rev")"; rb_sdrc=$?
         rb_rd="$RS1/$rb_sr/rev"

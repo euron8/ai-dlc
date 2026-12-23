@@ -131,6 +131,8 @@
 #         Also: a window exists and no canonical, no `sprint:`, or no floor script
 #         could be read; or --stories-dir holds no *.md.
 
+# LOADABLE. Sourced, this file defines acf_main and runs nothing; executed, it runs acf_main.
+acf_main() {
 set -u
 
 PROG="validate-ac-falsifiability.sh"
@@ -560,3 +562,6 @@ if [ "$rc" -eq 0 ]; then
   echo "  story files: ${FILES[*]:-}"
 fi
 exit $rc
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+acf_main "$@"
