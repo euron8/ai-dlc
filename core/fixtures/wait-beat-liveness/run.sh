@@ -2742,6 +2742,8 @@ r28_refuse_arm() {  # $1 = subject, $2 = id, $3 = teammate dir, $4 = refusal tex
 }
 S28_dispatch_ts_contract() {
   r28_world
+  printf '{"ts":"%s","tool_use_id":"%s","name":"","subagent_type":"remediator"}\n' "$R28_LATE" "$R28_TUI" > "$W/other-ledger.jsonl" \
+    || broken "cannot write the section 28 second ledger"
   r28_before_="$(r28_snap)"
   if r28_stamp_arm "$SUBJ" "$R28_AG" "$R28_D"; then
     ok "dispatch-ts: agentId $R28_AG resolves through its meta.json and prints the subject row's ts $R28_D verbatim (the second ledger row, not the late $R28_LATE)"
@@ -2778,10 +2780,25 @@ S28_dispatch_ts_contract() {
      && r28_argshape_arm "$SUBJ" "$r28_alone_" --reset --dispatch-ts "$R28_TUI"; then
     ok "dispatch-ts: combined with a target path or with --reset it is refused (rc 64, pass-it-alone line, stdout empty)"
   else bad "dispatch-ts: --dispatch-ts beside a beat argument was not refused with rc 64, the pass-it-alone line and an empty stdout: $OUT"; fi
-  if R28_STATE=nostate r28_argshape_arm "$SUBJ" "FAIL: --dispatch '$R28_TUI': no spawn ledger at $W/nostate/spawn-ledger.jsonl
+  # AI_DLC_STATE_DIR moves beat records only. The same beat dir twice: the ledger at the root and none in the beat dir
+  # resolves; the ledger in the beat dir and none at the root is refused, naming the root's path.
+  if R28_STATE=nostate r28_stamp_arm "$SUBJ" "$R28_TUI" "$R28_D"; then
+    ok "dispatch-ts: under a separate beat dir holding no ledger the root's spawn ledger is read ($R28_D)"
+  else bad "dispatch-ts: a separate beat dir hid the root's spawn ledger: $OUT"; fi
+  mv "$W/_bmad-output/spawn-ledger.jsonl" "$W/nostate/" || broken "cannot move the section 28 ledger"
+  if R28_STATE=nostate r28_argshape_arm "$SUBJ" "FAIL: --dispatch '$R28_TUI': no spawn ledger at $W/_bmad-output/spawn-ledger.jsonl
   No dispatch time is guessed. Arm from the project root, where the dispatch guard writes it." --dispatch-ts "$R28_TUI"; then
-    ok "dispatch-ts: a state dir with no spawn-ledger.jsonl is refused by name (rc 64, no-spawn-ledger text, stdout empty)"
-  else bad "dispatch-ts: a state dir with no spawn ledger was not refused with rc 64, its text and an empty stdout: $OUT"; fi
+    ok "dispatch-ts: a root with no spawn-ledger.jsonl is refused by name though the beat dir holds one (rc 64, no-spawn-ledger text, stdout empty)"
+  else bad "dispatch-ts: a root with no spawn ledger was not refused with rc 64, its text and an empty stdout: $OUT"; fi
+  mv "$W/nostate/spawn-ledger.jsonl" "$W/_bmad-output/" || broken "cannot restore the section 28 ledger"
+  r28_argv "$SUBJ" "$W/sub" --dispatch-ts "$R28_TUI" --ledger "$W/other-ledger.jsonl"
+  if [ "$RC" -eq 0 ] && [ "$R28_OUT" = "$R28_LATE" ] && [ -z "$R28_ERR" ]; then
+    ok "dispatch-ts: --ledger <file> is read in place of the root's ledger ($R28_LATE, not $R28_D)"
+  else bad "dispatch-ts: --ledger did not print the named ledger's ts $R28_LATE: $OUT"; fi
+  if r28_argshape_arm "$SUBJ" "FAIL: --ledger names the spawn ledger --dispatch-ts reads; pass it only with --dispatch-ts." \
+       --dispatch "$R28_TUI" --ledger "$W/other-ledger.jsonl" deliverable.md; then
+    ok "dispatch-ts: --ledger on a --dispatch beat is refused (rc 64, only-with---dispatch-ts line, stdout empty)"
+  else bad "dispatch-ts: --ledger outside --dispatch-ts was not refused with rc 64, its line and an empty stdout: $OUT"; fi
   if r28_argshape_arm "$SUBJ" "FAIL: --dispatch '$R28_TUI/x': not an agentId, a <name>@<team> or a dispatch id (prefixes: toolu_ call_)
   No dispatch time is guessed. Pass the agentId the Agent result returned." --dispatch-ts "$R28_TUI/x"; then
     ok "dispatch-ts: an id outside the accepted charset is refused by name (rc 64, not-an-agentId text, stdout empty)"
@@ -3645,6 +3662,49 @@ S32f_seat_seal_near_misses() {
      && has "${SEAL_WARN}g2-repair-p2.md in agent-a541g00000000f0g3's brief," && has "WAITING   h-repair-p1.md" && has "WAITING   q-repair-p1a.md"; then
     ok "seat-seal: of six remediators only the null-shard row with a ./ mark_file WARNs; another mark_file, shards/, role adversary, shard 1/1 and a -repair-p1a basename do not"
   else bad "seat-seal: the near-misses did not leave exactly one WARN, for g2-repair-p2.md ($(df_count "WARN: wait-for-deliverable: the dispatch guard") WARNs, rc=$RC): $OUT"; fi
+}
+
+# ===========================================================================
+# 33. AI_DLC_STATE_DIR MOVES BEAT RECORDS AND NOTHING ELSE. One world whose beat dir is `beats` and whose spawn ledger and
+#     snapshot are at the root's `_bmad-output`, asked four ways: the DISPATCH FAILED report quotes the root snapshot's
+#     row; a delivery sets the row through the sibling writer on the ROOT snapshot (a stub that records its argv, under
+#     a step file carrying the subject's own era sentence); `--progress-path _bmad-output` is refused, since the lease
+#     and the lead's snapshot are written there. `--progress-path /` is refused too: it contains both.
+# ===========================================================================
+S33_state_dir_moves_beat_records_only() {
+  s33_d_="$(sib_dir "$SUBJ")"; DFS="$s33_d_/wait-for-deliverable.sh"
+  df_world; df_agent "$DF_LIVE" 1; df_agent "$DF_DEAD" 2
+  df_tx "$DF_LIVE" user:300 req:295 assistant:290; df_tx "$DF_DEAD" user:1600 assistant:1600 req:1500
+  df_snapshot "$DF_LIVE:p1.md" "$DF_DEAD:p2.md"
+  AI_DLC_STATE_DIR=beats df_beat "$DFS" --dispatch "toolu_df_$DF_DEAD" p2.md
+  if [ -d "$W/beats/.wait-beats" ] && has "${DF_HDR}$DF_DEAD (Repair part 2 brief)" \
+     && has "  In-Flight row claims deliverable: p2.md   (the row is the lead's claim"; then
+    ok "state-dir: under a separate beat dir the DISPATCH FAILED report quotes the root snapshot's row"
+  else bad "state-dir: a separate beat dir hid the root snapshot's row from the DISPATCH FAILED report (rc=$RC): $OUT"; fi
+
+  s33_era_="$(sed -n "s/^RD_ERA_SENTINEL='\(.*\)'\$/\1/p" "$SUBJ")"; [ -n "$s33_era_" ] || broken "the subject declares no RD_ERA_SENTINEL"
+  mkdir -p "$W/core/skills/ai-dlc/steps" && printf '%s\n' "$s33_era_" > "$W/core/skills/ai-dlc/steps/_gate-procedures.md" \
+    && printf '%s\n' 'printf "%s\n" "$*" >> "${0%/*}/su.log"' > "$s33_d_/snapshot-update.sh" \
+    && printf 'part 1\n' > "$W/p1.md" || broken "cannot write the section 33 delivery world"
+  AI_DLC_STATE_DIR=beats df_beat "$DFS" --dispatch "toolu_df_$DF_LIVE" p1.md
+  s33_su_="$(cat "$s33_d_/su.log" 2>/dev/null)"
+  if has "DELIVERED p1.md" && [ "$s33_su_" = "--snapshot $W/_bmad-output/pipeline-snapshot.md --row-status $DF_LIVE delivered-reachable" ]; then
+    ok "state-dir: under a separate beat dir a delivery sets the row in the root snapshot, once"
+  else bad "state-dir: a delivery under a separate beat dir did not set the root snapshot's row (rc=$RC, writer argv [$s33_su_]): $OUT"; fi
+
+  AI_DLC_STATE_DIR=beats df_beat "$DFS" --progress-path _bmad-output p3.md
+  if [ "$RC" -eq 64 ] && has "FAIL: --progress-path '_bmad-output' is the state dir ('$W/_bmad-output') or contains it."; then
+    ok "state-dir: --progress-path _bmad-output is refused under a separate beat dir (exit 64)"
+  else bad "state-dir: --progress-path _bmad-output was accepted under a separate beat dir (rc=$RC): $OUT"; fi
+
+  # `/` contains every state dir. `find` is shadowed for this beat, so a guard that lets `/` through never walks the disk.
+  find() { return 0; }
+  AI_DLC_STATE_DIR=beats df_beat "$DFS" --progress-path / p3.md
+  unset -f find
+  if [ "$RC" -eq 64 ] && has "FAIL: --progress-path '/' is the state dir ("; then
+    ok "state-dir: --progress-path / is refused (exit 64)"
+  else bad "state-dir: --progress-path / was accepted, so the beat searches the whole disk (rc=$RC): $OUT"; fi
+  rm -rf "$W"
 }
 
 # ---------------------------------------------------------------------------

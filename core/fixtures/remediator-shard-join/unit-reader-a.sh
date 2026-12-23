@@ -4,15 +4,15 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # remediator-shard-join/unit-reader-a.sh -- the reader-level cells of half A, asked IN PROCESS. Driven by run.sh;
 # the header block is run.sh's.
 #
-# Families: SJ1-SJ9 and SJ1o; EC19 EC25 EC32 EC36 EC37 EC38; RR1-RR20; AL1-AL9; NW1-NW2; LN1-LN8, LN13, LN14 and LN17-LN23;
-# LP1-LP5; SL1-SL4, SL6, SL7, SL9-SL11, SL13, SL14; SO1; NL1-NL8c. Each cell asserts the decision its end-to-end cell in
+# Families: SJ1-SJ8 and SJ1o; EC19 EC25 EC32 EC36 EC37 EC38; RR1-RR20; AL1-AL9; NW1-NW2; LN1-LN8, LN13, LN14 and LN17-LN23;
+# LP1, LP3 and LP5; SL1-SL4, SL6, SL7, SL9-SL11, SL13, SL14; SO1; NL1-NL8c. Each cell asserts the decision its end-to-end cell in
 # run.sh asserted, through the SAME lib.sh predicate, unchanged. What changes is how a predicate's `bash <subject>`
 # runs: the `bash` function below catches the two subjects by path and runs each in a subshell of this process --
 #   the join                 join_main, the join sourced ONCE here
 #   a join copy              join_main of the copy: SJ1o scores each copy inside ONE subshell that sourced it once
 #                            (ua_oldsib); the seal and the worklist beside that copy run in process too, from the copy's files
 #   the remediation guard    hook_pretool_head, the hook sourced in the subshell of each drive:
-#                            its top level binds CLAUDE_PROJECT_DIR, AI_DLC_STATE_DIR and TIMESTAMP (through `date`,
+#                            its top level binds CLAUDE_PROJECT_DIR and TIMESTAMP (through `date`,
 #                            which the drive's shim pins) per call, so it cannot be sourced once
 # -- and the seal, the worklist and the derivation validator a routed subject starts beside itself; every other program,
 # SJ1o's merge copies included, as a child, exactly as before. The subshell
@@ -175,8 +175,8 @@ r5_world() { ua_tpl r5 _ua_orig_r5_world; }
 # al_world and nest_world are built once per variant already, so they are not snapshotted (a copy would only add work).
 nl_world() { ua_tpl "nl-$1" _ua_orig_nl_world "$1"; }
 doc_world() { ua_tpl doc _ua_orig_doc_world; }
-# subj_world reads SJRD SJPA SPECREL SJSD and AI_DLC_STATE_DIR, which p_sjgate and p_sjnest override: all in the key.
-subj_world() { ua_tpl "sj${1:+-$1}-$(printf '%s|' "$SJRD" "$SJPA" "$SPECREL" "$SJSD" "${AI_DLC_STATE_DIR-}" | cksum | cut -d' ' -f1)" _ua_orig_subj_world "$@"; }
+# subj_world reads SJRD SJPA SPECREL and SJSD, of which p_sjgate overrides SJRD: all in the key.
+subj_world() { ua_tpl "sj${1:+-$1}-$(printf '%s|' "$SJRD" "$SJPA" "$SPECREL" "$SJSD" | cksum | cut -d' ' -f1)" _ua_orig_subj_world "$@"; }
 # three_writers: the template's three hook rows appended with root rewritten for the world they land in.
 UA_TW="$(new_world)" && _ua_orig_three_writers "$UA_TW" || { echo "FIXTURE BROKEN: the template three-writer world did not build" >&2; exit 2; }
 UA_TL="$UA_TW/_bmad-output/planning-artifacts/.artifact-writes.jsonl"
@@ -304,7 +304,6 @@ p_sjnames "$JOIN" && ok "SJ5: --pass party reads shards/requirements-party-repai
 p_sjbase "$JOIN" && ok "SJ6: --base other than the manifest's -> REFUSED, no record" || bad "SJ6: (rc=$RC) $(cat "$JO")"
 p_sjgate "$JOIN" && ok "SJ7: --subject --artifact gate-planning --pass 1 -> JOINED as gate-planning-repair-p1.md from shards/gate-planning-repair-p1/, and no requirements-repair-p1.md" || bad "SJ7: $(cat "$JO")"
 p_sjgatenear "$JOIN" && ok "SJ8: near-misses -- --artifact stories, and --artifact gate-planning with --pass party -> REFUSED, nothing written" || bad "SJ8: $(cat "$JO")"
-p_sjnest "$JOIN" && ok "SJ9: a nested AI_DLC_STATE_DIR (out/bmad) -> map, split and join agree and the record is the manifest's root-relative path (SJ1 is the default-layout control)" || bad "SJ9: $(cat "$JO")"
 fi
 
 # ------------------------------------------------------------------------- EC: the entry contract, read in parts mode
@@ -452,19 +451,13 @@ if ua_on LP; then
 # ---- the lane path (BL-802): the round-one join prints LANE-ARTIFACT-PATH, the lane join copies it, and the
 # ledger holds exactly one row for the lane writer's in-place edit of the assembled document. p_lc in lib.sh.
 LP_OUT=docs/design-notes.md; LP_COE=_bmad-output/planning-artifacts/s305/coe.md
-p_lc "$HOOK" "$JOIN" _bmad-output "$LP_OUT"
+p_lc "$HOOK" "$JOIN" "$LP_OUT"
 if lc_joined "$LP_OUT"; then ok "LP1: a sections document outside the state dir ($LP_OUT): LANE-ARTIFACT-PATH prints it project-relative, the lane join given that path JOINS 1 part / 1 writer, ONE row at that path"
 else bad "LP1: the out-of-state lane did not join on the copied path ($(lc_why))"; fi
-p_lc "$HOOK" "$JOIN" x/_bmad-output "x/$LP_OUT"
-lc_joined "x/$LP_OUT" && ok "LP2: the same under AI_DLC_STATE_DIR=x/_bmad-output: the row and LANE-ARTIFACT-PATH are x/$LP_OUT (project-relative, not relative to the state dir's parent) and JOINED" \
-  || bad "LP2: the nested out-of-state lane did not join ($(lc_why))"
-p_lc "$HOOK" "$JOIN" _bmad-output "$LP_COE"
+p_lc "$HOOK" "$JOIN" "$LP_COE"
 if lc_joined "$LP_COE"; then ok "LP3: an in-state (coe) document: LANE-ARTIFACT-PATH prints the state spelling $LP_COE, ONE row, JOINED"
 else bad "LP3: the in-state lane did not join ($(lc_why))"; fi
-p_lc "$HOOK" "$JOIN" x/_bmad-output "x/$LP_COE"
-if lc_joined "$LP_COE"; then ok "LP4: the in-state (coe) document under x/_bmad-output: LANE-ARTIFACT-PATH prints $LP_COE (the state basename, not x/...), ONE row, JOINED"
-else bad "LP4: the nested in-state lane did not join ($(lc_why))"; fi
-p_lc "$HOOK" "$JOIN" _bmad-output "$LP_OUT" "$AG2"
+p_lc "$HOOK" "$JOIN" "$LP_OUT" "$AG2"
 if [ "$LC_LAP" = "$LP_OUT" ] && [ "$RC" = 2 ] && has "$JO" "$LP_OUT was written by more than one agent in the window" && [ ! -e "$LC_OUT" ]; then
   ok "LP5: LP1 one property apart, a second dispatched agent also edits the document in the window -> the lane join REFUSES (exit 2) naming it, no record"
 else

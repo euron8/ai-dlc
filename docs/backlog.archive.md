@@ -54902,3 +54902,209 @@ Step: n/a
 Provenance: batch 286, cluster LOOKPATH; id allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1274 — step, script and record prose that misstates what its program does
+
+**DEFECT.** Filed 2026-11-30 (batch 273, close). Owner: `core/skills/ai-dlc/steps/` (deploy-validate.md, retro.md, gate-validation.md), `core/scripts/` (retro-open.sh, validate-spec-shape.sh, label-source-check.sh, gate_run.py, advisor-gate.sh), `core/hooks/ai-dlc-ask-shape.sh`, `core/fixtures/label-source-check/tools.decl`, `scripts/validate-adversarial-convergence.sh`.
+
+Goal: every sentence named below states what its program does. One done condition: each item is corrected, or recorded as accurate with the reading that shows it.
+
+Work list:
+
+1. B D5: `deploy-validate.md:626` "Function verification: PASSED / FAILED" lacks the `NOT_EVALUATED — <CO id>` form. B NOTE: `deploy-validate.md:424` names `quiet 0 <event-id|none>`; under E's split the exact form is `quiet 0 none`.
+2. N2 NOTEs: the spec-shape WARN echoes SPEC text; the authoring text cites clause 5.
+3. N3 NOTEs: `_bmad-output` hard-coded where `AI_DLC_STATE_DIR` applies; `retro.md:511` wording; unlayered analyst dispatch; no analyst brief shape; stale-record precedence.
+4. E2 NOTEs: the deny text says "exactly one" badge (`ai-dlc-ask-shape.sh:5`), but the predicate accepts one or more; the locator regex is quadratic on a single token of about 40k characters and fails open only through the hook timeout.
+5. E4 NOTEs: `advisor-gate.sh:401`, `:756` text; validator comments at E4's `:545-560`, `:653`; `gate-validation.md:609` stale.
+6. H tip NOTEs: report text says "(no operator locator on the Status line)" for body-labelled and Status-less items (`label-source-check.sh:152`), and its DECISION text sends the lead to a Status line an item may not have; snapshot rows are hard-wired to `ol=0`, so an operator-directive row is selected but counted unlabelled; `diff` is missing from `core/fixtures/label-source-check/tools.decl` (used in a failure-path message). (Struck, batch 286: the three further NOTEs the H owner filed cannot be located.)
+7. E5 tip NOTEs: (N4) `retro-open.sh:14` and `retro.md:48` say it "writes no snapshot, gate-log or escalation record", but it can commit a dirty gate-log; (N5) when the landing at retro-open's `:69` fails after a bookkeeping commit, the commit stays on the sprint branch and the HARD_BLOCK text does not say so; (N2) the `gate_run.py` FAIL-line join has no line cap (a validator printing N FAIL lines makes one line of about N×160 characters; nothing breaks); (N3) the `^\s*(OVER|BLOCK…)` match also catches `OVERRIDDEN`/`BLOCKED-` lines (cosmetic).
+8. N6 tip NOTEs: (1) the CHANGELOG and BL-1187 "(2a) Consumer effect" wording omits that a consumer whose pre-reviewer model or effort drifted from the rendered definition is denied once per dispatch until a re-render; (3) the s324 comment block header in `validate-adversarial-convergence.sh` says "fired on 4 passes" but its rows are not those four.
+9. U NOTE (batch 274 close; rulings.log :120): `core/scripts/validate-hook-registration.sh:15` says "`apply.sh` names it zero times" and `:13-14` that nothing calls it, but `core/skills/ai-dlc-update/reconcile/apply.sh:4025-4027` runs the consumer's installed copy (`HR_VALIDATOR`) and `:4102`-`:4190` print its refusals. Correct the header to what apply does.
+10. Arm 2L's header in `core/hooks/ai-dlc-gate-remediation-guard.sh` says it records the lead's subject-file writes (`:837-841`, "planning-artifacts subject file"; also `:496`, "records only the lead's subject-file writes", and `:557-559`). Its `case "$FP"` glob (`:848-849`) records every lead Edit, Write or MultiEdit under `planning-artifacts/` or `specs/s<N>/` that is not a shard file, a `-repair` record or the ledger. On the s319-s325 replay (BL-1293 item 3, batch 285 READINGS) that was 576 of 664 recorded writes that were not subject files; the join readers select a non-empty `agent_id`, so no verdict moved. Correct the header to what the glob records.
+
+Progress (batch 274, P2): items 1 to 6 and 8 recorded (item 7 is another cluster's) — item 1: deploy-validate.md checkpoint line now lists NOT_EVALUATED — <CO id> and the quiet form reads `quiet 0 none` (deploy-validate-run.sh cmd_quiet; no process-rule-pins row reads either); item 4: ask-shape header and deny text state the at-least-one-badge predicate, and the locator-regex NOTE is accurate and NOT BUILT (the two unanchored alternatives at `ai-dlc-ask-shape.sh:42` rescan a long `[A-Za-z0-9_.-]` run from every start position, quadratic on one token of about 40k characters; `templates/settings.json.template` sets no `timeout` on the hook, so the harness default bounds it and a kill fails open; no operator question carries such a token, and bounding the regex risks the locator detection it exists for); item 6: label-source-check report says "(no operator locator on the Status line or an operator line)", DECISION names the label line when no Status line, `diff` added to tools.decl, fixture assertions updated; the `ol=0` NOTE was accurate and is built: the snapshot selector now writes `ol=1`, so every row it selects counts labelled (fixture cell SNAPOL; before it, `label-source-check.sh:113` selects snapshot rows on `operator[- ](held|hold|deferred|labelled|labeled|directive)` and writes `ol=0`, so `:138` counts a row unlabelled unless LABEL_RE at `:129` matches; `operator-directive`, `operator labelled` and `operator labeled` rows are selected and fall through unchecked, while `operator directive` and `operator-held` match); the three NOTEs the H owner filed at close: not located (rulings.log line 121 records only "3 NOTEs filed at close", with no names); item 8: s324 header now names what its rows are (BL-1187 (2a) wording corrected in place; the CHANGELOG half was left then and is corrected in batch 286, see its cluster PROSE line); item 2 accurate (the WARN echo is specified in the `validate-spec-shape.sh` header; the "clause 5" hits are EARS citations); item 3: `retro.md:903` corrected to the state-dir path, `_bmad-output` hard-coding NOT BUILT (corrected in batch 286: this line first called it accurate, but `retro-close.sh` and `deploy-validate-run.sh` then resolved files that the step prose names at the literal path through `AI_DLC_STATE_DIR`, so the prose did not match them; `retro.md:45,59,903` already did; `core/hooks/ai-dlc-continue.sh:113-117,121` hard-code `${PROJECT_DIR}/_bmad-output` in code, not a one-line text edit, and `deploy-validate.md` and `templates/QUICKSTART.md.template` name it in literal path prose throughout), the invariant parentheticals in retro.md section 4 removed, unlayered analyst dispatch first recorded here as accurate with no reading (corrected in batch 286, see its cluster PROSE line), analyst brief shape NOT BUILT (needs a template owned by Rule 24), stale-record precedence NOT BUILT (a design choice); item 5: `core/hooks/ai-dlc-advisor-gate.sh` :756 text corrected, :401 accurate, the `validate-locked-anchor.sh` :653 comment corrected and its stale stderr narrative deleted, `gate-validation.md:609` accurate.
+
+Step: n/a
+
+Related: BL-1189, BL-972, BL-819, BL-1187. BL-868: zero tests depend on load.
+
+Provenance: batch 273, close filing (rulings.log :94, :121, :137, :198, :343, :374, :436; B owner ai-dlc-fe in the lead transcript, H, E5 and N6 tip adversaries); id allocated by lead ai-dlc-40.
+
+**PARTIAL (v0.1308.0).** Batch 274, cluster G. Item 7 N3 is built: `gate_run.py`'s failing-line join no longer collects OVERRIDDEN or BLOCKED- lines. The entry stays open on its other items.
+**PARTIAL (v0.1308.0).** Batch 274, cluster O. Item 7: N4 corrected (`retro-open.sh` header and `retro.md` Step 1 now say it writes no snapshot, files no escalation, writes state-dir files only through the bookkeeping commit, a gate-log change included, and the carry moves sprint commits as they are). N5 corrected (the `CARRY: HARD_BLOCK landing` line of a failed retro-branch cut names the bookkeeping commit left on the sprint branch; `retro.md` says so). N2 is recorded as accurate, with the reading: the join is uncapped by design. `core/scripts/gate_run.py:590 "one REMEDY line still carries them all"` is BL-1189 5b's delivered purpose, every failing entry in one run, and each element is capped at 160 characters (`core/scripts/gate_run.py:593 "l[:160] for i, l in enumerate(bl)"`). BL-1274 item 7 N3 is cluster G's in batch 274. Items 1-6 and 8 are not in this release.
+
+**PARTIAL (v0.1319.0).** Batch 276, cluster G.
+- **Item 9 is corrected.** The stale sentences were about `settings-merge.sh`, not the validator. Base `core/scripts/validate-hook-registration.sh` said "nothing CALLS it. Its two invocation sites are both prose, in `ai-dlc-update/SKILL.md`. `apply.sh` names it zero times."
+  - The header now states the program. `apply.sh` runs `settings-merge.sh` only on staged copies (in `tp_json_test`, and on a control file) and as `--check` (`tp_settings_scan`). The live-file merge is `reconcile/apply-rows.md`'s `TEMPLATE-JSON-MERGE` row and `tp_remedy_json`.
+  - The header also names the validator's callers:
+    - `apply.sh` `hook_registration_row`, which runs the installed copy as `HR_VALIDATOR` and turns its output into the `settings-merge`, `hook-unshipped` and `settings-local-dangling` rows and the `-unreadable`, `-unparsed` and `-unchecked` decisions;
+    - `post-write-gates.sh` gate `hook-registration`;
+    - `emit-report.sh`;
+    - the consumer's pre-push hook.
+  - Two other stale lines in the same header are corrected.
+  - The same claim is corrected in `core/fixtures/hook-registration-join/run.sh`'s header and in `core/skills/ai-dlc-update/reconcile/detector-rows.md`.
+- **Owed, NOT BUILT:** the same stale claim at `core/git-hooks/pre-push:433-434` (a comment, "and nothing CALLS it. Its only two invocation sites"). Correcting it adds 25 units to the push set (`scripts/predict-push-set.sh`: 183 with the edit, against 158 for the same tree without it). It is owed to the next release that edits `core/git-hooks/pre-push`.
+- **Item 3, its three remaining parts:**
+  - (a) The `_bmad-output` hard-coding in `core/hooks/ai-dlc-continue.sh` is accurate and NOT BUILT:
+    - The beat marker is deliberately pinned to the project root's `_bmad-output` (`core/scripts/wait-for-deliverable.sh` "THE LEASE LIVES AT THE PROJECT ROOT'S `_bmad-output`, WHATEVER AI_DLC_STATE_DIR SAYS"), because the hook's environment cannot carry it.
+    - `LOG_DIR` feeds about 25 reads of records other programs write.
+    - `":(exclude)${LOG_DIR##*/}"` assumes a direct child of the project dir.
+    - The hook's block text names `_bmad-output/pipeline-paused.flag`.
+    - Residual: `ai-dlc-postcompact.sh`, `ai-dlc-handoff-entry.sh` and `ai-dlc-context-sensor.sh` do resolve `AI_DLC_STATE_DIR`, so the hooks disagree on a consumer that exports it globally.
+  - (b) Analyst brief shape: NOT BUILT. It needs a template owned by Rule 24, and none exists. `core/skills/ai-dlc/rule-bodies/rule-24.md` lists the fields but gives no template. `core/scripts/render-brief.sh` renders no analyst brief (0 hits for `--role analyst` in `core`; control 3 `render-brief` hits in its own file).
+  - (c) Stale-record precedence: NOT BUILT, a design choice. Two records hold the same layer-entry verdict in one retro, and nothing decides which governs:
+    - `retro.md`'s `layer-entry-audit.txt` carry, which deploy-validate writes before the PVC;
+    - the retro's own `validate-layer-entries.sh` run, recorded in the Machine Audits row.
+- The entry stays open.
+
+Progress (batch 283, RETROPUSH; corrected in batch 286): item 9's tail, the comment at `core/git-hooks/pre-push:433-434`, was NOT BUILT in batch 283, by lead ruling, because that release did not edit the hook. The first form of this note was wrong that `scripts/uninstall.sh` runs `settings-merge.sh` on the live file, and it left out the two files that do carry the merge as prose. What each file shows:
+- `scripts/install.sh` runs `settings-merge.sh` on the live `.claude/settings.json`. That is an install, not a pull.
+- `scripts/uninstall.sh` runs it on a copy in a temporary directory, un-merges the rest with `jq`, and moves the result over the live file. That is not a pull either.
+- `core/skills/ai-dlc-update/SKILL.md` carries one invocation, with `--check`.
+- `reconcile/template-sites.md` carries two for the model to run, one with `--check` and one without. The second is the merge.
+- `reconcile/apply-rows.md` carries the merge without `--check`, in its `TEMPLATE-JSON-MERGE` row.
+- `reconcile/apply.sh` runs the merge on a staged copy (`tp_json_test`) and on a control file, and runs `--check` on the live file (`tp_settings_scan`). It prints the live-file merge as a remedy (`tp_remedy_json`) and does not run it.
+
+**Operator ruling (batch 285, 2026-12-12).** Item 3's parts (b), the analyst brief shape, and (c), the stale-record precedence, are declined and are not built. Item 9's tail, the comment at `core/git-hooks/pre-push:433-434`, still rides the next release that edits `core/git-hooks/pre-push`, so the entry stays open.
+
+**PARTIAL (v0.1352.0).** Batch 286, cluster BACKLOGFIX.
+- **Item 10 is corrected.** The arm 2L comments of `core/hooks/ai-dlc-gate-remediation-guard.sh`, and the artifact-write ledger's `reason` in `core/schemas/pipeline-state-paths.json:465`, said the arm records only the lead's sprint-spec and subject-file writes. They now say what its glob records: every lead Edit, Write or MultiEdit under `planning-artifacts/` or `specs/s<N>/`, except, under `planning-artifacts/`, shard files, `-repair` paths and the ledger. No behaviour changes: with whole-line comments, blank lines and trailing comments removed the hook is byte-identical (917 lines each); with trailing comments left in, one line differs, in its comment only, and one of the schema's 340 leaf paths differs.
+- **Item 6's three H-owner NOTEs are struck.** The record says only "3 NOTEs filed at close"; no source names them.
+- **Owed, so the entry stays open:** item 9's tail, the comment at `core/git-hooks/pre-push:433-434`. It rides BL-1351, the next change to that hook. Every other item is corrected, recorded as accurate, or declined by the operator.
+
+**PARTIAL (v0.1355.0).** Batch 286, cluster PROSE. This corrects the BACKLOGFIX line above, which calls every item but item 9's tail covered: items 3, 5 and 8 (1) still had wrong or unread parts, listed here.
+- Item 3, state-directory paths: handed by operator ruling (batch 286) to BL-1353, which the state-directory release of this batch files. `_bmad-output` is the only state location, and `AI_DLC_STATE_DIR` survives only as the per-command wait-beat override. No path in the prose changes in this release. BL-1353 changes the programs, which makes the literal lines true. It owns everything listed here, and nothing of it stays open in this entry. Line numbers are at 2da072af3.
+  - 29 of the lines that name the literal path: `retro.md` 538, 554, 943; `deploy-validate.md` 449; `_gate-procedures.md` 206, 500, 505, 648, 654, 657, 668, 785, 899, 1617, 1841, 1850; `gate-validation.md` 1271, 1777, 1918, 2186, 2333; `architecture.md` 303, 322; `stories-test-strategy.md` 790, 820; `carry-over-evaluation.md` 182; `requirements.md` 294; `rule-13.md` 167; `gate-adjudicator.md` 128.
+  - Six more literal lines of the same kind, found while classifying `retro.md` and `deploy-validate.md`: `retro.md` 235, 236, 511, 982; `deploy-validate.md` 307, 763. The same ruling covers them. This list and the one above are what was found, not proven complete lists.
+  - The 12 lines that carry the variable form and become literal under BL-1353: `retro.md` 45, 62, 946; `deploy-validate.md` 124; `gate-validation.md` 171, 2780, 3645; `_gate-procedures.md` 185, 243, 1449; `remediator.md` 85; `gate-adjudicator.md` 34.
+  - The two directory sweeps that read the literal path: `core/scripts/check-owed-derivations.sh:484-486` and `core/scripts/report-propagation-fanout.sh:151-153`.
+  - The hooks that disagree about the variable, recorded in the 0.1319.0 line's item 3 (a): `ai-dlc-continue.sh` uses the literal path, while `ai-dlc-postcompact.sh`, `ai-dlc-handoff-entry.sh` and `ai-dlc-context-sensor.sh` follow `AI_DLC_STATE_DIR`.
+- Item 3, unlayered analyst dispatch: corrected. The batch 273 rulings log holds the NOTE only as the phrase "unlayered analyst dispatch", so what it meant is identified from the code. It was filed on the release that introduced the deploy-validate dispatch (3a8b349e7, 0.1300.0), whose text sent an analyst on an unlayered consumer only to write `n/a (unlayered)`. `deploy-validate.md` section 3 now says to dispatch nobody there, and the lead writes `n/a (unlayered)` to the record. The resume rows for sections 4b and 5 and the join line before section 5 now match: they join an audit only when one was dispatched. Reach: `scripts/install.sh:293-302` always creates `extensions/` and `overrides/`, so every consumer it builds still sends the analyst, and nothing changes for it. The condition is the directories and not the entries, because `validate-layer-entries.sh` has checks that need no entry. Results on a project built by `install.sh` that holds only the scaffolds (`entries=0`):
+  - Untouched: exit 0.
+  - `machinery.md` lists a path outside `scripts/ai-dlc-local/`: exit 1, ERROR E18.
+  - `consumer_crosswalk_file:` missing from `layer-contract.yaml`: exit 1, ERROR E16.
+  - From the tip review, not re-run here: `machinery.md` missing, WARN W10; a crosswalk row left in `extensions/README.md`, WARN W8; a dangling check number in a role file, WARN W7.
+- Item 3, the same audit in `retro.md`: corrected. Line 787 said the script exits clean on a consumer with no layer directories. With both directories removed from the project above, it exits 0 untouched, and exits 1 for the E18 and E16 cases. The line now says the checks that need no layer entry still run and an ERROR there is handled like any other.
+- Item 3, the "`retro.md:511` wording": answered by position, because the NOTE never said what was wrong. At 3a8b349e7 line 511 is in the close-out gather's deferral-reconciliation bullet (`:508-515`), which carried "(§4 invariant 5)" and "(§4 invariant 4)". Batch 274 removed both. The bullet is `:512-519` at 2da072af3, and its present text was read and is accurate.
+- Item 5: the line corrected in batch 274 names `gate-run.sh arms`, but the kind list in both deny texts of `core/hooks/ai-dlc-advisor-gate.sh` and the kind list in its header still named only the gate-log append. All three now name both. Text only. The header gains one line. The batch 274 line above cites `:401` and `:756` of that hook as it stood then; with this release those lines are `:404` and `:796`.
+- Item 8 (1), the CHANGELOG half: corrected. The 0.1298.0 note now names the third case. `core/hooks/ai-dlc-dispatch-guard.sh:637-640` marks a definition stale when its model or effort differs from the configuration, and `:1621-1627` refuses a dispatch that neither the brief nor a bound definition cites. Run by hand on a pre-reviewer definition: allowed when it matches, refused when its effort differs, allowed when re-sent with the role-file line.
+- **Owed, so the entry stays open:**
+  - Item 9's tail, the comment at `core/git-hooks/pre-push:433-434`.
+  - Item 5's two readings: the batch 274 line records `ai-dlc-advisor-gate.sh` `:401` and `gate-validation.md:609` as accurate and gives no reading. Another release of batch 286 has them in progress.
+
+**PARTIAL (v0.1359.0).** Batch 286, cluster HOOKSKIP. This release settles the two things the PROSE line above leaves owed.
+- Item 9's tail, the first of the two, is built. The comment in `core/git-hooks/pre-push` now says that during a pull no program runs the merge on the live file, that `reconcile/apply.sh` runs it on a staged copy and only `--check` on the live file, and that the merge is an instruction in `reconcile/template-sites.md` and `reconcile/apply-rows.md`. Nothing of item 9 stays open.
+- Item 5's two readings, the second, are taken, and both texts are accurate. `core/hooks/ai-dlc-advisor-gate.sh:404` classes `gate-run.sh arms` as `gatelog`, and `:796` names it in the message. `core/skills/ai-dlc/steps/gate-validation.md:626-630` matches `core/scripts/validate-locked-anchor.sh:749-761`: a FAIL line carrying EXAMINED NOTHING, and exit 1.
+- The entry stays PARTIAL for one reason: item 3's state-directory lines, which the PROSE line above lists and hands to BL-1353. They become accurate when BL-1353 changes the programs, and the release that does so carries this entry's LANDED line. BL-1353's entry is not in this file yet.
+
+**LANDED (v0.1362.0).** Batch 286, cluster STATEDIR.
+- Item 3's state-directory lines, the one reason the HOOKSKIP line above gives for staying PARTIAL and the part the PROSE line hands on, are settled. BL-1353 makes `_bmad-output` the only state location, so the 35 lines that spell it literally are true, and the 12 that spelled the variable now spell it literally. The two directory sweeps are true for the same reason, and the three hooks that followed the variable no longer read it. Only `wait-for-deliverable.sh` reads it, for its own beat records.
+- Item 8 (1), the CHANGELOG half, is corrected in this release. The PROSE line says the 0.1298.0 note names the third case, but the note had not been edited. It now says that a definition whose model or effort differs from the consumer's configuration is refused. Nothing of item 8 stays open.
+- Item 9's tail and item 5's two readings, which the PROSE line left owed (the BACKLOGFIX line owed the tail too), are settled by the HOOKSKIP line.
+- Item 3's parts (b), the analyst brief shape, and (c), the stale-record precedence, stay declined by the operator ruling of batch 285 above, and are not built.
+- Nothing in this entry stays open.
+
+verify: manual
+
+## BL-1353 — an exported `AI_DLC_STATE_DIR` splits the pipeline's state: some programs follow it and some always use `_bmad-output`
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/hooks/`, `core/scripts/`, `core/session-driver/`.
+
+Goal: `_bmad-output` under the project root is the only state location, and `AI_DLC_STATE_DIR` survives only as the per-command wait-beat override of `core/scripts/wait-for-deliverable.sh`. One done condition: with the variable exported to any value, every program except the beat's own counters, join epochs and settle records reads and writes the same files it does with it unset, and a push that makes another program read the variable fails.
+
+Defect (read on `2da072af3`): the pipeline's programs disagree about where the same state file lives. The snapshot is written where the variable points (`core/scripts/snapshot-update.sh:388`), while the stop hook reads it under `_bmad-output` (`core/hooks/ai-dlc-continue.sh:114`). A consumer that exports the variable gets two state directories, each holding part of the state. The reference consumer does not set it, so no consumer is known to be affected.
+
+Baseline, by command over `core/scripts`, `core/hooks`, `core/git-hooks`, `core/session-driver`, `scripts`, `.githooks`, `templates` and the scripts under `core/skills` at `2da072af3`:
+
+| Class | Files |
+|---|---|
+| follow the variable only | 22 |
+| mixed: the variable and a literal `_bmad-output` | 17 |
+| literal `_bmad-output` only | 60 |
+| named in comments only | 17 |
+| files with a hit, of 248 scanned | 116 |
+
+- Of the 39 files that use the variable in code, 14 put an absolute value under the project root on the line that resolves it (`<root>//abs/path`): the hooks `ai-dlc-context-sensor.sh`, `ai-dlc-dispatch-guard.sh` (two of its three sites), `ai-dlc-gate-pending.sh`, `ai-dlc-handoff-entry.sh`, `ai-dlc-postcompact.sh`, `ai-dlc-precompact.sh`, `ai-dlc-recover-gate.sh`, `ai-dlc-recover.sh`, `ai-dlc-rules-floor.sh` and `ai-dlc-subagent-probe.sh`, and the scripts `gate-checkpoint.sh`, `gate-transition.sh`, `snapshot-update.sh` and `validate-held-stories.sh`. Two more do it where they use the value: `requirements-bookkeeping.sh:71-74` and `validate-gate3-tables.sh:340`, 16 in all.
+- `core/hooks/ai-dlc-recover.sh` on a compact SessionStart in a scratch project, with a snapshot in each candidate directory:
+
+| `AI_DLC_STATE_DIR` | `.recover-fired` | `.ai-dlc-context-nonce` |
+|---|---|---|
+| unset | `_bmad-output/` | `_bmad-output/` |
+| `state` | `state/` | `_bmad-output/` |
+| an absolute path outside the project | in neither directory | not written; the hook printed nothing |
+
+Origin: 7066da2d3 (2026-07-05, v0.11.x), one line in the tmux session driver, `SD="${AI_DLC_STATE_DIR:-_bmad-output}"`. Later programs copied the form one at a time; no release made it a setting for the whole pipeline, and no template, installer text or core rule names it.
+
+**Operator ruling (batch 286, 2026-12-22).** One fixed location, option B: `_bmad-output` only, the variable kept as the per-command wait-beat override. This undoes BL-1032 (0.1132.0), which made `ai-dlc-recover-gate.sh` follow the variable.
+
+Work list:
+
+1. Every non-comment read of the variable in `core/hooks`, `core/scripts` and `core/session-driver` becomes the literal, except in `wait-for-deliverable.sh`. `partition-document.sh` loses its first resolution step, the variable; `rotate-gate-adjudication.sh` keeps `--state-dir`. Comments saying the variable moves the state directory are corrected.
+2. `wait-for-deliverable.sh`: the variable moves beat counters, join epochs and settle records only. The spawn ledger and the snapshot are read from `<root>/_bmad-output`. `--dispatch-ts <id>` takes an optional `--ledger <file>`, and any other mode refuses that flag with exit 64. `--progress-path` refuses a path that equals or contains either directory.
+3. The two internal uses become arguments: `gen-round-briefs.sh` passes `--state-dir` to `join-remediator-shards.sh`, which takes it only with `--seat-round`; `validate-artifact-budget.sh` passes `--ledger` to the resolver. The generator's test for an older join, one whose seat check it must skip, now looks for `--state-dir)` in the join's text.
+4. The 12 shipped prose lines that spell `${AI_DLC_STATE_DIR:-_bmad-output}` say `_bmad-output`. The three beat calls that set the variable for one command stay (`implementation.md` 646, `code-reviewer.md` 225, `appendix/qa-shard.md` 75).
+5. Invariant I136 in `scripts/validate-enforcement-map.sh`: a non-comment line naming the variable, in a file under `core/` outside `core/fixtures/` or under `templates/`, fails the push unless the file is `wait-for-deliverable.sh` or the line is step or role prose setting it for one command (`AI_DLC_STATE_DIR=<`). The arm refuses when it scanned no file or did not see `wait-for-deliverable.sh`'s own read.
+6. Fixture cells follow the new behaviour, as listed next.
+
+Cells dropped or changed, with what still covers each:
+
+| Cell | Asserted | Change | Survivor |
+|---|---|---|---|
+| `document-partition` A44 | the variable is honoured; the same path from the root and a subdirectory | first half inverted: with the variable set the path is still under `_bmad-output` | second half unchanged |
+| `gate-resume` forced-statedir | the hooks follow the variable (BL-1032) | inverted: with the variable exported the hooks arm in `_bmad-output` and create nothing in the exported directory | forced |
+| `gate-remediation-deny` MD7, MD8 | the spelling of a nested state directory | dropped | the default-layout cells for a document outside the state directory, and MD6 |
+| `remediator-shard-join` A3 | an absolute citation under a nested state directory | dropped | A1 and A4 for the default layout; CP8 for the cut of the state directory's parent when that is not the project root, which only `--check-part` can still reach |
+| `remediator-shard-join` SJ9 | map, split and join agree under a nested state directory | dropped | SJ1 |
+| `remediator-shard-join` LP2, LP4 | the lane join outside and inside a nested state directory | dropped | LP1, LP3 |
+| `retro-branch-behind-main` receipt-bl993 statedir | the merge record at `state/` | inverted: record and carry at the default | its default cells |
+| `wait-beat-liveness` section 28 `nostate` | the no-ledger refusal, reached through the variable | the ledger sits only in the beat directory, and the refusal names the root's path | the custom-state cells, unchanged |
+| `budget-summary-verdict` FORKLOG | one resolver start per candidate, keyed on the variable | keyed on `--ledger` | the same count assertions |
+| `dispatch-story-probe` drive | the variable isolates `story-transition.sh`'s state | the setting is removed; the world's own repository isolates it | the same cells |
+
+Cells added:
+
+| Cell | Asserted |
+|---|---|
+| `wait-beat-liveness` section 28 | under a separate beat directory holding no ledger, `--dispatch-ts` reads the root's ledger |
+| `wait-beat-liveness` section 28 | `--dispatch-ts <id> --ledger <file>` prints that file's `ts`, not the root ledger's |
+| `wait-beat-liveness` section 28 | `--ledger` on a `--dispatch` beat is refused with exit 64 |
+| `wait-beat-liveness` section 33 | under a separate beat directory the DISPATCH FAILED report quotes the root snapshot's row |
+| `wait-beat-liveness` section 33 | under a separate beat directory a delivery sets the row in the root snapshot, once |
+| `wait-beat-liveness` section 33 | under a separate beat directory `--progress-path _bmad-output` is refused with exit 64 |
+| `wait-beat-liveness` section 33 | `--progress-path /`, which contains every state directory, is refused with exit 64 |
+| `remediator-shard-join` CP8 | `--check-part` on a part in a worktree beside the project root: an absolute `edit:` citation into that worktree, of a file its ledger has no row for, is refused as `cites _bmad-output/...`; the same part citing a file with a row passes. The absolute citation is synthesised: the part the reference consumer recorded in a story worktree on 2026-11-27 cited a relative path |
+| `remediator-shard-join` SRR5 | `--state-dir` without `--seat-round` is refused |
+| `remediator-shard-join` SRG15, SRG16 | the generator judges the state directory `--shard-dir` sits in, not the project's own: an unrowed seat there refuses, and one only in the project's own does not |
+| `remediator-shard-join` SRG17 | the same for an earlier step of a round that cites two |
+| `remediator-shard-join` SRG18 | the same with the join started as a program |
+| `remediator-shard-join` SRG19 | the same for the last step when an earlier step gave no verdict |
+
+I136 exempts `wait-for-deliverable.sh`, so the section 28 and 33 cells are what catch a revert there.
+
+Handed over from BL-1274 (item 3, state-directory paths), line numbers at `2da072af3`:
+
+- Literal prose, no edit: the literal programs make these lines true. The 29 lines of its sweep are `retro.md` 538, 554, 943; `deploy-validate.md` 449; `_gate-procedures.md` 206, 500, 505, 648, 654, 657, 668, 785, 899, 1617, 1841, 1850; `gate-validation.md` 1271, 1777, 1918, 2186, 2333; `architecture.md` 303, 322; `stories-test-strategy.md` 790, 820; `carry-over-evaluation.md` 182; `requirements.md` 294; `rule-13.md` 167; `gate-adjudicator.md` 128. Six more of the same kind are `retro.md` 235, 236, 511, 982 and `deploy-validate.md` 307, 763.
+- The 12 variable-form lines, edited by work item 4: `_gate-procedures.md` 185, 243, 1449; `deploy-validate.md` 124; `gate-validation.md` 171, 2780, 3645; `retro.md` 45, 62, 946; `gate-adjudicator.md` 34; `remediator.md` 85.
+- The directory sweeps `core/scripts/check-owed-derivations.sh:484-486` and `core/scripts/report-propagation-fanout.sh:151-153` already read `_bmad-output`: no edit, and correct once every writer is literal.
+- The hooks that disagreed: `core/hooks/ai-dlc-continue.sh:114` is literal, while `ai-dlc-postcompact.sh:28`, `ai-dlc-handoff-entry.sh:117` and `ai-dlc-context-sensor.sh:85` followed the variable. Work item 1 closes this on the last three.
+
+Code left in place that only a nested, absolute or oddly spelled state directory could make matter, so it is now unreachable or changes nothing (line numbers in this release's tree):
+
+- `core/hooks/ai-dlc-content-seal.sh:80`: the `/*)` arm.
+- `core/hooks/ai-dlc-gate-remediation-guard.sh:869`: the `/*)` arm; at `:970` the `"${STATE_DIR_NAME}"/*` pattern, and at `:996` both that pattern and `"${_STATE_DIR#./}"/*`, each of which repeats the `_bmad-output/*` beside it.
+- `core/scripts/partition-subject.sh:184-185`: the `/*)` arm with its two refusals (the state dir does not exist; it is not under the project root); and the `%/` strip at `:186`.
+- `core/scripts/rotate-gate-adjudication.sh:267`: the `/*)` arm of the default name. The same arm for `--state-dir`, `:257`, is still reached.
+- `core/scripts/gate_adjudication.py:1958`: the `isabs` side.
+- `core/scripts/validate-gate3-tables.sh:187`: the `sed` that escapes dots; the path it reads holds none.
+- `core/scripts/gen-round-briefs.sh:194`: the `gd_s` loop in `grb_sdir_ok`.
+- `core/scripts/join-remediator-shards.sh:2651-2652`: the `/*)` arm with its two refusals, and the `%/` strips at `:2653` and `:3416`. `--seat-round` and `--check-part` can still set an absolute state directory, but they exit by `:2355` and `:2554`, before these lines. The conversions between the root-relative and the ledger spelling (`to_ledger` at `:2656`, and `:2481`, `:2889` and `:2951`) still run and change nothing, because the two spellings are now the same. The cut of the state directory's parent (`:2314-2316`, used at `:2478`) stays reachable: `--check-part` takes the state directory from the part's own path.
+
+Step: pipeline
+
+Related: BL-1032 (undone here), BL-1274 (item 3 handed over; closed in the same release). BL-868: zero tests depend on load.
+
+Provenance: batch 286, found by cluster PROSE (ai-dlc-24), built by cluster STATEDIR, owner ai-dlc-3f; id allocated by the lead.
+
+**LANDED (v0.1362.0).** Batch 286, cluster STATEDIR, owner ai-dlc-3f. Result: every hook, script and driver uses `_bmad-output` under the project root whatever `AI_DLC_STATE_DIR` says, `wait-for-deliverable.sh` alone reads the variable and only for its own beat records, and I136 fails a push that adds another reader. BL-1032's behaviour is undone. A consumer that exports the variable has files to move; the CHANGELOG gives the steps, tried on three scratch projects (exporting `state`, `x/state` and an absolute path) and on no real one.
+
+verify: sh grep -q 'recover-advisor-owed' core/hooks/ai-dlc-recover-gate.sh || exit 9; grep -q 'LEASE_HOME=' core/scripts/wait-for-deliverable.sh || exit 9; command -v jq >/dev/null || exit 9; T=$(mktemp -d) || exit 9; mkdir -p "$T/_bmad-output" && : > "$T/snap.md" && : > "$T/step.md" && printf 'step_file_resolved=1\nsnapshot_path=snap.md\nstep_file=step.md\n' > "$T/_bmad-output/.recover-fired" && cp "$T/_bmad-output/.recover-fired" "$T/fired" || exit 9; j='{"tool_name":"Write","tool_input":{"file_path":"x.md"}}'; c=$(printf '%s' "$j" | env -u AI_DLC_STATE_DIR CLAUDE_PROJECT_DIR="$T" bash core/hooks/ai-dlc-recover-gate.sh 2>/dev/null); case "$c" in *'"deny"'*) ;; *) exit 9 ;; esac; rm -f "$T/_bmad-output"/.recover*; cp "$T/fired" "$T/_bmad-output/.recover-fired" || exit 9; s=$(printf '%s' "$j" | env CLAUDE_PROJECT_DIR="$T" AI_DLC_STATE_DIR=st bash core/hooks/ai-dlc-recover-gate.sh 2>/dev/null); case "$s" in *'"deny"'*) ;; *) exit 1 ;; esac; f=$(grep -rlE '^[[:space:]]*(AI_DLC_STATE_DIR|[^#[:space:]].*AI_DLC_STATE_DIR)' core/hooks core/scripts core/session-driver core/git-hooks); [ "$f" = core/scripts/wait-for-deliverable.sh ] || exit 1
+

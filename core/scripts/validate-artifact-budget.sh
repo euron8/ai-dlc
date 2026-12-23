@@ -1456,8 +1456,8 @@ check_late_dispatch() { # check_late_dispatch <file> <rel> <ledger-dir>
     for c in $cands; do
       case "$seen" in *" $c "*) continue ;; esac
       seen="$seen$c "
-      t="$(AI_DLC_PROJECT_ROOT="$ROOT" AI_DLC_STATE_DIR="$sd" \
-        bash "$LATE_SIBLINGS/wait-for-deliverable.sh" --dispatch-ts "$c" </dev/null 2>/dev/null)" || t=""
+      t="$(AI_DLC_PROJECT_ROOT="$ROOT" \
+        bash "$LATE_SIBLINGS/wait-for-deliverable.sh" --dispatch-ts "$c" --ledger "$sd/spawn-ledger.jsonl" </dev/null 2>/dev/null)" || t=""
       [ -n "$t" ] || continue
       n=$((n + 1)); [ -n "$id" ] || { id="$c"; ts="$t"; }
       case "$tss" in *" $t "*) ;; *) tss="$tss$t "; m=$((m + 1)) ;; esac

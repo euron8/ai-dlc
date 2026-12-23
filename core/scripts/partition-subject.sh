@@ -26,7 +26,7 @@
 # THE SUBJECT (two files, stems in brackets)
 #   [SPEC]                 <state>/specs/s<N>/*/SPEC.md -- EXACTLY one match, else refused
 #   [prd]                  <state>/planning-artifacts/prd.md
-#   <state> is `${AI_DLC_STATE_DIR:-_bmad-output}`. Every file must exist.
+#   <state> is `_bmad-output`. Every file must exist.
 #
 # THE BASE, AND THE MANIFEST THAT HOLDS IT
 #   The base is `git merge-base <trunk> HEAD`, trunk `${AI_DLC_TRUNK:-main}` (as
@@ -179,7 +179,7 @@ PS_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 }
 # --- end AI_DLC_ROOT --------------------------------------------------------
   ROOT="$(cd "$PS_ROOT" 2>/dev/null && pwd -P)" || refuse "the project root $PS_ROOT does not exist"
-  _SD="${AI_DLC_STATE_DIR:-_bmad-output}"
+  _SD="_bmad-output"
   case "$_SD" in
     /*) _sdp="$(cd "$_SD" 2>/dev/null && pwd -P)" || refuse "the state dir $_SD does not exist"
         case "$_sdp" in "$ROOT"/*) SREL="${_sdp#"$ROOT"/}" ;; *) refuse "the state dir $_SD is not under the project root $ROOT" ;; esac ;;

@@ -99,7 +99,7 @@
 #     a Resume table can narrow the mandate, so the breadcrumb can fall on a chunk before the end,
 #     and the lead's later chunks must not complete that record into a leave. A later whole Read
 #     attempt of `x` re-arms it. The breadcrumb is read where its one writer puts it, under the state dir
-#     (recover-gate resolves AI_DLC_STATE_DIR as this hook does).
+#     (`_bmad-output`, in recover-gate as in this hook).
 #     A breadcrumb naming another step stays until the next recovery clears it; after a forced
 #     exemption a forgotten close stands until the lead's next genuine whole Read of another step.
 # Replayed over 160 lead and 6207 subagent transcripts in time order this rule made one close, 3 s
@@ -117,7 +117,7 @@ hed_main() {
 set -u
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
-STATE_DIR="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE_DIR="${PROJECT_DIR}/_bmad-output"
 
 INPUT="$(cat 2>/dev/null || true)"
 [ -n "$INPUT" ] || exit 0

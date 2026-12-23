@@ -19,6 +19,65 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1362.0] - 2026-12-22
+
+### All pipeline state lives in `_bmad-output`; an exported `AI_DLC_STATE_DIR` no longer splits it (BL-1353)
+
+- For a consumer that does not set `AI_DLC_STATE_DIR`: no state file moves, and there is nothing to do.
+- For a consumer that exports it, before: 39 shipped programs used the variable and the rest always used `_bmad-output`, so the state was split between two directories. For example, the snapshot was written to the exported directory while the stop hook read the one in `_bmad-output`. An absolute value was worse: 16 of the 39 joined it onto the project root, so they created `<project root>/<that absolute path>` and wrote their state there, a third place.
+- After: every hook, script and the session driver reads and writes `_bmad-output` under the project root, whatever the variable says.
+- This undoes BL-1032 (0.1132.0), which made the recover gate follow the variable. The gate reads `_bmad-output` again, and now so does every other hook.
+
+### `AI_DLC_STATE_DIR` is only a per-command setting for wait beats (BL-1353)
+
+- For a lead or a teammate running `wait-for-deliverable.sh`: setting the variable on that one command still moves the beat's own counters, join epochs and settle records, as the step and role files tell you to. The spawn ledger and the pipeline snapshot are now always read from `_bmad-output`, so a beat with its own directory can resolve `--dispatch`.
+- `--progress-path` refuses a path that is, or contains, either the beat's directory or `_bmad-output`.
+- Fixed: `--progress-path /` was accepted, and the beat then searched the whole disk. It is now refused with exit 64.
+- `--dispatch-ts <id>` takes an optional `--ledger <file>`; every other mode refuses that flag with exit 64. `join-remediator-shards.sh` takes `--state-dir` with `--seat-round` only. Both replace places where one script set the variable to pass a path to another.
+- `partition-document.sh` no longer offers the variable as a way to name the state directory; give it a path under `planning-artifacts/s<N>/`.
+- Twelve lines of step and role text that spelled `${AI_DLC_STATE_DIR:-_bmad-output}` now say `_bmad-output`.
+
+### If you export `AI_DLC_STATE_DIR`: move your state once (BL-1353)
+
+Do this before the next pipeline command, with no gate, review round or repair round open.
+
+1. Find the old directories. One is the directory you exported. If the value was absolute, there is a second, `<project root>/<that absolute path>`, which holds the files 16 programs wrote, the spawn ledger and the gate checkpoints among them. For each, note its parent directory's physical path (`pwd -P` there).
+2. Move every file of each old directory into `_bmad-output`, dotfiles included, keeping subdirectories and leaving `.wait-beats/` and `.beat-inflight` behind. The same file can exist in two or three of these places:
+   - a `.jsonl` ledger: keep every copy's rows, merged by `ts`;
+   - an append-only log such as `pipeline-continuation-log.md`: keep every copy's entries, in time order;
+   - any other file: compare the copies and keep the current one.
+3. In `_bmad-output/planning-artifacts/.artifact-writes.jsonl`, make two changes and leave everything else as it is:
+   - where `path` starts with the last part of the old directory's name (`state/` for `x/state`), replace that part with `_bmad-output/`;
+   - where `root` is a parent you noted in step 1, replace it with the project root's physical path. This matters for a nested directory as well as one outside the project. If you skip it, `content-seal.sh --check` passes a changed file without a word.
+4. Unset the variable.
+
+These steps were tried on three scratch projects, exporting `state`, `x/state` and an absolute path outside the project. The programs of 0.1352.0 wrote the spawn ledger, a gate checkpoint and the write records; the two copies of the continuation log were written by hand. After the steps, this version's programs found the spawn ledger's rows from both places and the gate checkpoint, and `content-seal.sh --check` named a shard changed after it was recorded and said nothing about an unchanged one. No real project was migrated.
+
+### A push that adds another reader of `AI_DLC_STATE_DIR` fails (BL-1353)
+
+- For anyone changing this repository: `scripts/validate-enforcement-map.sh` gains I136. It fails a non-comment line naming the variable under `core/` (fixtures aside) or `templates/`, except in `wait-for-deliverable.sh` and in step or role text that sets it for one command.
+
+### The 0.1298.0 note names the third refusal of a pre-reviewer dispatch (BL-1274)
+
+- Text only: that note now says the dispatch guard also refuses when the definition's model or effort differs from the consumer's configuration.
+
+
+### When the enforcement-map test loses a finding, it now says why (BL-1363)
+
+- For people working on this repo; nothing here is installed on a consumer. The test `enforcement-map-derivations` failed once on a busy machine, on a change that touched nothing it reads. It said only that the validator "did NOT report it", which is also what a real regression prints.
+- Every failure in that test that judges a validator run now prints the run's exit status and everything it wrote. A run that ends without a readable verdict, such as one that could not start a process, is reported as a broken test and not as a missed finding.
+- `scripts/validate-enforcement-map.sh` now exits 2 with a `tool-fail:` line in two cases it used to pass over: when its check of the steering-budget verdicts (I117) cannot read a file it judges, and when any finding could not be written out. The first could end in a clean `OK:`.
+- One of the validator's checks could print a `FAIL:` line and still exit 0, so a push would have passed over it: I63, for a file the layer contract names as a clause's home but does not pin as one. It now fails the run.
+- The cause of that one failure is not known, so a busy machine can still turn this test red. BL-1363 stays open with what was ruled out, what is still possible and where else the same gap exists.
+
+
+### Two tests re-run when a script they load changes, and a third no longer miscounts processes (BL-878, PARTIAL)
+
+- For anyone running the fixture suite: `look-sh` and `remediator-shard-join-b` load `wfd-start-of.sh`, the helper that reads a process's start time, but did not list it as an input. A change to that helper did not re-run them. Both now list it.
+- The `consumer-suite-pool` test checks that a unit the push killed has left no process behind. It counted a process as alive if it could still be signalled, which is also true of one that has exited and not been cleaned up yet, and of an unrelated process that was given the same number. The test could then fail on a correct push hook, and it sent a kill signal to that unrelated process.
+  It now counts only its own processes that are really still there, and signals no others. Two of its failure messages also show what the push printed for that unit.
+- Each of the three tests runs once after the update. No shipped script or hook changes.
+
 ## [0.1361.0] - 2026-12-22
 
 ### A pull no longer reports an earlier pull's answered conflicts as its own (BL-1355)
@@ -1328,7 +1387,7 @@ Records only: `docs/backlog.md` and one committed analysis output. No code, step
 ### A dev pre-reviewer dispatch no longer repeats the role-file instruction the rendered definition already carries (BL-1187)
 
 - Dev's dispatch of the pre-reviewer no longer includes the "Your operating contract is `.claude/team-roles/pre-reviewer.md`. Read it and follow it as your FIRST action" line. The dispatch selects the rendered pre-reviewer definition, which carries the contract, so the line made each pre-reviewer read a file it already held. Measured on graph's s324: 23 dispatches, 22 such Reads, about $0.15 a sprint.
-- For a consumer: a pre-reviewer dispatch is now carried by the rendered definition alone. If the consumer has no bound pre-reviewer definition, or the definition's body names another role's contract, the dispatch guard refuses the dispatch with its usual re-send/re-render message, as it already does for every other definition-selected dispatch. In s324 that refusal fired 0 times against 663 such dispatches.
+- For a consumer: a pre-reviewer dispatch is now carried by the rendered definition alone. If the consumer has no bound pre-reviewer definition, or the definition's body names another role's contract, or its model or effort differs from the consumer's configuration, the dispatch guard refuses the dispatch with its usual re-send/re-render message, as it already does for every other definition-selected dispatch. In s324 that refusal fired 0 times against 663 such dispatches.
 - Not changed: the guard still injects the standing line when the session's definition snapshot is stale. Stripping the line from other dispatches was sized at about $4.5 a sprint ($1.9 after 0.1276.0) and not built.
 
 ### The ceiling on how much of a document a repair may rewrite stays at 25% (BL-1175)

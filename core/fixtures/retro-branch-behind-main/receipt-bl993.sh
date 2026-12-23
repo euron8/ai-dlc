@@ -26,9 +26,9 @@
 #   multiline  the block's record with a blank line and a CORRECTION line appended and committed.
 #              PASS when Step 1 exits 3 on `CARRY: HARD_BLOCK underivable` naming the 3 lines and
 #              `record-merge 900 7 P M`, the retro branch holds only origin/main, and gh is silent.
-#   statedir   record and carry with AI_DLC_STATE_DIR=state. PASS when the record is at
-#              state/implementation-artifacts/s900/, absent at the default path, and Step 1 carries
-#              from it with the gh log empty.
+#   statedir   record and carry with AI_DLC_STATE_DIR=state exported. PASS when the record is at the
+#              default path, no `state` exists in either clone or at the sprint tip, and Step 1 carries
+#              from the record with the gh log empty.
 #
 # Exit 0 when every cell PASSes, 1 when any FAILs, 9 when it cannot measure: no retro.md, no
 # Step 1 block in it, no deploy-validate.md, or a world that did not build. The step files are $1
@@ -87,7 +87,7 @@ DVRUN="$(dirname "$RETRO_OPEN")/deploy-validate-run.sh"
     | sed -e "s@bash scripts/ai-dlc/deploy-validate-run.sh@bash $DVRUN@"; } > "$W/record.tmpl"
 
 # world <name> <block|bad> -> builds $W/<name>-c (the retro clone) and sets P, M, ROUT. A non-empty
-# SD is the AI_DLC_STATE_DIR the record block and Step 1 run under; empty runs both on the default.
+# SD is the AI_DLC_STATE_DIR the record block and Step 1 run under; empty leaves it unset.
 SD=""
 STALE=""
 world() {
@@ -204,15 +204,16 @@ fi
 if [ -s "$W/record.tmpl" ]; then
   SD=state
   world sd block
-  have="$(git -C "$W/sd-c" show "origin/$SB:state/implementation-artifacts/s900/sprint-pr-merge.txt" 2>/dev/null)"
-  dflt="$(git -C "$W/sd-c" show "origin/$SB:$REC" 2>/dev/null)"
+  have="$(git -C "$W/sd-c" show "origin/$SB:$REC" 2>/dev/null)"
   cout="$(step1 sd)"; g="$(ghcalls)"
   SD=""
+  moved="$(git -C "$W/sd-c" ls-tree --name-only "origin/$SB" state)"
+  for k in d c; do [ ! -e "$W/sd-$k/state" ] || moved="$moved sd-$k/state"; done
   want="CARRY: 4 commit(s) past PR head $P (merged PR #7, from the sprint-merge record) carried onto the retro branch"
-  if [ "$have" = "7 $P $M" ] && [ -z "$dflt" ] && grep -qxF "$want" <<<"$cout" && [ "$g" = silent ]; then
-    echo "CELL statedir PASS under AI_DLC_STATE_DIR=state the record is written and read at state/, never at the default"
+  if [ "$have" = "7 $P $M" ] && [ -z "$moved" ] && grep -qxF "$want" <<<"$cout" && [ "$g" = silent ]; then
+    echo "CELL statedir PASS with AI_DLC_STATE_DIR=state exported the record is written and read at the default path and nothing is created at state/"
   else
-    echo "CELL statedir FAIL state/ holds [${have:-nothing}], default holds [${dflt:-nothing}], gh $g; $(grep -m1 '^CARRY: ' <<<"$cout" || echo 'no CARRY line')"; fail=1
+    echo "CELL statedir FAIL the default path holds [${have:-nothing}], created at state/ [${moved:-nothing}], gh $g; $(grep -m1 '^CARRY: ' <<<"$cout" || echo 'no CARRY line')"; fail=1
   fi
 else
   echo "CELL statedir FAIL no record block to run under a non-default AI_DLC_STATE_DIR"; fail=1

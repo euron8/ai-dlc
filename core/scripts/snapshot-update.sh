@@ -112,7 +112,7 @@
 #                                arguments. <utc> is YYYY-MM-DDTHH:MM:SSZ, <nonce> is [A-Za-z0-9_-]
 #   --init <step-file> <sprint-id>  render the seven-section skeleton into an EMPTY (or absent)
 #                                snapshot; <step-file> must be non-empty, <sprint-id> digits
-# --snapshot defaults to <root>/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md, the root
+# --snapshot defaults to <root>/_bmad-output/pipeline-snapshot.md, the root
 # found by walking up for a marker (never by counting `..`).
 #
 # THE SKELETON'S ONE SOURCE is render_skeleton below. steps/route.md names this op and does not
@@ -389,7 +389,7 @@ while [ $# -gt 0 ]; do
 done
 SU_PARSING=0
 [ "$nops" -gt 0 ] || refuse "no op given; pass at least one op (see --help)"
-[ -n "$SNAP" ] || SNAP="${SU_ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}/pipeline-snapshot.md"
+[ -n "$SNAP" ] || SNAP="${SU_ROOT}/_bmad-output/pipeline-snapshot.md"
 if [ ! -f "$SNAP" ]; then
   [ "$FIRSTOP" = init ] || refuse "no snapshot at $SNAP; pass --snapshot <path> naming the existing snapshot, or make --init the first op to create it"
 fi

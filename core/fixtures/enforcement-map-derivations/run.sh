@@ -251,18 +251,47 @@ run_map() {
   return "$rm_rc"
 }
 
-# sel_guard <rc> <id> <output> — a validator exit of 2 is a SELECTION failure and never an
-# invariant violation: an id no arm declares, a malformed flag, or a generated subprogram
-# that returned without reaching the verdict block. Nothing was checked, so it must not be
-# scored as a mutant surviving OR as one dying; both readings are false, and the second is
-# the dangerous one because it prints `ok`.
+# show_run <rc> <output> — a run's exit status and its WHOLE captured output, printed under a
+# `bad` line. scripts/seed-verdict-store.sh passes exactly this prefix through its red filter.
+# Bash builtins only, so a box that cannot start a process still prints it.
+show_run() {
+  local nl=$'\n'
+  printf '      | exit status: %s\n' "$1"
+  if [ -z "$2" ]; then
+    printf '      | the captured output was EMPTY\n'
+    return 0
+  fi
+  printf '      | %s\n' "${2//$nl/$nl      | }"
+}
+
+# sel_guard <rc> <id> <output> — accept only a run that reached a verdict AND printed it: exit 0
+# with the `OK:` line and no line starting `FAIL:`, or exit 1 with a line starting `FAIL:`. Exit 0
+# beside a `FAIL:` line is a finding the exit status did not count. Exit 2 is a selection failure (an
+# id no arm declares, a malformed flag, a generated subprogram that returned without reaching the
+# verdict block) or a tool failure (something the validator could not read or write). Any other
+# pair is a run whose output does not carry its own verdict. None of them may be scored as a
+# mutant surviving OR as one dying; both readings are false, and the second is the dangerous one
+# because it prints `ok`.
 #
 # CALLED FROM THE ASSERTION'S OWN FRAME, NEVER INSIDE `$( )`. An `exit` inside a command
 # substitution leaves the subshell and the run continues; the `bad` line would be captured
 # into the caller's output variable instead of being printed.
 sel_guard() {
-  [ "$1" = "2" ] || return 0
-  bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms $2' exited 2. That is a selection or usage failure, never an invariant violation, so NOTHING was checked here and this is not a surviving mutant. The validator said: $3"
+  local nl=$'\n'
+  case "$1" in
+    0) case "$nl$3" in
+         *"${nl}FAIL:"*)
+           bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms $2' exited 0 with a FAIL: line in its output, so its exit status did not count a finding it printed and nothing can be read from it." ;;
+         *"OK: enforcement-map.yaml in sync with"*) return 0 ;;
+         *)
+           bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms $2' exited 0 without its OK: line, so its output does not carry its verdict and nothing can be read from it." ;;
+       esac ;;
+    1) case "$nl$3" in *"${nl}FAIL:"*) return 0 ;; esac
+       bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms $2' exited 1 without a FAIL: line, so the finding it counted is not in its output and this is not a surviving mutant." ;;
+    2) bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms $2' exited 2. That is a selection, usage or tool failure, never an invariant violation, so this run gave no verdict and this is not a surviving mutant." ;;
+    *) bad "FIXTURE BROKEN — 'validate-enforcement-map.sh --arms $2' exited $1, which is not one of its verdicts, so nothing can be read from it." ;;
+  esac
+  show_run "$1" "$3"
   exit 2
 }
 
@@ -294,7 +323,8 @@ assert_fires() {
   sel_guard "$rc" "$id" "$out"
   case "$out" in
     *"$want"*) ok "$label" ;;
-    *)         bad "$label — the validator did NOT report it. The predicate no longer reaches this subject, and a corpus it cannot see reads exactly like a corpus with nothing wrong in it." ;;
+    *)         bad "$label — the validator did NOT report it. The predicate no longer reaches this subject, and a corpus it cannot see reads exactly like a corpus with nothing wrong in it."
+               show_run "$rc" "$out" ;;
   esac
 }
 
@@ -336,16 +366,17 @@ assert_fires_n() {
   case "$out" in
     *"$want"*) ;;
     *) bad "$label — $id did NOT report it. The predicate no longer reaches this subject, and a corpus it cannot see reads exactly like a corpus with nothing wrong in it."
-       grep '^FAIL:' <<<"$out" | cut -c1-160 | sed 's/^/          | /'
+       show_run "$rc" "$out"
        return ;;
   esac
   if [ "$n" -ne "$want_n" ]; then
     bad "$label — it fired, but the run produced $n finding(s) where $want_n was expected. Two of $id's three directions moving on one mutation means they share a subject and one of them is vacuous."
-    grep '^FAIL:' <<<"$out" | cut -c1-160 | sed 's/^/          | /'
+    show_run "$rc" "$out"
     return
   fi
   if [ "$n_arm" -ne "$n" ]; then
     bad "$label — $n_arm of $n finding(s) name $id. The rest came from somewhere other than the arm under test, so the count above is not a statement about it."
+    show_run "$rc" "$out"
     return
   fi
   ok "$label"
@@ -377,11 +408,12 @@ assert_silent() {
   case "$out" in
     *"OK: enforcement-map.yaml in sync with"*) ;;
     *) bad "$label — the validator printed no verdict line, so it did not reach the end of its run and this silence is not evidence that $id acquitted anything."
+       show_run "$rc" "$out"
        return ;;
   esac
   if [ "$n" -ne 0 ]; then
     bad "$label — the run produced $n finding(s) where the seeded token was supposed to be acquitted. $id is reporting on a tree the exclusion is meant to cover."
-    grep '^FAIL:' <<<"$out" | cut -c1-160 | sed 's/^/          | /'
+    show_run "$rc" "$out"
     return
   fi
   ok "$label"
@@ -514,12 +546,21 @@ cr_enum_unseen() {
 # nothing whatever about the arms it did not run, so an `--arms` control would license the
 # assertions below against a validator that could still be failing anywhere else. It carries
 # no `_i<id>_` segment, which is how the selection control below knows it is exempt.
+#
+# A pass is exit 0 with the `OK:` line and no line starting `FAIL:`; exit 0 alone is not a verdict.
 A00_control() {
+  local out rc clean=0 nl=$'\n'
   fresh_t
-  if run_map "" >/dev/null 2>&1; then
+  out="$(run_map "" 2>&1)"; rc=$?
+  case "$nl$out" in
+    *"${nl}FAIL:"*) ;;
+    *"OK: enforcement-map.yaml in sync with"*) [ "$rc" -ne 0 ] || clean=1 ;;
+  esac
+  if [ "$clean" -eq 1 ]; then
     ok "unmutated seed passes (the assertions below mean something)"
   else
     bad "FIXTURE BROKEN — the unmutated seed does not pass validate-enforcement-map.sh. Every assertion below would be a false pass."
+    show_run "$rc" "$out"
     exit 2
   fi
 }
@@ -635,9 +676,9 @@ A07_i16_seed_root_resolution_depth() {
 # nothing it reads comes from another arm.
 A08_i79_band_is_derived() {
   fresh_t
-  local base_n moved_n base_out moved_out rc
-  base_out="$(run_map I79)"; rc=$?
-  sel_guard "$rc" I79 "$base_out"
+  local base_n moved_n base_out moved_out base_rc rc
+  base_out="$(run_map I79)"; base_rc=$?
+  sel_guard "$base_rc" I79 "$base_out"
   base_n="$(sed -n 's/.*I79: \([0-9]*\) rule(s).*/\1/p' <<<"$base_out")"
   if edit "$t/core/scripts/validate-reattach-budget.sh" \
         '/^BUDGET=/ { print "BUDGET=\"${AI_DLC_REATTACH_BUDGET:-2500}\""; next } { print }'; then
@@ -648,6 +689,10 @@ A08_i79_band_is_derived() {
       ok "I79: halving the re-attach window GROWS the band ($base_n -> $moved_n) — it is derived, not hardcoded"
     else
       bad "I79: the band did not move when the window changed (base='$base_n' moved='$moved_n') — it is hardcoded, and a rule inserted into the band would never be scanned"
+      printf '      | the run on the unedited window:\n'
+      show_run "$base_rc" "$base_out"
+      printf '      | the run on the halved window:\n'
+      show_run "$rc" "$moved_out"
     fi
   fi
 }
@@ -720,7 +765,8 @@ A14_i79_gap_count_is_reported() {
   sel_guard "$rc" I79 "$out"
   case "$out" in
     *"declared carrier gap(s)."*) ok "I79: the declared-gap count is reported, not silently accepted" ;;
-    *) bad "I79: no gap count in the output — an accepted gap reads exactly like full coverage" ;;
+    *) bad "I79: no gap count in the output — an accepted gap reads exactly like full coverage"
+       show_run "$rc" "$out" ;;
   esac
 }
 
@@ -777,15 +823,17 @@ A45_i79_neighbour_rule_edit_is_silent() {
     case "$out" in
       *"I79 carrier stamps: "[1-9]*" rule(s) stamp-bound to a .claude/rules/ carrier."*) ;;
       *) bad "I79: an edit to Rule 24 printed no stamp-bound count of at least one — the corpus loop never reached the stamp comparison, so its silence says nothing"
+         show_run "$rc" "$out"
          return ;;
     esac
     case "$out" in
       *"the rule body moved"*|*"the carrier moved"*|*"AND carrier moved"*)
-        bad "I79: an edit to Rule 24 was REPORTED as Rule 23 drifting — the stamp hashes more than Rule 23's own span, so every neighbouring edit will demand a re-stamp" ;;
+        bad "I79: an edit to Rule 24 was REPORTED as Rule 23 drifting — the stamp hashes more than Rule 23's own span, so every neighbouring edit will demand a re-stamp"
+        show_run "$rc" "$out" ;;
       *)
         if [ "$rc" -ne 0 ] || [ "$n" -ne 0 ]; then
           bad "I79: an edit to Rule 24 produced rc=$rc and $n finding(s); the neighbouring rule is not the stamp's subject"
-          grep '^FAIL:' <<<"$out" | cut -c1-160 | sed 's/^/          | /'
+          show_run "$rc" "$out"
         else
           ok "I79: an edit to Rule 24, the neighbour, leaves the Rule 23 stamp silent and still stamp-bound"
         fi ;;
@@ -1005,6 +1053,7 @@ A27b_i33b_resets_state_per_file() {
 # walk-up beside it — same variable, same braces, differing only in whether the brace closes
 # before `/../` — must be. A29's own remedy text is the model.
 A27c_i33b_pattern_substitution_is_not_a_walk() {
+  local out rc
   fresh_t
   mkdir -p "$t/core/fixtures/zz-i33b-patsub" 2>/dev/null
   # The near-miss: a dirname variable used in pattern substitution. Not a walk.
@@ -1016,8 +1065,8 @@ A27c_i33b_pattern_substitution_is_not_a_walk() {
     bad "FIXTURE BROKEN — the I33b pattern-substitution seed could not be written, so neither direction below was tested."
     return
   fi
-  out="$(run_map I33b 2>&1)"
-  sel_guard "$?" I33b "$out"
+  out="$(run_map I33b 2>&1)"; rc=$?
+  sel_guard "$rc" I33b "$out"
   # EVERY FAIL GOES THROUGH `bad`, NEVER A RAW printf. The worker's exit is `$fails`, so a FAIL
   # line printed around it leaves the worker at 0 and the parent never reads the line: this arm
   # shipped that way and would have printed FAIL inside a shard that reported PASS.
@@ -1029,10 +1078,12 @@ A27c_i33b_pattern_substitution_is_not_a_walk() {
   # arm; the redirect goes at the end of the grep and the pipe disappears.
   if grep -q 'zz-i33b-patsub' <<< "$out"; then
     bad 'I33b named zz-i33b-patsub: `${A/../foo}` is bash pattern substitution, not a walk up into a sibling subtree, and reporting it is the false positive the batched grammar exists to have removed'
+    show_run "$rc" "$out"
     return 1
   fi
   if ! grep -q 'zz-i33b-braced' <<< "$out"; then
     bad 'I33b did NOT name zz-i33b-braced: `${A}/../` IS a walk up from a dirname variable, so the silence above is the predicate matching nothing rather than discriminating'
+    show_run "$rc" "$out"
     return 1
   fi
   ok 'I33b `${A/../foo}` is acquitted while `${A}/../` one property apart is REPORTED'
@@ -2024,7 +2075,7 @@ $FN
 # A01's seeded offender, so the passing and the refusing inputs differ by one manifest token,
 # and the two `--arms` answers are required to differ, so two empty runs cannot agree into a pass.
 emd_twins() {
-  local k ok_all=1 why=""
+  local k s ok_all=1 why=""
   seed_tree
   trap 'rm -rf "$WORK"' EXIT
   seed_once "$WORK"
@@ -2034,6 +2085,7 @@ emd_twins() {
     local k="$1" ur=0 cr=0; shift
     ( fx_inproc "$VEM_TREE/scripts/validate-enforcement-map.sh"; vem_entry "$@" ) > "$WORK/tw.$k.uo" 2> "$WORK/tw.$k.ue" || ur=$?
     FXCELL="cli-$k" bash "$t/scripts/validate-enforcement-map.sh" "$@" > "$WORK/tw.$k.co" 2> "$WORK/tw.$k.ce" || cr=$?
+    printf '%s' "$ur" > "$WORK/tw.$k.urc"
     printf '%s' "$cr" > "$WORK/tw.$k.rc"
     if cmp -s "$WORK/tw.$k.uo" "$WORK/tw.$k.co" && cmp -s "$WORK/tw.$k.ue" "$WORK/tw.$k.ce" && [ "$ur" = "$cr" ]; then
       return 0
@@ -2056,6 +2108,20 @@ emd_twins() {
     ok "TWIN the in-process vem_entry equals bash <validator> byte-for-byte (stdout, stderr, exit) on a whole-file pass (rc 0), an --arms I3 pass (rc 0) and an --arms I3 refusal (rc 1)"
   else
     bad "TWIN the in-process vem_entry differs from the CLI:$why"
+    for k in full-pass arms-pass arms-refuse; do
+      for s in uo ue co ce; do
+        case "$s" in
+          uo) printf '      | cell %s, in-process, stdout:\n' "$k" ;;
+          ue) printf '      | cell %s, in-process, stderr:\n' "$k" ;;
+          co) printf '      | cell %s, CLI, stdout:\n' "$k" ;;
+          ce) printf '      | cell %s, CLI, stderr:\n' "$k" ;;
+        esac
+        case "$s" in
+          u*) show_run "$(<"$WORK/tw.$k.urc")" "$(<"$WORK/tw.$k.$s")" ;;
+          c*) show_run "$(<"$WORK/tw.$k.rc")" "$(<"$WORK/tw.$k.$s")" ;;
+        esac
+      done
+    done
   fi
   [ "$fails" -eq 0 ] || exit 1
   exit 0

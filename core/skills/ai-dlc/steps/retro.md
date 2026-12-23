@@ -42,7 +42,7 @@ bash scripts/ai-dlc/retro-open.sh <sprint-branch> <N>
 `retro-open.sh` cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
 (the name MUST contain `sprint-<N>`; `scripts/ai-dlc/validate-mandatory-rules.sh` expects it) and
 carries onto it every sprint commit made after the sprint PR's head; it never moves local `main`. The PR head comes from the
-sprint-merge record `${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s<N>/sprint-pr-merge.txt`
+sprint-merge record `_bmad-output/implementation-artifacts/s<N>/sprint-pr-merge.txt`
 that deploy-validate Step 2 commits (`<PR number> <PR head sha> <squash sha>`); a sprint with no record
 derives it by tree match, then by one `gh pr list`. The script owns every refusal and prints one
 `CARRY:` line. It writes no snapshot and files no escalation (the Tier 1 filing on a
@@ -59,7 +59,7 @@ at a path that `main` or `origin/main` tracks and `HEAD` does not, and exits 0. 
 **Tracked dirt under the state dir is committed on the sprint branch, and other tracked dirt that
 the trunk changes is refused.** First, any tracked change (working tree or index) at a path `origin/main`
 changes prints a `DIRTY <path>` line under a `HARD_BLOCK dirty` line, and nothing moves; a path under
-`${AI_DLC_STATE_DIR:-_bmad-output}/` is exempt only when HEAD is the sprint branch. Then, with HEAD
+`_bmad-output/` is exempt only when HEAD is the sprint branch. Then, with HEAD
 on the sprint branch, `retro-open.sh` commits every tracked change under the state dir as one commit
 `chore(s<N>): bookkeeping before retro carry`, prints `BOOKKEEPING <sha> <k> path(s)`, and the carry
 takes that commit onto the retro branch.
@@ -943,7 +943,7 @@ write-only, rotation is unconditional and per-sprint.
 **The retro scratch directory is removed once, after its last reader.** `_bmad-output/retro-artifacts/`
 holds this step's dispatch inputs (the analyst draft and gaps carrier, the close-out tables); the
 Step 4a tables and the analyst draft are read through Step 6. `retro-close.sh finish` (Step 7a-post)
-removes `${AI_DLC_STATE_DIR:-_bmad-output}/retro-artifacts`; nothing deletes it earlier, and no
+removes `_bmad-output/retro-artifacts`; nothing deletes it earlier, and no
 other step writes there.
 
 **Two more logs rotate at Step 7a-post, not here.** `gate-log.md` and

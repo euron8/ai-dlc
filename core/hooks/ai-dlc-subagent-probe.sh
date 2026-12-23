@@ -38,7 +38,7 @@
 # `"isSidechain":true` and none carries `false`; the 233 session files at the top
 # level are the exact complement, 233 false and 0 true.
 #
-# EMITS  ${AI_DLC_STATE_DIR:-_bmad-output}/subagent-context.jsonl
+# EMITS  _bmad-output/subagent-context.jsonl
 #   {v, ts, sprint, agent_id, model, role, turns, peak_tokens, compactions, duration_s,
 #    effort, definition, tool_use_id, transcript_version}
 # One line per teammate completion. Append-only. Read it with:
@@ -47,7 +47,7 @@
 #   jq -s 'map(select(.duration_s>900))'    <- the long tail
 #   jq -s 'map(select(.duration_s>900 and (.turns/(.duration_s/60))<1))'
 #                                           <- long AND barely turning: stalled, not working
-# ALSO   ${AI_DLC_STATE_DIR:-_bmad-output}/.subagent-final/<agent_id>.txt  (transient)
+# ALSO   _bmad-output/.subagent-final/<agent_id>.txt  (transient)
 #   the teammate's `last_assistant_message`, capped -- see THE FINAL MESSAGE below.
 # `role` is null when the transcript's opening records do not carry it, and
 # `duration_s` is null when no dispatch row matched; a null is "not observed",
@@ -82,7 +82,7 @@ INPUT="$(cat 2>/dev/null || true)"
 [ -n "$INPUT" ] || exit 0
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
-STATE_DIR="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE_DIR="${PROJECT_DIR}/_bmad-output"
 SNAPSHOT_FILE="${STATE_DIR}/pipeline-snapshot.md"
 OUT="${STATE_DIR}/subagent-context.jsonl"
 

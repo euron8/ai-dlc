@@ -21,8 +21,8 @@
 #            check (fz_diff) admits a change to exactly these paths, so a Check 7 docs repair past the pin is no VOID.
 #   --sprint, --lead-root  required by check 7, never defaulted (exit 2 without them). Check 7's arm C reads the lead
 #            checkout's WORKING TREE as files (its sprint-status.yaml is uncommitted lead state) through the sibling
-#            `sprint-status.sh list-stories --resolved --root <lead-root>`. Paths honour AI_DLC_STATE_DIR (default
-#            _bmad-output); sprint-status.sh reads _bmad-output only, so under another state dir arm C refuses (exit 2).
+#            `sprint-status.sh list-stories --resolved --root <lead-root>`. Every state path is under
+#            _bmad-output, the one state dir sprint-status.sh reads.
 #
 # Output (one line, the generic gate program's native-arm protocol):
 #   GATE-ARM <id> <PASS|FAIL|SKIP> examined=<n> <path:line | reason=<tok> | ok> <message>
@@ -183,7 +183,7 @@ sdir="${story%/*}"
 # c7_reads: check 7's worktree read set at the head, the ONE source for check 7 and for 7-reads. $tmp/r: the planning
 # artifacts the story names (itself excluded); $tmp/arch: the architecture docs present at the head.
 c7_reads() {
-  sd="${AI_DLC_STATE_DIR:-_bmad-output}"; pa="$sd/planning-artifacts"
+  sd="_bmad-output"; pa="$sd/planning-artifacts"
   pa_re="$(printf '%s' "$pa" | sed 's/\./\\./g')"
   # A fenced line (the FINDING GRAMMAR's FENCE RULE, merge-adversarial-shards.sh parse_shard, byte copy) names no input.
   # A fence still open at the end fences every later line: its opener's line number goes to $tmp/fopen (empty otherwise).

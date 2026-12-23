@@ -10,5 +10,6 @@ nested core/scripts/join-remediator-shards.sh core/scripts/serial-remediation-wo
 nested core/scripts/join-remediator-shards.sh core/scripts/content-seal.sh why=the CLI join checks each marked shard's seal through content-seal.sh as a program
 cli core/scripts/join-remediator-shards.sh cli-sr-refuse
 cli core/scripts/join-remediator-shards.sh cli-sr-pass
+cli core/scripts/join-remediator-shards.sh cli-srg18-join
 cli core/scripts/gen-round-briefs.sh cli-grb-refuse
 cli core/scripts/gen-round-briefs.sh cli-grb-pass

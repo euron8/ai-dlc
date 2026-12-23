@@ -21,7 +21,7 @@
 #   pending_clear -- remove this call's marker, once.
 #   AI_DLC_GP_LOADED=1 -- set on source; a caller that does not see it defines pending_overlap as `return 0` and the other two as no-ops.
 #
-# The details. <state> is `${CLAUDE_PROJECT_DIR:-$PWD}/${AI_DLC_STATE_DIR:-_bmad-output}`, never
+# The details. <state> is `${CLAUDE_PROJECT_DIR:-$PWD}/_bmad-output`, never
 # created. No marker (GP_ON=0) when an argument is empty or outside [A-Za-z0-9_-], when <state> is
 # absent or not writable, or when the write fails. A marker is live when its pid answers `kill -0`
 # and its epoch is under GP_LIVE (305) seconds old. No fork per marker: "now" is the epoch
@@ -49,7 +49,7 @@ pending_mark() { # pending_mark <gate> <session_id> <tool_use_id>
   for _a in "$1" "$2" "$3"; do
     case "$_a" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
   done
-  STATE_DIR="${CLAUDE_PROJECT_DIR:-$PWD}/${AI_DLC_STATE_DIR:-_bmad-output}"
+  STATE_DIR="${CLAUDE_PROJECT_DIR:-$PWD}/_bmad-output"
   [ -d "$STATE_DIR" ] && [ -w "$STATE_DIR" ] || return 0
   _d="${STATE_DIR}/.gate-pending"
   [ -d "$_d" ] || mkdir "$_d" 2>/dev/null || [ -d "$_d" ] || return 0

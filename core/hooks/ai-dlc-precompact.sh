@@ -31,7 +31,7 @@
 set -u
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
-STATE_DIR="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE_DIR="${PROJECT_DIR}/_bmad-output"
 SNAPSHOT="${STATE_DIR}/pipeline-snapshot.md"
 SIDECAR="${STATE_DIR}/pipeline-snapshot.precompact.md"
 GATE_LOG="${STATE_DIR}/implementation-artifacts/gate-log.md"

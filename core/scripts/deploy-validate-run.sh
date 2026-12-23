@@ -80,7 +80,7 @@ dvr_init() {
 # --- end AI_DLC_ROOT --------------------------------------------------------
   SELF_DIR="$AI_DLC_SELF_DIR"
   cd "$AI_DLC_ROOT" || exit 2
-  STATE="${AI_DLC_STATE_DIR:-_bmad-output}"
+  STATE="_bmad-output"
   SNAP="$SELF_DIR/snapshot-update.sh"
 }
 

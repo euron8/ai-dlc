@@ -21,8 +21,8 @@
 #   file `--move-to-history` appends to) and `pipeline-snapshot.md.bak` are other files and pass.
 #   `ai-dlc-acknowledge.sh` records why that glob is wrong.
 #
-#   NOT ANCHORED ON `_bmad-output/`: `AI_DLC_STATE_DIR` moves the state directory, and a deny keyed
-#   on the default directory would pass every relocated snapshot.
+#   NOT ANCHORED ON `_bmad-output/`: a tool may name the snapshot by its bare relative name, and a deny
+#   keyed on the directory would pass that spelling.
 #
 #   NOT GATED ON THE SNAPSHOT EXISTING: a creating Write is refused too. `snapshot-update.sh --init`
 #   renders the skeleton into an absent or empty file.

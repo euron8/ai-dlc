@@ -113,10 +113,7 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 ROOT="$AI_DLC_ROOT"
 
-case "${AI_DLC_STATE_DIR:-}" in
-  /*) STATE_DIR="$AI_DLC_STATE_DIR" ;;
-  *)  STATE_DIR="${ROOT}/${AI_DLC_STATE_DIR:-_bmad-output}" ;;
-esac
+STATE_DIR="${ROOT}/_bmad-output"
 SNAP="$STATE_DIR/pipeline-snapshot.md"
 [ -f "$SNAP" ] || exit 0
 

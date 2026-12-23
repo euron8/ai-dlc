@@ -99,7 +99,7 @@ if command -v jq >/dev/null 2>&1; then
   snap_kv="$(printf '%s' "$hook_in" | jq -r '"\(.source // "") \(.session_id // "")"' 2>/dev/null || true)"
   snap_src="${snap_kv%% *}"; snap_sid="${snap_kv#* }"
   case "$snap_sid" in ''|*[!A-Za-z0-9_-]*) snap_sid="" ;; esac
-  STATE_DIR="${PROJECT_DIR}/${AI_DLC_STATE_DIR:-_bmad-output}"
+  STATE_DIR="${PROJECT_DIR}/_bmad-output"
   SNAP_ROOT="${STATE_DIR}/.agent-definitions"
   case "$snap_src" in
     startup|resume)

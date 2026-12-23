@@ -32,7 +32,7 @@
 #        (`content-seal.sh --record`, program:requirements-bookkeeping).
 #
 # It never renders the SPEC; the remediator that appended the decision does.
-# Project root: AI_DLC_PROJECT_ROOT, else the git toplevel. State dir: AI_DLC_STATE_DIR (default _bmad-output).
+# Project root: AI_DLC_PROJECT_ROOT, else the git toplevel. State dir: _bmad-output under it.
 rbk_main() {
 set -uo pipefail
 
@@ -62,7 +62,7 @@ AI_DLC_ROOT="${AI_DLC_ROOT:-/nonexistent}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 ROOT="$AI_DLC_ROOT"
 [ -d "$ROOT" ] || { echo "requirements-bookkeeping: no project root" >&2; exit 2; }
-STATE="${AI_DLC_STATE_DIR:-_bmad-output}"
+STATE="_bmad-output"
 VAD="$SELF_DIR/validate-artifact-derivations.sh"
 SEAL="$SELF_DIR/content-seal.sh"
 USAGE="usage: ${BASH_SOURCE[0]} --precheck <N> | --rederive <file>... | --mirror-lr <N> | --seal <file>..."

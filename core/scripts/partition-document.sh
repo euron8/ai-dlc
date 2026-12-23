@@ -44,7 +44,7 @@
 #       coe; a name ending -adversarial or carrying -repair, -elicitation or -party refuses. N is K
 #       for a path under planning-artifacts/s<K>/ (a disagreeing --sprint refuses); else --sprint is
 #       required. The artifact is never stat-ed for naming and the sprint-status envelope is never read.
-#       <state> is AI_DLC_STATE_DIR when set; else the `_bmad-output`-style dir above planning-artifacts/s<K>/;
+#       <state> is the `_bmad-output`-style dir above planning-artifacts/s<K>/;
 #       else <parent of the git common dir>/_bmad-output, the root content-seal.sh writes the write ledger
 #       under (seal_review_locate), so a linked worktree's copy of an artifact resolves to the main checkout.
 #       For a path under planning-artifacts/s<K>/ inside a git repo, that dir's parent must equal the common-dir
@@ -58,7 +58,7 @@
 #       --existing resumes a dispatched pass: creates nothing, skips the ledger and non-empty
 #       refusals, refuses only an absent dir. A bad pass or sprint number is exit 64.
 #       The mode reads no project-root environment variable: its root is the git common-dir parent
-#       (or AI_DLC_STATE_DIR, or the planning-artifacts ancestor).
+#       (or the planning-artifacts ancestor).
 #
 #   partition-document.sh --cross-groups <K>
 #       stdout: the CROSS GROUPS over parts 1..K, one line per group, `<g>\t<ordinal,ordinal,...>`.
@@ -541,15 +541,15 @@ case "${1:-}" in
       [ -n "$SPR" ] || usage64 "'$ART' is not under planning-artifacts/s<N>/; pass --sprint <N> (the route snapshot's sprint_id)"
       SN="$SPR"
     fi
-    # THE STATE DIR, by the artifact path alone: (1) AI_DLC_STATE_DIR when set, (2) the component above
-    # planning-artifacts/s<K>/ when the path carries it, (3) the PARENT OF THE GIT COMMON DIR of the
-    # path's nearest existing ancestor plus /_bmad-output. A relative AI_DLC_STATE_DIR is read against
-    # (3)'s root. The common-dir parent is the root content-seal.sh writes the ledger under, resolved the
+    # THE STATE DIR, by the artifact path alone: (1) the component above
+    # planning-artifacts/s<K>/ when the path carries it, (2) the PARENT OF THE GIT COMMON DIR of the
+    # path's nearest existing ancestor plus /_bmad-output.
+    # The common-dir parent is the root content-seal.sh writes the ledger under, resolved the
     # same way (seal_review_locate: GIT_* unset, --path-format=absolute with the older-git fallback,
     # physical), so a linked worktree's own copy of an artifact still yields the main checkout's dir.
-    # Case (2) is checked against that root when a git repo exists: a state dir whose parent differs
-    # refuses, because its ledger rows would land in the other checkout. No git repo: (2) is trusted
-    # as written and (3) refuses. AI_DLC_STATE_DIR skips the check. In (3), an artifact that EXISTS in a
+    # Case (1) is checked against that root when a git repo exists: a state dir whose parent differs
+    # refuses, because its ledger rows would land in the other checkout. No git repo: (1) is trusted
+    # as written and (2) refuses. In (2), an artifact that EXISTS in a
     # linked worktree must be byte-identical to the lead checkout's copy at the same repo-relative path
     # (the later --map and merge read the document), else it refuses; an absent artifact is not stat-ed.
     SD_TOP=""
@@ -574,10 +574,6 @@ case "${1:-}" in
       case "$SD_AP" in "$SD_WT"/*) SD_TW="$SD_TOP/${SD_AP#"$SD_WT"/}" ;; *) return 0 ;; esac
       [ -f "$SD_TW" ] && cmp -s "$SD_AP" "$SD_TW" || refuse "'$SD_AP' is in the linked worktree $SD_WT and differs from, or has no counterpart at, the lead checkout's copy $SD_TW; pass the lead checkout's copy so the document partitioned and the document merged are one file"
     }
-    if [ -n "${AI_DLC_STATE_DIR:-}" ]; then
-      SD_STATE="${AI_DLC_STATE_DIR%/}"
-      case "$SD_STATE" in /*) ;; *) sd_top || refuse "cannot find a git repository above '$ART'; give a path under planning-artifacts/s<N>/ or set AI_DLC_STATE_DIR"; SD_STATE="$SD_TOP/$SD_STATE" ;; esac
-    else
       case "$A" in
         */planning-artifacts/s[0-9]*/*)
           SD_STATE="${A%%/planning-artifacts/s[0-9]*}"
@@ -586,11 +582,10 @@ case "${1:-}" in
             if [ -d "$SD_PAR" ]; then SD_O="$PWD"; cd -P "$SD_PAR" && SD_PAR="$PWD"; cd "$SD_O"; fi
             [ "$SD_PAR" = "$SD_TOP" ] || refuse "'$ART' sits under the state dir $SD_STATE, whose parent is $SD_PAR, but the write ledger for this repository is under $SD_TOP; the artifact belongs to another checkout's state"
           fi ;;
-        *) sd_top || refuse "cannot find a git repository above '$ART'; give a path under planning-artifacts/s<N>/ or set AI_DLC_STATE_DIR"
+        *) sd_top || refuse "cannot find a git repository above '$ART'; give a path under planning-artifacts/s<N>/"
            sd_twin
            SD_STATE="$SD_TOP/_bmad-output" ;;
       esac
-    fi
     SD_PLAN="$SD_STATE/planning-artifacts"
     SD_LEDGER="$SD_PLAN/.artifact-writes.jsonl"
     # The ledger is read ONCE, with grep -F on the literal `"path":"<prefix>` (and the one-space

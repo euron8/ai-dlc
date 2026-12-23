@@ -88,8 +88,7 @@ AI_DLC_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 [ -d "$AI_DLC_ROOT" ] || { echo "look: the project root is not a directory: $AI_DLC_ROOT" >&2; exit 2; }
 LK_ROOT="$(cd "$AI_DLC_ROOT" && pwd)"
-LK_STATE="$LK_ROOT/${AI_DLC_STATE_DIR:-_bmad-output}"
-case "${AI_DLC_STATE_DIR:-}" in /*) LK_STATE="$AI_DLC_STATE_DIR" ;; esac
+LK_STATE="$LK_ROOT/_bmad-output"
 LK_IA="$LK_ROOT/_bmad-output/implementation-artifacts"
 LK_PA="$LK_ROOT/_bmad-output/planning-artifacts"
 

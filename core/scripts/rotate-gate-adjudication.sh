@@ -140,7 +140,7 @@
 #     --series          move the verdicts whose gate_series_id is EXACTLY <exact-id>
 #                       into s<N>, instead of selecting by the `-s<N>-` token. The
 #                       remedy the unmatchable-series refusal prints.
-#     --state-dir       default: ${AI_DLC_STATE_DIR:-_bmad-output}, resolved under
+#     --state-dir       default: _bmad-output, resolved under
 #                       the repo root found by walking UP for a `VERSION` file or a
 #                       `.git` directory from the CURRENT WORKING DIRECTORY. Given
 #                       explicitly, a RELATIVE --state-dir is resolved against the
@@ -262,7 +262,7 @@ else
     echo "${SELF_NAME}: cannot find a VERSION file or a .git directory walking up from '${PWD}'" >&2
     exit 2
   }
-  NAME="${AI_DLC_STATE_DIR:-_bmad-output}"
+  NAME="_bmad-output"
   case "$NAME" in
     /*) STATE_DIR="$NAME" ;;
     *)  STATE_DIR="$REPO_ROOT/$NAME" ;;

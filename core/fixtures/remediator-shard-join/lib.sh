@@ -332,8 +332,8 @@ p_filesguard() { # the SAME split dir joined in FILES mode -> refused: its secti
 }
 # ---- ABSOLUTE CITATIONS. A part citing its file by an absolute path under the state dir's parent
 # lands in the ledger's `<state-dir-name>/...` spelling; one under any other prefix still refuses.
-# The nested-state and trailing-slash worlds separate a strip of the STATE DIR'S PARENT from a strip
-# of the project root: the root is not the parent there, or is spelled with a `//`.
+# The trailing-slash world separates a strip of the STATE DIR'S PARENT from a strip of the project root:
+# the root is spelled with a `//` there.
 abspart() { # <part dir> <cited path> -- one synthetic part citing one file
   printf -- '- **disposition:** repaired\n- **edit:** `%s:3`\n%s\n- **derivation:** n/a (no factual claim)\n' "$2" "$SIB_INS" > "$1/01.md"
 }
@@ -353,18 +353,6 @@ p_absforeign() { # the same file cited under a FOREIGN root -> REFUSED as a clai
   abspart "$w/$SLOT/shards/stories-repair-p1" "/elsewhere/proj/$REL/$S21"
   run_join "$1" "$w"
   refused "$w" "01.md cites /elsewhere/proj/$REL/$S21, which no dispatched agent wrote"
-}
-p_absnested() { # AI_DLC_STATE_DIR=out/_bmad-output, the part cites absolutely under it -> JOINED
-  local w st; w="$(mktemp -d "$WORK/n.XXXXXX")" || return 1
-  st="$w/out/_bmad-output"
-  mkdir -p "$st/planning-artifacts/s305/stories" "$st/planning-artifacts/s305/shards/stories-repair-p1"
-  printf '# Pipeline Snapshot\n' > "$st/pipeline-snapshot.md"
-  cp "$HERE/seed.$S21" "$st/planning-artifacts/s305/stories/$S21"
-  AI_DLC_STATE_DIR=out/_bmad-output drive "$w" Edit "$st/planning-artifacts/s305/stories/$S21" "$AG1"
-  [ -f "$st/planning-artifacts/.artifact-writes.jsonl" ] || return 1   # the hook honoured the nested state dir
-  abspart "$st/planning-artifacts/s305/shards/stories-repair-p1" "$st/planning-artifacts/s305/stories/$S21"
-  AI_DLC_STATE_DIR=out/_bmad-output run_join "$1" "$w"
-  joined_one "$st/planning-artifacts/s305/stories-repair-p1.md"
 }
 p_absslash() { # AI_DLC_PROJECT_ROOT carries a trailing slash, the part cites absolutely -> JOINED
   local w; w="$(new_world)"
@@ -942,12 +930,6 @@ p_sjgatenear() { # near-misses of the gate form: a non-gate --artifact, and a ga
   has "$JO" "needs a numeric --pass" || return 1
   [ "$ra" -eq 2 ] && [ "$rb" -eq 2 ] && ! ls "$w/$SJPA/s9/"*-repair*.md >/dev/null 2>&1
 }
-p_sjnest() { # a NESTED state dir (out/bmad): map, split, join and the record agree on the root-relative spelling
-  ( export AI_DLC_STATE_DIR=out/bmad
-    SJSD=out/bmad; SJPA=out/bmad/planning-artifacts; SJRD=out/bmad/planning-artifacts/s9/shards/requirements-repair-p1
-    SPECREL=out/bmad/specs/s9/kernel/SPEC.md
-    p_sjoin "$1" )
-}
 
 # ---- THE ENTRY CONTRACT (BL-508 siblings, BL-519 set-aside). seed.block-setaside.md is graph's own
 # s318 entry (`s318/shards/stories-party-repair-p1/5.md:111`, sm-05 F-3), its edit re-pointed at this
@@ -1094,6 +1076,27 @@ p_cpledger() { # <join> -> the offender: rc 2 naming CLAUDE.md and the join's UN
     && ! has "$JO" "cites $REL/$S21 on an edit: line" || return 1
   printf '### F-4 — MAJOR\n- disposition: repaired\n%s (the rule is in the project rules)\n%s\n- derivation: n/a (no factual claim)\n- claim now asserted: the title reads loads on demand.\n%s\n' \
     "$SIBW_EDIT" "$SIB_INS" "$CHK_LINES" > "$p"
+  AI_DLC_PROJECT_ROOT="$CP4_W" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:"
+}
+# CP8, a part in ANOTHER tree: a story worktree beside the project root, holding the part and the write ledger its
+# checkout carries (a copy of CP4_W's, with a row for $S21 and none for $S22). --check-part takes the state dir from the
+# part's path, so an absolute citation into that worktree is cut at the worktree, never at the project root. A cut at the
+# root also exits 2, printing the whole path, so the offender asserts the line. The near-miss cites $S21: rc 0.
+p_cpsibling() { # <join> -> the offender: rc 2 and one REFUSED: line, the cited path cut; the near-miss: rc 0, CHECK-PART:
+  local j="$1" t p s
+  [ -n "${CP4_W:-}" ] || return 1
+  t="${CP4_W}-story-1"; mkdir -p "$t/$SLOT/shards/stories-repair-p1" "$t/$REL" && t="$(cd "$t" && pwd)" || return 1
+  cp "$CP4_W/_bmad-output/planning-artifacts/.artifact-writes.jsonl" "$t/_bmad-output/planning-artifacts/" || return 1
+  for s in "$S21" "$S22"; do cp "$HERE/seed.$s" "$t/$REL/$s" || return 1; done
+  p="$t/$SLOT/shards/stories-repair-p1/01.md"
+  cp8_part() { printf '### F-4 — MAJOR\n- disposition: repaired\n- edit: %s:4\n%s\n- derivation: n/a (no factual claim)\n- claim now asserted: the title reads loads on demand.\n%s\n' \
+    "$t/$REL/$1" "$SIB_INS" "$CHK_LINES" > "$p"; }
+  cp8_part "$S22"
+  AI_DLC_PROJECT_ROOT="$CP4_W" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
+  [ "$RC" -eq 2 ] && [ "$(grep -c '^REFUSED: ' "$JO")" = 1 ] \
+    && has "$JO" "REFUSED: 01.md cites $REL/$S22 on an edit: line, and no row of the write ledger $t/_bmad-output/planning-artifacts/.artifact-writes.jsonl names that file" || return 1
+  cp8_part "$S21"
   AI_DLC_PROJECT_ROOT="$CP4_W" bash "$j" --check-part "$p" > "$JO" 2>&1; RC=$?
   [ "$RC" -eq 0 ] && has "$JO" "CHECK-PART: $p" && ! has "$JO" "REFUSED:"
 }
@@ -2981,14 +2984,14 @@ p_lanename() { # the subject party join prints the lane round's name derived fro
 # files-mode lane join runs with --artifact-path COPIED from the round-one LANE-ARTIFACT-PATH: line, over
 # one lane part citing that same copied path. The document name is not `architecture`, so nothing here
 # keys on the consumer's file name.
-# p_lc <hook> <join> <state rel> <doc rel> [second agent] -> LC_RC1 LC_LAP LC_N LC_NA LC_OUT, RC, $JO
+# p_lc <hook> <join> <doc rel> [second agent] -> LC_RC1 LC_LAP LC_N LC_NA LC_OUT, RC, $JO
 #   LC_N = AG4's rows whose path is the copied LANE-ARTIFACT-PATH; LC_NA = all of AG4's rows. With a
 #   second agent, that agent also edits the document in the window (the negative).
 p_lc() {
-  local h="$1" j="$2" s="$3" d="$4" w st sn rd i a L
+  local h="$1" j="$2" s=_bmad-output d="$3" w st rd i a L
   LC_RC1=""; LC_LAP=""; LC_N=0; LC_NA=0; LC_OUT=""; RC=""
   w="$(mktemp -d "$WORK/lc.XXXXXX")" || return 1
-  st="${d##*/}"; st="${st%.md}"; sn="${s##*/}"
+  st="${d##*/}"; st="${st%.md}"
   rd="$s/planning-artifacts/s305/shards/${st}-repair-p1"
   mkdir -p "$w/$s/planning-artifacts/s305" "$(dirname "$w/$d")" || return 1
   printf '# Pipeline Snapshot\n' > "$w/$s/pipeline-snapshot.md"
@@ -3000,25 +3003,25 @@ p_lc() {
   for i in 1 2 3; do
     case "$i" in 1) a="$AG1" ;; 2) a="$AG2" ;; *) a="$AG3" ;; esac
     printf 'Repaired by the section %s remediator.\n' "$i" >> "$w/$rd/sections/$i.md"
-    HOOK="$h" AI_DLC_STATE_DIR="$s" drive "$w" Edit "$w/$rd/sections/$i.md" "$a"
+    HOOK="$h" drive "$w" Edit "$w/$rd/sections/$i.md" "$a"
     printf -- '- **disposition:** repaired\n- **edit:** `%s/planning-artifacts/s305/shards/%s-repair-p1/sections/%s.md:2`\n%s\n- **derivation:** the section %s finding, edited in its copy\n' \
-      "$sn" "$st" "$i" "$SIB_SEC" "$i" > "$w/$rd/$i.md"
+      "$s" "$st" "$i" "$SIB_SEC" "$i" > "$w/$rd/$i.md"
   done
   stamp "$w"
-  AI_DLC_PROJECT_ROOT="$w" AI_DLC_STATE_DIR="$s" bash "$j" --document "$d" "$w/$rd" \
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --document "$d" "$w/$rd" \
     --since 2000-01-01T00:00:00Z --until "$(jnow)" > "$JO.r1" 2>&1
   LC_RC1=$?
   LC_LAP="$(sed -n 's/^LANE-ARTIFACT-PATH: //p' "$JO.r1")"
   [ -n "$LC_LAP" ] || return 0
   # The lane round: ONE dispatched agent edits the assembled document in place, by its absolute path.
   printf 'The lane remediator edit.\n' >> "$w/$d"
-  HOOK="$h" AI_DLC_STATE_DIR="$s" drive "$w" Edit "$w/$d" "$AG4"
-  [ -z "${5:-}" ] || HOOK="$h" AI_DLC_STATE_DIR="$s" drive "$w" Edit "$w/$d" "$5"
+  HOOK="$h" drive "$w" Edit "$w/$d" "$AG4"
+  [ -z "${4:-}" ] || HOOK="$h" drive "$w" Edit "$w/$d" "$4"
   mkdir -p "$w/$s/planning-artifacts/s305/shards/${st}-serial-repair-p1" || return 1
   printf -- '- **disposition:** repaired\n- **edit:** `%s:3`\n%s\n- **derivation:** n/a (no factual claim)\n' \
     "$LC_LAP" "$SIB_INS" > "$w/$s/planning-artifacts/s305/shards/${st}-serial-repair-p1/lane-1.md"
   stamp "$w"
-  AI_DLC_PROJECT_ROOT="$w" AI_DLC_STATE_DIR="$s" bash "$j" --sprint 305 --artifact "${st}-serial" --pass 1 \
+  AI_DLC_PROJECT_ROOT="$w" bash "$j" --sprint 305 --artifact "${st}-serial" --pass 1 \
     --artifact-path "$LC_LAP" --since 2000-01-01T00:00:00Z --until "$(jnow)" > "$JO" 2>&1
   RC=$?
   LC_OUT="$w/$s/planning-artifacts/s305/${st}-serial-repair-p1.md"

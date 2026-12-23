@@ -193,7 +193,7 @@ echo "HERMETIC-CONSUMED core/scripts/content-seal.sh"  # every shard: the reader
 if sg head; then
 echo "HERMETIC-CONSUMED core/scripts/serial-remediation-worklist.sh"  # the join starts it beside itself in every head subject assembly
 echo "HERMETIC-CONSUMED core/hooks/ai-dlc-content-seal.sh"  # LW1-LW4 and LW7 seal the lead's (and LW3 an agent's) writes through it (lib.sh seal_drive)
-# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, LW1-LW7, AW1, CP1/CP3/CP4, MKP, D5/D6, H1/H2, UF1
+# ---- unit-reader-b.sh: L1-L4, J, D, A, B2/SJ0, PS5/PS6/PS9/PS12, SP1-SP20, LW1-LW7, AW1, CP1/CP3-CP8, MKP, D5/D6, H1/H2, UF1
 # asked in process through the same lib.sh predicates; its SEAM-B and CLI-B cells keep one CLI pass and refusal per join
 # mode it owns. End to end here: PS1 (a party join), PS7 (--sources passes), PS8 (--sources refuses). One literal call line.
 bash "$HERE/unit-reader-b.sh"; _urb=$?
@@ -308,8 +308,8 @@ fi
 
 fi # sg head
 if sg tail; then
-# ---- unit-reader-a.sh: SJ1-SJ9/SJ1o, EC19 EC25 EC32 EC36 EC37 EC38, RR1-RR20, AL1-AL9, NW1-NW2, LN1-LN8,
-# LN13, LN14, LN17-LN22, LP1-LP5, NL1-NL8c, asked in process through the same lib.sh predicates;
+# ---- unit-reader-a.sh: SJ1-SJ8/SJ1o, EC19 EC25 EC32 EC36 EC37 EC38, RR1-RR20, AL1-AL9, NW1-NW2, LN1-LN8,
+# LN13, LN14, LN17-LN22, LP1, LP3, LP5, NL1-NL8c, asked in process through the same lib.sh predicates;
 # its SEAM-A and CLI-A cells keep one CLI pass and refusal per join mode it owns. One literal call line.
 bash "$HERE/unit-reader-a.sh"; _ura=$?
 case "$_ura" in 0) ;; 1) fails=$((fails + 1)) ;; *) bad "unit-reader-a.sh exited $_ura (FIXTURE BROKEN); nothing was asserted" ;; esac
@@ -572,16 +572,29 @@ else
   sr_ipc "$SR1W" nosuchstep
   if [ "$RC" -eq 0 ] && hasl "$JO" "SEAT-ROWS: SKIP no-sharded-seats nosuchstep" && ! has "$JO" "SEAT-ROUND:" && ! has "$JO" "REFUSED"; then ok "SRR4: a step with no sharded seat file -> SKIP no-sharded-seats, rc 0, no SEAT-ROUND line, no REFUSED"
   else bad "SRR4: a step with no sharded seats was refused or counted (rc=$RC): $(head -3 "$JO")"; fi
+  # SRR5: --state-dir belongs to --seat-round alone. SR2's passing --sources call with the flag added -> REFUSED (SR2 is its twin).
+  # SR_SDF: a join that takes no --state-dir predates the flag, so SRR5 and SRG15-SRG19 SKIP on a consumer.
+  SR_SDF=1; grep -qF -- '--state-dir)' "$JOIN" || { SR_SDF=0
+    case "$JOIN" in
+      */core/scripts/*) bad "SRR5: FIXTURE BROKEN -- the distribution's join takes no --state-dir" ;;
+      *) echo "SKIP SRR5/SRG15-SRG19: the installed join predates --state-dir; nothing was checked" ;;
+    esac; }
+  if [ "$SR_SDF" = 1 ]; then
+    AI_DLC_PROJECT_ROOT="$SR2W" bash "$JOIN" --sources "$SR2W/rec.md" --sprint 305 --state-dir "$SR2W/_bmad-output" > "$JO" 2>&1; RC=$?
+    if [ -f "$SR2W/rec.md" ] && [ "$RC" -eq 2 ] && has "$JO" "--state-dir is taken only with --seat-round" && ! has "$JO" "SOURCES:"; then ok "SRR5: SR2's passing --sources call plus --state-dir -> REFUSED rc 2 naming --seat-round, no SOURCES line"
+    else bad "SRR5: --state-dir without --seat-round was not refused by name (rc=$RC): $(head -3 "$JO")"; fi
+  fi
 
   # SRG1 the SR1 world: the party repair -> exit 3, the REFUSED line naming tea-1, no brief and no out dir. SRG2 its near-miss
   # SR2: exit 0, briefs and join.cmd written. SRG3 the SR1 round under --artifact architecture (not a party repair): generated, no
   # check. SRG4 --axis subject --pass party over the SR1 world's step: the same refusal. SRG5 a round with an unrowed seat and NO
   # repair dispatched is untouched: the beat over its delivered seats passes (the beat carries no seat check) and
   # gen-round-briefs.sh is never invoked for it.
+  # Logged as the declared generator: SRG18 and SRG19 point SR_GRB at a copy, each checked by cmp to be its bytes.
   sr_grb() { # <world> <gen-round-briefs args...> -> the generator in process, cwd the world: $JO, rc in RC
     local w="$1"; shift
     ( set +o pipefail; cd "$w" || exit 125; export AI_DLC_PROJECT_ROOT="$w"
-      fx_inproc "$SR_GRB"; . "$SR_GRB" || exit 125
+      fx_inproc "$SRCDIR/gen-round-briefs.sh"; . "$SR_GRB" || exit 125
       grb_main "$@" ) > "$JO.o" 2> "$JO.e"; RC=$?; echo "$RC" > "$JO.r"; cat "$JO.o" "$JO.e" > "$JO"
   }
   sr_grb_cli() { # <id> <world> <args...> -> the generator as a child, FXCELL-tagged: $JO.co, $JO.ce, rc in $JO.cr
@@ -619,6 +632,59 @@ else
     if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && [ ! -e "$SRG1W/out4" ]; then
       ok "SRG4: --axis subject --pass party -> the same refusal before any brief"
     else bad "SRG4: a subject-axis party repair was not refused on an unrowed seat (rc=$RC): $(head -3 "$JO")"; fi
+    # SRG15-SRG19: the check judges the state dir --shard-dir sits in, not the project root's _bmad-output. The generator runs in one
+    # world with a shard dir in the other's _bmad-output, so the two dirs hold opposite rounds. SRG15 project rowed, shard dir's round
+    # not (tea-1) -> exit 3. SRG16 the reverse -> exit 0. SRG17 the unrowed round cites two steps, architecture (tea-1 unrowed) first and
+    # stories (every seat rowed) last, so the refusal is the earlier step's. SRG18 is SRG15 over a join copy spelled `join_main () {`,
+    # which the generator does not source, so it starts it as a program. SRG19 is SRG17's round cited stories first, over a join copy
+    # that exits 1 for stories (no verdict): the generator still judges the last step, architecture, before it reports the exit 1.
+    if [ "$SR_SDF" = 1 ]; then
+      sr_grb "$SRG2W" $(sr_grb_args "$SRG1W") --artifact architecture-party --out-dir "$SRG2W/out5"
+      if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && [ ! -e "$SRG2W/out5" ]; then
+        ok "SRG15: a --shard-dir under another state dir whose round has an unrowed seat, the project's own round fully rowed -> exit 3 naming architecture-tea-1.md, no brief written"
+      else bad "SRG15: the seat check did not judge the state dir the shard dir sits in (rc=$RC): $(head -3 "$JO")"; fi
+      sr_grb "$SRG1W" $(sr_grb_args "$SRG2W") --artifact architecture-party --out-dir "$SRG1W/out5"
+      if [ "$RC" -eq 0 ] && [ -f "$SRG1W/out5/join.cmd" ] && ! has "$JO" "REFUSED" && ! has "$JO" "NOTE:"; then
+        ok "SRG16: the reverse, the shard dir's round fully rowed and the project's own not -> exit 0, join.cmd written, no NOTE"
+      else bad "SRG16: the project's own round was judged for a shard dir under another state dir (rc=$RC): $(head -3 "$JO")"; fi
+      SRGFW="$(mktemp -d "$WORK/srg17.XXXXXX")"; SRGFP="$SRGFW/_bmad-output/party-mode/s305"
+      cp -R "$SRG1W/." "$SRGFW" && cp "$SRGFP/architecture-architect-1.md" "$SRGFP/stories-architect-1.md" && cp "$SRGFP/architecture-dev-1.md" "$SRGFP/stories-dev-1.md" \
+        && cp "$SRGFP/architecture-dev-4.md" "$SRGFP/stories-dev-4.md" && printf 'seat-complete: architecture dev 1 sha=0 findings=1\n' >> "$SRGFP/architecture-dev-1.md" \
+        && printf 'seat-complete: stories dev 1 sha=0 findings=1\n' >> "$SRGFP/stories-dev-1.md" \
+        && printf 'architecture-dev-1.md#F-1 (MAJOR)\nstories-dev-1.md#F-1 (MAJOR)\n' > "$SRGFW/rb/find/1.txt" || SRGFW=""
+      if [ -z "$SRGFW" ]; then bad "SRG17: FIXTURE BROKEN -- the two-step world could not be built"
+      else
+        sr_grb "$SRG2W" $(sr_grb_args "$SRGFW") --artifact architecture-party --out-dir "$SRG2W/out6"
+        if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && has "$JO" "the party repair of architecture stories (sprint 305)" && [ ! -e "$SRG2W/out6" ]; then
+          ok "SRG17: the same with two cited steps, the first one's seat unrowed -> exit 3 naming architecture-tea-1.md: the earlier step is judged in that dir too"
+        else bad "SRG17: an earlier step's check did not judge the state dir the shard dir sits in (rc=$RC): $(head -3 "$JO")"; fi
+      fi
+      # The copies sit at a path ending in the subject's declared one, so the join's start is counted, as cell cli-srg18-join.
+      SRGHD="$WORK/srg18/core/scripts"; mkdir -p "$SRGHD" && cp "$SR_GRB" "$SRGHD/gen-round-briefs.sh" && cmp -s "$SRCDIR/gen-round-briefs.sh" "$SRGHD/gen-round-briefs.sh" && sed 's/^join_main() {/join_main () {/' "$JOIN" > "$SRGHD/join-remediator-shards.sh" \
+        && grep -q '^join_main () {' "$SRGHD/join-remediator-shards.sh" || SRGHD=""
+      if [ -z "$SRGHD" ]; then bad "SRG18: FIXTURE BROKEN -- the respelled join copy could not be built"
+      else
+        SRGHS="$SR_GRB"; SR_GRB="$SRGHD/gen-round-briefs.sh"
+        FXCELL=cli-srg18-join sr_grb "$SRG2W" $(sr_grb_args "$SRG1W") --artifact architecture-party --out-dir "$SRG2W/out7"
+        SR_GRB="$SRGHS"
+        if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && [ ! -e "$SRG2W/out7" ]; then
+          ok "SRG18: SRG15 with the join started as a program -> the same refusal"
+        else bad "SRG18: the join started as a program did not judge the state dir the shard dir sits in (rc=$RC): $(head -3 "$JO")"; fi
+      fi
+      SRGND="$WORK/srg19"; mkdir -p "$SRGND" && [ -n "$SRGFW" ] && cp -R "$SRGFW" "$SRGND/w" && cp "$SR_GRB" "$SRGND/gen-round-briefs.sh" && cmp -s "$SRCDIR/gen-round-briefs.sh" "$SRGND/gen-round-briefs.sh" \
+        && printf 'stories-dev-1.md#F-1 (MAJOR)\narchitecture-dev-1.md#F-1 (MAJOR)\n' > "$SRGND/w/rb/find/1.txt" \
+        && awk '{ print } /^join_main\(\) \{/ { print "  [ \"${2:-}\" != stories ] || exit 1" }' "$JOIN" > "$SRGND/join-remediator-shards.sh" \
+        && grep -qF '!= stories ] || exit 1' "$SRGND/join-remediator-shards.sh" || SRGND=""
+      if [ -z "$SRGND" ]; then bad "SRG19: FIXTURE BROKEN -- the join copy that gives stories no verdict could not be built"
+      else
+        SRGHS="$SR_GRB"; SR_GRB="$SRGND/gen-round-briefs.sh"
+        sr_grb "$SRG2W" $(sr_grb_args "$SRGND/w") --artifact architecture-party --out-dir "$SRG2W/out8"
+        SR_GRB="$SRGHS"
+        if [ "$RC" -eq 3 ] && has "$JO" "$SR_REF" && has "$JO" "the party repair of stories architecture (sprint 305)" && [ ! -e "$SRG2W/out8" ]; then
+          ok "SRG19: two cited steps, the first given no verdict and the last one's seat unrowed -> exit 3 naming architecture-tea-1.md: the last step is still judged, in that dir"
+        else bad "SRG19: after a step with no verdict the last step was not judged in the state dir the shard dir sits in (rc=$RC): $(head -3 "$JO")"; fi
+      fi
+    fi
     # SRG6-SRG9: the step word is the party round's own (--mark's `seat-complete: <step>` line on the seat file a finding
     # cites), not the artifact. SRG6 the SR1 round renamed to stories-test-strategy-*, repaired as --artifact stories-party:
     # exit 3 naming stories-test-strategy-tea-1.md. SRG7 its SR2 twin: briefs written, no SKIP no-sharded-seats. SRG8/SRG9 the

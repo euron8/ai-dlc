@@ -121,7 +121,7 @@ block. Retro Step 1 reads this record to carry the post-squash commits.
 
 A correction to a committed record is a re-run of the block with the corrected values; commit
 explanatory prose as
-`${AI_DLC_STATE_DIR:-_bmad-output}/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`,
+`_bmad-output/implementation-artifacts/s<N>/sprint-pr-merge-correction.md`,
 never in the record.
 
 ### 2a. Destructive one-time operation (Hard Gate — only when the sprint fires one)

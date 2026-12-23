@@ -625,7 +625,7 @@ record_verdict_write() { # $1 file_path -- silent no-op unless this is a verdict
 #  - SPELLING: inside the state dir, the ledger's `<state-dir-name>/...`; otherwise relative to the
 #    PHYSICAL project dir (`docs/architecture.md`), which is `join-remediator-shards.sh`'s `DOC_REL` and
 #    its `LANE-ARTIFACT-PATH:`. Never relative to `_raw_root`, the state dir's parent, which differs
-#    under a nested state dir. A document outside the project dir records nothing.
+#    when the payload names another tree's. A document outside the project dir records nothing.
 #  - ONE ROW per write, however many manifests name the document.
 #  - FORGERY: a dispatched agent can Write a manifest naming any path. The effect is record-only rows
 #    that no reader selects unless a join's `--artifact-path` covers them; no allow or deny moves.
@@ -859,11 +859,11 @@ esac
 grg_config() {  # the guard's globals: set -u, the paths, the ledgers, TIMESTAMP, BIND_PROG; hook_pretool_head reads them
 set -u
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
-# `AI_DLC_STATE_DIR` may be absolute or relative; the role files and
-# `_gate-procedures.md:153` both write it as `${AI_DLC_STATE_DIR:-_bmad-output}`.
+# The state directory is always the project's `_bmad-output`; the role files and
+# `_gate-procedures.md` both write it that way.
 # The NAME is what the path patterns below match on (payload paths arrive both
 # absolute and relative, exactly as `ai-dlc-acknowledge.sh:776` handles them).
-_STATE_DIR="${AI_DLC_STATE_DIR:-_bmad-output}"
+_STATE_DIR="_bmad-output"
 STATE_DIR_NAME="$(basename "$_STATE_DIR")"
 case "$_STATE_DIR" in
   /*) LOG_DIR="$_STATE_DIR" ;;
@@ -1682,8 +1682,8 @@ else
   # below and never under the process cwd. This hook does NOT name the path on the sibling's
   # behalf: the sibling resolves three layouts under that root, and a single path chosen here
   # turned the flat and docs/ layouts from ALLOW into DENY when it was tried, while the gate
-  # writer (`gate-validation.md`) writes the literal `_bmad-output/...` path whatever
-  # AI_DLC_STATE_DIR says, so LOG_DIR is not where the timeline is under a custom state dir.
+  # writer (`gate-validation.md`) writes the literal `_bmad-output/...` path,
+  # the standard layout only, so a path chosen here would name one layout of the three.
   # The cache key below names the standard layout's path for its freshness term, which is a
   # narrower claim than the sibling's resolution -- a timeline at a fallback layout does not
   # refresh this key when it moves.

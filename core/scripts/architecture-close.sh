@@ -56,7 +56,7 @@ done
 case "$SPRINT" in ''|*[!0-9]*) die "--sprint <digits> is required (project root $ROOT)" ;; esac
 [ -n "$ROOT" ] && [ -d "$ROOT" ] || die "cannot resolve the project root"
 cd "$ROOT" || die "cannot enter $ROOT"
-SLOT="${AI_DLC_STATE_DIR:-_bmad-output}/planning-artifacts/s$SPRINT"
+SLOT="_bmad-output/planning-artifacts/s$SPRINT"
 CHLOG="$SLOT/changelog-architecture.md"
 [ -d "$SLOT" ] || die "no sprint slot $SLOT"
 GEN="$AI_DLC_SELF_DIR/gen-architecture-index.js"

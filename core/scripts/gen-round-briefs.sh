@@ -36,7 +36,7 @@
 #   --shard-dir DIR  the pass directory `partition-document.sh --shard-dir` printed; each shard's deliverable is DIR/<ordinal>.md.
 #                    A trailing `/` is dropped once, at parse, so no path the run writes carries `//`. It ends in
 #                    `planning-artifacts/s<--sprint>/shards/<one name>`, has no `..` segment and no second `planning-artifacts/`
-#                    above that one; a relative one starts at `${AI_DLC_STATE_DIR:-_bmad-output}/planning-artifacts/`. Any other
+#                    above that one; a relative one starts at `_bmad-output/planning-artifacts/`. Any other
 #                    is exit 2 before anything is read or written, on every round that takes the option.
 #   --subject-dir D  files axis: the directory the map's basenames live in (stories/).   --doc P  sections axis: the document.
 #   --focus FILE     review and elicitation: the round's declared focus, copied verbatim into every brief (required).
@@ -189,7 +189,7 @@ grb_area_post() {
 }
 # grb_sdir_ok: --shard-dir is a directory the merge and the join read, `planning-artifacts/s<--sprint>/shards/<one name>`.
 grb_sdir_ok() {
-  gd_p="$SDIR"; gd_s="${AI_DLC_STATE_DIR:-_bmad-output}"
+  gd_p="$SDIR"; gd_s="_bmad-output"
   while :; do case "$gd_p" in ./*) gd_p="${gd_p#./}" ;; *) break ;; esac; done
   while :; do case "$gd_s" in ./*) gd_s="${gd_s#./}" ;; ?*/) gd_s="${gd_s%/}" ;; *) break ;; esac; done
   gd_n="${gd_p##*/}"; gd_h="${gd_p%"planning-artifacts/s$SPRINT/shards/$gd_n"}"; gd_bad=0
@@ -262,8 +262,8 @@ grb_rad_check() {
 # one event that says a sharded party round goes on to a repair join (a round whose findings dispatch no repair is never
 # joined), so the join's own `--seat-round <step> --sprint <N>` runs here, once, in process (a subshell, as the renderer is
 # asked), and a refusal (exit 2) refuses this generator (exit 3) with the join's REFUSED lines and writes nothing. The state dir is
-# the one the shard dir sits in (`<state>/planning-artifacts/s<N>/shards/<dir>`, the shape grb_sdir_ok holds); an older
-# join with no --seat-round, or a join that gives no verdict (any exit but 0 or 2) leaves the generator as it was, the
+# the one the shard dir sits in (`<state>/planning-artifacts/s<N>/shards/<dir>`, the shape grb_sdir_ok holds), passed as `--state-dir`; an older
+# join with no --state-dir, or a join that gives no verdict (any exit but 0 or 2) leaves the generator as it was, the
 # last with a NOTE on stderr. The join's SKIP lines are relayed on stderr.
 # The <step> it checks is the party round's own step word (grb_party's --step), read by the join's own seat_marked (last
 # non-blank line, no CR, outside an open fence) from each seat file the repair's --findings-dir tokens cite (`[<dir>/]<seat
@@ -277,7 +277,7 @@ grb_seat_round_check() {
   sr_js="$(dirname "${BASH_SOURCE[0]:-$0}")/join-remediator-shards.sh"
   [ -f "$sr_js" ] || return 0
   IFS= read -r -d '' sr_t < "$sr_js" || true
-  [[ "$sr_t" == *"--seat-round) "* ]] || return 0
+  [[ "$sr_t" == *"--state-dir) "* ]] || return 0
   for sr_f in "$FIND"/*.txt; do
     [ -f "$sr_f" ] || continue
     while read -r sr_k _; do
@@ -293,9 +293,9 @@ $sr_k
     done < "$sr_f"
   done
   if [[ "$sr_t" == *$'\n'"join_main() {"* ]]; then
-    sr_out="$( ( export AI_DLC_STATE_DIR="$sr_state"; set --; . "$sr_js" || exit 1; grb_seat_round_join ) 2>&1 )"; sr_rc=$?
+    sr_out="$( ( set --; . "$sr_js" || exit 1; grb_seat_round_join ) 2>&1 )"; sr_rc=$?
   else
-    sr_out="$(AI_DLC_STATE_DIR="$sr_state" bash "$sr_js" --seat-round "$sr_st" --sprint "$sr_sp" 2>&1)"; sr_rc=$?
+    sr_out="$(bash "$sr_js" --seat-round "$sr_st" --sprint "$sr_sp" --state-dir "$sr_state" 2>&1)"; sr_rc=$?
   fi
   sr_ln="${sr_out%%$'\n'*}"
   case "$sr_ln" in "SEAT-STEPS: "*) sr_st="${sr_ln#SEAT-STEPS: }"; sr_out="${sr_out#"$sr_ln"}" ;; esac
@@ -330,13 +330,13 @@ SRCEOF
   set -- ${sj_steps:-$sr_st}
   echo "SEAT-STEPS: $*"
   while [ "$#" -gt 1 ]; do
-    ( join_main --seat-round "$1" --sprint "$sr_sp" ); sj_r=$?
+    ( join_main --seat-round "$1" --sprint "$sr_sp" --state-dir "$sr_state" ); sj_r=$?
     [ "$sj_r" != 2 ] || exit 2
     [ "$sj_r" = 0 ] || sj_rc="$sj_r"
     shift
   done
-  [ "$sj_rc" = 0 ] || { ( join_main --seat-round "$1" --sprint "$sr_sp" ); sj_r=$?; [ "$sj_r" != 2 ] || exit 2; exit "$sj_rc"; }
-  join_main --seat-round "$1" --sprint "$sr_sp"
+  [ "$sj_rc" = 0 ] || { ( join_main --seat-round "$1" --sprint "$sr_sp" --state-dir "$sr_state" ); sj_r=$?; [ "$sj_r" != 2 ] || exit 2; exit "$sj_rc"; }
+  join_main --seat-round "$1" --sprint "$sr_sp" --state-dir "$sr_state"
 }
 grb_party() {
   case "$AXIS" in files|sections|subject) ;; *) grb_die "--round party needs --axis files, sections or subject" ;; esac

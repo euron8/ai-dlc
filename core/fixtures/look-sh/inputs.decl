@@ -9,6 +9,7 @@ core/fixtures/lib/mutant.sh
 core/scripts/sprint-status.sh
 core/schemas/sprint-status.json
 core/scripts/wait-for-deliverable.sh
+core/scripts/wfd-start-of.sh
 core/scripts/gate-slice.sh
 core/scripts/show-cites.sh
 core/hooks/ai-dlc-protected-set.sh

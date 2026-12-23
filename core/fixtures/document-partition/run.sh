@@ -739,11 +739,11 @@ p_sd_sprint() { # --sprint required outside s<K>/, refused on disagreement; a ba
   done
   sd "$1" "$w" docs/prd.md 1 --sprint 05; [ "$SD_RC" -eq 64 ] && [ ! -e "$pa/s5/shards/prd-p1" ]
 }
-p_sd_state() { # AI_DLC_STATE_DIR is honoured; the answer is the same from the root and from a subdirectory
+p_sd_state() { # AI_DLC_STATE_DIR moves nothing; the answer is the same from the root and from a subdirectory
   local w pa o1 o2 o3
   w="$(sdw)" || return 1; pa="$w/_bmad-output/planning-artifacts"
-  SD_OUT="$(cd "$w" && AI_DLC_STATE_DIR="$w/alt state" bash "$1" --shard-dir docs/architecture.md 1 --sprint 5 2>/dev/null)" || return 1
-  [ "$SD_OUT" = "$w/alt state/planning-artifacts/s5/shards/architecture-p1" ] && [ -d "$SD_OUT" ] && [ ! -e "$w/_bmad-output" ] || return 1
+  SD_OUT="$(cd "$w" && AI_DLC_STATE_DIR="$w/alt state" bash "$1" --shard-dir docs/prd.md 1 --sprint 5 2>/dev/null)" || return 1
+  [ "$SD_OUT" = "$pa/s5/shards/prd-p1" ] && [ -d "$SD_OUT" ] && [ ! -e "$w/alt state" ] || return 1
   mkdir -p "$w/sub/deep" || return 1
   sd "$1" "$w" docs/architecture.md 1 --sprint 5; o1="$SD_OUT"; [ "$SD_RC" -eq 0 ] || return 1
   sd "$1" "$w/sub/deep" --existing ../../docs/architecture.md 1 --sprint 5; o2="$SD_OUT"; [ "$SD_RC" -eq 0 ] || return 1
@@ -832,7 +832,7 @@ if p_sd_p10 "$PD"; then ok "A40: ledger rows under a -p10 sibling do not refuse 
 if p_sd_record "$PD"; then ok "A41: a merged record and a non-empty dir (dotfile included) refuse naming the next pass; an existing EMPTY dir is accepted twice"; else bad "A41: a merged record and a non-empty dir (dotfile included) refuse naming the next pass; an existing EMPTY dir is accepted twice"; fi
 if p_sd_existing "$PD"; then ok "A42: --existing prints without creating, skips the ledger and non-empty refusals, and refuses an absent dir"; else bad "A42: --existing prints without creating, skips the ledger and non-empty refusals, and refuses an absent dir"; fi
 if p_sd_sprint "$PD"; then ok "A43: --sprint is required outside s<K>/ and refused when it disagrees; a bad pass or sprint is exit 64"; else bad "A43: --sprint is required outside s<K>/ and refused when it disagrees; a bad pass or sprint is exit 64"; fi
-if p_sd_state "$PD"; then ok "A44: AI_DLC_STATE_DIR is honoured; the same path prints from the root and from a subdirectory"; else bad "A44: AI_DLC_STATE_DIR is honoured; the same path prints from the root and from a subdirectory"; fi
+if p_sd_state "$PD"; then ok "A44: with AI_DLC_STATE_DIR set to another directory the path is still under _bmad-output and nothing is created there; the same path prints from the root and from a subdirectory"; else bad "A44: with AI_DLC_STATE_DIR set to another directory the path is still under _bmad-output and nothing is created there; the same path prints from the root and from a subdirectory"; fi
 if p_sd_wt_state "$PD"; then ok "A45: an s<K>/ path under a linked worktree's own state is REFUSED naming the worktree and the main checkout, nothing created; the main checkout's path prints the main shard dir"; else bad "A45: an s<K>/ path under a linked worktree's own state is REFUSED naming the worktree and the main checkout, nothing created; the main checkout's path prints the main shard dir"; fi
 if p_sd_wt_cmp "$PD"; then ok "A46: an artifact differing in the linked worktree is REFUSED; an identical copy, and the main checkout's absolute path while the worktree differs, print the main checkout's shard dir"; else bad "A46: an artifact differing in the linked worktree is REFUSED; an identical copy, and the main checkout's absolute path while the worktree differs, print the main checkout's shard dir"; fi
 if p_sd_nogit "$PD"; then ok "A47: with no git repo an s<K>/ path is accepted as written and any other path is REFUSED"; else bad "A47: with no git repo an s<K>/ path is accepted as written and any other path is REFUSED"; fi
