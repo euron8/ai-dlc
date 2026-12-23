@@ -1,10 +1,20 @@
 # Shard driver: execs procsub-staged-refusal-boot/run.sh --group b, so it declares that fixture's inputs plus its directory.
-# lib rows derived from procsub-staged-refusal-boot/run.sh:2,156 (preamble.sh, report.sh).
+# The `!` rows are the subjects this shard drives in process and the ones those start (cells.decl).
+# lib rows derived from procsub-staged-refusal-boot/run.sh's own `.` lines.
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/world.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+!core/skills/ai-dlc-update/reconcile/layer-drift.sh
+!core/skills/ai-dlc-update/reconcile/emit-report.sh
+!core/skills/ai-dlc-update/reconcile/retired-tokens.sh
+!core/skills/ai-dlc-update/reconcile/hard-blockers.sh
+!core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
+!core/skills/ai-dlc-update/reconcile/preclassify.sh
+!core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
 core/skills/ai-dlc-update/reconcile/
-# reconcile-emit-report row derived from procsub-staged-refusal-boot/run.sh:135,514 (seed.sh only).
+# reconcile-emit-report row derived from procsub-staged-refusal-boot/run.sh's SIB (seed.sh only).
 core/fixtures/reconcile-emit-report/seed.sh
 core/fixtures/procsub-staged-refusal-boot-c/run.sh
 core/fixtures/procsub-staged-refusal-boot/

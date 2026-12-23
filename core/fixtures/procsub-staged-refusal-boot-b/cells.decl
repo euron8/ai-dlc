@@ -1,0 +1,16 @@
+# procsub-staged-refusal-boot-b's starts of its subjects (BL-879 grammar). Every other drive is in process: run.sh calls each subject's entry
+# through psb_run. One cli cell per outcome where a process and a subshell could differ,
+# compared byte for byte with the in-process answer. A nested row is one a counted run showed.
+cli core/skills/ai-dlc-update/reconcile/layer-drift.sh cli-ld-closed
+cli core/skills/ai-dlc-update/reconcile/layer-drift.sh cli-ld-list-closed
+cli core/skills/ai-dlc-update/reconcile/layer-drift.sh cli-ld-xfsz
+cli core/skills/ai-dlc-update/reconcile/layer-drift.sh cli-ld-contract
+cli core/skills/ai-dlc-update/reconcile/emit-report.sh cli-er-xfsz
+cli core/skills/ai-dlc-update/reconcile/emit-report.sh cli-er-verify-xfsz
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/hard-blockers.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/layer-drift.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/ledger-reverify.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/retired-tokens.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/emit-report.sh core/skills/ai-dlc-update/reconcile/unregistered-drift.sh why=the report render runs each detector as its own child
+nested core/skills/ai-dlc-update/reconcile/retired-tokens.sh core/skills/ai-dlc-update/reconcile/preclassify.sh why=the token scan runs the classifier as its own child
