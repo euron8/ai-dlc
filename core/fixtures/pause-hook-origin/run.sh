@@ -152,12 +152,18 @@ fi
 # The OTHER transcript carries both strings only as a MENTION inside a tool_result, where JSON
 # escapes the quotes -- the shape that turned a session into an "updater" once before.
 #
-# One fresh project per cell, seven cells, each PRESENCE-shaped on the side that matters (a
+# CONTINUED is a lead whose transcript, begun after a compaction, holds no marker and the harness's
+# `invoked_skills` attachment with ai-dlc after another skill; QUOTED holds that record only as
+# text inside a tool_result.
+#
+# One fresh project per cell, each PRESENCE-shaped on the side that matters (a
 # flag, or a PAUSE_SKIPPED row plus a capture).
 T_TYPED='{"type":"user","message":{"role":"user","content":"<command-message>ai-dlc</command-message>\n<command-name>/ai-dlc</command-name>\n<command-args>Sprint 9</command-args>"}}'
 T_TYPED_UPD='{"type":"user","message":{"role":"user","content":"<command-message>ai-dlc-update</command-message>\n<command-name>/ai-dlc-update</command-name>"}}'
 T_SKILL='{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu-1","name":"Skill","input":{"skill":"ai-dlc","args":"pasted brief"}}]}}'
 T_MENTION='{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-9","content":"ledger says <command-message>ai-dlc</command-message>\\n<command-name>/ai-dlc</command-name> and \"name\":\"Skill\",\"input\":{\"skill\":\"ai-dlc\""}]}}'
+T_INVOKED='{"parentUuid":"2991ccc8","isSidechain":false,"attachment":{"type":"invoked_skills","skills":[{"name":"bmad-party-mode","path":"projectSettings:bmad-party-mode","content":"# Party"},{"name":"ai-dlc","path":"projectSettings:ai-dlc","content":"# Orchestrator"}]},"type":"attachment","uuid":"73ddfb98","sessionId":"sess-cont"}'
+T_INVOKED_Q="$(jq -nc --arg c "$T_INVOKED" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"tu-8",content:$c}]}}')"
 T_PLAIN='{"type":"user","message":{"role":"user","content":"READ the analysis doc"}}'
 b_fire() { # <hook> <project> <session> <transcript-path|""> <prompt>
   if [ -n "$4" ]; then
@@ -172,8 +178,8 @@ b_tx() { # <project> <line>... -> transcript path
   local p="$1" t; shift; t="$p/../session.jsonl"; : > "$t"
   for l in "$@"; do printf '%s\n' "$l" >> "$t"; done; printf '%s' "$t"; }
 b_paused() { [ -f "$1/_bmad-output/pipeline-paused.flag" ] && echo y || echo n; }
-b_world() { # <hook> -> "LEAD SKILLTU OTHER UPDATER RESUME NOTRANS NEWSESS LOSTDIR UNREADABLE" as y/n (y = correct)
-  local h="$1" p t lead skilltu other updater resume notrans newsess lostdir unreadable
+b_world() { # <hook> -> "LEAD SKILLTU OTHER UPDATER RESUME NOTRANS NEWSESS LOSTDIR UNREADABLE CONTINUED QUOTED" as y/n (y = correct)
+  local h="$1" p t lead skilltu other updater resume notrans newsess lostdir unreadable continued quoted
   # LEAD: the lead typed /ai-dlc earlier; its later prose pauses.
   p="$(b_proj)"; t="$(b_tx "$p" "$T_PLAIN" "$T_TYPED" "$T_PLAIN")"
   b_fire "$h" "$p" "sess-lead" "$t" "Stop and re-check the gate."
@@ -228,14 +234,26 @@ b_world() { # <hook> -> "LEAD SKILLTU OTHER UPDATER RESUME NOTRANS NEWSESS LOSTD
     b_fire "$h" "$p" "sess-z" "$t" "a steer whose transcript cannot be read"
     [ "$(b_paused "$p")" = y ] && unreadable=y || unreadable=n
   fi
-  printf '%s %s %s %s %s %s %s %s %s\n' "$lead" "$skilltu" "$other" "$updater" "$resume" "$notrans" "$newsess" "$lostdir" "$unreadable"
+  # CONTINUED: no marker, the attachment names ai-dlc -> the operator's prose pauses it, logged USER_PAUSE.
+  p="$(b_proj)"; t="$(b_tx "$p" "$T_PLAIN" "$T_INVOKED")"
+  b_fire "$h" "$p" "sess-cont" "$t" "Stop, that is the wrong story."
+  if [ "$(b_paused "$p")" = y ] && grep -q '^## .*-- USER_PAUSE' "$p/_bmad-output/pipeline-continuation-log.md" 2>/dev/null; then
+    continued=y; else continued=n; fi
+  # QUOTED: its near-miss twin -> PAUSE_SKIPPED naming class none, no flag.
+  p="$(b_proj)"; t="$(b_tx "$p" "$T_PLAIN" "$T_INVOKED_Q")"
+  b_fire "$h" "$p" "sess-quoted" "$t" "a note beside a quoted attachment"
+  if [ "$(b_paused "$p")" = n ] \
+     && grep -q '^## .*-- PAUSE_SKIPPED' "$p/_bmad-output/pipeline-continuation-log.md" 2>/dev/null \
+     && grep -q "last ai-dlc marker: none)" "$p/_bmad-output/pipeline-continuation-log.md" 2>/dev/null; then
+    quoted=y; else quoted=n; fi
+  printf '%s %s %s %s %s %s %s %s %s %s %s\n' "$lead" "$skilltu" "$other" "$updater" "$resume" "$notrans" "$newsess" "$lostdir" "$unreadable" "$continued" "$quoted"
 }
-B_EXPECT="y y y y y y y y y"
+B_EXPECT="y y y y y y y y y y y"
 B_REAL="$(b_world "$HOOK")"
 if [ "$B_REAL" = "$B_EXPECT" ]; then
-  ok "session test: typed /ai-dlc pauses, Skill(ai-dlc) pauses, a non-ai-dlc session captures without pausing, the updater does not pause, /ai-dlc resume in a new session pauses, a new session's first prompt (transcript not written yet) captures without pausing, no transcript path / lost directory / unreadable file pauses [$B_REAL]"
+  ok "session test: typed /ai-dlc pauses, Skill(ai-dlc) pauses, a non-ai-dlc session captures without pausing, the updater does not pause, /ai-dlc resume in a new session pauses, a new session's first prompt (transcript not written yet) captures without pausing, no transcript path / lost directory / unreadable file pauses, a continued lead with only the skill attachment pauses, a quoted attachment does not [$B_REAL]"
 else
-  bad "SESSION TEST WRONG — cells LEAD SKILLTU OTHER UPDATER RESUME NOTRANS NEWSESS LOSTDIR UNREADABLE read [$B_REAL], expected [$B_EXPECT]"
+  bad "SESSION TEST WRONG — cells LEAD SKILLTU OTHER UPDATER RESUME NOTRANS NEWSESS LOSTDIR UNREADABLE CONTINUED QUOTED read [$B_REAL], expected [$B_EXPECT]"
 fi
 
 # --- Assertion 8: the THREE hooks seed the SAME legend -------------------------

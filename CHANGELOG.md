@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1378.0] - 2026-12-23
+
+### A pipeline lead that continued after a compaction is again treated as the pipeline session when it stops (BL-1371)
+
+- When a compaction continues a pipeline lead in a new session file, that file holds no `/ai-dlc` command, only the harness's record that the skill is loaded. The Stop hook took such a lead for a plain session and let it stop. It now reads that record, so the lead is told to carry on, or is stopped by a stopped adversarial series, like any other pipeline session.
+- The pause hook reads the same record, so a message the operator types to such a lead pauses the pipeline. Before, it was only recorded.
+- Correction to 0.1376.0: that release also stopped checking the adversarial series for such a lead, so the lead could end its turn past a stopped series with no pause and no message to the operator. Starting another review pass was still refused.
+- Not changed: a plain session, and one that ran only `/ai-dlc-update`, still stop freely. Nine other hooks that ask the same question do not read the record yet.
+
 ## [0.1377.0] - 2026-12-23
 
 ### The deploy and implementation steps no longer repeat what their scripts print (BL-1187)
