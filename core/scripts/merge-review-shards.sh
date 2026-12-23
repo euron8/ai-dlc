@@ -221,7 +221,9 @@
 #                                                  `story-file:` outside its Acceptance Criteria section and
 #                                                  `deferred_acs` (fz_story) and the paths gate 3's Check 7 reads (the
 #                                                  FREEZE-CHECK reasons) and comment-only edits (COMMENT-ONLY), or the QA record carries a column-0
-#                                                  `reviewed-sha:` whose first value is not that sha. Nothing is committed, gate 3
+#                                                  `reviewed-sha:` whose first value is neither that sha nor a full sha
+#                                                  descending from it, in HEAD's history, past it only by fz_accepted's
+#                                                  records and comment-only edits (ps_qa_sha). Nothing is committed, gate 3
 #                                                  does not start, and this story's own `next:` line is not printed: the
 #                                                  cure is a gate-2 re-pin at the next pass (implementation.md).
 #     PERSISTED: <idx> sha=<new> parent=<HEAD before the commit> paths=<n>
@@ -1140,7 +1142,24 @@ ps_repin() {
 #   deferred  the gate-1 plan's sha strictly descends from the gate-2 pin through a change fz_diff does not admit
 #             (asked only when ng_nf_ is 1);
 #   void      HEAD is neither the pin nor a chain past it of paths fz_diff admits, or the QA record's column-0
-#             reviewed-sha: is not the pin (a record with none is not read).
+#             reviewed-sha: is neither the pin nor a sha ps_qa_sha admits (a record with none is not read).
+# ps_qa_sha <R>: the QA record's sha when it is not the pin, over ps_freeze's own values. 0 when R is a full hex object name of
+# a commit, that commit descends from the pin and is HEAD or its ancestor, and pin..R changes only what fz_diff admits with no
+# story file (D4's call). 1 with PQW, the VOID reason; a git error is 1.
+ps_qa_sha() {
+  PQW="the QA record $ps_qr_ reviewed $1, not the pinned sha $pf_p_"
+  case "$1" in *[!0123456789abcdef]*) return 1 ;; esac
+  case "${#1}" in 40 | 64) ;; *) return 1 ;; esac
+  pq_r_="$("${pf_git_[@]}" rev-parse -q --verify "$1^{commit}" 2> /dev/null < /dev/null)" && [ -n "$pq_r_" ] || return 1
+  fz_anc "$ps_wt_" "$pq_r_" "$pf_p_" || return 1
+  [ "$pq_r_" = "$pf_h_" ] || fz_anc "$ps_wt_" "$pf_h_" "$pq_r_" || return 1
+  fz_diff "$ps_wt_" "$pq_r_" "$pf_p_" "$ps_n_" "" "$ps_i_" && return 0
+  case "$FZL" in
+    "HEAD $pq_r_ is past "*) PQW="the QA record $ps_qr_ reviewed $pq_r_, past ${FZL#"HEAD $pq_r_ is past "}" ;;
+    *) PQW="the QA record $ps_qr_: $FZL" ;;
+  esac
+  return 1
+}
 ps_freeze() {
   PF_CLASS=held; PF_WHY=""; PF_CMD=""
   ng3_get "$ps_2p_" sha || NG3V=""; pf_pin_="$NG3V"
@@ -1173,7 +1192,7 @@ ps_freeze() {
     pf_rl_="$(CRIT_NAME="${CRIT_NAME:-}" IMP_NAME="${IMP_NAME:-}" parse_shard "$ps_qf_" | awk '$1 == "R" { print $2 " " $3; exit }')" || pf_rl_=""
     case "${pf_rl_%% *}" in
       '' | 0) ;;
-      *) [ "${pf_rl_#* }" = "$pf_p_" ] || pf_why_="the QA record $ps_qr_ reviewed ${pf_rl_#* }, not the pinned sha $pf_p_" ;;
+      *) [ "${pf_rl_#* }" = "$pf_p_" ] || ps_qa_sha "${pf_rl_#* }" || pf_why_="$PQW" ;;
     esac
   fi
   [ -n "$pf_why_" ] || return 0
