@@ -46,8 +46,8 @@ ACK_HOOK="$(pick "$HERE/../../hooks/ai-dlc-acknowledge.sh" \
 
 # Drive the Stop hook. A transcript is required by Check 0 but we give none, so Check 0
 # fails open and we land on Check 0b — which is what we are testing.
-drive_stop() { # <work> -> stdout
-  printf '{"session_id":"t","transcript_path":""}' \
+drive_stop() { # <work> [transcript] -> stdout
+  printf '{"session_id":"t","transcript_path":"%s"}' "${2:-}" \
     | CLAUDE_PROJECT_DIR="$1" bash "$STOP_HOOK" 2>/dev/null
 }
 
@@ -390,6 +390,50 @@ else
   ok "the stop state self-heals once the cycle is resolved (no manual GC, no stale flag)"
 fi
 rm -rf "$W"
+
+# =============================================================================
+# 6b. WHOSE STOP -- only the pipeline's own session takes the Rule 8 block.
+# =============================================================================
+# The series is project-wide and so is the pause, so the hook asks for the cycle state only when the stopping session is
+# an /ai-dlc one or cannot be read. The cells share one DIVERGENT world and differ in the transcript's one record. The
+# unreadable class is section 3's drive (no transcript: flag and block) and section 6's (marker).
+# One run is read as one line, so a hook that prints nothing and logs nothing matches no wanted line:
+#   <rule8|silent|other> marker=<text|-> flag=<up|-> stops=<ADVERSARIAL_STOP rows> allowed=<the class the allow row names|->
+class_stop() { # <work> <ai-dlc|ai-dlc-update|none> -> that line
+  local b="$1/_bmad-output" log="$1/_bmad-output/pipeline-continuation-log.md" t="$1/session.jsonl" o r m=- f=- n al
+  if [ "$2" = none ]; then printf '%s\n' '{"type":"user","message":{"role":"user","content":"why does /ai-dlc pause here?"}}' > "$t"
+  else printf '{"type":"user","message":{"role":"user","content":"<command-message>%s</command-message>\\n<command-name>/%s</command-name>"}}\n' "$2" "$2" > "$t"; fi
+  o="$(drive_stop "$1" "$t")"
+  case "$o" in '') r=silent ;; *'"decision": "block"'*"ANOTHER PASS IS NOT THE REMEDY"*|*'"decision":"block"'*"ANOTHER PASS IS NOT THE REMEDY"*) r=rule8 ;; *) r=other ;; esac
+  [ ! -f "$b/.adversarial-stop" ] || m="$(tr '\t' ' ' < "$b/.adversarial-stop")"
+  [ ! -f "$b/pipeline-paused.flag" ] || f=up
+  n="$(grep -c '^## .* -- ADVERSARIAL_STOP$' "$log" 2>/dev/null)" || n=0
+  al="$(sed -n "s/^- This session's transcript's last ai-dlc marker: \(.*\); stop allowed\$/\1/p" "$log" 2>/dev/null)"
+  printf '%s marker=%s flag=%s stops=%s allowed=%s' "$r" "${m##*/}" "$f" "$n" "${al:--}"
+}
+for c in ai-dlc-update none; do
+  W="$(seed_world divergent)"
+  _g="$(class_stop "$W" "$c")"
+  if [ "$_g" = "silent marker=- flag=- stops=0 allowed=$c" ]; then ok "WHOSE STOP: a session of class $c stops on a DIVERGENT series, logged as allowed; no block, marker, pause or stop row"
+  else bad "WHOSE STOP: a session of class $c on a DIVERGENT series gave '$_g'"; fi
+  rm -rf "$W"
+done
+W="$(seed_world divergent)"
+_g="$(class_stop "$W" ai-dlc)"
+case "$_g" in
+  "rule8 marker="*"brief-adversarial-p2.md flag=up stops=1 allowed=-") ok "WHOSE STOP twin: the same series stops an /ai-dlc session: block, marker, pause flag and one stop row" ;;
+  *) bad "WHOSE STOP twin: an /ai-dlc session on the same series gave '$_g'" ;;
+esac
+# The operator adjudicates by clearing the flag, and the marker is what keeps the same stop from being raised again. A
+# skipped check has not asked, so it must not read as "no longer stopped" and take the marker away.
+rm -f "$W/_bmad-output/pipeline-paused.flag"
+_g="$(class_stop "$W" ai-dlc-update)"
+case "$_g" in
+  "silent marker="*"brief-adversarial-p2.md flag=- stops=1 allowed=ai-dlc-update") ok "WHOSE STOP: an updater session's stop leaves the pipeline's recorded stop in place" ;;
+  *) bad "WHOSE STOP: an updater session's stop after the pipeline's gave '$_g', want the marker kept and no new row" ;;
+esac
+rm -rf "$W"
+unset _g
 
 # =============================================================================
 # 7. PARTIAL INSTALL — must not SILENTLY disarm.

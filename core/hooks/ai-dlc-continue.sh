@@ -1384,6 +1384,25 @@ if [ -n "$FC_ARM" ]; then
   fi
 fi
 
+# THE SESSION-SKILL SCAN, ONE COPY (I126): is this Stop's session an /ai-dlc lead, the updater, or neither.
+# Check 0b, Check 1's pause-turn arm and Check 2a ask it; memoised in STOP_SESSION_SKILL so a Stop pays the
+# whole-transcript scan once. The scan drops `api-request-blob` lines and keeps every marker left; the
+# `case` patterns match a suffix, so the last marker decides. An unreadable or missing transcript leaves `unknown` (see Check 2a).
+STOP_SESSION_SKILL=""
+stop_session_skill_scan() {
+  [ -z "$STOP_SESSION_SKILL" ] || return 0
+  STOP_SESSION_SKILL="unknown"
+  if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
+    # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
+    LAST_SKILL=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -aoE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"')
+    case "$LAST_SKILL" in
+      *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') STOP_SESSION_SKILL="ai-dlc-update" ;;
+      *'/ai-dlc</command-name>'|*'"skill":"ai-dlc"')               STOP_SESSION_SKILL="ai-dlc" ;;
+      *)                                                           STOP_SESSION_SKILL="none" ;;
+    esac
+  fi
+}
+
 # -----------------------------------------------------------------------------
 # Check 0b: the adversarial cycle STOPPED (Rule 8)
 # -----------------------------------------------------------------------------
@@ -1527,7 +1546,19 @@ if [ -z "$SPRINT_N" ] || [ "$SERIES_UNSCOPED" -eq 1 ]; then
   } >> "$LOG_FILE"
   fi
 fi
+# ONLY THE PIPELINE'S OWN STOP ASKS FOR THE CYCLE STATE. An /ai-dlc-update session or a plain one (the classes
+# Check 2a lets stop) is not the session that adjudicates the series, and the pause the block raises is
+# project-wide. `unknown` still asks: a lead whose transcript cannot be read is still a lead.
+# The scan is called with a live series only, so a Stop with none reads no transcript here, and never inside
+# `$( )`, which would lose the memo Check 1 and Check 2a read. It stays outside the I81 block, which both hooks carry verbatim.
+# A SKIP IS NOT A CLEARED STATE. It leaves CYCLE_RC at 0 with nothing asked, so the marker removal below reads
+# CYCLE_SKIPPED too: a marker removed here would raise an already adjudicated stop again at the pipeline's next Stop.
+CYCLE_SKIPPED=0
 if [ -n "$SERIES" ]; then
+  stop_session_skill_scan
+  case "$STOP_SESSION_SKILL" in none|ai-dlc-update) CYCLE_SKIPPED=1 ;; esac
+fi
+if [ -n "$SERIES" ] && [ "$CYCLE_SKIPPED" -eq 0 ]; then
   if [ ! -f "$CONVERGENCE_VALIDATOR" ]; then
     # A partial install must not SILENTLY disable the hard block. That is the
     # `core/git-hooks/`-at-a-dead-path failure -- an enforcer at a path nothing reads, and
@@ -1588,7 +1619,7 @@ fi
 # survived the cycle, the sprint, and the retro rotation. State that only ever accumulates
 # is a stale-flag bug waiting for its turn. Any turn the cycle is NOT stopped, the record
 # of the stop goes away.
-if [ "$CYCLE_RC" -eq 0 ] && [ -f "$ADVERSARIAL_STOP" ]; then
+if [ "$CYCLE_RC" -eq 0 ] && [ "$CYCLE_SKIPPED" -eq 0 ] && [ -f "$ADVERSARIAL_STOP" ]; then
   rm -f "$ADVERSARIAL_STOP"
 fi
 
@@ -1890,25 +1921,6 @@ pq_fire() { # -> 0 when the pause-question predicate holds, 1 otherwise
   [ "$PQ_FIRE" = "1" ]
 }
 
-# THE SESSION-SKILL SCAN, ONE COPY (I126): is this Stop's session an /ai-dlc lead, the updater, or neither.
-# Check 2a and Check 1's pause-turn arm both ask it; memoised in STOP_SESSION_SKILL so a Stop pays the
-# whole-transcript scan once. The scan drops `api-request-blob` lines and keeps every marker left; the
-# `case` patterns match a suffix, so the last marker decides. An unreadable or missing transcript leaves `unknown` (see Check 2a).
-STOP_SESSION_SKILL=""
-stop_session_skill_scan() {
-  [ -z "$STOP_SESSION_SKILL" ] || return 0
-  STOP_SESSION_SKILL="unknown"
-  if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
-    # >>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>
-    LAST_SKILL=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -aoE '"role":"user","content":"<command-message>ai-dlc(-update)?</command-message>\\n<command-name>/ai-dlc(-update)?</command-name>|"name":"Skill","input":\{"skill":"ai-dlc(-update)?"')
-    case "$LAST_SKILL" in
-      *'/ai-dlc-update</command-name>'|*'"skill":"ai-dlc-update"') STOP_SESSION_SKILL="ai-dlc-update" ;;
-      *'/ai-dlc</command-name>'|*'"skill":"ai-dlc"')               STOP_SESSION_SKILL="ai-dlc" ;;
-      *)                                                           STOP_SESSION_SKILL="none" ;;
-    esac
-  fi
-}
-
 # -----------------------------------------------------------------------------
 # THE PAUSE-TURN ARM: a pause the LEAD made must say what it needs from the operator
 # -----------------------------------------------------------------------------
@@ -2073,8 +2085,8 @@ fi
 #
 # SITED AFTER Check 2, not before it: with no snapshot the stop is allowed anyway, and the
 # scan reads the whole transcript, so a project with no pipeline must not pay for it.
-# The scan is stop_session_skill_scan, defined above Check 1, whose pause-turn arm asks the same
-# question; it runs once per Stop whichever of the two asks first.
+# The scan is stop_session_skill_scan, defined above Check 0b, which asks the same question, as
+# Check 1's pause-turn arm does; it runs once per Stop whichever of them asks first.
 stop_session_skill_scan
 case "$STOP_SESSION_SKILL" in
   none|ai-dlc-update)

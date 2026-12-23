@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1376.0] - 2026-12-23
+
+### A session that is not running the pipeline no longer runs the adversarial-cycle check when it stops (BL-1371)
+
+- When an `/ai-dlc-update` session or a plain session stops, the Stop hook no longer asks whether the project's adversarial review series has stopped. Before, such a session paid for that check, which can read every transcript of the project, and could itself be blocked and pause the whole pipeline.
+- A pipeline session is checked as before, and so is a session whose transcript cannot be read.
+- What waits as a result: if an updater or plain session is the first to stop after a series has stopped, the pause and the message to the operator come at the pipeline session's next stop. The record of a stop is likewise removed only at a pipeline session's stop. Starting another review pass on a stopped series is still refused at once in every session but an updater session, as before.
+- Not changed: a session outside the pipeline still writes a log row at each stop while the declared sprint has no directory yet.
+
 ## [0.1375.0] - 2026-12-23
 
 ### A party repair entry that names no seat finding is refused when its writer seals the record (BL-974)
