@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1367.0] - 2026-12-22
+
+### The test of the pull's predicate check no longer starts that script once per case (BL-878)
+
+- The check reports when an incoming release changes the verdict on artifacts a project has already stored. Its script, `predicate-differential.sh`, can now be loaded by its test, `predicate-reclassification`, which started it as a program 24 times. It now starts it 3 times, once per exit code, and compares each start byte for byte with the same question asked in process. Every existing assertion is kept.
+- Nothing changes in what a pull reports. The only visible difference is that the line number in an error printed by bash itself is one higher.
+- The test and the script normally arrive in the same update. If a project has the new test beside an older script, the test says so and is skipped.
+
 ## [0.1366.0] - 2026-12-22
 
 ### A copied message in the transcript no longer decides which skill a session is running (BL-1357)

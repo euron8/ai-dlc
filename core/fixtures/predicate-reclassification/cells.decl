@@ -1,26 +1,7 @@
-# predicate-reclassification (BL-1268 item 15): each case copies the subject under its own repo path, so every start counts on
-# the subject's row. The subject has no source guard, so it can only run as a program: one e2e cell per start.
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p1 why=a moved predicate exits 0 and reports the crossing series as reclassified, not the near-miss beside it
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p3 why=a range in which the predicate never moved reads STABLE and byte-identical
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p4 why=a corpus pattern matching no file reads UNDECIDABLE and blames the pattern
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p5 why=a verdict grammar matching no output reads UNDECIDABLE
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p6 why=a site with no verdict: field reads UNDECIDABLE
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p7 why=a copy with no manifest beside it reads UNDECIDABLE and says the manifest is absent
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p8 why=a predicate absent at the base reads STABLE and says the pull adds it
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p10 why=a schema-only change under a byte-identical script is a reclassification
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p11 why=a schema-only change reaches a predicate that finds its schema under its project root, and the consumer extension file reaches both sides
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p11i why=an inherited AI_DLC_PROJECT_ROOT naming the consumer does not pin both sides
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p12 why=a corpus-root outside _bmad-output is compared
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p12n why=the same site without corpus-root still searches _bmad-output
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p13 why=a site with a pass: grammar counts passed and unclassified series separately
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p13v why=a verdict grammar that spells PASS compares the passing series
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p14 why=a non-ASCII read-set member materializes and the site is compared
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p15a why=a corpus-root that climbs out of the consumer is refused, naming the field
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p15b why=an absolute corpus-root is refused, naming the field
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p15c why=a corpus-root holding a blank is refused, naming the field
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p15n why=a corpus-root holding two dots that are no parent component is not refused and reaches the corpus search
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p16 why=nine sites in one manifest separate a side that never spoke from one that rendered a different verdict
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p17ga why=the shipped manifest compares a change to gate_adjudication.py alone
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p17gau why=a gate_adjudication.py that no longer imports reads UNDECIDABLE naming the incoming side
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p18wv why=a change to how waivers are read reclassifies the FAIL_WAIVED series
-e2e core/skills/ai-dlc-update/reconcile/predicate-differential.sh p18wvc why=an unrelated change to the same entry reads STABLE after comparing
+# predicate-reclassification: the subject is loadable (pd_main), so every case asks it in process (inproc_run in run.sh) and
+# is counted on the `inproc:` row of invocations.decl. One program start per distinct exit stays, each compared byte for byte
+# (stdout, stderr, exit) with an in-process pass on the same input: rows = 0 (the first case's world), usage = 1 (no
+# arguments), nolib = 2 (a copy with no consumer-read.sh beside it). Each starts a copy at the subject's own repo path.
+cli core/skills/ai-dlc-update/reconcile/predicate-differential.sh cli-rows
+cli core/skills/ai-dlc-update/reconcile/predicate-differential.sh cli-usage
+cli core/skills/ai-dlc-update/reconcile/predicate-differential.sh cli-nolib

@@ -39,7 +39,7 @@
 #
 # IT REPORTS, IT NEVER BLOCKS. A consumer may legitimately accept a reclassification — the
 # criteria genuinely moved and the new verdict is genuinely the right one. What is not
-# acceptable is that it happen unremarked. So every row is advisory and the exit is always 0.
+# acceptable is that it happen unremarked. So every row is advisory, and no row changes the exit.
 #
 # Output: TSV — STATUS<TAB>SUBJECT<TAB>DETAIL, the same grammar as self-update-gate.sh.
 #   PREDICATE-RECLASSIFIES  the incoming predicate renders a DIFFERENT verdict on stored
@@ -48,9 +48,10 @@
 #   PREDICATE-UNDECIDABLE   the differential could not attribute an answer. Reported, never
 #                           silently folded into STABLE: a detector that cannot read its own
 #                           subject must not return clean.
-# Exit: 0 ALWAYS. A classifier, not a gate — the CALLER decides, same posture as
-#       self-update-gate.sh. (layer-drift.sh shares the classifier posture but NOT the exit:
-#       it exits 2 when a row could not be written.)
+# Exit: 0 whenever it classified, UNDECIDABLE included; 1 on a missing argument; 2 when consumer-read.sh
+#       cannot be sourced. A classifier, not a gate — the CALLER decides, same posture as self-update-gate.sh.
+#       (layer-drift.sh shares the posture; its exit 2 means a row could not be written.)
+pd_main() {
 set -uo pipefail
 # Globbing off for the whole run. The member list, the ls-files output and `$inv` are SPLIT on
 # whitespace and never pathname-expanded: a member is a git pathspec matched by `ls-files`, and an
@@ -64,13 +65,12 @@ CONSUMER="${4:?}"
 
 emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
 
-# `${0%/*}`, not `dirname`: no fork. A slashless `$0` (`bash x.sh` from this directory) is `.` and
+# `${BASH_SOURCE[0]%/*}`, not `dirname`: no fork. A slashless path (`bash x.sh` from this directory) is `.` and
 # `/x.sh` is `/`, which is what `dirname` answered -- and MANIFEST keeps that unresolved spelling.
-case "$0" in */*) _pd_d0="${0%/*}"; _pd_d0="${_pd_d0:-/}" ;; *) _pd_d0=. ;; esac
+case "${BASH_SOURCE[0]}" in */*) _pd_d0="${BASH_SOURCE[0]%/*}"; _pd_d0="${_pd_d0:-/}" ;; *) _pd_d0=. ;; esac
 SELF="$(cd "$_pd_d0" && pwd)"
 . "$SELF/consumer-read.sh" || { echo "predicate-differential: cannot source $SELF/consumer-read.sh" >&2; exit 2; }
 
-SELF_SRC="$0"
 MANIFEST="$_pd_d0/predicate-sites.md"
 
 if [ ! -f "$MANIFEST" ]; then
@@ -198,8 +198,7 @@ while IFS="$(printf '\t')" read -r P_READS P_ENTRY P_CORPUS P_SERIES P_INVOKE P_
     [ "$side" = base ] && ref="$BASE" || ref="$THEIRS"
     # THE rm STAYS PER SITE: the two roots are reused by every site, and `diff -r` below compares
     # them WHOLE, so a previous site's materialized files left in place would read as this site's
-    # read-set moving. The line is kept whole: predicate-reclassification/run.sh mutant m-marker
-    # anchors on it.
+    # read-set moving.
     rm -rf "$TMP/root-$side"; mkdir -p "$TMP/root-$side"
     # Both lists are split under the run's `set -f`: a member is a git pathspec `ls-files` matches,
     # and the listing is dist paths, so neither is ever pathname-expanded by the shell.
@@ -396,3 +395,6 @@ $TMP/root-$side/${f%/*}" ;; esac
 done < "$TMP/sites.tsv"
 
 exit 0
+}
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+pd_main "$@"
